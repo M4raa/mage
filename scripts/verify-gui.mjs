@@ -30,6 +30,10 @@
 //   pnpm verify:gui --inspect-running # lee el estado de la tanda en curso, sin otra instancia
 //   pnpm verify:gui --initial-close-prompt --only=2.7: # prueba el aislamiento con la pregunta de cierre
 //   pnpm verify:gui --dump-dom-text=f.jsonl # SOLO F3 (T4): texto del DOM al final de cada caso, para compare-dom-text
+//   pnpm verify:gui --design-shots[=03,05] # SOLO capturas: 20 pantallas a 1440×900 con datos inventados, en .verify-out/design-shots/NN-<nombre>.png
+//
+// `--design-shots` no corre las comprobaciones ni envía turnos: usa el perfil aislado con un HOME de prueba (dos cuentas de
+// Claude con correos de example.com, tres carpetas de proyecto y una conversación por cada una), sin tocar nada del usuario.
 //
 // UN TURNO REAL POR EJECUCION: la ultima comprobacion envia un mensaje minimo a Claude (modelo y
 // esfuerzo mas bajos). Antes mira el uso de la cuenta; con mas del 70 % gastado avisa y deja elegir
@@ -65,6 +69,8 @@ import { appendDomText } from './lib/domTextDump.mjs';
 import { classifyTextFit, collectTextFit } from './lib/textFit.mjs';
 import { redactLocalUser, redactUserData } from './lib/redactUserData.mjs';
 import { seededAppSettings, seedTestAccounts, TEST_ACCOUNT_DIRS } from './lib/profileSeed.mjs';
+import { initDesignRepos, parseDesignShotsArg, seedDesignCommandCatalog, seedDesignHome, seedDesignMcp, seedDesignProjects } from './lib/designShots.mjs';
+import { runDesignShots } from './lib/designShotsRun.mjs';
 import { ui, uiIn, uiPlural, uiPrefix, uiRegExp, uiSegment, escapeRegExp, cssAttr, getUiLanguage, setUiLanguage, parseUiLangArg } from './lib/uiText.mjs';
 
 // Línea resumen del dock de subagentes (agentsDock.ts): «N en ejecución · M terminados», sin la parte que vale cero.
@@ -104,6 +110,9 @@ const PROD_BUILD = process.argv.includes('--prod');
 const PERF_REVIEW = process.argv.includes('--perf-review');
 const MAIN_INSPECT_PORT = 9339;
 const PERF_MODE = PERF_REVIEW || process.argv.includes('--perf-baseline');
+// `--design-shots`: solo capturas (números de las pedidas, o null si no se pide). Nunca con el HOME ni el turno reales.
+const DESIGN_SHOTS = parseDesignShotsArg(process.argv);
+if (DESIGN_SHOTS !== null && process.argv.includes('--turn=real')) throw new Error('--design-shots no admite --turn=real: usa solo el perfil aislado');
 const FOREGROUND = process.argv.includes('--foreground') || PERF_MODE || process.argv.includes('--keep');
 if (PROD_BUILD && !PERF_MODE) throw new Error('--prod solo se admite con --perf-baseline o --perf-review');
 
@@ -17422,6 +17431,12 @@ function writeReport(runDir, results, consoleErrors) {
   fs.writeFileSync(path.join(runDir, 'session.md'), `${lines.join('\n')}\n`, 'utf-8');
 }
 
+// --design-shots: `git` para dejar cada carpeta de proyecto como un repositorio propio; lanza si el comando falla.
+function runGitForDesign(args, cwd) {
+  const result = spawnSync('git', args, { cwd, windowsHide: true, encoding: 'utf-8' });
+  if (result.status !== 0) throw new Error(`git ${args.join(' ')} falló en ${cwd}: ${result.stderr ?? result.error?.message}`);
+}
+
 // --- Main ----------------------------------------------------------------------------------------
 
 async function main() {
@@ -17457,16 +17472,22 @@ async function main() {
     // HOME de prueba dentro del perfil de la tanda (V6): la app descubre ahí dos cuentas de Claude de PRUEBA con login (V7). Su token no sale a la red: main la cierra con MAGE_TEST_HOME.
     HARNESS_HOME = path.join(userDataDir, 'vg-home');
     fs.mkdirSync(path.join(HARNESS_HOME, '.claude', 'plans'), { recursive: true });
-    seedTestAccounts(HARNESS_HOME);
+    if (DESIGN_SHOTS === null) seedTestAccounts(HARNESS_HOME);
+    else seedDesignHome(HARNESS_HOME);
     process.env.MAGE_TEST_HOME = HARNESS_HOME;
   }
   prunePreviousProfiles(userDataDir);
-  seedCommandCatalog(userDataDir);
+  if (DESIGN_SHOTS === null) seedCommandCatalog(userDataDir);
+  else seedDesignCommandCatalog({ userDataDir, home: HARNESS_HOME });
+  // --design-shots: tres carpetas de proyecto de verdad dentro del perfil, de confianza (sin ella el diálogo tapa la captura).
+  const designProjects = DESIGN_SHOTS === null ? null : seedDesignProjects(path.join(userDataDir, 'design-projects'));
+  if (designProjects !== null) initDesignRepos(designProjects, runGitForDesign);
   // Q01: la conversacion larga del runtime propio que `--perf-baseline` abre desde el historial (en produccion no hay puente).
   // Su carpeta se siembra de confianza en ESTE perfil: sin eso, TrustFolderDialog tapa la medicion en `--prod` (V7).
   const perfCwd = process.argv.includes('--perf-baseline') ? path.join(userDataDir, 'vg-t3-cwd') : null;
-  if (reuseProfile === undefined || !fs.existsSync(path.join(userDataDir, 'app-settings.json'))) seedOnboardingDone(userDataDir, perfCwd === null ? [] : [perfCwd]);
-  seedMcpCommon(userDataDir);
+  if (reuseProfile === undefined || !fs.existsSync(path.join(userDataDir, 'app-settings.json'))) seedOnboardingDone(userDataDir, [...(perfCwd === null ? [] : [perfCwd]), ...Object.values(designProjects ?? {})]);
+  if (DESIGN_SHOTS === null) seedMcpCommon(userDataDir);
+  else seedDesignMcp({ userDataDir, fakeSourcesDir: mcpFakeSourcesDir(userDataDir) });
   const longTranscript = perfCwd === null ? null : writeLongTranscript(userDataDir, { cwd: perfCwd, blocks: LONG_TRANSCRIPT_BLOCKS });
 
   console.log(`[verify:gui] perfil aislado: ${userDataDir}`);
@@ -17517,6 +17538,13 @@ async function main() {
       fs.writeFileSync(path.join(runDir, 'perf-baseline.json'), JSON.stringify(medido, null, 2), 'utf-8');
       console.log(`[verify:gui] baseline: ${path.join(runDir, 'perf-baseline.json')}`);
       results.push({ name: 'Baseline de interfaz #40', ok: true, detail: redactUserData('medido', accountAliases) });
+      return;
+    }
+    // --design-shots: SOLO capturas de diseño; no corre ninguna comprobación ni envía turnos.
+    if (DESIGN_SHOTS !== null) {
+      const rows = await runDesignShots(page, { numbers: DESIGN_SHOTS, outDir: path.join(CONFIG.outDir, 'design-shots'), projects: designProjects, home: HARNESS_HOME, log: console.log, deps: { openRuntimeTab, startFakeOpenAiServer, userDataDir } });
+      for (const row of rows) results.push({ name: `Captura ${String(row.number).padStart(2, '0')}`, ok: row.ok, detail: redactUserData(row.note ?? (row.file === null ? '' : path.basename(row.file)), accountAliases) });
+      console.log(`[verify:gui] design-shots: ${rows.filter((row) => row.ok).length}/${rows.length} capturas en ${path.join(CONFIG.outDir, 'design-shots')}`);
       return;
     }
     // --perf-review: SOLO mide y deja `perf-review.json`; no corre ninguna comprobación.
