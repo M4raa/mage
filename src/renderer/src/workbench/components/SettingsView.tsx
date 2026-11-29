@@ -4,6 +4,7 @@ import type { AboutInfo } from '@shared/ipc';
 import { useWorkbenchStore } from '../workbenchStore';
 import { SETTINGS_SECTIONS, initialSection, sectionByKey, type NavBadgeTone, type SectionKey } from './settings/settingsSections';
 import { useSettingsProblems } from './settings/useSettingsProblems';
+import { AccountsSection } from './settings/AccountsSection';
 import { AppearanceSection } from './settings/AppearanceSection';
 import { ConversationsSection } from './settings/ConversationsSection';
 import { HooksPermissionsSection } from './settings/HooksPermissionsSection';
@@ -25,7 +26,7 @@ import { aboutNoticesText } from '../aboutView';
 import { describeError } from '../describeError';
 
 // Contadores de problemas de la navegación (Cuentas, Proveedores y MCP). Los calcula `useSettingsProblems`; hoy
-// cuenta Proveedores y cada sección que tenga con qué contarlos se suma a ese hook.
+// cuentan Cuentas y Proveedores, y cada sección que tenga con qué contarlos se suma a ese hook.
 const NAV_BADGE_TONE_CLASS: Readonly<Record<NavBadgeTone, string>> = {
   err: 'border-mg-danger-border bg-mg-danger-bg text-mg-danger',
   warn: 'border-mg-warn-border bg-mg-warn-bg text-mg-warn-text',
@@ -140,6 +141,7 @@ function SettingsDialog(): React.JSX.Element {
           >
             {section === 'notifications' && <NotificationsSection />}
             {section === 'appearance' && <AppearanceSection />}
+            {section === 'accounts' && <AccountsSection />}
             {section === 'providers' && <ProvidersSection />}
             {section === 'window' && <WindowSection />}
             {section === 'mcp' && <ConnectorsPage />}

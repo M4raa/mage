@@ -198,6 +198,7 @@ export function ColorSwatches({
       {Array.from({ length: TAB_COLOR_COUNT }, (_, index) => (
         <motion.button
           key={index}
+          type="button"
           whileHover={{ scale: 1.15 }}
           transition={TAB_COLOR_SWATCH_TRANSITION}
           onClick={() => onPick(index)}
@@ -208,6 +209,7 @@ export function ColorSwatches({
         />
       ))}
       <button
+        type="button"
         onClick={() => onPick(undefined)}
         aria-label={autoLabel}
         aria-pressed={selected === undefined}

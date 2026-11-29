@@ -29,7 +29,6 @@ import { CloseRunningTabDialog } from './workbench/components/CloseRunningTabDia
 // para CodeMirror. El `fallback` es `null` a proposito: un dialogo cerrado no pinta nada, asi que un
 // spinner mientras carga el chunk seria un parpadeo donde antes no habia nada.
 const NewTabDialog = lazy(() => import('./workbench/components/NewTabDialog').then((m) => ({ default: m.NewTabDialog })));
-const AddAccountDialog = lazy(() => import('./workbench/components/AddAccountDialog').then((m) => ({ default: m.AddAccountDialog })));
 const AccountSwitchDialog = lazy(() => import('./workbench/components/AccountSwitchDialog').then((m) => ({ default: m.AccountSwitchDialog })));
 import { OnboardingWizard } from './workbench/components/OnboardingWizard';
 
@@ -308,7 +307,6 @@ export function App(): React.JSX.Element {
       <NotificationToasts />
       <Suspense fallback={null}>
         <NewTabDialog />
-        <AddAccountDialog />
         <AccountSwitchDialog />
         <SettingsView />
         <AccountsUsageView />

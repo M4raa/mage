@@ -1,0 +1,72 @@
+import type { Account } from '../../types';
+import type { SettingsIntent } from '../../workbenchStore';
+
+// Lógica pura de Ajustes › Cuentas: en qué grupo cae una cuenta, qué puede hacerse con ella y cómo se aplica el
+// borrador del detalle. `AccountsSection.tsx` solo lo pinta.
+
+// Los fabricantes, en el orden de la lista. Son nombres de producto: no se traducen.
+export const ACCOUNT_GROUP_ORDER = ['Claude', 'Codex', 'Antigravity'] as const;
+
+const GROUP_BY_PROVIDER: Readonly<Record<string, (typeof ACCOUNT_GROUP_ORDER)[number]>> = {
+  claude: 'Claude',
+  codex: 'Codex',
+  agy: 'Antigravity',
+};
+
+// El grupo de una cuenta. Un proveedor que la lista no conoce cae en su propio nombre, así que sigue saliendo.
+export function groupOfAccount(account: Pick<Account, 'providerId' | 'provider'>): string {
+  return GROUP_BY_PROVIDER[account.providerId] ?? account.provider;
+}
+
+// Una cuenta de clave de API nunca es la «seleccionada»: no inicia sesión ni puede ser la de por defecto.
+export function canBeSelected(account: Pick<Account, 'apiBilled'>): boolean {
+  return !account.apiBilled;
+}
+
+// La principal (`~/.claude`) no se elimina.
+export function canDelete(account: Pick<Account, 'isMain'>): boolean {
+  return !account.isMain;
+}
+
+// Con qué abre la lista según lo que pidió quien abrió Ajustes: el alta, o una cuenta que sigue existiendo. Una cuenta
+// que ya no está (se eliminó entre medias) no se abre: la lista empieza por la primera.
+export function initialOpenFor(
+  intent: SettingsIntent | null,
+  accounts: readonly Pick<Account, 'id'>[],
+): { readonly id?: string; readonly adding?: boolean } | undefined {
+  if (intent === null) return undefined;
+  if (intent.kind === 'addAccount') return { adding: true };
+  return accounts.some((account) => account.id === intent.accountId) ? { id: intent.accountId } : undefined;
+}
+
+// Lo que el detalle edita con Guardar. `accent` es el índice del color o `null` para el automático.
+export interface AccountDraft {
+  readonly name: string;
+  readonly accent: number | null;
+  readonly hidden: boolean;
+}
+
+export function toAccountDraft(account: Pick<Account, 'alias'>, accent: number | undefined, hidden: boolean): AccountDraft {
+  return { name: account.alias, accent: accent ?? null, hidden };
+}
+
+// El nombre que se guarda: volver al de la carpeta (null) si no cambia o se deja en blanco.
+export function aliasToStore(name: string, baseAlias: string | undefined): string | null {
+  const trimmed = name.trim();
+  if (trimmed.length === 0 || trimmed === (baseAlias ?? '')) return null;
+  return trimmed;
+}
+
+// Las acciones del store que el borrador usa, inyectadas para poder probarlo sin él.
+export interface AccountDraftActions {
+  readonly rename: (accountId: string, alias: string | null) => void;
+  readonly setAccent: (accountId: string, colorIndex: number | undefined) => void;
+  readonly setHidden: (accountId: string, hidden: boolean) => void;
+}
+
+// Guarda solo lo que cambió: cada acción del store persiste los ajustes, y no hay por qué hacerlo en vano.
+export function applyAccountDraft(actions: AccountDraftActions, account: Pick<Account, 'id' | 'baseAlias'>, before: AccountDraft, after: AccountDraft): void {
+  if (after.name.trim() !== before.name.trim()) actions.rename(account.id, aliasToStore(after.name, account.baseAlias));
+  if (after.accent !== before.accent) actions.setAccent(account.id, after.accent ?? undefined);
+  if (after.hidden !== before.hidden) actions.setHidden(account.id, after.hidden);
+}

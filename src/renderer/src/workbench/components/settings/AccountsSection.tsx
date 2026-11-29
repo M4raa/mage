@@ -1,0 +1,145 @@
+import type { Translate } from '@shared/i18n/translator';
+import { useT } from '../../../i18n/uiLanguage';
+import { apiBilledLabel } from '../../accountView';
+import type { Account, UsageWindow } from '../../types';
+import { useWorkbenchStore, type SettingsIntent } from '../../workbenchStore';
+import { AddAccountFlow } from '../AddAccountFlow';
+import { AccountDetail } from './AccountDetail';
+import {
+  ACCOUNT_GROUP_ORDER,
+  applyAccountDraft,
+  canDelete,
+  groupOfAccount,
+  initialOpenFor,
+  toAccountDraft,
+  type AccountDraft,
+  type AccountDraftActions,
+} from './accountsSectionModel';
+import { RecordList, type RecordListSpec, type RecordRowView } from './RecordList';
+import { SettingsPage } from './SettingsKit';
+import { accountNeedsAttention } from './settingsSections';
+
+// Sección «Cuentas»: cada cuenta es un registro agrupado por fabricante. Nombre, color y ocultar se editan con
+// Guardar/Cancelar; eliminar pide confirmación en la línea y no se puede deshacer (borra la carpeta de la cuenta). El
+// alta es el flujo de siempre (fabricante × forma de pago), pintado en el panel de detalle.
+
+const EMPTY_ACCOUNT_DRAFT: AccountDraft = { name: '', accent: null, hidden: false };
+// Por encima de este porcentaje el medidor de uso se pinta en ámbar.
+const METER_HOT_PCT = 80;
+
+interface AccountListDeps {
+  readonly accounts: readonly Account[];
+  readonly activeAccountId: string;
+  readonly hidden: readonly string[];
+  readonly accentByAccount: Readonly<Record<string, number>>;
+  readonly actions: AccountDraftActions;
+  readonly deleteAccount: (configDir: string) => Promise<void>;
+  readonly intent: SettingsIntent | null;
+  readonly t: Translate;
+}
+
+function AccountAvatar({ account }: { readonly account: Account }): React.JSX.Element {
+  return (
+    <span aria-hidden="true" className="grid h-[22px] w-[22px] shrink-0 place-items-center rounded-[6px] text-[11px] font-bold text-mg-window" style={{ background: account.accent.base }}>
+      {account.monogram}
+    </span>
+  );
+}
+
+function Meter({ label, usage }: { readonly label: string; readonly usage: UsageWindow }): React.JSX.Element {
+  const pct = Number.isFinite(usage.pct) ? Math.min(100, Math.max(0, Math.round(usage.pct))) : 0;
+  return (
+    <span className="inline-flex flex-col gap-[2px]" title={usage.label}>
+      <span className="flex justify-between gap-[6px] text-[10px]">
+        <span>{label}</span>
+        <span className="font-mono tabular-nums">{pct} %</span>
+      </span>
+      <span className="block h-[3px] w-[52px] overflow-hidden rounded-full bg-mg-track">
+        <span className={`block h-full rounded-full ${pct > METER_HOT_PCT ? 'bg-mg-warn' : 'bg-mg-fill'}`} style={{ width: `${pct}%` }} />
+      </span>
+    </span>
+  );
+}
+
+// Los medidores de 5 h y 7 d, o «Factura API» en las de clave (no tienen ventanas de suscripción).
+function AccountMeters({ account }: { readonly account: Account }): React.JSX.Element {
+  const t = useT();
+  if (account.apiBilled) return <span className="text-mg-warn-text">{apiBilledLabel()}</span>;
+  return (
+    <span className="flex items-center gap-[12px]">
+      <Meter label={t('settings.accounts.meter.fiveHour')} usage={account.usage.fiveHour} />
+      <Meter label={t('settings.accounts.meter.weekly')} usage={account.usage.weekly} />
+    </span>
+  );
+}
+
+// Fila: avatar, nombre y «Suscripción · seleccionada · oculta», con el problema de sesión en ámbar si lo hay.
+function accountRow(account: Account, deps: AccountListDeps, hiddenIds: ReadonlySet<string>): RecordRowView {
+  const { t } = deps;
+  const hidden = hiddenIds.has(account.id);
+  const tags = [
+    account.apiBilled ? t('settings.accounts.keyBilling') : t('accountsUsage.subscription'),
+    account.id === deps.activeAccountId ? t('settings.accounts.selected') : null,
+    hidden ? t('settings.accounts.hiddenTag') : null,
+  ];
+  const problem = account.loginStatus === 'expired' ? t('settings.accounts.row.expired') : t('settings.accounts.row.loggedOut');
+  return {
+    title: account.alias,
+    lead: <AccountAvatar account={account} />,
+    sub: tags.filter((tag): tag is string => tag !== null).join(' · '),
+    note: accountNeedsAttention(account) ? { text: `· ${problem}`, tone: 'warn' } : undefined,
+    side: <AccountMeters account={account} />,
+    dim: hidden,
+    data: { 'data-settings-account': account.id },
+  };
+}
+
+export function accountListSpec(deps: AccountListDeps): RecordListSpec<Account, AccountDraft> {
+  const { t } = deps;
+  const hiddenIds = new Set(deps.hidden);
+  const draftOf = (account: Account): AccountDraft => toAccountDraft(account, deps.accentByAccount[account.id], hiddenIds.has(account.id));
+  return {
+    listKey: 'accounts',
+    items: deps.accounts,
+    idOf: (account) => account.id,
+    row: (account) => accountRow(account, deps, hiddenIds),
+    groupOf: groupOfAccount,
+    groupOrder: ACCOUNT_GROUP_ORDER,
+    filters: [
+      { id: 'needs', label: t('settings.accounts.filter.needs'), test: accountNeedsAttention },
+      { id: 'hidden', label: t('settings.accounts.filter.hidden'), test: (account) => hiddenIds.has(account.id) },
+    ],
+    toDraft: (account) => (account === null ? EMPTY_ACCOUNT_DRAFT : draftOf(account)),
+    renderForm: ({ item, draft, setDraft }) => (item === null ? null : <AccountDetail account={item} draft={draft} setDraft={setDraft} />),
+    save: (account, draft) => applyAccountDraft(deps.actions, account, draftOf(account), draft),
+    canRemove: canDelete,
+    remove: (account) => deps.deleteAccount(account.id),
+    removeLabel: t('accounts.menu.delete'),
+    removeConfirmLabel: t('accounts.delete.confirm'),
+    removeText: (account) => t('settings.accounts.deleteConfirm', { folder: account.id }),
+    addLabel: t('accounts.add.title'),
+    addPanel: ({ close }) => <AddAccountFlow onClose={close} />,
+    initialOpen: initialOpenFor(deps.intent, deps.accounts),
+    empty: { title: t('settings.accounts.emptyTitle'), text: t('settings.accounts.emptyText') },
+    state: 'ready',
+  };
+}
+
+export function AccountsSection(): React.JSX.Element {
+  const t = useT();
+  const accounts = useWorkbenchStore((s) => s.accounts);
+  const activeAccountId = useWorkbenchStore((s) => s.activeAccountId);
+  const hidden = useWorkbenchStore((s) => s.settings.hiddenAccounts);
+  const accentByAccount = useWorkbenchStore((s) => s.settings.accentByAccount);
+  const intent = useWorkbenchStore((s) => s.settingsIntent);
+  const rename = useWorkbenchStore((s) => s.renameAccount);
+  const setAccent = useWorkbenchStore((s) => s.setAccountAccent);
+  const setHidden = useWorkbenchStore((s) => s.setAccountHidden);
+  const deleteAccount = useWorkbenchStore((s) => s.deleteAccount);
+  const spec = accountListSpec({ accounts, activeAccountId, hidden, accentByAccount, actions: { rename, setAccent, setHidden }, deleteAccount, intent, t });
+  return (
+    <SettingsPage wide>
+      <RecordList spec={spec} />
+    </SettingsPage>
+  );
+}

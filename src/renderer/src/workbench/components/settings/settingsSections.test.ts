@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { SETTINGS_GROUPS, SETTINGS_SECTIONS, initialSection, providerProblems, sectionByKey, type ProviderProbeView } from './settingsSections';
+import { SETTINGS_GROUPS, SETTINGS_SECTIONS, accountProblems, initialSection, providerProblems, sectionByKey, type AccountAttentionView, type ProviderProbeView } from './settingsSections';
 
 describe('initialSection', () => {
   it('initialSection_requestedExists_returnsIt', () => {
@@ -56,7 +56,36 @@ describe('providerProblems', () => {
   });
 });
 
+const subscription = (loginStatus: AccountAttentionView['loginStatus']): AccountAttentionView => ({ loginStatus, apiBilled: false });
+
+describe('accountProblems', () => {
+  it('accountProblems_expiredSubscription_countsOne', () => {
+    expect(accountProblems([subscription('expired'), subscription('logged_in')])).toBe(1);
+  });
+
+  it('accountProblems_loggedOutSubscription_countsOne', () => {
+    expect(accountProblems([subscription('logged_out')])).toBe(1);
+  });
+
+  it('accountProblems_apiAccountLoggedOut_countsZero', () => {
+    // Una cuenta de clave de API nunca inicia sesión: su `loginStatus` no dice nada de ella.
+    expect(accountProblems([{ loginStatus: 'logged_out', apiBilled: true }])).toBe(0);
+  });
+
+  it('accountProblems_empty_zero', () => {
+    expect(accountProblems([])).toBe(0);
+  });
+});
+
 describe('SETTINGS_SECTIONS', () => {
+  it('settingsSections_accounts_sitsRightBeforeProvidersInAgents', () => {
+    const keys = SETTINGS_SECTIONS.map((section) => section.key);
+    const accounts = sectionByKey('accounts');
+
+    expect(accounts.group).toBe('settings.groups.agents');
+    expect(keys.indexOf('accounts') + 1).toBe(keys.indexOf('providers'));
+  });
+
   it('settingsGroups_everySectionHasKnownGroup_inNavOrder', () => {
     const groupIndexes = SETTINGS_SECTIONS.map((section) => SETTINGS_GROUPS.indexOf(section.group));
 

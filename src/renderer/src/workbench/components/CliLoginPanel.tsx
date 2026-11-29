@@ -104,7 +104,7 @@ export function CliLoginPanel({ login }: { readonly login: CliLogin }): React.JS
   // El login NUNCA llego a arrancar (auditoria B.1.6): `begin` fallo antes de darnos una URL, asi que
   // no hay navegador abierto ni proceso esperando. Sin esta rama caia al bloque general y pintaba
   // "autoriza en el navegador y pega aqui el codigo" con su campo — un formulario imposible de
-  // rellenar. Aqui solo el error: reintentar lo ofrece cada dialogo (AddAccountDialog tiene su
+  // rellenar. Aqui solo el error: reintentar lo ofrece cada dialogo (AddAccountFlow tiene su
   // "Reintentar"; NewTabDialog mantiene visible su "Iniciar sesion").
   if (login.start === null) {
     return (
@@ -138,13 +138,19 @@ export function CliLoginPanel({ login }: { readonly login: CliLogin }): React.JS
           autoFocus
           disabled={busy}
           onChange={(e) => setCode(e.target.value)}
-          onKeyDown={(e) => e.key === 'Enter' && code.trim().length > 0 && login.submit(code)}
+          onKeyDown={(e) => {
+            if (e.key !== 'Enter') return;
+            // Dentro de un formulario (Ajustes › Cuentas) Enter enviaría también el formulario entero.
+            e.preventDefault();
+            if (code.trim().length > 0) login.submit(code);
+          }}
           placeholder={t('accounts.cliLogin.codePlaceholder')}
           className="w-full rounded-[7px] border border-mg-border-ctrl bg-mg-window p-[7px_9px] font-mono text-mg-body outline-none disabled:opacity-50"
         />
       </label>
       <div className="flex items-center gap-[8px]">
         <button
+          type="button"
           onClick={() => login.submit(code)}
           disabled={busy || code.trim().length === 0}
           className="rounded-[7px] bg-mg-primary px-[12px] py-[6px] font-semibold text-mg-primary-ink transition-opacity duration-150 ease-out disabled:opacity-40"
@@ -153,6 +159,7 @@ export function CliLoginPanel({ login }: { readonly login: CliLogin }): React.JS
         </button>
         {login.start !== null && (
           <button
+            type="button"
             onClick={() => void navigator.clipboard.writeText(login.start?.authorizeUrl ?? '')}
             className="text-[10.5px] text-mg-ter underline hover:text-mg-body"
           >

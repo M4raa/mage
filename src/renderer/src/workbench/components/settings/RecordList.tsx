@@ -84,10 +84,17 @@ export interface RecordListSpec<T, D> {
   readonly canRemove?: (item: T) => boolean;
   readonly removeText?: (item: T) => string;
   readonly removeLabel?: string;
+  // El botón de confirmar la línea roja, si no es el mismo texto que el de abrirla.
+  readonly removeConfirmLabel?: string;
   readonly undo?: RecordUndo<T>;
   readonly actions?: (item: T) => React.ReactNode;
   readonly addLabel?: string;
   readonly createLabel?: string;
+  // Un alta con flujo propio (varios pasos, login…): el detalle pinta esto en vez del formulario con Crear/Cancelar, y
+  // `close` vuelve a la lista. Va en lugar de `create`.
+  readonly addPanel?: (context: { readonly close: () => void }) => React.ReactNode;
+  // La posición con la que nace la lista (un registro abierto o el alta). Solo se lee al montar.
+  readonly initialOpen?: { readonly id?: string; readonly adding?: boolean };
   readonly templates?: readonly RecordTemplate<D>[];
   readonly empty: { readonly title: string; readonly text?: string };
   readonly state: RecordListState;
@@ -115,10 +122,15 @@ interface UndoEntry<T> {
   readonly message: string;
 }
 
+// Se puede dar de alta con el formulario de siempre (`create`) o con un flujo propio (`addPanel`).
+function canAddRecords<T, D>(spec: RecordListSpec<T, D>): boolean {
+  return spec.create !== undefined || spec.addPanel !== undefined;
+}
+
 export function RecordList<T, D>({ spec }: { readonly spec: RecordListSpec<T, D> }): React.JSX.Element {
   const [query, setQuery] = useState<RecordQuery>({ filterId: ALL_FILTER_ID, query: '' });
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [add, setAdd] = useState<AddState<D> | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(spec.initialOpen?.id ?? null);
+  const [add, setAdd] = useState<AddState<D> | null>(spec.initialOpen?.adding === true ? { nonce: 1, seed: null } : null);
   const undo = useUndo(spec, setSelectedId);
   const visible = spec.state === 'ready' ? filterRecords(spec.items, query, spec) : [];
   const visibleIds = visible.map(spec.idOf);
@@ -196,7 +208,7 @@ interface HeadProps<T, D> {
 
 function RecordListHead<T, D>({ spec, query, onQuery, adding, onAdd }: HeadProps<T, D>): React.JSX.Element | null {
   const t = useT();
-  const canAdd = spec.create !== undefined && spec.state === 'ready';
+  const canAdd = canAddRecords(spec) && spec.state === 'ready';
   if (spec.searchable !== true && spec.head === undefined && !canAdd && spec.filters === undefined) return null;
   return (
     <div className="flex flex-col gap-[8px]">
@@ -285,7 +297,7 @@ function RecordListBody<T, D>({ spec, visible, openId, onSelect, onTemplate, onC
 
 function RecordGroupRows<T, D>({ spec, group, openId, onSelect }: { readonly spec: RecordListSpec<T, D>; readonly group: RecordGroup<T>; readonly openId: string | null; readonly onSelect: (id: string) => void }): React.JSX.Element {
   return (
-    <div className="flex flex-col">
+    <div data-record-group={group.name} className="flex flex-col">
       {group.name !== '' && (
         <div className="flex items-center gap-[8px] px-[10px] pb-[4px] pt-[10px] text-[11px] font-medium text-mg-ter">
           {group.name} <span className="font-mono text-[10.5px] text-mg-muted">{group.items.length}</span>
@@ -367,7 +379,7 @@ function RecordEmpty<T, D>({ spec, onTemplate }: { readonly spec: RecordListSpec
       <div className="text-[13px] font-semibold text-mg-text">{spec.empty.title}</div>
       {spec.empty.text !== undefined && <p className="max-w-[52ch] text-[11.5px] leading-[1.5] text-mg-ter">{spec.empty.text}</p>}
       {spec.templates !== undefined && <TemplateChips templates={spec.templates} onPick={onTemplate} />}
-      {spec.templates === undefined && spec.create !== undefined && (
+      {spec.templates === undefined && canAddRecords(spec) && (
         <button type="button" onClick={() => onTemplate(spec.toDraft(null))} className={PRIMARY_BUTTON_CLASS}>
           + {spec.addLabel ?? t('settings.records.add')}
         </button>
@@ -389,6 +401,14 @@ interface DetailSlotProps<T, D> {
 // (`JSON`) para que un cambio hecho fuera del formulario —un interruptor de la fila, un Guardar— lo vuelva a montar.
 function RecordDetailSlot<T, D>({ spec, add, openItem, onCancelAdd, onCreated, onRemove }: DetailSlotProps<T, D>): React.JSX.Element {
   const t = useT();
+  if (add !== null && spec.addPanel !== undefined) {
+    return (
+      <div key={`new-${add.nonce}`}>
+        <DetailHeader spec={spec} item={null} />
+        <div className="p-[16px]">{spec.addPanel({ close: onCancelAdd })}</div>
+      </div>
+    );
+  }
   if (add !== null) {
     return <RecordDetail key={`new-${add.nonce}`} spec={spec} item={null} seed={add.seed} onCancelAdd={onCancelAdd} onCreated={onCreated} onRemove={onRemove} />;
   }
@@ -513,7 +533,7 @@ function RecordFooter<T, D>({ spec, item, state, onConfirming, onCancel, onConfi
       <div className="border-t border-mg-border-subtle p-[12px]">
         <InlineConfirm
           text={spec.removeText?.(item) ?? t('settings.records.removeConfirm', { name: spec.row(item).title })}
-          confirmLabel={removeLabel}
+          confirmLabel={spec.removeConfirmLabel ?? removeLabel}
           cancelLabel={t('settings.records.no')}
           onConfirm={onConfirmRemove}
           onCancel={() => onConfirming(false)}

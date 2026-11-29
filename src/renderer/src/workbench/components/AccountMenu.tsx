@@ -6,32 +6,29 @@ import { useWorkbenchStore } from '../workbenchStore';
 import { useDialogA11y } from '../a11y/useDialogA11y';
 import { MODAL_PANEL_VARIANTS, MODAL_SCRIM_VARIANTS, menuDirectionFor, menuVariantsFor } from '../motionPresets';
 import type { Account } from '../types';
-import { ColorSwatches, MenuItem } from './TabContextMenu';
+import { MenuItem } from './TabContextMenu';
 import { useT } from '../../i18n/uiLanguage';
 import type { Translate } from '@shared/i18n/translator';
 import { describeError } from '../describeError';
 
-// Menu contextual del avatar de una cuenta en la cabecera (P-028, puntos 2 y 30): el color de la
-// cuenta (PERS-3) y «Eliminar cuenta…». Mismo patron que TabContextMenu (portal, clamp, Escape/clic
-// fuera). La cuenta por defecto (`~/.claude`) no ofrece el borrado: no se puede eliminar.
+// Menu contextual del avatar de una cuenta en la cabecera: «Gestionar cuentas» abre Ajustes › Cuentas con esa cuenta
+// elegida (el color, el nombre y eliminarla se hacen allí). Mismo patron que TabContextMenu (portal, clamp,
+// Escape/clic fuera).
 export function AccountMenu({
   account,
   x,
   y,
   onClose,
-  onRequestDelete,
 }: {
   readonly account: Account;
   readonly x: number;
   readonly y: number;
   readonly onClose: () => void;
-  readonly onRequestDelete: () => void;
 }): React.JSX.Element {
   const menuRef = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ width: MENU_WIDTH_PX, height: 0 });
   useLocalPopover(true); // el menu existe solo abierto
-  const colorIndex = useWorkbenchStore((s) => s.settings.accentByAccount[account.id]);
-  const setAccountAccent = useWorkbenchStore((s) => s.setAccountAccent);
+  const openSettings = useWorkbenchStore((s) => s.openSettings);
   const t = useT();
 
   useLayoutEffect(() => {
@@ -67,21 +64,9 @@ export function AccountMenu({
         style={{ position: 'fixed', left, top, zIndex: 9999, width: MENU_WIDTH_PX }}
         className="overflow-hidden rounded-[8px] border border-mg-border-pop bg-mg-popover py-[4px] text-[11.5px] text-mg-body mg-shadow-pop"
       >
-        <div className="px-[10px] pt-[2px] text-[9.5px] font-bold tracking-[.06em] text-mg-ter">{t('accounts.menu.colorHeading')}</div>
-        <ColorSwatches
-          label={t('accounts.menu.colorLabel')}
-          autoTip={t('accounts.menu.colorAuto')}
-          selected={colorIndex}
-          onPick={(index) => { setAccountAccent(account.id, index); onClose(); }}
-        />
-        {!account.isMain && (
-          <>
-            <div className="my-[3px] h-px bg-mg-border-subtle" />
-            <MenuItem danger onClick={() => { onRequestDelete(); onClose(); }}>
-              {t('accounts.menu.delete')}
-            </MenuItem>
-          </>
-        )}
+        <MenuItem onClick={() => { openSettings('accounts', { kind: 'account', accountId: account.id }); onClose(); }}>
+          {t('accounts.menu.manage')}
+        </MenuItem>
       </motion.div>
     </>,
     document.body,
