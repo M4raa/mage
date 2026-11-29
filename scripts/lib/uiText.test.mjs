@@ -21,7 +21,7 @@ describe('uiText', () => {
 
   it('uiIn_claveSinVariables_devuelveElMensaje', () => {
     expect(uiIn('es', 'settings.language.label')).toBe(es['settings.language.label']);
-    expect(uiIn('en', 'settings.language.label')).toBe('LANGUAGE');
+    expect(uiIn('en', 'settings.language.label')).toBe('Interface language');
   });
   it('uiIn_conVariable_sustituye', () => {
     expect(uiIn('es', 'accounts.add.adopt.use', { alias: 'Ana' })).toBe('Usar la sesión de Ana');
@@ -40,7 +40,7 @@ describe('uiText', () => {
   it('setUiLanguage_en_uiDevuelveIngles', () => {
     setUiLanguage('en');
     expect(getUiLanguage()).toBe('en');
-    expect(ui('settings.language.label')).toBe('LANGUAGE');
+    expect(ui('settings.language.label')).toBe('Interface language');
   });
   it('setUiLanguage_invalido_lanza', () => {
     expect(() => setUiLanguage('fr')).toThrow('"fr"');

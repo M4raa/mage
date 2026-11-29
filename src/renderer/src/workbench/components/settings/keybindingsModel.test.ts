@@ -1,0 +1,118 @@
+import { describe, expect, it } from 'vitest';
+import type { KeybindingAction } from '../../keybindings/actionCatalog';
+import { countChanged, effectiveKeysOf, filterKeybindings, isChanged } from './keybindingsModel';
+
+function action(id: string, label: string, defaultKeys: string | null): KeybindingAction {
+  return { id, label, category: 'App', scope: 'global', defaultKeys, rebindable: true };
+}
+
+const ACTIONS = [
+  action('conversation.new', 'Nueva conversación', 'CmdOrCtrl+N'),
+  action('tab.close', 'Cerrar pestaña', 'CmdOrCtrl+W'),
+  action('session.compact', 'Compactar', null),
+] as const;
+
+// Pinta como Windows/Linux: CmdOrCtrl pasa a «Ctrl».
+const display = (keys: string): string => keys.replace('CmdOrCtrl', 'Ctrl');
+const NO_FILTER = { query: '', onlyChanged: false } as const;
+
+describe('filterKeybindings', () => {
+  it('filterKeybindings_queryMatchesLabel_returnsAction', () => {
+    const result = filterKeybindings(ACTIONS, [], { ...NO_FILTER, query: 'CERRAR' }, display);
+
+    expect(result.map((a) => a.id)).toEqual(['tab.close']);
+  });
+
+  it('filterKeybindings_queryMatchesEffectiveKeys_returnsAction', () => {
+    const overrides = [{ actionId: 'tab.close', keys: 'CmdOrCtrl+Shift+K' }];
+
+    const byOverride = filterKeybindings(ACTIONS, overrides, { ...NO_FILTER, query: 'ctrl + shift+k' }, display);
+    const byDefault = filterKeybindings(ACTIONS, overrides, { ...NO_FILTER, query: 'ctrl+w' }, display);
+
+    expect(byOverride.map((a) => a.id)).toEqual(['tab.close']);
+    expect(byDefault).toEqual([]);
+  });
+
+  it('filterKeybindings_onlyChanged_excludesDefaults', () => {
+    const overrides = [
+      { actionId: 'tab.close', keys: 'CmdOrCtrl+Shift+K' },
+      { actionId: 'conversation.new', keys: 'CmdOrCtrl+N' },
+    ];
+
+    const result = filterKeybindings(ACTIONS, overrides, { ...NO_FILTER, onlyChanged: true }, display);
+
+    expect(result.map((a) => a.id)).toEqual(['tab.close']);
+  });
+
+  it('filterKeybindings_orphanOverride_ignored', () => {
+    const overrides = [{ actionId: 'accion.que.ya.no.existe', keys: 'CmdOrCtrl+Shift+K' }];
+
+    const changed = filterKeybindings(ACTIONS, overrides, { ...NO_FILTER, onlyChanged: true }, display);
+    const bySearch = filterKeybindings(ACTIONS, overrides, { ...NO_FILTER, query: 'shift+k' }, display);
+
+    expect(changed).toEqual([]);
+    expect(bySearch).toEqual([]);
+  });
+
+  it('filterKeybindings_emptyQueryAndNoFilter_returnsAllInOrder', () => {
+    const result = filterKeybindings(ACTIONS, [], { query: '   ', onlyChanged: false }, display);
+
+    expect(result.map((a) => a.id)).toEqual(['conversation.new', 'tab.close', 'session.compact']);
+  });
+
+  it('filterKeybindings_unboundAction_neverMatchesByKeys', () => {
+    const result = filterKeybindings(ACTIONS, [], { ...NO_FILTER, query: 'null' }, display);
+
+    expect(result).toEqual([]);
+  });
+
+  it('filterKeybindings_queryAndOnlyChanged_bothApply', () => {
+    const overrides = [{ actionId: 'tab.close', keys: 'CmdOrCtrl+Shift+K' }];
+
+    const result = filterKeybindings(ACTIONS, overrides, { query: 'nueva', onlyChanged: true }, display);
+
+    expect(result).toEqual([]);
+  });
+});
+
+describe('effectiveKeysOf', () => {
+  it('effectiveKeysOf_validOverride_returnsOverride', () => {
+    expect(effectiveKeysOf(ACTIONS[0], [{ actionId: 'conversation.new', keys: 'CmdOrCtrl+Shift+K' }])).toBe('CmdOrCtrl+Shift+K');
+  });
+
+  it('effectiveKeysOf_invalidOverride_fallsBackToDefault', () => {
+    expect(effectiveKeysOf(ACTIONS[0], [{ actionId: 'conversation.new', keys: 'Basura++' }])).toBe('CmdOrCtrl+N');
+  });
+
+  it('effectiveKeysOf_noOverrideNoDefault_returnsNull', () => {
+    expect(effectiveKeysOf(ACTIONS[2], [])).toBeNull();
+  });
+});
+
+describe('isChanged / countChanged', () => {
+  it('isChanged_overrideEqualToDefault_false', () => {
+    expect(isChanged(ACTIONS[0], [{ actionId: 'conversation.new', keys: 'CmdOrCtrl+N' }])).toBe(false);
+  });
+
+  it('isChanged_overrideOnUnboundAction_true', () => {
+    expect(isChanged(ACTIONS[2], [{ actionId: 'session.compact', keys: 'CmdOrCtrl+Shift+K' }])).toBe(true);
+  });
+
+  it('isChanged_invalidOverride_false', () => {
+    expect(isChanged(ACTIONS[0], [{ actionId: 'conversation.new', keys: 'Basura++' }])).toBe(false);
+  });
+
+  it('countChanged_emptyOverrides_zero', () => {
+    expect(countChanged(ACTIONS, [])).toBe(0);
+  });
+
+  it('countChanged_mixedOverrides_countsOnlyEffectiveChanges', () => {
+    const overrides = [
+      { actionId: 'tab.close', keys: 'CmdOrCtrl+Shift+K' },
+      { actionId: 'conversation.new', keys: 'CmdOrCtrl+N' },
+      { actionId: 'huerfana', keys: 'CmdOrCtrl+Shift+J' },
+    ];
+
+    expect(countChanged(ACTIONS, overrides)).toBe(1);
+  });
+});

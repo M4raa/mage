@@ -2131,6 +2131,8 @@ export interface MessageValues {
   readonly "settings.appearance.avatars.rail": never;
   readonly "settings.appearance.avatars.top": never;
   readonly "settings.appearance.baseThemeLabel": never;
+  readonly "settings.appearance.group.size": never;
+  readonly "settings.appearance.group.theme": never;
   readonly "settings.appearance.opacityAria": never;
   readonly "settings.appearance.opacityHint": never;
   readonly "settings.appearance.opacityLabel": never;
@@ -2240,8 +2242,12 @@ export interface MessageValues {
   readonly "settings.keybindings.cancel": never;
   readonly "settings.keybindings.capturing": never;
   readonly "settings.keybindings.change": never;
+  readonly "settings.keybindings.changeAria": { readonly "action": string | number };
+  readonly "settings.keybindings.changedMark": never;
   readonly "settings.keybindings.conflict": { readonly "action": string | number; readonly "keys": string | number };
+  readonly "settings.keybindings.noChanged": never;
   readonly "settings.keybindings.noResults": never;
+  readonly "settings.keybindings.onlyChanged": never;
   readonly "settings.keybindings.orphans": { readonly "actions": string | number; readonly "count": number };
   readonly "settings.keybindings.reset": never;
   readonly "settings.keybindings.resetAll": never;
@@ -2508,6 +2514,7 @@ export interface MessageValues {
   readonly "settings.themeMarket.confirmRemove": never;
   readonly "settings.themeMarket.discard": never;
   readonly "settings.themeMarket.download": never;
+  readonly "settings.themeMarket.downloadAndUse": never;
   readonly "settings.themeMarket.downloaded": never;
   readonly "settings.themeMarket.downloadedHeading": never;
   readonly "settings.themeMarket.downloads": { readonly "downloads": string | number };
@@ -2517,6 +2524,7 @@ export interface MessageValues {
   readonly "settings.themeMarket.intro.end": never;
   readonly "settings.themeMarket.intro.middle": never;
   readonly "settings.themeMarket.intro.start": never;
+  readonly "settings.themeMarket.inUse": never;
   readonly "settings.themeMarket.mostDownloaded": never;
   readonly "settings.themeMarket.noResults": never;
   readonly "settings.themeMarket.preview": never;
