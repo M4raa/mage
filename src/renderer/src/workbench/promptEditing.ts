@@ -41,20 +41,59 @@ export function continueListOnNewline(state: TextState): TextState | null {
   // Item con contenido -> nueva linea con el marcador siguiente, reemplazando la seleccion.
   const insertion = `\n${parsed.indent}${parsed.nextMarker}`;
   const caret = selectionStart + insertion.length;
-  return {
-    value: value.slice(0, selectionStart) + insertion + value.slice(selectionEnd),
-    selectionStart: caret,
-    selectionEnd: caret,
-  };
+  const inserted = value.slice(0, selectionStart) + insertion + value.slice(selectionEnd);
+  return { value: renumberAfterInsert(inserted, caret, parsed), selectionStart: caret, selectionEnd: caret };
 }
 
-// Longitud de la indentacion y del marcador CON su espaciado («  3. » → 2 y 3), o null si la linea no es un item.
+// Si el item nuevo es ordenado, renumera los siguientes de su lista; en una lista con vineta no toca nada.
+// El cursor esta en la linea del item nuevo, asi que sus siguientes empiezan en la linea de despues.
+function renumberAfterInsert(value: string, caret: number, parsed: ParsedListItem): string {
+  if (parsed.nextNumber === null) return value;
+  const newLineIndex = value.slice(0, caret).split('\n').length - 1;
+  return renumberFollowingItems(value, newLineIndex + 1, parsed.indent, parsed.nextNumber);
+}
+
+// Renumera los items ordenados que siguen a uno recien insertado, a partir de la linea `fromLineIndex`
+// (base 0). Entran en la secuencia las lineas contiguas con EXACTAMENTE la indentacion `indent` que casan
+// ORDERED_ITEM; las mas indentadas (sublistas) se saltan sin tocarlas; cualquier otra linea corta la
+// secuencia. `startNumber` es el numero del item anterior: el primero renumerado toma startNumber + 1, y asi
+// sucesivamente, conservando delimitador y espaciado de cada linea.
+export function renumberFollowingItems(value: string, fromLineIndex: number, indent: string, startNumber: number): string {
+  const lines = value.split('\n');
+  let current = startNumber;
+  for (let index = fromLineIndex; index < lines.length; index += 1) {
+    const line = lines[index] ?? '';
+    const item = ORDERED_ITEM.exec(line);
+    if (item !== null && item[1] === indent) {
+      current += 1;
+      lines[index] = `${indent}${current}${item[3]}${item[4]}${item[5]}`;
+      continue;
+    }
+    if (!isDeeperIndented(line, indent)) break;
+  }
+  return lines.join('\n');
+}
+
+// Una linea con contenido y mas indentacion que `indent` (parte de una sublista): no corta la secuencia.
+function isDeeperIndented(line: string, indent: string): boolean {
+  const leading = /^\s*/.exec(line)?.[0] ?? '';
+  return line.trim().length > 0 && leading.length > indent.length;
+}
+
+// Longitud de la indentacion y del marcador CON su espaciado («  3. » → 2 y 3), o null si la linea no es un
+// item o su espaciado no es EXACTAMENTE un espacio («1.  texto» o «-<tab>texto»: ahi el Retroceso normal borra
+// un caracter, no el marcador entero).
 function listMarkerSpan(line: string): { readonly indent: number; readonly marker: number } | null {
   const unordered = UNORDERED_ITEM.exec(line);
-  if (unordered !== null) return { indent: (unordered[1] ?? '').length, marker: `${unordered[2]}${unordered[3]}`.length };
+  if (unordered !== null) return singleSpaceSpan(unordered[1], `${unordered[2]}`, unordered[3]);
   const ordered = ORDERED_ITEM.exec(line);
-  if (ordered !== null) return { indent: (ordered[1] ?? '').length, marker: `${ordered[2]}${ordered[3]}${ordered[4]}`.length };
+  if (ordered !== null) return singleSpaceSpan(ordered[1], `${ordered[2]}${ordered[3]}`, ordered[4]);
   return null;
+}
+
+function singleSpaceSpan(indent: string | undefined, marker: string, spacing: string | undefined): { readonly indent: number; readonly marker: number } | null {
+  if (spacing !== ' ') return null;
+  return { indent: (indent ?? '').length, marker: marker.length + spacing.length };
 }
 
 // Retroceso justo detras del marcador de una lista («2. », «- »): borra el marcador entero (y su espaciado) de
@@ -78,19 +117,21 @@ interface ParsedListItem {
   readonly indent: string;
   readonly content: string;
   readonly nextMarker: string;
+  // Numero del item nuevo en una lista ordenada; null en una con vineta.
+  readonly nextNumber: number | null;
 }
 
 function parseListItem(line: string): ParsedListItem | null {
   const unordered = UNORDERED_ITEM.exec(line);
   if (unordered !== null) {
     const [, indent, bullet, spacing, content] = unordered;
-    return { indent: indent ?? '', content: (content ?? '').trim(), nextMarker: `${bullet}${spacing}` };
+    return { indent: indent ?? '', content: (content ?? '').trim(), nextMarker: `${bullet}${spacing}`, nextNumber: null };
   }
   const ordered = ORDERED_ITEM.exec(line);
   if (ordered !== null) {
     const [, indent, num, delimiter, spacing, content] = ordered;
     const next = Number(num) + 1;
-    return { indent: indent ?? '', content: (content ?? '').trim(), nextMarker: `${next}${delimiter}${spacing}` };
+    return { indent: indent ?? '', content: (content ?? '').trim(), nextMarker: `${next}${delimiter}${spacing}`, nextNumber: next };
   }
   return null;
 }
