@@ -4,7 +4,7 @@ import type { Translate } from '@shared/i18n/translator';
 import { useT } from '../../../i18n/uiLanguage';
 import { isArrowNavKey, nextIndexForArrow } from '../../a11y/keyboardNav';
 import { Icon, type IconName } from '../Icon';
-import { parseBoundedInteger, type IntegerLimits } from './settingsKitModel';
+import { confirmKeyAction, parseBoundedInteger, type IntegerLimits } from './settingsKitModel';
 
 // Piezas de campo de Ajustes. Todas reciben sus valores por props y no leen el store: la sección que las usa decide
 // de dónde sale cada valor. Los radios, bordes y alturas de fila viven en las constantes de aquí para que cambiar la
@@ -127,12 +127,18 @@ interface TextFieldProps {
   readonly mono?: boolean;
   readonly invalid?: boolean;
   readonly describedBy?: string;
+  // `password` para claves: el navegador no las recuerda ni las autocompleta.
+  readonly secret?: boolean;
+  readonly numeric?: boolean;
 }
 
 // Campo de texto a todo el ancho del formulario; `invalid` lo marca en rojo y lo anuncia.
-export function TextField({ value, onChange, ariaLabel, placeholder, mono = false, invalid = false, describedBy }: TextFieldProps): React.JSX.Element {
+export function TextField({ value, onChange, ariaLabel, placeholder, mono = false, invalid = false, describedBy, secret = false, numeric = false }: TextFieldProps): React.JSX.Element {
   return (
     <input
+      type={secret ? 'password' : 'text'}
+      autoComplete={secret ? 'off' : undefined}
+      inputMode={numeric ? 'numeric' : undefined}
       value={value}
       onChange={(e) => onChange(e.target.value)}
       placeholder={placeholder}
@@ -339,15 +345,29 @@ interface InlineConfirmProps {
   readonly onCancel: () => void;
 }
 
-// Confirmación en la propia línea de lo que se va a hacer, en rojo, en vez de un diálogo aparte.
+// Confirmación en la propia línea de lo que se va a hacer, en rojo, en vez de un diálogo aparte. El foco entra en
+// «cancelar» al aparecer (el botón que la abrió se desmonta y, sin esto, el foco se perdería y Escape cerraría
+// Ajustes) y Escape cierra SOLO la confirmación: no sube al diálogo.
 export function InlineConfirm({ text, confirmLabel, cancelLabel, onConfirm, onCancel }: InlineConfirmProps): React.JSX.Element {
+  const cancelRef = useRef<HTMLButtonElement | null>(null);
+  useEffect(() => cancelRef.current?.focus(), []);
+  const onKeyDown = (e: React.KeyboardEvent<HTMLDivElement>): void => {
+    if (confirmKeyAction(e.key) !== 'cancel') return;
+    e.preventDefault();
+    e.stopPropagation();
+    onCancel();
+  };
   return (
-    <div role="alert" className={`flex flex-wrap items-center gap-[8px] ${CONTROL_RADIUS} border border-mg-danger-border bg-mg-danger-bg px-[10px] py-[8px] text-[11.5px] text-mg-danger`}>
+    <div
+      role="alert"
+      onKeyDown={onKeyDown}
+      className={`flex flex-wrap items-center gap-[8px] ${CONTROL_RADIUS} border border-mg-danger-border bg-mg-danger-bg px-[10px] py-[8px] text-[11.5px] text-mg-danger`}
+    >
       <span className="min-w-0 flex-1">{text}</span>
       <button type="button" onClick={onConfirm} className={`${CONTROL_RADIUS} border border-mg-danger-border px-[10px] py-[4px] font-semibold hover:bg-mg-danger-strong`}>
         {confirmLabel}
       </button>
-      <button type="button" onClick={onCancel} className={`${CONTROL_RADIUS} px-[10px] py-[4px] text-mg-body2 hover:bg-mg-hover`}>
+      <button ref={cancelRef} type="button" onClick={onCancel} className={`${CONTROL_RADIUS} px-[10px] py-[4px] text-mg-body2 hover:bg-mg-hover`}>
         {cancelLabel}
       </button>
     </div>

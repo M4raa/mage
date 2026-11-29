@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { SETTINGS_GROUPS, SETTINGS_SECTIONS, initialSection, sectionByKey } from './settingsSections';
+import { SETTINGS_GROUPS, SETTINGS_SECTIONS, initialSection, providerProblems, sectionByKey, type ProviderProbeView } from './settingsSections';
 
 describe('initialSection', () => {
   it('initialSection_requestedExists_returnsIt', () => {
@@ -15,6 +15,44 @@ describe('initialSection', () => {
     expect(initialSection('')).toBe('conversations');
     expect(initialSection(null)).toBe('conversations');
     expect(initialSection(undefined)).toBe('conversations');
+  });
+});
+
+const settled = (kind: 'cli' | 'http', endpoint: string | null, error: unknown = null, failure: string | null = null): ProviderProbeView => ({
+  kind,
+  probe: { loading: false, failure, result: { kind, endpoint, models: null, error: error as never } },
+});
+
+describe('providerProblems', () => {
+  it('providerProblems_cliNotFound_countsOne', () => {
+    const probes = [settled('cli', '/usr/bin/claude'), settled('cli', null)];
+
+    expect(providerProblems(probes)).toBe(1);
+  });
+
+  it('providerProblems_endpointFailure_countsOne', () => {
+    const withResultError = settled('http', 'http://127.0.0.1:9/v1/models', { key: 'settings.providers.listFailed' });
+    const withIpcFailure: ProviderProbeView = { kind: 'http', probe: { loading: false, result: null, failure: 'IPC roto' } };
+
+    expect(providerProblems([withResultError])).toBe(1);
+    expect(providerProblems([withIpcFailure])).toBe(1);
+    expect(providerProblems([withResultError, withIpcFailure, settled('http', 'http://localhost:11434/v1/models')])).toBe(2);
+  });
+
+  it('providerProblems_loadingProbe_countsZero', () => {
+    const loading: ProviderProbeView = { kind: 'http', probe: { loading: true, result: null, failure: null } };
+    const unprobed: ProviderProbeView = { kind: 'cli', probe: null };
+
+    expect(providerProblems([loading, unprobed])).toBe(0);
+  });
+
+  it('providerProblems_noProbes_zero', () => {
+    expect(providerProblems([])).toBe(0);
+  });
+
+  it('providerProblems_cliWithCatalogNotice_isNotAProblem', () => {
+    // Claude y Codex dicen en `error` que su catálogo aún no se sondeó: es información, no un fallo.
+    expect(providerProblems([settled('cli', '/usr/bin/claude', { key: 'settings.providers.claudeCatalogPending' })])).toBe(0);
   });
 });
 

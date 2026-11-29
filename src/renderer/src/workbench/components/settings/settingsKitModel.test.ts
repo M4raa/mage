@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseBoundedInteger } from './settingsKitModel';
+import { confirmKeyAction, parseBoundedInteger } from './settingsKitModel';
 
 const LIMITS = { min: 4_000, max: 120_000 } as const;
 
@@ -38,5 +38,19 @@ describe('parseBoundedInteger', () => {
 
   it('parseBoundedInteger_inverseLimits_throwsWithValues', () => {
     expect(() => parseBoundedInteger('5', { min: 10, max: 1 })).toThrow('min=10');
+  });
+});
+
+describe('confirmKeyAction', () => {
+  it('confirmKeyAction_escape_cancelsOnlyTheConfirmation', () => {
+    // «cancel» = la confirmación se cierra y la tecla NO sube al diálogo (que cerraría Ajustes).
+    expect(confirmKeyAction('Escape')).toBe('cancel');
+  });
+
+  it('confirmKeyAction_otherKeys_leaveTheEventAlone', () => {
+    expect(confirmKeyAction('Enter')).toBeNull();
+    expect(confirmKeyAction('Tab')).toBeNull();
+    expect(confirmKeyAction('')).toBeNull();
+    expect(confirmKeyAction('escape')).toBeNull();
   });
 });
