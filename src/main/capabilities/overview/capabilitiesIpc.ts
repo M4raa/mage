@@ -14,6 +14,7 @@ export interface CapabilitiesIpcDeps {
   readonly pluginCatalog: (accountDir: string) => PluginCatalogView;
   readonly runPluginCommand: (accountDir: string, command: NativeCommand) => Promise<void>;
   readonly skillFile: (params: SkillFileParams) => SkillFileView;
+  readonly uninstallSkill: (params: SkillFileParams) => Promise<void>;
 }
 
 // El config dir pedido, solo si es el de una cuenta de Claude conocida.
@@ -74,4 +75,6 @@ export function registerCapabilitiesIpc(deps: CapabilitiesIpcDeps): void {
   deps.handle(IpcChannel.CapabilitiesPluginCatalog, (_event, arg) => deps.pluginCatalog(parseClaudeAccountDir(arg, deps.claudeAccountDirs())));
   deps.handle(IpcChannel.CapabilitiesPluginAction, (_event, arg) => runPluginAction(deps, parsePluginActionParams(arg, deps.claudeAccountDirs())));
   deps.handle(IpcChannel.CapabilitiesSkillFile, (_event, arg) => deps.skillFile(parseSkillFileParams(arg, deps.claudeAccountDirs())));
+  // `async`: un argumento inválido llega al renderer como un rechazo, igual que un fallo al borrar.
+  deps.handle(IpcChannel.CapabilitiesUninstallSkill, async (_event, arg) => deps.uninstallSkill(parseSkillFileParams(arg, deps.claudeAccountDirs())));
 }

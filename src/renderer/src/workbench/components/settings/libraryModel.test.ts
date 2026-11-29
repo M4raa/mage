@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { LibraryAccountView, LibraryBlock, LibraryEntryView, LibraryInstallView, LibraryKind, LibraryView } from '@shared/ipc';
-import { blockKey, canInstallKeyed, cardActions, embeddedAccount, entriesOfKinds, filterEntries, indexInstalls, installKey, keyedFieldsFor, kindFilters, resultKey, selectedAccount, shortCommit } from './libraryModel';
+import { blockKey, canInstallKeyed, cardActions, embeddedAccount, entriesOfKinds, filterEntries, indexInstalls, installKey, installStatus, keyedFieldsFor, kindFilters, resultKey, selectedAccount, shortCommit } from './libraryModel';
 
 const entry = (id: string, kind: LibraryKind): LibraryEntryView =>
   ({ id, kind, title: id, summary: '', publisher: '', version: '1', engines: [], platforms: [], scopes: ['user'] }) as unknown as LibraryEntryView;
@@ -28,6 +28,20 @@ describe('filterEntries', () => {
 
     expect(filterEntries(entries, 'mcp').map((e) => e.id)).toEqual(['b']);
     expect(filterEntries(entries, 'all')).toHaveLength(2);
+  });
+});
+
+describe('installStatus', () => {
+  it('installStatus_noInstall_none', () => {
+    expect(installStatus(null)).toBe('none');
+  });
+
+  it('installStatus_enabled_installed', () => {
+    expect(installStatus(install())).toBe('installed');
+  });
+
+  it('installStatus_disabled_disabled', () => {
+    expect(installStatus(install({ enabled: false }))).toBe('disabled');
   });
 });
 
@@ -77,7 +91,7 @@ describe('selectedAccount', () => {
 
 describe('message keys', () => {
   it('blockKey_everyBlock_hasKey', () => {
-    const blocks: LibraryBlock[] = ['engineNotDeclared', 'platformUnsupported', 'needsSecrets', 'kindNotInstallable', 'codexSkillsUnmeasured'];
+    const blocks: LibraryBlock[] = ['engineNotDeclared', 'platformUnsupported', 'needsSecrets', 'kindNotInstallable'];
 
     for (const block of blocks) expect(blockKey(block)).toBe(`library.block.${block}`);
   });

@@ -2,17 +2,11 @@
 // efectos: no recibe sistema de ficheros ni ejecutor, solo datos.
 import { isAbsolute, join } from 'node:path';
 import type { CapabilityEngine, CapabilityPackage } from '../capabilityPackage';
-import { claudeSkillRoot, installRouteFor, type InstallRoute } from '../installRoute';
+import { installRouteFor, skillRoot, type InstallRoute } from '../installRoute';
 import { configDirEnvVar, nativeInstallCommands, withPlatformLauncher, type NativeCommand } from '../nativeCommands';
 import type { LibraryCatalogEntry, LibraryComponent } from './libraryCatalog';
 
-export const INSTALL_BLOCKS = [
-  'engineNotDeclared',
-  'platformUnsupported',
-  'needsSecrets',
-  'kindNotInstallable',
-  'codexSkillsUnmeasured',
-] as const;
+export const INSTALL_BLOCKS = ['engineNotDeclared', 'platformUnsupported', 'needsSecrets', 'kindNotInstallable'] as const;
 export type InstallBlock = (typeof INSTALL_BLOCKS)[number];
 
 const SAFE_DISPLAY_ARG = /^[A-Za-z0-9@%+=:,./#_-]+$/;
@@ -62,7 +56,6 @@ export function installBlockFor(
   if (!(entry.platforms as readonly string[]).includes(platform)) return 'platformUnsupported';
   if ((pkg.requires.secrets ?? []).length > 0 && !isKeyedStdioMcp(pkg)) return 'needsSecrets';
   if (pkg.kind === 'agent' || pkg.kind === 'hook') return 'kindNotInstallable';
-  if (pkg.kind === 'skill' && engine === 'codex') return 'codexSkillsUnmeasured';
   return null;
 }
 
@@ -78,7 +71,7 @@ export function formatCommand(command: NativeCommand): string {
 function previewFiles(request: PreviewRequest, contents: ReadonlyMap<string, Buffer> | null): PreviewFile[] {
   const { entry, accountDir } = request;
   if (contents === null) throw new Error(`Vista previa de ${entry.id}: faltan los contenidos que se copiarían`);
-  const root = claudeSkillRoot(accountDir, entry.package.id);
+  const root = skillRoot(accountDir, entry.package.id);
   return entry.package.files.map(({ relPath, sha256 }) => {
     const data = contents.get(relPath);
     if (data === undefined) throw new Error(`Vista previa de ${entry.id}: falta el contenido de ${relPath}`);

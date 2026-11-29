@@ -20,7 +20,7 @@ import type { CapabilityFs } from '../capabilityFs';
 import type { CapabilityEngine, CapabilityPackage } from '../capabilityPackage';
 import { previewValue } from '../capabilityPackage';
 import type { CommandRunner } from '../commandRunner';
-import { claudeSkillRoot, installRouteFor } from '../installRoute';
+import { installRouteFor, skillRoot } from '../installRoute';
 import {
   nativeInstallCommands,
   nativeListCommand,
@@ -347,7 +347,7 @@ export class LibraryService {
 
   private installFiles(pkg: CapabilityPackage, key: LibraryKey, entry: LibraryCatalogEntry | null): LibraryActionResult {
     if (entry === null) throw new Error(`Faltan los contenidos que copiar de ${pkg.id}`);
-    const targetRoot = claudeSkillRoot(key.accountDir, pkg.id);
+    const targetRoot = skillRoot(key.accountDir, pkg.id);
     const result = installOwnedFiles(this.ownedCtx(), { pkg, engine: key.engine, scope: 'user', targetRoot }, this.deps.contentsOf(entry));
     if (result.status === 'installed') return DONE;
     if (result.status === 'collision') return { status: 'collision', items: result.collisions.map((c) => c.absPath) };
@@ -382,7 +382,7 @@ export class LibraryService {
   }
 
   private uninstallFiles(pkg: CapabilityPackage, key: LibraryKey): LibraryActionResult {
-    const targetRoot = claudeSkillRoot(key.accountDir, pkg.id);
+    const targetRoot = skillRoot(key.accountDir, pkg.id);
     const result = uninstallOwnedFiles(this.ownedCtx(), { packageId: pkg.id, engine: key.engine, scope: 'user', targetRoot });
     if (result.status === 'modifiedByUser') return { status: 'modifiedByUser', items: result.paths };
     return DONE;

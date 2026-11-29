@@ -1,71 +1,53 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { LibraryKind } from '@shared/ipc';
 import type { MessageKey } from '@shared/i18n/messageKeys.generated';
 import type { Translate } from '@shared/i18n/translator';
 import { useT } from '../../../i18n/uiLanguage';
 import { describeError } from '../../describeError';
 import type { Account } from '../../types';
-import {
-  accountChoice,
-  CAPABILITY_PAGE_CLASS,
-  CapabilityHeader,
-  CapabilityList,
-  CapabilityRow,
-  useClaudeAccountChoice,
-  type CapabilityChoice,
-  type CapabilityTab,
-} from './CapabilityPage';
-import { LibrarySection } from './LibrarySection';
+import { accountChoice, useClaudeAccountChoice } from './CapabilityPage';
+import { CatalogList } from './CatalogList';
+import { RecordList, type RecordListSpec } from './RecordList';
+import { BUTTON_CLASS, SettingsPage } from './SettingsKit';
 import { SkillDetail } from './SkillDetail';
-import {
-  classifySkills,
-  filterSkills,
-  parseSkillFilter,
-  parseSkillSort,
-  SKILL_FILTERS,
-  SKILL_SORTS,
-  sortSkills,
-  type SkillEntry,
-  type SkillFilter,
-  type SkillSort,
-} from './skillsModel';
+import { canUninstall, classifySkills, SKILL_GROUP_ORDER, sortByName, type SkillEntry, type SkillOriginKind } from './skillsModel';
 
-// Página Skills de Capacidades: las skills de UNA cuenta de Claude con su ORIGEN. Sale de la
-// caché del catálogo de comandos, que llena cada sesión al arrancar, y de los plugins instalados.
+// Skills de Ajustes: las skills de UNA cuenta de Claude con su ORIGEN, agrupadas por él. Sale de la caché del catálogo de
+// comandos, que llena cada sesión al arrancar, y de los plugins instalados. Las propias y las del proyecto se desinstalan;
+// las de la organización y las de los plugins se ven con su candado: se gestionan en su origen.
 
-const FILTER_LABELS = {
-  all: 'capabilities.skills.filter.all',
-  user: 'capabilities.skills.filter.user',
-  project: 'capabilities.skills.filter.project',
-  plugin: 'capabilities.skills.filter.plugin',
-  organization: 'capabilities.skills.filter.organization',
-} as const satisfies Record<SkillFilter, MessageKey>;
-const SORT_LABELS = {
-  name: 'capabilities.skills.sort.name',
-  origin: 'capabilities.skills.sort.origin',
-} as const satisfies Record<SkillSort, MessageKey>;
 const SKILL_LIBRARY_KINDS: readonly LibraryKind[] = ['skill', 'agent', 'hook'];
+const GROUP_LABELS = {
+  user: 'settings.skills.group.user',
+  organization: 'settings.skills.group.organization',
+  plugin: 'settings.skills.group.plugin',
+  project: 'settings.skills.group.project',
+} as const satisfies Record<SkillOriginKind, MessageKey>;
 
 type SkillsState = { readonly entries: readonly SkillEntry[] | null; readonly error: string | null };
+// Lo cargado es de UNA cuenta: al cambiar de cuenta, hasta que llega la suya, se ve «cargando» y no la lista de la otra.
+type LoadedSkills = SkillsState & { readonly dir: string | null };
+const LOADING: SkillsState = { entries: null, error: null };
 
-function useSkillEntries(accountDir: string | null): SkillsState {
-  const [state, setState] = useState<SkillsState>({ entries: null, error: null });
+function useSkillEntries(accountDir: string | null): SkillsState & { readonly reload: () => void } {
+  const [loaded, setLoaded] = useState<LoadedSkills>({ dir: null, ...LOADING });
+  const [nonce, setNonce] = useState(0);
   useEffect(() => {
     if (accountDir === null) return undefined;
     let cancelled = false;
-    setState({ entries: null, error: null });
     Promise.all([window.mage.loadCommandCatalog(accountDir), window.mage.capabilitiesOverview(accountDir)])
       .then(([commands, overview]) => {
-        if (!cancelled) setState({ entries: classifySkills(commands, overview.plugins), error: null });
+        if (!cancelled) setLoaded({ dir: accountDir, entries: classifySkills(commands, overview.plugins), error: null });
       })
       .catch((err: unknown) => {
-        if (!cancelled) setState({ entries: null, error: describeError(err) });
+        if (!cancelled) setLoaded({ dir: accountDir, entries: null, error: describeError(err) });
       });
     return () => {
       cancelled = true;
     };
-  }, [accountDir]);
-  return state;
+  }, [accountDir, nonce]);
+  const reload = useCallback(() => setNonce((value) => value + 1), []);
+  return { ...(loaded.dir === accountDir ? loaded : LOADING), reload };
 }
 
 function skillOriginText(t: Translate, entry: SkillEntry): string {
@@ -77,124 +59,106 @@ function skillOriginText(t: Translate, entry: SkillEntry): string {
   return t('capabilities.skills.origin.pluginMarketplace', { plugin, marketplace: entry.marketplace });
 }
 
-function SkillRow({ entry, onOpen }: { readonly entry: SkillEntry; readonly onOpen: (name: string) => void }): React.JSX.Element {
-  const t = useT();
-  const copy = (): void =>
-    void navigator.clipboard.writeText(`/${entry.name}`).catch((err: unknown) => console.warn('No se pudo copiar la skill:', describeError(err)));
-  return (
-    <CapabilityRow
-      icon="brain"
-      name={entry.name}
-      chips={entry.plugin === null ? [] : [entry.plugin]}
-      origin={skillOriginText(t, entry)}
-      description={entry.description}
-      menu={[{ label: t('capabilities.skills.copy', { name: entry.name }), onSelect: copy }]}
-      dataAttrs={{ 'data-capability-row': entry.name, 'data-skill-origin': entry.origin }}
-      onOpen={() => onOpen(entry.name)}
-    />
-  );
+interface SkillListDeps {
+  readonly t: Translate;
+  readonly entries: readonly SkillEntry[];
+  readonly state: RecordListSpec<SkillEntry, null>['state'];
+  readonly accountDir: string;
+  readonly head: React.ReactNode;
+  readonly uninstall: (entry: SkillEntry) => Promise<void>;
 }
 
-function SkillList({ state, visible, onOpen }: { readonly state: SkillsState; readonly visible: readonly SkillEntry[]; readonly onOpen: (name: string) => void }): React.JSX.Element {
-  const t = useT();
-  const message = 'text-[11px] text-mg-muted';
-  if (state.error !== null) return <div role="alert" className="text-[11px] text-mg-danger">{t('capabilities.loadError', { error: state.error })}</div>;
-  if (state.entries === null) return <p className={message}>{t('mcp.common.loading')}</p>;
-  if (state.entries.length === 0) return <p className={message}>{t('capabilities.skills.empty')}</p>;
-  if (visible.length === 0) return <p className={message}>{t('capabilities.noMatches')}</p>;
-  return (
-    <CapabilityList label={t('capabilities.skills.listAria')}>
-      {visible.map((entry) => (
-        <SkillRow key={entry.name} entry={entry} onOpen={onOpen} />
-      ))}
-    </CapabilityList>
-  );
+// El motivo por el que una skill no se puede quitar desde aquí (su candado), o null si se puede.
+function lockReason(t: Translate, entry: SkillEntry): string | null {
+  if (canUninstall(entry.origin)) return null;
+  if (entry.origin === 'plugin') return t('settings.skills.lock.plugin', { plugin: entry.plugin ?? entry.name });
+  return t('settings.skills.lock.organization');
 }
 
-function DiscoverSkills({ accountDir }: { readonly accountDir: string }): React.JSX.Element {
-  const t = useT();
-  return (
-    <div className="flex flex-col gap-[8px]">
-      <p className="text-[11px] text-mg-sec">{t('capabilities.skills.discoverIntro')}</p>
-      <LibrarySection kinds={SKILL_LIBRARY_KINDS} accountDir={accountDir} />
-    </div>
-  );
+export function skillListSpec(deps: SkillListDeps): RecordListSpec<SkillEntry, null> {
+  const { t } = deps;
+  return {
+    listKey: 'skills',
+    items: deps.entries,
+    idOf: (entry) => entry.name,
+    row: (entry) => ({
+      title: `/${entry.name}`,
+      mono: true,
+      sub: entry.description,
+      side: entry.origin === 'plugin' ? entry.plugin : undefined,
+      data: { 'data-capability-row': entry.name, 'data-skill-origin': entry.origin },
+    }),
+    groupOf: (entry) => t(GROUP_LABELS[entry.origin]),
+    groupOrder: SKILL_GROUP_ORDER.map((origin) => t(GROUP_LABELS[origin])),
+    searchable: true,
+    searchPlaceholder: t('capabilities.skills.searchPlaceholder'),
+    head: deps.head,
+    readOnly: (entry) => lockReason(t, entry),
+    toDraft: () => null,
+    renderForm: ({ item }) => (item === null ? null : <SkillDetail entry={item} accountDir={deps.accountDir} originText={skillOriginText(t, item)} />),
+    remove: deps.uninstall,
+    removeLabel: t('settings.skills.uninstall'),
+    removeConfirmLabel: t('settings.skills.uninstallConfirm'),
+    removeText: (entry) => t('settings.skills.uninstallText', { name: entry.name }),
+    empty: { title: t('capabilities.skills.empty'), text: t('settings.skills.emptyText') },
+    state: deps.state,
+  };
 }
 
-interface ChoiceContext {
+function SkillsHead({ accounts, accountDir, onAccount, onCatalog }: {
   readonly accounts: readonly Account[];
   readonly accountDir: string;
-  readonly setAccountDir: (dir: string) => void;
-  readonly tab: CapabilityTab;
-  readonly filter: SkillFilter;
-  readonly setFilter: (filter: SkillFilter) => void;
-  readonly sort: SkillSort;
-  readonly setSort: (sort: SkillSort) => void;
+  readonly onAccount: (dir: string) => void;
+  readonly onCatalog: () => void;
+}): React.JSX.Element {
+  const t = useT();
+  const choice = accountChoice(t, accounts, accountDir, onAccount);
+  return (
+    <>
+      <select
+        data-capability-choice={choice.id}
+        aria-label={choice.ariaLabel}
+        value={choice.value}
+        onChange={(e) => choice.onChange(e.target.value)}
+        className="min-w-0 rounded-[7px] border border-mg-border-ctrl bg-mg-window px-[7px] py-[5px] text-[11.5px] text-mg-body"
+      >
+        {choice.options.map((option) => (
+          <option key={option.id} value={option.id}>{option.label}</option>
+        ))}
+      </select>
+      <button type="button" data-skills-catalog="true" onClick={onCatalog} className={BUTTON_CLASS}>{t('settings.skills.addFromCatalog')}</button>
+    </>
+  );
 }
 
-function skillChoices(t: Translate, ctx: ChoiceContext): readonly CapabilityChoice[] {
-  const account = accountChoice(t, ctx.accounts, ctx.accountDir, ctx.setAccountDir);
-  if (ctx.tab === 'discover') return [account];
-  const filter: CapabilityChoice = {
-    id: 'filter',
-    ariaLabel: t('capabilities.filter.aria'),
-    value: ctx.filter,
-    options: SKILL_FILTERS.map((id) => ({ id, label: t(FILTER_LABELS[id]) })),
-    onChange: (value) => ctx.setFilter(parseSkillFilter(value)),
-  };
-  const sort: CapabilityChoice = {
-    id: 'sort',
-    ariaLabel: t('capabilities.sort.aria'),
-    value: ctx.sort,
-    options: SKILL_SORTS.map((id) => ({ id, label: t(SORT_LABELS[id]) })),
-    onChange: (value) => ctx.setSort(parseSkillSort(value)),
-  };
-  return [account, filter, sort];
-}
-
-// La skill abierta en detalle: solo en «Tus skills» y si sigue en el catálogo.
-function openedSkill(entries: readonly SkillEntry[] | null, tab: CapabilityTab, opened: string | null): SkillEntry | null {
-  if (tab !== 'mine' || opened === null) return null;
-  return entries?.find((entry) => entry.name === opened) ?? null;
+function listState(state: SkillsState): SkillListDeps['state'] {
+  if (state.error !== null) return { error: state.error };
+  return state.entries === null ? 'loading' : 'ready';
 }
 
 export function SkillsPage(): React.JSX.Element {
   const t = useT();
   const { accounts, accountDir, setAccountDir } = useClaudeAccountChoice();
-  const [tab, setTab] = useState<CapabilityTab>('mine');
-  const [query, setQuery] = useState('');
-  const [filter, setFilter] = useState<SkillFilter>('all');
-  const [sort, setSort] = useState<SkillSort>('name');
+  const [catalog, setCatalog] = useState(false);
   const state = useSkillEntries(accountDir);
-  const [opened, setOpened] = useState<string | null>(null);
-  useEffect(() => setOpened(null), [accountDir]);
-  const visible = useMemo(
-    () => (state.entries === null ? [] : sortSkills(filterSkills(state.entries, query, filter), sort)),
-    [state.entries, query, filter, sort],
-  );
-  if (accountDir === null) return <div className={CAPABILITY_PAGE_CLASS}>{t('capabilities.noClaudeAccounts')}</div>;
-  const openedEntry = openedSkill(state.entries, tab, opened);
-  if (openedEntry !== null) {
-    return (
-      <div data-capabilities-page="skills" className={CAPABILITY_PAGE_CLASS}>
-        <SkillDetail entry={openedEntry} accountDir={accountDir} originText={skillOriginText(t, openedEntry)} onBack={() => setOpened(null)} />
-      </div>
-    );
-  }
-  const choices = skillChoices(t, { accounts, accountDir, setAccountDir, tab, filter, setFilter, sort, setSort });
-  const add = [{ label: t('capabilities.skills.addFromLibrary'), onSelect: () => setTab('discover') }];
+  const entries = useMemo(() => sortByName(state.entries ?? []), [state.entries]);
+  if (accountDir === null) return <SettingsPage wide><p className="text-[11.5px] text-mg-muted">{t('capabilities.noClaudeAccounts')}</p></SettingsPage>;
+  // Quitarla borra su carpeta (main) y la saca del catálogo cacheado; se vuelve a leer para que desaparezca de la lista.
+  const uninstall = async (entry: SkillEntry): Promise<void> => {
+    await window.mage.capabilitiesUninstallSkill({ accountDir, name: entry.name, origin: entry.origin });
+    state.reload();
+  };
+  const head = <SkillsHead accounts={accounts} accountDir={accountDir} onAccount={setAccountDir} onCatalog={() => setCatalog(true)} />;
+  const spec = skillListSpec({ t, entries, state: listState(state), accountDir, head, uninstall });
   return (
-    <div data-capabilities-page="skills" className={CAPABILITY_PAGE_CLASS}>
-      <CapabilityHeader
-        tab={tab}
-        onTab={setTab}
-        query={tab === 'mine' ? query : null}
-        onQuery={setQuery}
-        placeholder={t('capabilities.skills.searchPlaceholder')}
-        choices={choices}
-        add={add}
-      />
-      {tab === 'mine' ? <SkillList state={state} visible={visible} onOpen={setOpened} /> : <DiscoverSkills accountDir={accountDir} />}
-    </div>
+    <SettingsPage wide>
+      <div data-capabilities-page="skills" className="flex flex-col gap-[10px]">
+        {catalog ? (
+          <CatalogList kinds={SKILL_LIBRARY_KINDS} preferredAccountDir={accountDir} backLabel={t('settings.skills.backToMine')} onBack={() => setCatalog(false)} />
+        ) : (
+          <RecordList spec={spec} />
+        )}
+      </div>
+    </SettingsPage>
   );
 }

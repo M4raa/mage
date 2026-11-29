@@ -8,9 +8,10 @@ describe('initialSection', () => {
   });
 
   it('initialSection_unknownOrNull_returnsConversations', () => {
-    // `storage` y `widget` son ids que ya no existen: caen en la primera sección, no rompen.
+    // `storage`, `widget` y `library` son ids que ya no existen: caen en la primera sección, no rompen.
     expect(initialSection('storage')).toBe('conversations');
     expect(initialSection('widget')).toBe('conversations');
+    expect(initialSection('library')).toBe('conversations');
     expect(initialSection('no-existe')).toBe('conversations');
     expect(initialSection('')).toBe('conversations');
     expect(initialSection(null)).toBe('conversations');
@@ -105,12 +106,13 @@ describe('SETTINGS_SECTIONS', () => {
     for (const section of SETTINGS_SECTIONS) expect(sectionByKey(section.key)).toBe(section);
   });
 
-  it('settingsSections_storageAndWidget_areGone', () => {
+  it('settingsSections_storageWidgetAndLibrary_areGone', () => {
     const keys: readonly string[] = SETTINGS_SECTIONS.map((section) => section.key);
 
     expect(keys).toContain('conversations');
     expect(keys).toContain('window');
     expect(keys).not.toContain('storage');
     expect(keys).not.toContain('widget');
+    expect(keys).not.toContain('library');
   });
 });

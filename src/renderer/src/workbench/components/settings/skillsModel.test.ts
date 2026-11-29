@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { SlashCommandInfo } from '@shared/events';
 import type { InstalledPluginView } from '@shared/capabilities';
-import { classifySkill, classifySkills, filterSkills, parseSkillFilter, sortSkills, type SkillEntry } from './skillsModel';
+import { canUninstall, classifySkill, classifySkills, SKILL_GROUP_ORDER, sortByName, type SkillEntry } from './skillsModel';
 
 const cmd = (name: string, description: string): SlashCommandInfo => ({ name, description, argumentHint: null, aliases: [] });
 const NO_MARKETS: ReadonlyMap<string, string> = new Map();
@@ -54,36 +54,31 @@ describe('classifySkills', () => {
   });
 });
 
-describe('filterSkills', () => {
-  it('filterSkills_textoEnDescripcion_laEncuentra', () => {
-    const entries = [entry('a', 'user', 'Diseña interfaces'), entry('b', 'user', 'Otra')];
-
-    expect(filterSkills(entries, 'INTERFACES', 'all').map((e) => e.name)).toEqual(['a']);
-  });
-
-  it('filterSkills_filtroOrganizacion_soloEsas', () => {
-    const entries = [entry('a', 'user'), entry('b', 'organization')];
-
-    expect(filterSkills(entries, '', 'organization').map((e) => e.name)).toEqual(['b']);
-  });
-
-  it('filterSkills_sinFiltro_mismaLista', () => {
-    const entries = [entry('a', 'user')];
-
-    expect(filterSkills(entries, '', 'all')).toBe(entries);
+describe('canUninstall', () => {
+  it('canUninstall_userOrProject_true_othersFalse', () => {
+    expect(canUninstall('user')).toBe(true);
+    expect(canUninstall('project')).toBe(true);
+    expect(canUninstall('organization')).toBe(false);
+    expect(canUninstall('plugin')).toBe(false);
   });
 });
 
-describe('sortSkills', () => {
-  it('sortSkills_porOrigen_tuyasPrimero', () => {
-    const entries = [entry('z', 'organization'), entry('b', 'user'), entry('a', 'user'), entry('m', 'plugin')];
+describe('sortByName', () => {
+  it('sortByName_mixedOrigins_orderedByNameWithoutMutating', () => {
+    const entries = [entry('z', 'organization'), entry('b', 'user'), entry('a', 'user')];
 
-    expect(sortSkills(entries, 'origin').map((e) => e.name)).toEqual(['a', 'b', 'm', 'z']);
+    expect(sortByName(entries).map((e) => e.name)).toEqual(['a', 'b', 'z']);
+    expect(entries.map((e) => e.name)).toEqual(['z', 'b', 'a']);
+  });
+
+  it('sortByName_empty_returnsEmpty', () => {
+    expect(sortByName([])).toEqual([]);
   });
 });
 
-describe('parseSkillFilter', () => {
-  it('parseSkillFilter_desconocido_all', () => {
-    expect(parseSkillFilter('otra')).toBe('all');
+describe('SKILL_GROUP_ORDER', () => {
+  it('SKILL_GROUP_ORDER_coversEveryOriginOnce', () => {
+    expect([...SKILL_GROUP_ORDER].sort()).toEqual(['organization', 'plugin', 'project', 'user']);
+    expect(SKILL_GROUP_ORDER[0]).toBe('user');
   });
 });

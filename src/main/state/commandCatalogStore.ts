@@ -80,6 +80,15 @@ export class CommandCatalogStore {
     });
   }
 
+  // Quita UN comando del catalogo de una cuenta (una skill desinstalada): el catalogo solo se reescribe cuando una sesion
+  // lo reporta, y hasta entonces la skill seguiria saliendo en la lista. Sin esa cuenta o sin ese nombre, no escribe nada.
+  removeCommand(accountDir: string, name: string): void {
+    if (name.length === 0) throw new Error(`Nombre de comando vacio al quitarlo del catalogo: ${JSON.stringify(name)}`);
+    const entry = this.readFileOrNull()?.byAccount[accountDir];
+    if (entry === undefined || !entry.commands.some((command) => command.name === name)) return;
+    this.writeEntry(accountDir, entry.measuredAtMs, (previous) => ({ ...previous, commands: previous.commands.filter((command) => command.name !== name) }));
+  }
+
   // Modelos cacheados de UNA cuenta. Vacio en los mismos casos que `load`: entonces el selector usa la
   // lista de reserva, que es lo de antes de la cache.
   loadModels(accountDir: string): readonly ProviderModel[] {

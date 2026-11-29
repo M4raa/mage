@@ -1,8 +1,9 @@
 import { join, resolve, sep } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { SkillFileParams } from '@shared/capabilities';
+import type { LibraryTarget } from '@shared/ipc';
 import type { OverviewFs } from './capabilitiesOverview';
-import { readSkillFile, SKILL_MAX_BYTES, splitSkillName } from './skillFiles';
+import { readSkillFile, SKILL_MAX_BYTES, splitSkillName, uninstallSkill, type SkillUninstallDeps } from './skillFiles';
 
 function memoryFs(files: ReadonlyMap<string, string>): OverviewFs {
   return {
@@ -80,6 +81,129 @@ describe('readSkillFile', () => {
     const result = readSkillFile({ fs, projectDir: null }, skill('big', 'user'));
 
     expect(result).toEqual({ state: 'too_large', path: file, sizeBytes: SKILL_MAX_BYTES + 1 });
+  });
+});
+
+// FS en memoria para desinstalar: `links` son carpetas que son enlaces (junction o symlink) y `real` dice a dónde
+// resuelve cada ruta que no es ella misma. Quitar un enlace NUNCA toca lo que hay bajo su destino.
+interface UninstallHarness {
+  readonly deps: SkillUninstallDeps;
+  readonly files: Map<string, string>;
+  readonly removedLinks: string[];
+  readonly libraryRemove: ReturnType<typeof vi.fn<(target: LibraryTarget) => Promise<{ status: 'done'; appliesOnNextSession: true }>>>;
+}
+
+function uninstallHarness(options: {
+  readonly files: ReadonlyMap<string, string>;
+  readonly links?: readonly string[];
+  readonly real?: ReadonlyMap<string, string>;
+  readonly projectDir?: string | null;
+  readonly library?: LibraryTarget | null;
+}): UninstallHarness {
+  const files = new Map(options.files);
+  const links = new Set(options.links ?? []);
+  const removedLinks: string[] = [];
+  const libraryRemove = vi.fn(async (_target: LibraryTarget) => ({ status: 'done' as const, appliesOnNextSession: true as const }));
+  const under = (dir: string): string[] => [...files.keys()].filter((key) => key.startsWith(dir + sep));
+  const deps: SkillUninstallDeps = {
+    fs: {
+      exists: (path) => files.has(path) || under(path).length > 0 || links.has(path),
+      readFile: (path) => Buffer.from(files.get(path) ?? ''),
+      listFiles: under,
+      realpath: (path) => options.real?.get(path) ?? path,
+      isLink: (path) => links.has(path),
+      removeLink: (path) => void removedLinks.push(path),
+      removeTree: (path) => void under(path).forEach((key) => files.delete(key)),
+    },
+    projectDir: options.projectDir ?? null,
+    libraryTarget: () => options.library ?? null,
+    libraryRemove,
+  };
+  return { deps, files, removedLinks, libraryRemove };
+}
+
+describe('uninstallSkill', () => {
+  it('uninstallSkill_userSkill_removesFolder', async () => {
+    const folder = join(ACCOUNT, 'skills', 'borrar');
+    const other = join(ACCOUNT, 'skills', 'otra', 'SKILL.md');
+    const h = uninstallHarness({ files: new Map([[join(folder, 'SKILL.md'), 'x'], [join(folder, 'ref', 'a.md'), 'y'], [other, 'z']]) });
+
+    await uninstallSkill(h.deps, skill('borrar', 'user'));
+
+    expect([...h.files.keys()]).toEqual([other]);
+    expect(h.libraryRemove).not.toHaveBeenCalled();
+  });
+
+  it('uninstallSkill_projectSkill_removesFolderUnderProject', async () => {
+    const folder = join(PROJECT, '.claude', 'skills', 'local');
+    const h = uninstallHarness({ files: new Map([[join(folder, 'SKILL.md'), 'x']]), projectDir: PROJECT });
+
+    await uninstallSkill(h.deps, skill('local', 'project'));
+
+    expect(h.files.size).toBe(0);
+  });
+
+  it.each(['organization', 'plugin'] as const)('uninstallSkill_organizationOrigin_throws (%s)', async (origin) => {
+    const file = join(ACCOUNT, 'skills', 'synced', 'o_u', 'docx', 'SKILL.md');
+    const h = uninstallHarness({ files: new Map([[file, 'x']]) });
+
+    await expect(uninstallSkill(h.deps, skill('anthropic-skills:docx', origin))).rejects.toThrow(JSON.stringify(origin));
+    expect(h.files.has(file)).toBe(true);
+  });
+
+  it('uninstallSkill_symlinkOutsideRoot_removesLinkOnly', async () => {
+    const link = join(ACCOUNT, 'skills', 'enlazada');
+    const target = resolve('elsewhere', 'enlazada');
+    const targetFile = join(target, 'SKILL.md');
+    const h = uninstallHarness({ files: new Map([[targetFile, 'x'], [join(link, 'SKILL.md'), 'x']]), links: [link], real: new Map([[link, target]]) });
+
+    await uninstallSkill(h.deps, skill('enlazada', 'user'));
+
+    expect(h.removedLinks).toEqual([link]);
+    expect(h.files.has(targetFile)).toBe(true);
+  });
+
+  it('uninstallSkill_pathEscapesRoot_throws', async () => {
+    const folder = join(ACCOUNT, 'skills', 'escapa');
+    const outside = resolve('elsewhere', 'escapa');
+    const h = uninstallHarness({ files: new Map([[join(folder, 'SKILL.md'), 'x']]), real: new Map([[folder, outside]]) });
+
+    await expect(uninstallSkill(h.deps, skill('escapa', 'user'))).rejects.toThrow(outside);
+    expect(h.files.has(join(folder, 'SKILL.md'))).toBe(true);
+    expect(h.removedLinks).toEqual([]);
+  });
+
+  it('uninstallSkill_projectWithoutProjectDir_throws', async () => {
+    const h = uninstallHarness({ files: new Map([[join(PROJECT, '.claude', 'skills', 'local', 'SKILL.md'), 'x']]), projectDir: null });
+
+    await expect(uninstallSkill(h.deps, skill('local', 'project'))).rejects.toThrow('"local"');
+    expect(h.files.size).toBe(1);
+  });
+
+  it('uninstallSkill_missingFolder_throwsWithName', async () => {
+    const h = uninstallHarness({ files: new Map() });
+
+    await expect(uninstallSkill(h.deps, skill('fantasma', 'user'))).rejects.toThrow('"fantasma"');
+  });
+
+  it('uninstallSkill_installedByLibrary_removesThroughLibrary', async () => {
+    const folder = join(ACCOUNT, 'skills', 'ecc-tdd-workflow');
+    const target: LibraryTarget = { packageId: 'ecc-tdd-workflow', engine: 'claude', accountDir: ACCOUNT };
+    const h = uninstallHarness({ files: new Map([[join(folder, 'SKILL.md'), 'x']]), library: target });
+
+    await uninstallSkill(h.deps, skill('ecc-tdd-workflow', 'user'));
+
+    // La carpeta la quita la biblioteca (que también limpia su registro), no un borrado directo.
+    expect(h.libraryRemove).toHaveBeenCalledWith(target);
+    expect(h.files.has(join(folder, 'SKILL.md'))).toBe(true);
+  });
+
+  it('uninstallSkill_libraryRefusesToRemove_throwsWithStatus', async () => {
+    const target: LibraryTarget = { packageId: 'ecc-tdd-workflow', engine: 'claude', accountDir: ACCOUNT };
+    const h = uninstallHarness({ files: new Map([[join(ACCOUNT, 'skills', 'ecc-tdd-workflow', 'SKILL.md'), 'x']]), library: target });
+    h.libraryRemove.mockResolvedValueOnce({ status: 'modifiedByUser' } as never);
+
+    await expect(uninstallSkill(h.deps, skill('ecc-tdd-workflow', 'user'))).rejects.toThrow('modifiedByUser');
   });
 });
 
