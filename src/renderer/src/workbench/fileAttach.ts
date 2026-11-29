@@ -24,6 +24,13 @@ export function isAttachableImage(file: { readonly type: string }): boolean {
   return ALLOWED_IMAGE_TYPES.has(file.type);
 }
 
+// Reparte los ficheros en imágenes adjuntables y el resto, conservando el orden.
+export function partitionAttachable<T extends { readonly type: string }>(
+  files: readonly T[],
+): { readonly images: readonly T[]; readonly others: readonly T[] } {
+  return { images: files.filter(isAttachableImage), others: files.filter((file) => !isAttachableImage(file)) };
+}
+
 // Ruta relativa con `/` si `absPath` cae DENTRO de `cwd` (sin mayúsculas cuando `cwd` lleva letra de unidad); si no, null.
 export function relativeToCwd(cwd: string, absPath: string): string | null {
   if (cwd.length === 0 || absPath.length === 0) return null;
