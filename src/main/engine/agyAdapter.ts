@@ -5,54 +5,60 @@ import type { MageEvent, PermissionDecision } from '@shared/events';
 import { localized, UserFacingError } from '@shared/i18n/localizedText';
 import { AGY_EFFORT_LEVELS, AGY_PERMISSION_MODES, agyModelFixesEffort } from '@shared/providers';
 import { resolveAgyBinary } from '../os/agyBinaryResolver';
-import { AgyTurnTracker } from './agyNormalize';
-import { AGY_FILE_TOKEN_ENV, type AgyProfileMode } from './agyProfile';
-import type { AuthModel, LaunchParams, PermissionRef, ProviderAdapter, SpawnPlan } from './providerAdapter';
+import type { AgentSpawnCommand } from '../os/agentBinaryResolver';
 import { scrubAgentEnv } from '../os/agentEnv';
+import { AGY_FILE_TOKEN_ENV, type AgyProfileMode } from './agyProfile';
+import { normalizeAcpUpdate, permissionOutcome, permissionRequestOf, sessionSetupOf, thoughtLevelsOf, toAcpMode, turnResultOf } from './acpProtocol';
+import { classifyRpcMessage, describeRpcError, isRecord, redactEventSecrets, type RpcId, type RpcMessage } from './jsonRpc';
+import type { AuthModel, LaunchParams, PermissionRef, ProviderAdapter, SpawnPlan } from './providerAdapter';
 
-// Adapter del CLI de Antigravity (`agy`) como motor NATIVO (E3). Por defecto consume la SUSCRIPCION de
-// Google con el login propio de `agy`; una cuenta de agy POR CLAVE (grupo E) lleva su `GEMINI_API_KEY`.
-// Las dos corren con un perfil (`USERPROFILE`) propio de Mage: la de clave, el de su cuenta; la de
-// suscripcion, uno comun (el login de agy no vive en el perfil, medido). Ver agyProfile.ts.
+// Adapter del CLI de Antigravity (`agy`) como motor NATIVO (E3), por ACP: `agy acp` habla JSON-RPC 2.0 por stdio, una
+// linea por mensaje, con un proceso PERSISTENTE por pestaña. Medido en agy 1.5.19 (`spike/agy-acp-spike.mjs`). La
+// traduccion pura vive en acpProtocol.ts; aqui solo el estado: ids, fase, cola de mensajes y permisos pendientes.
+// Por defecto consume la SUSCRIPCION de Google con el login propio de `agy`; una cuenta POR CLAVE (grupo E) lleva su
+// `GEMINI_API_KEY`. Las dos corren con un perfil (`USERPROFILE`) propio de Mage (ver agyProfile.ts).
 //
-// SESION PERSISTENTE desde la 0.1.2: `agy` estreno `--input-format stream-json` en la 1.1.15. Medido en
-// 1.2.14 (`node spike/agy-spike.mjs --persistent`): un proceso por pestaña, una linea
-// `{"event":"user","message":{"content":"…"}}` por mensaje, un `result` por turno, el mismo
-// `conversation_id` y el contexto conservado; los mensajes con un turno en curso se ENCOLAN en el CLI.
-//   - El `usage` del `result` es ACUMULADO por proceso: lo resta `AgyTurnTracker` (agyNormalize.ts).
-//   - No hay interrupcion por stdin (`interrupt`/`cancel` se ignoran; `control_request` esta reservado):
-//     el adapter declara `interruptsByKill` y AgentSession mata el arbol. El siguiente mensaje relanza con
-//     `--conversation <id>`: la conversacion sobrevive al corte (medido) y el uso vuelve a contar de 0.
-//   - `content` solo admite bloques `text` («only "text"», medido): las imagenes se guardan en disco y
-//     el mensaje lleva su ruta; el agente las abre con `view_file` (medido: contesto bien el color).
-//
-// ponytail: TECHO deliberado, con el camino para subirlo:
-//   - El `conversation_id` no sobrevive a reiniciar Mage: se sube guardandolo en la Tab del
-//     workspace-state.json y pasandolo como `conversationId` al crear la sesion.
-//   - Reconstruir el hilo al reabrir la pestana: `agy` deja un fichero por conversacion en
-//     ~/.gemini/antigravity-cli/conversations (.db/.pb, formato propio).
-//   - Permisos REALES: el CLI no tiene puente (no hay --permission-prompt-tool). Las reglas
-//     allow/deny por comando exacto se escriben en el settings.json del perfil antes de lanzar; agy las
-//     lee al arrancar (medido), asi que valen para la conversacion siguiente o el relanzado tras un corte.
-//   - Las conversaciones de agy viven en su perfil (`--conversation` solo reanuda dentro del mismo, medido):
-//     las de antes de la 0.1.2, del perfil real, no se ven. No se pierde nada que Mage reanudara: el id no
-//     sobrevive a reiniciar Mage (primer punto).
+// Ciclo de un proceso: `initialize` -> `session/new` (o `session/load` en un relanzado, con el id que dio agy) ->
+// modelo, esfuerzo y modo (`load` devuelve el modelo al de por defecto, medido) -> los mensajes en cola, de uno en uno.
+//   - Permisos por los dialogos de Mage (`session/request_permission`). ACP solo ofrece «esta vez»: «esta sesion» la
+//     recuerda el adapter por comando exacto y «siempre» no se ofrece (lo duradero son los «Comandos de agy» del perfil).
+//   - Interrumpir es `session/cancel`: el turno para y el proceso sigue vivo, con su conversacion.
+//   - Modelo, esfuerzo y modo se cambian en caliente.
+//   - Las imagenes van como bloques `image` del prompt (medido: contesta bien el color).
+//   - El `usage` de cada `session/prompt` es POR TURNO (medido): se traduce tal cual.
 
-// Argumentos fijos. `--output-format stream-json` NO exige `--verbose` (ese flag no existe en `agy`).
-// Sin `--print-timeout`: desde la 1.2.6 el tope por defecto es ILIMITADO, y el `30m` que se pasaba antes
-// cortaba los turnos largos en vez de ampliarlos.
-const BASE_ARGS = ['--output-format', 'stream-json', '--input-format', 'stream-json'] as const;
+const ACP_ARGS = ['acp'] as const;
+const PROTOCOL_VERSION = 1;
+// Mage no implementa el sistema de ficheros ni la terminal del cliente: agy usa los suyos.
+const CLIENT_CAPABILITIES = { fs: { readTextFile: false, writeTextFile: false }, terminal: false } as const;
+const JSONRPC_METHOD_NOT_FOUND = -32601;
+// `auth_required` de la especificacion de ACP.
+const ACP_AUTH_REQUIRED = -32000;
+const PERMISSION_METHOD = 'session/request_permission';
+const UPDATE_METHOD = 'session/update';
+const CONFIG_UPDATE = 'config_option_update';
+const THOUGHT_LEVEL_CONFIG = 'thought_level';
+// Sin modo elegido, el que pregunta (como Claude). Es el unico que cumple los dialogos de permiso propios.
+const DEFAULT_MODE = 'default';
+const MAX_DESCRIBED_CHARS = 300;
 
-// Modo de ejecucion. `accept-edits` EXPLICITO para que la sesion sea determinista y coherente con lo que
-// la UI advierte ("edita sin preguntar"). Medido en 1.2.14: los tres modos (por defecto, accept-edits,
-// plan) escriben sin preguntar y deniegan los comandos; `--mode` solo admite `accept-edits` y `plan`.
-// NO se usa `--dangerously-skip-permissions`: no hace falta para escribir dentro de `--add-dir`.
-const DEFAULT_MODE = 'accept-edits';
-const PLAN_MODE = 'plan';
+// Peticiones propias de Mage, para reconocer su respuesta.
+type OwnRequest = 'initialize' | 'new' | 'load' | 'setting' | 'prompt';
+type Phase = 'initializing' | 'opening' | 'loading' | 'configuring' | 'ready';
+type RpcResponse = Extract<RpcMessage, { kind: 'response' }>;
+type PromptBlock = { readonly type: 'text'; readonly text: string } | { readonly type: 'image'; readonly mimeType: string; readonly data: string };
 
-// `--mode` de agy para el modo de permiso de Mage: `plan` -> plan; cualquier otro (o ninguno) -> accept-edits.
-function agyModeArg(permissionMode: string | undefined): string {
-  return permissionMode === PLAN_MODE && AGY_PERMISSION_MODES.includes(permissionMode) ? PLAN_MODE : DEFAULT_MODE;
+interface PendingPermission {
+  readonly rawId: RpcId;
+  readonly options: unknown;
+  readonly key: string; // clave de «esta sesion» (sessionKeyOf)
+}
+
+// Lo que el proceso en curso necesita del lanzamiento.
+interface ProcessLaunch {
+  readonly cwd: string;
+  readonly conversationId: string | null;
+  readonly profileDir: string | undefined;
 }
 
 // Cuenta de agy por clave de API: su perfil y su clave, resueltos en main (boveda).
@@ -63,6 +69,8 @@ export interface AgyApiAccount {
 
 export interface AgyAdapterDeps {
   readonly resolveBinary?: () => string;
+  // Cómo lanzar `agy <args>` (main pasa `agySpawnCommand`, con la guarda de `app.isPackaged`). Sin él, `resolveBinary`.
+  readonly spawnCommand?: (args: readonly string[]) => AgentSpawnCommand;
   // La cuenta de API cuyo perfil es `accountDir`, o null (suscripcion: el login propio de agy).
   readonly resolveApiAccount?: (accountDir: string) => AgyApiAccount | null;
   // La cuenta de SUSCRIPCION registrada cuyo perfil es `accountDir` (login en fichero dentro del perfil), o null.
@@ -73,9 +81,7 @@ export interface AgyAdapterDeps {
   readonly subscriptionProfileDir?: () => string;
   // Prepara el perfil ANTES de lanzar (enlaces y settings.json con las reglas). Lo escribe main: el
   // adapter no toca el disco.
-  readonly prepareProfile?: (profileDir: string, cwd: string, mode: AgyProfileMode) => void;
-  // Guarda una imagen adjunta y devuelve su ruta absoluta (main la escribe en su carpeta temporal).
-  readonly saveAttachment?: (sessionId: string, attachment: ImageAttachment, index: number) => string;
+  readonly prepareProfile?: (profileDir: string, mode: AgyProfileMode) => void;
   // Puente de instrucciones (grupo H): deja en una carpeta de Mage, fuera del repo, el GEMINI.md con los
   // CLAUDE.md que agy no tiene como suyos, y devuelve esa carpeta (null = no hay nada que puentear).
   readonly bridgeInstructions?: (sessionId: string, cwd: string, profileDir: string, projectInstructions?: string) => string | null;
@@ -90,47 +96,79 @@ interface ChildLaunch {
 export class AgyAdapter implements ProviderAdapter {
   // El login lo hace el propio agy (Mage lo lanza en el perfil de la cuenta y le pasa el codigo que da Google, sin
   // ver el token): `accountLogin` en main. Las cuentas por clave son otra celda de la matriz (providerAccounts.ts).
-  readonly launchFlagSettings = true;
   readonly auth: AuthModel = {
     kind: 'external',
     reason: 'agy gestiona su propio login; Mage solo lo lanza en el perfil de cada cuenta y relaya el código',
   };
 
-  private readonly tracker = new AgyTurnTracker();
-  private sessionId = '';
+  // Del proceso en curso: los reinicia `buildSpawnPlan`.
+  private phase: Phase = 'initializing';
+  private readonly own = new Map<number, OwnRequest>();
+  private outgoing: unknown[] = [];
+  private sessionId: string | null = null;
+  private promptInFlight = false;
+  private readonly pendingPermissions = new Map<string, PendingPermission>();
+  // Permisos contestados `cancelled` al interrumpir: su tarjeta se cierra justo antes del `result` del turno.
+  private cancelledToReport: string[] = [];
+  private turnText = '';
+  private thoughtOptions: readonly string[] | null = null;
+  private secrets: readonly string[] = [];
+  private launch: ProcessLaunch | null = null;
+  // De la pestaña: sobreviven al relanzado (como `queuedInputs` en Codex).
+  private nextId = 0;
+  private queuedPrompts: PromptBlock[][] = [];
+  private readonly sessionAllowed = new Set<string>();
+  private settingsSeeded = false;
+  private model: string | null = null;
+  private effort: string | null = null;
+  private mode: string | null = null;
 
   constructor(private readonly deps: AgyAdapterDeps = {}) {}
 
+  // Proceso nuevo: se olvida el estado del anterior (no la cola ni lo permitido en la sesion) y se encola el handshake.
+  // `params.shared` no se traduce: lo que Mage comparte con agy se EXPORTA a su mcp_config.json (mcpAgySync.ts).
   buildSpawnPlan(params: LaunchParams): SpawnPlan {
-    this.sessionId = params.sessionId;
-    this.tracker.resetProcess(); // proceso nuevo: su uso acumulado empieza en cero (medido)
-    // `--add-dir <cwd>` es OBLIGATORIO: sin el, `agy` escribe en su propio scratch
-    // (~/.gemini/antigravity-cli/scratch/) ignorando el cwd que el mismo reporta en su `init`.
-    const args = [...BASE_ARGS, '--mode', agyModeArg(params.permissionMode), '--add-dir', params.cwd, '--model', params.model];
-    // Relanzado tras un corte: el id lo genera `agy` (uno arbitrario responde "conversation not found"),
-    // asi que solo se pasa el que emitio en su init.
-    if (params.conversationId !== undefined && params.conversationId.length > 0) {
-      args.push('--conversation', params.conversationId);
-    }
-    // Nivel de esfuerzo (--effort low|medium|high|max). Lo que no encaje (xhigh es de Claude) se omite
-    // en vez de abortar la sesion con un flag invalido.
-    // Si el id del modelo ya lleva el esfuerzo (sufijo -low/-medium/-high/-max), no se pasa: agy 1.5.2 aborta con uno distinto.
-    if (params.effort !== undefined && AGY_EFFORT_LEVELS.includes(params.effort) && !agyModelFixesEffort(params.model)) {
-      args.push('--effort', params.effort);
-    }
-    // `params.shared` no se traduce aqui: agy no tiene flag de sesion para MCP (medido en 1.2.14). Lo que
-    // Mage comparte con agy se EXPORTA a su mcp_config.json («Sincronizar con agy», mcpAgySync.ts).
     const child = this.childLaunch(params);
-    args.push(...this.bridgeArgs(params, child.profileDir));
-    return { command: (this.deps.resolveBinary ?? resolveAgyBinary)(), args, env: child.env };
+    this.resetProcess(params, child);
+    this.request('initialize', { protocolVersion: PROTOCOL_VERSION, clientCapabilities: CLIENT_CAPABILITIES }, 'initialize');
+    // Sin `--add-dir <cwd>`: por ACP el `cwd` de `session/new` basta para escribir en la carpeta (medido).
+    const args = [...ACP_ARGS, ...this.bridgeArgs(params, child.profileDir)];
+    const launch = this.deps.spawnCommand?.(args) ?? { command: (this.deps.resolveBinary ?? resolveAgyBinary)(), args, env: {} };
+    return { command: launch.command, args: launch.args, env: { ...child.env, ...launch.env } };
+  }
+
+  private resetProcess(params: LaunchParams, child: ChildLaunch): void {
+    this.seedSettings(params);
+    const conversationId = params.conversationId !== undefined && params.conversationId.length > 0 ? params.conversationId : null;
+    this.launch = { cwd: params.cwd, conversationId, profileDir: child.profileDir };
+    this.phase = 'initializing';
+    this.own.clear();
+    this.outgoing = [];
+    this.sessionId = null;
+    this.promptInFlight = false;
+    this.pendingPermissions.clear();
+    this.cancelledToReport = [];
+    this.turnText = '';
+    this.thoughtOptions = null;
+    // La unica clave que puede llevar el hijo es la de SU cuenta (scrubAgentEnv borra las heredadas): se enmascara.
+    const apiKey = child.env.GEMINI_API_KEY;
+    this.secrets = apiKey === undefined || apiKey.length === 0 ? [] : [apiKey];
+  }
+
+  // Los ajustes del primer lanzamiento. Despues mandan los que cambie el usuario: AgentSession relanza con los originales.
+  private seedSettings(params: LaunchParams): void {
+    if (this.settingsSeeded) return;
+    this.settingsSeeded = true;
+    this.model = params.model.length > 0 ? params.model : null;
+    this.effort = params.effort !== undefined && params.effort.length > 0 ? params.effort : null;
+    this.mode = params.permissionMode ?? null;
   }
 
   // Puente de instrucciones, MEDIDO en agy 1.2.16 (`node spike/agy-spike.mjs --instructions`): agy carga
   // como regla el GEMINI.md de cualquier carpeta que reciba con `--add-dir`, aunque este fuera del
-  // proyecto. Es POR SESION a proposito: el GEMINI.md global del perfil tambien lo carga, pero lo RELEE
-  // EN CADA TURNO (medido) y el perfil de la suscripcion es comun, asi que la pestaña de otro proyecto le
-  // cambiaria las instrucciones a esta. Escribir en esa carpeta sigue denegado: solo el cwd tiene
-  // `write_file` en el settings.json del perfil.
+  // proyecto (`agy acp` acepta `--add-dir`, medido). Es POR SESION a proposito: el GEMINI.md global del perfil
+  // tambien lo carga, pero lo RELEE EN CADA TURNO (medido) y el perfil de la suscripcion es comun, asi que la
+  // pestaña de otro proyecto le cambiaria las instrucciones a esta.
   private bridgeArgs(params: LaunchParams, profileDir: string | undefined): readonly string[] {
     if (profileDir === undefined || this.deps.bridgeInstructions === undefined) return [];
     const dir = this.deps.bridgeInstructions(params.sessionId, params.cwd, profileDir, params.projectInstructions);
@@ -151,7 +189,7 @@ export class AgyAdapter implements ProviderAdapter {
     if (own !== null) return this.subscriptionLaunch(own.profileDir, params, env);
     const profileDir = account?.profileDir ?? this.deps.subscriptionProfileDir?.();
     if (profileDir === undefined) return { env, profileDir };
-    this.deps.prepareProfile?.(profileDir, params.cwd, account === null ? 'subscription' : 'api-key');
+    this.deps.prepareProfile?.(profileDir, account === null ? 'subscription' : 'api-key');
     const profiled = { ...env, USERPROFILE: profileDir, HOME: homedir() };
     return { env: account === null ? profiled : { ...profiled, GEMINI_API_KEY: account.apiKey }, profileDir };
   }
@@ -161,54 +199,291 @@ export class AgyAdapter implements ProviderAdapter {
     if (this.deps.hasSubscriptionLogin?.(profileDir) === false) {
       throw new UserFacingError(localized('errors.engine.agyLoginMissing', { profileDir }));
     }
-    this.deps.prepareProfile?.(profileDir, params.cwd, 'subscription');
+    this.deps.prepareProfile?.(profileDir, 'subscription');
     return { env: { ...env, USERPROFILE: profileDir, HOME: homedir(), ...AGY_FILE_TOKEN_ENV }, profileDir };
   }
 
-  // `content` solo admite texto (medido): cada imagen se guarda en disco y su ruta va al final del
-  // mensaje, junto a su token `[Imagen N]`, para que el agente la abra con `view_file`.
+  takeOutgoing(): readonly unknown[] {
+    const messages = this.outgoing;
+    this.outgoing = [];
+    return messages;
+  }
+
+  // Un solo `session/prompt` en vuelo: lo que llegue con un turno en marcha, o antes de tener sesion, espera aqui.
   encodeUserMessage(text: string, attachments: readonly ImageAttachment[] = []): unknown {
-    if (attachments.length === 0) return { event: 'user', message: { content: text } };
-    // Contrato (Q05): agy solo recibe imagenes; la resolucion de menciones nunca le manda un PDF.
-    for (const attachment of attachments) {
-      if (!ALLOWED_IMAGE_TYPES.has(attachment.mediaType)) throw new Error(`agy solo admite imagenes como adjunto, llego ${JSON.stringify(attachment.mediaType)}`);
-    }
-    const save = this.deps.saveAttachment;
-    if (save === undefined) {
-      throw new Error(`No hay donde guardar las ${attachments.length} imagenes del mensaje para agy`);
-    }
-    const lines = attachments.map((attachment, index) => `[Imagen ${index + 1}]: ${save(this.sessionId, attachment, index)}`);
-    const content = `${text}\n\n${ATTACHMENTS_HEADER}\n${lines.join('\n')}`;
-    return { event: 'user', message: { content } };
+    this.queuedPrompts.push(promptBlocks(text, attachments));
+    this.flushPrompts();
+    return null;
   }
 
   encodePermissionResponse(ref: PermissionRef, decision: PermissionDecision): unknown {
-    throw new Error(
-      `agy no tiene puente de permisos (no existe --permission-prompt-tool): sus sesiones auto-aprueban. ` +
-        `Respuesta descartada: requestId=${ref.requestId} behavior=${decision.behavior}`,
-    );
+    const pending = this.pendingPermissions.get(ref.requestId);
+    if (pending === undefined) throw new UserFacingError(localized('errors.engine.permissionUnknown', { requestId: ref.requestId }));
+    const result = permissionOutcome(pending.options, decision); // antes de borrar: un «siempre» rechazado no pierde la peticion
+    this.pendingPermissions.delete(ref.requestId);
+    if (decision.behavior === 'allow' && decision.scope === 'session') this.sessionAllowed.add(pending.key);
+    return { jsonrpc: '2.0', id: pending.rawId, result };
   }
 
-  // Sin interrupcion por stdin (medido en 1.2.14): AgentSession corta matando el arbol de procesos.
-  readonly interruptsByKill = true;
-
+  // La especificacion de ACP pide contestar `cancelled` a lo pendiente al cancelar. Las tarjetas se cierran cuando llega
+  // la respuesta del `prompt` (un `encode*` no emite eventos).
   encodeInterrupt(): unknown {
-    throw new Error("agy no admite interrupcion por protocolo: el turno se corta matando el proceso");
+    if (!this.promptInFlight || this.sessionId === null) return null;
+    for (const [requestId, pending] of this.pendingPermissions) {
+      this.respond(pending.rawId, { outcome: { outcome: 'cancelled' } });
+      this.cancelledToReport.push(requestId);
+    }
+    this.pendingPermissions.clear();
+    return { jsonrpc: '2.0', method: 'session/cancel', params: { sessionId: this.sessionId } };
   }
 
-  // El modelo se fija al lanzar (`--model`); la UI no ofrece cambiarlo en caliente en agy.
+  // El id de Mage tal cual: con sufijo de esfuerzo (`-low`…) `set_model` fija tambien el esfuerzo (medido).
   encodeSetModel(model: string): unknown {
-    throw new Error(`set_model no aplica a agy: el modelo se fija al lanzar (--model). Pedido: ${JSON.stringify(model)}`);
+    if (model.trim().length === 0) throw new Error(`Modelo vacio para agy: ${JSON.stringify(model)}`);
+    this.model = model;
+    if (this.sessionId !== null) this.request('session/set_model', { sessionId: this.sessionId, modelId: model }, 'setting');
+    return null;
+  }
+
+  // Si el modelo ya fija el esfuerzo no se manda `thought_level`. Un nivel que el modelo actual no ofrece se rechaza.
+  encodeSetEffort(effort: string): unknown {
+    if (effort.length === 0) {
+      this.effort = null;
+      return null;
+    }
+    if (!this.offersEffort(effort)) {
+      const offered = (this.thoughtOptions ?? AGY_EFFORT_LEVELS).join(' | ');
+      throw new UserFacingError(localized('events.agy.requestRejected', { kind: THOUGHT_LEVEL_CONFIG, detail: `${JSON.stringify(effort)} (${offered})` }));
+    }
+    this.effort = effort;
+    if (this.sessionId !== null && !this.modelFixesEffort()) this.requestEffort(this.sessionId, effort);
+    return null;
   }
 
   encodeSetPermissionMode(mode: string): unknown {
-    throw new Error(`set_permission_mode no aplica a agy: no tiene control de permisos que cambiar. Pedido: ${JSON.stringify(mode)}`);
+    const modeId = toAcpMode(mode); // `bypassPermissions` no existe en ACP: lanza con el valor
+    this.mode = mode;
+    if (this.sessionId !== null) this.request('session/set_mode', { sessionId: this.sessionId, modeId }, 'setting');
+    return null;
   }
 
   normalize(raw: unknown): MageEvent[] {
-    return this.tracker.normalize(raw);
+    const message = classifyRpcMessage(raw);
+    if (message === null) return [];
+    const events = this.dispatch(message);
+    return this.secrets.length === 0 ? events : events.map((event) => redactEventSecrets(event, this.secrets));
+  }
+
+  private dispatch(message: RpcMessage): MageEvent[] {
+    switch (message.kind) {
+      case 'response':
+        return this.onResponse(message);
+      case 'request':
+        return this.onServerRequest(message.id, message.method, message.params);
+      default:
+        return message.method === UPDATE_METHOD ? this.onUpdate(message.params) : [];
+    }
+  }
+
+  // --- Respuestas a lo que pidio Mage -----------------------------------------------------------------
+
+  private onResponse(response: RpcResponse): MageEvent[] {
+    const kind = typeof response.id === 'number' ? this.own.get(response.id) : undefined;
+    if (kind === undefined) return [];
+    this.own.delete(response.id as number);
+    switch (kind) {
+      case 'initialize':
+        return this.afterInitialize(response);
+      case 'new':
+      case 'load':
+        return this.afterSession(kind, response);
+      case 'setting':
+        return this.afterSetting(response);
+      default:
+        return this.onPromptResponse(response);
+    }
+  }
+
+  // agy se auto-actualiza: un protocolo distinto del medido se dice con la version recibida en vez de seguir a ciegas.
+  private afterInitialize(response: RpcResponse): MageEvent[] {
+    if (response.error !== undefined) return [this.startupError('initialize', response.error)];
+    const version = isRecord(response.result) ? response.result.protocolVersion : undefined;
+    if (version !== PROTOCOL_VERSION) return [rejected('initialize', `protocolVersion ${describeValue(version)}`)];
+    this.openSession(this.requireLaunch().conversationId);
+    return [];
+  }
+
+  private openSession(conversationId: string | null): void {
+    const common = { cwd: this.requireLaunch().cwd, mcpServers: [] };
+    if (conversationId === null) {
+      this.phase = 'opening';
+      this.request('session/new', common, 'new');
+      return;
+    }
+    this.phase = 'loading';
+    this.request('session/load', { sessionId: conversationId, ...common }, 'load');
+  }
+
+  // El `sessionId` de ACP es el id de conversacion del almacen de agy (medido): el que reanuda el historial.
+  private afterSession(kind: 'new' | 'load', response: RpcResponse): MageEvent[] {
+    if (response.error !== undefined) return kind === 'load' ? this.resumeFailed(response.error) : [this.startupError('session', response.error)];
+    const sessionId = kind === 'load' ? this.requireLaunch().conversationId : sessionIdOf(response.result);
+    if (sessionId === null) return [rejected('session', `sin sessionId: ${describeValue(response.result)}`)];
+    const setup = sessionSetupOf(response.result);
+    this.sessionId = sessionId;
+    this.thoughtOptions = setup.thoughtLevels;
+    this.applyLaunchSettings(sessionId);
+    const model = this.model ?? setup.currentModelId ?? '';
+    const init: MageEvent = { kind: 'session_init', sessionId, model, tools: [], mcpServers: [], slashCommands: [], skills: [], plugins: [], pluginErrors: [] };
+    return setup.models.length === 0 ? [init] : [init, { kind: 'models_available', models: setup.models }];
+  }
+
+  // Como hacia stream-json con «conversation not found»: se avisa y la pestaña sigue en una conversacion nueva.
+  private resumeFailed(error: Record<string, unknown>): MageEvent[] {
+    this.openSession(null);
+    return [{ kind: 'error', localized: localized('events.agy.resumeFailed', { detail: describeRpcError(error) }) }];
+  }
+
+  private startupError(kind: string, error: Record<string, unknown>): MageEvent {
+    const detail = describeRpcError(error);
+    if (error.code !== ACP_AUTH_REQUIRED && !/auth/i.test(detail)) return rejected(kind, detail);
+    return { kind: 'error', localized: localized('errors.engine.agyLoginMissing', { profileDir: this.requireLaunch().profileDir ?? homedir() }) };
+  }
+
+  // Tras `new`/`load` se reaplican modelo, esfuerzo y modo; los mensajes en cola salen cuando agy los confirma. Un
+  // esfuerzo guardado que el modelo no ofrece (el `max` de stream-json) se omite en vez de romper el arranque.
+  private applyLaunchSettings(sessionId: string): void {
+    this.phase = 'configuring';
+    if (this.model !== null) this.request('session/set_model', { sessionId, modelId: this.model }, 'setting');
+    const effort = this.effort;
+    if (effort !== null && !this.modelFixesEffort() && this.offersEffort(effort)) this.requestEffort(sessionId, effort);
+    this.request('session/set_mode', { sessionId, modeId: toAcpMode(this.launchMode()) }, 'setting');
+  }
+
+  // La frontera ya valida el modo (isKnownPermissionModeFor); un valor guardado que ACP no tenga cae al que pregunta.
+  private launchMode(): string {
+    return this.mode !== null && AGY_PERMISSION_MODES.includes(this.mode) ? this.mode : DEFAULT_MODE;
+  }
+
+  private afterSetting(response: RpcResponse): MageEvent[] {
+    const events = response.error === undefined ? [] : [rejected('setting', describeRpcError(response.error))];
+    if (this.phase === 'configuring' && ![...this.own.values()].includes('setting')) {
+      this.phase = 'ready';
+      this.flushPrompts();
+    }
+    return events;
+  }
+
+  // Fin de turno: las tarjetas canceladas, el texto entero (para las reglas de notificacion) y el `result`. Un error
+  // JSON-RPC tambien cierra el turno, para que la pestaña no se quede «trabajando».
+  private onPromptResponse(response: RpcResponse): MageEvent[] {
+    this.promptInFlight = false;
+    const cancelled = this.cancelledToReport.map((requestId): MageEvent => ({ kind: 'permission_cancelled', requestId }));
+    this.cancelledToReport = [];
+    const text: MageEvent[] = this.turnText.length > 0 ? [{ kind: 'assistant_text', text: this.turnText }] : [];
+    this.turnText = '';
+    this.flushPrompts();
+    const outcome = response.error === undefined ? turnResultOf(response.result) : promptRejected(response.error);
+    return [...cancelled, ...text, ...outcome];
+  }
+
+  // --- Peticiones y notificaciones del servidor -------------------------------------------------------
+
+  // Una peticion que Mage no implementa (`fs/*`, `terminal/*`) se contesta con error: sin respuesta, agy esperaria.
+  private onServerRequest(rawId: RpcId, method: string, params: unknown): MageEvent[] {
+    if (method !== PERMISSION_METHOD) {
+      this.outgoing.push({ jsonrpc: '2.0', id: rawId, error: { code: JSONRPC_METHOD_NOT_FOUND, message: `Mage no implementa ${method}` } });
+      return [];
+    }
+    const request = permissionRequestOf(rawId, params);
+    const options = isRecord(params) ? params.options : undefined;
+    const key = sessionKeyOf(request.toolName, request.input);
+    if (this.sessionAllowed.has(key)) {
+      this.respond(rawId, permissionOutcome(options, { behavior: 'allow' }));
+      return [];
+    }
+    this.pendingPermissions.set(request.requestId, { rawId, options, key });
+    return [{ kind: 'permission_request', request }];
+  }
+
+  // Mientras `session/load` esta pendiente, agy reemite el historial: la pestaña ya lo tiene y se ignora entero.
+  private onUpdate(params: unknown): MageEvent[] {
+    if (this.phase === 'loading' || !isRecord(params)) return [];
+    const update = params.update;
+    if (isRecord(update) && update.sessionUpdate === CONFIG_UPDATE) this.thoughtOptions = thoughtLevelsOf(update.configOptions) ?? this.thoughtOptions;
+    const events = normalizeAcpUpdate(update);
+    for (const event of events) if (event.kind === 'stream_delta') this.turnText += event.text;
+    return events;
+  }
+
+  // --- Envio ------------------------------------------------------------------------------------------
+
+  private flushPrompts(): void {
+    if (this.phase !== 'ready' || this.promptInFlight || this.sessionId === null) return;
+    const prompt = this.queuedPrompts.shift();
+    if (prompt === undefined) return;
+    this.promptInFlight = true;
+    this.turnText = '';
+    this.request('session/prompt', { sessionId: this.sessionId, prompt }, 'prompt');
+  }
+
+  private requestEffort(sessionId: string, effort: string): void {
+    this.request('session/set_config_option', { sessionId, configId: THOUGHT_LEVEL_CONFIG, value: effort }, 'setting');
+  }
+
+  private offersEffort(effort: string): boolean {
+    return (this.thoughtOptions ?? AGY_EFFORT_LEVELS).includes(effort);
+  }
+
+  private modelFixesEffort(): boolean {
+    return this.model !== null && agyModelFixesEffort(this.model);
+  }
+
+  private request(method: string, params: unknown, kind: OwnRequest): void {
+    this.nextId += 1;
+    this.own.set(this.nextId, kind);
+    this.outgoing.push({ jsonrpc: '2.0', id: this.nextId, method, params });
+  }
+
+  private respond(rawId: RpcId, result: unknown): void {
+    this.outgoing.push({ jsonrpc: '2.0', id: rawId, result });
+  }
+
+  private requireLaunch(): ProcessLaunch {
+    if (this.launch === null) throw new Error('agy contesto antes de lanzar el proceso');
+    return this.launch;
   }
 }
 
-// Texto que precede a las rutas de las imagenes (para el modelo, no para el usuario).
-const ATTACHMENTS_HEADER = 'Imágenes adjuntas (ábrelas con la herramienta view_file):';
+// Imagenes delante y el texto detras, como en la medicion. Contrato (Q05): agy solo recibe imagenes; la resolucion de
+// menciones nunca le manda un PDF. Se valida todo antes de encolar nada.
+function promptBlocks(text: string, attachments: readonly ImageAttachment[]): PromptBlock[] {
+  const images = attachments.map((attachment): PromptBlock => {
+    if (!ALLOWED_IMAGE_TYPES.has(attachment.mediaType)) throw new Error(`agy solo admite imagenes como adjunto, llego ${JSON.stringify(attachment.mediaType)}`);
+    return { type: 'image', mimeType: attachment.mediaType, data: attachment.data };
+  });
+  return [...images, { type: 'text', text }];
+}
+
+// Clave de «esta sesion»: la herramienta, salvo Bash, que se recuerda por comando EXACTO (como el runtime propio: una
+// regla por herramienta le abriria paso a cualquier comando).
+function sessionKeyOf(toolName: string, input: Readonly<Record<string, unknown>>): string {
+  return toolName === 'Bash' ? `Bash\u0000${String(input.command ?? '')}` : toolName;
+}
+
+function sessionIdOf(result: unknown): string | null {
+  return isRecord(result) && typeof result.sessionId === 'string' && result.sessionId.length > 0 ? result.sessionId : null;
+}
+
+function rejected(kind: string, detail: string): MageEvent {
+  return { kind: 'error', localized: localized('events.agy.requestRejected', { kind, detail }) };
+}
+
+function promptRejected(error: Record<string, unknown>): MageEvent[] {
+  return [rejected('prompt', describeRpcError(error)), { kind: 'result', result: { isError: true, subtype: 'error', numTurns: null } }];
+}
+
+// Acotado: una respuesta puede traer el catalogo entero.
+function describeValue(value: unknown): string {
+  return (JSON.stringify(value) ?? String(value)).slice(0, MAX_DESCRIBED_CHARS);
+}

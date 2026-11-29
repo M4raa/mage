@@ -164,7 +164,7 @@ import { FAKE_AUTH_URL, spawnFakeMcpCli } from './config/mcpFakeCli';
 import type { ProviderModel } from '@shared/providers';
 import { AgyAdapter } from './engine/agyAdapter';
 import { CodexAdapter } from './engine/codexAdapter';
-import { agyAttachmentPath, agyProfileSettings, writeAgyProfileSettings, type AgyProfileMode } from './engine/agyProfile';
+import { agyProfileSettings, writeAgyProfileSettings, type AgyProfileMode } from './engine/agyProfile';
 import { linkAgyProfile, type AgyProfileLinksDeps } from './engine/agyProfileLinks';
 import { agyLinkedPaths, toAgyPermissionRules } from '@shared/agyRules';
 import { AGY_USAGE_ARGS, readAgyUsage } from './usage/agyUsage';
@@ -176,7 +176,7 @@ import {
   type PermissionModesByProvider,
 } from './engine/permissionModes';
 import { codexSpawnCommand, findCodexBinary, type CodexSpawnCommand } from './os/codexBinaryResolver';
-import { resolveAgyBinary } from './os/agyBinaryResolver';
+import { agySpawnCommand, resolveAgyBinary } from './os/agyBinaryResolver';
 import { ProviderAccountService } from './accounts/providerAccounts';
 import { CodexLoginService, type CodexLoginResult } from './accounts/codexLoginService';
 import { probeCodexAccount } from './accounts/codexAccountProbe';
@@ -911,27 +911,19 @@ function claudeApiKeyFor(dir: string): string | null {
   return key;
 }
 
-// Imagenes que se le pasan a agy por ruta (solo admite texto, medido en 1.2.14). En el temporal del SO.
-// ponytail: no se barren; las limpia el SO con su temporal. Si pesan, barrerlas con scratchRetention.
-function agyAttachmentsDir(): string {
-  const dir = join(tmpdir(), 'mage-agy-attachments');
-  mkdirSync(dir, { recursive: true });
-  return realpathSync.native(dir); // ruta LARGA: con la 8.3 la regla read_file no casa (medido)
-}
-
 // Carpeta (en userData) del perfil de agy por suscripcion. Las cuentas por clave tienen el suyo.
 const AGY_SUBSCRIPTION_PROFILE = 'agy-profile';
 
 // Deja el perfil de agy listo ANTES de lanzar: enlaces a la casa del usuario y settings.json con las
 // reglas imprescindibles mas las del usuario. Rutas LARGAS: con la 8.3 las reglas no casan (medido).
-function prepareAgyProfile(profileDir: string, cwd: string, mode: AgyProfileMode): void {
+function prepareAgyProfile(profileDir: string, mode: AgyProfileMode): void {
   mkdirSync(profileDir, { recursive: true });
   const profile = realpathSync.native(profileDir);
   const settings = getSettingsStore().load();
   const paths = agyLinkedPaths(settings.agyLinkedPaths, process.platform === 'win32');
   linkAgyProfile(agyProfileLinksDeps(), { profileDir: profile, home: homedir(), paths });
   const extra = toAgyPermissionRules(settings.agyCommandRules);
-  const content = agyProfileSettings({ mode, profileDir: profile, cwd: realpathSync.native(cwd), attachmentsDir: agyAttachmentsDir(), extra });
+  const content = agyProfileSettings({ mode, profileDir: profile, extra });
   writeAgyProfileSettings({ mkdir: (path) => mkdirSync(path, { recursive: true }), writeFile: (path, text) => writeFileSync(path, text, 'utf8') }, profile, content);
 }
 
@@ -973,7 +965,7 @@ function bridgeSpecFor(provider: string, accountDir: string): BridgeSpec | null 
 }
 
 // GEMINI.md de una sesion de agy en una carpeta suya del temporal (nunca en el repo ni en el perfil).
-// ponytail: no se barren, como las imagenes adjuntas; las limpia el SO con su temporal.
+// ponytail: no se barren; las limpia el SO con su temporal. Si pesan, barrerlas con scratchRetention.
 function bridgeAgyInstructions(sessionId: string, cwd: string, profileDir: string, projectInstructions?: string): string | null {
   const files = resolveBridge(instructionsFs, { cwd, claudeUserDir: claudeUserDir(), spec: agyBridgeSpec(profileDir) });
   if (files.length === 0 && !projectInstructions) return null;
@@ -985,6 +977,7 @@ function bridgeAgyInstructions(sessionId: string, cwd: string, profileDir: strin
 
 function buildAgyAdapter(): AgyAdapter {
   return new AgyAdapter({
+    spawnCommand: (args) => agySpawnCommand(args, { isPackaged: app.isPackaged, execPath: process.execPath, log: mainLog }),
     resolveApiAccount: (dir) => {
       const entry = getProviderAccounts().find('agy', dir);
       if (entry === null || entry.authKind !== 'api-key') return null;
@@ -1001,12 +994,6 @@ function buildAgyAdapter(): AgyAdapter {
     subscriptionProfileDir: () => join(app.getPath('userData'), AGY_SUBSCRIPTION_PROFILE),
     prepareProfile: prepareAgyProfile,
     bridgeInstructions: bridgeAgyInstructions,
-    saveAttachment: (sessionId, attachment, index) => {
-      const path = agyAttachmentPath(agyAttachmentsDir(), sessionId, attachment, index);
-      mkdirSync(dirname(path), { recursive: true });
-      writeFileSync(path, Buffer.from(attachment.data, 'base64'));
-      return path;
-    },
   });
 }
 

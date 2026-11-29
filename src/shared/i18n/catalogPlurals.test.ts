@@ -54,11 +54,4 @@ describe('plurales del catálogo', () => {
   it('chatSubagentsLaunched_uno', () => {
     expect(translate('chat.subagents.launched', { count: 1 })).toBe('Lanzó 1 subagente');
   });
-
-  it('eventsAgyDeniedActionsHeadless_unaYDos', () => {
-    const rest = ': sin pantalla no tiene a quién pedir permiso.';
-
-    expect(translate('events.agy.deniedActionsHeadless', { count: 1, names: 'Bash' })).toBe(`agy denegó 1 acción (Bash)${rest}`);
-    expect(translate('events.agy.deniedActionsHeadless', { count: 2, names: 'Bash' })).toBe(`agy denegó 2 acciones (Bash)${rest}`);
-  });
 });
