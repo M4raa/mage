@@ -169,15 +169,16 @@ describe('buildSettingsFragment', () => {
 
 describe('resolveSharedMcp', () => {
   const extension = { servers: [{ name: 'ext', source: 'extension', onlyIn: null, extra: {}, secrets: {}, transport: 'stdio', command: 'x', args: [], env: {}, cwd: null } as const], warnings: [] };
+  const noSecrets = (): string | null => null;
 
   it('resolveSharedMcp_sinComunes_soloLasExtensiones', () => {
-    expect(resolveSharedMcp(null, extension).servers.map((s) => s.name)).toEqual(['ext']);
+    expect(resolveSharedMcp(null, extension, noSecrets).servers.map((s) => s.name)).toEqual(['ext']);
   });
 
   it('resolveSharedMcp_comunesConSoloEn_llevanSuAlcance', () => {
     const common = { path: MCP_PATH, mcpServers: { database: { command: 'db' } }, onlyIn: { database: ['codex'] } };
 
-    const result = resolveSharedMcp(common, { servers: [], warnings: [] });
+    const result = resolveSharedMcp(common, { servers: [], warnings: [] }, noSecrets);
 
     expect(result.servers).toMatchObject([{ name: 'database', source: 'common', onlyIn: ['codex'], command: 'db' }]);
   });
@@ -185,7 +186,7 @@ describe('resolveSharedMcp', () => {
   it('resolveSharedMcp_comunMalDeclarado_seOmiteConAvisoYSigue', () => {
     const common = { path: MCP_PATH, mcpServers: { roto: { type: 'stdio' }, bien: { command: 'db' } }, onlyIn: {} };
 
-    const result = resolveSharedMcp(common, { servers: [], warnings: [] });
+    const result = resolveSharedMcp(common, { servers: [], warnings: [] }, noSecrets);
 
     expect(result.servers.map((s) => s.name)).toEqual(['bien']);
     expect(result.warnings[0]).toContain('roto');

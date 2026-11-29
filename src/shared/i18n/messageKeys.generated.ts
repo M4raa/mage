@@ -1067,7 +1067,6 @@ export interface MessageValues {
   readonly "errors.config.commonJsonNotObject": { readonly "length": string | number };
   readonly "errors.config.commonSaveInvalid": { readonly "length": string | number; readonly "reason": string | number };
   readonly "errors.config.commonServerDuplicate": { readonly "name": string | number };
-  readonly "errors.config.commonServerUnknown": { readonly "name": string | number };
   readonly "errors.config.desktopExtensionNotFound": { readonly "name": string | number };
   readonly "errors.config.extensionCannotInstall": { readonly "name": string | number; readonly "problem": string | number };
   readonly "errors.config.extensionIdInvalid": { readonly "name": string | number };
@@ -1534,6 +1533,7 @@ export interface MessageValues {
   readonly "mcp.main.codexProbeTimeout": never;
   readonly "mcp.main.codexProbeTransportFailed": never;
   readonly "mcp.main.commonChangedOutside": never;
+  readonly "mcp.main.commonSecretsInClear": { readonly "count": string | number };
   readonly "mcp.main.extensionCommonNameClash": { readonly "id": string | number };
   readonly "mcp.main.extensionDesktopUnreadable": { readonly "detail": string | number; readonly "name": string | number };
   readonly "mcp.main.extensionNeedsCommand": { readonly "command": string | number };
@@ -1571,6 +1571,8 @@ export interface MessageValues {
   readonly "mcp.serverDialog.addTitle": never;
   readonly "mcp.serverDialog.args": never;
   readonly "mcp.serverDialog.argsAria": never;
+  readonly "mcp.serverDialog.change": never;
+  readonly "mcp.serverDialog.changeAria": { readonly "index": string | number; readonly "title": string | number };
   readonly "mcp.serverDialog.command": never;
   readonly "mcp.serverDialog.commandAria": never;
   readonly "mcp.serverDialog.env": never;
@@ -1580,7 +1582,7 @@ export interface MessageValues {
   readonly "mcp.serverDialog.name": never;
   readonly "mcp.serverDialog.nameAria": never;
   readonly "mcp.serverDialog.removeKeyAria": { readonly "index": string | number; readonly "title": string | number };
-  readonly "mcp.serverDialog.reveal": never;
+  readonly "mcp.serverDialog.storedAria": { readonly "index": string | number; readonly "title": string | number };
   readonly "mcp.serverDialog.transport.http": never;
   readonly "mcp.serverDialog.transport.sse": never;
   readonly "mcp.serverDialog.transport.stdio": never;

@@ -1049,8 +1049,10 @@ const CHECKS = [
   {
     // Bug HTTP/SSE: el editor antiguo no podia guardar un remoto (exigia `command`). Se abre el registro del HTTP
     // sembrado (el detalle es el formulario: ya no hay dialogo de edicion), se comprueba que la cabecera sale
-    // ENMASCARADA, que Cancelar devuelve el formulario a lo guardado y que «Guardar» con la URL cambiada deja en DISCO el
-    // remoto con su URL nueva, sin `command` y con el valor de la cabecera conservado. Despues repone la URL.
+    // ENMASCARADA («••••» con «Cambiar»), que Cancelar devuelve el formulario a lo guardado y que «Guardar» con la URL
+    // cambiada deja en DISCO el remoto con su URL nueva, sin `command` y con la cabecera conservada. La cabecera se sembró
+    // EN CLARO: main la movió a la bóveda al arrancar, así que en el fichero solo queda su referencia y la bóveda del
+    // perfil tiene ese id, cifrado (el valor no aparece en ninguno de los dos). Despues repone la URL.
     name: 'MCP y conectores: un comun HTTP se edita en su detalle y se guarda sin comando y sin perder su cabecera',
     state: { settingsSection: ui('mcp.section.tabsAria') },
     async run(page, { userDataDir }) {
@@ -1062,6 +1064,14 @@ const CHECKS = [
         (secreto) => !document.documentElement.outerHTML.includes(secreto) && [...document.querySelectorAll('input')].every((i) => !i.value.includes(secreto)),
         SEEDED_MCP_SECRET,
       );
+      // «Cambiar» abre un campo de contraseña vacío (el guardado no llega) y Cancelar vuelve a la máscara.
+      const cambiar = formulario.locator('[data-mcp-stored-value] + button');
+      const conMascara = (await formulario.locator('[data-mcp-stored-value]').count()) === 1 && (await cambiar.innerText()).trim() === ui('mcp.serverDialog.change');
+      await cambiar.click();
+      const campoNuevo = formulario.locator('[data-mcp-kv] input[type="password"]');
+      const abreVacio = (await campoNuevo.count()) === 1 && (await campoNuevo.inputValue()) === '';
+      await formulario.getByRole('button', { name: ui('settings.records.cancel'), exact: true }).click();
+      const mascara = conMascara && abreVacio && (await formulario.locator('[data-mcp-stored-value]').count()) === 1;
       await urlCampo.fill(`${urlOriginal}#vg`);
       await formulario.getByRole('button', { name: ui('settings.records.cancel'), exact: true }).click();
       const cancelado = (await urlCampo.inputValue()) === urlOriginal;
@@ -1073,12 +1083,14 @@ const CHECKS = [
       };
       const texto = await guardar(`${urlOriginal}#vg`);
       const enDisco = JSON.parse(texto).mcpServers[SEEDED_MCP_HTTP];
-      const remotoIntacto =
-        enDisco?.type === 'http' && enDisco.url === `${urlOriginal}#vg` && enDisco.command === undefined && enDisco.headers?.Authorization === SEEDED_MCP_SECRET;
+      const remotoIntacto = enDisco?.type === 'http' && enDisco.url === `${urlOriginal}#vg` && enDisco.command === undefined;
+      const id = enDisco?.headers?.Authorization?.$secret;
+      const boveda = readIfExists(path.join(userDataDir, 'secrets.json')) ?? '{}';
+      const enLaBoveda = typeof id === 'string' && typeof JSON.parse(boveda).secrets?.[id] === 'string' && !boveda.includes(SEEDED_MCP_SECRET) && !texto.includes(SEEDED_MCP_SECRET);
       const repuesto = JSON.parse(await guardar(urlOriginal)).mcpServers[SEEDED_MCP_HTTP]?.url === urlOriginal;
-      const ok = enmascarado && cancelado && sinDialogo && remotoIntacto && repuesto;
-      // Solo se mide la FORMA de lo guardado: el valor de la cabecera no sale al informe.
-      return { ok, detail: `enmascarado=${enmascarado} canceladoVuelveALoGuardado=${cancelado} sinDialogo=${sinDialogo} remotoIntacto=${remotoIntacto} urlRepuesta=${repuesto} claves=${JSON.stringify(Object.keys(enDisco ?? {}))}` };
+      const ok = enmascarado && mascara && cancelado && sinDialogo && remotoIntacto && enLaBoveda && repuesto;
+      // Solo se mide la FORMA de lo guardado: ni el valor de la cabecera ni su id salen al informe.
+      return { ok, detail: `enmascarado=${enmascarado} mascaraYCambiar=${mascara} canceladoVuelveALoGuardado=${cancelado} sinDialogo=${sinDialogo} remotoIntacto=${remotoIntacto} cabeceraEnLaBoveda=${enLaBoveda} urlRepuesta=${repuesto} claves=${JSON.stringify(Object.keys(enDisco ?? {}))}` };
     },
   },
   {
@@ -15831,7 +15843,8 @@ function seedOnboardingDone(userDataDir, trustedFolders = []) {
 // los `.claude.json` REALES del usuario —con los `env` de sus servidores— y lo escribiria en este
 // perfil. Se siembra uno falso: la importacion no corre y la seccion tiene algo conocido que enseñar.
 // P-028: un local con `env` y un HTTP con cabecera, los dos con un valor centinela que NO puede llegar
-// al DOM; mas fuentes falsas de cuenta y de Claude Desktop (MAGE_MCP_FAKE_SOURCES, ver main).
+// al DOM; mas fuentes falsas de cuenta y de Claude Desktop (MAGE_MCP_FAKE_SOURCES, ver main). Se siembran
+// en claro, como los dejaba una version anterior: main los mueve a la boveda de ESTE perfil al arrancar.
 const SEEDED_MCP_LOCAL = 'vg-comun-local';
 const SEEDED_MCP_HTTP = 'vg-comun-http';
 const SEEDED_MCP_SERVERS = [SEEDED_MCP_LOCAL, SEEDED_MCP_HTTP];

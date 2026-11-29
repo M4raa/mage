@@ -317,7 +317,6 @@ const api: MageApi = {
   saveSharedConfig: (params: SaveSharedConfigParams) => ipcRenderer.invoke(IpcChannel.SharedConfigSave, params),
   loadMcpInventory: (params: McpInventoryParams) => ipcRenderer.invoke(IpcChannel.McpInventoryLoad, params),
   mutateMcpCommon: (params: McpCommonMutateParams) => ipcRenderer.invoke(IpcChannel.McpCommonMutate, params),
-  revealMcpCommon: (name: string) => ipcRenderer.invoke(IpcChannel.McpCommonReveal, name),
   previewMcpImport: (params: McpInventoryParams) => ipcRenderer.invoke(IpcChannel.McpImportPreview, params),
   applyMcpImport: (params: McpImportApplyParams) => ipcRenderer.invoke(IpcChannel.McpImportApply, params),
   probeMcpStatus: () => ipcRenderer.invoke(IpcChannel.McpStatusProbe),

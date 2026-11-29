@@ -2,7 +2,6 @@ import { describe, expect, it, vi } from 'vitest';
 import { foreignText } from '@shared/i18n/localizedText';
 import type { McpCommonMutation, McpInventoryRow, McpWriteResult } from '@shared/mcp';
 import {
-  applyRevealed,
   runMutation,
   sameScope,
   saveServerForm,
@@ -43,7 +42,7 @@ describe('serverFormDraft', () => {
   it('serverFormDraft_newRecord_defaultsToLocalAndAllScope', () => {
     const draft = serverFormDraft(null);
 
-    expect(draft).toMatchObject({ server: { name: '', transport: 'stdio', command: '', env: [], headers: [] }, revealed: false, scopeAll: true, scopePicked: [] });
+    expect(draft).toMatchObject({ server: { name: '', transport: 'stdio', command: '', env: [], headers: [] }, scopeAll: true, scopePicked: [] });
   });
 
   it('serverFormDraft_commonWithHeader_keepsTheValueMasked', () => {
@@ -56,23 +55,6 @@ describe('serverFormDraft', () => {
     const draft = serverFormDraft(commonRow({ onlyIn: ['claude|/c1', 'codex'] }));
 
     expect(draft).toMatchObject({ scopeAll: false, scopePicked: ['claude|/c1', 'codex'] });
-  });
-});
-
-describe('applyRevealed', () => {
-  it('applyRevealed_maskedEntries_fillsThemAndMarksRevealed', () => {
-    const draft = serverFormDraft(commonRow());
-
-    const revealed = applyRevealed(draft, { env: {}, headers: { Authorization: 'Bearer abc' } });
-
-    expect(revealed.revealed).toBe(true);
-    expect(revealed.server.headers).toEqual([{ key: 'Authorization', value: 'Bearer abc' }]);
-  });
-
-  it('applyRevealed_keyWithoutValue_staysMasked', () => {
-    const revealed = applyRevealed(serverFormDraft(commonRow()), { env: {}, headers: {} });
-
-    expect(revealed.server.headers).toEqual([{ key: 'Authorization', value: null }]);
   });
 });
 

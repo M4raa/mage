@@ -1,10 +1,11 @@
 import { localized, UserFacingError } from '@shared/i18n/localizedText';
-import { toServerObject, type McpCommonMutation, type McpRevealedSecrets, type McpScope } from '@shared/mcp';
+import { toServerObject, type McpCommonMutation, type McpScope } from '@shared/mcp';
 import { DISABLED_SERVERS_KEY, ONLY_IN_SERVERS_KEY, parseCommonRoot } from './mcpInventory';
 
 // Edicion de mcp-common.json desde el editor por servidor (P-028 punto 5). PURO: texto de entrada ->
 // texto de salida. Aqui, en main, es donde un valor enmascarado del renderer (`null`) se resuelve
-// contra lo guardado: el renderer nunca ha tenido ese valor.
+// contra lo guardado (el valor o su referencia a la boveda): el renderer nunca ha tenido ese valor.
+// Llevar los valores nuevos a la boveda es el paso siguiente, al escribir (`storeCommonValues`).
 //
 // Un comun vive en `mcpServers` (activo) o en `mageDisabledServers` (desactivado: el CLI no lo carga),
 // y su «Solo en…» en `mageOnlyIn` (renombrarlo o quitarlo se lo lleva). El resto de claves del fichero
@@ -25,15 +26,6 @@ export function applyMcpCommonMutation(text: string, mutation: McpCommonMutation
   setOrDelete(next, DISABLED_SERVERS_KEY, maps.disabled);
   setOrDelete(next, ONLY_IN_SERVERS_KEY, maps.onlyIn);
   return `${JSON.stringify(next, null, 2)}\n`;
-}
-
-// Valores de `env`/`headers` de un comun, para el «mostrar» explicito del editor. Unica via por la que
-// un valor llega al renderer. Lanza si el nombre no es un comun.
-export function revealMcpCommonSecrets(text: string, name: string): McpRevealedSecrets {
-  const root = parseCommonRoot(text);
-  const config = recordOrEmpty(root.mcpServers)[name] ?? recordOrEmpty(root[DISABLED_SERVERS_KEY])[name];
-  if (!isRecord(config)) throw new UserFacingError(localized('errors.config.commonServerUnknown', { name }));
-  return { env: stringValues(config.env), headers: stringValues(config.headers) };
 }
 
 interface CommonMaps {
@@ -92,11 +84,6 @@ function holderOf(maps: CommonMaps, name: string): Record<string, unknown> | nul
   if (Object.hasOwn(maps.active, name)) return maps.active;
   if (Object.hasOwn(maps.disabled, name)) return maps.disabled;
   return null;
-}
-
-function stringValues(value: unknown): Record<string, string> {
-  if (!isRecord(value)) return {};
-  return Object.fromEntries(Object.entries(value).map(([key, v]) => [key, String(v)]));
 }
 
 function recordOrEmpty(value: unknown): Record<string, unknown> {

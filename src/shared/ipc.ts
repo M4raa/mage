@@ -41,7 +41,6 @@ import type {
   McpImportPreview,
   McpInventory,
   McpInventoryParams,
-  McpRevealedSecrets,
   McpAuthParams,
   McpAuthResult,
   McpWriteResult,
@@ -281,7 +280,6 @@ export const IpcChannel = {
   // estado sin mensaje (`mcp_status`).
   McpInventoryLoad: 'mcp:inventory',
   McpCommonMutate: 'mcp:commonMutate',
-  McpCommonReveal: 'mcp:commonReveal',
   McpImportPreview: 'mcp:importPreview',
   McpImportApply: 'mcp:importApply',
   McpStatusProbe: 'mcp:statusProbe',
@@ -1344,8 +1342,6 @@ export interface MageApi {
   // Añade/edita/quita/desactiva un comun. `expected` es el `commonVersion` que se leyo: si el fichero
   // cambio desde entonces devuelve `stale` sin escribir. Lanza si el borrador no es valido.
   mutateMcpCommon(params: McpCommonMutateParams): Promise<McpWriteResult>;
-  // «Mostrar»: los valores de env/headers de UN comun. Unica via por la que un valor llega aqui.
-  revealMcpCommon(name: string): Promise<McpRevealedSecrets>;
   previewMcpImport(params: McpInventoryParams): Promise<McpImportPreview>;
   applyMcpImport(params: McpImportApplyParams): Promise<McpWriteResult>;
   // Estado de los MCP de cada cuenta con login, sin turno (un CLI por cuenta, en serie). Devuelve la

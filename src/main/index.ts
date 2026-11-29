@@ -128,6 +128,7 @@ import type { AccountAuthKind, AccountCreateParams, AccountInfo, AccountLoginSta
 import { BASE_ARGS as CLAUDE_BASE_ARGS, ClaudeAdapter } from './engine/claudeAdapter';
 import { probeModelCatalog, probeModelCatalogs, type ProbeProcess } from './engine/modelProbe';
 import { registerMcpIpc } from './config/mcpIpc';
+import { migrateMcpCommonFile } from './config/mcpCommonSecrets';
 import { execFileRunner } from './capabilities/commandRunner';
 import { nodeCapabilityFs, nodeSkillRemoveFs } from './capabilities/capabilityFs';
 import type { CapabilityEngine } from './capabilities/capabilityPackage';
@@ -4298,6 +4299,7 @@ function registerPromptIpc1(): void {
     pickArchive: () => pickNativeFile([{ name: getUiLanguageService().translate('dialogs.mcpExtensionFilter'), extensions: ['mcpb', 'dxt'] }]),
     pickFile: () => pickNativeFile([]),
     onSharedChanged: onSharedMcpChanged,
+    commonSecrets: { vault: getSecretStore(), usable: () => currentVaultStatus().usable, newId: randomUUID },
     probeStatuses: () => {
       const dirs = accountService.listAccounts().filter((a) => a.loginStatus === 'logged_in').map((a) => a.configDir);
       return probeMcpStatuses({ spawnProbe: spawnMcpStatusProbe, timeoutMs: MCP_STATUS_TIMEOUT_MS, pollMs: MCP_STATUS_POLL_MS, exitGraceMs: MODEL_PROBE_EXIT_GRACE_MS }, dirs);
@@ -4887,13 +4889,34 @@ function movePrivateConversationsOnce(): void {
   });
 }
 
+// Los valores de los MCP comunes pasan de mcp-common.json a la bóveda, y un «Solo en…» que el diálogo antiguo guardó
+// como `claude|<cuenta de Codex>` se corrige al destino de Codex. Idempotente; sin bóveda no mueve ningún valor y lo
+// avisa una vez (aquí y en la sección MCP de Ajustes). Si falla, el fichero se queda como estaba.
+function migrateMcpCommonSecretsOnce(): void {
+  const codexAccountDirs = listAllAccounts().filter((account) => account.providerId === 'codex').map((account) => account.configDir);
+  try {
+    migrateMcpCommonFile({
+      path: mcpCommonPath(),
+      service: getSharedConfigService(),
+      vault: currentVaultStatus().usable ? getSecretStore() : null,
+      newId: randomUUID,
+      codexAccountDirs,
+      log: (level, message, data) => mainLog(level, message, data),
+    });
+  } catch (err) {
+    mainLog('error', 'No se pudieron mover los valores de los MCP comunes a la bóveda', { error: renderForLog(localizedFromError(err)) });
+  }
+}
+
 // Lo que las sesiones necesitan con ventana y sin ella: el latido de los bloqueos de conversación, las claves de
-// proveedor antiguas ya en la bóveda y los MCP compartidos importados antes de la primera sesión.
+// proveedor antiguas ya en la bóveda y los MCP compartidos importados (con sus valores en la bóveda) antes de la
+// primera sesión.
 function prepareSessionServices(): void {
   movePrivateConversationsOnce();
   startConversationLockHeartbeat();
   migrateLegacyProviderKeysOnce();
   importSharedMcpOnce();
+  migrateMcpCommonSecretsOnce();
   // Y a agy, lo que haya cambiado mientras Mage estaba cerrado (si la sincronizacion automatica esta activa).
   onSharedMcpChanged();
 }

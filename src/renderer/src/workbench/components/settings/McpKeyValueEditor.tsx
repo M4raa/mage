@@ -3,16 +3,17 @@ import { useT } from '../../../i18n/uiLanguage';
 import { Icon } from '../Icon';
 import { BUTTON_CLASS, TextField } from './SettingsKit';
 
-// Una fila por clave (variable de entorno o cabecera). Un valor guardado sin revelar se ve vacío con «(guardado)»;
-// escribir lo sustituye. Los valores solo llegan al renderer tras «Mostrar valores».
+// Una fila por clave (variable de entorno o cabecera). Un valor guardado (`value: null`) nunca llega al renderer: se ve
+// como «••••» con «Cambiar», que abre el campo para escribir uno nuevo. Si no se toca, main conserva el guardado.
 interface Props {
   readonly title: string;
   readonly entries: readonly McpKeyValueDraft[];
-  readonly revealed: boolean;
   readonly onChange: (entries: readonly McpKeyValueDraft[]) => void;
 }
 
-export function McpKeyValueEditor({ title, entries, revealed, onChange }: Props): React.JSX.Element {
+const STORED_MASK = '••••';
+
+export function McpKeyValueEditor({ title, entries, onChange }: Props): React.JSX.Element {
   const t = useT();
   const update = (index: number, change: Partial<McpKeyValueDraft>): void => onChange(entries.map((entry, i) => (i === index ? { ...entry, ...change } : entry)));
   return (
@@ -22,15 +23,19 @@ export function McpKeyValueEditor({ title, entries, revealed, onChange }: Props)
           <div className="w-[38%] flex-none">
             <TextField value={entry.key} onChange={(key) => update(index, { key })} placeholder={t('mcp.serverDialog.keyPlaceholder')} ariaLabel={t('mcp.serverDialog.keyAria', { index: index + 1, title })} mono />
           </div>
-          <div className="min-w-0 flex-1">
-            <TextField
-              value={entry.value ?? ''}
-              onChange={(value) => update(index, { value })}
-              placeholder={entry.value === null ? t('mcp.common.maskedPlaceholder') : t('mcp.serverDialog.valuePlaceholder')}
-              ariaLabel={t('mcp.serverDialog.valueAria', { index: index + 1, title })}
-              secret={!revealed}
-              mono
-            />
+          <div className="flex min-w-0 flex-1 items-center gap-[6px]">
+            {entry.value === null ? (
+              <>
+                <span data-mcp-stored-value="true" aria-label={t('mcp.serverDialog.storedAria', { index: index + 1, title })} className="min-w-0 flex-1 font-mono text-[12px] text-mg-muted">
+                  {STORED_MASK}
+                </span>
+                <button type="button" onClick={() => update(index, { value: '' })} aria-label={t('mcp.serverDialog.changeAria', { index: index + 1, title })} className={BUTTON_CLASS}>
+                  {t('mcp.serverDialog.change')}
+                </button>
+              </>
+            ) : (
+              <TextField value={entry.value} onChange={(value) => update(index, { value })} placeholder={t('mcp.serverDialog.valuePlaceholder')} ariaLabel={t('mcp.serverDialog.valueAria', { index: index + 1, title })} secret mono />
+            )}
           </div>
           <button type="button" onClick={() => onChange(entries.filter((_, i) => i !== index))} aria-label={t('mcp.serverDialog.removeKeyAria', { index: index + 1, title })} className="rounded-[5px] p-[4px] text-mg-muted hover:bg-mg-hover">
             <Icon name="close" />

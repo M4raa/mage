@@ -1,16 +1,13 @@
-import { useState } from 'react';
 import type { Translate } from '@shared/i18n/translator';
 import { isRemoteTransport, MCP_FAMILY_LABELS, type McpTransport } from '@shared/mcp';
 import { useT } from '../../../i18n/uiLanguage';
-import { describeError } from '../../describeError';
-import { Icon } from '../Icon';
 import { authMessagesOf, type McpTableRow } from '../../mcpView';
 import { useMcpStore } from '../../mcpStore';
 import { McpAuthActions } from './McpAuthActions';
 import { McpKeyValueEditor } from './McpKeyValueEditor';
 import { MetaChip } from './McpRow';
-import { applyRevealed, scopeTargets, toggleTarget, type ScopeAccount, type ScopeDraft, type ScopeTarget, type ServerFormDraft } from './mcpServerFormModel';
-import { AREA_CLASS, BUTTON_CLASS, FormField, Note, SegmentedField, TextField, type SegmentedOption } from './SettingsKit';
+import { scopeTargets, toggleTarget, type ScopeAccount, type ScopeDraft, type ScopeTarget, type ServerFormDraft } from './mcpServerFormModel';
+import { AREA_CLASS, FormField, Note, SegmentedField, TextField, type SegmentedOption } from './SettingsKit';
 
 // El detalle de un servidor en la lista de Servidores: lo común de Mage se edita (con Guardar/Cancelar); lo de otro
 // origen se ve con su estado y su autenticación. «Dónde se carga» elige a qué proveedores y cuentas llega un común.
@@ -72,7 +69,7 @@ export function McpCommonForm({ row, draft, setDraft, accounts }: CommonFormProp
       ) : (
         <LocalCommandFields draft={draft} setDraft={setDraft} />
       )}
-      <KeyValuesField row={row} draft={draft} setDraft={setDraft} remote={remote} />
+      <KeyValuesField draft={draft} setDraft={setDraft} remote={remote} />
       <ScopeField draft={draft} setDraft={setDraft} accounts={accounts} />
     </div>
   );
@@ -100,33 +97,15 @@ function LocalCommandFields({ draft, setDraft }: Pick<CommonFormProps, 'draft' |
   );
 }
 
-// Variables de entorno (local) o cabeceras (remoto). «Mostrar valores» trae lo guardado, que es la única vía por la que
-// un valor llega al renderer.
-function KeyValuesField({ row, draft, setDraft, remote }: Pick<CommonFormProps, 'row' | 'draft' | 'setDraft'> & { readonly remote: boolean }): React.JSX.Element {
+// Variables de entorno (local) o cabeceras (remoto). Los valores guardados están en la bóveda de main y no llegan aquí.
+function KeyValuesField({ draft, setDraft, remote }: Pick<CommonFormProps, 'draft' | 'setDraft'> & { readonly remote: boolean }): React.JSX.Element {
   const t = useT();
-  const [error, setError] = useState<string | null>(null);
   const { server } = draft;
   const entries = remote ? server.headers : server.env;
-  const hasMasked = [...server.env, ...server.headers].some((entry) => entry.value === null);
-  const reveal = (): void => {
-    if (row === null) return;
-    setError(null);
-    window.mage
-      .revealMcpCommon(row.name)
-      .then((secrets) => setDraft(applyRevealed(draft, secrets)))
-      .catch((err: unknown) => setError(describeError(err)));
-  };
   const title = remote ? t('mcp.serverDialog.headers') : t('mcp.serverDialog.env');
   return (
     <FormField labelKey={remote ? 'mcp.serverDialog.headers' : 'mcp.serverDialog.env'} hint={t('settings.mcp.secretsHint')}>
-      <McpKeyValueEditor title={title} entries={entries} revealed={draft.revealed} onChange={(next) => setDraft({ ...draft, server: { ...server, ...(remote ? { headers: next } : { env: next }) } })} />
-      {row !== null && hasMasked && (
-        <button type="button" onClick={reveal} className={`${BUTTON_CLASS} flex w-fit items-center gap-[5px]`}>
-          <Icon name="eye" />
-          {t('mcp.serverDialog.reveal')}
-        </button>
-      )}
-      {error !== null && <p role="alert" className="text-[11px] text-mg-danger">{error}</p>}
+      <McpKeyValueEditor title={title} entries={entries} onChange={(next) => setDraft({ ...draft, server: { ...server, ...(remote ? { headers: next } : { env: next }) } })} />
     </FormField>
   );
 }
