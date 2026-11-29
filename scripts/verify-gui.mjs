@@ -6689,9 +6689,10 @@ const CHECKS = [
     },
   },
   {
-    // 2.12.1: adjuntar. El camino FELIZ (un PNG real) deja 1 miniatura con `naturalWidth > 0`, y el
-    // invalido (un .svg) da un error EXPLICITO con el tipo recibido y no adjunta nada. No se envia.
-    name: '2.12.1: adjuntar una imagen valida deja miniatura y una invalida da error explicito',
+    // 2.12.1: adjuntar. El camino FELIZ (un PNG real) deja 1 miniatura con `naturalWidth > 0`, y
+    // lo que no es imagen y no tiene ruta en disco (un .svg y un .pdf pegados) da el error de fichero sin ruta con su
+    // nombre y no adjunta nada. No se envia.
+    name: '2.12.1: pegar una imagen válida deja miniatura; pegar algo que no es imagen y no tiene ruta da error con su nombre, nunca «tipo de imagen no admitido»',
     async run(page, ctx) {
       // Con dos pestañas PROPIAS (P-026, 1.2): el error de adjuntar vivia en estado local de la barra,
       // que no se remonta, y se quedaba pintado en la pestaña siguiente para siempre.
@@ -6713,14 +6714,29 @@ const CHECKS = [
       const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>', 'utf-8').toString('base64');
       await pasteFiles(page, [{ name: 'adjunto-invalido.svg', type: 'image/svg+xml', base64: svg }]);
       await page.waitForTimeout(CONFIG.settleMs);
-      const invalido = await page.evaluate((unsupported) => {
-        const alerts = [...document.querySelectorAll('[role="alert"]')].map((n) => n.textContent ?? '');
-        return {
-          errores: alerts.filter((t) => t.includes(unsupported)).length,
-          conElTipo: alerts.some((t) => t.includes('image/svg+xml')),
-          miniaturas: document.querySelectorAll('img[data-attachment="thumb"]').length,
-        };
-      }, uiSegment('errors.attachments.unsupportedType', 0));
+      // El mensaje empieza por `{name}`: su tramo 0 es vacío y el 1 es «no tiene ruta en el disco».
+      const sinRuta = uiSegment('prompt.attach.noDiskPath', 1);
+      const tipoNoAdmitido = uiSegment('errors.attachments.unsupportedType', 0);
+      const medirAlertas = () =>
+        page.evaluate(
+          ({ noPath, unsupported, svgName, pdfName }) => {
+            const alerts = [...document.querySelectorAll('[role="alert"]')].map((n) => n.textContent ?? '');
+            return {
+              conNombreSvg: alerts.some((t) => t.includes(svgName) && t.includes(noPath)),
+              conNombrePdf: alerts.some((t) => t.includes(pdfName) && t.includes(noPath)),
+              tipoNoAdmitido: alerts.filter((t) => t.includes(unsupported)).length,
+              miniaturas: document.querySelectorAll('img[data-attachment="thumb"]').length,
+            };
+          },
+          { noPath: sinRuta, unsupported: tipoNoAdmitido, svgName: 'adjunto-invalido.svg', pdfName: 'documento.pdf' },
+        );
+      const trasSvg = await medirAlertas();
+
+      const pdf = Buffer.from('%PDF-1.4', 'utf-8').toString('base64');
+      await pasteFiles(page, [{ name: 'documento.pdf', type: 'application/pdf', base64: pdf }]);
+      await page.waitForTimeout(CONFIG.settleMs);
+      // `setError` guarda solo el último: el error del svg se reemplaza por el del pdf (`conNombreSvg` es informativo).
+      const invalido = { ...(await medirAlertas()), conNombreSvg: trasSvg.conNombreSvg };
 
       // El error NO viaja a otra pestaña, ni vuelve al regresar a la suya.
       const erroresDeAdjuntar = () =>
@@ -6743,9 +6759,9 @@ const CHECKS = [
       const ok =
         valido.miniaturas === 1 &&
         valido.naturalWidth > 0 &&
-        invalido.errores === 1 &&
-        invalido.conElTipo &&
-        invalido.miniaturas === 1 && // el invalido NO se adjunta: sigue habiendo solo el valido
+        invalido.conNombrePdf &&
+        invalido.tipoNoAdmitido === 0 &&
+        invalido.miniaturas === 1 && // lo que no es imagen NO se adjunta como miniatura: sigue habiendo solo el valido
         enOtraPestana === 0 &&
         alVolver === 0 &&
         limpio === 0;

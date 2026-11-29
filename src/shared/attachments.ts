@@ -24,7 +24,7 @@ export const ALLOWED_DOCUMENT_TYPES: ReadonlySet<string> = new Set(['application
 // aqui no es "una imagen grande", es congelar la app al enviar.
 export const MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024;
 export const MAX_TOTAL_ATTACHMENT_BYTES = 15 * 1024 * 1024;
-export const MAX_ATTACHMENTS = 10;
+export const MAX_ATTACHMENTS = 20;
 
 export interface ImageAttachmentMeta {
   readonly mediaType: ImageAttachment['mediaType'];

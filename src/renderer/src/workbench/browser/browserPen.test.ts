@@ -75,7 +75,7 @@ describe('replacePenInDraft', () => {
   });
 
   it('replacePenInDraft_tooManyAttachments_throws', () => {
-    const many = Array.from({ length: 10 }, (_, i) => pending(`IMG${i}`));
+    const many = Array.from({ length: 20 }, (_, i) => pending(`IMG${i}`));
 
     expect(() => replacePenInDraft(draftOf('', many), null, next, LOCALE)).toThrow();
   });

@@ -41,7 +41,7 @@ import { t as translate, useT } from '../../i18n/uiLanguage';
 import { activeFormatLocale } from '../../i18n/format';
 import type { PermissionMode } from '@shared/ipc';
 import { describeError } from '../describeError';
-import { fileMentionOf, insertAtCursor, isAttachableImage, pathNoteText, type FileMention } from '../fileAttach';
+import { fileMentionOf, insertAtCursor, partitionAttachable, pathNoteText, type FileMention } from '../fileAttach';
 import { lookupCandidate } from '../useMentionSuggestions';
 import { addMention, applyResolution, failedMentions, insertMention, mentionQueryAt, mentionToken, reconcileMentions, removeMentionToken, type MentionFailure } from '../mentionDraft';
 import { useMentionPreviews } from '../useMentionPreviews';
@@ -711,8 +711,15 @@ export function PromptBar({ fileDropRef }: PromptBarProps = {}): React.JSX.Eleme
 
   // D1 (punto 15): las imágenes van por `addFiles`, como siempre; el resto entra como mención `@ruta` o como ruta.
   const addAnyFiles = (files: readonly File[]): void => {
-    addFiles(files.filter(isAttachableImage), 'disk');
-    const others = files.filter((file) => !isAttachableImage(file));
+    const { images, others } = partitionAttachable(files);
+    addFiles(images, 'disk');
+    if (others.length > 0) void attachOtherFiles(others);
+  };
+
+  // Pegar: las imágenes se adjuntan como pegadas (sin ruta); el resto, como el «+» y soltar.
+  const addPastedFiles = (files: readonly File[]): void => {
+    const { images, others } = partitionAttachable(files);
+    addFiles(images, 'pasted');
     if (others.length > 0) void attachOtherFiles(others);
   };
 
@@ -941,7 +948,7 @@ export function PromptBar({ fileDropRef }: PromptBarProps = {}): React.JSX.Eleme
             onChange={onChangeText}
             onSelectionChange={setCursor}
             onKeyDown={onKeyDown}
-            onPasteImages={(files) => addFiles(files, 'pasted')}
+            onPasteFiles={addPastedFiles}
           />
         </Suspense>
         <SendControls
