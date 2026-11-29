@@ -19,6 +19,8 @@ import type { Tab } from './types';
 
 const ACCOUNT = '/home/u/.claude';
 
+const CREATOR = { conversationId: 'creator-c', sessionId: 'creator-s' } as const;
+
 function session(over: Partial<AdoptableSession> = {}): AdoptableSession {
   return { sessionId: 's1', conversationId: 'c1', nativeId: 'n1', provider: 'claude', accountId: ACCOUNT, configDir: ACCOUNT, cwd: '/proj/app',
     model: 'sonnet', origin: 'terminal', createdBy: null, ...over };
@@ -155,7 +157,12 @@ describe('pinnedAccountMissing', () => {
 
 describe('adoptsWithoutTab', () => {
   it('adoptsWithoutTab_mcpNueva_true', () => {
-    expect(adoptsWithoutTab({ tabs: [], sessionIdByChat: {} }, session({ origin: 'mcp', nativeId: null }))).toBe(true);
+    expect(adoptsWithoutTab({ tabs: [], sessionIdByChat: {} }, session({ origin: 'mcp', nativeId: null, createdBy: CREATOR }))).toBe(true);
+  });
+
+  // `detached: true` de mage_create_session: una conversación normal, sin creadora, que sí abre su pestaña.
+  it('adoptsWithoutTab_mcpIndependienteSinCreadora_false', () => {
+    expect(adoptsWithoutTab({ tabs: [], sessionIdByChat: {} }, session({ origin: 'mcp', nativeId: null, createdBy: null }))).toBe(false);
   });
 
   it('adoptsWithoutTab_terminal_false', () => {
