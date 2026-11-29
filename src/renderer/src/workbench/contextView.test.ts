@@ -11,6 +11,8 @@ import {
   formatTokensShort,
   occupiedCategories,
   resolveContext,
+  ringDashFor,
+  ringToneFor,
   toContextInfo,
   toTokenCategoryShares,
 } from './contextView';
@@ -370,5 +372,42 @@ describe('contextPctOf', () => {
     expect(contextPctOf(usage(41.6))).toBe(42);
     expect(contextPctOf(usage(-3))).toBe(0);
     expect(contextPctOf(usage(140))).toBe(100);
+  });
+});
+
+describe('ringDashFor', () => {
+  const R = 5;
+  const FULL = 2 * Math.PI * R;
+
+  it('ringDashFor_cero_arcoVacio', () => {
+    expect(ringDashFor(0, R)).toEqual({ circumference: FULL, filled: 0 });
+  });
+
+  it('ringDashFor_cincuenta_mitad', () => {
+    expect(ringDashFor(50, R).filled).toBeCloseTo(FULL / 2, 10);
+  });
+
+  it('ringDashFor_cien_lleno', () => {
+    expect(ringDashFor(100, R).filled).toBeCloseTo(FULL, 10);
+  });
+
+  it('ringDashFor_fueraDeRango_acotadoA0y100', () => {
+    expect(ringDashFor(-20, R).filled).toBe(0);
+    expect(ringDashFor(250, R).filled).toBeCloseTo(FULL, 10);
+  });
+
+  it('ringDashFor_noFinito_lanzaConElValor', () => {
+    expect(() => ringDashFor(Number.NaN, R)).toThrow('NaN');
+  });
+});
+
+describe('ringToneFor', () => {
+  it('ringToneFor_umbrales_79_80_94_95', () => {
+    expect(ringToneFor(0)).toBe('normal');
+    expect(ringToneFor(79)).toBe('normal');
+    expect(ringToneFor(80)).toBe('warn');
+    expect(ringToneFor(94)).toBe('warn');
+    expect(ringToneFor(95)).toBe('danger');
+    expect(ringToneFor(100)).toBe('danger');
   });
 });
