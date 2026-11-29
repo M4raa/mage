@@ -3798,7 +3798,7 @@ function listClaudeConversations(accountDir: string): readonly ConversationSumma
 function withIndexMarks(items: readonly ConversationSummary[]): ConversationSummary[] {
   const index = getConversationIndexStore();
   const withCreators = withCreator(items, (id) => index.delegationOf(id).createdBy?.conversationId);
-  return withScheduledTaskRun(withCreators, (id) => index.taskRunOf(id) !== undefined);
+  return withScheduledTaskRun(withCreators, (id) => index.taskRunOf(id));
 }
 
 function registerTranscriptIpc2(deps: IpcDependencies): void {

@@ -48,13 +48,16 @@ export function withCreator(
   });
 }
 
-// «Programada» por Mage, sea cual sea el proveedor: la conversación la creó una tarea suya, según su índice. La que ya lo era
-// por su transcripción (una tarea de Claude Desktop) sigue igual.
+// «Programada» por Mage, sea cual sea el proveedor: la conversación la creó una tarea suya, según su índice, y lleva el
+// id de esa tarea. La que ya lo era por su transcripción (una tarea de Claude Desktop) y no está en el índice sigue igual.
 export function withScheduledTaskRun(
   items: readonly ConversationSummary[],
-  isTaskRun: (sessionId: string) => boolean,
+  taskOf: (sessionId: string) => string | undefined,
 ): ConversationSummary[] {
-  return items.map((item) => (item.isScheduled || !isTaskRun(item.sessionId) ? item : { ...item, isScheduled: true }));
+  return items.map((item) => {
+    const createdByTaskId = taskOf(item.sessionId);
+    return createdByTaskId === undefined ? item : { ...item, isScheduled: true, createdByTaskId };
+  });
 }
 
 export interface ConversationsDeps {

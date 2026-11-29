@@ -90,16 +90,18 @@ export function buildSidebarRows(
 ): SidebarRow[] {
   const historyById = new Map(history.map((entry) => [entry.item.sessionId, entry.item]));
   const openIds = new Set<string>();
-  const tabRows = tabs.map((tab): SidebarRow => {
+  const tabRows = tabs.flatMap((tab): SidebarRow[] => {
     const id = conversationIdOfTab(tab, sessionIdByChat[tab.id]);
     if (id !== undefined) openIds.add(id);
     const known = id === undefined ? undefined : historyById.get(id);
-    return known === undefined
+    // Una conversación lanzada por una tarea se ve desde Tareas, no aquí (la pestaña sigue en la barra de pestañas).
+    if (known?.createdByTaskId !== undefined) return [];
+    return [known === undefined
       ? { kind: 'tab', tab, accountId: tab.accountId }
-      : { kind: 'tab', tab, history: known, accountId: tab.accountId };
+      : { kind: 'tab', tab, history: known, accountId: tab.accountId }];
   });
   const historyRows = history
-    .filter((entry) => !openIds.has(entry.item.sessionId))
+    .filter((entry) => !openIds.has(entry.item.sessionId) && entry.item.createdByTaskId === undefined)
     .map((entry): SidebarRow => ({ kind: 'history', item: entry.item, accountId: entry.accountId, accountKnown: entry.accountKnown }));
   return [...tabRows, ...historyRows].sort((a, b) => rowRecency(b) - rowRecency(a));
 }
