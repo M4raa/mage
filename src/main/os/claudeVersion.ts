@@ -40,7 +40,7 @@ export function claudeUserAgent(): string {
 // Env con el que se lanza `claude --version`. Era el UNICO punto de arranque del CLI que heredaba el
 // entorno tal cual: fija el config dir de la cuenta PRINCIPAL (no el CLAUDE_CONFIG_DIR heredado, que
 // puede apuntar a cualquier cuenta o al perfil privado) y BORRA ANTHROPIC_API_KEY, igual que
-// claudeAdapter y promptService (invariante de facturacion: ningun hijo `claude` la ve). PURA.
+// claudeAdapter (invariante de facturacion: ningun hijo `claude` la ve). PURA.
 export function buildVersionEnv(baseEnv: NodeJS.ProcessEnv, homeDir: string): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { ...scrubAgentEnv(baseEnv), CLAUDE_CONFIG_DIR: join(homeDir, MAIN_CONFIG_DIR_NAME) };
   return env;
