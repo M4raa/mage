@@ -17,14 +17,17 @@ import {
 // la validación y el guardado en dos operaciones. Los valores de `env` y `headers` guardados llegan ENMASCARADOS
 // (`value: null`): se conservan si no se tocan, se sustituyen si se escribe uno y solo se ven tras «Mostrar».
 
+// «Dónde se carga»: todos los compatibles, o solo los destinos elegidos. Lo comparten los comunes y las extensiones.
+export interface ScopeDraft {
+  readonly scopeAll: boolean;
+  readonly scopePicked: readonly string[];
+}
+
 // Todo lo que el formulario edita. Se compara por JSON para saber si el registro cambió por fuera: solo datos planos.
-export interface ServerFormDraft {
+export interface ServerFormDraft extends ScopeDraft {
   readonly server: McpServerDraft;
   // Ya se pidieron los valores guardados con «Mostrar valores».
   readonly revealed: boolean;
-  // «Dónde se carga»: todos los compatibles, o solo los destinos elegidos.
-  readonly scopeAll: boolean;
-  readonly scopePicked: readonly string[];
 }
 
 const NEW_SERVER: McpServerDraft = { name: '', transport: 'stdio', command: '', argsText: '', url: '', env: [], headers: [] };
@@ -56,7 +59,7 @@ export function applyRevealed(draft: ServerFormDraft, secrets: McpRevealedSecret
   return { ...draft, server, revealed: true };
 }
 
-export function scopeOfDraft(draft: ServerFormDraft): McpScope {
+export function scopeOfDraft(draft: ScopeDraft): McpScope {
   return draft.scopeAll ? null : draft.scopePicked;
 }
 
