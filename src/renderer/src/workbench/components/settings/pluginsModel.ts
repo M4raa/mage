@@ -1,17 +1,12 @@
-// Modelo PURO de la página Plugins: filtros, orden y categorías de «Tuyos» y «Descubrir».
+// Modelo PURO de la página Plugins: lo que dice la fila de un plugin instalado, si se puede quitar desde aquí y la
+// categoría y el orden de «Descubrir». El texto buscado lo filtra la lista de registros (`RecordList`).
 import type { DiscoverPluginView, InstalledPluginView } from '@shared/capabilities';
 
-export const INSTALLED_FILTERS = ['all', 'user', 'project', 'disabled'] as const;
-export type InstalledFilter = (typeof INSTALLED_FILTERS)[number];
 export const DISCOVER_SORTS = ['installs', 'name'] as const;
 export type DiscoverSort = (typeof DISCOVER_SORTS)[number];
 export const ALL_CATEGORIES = '';
 // Un plugin sin dato de instalaciones va después de cualquiera que lo tenga (incluido 0).
 const NO_INSTALLS = -1;
-
-export function parseInstalledFilter(value: string): InstalledFilter {
-  return INSTALLED_FILTERS.find((filter) => filter === value) ?? 'all';
-}
 
 export function parseDiscoverSort(value: string): DiscoverSort {
   return DISCOVER_SORTS.find((sort) => sort === value) ?? 'installs';
@@ -21,37 +16,26 @@ export function isUserInstalled(plugin: InstalledPluginView): boolean {
   return plugin.scopes.includes('user');
 }
 
-function matches(texts: readonly (string | null)[], query: string): boolean {
-  const needle = query.trim().toLowerCase();
-  if (needle === '') return true;
-  return texts.some((text) => text !== null && text.toLowerCase().includes(needle));
+// Solo lo instalado por el usuario se activa, se desactiva y se desinstala desde Ajustes: lo que llega solo con un
+// proyecto se gestiona en su proyecto.
+export function canUninstall(plugin: InstalledPluginView): boolean {
+  return isUserInstalled(plugin);
 }
 
-const INSTALLED_PREDICATES: Record<InstalledFilter, (plugin: InstalledPluginView) => boolean> = {
-  all: () => true,
-  user: isUserInstalled,
-  project: (plugin) => !isUserInstalled(plugin),
-  disabled: (plugin) => !plugin.enabled,
-};
-
-export function filterInstalled(
-  plugins: readonly InstalledPluginView[],
-  query: string,
-  filter: InstalledFilter,
-): readonly InstalledPluginView[] {
-  return plugins.filter((plugin) => INSTALLED_PREDICATES[filter](plugin) && matches([plugin.name, plugin.marketplace], query));
+export interface PluginRowParts {
+  readonly version: string | null;
+  readonly marketplace: string;
+  // Instalado solo en un proyecto (ninguna instalación del usuario).
+  readonly project: boolean;
 }
 
-export function filterDiscover(
-  plugins: readonly DiscoverPluginView[],
-  query: string,
-  category: string,
-): readonly DiscoverPluginView[] {
-  return plugins.filter(
-    (plugin) =>
-      (category === ALL_CATEGORIES || plugin.category === category) &&
-      matches([plugin.name, plugin.description, plugin.marketplace, plugin.author], query),
-  );
+export function pluginRow(plugin: InstalledPluginView): PluginRowParts {
+  return { version: plugin.version, marketplace: plugin.marketplace, project: !isUserInstalled(plugin) };
+}
+
+export function filterByCategory(plugins: readonly DiscoverPluginView[], category: string): readonly DiscoverPluginView[] {
+  if (category === ALL_CATEGORIES) return plugins;
+  return plugins.filter((plugin) => plugin.category === category);
 }
 
 export function sortDiscover(plugins: readonly DiscoverPluginView[], sort: DiscoverSort): readonly DiscoverPluginView[] {
