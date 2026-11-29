@@ -1739,16 +1739,6 @@ export interface MessageValues {
   readonly "menu.action.tabPrevious": never;
   readonly "menu.action.togglePanel": { readonly "title": string | number };
   readonly "menu.action.windowNew": never;
-  readonly "menu.appMenu.conversation": never;
-  readonly "menu.appMenu.copy": never;
-  readonly "menu.appMenu.cut": never;
-  readonly "menu.appMenu.edit": never;
-  readonly "menu.appMenu.label": never;
-  readonly "menu.appMenu.paste": never;
-  readonly "menu.appMenu.redo": never;
-  readonly "menu.appMenu.selectAll": never;
-  readonly "menu.appMenu.session": never;
-  readonly "menu.appMenu.undo": never;
   readonly "menu.category.app": never;
   readonly "menu.category.panels": never;
   readonly "menu.category.permission": never;
