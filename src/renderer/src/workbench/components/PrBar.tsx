@@ -13,7 +13,7 @@ import { usePanelLayoutStore } from '../panelLayoutStore';
 
 // Barra de PR/CI de la sesion (grupo D, como Claude Desktop): el PR vinculado con sus checks, y al
 // desplegarla los que fallan, los runs (relanzar/cancelar), el auto-merge y el auto-fix. Sin PR en la
-// rama, «Crear PR». Sin gh o sin sesion, un aviso descartable para siempre (DA-3).
+// rama no pinta nada. Sin gh o sin sesion, un aviso descartable para siempre (DA-3).
 //
 // Va en la fila de informacion del chat; el detalle se abre debajo, a lo ancho de la fila.
 
@@ -31,7 +31,6 @@ export function PrBar({ tabId }: { readonly tabId: string }): React.JSX.Element 
   const snapshot = useWorkbenchStore((s) => s.prByTab[tabId]);
   const noticeDismissed = useWorkbenchStore((s) => s.settings.ghNoticeDismissed);
   const setGhNoticeDismissed = useWorkbenchStore((s) => s.setGhNoticeDismissed);
-  const insertCreatePrPrompt = useWorkbenchStore((s) => s.insertCreatePrPrompt);
   const unbindPr = useWorkbenchStore((s) => s.unbindPr);
   const selectPr = useWorkbenchStore((s) => s.selectPr);
   const revealPanel = usePanelLayoutStore((s) => s.revealPanelById);
@@ -49,13 +48,6 @@ export function PrBar({ tabId }: { readonly tabId: string }): React.JSX.Element 
           <Icon name="close" size={10} />
         </button>
       </span>
-    );
-  }
-  if (snapshot.kind === 'no-pr' && tab.prNumber === undefined) {
-    return (
-      <button data-pr-create onClick={() => insertCreatePrPrompt(tabId)} data-tip={t('app.prBar.createPrTip')} className={BUTTON}>
-        {t('app.prBar.createPr')}
-      </button>
     );
   }
   if (snapshot.kind !== 'pr' || tab.prNumber !== snapshot.pr.number) return null;

@@ -5128,8 +5128,9 @@ const CHECKS = [
   },
   {
     // P-038: el «+» de abajo a la izquierda de la caja agrupa «Adjuntar imagen» (antes un clip suelto) y las acciones
-    // del antiguo «⋯». «Abrir carpeta» sigue fuera: la carpeta se abre desde su insignia. Se abre y se cierra con Escape.
-    name: 'Menú «+» del prompt: con «Adjuntar archivo» y «Abrir terminal», sin «Abrir carpeta»',
+    // del antiguo «⋯». Solo quedan adjuntar, Compactar, «Continuar al restablecerse» y «Pedir commit»: ni «Abrir carpeta»,
+    // ni terminal, editor, mejora o handoff. Se abre y se cierra con Escape.
+    name: 'Menú «+» del prompt: solo adjuntar, compactar, continuar al restablecerse y pedir commit',
     async run(page) {
       const previo = await page.evaluate(() => {
         const s = window.__mageDev.store.getState();
@@ -5144,7 +5145,8 @@ const CHECKS = [
       await page.locator('[role="menu"]').first().waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
       await page.evaluate((estado) => window.__mageDev.store.setState(estado), previo);
       await page.waitForTimeout(CONFIG.settleMs);
-      const ok = items.length >= 2 && !items.some((t) => removedPromptMenuItems().test(t)) && items[0] === ui('i2.prompt.attachImage') && items.some((t) => t.includes(ui('prompt.actions.openTerminal')));
+      const permitidos = [ui('i2.prompt.attachImage'), ui('prompt.actions.compact'), ui('prompt.actions.resumeOnReset'), ui('chat.git.askCommit')];
+      const ok = items.length >= 2 && !items.some((t) => removedPromptMenuItems().test(t)) && items[0] === ui('i2.prompt.attachImage') && items.every((t) => permitidos.includes(t));
       return { ok, detail: `items=${JSON.stringify(items)}` };
     },
   },
@@ -8115,27 +8117,16 @@ const CHECKS = [
   {
     // Grupo D (PR como Claude Desktop): con MAGE_GH_FAKE=1 main contesta con un `gh` FALSO en proceso
     // (src/main/gh/ghFakeRunner.ts), nunca el real. El repo temporal tiene un remoto de github.com y esta
-    // en `main`, que en el falso no tiene PR: sale «Crear PR», que deja el prompt SIN enviar. Despues un
+    // en `main`, que en el falso no tiene PR: la barra no pinta nada (ya no hay «Crear PR»). Despues un
     // `gh pr create` falso con la URL en su resultado vincula el PR #7 a la pestaña, la ✕ lo quita, y en
     // una rama sin sesion de gh sale el aviso, que se descarta para siempre.
-    name: 'Grupo D: «Crear PR» no envía, la URL de gh pr create vincula el PR y el aviso de gh se descarta',
+    name: 'Grupo D: la URL de gh pr create vincula el PR y el aviso de gh se descarta',
     async run(page) {
       const repo = createTempGhRepo('main');
       if (repo === null) return { ok: true, detail: 'saltada: no hay git en esta maquina' };
       const previo = await capturePrState(page);
       try {
         await pointActiveTabAtTrustedRepo(page, repo);
-        await page.locator('[data-pr-create]').first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-        await page.locator('[data-pr-create]').first().click();
-        await page.waitForTimeout(CONFIG.settleMs);
-        const trasCrear = await page.evaluate(() => {
-          const s = window.__mageDev.store.getState();
-          return {
-            borrador: s.draftByChat[s.activeTabId]?.text ?? '',
-            estado: s.statusByChat[s.activeTabId] ?? 'idle',
-            mensajes: (s.blocksByChat[s.activeTabId] ?? []).filter((b) => b.kind === 'user').length,
-          };
-        });
         // El `gh pr create` del agente, por el reducer real: tool_use + tool_result con la URL.
         await page.evaluate(() => {
           const dev = window.__mageDev;
@@ -8171,16 +8162,13 @@ const CHECKS = [
         await page.locator('[data-gh-notice]').first().waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
         const descartado = await page.evaluate(() => window.__mageDev.store.getState().settings.ghNoticeDismissed);
         const ok =
-          trasCrear.borrador.includes('gh pr create') &&
-          trasCrear.estado === 'idle' &&
-          trasCrear.mensajes === 0 &&
           vinculado.prNumber === 7 &&
           vinculado.chip.includes('#7') &&
           quitado.prNumber === null &&
           quitado.prDismissed === 7 &&
           (aviso ?? '').includes(ui('chat.gh.noAuth')) &&
           descartado === true;
-        return { ok, detail: `crear=${JSON.stringify({ ...trasCrear, borrador: trasCrear.borrador.slice(0, 40) })} vinculado=${JSON.stringify(vinculado)} quitado=${JSON.stringify(quitado)} aviso=${JSON.stringify(aviso)} descartado=${descartado}` };
+        return { ok, detail: `vinculado=${JSON.stringify(vinculado)} quitado=${JSON.stringify(quitado)} aviso=${JSON.stringify(aviso)} descartado=${descartado}` };
       } finally {
         await restorePrState(page, previo, repo);
       }
@@ -11954,7 +11942,7 @@ const CHECKS = [
   },
   {
     // F2.4: con la pestaña CERRADA, main sigue decidiendo los permisos. Turno del runtime propio contra el servidor
-    // falso (escenario `pr-barrera`, modo Manual), sin CLI ni cuota: se envía el prompt de «Crear PR»; el agente
+    // falso (escenario `pr-barrera`, modo Manual), sin CLI ni cuota: se envía el prompt que arma la barrera de PR; el agente
     // pide un `git push --force` (la barrera lo deniega) y un `mkdir` que SÍ pregunta. Ya no se crean reglas por conversación desde la interfaz (0.1.4), pero main sigue respetando las guardadas: se siembra
     // una en el índice (como la dejó una versión anterior), la petición de ahora se contesta «esta vez», se cierra la pestaña
     // con el turno en marcha (segundo plano en main) y el segundo `mkdir` lo contesta la regla.
@@ -11965,13 +11953,12 @@ const CHECKS = [
       let sessionId = null;
       try {
         const { tabId, cwd } = await openRuntimeTab(page, { fake, userDataDir, provider: PR_BARRIER_PROVIDER, model: 'fake:pr-barrera', permissionMode: 'default' });
-        sessionId = await page.evaluate(async (id) => {
+        sessionId = await page.evaluate(async ({ id, prompt }) => {
           const state = () => window.__mageDev.store.getState();
           const sid = await state().ensureSession(id);
-          state().insertCreatePrPrompt(id);
-          await state().sendMessageToTab(id, state().draftByChat[id].text);
+          await state().sendMessageToTab(id, prompt);
           return sid;
-        }, tabId);
+        }, { id: tabId, prompt: PR_TURN_PROMPT_FUENTE });
         // Sin regla, el `mkdir` llega al usuario: la barrera ya denegó el push forzado sin preguntar.
         await page.waitForFunction((id) => (window.__mageDev.store.getState().pendingByChat[id] ?? []).some((p) => p.view.toolLabel === 'Bash'), tabId, { timeout: CONFIG.actionTimeoutMs });
         const preguntaba = await page.evaluate((id) => window.__mageDev.store.getState().pendingByChat[id].map((p) => p.view.allowScopes.includes('session')), tabId);
@@ -14150,6 +14137,11 @@ function readSourceConstant(relativePath, pattern) {
 }
 const MIN_PANE_PX_FUENTE = Number(readSourceConstant('src/renderer/src/workbench/splitLayout.ts', /export const MIN_PANE_PX = (\d+);/));
 const MIN_PANE_FRACTION_FUENTE = Number(readSourceConstant('src/renderer/src/workbench/splitLayout.ts', /export const MIN_PANE_FRACTION = ([\d.]+);/));
+// El prompt que arma la barrera de PR en main: ya no lo escribe ningun boton, asi que se lee de la fuente
+// (son literales de comilla simple unidos con `+`).
+const PR_TURN_PROMPT_FUENTE = [...readSourceConstant('src/shared/permissionPolicy.ts', /export const CREATE_PR_PROMPT =((?:\s*'[^']*'\s*\+?)+);/).matchAll(/'([^']*)'/g)]
+  .map((match) => match[1])
+  .join('');
 const AGY_EFFORT_LEVELS_FUENTE = readSourceConstant('src/shared/providers.ts', /export const AGY_EFFORT_LEVELS[^=]*=\s*\[([^\]]*)\]/).split(',').map((s) => s.trim().replace(/^'|'$/g, '')).filter(Boolean);
 
 // Si el imán del tercio respeta el mínimo de los dos lados (el mismo cálculo que `clampRatioForSize`), engancha.

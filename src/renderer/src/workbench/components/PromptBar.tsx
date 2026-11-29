@@ -2,7 +2,6 @@ import { useLocalPopover } from '../localPopovers';
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { readOnlyLockMessage } from '@shared/conversationLock';
 import { isPermissionMode } from '@shared/ipc';
-import type { EditorInfo } from '@shared/ipc';
 import { AGY_EFFORT_LEVELS, AGY_PROVIDER_ID, agyModelFixesEffort, CODEX_PROVIDER_ID, isAutoApprovedProvider, isUnverifiedProvider, runsOnMageRuntime } from '@shared/providers';
 import { useWorkbenchStore, type SendOptions } from '../workbenchStore';
 import { pinnedAccountMissing } from '../adoptSession';
@@ -209,7 +208,6 @@ export function PromptBar({ fileDropRef }: PromptBarProps = {}): React.JSX.Eleme
     if (tab === undefined) return NO_MODELS;
     return s.modelCatalogByAccount[tab.resolvedConfigDir ?? tab.accountId] ?? s.modelCatalogByAccount[tab.accountId] ?? NO_MODELS;
   });
-  const openHandoff = useWorkbenchStore((s) => s.openHandoff);
   const setActiveModel = useWorkbenchStore((s) => s.setActiveModel);
   const cyclePermissionMode = useWorkbenchStore((s) => s.cyclePermissionMode);
   const setActivePermissionMode = useWorkbenchStore((s) => s.setActivePermissionMode);
@@ -245,15 +243,11 @@ export function PromptBar({ fileDropRef }: PromptBarProps = {}): React.JSX.Eleme
   useEffect(() => {
     historyRef.current = IDLE_PROMPT_HISTORY;
   }, [activeTabId]);
-  const [preview, setPreview] = useState<string | null>(null); // sugerencia de mejora (editable)
-  const [busy, setBusy] = useState(false); // mejorando/rehaciendo
   const [error, setError] = useState<string | null>(null);
   const rowRef = useRef<HTMLDivElement>(null);
   // La barra no se remonta al cambiar de pestaña (ver el borrador, arriba): sin esto, un error de la
   // pestaña A (p. ej. «mas de 10 imagenes») se quedaba pintado en B para siempre.
   useEffect(() => setError(null), [activeTabId]);
-  // Editores detectados en el PATH (se cargan una vez; el PATH no cambia durante la sesion).
-  const [editors, setEditors] = useState<readonly EditorInfo[]>([]);
   // Editor WYSIWYG (2.7). El handle expone lo unico que la barra necesita del editor: foco, estado de
   // texto y aplicar un resultado de `promptEditing`. Con el se van el `pendingSelectionRef` del
   // textarea (CodeMirror aplica seleccion en la misma transaccion) y el efecto de auto-crecimiento (que
@@ -345,9 +339,8 @@ export function PromptBar({ fileDropRef }: PromptBarProps = {}): React.JSX.Eleme
   const slashAnchor = usePopoverAnchor(editorRef, rowRef, slashOpen ? (slashQueryAt(text, cursor)?.start ?? null) : null, SLASH_POPOVER_PX);
   const mentionAnchor = usePopoverAnchor(editorRef, rowRef, mentions.open ? (mentionQueryAt(text, cursor)?.start ?? null) : null, MENTION_POPOVER_PX);
   useLocalPopover(mentions.open);
-  const canImprove = !disabled && !busy && text.trim().length > 0 && isClaude;
-  // Handoff: necesita una sesion reanudable (viva o restaurada) y solo Claude soporta --resume.
-  const canHandoff = isClaude && (sessionId !== undefined || activeTab?.resumeSessionId !== undefined);
+  // Compactar: necesita una sesion reanudable (viva o restaurada) y solo Claude soporta --resume.
+  const canCompact = isClaude && (sessionId !== undefined || activeTab?.resumeSessionId !== undefined);
 
   // Foco del input: al montar y cada vez que el store lo PIDE (crear/abrir conversacion, o elegir una
   // pestaña). Sin esto el usuario tenia que clicar el input antes de escribir — y Shift+Tab (modo de
@@ -378,20 +371,6 @@ export function PromptBar({ fileDropRef }: PromptBarProps = {}): React.JSX.Eleme
   // «Omitir permisos»: su aviso temporal lo emite el store al ACTIVAR el modo (#1, bypassActivation.ts);
   // aqui solo queda la señal permanente, el control en rojo.
 
-  // Deteccion de editores (una vez al montar). Fallo de IPC -> lista vacia (item deshabilitado).
-  useEffect(() => {
-    let cancelled = false;
-    void window.mage
-      .listEditors()
-      .then((list) => {
-        if (!cancelled) setEditors(list);
-      })
-      .catch(() => undefined);
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
   // `override` sirve para enviar un texto DISTINTO del que hay en el estado sin pasar por un
   // `setText` (que es asincrono y llegaria tarde): lo usa el envio desde un item de lista vacio, que
   // manda el borrador SIN el marcador huerfano.
@@ -407,7 +386,6 @@ export function PromptBar({ fileDropRef }: PromptBarProps = {}): React.JSX.Eleme
       return;
     }
     setDraft(activeTabId, null);
-    setPreview(null);
     setError(null);
     void sendActiveMessage(trimmed, sent, options);
   };
@@ -433,7 +411,6 @@ export function PromptBar({ fileDropRef }: PromptBarProps = {}): React.JSX.Eleme
       const merged = applyResolution(trimmed, sent, resolution);
       validateAttachmentSet([], merged.attachments.map((a) => ({ mediaType: a.mediaType, byteLength: base64ByteLength(a.data) })), activeFormatLocale());
       setDraft(tabId, null);
-      setPreview(null);
       // Los PDF de las menciones van detrás de las imágenes: `attachmentPaths` sigue alineado por índice.
       void sendMessageToTab(tabId, merged.text, merged.attachments, options);
     } catch (err) {
@@ -488,30 +465,6 @@ export function PromptBar({ fileDropRef }: PromptBarProps = {}): React.JSX.Eleme
   const toggleResumeOnReset = (): void => {
     setError(null);
     setActiveResumeOnReset(activeTab?.resumeOnReset !== true).catch((err: unknown) => setError(t('prompt.actions.resumeOnResetFailed', { error: describeError(err) })));
-  };
-
-  // Pide una mejora del borrador actual y la deja como preview. `redo` distingue el boton Rehacer
-  // (mismo origen: el borrador) para el texto del error, pero la logica es la misma.
-  const runImprove = async (): Promise<void> => {
-    if (!canImprove || activeTab === undefined) return;
-    setBusy(true);
-    setError(null);
-    try {
-      const improved = await window.mage.improvePrompt({ draft: text, accountDir: activeTab.accountId });
-      setPreview(improved);
-    } catch (err) {
-      setError(t('prompt.improve.failed', { error: err instanceof Error ? describeError(err) : String(err) }));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const acceptPreview = (): void => {
-    if (preview === null) return;
-    setText(preview);
-    setPreview(null);
-    // Reenfoca el textarea para seguir editando el prompt aceptado.
-    requestAnimationFrame(() => editorRef.current?.focus());
   };
 
   // Aplica un resultado del modulo de edicion rica. CodeMirror cambia texto y seleccion en la MISMA
@@ -779,7 +732,7 @@ export function PromptBar({ fileDropRef }: PromptBarProps = {}): React.JSX.Eleme
 
   return (
     <div className="border-t border-mg-border p-[12px_22px_5px]">
-      {/* Una sola linea de error para toda la barra: cada origen (mejora del prompt, adjuntos) pone su
+      {/* Una sola linea de error para toda la barra: cada origen (adjuntos, menciones…) pone su
           propio prefijo, para que el mensaje describa lo que de verdad ha fallado. */}
       {error !== null && (
         <div role="alert" className="mb-[6px] flex items-center gap-[8px] text-[10.5px] text-mg-danger">
@@ -793,22 +746,6 @@ export function PromptBar({ fileDropRef }: PromptBarProps = {}): React.JSX.Eleme
       {readOnlyLock !== null && <ReadOnlyLockNotice tabId={activeTabId} profile={readOnlyLock.profile} orphan={readOnlyLock.orphan} />}
       {ownerMissing && <div role="status" data-host-owner="missing" className="mb-[6px] flex items-center gap-[8px] rounded-[7px] border border-mg-warn-border bg-mg-warn-bg px-[10px] py-[5px] text-[11px] text-mg-warn-text">{t('chat.hostOwner.accountMissing', { account: activeTab.accountAlias })}</div>}
       {readOnlyLock === null && lockReclaimed && <ReclaimedLockNotice />}
-
-      {preview !== null && (
-        <ImprovePreview
-          value={preview}
-          busy={busy}
-          onChange={setPreview}
-          onAccept={acceptPreview}
-          onReject={() => setPreview(null)}
-          onRedo={() => void runImprove()}
-        />
-      )}
-      {busy && preview === null && (
-        <div className="mb-[6px] flex items-center gap-[6px] text-[10.5px] text-mg-sec">
-          <Spinner /> {t('prompt.improve.running')}
-        </div>
-      )}
 
       {/* Tira de adjuntos (2.12.1): las imagenes que se van a enviar con este mensaje. */}
       {(attachments.length > 0 || draft.mentions.length > 0) && (
@@ -883,27 +820,17 @@ export function PromptBar({ fileDropRef }: PromptBarProps = {}): React.JSX.Eleme
           <>
             <input ref={imageInputRef} type="file" multiple hidden data-attach-input="image" onChange={onPickFiles} />
             <ActionsMenu
-              busy={busy}
               items={[
                 // Las imágenes entran también pegándolas; cualquier fichero, soltándolo en el chat.
                 { icon: 'paperclip', label: t('i2.prompt.attachImage'), onClick: () => imageInputRef.current?.click(), disabled, title: t('i2.prompt.attachImageTip') },
-                { icon: 'sparkles', label: t('prompt.actions.improve'), onClick: () => void runImprove(), disabled: !canImprove, hidden: !isClaude },
-                {
-                  icon: 'handshake',
-                  label: t('prompt.actions.handoff'),
-                  onClick: openHandoff,
-                  disabled: !canHandoff,
-                  hidden: !isClaude,
-                  title: canHandoff ? undefined : t('prompt.actions.handoffDisabled'),
-                },
                 {
                   icon: 'compress',
                   label: t('prompt.actions.compact'),
                   onClick: () => void compactActiveSession(),
-                  // Mismo criterio que el handoff: hace falta una sesion viva o reanudable.
-                  disabled: !canHandoff,
+                  // Hace falta una sesion viva o reanudable.
+                  disabled: !canCompact,
                   hidden: !isClaude,
-                  title: canHandoff ? t('prompt.actions.compactTip') : t('prompt.actions.compactDisabled'),
+                  title: canCompact ? t('prompt.actions.compactTip') : t('prompt.actions.compactDisabled'),
                 },
                 {
                   icon: 'clock',
@@ -914,26 +841,7 @@ export function PromptBar({ fileDropRef }: PromptBarProps = {}): React.JSX.Eleme
                   title: t('prompt.actions.resumeOnResetTip'),
                   action: 'resume-on-reset',
                 },
-                { icon: 'monitor', label: t('prompt.actions.openTerminal'), onClick: () => void window.mage.openTerminal(activeTab.cwd).catch(() => undefined) },
                 { icon: 'branch', label: t('chat.git.askCommit'), onClick: () => insertCommitPrompt(activeTabId), hidden: !canAskCommit, title: t('chat.git.askCommitTip'), action: 'git-commit' },
-                // "Abrir en <editor>": un item por editor detectado; si no hay ninguno, un unico
-                // item deshabilitado con el motivo en el title.
-                ...(editors.length > 0
-                  ? editors.map((editor) => ({
-                      icon: 'pencil' as const,
-                      label: t('prompt.actions.openIn', { editor: editor.label }),
-                      onClick: () =>
-                        void window.mage.openEditor({ bin: editor.bin, cwd: activeTab.cwd }).catch(() => undefined),
-                    }))
-                  : [
-                      {
-                        icon: 'pencil' as const,
-                        label: t('prompt.actions.openInEditor'),
-                        onClick: () => undefined,
-                        disabled: true,
-                        title: t('prompt.actions.noEditor'),
-                      },
-                    ]),
               ]}
             />
           </>
@@ -1069,56 +977,6 @@ export function notifyCostAdvice(advice: CostAdvice | null, tabId: string): void
   });
 }
 
-// Preview de la mejora: textarea EDITABLE con el prompt sugerido + Aceptar / Rechazar / Rehacer.
-function ImprovePreview({
-  value,
-  busy,
-  onChange,
-  onAccept,
-  onReject,
-  onRedo,
-}: {
-  readonly value: string;
-  readonly busy: boolean;
-  readonly onChange: (v: string) => void;
-  readonly onAccept: () => void;
-  readonly onReject: () => void;
-  readonly onRedo: () => void;
-}): React.JSX.Element {
-  const t = useT();
-  return (
-    <div className="mb-[8px] rounded-[9px] border border-mg-border-emph bg-mg-code p-[10px_12px]">
-      <div className="mb-[6px] flex items-center gap-[6px] text-[10px] font-bold uppercase tracking-[.06em] text-mg-ter">
-        <span className="flex items-center gap-[5px]"><Icon name="sparkles" size={12} /> {t('prompt.improve.previewTitle')}</span>
-        {busy && <Spinner />}
-        <span className="font-normal normal-case text-mg-muted">{t('prompt.improve.previewHint')}</span>
-      </div>
-      <textarea
-        rows={4}
-        value={value}
-        disabled={busy}
-        onChange={(e) => onChange(e.target.value)}
-        className="max-h-[240px] w-full resize-none overflow-y-auto rounded-[6px] border border-mg-border-subtle bg-mg-panel p-[8px] text-[12px] leading-[1.5] text-mg-body outline-none disabled:opacity-60"
-      />
-      <div className="mt-[8px] flex items-center gap-[8px]">
-        <button
-          onClick={onAccept}
-          disabled={busy || value.trim().length === 0}
-          className="rounded-[7px] bg-mg-primary px-[12px] py-[5px] text-[11.5px] font-semibold text-mg-primary-ink disabled:opacity-50"
-        >
-          {t('prompt.improve.accept')}
-        </button>
-        <button onClick={onReject} disabled={busy} className="rounded-[7px] border border-mg-border-emph px-[12px] py-[5px] text-[11.5px] text-mg-body2 hover:bg-mg-hover disabled:opacity-50">
-          {t('prompt.improve.reject')}
-        </button>
-        <button onClick={onRedo} disabled={busy} className="ml-auto rounded-[7px] border border-mg-border-emph px-[12px] py-[5px] text-[11.5px] text-mg-body2 hover:bg-mg-hover disabled:opacity-50">
-          {t('prompt.improve.redo')}
-        </button>
-      </div>
-    </div>
-  );
-}
-
 interface ActionItem {
   readonly icon: IconName;
   readonly label: string;
@@ -1130,10 +988,10 @@ interface ActionItem {
   readonly checked?: boolean; // presente = es una casilla (`menuitemcheckbox`) y dice si esta marcada
 }
 
-// Menu «+» que agrupa las acciones de la barra (adjuntar, mejorar, handoff, compactar, terminal, editor) en un
+// Menu «+» que agrupa las acciones de la barra (adjuntar, compactar, continuar al restablecerse, pedir commit) en un
 // popover, para no llenar la fila del input de iconos sueltos. Va abajo a la izquierda de la caja. Popover hacia ARRIBA (la barra esta
 // abajo) con cierre al hacer click fuera (backdrop transparente).
-function ActionsMenu({ items, busy }: { readonly items: readonly ActionItem[]; readonly busy: boolean }): React.JSX.Element {
+function ActionsMenu({ items }: { readonly items: readonly ActionItem[] }): React.JSX.Element {
   const t = useT();
   const [open, setOpen] = useState(false);
   useLocalPopover(open);
@@ -1148,7 +1006,7 @@ function ActionsMenu({ items, busy }: { readonly items: readonly ActionItem[]; r
   return (
     <div className="relative self-end" data-prompt-actions="true" onKeyDown={(e) => e.key === 'Escape' && open && setOpen(false)}>
       <IconButton title={t('prompt.actions.menu')} onClick={() => setOpen((v) => !v)} ariaHasPopup="menu" ariaExpanded={open}>
-        {busy ? <Spinner /> : <Icon name="plus" size={14} />}
+        <Icon name="plus" size={14} />
       </IconButton>
       {open && (
         <>
@@ -1205,11 +1063,6 @@ function IconButton({
       {children}
     </button>
   );
-}
-
-// Spinner minimo (borde girando) para dar feedback de "trabajando".
-function Spinner(): React.JSX.Element {
-  return <span className="inline-block h-[11px] w-[11px] animate-spin rounded-full border border-mg-border-emph border-t-mg-body" />;
 }
 
 // Anchos de los dos popovers de sugerencias (los `w-[…]` de su clase): con ellos se recorta para no salirse de la fila.

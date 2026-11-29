@@ -5,7 +5,6 @@ import type { WorkbenchState } from './workbenchStore';
 import { conversationIdOfTab } from './conversationId';
 import { buildCiMonitorEvent, pendingAutoFix } from './ciMonitorEvent';
 import { prBarView } from './chatInfoView';
-import { CREATE_PR_PROMPT } from '@shared/permissionPolicy';
 import { t as translate } from '../i18n/uiLanguage';
 import { displayTitle } from './conversationTitle';
 
@@ -24,8 +23,6 @@ export interface PrActions {
   bindPr: (tabId: string, number: number) => void;
   unbindPr: (tabId: string) => void;
   applyGhPrUpdate: (update: GhPrUpdate) => void;
-  // D27: deja en el input el prompt de crear el PR, SIN enviarlo (DN-3).
-  insertCreatePrPrompt: (tabId: string) => void;
   setPrAutoFix: (tabId: string, enabled: boolean) => void;
   loadGhRuns: (tabId: string) => Promise<void>;
   ghRunAction: (tabId: string, runId: number, action: 'rerun' | 'cancel') => Promise<void>;
@@ -40,7 +37,6 @@ export interface PrDeps {
   readonly set: (fn: (s: WorkbenchState) => Partial<WorkbenchState>) => void;
   readonly persistTabs: () => void;
   readonly persistSettings: () => void;
-  readonly insertPrompt: (tabId: string, prompt: string) => void;
   readonly sendToTab: (tabId: string, text: string) => Promise<void>;
   readonly archiveTab: (tabId: string) => Promise<void>;
 }
@@ -148,8 +144,6 @@ export function createPrActions(deps: PrDeps): PrActions {
       runAutoFix(tab, update.snapshot);
       autoArchive(tab, update.snapshot);
     },
-
-    insertCreatePrPrompt: (tabId) => deps.insertPrompt(tabId, CREATE_PR_PROMPT),
 
     setPrAutoFix: (tabId, enabled) => {
       patchTab(set, tabId, (t) => ({ ...t, prAutoFix: enabled }));
