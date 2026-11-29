@@ -161,6 +161,43 @@ describe('buildSidebarRows', () => {
 
     expect(rows.map((row) => (row.kind === 'tab' ? 'tab' : row.item.sessionId))).toEqual(['new', 'tab', 'old']);
   });
+
+  it('buildSidebarRows_conversacionDeTarea_noSale', () => {
+    const history: AccountConversation[] = [
+      { item: summary({ sessionId: 'normal' }), accountId: 'acc-a' },
+      { item: summary({ sessionId: 'de-tarea', isScheduled: true, createdByTaskId: 'task-1' }), accountId: 'acc-a' },
+    ];
+
+    const rows = buildSidebarRows([], history, {});
+
+    expect(rows.map((row) => (row.kind === 'history' ? row.item.sessionId : 'tab'))).toEqual(['normal']);
+  });
+
+  it('buildSidebarRows_pestanaAbiertaDeUnaTarea_noSaleEnLaLista', () => {
+    const history: AccountConversation[] = [{ item: summary({ sessionId: 's1', createdByTaskId: 'task-1' }), accountId: 'acc-a' }];
+    const open = tab({ resumeSessionId: 's1' });
+
+    const rows = buildSidebarRows([open], history, {});
+
+    expect(rows).toEqual([]);
+  });
+
+  it('buildSidebarRows_programadaPorTranscripcionSinTareaDeMage_sigueSaliendo', () => {
+    const history: AccountConversation[] = [{ item: summary({ sessionId: 'desktop', isScheduled: true }), accountId: 'acc-a' }];
+
+    const rows = buildSidebarRows([], history, {});
+
+    expect(rows).toHaveLength(1);
+  });
+
+  it('buildSidebarRows_buscarPorElTituloDeUnaTarea_noLaEncuentra', () => {
+    const history: AccountConversation[] = [{ item: summary({ sessionId: 'de-tarea', title: 'informe diario', createdByTaskId: 'task-1' }), accountId: 'acc-a' }];
+    const rows = buildSidebarRows([], history, {});
+
+    const filtered = applySidebarFilter(rows, { ...EMPTY_SIDEBAR_FILTER, query: 'informe' }, { isWorking: () => false, archivedIds: new Set(), sessionIdByChat: {} });
+
+    expect(filtered.rows).toEqual([]);
+  });
 });
 
 describe('proveedores y carpetas', () => {
