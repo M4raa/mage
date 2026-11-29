@@ -68,12 +68,14 @@ export function chatStatusOf(state: CoordinatedState): ChatStatus {
   return CHAT_STATUS_BY_STATE[state] ?? 'idle';
 }
 
-// Peticiones pendientes y cola de la instantánea como los eventos que las habrían pintado en vivo.
+// Peticiones pendientes, cola y «Continuar al restablecerse» de la instantánea como los eventos que los habrían pintado
+// en vivo (el interruptor, con el mismo evento que usa la propia sesión por el MCP).
 export function snapshotEvents(snapshot: ConversationSnapshot): readonly MageEvent[] {
   const events: MageEvent[] = snapshot.pending.map((p) =>
     p.kind === 'permission' ? { kind: 'permission_request', request: p.request } : { kind: 'elicitation_request', request: p.request },
   );
   if (snapshot.queue.length > 0) events.push({ kind: 'queue_changed', queue: snapshot.queue });
+  if (snapshot.resumeOnReset === true) events.push({ kind: 'resume_on_reset_changed', enabled: true });
   return events;
 }
 

@@ -11,6 +11,7 @@ import { codexHomeHasMageServer } from './mcpServer/registrationStatus';
 import { MAGE_MCP_OFF_NOTICE, mageMcpLaunch, mageMcpServer, withMageReadOnlyAllow } from './mcpServer/registration';
 import { McpRegistrationService, type McpRegistrationDeps } from './mcpServer/registrationService';
 import { DelegationLog } from './mcpServer/delegationLog';
+import { delegateChainOf } from './mcpServer/delegation';
 import { HostSessionsPort } from './mcpServer/hostSessionsPort';
 import type { CreatorFacts } from './mcpServer/launchCard';
 import { registerLaunchCardIpc } from './mcpServer/launchCardIpc';
@@ -4782,7 +4783,7 @@ function creatorFactsOf(sessionId: string, conversationId: string): CreatorFacts
   const index = getConversationIndexStore();
   return {
     isTaskRun: index.taskRunOf(conversationId) !== undefined,
-    creatorChain: index.delegationOf(conversationId).creatorChain,
+    creatorChain: delegateChainOf(index.delegationOf(conversationId)),
     ultracode: sessionSettings.get(sessionId)?.ultracode === true,
   };
 }

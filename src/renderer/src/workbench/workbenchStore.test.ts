@@ -3647,6 +3647,27 @@ describe('adoptLiveSession (U17)', () => {
       expect(openedResult).toBe(true);
     });
 
+    it('openDelegatedSession_creadaConResumeOnReset_laPestanaQuedaConElInterruptorMarcado', async () => {
+      // Arrange: main ya encendió «Continuar al restablecerse» al crearla; su instantánea lo lleva
+      const attachSession = vi.fn().mockResolvedValue(snapshotOf({ state: 'running', resumeOnReset: true }));
+      const store = mountedHost(attachSession);
+      await store.getState().adoptLiveSession(mcpSession());
+      // Act
+      await store.getState().openDelegatedSession('s-host');
+      // Assert
+      const opened = store.getState().tabs.find((t) => t.id !== 'tab1');
+      expect(opened?.resumeOnReset).toBe(true);
+    });
+
+    it('openDelegatedSession_creadaSinResumeOnReset_laPestanaNoLoMarca', async () => {
+      const store = mountedHost(vi.fn().mockResolvedValue(snapshotOf({ state: 'running' })));
+      await store.getState().adoptLiveSession(mcpSession());
+
+      await store.getState().openDelegatedSession('s-host');
+
+      expect(store.getState().tabs.find((t) => t.id !== 'tab1')?.resumeOnReset).toBeUndefined();
+    });
+
     it('openDelegatedSession_yaNoViveEnMain_devuelveFalseQuitaLaEntradaYRecargaElHistorial', async () => {
       const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
       const attachSession = vi.fn().mockResolvedValueOnce(snapshotOf({ state: 'running' })).mockRejectedValueOnce(new Error('sesión desaparecida'));

@@ -751,12 +751,13 @@ describe('HostSessionsPort.createSession: detached', () => {
     const { port, deps, announced } = setup({ snapshot: snap('child-c') });
     // Act
     const result = await port.createSession(command({ model: 'm1', detached: true, title: 'Suelta' }));
-    // Assert
+    // Assert: solo anota su profundidad, sin «Encargada por» (`createdBy` null)
     expect(result).toEqual({ conversationId: 'child-c', state: 'running' });
     expect(deps.launch).toHaveBeenCalledWith(expect.anything(), null, 'Suelta');
     expect(deps.log.watch).not.toHaveBeenCalled();
     expect(deps.log.recordInstruction).not.toHaveBeenCalled();
-    expect(deps.index.recordDelegation).not.toHaveBeenCalled();
+    expect(deps.index.recordDelegation).toHaveBeenCalledTimes(1);
+    expect(deps.index.recordDelegation).toHaveBeenCalledWith('child-c', { createdBy: null, creatorChain: ['caller-c'] });
     expect(deps.closer.register).not.toHaveBeenCalled();
     expect(deps.coordinator.send).toHaveBeenCalledTimes(1);
     expect(deps.coordinator.send).toHaveBeenCalledWith({ sessionId: 'child-s', text: 'Haz algo\nsegunda línea', commandId: REQUEST });
@@ -793,7 +794,8 @@ describe('HostSessionsPort.createSession: detached', () => {
     await expect(port.getStatus('pend-1')).rejects.toThrow('not_found: pend-1');
     // Act: el usuario la lanza desde la tarjeta
     await pending.launch('pend-1', { model: 'haiku', effort: 'low' });
-    // Assert
+    // Assert: al lanzarse anota su profundidad (no antes: una pendiente aún no existe como conversación)
+    expect(deps.index.recordDelegation).toHaveBeenCalledWith('child-c', { createdBy: null, creatorChain: ['caller-c'] });
     expect(deps.launch).toHaveBeenCalledWith(expect.objectContaining({ model: 'haiku', effort: 'low' }), null, 'Haz algo');
     expect(deps.log.watch).not.toHaveBeenCalled();
     expect(deps.closer.register).not.toHaveBeenCalled();
@@ -816,6 +818,39 @@ describe('HostSessionsPort.createSession: detached', () => {
     const second = await port.createSession(command({ detached: true }));
     expect([first, second]).toEqual([{ conversationId: 'pend-1', state: 'awaiting_launch' }, { conversationId: 'pend-1', state: 'awaiting_launch' }]);
     expect(announced.filter((entry) => entry.event.kind === 'delegation_launch')).toHaveLength(1);
+  });
+});
+
+// El tope de profundidad cuenta una `detached` como hija de su creadora aunque no tenga cadena de resultado.
+describe('MageToolHandlers.create: detached y tope de profundidad', () => {
+  const input = { requestId: REQUEST, provider: 'claude' as const, cwd: CWD, prompt: 'x', model: 'm1' };
+  const handlersFor = (harness: ReturnType<typeof setup>, caller: { conversationId: string; creatorChain: readonly string[] }, maxDepth: number) => (
+    new MageToolHandlers({ port: harness.port, scope: snapshotScope({ accountIds: ['acc1'], caller }), store: new MemoryIdempotencyStore(), now: () => AT, maxDepth })
+  );
+
+  it('create_detachedDesdeCreadoraEnProfundidadN_laNuevaQuedaEnProfundidadNMasUno', async () => {
+    // Arrange: la creadora ya cuelga de «root-c» (cadena de 1)
+    const harness = setup({ snapshot: snap('child-c') });
+    // Act
+    await handlersFor(harness, { conversationId: 'caller-c', creatorChain: ['root-c'] }, 5).create({ ...input, detached: true });
+    // Assert: su cadena es la de la creadora más ella misma; sin «Encargada por»
+    expect(harness.deps.index.delegationOf('child-c')).toEqual({ createdBy: null, creatorChain: ['root-c', 'caller-c'] });
+  });
+  it('create_detachedDesdeCreadoraEnElTope_falla', async () => {
+    const harness = setup({ snapshot: snap('child-c') });
+    const failure = handlersFor(harness, { conversationId: 'caller-c', creatorChain: ['a', 'b'] }, 3).create({ ...input, detached: true });
+    await expect(failure).rejects.toThrow('delegation_depth_exceeded');
+    expect(harness.deps.launch).not.toHaveBeenCalled();
+  });
+  it('create_subsesionDesdeUnaDetachedEnElTope_falla', async () => {
+    // Arrange: una `detached` creada a profundidad 2 (maxDepth 3: ella es la última que puede crear)
+    const harness = setup({ snapshot: snap('child-c') });
+    await handlersFor(harness, { conversationId: 'caller-c', creatorChain: ['root-c'] }, 3).create({ ...input, detached: true });
+    const { creatorChain } = harness.deps.index.delegationOf('child-c');
+    // Act + Assert: la propia `detached` ya no puede crear ninguna, ni subsesión ni otra `detached`
+    const fromDetached = handlersFor(harness, { conversationId: 'child-c', creatorChain }, 3);
+    await expect(fromDetached.create({ ...input, requestId: '22222222-2222-4222-8222-222222222222' })).rejects.toThrow('delegation_depth_exceeded');
+    await expect(fromDetached.create({ ...input, requestId: '33333333-3333-4333-8333-333333333333', detached: true })).rejects.toThrow('delegation_depth_exceeded');
   });
 });
 

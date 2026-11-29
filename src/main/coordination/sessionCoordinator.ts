@@ -267,7 +267,10 @@ export class SessionCoordinator {
   snapshot(sessionId: string): ConversationSnapshot {
     const tracked = this.require(sessionId);
     const { sessionId: id, provider, conversationId, nativeRef, lastSeq, state, queue } = tracked;
-    return { sessionId: id, provider, conversationId, nativeRef, lastSeq, state, queue, pending: [...tracked.pending.values()], background: tracked.cancelExpiry !== null };
+    return {
+      sessionId: id, provider, conversationId, nativeRef, lastSeq, state, queue, pending: [...tracked.pending.values()], background: tracked.cancelExpiry !== null,
+      ...(tracked.resumeOnReset ? { resumeOnReset: true } : {}),
+    };
   }
 
   // Cierra la conversacion de un cliente. Con trabajo en vuelo NO se corta: queda en segundo plano (la cola se

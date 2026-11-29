@@ -95,4 +95,13 @@ describe('SessionCoordinator: resumeOnReset', () => {
     h.coordinator.stop(h.id);
     expect(h.coordinator.resumeOnResetOf(h.id)).toBe(false);
   });
+  it('snapshot_conResumeOnResetEncendido_loLleva', () => {
+    const h = harness();
+    h.coordinator.setResumeOnReset(h.id, true);
+    expect(h.coordinator.snapshot(h.id).resumeOnReset).toBe(true);
+  });
+  it('snapshot_conResumeOnResetApagado_noLoLleva', () => {
+    const h = harness();
+    expect(h.coordinator.snapshot(h.id)).not.toHaveProperty('resumeOnReset');
+  });
 });
