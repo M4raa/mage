@@ -180,6 +180,9 @@ const CONTEXT_PLACEHOLDER: ContextInfo = { usedTokens: '—', maxTokens: '200k',
 
 // Opciones de un envío: el modo (cola o directo) y la ruta de cada adjunto, alineada por índice con `attachments`
 // (U51). Las rutas solo llegan a la burbuja propia, para copiarla: nunca viajan a main.
+// Con qué se abre la pantalla «Tareas programadas» desde el panel de tareas: el diálogo de nueva tarea, o el detalle de una.
+export type ScheduledTasksIntent = { readonly kind: 'new' } | { readonly kind: 'task'; readonly taskId: string };
+
 export interface SendOptions {
   readonly mode?: SendMode;
   readonly attachmentPaths?: readonly (string | null)[];
@@ -205,6 +208,8 @@ export interface WorkbenchState extends PrState, PrActions, PrPanelStoreState, P
   settingsOpen: boolean; // pantalla de Configuracion de la app (M2.3) abierta
   accountsUsageOpen: boolean; // pantalla «Cuentas y consumo» (P-038 V11) abierta
   scheduledTasksOpen: boolean; // pantalla «Tareas programadas» abierta
+  // Con qué se abrió la pantalla desde el panel de tareas: nueva tarea o el detalle de una. null = sin intención.
+  scheduledTasksIntent: ScheduledTasksIntent | null;
   artifactsLibraryOpen: boolean; // pantalla «Artifacts» (todos los de todas las cuentas) abierta
   // el espacio de trabajo terminó de restaurarse (bien o mal): a partir de aquí se pueden abrir conversaciones de tareas programadas
   workspaceReady: boolean;
@@ -493,7 +498,7 @@ export interface WorkbenchState extends PrState, PrActions, PrPanelStoreState, P
   openSettings: (section?: string) => void;
   openAccountsUsage: () => void;
   closeAccountsUsage: () => void;
-  openScheduledTasks: () => void;
+  openScheduledTasks: (intent?: ScheduledTasksIntent) => void;
   closeScheduledTasks: () => void;
   openArtifactsLibrary: () => void;
   closeArtifactsLibrary: () => void;
@@ -1647,6 +1652,7 @@ export function createWorkbenchStore(mage: MageClient) {
     settingsOpen: false,
     accountsUsageOpen: false,
     scheduledTasksOpen: false,
+    scheduledTasksIntent: null,
     artifactsLibraryOpen: false,
     workspaceReady: false,
     settingsSection: null,
@@ -2792,8 +2798,8 @@ export function createWorkbenchStore(mage: MageClient) {
     closeSettings: () => set({ settingsOpen: false }),
     openAccountsUsage: () => set({ accountsUsageOpen: true }),
     closeAccountsUsage: () => set({ accountsUsageOpen: false }),
-    openScheduledTasks: () => set({ scheduledTasksOpen: true }),
-    closeScheduledTasks: () => set({ scheduledTasksOpen: false }),
+    openScheduledTasks: (intent) => set({ scheduledTasksOpen: true, scheduledTasksIntent: intent ?? null }),
+    closeScheduledTasks: () => set({ scheduledTasksOpen: false, scheduledTasksIntent: null }),
     openArtifactsLibrary: () => set({ artifactsLibraryOpen: true }),
     closeArtifactsLibrary: () => set({ artifactsLibraryOpen: false }),
 

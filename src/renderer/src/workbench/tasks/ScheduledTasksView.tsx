@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { TaskRecord } from '@shared/tasks';
 import { activeFormatLocale } from '../../i18n/format';
 import { formatDateTime } from '@shared/i18n/format';
@@ -13,7 +13,7 @@ import { DesktopTasksTab } from './DesktopTasksTab';
 import { NewTaskDialog } from './NewTaskDialog';
 import { launchTask } from './startTask';
 import { openTaskConversation, realStartTaskDeps } from './taskActions';
-import { duplicateDraftOf, describeSchedule, filterTasks, lastRunKind } from './scheduledTasksModel';
+import { duplicateDraftOf, describeSchedule, filterTasks, lastRunKind, taskRunsOf } from './scheduledTasksModel';
 import { useTaskStore } from './taskStore';
 import { taskDisplayName, taskOfTab, taskPhase } from './taskView';
 
@@ -28,7 +28,9 @@ export function ScheduledTasksView(): React.JSX.Element | null {
 }
 
 function ScheduledTasksDialogs(): React.JSX.Element {
-  const [editor, setEditor] = useState<{ readonly editing: TaskRecord | null } | null>(null);
+  // Abierta con «Nueva tarea» desde el panel de tareas: el diálogo de nueva tarea sale ya abierto.
+  const startsNew = useWorkbenchStore((s) => s.scheduledTasksIntent?.kind === 'new');
+  const [editor, setEditor] = useState<{ readonly editing: TaskRecord | null } | null>(startsNew ? { editing: null } : null);
   return (
     <>
       <ScheduledTasksScreen onEdit={(editing) => setEditor({ editing })} />
@@ -102,6 +104,8 @@ function KeepAwakeBanner(): React.JSX.Element {
 function MineTab({ query, onEdit }: { readonly query: string; readonly onEdit: (editing: TaskRecord | null) => void }): React.JSX.Element {
   const t = useT();
   const tasks = useTaskStore((s) => s.tasks);
+  // Abierta desde una fila del panel de tareas: su tarjeta (con sus ejecuciones) sale resaltada y a la vista.
+  const focusedId = useWorkbenchStore((s) => (s.scheduledTasksIntent?.kind === 'task' ? s.scheduledTasksIntent.taskId : null));
   const shown = filterTasks(tasks, query);
   return (
     <>
@@ -110,7 +114,7 @@ function MineTab({ query, onEdit }: { readonly query: string; readonly onEdit: (
         <p data-scheduled-empty="true" className="p-[10px_2px] text-[11.5px] text-mg-muted">{tasks.length === 0 ? t('scheduledTasks.empty') : t('scheduledTasks.noMatches')}</p>
       )}
       <div className="flex flex-col gap-[8px]">
-        {shown.map((task) => <TaskCard key={task.id} task={task} onEdit={() => onEdit(task)} />)}
+        {shown.map((task) => <TaskCard key={task.id} task={task} focused={task.id === focusedId} onEdit={() => onEdit(task)} />)}
       </div>
     </>
   );
@@ -131,7 +135,31 @@ function lastRunText(task: TaskRecord, translate: ReturnType<typeof useT>): stri
   return translate(kind === 'late' ? 'scheduledTasks.lastRun.late' : 'scheduledTasks.lastRun.started', { when });
 }
 
-function TaskCard({ task, onEdit }: { readonly task: TaskRecord; readonly onEdit: () => void }): React.JSX.Element {
+// Las últimas ejecuciones de la tarea: sus conversaciones (ya no salen en la lista general), abribles desde aquí.
+function TaskRuns({ task }: { readonly task: TaskRecord }): React.JSX.Element | null {
+  const t = useT();
+  const history = useWorkbenchStore((s) => s.allConversationHistory);
+  const openConversation = useWorkbenchStore((s) => s.openConversation);
+  const runs = useMemo(() => taskRunsOf(history, task.id), [history, task.id]);
+  if (runs.length === 0) return null;
+  return (
+    <div data-scheduled-runs={task.id} className="flex flex-col gap-[2px] border-t border-mg-border-subtle pt-[6px]">
+      <span className="text-[10.5px] font-bold tracking-[.06em] text-mg-ter">{t('scheduledTasks.runs').toUpperCase()}</span>
+      {runs.map(({ item, accountId }) => (
+        <button
+          key={item.sessionId} data-scheduled-run={item.sessionId}
+          onClick={() => { useWorkbenchStore.getState().closeScheduledTasks(); openConversation(item, accountId); }}
+          className="flex items-center gap-[8px] rounded-[6px] p-[3px_6px] text-left text-[11.5px] text-mg-body hover:bg-mg-hover"
+        >
+          <span className="min-w-0 flex-1 truncate">{item.title}</span>
+          <span className="text-[10.5px] text-mg-muted">{formatDateTime(item.updatedAtMs, activeFormatLocale())}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function TaskCard({ task, focused, onEdit }: { readonly task: TaskRecord; readonly focused: boolean; readonly onEdit: () => void }): React.JSX.Element {
   const t = useT();
   const phase = useTaskPhase(task);
   const name = taskDisplayName(task);
@@ -142,17 +170,29 @@ function TaskCard({ task, onEdit }: { readonly task: TaskRecord; readonly onEdit
     useWorkbenchStore.getState().closeScheduledTasks();
     openTaskConversation(task, t);
   };
+  const border = focused ? 'border-mg-border-pop' : 'border-mg-border-subtle';
+  const cardRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (focused) cardRef.current?.scrollIntoView({ block: 'nearest' });
+  }, [focused]);
   return (
-    <div data-scheduled-card={task.id} data-enabled={String(task.enabled)} data-next-run={task.nextRunAtMs ?? ''} data-task-phase={phase} className="flex items-center gap-[10px] rounded-[9px] border border-mg-border-subtle bg-mg-window p-[10px_12px]">
-      <button data-scheduled-edit="true" onClick={onEdit} className="flex min-w-0 flex-1 flex-col gap-[2px] text-left">
-        <span className="truncate text-[12.5px] font-semibold text-mg-text" title={name}>{name}</span>
-        <span data-scheduled-summary="true" className="truncate text-mg-body2">{summary}</span>
-        <span className="truncate text-[11px] text-mg-muted">{next}</span>
-        <span className="truncate text-[11px] text-mg-muted">{lastRunText(task, t)} · {t(`tasks.phase.${phase}`)}</span>
-      </button>
-      {hasConversation && <button data-scheduled-open-last="true" onClick={openLast} className="shrink-0 rounded-[6px] border border-mg-border-ctrl px-[8px] py-[3px] text-[10.5px] text-mg-body2 hover:bg-mg-hover">{t('scheduledTasks.openLast')}</button>}
-      {task.schedule !== null && <EnabledToggle task={task} name={name} />}
-      <TaskMenu task={task} name={name} />
+    <div
+      ref={cardRef}
+      data-scheduled-card={task.id} data-enabled={String(task.enabled)} data-next-run={task.nextRunAtMs ?? ''} data-task-phase={phase} data-focused={String(focused)}
+      className={`flex flex-col gap-[8px] rounded-[9px] border ${border} bg-mg-window p-[10px_12px]`}
+    >
+      <div className="flex items-center gap-[10px]">
+        <button data-scheduled-edit="true" onClick={onEdit} className="flex min-w-0 flex-1 flex-col gap-[2px] text-left">
+          <span className="truncate text-[12.5px] font-semibold text-mg-text" title={name}>{name}</span>
+          <span data-scheduled-summary="true" className="truncate text-mg-body2">{summary}</span>
+          <span className="truncate text-[11px] text-mg-muted">{next}</span>
+          <span className="truncate text-[11px] text-mg-muted">{lastRunText(task, t)} · {t(`tasks.phase.${phase}`)}</span>
+        </button>
+        {hasConversation && <button data-scheduled-open-last="true" onClick={openLast} className="shrink-0 rounded-[6px] border border-mg-border-ctrl px-[8px] py-[3px] text-[10.5px] text-mg-body2 hover:bg-mg-hover">{t('scheduledTasks.openLast')}</button>}
+        {task.schedule !== null && <EnabledToggle task={task} name={name} />}
+        <TaskMenu task={task} name={name} />
+      </div>
+      <TaskRuns task={task} />
     </div>
   );
 }

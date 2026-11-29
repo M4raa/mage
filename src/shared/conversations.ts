@@ -26,6 +26,9 @@ export interface ConversationSummary {
   readonly hostOwnerAccountId?: string;
   // Del índice de Mage: la conversación que la creó con `mage_create_session` (el lateral la anida bajo ella).
   readonly createdByConversationId?: string;
+  // Del índice de Mage: la tarea programada de Mage que la lanzó. Esas conversaciones no salen en la lista general; se
+  // ven desde la pantalla de Tareas.
+  readonly createdByTaskId?: string;
 }
 
 // Borrado de una conversacion en disco (#2 de AJUSTES). accountDir es la cuenta que la guarda.
