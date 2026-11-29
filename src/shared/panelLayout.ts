@@ -68,7 +68,21 @@ export type PanelLayoutState = Readonly<Omit<z.infer<typeof Schema.PANEL_LAYOUT_
 // cargado: la propia reconciliacion ya es la migracion (§3.3), no queda ningun dato en una version
 // vieja despues de pasar por aqui.
 // 2: los paneles escondidos por defecto se esconden una vez en los perfiles de la versión 1.
-export const PANEL_LAYOUT_VERSION = 2;
+// 3: Tareas programadas y Artifacts se ven una vez bajo Conversaciones en los perfiles de la versión 1 o 2.
+export const PANEL_LAYOUT_VERSION = 3;
+
+// La única zona que NO es un tablist: la de abajo del borde izquierdo apila TODOS sus paneles en secciones plegables, para
+// ver a la vez Tareas programadas y Artifacts bajo Conversaciones. El resto de zonas siguen con un panel activo.
+// (Elegido frente a una zona 'c': `ZoneKey` es global a los tres bordes y un tercer valor tocaría el esquema, la
+// persistencia y todas las operaciones de mover.)
+export const STACKED_ZONE = { anchor: 'left', zone: 'b' } as const satisfies { readonly anchor: Anchor; readonly zone: ZoneKey };
+
+export function isStackedZone(anchor: Anchor, zone: ZoneKey): boolean {
+  return anchor === STACKED_ZONE.anchor && zone === STACKED_ZONE.zone;
+}
+
+// Los paneles que la migración a la versión 3 deja visibles en la zona apilada, en este orden.
+const STACKED_DEFAULT_PANEL_IDS: readonly PanelId[] = ['tasks', 'artifacts'];
 
 // Minimo de una zona ABIERTA, en px: por debajo, su contenido deja de ser legible. Se usa tanto para
 // sanear un `sizePx` corrupto al reconciliar (§3.3) como limite inferior de resolveResize (§6).
@@ -274,12 +288,8 @@ function hideDefaultHiddenOnce(layout: PanelLayoutState, registry: readonly Pane
   const hiddenByDefault = new Set(registry.filter((p) => p.defaultHidden === true).map((p) => p.id));
   const removed: PanelId[] = [];
   const stripZone = (zone: ZoneState): ZoneState => {
-    const panelIds = zone.panelIds.filter((id) => !hiddenByDefault.has(id));
     removed.push(...zone.panelIds.filter((id) => hiddenByDefault.has(id)));
-    // Solo cambia el activo si era uno de los quitados; una zona cerrada a propósito (null) sigue cerrada.
-    const activeWasRemoved = zone.activePanelId !== null && hiddenByDefault.has(zone.activePanelId);
-    if (!activeWasRemoved) return { ...zone, panelIds };
-    return { ...zone, panelIds, activePanelId: panelIds[0] ?? null };
+    return stripFromZone(zone, hiddenByDefault);
   };
   const stripes = {} as Record<Anchor, StripeState>;
   for (const anchor of ANCHORS) {
@@ -289,7 +299,35 @@ function hideDefaultHiddenOnce(layout: PanelLayoutState, registry: readonly Pane
   return { ...layout, stripes, hiddenPanelIds: [...new Set([...layout.hiddenPanelIds, ...removed])] };
 }
 
-const isBeforeVersion2 = (loaded: PanelLayoutState): boolean => typeof loaded.version === 'number' && loaded.version < 2;
+// Quita `drop` de una zona. Solo cambia el activo si era uno de los quitados; una zona cerrada a propósito (null) sigue cerrada.
+function stripFromZone(zone: ZoneState, drop: ReadonlySet<PanelId>): ZoneState {
+  const panelIds = zone.panelIds.filter((id) => !drop.has(id));
+  const activeWasRemoved = zone.activePanelId !== null && drop.has(zone.activePanelId);
+  if (!activeWasRemoved) return { ...zone, panelIds };
+  return { ...zone, panelIds, activePanelId: panelIds[0] ?? null };
+}
+
+// Versión 1 o 2 → 3: coloca UNA vez Tareas programadas y Artifacts, visibles, en la zona apilada (bajo Conversaciones), vengan de donde
+// vengan (escondidos o en otra zona). Los que ya estaban ahí conservan su sitio. Desde la 3 manda el usuario. Solo actúa sobre
+// los ids que existen en el registro.
+function showStackedDefaultsOnce(layout: PanelLayoutState, registry: readonly PanelPlacement[]): PanelLayoutState {
+  const wanted = STACKED_DEFAULT_PANEL_IDS.filter((id) => registry.some((p) => p.id === id));
+  if (wanted.length === 0) return layout;
+  const drop = new Set(wanted);
+  const stripes = {} as Record<Anchor, StripeState>;
+  for (const anchor of ANCHORS) {
+    const stripe = layout.stripes[anchor];
+    const keepOrStrip = (zone: ZoneState, zoneKey: ZoneKey): ZoneState => (isStackedZone(anchor, zoneKey) ? zone : stripFromZone(zone, drop));
+    stripes[anchor] = { ...stripe, a: keepOrStrip(stripe.a, 'a'), b: keepOrStrip(stripe.b, 'b') };
+  }
+  const stack = stripes[STACKED_ZONE.anchor][STACKED_ZONE.zone];
+  const missing = wanted.filter((id) => !stack.panelIds.includes(id));
+  const filled: ZoneState = { ...stack, panelIds: [...stack.panelIds, ...missing], activePanelId: stack.activePanelId ?? wanted[0] ?? null };
+  stripes[STACKED_ZONE.anchor] = { ...stripes[STACKED_ZONE.anchor], [STACKED_ZONE.zone]: filled };
+  return { ...layout, stripes, hiddenPanelIds: layout.hiddenPanelIds.filter((id) => !drop.has(id)) };
+}
+
+const isBeforeVersion = (loaded: PanelLayoutState, version: number): boolean => typeof loaded.version === 'number' && loaded.version < version;
 
 // Reconcilia el layout persistido contra el registro de paneles ACTUAL (§3.3): tolera un `loaded`
 // ausente/vacio/corrupto (cae al layout desde cero a partir del registro), añade sin robar el foco
@@ -322,8 +360,9 @@ export function reconcileLayoutWithRegistry(loaded: PanelLayoutState | null, reg
     for (const zoneKey of ZONE_KEYS) zones[zoneKey] = addRegistryPanels(saved[anchor][zoneKey], { anchor, zoneKey }, registry, taken);
     stripes[anchor] = { ...zones, splitPx: sanitizeSizePx(readRawSplitPx(loaded.stripes, anchor), DEFAULT_SPLIT_SIZE_PX[anchor]) };
   }
-  const result = { version: PANEL_LAYOUT_VERSION, stripes, hiddenPanelIds };
-  return isBeforeVersion2(loaded) ? hideDefaultHiddenOnce(result, registry) : result;
+  const result: PanelLayoutState = { version: PANEL_LAYOUT_VERSION, stripes, hiddenPanelIds };
+  const hidden = isBeforeVersion(loaded, 2) ? hideDefaultHiddenOnce(result, registry) : result;
+  return isBeforeVersion(loaded, 3) ? showStackedDefaultsOnce(hidden, registry) : hidden;
 }
 
 // Nueva posicion en px de un divisor de resize (role="separator", §6) dado el tamaño actual y la tecla

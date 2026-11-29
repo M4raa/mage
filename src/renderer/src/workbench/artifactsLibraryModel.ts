@@ -1,4 +1,4 @@
-import type { AccountArtifacts, ArtifactPage, ArtifactPageResult } from '@shared/artifactLibrary';
+import type { AccountArtifacts, ArtifactPage, ArtifactPageResult, ArtifactSummary } from '@shared/artifactLibrary';
 import type { MessageKey } from '@shared/i18n/messageKeys.generated';
 
 // Lógica pura de la pantalla «Artifacts» y de la tarjeta del chat: sin React ni IPC.
@@ -16,6 +16,18 @@ export function withMorePage(entries: readonly AccountArtifacts[], page: Artifac
     };
     return { ...entry, [page.rel]: merged };
   });
+}
+
+const NO_DATE_MS = -1; // un artifact sin fecha cuenta como el más antiguo (las fechas válidas son epoch ms >= 0)
+
+// Los `limit` artifacts más recientes de los creados (`mine`) de todas las cuentas, para la lista compacta del panel. Una lista
+// que falló se salta; los sin fecha van al final.
+export function recentArtifacts(entries: readonly AccountArtifacts[], limit: number): readonly ArtifactSummary[] {
+  if (!Number.isInteger(limit) || limit < 1) throw new Error(`recentArtifacts necesita un límite entero positivo, recibió ${limit}`);
+  return entries
+    .flatMap((entry) => (entry.mine.ok ? entry.mine.page.items : []))
+    .sort((a, b) => (b.sortTime ?? NO_DATE_MS) - (a.sortTime ?? NO_DATE_MS))
+    .slice(0, limit);
 }
 
 // Visibilidades que conoce Mage (las asignables que dio el boot medido). Otra cosa se enseña tal cual.

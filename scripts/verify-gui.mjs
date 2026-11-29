@@ -8537,7 +8537,14 @@ const CHECKS = [
       }
 
       // 3) En el PANEL nuevo: las mismas, sin tener que scrollear el hilo.
-      await revealHiddenPanels(page, ['artifacts']);
+      // El panel de la conversación (las tarjetas de ESTE hilo) es el de fuera de la zona apilada: en la apilada, Artifacts
+      // enseña la lista compacta de las cuentas. Se mueve a la derecha y se deja cerrado, como un panel recién añadido.
+      await page.evaluate(() => {
+        const store = window.__mageDev.panelStore.getState();
+        store.movePanel('artifacts', 'right', 'a');
+        if (store.isPanelOpen('artifacts')) store.togglePanelById('artifacts');
+      });
+      await page.waitForTimeout(CONFIG.settleMs);
       const boton = page.getByRole('button', { name: 'Artifacts', exact: true }).first();
       const hayPanel = await boton.isVisible().catch(() => false);
       let enElPanel = null;
@@ -9213,12 +9220,12 @@ const CHECKS = [
     },
   },
   {
-    // Un perfil nuevo enseña solo cinco paneles; abrir uno de los escondidos lo coloca en su sitio y lo abre.
-    // Sin Enter. Deja `usage` escondido como lo encontró.
-    name: 'Paneles: un perfil nuevo enseña solo cinco paneles y abrir uno escondido lo coloca',
+    // Un perfil nuevo enseña solo siete paneles (los cinco de siempre más Tareas y Artifacts); abrir uno de los escondidos lo
+    // coloca en su sitio y lo abre. Sin Enter. Deja `usage` escondido como lo encontró.
+    name: 'Paneles: un perfil nuevo enseña solo siete paneles y abrir uno escondido lo coloca',
     async run(page) {
       const visibleIds = () => page.evaluate(() => [...document.querySelectorAll('button[data-stripe-btn="true"][data-panel-id]')].map((b) => b.getAttribute('data-panel-id')).sort());
-      const esperados = ['activity', 'browser', 'context', 'conversations', 'files'];
+      const esperados = ['activity', 'artifacts', 'browser', 'context', 'conversations', 'files', 'tasks'];
       const inicial = await visibleIds();
       try {
         await page.evaluate(() => window.__mageDev.panelStore.getState().revealPanelById('usage'));
@@ -12818,25 +12825,64 @@ const CHECKS = [
     },
   },
   {
-    // Carril R (R04): la entrada «Tareas programadas» del lateral (sustituye a la sección «Tareas»). Solo mide el DOM:
-    // no pulsa Enter ni lanza ningún CLI.
-    name: 'R: el lateral tiene la entrada Tareas programadas',
-    async run(page) {
-      const medido = await page.evaluate(() => {
-        const sidebar = document.querySelector('[data-chat-sidebar]');
-        const entrada = sidebar?.querySelector('[data-scheduled-tasks-entry]') ?? null;
-        const others = [...(sidebar?.querySelector('[data-sidebar-list]')?.children ?? [])].filter((node) => node !== entrada);
-        return {
-          lateral: document.querySelectorAll('[data-chat-sidebar]').length,
-          entradas: sidebar?.querySelectorAll('[data-scheduled-tasks-entry]').length ?? 0,
-          seccionesViejas: sidebar?.querySelectorAll('[data-tasks-section]').length ?? 0,
-          // Antes que cualquier otro grupo del lateral (si no hay ninguno, basta con que exista).
-          otrosGrupos: others.length,
-          antes: entrada !== null && others.every((node) => (entrada.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0),
-        };
-      });
-      const ok = medido.lateral === 1 && medido.entradas === 1 && medido.seccionesViejas === 0 && medido.antes;
-      return { ok, detail: JSON.stringify(medido) };
+    // Paneles (0.1.8): Tareas programadas y Artifacts son paneles visibles por defecto, apilados en secciones plegables bajo
+    // Conversaciones (zona de abajo del borde izquierdo); la lista de Conversaciones ya no tiene la entrada «Tareas».
+    // Mide por `data-*` y `getBoundingClientRect` que los dos están montados A LA VEZ debajo del de Conversaciones y que
+    // «Ver todas» y «Ver todos» abren sus pantallas. Siembra la lista de artifacts (sin red) y deja todo como estaba:
+    // cierra lo que abre. No pulsa Enter ni lanza ningún CLI.
+    name: 'Paneles: Tareas y Artifacts se ven bajo Conversaciones en un perfil nuevo',
+    async run(page, { runDir }) {
+      await sembrarArtifacts(page);
+      try {
+        const medido = await page.evaluate(() => {
+          const rect = (selector) => {
+            const node = document.querySelector(selector);
+            if (node === null) return null;
+            const r = node.getBoundingClientRect();
+            return { top: Math.round(r.top), bottom: Math.round(r.bottom), left: Math.round(r.left), height: Math.round(r.height) };
+          };
+          return {
+            conversaciones: rect('[data-zone-pane="left-a"]'),
+            zonaApilada: rect('[data-zone-pane="left-b"]'),
+            tareas: rect('[data-stacked-toggle="tasks"]'),
+            artifacts: rect('[data-stacked-toggle="artifacts"]'),
+            panelTareas: document.querySelectorAll('[data-tasks-panel]').length,
+            seccionesAbiertas: [...document.querySelectorAll('[data-stacked-panel]')].map((n) => `${n.getAttribute('data-stacked-panel')}:${n.getAttribute('data-open')}`),
+            entradasViejas: document.querySelectorAll('[data-chat-sidebar] [data-scheduled-tasks-entry]').length,
+          };
+        });
+        const { conversaciones, zonaApilada, tareas, artifacts } = medido;
+        const colocados = conversaciones !== null && zonaApilada !== null && tareas !== null && artifacts !== null
+          && zonaApilada.top >= conversaciones.bottom - 1 && tareas.top >= conversaciones.bottom - 1
+          && artifacts.top >= tareas.bottom - 1 && tareas.height > 0 && artifacts.height > 0
+          && tareas.top >= zonaApilada.top - 1 && artifacts.bottom <= zonaApilada.bottom + 1;
+        // «Ver todas» abre la pantalla de Tareas; se cierra con su ✕ y se espera a su desmontaje.
+        await page.locator('[data-tasks-panel] [data-tasks-panel-open-all]').click();
+        const pantallaTareas = page.locator('[data-scheduled-tasks]');
+        await pantallaTareas.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        await page.locator('[data-scheduled-close]').click();
+        await pantallaTareas.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+        // La lista compacta de Artifacts se vuelve a montar (plegar y desplegar) y lee la lista sembrada.
+        const alternar = page.locator('[data-stacked-toggle="artifacts"]');
+        await alternar.click();
+        await page.locator('[data-artifacts-compact]').waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+        await alternar.click();
+        await page.locator('[data-artifacts-compact-row="vgCreadoA"]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const filaCompacta = (await page.locator('[data-artifacts-compact-row="vgCreadoA"]').textContent())?.includes('vg-artifact-a') === true;
+        await page.screenshot({ path: path.join(runDir, 'paneles-tareas-artifacts.png') });
+        // «Ver todos» abre la pantalla de Artifacts.
+        await page.locator('[data-artifacts-compact] [data-artifacts-open-library]').click();
+        await page.locator('[data-artifacts-library]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const ok = colocados && medido.panelTareas === 1 && medido.entradasViejas === 0 && filaCompacta
+          && JSON.stringify(medido.seccionesAbiertas) === '["tasks:true","artifacts:true"]';
+        return { ok, detail: JSON.stringify({ ...medido, colocados, filaCompacta }) };
+      } finally {
+        await restaurarArtifacts(page);
+        if (await page.locator('[data-scheduled-tasks]').count() > 0) {
+          await page.evaluate(() => window.__mageDev.store.getState().closeScheduledTasks());
+          await page.locator('[data-scheduled-tasks]').waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+        }
+      }
     },
   },
   {
@@ -12845,8 +12891,8 @@ const CHECKS = [
     // un diálogo lo cierra (error 5) y se espera a su desmontaje (error 6).
     name: 'R: Tareas programadas: Nueva tarea no deja guardar sin carpeta y Escape solo cierra el diálogo',
     async run(page) {
-      const entrada = page.locator('[data-chat-sidebar] [data-scheduled-tasks-entry]');
-      if (await entrada.count() !== 1) return { ok: false, detail: `entradas «Tareas programadas»: ${await entrada.count()} (se esperaba 1)` };
+      const entrada = page.locator('[data-tasks-panel] [data-tasks-panel-open-all]');
+      if (await entrada.count() !== 1) return { ok: false, detail: `botones «Ver todas» del panel de tareas: ${await entrada.count()} (se esperaba 1)` };
       await entrada.click();
       const pantalla = page.locator('[data-scheduled-tasks]');
       await pantalla.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
@@ -12968,7 +13014,7 @@ const CHECKS = [
           schedule: await page.evaluate(() => ({ kind: 'weekly', weekday: (new Date().getDay() + 3) % 7, time: { hour: 10, minute: 0 }, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone })),
         });
         await page.evaluate(() => window.__mageDev.taskStore.getState().load());
-        await page.locator('[data-chat-sidebar] [data-scheduled-tasks-entry]').click();
+        await page.locator('[data-tasks-panel] [data-tasks-panel-open-all]').click();
         await page.locator('[data-scheduled-tasks]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
         await tarjeta(creada.id).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
         medido.nextRun = await tarjeta(creada.id).getAttribute('data-next-run');
