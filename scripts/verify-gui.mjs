@@ -10142,6 +10142,71 @@ const CHECKS = [
     },
   },
   {
+    // Plegar y desplegar un turno de Actividad anima el alto de sus filas; con movimiento reducido, no. Dos turnos
+    // (solo el último llega desplegado) en una conversación temporal; el primero se alterna con un clic y se
+    // muestrea su alto en fotogramas seguidos. `useReducedMotion` lee el ajuste al MONTAR: tras emularlo se
+    // remonta el panel (cambia de ancla). El panel y la conversación vuelven a su sitio.
+    name: 'Actividad: plegar un turno se anima, y sin animación con movimiento reducido',
+    async run(page) {
+      const sitio = await page.evaluate(() => { const l = window.__mageDev.panelStore.getState().layout; for (const anchor of ['left', 'right', 'bottom']) for (const zone of ['a', 'b']) if (l.stripes[anchor][zone].panelIds.includes('activity')) return { anchor, zone }; return null; });
+      const previo = await captureTurnState(page);
+      const enAncla = async (anchor) => {
+        await page.evaluate((a) => { window.__mageDev.panelStore.getState().movePanel('activity', a, 'a'); window.__mageDev.panelStore.getState().revealPanelById('activity'); }, anchor);
+        await page.locator('[data-panel="activity"] [data-activity-section]').first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        await page.waitForTimeout(CONFIG.settleMs);
+      };
+      const alternar = async () => {
+        await page.evaluate(() => document.querySelector('[data-panel="activity"] [data-activity-section] [data-activity-turn]').click());
+        await page.waitForTimeout(CONFIG.settleMs);
+      };
+      // Clic en la cabecera del PRIMER turno y su alto, fotograma a fotograma; el alto final, tras asentarse.
+      const muestrear = (frames) => page.evaluate(async (n) => {
+        const section = document.querySelector('[data-panel="activity"] [data-activity-section]');
+        const alto = () => Math.round(section.querySelector('[data-activity-steps]')?.getBoundingClientRect().height ?? 0);
+        section.querySelector('[data-activity-turn]').click();
+        const altos = [];
+        for (let i = 0; i < n; i++) { await new Promise((r) => requestAnimationFrame(r)); altos.push(alto()); }
+        await new Promise((r) => setTimeout(r, 400));
+        return { altos, altoFinal: alto() };
+      }, frames);
+      const esAnimado = (m) => m.altoFinal > 0 && m.altos.some((h) => h > 0 && h < m.altoFinal) && Math.abs(m.altos[m.altos.length - 1] - m.altoFinal) <= 1;
+      try {
+        await page.emulateMedia({ reducedMotion: 'no-preference' });
+        await openTemporaryConversation(page);
+        await page.evaluate(() => {
+          const dev = window.__mageDev;
+          const tabId = dev.store.getState().activeTabId;
+          const user = (id) => ({ kind: 'user', id, text: 'revisa esto', time: '12:00', attachments: [] });
+          const tool = (id) => [
+            { kind: 'tool_use', tool: { toolUseId: id, toolName: 'Bash', input: { command: 'ls' } } },
+            { kind: 'tool_result', result: { toolUseId: id, isError: false, output: 'a.ts', durationMs: 3 } },
+          ];
+          dev.store.setState((s) => ({ blocksByChat: { ...s.blocksByChat, [tabId]: [user('vg-plegado-u1')] } }));
+          for (const event of [...tool('vg-plegado-t1'), ...tool('vg-plegado-t2')]) dev.store.setState((s) => dev.reduceEvent(s, tabId, event));
+          dev.store.setState((s) => ({ blocksByChat: { ...s.blocksByChat, [tabId]: [...s.blocksByChat[tabId], user('vg-plegado-u2')] } }));
+          for (const event of [...tool('vg-plegado-t3'), ...tool('vg-plegado-t4')]) dev.store.setState((s) => dev.reduceEvent(s, tabId, event));
+        });
+        await enAncla('right');
+        const turnos = await page.locator('[data-panel="activity"] [data-activity-turn]').count();
+        let animado = await muestrear(20);
+        if (!esAnimado(animado)) { await alternar(); animado = await muestrear(40); }
+        await page.emulateMedia({ reducedMotion: 'reduce' });
+        await enAncla('bottom');
+        await alternar();
+        await alternar();
+        const reducido = await muestrear(20);
+        // React pinta el cambio una tarea después del primer fotograma (también animado, donde el primero es 0): sin
+        // animación = ningún alto intermedio y el final alcanzado en como mucho 2 fotogramas tras el clic.
+        const reducidoOk = reducido.altoFinal > 0 && !reducido.altos.some((h) => h > 0 && h < reducido.altoFinal) && reducido.altos.slice(0, 2).includes(reducido.altoFinal);
+        return { ok: turnos === 2 && esAnimado(animado) && reducidoOk, detail: JSON.stringify({ turnos, animado, reducido }) };
+      } finally {
+        await page.emulateMedia({ reducedMotion: null });
+        if (sitio !== null) await page.evaluate((s) => window.__mageDev.panelStore.getState().movePanel('activity', s.anchor, s.zone), sitio);
+        await page.evaluate((estado) => window.__mageDev.store.setState(estado), previo);
+      }
+    },
+  },
+  {
     // Un perfil nuevo enseña solo siete paneles (los cinco de siempre más Tareas y Artifacts); abrir uno de los escondidos lo
     // coloca en su sitio y lo abre. Sin Enter. Deja `usage` escondido como lo encontró.
     name: 'Paneles: un perfil nuevo enseña solo siete paneles y abrir uno escondido lo coloca',

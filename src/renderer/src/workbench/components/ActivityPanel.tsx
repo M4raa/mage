@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
+import { DISCLOSURE_VARIANTS } from '../motionPresets';
 import { useWorkbenchStore } from '../workbenchStore';
 import { useT } from '../../i18n/uiLanguage';
 import { displayTitle } from '../conversationTitle';
@@ -215,10 +217,29 @@ function TurnSection({
           {turn.userPreview.length > 0 && <span className="ml-[6px] font-normal normal-case tracking-normal text-mg-muted">{turn.userPreview}</span>}
         </span>
       </button>
-      {open && turn.steps.map((step, index) => (
-        <StepRow key={step.id} block={step} number={numbers[index] ?? null} selected={step.id === selectedId} onSelect={onSelect} running={step.id === runningId} accent={accent} />
-      ))}
+      <TurnSteps open={open}>
+        {turn.steps.map((step, index) => (
+          <StepRow key={step.id} block={step} number={numbers[index] ?? null} selected={step.id === selectedId} onSelect={onSelect} running={step.id === runningId} accent={accent} />
+        ))}
+      </TurnSteps>
     </div>
+  );
+}
+
+// Las filas de un turno: plegar y desplegar anima el alto (DISCLOSURE_VARIANTS). `initial={false}`: montar la
+// lista (cambiar de pestaña, abrir el panel) no anima, solo el gesto. Con movimiento reducido, sin animación:
+// MotionConfig no recorta el alto ni la opacidad, así que se respeta aquí a mano.
+function TurnSteps({ open, children }: { readonly open: boolean; readonly children: React.ReactNode }): React.JSX.Element | null {
+  const reduced = useReducedMotion();
+  if (reduced === true) return open ? <div data-activity-steps>{children}</div> : null;
+  return (
+    <AnimatePresence initial={false}>
+      {open && (
+        <motion.div key="steps" variants={DISCLOSURE_VARIANTS} initial="initial" animate="animate" exit="exit" className="overflow-hidden" data-activity-steps>
+          {children}
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 }
 
