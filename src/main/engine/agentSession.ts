@@ -282,7 +282,8 @@ export class AgentSession {
   private resumeParams(): LaunchParams {
     if (!this.handshaked) return this.currentParams();
     // Tras el `init` del fork la conversacion nueva ya existe y se reanuda por su id; repetir el fork crearia otra.
-    const { forkFrom: _alreadyForked, ...params } = this.currentParams();
+    // Y el nombre de arranque ya esta escrito: `-n` con `--resume` lo reescribiria y desharia un renombrado posterior.
+    const { forkFrom: _alreadyForked, title: _alreadyNamed, ...params } = this.currentParams();
     return {
       ...params,
       sessionId: this.resetConversationId ?? this.deps.params.sessionId,

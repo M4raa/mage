@@ -3,6 +3,7 @@ import { EFFORT_LEVELS, PERMISSION_MODES, type CreateSessionParams } from '@shar
 import { localized, UserFacingError } from '@shared/i18n/localizedText';
 import type { LaunchParams, SharedLaunchConfig } from './providerAdapter';
 import { runsOnMageRuntime } from '@shared/providers';
+import { MAX_TITLE_CHARS } from '@shared/sessionInput';
 
 // Dependencias inyectables (FS/HOME) -> testable.
 export interface DefaultsDeps {
@@ -52,6 +53,7 @@ export function resolveLaunchParams(
   const effort = resolveEffort(params.effort);
   const maxBudgetUsdCents = resolveBudgetCents(params.maxBudgetUsdCents);
   const permissionMode = resolvePermissionMode(params.provider, params.permissionMode, deps.isKnownPermissionMode);
+  const title = resolveTitle(params.title);
   return {
     sessionId,
     accountDir,
@@ -64,7 +66,19 @@ export function resolveLaunchParams(
     ...(resolveUltracode(params.ultracode) ? { ultracode: true } : {}),
     ...(maxBudgetUsdCents === undefined ? {} : { maxBudgetUsdCents }),
     ...(permissionMode === undefined ? {} : { permissionMode }),
+    ...(title === undefined ? {} : { title }),
   };
+}
+
+// Valida el nombre de arranque en la frontera: undefined -> sin `-n`; si viene, texto de UNA línea, no vacío y acotado
+// (lanza con el valor recibido: nunca un argumento raro al hijo).
+function resolveTitle(title: string | undefined): string | undefined {
+  if (title === undefined) return undefined;
+  const clean = typeof title === 'string' ? title.trim() : '';
+  if (clean.length === 0 || clean.length > MAX_TITLE_CHARS || /[\r\n]/.test(clean)) {
+    throw new Error(`Nombre de conversación inválido (una línea, 1-${MAX_TITLE_CHARS} caracteres): ${JSON.stringify(title)}`);
+  }
+  return clean;
 }
 
 // Valida el modo de permiso en la frontera (M2.6): undefined -> sin flag, y el CLI arranca en el modo

@@ -90,7 +90,7 @@ export interface Harness {
 }
 
 // `custom` permite inyectar otro adapter (p.ej. uno que interrumpe por corte) sin duplicar el arnes entero.
-export function harness(custom?: { readonly adapter: ProviderAdapter; readonly plans: LaunchParams[] }, log?: AgentSessionDeps['log']): Harness {
+export function harness(custom?: { readonly adapter: ProviderAdapter; readonly plans: LaunchParams[] }, log?: AgentSessionDeps['log'], extraParams: Partial<LaunchParams> = {}): Harness {
   const { adapter, plans } = custom ?? fakeAdapter();
   const events: MageEvent[] = [];
   const children: FakeChild[] = [];
@@ -107,7 +107,7 @@ export function harness(custom?: { readonly adapter: ProviderAdapter; readonly p
 
   const session = new AgentSession({
     adapter,
-    params: { sessionId: 's1', accountDir: '/home/u/.claude', model: 'sonnet', cwd: '/proj' },
+    params: { sessionId: 's1', accountDir: '/home/u/.claude', model: 'sonnet', cwd: '/proj', ...extraParams },
     emit: (event) => events.push(event),
     log,
     spawn,

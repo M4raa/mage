@@ -29,6 +29,19 @@ describe('resolveLaunchParams', () => {
     expect(resolveLaunchParams('s1', { ...base, ultracode: false }, deps({}))).not.toHaveProperty('ultracode');
     expect(() => resolveLaunchParams('s1', { ...base, ultracode: 'si' as unknown as boolean }, deps({}))).toThrow(/"si"/);
   });
+  it('resolveLaunchParams_titulo_seRecortaYSoloSiViene', () => {
+    const base = { ...params, accountDir: '/home/u/.claude' };
+
+    expect(resolveLaunchParams('s1', { ...base, title: '  Mi encargo  ' }, deps({})).title).toBe('Mi encargo');
+    expect(resolveLaunchParams('s1', base, deps({}))).not.toHaveProperty('title');
+  });
+  it('resolveLaunchParams_tituloVacioOMultilinea_lanzaConElValor', () => {
+    const base = { ...params, accountDir: '/home/u/.claude' };
+
+    expect(() => resolveLaunchParams('s1', { ...base, title: '   ' }, deps({}))).toThrow(/"   "/);
+    expect(() => resolveLaunchParams('s1', { ...base, title: 'a\nb' }, deps({}))).toThrow(/a\\nb/);
+    expect(() => resolveLaunchParams('s1', { ...base, title: 42 as unknown as string }, deps({}))).toThrow(/42/);
+  });
   it('resolve_emptyModel_throws', () => {
     expect(() => resolveLaunchParams('s1', { ...params, model: '  ' }, deps({}))).toThrow(/modelo/i);
   });

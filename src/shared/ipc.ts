@@ -115,6 +115,8 @@ export const IpcChannel = {
   SessionDiverge: 'session:diverge',
   SessionSetModel: 'session:setModel',
   SessionSetEffort: 'session:setEffort',
+  // Renombra una conversación viva de Claude por el control del CLI (`rename_session`).
+  SessionRename: 'session:rename',
   // Enciende o apaga «Continuar al restablecerse» de una sesión viva (solo Claude por suscripción).
   SessionSetResumeOnReset: 'session:setResumeOnReset',
   SessionSetPermissionMode: 'session:setPermissionMode',
@@ -464,6 +466,8 @@ export interface CreateSessionParams {
   readonly forkFrom?: { readonly sessionId: string; readonly atUuid: string };
   // F8: id de la tarea cuya PRIMERA sesión es esta (lo manda `startTask`); main enlaza por él. Ausente = no es una tarea, o se reanuda (entonces enlaza `resumeSessionId`).
   readonly taskId?: string;
+  // Nombre con el que arranca la conversación (solo Claude: `-n`, escribe su `custom-title`). Una línea; main lo valida.
+  readonly title?: string;
 }
 
 export interface LaunchDelegatedParams {
@@ -554,6 +558,11 @@ export interface ImageAttachment {
 export interface SetModelParams {
   readonly sessionId: string;
   readonly model: string;
+}
+
+export interface RenameSessionParams {
+  readonly sessionId: string;
+  readonly title: string;
 }
 
 export interface SetEffortParams {
@@ -1030,6 +1039,8 @@ export interface MageApi {
   // Cambia el modelo de una sesion viva (M2.4, solo Claude); aplica al siguiente turno.
   setModel(params: SetModelParams): Promise<void>;
   setEffort(params: SetEffortParams): Promise<void>;
+  // Renombra una conversación viva de Claude (control `rename_session`); rechaza si no es de Claude o el CLI no lo acepta.
+  renameSession(params: RenameSessionParams): Promise<void>;
   // «Continuar al restablecerse» de una sesion viva (solo Claude por suscripcion; main lanza si la cuenta no vale).
   setResumeOnReset(params: SetResumeOnResetParams): Promise<void>;
   // Cambia el modo de permiso de una sesion viva (M2.6, solo Claude): default/acceptEdits/plan.
