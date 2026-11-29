@@ -121,7 +121,7 @@ interface PendingPermission {
 const SESSION_ONLY: readonly PermissionScope[] = ['session'];
 
 // Clave de «esta sesión»: la herramienta, salvo Bash, que se recuerda por comando EXACTO (una regla por herramienta le
-// abriría paso a cualquier comando, también a los que vigila la barrera del turno de PR).
+// abriría paso a cualquier comando, también a `git push` o `git commit`).
 function sessionKeyOf(call: PreparedCall): string {
   return call.name === 'Bash' ? `Bash\u0000${String(call.input.command ?? '')}` : call.name;
 }

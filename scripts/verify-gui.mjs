@@ -11947,24 +11947,23 @@ const CHECKS = [
   },
   {
     // F2.4: con la pestaña CERRADA, main sigue decidiendo los permisos. Turno del runtime propio contra el servidor
-    // falso (escenario `pr-barrera`, modo Manual), sin CLI ni cuota: se envía el prompt que arma la barrera de PR; el agente
-    // pide un `git push --force` (la barrera lo deniega) y un `mkdir` que SÍ pregunta. Ya no se crean reglas por conversación desde la interfaz (0.1.4), pero main sigue respetando las guardadas: se siembra
+    // falso (escenario `regla-en-main`, modo Manual), sin CLI ni cuota: el agente pide un `mkdir` que SÍ pregunta. Ya no se crean reglas por conversación desde la interfaz (0.1.4), pero main sigue respetando las guardadas: se siembra
     // una en el índice (como la dejó una versión anterior), la petición de ahora se contesta «esta vez», se cierra la pestaña
     // con el turno en marcha (segundo plano en main) y el segundo `mkdir` lo contesta la regla.
     // Va antes del turno mínimo por la transcripción que deja en el perfil.
-    name: 'F2.4: segundo plano en main: con la pestaña cerrada, la barrera de PR deniega y la regla creada desde la interfaz permite',
+    name: 'F2.4: segundo plano en main: con la pestaña cerrada, la regla guardada permite sin preguntar',
     async run(page, { userDataDir }) {
       const fake = await startFakeOpenAiServer();
       let sessionId = null;
       try {
-        const { tabId, cwd } = await openRuntimeTab(page, { fake, userDataDir, provider: PR_BARRIER_PROVIDER, model: 'fake:pr-barrera', permissionMode: 'default' });
-        sessionId = await page.evaluate(async ({ id, prompt }) => {
+        const { tabId, cwd } = await openRuntimeTab(page, { fake, userDataDir, provider: RULE_IN_MAIN_PROVIDER, model: 'fake:regla-en-main', permissionMode: 'default' });
+        sessionId = await page.evaluate(async (id) => {
           const state = () => window.__mageDev.store.getState();
           const sid = await state().ensureSession(id);
-          await state().sendMessageToTab(id, prompt);
+          await state().sendMessageToTab(id, 'Crea las carpetas.');
           return sid;
-        }, { id: tabId, prompt: PR_TURN_PROMPT_FUENTE });
-        // Sin regla, el `mkdir` llega al usuario: la barrera ya denegó el push forzado sin preguntar.
+        }, tabId);
+        // Sin regla, el primer `mkdir` llega al usuario.
         await page.waitForFunction((id) => (window.__mageDev.store.getState().pendingByChat[id] ?? []).some((p) => p.view.toolLabel === 'Bash'), tabId, { timeout: CONFIG.actionTimeoutMs });
         const preguntaba = await page.evaluate((id) => window.__mageDev.store.getState().pendingByChat[id].map((p) => p.view.allowScopes.includes('session')), tabId);
         await page.evaluate(async ({ id, sid }) => {
@@ -11989,21 +11988,19 @@ const CHECKS = [
           return { estados: window.__vgBgStates, pendientesMain: snapshot.pending.length };
         }, sessionId);
         const toolText = (request) => String(request?.messages.filter((m) => m.role === 'tool').at(-1)?.content ?? '');
-        const denegado = toolText(fake.stats.requests[1]);
-        const preguntado = toolText(fake.stats.requests[2]);
-        const porRegla = toolText(fake.stats.requests[3]);
+        const preguntado = toolText(fake.stats.requests[1]);
+        const porRegla = toolText(fake.stats.requests[2]);
         const carpetas = ['vg-pregunta', 'vg-regla'].map((name) => fs.existsSync(path.join(cwd, name)));
         const ok =
           preguntaba.length === 1 && preguntaba[0] === true &&
           cierre.fila === 'working' && cierre.enMain === true &&
-          denegado.includes('Mage no permite') && denegado.includes('git push --force') &&
           !preguntado.includes('Mage no permite') && !porRegla.includes('Mage no permite') && carpetas.every(Boolean) &&
           !final.estados.includes('needs_action') && final.pendientesMain === 0 &&
-          fake.stats.completions === 4;
-        return { ok, detail: JSON.stringify({ preguntaba, cierre, final, denegado: denegado.slice(0, 160), preguntado: preguntado.slice(0, 80), porRegla: porRegla.slice(0, 80), carpetas, peticionesAlFalso: fake.stats.completions }) };
+          fake.stats.completions === 3;
+        return { ok, detail: JSON.stringify({ preguntaba, cierre, final, preguntado: preguntado.slice(0, 80), porRegla: porRegla.slice(0, 80), carpetas, peticionesAlFalso: fake.stats.completions }) };
       } finally {
         if (sessionId !== null) await page.evaluate((sid) => window.__mageDev.store.getState().discardBackgroundSession(sid), sessionId);
-        await page.evaluate((id) => window.__mageDev.store.getState().removeCustomProvider(id), PR_BARRIER_PROVIDER.id);
+        await page.evaluate((id) => window.__mageDev.store.getState().removeCustomProvider(id), RULE_IN_MAIN_PROVIDER.id);
         await fake.close();
       }
     },
@@ -14142,11 +14139,6 @@ function readSourceConstant(relativePath, pattern) {
 }
 const MIN_PANE_PX_FUENTE = Number(readSourceConstant('src/renderer/src/workbench/splitLayout.ts', /export const MIN_PANE_PX = (\d+);/));
 const MIN_PANE_FRACTION_FUENTE = Number(readSourceConstant('src/renderer/src/workbench/splitLayout.ts', /export const MIN_PANE_FRACTION = ([\d.]+);/));
-// El prompt que arma la barrera de PR en main: ya no lo escribe ningun boton, asi que se lee de la fuente
-// (son literales de comilla simple unidos con `+`).
-const PR_TURN_PROMPT_FUENTE = [...readSourceConstant('src/shared/permissionPolicy.ts', /export const CREATE_PR_PROMPT =((?:\s*'[^']*'\s*\+?)+);/).matchAll(/'([^']*)'/g)]
-  .map((match) => match[1])
-  .join('');
 const AGY_EFFORT_LEVELS_FUENTE = readSourceConstant('src/shared/providers.ts', /export const AGY_EFFORT_LEVELS[^=]*=\s*\[([^\]]*)\]/).split(',').map((s) => s.trim().replace(/^'|'$/g, '')).filter(Boolean);
 
 // Si el imán del tercio respeta el mínimo de los dos lados (el mismo cálculo que `clampRatioForSize`), engancha.
@@ -16213,7 +16205,7 @@ async function openQueueTab(page, { fake, userDataDir }) {
 }
 
 const PERMISSION_TURN_PROVIDER = { id: 'custom:vg-permiso', label: 'VG permiso' };
-const PR_BARRIER_PROVIDER = { id: 'custom:vg-barrera-pr', label: 'VG barrera PR' };
+const RULE_IN_MAIN_PROVIDER = { id: 'custom:vg-regla-main', label: 'VG regla en main' };
 const HOST_TURN_PROVIDER = { id: 'custom:vg-host', label: 'VG host' };
 
 // --- F11b: el panel del navegador (carril S) ------------------------------------------------------------

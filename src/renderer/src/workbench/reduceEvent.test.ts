@@ -16,7 +16,6 @@ function state(overrides: Partial<WorkbenchState> = {}): WorkbenchState {
     statusByChat: {},
     pendingByChat: {},
     providerUsageByChat: {},
-    prGuardByChat: {},
     slashCommandsByChat: {},
     contextUsageByChat: {},
     backgroundTasksByChat: {},
@@ -129,7 +128,7 @@ describe('reduceEvent — permisos', () => {
     // F2.4: «Permitir siempre Write aqui» lo aplica main; aqui solo llega su respuesta, que no deja rastro.
     const current = state({ tabs: [tab({ alwaysAllowTools: ['Write'] })] });
 
-    const patch = reduceEvent(current, TAB, { kind: 'permission_auto_answered', requestId: 'r9', toolName: 'Write', behavior: 'allow', blocked: null });
+    const patch = reduceEvent(current, TAB, { kind: 'permission_auto_answered', requestId: 'r9', toolName: 'Write', behavior: 'allow' });
 
     expect(patch).toEqual({});
   });
