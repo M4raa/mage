@@ -10,10 +10,10 @@ import { scrubAgentEnv } from '../os/agentEnv';
 import { toCodexOverrides } from '../config/mcpProviderTranslate';
 import { bridgeDocument, type BridgedFile } from '../instructions/instructionsBridge';
 import type { AuthModel, EngineRequest, LaunchParams, PermissionRef, ProviderAdapter, SpawnPlan, SteerEncoding } from './providerAdapter';
+import { describeRpcError, isRecord, redactEventSecrets } from './jsonRpc';
 import {
   approvalRequest,
   approvalResult,
-  isRecord,
   modelsEvent,
   normalizeNotification,
   rateLimitEvents,
@@ -511,12 +511,6 @@ export class CodexAdapter implements ProviderAdapter {
   }
 }
 
-// `"-32600 mensaje"` si el error trae codigo numerico; solo el mensaje si no.
-function describeRpcError(error: Record<string, unknown>): string {
-  const message = String(error.message);
-  return typeof error.code === 'number' ? `${error.code} ${message}` : message;
-}
-
 function buildInput(text: string, attachments: readonly ImageAttachment[]): unknown[] {
   const input: unknown[] = [{ type: 'text', text, text_elements: [] }];
   for (const attachment of attachments) {
@@ -540,16 +534,4 @@ function steerRejection(messageId: string, error: Record<string, unknown>): Mage
   const stale = error.code === JSONRPC_INVALID_REQUEST && STALE_STEER_MESSAGES.some((prefix) => message.startsWith(prefix));
   if (stale) return { kind: 'steer_result', messageId, outcome: 'no_active_turn' };
   return { kind: 'steer_result', messageId, outcome: 'failed', localized: localized('events.codex.requestRejected', { kind: 'steer', detail: message }) };
-}
-
-// Medido con una clave falsa: OpenAI devuelve la clave en el error («Incorrect API key provided:
-// sk-…»). Nunca llega asi a la conversacion.
-function redactEventSecrets(event: MageEvent, secrets: readonly string[]): MageEvent {
-  // Son eventos propios, ya normalizados, sin ciclos. La proyeccion preserva su forma y limpia
-  // TODOS los strings antes de salir a logs/IPC, incluidos outputs, diffs e inputs de permisos.
-  const serialized = JSON.stringify(event, (_field, value: unknown) => {
-    if (typeof value !== 'string') return value;
-    return secrets.reduce((text, secret) => text.split(secret).join('[clave oculta]'), value);
-  });
-  return JSON.parse(serialized) as MageEvent;
 }

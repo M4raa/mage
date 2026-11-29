@@ -1,0 +1,20 @@
+{
+  "jsonrpc": "2.0",
+  "method": "session/update",
+  "params": {
+    "sessionId": "sess-0001-redacted",
+    "update": {
+      "sessionUpdate": "tool_call_update",
+      "toolCallId": "call_0002",
+      "name": "write_file",
+      "args": { "Content": "dos", "Overwrite": true, "Path": "C:\\proyecto\\nota.txt" },
+      "status": "completed",
+      "kind": "edit",
+      "title": "File /C:/proyecto/nota.txt",
+      "locations": [{ "path": "/C:/proyecto/nota.txt" }],
+      "rawInput": { "Content": "dos", "Overwrite": true, "Path": "C:\\proyecto\\nota.txt" },
+      "rawOutput": {},
+      "content": [{ "type": "diff", "path": "/C:/proyecto/nota.txt", "newText": "dos", "oldText": "uno" }]
+    }
+  }
+}

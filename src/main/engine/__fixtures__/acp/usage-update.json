@@ -1,0 +1,8 @@
+{
+  "jsonrpc": "2.0",
+  "method": "session/update",
+  "params": {
+    "sessionId": "sess-0001-redacted",
+    "update": { "sessionUpdate": "usage_update", "used": 15007, "size": 1048576 }
+  }
+}

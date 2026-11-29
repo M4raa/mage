@@ -1,0 +1,18 @@
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "result": {
+    "protocolVersion": 1,
+    "agentCapabilities": {
+      "loadSession": true,
+      "promptCapabilities": { "image": true, "audio": false, "embeddedContext": true },
+      "sessionCapabilities": { "resume": {}, "close": {}, "load": {}, "list": {}, "additionalDirectories": {} },
+      "auth": { "logout": {} }
+    },
+    "agentInfo": { "name": "Antigravity ACP Server", "version": "1.5.19" },
+    "authMethods": [
+      { "id": "oauth-personal", "name": "Log in with Google", "description": "Log in with your Google account" },
+      { "id": "gemini-api-key", "name": "Gemini API key", "description": "Use an API key with Gemini Developer API" }
+    ]
+  }
+}

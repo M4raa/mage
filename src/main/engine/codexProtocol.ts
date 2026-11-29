@@ -4,6 +4,7 @@ import { codexItemOutput, codexItemTool, isFailedCodexItem } from '@shared/codex
 import { localized } from '@shared/i18n/localizedText';
 import type { ProviderModel } from '@shared/providers';
 import type { UsageWindowInfo } from '@shared/usage';
+import { isRecord } from './jsonRpc';
 
 // Traduccion PURA del protocolo de `codex app-server` (JSON-RPC 2.0, una linea por mensaje) al modelo de
 // eventos de Mage. Esquemas PROPIOS y tolerantes (`.passthrough()`). Medidos con cuenta ChatGPT contra
@@ -46,9 +47,8 @@ const FIVE_HOURS_MIN = 300;
 const SEVEN_DAYS_MIN = 10_080;
 const MS_PER_SECOND = 1_000;
 
-export function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
+// Se reexporta para no tocar a los llamadores: vive en `jsonRpc.ts`, comun con agy.
+export { isRecord };
 
 // --- Notificaciones (servidor -> cliente, sin id) --------------------------------------------------
 
