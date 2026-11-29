@@ -39,6 +39,7 @@ import { chatRows, currentTurnSummary, runsText, stickResetKey, type ChatRow } f
 import { currentThinkingTurn, liveThinkingKey, thinkingElapsedMs, type ThinkingBlock } from '../threadThinking';import { usePaneTabId, usePaneTranscriptStore } from '../paneContext';
 import type { Block, ImageAttachment } from '../types';
 import { classifySystemWrapper } from '@shared/systemWrappers';
+import { firstVisibleRow, restoreLocation, type ChatScrollSpot, type RestoreLocation } from '../chatScrollMemory';
 import { AT_BOTTOM_PX, INITIAL_ANCHOR, appendedTailKeys, nextListAnchor, resetAway, settleAtBottom, watchChatBottom, type AwayState, type FrameApi, type ListAnchor } from '../chatListAnchor';
 import { DISCLOSURE_VARIANTS, MOTION_S } from '../motionPresets';
 import { RecentProjects } from './RecentProjects';
@@ -90,9 +91,17 @@ export function BlockChat(): React.JSX.Element {
   const t = useT();
   const referenceLinks = useChatReferenceLinks(activeTabId);
   const anchor = useListAnchor(activeTabId, rows);
-  const enteringKeys = useEnteringRowKeys(`${activeTabId}:${anchor.generation}`, rows);
+  const mountKey = `${activeTabId}:${anchor.generation}`;
+  const enteringKeys = useEnteringRowKeys(mountKey, rows);
   const expandedRows = useExpandedRowsStore(activeTabId);
-  const { virtuosoRef, onScrollerRef, followOutput, away, jumpToEnd } = useChatAutoScroll({ tailSize, turnLive, resetKey: stickResetKey(activeTabId, blocks) });
+  const restore = useRestoreLocation(mountKey, activeTabId, rows);
+  const { virtuosoRef, onScrollerRef, followOutput, away, jumpToEnd } = useChatAutoScroll({
+    tabId: activeTabId,
+    restoring: restore !== null,
+    tailSize,
+    turnLive,
+    resetKey: stickResetKey(activeTabId, blocks),
+  });
   const lastRow = rows[rows.length - 1];
   const lastRowKey = lastRow === undefined ? null : rowKey(lastRow);
   const footerContext = useMemo<ChatListContext>(
@@ -119,13 +128,13 @@ export function BlockChat(): React.JSX.Element {
       <ReferenceContext.Provider value={referenceLinks}>
       <ExpandedRowsContext.Provider value={expandedRows}>
         <Virtuoso<ChatRow, ChatListContext>
-          key={`${activeTabId}:${anchor.generation}`}
+          key={mountKey}
           ref={virtuosoRef}
           className="min-h-0 flex-1"
           data={rows}
           computeItemKey={(_, row) => rowKey(row)}
           firstItemIndex={anchor.firstIndex}
-          initialTopMostItemIndex={{ index: 'LAST', align: 'end' }}
+          initialTopMostItemIndex={restore ?? LAST_ROW_LOCATION}
           increaseViewportBy={{ top: VIEWPORT_OVERSCAN_PX, bottom: VIEWPORT_OVERSCAN_PX }}
           // P-038, MEDIDO (verify:gui instrumentado): con 80 px Virtuoso se creía «al final» a 40 px tras un golpe de rueda y
           // se mantenía ahí al crecer la lista aunque `followOutput` dijera que no. El margen de 80 px lo lleva `watchChatBottom`.
@@ -253,7 +262,14 @@ function useEnteringRowKeys(resetKey: string, rows: readonly ChatRow[]): Readonl
 // Seguir el final: `followOutput` ve filas nuevas, pero el texto en streaming crece DENTRO de la ultima
 // fila; ese caso (y enviar un mensaje, que vuelve al final aunque se hubiera subido a leer) se resuelve aqui.
 // «Pegado» lo decide el listener de scroll propio (Virtuoso puede declararse fuera del final al encoger la vista antes de que nadie re-ancle).
-function useChatAutoScroll({ tailSize, turnLive, resetKey }: { readonly tailSize: number; readonly turnLive: boolean; readonly resetKey: string }): {
+function useChatAutoScroll({ tabId, restoring, tailSize, turnLive, resetKey }: {
+  readonly tabId: string;
+  // El hilo se montó en una fila guardada (no en el final): al volver a la pestaña no se baja.
+  readonly restoring: boolean;
+  readonly tailSize: number;
+  readonly turnLive: boolean;
+  readonly resetKey: string;
+}): {
   readonly virtuosoRef: React.RefObject<VirtuosoHandle | null>;
   readonly onScrollerRef: (ref: HTMLElement | Window | null) => void;
   readonly followOutput: () => 'auto' | false;
@@ -276,15 +292,29 @@ function useChatAutoScroll({ tailSize, turnLive, resetKey }: { readonly tailSize
     scroller.addEventListener('scroll', sync, { passive: true });
     return () => scroller.removeEventListener('scroll', sync);
   }, [scroller]);
+  useSaveScrollSpot(scroller, tabId, stuckRef);
+  // Va ANTES del efecto de la cola: al volver a una pestaña con la lista montada en su fila guardada, suelta el
+  // «pegado» de la pestaña anterior para que ese efecto no la baje al final.
+  const shownTabRef = useRef<string | null>(null);
   useLayoutEffect(() => {
-    if (stuckRef.current) scrollToLastRow(virtuosoRef.current);
-  }, [tailSize, turnLive]);
-  useLayoutEffect(() => {
+    const tabChanged = shownTabRef.current !== tabId;
+    shownTabRef.current = tabId;
+    if (tabChanged && restoring) {
+      stuckRef.current = false;
+      awayRef.current.away = true;
+      awayRef.current.downIntent = false;
+      setAway(true);
+      return;
+    }
     stuckRef.current = true;
     resetAway(awayRef.current);
     setAway(false);
     scrollToLastRow(virtuosoRef.current);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- solo reinicia cuando cambia `resetKey` (que ya incluye la pestaña)
   }, [resetKey]);
+  useLayoutEffect(() => {
+    if (stuckRef.current) scrollToLastRow(virtuosoRef.current);
+  }, [tailSize, turnLive]);
   // Tras cada salto al final (filas nuevas, texto en streaming, cambio de contenido o scroller recién montado), unos
   // frames más pegado al final REAL: Virtuoso puede reajustar después sin que cambie ningún tamaño observado (Z).
   useLayoutEffect(() => {
@@ -304,7 +334,55 @@ function useChatAutoScroll({ tailSize, turnLive, resetKey }: { readonly tailSize
   return { virtuosoRef, onScrollerRef, followOutput, away, jumpToEnd };
 }
 
-const BROWSER_FRAMES: FrameApi = { request: (callback) => requestAnimationFrame(callback), cancel: (id) => cancelAnimationFrame(id) };
+// Dónde estaba el hilo de cada pestaña al irse. Solo en memoria (no se persiste ni va al store).
+// ponytail: no se borra al cerrar la pestaña (unas decenas de bytes por pestaña); borrar en `closeTab` si algún día pesa.
+const scrollSpotByTab = new Map<string, ChatScrollSpot>();
+const BOTTOM_SPOT: ChatScrollSpot = { kind: 'bottom' };
+const LAST_ROW_LOCATION = { index: 'LAST', align: 'end' } as const;
+
+// Dónde montar la lista: se calcula UNA vez por montaje (cada valor de `mountKey`), con lo guardado y las filas de ese momento.
+function useRestoreLocation(mountKey: string, tabId: string, rows: readonly ChatRow[]): RestoreLocation | null {
+  const computed = useRef<{ readonly key: string; readonly location: RestoreLocation | null } | null>(null);
+  if (computed.current === null || computed.current.key !== mountKey) {
+    computed.current = { key: mountKey, location: restoreLocation(scrollSpotByTab.get(tabId), rows.map(rowKey)) };
+  }
+  return computed.current.location;
+}
+
+// La primera fila visible del scroller (por DOM) y su desplazamiento, o el final si sigue pegado.
+function currentScrollSpot(scroller: HTMLElement, stuck: boolean): ChatScrollSpot | null {
+  if (stuck) return BOTTOM_SPOT;
+  const measured = Array.from(scroller.querySelectorAll<HTMLElement>('[data-chat-row]'), (element) => {
+    const box = element.getBoundingClientRect();
+    return { key: element.dataset.rowKey ?? '', top: box.top, bottom: box.bottom };
+  });
+  const found = firstVisibleRow(measured, scroller.getBoundingClientRect().top);
+  return found === null ? null : { kind: 'row', ...found };
+}
+
+// Guarda el sitio del hilo bajo la pestaña con la que se montó ese scroller, a lo sumo una vez por fotograma.
+function useSaveScrollSpot(scroller: HTMLElement | null, tabId: string, stuckRef: { readonly current: boolean }): void {
+  useEffect(() => {
+    if (scroller === null) return undefined;
+    let pending: number | null = null;
+    const save = (): void => {
+      pending = null;
+      if (!scroller.isConnected) return;
+      const spot = currentScrollSpot(scroller, stuckRef.current);
+      if (spot !== null) scrollSpotByTab.set(tabId, spot);
+    };
+    const onScroll = (): void => {
+      pending ??= BROWSER_FRAMES.request(save);
+    };
+    scroller.addEventListener('scroll', onScroll, { passive: true });
+    return () => {
+      scroller.removeEventListener('scroll', onScroll);
+      if (pending !== null) BROWSER_FRAMES.cancel(pending);
+    };
+  }, [scroller, tabId, stuckRef]);
+}
+
+const BROWSER_FRAMES: FrameApi ={ request: (callback) => requestAnimationFrame(callback), cancel: (id) => cancelAnimationFrame(id) };
 
 function scrollToLastRow(handle: VirtuosoHandle | null): void {
   handle?.scrollToIndex({ index: 'LAST', align: 'end', behavior: 'auto' });

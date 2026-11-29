@@ -10471,6 +10471,63 @@ const CHECKS = [
     },
   },
   {
+    // Al cambiar de pestaña y volver, el hilo vuelve a la misma fila y desplazamiento (no al final); si estaba abajo, abajo.
+    name: 'Chat: al volver a una pestaña, el hilo vuelve a la misma fila y desplazamiento',
+    async run(page) {
+      const previo = await page.evaluate(() => {
+        const s = window.__mageDev.store.getState();
+        return { tabs: s.tabs, activeTabId: s.activeTabId, splitLayout: s.splitLayout };
+      });
+      await openTemporaryConversation(page);
+      const larga = await page.evaluate(() => window.__mageDev.store.getState().activeTabId);
+      await hydrateBlocks(page, Array.from({ length: 60 }, (_, i) => (i % 2 === 0
+        ? { kind: 'user', id: `vg-memo-${i}`, text: i % 6 === 0 ? `Fila ${i}\n${'Texto largo de prueba. '.repeat(80)}` : `Fila ${i}`, time: '12:00', attachments: [] }
+        : { kind: 'agent', id: `vg-memo-${i}`, runs: [{ code: false, text: i % 4 === 1 ? `Mira:\n\n${CODE_FENCE_LONG}` : 'Respuesta larga del agente. '.repeat(120) }], streaming: false })));
+      await openTemporaryConversation(page);
+      const otra = await page.evaluate(() => window.__mageDev.store.getState().activeTabId);
+      const irA = async (id, espera) => {
+        await page.evaluate((destino) => window.__mageDev.store.getState().setActiveTab(destino), id);
+        await page.waitForTimeout(espera);
+      };
+      // Misma regla que `firstVisibleRow`, por DOM: la primera fila que aún asoma por el borde superior del scroller.
+      const medir = (id) => page.evaluate((tab) => {
+        const el = document.querySelector(`[data-pane-tab-id="${tab}"] [data-chat-scroller]`);
+        if (el === null) return null;
+        const top = el.getBoundingClientRect().top;
+        const fila = Array.from(el.querySelectorAll('[data-chat-row]')).find((row) => row.getBoundingClientRect().bottom > top);
+        return {
+          fila: fila?.getAttribute('data-row-key') ?? null,
+          offset: fila === undefined ? null : Math.round(top - fila.getBoundingClientRect().top),
+          distancia: Math.round(el.scrollHeight - el.scrollTop - el.clientHeight),
+          botones: document.querySelectorAll(`[data-pane-tab-id="${tab}"] [data-jump-to-end="true"]`).length,
+        };
+      }, id);
+      try {
+        await irA(larga, CONFIG.settleMs * 2);
+        const caja = await page.locator(`[data-pane-tab-id="${larga}"] [data-chat-scroller]`).boundingBox();
+        await page.mouse.move(caja.x + caja.width / 2, caja.y + caja.height / 2);
+        for (let golpe = 0; golpe < 3; golpe += 1) await page.mouse.wheel(0, -600);
+        await page.waitForTimeout(CONFIG.settleMs);
+        const antes = await medir(larga);
+        await irA(otra, CONFIG.settleMs);
+        await irA(larga, CONFIG.settleMs * 2);
+        const despues = await medir(larga);
+        // Y abajo del todo (con gesto) sigue abajo al volver.
+        await page.mouse.wheel(0, 100_000);
+        await page.waitForTimeout(CONFIG.settleMs);
+        await irA(otra, CONFIG.settleMs);
+        await irA(larga, CONFIG.settleMs * 2);
+        const alFinal = await medir(larga);
+        const mismaFila = antes !== null && despues !== null && antes.fila !== null && antes.fila === despues.fila && Math.abs(antes.offset - despues.offset) <= 4;
+        const ok = mismaFila && despues.botones > 0 && alFinal !== null && alFinal.distancia <= 3;
+        return { ok, detail: JSON.stringify({ antes, despues, alFinal }) };
+      } finally {
+        await page.evaluate((estado) => window.__mageDev.store.setState(estado), previo);
+        await page.waitForTimeout(CONFIG.settleMs);
+      }
+    },
+  },
+  {
     // P-038: al subir en el hilo sale, centrado justo encima del input, un botón que lleva al final y vuelve a seguirlo.
     name: 'P-038: subir en el hilo enseña «Ir al final» centrado sobre el input y pulsarlo lleva al final',
     async run(page) {
