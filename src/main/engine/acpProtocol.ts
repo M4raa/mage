@@ -61,9 +61,9 @@ const SessionModelsSchema = z
   .object({ availableModels: z.array(z.unknown()).catch([]), currentModelId: z.string().min(1).optional().catch(undefined) })
   .passthrough();
 const ModelEntrySchema = z.object({ modelId: z.string().min(1), name: z.string().min(1).optional().catch(undefined) }).passthrough();
-const THOUGHT_LEVEL_CONFIG = 'thought_level';
+export const THOUGHT_LEVEL_CONFIG = 'thought_level';
 
-const MAX_DESCRIBED_CHARS = 300;
+export const MAX_DESCRIBED_CHARS = 300;
 const PERMISSION_ID_PREFIX = 'agy-';
 const SESSION_ONLY: readonly PermissionScope[] = ['session'];
 const NO_SCOPES: readonly PermissionScope[] = [];
@@ -74,8 +74,9 @@ const REJECT_ONCE = 'reject_once';
 const STOP_END_TURN = 'end_turn';
 const STOP_CANCELLED = 'cancelled';
 
-// El valor recibido para un mensaje de error: acotado, porque un `args` puede traer el contenido de un fichero.
-function describeValue(value: unknown): string {
+// El valor recibido para un mensaje de error: acotado, porque un `args` puede traer el contenido de un fichero (y una
+// respuesta, el catalogo entero).
+export function describeValue(value: unknown): string {
   return (JSON.stringify(value) ?? String(value)).slice(0, MAX_DESCRIBED_CHARS);
 }
 
