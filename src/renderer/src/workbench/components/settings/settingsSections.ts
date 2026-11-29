@@ -1,0 +1,94 @@
+import type { MessageKey } from '@shared/i18n/messageKeys.generated';
+
+// Registro de las secciones de Ajustes y de sus grupos. Es lógica pura: `SettingsView` solo lo pinta.
+// `nav`, `title` y `lede` son claves del catálogo (se traducen al pintar, nunca al importar).
+
+export type SectionKey =
+  | 'conversations'
+  | 'window'
+  | 'notifications'
+  | 'keybindings'
+  | 'appearance'
+  | 'providers'
+  | 'skills'
+  | 'mcp'
+  | 'plugins'
+  | 'library'
+  | 'hooksPermissions'
+  | 'trustedFolders'
+  | 'organization'
+  | 'releaseNotes'
+  | 'about';
+
+// Los grupos, en el orden de la navegación. Cada uno guarda la CLAVE de su título.
+export const SETTINGS_GROUPS = [
+  'settings.groups.general',
+  'settings.groups.appearance',
+  'settings.groups.agents',
+  'settings.groups.capabilities',
+  'settings.groups.security',
+  'settings.groups.about',
+] as const satisfies readonly MessageKey[];
+
+export type SectionGroup = (typeof SETTINGS_GROUPS)[number];
+
+// Claves tipadas por sección: así `t(section.nav)` sabe que el mensaje no lleva variables y que la clave
+// existe en el catálogo (una sección sin `nav`, `title` o `lede` no compila).
+export interface SettingsSection {
+  readonly key: SectionKey;
+  readonly group: SectionGroup;
+  readonly nav: Extract<MessageKey, `settings.sections.${SectionKey}.nav`>;
+  readonly title: Extract<MessageKey, `settings.sections.${SectionKey}.title`>;
+  readonly lede: Extract<MessageKey, `settings.sections.${SectionKey}.lede`>;
+}
+
+const section = (key: SectionKey, group: SectionGroup): SettingsSection => ({
+  key,
+  group,
+  nav: `settings.sections.${key}.nav`,
+  title: `settings.sections.${key}.title`,
+  lede: `settings.sections.${key}.lede`,
+});
+
+// El orden de esta lista es el de la navegación con flechas, así que los grupos van seguidos.
+// «Acerca de» va la ÚLTIMA y en su propio grupo: no es un ajuste, es donde la app enseña los avisos de
+// terceros que exigen las licencias de sus dependencias.
+export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
+  section('conversations', 'settings.groups.general'),
+  section('window', 'settings.groups.general'),
+  section('notifications', 'settings.groups.general'),
+  section('keybindings', 'settings.groups.general'),
+  section('appearance', 'settings.groups.appearance'),
+  section('providers', 'settings.groups.agents'),
+  section('skills', 'settings.groups.capabilities'),
+  section('mcp', 'settings.groups.capabilities'),
+  section('plugins', 'settings.groups.capabilities'),
+  section('library', 'settings.groups.capabilities'),
+  section('hooksPermissions', 'settings.groups.security'),
+  section('trustedFolders', 'settings.groups.security'),
+  section('organization', 'settings.groups.security'),
+  section('releaseNotes', 'settings.groups.about'),
+  section('about', 'settings.groups.about'),
+];
+
+const FIRST_SECTION: SectionKey = 'conversations';
+const SECTION_BY_KEY: ReadonlyMap<string, SettingsSection> = new Map(SETTINGS_SECTIONS.map((s) => [s.key, s]));
+
+export function sectionByKey(key: SectionKey): SettingsSection {
+  const found = SECTION_BY_KEY.get(key);
+  if (found === undefined) throw new Error(`Sección de Ajustes desconocida: ${JSON.stringify(key)}`);
+  return found;
+}
+
+// La sección con la que se abre Ajustes: la pedida si existe y, si no (nada pedido, o un id que ya no
+// existe como `storage` o `widget`), la primera. La sección no se persiste, así que no hay nada que migrar.
+export function initialSection(requested: string | null | undefined): SectionKey {
+  if (requested === null || requested === undefined) return FIRST_SECTION;
+  return SECTION_BY_KEY.get(requested)?.key ?? FIRST_SECTION;
+}
+
+// Contadores de problemas de la navegación (Cuentas, Proveedores y MCP). Aún no hay datos que contar:
+// cada pieza que enciende su contador sustituye el suyo.
+export const accountProblems = (_accounts: readonly unknown[]): number => 0;
+export const providerProblems = (_probes: readonly unknown[]): number => 0;
+export const mcpProblems = (_rows: readonly unknown[]): number => 0;
