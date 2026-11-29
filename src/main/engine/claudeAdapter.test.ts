@@ -289,6 +289,20 @@ describe('ClaudeAdapter', () => {
       expect(plan.args.join(' ')).toContain('--model haiku');
     });
 
+    it('buildSpawnPlan_conTitulo_anadeNComoUnSoloArgumento', () => {
+      const title = 'Revisión "rápida" de la cola';
+
+      const plan = adapter.buildSpawnPlan({ ...launch, title });
+
+      expect(plan.args.slice(plan.args.indexOf('-n'), plan.args.indexOf('-n') + 2)).toEqual(['-n', title]);
+    });
+
+    it('buildSpawnPlan_sinTitulo_sinFlagN', () => {
+      const plan = adapter.buildSpawnPlan(launch);
+
+      expect(plan.args).not.toContain('-n');
+    });
+
     it('buildSpawnPlan_resume_usesResumeFlagInsteadOfSessionId', () => {
       const plan = adapter.buildSpawnPlan({ ...launch, resume: true });
 
@@ -635,6 +649,16 @@ describe('ClaudeAdapter: peticiones al motor (F4.4/F4.5)', () => {
       type: 'control_request',
       request_id: 'r2',
       request: { subtype: 'rewind_files', user_message_id: U1, dry_run: true },
+    });
+  });
+
+  it('encodeEngineRequest_renameSession_controlMedido', () => {
+    const payload = fresh().encodeEngineRequest('r3', { kind: 'rename_session', title: 'Mi nombre', nativeSessionId: U1 });
+
+    expect(payload).toEqual({
+      type: 'control_request',
+      request_id: 'r3',
+      request: { subtype: 'rename_session', title: 'Mi nombre', source: 'host', session_id: U1 },
     });
   });
 

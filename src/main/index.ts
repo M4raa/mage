@@ -292,6 +292,7 @@ import { registerMentionsIpc } from './mentions/mentionsIpc';
 import { nodeReaddir, readHeadBytes, statBytes, walkFiles } from './mentions/walkFiles';
 import { SessionCoordinator } from './coordination/sessionCoordinator';
 import { ResumeOnReset } from './coordination/resumeOnReset';
+import { SessionTitles } from './coordination/sessionTitles';
 import { DelegatedCloser } from './mcpServer/delegatedCloser';
 import { ProjectFileService, resolveProjectFilePath } from './files/projectFileService';
 import { resolvedPath } from './os/resolvedPath';
@@ -3096,6 +3097,12 @@ const resumeOnReset = new ResumeOnReset({
   now: Date.now,
   log: logBus.loggerFor('engine'),
 });
+// Nombres de las conversaciones de Claude: renombrar una viva.
+const sessionTitles = new SessionTitles({
+  request: (sessionId, request, timeoutMs) => sessionCoordinator.engineRequest(sessionId, request, timeoutMs),
+  providerOf: (sessionId) => sessionCoordinator.rewindContext(sessionId).provider,
+  nativeIdOf: (sessionId) => sessionCoordinator.rewindContext(sessionId).nativeId,
+});
 // Modelo, esfuerzo y modo de cada sesión viva: lo hereda una delegada (mage_create_session).
 const sessionSettings = new SessionSettingsRegistry();
 // Delegadas pedidas sin modelo o sin esfuerzo que esperan a la tarjeta «Lanzar» de su creadora (una para todas las conexiones).
@@ -3339,6 +3346,7 @@ function trackedSessionCommands(): SessionCommands {
     setPermissionMode: (id, mode) => { sessionManager.setPermissionMode(id, mode); sessionSettings.apply(id, 'permissionMode', mode); },
     stopTask: (id, taskId) => sessionManager.stopTask(id, taskId),
     setResumeOnReset: setResumeOnResetChecked,
+    renameSession: (id, title) => sessionTitles.rename(id, title),
   };
 }
 
@@ -4742,8 +4750,10 @@ export function createHostSessionsPort(callerSessionId: string): HostSessionsPor
     accounts: () => listAllAccounts().filter((account) => (HOST_SESSION_PROVIDERS as readonly string[]).includes(account.providerId))
       .map((account) => ({ id: account.configDir, provider: account.providerId })),
     projects: () => getSettingsStore().load().chatProjects,
+    // Una subsesión nueva nace con su nombre (`-n`, solo Claude; en una línea, que el MCP no la exige); reabrirla no
+    // lo reescribe (pudo renombrarse).
     launch: (request, createdBy, title, resumeSessionId) => launchHostSession(
-      { ...resolveHostLaunchParams(deps, request, { cliDefaultModel: true }), ...(resumeSessionId === undefined ? {} : { resumeSessionId }) }, 'mcp', createdBy, title),
+      { ...resolveHostLaunchParams(deps, request, { cliDefaultModel: true }), ...(resumeSessionId === undefined ? { title: title.replace(/\s*[\r\n]+\s*/g, ' ') } : { resumeSessionId }) }, 'mcp', createdBy, title),
     creatorSettings: () => sessionSettings.get(callerSessionId),
     modelCatalog: (accountDir) => getCommandCatalogStore().loadModels(accountDir),
     setPermissionMode: (sessionId, mode) => { sessionManager.setPermissionMode(sessionId, mode); sessionSettings.apply(sessionId, 'permissionMode', mode); },

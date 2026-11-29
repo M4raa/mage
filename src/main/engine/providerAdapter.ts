@@ -45,6 +45,9 @@ export interface LaunchParams {
   // Divergir en Claude (medido en 2.1.311): `--resume <origen> --resume-session-at <at>
   // --fork-session --session-id <nuevo>`; la conversacion original no cambia (C-3b). Excluyente con `resume`.
   readonly forkFrom?: { readonly sessionId: string; readonly atUuid: string };
+  // Nombre de la conversación al arrancar (solo Claude: `-n <title>`; Codex y agy lo ignoran). Medido en 2.1.319:
+  // escribe `custom-title` antes del primer mensaje, sin modelo. Solo vale para el PRIMER arranque del proceso.
+  readonly title?: string;
 }
 
 // Plan de spawn resuelto: comando, argumentos y entorno del proceso hijo.
@@ -71,6 +74,7 @@ export type SteerEncoding =
 export type EngineRequest =
   | { readonly kind: 'rewind_conversation'; readonly targetUuid: string; readonly lastSeenUuid: string }
   | { readonly kind: 'rewind_files'; readonly userMessageUuid: string; readonly dryRun: boolean }
+  | { readonly kind: 'rename_session'; readonly title: string; readonly nativeSessionId: string }
   | { readonly kind: 'thread_revert'; readonly beforeTurnId: string }
   | { readonly kind: 'thread_fork'; readonly lastTurnId: string }
   | { readonly kind: 'thread_turns'; readonly cursor: string | null };

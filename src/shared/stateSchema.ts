@@ -50,8 +50,8 @@ export const PERSISTED_TAB_SCHEMA = z.object({
   accountPinned: z.boolean().optional(),
   worktreeOff: z.boolean().optional(),
   colorIndex: z.number().int().min(0).optional(), // indice de acento del tema (0..5)
-  // Nombre puesto en Mage que aun no llego al CLI como `/rename` (P-026, D3). Opcional: un estado
-  // anterior sin el campo parsea igual.
+  // Nombre puesto en Mage que aun no llego al CLI (`-n` en Claude, `/rename` en el runtime propio). Opcional: un
+  // estado anterior sin el campo parsea igual.
   pendingCliTitle: z.string().min(1).optional(),
   // PR vinculado a la pestaña (grupo D): el que vigila main. `prDismissed` es el que el usuario quito con
   // la ✕, para no volver a vincularlo solo; `prAutoFix`, el interruptor de auto-fix de ese PR (apagado).
