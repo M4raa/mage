@@ -192,7 +192,7 @@ describe('toWidgetSnapshot', () => {
   });
 
   it('toWidgetSnapshot_lockOwnedByOther_readOnlyTrue', () => {
-    const lockByChat = { tab1: { owner: false as const, profile: foreignText('otro'), orphan: false } };
+    const lockByChat = { tab1: { owner: false as const, profile: foreignText('otro') } };
 
     const snapshot = toWidgetSnapshot(makeInput({ lockByChat }), 'dark');
 

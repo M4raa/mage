@@ -201,7 +201,6 @@ const api: MageApi = {
   getAbout: () => ipcRenderer.invoke(IpcChannel.AboutGet),
   getStartupWarnings: () => ipcRenderer.invoke(IpcChannel.StartupWarningsGet),
   acquireConversationLock: (params: ConversationLockParams) => ipcRenderer.invoke(IpcChannel.ConversationLockAcquire, params),
-  takeOverConversationLock: (params: ConversationLockParams) => ipcRenderer.invoke(IpcChannel.ConversationLockTakeOver, params),
   releaseConversationLock: (params: ConversationLockParams) => ipcRenderer.invoke(IpcChannel.ConversationLockRelease, params),
   onConversationLockLost: (listener: (ref: ConversationLockRef) => void) => {
     const handler = (_: unknown, ref: ConversationLockRef) => listener(ref);

@@ -347,8 +347,6 @@ export interface WorkbenchState extends PrState, PrActions, PrPanelStoreState, P
   readonly allConversationHistory: readonly AccountConversation[];
   readonly elicitationsByChat: Readonly<Record<string, readonly { readonly request: ElicitationRequest; readonly state: 'pending' | 'accept' | 'decline' | 'cancel' }[]>>;
   answerElicitation: (tabId: string, answer: Omit<ElicitationAnswer, 'sessionId'>) => Promise<void>;
-  // «Tomar el control» de una conversación cuya otra instancia parece muerta (#55): solo si su lock es huérfano.
-  takeOverConversation: (tabId: string) => Promise<void>;
   saveChatProject: (project: ChatProject) => Promise<void>;
   deleteChatProject: (projectId: string) => void;
   assignChatProject: (sessionId: string | undefined, tabId: string | undefined, projectId: string | null) => void;
@@ -3098,14 +3096,6 @@ export function createWorkbenchStore(mage: MageClient) {
       const sessionId = get().sessionIdByChat[tabId];
       if (sessionId === undefined || taskId.length === 0) return;
       void mage.stopTask({ sessionId, taskId }).catch((err: unknown) => failChat(set, tabId, describeError(err)));
-    },
-
-    takeOverConversation: async (tabId) => {
-      const tab = get().tabs.find((t) => t.id === tabId);
-      const ref = tab === undefined ? null : lockRefOf(tab, get().sessionIdByChat[tabId]);
-      if (ref === null) return;
-      const status = await mage.takeOverConversationLock({ ...ref, tabId });
-      set((s) => ({ lockByChat: { ...s.lockByChat, [tabId]: status } }));
     },
 
     // Responde a una elicitation MCP. La tarjeta se cierra cuando main confirma con `elicitation_resolved`.

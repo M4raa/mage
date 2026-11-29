@@ -2550,9 +2550,10 @@ const CHECKS = [
     // #55 (F2.8): dos perfiles AISLADOS de Mage sobre la MISMA conversación, del runtime propio (sin CLI ni cuota). La
     // segunda instancia (otro perfil, arrancada del build en `out/`) la abre primero por su IPC real; esta la abre
     // después en una pestaña y tiene que quedar en solo lectura (aviso, editor no editable, envío rechazado). Se mata la
-    // segunda POR SU PID: el lock queda huérfano y, en la revisión periódica (30 s), aparece «Tomar el control»; al
-    // pulsarlo esta pasa a ser la dueña. Al cerrar la pestaña, el fichero del lock desaparece.
-    name: 'F2.8: una conversación abierta en otra instancia se ve en solo lectura y, muerta esa, se puede tomar el control',
+    // segunda POR SU PID: el lock queda huérfano y, en la revisión periódica (30 s), esta lo toma sola: el editor pasa a
+    // ser editable y sale el aviso de «recuperada», sin ningún botón de «Tomar el control». Al cerrar la pestaña, el
+    // fichero del lock desaparece.
+    name: 'F2.8: una conversación abierta en otra instancia se ve en solo lectura y, muerta esa, pasa sola a esta',
     state: { tabs: 1 },
     async run(page) {
       if (!fs.existsSync(path.join(repoRoot, 'out', 'main', 'index.js'))) return { ok: false, detail: 'falta out/ (pnpm build): la segunda instancia arranca del build' };
@@ -2577,27 +2578,31 @@ const CHECKS = [
           const envio = await store.getState().sendMessageToTab(id, 'no debe salir').then(() => 'enviado', (err) => err.message);
           return {
             aviso: document.querySelector('[data-conversation-lock="read-only"]')?.textContent?.trim() ?? null,
-            tomar: [...document.querySelectorAll('button')].filter((b) => b.textContent?.trim() === window.__mageDev.t('prompt.lock.takeOver')).length,
+            tomar: [...document.querySelectorAll('button')].filter((b) => b.textContent?.trim() === 'Tomar el control').length,
             editable: document.querySelector(`[data-pane-tab-id="${id}"] .cm-content`)?.getAttribute('contenteditable') ?? null,
             estado: store.getState().lockByChat[id] ?? null,
             envio,
           };
         }, tabId);
         killTree(second.child);
-        const tomar = page.getByRole('button', { name: ui('prompt.lock.takeOver'), exact: true });
-        await tomar.waitFor({ state: 'visible', timeout: 45_000 });
-        await tomar.click();
-        await aviso.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+        // La revisión periódica (30 s) reintenta el bloqueo y, al estar huérfano, esta pestaña pasa sola a ser la dueña.
+        const reclamada = page.locator('[data-conversation-lock="reclaimed"]');
+        await reclamada.waitFor({ state: 'visible', timeout: 45_000 });
+        await page.waitForFunction((id) => document.querySelector(`[data-pane-tab-id="${id}"] .cm-content`)?.getAttribute('contenteditable') === 'true', tabId, { timeout: CONFIG.actionTimeoutMs });
         const duena = await page.evaluate((id) => ({
           estado: window.__mageDev.store.getState().lockByChat[id] ?? null,
+          aviso: document.querySelector('[data-conversation-lock="reclaimed"]')?.textContent?.trim() ?? null,
+          soloLectura: document.querySelectorAll('[data-conversation-lock="read-only"]').length,
           editable: document.querySelector(`[data-pane-tab-id="${id}"] .cm-content`)?.getAttribute('contenteditable') ?? null,
+          tomar: [...document.querySelectorAll('button')].filter((b) => b.textContent?.trim() === 'Tomar el control').length,
         }), tabId);
         await page.evaluate((id) => window.__mageDev.store.getState().closeTab(id), tabId);
         const liberado = await waitForCondition(() => !fs.existsSync(lockFile), CONFIG.actionTimeoutMs);
-        const ok = segunda.owner === true && ficheroConLaSegunda && !enLaCarpetaReal && soloLectura.estado?.owner === false && soloLectura.estado.orphan === false
+        const ok = segunda.owner === true && ficheroConLaSegunda && !enLaCarpetaReal && soloLectura.estado?.owner === false
           && soloLectura.aviso?.includes(ui('prompt.lock.openElsewhere', { profile: second.profileName })) === true && soloLectura.tomar === 0
           && soloLectura.editable === 'false' && soloLectura.envio.startsWith(uiPrefix('prompt.lock.openElsewhere'))
-          && duena.estado?.owner === true && duena.editable === 'true' && liberado;
+          && duena.estado?.owner === true && duena.editable === 'true' && duena.aviso?.startsWith(ui('prompt.lock.reclaimed')) === true
+          && duena.soloLectura === 0 && duena.tomar === 0 && liberado;
         return { ok, detail: JSON.stringify({ segunda, ficheroConLaSegunda, enLaCarpetaReal, soloLectura, duena, liberado }) };
       } finally {
         killTree(second.child);
@@ -2682,7 +2687,7 @@ const CHECKS = [
         const file = path.join(profile, 'workspace-state.json');
         const texto = await waitForFile(file, (t) => JSON.parse(t).tabs?.find((x) => x.id === tabId)?.colorIndex === 3);
         const guardada = texto === null ? null : (JSON.parse(texto).tabs.find((x) => x.id === tabId)?.sessionId ?? null);
-        // Lo que hace un cierre normal; matar el proceso deja el lock con el pid muerto (solo lectura al reabrir).
+        // Lo que hace un cierre normal; matar el proceso deja el lock con el pid muerto.
         await instance.page.evaluate((p) => window.mage.releaseConversationLock(p), { provider: 'codex', accountDir: fx.codexHome, nativeId: CODEX_FIXTURE_ID, tabId });
         await stopRestartInstance(instance);
         instance = await startRestartInstance(profile, rendererUrl);

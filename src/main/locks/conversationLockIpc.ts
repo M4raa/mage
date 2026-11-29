@@ -41,6 +41,5 @@ export function registerConversationLockIpc(ipc: LockIpcRegistrar, locks: () => 
       return act(ref, tabHolder(event.sender.id, tabId));
     });
   handle(IpcChannel.ConversationLockAcquire, (ref, holder) => locks().acquire(ref, holder));
-  handle(IpcChannel.ConversationLockTakeOver, (ref, holder) => locks().takeOver(ref, holder));
   handle(IpcChannel.ConversationLockRelease, (ref, holder) => locks().release(ref, holder));
 }
