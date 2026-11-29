@@ -24,7 +24,10 @@ const HOST_WAIT_MS = 30_000;
 const POLL_MS = 250;
 const EXIT_TIMEOUT_MS = 15_000;
 const PROFILE_PREFIX = 'mage-m-mcp-';
-const EXPECTED_TOOLS = ['mage_ask_creator', 'mage_cancel', 'mage_create_session', 'mage_get_status', 'mage_list_sessions', 'mage_read_result', 'mage_send'];
+const EXPECTED_TOOLS = [
+  'mage_ask_creator', 'mage_cancel', 'mage_close_session', 'mage_create_session', 'mage_get_status', 'mage_get_usage',
+  'mage_list_sessions', 'mage_read_result', 'mage_send', 'mage_set_resume_on_reset',
+];
 const FAKE_CALLER = 'ab'.repeat(32);
 const NO_HOST_TEXT_ES = 'Mage no está abierto: `mage mcp` solo funciona desde una sesión de Mage.';
 const NO_HOST_TEXT_EN = 'Mage is not open: `mage mcp` only works from a Mage session.';
