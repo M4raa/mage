@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import type { ProviderProbeResult } from '@shared/ipc';
 import type { CustomProvider } from '@shared/providers';
 import { formatToolAccessRules, parseToolAccessText } from '@shared/toolAccess';
-import { AGY_PROVIDER_ID, CODEX_PROVIDER_ID, PROVIDER_TEMPLATES, isAutoApprovedProvider } from '@shared/providers';
+import { AGY_PROVIDER_ID, CODEX_PROVIDER_ID, PROVIDER_TEMPLATES } from '@shared/providers';
 import { ProviderLogo } from '../ProviderLogo';
 import { AgyProfileLinks } from './AgyProfileLinks';
 import { useWorkbenchStore } from '../../workbenchStore';
@@ -316,9 +316,6 @@ function ProviderCard({
         )}
       </div>
 
-      {isAutoApprovedProvider(entry.id) && (
-        <div className="text-[10.5px] leading-[1.45] text-mg-warn">{t('prompt.providers.noPermissionControl')}</div>
-      )}
       {entry.id === AGY_PROVIDER_ID && <AgyProfileLinks />}
 
       <ModelsLine count={models.length} probe={probe} />

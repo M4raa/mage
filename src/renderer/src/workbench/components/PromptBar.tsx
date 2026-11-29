@@ -2,7 +2,7 @@ import { useLocalPopover } from '../localPopovers';
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { readOnlyLockMessage } from '@shared/conversationLock';
 import { isPermissionMode } from '@shared/ipc';
-import { AGY_EFFORT_LEVELS, AGY_PROVIDER_ID, agyModelFixesEffort, CODEX_PROVIDER_ID, isAutoApprovedProvider, isUnverifiedProvider, runsOnMageRuntime } from '@shared/providers';
+import { AGY_EFFORT_LEVELS, AGY_PROVIDER_ID, agyModelFixesEffort, CODEX_PROVIDER_ID, isUnverifiedProvider, runsOnMageRuntime } from '@shared/providers';
 import { useWorkbenchStore, type SendOptions } from '../workbenchStore';
 import { pinnedAccountMissing } from '../adoptSession';
 import { displayModelId, modelOptionsForProvider } from '../models';
@@ -254,10 +254,8 @@ export function PromptBar({ fileDropRef }: PromptBarProps = {}): React.JSX.Eleme
   const isClaude = activeTab?.provider === 'claude';
   // «Continuar al restablecerse» solo en Claude por suscripcion (con las de API no hay ventana de 5 h).
   const canResumeOnReset = offersResumeOnReset(activeTab, accounts);
-  // Proveedor sin puente de permisos (E3, `agy`): auto-aprueba las tools y la UI tiene que decirlo.
-  const autoApproved = activeTab !== undefined && isAutoApprovedProvider(activeTab.provider);
   const isCodex = activeTab?.provider === CODEX_PROVIDER_ID;
-  // agy: modelo, esfuerzo y modo son flags de arranque; Mage relanza el CLI (misma conversacion) en el siguiente mensaje.
+  // agy: modelo, esfuerzo y modo se cambian en caliente por ACP, y sus permisos pasan por los dialogos de Mage.
   const isAgy = activeTab?.provider === AGY_PROVIDER_ID;
   // Runtime propio de Mage (P-032): los cinco modos de Mage, sin CLI que sondear.
   const isRuntime = activeTab !== undefined && runsOnMageRuntime(activeTab.provider);
@@ -863,21 +861,6 @@ export function PromptBar({ fileDropRef }: PromptBarProps = {}): React.JSX.Eleme
       {/* Debajo de la caja: a la izquierda, de qué va la conversación (proveedor · cuenta, carpeta, rama, privacidad,
           creadora, PR); a la derecha, con qué se le habla (modelo, esfuerzo y modo de permiso). */}
       <ChatInfoBar>
-          {autoApproved && (
-            // Aviso PERMANENTE de "sin control de permisos" (E3). Ocupa el sitio del chip de modo de
-            // permiso, que para este proveedor no existe y no puede fingir que si: su CLI no tiene puente
-            // de permisos, asi que la pestana auto-aprueba. No es solo un color: lleva el glifo y el texto
-            // "Sin permisos" visibles, el detalle completo en el tooltip y en el aria-label, y `role=status`
-            // para que un lector de pantalla lo anuncie al abrir la pestana.
-            <span
-              role="status"
-              data-tip={t('prompt.providers.noPermissionControl')}
-              aria-label={t('prompt.providers.noPermissionControl')}
-              className="shrink-0 cursor-help self-center rounded-full border border-mg-warn-border bg-mg-warn-bg px-[8px] py-[2px] text-[10.5px] font-semibold text-mg-warn-text"
-            >
-              <Icon name="warning" size={12} /> {t('prompt.permission.none')}
-            </span>
-          )}
           {activeTab !== undefined && isUnverifiedProvider(activeTab.provider) && (
             // Codex corre sobre su app-server desde el esquema, sin un turno real probado (respuesta 30).
             <span

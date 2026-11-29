@@ -13,8 +13,7 @@ import { AgyCommandsDialog } from './AgyCommandsDialog';
 import { RewindDialog } from './RewindDialog';
 import { canOfferRewind } from '../rewindActions';
 import type { RewindAction } from '@shared/ipc';
-import { isValidAgyRule, parseAgyMcpRule } from '@shared/agyRules';
-import { AGY_PROVIDER_ID, isAutoApprovedProvider } from '@shared/providers';
+import { AGY_PROVIDER_ID } from '@shared/providers';
 import { useWorkbenchStore } from '../workbenchStore';
 import { SPARKLE_WAIST_RATIO } from '../brandMark';
 import { useThinkingStore } from '../thinkingStore';
@@ -478,12 +477,7 @@ function ConversationLoadState({ text, loading = false }: { readonly text: strin
 // opacidad. Reemplaza el texto plano "Sin mensajes todavia en este chat.".
 function EmptyConversation(): React.JSX.Element {
   const activeTabId = usePaneTabId();
-  // Proveedor sin puente de permisos (E3, `agy`): en su pestana la pista "Shift+Tab modo" no aplica
-  // (no hay modo de permiso que ciclar) y lo que hay que decir es que edita sin preguntar.
-  const autoApproved = useWorkbenchStore((s) => {
-    const provider = s.tabs.find((t) => t.id === activeTabId)?.provider;
-    return provider !== undefined && isAutoApprovedProvider(provider);
-  });
+  const isAgy = useWorkbenchStore((s) => s.tabs.find((t) => t.id === activeTabId)?.provider === AGY_PROVIDER_ID);
   const t = useT();
   return (
     <div className={EMPTY_STATE_CLASS}>
@@ -491,44 +485,37 @@ function EmptyConversation(): React.JSX.Element {
       <div className="flex flex-col items-center gap-[12px]">
         <div className="text-[13px] font-medium text-mg-text">{t('chat.empty.title')}</div>
         <WorkingFolder />
-        {autoApproved ? (
-          <AgyStartNotice />
-        ) : (
-          <div className="flex items-center gap-[7px] text-[10.5px] text-mg-muted">
-            <Kbd>/</Kbd>
-            <span>{t('chat.empty.hintCommands')}</span>
-            <span className="opacity-50">·</span>
-            <Kbd>Shift+Tab</Kbd>
-            <span>{t('chat.empty.hintMode')}</span>
-          </div>
-        )}
+        <div className="flex items-center gap-[7px] text-[10.5px] text-mg-muted">
+          <Kbd>/</Kbd>
+          <span>{t('chat.empty.hintCommands')}</span>
+          <span className="opacity-50">·</span>
+          <Kbd>Shift+Tab</Kbd>
+          <span>{t('chat.empty.hintMode')}</span>
+        </div>
+        {isAgy && <AgyCommandsEntry />}
       </div>
     </div>
   );
 }
 
-// Aviso de agy al empezar la conversacion, con la entrada a sus comandos permitidos (grupo E, fase 2):
-// es AQUI donde se conceden, porque agy lee sus reglas al lanzar.
-function AgyStartNotice(): React.JSX.Element {
+// Entrada de agy a sus comandos permitidos (grupo E, fase 2): las reglas del usuario se conceden AQUI y se escriben en
+// el perfil, que agy lee al lanzar. Lo que no cubren esas reglas lo pregunta Mage con sus dialogos de permiso.
+function AgyCommandsEntry(): React.JSX.Element {
   const [open, setOpen] = useState(false);
   const count = useWorkbenchStore((s) => s.settings.agyCommandRules.allow.length);
   const t = useT();
   return (
-    <div className="flex max-w-[420px] flex-col items-start gap-[6px] rounded-[7px] border border-mg-warn-border bg-mg-warn-bg p-[7px_10px] text-left text-[10.5px] text-mg-warn-text">
-      <div role="status" className="flex items-start gap-[8px]">
-        <Icon name="warning" />
-        <span>{t('prompt.providers.noPermissionControl')}</span>
-      </div>
+    <>
       <button
         onClick={() => setOpen(true)}
         data-agy-commands-open="true"
-        className="ml-[22px] rounded-[6px] border border-mg-warn-border px-[8px] py-[2px] text-[10.5px] font-semibold hover:bg-mg-hover"
+        className="rounded-[6px] border border-mg-border-emph px-[8px] py-[2px] text-[10.5px] text-mg-body2 hover:bg-mg-hover"
       >
         {t('chat.agyNotice.allowedCommands', { count })}
       </button>
       {/* Al body: el estado vacio puede ir dentro de un panel con transform, que romperia el `fixed`. */}
       {createPortal(<AnimatePresence>{open && <AgyCommandsDialog key="agy-commands" onClose={() => setOpen(false)} />}</AnimatePresence>, document.body)}
-    </div>
+    </>
   );
 }
 
@@ -929,8 +916,8 @@ function CommandOutputBlock({ block }: { readonly block: Extract<Block, { kind: 
   );
 }
 
-// Tarjeta de error (Q-U3): la causa tal cual la dio el motor, `×N` si el mismo fallo llego N veces seguidas,
-// como mucho UNA accion propia (la de agy, si el error la tiene) y «Ver en Logs».
+// Tarjeta de error (Q-U3): la causa tal cual la dio el motor, `×N` si el mismo fallo llego N veces seguidas
+// y «Ver en Logs».
 function ErrorBlock({ block, repeat }: { readonly block: Extract<Block, { kind: 'error' }>; readonly repeat: number }): React.JSX.Element {
   const t = useT();
   const revealPanel = usePanelLayoutStore((s) => s.revealPanelById);
@@ -946,7 +933,6 @@ function ErrorBlock({ block, repeat }: { readonly block: Extract<Block, { kind: 
       </div>
       <div>{block.message}</div>
       <div className="mt-[6px] flex flex-wrap items-center gap-[10px]">
-        {block.deniedCommand !== undefined && <AllowDeniedCommand command={block.deniedCommand} />}
         <button
           onClick={() => revealPanel('logs')}
           data-error-open-logs="true"
@@ -956,32 +942,6 @@ function ErrorBlock({ block, repeat }: { readonly block: Extract<Block, { kind: 
         </button>
       </div>
     </div>
-  );
-}
-
-// Comando (o herramienta MCP, fase 3: `mcp(<srv>/<tool>)`) que agy denego: permitirlo vale para la
-// conversacion siguiente (agy lee sus reglas al lanzar).
-function AllowDeniedCommand({ command }: { readonly command: string }): React.JSX.Element | null {
-  const allowed = useWorkbenchStore((s) => s.settings.agyCommandRules.allow.includes(command));
-  const setVerdict = useWorkbenchStore((s) => s.setAgyCommandVerdict);
-  const t = useT();
-  if (!isValidAgyRule(command)) return null;
-  const isTool = parseAgyMcpRule(command) !== null;
-  if (allowed) {
-    return (
-      <div data-agy-command-allowed="true" className="text-[11px] text-mg-sec">
-        {t('chat.agyDenied.allowed')}
-      </div>
-    );
-  }
-  return (
-    <button
-      onClick={() => setVerdict(command, 'allow')}
-      data-agy-allow-command="true"
-      className="block rounded-[6px] border border-mg-danger-border px-[8px] py-[2px] text-[11px] font-semibold hover:bg-mg-hover"
-    >
-      {isTool ? t('chat.agyDenied.allowTool') : t('chat.agyDenied.allowCommand')}
-    </button>
   );
 }
 

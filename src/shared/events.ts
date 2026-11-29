@@ -347,9 +347,7 @@ export type MageEvent =
   // boton que abre el login (`openMcpLogin(loginId)`). Mage no abre el navegador por su cuenta.
   | { readonly kind: 'mcp_login_required'; readonly server: string; readonly loginId: string }
   | { readonly kind: 'result'; readonly result: ResultInfo }
-  // `deniedCommand`: la linea EXACTA de un comando que agy denego (grupo E, fase 2), para ofrecer permitirlo
-  // en la conversacion siguiente. Solo cuando el CLI la dice.
-  | { readonly kind: 'error'; readonly localized: LocalizedText; readonly deniedCommand?: string }
+  | { readonly kind: 'error'; readonly localized: LocalizedText }
   // Cola de Mage (F2.2): los emite la coordinación de main, no un proveedor. `queue_changed` lleva la cola
   // ENTERA tras cada cambio; `queued_message_sent`, el primero que acaba de salir como turno propio; y
   // `queued_message_failed`, el que no se pudo enviar (vuelve al usuario).

@@ -6,7 +6,6 @@ import {
   BUILT_IN_PROVIDERS,
   CODEX_PROVIDER_ID,
   CUSTOM_PROVIDER_ID_PREFIX,
-  isAutoApprovedProvider,
   writesClaudeTranscript,
 } from '@shared/providers';
 import {
@@ -103,7 +102,7 @@ describe('modelOptionsForProvider', () => {
 describe('providerOptions', () => {
   // Desde la 0.1.2 todos los de serie tienen adapter (Codex sobre `codex app-server`, sin verificar).
   it('providerOptions_agy_pintaLaEtiquetaEnCastellano', () => {
-    expect(providerOptions([]).find((p) => p.id === AGY_PROVIDER_ID)?.label).toBe('Antigravity · el CLI de Google (agy) · sin permisos');
+    expect(providerOptions([]).find((p) => p.id === AGY_PROVIDER_ID)?.label).toBe('Antigravity · el CLI de Google (agy)');
   });
 
   it('providerOptions_sinProveedoresDelUsuario_devuelveLosDeSerie', () => {
@@ -318,14 +317,6 @@ describe('catalogo de proveedores de serie', () => {
   // P-032 R6: de serie solo quedan los tres CLI; `openai`/`gemini` se retiraron con el gateway.
   it('deSerie_soloLosTresCli', () => {
     expect(BUILT_IN_PROVIDERS.map((provider) => provider.id)).toEqual(['claude', AGY_PROVIDER_ID, CODEX_PROVIDER_ID]);
-  });
-
-  // El aviso de "sin permisos" que pinta la UI se apoya en esta lista: si `agy` desapareciera de ella,
-  // sus pestanas dejarian de avisar de que auto-aprueban y esa es la peor regresion posible aqui.
-  it('isAutoApprovedProvider_agy_true', () => {
-    expect(isAutoApprovedProvider(AGY_PROVIDER_ID)).toBe(true);
-    expect(isAutoApprovedProvider('claude')).toBe(false);
-    expect(isAutoApprovedProvider('custom:ollama')).toBe(false);
   });
 
   // El runtime propio escribe la suya en el mismo formato (P-032 R4); agy y codex no. Si esto se

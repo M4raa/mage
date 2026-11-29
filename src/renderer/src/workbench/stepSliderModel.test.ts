@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { PERMISSION_MODES } from '@shared/ipc';
 import {
   CODEX_DEFAULT_PROFILE,
+  defaultModeOf,
   effectiveCodexMode,
   hasPermissionModes,
   permissionCycleForProvider,
@@ -184,9 +185,18 @@ describe('modos por proveedor', () => {
     expect(permissionCycleForProvider('custom:lm', ['default', 'plan'])).toEqual(PERMISSION_MODES);
   });
 
-  it('permissionCycleForProvider_claudeSigueAlCliYAgyNada', () => {
+  it('permissionCycleForProvider_claudeSigueAlCli', () => {
     expect(permissionCycleForProvider('claude', ['default', 'plan'])).toEqual(['default', 'plan']);
-    expect(permissionCycleForProvider('agy', null)).toEqual([]);
+  });
+
+  it('permissionCycleForProvider_agy_cyclesFourModes', () => {
+    expect(permissionCycleForProvider('agy', null)).toEqual(['plan', 'default', 'acceptEdits', 'auto']);
+    expect(permissionCycleForProvider('agy', ['default'])).toEqual(['plan', 'default', 'acceptEdits', 'auto']);
+  });
+
+  it('defaultModeOf_agy_isDefault', () => {
+    expect(defaultModeOf('agy')).toBe('default');
+    expect(defaultModeOf('claude')).toBe('default');
   });
 });
 

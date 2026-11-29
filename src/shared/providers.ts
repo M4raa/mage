@@ -77,21 +77,9 @@ export function isUnverifiedProvider(providerId: string): boolean {
   return UNVERIFIED_PROVIDER_IDS.includes(providerId);
 }
 
-// Proveedores cuyo CLI NO tiene puente de permisos y por tanto AUTO-APRUEBAN toda tool.
-//   - `agy` 1.2.14: no existe `--permission-prompt-tool`, y `control_request`/`control_response` por
-//     stdin estan reservados («not supported yet»). Con `--add-dir` las escrituras se aplican sin
-//     preguntar (en sus tres modos, medido) y los comandos se DENIEGAN en silencio salvo regla en su
-//     configuracion.
-// Eso rompe la decision nº 2 del proyecto (dialogos de permiso propios) solo para este proveedor, asi
-// que la UI tiene la obligacion de decirlo donde no se pueda pasar por alto.
-export const AUTO_APPROVED_PROVIDER_IDS: readonly string[] = [AGY_PROVIDER_ID];
-
 // Auto en el runtime propio (D1 de P-033, M5): una lista blanca, no el sandbox de Codex. Lo dicen el
 // aviso al entrar en el modo (main) y la nota del deslizador (renderer): clave
 // `prompt.providers.runtimeAutoModeNote`.
-
-// El texto del aviso de agy es la clave `prompt.providers.noPermissionControl` (una sola, para que si
-// cambia, cambie en todos los sitios a la vez).
 
 // Niveles de esfuerzo de `agy` por ACP: los valores de su opcion `thought_level`, medidos en 1.5.19 (`xhigh` solo lo
 // ofrece Hydrogen; Flash, low|medium|high). Un solo sitio: lo usan su adapter (main) y los selectores (renderer).
@@ -118,12 +106,6 @@ export function runsOnMageRuntime(providerId: string): boolean {
 // Codex (escribir y ejecutar dentro del workspace sin preguntar; preguntar fuera y para red).
 export const RUNTIME_PERMISSION_MODES = ['default', 'acceptEdits', 'plan', 'auto', 'bypassPermissions'] as const;
 export type RuntimePermissionMode = (typeof RUNTIME_PERMISSION_MODES)[number];
-
-// ¿Las sesiones de este proveedor auto-aprueban las tools? Lo consultan la barra de prompt, el estado
-// vacio de la conversacion y el dialogo de nueva pestana.
-export function isAutoApprovedProvider(providerId: string): boolean {
-  return AUTO_APPROVED_PROVIDER_IDS.includes(providerId);
-}
 
 // ¿Deja este proveedor una transcripcion en el formato del CLI de Claude Code, que Mage sabe releer?
 // La escribe ese CLI (`claude`) y, en el mismo formato, el runtime propio (los del usuario, P-032 R4,

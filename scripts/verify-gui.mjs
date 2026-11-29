@@ -164,15 +164,13 @@ const OLLAMA_TEMPLATE = {
   models: 'llama3, mistral, qwen2.5-coder',
   modelCount: 3,
 };
-// Primeras palabras de NO_PERMISSION_CONTROL_WARNING y del aviso de `agy` sin instalar (E3).
-const NO_PERMISSION_HEAD = ui('prompt.providers.noPermissionControl').split(':')[0];
+// Primeras palabras del aviso de `agy` sin instalar (E3).
 const AGY_MISSING_HEAD = ui('dialogs.newTab.agyMissingEmphasis');
 const AGY_PROVIDER_ID = 'agy';
-const AGY_PERMISSION_CHIP = ui('prompt.permission.none');
+// Pasos del selector de modo de agy por ACP: plan, preguntar, aceptar ediciones y auto.
+const AGY_MODE_STEPS = 4;
 // Grupo E, fase 2: comando y carpeta de prueba (nunca se lanza agy con ellos).
 const AGY_VG_COMMAND = 'vg-comando --exacto > vg.txt';
-const AGY_VG_DENIED = 'vg-denegado > vg.txt';
-const AGY_VG_DENIED_MCP = 'mcp(vg-agy-suyo/vg_tool)';
 const AGY_VG_LINK = '.vg-carpeta';
 // Vallas de codigo para medir el resaltado (F4): `ts` esta en HIGHLIGHT_LANGS (debe tokenizar) y `rust`
 // no lo esta (debe caer a texto plano, que NO es lo mismo que quedarse en blanco).
@@ -2087,6 +2085,28 @@ const CHECKS = [
     },
   },
   {
+    // agy por ACP: una pestaña de agy pide permiso con la tarjeta de Mage (Permitir y Esta sesión, sin Siempre: ACP solo
+    // ofrece «esta vez») y al permitir el turno acaba con la salida del comando. Otra instancia con perfil propio y SOLO
+    // el servidor ACP falso (MAGE_AGY_BIN, que solo vale sin empaquetar): sin CLI real y sin turnos reales. El turno
+    // `[perm]` sale por la acción de enviar del store, sin Enter en el prompt.
+    name: 'agy ACP: tarjeta de permiso del servidor falso con Permitir y Esta sesión, sin Siempre',
+    async run(page, { runDir }) {
+      if (!fs.existsSync(path.join(repoRoot, 'out', 'main', 'index.js'))) return { ok: false, detail: 'falta out/main: la otra instancia arranca del main construido' };
+      const rendererUrl = page.url().split('#')[0];
+      const { profile } = seedRestartProfile();
+      const agyHome = seedAgyAcpAccount(profile);
+      let instance = null;
+      try {
+        instance = await startRestartInstance(profile, rendererUrl, { MAGE_AGY_BIN: path.join(repoRoot, 'scripts', 'fake-agy-acp-server.mjs') });
+        const medido = await measureAgyAcpPermission(instance, { agyHome, runDir });
+        return { ok: agyAcpPermissionPassed(medido), detail: JSON.stringify(medido) };
+      } finally {
+        if (instance !== null) await stopRestartInstance(instance);
+        fs.rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 });
+      }
+    },
+  },
+  {
     // Migración REAL (IPC, ficheros y SQLite reales de la carpeta aislada): una conversación de agy pasa a una cuenta de
     // Codex como la MISMA conversación (su rollout nativo, con los mismos mensajes) y desaparece de agy. No se lanza
     // ningún CLI: agy se retira borrando su base, y Codex solo se escribe.
@@ -3603,40 +3623,38 @@ const CHECKS = [
     },
   },
   {
-    name: 'E3: elegir `agy` en Nueva conversacion muestra el aviso de sin permisos',
+    name: 'E3: elegir `agy` en Nueva conversacion no avisa de sin permisos y ofrece su primer modelo',
     async run(page) {
       await seedAgyAccount(page);
       return withNewTabDialog(page, async () => {
-        // Solo el aviso de permisos: el de «Añade una cuenta» (sin cuenta de agy) es otro `role=status`.
-        const warning = page.locator(`${NEW_TAB_DIALOG} [role="status"]`).filter({ hasText: NO_PERMISSION_HEAD });
-        const withClaude = await warning.count();
         const provider = newTabSelect(page, NEW_TAB_FIELD.provider);
         const targets = await provider.count();
         if (targets !== 1) return { ok: false, detail: `selectores de proveedor=${targets} (se esperaba 1: no se toca)` };
         await provider.selectOption(AGY_PROVIDER_ID);
         await page.waitForTimeout(CONFIG.settleMs);
-        const withAgy = await warning.count();
-        const text = withAgy === 0 ? '' : (await warning.first().innerText()).trim();
+        // El unico aviso que le queda a agy es el de «sin CLI instalado»; cualquier otro `role=status` del dialogo sobra.
+        const notices = await page.locator(`${NEW_TAB_DIALOG} [role="status"]`).allInnerTexts();
+        const unexpected = notices.filter((text) => !text.includes(AGY_MISSING_HEAD));
         const model = await newTabSelect(page, NEW_TAB_FIELD.model).inputValue();
         const modelOptions = await selectOptionsOf(page, NEW_TAB_FIELD.model);
         // El modelo por defecto de un proveedor sin preferencia fijada es el PRIMERO de su catalogo.
         const firstModel = modelOptions?.[0]?.split('|')[0] ?? null;
-        const ok = withClaude === 0 && withAgy === 1 && text.includes(NO_PERMISSION_HEAD) && model === firstModel;
+        const ok = unexpected.length === 0 && model === firstModel;
         return {
           ok,
-          detail: `avisos con claude=${withClaude} con agy=${withAgy} modelo=${JSON.stringify(model)} primer modelo de agy=${JSON.stringify(firstModel)} aviso=${JSON.stringify(text)}`,
+          detail: `avisos de agy=${JSON.stringify(notices)} sobrantes=${unexpected.length} modelo=${JSON.stringify(model)} primer modelo de agy=${JSON.stringify(firstModel)}`,
         };
       });
     },
   },
   {
-    // La mas delicada del lote. Con `agy` instalado se abre su pestaña y se mide lo que la UI DEBE tener
-    // (el chip permanente "⚠ Sin permisos", el recuadro del estado vacio y, desde la 0.1.2, los selectores de
-    // modelo, esfuerzo y modo: son flags de arranque de agy y Mage relanza el CLI en el siguiente mensaje).
-    // El modo solo ofrece `accept-edits` y `plan` (dos pasos): no finge un modo manual que su CLI no tiene.
+    // La mas delicada del lote. Con `agy` instalado se abre su pestaña y se mide lo que la UI DEBE tener: los
+    // selectores de modelo, esfuerzo y modo (se cambian en caliente por ACP) y NINGUN aviso de «sin permisos»,
+    // porque sus permisos pasan por los dialogos de Mage. El modo ofrece cuatro pasos (plan, preguntar, aceptar
+    // ediciones y auto) y arranca en el que pregunta.
     // Si `agy` NO estuviera instalado, el contrato es otro y se mide ese: boton de crear DESHABILITADO y
     // el motivo a la vista.
-    name: 'E3: la pestaña de `agy` lleva el chip "Sin permisos" y los selectores de modelo, esfuerzo y modo',
+    name: 'E3: la pestaña de `agy` no avisa de «sin permisos» y lleva los selectores de modelo, esfuerzo y modo de 4 pasos',
     async run(page) {
       await seedAgyAccount(page);
       await page.locator(`button[aria-label="${cssAttr(ui('tabs.bar.newLabel'))}"]`).first().click({ button: 'right' });
@@ -3650,7 +3668,9 @@ const CHECKS = [
       }
       await provider.selectOption(AGY_PROVIDER_ID);
       await page.waitForTimeout(CONFIG.settleMs);
-      const warning = (await page.locator(`${NEW_TAB_DIALOG} [role="status"]`).last().innerText()).trim();
+      // Con agy instalado el dialogo no tiene ningun aviso (el de «sin permisos» ya no existe); solo queda el de «sin CLI».
+      const notices = page.locator(`${NEW_TAB_DIALOG} [role="status"]`);
+      const warning = (await notices.count()) === 0 ? '' : (await notices.last().innerText()).trim();
       const open = page.getByRole('button', { name: openTabButtonName() });
       const enabled = await open.isEnabled();
       if (warning.includes(AGY_MISSING_HEAD)) {
@@ -3667,52 +3687,40 @@ const CHECKS = [
       await page.locator(NEW_TAB_DIALOG).waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
       // Abre el menú del modelo para que su fila «Esfuerzo» (si la hay) esté en el DOM al medir.
       await page.locator('[data-model-menu]').first().click();
-      const measured = await page.evaluate((head) => {
-        // El chip de la PromptBar es el unico role=status con aria-label; el recuadro del estado vacio
-        // lleva el aviso como TEXTO. Distinguirlos importa: si se contaran juntos, tener solo uno de los
-        // dos pasaria en verde.
-        const chips = [...document.querySelectorAll('[role="status"][aria-label]')].filter((node) =>
-          (node.getAttribute('aria-label') ?? '').startsWith(head),
-        );
-        const boxes = [...document.querySelectorAll('[role="status"]')].filter((node) => (node.textContent ?? '').includes(head));
-        return {
-          chips: chips.length,
-          chipText: chips[0]?.textContent?.trim() ?? null,
-          emptyStateBoxes: boxes.length,
-          // Quien es cada uno: `[role=status]` ANIDADOS contarian dos veces el mismo aviso, y un conteo
-          // pelado no distingue "falta el recuadro" de "hay uno de mas".
-          boxOwners: boxes.map((node) => {
-            const inDialog = node.closest('[role="dialog"]') !== null;
-            const nested = boxes.some((other) => other !== node && other.contains(node));
-            return `${node.tagName.toLowerCase()}${inDialog ? ' en-dialogo' : ''}${nested ? ' anidado' : ''}`;
-          }),
-          permissionModeControls: document.querySelectorAll(`[aria-label^="${window.__mageDev.t('chat.permissions.mode.title').replace(/["\\]/g, '\\$&')}"]`).length,
-          // El esfuerzo es una fila del menú del modelo: se cuenta con el menú abierto (más abajo).
-          effortControls: document.querySelectorAll('[data-menu-effort]').length,
-          modelControls: document.querySelectorAll('[data-model-menu]').length,
-          modelo: (() => { const s = window.__mageDev.store.getState(); return s.tabs.find((t) => t.id === s.activeTabId)?.model ?? null; })(),
-        };
-      }, NO_PERMISSION_HEAD);
+      const measured = await page.evaluate(() => ({
+        // Sin el chip permanente «Sin permisos» (era el unico role=status con aria-label de la barra).
+        warningChips: document.querySelectorAll('[data-chat-info-bar] [role="status"][aria-label]').length,
+        // El estado vacio de agy conserva la entrada a sus comandos permitidos.
+        commandsEntries: document.querySelectorAll('[data-agy-commands-open="true"]').length,
+        initialMode: document.querySelector('[data-chat-info-bar] [data-permission-mode]')?.getAttribute('data-permission-mode') ?? null,
+        permissionModeControls: document.querySelectorAll(`[aria-label^="${window.__mageDev.t('chat.permissions.mode.title').replace(/["\\]/g, '\\$&')}"]`).length,
+        // El esfuerzo es una fila del menú del modelo: se cuenta con el menú abierto (más abajo).
+        effortControls: document.querySelectorAll('[data-menu-effort]').length,
+        modelControls: document.querySelectorAll('[data-model-menu]').length,
+        modelo: (() => { const s = window.__mageDev.store.getState(); return s.tabs.find((t) => t.id === s.activeTabId)?.model ?? null; })(),
+      }));
       await page.keyboard.press('Escape');
       await page.locator('[data-model-menu][aria-expanded="true"]').waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+      const modeSteps = await openPermissionSteps(page);
       // Un modelo de agy con sufijo de esfuerzo lo fija y oculta el control (I2, `agyModelFixesEffort`).
       const esfuerzoFijado = typeof measured.modelo === 'string' && AGY_EFFORT_LEVELS_FUENTE.some((nivel) => measured.modelo.endsWith(`-${nivel}`));
       const esfuerzoEsperado = esfuerzoFijado ? 0 : 1;
       const ok =
-        measured.chips === 1 &&
-        measured.chipText === AGY_PERMISSION_CHIP &&
-        measured.emptyStateBoxes === 1 &&
+        measured.warningChips === 0 &&
+        measured.commandsEntries === 1 &&
+        measured.initialMode === 'default' &&
         measured.permissionModeControls === 1 &&
+        modeSteps === AGY_MODE_STEPS &&
         measured.effortControls === esfuerzoEsperado &&
         measured.modelControls === 1;
-      return { ok, detail: `agy instalado; pestaña abierta: ${JSON.stringify({ ...measured, esfuerzoEsperado })}` };
+      return { ok, detail: `agy instalado; pestaña abierta: ${JSON.stringify({ ...measured, modeSteps, esfuerzoEsperado })}` };
     },
   },
   {
     // Grupo E, fase 2: los comandos de agy se conceden al EMPEZAR la conversacion (el estado vacio de su
-    // pestaña) por linea exacta, sin regex, y el aviso de comando denegado ofrece permitirlo para la
-    // siguiente. Autosuficiente: pestaña temporal marcada como agy en el store (no se lanza nada).
-    name: 'E fase 2: comandos de agy al empezar la conversación y «permitir» desde el aviso de denegado',
+    // pestaña) por linea exacta, sin regex. Autosuficiente: pestaña temporal marcada como agy en el store
+    // (no se lanza nada).
+    name: 'E fase 2: comandos de agy al empezar la conversación',
     async run(page, { userDataDir }) {
       const previo = await page.evaluate(() => (({ tabs, activeTabId, splitLayout, blocksByChat }) => ({ tabs, activeTabId, splitLayout, blocksByChat }))(window.__mageDev.store.getState()));
       const ajustes = path.join(userDataDir, 'app-settings.json');
@@ -3746,24 +3754,19 @@ const CHECKS = [
         medido.quitado = (await waitForFile(ajustes, (t) => !reglas(t).deny.includes(AGY_VG_COMMAND))) !== null;
         await dialogo.getByRole('button', { name: ui('settings.agyCommands.done'), exact: true }).click();
         await dialogo.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
-        await hydrateBlocks(page, [{ kind: 'error', id: 'vg-denied', message: `agy denegó el comando «${AGY_VG_DENIED}»`, deniedCommand: AGY_VG_DENIED }]);
-        await page.locator('[data-agy-allow-command="true"]').click();
-        await page.locator('[data-agy-command-allowed="true"]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-        medido.desdeElAviso = (await waitForFile(ajustes, (t) => reglas(t).allow.includes(AGY_VG_DENIED))) !== null;
       } finally {
-        await page.evaluate((cmd) => window.__mageDev.store.getState().setAgyCommandVerdict(cmd, null), AGY_VG_DENIED);
         await page.evaluate((p) => window.__mageDev.store.setState(p), previo);
         await page.waitForTimeout(CONFIG.settleMs);
       }
-      const ok = medido.errorRegex === 1 && medido.permitido && medido.denegado && medido.quitado && medido.desdeElAviso;
+      const ok = medido.errorRegex === 1 && medido.permitido && medido.denegado && medido.quitado;
       return { ok, detail: JSON.stringify(medido) };
     },
   },
   {
     // Grupo E, fase 3: el mismo dialogo concede herramientas MCP (`mcp(<servidor>/<tool>)`, medido con
     // `agy-spike --mcp-rules`), eligiendo el servidor entre los que carga agy (su mcp_config.json, aqui el
-    // falso sembrado), con `*` para todas; y el aviso de una tool MCP denegada ofrece permitirla.
-    name: 'E fase 3: herramientas MCP de agy en el dialogo de comandos y «permitir» desde el aviso',
+    // falso sembrado), con `*` para todas.
+    name: 'E fase 3: herramientas MCP de agy en el dialogo de comandos',
     async run(page, { userDataDir }) {
       const previo = await page.evaluate(() => (({ tabs, activeTabId, splitLayout, blocksByChat }) => ({ tabs, activeTabId, splitLayout, blocksByChat }))(window.__mageDev.store.getState()));
       const ajustes = path.join(userDataDir, 'app-settings.json');
@@ -3798,17 +3801,8 @@ const CHECKS = [
         medido.quitada = (await waitForFile(ajustes, (t) => !reglas(t).deny.includes(todas))) !== null;
         await page.locator('[data-agy-commands-dialog="true"]').getByRole('button', { name: ui('settings.agyCommands.done'), exact: true }).click();
         await page.locator('[data-agy-commands-dialog="true"]').waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
-        await hydrateBlocks(page, [{ kind: 'error', id: 'vg-mcp-denied', message: `agy denegó la herramienta MCP «${SEEDED_AGY_SERVER}/vg_tool»`, deniedCommand: AGY_VG_DENIED_MCP }]);
-        const boton = page.locator('[data-agy-allow-command="true"]');
-        // El texto del botón llega tras hidratar el bloque: se espera a que no esté vacío antes de leerlo.
-        await boton.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-        await page.waitForFunction(() => (document.querySelector('[data-agy-allow-command="true"]')?.textContent ?? '').trim() !== '', null, { timeout: CONFIG.actionTimeoutMs });
-        medido.textoAviso = (await boton.innerText()).trim();
-        await boton.click();
-        await page.locator('[data-agy-command-allowed="true"]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-        medido.desdeElAviso = (await waitForFile(ajustes, (t) => reglas(t).allow.includes(AGY_VG_DENIED_MCP))) !== null;
       } finally {
-        await page.evaluate((reglasVg) => reglasVg.forEach((r) => window.__mageDev.store.getState().setAgyCommandVerdict(r, null)), [AGY_VG_DENIED_MCP, todas]);
+        await page.evaluate((regla) => window.__mageDev.store.getState().setAgyCommandVerdict(regla, null), todas);
         await page.evaluate((p) => window.__mageDev.store.setState(p), previo);
         await page.waitForTimeout(CONFIG.settleMs);
       }
@@ -3818,9 +3812,7 @@ const CHECKS = [
         medido.permitida &&
         medido.fila?.startsWith(ui('settings.agyCommands.mcp.allTools', { server: SEEDED_AGY_SERVER })) &&
         medido.denegada &&
-        medido.quitada &&
-        (medido.textoAviso ?? '').includes(ui('chat.agyDenied.allowTool')) &&
-        medido.desdeElAviso;
+        medido.quitada;
       return { ok: ok === true, detail: JSON.stringify(medido) };
     },
   },
@@ -14489,6 +14481,19 @@ async function permissionModeLabel(page) {
   return ((await chip.getAttribute('aria-label')) ?? '').replace(uiPrefix('prompt.permission.ariaLabel'), '').trim();
 }
 
+// Abre el selector de modo de permiso de la pestaña activa, cuenta sus pasos y lo cierra con Escape.
+async function openPermissionSteps(page) {
+  const chip = page.locator(`button[aria-label^="${cssAttr(uiPrefix('prompt.permission.ariaLabel'))}"]`).first();
+  await chip.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+  await chip.click();
+  const lista = page.locator('[role="listbox"]');
+  await lista.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+  const steps = await lista.locator('[role="option"]').count();
+  await page.keyboard.press('Escape');
+  await lista.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+  return steps;
+}
+
 // Nombres ("/mcp") de las sugerencias abiertas ahora mismo en el popover de comandos. Se lee el PRIMER
 // hijo, no el textContent: nombre y descripcion son dos spans hermanos sin espacio entre ellos, asi que
 // partir por espacios devolvia "/mcpServidores".
@@ -17179,6 +17184,87 @@ async function answerFromWindow(ctx, firstRequestId) {
 function hostTabPassed(m) {
   return m.adoptada && m.sinRobarFoco && m.reciboHost === 'accepted' && m.permiso1RetiradoEnVentana && m.segundaPeticionDistinta
     && m.permiso2ResueltoEnHost && m.tardiaRechazada && m.sesionViva && m.duplicados === 0;
+}
+
+// Pestaña de agy contra el servidor ACP falso: el turno `[perm]` pide permiso por la tarjeta y, al permitir, acaba.
+async function measureAgyAcpPermission(instance, { agyHome, runDir }) {
+  const { page } = instance;
+  await refreshAccountsUntil(page, agyHome);
+  const cwd = await page.evaluate(() => window.mage.getScratchDir());
+  await page.evaluate((folder) => window.__mageDev.store.getState().answerTrustRequest(folder, true), cwd);
+  const tabId = await page.evaluate(async ({ accountId, folder, model }) => {
+    await window.__mageDev.store.getState().newTab({ accountId, cwd: folder, model, provider: 'agy', title: 'VG agy ACP', privacy: 'shared' });
+    return window.__mageDev.store.getState().activeTabId;
+  }, { accountId: agyHome, folder: cwd, model: AGY_ACP_MODEL });
+  await page.evaluate((id) => window.__mageDev.store.getState().sendMessageToTab(id, '[perm]'), tabId);
+  const card = page.locator('[data-permission-card="pending"]').first();
+  await card.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs * 3 }).catch(async (cause) => {
+    throw new Error(`${cause.message.split('\n')[0]}; estado de la pestaña: ${JSON.stringify(await describeAgyTab(page, tabId))}`);
+  });
+  const botones = await card.evaluate(measureAgyPermissionButtons);
+  await page.screenshot({ path: path.join(runDir, 'agy-acp-permiso.png') });
+  await card.getByRole('button', { name: ui('chat.permission.allow'), exact: true }).click();
+  await page.waitForFunction((id) => window.__mageDev.store.getState().statusByChat[id] === 'idle', tabId, { timeout: CONFIG.actionTimeoutMs * 3 });
+  const turno = await page.evaluate((id) => {
+    const blocks = window.__mageDev.store.getState().blocksByChat[id] ?? [];
+    return { tarjetas: blocks.filter((b) => b.kind === 'permission').map((b) => b.state), errores: blocks.filter((b) => b.kind === 'error').length, salida: JSON.stringify(blocks).includes('mage-acp-ok') };
+  }, tabId);
+  await page.evaluate((id) => window.__mageDev.store.getState().closeTab(id), tabId);
+  return { ...botones, ...turno };
+}
+
+const AGY_ACP_MODEL = 'gemini-3.8-flash-low';
+
+// Registra en el perfil aislado una cuenta de agy por SUSCRIPCION con su fichero de login de relleno (solo se comprueba que
+// exista; el servidor falso no lo lee). Va antes de arrancar la instancia: main lee el registro al empezar.
+function seedAgyAcpAccount(profile) {
+  const home = path.join(profile, 'agy-acp-account');
+  const token = path.join(home, '.gemini', 'antigravity-cli', 'antigravity-oauth-token');
+  fs.mkdirSync(path.dirname(token), { recursive: true });
+  fs.writeFileSync(token, 'relleno-de-prueba');
+  const registryPath = path.join(profile, 'provider-accounts.json');
+  const registry = JSON.parse(fs.readFileSync(registryPath, 'utf8'));
+  registry.accounts.push({ providerId: 'agy', authKind: 'subscription', name: 'vg-acp', home });
+  fs.writeFileSync(registryPath, JSON.stringify(registry));
+  return home;
+}
+
+// Qué pasó en la pestaña si la tarjeta no salió: estado, sesión, permisos pendientes y bloques (tipo y texto de los errores).
+function describeAgyTab(page, tabId) {
+  return page.evaluate((id) => {
+    const s = window.__mageDev.store.getState();
+    const blocks = s.blocksByChat[id] ?? [];
+    return {
+      estado: s.statusByChat[id] ?? null, sesion: s.sessionIdByChat[id] ?? null, pendientes: (s.pendingByChat[id] ?? []).length,
+      bloques: blocks.map((b) => b.kind), errores: blocks.filter((b) => b.kind === 'error').map((b) => b.message),
+    };
+  }, tabId);
+}
+
+// Se ejecuta en la página, sobre la tarjeta: qué decisiones ofrece (por el nombre accesible de cada botón).
+function measureAgyPermissionButtons(card) {
+  const marker = '\u0001';
+  const t = window.__mageDev.t;
+  const labels = [...card.querySelectorAll('button')].map((button) => button.getAttribute('aria-label') ?? '');
+  // La plantilla lleva el marcador donde va la herramienta o la regla: se casan su principio Y su final (el principio de
+  // «Permitir {tool} en esta sesión» también lo tiene «Permitir siempre {rule} en esta cuenta»).
+  const offers = (template) => {
+    const [head, tail] = template.split(marker);
+    return labels.some((label) => label.startsWith(head) && label.endsWith(tail) && label.length > head.length + tail.length);
+  };
+  return {
+    permitir: labels.includes(t('chat.permission.allow')),
+    estaSesion: offers(t('i3.permission.allowSessionAria', { tool: marker })),
+    siempre: offers(t('i3.permission.allowAlwaysAria', { rule: marker })),
+    denegar: labels.includes(t('chat.permission.denyAria')),
+    comando: (card.textContent ?? '').includes('echo mage-acp-ok'),
+  };
+}
+
+// `ok` = la tarjeta ofrece Permitir, Esta sesión y Denegar, NO Siempre, y al permitir el turno acaba con la salida del falso.
+function agyAcpPermissionPassed(m) {
+  return m.permitir && m.estaSesion && !m.siempre && m.denegar && m.comando
+    && m.tarjetas.length === 1 && m.tarjetas[0] === 'allowed' && m.errores === 0 && m.salida;
 }
 
 // --- Grupo 0: el turno minimo de verdad -----------------------------------------------------------
