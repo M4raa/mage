@@ -1,4 +1,5 @@
 import type { MessageKey } from '@shared/i18n/messageKeys.generated';
+import type { McpTone } from '../../mcpView';
 import type { Account } from '../../types';
 import type { ProbeState } from './providerProbeStore';
 
@@ -89,9 +90,26 @@ export function initialSection(requested: string | null | undefined): SectionKey
   return SECTION_BY_KEY.get(requested)?.key ?? FIRST_SECTION;
 }
 
-// Contadores de problemas de la navegación (Cuentas, Proveedores y MCP). Los de Cuentas y Proveedores ya cuentan; el
-// de MCP sigue sin datos: la pieza que lo enciende sustituye el suyo.
-export const mcpProblems = (_rows: readonly unknown[]): number => 0;
+// Contadores de problemas de la navegación (Cuentas, Proveedores y MCP).
+
+// Lo que el contador de MCP necesita de cada fila de Servidores: su tono y si está apagada.
+export interface McpProblemView {
+  readonly tone: McpTone;
+  readonly disabled: boolean;
+}
+
+// Un servidor es un problema si está activo y falla (error) o pide algo (autenticar, o aún sin conectar). Es el
+// predicado del contador y del filtro «Con problemas» de la lista: no pueden discrepar.
+export function isMcpProblem(row: McpProblemView): boolean {
+  return !row.disabled && (row.tone === 'error' || row.tone === 'attention');
+}
+
+// Rojo si alguno falla; ámbar si solo piden autenticar. Sin problemas, ningún contador.
+export function mcpProblems(rows: readonly McpProblemView[]): NavBadgeView | null {
+  const problems = rows.filter(isMcpProblem);
+  if (problems.length === 0) return null;
+  return { count: problems.length, tone: problems.some((row) => row.tone === 'error') ? 'err' : 'warn' };
+}
 
 // Lo que el contador de Cuentas necesita de cada cuenta.
 export type AccountAttentionView = Pick<Account, 'loginStatus' | 'apiBilled'>;

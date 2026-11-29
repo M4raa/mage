@@ -1037,46 +1037,48 @@ const CHECKS = [
           filas,
           secretoEnDom: document.documentElement.outerHTML.includes(secreto) || valores.some((v) => v.includes(secreto)),
           editorDeHooks: botones.some((t) => /Añadir (regla|hook)/.test(t)),
+          dialogoDeEdicion: document.querySelector('[data-mcp-server-dialog]') !== null,
         };
       }, SEEDED_MCP_SECRET);
       const esperadas = [...SEEDED_MCP_SERVERS, SEEDED_MCP_ACCOUNT_SERVER, SEEDED_MCP_DESKTOP_SERVER];
       const faltan = esperadas.filter((nombre) => !medida.filas.includes(nombre));
-      const ok = faltan.length === 0 && !medida.secretoEnDom && !medida.editorDeHooks;
-      return { ok, detail: `filas=${JSON.stringify(medida.filas)} faltan=${JSON.stringify(faltan)} secretoEnDom=${medida.secretoEnDom} editorDeHooks=${medida.editorDeHooks}` };
+      const ok = faltan.length === 0 && !medida.secretoEnDom && !medida.editorDeHooks && !medida.dialogoDeEdicion;
+      return { ok, detail: `filas=${JSON.stringify(medida.filas)} faltan=${JSON.stringify(faltan)} secretoEnDom=${medida.secretoEnDom} editorDeHooks=${medida.editorDeHooks} dialogoDeEdicion=${medida.dialogoDeEdicion}` };
     },
   },
   {
-    // P-028 bug HTTP/SSE: el editor antiguo no podia guardar un remoto (exigia `command`). Se abre el
-    // HTTP sembrado, se comprueba que la cabecera sale ENMASCARADA, que Escape cierra solo el dialogo
-    // (Configuracion sigue abierta: es una capa dentro de otra) y que «Guardar» sin tocar nada deja en
-    // DISCO el remoto intacto: con su URL, sin `command` y con el valor de la cabecera conservado.
-    name: 'MCP y conectores: un comun HTTP se edita y se guarda sin comando y sin perder su cabecera',
+    // Bug HTTP/SSE: el editor antiguo no podia guardar un remoto (exigia `command`). Se abre el registro del HTTP
+    // sembrado (el detalle es el formulario: ya no hay dialogo de edicion), se comprueba que la cabecera sale
+    // ENMASCARADA, que Cancelar devuelve el formulario a lo guardado y que «Guardar» con la URL cambiada deja en DISCO el
+    // remoto con su URL nueva, sin `command` y con el valor de la cabecera conservado. Despues repone la URL.
+    name: 'MCP y conectores: un comun HTTP se edita en su detalle y se guarda sin comando y sin perder su cabecera',
     state: { settingsSection: ui('mcp.section.tabsAria') },
     async run(page, { userDataDir }) {
-      const dialogo = page.locator('[data-mcp-server-dialog]');
-      // P-038 V12: Editar vive en el «⋯» de la fila.
-      await page.getByRole('button', { name: ui('mcp.row.moreActions', { name: SEEDED_MCP_HTTP }), exact: true }).click();
-      await page.getByRole('menuitem', { name: ui('mcp.servers.editAria', { name: SEEDED_MCP_HTTP }), exact: true }).click();
-      await dialogo.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+      const fichero = path.join(userDataDir, 'shared-config', 'mcp-common.json');
+      const formulario = await openMcpRow(page, SEEDED_MCP_HTTP);
+      const urlCampo = formulario.getByRole('textbox', { name: ui('mcp.serverDialog.urlAria'), exact: true });
+      const urlOriginal = await urlCampo.inputValue();
       const enmascarado = await page.evaluate(
         (secreto) => !document.documentElement.outerHTML.includes(secreto) && [...document.querySelectorAll('input')].every((i) => !i.value.includes(secreto)),
         SEEDED_MCP_SECRET,
       );
-      await page.keyboard.press('Escape');
-      await dialogo.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
-      const configuracionAbierta = (await page.locator('[data-mcp-section]').count()) === 1;
-      // P-038 V12: Editar vive en el «⋯» de la fila.
-      await page.getByRole('button', { name: ui('mcp.row.moreActions', { name: SEEDED_MCP_HTTP }), exact: true }).click();
-      await page.getByRole('menuitem', { name: ui('mcp.servers.editAria', { name: SEEDED_MCP_HTTP }), exact: true }).click();
-      await dialogo.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-      await dialogo.getByRole('button', { name: ui('chat.files.save'), exact: true }).click();
-      await dialogo.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
-      const enDisco = JSON.parse(fs.readFileSync(path.join(userDataDir, 'shared-config', 'mcp-common.json'), 'utf-8')).mcpServers[SEEDED_MCP_HTTP];
+      await urlCampo.fill(`${urlOriginal}#vg`);
+      await formulario.getByRole('button', { name: ui('settings.records.cancel'), exact: true }).click();
+      const cancelado = (await urlCampo.inputValue()) === urlOriginal;
+      const sinDialogo = (await page.locator('[data-mcp-server-dialog]').count()) === 0;
+      const guardar = async (url) => {
+        await urlCampo.fill(url);
+        await formulario.getByRole('button', { name: ui('settings.records.save'), exact: true }).click();
+        return waitForFile(fichero, (texto) => (JSON.parse(texto).mcpServers[SEEDED_MCP_HTTP]?.url ?? '') === url);
+      };
+      const texto = await guardar(`${urlOriginal}#vg`);
+      const enDisco = JSON.parse(texto).mcpServers[SEEDED_MCP_HTTP];
       const remotoIntacto =
-        enDisco?.type === 'http' && typeof enDisco.url === 'string' && enDisco.command === undefined && enDisco.headers?.Authorization === SEEDED_MCP_SECRET;
-      const ok = enmascarado && configuracionAbierta && remotoIntacto;
+        enDisco?.type === 'http' && enDisco.url === `${urlOriginal}#vg` && enDisco.command === undefined && enDisco.headers?.Authorization === SEEDED_MCP_SECRET;
+      const repuesto = JSON.parse(await guardar(urlOriginal)).mcpServers[SEEDED_MCP_HTTP]?.url === urlOriginal;
+      const ok = enmascarado && cancelado && sinDialogo && remotoIntacto && repuesto;
       // Solo se mide la FORMA de lo guardado: el valor de la cabecera no sale al informe.
-      return { ok, detail: `enmascarado=${enmascarado} escapeSoloDialogo=${configuracionAbierta} remotoIntacto=${remotoIntacto} claves=${JSON.stringify(Object.keys(enDisco ?? {}))}` };
+      return { ok, detail: `enmascarado=${enmascarado} canceladoVuelveALoGuardado=${cancelado} sinDialogo=${sinDialogo} remotoIntacto=${remotoIntacto} urlRepuesta=${repuesto} claves=${JSON.stringify(Object.keys(enDisco ?? {}))}` };
     },
   },
   {
@@ -1105,7 +1107,8 @@ const CHECKS = [
     // 0.1.1 R2, punto 18: «Autenticar» en un MCP que pide OAuth. Con MAGE_MCP_FAKE_CLI=1 main contesta con
     // un CLI FALSO en proceso (config/mcpFakeCli.ts): `vg-auth` sale en `needs-auth` en cada cuenta con
     // login, `mcp_authenticate` da una URL falsa que NO se abre y el «callback» llega a los 1,5 s. Se mide
-    // la secuencia visible: boton → «Autenticando…» → mensaje de conectado y el boton de esa cuenta fuera.
+    // la secuencia visible: boton → «Autenticando…» → mensaje de conectado y el boton de esa cuenta fuera. El boton y el
+    // mensaje viven en el campo «Autenticación» del DETALLE del registro; la fila solo dice «Falta autenticar en…».
     // Nunca hay OAuth real ni se spawnea el CLI. Configuracion se deja abierta, como llego.
     name: '18: «Autenticar» un MCP que pide OAuth pasa por «Autenticando…» y acaba conectado (CLI falso)',
     state: { settingsSection: ui('mcp.section.tabsAria') },
@@ -1121,24 +1124,27 @@ const CHECKS = [
         return { ok: false, detail: `con ${cuentas} cuentas con login no aparece la fila ${FAKE_MCP_AUTH_SERVER}` };
       }
       const estadoAntes = await fila.locator('[data-mcp-status]').innerText();
-      const botones = fila.getByRole('button', { name: new RegExp(`^${escapeRegExp(ui('mcp.auth.buttonAria', { server: FAKE_MCP_AUTH_SERVER, account: '' }))}`) });
+      const resumenAntes = await fila.innerText();
+      const detalle = await openMcpRow(page, FAKE_MCP_AUTH_SERVER);
+      const botones = detalle.locator('[data-mcp-auth]').getByRole('button', { name: new RegExp(`^${escapeRegExp(ui('mcp.auth.buttonAria', { server: FAKE_MCP_AUTH_SERVER, account: '' }))}`) });
       const antes = await botones.count();
       const boton = botones.first();
       const etiqueta = await boton.getAttribute('aria-label');
       await boton.click();
-      const vioAutenticando = await fila.getByText(ui('mcp.auth.running')).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs }).then(() => true, () => false);
-      const mensaje = fila.locator('[data-mcp-auth-message]');
+      const vioAutenticando = await detalle.getByText(ui('mcp.auth.running')).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs }).then(() => true, () => false);
+      const mensaje = detalle.locator('[data-mcp-auth-message]');
       await mensaje.first().waitFor({ state: 'visible', timeout: 15_000 });
       const texto = await mensaje.first().innerText();
       const despues = await botones.count();
-      const sigueSuBoton = (await fila.getByRole('button', { name: etiqueta, exact: true }).count()) > 0;
-      const ok = estadoAntes.includes(ui('mcp.status.needsAuth')) && antes >= 1 && vioAutenticando && texto.includes(ui('mcp.auth.connected')) && despues === antes - 1 && !sigueSuBoton;
-      return { ok, detail: `estadoAntes=«${estadoAntes}» botones ${antes}→${despues} autenticando=${vioAutenticando} mensaje=«${texto}»` };
+      const sigueSuBoton = (await detalle.getByRole('button', { name: etiqueta, exact: true }).count()) > 0;
+      const filaPide = resumenAntes.includes(uiPrefix('settings.mcp.needsAuthIn'));
+      const ok = estadoAntes.includes(ui('mcp.status.needsAuth')) && filaPide && antes >= 1 && vioAutenticando && texto.includes(ui('mcp.auth.connected')) && despues === antes - 1 && !sigueSuBoton;
+      return { ok, detail: `estadoAntes=«${estadoAntes}» filaDiceFaltaAutenticar=${filaPide} botones ${antes}→${despues} autenticando=${vioAutenticando} mensaje=«${texto}»` };
     },
   },
   {
-    // P-038 V12: Servidores y Extensiones con la MISMA fila (punto de estado, etiquetas del mismo tamaño,
-    // acciones en «⋯»), Conectores en TABLA como Claude Desktop, la explicación plegada tras «ⓘ» y el MCP de Mage arriba
+    // Servidores (lista de registros) y Extensiones con su fila (punto de estado, etiquetas del mismo tamaño
+    // donde las hay), Conectores en TABLA como Claude Desktop, sin muro de explicación en el panel y el MCP de Mage arriba
     // como tarjeta con su interruptor.
     name: 'P-038 V12: MCP y conectores homogéneo, con el MCP de Mage arriba',
     state: { settingsSection: ui('mcp.section.tabsAria') },
@@ -1170,7 +1176,7 @@ const CHECKS = [
         };
       });
       await page.locator('[data-mcp-tab="servers"]').click();
-      const textoPlegado = (await page.locator('[data-mcp-section] [role="tabpanel"]').textContent())?.includes(ui('mcp.servers.intro.commons')) ?? true;
+      const textoPlegado = (await page.locator('[data-mcp-section] [role="tabpanel"]').textContent())?.includes(ui('settings.sections.mcp.lede')) ?? true;
       const ok =
         arriba.tarjetaAntesDePestañas && arriba.interruptor && !textoPlegado &&
         Object.entries(porPestaña).every(([tab, p]) => (tab === 'connectors' ? p.tablas >= 1 : p.tablas === 0) && p.tamañosDeEtiqueta.length <= 1) &&
@@ -1179,11 +1185,12 @@ const CHECKS = [
     },
   },
   {
-    // 0.1.2 grupo C: «MCP y conectores» con tres pestañas, como Claude Desktop. En Servidores, la columna
-    // «Proveedores» (un comun local llega a Claude, Codex y locales; a agy solo si se sincroniza) y lo
-    // propio de agy con su insignia «Solo agy» (mcp_config.json FALSO de MAGE_MCP_FAKE_SOURCES). Los
-    // conectores de claude.ai ya no salen aqui. Se deja en Servidores, como llego.
-    name: 'MCP y conectores: tres pestañas, columna Proveedores y «Solo agy» en Servidores',
+    // 0.1.2 grupo C: «MCP y conectores» con tres pestañas, como Claude Desktop, cada una con su recuento. En Servidores, el
+    // resumen de la fila dice quién carga un comun local (Claude, Codex y locales; a agy solo si se sincroniza), el campo
+    // «Dónde se carga» de su detalle lista los destinos (apagados mientras vale «todos») y lo propio de agy dice «Solo agy»
+    // en su detalle (mcp_config.json FALSO de MAGE_MCP_FAKE_SOURCES). Los conectores de claude.ai ya no salen aqui. Se
+    // deja en Servidores, como llego.
+    name: 'MCP y conectores: tres pestañas, «Dónde se carga» y «Solo agy» en Servidores',
     state: { settingsSection: ui('mcp.section.tabsAria') },
     async run(page) {
       if ((await page.locator(MODAL).count()) === 0) await openSettingsDialog(page);
@@ -1191,20 +1198,98 @@ const CHECKS = [
       await page.locator('[data-mcp-tab="servers"]').click();
       await page.locator(`[data-mcp-row="${SEEDED_AGY_SERVER}"]`).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
       const medida = await page.evaluate(
-        ({ local, agy, conector }) => ({
+        ({ local, conector }) => ({
           pestañas: [...document.querySelectorAll('[data-mcp-tab]')].map((t) => t.getAttribute('data-mcp-tab')),
-          pastillasLocal: document.querySelector(`[data-mcp-providers="${local}"]`)?.textContent ?? null,
-          filaAgy: document.querySelector(`[data-mcp-row="${agy}"]`)?.textContent ?? '',
+          recuentos: [...document.querySelectorAll('[data-mcp-tab]')].map((t) => (t.querySelector('span')?.textContent ?? '').trim()),
+          resumenLocal: document.querySelector(`[data-mcp-row="${local}"]`)?.textContent ?? '',
           conectorEnServidores: document.querySelector(`[data-mcp-row="${conector}"]`) !== null,
         }),
-        { local: SEEDED_MCP_LOCAL, agy: SEEDED_AGY_SERVER, conector: FAKE_MCP_CONNECTOR },
+        { local: SEEDED_MCP_LOCAL, conector: FAKE_MCP_CONNECTOR },
       );
+      const formularioLocal = await openMcpRow(page, SEEDED_MCP_LOCAL);
+      const destinos = formularioLocal.locator('[data-mcp-where] input[type="checkbox"]');
+      const dondeSeCarga = {
+        destinos: await destinos.count(),
+        apagados: await formularioLocal.locator('[data-mcp-where]').evaluate((nodo) => nodo.disabled),
+        marcaAgy: (await formularioLocal.innerText()).includes(ui('settings.mcp.agyCopyMark')),
+      };
+      const formularioAgy = await openMcpRow(page, SEEDED_AGY_SERVER);
+      const soloAgy = (await formularioAgy.innerText()).includes(ui('mcp.scope.ownedBy', { provider: 'agy' }));
       const ok =
         JSON.stringify(medida.pestañas) === JSON.stringify(['servers', 'connectors', 'extensions']) &&
-        medida.pastillasLocal === 'ClaudeCodexLocales' &&
-        medida.filaAgy.includes(ui('mcp.scope.ownedBy', { provider: 'agy' })) &&
-        !medida.conectorEnServidores;
-      return { ok, detail: JSON.stringify(medida) };
+        medida.recuentos.every((recuento) => /^\d+$/.test(recuento)) &&
+        medida.resumenLocal.includes(ui('mcp.summary.common')) && medida.resumenLocal.includes('Claude, Codex, Locales') &&
+        dondeSeCarga.destinos >= 4 && dondeSeCarga.apagados && dondeSeCarga.marcaAgy &&
+        soloAgy && !medida.conectorEnServidores;
+      return { ok, detail: JSON.stringify({ medida, dondeSeCarga, soloAgy }) };
+    },
+  },
+  {
+    // Un común que falla suma al contador de MCP de la navegación y sale en «Con problemas»: el contador y el filtro usan el
+    // MISMO predicado y tienen que dar la misma cuenta. El común se da de alta por el formulario (un stdio con un comando que
+    // no existe: nada lo arranca) y el fallo lo pone el estado que guarda el store, que es por donde llega lo que dice un CLI;
+    // no se sondea nada fuera. «Quitar» pide confirmación en la línea. Al acabar el común se va, el estado se repone y el
+    // filtro vuelve a «Todo». Llega con Ajustes abierto y lo deja abierto.
+    name: 'MCP: un común que falla cuenta en la navegación y sale en «Con problemas»',
+    state: { settingsSection: ui('mcp.section.tabsAria') },
+    async run(page, { userDataDir }) {
+      const NOMBRE = 'vg-roto';
+      const fichero = path.join(userDataDir, 'shared-config', 'mcp-common.json');
+      await page.locator('[data-mcp-tab="servers"]').click();
+      const lista = page.locator('[data-record-list="mcp-servers"]');
+      const contador = () => page.evaluate(() => {
+        const marca = document.querySelector('#settings-tab-mcp > span');
+        return { n: marca === null ? 0 : Number(marca.textContent ?? '0') || 0, rojo: marca !== null && marca.className.includes('text-mg-danger') };
+      });
+      const esperarContador = (n) => page.waitForFunction((valor) => (Number(document.querySelector('#settings-tab-mcp > span')?.textContent ?? '0') || 0) === valor, n, { timeout: CONFIG.actionTimeoutMs });
+      const antes = (await contador()).n;
+      const previo = await page.evaluate(() => window.__mageDev.mcpStore.getState().probed);
+      const cuenta = await page.evaluate(() => {
+        const s = window.__mageDev.store.getState();
+        return Object.keys(window.__mageDev.mcpStore.getState().probed)[0] ?? s.tabs.find((tab) => tab.id === s.activeTabId)?.accountId ?? '';
+      });
+      let medida = null;
+      try {
+        await lista.getByRole('button', { name: ui('mcp.serverDialog.addTitle') }).first().click();
+        const formulario = lista.locator('form');
+        await formulario.getByRole('textbox', { name: ui('mcp.serverDialog.nameAria'), exact: true }).fill(NOMBRE);
+        await formulario.getByRole('textbox', { name: ui('mcp.serverDialog.commandAria'), exact: true }).fill('vg-comando-que-no-existe');
+        await formulario.locator('button[type="submit"]').click();
+        await waitForFile(fichero, (texto) => JSON.parse(texto).mcpServers?.[NOMBRE] !== undefined);
+        const fila = page.locator(`[data-mcp-row="${NOMBRE}"]`);
+        await fila.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const sinFallo = (await contador()).n === antes;
+        await page.evaluate(({ id, nombre }) => window.__mageDev.mcpStore.setState((s) => ({ probed: { ...s.probed, [id]: [...(s.probed[id] ?? []), { name: nombre, status: 'failed', scope: 'user' }] } })), { id: cuenta, nombre: NOMBRE });
+        await esperarContador(antes + 1).catch(() => undefined);
+        const conFallo = await contador();
+        await lista.getByRole('button', { name: ui('settings.mcp.filter.problems') }).click();
+        const filtradas = await page.locator('[data-mcp-row]').count();
+        const tono = await fila.getAttribute('data-mcp-tone');
+        await page.screenshot({ path: path.join(CONFIG.outDir, 'ajustes-mcp-con-problemas.png') });
+        await lista.getByRole('button', { name: ui('settings.records.filterAll') }).click();
+        // El estado inventado se repone ANTES de quitar el común: un estado de un nombre que ya no está en los ficheros
+        // saldría como una fila de sesión con el mismo nombre.
+        await page.evaluate((probed) => window.__mageDev.mcpStore.setState({ probed }), previo);
+        await esperarContador(antes);
+        await fila.locator('button[aria-expanded]').click();
+        await lista.getByRole('button', { name: ui('settings.mcp.remove'), exact: true }).click();
+        const confirmacion = page.getByRole('alert').filter({ hasText: ui('settings.mcp.removeText', { name: NOMBRE }) });
+        await confirmacion.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        await confirmacion.getByRole('button', { name: ui('settings.mcp.remove'), exact: true }).click();
+        await fila.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+        const quitado = !(readIfExists(fichero) ?? '').includes(NOMBRE);
+        medida = { sinFallo, conFallo, filtradas, tono, quitado };
+      } finally {
+        await page.evaluate((probed) => window.__mageDev.mcpStore.setState({ probed }), previo);
+        await page.evaluate(async (nombre) => {
+          const inventario = await window.mage.loadMcpInventory({ projectDirs: [] });
+          if (inventario.rows.some((fila) => fila.name === nombre)) await window.mage.mutateMcpCommon({ mutation: { op: 'remove', name: nombre }, expected: inventario.commonVersion });
+        }, NOMBRE);
+        await esperarContador(antes).catch(() => undefined);
+      }
+      const despues = (await contador()).n;
+      const ok = medida !== null && medida.sinFallo && medida.conFallo.n === antes + 1 && medida.conFallo.rojo && medida.filtradas === medida.conFallo.n && medida.tono === 'error' && medida.quitado && despues === antes;
+      return { ok, detail: `contador ${antes} -> ${medida?.conFallo.n} (rojo=${medida?.conFallo.rojo}) -> ${despues}; «Con problemas» enseña ${medida?.filtradas}; tono de la fila=${medida?.tono}; sinFalloAntes=${medida?.sinFallo}; quitado=${medida?.quitado}` };
     },
   },
   {
@@ -1285,14 +1370,14 @@ const CHECKS = [
   {
     // C3-j: «Sincronizar con agy» enseña el cambio ANTES de escribir, y al aplicar escribe en el
     // mcp_config.json FALSO solo lo de Mage (lo del usuario se queda), con copia previa en la carpeta de
-    // Mage. Despues, los comunes llevan la pastilla agy con su nota de copia. Va la ultima de las de MCP:
+    // Mage. Despues, el resumen de los comunes dice «agy (copia)». Va la ultima de las de MCP:
     // deja el fichero falso de agy sincronizado.
     name: 'MCP y conectores: «Sincronizar con agy» enseña el cambio y escribe solo lo de Mage, con copia previa',
     state: { settingsSection: ui('mcp.section.tabsAria') },
     async run(page, { userDataDir }) {
       const fichero = path.join(mcpFakeSourcesDir(userDataDir), 'agy', 'mcp_config.json');
       const dialogo = page.locator('[data-mcp-agy-dialog]');
-      await page.locator('[data-mcp-agy-sync]').getByRole('button', { name: ui('mcp.agy.sync'), exact: true }).click();
+      await page.locator('[data-mcp-agy-sync]').getByRole('button', { name: ui('mcp.agy.syncShort'), exact: true }).click();
       await dialogo.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
       const cambios = await dialogo.locator('[data-mcp-agy-change="add"]').allInnerTexts();
       const antes = fs.readFileSync(fichero, 'utf-8');
@@ -1303,8 +1388,9 @@ const CHECKS = [
       // El valor de la boveda de la extension (comprobacion anterior) no se copia sin confirmarlo.
       const secretoEnAgy = texto.includes(SEEDED_EXTENSION_SECRET);
       const copias = fs.existsSync(path.join(userDataDir, 'agy-backups')) ? fs.readdirSync(path.join(userDataDir, 'agy-backups')).length : 0;
-      await page.locator(`[data-mcp-providers="${SEEDED_MCP_LOCAL}"]`).getByText('agy').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs }).catch(() => undefined);
-      const pastillas = (await page.locator(`[data-mcp-providers="${SEEDED_MCP_LOCAL}"]`).innerText()).replace(/\s+/g, '');
+      const filaLocal = page.locator(`[data-mcp-row="${SEEDED_MCP_LOCAL}"]`);
+      await filaLocal.getByText(ui('mcp.summary.agyCopy')).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs }).catch(() => undefined);
+      const resumen = ((await filaLocal.innerText()) ?? '').replace(/\s+/g, ' ');
       const ok =
         cambios.some((t) => t.includes(SEEDED_MCP_LOCAL)) &&
         antes.includes(SEEDED_AGY_SERVER) &&
@@ -1312,8 +1398,8 @@ const CHECKS = [
         Object.hasOwn(despues, SEEDED_MCP_LOCAL) &&
         copias === 1 &&
         !secretoEnAgy &&
-        pastillas.includes('agy');
-      return { ok, detail: `añade=${JSON.stringify(cambios)} enAgy=${JSON.stringify(Object.keys(despues))} copias=${copias} secretoEnAgy=${secretoEnAgy} pastillas=${pastillas}` };
+        resumen.includes(ui('mcp.summary.agyCopy'));
+      return { ok, detail: `añade=${JSON.stringify(cambios)} enAgy=${JSON.stringify(Object.keys(despues))} copias=${copias} secretoEnAgy=${secretoEnAgy} resumen=${JSON.stringify(resumen)}` };
     },
   },
   {
@@ -15464,6 +15550,20 @@ const SEEDED_EXTENSION_SECRET = 'vg-secreto-de-extension';
 const SEEDED_DESKTOP_EXTENSION = 'vg-desk';
 const SEEDED_DESKTOP_EXTENSION_DIR = 'local.mcpb.vg.desk';
 
+// Abre el registro de un servidor MCP por su nombre en la lista de Servidores y devuelve su detalle (el formulario). Falla si
+// la fila no es UNA (el nombre es la clave de la lista).
+async function openMcpRow(page, nombre) {
+  const fila = page.locator(`[data-mcp-row="${cssAttr(nombre)}"]`);
+  await fila.first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+  if ((await fila.count()) !== 1) throw new Error(`Se esperaba 1 fila de Servidores con nombre ${JSON.stringify(nombre)} y hay ${await fila.count()}`);
+  const boton = fila.locator('button[aria-expanded]');
+  if ((await boton.getAttribute('aria-expanded')) !== 'true') await boton.click();
+  await fila.locator('button[aria-expanded="true"]').waitFor({ state: 'attached', timeout: CONFIG.actionTimeoutMs });
+  const formulario = page.locator('[data-record-list="mcp-servers"] form');
+  await formulario.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+  return formulario;
+}
+
 function mcpFakeSourcesDir(userDataDir) {
   return path.join(userDataDir, 'mcp-fake-sources');
 }
@@ -15681,7 +15781,8 @@ async function measurePluginsPage(page, { cuenta, runDir }) {
   return { ok, activado, orden, instalado, botonEnInstalado, botonEnRaro, sinCatalogo, biblioteca, avisoCompartido, trasCategoria };
 }
 
-// MCP y conectores: la tabla de Conectores (cuatro columnas, «Claude in Chrome» incluido) y el Descubrir con el directorio.
+// MCP y conectores: la tabla de Conectores (cuatro columnas, «Claude in Chrome» incluido, con «Gestionar en claude.ai») y el
+// «Añadir desde el catálogo» de Servidores, que sustituye al antiguo Descubrir: el catálogo de MCP con su vuelta a la lista.
 async function measureConnectorsPage(page, { runDir }) {
   await page.locator(MODAL).first().getByRole('tab', { name: uiRegExp('mcp.section.tabsAria') }).click();
   await page.locator('[data-mcp-tab="connectors"]').click();
@@ -15689,15 +15790,18 @@ async function measureConnectorsPage(page, { runDir }) {
   await tabla.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
   const columnas = await tabla.locator('th').count();
   const chrome = await page.locator('[data-mcp-connector-group]').first().locator('[data-mcp-connector="Claude in Chrome"]').innerText();
+  const gestionar = await page.locator('[data-mcp-connectors]').getByRole('button', { name: ui('mcp.connectors.manage'), exact: true }).count();
   await page.screenshot({ path: path.join(runDir, 'capacidades-conectores.png') });
   await page.locator('[data-mcp-tab="servers"]').click();
-  await page.locator('[data-capability-tab="discover"]').click();
-  await page.locator('[data-connectors-directory]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-  const biblioteca = await page.locator('[data-library-section]').count();
-  await page.locator('[data-capability-tab="mine"]').click();
-  await page.locator('[data-mcp-section]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-  const ok = columnas === 4 && chrome.includes(ui('capabilities.connectors.chip.included')) && chrome.includes(ui('mcp.connectors.desktopOnly')) && biblioteca === 1;
-  return { ok, columnas, chrome, biblioteca };
+  await page.locator('[data-mcp-catalog]').click();
+  const catalogo = page.locator('[data-catalog-list]');
+  await catalogo.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+  await catalogo.locator('[data-library-entry]').first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+  const fichas = await catalogo.locator('[data-library-entry]').count();
+  await page.locator('[data-catalog-back]').click();
+  await page.locator('[data-record-list="mcp-servers"]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+  const ok = columnas === 4 && chrome.includes(ui('capabilities.connectors.chip.included')) && chrome.includes(ui('mcp.connectors.desktopOnly')) && gestionar === 1 && fichas >= 1;
+  return { ok, columnas, chrome, gestionar, fichasDelCatalogo: fichas };
 }
 
 // Elige en el selector de cuenta de la cabecera la que se llama como `cuenta` (sin distinguir mayúsculas).

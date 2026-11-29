@@ -1,6 +1,6 @@
 import type { McpServerStatus } from '@shared/events';
 import { renderLocalized } from '@shared/i18n/localizedText';
-import { isInMcpScope } from '@shared/mcp';
+import { isInMcpScope, MCP_FAMILY_LABELS } from '@shared/mcp';
 import type {
   McpAuthResult,
   McpExtensionView,
@@ -74,6 +74,8 @@ export interface McpTableRow {
   readonly accounts: readonly string[]; // configDir
   readonly statusLabel: string;
   readonly tone: McpTone;
+  // Un común apagado (lo demás nunca lo está): el contador y el filtro «Con problemas» no lo cuentan aunque falle.
+  readonly disabled: boolean;
   readonly inventory: McpInventoryRow | null;
   // Nombre tal cual lo reporta el CLI (`plugin:figma:figma`): es el que entiende `mcp_authenticate`.
   readonly cliName: string;
@@ -140,6 +142,7 @@ function serverRow(row: McpInventoryRow, reports: readonly StatusReport[]): McpT
     accounts: row.accounts,
     statusLabel: row.disabled ? mcpStatusLabel('disabled') : summarizeStatus(reports),
     tone: statusTone(reports.map((report) => report.status.status), row.disabled),
+    disabled: row.disabled,
     inventory: row,
     cliName: row.name,
     needsAuth: row.disabled ? [] : accountsNeedingAuth(reports),
@@ -151,7 +154,7 @@ function serverRow(row: McpInventoryRow, reports: readonly StatusReport[]): McpT
 function sessionOnlyRow(name: string, reports: readonly StatusReport[]): McpTableRow | null {
   const accounts = [...new Set(reports.map((report) => report.accountId))];
   const statusLabel = summarizeStatus(reports);
-  const live = { cliName: name, needsAuth: accountsNeedingAuth(reports), tone: statusTone(reports.map((report) => report.status.status)), ...CLAUDE_ONLY };
+  const live = { cliName: name, needsAuth: accountsNeedingAuth(reports), tone: statusTone(reports.map((report) => report.status.status)), disabled: false, ...CLAUDE_ONLY };
   const isConnector = name.startsWith(CONNECTOR_PREFIX) || reports.some((report) => report.status.scope === CONNECTOR_SCOPE);
   if (isConnector) {
     const display = name.startsWith(CONNECTOR_PREFIX) ? name.slice(CONNECTOR_PREFIX.length) : name;
@@ -193,15 +196,34 @@ export function summarizeStatus(reports: readonly { readonly status: McpLiveStat
 }
 
 // Pestaña «Servidores»: todo menos los conectores de claude.ai, que tienen la suya.
-export function buildServersTable(inventory: McpInventory | null, statuses: McpStatusByAccount): readonly McpTableRow[] {
-  return buildMcpTable(inventory, statuses).filter((row) => row.kind !== 'connector');
+export const isServerRow = (row: McpTableRow): boolean => row.kind !== 'connector';
+
+// El recuento junto al título de cada pestaña de «MCP y conectores».
+export interface McpTabCounts {
+  readonly servers: number;
+  readonly connectors: number;
+  readonly extensions: number;
 }
 
-// Busqueda por nombre, tipo o insignia, sin distinguir mayusculas.
-export function filterMcpTable(rows: readonly McpTableRow[], query: string): readonly McpTableRow[] {
-  const needle = query.trim().toLowerCase();
-  if (needle.length === 0) return rows;
-  return rows.filter((row) => [row.name, row.typeLabel, ...row.badges.map((badge) => badge.label)].some((text) => text.toLowerCase().includes(needle)));
+export function mcpTabCounts(table: readonly McpTableRow[], extensionCount: number): McpTabCounts {
+  const servers = table.filter(isServerRow).length;
+  return { servers, connectors: table.length - servers, extensions: extensionCount };
+}
+
+// El resumen de una fila de Servidores en una línea: de dónde viene y quién lo carga («Común de Mage · se carga en
+// Claude, Codex · 3 cuentas»). El detalle por proveedor y cuenta solo sale al abrir el registro.
+export function serverSummary(row: McpTableRow): string {
+  const isCommon = row.inventory !== null && row.inventory.common !== null;
+  const origin = isCommon ? t('mcp.summary.common') : row.badges[0]?.label;
+  const parts = [origin, ...loadedInParts(row)];
+  return parts.filter((part): part is string => part !== undefined).join(' · ');
+}
+
+function loadedInParts(row: McpTableRow): readonly string[] {
+  if (row.providers.length === 0) return [t('mcp.summary.nowhere')];
+  const providers = row.providers.map((family) => (family === 'agy' && row.inventory?.exportedToAgy === true ? t('mcp.summary.agyCopy') : MCP_FAMILY_LABELS[family]));
+  const loaded = t('mcp.summary.loadedIn', { providers: providers.join(', ') });
+  return row.accounts.length === 0 ? [loaded] : [loaded, t('mcp.summary.accounts', { count: row.accounts.length })];
 }
 
 // --- Inspector › MCP (lo que cargo UNA sesion) ------------------------------------------------
@@ -250,6 +272,12 @@ export function mcpAuthMessage(result: McpAuthResult): McpAuthMessage {
 
 export const mcpAuthKey = (accountDir: string, serverName: string): string => `${accountDir}
 ${serverName}`;
+
+// Los mensajes de «Autenticar» de UN servidor (uno por cuenta), con su clave.
+export function authMessagesOf<T>(messages: Readonly<Record<string, T>>, serverName: string): readonly (readonly [string, T])[] {
+  const suffix = mcpAuthKey('', serverName);
+  return Object.entries(messages).filter(([key]) => key.endsWith(suffix));
+}
 
 // --- Pestaña «Conectores» (por proveedor y cuenta) ----------------------------------------------
 

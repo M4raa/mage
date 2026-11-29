@@ -1,5 +1,29 @@
 import { describe, expect, it } from 'vitest';
-import { SETTINGS_GROUPS, SETTINGS_SECTIONS, accountProblems, initialSection, providerProblems, sectionByKey, type AccountAttentionView, type ProviderProbeView } from './settingsSections';
+import { SETTINGS_GROUPS, SETTINGS_SECTIONS, accountProblems, initialSection, isMcpProblem, mcpProblems, providerProblems, sectionByKey, type AccountAttentionView, type McpProblemView, type ProviderProbeView } from './settingsSections';
+
+const mcpRow = (tone: McpProblemView['tone'], disabled = false): McpProblemView => ({ tone, disabled });
+
+describe('mcpProblems', () => {
+  it('mcpProblems_errorAndAuth_countsBothRed', () => {
+    expect(mcpProblems([mcpRow('error'), mcpRow('attention'), mcpRow('ok')])).toEqual({ count: 2, tone: 'err' });
+  });
+
+  it('mcpProblems_onlyAuth_countsWarn', () => {
+    expect(mcpProblems([mcpRow('attention'), mcpRow('attention'), mcpRow('idle')])).toEqual({ count: 2, tone: 'warn' });
+  });
+
+  it('mcpProblems_disabledFailing_ignored', () => {
+    expect(mcpProblems([mcpRow('error', true), mcpRow('attention', true)])).toBeNull();
+  });
+
+  it('mcpProblems_noRows_null', () => {
+    expect(mcpProblems([])).toBeNull();
+  });
+
+  it('isMcpProblem_okOrIdle_false', () => {
+    expect([isMcpProblem(mcpRow('ok')), isMcpProblem(mcpRow('idle'))]).toEqual([false, false]);
+  });
+});
 
 describe('initialSection', () => {
   it('initialSection_requestedExists_returnsIt', () => {
