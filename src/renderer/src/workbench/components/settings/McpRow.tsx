@@ -91,21 +91,6 @@ export function RowMenu({ label, items, buttonLabel }: { readonly label: string;
   );
 }
 
-// Los textos que explican cómo funciona cada pestaña, plegados tras un «ⓘ» en vez de un muro de texto fijo.
-export function InfoNote({ children }: { readonly children: React.ReactNode }): React.JSX.Element {
-  const t = useT();
-  const [open, setOpen] = useState(false);
-  return (
-    <div className="flex flex-col gap-[6px]">
-      <button onClick={() => setOpen((v) => !v)} aria-expanded={open} data-mcp-info="true" className="flex w-fit items-center gap-[5px] text-[10.5px] text-mg-sec hover:text-mg-body">
-        <Icon name="info" size={12} />
-        {t('mcp.info.howItWorks')}
-      </button>
-      {open && <div className="rounded-[7px] border border-mg-border-subtle bg-mg-code p-[8px_10px] text-[10.5px] leading-[1.5] text-mg-sec">{children}</div>}
-    </div>
-  );
-}
-
 const DEPTH_OPTIONS = Array.from({ length: DELEGATION_DEPTH_MAX - DELEGATION_DEPTH_MIN + 1 }, (_, index) => DELEGATION_DEPTH_MIN + index);
 const PROVIDER_LABEL = { claude: 'Claude', codex: 'Codex' } as const;
 

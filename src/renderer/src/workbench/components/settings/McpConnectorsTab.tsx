@@ -5,7 +5,7 @@ import type { CodexAccountMetadata, McpStatusByAccount } from '@shared/mcp';
 import { buildClaudeConnectorGroups, CLAUDE_AI_CONNECTORS_URL, connectorColumns, describeCheckedAt, type McpConnectorGroup, type McpConnectorRow } from '../../mcpView';
 import { useWorkbenchStore } from '../../workbenchStore';
 import { Icon } from '../Icon';
-import { McpAuthActions } from './McpSection';
+import { McpAuthActions } from './McpAuthActions';
 import { MCP_BUTTON_CLASS as BUTTON_CLASS } from './mcpStyles';
 import { McpRow, MetaChip, TONE_DOT } from './McpRow';
 import { useT } from '../../../i18n/uiLanguage';

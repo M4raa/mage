@@ -6,6 +6,7 @@ import { usePanelLayoutStore } from './panelLayoutStore';
 import { PANEL_REGISTRY } from './panels/panelRegistry';
 import { notify, useNotificationStore } from './notificationStore';
 import { useCodexAppsStore } from './codexAppsStore';
+import { useMcpStore } from './mcpStore';
 import { useTaskStore } from './tasks/taskStore';
 import { restoreTabs, toPersistedWorkspace } from './workspaceView';
 import { t } from '../i18n/uiLanguage';
@@ -25,6 +26,8 @@ import { launchCardIpc } from './launchCards';
 // el modulo entero. Comprobado en el "hecho" de la Fase A con `grep __mageDev out/renderer/assets`.
 export interface MageDevBridge {
   readonly codexAppsStore: typeof useCodexAppsStore;
+  // El harness pone en él el estado de un servidor MCP (p. ej. uno que falla) sin arrancar ningún CLI, y lo devuelve al acabar.
+  readonly mcpStore: typeof useMcpStore;
   readonly store: typeof useWorkbenchStore;
   // 4.1: ya no hay un store global, hay uno por pestaña. El puente entrega el de la ACTIVA, que es lo
   // que el harness siempre quiso decir (mide el panel enfocado) — asi sus llamadas no cambian.
@@ -68,6 +71,7 @@ export interface MageDevBridge {
 
 (window as unknown as { __mageDev?: MageDevBridge }).__mageDev = {
   codexAppsStore: useCodexAppsStore,
+  mcpStore: useMcpStore,
   store: useWorkbenchStore,
   // Getter, no valor: la pestaña activa cambia durante la propia verificacion.
   get transcriptStore() {

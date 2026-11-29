@@ -11,7 +11,7 @@ import { HooksPermissionsSection } from './settings/HooksPermissionsSection';
 import { KeybindingsSection } from './settings/KeybindingsSection';
 import { NotificationsSection } from './settings/NotificationsSection';
 import { WindowSection } from './settings/WindowSection';
-import { ConnectorsPage } from './settings/ConnectorsPage';
+import { McpSection } from './settings/McpSection';
 import { OrganizationPage } from './settings/OrganizationPage';
 import { PluginsPage } from './settings/PluginsPage';
 import { SkillsPage } from './settings/SkillsPage';
@@ -143,7 +143,7 @@ function SettingsDialog(): React.JSX.Element {
             {section === 'accounts' && <AccountsSection />}
             {section === 'providers' && <ProvidersSection />}
             {section === 'window' && <WindowSection />}
-            {section === 'mcp' && <ConnectorsPage />}
+            {section === 'mcp' && <McpSection />}
             {section === 'plugins' && <PluginsPage />}
             {section === 'skills' && <SkillsPage />}
             {section === 'organization' && <OrganizationPage />}
