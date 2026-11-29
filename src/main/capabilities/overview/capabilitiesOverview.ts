@@ -1,14 +1,17 @@
 // Lector de las capacidades de una cuenta de Claude: políticas de la organización, plugins instalados y ajustes
 // gestionados del equipo. Solo lee; el FS se inyecta. Ver `policyFiles.ts` y `pluginFiles.ts` para las formas medidas.
 import { dirname, join, relative } from 'node:path';
-import type { CapabilitiesOverview, ManagedSettingsView, PluginCatalogView } from '@shared/capabilities';
+import type { CapabilitiesOverview, InstalledPluginView, ManagedSettingsView, PluginCatalogView } from '@shared/capabilities';
 import type { CapabilityFs } from '../capabilityFs';
 import {
+  PLUGIN_COMPONENT_DIRS,
+  PLUGIN_MANIFEST,
   buildPluginCatalog,
   parseCatalogStats,
   parseInstalledPlugins,
   parseKnownMarketplaces,
   parseMarketplaceManifest,
+  summarizePluginComponents,
 } from './pluginFiles';
 import { parseManagedFile, parsePolicyLimits, parseRemoteSettings } from './policyFiles';
 
@@ -58,8 +61,22 @@ export function readCapabilitiesOverview(deps: OverviewDeps, accountDir: string)
     policies: { ...parsePolicyLimits(read(POLICY_LIMITS_FILE)), ...parseRemoteSettings(read(REMOTE_SETTINGS_FILE)) },
     managed: readManagedSettings(deps),
     pluginsState: installed.state,
-    plugins: installed.plugins,
+    plugins: installed.plugins.map((plugin) => withComponents(deps.fs, plugin, installed.installPaths.get(plugin.id))),
   };
+}
+
+// Lo que trae un plugin, leído de su carpeta instalada (solo sus carpetas de componentes, no todo el árbol). Sin
+// carpeta, se queda sin `components` y el detalle no dice nada.
+function withComponents(fs: OverviewFs, plugin: InstalledPluginView, root: string | undefined): InstalledPluginView {
+  if (root === undefined || !fs.exists(root)) return plugin;
+  const components = summarizePluginComponents({
+    root,
+    manifestText: readTextOrNull(fs, join(root, ...PLUGIN_MANIFEST)),
+    mcpText: readTextOrNull(fs, join(root, '.mcp.json')),
+    hooksFileExists: fs.exists(join(root, 'hooks', 'hooks.json')),
+    files: PLUGIN_COMPONENT_DIRS.flatMap((dir) => fs.listFiles(join(root, dir))),
+  });
+  return { ...plugin, components };
 }
 
 export const MARKETPLACE_MANIFEST = join('.claude-plugin', 'marketplace.json');

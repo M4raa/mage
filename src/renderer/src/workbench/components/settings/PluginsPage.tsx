@@ -6,7 +6,7 @@ import type { LibraryKind } from '@shared/ipc';
 import { useT } from '../../../i18n/uiLanguage';
 import { describeError } from '../../describeError';
 import type { Account } from '../../types';
-import { accountChoice, useClaudeAccountChoice, type CapabilityChoice } from './CapabilityPage';
+import { accountChoice, useClaudeAccountChoice, type CapabilityChoice } from './useClaudeAccountChoice';
 import { CatalogList } from './CatalogList';
 import {
   ALL_CATEGORIES,
@@ -15,8 +15,11 @@ import {
   DISCOVER_SORTS,
   filterByCategory,
   parseDiscoverSort,
+  pluginBrings,
   pluginRow,
   sortDiscover,
+  type BringsKind,
+  type BringsLine,
   type DiscoverSort,
 } from './pluginsModel';
 import { RecordList, type RecordListSpec, type RecordListState, type RecordRowView } from './RecordList';
@@ -194,7 +197,37 @@ function InstalledDetail({ plugin, accountLabel }: { readonly plugin: InstalledP
     { id: 'origin', label: t('settings.plugins.field.origin'), value: t(parts.project ? 'capabilities.plugins.origin.project' : 'capabilities.plugins.origin.user') },
   ];
   if (parts.version !== null) rows.splice(1, 0, { id: 'version', label: t('settings.plugins.field.version'), value: parts.version });
-  return <div data-plugin-detail={plugin.id}><FieldList rows={rows} /></div>;
+  return (
+    <div data-plugin-detail={plugin.id} className="flex flex-col gap-[14px]">
+      <FieldList rows={rows} />
+      <PluginBrings lines={pluginBrings(plugin.components)} />
+    </div>
+  );
+}
+
+const BRINGS_LABELS = {
+  skills: 'settings.plugins.brings.skills',
+  commands: 'settings.plugins.brings.commands',
+  agents: 'settings.plugins.brings.agents',
+  hooks: 'settings.plugins.brings.hooks',
+  mcp: 'settings.plugins.brings.mcp',
+} as const satisfies Record<BringsKind, MessageKey>;
+
+// «Trae»: los componentes del plugin, leídos de su carpeta por main. Sin carpeta legible no se dice nada.
+function PluginBrings({ lines }: { readonly lines: readonly BringsLine[] | null }): React.JSX.Element | null {
+  const t = useT();
+  if (lines === null) return null;
+  const rows: FieldRow[] = lines.map((line) => ({
+    id: `brings-${line.kind}`,
+    label: t(BRINGS_LABELS[line.kind]),
+    value: line.kind === 'hooks' ? t('settings.plugins.brings.hooksYes') : line.items.join(', '),
+  }));
+  return (
+    <section data-plugin-brings="true" className="flex flex-col gap-[8px]">
+      <h4 className="text-[12px] font-medium text-mg-ter">{t('settings.plugins.brings.title')}</h4>
+      {rows.length === 0 ? <p className="text-[11px] text-mg-ter">{t('settings.plugins.brings.nothing')}</p> : <FieldList rows={rows} />}
+    </section>
+  );
 }
 
 function CopyIdButton({ id }: { readonly id: string }): React.JSX.Element {
@@ -334,6 +367,7 @@ export function discoverListSpec(deps: DiscoverDeps): RecordListSpec<DiscoverPlu
     row: (plugin) => discoverRow(t, plugin),
     searchable: true,
     searchPlaceholder: t('settings.plugins.discoverSearch'),
+    searchText: (plugin) => `${plugin.author ?? ''} ${plugin.marketplace}`,
     head: deps.head,
     toDraft: () => null,
     renderForm: ({ item }) => (item === null ? null : <DiscoverDetail plugin={item} />),

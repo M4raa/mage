@@ -21,15 +21,18 @@ export function parseClaudeVersion(stdout: string): string | null {
   return match ? match[0] : null;
 }
 
-let cachedVersion: string | null = null;
+let resolved: { readonly version: string | null } | null = null;
 
-// Resuelve la version del CLI una sola vez (cacheada). Ejecuta `claude --version` de forma sincrona
-// y best-effort; ante cualquier fallo (binario ausente, salida rara) cae en DEFAULT_CLI_VERSION.
-// No lanza: el User-Agent debe existir siempre.
+// Version REAL del CLI, resuelta una sola vez (cacheada): `claude --version` de forma sincrona y
+// best-effort; null si el binario no responde o su salida no trae una version. La pinta Ajustes.
+export function findClaudeVersion(): string | null {
+  if (resolved === null) resolved = { version: tryResolve() };
+  return resolved.version;
+}
+
+// La misma, o DEFAULT_CLI_VERSION si no se pudo resolver. No lanza: el User-Agent debe existir siempre.
 export function resolveClaudeVersion(): string {
-  if (cachedVersion !== null) return cachedVersion;
-  cachedVersion = tryResolve() ?? DEFAULT_CLI_VERSION;
-  return cachedVersion;
+  return findClaudeVersion() ?? DEFAULT_CLI_VERSION;
 }
 
 // User-Agent completo para el endpoint de uso.

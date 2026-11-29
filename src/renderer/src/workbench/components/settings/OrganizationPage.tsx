@@ -5,7 +5,7 @@ import { useT } from '../../../i18n/uiLanguage';
 import { describeError } from '../../describeError';
 import { Icon } from '../Icon';
 import { allowedKey, entryValueKey, orgSummary, policyLabelKey } from './capabilitiesModel';
-import { useClaudeAccountChoice } from './CapabilityPage';
+import { useClaudeAccountChoice } from './useClaudeAccountChoice';
 import { BUTTON_CLASS, Note, SegmentedField, SettingsField, SettingsGroup, SettingsPage, type PlainKey } from './SettingsKit';
 
 // Organización: SOLO LECTURA de las políticas de la cuenta de Claude elegida y de los ajustes gestionados del equipo.

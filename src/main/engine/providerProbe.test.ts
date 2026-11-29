@@ -18,6 +18,8 @@ function deps(overrides: Partial<ProbeDeps> = {}): ProbeDeps {
     env: {},
     loadClaudeModels: () => [],
     readCustomApiKey: () => '',
+    readClaudeVersion: () => null,
+    readCliVersion: () => Promise.resolve(null),
     ...overrides,
   };
 }
@@ -110,6 +112,25 @@ describe('probeProvider', () => {
 
     expect(result.models).toEqual([{ id: 'm1', label: 'Modelo 1' }]);
     expect(result.error).toBeNull();
+  });
+
+  it('probeProvider_claudeConVersion_laDevuelve', async () => {
+    const result = await probeProvider(
+      { providerId: 'claude', baseUrl: null },
+      deps({ findClaudeBinary: () => '/bin/claude', readClaudeVersion: () => '2.1.319' }),
+    );
+
+    expect(result.version).toBe('2.1.319');
+  });
+
+  it('probeProvider_agyFallaElListado_conservaLaVersion', async () => {
+    const result = await probeProvider(
+      { providerId: 'agy', baseUrl: null },
+      deps({ findAgyBinary: () => 'agy', runCli: () => Promise.reject(new Error('sin login')), readCliVersion: () => Promise.resolve('1.5.20') }),
+    );
+
+    expect(result.models).toBeNull();
+    expect(result.version).toBe('1.5.20');
   });
 
   it('probeProvider_agyNoInstalado_noLanzaYExplicaComoInstalarlo', async () => {
@@ -237,6 +258,37 @@ describe('probeProvider — codex', () => {
     // la UI lo distingue por el endpoint, que no es null.
     expect(result.models).toBeNull();
     expect(shown(result.error)).toContain('model/list');
+  });
+
+  it('probeProvider_codexInstalado_devuelveLaVersionDeSuVersionFlag', async () => {
+    const seen: string[] = [];
+
+    const result = await probeProvider(
+      { providerId: 'codex', baseUrl: null },
+      deps({ findCodexBinary: () => '/bin/codex', readCliVersion: (bin) => (seen.push(bin), Promise.resolve('0.164.0')) }),
+    );
+
+    expect(seen).toEqual(['/bin/codex']);
+    expect(result.version).toBe('0.164.0');
+  });
+
+  it('probeProvider_codexSinVersion_laFilaSaleSinElla', async () => {
+    const result = await probeProvider(
+      { providerId: 'codex', baseUrl: null },
+      deps({ findCodexBinary: () => '/bin/codex', readCliVersion: () => Promise.reject(new Error('timeout')) }),
+    );
+
+    expect(result.endpoint).toBe('/bin/codex');
+    expect('version' in result).toBe(false);
+  });
+
+  it('probeProvider_codexNoInstalado_noPreguntaLaVersion', async () => {
+    const result = await probeProvider(
+      { providerId: 'codex', baseUrl: null },
+      deps({ readCliVersion: () => Promise.reject(new Error('no esperado')) }),
+    );
+
+    expect('version' in result).toBe(false);
   });
 
   it('codexNoInstalado_endpointNuloParaQueAjustesNoLoListe', async () => {

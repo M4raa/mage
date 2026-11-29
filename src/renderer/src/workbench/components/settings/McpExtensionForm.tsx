@@ -3,6 +3,7 @@ import { renderLocalized } from '@shared/i18n/localizedText';
 import { useT } from '../../../i18n/uiLanguage';
 import { MetaChip } from './McpRow';
 import type { ExtensionFormDraft } from './mcpExtensionsModel';
+import type { ScopeAccount } from './mcpServerFormModel';
 import { ScopeField } from './McpServerForm';
 import { AREA_CLASS, BUTTON_CLASS, FormField, Note, SwitchField, TextField } from './SettingsKit';
 
@@ -15,10 +16,7 @@ const PATH_PICKERS: Partial<Record<McpUserConfigField['type'], () => Promise<str
   file: () => window.mage.pickMcpFile(),
 };
 
-interface AccountView {
-  readonly id: string;
-  readonly alias: string;
-}
+type AccountView = ScopeAccount;
 
 interface DetailProps {
   readonly extension: McpExtensionView;

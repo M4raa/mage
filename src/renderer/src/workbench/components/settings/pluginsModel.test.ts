@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { DiscoverPluginView, InstalledPluginView } from '@shared/capabilities';
-import { ALL_CATEGORIES, canUninstall, categoriesOf, filterByCategory, parseDiscoverSort, pluginRow, sortDiscover } from './pluginsModel';
+import { ALL_CATEGORIES, canUninstall, categoriesOf, filterByCategory, parseDiscoverSort, pluginBrings, pluginRow, sortDiscover } from './pluginsModel';
 
 const installed = (patch: Partial<InstalledPluginView>): InstalledPluginView => ({
   id: 'a@m',
@@ -99,5 +99,26 @@ describe('categoriesOf', () => {
 describe('parseDiscoverSort', () => {
   it('parseDiscoverSort_desconocido_installs', () => {
     expect(parseDiscoverSort('raro')).toBe('installs');
+  });
+});
+
+describe('pluginBrings', () => {
+  it('pluginBrings_someComponents_listsOnlyTheKindsItHasInOrder', () => {
+    const components = { skills: ['tdd'], commands: [], agents: ['planner'], hooks: true, mcpServers: ['github'] };
+
+    expect(pluginBrings(components)).toEqual([
+      { kind: 'skills', items: ['tdd'] },
+      { kind: 'agents', items: ['planner'] },
+      { kind: 'hooks', items: [] },
+      { kind: 'mcp', items: ['github'] },
+    ]);
+  });
+
+  it('pluginBrings_nothing_returnsEmpty', () => {
+    expect(pluginBrings({ skills: [], commands: [], agents: [], hooks: false, mcpServers: [] })).toEqual([]);
+  });
+
+  it('pluginBrings_unknown_returnsNull', () => {
+    expect(pluginBrings(undefined)).toBeNull();
   });
 });

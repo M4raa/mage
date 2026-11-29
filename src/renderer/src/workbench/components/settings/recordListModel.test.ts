@@ -3,8 +3,10 @@ import {
   countByFilter,
   filterRecords,
   groupRecords,
+  isDraftChanged,
   nextAfterRemoval,
   resolveSelection,
+  selectionAfterSave,
   type RecordFilter,
 } from './recordListModel';
 
@@ -44,6 +46,13 @@ describe('filterRecords', () => {
 
   it('filterRecords_emptyItems_returnsEmpty', () => {
     expect(filterRecords([], { filterId: 'all', query: 'x' }, SPEC)).toEqual([]);
+  });
+
+  it('filterRecords_searchText_findsTextTheRowDoesNotShow', () => {
+    const withAuthor = { ...SPEC, searchText: (item: Item) => (item.id === 'b' ? 'Anthropic · claude-plugins-official' : '') };
+
+    expect(ids(filterRecords(ITEMS, { filterId: 'all', query: 'anthropic' }, withAuthor))).toEqual(['b']);
+    expect(ids(filterRecords(ITEMS, { filterId: 'all', query: 'anthropic' }, SPEC))).toEqual([]);
   });
 });
 
@@ -110,5 +119,42 @@ describe('nextAfterRemoval', () => {
 
   it('nextAfterRemoval_unknownId_returnsNull', () => {
     expect(nextAfterRemoval(['a', 'b'], 'zzz')).toBeNull();
+  });
+});
+
+describe('isDraftChanged', () => {
+  it('isDraftChanged_sameValuesInNewObject_returnsFalse', () => {
+    const original = { name: 'ollama', models: 'llama3', tools: 'auto' };
+
+    expect(isDraftChanged(original, { ...original })).toBe(false);
+  });
+
+  it('isDraftChanged_oneFieldEdited_returnsTrue', () => {
+    expect(isDraftChanged({ name: 'a', pattern: 'x' }, { name: 'a', pattern: 'y' })).toBe(true);
+  });
+
+  it('isDraftChanged_editedAndBackToOriginal_returnsFalse', () => {
+    const original = { name: 'a', args: ['--x'] };
+    const edited = { ...original, args: ['--x', '--y'] };
+
+    expect(isDraftChanged(original, { ...edited, args: ['--x'] })).toBe(false);
+  });
+
+  it('isDraftChanged_nullDrafts_returnsFalse', () => {
+    expect(isDraftChanged(null, null)).toBe(false);
+  });
+});
+
+describe('selectionAfterSave', () => {
+  it('selectionAfterSave_renamedRecord_followsTheNewId', () => {
+    expect(selectionAfterSave('old-name', 'new-name')).toBe('new-name');
+  });
+
+  it('selectionAfterSave_saveWithoutId_keepsTheCurrentOne', () => {
+    expect(selectionAfterSave('same', undefined)).toBe('same');
+  });
+
+  it('selectionAfterSave_emptyId_keepsTheCurrentOne', () => {
+    expect(selectionAfterSave('same', '')).toBe('same');
   });
 });

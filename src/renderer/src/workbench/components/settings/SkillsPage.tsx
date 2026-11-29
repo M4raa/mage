@@ -5,10 +5,10 @@ import type { Translate } from '@shared/i18n/translator';
 import { useT } from '../../../i18n/uiLanguage';
 import { describeError } from '../../describeError';
 import type { Account } from '../../types';
-import { accountChoice, useClaudeAccountChoice } from './CapabilityPage';
+import { accountChoice, useClaudeAccountChoice } from './useClaudeAccountChoice';
 import { CatalogList } from './CatalogList';
 import { RecordList, type RecordListSpec } from './RecordList';
-import { BUTTON_CLASS, SettingsPage } from './SettingsKit';
+import { BUTTON_CLASS, InlineConfirm, SettingsPage } from './SettingsKit';
 import { SkillDetail } from './SkillDetail';
 import { canUninstall, classifySkills, SKILL_GROUP_ORDER, sortByName, type SkillEntry, type SkillOriginKind } from './skillsModel';
 
@@ -66,6 +66,9 @@ interface SkillListDeps {
   readonly accountDir: string;
   readonly head: React.ReactNode;
   readonly uninstall: (entry: SkillEntry) => Promise<void>;
+  // La skill del catálogo editada a mano que espera la segunda confirmación (perder los cambios), si la hay.
+  readonly discard: React.ReactNode;
+  readonly discardFor: string | null;
 }
 
 // El motivo por el que una skill no se puede quitar desde aquí (su candado), o null si se puede.
@@ -95,7 +98,13 @@ export function skillListSpec(deps: SkillListDeps): RecordListSpec<SkillEntry, n
     head: deps.head,
     readOnly: (entry) => lockReason(t, entry),
     toDraft: () => null,
-    renderForm: ({ item }) => (item === null ? null : <SkillDetail entry={item} accountDir={deps.accountDir} originText={skillOriginText(t, item)} />),
+    renderForm: ({ item }) =>
+      item === null ? null : (
+        <>
+          {deps.discardFor === item.name && deps.discard}
+          <SkillDetail entry={item} accountDir={deps.accountDir} originText={skillOriginText(t, item)} />
+        </>
+      ),
     remove: deps.uninstall,
     removeLabel: t('settings.skills.uninstall'),
     removeConfirmLabel: t('settings.skills.uninstallConfirm'),
@@ -131,6 +140,35 @@ function SkillsHead({ accounts, accountDir, onAccount, onCatalog }: {
   );
 }
 
+interface DiscardChangesProps {
+  readonly name: string;
+  readonly items: readonly string[];
+  readonly onConfirm: () => Promise<void>;
+  readonly onCancel: () => void;
+}
+
+// Segunda confirmación, en la línea: la skill vino del catálogo y el usuario cambió sus ficheros; desinstalarla los pierde.
+function DiscardChangesConfirm({ name, items, onConfirm, onCancel }: DiscardChangesProps): React.JSX.Element {
+  const t = useT();
+  const [failure, setFailure] = useState<string | null>(null);
+  const confirm = (): void => {
+    setFailure(null);
+    onConfirm().catch((err: unknown) => setFailure(describeError(err)));
+  };
+  return (
+    <div data-skill-discard-changes={name} className="flex flex-col gap-[6px]">
+      <InlineConfirm
+        text={t('settings.skills.discardText', { name, items: items.join(', ') })}
+        confirmLabel={t('settings.skills.discardConfirm')}
+        cancelLabel={t('settings.records.no')}
+        onConfirm={confirm}
+        onCancel={onCancel}
+      />
+      {failure !== null && <span role="alert" className="text-[11px] text-mg-danger">{failure}</span>}
+    </div>
+  );
+}
+
 function listState(state: SkillsState): SkillListDeps['state'] {
   if (state.error !== null) return { error: state.error };
   return state.entries === null ? 'loading' : 'ready';
@@ -140,16 +178,27 @@ export function SkillsPage(): React.JSX.Element {
   const t = useT();
   const { accounts, accountDir, setAccountDir } = useClaudeAccountChoice();
   const [catalog, setCatalog] = useState(false);
+  const [discard, setDiscard] = useState<{ readonly name: string; readonly items: readonly string[] } | null>(null);
   const state = useSkillEntries(accountDir);
   const entries = useMemo(() => sortByName(state.entries ?? []), [state.entries]);
   if (accountDir === null) return <SettingsPage wide><p className="text-[11.5px] text-mg-muted">{t('capabilities.noClaudeAccounts')}</p></SettingsPage>;
   // Quitarla borra su carpeta (main) y la saca del catálogo cacheado; se vuelve a leer para que desaparezca de la lista.
-  const uninstall = async (entry: SkillEntry): Promise<void> => {
-    await window.mage.capabilitiesUninstallSkill({ accountDir, name: entry.name, origin: entry.origin });
+  // Una del catálogo editada a mano no se toca: queda esperando la segunda confirmación y el pie dice por qué.
+  const uninstall = async (entry: SkillEntry, discardChanges = false): Promise<void> => {
+    const result = await window.mage.capabilitiesUninstallSkill({ accountDir, name: entry.name, origin: entry.origin, discardChanges });
+    if (result.status === 'modifiedByUser') {
+      setDiscard({ name: entry.name, items: result.items });
+      throw new Error(t('settings.skills.modifiedFailure'));
+    }
+    setDiscard(null);
     state.reload();
   };
+  const pending = discard === null ? null : (entries.find((entry) => entry.name === discard.name) ?? null);
+  const discardNode = pending === null || discard === null ? null : (
+    <DiscardChangesConfirm name={pending.name} items={discard.items} onConfirm={() => uninstall(pending, true)} onCancel={() => setDiscard(null)} />
+  );
   const head = <SkillsHead accounts={accounts} accountDir={accountDir} onAccount={setAccountDir} onCatalog={() => setCatalog(true)} />;
-  const spec = skillListSpec({ t, entries, state: listState(state), accountDir, head, uninstall });
+  const spec = skillListSpec({ t, entries, state: listState(state), accountDir, head, uninstall, discard: discardNode, discardFor: discard?.name ?? null });
   return (
     <SettingsPage wide>
       <div data-capabilities-page="skills" className="flex flex-col gap-[10px]">

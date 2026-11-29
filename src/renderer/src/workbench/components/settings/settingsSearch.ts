@@ -65,7 +65,7 @@ export const SEARCH_ENTRIES: readonly SearchEntry[] = [
     'settings.themeMarket.heading',
   ]),
   ...entries('accounts', ['accounts.add.title']),
-  ...entries('providers', ['settings.providers.addProvider', 'settings.providers.shell.label']),
+  ...entries('providers', ['settings.providers.addProvider', 'settings.providers.shell.label', 'settings.providers.shell.field']),
   ...entries('skills', ['settings.skills.addFromCatalog']),
   ...entries('mcp', [
     'settings.sections.mcpServer.title',

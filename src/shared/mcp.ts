@@ -220,6 +220,14 @@ export function mcpScopeKey(family: McpProviderFamily, accountId: string | null 
   return accountId === null ? family : `${family}|${accountId}`;
 }
 
+// Familias cuyas cuentas se pueden elegir una a una en «Dónde se carga» (las que tienen varias cuentas en Mage).
+const FAMILIES_WITH_ACCOUNTS: ReadonlySet<McpProviderFamily> = new Set(['claude', 'codex']);
+
+// El destino de un lanzamiento: la cuenta solo cuenta en las familias que la distinguen.
+export function mcpTargetFor(family: McpProviderFamily, accountDir: string): McpTarget {
+  return { family, accountId: FAMILIES_WITH_ACCOUNTS.has(family) ? accountDir : null };
+}
+
 export function isInMcpScope(scope: McpScope, target: McpTarget): boolean {
   if (scope === null) return true;
   if (scope.includes(target.family)) return true;

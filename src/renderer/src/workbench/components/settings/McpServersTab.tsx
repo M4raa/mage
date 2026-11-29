@@ -8,7 +8,8 @@ import { describeError } from '../../describeError';
 import { useMcpStore } from '../../mcpStore';
 import { serverSummary, type McpTableRow, type McpTone } from '../../mcpView';
 import type { Account } from '../../types';
-import { useClaudeAccountChoice } from './CapabilityPage';
+import { useWorkbenchStore } from '../../workbenchStore';
+import { useClaudeAccountChoice } from './useClaudeAccountChoice';
 import { CatalogList } from './CatalogList';
 import { McpAgySyncPanel } from './McpAgySync';
 import { useAliasOf } from './McpAuthActions';
@@ -39,7 +40,8 @@ interface ServerListDeps {
   readonly t: Translate;
   readonly rows: readonly McpTableRow[];
   readonly state: RecordListSpec<McpTableRow, ServerFormDraft>['state'];
-  readonly claudeAccounts: readonly Account[];
+  // Las cuentas que ofrece «Dónde se carga»: las de Claude y las de Codex, cada una bajo su familia.
+  readonly scopeAccounts: readonly Account[];
   readonly aliasOf: (accountDir: string) => string;
   readonly head: React.ReactNode;
   readonly mutation: MutationDeps;
@@ -81,12 +83,13 @@ export function mcpServerListSpec(deps: ServerListDeps): RecordListSpec<McpTable
     readOnly: (row) => lockText(t, row),
     toDraft: (row) => serverFormDraft(row?.inventory ?? null),
     renderForm: ({ item, draft, setDraft }) =>
-      item !== null && !isCommonRow(item) ? <McpForeignDetail row={item} /> : <McpCommonForm row={item} draft={draft} setDraft={setDraft} accounts={deps.claudeAccounts} />,
+      item !== null && !isCommonRow(item) ? <McpForeignDetail row={item} /> : <McpCommonForm row={item} draft={draft} setDraft={setDraft} accounts={deps.scopeAccounts} />,
     validate: (draft) => {
       const problem = validateServerForm(draft);
       return problem === null ? null : renderLocalized(t, problem);
     },
-    save: async (row, draft) => void (await saveServerForm(deps.mutation, row.inventory, draft)),
+    // Devuelve el id con el nombre guardado: tras renombrarlo, el detalle sigue en el mismo servidor.
+    save: async (row, draft) => `server:${await saveServerForm(deps.mutation, row.inventory, draft)}`,
     canSave: isCommonRow,
     create: async (draft) => `server:${await saveServerForm(deps.mutation, null, draft)}`,
     remove: (row) => runMutation(deps.mutation, { op: 'remove', name: row.name }),
@@ -183,7 +186,8 @@ export function McpServersTab({ rows }: { readonly rows: readonly McpTableRow[] 
   const projectDirs = useMcpStore((s) => s.projectDirs);
   const load = useMcpStore((s) => s.load);
   const aliasOf = useAliasOf();
-  const { accounts, accountDir } = useClaudeAccountChoice();
+  const { accountDir } = useClaudeAccountChoice();
+  const allAccounts = useWorkbenchStore((s) => s.accounts);
   const { mutation, toggle, error } = useServerActions();
   const [catalog, setCatalog] = useState(false);
   const [importing, setImporting] = useState(false);
@@ -196,7 +200,7 @@ export function McpServersTab({ rows }: { readonly rows: readonly McpTableRow[] 
   }
   const head = <McpServersHead onImport={() => setImporting(true)} onCatalog={() => setCatalog(true)} />;
   const state = listState(t, inventoryLoaded, loadError);
-  const spec = mcpServerListSpec({ t, rows, state, claudeAccounts: accounts, aliasOf, head, mutation, onToggle: toggle, onRetry: () => void load(projectDirs) });
+  const spec = mcpServerListSpec({ t, rows, state, scopeAccounts: allAccounts, aliasOf, head, mutation, onToggle: toggle, onRetry: () => void load(projectDirs) });
   return (
     <div className="flex flex-col gap-[12px]">
       <McpNotices onImport={() => setImporting(true)} />

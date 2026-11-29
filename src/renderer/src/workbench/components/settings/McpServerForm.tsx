@@ -9,7 +9,7 @@ import { useMcpStore } from '../../mcpStore';
 import { McpAuthActions } from './McpAuthActions';
 import { McpKeyValueEditor } from './McpKeyValueEditor';
 import { MetaChip } from './McpRow';
-import { applyRevealed, scopeTargets, toggleTarget, type ScopeDraft, type ScopeTarget, type ServerFormDraft } from './mcpServerFormModel';
+import { applyRevealed, scopeTargets, toggleTarget, type ScopeAccount, type ScopeDraft, type ScopeTarget, type ServerFormDraft } from './mcpServerFormModel';
 import { AREA_CLASS, BUTTON_CLASS, FormField, Note, SegmentedField, TextField, type SegmentedOption } from './SettingsKit';
 
 // El detalle de un servidor en la lista de Servidores: lo común de Mage se edita (con Guardar/Cancelar); lo de otro
@@ -22,10 +22,7 @@ const TRANSPORT_LABELS = {
 } as const satisfies Readonly<Record<McpTransport, string>>;
 const TRANSPORT_ORDER = ['stdio', 'http', 'sse'] as const satisfies readonly McpTransport[];
 
-interface AccountView {
-  readonly id: string;
-  readonly alias: string;
-}
+type AccountView = ScopeAccount;
 
 // Lo que dice una fila con problemas y el campo para autenticar: lo comparten los comunes y lo ajeno.
 export function McpServerStatusBlock({ row }: { readonly row: McpTableRow }): React.JSX.Element | null {

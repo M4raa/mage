@@ -7,6 +7,7 @@ import { AddAccountFlow } from '../AddAccountFlow';
 import { AccountDetail } from './AccountDetail';
 import {
   ACCOUNT_GROUP_ORDER,
+  agyMeters,
   applyAccountDraft,
   canDelete,
   groupOfAccount,
@@ -46,7 +47,7 @@ function AccountAvatar({ account }: { readonly account: Account }): React.JSX.El
   );
 }
 
-function Meter({ label, usage }: { readonly label: string; readonly usage: UsageWindow }): React.JSX.Element {
+function Meter({ label, usage }: { readonly label: string; readonly usage: Pick<UsageWindow, 'pct'> & { readonly label?: string } }): React.JSX.Element {
   const pct = Number.isFinite(usage.pct) ? Math.min(100, Math.max(0, Math.round(usage.pct))) : 0;
   return (
     <span className="inline-flex flex-col gap-[2px]" title={usage.label}>
@@ -61,14 +62,28 @@ function Meter({ label, usage }: { readonly label: string; readonly usage: Usage
   );
 }
 
-// Los medidores de 5 h y 7 d, o «Factura API» en las de clave (no tienen ventanas de suscripción).
-function AccountMeters({ account }: { readonly account: Account }): React.JSX.Element {
+// Los medidores de 5 h y 7 d, o «Factura API» en las de clave (no tienen ventanas de suscripción). Una de agy pinta su
+// cuota real (`agyUsageByAccount`), no `account.usage`, que para agy no se rellena.
+function AccountMeters({ account }: { readonly account: Account }): React.JSX.Element | null {
   const t = useT();
+  const agy = useWorkbenchStore((s) => (account.providerId === 'agy' ? (s.agyUsageByAccount[account.id] ?? null) : null));
   if (account.apiBilled) return <span className="text-mg-warn-text">{apiBilledLabel()}</span>;
+  if (account.providerId === 'agy') return <AgyMeters meters={agyMeters(agy)} />;
   return (
     <span className="flex items-center gap-[12px]">
       <Meter label={t('settings.accounts.meter.fiveHour')} usage={account.usage.fiveHour} />
       <Meter label={t('settings.accounts.meter.weekly')} usage={account.usage.weekly} />
+    </span>
+  );
+}
+
+function AgyMeters({ meters }: { readonly meters: ReturnType<typeof agyMeters> }): React.JSX.Element | null {
+  const t = useT();
+  if (meters === null) return null;
+  return (
+    <span data-agy-meters="true" className="flex items-center gap-[12px]">
+      {meters.fiveHour !== null && <Meter label={t('settings.accounts.meter.fiveHour')} usage={{ pct: meters.fiveHour }} />}
+      {meters.weekly !== null && <Meter label={t('settings.accounts.meter.weekly')} usage={{ pct: meters.weekly }} />}
     </span>
   );
 }

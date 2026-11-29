@@ -35,12 +35,13 @@ import { BUTTON_CLASS, FormField, Note } from './SettingsKit';
 export function ProviderCliDetail({ entry }: { readonly entry: ProviderEntry }): React.JSX.Element {
   const probe = useProviderProbeStore((s) => s.probes[entry.id] ?? null);
   const defaults = useWorkbenchStore((s) => s.settings.defaultModelByProvider);
+  const setDefault = useWorkbenchStore((s) => s.setDefaultModelForProvider);
   const models = offeredModels(entry, probe?.result ?? null);
   const defaultModel = defaultModelForProvider(defaults, entry.id);
   return (
     <>
       <ExecutableField entry={entry} probe={probe} modelCount={models.length} />
-      <ModelField entry={entry} models={models} value={defaultModel} />
+      <ModelField entry={entry} models={models} value={defaultModel} onChange={(model) => setDefault(entry.id, model)} />
       <EffortField entry={entry} models={models} defaultModel={defaultModel} />
       {entry.id === 'claude' && <ClaudePermissionField />}
       {(entry.id === CODEX_PROVIDER_ID || entry.id === AGY_PROVIDER_ID) && <CliPermissionField entry={entry} />}
@@ -91,15 +92,15 @@ function ModelsLine({ probe, count }: { readonly probe: ProbeState | null; reado
   );
 }
 
-// El modelo por defecto de un proveedor que lee por sí solo su catálogo y su valor (lo usan los endpoints propios).
-export function DefaultModelField({ entry }: { readonly entry: ProviderEntry }): React.JSX.Element {
-  const probe = useProviderProbeStore((s) => s.probes[entry.id] ?? null);
-  const defaults = useWorkbenchStore((s) => s.settings.defaultModelByProvider);
-  return <ModelField entry={entry} models={offeredModels(entry, probe?.result ?? null)} value={defaultModelForProvider(defaults, entry.id)} />;
+interface ModelFieldProps {
+  readonly entry: ProviderEntry;
+  readonly models: ReturnType<typeof offeredModels>;
+  readonly value: string;
+  readonly onChange: (model: string) => void;
 }
 
-function ModelField({ entry, models, value }: { readonly entry: ProviderEntry; readonly models: ReturnType<typeof offeredModels>; readonly value: string }): React.JSX.Element {
-  const setDefault = useWorkbenchStore((s) => s.setDefaultModelForProvider);
+// El modelo por defecto: un CLI lo escribe al momento; un endpoint propio, en su borrador (Guardar/Cancelar).
+export function ModelField({ entry, models, value, onChange }: ModelFieldProps): React.JSX.Element {
   const t = useT();
   return (
     <FormField labelKey="settings.providers.defaultModel">
@@ -107,7 +108,7 @@ function ModelField({ entry, models, value }: { readonly entry: ProviderEntry; r
         value={value}
         options={models.map((model) => ({ value: model.id, label: model.label }))}
         ariaLabel={t('settings.providers.defaultModelAria', { provider: entry.label })}
-        onChange={(model) => setDefault(entry.id, model)}
+        onChange={onChange}
       />
     </FormField>
   );

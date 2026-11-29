@@ -1,3 +1,4 @@
+import type { AgyUsageSnapshot } from '@shared/usage';
 import type { Account } from '../../types';
 import type { SettingsIntent } from '../../workbenchStore';
 
@@ -12,6 +13,26 @@ const GROUP_BY_PROVIDER: Readonly<Record<string, (typeof ACCOUNT_GROUP_ORDER)[nu
   codex: 'Codex',
   agy: 'Antigravity',
 };
+
+// Ventana de 5 h en el `/usage` de agy; cualquier otra es la semanal (igual que el popover de uso).
+const AGY_FIVE_HOUR_WINDOW = '5h';
+
+export interface AgyMeters {
+  readonly fiveHour: number | null;
+  readonly weekly: number | null;
+}
+
+// Los medidores de una cuenta de agy por suscripción: su cuota va por grupo de modelos, así que cada ventana enseña el
+// grupo más gastado (el que antes se agota). null si aún no se leyó o agy no la dio: no se pinta un 0 % inventado.
+export function agyMeters(snapshot: AgyUsageSnapshot | null): AgyMeters | null {
+  if (snapshot === null || snapshot.status !== 'ok') return null;
+  const buckets = snapshot.groups.flatMap((group) => group.buckets);
+  const most = (fiveHour: boolean): number | null => {
+    const used = buckets.filter((bucket) => (bucket.window === AGY_FIVE_HOUR_WINDOW) === fiveHour).map((bucket) => bucket.usedPercent);
+    return used.length === 0 ? null : Math.max(...used);
+  };
+  return { fiveHour: most(true), weekly: most(false) };
+}
 
 // El grupo de una cuenta. Un proveedor que la lista no conoce cae en su propio nombre, así que sigue saliendo.
 export function groupOfAccount(account: Pick<Account, 'providerId' | 'provider'>): string {

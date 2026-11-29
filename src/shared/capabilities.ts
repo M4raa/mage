@@ -27,6 +27,15 @@ export interface InstalledPluginView {
   readonly scopes: readonly PluginScope[];
   readonly version: string | null;
   readonly enabled: boolean; // settings.json → enabledPlugins[id] === true
+  // Lo que trae (de su carpeta instalada y su manifiesto); ausente si la carpeta no se encuentra.
+  readonly components?: PluginComponentsView;
+}
+export interface PluginComponentsView {
+  readonly skills: readonly string[];
+  readonly commands: readonly string[];
+  readonly agents: readonly string[];
+  readonly hooks: boolean;
+  readonly mcpServers: readonly string[];
 }
 export interface CapabilitiesOverview {
   readonly accountDir: string;
@@ -48,6 +57,12 @@ export interface PluginActionParams { readonly accountDir: string; readonly acti
 export const SKILL_ORIGINS = ['user', 'project', 'plugin', 'organization'] as const;
 export type SkillOrigin = (typeof SKILL_ORIGINS)[number];
 export interface SkillFileParams { readonly accountDir: string; readonly name: string; readonly origin: SkillOrigin }
+// `discardChanges`: una skill instalada desde el catálogo y editada a mano se quita igualmente, con los cambios del
+// usuario. Solo tras una segunda confirmación explícita en Ajustes › Skills.
+export interface SkillUninstallParams extends SkillFileParams { readonly discardChanges?: boolean }
+export type SkillUninstallResult =
+  | { readonly status: 'uninstalled' }
+  | { readonly status: 'modifiedByUser'; readonly items: readonly string[] };
 export type SkillFileView =
   | { readonly state: 'ok'; readonly path: string; readonly content: string }
   | { readonly state: 'too_large'; readonly path: string; readonly sizeBytes: number }

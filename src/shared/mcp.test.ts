@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createTranslator } from './i18n/translator';
 import { renderLocalized, UserFacingError, type LocalizedText } from './i18n/localizedText';
-import { familiesInScope, isInMcpScope, mcpFamilyOf, toServerDraft, toServerObject, transportOf, validateServerDraft, validateServers, type McpServerDraft } from './mcp';
+import { familiesInScope, isInMcpScope, mcpFamilyOf, mcpTargetFor, toServerDraft, toServerObject, transportOf, validateServerDraft, validateServers, type McpServerDraft } from './mcp';
 
 const es = (text: LocalizedText | null): string | null => (text === null ? null : renderLocalized(createTranslator('es'), text));
 
@@ -165,6 +165,25 @@ describe('validateServers', () => {
 
   it('validateServers_listaVacia_esValida', () => {
     expect(validateServers([])).toBeNull();
+  });
+});
+
+describe('mcpTargetFor', () => {
+  it('mcpTargetFor_codexAccount_keepsItsAccountSoAScopedServerLoadsOnlyThere', () => {
+    const target = mcpTargetFor('codex', 'C:\\Users\\u\\.codex-trabajo');
+
+    expect(target).toEqual({ family: 'codex', accountId: 'C:\\Users\\u\\.codex-trabajo' });
+    expect(isInMcpScope(['codex|C:\\Users\\u\\.codex-trabajo'], target)).toBe(true);
+    expect(isInMcpScope(['codex|C:\\Users\\u\\.codex'], target)).toBe(false);
+  });
+
+  it('mcpTargetFor_claudeAccount_keepsItsAccount', () => {
+    expect(mcpTargetFor('claude', '/home/u/.claude').accountId).toBe('/home/u/.claude');
+  });
+
+  it('mcpTargetFor_agyOrLocal_hasNoAccount', () => {
+    expect(mcpTargetFor('agy', '/home/u/.gemini').accountId).toBeNull();
+    expect(mcpTargetFor('local', '/x').accountId).toBeNull();
   });
 });
 

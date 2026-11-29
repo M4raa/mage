@@ -351,7 +351,6 @@ export interface MessageValues {
   readonly "artifactsPanel.loadError": { readonly "error": string | number };
   readonly "artifactsPanel.viewAll": never;
   readonly "capabilities.account.aria": never;
-  readonly "capabilities.add": never;
   readonly "capabilities.connectors.auth.individual": never;
   readonly "capabilities.connectors.chip.custom": never;
   readonly "capabilities.connectors.chip.included": never;
@@ -408,7 +407,6 @@ export interface MessageValues {
   readonly "capabilities.plugins.searchPlaceholder": never;
   readonly "capabilities.plugins.sort.installs": never;
   readonly "capabilities.plugins.sort.name": never;
-  readonly "capabilities.search.aria": never;
   readonly "capabilities.skills.copy": { readonly "name": string | number };
   readonly "capabilities.skills.detail.by.organization": never;
   readonly "capabilities.skills.detail.by.plugin": { readonly "plugin": string | number };
@@ -436,9 +434,6 @@ export interface MessageValues {
   readonly "capabilities.skills.origin.user": never;
   readonly "capabilities.skills.searchPlaceholder": never;
   readonly "capabilities.sort.aria": never;
-  readonly "capabilities.tabs.aria": never;
-  readonly "capabilities.tabs.discover": never;
-  readonly "capabilities.tabs.mine": never;
   readonly "chat.activity.closeDetail": never;
   readonly "chat.activity.closeStepDetail": never;
   readonly "chat.activity.decision.allowed": never;
@@ -1359,7 +1354,6 @@ export interface MessageValues {
   readonly "library.engineOk": { readonly "engine": string | number };
   readonly "library.error.secretsChanged": { readonly "packageId": string | number };
   readonly "library.error.secretsRequired": { readonly "names": string | number; readonly "packageId": string | number };
-  readonly "library.filter.all": never;
   readonly "library.keyed.badge": never;
   readonly "library.keyed.explain": never;
   readonly "library.keyed.fieldAria": { readonly "name": string | number };
@@ -1386,7 +1380,6 @@ export interface MessageValues {
   readonly "library.preview.title": { readonly "account": string | number; readonly "title": string | number };
   readonly "library.provenance": { readonly "date": string | number; readonly "ref": string | number; readonly "repo": string | number };
   readonly "library.provenanceCommit": { readonly "commit": string | number };
-  readonly "library.publisher": { readonly "publisher": string | number };
   readonly "library.result.collision": { readonly "items": string | number };
   readonly "library.result.done": never;
   readonly "library.result.modifiedByUser": { readonly "items": string | number };
@@ -1397,7 +1390,6 @@ export interface MessageValues {
   readonly "library.status.disabled": { readonly "version": string | number };
   readonly "library.status.installed": { readonly "version": string | number };
   readonly "library.status.updateAvailable": { readonly "version": string | number };
-  readonly "library.version": { readonly "version": string | number };
   readonly "mcp.agy.action.add": never;
   readonly "mcp.agy.action.remove": never;
   readonly "mcp.agy.action.skip": never;
@@ -1596,7 +1588,6 @@ export interface MessageValues {
   readonly "mcp.serverDialog.urlAria": never;
   readonly "mcp.serverDialog.valueAria": { readonly "index": string | number; readonly "title": string | number };
   readonly "mcp.serverDialog.valuePlaceholder": never;
-  readonly "mcp.servers.column.providers": never;
   readonly "mcp.servers.copyAria": { readonly "name": string | number };
   readonly "mcp.servers.copyTip": never;
   readonly "mcp.servers.import": never;
@@ -2187,7 +2178,6 @@ export interface MessageValues {
   readonly "settings.language.label": never;
   readonly "settings.language.system": never;
   readonly "settings.language.systemHint": { readonly "language": string | number };
-  readonly "settings.library.intro": never;
   readonly "settings.mcp.addFromCatalog": never;
   readonly "settings.mcp.agyCopyMark": never;
   readonly "settings.mcp.authHint": never;
@@ -2333,6 +2323,14 @@ export interface MessageValues {
   readonly "settings.permissions.tabsAria": never;
   readonly "settings.plugins.addFromCatalog": never;
   readonly "settings.plugins.backToInstalled": never;
+  readonly "settings.plugins.brings.agents": never;
+  readonly "settings.plugins.brings.commands": never;
+  readonly "settings.plugins.brings.hooks": never;
+  readonly "settings.plugins.brings.hooksYes": never;
+  readonly "settings.plugins.brings.mcp": never;
+  readonly "settings.plugins.brings.nothing": never;
+  readonly "settings.plugins.brings.skills": never;
+  readonly "settings.plugins.brings.title": never;
   readonly "settings.plugins.discoverSearch": never;
   readonly "settings.plugins.emptyText": never;
   readonly "settings.plugins.field.account": never;
@@ -2518,6 +2516,8 @@ export interface MessageValues {
   readonly "settings.sharedConfig.unknownContent": never;
   readonly "settings.skills.addFromCatalog": never;
   readonly "settings.skills.backToMine": never;
+  readonly "settings.skills.discardConfirm": never;
+  readonly "settings.skills.discardText": { readonly "items": string | number; readonly "name": string | number };
   readonly "settings.skills.emptyText": never;
   readonly "settings.skills.group.organization": never;
   readonly "settings.skills.group.plugin": never;
@@ -2525,6 +2525,7 @@ export interface MessageValues {
   readonly "settings.skills.group.user": never;
   readonly "settings.skills.lock.organization": never;
   readonly "settings.skills.lock.plugin": { readonly "plugin": string | number };
+  readonly "settings.skills.modifiedFailure": never;
   readonly "settings.skills.uninstall": never;
   readonly "settings.skills.uninstallConfirm": never;
   readonly "settings.skills.uninstallText": { readonly "name": string | number };
@@ -2626,7 +2627,6 @@ export interface MessageValues {
   readonly "settings.update.status.ready": { readonly "version": string | number };
   readonly "settings.update.status.upToDate": { readonly "version": string | number };
   readonly "settings.update.viewAndRestart": never;
-  readonly "settings.widget.description": never;
   readonly "settings.widget.descriptionCompanion": never;
   readonly "settings.widget.doNotDisturb": never;
   readonly "settings.widget.doNotDisturbHint": never;

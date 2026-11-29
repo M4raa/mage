@@ -206,7 +206,7 @@ import {
 import { createMcpServices, type McpServices } from './config/mcpServices';
 import { claudeSharedLaunch } from './config/mcpProviderTranslate';
 import { mergeServerLists, selectForTarget, type ResolvedMcpServer } from './config/mcpResolved';
-import { mcpFamilyOf } from '@shared/mcp';
+import { mcpFamilyOf, mcpTargetFor } from '@shared/mcp';
 import { AccountService } from './accounts/accountService';
 import { ConversationsService, withCreator, withHostOwner, withLastAccount, withScheduledTaskRun, type ConversationsDeps } from './conversations/conversationsService';
 import { taskRunMarker } from './tasks/taskRunMarker';
@@ -623,7 +623,7 @@ function loadSharedLaunch(provider: string, accountDir: string, sessionId: strin
   const settingsCommon = getSharedConfigService().loadSettingsCommon(settingsCommonPath());
   const settings = getSettingsStore().load();
   const caller = mageCallerFor(provider, accountDir, sessionId);
-  const servers = withLibraryServers(selectForTarget(shared.servers, { family, accountId: family === 'claude' ? account : null }), family, account);
+  const servers = withLibraryServers(selectForTarget(shared.servers, mcpTargetFor(family, account)), family, account);
   return {
     mcpServers: withMageServer(servers, settings.mageMcpEnabled, caller.mageCaller),
     settingsFragment: family === 'claude' ? claudeSettingsFragment(withTaskDirectories(buildSettingsFragment(settingsCommon), launchingTaskExtras), settings.mageMcpEnabled && caller.mageCaller !== undefined) : buildSettingsFragment(settingsCommon),
@@ -3349,6 +3349,8 @@ function registerSessionIpc2(): void {
   // de informacion del chat para saber si la conversacion vive en el scratchpad.
   ipcMain.handle(IpcChannel.SessionGetScratchRoot, () => scratchRoot());
   ipcMain.handle(IpcChannel.SessionGetScratchRoots, () => scratchRoots());
+  // Solo lectura: la carpeta de usuario, para marcarla como riesgo en Carpetas de confianza.
+  ipcMain.handle(IpcChannel.SystemHomeDir, (): string => accountsHome());
   ipcMain.handle(IpcChannel.FsExistsDirs, (_e, paths: unknown): readonly boolean[] => existsDirs(paths));
   ipcMain.handle(IpcChannel.CodexInstalled, (): boolean => findCodexBinary() !== null);
   // Uso de la suscripcion de agy (`/usage`, gratis: 0 turnos, medido en 1.2.14), con TTL.
@@ -4338,9 +4340,11 @@ function registerCapabilitiesIpcFromMain(): void {
     skillFile: (params) => readSkillFile({ fs: nodeCapabilityFs(), projectDir: getCommandCatalogStore().loadCwd(params.accountDir) }, params),
     // Tras quitarla se saca también del catálogo cacheado: solo se reescribe cuando una sesión lo reporta.
     uninstallSkill: async (params) => {
-      const deps = { fs: nodeSkillRemoveFs(), projectDir: getCommandCatalogStore().loadCwd(params.accountDir), libraryTarget: libraryTargetOfSkill, libraryRemove: (target: LibraryTarget) => getLibraryService().apply('remove', target) };
-      await uninstallSkill(deps, params);
-      getCommandCatalogStore().removeCommand(params.accountDir, params.name);
+      const libraryRemove = (target: LibraryTarget, discard: boolean) => (discard ? getLibraryService().removeDiscardingChanges(target) : getLibraryService().apply('remove', target));
+      const deps = { fs: nodeSkillRemoveFs(), projectDir: getCommandCatalogStore().loadCwd(params.accountDir), libraryTarget: libraryTargetOfSkill, libraryRemove };
+      const result = await uninstallSkill(deps, params);
+      if (result.status === 'uninstalled') getCommandCatalogStore().removeCommand(params.accountDir, params.name);
+      return result;
     },
   });
 }

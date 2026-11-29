@@ -25,7 +25,7 @@ import type { UsageInfo } from './usage';
 import type { StatusInfo } from './status';
 import type { TranscriptBatch, TranscriptTailPosition } from './transcripts';
 import type { MemoryFile } from './memory';
-import type { CapabilitiesOverview, PluginActionParams, PluginCatalogView, SkillFileParams, SkillFileView } from './capabilities';
+import type { CapabilitiesOverview, PluginActionParams, PluginCatalogView, SkillFileParams, SkillFileView, SkillUninstallParams, SkillUninstallResult } from './capabilities';
 import type { ConversationSummary, DeleteConversationParams, MigrateConversationParams, MigrateConversationResult, MoveConversationParams, MoveConversationResult } from './conversations';
 import type { PersistedWorkspace } from './state';
 import type { AppSettings } from './settings';
@@ -95,6 +95,8 @@ export interface ProviderProbeResult {
   readonly endpoint: string | null;
   readonly models: readonly ProviderModel[] | null;
   readonly error: LocalizedText | null;
+  // Versión del CLI (`<cli> --version`); ausente en un endpoint o si el binario no la dice.
+  readonly version?: string;
 }
 
 // --- Canales renderer -> main (request/response via ipcRenderer.invoke) -----------------------
@@ -138,6 +140,7 @@ export const IpcChannel = {
   // La RAIZ de los borradores, sin crear nada (a diferencia de la de arriba, que acuña una carpeta).
   SessionGetScratchRoot: 'session:getScratchRoot',
   SessionGetScratchRoots: 'session:getScratchRoots',
+  SystemHomeDir: 'system:homeDir',
   FsExistsDirs: 'fs:existsDirs',
   // ¿Esta instalado el CLI de Antigravity (E3)? Solo main puede mirar el disco/PATH.
   AgyInstalled: 'engine:agyInstalled',
@@ -1068,6 +1071,9 @@ export interface MageApi {
   // llamada, asi que no vale para averiguar la raiz — devolveria un hermano, no el padre.
   getScratchRoot(): Promise<string>;
   getScratchRoots?(): Promise<readonly string[]>;
+  // La carpeta de usuario (`os.homedir()`; con el HOME de prueba de verify:gui, ese). Solo lectura: Carpetas de
+  // confianza la marca como riesgo.
+  homeDir(): Promise<string>;
   // ¿Existe cada carpeta, en el mismo orden? Para no ofrecer proyectos recientes borrados (P-028, 16).
   existsDirs(paths: readonly string[]): Promise<readonly boolean[]>;
   // ¿Esta instalado el CLI `agy` (E3)? El renderer no puede mirar el PATH ni el disco, y ofrecer un
@@ -1433,7 +1439,8 @@ export interface MageApi {
   capabilitiesPluginAction(params: PluginActionParams): Promise<void>;
   capabilitiesSkillFile(params: SkillFileParams): Promise<SkillFileView>;
   // Borra la carpeta de una skill propia o de proyecto (nunca la de una organización ni la de un plugin). No se puede deshacer.
-  capabilitiesUninstallSkill(params: SkillFileParams): Promise<void>;
+  // Una del catálogo editada a mano devuelve `modifiedByUser` sin tocar nada, salvo con `discardChanges`.
+  capabilitiesUninstallSkill(params: SkillUninstallParams): Promise<SkillUninstallResult>;
   // --- Navegador de Mage (F11b.3) ---
   browserList(): Promise<readonly BrowserEntryState[]>;
   browserOpen(sessionId: string): Promise<readonly BrowserEntryState[]>;

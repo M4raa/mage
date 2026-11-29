@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { folderRowView, homeFromAccounts, isTrustedFolderListed, visibleTrustedFolders } from './trustedFoldersModel';
+import { folderRowView, isTrustedFolderListed, parseHomeDir, visibleTrustedFolders } from './trustedFoldersModel';
 
 const SCRATCH_ROOT = 'C:\\Users\\ana\\AppData\\Local\\Temp\\mage-scratch';
 
@@ -45,60 +45,61 @@ describe('visibleTrustedFolders', () => {
 describe('folderRowView', () => {
   const HOME = 'C:\\Users\\ana';
 
-  it('folderRowView_homeItself_marksRisk', () => {
-    expect(folderRowView('C:\\Users\\ana', HOME).risk).toBe(true);
+  it('folderRowView_homeItself_marksHomeRisk', () => {
+    expect(folderRowView('C:\\Users\\ana', HOME).risk).toBe('home');
   });
 
-  it('folderRowView_homeWithOtherSeparatorsAndCase_marksRisk', () => {
-    expect(folderRowView('c:/users/ANA/', HOME).risk).toBe(true);
+  it('folderRowView_homeWithOtherSeparatorsAndCase_marksHomeRisk', () => {
+    expect(folderRowView('c:/users/ANA/', HOME).risk).toBe('home');
   });
 
   it('folderRowView_folderInsideHome_noRisk', () => {
-    expect(folderRowView('C:\\Users\\ana\\proyectos', HOME).risk).toBe(false);
+    expect(folderRowView('C:\\Users\\ana\\proyectos', HOME).risk).toBeNull();
   });
 
-  it('folderRowView_homeUnknown_noRisk', () => {
-    expect(folderRowView('C:\\Users\\ana', null).risk).toBe(false);
+  it('folderRowView_homeUnknown_noHomeRisk', () => {
+    expect(folderRowView('C:\\Users\\ana', null).risk).toBeNull();
+  });
+
+  it.each(['C:\\', 'd:/', 'C:', '/', '//'])('folderRowView_driveOrFilesystemRoot_marksRootRisk (%s)', (root) => {
+    expect(folderRowView(root, HOME).risk).toBe('root');
+  });
+
+  it('folderRowView_folderUnderDriveRoot_noRisk', () => {
+    expect(folderRowView('C:\\proyectos', HOME).risk).toBeNull();
   });
 
   it('folderRowView_windowsPath_splitsNameAndParent', () => {
     const view = folderRowView('C:\\proyectos\\app\\', HOME);
 
-    expect(view).toEqual({ name: 'app', parent: 'C:\\proyectos', risk: false });
+    expect(view).toEqual({ name: 'app', parent: 'C:\\proyectos', risk: null });
   });
 
   it('folderRowView_posixPath_splitsNameAndParent', () => {
-    expect(folderRowView('/home/ana/app', '/home/ana')).toEqual({ name: 'app', parent: '/home/ana', risk: false });
+    expect(folderRowView('/home/ana/app', '/home/ana')).toEqual({ name: 'app', parent: '/home/ana', risk: null });
   });
 
   it('folderRowView_childOfPosixRoot_parentIsRoot', () => {
-    expect(folderRowView('/srv', null)).toEqual({ name: 'srv', parent: '/', risk: false });
+    expect(folderRowView('/srv', null)).toEqual({ name: 'srv', parent: '/', risk: null });
   });
 
   it('folderRowView_childOfDriveRoot_parentKeepsSeparator', () => {
-    expect(folderRowView('D:\\datos', null)).toEqual({ name: 'datos', parent: 'D:\\', risk: false });
+    expect(folderRowView('D:\\datos', null)).toEqual({ name: 'datos', parent: 'D:\\', risk: null });
   });
 
   it('folderRowView_noSeparator_nameIsThePath', () => {
-    expect(folderRowView('relativa', null)).toEqual({ name: 'relativa', parent: '', risk: false });
+    expect(folderRowView('relativa', null)).toEqual({ name: 'relativa', parent: '', risk: null });
   });
 });
 
-describe('homeFromAccounts', () => {
-  const account = (id: string, providerId: string, isMain: boolean) => ({ id, providerId, isMain });
-
-  it('homeFromAccounts_mainClaudeAccount_parentOfItsDir', () => {
-    const accounts = [account('C:\\Users\\ana\\.claude-p', 'claude', false), account('C:\\Users\\ana\\.claude', 'claude', true)];
-
-    expect(homeFromAccounts(accounts)).toBe('C:\\Users\\ana');
+describe('parseHomeDir', () => {
+  it('parseHomeDir_absolutePath_returnsIt', () => {
+    expect(parseHomeDir('C:\\Users\\ana')).toBe('C:\\Users\\ana');
+    expect(parseHomeDir('/home/ana')).toBe('/home/ana');
   });
 
-  it('homeFromAccounts_mainIsNotClaude_ignoresIt', () => {
-    expect(homeFromAccounts([account('C:\\Users\\ana\\.codex', 'codex', true)])).toBeNull();
-  });
-
-  it('homeFromAccounts_noAccounts_null', () => {
-    expect(homeFromAccounts([])).toBeNull();
+  it.each([null, undefined, 42, '', '   ', 'relativa'])('parseHomeDir_notAnAbsolutePath_throwsWithTheValue (%s)', (raw) => {
+    expect(() => parseHomeDir(raw)).toThrow(JSON.stringify(raw) ?? 'undefined');
   });
 });
 
