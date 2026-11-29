@@ -2,7 +2,8 @@ import { existsSync } from 'node:fs';
 import { homedir, platform } from 'node:os';
 import { win32 } from 'node:path';
 import { localized, UserFacingError } from '@shared/i18n/localizedText';
-import { firstExistingPath } from './agentBinaryResolver';
+import type { LogFn } from '../debug/logBus';
+import { firstExistingPath, spawnWithScriptOverride, type AgentSpawnCommand } from './agentBinaryResolver';
 import { isCommandOnPath } from './commandOnPath';
 
 // Localizacion del binario `agy` (CLI de Antigravity, E3). Mismo patron que claudeBinaryResolver:
@@ -52,6 +53,28 @@ export function resolveAgyBinary(deps: AgyResolverDeps = defaultAgyDeps()): stri
   const found = findAgyBinary(deps);
   if (found !== null) return found;
   throw new UserFacingError(localized('errors.os.agyNotFound', { command: agyCommandName(deps.platform) }));
+}
+
+export interface AgySpawnDeps {
+  readonly isPackaged: boolean; // app.isPackaged
+  readonly execPath: string; // process.execPath: el binario de Electron
+  readonly log: LogFn;
+  readonly resolver?: AgyResolverDeps; // por defecto, el entorno real
+}
+
+// Cómo lanzar `agy <args>`. Con la app SIN empaquetar, un MAGE_AGY_BIN que es un script de Node se lanza con el Node de
+// Electron (el servidor ACP falso de los tests y de verify:gui); empaquetada se ignora con aviso (`spawnWithScriptOverride`).
+export function agySpawnCommand(args: readonly string[], deps: AgySpawnDeps): AgentSpawnCommand {
+  const resolver = deps.resolver ?? defaultAgyDeps();
+  return spawnWithScriptOverride({
+    override: resolver.binOverride ?? '',
+    envName: 'MAGE_AGY_BIN',
+    args,
+    isPackaged: deps.isPackaged,
+    execPath: deps.execPath,
+    log: deps.log,
+    resolve: (binOverride) => resolveAgyBinary({ ...resolver, binOverride }),
+  });
 }
 
 // Candidatos de instalacion por SO. Windows: %LOCALAPPDATA%\agy\bin (y su equivalente bajo HOME, por
