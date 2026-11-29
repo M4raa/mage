@@ -10,7 +10,7 @@ import { apiBilledLabel } from '../accountView';
 import { t as translate, useT } from '../../i18n/uiLanguage';
 import { EMPTY_CUSTOM_PROVIDER_DRAFT, validateCustomProviderDraft, type CustomProviderDraft } from '../models';
 import { CliLoginPanel, useCliLogin } from './CliLoginPanel';
-import { ProviderForm } from './settings/ProvidersSection';
+import { ProviderForm } from './settings/ProviderForm';
 import { describeError } from '../describeError';
 
 // Dialogo de alta de cuenta (grupo E): cualquier celda de la matriz FABRICANTE × FORMA DE PAGO.

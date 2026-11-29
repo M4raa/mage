@@ -1,4 +1,5 @@
 import type { MessageKey } from '@shared/i18n/messageKeys.generated';
+import type { ProbeState } from './providerProbeStore';
 
 // Registro de las secciones de Ajustes y de sus grupos. Es lógica pura: `SettingsView` solo lo pinta.
 // `nav`, `title` y `lede` son claves del catálogo (se traducen al pintar, nunca al importar).
@@ -87,8 +88,34 @@ export function initialSection(requested: string | null | undefined): SectionKey
   return SECTION_BY_KEY.get(requested)?.key ?? FIRST_SECTION;
 }
 
-// Contadores de problemas de la navegación (Cuentas, Proveedores y MCP). Aún no hay datos que contar:
-// cada pieza que enciende su contador sustituye el suyo.
+// Contadores de problemas de la navegación (Cuentas, Proveedores y MCP). El de Proveedores ya cuenta; los otros
+// dos siguen sin datos: cada pieza que enciende su contador sustituye el suyo.
 export const accountProblems = (_accounts: readonly unknown[]): number => 0;
-export const providerProblems = (_probes: readonly unknown[]): number => 0;
 export const mcpProblems = (_rows: readonly unknown[]): number => 0;
+
+// Lo que el contador de Proveedores necesita de cada uno de los que la lista enseña: de qué clase es y su sondeo
+// (`null` = aún no se ha lanzado).
+export interface ProviderProbeView {
+  readonly kind: 'cli' | 'http';
+  readonly probe: ProbeState | null;
+}
+
+// Un problema es lo que el usuario puede arreglar y ve en la lista: un CLI que no se encuentra, o un endpoint propio
+// que no responde (el canal falló o el servidor dio un error). Un sondeo en curso o sin lanzar no es un problema, y el
+// aviso de catálogo pendiente de Claude y Codex (`error` en un CLI que sí se encontró) es información, no un fallo.
+export function providerProblems(probes: readonly ProviderProbeView[]): number {
+  return probes.filter(isProviderProblem).length;
+}
+
+function isProviderProblem({ kind, probe }: ProviderProbeView): boolean {
+  if (probe === null || probe.loading) return false;
+  if (kind === 'cli') return probe.result !== null && probe.result.endpoint === null;
+  return probe.failure !== null || (probe.result?.error ?? null) !== null;
+}
+
+// Cómo se pinta el contador de una sección en la navegación.
+export type NavBadgeTone = 'err' | 'warn';
+export interface NavBadgeView {
+  readonly count: number;
+  readonly tone: NavBadgeTone;
+}

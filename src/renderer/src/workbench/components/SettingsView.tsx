@@ -2,7 +2,8 @@ import { Fragment, useEffect, useRef, useState } from 'react';
 import { canCheckForUpdates, updateStatusText } from '../updateStatus';
 import type { AboutInfo } from '@shared/ipc';
 import { useWorkbenchStore } from '../workbenchStore';
-import { SETTINGS_SECTIONS, initialSection, sectionByKey, type SectionKey } from './settings/settingsSections';
+import { SETTINGS_SECTIONS, initialSection, sectionByKey, type NavBadgeTone, type SectionKey } from './settings/settingsSections';
+import { useSettingsProblems } from './settings/useSettingsProblems';
 import { AppearanceSection } from './settings/AppearanceSection';
 import { ConversationsSection } from './settings/ConversationsSection';
 import { HooksPermissionsSection } from './settings/HooksPermissionsSection';
@@ -23,11 +24,8 @@ import { useT, useUiLanguageStore } from '../../i18n/uiLanguage';
 import { aboutNoticesText } from '../aboutView';
 import { describeError } from '../describeError';
 
-// Contadores de problemas de la navegación (Cuentas, Proveedores y MCP). Todavía ninguna sección tiene
-// con qué contarlos: cada una que lo tenga rellena su entrada con el contador de `settingsSections`.
-type NavBadgeTone = 'err' | 'warn';
-const NAV_BADGES: Readonly<Partial<Record<SectionKey, { readonly count: number; readonly tone: NavBadgeTone }>>> = {};
-
+// Contadores de problemas de la navegación (Cuentas, Proveedores y MCP). Los calcula `useSettingsProblems`; hoy
+// cuenta Proveedores y cada sección que tenga con qué contarlos se suma a ese hook.
 const NAV_BADGE_TONE_CLASS: Readonly<Record<NavBadgeTone, string>> = {
   err: 'border-mg-danger-border bg-mg-danger-bg text-mg-danger',
   warn: 'border-mg-warn-border bg-mg-warn-bg text-mg-warn-text',
@@ -59,6 +57,7 @@ function SettingsDialog(): React.JSX.Element {
   const [section, setSection] = useState<SectionKey>(() => initialSection(requestedSection));
   const dialogRef = useDialogA11y({ onClose: closeSettings });
   const navRef = useRef<HTMLElement | null>(null);
+  const badges = useSettingsProblems();
 
   // El nav declara role="tablist", asi que DEBE responder a las flechas: un tablist que solo funciona
   // con raton incumple el patron ARIA. Mismo helper puro (a11y/keyboardNav) y mismo roving tabindex
@@ -117,7 +116,7 @@ function SettingsDialog(): React.JSX.Element {
                 }`}
               >
                 {t(s.nav)}
-                <NavBadge count={NAV_BADGES[s.key]?.count ?? 0} tone={NAV_BADGES[s.key]?.tone ?? 'err'} />
+                <NavBadge count={badges[s.key]?.count ?? 0} tone={badges[s.key]?.tone ?? 'err'} />
               </button>
             </Fragment>
           ))}

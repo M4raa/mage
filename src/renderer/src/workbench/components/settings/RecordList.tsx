@@ -31,6 +31,10 @@ export interface RecordRowView {
   readonly dim?: boolean;
   readonly mono?: boolean;
   readonly subMono?: boolean;
+  // Un trozo del resumen en color (p. ej. «· sin preguntar» en ámbar, o el error de un endpoint en rojo).
+  readonly note?: { readonly text: string; readonly tone: 'warn' | 'err' };
+  // Atributos `data-*` de la fila, para que las comprobaciones de verify:gui la encuentren.
+  readonly data?: Readonly<Record<`data-${string}`, string>>;
 }
 
 export interface RecordFormContext<T, D> {
@@ -68,8 +72,12 @@ export interface RecordListSpec<T, D> {
   readonly readOnly?: (item: T) => string | null;
   readonly toDraft: (item: T | null) => D;
   readonly renderForm: (context: RecordFormContext<T, D>) => React.ReactNode;
+  // El motivo por el que el borrador no se puede guardar, o null si vale. El pie del detalle lo dice en gris.
   readonly validate?: (draft: D) => string | null;
   readonly save?: (item: T, draft: D) => Promise<void> | void;
+  // Un registro que no se edita con Guardar aunque la lista tenga `save` (p. ej. un CLI entre endpoints): sus controles
+  // escriben directo. Por defecto, todos se guardan.
+  readonly canSave?: (item: T) => boolean;
   // Devuelve el id del registro creado para dejarlo abierto.
   readonly create?: (draft: D) => Promise<string | undefined> | string | undefined;
   readonly remove?: (item: T) => Promise<void> | void;
@@ -291,15 +299,22 @@ function RecordGroupRows<T, D>({ spec, group, openId, onSelect }: { readonly spe
   );
 }
 
+const NOTE_TONE_CLASS: Readonly<Record<'warn' | 'err', string>> = { warn: 'text-mg-warn-text', err: 'text-mg-danger' };
+
 function RecordRow({ view, open, onOpen }: { readonly view: RecordRowView; readonly open: boolean; readonly onOpen: () => void }): React.JSX.Element {
   const dot = view.dot ?? 'none';
   return (
-    <div className={`flex items-center rounded-[7px] ${open ? SELECTED_ROW_CLASS : 'hover:bg-mg-hover'}`}>
+    <div {...view.data} className={`flex items-center rounded-[7px] ${open ? SELECTED_ROW_CLASS : 'hover:bg-mg-hover'}`}>
       <button type="button" aria-expanded={open} onClick={onOpen} className="flex min-w-0 flex-1 items-center gap-[10px] rounded-[7px] px-[10px] py-[8px] text-left">
         {view.lead ?? (dot !== 'none' && <span aria-hidden="true" className={`h-[8px] w-[8px] shrink-0 rounded-full ${DOT_CLASS[dot]}`} />)}
         <span className="min-w-0 flex-1">
           <span className={`block truncate text-[12px] font-semibold ${view.dim === true ? 'text-mg-ter' : 'text-mg-text'} ${view.mono === true ? 'font-mono' : ''}`}>{view.title}</span>
-          {view.sub !== undefined && <span className={`block truncate text-[11px] text-mg-ter ${view.subMono === true ? 'font-mono' : ''}`}>{view.sub}</span>}
+          {(view.sub !== undefined || view.note !== undefined) && (
+            <span className="block truncate text-[11px] text-mg-ter">
+              <span className={view.subMono === true ? 'font-mono' : ''}>{view.sub}</span>
+              {view.note !== undefined && <span className={NOTE_TONE_CLASS[view.note.tone]}>{view.sub === undefined ? '' : ' '}{view.note.text}</span>}
+            </span>
+          )}
         </span>
         {view.side !== undefined && <span className="shrink-0 text-[11px] text-mg-ter">{view.side}</span>}
       </button>
@@ -413,8 +428,9 @@ function RecordDetail<T, D>({ spec, item, seed, onCancelAdd, onCreated, onRemove
   const [confirming, setConfirming] = useState(false);
   const { busy, failure, run } = useDetailRun();
   const readOnly = item !== null ? (spec.readOnly?.(item) ?? null) : null;
-  const canSave = item === null ? spec.create !== undefined : spec.save !== undefined && readOnly === null;
-  const invalid = (spec.validate?.(draft) ?? null) !== null;
+  const canSave = item === null ? spec.create !== undefined : spec.save !== undefined && readOnly === null && (spec.canSave?.(item) ?? true);
+  const invalidReason = spec.validate?.(draft) ?? null;
+  const invalid = invalidReason !== null;
   const submit = (): Promise<void> => {
     if (!canSave || invalid || busy) return Promise.resolve();
     if (item === null) return run(async () => onCreated(await spec.create?.(draft)));
@@ -440,7 +456,7 @@ function RecordDetail<T, D>({ spec, item, seed, onCancelAdd, onCreated, onRemove
       <RecordFooter
         spec={spec}
         item={item}
-        state={{ canSave, invalid, busy, failure, confirming }}
+        state={{ canSave, invalidReason, busy, failure, confirming }}
         onConfirming={setConfirming}
         onCancel={() => (item === null ? onCancelAdd() : setDraft(spec.toDraft(item)))}
         onConfirmRemove={remove}
@@ -472,7 +488,8 @@ function TemplatesRow<D>({ templates, onPick }: { readonly templates: readonly R
 
 interface FooterState {
   readonly canSave: boolean;
-  readonly invalid: boolean;
+  // Por qué Guardar está apagado (null = se puede guardar).
+  readonly invalidReason: string | null;
   readonly busy: boolean;
   readonly failure: string | null;
   readonly confirming: boolean;
@@ -512,10 +529,13 @@ function RecordFooter<T, D>({ spec, item, state, onConfirming, onCancel, onConfi
       {extra}
       <span className="flex-1" />
       {state.failure !== null && <span role="alert" className="text-[11px] text-mg-danger">{state.failure}</span>}
+      {state.canSave && state.invalidReason !== null && state.failure === null && (
+        <span data-record-invalid="true" className="min-w-0 text-[11px] text-mg-ter">{state.invalidReason}</span>
+      )}
       {state.canSave && (
         <>
           <button type="button" onClick={onCancel} className={GHOST_BUTTON_CLASS}>{t('settings.records.cancel')}</button>
-          <button type="submit" disabled={state.invalid || state.busy} className={PRIMARY_BUTTON_CLASS}>
+          <button type="submit" disabled={state.invalidReason !== null || state.busy} className={PRIMARY_BUTTON_CLASS}>
             {item === null ? (spec.createLabel ?? t('settings.records.create')) : t('settings.records.save')}
           </button>
         </>

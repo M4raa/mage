@@ -152,10 +152,10 @@ const NEW_TAB_FIELD = {
   get provider() { return newTabFieldPattern('dialogs.newTab.providerLabel'); },
   get model() { return newTabFieldPattern('dialogs.newTab.modelLabel'); },
 };
-// Botón «＋ Añadir proveedor» de la sección Proveedores, sin el símbolo (el accesible empieza por el texto).
-const addProviderButtonName = () => new RegExp(escapeRegExp(ui('settings.providers.addProvider').replace(/^＋\s*/, '')));
-// Motivo del rechazo del formulario de ALTA de proveedor (`idSuffix="nuevo"` en SettingsView).
-const PROVIDER_NEW_ERROR = '#provider-error-nuevo';
+// Botón «+ Añadir endpoint OpenAI-compatible» de la cabecera de la lista de Proveedores (su nombre accesible lleva el «+»).
+const addProviderButtonName = () => new RegExp(escapeRegExp(ui('settings.providers.addProvider')));
+// Una plantilla del registro nuevo (Ollama, LM Studio): un chip con «+» delante.
+const templateChipName = (label) => new RegExp(`^\\+ ${escapeRegExp(label)}$`);
 // PROVIDER_TEMPLATES de src/shared/providers.ts: solo prerrellenan el formulario, no son proveedores.
 const PROVIDER_TEMPLATE_LABELS = ['Ollama', 'LM Studio'];
 const OLLAMA_TEMPLATE = {
@@ -515,12 +515,8 @@ const CHECKS = [
     name: 'Proveedores y modelos: un selector de modelo por proveedor (F3)',
     state: { settingsSection: ui('settings.sections.providers.nav') },
     async run(page) {
-      // La seccion 'Modelos' se fundio con 'Proveedores' el 2026-09-18: una ficha por proveedor con su
-      // ruta/URL, sus modelos reales y sus valores por defecto.
-      await openSection(page, uiRegExp('settings.sections.providers.nav'));
-      const selectors = page.locator(`[aria-label^="${cssAttr(uiPrefix('settings.providers.defaultModelAria'))}"]`);
-      await selectors.first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-      const labels = await selectors.evaluateAll((nodes) => nodes.map((n) => n.getAttribute('aria-label')));
+      // Cada proveedor es un registro de la lista: se abre cada fila y se cuenta su selector de modelo por defecto.
+      const labels = await modelSelectorLabels(page);
       return { ok: labels.length >= 2, detail: `selectores=${labels.length} ${JSON.stringify(labels)}` };
     },
   },
@@ -532,6 +528,7 @@ const CHECKS = [
     state: { settingsSection: ui('settings.sections.providers.nav') },
     async run(page) {
       await openSection(page, uiRegExp('settings.sections.providers.nav'));
+      await providerRowIds(page);
       const selectors = page.locator(`[aria-label^="${cssAttr(uiPrefix('settings.providers.defaultModelAria'))}"]`);
       await selectors.first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
       const shapes = await selectors.evaluateAll((nodes) =>
@@ -543,21 +540,29 @@ const CHECKS = [
     },
   },
   {
-    // P-038: las fichas son cards con el logo del proveedor; Codex y agy traen su modo de permiso por defecto y Codex,
+    // Cada proveedor con CLI es una fila con su logo; abierta, Codex y agy traen su modo de permiso por defecto y Codex,
     // además, el esfuerzo. Se elige un modo de Codex en su selector, se mide que se guarda y se restaura.
-    name: 'Proveedores y modelos: cards con logo; Codex y agy con modo por defecto y Codex con esfuerzo (P-038)',
+    name: 'Proveedores y modelos: filas con logo; Codex y agy con modo por defecto y Codex con esfuerzo',
     state: { settingsSection: ui('settings.sections.providers.nav') },
     async run(page) {
       await openSection(page, uiRegExp('settings.sections.providers.nav'));
-      await page.locator('[data-provider-card]').first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-      // Los de serie que no están instalados no salen: se espera a que acaben de sondearse.
-      await page.waitForTimeout(CONFIG.settleMs * 4);
-      const cards = await page.evaluate((textos) => [...document.querySelectorAll('[data-provider-card]')].map((card) => ({
-        id: card.getAttribute('data-provider-card'),
-        logo: card.querySelector('[data-provider-logo]')?.getAttribute('data-provider-logo') ?? null,
-        modo: [...card.querySelectorAll('button[aria-label]')].some((b) => b.getAttribute('aria-label').startsWith(textos.modo) || b.getAttribute('aria-label').startsWith(textos.modoClaude)),
-        esfuerzo: [...card.querySelectorAll('button[aria-label]')].some((b) => b.getAttribute('aria-label').startsWith(textos.esfuerzo)),
-      })), { modo: uiPrefix('settings.providers.permission.providerAria'), modoClaude: ui('settings.providers.permission.aria'), esfuerzo: uiPrefix('settings.providers.effort.aria') });
+      // Los de serie que no están instalados no salen: `providerRowIds` espera a que acaben de sondearse.
+      const ids = await providerRowIds(page);
+      const textos = { modo: uiPrefix('settings.providers.permission.providerAria'), modoClaude: ui('settings.providers.permission.aria'), esfuerzo: uiPrefix('settings.providers.effort.aria') };
+      const cards = [];
+      for (const id of ids) {
+        await openProviderRow(page, id);
+        cards.push(await page.evaluate(({ id: cardId, textos: t }) => {
+          const card = document.querySelector(`[data-provider-card="${cardId}"]`);
+          const botones = [...document.querySelectorAll('[data-record-list="providers"] button[aria-label]')].map((b) => b.getAttribute('aria-label'));
+          return {
+            id: cardId,
+            logo: card?.querySelector('[data-provider-logo]')?.getAttribute('data-provider-logo') ?? null,
+            modo: botones.some((label) => label.startsWith(t.modo) || label.startsWith(t.modoClaude)),
+            esfuerzo: botones.some((label) => label.startsWith(t.esfuerzo)),
+          };
+        }, { id, textos }));
+      }
       const porId = Object.fromEntries(cards.map((c) => [c.id, c]));
       const conLogo = cards.filter((c) => c.id === 'claude' || c.id === 'codex' || c.id === 'agy').every((c) => c.logo === c.id);
       const codex = porId.codex ?? null;
@@ -566,7 +571,8 @@ const CHECKS = [
       if (codex !== null) {
         const previo = await page.evaluate(() => window.__mageDev.store.getState().settings.defaultModelByProvider['codex#permission'] ?? '');
         try {
-          await page.locator(`[data-provider-card="codex"] button[aria-label^="${cssAttr(uiPrefix('settings.providers.permission.providerAria'))}"]`).click();
+          await openProviderRow(page, 'codex');
+          await page.locator(`[data-record-list="providers"] button[aria-label^="${cssAttr(uiPrefix('settings.providers.permission.providerAria'))}"]`).click();
           await page.locator('[role="listbox"] [data-value=":workspace"]').click();
           guardado = await page.evaluate(() => window.__mageDev.store.getState().settings.defaultModelByProvider['codex#permission'] ?? '');
         } finally {
@@ -581,23 +587,30 @@ const CHECKS = [
     },
   },
   {
-    // 0.1.1 R2, punto 6: «Omitir permisos» como modo por defecto, con su linea fija en Ajustes. Se elige
-    // por la accion del store (no abre ninguna conversacion) y se restaura el que habia.
+    // 0.1.1 R2, punto 6: «Omitir permisos» como modo por defecto, con su linea fija en el detalle de Claude y resumida
+    // en su fila («· sin preguntar»). Se elige por la accion del store (no abre ninguna conversacion) y se restaura el
+    // que habia.
     name: 'Proveedores y modelos: «Omitir permisos» por defecto enseña su aviso fijo (R2 6)',
     state: { settingsSection: ui('settings.sections.providers.nav') },
     async run(page) {
       await openSection(page, uiRegExp('settings.sections.providers.nav'));
+      await providerRowIds(page);
+      await openProviderRow(page, 'claude');
       const aviso = page.locator('[data-testid="default-bypass-warning"]');
+      const fila = page.locator('[data-provider-card="claude"]');
       const previo = await page.evaluate(() => window.__mageDev?.store.getState().settings.defaultPermissionMode ?? '');
       try {
         await page.evaluate(() => window.__mageDev?.store.getState().setDefaultPermissionMode('bypassPermissions'));
         await aviso.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
         const conBypass = await aviso.count();
         const texto = (await aviso.textContent()) ?? '';
+        const resumen = (await fila.textContent()) ?? '';
         await page.evaluate(() => window.__mageDev?.store.getState().setDefaultPermissionMode(''));
         await aviso.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
-        const ok = conBypass === 1 && texto.includes(ui('settings.providers.permission.bypassWarning'));
-        return { ok, detail: `avisos con bypass=${conBypass} texto=${JSON.stringify(texto)} sin bypass=${await aviso.count()}` };
+        const resumenSin = (await fila.textContent()) ?? '';
+        const ok = conBypass === 1 && texto.includes(ui('settings.providers.permission.bypassWarning'))
+          && resumen.includes(ui('settings.providers.summary.unasked')) && !resumenSin.includes(ui('settings.providers.summary.unasked'));
+        return { ok, detail: `avisos con bypass=${conBypass} texto=${JSON.stringify(texto)} fila con bypass=${JSON.stringify(resumen)} fila sin bypass=${JSON.stringify(resumenSin)} sin bypass=${await aviso.count()}` };
       } finally {
         await page.evaluate((modo) => window.__mageDev?.store.getState().setDefaultPermissionMode(modo), previo);
       }
@@ -615,6 +628,98 @@ const CHECKS = [
         return await measureAgyProfileLinks(page, userDataDir);
       } finally {
         if (propio) await closeDialog(page);
+      }
+    },
+  },
+  {
+    // La fila de un CLI resume `modelo · esfuerzo · permiso` con lo que dice el store, y un endpoint que no responde
+    // suma 1 al contador de Proveedores de la navegacion y enseña su error en la fila. El endpoint apunta a
+    // 127.0.0.1:9 (nadie escucha: no sale a la red) y se quita al acabar; los ajustes que toca se devuelven. Llega con
+    // Ajustes abierto y lo deja abierto.
+    name: 'Ajustes › Proveedores: la fila resume modelo, esfuerzo y permiso, y un endpoint que no responde cuenta en la navegación',
+    state: { settingsSection: ui('settings.sections.providers.nav') },
+    async run(page) {
+      const ids = await providerRowIds(page);
+      const contador = () => page.evaluate(() => Number(document.querySelector('#settings-tab-providers > span')?.textContent ?? '0') || 0);
+      const esperarContador = (valor) => page.waitForFunction((n) => (Number(document.querySelector('#settings-tab-providers > span')?.textContent ?? '0') || 0) === n, valor, { timeout: CONFIG.actionTimeoutMs });
+      const previo = await page.evaluate(() => {
+        const s = window.__mageDev.store.getState().settings;
+        return { modo: s.defaultPermissionMode, modelo: s.defaultModelByProvider.claude ?? '', esfuerzo: s.defaultModelByProvider['claude#effort'] ?? '' };
+      });
+      let resumen = null;
+      const esperado = [ui('settings.providers.automatic'), ui('settings.providers.summary.effort', { level: ui('prompt.effort.step.high') }), ui('prompt.permission.mode.acceptEdits')].join(' · ');
+      if (ids.includes('claude')) {
+        try {
+          await page.evaluate(() => {
+            const s = window.__mageDev.store.getState();
+            s.setDefaultPermissionMode('acceptEdits');
+            s.setDefaultModelForProvider('claude', '');
+            s.setDefaultModelForProvider('claude#effort', 'high');
+          });
+          await page.waitForFunction((texto) => document.querySelector('[data-provider-card="claude"]')?.textContent?.includes(texto) === true, esperado, { timeout: CONFIG.actionTimeoutMs }).catch(() => undefined);
+          resumen = ((await page.locator('[data-provider-card="claude"]').textContent()) ?? '').trim();
+        } finally {
+          await page.evaluate((p) => {
+            const s = window.__mageDev.store.getState();
+            s.setDefaultPermissionMode(p.modo);
+            s.setDefaultModelForProvider('claude', p.modelo);
+            s.setDefaultModelForProvider('claude#effort', p.esfuerzo);
+          }, previo);
+        }
+      }
+      const antes = await contador();
+      await page.getByRole('button', { name: addProviderButtonName() }).click();
+      await fillNewProvider(page, { label: 'VG no responde', baseUrl: 'http://127.0.0.1:9/v1', models: 'vg' });
+      await page.getByRole('button', { name: ui('settings.providers.add'), exact: true }).click();
+      const fila = providerRows(page).filter({ hasText: 'VG no responde' });
+      await fila.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+      let despues = null;
+      let error = '';
+      let quitado = false;
+      try {
+        await esperarContador(antes + 1).catch(() => undefined);
+        despues = await contador();
+        error = ((await fila.textContent()) ?? '').trim();
+        await page.screenshot({ path: path.join(CONFIG.outDir, 'ajustes-proveedores-endpoint-caido.png') });
+      } finally {
+        const idEndpoint = await fila.getAttribute('data-provider-card');
+        await page.evaluate((id) => window.__mageDev.store.getState().removeCustomProvider(id), idEndpoint);
+        await fila.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+        await esperarContador(antes).catch(() => undefined);
+        quitado = (await contador()) === antes;
+      }
+      const ok = (resumen === null || resumen.includes(esperado)) && despues === antes + 1 && error.includes(uiPrefix('settings.providers.listFailed')) && quitado;
+      const nota = resumen === null ? ' (Claude no está instalado aquí: su fila no se ha medido)' : '';
+      return { ok, detail: `resumen=${JSON.stringify(resumen)} esperado=${JSON.stringify(esperado)} contador ${antes}->${despues}->${quitado ? antes : 'sin volver'} fila del endpoint=${JSON.stringify(error)}${nota}` };
+    },
+  },
+  {
+    // Escape dentro de la confirmacion en la linea de «Quitar» cierra SOLO la confirmacion: Ajustes sigue abierto y el
+    // endpoint sigue en su sitio. El foco entra en la confirmacion al aparecer (si no, Escape llegaria al dialogo). El
+    // endpoint se da de alta por el store (apunta a 127.0.0.1:9, sin red) y se quita al acabar. Llega con Ajustes
+    // abierto y lo deja abierto.
+    name: 'Ajustes › Proveedores: Escape en la confirmación de quitar cierra solo la confirmación',
+    state: { settingsSection: ui('settings.sections.providers.nav') },
+    async run(page) {
+      const id = 'custom:vg-escape';
+      await page.evaluate(async (provider) => {
+        await window.__mageDev.store.getState().saveCustomProvider(provider);
+      }, { id, label: 'VG escape', baseUrl: 'http://127.0.0.1:9/v1', hasApiKey: false, models: [{ id: 'vg', label: 'vg' }] });
+      try {
+        await providerRowIds(page);
+        await openProviderRow(page, id);
+        await page.getByRole('button', { name: ui('settings.records.remove'), exact: true }).click();
+        const confirmacion = page.getByRole('alert').filter({ hasText: ui('settings.providers.removeConfirm', { name: 'VG escape' }) });
+        await confirmacion.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const focoDentro = await page.evaluate(() => document.activeElement?.closest('[role="alert"]') !== null);
+        await page.keyboard.press('Escape');
+        await confirmacion.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+        const dialogos = await page.locator(`${MODAL}[aria-labelledby="settings-title"]`).count();
+        const sigue = await page.locator(`[data-provider-card="${id}"]`).count();
+        const ok = focoDentro && dialogos === 1 && sigue === 1;
+        return { ok, detail: `foco dentro de la confirmacion=${focoDentro} dialogos de Ajustes tras Escape=${dialogos} endpoint sigue=${sigue}` };
+      } finally {
+        await page.evaluate((endpoint) => window.__mageDev.store.getState().removeCustomProvider(endpoint), id);
       }
     },
   },
@@ -1588,19 +1693,22 @@ const CHECKS = [
     },
   },
   {
-    // Mage no asume que el usuario tenga ninguna IA local: de serie la lista esta VACIA y Ollama/LM
-    // Studio son solo plantillas del formulario. Se mide el numero de filas guardadas (0) y que las dos
-    // plantillas existen; "hay algo en la seccion" no distinguiria una lista vacia de una precargada.
+    // Mage no asume que el usuario tenga ninguna IA local: de serie no hay endpoints propios y Ollama/LM
+    // Studio son solo plantillas del registro nuevo. Se mide el numero de endpoints guardados (0) y que las dos
+    // plantillas existen al abrir el alta; "hay algo en la seccion" no distinguiria una lista vacia de una precargada.
     name: 'E2: la seccion Proveedores carga y arranca sin proveedores',
     async run(page) {
       await openSettingsDialog(page);
       await openSection(page, uiRegExp('mcp.servers.column.providers'));
+      await providerRowIds(page);
       const rows = await providerRows(page).count();
+      const addButton = await page.getByRole('button', { name: addProviderButtonName() }).count();
+      await page.getByRole('button', { name: addProviderButtonName() }).click();
       const templates = [];
       for (const label of PROVIDER_TEMPLATE_LABELS) {
-        templates.push(await page.getByRole('button', { name: label, exact: true }).count());
+        templates.push(await page.getByRole('button', { name: templateChipName(label) }).count());
       }
-      const addButton = await page.getByRole('button', { name: addProviderButtonName() }).count();
+      await page.getByRole('button', { name: ui('settings.records.cancel'), exact: true }).click();
       const closed = await closeDialog(page);
       const ok = rows === 0 && templates.every((count) => count === 1) && addButton === 1 && closed === 0;
       return {
@@ -1612,20 +1720,22 @@ const CHECKS = [
   {
     // Los tres rechazos con MOTIVO. Sin ellos se guardaria basura que solo falla en el primer turno:
     // sin nombre, URL sin esquema (`localhost:11434`, que `new URL` lee como protocolo "localhost:") y
-    // sin ningun modelo (un proveedor sin modelos no puede abrir conversacion). Se mide el texto exacto
-    // del motivo Y que la lista sigue con 0 filas: un formulario que avisa pero guarda seria peor.
+    // sin ningun modelo (un proveedor sin modelos no puede abrir conversacion). El motivo sale en gris en el pie del
+    // detalle y «Añadir» queda apagado. Se mide el texto exacto del motivo Y que la lista sigue con 0 endpoints: un
+    // formulario que avisa pero guarda seria peor.
     name: 'E2: el formulario rechaza nombre vacio, URL sin esquema y sin modelos',
     async run(page) {
       await openSettingsDialog(page);
       await openSection(page, uiRegExp('mcp.servers.column.providers'));
+      await providerRowIds(page);
       await page.getByRole('button', { name: addProviderButtonName() }).click();
       const reasons = [
-        await submitNewProvider(page, { label: '', baseUrl: '', models: '' }),
-        await submitNewProvider(page, { label: 'Prueba', baseUrl: 'localhost:11434', models: 'llama3' }),
-        await submitNewProvider(page, { label: 'Prueba', baseUrl: OLLAMA_TEMPLATE.baseUrl, models: '' }),
+        await fillNewProvider(page, { label: '', baseUrl: '', models: '' }),
+        await fillNewProvider(page, { label: 'Prueba', baseUrl: 'localhost:11434', models: 'llama3' }),
+        await fillNewProvider(page, { label: 'Prueba', baseUrl: OLLAMA_TEMPLATE.baseUrl, models: '' }),
       ];
       const rows = await providerRows(page).count();
-      await page.getByRole('button', { name: ui('accounts.add.cancel'), exact: true }).click();
+      await page.getByRole('button', { name: ui('settings.records.cancel'), exact: true }).click();
       // Donde queda el foco tras "Cancelar": su boton se DESMONTA con el formulario, asi que Chromium lo
       // manda a <body>, FUERA del panel. Se mide porque de aqui salio un bug real —el modal se quedaba
       // sin Escape— y el `closed === 0` de abajo es lo que lo detecta (ver useDialogA11y.ts).
@@ -1649,21 +1759,23 @@ const CHECKS = [
     },
   },
   {
-    // La plantilla PRERRELLENA (no guarda) y "Añadir" guarda. Se mide el resumen de la fila (URL y nº de
-    // modelos, que es lo que prueba que se guardo el proveedor entero y no solo su nombre) y que aparece
-    // un selector NUEVO en "🧠 Modelos" — comparando la lista de antes con la de despues, no un conteo
-    // fijo: los proveedores de serie pueden cambiar sin que eso rompa esta comprobacion.
+    // La plantilla PRERRELLENA (no guarda) y "Añadir" guarda. Se mide el formulario del endpoint ya guardado (URL y
+    // modelos, que es lo que prueba que se guardo el proveedor entero y no solo su nombre) y que aparece un selector
+    // NUEVO de modelo por defecto — comparando la lista de antes con la de despues, no un conteo fijo: los
+    // proveedores de serie pueden cambiar sin que eso rompa esta comprobacion.
     name: 'E2: la plantilla de Ollama anade el proveedor y sale en Modelos',
     async run(page) {
       await openSettingsDialog(page);
       const modelsBefore = await modelSelectorLabels(page);
       await openSection(page, uiRegExp('mcp.servers.column.providers'));
-      await page.getByRole('button', { name: OLLAMA_TEMPLATE.label, exact: true }).click();
+      await page.getByRole('button', { name: addProviderButtonName() }).click();
+      await page.getByRole('button', { name: templateChipName(OLLAMA_TEMPLATE.label) }).click();
       const prefilled = await readProviderForm(page);
-      await page.getByRole('button', { name: ui('accounts.add.local.submit'), exact: true }).click();
-      await page.waitForTimeout(CONFIG.settleMs);
+      const sinGuardar = await providerRows(page).count();
+      await page.getByRole('button', { name: ui('settings.providers.add'), exact: true }).click();
+      await page.locator('[data-provider-card^="custom:"]').first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
       const rows = await providerRows(page).count();
-      const summary = await providerRowSummary(page, OLLAMA_TEMPLATE.label);
+      const saved = await readProviderForm(page);
       const modelsAfter = await modelSelectorLabels(page);
       const closed = await closeDialog(page);
       const added = modelsAfter.filter((label) => !modelsBefore.includes(label));
@@ -1671,20 +1783,17 @@ const CHECKS = [
         prefilled.label === OLLAMA_TEMPLATE.label &&
         prefilled.baseUrl === OLLAMA_TEMPLATE.baseUrl &&
         prefilled.models === OLLAMA_TEMPLATE.models &&
+        sinGuardar === 0 && // la plantilla solo rellena: no guarda hasta pulsar «Añadir»
         rows === 1 &&
-        summary !== null &&
-        summary.includes(OLLAMA_TEMPLATE.baseUrl) &&
-        // La ficha nueva (2026-09-18) ya no imprime "N modelos" en su resumen: los modelos viven en su
-        // propio selector, y eso es justo lo que comprueba `added` un par de lineas mas abajo. Lo que
-        // SI tiene que decir la ficha es de que CLASE es el proveedor, que es lo que distingue un CLI
-        // local de un endpoint HTTP.
-        summary.includes(ui('settings.providers.kind.http')) &&
+        saved.label === OLLAMA_TEMPLATE.label &&
+        saved.baseUrl === OLLAMA_TEMPLATE.baseUrl &&
+        saved.models === OLLAMA_TEMPLATE.models &&
         added.length === 1 &&
         added[0] === ui('settings.providers.defaultModelAria', { provider: OLLAMA_TEMPLATE.label }) &&
         closed === 0;
       return {
         ok,
-        detail: `plantilla=${JSON.stringify(prefilled)} filas=${rows} resumen=${JSON.stringify(summary)} selectores de Modelos ${modelsBefore.length}->${modelsAfter.length} nuevos=${JSON.stringify(added)}`,
+        detail: `plantilla=${JSON.stringify(prefilled)} guardados antes de añadir=${sinGuardar} endpoints=${rows} guardado=${JSON.stringify(saved)} selectores de Modelos ${modelsBefore.length}->${modelsAfter.length} nuevos=${JSON.stringify(added)}`,
       };
     },
   },
@@ -1700,18 +1809,27 @@ const CHECKS = [
     },
   },
   {
-    // Y el ciclo completo: borrarlo lo quita de los TRES sitios. Antes de clicar se comprueba que hay
-    // exactamente 1 boton de borrado con ese nombre (regla de la skill: si esperas 1 y hay otra cosa, no
-    // se clica).
+    // Y el ciclo completo: borrarlo lo quita de los TRES sitios. Quitar pide confirmacion en la linea. Antes de
+    // clicar se comprueba que hay exactamente 1 fila de ese proveedor y 1 boton de quitar (regla de la skill: si
+    // esperas 1 y hay otra cosa, no se clica).
     name: 'E2: borrar el proveedor lo quita de la lista, de Modelos y de Nueva conversacion',
     state: { provider: 'ollama' },
     async run(page) {
       await openSettingsDialog(page);
       await openSection(page, uiRegExp('mcp.servers.column.providers'));
-      const remove = page.getByRole('button', { name: ui('settings.providers.removeAria', { provider: OLLAMA_TEMPLATE.label }) });
-      const targets = await remove.count();
-      if (targets === 1) await remove.click();
-      await page.waitForTimeout(CONFIG.settleMs);
+      await providerRowIds(page);
+      const filas = page.locator('[data-provider-card^="custom:"]').filter({ hasText: OLLAMA_TEMPLATE.label });
+      const remove = page.getByRole('button', { name: ui('settings.records.remove'), exact: true });
+      let targets = 0;
+      if ((await filas.count()) === 1) {
+        await filas.locator('button[aria-expanded]').click();
+        targets = await remove.count();
+      }
+      if (targets === 1) {
+        await remove.click();
+        await page.getByRole('button', { name: ui('settings.records.remove'), exact: true }).click();
+        await filas.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+      }
       const rows = await providerRows(page).count();
       const models = await modelSelectorLabels(page);
       const closed = await closeDialog(page);
@@ -1735,6 +1853,7 @@ const CHECKS = [
       try {
         await openSettingsDialog(page);
         await openSection(page, uiRegExp('mcp.servers.column.providers'));
+        await providerRowIds(page);
         await page.getByRole('button', { name: addProviderButtonName() }).click();
         await page.getByRole('textbox', { name: ui('settings.providers.form.urlAria') }).fill(fake.baseUrl);
         await page.locator('[data-runtime-probe="true"]').click();
@@ -1747,7 +1866,7 @@ const CHECKS = [
           herramientas: ((await page.getByRole('button', { name: ui('settings.providers.form.toolsAria') }).innerText()) ?? '').trim(),
           peticionesDeModelos: fake.stats.models,
         };
-        await page.getByRole('button', { name: ui('accounts.add.cancel'), exact: true }).click();
+        await page.getByRole('button', { name: ui('settings.records.cancel'), exact: true }).click();
         const closed = await closeDialog(page);
         const ok =
           measured.modelos === FAKE_SCENARIOS.length + 1 &&
@@ -1771,13 +1890,15 @@ const CHECKS = [
     async run(page, { userDataDir }) {
       await openSettingsDialog(page);
       await openSection(page, uiRegExp('mcp.servers.column.providers'));
+      await providerRowIds(page);
       await page.getByRole('button', { name: addProviderButtonName() }).click();
       await page.getByRole('textbox', { name: ui('settings.providers.form.nameAria') }).fill(SECRET_PROVIDER.label);
       await page.getByRole('textbox', { name: ui('settings.providers.form.urlAria') }).fill(SECRET_PROVIDER.baseUrl);
       await page.getByRole('textbox', { name: ui('settings.providers.form.modelsAria') }).fill('vg');
       await page.getByLabel(ui('settings.providers.form.apiKeyAria')).fill(SECRET_PROVIDER.key);
-      await page.getByRole('button', { name: ui('accounts.add.local.submit'), exact: true }).click();
-      await page.getByRole('button', { name: ui('settings.providers.removeAria', { provider: SECRET_PROVIDER.label }) }).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+      await page.getByRole('button', { name: ui('settings.providers.add'), exact: true }).click();
+      const fila = page.locator('[data-provider-card^="custom:"]').filter({ hasText: SECRET_PROVIDER.label });
+      await fila.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
       const settingsFile = path.join(userDataDir, 'app-settings.json');
       const secretsFile = path.join(userDataDir, 'secrets.json');
       // Los ajustes se guardan con debounce: `SettingsLoad` solo sabe del proveedor cuando ha llegado a disco.
@@ -1789,12 +1910,13 @@ const CHECKS = [
       }, SECRET_PROVIDER.label);
       const secretId = `provider-api-key:${renderer.own?.id ?? '?'}`;
       const vault = readIfExists(secretsFile);
+      // Al crearlo, su registro queda abierto: el campo de la clave sale vacío y dice que hay una guardada.
       const modal = page.locator(MODAL).first();
-      await modal.getByRole('button', { name: ui('chat.files.edit'), exact: true }).click();
       const keyField = modal.getByLabel(ui('settings.providers.form.apiKeyAria'));
       const editField = { value: await keyField.inputValue(), placeholder: await keyField.getAttribute('placeholder') };
-      await modal.getByRole('button', { name: ui('accounts.add.cancel'), exact: true }).click();
-      await page.getByRole('button', { name: ui('settings.providers.removeAria', { provider: SECRET_PROVIDER.label }) }).click();
+      await modal.getByRole('button', { name: ui('settings.records.remove'), exact: true }).click();
+      await modal.getByRole('button', { name: ui('settings.records.remove'), exact: true }).click();
+      await fila.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
       const vaultAfter = await waitForFile(secretsFile, (text) => !text.includes(secretId));
       const closed = await closeDialog(page);
       const measured = {
@@ -14787,6 +14909,8 @@ async function focusedTabLabel(page) {
 // Grupo E, fase 2: el editor de carpetas extra del perfil de agy (Ajustes › Proveedores y modelos).
 async function measureAgyProfileLinks(page, userDataDir) {
   await openSection(page, uiRegExp('settings.sections.providers.nav'));
+  // Las carpetas viven en el detalle del registro de agy: se abre su fila (si agy no esta instalado, no hay fila).
+  if ((await providerRowIds(page)).includes(AGY_PROVIDER_ID)) await openProviderRow(page, AGY_PROVIDER_ID);
   const editor = page.locator('[data-agy-profile-links="true"]');
   await editor.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs }).catch(() => undefined);
   if ((await editor.count()) !== 1) return { ok: false, detail: `editores de carpetas de agy=${await editor.count()} (¿agy no instalado?)` };
@@ -14925,10 +15049,26 @@ async function waitForFile(file, predicate) {
   return text;
 }
 
-// Filas de proveedor GUARDADAS. Se ancla al boton de borrar (`aria-label` explicito): un contador de
-// divs de la seccion incluiria el formulario y los textos de ayuda.
+// Endpoints propios GUARDADOS: las filas de la lista de Proveedores cuyo id lleva el prefijo `custom:` (los CLI de
+// serie no lo llevan).
 function providerRows(page) {
-  return page.locator(`[aria-label^="${cssAttr(uiPrefix('settings.providers.removeAria'))} "]`);
+  return page.locator('[data-provider-card^="custom:"]');
+}
+
+// Ids de las filas de Proveedores, tras esperar a que acabe el sondeo: un CLI que no esta instalado se esconde al
+// resolverse, y medir antes contaria filas que van a desaparecer.
+async function providerRowIds(page) {
+  await page.locator('[data-providers-probing="false"]').waitFor({ state: 'attached', timeout: CONFIG.actionTimeoutMs });
+  await page.locator('[data-provider-card]').first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+  return page.locator('[data-provider-card]').evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-provider-card')));
+}
+
+// Abre el registro de un proveedor por su id y espera a que su detalle quede abierto.
+async function openProviderRow(page, id) {
+  const fila = page.locator(`[data-provider-card="${cssAttr(id)}"]`);
+  if ((await fila.count()) !== 1) throw new Error(`Se esperaba 1 fila de Proveedores con id ${JSON.stringify(id)} y hay ${await fila.count()}`);
+  await fila.locator('button[aria-expanded]').click();
+  await fila.locator('button[aria-expanded="true"]').waitFor({ state: 'attached', timeout: CONFIG.actionTimeoutMs });
 }
 
 // Valores que tiene ahora mismo el formulario de alta (para comprobar que una plantilla PRERRELLENA).
@@ -14940,35 +15080,32 @@ async function readProviderForm(page) {
   };
 }
 
-// Rellena el formulario de alta, pulsa "Añadir" y devuelve el motivo del rechazo que pinta la UI, o null
-// si lo acepto. La API key no se toca: es opcional y va en un input type=password.
-async function submitNewProvider(page, draft) {
+// Rellena el registro nuevo SIN pulsar «Añadir» y devuelve el motivo que el pie dice en gris, o null si no hay motivo
+// o si «Añadir» sigue encendido (un motivo con el boton encendido no seria un rechazo). La API key no se toca: es
+// opcional y va en un campo de contrasena.
+async function fillNewProvider(page, draft) {
   await page.getByRole('textbox', { name: ui('settings.providers.form.nameAria') }).fill(draft.label);
   await page.getByRole('textbox', { name: ui('settings.providers.form.urlAria') }).fill(draft.baseUrl);
   await page.getByRole('textbox', { name: ui('settings.providers.form.modelsAria') }).fill(draft.models);
-  await page.getByRole('button', { name: ui('accounts.add.local.submit'), exact: true }).click();
-  await page.waitForTimeout(CONFIG.settleMs);
-  const alert = page.locator(PROVIDER_NEW_ERROR);
-  return (await alert.count()) === 0 ? null : (await alert.innerText()).trim();
+  const reason = page.locator('[data-record-invalid="true"]');
+  const add = page.getByRole('button', { name: ui('settings.providers.add'), exact: true });
+  if ((await reason.count()) === 0 || (await add.isEnabled())) return null;
+  return (await reason.innerText()).trim();
 }
 
-// Resumen (URL + nº de modelos) de la fila de un proveedor guardado, o null si no esta.
-async function providerRowSummary(page, label) {
-  return page.evaluate((removeAria) => {
-    const remove = [...document.querySelectorAll('[aria-label]')].find((node) => node.getAttribute('aria-label') === removeAria);
-    return remove?.parentElement?.textContent?.trim() ?? null;
-  }, ui('settings.providers.removeAria', { provider: label }));
-}
-
-// Etiquetas de los selectores de modelo (uno por proveedor OFRECIDO), en "Proveedores y modelos".
-// Abre la seccion por su
-// cuenta: las tres comprobaciones que la consultan vienen de otra.
+// Etiquetas de los selectores de modelo por defecto (uno por proveedor listado), en "Proveedores y modelos". Abre
+// la seccion y, una a una, cada fila: el selector vive en el detalle del registro abierto. Las comprobaciones que la
+// consultan vienen de otra seccion.
 async function modelSelectorLabels(page) {
-  // La seccion "Modelos" se fundio con "Proveedores" el 2026-09-18.
   await openSection(page, uiRegExp('settings.sections.providers.nav'));
-  return page
-    .locator(`[aria-label^="${cssAttr(uiPrefix('settings.providers.defaultModelAria'))}"]`)
-    .evaluateAll((nodes) => nodes.map((node) => node.getAttribute('aria-label')));
+  const labels = [];
+  for (const id of await providerRowIds(page)) {
+    await openProviderRow(page, id);
+    const selector = page.locator(`[aria-label^="${cssAttr(uiPrefix('settings.providers.defaultModelAria'))}"]`);
+    await selector.first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+    labels.push(...(await selector.evaluateAll((nodes) => nodes.map((node) => node.getAttribute('aria-label')))));
+  }
+  return labels;
 }
 
 // --- Dialogo "Nueva conversacion" ----------------------------------------------------------------
