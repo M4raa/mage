@@ -370,6 +370,86 @@ describe('closeTab', () => {
   });
 });
 
+describe('reabrir pestaña cerrada', () => {
+  const ACCOUNT = 'C:\\Users\\u\\.claude';
+  const storeWith = (tabs: readonly Tab[], sessions: Record<string, string>) => {
+    const store = createWorkbenchStore(
+      fakeMage({ closeSession: vi.fn().mockResolvedValue({ background: false }), saveWorkspace: vi.fn().mockResolvedValue(undefined), listConversations: vi.fn().mockResolvedValue([]) }),
+    );
+    store.setState({
+      accounts: [{ id: ACCOUNT, alias: 'principal' } as Account],
+      tabs: [...tabs],
+      activeTabId: tabs[0]?.id ?? '',
+      splitLayout: { kind: 'leaf', tabIds: tabs.map((t) => t.id), activeTabId: tabs[0]?.id ?? '' },
+      sessionIdByChat: sessions,
+    });
+    return store;
+  };
+
+  it('closeTab_conConversacion_laApila', async () => {
+    const store = storeWith([tab('a'), tab('b')], { a: 's-a' });
+
+    await store.getState().closeTab('a');
+
+    const [entry] = store.getState().closedTabs;
+    expect(entry?.conversationId).toBe('s-a');
+    expect(entry?.persisted).toMatchObject({ title: 'Conversacion a', sessionId: 's-a' });
+  });
+
+  it('closeTab_movida_noLaApila', async () => {
+    const store = storeWith([tab('a'), tab('b')], { a: 's-a' });
+
+    await store.getState().closeTab('a', { moved: true });
+
+    expect(store.getState().closedTabs).toEqual([]);
+  });
+
+  it('closeTab_sinConversacion_noLaApila', async () => {
+    const store = storeWith([tab('a'), tab('b')], {});
+
+    await store.getState().closeTab('a');
+
+    expect(store.getState().closedTabs).toEqual([]);
+  });
+
+  it('reopenClosedTab_reabreLaUltimaCerrada', async () => {
+    const store = storeWith([tab('a'), tab('b'), tab('c')], { a: 's-a', b: 's-b' });
+    await store.getState().closeTab('a');
+    await store.getState().closeTab('b');
+
+    store.getState().reopenClosedTab();
+
+    const reopened = store.getState().tabs.find((t) => t.resumeSessionId === 's-b');
+    expect(reopened?.title).toBe('Conversacion b');
+    expect(store.getState().activeTabId).toBe(reopened?.id);
+    expect(store.getState().closedTabs.map((e) => e.conversationId)).toEqual(['s-a']);
+  });
+
+  it('reopenClosedTab_conversacionYaAbierta_laActivaSinDuplicar', async () => {
+    const store = storeWith([tab('a'), tab('c')], { a: 's-a' });
+    await store.getState().closeTab('a');
+    store.setState((s) => ({ tabs: [...s.tabs, tab('z', { resumeSessionId: 's-a' })] }));
+    const tokenBefore = store.getState().promptFocusToken;
+
+    store.getState().reopenClosedTab();
+
+    expect(store.getState().tabs.map((t) => t.id)).toEqual(['c', 'z']);
+    expect(store.getState().activeTabId).toBe('z');
+    expect(store.getState().promptFocusToken).toBe(tokenBefore + 1);
+    expect(store.getState().closedTabs).toEqual([]);
+  });
+
+  it('reopenClosedTab_pilaVacia_noHaceNada', () => {
+    const store = storeWith([tab('a')], {});
+    const before = store.getState().tabs;
+
+    store.getState().reopenClosedTab();
+
+    expect(store.getState().tabs).toBe(before);
+    expect(store.getState().closedTabs).toEqual([]);
+  });
+});
+
 describe('sesiones en segundo plano', () => {
   it('handleEvent_sesionEnSegundoPlanoTerminaElTurno_quedaPendienteDeRevision', async () => {
     const store = createWorkbenchStore(

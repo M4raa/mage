@@ -33,6 +33,14 @@ describe('permisos', () => {
   });
 });
 
+describe('tab.reopenClosed', () => {
+  it('catalogo_reopenClosed_esCmdOrCtrlShiftTEnElScopeGlobal', () => {
+    const action = KEYBINDING_ACTIONS.find((a) => a.id === 'tab.reopenClosed');
+
+    expect(action).toMatchObject({ scope: 'global', defaultKeys: 'CmdOrCtrl+Shift+T', rebindable: true });
+  });
+});
+
 describe('prompt.sendNow (G-U1)', () => {
   it('catalogo_sendNow_esCmdOrCtrlEnterEnElScopePrompt', () => {
     const action = KEYBINDING_ACTIONS.find((a) => a.id === 'prompt.sendNow');
