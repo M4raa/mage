@@ -1895,7 +1895,7 @@
   "prompt.effort.changed": "Effort {level}. Applies to the next {target, select, message {message} other {turn}}.",
   "prompt.effort.faster": "Faster",
   "prompt.effort.label": "Effort {level}",
-  "prompt.effort.noteNextMessage": "Applies to the next message: Mage relaunches agy with the same conversation.",
+  "prompt.effort.noteNextMessage": "Applies to the next message, without relaunching agy.",
   "prompt.effort.noteNextTurn": "Applies to the next turn.",
   "prompt.effort.noteOnStart": "Applies when the conversation starts or is reopened.",
   "prompt.effort.smarter": "Smarter",

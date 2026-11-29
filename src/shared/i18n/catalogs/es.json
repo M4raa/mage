@@ -1895,7 +1895,7 @@
   "prompt.effort.changed": "Esfuerzo {level}. Se aplica al siguiente {target, select, message {mensaje} other {turno}}.",
   "prompt.effort.faster": "Más rápido",
   "prompt.effort.label": "Esfuerzo {level}",
-  "prompt.effort.noteNextMessage": "Se aplica al siguiente mensaje: Mage relanza agy con la misma conversación.",
+  "prompt.effort.noteNextMessage": "Se aplica al siguiente mensaje, sin relanzar agy.",
   "prompt.effort.noteNextTurn": "Se aplica al siguiente turno.",
   "prompt.effort.noteOnStart": "Se aplica al arrancar o reabrir la conversación.",
   "prompt.effort.smarter": "Más inteligente",
