@@ -3287,6 +3287,8 @@ export function createWorkbenchStore(mage: MageClient) {
       if (event.kind === 'result') flushPendingCliTitle(mage, get, set, tabId);
       // El título que generó el CLI tras el primer turno (Claude): la pestaña lo toma como su nombre.
       if (event.kind === 'session_title') get().renameTab(tabId, event.title);
+      // La propia sesión activó o quitó «Continuar al restablecerse» por el MCP: el interruptor del menú «+» lo refleja.
+      if (event.kind === 'resume_on_reset_changed') set((s) => ({ tabs: s.tabs.map((t) => (t.id === tabId ? withResumeOnReset(t, event.enabled) : t)) }));
       // Main saco de su cola el primero como turno propio (F2.2): se pinta como si se acabara de enviar. Si no
       // pudo enviarlo, vuelve al input con el error.
       if (event.kind === 'queued_message_sent') beginTurnLocally(mage, get, set, tabId, { text: event.message.text, attachments: event.message.attachments, nativeId: event.message.id });
@@ -3831,6 +3833,8 @@ export function reduceEvent(state: WorkbenchState, tabId: string, event: MageEve
     case 'queued_message_sent':
     case 'queued_message_failed':
     case 'message_delivery':
+    // «Continuar al restablecerse» cambiado desde main: lo aplica `handleEvent` a la pestaña, no toca el hilo.
+    case 'resume_on_reset_changed':
       return {};
     // Rebobinar (K07): quien rebobina recibe la cola y la proyección en el resultado de `rewindApply`, y solo hay
     // una pestaña por conversación; no hay nada que hacer con estos avisos. `thread_history` lo usa main en el plan.

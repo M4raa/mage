@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { askCreatorInputSchema, closeInputSchema, createInputSchema, readInputSchema } from './schemas';
+import { askCreatorInputSchema, closeInputSchema, createInputSchema, readInputSchema, setResumeOnResetInputSchema } from './schemas';
 
 const REQUEST = 'r-1';
 const BASE = { requestId: REQUEST, provider: 'claude', cwd: '/synthetic', prompt: 'p' };
@@ -73,6 +73,24 @@ describe('MCP input diagnostics', () => {
 
   it('createInput_detachedFalseConOnDone_acepta', () => {
     expect(createInputSchema.safeParse({ ...BASE, detached: false, onDone: 'keepAlive' }).success).toBe(true);
+  });
+
+  it('setResumeOnResetInput_enabledBooleano_acepta', () => {
+    expect(setResumeOnResetInputSchema.safeParse({ enabled: true }).success).toBe(true);
+    expect(setResumeOnResetInputSchema.safeParse({ enabled: false }).success).toBe(true);
+  });
+
+  it.each([
+    ['sinEnabled', {}, 'enabled: valor recibido <undefined>'],
+    ['enabledTexto', { enabled: 'sí' }, 'enabled: valor recibido sí'],
+  ])('setResumeOnResetInput_%s_rechazaConLoRecibido', (_name, input, expected) => {
+    expect(messagesOf(setResumeOnResetInputSchema, input)).toEqual([expected]);
+  });
+
+  it('setResumeOnResetInput_conIdDeSesion_rechaza', () => {
+    // Actúa solo sobre quien llama: no hay forma de pasarle otra sesión.
+    expect(setResumeOnResetInputSchema.safeParse({ enabled: true, conversationId: 'otra' }).success).toBe(false);
+    expect(setResumeOnResetInputSchema.safeParse({ enabled: true, sessionId: 'otra' }).success).toBe(false);
   });
 
   it('closeInput_emptyConversationId_keepsOwnDiagnostic', () => {

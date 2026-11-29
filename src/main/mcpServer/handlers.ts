@@ -7,7 +7,7 @@ import type { ScopeSnapshot } from './scope';
 import type { MageSessionsPort, SessionMetadata } from './sessionsPort';
 import { createResultPage } from './resultPage';
 import * as schemas from './schemas';
-import type { AskCreatorInput, CancelInput, CloseInput, CreateInput, ListInput, ReadInput, SendInput, StatusInput, UsageInput } from './types';
+import type { AskCreatorInput, CancelInput, CloseInput, CreateInput, ListInput, ReadInput, SendInput, SetResumeOnResetInput, StatusInput, UsageInput } from './types';
 
 export interface HandlerContext {
   readonly port: MageSessionsPort;
@@ -100,6 +100,11 @@ export class MageToolHandlers {
     const accounts = await callPort('getUsage', () => port.getUsage({ accountIds }));
     if (input.accountId !== undefined && accounts.length === 0) throw new MagePolicyError(`unknown_account: ${input.accountId}`);
     return schemas.usageOutputSchema.parse({ accounts });
+  }
+  // Actúa sobre la sesión que llama (el puerto ya sabe cuál es): del cuerpo solo se lee `enabled`, nunca un id.
+  async setResumeOnReset(input: SetResumeOnResetInput) {
+    const result = await callPort('setResumeOnReset', () => this.context.port.setResumeOnReset({ enabled: input.enabled }));
+    return schemas.setResumeOnResetOutputSchema.parse({ enabled: result.enabled });
   }
   private async authorize(conversationId: string): Promise<void> {
     const session = await callPort('getSession', () => this.context.port.getSession(conversationId));
