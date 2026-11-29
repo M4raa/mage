@@ -6,7 +6,8 @@ import { mcpTabCounts, type McpBadge } from '../../mcpView';
 import { McpConnectorsTab } from './McpConnectorsTab';
 import { McpExtensionsTab } from './McpExtensionsTab';
 import { McpServersTab } from './McpServersTab';
-import { MageMcpCard, MetaChip } from './McpRow';
+import { McpMageGroup } from './McpMageGroup';
+import { MetaChip } from './McpRow';
 import { useMcpRows } from './useMcpRows';
 import { useT } from '../../../i18n/uiLanguage';
 
@@ -50,7 +51,7 @@ export function McpSection(): React.JSX.Element {
 
   return (
     <div data-mcp-section="true" className="relative flex min-h-0 flex-1 flex-col gap-[12px] overflow-y-auto p-[14px_16px]">
-      <MageMcpCard />
+      <McpMageGroup />
       <div role="tablist" aria-label={t('mcp.section.tabsAria')} onKeyDown={(e) => moveTab(e, tab, setTab)} className="flex gap-[4px] border-b border-mg-border-subtle">
         {TABS.map((item) => (
           <button

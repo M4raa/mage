@@ -21,6 +21,8 @@ const FIELD_ROW_CLASS = 'grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-
 const FIELD_LABEL_CLASS = 'text-[12px] font-semibold text-mg-text';
 const HINT_CLASS = 'text-[11px] leading-[1.5] text-mg-ter';
 const INPUT_CLASS = `w-[96px] ${CONTROL_RADIUS} border border-mg-border-ctrl bg-mg-window px-[8px] py-[4px] text-[12px] text-mg-body`;
+// Control de texto de un formulario de registro que no es `TextField` (área de texto, número): mismo borde y fondo.
+export const AREA_CLASS = `w-full ${CONTROL_RADIUS} border border-mg-border-ctrl bg-mg-window px-[8px] py-[6px] font-mono text-[12px] text-mg-body outline-none`;
 const RANGE_CLASS = 'h-[4px] w-[180px] cursor-pointer appearance-none rounded-full bg-mg-track accent-mg-fill disabled:cursor-not-allowed';
 const SELECTED_SEGMENT_CLASS = 'border-mg-border-ctrl bg-mg-panel font-semibold text-mg-text';
 const IDLE_SEGMENT_CLASS = 'border-transparent text-mg-body2 hover:text-mg-text';
@@ -56,21 +58,24 @@ export function SettingsGroup({ title, note, footer, setting, children }: Settin
 }
 
 interface SettingsFieldProps {
-  readonly labelKey: PlainKey;
+  // Un rótulo fijo del catálogo, o `label` para el que viene de un dato (el nombre de un conector, de una cuenta).
+  readonly labelKey?: PlainKey;
+  readonly label?: string;
   readonly hint?: React.ReactNode;
   readonly disabled?: boolean;
   readonly setting?: string;
+  readonly data?: DataAttributes;
   readonly children: React.ReactNode;
 }
 
 // Una fila: etiqueta y pista a la izquierda, el control a la derecha. `data-setting-label` lleva la clave de la
-// etiqueta: es lo que usará la búsqueda de ajustes para encontrar el campo.
-export function SettingsField({ labelKey, hint, disabled = false, setting, children }: SettingsFieldProps): React.JSX.Element {
+// etiqueta: es lo que usará la búsqueda de ajustes para encontrar el campo (las de un dato no se buscan).
+export function SettingsField({ labelKey, label, hint, disabled = false, setting, data, children }: SettingsFieldProps): React.JSX.Element {
   const t = useT();
   return (
-    <div data-setting={setting} data-setting-label={labelKey} className={`${FIELD_ROW_CLASS} ${disabled ? 'opacity-50' : ''}`}>
+    <div data-setting={setting} data-setting-label={labelKey} {...data} className={`${FIELD_ROW_CLASS} ${disabled ? 'opacity-50' : ''}`}>
       <div className="min-w-0">
-        <div className={FIELD_LABEL_CLASS}>{t(labelKey)}</div>
+        <div className={FIELD_LABEL_CLASS}>{labelKey === undefined ? label : t(labelKey)}</div>
         {hint !== undefined && <div className={`mt-[2px] max-w-[56ch] ${HINT_CLASS}`}>{hint}</div>}
       </div>
       <div className="flex min-w-0 max-w-[440px] flex-col items-end">{children}</div>
@@ -102,17 +107,20 @@ export const PRIMARY_BUTTON_CLASS = `shrink-0 ${CONTROL_RADIUS} bg-mg-primary px
 export const GHOST_BUTTON_CLASS = `shrink-0 ${CONTROL_RADIUS} px-[10px] py-[6px] text-[11px] text-mg-body2 hover:bg-mg-hover`;
 
 interface FormFieldProps {
-  readonly labelKey: PlainKey;
+  // Un rótulo fijo del catálogo, o `label` para el que viene de un dato (el título de un campo de una extensión).
+  readonly labelKey?: PlainKey;
+  readonly label?: string;
   readonly hint?: React.ReactNode;
+  readonly data?: DataAttributes;
   readonly children: React.ReactNode;
 }
 
 // Campo de un formulario de registro: etiqueta arriba y el control debajo, a todo el ancho del detalle.
-export function FormField({ labelKey, hint, children }: FormFieldProps): React.JSX.Element {
+export function FormField({ labelKey, label, hint, data, children }: FormFieldProps): React.JSX.Element {
   const t = useT();
   return (
-    <div data-setting-label={labelKey} className="flex flex-col gap-[5px]">
-      <div className={FIELD_LABEL_CLASS}>{t(labelKey)}</div>
+    <div data-setting-label={labelKey} {...data} className="flex flex-col gap-[5px]">
+      <div className={FIELD_LABEL_CLASS}>{labelKey === undefined ? label : t(labelKey)}</div>
       {children}
       {hint !== undefined && <div className={HINT_CLASS}>{hint}</div>}
     </div>

@@ -9,8 +9,8 @@ import { useMcpStore } from '../../mcpStore';
 import { McpAuthActions } from './McpAuthActions';
 import { McpKeyValueEditor } from './McpKeyValueEditor';
 import { MetaChip } from './McpRow';
-import { applyRevealed, scopeTargets, toggleTarget, type ScopeTarget, type ServerFormDraft } from './mcpServerFormModel';
-import { BUTTON_CLASS, FormField, Note, SegmentedField, TextField, type SegmentedOption } from './SettingsKit';
+import { applyRevealed, scopeTargets, toggleTarget, type ScopeDraft, type ScopeTarget, type ServerFormDraft } from './mcpServerFormModel';
+import { AREA_CLASS, BUTTON_CLASS, FormField, Note, SegmentedField, TextField, type SegmentedOption } from './SettingsKit';
 
 // El detalle de un servidor en la lista de Servidores: lo común de Mage se edita (con Guardar/Cancelar); lo de otro
 // origen se ve con su estado y su autenticación. «Dónde se carga» elige a qué proveedores y cuentas llega un común.
@@ -96,7 +96,7 @@ function LocalCommandFields({ draft, setDraft }: Pick<CommonFormProps, 'draft' |
           rows={3}
           spellCheck={false}
           aria-label={t('mcp.serverDialog.argsAria')}
-          className="w-full resize-y rounded-[7px] border border-mg-border-ctrl bg-mg-window px-[8px] py-[6px] font-mono text-[12px] text-mg-body outline-none"
+          className={`${AREA_CLASS} resize-y`}
         />
       </FormField>
     </>
@@ -139,9 +139,15 @@ function targetLabel(t: Translate, target: ScopeTarget): string {
   return MCP_FAMILY_LABELS[target.family];
 }
 
+interface ScopeFieldProps<D extends ScopeDraft> {
+  readonly draft: D;
+  readonly setDraft: (draft: D) => void;
+  readonly accounts: readonly AccountView[];
+}
+
 // «Dónde se carga»: por defecto en todos los compatibles; si no, solo en los destinos marcados (cada proveedor y, bajo
-// Claude, cada cuenta). A agy le llega una copia al sincronizar.
-function ScopeField({ draft, setDraft, accounts }: Pick<CommonFormProps, 'draft' | 'setDraft' | 'accounts'>): React.JSX.Element {
+// Claude, cada cuenta). A agy le llega una copia al sincronizar. Lo usan los comunes y las extensiones.
+export function ScopeField<D extends ScopeDraft>({ draft, setDraft, accounts }: ScopeFieldProps<D>): React.JSX.Element {
   const t = useT();
   const targets = scopeTargets(accounts);
   return (

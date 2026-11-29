@@ -1143,12 +1143,12 @@ const CHECKS = [
     },
   },
   {
-    // Servidores (lista de registros) y Extensiones con su fila (punto de estado, etiquetas del mismo tamaño
-    // donde las hay), Conectores en TABLA como Claude Desktop, sin muro de explicación en el panel y el MCP de Mage arriba
-    // como tarjeta con su interruptor.
-    name: 'P-038 V12: MCP y conectores homogéneo, con el MCP de Mage arriba',
+    // Las tres pestañas (Servidores y Extensiones en lista de registros, Conectores en campos por cuenta) con su fila
+    // de estado, sin tablas ni muro de explicación en el panel, y el grupo del servidor MCP de Mage arriba, con su
+    // interruptor, la profundidad y el registro.
+    name: 'MCP y conectores: homogéneo, con el servidor MCP de Mage arriba',
     state: { settingsSection: ui('mcp.section.tabsAria') },
-    async run(page) {
+    async run(page, { runDir }) {
       if ((await page.locator(MODAL).count()) === 0) await openSettingsDialog(page);
       if ((await page.locator('[data-mcp-section]').count()) === 0) await openSection(page, uiRegExp('mcp.section.tabsAria'));
       const porPestaña = {};
@@ -1157,30 +1157,27 @@ const CHECKS = [
         await page.waitForTimeout(CONFIG.settleMs);
         porPestaña[tab] = await page.evaluate(() => {
           const section = document.querySelector('[data-mcp-section]');
-          const rows = [...section.querySelectorAll('[role="tabpanel"] [data-mcp-tone]')];
-          const chips = [...section.querySelectorAll('[role="tabpanel"] [data-mcp-tone] + div span.rounded-\\[4px\\]')];
-          return {
-            tablas: section.querySelectorAll('table').length,
-            filas: rows.length,
-            tamañosDeEtiqueta: [...new Set(chips.map((chip) => getComputedStyle(chip).fontSize))],
-          };
+          return { tablas: section.querySelectorAll('table').length, filas: section.querySelectorAll('[role="tabpanel"] [data-mcp-tone]').length };
         });
       }
       const arriba = await page.evaluate(() => {
         const section = document.querySelector('[data-mcp-section]');
-        const card = section.querySelector('[data-setting="mage-mcp-enabled"]');
+        const grupo = section.querySelector('[data-setting="mage-mcp-enabled"]');
         const tablist = section.querySelector('[role="tablist"]');
         return {
-          tarjetaAntesDePestañas: card !== null && tablist !== null && Boolean(card.compareDocumentPosition(tablist) & Node.DOCUMENT_POSITION_FOLLOWING),
-          interruptor: card?.querySelector('input[type="checkbox"]') !== null,
+          grupoAntesDePestañas: grupo !== null && tablist !== null && Boolean(grupo.compareDocumentPosition(tablist) & Node.DOCUMENT_POSITION_FOLLOWING),
+          interruptor: grupo?.querySelector('[role="switch"]')?.getAttribute('aria-checked') ?? null,
+          campos: grupo?.querySelectorAll('[data-setting-label]').length ?? 0,
+          profundidad: grupo?.querySelector('input[type="number"]') !== null,
         };
       });
       await page.locator('[data-mcp-tab="servers"]').click();
+      await page.screenshot({ path: path.join(runDir, 'mcp-grupo-de-mage.png') });
       const textoPlegado = (await page.locator('[data-mcp-section] [role="tabpanel"]').textContent())?.includes(ui('settings.sections.mcp.lede')) ?? true;
       const ok =
-        arriba.tarjetaAntesDePestañas && arriba.interruptor && !textoPlegado &&
-        Object.entries(porPestaña).every(([tab, p]) => (tab === 'connectors' ? p.tablas >= 1 : p.tablas === 0) && p.tamañosDeEtiqueta.length <= 1) &&
-        porPestaña.servers.filas > 0 && porPestaña.connectors.filas > 0;
+        arriba.grupoAntesDePestañas && arriba.interruptor !== null && arriba.campos === 3 && arriba.profundidad && !textoPlegado &&
+        Object.values(porPestaña).every((p) => p.tablas === 0) &&
+        porPestaña.servers.filas > 0 && porPestaña.connectors.filas > 0 && porPestaña.extensions.filas > 0;
       return { ok, detail: JSON.stringify({ arriba, textoPlegado, porPestaña }) };
     },
   },
@@ -1324,32 +1321,37 @@ const CHECKS = [
     },
   },
   {
-    // C3-a…d: la extension sembrada pide configurar; el valor sensible sube UNA vez a la boveda (cifrado)
-    // y no vuelve al DOM ni queda en extensions-settings/; «Importar de Claude Desktop» COPIA la de la
-    // carpeta falsa a la de Mage, y se desinstala para dejarlo como estaba. Se deja en Servidores.
+    // C3-a…d: la extension sembrada pide configurar; en su detalle, el valor sensible sube UNA vez a la boveda (cifrado)
+    // con Guardar y no vuelve al DOM ni queda en extensions-settings/; Cancelar descarta lo escrito; «Importar de
+    // Claude Desktop» COPIA la de la carpeta falsa a la de Mage, y se desinstala (con su confirmacion en la linea) para
+    // dejarlo como estaba. Se deja en Servidores.
     name: 'MCP y conectores: Extensiones, el secreto va a la bóveda y no vuelve; importar de Desktop copia y se desinstala',
     state: { settingsSection: ui('mcp.section.tabsAria') },
-    async run(page, { userDataDir }) {
+    async run(page, { userDataDir, runDir }) {
       await page.locator('[data-mcp-tab="extensions"]').click();
+      const lista = page.locator('[data-record-list="mcp-extensions"]');
       const tarjeta = page.locator(`[data-mcp-extension="${SEEDED_EXTENSION}"]`);
       await tarjeta.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
       const pideConfigurar = (await tarjeta.locator('[data-mcp-extension-problem]').innerText()).includes(ui('mcp.main.extensionNeedsConfig'));
-      const dialogo = page.locator('[data-mcp-extension-config]');
-      await tarjeta.getByRole('button', { name: ui('mcp.extensions.settings'), exact: true }).click();
-      await dialogo.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-      await dialogo.getByLabel('Clave API').fill(SEEDED_EXTENSION_SECRET);
-      await dialogo.getByRole('button', { name: ui('chat.files.save'), exact: true }).click();
-      await dialogo.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+      await abrirExtension(page, tarjeta);
+      const detalle = page.locator('[data-mcp-extension-config]');
+      await lista.evaluate((nodo) => nodo.scrollIntoView({ block: 'start' }));
+      await page.screenshot({ path: path.join(runDir, 'mcp-extension-detalle.png') });
+      await detalle.getByLabel('Clave API').fill(SEEDED_EXTENSION_SECRET);
+      await lista.getByRole('button', { name: ui('settings.records.save'), exact: true }).click();
       await tarjeta.locator('[data-mcp-extension-problem]').waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs }).catch(() => undefined);
       const configurada = (await tarjeta.locator('[data-mcp-extension-problem]').count()) === 0;
-      await tarjeta.getByRole('button', { name: ui('mcp.extensions.settings'), exact: true }).click();
-      await dialogo.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+      await page.waitForFunction(() => {
+        const campo = document.querySelector('[data-mcp-extension-config] input[type="password"]');
+        return campo !== null && campo.value === '' && (campo.getAttribute('placeholder') ?? '') !== '';
+      }, null, { timeout: CONFIG.actionTimeoutMs });
       const reabierto = await page.evaluate((secreto) => ({
         enDom: document.documentElement.outerHTML.includes(secreto) || [...document.querySelectorAll('input')].some((i) => i.value.includes(secreto)),
         guardado: document.querySelector('[data-mcp-extension-config] input[type="password"]')?.getAttribute('placeholder') ?? '',
       }), SEEDED_EXTENSION_SECRET);
-      await dialogo.getByRole('button', { name: ui('accounts.add.cancel'), exact: true }).click();
-      await dialogo.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+      await detalle.getByLabel('Clave API').fill('descartado');
+      await lista.getByRole('button', { name: ui('settings.records.cancel'), exact: true }).click();
+      const descartado = (await detalle.getByLabel('Clave API').inputValue()) === '';
       const enAjustes = (readIfExists(path.join(userDataDir, 'extensions-settings', `${SEEDED_EXTENSION}.json`)) ?? '').includes(SEEDED_EXTENSION_SECRET);
       const enBoveda = (readIfExists(path.join(userDataDir, 'secrets.json')) ?? '').includes(SEEDED_EXTENSION_SECRET);
       const candidato = page.locator(`[data-mcp-desktop-candidate="${SEEDED_DESKTOP_EXTENSION_DIR}"]`);
@@ -1357,14 +1359,14 @@ const CHECKS = [
       const importada = page.locator(`[data-mcp-extension="${SEEDED_DESKTOP_EXTENSION}"]`);
       await importada.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
       const copiada = fs.existsSync(path.join(userDataDir, 'extensions', SEEDED_DESKTOP_EXTENSION, 'manifest.json'));
-      await importada.locator('[data-mcp-row-menu]').click();
-      await page.getByRole('menuitem', { name: uiStartsWith('mcp.extensions.uninstallAria') }).click();
-      await importada.getByRole('button', { name: ui('mcp.extensions.confirmUninstall'), exact: true }).click();
+      await abrirExtension(page, importada);
+      await lista.getByRole('button', { name: ui('mcp.extensions.uninstall'), exact: true }).click();
+      await lista.locator('[role="alert"]').getByRole('button', { name: ui('mcp.extensions.uninstall'), exact: true }).click();
       await importada.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
       const limpia = !fs.existsSync(path.join(userDataDir, 'extensions', SEEDED_DESKTOP_EXTENSION));
       await page.locator('[data-mcp-tab="servers"]').click();
-      const ok = pideConfigurar && configurada && !reabierto.enDom && reabierto.guardado.includes(ui('mcp.common.maskedPlaceholder')) && !enAjustes && !enBoveda && copiada && limpia;
-      return { ok, detail: `pideConfigurar=${pideConfigurar} configurada=${configurada} secretoEnDom=${reabierto.enDom} placeholder=«${reabierto.guardado}» enAjustes=${enAjustes} enClaroEnBoveda=${enBoveda} copiada=${copiada} desinstalada=${limpia}` };
+      const ok = pideConfigurar && configurada && !reabierto.enDom && reabierto.guardado.includes(ui('mcp.common.maskedPlaceholder')) && descartado && !enAjustes && !enBoveda && copiada && limpia;
+      return { ok, detail: `pideConfigurar=${pideConfigurar} configurada=${configurada} secretoEnDom=${reabierto.enDom} placeholder=«${reabierto.guardado}» cancelarDescarta=${descartado} enAjustes=${enAjustes} enClaroEnBoveda=${enBoveda} copiada=${copiada} desinstalada=${limpia}` };
     },
   },
   {
@@ -13378,7 +13380,7 @@ const CHECKS = [
   },
   {
     // Plugins (los instalados y Descubrir de un marketplace FALSO del HOME de prueba, ordenado por instalaciones)
-    // y «MCP y conectores» con la tabla de Conectores y su Descubrir. NO pulsa Instalar: lanzaría el CLI. Sin Enter. Abre
+    // y «MCP y conectores» con los conectores por cuenta y el catálogo de MCP. NO pulsa Instalar: lanzaría el CLI. Sin Enter. Abre
     // Configuración y la cierra (error 5); autosuficiente con --only=Capacidades: Plugins (error 8). Siembra y deshace lo suyo.
     name: 'Capacidades: Plugins (tuyos y descubrir) y MCP y conectores en tabla, sin instalar nada',
     async run(page, { runDir }) {
@@ -15564,6 +15566,14 @@ async function openMcpRow(page, nombre) {
   return formulario;
 }
 
+// Abre el detalle de una extensión de la lista de Extensiones desde su fila y espera a que monte su formulario.
+async function abrirExtension(page, fila) {
+  const boton = fila.locator('button[aria-expanded]');
+  if ((await boton.getAttribute('aria-expanded')) !== 'true') await boton.click();
+  await fila.locator('button[aria-expanded="true"]').waitFor({ state: 'attached', timeout: CONFIG.actionTimeoutMs });
+  await page.locator('[data-record-list="mcp-extensions"] [data-mcp-extension-config]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+}
+
 function mcpFakeSourcesDir(userDataDir) {
   return path.join(userDataDir, 'mcp-fake-sources');
 }
@@ -15781,14 +15791,14 @@ async function measurePluginsPage(page, { cuenta, runDir }) {
   return { ok, activado, orden, instalado, botonEnInstalado, botonEnRaro, sinCatalogo, biblioteca, avisoCompartido, trasCategoria };
 }
 
-// MCP y conectores: la tabla de Conectores (cuatro columnas, «Claude in Chrome» incluido, con «Gestionar en claude.ai») y el
-// «Añadir desde el catálogo» de Servidores, que sustituye al antiguo Descubrir: el catálogo de MCP con su vuelta a la lista.
+// MCP y conectores: los conectores por cuenta (campos, sin tabla, «Claude in Chrome» incluido, con «Gestionar en claude.ai») y
+// el «Añadir desde el catálogo» de Servidores, que sustituye al antiguo Descubrir: el catálogo de MCP con su vuelta a la lista.
 async function measureConnectorsPage(page, { runDir }) {
   await page.locator(MODAL).first().getByRole('tab', { name: uiRegExp('mcp.section.tabsAria') }).click();
   await page.locator('[data-mcp-tab="connectors"]').click();
-  const tabla = page.locator('[data-mcp-connector-group] table').first();
-  await tabla.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-  const columnas = await tabla.locator('th').count();
+  const campo = page.locator('[data-mcp-connector-group]').first().locator('[data-mcp-connector]').first();
+  await campo.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+  const tablas = await page.locator('[data-mcp-connectors] table').count();
   const chrome = await page.locator('[data-mcp-connector-group]').first().locator('[data-mcp-connector="Claude in Chrome"]').innerText();
   const gestionar = await page.locator('[data-mcp-connectors]').getByRole('button', { name: ui('mcp.connectors.manage'), exact: true }).count();
   await page.screenshot({ path: path.join(runDir, 'capacidades-conectores.png') });
@@ -15800,8 +15810,8 @@ async function measureConnectorsPage(page, { runDir }) {
   const fichas = await catalogo.locator('[data-library-entry]').count();
   await page.locator('[data-catalog-back]').click();
   await page.locator('[data-record-list="mcp-servers"]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-  const ok = columnas === 4 && chrome.includes(ui('capabilities.connectors.chip.included')) && chrome.includes(ui('mcp.connectors.desktopOnly')) && gestionar === 1 && fichas >= 1;
-  return { ok, columnas, chrome, gestionar, fichasDelCatalogo: fichas };
+  const ok = tablas === 0 && chrome.includes(ui('capabilities.connectors.chip.included')) && chrome.includes(ui('mcp.connectors.desktopOnly')) && gestionar === 1 && fichas >= 1;
+  return { ok, tablas, chrome, gestionar, fichasDelCatalogo: fichas };
 }
 
 // Elige en el selector de cuenta de la cabecera la que se llama como `cuenta` (sin distinguir mayúsculas).
@@ -18665,13 +18675,16 @@ async function measureClaudeConnectorGroup(page, { userDataDir }, group) {
       const fecha = await group.locator('[data-mcp-checked-at]').innerText();
       const chrome = await group.locator('[data-mcp-connector="Claude in Chrome"]').innerText();
       const codex = await page.locator('[data-mcp-codex-apps]').innerText();
-      const interruptor = group.getByRole('checkbox', { name: uiStartsWith('mcp.connectors.claudeAiToggleAria') });
-      await interruptor.uncheck();
+      const interruptor = group.getByRole('switch', { name: uiStartsWith('mcp.connectors.claudeAiToggleAria') });
+      const poner = async (valor) => {
+        if ((await interruptor.getAttribute('aria-checked')) !== valor) await interruptor.click();
+      };
+      await poner('false');
       const ajustes = path.join(userDataDir, 'app-settings.json');
       const apagado = await waitForFile(ajustes, (t) => (JSON.parse(t).claudeAiConnectorsOff ?? []).includes(cuenta));
       const guardado = apagado !== null && (JSON.parse(apagado).claudeAiConnectorsOff ?? []).includes(cuenta);
       const etiquetaApagado = hayConector ? await conector.locator('[data-mcp-status]').innerText() : '';
-      await interruptor.check();
+      await poner('true');
       const repuesto = await waitForFile(ajustes, (t) => !(JSON.parse(t).claudeAiConnectorsOff ?? []).includes(cuenta));
       await page.locator('[data-mcp-tab="servers"]').click();
       const ok =
