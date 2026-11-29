@@ -439,6 +439,40 @@ describe('reabrir pestaña cerrada', () => {
     expect(store.getState().closedTabs).toEqual([]);
   });
 
+  // Una pestaña cerrada trabajando sigue viva en segundo plano: reabrirla con `adoptTab` pondría un segundo proceso
+  // sobre la misma transcripción. Va por el camino de abrir la conversación desde la lista, que sabe qué hacer con ella.
+  const inBackground = (conversationId: string) => ({
+    [`live-${conversationId}`]: { sessionId: `live-${conversationId}`, conversationId, title: 't', accountId: ACCOUNT, state: 'working' as const, sinceMs: 1 },
+  });
+
+  it('reopenClosedTab_conSesionEnSegundoPlano_usaElCaminoDeAbrirConversacion', async () => {
+    // Arrange
+    const store = storeWith([tab('a'), tab('b')], { a: 's-a' });
+    await store.getState().closeTab('a');
+    const adoptTab = vi.fn();
+    const openConversation = vi.fn();
+    store.setState({ adoptTab, openConversation, backgroundSessions: inBackground('s-a') });
+    // Act
+    store.getState().reopenClosedTab();
+    // Assert: ni `adoptTab` ni una segunda sesión; sí el camino de abrir, con la conversación cerrada
+    expect(adoptTab).not.toHaveBeenCalled();
+    expect(openConversation).toHaveBeenCalledTimes(1);
+    expect(openConversation).toHaveBeenCalledWith(expect.objectContaining({ sessionId: 's-a', title: 'Conversacion a' }));
+    expect(store.getState().closedTabs).toEqual([]);
+  });
+
+  it('reopenClosedTab_conSesionEnSegundoPlanoYFilaEnElHistorial_abreEsaFila', async () => {
+    const store = storeWith([tab('a'), tab('b')], { a: 's-a' });
+    await store.getState().closeTab('a');
+    const row = { sessionId: 's-a', configDir: ACCOUNT, cwd: '/proj', title: 'Del historial', updatedAtMs: 1, sizeBytes: 0, isScheduled: false };
+    const openConversation = vi.fn();
+    store.setState({ openConversation, backgroundSessions: inBackground('s-a'), conversationHistory: [row] });
+
+    store.getState().reopenClosedTab();
+
+    expect(openConversation).toHaveBeenCalledWith(row);
+  });
+
   it('reopenClosedTab_pilaVacia_noHaceNada', () => {
     const store = storeWith([tab('a')], {});
     const before = store.getState().tabs;
