@@ -1125,45 +1125,129 @@ const CHECKS = [
   },
   {
     // M2.3 / Ronda 3 item 4: las reglas de notificacion son regex del usuario, o sea una FRONTERA. Se mide
-    // que una regex rota se rechaza con motivo (y no revienta la pantalla) y que el banco de pruebas usa
-    // el mismo compilador que el matcher real: mismo patron, un texto que casa y otro que no.
+    // que una regex rota se rechaza con motivo (y no revienta la pantalla), que Guardar se queda apagado mientras no
+    // compile y que el banco de pruebas, que vive en el detalle del aviso nuevo, usa el mismo compilador que el matcher
+    // real: mismo patron, un texto que casa y otro que no. Nada de esto se guarda: Cancelar descarta el aviso.
     name: 'Notificaciones: regex invalida con motivo y banco de pruebas que acierta',
-    state: { settingsSection: ui('notifications.center.bellLabel') },
+    state: { settingsSection: ui('settings.sections.notifications.nav') },
     async run(page) {
-      await openSection(page, uiRegExp('notifications.center.bellLabel'));
-      const add = page.getByRole('button', { name: uiRegExp('settings.commonRules.rules.add') });
+      await openSection(page, uiRegExp('settings.sections.notifications.nav'));
+      const add = page.getByRole('button', { name: uiRegExp('settings.notifications.addRule') });
       await add.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-      const before = await notificationRuleRows(page).count();
+      const before = await savedNotificationRuleCount(page);
       await add.click();
-      await page.waitForTimeout(CONFIG.settleMs);
-      const pattern = page.getByRole('textbox', { name: ui('settings.notifications.patternAria') }).last();
+      const pattern = page.getByRole('textbox', { name: ui('settings.notifications.patternAria') });
+      await pattern.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+      await page.getByRole('textbox', { name: ui('settings.notifications.ruleName') }).fill('Despliegue');
       await pattern.fill('deploy (ok');
       await page.waitForTimeout(CONFIG.settleMs);
       const brokenReason = await patternErrorText(page);
+      const saveOffWhenBroken = await page.getByRole('button', { name: ui('settings.notifications.createRule'), exact: true }).isDisabled();
       await pattern.fill('deploy (ok|listo)');
       await page.waitForTimeout(CONFIG.settleMs);
       const fixedReason = await patternErrorText(page);
+      const saveOnWhenFixed = await page.getByRole('button', { name: ui('settings.notifications.createRule'), exact: true }).isEnabled();
       const matches = await probeVerdict(page, 'el deploy ok por fin');
       const misses = await probeVerdict(page, 'nada que ver');
-      // Limpieza: la regla se guarda en el app-settings.json del perfil aislado, y una regla con un
-      // patron de prueba cambiaria lo que miden las comprobaciones siguientes.
-      const remove = page.getByRole('button', { name: ui('settings.notifications.removeRule'), exact: true });
-      if ((await remove.count()) === 1) await remove.click();
-      await page.waitForTimeout(CONFIG.settleMs);
-      const after = await notificationRuleRows(page).count();
+      // Limpieza: Cancelar descarta el aviso; nada llego a guardarse en el app-settings.json del perfil aislado.
+      await page.getByRole('button', { name: ui('settings.records.cancel'), exact: true }).click();
+      await pattern.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+      const after = await savedNotificationRuleCount(page);
       // El dialogo se deja ABIERTO a proposito: las dos comprobaciones siguientes son de dentro.
       const ok =
         before === 0 &&
         typeof brokenReason === 'string' &&
         brokenReason.length > 0 &&
+        saveOffWhenBroken &&
         fixedReason === null &&
+        saveOnWhenFixed &&
         matches === ui('settings.notifications.probeMatches') &&
         misses === ui('settings.notifications.probeNoMatch') &&
         after === 0;
       return {
         ok,
-        detail: `reglas ${before}->${after} motivo con "deploy (ok"=${JSON.stringify(brokenReason)} tras arreglarla=${JSON.stringify(fixedReason)} prueba que casa=${JSON.stringify(matches)} que no casa=${JSON.stringify(misses)}`,
+        detail: `reglas ${before}->${after} motivo con "deploy (ok"=${JSON.stringify(brokenReason)} botonDeCrearApagadoConLaRota=${saveOffWhenBroken} tras arreglarla=${JSON.stringify(fixedReason)} botonDeCrearEncendido=${saveOnWhenFixed} prueba que casa=${JSON.stringify(matches)} que no casa=${JSON.stringify(misses)}`,
       };
+    },
+  },
+  {
+    // Ajustes › Notificaciones: un aviso nuevo vive solo en el detalle hasta que se pulsa Guardar. Se mide en el store y
+    // en el fichero del perfil: rellenarlo no guarda nada, Cancelar lo descarta, Crear lo guarda (también en disco) y
+    // el aviso queda como fila de la lista, con su patrón. Limpia lo creado y deja Ajustes abierto.
+    name: 'Ajustes › Notificaciones: un aviso nuevo no se guarda hasta Guardar, y Cancelar lo descarta',
+    state: { settingsSection: ui('settings.sections.notifications.nav') },
+    async run(page, { userDataDir }) {
+      const ajustes = path.join(userDataDir, 'app-settings.json');
+      const add = page.getByRole('button', { name: uiRegExp('settings.notifications.addRule') });
+      const name = page.getByRole('textbox', { name: ui('settings.notifications.ruleName') });
+      const pattern = page.getByRole('textbox', { name: ui('settings.notifications.patternAria') });
+      const fillNew = async () => {
+        await add.click();
+        await name.fill('Zeta uno');
+        await pattern.fill('deploy (ok|listo)');
+      };
+      await add.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+      await fillNew();
+      const rellenarNoGuarda = (await savedNotificationRuleCount(page)) === 0;
+      await page.getByRole('button', { name: ui('settings.records.cancel'), exact: true }).click();
+      await name.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+      const cancelarDescarta = (await savedNotificationRuleCount(page)) === 0;
+      await fillNew();
+      await page.getByRole('button', { name: ui('settings.notifications.createRule'), exact: true }).click();
+      const fila = page.locator('[data-record-list="notifications"]').getByRole('button', { name: /Zeta uno/ });
+      await fila.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+      const enDisco = await waitForFile(ajustes, (texto) => JSON.parse(texto).notificationRules?.length === 1);
+      const guardada = enDisco !== null ? JSON.parse(enDisco).notificationRules : [];
+      const filaConPatron = (await fila.innerText()).includes('/deploy (ok|listo)/');
+      await page.evaluate(() => window.__mageDev.store.getState().saveNotificationRules([]));
+      await fila.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+      const ok =
+        rellenarNoGuarda &&
+        cancelarDescarta &&
+        guardada.length === 1 &&
+        guardada[0].label === 'Zeta uno' &&
+        guardada[0].pattern === 'deploy (ok|listo)' &&
+        guardada[0].enabled === true &&
+        filaConPatron;
+      return { ok, detail: `rellenar no guarda=${rellenarNoGuarda} Cancelar descarta=${cancelarDescarta} en disco=${JSON.stringify(guardada)} fila con /patrón/=${filaConPatron}` };
+    },
+  },
+  {
+    // Ajustes › Notificaciones: eliminar pide confirmación en la propia línea (No no borra), la confirmación borra y
+    // «Deshacer» devuelve el aviso a SU sitio, no al final. Tres avisos sembrados por el store; se borra el del medio.
+    name: 'Ajustes › Notificaciones: eliminar pide confirmación en la línea y Deshacer lo devuelve',
+    state: { settingsSection: ui('settings.sections.notifications.nav') },
+    async run(page) {
+      const reglas = ['a', 'b', 'c'].map((id) => ({ id: `rule-${id}`, label: `Aviso ${id}`, pattern: `x${id}`, enabled: true }));
+      await page.evaluate((lista) => window.__mageDev.store.getState().saveNotificationRules(lista), reglas);
+      const lista = page.locator('[data-record-list="notifications"]');
+      const eliminar = lista.getByRole('button', { name: ui('settings.notifications.removeRule'), exact: true });
+      try {
+        await lista.getByRole('button', { name: /Aviso b/ }).click();
+        await eliminar.click();
+        const confirmacion = lista.getByRole('alert').filter({ hasText: ui('settings.notifications.removeConfirm', { name: 'Aviso b' }) });
+        await confirmacion.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        await page.screenshot({ path: path.join(CONFIG.outDir, 'ajustes-notificaciones-confirmar.png') });
+        const pideConfirmar = (await savedNotificationRuleIds(page)).length === 3;
+        await confirmacion.getByRole('button', { name: ui('settings.records.no'), exact: true }).click();
+        await confirmacion.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+        const noBorra = (await savedNotificationRuleIds(page)).length === 3;
+        await eliminar.click();
+        await confirmacion.getByRole('button', { name: ui('settings.notifications.removeRule'), exact: true }).click();
+        const aviso = page.getByRole('status').filter({ hasText: ui('settings.notifications.removed', { name: 'Aviso b' }) });
+        await aviso.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const trasBorrar = await savedNotificationRuleIds(page);
+        await aviso.getByRole('button', { name: ui('settings.records.undo'), exact: true }).click();
+        await aviso.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+        const trasDeshacer = await savedNotificationRuleIds(page);
+        const ok =
+          pideConfirmar && noBorra &&
+          JSON.stringify(trasBorrar) === JSON.stringify(['rule-a', 'rule-c']) &&
+          JSON.stringify(trasDeshacer) === JSON.stringify(['rule-a', 'rule-b', 'rule-c']);
+        return { ok, detail: `pide confirmar=${pideConfirmar} No no borra=${noBorra} tras borrar=${JSON.stringify(trasBorrar)} tras Deshacer=${JSON.stringify(trasDeshacer)}` };
+      } finally {
+        await page.evaluate(() => window.__mageDev.store.getState().saveNotificationRules([]));
+      }
     },
   },
   {
@@ -14261,21 +14345,25 @@ async function selectedTabLabel(tablist) {
 
 // --- Seccion "Notificaciones" ---------------------------------------------------------------------
 
-// Reglas guardadas: se cuenta el campo de patron, que existe una vez por regla.
-function notificationRuleRows(page) {
-  return page.getByRole('textbox', { name: ui('settings.notifications.patternAria') });
+// Ids de las reglas guardadas, en el orden del store (lo que de verdad persiste, no lo que pinta la lista).
+function savedNotificationRuleIds(page) {
+  return page.evaluate(() => window.__mageDev.store.getState().settings.notificationRules.map((rule) => rule.id));
 }
 
-// Motivo del rechazo de la ULTIMA regla, o null si su patron compila.
+async function savedNotificationRuleCount(page) {
+  return (await savedNotificationRuleIds(page)).length;
+}
+
+// Motivo del rechazo del patron del detalle abierto, o null si compila.
 async function patternErrorText(page) {
-  const alerts = page.locator('[id^="rule-pattern-error-"]');
-  return (await alerts.count()) === 0 ? null : (await alerts.last().innerText()).trim();
+  const alerts = page.locator('#rule-pattern-error');
+  return (await alerts.count()) === 0 ? null : (await alerts.innerText()).trim();
 }
 
 // Veredicto del banco de pruebas ("✓ notificaría" / "✗ no casa") para un texto dado. Se ancla al input de
 // prueba y se sube a su contenedor: un `[role=status]` suelto casaria con el chip de la PromptBar.
 async function probeVerdict(page, sample) {
-  await page.getByRole('textbox', { name: ui('settings.notifications.probeAria') }).last().fill(sample);
+  await page.getByRole('textbox', { name: ui('settings.notifications.probeAria') }).fill(sample);
   await page.waitForTimeout(CONFIG.settleMs);
   return page.evaluate(() => {
     const inputs = [...document.querySelectorAll(`[aria-label="${window.__mageDev.t('settings.notifications.probeAria').replace(/["\\]/g, '\\$&')}"]`)];

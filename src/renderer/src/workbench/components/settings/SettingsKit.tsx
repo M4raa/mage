@@ -97,6 +97,54 @@ export function toSegmentedOptions<T extends string>(defs: readonly OptionDef<T>
 
 // Botón de acción dentro de un campo (p. ej. «Restablecer»).
 export const BUTTON_CLASS = `shrink-0 ${CONTROL_RADIUS} border border-mg-border-emph px-[10px] py-[6px] text-[11px] text-mg-body2 hover:bg-mg-hover`;
+// El botón principal de un formulario (Guardar, Crear) y el discreto (Cancelar).
+export const PRIMARY_BUTTON_CLASS = `shrink-0 ${CONTROL_RADIUS} bg-mg-primary px-[12px] py-[6px] text-[11px] font-semibold text-mg-primary-ink hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40`;
+export const GHOST_BUTTON_CLASS = `shrink-0 ${CONTROL_RADIUS} px-[10px] py-[6px] text-[11px] text-mg-body2 hover:bg-mg-hover`;
+
+interface FormFieldProps {
+  readonly labelKey: PlainKey;
+  readonly hint?: React.ReactNode;
+  readonly children: React.ReactNode;
+}
+
+// Campo de un formulario de registro: etiqueta arriba y el control debajo, a todo el ancho del detalle.
+export function FormField({ labelKey, hint, children }: FormFieldProps): React.JSX.Element {
+  const t = useT();
+  return (
+    <div data-setting-label={labelKey} className="flex flex-col gap-[5px]">
+      <div className={FIELD_LABEL_CLASS}>{t(labelKey)}</div>
+      {children}
+      {hint !== undefined && <div className={HINT_CLASS}>{hint}</div>}
+    </div>
+  );
+}
+
+interface TextFieldProps {
+  readonly value: string;
+  readonly onChange: (value: string) => void;
+  readonly ariaLabel: string;
+  readonly placeholder?: string;
+  readonly mono?: boolean;
+  readonly invalid?: boolean;
+  readonly describedBy?: string;
+}
+
+// Campo de texto a todo el ancho del formulario; `invalid` lo marca en rojo y lo anuncia.
+export function TextField({ value, onChange, ariaLabel, placeholder, mono = false, invalid = false, describedBy }: TextFieldProps): React.JSX.Element {
+  return (
+    <input
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      placeholder={placeholder}
+      aria-label={ariaLabel}
+      aria-invalid={invalid}
+      aria-describedby={describedBy}
+      className={`w-full ${CONTROL_RADIUS} border bg-mg-window px-[8px] py-[6px] text-[12px] text-mg-body outline-none placeholder:text-mg-muted ${
+        mono ? 'font-mono' : ''
+      } ${invalid ? 'border-mg-danger-emph' : 'border-mg-border-ctrl'}`}
+    />
+  );
+}
 
 interface SegmentedFieldProps<T extends string> {
   readonly value: T;
