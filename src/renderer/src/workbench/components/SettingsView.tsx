@@ -1,9 +1,8 @@
-import { Fragment, useEffect, useRef, useState } from 'react';
-import { canCheckForUpdates, updateStatusText } from '../updateStatus';
-import type { AboutInfo } from '@shared/ipc';
+import { Fragment, useRef, useState } from 'react';
 import { useWorkbenchStore } from '../workbenchStore';
 import { SETTINGS_SECTIONS, initialSection, sectionByKey, type NavBadgeTone, type SectionKey } from './settings/settingsSections';
 import { useSettingsProblems } from './settings/useSettingsProblems';
+import { AboutSection } from './settings/AboutSection';
 import { AccountsSection } from './settings/AccountsSection';
 import { AppearanceSection } from './settings/AppearanceSection';
 import { ConversationsSection } from './settings/ConversationsSection';
@@ -17,12 +16,10 @@ import { PluginsPage } from './settings/PluginsPage';
 import { SkillsPage } from './settings/SkillsPage';
 import { TrustedFoldersSection } from './settings/TrustedFoldersSection';
 import { ProvidersSection } from './settings/ProvidersSection';
+import { ReleaseNotesSection } from './settings/VersionsSection';
 import { useDialogA11y } from '../a11y/useDialogA11y';
 import { isArrowNavKey, nextIndexForArrow } from '../a11y/keyboardNav';
-import { changelogEntriesFor } from '../releaseNotesContent';
-import { useT, useUiLanguageStore } from '../../i18n/uiLanguage';
-import { aboutNoticesText } from '../aboutView';
-import { describeError } from '../describeError';
+import { useT } from '../../i18n/uiLanguage';
 
 // Contadores de problemas de la navegación (Cuentas, Proveedores y MCP). Los calcula `useSettingsProblems`; hoy
 // cuentan Cuentas y Proveedores, y cada sección que tenga con qué contarlos se suma a ese hook.
@@ -160,164 +157,3 @@ function SettingsDialog(): React.JSX.Element {
   );
 }
 
-// «Acerca de Mage» (B.2/B.3 de la revision de licencias de terceros). No es una pantalla de cortesia: es
-// donde la app cumple lo que exigen las licencias de sus 85 dependencias —conservar el aviso de
-// copyright al redistribuir—, porque el bundle minificado los borra. El texto viene de
-// `THIRD-PARTY-NOTICES.txt` (generado con `pnpm notices`, empaquetado dentro del asar) y los de
-// Chromium se abren desde su propio fichero, que instala Electron junto al ejecutable.
-// Notas de version: el historial entero del changelog. Cada version abre la MISMA pestaña de novedades
-// que sale sola al actualizar, ya en esa version; Configuracion se cierra para dejarla a la vista.
-function ReleaseNotesSection(): React.JSX.Element {
-  const closeSettings = useWorkbenchStore((s) => s.closeSettings);
-  const openReleaseNotes = useWorkbenchStore((s) => s.openReleaseNotes);
-  const installed = useWorkbenchStore((s) => s.appVersion);
-  const t = useT();
-  const entries = changelogEntriesFor(useUiLanguageStore((s) => s.resolved.language));
-  const open = (version?: string): void => {
-    closeSettings();
-    openReleaseNotes(version);
-  };
-  return (
-    <div className="flex min-h-0 flex-1 flex-col gap-[12px] overflow-y-auto p-[14px_16px]">
-      <p className="text-[11px] leading-[1.5] text-mg-sec">{t('settings.releaseNotes.description')}</p>
-      <button
-        onClick={() => open()}
-        className="self-start rounded-[7px] border border-mg-border-emph px-[12px] py-[6px] text-[11.5px] text-mg-body transition-colors duration-90 ease-out hover:bg-mg-hover"
-      >
-        {t('settings.releaseNotes.open')}
-      </button>
-      <UpdateCheck />
-      <ul className="flex flex-col gap-[1px]" aria-label={t('settings.releaseNotes.versionsAria')}>
-        {entries.map((entry) => (
-          <li key={entry.version}>
-            <button
-              onClick={() => open(entry.version)}
-              className="flex w-full items-baseline gap-[10px] rounded-[7px] px-[10px] py-[6px] text-left text-[11.5px] text-mg-body2 transition-colors duration-90 ease-out hover:bg-mg-hover"
-            >
-              <span className="font-mono text-mg-body">{entry.version}</span>
-              <span className="text-mg-ter">{entry.label}</span>
-              {entry.version === installed && <span className="text-[9.5px] text-mg-ter">{t('settings.releaseNotes.installed')}</span>}
-            </button>
-          </li>
-        ))}
-      </ul>
-    </div>
-  );
-}
-
-// «Buscar actualizaciones» (F1.3, #15): consulta ya, aunque la automática sea reciente, y enseña cada
-// estado. La versión lista se instala desde el mismo diálogo de siempre (UpdateReadyDialog).
-function UpdateCheck(): React.JSX.Element {
-  const state = useWorkbenchStore((s) => s.updateState);
-  const checkForUpdates = useWorkbenchStore((s) => s.checkForUpdates);
-  const closeSettings = useWorkbenchStore((s) => s.closeSettings);
-  const openUpdatePrompt = useWorkbenchStore((s) => s.openUpdatePrompt);
-  const t = useT();
-  const showReady = (): void => {
-    closeSettings();
-    openUpdatePrompt();
-  };
-  return (
-    <div data-update-check="true" className="flex flex-wrap items-center gap-[10px]">
-      <button
-        onClick={checkForUpdates}
-        disabled={!canCheckForUpdates(state)}
-        className="rounded-[7px] border border-mg-border-emph px-[12px] py-[6px] text-[11.5px] text-mg-body transition-colors duration-90 ease-out hover:bg-mg-hover disabled:opacity-50"
-      >
-        {t('settings.update.check')}
-      </button>
-      {state.kind === 'ready' && (
-        <button onClick={showReady} className="rounded-[7px] bg-mg-activity px-[12px] py-[6px] text-[11.5px] text-mg-window">
-          {t('settings.update.viewAndRestart')}
-        </button>
-      )}
-      <span role="status" className="min-w-0 text-[11px] text-mg-sec [overflow-wrap:anywhere]">
-        {updateStatusText(state)}
-      </span>
-    </div>
-  );
-}
-
-function AboutSection(): React.JSX.Element {
-  const closeSettings = useWorkbenchStore((s) => s.closeSettings);
-  const setOnboardingCompleted = useWorkbenchStore((s) => s.setOnboardingCompleted);
-  const t = useT();
-  // Cierra Configuracion ANTES de reabrir el asistente: si no, el asistente sale por encima del
-  // dialogo que lo acaba de lanzar y al terminar se vuelve a ver Configuracion, que no es lo que pidio.
-  const reopenOnboarding = (): void => {
-    closeSettings();
-    setOnboardingCompleted(false);
-  };
-  const [about, setAbout] = useState<AboutInfo | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    let cancelled = false;
-    void window.mage
-      .getAbout()
-      .then((info) => {
-        if (!cancelled) setAbout(info);
-      })
-      .catch((err: unknown) => {
-        if (!cancelled) setError(err instanceof Error ? describeError(err) : String(err));
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  return (
-    <div className="flex min-h-0 flex-1 flex-col gap-[12px] overflow-hidden p-[14px_16px]">
-      <div className="flex flex-col gap-[3px]">
-        <div className="text-[13px] font-semibold text-mg-text">Mage {about === null ? '' : `v${about.versions.app}`}</div>
-        <div className="text-[11px] text-mg-sec">{t('settings.about.tagline')}</div>
-        {/* La licencia de Mage, dicha en la propia app: es lo primero que busca quien va a instalar algo
-            que ejecuta comandos en su maquina. */}
-        <div className="text-[11px] text-mg-ter">
-          {t('settings.about.license')}{' '}
-          <code>LICENSE</code>.
-        </div>
-        {about !== null && (
-          <div className="font-mono text-[10.5px] text-mg-ter">
-            Electron {about.versions.electron} · Chromium {about.versions.chromium} · Node {about.versions.node}
-          </div>
-        )}
-      </div>
-      <div className="flex flex-col gap-[6px]">
-        <div className="text-[11.5px] font-semibold text-mg-body">{t('settings.about.thirdPartyTitle')}</div>
-        <p className="text-[11px] leading-[1.5] text-mg-sec">
-          {t('settings.about.thirdPartyText')}
-          {about?.chromiumLicensesPath !== null && about !== null && (
-            <>
-              {' '}
-              {t('settings.about.chromiumSeparate')}{' '}
-              <button
-                onClick={() => void window.mage.openPath(about.chromiumLicensesPath ?? '')}
-                className="underline underline-offset-2 hover:text-mg-body"
-              >
-                {t('settings.about.openChromiumLicenses')}
-              </button>
-              .
-            </>
-          )}
-        </p>
-      </div>
-      <div className="flex items-center gap-[8px]">
-        <button
-          onClick={reopenOnboarding}
-          data-about="reopen-onboarding"
-          className="rounded-[6px] border border-mg-border-ctrl px-[9px] py-[4px] text-[11px] text-mg-body2 hover:bg-mg-hover"
-        >
-          {t('settings.about.reopenOnboarding')}
-        </button>
-      </div>
-      {error !== null && <div className="text-[11px] text-mg-danger">{t('settings.about.noticesError', { error })}</div>}
-      <pre
-        data-about="notices"
-        className="min-h-0 flex-1 overflow-auto whitespace-pre-wrap break-words rounded-[7px] border border-mg-border-subtle bg-mg-code p-[10px] font-mono text-[10.5px] leading-[1.5] text-mg-sec"
-      >
-        {aboutNoticesText(about, error, t)}
-      </pre>
-    </div>
-  );
-}

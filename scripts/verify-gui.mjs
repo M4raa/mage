@@ -1787,19 +1787,24 @@ const CHECKS = [
     // minificado los borra. Se mide el TEXTO de una licencia real, no que la seccion exista: un panel
     // con el titulo y el hueco vacio es exactamente el fallo que esto viene a cazar.
     name: 'B.2: «Acerca de» enseña los avisos de terceros con su copyright',
-    async run(page) {
+    async run(page, { runDir }) {
       await openSettingsDialog(page);
       await openSection(page, uiRegExp('settings.sections.about.nav'));
+      // Los avisos están plegados: sin pulsar «Ver las licencias» no hay recuadro que leer.
+      const plegado = await page.locator('[data-about="notices"]').count();
+      await page.getByRole('button', { name: ui('settings.about.licensesShow'), exact: true }).click();
       const medido = await waitForNotices(page);
+      await page.screenshot({ path: path.join(runDir, 'acerca-de-licencias.png') });
       const closed = await closeDialog(page);
       const ok =
+        plegado === 0 &&
         medido !== null &&
         medido.conClausulaMit && // el texto literal de la MIT, no un resumen
         medido.conCopyright &&
         medido.paquetes >= 50 && // la revision conto 85; por debajo de 50 algo se quedo por el camino
         medido.versiones &&
         closed === 0;
-      return { ok, detail: `${JSON.stringify(medido)} dialogos al cerrar=${closed}` };
+      return { ok, detail: `${JSON.stringify(medido)} recuadro antes de pulsar=${plegado} dialogos al cerrar=${closed}` };
     },
   },
   {
@@ -9743,7 +9748,7 @@ const CHECKS = [
     // las ventanas. En dev main contesta con su motivo (no hay updater); una version lista se abre en el
     // dialogo de siempre. Abre Configuración y la deja cerrada (la cierra «Ver y reiniciar»).
     name: 'F1.3 #15: Buscar actualizaciones responde con su estado y una versión lista abre su diálogo',
-    async run(page) {
+    async run(page, { runDir }) {
       await openSettingsDialog(page);
       await openSection(page, uiRegExp('settings.sections.releaseNotes.nav'));
       const check = page.locator('[data-update-check="true"]');
@@ -9754,6 +9759,8 @@ const CHECKS = [
       await page.evaluate(() => window.__mageDev.store.setState({ updateState: { kind: 'checking' } }));
       const deshabilitado = await check.getByRole('button', { name: ui('settings.update.check'), exact: true }).isDisabled();
       await page.evaluate(() => window.__mageDev.store.setState({ updateState: { kind: 'ready', version: '9.9.9', releaseNotes: null } }));
+      await check.getByRole('button', { name: ui('settings.update.viewAndRestart'), exact: true }).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+      await page.screenshot({ path: path.join(runDir, 'versiones-actualizacion-lista.png') });
       await check.getByRole('button', { name: ui('settings.update.viewAndRestart'), exact: true }).click();
       const dialogo = page.getByRole('dialog').filter({ hasText: '9.9.9' });
       await dialogo.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
@@ -11310,14 +11317,25 @@ const CHECKS = [
     },
   },
   {
-    // Grupo F (0.1.2, respuesta 19): Configuracion › Notas de version abre la pseudo-pestaña de novedades
+    // Grupo F (0.1.2, respuesta 19): Configuracion › Versiones abre la pseudo-pestaña de novedades
     // en la version instalada, sin prompt, con el menu lateral de versiones; elegir otra la cambia, y al
     // cerrarla se DESMONTA (error n.º 6 de la skill). Llega y se va sin dialogo ni pestaña de mas.
-    name: 'Grupo F: Ajustes › Notas de versión abre la pestaña de novedades sin prompt',
+    name: 'Grupo F: Ajustes › Versiones abre la pestaña de novedades sin prompt',
     async run(page) {
       await openSettingsDialog(page);
       await openSection(page, uiRegExp('settings.sections.releaseNotes.nav'));
-      await page.getByRole('button', { name: ui('settings.releaseNotes.open'), exact: true }).click();
+      // La fila de la versión instalada es la que abre la pestaña (ya no hay botón suelto), y es la única marcada.
+      const lista = await page.evaluate((version) => {
+        const marca = window.__mageDev.t('settings.releaseNotes.installed');
+        const filas = [...document.querySelectorAll('[data-release-version]')];
+        const instalada = filas.find((fila) => fila.getAttribute('data-release-version') === version);
+        return {
+          filas: filas.length,
+          marcadas: filas.filter((fila) => fila.textContent?.includes(marca)).length,
+          instaladaMarcada: instalada?.textContent?.includes(marca) === true,
+        };
+      }, APP_VERSION);
+      await page.locator(`[data-release-version="${APP_VERSION}"]`).click();
       const modales = await waitForModalsGone(page);
       await page.locator(RELEASE_NOTES_PANE).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
       const alAbrir = await measureReleaseNotes(page);
@@ -11327,6 +11345,9 @@ const CHECKS = [
       const trasElegir = await measureReleaseNotes(page);
       const cerrado = await closeReleaseNotesTab(page);
       const ok =
+        lista.filas >= 3 &&
+        lista.marcadas === 1 &&
+        lista.instaladaMarcada &&
         modales === 0 &&
         alAbrir.pestañas === 1 &&
         alAbrir.activa &&
@@ -11338,14 +11359,14 @@ const CHECKS = [
         trasElegir.titulo === `Mage ${otra}` &&
         cerrado.paneles === 0 &&
         cerrado.pestañas === 0;
-      return { ok, detail: JSON.stringify({ modales, alAbrir, otra, trasElegir: trasElegir.titulo, cerrado }) };
+      return { ok, detail: JSON.stringify({ lista, modales, alAbrir, otra, trasElegir: trasElegir.titulo, cerrado }) };
     },
   },
   {
     // Notas de version (0.1.4): la seccion 0.1.4 sale en el idioma de la interfaz. En «en» lleva
     // el subtitulo «Added» y la primera viñeta inglesa; en «es», «Añadido» y la castellana. Cierra la
     // pestaña al acabar (error n.º 6 de la skill).
-    name: 'Notas de versión: la sección 0.1.4 sale en el idioma de la interfaz',
+    name: 'Versiones: la sección 0.1.4 sale en el idioma de la interfaz',
     async run(page) {
       const english = getUiLanguage() === 'en';
       const expected = english
@@ -11353,7 +11374,7 @@ const CHECKS = [
         : { heading: 'Añadido', bullet: 'Rebobinar, Reintentar y Divergir.' };
       await openSettingsDialog(page);
       await openSection(page, uiRegExp('settings.sections.releaseNotes.nav'));
-      await page.getByRole('button', { name: ui('settings.releaseNotes.open'), exact: true }).click();
+      await page.locator(`[data-release-version="${APP_VERSION}"]`).click();
       await waitForModalsGone(page);
       await page.locator(RELEASE_NOTES_PANE).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
       await page.locator(`${RELEASE_NOTES_PANE} nav button`).filter({ hasText: '0.1.4' }).first().click();
