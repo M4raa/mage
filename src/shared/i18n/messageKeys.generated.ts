@@ -1063,10 +1063,11 @@ export interface MessageValues {
   readonly "errors.codexApps.queryFailed": never;
   readonly "errors.config.agyConfigInvalidJson": { readonly "detail": string | number; readonly "length": string | number };
   readonly "errors.config.agyConfigNotObject": { readonly "length": string | number };
-  readonly "errors.config.commonJsonInvalid": { readonly "detail": string | number; readonly "length": string | number };
+  readonly "errors.config.commonJsonInvalid": { readonly "length": string | number };
   readonly "errors.config.commonJsonNotObject": { readonly "length": string | number };
   readonly "errors.config.commonSaveInvalid": { readonly "length": string | number; readonly "reason": string | number };
   readonly "errors.config.commonServerDuplicate": { readonly "name": string | number };
+  readonly "errors.config.commonVaultRollbackFailed": { readonly "detail": string | number; readonly "rollback": string | number };
   readonly "errors.config.desktopExtensionNotFound": { readonly "name": string | number };
   readonly "errors.config.extensionCannotInstall": { readonly "name": string | number; readonly "problem": string | number };
   readonly "errors.config.extensionIdInvalid": { readonly "name": string | number };
@@ -1535,6 +1536,7 @@ export interface MessageValues {
   readonly "mcp.main.codexProbeTimeout": never;
   readonly "mcp.main.codexProbeTransportFailed": never;
   readonly "mcp.main.commonChangedOutside": never;
+  readonly "mcp.main.commonSecretForgetDeferred": { readonly "detail": string | number };
   readonly "mcp.main.commonSecretsInClear": { readonly "count": string | number };
   readonly "mcp.main.extensionCommonNameClash": { readonly "id": string | number };
   readonly "mcp.main.extensionDesktopUnreadable": { readonly "detail": string | number; readonly "name": string | number };
@@ -2512,7 +2514,7 @@ export interface MessageValues {
   readonly "settings.sections.window.nav": never;
   readonly "settings.sections.window.title": never;
   readonly "settings.sharedConfig.cannotEdit": { readonly "file": string | number; readonly "reason": string | number };
-  readonly "settings.sharedConfig.commonJsonInvalid": { readonly "detail": string | number };
+  readonly "settings.sharedConfig.commonJsonInvalid": { readonly "length": string | number };
   readonly "settings.sharedConfig.commonWrongShape": never;
   readonly "settings.sharedConfig.importCollision": { readonly "first": string | number; readonly "name": string | number; readonly "second": string | number };
   readonly "settings.sharedConfig.invalidJson": { readonly "detail": string | number };

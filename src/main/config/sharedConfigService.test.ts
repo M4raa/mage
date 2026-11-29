@@ -206,12 +206,14 @@ describe('mcpCommonServerNames', () => {
 });
 
 describe('parseMcpCommonJson (puro)', () => {
-  it('parseMcpCommonJson_jsonInvalido_valueNuloConAviso', () => {
-    const result = parseMcpCommonJson('{not json');
+  it('parseMcpCommonJson_jsonInvalido_avisoSinTrozosDelContenido', () => {
+    const corrupt = '{"mcpServers":{"x":{"env":{"TOKEN":valor_sin_comillas_123}}}}';
+
+    const result = parseMcpCommonJson(corrupt);
 
     expect(result.value).toBeNull();
-    expect(result.warnings[0]).toMatchObject({ key: 'settings.sharedConfig.commonJsonInvalid', parts: { detail: foreignText(jsonMessage('{not json')) } });
-    expect(esText(result.warnings[0]!)).toBe(`JSON inválido: ${jsonMessage('{not json')}`);
+    expect(result.warnings).toEqual([localized('settings.sharedConfig.commonJsonInvalid', { length: String(corrupt.length) })]);
+    expect(esText(result.warnings[0]!)).toBe(`JSON inválido (${corrupt.length} caracteres)`);
   });
 
   it('parseMcpCommonJson_sinLaFormaEsperada_avisaConLasLlavesLiterales', () => {

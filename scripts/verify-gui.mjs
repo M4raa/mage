@@ -1386,7 +1386,7 @@ const CHECKS = [
     // mcp_config.json FALSO solo lo de Mage (lo del usuario se queda), con copia previa en la carpeta de
     // Mage. Despues, el resumen de los comunes dice «agy (copia)». Va la ultima de las de MCP:
     // deja el fichero falso de agy sincronizado.
-    name: 'MCP y conectores: «Sincronizar con agy» enseña el cambio y escribe solo lo de Mage, con copia previa',
+    name: 'MCP y conectores: «Sincronizar con agy» enseña el cambio y escribe solo lo de Mage, con copia previa y sin valores de la bóveda',
     state: { settingsSection: ui('mcp.section.tabsAria') },
     async run(page, { userDataDir }) {
       const fichero = path.join(mcpFakeSourcesDir(userDataDir), 'agy', 'mcp_config.json');
@@ -1399,8 +1399,9 @@ const CHECKS = [
       await dialogo.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
       const texto = fs.readFileSync(fichero, 'utf-8');
       const despues = JSON.parse(texto).mcpServers ?? {};
-      // El valor de la boveda de la extension (comprobacion anterior) no se copia sin confirmarlo.
-      const secretoEnAgy = texto.includes(SEEDED_EXTENSION_SECRET);
+      // El valor de la boveda de la extension (comprobacion anterior) no se copia sin confirmarlo; tampoco el de un
+      // comun (migrado a la boveda al arrancar): el comun se copia, pero sin ese valor.
+      const secretoEnAgy = texto.includes(SEEDED_EXTENSION_SECRET) || texto.includes(SEEDED_MCP_SECRET);
       const copias = fs.existsSync(path.join(userDataDir, 'agy-backups')) ? fs.readdirSync(path.join(userDataDir, 'agy-backups')).length : 0;
       const filaLocal = page.locator(`[data-mcp-row="${SEEDED_MCP_LOCAL}"]`);
       await filaLocal.getByText(ui('mcp.summary.agyCopy')).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs }).catch(() => undefined);

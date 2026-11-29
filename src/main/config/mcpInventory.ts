@@ -452,13 +452,14 @@ export function applyImportPicks(commonText: string, entries: readonly McpSource
 }
 
 // Raiz de mcp-common.json para escribir sobre ella. Un texto que no se entiende LANZA: escribir sobre
-// una base ilegible es como se pierde configuracion ajena. El mensaje lleva el tamaño, nunca el texto.
+// una base ilegible es como se pierde configuracion ajena. El mensaje lleva el tamaño, nunca el texto: ni
+// siquiera el de `JSON.parse`, que en V8 cita un trozo del fichero (y ahi puede ir un valor en claro).
 export function parseCommonRoot(text: string): Record<string, unknown> {
   let parsed: unknown;
   try {
     parsed = JSON.parse(text.replace(UTF8_BOM, ''));
-  } catch (error) {
-    throw new UserFacingError(wrapError('errors.config.commonJsonInvalid', { length: String(text.length) }, error));
+  } catch {
+    throw new UserFacingError(localized('errors.config.commonJsonInvalid', { length: String(text.length) }));
   }
   if (!isRecord(parsed)) throw new UserFacingError(localized('errors.config.commonJsonNotObject', { length: String(text.length) }));
   return parsed;
