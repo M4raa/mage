@@ -9448,7 +9448,8 @@ const CHECKS = [
         };
       });
       const ok = medido.sublinea && !medido.privacidad && medido.contexto === ui('tabs.subline.context', { pct: 42 }) && medido.pctAttr === '42' && medido.tooltip?.startsWith(medido.contexto) === true && medido.anillo === 2 && medido.derechaDelModelo && medido.barraSinContexto;
-      return { ok, detail: JSON.stringify(medido) };
+      const colores = await medirColorDelAnillo(page);
+      return { ok: ok && colores.ok, detail: JSON.stringify({ ...medido, colores: colores.detalle }) };
     },
   },
   {
@@ -15355,6 +15356,39 @@ const STILL_FRAMES = 3;
 // Espera a que la caja de `selector` deje de moverse: STILL_FRAMES frames seguidos sin cambiar, y las
 // animaciones finitas terminadas. Para lo que mueve motion con `layout` (FLIP por rAF, invisible para
 // `getAnimations()`): con un tiempo fijo, si los frames van lentos se mide a mitad del recorrido.
+// Anillo de contexto de la pestaña activa a ~40 / ~90 / ~97 %: cuánto del trazo va lleno y de qué color (texto
+// secundario; aviso desde el 80 %; peligro desde el 95 %). Deja una captura de la línea bajo el prompt a ~40 y a ~90 %.
+async function medirColorDelAnillo(page) {
+  const niveles = [
+    { pct: 42, token: '--color-mg-sec', foto: 'anillo-contexto-40.png' },
+    { pct: 90, token: '--color-mg-warn', foto: 'anillo-contexto-90.png' },
+    { pct: 97, token: '--color-mg-danger', foto: null },
+  ];
+  const tabId = await page.evaluate(() => window.__mageDev.store.getState().activeTabId);
+  const anillo = `[data-pane-tab-id="${tabId}"] [data-chat-context]`;
+  const detalle = [];
+  for (const nivel of niveles) {
+    await page.evaluate(({ id, pct }) => {
+      const store = window.__mageDev.store;
+      store.setState((s) => ({ contextUsageByChat: { ...s.contextUsageByChat, [id]: { totalTokens: pct * 2_000, maxTokens: 200_000, percentage: pct, categories: [] } } }));
+    }, { id: tabId, pct: nivel.pct });
+    await page.waitForFunction(({ css, pct }) => document.querySelector(css)?.getAttribute('data-chat-context') === String(pct), { css: anillo, pct: nivel.pct }, { timeout: CONFIG.actionTimeoutMs });
+    const medida = await page.evaluate(({ css, token }) => {
+      const arco = document.querySelectorAll(`${css} circle`)[1];
+      const sonda = document.createElement('span');
+      sonda.style.color = `var(${token})`;
+      document.body.append(sonda);
+      const esperado = getComputedStyle(sonda).color;
+      sonda.remove();
+      const [lleno, total] = (arco.getAttribute('stroke-dasharray') ?? '').split(' ').map(Number);
+      return { color: getComputedStyle(arco).stroke, esperado, llenado: lleno / total };
+    }, { css: anillo, token: nivel.token });
+    if (nivel.foto !== null) await page.locator(anillo).locator('xpath=..').screenshot({ path: path.join(CONFIG.outDir, nivel.foto) });
+    detalle.push({ pct: nivel.pct, ...medida, ok: medida.color === medida.esperado && Math.abs(medida.llenado - nivel.pct / 100) < 0.01 });
+  }
+  return { ok: detalle.every((d) => d.ok), detalle };
+}
+
 async function waitForStillBox(page, selector) {
   await waitForFiniteAnimations(page);
   await page.evaluate(
