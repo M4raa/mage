@@ -10,6 +10,7 @@ import { formatElapsed } from '../thinkingStatus';
 import { subagentStatusLabel } from '../engineBlocks';
 import { Hint } from './TranscriptHint';
 import { Icon } from './Icon';
+import { JumpToEndButton } from './JumpToEndButton';
 import { ToolBody } from './ToolDetail';
 import { SubagentTranscriptView } from './SubagentTranscriptView';
 import type { Block } from '../types';
@@ -54,7 +55,8 @@ export function ActivityPanel(): React.JSX.Element {
   const activeTurn = turns.length > 0 ? turns[turns.length - 1] : undefined;
   const activeRunningId = activeTurn === undefined ? null : runningStepId(activeTurn, turnLive);
   const stepCount = turns.reduce((n, t) => n + t.steps.length, 0);
-  const { ref, onScroll } = useStickToBottom([stepCount, turnLive, tabId, filter]);
+  // `resetKey` = la pestaña: al volver a una conversación el panel aterriza abajo aunque se hubiera subido en otra.
+  const { ref, onScroll, away, jumpToEnd } = useStickToBottom([stepCount, turnLive, tabId, filter], tabId);
 
   // Al cambiar de pestaña o de filtro, la fila de antes ya no esta en la lista.
   useEffect(() => setSelectedId(null), [tabId, filter]);
@@ -64,20 +66,24 @@ export function ActivityPanel(): React.JSX.Element {
   return (
     <div data-panel="activity" className="relative flex h-full min-h-0 flex-col">
       <ActivityHeader tabId={tabId} title={displayTitle(tab.title, t)} subagent={subagent} />
-      <div ref={ref} onScroll={onScroll} className="min-h-0 flex-1 overflow-auto py-[4px]">
-        {stepCount === 0 && <Hint text={emptyActivityText(t, { turnLive, resumed: tab.resumeSessionId !== undefined, transcriptFinal, transcriptError })} />}
-        {turns.map((turn) => (
-          <TurnSection
-            key={turn.turnIndex}
-            turn={turn}
-            selectedId={selectedId}
-            onSelect={(id) => setSelectedId((cur) => (cur === id ? null : id))}
-            live={turnLive && turn === activeTurn}
-            runningId={turn === activeTurn ? activeRunningId : null}
-            accent={accent}
-          />
-        ))}
-        {discardedTurns.length > 0 && <DiscardedBranch turns={discardedTurns} selectedId={selectedId} onSelect={(id) => setSelectedId((cur) => (cur === id ? null : id))} accent={accent} />}
+      {/* El botón flota sobre la lista, no sobre el detalle de debajo: por eso el contenedor `relative` es este. */}
+      <div className="relative flex min-h-0 flex-1 flex-col">
+        <div ref={ref} onScroll={onScroll} data-activity-scroller className="min-h-0 flex-1 overflow-auto py-[4px]">
+          {stepCount === 0 && <Hint text={emptyActivityText(t, { turnLive, resumed: tab.resumeSessionId !== undefined, transcriptFinal, transcriptError })} />}
+          {turns.map((turn) => (
+            <TurnSection
+              key={turn.turnIndex}
+              turn={turn}
+              selectedId={selectedId}
+              onSelect={(id) => setSelectedId((cur) => (cur === id ? null : id))}
+              live={turnLive && turn === activeTurn}
+              runningId={turn === activeTurn ? activeRunningId : null}
+              accent={accent}
+            />
+          ))}
+          {discardedTurns.length > 0 && <DiscardedBranch turns={discardedTurns} selectedId={selectedId} onSelect={(id) => setSelectedId((cur) => (cur === id ? null : id))} accent={accent} />}
+        </div>
+        {away && <JumpToEndButton onClick={jumpToEnd} />}
       </div>
       {selected !== undefined && <StepDetail block={selected} onClose={() => setSelectedId(null)} />}
       {subagent !== null && <SubagentOverlay tabId={tabId} subagent={subagent} />}
