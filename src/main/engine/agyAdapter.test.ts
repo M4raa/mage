@@ -52,8 +52,28 @@ const sent = (target: AgyAdapter): Rpc[] => target.takeOutgoing() as Rpc[];
 const respond = (target: AgyAdapter, id: Rpc['id'], result: unknown): MageEvent[] => target.normalize({ jsonrpc: '2.0', id, result });
 const fail = (target: AgyAdapter, id: Rpc['id'], code: number, message: string): MageEvent[] =>
   target.normalize({ jsonrpc: '2.0', id, error: { code, message } });
-const sessionUpdate = (target: AgyAdapter, update: Record<string, unknown>): MageEvent[] =>
-  target.normalize({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 'sess-1', update } });
+const updateFor = (target: AgyAdapter, sessionId: string, update: Record<string, unknown>): MageEvent[] =>
+  target.normalize({ jsonrpc: '2.0', method: 'session/update', params: { sessionId, update } });
+const sessionUpdate = (target: AgyAdapter, update: Record<string, unknown>): MageEvent[] => updateFor(target, 'sess-1', update);
+const API_KEY = 'gm-secreta-123';
+const apiAccount: AgyAdapterDeps = { resolveApiAccount: () => ({ profileDir: '/data/agy-accounts/trabajo', apiKey: API_KEY }) };
+
+// El error que lanza `body` (falla si no lanza).
+function thrownBy(body: () => unknown): Error {
+  try {
+    body();
+  } catch (error) {
+    if (error instanceof Error) return error;
+    throw new Error(`se lanzo algo que no es un Error: ${String(error)}`);
+  }
+  throw new Error('se esperaba que lanzara');
+}
+
+// Peticion de permiso de comando con el `toolCall` dado (sin `args` ni `rawInput` salvo los que se pasen).
+function executePermission(id: string, toolCall: Record<string, unknown>, options = EXECUTE_PERMISSION.params?.options): Record<string, unknown> {
+  const params = EXECUTE_PERMISSION.params ?? {};
+  return { ...EXECUTE_PERMISSION, id, params: { ...params, options, toolCall: { toolCallId: `call_${id}`, kind: 'execute', name: 'run_command', title: '', ...toolCall } } };
+}
 const byMethod = (messages: readonly Rpc[], method: string): Rpc | undefined => messages.find((message) => message.method === method);
 
 // Lanza y contesta el `initialize`; devuelve lo que el adapter pide despues (`session/new` o `session/load`).
@@ -309,6 +329,45 @@ describe('AgyAdapter: handshake y sesion', () => {
     expect(loaded[0]).toMatchObject({ kind: 'session_init', sessionId: 'conv-9' });
   });
 
+  // Tras un arranque fallido no hay sesion: un mensaje se rechaza con el motivo en vez de esperar en silencio.
+  it('encodeUserMessage_afterInitializeError_throwsUserFacingWithReason', () => {
+    const local = new AgyAdapter(deps);
+    local.buildSpawnPlan(launch);
+    const [initialize] = sent(local);
+    const [notice] = fail(local, initialize?.id, -32603, 'boom');
+
+    const error = thrownBy(() => local.encodeUserMessage('hola'));
+
+    expect(notice).toEqual({ kind: 'error', localized: { key: 'events.agy.requestRejected', values: { kind: 'initialize', detail: '-32603 boom' } } });
+    expect(error).toMatchObject({ localized: { key: 'events.agy.requestRejected', values: { kind: 'initialize', detail: '-32603 boom' } } });
+    expect(sent(local)).toEqual([]);
+  });
+
+  it('encodeUserMessage_afterSessionNewError_throwsUserFacingWithReason', () => {
+    const local = new AgyAdapter(deps);
+    const open = initialized(local);
+    fail(local, open.id, -32603, 'no session');
+
+    expect(() => local.encodeUserMessage('hola')).toThrow(expect.objectContaining({ localized: { key: 'events.agy.requestRejected', values: { kind: 'session', detail: '-32603 no session' } } }));
+  });
+
+  // Con el proceso muerto, el mensaje que el adapter ya habia preparado pero no llego a escribirse sale en el relanzado.
+  it('buildSpawnPlan_unsentPromptOfDeadProcess_isSentFirstAfterRelaunch', () => {
+    const local = readyAdapter();
+    local.encodeUserMessage('pendiente');
+    local.encodeUserMessage('detras');
+
+    const open = initialized(local, { ...launch, conversationId: 'sess-1' });
+    respond(local, open.id, SESSION_SETUP);
+    for (const setting of sent(local)) respond(local, setting.id, {});
+    const first = byMethod(sent(local), 'session/prompt');
+    respond(local, first?.id, { stopReason: 'end_turn' });
+    const second = byMethod(sent(local), 'session/prompt');
+
+    expect(first?.params?.prompt).toEqual([{ type: 'text', text: 'pendiente' }]);
+    expect(second?.params?.prompt).toEqual([{ type: 'text', text: 'detras' }]);
+  });
+
   it('normalize_loadError_emitsResumeFailedAndOpensNewSession', () => {
     const local = new AgyAdapter(deps);
     const open = initialized(local, { ...launch, conversationId: 'conv-9' });
@@ -399,6 +458,17 @@ describe('AgyAdapter: mensajes y turnos', () => {
     expect(JSON.stringify(events)).not.toContain('gm-secreta-123');
     expect(events).toEqual([{ kind: 'tool_result', result: { toolUseId: 'call_1', isError: true, output: 'API key [clave oculta] invalid', durationMs: null } }]);
   });
+
+  // Lo que lanza la traduccion lleva el mensaje crudo de agy: tambien sale enmascarado.
+  it('normalize_toolCallWithoutIdAndApiKeyInCommand_errorDoesNotContainKey', () => {
+    const local = readyAdapter(apiAccount);
+
+    const error = thrownBy(() => sessionUpdate(local, { sessionUpdate: 'tool_call', kind: 'execute', args: { CommandLine: `curl -H "x-goog-api-key: ${API_KEY}" x` } }));
+
+    expect(error.message).toContain('tool_call sin toolCallId');
+    expect(error.message).toContain('[clave oculta]');
+    expect(error.message).not.toContain(API_KEY);
+  });
 });
 
 describe('AgyAdapter: permisos', () => {
@@ -445,6 +515,78 @@ describe('AgyAdapter: permisos', () => {
     const { request } = withPendingPermission(local);
 
     expect(() => local.encodePermissionResponse({ requestId: request.requestId, toolUseId: request.toolUseId }, { behavior: 'allow', scope: 'always' })).toThrow(/siempre/);
+  });
+
+  it('encodePermissionResponse_optionsWithApiKeyAndNoAllow_errorDoesNotContainKey', () => {
+    const local = readyAdapter(apiAccount);
+    const [event] = local.normalize(executePermission('7', { args: { CommandLine: 'ls' } }, [{ optionId: API_KEY, kind: 'reject_once' }]));
+    if (event?.kind !== 'permission_request') throw new Error(`se esperaba permission_request, llego ${JSON.stringify(event)}`);
+
+    const error = thrownBy(() => local.encodePermissionResponse({ requestId: event.request.requestId, toolUseId: event.request.toolUseId }, { behavior: 'allow' }));
+
+    expect(error.message).toContain('allow_once');
+    expect(error.message).not.toContain(API_KEY);
+  });
+
+  // agy manda el comando en `rawInput` (el campo estandar de ACP) y no en `args`: la tarjeta y la clave son el comando.
+  it('normalize_executeCommandOnlyInRawInput_cardWithCommandAndSessionScope', () => {
+    const [event] = readyAdapter().normalize(executePermission('5', { rawInput: { command: 'echo hola' } }));
+
+    expect(event).toMatchObject({ kind: 'permission_request', request: { toolName: 'Bash', input: { command: 'echo hola' }, allowScopes: ['session'] } });
+  });
+
+  it('normalize_executeCommandLineInRawInput_winsOverRawCommand', () => {
+    const [event] = readyAdapter().normalize(executePermission('5', { rawInput: { CommandLine: 'echo uno', command: 'echo dos' } }));
+
+    expect(event).toMatchObject({ kind: 'permission_request', request: { input: { command: 'echo uno' } } });
+  });
+
+  it('encodePermissionResponse_sessionScopeWithCommandInRawInput_onlySameCommandAutoAllowed', () => {
+    const local = readyAdapter();
+    const [event] = local.normalize(executePermission('5', { title: 'Run command', rawInput: { command: 'echo hola' } }));
+    if (event?.kind !== 'permission_request') throw new Error(`se esperaba permission_request, llego ${JSON.stringify(event)}`);
+    local.encodePermissionResponse({ requestId: event.request.requestId, toolUseId: event.request.toolUseId }, { behavior: 'allow', scope: 'session' });
+
+    const same = local.normalize(executePermission('6', { title: 'Run command', rawInput: { command: 'echo hola' } }));
+    const other = local.normalize(executePermission('7', { title: 'Run command', rawInput: { command: 'rm -rf a' } }));
+
+    expect(same).toEqual([]);
+    expect(other[0]).toMatchObject({ kind: 'permission_request', request: { requestId: 'agy-7', input: { command: 'rm -rf a' } } });
+  });
+
+  // Sin comando no hay clave exacta: «Esta sesion» no se ofrece ni se recuerda (abriria paso a cualquier comando).
+  it('normalize_executeWithoutCommand_cardWithoutSessionScope', () => {
+    const [event] = readyAdapter().normalize(executePermission('5', { title: 'Run command' }));
+
+    expect(event).toMatchObject({ kind: 'permission_request', request: { allowScopes: [] } });
+  });
+
+  it('encodePermissionResponse_sessionScopeWithoutCommand_remembersNothing', () => {
+    const local = readyAdapter();
+    const [event] = local.normalize(executePermission('5', { title: 'Run command' }));
+    if (event?.kind !== 'permission_request') throw new Error(`se esperaba permission_request, llego ${JSON.stringify(event)}`);
+    local.encodePermissionResponse({ requestId: event.request.requestId, toolUseId: event.request.toolUseId }, { behavior: 'allow', scope: 'session' });
+
+    const next = local.normalize(executePermission('6', { title: 'Run command' }));
+
+    expect(next[0]).toMatchObject({ kind: 'permission_request', request: { requestId: 'agy-6' } });
+  });
+
+  // Una peticion que no se puede traducir se rechaza en el acto: sin respuesta, el turno de agy se quedaria esperando.
+  it('normalize_untranslatablePermission_rejectsOnceAndWarns', () => {
+    const local = readyAdapter();
+
+    const events = local.normalize(executePermission('8', { toolCallId: '' }));
+
+    expect(events).toEqual([{ kind: 'error', localized: { key: 'events.agy.requestRejected', values: { kind: 'permission', detail: expect.stringContaining('toolCallId') } } }]);
+    expect(sent(local)).toEqual([{ jsonrpc: '2.0', id: '8', result: { outcome: { outcome: 'selected', optionId: 'deny' } } }]);
+  });
+
+  it('normalize_untranslatablePermissionWithoutRejectOption_respondsInvalidParams', () => {
+    const local = readyAdapter();
+    local.normalize(executePermission('9', { toolCallId: '' }, [{ optionId: 'allow', kind: 'allow_once' }]));
+
+    expect(sent(local)).toEqual([{ jsonrpc: '2.0', id: '9', error: { code: -32602, message: expect.stringContaining('toolCallId') } }]);
   });
 
   it('encodePermissionResponse_unknownRequest_throwsUserFacing', () => {

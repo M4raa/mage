@@ -22,6 +22,8 @@ const ToolCallSchema = z
     title: z.string().catch(''),
     status: z.string().catch(''),
     args: z.record(z.string(), z.unknown()).catch({}),
+    // El campo ESTANDAR de ACP; `args` es propio de agy (medido en 1.5.19 con los dos iguales).
+    rawInput: z.record(z.string(), z.unknown()).catch({}),
     locations: z.array(z.unknown()).catch([]),
     content: z.array(z.unknown()).catch([]),
     rawOutput: z.unknown().optional(),
@@ -64,6 +66,11 @@ const THOUGHT_LEVEL_CONFIG = 'thought_level';
 const MAX_DESCRIBED_CHARS = 300;
 const PERMISSION_ID_PREFIX = 'agy-';
 const SESSION_ONLY: readonly PermissionScope[] = ['session'];
+const NO_SCOPES: readonly PermissionScope[] = [];
+const EXECUTE_KIND = 'execute';
+const BASH_TOOL = 'Bash';
+const ALLOW_ONCE = 'allow_once';
+const REJECT_ONCE = 'reject_once';
 const STOP_END_TURN = 'end_turn';
 const STOP_CANCELLED = 'cancelled';
 
@@ -137,11 +144,13 @@ function pathOf(call: ToolCall): string | null {
 
 type MappedTool = Pick<ToolUse, 'toolName' | 'input'>;
 
+// El comando sale de `args` (agy) o de `rawInput` (ACP), nunca del `title`: un titulo generico («Run command») haria
+// que dos comandos distintos compartieran la clave de «esta sesion».
 function bashOf(call: ToolCall): MappedTool | null {
-  const command = nonEmpty(call.args.CommandLine) ?? nonEmpty(call.title);
+  const command = nonEmpty(call.args.CommandLine) ?? nonEmpty(call.rawInput.CommandLine) ?? nonEmpty(call.rawInput.command);
   if (command === null) return null;
   const description = nonEmpty(call.args.toolSummary);
-  return { toolName: 'Bash', input: { command, ...(description === null ? {} : { description }) } };
+  return { toolName: BASH_TOOL, input: { command, ...(description === null ? {} : { description }) } };
 }
 
 // Un diff con `oldText` es una edicion; sin el (la peticion de permiso no lo trae) es una escritura con el texto nuevo.
@@ -167,7 +176,7 @@ function mappedTool(call: ToolCall): MappedTool {
 
 function knownTool(call: ToolCall): MappedTool | null {
   switch (call.kind) {
-    case 'execute':
+    case EXECUTE_KIND:
       return bashOf(call);
     case 'edit':
       return editOf(call);
@@ -214,7 +223,8 @@ function toolCallUpdate(update: unknown): MageEvent[] {
 // --- Permisos -----------------------------------------------------------------------------------------
 
 // Peticion `session/request_permission` (el `id` llega como CADENA y se contesta con el mismo valor) -> tarjeta de Mage.
-// Solo «esta vez» y «esta sesion»: ACP no ofrece nada duradero, y la sesion la recuerda el adapter.
+// Solo «esta vez» y «esta sesion»: ACP no ofrece nada duradero, y la sesion la recuerda el adapter por comando EXACTO.
+// Un `execute` sin comando no tiene clave exacta: no ofrece «esta sesion» (abriria paso a cualquier comando).
 export function permissionRequestOf(rawId: RpcId, params: unknown): PermissionRequest {
   if (!isRecord(params)) throw new Error(`ACP: session/request_permission sin params: ${describeValue(params)}`);
   const call = parseToolCall(params.toolCall);
@@ -227,7 +237,7 @@ export function permissionRequestOf(rawId: RpcId, params: unknown): PermissionRe
     description: nonEmpty(call.title),
     displayName: null,
     requiresUserInteraction: false,
-    allowScopes: SESSION_ONLY,
+    allowScopes: call.kind === EXECUTE_KIND && tool.toolName !== BASH_TOOL ? NO_SCOPES : SESSION_ONLY,
   };
 }
 
@@ -238,11 +248,21 @@ export interface AcpPermissionOutcome {
 // Decision de Mage -> `result` de la peticion. «Esta sesion» tambien es `allow_once` hacia agy: la recuerda el adapter.
 export function permissionOutcome(options: unknown, decision: PermissionDecision): AcpPermissionOutcome {
   if (decision.behavior === 'allow' && decision.scope === 'always') throw new Error(`ACP no admite «permitir siempre» (scope: ${decision.scope})`);
-  const wanted = decision.behavior === 'allow' ? 'allow_once' : 'reject_once';
+  const wanted = decision.behavior === 'allow' ? ALLOW_ONCE : REJECT_ONCE;
+  const outcome = selectedOption(options, wanted);
+  if (outcome === null) throw new Error(`ACP no ofrece la opcion ${wanted}; opciones recibidas: ${describeValue(options)}`);
+  return outcome;
+}
+
+// Para rechazar una peticion que Mage no pudo traducir: su `reject_once`, o null si agy no lo ofrece.
+export function rejectOnceOutcome(options: unknown): AcpPermissionOutcome | null {
+  return selectedOption(options, REJECT_ONCE);
+}
+
+function selectedOption(options: unknown, wanted: string): AcpPermissionOutcome | null {
   const offered = Array.isArray(options) ? options : [];
   const option = offered.map((candidate) => OptionSchema.safeParse(candidate)).find((parsed) => parsed.success && parsed.data.kind === wanted);
-  if (option === undefined || !option.success) throw new Error(`ACP no ofrece la opcion ${wanted}; opciones recibidas: ${describeValue(options)}`);
-  return { outcome: { outcome: 'selected', optionId: option.data.optionId } };
+  return option === undefined || !option.success ? null : { outcome: { outcome: 'selected', optionId: option.data.optionId } };
 }
 
 // --- Fin de turno y uso -------------------------------------------------------------------------------

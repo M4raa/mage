@@ -7,6 +7,7 @@ import type { MageEvent } from '@shared/events';
 import type { ImageAttachment } from '@shared/ipc';
 import { AgentSession, type SpawnFn } from './agentSession';
 import { AgyAdapter } from './agyAdapter';
+import type { RestartPolicy } from './restartPolicy';
 
 // AgentSession + AgyAdapter contra el servidor ACP FALSO (scripts/fake-agy-acp-server.mjs): el motor de produccion de
 // punta a punta, con procesos de verdad y sin agy ni red. Corre en `pnpm test`. El servidor elige el escenario por el
@@ -17,6 +18,8 @@ const POLL_MS = 10;
 const RED_PIXEL: ImageAttachment = { mediaType: 'image/png', data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC' };
 // Reinicio casi inmediato: el test de «matar el hijo» no espera el segundo del backoff real.
 const FAST_RESTART = { maxAttempts: 5, baseDelayMs: 10, maxDelayMs: 10, healthyUptimeMs: 60_000 };
+// Espera de reinicio larga para poder escribir mientras dura.
+const SLOW_BACKOFF_MS = 400;
 
 interface LoggedMessage {
   readonly method?: string;
@@ -39,7 +42,7 @@ afterEach(() => {
   }
 });
 
-function startHarness(): Harness {
+function startHarness(restartPolicy: RestartPolicy = FAST_RESTART): Harness {
   const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'mage-agy-acp-')));
   const cwd = join(root, 'ws');
   mkdirSync(cwd);
@@ -57,7 +60,7 @@ function startHarness(): Harness {
     params: { sessionId: 'acp-it', accountDir: '', model: 'gemini-3.8-flash-low', cwd },
     emit: (event) => events.push(event),
     spawn: recordingSpawn,
-    restartPolicy: FAST_RESTART,
+    restartPolicy,
   });
   harnesses.push({ session, root });
   const logged = (): LoggedMessage[] =>
@@ -187,6 +190,33 @@ describe('AgentSession + AgyAdapter por ACP (servidor falso)', () => {
     expect(ofKind(harness.events, 'session_init')[1]?.sessionId).toBe(firstId);
     expect(harness.logged()).toContainEqual(expect.objectContaining({ method: 'session/load', params: expect.objectContaining({ sessionId: firstId }) }));
     expect(deltas(harness.events)).toEqual(['ok', 'ok']);
+  });
+
+  // Durante la espera del reinicio la pestaña esta en reposo y el usuario puede escribir: el mensaje sale en el relanzado.
+  it('acpSession_messageDuringRestartBackoff_isSentAfterRelaunch', async () => {
+    const harness = startHarness({ ...FAST_RESTART, baseDelayMs: SLOW_BACKOFF_MS, maxDelayMs: SLOW_BACKOFF_MS });
+    await turn(harness, 'hola');
+    harness.children[0]?.kill();
+    await waitFor(() => ofKind(harness.events, 'session_restarting').length === 1, 'session_restarting');
+
+    harness.session.sendUserMessage('durante el reinicio');
+    await waitFor(() => results(harness.events).length === 2, 'result del mensaje escrito durante el reinicio');
+
+    const prompts = harness.logged().filter((message) => message.method === 'session/prompt').map((message) => JSON.stringify(message.params?.prompt));
+    expect(prompts.some((prompt) => prompt.includes('durante el reinicio'))).toBe(true);
+    expect(ofKind(harness.events, 'error')).toEqual([]);
+  });
+
+  // Tras rendirse el reinicio no hay proceso ni lo habra: un mensaje da el error de siempre en vez de perderse.
+  it('acpSession_messageAfterRestartGaveUp_throwsSessionNotActive', async () => {
+    const harness = startHarness({ ...FAST_RESTART, maxAttempts: 0 });
+    await waitFor(() => ofKind(harness.events, 'session_init').length === 1, 'session_init');
+    harness.children[0]?.kill();
+    await waitFor(() => ofKind(harness.events, 'error').length === 1, 'aviso de reinicio abandonado');
+
+    expect(() => harness.session.sendUserMessage('nadie')).toThrow(
+      expect.objectContaining({ localized: { key: 'errors.engine.sessionNotActive', values: { sessionId: 'acp-it' } } }),
+    );
   });
 
   it('acpSession_hotSettings_sendsSetModelSetConfigSetMode', async () => {

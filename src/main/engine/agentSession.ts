@@ -235,6 +235,9 @@ export class AgentSession {
       this.relaunchOnNextMessage = false;
       this.launch(this.resumeParams());
     }
+    // Sin proceso ni reinicio pendiente (se rindio o se paro) nadie leera el mensaje. Un adapter que encola en vez de
+    // escribir (agy, codex) lo perderia en silencio: el error de siempre. Durante la espera del reinicio, el adapter decide.
+    if (this.child === null && this.pendingRestart === null) throw this.sessionNotActive();
     this.turnActive = true;
     this.promptsAwaitingHook += 1;
     this.writePayload(this.deps.adapter.encodeUserMessage(text, attachments, messageId));
@@ -496,8 +499,12 @@ export class AgentSession {
   }
 
   private writeLine(obj: unknown): void {
-    if (this.child === null) throw new UserFacingError(localized('errors.engine.sessionNotActive', { sessionId: this.deps.params.sessionId }));
+    if (this.child === null) throw this.sessionNotActive();
     this.child.stdin.write(`${JSON.stringify(obj)}\n`);
+  }
+
+  private sessionNotActive(): UserFacingError {
+    return new UserFacingError(localized('errors.engine.sessionNotActive', { sessionId: this.deps.params.sessionId }));
   }
 
   // Lo que devuelve un `encode*`: null = el adapter no tiene nada que mandar ahora (lo aplica despues o
