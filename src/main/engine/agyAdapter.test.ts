@@ -320,13 +320,59 @@ describe('AgyAdapter: handshake y sesion', () => {
     const open = initialized(local, { ...launch, conversationId: 'conv-9' });
 
     const replay = [
-      ...sessionUpdate(local, { sessionUpdate: 'user_message_chunk', content: { type: 'text', text: 'antes' } }),
-      ...sessionUpdate(local, { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'respuesta vieja' } }),
+      ...updateFor(local, 'conv-9', { sessionUpdate: 'user_message_chunk', content: { type: 'text', text: 'antes' } }),
+      ...updateFor(local, 'conv-9', { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'respuesta vieja' } }),
     ];
     const loaded = respond(local, open.id, SESSION_SETUP);
 
     expect(replay).toEqual([]);
     expect(loaded[0]).toMatchObject({ kind: 'session_init', sessionId: 'conv-9' });
+  });
+
+  // Al reanudar solo se traga el historial: la lista de comandos, el modo y la ocupacion del contexto pasan.
+  it('normalize_stateUpdatesDuringLoad_passAndHistoryIsSwallowed', () => {
+    const local = new AgyAdapter(deps);
+    initialized(local, { ...launch, conversationId: 'conv-9' });
+
+    const history = [
+      { sessionUpdate: 'user_message_chunk', content: { type: 'text', text: 'antes' } },
+      { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'vieja' } },
+      { sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: 'pensada' } },
+      { sessionUpdate: 'tool_call', toolCallId: 'call_old', kind: 'read', args: { Path: '/proj/a.txt' } },
+      { sessionUpdate: 'tool_call_update', toolCallId: 'call_old', status: 'completed', rawOutput: 'x' },
+    ].flatMap((update) => updateFor(local, 'conv-9', update));
+    const state = [
+      { sessionUpdate: 'available_commands_update', availableCommands: [{ name: 'goal', description: 'Meta' }] },
+      { sessionUpdate: 'current_mode_update', currentModeId: 'default' },
+      { sessionUpdate: 'usage_update', used: 1000, size: 1048576 },
+    ].flatMap((update) => updateFor(local, 'conv-9', update));
+
+    expect(history).toEqual([]);
+    expect(state.map((event) => event.kind)).toEqual(['commands_available', 'permission_mode', 'context_usage']);
+  });
+
+  it('normalize_configUpdateDuringLoad_updatesOfferedEfforts', () => {
+    const local = new AgyAdapter(deps);
+    const open = initialized(local, { ...launch, model: 'claude-sonnet-4-6', conversationId: 'conv-9' });
+    const { configOptions: _fromResponse, ...withoutOptions } = SESSION_SETUP;
+
+    updateFor(local, 'conv-9', (fixture('set-model-config-update').params?.update ?? {}) as Record<string, unknown>);
+    respond(local, open.id, withoutOptions);
+
+    expect(() => local.encodeSetEffort('xhigh')).toThrow(expect.objectContaining({ localized: expect.objectContaining({ key: 'events.agy.requestRejected' }) }));
+  });
+
+  it('normalize_updateFromAnotherSession_isIgnored', () => {
+    const local = readyAdapter();
+    const prompt = promptOf(local);
+
+    const foreign = updateFor(local, 'otra-sesion', { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'ajeno' } });
+    const own = sessionUpdate(local, { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'propio' } });
+    const end = respond(local, prompt.id, { stopReason: 'end_turn' });
+
+    expect(foreign).toEqual([]);
+    expect(own).toEqual([{ kind: 'stream_delta', text: 'propio' }]);
+    expect(end[0]).toEqual({ kind: 'assistant_text', text: 'propio' });
   });
 
   // Tras un arranque fallido no hay sesion: un mensaje se rechaza con el motivo en vez de esperar en silencio.

@@ -2,11 +2,14 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
+  describeValue,
   fromAcpMode,
+  MAX_DESCRIBED_CHARS,
   normalizeAcpPath,
   normalizeAcpUpdate,
   permissionOutcome,
   permissionRequestOf,
+  THOUGHT_LEVEL_CONFIG,
   toAcpMode,
   turnResultOf,
 } from './acpProtocol';
@@ -299,5 +302,23 @@ describe('classifyRpcMessage', () => {
     expect(classifyRpcMessage(notification)).toMatchObject({ kind: 'notification', method: 'session/update' });
     expect(classifyRpcMessage({ jsonrpc: '2.0', id: 3, error: { code: -32601, message: 'x' } })).toEqual({ kind: 'response', id: 3, error: { code: -32601, message: 'x' } });
     for (const junk of ['texto', null, [], {}, { jsonrpc: '2.0', id: null, result: {} }]) expect(classifyRpcMessage(junk)).toBeNull();
+  });
+});
+
+// Lo comparte el adapter: una sola definicion.
+describe('describeValue', () => {
+  it('describeValue_longValue_truncatedToMaxDescribedChars', () => {
+    const described = describeValue({ text: 'x'.repeat(MAX_DESCRIBED_CHARS * 2) });
+
+    expect(described).toHaveLength(MAX_DESCRIBED_CHARS);
+    expect(described.startsWith('{"text":"xxx')).toBe(true);
+  });
+
+  it('describeValue_undefined_describedAsText', () => {
+    expect(describeValue(undefined)).toBe('undefined');
+  });
+
+  it('thoughtLevelConfig_isTheMeasuredConfigId', () => {
+    expect(THOUGHT_LEVEL_CONFIG).toBe('thought_level');
   });
 });

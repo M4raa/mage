@@ -8,7 +8,18 @@ import { resolveAgyBinary } from '../os/agyBinaryResolver';
 import type { AgentSpawnCommand } from '../os/agentBinaryResolver';
 import { scrubAgentEnv } from '../os/agentEnv';
 import { AGY_FILE_TOKEN_ENV, type AgyProfileMode } from './agyProfile';
-import { normalizeAcpUpdate, permissionOutcome, permissionRequestOf, rejectOnceOutcome, sessionSetupOf, thoughtLevelsOf, toAcpMode, turnResultOf } from './acpProtocol';
+import {
+  describeValue,
+  normalizeAcpUpdate,
+  permissionOutcome,
+  permissionRequestOf,
+  rejectOnceOutcome,
+  sessionSetupOf,
+  THOUGHT_LEVEL_CONFIG,
+  thoughtLevelsOf,
+  toAcpMode,
+  turnResultOf,
+} from './acpProtocol';
 import { classifyRpcMessage, describeRpcError, isRecord, redactEventSecrets, redactSecrets, redactSecretsDeep, type RpcId, type RpcMessage } from './jsonRpc';
 import type { AuthModel, LaunchParams, PermissionRef, ProviderAdapter, SpawnPlan } from './providerAdapter';
 
@@ -39,10 +50,11 @@ const ACP_AUTH_REQUIRED = -32000;
 const PERMISSION_METHOD = 'session/request_permission';
 const UPDATE_METHOD = 'session/update';
 const CONFIG_UPDATE = 'config_option_update';
-const THOUGHT_LEVEL_CONFIG = 'thought_level';
+// Lo que `session/load` reemite del historial antes de responder (la pestaña ya lo tiene). El estado (comandos, modo,
+// ocupacion del contexto, opciones) pasa: puede que agy solo lo mande entonces.
+const HISTORY_UPDATES: ReadonlySet<string> = new Set(['user_message_chunk', 'agent_message_chunk', 'agent_thought_chunk', 'tool_call', 'tool_call_update']);
 // Sin modo elegido, el que pregunta (como Claude). Es el unico que cumple los dialogos de permiso propios.
 const DEFAULT_MODE = 'default';
-const MAX_DESCRIBED_CHARS = 300;
 
 // Peticiones propias de Mage, para reconocer su respuesta.
 type OwnRequest = 'initialize' | 'new' | 'load' | 'setting' | 'prompt';
@@ -246,6 +258,7 @@ export class AgyAdapter implements ProviderAdapter {
       this.cancelledToReport.push(requestId);
     }
     this.pendingPermissions.clear();
+    // La cola de mensajes NO se vacia: el siguiente sale cuando agy contesta `cancelled`, como en la cola de Claude.
     return { jsonrpc: '2.0', method: 'session/cancel', params: { sessionId: this.sessionId } };
   }
 
@@ -360,7 +373,7 @@ export class AgyAdapter implements ProviderAdapter {
     if (sessionId === null) return this.failStartup(rejected('session', `sin sessionId: ${describeValue(response.result)}`));
     const setup = sessionSetupOf(response.result);
     this.sessionId = sessionId;
-    this.thoughtOptions = setup.thoughtLevels;
+    this.thoughtOptions = setup.thoughtLevels ?? this.thoughtOptions; // o los de un `config_option_update` del `load`
     this.applyLaunchSettings(sessionId);
     const model = this.model ?? setup.currentModelId ?? '';
     const init: MageEvent = { kind: 'session_init', sessionId, model, tools: [], mcpServers: [], slashCommands: [], skills: [], plugins: [], pluginErrors: [] };
@@ -449,14 +462,20 @@ export class AgyAdapter implements ProviderAdapter {
     return [rejected('permission', reason)];
   }
 
-  // Mientras `session/load` esta pendiente, agy reemite el historial: la pestaña ya lo tiene y se ignora entero.
+  // Solo los de la sesion actual. Mientras `session/load` esta pendiente agy reemite el historial: se ignora.
   private onUpdate(params: unknown): MageEvent[] {
-    if (this.phase === 'loading' || !isRecord(params)) return [];
+    if (!isRecord(params) || params.sessionId !== this.currentSessionId()) return [];
     const update = params.update;
+    if (this.phase === 'loading' && isHistoryUpdate(update)) return [];
     if (isRecord(update) && update.sessionUpdate === CONFIG_UPDATE) this.thoughtOptions = thoughtLevelsOf(update.configOptions) ?? this.thoughtOptions;
     const events = normalizeAcpUpdate(update);
     for (const event of events) if (event.kind === 'stream_delta') this.turnText += event.text;
     return events;
+  }
+
+  // Durante `session/load` la sesion aun no esta abierta, pero es la que se reanuda. Sin ninguna (abriendo), null.
+  private currentSessionId(): string | null {
+    return this.sessionId ?? (this.phase === 'loading' ? this.requireLaunch().conversationId : null);
   }
 
   // --- Envio ------------------------------------------------------------------------------------------
@@ -543,7 +562,6 @@ function promptRejected(error: Record<string, unknown>): MageEvent[] {
   return [rejected('prompt', describeRpcError(error)), { kind: 'result', result: { isError: true, subtype: 'error', numTurns: null } }];
 }
 
-// Acotado: una respuesta puede traer el catalogo entero.
-function describeValue(value: unknown): string {
-  return (JSON.stringify(value) ?? String(value)).slice(0, MAX_DESCRIBED_CHARS);
+function isHistoryUpdate(update: unknown): boolean {
+  return isRecord(update) && typeof update.sessionUpdate === 'string' && HISTORY_UPDATES.has(update.sessionUpdate);
 }
