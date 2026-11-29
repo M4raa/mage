@@ -9439,12 +9439,15 @@ const CHECKS = [
         return {
           sublinea: pane?.querySelector('[data-tab-subline]') !== null,
           privacidad: pane?.querySelector('[data-tab-subline-privacy]') !== null,
-          contexto: contexto?.textContent?.trim() ?? null,
+          contexto: contexto?.getAttribute('aria-label') ?? null,
+          pctAttr: contexto?.getAttribute('data-chat-context') ?? null,
+          tooltip: contexto?.getAttribute('data-tip') ?? null,
+          anillo: contexto?.querySelectorAll('svg circle').length ?? 0,
           derechaDelModelo,
           barraSinContexto: document.querySelector('[data-status-bar] [data-chat-context], [data-status-context]') === null,
         };
       });
-      const ok = medido.sublinea && !medido.privacidad && medido.contexto === ui('tabs.subline.context', { pct: 42 }) && medido.derechaDelModelo && medido.barraSinContexto;
+      const ok = medido.sublinea && !medido.privacidad && medido.contexto === ui('tabs.subline.context', { pct: 42 }) && medido.pctAttr === '42' && medido.tooltip?.startsWith(medido.contexto) === true && medido.anillo === 2 && medido.derechaDelModelo && medido.barraSinContexto;
       return { ok, detail: JSON.stringify(medido) };
     },
   },
