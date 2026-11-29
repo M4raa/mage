@@ -1,10 +1,7 @@
 import { useT } from '../../i18n/uiLanguage';
 import { useWorkbenchStore } from '../workbenchStore';
 import { ACCOUNT_AVATARS_PLACEMENTS, SEPARATOR_CONTRASTS, type AccountAvatarsPlacement, type SeparatorContrast } from '@shared/settings';
-import type { MessageKey, MessageValues } from '@shared/i18n/messageKeys.generated';
-
-// Solo claves de texto fijo (sin valores que interpolar): lo que un rótulo de opción necesita.
-type PlainKey = { [K in MessageKey]: [MessageValues[K]] extends [never] ? K : never }[MessageKey];
+import type { PlainKey } from './settings/SettingsKit';
 
 export interface AppearanceChoiceOption<T extends string> {
   readonly value: T;

@@ -2176,6 +2176,8 @@ export interface MessageValues {
   readonly "settings.commonRules.save": never;
   readonly "settings.commonRules.saveError": { readonly "error": string | number };
   readonly "settings.commonRules.saving": never;
+  readonly "settings.conversations.group.start": never;
+  readonly "settings.conversations.group.working": never;
   readonly "settings.dialog.close": never;
   readonly "settings.dialog.closeAria": never;
   readonly "settings.dialog.title": never;
@@ -2220,6 +2222,7 @@ export interface MessageValues {
   readonly "settings.hooks.storedIn.start": never;
   readonly "settings.idleClose.hint": never;
   readonly "settings.idleClose.label": never;
+  readonly "settings.idleClose.unit": never;
   readonly "settings.keepAlive.apiKey": never;
   readonly "settings.keepAlive.apiKeyHint": never;
   readonly "settings.keepAlive.label": never;
@@ -2232,6 +2235,8 @@ export interface MessageValues {
   readonly "settings.keepAlive.statsUnavailable": never;
   readonly "settings.keepAlive.subscription": never;
   readonly "settings.keepAlive.subscriptionHint": never;
+  readonly "settings.keepAlive.unitHours": never;
+  readonly "settings.keepAlive.unitTokens": never;
   readonly "settings.keybindings.cancel": never;
   readonly "settings.keybindings.capturing": never;
   readonly "settings.keybindings.change": never;
@@ -2428,8 +2433,6 @@ export interface MessageValues {
   readonly "settings.sharedConfig.staleCheckFailed": { readonly "detail": string | number; readonly "path": string | number };
   readonly "settings.sharedConfig.staleKeepEditing": { readonly "stale": string | number };
   readonly "settings.sharedConfig.unknownContent": never;
-  readonly "settings.storage.cliSettingPrefix": never;
-  readonly "settings.storage.cliSettingSuffix": never;
   readonly "settings.storage.closeBehavior.ask": never;
   readonly "settings.storage.closeBehavior.askHint": never;
   readonly "settings.storage.closeBehavior.background": never;
@@ -2441,9 +2444,7 @@ export interface MessageValues {
   readonly "settings.storage.importedContext.hint": { readonly "max": string | number; readonly "min": string | number };
   readonly "settings.storage.importedContext.label": never;
   readonly "settings.storage.importedContext.unit": never;
-  readonly "settings.storage.intro": never;
   readonly "settings.storage.links.hint": never;
-  readonly "settings.storage.links.label": never;
   readonly "settings.storage.links.toggle": never;
   readonly "settings.storage.newFolder.label": never;
   readonly "settings.storage.newFolder.lastProject": never;
@@ -2455,6 +2456,8 @@ export interface MessageValues {
   readonly "settings.storage.pullRequests.ghNotice": never;
   readonly "settings.storage.pullRequests.ghNoticeHint": never;
   readonly "settings.storage.pullRequests.label": never;
+  readonly "settings.storage.retention.cliHint": never;
+  readonly "settings.storage.retention.label": never;
   readonly "settings.storage.retention.month": never;
   readonly "settings.storage.retention.monthHint": never;
   readonly "settings.storage.retention.never": never;
@@ -2470,9 +2473,6 @@ export interface MessageValues {
   readonly "settings.storage.runningTabClose.label": never;
   readonly "settings.storage.runningTabClose.stop": never;
   readonly "settings.storage.runningTabClose.stopHint": never;
-  readonly "settings.storage.warningEmphasis": never;
-  readonly "settings.storage.warningLabel": never;
-  readonly "settings.storage.warningText": never;
   readonly "settings.themeMarket.banner.end": never;
   readonly "settings.themeMarket.banner.start": never;
   readonly "settings.themeMarket.cancel": never;
@@ -2531,6 +2531,8 @@ export interface MessageValues {
   readonly "settings.widget.doNotDisturb": never;
   readonly "settings.widget.doNotDisturbHint": never;
   readonly "settings.widget.toggle": never;
+  readonly "settings.window.group.widget": never;
+  readonly "settings.window.group.window": never;
   readonly "sidebar.archived.empty": never;
   readonly "sidebar.contextMenu.archive": never;
   readonly "sidebar.contextMenu.delete": never;
