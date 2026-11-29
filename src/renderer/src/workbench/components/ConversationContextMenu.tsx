@@ -5,7 +5,7 @@ import { createPortal } from 'react-dom';
 import { motion } from 'motion/react';
 import type { Account } from '../types';
 import type { ChatProject } from '@shared/settings';
-import { POPOVER_VARIANTS } from '../motionPresets';
+import { menuDirectionFor, menuVariantsFor } from '../motionPresets';
 import { useT } from '../../i18n/uiLanguage';
 import { CODEX_PROVIDER_ID } from '@shared/providers';
 import { useWorkbenchStore } from '../workbenchStore';
@@ -89,13 +89,14 @@ export function ConversationContextMenu({
   // Clamp para no salir de la ventana (el menu mide ~200x?; se aproxima con un margen).
   const left = Math.min(x, window.innerWidth - 220);
   const top = Math.min(y, window.innerHeight - 260);
+  const direction = menuDirectionFor(y, top);
 
   return createPortal(
     <>
       {/* Capa invisible: un clic fuera cierra el menu. */}
       <div className="fixed inset-0 z-[9998]" onClick={onClose} onContextMenu={(e) => { e.preventDefault(); onClose(); }} />
       <motion.div
-        variants={POPOVER_VARIANTS}
+        variants={menuVariantsFor(direction)}
         initial="initial"
         animate="animate"
         exit="exit"

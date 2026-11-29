@@ -4,7 +4,7 @@ import { createPortal } from 'react-dom';
 import { motion } from 'motion/react';
 import { useWorkbenchStore } from '../workbenchStore';
 import { useDialogA11y } from '../a11y/useDialogA11y';
-import { MODAL_PANEL_VARIANTS, MODAL_SCRIM_VARIANTS, POPOVER_VARIANTS } from '../motionPresets';
+import { MODAL_PANEL_VARIANTS, MODAL_SCRIM_VARIANTS, menuDirectionFor, menuVariantsFor } from '../motionPresets';
 import type { Account } from '../types';
 import { ColorSwatches, MenuItem } from './TabContextMenu';
 import { useT } from '../../i18n/uiLanguage';
@@ -50,12 +50,13 @@ export function AccountMenu({
 
   const left = Math.max(0, Math.min(x, window.innerWidth - size.width - MENU_MARGIN_PX));
   const top = Math.max(0, Math.min(y, window.innerHeight - size.height - MENU_MARGIN_PX));
+  const direction = menuDirectionFor(y, top);
 
   return createPortal(
     <>
       <div className="fixed inset-0 z-[9998]" onClick={onClose} onContextMenu={(e) => { e.preventDefault(); onClose(); }} />
       <motion.div
-        variants={POPOVER_VARIANTS}
+        variants={menuVariantsFor(direction)}
         initial="initial"
         animate="animate"
         exit="exit"

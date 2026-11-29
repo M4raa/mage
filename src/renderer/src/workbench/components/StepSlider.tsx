@@ -2,7 +2,7 @@ import { useLocalPopover } from '../localPopovers';
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
-import { POPOVER_VARIANTS } from '../motionPresets';
+import { menuVariantsFor } from '../motionPresets';
 import {
   STEP_SLIDER_POPOVER,
   stepFraction,
@@ -129,7 +129,7 @@ export function StepSlider({
             <>
               <div className="fixed inset-0 z-[9998]" onClick={close} />
               <motion.div
-                variants={POPOVER_VARIANTS}
+                variants={menuVariantsFor('bottom' in placement.anchor ? 'up' : 'down')}
                 initial="initial"
                 animate="animate"
                 exit="exit"

@@ -5,7 +5,7 @@ import { AnimatedIcon } from './AnimatedIcon';
 import { Icon } from './Icon';
 import { NotificationContent } from './NotificationToasts';
 import { useDialogA11y } from '../a11y/useDialogA11y';
-import { POPOVER_VARIANTS } from '../motionPresets';
+import { menuVariantsFor } from '../motionPresets';
 import { useT } from '../../i18n/uiLanguage';
 import { unreadCount } from '../notifications';
 import { clearNotificationHistory, markNotificationsRead, useNotificationStore } from '../notificationStore';
@@ -60,7 +60,7 @@ function CenterPanel({ onClose }: { readonly onClose: () => void }): React.JSX.E
   return (
     <motion.div
       ref={panelRef}
-      variants={POPOVER_VARIANTS}
+      variants={menuVariantsFor('down')}
       initial="initial"
       animate="animate"
       exit="exit"
