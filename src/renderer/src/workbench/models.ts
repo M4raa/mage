@@ -308,7 +308,7 @@ export interface ProviderEntry {
 
 // Niveles de `--effort` que acepta cada proveedor, MEDIDOS en sus CLI (no deducidos):
 //   - `claude --help`: low, medium, high, xhigh, max (= EFFORT_LEVELS).
-//   - `agy --help` (1.2.14): low, medium, high, max (= AGY_EFFORT_LEVELS).
+//   - `agy acp` (1.5.19), su opcion `thought_level`: low, medium, high, xhigh (= AGY_EFFORT_LEVELS).
 //   - del usuario (runtime propio): NINGUNO. El runtime no tiene `--effort`, asi que
 //     ofrecerlo seria un control que no hace nada.
 export function effortLevelsForProvider(providerId: string): readonly string[] {

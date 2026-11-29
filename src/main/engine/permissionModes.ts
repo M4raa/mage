@@ -11,9 +11,8 @@ import { parseCodexPermissionPreset } from '@shared/codexPermissions';
 //     delante solo deniega en silencio.
 //   - codex 0.144.4: `permissionProfile/list` de `codex app-server` (sin cuenta): `:read-only`,
 //     `:workspace`, `:danger-full-access`. Es lo que acepta `turn/start.permissions`.
-//   - agy 1.2.14: `--mode` solo admite `accept-edits` y `plan` («valid: accept-edits, plan»), pero los
-//     tres modos escriben sin preguntar y deniegan los comandos (medido): no son modos de PERMISO, asi
-//     que no se ofrecen y agy sigue con su aviso de «sin permisos».
+//   - agy 1.5.19 por ACP: `default`, `accept-edits`, `auto` y `plan` (`session/new` y `session/set_mode`,
+//     medido), fijos en `AGY_PERMISSION_MODES` con los nombres de Mage. `bypassPermissions` no existe.
 // Si un CLI no contesta, el renderer cae a la lista fija de Mage (`PERMISSION_MODES`).
 
 export type PermissionModesByProvider = PermissionModesByProviderView;

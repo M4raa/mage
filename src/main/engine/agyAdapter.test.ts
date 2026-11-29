@@ -1,4 +1,7 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
+import type { MageEvent } from '@shared/events';
 import { AgyAdapter, type AgyAdapterDeps } from './agyAdapter';
 import type { LaunchParams, ProviderAdapter } from './providerAdapter';
 
@@ -8,15 +11,29 @@ const adapter = new AgyAdapter(deps);
 const launch: LaunchParams = {
   sessionId: 'mage-session-1',
   accountDir: '/home/u/.claude',
-  model: 'gemini-3.6-flash-medium',
+  model: 'gemini-3.8-flash-low',
   cwd: '/proj',
 };
 
-// Valor que sigue a un flag en el array de argumentos (undefined si el flag no esta).
-function valueAfter(args: readonly string[], flag: string): string | undefined {
-  const index = args.indexOf(flag);
-  return index === -1 ? undefined : args[index + 1];
+// Mensaje JSON-RPC tal como lo escribe o lo recibe el adapter.
+interface Rpc {
+  readonly jsonrpc?: string;
+  readonly id?: number | string;
+  readonly method?: string;
+  readonly params?: Record<string, unknown>;
+  readonly result?: unknown;
+  readonly error?: { readonly code?: number; readonly message?: string };
 }
+
+function fixture(name: string): Rpc {
+  return JSON.parse(readFileSync(join(__dirname, '__fixtures__', 'acp', `${name}.json`), 'utf8')) as Rpc;
+}
+
+// Respuesta medida de `session/new` (agy 1.5.19), sin su `sessionId`: tambien es la forma de `session/load`.
+const { sessionId: _measuredId, ...SESSION_SETUP } = fixture('session-new').result as Record<string, unknown>;
+const EXECUTE_PERMISSION = fixture('request-permission-execute');
+const PROTOCOL_V1 = { protocolVersion: 1 };
+const RED_PIXEL = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC';
 
 function withEnv(values: Record<string, string>, body: () => void): void {
   const previous = Object.fromEntries(Object.keys(values).map((name) => [name, process.env[name]]));
@@ -31,59 +48,85 @@ function withEnv(values: Record<string, string>, body: () => void): void {
   }
 }
 
-describe('AgyAdapter (sesion persistente, agy 1.2.14)', () => {
-  it('buildSpawnPlan_sesionNormal_entradaYSalidaStreamJsonModoAddDirYModelo', () => {
-    const plan = adapter.buildSpawnPlan(launch);
+const sent = (target: AgyAdapter): Rpc[] => target.takeOutgoing() as Rpc[];
+const respond = (target: AgyAdapter, id: Rpc['id'], result: unknown): MageEvent[] => target.normalize({ jsonrpc: '2.0', id, result });
+const fail = (target: AgyAdapter, id: Rpc['id'], code: number, message: string): MageEvent[] =>
+  target.normalize({ jsonrpc: '2.0', id, error: { code, message } });
+const sessionUpdate = (target: AgyAdapter, update: Record<string, unknown>): MageEvent[] =>
+  target.normalize({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 'sess-1', update } });
+const byMethod = (messages: readonly Rpc[], method: string): Rpc | undefined => messages.find((message) => message.method === method);
+
+// Lanza y contesta el `initialize`; devuelve lo que el adapter pide despues (`session/new` o `session/load`).
+function initialized(target: AgyAdapter, params: LaunchParams = launch): Rpc {
+  target.buildSpawnPlan(params);
+  const [initialize] = sent(target);
+  respond(target, initialize?.id, PROTOCOL_V1);
+  const [open] = sent(target);
+  if (open === undefined) throw new Error('el adapter no abrio sesion tras initialize');
+  return open;
+}
+
+// Sesion abierta y con los ajustes de arranque aplicados (todas sus respuestas contestadas): lista para un turno.
+function readyAdapter(extra: AgyAdapterDeps = {}, params: LaunchParams = launch): AgyAdapter {
+  const target = new AgyAdapter({ ...deps, ...extra });
+  const open = initialized(target, params);
+  respond(target, open.id, { sessionId: 'sess-1', ...SESSION_SETUP });
+  for (const setting of sent(target)) respond(target, setting.id, {});
+  return target;
+}
+
+// Manda un mensaje y devuelve la peticion `session/prompt` que sale.
+function promptOf(target: AgyAdapter, text = 'hola'): Rpc {
+  target.encodeUserMessage(text);
+  const prompt = byMethod(sent(target), 'session/prompt');
+  if (prompt === undefined) throw new Error('no salio session/prompt');
+  return prompt;
+}
+
+type PermissionEvent = Extract<MageEvent, { kind: 'permission_request' }>;
+
+// Turno con un permiso de comando pendiente; devuelve la tarjeta y el id de su `session/prompt`.
+function pendingTurn(target: AgyAdapter, id = '1'): { readonly event: PermissionEvent; readonly promptId: Rpc['id'] } {
+  const prompt = promptOf(target, '[perm]');
+  const [event] = target.normalize({ ...EXECUTE_PERMISSION, id });
+  if (event?.kind !== 'permission_request') throw new Error(`se esperaba permission_request, llego ${JSON.stringify(event)}`);
+  return { event, promptId: prompt.id };
+}
+
+const withPendingPermission = (target: AgyAdapter, id = '1'): PermissionEvent => pendingTurn(target, id).event;
+
+describe('AgyAdapter: lanzamiento por ACP (agy 1.5.19)', () => {
+  it.each([undefined, 'default', 'plan', 'acceptEdits', 'auto'])('buildSpawnPlan_anyMode_argsAreAcpWithoutModeModelOrCwdFlags_%s', (permissionMode) => {
+    const plan = adapter.buildSpawnPlan({ ...launch, permissionMode, effort: 'high', conversationId: 'c-7' });
 
     expect(plan.command).toBe('agy.exe');
-    expect(valueAfter(plan.args, '--input-format')).toBe('stream-json');
-    expect(valueAfter(plan.args, '--output-format')).toBe('stream-json');
-    expect(valueAfter(plan.args, '--mode')).toBe('accept-edits');
-    expect(valueAfter(plan.args, '--add-dir')).toBe('/proj');
-    expect(valueAfter(plan.args, '--model')).toBe('gemini-3.6-flash-medium');
+    expect(plan.args).toEqual(['acp']);
   });
 
-  it('buildSpawnPlan_modoPlan_pasaModoPlan', () => {
-    expect(valueAfter(adapter.buildSpawnPlan({ ...launch, permissionMode: 'plan' }).args, '--mode')).toBe('plan');
+  it('buildSpawnPlan_queuesInitializeProtocolV1', () => {
+    const local = new AgyAdapter(deps);
+
+    local.buildSpawnPlan(launch);
+
+    expect(sent(local)).toEqual([
+      {
+        jsonrpc: '2.0',
+        id: expect.any(Number),
+        method: 'initialize',
+        params: { protocolVersion: 1, clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false } },
+      },
+    ]);
   });
 
-  it('buildSpawnPlan_modoNoSoportado_caeAAcceptEdits', () => {
-    expect(valueAfter(adapter.buildSpawnPlan({ ...launch, permissionMode: 'bypassPermissions' }).args, '--mode')).toBe('accept-edits');
-  });
+  it('buildSpawnPlan_spawnCommandInyectado_loUsaConLosArgsYSuEntorno', () => {
+    const spawnCommand = vi.fn((args: readonly string[]) => ({ command: 'node', args: ['fake.mjs', ...args], env: { MAGE_FAKE_AGY_LOG: 'x.log' } }));
 
-  // Desde la 1.2.6 el tope por defecto es ilimitado: el `30m` de antes recortaba turnos.
-  it('buildSpawnPlan_sesionNormal_noPasaPrintTimeoutNiPrint', () => {
-    const plan = adapter.buildSpawnPlan(launch);
+    const plan = new AgyAdapter({ spawnCommand }).buildSpawnPlan(launch);
 
-    expect(plan.args).not.toContain('--print-timeout');
-    expect(plan.args).not.toContain('--print');
-  });
-
-  it('buildSpawnPlan_primerArranque_noPasaConversation', () => {
-    expect(adapter.buildSpawnPlan(launch).args).not.toContain('--conversation');
-  });
-
-  it('buildSpawnPlan_relanzadoConConversationId_continuaLaConversacionDelProveedor', () => {
-    expect(valueAfter(adapter.buildSpawnPlan({ ...launch, conversationId: 'agy-conv-7' }).args, '--conversation')).toBe('agy-conv-7');
-  });
-
-  it('buildSpawnPlan_conversationIdVacio_noPasaElFlag', () => {
-    expect(adapter.buildSpawnPlan({ ...launch, conversationId: '' }).args).not.toContain('--conversation');
-  });
-
-  it.each(['low', 'medium', 'high', 'max'])('buildSpawnPlan_modeloSinSufijo_effortSoportado_%s_seAnade', (effort) => {
-    expect(valueAfter(adapter.buildSpawnPlan({ ...launch, model: 'claude-sonnet-4-6', effort }).args, '--effort')).toBe(effort);
-  });
-
-  it.each(['xhigh', 'raro'])('buildSpawnPlan_effortQueAgyNoConoce_%s_seOmite', (effort) => {
-    expect(adapter.buildSpawnPlan({ ...launch, model: 'claude-sonnet-4-6', effort }).args).not.toContain('--effort');
-  });
-
-  it.each(['low', 'medium', 'high', 'max'])('buildSpawnPlan_modeloConSufijo_effort_%s_noPasaEffort', (effort) => {
-    const args = adapter.buildSpawnPlan({ ...launch, model: 'gemini-3.8-flash-high', effort }).args;
-
-    expect(args).not.toContain('--effort');
-    expect(valueAfter(args, '--model')).toBe('gemini-3.8-flash-high');
+    expect(spawnCommand).toHaveBeenCalledWith(['acp']);
+    expect(plan.command).toBe('node');
+    expect(plan.args).toEqual(['fake.mjs', 'acp']);
+    expect(plan.env.MAGE_FAKE_AGY_LOG).toBe('x.log');
   });
 
   // Invariante: una cuenta de suscripcion no recibe NINGUNA clave, aunque el usuario la tenga exportada.
@@ -112,7 +155,7 @@ describe('AgyAdapter (sesion persistente, agy 1.2.14)', () => {
       expect(plan.env.GEMINI_API_KEY).toBe('gm-de-la-cuenta');
       expect(plan.env.USERPROFILE).toBe('/data/agy-accounts/trabajo');
       expect(plan.env.HOME).toBeDefined();
-      expect(prepareProfile).toHaveBeenCalledWith('/data/agy-accounts/trabajo', '/proj', 'api-key');
+      expect(prepareProfile).toHaveBeenCalledWith('/data/agy-accounts/trabajo', 'api-key');
     });
   });
 
@@ -132,7 +175,7 @@ describe('AgyAdapter (sesion persistente, agy 1.2.14)', () => {
       expect(plan.env.GEMINI_API_KEY).toBeUndefined();
       expect(plan.env.USERPROFILE).toBe('/data/agy-profile');
       expect(plan.env.HOME).toBeDefined();
-      expect(prepareProfile).toHaveBeenCalledWith('/data/agy-profile', '/proj', 'subscription');
+      expect(prepareProfile).toHaveBeenCalledWith('/data/agy-profile', 'subscription');
     });
   });
 
@@ -152,17 +195,7 @@ describe('AgyAdapter (sesion persistente, agy 1.2.14)', () => {
     expect(plan.env.USERPROFILE).toBe('/data/agy-accounts/personal');
     expect(plan.env.SSH_CONNECTION).toBeDefined();
     expect(plan.env.GEMINI_API_KEY).toBeUndefined();
-    expect(prepareProfile).toHaveBeenCalledWith('/data/agy-accounts/personal', '/proj', 'subscription');
-  });
-
-  it('buildSpawnPlan_cuentaDeSuscripcionSinFicheroDeToken_seNiegaALanzar', () => {
-    const own = new AgyAdapter({
-      resolveBinary: () => 'agy.exe',
-      resolveSubscriptionAccount: (dir) => ({ profileDir: dir }),
-      hasSubscriptionLogin: () => false,
-    });
-
-    expect(() => own.buildSpawnPlan({ ...launch, accountDir: '/data/agy-accounts/personal' })).toThrow('no tiene la sesión iniciada');
+    expect(prepareProfile).toHaveBeenCalledWith('/data/agy-accounts/personal', 'subscription');
   });
 
   it('buildSpawnPlan_cuentaSinSesion_lanzaLaClaveConElPerfil', () => {
@@ -179,73 +212,346 @@ describe('AgyAdapter (sesion persistente, agy 1.2.14)', () => {
     expect(plan.env.SSH_CONNECTION).toBeUndefined();
   });
 
-  it('encodeUserMessage_soloTexto_lineaUserConContentString', () => {
-    expect(adapter.encodeUserMessage('hola')).toEqual({ event: 'user', message: { content: 'hola' } });
-  });
-
-  // agy solo admite bloques `text` (medido): la imagen va a disco y su ruta al mensaje.
-  it('encodeUserMessage_conImagen_guardaLaImagenYCitaSuRuta', () => {
-    const saveAttachment = vi.fn(() => 'C:\\tmp\\img-1.png');
-    const withImages = new AgyAdapter({ resolveBinary: () => 'agy.exe', saveAttachment });
-    withImages.buildSpawnPlan(launch);
-
-    const message = withImages.encodeUserMessage('mira [Imagen 1]', [{ mediaType: 'image/png', data: 'AAAA' }]) as { message: { content: string } };
-
-    expect(saveAttachment).toHaveBeenCalledWith('mage-session-1', { mediaType: 'image/png', data: 'AAAA' }, 0);
-    expect(message.message.content).toContain('[Imagen 1]: C:\\tmp\\img-1.png');
-    expect(message.message.content).toContain('view_file');
-  });
-
-  it('encodeUserMessage_conImagenSinDondeGuardarla_lanza', () => {
-    expect(() => adapter.encodeUserMessage('hola', [{ mediaType: 'image/png', data: 'AAAA' }])).toThrow(/imagenes/);
-  });
-
-  it('interruptsByKill_siempre_true', () => {
-    expect(adapter.interruptsByKill).toBe(true);
-  });
-
-  it('encodePermissionResponse_siempre_lanzaPorqueNoHayPuenteDePermisos', () => {
-    expect(() => adapter.encodePermissionResponse({ requestId: 'r1', toolUseId: 't1' }, { behavior: 'allow' })).toThrow(
-      /permission-prompt-tool/,
-    );
-  });
-
-  it('encodeSetModel_siempre_lanzaConElModeloPedido', () => {
-    expect(() => adapter.encodeSetModel('gemini-3.1-pro-low')).toThrow(/"gemini-3.1-pro-low"/);
-  });
-
-  it('metodosOpcionalesQueAgyNoSoporta_noEstanDeclarados', () => {
+  it('metodosQueAgyNoTiene_noEstanDeclarados', () => {
     const asContract: ProviderAdapter = adapter;
 
     expect(asContract.encodeGetContextUsage).toBeUndefined();
     expect(asContract.encodeInitialize).toBeUndefined();
-    expect(asContract.takeOutgoing).toBeUndefined();
+    expect(asContract.encodeSteer).toBeUndefined();
+    expect(asContract.interruptsByKill).toBeUndefined();
+    expect(asContract.launchFlagSettings).toBeUndefined();
+  });
+});
+
+describe('AgyAdapter: handshake y sesion', () => {
+  it('normalize_initializeResponse_queuesSessionNewWithCwdAndNoMcp', () => {
+    const open = initialized(new AgyAdapter(deps));
+
+    expect(open).toMatchObject({ method: 'session/new', params: { cwd: '/proj', mcpServers: [] } });
   });
 
-  // El uso del `result` es ACUMULADO por proceso (medido): el adapter da el de cada turno.
-  it('normalize_dosResultsSeguidos_restaElUsoDelTurnoAnterior', () => {
-    const local = new AgyAdapter(deps);
-    local.buildSpawnPlan(launch);
-    const result = (input: number, output: number): unknown => ({
-      event: 'result',
-      result: { status: 'SUCCESS', num_turns: 1, usage: { input_tokens: input, output_tokens: output, total_tokens: input + output } },
-    });
+  it('normalize_initializeWithConversationId_queuesSessionLoad', () => {
+    const open = initialized(new AgyAdapter(deps), { ...launch, conversationId: 'conv-9' });
 
-    local.normalize(result(12_215, 2));
-    const second = local.normalize(result(24_513, 4)).find((event) => event.kind === 'result');
-
-    expect(second).toMatchObject({ result: { usage: { inputTokens: 12_298, outputTokens: 2, totalTokens: 12_300 } } });
+    expect(open).toMatchObject({ method: 'session/load', params: { sessionId: 'conv-9', cwd: '/proj', mcpServers: [] } });
   });
 
-  it('normalize_trasRelanzar_elUsoVuelveACero', () => {
+  it('normalize_initializeProtocolV2_emitsErrorWithVersion', () => {
     const local = new AgyAdapter(deps);
     local.buildSpawnPlan(launch);
-    local.normalize({ event: 'result', result: { status: 'SUCCESS', usage: { input_tokens: 100 } } });
+    const [initialize] = sent(local);
 
-    local.buildSpawnPlan({ ...launch, conversationId: 'c1' });
-    const after = local.normalize({ event: 'result', result: { status: 'SUCCESS', usage: { input_tokens: 40 } } });
+    const events = respond(local, initialize?.id, { protocolVersion: 2 });
 
-    expect(after.find((event) => event.kind === 'result')).toMatchObject({ result: { usage: { inputTokens: 40 } } });
+    expect(events).toEqual([{ kind: 'error', localized: { key: 'events.agy.requestRejected', values: { kind: 'initialize', detail: 'protocolVersion 2' } } }]);
+    expect(sent(local)).toEqual([]);
+  });
+
+  it('normalize_initializeAuthError_emitsLoginMissing', () => {
+    const local = new AgyAdapter({ ...deps, subscriptionProfileDir: () => '/data/agy-profile' });
+    local.buildSpawnPlan(launch);
+    const [initialize] = sent(local);
+
+    const events = fail(local, initialize?.id, -32000, 'Authentication required');
+
+    expect(events).toEqual([{ kind: 'error', localized: { key: 'errors.engine.agyLoginMissing', values: { profileDir: '/data/agy-profile' } } }]);
+  });
+
+  it('normalize_sessionNewResponse_emitsSessionInitAndModelsAndAppliesSettings', () => {
+    const local = new AgyAdapter(deps);
+    const open = initialized(local, { ...launch, model: 'claude-sonnet-4-6', effort: 'medium', permissionMode: 'acceptEdits' });
+
+    const events = respond(local, open.id, { sessionId: 'sess-1', ...SESSION_SETUP });
+    const settings = sent(local);
+
+    expect(events[0]).toMatchObject({ kind: 'session_init', sessionId: 'sess-1', model: 'claude-sonnet-4-6' });
+    expect(events[1]).toMatchObject({ kind: 'models_available', models: expect.arrayContaining([{ id: 'gemini-3.8-flash-low', label: 'Gemini 3.8 Flash (Low)' }]) });
+    expect(byMethod(settings, 'session/set_model')?.params).toEqual({ sessionId: 'sess-1', modelId: 'claude-sonnet-4-6' });
+    expect(byMethod(settings, 'session/set_config_option')?.params).toEqual({ sessionId: 'sess-1', configId: 'thought_level', value: 'medium' });
+    expect(byMethod(settings, 'session/set_mode')?.params).toEqual({ sessionId: 'sess-1', modeId: 'accept-edits' });
+  });
+
+  // T5: sin modo elegido la pestaña arranca en el modo que pregunta.
+  it('normalize_sessionNewSinModo_aplicaModoDefault', () => {
+    const local = new AgyAdapter(deps);
+    const open = initialized(local);
+
+    respond(local, open.id, { sessionId: 'sess-1', ...SESSION_SETUP });
+
+    expect(byMethod(sent(local), 'session/set_mode')?.params).toEqual({ sessionId: 'sess-1', modeId: 'default' });
+  });
+
+  it('normalize_settingsApplied_flushesQueuedPrompt', () => {
+    const local = new AgyAdapter(deps);
+    const open = initialized(local);
+    local.encodeUserMessage('pronto');
+    respond(local, open.id, { sessionId: 'sess-1', ...SESSION_SETUP });
+    const settings = sent(local);
+    expect(byMethod(settings, 'session/prompt')).toBeUndefined();
+
+    for (const setting of settings) respond(local, setting.id, {});
+
+    expect(byMethod(sent(local), 'session/prompt')?.params).toEqual({ sessionId: 'sess-1', prompt: [{ type: 'text', text: 'pronto' }] });
+  });
+
+  // T8: `session/load` reemite el historial antes de responder; la pestaña ya lo tiene.
+  it('normalize_updatesDuringLoad_areSwallowed', () => {
+    const local = new AgyAdapter(deps);
+    const open = initialized(local, { ...launch, conversationId: 'conv-9' });
+
+    const replay = [
+      ...sessionUpdate(local, { sessionUpdate: 'user_message_chunk', content: { type: 'text', text: 'antes' } }),
+      ...sessionUpdate(local, { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'respuesta vieja' } }),
+    ];
+    const loaded = respond(local, open.id, SESSION_SETUP);
+
+    expect(replay).toEqual([]);
+    expect(loaded[0]).toMatchObject({ kind: 'session_init', sessionId: 'conv-9' });
+  });
+
+  it('normalize_loadError_emitsResumeFailedAndOpensNewSession', () => {
+    const local = new AgyAdapter(deps);
+    const open = initialized(local, { ...launch, conversationId: 'conv-9' });
+
+    const events = fail(local, open.id, -32002, 'Session not found');
+
+    expect(events).toEqual([{ kind: 'error', localized: { key: 'events.agy.resumeFailed', values: { detail: '-32002 Session not found' } } }]);
+    expect(sent(local)).toEqual([expect.objectContaining({ method: 'session/new', params: { cwd: '/proj', mcpServers: [] } })]);
+  });
+
+  it('normalize_serverRequestUnknown_respondsMethodNotFound', () => {
+    const local = readyAdapter();
+
+    const events = local.normalize({ jsonrpc: '2.0', id: 'srv-1', method: 'fs/read_text_file', params: { path: '/x' } });
+
+    expect(events).toEqual([]);
+    expect(sent(local)).toEqual([{ jsonrpc: '2.0', id: 'srv-1', error: { code: -32601, message: expect.stringContaining('fs/read_text_file') } }]);
+  });
+});
+
+describe('AgyAdapter: mensajes y turnos', () => {
+  // T11: un solo `session/prompt` en vuelo; el siguiente espera al `result` del anterior.
+  it('encodeUserMessage_turnInFlight_queuesUntilResult', () => {
+    const local = readyAdapter();
+    const first = promptOf(local, 'uno');
+
+    expect(local.encodeUserMessage('dos')).toBeNull();
+    expect(sent(local)).toEqual([]);
+    respond(local, first.id, { stopReason: 'end_turn' });
+
+    expect(byMethod(sent(local), 'session/prompt')?.params).toEqual({ sessionId: 'sess-1', prompt: [{ type: 'text', text: 'dos' }] });
+  });
+
+  it('encodeUserMessage_images_sendsImageBlocks', () => {
+    const local = readyAdapter();
+
+    local.encodeUserMessage('¿de qué color?', [{ mediaType: 'image/png', data: RED_PIXEL }]);
+
+    expect(byMethod(sent(local), 'session/prompt')?.params?.prompt).toEqual([
+      { type: 'image', mimeType: 'image/png', data: RED_PIXEL },
+      { type: 'text', text: '¿de qué color?' },
+    ]);
+  });
+
+  it('encodeUserMessage_pdf_throwsWithMediaType', () => {
+    expect(() => readyAdapter().encodeUserMessage('hola', [{ mediaType: 'application/pdf', data: 'JVBERg==' }])).toThrow('application/pdf');
+  });
+
+  it('normalize_promptResponse_emitsAssistantTextThenResultPerTurnUsage', () => {
+    const local = readyAdapter();
+    const prompt = promptOf(local);
+    sessionUpdate(local, { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Ro' } });
+    sessionUpdate(local, { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'jo' } });
+
+    const events = respond(local, prompt.id, fixture('prompt-result').result);
+
+    expect(events).toEqual([
+      { kind: 'assistant_text', text: 'Rojo' },
+      {
+        kind: 'result',
+        result: {
+          isError: false,
+          subtype: 'success',
+          numTurns: null,
+          usage: { inputTokens: 14976, outputTokens: 31, totalTokens: 15007, thinkingTokens: 29, cacheReadTokens: 0 },
+        },
+      },
+    ]);
+  });
+
+  it('normalize_promptError_emitsRejectedAndErrorResult', () => {
+    const local = readyAdapter();
+    const prompt = promptOf(local);
+
+    const events = fail(local, prompt.id, -32603, 'fake failure');
+
+    expect(events).toEqual([
+      { kind: 'error', localized: { key: 'events.agy.requestRejected', values: { kind: 'prompt', detail: '-32603 fake failure' } } },
+      { kind: 'result', result: { isError: true, subtype: 'error', numTurns: null } },
+    ]);
+  });
+
+  it('normalize_apiKeyInToolOutput_isRedacted', () => {
+    const local = readyAdapter({ resolveApiAccount: () => ({ profileDir: '/data/agy-accounts/trabajo', apiKey: 'gm-secreta-123' }) });
+
+    const events = sessionUpdate(local, { sessionUpdate: 'tool_call_update', toolCallId: 'call_1', status: 'failed', rawOutput: { output: 'API key gm-secreta-123 invalid' } });
+
+    expect(JSON.stringify(events)).not.toContain('gm-secreta-123');
+    expect(events).toEqual([{ kind: 'tool_result', result: { toolUseId: 'call_1', isError: true, output: 'API key [clave oculta] invalid', durationMs: null } }]);
+  });
+});
+
+describe('AgyAdapter: permisos', () => {
+  it('normalize_permissionRequest_emitsCardWithSessionScopeOnly', () => {
+    const event = withPendingPermission(readyAdapter());
+
+    expect(event.request).toMatchObject({ requestId: 'agy-1', toolName: 'Bash', input: { command: 'echo mage-acp-ok' }, allowScopes: ['session'] });
+  });
+
+  it('encodePermissionResponse_allow_respondsAllowOnceToRawStringId', () => {
+    const local = readyAdapter();
+    const { request } = withPendingPermission(local);
+
+    const response = local.encodePermissionResponse({ requestId: request.requestId, toolUseId: request.toolUseId }, { behavior: 'allow' });
+
+    expect(response).toEqual({ jsonrpc: '2.0', id: '1', result: { outcome: { outcome: 'selected', optionId: 'allow' } } });
+  });
+
+  it('encodePermissionResponse_deny_respondsRejectOnce', () => {
+    const local = readyAdapter();
+    const { request } = withPendingPermission(local);
+
+    const response = local.encodePermissionResponse({ requestId: request.requestId, toolUseId: request.toolUseId }, { behavior: 'deny', message: 'no' });
+
+    expect(response).toEqual({ jsonrpc: '2.0', id: '1', result: { outcome: { outcome: 'selected', optionId: 'deny' } } });
+  });
+
+  // T4: «Esta sesión» la recuerda el adapter por el comando EXACTO; un comando distinto vuelve a preguntar.
+  it('encodePermissionResponse_sessionScope_nextSameCommandAutoAllowedWithoutEvent', () => {
+    const local = readyAdapter();
+    const { request } = withPendingPermission(local);
+    local.encodePermissionResponse({ requestId: request.requestId, toolUseId: request.toolUseId }, { behavior: 'allow', scope: 'session' });
+
+    const again = local.normalize({ ...EXECUTE_PERMISSION, id: '2' });
+    const other = local.normalize({ ...EXECUTE_PERMISSION, id: '3', params: otherCommand('echo distinto') });
+
+    expect(again).toEqual([]);
+    expect(sent(local)).toEqual([{ jsonrpc: '2.0', id: '2', result: { outcome: { outcome: 'selected', optionId: 'allow' } } }]);
+    expect(other[0]).toMatchObject({ kind: 'permission_request', request: { requestId: 'agy-3' } });
+  });
+
+  it('encodePermissionResponse_alwaysScope_throws', () => {
+    const local = readyAdapter();
+    const { request } = withPendingPermission(local);
+
+    expect(() => local.encodePermissionResponse({ requestId: request.requestId, toolUseId: request.toolUseId }, { behavior: 'allow', scope: 'always' })).toThrow(/siempre/);
+  });
+
+  it('encodePermissionResponse_unknownRequest_throwsUserFacing', () => {
+    expect(() => readyAdapter().encodePermissionResponse({ requestId: 'agy-99', toolUseId: 't' }, { behavior: 'allow' })).toThrow(
+      expect.objectContaining({ localized: { key: 'errors.engine.permissionUnknown', values: { requestId: 'agy-99' } } }),
+    );
+  });
+});
+
+describe('AgyAdapter: interrumpir', () => {
+  it('encodeInterrupt_noTurn_returnsNull', () => {
+    expect(readyAdapter().encodeInterrupt()).toBeNull();
+  });
+
+  it('encodeInterrupt_turnInFlight_sendsSessionCancel', () => {
+    const local = readyAdapter();
+    promptOf(local);
+
+    expect(local.encodeInterrupt()).toEqual({ jsonrpc: '2.0', method: 'session/cancel', params: { sessionId: 'sess-1' } });
+  });
+
+  // T12: se contesta `cancelled` a lo pendiente y la tarjeta se cierra justo antes del `result`.
+  it('encodeInterrupt_withPendingPermission_sendsCancelAndCancelledThenEmitsPermissionCancelledBeforeResult', () => {
+    const local = readyAdapter();
+    const { event, promptId } = pendingTurn(local, '4');
+    const { request } = event;
+
+    const cancel = local.encodeInterrupt();
+    const outgoing = sent(local);
+    const events = respond(local, promptId, { stopReason: 'cancelled' });
+
+    expect(cancel).toMatchObject({ method: 'session/cancel' });
+    expect(outgoing).toEqual([{ jsonrpc: '2.0', id: '4', result: { outcome: { outcome: 'cancelled' } } }]);
+    expect(events).toEqual([
+      { kind: 'permission_cancelled', requestId: request.requestId },
+      { kind: 'result', result: { isError: false, subtype: 'interrupted', numTurns: null } },
+    ]);
+  });
+});
+
+describe('AgyAdapter: ajustes en caliente', () => {
+  it('encodeSetModel_suffixedId_sendsSetModelOnly', () => {
+    const local = readyAdapter();
+
+    expect(local.encodeSetModel('gemini-4-hydrogen-low')).toBeNull();
+
+    expect(sent(local)).toEqual([expect.objectContaining({ method: 'session/set_model', params: { sessionId: 'sess-1', modelId: 'gemini-4-hydrogen-low' } })]);
+  });
+
+  it('encodeSetModel_sinSesion_loAplicaAlAbrirla', () => {
+    const local = new AgyAdapter(deps);
+    const open = initialized(local);
+
+    local.encodeSetModel('claude-sonnet-4-6');
+    expect(sent(local)).toEqual([]);
+    respond(local, open.id, { sessionId: 'sess-1', ...SESSION_SETUP });
+
+    expect(byMethod(sent(local), 'session/set_model')?.params).toEqual({ sessionId: 'sess-1', modelId: 'claude-sonnet-4-6' });
+  });
+
+  it('encodeSetEffort_modelFixesEffort_sendsNothing', () => {
+    const local = readyAdapter();
+
+    expect(local.encodeSetEffort('high')).toBeNull();
+
+    expect(sent(local)).toEqual([]);
+  });
+
+  it('encodeSetEffort_modelSinSufijo_sendsThoughtLevel', () => {
+    const local = readyAdapter({}, { ...launch, model: 'claude-sonnet-4-6' });
+
+    local.encodeSetEffort('xhigh');
+
+    expect(sent(local)).toEqual([expect.objectContaining({ method: 'session/set_config_option', params: { sessionId: 'sess-1', configId: 'thought_level', value: 'xhigh' } })]);
+  });
+
+  // Con Flash, `thought_level` solo ofrece low|medium|high (medido): `xhigh` se rechaza con el valor.
+  it('encodeSetEffort_levelNotOffered_throwsUserFacingWithValue', () => {
+    const local = readyAdapter({}, { ...launch, model: 'claude-sonnet-4-6' });
+    sessionUpdate(local, (fixture('set-model-config-update').params?.update ?? {}) as Record<string, unknown>);
+
+    expect(() => local.encodeSetEffort('xhigh')).toThrow(
+      expect.objectContaining({ localized: { key: 'events.agy.requestRejected', values: { kind: 'thought_level', detail: expect.stringContaining('"xhigh"') } } }),
+    );
+    expect(sent(local)).toEqual([]);
+  });
+
+  it('encodeSetPermissionMode_acceptEdits_sendsSetModeAcceptEdits', () => {
+    const local = readyAdapter();
+
+    local.encodeSetPermissionMode('acceptEdits');
+
+    expect(sent(local)).toEqual([expect.objectContaining({ method: 'session/set_mode', params: { sessionId: 'sess-1', modeId: 'accept-edits' } })]);
+  });
+
+  it('encodeSetPermissionMode_bypass_throws', () => {
+    expect(() => readyAdapter().encodeSetPermissionMode('bypassPermissions')).toThrow('"bypassPermissions"');
+  });
+
+  it('normalize_settingRejected_emitsRequestRejected', () => {
+    const local = readyAdapter();
+    local.encodeSetModel('gemini-4-hydrogen-low');
+    const [setModel] = sent(local);
+
+    const events = fail(local, setModel?.id, -32602, 'Unknown model: x');
+
+    expect(events).toEqual([{ kind: 'error', localized: { key: 'events.agy.requestRejected', values: { kind: 'setting', detail: '-32602 Unknown model: x' } } }]);
   });
 });
 
@@ -254,18 +560,15 @@ describe('AgyAdapter: puente de instrucciones', () => {
   const PROFILE = 'C:\\mage\\agy-profile';
   const profiled = (bridge: AgyAdapterDeps['bridgeInstructions']): AgyAdapter =>
     new AgyAdapter({ resolveBinary: () => 'agy.exe', subscriptionProfileDir: () => PROFILE, bridgeInstructions: bridge });
-  const addDirs = (args: readonly string[]): readonly (string | undefined)[] => args.flatMap((arg, index) => (arg === '--add-dir' ? [args[index + 1]] : []));
 
-  it('buildSpawnPlan_conPuente_anadeSuCarpetaConOtroAddDir', () => {
+  it('buildSpawnPlan_conPuente_anadeSuCarpetaConAddDir', () => {
     const plan = profiled(() => 'C:\\Temp\\mage-agy-instructions\\s1').buildSpawnPlan(launch);
 
-    expect(addDirs(plan.args)).toEqual(['/proj', 'C:\\Temp\\mage-agy-instructions\\s1']);
+    expect(plan.args).toEqual(['acp', '--add-dir', 'C:\\Temp\\mage-agy-instructions\\s1']);
   });
 
-  it('buildSpawnPlan_sinNadaQuePuentear_soloElAddDirDelCwd', () => {
-    const plan = profiled(() => null).buildSpawnPlan(launch);
-
-    expect(addDirs(plan.args)).toEqual(['/proj']);
+  it('buildSpawnPlan_sinNadaQuePuentear_soloAcp', () => {
+    expect(profiled(() => null).buildSpawnPlan(launch).args).toEqual(['acp']);
   });
 
   it('buildSpawnPlan_puente_recibeLaSesionElCwdYElPerfil', () => {
@@ -278,7 +581,9 @@ describe('AgyAdapter: puente de instrucciones', () => {
 
   it('buildSpawnPlan_entregaLasReglasDelProyectoAlPuente', () => {
     const bridge = vi.fn(() => 'C:\\Temp\\mage-agy-instructions\\s1');
+
     profiled(bridge).buildSpawnPlan({ ...launch, projectInstructions: 'Eres experto en Python' });
+
     expect(bridge).toHaveBeenCalledWith('mage-session-1', '/proj', PROFILE, 'Eres experto en Python');
   });
 
@@ -288,12 +593,13 @@ describe('AgyAdapter: puente de instrucciones', () => {
     const plan = new AgyAdapter({ resolveBinary: () => 'agy.exe', bridgeInstructions: bridge }).buildSpawnPlan(launch);
 
     expect(bridge).not.toHaveBeenCalled();
-    expect(addDirs(plan.args)).toEqual(['/proj']);
+    expect(plan.args).toEqual(['acp']);
   });
 });
 
-describe('AgyAdapter — adjuntos', () => {
-  it('encodeUserMessage_pdfAttachment_throwsWithType', () => {
-    expect(() => adapter.encodeUserMessage('hola', [{ mediaType: 'application/pdf', data: 'JVBERg==' }])).toThrow('application/pdf');
-  });
-});
+// La peticion de permiso medida con otro comando.
+function otherCommand(command: string): Record<string, unknown> {
+  const params = EXECUTE_PERMISSION.params ?? {};
+  const toolCall = params.toolCall as Record<string, unknown>;
+  return { ...params, toolCall: { ...toolCall, title: command, args: { CommandLine: command } } };
+}

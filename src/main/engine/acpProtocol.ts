@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { ContextUsage, MageEvent, PermissionDecision, PermissionRequest, PermissionScope, ResultInfo, ToolResult, ToolUse, TurnUsage } from '@shared/events';
 import { localized } from '@shared/i18n/localizedText';
+import type { ProviderModel } from '@shared/providers';
 import { isRecord, type RpcId } from './jsonRpc';
 
 // Traduccion PURA del protocolo ACP de `agy acp` (JSON-RPC 2.0, una linea por mensaje) al modelo de eventos de Mage.
@@ -51,6 +52,14 @@ const CommandSchema = z
   })
   .passthrough();
 const OptionSchema = z.object({ optionId: z.string().min(1), kind: z.string() }).passthrough();
+
+const ConfigOptionSchema = z.object({ id: z.string(), options: z.array(z.unknown()).catch([]) }).passthrough();
+const ConfigValueSchema = z.object({ value: z.string().min(1) }).passthrough();
+const SessionModelsSchema = z
+  .object({ availableModels: z.array(z.unknown()).catch([]), currentModelId: z.string().min(1).optional().catch(undefined) })
+  .passthrough();
+const ModelEntrySchema = z.object({ modelId: z.string().min(1), name: z.string().min(1).optional().catch(undefined) }).passthrough();
+const THOUGHT_LEVEL_CONFIG = 'thought_level';
 
 const MAX_DESCRIBED_CHARS = 300;
 const PERMISSION_ID_PREFIX = 'agy-';
@@ -278,6 +287,40 @@ export function contextUsageOf(update: unknown): ContextUsage | null {
   if (!parsed.success || parsed.data.used === 0) return null;
   const { used, size } = parsed.data;
   return { totalTokens: used, maxTokens: size, percentage: Math.min(100, (used / size) * 100), categories: [] };
+}
+
+// --- Apertura de sesion y opciones ---------------------------------------------------------------------
+
+// Niveles de `thought_level` que ofrece el modelo actual, de los `configOptions` de `session/new`/`load` o de un
+// `config_option_update` (con Flash no aparece `xhigh`, medido). null si agy no los da.
+export function thoughtLevelsOf(configOptions: unknown): string[] | null {
+  if (!Array.isArray(configOptions)) return null;
+  const option = configOptions.map((raw) => ConfigOptionSchema.safeParse(raw)).find((parsed) => parsed.success && parsed.data.id === THOUGHT_LEVEL_CONFIG);
+  if (option === undefined || !option.success) return null;
+  return option.data.options.flatMap((raw) => {
+    const value = ConfigValueSchema.safeParse(raw);
+    return value.success ? [value.data.value] : [];
+  });
+}
+
+export interface AcpSessionSetup {
+  readonly models: ProviderModel[];
+  readonly currentModelId: string | null;
+  readonly thoughtLevels: string[] | null;
+}
+
+// Lo que responden `session/new` y `session/load`: el catalogo de modelos (`{modelId, name}`, el id con sufijo de
+// esfuerzo como en `agy models`), el modelo actual y los niveles de esfuerzo. Una entrada invalida se descarta.
+export function sessionSetupOf(result: unknown): AcpSessionSetup {
+  const record = isRecord(result) ? result : {};
+  const parsed = SessionModelsSchema.safeParse(record.models);
+  const entries = parsed.success ? parsed.data.availableModels : [];
+  const models = entries.flatMap((raw) => {
+    const entry = ModelEntrySchema.safeParse(raw);
+    return entry.success ? [{ id: entry.data.modelId, label: entry.data.name ?? entry.data.modelId }] : [];
+  });
+  const currentModelId = parsed.success ? (parsed.data.currentModelId ?? null) : null;
+  return { models, currentModelId, thoughtLevels: thoughtLevelsOf(record.configOptions) };
 }
 
 // --- Actualizaciones de sesion ------------------------------------------------------------------------

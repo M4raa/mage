@@ -69,7 +69,7 @@ describe('supportsSteer', () => {
 });
 
 describe('agyModelFixesEffort', () => {
-  it.each(['gemini-3.8-flash-high', 'gemini-3.8-flash-medium', 'gemini-3.8-flash-low', 'gpt-oss-120b-medium', 'modelo-max'])(
+  it.each(['gemini-3.8-flash-high', 'gemini-3.8-flash-medium', 'gemini-3.8-flash-low', 'gpt-oss-120b-medium', 'gemini-4-hydrogen-xhigh'])(
     'agyModelFixesEffort_idConSufijo_%s_true',
     (modelId) => {
       expect(agyModelFixesEffort(modelId)).toBe(true);
