@@ -14,16 +14,22 @@ export function describeRpcError(error: Record<string, unknown>): string {
   return typeof error.code === 'number' ? `${error.code} ${message}` : message;
 }
 
+const REDACTED = '[clave oculta]';
+
+export function redactSecrets(text: string, secrets: readonly string[]): string {
+  return secrets.reduce((redacted, secret) => redacted.split(secret).join(REDACTED), text);
+}
+
+// Copia de un valor propio y serializable (sin ciclos) con TODOS sus strings enmascarados: conserva su forma.
+export function redactSecretsDeep<T>(value: T, secrets: readonly string[]): T {
+  const serialized = JSON.stringify(value, (_field, item: unknown) => (typeof item === 'string' ? redactSecrets(item, secrets) : item));
+  return JSON.parse(serialized) as T;
+}
+
 // Medido con una clave falsa: OpenAI devuelve la clave en el error («Incorrect API key provided:
-// sk-…»). Nunca llega asi a la conversacion.
+// sk-…»). Nunca llega asi a la conversacion: se limpian outputs, diffs e inputs de permisos antes de salir a logs/IPC.
 export function redactEventSecrets(event: MageEvent, secrets: readonly string[]): MageEvent {
-  // Son eventos propios, ya normalizados, sin ciclos. La proyeccion preserva su forma y limpia
-  // TODOS los strings antes de salir a logs/IPC, incluidos outputs, diffs e inputs de permisos.
-  const serialized = JSON.stringify(event, (_field, value: unknown) => {
-    if (typeof value !== 'string') return value;
-    return secrets.reduce((text, secret) => text.split(secret).join('[clave oculta]'), value);
-  });
-  return JSON.parse(serialized) as MageEvent;
+  return redactSecretsDeep(event, secrets);
 }
 
 export type RpcId = string | number;

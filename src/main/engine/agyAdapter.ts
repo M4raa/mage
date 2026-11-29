@@ -1,15 +1,15 @@
 import { homedir } from 'node:os';
 import type { ImageAttachment } from '@shared/ipc';
 import { ALLOWED_IMAGE_TYPES } from '@shared/attachments';
-import type { MageEvent, PermissionDecision } from '@shared/events';
-import { localized, UserFacingError } from '@shared/i18n/localizedText';
+import type { MageEvent, PermissionDecision, PermissionRequest } from '@shared/events';
+import { localized, UserFacingError, type LocalizedText } from '@shared/i18n/localizedText';
 import { AGY_EFFORT_LEVELS, AGY_PERMISSION_MODES, agyModelFixesEffort } from '@shared/providers';
 import { resolveAgyBinary } from '../os/agyBinaryResolver';
 import type { AgentSpawnCommand } from '../os/agentBinaryResolver';
 import { scrubAgentEnv } from '../os/agentEnv';
 import { AGY_FILE_TOKEN_ENV, type AgyProfileMode } from './agyProfile';
-import { normalizeAcpUpdate, permissionOutcome, permissionRequestOf, sessionSetupOf, thoughtLevelsOf, toAcpMode, turnResultOf } from './acpProtocol';
-import { classifyRpcMessage, describeRpcError, isRecord, redactEventSecrets, type RpcId, type RpcMessage } from './jsonRpc';
+import { normalizeAcpUpdate, permissionOutcome, permissionRequestOf, rejectOnceOutcome, sessionSetupOf, thoughtLevelsOf, toAcpMode, turnResultOf } from './acpProtocol';
+import { classifyRpcMessage, describeRpcError, isRecord, redactEventSecrets, redactSecrets, redactSecretsDeep, type RpcId, type RpcMessage } from './jsonRpc';
 import type { AuthModel, LaunchParams, PermissionRef, ProviderAdapter, SpawnPlan } from './providerAdapter';
 
 // Adapter del CLI de Antigravity (`agy`) como motor NATIVO (E3), por ACP: `agy acp` habla JSON-RPC 2.0 por stdio, una
@@ -32,6 +32,8 @@ const PROTOCOL_VERSION = 1;
 // Mage no implementa el sistema de ficheros ni la terminal del cliente: agy usa los suyos.
 const CLIENT_CAPABILITIES = { fs: { readTextFile: false, writeTextFile: false }, terminal: false } as const;
 const JSONRPC_METHOD_NOT_FOUND = -32601;
+const JSONRPC_INVALID_PARAMS = -32602;
+const PROMPT_METHOD = 'session/prompt';
 // `auth_required` de la especificacion de ACP.
 const ACP_AUTH_REQUIRED = -32000;
 const PERMISSION_METHOD = 'session/request_permission';
@@ -47,11 +49,12 @@ type OwnRequest = 'initialize' | 'new' | 'load' | 'setting' | 'prompt';
 type Phase = 'initializing' | 'opening' | 'loading' | 'configuring' | 'ready';
 type RpcResponse = Extract<RpcMessage, { kind: 'response' }>;
 type PromptBlock = { readonly type: 'text'; readonly text: string } | { readonly type: 'image'; readonly mimeType: string; readonly data: string };
+type ErrorEvent = Extract<MageEvent, { kind: 'error' }>;
 
 interface PendingPermission {
   readonly rawId: RpcId;
   readonly options: unknown;
-  readonly key: string; // clave de «esta sesion» (sessionKeyOf)
+  readonly key: string | null; // clave de «esta sesion» (sessionKeyOf); null = la peticion no la ofrece
 }
 
 // Lo que el proceso en curso necesita del lanzamiento.
@@ -114,6 +117,8 @@ export class AgyAdapter implements ProviderAdapter {
   private thoughtOptions: readonly string[] | null = null;
   private secrets: readonly string[] = [];
   private launch: ProcessLaunch | null = null;
+  // Motivo por el que fallo `initialize` o `session/new`: sin sesion, un mensaje se rechaza con el en vez de esperar.
+  private startupFailure: LocalizedText | null = null;
   // De la pestaña: sobreviven al relanzado (como `queuedInputs` en Codex).
   private nextId = 0;
   private queuedPrompts: PromptBlock[][] = [];
@@ -143,6 +148,8 @@ export class AgyAdapter implements ProviderAdapter {
     this.launch = { cwd: params.cwd, conversationId, profileDir: child.profileDir };
     this.phase = 'initializing';
     this.own.clear();
+    // Un `session/prompt` que el proceso muerto no llego a escribir vuelve a la cabeza de la cola, en su orden.
+    this.queuedPrompts.unshift(...unsentPrompts(this.outgoing));
     this.outgoing = [];
     this.sessionId = null;
     this.promptInFlight = false;
@@ -150,6 +157,7 @@ export class AgyAdapter implements ProviderAdapter {
     this.cancelledToReport = [];
     this.turnText = '';
     this.thoughtOptions = null;
+    this.startupFailure = null;
     // La unica clave que puede llevar el hijo es la de SU cuenta (scrubAgentEnv borra las heredadas): se enmascara.
     const apiKey = child.env.GEMINI_API_KEY;
     this.secrets = apiKey === undefined || apiKey.length === 0 ? [] : [apiKey];
@@ -210,7 +218,10 @@ export class AgyAdapter implements ProviderAdapter {
   }
 
   // Un solo `session/prompt` en vuelo: lo que llegue con un turno en marcha, o antes de tener sesion, espera aqui.
+  // Tras un arranque fallido no hay sesion que lo lleve: se rechaza con el motivo (el error puede traer datos de agy).
   encodeUserMessage(text: string, attachments: readonly ImageAttachment[] = []): unknown {
+    const failure = this.startupFailure;
+    if (failure !== null) throw this.maskedError(new UserFacingError(failure));
     this.queuedPrompts.push(promptBlocks(text, attachments));
     this.flushPrompts();
     return null;
@@ -219,9 +230,10 @@ export class AgyAdapter implements ProviderAdapter {
   encodePermissionResponse(ref: PermissionRef, decision: PermissionDecision): unknown {
     const pending = this.pendingPermissions.get(ref.requestId);
     if (pending === undefined) throw new UserFacingError(localized('errors.engine.permissionUnknown', { requestId: ref.requestId }));
-    const result = permissionOutcome(pending.options, decision); // antes de borrar: un «siempre» rechazado no pierde la peticion
+    // Antes de borrar: un «siempre» rechazado no pierde la peticion. Sus opciones son de agy: el error sale enmascarado.
+    const result = this.masked(() => permissionOutcome(pending.options, decision));
     this.pendingPermissions.delete(ref.requestId);
-    if (decision.behavior === 'allow' && decision.scope === 'session') this.sessionAllowed.add(pending.key);
+    if (decision.behavior === 'allow' && decision.scope === 'session' && pending.key !== null) this.sessionAllowed.add(pending.key);
     return { jsonrpc: '2.0', id: pending.rawId, result };
   }
 
@@ -252,8 +264,8 @@ export class AgyAdapter implements ProviderAdapter {
       return null;
     }
     if (!this.offersEffort(effort)) {
-      const offered = (this.thoughtOptions ?? AGY_EFFORT_LEVELS).join(' | ');
-      throw new UserFacingError(localized('events.agy.requestRejected', { kind: THOUGHT_LEVEL_CONFIG, detail: `${JSON.stringify(effort)} (${offered})` }));
+      const offered = (this.thoughtOptions ?? AGY_EFFORT_LEVELS).join(' | '); // los niveles los da agy: se enmascara
+      throw this.maskedError(new UserFacingError(localized('events.agy.requestRejected', { kind: THOUGHT_LEVEL_CONFIG, detail: `${JSON.stringify(effort)} (${offered})` })));
     }
     this.effort = effort;
     if (this.sessionId !== null && !this.modelFixesEffort()) this.requestEffort(this.sessionId, effort);
@@ -270,8 +282,25 @@ export class AgyAdapter implements ProviderAdapter {
   normalize(raw: unknown): MageEvent[] {
     const message = classifyRpcMessage(raw);
     if (message === null) return [];
-    const events = this.dispatch(message);
+    const events = this.masked(() => this.dispatch(message));
     return this.secrets.length === 0 ? events : events.map((event) => redactEventSecrets(event, this.secrets));
+  }
+
+  // Lo que se lanza con datos de agy (`tool_call` mal formado, opciones, respuestas) puede llevar la clave de la cuenta:
+  // sale con el mismo enmascarado que los eventos.
+  private masked<T>(body: () => T): T {
+    try {
+      return body();
+    } catch (error) {
+      throw this.maskedError(error);
+    }
+  }
+
+  // Sin `cause`: llevaria el error original, con la clave.
+  private maskedError(error: unknown): Error {
+    if (this.secrets.length === 0) return error instanceof Error ? error : new Error(String(error));
+    if (error instanceof UserFacingError) return new UserFacingError(redactSecretsDeep(error.localized, this.secrets));
+    return new Error(redactSecrets(error instanceof Error ? error.message : String(error), this.secrets));
   }
 
   private dispatch(message: RpcMessage): MageEvent[] {
@@ -306,9 +335,9 @@ export class AgyAdapter implements ProviderAdapter {
 
   // agy se auto-actualiza: un protocolo distinto del medido se dice con la version recibida en vez de seguir a ciegas.
   private afterInitialize(response: RpcResponse): MageEvent[] {
-    if (response.error !== undefined) return [this.startupError('initialize', response.error)];
+    if (response.error !== undefined) return this.failStartup(this.startupError('initialize', response.error));
     const version = isRecord(response.result) ? response.result.protocolVersion : undefined;
-    if (version !== PROTOCOL_VERSION) return [rejected('initialize', `protocolVersion ${describeValue(version)}`)];
+    if (version !== PROTOCOL_VERSION) return this.failStartup(rejected('initialize', `protocolVersion ${describeValue(version)}`));
     this.openSession(this.requireLaunch().conversationId);
     return [];
   }
@@ -326,9 +355,9 @@ export class AgyAdapter implements ProviderAdapter {
 
   // El `sessionId` de ACP es el id de conversacion del almacen de agy (medido): el que reanuda el historial.
   private afterSession(kind: 'new' | 'load', response: RpcResponse): MageEvent[] {
-    if (response.error !== undefined) return kind === 'load' ? this.resumeFailed(response.error) : [this.startupError('session', response.error)];
+    if (response.error !== undefined) return kind === 'load' ? this.resumeFailed(response.error) : this.failStartup(this.startupError('session', response.error));
     const sessionId = kind === 'load' ? this.requireLaunch().conversationId : sessionIdOf(response.result);
-    if (sessionId === null) return [rejected('session', `sin sessionId: ${describeValue(response.result)}`)];
+    if (sessionId === null) return this.failStartup(rejected('session', `sin sessionId: ${describeValue(response.result)}`));
     const setup = sessionSetupOf(response.result);
     this.sessionId = sessionId;
     this.thoughtOptions = setup.thoughtLevels;
@@ -344,7 +373,12 @@ export class AgyAdapter implements ProviderAdapter {
     return [{ kind: 'error', localized: localized('events.agy.resumeFailed', { detail: describeRpcError(error) }) }];
   }
 
-  private startupError(kind: string, error: Record<string, unknown>): MageEvent {
+  private failStartup(notice: ErrorEvent): MageEvent[] {
+    this.startupFailure = notice.localized;
+    return [notice];
+  }
+
+  private startupError(kind: string, error: Record<string, unknown>): ErrorEvent {
     const detail = describeRpcError(error);
     if (error.code !== ACP_AUTH_REQUIRED && !/auth/i.test(detail)) return rejected(kind, detail);
     return { kind: 'error', localized: localized('errors.engine.agyLoginMissing', { profileDir: this.requireLaunch().profileDir ?? homedir() }) };
@@ -395,15 +429,24 @@ export class AgyAdapter implements ProviderAdapter {
       this.outgoing.push({ jsonrpc: '2.0', id: rawId, error: { code: JSONRPC_METHOD_NOT_FOUND, message: `Mage no implementa ${method}` } });
       return [];
     }
-    const request = permissionRequestOf(rawId, params);
     const options = isRecord(params) ? params.options : undefined;
-    const key = sessionKeyOf(request.toolName, request.input);
-    if (this.sessionAllowed.has(key)) {
+    const request = translatePermission(rawId, params);
+    if (request instanceof Error) return this.refusePermission(rawId, options, request.message);
+    const key = request.allowScopes?.includes('session') === true ? sessionKeyOf(request.toolName, request.input) : null;
+    if (key !== null && this.sessionAllowed.has(key)) {
       this.respond(rawId, permissionOutcome(options, { behavior: 'allow' }));
       return [];
     }
     this.pendingPermissions.set(request.requestId, { rawId, options, key });
     return [{ kind: 'permission_request', request }];
+  }
+
+  // Sin tarjeta que enseñar se rechaza en el acto (sin respuesta, el turno de agy se quedaria esperando) y se avisa.
+  private refusePermission(rawId: RpcId, options: unknown, reason: string): MageEvent[] {
+    const outcome = rejectOnceOutcome(options);
+    if (outcome === null) this.outgoing.push({ jsonrpc: '2.0', id: rawId, error: { code: JSONRPC_INVALID_PARAMS, message: reason } });
+    else this.respond(rawId, outcome);
+    return [rejected('permission', reason)];
   }
 
   // Mientras `session/load` esta pendiente, agy reemite el historial: la pestaña ya lo tiene y se ignora entero.
@@ -424,7 +467,7 @@ export class AgyAdapter implements ProviderAdapter {
     if (prompt === undefined) return;
     this.promptInFlight = true;
     this.turnText = '';
-    this.request('session/prompt', { sessionId: this.sessionId, prompt }, 'prompt');
+    this.request(PROMPT_METHOD, { sessionId: this.sessionId, prompt }, 'prompt');
   }
 
   private requestEffort(sessionId: string, effort: string): void {
@@ -471,11 +514,28 @@ function sessionKeyOf(toolName: string, input: Readonly<Record<string, unknown>>
   return toolName === 'Bash' ? `Bash\u0000${String(input.command ?? '')}` : toolName;
 }
 
+// La tarjeta, o el motivo por el que no se pudo traducir: la peticion se contesta igual.
+function translatePermission(rawId: RpcId, params: unknown): PermissionRequest | Error {
+  try {
+    return permissionRequestOf(rawId, params);
+  } catch (error) {
+    return error instanceof Error ? error : new Error(String(error));
+  }
+}
+
+// Los `session/prompt` que quedaron en la cola de salida de un proceso que murio sin escribirlos (los puso el adapter).
+function unsentPrompts(outgoing: readonly unknown[]): PromptBlock[][] {
+  return outgoing.flatMap((message) => {
+    if (!isRecord(message) || message.method !== PROMPT_METHOD || !isRecord(message.params)) return [];
+    return [message.params.prompt as PromptBlock[]];
+  });
+}
+
 function sessionIdOf(result: unknown): string | null {
   return isRecord(result) && typeof result.sessionId === 'string' && result.sessionId.length > 0 ? result.sessionId : null;
 }
 
-function rejected(kind: string, detail: string): MageEvent {
+function rejected(kind: string, detail: string): ErrorEvent {
   return { kind: 'error', localized: localized('events.agy.requestRejected', { kind, detail }) };
 }
 
