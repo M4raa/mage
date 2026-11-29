@@ -398,8 +398,9 @@ export interface WorkbenchState extends PrState, PrActions, PrPanelStoreState, P
   discardBackgroundSession: (sessionId: string) => Promise<void>;
   discardBackgroundConversation: (conversationId: string) => Promise<void>;
   // Decisión 13-11: abre como pestaña ACTIVA una subsesión del MCP que seguía sin pestaña, enganchada a su sesión
-  // viva. Lanza si main ya no la sigue.
-  openDelegatedSession: (sessionId: string) => Promise<void>;
+  // viva. Devuelve `false` si main ya no la sigue (se cerró sola): quita la entrada y recarga el historial, donde
+  // queda su conversación. Lanza solo si no hay entrada con sesión (error de programación).
+  openDelegatedSession: (sessionId: string) => Promise<boolean>;
   // Tarjeta «Lanzar»: arranca la delegada con lo elegido («» = el de la cuenta) o la descarta. Un fallo queda en la tarjeta.
   launchDelegated: (childId: string, choice: { readonly model: string; readonly effort: string }) => Promise<void>;
   cancelDelegatedLaunch: (childId: string) => Promise<void>;
@@ -1561,19 +1562,20 @@ async function answerLaunchCard(set: SetFn, childId: string, call: () => Promise
   }
 }
 
-async function openDelegatedSessionInto(mage: MageClient, get: () => WorkbenchState, set: SetFn, sessionId: string): Promise<void> {
+async function openDelegatedSessionInto(mage: MageClient, get: () => WorkbenchState, set: SetFn, sessionId: string): Promise<boolean> {
   const entry = get().backgroundSessions[sessionId];
   if (entry?.hostSession === undefined) throw new Error(`No hay ninguna subsesión sin pestaña con la sesión ${JSON.stringify(sessionId)}`);
   set((s) => ({ backgroundSessions: without(s.backgroundSessions, sessionId) }));
   await adoptLiveSessionInto(mage, get, set, delegatedSessionToOpen(entry));
   const tabId = tabIdForSession(get(), sessionId);
   if (tabId === null) {
-    void get().loadConversationHistory();
-    throw new Error(`La subsesión ${JSON.stringify(sessionId)} ya no está en marcha en main`);
+    await get().loadConversationHistory();
+    return false;
   }
   if (entry.awaitingCreator === true) set((s) => ({ tabs: s.tabs.map((t) => (t.id === tabId ? { ...t, awaitingCreator: true } : t)) }));
   get().setActiveTab(tabId);
   get().focusPrompt();
+  return true;
 }
 
 function withoutPendingCliTitle(tab: Tab): Tab {
@@ -2499,8 +2501,12 @@ export function createWorkbenchStore(mage: MageClient) {
       // Subsesión del MCP sin pestaña (decisión 13-11): se engancha a la viva, no se corta.
       const delegated = backgroundOfConversation(get().backgroundSessions, item.sessionId);
       if (delegated?.hostSession !== undefined) {
-        await get().openDelegatedSession(delegated.sessionId).catch((err: unknown) => reportActionError(t('errors.workbench.openDelegatedFailed'), err, 'chat'));
-        return;
+        const live = await get().openDelegatedSession(delegated.sessionId).catch((err: unknown) => {
+          reportActionError(t('errors.workbench.openDelegatedFailed'), err, 'chat');
+          return true; // ya avisado: no seguir con la ruta normal
+        });
+        // Si se cerró sola, la entrada ya está fuera: sigue la apertura normal de una conversación del historial.
+        if (live) return;
       }
       // Reabrir una conversacion que quedo en segundo plano CORTA su sesion viva y la reanuda con
       // `--resume` (decision del usuario, 2026-09-15): dos procesos del CLI no pueden escribir la misma

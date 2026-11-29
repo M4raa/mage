@@ -3390,7 +3390,7 @@ const CHECKS = [
           store.setState({
             loadConversationHistory: async () => undefined,
             allConversationHistory: [],
-            openDelegatedSession: async (id) => { window.__vg92Abiertas = [...(window.__vg92Abiertas ?? []), id]; },
+            openDelegatedSession: async (id) => { window.__vg92Abiertas = [...(window.__vg92Abiertas ?? []), id]; return true; },
             tabs: s.tabs.map((t) => (t.id === s.activeTabId ? { ...t, resumeSessionId: 'vg92-madre', cwd } : t)),
             blocksByChat: { ...s.blocksByChat, [s.activeTabId]: [herramienta] },
             backgroundSessions: {
