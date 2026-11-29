@@ -3259,7 +3259,7 @@ export function createWorkbenchStore(mage: MageClient) {
       }
       // Notificacion del SO (M2.3): main solo la muestra si la ventana no tiene el foco. Se pasa el
       // titulo de la pestana como cuerpo; los eventos de ruido devuelven null (no se notifica).
-      // Un permiso que main contesto sola (regla o barrera de PR, F2.4) no llega aqui como peticion: no avisa.
+      // Un permiso que main contesto sola (una regla, F2.4) no llega aqui como peticion: no avisa.
       if (tab !== undefined) {
         const content = notificationForEvent(event, { tabTitle: displayTitle(tab.title), rules: get().settings.notificationRules });
         if (content !== null) void mage.notify(toNotifyParams(content, { tabId, sessionId })).catch(() => undefined);
@@ -3615,8 +3615,7 @@ export function reduceEvent(state: WorkbenchState, tabId: string, event: MageEve
         ? {}
         : { pendingByChat: { ...state.pendingByChat, [tabId]: [...queue, { requestId: event.request.requestId, input: event.request.input, view }] } };
 
-      // Lo que cubre una regla «Permitir siempre» o la barrera del turno de PR lo contesta main (F2.4) y no
-      // llega aqui como peticion.
+      // Lo que cubre una regla «Permitir siempre» lo contesta main (F2.4) y no llega aqui como peticion.
       // La tarjeta: de pregunta si el input tiene esa forma, de permiso si no. En los dos casos, una
       // sola por requestId.
       const yaTieneTarjeta = questions === null
@@ -3663,10 +3662,9 @@ export function reduceEvent(state: WorkbenchState, tabId: string, event: MageEve
     // y quita la peticion de pendientes; si esta ventana ya lo habia hecho al contestar, no cambia nada.
     case 'permission_resolved':
       return resolvedPermissionPatch(state, tabId, event);
-    // F2.4: main contesto solo. Una regla no deja rastro (el usuario ya dijo que si); la barrera del turno de PR
-    // deja la linea del comando denegado.
+    // F2.4: main contesto solo, por una regla. No deja rastro (el usuario ya dijo que si).
     case 'permission_auto_answered':
-      return event.blocked === null ? {} : withBlocks(state, tabId, [...blocks, { kind: 'system', id: nextBlockId(), text: t('chat.system.blockedDuringPr', { command: event.blocked }) }]);
+      return {};
     case 'permission_cancelled': {
       // Si no habia tarjeta para ese requestId, `cancelQuestionBlock` devuelve el MISMO array y no se
       // emite parche de bloques: un parche vacio tiene que seguir siendo vacio.

@@ -364,8 +364,7 @@ export type MageEvent =
   // que todo cliente cierre su tarjeta, también el que no contestó.
   // `answers`: las respuestas de una PREGUNTA (AskUserQuestion), para que otro cliente cierre su tarjeta con ellas.
   | { readonly kind: 'permission_resolved'; readonly requestId: string; readonly behavior: 'allow' | 'deny'; readonly answers?: Readonly<Record<string, string>> }
-  // Un permiso que main contestó solo (F2.4): una regla «Permitir siempre» o la barrera del turno de «Crear PR»
-  // (`blocked`: el comando denegado; null si lo permitió una regla). Ese permiso NO se anunció a los clientes.
+  // Un permiso que main contestó solo (F2.4): lo permitió una regla «Permitir siempre». Ese permiso NO se anunció a los clientes.
   // Una sesion en segundo plano que nadie reclamo caduca (F2.4): main la para justo despues de este evento.
   | { readonly kind: 'background_expired' }
   // Main cierra una subsesion terminada (o a peticion de su creadora) y la para justo despues de este evento: la pestaña
@@ -379,7 +378,7 @@ export type MageEvent =
   // Solo un hilo `paginated` admite `thread/revert`.
   | { readonly kind: 'thread_history'; readonly mode: 'legacy' | 'paginated' | null }
   // Dato/texto ajeno: no se traduce (F3.3).
-  | { readonly kind: 'permission_auto_answered'; readonly requestId: string; readonly toolName: string; readonly behavior: 'allow' | 'deny'; readonly blocked: string | null }
+  | { readonly kind: 'permission_auto_answered'; readonly requestId: string; readonly toolName: string; readonly behavior: 'allow' }
   // `inferred`: el adapter lo dedujo sin la señal del CLI (salvaguarda); `turnKind`: el tipo de turno que
   // rechazo el directo; `localized`: el detalle de un fallo.
   | {

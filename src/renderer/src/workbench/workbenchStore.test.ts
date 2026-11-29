@@ -1643,7 +1643,7 @@ describe('permiso auto-permitido', () => {
     const store = createWorkbenchStore(fakeMage({ answerPermission, notify }));
     store.setState({ tabs: [tab('a', { alwaysAllowTools: ['Bash'] })], activeTabId: 'a', splitLayout: singleLeaf('a'), sessionIdByChat: { a: 's-a' }, statusByChat: { a: 'streaming' } });
 
-    store.getState().handleEvent('s-a', { kind: 'permission_auto_answered', requestId: 'r1', toolName: 'Bash', behavior: 'allow', blocked: null });
+    store.getState().handleEvent('s-a', { kind: 'permission_auto_answered', requestId: 'r1', toolName: 'Bash', behavior: 'allow' });
 
     expect(answerPermission).not.toHaveBeenCalled();
     expect(notify).not.toHaveBeenCalled();
@@ -1694,7 +1694,7 @@ describe('permiso auto-permitido', () => {
     const store = createWorkbenchStore(fakeMage({ answerPermission, notify }));
     store.setState({ backgroundSessions: { 's-bg': { sessionId: 's-bg', conversationId: 's-bg', title: 'fondo', accountId: 'acc', state: 'working', sinceMs: 1 } } });
 
-    store.getState().handleEvent('s-bg', { kind: 'permission_auto_answered', requestId: 'r1', toolName: 'Bash', behavior: 'deny', blocked: 'git push --force' });
+    store.getState().handleEvent('s-bg', { kind: 'permission_auto_answered', requestId: 'r1', toolName: 'Bash', behavior: 'allow' });
 
     expect(answerPermission).not.toHaveBeenCalled();
     expect(notify).not.toHaveBeenCalled();
@@ -2815,7 +2815,7 @@ describe('dialogos de cierre y actualizacion', () => {
   });
 });
 
-// Grupo D: PR vinculado, barreras del turno de «Crear PR», vigilancia y auto-fix.
+// Grupo D: PR vinculado, vigilancia y auto-fix.
 describe('PR de la pestaña (grupo D)', () => {
   const PR = {
     number: 7, title: 'Arregla x', url: 'https://github.com/acme/demo/pull/7', state: 'open' as const, isDraft: false, headRefName: 'f', headSha: 'sha1',
@@ -2858,19 +2858,19 @@ describe('PR de la pestaña (grupo D)', () => {
     expect(store.getState().tabs[0]?.prNumber).toBe(9);
   });
 
-  it('handleEvent_barreraDePrAplicadaPorMain_pintaElComandoBloqueadoSinTarjeta', () => {
-    // F2.4: main deniega el push forzado del turno de «Crear PR» y avisa; el renderer solo lo pinta.
+  it('handleEvent_permisoContestadoPorUnaReglaEnMain_noPintaNadaNiTarjeta', () => {
+    // F2.4: main lo permitió por una regla y avisa; el renderer no responde ni deja rastro.
     const answerPermission = vi.fn();
     const { store } = prStore({ answerPermission });
 
-    store.getState().handleEvent('s-a', { kind: 'permission_auto_answered', requestId: 'r1', toolName: 'Bash', behavior: 'deny', blocked: 'git push --force' });
+    store.getState().handleEvent('s-a', { kind: 'permission_auto_answered', requestId: 'r1', toolName: 'Bash', behavior: 'allow' });
 
     expect(answerPermission).not.toHaveBeenCalled();
     expect(store.getState().pendingByChat['a'] ?? []).toEqual([]);
-    expect((store.getState().blocksByChat['a'] ?? []).map((b) => (b.kind === 'system' ? b.text : b.kind))).toEqual(['Bloqueado durante «Crear PR»: git push --force']);
+    expect(store.getState().blocksByChat['a'] ?? []).toEqual([]);
   });
 
-  it('handleEvent_pushForzadoFueraDelTurnoDePr_pideComoSiempre', () => {
+  it('handleEvent_pushForzado_pideComoSiempre', () => {
     const answerPermission = vi.fn();
     const { store } = prStore({ answerPermission, notify: vi.fn().mockResolvedValue(undefined) });
     const request = { requestId: 'r1', toolUseId: 'u1', toolName: 'Bash', input: { command: 'git push --force' }, description: null, requiresUserInteraction: false, displayName: null };

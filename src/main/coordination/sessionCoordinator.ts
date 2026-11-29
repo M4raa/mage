@@ -8,7 +8,7 @@ import type { AnswerReceipt, CloseReceipt, ConversationId, ConversationSnapshot,
 import { enqueueMessage, removeQueuedMessage, takeNextMessage, updateQueuedMessage } from '@shared/messageQueue';
 import { supportsSteer, writesClaudeTranscript } from '@shared/providers';
 import type { KeepAliveSettings } from '@shared/settings';
-import { automaticAnswer, automaticDecision, CREATE_PR_PROMPT, type AutomaticAnswer } from '@shared/permissionPolicy';
+import { automaticAnswer, automaticDecision, type AutomaticAnswer } from '@shared/permissionPolicy';
 import type { SessionManager } from '../engine/sessionManager';
 import type { SessionLogFn } from '../engine/agentSession';
 import type { EngineRequest } from '../engine/providerAdapter';
@@ -25,7 +25,7 @@ import { turnCostMicroUsd } from '../usage/apiUsage';
 // en un solo paso si un envio va al motor o espera, y saca el siguiente al acabar el turno. Y desde F2.3 lleva
 // las peticiones que esperan al usuario (permisos, preguntas y elicitations): cada una se contesta UNA vez,
 // gane quien gane, y la respuesta aceptada se anuncia a todos los clientes. Desde F2.4 decide tambien las
-// respuestas automaticas (barrera del turno de PR > fuera del proyecto > «Permitir siempre» > preguntar) ANTES de
+// respuestas automaticas (fuera del proyecto > «Permitir siempre» > preguntar) ANTES de
 // anunciar el permiso: lo que contesta main no llega a ningun cliente como peticion.
 
 // Evento de sesion con su identidad y su secuencia. Los campos nuevos son opcionales en el contrato del
@@ -148,8 +148,6 @@ interface Tracked {
   readonly receipts: Map<string, SendReceipt>;
   // Peticiones que esperan al usuario, por requestId (en orden de llegada).
   readonly pending: Map<string, PendingRequest>;
-  // El turno en marcha lleva el prompt de «Crear PR»: sus barreras estan armadas hasta el `result`.
-  prGuard: boolean;
   // Directos en vuelo, por el id del motor.
   readonly steering: Map<string, Steering>;
   // El turno en marcha no admite directos (review/compact, A5): su tipo hasta el `result`. null si los admite.
@@ -206,7 +204,7 @@ export class SessionCoordinator {
   create(params: CreateSessionParams, sink: SequencedSink, ownerId?: number): string {
     const tracked: Tracked = {
       sessionId: '', provider: params.provider, accountDir: params.accountDir, cwd: params.cwd, conversationId: null, nativeRef: null, lastSeq: 0, state: 'starting',
-      queue: [], receipts: new Map(), pending: new Map(), prGuard: false, steering: new Map(), notSteerable: null, cancelExpiry: null, ownerId: ownerId ?? null,
+      queue: [], receipts: new Map(), pending: new Map(), steering: new Map(), notSteerable: null, cancelExpiry: null, ownerId: ownerId ?? null,
       listeners: new Set([{ sink, onClosed: () => undefined }]), historyMode: null, engineWaiters: new Map(), idleWaiters: new Set(), emit: () => undefined,
       keepAlive: null, keepAliveDisabled: false, cancelKeepAlive: null, lastRequestStartMs: null, lastRealRequestStartMs: null, cacheTtlMs: null, contextTokens: null, lastCumulativeCostMicroUsd: null, resumeOnReset: false,
     };
@@ -512,7 +510,6 @@ export class SessionCoordinator {
     this.observe(tracked, 'onSessionEvent', () => this.deps.onSessionEvent?.(tracked.sessionId, event));
     if (event.kind === 'conversation_reset') this.rebind(tracked, event.newSessionId);
     if (event.kind === 'result') {
-      tracked.prGuard = false;
       tracked.notSteerable = null;
       this.drain(tracked);
       // En segundo plano y ya sin turno: la conversacion queda libre para otra instancia.
@@ -715,7 +712,7 @@ export class SessionCoordinator {
         this.deps.log('warn', 'No se pudo enviar la respuesta automática al permiso', { sessionId: tracked.sessionId, requestId: request.requestId, error: describe(err) });
         return;
       }
-      tracked.emit({ kind: 'permission_auto_answered', requestId: request.requestId, toolName: request.toolName, behavior: answer.behavior, blocked: answer.behavior === 'deny' ? answer.blocked : null });
+      tracked.emit({ kind: 'permission_auto_answered', requestId: request.requestId, toolName: request.toolName, behavior: answer.behavior });
     });
     return true;
   }
@@ -728,7 +725,7 @@ export class SessionCoordinator {
     } catch (err) {
       this.deps.log('warn', 'No se pudieron leer las reglas «Permitir siempre» de la conversacion', { sessionId: tracked.sessionId, error: describe(err) });
     }
-    return automaticAnswer({ prGuard: tracked.prGuard, alwaysAllowTools, request });
+    return automaticAnswer({ alwaysAllowTools, request });
   }
 
   private enqueue(tracked: Tracked, commandId: string, params: SendMessageParams): SendReceipt {
@@ -740,7 +737,6 @@ export class SessionCoordinator {
   private deliver(tracked: Tracked, commandId: string, params: SendMessageParams): SendReceipt {
     this.deps.sessions.sendMessage(tracked.sessionId, params.text, params.attachments ?? [], messageIdOf(commandId));
     tracked.state = 'running';
-    armPrGuard(tracked, params.text);
     this.notifyUserMessageSent(tracked);
     return { status: 'accepted', commandId };
   }
@@ -755,7 +751,6 @@ export class SessionCoordinator {
     try {
       this.deps.sessions.sendMessage(tracked.sessionId, next.text, next.attachments, messageIdOf(next.id));
       tracked.state = 'running';
-      armPrGuard(tracked, next.text);
       this.notifyUserMessageSent(tracked);
       tracked.emit({ kind: 'queued_message_sent', message: next });
     } catch (err) {
@@ -809,7 +804,6 @@ export class SessionCoordinator {
   private deliveryOf(tracked: Tracked, steering: Steering, event: Extract<MageEvent, { kind: 'steer_result' }>): MessageDelivery {
     switch (event.outcome) {
       case 'active_turn':
-        armPrGuard(tracked, steering.message.text);
         return { into: 'active_turn', late: false, turnKind: null };
       case 'new_turn':
         // Deducido tras el `result` del propio turno del directo: ese turno ya acabó. Marcar `running` aquí dejaba
@@ -817,7 +811,6 @@ export class SessionCoordinator {
         if (event.inferred === true) return { into: 'new_turn', late: true, turnKind: null, turnClosed: true };
         // Claude abrio un turno propio para el directo tras el `result` del anterior.
         tracked.state = 'running';
-        armPrGuard(tracked, steering.message.text);
         return { into: 'new_turn', late: true, turnKind: null };
       case 'not_steerable':
         tracked.notSteerable = event.turnKind ?? UNKNOWN_TURN_KIND;
@@ -986,11 +979,6 @@ function nextState(current: CoordinatedState, event: MageEvent, pendingCount: nu
   if (WAITING_EVENTS.has(event.kind)) return 'requires_action';
   if (RUNNING_EVENTS.has(event.kind) && current !== 'requires_action') return 'running';
   return current;
-}
-
-// El turno que lleva el prompt de «Crear PR» arma sus barreras hasta su `result` (como Claude Desktop).
-function armPrGuard(tracked: Tracked, text: string): void {
-  if (text.includes(CREATE_PR_PROMPT)) tracked.prGuard = true;
 }
 
 function isBusy(state: CoordinatedState): boolean {

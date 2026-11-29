@@ -3,7 +3,6 @@ import type { CreateSessionParams, SessionEventPayload } from '@shared/ipc';
 import type { MageEvent, SteerOutcome } from '@shared/events';
 import { foreignText, UserFacingError } from '@shared/i18n/localizedText';
 import type { NativeSessionRef } from '@shared/coordination';
-import { CREATE_PR_PROMPT } from '@shared/permissionPolicy';
 import { SessionCoordinator, type ConversationHold, type ConversationIdentityIndex, type CoordinatedSessions, type SequencedSessionEvent } from './sessionCoordinator';
 
 const ACCOUNT = '/home/u/.claude';
@@ -547,7 +546,6 @@ describe('SessionCoordinator — respuestas automáticas en main (F2.4, H1 de la
   const request = (requestId: string, toolName: string, input: Record<string, unknown>, extra: Record<string, unknown> = {}): MageEvent =>
     ({ kind: 'permission_request', request: { requestId, toolUseId: `t-${requestId}`, toolName, input, description: null, requiresUserInteraction: false, displayName: null, ...extra } }) as unknown as MageEvent;
   const forcePush = (requestId = 'r1') => request(requestId, 'Bash', { command: 'git push --force' });
-  const result: MageEvent = { kind: 'result', result: { isError: false, subtype: 'success', numTurns: 1 } };
   const behaviors = (h: ReturnType<typeof harness>) => vi.mocked(h.sessions.answerPermission).mock.calls.map(([, , d]) => d.behavior);
   const kinds = (h: ReturnType<typeof harness>) => h.received.map((p) => p.event.kind);
 
@@ -560,51 +558,21 @@ describe('SessionCoordinator — respuestas automáticas en main (F2.4, H1 de la
 
     expect(h.sessions.answerPermission).toHaveBeenCalledWith(id, 'r1', { behavior: 'allow' });
     expect(kinds(h)).toEqual(['permission_auto_answered']);
-    expect(h.received[0]!.event).toEqual({ kind: 'permission_auto_answered', requestId: 'r1', toolName: 'Write', behavior: 'allow', blocked: null });
+    expect(h.received[0]!.event).toEqual({ kind: 'permission_auto_answered', requestId: 'r1', toolName: 'Write', behavior: 'allow' });
     expect(h.coordinator.snapshot(id).pending).toEqual([]);
   });
 
-  it('permissionRequest_reglaBashEnElTurnoDePr_soloDeniega', () => {
-    // El caso de la sonda de dirección: allow nunca antes que deny; aquí ni siquiera hay allow.
+  it('permissionRequest_reglaBash_permiteTambienUnPushForzado', () => {
+    // Lo que decide es la regla que el usuario guardó: el comando no se mira.
     const h = harness();
     const id = h.create();
     h.alwaysAllowTools.mockReturnValue(['Bash']);
-    h.coordinator.send({ sessionId: id, text: `${CREATE_PR_PROMPT} Rama: x` });
 
     h.emit(id, forcePush());
     h.flush();
 
-    expect(behaviors(h)).toEqual(['deny']);
-    expect(vi.mocked(h.sessions.answerPermission).mock.calls[0]![2]).toEqual({ behavior: 'deny', message: expect.stringContaining('git push --force') as unknown });
-    expect(h.received.at(-1)!.event).toMatchObject({ kind: 'permission_auto_answered', behavior: 'deny', blocked: 'git push --force' });
+    expect(behaviors(h)).toEqual(['allow']);
     expect(kinds(h)).not.toContain('permission_request');
-  });
-
-  it('result_desarmaLaBarrera_elSiguienteTurnoPregunta', () => {
-    const h = harness();
-    const id = h.create();
-    h.coordinator.send({ sessionId: id, text: CREATE_PR_PROMPT });
-    h.emit(id, result);
-    h.coordinator.send({ sessionId: id, text: 'otra cosa' });
-
-    h.emit(id, forcePush());
-    h.flush();
-
-    expect(h.sessions.answerPermission).not.toHaveBeenCalled();
-    expect(h.coordinator.snapshot(id).pending).toHaveLength(1);
-  });
-
-  it('drain_mensajeEncoladoConElPromptDePr_armaLaBarrera', () => {
-    const h = harness();
-    const id = h.create();
-    h.coordinator.send({ sessionId: id, text: 'primero' });
-    h.coordinator.send({ sessionId: id, text: CREATE_PR_PROMPT });
-    h.emit(id, result);
-
-    h.emit(id, forcePush());
-    h.flush();
-
-    expect(behaviors(h)).toEqual(['deny']);
   });
 
   it('permissionRequest_reglaFueraDelProyectoOPregunta_seAnuncia', () => {
@@ -698,7 +666,7 @@ describe('SessionCoordinator — respuestas automáticas en main (F2.4, H1 de la
 
 describe('SessionCoordinator — cierre y segundo plano en main (F2.4)', () => {
   const result: MageEvent = { kind: 'result', result: { isError: false, subtype: 'success', numTurns: 1 } };
-  const forcePush: MageEvent = { kind: 'permission_request', request: { requestId: 'r1', toolUseId: 't1', toolName: 'Bash', input: { command: 'git push --force' }, description: null, requiresUserInteraction: false, displayName: null } };
+  const bashRequest: MageEvent = { kind: 'permission_request', request: { requestId: 'r1', toolUseId: 't1', toolName: 'Bash', input: { command: 'mkdir carpeta' }, description: null, requiresUserInteraction: false, displayName: null } };
 
   it('close_sinTurno_paraLaSesion', () => {
     const h = harness();
@@ -734,18 +702,18 @@ describe('SessionCoordinator — cierre y segundo plano en main (F2.4)', () => {
     expect(h.coordinator.close(id).background).toBe(true);
   });
 
-  it('pestañaCerrada_reglaBashEnElTurnoDePr_soloDeniega', () => {
-    // El caso de la sonda con la pestaña cerrada: la sesión sigue en main y la barrera también.
+  it('pestañaCerrada_reglaBash_seContestaEnMain', () => {
+    // Con la pestaña cerrada la sesión sigue en main y las reglas guardadas se siguen aplicando.
     const h = harness();
     const id = h.create();
     h.alwaysAllowTools.mockReturnValue(['Bash']);
-    h.coordinator.send({ sessionId: id, text: CREATE_PR_PROMPT });
+    h.coordinator.send({ sessionId: id, text: 'trabaja' });
     h.coordinator.close(id);
 
-    h.emit(id, forcePush);
+    h.emit(id, bashRequest);
     h.flush();
 
-    expect(vi.mocked(h.sessions.answerPermission).mock.calls.map(([, , d]) => d.behavior)).toEqual(['deny']);
+    expect(vi.mocked(h.sessions.answerPermission).mock.calls.map(([, , d]) => d.behavior)).toEqual(['allow']);
   });
 
   it('caducidad_avisaYParaLaSesion', () => {
