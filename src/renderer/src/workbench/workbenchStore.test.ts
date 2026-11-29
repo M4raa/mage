@@ -1032,6 +1032,55 @@ describe('pestaña a otra ventana', () => {
     expect(store.getState().tabs).toHaveLength(1);
   });
 
+  // Mover la última pestaña: la ventana secundaria que se queda vacía se cierra sola; la principal no.
+  describe('ventana que se queda vacía', () => {
+    const currentWindow = (windowId: string) => vi.fn().mockResolvedValue([{ windowId, isCurrent: true }]);
+    const moveApi = (listWindows: ReturnType<typeof vi.fn>, closeWindow = vi.fn().mockResolvedValue(undefined)) => ({
+      closeWindow,
+      mageApi: fakeMage({ moveTabToWindow: vi.fn().mockResolvedValue(undefined), listWindows, closeWindow, saveWorkspace: vi.fn().mockResolvedValue(undefined) }),
+    });
+
+    it('moveTabToWindow_ultimaPestanaDeSecundaria_cierraLaVentana', async () => {
+      const { closeWindow, mageApi } = moveApi(currentWindow('w2'));
+      const store = createWorkbenchStore(mageApi);
+      store.setState({ tabs: [tab('a')], activeTabId: 'a', splitLayout: singleLeaf('a') });
+
+      await store.getState().moveTabToWindow('a', 'main');
+
+      expect(closeWindow).toHaveBeenCalledTimes(1);
+    });
+
+    it('moveTabToWindow_ultimaPestanaDeLaPrincipal_noCierra', async () => {
+      const { closeWindow, mageApi } = moveApi(currentWindow(MAIN_WINDOW_ID));
+      const store = createWorkbenchStore(mageApi);
+      store.setState({ tabs: [tab('a')], activeTabId: 'a', splitLayout: singleLeaf('a') });
+
+      await store.getState().moveTabToWindow('a', 'w2');
+
+      expect(closeWindow).not.toHaveBeenCalled();
+    });
+
+    it('moveTabToWindow_quedanPestanas_noCierra', async () => {
+      const { closeWindow, mageApi } = moveApi(currentWindow('w2'));
+      const store = createWorkbenchStore(mageApi);
+      store.setState({ tabs: [tab('a'), tab('b')], activeTabId: 'a', splitLayout: singleLeaf('a') });
+
+      await store.getState().moveTabToWindow('b', 'main');
+
+      expect(closeWindow).not.toHaveBeenCalled();
+    });
+
+    it('dropTabOutside_noMovida_noCierra', async () => {
+      const closeWindow = vi.fn().mockResolvedValue(undefined);
+      const store = createWorkbenchStore(fakeMage({ dropTabOutside: vi.fn().mockResolvedValue('none'), listWindows: currentWindow('w2'), closeWindow }));
+      store.setState({ tabs: [tab('a')], activeTabId: 'a', splitLayout: singleLeaf('a') });
+
+      await store.getState().dropTabOutside('a');
+
+      expect(closeWindow).not.toHaveBeenCalled();
+    });
+  });
+
   it('adoptTab_idYaOcupadoEnEstaVentana_leDaUnoNuevo', () => {
     const store = createWorkbenchStore(fakeMage({ saveWorkspace: vi.fn().mockResolvedValue(undefined) }));
     store.setState({ accounts: [account], tabs: [tab('tab1')], activeTabId: 'tab1', splitLayout: singleLeaf('tab1') });

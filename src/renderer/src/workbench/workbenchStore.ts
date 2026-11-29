@@ -167,6 +167,7 @@ import { recentProjects, RECENT_PROJECTS_LIMIT } from './recentProjects';
 import { projectForRow } from './chatProjects';
 import { isWindowsPlatform } from './keybindings/platform';
 import { describeError } from './describeError';
+import { shouldCloseWindowAfterMove } from './windowAfterMove';
 import { localized, renderLocalized } from '@shared/i18n/localizedText';
 import { t } from '../i18n/uiLanguage';
 import { applyLaunchEvent, launchCardIpc, launchParamsOf, patchLaunchCard } from './launchCards';
@@ -1440,6 +1441,20 @@ async function adoptHostSessionsIfMain(mage: MageClient, get: () => WorkbenchSta
   }
 }
 
+// Tras mover la última pestaña, una ventana secundaria vacía se cierra. Un fallo se dice y deja la ventana abierta: el movimiento ya está hecho.
+async function closeWindowIfEmptyAfterMove(mage: MageClient, get: () => WorkbenchState): Promise<void> {
+  const remainingTabs = get().tabs.length;
+  if (remainingTabs > 0) return;
+  try {
+    const current = (await mage.listWindows()).find((w) => w.isCurrent);
+    // Sin ventana actual en la lista se trata como principal: ante la duda no se cierra.
+    const isMainWindow = current === undefined || current.windowId === MAIN_WINDOW_ID;
+    if (shouldCloseWindowAfterMove({ remainingTabs, isMainWindow })) await mage.closeWindow();
+  } catch (err) {
+    console.warn('No se pudo cerrar la ventana que se quedó vacía:', describeError(err));
+  }
+}
+
 // Pestañas con un rewind pedido desde aquí: su `conversation_rewound` ya lo trata `applyRewind` con la proyección.
 const rewindsInFlight = new Set<string>();
 
@@ -2235,6 +2250,7 @@ export function createWorkbenchStore(mage: MageClient) {
       const persisted = movableTab(get(), tabId);
       await mage.openWindowWithTab(persisted);
       await get().closeTab(tabId, { moved: true });
+      await closeWindowIfEmptyAfterMove(mage, get);
     },
 
     moveTabToWindow: async (tabId, targetWindowId) => {
@@ -2243,12 +2259,15 @@ export function createWorkbenchStore(mage: MageClient) {
       // el IPC lanza, y cerrarla antes habria perdido la conversacion de la vista sin ganar nada.
       await mage.moveTabToWindow({ targetWindowId, tab: persisted });
       await get().closeTab(tabId, { moved: true });
+      await closeWindowIfEmptyAfterMove(mage, get);
     },
 
     dropTabOutside: async (tabId) => {
       const persisted = movableTab(get(), tabId);
       const outcome = await mage.dropTabOutside(persisted);
-      if (outcome === 'moved') await get().closeTab(tabId, { moved: true });
+      if (outcome !== 'moved') return;
+      await get().closeTab(tabId, { moved: true });
+      await closeWindowIfEmptyAfterMove(mage, get);
     },
 
     openConversationInNewWindow: async (item) => {

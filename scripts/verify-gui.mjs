@@ -2768,7 +2768,7 @@ const CHECKS = [
     // CDP que la pestaña esta alli con su titulo, y en la de origen que ya no. No se envia nada ni se
     // arranca ninguna sesion; la ventana nueva se cierra al final (una secundaria no pregunta).
     // Espera al montaje de la ventana nueva y sondea el origen (P-043, 43).
-    name: 'P-028 36: mover una pestaña a una ventana nueva la entrega alli y la quita de aqui',
+    name: 'Ventanas: mover una pestaña a una ventana nueva la entrega allí y la quita de aquí; devolverla cierra la ventana que se queda vacía',
     async run(page) {
       const before = countMainPages(page);
       await openTemporaryConversation(page);
@@ -2805,6 +2805,18 @@ const CHECKS = [
         }
         // El origen la quita cuando main confirma la entrega: se sondea hasta el plazo, no se lee una vez.
         medido.enElOrigen = await page.waitForFunction((id) => !window.__mageDev.store.getState().tabs.some((t) => t.id === id), tabId, { timeout: CONFIG.actionTimeoutMs }).then(() => false, () => true);
+        // La vuelta: la ventana nueva solo tiene esa pestaña; al devolverla a la de origen se queda vacía y se cierra sola.
+        if (nueva !== null && medido.enLaNueva === 1) {
+          const mainId = await page.evaluate(async () => (await window.mage.listWindows()).find((w) => w.isCurrent)?.windowId ?? null);
+          const idInNew = await nueva.evaluate((nuevoTitulo) => window.__mageDev.store.getState().tabs.find((t) => t.title === nuevoTitulo)?.id ?? null, title);
+          medido.mainId = mainId;
+          medido.idEnLaNueva = idInNew;
+          await nueva.evaluate(({ id, main }) => window.__mageDev.store.getState().moveTabToWindow(id, main), { id: idInNew, main: mainId });
+          medido.vuelta = await page.waitForFunction((nuevoTitulo) => window.__mageDev.store.getState().tabs.some((t) => t.title === nuevoTitulo), title, { timeout: CONFIG.actionTimeoutMs }).then(() => true, () => false);
+          const closeDeadline = Date.now() + CONFIG.actionTimeoutMs;
+          while (!nueva.isClosed() && Date.now() < closeDeadline) await page.waitForTimeout(200);
+          medido.nuevaCerrada = nueva.isClosed();
+        }
       } catch (error) {
         medido.fallo = error.message;
       } finally {
@@ -2813,7 +2825,7 @@ const CHECKS = [
         while (countMainPages(page) > before && Date.now() < deadline) await page.waitForTimeout(200);
         medido.alFinal = countMainPages(page);
       }
-      const ok = nueva !== null && medido.enLaNueva === 1 && medido.enElOrigen === false && medido.alFinal === before;
+      const ok = nueva !== null && medido.enLaNueva === 1 && medido.enElOrigen === false && medido.vuelta === true && medido.nuevaCerrada === true && medido.alFinal === before;
       return { ok, detail: JSON.stringify(medido) };
     },
   },
