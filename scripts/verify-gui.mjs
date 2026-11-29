@@ -4752,6 +4752,14 @@ const CHECKS = [
     },
   },
   {
+    // Una subsesión (pestaña fijada a su cuenta, `accountPinned`) ofrece el mismo diálogo de migrar al elegir otra cuenta
+    // en el selector; antes solo cambiaba la cuenta activa. Se cancela con Escape: nada se mueve ni cambia de cuenta.
+    name: 'Cuentas: una subsesión fijada ofrece migrar a otra cuenta',
+    async run(page) {
+      return verifyPinnedMigrationOffer(page);
+    },
+  },
+  {
     // P-028, punto 2: cada pestaña lleva el MONOGRAMA de su cuenta y, si no es de Claude, una marca
     // corta del proveedor; la barra de estado dice el proveedor de la pestaña ENFOCADA. Se simula una
     // pestaña de agy cambiando solo su `provider` en el store (no se lanza nada) y se restaura.
@@ -16285,8 +16293,9 @@ async function verifyMigrationWithLogin(page) {
   }
 }
 
-function seedMigrationTarget(page) {
-  return page.evaluate(() => {
+// `pinned`: la pestaña queda fijada a su cuenta, como una subsesión del MCP adoptada.
+function seedMigrationTarget(page, pinned = false) {
+  return page.evaluate((pin) => {
     const store = window.__mageDev.store;
     const { activeTabId, tabs, accounts } = store.getState();
     const base = accounts[0];
@@ -16294,9 +16303,49 @@ function seedMigrationTarget(page) {
     // El destino del caso ask DEBE tener login; una cuenta expirada produce switch.
     // Solo presentacion: no se registra ni se inicia una sesion de CLI.
     const target = { ...base, id: 'vg-migrate-target', alias: 'vg-migracion', loginStatus: 'logged_in', isMain: false };
-    store.setState({ accounts: [...accounts, target], tabs: tabs.map((t) => (t.id === activeTabId ? { ...t, resumeSessionId: 'vg-migrar' } : t)) });
+    const seeded = (t) => ({ ...t, resumeSessionId: 'vg-migrar', ...(pin ? { accountPinned: true } : {}) });
+    store.setState({ accounts: [...accounts, target], tabs: tabs.map((t) => (t.id === activeTabId ? seeded(t) : t)) });
     return activeTabId;
-  });
+  }, pinned);
+}
+
+// Abre el diálogo desde el selector con una pestaña fijada, lo cancela y mide que todo sigue como estaba.
+async function verifyPinnedMigrationOffer(page) {
+  const previous = { ...await captureTurnState(page), ...await page.evaluate(() => {
+    const s = window.__mageDev.store.getState();
+    return { accounts: s.accounts, activeAccountId: s.activeAccountId, accountSwitchPrompt: s.accountSwitchPrompt };
+  }) };
+  try {
+    await openTemporaryConversation(page);
+    const tabId = await seedMigrationTarget(page, true);
+    const before = await page.evaluate((id) => {
+      const s = window.__mageDev.store.getState();
+      const tab = s.tabs.find((t) => t.id === id);
+      return { accountId: tab?.accountId ?? null, pinned: tab?.accountPinned === true, active: s.activeAccountId };
+    }, tabId);
+    const other = page.getByRole('group', { name: ui('accounts.switcher.groupAria'), exact: true }).getByRole('button', { name: new RegExp(`^${escapeRegExp(`${uiSegment('accounts.switcher.accountAria', 0)} vg-migracion${uiSegment('accounts.switcher.accountAria', 1)}`)}`) });
+    if ((await other.count()) !== 1) throw new Error('Destino controlado de migración ambiguo');
+    await other.click();
+    const dialog = page.locator('[data-account-switch-dialog="true"]');
+    await dialog.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+    const buttons = await dialog.locator('button').allTextContents();
+    await page.keyboard.press('Escape');
+    await dialog.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+    const after = await page.evaluate((id) => {
+      const s = window.__mageDev.store.getState();
+      const tab = s.tabs.find((t) => t.id === id);
+      return { accountId: tab?.accountId ?? null, pinned: tab?.accountPinned === true, active: s.activeAccountId, prompt: s.accountSwitchPrompt, resume: tab?.resumeSessionId ?? null };
+    }, tabId);
+    const offered = buttons.some((b) => b.startsWith(uiPrefix('accounts.switch.migrate')));
+    const unchanged = after.accountId === before.accountId && after.pinned && before.pinned && after.active === before.active && after.prompt === null && after.resume === 'vg-migrar';
+    return { ok: offered && unchanged, detail: JSON.stringify({ buttons, before, after }) };
+  } finally {
+    await page.evaluate((state) => {
+      window.__mageDev.store.getState().setActiveAccount(state.activeAccountId);
+      window.__mageDev.store.setState(state);
+    }, previous);
+    await page.waitForTimeout(CONFIG.settleMs);
+  }
 }
 
 async function restoreTurnState(page, previo) {
