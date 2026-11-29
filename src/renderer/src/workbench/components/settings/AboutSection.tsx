@@ -60,7 +60,7 @@ function ThisCopyGroup({ about }: { readonly about: AboutInfo | null }): React.J
   };
   return (
     <SettingsGroup
-      title={t('settings.about.group.thisCopy')}
+      labelKey="settings.about.group.thisCopy"
       footer={
         <>
           {t('settings.about.license')} <code>LICENSE</code>.
@@ -94,7 +94,7 @@ function LicensesGroup({ about, error }: { readonly about: AboutInfo | null; rea
   const chromiumPath = about?.chromiumLicensesPath ?? null;
   const hint = chromiumPath === null ? t('settings.about.thirdPartyText') : `${t('settings.about.thirdPartyText')} ${t('settings.about.chromiumSeparate')}`;
   return (
-    <SettingsGroup title={t('settings.about.thirdPartyTitle')}>
+    <SettingsGroup labelKey="settings.about.thirdPartyTitle">
       <SettingsField labelKey="settings.about.packages" hint={hint}>
         <div className="flex flex-wrap justify-end gap-[8px]">
           <button type="button" aria-expanded={open} aria-controls="about-notices" onClick={() => setOpen(!open)} className={BUTTON_CLASS}>

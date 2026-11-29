@@ -79,7 +79,7 @@ function KeybindingsHead({ filter, onFilter, changed, canResetAll, onResetAll }:
         aria-label={t('settings.keybindings.searchAria')}
         className={SEARCH_CLASS}
       />
-      <label className="flex shrink-0 items-center gap-[6px] text-[11.5px] text-mg-body2">
+      <label data-setting-label="settings.keybindings.onlyChanged" className="flex shrink-0 items-center gap-[6px] text-[11.5px] text-mg-body2">
         <input type="checkbox" checked={filter.onlyChanged} onChange={(e) => onFilter({ ...filter, onlyChanged: e.target.checked })} className="accent-mg-fill" />
         {t('settings.keybindings.onlyChanged')}
         <span className="font-mono text-mg-ter">{changed}</span>

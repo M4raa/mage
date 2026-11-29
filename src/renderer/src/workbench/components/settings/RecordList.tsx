@@ -12,7 +12,7 @@ import {
   type RecordGroup,
   type RecordQuery,
 } from './recordListModel';
-import { BUTTON_CLASS, GHOST_BUTTON_CLASS, InlineConfirm, LockNote, Note, PRIMARY_BUTTON_CLASS, SwitchField } from './SettingsKit';
+import { BUTTON_CLASS, GHOST_BUTTON_CLASS, InlineConfirm, LockNote, Note, PRIMARY_BUTTON_CLASS, SwitchField, type PlainKey } from './SettingsKit';
 
 // Lista de registros de Ajustes: la lista a la izquierda y el detalle del abierto a la derecha. Los registros que
 // se editan con Guardar/Cancelar llevan `save`; sin `save`, el detalle no tiene Guardar y sus controles escriben
@@ -89,6 +89,8 @@ export interface RecordListSpec<T, D> {
   readonly undo?: RecordUndo<T>;
   readonly actions?: (item: T) => React.ReactNode;
   readonly addLabel?: string;
+  // La clave de `addLabel` cuando es un texto fijo: con ella la búsqueda de Ajustes encuentra el botón de alta.
+  readonly addLabelKey?: PlainKey;
   readonly createLabel?: string;
   // Un alta con flujo propio (varios pasos, login…): el detalle pinta esto en vez del formulario con Crear/Cancelar, y
   // `close` vuelve a la lista. Va en lugar de `create`.
@@ -225,7 +227,7 @@ function RecordListHead<T, D>({ spec, query, onQuery, adding, onAdd }: HeadProps
         )}
         {spec.head}
         {canAdd && (
-          <button type="button" onClick={onAdd} className={`ml-auto ${adding ? BUTTON_CLASS : PRIMARY_BUTTON_CLASS}`}>
+          <button type="button" onClick={onAdd} data-setting-label={spec.addLabelKey} className={`ml-auto ${adding ? BUTTON_CLASS : PRIMARY_BUTTON_CLASS}`}>
             + {spec.addLabel ?? t('settings.records.add')}
           </button>
         )}

@@ -251,7 +251,7 @@ function InstalledTab({ accounts, accountDir, onAccount, data, action }: TabProp
   const head = (
     <>
       <HeadSelect choice={accountChoice(t, accounts, accountDir, onAccount)} />
-      <button type="button" data-plugins-catalog="true" onClick={() => setCatalog(true)} className={BUTTON_CLASS}>{t('settings.plugins.addFromCatalog')}</button>
+      <button type="button" data-plugins-catalog="true" data-setting-label="settings.plugins.addFromCatalog" onClick={() => setCatalog(true)} className={BUTTON_CLASS}>{t('settings.plugins.addFromCatalog')}</button>
     </>
   );
   const spec = installedListSpec({

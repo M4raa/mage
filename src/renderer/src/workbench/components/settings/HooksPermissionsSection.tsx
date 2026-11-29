@@ -133,6 +133,7 @@ function PermissionTabs({ tab, onTab, counts }: { readonly tab: PermissionsTab; 
           aria-selected={tab === item.id}
           tabIndex={tab === item.id ? 0 : -1}
           data-permissions-tab={item.id}
+          data-setting-label={item.label}
           onClick={() => onTab(item.id)}
           className={`-mb-px border-b-2 px-[10px] py-[5px] text-[11.5px] ${tab === item.id ? 'border-mg-focus font-semibold text-mg-body' : 'border-transparent text-mg-sec hover:text-mg-body'}`}
         >

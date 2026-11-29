@@ -367,6 +367,26 @@ body {
 .mg-blink {
   animation: mg-blink 1s steps(1) infinite;
 }
+/* Ajuste al que salta la búsqueda de Ajustes: el fondo se enciende y se apaga solo (el código quita la clase al
+   cabo de 1,2 s). Con movimiento reducido no hay animación: queda el fondo fijo hasta que se quita. */
+@keyframes mg-setting-found {
+  from {
+    background-color: var(--color-mg-sel);
+  }
+  to {
+    background-color: transparent;
+  }
+}
+.mg-setting-found {
+  border-radius: 7px;
+  animation: mg-setting-found 1.2s ease-out both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .mg-setting-found {
+    animation: none;
+    background-color: var(--color-mg-sel);
+  }
+}
 
 /* Estado vacio de una conversacion: constelacion de chispas de la marca (la misma estrella de cuatro
    puntas del icono) que titilan desfasadas, de mayor a menor. Monocromo (currentColor), autocontenida

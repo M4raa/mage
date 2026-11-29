@@ -94,6 +94,7 @@ export function mcpServerListSpec(deps: ServerListDeps): RecordListSpec<McpTable
     removeLabel: t('settings.mcp.remove'),
     actions: (row) => (row.inventory !== null && !isCommonRow(row) ? <McpForeignActions row={row.inventory} /> : undefined),
     addLabel: t('mcp.serverDialog.addTitle'),
+    addLabelKey: 'mcp.serverDialog.addTitle',
     createLabel: t('mcp.common.add'),
     empty: { title: t('settings.mcp.emptyTitle'), text: t('settings.mcp.emptyText') },
     state: deps.state,

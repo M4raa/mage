@@ -123,6 +123,7 @@ export function providerListSpec(deps: ProviderListDeps): RecordListSpec<Provide
     remove: (entry) => deps.removeProvider(entry.id),
     removeText: (entry) => t('settings.providers.removeConfirm', { name: entry.label }),
     addLabel: t('settings.providers.addProvider'),
+    addLabelKey: 'settings.providers.addProvider',
     createLabel: t('settings.providers.add'),
     templates: PROVIDER_TEMPLATES.map((template) => ({
       id: template.label,
@@ -171,7 +172,7 @@ function RuntimeShellGroup(): React.JSX.Element {
     { value: 'powershell', label: 'PowerShell' },
   ];
   return (
-    <SettingsGroup title={t('settings.providers.shell.label')}>
+    <SettingsGroup labelKey="settings.providers.shell.label">
       <div data-testid="runtime-shell">
         <SettingsField labelKey="settings.providers.shell.field" hint={t('settings.providers.shell.tip')}>
           <SegmentedField value={shell} options={options} onChange={setShell} ariaLabel={t('settings.providers.shell.aria')} />
