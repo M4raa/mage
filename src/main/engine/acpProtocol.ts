@@ -255,6 +255,11 @@ export function permissionOutcome(options: unknown, decision: PermissionDecision
   return outcome;
 }
 
+// Para contestar solo a lo ya permitido en la sesion: su `allow_once`, o null si agy no lo ofrece (entonces se pregunta).
+export function allowOnceOutcome(options: unknown): AcpPermissionOutcome | null {
+  return selectedOption(options, ALLOW_ONCE);
+}
+
 // Para rechazar una peticion que Mage no pudo traducir: su `reject_once`, o null si agy no lo ofrece.
 export function rejectOnceOutcome(options: unknown): AcpPermissionOutcome | null {
   return selectedOption(options, REJECT_ONCE);

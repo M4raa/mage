@@ -19,7 +19,7 @@ multicuenta, análisis de uso/logs y más.
 ## Invariantes (no romper)
 - **Motor:** cada agente de un fabricante CON CLI = el CLI REAL de ese fabricante, uno por proveedor:
   Claude Code en headless stream-json (`claude -p --input-format stream-json --output-format stream-json
-  --verbose --permission-prompt-tool stdio --include-partial-messages ...`), `agy` en stream-json y
+  --verbose --permission-prompt-tool stdio --include-partial-messages ...`), `agy` por ACP (`agy acp`, JSON-RPC) y
   `codex app-server` (JSON-RPC). **NO** usar el Agent SDK: es el mismo CLI o nada. Los modelos SIN CLI
   (los endpoints OpenAI-compatibles que da de alta el usuario: Ollama, LM Studio…) los ejecuta el
   **runtime propio de Mage** (`src/main/runtime/`, P-032): un bucle LLM + herramientas dentro de `main`

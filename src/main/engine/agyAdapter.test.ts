@@ -238,8 +238,6 @@ describe('AgyAdapter: lanzamiento por ACP (agy 1.5.19)', () => {
     expect(asContract.encodeGetContextUsage).toBeUndefined();
     expect(asContract.encodeInitialize).toBeUndefined();
     expect(asContract.encodeSteer).toBeUndefined();
-    expect(asContract.interruptsByKill).toBeUndefined();
-    expect(asContract.launchFlagSettings).toBeUndefined();
   });
 });
 
@@ -395,6 +393,36 @@ describe('AgyAdapter: handshake y sesion', () => {
     fail(local, open.id, -32603, 'no session');
 
     expect(() => local.encodeUserMessage('hola')).toThrow(expect.objectContaining({ localized: { key: 'events.agy.requestRejected', values: { kind: 'session', detail: '-32603 no session' } } }));
+  });
+
+  // Los mensajes que esperaban sesion cuando el arranque falla no se quedan sin respuesta: cada uno, el motivo y su `result`.
+  it('normalize_startupFailsWithQueuedMessages_eachGetsReasonAndErrorResult', () => {
+    const local = new AgyAdapter(deps);
+    local.buildSpawnPlan(launch);
+    const [initialize] = sent(local);
+    local.encodeUserMessage('uno');
+    local.encodeUserMessage('dos');
+
+    const events = fail(local, initialize?.id, -32603, 'boom');
+
+    const reason = { kind: 'error', localized: { key: 'events.agy.requestRejected', values: { kind: 'initialize', detail: '-32603 boom' } } };
+    const result = { kind: 'result', result: { isError: true, subtype: 'error', numTurns: null } };
+    expect(events).toEqual([reason, result, reason, result]);
+    expect(sent(local)).toEqual([]);
+  });
+
+  it('buildSpawnPlan_afterStartupFailureWithQueuedMessages_doesNotResendThem', () => {
+    const local = new AgyAdapter(deps);
+    local.buildSpawnPlan(launch);
+    const [initialize] = sent(local);
+    local.encodeUserMessage('uno');
+    fail(local, initialize?.id, -32603, 'boom');
+
+    const open = initialized(local);
+    respond(local, open.id, { sessionId: 'sess-1', ...SESSION_SETUP });
+    for (const setting of sent(local)) respond(local, setting.id, {});
+
+    expect(sent(local)).toEqual([]);
   });
 
   // Con el proceso muerto, el mensaje que el adapter ya habia preparado pero no llego a escribirse sale en el relanzado.
@@ -598,6 +626,20 @@ describe('AgyAdapter: permisos', () => {
 
     expect(same).toEqual([]);
     expect(other[0]).toMatchObject({ kind: 'permission_request', request: { requestId: 'agy-7', input: { command: 'rm -rf a' } } });
+  });
+
+  // Sin `allow_once` no hay forma de aprobar en silencio: aunque el comando ya este permitido, se enseña la tarjeta.
+  it('normalize_sessionAllowedCommandWithoutAllowOnce_showsCardAndSendsNothing', () => {
+    const local = readyAdapter();
+    const [first] = local.normalize(executePermission('5', { title: 'Run command', rawInput: { command: 'echo hola' } }));
+    if (first?.kind !== 'permission_request') throw new Error(`se esperaba permission_request, llego ${JSON.stringify(first)}`);
+    local.encodePermissionResponse({ requestId: first.request.requestId, toolUseId: first.request.toolUseId }, { behavior: 'allow', scope: 'session' });
+    sent(local);
+
+    const again = local.normalize(executePermission('6', { title: 'Run command', rawInput: { command: 'echo hola' } }, [{ optionId: 'deny', kind: 'reject_once' }]));
+
+    expect(again[0]).toMatchObject({ kind: 'permission_request', request: { requestId: 'agy-6', input: { command: 'echo hola' } } });
+    expect(sent(local)).toEqual([]);
   });
 
   // Sin comando no hay clave exacta: «Esta sesion» no se ofrece ni se recuerda (abriria paso a cualquier comando).

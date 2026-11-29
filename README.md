@@ -178,7 +178,7 @@ no añade nada. El Inspector › Instrucciones de la conversación dice qué est
 │      ProviderAdapter ── un modelo de eventos común      │
 │        ├── claude  → CLI real, stream-json              │
 │        ├── codex   → CLI real, app-server (JSON-RPC)    │
-│        ├── agy     → CLI real, stream-json              │
+│        ├── agy     → CLI real, ACP (`agy acp`, JSON-RPC)│
 │        └── runtime propio → endpoints OpenAI-compatibles│
 └───────────────────────┬─────────────────────────────────┘
                         │  spawn + NDJSON / JSON-RPC por stdio
@@ -188,8 +188,8 @@ no añade nada. El Inspector › Instrucciones de la conversación dice qué est
                   └────────────┘
 ```
 
-Cada agente es un **proceso real del CLI** en headless: `claude` y `agy` hablan `stream-json` y `codex`
-su `app-server` (JSON-RPC), siempre validado con esquemas Zod en la frontera. Los modelos sin CLI
+Cada agente es un **proceso real del CLI** en headless: `claude` habla `stream-json`, `codex` su
+`app-server` y `agy` su `acp` (los dos, JSON-RPC), siempre validado con esquemas Zod en la frontera. Los modelos sin CLI
 corren en el runtime propio de Mage, que habla Chat Completions y emite los mismos eventos. El entorno
 del hijo se limpia de toda variable de credencial antes de lanzarlo.
 
