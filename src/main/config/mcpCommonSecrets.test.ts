@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { localized, type LocalizedText } from '@shared/i18n/localizedText';
+import { localized, localizedFromError, renderForLog, type LocalizedText } from '@shared/i18n/localizedText';
 import type { FileSnapshot } from '../os/atomicFile';
 import type { SaveTextOutcome } from './sharedConfigService';
 import {
@@ -154,6 +154,32 @@ describe('storeCommonValues + orphanedSecretIds', () => {
     expect(storeCommonValues(raw, null, counter())).toEqual({ text: raw, created: [] });
   });
 
+  it('storeCommonValues_fallaLaBovedaYTambienLaVueltaAtras_elErrorConservaLasDosCausas', () => {
+    let calls = 0;
+    const broken: CommonSecretVault = {
+      set: () => {
+        calls += 1;
+        if (calls === 2) throw new Error('fallo-original');
+      },
+      get: () => null,
+      delete: () => {
+        throw new Error('fallo-al-borrar');
+      },
+    };
+    let caught: unknown = null;
+
+    try {
+      storeCommonValues(text({ mcpServers: { a: { command: 'x', env: { A: '1', B: '2' } } } }), broken, counter());
+    } catch (error) {
+      caught = error;
+    }
+
+    const message = renderForLog(localizedFromError(caught));
+    expect(message).toContain('fallo-original');
+    expect(message).toContain('fallo-al-borrar');
+    expect((caught as Error).cause).toMatchObject({ message: 'fallo-original' });
+  });
+
   it('orphanedSecretIds_referenciaQueYaNoEsta_laDevuelve', () => {
     const before = text({ mcpServers: { a: { command: 'x', env: { A: ref('s1'), B: ref('s2') } } } });
     const after = text({ mcpServers: { b: { command: 'x', env: { A: ref('s1') } } } });
@@ -197,6 +223,52 @@ describe('migrateMcpCommonFile', () => {
     expect(service.saveMcpCommonText).not.toHaveBeenCalled();
     expect(log).toHaveBeenCalledTimes(1);
     expect(log).toHaveBeenCalledWith('warn', expect.any(String), { count: 1 });
+  });
+
+  it('migrateMcpCommonFile_ficheroCorrupto_elErrorNoLlevaTrozosDelContenido', () => {
+    const corrupt = '{"mcpServers":{"x":{"env":{"TOKEN":valor_sin_comillas_123}}}}';
+    let caught: unknown = null;
+
+    try {
+      migrateMcpCommonFile({ path: '/p', service: fakeService(corrupt, 'saved'), vault: null, newId: counter(), codexAccountDirs: [], log: vi.fn() });
+    } catch (error) {
+      caught = error;
+    }
+
+    const message = renderForLog(localizedFromError(caught));
+    expect(message).toContain(String(corrupt.length));
+    expect(message).not.toMatch(/valor_sin|TOKEN|mcpServers/);
+  });
+
+  it('migrateMcpCommonFile_borradosPendientesConBoveda_losBorraYQuitaLaLista', () => {
+    const vault = memoryVault({ 'mcp-common:huerfano': 'v', 'mcp-common:usado': 'u' });
+    const service = fakeService(text({ mcpServers: { a: { command: 'x', env: { A: ref('mcp-common:usado') } } }, magePendingSecretDeletes: ['mcp-common:huerfano', 'mcp-common:usado'] }), 'saved');
+
+    migrateMcpCommonFile({ path: '/p', service, vault, newId: counter(), codexAccountDirs: [], log: vi.fn() });
+
+    expect([...vault.map.keys()]).toEqual(['mcp-common:usado']);
+    const [, writtenText] = service.saveMcpCommonText.mock.calls[0] as unknown as [string, string, FileSnapshot];
+    const written = parse(writtenText);
+    expect(written).not.toHaveProperty('magePendingSecretDeletes');
+    expect(written.mcpServers!.a!.env).toEqual({ A: ref('mcp-common:usado') });
+  });
+
+  it('migrateMcpCommonFile_borradosPendientesSinBoveda_dejaLaListaParaOtroArranque', () => {
+    const service = fakeService(text({ mcpServers: {}, magePendingSecretDeletes: ['mcp-common:huerfano'] }), 'saved');
+
+    migrateMcpCommonFile({ path: '/p', service, vault: null, newId: counter(), codexAccountDirs: [], log: vi.fn() });
+
+    expect(service.saveMcpCommonText).not.toHaveBeenCalled();
+  });
+
+  it('migrateMcpCommonFile_borradoPendienteQueFalla_noTocaElFicheroNiCreaSecretos', () => {
+    const vault: CommonSecretVault = { set: vi.fn(), get: () => null, delete: () => { throw new Error('La bóveda no es JSON válido'); } };
+    const service = fakeService(text({ mcpServers: { a: LOCAL }, magePendingSecretDeletes: ['mcp-common:huerfano'] }), 'saved');
+
+    expect(() => migrateMcpCommonFile({ path: '/p', service, vault, newId: counter(), codexAccountDirs: [], log: vi.fn() })).toThrow('La bóveda no es JSON válido');
+
+    expect(service.saveMcpCommonText).not.toHaveBeenCalled();
+    expect(vault.set).not.toHaveBeenCalled();
   });
 
   it('migrateMcpCommonFile_sinFichero_noHaceNada', () => {

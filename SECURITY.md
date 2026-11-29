@@ -11,7 +11,10 @@ las carpetas que autorices. Además toca cosas sensibles por diseño:
   una credencial del entorno no se cuele en el agente.
 - Los valores (variables de entorno y cabeceras) de los **servidores MCP comunes** van cifrados en la bóveda del sistema
   (`<datos de Mage>/secrets.json`); `mcp-common.json` solo guarda una referencia y Ajustes nunca los enseña. Si la
-  bóveda no está disponible (p. ej. Linux sin llavero), se quedan en claro en ese fichero y Ajustes lo avisa.
+  bóveda no está disponible (p. ej. Linux sin llavero), se quedan en claro en ese fichero y Ajustes lo avisa. A agy
+  (que solo lee su propio fichero, en claro) solo se copian si lo confirmas al sincronizar. Ojo al volver a una versión
+  anterior de Mage: no entiende esas referencias y los servidores comunes arrancarían con «[object Object]» como valor;
+  en esa versión, vuelve a escribir sus valores en Ajustes.
 - Los valores de los **servidores MCP** que reparte Mage a Claude (variables de entorno y cabeceras, también las
   claves que guardas en la bóveda) se escriben en el fichero de configuración MCP de cada cuenta,
   `<datos de Mage>/shared-config/generated/claude-<huella>.mcp.json`, que se reescribe en cada arranque: en Linux y

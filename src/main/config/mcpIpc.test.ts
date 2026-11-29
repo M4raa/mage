@@ -23,6 +23,8 @@ interface RegisterOptions {
   // Otros ficheros del FS en memoria (p. ej. una fuente de importación).
   readonly files?: Record<string, string>;
   readonly agyState?: Partial<McpAgySyncState>;
+  // Un borrado de la bóveda que falla (p. ej. `secrets.json` corrupto).
+  readonly failingDelete?: boolean;
   // Un valor que está pero no se descifra (fichero copiado de otro usuario).
   readonly failingGet?: boolean;
 }
@@ -34,6 +36,10 @@ function register(commonText: string | null, options: RegisterOptions = {}): Har
   const handlers = new Map<string, Handler>();
   const files = new Map<string, string>([...(commonText === null ? [] : [[COMMON_PATH, commonText] as const]), ...Object.entries(options.files ?? {})]);
   const vault = new Map(Object.entries(options.vault ?? {}));
+  const deleteSecret = (id: string): void => {
+    if (options.failingDelete === true) throw new Error('La bóveda no es JSON válido');
+    vault.delete(id);
+  };
   const getSecret = (id: string): string | null => {
     if (options.failingGet === true) throw new Error('No se puede descifrar');
     return vault.get(id) ?? null;
@@ -63,7 +69,7 @@ function register(commonText: string | null, options: RegisterOptions = {}): Har
     agyConfigPath: () => '/agy/mcp_config.json',
     agySync: { state: () => ({ ...AGY_STATE, ...options.agyState }) },
     commonSecrets: {
-      vault: { set: (id: string, value: string) => void vault.set(id, value), get: getSecret, delete: (id: string) => void vault.delete(id) },
+      vault: { set: (id: string, value: string) => void vault.set(id, value), get: getSecret, delete: deleteSecret },
       usable: () => options.usable ?? true,
       newId: () => `nuevo${++n}`,
     },
@@ -132,6 +138,35 @@ describe('registerMcpIpc McpCommonMutate', () => {
 
     expect(commonOnDisk(harness).mcpServers!.a!.env).toEqual({ A: { $secret: 'mcp-common:viejo' } });
     expect(harness.vault.get('mcp-common:viejo')).toBe('valor-viejo');
+  });
+
+  it('McpCommonMutate_quitarComunConBovedaNoUsable_dejaSuBorradoPendiente', () => {
+    const harness = register(WITH_REF, { vault: { 'mcp-common:viejo': 'valor-viejo' }, usable: false });
+
+    expect(mutate(harness, { op: 'remove', name: 'a' }).status).toBe('saved');
+
+    expect(commonOnDisk(harness).mcpServers).toEqual({});
+    expect(JSON.parse(harness.files.get(COMMON_PATH)!).magePendingSecretDeletes).toEqual(['mcp-common:viejo']);
+    expect(harness.vault.has('mcp-common:viejo')).toBe(true);
+  });
+
+  it('McpCommonMutate_quitarComunYFallaElBorradoDeLaBoveda_seGuardaYElBorradoQuedaPendiente', () => {
+    const harness = register(WITH_REF, { vault: { 'mcp-common:viejo': 'valor-viejo' }, failingDelete: true });
+
+    const result = mutate(harness, { op: 'remove', name: 'a' });
+
+    expect(result.status).toBe('saved');
+    expect(result.status === 'saved' && result.notes.map((note) => note.key)).toEqual(['mcp.main.commonSecretForgetDeferred']);
+    expect(JSON.parse(harness.files.get(COMMON_PATH)!).magePendingSecretDeletes).toEqual(['mcp-common:viejo']);
+  });
+
+  it('McpCommonMutate_quitarComunConBoveda_loBorraYLaListaDePendientesQuedaParaElArranque', () => {
+    const harness = register(WITH_REF, { vault: { 'mcp-common:viejo': 'valor-viejo' } });
+
+    mutate(harness, { op: 'remove', name: 'a' });
+
+    expect(harness.vault.has('mcp-common:viejo')).toBe(false);
+    expect(JSON.parse(harness.files.get(COMMON_PATH)!).magePendingSecretDeletes).toEqual(['mcp-common:viejo']);
   });
 
   it('McpCommonMutate_bovedaNoDisponible_elValorSeQuedaEnElFichero', () => {

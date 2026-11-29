@@ -72,7 +72,7 @@ describe('applyMcpCommonMutation', () => {
     const thrown = thrownText(() => applyMcpCommonMutation('{"secreto-a"', { op: 'remove', name: 'x' }));
 
     expect(thrown).toMatchObject({ key: 'errors.config.commonJsonInvalid', values: { length: '12' } });
-    expect(esText(thrown)).toBe(`mcp-common.json no es JSON válido (${jsonMessage('{"secreto-a"')}): 12 caracteres`);
+    expect(esText(thrown)).toBe('mcp-common.json no es JSON válido: 12 caracteres');
     try {
       applyMcpCommonMutation('{"secreto-a"', { op: 'remove', name: 'x' });
     } catch (error) {

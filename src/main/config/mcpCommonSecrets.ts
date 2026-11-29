@@ -1,5 +1,5 @@
 import { isMcpSecretRef, mcpScopeKey, mcpSecretRef, type McpSecretRef } from '@shared/mcp';
-import type { LocalizedText } from '@shared/i18n/localizedText';
+import { localizedFromError, localizedWithParts, UserFacingError, type LocalizedText } from '@shared/i18n/localizedText';
 import type { FileSnapshot } from '../os/atomicFile';
 import type { SaveTextOutcome, SharedConfigService } from './sharedConfigService';
 import { DISABLED_SERVERS_KEY, ONLY_IN_SERVERS_KEY, parseCommonRoot } from './mcpInventory';
@@ -166,9 +166,22 @@ function externalize(root: Record<string, unknown>, vault: CommonSecretVault, ne
     });
     return { root: next, created };
   } catch (error) {
-    forgetSecrets(vault, created);
-    throw error;
+    return rollbackAndThrow(vault, created, error);
   }
+}
+
+// Deshace los secretos recien creados y relanza el error original. Si deshacer tambien falla, el error que
+// sube lleva las DOS causas (y la original en `cause`): perder una esconderia por que quedaron secretos sueltos.
+function rollbackAndThrow(vault: CommonSecretVault | null, created: readonly string[], error: unknown): never {
+  try {
+    forgetSecrets(vault, created);
+  } catch (rollbackError) {
+    const parts = { detail: localizedFromError(error), rollback: localizedFromError(rollbackError) };
+    const combined = new UserFacingError(localizedWithParts('errors.config.commonVaultRollbackFailed', {}, parts));
+    combined.cause = error;
+    throw combined;
+  }
+  throw error;
 }
 
 export interface CommonWritePlan {
@@ -205,9 +218,42 @@ export function saveCommonPlan(ctx: CommonSaveContext, plan: CommonWritePlan): S
     if (outcome.status === 'stale') forgetSecrets(ctx.vault, plan.created);
     return outcome;
   } catch (error) {
-    forgetSecrets(ctx.vault, plan.created);
-    throw error;
+    return rollbackAndThrow(ctx.vault, plan.created, error);
   }
+}
+
+// --- Borrados pendientes ----------------------------------------------------------------------------
+
+// Ids de la boveda que dejaron de usarse y que hay que borrar. Se apuntan en el MISMO fichero y en la misma
+// escritura que los deja sin uso: asi el borrado no se pierde si la boveda no se puede usar en ese momento
+// (sin llavero, `secrets.json` ilegible) ni si Mage se cierra entre medias. Se borran al arrancar con boveda.
+export const PENDING_SECRET_DELETES_KEY = 'magePendingSecretDeletes';
+
+// Solo ids de los comunes: aunque alguien escriba otro id en el fichero, nunca se borra la clave de una cuenta.
+function pendingDeletes(root: Record<string, unknown>): readonly string[] {
+  const list = root[PENDING_SECRET_DELETES_KEY];
+  if (!Array.isArray(list)) return [];
+  return list.filter((id): id is string => typeof id === 'string' && id.startsWith(MCP_COMMON_SECRET_PREFIX));
+}
+
+// El texto que se va a escribir con `ids` añadidos a los pendientes (sin repetir).
+export function withPendingDeletes(text: string, ids: readonly string[]): string {
+  if (ids.length === 0) return text;
+  const root = parseCommonRoot(text);
+  return serialize({ ...root, [PENDING_SECRET_DELETES_KEY]: [...new Set([...pendingDeletes(root), ...ids])] });
+}
+
+// Al arrancar con boveda: borra los pendientes que nada referencia. Si falla, lanza ANTES de crear ningun
+// secreto ni tocar el fichero, y el siguiente arranque lo reintenta.
+function forgetPendingDeletes(text: string, vault: CommonSecretVault | null): void {
+  if (vault === null) return;
+  const referenced = commonSecretIds(text);
+  forgetSecrets(vault, pendingDeletes(parseCommonRoot(text)).filter((id) => !referenced.has(id)));
+}
+
+function withoutPendingDeletes(root: Record<string, unknown>): Record<string, unknown> {
+  const { [PENDING_SECRET_DELETES_KEY]: _pending, ...rest } = root;
+  return rest;
 }
 
 // La declaracion de un comun con cada referencia cambiada por su valor, justo al lanzar. Si falta en la
@@ -255,10 +301,11 @@ export interface CommonMigration {
   readonly plainLeft: number;
 }
 
+// Con boveda, la lista de borrados pendientes se quita: `migrateMcpCommonFile` ya los ha borrado.
 export function migrateMcpCommonText(text: string, ctx: CommonMigrationContext): CommonMigration {
   const root = parseCommonRoot(text);
   const fixed = fixCodexTargets(root, new Set(ctx.codexAccountDirs));
-  const { root: next, created } = ctx.vault === null ? { root: fixed, created: [] } : externalize(fixed, ctx.vault, ctx.newId);
+  const { root: next, created } = ctx.vault === null ? { root: fixed, created: [] } : externalize(withoutPendingDeletes(fixed), ctx.vault, ctx.newId);
   const changed = JSON.stringify(next) !== JSON.stringify(root);
   const nextText = changed ? serialize(next) : null;
   return { text: nextText, created, plainLeft: countPlainCommonValues(nextText ?? text) };
@@ -270,12 +317,13 @@ export interface CommonFileMigrationDeps extends CommonMigrationContext {
   readonly log: (level: 'info' | 'warn', message: string, data: Readonly<Record<string, number>>) => void;
 }
 
-// La migracion sobre el fichero: los secretos se guardan ANTES de reescribirlo (`saveCommonPlan`). Si el
-// fichero cambio entre medias o no se puede escribir, se queda como estaba y el siguiente arranque lo
-// vuelve a intentar.
+// La migracion sobre el fichero: primero los borrados pendientes; despues los secretos se guardan ANTES de
+// reescribirlo (`saveCommonPlan`). Si el fichero cambio entre medias o no se puede escribir, se queda como
+// estaba y el siguiente arranque lo vuelve a intentar (borrar otra vez un id que ya no esta no hace nada).
 export function migrateMcpCommonFile(deps: CommonFileMigrationDeps): void {
   const baseline: FileSnapshot = deps.service.readBaseline(deps.path);
   if (baseline === null) return;
+  forgetPendingDeletes(baseline, deps.vault);
   const plan = migrateMcpCommonText(baseline, deps);
   if (plan.plainLeft > 0) deps.log('warn', 'Valores de MCP comunes en claro: la bóveda del sistema no está disponible', { count: plan.plainLeft });
   if (plan.text === null) return;

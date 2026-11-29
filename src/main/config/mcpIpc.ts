@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { IpcChannel } from '@shared/ipc';
-import { localized, type LocalizedText } from '@shared/i18n/localizedText';
+import { localized, wrapError, type LocalizedText } from '@shared/i18n/localizedText';
 import type {
   McpAgySyncPreview,
   McpAgySyncResult,
@@ -29,6 +29,7 @@ import {
   readSecretOrNull,
   saveCommonPlan,
   storeCommonValues,
+  withPendingDeletes,
   withReadableSecretValues,
   type CommonSecretVault,
   type SecretLookup,
@@ -254,8 +255,9 @@ function agyWithoutValuesWarning(baseline: string | null, agy: McpAgySyncState):
 // Escritura de mcp-common.json con compare-and-swap en dos niveles: la huella que tenia el renderer
 // contra lo que hay ahora (alguien lo toco mientras la pantalla estaba abierta) y los bytes leidos
 // contra los de disco en el momento de escribir (`writeGuarded`). Los valores nuevos van a la boveda
-// ANTES de escribir; si no se escribe, se borran. Escrito, se borran los que ya nadie referencia (un
-// comun o una variable quitados, un valor cambiado).
+// ANTES de escribir; si no se escribe, se borran. Los que ya nadie referencia (un comun o una variable
+// quitados, un valor cambiado) se apuntan como borrados pendientes en la MISMA escritura y, escrito, se
+// borran ya si la boveda deja; si no, se quedan apuntados y se borran al arrancar.
 function writeCommon(
   deps: McpIpcDeps,
   expected: string | null,
@@ -269,8 +271,19 @@ function writeCommon(
   const next = build(baseline ?? EMPTY_COMMON_TEXT);
   const vault = deps.commonSecrets.usable() ? deps.commonSecrets.vault : null;
   const plan = storeCommonValues(next.text, vault, deps.commonSecrets.newId);
-  const outcome = saveCommonPlan({ service: deps.service, path, baseline, vault }, plan);
+  const orphans = orphanedSecretIds(baseline, plan.text);
+  const outcome = saveCommonPlan({ service: deps.service, path, baseline, vault }, { ...plan, text: withPendingDeletes(plan.text, orphans) });
   if (outcome.status === 'stale') return outcome;
-  forgetSecrets(vault, orphanedSecretIds(baseline, plan.text));
-  return { status: 'saved', notes: [...next.notes, ...outcome.warnings] };
+  return { status: 'saved', notes: [...next.notes, ...outcome.warnings, ...forgetNow(vault, orphans)] };
+}
+
+// El fichero ya esta escrito (con los ids apuntados): si la boveda falla al borrar, no se deshace nada. Se
+// dice en una nota y el borrado queda para el siguiente arranque.
+function forgetNow(vault: CommonSecretVault | null, ids: readonly string[]): readonly LocalizedText[] {
+  try {
+    forgetSecrets(vault, ids);
+    return [];
+  } catch (error) {
+    return [wrapError('mcp.main.commonSecretForgetDeferred', {}, error)];
+  }
 }

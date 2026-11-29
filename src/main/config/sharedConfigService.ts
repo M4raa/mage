@@ -78,13 +78,14 @@ export interface McpCommonParseResult {
 }
 
 // Interpreta el TEXTO crudo de mcp-common.json. `value === null` significa "inservible" (JSON
-// invalido o sin la forma esperada); en ese caso `warnings` explica por que.
+// invalido o sin la forma esperada); en ese caso `warnings` explica por que. El aviso va al log en cada
+// lanzamiento: lleva el tamaño, nunca el mensaje de `JSON.parse`, que en V8 cita un trozo del fichero.
 export function parseMcpCommonJson(raw: string): McpCommonParseResult {
   let parsed: unknown;
   try {
     parsed = JSON.parse(raw);
-  } catch (error) {
-    return { value: null, warnings: [wrapError('settings.sharedConfig.commonJsonInvalid', {}, error)] };
+  } catch {
+    return { value: null, warnings: [localized('settings.sharedConfig.commonJsonInvalid', { length: String(raw.length) })] };
   }
   if (!isRecord(parsed) || !isRecord(parsed.mcpServers)) {
     return { value: null, warnings: [localized('settings.sharedConfig.commonWrongShape')] };
