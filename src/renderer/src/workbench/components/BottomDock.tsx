@@ -30,6 +30,7 @@ export function BottomDock(): React.JSX.Element | null {
       resizeAriaLabelA={t('menu.dock.resizeBottomLeft')}
       resizeAriaLabelB={t('menu.dock.resizeBottomRight')}
       splitAriaLabel={t('menu.dock.resizeSplitBottom')}
+      className="flex-1"
     />
   );
 }

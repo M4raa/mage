@@ -10104,6 +10104,44 @@ const CHECKS = [
     },
   },
   {
+    // La zona inferior es una fila: con una sola zona abierta ocupa todo el ancho del borde, y con dos se
+    // reparten ese ancho con el divisor de por medio. Mueve Actividad y Contexto abajo y los devuelve.
+    name: 'Paneles: abajo, una zona sola ocupa el ancho y dos se reparten el ancho',
+    async run(page) {
+      const sitioDe = (id) => page.evaluate((panelId) => { const l = window.__mageDev.panelStore.getState().layout; for (const anchor of ['left', 'right', 'bottom']) for (const zone of ['a', 'b']) if (l.stripes[anchor][zone].panelIds.includes(panelId)) return { anchor, zone }; return null; }, id);
+      const sitios = { activity: await sitioDe('activity'), context: await sitioDe('context') };
+      const abajo = async (id, zone) => {
+        await page.evaluate(({ panelId, z }) => { window.__mageDev.panelStore.getState().movePanel(panelId, 'bottom', z); window.__mageDev.panelStore.getState().revealPanelById(panelId); }, { panelId: id, z: zone });
+        // `attached` y no `visible`: una zona de ancho 0 es justo el fallo que se mide, y no debe salir como un timeout.
+        await page.locator(`[data-zone-pane="bottom-${zone}"]`).waitFor({ state: 'attached', timeout: CONFIG.actionTimeoutMs });
+        await page.waitForTimeout(CONFIG.settleMs);
+      };
+      const ancho = (selector) => page.evaluate((s) => document.querySelector(s)?.getBoundingClientRect().width ?? 0, selector);
+      const divisorDe = () => page.evaluate(() => {
+        const a = document.querySelector('[data-zone-pane="bottom-a"]');
+        const b = document.querySelector('[data-zone-pane="bottom-b"]');
+        const dock = document.querySelector('[data-bottom-dock]');
+        if (a === null || b === null || dock === null) return 0;
+        const sep = [...dock.querySelectorAll('[role="separator"]')].find((el) => el.getBoundingClientRect().left >= a.getBoundingClientRect().right - 1 && el.getBoundingClientRect().right <= b.getBoundingClientRect().left + 1);
+        return sep === undefined ? 0 : sep.getBoundingClientRect().width;
+      });
+      try {
+        await abajo('activity', 'a');
+        const anchoA = await ancho('[data-zone-pane="bottom-a"]');
+        const anchoDock = await ancho('[data-bottom-dock]');
+        await abajo('context', 'b');
+        const anchoA2 = await ancho('[data-zone-pane="bottom-a"]');
+        const anchoB2 = await ancho('[data-zone-pane="bottom-b"]');
+        const divisor = await divisorDe();
+        const util = anchoDock - 6;
+        const ok = Math.abs(anchoA - util) <= 2 && Math.abs(anchoA2 + anchoB2 + divisor - util) <= 4;
+        return { ok, detail: JSON.stringify({ anchoA, anchoDock, anchoA2, anchoB2, divisor }) };
+      } finally {
+        for (const [id, sitio] of Object.entries(sitios)) if (sitio !== null) await page.evaluate(({ panelId, s }) => window.__mageDev.panelStore.getState().movePanel(panelId, s.anchor, s.zone), { panelId: id, s: sitio });
+      }
+    },
+  },
+  {
     // Un perfil nuevo enseña solo siete paneles (los cinco de siempre más Tareas y Artifacts); abrir uno de los escondidos lo
     // coloca en su sitio y lo abre. Sin Enter. Deja `usage` escondido como lo encontró.
     name: 'Paneles: un perfil nuevo enseña solo siete paneles y abrir uno escondido lo coloca',

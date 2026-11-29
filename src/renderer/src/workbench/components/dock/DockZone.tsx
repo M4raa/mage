@@ -74,10 +74,11 @@ export interface SplitZonesProps {
   readonly resizeAriaLabelA: string;
   readonly resizeAriaLabelB: string;
   readonly splitAriaLabel: string;
-  // LeftDock/BottomDock son la RAIZ de su borde (su tamaño lo fija el contenido, no deben crecer
-  // contra su propio padre — el rail de la app, no esta stripe). RightDock envuelve esto junto a
-  // ContextFooterConnected en el MISMO flex-col: ahi SI hace falta `flex-1` para que las zonas se
-  // repartan el hueco que dejaria libre el footer. Vacio por defecto (el caso mas comun).
+  // `flex-1` hace crecer las zonas en el eje LIBRE de su contenedor. LeftDock no lo pide: su columna
+  // manda el alto y el ancho lo fija su propio tamaño. BottomDock (envuelto en una fila: su eje libre
+  // es el ancho) y RightDock (envuelve esto junto a ContextFooterConnected en el MISMO flex-col, para
+  // repartirse el hueco que dejaria libre el footer) SI lo piden, cada uno en su eje. Vacio por
+  // defecto.
   readonly className?: string;
 }
 
