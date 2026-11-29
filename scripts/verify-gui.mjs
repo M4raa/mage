@@ -12831,6 +12831,7 @@ const CHECKS = [
     // «Ver todas» y «Ver todos» abren sus pantallas. Siembra la lista de artifacts (sin red) y deja todo como estaba:
     // cierra lo que abre. No pulsa Enter ni lanza ningún CLI.
     name: 'Paneles: Tareas y Artifacts se ven bajo Conversaciones en un perfil nuevo',
+    state: { panel: 'tasks' },
     async run(page, { runDir }) {
       await sembrarArtifacts(page);
       try {
@@ -12890,6 +12891,7 @@ const CHECKS = [
     // carpeta no deja guardar (el selector nativo no se puede pulsar desde CDP) y Escape cierra SOLO el diálogo. Quien abre
     // un diálogo lo cierra (error 5) y se espera a su desmontaje (error 6).
     name: 'R: Tareas programadas: Nueva tarea no deja guardar sin carpeta y Escape solo cierra el diálogo',
+    state: { panel: 'tasks' },
     async run(page) {
       const entrada = page.locator('[data-tasks-panel] [data-tasks-panel-open-all]');
       if (await entrada.count() !== 1) return { ok: false, detail: `botones «Ver todas» del panel de tareas: ${await entrada.count()} (se esperaba 1)` };
@@ -12985,6 +12987,7 @@ const CHECKS = [
     // pulsa Enter y no lanza ningún CLI. El menú ⋯ se cierra con Escape y la pantalla sigue abierta (decisión 13-11: el
     // Escape es del menú mientras esté abierto, `useDialogA11y`). Escribe un SKILL.md en el HOME de PRUEBA: nunca contra el HOME real.
     name: 'Tareas programadas: pantalla, programar, activar, buscar, duplicar, eliminar, Mantener activo y De Claude Desktop',
+    state: { panel: 'tasks' },
     async run(page, { userDataDir, runDir }) {
       const cuenta = await page.evaluate(() => {
         const state = window.__mageDev.store.getState();
