@@ -90,14 +90,11 @@ import type {
   CreateSessionParams,
   AdoptableSession,
   CreateSessionResult,
-  HandoffPromptParams,
   JumpListOpenPayload,
   TitleBarOverlayColors,
-  ImprovePromptParams,
   LoadPanelLayoutParams,
   AdoptLoginParams,
   LoginStartParams,
-  OpenEditorParams,
   OpenTranscriptParams,
   CodexThreadParams,
   CodexLegacyStatus,
@@ -337,7 +334,6 @@ import { FAKE_GH_BIN, runFakeGh } from './gh/ghFakeRunner';
 import { createWorktreeService, nodeWorktreeFs, type WorktreeService } from './git/worktreeService';
 import type { WorktreeCreateParams, WorktreeMergeBaseParams, WorktreeRemoveResult } from '@shared/worktree';
 import { PanelLayoutStore } from './state/panelLayoutStore';
-import { PromptService } from './prompt/promptService';
 import { WidgetWindowController } from './widget/widgetWindow';
 import { registerWidgetIpc } from './widget/widgetIpc';
 import { WidgetPrefsStore } from './widget/widgetPrefsStore';
@@ -459,9 +455,6 @@ let widgetWindow: WidgetWindowController | null = null;
 let widgetSessionTracker: WidgetSessionTracker | null = null;
 let widgetPrefsSingleton: WidgetPrefsStore | null = null;
 
-// Tope de una peticion PUNTUAL al CLI (mejora de prompt / handoff). No es una sesion: si tarda mas
-// que esto, algo va mal y se termina el arbol de procesos.
-const PROMPT_RUN_TIMEOUT_MS = 60_000;
 const killTreeDeps = defaultKillTreeDeps();
 
 // Bus central de logs (dev): unico punto por el que pasan main + motor + renderer, con redaccion
@@ -3221,7 +3214,6 @@ interface IpcDependencies {
   readonly instructionsService: ReturnType<typeof createIpcInstructionsService>;
   readonly effectiveSettingsService: ReturnType<typeof createIpcEffectiveSettingsService>;
   readonly projectFileService: ReturnType<typeof createIpcProjectFileService>;
-  readonly promptService: ReturnType<typeof createIpcPromptService>;
 }
 
 function createIpcDependencies(): IpcDependencies {
@@ -3232,7 +3224,6 @@ function createIpcDependencies(): IpcDependencies {
     instructionsService: createIpcInstructionsService(),
     effectiveSettingsService: createIpcEffectiveSettingsService(),
     projectFileService: createIpcProjectFileService(),
-    promptService: createIpcPromptService(),
   };
 }
 
@@ -3291,42 +3282,10 @@ function createIpcProjectFileService() {
   });
 }
 
-function createIpcPromptService() {
-  return new PromptService({
-    resolveBinary: () => resolveClaudeBinary(),
-    run: (command, args, env, cwd) =>
-      new Promise<string>((resolvePromise, rejectPromise) => {
-        const child = execFile(
-          command,
-          [...args],
-          { env, cwd, maxBuffer: 4 * 1024 * 1024, windowsHide: true },
-          (err, stdout) => {
-            clearTimeout(timer);
-            if (err !== null) rejectPromise(err);
-            else resolvePromise(stdout);
-          },
-        );
-        const timer = setTimeout(() => {
-          const outcome = killProcessTree(child, killTreeDeps);
-          mainLog('warn', 'Timeout de una peticion puntual al CLI; arbol terminado', {
-            timeoutMs: PROMPT_RUN_TIMEOUT_MS,
-            pid: child.pid,
-            outcome,
-          });
-          rejectPromise(new UserFacingError(localized('errors.app.promptTimeout', { ms: String(PROMPT_RUN_TIMEOUT_MS) })));
-        }, PROMPT_RUN_TIMEOUT_MS);
-        // El CLI espera datos por stdin unos segundos antes de seguir ("no stdin data received in 3s"):
-        // no le vamos a mandar nada, asi que se cierra ya y arranca sin esperar.
-        child.stdin?.end();
-      }),
-  });
-}
-
 function registerEngineIpc(deps: IpcDependencies): void {
   registerSessionIpc1();
   registerSessionIpc2();
   registerRuntimeIpc1();
-  registerEditIpc1();
   registerAccountsIpc1();
   registerAccountsIpc2();
   registerAgyAccountIpc();
@@ -3352,8 +3311,8 @@ function registerApplicationIpc(deps: IpcDependencies): void {
   });
   registerProjectIpc1(deps);
   registerSharedIpc1();
-  registerPromptIpc1(deps);
-  registerPromptIpc2(deps);
+  registerPromptIpc1();
+  registerPromptIpc2();
   registerThemeIpc1();
   ipcMain.handle(IpcChannel.KeepAliveStats, (): KeepAliveStats => getRewindState().keepAliveTotals());
   registerMcpRegistrationIpc();
@@ -3470,14 +3429,6 @@ function registerRuntimeIpc1(): void {
     if (window === null || window.isDestroyed()) return;
     window.setTitleBarOverlay({ ...colors, height: TITLE_BAR_HEIGHT_PX });
   });
-}
-
-function registerEditIpc1(): void {
-  ipcMain.handle(IpcChannel.OpenTerminal, (_e, cwd: string) => openWithService.openTerminal(cwd));
-  ipcMain.handle(IpcChannel.EditorsList, () => openWithService.listAvailableEditors());
-  ipcMain.handle(IpcChannel.OpenEditor, (_e, params: OpenEditorParams) =>
-    openWithService.openEditor(params.bin, params.cwd),
-  );
 }
 
 // «Reintentar» y fin de turno: relee del disco el login de una cuenta de Claude por suscripción. Ni CLI ni endpoint:
@@ -4344,8 +4295,7 @@ function getLibraryService(): LibraryService {
   return librarySingleton;
 }
 
-function registerPromptIpc1(deps: IpcDependencies): void {
-  const { promptService } = deps;
+function registerPromptIpc1(): void {
   // MCP y conectores (P-028 puntos 5 y 34).
   registerMcpIpc({
     handle: (channel, listener) => ipcMain.handle(channel, listener as Parameters<typeof ipcMain.handle>[1]),
@@ -4377,9 +4327,6 @@ function registerPromptIpc1(deps: IpcDependencies): void {
   registerCapabilitiesIpcFromMain();
   registerBrowserIpcFromMain();
   wireTaskIpc();
-  ipcMain.handle(IpcChannel.PromptImprove, (_e, params: ImprovePromptParams): Promise<string> =>
-    promptService.improve(params.draft, params.accountDir),
-  );
 }
 
 // Capacidades: skills, plugins y políticas de cada cuenta de Claude, solo lectura. Con el HOME de prueba,
@@ -4463,11 +4410,7 @@ function showBrowserPopout(window: BrowserWindow): void {
   window.showInactive();
 }
 
-function registerPromptIpc2(deps: IpcDependencies): void {
-  const { promptService } = deps;
-  ipcMain.handle(IpcChannel.PromptHandoff, (_e, params: HandoffPromptParams): Promise<string> => {
-    return promptService.handoff(params);
-  });
+function registerPromptIpc2(): void {
   // Notificacion del SO (M2.3): solo si la ventana NO tiene el foco (si el usuario ya esta mirando,
   // seria ruido). Requiere soporte del SO (Notification.isSupported).
   // P-028 40: el foco que cuenta es el de la ventana QUE LA PIDIO, y el clic lleva a su conversacion.

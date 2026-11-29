@@ -5,7 +5,7 @@ import type { GhRunner } from './ghService';
 // 2.102.0 y guarda estado para que una accion se vea en la siguiente lectura: relanzar pone el run en
 // marcha, cancelar lo cancela y el auto-merge se enciende y se apaga. Nunca habla con GitHub.
 //
-// Por rama: `main` no tiene PR (para «Crear PR»), `vg-sin-sesion` sale como si gh no tuviera sesion (4) y
+// Por rama: `main` no tiene PR, `vg-sin-sesion` sale como si gh no tuviera sesion (4) y
 // cualquier otra tiene el PR #7 en borrador, con un check roto, otro en marcha y otro que pasa.
 //
 // Panel de PR (F5.5): con `-R host/owner/repo` hay DOS repos, `acme/demo` y `acme/otro`, cada uno con su PR

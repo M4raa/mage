@@ -31,7 +31,6 @@ import { CloseRunningTabDialog } from './workbench/components/CloseRunningTabDia
 const NewTabDialog = lazy(() => import('./workbench/components/NewTabDialog').then((m) => ({ default: m.NewTabDialog })));
 const AddAccountDialog = lazy(() => import('./workbench/components/AddAccountDialog').then((m) => ({ default: m.AddAccountDialog })));
 const AccountSwitchDialog = lazy(() => import('./workbench/components/AccountSwitchDialog').then((m) => ({ default: m.AccountSwitchDialog })));
-const HandoffModal = lazy(() => import('./workbench/components/HandoffModal').then((m) => ({ default: m.HandoffModal })));
 import { OnboardingWizard } from './workbench/components/OnboardingWizard';
 
 const SettingsView = lazy(() => import('./workbench/components/SettingsView').then((m) => ({ default: m.SettingsView })));
@@ -310,7 +309,6 @@ export function App(): React.JSX.Element {
       <Suspense fallback={null}>
         <NewTabDialog />
         <AddAccountDialog />
-        <HandoffModal />
         <AccountSwitchDialog />
         <SettingsView />
         <AccountsUsageView />

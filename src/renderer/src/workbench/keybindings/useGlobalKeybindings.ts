@@ -28,15 +28,13 @@ function toKeyEventLike(e: KeyboardEvent): KeyEventLike {
   return { code: e.code, ctrlKey: e.ctrlKey, metaKey: e.metaKey, altKey: e.altKey, shiftKey: e.shiftKey };
 }
 
-// Cualquiera de los 4 modales reales abierto: el resolver global se apaga por completo mientras dure
+// Cualquiera de los modales reales abierto: el resolver global se apaga por completo mientras dure
 // (el modal se queda con el teclado; su propio Escape/Tab los gestiona useDialogA11y, ajeno al catalogo).
 function isAnyDialogOpen(state: WorkbenchState): boolean {
-  return state.newTabOpen || state.addAccountOpen || state.handoffOpen || state.settingsOpen || state.accountSwitchPrompt !== null;
+  return state.newTabOpen || state.addAccountOpen || state.settingsOpen || state.accountSwitchPrompt !== null;
 }
 
-// Exportada desde la Fase F: el MENU de aplicacion dispara exactamente las mismas acciones que los
-// atajos. Si el menu tuviera su propio despachador, un dia harian cosas distintas.
-export function runGlobalAction(actionId: string): void {
+function runGlobalAction(actionId: string): void {
   // Generado (I10b): un `case` por panel duplicaria en este switch la misma lista de ids que ya vive
   // en PANEL_REGISTRY/actionCatalog.ts. 'conversations'/'permissions' no pasan por aqui: los resuelve
   // el switch de abajo (app.toggleSidebar/app.toggleInspector), que es su unico id.

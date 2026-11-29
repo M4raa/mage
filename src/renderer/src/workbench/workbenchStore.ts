@@ -201,7 +201,6 @@ export interface WorkbenchState extends PrState, PrActions, PrPanelStoreState, P
   readonly context: ContextInfo;
   newTabOpen: boolean; // dialogo de nueva pestana (selector cuenta/proyecto/modelo) abierto
   addAccountOpen: boolean; // dialogo de alta de cuenta (crear + login) abierto
-  handoffOpen: boolean; // modal de prompt handoff (preview + copiar / nuevo chat) abierto
   settingsOpen: boolean; // pantalla de Configuracion de la app (M2.3) abierta
   accountsUsageOpen: boolean; // pantalla «Cuentas y consumo» (P-038 V11) abierta
   scheduledTasksOpen: boolean; // pantalla «Tareas programadas» abierta
@@ -491,8 +490,6 @@ export interface WorkbenchState extends PrState, PrActions, PrPanelStoreState, P
   closeNewTab: () => void;
   openAddAccount: () => void;
   closeAddAccount: () => void;
-  openHandoff: () => void;
-  closeHandoff: () => void;
   openSettings: (section?: string) => void;
   openAccountsUsage: () => void;
   closeAccountsUsage: () => void;
@@ -677,9 +674,6 @@ export interface WorkbenchState extends PrState, PrActions, PrPanelStoreState, P
   // Retira una carpeta de la lista de confianza. La siguiente sesion que se lance ahi volvera a
   // preguntar (las que ya estan corriendo no se paran: el proceso ya leyo lo que tenia que leer).
   revokeTrustedFolder: (folder: string) => Promise<void>;
-  // Abre una pestana nueva con los MISMOS {cuenta, proyecto, modelo} que la activa y envia `prompt`
-  // como primer mensaje (usado por el handoff: "empezar nuevo chat con este prompt").
-  startChatWithPrompt: (prompt: string) => Promise<void>;
 
   // --- Uso y estado (M1.3) ---
   refreshUsage: (configDir: string) => Promise<void>;
@@ -1620,7 +1614,6 @@ export function createWorkbenchStore(mage: MageClient) {
     context: CONTEXT_PLACEHOLDER,
     newTabOpen: false,
     addAccountOpen: false,
-    handoffOpen: false,
     accountSwitchPrompt: null,
     settingsOpen: false,
     accountsUsageOpen: false,
@@ -1803,7 +1796,6 @@ export function createWorkbenchStore(mage: MageClient) {
       set,
       persistTabs: () => schedulePersist(mage, get),
       persistSettings: () => scheduleSettingsPersist(mage, get),
-      insertPrompt: (tabId, prompt) => insertPromptIntoDraft(get, tabId, prompt),
       sendToTab: (tabId, text) => get().sendMessageToTab(tabId, text),
       archiveTab: (tabId) => get().closeTab(tabId),
     }),
@@ -2755,8 +2747,6 @@ export function createWorkbenchStore(mage: MageClient) {
     closeNewTab: () => set({ newTabOpen: false, newTabAnchorTabId: null }),
     openAddAccount: () => set({ addAccountOpen: true }),
     closeAddAccount: () => set({ addAccountOpen: false }),
-    openHandoff: () => set({ handoffOpen: true }),
-    closeHandoff: () => set({ handoffOpen: false }),
     openSettings: (section) => set({ settingsOpen: true, settingsSection: section ?? null }),
     closeSettings: () => set({ settingsOpen: false }),
     openAccountsUsage: () => set({ accountsUsageOpen: true }),
@@ -2818,17 +2808,6 @@ export function createWorkbenchStore(mage: MageClient) {
       pushWidgetSnapshot: () => pushWidgetSnapshotNow(mage, get()),
       isReleaseNotesDevRun,
     }),
-
-    // Crea una pestana nueva clonando {cuenta, proyecto, modelo} de la activa y envia `prompt`. newTab
-    // fija la nueva pestana como activa, asi sendActiveMessage la usa como destino.
-    startChatWithPrompt: async (prompt) => {
-      const text = prompt.trim();
-      if (text.length === 0) return;
-      const src = get().tabs.find((t) => t.id === get().activeTabId);
-      if (src === undefined) return;
-      await get().newTab({ accountId: src.accountId, cwd: src.cwd, model: src.model, provider: src.provider });
-      await get().sendActiveMessage(text);
-    },
 
     // Elimina una cuenta: cierra sus pestanas (para sus sesiones) y re-descubre. refreshAccounts
     // reajusta la cuenta activa si era la borrada.

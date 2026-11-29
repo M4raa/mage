@@ -202,7 +202,7 @@ export function occupiedCategories(usage: ContextUsage): readonly ContextCategor
     .sort((a, b) => b.tokens - a.tokens);
 }
 
-// Umbrales de aviso (% de la ventana): a partir de warn se sugiere handoff pronto; a partir de high,
+// Umbrales de aviso (% de la ventana): a partir de warn se sugiere compactar pronto; a partir de high,
 // ya. Constantes con nombre (sin magic numbers).
 export const CONTEXT_WARN_PCT = 70;
 export const CONTEXT_HIGH_PCT = 90;
@@ -215,8 +215,8 @@ export interface ContextUsageAdvice {
 }
 
 // Consejo de ocupacion de contexto a partir del tamano vivo (contextTokens del ultimo punto) y la
-// ventana del modelo. PURO: no toca la sesion (el "compactar" real se difiere; aqui solo se avisa y
-// se sugiere un handoff). % acotado a [0,100]; ventana <= 0 -> nivel ok (evita division por 0).
+// ventana del modelo. PURO: no toca la sesion (el "compactar" real lo pide el usuario; aqui solo se
+// avisa). % acotado a [0,100]; ventana <= 0 -> nivel ok (evita division por 0).
 export function contextUsageAdvice(
   contextTokens: number,
   windowTokens: number = DEFAULT_CONTEXT_WINDOW_TOKENS,

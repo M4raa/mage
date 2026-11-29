@@ -2881,16 +2881,6 @@ describe('PR de la pestaña (grupo D)', () => {
     expect(store.getState().pendingByChat['a']).toHaveLength(1);
   });
 
-  it('insertCreatePrPrompt_dejaElPromptSinEnviar', () => {
-    const { store } = prStore();
-    store.setState({ statusByChat: {} });
-
-    store.getState().insertCreatePrPrompt('a');
-
-    expect(store.getState().draftByChat['a']?.text).toContain('gh pr create');
-    expect(store.getState().statusByChat['a']).toBeUndefined();
-  });
-
   it('applyGhPrUpdate_ciTerminadoYAutoFix_avisaYEncolaElEventoUnaVez', async () => {
     // Con el turno en marcha el evento va a main, que lo deja en su cola (F2.2): se envía UNA vez.
     const notify = vi.fn().mockResolvedValue(undefined);

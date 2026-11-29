@@ -154,9 +154,6 @@ export const IpcChannel = {
   OpenExternal: 'openWith:external',
   // Ventana sin marco nativa (Ronda 3, item 9): recolorear los botones de sistema en caliente.
   TitleBarOverlay: 'window:titleBarOverlay',
-  OpenTerminal: 'openWith:terminal',
-  OpenEditor: 'openWith:editor',
-  EditorsList: 'openWith:editorsList',
   AccountsList: 'accounts:list',
   // Renueva el token caducado de una cuenta de Claude con su propio CLI (un `initialize` sin turno, P-038).
   AccountsRefreshLogin: 'accounts:refresh-login',
@@ -258,8 +255,6 @@ export const IpcChannel = {
   WorktreeRestore: 'worktree:restore',
   WorktreeRemove: 'worktree:remove',
   WorktreeMergeBase: 'worktree:mergeBase',
-  PromptImprove: 'prompt:improve',
-  PromptHandoff: 'prompt:handoff',
   NotifyShow: 'notify:show',
   // Widget flotante (M3): activar/desactivar la ventana y activar una pestana desde el widget.
   WidgetSetEnabled: 'widget:setEnabled',
@@ -660,35 +655,6 @@ export interface OpenArtifactParams {
   // Cuenta con la que abrirlo. Omitido -> main mira el indice; si tampoco esta, LANZA y el renderer
   // ofrece el selector "abrir con...".
   readonly accountDir?: string;
-}
-
-// Mejora de prompt (M2.3): reescribe `draft` con un `claude -p` puntual en la cuenta `accountDir`.
-export interface ImprovePromptParams {
-  readonly draft: string;
-  readonly accountDir: string;
-}
-
-// Prompt handoff (M2.3): genera un prompt autocontenido reanudando la sesion `sessionId`.
-export interface HandoffPromptParams {
-  readonly sessionId: string;
-  // Config dir EFECTIVO de la conversación (cuenta o su perfil privado): sin él, una conversación
-  // privada no se encuentra al reanudar.
-  readonly accountDir: string;
-  readonly model: string;
-  // cwd de la conversación: `claude --resume <id>` busca la sesión bajo projects/<cwd-codificado>.
-  readonly cwd: string;
-}
-
-// Editor detectado en el PATH (M2.3, "Abrir en <editor>"): bin = comando, label = nombre visible.
-export interface EditorInfo {
-  readonly bin: string;
-  readonly label: string;
-}
-
-// Apertura de la carpeta `cwd` en el editor `bin` (uno de los devueltos por listEditors).
-export interface OpenEditorParams {
-  readonly bin: string;
-  readonly cwd: string;
 }
 
 // Notificacion del SO (M2.3). main solo la muestra si la ventana NO tiene el foco (evita ruido).
@@ -1121,12 +1087,6 @@ export interface MageApi {
   // Recolorea los botones de sistema de la ventana con los colores del tema activo. No-op donde la
   // plataforma no soporta `titleBarOverlay` (macOS/Linux).
   setTitleBarOverlay(colors: TitleBarOverlayColors): Promise<void>;
-  // Abre una terminal del SO en el directorio dado (M2.3, "Open with").
-  openTerminal(cwd: string): Promise<void>;
-  // Editores detectados en el PATH (M2.3); vacio si no hay ninguno instalado.
-  listEditors(): Promise<readonly EditorInfo[]>;
-  // Abre la carpeta del proyecto en uno de los editores detectados (M2.3).
-  openEditor(params: OpenEditorParams): Promise<void>;
   // Suscripcion a eventos; devuelve funcion para desuscribir.
   onSessionEvent(listener: (payload: SessionEventPayload) => void): () => void;
   // Sesiones del host sin ventana que esta ventana puede adoptar (U17).
@@ -1296,11 +1256,6 @@ export interface MageApi {
   // Configuracion de la app (M2.3): reglas de notificacion, etc. Defaults si nunca se guardo.
   loadSettings(): Promise<AppSettings>;
   saveSettings(settings: AppSettings): Promise<void>;
-  // Mejora un borrador de prompt (M2.3) con un `claude -p` puntual y modelo barato; devuelve el
-  // prompt reescrito. Lanza si el CLI falla o la respuesta viene vacia.
-  improvePrompt(params: ImprovePromptParams): Promise<string>;
-  // Genera un prompt de handoff autocontenido (M2.3) reanudando la sesion; devuelve el prompt.
-  generateHandoff(params: HandoffPromptParams): Promise<string>;
   // Muestra una notificacion del SO (M2.3); main la ignora si la ventana tiene el foco.
   notify(params: NotifyParams): Promise<void>;
 
