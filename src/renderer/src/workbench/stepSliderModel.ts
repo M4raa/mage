@@ -111,7 +111,7 @@ export function permissionModeLabel(mode: string): string {
 // --- Modos leidos del CLI (respuesta 18) ----------------------------------------------------------
 
 // Proveedores con selector de modo: Claude (su `--permission-mode`), Codex (sus perfiles, sin verificar) y
-// los del runtime propio de Mage (P-032: los cinco modos de Mage, sin CLI que sondear) y agy (sus cuatro modos por ACP).
+// los del runtime propio de Mage (los cinco modos de Mage, sin CLI que sondear) y agy (sus cuatro modos por ACP).
 export function hasPermissionModes(providerId: string): boolean {
   return providerId === 'claude' || providerId === 'codex' || providerId === AGY_PROVIDER_ID || runsOnMageRuntime(providerId);
 }
