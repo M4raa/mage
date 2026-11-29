@@ -80,7 +80,7 @@ import { deliveryNotices } from './sendNow';
 import { readOnlyLockMessage, type ConversationLockStatus } from '@shared/conversationLock';
 import { lockRefOf } from './conversationLockSync';
 import { conversationIdOfTab } from './conversationId';
-import { popClosedTab, pushClosedTab, type ClosedTabEntry } from './closedTabsStack';
+import { popClosedTab, pushClosedTab, summaryOfClosedTab, type ClosedTabEntry } from './closedTabsStack';
 import type { Account, AccountSwitchPrompt, Block, ChatStatus, ContextInfo, ImageAttachment, PermissionView, PromptDraft, RateLimitNotice, SessionExtensions, Tab } from './types';
 import type { ConversationSummary } from '@shared/conversations';
 import { planOpenConversation, tabFromConversation } from './conversationList';
@@ -1054,6 +1054,12 @@ function tabOfConversation(state: WorkbenchState, sessionId: string): Tab | unde
   return state.tabs.find((t) => conversationIdOfTab(t, state.sessionIdByChat[t.id]) === sessionId);
 }
 
+// La fila con la que `openConversation` abre una pestaña cerrada: la del historial, o la que sale de la propia pestaña
+// si el historial aún no la lista.
+function historyRowOfClosedTab(state: WorkbenchState, entry: ClosedTabEntry): ConversationSummary {
+  return state.conversationHistory.find((row) => row.sessionId === entry.conversationId) ?? summaryOfClosedTab(entry, Date.now());
+}
+
 // Una fila del historial como pestaña para OTRA ventana: la misma que abriria `openConversation`
 // aqui. Si seguia en segundo plano ya terminada, su sesion se corta antes (dos CLI no pueden escribir
 // la misma transcripcion); trabajando todavia, no se mueve.
@@ -1992,8 +1998,16 @@ export function createWorkbenchStore(mage: MageClient) {
       const popped = popClosedTab(get().closedTabs);
       if (popped === null) return;
       set({ closedTabs: popped.rest });
-      const open = tabOfConversation(get(), popped.entry.conversationId);
-      if (open === undefined) get().adoptTab(popped.entry.persisted);
+      const { entry } = popped;
+      const open = tabOfConversation(get(), entry.conversationId);
+      // Cerrada trabajando: su sesión sigue viva en segundo plano y `adoptTab` pondría un segundo proceso sobre la misma
+      // transcripción. Se abre por el camino de la lista de conversaciones, que se engancha a la viva o la reanuda (y
+      // ya enfoca el prompt).
+      if (open === undefined && backgroundOfConversation(get().backgroundSessions, entry.conversationId) !== undefined) {
+        void get().openConversation(historyRowOfClosedTab(get(), entry));
+        return;
+      }
+      if (open === undefined) get().adoptTab(entry.persisted);
       else get().setActiveTab(open.id);
       get().focusPrompt();
     },
