@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import { isArrowNavKey, nextIndexForArrow } from '../a11y/keyboardNav';
-import { POPOVER_VARIANTS } from '../motionPresets';
+import { menuVariantsFor } from '../motionPresets';
 
 export interface DropdownOption {
   readonly value: string;
@@ -104,10 +104,13 @@ export function Dropdown({
     items[nextIndex]?.focus();
   };
 
-  const { left, top } = dropdownMenuPosition(triggerRef.current?.getBoundingClientRect(), options.length, {
+  const triggerRect = triggerRef.current?.getBoundingClientRect();
+  const { left, top } = dropdownMenuPosition(triggerRect, options.length, {
     width: window.innerWidth,
     height: window.innerHeight,
   });
+  // Volcado sobre el disparador (pegado al fondo): crece hacia arriba desde su borde inferior.
+  const direction = triggerRect !== undefined && top < triggerRect.top ? 'up' : 'down';
 
   return (
     <>
@@ -142,7 +145,7 @@ export function Dropdown({
             <>
               <div className="fixed inset-0 z-[9998]" onClick={close} />
               <motion.div
-                variants={POPOVER_VARIANTS}
+                variants={menuVariantsFor(direction)}
                 initial="initial"
                 animate="animate"
                 exit="exit"

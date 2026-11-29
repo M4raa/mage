@@ -1,7 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
-import { POPOVER_VARIANTS } from '../motionPresets';
+import { menuVariantsFor } from '../motionPresets';
 import { useLocalPopover } from '../localPopovers';
 import { isArrowNavKey, nextIndexForArrow } from '../a11y/keyboardNav';
 import { menuLabelOf, splitModelsByFamily } from '../modelMenu';
@@ -192,7 +192,7 @@ function ModelMenuPopover({ models, value, onModel, effort, ariaLabel, tip, chip
           {open && (
           <>
             <div className="fixed inset-0 z-[9998]" onClick={closeAll} />
-            <motion.div variants={POPOVER_VARIANTS} initial="initial" animate="animate" exit="exit" ref={menuRef} role="menu" aria-label={ariaLabel} onKeyDown={(e) => onKeyDown(e, false)} style={menuStyle} className={PANEL_CLASS}>
+            <motion.div variants={menuVariantsFor('up')} initial="initial" animate="animate" exit="exit" ref={menuRef} role="menu" aria-label={ariaLabel} onKeyDown={(e) => onKeyDown(e, false)} style={menuStyle} className={PANEL_CLASS}>
               {main.map((model) => (
                 <ModelRow key={model.id} model={model} checked={model.id === value} onPick={pickModel} onHover={() => setSub(null)} />
               ))}
@@ -211,7 +211,7 @@ function ModelMenuPopover({ models, value, onModel, effort, ariaLabel, tip, chip
             </motion.div>
             <AnimatePresence>
             {sub !== null && (
-              <motion.div variants={POPOVER_VARIANTS} initial="initial" animate="animate" exit="exit" ref={subRef} role="menu" aria-label={t(sub === 'effort' ? 'prompt.modelMenu.effort' : 'prompt.modelMenu.more')} data-model-submenu={sub} onKeyDown={(e) => onKeyDown(e, true)} style={submenuStyle} className={PANEL_CLASS}>
+              <motion.div variants={menuVariantsFor('up')} initial="initial" animate="animate" exit="exit" ref={subRef} role="menu" aria-label={t(sub === 'effort' ? 'prompt.modelMenu.effort' : 'prompt.modelMenu.more')} data-model-submenu={sub} onKeyDown={(e) => onKeyDown(e, true)} style={submenuStyle} className={PANEL_CLASS}>
                 {sub === 'effort' && effort !== null && (
                   <>
                     <div className="p-[8px_11px] text-[11px] text-mg-muted">{effort.note}</div>

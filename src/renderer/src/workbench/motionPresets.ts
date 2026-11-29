@@ -30,13 +30,38 @@ export const MODAL_PANEL_VARIANTS: Variants = {
   exit: { opacity: 0, scale: 0.97, y: 4, transition: exit(MOTION_S.slow) },
 };
 
-// Popovers/menus contextuales (Dropdown, ConversationContextMenu, PanelMoveMenu, AddPanelMenu): mas
-// pequenos y rapidos que un modal, sin velo opaco.
-export const POPOVER_VARIANTS: Variants = {
-  initial: { opacity: 0, scale: 0.97, y: -4 },
-  animate: { opacity: 1, scale: 1, y: 0, transition: enter(MOTION_S.base) },
-  exit: { opacity: 0, scale: 0.98, y: -2, transition: exit(MOTION_S.base) },
-};
+// Menus y popovers que se despliegan desde un origen (clic derecho, boton): CRECEN desde el borde por el
+// que nacen, en vertical, con una opacidad mas corta que el movimiento. `down` = se abre hacia abajo
+// (su borde superior es el origen), `up` = hacia arriba (el origen es su borde inferior). Quien abre el
+// menu da la direccion segun su colocacion real. Con movimiento reducido `MotionConfig
+// reducedMotion="user"` quita la escala y deja solo el fundido.
+export type MenuDirection = 'down' | 'up';
+export const MENU_GROW_FROM_SCALE = 0.92;
+const MENU_ORIGIN: Record<MenuDirection, string> = { down: 'top', up: 'bottom' };
+
+function menuVariantsOf(direction: MenuDirection): Variants {
+  const transformOrigin = MENU_ORIGIN[direction];
+  const hidden = { opacity: 0, scaleY: MENU_GROW_FROM_SCALE, transformOrigin };
+  return {
+    initial: hidden,
+    animate: { opacity: 1, scaleY: 1, transformOrigin, transition: { ...enter(MOTION_S.base), opacity: enter(MOTION_S.fast) } },
+    exit: { ...hidden, transition: { ...exit(MOTION_S.base), opacity: exit(MOTION_S.fast) } },
+  };
+}
+
+// Una variante por direccion, creada una sola vez: un objeto nuevo en cada render haria que motion lo
+// tratase como un cambio de variantes.
+const MENU_VARIANTS: Record<MenuDirection, Variants> = { down: menuVariantsOf('down'), up: menuVariantsOf('up') };
+
+export function menuVariantsFor(direction: MenuDirection): Variants {
+  return MENU_VARIANTS[direction];
+}
+
+// Direccion de un menu colocado junto a un punto: si el clamp contra la ventana lo subio por encima de donde
+// se pidio (no cabia debajo), crece hacia arriba desde ese punto; si no, hacia abajo.
+export function menuDirectionFor(requestedTop: number, placedTop: number): MenuDirection {
+  return placedTop < requestedTop ? 'up' : 'down';
+}
 
 // Indicador compartido de pestaña activa (TabBar, layoutId + FLIP): mismo registro 120-200ms.
 export const TAB_INDICATOR_TRANSITION: Transition = enter(MOTION_S.slow);

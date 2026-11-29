@@ -9452,6 +9452,41 @@ const CHECKS = [
     },
   },
   {
+    name: 'Menús: crecen desde su origen (modelo hacia arriba, pestaña hacia abajo) y acaban a escala 1',
+    async run(page) {
+      await openTemporaryConversation(page);
+      // Origen vertical del menú (calculado, en px) respecto a su alto, y su estado terminal (sin escala, opaco).
+      const medir = (selector) => page.evaluate((css) => {
+        const menu = document.querySelector(css);
+        if (menu === null) return null;
+        const estilo = getComputedStyle(menu);
+        return { origenY: Number.parseFloat(estilo.transformOrigin.split(' ')[1] ?? ''), alto: menu.offsetHeight, quieto: estilo.transform === 'none' || estilo.transform === 'matrix(1, 0, 0, 1, 0, 0)', opacidad: estilo.opacity };
+      }, selector);
+      const terminal = async (selector) => {
+        await page.waitForFunction((css) => {
+          const estilo = getComputedStyle(document.querySelector(css));
+          return estilo.opacity === '1' && (estilo.transform === 'none' || estilo.transform === 'matrix(1, 0, 0, 1, 0, 0)');
+        }, selector, { timeout: CONFIG.actionTimeoutMs });
+        return medir(selector);
+      };
+      const MODEL_MENU = '[role="menu"][aria-label]:has([role="menuitemradio"])';
+      await page.locator('[data-model-menu]').first().click();
+      await page.locator(MODEL_MENU).first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+      const modelo = await terminal(MODEL_MENU);
+      await page.keyboard.press('Escape');
+      await page.locator(MODEL_MENU).first().waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+      const pestana = page.locator(`[role="tablist"][aria-label^="${cssAttr(ui('tabs.bar.listLabel'))}"] [role="tab"][aria-selected="true"]`);
+      await pestana.click({ button: 'right' });
+      await page.locator(TAB_MENU).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+      const tabMenu = await terminal(TAB_MENU);
+      await page.keyboard.press('Escape');
+      await page.locator(TAB_MENU).waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+      const ok = modelo !== null && tabMenu !== null && modelo.quieto && tabMenu.quieto
+        && Math.abs(modelo.origenY - modelo.alto) <= 1 && Math.abs(tabMenu.origenY) <= 1;
+      return { ok, detail: JSON.stringify({ modelo, tabMenu }) };
+    },
+  },
+  {
     name: 'P-038 V4: la ✕ de una pestaña inactiva sale al pasar el ratón; la de la activa, siempre',
     async run(page) {
       await openTemporaryConversation(page);
