@@ -5523,7 +5523,8 @@ const CHECKS = [
         fallidas: document.querySelectorAll('[data-block="tool-failed"]').length,
         estado: document.querySelector('[data-turn-status]')?.textContent?.trim() ?? null,
       }));
-      await page.locator('[data-turn-status]').first().click();
+      // La línea de «trabajando» ya no abre Actividad (despliega el pensamiento): para eso está su botón de icono.
+      await page.locator('[data-turn-activity]').first().click();
       await page.locator('[data-panel="activity"]').first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
       const panel = await page.evaluate(() => ({
         filas: document.querySelectorAll('[data-panel="activity"] [data-activity-row]').length,
@@ -5555,6 +5556,60 @@ const CHECKS = [
         panel.filasVivas[0].includes('Read') &&
         detalle.includes('salida de v34-t1');
       return { ok, detail: `chat=${JSON.stringify(chat)} panel=${JSON.stringify(panel)} detalle=${JSON.stringify(detalle.slice(0, 80))}` };
+    },
+  },
+  {
+    // El pensamiento en el hilo: la línea de «trabajando» lo despliega mientras el turno vive (y Actividad pasa a su botón de icono);
+    // al acabar el turno se pliega en «Pensó N s», donde estaba, y un clic lo despliega. Todo SEMBRADO en una pestaña propia: sin Enter ni turno.
+    name: 'Chat: el pensamiento se despliega desde la línea de trabajando y queda plegado al acabar el turno',
+    async run(page) {
+      const previo = await captureTurnState(page);
+      const actividadAbierta = await page.evaluate(() => window.__mageDev.panelStore.getState().isPanelOpen('activity'));
+      try {
+        await openTemporaryConversation(page);
+        const tabId = await seedThinkingTurn(page, true);
+        const estado = page.locator('[data-turn-status]');
+        await estado.first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const plegadoVivo = { expandido: await estado.first().getAttribute('aria-expanded'), cuerpos: await page.locator('[data-thinking-body]').count() };
+        await estado.first().click();
+        const vivo = await measureThinkingBody(page, '[data-thinking-body="live"]');
+        await page.screenshot({ path: path.join(CONFIG.outDir, 'pensamiento-desplegado.png') });
+        const vivoExpandido = await estado.first().getAttribute('aria-expanded');
+        const botonActividad = page.getByRole('button', { name: ui('chat.thinking.openActivity'), exact: true });
+        if ((await botonActividad.count()) !== 1) throw new Error('Se esperaba exactamente un botón «Abrir Actividad» junto a la línea de trabajando');
+        await botonActividad.click();
+        await page.locator('[data-panel="activity"]').first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const filasActividad = await page.locator('[data-panel="activity"] [data-activity-row]').count();
+        await finishThinkingTurn(page, tabId);
+        await page.locator('[data-thinking-body="live"]').waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+        await page.locator('[data-turn-status]').waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+        const linea = page.locator('[data-thought-line] [data-thought-toggle]');
+        await linea.first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const plegada = await page.evaluate(() => {
+          const toggle = document.querySelector('[data-thought-line] [data-thought-toggle]');
+          const respuesta = document.querySelector('[data-block="agent"]');
+          return {
+            texto: toggle?.textContent?.trim() ?? null,
+            expandido: toggle?.getAttribute('aria-expanded') ?? null,
+            cuerpos: document.querySelectorAll('[data-thinking-body]').length,
+            antesDeLaRespuesta: toggle !== null && respuesta !== null && Boolean(toggle.compareDocumentPosition(respuesta) & Node.DOCUMENT_POSITION_FOLLOWING),
+          };
+        });
+        await page.screenshot({ path: path.join(CONFIG.outDir, 'pensamiento-plegado-al-acabar.png') });
+        await linea.first().click();
+        const abierta = await measureThinkingBody(page, '[data-thought-line] [data-thinking-body]');
+        const abiertaExpandido = await linea.first().getAttribute('aria-expanded');
+        const ok =
+          plegadoVivo.expandido === 'false' && plegadoVivo.cuerpos === 0 &&
+          vivoExpandido === 'true' && vivo.bloques.length === 2 && vivo.cursiva && vivo.alturaFinal &&
+          filasActividad >= 2 &&
+          plegada.texto === ui('chat.thinking.thought', { elapsed: '5 s' }) && plegada.expandido === 'false' && plegada.cuerpos === 0 && plegada.antesDeLaRespuesta &&
+          abiertaExpandido === 'true' && abierta.bloques.length === 2 && abierta.alturaFinal;
+        return { ok, detail: `vivo=${JSON.stringify({ plegadoVivo, vivoExpandido, ...vivo })} actividad=${filasActividad} plegada=${JSON.stringify(plegada)} abierta=${JSON.stringify({ abiertaExpandido, ...abierta })}` };
+      } finally {
+        if (!actividadAbierta) await page.evaluate(() => window.__mageDev.panelStore.getState().hidePanel('activity'));
+        await restoreTurnState(page, previo);
+      }
     },
   },
   {
@@ -5606,7 +5661,7 @@ const CHECKS = [
           { kind: 'tool_use', tool: { toolUseId: 'v14-t1', toolName: 'Bash', input: { command: 'ls' } } },
           { kind: 'tool_result', result: { toolUseId: 'v14-t1', isError: false, output: 'salida v14', durationMs: 3 } },
         ]);
-        await page.locator('[data-turn-status]').first().click();
+        await page.locator('[data-turn-activity]').first().click();
         await page.locator('[data-panel="activity"]').first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
         await page.evaluate(() => {
           const st = window.__mageDev.store.getState();
@@ -16157,6 +16212,50 @@ async function hydrateBlocks(page, blocks) {
   }, blocks);
   await page.waitForTimeout(CONFIG.settleMs);
   return count;
+}
+
+// Un turno de mentira con DOS bloques de pensamiento en la pestaña ACTIVA (sin Enter, sin sesión): `live` lo deja en curso.
+async function seedThinkingTurn(page, live) {
+  return page.evaluate((streaming) => {
+    const dev = window.__mageDev;
+    const tabId = dev.store.getState().activeTabId;
+    const thinking = (id, text) => ({ kind: 'thinking', id, runs: [{ code: false, text }], streaming: false, elapsedMs: null });
+    const blocks = [
+      { kind: 'user', id: 'vt-user', text: 'piensa antes de contestar', time: '12:00', attachments: [], nativeId: null },
+      thinking('vt-th1', 'Primero reviso el fallo.'),
+      thinking('vt-th2', 'Después decido el arreglo.'),
+      { kind: 'agent', id: 'vt-agent', runs: [{ code: false, text: 'Hecho.' }], streaming: false },
+    ];
+    dev.store.setState((s) => ({
+      blocksByChat: { ...s.blocksByChat, [tabId]: blocks },
+      statusByChat: { ...s.statusByChat, [tabId]: streaming ? 'streaming' : 'idle' },
+    }));
+    return tabId;
+  }, live);
+}
+
+// Marca el turno sembrado como terminado: estado en reposo y la duración de cada bloque (2 s y 3 s, «Pensó 5 s»).
+function finishThinkingTurn(page, tabId) {
+  return page.evaluate((id) => {
+    window.__mageDev.store.setState((s) => ({
+      blocksByChat: { ...s.blocksByChat, [id]: (s.blocksByChat[id] ?? []).map((b) => (b.kind === 'thinking' ? { ...b, elapsedMs: b.id === 'vt-th1' ? 2000 : 3000 } : b)) },
+      statusByChat: { ...s.statusByChat, [id]: 'idle' },
+    }));
+  }, tabId);
+}
+
+// Espera al estado TERMINAL del despliegue (altura 'auto' y opacidad 1, no un tiempo fijo: la altura se anima por JS y no sale en
+// getAnimations) y mide lo que enseña: los textos, si van en cursiva.
+async function measureThinkingBody(page, selector) {
+  await page.waitForFunction((sel) => {
+    const box = document.querySelector(sel)?.parentElement;
+    return box !== undefined && box !== null && box.style.height === 'auto' && box.style.opacity === '1';
+  }, selector, { timeout: CONFIG.actionTimeoutMs });
+  return page.evaluate((sel) => {
+    const body = document.querySelector(sel);
+    const bloques = [...(body?.querySelectorAll('[data-thinking-block]') ?? [])].map((n) => n.textContent?.trim() ?? '');
+    return { bloques, cursiva: body !== null && getComputedStyle(body).fontStyle === 'italic', alturaFinal: body !== null && body.getBoundingClientRect().height > 0 };
+  }, selector);
 }
 
 // Caja de tool sintetica, con la forma del modelo de la Fase D.

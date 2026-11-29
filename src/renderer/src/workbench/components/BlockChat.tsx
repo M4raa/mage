@@ -1,7 +1,7 @@
 import { createContext, forwardRef, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Virtuoso, type Components, type ScrollerProps, type VirtuosoHandle } from 'react-virtuoso';
 import { createPortal } from 'react-dom';
-import { AnimatePresence } from 'motion/react';
+import { AnimatePresence, motion } from 'motion/react';
 import { CopyButton } from './CopyButton';
 import { firstImageOf } from '../clipboardContent';
 import { withImagePaths } from '@shared/imageRefs';
@@ -35,12 +35,12 @@ import { fileCardFrom } from '../fileCardView';
 import { FileCard } from './FileCard';
 import { SentAttachmentCards } from './SentAttachmentCards';
 import { splitSentAttachments } from '../sentAttachments';
-import { chatRows, currentTurnSummary, stickResetKey, type ChatRow } from '../chatVisibility';
-import { usePaneTabId, usePaneTranscriptStore } from '../paneContext';
+import { chatRows, currentTurnSummary, runsText, stickResetKey, type ChatRow } from '../chatVisibility';
+import { currentThinkingTurn, liveThinkingKey, thinkingElapsedMs, type ThinkingBlock } from '../threadThinking';import { usePaneTabId, usePaneTranscriptStore } from '../paneContext';
 import type { Block, ImageAttachment } from '../types';
 import { classifySystemWrapper } from '@shared/systemWrappers';
 import { AT_BOTTOM_PX, INITIAL_ANCHOR, appendedTailKeys, nextListAnchor, resetAway, settleAtBottom, watchChatBottom, type AwayState, type FrameApi, type ListAnchor } from '../chatListAnchor';
-import { MOTION_S } from '../motionPresets';
+import { DISCLOSURE_VARIANTS, MOTION_S } from '../motionPresets';
 import { RecentProjects } from './RecentProjects';
 import { reportActionError } from '../notificationStore';
 import { conversationIdOfTab } from '../conversationId';
@@ -75,10 +75,11 @@ export function BlockChat(): React.JSX.Element {
   // subagentes y permisos resueltos van al panel de Actividad; aqui queda, como mucho, una linea que
   // lleva a el (una herramienta que fallo, los subagentes lanzados). Una pasada O(n).
   const status = useWorkbenchStore((s) => s.statusByChat[activeTabId] ?? 'idle');
-  const rows = useMemo(() => chatRows(blocks), [blocks]);
   // La linea de estado se ve TODO el turno (antes solo sin texto en curso): con las herramientas fuera
   // del hilo, es lo unico que dice que el agente sigue trabajando.
   const turnLive = status === 'streaming' || status === 'needs_permission';
+  const rows = useMemo(() => chatRows(blocks, turnLive), [blocks, turnLive]);
+  const liveThinking = useMemo(() => currentThinkingTurn(allBlocks), [allBlocks]);
   const turnSummary = useMemo(() => currentTurnSummary(allBlocks), [allBlocks]);
   // Tool en curso: el indicador dice QUE esta haciendo ("Ejecutando Write…") en vez de un generico.
   const runningTool = useMemo(() => pendingToolName(allBlocks), [allBlocks]);
@@ -95,8 +96,8 @@ export function BlockChat(): React.JSX.Element {
   const lastRow = rows[rows.length - 1];
   const lastRowKey = lastRow === undefined ? null : rowKey(lastRow);
   const footerContext = useMemo<ChatListContext>(
-    () => ({ accent, lastRowKey, enteringKeys, turnLive, runningTool, capability, steps: turnSummary.steps, errors: turnSummary.errors }),
-    [accent, lastRowKey, enteringKeys, turnLive, runningTool, capability, turnSummary.steps, turnSummary.errors],
+    () => ({ accent, lastRowKey, enteringKeys, turnLive, runningTool, capability, steps: turnSummary.steps, errors: turnSummary.errors, liveThinking }),
+    [accent, lastRowKey, enteringKeys, turnLive, runningTool, capability, turnSummary.steps, turnSummary.errors, liveThinking],
   );
 
   if (blocks.length === 0 && !turnLive) {
@@ -178,6 +179,8 @@ interface ChatListContext {
   readonly capability: TurnCapability | null;
   readonly steps: number;
   readonly errors: number;
+  // El pensamiento del turno en curso, que la línea de «trabajando» despliega justo encima de ella.
+  readonly liveThinking: ReturnType<typeof currentThinkingTurn>;
 }
 
 // `data-last-row` es el ancla del harness para saber que la ultima fila ya esta pintada; `data-row-key`, para
@@ -207,7 +210,9 @@ const CHAT_LIST_COMPONENTS: Components<ChatRow, ChatListContext> = {
 function ChatFooter({ context }: { readonly context: ChatListContext }): React.JSX.Element {
   return (
     <div data-chat-footer="true" className="px-[22px] pb-[16px]">
-      {context.turnLive && <ThinkingIndicator accent={context.accent} tool={context.runningTool} capability={context.capability} steps={context.steps} errors={context.errors} />}
+      {context.turnLive && (
+        <ThinkingIndicator accent={context.accent} tool={context.runningTool} capability={context.capability} steps={context.steps} errors={context.errors} thinking={context.liveThinking} />
+      )}
     </div>
   );
 }
@@ -656,15 +661,20 @@ function ThinkingIndicator({
   capability,
   steps,
   errors,
+  thinking,
 }: {
   readonly accent: string;
   readonly tool: string | null;
   readonly capability: TurnCapability | null;
   readonly steps: number;
   readonly errors: number;
+  readonly thinking: ReturnType<typeof currentThinkingTurn>;
 }): React.JSX.Element {
   const paneTabId = usePaneTabId();
   const openActivity = useWorkbenchStore((s) => s.openActivity);
+  const { isExpanded, setExpanded } = useExpandedRows();
+  const thinkingKey = liveThinkingKey(thinking.turnIndex);
+  const open = isExpanded(thinkingKey);
   const turnStart = useWorkbenchStore((s) => s.turnStartByChat[paneTabId]);
   const lastActivity = useWorkbenchStore((s) => s.lastActivityByChat[paneTabId]);
   const t = useT();
@@ -676,14 +686,54 @@ function ThinkingIndicator({
   const status = computeThinkingStatus(now - (turnStart ?? now), now - (lastActivity ?? now), turnStart ?? 0);
   // Con una tool en curso se dice QUE esta haciendo; si no, el verbo del turno (uno fijo, como el CLI).
   const label = tool === null ? status.label : t('chat.thinking.runningTool', { tool });
-  // Es un BOTON (P-026 3.4): lleva al panel de Actividad, donde esta cada paso de este turno.
+  // Es un CONMUTADOR: despliega encima de la línea el pensamiento del turno. Actividad, donde está cada paso, queda en el botón de icono.
   return (
-    <button
-      onClick={() => openActivity(paneTabId, null)}
-      data-turn-status="true"
-      aria-label={t('chat.thinking.aria', { label, steps, errors })}
-      className="flex w-fit items-center gap-[9px] rounded-[7px] px-[4px] py-[2px] text-left text-[12px] text-mg-ter hover:bg-mg-hover hover:text-mg-body2"
-    >
+    <div data-turn-thinking="true">
+      <ThinkingBody id="live" blocks={thinking.blocks} open={open} />
+      <div className="flex w-fit items-center gap-[2px]">
+        <button
+          onClick={() => setExpanded(thinkingKey, !open)}
+          data-turn-status="true"
+          aria-expanded={open}
+          aria-label={t('chat.thinking.aria', { label, steps, errors })}
+          className="flex w-fit items-center gap-[9px] rounded-[7px] px-[4px] py-[2px] text-left text-[12px] text-mg-ter hover:bg-mg-hover hover:text-mg-body2"
+        >
+          <TurnStatusSummary accent={accent} label={label} steps={steps} errors={errors} capability={capability} status={status} />
+          <span aria-hidden="true" className="text-mg-muted"><RotatingChevron open={open} size={10} /></span>
+        </button>
+        <button
+          onClick={() => openActivity(paneTabId, null)}
+          data-turn-activity="true"
+          aria-label={t('chat.thinking.openActivity')}
+          data-tip={t('chat.thinking.openActivity')}
+          className="flex items-center rounded-[5px] p-[4px] text-mg-muted hover:bg-mg-hover hover:text-mg-body2"
+        >
+          <Icon name="external" size={12} />
+        </button>
+      </div>
+    </div>
+  );
+}
+
+// Lo que dice la línea de «trabajando»: verbo, pasos, tiempo del turno, skill o MCP en uso, errores y aviso de silencio.
+function TurnStatusSummary({
+  accent,
+  label,
+  steps,
+  errors,
+  capability,
+  status,
+}: {
+  readonly accent: string;
+  readonly label: string;
+  readonly steps: number;
+  readonly errors: number;
+  readonly capability: TurnCapability | null;
+  readonly status: ReturnType<typeof computeThinkingStatus>;
+}): React.JSX.Element {
+  const t = useT();
+  return (
+    <>
       <span className="h-[7px] w-[7px] flex-none rounded-full mg-pulse" style={{ background: accent }} />
       <span>{label}…</span>
       <span className="text-[10.5px] text-mg-muted">· {t('chat.thinking.steps', { count: steps })}</span>
@@ -692,11 +742,49 @@ function ThinkingIndicator({
       </span>
       {capability !== null && <TurnCapabilityChip capability={capability} />}
       {errors > 0 && <span className="text-[10.5px] font-semibold text-mg-danger">· {t('chat.thinking.errors', { count: errors })}</span>}
-      {status.stalled && (
-        <span className="text-[10.5px] text-mg-warn-text">· {t('chat.thinking.stalled', { since: status.sinceActivityText })}</span>
+      {status.stalled && <span className="text-[10.5px] text-mg-warn-text">· {t('chat.thinking.stalled', { since: status.sinceActivityText })}</span>}
+    </>
+  );
+}
+
+// Los bloques de pensamiento de un turno, difuminados y en cursiva, que empujan al resto del hilo al desplegarse
+// (la altura se anima con el preset de desplegables; con movimiento reducido solo funde).
+function ThinkingBody({ id, blocks, open }: { readonly id: string; readonly blocks: readonly ThinkingBlock[]; readonly open: boolean }): React.JSX.Element {
+  return (
+    <AnimatePresence initial={false}>
+      {open && (
+        <motion.div key={id} variants={DISCLOSURE_VARIANTS} initial="initial" animate="animate" exit="exit" className="overflow-hidden">
+          <div data-thinking-body={id} className="flex flex-col gap-[6px] px-[4px] pb-[6px] pt-[2px] text-[12px] italic leading-[1.55] text-mg-ter">
+            {blocks.filter((block) => block.runs.length > 0).map((block) => (
+              <p key={block.id} data-thinking-block="true" className="whitespace-pre-wrap break-words">{runsText(block.runs)}</p>
+            ))}
+          </div>
+        </motion.div>
       )}
-      <span aria-hidden="true" className="text-mg-muted">›</span>
-    </button>
+    </AnimatePresence>
+  );
+}
+
+// La línea plegada que deja un turno con pensamiento, donde estaba (antes de su respuesta): «Pensó 12 s ›».
+function ThoughtLine({ id, blocks }: { readonly id: string; readonly blocks: readonly ThinkingBlock[] }): React.JSX.Element {
+  const t = useT();
+  const { isExpanded, setExpanded } = useExpandedRows();
+  const open = isExpanded(id);
+  const elapsedMs = thinkingElapsedMs(blocks);
+  return (
+    <div className="shrink-0" data-thought-line={id}>
+      <button
+        type="button"
+        onClick={() => setExpanded(id, !open)}
+        data-thought-toggle="true"
+        aria-expanded={open}
+        className="flex items-center gap-[5px] rounded-[7px] px-[4px] py-[2px] text-[11.5px] text-mg-ter hover:bg-mg-hover hover:text-mg-body2"
+      >
+        <span>{elapsedMs === null ? t('chat.activity.thinking') : t('chat.thinking.thought', { elapsed: formatElapsed(elapsedMs) })}</span>
+        <span aria-hidden="true" className="text-mg-icon"><RotatingChevron open={open} size={10} /></span>
+      </button>
+      <ThinkingBody id={id} blocks={blocks} open={open} />
+    </div>
   );
 }
 
@@ -714,7 +802,7 @@ function TurnCapabilityChip({ capability }: { readonly capability: TurnCapabilit
 const EMPTY: readonly Block[] = [];
 
 function rowKey(row: ChatRow): string {
-  return row.kind === 'subagents' || row.kind === 'session-results' ? row.id : row.block.id;
+  return row.kind === 'subagents' || row.kind === 'session-results' || row.kind === 'thinking' ? row.id : row.block.id;
 }
 
 // Una fila del hilo (P-026 3.4): un bloque, la linea de una herramienta que fallo (D22) o la de los
@@ -723,6 +811,7 @@ function ChatRowView({ row, accent }: { readonly row: ChatRow; readonly accent: 
   if (row.kind === 'block') return <BlockView block={row.block} accent={accent} repeat={row.repeat ?? 1} />;
   if (row.kind === 'tool-failed') return <ToolFailedLine block={row.block} />;
   if (row.kind === 'session-results') return <SessionResultsGroup id={row.id} blocks={row.blocks} />;
+  if (row.kind === 'thinking') return <ThoughtLine id={row.id} blocks={row.blocks} />;
   return <SubagentsLine blocks={row.blocks} />;
 }
 
