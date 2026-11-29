@@ -397,6 +397,7 @@ const api: MageApi = {
   capabilitiesPluginCatalog: (accountDir) => ipcRenderer.invoke(IpcChannel.CapabilitiesPluginCatalog, accountDir),
   capabilitiesPluginAction: (params) => ipcRenderer.invoke(IpcChannel.CapabilitiesPluginAction, params),
   capabilitiesSkillFile: (params) => ipcRenderer.invoke(IpcChannel.CapabilitiesSkillFile, params),
+  capabilitiesUninstallSkill: (params) => ipcRenderer.invoke(IpcChannel.CapabilitiesUninstallSkill, params),
   // Navegador de Mage (F11b.3).
   browserList: () => ipcRenderer.invoke(IpcChannel.BrowserList),
   browserOpen: (sessionId) => ipcRenderer.invoke(IpcChannel.BrowserOpen, sessionId),

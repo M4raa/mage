@@ -153,6 +153,30 @@ describe('LibraryService.apply (skills copiadas)', () => {
     expect(h.runner).not.toHaveBeenCalled();
   });
 
+  it('install_codexSkill_writesUnderCodexHomeSkills', async () => {
+    const h = setup();
+
+    const result = await h.service.apply('install', target(SKILL, CODEX_A, 'codex'));
+
+    expect(result).toEqual({ status: 'done', appliesOnNextSession: true });
+    expect(h.mem.files.has(skillPath(CODEX_A, 'SKILL.md'))).toBe(true);
+    expect(h.mem.files.has(skillPath(CODEX_A, 'LICENSE'))).toBe(true);
+    expect(h.service.view().installs).toEqual([expect.objectContaining({ packageId: SKILL, engine: 'codex', accountDir: CODEX_A })]);
+    expect(h.runner).not.toHaveBeenCalled();
+  });
+
+  it('remove_codexSkill_removesItsFolderOnly', async () => {
+    const h = setup();
+    await h.service.apply('install', target(SKILL, CODEX_A, 'codex'));
+    await h.service.apply('install', target(SKILL, CLAUDE_A));
+
+    const result = await h.service.apply('remove', target(SKILL, CODEX_A, 'codex'));
+
+    expect(result.status).toBe('done');
+    expect(h.mem.files.has(skillPath(CODEX_A, 'SKILL.md'))).toBe(false);
+    expect(h.mem.files.has(skillPath(CLAUDE_A, 'SKILL.md'))).toBe(true);
+  });
+
   it('apply_installSkillTwiceSameAccount_throwsAlreadyInstalled', async () => {
     const h = setup();
     await h.service.apply('install', target(SKILL, CLAUDE_A));
@@ -256,8 +280,9 @@ describe('LibraryService.apply (MCP y plugins)', () => {
     expect(calls.every((c) => c.env.CODEX_HOME === CODEX_A)).toBe(true);
   });
 
-  it('apply_installCodexSkill_throwsBlocked', async () => {
-    const h = setup();
+  it('apply_installSkillOverPluginOnlyEngine_throwsBlocked', async () => {
+    const claudeOnly = loadBundledCatalog().map((e) => (e.id === SKILL ? { ...e, package: { ...e.package, engines: ['claude' as const] } } : e));
+    const h = setup({ catalog: claudeOnly });
 
     const error = await rejection(h.service.apply('install', target(SKILL, CODEX_A, 'codex')));
 
@@ -390,7 +415,7 @@ describe('LibraryService.view', () => {
 
     const entries = h.service.view().entries;
 
-    expect(entries.find((e) => e.id === SKILL)?.blocks).toEqual({ claude: null, codex: 'codexSkillsUnmeasured' });
+    expect(entries.find((e) => e.id === SKILL)?.blocks).toEqual({ claude: null, codex: null });
     expect(entries.find((e) => e.id === 'exa-mcp')?.blocks).toEqual({ claude: null, codex: null });
   });
 

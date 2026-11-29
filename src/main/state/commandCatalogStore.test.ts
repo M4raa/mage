@@ -208,6 +208,34 @@ describe('CommandCatalogStore — modelos', () => {
   });
 });
 
+describe('CommandCatalogStore.removeCommand', () => {
+  it('removeCommand_existingName_dropsOnlyThatCommandOfThatAccount', () => {
+    const { store } = memoryStore();
+    store.save(ACCOUNT, COMMANDS, 1, 'C:\\work\\repo');
+    store.save(OTHER, COMMANDS, 1);
+
+    store.removeCommand(ACCOUNT, 'compact');
+
+    expect(store.load(ACCOUNT).map((c) => c.name)).toEqual(['mis-skills:utilidades']);
+    expect(store.load(OTHER)).toEqual(COMMANDS);
+    expect(store.loadCwd(ACCOUNT)).toBe('C:\\work\\repo');
+  });
+
+  it('removeCommand_unknownName_doesNotWrite', () => {
+    const writeFile = vi.fn();
+    const probe = new CommandCatalogStore(buildDeps({ exists: () => true, readFile: () => JSON.stringify({ version: 1, byAccount: { [ACCOUNT]: { measuredAtMs: 1, commands: COMMANDS } } }), writeFile }));
+
+    probe.removeCommand(ACCOUNT, 'no-existe');
+    probe.removeCommand(OTHER, 'compact');
+
+    expect(writeFile).not.toHaveBeenCalled();
+  });
+
+  it('removeCommand_emptyName_throwsWithValue', () => {
+    expect(() => memoryStore().store.removeCommand(ACCOUNT, '')).toThrow(/""/);
+  });
+});
+
 describe('CommandCatalogStore.forgetAccount', () => {
   it('forgetAccount_quitaLasEntradasDeLaCuentaYConservaLasDemas', () => {
     const { store } = memoryStore();

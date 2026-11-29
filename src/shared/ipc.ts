@@ -366,6 +366,7 @@ export const IpcChannel = {
   CapabilitiesPluginCatalog: 'capabilities:pluginCatalog',
   CapabilitiesPluginAction: 'capabilities:pluginAction',
   CapabilitiesSkillFile: 'capabilities:skillFile',
+  CapabilitiesUninstallSkill: 'capabilities:uninstallSkill',
   // Modo de tareas (F8).
   TasksList: 'tasks:list',
   TasksCreate: 'tasks:create',
@@ -1431,6 +1432,8 @@ export interface MageApi {
   capabilitiesPluginCatalog(accountDir: string): Promise<PluginCatalogView>;
   capabilitiesPluginAction(params: PluginActionParams): Promise<void>;
   capabilitiesSkillFile(params: SkillFileParams): Promise<SkillFileView>;
+  // Borra la carpeta de una skill propia o de proyecto (nunca la de una organización ni la de un plugin). No se puede deshacer.
+  capabilitiesUninstallSkill(params: SkillFileParams): Promise<void>;
   // --- Navegador de Mage (F11b.3) ---
   browserList(): Promise<readonly BrowserEntryState[]>;
   browserOpen(sessionId: string): Promise<readonly BrowserEntryState[]>;
@@ -1480,7 +1483,7 @@ export interface MageApi {
 // Lo que viaja por IPC entre el servicio de la biblioteca (main) y su pantalla. Solo strings, números y booleanos.
 export type LibraryEngine = 'claude' | 'codex';
 export type LibraryKind = 'skill' | 'agent' | 'mcp' | 'hook' | 'plugin';
-export type LibraryBlock = 'engineNotDeclared' | 'platformUnsupported' | 'needsSecrets' | 'kindNotInstallable' | 'codexSkillsUnmeasured';
+export type LibraryBlock = 'engineNotDeclared' | 'platformUnsupported' | 'needsSecrets' | 'kindNotInstallable';
 export type LibraryAction = 'install' | 'enable' | 'disable' | 'update' | 'remove';
 export interface LibraryTarget { readonly packageId: string; readonly engine: LibraryEngine; readonly accountDir: string }
 export interface LibraryApplyParams extends LibraryTarget { readonly action: LibraryAction; readonly secrets?: Readonly<Record<string, string>> }

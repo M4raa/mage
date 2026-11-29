@@ -12,6 +12,7 @@ import {
   filterEntries,
   indexInstalls,
   installKey,
+  installStatus,
   kindFilters,
   kindKey,
   platformKey,
@@ -36,7 +37,7 @@ const ACTION_KEYS = {
   remove: 'library.action.remove',
 } as const satisfies Record<CardAction, string>;
 
-type Notice = { readonly kind: 'result'; readonly result: LibraryActionResult } | { readonly kind: 'error'; readonly text: string };
+export type Notice = { readonly kind: 'result'; readonly result: LibraryActionResult } | { readonly kind: 'error'; readonly text: string };
 
 // Incrustada: con `kinds` solo esos tipos, sin introducción ni filtro; con `accountDir` la cuenta la fija la página, sin selector.
 export function LibrarySection({ kinds, accountDir: fixedAccountDir }: { readonly kinds?: readonly LibraryKind[]; readonly accountDir?: string } = {}): React.JSX.Element {
@@ -99,7 +100,7 @@ export function LibrarySection({ kinds, accountDir: fixedAccountDir }: { readonl
   );
 }
 
-function NoticeBand({ notice }: { readonly notice: Notice }): React.JSX.Element {
+export function NoticeBand({ notice }: { readonly notice: Notice }): React.JSX.Element {
   const t = useT();
   if (notice.kind === 'error') {
     return (
@@ -189,11 +190,6 @@ function LibraryCard({ entry, install, busy, onAction }: CardProps): React.JSX.E
   );
 }
 
-function installStatus(install: LibraryInstallView | null): 'installed' | 'disabled' | 'none' {
-  if (install === null) return 'none';
-  return install.enabled ? 'installed' : 'disabled';
-}
-
 function ExternalLink({ url, children }: { readonly url: string; readonly children: React.ReactNode }): React.JSX.Element {
   const open = (e: React.MouseEvent): void => {
     e.preventDefault();
@@ -206,7 +202,7 @@ function ExternalLink({ url, children }: { readonly url: string; readonly childr
   );
 }
 
-function CardSource({ entry }: { readonly entry: LibraryEntryView }): React.JSX.Element {
+export function CardSource({ entry }: { readonly entry: LibraryEntryView }): React.JSX.Element {
   const t = useT();
   const { provenance, license } = entry;
   const commit = shortCommit(provenance.commit);
@@ -226,7 +222,7 @@ function CardSource({ entry }: { readonly entry: LibraryEntryView }): React.JSX.
   );
 }
 
-function CardCompatibility({ entry }: { readonly entry: LibraryEntryView }): React.JSX.Element {
+export function CardCompatibility({ entry }: { readonly entry: LibraryEntryView }): React.JSX.Element {
   const t = useT();
   const platforms = entry.platforms.map((platform) => platformLabel(t, platform));
   return (
@@ -279,7 +275,7 @@ function SecretsLine({ entry, t }: { readonly entry: LibraryEntryView; readonly 
     : <div data-library-needs-key className="text-mg-muted">{t('library.needsKey', { names })}</div>;
 }
 
-function CardStatus({ entry, install }: { readonly entry: LibraryEntryView; readonly install: LibraryInstallView | null }): React.JSX.Element | null {
+export function CardStatus({ entry, install }: { readonly entry: LibraryEntryView; readonly install: LibraryInstallView | null }): React.JSX.Element | null {
   const t = useT();
   if (install === null) return null;
   const version = install.version;

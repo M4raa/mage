@@ -111,7 +111,7 @@ import { buildAboutInfo } from './about/aboutService';
 import type { MemoryFile } from '@shared/memory';
 import type { MageEvent, SlashCommandInfo } from '@shared/events';
 import { localized, localizedFromError, localizedWithParts, renderForLog, UserFacingError, type LocalizedText } from '@shared/i18n/localizedText';
-import type { ImageAttachment, KeepAliveStats, McpRegistrationResult, ProviderProbeParams } from '@shared/ipc';
+import type { ImageAttachment, KeepAliveStats, LibraryTarget, McpRegistrationResult, ProviderProbeParams } from '@shared/ipc';
 import { base64ByteLength, ERROR_FORMAT_LOCALE, validateAttachmentSet } from '@shared/attachments';
 import type { EffectiveSettings, InstructionsFile, ProjectFileContent, ReadProjectFileParams, WriteProjectFileParams } from '@shared/ipc';
 import type { ConversationSummary, DeleteConversationParams, MigrateConversationResult, MoveConversationParams, MoveConversationResult } from '@shared/conversations';
@@ -129,13 +129,13 @@ import { BASE_ARGS as CLAUDE_BASE_ARGS, ClaudeAdapter } from './engine/claudeAda
 import { probeModelCatalog, probeModelCatalogs, type ProbeProcess } from './engine/modelProbe';
 import { registerMcpIpc } from './config/mcpIpc';
 import { execFileRunner } from './capabilities/commandRunner';
-import { nodeCapabilityFs } from './capabilities/capabilityFs';
+import { nodeCapabilityFs, nodeSkillRemoveFs } from './capabilities/capabilityFs';
 import type { CapabilityEngine } from './capabilities/capabilityPackage';
 import { bundledContents, loadBundledCatalog } from './capabilities/catalog/libraryCatalog';
 import { registerLibraryIpc } from './capabilities/library/libraryIpc';
 import { registerCapabilitiesIpc } from './capabilities/overview/capabilitiesIpc';
 import { managedSettingsDir, readCapabilitiesOverview, readPluginCatalog } from './capabilities/overview/capabilitiesOverview';
-import { readSkillFile } from './capabilities/overview/skillFiles';
+import { readSkillFile, uninstallSkill } from './capabilities/overview/skillFiles';
 import { runNativeCommand } from './capabilities/nativeRunner';
 import { BROWSER_STATE_CHANNEL, type BrowserEntryState } from '@shared/browser';
 import { registerBrowserIpc } from './browser/browserIpc';
@@ -146,9 +146,9 @@ import { IsolatedBrowser } from './browser/isolatedBrowser';
 import { PenSessions } from './browser/penSession';
 import { createParkingHost, ViewPlacement } from './browser/viewPlacement';
 import { BrowserPopouts, type PopoutWindow } from './browser/browserPopout';
-import { libraryStatePath, loadLibraryState } from './capabilities/library/libraryState';
+import { libraryStatePath, loadLibraryState, sameAccountDir } from './capabilities/library/libraryState';
 import { LibraryService, type LibraryAccount } from './capabilities/library/libraryService';
-import { decideTestLibraryClaudeDir, testLibraryAccounts } from './capabilities/library/testLibraryAccount';
+import { decideTestLibraryClaudeDir, decideTestLibraryCodexDir, testLibraryAccounts } from './capabilities/library/testLibraryAccount';
 import { registerTaskIpc } from './tasks/taskIpc';
 import { buildTaskInstructions } from './tasks/taskInstructions';
 import { nodeDeliverableFs, nodeDesktopTaskFs, nodeIsDirectory, nodeIsFile, nodeTaskStoreFs } from './tasks/taskNodeFs';
@@ -4180,8 +4180,8 @@ function libraryAccounts(): readonly LibraryAccount[] {
   const real = listAllAccounts().flatMap((a): LibraryAccount[] =>
     a.providerId === 'claude' || a.providerId === 'codex' ? [{ configDir: a.configDir, engine: a.providerId satisfies CapabilityEngine }] : [],
   );
-  const userDataDir = app.getPath('userData');
-  return [...real, ...testLibraryAccounts(decideTestLibraryClaudeDir({ env: process.env, isPackaged: app.isPackaged, userDataDir }))];
+  const input = { env: process.env, isPackaged: app.isPackaged, userDataDir: app.getPath('userData') };
+  return [...real, ...testLibraryAccounts({ claude: decideTestLibraryClaudeDir(input), codex: decideTestLibraryCodexDir(input) })];
 }
 
 // Modo de tareas (F8): perezoso porque depende de app.getPath('userData').
@@ -4312,8 +4312,18 @@ function registerPromptIpc1(): void {
   wireTaskIpc();
 }
 
-// Capacidades: skills, plugins y políticas de cada cuenta de Claude, solo lectura. Con el HOME de prueba,
-// los ajustes gestionados se leen de una carpeta dentro de él (managedSettingsDir).
+// La instalación de la biblioteca que dejó la carpeta `<cuenta>/skills/<base>`: si la hay, quitarla pasa por la biblioteca
+// para que su registro de propiedad no quede colgando.
+function libraryTargetOfSkill(accountDir: string, base: string): LibraryTarget | null {
+  const caseInsensitive = process.platform === 'win32' || process.platform === 'darwin';
+  const install = getLibraryService()
+    .view()
+    .installs.find((item) => item.packageId === base && item.engine === 'claude' && sameAccountDir(item.accountDir, accountDir, caseInsensitive));
+  return install === undefined ? null : { packageId: install.packageId, engine: 'claude', accountDir: install.accountDir };
+}
+
+// Capacidades: skills, plugins y políticas de cada cuenta de Claude. Solo las skills propias y de proyecto se pueden quitar. Con
+// el HOME de prueba, los ajustes gestionados se leen de una carpeta dentro de él (managedSettingsDir).
 function registerCapabilitiesIpcFromMain(): void {
   const managedDir = managedSettingsDir(process.platform, decideTestHome({ env: process.env, isPackaged: app.isPackaged }));
   registerCapabilitiesIpc({
@@ -4326,6 +4336,12 @@ function registerCapabilitiesIpcFromMain(): void {
       await runNativeCommand({ engine: 'claude', binary: resolveClaudeBinary(), configDir: accountDir, runner: execFileRunner, baseEnv: process.env }, command);
     },
     skillFile: (params) => readSkillFile({ fs: nodeCapabilityFs(), projectDir: getCommandCatalogStore().loadCwd(params.accountDir) }, params),
+    // Tras quitarla se saca también del catálogo cacheado: solo se reescribe cuando una sesión lo reporta.
+    uninstallSkill: async (params) => {
+      const deps = { fs: nodeSkillRemoveFs(), projectDir: getCommandCatalogStore().loadCwd(params.accountDir), libraryTarget: libraryTargetOfSkill, libraryRemove: (target: LibraryTarget) => getLibraryService().apply('remove', target) };
+      await uninstallSkill(deps, params);
+      getCommandCatalogStore().removeCommand(params.accountDir, params.name);
+    },
   });
 }
 

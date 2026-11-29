@@ -42,6 +42,14 @@ export function cardActions(install: LibraryInstallView | null): readonly CardAc
   return install.updateAvailable ? ['update', 'disable', 'remove'] : ['disable', 'remove'];
 }
 
+export type InstallStatus = 'installed' | 'disabled' | 'none';
+
+// El estado que enseña una ficha del catálogo: instalada y activa, instalada y desactivada, o sin instalar.
+export function installStatus(install: LibraryInstallView | null): InstallStatus {
+  if (install === null) return 'none';
+  return install.enabled ? 'installed' : 'disabled';
+}
+
 export function selectedAccount(view: LibraryView, accountDir: string | null): LibraryAccountView | null {
   const chosen = view.accounts.find((account) => account.accountDir === accountDir);
   return chosen ?? view.accounts[0] ?? null;
@@ -52,7 +60,6 @@ const BLOCK_KEYS = {
   platformUnsupported: 'library.block.platformUnsupported',
   needsSecrets: 'library.block.needsSecrets',
   kindNotInstallable: 'library.block.kindNotInstallable',
-  codexSkillsUnmeasured: 'library.block.codexSkillsUnmeasured',
 } as const satisfies Record<LibraryBlock, MessageKey>;
 const RESULT_KEYS = {
   done: 'library.result.done',

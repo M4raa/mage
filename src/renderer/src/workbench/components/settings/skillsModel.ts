@@ -18,10 +18,8 @@ export interface SkillEntry {
   readonly plugin: string | null;
   readonly marketplace: string | null;
 }
-export const SKILL_FILTERS = ['all', 'user', 'project', 'plugin', 'organization'] as const;
-export type SkillFilter = (typeof SKILL_FILTERS)[number];
-export const SKILL_SORTS = ['name', 'origin'] as const;
-export type SkillSort = (typeof SKILL_SORTS)[number];
+// Los grupos de la lista de Skills, en su orden. Dentro de cada uno, por nombre.
+export const SKILL_GROUP_ORDER: readonly SkillOriginKind[] = ['user', 'organization', 'plugin', 'project'];
 
 const ORIGIN_SUFFIX = /\s*\((user|project|claude\.ai sync)\)\s*$/;
 const SUFFIX_ORIGIN: ReadonlyMap<string, SkillOriginKind> = new Map([
@@ -30,7 +28,7 @@ const SUFFIX_ORIGIN: ReadonlyMap<string, SkillOriginKind> = new Map([
   ['claude.ai sync', 'organization'],
 ]);
 const MCP_PROMPT_SUFFIX = ' (MCP)';
-const ORIGIN_RANK: Readonly<Record<SkillOriginKind, number>> = { user: 0, project: 1, plugin: 2, organization: 3 };
+const REMOVABLE_ORIGINS: readonly SkillOriginKind[] = ['user', 'project'];
 
 // Un comando del catálogo → su skill con origen, o null si no es una skill.
 export function classifySkill(command: SlashCommandInfo, marketplaceOf: ReadonlyMap<string, string>): SkillEntry | null {
@@ -60,28 +58,13 @@ export function classifySkills(commands: readonly SlashCommandInfo[], plugins: r
   return [...byName.values()];
 }
 
-// Por origen y por texto (sin mayúsculas, en nombre, descripción y plugin). Sin filtro ni texto, la MISMA lista.
-export function filterSkills(entries: readonly SkillEntry[], query: string, filter: SkillFilter): readonly SkillEntry[] {
-  const text = query.trim().toLowerCase();
-  if (filter === 'all' && text === '') return entries;
-  return entries.filter((entry) => {
-    if (filter !== 'all' && entry.origin !== filter) return false;
-    return text === '' || [entry.name, entry.description, entry.plugin ?? ''].some((field) => field.toLowerCase().includes(text));
-  });
+// Solo se desinstalan las que el usuario tiene a mano: las suyas y las de su proyecto. Las de la organización se
+// sincronizan desde claude.ai y las de un plugin se van con él. Main lo vuelve a comprobar.
+export function canUninstall(origin: SkillOriginKind): boolean {
+  return REMOVABLE_ORIGINS.includes(origin);
 }
 
-const byName = (a: SkillEntry, b: SkillEntry): number => a.name.localeCompare(b.name, 'en');
-
-export function sortSkills(entries: readonly SkillEntry[], sort: SkillSort): readonly SkillEntry[] {
-  const copy = [...entries];
-  if (sort === 'name') return copy.sort(byName);
-  return copy.sort((a, b) => ORIGIN_RANK[a.origin] - ORIGIN_RANK[b.origin] || byName(a, b));
-}
-
-export function parseSkillFilter(value: string): SkillFilter {
-  return SKILL_FILTERS.find((filter) => filter === value) ?? 'all';
-}
-
-export function parseSkillSort(value: string): SkillSort {
-  return SKILL_SORTS.find((sort) => sort === value) ?? 'name';
+// Por nombre, sin tocar la lista que llega.
+export function sortByName(entries: readonly SkillEntry[]): readonly SkillEntry[] {
+  return [...entries].sort((a, b) => a.name.localeCompare(b.name, 'en'));
 }

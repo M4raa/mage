@@ -16,7 +16,6 @@ export type SectionKey =
   | 'skills'
   | 'mcp'
   | 'plugins'
-  | 'library'
   | 'hooksPermissions'
   | 'trustedFolders'
   | 'organization'
@@ -67,7 +66,6 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
   section('skills', 'settings.groups.capabilities'),
   section('mcp', 'settings.groups.capabilities'),
   section('plugins', 'settings.groups.capabilities'),
-  section('library', 'settings.groups.capabilities'),
   section('hooksPermissions', 'settings.groups.security'),
   section('trustedFolders', 'settings.groups.security'),
   section('organization', 'settings.groups.security'),
@@ -85,7 +83,7 @@ export function sectionByKey(key: SectionKey): SettingsSection {
 }
 
 // La sección con la que se abre Ajustes: la pedida si existe y, si no (nada pedido, o un id que ya no
-// existe como `storage` o `widget`), la primera. La sección no se persiste, así que no hay nada que migrar.
+// existe como `storage`, `widget` o `library`), la primera. La sección no se persiste, así que no hay nada que migrar.
 export function initialSection(requested: string | null | undefined): SectionKey {
   if (requested === null || requested === undefined) return FIRST_SECTION;
   return SECTION_BY_KEY.get(requested)?.key ?? FIRST_SECTION;

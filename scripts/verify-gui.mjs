@@ -235,6 +235,7 @@ const VENTANAS_PEQUENAS = [{ etiqueta: 'minima', width: 900, height: 600 }];
 
 // Biblioteca (carril P): la cuenta de prueba vive en `library-fixture` dentro del perfil aislado.
 const LIBRARY_FIXTURE_ACCOUNT_SUFFIX = '.claude-vglib';
+const LIBRARY_CODEX_FIXTURE_ACCOUNT_SUFFIX = '.codex-vglib';
 const LIBRARY_SKILL_ID = 'ecc-tdd-workflow';
 const LIBRARY_SKILL_SHA256 = '8887afa786ef30de834e7567115d3df71934b343c3d9d849714f8ea43f979ee0';
 const LIBRARY_LICENSE_SHA256 = '326146379f01bb137c0a5d3c54770c1aa31076705c8b88a7f6b26a460f6221b2';
@@ -256,31 +257,50 @@ function sha256OfFile(file) {
   return fs.existsSync(file) ? createHash('sha256').update(fs.readFileSync(file)).digest('hex') : null;
 }
 
-// Mide las fichas de la Biblioteca que importan para la comprobación (todo en una sola lectura del DOM).
-function measureLibraryCards(page) {
+// Abre el registro de una ficha del catálogo (la lista abre sola la primera) y espera a su detalle.
+async function openCatalogRecord(page, id) {
+  await page.locator(`[data-library-entry="${id}"] button`).click();
+  await page.locator(`[data-library-detail="${id}"]`).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+}
+
+// Mide la ficha de la skill de prueba en el catálogo de Skills: su fila y su detalle (todo en una sola lectura del DOM).
+async function measureCatalogSkill(page) {
+  await openCatalogRecord(page, LIBRARY_SKILL_ID);
   return page.evaluate((skillId) => {
-    const card = (id) => document.querySelector(`[data-library-entry="${id}"]`);
-    const skill = card(skillId);
+    const row = document.querySelector(`[data-library-entry="${skillId}"]`);
+    const detail = document.querySelector(`[data-library-detail="${skillId}"]`);
     return {
-      entradas: document.querySelectorAll('[data-library-entry]').length,
-      tipo: skill?.querySelector('[data-library-kind]')?.textContent?.trim() ?? null,
-      version: (skill?.textContent ?? '').includes('2.2.3'),
-      licencia: (skill?.textContent ?? '').includes('MIT'),
-      codexBloqueo: skill?.querySelector('[data-library-engine="codex"]')?.getAttribute('data-library-block') ?? null,
-      exaClaude: card('exa-mcp')?.querySelector('[data-library-engine="claude"]')?.getAttribute('data-library-block') ?? null,
-      exaClaveEnBoveda: card('exa-mcp')?.querySelector('[data-library-needs-key]') != null,
-      eccEjecutaCodigo: card('ecc')?.querySelector('[data-library-runs-code]') != null,
+      filas: document.querySelectorAll('[data-record-list="catalog"] [data-library-entry]').length,
+      tipo: (row?.textContent ?? '').includes('Skill'),
+      version: (row?.textContent ?? '').includes('2.2.3'),
+      licencia: (detail?.textContent ?? '').includes('MIT'),
+      claudeBloqueo: detail?.querySelector('[data-library-engine="claude"]')?.getAttribute('data-library-block') ?? null,
+      codexBloqueo: detail?.querySelector('[data-library-engine="codex"]')?.getAttribute('data-library-block') ?? null,
     };
   }, LIBRARY_SKILL_ID);
 }
 
-// Abre la vista previa de la skill, espera al diálogo y devuelve las rutas de los ficheros que enseña.
+// Abre la vista previa de la skill de prueba, espera al diálogo y devuelve las rutas de los ficheros que enseña.
 async function openLibraryPreview(page) {
   const dialog = page.locator(`[data-library-preview="${LIBRARY_SKILL_ID}"]`);
-  await page.locator(`[data-library-entry="${LIBRARY_SKILL_ID}"] [data-library-action="preview"]`).click();
+  await openCatalogRecord(page, LIBRARY_SKILL_ID);
+  await page.locator('[data-record-list="catalog"] [data-library-action="preview"]').click();
   await dialog.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
   await dialog.locator('[data-library-preview-file]').first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
   return dialog.locator('[data-library-preview-file]').evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-library-preview-file') ?? ''));
+}
+
+// Entra en Skills › «Añadir desde el catálogo» y elige en «Para:» la cuenta de prueba que acaba en `suffix`. `false` si no existe.
+async function openSkillsCatalogFor(page, suffix) {
+  await page.locator(MODAL).first().getByRole('tab', { name: uiRegExp('settings.sections.skills.nav') }).click();
+  await page.locator('[data-skills-catalog]').click();
+  const picker = page.locator('[data-library-account]');
+  await picker.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+  const value = await picker.locator('option').evaluateAll((options, wanted) => options.map((option) => option.value).find((v) => v.endsWith(wanted)) ?? null, suffix);
+  if (value === null) return false;
+  await picker.selectOption(value);
+  await page.locator('[data-record-list="catalog"] [data-library-entry]').first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+  return true;
 }
 
 const CHECKS = [
@@ -1513,7 +1533,7 @@ const CHECKS = [
         JSON.stringify(medido.etiquetas) === JSON.stringify(grupos) &&
         enGeneral('settings-tab-conversations') && enGeneral('settings-tab-window') &&
         ids.indexOf('settings-tab-conversations') < ids.indexOf('settings-tab-window') &&
-        !ids.includes('settings-tab-storage') && !ids.includes('settings-tab-widget') &&
+        !ids.includes('settings-tab-storage') && !ids.includes('settings-tab-widget') && !ids.includes('settings-tab-library') &&
         medido.iconos === 0 &&
         medido.cabecera.h2 === ui('settings.sections.conversations.title') &&
         medido.cabecera.entradilla === ui('settings.sections.conversations.lede');
@@ -13055,32 +13075,29 @@ const CHECKS = [
     },
   },
   {
-    // Carril P (P03): la sección «Biblioteca» de Configuración, contra una cuenta de Claude de PRUEBA dentro del perfil
-    // aislado (MAGE_TEST_LIBRARY_CLAUDE_DIR). Mide las fichas, que la vista previa no escribe nada, y que instalar y
-    // quitar una skill deja en disco lo esperado y lo borra. No lanza ningún CLI ni pulsa Enter. Abre Configuración y la
-    // cierra (error 5 de la skill); autosuficiente con --only=Biblioteca (error 8).
-    name: 'Biblioteca: fichas, vista previa sin efectos, instalar y quitar en una cuenta de prueba',
-    async run(page, { userDataDir }) {
+    // Carril P (P03): «Añadir desde el catálogo» de Skills, contra una cuenta de Claude de PRUEBA dentro del perfil aislado
+    // (MAGE_TEST_LIBRARY_CLAUDE_DIR). Mide las fichas, que la vista previa no escribe nada, y que instalar y quitar una skill
+    // deja en disco lo esperado y lo borra. Lo de las fichas de MCP y plugins (Exa con clave, ECC que ejecuta código) se
+    // lee de la vista de la biblioteca, que es la misma que pinta sus catálogos. No lanza ningún CLI ni pulsa Enter. Abre
+    // Configuración y la cierra (error 5 de la skill); autosuficiente con --only=Skills (error 8).
+    name: 'Skills: «Añadir desde el catálogo» enseña la vista previa sin efectos, instala y quita en una cuenta de Claude de prueba',
+    async run(page, { userDataDir, runDir }) {
       const fixtureRoot = path.join(userDataDir, 'library-fixture');
       const capabilitiesRoot = path.join(userDataDir, 'capabilities');
       const skillDir = path.join(fixtureRoot, LIBRARY_FIXTURE_ACCOUNT_SUFFIX, 'skills', LIBRARY_SKILL_ID);
-      const entry = page.locator(`[data-library-entry="${LIBRARY_SKILL_ID}"]`);
       await openSettingsDialog(page);
       try {
-        await page.locator(MODAL).first().getByRole('tab', { name: uiRegExp('settings.sections.library.nav') }).click();
-        const picker = page.locator('[data-library-account]');
-        await picker.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-        const fixtureValue = await picker.locator('option').evaluateAll(
-          (options, suffix) => options.map((option) => option.value).find((value) => value.endsWith(suffix)) ?? null,
-          LIBRARY_FIXTURE_ACCOUNT_SUFFIX,
-        );
-        if (fixtureValue === null) return { ok: false, detail: 'sin cuenta de prueba: falta MAGE_TEST_LIBRARY_CLAUDE_DIR' };
-        await picker.selectOption(fixtureValue);
-        await entry.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-        const fichas = await measureLibraryCards(page);
-        // Desde R, Exa (MCP stdio con clave) se instala: sin bloqueo para Claude y con la línea de la clave en la bóveda.
-        const fichasOk = fichas.entradas >= LIBRARY_MIN_ENTRIES && fichas.tipo === 'Skill' && fichas.version && fichas.licencia
-          && fichas.codexBloqueo === 'codexSkillsUnmeasured' && fichas.exaClaude === '' && fichas.exaClaveEnBoveda && fichas.eccEjecutaCodigo;
+        if (!(await openSkillsCatalogFor(page, LIBRARY_FIXTURE_ACCOUNT_SUFFIX))) return { ok: false, detail: 'sin cuenta de prueba: falta MAGE_TEST_LIBRARY_CLAUDE_DIR' };
+        const fichas = await measureCatalogSkill(page);
+        await page.screenshot({ path: path.join(runDir, 'skills-catalogo.png') });
+        const vista = await page.evaluate(() => window.mage.libraryView());
+        const entrada = (id) => vista.entries.find((item) => item.id === id);
+        const filasEsperadas = vista.entries.filter((item) => ['skill', 'agent', 'hook'].includes(item.kind)).length;
+        // Desde R, Exa (MCP stdio con clave) se instala: sin bloqueo para Claude y pidiendo una clave. ECC ejecuta código.
+        const exa = entrada('exa-mcp');
+        const fichasOk = vista.entries.length >= LIBRARY_MIN_ENTRIES && fichas.filas === filasEsperadas && filasEsperadas > 0 && fichas.tipo && fichas.version && fichas.licencia
+          && fichas.claudeBloqueo === '' && fichas.codexBloqueo === ''
+          && exa?.blocks.claude === null && exa.requiresSecrets.length > 0 && entrada('ecc')?.runsCode === true;
 
         // Sin efectos: abrir la vista previa y cancelarla no cambia ni un fichero.
         const antes = [...listTreeWithSizes(fixtureRoot), '--', ...listTreeWithSizes(capabilitiesRoot)];
@@ -13103,7 +13120,7 @@ const CHECKS = [
         const instalada = skillSha === LIBRARY_SKILL_SHA256 && licenseSha === LIBRARY_LICENSE_SHA256;
 
         // Quitar: el estado de la ficha llega tras recargar la vista, o sea con la acción ya aplicada.
-        await entry.locator('[data-library-action="remove"]').click();
+        await page.locator('[data-record-list="catalog"] [data-library-action="remove"]').click();
         await page.locator(`[data-library-entry="${LIBRARY_SKILL_ID}"][data-library-status="none"]`).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
         const registro = readIfExists(path.join(capabilitiesRoot, 'library.json'));
         const instalaciones = registro === null ? null : JSON.parse(registro).installs;
@@ -13115,6 +13132,94 @@ const CHECKS = [
       } finally {
         await page.keyboard.press('Escape');
         await page.locator(MODAL).first().waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+      }
+    },
+  },
+  {
+    // Skills de Codex (decisión de la 0.1.8): el catálogo instala una skill en una cuenta de Codex de PRUEBA, bajo su
+    // CODEX_HOME\skills (MAGE_TEST_LIBRARY_CODEX_DIR, dentro del perfil aislado), y la quita. Es la misma ruta de ficheros que
+    // Claude: no lanza ningún CLI ni pulsa Enter. Abre Configuración y la cierra (error 5); autosuficiente con --only=Skills (error 8).
+    name: 'Skills: el catálogo instala una skill en una cuenta de Codex de prueba bajo CODEX_HOME\\skills y la quita',
+    async run(page, { userDataDir }) {
+      const fixtureRoot = path.join(userDataDir, 'library-fixture');
+      const capabilitiesRoot = path.join(userDataDir, 'capabilities');
+      const skillDir = path.join(fixtureRoot, LIBRARY_CODEX_FIXTURE_ACCOUNT_SUFFIX, 'skills', LIBRARY_SKILL_ID);
+      const dialog = page.locator(`[data-library-preview="${LIBRARY_SKILL_ID}"]`);
+      await openSettingsDialog(page);
+      try {
+        if (!(await openSkillsCatalogFor(page, LIBRARY_CODEX_FIXTURE_ACCOUNT_SUFFIX))) return { ok: false, detail: 'sin cuenta de Codex de prueba: falta MAGE_TEST_LIBRARY_CODEX_DIR' };
+        // La vista previa de Codex ya no está bloqueada: lista los ficheros bajo `<CODEX_HOME>/skills/<nombre>` y deja instalar.
+        const antes = listTreeWithSizes(fixtureRoot);
+        const rutas = (await openLibraryPreview(page)).map((ruta) => ruta.split('\\').join('/'));
+        const bajoCodexHome = rutas.length === 2 && rutas.every((ruta) => ruta.includes(`/${LIBRARY_CODEX_FIXTURE_ACCOUNT_SUFFIX}/skills/${LIBRARY_SKILL_ID}/`));
+        const instalable = await dialog.locator('[data-library-action="install"]').isEnabled();
+        const sinEfectos = JSON.stringify(antes) === JSON.stringify(listTreeWithSizes(fixtureRoot));
+        await dialog.locator('[data-library-action="install"]').click();
+        await page.locator('[data-library-notice="done"]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        await dialog.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+        await page.locator(`[data-library-entry="${LIBRARY_SKILL_ID}"][data-library-status="installed"]`).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const instalada = sha256OfFile(path.join(skillDir, 'SKILL.md')) === LIBRARY_SKILL_SHA256 && sha256OfFile(path.join(skillDir, 'LICENSE')) === LIBRARY_LICENSE_SHA256;
+        const registrada = JSON.parse(readIfExists(path.join(capabilitiesRoot, 'library.json')) ?? '{"installs":[]}').installs.map((item) => item.engine);
+        await page.locator('[data-record-list="catalog"] [data-library-action="remove"]').click();
+        await page.locator(`[data-library-entry="${LIBRARY_SKILL_ID}"][data-library-status="none"]`).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const instalaciones = JSON.parse(readIfExists(path.join(capabilitiesRoot, 'library.json')) ?? '{"installs":[]}').installs;
+        const quitada = !fs.existsSync(path.join(skillDir, 'SKILL.md')) && !fs.existsSync(path.join(skillDir, 'LICENSE')) && instalaciones.length === 0;
+        const ok = bajoCodexHome && instalable && sinEfectos && instalada && JSON.stringify(registrada) === JSON.stringify(['codex']) && quitada;
+        return { ok, detail: `rutas=${JSON.stringify(rutas)} bajoCodexHome=${bajoCodexHome} instalable=${instalable} sinEfectos=${sinEfectos} instalada=${instalada} registrada=${JSON.stringify(registrada)} quitada=${quitada}` };
+      } finally {
+        await page.keyboard.press('Escape');
+        await page.locator(MODAL).first().waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+      }
+    },
+  },
+  {
+    // Desinstalar una skill propia: «Desinstalar» pide confirmación en la línea («no se puede deshacer»); «No» no borra nada;
+    // confirmar borra su carpeta de la cuenta de prueba (el HOME de la tanda) y la skill sale de la lista. Las de la organización
+    // y las de un plugin no lo ofrecen: llevan su candado. Siembra y deshace lo suyo; sin CLI ni Enter. Abre Configuración y la cierra.
+    name: 'Skills: desinstalar una skill propia la borra de la cuenta de prueba tras confirmar',
+    async run(page, { userDataDir }) {
+      if (HARNESS_HOME === os.homedir()) return { ok: false, notRunnable: true, detail: 'HOME real: no se escribe en él' };
+      const cuenta = path.join(HARNESS_HOME, '.claude');
+      const sembrados = seedCapabilitiesFixture(cuenta, userDataDir);
+      const carpeta = path.join(cuenta, 'skills', 'vg-borrar');
+      const abrir = async (nombre) => {
+        await page.locator(`[data-capability-row="${nombre}"] button`).click();
+        await page.locator(`[data-skill-detail="${nombre}"]`).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+      };
+      const quitar = page.getByRole('button', { name: ui('settings.skills.uninstall'), exact: true });
+      await openSettingsDialog(page);
+      try {
+        await page.locator(MODAL).first().getByRole('tab', { name: uiRegExp('settings.sections.skills.nav') }).click();
+        if (!(await selectCapabilityAccount(page, cuenta))) return { ok: false, detail: 'sin la cuenta de prueba en el selector' };
+        await page.locator('[data-capability-row="vg-borrar"]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        // Con candado: la de la organización y la de un plugin no ofrecen desinstalar.
+        await abrir('vg-org');
+        const orgSinBoton = await quitar.count();
+        await abrir('vgplug:vg-de-plugin');
+        const pluginSinBoton = await quitar.count();
+        // Cancelar no borra.
+        await abrir('vg-borrar');
+        await quitar.click();
+        const aviso = page.locator(`${MODAL} [role="alert"]`).filter({ hasText: ui('settings.skills.uninstallConfirm') });
+        await aviso.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const textoAviso = (await aviso.textContent()) ?? '';
+        await aviso.getByRole('button', { name: ui('settings.records.no'), exact: true }).click();
+        await aviso.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+        const trasCancelar = fs.existsSync(path.join(carpeta, 'SKILL.md'));
+        // Confirmar borra la carpeta y la quita de la lista.
+        await quitar.click();
+        await aviso.getByRole('button', { name: ui('settings.skills.uninstallConfirm'), exact: true }).click();
+        await page.locator('[data-capability-row="vg-borrar"]').waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+        const borrada = !fs.existsSync(carpeta);
+        const cache = JSON.parse(fs.readFileSync(path.join(userDataDir, 'command-catalog.json'), 'utf8'));
+        const enCache = (cache.byAccount[cuenta]?.commands ?? []).some((comando) => comando.name === 'vg-borrar');
+        const vecinas = fs.existsSync(path.join(cuenta, 'skills', 'vg-mia', 'SKILL.md'));
+        const ok = orgSinBoton === 0 && pluginSinBoton === 0 && trasCancelar && textoAviso.includes('/vg-borrar') && borrada && !enCache && vecinas;
+        return { ok, detail: JSON.stringify({ orgSinBoton, pluginSinBoton, trasCancelar, textoAviso, borrada, enCache, vecinas }) };
+      } finally {
+        await page.keyboard.press('Escape');
+        await page.locator(MODAL).first().waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+        restoreCapabilitiesFixture(sembrados);
       }
     },
   },
@@ -13142,59 +13247,45 @@ const CHECKS = [
     },
   },
   {
-    // Detalle de una skill: sin fichero, «Contenido» lo dice; con fichero, «Resumen» trae su ruta y «Contenido» su cabecera en
-    // tabla y su cuerpo. «Probar en chat» cierra Configuración y deja «/vg-mia » en el prompt de una pestaña nueva de esa cuenta,
-    // sin enviar ni arrancar el CLI. Siembra y deshace lo suyo; cierra la pestaña y repone la cuenta activa.
-    name: 'Capacidades: el detalle de una skill enseña su SKILL.md y «Probar en chat» deja /nombre sin enviar',
+    // Detalle de una skill: sin fichero, «Contenido» lo dice; con fichero, «Resumen» trae su ruta y su origen y «Contenido» su
+    // cabecera en tabla y su cuerpo. Ofrece copiar el nombre y abrir la carpeta, y ya no ofrece «Probar en chat» (se quitó:
+    // abría una conversación nueva). Siembra y deshace lo suyo; no toca pestañas ni la cuenta activa.
+    name: 'Skills: el detalle enseña su SKILL.md, su origen y no ofrece «Probar en chat»',
     async run(page, { userDataDir, runDir }) {
       if (HARNESS_HOME === os.homedir()) return { ok: false, notRunnable: true, detail: 'HOME real: no se escribe en él' };
       const cuenta = path.join(HARNESS_HOME, '.claude');
-      const cuentaPrevia = await page.evaluate(() => window.__mageDev.store.getState().activeAccountId);
       const sembrados = seedCapabilitiesFixture(cuenta, userDataDir);
-      let pestanaNueva = null;
       await openSettingsDialog(page);
       try {
         await page.locator(MODAL).first().getByRole('tab', { name: uiRegExp('settings.sections.skills.nav') }).click();
         if (!(await selectCapabilityAccount(page, cuenta))) return { ok: false, detail: 'sin la cuenta de prueba en el selector' };
         const medido = {};
-        await page.locator('[data-capability-row="vg-proyecto"] [data-capability-open]').click();
+        await page.locator('[data-capability-row="vg-proyecto"] button').click();
         await page.locator('[data-skill-detail="vg-proyecto"] [data-skill-detail-tab="content"]').click();
         medido.sinFichero = await page.locator('[data-skill-content="missing"]').count();
-        await page.locator('[data-skill-detail-back]').click();
-        await page.locator('[data-capability-row="vg-mia"] [data-capability-open]').click();
+        await page.locator('[data-capability-row="vg-mia"] button').click();
         const detalle = page.locator('[data-skill-detail="vg-mia"]');
         await detalle.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
         medido.linea = await detalle.locator('[data-skill-byline]').textContent();
         await detalle.locator('[data-skill-field="location"] dd').filter({ hasText: 'vg-mia' }).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
         medido.ruta = await detalle.locator('[data-skill-field="location"] dd').textContent();
+        medido.origen = await detalle.locator('[data-skill-field="origin"] dd').textContent();
+        medido.copiar = await detalle.locator('[data-skill-copy]').count();
+        medido.carpeta = await detalle.locator('[data-skill-folder]').count();
+        medido.probarEnChat = await page.locator(`${MODAL} [data-skill-try], ${MODAL} button:text-matches("probar en chat|try in chat", "i")`).count();
         await detalle.locator('[data-skill-detail-tab="content"]').click();
         const contenido = detalle.locator('[data-skill-content="ok"]');
         await contenido.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
         medido.cabecera = await detalle.locator('[data-frontmatter-key]').evaluateAll((n) => n.map((x) => x.getAttribute('data-frontmatter-key')));
         medido.cuerpo = (await contenido.textContent()) ?? '';
         await page.screenshot({ path: path.join(runDir, 'capacidades-skill-detalle.png') });
-        await detalle.locator('[data-skill-try]').click();
-        await page.locator(MODAL).first().waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
-        await page.waitForFunction(() => { const s = window.__mageDev.store.getState(); return s.draftByChat[s.activeTabId]?.text === '/vg-mia '; }, null, { timeout: CONFIG.actionTimeoutMs }).catch(() => undefined);
-        const tras = await page.evaluate(() => {
-          const s = window.__mageDev.store.getState();
-          const tab = s.tabs.find((t) => t.id === s.activeTabId);
-          return { tabId: s.activeTabId, cuenta: tab?.accountId ?? null, borrador: s.draftByChat[s.activeTabId]?.text ?? null, sesion: s.sessionIdByChat[s.activeTabId] ?? null };
-        });
-        pestanaNueva = tras.tabId;
         const ok = medido.sinFichero === 1 && (medido.linea ?? '').includes('/vg-mia') && (medido.ruta ?? '').includes('vg-mia')
-          && JSON.stringify(medido.cabecera) === JSON.stringify(['name', 'description']) && medido.cuerpo.includes('Cuerpo de prueba.')
-          && tras.borrador === '/vg-mia ' && (tras.cuenta ?? '').toLowerCase() === cuenta.toLowerCase() && tras.sesion === null;
-        return { ok, detail: JSON.stringify({ medido, tras }) };
+          && medido.origen === ui('capabilities.skills.origin.user') && medido.copiar === 1 && medido.carpeta === 1 && medido.probarEnChat === 0
+          && JSON.stringify(medido.cabecera) === JSON.stringify(['name', 'description']) && medido.cuerpo.includes('Cuerpo de prueba.');
+        return { ok, detail: JSON.stringify(medido) };
       } finally {
-        if (pestanaNueva !== null) {
-          await page.evaluate((id) => { const st = window.__mageDev.store.getState(); st.setDraft(id, null); return st.closeTab(id); }, pestanaNueva);
-        }
-        if ((await page.locator(MODAL).count()) > 0) {
-          await page.keyboard.press('Escape');
-          await page.locator(MODAL).first().waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
-        }
-        await page.evaluate((id) => window.__mageDev.store.getState().setActiveAccount(id), cuentaPrevia);
+        await page.keyboard.press('Escape');
+        await page.locator(MODAL).first().waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
         restoreCapabilitiesFixture(sembrados);
       }
     },
@@ -15448,6 +15539,7 @@ const CAPABILITY_SECRETS = ['vg-secreto-politica', 'vg-secreto-gestionado'];
 // Comandos del catálogo con la forma de `COMMAND_SCHEMA`: cuatro skills de origen distinto y un prompt de MCP.
 const CAPABILITY_SKILLS = [
   { name: 'vg-mia', description: 'Skill mía de prueba (user)', argumentHint: null, aliases: [] },
+  { name: 'vg-borrar', description: 'Skill mía para desinstalar (user)', argumentHint: null, aliases: [] },
   { name: 'vg-proyecto', description: 'Skill del proyecto de prueba (project)', argumentHint: null, aliases: [] },
   { name: 'vgplug:vg-de-plugin', description: 'Skill de un plugin de prueba', argumentHint: null, aliases: [] },
   { name: 'vg-org', description: 'Skill de la organización de prueba (claude.ai sync)', argumentHint: null, aliases: [] },
@@ -15483,10 +15575,11 @@ function seedCapabilitiesFixture(cuenta, userDataDir) {
     fs.writeFileSync(file, JSON.stringify(json), 'utf-8');
   }
   // SKILL.md de la skill del usuario y de la del plugin (los lee el detalle de Skills). Sus carpetas son solo nuestras.
-  const skillDirs = [path.join(cuenta, 'skills', 'vg-mia'), path.join(cuenta, 'plugins', 'cache', 'vgplug')];
+  const skillDirs = [path.join(cuenta, 'skills', 'vg-mia'), path.join(cuenta, 'plugins', 'cache', 'vgplug'), path.join(cuenta, 'skills', 'vg-borrar')];
   const skillTexts = {
     [path.join(skillDirs[0], 'SKILL.md')]: '---\nname: vg-mia\ndescription: Skill mía de prueba\n---\n# Skill mía\n\nCuerpo de prueba.\n',
     [path.join(skillDirs[1], 'skills', 'vg-de-plugin', 'SKILL.md')]: '---\nname: vg-de-plugin\ndescription: Skill de un plugin de prueba\n---\nCuerpo del plugin.\n',
+    [path.join(skillDirs[2], 'SKILL.md')]: '---\nname: vg-borrar\ndescription: Skill mía para desinstalar\n---\nSe borra en la comprobación de desinstalar.\n',
   };
   for (const [file, text] of Object.entries(skillTexts)) {
     fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -15623,29 +15716,30 @@ async function measureSkillsPage(page, { cuenta, runDir }) {
   await page.locator('[data-capability-row="vg-mia"]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
   const filas = page.locator('[data-capability-row]');
   const origenes = Object.fromEntries(await filas.evaluateAll((nodes) => nodes.map((n) => [n.getAttribute('data-capability-row'), n.getAttribute('data-skill-origin')])));
-  const textoPlugin = await page.locator('[data-capability-row="vgplug:vg-de-plugin"] [data-capability-origin]').innerText();
+  // Los grupos por origen, en su orden; el filtro y el orden de antes ya no existen (los cubren los grupos).
+  const grupos = await page.locator('[data-record-list="skills"] [data-record-group]').evaluateAll((nodes) => nodes.map((n) => n.getAttribute('data-record-group')));
+  const gruposEsperados = ['user', 'organization', 'plugin', 'project'].map((origen) => ui(`settings.skills.group.${origen}`));
+  const sinFiltroNiOrden = (await page.locator('[data-capability-choice="filter"], [data-capability-choice="sort"]').count()) === 0;
+  // El origen de una skill de plugin sale en su detalle (la fila ya no lo repite).
+  await page.locator('[data-capability-row="vgplug:vg-de-plugin"] button').click();
+  const origenDelPlugin = page.locator('[data-skill-detail="vgplug:vg-de-plugin"] [data-skill-field="origin"] dd');
+  await origenDelPlugin.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+  const textoPlugin = await origenDelPlugin.innerText();
   await page.screenshot({ path: path.join(runDir, 'capacidades-skills.png') });
-  await page.locator('[data-capability-search]').fill('proyecto de prueba');
+  await page.locator('[data-record-list="skills"] input[type="search"]').fill('proyecto de prueba');
   const trasBuscar = await filas.count();
-  await page.locator('[data-capability-search]').fill('');
-  await page.locator('[data-capability-choice="filter"]').selectOption('organization');
-  const trasFiltrar = await filas.evaluateAll((nodes) => nodes.map((n) => n.getAttribute('data-capability-row')));
-  await page.locator('[data-capability-choice="filter"]').selectOption('all');
-  await page.locator('[data-capability-tab="discover"]').click();
-  await page.locator('[data-library-section]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-  const selectorDeBiblioteca = await page.locator('[data-library-account]').count();
-  await page.locator('[data-capability-tab="mine"]').click();
+  await page.locator('[data-record-list="skills"] input[type="search"]').fill('');
   const sembradas = { 'vg-mia': 'user', 'vg-proyecto': 'project', 'vgplug:vg-de-plugin': 'plugin', 'vg-org': 'organization' };
   const ok =
     Object.entries(sembradas).every(([nombre, origen]) => origenes[nombre] === origen) &&
     !('vgserver:prompt (MCP)' in origenes) &&
     !('compact' in origenes) &&
+    JSON.stringify(grupos) === JSON.stringify(gruposEsperados) &&
+    sinFiltroNiOrden &&
     textoPlugin.includes('vg-market') &&
-    trasBuscar === 1 &&
-    JSON.stringify(trasFiltrar) === JSON.stringify(['vg-org']) &&
-    selectorDeBiblioteca === 0;
+    trasBuscar === 1;
   const sembradasMedidas = Object.fromEntries(Object.keys(sembradas).map((nombre) => [nombre, origenes[nombre] ?? null]));
-  return { ok, origenes: sembradasMedidas, textoPlugin, trasBuscar, trasFiltrar, selectorDeBiblioteca };
+  return { ok, origenes: sembradasMedidas, grupos, sinFiltroNiOrden, textoPlugin, trasBuscar };
 }
 
 async function measureOrganizationPage(page, { cuenta, runDir }) {
@@ -18068,6 +18162,8 @@ function launchApp(userDataDir, extraEnv = {}) {
       // La biblioteca instala en una cuenta de Claude de PRUEBA dentro del perfil aislado, nunca en una real (el harness no
       // aísla el HOME). Solo la lee una app sin empaquetar.
       MAGE_TEST_LIBRARY_CLAUDE_DIR: path.join(userDataDir, 'library-fixture', '.claude-vglib'),
+      // Igual para Codex: instalar una skill copia ficheros bajo su CODEX_HOME de prueba; no se lanza ningún CLI.
+      MAGE_TEST_LIBRARY_CODEX_DIR: path.join(userDataDir, 'library-fixture', LIBRARY_CODEX_FIXTURE_ACCOUNT_SUFFIX),
       MAGE_MCP_FAKE_SOURCES: mcpFakeSourcesDir(userDataDir),
       MAGE_MCP_FAKE_CLI: '1',
       // MAGE_GH_FAKE: el PR y el CI salen de un `gh` falso en proceso; nunca se lanza el real.

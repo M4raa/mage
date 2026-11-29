@@ -3,8 +3,9 @@
 // sigue), `<carpeta>/.claude/skills/<base>` del proyecto de la última sesión, `<cuenta>/skills/synced/<org>_<usuario>/<base>`
 // de la organización y `<installPath>/skills/<s>` de un plugin `p:s` instalado bajo `<cuenta>/plugins`. La ruta la arma main
 // con nombres validados; el renderer nunca la manda.
-import { isAbsolute, join, relative, sep } from 'node:path';
+import { dirname, isAbsolute, join, relative, sep } from 'node:path';
 import type { SkillFileParams, SkillFileView } from '@shared/capabilities';
+import type { LibraryActionResult, LibraryTarget } from '@shared/ipc';
 import { NATIVE_NAME } from '../capabilityPackage';
 import type { OverviewFs } from './capabilitiesOverview';
 import { pluginInstallPaths } from './pluginFiles';
@@ -71,4 +72,60 @@ export function readSkillFile(deps: SkillFileDeps, params: SkillFileParams): Ski
   const bytes = deps.fs.readFile(path);
   if (bytes.length > SKILL_MAX_BYTES) return { state: 'too_large', path, sizeBytes: bytes.length };
   return { state: 'ok', path, content: bytes.toString('utf8') };
+}
+
+// --- Desinstalar --------------------------------------------------------------------------------------------------
+// Solo las skills que el usuario tiene a mano: las propias (`<cuenta>/skills`) y las del proyecto (`<proyecto>/.claude/skills`).
+// Las de la organización se sincronizan desde claude.ai y las de un plugin se van con el plugin: borrarlas aquí no serviría.
+
+export interface SkillRemoveFs extends OverviewFs {
+  // Ruta real, siguiendo enlaces.
+  readonly realpath: (path: string) => string;
+  // `true` si la ruta ES un enlace (symlink o junction), sin seguirlo.
+  readonly isLink: (path: string) => boolean;
+  // Quita el enlace en sí; nunca lo que hay en su destino.
+  readonly removeLink: (path: string) => void;
+  readonly removeTree: (path: string) => void;
+}
+
+export interface SkillUninstallDeps {
+  readonly fs: SkillRemoveFs;
+  readonly projectDir: string | null;
+  // La instalación de la biblioteca que dejó esta carpeta, si la hay (así su registro no queda colgando).
+  readonly libraryTarget: (accountDir: string, base: string) => LibraryTarget | null;
+  readonly libraryRemove: (target: LibraryTarget) => Promise<LibraryActionResult>;
+}
+
+const REMOVABLE_ORIGINS: ReadonlySet<SkillFileParams['origin']> = new Set(['user', 'project']);
+
+function skillsRoot(deps: SkillUninstallDeps, params: SkillFileParams): string {
+  if (params.origin === 'user') return join(params.accountDir, 'skills');
+  if (params.origin === 'project' && deps.projectDir !== null) return join(deps.projectDir, '.claude', 'skills');
+  throw new Error(`La skill ${JSON.stringify(params.name)} (origen ${params.origin}) no tiene una carpeta de skills de la que desinstalarla`);
+}
+
+// Un enlace se quita como enlace (el usuario enlaza a menudo sus skills a un repositorio suyo); una carpeta de verdad, solo
+// si su ruta REAL cuelga de la raíz.
+function removeFolder(fs: SkillRemoveFs, folder: string, root: string): void {
+  if (fs.isLink(folder)) return fs.removeLink(folder);
+  const real = fs.realpath(folder);
+  if (!isUnder(fs.realpath(root), real)) throw new Error(`La carpeta de la skill resuelve fuera de su raíz (${root}): ${real}`);
+  fs.removeTree(folder);
+}
+
+async function removeThroughLibrary(deps: SkillUninstallDeps, target: LibraryTarget): Promise<void> {
+  const result = await deps.libraryRemove(target);
+  if (result.status !== 'done') throw new Error(`La biblioteca no pudo quitar la skill ${JSON.stringify(target.packageId)}: ${result.status}`);
+}
+
+export async function uninstallSkill(deps: SkillUninstallDeps, params: SkillFileParams): Promise<void> {
+  if (!REMOVABLE_ORIGINS.has(params.origin)) {
+    throw new Error(`Una skill de origen ${JSON.stringify(params.origin)} no se desinstala desde Mage: ${JSON.stringify(params.name)}`);
+  }
+  const root = skillsRoot(deps, params);
+  const file = skillFileCandidates(deps, params).find((candidate) => deps.fs.exists(candidate));
+  if (file === undefined) throw new Error(`No se encuentra la carpeta de la skill ${JSON.stringify(params.name)} (origen ${params.origin})`);
+  const owner = params.origin === 'user' ? deps.libraryTarget(params.accountDir, splitSkillName(params.name).base) : null;
+  if (owner !== null) return removeThroughLibrary(deps, owner);
+  removeFolder(deps.fs, dirname(file), root);
 }
