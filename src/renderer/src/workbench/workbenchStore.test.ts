@@ -1354,6 +1354,20 @@ describe('renameConversation', () => {
     expect(renameSession).not.toHaveBeenCalled();
   });
 
+  it('handleEvent_resumeOnResetCambiadoDesdeMain_marcaYDesmarcaLaPestaña', () => {
+    // Arrange: lo cambia la propia sesión por el MCP, no el menú «+»: la pestaña solo se entera por el evento.
+    const { store } = mounted('idle');
+    expect(store.getState().tabs[0]?.resumeOnReset).toBeUndefined();
+    // Act
+    store.getState().handleEvent('s-a', { kind: 'resume_on_reset_changed', enabled: true });
+    // Assert
+    expect(store.getState().tabs[0]?.resumeOnReset).toBe(true);
+    // Act
+    store.getState().handleEvent('s-a', { kind: 'resume_on_reset_changed', enabled: false });
+    // Assert: apagar quita la marca (como el interruptor del menú)
+    expect(store.getState().tabs[0]?.resumeOnReset).toBeUndefined();
+  });
+
   it('renameConversation_runtimeOcioso_mandaRenameEnTexto', () => {
     const { store, sendMessage, renameSession } = mounted('idle', true, RUNTIME);
 

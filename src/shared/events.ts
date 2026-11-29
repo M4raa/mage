@@ -370,6 +370,8 @@ export type MageEvent =
   // Main cierra una subsesion terminada (o a peticion de su creadora) y la para justo despues de este evento: la pestaña
   // que la tenga abierta suelta su estado de motor y queda lista para reabrirla con `--resume` al escribir.
   | { readonly kind: 'closed_by_mage' }
+  // «Continuar al restablecerse» cambió desde main (la propia sesión lo pidió por el MCP): la pestaña pinta el interruptor.
+  | { readonly kind: 'resume_on_reset_changed'; readonly enabled: boolean }
   // Título que el CLI generó para la conversación tras su primer turno (lo pide main, solo Claude). La transcripción
   // ya lo tiene como `ai-title`; la pestaña lo toma como su nombre.
   | { readonly kind: 'session_title'; readonly title: string }

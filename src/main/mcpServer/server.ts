@@ -23,6 +23,7 @@ export const SESSIONS_INSTRUCTIONS = [
   'Antes de lanzar trabajo largo mira el uso con mage_get_usage; si una sesión puede chocar con la ventana de 5 h, créala con resumeOnReset: true para que siga sola al restablecerse.',
   'Por defecto una sesión creada se cierra 5 minutos después de entregar su resultado; pasa onDone: "keepAlive" si vas a seguir trabajando con ella, y usa mage_close_session para cerrarla antes.',
   'Si el usuario pide una conversación independiente (que no dependa de ti ni te devuelva un resultado), créala con mage_create_session y detached: true: se abre como una conversación normal, sin vínculo contigo.',
+  'Para activar o quitar «Continuar al restablecerse» en tu propia sesión usa mage_set_resume_on_reset (solo Claude por suscripción).',
 ].join('\n');
 
 export const BROWSER_INSTRUCTIONS = 'Cuando el usuario hable del navegador de Mage (el navegador integrado o el panel Navegador), usa las herramientas mage_browser_* (navigate, read_dom, click, type, screenshot, back, close): la página se ve en el panel Navegador de esta conversación. No uses otros navegadores (Playwright, Chrome) para eso. Un .html de la carpeta de trabajo de la conversación se abre directamente con su ruta absoluta: no hace falta servirlo.';
@@ -33,6 +34,7 @@ export const READ_RESULT_DESCRIPTION = 'Lee los mensajes de una sesión (su resp
 export const SEND_DESCRIPTION = 'Manda otro mensaje a una sesión creada: mode direct entra en el turno en marcha; queue espera a que acabe.';
 export const CANCEL_DESCRIPTION = 'Para el turno en marcha de una sesión creada (scope: turn). La sesión sigue existiendo.';
 export const CLOSE_SESSION_DESCRIPTION = 'Cierra ya una sesión creada con mage_create_session: para su proceso y la conversación queda en el historial; un mage_send posterior la reabre. Cerrar una ya cerrada no es un error (closed: false).';
+export const SET_RESUME_ON_RESET_DESCRIPTION = 'Activa (enabled: true) o quita (enabled: false) «Continuar al restablecerse» en TU propia sesión: es el mismo interruptor del menú «+» de su pestaña. Con él activo, si chocas con la ventana de 5 h, cuando se restablece te llega «continúa»; si el límite es el semanal, no se reanuda. Solo funciona en Claude por suscripción: en otra sesión devuelve un error con el proveedor y la facturación. Actúa siempre sobre la sesión que llama, nunca sobre otra. Devuelve { enabled }.';
 export const GET_USAGE_DESCRIPTION = 'Uso de tus cuentas: % de la ventana de 5 h y de la semanal y cuándo se restablece cada una. Úsalo antes de lanzar trabajo largo.';
 
 export interface MageMcpServerOptions extends Omit<HandlerContext, 'scope'> {
@@ -61,4 +63,5 @@ function registerTools(server: McpServer, handlers: MageToolHandlers): void {
   server.registerTool('mage_ask_creator', { description: ASK_CREATOR_DESCRIPTION, inputSchema: schemas.askCreatorInputSchema, outputSchema: schemas.askCreatorOutputSchema }, (input) => safeToolResult(() => handlers.askCreator(input)));
   server.registerTool('mage_close_session', { description: CLOSE_SESSION_DESCRIPTION, inputSchema: schemas.closeInputSchema, outputSchema: schemas.closeOutputSchema }, (input) => safeToolResult(() => handlers.close(input)));
   server.registerTool('mage_get_usage', { description: GET_USAGE_DESCRIPTION, inputSchema: schemas.usageInputSchema, outputSchema: schemas.usageOutputSchema }, (input) => safeToolResult(() => handlers.usage(input)));
+  server.registerTool('mage_set_resume_on_reset', { description: SET_RESUME_ON_RESET_DESCRIPTION, inputSchema: schemas.setResumeOnResetInputSchema, outputSchema: schemas.setResumeOnResetOutputSchema }, (input) => safeToolResult(() => handlers.setResumeOnReset(input)));
 }

@@ -818,3 +818,51 @@ describe('HostSessionsPort.createSession: detached', () => {
     expect(announced.filter((entry) => entry.event.kind === 'delegation_launch')).toHaveLength(1);
   });
 });
+
+describe('HostSessionsPort.setResumeOnReset: sobre la propia sesión', () => {
+  const accounts = [
+    { id: 'acc1', provider: 'claude', name: '.claude', billing: 'subscription' as const },
+    { id: 'api1', provider: 'claude', name: 'api', billing: 'api-key' as const },
+    { id: 'acc2', provider: 'codex', name: '.codex', billing: 'subscription' as const },
+  ];
+  const as = (accountId: string) => {
+    const harness = setup({ usage: { accounts: () => accounts, read: async () => null } });
+    return { ...harness, port: new HostSessionsPort({ ...harness.deps, caller: { sessionId: 'caller-s', conversationId: 'caller-c', accountId } }) };
+  };
+
+  it.each([[true], [false]])('setResumeOnReset_claudePorSuscripcion_%s_actuaSobreLaSesionDelLlamante', async (enabled) => {
+    // Arrange
+    const { port, deps, announced } = as('acc1');
+    // Act
+    const result = await port.setResumeOnReset({ enabled });
+    // Assert
+    expect(result).toEqual({ enabled });
+    expect(deps.setResumeOnReset).toHaveBeenCalledTimes(1);
+    expect(deps.setResumeOnReset).toHaveBeenCalledWith('caller-s', enabled);
+    expect(announced).toEqual([{ sessionId: 'caller-s', event: { kind: 'resume_on_reset_changed', enabled } }]);
+  });
+  it('handlerSetResumeOnReset_cuerpoConIdAjeno_soloActuaSobreLaSesionDelLlamante', async () => {
+    // Arrange: el cuerpo trae el id de OTRA sesión (aunque el esquema ya lo rechaza, el handler no debe leerlo).
+    const { port, deps } = as('acc1');
+    const scope = snapshotScope({ accountIds: ['acc1'], caller: { conversationId: 'caller-c', creatorChain: [] } });
+    const handlers = new MageToolHandlers({ port, scope, store: new MemoryIdempotencyStore(), now: () => AT });
+    // Act
+    const result = await handlers.setResumeOnReset({ enabled: true, conversationId: 'child-c', sessionId: 'child-s' } as never);
+    // Assert
+    expect(result).toEqual({ enabled: true });
+    expect(deps.setResumeOnReset).toHaveBeenCalledTimes(1);
+    expect(deps.setResumeOnReset).toHaveBeenCalledWith('caller-s', true);
+  });
+  it.each([
+    ['codex', 'acc2', 'codex/subscription'],
+    ['cuenta de API', 'api1', 'claude/api-key'],
+    ['cuenta desconocida', 'nope', 'unknown/unknown'],
+  ])('setResumeOnReset_%s_rechazaConLoRecibidoYNoTocaNada', async (_name, accountId, received) => {
+    const { port, deps, announced } = as(accountId);
+    const failure = port.setResumeOnReset({ enabled: true });
+    await expect(failure).rejects.toThrow(`resume_on_reset_unsupported: ${received}`);
+    await expect(failure).rejects.toBeInstanceOf(MageValidationError);
+    expect(deps.setResumeOnReset).not.toHaveBeenCalled();
+    expect(announced).toEqual([]);
+  });
+});

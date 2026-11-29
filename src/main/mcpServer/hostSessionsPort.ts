@@ -24,7 +24,7 @@ import { needsLaunchCard } from './launchCard';
 import type { CreatorFacts } from './launchCard';
 import type { LaunchChoice, PendingLaunches } from './pendingLaunches';
 import { MAX_SESSION_TITLE_CHARS } from './schemas';
-import type { AskCreatorInput, AskCreatorOutput, CancelInput, CancelOutput, CloseOutput, CreatedBy, CreateOutput, ListInput, PublicMessage, SendInput, SendOutput, StatusOutput, UsageAccountEntry } from './types';
+import type { AskCreatorInput, AskCreatorOutput, CancelInput, CancelOutput, CloseOutput, CreatedBy, CreateOutput, ListInput, PublicMessage, SendInput, SendOutput, SetResumeOnResetInput, SetResumeOnResetOutput, StatusOutput, UsageAccountEntry } from './types';
 import type { CreateSessionCommand, CreationRequest, CreationTarget, MageSessionsPort, SessionMetadata } from './sessionsPort';
 
 // El puerto REAL del MCP en main: UNO por conexión, con la sesión que llama ya resuelta. Solo ve a sus
@@ -189,8 +189,19 @@ export class HostSessionsPort implements MageSessionsPort {
     return this.deps.log.get(child.conversationId);
   }
 
+  // «Continuar al restablecerse» de la sesión que llama: el mismo interruptor del menú «+» de su pestaña. Rechaza lo que
+  // no es Claude por suscripción (el error lleva lo recibido) y avisa a la pestaña, que pinta el interruptor.
+  async setResumeOnReset(input: SetResumeOnResetInput): Promise<SetResumeOnResetOutput> {
+    const { caller, coordinator } = this.deps;
+    const provider = this.deps.usage.accounts().find((account) => account.id === caller.accountId)?.provider;
+    this.assertResumeSupported({ provider: provider ?? 'unknown', accountId: caller.accountId });
+    this.deps.setResumeOnReset(caller.sessionId, input.enabled);
+    coordinator.announce(caller.sessionId, { kind: 'resume_on_reset_changed', enabled: input.enabled });
+    return { enabled: input.enabled };
+  }
+
   // Rechazo ANTES de crear nada: la opción solo existe en Claude por suscripción (el error lleva lo recibido).
-  private assertResumeSupported(target: CreationTarget): void {
+  private assertResumeSupported(target: { readonly provider: string; readonly accountId: string }): void {
     const billing = this.deps.usage.accounts().find((account) => account.id === target.accountId)?.billing;
     if (!supportsResumeOnReset(target.provider, billing)) {
       throw new MageValidationError(`resume_on_reset_unsupported: ${target.provider}/${billing ?? 'unknown'}`);
@@ -430,6 +441,7 @@ export class ExternalSessionsPort implements MageSessionsPort {
   askCreator(): Promise<never> { return reject(); }
   getUsage(): Promise<never> { return reject(); }
   closeSession(): Promise<never> { return reject(); }
+  setResumeOnReset(): Promise<never> { return reject(); }
 }
 function reject(): Promise<never> {
   return Promise.reject(new MagePolicyError('mage_external_caller: las herramientas de Mage solo funcionan desde una sesión lanzada por Mage'));
