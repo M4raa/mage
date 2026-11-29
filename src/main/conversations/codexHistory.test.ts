@@ -1,8 +1,11 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join, sep } from 'node:path';
-import { describe, expect, it, vi } from 'vitest';
+import { zstdCompressSync } from 'node:zlib';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CodexHistoryService, ROLLOUT_NAME } from './codexHistory';
 import type { ConversationsDeps } from './conversationsService';
+import { MAX_DECOMPRESSED_BYTES, readHeadText, readTailText } from './rolloutFile';
 
 const HOME = join('C:', 'home', '.codex-x');
 const ROLLOUT = readFileSync(join(__dirname, '..', '..', 'shared', 'fixtures', 'codex-rollout.jsonl'), 'utf8');
@@ -257,5 +260,111 @@ describe('CodexHistoryService (K06: modo, hijos y ficheros)', () => {
     const service = new CodexHistoryService(fakeDeps({ [join(DAY, FILE)]: ROLLOUT }), vi.fn(), decorate);
 
     expect(service.list(HOME)[0]?.title).toBe('Copia de Lista los ficheros (11)');
+  });
+});
+
+// Rollouts que Codex Desktop comprime a `.jsonl.zst` tras unos días sin escribirse. Los fixtures se generan aquí con
+// `zstdCompressSync` en una carpeta temporal (nunca los rollouts reales del usuario).
+describe('CodexHistoryService — rollouts comprimidos (.jsonl.zst)', () => {
+  const ZST_FILE = `${FILE}.zst`;
+  const dirs: string[] = [];
+  afterEach(() => {
+    for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+  });
+
+  function tempDay(): string {
+    const home = mkdtempSync(join(tmpdir(), 'mage-codex-zst-'));
+    dirs.push(home);
+    const day = join(home, 'sessions', '2026', '10', '05');
+    mkdirSync(day, { recursive: true });
+    return day;
+  }
+  const realDeps: ConversationsDeps = {
+    exists: existsSync,
+    listDir: (path) => readdirSync(path),
+    isDirectory: (path) => statSync(path).isDirectory(),
+    statFile: (path) => ({ mtimeMs: statSync(path).mtimeMs, sizeBytes: statSync(path).size }),
+    readPrefix: readHeadText,
+    readSuffix: readTailText,
+  };
+  const homeOf = (day: string): string => join(day, '..', '..', '..', '..');
+  const writeZst = (path: string, text: string): void => writeFileSync(path, zstdCompressSync(Buffer.from(text)));
+  const touch = (path: string, iso: string): void => utimesSync(path, new Date(iso), new Date(iso));
+
+  it('list_rolloutZst_seListaConSuTitulo', () => {
+    const day = tempDay();
+    writeZst(join(day, ZST_FILE), ROLLOUT);
+
+    const [first, ...rest] = new CodexHistoryService(realDeps, vi.fn()).list(homeOf(day));
+
+    expect(rest).toEqual([]);
+    expect(first).toMatchObject({ sessionId: THREAD, cwd: 'C:\\proyecto', title: 'Lista los ficheros', providerId: 'codex' });
+  });
+
+  it('list_rolloutZst_laFechaSaleDeLaUltimaLineaDelContenido', () => {
+    const day = tempDay();
+    writeZst(join(day, ZST_FILE), ROLLOUT);
+    touch(join(day, ZST_FILE), '2026-10-05T07:00:00.000Z');
+
+    expect(new CodexHistoryService(realDeps, vi.fn()).list(homeOf(day))[0]?.updatedAtMs).toBe(Date.parse('2026-10-05T08:00:10.000Z'));
+  });
+
+  it('list_jsonlYZstDelMismoHilo_unaFilaConElMasReciente', () => {
+    const day = tempDay();
+    const viejo = ROLLOUT.replace('Lista los ficheros', 'Titulo del zst');
+    writeZst(join(day, ZST_FILE), viejo);
+    writeFileSync(join(day, FILE), ROLLOUT);
+    touch(join(day, ZST_FILE), '2026-10-10T00:00:00.000Z');
+    touch(join(day, FILE), '2026-10-20T00:00:00.000Z');
+    const service = new CodexHistoryService(realDeps, vi.fn());
+
+    const rows = service.list(homeOf(day));
+
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.title).toBe('Lista los ficheros');
+    expect(service.findRollout(homeOf(day), THREAD)).toBe(join(day, FILE));
+    // Y al revés: si el comprimido es el más reciente, manda él.
+    touch(join(day, ZST_FILE), '2026-10-30T00:00:00.000Z');
+    const flipped = new CodexHistoryService(realDeps, vi.fn());
+    expect(flipped.list(homeOf(day))[0]?.title).toBe('Titulo del zst');
+    expect(flipped.findRollout(homeOf(day), THREAD)).toBe(join(day, ZST_FILE));
+  });
+
+  it('list_zstCorrupto_seIgnoraYAvisaUnaVez', () => {
+    const day = tempDay();
+    writeFileSync(join(day, ZST_FILE), 'esto no es zstd');
+    const log = vi.fn();
+    const service = new CodexHistoryService(realDeps, log);
+
+    expect(service.list(homeOf(day))).toEqual([]);
+    expect(service.list(homeOf(day))).toEqual([]);
+
+    expect(log).toHaveBeenCalledTimes(1);
+    expect(log).toHaveBeenCalledWith('warn', expect.any(String), expect.objectContaining({ file: join(day, ZST_FILE) }));
+  });
+
+  it('list_zstPorEncimaDelTope_noLanzaNiSaleYAvisaUnaVez', () => {
+    const day = tempDay();
+    writeZst(join(day, ZST_FILE), 'x'.repeat(MAX_DECOMPRESSED_BYTES + 1));
+    const log = vi.fn();
+    const service = new CodexHistoryService(realDeps, log);
+
+    expect(service.list(homeOf(day))).toEqual([]);
+    expect(service.list(homeOf(day))).toEqual([]);
+
+    expect(log).toHaveBeenCalledTimes(1);
+  });
+
+  it('list_zstDeUnSegmentoYSuJsonl_unSoloSegmentoElMasReciente', () => {
+    const day = tempDay();
+    writeFileSync(join(day, FILE), ROLLOUT);
+    writeZst(join(day, `${segmentFile(1)}.zst`), segmentMeta('2026-10-05T10:00:00.000Z'));
+    writeFileSync(join(day, segmentFile(1)), segmentMeta('2026-10-05T10:00:00.000Z'));
+    touch(join(day, `${segmentFile(1)}.zst`), '2026-10-01T00:00:00.000Z');
+    touch(join(day, segmentFile(1)), '2026-10-02T00:00:00.000Z');
+
+    const files = new CodexHistoryService(realDeps, vi.fn()).threadFiles(homeOf(day), THREAD);
+
+    expect(files).toEqual([join(day, FILE), join(day, segmentFile(1))]);
   });
 });

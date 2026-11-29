@@ -1,8 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
-import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { listTranscripts, parseUsageHistoryCache, readRange } from './usageHistoryFs';
+import { zstdCompressSync } from 'node:zlib';
+import { listCodexRollouts, listTranscripts, parseUsageHistoryCache, readRange } from './usageHistoryFs';
 import { EMPTY_CACHE } from './usageHistoryService';
 
 describe('listTranscripts', () => {
@@ -20,6 +21,61 @@ describe('listTranscripts', () => {
 
   it('listTranscripts_carpetaQueNoExiste_vacio', async () => {
     expect(await listTranscripts(join(tmpdir(), 'no-existe-mage-usage'))).toEqual([]);
+  });
+});
+
+// Rollouts de Codex comprimidos a `.jsonl.zst` (fixtures generados aquí con `zstdCompressSync`).
+describe('listCodexRollouts — .jsonl.zst', () => {
+  const NAME = 'rollout-2026-10-05T08-00-00-11111111-2222-3333-4444-555555555555';
+  const CONTENT = '{"a":1}\n{"b":2}\n';
+  const dayDir = (): string => {
+    const root = mkdtempSync(join(tmpdir(), 'mage-usage-zst-'));
+    const day = join(root, '2026', '10', '05');
+    mkdirSync(day, { recursive: true });
+    return root;
+  };
+  const dayOf = (root: string): string => join(root, '2026', '10', '05');
+  const touch = (path: string, iso: string): void => utimesSync(path, new Date(iso), new Date(iso));
+
+  it('listCodexRollouts_zst_seListaConElTamañoDescomprimidoYElIdDelHilo', async () => {
+    const root = dayDir();
+    writeFileSync(join(dayOf(root), `${NAME}.jsonl.zst`), zstdCompressSync(Buffer.from(CONTENT)));
+
+    const files = await listCodexRollouts(root);
+
+    expect(files).toHaveLength(1);
+    expect(files[0]).toMatchObject({ sessionId: NAME, sizeBytes: Buffer.byteLength(CONTENT) });
+  });
+
+  it('listCodexRollouts_jsonlYZstDelMismoHilo_unoSoloElMasReciente', async () => {
+    const root = dayDir();
+    writeFileSync(join(dayOf(root), `${NAME}.jsonl.zst`), zstdCompressSync(Buffer.from(CONTENT)));
+    writeFileSync(join(dayOf(root), `${NAME}.jsonl`), CONTENT + CONTENT);
+    touch(join(dayOf(root), `${NAME}.jsonl.zst`), '2026-10-10T00:00:00.000Z');
+    touch(join(dayOf(root), `${NAME}.jsonl`), '2026-10-20T00:00:00.000Z');
+
+    const files = await listCodexRollouts(root);
+
+    expect(files.map((f) => f.path)).toEqual([join(dayOf(root), `${NAME}.jsonl`)]);
+  });
+
+  it('listCodexRollouts_zstCorrupto_noCuentaYAvisaConLaRuta', async () => {
+    const root = dayDir();
+    writeFileSync(join(dayOf(root), `${NAME}.jsonl.zst`), 'esto no es zstd');
+    const onUnreadable = vi.fn();
+
+    const files = await listCodexRollouts(root, onUnreadable);
+
+    expect(files).toEqual([]);
+    expect(onUnreadable).toHaveBeenCalledWith(join(dayOf(root), `${NAME}.jsonl.zst`), expect.any(Error));
+  });
+
+  it('readRange_zst_leeEsosBytesDelContenidoDescomprimido', async () => {
+    const root = dayDir();
+    const path = join(dayOf(root), `${NAME}.jsonl.zst`);
+    writeFileSync(path, zstdCompressSync(Buffer.from(CONTENT)));
+
+    expect((await readRange(path, 8, 15)).toString()).toBe('{"b":2}');
   });
 });
 
