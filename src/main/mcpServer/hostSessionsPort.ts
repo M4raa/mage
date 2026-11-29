@@ -256,15 +256,17 @@ export class HostSessionsPort implements MageSessionsPort {
     return conversationId;
   }
 
-  // `detached`: una conversación normal. Sin vínculo con quien la pidió: no se anota como delegada (no sale «Encargada
-  // por»), no entra en el registro (ni resultado para la creadora ni lista suya) y no se programa su cierre. Lo demás es
-  // lo de siempre: modo de Codex, «Continuar al restablecerse» y el primer mensaje.
+  // `detached`: una conversación normal. Sin vínculo con quien la pidió: no sale «Encargada por» (`createdBy` null), no
+  // entra en el registro (ni resultado para la creadora ni lista suya) y no se programa su cierre. Lo único que se anota
+  // es su cadena de creadoras, para el TOPE de profundidad: cuenta como hija de su creadora (la suya + 1) y lo que ella
+  // cree parte de ahí. Lo demás es lo de siempre: modo de Codex, «Continuar al restablecerse» y el primer mensaje.
   private async startDetached(cmd: Delegation, settings: DelegatedSettings): Promise<string> {
     const { target, prompt, requestId } = cmd;
     const sessionId = this.launchTranslated(launchRequestOf(cmd, settings), null, cmd.title ?? titleOf(prompt));
     if (target.provider === 'codex') this.setCodexMode(sessionId, settings.permissionMode);
     if (cmd.resumeOnReset === true) this.deps.setResumeOnReset(sessionId, true);
     const conversationId = await this.waitForConversationId(sessionId);
+    this.deps.index.recordDelegation(conversationId, { createdBy: null, creatorChain: cmd.creatorChain });
     this.deps.coordinator.send({ sessionId, text: prompt, commandId: requestId });
     return conversationId;
   }

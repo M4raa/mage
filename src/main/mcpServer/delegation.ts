@@ -1,6 +1,14 @@
+import type { DelegationRecord } from '@shared/conversationIndex';
 import { MagePolicyError } from './errors';
 export const DEFAULT_MAX_DELEGATION_DEPTH = 3;
 export const MAX_DELEGATION_DEPTH = 5;
+
+// La cadena con la que una conversación cuenta como DELEGADA (sin tarjeta «Lanzar» al crear, con usuario o no). Una
+// `detached` guarda su cadena solo para el tope de profundidad, pero es una conversación normal: sin «Encargada por»
+// (`createdBy` null) no es delegada.
+export function delegateChainOf(record: DelegationRecord): readonly string[] {
+  return record.createdBy === null ? [] : record.creatorChain;
+}
 
 export function validateDelegation(input: { creatorChain: readonly string[]; callerId?: string; maxDepth?: number }): string[] {
   const { creatorChain, callerId, maxDepth = DEFAULT_MAX_DELEGATION_DEPTH } = input;

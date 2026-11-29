@@ -137,6 +137,10 @@ describe('snapshotEvents', () => {
   it('snapshotEvents_empty_returnsEmpty', () => {
     expect(snapshotEvents(snapshot())).toEqual([]);
   });
+
+  it('snapshotEvents_conResumeOnReset_emiteElEventoDelInterruptor', () => {
+    expect(snapshotEvents(snapshot({ resumeOnReset: true }))).toEqual([{ kind: 'resume_on_reset_changed', enabled: true }]);
+  });
 });
 
 describe('pinnedAccountMissing', () => {

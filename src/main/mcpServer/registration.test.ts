@@ -89,6 +89,13 @@ describe('mageMcpServer', () => {
 });
 
 describe('withMageReadOnlyAllow', () => {
+  it('withMageReadOnlyAllow_sinFragmento_incluyeAutorreanudarSinPermiso', () => {
+    const allow = (withMageReadOnlyAllow(null).permissions as { allow: string[] }).allow;
+
+    expect(allow).toContain('mcp__mage__mage_set_resume_on_reset');
+    expect(allow).not.toContain('mcp__mage__mage_create_session');
+  });
+
   it('withMageReadOnlyAllow_sinFragmento_soloLasDeSoloLectura', () => {
     const fragment = withMageReadOnlyAllow(null);
 

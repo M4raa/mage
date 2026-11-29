@@ -77,10 +77,14 @@ export const MAGE_MCP_OFF_NOTICE = [
   'No lo sustituyas por subagentes (Agent/Task), por el CLI desde la consola (claude -p, codex exec) ni por otro navegador (Playwright, Chrome) salvo que el usuario te lo pida expresamente.',
 ].join('\n');
 
-// P-038 V14: las herramientas de Mage que solo LEEN no piden permiso (consultar sesiones, leer su respuesta, leer o
-// capturar la página). Crear, mandar, cancelar, navegar, pulsar y escribir siguen preguntando. Formato de regla del
-// CLI de Claude para una herramienta MCP: `mcp__<servidor>__<herramienta>`.
-export const MAGE_READ_ONLY_TOOLS = ['mage_list_sessions', 'mage_get_status', 'mage_read_result', 'mage_get_usage', 'mage_browser_read_dom', 'mage_browser_screenshot'] as const;
+// Las herramientas de Mage que no piden permiso: las que solo LEEN (consultar sesiones, leer su respuesta, leer o
+// capturar la página) y `mage_set_resume_on_reset`, que solo actúa sobre la sesión que llama (su propio interruptor).
+// Crear, mandar, cancelar, navegar, pulsar y escribir siguen preguntando. Formato de regla del CLI de Claude para una
+// herramienta MCP: `mcp__<servidor>__<herramienta>`.
+export const MAGE_READ_ONLY_TOOLS = [
+  'mage_list_sessions', 'mage_get_status', 'mage_read_result', 'mage_get_usage', 'mage_browser_read_dom', 'mage_browser_screenshot',
+  'mage_set_resume_on_reset',
+] as const;
 
 type SettingsFragment = Readonly<Record<string, unknown>>;
 
