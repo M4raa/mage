@@ -639,6 +639,70 @@ const CHECKS = [
     },
   },
   {
+    // El buscador de atajos también busca por la combinación que se ve, y «Solo los cambiados» deja solo los que se
+    // tocaron. «Restablecer todo» y «Restablecer» solo salen cuando hay algún cambio. El cambio se hace con la acción
+    // del store (el contrato real, la captura por teclado ya la prueba su caso) y al acabar se devuelven los atajos
+    // que hubiera en el perfil.
+    name: 'Ajustes › Atajos: el buscador encuentra por tecla y «Solo los cambiados» filtra',
+    state: { settingsSection: ui('settings.sections.keybindings.nav') },
+    async run(page) {
+      await openSection(page, uiRegExp('settings.sections.keybindings.nav'));
+      const buscador = page.getByRole('textbox', { name: ui('settings.keybindings.searchAria') });
+      await buscador.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+      const filas = page.locator('[data-keybinding-keys]');
+      const solo = page.getByRole('checkbox', { name: ui('settings.keybindings.onlyChanged') });
+      const restablecerTodo = page.getByRole('button', { name: ui('settings.keybindings.resetAll'), exact: true });
+      const fijar = (overrides) =>
+        page.evaluate(async (valor) => {
+          const store = window.__mageDev.store;
+          const settings = { ...store.getState().settings, keybindingOverrides: valor };
+          store.setState({ settings });
+          await window.mage.saveSettings(settings);
+        }, overrides);
+      const previos = await page.evaluate(() => window.__mageDev.store.getState().settings.keybindingOverrides);
+      try {
+        await fijar([]);
+        const total = await filas.count();
+        // Por tecla: la combinación de «Abrir Ajustes» (se lee de su fila, así vale en cualquier sistema).
+        const combinacion = (await page.locator('[data-keybinding-keys="app.openSettings"]').innerText()).trim();
+        await buscador.fill(combinacion);
+        await page.waitForFunction((n) => document.querySelectorAll('[data-keybinding-keys]').length !== n, total, { timeout: CONFIG.actionTimeoutMs }).catch(() => undefined);
+        const porTecla = await filas.evaluateAll((nodos) => nodos.map((n) => n.getAttribute('data-keybinding-keys')));
+        await buscador.fill('');
+        // «Solo los cambiados» sin ningún cambio: lista vacía, con su frase y sin Restablecer todo.
+        await solo.check();
+        const sinCambios = { filas: await filas.count(), todo: await restablecerTodo.count() };
+        await page.evaluate(() => window.__mageDev.store.getState().setKeybindingOverride('app.toggleSidebar', 'CmdOrCtrl+Alt+Shift+K'));
+        await page.waitForFunction(() => document.querySelectorAll('[data-keybinding-keys]').length === 1, null, { timeout: CONFIG.actionTimeoutMs }).catch(() => undefined);
+        const conUno = {
+          ids: await filas.evaluateAll((nodos) => nodos.map((n) => n.getAttribute('data-keybinding-keys'))),
+          marcas: await page.locator('[data-keybinding-changed]').count(),
+          todo: await restablecerTodo.count(),
+        };
+        await solo.uncheck();
+        const todas = await filas.count();
+        await solo.check();
+        await page.getByRole('button', { name: ui('settings.keybindings.reset'), exact: true }).click();
+        await page.waitForFunction(() => document.querySelectorAll('[data-keybinding-keys]').length === 0, null, { timeout: CONFIG.actionTimeoutMs }).catch(() => undefined);
+        const tras = {
+          filas: await filas.count(),
+          todo: await restablecerTodo.count(),
+          overrides: await page.evaluate(() => window.__mageDev.store.getState().settings.keybindingOverrides.length),
+        };
+        const ok =
+          total > 1 && combinacion.length > 0 &&
+          porTecla.length === 1 && porTecla[0] === 'app.openSettings' &&
+          sinCambios.filas === 0 && sinCambios.todo === 0 &&
+          conUno.ids.length === 1 && conUno.ids[0] === 'app.toggleSidebar' && conUno.marcas === 1 && conUno.todo === 1 &&
+          todas === total && tras.filas === 0 && tras.todo === 0 && tras.overrides === 0;
+        return { ok, detail: JSON.stringify({ total, combinacion, porTecla, sinCambios, conUno, todas, tras }) };
+      } finally {
+        if (await solo.isChecked()) await solo.uncheck();
+        await fijar(previos);
+      }
+    },
+  },
+  {
     // M3: tema claro/oscuro. Se mide el efecto REAL en el DOM (data-theme en <html>), no el clic.
     name: 'Apariencia: cambiar de tema aplica data-theme',
     state: { settingsSection: ui('settings.sections.appearance.nav') },
@@ -662,22 +726,24 @@ const CHECKS = [
     state: { settingsSection: ui('settings.sections.appearance.nav') },
     async run(page, { userDataDir }) {
       await openSection(page, uiRegExp('settings.sections.appearance.nav'));
-      const label = page.locator('[data-setting="ui-language"] > span').first();
+      // La etiqueta del campo es el nombre accesible de su grupo de opciones (`role=radiogroup`).
+      const grupo = '[data-setting="ui-language"] [role="radiogroup"]';
       const previo = await page.evaluate(() => {
         window.__mageF31Marca = true;
         return window.__mageDev.store.getState().settings.uiLanguage ?? null;
       });
-      const inicial = await label.textContent();
+      const inicial = await page.locator(grupo).getAttribute('aria-label');
       // Va al OTRO idioma del de la tanda (`--lang`), así vale partiendo del castellano o del inglés.
       const destino = getUiLanguage() === 'en' ? 'es' : 'en';
       const etiquetaDestino = uiIn(destino, 'settings.language.label');
-      await page.locator(`[data-setting="ui-language"] [data-language="${destino}"]`).click();
-      await page.waitForFunction((esperado) => document.querySelector('[data-setting="ui-language"] > span')?.textContent === esperado, etiquetaDestino, { timeout: CONFIG.actionTimeoutMs }).catch(() => undefined);
-      const enCaliente = await page.evaluate(() => ({
-        texto: document.querySelector('[data-setting="ui-language"] > span')?.textContent ?? null,
+      // El nombre de cada idioma es su endónimo, igual en los dos catálogos.
+      await page.locator('[data-setting="ui-language"]').getByRole('radio', { name: uiIn('es', `settings.language.${destino}`), exact: true }).click();
+      await page.waitForFunction(({ selector, esperado }) => document.querySelector(selector)?.getAttribute('aria-label') === esperado, { selector: grupo, esperado: etiquetaDestino }, { timeout: CONFIG.actionTimeoutMs }).catch(() => undefined);
+      const enCaliente = await page.evaluate((selector) => ({
+        texto: document.querySelector(selector)?.getAttribute('aria-label') ?? null,
         lang: document.documentElement.lang,
         sinRecargar: window.__mageF31Marca === true,
-      }));
+      }), grupo);
       const file = path.join(userDataDir, 'app-settings.json');
       const enDisco = await waitForFile(file, (text) => JSON.parse(text).uiLanguage === destino);
       await page.reload();

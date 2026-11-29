@@ -1,15 +1,12 @@
 import { Fragment, useEffect, useRef, useState } from 'react';
-import { LanguageControl } from './LanguageControl';
-import { AvatarsPlacementControl, SeparatorContrastControl } from './AppearanceChoice';
 import { canCheckForUpdates, updateStatusText } from '../updateStatus';
-import type { ImportedTheme, ThemePreference } from '@shared/settings';
-import { UI_SCALE_MAX, UI_SCALE_MIN, UI_SCALE_STEP } from '@shared/settings';
-import type { KeybindingOverride } from '@shared/settings';
 import type { AboutInfo } from '@shared/ipc';
 import { useWorkbenchStore } from '../workbenchStore';
 import { SETTINGS_SECTIONS, initialSection, sectionByKey, type SectionKey } from './settings/settingsSections';
+import { AppearanceSection } from './settings/AppearanceSection';
 import { ConversationsSection } from './settings/ConversationsSection';
 import { HooksPermissionsSection } from './settings/HooksPermissionsSection';
+import { KeybindingsSection } from './settings/KeybindingsSection';
 import { NotificationsSection } from './settings/NotificationsSection';
 import { WindowSection } from './settings/WindowSection';
 import { LibrarySection } from './settings/LibrarySection';
@@ -18,18 +15,12 @@ import { OrganizationPage } from './settings/OrganizationPage';
 import { PluginsPage } from './settings/PluginsPage';
 import { SkillsPage } from './settings/SkillsPage';
 import { ProvidersSection } from './settings/ProvidersSection';
-import { ThemeMarketSection } from './settings/ThemeMarketSection';
 import { useDialogA11y } from '../a11y/useDialogA11y';
 import { Icon } from './Icon';
-import { KEYBINDING_ACTIONS, type KeybindingAction } from '../keybindings/actionCatalog';
-import { findConflict } from '../keybindings/conflicts';
-import { comboFromEvent, displayKeyCombo, formatKeyCombo, parseKeyCombo } from '../keybindings/keyParser';
 import { isArrowNavKey, nextIndexForArrow } from '../a11y/keyboardNav';
-import { isMacPlatform } from '../keybindings/platform';
 import { changelogEntriesFor } from '../releaseNotesContent';
 import { useT, useUiLanguageStore } from '../../i18n/uiLanguage';
 import { aboutNoticesText } from '../aboutView';
-import type { MessageKey } from '@shared/i18n/messageKeys.generated';
 import { describeError } from '../describeError';
 
 // Contadores de problemas de la navegación (Cuentas, Proveedores y MCP). Todavía ninguna sección tiene
@@ -64,18 +55,6 @@ export function SettingsView(): React.JSX.Element | null {
 function SettingsDialog(): React.JSX.Element {
   const t = useT();
   const closeSettings = useWorkbenchStore((s) => s.closeSettings);
-  const theme = useWorkbenchStore((s) => s.settings.theme);
-  const setTheme = useWorkbenchStore((s) => s.setTheme);
-  const backgroundOpacity = useWorkbenchStore((s) => s.settings.backgroundOpacity);
-  const setBackgroundOpacity = useWorkbenchStore((s) => s.setBackgroundOpacity);
-  const importedThemes = useWorkbenchStore((s) => s.settings.importedThemes);
-  const activeThemeId = useWorkbenchStore((s) => s.settings.activeThemeId);
-  const applyImportedTheme = useWorkbenchStore((s) => s.applyImportedTheme);
-  const selectImportedTheme = useWorkbenchStore((s) => s.selectImportedTheme);
-  const removeImportedTheme = useWorkbenchStore((s) => s.removeImportedTheme);
-  const keybindingOverrides = useWorkbenchStore((s) => s.settings.keybindingOverrides);
-  const setKeybindingOverride = useWorkbenchStore((s) => s.setKeybindingOverride);
-  const resetAllKeybindings = useWorkbenchStore((s) => s.resetAllKeybindings);
   const requestedSection = useWorkbenchStore((s) => s.settingsSection);
   const [section, setSection] = useState<SectionKey>(() => initialSection(requestedSection));
   const dialogRef = useDialogA11y({ onClose: closeSettings });
@@ -161,19 +140,7 @@ function SettingsDialog(): React.JSX.Element {
             className="flex min-h-0 flex-1 flex-col"
           >
             {section === 'notifications' && <NotificationsSection />}
-            {section === 'appearance' && (
-              <AppearanceSection
-                theme={theme}
-                activeThemeId={activeThemeId}
-                importedThemes={importedThemes}
-                onChangeTheme={setTheme}
-                onApplyImported={applyImportedTheme}
-                onSelectImported={selectImportedTheme}
-                onRemoveImported={removeImportedTheme}
-                backgroundOpacity={backgroundOpacity}
-                onChangeBackgroundOpacity={setBackgroundOpacity}
-              />
-            )}
+            {section === 'appearance' && <AppearanceSection />}
             {section === 'providers' && <ProvidersSection />}
             {section === 'window' && <WindowSection />}
             {section === 'mcp' && <ConnectorsPage />}
@@ -186,139 +153,10 @@ function SettingsDialog(): React.JSX.Element {
             {section === 'conversations' && <ConversationsSection />}
             {section === 'releaseNotes' && <ReleaseNotesSection />}
             {section === 'about' && <AboutSection />}
-            {section === 'keybindings' && (
-              <KeybindingsSection
-                overrides={keybindingOverrides}
-                onSetOverride={setKeybindingOverride}
-                onResetAll={resetAllKeybindings}
-              />
-            )}
+            {section === 'keybindings' && <KeybindingsSection />}
           </div>
         </div>
       </div>
-    </div>
-  );
-}
-
-// Opciones de tema (orden Sistema/Claro/Oscuro). El valor viaja tal cual a setTheme (ThemePreference).
-// `label` y `hint` son claves: se traducen al pintar.
-const THEME_OPTIONS = [
-  { value: 'system', label: 'settings.appearance.theme.system', hint: 'settings.appearance.theme.systemHint' },
-  { value: 'light', label: 'settings.appearance.theme.light', hint: 'settings.appearance.theme.lightHint' },
-  { value: 'dark', label: 'settings.appearance.theme.dark', hint: 'settings.appearance.theme.darkHint' },
-] as const satisfies readonly { readonly value: ThemePreference; readonly label: MessageKey; readonly hint: MessageKey }[];
-
-// Seccion Apariencia: tema base (tarjetas) + temas importados de Open VSX. Todo se aplica al instante.
-// Escala de la interfaz. Lee y escribe del store directamente en vez de viajar como dos props mas por
-// `AppearanceSection`: es un control autonomo y el store ya es la fuente de verdad de los ajustes.
-function UiScaleControl(): React.JSX.Element {
-  const uiScale = useWorkbenchStore((s) => s.settings.uiScale);
-  const setUiScale = useWorkbenchStore((s) => s.setUiScale);
-  const t = useT();
-  return (
-    <div className="flex flex-col gap-[8px]">
-      <span className="text-[10.5px] font-bold tracking-[.06em] text-mg-ter">{t('settings.appearance.uiScaleLabel')}</span>
-      <div className="flex items-center gap-[12px]">
-        <input
-          type="range"
-          min={UI_SCALE_MIN}
-          max={UI_SCALE_MAX}
-          step={UI_SCALE_STEP}
-          value={uiScale}
-          onChange={(e) => setUiScale(Number(e.target.value))}
-          aria-label={t('settings.appearance.uiScaleAria')}
-          className="h-[4px] flex-1 cursor-pointer appearance-none rounded-full bg-mg-track accent-mg-fill"
-        />
-        <span data-setting="ui-scale" className="w-[42px] text-right font-mono text-[11px] tabular-nums text-mg-body2">
-          {uiScale}%
-        </span>
-      </div>
-      <span className="text-[10.5px] text-mg-muted">
-        {t('settings.appearance.uiScaleHint', { min: UI_SCALE_MIN, max: UI_SCALE_MAX })}
-      </span>
-    </div>
-  );
-}
-
-function AppearanceSection({
-  theme,
-  activeThemeId,
-  importedThemes,
-  onChangeTheme,
-  onApplyImported,
-  onSelectImported,
-  onRemoveImported,
-  backgroundOpacity,
-  onChangeBackgroundOpacity,
-}: {
-  readonly theme: ThemePreference;
-  readonly activeThemeId: string | null;
-  readonly importedThemes: readonly ImportedTheme[];
-  readonly onChangeTheme: (pref: ThemePreference) => void;
-  readonly onApplyImported: (imported: ImportedTheme) => void;
-  readonly onSelectImported: (id: string | null) => void;
-  readonly onRemoveImported: (id: string) => void;
-  readonly backgroundOpacity: number;
-  readonly onChangeBackgroundOpacity: (percent: number) => void;
-}): React.JSX.Element {
-  const t = useT();
-  return (
-    <div className="flex min-h-0 flex-1 flex-col gap-[16px] overflow-y-auto p-[14px_16px]">
-      <LanguageControl />
-      <UiScaleControl />
-      <AvatarsPlacementControl />
-      <SeparatorContrastControl />
-      <div className="flex flex-col gap-[8px]">
-        <span className="text-[10.5px] font-bold tracking-[.06em] text-mg-ter">{t('settings.appearance.opacityLabel')}</span>
-        <div className="flex items-center gap-[12px]">
-          <input
-            type="range"
-            min={50}
-            max={100}
-            step={1}
-            value={backgroundOpacity}
-            onChange={(e) => onChangeBackgroundOpacity(Number(e.target.value))}
-            aria-label={t('settings.appearance.opacityAria')}
-            className="h-[4px] flex-1 cursor-pointer appearance-none rounded-full bg-mg-track accent-mg-fill"
-          />
-          <span className="w-[42px] text-right font-mono text-[11px] tabular-nums text-mg-body2">{backgroundOpacity}%</span>
-        </div>
-        <span className="text-[10.5px] text-mg-muted">
-          {t('settings.appearance.opacityHint')}
-        </span>
-      </div>
-      <div className="flex flex-col gap-[8px]">
-        <span className="text-[10.5px] font-bold tracking-[.06em] text-mg-ter">{t('settings.appearance.baseThemeLabel')}</span>
-        <div className="flex gap-[8px]">
-          {THEME_OPTIONS.map((option) => {
-            // Una tarjeta base solo esta "activa" si no hay tema importado activo.
-            const selected = activeThemeId === null && option.value === theme;
-            return (
-              <button
-                key={option.value}
-                onClick={() => onChangeTheme(option.value)}
-                data-tip={t(option.hint)}
-                aria-pressed={selected}
-                className={`flex-1 rounded-[8px] border px-[12px] py-[10px] text-left ${
-                  selected ? 'border-mg-focus bg-mg-sel text-mg-sel-ink relative before:pointer-events-none before:absolute before:inset-y-0 before:left-0 before:w-[2px] before:bg-mg-sel-mark' : 'border-mg-border-ctrl text-mg-body2 hover:bg-mg-hover'
-                }`}
-              >
-                <div className="text-[12px] font-semibold">{t(option.label)}</div>
-                <div className="mt-[3px] text-[10.5px] leading-[1.4] text-mg-ter">{t(option.hint)}</div>
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      <ThemeMarketSection
-        activeThemeId={activeThemeId}
-        importedThemes={importedThemes}
-        backgroundOpacity={backgroundOpacity}
-        onApplyImported={onApplyImported}
-        onSelect={onSelectImported}
-        onRemove={onRemoveImported}
-      />
     </div>
   );
 }
@@ -481,195 +319,6 @@ function AboutSection(): React.JSX.Element {
       >
         {aboutNoticesText(about, error, t)}
       </pre>
-    </div>
-  );
-}
-
-// Seccion "Atajos de teclado" (D5, PLAN-D5-KEYBINDINGS.md §8): catalogo agrupado por categoria, con
-// buscador, captura de combinacion con deteccion de conflicto EN VIVO (§7) y restablecer por atajo/global.
-function KeybindingsSection({
-  overrides,
-  onSetOverride,
-  onResetAll,
-}: {
-  readonly overrides: readonly KeybindingOverride[];
-  readonly onSetOverride: (actionId: string, keys: string | null) => void;
-  readonly onResetAll: () => void;
-}): React.JSX.Element {
-  const [query, setQuery] = useState('');
-  const t = useT();
-  const isMac = isMacPlatform();
-  const normalizedQuery = query.trim().toLowerCase();
-  const visibleActions = KEYBINDING_ACTIONS.filter((a) => a.label.toLowerCase().includes(normalizedQuery));
-  // Set conserva el orden de PRIMERA aparicion: agrupa sin reordenar categorias a lo loco.
-  const categories = Array.from(new Set(visibleActions.map((a) => a.category)));
-  const orphanOverrides = overrides.filter((o) => !KEYBINDING_ACTIONS.some((a) => a.id === o.actionId));
-
-  return (
-    <div className="flex min-h-0 flex-1 flex-col gap-[12px] overflow-y-auto p-[14px_16px]">
-      <div className="flex items-center gap-[8px]">
-        <input
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder={t('settings.keybindings.searchPlaceholder')}
-          aria-label={t('settings.keybindings.searchAria')}
-          className="min-w-0 flex-1 rounded-[7px] border border-mg-border-ctrl bg-mg-window p-[7px_9px] text-[11.5px] text-mg-body outline-none placeholder:text-mg-muted"
-        />
-        <button
-          onClick={onResetAll}
-          className="shrink-0 rounded-[7px] border border-mg-border-emph px-[10px] py-[6px] text-[11px] text-mg-body2 hover:bg-mg-hover"
-        >
-          {t('settings.keybindings.resetAll')}
-        </button>
-      </div>
-
-      {orphanOverrides.length > 0 && (
-        <div role="status" className="rounded-[7px] border border-mg-warn-border bg-mg-warn-bg p-[8px_10px] text-[10.5px] text-mg-warn-text">
-          {t('settings.keybindings.orphans', {
-            count: orphanOverrides.length,
-            actions: orphanOverrides.map((o) => o.actionId).join(', '),
-          })}
-        </div>
-      )}
-
-      {categories.length === 0 && <div className="text-[11.5px] text-mg-muted">{t('settings.keybindings.noResults')}</div>}
-
-      {categories.map((category) => (
-        <div key={category} className="flex flex-col gap-[6px]">
-          <span className="text-[10.5px] font-bold tracking-[.06em] text-mg-ter">{category.toUpperCase()}</span>
-          {visibleActions
-            .filter((a) => a.category === category)
-            .map((action) => (
-              <KeybindingRow key={action.id} action={action} overrides={overrides} isMac={isMac} onSetOverride={onSetOverride} />
-            ))}
-        </div>
-      ))}
-    </div>
-  );
-}
-
-// Combinacion EFECTIVA de una accion (override valido > default > null), en formato canonico crudo.
-function effectiveKeysOf(action: KeybindingAction, overrides: readonly KeybindingOverride[]): string | null {
-  const override = overrides.find((o) => o.actionId === action.id);
-  if (override !== undefined && parseKeyCombo(override.keys) !== null) return override.keys;
-  return action.defaultKeys;
-}
-
-// Fila de un atajo: etiqueta + combinacion actual + Cambiar/Restablecer. "Cambiar" entra en modo
-// captura (el propio boton escucha el siguiente keydown); si choca con otra accion del mismo scope, se
-// ofrece desvincular esa otra en vez de "ganar la ultima" en silencio (§7).
-function KeybindingRow({
-  action,
-  overrides,
-  isMac,
-  onSetOverride,
-}: {
-  readonly action: KeybindingAction;
-  readonly overrides: readonly KeybindingOverride[];
-  readonly isMac: boolean;
-  readonly onSetOverride: (actionId: string, keys: string | null) => void;
-}): React.JSX.Element {
-  const [capturing, setCapturing] = useState(false);
-  const [conflict, setConflict] = useState<{ readonly keys: string; readonly otherActionId: string } | null>(null);
-  const captureRef = useRef<HTMLButtonElement>(null);
-  const t = useT();
-
-  const effectiveKeys = effectiveKeysOf(action, overrides);
-  const parsed = effectiveKeys === null ? null : parseKeyCombo(effectiveKeys);
-  const hasOverride = overrides.some((o) => o.actionId === action.id);
-
-  useEffect(() => {
-    if (capturing) captureRef.current?.focus();
-  }, [capturing]);
-
-  const cancelCapture = (): void => {
-    setConflict(null);
-    setCapturing(false);
-  };
-
-  const commit = (keys: string): void => {
-    onSetOverride(action.id, keys);
-    setConflict(null);
-    setCapturing(false);
-  };
-
-  const onCaptureKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>): void => {
-    e.preventDefault();
-    if (e.key === 'Escape' && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) {
-      cancelCapture();
-      return;
-    }
-    const combo = comboFromEvent(e, isMac);
-    if (combo === null) return; // modificador suelto o tecla no soportada: sigue esperando
-    const keys = formatKeyCombo(combo);
-    if (keys === null) return;
-    const found = findConflict({ actionId: action.id, keys, overrides });
-    if (found !== null) {
-      setConflict({ keys, otherActionId: found.actionId });
-      return;
-    }
-    commit(keys);
-  };
-
-  const unlinkAndCommit = (): void => {
-    if (conflict === null) return;
-    onSetOverride(conflict.otherActionId, null);
-    commit(conflict.keys);
-  };
-
-  return (
-    <div className="flex flex-col gap-[4px] rounded-[8px] border border-mg-border-ctrl bg-mg-code p-[8px_10px]">
-      <div className="flex items-center gap-[8px]">
-        <span className="min-w-0 flex-1 truncate text-[11.5px] text-mg-body">{action.label}</span>
-        {!capturing && (
-          <>
-            <span className="shrink-0 rounded-[5px] border border-mg-border-emph bg-mg-panel px-[7px] py-[2px] font-mono text-[10.5px] text-mg-body2">
-              {parsed === null ? t('settings.keybindings.unbound') : displayKeyCombo(parsed, isMac)}
-            </span>
-            <button
-              onClick={() => setCapturing(true)}
-              className="shrink-0 rounded-[6px] border border-mg-border-emph px-[8px] py-[3px] text-[10.5px] text-mg-body2 hover:bg-mg-hover"
-            >
-              {t('settings.keybindings.change')}
-            </button>
-            <button
-              onClick={() => onSetOverride(action.id, null)}
-              disabled={!hasOverride}
-              className="shrink-0 rounded-[6px] border border-mg-border-emph px-[8px] py-[3px] text-[10.5px] text-mg-body2 hover:bg-mg-hover disabled:cursor-default disabled:opacity-40"
-            >
-              {t('settings.keybindings.reset')}
-            </button>
-          </>
-        )}
-        {capturing && conflict === null && (
-          <button
-            ref={captureRef}
-            onKeyDown={onCaptureKeyDown}
-            className="shrink-0 rounded-[6px] border border-mg-focus bg-mg-sel px-[10px] py-[3px] text-[10.5px] text-mg-sel-ink outline-none"
-          >
-            {t('settings.keybindings.capturing')}
-          </button>
-        )}
-      </div>
-      {conflict !== null && (
-        <div role="alert" className="flex items-center gap-[8px] text-[10.5px] text-mg-danger">
-          <span className="min-w-0 flex-1">
-            {t('settings.keybindings.conflict', {
-              keys: conflict.keys,
-              action: KEYBINDING_ACTIONS.find((a) => a.id === conflict.otherActionId)?.label ?? conflict.otherActionId,
-            })}
-          </span>
-          <button
-            onClick={unlinkAndCommit}
-            className="shrink-0 rounded-[6px] border border-mg-danger-border px-[8px] py-[3px] text-mg-danger hover:bg-mg-danger-bg"
-          >
-            {t('settings.keybindings.unlinkAndUse')}
-          </button>
-          <button onClick={cancelCapture} className="shrink-0 rounded-[6px] border border-mg-border-emph px-[8px] py-[3px] text-mg-body2 hover:bg-mg-hover">
-            {t('settings.keybindings.cancel')}
-          </button>
-        </div>
-      )}
     </div>
   );
 }
