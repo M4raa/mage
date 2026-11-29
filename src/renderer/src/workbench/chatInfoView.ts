@@ -29,10 +29,11 @@ export function lastPathSegment(path: string): string {
 
 // ¿Esta `path` dentro de `parent` (o es `parent`)? Comparacion por SEGMENTOS, no por prefijo de
 // cadena: `C:/tmp/scratchpad-viejo` empieza por `C:/tmp/scratchpad` y no esta dentro. En Windows
-// ademas no distingue mayusculas.
-export function isInside(path: string, parent: string): boolean {
-  const a = path.split(/[\\/]+/).filter((s) => s.length > 0).map((s) => s.toLowerCase());
-  const b = parent.split(/[\\/]+/).filter((s) => s.length > 0).map((s) => s.toLowerCase());
+// ademas no distingue mayusculas (por defecto; `caseInsensitive = false` para un sistema de ficheros que si).
+export function isInside(path: string, parent: string, caseInsensitive = true): boolean {
+  const segments = (value: string): string[] => value.split(/[\\/]+/).filter((s) => s.length > 0).map((s) => (caseInsensitive ? s.toLowerCase() : s));
+  const a = segments(path);
+  const b = segments(parent);
   if (b.length === 0 || b.length > a.length) return false;
   return b.every((segment, i) => segment === a[i]);
 }

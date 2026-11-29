@@ -47,6 +47,14 @@ describe('isInside', () => {
     expect(isInside('c:/TMP/Scratch/aa69', 'C:/tmp/scratch')).toBe(true);
   });
 
+  it('isInside_sensibleAMayusculasYMayusculasDistintas_NO', () => {
+    expect(isInside('/tmp/Scratch/aa69', '/tmp/scratch', false)).toBe(false);
+  });
+
+  it('isInside_sensibleAMayusculasYMismaCapitalizacion_si', () => {
+    expect(isInside('/tmp/scratch/aa69', '/tmp/scratch', false)).toBe(true);
+  });
+
   it('isInside_padreVacio_NO', () => {
     // Un scratch dir sin resolver no puede hacer que TODO parezca estar dentro de el.
     expect(isInside('C:/sourcecode/mage', '')).toBe(false);

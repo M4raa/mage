@@ -15,9 +15,9 @@ import { McpSection } from './settings/McpSection';
 import { OrganizationPage } from './settings/OrganizationPage';
 import { PluginsPage } from './settings/PluginsPage';
 import { SkillsPage } from './settings/SkillsPage';
+import { TrustedFoldersSection } from './settings/TrustedFoldersSection';
 import { ProvidersSection } from './settings/ProvidersSection';
 import { useDialogA11y } from '../a11y/useDialogA11y';
-import { Icon } from './Icon';
 import { isArrowNavKey, nextIndexForArrow } from '../a11y/keyboardNav';
 import { changelogEntriesFor } from '../releaseNotesContent';
 import { useT, useUiLanguageStore } from '../../i18n/uiLanguage';
@@ -318,90 +318,6 @@ function AboutSection(): React.JSX.Element {
       >
         {aboutNoticesText(about, error, t)}
       </pre>
-    </div>
-  );
-}
-
-// Carpetas autorizadas para lanzar un agente. Existe por una razon concreta: sin marcha atras, una
-// lista de confianza es una puerta de un solo sentido — se autoriza una carpeta al vuelo, en un
-// dialogo, y ya no hay donde deshacerlo.
-//
-// Solo lista lo que se autorizo EN MAGE. Lo que el usuario aceptara en el dialogo del propio CLI
-// tambien cuenta a la hora de no volver a preguntar, pero no se pinta aqui y menos se borra: ese
-// fichero es del CLI, Mage no lo escribe.
-function TrustedFoldersSection(): React.JSX.Element {
-  const folders = useWorkbenchStore((s) => s.settings.trustedFolders);
-  const revokeTrustedFolder = useWorkbenchStore((s) => s.revokeTrustedFolder);
-  // Autorizar desde aqui es EXACTAMENTE lo mismo que decir "sí" en el diálogo de confianza: se
-  // reutiliza esa accion (guarda la carpeta y persiste los ajustes sin debounce) en vez de duplicar
-  // el guardado. Sin dialogo pendiente, la parte de responder al que espera es un no-op.
-  const answerTrustRequest = useWorkbenchStore((s) => s.answerTrustRequest);
-  // Carpeta repetida que se intento añadir: se guarda la carpeta, no el aviso, para traducirlo al pintar.
-  const [duplicateFolder, setDuplicateFolder] = useState<string | null>(null);
-  const t = useT();
-
-  const addFolder = async (): Promise<void> => {
-    setDuplicateFolder(null);
-    const folder = await window.mage.pickDirectory();
-    if (folder === null) return; // el usuario cerro el selector nativo
-    if (folders.includes(folder)) {
-      setDuplicateFolder(folder);
-      return;
-    }
-    await answerTrustRequest(folder, true);
-  };
-
-  return (
-    <div className="flex min-h-0 flex-1 flex-col gap-[12px] overflow-y-auto p-[16px]">
-      <div className="text-[11.5px] leading-[1.6] text-mg-body2">
-        {t('settings.trustedFolders.introStart')} <b>{t('settings.trustedFolders.introInside')}</b>{' '}
-        {t('settings.trustedFolders.introApplies')} <b>{t('settings.trustedFolders.introHooks')}</b>{' '}
-        {t('settings.trustedFolders.introConfig')} <code>.claude/</code>
-        {t('settings.trustedFolders.introServers')} <b>MCP</b> {t('settings.trustedFolders.introEnd')}
-        <div className="mt-[6px] text-mg-muted">{t('settings.trustedFolders.cliNote')}</div>
-      </div>
-
-      <div className="flex items-center gap-[10px]">
-        <button
-          onClick={() => void addFolder()}
-          className="flex w-fit items-center gap-[6px] rounded-[6px] border border-mg-border-emph px-[10px] py-[4px] text-[11px] text-mg-body2 hover:bg-mg-hover"
-        >
-          <Icon name="plus" size={11} /> {t('settings.trustedFolders.add')}
-        </button>
-        {duplicateFolder !== null && (
-          <span role="alert" className="text-[11px] text-mg-warn-text">
-            {t('settings.trustedFolders.alreadyTrusted', { folder: duplicateFolder })}
-          </span>
-        )}
-      </div>
-
-      {folders.length === 0 ? (
-        <div className="rounded-[7px] border border-mg-border-subtle p-[10px_12px] text-[11.5px] text-mg-muted">
-          {t('settings.trustedFolders.empty')}
-        </div>
-      ) : (
-        <ul className="flex flex-col gap-[6px]">
-          {folders.map((folder) => (
-            <li
-              key={folder}
-              className="flex items-center gap-[10px] rounded-[7px] border border-mg-border-ctrl bg-mg-window p-[7px_10px]"
-            >
-              <span className="min-w-0 flex-1 truncate font-mono text-[11.5px] text-mg-body" title={folder}>
-                {folder}
-              </span>
-              <button
-                onClick={() => void revokeTrustedFolder(folder)}
-                aria-label={t('settings.trustedFolders.revokeAria', { folder })}
-                className="flex-none rounded-[5px] border border-mg-border-emph px-[8px] py-[3px] text-[11px] text-mg-body2 transition-colors duration-90 ease-out hover:bg-mg-hover"
-              >
-                {t('settings.trustedFolders.revoke')}
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-
-      <div className="text-[11px] text-mg-muted">{t('settings.trustedFolders.revokeNote')}</div>
     </div>
   );
 }

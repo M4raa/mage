@@ -7046,6 +7046,42 @@ const CHECKS = [
       });
     },
   },
+  {
+    // Una carpeta temporal de Mage autorizada no sale en la lista (no la elige el usuario) y sigue siendo de confianza: main
+    // la admite por su raíz, así que no vuelve a preguntar. Siembra en el store (no en el fichero) una ruta bajo una raíz
+    // temporal y otra normal, y además la carpeta de usuario entera (el HOME de prueba): su fila sale marcada como riesgo.
+    // No lanza ningún agente: `isFolderTrusted` solo contesta sí o no.
+    name: 'Ajustes › Carpetas de confianza: una carpeta scratch autorizada no sale en la lista y sigue sin preguntar',
+    state: { settingsSection: ui('settings.sections.trustedFolders.nav') },
+    async run(page, { runDir }) {
+      const raices = await page.evaluate(() => window.mage.getScratchRoots());
+      if (raices.length === 0) return { ok: false, detail: 'main no devolvió ninguna raíz temporal' };
+      const temporal = path.join(raices[0], 'vg-confianza-temporal');
+      const normal = path.join(HARNESS_HOME, 'vg-confianza-proyecto');
+      const previo = await page.evaluate(() => window.__mageDev.store.getState().settings.trustedFolders);
+      try {
+        await page.evaluate((folders) => window.__mageDev.store.setState((s) => ({ settings: { ...s.settings, trustedFolders: folders } })), [temporal, normal, HARNESS_HOME]);
+        const lista = page.locator('[data-record-list="trusted-folders"]');
+        const filaNormal = lista.locator(`[data-trusted-folder="${cssAttr(normal)}"]`);
+        await filaNormal.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        await page.screenshot({ path: path.join(runDir, 'confianza-lista.png') });
+        const medido = await page.evaluate(async ({ temporalDir, normalDir }) => ({
+          guardadas: window.__mageDev.store.getState().settings.trustedFolders,
+          temporalConfia: await window.mage.isFolderTrusted({ cwd: temporalDir, accountDir: '' }),
+          normalConfia: await window.mage.isFolderTrusted({ cwd: normalDir, accountDir: '' }),
+        }), { temporalDir: temporal, normalDir: normal });
+        medido.filas = await lista.locator('[data-trusted-folder]').evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-trusted-folder')));
+        medido.textoFila = await filaNormal.innerText();
+        medido.textoRiesgo = await lista.locator(`[data-trusted-folder="${cssAttr(HARNESS_HOME)}"]`).innerText();
+        const ok = medido.filas.length === 2 && medido.filas.includes(normal) && medido.filas.includes(HARNESS_HOME) && medido.guardadas.includes(temporal)
+          && medido.temporalConfia === true && medido.normalConfia === false && medido.textoFila.includes('vg-confianza-proyecto')
+          && medido.textoRiesgo.includes(ui('settings.trustedFolders.homeTitle')) && medido.textoRiesgo.includes(ui('settings.trustedFolders.homeRisk'));
+        return { ok, detail: `confianza=${JSON.stringify(medido)}` };
+      } finally {
+        await page.evaluate((trustedFolders) => window.__mageDev.store.setState((s) => ({ settings: { ...s.settings, trustedFolders } })), previo);
+      }
+    },
+  },
   // --- Fase E (2.7 y 2.12.1). NINGUNA pulsa `Enter`, y hay una que deliberadamente NO existe: medir
   // "Enter dentro de una lista no envia" obligaria a pulsar Enter con texto, y si el codigo estuviera
   // mal eso dispara un TURNO REAL. Esa decision vive en `enterAction`, con 12 tests, y la confirma el
@@ -10867,7 +10903,11 @@ const CHECKS = [
         medido.pendientes === 0 &&
         medido.autorizadas === 0 &&
         medido.enAjustes.listada &&
-        medido.enAjustes.trasRetirar === 0;
+        medido.enAjustes.pideConfirmar &&
+        medido.enAjustes.trasPedirlo === 1 &&
+        medido.enAjustes.trasCancelar === 1 &&
+        medido.enAjustes.trasRetirar === 0 &&
+        medido.enAjustes.trasDeshacer === 1;
       return { ok, detail: JSON.stringify(medido) };
     },
   },
@@ -13355,11 +13395,11 @@ const CHECKS = [
     },
   },
   {
-    // «Capacidades». Skills con su ORIGEN (catálogo con skills sembradas) y Organización con las políticas
-    // FALSAS del HOME de prueba (policy-limits, remote-settings, managed-settings y un drop-in). Mide que ningún valor
-    // secreto sembrado llega al DOM. No lanza ningún CLI ni pulsa Enter. Abre Configuración y la cierra (error 5);
-    // autosuficiente con --only=Capacidades (error 8). Siembra y deshace lo suyo.
-    name: 'Capacidades: Skills con su origen y Organización con las políticas sembradas, sin secretos en el DOM',
+    // Skills con su ORIGEN (catálogo con skills sembradas) y Organización con las políticas FALSAS del HOME de prueba
+    // (policy-limits, remote-settings, managed-settings y un drop-in): la frase de cabecera cuenta lo sembrado. Mide que
+    // ningún valor secreto sembrado llega al DOM. No lanza ningún CLI ni pulsa Enter. Abre Configuración y la cierra
+    // (error 5); autosuficiente con --only="Skills y Organización" (error 8). Siembra y deshace lo suyo.
+    name: 'Skills y Organización: origen y políticas sembradas, sin secretos en el DOM',
     async run(page, { userDataDir, runDir }) {
       if (HARNESS_HOME === os.homedir()) return { ok: false, notRunnable: true, detail: 'HOME real: no se escribe en él' };
       const cuenta = path.join(HARNESS_HOME, '.claude');
@@ -14756,10 +14796,14 @@ async function typeInPrompt(page, text) {
 }
 
 // Vacia el editor por teclado (Ctrl+A + Backspace): no hay `fill` en un contenteditable.
-// Seccion "Carpetas de confianza" de Configuracion: mete una carpeta en los ajustes, comprueba que
-// aparece listada y que "Retirar" la quita. Deja los ajustes como estaban.
+// Seccion "Carpetas de confianza" de Configuracion: mete una carpeta en los ajustes, comprueba que aparece como fila,
+// que "Retirar" pide confirmacion en la linea y solo confirmarla la quita, y que "Deshacer" la vuelve a autorizar.
+// Deja los ajustes como estaban.
 async function medirSeccionDeConfianza(page, folder) {
-  const previo = await page.evaluate(() => window.__mageDev.store.getState().settings.trustedFolders);
+  const previo = await page.evaluate(() => {
+    const { trustedFolders, distrustedFolders } = window.__mageDev.store.getState().settings;
+    return { trustedFolders, distrustedFolders };
+  });
   await page.evaluate((f) => {
     const dev = window.__mageDev;
     dev.store.setState((s) => ({ settings: { ...s.settings, trustedFolders: [f] } }));
@@ -14767,22 +14811,36 @@ async function medirSeccionDeConfianza(page, folder) {
   }, folder);
   await page.waitForTimeout(CONFIG.settleMs);
   await page.getByRole('tab', { name: uiRegExp('settings.sections.trustedFolders.nav') }).click();
-  await page.waitForTimeout(CONFIG.settleMs);
-
-  const listada = await page.getByTitle(folder).isVisible().catch(() => false);
+  const lista = page.locator('[data-record-list="trusted-folders"]');
+  const fila = lista.locator(`[data-trusted-folder="${cssAttr(folder)}"]`);
+  const autorizadas = () => page.evaluate(() => window.__mageDev.store.getState().settings.trustedFolders.length);
+  const listada = await fila.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs }).then(() => true, () => false);
+  const medido = { listada, pideConfirmar: false, trasPedirlo: -1, trasCancelar: -1, trasRetirar: -1, trasDeshacer: -1 };
   if (listada) {
-    await page.getByRole('button', { name: ui('settings.trustedFolders.revokeAria', { folder }) }).click();
-    await page.waitForTimeout(CONFIG.settleMs);
+    await fila.locator('button').first().click();
+    const retirar = lista.getByRole('button', { name: ui('settings.trustedFolders.revoke'), exact: true });
+    await retirar.click();
+    const confirmacion = lista.locator('[role="alert"]');
+    medido.pideConfirmar = await confirmacion.isVisible();
+    medido.trasPedirlo = await autorizadas();
+    await confirmacion.getByRole('button', { name: ui('settings.records.no'), exact: true }).click();
+    medido.trasCancelar = await autorizadas();
+    await retirar.click();
+    await confirmacion.getByRole('button', { name: ui('settings.trustedFolders.revoke'), exact: true }).click();
+    await fila.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+    medido.trasRetirar = await autorizadas();
+    await page.getByRole('button', { name: ui('settings.records.undo'), exact: true }).click();
+    await fila.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+    medido.trasDeshacer = await autorizadas();
   }
-  const trasRetirar = await page.evaluate(() => window.__mageDev.store.getState().settings.trustedFolders.length);
 
-  await page.evaluate((trustedFolders) => {
+  await page.evaluate((anterior) => {
     const dev = window.__mageDev;
-    dev.store.setState((s) => ({ settings: { ...s.settings, trustedFolders } }));
+    dev.store.setState((s) => ({ settings: { ...s.settings, ...anterior } }));
     dev.store.getState().closeSettings();
   }, previo);
   await page.waitForTimeout(CONFIG.settleMs);
-  return { listada, trasRetirar };
+  return medido;
 }
 
 async function clearPrompt(page) {
@@ -15954,6 +16012,10 @@ async function measureSkillsPage(page, { cuenta, runDir }) {
 
 async function measureOrganizationPage(page, { cuenta, runDir }) {
   await page.locator(MODAL).first().getByRole('tab', { name: uiRegExp('settings.sections.organization.nav') }).click();
+  // Una cuenta a la vez: se elige la de prueba en el segmentado (su etiqueta es el alias de la cuenta).
+  const alias = await page.evaluate((dir) => window.__mageDev.store.getState().accounts.find((a) => a.id.toLowerCase() === dir.toLowerCase())?.alias ?? null, cuenta);
+  if (alias === null) return { ok: false, motivo: 'sin la cuenta de prueba en el store' };
+  await page.getByRole('radiogroup', { name: ui('capabilities.account.aria') }).getByRole('radio', { name: alias, exact: true }).click();
   const bloque = page.locator(`[data-org-account="${cssAttr(cuenta)}"]`);
   await bloque.locator('[data-org-restriction]').first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
   const control = await bloque.locator('[data-org-restriction="allow_remote_control"]').innerText();
@@ -15963,6 +16025,9 @@ async function measureOrganizationPage(page, { cuenta, runDir }) {
   const gestionado = await page.locator('[data-org-managed]').innerText();
   // No se pulsa el enlace de administración: abriría el navegador del sistema.
   const admin = await page.locator('[data-org-admin-link]').count();
+  // Sembrado: 3 restricciones (1 bloqueada: allow_remote_control), 1 valor por defecto y 1 ajuste del servidor.
+  const frase = await bloque.locator('[data-org-summary]').innerText();
+  const fraseEsperada = uiPlural('capabilities.org.summary.both', { account: alias, blocked: 1, total: 3, fixed: 2 });
   await page.screenshot({ path: path.join(runDir, 'capacidades-organizacion.png') });
   const ok =
     control.includes(ui('capabilities.org.policy.allowRemoteControl')) &&
@@ -15970,10 +16035,10 @@ async function measureOrganizationPage(page, { cuenta, runDir }) {
     desconocida.includes('vg_unknown_flag') &&
     canales.includes(ui('capabilities.org.state.on')) &&
     extra.includes('{token}') &&
-    // El título del grupo va en versales por CSS (`uppercase`) y `innerText` lo respeta: se compara sin mayúsculas.
+    frase === fraseEsperada &&
     ['permissions', 'VG_SECRET', '10-vg.json'].every((texto) => gestionado.toLowerCase().includes(texto.toLowerCase())) &&
     admin === 1;
-  return { ok, control, desconocida, canales, extra, gestionado: gestionado.slice(0, 300), admin };
+  return { ok, control, desconocida, canales, extra, frase, fraseEsperada, gestionado: gestionado.slice(0, 300), admin };
 }
 
 // --- Fase A: hidratacion del chat por el puente de desarrollo -------------------------------------
