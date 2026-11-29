@@ -9,6 +9,9 @@ las carpetas que autorices. Además toca cosas sensibles por diseño:
   credenciales de tu sesión.
 - Variables de entorno del proceso hijo, que se sanean antes de lanzarlo (`scrubAgentEnv`) para que
   una credencial del entorno no se cuele en el agente.
+- Los valores (variables de entorno y cabeceras) de los **servidores MCP comunes** van cifrados en la bóveda del sistema
+  (`<datos de Mage>/secrets.json`); `mcp-common.json` solo guarda una referencia y Ajustes nunca los enseña. Si la
+  bóveda no está disponible (p. ej. Linux sin llavero), se quedan en claro en ese fichero y Ajustes lo avisa.
 - Los valores de los **servidores MCP** que reparte Mage a Claude (variables de entorno y cabeceras, también las
   claves que guardas en la bóveda) se escriben en el fichero de configuración MCP de cada cuenta,
   `<datos de Mage>/shared-config/generated/claude-<huella>.mcp.json`, que se reescribe en cada arranque: en Linux y

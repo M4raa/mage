@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { localized } from '@shared/i18n/localizedText';
 import { toServerDraft } from '@shared/mcp';
 import { esText, jsonMessage, thrownText } from '@testing/localizedText';
-import { applyMcpCommonMutation, revealMcpCommonSecrets } from './mcpCommonEdit';
+import { applyMcpCommonMutation } from './mcpCommonEdit';
 
 const LOCAL = { type: 'stdio', command: 'npx', args: ['-y', 'a'], env: { A_TOKEN: 'secreto-a' } };
 const REMOTE = { type: 'http', url: 'https://r.dev/mcp', headers: { Authorization: 'Bearer secreto-r' } };
@@ -118,19 +118,7 @@ describe('applyMcpCommonMutation · «Solo en…»', () => {
   });
 });
 
-describe('revealMcpCommonSecrets', () => {
-  it('revealMcpCommonSecrets_comun_devuelveEnvYHeaders', () => {
-    expect(revealMcpCommonSecrets(text({ mcpServers: { r: REMOTE } }), 'r')).toEqual({ env: {}, headers: REMOTE.headers });
-  });
-
-  it('revealMcpCommonSecrets_desactivado_tambien', () => {
-    expect(revealMcpCommonSecrets(text({ mageDisabledServers: { a: LOCAL } }), 'a').env).toEqual(LOCAL.env);
-  });
-
-  it('revealMcpCommonSecrets_noEsComun_lanzaLaClaveConElNombre', () => {
-    expect(thrownText(() => revealMcpCommonSecrets(text({ mcpServers: {} }), 'a'))).toEqual(localized('errors.config.commonServerUnknown', { name: 'a' }));
-  });
-
+describe('applyMcpCommonMutation (nombres)', () => {
   it('applyMcpCommonMutation_renombrarAUnNombreExistente_lanzaLaClaveConElNombre', () => {
     const draft = { ...toServerDraft('a', LOCAL), name: 'r' };
 
@@ -138,9 +126,5 @@ describe('revealMcpCommonSecrets', () => {
 
     expect(thrown).toEqual(localized('errors.config.commonServerDuplicate', { name: 'r' }));
     expect(esText(thrown)).toBe('Ya hay un servidor común llamado "r"');
-  });
-
-  it('revealMcpCommonSecrets_noEsComun_lanza', () => {
-    expect(() => revealMcpCommonSecrets(text({ mcpServers: {} }), 'a')).toThrow('no es un servidor común');
   });
 });

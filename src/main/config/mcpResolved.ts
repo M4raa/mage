@@ -5,6 +5,7 @@ import {
   type McpScope,
   type McpTarget,
 } from '@shared/mcp';
+import { resolveCommonSecretRefs, type SecretLookup } from './mcpCommonSecrets';
 
 // Formato NEUTRO de los servidores MCP que Mage reparte (comunes de `mcp-common.json` y extensiones
 // `.mcpb` ya resueltas). Vive SOLO en main: lleva los valores de `env`/`headers` (secretos). Cada
@@ -126,15 +127,19 @@ function oauthOf(name: string, raw: unknown): McpOAuthSettings {
 
 // Los comunes ACTIVOS (`mcpServers`; los desactivados viven en otra clave y no llegan aqui), con su
 // «Solo en…». Uno mal declarado se salta con aviso: no puede tumbar el lanzamiento de los demas.
+// Sus valores de la boveda (`{"$secret": …}`) se resuelven aqui, al lanzar, y quedan como valores
+// normales: cada CLI los recibe por el mismo camino que uno escrito en claro. Uno que falta en la
+// boveda omite su servidor con aviso (que nombra la variable, nunca un valor).
 export function resolveCommonServers(
   mcpServers: Readonly<Record<string, unknown>>,
   onlyIn: Readonly<Record<string, McpScope>>,
+  secret: SecretLookup,
 ): ResolvedMcpList {
   const servers: ResolvedMcpServer[] = [];
   const warnings: string[] = [];
   for (const [name, raw] of Object.entries(mcpServers)) {
     try {
-      servers.push(resolveServerConfig(name, raw, 'common', onlyIn[name] ?? null));
+      servers.push(resolveServerConfig(name, resolveCommonSecretRefs(name, raw, secret), 'common', onlyIn[name] ?? null));
     } catch (error) {
       warnings.push(`Común omitido: ${describeError(error)}`);
     }

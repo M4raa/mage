@@ -11,6 +11,7 @@ import {
 import { localized, localizedWithParts, renderForLog, UserFacingError, wrapError, type LocalizedText } from '@shared/i18n/localizedText';
 import type { McpScope } from '@shared/mcp';
 import { ONLY_IN_SERVERS_KEY, scopeOf } from './mcpInventory';
+import type { SecretLookup } from './mcpCommonSecrets';
 import { mergeServerLists, resolveCommonServers, type ResolvedMcpList } from './mcpResolved';
 
 // Configuracion COMUN a todas las cuentas (D1 Fase 1): dos ficheros propiedad exclusiva de Mage,
@@ -377,9 +378,10 @@ export class SharedConfigService {
 }
 
 // Lo compartido de MCP en formato neutro (lo traduce cada adapter): los comunes activos con su «Solo
-// en…» mas las extensiones activas. PURA (los loaders ya leyeron y validaron).
-export function resolveSharedMcp(mcpCommon: McpCommonConfig | null, extensions: ResolvedMcpList): ResolvedMcpList {
-  const common = mcpCommon === null ? { servers: [], warnings: [] } : resolveCommonServers(mcpCommon.mcpServers, mcpCommon.onlyIn);
+// en…» (con sus valores de la boveda ya resueltos por `secret`) mas las extensiones activas. PURA (los
+// loaders ya leyeron y validaron).
+export function resolveSharedMcp(mcpCommon: McpCommonConfig | null, extensions: ResolvedMcpList, secret: SecretLookup): ResolvedMcpList {
+  const common = mcpCommon === null ? { servers: [], warnings: [] } : resolveCommonServers(mcpCommon.mcpServers, mcpCommon.onlyIn, secret);
   return mergeServerLists(common, extensions);
 }
 

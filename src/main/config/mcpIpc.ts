@@ -14,13 +14,13 @@ import type {
   McpImportPreview,
   McpInventory,
   McpInventoryParams,
-  McpRevealedSecrets,
   McpStatusByAccount,
   McpStatusCache,
   McpWriteResult,
 } from '@shared/mcp';
 import type { AgySyncService } from './mcpAgySync';
-import { applyMcpCommonMutation, revealMcpCommonSecrets } from './mcpCommonEdit';
+import { applyMcpCommonMutation } from './mcpCommonEdit';
+import { countPlainCommonValues, forgetSecrets, orphanedSecretIds, saveCommonPlan, storeCommonValues, type CommonSecretVault } from './mcpCommonSecrets';
 import type { McpExtensionService } from './mcpExtensionService';
 import {
   applyImportPicks,
@@ -59,6 +59,15 @@ export interface McpIpcDeps {
   // Tras cualquier cambio de lo que Mage comparte (comunes, extensiones): la sincronizacion automatica
   // con agy, si esta activada.
   readonly onSharedChanged: () => void;
+  readonly commonSecrets: McpCommonSecretsDeps;
+}
+
+// La boveda donde van los valores de los comunes. `usable` es lo que se decidio al arrancar: sin boveda,
+// los valores se quedan en claro en mcp-common.json (como antes) y la seccion lo avisa.
+export interface McpCommonSecretsDeps {
+  readonly vault: CommonSecretVault;
+  readonly usable: () => boolean;
+  readonly newId: () => string;
 }
 
 const EMPTY_COMMON_TEXT = '{"mcpServers": {}}';
@@ -96,19 +105,17 @@ function registerInventory(deps: McpIpcDeps): void {
   };
   const version = (): string | null => mcpCommonVersion(deps.service.readBaseline(deps.commonPath()));
 
+  // Lleva NOMBRES de variables y cabeceras, nunca sus valores (ni los ids de la boveda).
   deps.handle(IpcChannel.McpInventoryLoad, (_e, params: McpInventoryParams): McpInventory => {
     const accountDirs = deps.accounts().map((account) => account.configDir);
-    return buildInventory(readMcpSources(deps.fs, sourceLocations(deps, params.projectDirs, false)), accountDirs, version(), deps.agySync.state().exported);
+    const baseline = deps.service.readBaseline(deps.commonPath());
+    const inventory = buildInventory(readMcpSources(deps.fs, sourceLocations(deps, params.projectDirs, false)), accountDirs, mcpCommonVersion(baseline), deps.agySync.state().exported);
+    return { ...inventory, warnings: [...inventory.warnings, ...plainValuesWarning(deps.commonSecrets, baseline)] };
   });
 
   deps.handle(IpcChannel.McpCommonMutate, (_e, params: McpCommonMutateParams): McpWriteResult =>
     afterWrite(deps, writeCommon(deps, params.expected, (text) => ({ text: applyMcpCommonMutation(text, params.mutation), notes: [] }))),
   );
-
-  deps.handle(IpcChannel.McpCommonReveal, (_e, name: string): McpRevealedSecrets => {
-    const baseline = deps.service.readBaseline(deps.commonPath());
-    return revealMcpCommonSecrets(baseline ?? EMPTY_COMMON_TEXT, name);
-  });
 
   deps.handle(IpcChannel.McpImportPreview, (_e, params: McpInventoryParams): McpImportPreview => {
     const read = readMcpSources(deps.fs, sourceLocations(deps, importDirs(params.projectDirs), true));
@@ -202,9 +209,18 @@ function parseWith<T>(schema: z.ZodType<T>, raw: unknown, what: string): T {
   return result.data;
 }
 
+// Sin boveda en este proceso, lo que quede en claro se dice en la seccion (con cuantos son, sin nombres).
+function plainValuesWarning(secrets: McpCommonSecretsDeps, baseline: string | null): readonly LocalizedText[] {
+  if (secrets.usable()) return [];
+  const count = countPlainCommonValues(baseline);
+  return count === 0 ? [] : [localized('mcp.main.commonSecretsInClear', { count: String(count) })];
+}
+
 // Escritura de mcp-common.json con compare-and-swap en dos niveles: la huella que tenia el renderer
 // contra lo que hay ahora (alguien lo toco mientras la pantalla estaba abierta) y los bytes leidos
-// contra los de disco en el momento de escribir (`writeGuarded`).
+// contra los de disco en el momento de escribir (`writeGuarded`). Los valores nuevos van a la boveda
+// ANTES de escribir; si no se escribe, se borran. Escrito, se borran los que ya nadie referencia (un
+// comun o una variable quitados, un valor cambiado).
 function writeCommon(
   deps: McpIpcDeps,
   expected: string | null,
@@ -216,7 +232,10 @@ function writeCommon(
     return { status: 'stale', message: localized('mcp.main.commonChangedOutside') };
   }
   const next = build(baseline ?? EMPTY_COMMON_TEXT);
-  const outcome = deps.service.saveMcpCommonText(path, next.text, baseline);
+  const vault = deps.commonSecrets.usable() ? deps.commonSecrets.vault : null;
+  const plan = storeCommonValues(next.text, vault, deps.commonSecrets.newId);
+  const outcome = saveCommonPlan({ service: deps.service, path, baseline, vault }, plan);
   if (outcome.status === 'stale') return outcome;
+  forgetSecrets(vault, orphanedSecretIds(baseline, plan.text));
   return { status: 'saved', notes: [...next.notes, ...outcome.warnings] };
 }

@@ -7,9 +7,7 @@ import {
   validateServerDraft,
   type McpCommonMutation,
   type McpInventoryRow,
-  type McpKeyValueDraft,
   type McpProviderFamily,
-  type McpRevealedSecrets,
   type McpScope,
   type McpServerDraft,
   type McpWriteResult,
@@ -17,7 +15,7 @@ import {
 
 // Lógica pura del formulario de un servidor común (el detalle de la lista de Servidores): el borrador, «Dónde se carga»,
 // la validación y el guardado en dos operaciones. Los valores de `env` y `headers` guardados llegan ENMASCARADOS
-// (`value: null`): se conservan si no se tocan, se sustituyen si se escribe uno y solo se ven tras «Mostrar».
+// (`value: null`) y nunca se ven: se conservan si no se tocan y se sustituyen con «Cambiar» (escribir uno nuevo).
 
 // «Dónde se carga»: todos los compatibles, o solo los destinos elegidos. Lo comparten los comunes y las extensiones.
 export interface ScopeDraft {
@@ -28,15 +26,13 @@ export interface ScopeDraft {
 // Todo lo que el formulario edita. Se compara por JSON para saber si el registro cambió por fuera: solo datos planos.
 export interface ServerFormDraft extends ScopeDraft {
   readonly server: McpServerDraft;
-  // Ya se pidieron los valores guardados con «Mostrar valores».
-  readonly revealed: boolean;
 }
 
 const NEW_SERVER: McpServerDraft = { name: '', transport: 'stdio', command: '', argsText: '', url: '', env: [], headers: [] };
 
 export function serverFormDraft(row: McpInventoryRow | null): ServerFormDraft {
   const scope = row?.onlyIn ?? null;
-  const scopeFields = { revealed: false, scopeAll: scope === null, scopePicked: scope ?? [] };
+  const scopeFields = { scopeAll: scope === null, scopePicked: scope ?? [] };
   if (row === null) return { server: NEW_SERVER, ...scopeFields };
   const common = row.common;
   const server: McpServerDraft = {
@@ -49,16 +45,6 @@ export function serverFormDraft(row: McpInventoryRow | null): ServerFormDraft {
     headers: row.headerKeys.map((key) => ({ key, value: null })),
   };
   return { server, ...scopeFields };
-}
-
-function withRevealed(entries: readonly McpKeyValueDraft[], values: Readonly<Record<string, string>>): readonly McpKeyValueDraft[] {
-  return entries.map((entry) => (entry.value === null && entry.key in values ? { ...entry, value: values[entry.key] ?? null } : entry));
-}
-
-// Rellena los valores enmascarados con los que devolvió «Mostrar». Los que no vinieron siguen enmascarados.
-export function applyRevealed(draft: ServerFormDraft, secrets: McpRevealedSecrets): ServerFormDraft {
-  const server = { ...draft.server, env: withRevealed(draft.server.env, secrets.env), headers: withRevealed(draft.server.headers, secrets.headers) };
-  return { ...draft, server, revealed: true };
 }
 
 export function scopeOfDraft(draft: ScopeDraft): McpScope {

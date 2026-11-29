@@ -9,6 +9,38 @@ const STDIO = resolveServerConfig('db', { command: 'C:\\Program Files\\db\\db.ex
 const stdio = (patch: Partial<ResolvedStdioServer> = {}): ResolvedStdioServer => ({ ...STDIO, ...patch });
 const remote = resolveServerConfig('api', { type: 'http', url: 'https://api.dev/mcp', headers: { Authorization: 'Bearer secreto-api' }, oauth: { clientId: 'cid', callbackPort: 7777, resource: 'https://res' } }, 'common', null);
 const sse = resolveServerConfig('viejo', { type: 'sse', url: 'https://sse.dev' }, 'common', null);
+const NO_SECRETS = (): string | null => null;
+
+// Un común con sus valores en la bóveda (`{"$secret": …}` en mcp-common.json): main resuelve la referencia al lanzar y
+// cada CLI recibe el VALOR por el mismo camino que si estuviera en claro.
+describe('resolveCommonServers con valores en la bóveda', () => {
+  const vault = new Map([['mcp-common:t', 'valor-de-boveda']]);
+  const lookup = (id: string): string | null => vault.get(id) ?? null;
+  const declared = {
+    db: { command: 'db', env: { DB_TOKEN: { $secret: 'mcp-common:t' } } },
+    api: { type: 'http', url: 'https://api.dev/mcp', headers: { Authorization: { $secret: 'mcp-common:t' } } },
+  };
+
+  it('resolveCommonServers_referencia_llegaComoValorAlEntornoDeCodex', () => {
+    const { servers } = resolveCommonServers(declared, {}, lookup);
+
+    expect(toCodexOverrides(servers).env).toEqual({ DB_TOKEN: 'valor-de-boveda', [codexEnvName('api', 'Authorization')]: 'valor-de-boveda' });
+  });
+
+  it('resolveCommonServers_referencia_llegaComoValorAlFicheroDeClaude', () => {
+    const { servers } = resolveCommonServers(declared, {}, lookup);
+
+    expect(toClaudeMcpConfig(servers).config.mcpServers).toMatchObject({ db: { env: { DB_TOKEN: 'valor-de-boveda' } }, api: { headers: { Authorization: 'valor-de-boveda' } } });
+  });
+
+  it('resolveCommonServers_referenciaQueFaltaEnLaBoveda_omiteElServidorConElNombreDeLaVariable', () => {
+    const result = resolveCommonServers(declared, {}, NO_SECRETS);
+
+    expect(result.servers).toEqual([]);
+    expect(result.warnings[0]).toContain('DB_TOKEN');
+    expect(result.warnings.join(' ')).not.toContain('mcp-common:t');
+  });
+});
 
 describe('resolveServerConfig', () => {
   it('resolveServerConfig_stdio_separaLoQueNoInterpretaEnExtra', () => {
@@ -45,7 +77,7 @@ describe('resolveServerConfig', () => {
 
 describe('mergeServerLists + selectForTarget', () => {
   it('mergeServerLists_mismoNombre_ganaElComunYAvisa', () => {
-    const common = resolveCommonServers({ db: { command: 'a' } }, {});
+    const common = resolveCommonServers({ db: { command: 'a' } }, {}, NO_SECRETS);
     const extensions = { servers: [{ ...stdio(), name: 'db', source: 'extension' as const }], warnings: [] };
 
     const merged = mergeServerLists(common, extensions);

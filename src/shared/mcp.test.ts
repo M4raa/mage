@@ -62,10 +62,10 @@ describe('toServerDraft', () => {
     expect(JSON.stringify(result)).not.toContain('secreto');
   });
 
-  it('toServerDraft_conValoresRevelados_losRellena', () => {
-    const result = toServerDraft('srv', REMOTE, { env: {}, headers: { Authorization: 'Bearer secreto-remoto' } });
+  it('toServerDraft_valorEnLaBoveda_tambienEnmascarado', () => {
+    const result = toServerDraft('srv', { ...REMOTE, headers: { Authorization: { $secret: 'mcp-common:x' } } });
 
-    expect(result.headers).toEqual([{ key: 'Authorization', value: 'Bearer secreto-remoto' }]);
+    expect(result.headers).toEqual([{ key: 'Authorization', value: null }]);
   });
 });
 
@@ -97,6 +97,12 @@ describe('toServerObject', () => {
     const next = draft({ env: [{ key: 'API_TOKEN', value: 'otro' }] });
 
     expect(toServerObject(next, LOCAL).env).toEqual({ API_TOKEN: 'otro' });
+  });
+
+  it('toServerObject_valorOcultoQueEstaEnLaBoveda_conservaLaReferencia', () => {
+    const stored = { ...LOCAL, env: { API_TOKEN: { $secret: 'mcp-common:x' } } };
+
+    expect(toServerObject(toServerDraft('srv', stored), stored).env).toEqual({ API_TOKEN: { $secret: 'mcp-common:x' } });
   });
 
   it('toServerObject_claveQuitada_desapareceDelEnv', () => {
