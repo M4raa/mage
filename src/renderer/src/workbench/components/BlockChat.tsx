@@ -7,6 +7,7 @@ import { firstImageOf } from '../clipboardContent';
 import { withImagePaths } from '@shared/imageRefs';
 import { Icon, type IconName } from './Icon';
 import { RotatingChevron } from './AnimatedIcon';
+import { JumpToEndButton } from './JumpToEndButton';
 import { useOpenSubsession } from '../useOpenSubsession';
 import { AgyCommandsDialog } from './AgyCommandsDialog';
 import { RewindDialog } from './RewindDialog';
@@ -138,18 +139,7 @@ export function BlockChat(): React.JSX.Element {
         />
       </ExpandedRowsContext.Provider>
       {/* P-038: subido a leer, un botón en el centro, justo encima del input, lleva al final y vuelve a seguirlo. */}
-      {away && (
-        <button
-          type="button"
-          onClick={jumpToEnd}
-          data-jump-to-end="true"
-          aria-label={t('chat.jumpToEnd')}
-          data-tip={t('chat.jumpToEnd')}
-          className="mg-enter absolute bottom-[10px] left-1/2 flex h-[30px] w-[30px] -translate-x-1/2 items-center justify-center rounded-full border border-mg-border-ctrl bg-mg-panel text-mg-body2 mg-shadow-pop transition-colors duration-90 ease-out hover:bg-mg-hover hover:text-mg-body"
-        >
-          <Icon name="arrowDown" size={14} />
-        </button>
-      )}
+      {away && <JumpToEndButton onClick={jumpToEnd} />}
       </ReferenceContext.Provider>
     </div>
   );
