@@ -1517,6 +1517,8 @@ export interface MessageValues {
   readonly "mcp.main.agySkipVaultSecrets": never;
   readonly "mcp.main.agyStateBadShape": never;
   readonly "mcp.main.agyStateUnreadable": { readonly "detail": string | number };
+  readonly "mcp.main.agyVaultValuesOmitted": never;
+  readonly "mcp.main.agyVaultValuesPending": { readonly "names": string | number };
   readonly "mcp.main.authCliExitedEarly": never;
   readonly "mcp.main.authCliRejected": { readonly "id": string | number };
   readonly "mcp.main.authOpenBrowserFailed": { readonly "detail": string | number };
@@ -1600,6 +1602,7 @@ export interface MessageValues {
   readonly "mcp.status.connected": never;
   readonly "mcp.status.disabled": never;
   readonly "mcp.status.failed": never;
+  readonly "mcp.status.missingValues": never;
   readonly "mcp.status.needsAuth": never;
   readonly "mcp.status.pending": never;
   readonly "mcp.summary.accounts": { readonly "count": number };
@@ -2200,6 +2203,7 @@ export interface MessageValues {
   readonly "settings.mcp.filter.problems": never;
   readonly "settings.mcp.lock.copy": never;
   readonly "settings.mcp.lock.foreign": { readonly "origin": string | number };
+  readonly "settings.mcp.missingValuesNote": { readonly "keys": string | number };
   readonly "settings.mcp.needsAuthIn": { readonly "accounts": string | number };
   readonly "settings.mcp.remove": never;
   readonly "settings.mcp.removeText": { readonly "name": string | number };

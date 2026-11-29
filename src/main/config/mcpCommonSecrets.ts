@@ -61,10 +61,13 @@ function mapCommonValues(root: Record<string, unknown>, map: ValueMapper): Recor
   return next;
 }
 
+// Quien escribe ya ha leido el fichero con `parseCommonRoot` (que lanza si no se entiende); el aviso de la
+// seccion no debe tumbarla por un fichero ilegible, que ya avisa el inventario.
 function collectValues(text: string | null, keep: (value: unknown) => boolean): readonly unknown[] {
-  if (text === null) return [];
+  const root = inspectableRoot(text);
+  if (root === null) return [];
   const found: unknown[] = [];
-  mapCommonValues(parseCommonRoot(text), (value) => {
+  mapCommonValues(root, (value) => {
     if (keep(value)) found.push(value);
     return value;
   });
@@ -84,6 +87,67 @@ export function countPlainCommonValues(text: string | null): number {
 export function orphanedSecretIds(before: string | null, after: string): readonly string[] {
   const kept = commonSecretIds(after);
   return [...commonSecretIds(before)].filter((id) => !kept.has(id));
+}
+
+// Nombres de las variables o cabeceras de UN comun cuyo valor esta en la boveda (las referencias).
+export function vaultValueKeys(raw: unknown): readonly string[] {
+  const keys: string[] = [];
+  mapServerValues('', raw, (value, site) => {
+    if (isMcpSecretRef(value)) keys.push(site.key);
+    return value;
+  });
+  return keys;
+}
+
+// --- Lo que solo informa (Ajustes) ------------------------------------------------------------------
+
+// Para lo que solo informa: un fichero ilegible ya lo avisa el inventario con su motivo (`readMcpSources`);
+// aqui cuenta como sin comunes, para no tumbar la seccion entera por un aviso.
+function inspectableRoot(text: string | null): Record<string, unknown> | null {
+  if (text === null) return null;
+  try {
+    return parseCommonRoot(text);
+  } catch {
+    return null;
+  }
+}
+
+// Un valor guardado que no se puede leer (falta en la boveda o no se descifra: copia de otro usuario, sin
+// llavero…) cuenta como ausente. Es justo lo que Ajustes tiene que decir; al lanzar, ese comun se omite.
+export function readSecretOrNull(vault: Pick<CommonSecretVault, 'get'>, id: string): string | null {
+  try {
+    return vault.get(id);
+  } catch {
+    return null;
+  }
+}
+
+// Por comun (activo o desactivado), las variables o cabeceras cuyo valor guardado no se puede leer. Solo
+// nombres: ni valores ni ids.
+export function missingValueKeys(text: string | null, lookup: SecretLookup): ReadonlyMap<string, readonly string[]> {
+  const missing = new Map<string, string[]>();
+  const root = inspectableRoot(text);
+  if (root === null) return missing;
+  mapCommonValues(root, (value, site) => {
+    if (isMcpSecretRef(value) && lookup(value.$secret) === null) missing.set(site.server, [...(missing.get(site.server) ?? []), site.key]);
+    return value;
+  });
+  return missing;
+}
+
+// Comunes ACTIVOS (los que se copian a agy) con algun valor en la boveda.
+export function activeCommonsWithVaultValues(text: string | null): readonly string[] {
+  const servers = inspectableRoot(text)?.mcpServers;
+  if (!isRecord(servers)) return [];
+  return Object.entries(servers)
+    .filter(([, config]) => vaultValueKeys(config).length > 0)
+    .map(([name]) => name);
+}
+
+// La declaracion de un comun con cada referencia cambiada por su valor si se puede leer (si no, se queda la
+// referencia). Solo para comparar en main (la vista previa de importar): nunca sale hacia el renderer.
+export function withReadableSecretValues(name: string, raw: unknown, lookup: SecretLookup): unknown {
+  return mapServerValues(name, raw, (value) => (isMcpSecretRef(value) ? (lookup(value.$secret) ?? value) : value));
 }
 
 // --- Guardar y resolver ---------------------------------------------------------------------------

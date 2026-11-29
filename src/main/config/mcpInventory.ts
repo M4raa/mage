@@ -303,6 +303,8 @@ function buildRow(name: string, list: readonly McpSourceEntry[], accountDirs: re
     disabled: common?.disabled ?? false,
     common: common === null ? null : commonViewOf(common.config),
     ...providersOf(common, list, exportedToAgy),
+    // Lo rellena main con la boveda (`mcpIpc`): aqui no se lee ningun valor.
+    missingValues: [],
   };
 }
 

@@ -20,7 +20,19 @@ import type {
 } from '@shared/mcp';
 import type { AgySyncService } from './mcpAgySync';
 import { applyMcpCommonMutation } from './mcpCommonEdit';
-import { countPlainCommonValues, forgetSecrets, orphanedSecretIds, saveCommonPlan, storeCommonValues, type CommonSecretVault } from './mcpCommonSecrets';
+import {
+  activeCommonsWithVaultValues,
+  countPlainCommonValues,
+  forgetSecrets,
+  missingValueKeys,
+  orphanedSecretIds,
+  readSecretOrNull,
+  saveCommonPlan,
+  storeCommonValues,
+  withReadableSecretValues,
+  type CommonSecretVault,
+  type SecretLookup,
+} from './mcpCommonSecrets';
 import type { McpExtensionService } from './mcpExtensionService';
 import {
   applyImportPicks,
@@ -30,6 +42,7 @@ import {
   readMcpSources,
   type McpAccountLocation,
   type McpInventoryDeps,
+  type McpSourceEntry,
   type McpSourceLocations,
 } from './mcpInventory';
 import type { SharedConfigService } from './sharedConfigService';
@@ -109,17 +122,25 @@ function registerInventory(deps: McpIpcDeps): void {
   deps.handle(IpcChannel.McpInventoryLoad, (_e, params: McpInventoryParams): McpInventory => {
     const accountDirs = deps.accounts().map((account) => account.configDir);
     const baseline = deps.service.readBaseline(deps.commonPath());
-    const inventory = buildInventory(readMcpSources(deps.fs, sourceLocations(deps, params.projectDirs, false)), accountDirs, mcpCommonVersion(baseline), deps.agySync.state().exported);
-    return { ...inventory, warnings: [...inventory.warnings, ...plainValuesWarning(deps.commonSecrets, baseline)] };
+    const agy = deps.agySync.state();
+    const inventory = buildInventory(readMcpSources(deps.fs, sourceLocations(deps, params.projectDirs, false)), accountDirs, mcpCommonVersion(baseline), agy.exported);
+    const missing = missingValueKeys(baseline, readableSecrets(deps.commonSecrets));
+    const rows = inventory.rows.map((row) => (row.common === null ? row : { ...row, missingValues: missing.get(row.name) ?? [] }));
+    const warnings = [...inventory.warnings, ...plainValuesWarning(deps.commonSecrets, baseline), ...agyWithoutValuesWarning(baseline, agy)];
+    return { ...inventory, rows, warnings };
   });
 
   deps.handle(IpcChannel.McpCommonMutate, (_e, params: McpCommonMutateParams): McpWriteResult =>
     afterWrite(deps, writeCommon(deps, params.expected, (text) => ({ text: applyMcpCommonMutation(text, params.mutation), notes: [] }))),
   );
 
+  // Un comun con sus valores en la boveda se compara con su origen con los valores leidos, en main: si no, uno
+  // identico saldria «diferente». Al renderer solo le llega el estado de cada candidato.
   deps.handle(IpcChannel.McpImportPreview, (_e, params: McpInventoryParams): McpImportPreview => {
     const read = readMcpSources(deps.fs, sourceLocations(deps, importDirs(params.projectDirs), true));
-    return { candidates: buildImportCandidates(read.entries), commonVersion: version() };
+    const lookup = readableSecrets(deps.commonSecrets);
+    const entries = read.entries.map((entry) => (entry.origin.kind === 'common' ? { ...entry, config: withReadableSecretValues(entry.name, entry.config, lookup) as McpSourceEntry['config'] } : entry));
+    return { candidates: buildImportCandidates(entries), commonVersion: version() };
   });
 
   // El renderer solo manda ids: main RELEE las fuentes y escribe con el mismo CAS que el editor.
@@ -214,6 +235,20 @@ function plainValuesWarning(secrets: McpCommonSecretsDeps, baseline: string | nu
   if (secrets.usable()) return [];
   const count = countPlainCommonValues(baseline);
   return count === 0 ? [] : [localized('mcp.main.commonSecretsInClear', { count: String(count) })];
+}
+
+// Lectura de la boveda para lo que solo informa: sin boveda usable, o si un valor no se lee, cuenta como ausente.
+function readableSecrets(secrets: McpCommonSecretsDeps): SecretLookup {
+  return (id) => (secrets.usable() ? readSecretOrNull(secrets.vault, id) : null);
+}
+
+// Comunes que la sincronizacion copio a agy SIN sus valores de la boveda (falta la confirmacion): se dice
+// en la seccion, con sus nombres, para que el usuario decida en «Sincronizar con agy».
+function agyWithoutValuesWarning(baseline: string | null, agy: McpAgySyncState): readonly LocalizedText[] {
+  const withVault = new Set(activeCommonsWithVaultValues(baseline));
+  const confirmed = new Set(agy.secretsConfirmed);
+  const names = agy.exported.filter((name) => withVault.has(name) && !confirmed.has(name));
+  return names.length === 0 ? [] : [localized('mcp.main.agyVaultValuesPending', { names: names.map((name) => `«${name}»`).join(', ') })];
 }
 
 // Escritura de mcp-common.json con compare-and-swap en dos niveles: la huella que tenia el renderer

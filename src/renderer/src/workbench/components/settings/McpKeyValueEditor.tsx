@@ -4,7 +4,8 @@ import { Icon } from '../Icon';
 import { BUTTON_CLASS, TextField } from './SettingsKit';
 
 // Una fila por clave (variable de entorno o cabecera). Un valor guardado (`value: null`) nunca llega al renderer: se ve
-// como «••••» con «Cambiar», que abre el campo para escribir uno nuevo. Si no se toca, main conserva el guardado.
+// como «••••» con «Cambiar», que abre el campo para escribir uno nuevo. Si no se toca, o se deja vacío, main conserva
+// el guardado: para quitarlo se quita la variable.
 interface Props {
   readonly title: string;
   readonly entries: readonly McpKeyValueDraft[];

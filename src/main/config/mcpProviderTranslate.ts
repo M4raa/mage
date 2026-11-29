@@ -220,6 +220,8 @@ export function toAgyEntry(server: ResolvedMcpServer): Record<string, unknown> |
   return { serverUrl: server.url, headers: plainValues(server.headers, server.secrets), disabled: false };
 }
 
+// Valores de la boveda: los `sensitive` de una extension (`secrets`) o los de un comun (`vaultKeys`, que sale de
+// las referencias del fichero).
 export function hasVaultSecrets(server: ResolvedMcpServer): boolean {
-  return Object.keys(server.secrets).length > 0;
+  return Object.keys(server.secrets).length > 0 || (server.vaultKeys?.length ?? 0) > 0;
 }

@@ -2,13 +2,50 @@ import { join, sep } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { foreignText, localized, type LocalizedText } from '@shared/i18n/localizedText';
 import { esText, jsonMessage, thrownText } from '@testing/localizedText';
-import { agyConfigVersion, AgySyncService, planAgySync, type AgySyncDeps } from './mcpAgySync';
-import { resolveServerConfig, type ResolvedMcpServer } from './mcpResolved';
+import { agyConfigVersion, AgySyncService, planAgySync, serversNeedingSecretConfirmation, type AgySyncDeps } from './mcpAgySync';
+import { resolveCommonServers, resolveServerConfig, type ResolvedMcpServer } from './mcpResolved';
 
 const local = resolveServerConfig('db', { command: 'node', args: ['db.js'], env: { K: 'v' } }, 'common', null);
 const remote = resolveServerConfig('api', { type: 'http', url: 'https://api.dev' }, 'common', null);
 const sse = resolveServerConfig('viejo', { type: 'sse', url: 'https://s.dev' }, 'common', null);
 const userEntry = { command: 'suyo', args: [], env: {}, disabled: false };
+
+// Un común con valores en la bóveda (`{"$secret": …}`): agy solo los recibe en claro en su fichero, así que piden la
+// misma confirmación que los de una extensión. Sin ella, el servidor se copia sin esos valores.
+describe('planAgySync con comunes cuyos valores están en la bóveda', () => {
+  const vault = new Map([['mcp-common:t', 'valor-de-boveda']]);
+  const declared = {
+    db: { command: 'node', env: { TOKEN: { $secret: 'mcp-common:t' }, MODO: 'prod' } },
+    api: { type: 'http', url: 'https://api.dev', headers: { Authorization: { $secret: 'mcp-common:t' } } },
+  };
+  const { servers } = resolveCommonServers(declared, {}, (id) => vault.get(id) ?? null);
+
+  it('serversNeedingSecretConfirmation_comunConReferencias_losPide', () => {
+    expect(serversNeedingSecretConfirmation(servers)).toEqual(['db', 'api']);
+  });
+
+  it('planAgySync_comunConValoresDeLaBovedaSinConfirmar_seCopiaSinEsosValoresYLoDice', () => {
+    const plan = planAgySync(null, servers, []);
+
+    expect(plan.text).not.toContain('valor-de-boveda');
+    expect(JSON.parse(plan.text!).mcpServers).toEqual({
+      db: { command: 'node', args: [], env: { MODO: 'prod' }, disabled: false },
+      api: { serverUrl: 'https://api.dev', headers: {}, disabled: false },
+    });
+    expect(plan.changes).toEqual([
+      { name: 'db', action: 'add', reason: localized('mcp.main.agyVaultValuesOmitted') },
+      { name: 'api', action: 'add', reason: localized('mcp.main.agyVaultValuesOmitted') },
+    ]);
+    expect(plan.exported).toEqual(['db', 'api']);
+  });
+
+  it('planAgySync_comunConValoresDeLaBovedaConfirmado_seCopiaConSusValores', () => {
+    const plan = planAgySync(null, servers, [], new Set(['db']));
+
+    expect(JSON.parse(plan.text!).mcpServers.db.env).toEqual({ TOKEN: 'valor-de-boveda', MODO: 'prod' });
+    expect(plan.changes[0]).toEqual({ name: 'db', action: 'add', reason: null });
+  });
+});
 
 describe('planAgySync', () => {
   it('planAgySync_ficheroAusente_añadeLasDeMage', () => {
@@ -175,6 +212,17 @@ describe('AgySyncService', () => {
 
     expect(files.get(deps.configPath) ?? '').not.toContain('valor-de-la-boveda');
     expect(service.preview().secretServers).toEqual(['ext']);
+  });
+
+  it('autoSync_comunConValoresDeLaBovedaSinConfirmar_noLosCopia', () => {
+    const { servers } = resolveCommonServers({ db: { command: 'node', env: { TOKEN: { $secret: 'mcp-common:t' } } } }, {}, () => 'valor-de-boveda');
+    const { service, files, deps } = setup(servers);
+    service.setAuto(true);
+
+    service.autoSync();
+
+    expect(files.get(deps.configPath) ?? '').not.toContain('valor-de-boveda');
+    expect(service.state().exported).toEqual(['db']);
   });
 
   it('apply_conConfirmacion_laGuardaYLaUsaLaAutomatica', () => {
