@@ -1,6 +1,23 @@
+import type { CapabilitiesOverview } from '@shared/capabilities';
 import type { MessageKey } from '@shared/i18n/messageKeys.generated';
 
 // Lógica pura de las páginas de Capacidades: qué cuenta de Claude se enseña y cómo se nombran las políticas.
+
+export interface OrgSummary {
+  // Funciones que la organización bloquea, de las `total` que restringe.
+  readonly blocked: number;
+  readonly total: number;
+  // Ajustes que fija: los valores por defecto y los del servidor.
+  readonly fixed: number;
+}
+
+// La frase de cabecera de Organización. null = la organización no fija nada en esta cuenta (sin ficheros, ilegibles o vacíos).
+export function orgSummary({ policies }: Pick<CapabilitiesOverview, 'policies'>): OrgSummary | null {
+  const total = policies.restrictions.length;
+  const fixed = policies.defaults.length + policies.remote.length;
+  if (total === 0 && fixed === 0) return null;
+  return { blocked: policies.restrictions.filter((restriction) => !restriction.allowed).length, total, fixed };
+}
 
 // La cuenta elegida si existe; si no, la activa si es de Claude; si no, la primera.
 export function pickClaudeAccount(ids: readonly string[], picked: string | null, active: string): string | null {
