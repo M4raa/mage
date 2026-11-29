@@ -2,24 +2,15 @@ import { Fragment, useEffect, useRef, useState } from 'react';
 import { LanguageControl } from './LanguageControl';
 import { AvatarsPlacementControl, SeparatorContrastControl } from './AppearanceChoice';
 import { canCheckForUpdates, updateStatusText } from '../updateStatus';
-import type {
-  CloseBehavior,
-  RunningTabCloseBehavior,
-  ImportedTheme,
-  NewConversationFolder,
-  NotificationRule,
-  ScratchRetention,
-  ThemePreference,
-} from '@shared/settings';
-import { IMPORTED_CONTEXT_LIMITS, UI_SCALE_MAX, UI_SCALE_MIN, UI_SCALE_STEP } from '@shared/settings';
+import type { ImportedTheme, NotificationRule, ThemePreference } from '@shared/settings';
+import { UI_SCALE_MAX, UI_SCALE_MIN, UI_SCALE_STEP } from '@shared/settings';
 import type { KeybindingOverride } from '@shared/settings';
 import type { AboutInfo } from '@shared/ipc';
 import { useWorkbenchStore } from '../workbenchStore';
-import { usePanelLayoutStore } from '../panelLayoutStore';
 import { SETTINGS_SECTIONS, initialSection, sectionByKey, type SectionKey } from './settings/settingsSections';
+import { ConversationsSection } from './settings/ConversationsSection';
 import { HooksPermissionsSection } from './settings/HooksPermissionsSection';
-import { KeepAliveSection } from './settings/KeepAliveSection';
-import { IdleCloseSection } from './settings/IdleCloseSection';
+import { WindowSection } from './settings/WindowSection';
 import { LibrarySection } from './settings/LibrarySection';
 import { ConnectorsPage } from './settings/ConnectorsPage';
 import { OrganizationPage } from './settings/OrganizationPage';
@@ -40,9 +31,7 @@ import { useT, useUiLanguageStore } from '../../i18n/uiLanguage';
 import { aboutNoticesText } from '../aboutView';
 import type { MessageKey } from '@shared/i18n/messageKeys.generated';
 import type { Translate } from '@shared/i18n/translator';
-import { formatInteger } from '../../i18n/format';
 import { describeError } from '../describeError';
-import { useWidgetPrefs } from '../../widget/useWidgetPrefs';
 
 // Contadores de problemas de la navegación (Cuentas, Proveedores y MCP). Todavía ninguna sección tiene
 // con qué contarlos: cada una que lo tenga rellena su entrada con el contador de `settingsSections`.
@@ -82,8 +71,6 @@ function SettingsDialog(): React.JSX.Element {
   const setTheme = useWorkbenchStore((s) => s.setTheme);
   const backgroundOpacity = useWorkbenchStore((s) => s.settings.backgroundOpacity);
   const setBackgroundOpacity = useWorkbenchStore((s) => s.setBackgroundOpacity);
-  const widgetEnabled = useWorkbenchStore((s) => s.settings.widgetEnabled);
-  const setWidgetEnabled = useWorkbenchStore((s) => s.setWidgetEnabled);
   const importedThemes = useWorkbenchStore((s) => s.settings.importedThemes);
   const activeThemeId = useWorkbenchStore((s) => s.settings.activeThemeId);
   const applyImportedTheme = useWorkbenchStore((s) => s.applyImportedTheme);
@@ -92,9 +79,6 @@ function SettingsDialog(): React.JSX.Element {
   const keybindingOverrides = useWorkbenchStore((s) => s.settings.keybindingOverrides);
   const setKeybindingOverride = useWorkbenchStore((s) => s.setKeybindingOverride);
   const resetAllKeybindings = useWorkbenchStore((s) => s.resetAllKeybindings);
-  const scratchRetention = useWorkbenchStore((s) => s.settings.scratchRetention);
-  const setScratchRetention = useWorkbenchStore((s) => s.setScratchRetention);
-  const resetPanelLayout = usePanelLayoutStore((s) => s.resetLayout);
   const requestedSection = useWorkbenchStore((s) => s.settingsSection);
   const [section, setSection] = useState<SectionKey>(() => initialSection(requestedSection));
   const dialogRef = useDialogA11y({ onClose: closeSettings });
@@ -194,9 +178,7 @@ function SettingsDialog(): React.JSX.Element {
               />
             )}
             {section === 'providers' && <ProvidersSection />}
-            {section === 'window' && (
-              <WindowSection widgetEnabled={widgetEnabled} onChangeWidget={setWidgetEnabled} onResetPanelLayout={resetPanelLayout} />
-            )}
+            {section === 'window' && <WindowSection />}
             {section === 'mcp' && <ConnectorsPage />}
             {section === 'plugins' && <PluginsPage />}
             {section === 'library' && <LibrarySection />}
@@ -204,7 +186,7 @@ function SettingsDialog(): React.JSX.Element {
             {section === 'organization' && <OrganizationPage />}
             {section === 'hooksPermissions' && <HooksPermissionsSection />}
             {section === 'trustedFolders' && <TrustedFoldersSection />}
-            {section === 'conversations' && <StorageSection retention={scratchRetention} onChange={setScratchRetention} />}
+            {section === 'conversations' && <ConversationsSection />}
             {section === 'releaseNotes' && <ReleaseNotesSection />}
             {section === 'about' && <AboutSection />}
             {section === 'keybindings' && (
@@ -344,81 +326,6 @@ function AppearanceSection({
   );
 }
 
-// Seccion «Ventana y widget»: qué hace la X de la ventana, la disposición de los paneles y el widget
-// flotante. Los tres bloques llevan separador propio; el primero no lo necesita.
-function WindowSection({
-  widgetEnabled,
-  onChangeWidget,
-  onResetPanelLayout,
-}: {
-  readonly widgetEnabled: boolean;
-  readonly onChangeWidget: (enabled: boolean) => void;
-  readonly onResetPanelLayout: () => void;
-}): React.JSX.Element {
-  return (
-    <div className="flex min-h-0 flex-1 flex-col gap-[12px] overflow-y-auto p-[14px_16px] [&>*:first-child]:mt-0 [&>*:first-child]:border-t-0 [&>*:first-child]:pt-0">
-      <CloseBehaviorControl />
-      <PanelLayoutControl onReset={onResetPanelLayout} />
-      <WidgetSection enabled={widgetEnabled} onChange={onChangeWidget} />
-    </div>
-  );
-}
-
-// Devuelve los paneles a su disposición de fábrica (estaba en Apariencia).
-function PanelLayoutControl({ onReset }: { readonly onReset: () => void }): React.JSX.Element {
-  const t = useT();
-  return (
-    <div className="mt-[8px] flex flex-col gap-[8px] border-t border-mg-border pt-[12px]">
-      <span className="text-[10.5px] font-bold tracking-[.06em] text-mg-ter">{t('settings.appearance.panelLayoutLabel')}</span>
-      <div className="flex items-center justify-between gap-[8px]">
-        <p className="text-[10.5px] leading-[1.5] text-mg-sec">{t('settings.appearance.panelLayoutHint')}</p>
-        <button
-          onClick={onReset}
-          className="shrink-0 rounded-[7px] border border-mg-border-emph px-[10px] py-[6px] text-[11px] text-mg-body2 hover:bg-mg-hover"
-        >
-          {t('settings.appearance.panelLayoutReset')}
-        </button>
-      </div>
-    </div>
-  );
-}
-
-// Widget flotante (M3): un interruptor que abre/cierra la ventana flotante always-on-top y persiste la
-// preferencia (se reabre al arrancar si queda activa), más «No molestar».
-function WidgetSection({
-  enabled,
-  onChange,
-}: {
-  readonly enabled: boolean;
-  readonly onChange: (enabled: boolean) => void;
-}): React.JSX.Element {
-  const t = useT();
-  const { prefs, update } = useWidgetPrefs(window.mage);
-  return (
-    <div className="mt-[8px] flex flex-col gap-[12px] border-t border-mg-border pt-[12px]">
-      <p className="text-[11px] leading-[1.5] text-mg-sec">{t('settings.widget.descriptionCompanion')}</p>
-      <label className="flex items-center gap-[8px] text-[11.5px] text-mg-body">
-        <input type="checkbox" checked={enabled} onChange={(e) => onChange(e.target.checked)} />
-        {t('settings.widget.toggle')}
-      </label>
-      <label className="flex items-center gap-[8px] text-[11.5px] text-mg-body">
-        <input
-          type="checkbox"
-          data-widget-settings-dnd
-          checked={prefs?.doNotDisturb ?? false}
-          disabled={prefs === null}
-          onChange={(e) => update({ doNotDisturb: e.target.checked })}
-        />
-        {t('settings.widget.doNotDisturb')}
-      </label>
-      <p className="text-[10.5px] leading-[1.5] text-mg-muted">{t('settings.widget.doNotDisturbHint')}</p>
-    </div>
-  );
-}
-
-// Seccion "Almacenamiento" (auditoria B.4.2): cuanto se conservan las carpetas de trabajo de las
-// conversaciones "sin friccion". Por defecto no se borra NADA; el resto son opt-in explicitos porque
-// cada uno borra ficheros del disco del usuario.
 // «Acerca de Mage» (B.2/B.3 de la revision de licencias de terceros). No es una pantalla de cortesia: es
 // donde la app cumple lo que exigen las licencias de sus 85 dependencias —conservar el aviso de
 // copyright al redistribuir—, porque el bundle minificado los borra. El texto viene de
@@ -580,251 +487,6 @@ function AboutSection(): React.JSX.Element {
     </div>
   );
 }
-
-// Sección «Conversaciones»: cuánto se conservan las carpetas temporales y cómo trabajan y se cierran los
-// chats. Lo que hace la ventana al cerrarse vive en «Ventana y widget».
-function StorageSection({
-  retention,
-  onChange,
-}: {
-  readonly retention: ScratchRetention;
-  readonly onChange: (retention: ScratchRetention) => void;
-}): React.JSX.Element {
-  const t = useT();
-  // Los espacios entre trozos van fuera del catalogo, igual que los dejaba el JSX: tras el segundo <b> NO hay
-  // espacio (el salto de linea del JSX original no lo ponia).
-  return (
-    <div className="flex min-h-0 flex-1 flex-col gap-[12px] overflow-y-auto p-[14px_16px]">
-      <p className="text-[11px] leading-[1.5] text-mg-sec">
-        {t('settings.storage.intro')} <b>{t('settings.storage.warningLabel')}</b> {t('settings.storage.warningText')}{' '}
-        <b>{t('settings.storage.warningEmphasis')}</b>
-        {t('settings.storage.cliSettingPrefix')} <code>cleanupPeriodDays</code>
-        {t('settings.storage.cliSettingSuffix')}
-      </p>
-      {SCRATCH_RETENTION_OPTIONS.map((option) => (
-        <label key={option.value} className="flex items-start gap-[8px] text-[11.5px] text-mg-body">
-          <input
-            type="radio"
-            name="scratch-retention"
-            className="mt-[3px]"
-            checked={retention === option.value}
-            onChange={() => onChange(option.value)}
-          />
-          <span>
-            <span className="font-semibold">{t(option.label)}</span>
-            <span className="block text-[10.5px] leading-[1.45] text-mg-ter">{t(option.hint)}</span>
-          </span>
-        </label>
-      ))}
-      <NewConversationFolderControl />
-      <ImportedContextControl />
-      <RunningTabCloseControl />
-      <LinkOpeningControl />
-      <GhNoticeControl />
-      <KeepAliveSection />
-      <IdleCloseSection />
-    </div>
-  );
-}
-
-const NEW_CONVERSATION_FOLDER_OPTIONS = [
-  { value: 'scratch', label: 'settings.storage.newFolder.scratch', hint: 'settings.storage.newFolder.scratchHint' },
-  { value: 'lastProject', label: 'settings.storage.newFolder.lastProject', hint: 'settings.storage.newFolder.lastProjectHint' },
-] as const satisfies readonly { readonly value: NewConversationFolder; readonly label: MessageKey; readonly hint: MessageKey }[];
-
-// Carpeta con la que nace «Nuevo chat» (P-028, 16). Mismo patron que CloseBehaviorControl.
-function NewConversationFolderControl(): React.JSX.Element {
-  const folder = useWorkbenchStore((s) => s.settings.newConversationFolder);
-  const setFolder = useWorkbenchStore((s) => s.setNewConversationFolder);
-  const t = useT();
-  return (
-    <div data-setting="new-conversation-folder" className="mt-[8px] flex flex-col gap-[8px] border-t border-mg-border pt-[12px]">
-      <span className="text-[10.5px] font-bold tracking-[.06em] text-mg-ter">{t('settings.storage.newFolder.label')}</span>
-      {NEW_CONVERSATION_FOLDER_OPTIONS.map((option) => (
-        <label key={option.value} className="flex items-start gap-[8px] text-[11.5px] text-mg-body">
-          <input
-            type="radio"
-            name="new-conversation-folder"
-            className="mt-[3px]"
-            checked={folder === option.value}
-            onChange={() => setFolder(option.value)}
-          />
-          <span>
-            <span className="font-semibold">{t(option.label)}</span>
-            <span className="block text-[10.5px] leading-[1.45] text-mg-ter">{t(option.hint)}</span>
-          </span>
-        </label>
-      ))}
-    </div>
-  );
-}
-
-// Cuánto historial arranca una conversación que continúa otra de un proveedor distinto («Migrar»).
-function ImportedContextControl(): React.JSX.Element {
-  const chars = useWorkbenchStore((s) => s.settings.importedContextMaxChars);
-  const setChars = useWorkbenchStore((s) => s.setImportedContextMaxChars);
-  // Se escribe libremente y se acota al salir del campo: acotar en cada tecla impediría teclear «12000».
-  const [draft, setDraft] = useState(String(chars));
-  const t = useT();
-  const commit = (): void => {
-    const value = Number(draft);
-    if (Number.isFinite(value) && draft.trim().length > 0) setChars(value);
-    setDraft(String(useWorkbenchStore.getState().settings.importedContextMaxChars));
-  };
-  return (
-    <div data-setting="imported-context" className="mt-[8px] flex flex-col gap-[8px] border-t border-mg-border pt-[12px]">
-      <span className="text-[10.5px] font-bold tracking-[.06em] text-mg-ter">{t('settings.storage.importedContext.label')}</span>
-      <label className="flex items-center gap-[8px] text-[11.5px] text-mg-body">
-        <input
-          type="number"
-          aria-label={t('settings.storage.importedContext.aria')}
-          min={IMPORTED_CONTEXT_LIMITS.min}
-          max={IMPORTED_CONTEXT_LIMITS.max}
-          step={1000}
-          value={draft}
-          onChange={(e) => setDraft(e.target.value)}
-          onBlur={commit}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') commit();
-          }}
-          className="w-[96px] rounded-[6px] border border-mg-border-ctrl bg-mg-window p-[4px_7px] text-mg-body outline-none"
-        />
-        <span>{t('settings.storage.importedContext.unit')}</span>
-      </label>
-      <span className="text-[10.5px] leading-[1.45] text-mg-ter">
-        {t('settings.storage.importedContext.hint', {
-          min: formatInteger(IMPORTED_CONTEXT_LIMITS.min),
-          max: formatInteger(IMPORTED_CONTEXT_LIMITS.max),
-        })}
-      </span>
-    </div>
-  );
-}
-
-// Aviso «PR: instala gh / inicia sesión en gh» de la fila del chat (grupo D, DA-3): se descarta para
-// siempre desde el propio aviso, y aqui se recupera.
-function GhNoticeControl(): React.JSX.Element {
-  const dismissed = useWorkbenchStore((s) => s.settings.ghNoticeDismissed);
-  const setDismissed = useWorkbenchStore((s) => s.setGhNoticeDismissed);
-  const autoArchive = useWorkbenchStore((s) => s.settings.autoArchiveOnPrClose);
-  const setAutoArchive = useWorkbenchStore((s) => s.setAutoArchiveOnPrClose);
-  const t = useT();
-  return (
-    <div data-setting="gh-notice" className="mt-[8px] flex flex-col gap-[8px] border-t border-mg-border pt-[12px]">
-      <span className="text-[10.5px] font-bold tracking-[.06em] text-mg-ter">{t('settings.storage.pullRequests.label')}</span>
-      <label className="flex items-start gap-[8px] text-[11.5px] text-mg-body">
-        <input type="checkbox" className="mt-[3px]" checked={!dismissed} onChange={(e) => setDismissed(!e.target.checked)} />
-        <span>
-          <span className="font-semibold">{t('settings.storage.pullRequests.ghNotice')}</span>
-          <span className="block text-[10.5px] leading-[1.45] text-mg-ter">{t('settings.storage.pullRequests.ghNoticeHint')}</span>
-        </span>
-      </label>
-      <label className="flex items-start gap-[8px] text-[11.5px] text-mg-body">
-        <input type="checkbox" className="mt-[3px]" checked={autoArchive} onChange={(e) => setAutoArchive(e.target.checked)} />
-        <span>
-          <span className="font-semibold">{t('settings.storage.pullRequests.autoArchive')}</span>
-          <span className="block text-[10.5px] leading-[1.45] text-mg-ter">{t('settings.storage.pullRequests.autoArchiveHint')}</span>
-        </span>
-      </label>
-    </div>
-  );
-}
-
-// Adónde abre el clic normal de un enlace del chat: el navegador de Mage (por defecto) o el del sistema. Ctrl/clic central
-// hace lo contrario, y el menú del botón derecho ofrece siempre los dos.
-function LinkOpeningControl(): React.JSX.Element {
-  const enabled = useWorkbenchStore((s) => s.settings.linksOpenExternally);
-  const setEnabled = useWorkbenchStore((s) => s.setLinksOpenExternally);
-  const t = useT();
-  return (
-    <div data-setting="links-open-externally" className="mt-[8px] flex flex-col gap-[8px] border-t border-mg-border pt-[12px]">
-      <span className="text-[10.5px] font-bold tracking-[.06em] text-mg-ter">{t('settings.storage.links.label')}</span>
-      <label className="flex items-start gap-[8px] text-[11.5px] text-mg-body">
-        <input type="checkbox" className="mt-[3px]" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} />
-        <span>
-          <span className="font-semibold">{t('settings.storage.links.toggle')}</span>
-          <span className="block text-[10.5px] leading-[1.45] text-mg-ter">{t('settings.storage.links.hint')}</span>
-        </span>
-      </label>
-    </div>
-  );
-}
-
-const CLOSE_BEHAVIOR_OPTIONS = [
-  { value: 'ask', label: 'settings.storage.closeBehavior.ask', hint: 'settings.storage.closeBehavior.askHint' },
-  { value: 'background', label: 'settings.storage.closeBehavior.background', hint: 'settings.storage.closeBehavior.backgroundHint' },
-  { value: 'quit', label: 'settings.storage.closeBehavior.quit', hint: 'settings.storage.closeBehavior.quitHint' },
-] as const satisfies readonly { readonly value: CloseBehavior; readonly label: MessageKey; readonly hint: MessageKey }[];
-
-// Que hace la X de la ventana (P-028, 17). Es el sitio para deshacer el «Recordar mi decisión» del
-// dialogo de cierre. Lee y escribe del store, como UiScaleControl. En macOS no aplica: alli el boton
-// rojo siempre oculta y Cmd+Q sale.
-function CloseBehaviorControl(): React.JSX.Element {
-  const behavior = useWorkbenchStore((s) => s.settings.closeBehavior);
-  const setCloseBehavior = useWorkbenchStore((s) => s.setCloseBehavior);
-  const t = useT();
-  return (
-    <div data-setting="close-behavior" className="mt-[8px] flex flex-col gap-[8px] border-t border-mg-border pt-[12px]">
-      <span className="text-[10.5px] font-bold tracking-[.06em] text-mg-ter">{t('settings.storage.closeBehavior.label')}</span>
-      {CLOSE_BEHAVIOR_OPTIONS.map((option) => (
-        <label key={option.value} className="flex items-start gap-[8px] text-[11.5px] text-mg-body">
-          <input
-            type="radio"
-            name="close-behavior"
-            className="mt-[3px]"
-            checked={behavior === option.value}
-            onChange={() => setCloseBehavior(option.value)}
-          />
-          <span>
-            <span className="font-semibold">{t(option.label)}</span>
-            <span className="block text-[10.5px] leading-[1.45] text-mg-ter">{t(option.hint)}</span>
-          </span>
-        </label>
-      ))}
-    </div>
-  );
-}
-
-const RUNNING_TAB_CLOSE_OPTIONS = [
-  { value: 'ask', label: 'settings.storage.runningTabClose.ask', hint: 'settings.storage.runningTabClose.askHint' },
-  { value: 'background', label: 'settings.storage.runningTabClose.background', hint: 'settings.storage.runningTabClose.backgroundHint' },
-  { value: 'stop', label: 'settings.storage.runningTabClose.stop', hint: 'settings.storage.runningTabClose.stopHint' },
-] as const satisfies readonly { readonly value: RunningTabCloseBehavior; readonly label: MessageKey; readonly hint: MessageKey }[];
-
-// Qué hace cerrar una pestaña que está trabajando. Es el sitio para deshacer el «No volver a preguntar»
-// de su diálogo. Mismo patrón que CloseBehaviorControl.
-function RunningTabCloseControl(): React.JSX.Element {
-  const behavior = useWorkbenchStore((s) => s.settings.runningTabClose);
-  const setRunningTabClose = useWorkbenchStore((s) => s.setRunningTabClose);
-  const t = useT();
-  return (
-    <div data-setting="running-tab-close" className="mt-[8px] flex flex-col gap-[8px] border-t border-mg-border pt-[12px]">
-      <span className="text-[10.5px] font-bold tracking-[.06em] text-mg-ter">{t('settings.storage.runningTabClose.label')}</span>
-      {RUNNING_TAB_CLOSE_OPTIONS.map((option) => (
-        <label key={option.value} className="flex items-start gap-[8px] text-[11.5px] text-mg-body">
-          <input
-            type="radio"
-            name="running-tab-close"
-            className="mt-[3px]"
-            checked={behavior === option.value}
-            onChange={() => setRunningTabClose(option.value)}
-          />
-          <span>
-            <span className="font-semibold">{t(option.label)}</span>
-            <span className="block text-[10.5px] leading-[1.45] text-mg-ter">{t(option.hint)}</span>
-          </span>
-        </label>
-      ))}
-    </div>
-  );
-}
-
-const SCRATCH_RETENTION_OPTIONS = [
-  { value: 'never', label: 'settings.storage.retention.never', hint: 'settings.storage.retention.neverHint' },
-  { value: 'session', label: 'settings.storage.retention.session', hint: 'settings.storage.retention.sessionHint' },
-  { value: '7d', label: 'settings.storage.retention.week', hint: 'settings.storage.retention.weekHint' },
-  { value: '30d', label: 'settings.storage.retention.month', hint: 'settings.storage.retention.monthHint' },
-] as const satisfies readonly { readonly value: ScratchRetention; readonly label: MessageKey; readonly hint: MessageKey }[];
 
 // Seccion "Atajos de teclado" (D5, PLAN-D5-KEYBINDINGS.md §8): catalogo agrupado por categoria, con
 // buscador, captura de combinacion con deteccion de conflicto EN VIVO (§7) y restablecer por atajo/global.

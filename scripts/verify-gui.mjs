@@ -1264,18 +1264,50 @@ const CHECKS = [
     },
   },
   {
+    // Ajustes › Conversaciones: un interruptor se aplica al momento (sin Guardar) y el valor sobrevive a cerrar y abrir
+    // Ajustes. Cambia «Abrir los enlaces del chat fuera», lo lee en el DOM y en `app-settings.json`, cierra y abre
+    // Ajustes y vuelve a leerlo; al acabar deja el valor como estaba. Llega con Ajustes abierto y lo deja abierto.
+    name: 'Ajustes › Conversaciones: un interruptor se aplica al momento y sobrevive a cerrar y abrir Ajustes',
+    state: { settingsSection: ui('settings.sections.conversations.nav') },
+    async run(page, { userDataDir }) {
+      const interruptor = page.locator('[data-setting="links-open-externally"] [role="switch"]');
+      const encendido = async () => (await interruptor.getAttribute('aria-checked')) === 'true';
+      const ajustes = path.join(userDataDir, 'app-settings.json');
+      const enDisco = async (valor) => {
+        const texto = await waitForFile(ajustes, (contenido) => JSON.parse(contenido).linksOpenExternally === valor);
+        return texto !== null && JSON.parse(texto).linksOpenExternally === valor;
+      };
+      await interruptor.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+      const inicial = await encendido();
+      await interruptor.click();
+      const alMomento = (await encendido()) === !inicial;
+      const guardado = await enDisco(!inicial);
+      await page.evaluate(() => window.__mageDev.store.getState().closeSettings());
+      await page.locator(`${MODAL}[aria-labelledby="settings-title"]`).waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+      await openSettingsDialog(page);
+      await openSection(page, uiRegExp('settings.sections.conversations.nav'));
+      await interruptor.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+      const trasReabrir = (await encendido()) === !inicial;
+      const sinGuardar = await page.locator('[role="tabpanel"]').getByRole('button', { name: ui('settings.providers.save'), exact: true }).count();
+      await interruptor.click();
+      const restaurado = (await encendido()) === inicial && (await enDisco(inicial));
+      const ok = alMomento && guardado && trasReabrir && restaurado && sinGuardar === 0;
+      return { ok, detail: `inicial=${inicial} alMomento=${alMomento} enDisco=${guardado} trasReabrir=${trasReabrir} restaurado=${restaurado} botonesGuardar=${sinGuardar}` };
+    },
+  },
+  {
     // A3 de la checklist: "Widget flotante: activarlo en Configuracion". Se mide que aparece una
-    // VENTANA nueva (widget.html), no solo que la casilla queda marcada.
+    // VENTANA nueva (widget.html), no solo que el interruptor queda encendido. El interruptor es `role=switch`.
     name: 'Widget flotante: activarlo abre su ventana y desactivarlo la cierra',
     state: { settingsSection: ui('settings.sections.window.nav') },
     async run(page) {
       await openSection(page, uiRegExp('settings.sections.window.nav'));
-      const toggle = page.getByRole('checkbox');
-      await toggle.first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+      const toggle = page.getByRole('switch', { name: ui('settings.widget.toggle'), exact: true });
+      await toggle.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
       const before = countWidgetPages(page);
-      await toggle.first().check();
+      await toggle.click();
       const opened = await waitForWidgetPages(page, 1);
-      await toggle.first().uncheck();
+      await toggle.click();
       const closed = await waitForWidgetPages(page, 0);
       const ok = before === 0 && opened && closed;
       return { ok, detail: `ventanas widget: inicio=${before} tras activar=${opened ? 1 : 'ninguna'} tras desactivar=${closed ? 0 : 'sigue abierta'}` };
@@ -12677,7 +12709,8 @@ const CHECKS = [
   },
   {
     // Carril K (F4.6, U11, U15): Ajustes › Conversaciones enseña «Mantener la caché de Claude» con sus valores por defecto: suscripción sí, clave de
-    // API no, 100 000 tokens y 8 horas. Solo lee (el perfil es aislado, pero no escribe ajustes); abre Configuración y la cierra.
+    // API no, 100 000 tokens y 8 horas. Los dos interruptores son `role=switch` y los dos números `input[type=number]`. Solo lee (el perfil es
+    // aislado, pero no escribe ajustes); abre Configuración y la cierra.
     name: 'K F4.6: Ajustes › Mantener la caché de Claude enseña los valores por defecto (suscripción sí, API no, 100000, 8)',
     async run(page) {
       await openSettingsDialog(page);
@@ -12689,7 +12722,7 @@ const CHECKS = [
           const root = document.querySelector('[data-setting="keep-alive"]');
           return {
             secciones: document.querySelectorAll('[data-setting="keep-alive"]').length,
-            casillas: [...root.querySelectorAll('input[type="checkbox"]')].map((input) => input.checked),
+            casillas: [...root.querySelectorAll('[role="switch"]')].map((interruptor) => interruptor.getAttribute('aria-checked') === 'true'),
             numeros: [...root.querySelectorAll('input[type="number"]')].map((input) => input.value),
           };
         });
