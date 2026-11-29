@@ -296,7 +296,7 @@ export function App(): React.JSX.Element {
             <RightDockPanes />
           </div>
           {/* El borde inferior es otra isla: con el mismo hueco a los lados y abajo que el resto. */}
-          <div className="flex shrink-0 p-[0_3px_3px]">
+          <div className="flex shrink-0 p-[0_3px_3px]" data-bottom-dock>
             <BottomDock />
           </div>
         </div>
