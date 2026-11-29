@@ -1070,7 +1070,6 @@ export interface MessageValues {
   readonly "errors.app.folderNotTrusted": { readonly "cwd": string | number };
   readonly "errors.app.lockedElsewhere": { readonly "hint": string | number; readonly "lock": string | number };
   readonly "errors.app.lockedElsewhereClose": never;
-  readonly "errors.app.lockedElsewhereTakeOver": never;
   readonly "errors.app.noOauthToken": { readonly "configDir": string | number };
   readonly "errors.app.providerNotConfigured": { readonly "provider": string | number };
   readonly "errors.artifacts.assetStatus": { readonly "file": string | number; readonly "status": string | number };
@@ -1932,10 +1931,8 @@ export interface MessageValues {
   readonly "prompt.elicitation.urlNote": never;
   readonly "prompt.error.close": never;
   readonly "prompt.lock.openElsewhere": { readonly "profile": string | number };
-  readonly "prompt.lock.orphan": never;
   readonly "prompt.lock.readOnly": never;
   readonly "prompt.lock.reclaimed": never;
-  readonly "prompt.lock.takeOver": never;
   readonly "prompt.lock.unknownProfile": never;
   readonly "prompt.mentions.empty": never;
   readonly "prompt.mentions.listLabel": never;

@@ -1,13 +1,15 @@
 import { join } from 'node:path';
 import { z } from 'zod';
 import type { ConversationLockRef, ConversationLockStatus } from '@shared/conversationLock';
-import { foreignText, localized, UserFacingError } from '@shared/i18n/localizedText';
+import { foreignText, localized, UserFacingError, type LocalizedText } from '@shared/i18n/localizedText';
+import type { LogFn } from '../debug/logBus';
 
 // Bloqueo de conversación entre instancias (#55, F2.8). Un fichero por
 // conversación en un directorio de Mage COMPARTIDO por todos sus perfiles y fuera de ellos (nunca en el config dir de
 // la cuenta, que es del CLI). Creación exclusiva: de dos instancias que abren la misma conversación, solo una crea el
 // fichero; la otra la ve en solo lectura. La dueña late cada 30 s; un lock con el pid muerto o sin latido en 90 s es
-// huérfano y solo entonces se ofrece «Tomar el control». Puro: ficheros, reloj y procesos se inyectan.
+// huérfano (p. ej. tras reiniciar el equipo sin cerrar Mage) y quien lo encuentra lo toma solo. Puro: ficheros, reloj
+// y procesos se inyectan.
 
 export const HEARTBEAT_MS = 30_000;
 export const ORPHAN_MS = 90_000;
@@ -46,6 +48,13 @@ export interface ConversationLocksDeps {
   readonly now: () => number;
   readonly isPidAlive: (pid: number) => boolean;
   readonly fs: LockFs;
+  readonly log: LogFn;
+}
+
+// Quién tiene un lock que no es de esta instancia, y si parece muerto (pid caído o sin latido en 90 s).
+interface OtherHolder {
+  readonly profile: LocalizedText;
+  readonly orphan: boolean;
 }
 
 const RECORD_SCHEMA = z.object({
@@ -83,7 +92,8 @@ export class ConversationLocks {
 
   constructor(private readonly deps: ConversationLocksDeps) {}
 
-  // La conversación para `holder`: si ya es de esta instancia, se suma; si no, se intenta crear el fichero.
+  // La conversación para `holder`: si ya es de esta instancia, se suma; si no, se intenta crear el fichero. Si lo tiene
+  // otra instancia que parece muerta (huérfano), se toma en el acto.
   acquire(ref: ConversationLockRef, holder: LockHolder): ConversationLockStatus {
     const path = this.pathOf(ref);
     const mine = this.owned.get(path);
@@ -95,21 +105,25 @@ export class ConversationLocks {
     for (let attempt = 0; attempt < CREATE_ATTEMPTS; attempt++) {
       if (this.deps.fs.createExclusive(path, this.recordJson(this.deps.now()))) return this.own(ref, path, holder);
       const other = this.describeOther(path);
-      if (other !== null) return other;
+      if (other === null) continue;
+      const status = other.orphan ? this.takeOrphan(ref, path, holder) : readOnly(other);
+      if (status !== null) return status;
     }
     throw new UserFacingError(localized('errors.locks.cannotCreate', { nativeId: ref.nativeId, path }));
   }
 
-  // «Tomar el control»: solo si el lock de la otra instancia es huérfano (pid muerto o sin latido en 90 s).
+  // Toma el lock huérfano: lo borra y lo crea en exclusiva. Si otra instancia lo ganó, devuelve el estado de esa; null si
+  // el fichero desapareció entre medias (quien llama reintenta).
   // ponytail: dos instancias que toman el MISMO huérfano en el mismo milisegundo podrían quedar las dos dueñas
   // (borrar + crear no es atómico). Si llega a pasar: renombrar a una lápida y comprobarla antes de crear.
-  takeOver(ref: ConversationLockRef, holder: LockHolder): ConversationLockStatus {
-    const status = this.acquire(ref, holder);
-    if (status.owner || !status.orphan) return status;
-    const path = this.pathOf(ref);
+  private takeOrphan(ref: ConversationLockRef, path: string, holder: LockHolder): ConversationLockStatus | null {
     this.deps.fs.remove(path);
-    if (this.deps.fs.createExclusive(path, this.recordJson(this.deps.now()))) return this.own(ref, path, holder);
-    return this.describeOther(path) ?? status;
+    if (this.deps.fs.createExclusive(path, this.recordJson(this.deps.now()))) {
+      this.deps.log('info', 'Bloqueo huérfano tomado', { nativeId: ref.nativeId });
+      return this.own(ref, path, holder);
+    }
+    const winner = this.describeOther(path);
+    return winner === null ? null : readOnly(winner);
   }
 
   // Suelta a `holder`; sin nadie más, el fichero se borra (solo si sigue siendo de esta instancia).
@@ -130,11 +144,12 @@ export class ConversationLocks {
     for (const owned of [...this.owned.values()]) this.drop(owned);
   }
 
-  // Estado sin sujetar nada (la guarda de `createSession`): null si nadie la tiene.
+  // Estado sin sujetar nada (la guarda de `createSession`): null si nadie la tiene; un huérfano cuenta como «nadie».
   peek(ref: ConversationLockRef): ConversationLockStatus | null {
     const path = this.pathOf(ref);
     if (this.owned.has(path)) return { owner: true };
-    return this.describeOther(path);
+    const other = this.describeOther(path);
+    return other === null || other.orphan ? null : readOnly(other);
   }
 
   // El latido: renueva las de esta instancia, cada una por separado. Devuelve las que PERDIÓ (otra instancia tomó el
@@ -179,16 +194,16 @@ export class ConversationLocks {
 
   // Quién la tiene, o null si el fichero ya no existe. Un fichero ilegible (otra instancia escribiéndolo, o roto) no es
   // huérfano hasta que pasa el plazo del latido sin cambiar.
-  private describeOther(path: string): ConversationLockStatus | null {
+  private describeOther(path: string): OtherHolder | null {
     const text = this.deps.fs.read(path);
     if (text === null) return null;
     const record = parseRecord(text);
     if (record === null) {
       const mtime = this.deps.fs.mtimeMs(path);
-      return { owner: false, profile: localized('prompt.lock.unknownProfile'), orphan: mtime !== null && this.deps.now() - mtime > ORPHAN_MS };
+      return { profile: localized('prompt.lock.unknownProfile'), orphan: mtime !== null && this.deps.now() - mtime > ORPHAN_MS };
     }
     const orphan = !this.deps.isPidAlive(record.pid) || this.deps.now() - record.heartbeatAt > ORPHAN_MS;
-    return { owner: false, profile: record.profile.length > 0 ? foreignText(record.profile) : localized('prompt.lock.unknownProfile'), orphan };
+    return { profile: record.profile.length > 0 ? foreignText(record.profile) : localized('prompt.lock.unknownProfile'), orphan };
   }
 
   private pathOf(ref: ConversationLockRef): string {
@@ -200,6 +215,10 @@ export class ConversationLocks {
     const record: LockRecord = { instanceId, profile, profileHash, pid, startedAt, heartbeatAt: this.deps.now() };
     return JSON.stringify(record);
   }
+}
+
+function readOnly(other: OtherHolder): ConversationLockStatus {
+  return { owner: false, profile: other.profile };
 }
 
 function parseRecord(text: string | null): LockRecord | null {

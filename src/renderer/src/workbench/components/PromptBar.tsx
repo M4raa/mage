@@ -138,26 +138,15 @@ function PromptEditorFallback({ placeholder, ariaLabel }: { readonly placeholder
   );
 }
 
-// Solo lectura por el bloqueo entre instancias (#55): quién la tiene y, solo si esa instancia parece muerta (pid caído o
-// sin latido en 90 s), «Tomar el control».
-function ReadOnlyLockNotice({ tabId, profile, orphan }: { readonly tabId: string; readonly profile: LocalizedText; readonly orphan: boolean }): React.JSX.Element {
+// Solo lectura por el bloqueo entre instancias (#55): quién la tiene. Si esa instancia muere, la revisión periódica
+// reintenta y la pestaña pasa sola a ser dueña.
+function ReadOnlyLockNotice({ profile }: { readonly profile: LocalizedText }): React.JSX.Element {
   const t = useT();
-  const takeOver = useWorkbenchStore((s) => s.takeOverConversation);
-  const [error, setError] = useState<string | null>(null);
   return (
     <div role="status" data-conversation-lock="read-only" className="mb-[6px] flex items-center gap-[8px] rounded-[7px] border border-mg-warn-border bg-mg-warn-bg px-[10px] py-[5px] text-[11px] text-mg-warn-text">
       <span className="min-w-0 flex-1">
-        {renderLocalized(t, readOnlyLockMessage(profile))}. {orphan ? t('prompt.lock.orphan') : t('prompt.lock.readOnly')}
-        {error !== null && <span className="ml-[6px] text-mg-danger">{error}</span>}
+        {renderLocalized(t, readOnlyLockMessage(profile))}. {t('prompt.lock.readOnly')}
       </span>
-      {orphan && (
-        <button
-          onClick={() => takeOver(tabId).catch((err: unknown) => setError(err instanceof Error ? describeError(err) : String(err)))}
-          className="shrink-0 rounded-[6px] border border-mg-border-emph px-[9px] py-[2px] text-[11px] text-mg-body2 hover:bg-mg-hover"
-        >
-          {t('prompt.lock.takeOver')}
-        </button>
-      )}
     </div>
   );
 }
@@ -743,7 +732,7 @@ export function PromptBar({ fileDropRef }: PromptBarProps = {}): React.JSX.Eleme
         </div>
       )}
 
-      {readOnlyLock !== null && <ReadOnlyLockNotice tabId={activeTabId} profile={readOnlyLock.profile} orphan={readOnlyLock.orphan} />}
+      {readOnlyLock !== null && <ReadOnlyLockNotice profile={readOnlyLock.profile} />}
       {ownerMissing && <div role="status" data-host-owner="missing" className="mb-[6px] flex items-center gap-[8px] rounded-[7px] border border-mg-warn-border bg-mg-warn-bg px-[10px] py-[5px] text-[11px] text-mg-warn-text">{t('chat.hostOwner.accountMissing', { account: activeTab.accountAlias })}</div>}
       {readOnlyLock === null && lockReclaimed && <ReclaimedLockNotice />}
 

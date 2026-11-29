@@ -3240,16 +3240,15 @@ describe('guardado de ajustes con debounce', () => {
 
 // #55 (F2.8): una conversación que tiene otra instancia de Mage se ve en solo lectura.
 describe('bloqueo entre instancias', () => {
-  function locked(status: { owner: false; profile: LocalizedText; orphan: boolean }) {
+  function locked(status: { owner: false; profile: LocalizedText }) {
     const sendMessage = vi.fn().mockResolvedValue({ status: 'accepted', commandId: 'k' });
-    const takeOverConversationLock = vi.fn().mockResolvedValue({ owner: true });
-    const store = createWorkbenchStore(fakeMage({ sendMessage, takeOverConversationLock }));
+    const store = createWorkbenchStore(fakeMage({ sendMessage }));
     store.setState({ tabs: [tab('a', { resumeSessionId: 'c1' })], activeTabId: 'a', splitLayout: singleLeaf('a'), sessionIdByChat: { a: 's-a' }, lockByChat: { a: status } });
-    return { store, sendMessage, takeOverConversationLock };
+    return { store, sendMessage };
   }
 
   it('sendMessageToTab_soloLectura_lanzaElAvisoYNoEnvia', async () => {
-    const { store, sendMessage } = locked({ owner: false, profile: foreignText('mage'), orphan: false });
+    const { store, sendMessage } = locked({ owner: false, profile: foreignText('mage') });
 
     await expect(store.getState().sendMessageToTab('a', 'hola')).rejects.toThrow('Abierta en otra instancia de Mage (mage)');
 
@@ -3258,20 +3257,11 @@ describe('bloqueo entre instancias', () => {
   });
 
   it('sendMessageToTab_soloLecturaConPerfilDeReserva_pintaElPerfilDesconocido', async () => {
-    const { store, sendMessage } = locked({ owner: false, profile: localized('prompt.lock.unknownProfile'), orphan: false });
+    const { store, sendMessage } = locked({ owner: false, profile: localized('prompt.lock.unknownProfile') });
 
     await expect(store.getState().sendMessageToTab('a', 'hola')).rejects.toThrow('Abierta en otra instancia de Mage (perfil desconocido)');
 
     expect(sendMessage).not.toHaveBeenCalled();
-  });
-
-  it('takeOverConversation_huerfana_pasaADuena', async () => {
-    const { store, takeOverConversationLock } = locked({ owner: false, profile: foreignText('mage'), orphan: true });
-
-    await store.getState().takeOverConversation('a');
-
-    expect(takeOverConversationLock).toHaveBeenCalledWith({ provider: 'claude', accountDir: expect.any(String), nativeId: 's-a', tabId: 'a' });
-    expect(store.getState().lockByChat['a']).toEqual({ owner: true });
   });
 });
 

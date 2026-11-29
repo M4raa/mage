@@ -21,6 +21,7 @@ function world() {
   roots.push(dir);
   const clock = { now: 1_000_000 };
   const alive = new Set<number>();
+  const logs: { readonly level: string; readonly message: string; readonly data: unknown }[] = [];
   let temp = 0;
   const instance = (profile: string, pid: number) => {
     alive.add(pid);
@@ -28,10 +29,12 @@ function world() {
     return new ConversationLocks({
       dir, identity, now: () => clock.now, isPidAlive: (candidate) => alive.has(candidate),
       fileNameOf: (ref) => lockFileName(ref, (p) => p), fs: nodeLockFs(fs, () => String((temp += 1))),
+      log: (level, message, data) => { logs.push({ level, message, data }); },
     });
   };
   const files = () => fs.readdirSync(dir).filter((name) => name.endsWith('.lock'));
-  return { dir, clock, alive, instance, files };
+  const fileOwner = () => (JSON.parse(fs.readFileSync(path.join(dir, lockFileName(REF, (p) => p)), 'utf8')) as { instanceId: string }).instanceId;
+  return { dir, clock, alive, instance, files, logs, fileOwner };
 }
 
 describe('ConversationLocks', () => {
@@ -44,7 +47,7 @@ describe('ConversationLocks', () => {
     const second = dev.acquire(REF, 'tab:1:b');
 
     expect(first).toEqual({ owner: true });
-    expect(second).toEqual({ owner: false, profile: foreignText('mage'), orphan: false });
+    expect(second).toEqual({ owner: false, profile: foreignText('mage') });
     expect(files()).toHaveLength(1);
   });
 
@@ -113,31 +116,45 @@ describe('ConversationLocks', () => {
     expect(files()).toEqual([]);
   });
 
-  it('acquire_pidMuerto_huerfanoYTomarElControlLaDaALaOtra', () => {
-    const { instance, alive } = world();
+  it('acquire_pidMuerto_loTomaSoloYEsDuena', () => {
+    const { instance, alive, fileOwner, logs } = world();
     const installed = instance('mage', 101);
     const dev = instance('mage-dev', 202);
     installed.acquire(REF, 'tab:1:a');
     alive.delete(101);
 
-    expect(dev.acquire(REF, 'tab:1:b')).toEqual({ owner: false, profile: foreignText('mage'), orphan: true });
-    expect(dev.takeOver(REF, 'tab:1:b')).toEqual({ owner: true });
+    expect(dev.acquire(REF, 'tab:1:b')).toEqual({ owner: true });
+    expect(fileOwner()).toBe('mage-dev-202');
+    expect(logs).toEqual([{ level: 'info', message: 'Bloqueo huérfano tomado', data: { nativeId: REF.nativeId } }]);
     expect(installed.peek(REF)).toEqual({ owner: true }); // la caída no se entera hasta su latido...
     expect(installed.heartbeat()).toEqual({ lost: [REF], failed: [] }); // ...y entonces sabe que la perdió
-    expect(installed.peek(REF)).toEqual({ owner: false, profile: foreignText('mage-dev'), orphan: false });
+    expect(installed.peek(REF)).toEqual({ owner: false, profile: foreignText('mage-dev') });
   });
 
-  it('acquire_sinLatidoEn90s_huerfanoAunqueElPidViva', () => {
-    const { instance, clock } = world();
+  it('acquire_sinLatidoEn90s_loTomaSolo', () => {
+    const { instance, clock, fileOwner } = world();
     const installed = instance('mage', 101);
     const dev = instance('mage-dev', 202);
     installed.acquire(REF, 'tab:1:a');
 
     clock.now += ORPHAN_MS;
-    expect(dev.acquire(REF, 'tab:1:b')).toMatchObject({ owner: false, orphan: false });
+    expect(dev.acquire(REF, 'tab:1:b')).toEqual({ owner: false, profile: foreignText('mage') });
     clock.now += 1;
 
-    expect(dev.acquire(REF, 'tab:1:b')).toMatchObject({ owner: false, orphan: true });
+    expect(dev.acquire(REF, 'tab:1:b')).toEqual({ owner: true });
+    expect(fileOwner()).toBe('mage-dev-202');
+  });
+
+  it('acquire_latidoReciente_sigueEnSoloLectura', () => {
+    const { instance, clock, fileOwner, logs } = world();
+    const installed = instance('mage', 101);
+    const dev = instance('mage-dev', 202);
+    installed.acquire(REF, 'tab:1:a');
+    clock.now += 10_000;
+
+    expect(dev.acquire(REF, 'tab:1:b')).toEqual({ owner: false, profile: foreignText('mage') });
+    expect(fileOwner()).toBe('mage-101');
+    expect(logs).toEqual([]);
   });
 
   it('heartbeat_cada30s_laMantieneViva', () => {
@@ -151,17 +168,7 @@ describe('ConversationLocks', () => {
       expect(installed.heartbeat()).toEqual({ lost: [], failed: [] });
     }
 
-    expect(dev.acquire(REF, 'tab:1:b')).toMatchObject({ owner: false, orphan: false });
-  });
-
-  it('takeOver_noHuerfano_sigueEnSoloLectura', () => {
-    const { instance } = world();
-    const installed = instance('mage', 101);
-    const dev = instance('mage-dev', 202);
-    installed.acquire(REF, 'tab:1:a');
-
-    expect(dev.takeOver(REF, 'tab:1:b')).toEqual({ owner: false, profile: foreignText('mage'), orphan: false });
-    expect(installed.peek(REF)).toEqual({ owner: true });
+    expect(dev.acquire(REF, 'tab:1:b')).toMatchObject({ owner: false });
   });
 
   it('release_trasPerderla_noBorraElFicheroDeLaOtra', () => {
@@ -170,7 +177,7 @@ describe('ConversationLocks', () => {
     const dev = instance('mage-dev', 202);
     installed.acquire(REF, 'tab:1:a');
     alive.delete(101);
-    dev.takeOver(REF, 'tab:1:b');
+    dev.acquire(REF, 'tab:1:b');
 
     installed.release(REF, 'tab:1:a');
 
@@ -178,20 +185,49 @@ describe('ConversationLocks', () => {
     expect(dev.peek(REF)).toEqual({ owner: true });
   });
 
-  it('acquire_ficheroIlegibleReciente_noEsHuerfano_yViejoSi', () => {
-    const { dir, instance, clock } = world();
-    const dev = instance('mage-dev', 202);
-    const file = path.join(dir, lockFileName(REF, (p) => p));
+  function unreadableLock(ageMs: number) {
+    const w = world();
+    const file = path.join(w.dir, lockFileName(REF, (p) => p));
     fs.writeFileSync(file, '{"instanceId":');
-    fs.utimesSync(file, clock.now / 1000, clock.now / 1000);
+    const mtimeSeconds = (w.clock.now - ageMs) / 1000;
+    fs.utimesSync(file, mtimeSeconds, mtimeSeconds);
+    return { ...w, dev: w.instance('mage-dev', 202) };
+  }
 
-    expect(dev.acquire(REF, 'tab:1:b')).toEqual({ owner: false, profile: localized('prompt.lock.unknownProfile'), orphan: false });
-    clock.now += ORPHAN_MS + 1;
-    expect(dev.acquire(REF, 'tab:1:b')).toMatchObject({ orphan: true });
+  it('acquire_ficheroIlegibleReciente_soloLectura', () => {
+    const { dev, fileOwner } = unreadableLock(ORPHAN_MS);
+
+    expect(dev.acquire(REF, 'tab:1:b')).toEqual({ owner: false, profile: localized('prompt.lock.unknownProfile') });
+    expect(() => fileOwner()).toThrow();
+  });
+
+  it('acquire_ficheroIlegibleViejo_loTomaSolo', () => {
+    const { dev, fileOwner } = unreadableLock(ORPHAN_MS + 1);
+
+    expect(dev.acquire(REF, 'tab:1:b')).toEqual({ owner: true });
+    expect(fileOwner()).toBe('mage-dev-202');
   });
 
   it('peek_nadieLaTiene_null', () => {
     expect(world().instance('mage', 1).peek(REF)).toBeNull();
+  });
+
+  it('peek_huerfano_null', () => {
+    const { instance, alive, fileOwner } = world();
+    const installed = instance('mage', 101);
+    const dev = instance('mage-dev', 202);
+    installed.acquire(REF, 'tab:1:a');
+    alive.delete(101);
+
+    expect(dev.peek(REF)).toBeNull();
+    expect(fileOwner()).toBe('mage-101'); // mirar no toma nada
+  });
+
+  it('peek_otraVivaReciente_soloLectura', () => {
+    const { instance } = world();
+    instance('mage', 101).acquire(REF, 'tab:1:a');
+
+    expect(instance('mage-dev', 202).peek(REF)).toEqual({ owner: false, profile: foreignText('mage') });
   });
 });
 
@@ -248,7 +284,7 @@ describe('ConversationLocks.heartbeat con fallos de E/S (H1 de la devolución 17
     const flakyFs: LockFs = { ...realFs, replace: (target, content) => { if (target === failingPath) throw eperm; realFs.replace(target, content); } };
     const locks = new ConversationLocks({
       dir, identity: { instanceId: 'mage-101', profile: 'mage', profileHash: 'mage', pid: 101 }, now: () => clock.now,
-      isPidAlive: (pid) => alive.has(pid), fileNameOf: (ref) => lockFileName(ref, (p) => p), fs: flakyFs,
+      isPidAlive: (pid) => alive.has(pid), fileNameOf: (ref) => lockFileName(ref, (p) => p), fs: flakyFs, log: () => undefined,
     });
     locks.acquire(REF, 'tab:1:a');
     locks.acquire(OTHER, 'tab:1:b');
@@ -261,7 +297,7 @@ describe('ConversationLocks.heartbeat con fallos de E/S (H1 de la devolución 17
     expect(locks.peek(REF)).toEqual({ owner: true });
     const renewed = JSON.parse(fs.readFileSync(path.join(dir, lockFileName(OTHER, (p) => p)), 'utf8')) as { heartbeatAt: number };
     expect(renewed.heartbeatAt).toBe(clock.now);
-    expect(instance('mage-dev', 202).acquire(OTHER, 'tab:9:z')).toMatchObject({ owner: false, orphan: false });
+    expect(instance('mage-dev', 202).acquire(OTHER, 'tab:9:z')).toMatchObject({ owner: false });
   });
 });
 
@@ -333,7 +369,7 @@ describe('ConversationLocks.acquire con un fichero que aparece y desaparece', ()
     const vanishing: LockFs = { ensureDir: () => undefined, createExclusive: () => false, read: () => null, replace: () => undefined, remove: () => undefined, mtimeMs: () => null };
     const locks = new ConversationLocks({
       dir, identity: { instanceId: 'mage-101', profile: 'mage', profileHash: 'mage', pid: 101 }, now: () => clock.now,
-      isPidAlive: () => true, fileNameOf: (ref) => lockFileName(ref, (p) => p), fs: vanishing,
+      isPidAlive: () => true, fileNameOf: (ref) => lockFileName(ref, (p) => p), fs: vanishing, log: () => undefined,
     });
 
     expect(() => locks.acquire(REF, 'tab:1:a')).toThrow(

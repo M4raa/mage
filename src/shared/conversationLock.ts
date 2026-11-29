@@ -13,10 +13,10 @@ export interface ConversationLockRef {
   readonly nativeId: string;
 }
 
-// Lo que ve un cliente: la tiene esta instancia, o la tiene otra (y si esa otra parece muerta: «Tomar el control»).
+// Lo que ve un cliente: la tiene esta instancia, o la tiene otra que sigue viva (la de una instancia muerta se toma sola).
 export type ConversationLockStatus =
   | { readonly owner: true }
-  | { readonly owner: false; readonly profile: LocalizedText; readonly orphan: boolean };
+  | { readonly owner: false; readonly profile: LocalizedText };
 
 // Una ruta de cuenta razonable cabe de sobra; acotada como cualquier entrada.
 const MAX_ACCOUNT_DIR_CHARS = 4096;

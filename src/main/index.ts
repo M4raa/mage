@@ -768,6 +768,7 @@ function getConversationLocks(): ConversationLocks {
       now: Date.now,
       isPidAlive: pidAliveCheck((pid, signal) => { process.kill(pid, signal); }),
       fs: nodeLockFs({ mkdirSync, writeFileSync, readFileSync, renameSync, rmSync, statSync }, randomUUID),
+      log: mainLog,
     });
   }
   return conversationLocksSingleton;
@@ -791,8 +792,7 @@ function assertConversationNotLockedElsewhere(params: CreateSessionParams): void
   if (params.resumeSessionId === undefined) return;
   const status = getConversationLocks().peek({ provider: params.provider, accountDir: params.accountDir, nativeId: params.resumeSessionId });
   if (status === null || status.owner) return;
-  const hint = localized(status.orphan ? 'errors.app.lockedElsewhereTakeOver' : 'errors.app.lockedElsewhereClose');
-  throw new UserFacingError(localizedWithParts('errors.app.lockedElsewhere', {}, { lock: readOnlyLockMessage(status.profile), hint }));
+  throw new UserFacingError(localizedWithParts('errors.app.lockedElsewhere', {}, { lock: readOnlyLockMessage(status.profile), hint: localized('errors.app.lockedElsewhereClose') }));
 }
 
 // Lo que el runtime propio necesita de main: el proveedor de los ajustes, su clave de la boveda (en

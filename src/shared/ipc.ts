@@ -194,9 +194,8 @@ export const IpcChannel = {
   // revision legal). Bajo demanda: el texto son ~124 kB que no pinta nadie hasta abrir la seccion.
   AboutGet: 'app:about',
   StartupWarningsGet: 'app:startup-warnings',
-  // Bloqueo de conversación entre instancias (#55, F2.8): tenerla, tomar el control de una huérfana y soltarla.
+  // Bloqueo de conversación entre instancias (#55, F2.8): tenerla (si la otra está muerta, se toma sola) y soltarla.
   ConversationLockAcquire: 'conversation-lock:acquire',
-  ConversationLockTakeOver: 'conversation-lock:take-over',
   ConversationLockRelease: 'conversation-lock:release',
   // Opacidad de fondo: main activa/desactiva el material translucido de la ventana (Windows 11).
   WindowOpacitySet: 'window:opacity',
@@ -1072,7 +1071,6 @@ export interface MageApi {
   getStartupWarnings(): Promise<readonly StartupWarning[]>;
   // Bloqueo de conversación entre instancias (#55, F2.8). `tabId` identifica a la pestaña que la sujeta.
   acquireConversationLock(params: ConversationLockParams): Promise<ConversationLockStatus>;
-  takeOverConversationLock(params: ConversationLockParams): Promise<ConversationLockStatus>;
   releaseConversationLock(params: ConversationLockParams): Promise<void>;
   // Esta instancia perdió una conversación (otra tomó el control mientras esta no latía).
   onConversationLockLost(listener: (ref: ConversationLockRef) => void): () => void;
