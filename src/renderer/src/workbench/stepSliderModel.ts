@@ -111,20 +111,21 @@ export function permissionModeLabel(mode: string): string {
 // --- Modos leidos del CLI (respuesta 18) ----------------------------------------------------------
 
 // Proveedores con selector de modo: Claude (su `--permission-mode`), Codex (sus perfiles, sin verificar) y
-// los del runtime propio de Mage (P-032: los cinco modos de Mage, sin CLI que sondear) y agy (solo `acceptEdits` y `plan`).
+// los del runtime propio de Mage (P-032: los cinco modos de Mage, sin CLI que sondear) y agy (sus cuatro modos por ACP).
 export function hasPermissionModes(providerId: string): boolean {
   return providerId === 'claude' || providerId === 'codex' || providerId === AGY_PROVIDER_ID || runsOnMageRuntime(providerId);
 }
 
-// Modos que rota Shift+Tab en una pestaña: el runtime siempre los cinco; Claude, los que exponga su CLI.
+// Modos que rota Shift+Tab en una pestaña: el runtime siempre los cinco; agy, sus cuatro; Claude, los que exponga su CLI.
 export function permissionCycleForProvider(providerId: string, claudeModes: readonly string[] | null): readonly string[] {
   if (runsOnMageRuntime(providerId)) return RUNTIME_PERMISSION_MODES;
+  if (providerId === AGY_PROVIDER_ID) return AGY_PERMISSION_MODES;
   return providerId === 'claude' ? permissionCycleFor(claudeModes) : [];
 }
 
-// Modo en el que arranca una pestaña sin modo elegido: agy corre en `accept-edits` (su `--mode` por defecto en Mage).
-export function defaultModeOf(providerId: string): string {
-  return providerId === AGY_PROVIDER_ID ? 'acceptEdits' : 'default';
+// Modo en el que arranca una pestaña sin modo elegido: el que pregunta, tambien en agy (su modo `default` por ACP).
+export function defaultModeOf(_providerId: string): string {
+  return 'default';
 }
 
 // Codex sin modo elegido: Mage no le manda `permissions` y el hilo arranca en `:read-only` (medido en
@@ -137,7 +138,7 @@ export function effectiveCodexMode(mode: string | undefined): string {
   return mode === undefined || mode === '' ? CODEX_DEFAULT_PROFILE : mode;
 }
 
-// Pasos de agy: su `--mode` solo admite `accept-edits` y `plan`.
+// Pasos de agy: los cuatro modos de ACP (`plan`, `default`, `accept-edits` y `auto`), sin `bypassPermissions`.
 export const agyPermissionSteps: readonly SliderStep[] = AGY_PERMISSION_MODES.map((mode) => translatedStep(mode, () => permissionModeLabel(mode)));
 
 // Perfiles integrados de `codex app-server` (`permissionProfile/list`, medido en 0.144.4).

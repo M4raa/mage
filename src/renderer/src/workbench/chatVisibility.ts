@@ -100,12 +100,12 @@ function isThinkingRowVisible(row: ThinkingRow, liveTurnIndex: number | null): b
   return row.turnIndex !== liveTurnIndex && hasThinkingText(row.blocks);
 }
 
-// Un error igual (mismo mensaje y mismo comando denegado) que la ULTIMA fila visible se funde con ella
+// Un error igual (mismo mensaje) que la ULTIMA fila visible se funde con ella
 // subiendo su `repeat`; la fila conserva la clave del primero. Devuelve si lo fundio. Una sola pasada.
 function mergeRepeatedError(rows: ChatRow[], block: Block): boolean {
   const last = rows[rows.length - 1];
   if (block.kind !== 'error' || last === undefined || last.kind !== 'block' || last.block.kind !== 'error') return false;
-  if (last.block.message !== block.message || last.block.deniedCommand !== block.deniedCommand) return false;
+  if (last.block.message !== block.message) return false;
   rows[rows.length - 1] = { kind: 'block', block: last.block, repeat: (last.repeat ?? 1) + 1 };
   return true;
 }

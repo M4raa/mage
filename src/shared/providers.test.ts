@@ -21,7 +21,7 @@ describe('BUILT_IN_PROVIDERS labels', () => {
     const agy = BUILT_IN_PROVIDERS.find((provider) => provider.id === AGY_PROVIDER_ID);
 
     expect(agy?.label).toEqual({ key: 'prompt.providers.agyLabel' });
-    expect(agy === undefined ? '' : renderForLog(agy.label)).toBe('Antigravity · el CLI de Google (agy) · sin permisos');
+    expect(agy === undefined ? '' : renderForLog(agy.label)).toBe('Antigravity · el CLI de Google (agy)');
   });
 
   it('builtInProviders_agyRespaldo_sinGemini36', () => {

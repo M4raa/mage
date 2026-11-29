@@ -97,7 +97,7 @@ describe('chatRows', () => {
 });
 
 describe('chatRows (errores repetidos)', () => {
-  const error = (id: string, message = 'boom', deniedCommand?: string): Block => ({ kind: 'error', id, message, ...(deniedCommand === undefined ? {} : { deniedCommand }) });
+  const error = (id: string, message = 'boom'): Block => ({ kind: 'error', id, message });
 
   it('chatRows_twoEqualErrors_mergedWithRepeat2', () => {
     const rows = chatRows([error('e1'), error('e2')]);
@@ -114,7 +114,7 @@ describe('chatRows (errores repetidos)', () => {
   });
 
   it('chatRows_differentErrors_notMerged', () => {
-    expect(chatRows([error('e1', 'a'), error('e2', 'b'), error('e3', 'b', 'ls')])).toHaveLength(3);
+    expect(chatRows([error('e1', 'a'), error('e2', 'b'), error('e3', 'c')])).toHaveLength(3);
   });
 
   it('chatRows_threeEqualErrors_repeat3KeepsFirstKey', () => {

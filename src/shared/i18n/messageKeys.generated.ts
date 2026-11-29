@@ -534,9 +534,6 @@ export interface MessageValues {
   readonly "chat.agents.tokensCount": { readonly "count": string | number };
   readonly "chat.agents.toolsCount": { readonly "count": string | number };
   readonly "chat.agents.viewTranscript": never;
-  readonly "chat.agyDenied.allowCommand": never;
-  readonly "chat.agyDenied.allowed": never;
-  readonly "chat.agyDenied.allowTool": never;
   readonly "chat.agyNotice.allowedCommands": { readonly "count": string | number };
   readonly "chat.artifact.audience.org": never;
   readonly "chat.artifact.audience.owner": never;
@@ -1974,7 +1971,6 @@ export interface MessageValues {
   readonly "prompt.permission.mode.plan": never;
   readonly "prompt.permission.moreAutonomy": never;
   readonly "prompt.permission.moreControl": never;
-  readonly "prompt.permission.none": never;
   readonly "prompt.permission.tip": never;
   readonly "prompt.placeholder.default": never;
   readonly "prompt.placeholder.noTab": never;
@@ -1982,7 +1978,6 @@ export interface MessageValues {
   readonly "prompt.placeholder.readOnly": { readonly "lock": string | number };
   readonly "prompt.provider.unverified": never;
   readonly "prompt.providers.agyLabel": never;
-  readonly "prompt.providers.noPermissionControl": never;
   readonly "prompt.providers.runtimeAutoModeNote": never;
   readonly "prompt.providers.unverifiedNote": never;
   readonly "prompt.question.advance": never;
