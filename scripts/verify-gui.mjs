@@ -5689,6 +5689,60 @@ const CHECKS = [
     },
   },
   {
+    // Actividad al abrir: pegada al fondo, con los pasos numerados dentro de su turno y SOLO el turno en curso desplegado; subir
+    // saca el botón de «ir al último» y pulsarlo vuelve al fondo. Todo SEMBRADO en una pestaña propia: sin Enter ni turno.
+    name: 'Actividad: abre abajo, numera los pasos y solo el turno activo está desplegado',
+    async run(page) {
+      const previo = await captureTurnState(page);
+      const actividadAbierta = await page.evaluate(() => window.__mageDev.panelStore.getState().isPanelOpen('activity'));
+      try {
+        await openTemporaryConversation(page);
+        const tabId = await seedActivityTurns(page);
+        // Con el panel ya abierto no se mediría el montaje: se cierra y se vuelve a abrir.
+        if (actividadAbierta) {
+          await page.evaluate(() => window.__mageDev.panelStore.getState().hidePanel('activity'));
+          await page.locator('[data-panel="activity"]').first().waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+        }
+        await page.evaluate(() => window.__mageDev.panelStore.getState().revealPanelById('activity'));
+        await page.locator('[data-panel="activity"] [data-activity-scroller]').first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        // El estado terminal de la animación de entrada (Motion por JS: no aparece en getAnimations), no un tiempo fijo.
+        await page.waitForFunction(() => {
+          const wrapper = document.querySelector('[data-panel="activity"]')?.parentElement;
+          return wrapper !== null && wrapper !== undefined && getComputedStyle(wrapper).opacity === '1';
+        }, undefined, { timeout: CONFIG.actionTimeoutMs });
+        const abierto = await measureActivityPanel(page);
+        await page.screenshot({ path: path.join(CONFIG.outDir, 'actividad-abre-abajo.png') });
+        await page.locator('[data-panel="activity"] [data-activity-scroller]').first().evaluate((el) => { el.scrollTop = 0; });
+        await page.locator('[data-panel="activity"] [data-jump-to-end]').first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const arriba = await measureActivityPanel(page);
+        await page.locator('[data-panel="activity"] [data-jump-to-end]').first().click();
+        await page.locator('[data-panel="activity"] [data-jump-to-end]').first().waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+        const trasPulsar = await measureActivityPanel(page);
+        // Con el panel abierto, subir, irse a otra pestaña y volver: aterriza abajo (el «pegado» no se hereda de la vez anterior).
+        await page.locator('[data-panel="activity"] [data-activity-scroller]').first().evaluate((el) => { el.scrollTop = 0; });
+        await page.locator('[data-panel="activity"] [data-jump-to-end]').first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        await openTemporaryConversation(page);
+        await measureActivityPanel(page);
+        await page.evaluate((id) => window.__mageDev.store.setState({ activeTabId: id }), tabId);
+        const alVolver = await measureActivityPanel(page);
+        const ok =
+          abierto.conScroll && abierto.distancia <= 2 && abierto.botones === 0 &&
+          abierto.turnos === 4 && abierto.expandidos === 1 && abierto.primerNumero === '1' &&
+          arriba.botones === 1 && arriba.distancia > 2 &&
+          trasPulsar.distancia <= 2 && trasPulsar.botones === 0 &&
+          alVolver.distancia <= 2;
+        return { ok, detail: `abierto=${JSON.stringify(abierto)} arriba=${JSON.stringify(arriba)} trasPulsar=${JSON.stringify(trasPulsar)} alVolver=${JSON.stringify(alVolver)}` };
+      } finally {
+        await page.evaluate((abiertaAntes) => {
+          const store = window.__mageDev.panelStore.getState();
+          if (abiertaAntes) store.revealPanelById('activity');
+          else store.hidePanel('activity');
+        }, actividadAbierta);
+        await restoreTurnState(page, previo);
+      }
+    },
+  },
+  {
     // D21: los subagentes dejan UNA linea en el chat, se anclan encima del input mientras dura el turno
     // y un clic en su fila filtra el panel a sus pasos (que llegan con `parentToolUseId`, medido).
     name: '3.4: subagentes: una linea en el chat, el dock encima del input y su clic filtra Actividad',
@@ -16351,6 +16405,51 @@ async function seedThinkingTurn(page, live) {
     }));
     return tabId;
   }, live);
+}
+
+// Cuatro turnos de mentira en la pestaña ACTIVA, en reposo y sin Enter: tres de 3 pasos y uno de 36, para que el último pase
+// de largo la altura del panel. Devuelve el id de la pestaña.
+const ACTIVITY_SEED_TURNS = [3, 3, 3, 36];
+
+async function seedActivityTurns(page) {
+  return page.evaluate((stepsPerTurn) => {
+    const dev = window.__mageDev;
+    const tabId = dev.store.getState().activeTabId;
+    const tool = (id) => ({
+      kind: 'tool', id, toolUseId: `u-${id}`, tool: 'Bash', toolClass: 'command', command: 'ls', meta: 'ok', isError: false, output: [],
+      filePath: null, diff: null, writtenContent: null, artifact: null, artifactDraft: null, parentToolUseId: null,
+    });
+    const blocks = stepsPerTurn.flatMap((count, turn) => [
+      { kind: 'user', id: `va-user-${turn}`, text: `turno ${turn + 1}`, time: '12:00', attachments: [], nativeId: null },
+      ...Array.from({ length: count }, (_, step) => tool(`va-t${turn}-${step}`)),
+    ]);
+    dev.store.setState((s) => ({
+      blocksByChat: { ...s.blocksByChat, [tabId]: blocks },
+      statusByChat: { ...s.statusByChat, [tabId]: 'idle' },
+    }));
+    return tabId;
+  }, ACTIVITY_SEED_TURNS);
+}
+
+// Lo que mide la comprobación de Actividad: distancia al fondo del scroller, turnos (y cuántos desplegados) y el número del
+// primer paso del turno abierto. Espera dos fotogramas para que el scroll pendiente ya se haya aplicado.
+function measureActivityPanel(page) {
+  return page.evaluate(async () => {
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const panel = document.querySelector('[data-panel="activity"]');
+    const scroller = panel?.querySelector('[data-activity-scroller]');
+    if (panel === null || scroller === null || scroller === undefined) throw new Error('Actividad sin scroller montado');
+    const headers = [...panel.querySelectorAll('[data-activity-turn]')];
+    const open = headers.find((h) => h.getAttribute('aria-expanded') === 'true')?.closest('[data-activity-section]');
+    return {
+      distancia: Math.round(scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight),
+      conScroll: scroller.scrollHeight > scroller.clientHeight + 2,
+      botones: panel.querySelectorAll('[data-jump-to-end]').length,
+      turnos: headers.length,
+      expandidos: headers.filter((h) => h.getAttribute('aria-expanded') === 'true').length,
+      primerNumero: open?.querySelector('[data-activity-step-number]')?.textContent?.trim() ?? null,
+    };
+  });
 }
 
 // Marca el turno sembrado como terminado: estado en reposo y la duración de cada bloque (2 s y 3 s, «Pensó 5 s»).
