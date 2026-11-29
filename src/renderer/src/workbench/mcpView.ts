@@ -132,6 +132,14 @@ function indexStatuses(statuses: McpStatusByAccount): Map<string, StatusReport[]
   return byName;
 }
 
+// Un común activo con un valor guardado que no se puede leer no se carga en ninguna sesión: es un fallo, diga lo que
+// diga el último estado (que puede ser de antes de perderlo).
+function serverStatus(row: McpInventoryRow, reports: readonly StatusReport[]): Pick<McpTableRow, 'statusLabel' | 'tone'> {
+  if (row.disabled) return { statusLabel: mcpStatusLabel('disabled'), tone: 'idle' };
+  if (row.missingValues.length > 0) return { statusLabel: t('mcp.status.missingValues'), tone: 'error' };
+  return { statusLabel: summarizeStatus(reports), tone: statusTone(reports.map((report) => report.status.status)) };
+}
+
 function serverRow(row: McpInventoryRow, reports: readonly StatusReport[]): McpTableRow {
   return {
     key: `server:${row.name}`,
@@ -140,8 +148,7 @@ function serverRow(row: McpInventoryRow, reports: readonly StatusReport[]): McpT
     typeLabel: t(TRANSPORT_LABELS[row.transport]),
     badges: row.origins.map((origin) => ({ kind: origin.kind, label: renderLocalized(t, origin.label) })),
     accounts: row.accounts,
-    statusLabel: row.disabled ? mcpStatusLabel('disabled') : summarizeStatus(reports),
-    tone: statusTone(reports.map((report) => report.status.status), row.disabled),
+    ...serverStatus(row, reports),
     disabled: row.disabled,
     inventory: row,
     cliName: row.name,

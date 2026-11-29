@@ -44,7 +44,8 @@ export interface AgySyncPlan {
 // PURO. `currentText` null = el fichero no existe. Un fichero que no es JSON con `mcpServers` LANZA:
 // escribir sobre lo que no se entiende es como se pierde configuracion ajena.
 // `secretsConfirmed`: servidores con valores de la BOVEDA que el usuario acepto copiar en claro al
-// fichero de agy. Los demas con valores de la boveda no se copian (y si estaban, se quitan).
+// fichero de agy. Sin confirmar, una extension no se copia (y si estaba, se quita) y un comun se copia sin
+// esos valores (`planWithVaultValues`).
 export function planAgySync(
   currentText: string | null,
   servers: readonly ResolvedMcpServer[],
@@ -58,7 +59,7 @@ export function planAgySync(
   const changes: McpAgyChange[] = [];
   const exported: string[] = [];
   for (const server of servers) {
-    const change = hasVaultSecrets(server) && !secretsConfirmed.has(server.name) ? secretSkip(server.name) : planServer(server, next, mine);
+    const change = planWithVaultValues(server, next, mine, secretsConfirmed);
     if (change.action === 'skip') changes.push(change);
     else exported.push(server.name);
     if (change.action === 'add' || change.action === 'update') changes.push(change);
@@ -75,6 +76,22 @@ export function planAgySync(
 
 function secretSkip(name: string): McpAgyChange {
   return { name, action: 'skip', reason: localized('mcp.main.agySkipVaultSecrets') };
+}
+
+// Sin confirmacion, una extension con valores de la boveda no se copia; un comun se copia SIN esos valores (el
+// resto de su declaracion si llega) y el cambio lo dice. Confirmado, se copia entero, en claro.
+function planWithVaultValues(server: ResolvedMcpServer, next: Record<string, unknown>, mine: ReadonlySet<string>, confirmed: ReadonlySet<string>): McpAgyChange | { readonly action: 'none' } {
+  if (!hasVaultSecrets(server) || confirmed.has(server.name)) return planServer(server, next, mine);
+  if ((server.vaultKeys ?? []).length === 0) return secretSkip(server.name);
+  const change = planServer(withoutVaultValues(server), next, mine);
+  if (change.action !== 'add' && change.action !== 'update') return change;
+  return { ...change, reason: localized('mcp.main.agyVaultValuesOmitted') };
+}
+
+function withoutVaultValues(server: ResolvedMcpServer): ResolvedMcpServer {
+  const omitted = new Set(server.vaultKeys);
+  const keep = (values: Readonly<Record<string, string>>): Record<string, string> => Object.fromEntries(Object.entries(values).filter(([key]) => !omitted.has(key)));
+  return server.transport === 'stdio' ? { ...server, env: keep(server.env) } : { ...server, headers: keep(server.headers) };
 }
 
 // Servidores que solo se copian con confirmacion (para el dialogo).

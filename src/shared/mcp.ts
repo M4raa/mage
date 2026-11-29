@@ -65,6 +65,9 @@ export interface McpInventoryRow {
   readonly onlyIn: McpScope;
   // Solo comunes: exportado a agy por «Sincronizar con agy» (copia, puede estar desfasada).
   readonly exportedToAgy: boolean;
+  // Solo comunes: variables o cabeceras cuyo valor guardado falta en la boveda o no se descifra (al lanzar,
+  // el servidor se omite). Solo NOMBRES: ni valores ni ids de la boveda.
+  readonly missingValues: readonly string[];
 }
 
 // Cuentas con MCP de ambito usuario que no estan en los comunes (aviso de Ajustes, punto 34).
@@ -364,7 +367,8 @@ export type McpAgyChangeAction = 'add' | 'update' | 'remove' | 'skip';
 export interface McpAgyChange {
   readonly name: string;
   readonly action: McpAgyChangeAction;
-  readonly reason: LocalizedText | null; // solo en `skip`
+  // En `skip`, por que; en `add`/`update`, solo si se copia sin los valores de la boveda.
+  readonly reason: LocalizedText | null;
 }
 
 export interface McpAgySyncPreview {
@@ -453,17 +457,19 @@ export function toServerObject(draft: McpServerDraft, previous: unknown): Record
   };
 }
 
-// Un valor enmascarado conserva lo guardado: el valor en claro o la referencia a la boveda, tal cual.
+// Un valor enmascarado conserva lo guardado: el valor en claro o la referencia a la boveda, tal cual. Un
+// valor VACIO sobre una clave que ya tenia uno («Cambiar» y Guardar sin escribir) tambien: solo un valor
+// nuevo no vacio lo sustituye, y vaciarlo a proposito es quitar la variable.
 function resolveValues(entries: readonly McpKeyValueDraft[], previous: unknown, what: LocalizedText): Record<string, string | McpSecretRef> {
   const stored = isRecord(previous) ? previous : {};
   const result: Record<string, string | McpSecretRef> = {};
   for (const entry of entries) {
     const key = entry.key.trim();
-    if (entry.value !== null) {
+    const kept = stored[key];
+    if (entry.value !== null && (entry.value.length > 0 || kept === undefined)) {
       result[key] = entry.value;
       continue;
     }
-    const kept = stored[key];
     // Se nombra la CLAVE, nunca el valor.
     if (typeof kept !== 'string' && !isMcpSecretRef(kept)) throw new UserFacingError(localizedWithParts('mcp.validation.secretMissing', { key }, { what }));
     result[key] = kept;

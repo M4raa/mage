@@ -25,11 +25,17 @@ type AccountView = ScopeAccount;
 export function McpServerStatusBlock({ row }: { readonly row: McpTableRow }): React.JSX.Element | null {
   const t = useT();
   const messages = useMcpStore((s) => s.authMessages);
-  const failed = row.tone === 'error' && !row.disabled;
+  const missing = row.inventory?.missingValues ?? [];
+  const failed = row.tone === 'error' && !row.disabled && missing.length === 0;
   const showAuth = row.needsAuth.length > 0 || authMessagesOf(messages, row.cliName).length > 0;
-  if (!failed && !showAuth) return null;
+  if (!failed && !showAuth && missing.length === 0) return null;
   return (
     <>
+      {missing.length > 0 && (
+        <div data-mcp-missing-values="true">
+          <Note kind="err">{t('settings.mcp.missingValuesNote', { keys: missing.map((key) => `«${key}»`).join(', ') })}</Note>
+        </div>
+      )}
       {failed && <Note kind="err">{t('settings.mcp.failedNote', { status: row.statusLabel })}</Note>}
       {showAuth && (
         <FormField labelKey="settings.mcp.field.auth" hint={t('settings.mcp.authHint')}>

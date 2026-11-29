@@ -5,7 +5,7 @@ import {
   type McpScope,
   type McpTarget,
 } from '@shared/mcp';
-import { resolveCommonSecretRefs, type SecretLookup } from './mcpCommonSecrets';
+import { resolveCommonSecretRefs, vaultValueKeys, type SecretLookup } from './mcpCommonSecrets';
 
 // Formato NEUTRO de los servidores MCP que Mage reparte (comunes de `mcp-common.json` y extensiones
 // `.mcpb` ya resueltas). Vive SOLO en main: lleva los valores de `env`/`headers` (secretos). Cada
@@ -40,6 +40,10 @@ interface ResolvedBase {
   // aparecen como referencia `${MAGE_MCP_SECRET_…}`; el valor viaja aqui y cada traductor decide como
   // entregarlo (Claude: en el `env` del servidor de su `--mcp-config`; Codex: entorno del proceso).
   readonly secrets: Readonly<Record<string, string>>;
+  // Solo comunes: nombres de las variables o cabeceras cuyo valor vino de la BOVEDA (una referencia
+  // `{"$secret": …}` en mcp-common.json), ya resuelto en `env`/`headers`. Con `secrets`, es lo que decide si
+  // copiarlo a agy (en claro en su fichero) pide confirmacion.
+  readonly vaultKeys?: readonly string[];
 }
 
 export interface ResolvedStdioServer extends ResolvedBase {
@@ -139,7 +143,9 @@ export function resolveCommonServers(
   const warnings: string[] = [];
   for (const [name, raw] of Object.entries(mcpServers)) {
     try {
-      servers.push(resolveServerConfig(name, resolveCommonSecretRefs(name, raw, secret), 'common', onlyIn[name] ?? null));
+      const resolved = resolveServerConfig(name, resolveCommonSecretRefs(name, raw, secret), 'common', onlyIn[name] ?? null);
+      const vaultKeys = vaultValueKeys(raw);
+      servers.push(vaultKeys.length === 0 ? resolved : { ...resolved, vaultKeys });
     } catch (error) {
       warnings.push(`Común omitido: ${describeError(error)}`);
     }

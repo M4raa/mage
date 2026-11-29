@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { IpcChannel } from '@shared/ipc';
 import { localized } from '@shared/i18n/localizedText';
-import type { McpInventory, McpWriteResult } from '@shared/mcp';
+import type { McpAgySyncState, McpImportPreview, McpInventory, McpWriteResult } from '@shared/mcp';
 import { esText } from '@testing/localizedText';
 import { registerMcpIpc, type McpIpcDeps } from './mcpIpc';
 import { mcpCommonVersion } from './mcpInventory';
@@ -17,11 +17,27 @@ interface Harness {
   readonly vault: Map<string, string>;
 }
 
+interface RegisterOptions {
+  readonly vault?: Record<string, string>;
+  readonly usable?: boolean;
+  // Otros ficheros del FS en memoria (p. ej. una fuente de importación).
+  readonly files?: Record<string, string>;
+  readonly agyState?: Partial<McpAgySyncState>;
+  // Un valor que está pero no se descifra (fichero copiado de otro usuario).
+  readonly failingGet?: boolean;
+}
+
+const AGY_STATE: McpAgySyncState = { auto: false, exported: [], secretsConfirmed: [], lastSyncAt: null, lastError: null };
+
 // FS y bóveda en memoria: lo que se guarda se puede volver a leer. El resto de deps no se tocan en estos canales.
-function register(commonText: string | null, options: { readonly vault?: Record<string, string>; readonly usable?: boolean } = {}): Harness {
+function register(commonText: string | null, options: RegisterOptions = {}): Harness {
   const handlers = new Map<string, Handler>();
-  const files = new Map<string, string>(commonText === null ? [] : [[COMMON_PATH, commonText]]);
+  const files = new Map<string, string>([...(commonText === null ? [] : [[COMMON_PATH, commonText] as const]), ...Object.entries(options.files ?? {})]);
   const vault = new Map(Object.entries(options.vault ?? {}));
+  const getSecret = (id: string): string | null => {
+    if (options.failingGet === true) throw new Error('No se puede descifrar');
+    return vault.get(id) ?? null;
+  };
   const fsDeps: SharedConfigDeps = {
     exists: (path) => files.has(path),
     readFile: (path) => files.get(path) ?? '',
@@ -45,9 +61,9 @@ function register(commonText: string | null, options: { readonly vault?: Record<
     legacySharedPath: () => '/legacy/mcp-shared.json',
     desktopDirs: () => [],
     agyConfigPath: () => '/agy/mcp_config.json',
-    agySync: { state: () => ({ auto: false, exported: [], secretsConfirmed: [], lastSyncAt: null, lastError: null }) },
+    agySync: { state: () => ({ ...AGY_STATE, ...options.agyState }) },
     commonSecrets: {
-      vault: { set: (id: string, value: string) => void vault.set(id, value), get: (id: string) => vault.get(id) ?? null, delete: (id: string) => void vault.delete(id) },
+      vault: { set: (id: string, value: string) => void vault.set(id, value), get: getSecret, delete: (id: string) => void vault.delete(id) },
       usable: () => options.usable ?? true,
       newId: () => `nuevo${++n}`,
     },
@@ -108,6 +124,16 @@ describe('registerMcpIpc McpCommonMutate', () => {
     expect(harness.vault.get('mcp-common:viejo')).toBe('valor-viejo');
   });
 
+  it('McpCommonMutate_cambiarYGuardarSinEscribir_conservaElSecretoAnterior', () => {
+    const harness = register(WITH_REF, { vault: { 'mcp-common:viejo': 'valor-viejo' } });
+    const draft = { name: 'a', transport: 'stdio', command: 'x', argsText: '', url: '', env: [{ key: 'A', value: '' }], headers: [] };
+
+    expect(mutate(harness, { op: 'upsert', originalName: 'a', draft }).status).toBe('saved');
+
+    expect(commonOnDisk(harness).mcpServers!.a!.env).toEqual({ A: { $secret: 'mcp-common:viejo' } });
+    expect(harness.vault.get('mcp-common:viejo')).toBe('valor-viejo');
+  });
+
   it('McpCommonMutate_bovedaNoDisponible_elValorSeQuedaEnElFichero', () => {
     const harness = register('{"mcpServers": {}}', { usable: false });
     const draft = { name: 'a', transport: 'stdio', command: 'x', argsText: '', url: '', env: [{ key: 'A', value: 'valor-a' }], headers: [] };
@@ -138,7 +164,57 @@ describe('registerMcpIpc McpInventoryLoad', () => {
     expect(load(harness).warnings).toEqual([localized('mcp.main.commonSecretsInClear', { count: '1' })]);
   });
 
+  it('McpInventoryLoad_referenciaQueFaltaEnLaBoveda_marcaSoloLaVariableQueFalta', () => {
+    const declared = { a: { command: 'x', env: { A: { $secret: 'mcp-common:viejo' }, B: { $secret: 'mcp-common:b' }, C: 'en-claro' } } };
+    const harness = register(JSON.stringify({ mcpServers: declared }), { vault: { 'mcp-common:b': 'valor-b' } });
+
+    const inventory = load(harness);
+
+    expect(inventory.rows.find((row) => row.name === 'a')?.missingValues).toEqual(['A']);
+    expect(JSON.stringify(inventory)).not.toMatch(/valor-|mcp-common:/);
+  });
+
+  it('McpInventoryLoad_valorQueNoSeDescifra_cuentaComoQueFalta', () => {
+    const harness = register(WITH_REF, { vault: { 'mcp-common:viejo': 'valor-viejo' }, failingGet: true });
+
+    expect(load(harness).rows.find((row) => row.name === 'a')?.missingValues).toEqual(['A']);
+  });
+
+  it('McpInventoryLoad_comunConValoresDeLaBovedaCopiadoAAgySinConfirmar_avisa', () => {
+    const harness = register(WITH_REF, { vault: { 'mcp-common:viejo': 'valor-viejo' }, agyState: { exported: ['a'] } });
+
+    expect(load(harness).warnings).toEqual([localized('mcp.main.agyVaultValuesPending', { names: '«a»' })]);
+  });
+
+  it('McpInventoryLoad_comunConValoresDeLaBovedaConfirmadoParaAgy_noAvisa', () => {
+    const harness = register(WITH_REF, { vault: { 'mcp-common:viejo': 'valor-viejo' }, agyState: { exported: ['a'], secretsConfirmed: ['a'] } });
+
+    expect(load(harness).warnings).toEqual([]);
+  });
+
   it('registerMcpIpc_ningunCanalDevuelveLosValoresGuardados', () => {
     expect([...register(WITH_REF).handlers.keys()]).not.toContain('mcp:commonReveal');
+  });
+});
+
+describe('registerMcpIpc McpImportPreview', () => {
+  const LEGACY_PATH = '/legacy/mcp-shared.json';
+  const ORIGIN = { type: 'stdio', command: 'x', env: { A: 'valor-a' } };
+  const preview = (harness: Harness): McpImportPreview => (harness.handlers.get(IpcChannel.McpImportPreview) as (event: unknown, params: unknown) => McpImportPreview)(null, { projectDirs: [] });
+  const migrated = JSON.stringify({ mcpServers: { a: { ...ORIGIN, env: { A: { $secret: 'mcp-common:viejo' } } } } });
+
+  it('McpImportPreview_comunMigradoIgualASuOrigen_saleIgual', () => {
+    const harness = register(migrated, { vault: { 'mcp-common:viejo': 'valor-a' }, files: { [LEGACY_PATH]: JSON.stringify({ mcpServers: { a: ORIGIN } }) } });
+
+    const result = preview(harness);
+
+    expect(result.candidates.map((candidate) => candidate.status)).toEqual(['same']);
+    expect(JSON.stringify(result)).not.toContain('valor-a');
+  });
+
+  it('McpImportPreview_comunMigradoConOtroValor_saleDiferente', () => {
+    const harness = register(migrated, { vault: { 'mcp-common:viejo': 'otro-valor' }, files: { [LEGACY_PATH]: JSON.stringify({ mcpServers: { a: ORIGIN } }) } });
+
+    expect(preview(harness).candidates.map((candidate) => candidate.status)).toEqual(['different']);
   });
 });

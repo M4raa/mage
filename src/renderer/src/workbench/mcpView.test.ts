@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { foreignText, localized } from '@shared/i18n/localizedText';
 import type { McpExtensionView, McpInventory, McpInventoryRow } from '@shared/mcp';
 import { authMessagesOf, mcpAuthKey, mcpAuthMessage, buildClaudeConnectorGroups, connectorColumns, buildMcpTable, describeCheckedAt, isServerRow, mcpStatusLabel, mcpTabCounts, mergeLiveStatuses, serverSummary, statusTone, summarizeStatus, tagSessionServers } from './mcpView';
+import { mcpProblems } from './components/settings/settingsSections';
 
 const row = (patch: Partial<McpInventoryRow>): McpInventoryRow => ({
   name: 'a',
@@ -16,6 +17,7 @@ const row = (patch: Partial<McpInventoryRow>): McpInventoryRow => ({
   ownedBy: null,
   onlyIn: null,
   exportedToAgy: false,
+  missingValues: [],
   ...patch,
 });
 const inventory = (rows: McpInventoryRow[]): McpInventory => ({ rows, unshared: [], commonVersion: null, warnings: [] });
@@ -71,6 +73,19 @@ describe('buildMcpTable', () => {
     const [first] = buildMcpTable(inventory([row({})]), { '/c1': [{ name: 'a', status: 'connected', scope: 'dynamic' }] });
 
     expect(first).toMatchObject({ name: 'a', kind: 'server', typeLabel: 'Local', statusLabel: 'Conectado', badges: [{ kind: 'common', label: 'Mage' }] });
+  });
+
+  it('buildMcpTable_comunConUnValorQueFalta_esUnProblemaAunqueConecte', () => {
+    const [first] = buildMcpTable(inventory([row({ missingValues: ['A'] })]), { '/c1': [{ name: 'a', status: 'connected', scope: null }] });
+
+    expect(first).toMatchObject({ tone: 'error', statusLabel: 'Falta un valor guardado' });
+    expect(mcpProblems([first!])).toEqual({ count: 1, tone: 'err' });
+  });
+
+  it('buildMcpTable_comunDesactivadoConUnValorQueFalta_noCuenta', () => {
+    const [first] = buildMcpTable(inventory([row({ missingValues: ['A'], disabled: true })]), {});
+
+    expect(mcpProblems([first!])).toBeNull();
   });
 
   it('buildMcpTable_desactivado_ganaAlEstado', () => {
