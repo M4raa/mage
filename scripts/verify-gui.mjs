@@ -323,7 +323,7 @@ const CHECKS = [
     name: 'Cabecera propia: existe, es arrastrable y hereda el tema',
     async run(page, { runDir }) {
       // Ancla: el icono de la app, que es quien abre los ajustes.
-      const header = page.getByRole('button', { name: uiRegExp('settings.dialog.title') });
+      const header = page.getByRole('button', { name: ui('app.titleBar.settingsLabel'), exact: true });
       await header.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
       const measured = await page.evaluate(() => {
         const bar = document.querySelector('button[aria-label^="Mage"]')?.parentElement;
@@ -1224,12 +1224,52 @@ const CHECKS = [
     },
   },
   {
+    // Marco de Ajustes: la navegación pinta los seis grupos del diseño en su orden (en minúscula de frase), con
+    // Conversaciones y Ventana y widget dentro de «General», y ya no existen Almacenamiento ni Widget flotante.
+    // Cada página lleva su título y su entradilla. Solo lee.
+    name: 'Ajustes: seis grupos en su orden, con Conversaciones y Ventana y widget y sin Almacenamiento ni Widget flotante',
+    state: { settingsSection: ui('settings.sections.conversations.nav') },
+    async run(page) {
+      const grupos = ['general', 'appearance', 'agents', 'capabilities', 'security', 'about'].map((g) => ui(`settings.groups.${g}`));
+      const medido = await page.evaluate(() => {
+        const nav = document.querySelector('#settings-title')?.closest('nav');
+        const dialogo = nav?.closest('[role="dialog"]');
+        const etiquetas = [];
+        const pestañas = [];
+        for (const hijo of nav?.children ?? []) {
+          if (hijo.getAttribute('role') === 'tab') pestañas.push({ id: hijo.id, grupo: etiquetas.length - 1 });
+          else if (hijo.tagName !== 'H1') etiquetas.push(hijo.textContent?.trim() ?? '');
+        }
+        const cabecera = dialogo?.querySelector('header');
+        return {
+          titulo: nav?.querySelector('#settings-title')?.textContent?.trim() ?? null,
+          etiquetas,
+          pestañas,
+          cabecera: { h2: cabecera?.querySelector('h2')?.textContent?.trim() ?? '', entradilla: cabecera?.querySelector('p')?.textContent?.trim() ?? '' },
+          iconos: nav?.querySelectorAll('[role="tab"] svg').length ?? -1,
+        };
+      });
+      const ids = medido.pestañas.map((p) => p.id);
+      const enGeneral = (id) => medido.pestañas.find((p) => p.id === id)?.grupo === 0;
+      const ok =
+        medido.titulo === ui('settings.dialog.title') &&
+        JSON.stringify(medido.etiquetas) === JSON.stringify(grupos) &&
+        enGeneral('settings-tab-conversations') && enGeneral('settings-tab-window') &&
+        ids.indexOf('settings-tab-conversations') < ids.indexOf('settings-tab-window') &&
+        !ids.includes('settings-tab-storage') && !ids.includes('settings-tab-widget') &&
+        medido.iconos === 0 &&
+        medido.cabecera.h2 === ui('settings.sections.conversations.title') &&
+        medido.cabecera.entradilla === ui('settings.sections.conversations.lede');
+      return { ok, detail: JSON.stringify({ ...medido, pestañas: ids }) };
+    },
+  },
+  {
     // A3 de la checklist: "Widget flotante: activarlo en Configuracion". Se mide que aparece una
     // VENTANA nueva (widget.html), no solo que la casilla queda marcada.
     name: 'Widget flotante: activarlo abre su ventana y desactivarlo la cierra',
-    state: { settingsSection: ui('settings.sections.widget.nav') },
+    state: { settingsSection: ui('settings.sections.window.nav') },
     async run(page) {
-      await openSection(page, uiRegExp('settings.sections.widget.nav'));
+      await openSection(page, uiRegExp('settings.sections.window.nav'));
       const toggle = page.getByRole('checkbox');
       await toggle.first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
       const before = countWidgetPages(page);
@@ -12636,13 +12676,13 @@ const CHECKS = [
     },
   },
   {
-    // Carril K (F4.6, U11, U15): Ajustes › Almacenamiento enseña «Mantener la caché de Claude» con sus valores por defecto: suscripción sí, clave de
+    // Carril K (F4.6, U11, U15): Ajustes › Conversaciones enseña «Mantener la caché de Claude» con sus valores por defecto: suscripción sí, clave de
     // API no, 100 000 tokens y 8 horas. Solo lee (el perfil es aislado, pero no escribe ajustes); abre Configuración y la cierra.
     name: 'K F4.6: Ajustes › Mantener la caché de Claude enseña los valores por defecto (suscripción sí, API no, 100000, 8)',
     async run(page) {
       await openSettingsDialog(page);
       try {
-        await openSection(page, uiRegExp('settings.sections.storage.nav'));
+        await openSection(page, uiRegExp('settings.sections.conversations.nav'));
         const seccion = page.locator('[data-setting="keep-alive"]');
         await seccion.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
         const medido = await page.evaluate(() => {

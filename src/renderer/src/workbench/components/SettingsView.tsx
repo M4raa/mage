@@ -16,6 +16,7 @@ import type { KeybindingOverride } from '@shared/settings';
 import type { AboutInfo } from '@shared/ipc';
 import { useWorkbenchStore } from '../workbenchStore';
 import { usePanelLayoutStore } from '../panelLayoutStore';
+import { SETTINGS_SECTIONS, initialSection, sectionByKey, type SectionKey } from './settings/settingsSections';
 import { HooksPermissionsSection } from './settings/HooksPermissionsSection';
 import { KeepAliveSection } from './settings/KeepAliveSection';
 import { IdleCloseSection } from './settings/IdleCloseSection';
@@ -27,7 +28,7 @@ import { SkillsPage } from './settings/SkillsPage';
 import { ProvidersSection } from './settings/ProvidersSection';
 import { ThemeMarketSection } from './settings/ThemeMarketSection';
 import { useDialogA11y } from '../a11y/useDialogA11y';
-import { Icon, type IconName } from './Icon';
+import { Icon } from './Icon';
 import { compileSafely } from '../notify';
 import { KEYBINDING_ACTIONS, type KeybindingAction } from '../keybindings/actionCatalog';
 import { findConflict } from '../keybindings/conflicts';
@@ -43,63 +44,24 @@ import { formatInteger } from '../../i18n/format';
 import { describeError } from '../describeError';
 import { useWidgetPrefs } from '../../widget/useWidgetPrefs';
 
-// Secciones de Configuracion (crece por secciones). Cada una tiene su glifo+etiqueta en la nav y su
-// titulo de cabecera.
-type SectionKey =
-  | 'notifications'
-  | 'providers'
-  | 'appearance'
-  | 'widget'
-  | 'mcp'
-  | 'library'
-  | 'skills'
-  | 'plugins'
-  | 'organization'
-  | 'hooksPermissions'
-  | 'trustedFolders'
-  | 'keybindings'
-  | 'storage'
-  | 'releaseNotes'
-  | 'about';
-// Grupos de la navegacion. NO se fusiona ni se mueve ninguna seccion: solo se agrupan, que es lo que
-// convierte una lista plana de diez en algo escaneable. El orden de `SECTIONS` sigue siendo el orden
-// de navegacion con flechas, asi que los grupos van seguidos.
-// El grupo guarda la CLAVE de su titulo (ya en mayusculas en el catalogo) y se traduce al pintar.
-type SectionGroup =
-  | 'settings.groups.general'
-  | 'settings.groups.appearance'
-  | 'settings.groups.agents'
-  | 'settings.groups.capabilities'
-  | 'settings.groups.security'
-  | 'settings.groups.about';
+// Contadores de problemas de la navegación (Cuentas, Proveedores y MCP). Todavía ninguna sección tiene
+// con qué contarlos: cada una que lo tenga rellena su entrada con el contador de `settingsSections`.
+type NavBadgeTone = 'err' | 'warn';
+const NAV_BADGES: Readonly<Partial<Record<SectionKey, { readonly count: number; readonly tone: NavBadgeTone }>>> = {};
 
-// `nav` y `title` son claves del catalogo: se traducen al pintar, nunca al importar.
-const SECTIONS = [
-  { key: 'notifications', group: 'settings.groups.general', icon: 'bell', nav: 'settings.sections.notifications.nav', title: 'settings.sections.notifications.title' },
-  { key: 'storage', group: 'settings.groups.general', icon: 'broom', nav: 'settings.sections.storage.nav', title: 'settings.sections.storage.title' },
-  { key: 'appearance', group: 'settings.groups.appearance', icon: 'palette', nav: 'settings.sections.appearance.nav', title: 'settings.sections.appearance.title' },
-  { key: 'widget', group: 'settings.groups.appearance', icon: 'wand', nav: 'settings.sections.widget.nav', title: 'settings.sections.widget.title' },
-  { key: 'keybindings', group: 'settings.groups.appearance', icon: 'keyboard', nav: 'settings.sections.keybindings.nav', title: 'settings.sections.keybindings.title' },
-  { key: 'providers', group: 'settings.groups.agents', icon: 'plug', nav: 'settings.sections.providers.nav', title: 'settings.sections.providers.title' },
-  { key: 'skills', group: 'settings.groups.capabilities', icon: 'brain', nav: 'settings.sections.skills.nav', title: 'settings.sections.skills.title' },
-  { key: 'mcp', group: 'settings.groups.capabilities', icon: 'puzzle', nav: 'settings.sections.mcp.nav', title: 'settings.sections.mcp.title' },
-  { key: 'plugins', group: 'settings.groups.capabilities', icon: 'diamond', nav: 'settings.sections.plugins.nav', title: 'settings.sections.plugins.title' },
-  { key: 'organization', group: 'settings.groups.capabilities', icon: 'handshake', nav: 'settings.sections.organization.nav', title: 'settings.sections.organization.title' },
-  { key: 'library', group: 'settings.groups.capabilities', icon: 'import', nav: 'settings.sections.library.nav', title: 'settings.sections.library.title' },
-  { key: 'hooksPermissions', group: 'settings.groups.security', icon: 'hook', nav: 'settings.sections.hooksPermissions.nav', title: 'settings.sections.hooksPermissions.title' },
-  { key: 'trustedFolders', group: 'settings.groups.security', icon: 'shield', nav: 'settings.sections.trustedFolders.nav', title: 'settings.sections.trustedFolders.title' },
-  // «Acerca de» va la ULTIMA y en su propio grupo: no es un ajuste, es donde viven los avisos de
-  // terceros (B.2 de la revision de licencias de terceros — las 85 dependencias exigen conservar su copyright y el
-  // bundle los borra, asi que este es el sitio donde la app los enseña).
-  { key: 'releaseNotes', group: 'settings.groups.about', icon: 'sparkles', nav: 'settings.sections.releaseNotes.nav', title: 'settings.sections.releaseNotes.title' },
-  { key: 'about', group: 'settings.groups.about', icon: 'info', nav: 'settings.sections.about.nav', title: 'settings.sections.about.title' },
-] as const satisfies readonly {
-  readonly key: SectionKey;
-  readonly group: SectionGroup;
-  readonly icon: IconName;
-  readonly nav: MessageKey;
-  readonly title: MessageKey;
-}[];
+const NAV_BADGE_TONE_CLASS: Readonly<Record<NavBadgeTone, string>> = {
+  err: 'border-mg-danger-border bg-mg-danger-bg text-mg-danger',
+  warn: 'border-mg-warn-border bg-mg-warn-bg text-mg-warn-text',
+};
+
+function NavBadge({ count, tone }: { readonly count: number; readonly tone: NavBadgeTone }): React.JSX.Element | null {
+  if (count <= 0) return null;
+  return (
+    <span className={`ml-auto rounded-full border px-[6px] text-[10px] leading-[16px] tabular-nums ${NAV_BADGE_TONE_CLASS[tone]}`}>
+      {count}
+    </span>
+  );
+}
 
 // Pantalla de Configuracion de la app (M2.3+). Puerta: solo monta el dialogo cuando esta abierto (asi
 // el hook de accesibilidad —foco/Escape/trap— se inicializa en cada apertura).
@@ -134,9 +96,7 @@ function SettingsDialog(): React.JSX.Element {
   const setScratchRetention = useWorkbenchStore((s) => s.setScratchRetention);
   const resetPanelLayout = usePanelLayoutStore((s) => s.resetLayout);
   const requestedSection = useWorkbenchStore((s) => s.settingsSection);
-  const [section, setSection] = useState<SectionKey>(
-    () => SECTIONS.find((s) => s.key === requestedSection)?.key ?? 'notifications',
-  );
+  const [section, setSection] = useState<SectionKey>(() => initialSection(requestedSection));
   const dialogRef = useDialogA11y({ onClose: closeSettings });
   const navRef = useRef<HTMLElement | null>(null);
 
@@ -146,15 +106,15 @@ function SettingsDialog(): React.JSX.Element {
   const onNavKeyDown = (e: React.KeyboardEvent<HTMLElement>): void => {
     if (!isArrowNavKey(e.key)) return;
     e.preventDefault();
-    const currentIndex = Math.max(0, SECTIONS.findIndex((s) => s.key === section));
-    const nextIndex = nextIndexForArrow(SECTIONS.length, currentIndex, e.key);
-    const next = SECTIONS[nextIndex];
+    const currentIndex = Math.max(0, SETTINGS_SECTIONS.findIndex((s) => s.key === section));
+    const nextIndex = nextIndexForArrow(SETTINGS_SECTIONS.length, currentIndex, e.key);
+    const next = SETTINGS_SECTIONS[nextIndex];
     if (next === undefined) return;
     setSection(next.key);
     navRef.current?.querySelectorAll<HTMLElement>('[role="tab"]')[nextIndex]?.focus();
   };
 
-  const current = SECTIONS.find((s) => s.key === section) ?? SECTIONS[0]!;
+  const current = sectionByKey(section);
   // El dialogo es ELASTICO, no de tamaño fijo: los 720x70vh de antes dejaban la tienda de temas en
   // una rendija de dos columnas con miniaturas de 74 px. Crece con la ventana y se detiene donde una
   // linea de texto deja de ser comoda de leer.
@@ -175,14 +135,13 @@ function SettingsDialog(): React.JSX.Element {
           onKeyDown={onNavKeyDown}
           className="flex w-[196px] shrink-0 flex-col gap-[1px] overflow-y-auto border-r border-mg-border bg-mg-rail p-[12px]"
         >
-          <div id="settings-title" className="mb-[10px] flex items-center gap-[7px] text-[13px] font-bold text-mg-text">
-            <Icon name="gear" size={15} />
+          <h1 id="settings-title" className="mb-[6px] px-[10px] text-[15px] font-semibold text-mg-text">
             {t('settings.dialog.title')}
-          </div>
-          {SECTIONS.map((s, index) => (
+          </h1>
+          {SETTINGS_SECTIONS.map((s, index) => (
             <Fragment key={s.key}>
-              {(index === 0 || SECTIONS[index - 1]?.group !== s.group) && (
-                <div className="mt-[10px] mb-[3px] px-[10px] text-[9.5px] font-bold tracking-[.1em] text-mg-ter first:mt-0">
+              {(index === 0 || SETTINGS_SECTIONS[index - 1]?.group !== s.group) && (
+                <div className="mt-[14px] mb-[3px] px-[10px] text-[11px] font-medium text-mg-ter">
                   {t(s.group)}
                 </div>
               )}
@@ -197,16 +156,19 @@ function SettingsDialog(): React.JSX.Element {
                   s.key === section ? 'bg-mg-sel text-mg-sel-ink relative before:pointer-events-none before:absolute before:inset-y-0 before:left-0 before:w-[2px] before:bg-mg-sel-mark' : 'text-mg-body2 hover:bg-mg-hover'
                 }`}
               >
-                <Icon name={s.icon} className={s.key === section ? 'text-mg-focus' : 'text-mg-ter'} />
                 {t(s.nav)}
+                <NavBadge count={NAV_BADGES[s.key]?.count ?? 0} tone={NAV_BADGES[s.key]?.tone ?? 'err'} />
               </button>
             </Fragment>
           ))}
         </nav>
         <div className="flex min-w-0 flex-1 flex-col">
-          <div className="flex items-center justify-between border-b border-mg-border p-[12px_16px]">
-            <div className="text-[12.5px] font-semibold text-mg-text">{t(current.title)}</div>
-            <button onClick={closeSettings} data-tip={t('settings.dialog.close')} aria-label={t('settings.dialog.closeAria')} className="text-[14px] text-mg-muted hover:text-mg-body">
+          <div className="flex items-start justify-between gap-[16px] border-b border-mg-border p-[14px_16px]">
+            <header className="min-w-0">
+              <h2 className="text-[15px] font-semibold text-mg-text">{t(current.title)}</h2>
+              <p className="mt-[3px] max-w-[720px] text-[11.5px] leading-[1.5] text-mg-sec">{t(current.lede)}</p>
+            </header>
+            <button onClick={closeSettings} data-tip={t('settings.dialog.close')} aria-label={t('settings.dialog.closeAria')} className="shrink-0 text-[14px] text-mg-muted hover:text-mg-body">
               ✕
             </button>
           </div>
@@ -227,13 +189,14 @@ function SettingsDialog(): React.JSX.Element {
                 onApplyImported={applyImportedTheme}
                 onSelectImported={selectImportedTheme}
                 onRemoveImported={removeImportedTheme}
-                onResetPanelLayout={resetPanelLayout}
                 backgroundOpacity={backgroundOpacity}
                 onChangeBackgroundOpacity={setBackgroundOpacity}
               />
             )}
             {section === 'providers' && <ProvidersSection />}
-            {section === 'widget' && <WidgetSection enabled={widgetEnabled} onChange={setWidgetEnabled} />}
+            {section === 'window' && (
+              <WindowSection widgetEnabled={widgetEnabled} onChangeWidget={setWidgetEnabled} onResetPanelLayout={resetPanelLayout} />
+            )}
             {section === 'mcp' && <ConnectorsPage />}
             {section === 'plugins' && <PluginsPage />}
             {section === 'library' && <LibrarySection />}
@@ -241,7 +204,7 @@ function SettingsDialog(): React.JSX.Element {
             {section === 'organization' && <OrganizationPage />}
             {section === 'hooksPermissions' && <HooksPermissionsSection />}
             {section === 'trustedFolders' && <TrustedFoldersSection />}
-            {section === 'storage' && <StorageSection retention={scratchRetention} onChange={setScratchRetention} />}
+            {section === 'conversations' && <StorageSection retention={scratchRetention} onChange={setScratchRetention} />}
             {section === 'releaseNotes' && <ReleaseNotesSection />}
             {section === 'about' && <AboutSection />}
             {section === 'keybindings' && (
@@ -306,7 +269,6 @@ function AppearanceSection({
   onApplyImported,
   onSelectImported,
   onRemoveImported,
-  onResetPanelLayout,
   backgroundOpacity,
   onChangeBackgroundOpacity,
 }: {
@@ -317,7 +279,6 @@ function AppearanceSection({
   readonly onApplyImported: (imported: ImportedTheme) => void;
   readonly onSelectImported: (id: string | null) => void;
   readonly onRemoveImported: (id: string) => void;
-  readonly onResetPanelLayout: () => void;
   readonly backgroundOpacity: number;
   readonly onChangeBackgroundOpacity: (percent: number) => void;
 }): React.JSX.Element {
@@ -379,25 +340,51 @@ function AppearanceSection({
         onSelect={onSelectImported}
         onRemove={onRemoveImported}
       />
+    </div>
+  );
+}
 
-      <div className="flex flex-col gap-[8px]">
-        <span className="text-[10.5px] font-bold tracking-[.06em] text-mg-ter">{t('settings.appearance.panelLayoutLabel')}</span>
-        <div className="flex items-center justify-between gap-[8px]">
-          <p className="text-[10.5px] leading-[1.5] text-mg-sec">{t('settings.appearance.panelLayoutHint')}</p>
-          <button
-            onClick={onResetPanelLayout}
-            className="shrink-0 rounded-[7px] border border-mg-border-emph px-[10px] py-[6px] text-[11px] text-mg-body2 hover:bg-mg-hover"
-          >
-            {t('settings.appearance.panelLayoutReset')}
-          </button>
-        </div>
+// Seccion «Ventana y widget»: qué hace la X de la ventana, la disposición de los paneles y el widget
+// flotante. Los tres bloques llevan separador propio; el primero no lo necesita.
+function WindowSection({
+  widgetEnabled,
+  onChangeWidget,
+  onResetPanelLayout,
+}: {
+  readonly widgetEnabled: boolean;
+  readonly onChangeWidget: (enabled: boolean) => void;
+  readonly onResetPanelLayout: () => void;
+}): React.JSX.Element {
+  return (
+    <div className="flex min-h-0 flex-1 flex-col gap-[12px] overflow-y-auto p-[14px_16px] [&>*:first-child]:mt-0 [&>*:first-child]:border-t-0 [&>*:first-child]:pt-0">
+      <CloseBehaviorControl />
+      <PanelLayoutControl onReset={onResetPanelLayout} />
+      <WidgetSection enabled={widgetEnabled} onChange={onChangeWidget} />
+    </div>
+  );
+}
+
+// Devuelve los paneles a su disposición de fábrica (estaba en Apariencia).
+function PanelLayoutControl({ onReset }: { readonly onReset: () => void }): React.JSX.Element {
+  const t = useT();
+  return (
+    <div className="mt-[8px] flex flex-col gap-[8px] border-t border-mg-border pt-[12px]">
+      <span className="text-[10.5px] font-bold tracking-[.06em] text-mg-ter">{t('settings.appearance.panelLayoutLabel')}</span>
+      <div className="flex items-center justify-between gap-[8px]">
+        <p className="text-[10.5px] leading-[1.5] text-mg-sec">{t('settings.appearance.panelLayoutHint')}</p>
+        <button
+          onClick={onReset}
+          className="shrink-0 rounded-[7px] border border-mg-border-emph px-[10px] py-[6px] text-[11px] text-mg-body2 hover:bg-mg-hover"
+        >
+          {t('settings.appearance.panelLayoutReset')}
+        </button>
       </div>
     </div>
   );
 }
 
-// Seccion Widget flotante (M3): un unico interruptor que abre/cierra la ventana flotante always-on-top
-// y persiste la preferencia (se reabre al arrancar si queda activa).
+// Widget flotante (M3): un interruptor que abre/cierra la ventana flotante always-on-top y persiste la
+// preferencia (se reabre al arrancar si queda activa), más «No molestar».
 function WidgetSection({
   enabled,
   onChange,
@@ -408,7 +395,7 @@ function WidgetSection({
   const t = useT();
   const { prefs, update } = useWidgetPrefs(window.mage);
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-[12px] overflow-y-auto p-[14px_16px]">
+    <div className="mt-[8px] flex flex-col gap-[12px] border-t border-mg-border pt-[12px]">
       <p className="text-[11px] leading-[1.5] text-mg-sec">{t('settings.widget.descriptionCompanion')}</p>
       <label className="flex items-center gap-[8px] text-[11.5px] text-mg-body">
         <input type="checkbox" checked={enabled} onChange={(e) => onChange(e.target.checked)} />
@@ -594,6 +581,8 @@ function AboutSection(): React.JSX.Element {
   );
 }
 
+// Sección «Conversaciones»: cuánto se conservan las carpetas temporales y cómo trabajan y se cierran los
+// chats. Lo que hace la ventana al cerrarse vive en «Ventana y widget».
 function StorageSection({
   retention,
   onChange,
@@ -629,7 +618,6 @@ function StorageSection({
       ))}
       <NewConversationFolderControl />
       <ImportedContextControl />
-      <CloseBehaviorControl />
       <RunningTabCloseControl />
       <LinkOpeningControl />
       <GhNoticeControl />
