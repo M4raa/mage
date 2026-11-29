@@ -7,6 +7,7 @@ import { formatElapsed } from './thinkingStatus';
 import type { IconName } from './components/Icon';
 import { iconForTool } from './toolIcons';
 import { shortToolCommand } from './toolSummary';
+import { hasThinkingText, thinkingTurnId, type ThinkingBlock } from './threadThinking';
 import type { Block } from './types';
 import { t } from '../i18n/uiLanguage';
 
@@ -14,6 +15,7 @@ import { t } from '../i18n/uiLanguage';
 // dice (usuario, agente —tambien su texto intermedio, D21b—, errores, avisos), un permiso que espera
 // respuesta y los artifacts publicados. Lo que se HACE —herramientas, pensamiento, subagentes, permisos
 // ya resueltos (D23) y preguntas ya contestadas (D16)— va al panel, paso a paso. PURO: una pasada.
+// El pensamiento va ADEMÁS al hilo, plegado por turno (`threadThinking.ts`): Actividad no cambia.
 
 type ToolBlock = Extract<Block, { kind: 'tool' }>;
 type SubagentBlock = Extract<Block, { kind: 'subagent' }>;
@@ -53,14 +55,32 @@ export type ChatRow =
   // Los subagentes que lanzo el orquestador en un turno, en UNA linea (D21), donde salio el primero.
   | { readonly kind: 'subagents'; readonly id: string; readonly blocks: readonly SubagentBlock[] }
   // Las respuestas de subsesión recibidas SEGUIDAS, en una línea plegada «Recibió N mensajes».
-  | { readonly kind: 'session-results'; readonly id: string; readonly blocks: readonly Extract<Block, { kind: 'user' }>[] };
+  | { readonly kind: 'session-results'; readonly id: string; readonly blocks: readonly Extract<Block, { kind: 'user' }>[] }
+  // El pensamiento de un turno acabado, en UNA línea plegada «Pensó N s», donde estaba el primer bloque.
+  | { readonly kind: 'thinking'; readonly id: string; readonly turnIndex: number; readonly blocks: readonly ThinkingBlock[] };
 
-export function chatRows(blocks: readonly Block[]): readonly ChatRow[] {
+type ThinkingRow = Extract<ChatRow, { kind: 'thinking' }>;
+
+// `liveTurn`: el turno en curso no deja línea plegada; su pensamiento se despliega desde la línea de «trabajando».
+export function chatRows(blocks: readonly Block[], liveTurn = false): readonly ChatRow[] {
   const rows: ChatRow[] = [];
   let group: { kind: 'subagents'; id: string; blocks: SubagentBlock[] } | null = null;
+  let thinking: { row: ThinkingRow; blocks: ThinkingBlock[] } | null = null;
+  let turnIndex = 0;
   for (const block of blocks) {
-    if (block.kind === 'user') group = null; // los subagentes se agrupan por turno
-    if (block.kind === 'subagent') {
+    if (block.kind === 'user') {
+      group = null; // los subagentes y el pensamiento se agrupan por turno
+      thinking = null;
+      turnIndex += 1;
+    }
+    if (block.kind === 'thinking') {
+      if (thinking === null) {
+        const blocksOfTurn: ThinkingBlock[] = [];
+        thinking = { row: { kind: 'thinking', id: thinkingTurnId(block), turnIndex, blocks: blocksOfTurn }, blocks: blocksOfTurn };
+        rows.push(thinking.row);
+      }
+      thinking.blocks.push(block);
+    } else if (block.kind === 'subagent') {
       if (group === null) {
         group = { kind: 'subagents', id: `subagents-${block.id}`, blocks: [] };
         rows.push(group);
@@ -72,7 +92,12 @@ export function chatRows(blocks: readonly Block[]): readonly ChatRow[] {
       if (!mergeRepeatedError(rows, block)) rows.push({ kind: 'block', block });
     }
   }
-  return groupSessionResults(rows);
+  return groupSessionResults(rows.filter((row) => row.kind !== 'thinking' || isThinkingRowVisible(row, liveTurn ? turnIndex : null)));
+}
+
+// Una línea plegada solo si tiene texto que abrir y no es la del turno en curso (`liveTurnIndex`).
+function isThinkingRowVisible(row: ThinkingRow, liveTurnIndex: number | null): boolean {
+  return row.turnIndex !== liveTurnIndex && hasThinkingText(row.blocks);
 }
 
 // Un error igual (mismo mensaje y mismo comando denegado) que la ULTIMA fila visible se funde con ella
