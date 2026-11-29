@@ -370,6 +370,9 @@ export type MageEvent =
   // Main cierra una subsesion terminada (o a peticion de su creadora) y la para justo despues de este evento: la pestaña
   // que la tenga abierta suelta su estado de motor y queda lista para reabrirla con `--resume` al escribir.
   | { readonly kind: 'closed_by_mage' }
+  // Título que el CLI generó para la conversación tras su primer turno (lo pide main, solo Claude). La transcripción
+  // ya lo tiene como `ai-title`; la pestaña lo toma como su nombre.
+  | { readonly kind: 'session_title'; readonly title: string }
   // Respuesta del motor a una peticion de Mage con `requestId` (rewind/fork, F4.4/F4.5): la emite el adapter al
   // reconocer la respuesta del CLI. `result` es el cuerpo TAL CUAL (su forma depende de la peticion); `error`
   // lleva el motivo cuando `ok` es false (o `process_not_running`/`process_exited` si no hubo proceso).

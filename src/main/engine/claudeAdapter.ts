@@ -308,6 +308,9 @@ export class ClaudeAdapter implements ProviderAdapter {
       // MEDIDO en 2.1.319: escribe `custom-title` y emite `system/session_title_changed`, sin modelo.
       case 'rename_session':
         return { subtype: 'rename_session', title: request.title, source: 'host', session_id: request.nativeSessionId };
+      // MEDIDO en 2.1.319: una llamada al modelo pequeño (~0,5 s), guarda `ai-title` y responde `{ title }`.
+      case 'generate_session_title':
+        return { subtype: 'generate_session_title', description: request.description, persist: true };
       default:
         throw new Error(`Claude no admite la peticion al motor: ${request.kind}`);
     }

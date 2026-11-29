@@ -662,6 +662,16 @@ describe('ClaudeAdapter: peticiones al motor (F4.4/F4.5)', () => {
     });
   });
 
+  it('encodeEngineRequest_generateSessionTitle_conPersist', () => {
+    const payload = fresh().encodeEngineRequest('r4', { kind: 'generate_session_title', description: 'Arregla el login' });
+
+    expect(payload).toEqual({
+      type: 'control_request',
+      request_id: 'r4',
+      request: { subtype: 'generate_session_title', description: 'Arregla el login', persist: true },
+    });
+  });
+
   it('encodeEngineRequest_nonUuidTarget_throwsWithValue', () => {
     expect(() => fresh().encodeEngineRequest('r1', { kind: 'rewind_conversation', targetUuid: 'raro', lastSeenUuid: U2 })).toThrow('"raro"');
   });

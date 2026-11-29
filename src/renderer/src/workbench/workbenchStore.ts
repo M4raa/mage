@@ -3260,6 +3260,8 @@ export function createWorkbenchStore(mage: MageClient) {
       }
       // Y es el momento de mandar al runtime propio un nombre que el usuario puso con el turno en marcha.
       if (event.kind === 'result') flushPendingCliTitle(mage, get, set, tabId);
+      // El título que generó el CLI tras el primer turno (Claude): la pestaña lo toma como su nombre.
+      if (event.kind === 'session_title') get().renameTab(tabId, event.title);
       // Main saco de su cola el primero como turno propio (F2.2): se pinta como si se acabara de enviar. Si no
       // pudo enviarlo, vuelve al input con el error.
       if (event.kind === 'queued_message_sent') beginTurnLocally(mage, get, set, tabId, { text: event.message.text, attachments: event.message.attachments, nativeId: event.message.id });
@@ -3810,6 +3812,8 @@ export function reduceEvent(state: WorkbenchState, tabId: string, event: MageEve
     case 'queue_returned':
     case 'conversation_rewound':
     case 'thread_history':
+    // El título generado por el CLI renombra la pestaña en `handleEvent` (`renameTab`, que persiste): no toca el hilo.
+    case 'session_title':
       return {};
     // Tareas en segundo plano (P-038 V2): el CLI manda la lista ENTERA; vacía, se quita la entrada.
     case 'background_tasks': {
