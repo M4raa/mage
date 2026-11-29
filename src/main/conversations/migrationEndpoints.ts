@@ -11,6 +11,7 @@ import { agyDbContent, claudeTranscriptText, codexRolloutRelativePath, codexRoll
 import { neutralFromLines } from './neutralReader';
 import { codexTranscriptSource } from './codexTurnsTranscript';
 import type { CodexHistoryService } from './codexHistory';
+import { isCompressedRollout } from './rolloutFile';
 import type { ConversationRef, ConversationSink, ConversationSource, MigrationEndpoints } from './conversationMigration';
 
 // Los extremos de la migración para cada CLI: cómo leer su conversación (a formato neutral), cómo escribirla en su
@@ -106,6 +107,8 @@ function codexEndpoints(deps: MigrationEndpointDeps): MigrationEndpoints {
     copyFrom: (ref, dest) => {
       if (deps.codex.history.hasSegments(deps.codex.homeOf(ref.accountDir), ref.sessionId)) return null;
       const from = rolloutOf(ref);
+      // Un rollout comprimido (.zst) no se copia tal cual (no medido que otro CODEX_HOME lo reanude): se migra leyéndolo.
+      if (isCompressedRollout(from)) return null;
       const home = deps.codex.homeOf(dest.accountDir);
       if (deps.codex.history.findRollout(home, ref.sessionId) !== null) throw new UserFacingError(localized('errors.conversations.destinationHasConversation', { sessionId: ref.sessionId }));
       deps.copyFile(from, join(home, ...relativeToSessions(from, ref.sessionId)));

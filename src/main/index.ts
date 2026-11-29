@@ -25,15 +25,11 @@ import {
   accessSync,
   constants as fsConstants,
   copyFileSync,
-  closeSync,
   createReadStream,
   existsSync,
-  fstatSync,
   mkdirSync,
-  openSync,
   readdirSync,
   readFileSync,
-  readSync,
   realpathSync,
   renameSync,
   rmSync,
@@ -221,6 +217,7 @@ import { forgetDeletedConversation, forgetMigratedSource } from './conversations
 import { updateLegacyCodexThread } from './conversations/codexLegacyUpdate';
 import { ConversationMigrationService } from './conversations/conversationMigration';
 import { createMigrationEndpoints } from './conversations/migrationEndpoints';
+import { assertNotCompressedRollout, createRolloutStream, isCompressedRollout, readHeadText, readRolloutText, readTailText, rolloutSizeBytes } from './conversations/rolloutFile';
 import { codexThreadDelete, codexThreadTurnsList } from './conversations/codexRpc';
 import { codexTranscriptSource, codexTurnsBatches } from './conversations/codexTurnsTranscript';
 import type { TranscriptSource } from './transcripts/transcriptSource';
@@ -1340,8 +1337,8 @@ const conversationFsDeps: ConversationsDeps = {
     const stat = statSync(path);
     return { mtimeMs: stat.mtimeMs, sizeBytes: stat.size };
   },
-  readPrefix: (path, maxBytes) => readFilePrefix(path, maxBytes),
-  readSuffix: (path, maxBytes) => readFileSuffix(path, maxBytes),
+  readPrefix: readHeadText,
+  readSuffix: readTailText,
   runtimeProjectsDir: () => join(runtimeTranscriptRoot(), 'projects'),
 };
 const conversationsService = new ConversationsService(conversationFsDeps);
@@ -1511,9 +1508,16 @@ const statusService = new StatusService({ fetch, now: () => Date.now() });
 
 // «Cuentas y consumo» (P-038 V11). Caché en userData: por transcripción, hasta qué byte se leyó y lo que sumaba.
 const USAGE_HISTORY_FILE = 'usage-history.json';
+// Un rollout comprimido que no se puede leer se salta del consumo; se avisa una vez por fichero (el sondeo se repite).
+const warnedUsageRollouts = new Set<string>();
+function warnUsageRolloutOnce(path: string, error: Error): void {
+  if (warnedUsageRollouts.has(path)) return;
+  warnedUsageRollouts.add(path);
+  mainLog('warn', 'Rollout comprimido ilegible: no cuenta en el consumo', { path, error: error.message });
+}
 const usageHistoryService = new UsageHistoryService({
   roots: usageHistoryRoots,
-  listTranscripts: listTranscriptsOf,
+  listTranscripts: (root, format) => listTranscriptsOf(root, format, warnUsageRolloutOnce),
   readAgySteps: (path) => createAgySqliteStore().readSteps(path),
   readRange,
   loadCache: () => {
@@ -1572,8 +1576,10 @@ const themeMarketService = new ThemeMarketService({ fetch });
 // AbortController por lectura en curso (openTranscriptControllers).
 const transcriptService = new TranscriptService({
   exists: existsSync,
-  sizeOf: (path) => (existsSync(path) ? statSync(path).size : -1),
-  createReadStream: (path, start) => createReadStream(path, { encoding: 'utf8', ...(start === undefined ? {} : { start }) }),
+  sizeOf: (path) => (existsSync(path) ? rolloutSizeBytes(path) : -1),
+  // Un rollout de Codex comprimido (.zst) se sirve descomprimido desde memoria; el resto, del disco.
+  createReadStream: (path, start) =>
+    isCompressedRollout(path) ? createRolloutStream(path, start) : createReadStream(path, { encoding: 'utf8', ...(start === undefined ? {} : { start }) }),
 });
 // Un AbortController por transcriptId en curso; se limpia solo al terminar o al cancelar.
 const openTranscriptControllers = new Map<string, AbortController>();
@@ -1705,34 +1711,6 @@ function isManagedAccountConfigDir(dir: string): boolean {
   if (!isInsideHome(resolved)) return false;
   const segments = resolved.slice(accountsHome().length).split(sep).filter(Boolean);
   return segments.length === 1 && ACCOUNT_DIR_PATTERN.test(segments[0] ?? '');
-}
-
-// Lee solo los primeros `maxBytes` de un fichero (para derivar cwd/titulo de una transcripcion sin
-// cargar 9MB). fd + read acotado; cierra siempre.
-function readFilePrefix(path: string, maxBytes: number): string {
-  const fd = openSync(path, 'r');
-  try {
-    const buffer = Buffer.alloc(maxBytes);
-    const bytesRead = readSync(fd, buffer, 0, maxBytes, 0);
-    return buffer.toString('utf8', 0, bytesRead);
-  } finally {
-    closeSync(fd);
-  }
-}
-
-// Los ultimos `maxBytes` de un fichero (o el fichero entero si es mas pequeño). La primera linea suele
-// venir partida: el parser de metadatos la ignora por ser JSON invalido.
-function readFileSuffix(path: string, maxBytes: number): string {
-  const fd = openSync(path, 'r');
-  try {
-    const size = fstatSync(fd).size;
-    const length = Math.min(size, maxBytes);
-    const buffer = Buffer.alloc(length);
-    const bytesRead = readSync(fd, buffer, 0, length, size - length);
-    return buffer.toString('utf8', 0, bytesRead);
-  } finally {
-    closeSync(fd);
-  }
 }
 
 // Lee y parsea un JSON del FS; devuelve null si no existe o es invalido (la validacion de forma la
@@ -3967,9 +3945,10 @@ function accountProviderOf(dir: string): AccountProviderId | null {
 let conversationMigrationService: ConversationMigrationService | null = null;
 function conversationMigration(): ConversationMigrationService {
   conversationMigrationService ??= new ConversationMigrationService(createMigrationEndpoints({
-    readText: (path) => readFileSync(path, 'utf8'),
-    writeText: (path, text) => { mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, text, 'utf8'); },
-    copyFile: (from, to) => { mkdirSync(dirname(to), { recursive: true }); copyFileSync(from, to); },
+    // Lee también los rollouts de Codex comprimidos (.zst); escribir en uno nunca: lanza con la ruta.
+    readText: readRolloutText,
+    writeText: (path, text) => { assertNotCompressedRollout(path); mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, text, 'utf8'); },
+    copyFile: (from, to) => { assertNotCompressedRollout(to); mkdirSync(dirname(to), { recursive: true }); copyFileSync(from, to); },
     removeFile: (path) => rmSync(path, { force: true }),
     nowMs: Date.now,
     newId: randomUUID,

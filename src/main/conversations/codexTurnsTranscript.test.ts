@@ -1,11 +1,14 @@
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { zstdCompressSync } from 'node:zlib';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { adaptCodexLine, type CodexTurn } from '@shared/codexTranscript';
 import type { TranscriptBatch } from '@shared/transcripts';
+import { TranscriptService } from '../transcripts/transcriptService';
 import { CodexHistoryService } from './codexHistory';
 import { codexTranscriptSource, codexTurnsBatches } from './codexTurnsTranscript';
+import { createRolloutStream, readHeadText, readTailText, rolloutSizeBytes } from './rolloutFile';
 
 const roots: string[] = [];
 afterEach(() => {
@@ -27,8 +30,8 @@ const fsDeps = {
   listDir: (path: string) => readdirSync(path),
   isDirectory: (path: string) => statSync(path).isDirectory(),
   statFile: (path: string) => ({ mtimeMs: statSync(path).mtimeMs, sizeBytes: statSync(path).size }),
-  readPrefix: (path: string, max: number) => readFileSync(path, 'utf8').slice(0, max),
-  readSuffix: (path: string, max: number) => readFileSync(path, 'utf8').slice(-max),
+  readPrefix: readHeadText,
+  readSuffix: readTailText,
 };
 
 // Una cuenta de Codex en disco con el rollout original y, si `withSegment`, un segmento (lo que deja un `thread/revert`).
@@ -117,5 +120,22 @@ describe('reabrir un hilo de Codex', () => {
 
     expect(source?.kind).toBe('file');
     expect(source?.kind === 'file' && source.filePath.endsWith(`${THREAD}.jsonl`)).toBe(true);
+  });
+
+  // Un hilo que Codex Desktop comprimió: solo existe el `.jsonl.zst` (fixture generado aquí con `zstdCompressSync`).
+  it('reabrir_hiloComprimido_leeLosTurnosDelRollout', async () => {
+    const home = tempHome();
+    const day = join(home, 'sessions', '2026', '10', '05');
+    mkdirSync(day, { recursive: true });
+    writeFileSync(join(day, `rollout-2026-10-05T08-00-00-${THREAD}.jsonl.zst`), zstdCompressSync(readFileSync(ROLLOUT)));
+    const source = codexTranscriptSource(new CodexHistoryService(fsDeps, vi.fn()), home, THREAD);
+    if (source?.kind !== 'file') throw new Error(`Se esperaba un rollout, no ${JSON.stringify(source)}`);
+    const service = new TranscriptService({ exists: existsSync, sizeOf: rolloutSizeBytes, createReadStream: createRolloutStream });
+
+    const batches = await collect(service.openStream(source.filePath, new AbortController().signal, undefined, source.adapt));
+
+    expect(source.filePath.endsWith('.jsonl.zst')).toBe(true);
+    expect(JSON.stringify(batches.flatMap((batch) => batch.entries))).toContain('Lista los ficheros');
+    expect(batches.flatMap((batch) => batch.errors)).toHaveLength(0);
   });
 });

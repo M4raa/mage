@@ -3,6 +3,7 @@ import type { ConversationSummary } from '@shared/conversations';
 import { readCodexRolloutHead, type CodexRolloutHead } from '@shared/codexTranscript';
 import type { LogFn } from '../debug/logBus';
 import type { ConversationsDeps } from './conversationsService';
+import { isCompressedRollout, rolloutSizeBytes } from './rolloutFile';
 
 // Historial de una cuenta de Codex: los rollouts de `<CODEX_HOME>/sessions/AAAA/MM/DD/rollout-<fecha>-<id>.jsonl`
 // (medido con codex-cli 0.160.0). Mismo patrón que `ConversationsService`: solo FS con DI, lectura tolerante
@@ -10,10 +11,10 @@ import type { ConversationsDeps } from './conversationsService';
 
 const SESSIONS_DIR = 'sessions';
 const ROLLOUT_PREFIX = 'rollout-';
-const ROLLOUT_EXT = '.jsonl';
 // Nombre de un rollout: grupo 2 = hilo, grupo 3 = segmento (solo tras un `thread/revert`). Medida con
-// codex-cli 0.164.0.
-export const ROLLOUT_NAME = /^rollout-(\d{4}-\d\d-\d\dT[\d-]+)-([0-9a-f-]{36})(?:_([0-9a-f-]{36}))?\.jsonl$/;
+// codex-cli 0.164.0. El `.zst` opcional es el rollout que Codex Desktop comprime tras unos días sin escribirse: es el
+// MISMO hilo que su `.jsonl`.
+export const ROLLOUT_NAME = /^rollout-(\d{4}-\d\d-\d\dT[\d-]+)-([0-9a-f-]{36})(?:_([0-9a-f-]{36}))?\.jsonl(?:\.zst)?$/;
 const SESSION_ID = /^[A-Za-z0-9-]+$/;
 // El `session_meta` lleva las instrucciones base enteras (decenas de KB): hace falta más cabeza que en Claude
 // para llegar al primer mensaje del usuario.
@@ -66,7 +67,10 @@ interface RolloutGroup {
   readonly segments: readonly string[];
 }
 
-type MutableGroups = Map<string, { original: string | null; segments: string[] }>;
+// La ruta sin el `.zst`: la de un hilo comprimido y la de su `.jsonl` coinciden.
+const logicalPath = (path: string): string => (isCompressedRollout(path) ? path.slice(0, -'.zst'.length) : path);
+
+type MutableGroups =Map<string, { original: string | null; segments: string[] }>;
 
 export class CodexHistoryService {
   private readonly cache = new Map<string, CachedRollout>();
@@ -157,7 +161,7 @@ export class CodexHistoryService {
   }
 
   private addRollout(groups: MutableGroups, dir: string, file: string): void {
-    if (!file.startsWith(ROLLOUT_PREFIX) || !file.endsWith(ROLLOUT_EXT)) return;
+    if (!file.startsWith(ROLLOUT_PREFIX) || !/\.jsonl(\.zst)?$/.test(file)) return;
     const match = ROLLOUT_NAME.exec(file);
     if (match === null) {
       this.warnUnmatchedName(file);
@@ -169,15 +173,45 @@ export class CodexHistoryService {
       group = { original: null, segments: [] };
       groups.set(threadId, group);
     }
-    if (match[3] === undefined) group.original = join(dir, file);
-    else group.segments.push(join(dir, file));
+    const path = join(dir, file);
+    if (match[3] === undefined) group.original = this.newerOf(group.original, path);
+    else this.addSegment(group.segments, path);
+  }
+
+  // Un segmento que ya estaba (su `.jsonl` o su `.jsonl.zst`) se sustituye por el más reciente; si no, se añade.
+  private addSegment(segments: string[], path: string): void {
+    const at = segments.findIndex((existing) => logicalPath(existing) === logicalPath(path));
+    if (at < 0) segments.push(path);
+    else segments[at] = this.newerOf(segments[at]!, path);
+  }
+
+  // De dos ficheros del MISMO hilo (`.jsonl` y `.jsonl.zst`: Codex escribe en el `.jsonl` un hilo que ya estaba
+  // comprimido), el de mtime más reciente; en empate, el `.jsonl`. Otro hilo o ninguno: el candidato.
+  private newerOf(current: string | null, candidate: string): string {
+    if (current === null || logicalPath(current) !== logicalPath(candidate)) return candidate;
+    const diff = this.mtimeOf(candidate) - this.mtimeOf(current);
+    if (diff !== 0) return diff > 0 ? candidate : current;
+    return isCompressedRollout(candidate) ? current : candidate;
+  }
+
+  // Codex comprime y borra el `.jsonl`: entre el listado y este stat puede desaparecer, y entonces el otro gana.
+  private mtimeOf(path: string): number {
+    try {
+      return this.deps.statFile(path).mtimeMs;
+    } catch {
+      return Number.NEGATIVE_INFINITY;
+    }
   }
 
   // El historial se sondea cada pocos segundos: un nombre que no casa se avisa una sola vez.
   private warnUnmatchedName(file: string): void {
-    if (this.warnedNames.has(file)) return;
-    this.warnedNames.add(file);
-    this.log('warn', 'Rollout de Codex con un nombre que no casa con la regla del historial: se ignora', { file });
+    this.warnOnce(file, 'Rollout de Codex con un nombre que no casa con la regla del historial: se ignora');
+  }
+
+  private warnOnce(key: string, message: string, error?: unknown): void {
+    if (this.warnedNames.has(key)) return;
+    this.warnedNames.add(key);
+    this.log('warn', message, error === undefined ? { file: key } : { file: key, error: error instanceof Error ? error.message : String(error) });
   }
 
   private dirs(parent: string): string[] {
@@ -218,12 +252,28 @@ export class CodexHistoryService {
   private read(path: string, stat: { readonly mtimeMs: number; readonly sizeBytes: number }): CachedRollout {
     const cached = this.cache.get(path);
     if (cached !== undefined && cached.mtimeMs === stat.mtimeMs && cached.sizeBytes === stat.sizeBytes) return cached;
-    const head = readCodexRolloutHead(this.deps.readPrefix(path, HEAD_BYTES).split(/\r?\n/));
-    // También la de los segmentos sin título: su última línea cuenta para la fecha del hilo.
-    const lastLineMs = this.lastLineMs(path, stat.sizeBytes);
-    const entry: CachedRollout = { mtimeMs: stat.mtimeMs, sizeBytes: stat.sizeBytes, head, lastLineMs };
+    const entry: CachedRollout = { mtimeMs: stat.mtimeMs, sizeBytes: stat.sizeBytes, ...this.readContent(path, stat.sizeBytes) };
     this.cache.set(path, entry);
     return entry;
+  }
+
+  // Cabeza y última línea. Un `.zst` que no se puede descomprimir (corrupto o por encima del tope) se queda sin cabeza,
+  // como un rollout sin mensajes: no sale en la lista, se avisa UNA vez y, al quedar en la caché, no se reintenta en cada sondeo.
+  private readContent(path: string, sizeBytes: number): Pick<CachedRollout, 'head' | 'lastLineMs'> {
+    if (!isCompressedRollout(path)) return this.parseContent(path, sizeBytes);
+    try {
+      return this.parseContent(path, rolloutSizeBytes(path));
+    } catch (error) {
+      this.warnOnce(path, 'Rollout comprimido de Codex ilegible: se ignora', error);
+      return { head: null, lastLineMs: null };
+    }
+  }
+
+  // `sizeBytes` es el del CONTENIDO (descomprimido, si lo estaba): sobre él se acota la cola.
+  private parseContent(path: string, sizeBytes: number): Pick<CachedRollout, 'head' | 'lastLineMs'> {
+    const head = readCodexRolloutHead(this.deps.readPrefix(path, HEAD_BYTES).split(/\r?\n/));
+    // También la de los segmentos sin título: su última línea cuenta para la fecha del hilo.
+    return { head, lastLineMs: this.lastLineMs(path, sizeBytes) };
   }
 
   // Lectura ACOTADA de la cola: los últimos KB, ampliando solo si ninguna línea entera cabe. La primera línea de
