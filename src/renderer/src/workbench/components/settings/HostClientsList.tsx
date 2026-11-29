@@ -1,64 +1,122 @@
 import { useCallback, useEffect, useState } from 'react';
+import type { Translate } from '@shared/i18n/translator';
 import type { HostClientView } from '@shared/hostClients';
 import { HOST_CLIENT_KIND_KEY } from '../HostPairDialog';
 import { useT } from '../../../i18n/uiLanguage';
 import { formatDateTime } from '../../../i18n/format';
 import { describeError } from '../../describeError';
+import { useWorkbenchStore } from '../../workbenchStore';
+import { RecordList, type RecordListSpec, type RecordListState } from './RecordList';
+import { SettingsField, SettingsGroup, SwitchField } from './SettingsKit';
 
-// Clientes emparejados del host local (la terminal) con «Revocar». Main es la fuente: la lista se relee al montar, tras
-// revocar y cada vez que cambian las peticiones de emparejar (una autorizada añade un cliente).
+// «Programas emparejados» de Permisos y hooks: los programas de esta máquina (la terminal) autorizados a controlar Mage,
+// con «Revocar», y el interruptor que deja a `mage chat` contestar permisos. Main es la fuente: la lista se relee al
+// montar, tras revocar y cada vez que cambian las peticiones de emparejar (una autorizada añade un cliente).
 
-export function HostClientsList(): React.JSX.Element {
-  const t = useT();
-  const { clients, error, revoke } = useHostClients();
-  return (
-    <section data-host-clients="true" className="flex flex-col gap-[6px] border-t border-mg-border pt-[14px]">
-      <h3 className="text-[11px] font-semibold text-mg-body">{t('settings.hooks.hostClients.heading')}</h3>
-      <p className="text-[10.5px] leading-[1.45] text-mg-ter">{t('settings.hooks.hostClients.hint')}</p>
-      {error !== null && <div role="alert" className="text-[11px] text-mg-danger">{t('settings.hooks.hostClients.failed', { error })}</div>}
-      {clients.length === 0
-        ? <p className="text-[11px] text-mg-muted">{t('settings.hooks.hostClients.empty')}</p>
-        : <ul className="flex flex-col gap-[3px]">{clients.map((client) => <HostClientRow key={client.id} client={client} onRevoke={revoke} />)}</ul>}
-    </section>
-  );
+export interface HostClientsData {
+  readonly clients: readonly HostClientView[];
+  // Hasta que llega la primera lectura la lista se ve «cargando», no vacía.
+  readonly loaded: boolean;
+  readonly error: string | null;
+  readonly refresh: () => void;
 }
 
-function useHostClients(): { readonly clients: readonly HostClientView[]; readonly error: string | null; readonly revoke: (id: string) => void } {
+export function useHostClients(): HostClientsData {
   const [clients, setClients] = useState<readonly HostClientView[]>([]);
+  const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const fail = (err: unknown): void => setError(err instanceof Error ? describeError(err) : String(err));
   const refresh = useCallback(() => {
-    void window.mage.listHostClients().then((next) => { setClients(next); setError(null); }, fail);
+    window.mage.listHostClients().then(
+      (next) => {
+        setClients(next);
+        setLoaded(true);
+        setError(null);
+      },
+      (err: unknown) => setError(describeError(err)),
+    );
   }, []);
   useEffect(() => {
     refresh();
     return window.mage.onHostPairRequests(() => refresh());
   }, [refresh]);
-  const revoke = (id: string): void => {
-    void window.mage.revokeHostClient(id).then(refresh, fail);
-  };
-  return { clients, error, revoke };
+  return { clients, loaded, error, refresh };
 }
 
-function HostClientRow({ client, onRevoke }: { readonly client: HostClientView; readonly onRevoke: (id: string) => void }): React.JSX.Element {
+function lastUsedText(t: Translate, client: HostClientView): string {
+  return client.lastUsedAt === null ? t('settings.hooks.hostClients.never') : formatDateTime(Date.parse(client.lastUsedAt));
+}
+
+function ClientDetail({ client }: { readonly client: HostClientView }): React.JSX.Element {
   const t = useT();
-  const lastUsed = client.lastUsedAt === null ? t('settings.hooks.hostClients.never') : formatDateTime(Date.parse(client.lastUsedAt));
+  const rows = [
+    { id: 'name', label: t('settings.permissions.clients.field.program'), value: client.name, mono: true },
+    { id: 'kind', label: t('settings.permissions.clients.field.kind'), value: t(HOST_CLIENT_KIND_KEY[client.kind]), mono: false },
+    { id: 'created', label: t('settings.permissions.clients.field.created'), value: formatDateTime(Date.parse(client.createdAt)), mono: false },
+    { id: 'lastUsed', label: t('settings.permissions.clients.field.lastUsed'), value: lastUsedText(t, client), mono: false },
+  ];
   return (
-    <li data-host-client={client.id} className="flex items-center gap-[8px] rounded-[6px] p-[4px_7px] text-[11px] hover:bg-mg-hover">
-      <span className="min-w-0 flex-1">
-        <span className="block truncate font-bold text-mg-body">{client.name}</span>
-        <span className="block truncate text-[10.5px] text-mg-ter">
-          {t('settings.hooks.hostClients.meta', { kind: t(HOST_CLIENT_KIND_KEY[client.kind]), created: formatDateTime(Date.parse(client.createdAt)), lastUsed })}
-        </span>
-      </span>
-      <button
-        type="button"
-        data-host-client-revoke={client.id}
-        onClick={() => onRevoke(client.id)}
-        className="flex-none rounded-[6px] border border-mg-border-emph px-[9px] py-[3px] text-mg-body transition-colors duration-90 ease-out hover:bg-mg-hover"
-      >
-        {t('settings.hooks.hostClients.revoke')}
-      </button>
-    </li>
+    <dl className="grid grid-cols-[120px_minmax(0,1fr)] gap-x-[12px] gap-y-[8px] text-[11px]">
+      {rows.map((row) => (
+        <div key={row.id} className="contents">
+          <dt className="text-mg-ter">{row.label}</dt>
+          <dd className={`min-w-0 break-words text-mg-body ${row.mono ? 'font-mono' : ''}`}>{row.value}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+function clientsState(data: HostClientsData): RecordListState {
+  if (data.error !== null) return { error: data.error };
+  return data.loaded ? 'ready' : 'loading';
+}
+
+export function hostClientsSpec(t: Translate, data: HostClientsData): RecordListSpec<HostClientView, null> {
+  return {
+    listKey: 'host-clients',
+    items: data.clients,
+    idOf: (client) => client.id,
+    row: (client) => ({
+      title: client.name,
+      sub: t('settings.hooks.hostClients.meta', { kind: t(HOST_CLIENT_KIND_KEY[client.kind]), created: formatDateTime(Date.parse(client.createdAt)), lastUsed: lastUsedText(t, client) }),
+      dot: 'ok',
+      data: { 'data-host-client': client.id },
+    }),
+    toDraft: () => null,
+    renderForm: ({ item }) => (item === null ? null : <ClientDetail client={item} />),
+    remove: async (client) => {
+      await window.mage.revokeHostClient(client.id);
+      data.refresh();
+    },
+    removeLabel: t('settings.hooks.hostClients.revoke'),
+    removeText: (client) => t('settings.permissions.clients.revokeText', { name: client.name }),
+    empty: { title: t('settings.permissions.clients.emptyTitle'), text: t('settings.permissions.clients.emptyText') },
+    state: clientsState(data),
+    onRetry: data.refresh,
+  };
+}
+
+// D3 (13-11): `mage chat` solo contesta permisos si el usuario lo enciende aquí.
+function HostPermissionAnswers(): React.JSX.Element {
+  const t = useT();
+  const checked = useWorkbenchStore((s) => s.settings.hostPermissionAnswers);
+  const setHostPermissionAnswers = useWorkbenchStore((s) => s.setHostPermissionAnswers);
+  return (
+    <SettingsGroup>
+      <SettingsField labelKey="settings.hooks.hostAnswers.label" hint={t('settings.hooks.hostAnswers.hint')}>
+        <SwitchField checked={checked} onChange={setHostPermissionAnswers} ariaLabel={t('settings.hooks.hostAnswers.label')} data={{ 'data-host-permission-answers': 'true' }} />
+      </SettingsField>
+    </SettingsGroup>
+  );
+}
+
+export function HostClientsTab({ data }: { readonly data: HostClientsData }): React.JSX.Element {
+  const t = useT();
+  return (
+    <div data-host-clients="true" className="flex flex-col gap-[12px]">
+      <HostPermissionAnswers />
+      <p className="text-[11px] leading-[1.5] text-mg-ter">{t('settings.hooks.hostClients.hint')}</p>
+      <RecordList spec={hostClientsSpec(t, data)} />
+    </div>
   );
 }

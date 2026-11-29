@@ -1,232 +1,181 @@
-import { useEffect, useState } from 'react';
-import { useWorkbenchStore } from '../../workbenchStore';
-import { useSharedConfigStore } from '../../sharedConfigStore';
-import { CommonRulesEditor } from './CommonRulesEditor';
-import { HostClientsList } from './HostClientsList';
-import type { EffectiveSettings, HookEntry, PermissionRule, SettingsOrigin } from '@shared/ipc';
+import { useEffect, useMemo, useState } from 'react';
+import { EXTERNAL_ACTION_ASK_RULES } from '@shared/externalActionAsk';
+import type { EffectiveSettings } from '@shared/ipc';
+import type { Translate } from '@shared/i18n/translator';
 import { useT } from '../../../i18n/uiLanguage';
 import { describeError } from '../../describeError';
-import { EXTERNAL_ACTION_ASK_RULES } from '@shared/externalActionAsk';
+import type { Tab } from '../../types';
+import { useWorkbenchStore } from '../../workbenchStore';
+import { HostClientsTab, useHostClients } from './HostClientsList';
+import { hookListSpec } from './PermissionHooksList';
+import { ruleListSpec } from './PermissionRulesList';
+import { buildHookRecords, buildRuleRecords, conversationChoices, ruleItems } from './permissionsView';
+import { RecordList, type RecordListState } from './RecordList';
+import { Note, SettingsPage, SwitchField } from './SettingsKit';
+import { useCommonSettings, type CommonSettingsView } from './useCommonSettings';
 
-// Seccion "Hooks y permisos" (2.9.b). Los dos salen del MISMO fichero y por eso comparten pantalla:
+// Seccion «Permisos y hooks» (2.9.b). Reglas y hooks salen del MISMO fichero y por eso comparten pantalla:
 // `settings-common.json` esta restringido por forma a exactamente `hooks` y `permissions.allow/deny`.
 //
-// Lo que se enseña arriba es la UNION de las cuatro fuentes, cada regla ETIQUETADA con su origen. Es
-// un dato medido: el CLI CONCATENA hooks y `permissions.allow` entre fuentes, no los pisa — fingir
-// una precedencia seria mentir sobre lo que va a pasar.
+// Lo que se enseña es la UNION de las cuatro fuentes, cada regla ETIQUETADA con su origen. Es un dato medido: el CLI
+// CONCATENA hooks y `permissions.allow` entre fuentes, no los pisa — fingir una precedencia seria mentir sobre lo que va
+// a pasar. Solo se EDITA la parte de Mage; los otros tres ficheros son del usuario y del proyecto.
 //
-// Solo se puede EDITAR la parte de Mage (`settings-common.json`), y ahora se edita AQUI MISMO (bloque
-// de abajo) en vez de mandar al usuario a otra seccion a escribir JSON. Los otros tres ficheros son
-// del usuario y del proyecto: se muestran, no se tocan.
+// Tres pestañas: Reglas, Hooks y Programas emparejados (la terminal). La conversación elegida decide de dónde se leen
+// las tres fuentes del CLI; lo de Mage sale siempre del fichero común, haya o no conversación.
+
 // La etiqueta es la CLAVE del catalogo: se traduce al pintar.
-const ORIGIN_LABEL = {
-  account: 'settings.hooks.origin.account',
-  project: 'settings.hooks.origin.project',
-  projectLocal: 'settings.hooks.origin.projectLocal',
-  mageCommon: 'settings.hooks.origin.mageCommon',
-} as const satisfies Readonly<Record<SettingsOrigin, string>>;
+const TABS = [
+  { id: 'rules', label: 'settings.permissions.tab.rules' },
+  { id: 'hooks', label: 'settings.permissions.tab.hooks' },
+  { id: 'clients', label: 'settings.permissions.tab.clients' },
+] as const;
+type PermissionsTab = (typeof TABS)[number]['id'];
+const SELECT_CLASS = 'min-w-0 rounded-[7px] border border-mg-border-ctrl bg-mg-window px-[7px] py-[5px] text-[11.5px] text-mg-body';
 
-export function HooksPermissionsSection(): React.JSX.Element {
-  const tab = useWorkbenchStore((s) => s.tabs.find((candidate) => candidate.id === s.activeTabId));
-  const loadSharedConfig = useSharedConfigStore((s) => s.load);
-  const cwd = tab?.cwd;
-  const accountDir = tab === undefined ? undefined : (tab.resolvedConfigDir ?? tab.accountId);
-  const [settings, setSettings] = useState<EffectiveSettings | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const t = useT();
-  const mageCommon = t(ORIGIN_LABEL.mageCommon);
+interface EffectiveState {
+  readonly settings: EffectiveSettings | null;
+  readonly error: string | null;
+}
 
-  // El editor de abajo trabaja sobre el fichero comun, que vive en otro store: se carga aqui para que
-  // la seccion sirva tambien sin haber pasado antes por otra que lo cargue.
+const NO_EFFECTIVE: EffectiveState = { settings: null, error: null };
+
+// Lo efectivo de UNA conversación de Claude (hoy el CLI no tiene lectura para los demás proveedores). Al cambiar de
+// conversación se vacía antes de leer, para no enseñar lo de la anterior como si fuera de la nueva.
+function useEffectiveSettings(conversation: Tab | undefined): EffectiveState {
+  const [state, setState] = useState<EffectiveState>(NO_EFFECTIVE);
+  const cwd = conversation?.cwd;
+  const accountDir = conversation === undefined ? undefined : (conversation.resolvedConfigDir ?? conversation.accountId);
+  const provider = conversation?.provider;
   useEffect(() => {
-    void loadSharedConfig();
-  }, []);
-
-  useEffect(() => {
-    setSettings(null);
-    setError(null);
-    if (cwd === undefined || accountDir === undefined || tab?.provider !== 'claude') return;
+    setState(NO_EFFECTIVE);
+    if (cwd === undefined || accountDir === undefined || provider !== 'claude') return undefined;
     let cancelled = false;
-    void window.mage
+    window.mage
       .readEffectiveSettings({ cwd, accountDir })
-      .then((result) => {
-        if (!cancelled) setSettings(result);
+      .then((settings) => {
+        if (!cancelled) setState({ settings, error: null });
       })
       .catch((err: unknown) => {
-        if (!cancelled) setError(err instanceof Error ? describeError(err) : String(err));
+        if (!cancelled) setState({ settings: null, error: describeError(err) });
       });
     return () => {
       cancelled = true;
     };
-  }, [cwd, accountDir, tab?.provider]);
-
-  return (
-    <div className="flex min-h-0 flex-1 flex-col gap-[16px] overflow-y-auto p-[14px_16px]">
-      <p className="text-[11.5px] leading-[1.5] text-mg-muted">
-        {t('settings.hooks.intro.start')} <strong>{t('settings.hooks.intro.union')}</strong>{' '}
-        {t('settings.hooks.intro.sources', {
-          account: t(ORIGIN_LABEL.account),
-          project: t(ORIGIN_LABEL.project),
-          projectLocal: t(ORIGIN_LABEL.projectLocal),
-          mageCommon,
-        })}{' '}
-        <strong>{t('settings.hooks.intro.readOnly')}</strong>
-        {t('settings.hooks.intro.editable')} <strong>{mageCommon}</strong>
-        {t('settings.hooks.intro.end')}
-      </p>
-
-      {tab !== undefined && tab.provider !== 'claude'
-        ? <p className="text-[12px] text-mg-muted">{t('settings.hooks.otherProvider', { provider: tab.provider })}</p>
-        : <EffectiveView settings={settings} error={error} hasTab={tab !== undefined} />}
-
-      <ExternalActionAskList />
-
-      <div className="flex flex-col gap-[8px] border-t border-mg-border pt-[14px]">
-        <h3 className="text-[11px] font-semibold text-mg-body">{t('settings.hooks.editableHeading', { origin: mageCommon })}</h3>
-        <p className="text-[10.5px] leading-[1.5] text-mg-muted">
-          {t('settings.hooks.storedIn.start')} <code>settings-common.json</code> {t('settings.hooks.storedIn.end')}
-        </p>
-        <CommonRulesEditor />
-      </div>
-      <HostPermissionAnswersToggle />
-      <HostClientsList />
-    </div>
-  );
+  }, [cwd, accountDir, provider]);
+  return state;
 }
 
-// Solo lectura: las reglas `ask` que Mage pasa siempre a Claude (fijas, no se editan desde aquí).
-function ExternalActionAskList(): React.JSX.Element {
+function commonListState(t: Translate, common: CommonSettingsView): RecordListState {
+  if (common.error !== null) return { error: t('settings.permissions.fileError', { error: common.error }) };
+  return common.parsed === null ? 'loading' : 'ready';
+}
+
+function ConversationPicker({ options, selectedId, onChange }: { readonly options: readonly { readonly id: string; readonly label: string }[]; readonly selectedId: string | null; readonly onChange: (id: string) => void }): React.JSX.Element | null {
   const t = useT();
+  if (options.length === 0) return null;
   return (
-    <section data-external-action-ask="true" className="flex flex-col gap-[6px] border-t border-mg-border pt-[14px]">
-      <h3 className="text-[10px] font-bold uppercase tracking-[.07em] text-mg-ter">{t('settings.hooks.externalAsk.heading')}</h3>
-      <ul className="flex flex-col gap-[3px]">
-        {EXTERNAL_ACTION_ASK_RULES.map((rule) => (
-          <li key={rule} className="rounded-[6px] p-[4px_7px] font-mono text-[10.5px] text-mg-sec2">{rule}</li>
+    <label className="flex items-center gap-[8px] text-[11.5px] text-mg-ter">
+      {t('settings.permissions.conversation.label')}
+      <select data-permissions-conversation="true" aria-label={t('settings.permissions.conversation.aria')} value={selectedId ?? ''} onChange={(e) => onChange(e.target.value)} className={SELECT_CLASS}>
+        {options.map((option) => (
+          <option key={option.id} value={option.id}>{option.label}</option>
         ))}
-      </ul>
-      <p className="text-[10.5px] leading-[1.5] text-mg-muted">{t('settings.hooks.externalAsk.note')}</p>
-    </section>
+      </select>
+    </label>
   );
 }
 
-// D3 (13-11): `mage chat` solo contesta permisos si el usuario lo enciende aquí.
-function HostPermissionAnswersToggle(): React.JSX.Element {
+// Lo que no se pudo leer de la conversación elegida: ninguna abierta, otro proveedor o un fallo del CLI.
+function EffectiveNotes({ conversation, effective }: { readonly conversation: Tab | undefined; readonly effective: EffectiveState }): React.JSX.Element | null {
   const t = useT();
-  const checked = useWorkbenchStore((s) => s.settings.hostPermissionAnswers);
-  const setHostPermissionAnswers = useWorkbenchStore((s) => s.setHostPermissionAnswers);
-  return (
-    <div className="flex flex-col gap-[8px] border-t border-mg-border pt-[14px]">
-      <label className="flex items-start gap-[8px] text-[11.5px] text-mg-body">
-        <input type="checkbox" className="mt-[3px]" data-host-permission-answers="true" checked={checked} onChange={(e) => setHostPermissionAnswers(e.target.checked)} />
-        <span>
-          <span className="font-semibold">{t('settings.hooks.hostAnswers.label')}</span>
-          <span className="block text-[10.5px] leading-[1.45] text-mg-ter">{t('settings.hooks.hostAnswers.hint')}</span>
-        </span>
-      </label>
-    </div>
-  );
+  if (conversation === undefined) return <Note kind="info">{t('settings.hooks.noTab')}</Note>;
+  if (conversation.provider !== 'claude') return <Note kind="info">{t('settings.hooks.otherProvider', { provider: conversation.provider })}</Note>;
+  if (effective.error !== null) return <Note kind="err">{effective.error}</Note>;
+  if (effective.settings === null) return <p role="status" className="text-[11px] text-mg-ter">{t('settings.permissions.effectiveLoading')}</p>;
+  return null;
 }
 
-// Vista de solo lectura de la union. Sin pestaña activa no hay `cwd` ni cuenta que leer, pero el
-// editor de abajo sigue siendo util: por eso esto es un bloque y no un early return de la seccion.
-function EffectiveView({
-  settings,
-  error,
-  hasTab,
-}: {
-  readonly settings: EffectiveSettings | null;
-  readonly error: string | null;
-  readonly hasTab: boolean;
-}): React.JSX.Element {
-  const t = useT();
-  if (!hasTab) {
-    return <p className="text-[12px] text-mg-muted">{t('settings.hooks.noTab')}</p>;
-  }
-  if (error !== null) {
-    return (
-      <div role="alert" className="text-[12px] text-mg-danger">
-        {error}
-      </div>
-    );
-  }
-  if (settings === null) return <p className="text-[12px] text-mg-muted">{t('settings.hooks.loading')}</p>;
-
-  return (
-    <div className="flex flex-col gap-[16px]">
-      <section className="flex flex-col gap-[6px]">
-        <h3 className="text-[10px] font-bold uppercase tracking-[.07em] text-mg-ter">{t('settings.hooks.hooksHeading', { count: settings.hooks.length })}</h3>
-        {settings.hooks.length === 0 ? (
-          <p className="text-[11.5px] text-mg-muted">{t('settings.hooks.noHooks')}</p>
-        ) : (
-          <ul className="flex flex-col gap-[3px]">
-            {settings.hooks.map((hook, index) => (
-              <HookRow key={`${hook.event}-${index}`} hook={hook} />
-            ))}
-          </ul>
-        )}
-      </section>
-
-      <section className="flex flex-col gap-[6px]">
-        <h3 className="text-[10px] font-bold uppercase tracking-[.07em] text-mg-ter">
-          {t('settings.hooks.rulesHeading', { count: settings.rules.length })}
-        </h3>
-        {settings.rules.length === 0 ? (
-          <p className="text-[11.5px] text-mg-muted">{t('settings.hooks.noRules')}</p>
-        ) : (
-          <ul className="flex flex-col gap-[3px]">
-            {settings.rules.map((rule, index) => (
-              <RuleRow key={`${rule.pattern}-${index}`} rule={rule} />
-            ))}
-          </ul>
-        )}
-      </section>
-    </div>
-  );
-}
-
-function HookRow({ hook }: { readonly hook: HookEntry }): React.JSX.Element {
-  return (
-    <li className="flex items-baseline gap-[8px] rounded-[6px] p-[4px_7px] text-[11px] hover:bg-mg-hover">
-      <span className="flex-none font-bold text-mg-body">{hook.event}</span>
-      {hook.matcher !== null && <span className="flex-none font-mono text-[10px] text-mg-ter">{hook.matcher}</span>}
-      <span className="min-w-0 flex-1 truncate font-mono text-[10.5px] text-mg-sec2" title={hook.command}>
-        {hook.command}
-      </span>
-      <OriginTag origin={hook.origin} />
-    </li>
-  );
-}
-
-function RuleRow({ rule }: { readonly rule: PermissionRule }): React.JSX.Element {
-  return (
-    <li className="flex items-baseline gap-[8px] rounded-[6px] p-[4px_7px] text-[11px] hover:bg-mg-hover">
-      <span className={`flex-none font-bold ${rule.effect === 'deny' ? 'text-mg-danger' : 'text-mg-body'}`}>
-        {rule.effect === 'deny' ? 'deny' : 'allow'}
-      </span>
-      <span className="min-w-0 flex-1 truncate font-mono text-[10.5px] text-mg-sec2">{rule.pattern}</span>
-      <OriginTag origin={rule.origin} />
-    </li>
-  );
-}
-
-// Chip de origen. SIN fondo propio a proposito: `--color-mg-sel` lo mapea un tema importado desde
-// `list.activeSelectionBackground` (a menudo un color saturado) mientras el texto salia de
-// `--color-mg-ter` (`descriptionForeground`), y con algunos temas el par quedaba ilegible —el chip se
-// veia, el texto no—. Un contorno sobre el fondo del panel no puede tapar su propio texto: el borde
-// es un token de BORDE y el texto usa el mismo color de cuerpo que el resto de la fila, que todo tema
-// resuelve contra ese mismo fondo.
-function OriginTag({ origin }: { readonly origin: SettingsOrigin }): React.JSX.Element {
-  const editable = origin === 'mageCommon';
+function GroupToggle({ grouped, onChange }: { readonly grouped: boolean; readonly onChange: (on: boolean) => void }): React.JSX.Element {
   const t = useT();
   return (
-    <span
-      title={editable ? t('settings.hooks.editableTip') : t('settings.hooks.readOnlyTip')}
-      className={`flex-none rounded-[4px] border px-[5px] py-[1px] text-[9px] ${
-        editable ? 'border-mg-border-pop text-mg-body2' : 'border-mg-border-ctrl text-mg-sec'
-      }`}
-    >
-      {t(ORIGIN_LABEL[origin])}
+    <span className="flex items-center gap-[6px] text-[11.5px] text-mg-ter">
+      <SwitchField checked={grouped} onChange={onChange} ariaLabel={t('settings.permissions.rules.group')} data={{ 'data-permissions-group': 'true' }} />
+      {t('settings.permissions.rules.group')}
     </span>
+  );
+}
+
+const ARROW_STEPS: Readonly<Record<string, number>> = { ArrowRight: 1, ArrowLeft: -1 };
+
+// Flechas izquierda/derecha entre pestañas (tablist con roving tabindex). Se para el evento: el tablist de Ajustes, que
+// envuelve a este, también escucha flechas.
+function moveTab(e: React.KeyboardEvent<HTMLDivElement>, current: PermissionsTab, setTab: (id: PermissionsTab) => void): void {
+  const step = ARROW_STEPS[e.key];
+  if (step === undefined) return;
+  e.preventDefault();
+  e.stopPropagation();
+  const index = (TABS.findIndex((item) => item.id === current) + step + TABS.length) % TABS.length;
+  const next = TABS[index]?.id ?? current;
+  setTab(next);
+  e.currentTarget.querySelector<HTMLElement>(`[data-permissions-tab="${next}"]`)?.focus();
+}
+
+function PermissionTabs({ tab, onTab, counts }: { readonly tab: PermissionsTab; readonly onTab: (tab: PermissionsTab) => void; readonly counts: Readonly<Record<PermissionsTab, number | null>> }): React.JSX.Element {
+  const t = useT();
+  return (
+    <div role="tablist" aria-label={t('settings.permissions.tabsAria')} onKeyDown={(e) => moveTab(e, tab, onTab)} className="flex gap-[4px] border-b border-mg-border-subtle">
+      {TABS.map((item) => (
+        <button
+          key={item.id}
+          type="button"
+          role="tab"
+          aria-selected={tab === item.id}
+          tabIndex={tab === item.id ? 0 : -1}
+          data-permissions-tab={item.id}
+          onClick={() => onTab(item.id)}
+          className={`-mb-px border-b-2 px-[10px] py-[5px] text-[11.5px] ${tab === item.id ? 'border-mg-focus font-semibold text-mg-body' : 'border-transparent text-mg-sec hover:text-mg-body'}`}
+        >
+          {t(item.label)} {counts[item.id] !== null && <span className="font-mono text-[10.5px] text-mg-muted">{counts[item.id]}</span>}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export function HooksPermissionsSection(): React.JSX.Element {
+  const t = useT();
+  const tabs = useWorkbenchStore((s) => s.tabs);
+  const activeTabId = useWorkbenchStore((s) => s.activeTabId);
+  const [tab, setTab] = useState<PermissionsTab>('rules');
+  const [chosenId, setChosenId] = useState<string | null>(null);
+  const [grouped, setGrouped] = useState(true);
+  const choices = conversationChoices(tabs, activeTabId, chosenId);
+  const conversation = tabs.find((candidate) => candidate.id === choices.selectedId);
+  const effective = useEffectiveSettings(conversation);
+  const common = useCommonSettings();
+  const clients = useHostClients();
+  const ruleRecords = useMemo(
+    () => buildRuleRecords({ effective: effective.settings?.rules ?? [], common: common.parsed?.permissions ?? [], fixed: EXTERNAL_ACTION_ASK_RULES }),
+    [effective.settings, common.parsed],
+  );
+  const hookRecords = useMemo(() => buildHookRecords({ effective: effective.settings?.hooks ?? [], common: common.parsed?.hooks ?? [] }), [effective.settings, common.parsed]);
+  const state = commonListState(t, common);
+  const counts = { rules: ruleRecords.length, hooks: hookRecords.length, clients: clients.loaded ? clients.clients.length : null };
+  const rulesSpec = ruleListSpec({ t, items: ruleItems(ruleRecords, grouped), state, head: <GroupToggle grouped={grouped} onChange={setGrouped} />, onRetry: common.reload });
+  const hooksSpec = hookListSpec({ t, hooks: hookRecords, state, onRetry: common.reload });
+  return (
+    <SettingsPage wide>
+      <div data-permissions-page="true" className="flex flex-col gap-[10px]">
+        {tab !== 'clients' && <ConversationPicker options={choices.options} selectedId={choices.selectedId} onChange={setChosenId} />}
+        <PermissionTabs tab={tab} onTab={setTab} counts={counts} />
+        <div role="tabpanel" className="flex flex-col gap-[10px]">
+          {tab !== 'clients' && <EffectiveNotes conversation={conversation} effective={effective} />}
+          {tab === 'rules' && <RecordList spec={rulesSpec} />}
+          {tab === 'hooks' && <RecordList spec={hooksSpec} />}
+          {tab === 'clients' && <HostClientsTab data={clients} />}
+        </div>
+      </div>
+    </SettingsPage>
   );
 }

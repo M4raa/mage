@@ -6954,21 +6954,26 @@ const CHECKS = [
       await page.keyboard.press('Control+Comma');
       await page.locator(MODAL).first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
       await openSection(page, uiRegExp('settings.sections.hooksPermissions.nav'));
-      await page.getByRole('heading', { name: /^Hooks \(/ }).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-      const measured = await page.evaluate(({ reglas }) => {
+      // Las reglas fijas de Mage salen siempre: esperarlas es esperar a que la lista esté montada.
+      await page.locator('[data-rule-source="mageFixed"]').first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+      const measured = await page.evaluate(() => {
         const dialog = document.querySelector('[role="dialog"][aria-modal="true"]');
-        const text = dialog?.textContent ?? '';
         return {
           errores: dialog?.querySelectorAll('[role="alert"]').length ?? 0,
-          conHooks: text.includes('Hooks ('),
-          conReglas: text.includes(reglas),
-          // El estado vacio es un MENSAJE, no una lista de cero filas sin explicar.
-          conMensaje: text.includes(window.__mageDev.t('settings.hooks.noHooks')) || text.includes(window.__mageDev.t('settings.hooks.noRules')) || text.includes(window.__mageDev.t('settings.hooks.intro.union')),
+          pestañas: [...(dialog?.querySelectorAll('[data-permissions-tab]') ?? [])].map((node) => node.getAttribute('data-permissions-tab')),
+          conversaciones: dialog?.querySelectorAll('[data-permissions-conversation] option').length ?? 0,
+          listaReglas: dialog?.querySelectorAll('[data-record-list="permission-rules"]').length ?? 0,
         };
-      }, { reglas: uiPrefix('settings.hooks.rulesHeading') });
-      // D3 (13-11): «Contestar permisos desde la terminal» sale APAGADA y cambia el ajuste.
+      });
+      // Hooks: o hay filas o hay un estado vacío con su frase, nunca una lista de cero filas sin explicar.
+      await page.locator('[data-permissions-tab="hooks"]').click();
+      await page.locator('[data-record-list="permission-hooks"]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+      await page.locator('[data-hook-row], [data-record-empty]').first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+      measured.hooksFilasOVacio = await page.locator('[data-hook-row], [data-record-empty]').count();
+      // D3 (13-11): «Contestar permisos desde la terminal» sale APAGADO y cambia el ajuste.
+      await page.locator('[data-permissions-tab="clients"]').click();
       const casilla = page.locator('[data-host-permission-answers="true"]');
-      await casilla.scrollIntoViewIfNeeded();
+      await casilla.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
       measured.casillas = await casilla.count();
       measured.terminalAntes = await casilla.isChecked();
       await casilla.click();
@@ -6976,31 +6981,69 @@ const CHECKS = [
       await casilla.click();
       measured.ajusteAlFinal = await page.evaluate(() => window.__mageDev.store.getState().settings.hostPermissionAnswers);
       await closeDialog(page);
-      const ok = measured.errores === 0 && measured.conHooks && measured.conReglas && measured.conMensaje
+      const ok = measured.errores === 0 && measured.pestañas.join() === 'rules,hooks,clients' && measured.conversaciones >= 1 && measured.listaReglas === 1
+        && measured.hooksFilasOVacio >= 1
         && measured.casillas === 1 && measured.terminalAntes === false && measured.ajusteTrasPulsar === true && measured.ajusteAlFinal === false;
       return { ok, detail: `seccion=${JSON.stringify(measured)}` };
     },
   },
   {
-    // Bloque de solo lectura con las reglas `ask` que Mage pasa siempre a Claude. Abre y cierra su diálogo.
+    // Las reglas `ask` que Mage pasa siempre a Claude son filas del grupo «Preguntar siempre», con la fuente «Mage (fija)»
+    // y su candado en el detalle. Abre y cierra su diálogo.
     name: 'Permisos: Ajustes enseña las acciones que siempre preguntan',
     state: { tabs: 1 },
     async run(page) {
       await page.keyboard.press('Control+Comma');
       await page.locator(MODAL).first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
       await openSection(page, uiRegExp('settings.sections.hooksPermissions.nav'));
-      const block = page.locator('[data-external-action-ask="true"]');
-      await block.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-      await block.scrollIntoViewIfNeeded();
-      const measured = await block.evaluate((node, heading) => ({
-        filas: [...node.querySelectorAll('li')].map((li) => li.textContent),
-        cabecera: node.querySelector('h3')?.textContent === heading,
-      }), ui('settings.hooks.externalAsk.heading'));
-      measured.bloques = await block.count();
+      const grupo = page.locator(`[data-record-list="permission-rules"] [data-record-group="${cssAttr(ui('settings.permissions.effect.ask'))}"]`);
+      await grupo.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+      const fijas = grupo.locator('[data-rule-source="mageFixed"]');
+      const measured = {
+        filas: await fijas.evaluateAll((nodes) => nodes.map((node) => ({ patron: node.getAttribute('data-rule-pattern'), texto: node.textContent ?? '' }))),
+        grupos: await grupo.count(),
+      };
+      // El detalle de una fija trae el candado y no ofrece Guardar ni Quitar.
+      await fijas.first().getByRole('button').first().click();
+      const detalle = page.locator('[data-record-list="permission-rules"] form');
+      measured.candado = (await detalle.textContent())?.includes(ui('settings.permissions.lock.fixed')) === true;
+      measured.sinEdicion = (await detalle.getByRole('button', { name: ui('settings.records.save'), exact: true }).count()) === 0
+        && (await detalle.getByRole('button', { name: ui('settings.permissions.rules.remove'), exact: true }).count()) === 0;
       await closeDialog(page);
-      const ok = measured.bloques === 1 && measured.cabecera
-        && measured.filas.includes('Bash(git push:*)') && measured.filas.includes('Artifact');
-      return { ok, detail: `bloque=${JSON.stringify(measured)}` };
+      const fuente = ui('settings.permissions.source.mageFixed');
+      const ok = measured.grupos === 1 && measured.filas.length >= 4 && measured.filas.every((fila) => fila.texto.includes(fuente))
+        && measured.filas.some((fila) => fila.patron === 'Bash(git push:*)') && measured.filas.some((fila) => fila.patron === 'Artifact')
+        && measured.candado && measured.sinEdicion;
+      return { ok, detail: `fijas=${JSON.stringify(measured)}` };
+    },
+  },
+  {
+    // Una regla común se añade con Guardar, Cancelar no escribe y se quita tras confirmar; las casi iguales se pliegan en
+    // una familia «×N» y «Agrupar parecidas» las suelta. Trabaja sobre el settings-common.json del perfil de prueba: lo
+    // siembra con tres hermanas y lo deja como lo encontró.
+    name: 'Ajustes › Permisos: una regla común se añade con Guardar, Cancelar no escribe y se quita tras confirmar',
+    state: { settingsSection: ui('settings.sections.hooksPermissions.nav') },
+    async run(page, { userDataDir, runDir }) {
+      const fichero = path.join(userDataDir, 'shared-config', 'settings-common.json');
+      return withSeededSettingsCommon(fichero, SEEDED_COMMON_RULES, async () => {
+        // La sección lee el fichero al montarse: se sale y se vuelve para que lea el sembrado.
+        await openSection(page, uiRegExp('settings.sections.conversations.nav'));
+        await openSection(page, uiRegExp('settings.sections.hooksPermissions.nav'));
+        const lista = page.locator('[data-record-list="permission-rules"]');
+        // Las `ask` fijas de Mage también forman una familia («gh pr ×4»): se mide solo la del fichero común.
+        const familia = lista.locator('[data-rule-row="family"][data-rule-source="mageCommon"]');
+        await familia.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const medido = { familias: await familia.count(), miembros: await openFamilyMembers(lista, familia) };
+        await page.screenshot({ path: path.join(runDir, 'permisos-reglas.png') });
+        await page.locator('[data-permissions-group="true"]').click();
+        medido.sueltas = await lista.locator('[data-rule-row="rule"][data-rule-source="mageCommon"]').count();
+        await page.locator('[data-permissions-group="true"]').click();
+        Object.assign(medido, await addRuleCancelThenSave(page, lista, fichero));
+        Object.assign(medido, await removeRuleWithConfirm(page, lista, fichero));
+        const ok = medido.familias === 1 && medido.miembros === 3 && medido.sueltas === 3
+          && medido.canceladaSinEscribir && medido.guardadaEnDisco && medido.aparece && medido.quitadaTrasConfirmar && medido.hermanasIntactas;
+        return { ok, detail: `permisos=${JSON.stringify(medido)}` };
+      });
     },
   },
   // --- Fase E (2.7 y 2.12.1). NINGUNA pulsa `Enter`, y hay una que deliberadamente NO existe: medir
@@ -17773,16 +17816,84 @@ async function measurePairDialog(page, rpc, runDir) {
   return { medido, clientId, clientToken };
 }
 
-// «Revocar» en Configuración › Hooks y permisos. Abre y cierra su diálogo. Devuelve cuántas conexiones se cortaron.
+// Reglas de la comprobación de Permisos: tres hermanas sembradas (forman una familia «×3») y la que se añade y se quita.
+const VG_RULE_FAMILY = 'vg-fam';
+const SEEDED_COMMON_RULES = { permissions: { allow: ['list', 'info', 'read'].map((command) => `Bash(${VG_RULE_FAMILY} ${command})`) } };
+const VG_NEW_RULE_ARG = 'vg-regla:*';
+const VG_NEW_RULE = `Bash(${VG_NEW_RULE_ARG})`;
+
+// Deja `settings-common.json` con `seed` mientras corre `run` y lo repone después (o lo borra si no existía), también si
+// `run` falla: es el fichero compartido del perfil de prueba y las demás comprobaciones lo esperan como estaba.
+async function withSeededSettingsCommon(file, seed, run) {
+  const previous = readIfExists(file);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, `${JSON.stringify(seed, null, 2)}\n`);
+  try {
+    return await run();
+  } finally {
+    if (previous === null) fs.rmSync(file, { force: true });
+    else fs.writeFileSync(file, previous);
+  }
+}
+
+// Abre la familia de reglas y cuenta las que lista su detalle.
+async function openFamilyMembers(lista, familia) {
+  await familia.getByRole('button').first().click();
+  const miembros = lista.locator('[data-rule-family-members] li');
+  await miembros.first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+  return miembros.count();
+}
+
+function openNewRuleForm(lista) {
+  return lista.getByRole('button', { name: `+ ${ui('settings.permissions.rules.add')}`, exact: true }).click();
+}
+
+// Alta de una regla común: Cancelar no toca el fichero y Guardar deja la regla en disco y en la lista.
+async function addRuleCancelThenSave(page, lista, fichero) {
+  const antes = readIfExists(fichero);
+  const campo = () => lista.getByRole('textbox', { name: ui('settings.permissions.field.patternAria'), exact: true });
+  await openNewRuleForm(lista);
+  await campo().fill(VG_NEW_RULE_ARG);
+  await lista.locator('form').getByRole('button', { name: ui('settings.records.cancel'), exact: true }).click();
+  const canceladaSinEscribir = readIfExists(fichero) === antes && (await campo().count()) === 0;
+  await openNewRuleForm(lista);
+  await campo().fill(VG_NEW_RULE_ARG);
+  await lista.locator('form').getByRole('button', { name: ui('settings.permissions.rules.create'), exact: true }).click();
+  const texto = await waitForFile(fichero, (contenido) => (JSON.parse(contenido).permissions?.allow ?? []).includes(VG_NEW_RULE));
+  const fila = lista.locator(`[data-rule-row="rule"][data-rule-pattern="${cssAttr(VG_NEW_RULE)}"]`);
+  await fila.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+  return { canceladaSinEscribir, guardadaEnDisco: texto !== null && JSON.parse(texto).permissions.allow.includes(VG_NEW_RULE), aparece: (await fila.count()) === 1 };
+}
+
+// Quitar la regla añadida: el botón abre la confirmación en la línea y solo confirmarla reescribe el fichero. Las tres
+// hermanas sembradas siguen en disco.
+async function removeRuleWithConfirm(page, lista, fichero) {
+  const formulario = lista.locator('form');
+  await formulario.getByRole('button', { name: ui('settings.permissions.rules.remove'), exact: true }).click();
+  const aviso = formulario.getByRole('alert');
+  await aviso.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+  await aviso.getByRole('button', { name: ui('settings.permissions.rules.remove'), exact: true }).click();
+  const texto = await waitForFile(fichero, (contenido) => !(JSON.parse(contenido).permissions?.allow ?? []).includes(VG_NEW_RULE));
+  const allow = texto === null ? [] : (JSON.parse(texto).permissions?.allow ?? []);
+  return { quitadaTrasConfirmar: texto !== null && !allow.includes(VG_NEW_RULE), hermanasIntactas: allow.length === SEEDED_COMMON_RULES.permissions.allow.length };
+}
+
+// «Revocar» en Ajustes › Permisos y hooks › Programas emparejados: el botón abre la confirmación en la línea y solo
+// confirmarla revoca. Abre y cierra su diálogo. Devuelve cuántas conexiones se cortaron.
 async function revokeInSettings(page, clientId, sockets) {
   const closed = sockets.map((socket) => new Promise((resolve) => socket.once('close', resolve)));
   await page.keyboard.press('Control+Comma');
   await page.locator(MODAL).first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
   await openSection(page, uiRegExp('settings.sections.hooksPermissions.nav'));
+  await page.locator('[data-permissions-tab="clients"]').click();
   const row = page.locator(`[data-host-client="${clientId}"]`);
   await row.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-  await row.scrollIntoViewIfNeeded();
-  await page.locator(`[data-host-client-revoke="${clientId}"]`).click();
+  await row.getByRole('button').first().click();
+  const formulario = page.locator('[data-record-list="host-clients"] form');
+  await formulario.getByRole('button', { name: ui('settings.hooks.hostClients.revoke'), exact: true }).click();
+  const aviso = formulario.getByRole('alert');
+  await aviso.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+  await aviso.getByRole('button', { name: ui('settings.hooks.hostClients.revoke'), exact: true }).click();
   await row.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
   const cortadas = await Promise.race([
     Promise.all(closed).then(() => sockets.length),
