@@ -320,13 +320,11 @@ const CHECKS = [
   },
   {
     // Ronda 3, item 9: la barra de titulo NATIVA no se puede tematizar. Se mide que la app pinta la
-    // suya (arrastrable, con el boton "Editar" que despliega el Menu nativo) y que hereda los tokens
-    // del tema en vez de un color fijo del SO.
+    // suya (arrastrable, sin barra de menus) y que hereda los tokens del tema en vez de un color fijo
+    // del SO.
     name: 'Cabecera propia: existe, es arrastrable y hereda el tema',
     async run(page, { runDir }) {
-      // Ancla: el icono de la app. El boton "Preferencias" que se usaba antes ya no existe — su accion
-      // vive en el menu de tres puntos (donde el catalogo la generaba desde el principio) y en el propio
-      // icono, que desde 2026-09-07 es quien abre los ajustes.
+      // Ancla: el icono de la app, que es quien abre los ajustes.
       const header = page.getByRole('button', { name: uiRegExp('settings.dialog.title') });
       await header.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
       const measured = await page.evaluate(() => {
@@ -339,15 +337,11 @@ const CHECKS = [
           appRegion: styles.getPropertyValue('-webkit-app-region').trim(),
           background: styles.backgroundColor,
           rail: getComputedStyle(document.documentElement).getPropertyValue('--color-mg-rail').trim(),
-          // Ya NO hay etiquetas de menu en la cabecera: viven detras del boton de tres puntos (peticion
-          // del usuario). Lo que se exige ahora es que ese boton este, y que su nombre accesible siga
-          // siendo el del menu — era el unico que tenia la cabecera.
-          menuPlegado: document.querySelectorAll('[data-app-menu-toggle="true"]').length,
-          nombreDelMenu: document.querySelector('[data-app-menu-toggle="true"]')?.getAttribute('aria-label') ?? null,
+          // La cabecera ya no tiene barra de menus ni botón de tres puntos: se mide que no hay ninguno.
+          menuDeTresPuntos: document.querySelectorAll('[data-app-menu-toggle], [role="menubar"]').length,
           development: window.mage.isDevelopment,
           marcaDevVisible: [...bar.querySelectorAll('span')].some((node) =>
             node.textContent === 'Mage (dev)' && node.getBoundingClientRect().width > 0),
-          regionMenu: getComputedStyle(document.querySelector('[data-app-menu-toggle="true"]')).getPropertyValue('-webkit-app-region').trim(),
         };
       });
       const ok =
@@ -355,9 +349,8 @@ const CHECKS = [
         measured.top === 0 &&
         measured.height === 32 &&
         measured.appRegion === 'drag' &&
-        measured.menuPlegado === 1 &&
-        measured.development === true && measured.marcaDevVisible && measured.regionMenu === 'no-drag' &&
-        measured.nombreDelMenu === ui('menu.appMenu.label') &&
+        measured.menuDeTresPuntos === 0 &&
+        measured.development === true && measured.marcaDevVisible &&
         measured.background !== 'rgba(0, 0, 0, 0)';
       await page.locator('[data-titlebar]').screenshot({ path: path.join(runDir, 'barra-titulo-dev.png') });
       return { ok, detail: `cabecera=${JSON.stringify(measured)}` };
@@ -501,99 +494,6 @@ const CHECKS = [
         measured.etiquetaIdea === ui('app.titleBar.ideaLabel') &&
         /GitHub/i.test(measured.tipIdea);
       return { ok, detail: `idea=${JSON.stringify(measured)}` };
-    },
-  },
-  {
-    // 2.9.b: el menu de aplicacion propio SUSTITUYE al `Menu` nativo. La medida que demuestra la
-    // sustitucion es que el desplegable esta EN EL DOM del renderer (el nativo no lo estaba), y que sus
-    // atajos vienen del catalogo de acciones — por eso se busca `Ctrl+N`, que nadie escribio a mano.
-    name: '2.9.b: la cabecera lista el menu de app con acciones del actionCatalog',
-    async run(page) {
-      // La barra vive detras del boton de tres puntos: hay que desplegarla. El clic se dispara desde
-      // dentro de la pagina porque la cabecera es region de ARRASTRE de ventana y Electron se come los
-      // eventos sinteticos de raton que caen sobre ella.
-      await page.evaluate(() => document.querySelector('[data-app-menu-toggle="true"]')?.dispatchEvent(new MouseEvent('click', { bubbles: true })));
-      const menubar = page.locator(`[role="menubar"][aria-label="${cssAttr(ui('menu.appMenu.label'))}"]`);
-      await menubar.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-      const menus = await menubar.locator('[role="menuitem"]').allInnerTexts();
-      await page.evaluate(() =>
-        document.querySelector('[role="menubar"] > [role="menuitem"]')?.dispatchEvent(new MouseEvent('click', { bubbles: true })),
-      );
-      await page.waitForTimeout(CONFIG.settleMs);
-      const measured = await page.evaluate(() => {
-        const menu = document.querySelector('[role="menu"]');
-        const items = [...(menu?.querySelectorAll('[role="menuitem"]') ?? [])];
-        return {
-          desplegables: document.querySelectorAll('[role="menu"]').length,
-          items: items.length,
-          etiquetas: items.map((i) => i.textContent?.trim() ?? ''),
-          conAtajoCtrlN: items.some((i) => (i.textContent ?? '').includes('Ctrl+N')),
-        };
-      });
-      await page.keyboard.press('Escape');
-      await page.waitForTimeout(CONFIG.settleMs);
-      const cerrado = await page.locator('[role="menu"]').count();
-      const ok =
-        menus.length >= 3 &&
-        measured.desplegables === 1 &&
-        measured.items >= 3 &&
-        measured.conAtajoCtrlN &&
-        cerrado === 0;
-      return { ok, detail: `menus=${JSON.stringify(menus)} desplegado=${JSON.stringify(measured)} tras Escape=${cerrado}` };
-    },
-  },
-  {
-    // El patron de teclado que este repo ya ha roto TRES veces. Se mide foco Y `aria-expanded`, no solo
-    // que algo cambie.
-    name: '2.9.b: el menu de app se navega con el teclado',
-    async run(page) {
-      // La barra ya NO esta desplegada de entrada: ahora vive detras del boton de tres puntos, asi que
-      // hay que abrirla antes de navegarla. El contrato de teclado de dentro no cambia.
-      // Se dispara desde dentro de la pagina: la cabecera es region de arrastre y Electron se come los
-      // clics sinteticos que caen sobre ella (ver la comprobacion del menu plegado).
-      await page.evaluate(() => document.querySelector('[data-app-menu-toggle="true"]')?.dispatchEvent(new MouseEvent('click', { bubbles: true })));
-      await page.waitForTimeout(CONFIG.settleMs);
-      const menubar = page.locator(`[role="menubar"][aria-label="${cssAttr(ui('menu.appMenu.label'))}"]`);
-      const first = menubar.locator('[role="menuitem"]').first();
-      await first.focus();
-      await page.keyboard.press('ArrowRight');
-      await page.waitForTimeout(CONFIG.settleMs);
-      const trasDerecha = await focusedMenuLabel(page);
-      await page.keyboard.press('ArrowLeft');
-      await page.waitForTimeout(CONFIG.settleMs);
-      const vuelta = await focusedMenuLabel(page);
-
-      // Igual que arriba: dispatch en vez de clic real, por la region de arrastre de la cabecera.
-      await page.evaluate(() =>
-        document.querySelector('[role="menubar"] > [role="menuitem"]')?.dispatchEvent(new MouseEvent('click', { bubbles: true })),
-      ); // abre el primer desplegable
-      await page.waitForTimeout(CONFIG.settleMs);
-      const abierto = await menubar.locator('[role="menuitem"]').first().getAttribute('aria-expanded');
-      await page.keyboard.press('ArrowDown');
-      await page.waitForTimeout(CONFIG.settleMs);
-      const enElSegundoItem = await page.evaluate(() => {
-        const menu = document.querySelector('[role="menu"]');
-        const items = [...(menu?.querySelectorAll('[role="menuitem"]') ?? [])];
-        return items.findIndex((item) => item === document.activeElement);
-      });
-      await page.keyboard.press('Escape');
-      await page.waitForTimeout(CONFIG.settleMs);
-      const focoTrasEscape = await focusedMenuLabel(page);
-      // Se deja la cabecera como estaba: el primer Escape cerro el desplegable, el segundo pliega la
-      // barra en los tres puntos. Sin esto, la comprobacion deja residuo para las siguientes — que es
-      // justo el fallo que ya costo una tarde con el estado del store.
-      await page.keyboard.press('Escape');
-      await page.waitForTimeout(CONFIG.settleMs);
-      const ok =
-        trasDerecha.length > 0 &&
-        trasDerecha !== vuelta &&
-        abierto === 'true' &&
-        enElSegundoItem === 1 &&
-        focoTrasEscape.length > 0;
-      return {
-        ok,
-        detail: `ArrowRight=${JSON.stringify(trasDerecha)} ArrowLeft=${JSON.stringify(vuelta)} aria-expanded=${abierto} item enfocado tras ArrowDown=${enElSegundoItem} foco tras Escape=${JSON.stringify(focoTrasEscape)}`,
-      };
     },
   },
   {
@@ -10468,100 +10368,6 @@ const CHECKS = [
     },
   },
   {
-    // Menu de aplicacion plegado en tres puntos (peticion del usuario, estilo IntelliJ). Se comprueba el
-    // ciclo COMPLETO y las cuatro cosas que fallaron en el primer intento:
-    //   1. el boton no puede ser diminuto (tiene que medir como el resto de la cabecera),
-    //   2. al desplegar, el menu SUSTITUYE al contenido de la barra en vez de empujarlo,
-    //   3. NO se abre ningun submenu solo al desplegar,
-    //   4. el hover CONMUTA de un menu a otro (antes un backdrop a pantalla completa se comia el raton).
-    //
-    // Los clics van por `dispatchEvent`: la cabecera es region de ARRASTRE de ventana y Electron se come
-    // los eventos de raton sinteticos que caen sobre ella. El hover si funciona, porque no es un clic.
-    name: 'Cabecera: el menu se pliega en tres puntos, reemplaza la barra y el hover conmuta',
-    async run(page) {
-      const contar = (sel) => page.evaluate((s) => document.querySelectorAll(s).length, sel);
-      const abierto = () => page.evaluate(() => document.querySelector('[role="menu"]')?.getAttribute('aria-label') ?? null);
-      const pulsarPuntos = () =>
-        page.evaluate(() => document.querySelector('[data-app-menu-toggle="true"]')?.dispatchEvent(new MouseEvent('click', { bubbles: true })));
-
-      const medido = {
-        puntosAlInicio: await contar('[data-app-menu-toggle="true"]'),
-        altoDeLosPuntos: await page.evaluate(
-          () => Math.round(document.querySelector('[data-app-menu-toggle="true"]')?.getBoundingClientRect().height ?? 0),
-        ),
-        cuentasAlInicio: await contar(`[role="group"][aria-label="${cssAttr(ui('accounts.switcher.groupAria'))}"]`),
-      };
-
-      await pulsarPuntos();
-      await page.waitForTimeout(CONFIG.settleMs);
-      medido.etiquetas = await page.evaluate(() =>
-        [...document.querySelectorAll('[role="menubar"] > [role="menuitem"]')].map((n) => (n.textContent ?? '').trim()),
-      );
-      // Reemplaza, no empuja: con el menu desplegado no queda el selector de cuentas. El icono de la app
-      // SI se queda (es el ancla de la barra y su acceso a los ajustes), asi que se comprueba justo eso:
-      // que sigue habiendo exactamente uno.
-      medido.cuentasConMenu = await contar(`[role="group"][aria-label="${cssAttr(ui('accounts.switcher.groupAria'))}"]`);
-      // ANCLADO al icono de la app, no a cualquier boton cuyo nombre EMPIECE por 'Mage': hay etiquetas
-      // de la UI que tambien empiezan asi ('Mage (común)', el origen de una regla de permisos). Y si
-      // vuelve a contar de mas, que el informe diga CUALES: un numero suelto no se puede diagnosticar
-      // sin volver a ejecutar los diez minutos de harness.
-      medido.iconoAppConMenu = await contar(`button[aria-label="${cssAttr(ui('app.titleBar.settingsLabel'))}"]`);
-      medido.botonesQueEmpiezanPorMage = await page.evaluate(() =>
-        [...document.querySelectorAll('button[aria-label^="Mage"]')].map((n) => n.getAttribute('aria-label')),
-      );
-      medido.submenusTrasDesplegar = await contar('[role="menu"]');
-
-      // HOVER sobre la primera y despues sobre la SEGUNDA: lo que se mide es que conmute.
-      //
-      // El hover mueve el raton DE VERDAD, asi que necesita la ventana delante y con el foco del SO —
-      // la misma condicion de entorno que hacia parpadear a la 2.8. Y se SONDEA el resultado en vez de
-      // esperar un tiempo fijo: el desplegable entra con una animacion, y una espera ciega lo pillaba
-      // a medias segun lo cargada que estuviera la maquina.
-      // En segundo plano el foco lo simula CDP: traer la ventana al frente es justo lo que no se quiere.
-      if (FOREGROUND) await page.bringToFront().catch(() => undefined);
-      await page.evaluate(async () => {
-        for (let i = 0; i < 40 && !document.hasFocus(); i += 1) {
-          window.focus();
-          await new Promise((resolve) => setTimeout(resolve, 50));
-        }
-      });
-      const hoverHasta = async (indice, esperado) => {
-        const etiquetas = page.locator('[role="menubar"] > [role="menuitem"]');
-        for (let i = 0; i < 20; i += 1) {
-          await etiquetas.nth(indice).hover();
-          await page.waitForTimeout(50);
-          const actual = await abierto();
-          if (actual === esperado) return actual;
-        }
-        return abierto();
-      };
-      medido.trasHover1 = await hoverHasta(0, ui('menu.appMenu.conversation'));
-      medido.trasHover2 = await hoverHasta(1, ui('chat.commands.sessionGroup'));
-
-      // Clic fuera: sobre la barra de estado, que no es interactiva ni abre nada.
-      await page.mouse.click(600, 790);
-      await page.waitForTimeout(CONFIG.settleMs);
-      medido.puntosAlFinal = await contar('[data-app-menu-toggle="true"]');
-      medido.barraAlFinal = await contar('[role="menubar"]');
-      medido.cuentasAlFinal = await contar(`[role="group"][aria-label="${cssAttr(ui('accounts.switcher.groupAria'))}"]`);
-
-      const ok =
-        medido.puntosAlInicio === 1 &&
-        medido.altoDeLosPuntos >= 24 &&
-        medido.cuentasAlInicio === 1 &&
-        medido.etiquetas.length >= 3 &&
-        medido.cuentasConMenu === 0 &&
-        medido.iconoAppConMenu === 1 &&
-        medido.submenusTrasDesplegar === 0 &&
-        medido.trasHover1 === medido.etiquetas[0] &&
-        medido.trasHover2 === medido.etiquetas[1] &&
-        medido.puntosAlFinal === 1 &&
-        medido.barraAlFinal === 0 &&
-        medido.cuentasAlFinal === 1;
-      return { ok, detail: JSON.stringify(medido) };
-    },
-  },
-  {
     // H2: la burbuja del usuario se pintaba en PLANO (`whitespace-pre-wrap`), asi que un `**negrita**`
     // o un bloque de codigo enviados se veian en crudo (reporte del usuario). Decision del usuario
     // (2026-09-09): tiene que renderizar Markdown, igual que el mensaje del agente.
@@ -16323,15 +16129,6 @@ function toolBlock(id, toolClass, over = {}) {
     parentToolUseId: null,
     ...over,
   };
-}
-
-// Etiqueta del boton de menu que tiene el foco ahora mismo ('' si el foco no esta en la barra).
-function focusedMenuLabel(page) {
-  return page.evaluate(() => {
-    const active = document.activeElement;
-    if (active === null || active.getAttribute('role') !== 'menuitem') return '';
-    return active.closest('[role="menubar"]') === null ? '' : (active.textContent?.trim() ?? '');
-  });
 }
 
 const TAB_MENU = `[role="menu"][aria-label^="${cssAttr(uiPrefix('tabs.menu.actionsLabel'))}"]`;

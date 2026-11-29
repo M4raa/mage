@@ -92,7 +92,6 @@ import type {
   CreateSessionResult,
   HandoffPromptParams,
   JumpListOpenPayload,
-  EditCommandName,
   TitleBarOverlayColors,
   ImprovePromptParams,
   LoadPanelLayoutParams,
@@ -2719,10 +2718,9 @@ function rememberCloseBehavior(closeBehavior: CloseBehavior): void {
 // + los roles que macOS espera siempre presentes (appMenu/windowMenu). El diseño completo del menu
 // (estilo JetBrains) es un encargo aparte, todavia sin ejecutar (`PROMPT-F6-PANELES-ACOPLABLES.md`):
 // esto solo quita la colision, no lo sustituye.
-// Menu de aplicacion NATIVO. Desde 2.9.b, Mage pinta su propio menu dentro de la ventana (AppMenu.tsx),
-// generado del catalogo de acciones; el nativo se queda SOLO en macOS y solo por una razon concreta:
-// alli la barra de menus es del SISTEMA OPERATIVO, no se puede sustituir por una barra dentro de la
-// ventana, y sin `role: 'editMenu'` los Cmd+C/Cmd+V dejan de funcionar en campos nativos.
+// Menu de aplicacion NATIVO. Mage no pinta ninguna barra de menus dentro de la ventana; el nativo se
+// queda SOLO en macOS y solo por una razon concreta: alli la barra de menus es del SISTEMA OPERATIVO
+// y, sin `role: 'editMenu'`, los Cmd+C/Cmd+V (y Cmd+Q con `appMenu`) dejan de funcionar.
 //
 // En Windows/Linux se quita del todo (`null`): Chromium maneja Ctrl+C/V/X/A/Z dentro de campos
 // editables sin necesidad de acelerador de menu — y eso NO se da por supuesto, lo mide la comprobacion
@@ -3475,32 +3473,6 @@ function registerRuntimeIpc1(): void {
 }
 
 function registerEditIpc1(): void {
-  // Comandos de EDICION (2.9.b). Existen porque el menu de aplicacion propio sustituye al `Menu`
-  // nativo, y con el se fueron los `role:` que daban deshacer/cortar/copiar/pegar. Es literalmente lo
-  // que hacian aquellos: el metodo homonimo del webContents que tiene el foco.
-  ipcMain.handle(IpcChannel.EditCommand, (event, command: EditCommandName): void => {
-    const contents = event.sender;
-    switch (command) {
-      case 'undo':
-        contents.undo();
-        return;
-      case 'redo':
-        contents.redo();
-        return;
-      case 'cut':
-        contents.cut();
-        return;
-      case 'copy':
-        contents.copy();
-        return;
-      case 'paste':
-        contents.paste();
-        return;
-      case 'selectAll':
-        contents.selectAll();
-        return;
-    }
-  });
   ipcMain.handle(IpcChannel.OpenTerminal, (_e, cwd: string) => openWithService.openTerminal(cwd));
   ipcMain.handle(IpcChannel.EditorsList, () => openWithService.listAvailableEditors());
   ipcMain.handle(IpcChannel.OpenEditor, (_e, params: OpenEditorParams) =>

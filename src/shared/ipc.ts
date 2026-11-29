@@ -154,11 +154,6 @@ export const IpcChannel = {
   OpenExternal: 'openWith:external',
   // Ventana sin marco nativa (Ronda 3, item 9): recolorear los botones de sistema en caliente.
   TitleBarOverlay: 'window:titleBarOverlay',
-  // Comandos de EDICION del webContents (2.9.b). Existen porque el menu de aplicacion propio sustituye
-  // al `Menu` nativo, y con el se fueron los `role:` que daban deshacer/cortar/copiar/pegar.
-  // `window:menuPopup` se BORRO en la misma fase: sin menu nativo no hay nada que desplegar, y dejar el
-  // canal seria superficie IPC muerta.
-  EditCommand: 'window:editCommand',
   OpenTerminal: 'openWith:terminal',
   OpenEditor: 'openWith:editor',
   EditorsList: 'openWith:editorsList',
@@ -925,10 +920,6 @@ export interface EffectiveSettings {
   readonly editableOrigin: SettingsOrigin;
 }
 
-// Comandos de edicion nativos que el menu propio tiene que reponer (2.9.b).
-export const EDIT_COMMANDS = ['undo', 'redo', 'cut', 'copy', 'paste', 'selectAll'] as const;
-export type EditCommandName = (typeof EDIT_COMMANDS)[number];
-
 
 export interface JumpListOpenPayload {
   readonly accountDir: string;
@@ -1130,9 +1121,6 @@ export interface MageApi {
   // Recolorea los botones de sistema de la ventana con los colores del tema activo. No-op donde la
   // plataforma no soporta `titleBarOverlay` (macOS/Linux).
   setTitleBarOverlay(colors: TitleBarOverlayColors): Promise<void>;
-  // Ejecuta un comando de edicion en el webContents con el foco (2.9.b): es literalmente lo que hacian
-  // los `role:` del menu nativo que el menu propio sustituye.
-  runEditCommand(command: EditCommandName): Promise<void>;
   // Abre una terminal del SO en el directorio dado (M2.3, "Open with").
   openTerminal(cwd: string): Promise<void>;
   // Editores detectados en el PATH (M2.3); vacio si no hay ninguno instalado.
