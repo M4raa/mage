@@ -126,7 +126,7 @@ function SkillsHead({ accounts, accountDir, onAccount, onCatalog }: {
           <option key={option.id} value={option.id}>{option.label}</option>
         ))}
       </select>
-      <button type="button" data-skills-catalog="true" onClick={onCatalog} className={BUTTON_CLASS}>{t('settings.skills.addFromCatalog')}</button>
+      <button type="button" data-skills-catalog="true" data-setting-label="settings.skills.addFromCatalog" onClick={onCatalog} className={BUTTON_CLASS}>{t('settings.skills.addFromCatalog')}</button>
     </>
   );
 }

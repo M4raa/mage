@@ -96,6 +96,7 @@ function trustedFoldersSpec(deps: FolderDeps): RecordListSpec<string, FolderDraf
     removeText: (folder) => t('settings.trustedFolders.revokeText', { folder }),
     undo: { message: () => t('settings.trustedFolders.revoked'), restore: (folder) => deps.authorize(folder) },
     addLabel: t('settings.trustedFolders.addLabel'),
+    addLabelKey: 'settings.trustedFolders.addLabel',
     createLabel: t('settings.trustedFolders.create'),
     empty: { title: t('settings.trustedFolders.empty') },
     state: deps.ready ? 'ready' : 'loading',

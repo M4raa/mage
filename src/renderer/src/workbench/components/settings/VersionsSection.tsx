@@ -39,7 +39,7 @@ function UpdateCheck(): React.JSX.Element {
     openUpdatePrompt();
   };
   return (
-    <div data-update-check="true" className="flex flex-wrap items-center gap-[12px] rounded-[10px] border border-mg-border-subtle bg-mg-hover px-[14px] py-[12px]">
+    <div data-update-check="true" data-setting-label="settings.update.check" className="flex flex-wrap items-center gap-[12px] rounded-[10px] border border-mg-border-subtle bg-mg-hover px-[14px] py-[12px]">
       <UpdateStatusLine state={state} />
       {state.kind === 'ready' && (
         <button type="button" onClick={showReady} className={PRIMARY_BUTTON_CLASS}>
@@ -76,7 +76,7 @@ function VersionList(): React.JSX.Element {
     openReleaseNotes(version);
   };
   return (
-    <SettingsGroup title={t('settings.releaseNotes.versionsAria')}>
+    <SettingsGroup labelKey="settings.releaseNotes.versionsAria">
       {entries.length === 0 && <p className="py-[12px] text-[11.5px] text-mg-ter">{t('settings.releaseNotes.empty')}</p>}
       <ul aria-label={t('settings.releaseNotes.versionsAria')}>
         {entries.map((entry) => (

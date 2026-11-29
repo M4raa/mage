@@ -66,7 +66,7 @@ function ThemeGroup(): React.JSX.Element {
   // Una miniatura solo está elegida si no hay un tema importado activo.
   const selected = activeThemeId === null ? BASE_THEME_OPTIONS.find((option) => option.value === theme) : undefined;
   return (
-    <SettingsGroup title={t('settings.appearance.group.theme')}>
+    <SettingsGroup labelKey="settings.appearance.group.theme">
       <SettingsField labelKey="settings.appearance.baseThemeLabel" hint={selected === undefined ? undefined : t(selected.hint)}>
         <div role="radiogroup" aria-label={t('settings.appearance.baseThemeLabel')} className="grid w-[380px] max-w-full grid-cols-3 gap-[10px]">
           {BASE_THEME_OPTIONS.map((option) => (
@@ -136,7 +136,7 @@ function SizeGroup(): React.JSX.Element {
   const opacity = useWorkbenchStore((s) => s.settings.backgroundOpacity);
   const setOpacity = useWorkbenchStore((s) => s.setBackgroundOpacity);
   return (
-    <SettingsGroup title={t('settings.appearance.group.size')}>
+    <SettingsGroup labelKey="settings.appearance.group.size">
       <SettingsField labelKey="settings.appearance.uiScaleLabel" hint={t('settings.appearance.uiScaleHint', { min: UI_SCALE_MIN, max: UI_SCALE_MAX })} setting="ui-scale">
         <RangeField
           value={uiScale}
@@ -192,7 +192,6 @@ function AvatarsPlacementField(): React.JSX.Element {
 }
 
 function VscodeThemesGroup(): React.JSX.Element {
-  const t = useT();
   const importedThemes = useWorkbenchStore((s) => s.settings.importedThemes);
   const activeThemeId = useWorkbenchStore((s) => s.settings.activeThemeId);
   const backgroundOpacity = useWorkbenchStore((s) => s.settings.backgroundOpacity);
@@ -200,7 +199,7 @@ function VscodeThemesGroup(): React.JSX.Element {
   const select = useWorkbenchStore((s) => s.selectImportedTheme);
   const remove = useWorkbenchStore((s) => s.removeImportedTheme);
   return (
-    <SettingsGroup title={t('settings.themeMarket.heading')}>
+    <SettingsGroup labelKey="settings.themeMarket.heading">
       <ThemeMarketSection
         activeThemeId={activeThemeId}
         importedThemes={importedThemes}

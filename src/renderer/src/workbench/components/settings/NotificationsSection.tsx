@@ -88,7 +88,7 @@ export function NotificationsSection(): React.JSX.Element {
   const save = useWorkbenchStore((s) => s.saveNotificationRules);
   return (
     <SettingsPage wide>
-      <SettingsGroup title={t('settings.notifications.group.always')}>
+      <SettingsGroup labelKey="settings.notifications.group.always">
         <ul className="flex flex-wrap gap-[8px] py-[12px]">
           {ALWAYS_ON_KEYS.map((key) => (
             <li key={key} className="inline-flex items-center gap-[6px] rounded-full border border-dashed border-mg-border-ctrl px-[10px] py-[3px] text-[11.5px] text-mg-ter">
@@ -98,7 +98,7 @@ export function NotificationsSection(): React.JSX.Element {
           ))}
         </ul>
       </SettingsGroup>
-      <SettingsGroup title={t('settings.notifications.group.content')} note={t('settings.notifications.contentNote')}>
+      <SettingsGroup labelKey="settings.notifications.group.content" note={t('settings.notifications.contentNote')}>
         <div className="pt-[10px]">
           <RecordList spec={ruleListSpec({ rules, save, t })} />
         </div>

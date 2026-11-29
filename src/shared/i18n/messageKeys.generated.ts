@@ -2458,6 +2458,9 @@ export interface MessageValues {
   readonly "settings.releaseNotes.installed": never;
   readonly "settings.releaseNotes.versionsAria": never;
   readonly "settings.releaseNotes.versionsHeading": never;
+  readonly "settings.search.empty": { readonly "query": string | number };
+  readonly "settings.search.label": never;
+  readonly "settings.search.resultsAria": never;
   readonly "settings.sections.about.lede": never;
   readonly "settings.sections.about.nav": never;
   readonly "settings.sections.about.title": never;

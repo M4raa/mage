@@ -38,6 +38,8 @@ export function SettingsPage({ children, wide = false }: { readonly children: Re
 }
 
 interface SettingsGroupProps {
+  // Un título fijo del catálogo (la búsqueda de ajustes lo encuentra por su clave), o `title` si viene de un dato.
+  readonly labelKey?: PlainKey;
   readonly title?: string;
   readonly note?: React.ReactNode;
   readonly footer?: React.ReactNode;
@@ -46,10 +48,12 @@ interface SettingsGroupProps {
 }
 
 // Un grupo de campos: título en minúscula de frase y filas separadas por una línea fina.
-export function SettingsGroup({ title, note, footer, setting, children }: SettingsGroupProps): React.JSX.Element {
+export function SettingsGroup({ labelKey, title, note, footer, setting, children }: SettingsGroupProps): React.JSX.Element {
+  const t = useT();
+  const heading = labelKey === undefined ? title : t(labelKey);
   return (
-    <section data-setting={setting} className="flex flex-col">
-      {title !== undefined && <h3 className="mb-[6px] text-[12px] font-medium text-mg-ter">{title}</h3>}
+    <section data-setting={setting} data-setting-label={labelKey} className="flex flex-col">
+      {heading !== undefined && <h3 className="mb-[6px] text-[12px] font-medium text-mg-ter">{heading}</h3>}
       {note !== undefined && <p className={`mb-[6px] ${HINT_CLASS}`}>{note}</p>}
       <div className="border-t border-mg-border-subtle">{children}</div>
       {footer !== undefined && <div className={`pt-[8px] ${HINT_CLASS}`}>{footer}</div>}

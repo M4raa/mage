@@ -17,7 +17,7 @@ export function McpMageGroup(): React.JSX.Element {
   const depth = useWorkbenchStore((s) => s.settings.delegation.maxDepth);
   const setDelegationDepth = useWorkbenchStore((s) => s.setDelegationDepth);
   return (
-    <SettingsGroup title={t('settings.sections.mcpServer.title')} setting="mage-mcp-enabled" footer={<Note kind="info">{t('mcp.mage.terminalHelp')}</Note>}>
+    <SettingsGroup labelKey="settings.sections.mcpServer.title" setting="mage-mcp-enabled" footer={<Note kind="info">{t('mcp.mage.terminalHelp')}</Note>}>
       <SettingsField labelKey="settings.mcpServer.delegateLabel" hint={t('settings.mcpServer.enabledHelp')}>
         <SwitchField checked={enabled} onChange={setEnabled} ariaLabel={t('settings.mcpServer.enabledLabel')} />
       </SettingsField>

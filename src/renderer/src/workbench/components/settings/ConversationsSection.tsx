@@ -70,7 +70,7 @@ function StartGroup(): React.JSX.Element {
   const chars = useWorkbenchStore((s) => s.settings.importedContextMaxChars);
   const setChars = useWorkbenchStore((s) => s.setImportedContextMaxChars);
   return (
-    <SettingsGroup title={t('settings.conversations.group.start')}>
+    <SettingsGroup labelKey="settings.conversations.group.start">
       <SettingsField labelKey="settings.storage.newFolder.label" setting="new-conversation-folder">
         <SegmentedField
           value={folder}
@@ -116,7 +116,7 @@ function WorkingGroup(): React.JSX.Element {
   const idleMinutes = useWorkbenchStore((s) => s.settings.idleCloseMinutes);
   const setIdleMinutes = useWorkbenchStore((s) => s.setIdleCloseMinutes);
   return (
-    <SettingsGroup title={t('settings.conversations.group.working')}>
+    <SettingsGroup labelKey="settings.conversations.group.working">
       <SettingsField labelKey="settings.storage.runningTabClose.label" setting="running-tab-close">
         <SegmentedField
           value={behavior}
@@ -147,7 +147,7 @@ function KeepAliveGroup(): React.JSX.Element {
   const setKeepAlive = useWorkbenchStore((s) => s.setKeepAlive);
   const allOff = !keepAlive.subscriptionEnabled && !keepAlive.apiKeyEnabled;
   return (
-    <SettingsGroup title={t('settings.keepAlive.label')} setting="keep-alive" footer={<KeepAliveLog />}>
+    <SettingsGroup labelKey="settings.keepAlive.label" setting="keep-alive" footer={<KeepAliveLog />}>
       <SettingsField labelKey="settings.keepAlive.subscription" hint={t('settings.keepAlive.subscriptionHint')}>
         <SwitchField
           checked={keepAlive.subscriptionEnabled}
@@ -231,7 +231,7 @@ function PullRequestsGroup(): React.JSX.Element {
   const linksOutside = useWorkbenchStore((s) => s.settings.linksOpenExternally);
   const setLinksOutside = useWorkbenchStore((s) => s.setLinksOpenExternally);
   return (
-    <SettingsGroup title={t('settings.storage.pullRequests.label')}>
+    <SettingsGroup labelKey="settings.storage.pullRequests.label">
       <SettingsField labelKey="settings.storage.pullRequests.ghNotice" setting="gh-notice" hint={t('settings.storage.pullRequests.ghNoticeHint')}>
         <SwitchField checked={!ghNoticeDismissed} onChange={(checked) => setGhNoticeDismissed(!checked)} ariaLabel={t('settings.storage.pullRequests.ghNotice')} />
       </SettingsField>

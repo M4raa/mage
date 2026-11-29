@@ -38,7 +38,7 @@ function WindowGroup(): React.JSX.Element {
   const setBehavior = useWorkbenchStore((s) => s.setCloseBehavior);
   const resetPanelLayout = usePanelLayoutStore((s) => s.resetLayout);
   return (
-    <SettingsGroup title={t('settings.window.group.window')}>
+    <SettingsGroup labelKey="settings.window.group.window">
       <SettingsField labelKey="settings.storage.closeBehavior.label" setting="close-behavior">
         <SegmentedField
           value={behavior}
@@ -64,7 +64,7 @@ function WidgetGroup(): React.JSX.Element {
   const setEnabled = useWorkbenchStore((s) => s.setWidgetEnabled);
   const { prefs, update } = useWidgetPrefs(window.mage);
   return (
-    <SettingsGroup title={t('settings.window.group.widget')}>
+    <SettingsGroup labelKey="settings.window.group.widget">
       <SettingsField labelKey="settings.widget.toggle" hint={t('settings.widget.descriptionCompanion')}>
         <SwitchField checked={enabled} onChange={setEnabled} ariaLabel={t('settings.widget.toggle')} />
       </SettingsField>

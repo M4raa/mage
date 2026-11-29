@@ -60,6 +60,7 @@ export function McpSection(): React.JSX.Element {
             aria-selected={tab === item.id}
             tabIndex={tab === item.id ? 0 : -1}
             data-mcp-tab={item.id}
+            data-setting-label={item.label}
             onClick={() => setTab(item.id)}
             className={`-mb-px border-b-2 px-[10px] py-[5px] text-[11px] ${tab === item.id ? 'border-mg-focus font-semibold text-mg-body' : 'border-transparent text-mg-sec hover:text-mg-body'}`}
           >

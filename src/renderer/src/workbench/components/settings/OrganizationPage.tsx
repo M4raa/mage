@@ -6,7 +6,7 @@ import { describeError } from '../../describeError';
 import { Icon } from '../Icon';
 import { allowedKey, entryValueKey, orgSummary, policyLabelKey } from './capabilitiesModel';
 import { useClaudeAccountChoice } from './CapabilityPage';
-import { BUTTON_CLASS, Note, SegmentedField, SettingsField, SettingsGroup, SettingsPage } from './SettingsKit';
+import { BUTTON_CLASS, Note, SegmentedField, SettingsField, SettingsGroup, SettingsPage, type PlainKey } from './SettingsKit';
 
 // Organización: SOLO LECTURA de las políticas de la cuenta de Claude elegida y de los ajustes gestionados del equipo.
 // Editar no se hace en Mage: el botón abre la consola de administración (D-6).
@@ -66,10 +66,10 @@ function PolicyRow({ row }: { readonly row: PolicyRowData }): React.JSX.Element 
   );
 }
 
-function PolicyGroup({ title, rows }: { readonly title: string; readonly rows: readonly PolicyRowData[] }): React.JSX.Element | null {
+function PolicyGroup({ labelKey, rows }: { readonly labelKey: PlainKey; readonly rows: readonly PolicyRowData[] }): React.JSX.Element | null {
   if (rows.length === 0) return null;
   return (
-    <SettingsGroup title={title}>
+    <SettingsGroup labelKey={labelKey}>
       {rows.map((row) => (
         <PolicyRow key={`${row.attr}:${row.name}`} row={row} />
       ))}
@@ -108,12 +108,12 @@ function PoliciesDetail({ alias, overview }: { readonly alias: string; readonly 
   return (
     <>
       <OrgSummaryLine alias={alias} overview={overview} />
-      <PolicyGroup title={t('capabilities.org.restrictions')} rows={restrictions} />
-      <PolicyGroup title={t('capabilities.org.defaults')} rows={entryRows(t, policies.defaults, 'data-org-default')} />
-      <PolicyGroup title={t('capabilities.org.remote')} rows={entryRows(t, policies.remote, 'data-org-remote')} />
-      <PolicyGroup title={t('capabilities.org.monitoring')} rows={entryRows(t, policies.monitoringNotice ?? [], 'data-org-monitoring')} />
-      <PolicyGroup title={t('capabilities.org.taints')} rows={taints} />
-      <PolicyGroup title={t('capabilities.org.extra')} rows={entryRows(t, policies.extra, 'data-org-extra')} />
+      <PolicyGroup labelKey="capabilities.org.restrictions" rows={restrictions} />
+      <PolicyGroup labelKey="capabilities.org.defaults" rows={entryRows(t, policies.defaults, 'data-org-default')} />
+      <PolicyGroup labelKey="capabilities.org.remote" rows={entryRows(t, policies.remote, 'data-org-remote')} />
+      <PolicyGroup labelKey="capabilities.org.monitoring" rows={entryRows(t, policies.monitoringNotice ?? [], 'data-org-monitoring')} />
+      <PolicyGroup labelKey="capabilities.org.taints" rows={taints} />
+      <PolicyGroup labelKey="capabilities.org.extra" rows={entryRows(t, policies.extra, 'data-org-extra')} />
     </>
   );
 }
@@ -138,7 +138,7 @@ function ManagedGroup({ view }: { readonly view: ManagedSettingsView }): React.J
   const t = useT();
   return (
     <div data-org-managed="true">
-      <SettingsGroup title={t('capabilities.org.thisComputer')} footer={t('capabilities.org.managed.mdmNote')}>
+      <SettingsGroup labelKey="capabilities.org.thisComputer" footer={t('capabilities.org.managed.mdmNote')}>
         {view.files.length === 0 && (
           <SettingsField label={t('capabilities.org.managed.title')} hint={t('capabilities.org.managed.none', { dir: view.dir })}>
             <span className="text-[11.5px] text-mg-ter">{t('capabilities.org.managed.noneValue')}</span>

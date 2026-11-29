@@ -1601,9 +1601,10 @@ const CHECKS = [
         const dialogo = nav?.closest('[role="dialog"]');
         const etiquetas = [];
         const pestañas = [];
-        for (const hijo of nav?.children ?? []) {
+        // El buscador va encima de la lista y fuera de ella: la lista solo trae las etiquetas de grupo y las pestañas.
+        for (const hijo of nav?.querySelector('[role="tablist"]')?.children ?? []) {
           if (hijo.getAttribute('role') === 'tab') pestañas.push({ id: hijo.id, grupo: etiquetas.length - 1 });
-          else if (hijo.tagName !== 'H1') etiquetas.push(hijo.textContent?.trim() ?? '');
+          else etiquetas.push(hijo.textContent?.trim() ?? '');
         }
         const cabecera = dialogo?.querySelector('header');
         return {
@@ -1626,6 +1627,125 @@ const CHECKS = [
         medido.cabecera.h2 === ui('settings.sections.conversations.title') &&
         medido.cabecera.entradilla === ui('settings.sections.conversations.lede');
       return { ok, detail: JSON.stringify({ ...medido, pestañas: ids }) };
+    },
+  },
+  {
+    // Búsqueda de Ajustes: Ctrl+F enfoca el buscador; «cache» (sin tilde) ofrece «Mantener la caché de Claude · Conversaciones»
+    // en lugar de los grupos; elegirlo salta a esa sección y resalta el ajuste 1,2 s, y con movimiento reducido el resalte no
+    // lleva animación. Un texto sin resultados lo dice y Escape vacía el buscador SIN cerrar Ajustes. Llega con Ajustes abierto
+    // y lo deja abierto (en «Acerca de»); solo teclea en el buscador y no cambia ningún ajuste.
+    name: 'Ajustes: buscar «caché» salta a Conversaciones y resalta el ajuste',
+    state: { settingsSection: ui('settings.sections.about.nav') },
+    async run(page, { runDir }) {
+      const buscador = page.locator('[data-settings-search="input"]');
+      const marca = 'mg-setting-found';
+      const medirSalto = (selector) =>
+        page.evaluate(
+          ({ selector, marca }) => {
+            const el = document.querySelector(selector);
+            if (el === null) return null;
+            const caja = el.getBoundingClientRect();
+            const scroller = el.closest('.overflow-y-auto');
+            const vista = scroller?.getBoundingClientRect();
+            const estilo = getComputedStyle(el);
+            return {
+              seccion: document.querySelector('#settings-title')?.closest('nav')?.querySelector('[aria-selected="true"]')?.id ?? null,
+              marcado: el.classList.contains(marca),
+              animacion: estilo.animationName,
+              fondo: estilo.backgroundColor,
+              enVista: vista !== undefined && caja.bottom > vista.top && caja.top < vista.bottom,
+              scroll: scroller?.scrollTop ?? -1,
+              desborda: scroller === null ? false : scroller.scrollHeight > scroller.clientHeight,
+            };
+          },
+          { selector, marca },
+        );
+      // Escribe `texto`, elige el resultado de `etiqueta` y espera a que el ajuste quede marcado.
+      const buscarYElegir = async (texto, etiqueta, captura) => {
+        await buscador.fill(texto);
+        const resultado = page.locator(`[data-search-result="${etiqueta}"]`);
+        await resultado.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        if (captura !== undefined) await page.screenshot({ path: path.join(runDir, `${captura}-resultados.png`) });
+        const textoResultado = (await resultado.innerText()).replace(/\s+/g, ' ');
+        await resultado.click();
+        const selector = `[data-setting-label="${etiqueta}"]`;
+        await page.waitForFunction(({ selector, marca }) => document.querySelector(selector)?.classList.contains(marca) === true, { selector, marca }, { timeout: CONFIG.actionTimeoutMs });
+        if (captura !== undefined) await page.screenshot({ path: path.join(runDir, `${captura}-salto.png`) });
+        return { selector, textoResultado, salto: await medirSalto(selector) };
+      };
+      // Cuánto dura la marca, medido DENTRO de la página desde que aparece hasta que se quita (las capturas y las medidas
+      // de después tardan, y no deben contar). El observador se instala antes de elegir el resultado y se retira al leer.
+      const vigilarMarca = () =>
+        page.evaluate((marca) => {
+          const medida = { el: null, inicio: null, fin: null };
+          const observador = new MutationObserver((registros) => {
+            for (const { target } of registros) {
+              const marcado = target.classList.contains(marca);
+              if (marcado && medida.el === null) Object.assign(medida, { el: target, inicio: performance.now() });
+              if (!marcado && target === medida.el && medida.fin === null) medida.fin = performance.now();
+            }
+          });
+          observador.observe(document.body, { subtree: true, attributes: true, attributeFilter: ['class'] });
+          window.__marcaMedida = { medida, observador };
+        }, marca);
+      const leerDuracion = async () => {
+        await page.waitForFunction(() => window.__marcaMedida?.medida.fin !== null, undefined, { timeout: CONFIG.actionTimeoutMs });
+        return page.evaluate(() => {
+          const { medida, observador } = window.__marcaMedida;
+          observador.disconnect();
+          delete window.__marcaMedida;
+          return medida.fin - medida.inicio;
+        });
+      };
+
+      await page.locator('[role="tab"][aria-selected="true"]').first().focus();
+      await page.keyboard.press('Control+f');
+      const enfocado = await buscador.evaluate((el) => el === document.activeElement);
+      await vigilarMarca();
+      const cache = await buscarYElegir('cache', 'settings.keepAlive.label', 'ajustes-busqueda');
+      const duracion = await leerDuracion();
+      const tras = await page.evaluate(() => ({
+        texto: document.querySelector('[data-settings-search="input"]').value,
+        pestañas: document.querySelector('#settings-title').closest('nav').querySelectorAll('[role="tab"]').length,
+        resultados: document.querySelectorAll('[data-search-result]').length,
+      }));
+
+      // Un ajuste del final de la página (hay que desplazar), con movimiento reducido: sin animación.
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      let reducido;
+      try {
+        reducido = await buscarYElegir('enlaces', 'settings.storage.links.toggle');
+      } finally {
+        await page.emulateMedia({ reducedMotion: null });
+      }
+
+      await buscador.fill('zzzqq');
+      await page.waitForFunction(() => document.querySelector('#settings-title')?.closest('nav')?.querySelector('[role="status"]') !== null, undefined, { timeout: CONFIG.actionTimeoutMs });
+      const vacio = await page.evaluate(() => document.querySelector('#settings-title').closest('nav').querySelector('[role="status"]').textContent.trim());
+      await page.keyboard.press('Escape');
+      await page.waitForFunction(() => document.querySelector('[data-settings-search="input"]').value === '', undefined, { timeout: CONFIG.actionTimeoutMs });
+      await page.waitForTimeout(300);
+      const dialogos = await page.locator(MODAL).count();
+
+      const ok =
+        enfocado &&
+        cache.textoResultado.includes(ui('settings.keepAlive.label')) &&
+        cache.textoResultado.includes(ui('settings.sections.conversations.nav')) &&
+        cache.salto?.seccion === 'settings-tab-conversations' &&
+        cache.salto.enVista &&
+        cache.salto.animacion === 'mg-setting-found' &&
+        duracion >= 800 && duracion <= 2500 &&
+        tras.texto === '' && tras.pestañas === 15 && tras.resultados === 0 &&
+        reducido.salto?.seccion === 'settings-tab-conversations' &&
+        reducido.salto.enVista &&
+        (reducido.salto.scroll > 0 || !reducido.salto.desborda) &&
+        reducido.salto.animacion === 'none' && reducido.salto.fondo !== 'rgba(0, 0, 0, 0)' &&
+        vacio.includes('zzzqq') &&
+        dialogos === 1;
+      return {
+        ok,
+        detail: `enfocado=${enfocado} resultado=${JSON.stringify(cache.textoResultado)} salto=${JSON.stringify(cache.salto)} duracionMarcaMs=${Math.round(duracion)} tras=${JSON.stringify(tras)} reducido=${JSON.stringify(reducido.salto)} sinResultados=${JSON.stringify(vacio)} dialogosTrasEscape=${dialogos}`,
+      };
     },
   },
   {
