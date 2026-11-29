@@ -9,6 +9,7 @@ import type { AgentSpawnCommand } from '../os/agentBinaryResolver';
 import { scrubAgentEnv } from '../os/agentEnv';
 import { AGY_FILE_TOKEN_ENV, type AgyProfileMode } from './agyProfile';
 import {
+  allowOnceOutcome,
   describeValue,
   normalizeAcpUpdate,
   permissionOutcome,
@@ -386,9 +387,13 @@ export class AgyAdapter implements ProviderAdapter {
     return [{ kind: 'error', localized: localized('events.agy.resumeFailed', { detail: describeRpcError(error) }) }];
   }
 
+  // Los mensajes que esperaban sesion no la tendran: cada uno recibe el motivo y su `result` de error, para que la
+  // pestaña no se quede «trabajando» con mensajes que nadie va a leer. Sin ninguno, solo el aviso.
   private failStartup(notice: ErrorEvent): MageEvent[] {
     this.startupFailure = notice.localized;
-    return [notice];
+    const dropped = this.queuedPrompts.splice(0);
+    if (dropped.length === 0) return [notice];
+    return dropped.flatMap((): MageEvent[] => [notice, errorResult()]);
   }
 
   private startupError(kind: string, error: Record<string, unknown>): ErrorEvent {
@@ -446,8 +451,10 @@ export class AgyAdapter implements ProviderAdapter {
     const request = translatePermission(rawId, params);
     if (request instanceof Error) return this.refusePermission(rawId, options, request.message);
     const key = request.allowScopes?.includes('session') === true ? sessionKeyOf(request.toolName, request.input) : null;
-    if (key !== null && this.sessionAllowed.has(key)) {
-      this.respond(rawId, permissionOutcome(options, { behavior: 'allow' }));
+    // Ya permitido en la sesion: se contesta solo, salvo que agy no ofrezca `allow_once` (entonces se pregunta).
+    const remembered = key !== null && this.sessionAllowed.has(key) ? allowOnceOutcome(options) : null;
+    if (remembered !== null) {
+      this.respond(rawId, remembered);
       return [];
     }
     this.pendingPermissions.set(request.requestId, { rawId, options, key });
@@ -559,7 +566,11 @@ function rejected(kind: string, detail: string): ErrorEvent {
 }
 
 function promptRejected(error: Record<string, unknown>): MageEvent[] {
-  return [rejected('prompt', describeRpcError(error)), { kind: 'result', result: { isError: true, subtype: 'error', numTurns: null } }];
+  return [rejected('prompt', describeRpcError(error)), errorResult()];
+}
+
+function errorResult(): MageEvent {
+  return { kind: 'result', result: { isError: true, subtype: 'error', numTurns: null } };
 }
 
 function isHistoryUpdate(update: unknown): boolean {
