@@ -643,7 +643,9 @@ export interface WorkbenchState extends PrState, PrActions, PrPanelStoreState, P
   loadConversationHistory: () => Promise<void>;
   // Abre (reanuda) una conversacion del historial: activa su pestana si ya esta abierta, o crea una.
   // `accountId` (opcional) sustituye a la cuenta activa: el lateral de todas las cuentas abre con la de la fila.
-  openConversation: (item: ConversationSummary, accountId?: string) => void;
+  // `explicitAccount`: el usuario pidió ESA cuenta (migrar a otra): manda sobre la dueña guardada de una conversación
+  // creada fuera y la pestaña deja de estar fijada. Sin él, `accountId` es solo la preferida (el lateral, una tarea…).
+  openConversation: (item: ConversationSummary, accountId?: string, options?: { readonly explicitAccount?: boolean }) => void;
   // Elimina una conversacion en disco (#2): cierra su pestana si esta abierta, borra el .jsonl y
   // refresca el historial. accountDir = cuenta activa.
   // `accountDir` (opcional) sustituye a la cuenta activa: la cuenta de la fila del lateral.
@@ -1757,6 +1759,7 @@ export function createWorkbenchStore(mage: MageClient) {
         destAccountId,
         destLoggedIn: state.accounts.find((a) => a.id === destAccountId)?.loginStatus === 'logged_in',
         hasBlocks: hasConversationBlocks(state.blocksByChat[state.activeTabId] ?? []),
+        ownerMissing: tab !== undefined && pinnedAccountMissing(tab, state.accounts),
       });
       if (plan === 'ask' && tab !== undefined) {
         set({ accountSwitchPrompt: { tabId: tab.id, destAccountId, sourceAccountId: tab.accountId } });
@@ -2587,7 +2590,7 @@ export function createWorkbenchStore(mage: MageClient) {
     // excepcion es que ya este VIVA bajo otra cuenta: ahi se va a donde esta, porque dos procesos del CLI
     // sobre la misma transcripcion la corromperian. La decision vive en planOpenConversation (pura).
     // La sesion arranca perezosa al primer mensaje (ensureSession con --resume). Solo Claude.
-    openConversation: async (item, accountIdOverride) => {
+    openConversation: async (item, accountIdOverride, options) => {
       // Subsesión del MCP sin pestaña (decisión 13-11): se engancha a la viva, no se corta.
       const delegated = backgroundOfConversation(get().backgroundSessions, item.sessionId);
       if (delegated?.hostSession !== undefined) {
@@ -2607,9 +2610,11 @@ export function createWorkbenchStore(mage: MageClient) {
       // conversacion. Se lee ANTES de construir la Tab a proposito: `effort` es un flag de ARRANQUE del
       // CLI, asi que ponerlo despues del primer `ensureSession` no tendria ningun efecto.
       // El índice ANTES de decidir la cuenta: una conversación creada fuera de la ventana se abre siempre con la cuenta de
-      // su sesión (`hostOwnerAccountId`), elija lo que elija el lateral, y nunca con otra (facturación).
+      // su sesión (`hostOwnerAccountId`), elija lo que elija el lateral, y nunca con otra (facturación) salvo que el usuario
+      // pida otra explícitamente (migrarla): entonces manda la pedida.
       const indexPrefs = await loadConversationPrefsSafely(mage, item.sessionId);
-      const owner = indexPrefs?.hostOwnerAccountId;
+      const explicit = options?.explicitAccount === true && accountIdOverride !== undefined;
+      const owner = explicit ? undefined : indexPrefs?.hostOwnerAccountId;
       const accountId = owner ?? accountIdOverride ?? get().activeAccountId;
       const account = get().accounts.find((a) => a.id === accountId);
       const plan = planOpenConversation({
@@ -2638,7 +2643,7 @@ export function createWorkbenchStore(mage: MageClient) {
             ? {
                 tabs: s.tabs.map((t) =>
                   t.id === plan.tabId
-                    ? { ...t, accountId, accountAlias: account?.alias ?? aliasFromConfigDir(accountId), resolvedConfigDir: item.configDir, ...(owner === undefined ? {} : { accountPinned: true }) }
+                    ? pinOpenedTab({ ...t, accountId, accountAlias: account?.alias ?? aliasFromConfigDir(accountId), resolvedConfigDir: item.configDir }, { owner, explicit })
                     : t,
                 ),
               }
@@ -2664,7 +2669,7 @@ export function createWorkbenchStore(mage: MageClient) {
         prefs: providerModel === null ? prefs : { ...prefs, model: providerModel } });
       const project = get().settings.chatProjects.find((p) => p.sessionIds.includes(item.sessionId) || (p.cwd !== null && p.cwd === item.cwd));
       const tab = project === undefined ? reopened : { ...reopened, projectId: project.id };
-      const pinned: Tab = owner === undefined ? tab : { ...tab, accountPinned: true };
+      const pinned = pinOpenedTab(tab, { owner, explicit });
       // Sin la cuenta dueña la pestaña se abre de solo lectura y la cuenta activa no cambia (no existe esa cuenta).
       const readOnly = pinnedAccountMissing(pinned, get().accounts);
       set((s) => ({
@@ -2751,12 +2756,15 @@ export function createWorkbenchStore(mage: MageClient) {
       } finally {
         await get().loadConversationHistory();
       }
+      // Movida la transcripción, la destino pasa a ser la dueña de una conversación creada fuera (subsesión del MCP o
+      // terminal), ANTES de reabrirla: si no, la reapertura y el siguiente arranque de Mage volverían a la cuenta vieja.
+      await mage.transferHostOwner({ sessionId, destAccountId });
       get().setActiveAccount(destAccountId);
       await get().loadConversationHistory();
       const moved = get().conversationHistory.find((c) => c.sessionId === sessionId);
       // Sin entrada en el historial no se reabre nada: la pestaña apuntaría a un fichero que no apareció.
       if (moved === undefined) return get().closeTab(tabId, { moved: true });
-      await get().openConversation(moved);
+      await get().openConversation(moved, destAccountId, { explicitAccount: true });
     },
 
     continueWithHistoryIn: async (tabId, destAccountId) => {
@@ -3478,6 +3486,16 @@ function settleElicitation(state: WorkbenchState, tabId: string, requestId: stri
 // Suelta la sesión de una pestaña que se va a migrar SIN cerrarla (0.1.4): la pestaña conserva su sitio, su título y su
 // borrador, y queda apuntando a su conversación (`resumeSessionId`) para que reabrirla la reutilice. Una sesión que main
 // deja en segundo plano al cerrarla (turno en marcha o permiso pendiente) se para igual: migrar descarta ese turno.
+// La pestaña que abre o reasigna `openConversation`: fijada si la conversación tiene dueña; suelta si el usuario pidió
+// otra cuenta (la migró), aunque viniera fijada.
+function pinOpenedTab(tab: Tab, pin: { readonly owner: string | undefined; readonly explicit: boolean }): Tab {
+  if (pin.explicit) {
+    const { accountPinned: _suelta, ...rest } = tab;
+    return rest;
+  }
+  return pin.owner === undefined ? tab : { ...tab, accountPinned: true };
+}
+
 async function releaseTabSessionForMigration(mage: MageClient, get: () => WorkbenchState, set: SetFn, target: { readonly tabId: string; readonly conversationId: string }): Promise<void> {
   const { tabId, conversationId } = target;
   const live = get().sessionIdByChat[tabId];

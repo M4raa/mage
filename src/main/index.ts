@@ -4067,7 +4067,11 @@ function registerThinkingIpc1(): void {
   ipcMain.handle(IpcChannel.CommandCatalogLoad, (_e, accountDir: string): readonly SlashCommandInfo[] =>
     getCommandCatalogStore().load(accountDir),
   );
-  registerConversationPrefsIpc({ handle: (channel, listener) => ipcMain.handle(channel, listener), index: getConversationIndexStore, coordinator: sessionCoordinator });
+  registerConversationPrefsIpc({
+    handle: (channel, listener) => ipcMain.handle(channel, listener), index: getConversationIndexStore, coordinator: sessionCoordinator,
+    accountExists: (accountId) => listAllAccounts().some((account) => account.configDir === accountId),
+    releaseHostWatch: (conversationId) => hostOwnership.releaseConversation(conversationId),
+  });
   registerMentionsIpc({
     handle: (channel, listener) => ipcMain.handle(channel, listener),
     index: getFileIndexService,

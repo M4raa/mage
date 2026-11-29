@@ -313,6 +313,7 @@ export const IpcChannel = {
   // Indice propio de Mage por conversacion (2.1) y registro de artifacts (2.4, lo estrena la Fase G).
   ConversationPrefsLoad: 'conversationIndex:loadPrefs',
   ConversationPrefsSave: 'conversationIndex:savePrefs',
+  ConversationTransferHostOwner: 'conversationIndex:transferHostOwner',
   ArtifactRecordSave: 'conversationIndex:recordArtifact',
   // Artifacts (2.4): abrir uno en una ventana con la sesion de SU cuenta, y saber cual fue esa cuenta.
   ArtifactOpen: 'artifact:open',
@@ -649,6 +650,12 @@ export interface ReadMemoryParams {
 export interface SaveConversationPrefsParams {
   readonly sessionId: string;
   readonly prefs: ConversationPrefs;
+}
+
+// Cambio de dueña de una conversación del host (subsesión del MCP o terminal) pedido por el usuario al migrarla.
+export interface TransferHostOwnerParams {
+  readonly sessionId: string;
+  readonly destAccountId: string;
 }
 
 // Registro de un artifact publicado (2.4). `record.accountDir` es el config dir EFECTIVO de la sesion
@@ -1230,6 +1237,9 @@ export interface MageApi {
   // persiste. null si esa conversacion no tiene nada guardado.
   loadConversationPrefs(sessionId: string): Promise<ConversationPrefs | null>;
   saveConversationPrefs(params: SaveConversationPrefsParams): Promise<void>;
+  // El usuario se lleva una conversación del host a otra cuenta: la destino pasa a ser su dueña en el índice. LANZA si
+  // main no conoce esa cuenta. No-op si la conversación no era del host.
+  transferHostOwner(params: TransferHostOwnerParams): Promise<void>;
   // Registro de artifacts publicados (2.4): quien lo publico, para poder reabrirlo con ESA cuenta.
   recordArtifact(params: RecordArtifactParams): Promise<void>;
   // Abre el artifact en una ventana con la sesion de su cuenta. LANZA si no se sabe con cual (ni en el

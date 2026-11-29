@@ -21,7 +21,8 @@ export interface ConversationPrefs {
   // la usa para decidir de quién es una conversación compartida de Claude.
   readonly accountId?: string;
   // Cuenta de la sesión que creó la conversación fuera de la ventana (terminal o MCP). Solo la escribe main
-  // (`recordHostSession`) y `savePrefs` la ignora: la ventana la abre siempre con esta cuenta (facturación).
+  // (`recordHostSession`, y `transferHostOwner` cuando el usuario la migra a otra cuenta) y `savePrefs` la ignora: la
+  // ventana la abre siempre con esta cuenta (facturación).
   readonly hostOwnerAccountId?: string;
 }
 

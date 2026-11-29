@@ -467,6 +467,38 @@ describe('ConversationIndexStore — sesiones del host', () => {
   it('recordHostSession_emptyAccount_throws', () => {
     expect(() => memoryStore().recordHostSession('conv-1', { ...record, accountId: '' })).toThrow('cuenta vacia en la sesion del host conv-1');
   });
+
+  it('transferHostOwner_hostOwned_destBecomesOwnerAndAccount', () => {
+    const store = memoryStore();
+    store.recordHostSession('conv-1', record);
+
+    const key = store.transferHostOwner('conv-1', '/h/.claude-otra');
+
+    expect(key).toBe('conv-1');
+    expect(store.loadPrefs('conv-1')).toMatchObject({ hostOwnerAccountId: '/h/.claude-otra', accountId: '/h/.claude-otra', model: 'claude-haiku-4-5' });
+  });
+
+  it('transferHostOwner_byNativeId_returnsResolvedKey', () => {
+    const store = memoryStore();
+    const { conversationId } = store.resolveConversation({ provider: 'claude', accountDir: OWNER, nativeId: 'n-1' });
+    store.recordHostSession('n-1', record);
+
+    expect(store.transferHostOwner('n-1', '/h/.claude-otra')).toBe(conversationId);
+    expect(store.loadPrefs(conversationId)?.hostOwnerAccountId).toBe('/h/.claude-otra');
+  });
+
+  it('transferHostOwner_notHostOwned_noChangeAndNull', () => {
+    const store = memoryStore();
+    store.savePrefs('conv-1', { accountId: OWNER });
+
+    expect(store.transferHostOwner('conv-1', '/h/.claude-otra')).toBeNull();
+    expect(store.loadPrefs('conv-1')).toEqual({ accountId: OWNER });
+  });
+
+  it('transferHostOwner_emptyIds_throwsWithValue', () => {
+    expect(() => memoryStore().transferHostOwner('', '/h/.claude-otra')).toThrow(/""/);
+    expect(() => memoryStore().transferHostOwner('conv-1', '')).toThrow(/conv-1/);
+  });
 });
 
 // P-038 (lag): el historial del lateral pregunta por cientos de conversaciones en cada refresco; antes cada pregunta

@@ -12,6 +12,7 @@ function ctx(over: Partial<AccountSwitchContext> = {}): AccountSwitchContext {
     destAccountId: B,
     destLoggedIn: true,
     hasBlocks: false,
+    ownerMissing: false,
     ...over,
   };
 }
@@ -44,11 +45,29 @@ describe('planAccountSwitch', () => {
     expect(planAccountSwitch(ctx({ activeTab: { accountId: A }, liveSessionId: 'live', hasBlocks: false }))).toBe('reassign');
   });
 
-  it('planAccountSwitch_pinnedTabWithConversation_switchOnly', () => {
+  // Subsesión o conversación adoptada del host: el usuario puede llevársela a otra cuenta como cualquier pestaña.
+  it('planAccountSwitch_pinnedTabStopped_ask', () => {
     const activeTab = { accountId: A, resumeSessionId: 'r', accountPinned: true };
 
-    expect(planAccountSwitch(ctx({ activeTab, status: 'idle' }))).toBe('switch');
-    expect(planAccountSwitch(ctx({ activeTab: { accountId: A, resumeSessionId: 'r' }, status: 'idle' }))).toBe('ask');
+    expect(planAccountSwitch(ctx({ activeTab, status: 'idle' }))).toBe('ask');
+  });
+
+  it('planAccountSwitch_pinnedTabWorking_sameAsNormalTab', () => {
+    const activeTab = { accountId: A, resumeSessionId: 'r', accountPinned: true };
+
+    expect(planAccountSwitch(ctx({ activeTab, status: 'streaming', liveSessionId: 'live' }))).toBe('switch-and-new-chat');
+    expect(planAccountSwitch(ctx({ activeTab, status: 'needs_permission', liveSessionId: 'live' }))).toBe('switch-and-new-chat');
+  });
+
+  it('planAccountSwitch_pinnedTabWithoutConversation_switch', () => {
+    // Recién adoptada, sin turnos: no hay conversación que llevarse y su sesión es de la creadora.
+    expect(planAccountSwitch(ctx({ activeTab: { accountId: A, accountPinned: true }, liveSessionId: 'live', hasBlocks: false }))).toBe('switch');
+  });
+
+  it('planAccountSwitch_pinnedTabOwnerMissing_switch', () => {
+    const activeTab = { accountId: A, resumeSessionId: 'r', accountPinned: true };
+
+    expect(planAccountSwitch(ctx({ activeTab, status: 'idle', ownerMissing: true }))).toBe('switch');
   });
 
   it('planAccountSwitch_chatNuevoSinBloques_reassign', () => {

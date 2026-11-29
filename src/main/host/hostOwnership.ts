@@ -43,6 +43,14 @@ export class HostOwnership {
     if (entry.conversationId !== null) this.save(sessionId, entry.conversationId, entry.record);
   }
 
+  // El usuario se llevó la conversación a otra cuenta: se deja de vigilar la sesión que la creó, que si no volvería a
+  // escribir en el índice su cuenta vieja como dueña (con un cambio de modelo o de conversación).
+  releaseConversation(conversationId: string): void {
+    for (const [sessionId, entry] of this.watched) {
+      if (entry.conversationId === conversationId) this.forget(sessionId);
+    }
+  }
+
   watchCount(sessionId: string): number {
     return this.watched.has(sessionId) ? 1 : 0;
   }

@@ -15,14 +15,59 @@ function setup() {
   });
   index.resolveConversation({ provider: 'codex', accountDir: '/u/.codex', nativeId: 'thread-1' });
   const handlers = new Map<string, Listener>();
+  const released: string[] = [];
   registerConversationPrefsIpc({
     handle: (channel, listener) => { handlers.set(channel, listener); },
     index: () => index,
     coordinator: { conversationIdOf: (sessionId) => (sessionId === 's-mage' ? 'thread-1' : null) },
+    accountExists: (accountId) => accountId === '/u/.claude' || accountId === '/u/.claude-p',
+    releaseHostWatch: (conversationId) => { released.push(conversationId); },
   });
   const invoke = (channel: string, arg: unknown) => handlers.get(channel)?.({} as IpcMainInvokeEvent, arg);
-  return { invoke };
+  return { invoke, index, released };
 }
+
+// Cambiar de cuenta una conversación creada fuera de la ventana (subsesión del MCP o terminal), a petición del usuario.
+describe('cambio de dueña de una conversación del host', () => {
+  const RECORD = { accountId: '/u/.claude', provider: 'claude', model: 'claude-haiku-4-5' } as const;
+
+  it('transferHostOwner_validDest_ownerIsDestAndWatchReleased', () => {
+    const { invoke, index, released } = setup();
+    index.recordHostSession('conv-1', RECORD);
+
+    invoke(IpcChannel.ConversationTransferHostOwner, { sessionId: 'conv-1', destAccountId: '/u/.claude-p' });
+
+    expect(index.loadPrefs('conv-1')?.hostOwnerAccountId).toBe('/u/.claude-p');
+    expect(released).toEqual(['conv-1']);
+  });
+
+  it('transferHostOwner_unknownDest_throwsWithValueAndKeepsOwner', () => {
+    const { invoke, index, released } = setup();
+    index.recordHostSession('conv-1', RECORD);
+
+    expect(() => invoke(IpcChannel.ConversationTransferHostOwner, { sessionId: 'conv-1', destAccountId: '/u/.claude-x' })).toThrow('/u/.claude-x');
+
+    expect(index.loadPrefs('conv-1')?.hostOwnerAccountId).toBe('/u/.claude');
+    expect(released).toEqual([]);
+  });
+
+  it('transferHostOwner_invalidParams_throws', () => {
+    const { invoke } = setup();
+
+    expect(() => invoke(IpcChannel.ConversationTransferHostOwner, { sessionId: '', destAccountId: '/u/.claude-p' })).toThrow(/sessionId/);
+    expect(() => invoke(IpcChannel.ConversationTransferHostOwner, null)).toThrow(/null/);
+  });
+
+  it('transferHostOwner_notHostOwned_noChangeNorRelease', () => {
+    const { invoke, index, released } = setup();
+    index.savePrefs('conv-1', { accountId: '/u/.claude' });
+
+    invoke(IpcChannel.ConversationTransferHostOwner, { sessionId: 'conv-1', destAccountId: '/u/.claude-p' });
+
+    expect(index.loadPrefs('conv-1')).toEqual({ accountId: '/u/.claude' });
+    expect(released).toEqual([]);
+  });
+});
 
 describe('preferencias por conversación con identidades separadas (F2.1)', () => {
   it('save_conIdDeSesionDeMage_seLeeAlReabrirPorElHilo', () => {

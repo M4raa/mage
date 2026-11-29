@@ -1988,6 +1988,7 @@ describe('requestAccountSwitch y continueInAccount', () => {
         getUsage: vi.fn().mockResolvedValue(null),
         listConversations: vi.fn().mockResolvedValue([]),
         saveConversationPrefs: vi.fn().mockResolvedValue(undefined),
+        transferHostOwner: vi.fn().mockResolvedValue(undefined),
         ...over,
       }),
     );
@@ -2188,6 +2189,45 @@ describe('requestAccountSwitch y continueInAccount', () => {
     expect(s.tabs.find((t) => t.id === 'a')).toMatchObject({ accountId: B, title: 'Mi título', resumeSessionId: 's-old' });
     expect(s.draftByChat.a?.text).toBe('borrador');
     expect(s.activeAccountId).toBe(B);
+  });
+
+  it('requestAccountSwitch_subsesionFijadaParada_pregunta', () => {
+    const store = mounted();
+    store.setState({ tabs: [tab('a', { resumeSessionId: 's-old', accountPinned: true })] });
+
+    store.getState().requestAccountSwitch(B);
+
+    expect(store.getState().accountSwitchPrompt).toEqual({ tabId: 'a', destAccountId: B, sourceAccountId: accounts[0]!.id });
+  });
+
+  it('continueInAccount_subsesionFijada_laReabreConLaDestinoYSinFijar', async () => {
+    // Arrange: main guarda la dueña en el índice; `transferHostOwner` la cambia como haría main.
+    let owner = accounts[0]!.id;
+    const transferHostOwner = vi.fn(async (params: { readonly destAccountId: string }) => { owner = params.destAccountId; });
+    const loadConversationPrefs = vi.fn(async () => ({ hostOwnerAccountId: owner, accountId: owner }));
+    const listConversations = vi.fn().mockResolvedValue([{ sessionId: 's-old', configDir: B, cwd: '/p', title: 't', updatedAtMs: 1, sizeBytes: 1, isScheduled: false }]);
+    const store = mounted({ moveConversation: vi.fn().mockResolvedValue({ sessionId: 's-old' }), transferHostOwner, loadConversationPrefs, listConversations });
+    store.setState({ tabs: [tab('a', { resumeSessionId: 's-old', accountPinned: true })] });
+
+    // Act
+    await store.getState().continueInAccount('a', B);
+
+    // Assert
+    const s = store.getState();
+    expect(transferHostOwner).toHaveBeenCalledWith({ sessionId: 's-old', destAccountId: B });
+    expect(s.tabs).toHaveLength(1);
+    expect(s.tabs[0]).toMatchObject({ id: 'a', accountId: B, resumeSessionId: 's-old' });
+    expect(s.tabs[0]?.accountPinned).toBeUndefined();
+    expect(s.activeAccountId).toBe(B);
+  });
+
+  it('continueInAccount_elMovimientoFalla_noCambiaLaDuena', async () => {
+    const transferHostOwner = vi.fn().mockResolvedValue(undefined);
+    const store = mounted({ moveConversation: vi.fn().mockRejectedValue(new Error('destino ya existe')), transferHostOwner });
+
+    await expect(store.getState().continueInAccount('a', B)).rejects.toThrow(/destino ya existe/);
+
+    expect(transferHostOwner).not.toHaveBeenCalled();
   });
 
   it('continueInAccount_turnoEnMarchaEnSegundoPlano_tambienParaElProcesoAntesDeMover', async () => {
@@ -3878,6 +3918,28 @@ describe('openConversation — dueña del host', () => {
     expect(store.getState().activeAccountId).toBe('acc-active');
     await expect(store.getState().ensureSession(opened?.id ?? '')).rejects.toThrow(/solo lectura/);
     expect(createSession).not.toHaveBeenCalled();
+  });
+
+  it('openConversation_explicitAccount_winsOverStoredOwnerAndUnpins', async () => {
+    const { store } = hostStore({ hostOwnerAccountId: 'acc-owner', accountId: 'acc-owner', model: 'claude-haiku-4-5' });
+
+    await store.getState().openConversation(item(), 'acc-active', { explicitAccount: true });
+
+    const opened = store.getState().tabs.find((t) => t.resumeSessionId === 'n-1');
+    expect(opened?.accountId).toBe('acc-active');
+    expect(opened?.accountPinned).toBeUndefined();
+    expect(store.getState().activeAccountId).toBe('acc-active');
+  });
+
+  it('openConversation_explicitAccountPinnedTabOpen_reassignsAndUnpins', async () => {
+    const { store } = hostStore({ hostOwnerAccountId: 'acc-owner', accountId: 'acc-owner', model: 'claude-haiku-4-5' });
+    store.setState({ tabs: [tab('t1', { accountId: 'acc-owner', resumeSessionId: 'n-1', accountPinned: true })], activeTabId: 't1', splitLayout: singleLeaf('t1') });
+
+    await store.getState().openConversation(item(), 'acc-active', { explicitAccount: true });
+
+    expect(store.getState().tabs).toHaveLength(1);
+    expect(store.getState().tabs[0]).toMatchObject({ id: 't1', accountId: 'acc-active' });
+    expect(store.getState().tabs[0]?.accountPinned).toBeUndefined();
   });
 
   it('openConversation_hostOwnedTabOnOtherAccount_reassignsToOwner', async () => {
