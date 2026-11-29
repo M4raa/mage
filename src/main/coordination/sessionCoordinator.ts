@@ -96,8 +96,8 @@ export interface SessionCoordinatorDeps {
   // Cada evento que sale a los clientes (ya con su secuencia), para quien necesita reaccionar en main sin ser un cliente
   // más (un suscriptor contaría en `subscriberCount`). No recibe los eventos internos (directos, respuestas del motor, keep-alive).
   readonly onSessionEvent?: (sessionId: string, event: MageEvent) => void;
-  // Un envio aceptado (de quien sea: el usuario, la creadora de una delegada o el propio main) a la sesion.
-  readonly onSend?: (sessionId: string) => void;
+  // Un envio aceptado (de quien sea: el usuario, la creadora de una delegada o el propio main) a la sesion, con su texto.
+  readonly onSend?: (sessionId: string, text: string) => void;
 }
 
 export interface ConversationHold {
@@ -319,7 +319,7 @@ export class SessionCoordinator {
     if (previous !== undefined) return previous;
     const receipt = this.route(tracked, commandId, params);
     remember(tracked.receipts, commandId, receipt);
-    this.observe(tracked, 'onSend', () => this.deps.onSend?.(tracked.sessionId));
+    this.observe(tracked, 'onSend', () => this.deps.onSend?.(tracked.sessionId, params.text));
     return receipt;
   }
 

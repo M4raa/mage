@@ -75,6 +75,7 @@ export type EngineRequest =
   | { readonly kind: 'rewind_conversation'; readonly targetUuid: string; readonly lastSeenUuid: string }
   | { readonly kind: 'rewind_files'; readonly userMessageUuid: string; readonly dryRun: boolean }
   | { readonly kind: 'rename_session'; readonly title: string; readonly nativeSessionId: string }
+  | { readonly kind: 'generate_session_title'; readonly description: string }
   | { readonly kind: 'thread_revert'; readonly beforeTurnId: string }
   | { readonly kind: 'thread_fork'; readonly lastTurnId: string }
   | { readonly kind: 'thread_turns'; readonly cursor: string | null };

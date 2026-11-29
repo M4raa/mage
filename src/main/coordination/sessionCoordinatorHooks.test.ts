@@ -42,11 +42,11 @@ describe('SessionCoordinator: onSessionEvent', () => {
 });
 
 describe('SessionCoordinator: onSend', () => {
-  it('onSend_envioAceptado_avisa', () => {
+  it('onSend_envioAceptado_avisaConSuTexto', () => {
     const onSend = vi.fn();
     const h = harness({ onSend });
     h.coordinator.send({ sessionId: h.id, text: 'hola', commandId: 'c1' });
-    expect(onSend).toHaveBeenCalledWith('s1');
+    expect(onSend).toHaveBeenCalledWith('s1', 'hola');
   });
   it('onSend_mismoCommandIdRepetido_noAvisaDeNuevo', () => {
     const onSend = vi.fn();

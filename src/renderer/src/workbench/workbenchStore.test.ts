@@ -1296,6 +1296,15 @@ describe('renameConversation', () => {
     expect(sendMessage).not.toHaveBeenCalled();
   });
 
+  it('handleEvent_tituloGeneradoPorElCli_renombraLaPestaña', () => {
+    const { store, renameSession } = mounted('idle');
+
+    store.getState().handleEvent('s-a', { kind: 'session_title', title: 'Arreglo del login' });
+
+    expect(store.getState().tabs[0]?.title).toBe('Arreglo del login');
+    expect(renameSession).not.toHaveBeenCalled();
+  });
+
   it('renameConversation_runtimeOcioso_mandaRenameEnTexto', () => {
     const { store, sendMessage, renameSession } = mounted('idle', true, RUNTIME);
 

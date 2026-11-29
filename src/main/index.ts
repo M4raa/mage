@@ -735,10 +735,11 @@ const sessionCoordinator = new SessionCoordinator({
     release: (sessionId) => getConversationLocks().releaseWhere((holder) => holder === `session:${sessionId}`),
   },
   // El navegador de Mage vive lo que su sesión: se cierra con ella (y su ventana propia), sin esperar al barrido.
-  onReleased: (sessionId) => { resumeOnReset.forget(sessionId); delegatedCloser.forget(sessionId); void browserRegistry.close(sessionId); },
+  onReleased: (sessionId) => { resumeOnReset.forget(sessionId); delegatedCloser.forget(sessionId); sessionTitles.forget(sessionId); void browserRegistry.close(sessionId); },
   // «Continuar al restablecerse»: main reacciona a los `rate_limit` de cada sesión y a cualquier envío que se adelante.
-  onSessionEvent: (sessionId, event) => resumeOnReset.onEvent(sessionId, event),
-  onSend: (sessionId) => { resumeOnReset.onUserSend(sessionId); delegatedCloser.cancel(sessionId); },
+  // Y el título de una conversación nueva de Claude: su primer mensaje lo describe y se pide tras su primer turno.
+  onSessionEvent: (sessionId, event) => { resumeOnReset.onEvent(sessionId, event); sessionTitles.onEvent(sessionId, event); },
+  onSend: (sessionId, text) => { resumeOnReset.onUserSend(sessionId); delegatedCloser.cancel(sessionId); sessionTitles.onSend(sessionId, text); },
   // A8: el corte pendiente de un rewind de Claude se borra en cuanto sale el siguiente mensaje.
   onUserMessageSent: (ref) => { if (ref.provider === 'claude') getRewindState().clearPendingCut(ref.nativeId); },
   // Keep-alive de la cache (F4.6). Para saber si una cuenta es de API basta su ficha: no se lee la clave de la boveda.
@@ -2954,6 +2955,7 @@ function launchSession(params: CreateSessionParams, sender: Electron.WebContents
       launchingTaskExtras = [];
     }
     sessionSettings.record(sessionId, settingsOfLaunch(params));
+    sessionTitles.register(sessionId, params);
     if (task !== null) getTaskService().bindSession(task.id, sessionId, task.provider);
     if (params.forkFrom !== undefined) recordClaudeFork(sessionId, params.forkFrom.sessionId);
     if (sender !== null) stopSessionsWhenDestroyed(sender);
@@ -3097,11 +3099,13 @@ const resumeOnReset = new ResumeOnReset({
   now: Date.now,
   log: logBus.loggerFor('engine'),
 });
-// Nombres de las conversaciones de Claude: renombrar una viva.
+// Nombres de las conversaciones de Claude: el título que genera el CLI tras el primer turno y renombrar una viva.
 const sessionTitles = new SessionTitles({
   request: (sessionId, request, timeoutMs) => sessionCoordinator.engineRequest(sessionId, request, timeoutMs),
+  announce: (sessionId, event) => sessionCoordinator.announce(sessionId, event),
   providerOf: (sessionId) => sessionCoordinator.rewindContext(sessionId).provider,
   nativeIdOf: (sessionId) => sessionCoordinator.rewindContext(sessionId).nativeId,
+  log: logBus.loggerFor('engine'),
 });
 // Modelo, esfuerzo y modo de cada sesión viva: lo hereda una delegada (mage_create_session).
 const sessionSettings = new SessionSettingsRegistry();
