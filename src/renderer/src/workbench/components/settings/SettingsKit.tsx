@@ -363,7 +363,7 @@ export function InlineConfirm({ text, confirmLabel, cancelLabel, onConfirm, onCa
       onKeyDown={onKeyDown}
       className={`flex flex-wrap items-center gap-[8px] ${CONTROL_RADIUS} border border-mg-danger-border bg-mg-danger-bg px-[10px] py-[8px] text-[11.5px] text-mg-danger`}
     >
-      <span className="min-w-0 flex-1">{text}</span>
+      <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{text}</span>
       <button type="button" onClick={onConfirm} className={`${CONTROL_RADIUS} border border-mg-danger-border px-[10px] py-[4px] font-semibold hover:bg-mg-danger-strong`}>
         {confirmLabel}
       </button>

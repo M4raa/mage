@@ -141,6 +141,8 @@ const CONFIG = {
 // fichero es un .mjs que corre en node, sin el pipeline de TS: si alguien cambia el catalogo, el aviso o
 // una etiqueta y no toca esto, la comprobacion lo canta en su medida en vez de pasar en verde.
 const MODAL = '[role="dialog"][aria-modal="true"]';
+// El flujo de alta de cuenta, que Ajustes › Cuentas pinta en su panel de detalle (ya no es un diálogo propio).
+const ADD_ACCOUNT_FLOW = '[data-account-add-flow]';
 // F3.6: textos largos de prueba (inglés, como la interfaz): una frase larga y un «token» sin espacios (una ruta).
 const F36_LONG_TEXT = 'Quarterly reconciliation of the international subsidiaries general ledger, including every supporting document and the follow-up notes from the external auditors';
 const F36_LONG_TOKEN = 'C:\\Projects\\InternationalSubsidiaries\\QuarterlyReconciliation\\SupportingDocumentation\\AuditorsFollowUp\\final-report-v12-reviewed-and-approved.md';
@@ -2152,14 +2154,16 @@ const CHECKS = [
     },
   },
   {
-    // Accesibilidad: "Escape en los 4 modales" de la checklist. Abrir el dialogo NO crea ninguna
-    // cuenta (eso solo pasa al enviar el formulario), asi que es seguro dejarlo en el harness.
+    // Accesibilidad: "Escape en los 4 modales" de la checklist. El «+» de la barra abre Ajustes › Cuentas con el alta
+    // abierta, y Escape cierra Ajustes entero. Abrirla NO crea ninguna cuenta (eso solo pasa al enviar el formulario),
+    // asi que es seguro dejarlo en el harness.
     name: 'Accesibilidad: el dialogo "Añadir cuenta" abre y cierra con Escape',
     async run(page) {
       await page.getByRole('button', { name: ui('accounts.add.title') }).first().click();
       const dialog = page.locator(MODAL);
       await dialog.first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-      const opened = await dialog.count();
+      await page.locator(ADD_ACCOUNT_FLOW).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+      const opened = await page.locator(`${MODAL}[aria-labelledby="settings-title"] ${ADD_ACCOUNT_FLOW}`).count();
       // DONDE esta el foco al pulsar Escape. Es la diferencia entre "el modal ignora Escape" y "algo se
       // llevo el foco fuera del modal", que son dos bugs distintos con dos arreglos distintos — y el
       // segundo ya ha pasado dos veces en este proyecto (ver useDialogA11y.ts).
@@ -2187,11 +2191,10 @@ const CHECKS = [
     name: '9.2: el alta de cuenta pide nombre y email, y ya no ofrece ventana embebida',
     async run(page) {
       await page.getByRole('button', { name: ui('accounts.add.title') }).first().click();
-      const dialog = page.locator(MODAL);
-      await dialog.first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+      await page.locator(ADD_ACCOUNT_FLOW).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
 
-      const measured = await page.evaluate(({ adopt, emailLabel, cliName }) => {
-        const modal = document.querySelector('[role="dialog"]');
+      const measured = await page.evaluate(({ adopt, emailLabel, cliName, flow }) => {
+        const modal = document.querySelector(flow);
         const text = modal?.textContent ?? '';
         return {
           campos: modal?.querySelectorAll('input[type="text"], input:not([type])').length ?? 0,
@@ -2206,7 +2209,7 @@ const CHECKS = [
           ).length,
           conLogin: (window.__mageDev?.store.getState().accounts ?? []).filter((a) => a.providerId === 'claude' && a.loginStatus === 'logged_in').length,
         };
-      }, { adopt: uiPrefix('accounts.add.adopt.use'), emailLabel: ui('accounts.add.claude.emailLabel'), cliName: ui('accounts.add.claude.hint.cli') });
+      }, { adopt: uiPrefix('accounts.add.adopt.use'), emailLabel: ui('accounts.add.claude.emailLabel'), cliName: ui('accounts.add.claude.hint.cli'), flow: ADD_ACCOUNT_FLOW });
       const closed = await closeDialog(page);
 
       const ok =
@@ -2236,7 +2239,7 @@ const CHECKS = [
     name: '41/E: el alta de cuenta es la matriz fabricante × forma de pago (sin crear nada)',
     async run(page) {
       await page.getByRole('button', { name: ui('accounts.add.title') }).first().click();
-      const dialog = page.locator(MODAL).first();
+      const dialog = page.locator(ADD_ACCOUNT_FLOW);
       await dialog.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
       await page.waitForTimeout(CONFIG.settleMs);
       const vendors = dialog.locator(`[role="group"][aria-label="${cssAttr(ui('accounts.add.vendorAria'))}"] button`);
@@ -2563,7 +2566,7 @@ const CHECKS = [
     name: 'Cuentas: añadir una de agy por suscripción pide nombre y avisa de que es un perfil propio',
     async run(page) {
       await page.getByRole('button', { name: ui('accounts.add.title') }).first().click();
-      const dialog = page.locator(MODAL).first();
+      const dialog = page.locator(ADD_ACCOUNT_FLOW);
       await dialog.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
       await dialog.getByRole('button', { name: 'Google · agy', exact: true }).click();
       await page.waitForTimeout(CONFIG.settleMs);
@@ -5280,35 +5283,80 @@ const CHECKS = [
     },
   },
   {
-    // P-028, punto 30: el menu contextual del avatar ofrece «Eliminar cuenta…» en las cuentas que no
-    // son la principal, y NUNCA en la principal. Se abre la confirmacion y se CANCELA: pulsar
-    // «Eliminar la cuenta» borraria de verdad un dir del HOME real (el harness no aisla el HOME).
-    name: '30: el menú del avatar ofrece eliminar cuenta (salvo la principal) y la confirmación se cancela',
+    // Ajustes › Cuentas: eliminar una cuenta pide confirmación en la propia línea (dice qué se borra y que no se puede
+    // deshacer), la principal no ofrece el botón y «No» no borra nada. La confirmación NO se acepta: «Eliminar la
+    // cuenta» borraría de verdad una carpeta del HOME (el harness aísla `userData`, no siempre el HOME).
+    name: 'Ajustes › Cuentas: eliminar pide confirmación en la línea, la principal no lo ofrece y Cancelar no borra',
+    state: { settingsSection: ui('settings.sections.accounts.nav') },
     async run(page) {
-      const avatares = page.locator(`[role="group"][aria-label="${cssAttr(ui('accounts.switcher.groupAria'))}"] button[aria-pressed]`);
-      const cuentas = await page.evaluate(() => window.__mageDev.store.getState().accounts.map((a) => ({ id: a.id, isMain: a.isMain })));
-      const menuTiene = async (index) => {
-        await avatares.nth(index).click({ button: 'right' });
-        const menu = page.locator('[data-account-menu="true"]');
-        await menu.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-        return (await menu.getByRole('menuitem', { name: ui('accounts.menu.delete') }).count()) > 0;
+      const lista = page.locator('[data-record-list="accounts"]');
+      const cuentas = await page.evaluate(() => window.__mageDev.store.getState().accounts.map((a) => ({ id: a.id, alias: a.alias, isMain: a.isMain })));
+      const abrir = async (cuenta) => {
+        await lista.locator(`[data-settings-account="${cssAttr(cuenta.id)}"] button[aria-expanded]`).click();
+        await lista.locator('header h3').filter({ hasText: cuenta.alias }).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
       };
-      const principal = cuentas.findIndex((c) => c.isMain);
-      const principalOfrece = principal >= 0 ? await menuTiene(principal) : false;
-      await page.keyboard.press('Escape');
-      const otra = cuentas.findIndex((c) => !c.isMain);
-      if (otra < 0) return { ok: !principalOfrece, detail: `solo la principal: ofrece borrar=${principalOfrece}` };
-      const otraOfrece = await menuTiene(otra);
-      await page.locator('[data-account-menu="true"]').getByRole('menuitem', { name: ui('accounts.menu.delete') }).click();
-      const dialogo = page.locator('[data-delete-account-dialog="true"]');
-      await dialogo.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-      const texto = (await dialogo.textContent()) ?? '';
-      await dialogo.getByRole('button', { name: ui('accounts.add.cancel') }).click();
-      await dialogo.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+      const eliminar = lista.getByRole('button', { name: ui('accounts.menu.delete'), exact: true });
+      const principal = cuentas.find((c) => c.isMain);
+      if (principal !== undefined) await abrir(principal);
+      const principalOfrece = principal !== undefined && (await eliminar.count()) > 0;
+      const otra = cuentas.find((c) => !c.isMain);
+      if (otra === undefined) return { ok: !principalOfrece, detail: `solo la principal: ofrece eliminar=${principalOfrece}` };
+      await abrir(otra);
+      await eliminar.click();
+      const dice = ui('settings.accounts.deleteConfirm', { folder: otra.id });
+      const linea = lista.getByRole('alert').filter({ hasText: dice });
+      await linea.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+      const texto = (await linea.textContent()) ?? '';
+      const botonesConfirmar = await linea.getByRole('button', { name: ui('accounts.delete.confirm'), exact: true }).count();
+      await linea.getByRole('button', { name: ui('settings.records.no'), exact: true }).click();
+      await linea.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
       const siguen = await page.evaluate(() => window.__mageDev.store.getState().accounts.length);
+      const ajustesAbiertos = await page.locator(`${MODAL}[aria-labelledby="settings-title"]`).count();
+      const ok = !principalOfrece && texto.includes(dice) && botonesConfirmar === 1 && siguen === cuentas.length && ajustesAbiertos === 1;
+      return { ok, detail: JSON.stringify({ principalOfrece, dice: texto.includes(dice), botonesConfirmar, siguen, esperadas: cuentas.length, ajustesAbiertos }) };
+    },
+  },
+  {
+    // Ajustes › Cuentas: la lista sale agrupada por fabricante; el detalle se edita con Guardar/Cancelar (Cancelar no
+    // cambia nada; Guardar cambia el nombre en el store y en `app-settings.json`); y «Gestionar cuentas» del menú del
+    // avatar abre Ajustes en esa cuenta, sin las opciones de color ni de eliminar que tenía el menú. Renombra una cuenta
+    // y la devuelve a su nombre. No crea ni elimina nada. Llega con Ajustes abierto y lo deja abierto.
+    name: 'Ajustes › Cuentas: lista por fabricante, detalle con Guardar/Cancelar y «Gestionar cuentas» desde el avatar',
+    state: { settingsSection: ui('settings.sections.accounts.nav') },
+    async run(page, { userDataDir }) {
+      const lista = page.locator('[data-record-list="accounts"]');
+      const cuentas = await page.evaluate(() => window.__mageDev.store.getState().accounts.map((a) => ({ id: a.id, alias: a.alias, provider: a.providerId })));
+      if (cuentas.length === 0) return { ok: false, detail: 'el perfil de prueba no tiene cuentas: falló la siembra' };
+      const fabricante = { claude: 'Claude', codex: 'Codex', agy: 'Antigravity' };
+      const esperados = ['Claude', 'Codex', 'Antigravity'].map((nombre) => ({ nombre, filas: cuentas.filter((c) => fabricante[c.provider] === nombre).length })).filter((g) => g.filas > 0);
+      const grupos = await page.evaluate(() => [...document.querySelectorAll('[data-record-list="accounts"] [data-record-group]')].map((g) => ({ nombre: g.getAttribute('data-record-group'), filas: g.querySelectorAll('[data-settings-account]').length })));
+      const cuenta = cuentas[0];
+      const previo = await page.evaluate((id) => window.__mageDev.store.getState().settings.aliasByAccount[id] ?? null, cuenta.id);
+      const aliasActual = () => page.evaluate((id) => window.__mageDev.store.getState().accounts.find((a) => a.id === id)?.alias ?? null, cuenta.id);
+      const nuevo = `${cuenta.alias}-vg`;
+      const campo = lista.getByRole('textbox', { name: ui('settings.accounts.field.nameAria'), exact: true });
+      const medido = {};
+      try {
+        await lista.locator(`[data-settings-account="${cssAttr(cuenta.id)}"] button[aria-expanded]`).click();
+        await campo.fill(nuevo);
+        await lista.getByRole('button', { name: ui('settings.records.cancel'), exact: true }).click();
+        medido.trasCancelar = { alias: await aliasActual(), campo: await campo.inputValue() };
+        await campo.fill(nuevo);
+        await lista.getByRole('button', { name: ui('settings.records.save'), exact: true }).click();
+        await page.waitForFunction(({ id, valor }) => window.__mageDev.store.getState().accounts.find((a) => a.id === id)?.alias === valor, { id: cuenta.id, valor: nuevo }, { timeout: CONFIG.actionTimeoutMs });
+        const enDisco = await waitForFile(path.join(userDataDir, 'app-settings.json'), (texto) => JSON.parse(texto).aliasByAccount?.[cuenta.id] === nuevo);
+        medido.enDisco = enDisco !== null && JSON.parse(enDisco).aliasByAccount?.[cuenta.id] === nuevo;
+        medido.fila = (await lista.locator(`[data-settings-account="${cssAttr(cuenta.id)}"]`).innerText()).includes(nuevo);
+      } finally {
+        await page.evaluate(({ id, valor }) => window.__mageDev.store.getState().renameAccount(id, valor), { id: cuenta.id, valor: previo });
+      }
+      Object.assign(medido, await manageFromAvatar(page, lista));
       const ok =
-        !principalOfrece && otraOfrece && texto.includes(ui('accounts.delete.loginAndSettings')) && texto.includes(ui('accounts.delete.sharedUntouched')) && siguen === cuentas.length;
-      return { ok, detail: JSON.stringify({ principalOfrece, otraOfrece, dice: texto.includes(ui('accounts.delete.loginAndSettings')), siguen }) };
+        JSON.stringify(grupos) === JSON.stringify(esperados.map((g) => ({ nombre: g.nombre, filas: g.filas }))) &&
+        medido.trasCancelar.alias === cuenta.alias && medido.trasCancelar.campo === cuenta.alias &&
+        medido.enDisco && medido.fila &&
+        medido.opcionesMenu === 1 && medido.gruposDeColor === 0 && medido.seccionAbierta && medido.cuentaElegida === 1;
+      return { ok, detail: JSON.stringify({ grupos, esperados, ...medido }) };
     },
   },
   {
@@ -14931,6 +14979,31 @@ async function measureAgyProfileLinks(page, userDataDir) {
 async function openSection(page, namePattern) {
   await page.getByRole('tab', { name: namePattern }).click();
   await page.waitForTimeout(150);
+}
+
+// Cierra Ajustes, abre el menú contextual del avatar de una cuenta (otra que la activa, si la hay) y pulsa «Gestionar
+// cuentas»: Ajustes vuelve a abrirse en Cuentas con esa cuenta elegida. Devuelve lo que midió. `lista` es el
+// localizador de la lista de cuentas de Ajustes.
+async function manageFromAvatar(page, lista) {
+  await page.evaluate(() => window.__mageDev.store.getState().closeSettings());
+  await page.locator(`${MODAL}[aria-labelledby="settings-title"]`).waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+  const visibles = await page.evaluate(() => {
+    const s = window.__mageDev.store.getState();
+    return s.accounts.filter((a) => a.id === s.activeAccountId || !s.settings.hiddenAccounts.includes(a.id)).map((a) => ({ id: a.id, activa: a.id === s.activeAccountId }));
+  });
+  const destino = visibles.find((v) => !v.activa) ?? visibles[0];
+  const avatares = page.locator(`[role="group"][aria-label="${cssAttr(ui('accounts.switcher.groupAria'))}"] button[aria-pressed]`);
+  await avatares.nth(visibles.indexOf(destino)).click({ button: 'right' });
+  const menu = page.locator('[data-account-menu="true"]');
+  await menu.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+  const opcionesMenu = await menu.getByRole('menuitem').count();
+  const gruposDeColor = await menu.getByRole('group').count();
+  await menu.getByRole('menuitem', { name: ui('accounts.menu.manage'), exact: true }).click();
+  await page.locator(`${MODAL}[aria-labelledby="settings-title"]`).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+  const elegida = lista.locator(`[data-settings-account="${cssAttr(destino.id)}"] button[aria-expanded="true"]`);
+  await elegida.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+  const seccionAbierta = (await page.locator('#settings-tab-accounts').getAttribute('aria-selected')) === 'true';
+  return { opcionesMenu, gruposDeColor, seccionAbierta, cuentaElegida: await elegida.count() };
 }
 
 function captureSettingsPosition(page) {

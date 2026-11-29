@@ -1,10 +1,7 @@
-import { useEffect, useState } from 'react';
-import { AnimatePresence, motion } from 'motion/react';
+import { useEffect, useRef, useState } from 'react';
 import type { AccountInfo } from '@shared/accounts';
 import { AGY_PROVIDER_ID, PROVIDER_TEMPLATES } from '@shared/providers';
 import { useWorkbenchStore } from '../workbenchStore';
-import { useDialogA11y } from '../a11y/useDialogA11y';
-import { MODAL_PANEL_VARIANTS, MODAL_SCRIM_VARIANTS } from '../motionPresets';
 import { ACCOUNT_VENDORS, accountHomeHint, accountKindsFor, accountVendorLabel, type AccountKindOption, type AccountVendor } from '../accountKinds';
 import { apiBilledLabel } from '../accountView';
 import { t as translate, useT } from '../../i18n/uiLanguage';
@@ -13,7 +10,8 @@ import { CliLoginPanel, useCliLogin } from './CliLoginPanel';
 import { ProviderForm } from './settings/ProviderForm';
 import { describeError } from '../describeError';
 
-// Dialogo de alta de cuenta (grupo E): cualquier celda de la matriz FABRICANTE × FORMA DE PAGO.
+// Flujo de alta de cuenta (grupo E), que Ajustes › Cuentas pinta en su panel de detalle: cualquier celda de la matriz
+// FABRICANTE × FORMA DE PAGO.
 //   - Claude · suscripcion: crea el dir + enlaces y lanza el login **por el CLI** (Fase 9.2): Mage
 //     spawnea `claude auth login`, abre su URL en una ventana privada y relaya el codigo. Nunca ve el
 //     token. Crear siempre implica intentar login -> no quedan cuentas "a medias".
@@ -22,25 +20,18 @@ import { describeError } from '../describeError';
 //   - Codex · suscripcion: crea su CODEX_HOME y abre el login de ChatGPT de su CLI (sin verificar).
 //   - agy · suscripcion: perfil propio por cuenta; Mage lanza agy (URL de Google), el usuario pega el codigo que da su web.
 //   - Local: el formulario de proveedor de Ajustes, reutilizado aqui (IP:puerto).
-export function AddAccountDialog(): React.JSX.Element {
-  const open = useWorkbenchStore((s) => s.addAccountOpen);
-  const close = useWorkbenchStore((s) => s.closeAddAccount);
+export function AddAccountFlow({ onClose }: { readonly onClose: () => void }): React.JSX.Element {
   const refreshAccounts = useWorkbenchStore((s) => s.refreshAccounts);
   const deleteAccount = useWorkbenchStore((s) => s.deleteAccount);
   const accounts = useWorkbenchStore((s) => s.accounts);
 
   return (
-    <AnimatePresence>
-      {open && (
-        <DialogBody
-          key="add-account"
-          onClose={close}
-          onRefresh={refreshAccounts}
-          onDelete={deleteAccount}
-          loggedIn={accounts.filter((a) => a.loginStatus === 'logged_in' && a.provider === 'Claude' && !a.apiBilled)}
-        />
-      )}
-    </AnimatePresence>
+    <FlowBody
+      onClose={onClose}
+      onRefresh={refreshAccounts}
+      onDelete={deleteAccount}
+      loggedIn={accounts.filter((a) => a.loginStatus === 'logged_in' && a.provider === 'Claude' && !a.apiBilled)}
+    />
   );
 }
 
@@ -52,53 +43,49 @@ interface BodyProps {
   readonly loggedIn: readonly { readonly id: string; readonly alias: string }[];
 }
 
-function DialogBody(props: BodyProps): React.JSX.Element {
+function FlowBody(props: BodyProps): React.JSX.Element {
   const [vendor, setVendor] = useState<AccountVendor>('anthropic');
   const t = useT();
   const kinds = accountKindsFor(vendor);
   const [kindIndex, setKindIndex] = useState(0);
   const kind = kinds[Math.min(kindIndex, kinds.length - 1)] ?? kinds[0]!;
   const [cancelLogin, setCancelLogin] = useState<() => void>(() => () => undefined);
-  const closeAll = (): void => {
-    cancelLogin();
-    props.onClose();
-  };
-  const dialogRef = useDialogA11y({ onClose: closeAll });
+  const closeAll = useCloseAll(props.onClose, cancelLogin);
   const pickVendor = (next: AccountVendor): void => {
     setVendor(next);
     setKindIndex(0);
   };
 
   return (
-    <motion.div
-      variants={MODAL_SCRIM_VARIANTS}
-      initial="initial"
-      animate="animate"
-      exit="exit"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-mg-scrim"
-      onClick={closeAll}
-    >
-      <motion.div
-        variants={MODAL_PANEL_VARIANTS}
-        ref={dialogRef}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="addaccount-title"
-        onClick={(e) => e.stopPropagation()}
-        className="flex w-[460px] flex-col gap-[14px] rounded-[11px] border border-mg-border-pop bg-mg-panel p-[18px] text-[12px] mg-shadow-modal"
-      >
-        <div id="addaccount-title" className="text-[13px] font-bold text-mg-text">
-          {t('accounts.add.title')}
-        </div>
-        <ChoiceGroup label={t('accounts.add.vendorLabel')} ariaLabel={t('accounts.add.vendorAria')} options={ACCOUNT_VENDORS.map((v) => ({ key: v.id, label: accountVendorLabel(v.id) }))} selected={vendor} onSelect={(key) => pickVendor(key as AccountVendor)} />
-        {kinds.length > 1 && (
-          <ChoiceGroup label={t('accounts.add.paymentLabel')} ariaLabel={t('accounts.add.paymentAria')} options={kinds.map((k, i) => ({ key: String(i), label: t(k.labelKey), flow: k.flow }))} selected={String(kinds.indexOf(kind))} onSelect={(key) => setKindIndex(Number(key))} />
-        )}
-        {kind.unverified && <div className="text-[10.5px] leading-[1.5] text-mg-warn">{t('prompt.providers.unverifiedNote')}</div>}
-        <KindBody key={`${vendor}-${kind.flow}`} kind={kind} props={props} onClose={closeAll} onLoginCancel={setCancelLogin} />
-      </motion.div>
-    </motion.div>
+    <div data-account-add-flow="true" className="flex flex-col gap-[14px] text-[12px]">
+      <ChoiceGroup label={t('accounts.add.vendorLabel')} ariaLabel={t('accounts.add.vendorAria')} options={ACCOUNT_VENDORS.map((v) => ({ key: v.id, label: accountVendorLabel(v.id) }))} selected={vendor} onSelect={(key) => pickVendor(key as AccountVendor)} />
+      {kinds.length > 1 && (
+        <ChoiceGroup label={t('accounts.add.paymentLabel')} ariaLabel={t('accounts.add.paymentAria')} options={kinds.map((k, i) => ({ key: String(i), label: t(k.labelKey), flow: k.flow }))} selected={String(kinds.indexOf(kind))} onSelect={(key) => setKindIndex(Number(key))} />
+      )}
+      {kind.unverified && <div className="text-[10.5px] leading-[1.5] text-mg-warn">{t('prompt.providers.unverifiedNote')}</div>}
+      <KindBody key={`${vendor}-${kind.flow}`} kind={kind} props={props} onClose={closeAll} onLoginCancel={setCancelLogin} />
+    </div>
   );
+}
+
+// Cierra el alta cancelando antes el login en marcha. Si Ajustes se cierra a mitad de un login (Escape, clic fuera) el
+// flujo se desmonta sin pasar por aquí, y el efecto lo cancela igual: el CLI no se queda esperando un código que nadie
+// va a pegar ni deja una cuenta a medias.
+function useCloseAll(onClose: () => void, cancelLogin: () => void): () => void {
+  const cancelRef = useRef(cancelLogin);
+  const closedRef = useRef(false);
+  cancelRef.current = cancelLogin;
+  useEffect(
+    () => () => {
+      if (!closedRef.current) cancelRef.current();
+    },
+    [],
+  );
+  return () => {
+    closedRef.current = true;
+    cancelLogin();
+    onClose();
+  };
 }
 
 function KindBody({

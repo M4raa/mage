@@ -184,6 +184,9 @@ const CONTEXT_PLACEHOLDER: ContextInfo = { usedTokens: '—', maxTokens: '200k',
 // Con qué se abre la pantalla «Tareas programadas» desde el panel de tareas: el diálogo de nueva tarea, o el detalle de una.
 export type ScheduledTasksIntent = { readonly kind: 'new' } | { readonly kind: 'task'; readonly taskId: string };
 
+// Con qué se abre Ajustes › Cuentas: el alta de una cuenta nueva, o una cuenta ya elegida. Solo en memoria.
+export type SettingsIntent = { readonly kind: 'addAccount' } | { readonly kind: 'account'; readonly accountId: string };
+
 export interface SendOptions {
   readonly mode?: SendMode;
   readonly attachmentPaths?: readonly (string | null)[];
@@ -205,7 +208,6 @@ export interface WorkbenchState extends PrState, PrActions, PrPanelStoreState, P
   splitLayout: SplitLayout;
   readonly context: ContextInfo;
   newTabOpen: boolean; // dialogo de nueva pestana (selector cuenta/proyecto/modelo) abierto
-  addAccountOpen: boolean; // dialogo de alta de cuenta (crear + login) abierto
   settingsOpen: boolean; // pantalla de Configuracion de la app (M2.3) abierta
   accountsUsageOpen: boolean; // pantalla «Cuentas y consumo» (P-038 V11) abierta
   scheduledTasksOpen: boolean; // pantalla «Tareas programadas» abierta
@@ -217,6 +219,8 @@ export interface WorkbenchState extends PrState, PrActions, PrPanelStoreState, P
   // Seccion con la que se abre Configuracion (P-028, 41: «Añadir cuenta» del gateway lleva a
   // «Proveedores y modelos»). null = la de siempre. La valida SettingsView contra su lista.
   settingsSection: string | null;
+  // Lo que Ajustes abre dentro de su sección (el alta de una cuenta, o una cuenta elegida). Se limpia al cerrar.
+  settingsIntent: SettingsIntent | null;
   // Version que enseña la pestaña de novedades; null = la instalada (el caso del arranque).
   releaseNotesVersion: string | null;
   // Version de Mage instalada ('' hasta que el arranque la pregunta a main).
@@ -499,9 +503,9 @@ export interface WorkbenchState extends PrState, PrActions, PrPanelStoreState, P
   // pestaña se vuelve a localizar. `null` = la pidio la barra del panel enfocado.
   newTabAnchorTabId: string | null;
   closeNewTab: () => void;
+  // El alta de cuenta vive en Ajustes › Cuentas: abrirla es abrir Ajustes allí con el alta abierta.
   openAddAccount: () => void;
-  closeAddAccount: () => void;
-  openSettings: (section?: string) => void;
+  openSettings: (section?: string, intent?: SettingsIntent) => void;
   openAccountsUsage: () => void;
   closeAccountsUsage: () => void;
   openScheduledTasks: (intent?: ScheduledTasksIntent) => void;
@@ -1673,7 +1677,6 @@ export function createWorkbenchStore(mage: MageClient) {
     splitLayout: singleLeaf(''),
     context: CONTEXT_PLACEHOLDER,
     newTabOpen: false,
-    addAccountOpen: false,
     accountSwitchPrompt: null,
     settingsOpen: false,
     accountsUsageOpen: false,
@@ -1682,6 +1685,7 @@ export function createWorkbenchStore(mage: MageClient) {
     artifactsLibraryOpen: false,
     workspaceReady: false,
     settingsSection: null,
+    settingsIntent: null,
     releaseNotesVersion: null,
     appVersion: '',
     settings: DEFAULT_APP_SETTINGS,
@@ -2847,10 +2851,9 @@ export function createWorkbenchStore(mage: MageClient) {
       set({ newTabOpen: true, newTabAnchorTabId: path === undefined ? null : leafAt(splitLayout, path).activeTabId });
     },
     closeNewTab: () => set({ newTabOpen: false, newTabAnchorTabId: null }),
-    openAddAccount: () => set({ addAccountOpen: true }),
-    closeAddAccount: () => set({ addAccountOpen: false }),
-    openSettings: (section) => set({ settingsOpen: true, settingsSection: section ?? null }),
-    closeSettings: () => set({ settingsOpen: false }),
+    openAddAccount: () => set({ settingsOpen: true, settingsSection: 'accounts', settingsIntent: { kind: 'addAccount' } }),
+    openSettings: (section, intent) => set({ settingsOpen: true, settingsSection: section ?? null, settingsIntent: intent ?? null }),
+    closeSettings: () => set({ settingsOpen: false, settingsIntent: null }),
     openAccountsUsage: () => set({ accountsUsageOpen: true }),
     closeAccountsUsage: () => set({ accountsUsageOpen: false }),
     openScheduledTasks: (intent) => set({ scheduledTasksOpen: true, scheduledTasksIntent: intent ?? null }),

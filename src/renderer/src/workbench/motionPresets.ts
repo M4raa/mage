@@ -17,7 +17,7 @@ export const EASE_EXIT = [0.4, 0, 1, 1] as const;
 const enter = (duration: number) => ({ duration, ease: EASE_ENTER });
 const exit = (duration: number) => ({ duration: duration * EXIT_FACTOR, ease: EASE_EXIT });
 
-// Modales grandes (AddAccountDialog, NewTabDialog): velo + panel.
+// Modales grandes (NewTabDialog, el aviso de cierre…): velo + panel.
 export const MODAL_SCRIM_VARIANTS: Variants = {
   initial: { opacity: 0 },
   animate: { opacity: 1, transition: enter(MOTION_S.slow) },

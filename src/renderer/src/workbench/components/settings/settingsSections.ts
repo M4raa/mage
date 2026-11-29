@@ -1,4 +1,5 @@
 import type { MessageKey } from '@shared/i18n/messageKeys.generated';
+import type { Account } from '../../types';
 import type { ProbeState } from './providerProbeStore';
 
 // Registro de las secciones de Ajustes y de sus grupos. Es lógica pura: `SettingsView` solo lo pinta.
@@ -10,6 +11,7 @@ export type SectionKey =
   | 'notifications'
   | 'keybindings'
   | 'appearance'
+  | 'accounts'
   | 'providers'
   | 'skills'
   | 'mcp'
@@ -60,6 +62,7 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
   section('notifications', 'settings.groups.general'),
   section('keybindings', 'settings.groups.general'),
   section('appearance', 'settings.groups.appearance'),
+  section('accounts', 'settings.groups.agents'),
   section('providers', 'settings.groups.agents'),
   section('skills', 'settings.groups.capabilities'),
   section('mcp', 'settings.groups.capabilities'),
@@ -88,10 +91,23 @@ export function initialSection(requested: string | null | undefined): SectionKey
   return SECTION_BY_KEY.get(requested)?.key ?? FIRST_SECTION;
 }
 
-// Contadores de problemas de la navegación (Cuentas, Proveedores y MCP). El de Proveedores ya cuenta; los otros
-// dos siguen sin datos: cada pieza que enciende su contador sustituye el suyo.
-export const accountProblems = (_accounts: readonly unknown[]): number => 0;
+// Contadores de problemas de la navegación (Cuentas, Proveedores y MCP). Los de Cuentas y Proveedores ya cuentan; el
+// de MCP sigue sin datos: la pieza que lo enciende sustituye el suyo.
 export const mcpProblems = (_rows: readonly unknown[]): number => 0;
+
+// Lo que el contador de Cuentas necesita de cada cuenta.
+export type AccountAttentionView = Pick<Account, 'loginStatus' | 'apiBilled'>;
+
+// Una cuenta «necesita algo» si es de suscripción y no tiene la sesión viva (sin login o caducada). Una de clave de API
+// no inicia sesión nunca, así que su estado de login no cuenta. El filtro «Necesitan algo» de la lista usa este mismo
+// predicado.
+export function accountNeedsAttention(account: AccountAttentionView): boolean {
+  return account.loginStatus !== 'logged_in' && !account.apiBilled;
+}
+
+export function accountProblems(accounts: readonly AccountAttentionView[]): number {
+  return accounts.filter(accountNeedsAttention).length;
+}
 
 // Lo que el contador de Proveedores necesita de cada uno de los que la lista enseña: de qué clase es y su sondeo
 // (`null` = aún no se ha lanzado).

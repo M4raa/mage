@@ -3953,6 +3953,47 @@ describe('openConversation — dueña del host', () => {
   });
 });
 
+// El alta de cuenta vive dentro de Ajustes › Cuentas: abrirla es abrir Ajustes con esa intención.
+describe('openAddAccount y settingsIntent', () => {
+  it('openAddAccount_opensSettingsOnAccountsWithAddIntent', () => {
+    const store = createWorkbenchStore(fakeMage());
+
+    store.getState().openAddAccount();
+
+    expect(store.getState().settingsOpen).toBe(true);
+    expect(store.getState().settingsSection).toBe('accounts');
+    expect(store.getState().settingsIntent).toEqual({ kind: 'addAccount' });
+  });
+
+  it('openSettings_withAccountIntent_carriesTheAccountId', () => {
+    const store = createWorkbenchStore(fakeMage());
+
+    store.getState().openSettings('accounts', { kind: 'account', accountId: 'C:\\.claude-p' });
+
+    expect(store.getState().settingsIntent).toEqual({ kind: 'account', accountId: 'C:\\.claude-p' });
+  });
+
+  it('openSettings_withoutIntent_clearsAPreviousOne', () => {
+    const store = createWorkbenchStore(fakeMage());
+    store.getState().openAddAccount();
+
+    store.getState().openSettings();
+
+    expect(store.getState().settingsIntent).toBeNull();
+    expect(store.getState().settingsSection).toBeNull();
+  });
+
+  it('closeSettings_clearsIntent', () => {
+    const store = createWorkbenchStore(fakeMage());
+    store.getState().openAddAccount();
+
+    store.getState().closeSettings();
+
+    expect(store.getState().settingsOpen).toBe(false);
+    expect(store.getState().settingsIntent).toBeNull();
+  });
+});
+
 // P-039: precio del plan y modo admin, en los ajustes.
 describe('setPlanPrice y setAdminMode', () => {
   const fresh = () => createWorkbenchStore(fakeMage({ saveSettings: vi.fn().mockResolvedValue(undefined) }));

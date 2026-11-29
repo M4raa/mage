@@ -81,7 +81,9 @@ function PlanPriceField({ account }: { readonly account: Account }): React.JSX.E
   );
 }
 
-function SessionButtons({ account }: { readonly account: Account }): React.JSX.Element {
+// Iniciar, reintentar o refrescar la sesión. También lo usa el detalle de Ajustes › Cuentas, que lo pinta dentro de un
+// formulario: por eso sus botones son `type="button"` y no envían Guardar.
+export function SessionButtons({ account }: { readonly account: Account }): React.JSX.Element {
   const t = useT();
   const refreshAccounts = useWorkbenchStore((s) => s.refreshAccounts);
   const refreshLogin = useWorkbenchStore((s) => s.refreshLogin);
@@ -102,9 +104,9 @@ function SessionButtons({ account }: { readonly account: Account }): React.JSX.E
   return (
     <div className="flex flex-col items-end gap-[6px]">
       <div className="flex gap-[6px]">
-        {loggedOut && <button className={BUTTON} onClick={() => login.begin(account.id, account.email)} disabled={login.phase === 'starting' || login.phase === 'submitting'}>{t('accountsUsage.login')}</button>}
-        {loggedOut && <button className={BUTTON} onClick={retry.run} disabled={retry.busy} data-retry-login={account.id}>{t('accountsUsage.retryLogin')}</button>}
-        {claudeSubscription && account.loginStatus === 'expired' && <button className={BUTTON} onClick={runRefresh} disabled={refreshing} data-refresh-login={account.id} data-tip={t('accountsUsage.refreshLoginTip')}>{refreshing ? t('accountsUsage.refreshLoginBusy') : t('accountsUsage.refreshLogin')}</button>}
+        {loggedOut && <button type="button" className={BUTTON} onClick={() => login.begin(account.id, account.email)} disabled={login.phase === 'starting' || login.phase === 'submitting'}>{t('accountsUsage.login')}</button>}
+        {loggedOut && <button type="button" className={BUTTON} onClick={retry.run} disabled={retry.busy} data-retry-login={account.id}>{t('accountsUsage.retryLogin')}</button>}
+        {claudeSubscription && account.loginStatus === 'expired' && <button type="button" className={BUTTON} onClick={runRefresh} disabled={refreshing} data-refresh-login={account.id} data-tip={t('accountsUsage.refreshLoginTip')}>{refreshing ? t('accountsUsage.refreshLoginBusy') : t('accountsUsage.refreshLogin')}</button>}
       </div>
       {loggedOut && retry.done && <span data-retry-login-result={account.id} className="max-w-[260px] text-right text-[10.5px] text-mg-muted">{t('accountsUsage.retryLoginNoSession')}</span>}
       <CliLoginPanel login={login} />

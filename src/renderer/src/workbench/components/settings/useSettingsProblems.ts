@@ -3,7 +3,7 @@ import { useWorkbenchStore } from '../../workbenchStore';
 import { providerEntries } from '../../models';
 import { isProviderListed } from './providersModel';
 import { useProviderProbeStore } from './providerProbeStore';
-import { providerProblems, type NavBadgeView, type SectionKey } from './settingsSections';
+import { accountProblems, providerProblems, type NavBadgeView, type SectionKey } from './settingsSections';
 
 export type SettingsBadges = Readonly<Partial<Record<SectionKey, NavBadgeView>>>;
 
@@ -12,6 +12,7 @@ export type SettingsBadges = Readonly<Partial<Record<SectionKey, NavBadgeView>>>
 // aparecer). Al cerrar Ajustes se olvida el sondeo, para que la próxima apertura vuelva a comprobar.
 export function useSettingsProblems(): SettingsBadges {
   const customProviders = useWorkbenchStore((s) => s.settings.customProviders);
+  const accounts = useWorkbenchStore((s) => s.accounts);
   const probes = useProviderProbeStore((s) => s.probes);
   const probeAll = useProviderProbeStore((s) => s.probeAll);
   const reset = useProviderProbeStore((s) => s.reset);
@@ -25,5 +26,9 @@ export function useSettingsProblems(): SettingsBadges {
 
   const listed = entries.filter((entry) => isProviderListed(entry, probes[entry.id] ?? null));
   const providers = providerProblems(listed.map((entry) => ({ kind: entry.kind, probe: probes[entry.id] ?? null })));
-  return providers > 0 ? { providers: { count: providers, tone: 'err' } } : {};
+  const accountCount = accountProblems(accounts);
+  // Una sesión caducada se arregla iniciándola (ámbar); un endpoint que no responde es un fallo (rojo).
+  const accountBadge: SettingsBadges = accountCount > 0 ? { accounts: { count: accountCount, tone: 'warn' } } : {};
+  const providerBadge: SettingsBadges = providers > 0 ? { providers: { count: providers, tone: 'err' } } : {};
+  return { ...accountBadge, ...providerBadge };
 }

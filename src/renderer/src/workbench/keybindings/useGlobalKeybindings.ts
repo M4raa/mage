@@ -31,7 +31,7 @@ function toKeyEventLike(e: KeyboardEvent): KeyEventLike {
 // Cualquiera de los modales reales abierto: el resolver global se apaga por completo mientras dure
 // (el modal se queda con el teclado; su propio Escape/Tab los gestiona useDialogA11y, ajeno al catalogo).
 function isAnyDialogOpen(state: WorkbenchState): boolean {
-  return state.newTabOpen || state.addAccountOpen || state.settingsOpen || state.accountSwitchPrompt !== null;
+  return state.newTabOpen || state.settingsOpen || state.accountSwitchPrompt !== null;
 }
 
 function runGlobalAction(actionId: string): void {

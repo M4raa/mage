@@ -4,7 +4,7 @@ import { useWorkbenchStore } from '../workbenchStore';
 import { visibleAccounts } from '../accountView';
 import type { Account } from '../types';
 import { loginDot, loginLabel } from './accountBadge';
-import { AccountMenu, DeleteAccountDialog } from './AccountMenu';
+import { AccountMenu } from './AccountMenu';
 import { useT } from '../../i18n/uiLanguage';
 
 // Selector de cuenta de la CABECERA (peticion del usuario). Antes vivia en la columna izquierda a
@@ -27,9 +27,8 @@ export function AccountSwitcher({ orientation }: { readonly orientation: 'horizo
   // Con una conversacion abierta de otra cuenta no basta con cambiar la activa (P-026 2.7).
   const requestAccountSwitch = useWorkbenchStore((s) => s.requestAccountSwitch);
   const openAddAccount = useWorkbenchStore((s) => s.openAddAccount);
-  // Menu contextual del avatar (P-028, 2 y 30) y la confirmacion de borrado que abre.
+  // Menu contextual del avatar: lleva a Ajustes › Cuentas.
   const [menu, setMenu] = useState<{ readonly account: Account; readonly x: number; readonly y: number } | null>(null);
-  const [deleting, setDeleting] = useState<Account | null>(null);
   const t = useT();
 
   // Sin cuentas descubiertas todavia no se pinta nada: un grupo con solo "＋" en la cabecera es ruido
@@ -72,12 +71,8 @@ export function AccountSwitcher({ orientation }: { readonly orientation: 'horizo
             x={menu.x}
             y={menu.y}
             onClose={() => setMenu(null)}
-            onRequestDelete={() => setDeleting(menu.account)}
           />
         )}
-      </AnimatePresence>
-      <AnimatePresence>
-        {deleting !== null && <DeleteAccountDialog key="delete-account" account={deleting} onClose={() => setDeleting(null)} />}
       </AnimatePresence>
     </div>
   );

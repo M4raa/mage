@@ -94,7 +94,7 @@ function DialogBody({
 
   // Cerrar el dialogo (Escape, clic fuera, Cancelar) tiene que MATAR el CLI de re-login: si no, queda
   // un `claude setup-token` esperando un codigo que ya nadie va a pegar y el siguiente intento se
-  // encuentra con "ya hay un login en curso" (lo avisa CliLoginPanel.tsx; AddAccountDialog ya lo hacia).
+  // encuentra con "ya hay un login en curso" (lo avisa CliLoginPanel.tsx; AddAccountFlow ya lo hacia).
   const cancelAll = (): void => {
     relogin.cancel();
     onCancel();
