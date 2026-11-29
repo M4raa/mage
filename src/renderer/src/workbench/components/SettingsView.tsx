@@ -2,7 +2,7 @@ import { Fragment, useEffect, useRef, useState } from 'react';
 import { LanguageControl } from './LanguageControl';
 import { AvatarsPlacementControl, SeparatorContrastControl } from './AppearanceChoice';
 import { canCheckForUpdates, updateStatusText } from '../updateStatus';
-import type { ImportedTheme, NotificationRule, ThemePreference } from '@shared/settings';
+import type { ImportedTheme, ThemePreference } from '@shared/settings';
 import { UI_SCALE_MAX, UI_SCALE_MIN, UI_SCALE_STEP } from '@shared/settings';
 import type { KeybindingOverride } from '@shared/settings';
 import type { AboutInfo } from '@shared/ipc';
@@ -10,6 +10,7 @@ import { useWorkbenchStore } from '../workbenchStore';
 import { SETTINGS_SECTIONS, initialSection, sectionByKey, type SectionKey } from './settings/settingsSections';
 import { ConversationsSection } from './settings/ConversationsSection';
 import { HooksPermissionsSection } from './settings/HooksPermissionsSection';
+import { NotificationsSection } from './settings/NotificationsSection';
 import { WindowSection } from './settings/WindowSection';
 import { LibrarySection } from './settings/LibrarySection';
 import { ConnectorsPage } from './settings/ConnectorsPage';
@@ -20,7 +21,6 @@ import { ProvidersSection } from './settings/ProvidersSection';
 import { ThemeMarketSection } from './settings/ThemeMarketSection';
 import { useDialogA11y } from '../a11y/useDialogA11y';
 import { Icon } from './Icon';
-import { compileSafely } from '../notify';
 import { KEYBINDING_ACTIONS, type KeybindingAction } from '../keybindings/actionCatalog';
 import { findConflict } from '../keybindings/conflicts';
 import { comboFromEvent, displayKeyCombo, formatKeyCombo, parseKeyCombo } from '../keybindings/keyParser';
@@ -30,7 +30,6 @@ import { changelogEntriesFor } from '../releaseNotesContent';
 import { useT, useUiLanguageStore } from '../../i18n/uiLanguage';
 import { aboutNoticesText } from '../aboutView';
 import type { MessageKey } from '@shared/i18n/messageKeys.generated';
-import type { Translate } from '@shared/i18n/translator';
 import { describeError } from '../describeError';
 
 // Contadores de problemas de la navegación (Cuentas, Proveedores y MCP). Todavía ninguna sección tiene
@@ -65,8 +64,6 @@ export function SettingsView(): React.JSX.Element | null {
 function SettingsDialog(): React.JSX.Element {
   const t = useT();
   const closeSettings = useWorkbenchStore((s) => s.closeSettings);
-  const rules = useWorkbenchStore((s) => s.settings.notificationRules);
-  const saveNotificationRules = useWorkbenchStore((s) => s.saveNotificationRules);
   const theme = useWorkbenchStore((s) => s.settings.theme);
   const setTheme = useWorkbenchStore((s) => s.setTheme);
   const backgroundOpacity = useWorkbenchStore((s) => s.settings.backgroundOpacity);
@@ -163,7 +160,7 @@ function SettingsDialog(): React.JSX.Element {
             tabIndex={0}
             className="flex min-h-0 flex-1 flex-col"
           >
-            {section === 'notifications' && <NotificationRulesSection rules={rules} onChange={saveNotificationRules} />}
+            {section === 'notifications' && <NotificationsSection />}
             {section === 'appearance' && (
               <AppearanceSection
                 theme={theme}
@@ -675,167 +672,6 @@ function KeybindingRow({
       )}
     </div>
   );
-}
-
-// Id de regla nueva: sufijo numerico por encima del mayor existente (las reglas persisten entre
-// arranques; un contador que reinicia a 0 colisionaria con ids restaurados, patron de advanceTabSeqPast).
-function nextRuleId(rules: readonly NotificationRule[]): string {
-  let max = 0;
-  for (const rule of rules) {
-    const match = /^rule(\d+)$/.exec(rule.id);
-    if (match !== null) max = Math.max(max, Number(match[1]));
-  }
-  return `rule${max + 1}`;
-}
-
-// Ejemplos de un clic (Ronda 3, item 4): el usuario no tenia por donde empezar con las regex. Van con
-// clases [Aa] porque el matcher compila SIN el flag `i` (mismo comportamiento que en tiempo real).
-// `label` es la clave del nombre: se traduce al pintar y al crear la regla (el nombre guardado es texto del usuario).
-const RULE_PRESETS = [
-  { label: 'settings.notifications.presets.error', pattern: '[Ee]rror|[Ff]all(o|ó|ido)|[Ff]ailed' },
-  { label: 'settings.notifications.presets.decision', pattern: '[Cc]onfirma|[Nn]ecesito que|¿[Qq]uieres' },
-  { label: 'settings.notifications.presets.longTask', pattern: '[Cc]ompletado|[Tt]erminado|[Dd]esplegado' },
-] as const satisfies readonly { readonly label: MessageKey; readonly pattern: string }[];
-
-type RulePreset = (typeof RULE_PRESETS)[number];
-
-// Seccion de reglas: lista editable (label, patron, toggle, borrar) + "Añadir regla". La validacion
-// del regex es EN VIVO: un patron invalido se marca en rojo y ademas se guarda desactivado de facto
-// (el matcher lo ignora igualmente con su try/catch: doble cinturon).
-function NotificationRulesSection({
-  rules,
-  onChange,
-}: {
-  readonly rules: readonly NotificationRule[];
-  readonly onChange: (rules: readonly NotificationRule[]) => void;
-}): React.JSX.Element {
-  const t = useT();
-  const patch = (id: string, changes: Partial<NotificationRule>): void =>
-    onChange(rules.map((r) => (r.id === id ? { ...r, ...changes } : r)));
-  const remove = (id: string): void => onChange(rules.filter((r) => r.id !== id));
-  const add = (): void =>
-    onChange([...rules, { id: nextRuleId(rules), label: '', pattern: '', enabled: true }]);
-  const addPreset = (preset: RulePreset): void =>
-    onChange([...rules, { id: nextRuleId(rules), label: t(preset.label), pattern: preset.pattern, enabled: true }]);
-
-  return (
-    <div className="flex min-h-0 flex-1 flex-col gap-[10px] overflow-y-auto p-[14px_16px]">
-      {/* Aclaracion pedida por el usuario (Ronda 3, item 4): creia que TODAS las notificaciones
-          dependian de estas reglas y escribia regex para casos que ya funcionan solos. */}
-      <p className="text-[11px] leading-[1.5] text-mg-sec">
-        <strong>{t('settings.notifications.noConfigNeeded')}</strong> {t('settings.notifications.noConfigNeededDetail')}
-      </p>
-      <p className="text-[11px] leading-[1.5] text-mg-sec">
-        {t('settings.notifications.extraPrefix')} <strong>{t('settings.notifications.extraEmphasis')}</strong>{' '}
-        {t('settings.notifications.extraMiddle')} <strong>{t('settings.notifications.contentEmphasis')}</strong>{' '}
-        {t('settings.notifications.extraSuffix')}
-      </p>
-      {rules.length === 0 && <div className="text-[11.5px] text-mg-muted">{t('settings.notifications.empty')}</div>}
-      {rules.map((rule) => (
-        <RuleRow key={rule.id} rule={rule} onPatch={(c) => patch(rule.id, c)} onRemove={() => remove(rule.id)} />
-      ))}
-      <div className="flex flex-wrap items-center gap-[6px]">
-        <button
-          onClick={add}
-          className="rounded-[7px] border border-mg-border-emph px-[12px] py-[5px] text-[11.5px] text-mg-body2 hover:bg-mg-hover"
-        >
-          {t('settings.notifications.addRule')}
-        </button>
-        <span className="text-[11px] text-mg-ter">{t('settings.notifications.presetsIntro')}</span>
-        {RULE_PRESETS.map((preset) => (
-          <button
-            key={preset.label}
-            onClick={() => addPreset(preset)}
-            data-tip={preset.pattern}
-            className="rounded-[7px] border border-mg-border-ctrl px-[10px] py-[5px] text-[11.5px] text-mg-sec hover:bg-mg-hover hover:text-mg-body"
-          >
-            {t(preset.label)}
-          </button>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-function RuleRow({
-  rule,
-  onPatch,
-  onRemove,
-}: {
-  readonly rule: NotificationRule;
-  readonly onPatch: (changes: Partial<NotificationRule>) => void;
-  readonly onRemove: () => void;
-}): React.JSX.Element {
-  const patternError = validatePattern(rule.pattern);
-  const errorId = `rule-pattern-error-${rule.id}`;
-  // Banco de pruebas del patron (Ronda 3, item 4): solo feedback en vivo, no se guarda en ningun
-  // sitio. Usa el MISMO compilador que el matcher real, para que lo que se ve aqui sea lo que pasara.
-  const [probe, setProbe] = useState('');
-  const probeMatches = probe.length > 0 && compileSafely(rule.pattern)?.test(probe) === true;
-  const t = useT();
-  return (
-    <div className="flex flex-col gap-[6px] rounded-[9px] border border-mg-border-ctrl bg-mg-code p-[10px]">
-      <div className="flex items-center gap-[8px]">
-        <input
-          value={rule.label}
-          onChange={(e) => onPatch({ label: e.target.value })}
-          placeholder={t('settings.notifications.ruleName')}
-          aria-label={t('settings.notifications.ruleName')}
-          className="w-[180px] rounded-[6px] border border-mg-border-subtle bg-mg-panel px-[8px] py-[4px] text-[11.5px] text-mg-body outline-none placeholder:text-mg-muted"
-        />
-        <label className="ml-auto flex items-center gap-[5px] text-[11px] text-mg-sec">
-          <input type="checkbox" checked={rule.enabled} onChange={(e) => onPatch({ enabled: e.target.checked })} />
-          {t('settings.notifications.ruleEnabled')}
-        </label>
-        <button onClick={onRemove} data-tip={t('settings.notifications.removeRule')} aria-label={t('settings.notifications.removeRule')} className="text-[12px] text-mg-muted hover:text-mg-danger">
-          <Icon name="trash" size={12} />
-        </button>
-      </div>
-      <input
-        value={rule.pattern}
-        onChange={(e) => onPatch({ pattern: e.target.value })}
-        placeholder={t('settings.notifications.patternPlaceholder')}
-        aria-label={t('settings.notifications.patternAria')}
-        aria-invalid={patternError !== null}
-        aria-describedby={patternError !== null ? errorId : undefined}
-        className={`w-full rounded-[6px] border bg-mg-panel px-[8px] py-[4px] font-mono text-[11.5px] text-mg-body outline-none placeholder:text-mg-muted ${
-          patternError === null ? 'border-mg-border-subtle' : 'border-mg-danger-emph'
-        }`}
-      />
-      {patternError !== null && <div id={errorId} role="alert" className="text-[10.5px] text-mg-danger">{t('settings.notifications.invalidPattern', { error: patternError })}</div>}
-      <div className="flex items-center gap-[8px]">
-        <input
-          value={probe}
-          onChange={(e) => setProbe(e.target.value)}
-          placeholder={t('settings.notifications.probePlaceholder')}
-          aria-label={t('settings.notifications.probeAria')}
-          className="min-w-0 flex-1 rounded-[6px] border border-mg-border-subtle bg-mg-panel px-[8px] py-[4px] text-[11.5px] text-mg-body outline-none placeholder:text-mg-muted"
-        />
-        <span
-          role="status"
-          className={`shrink-0 text-[11px] ${probe.length === 0 ? 'text-mg-muted' : probeMatches ? 'text-mg-focus' : 'text-mg-ter'}`}
-        >
-          {probeResultText(probe, probeMatches, t)}
-        </span>
-      </div>
-    </div>
-  );
-}
-
-// Resultado del banco de pruebas: raya sin texto, y si no, si casa o no.
-function probeResultText(probe: string, matches: boolean, t: Translate): string {
-  if (probe.length === 0) return '—';
-  return matches ? t('settings.notifications.probeMatches') : t('settings.notifications.probeNoMatch');
-}
-
-// Valida un patron en vivo; devuelve el mensaje de error o null si compila. Frontera segura.
-function validatePattern(pattern: string): string | null {
-  try {
-    new RegExp(pattern);
-    return null;
-  } catch (err) {
-    return err instanceof Error ? err.message : String(err);
-  }
 }
 
 // Carpetas autorizadas para lanzar un agente. Existe por una razon concreta: sin marcha atras, una
