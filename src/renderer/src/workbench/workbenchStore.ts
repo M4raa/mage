@@ -80,6 +80,7 @@ import { deliveryNotices } from './sendNow';
 import { readOnlyLockMessage, type ConversationLockStatus } from '@shared/conversationLock';
 import { lockRefOf } from './conversationLockSync';
 import { conversationIdOfTab } from './conversationId';
+import { popClosedTab, pushClosedTab, type ClosedTabEntry } from './closedTabsStack';
 import type { Account, AccountSwitchPrompt, Block, ChatStatus, ContextInfo, ImageAttachment, PermissionView, PromptDraft, RateLimitNotice, SessionExtensions, Tab } from './types';
 import type { ConversationSummary } from '@shared/conversations';
 import { planOpenConversation, tabFromConversation } from './conversationList';
@@ -387,6 +388,11 @@ export interface WorkbenchState extends PrState, PrActions, PrPanelStoreState, P
   closeTab: (tabId: string, options?: { readonly moved?: boolean; readonly stop?: boolean }) => Promise<void>;
   // Cierra la pestana ACTIVA (D5, atajo tab.close): resuelve el id activo y delega en closeTab.
   closeActiveTab: () => void;
+  // Pestañas cerradas de esta ventana (la cima es la ultima), para reabrirlas. No se persiste.
+  closedTabs: readonly ClosedTabEntry[];
+  // Reabre la ultima pestaña cerrada (atajo tab.reopenClosed); si su conversacion ya esta abierta aqui, la
+  // activa en vez de duplicarla. Pila vacia: no hace nada.
+  reopenClosedTab: () => void;
   // Cierre a mano de UNA pestaña (✕, clic central, menú, atajo): si trabaja, según `runningTabClose` pregunta,
   // la deja en segundo plano o la para; si no, cierra sin más.
   requestCloseTab: (tabId: string) => void;
@@ -1029,6 +1035,18 @@ function movableTab(state: WorkbenchState, tabId: string): PersistedTab {
   const [persisted] = toPersistedWorkspace([tab], tab.id, state.sessionIdByChat).tabs;
   if (persisted === undefined) throw new Error(`No se pudo serializar la pestaña ${JSON.stringify(tabId)}`);
   return persisted;
+}
+
+// La entrada de la pila de cerradas de una pestaña: la misma serializacion que `movableTab` pero SIN el
+// bloqueo por turno en marcha (cerrar una que trabaja tambien se puede reabrir). `null` si la pestaña no
+// existe o aun no tiene conversacion (nada que reanudar).
+function closedTabEntry(state: WorkbenchState, tabId: string): ClosedTabEntry | null {
+  const tab = state.tabs.find((t) => t.id === tabId);
+  if (tab === undefined) return null;
+  const conversationId = conversationIdOfTab(tab, state.sessionIdByChat[tabId]);
+  if (conversationId === undefined) return null;
+  const [persisted] = toPersistedWorkspace([tab], tab.id, state.sessionIdByChat).tabs;
+  return persisted === undefined ? null : { persisted, conversationId };
 }
 
 // La pestaña abierta de una conversacion (viva o por reanudar), si la hay.
@@ -1900,6 +1918,8 @@ export function createWorkbenchStore(mage: MageClient) {
       // el resto de su estado por pestaña: es la misma fuga que B12, en otro sitio (4.1).
       disposeTranscriptStore(tabId);
       taskIdByTab.delete(tabId);
+      // Antes de quitarla: una pestaña que se va a otra ventana (`moved`) no se apila, vive alli.
+      const closed = options?.moved === true ? null : closedTabEntry(get(), tabId);
       set((s) => {
         const tabs = s.tabs.filter((t) => t.id !== tabId);
         const activeTabId = s.activeTabId === tabId ? nextActiveAfterClose(s.tabs, s.splitLayout, tabId) : s.activeTabId;
@@ -1910,6 +1930,7 @@ export function createWorkbenchStore(mage: MageClient) {
           tabs,
           activeTabId,
           splitLayout,
+          ...(closed === null ? {} : { closedTabs: pushClosedTab(s.closedTabs, closed) }),
           blocksByChat: without(s.blocksByChat, tabId),
           sessionIdByChat: without(s.sessionIdByChat, tabId),
           streamingIdByChat: without(s.streamingIdByChat, tabId),
@@ -1963,6 +1984,18 @@ export function createWorkbenchStore(mage: MageClient) {
     closeActiveTab: () => {
       const tabId = get().activeTabId;
       if (tabId.length > 0) get().requestCloseTab(tabId);
+    },
+
+    closedTabs: [],
+
+    reopenClosedTab: () => {
+      const popped = popClosedTab(get().closedTabs);
+      if (popped === null) return;
+      set({ closedTabs: popped.rest });
+      const open = tabOfConversation(get(), popped.entry.conversationId);
+      if (open === undefined) get().adoptTab(popped.entry.persisted);
+      else get().setActiveTab(open.id);
+      get().focusPrompt();
     },
 
     requestCloseTab: (tabId) => {

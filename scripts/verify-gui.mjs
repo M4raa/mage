@@ -13737,6 +13737,20 @@ const CHECKS = [
     },
   },
   {
+    // Sin Enter ni CLI: la conversacion se simula con un `resumeSessionId` sembrado en una temporal (basta para
+    // que sea apilable); la pila de cerradas y las pestañas se dejan como estaban.
+    name: 'Pestañas: Ctrl+Mayús+T reabre la última pestaña cerrada',
+    async run(page) {
+      const previo = await snapshotTabsState(page);
+      const pilaPrevia = await page.evaluate(() => window.__mageDev.store.getState().closedTabs);
+      try {
+        return await medirReabrirPestanaCerrada(page);
+      } finally {
+        await restoreTabsState(page, { ...previo, closedTabs: pilaPrevia });
+      }
+    },
+  },
+  {
     // Grupo 0 (0.1.2, ficha D11 de P-032): UN turno minimo de verdad, de punta a punta — teclear, Enter,
     // proceso del CLI, respuesta pintada. Es la unica comprobacion que envia: todas las demas miden sin
     // gastar. Contra Claude con el modelo y el esfuerzo mas bajos; si la cuenta lleva gastado mas del
@@ -15608,6 +15622,39 @@ async function openFocusedSplitPair(page) {
   await page.locator(`[data-pane-tab-id="${tabB}"] [data-prompt-editor="true"]`).click();
   await page.waitForTimeout(CONFIG.settleMs);
   return { tabA, tabB };
+}
+
+// Cierra con Ctrl+W una temporal con conversacion y la reabre con Ctrl+Mayús+T: vuelve una pestaña con su mismo título
+// y su misma conversacion, activa y en la barra, y la pila queda vacia (la reabierta se saca de ella).
+async function medirReabrirPestanaCerrada(page) {
+  const title = 'vg-reabrir-cerrada';
+  const conversation = 'vg-reabrir-conversacion';
+  const barTab = (id) => page.locator(`[role="tab"][data-tab-id="${id}"]`);
+  await openTemporaryConversation(page);
+  const closedId = await page.evaluate(({ title: t, conversation: c }) => {
+    const store = window.__mageDev.store;
+    const id = store.getState().activeTabId;
+    store.setState((s) => ({ tabs: s.tabs.map((tab) => (tab.id === id ? { ...tab, title: t, resumeSessionId: c } : tab)) }));
+    return id;
+  }, { title, conversation });
+  await barTab(closedId).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+  await page.keyboard.press('Control+KeyW');
+  await barTab(closedId).waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+  const stackAfterClose = await page.evaluate(() => window.__mageDev.store.getState().closedTabs.length);
+  // El foco puede haberse quedado en el input de la pestaña cerrada: se suelta para que el atajo llegue a la ventana.
+  await page.evaluate(() => document.activeElement?.blur());
+  await page.keyboard.press('Control+Shift+KeyT');
+  const read = () => page.evaluate((c) => {
+    const s = window.__mageDev.store.getState();
+    const matches = s.tabs.filter((tab) => tab.resumeSessionId === c);
+    return { ids: matches.map((tab) => tab.id), titles: matches.map((tab) => tab.title), active: s.activeTabId, stack: s.closedTabs.length };
+  }, conversation);
+  await page.waitForFunction((c) => window.__mageDev.store.getState().tabs.some((tab) => tab.resumeSessionId === c), conversation, { timeout: CONFIG.actionTimeoutMs });
+  const reopened = await read();
+  const [reopenedId] = reopened.ids;
+  const inBar = reopenedId === undefined ? 0 : await barTab(reopenedId).count();
+  const ok = stackAfterClose >= 1 && reopened.ids.length === 1 && reopened.titles[0] === title && reopened.active === reopenedId && inBar === 1 && reopened.stack === stackAfterClose - 1;
+  return { ok, detail: JSON.stringify({ closedId, stackAfterClose, reopened, inBar }) };
 }
 
 function editorTextOf(page, tabId) {

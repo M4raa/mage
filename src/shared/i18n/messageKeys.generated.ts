@@ -1733,6 +1733,7 @@ export interface MessageValues {
   readonly "menu.action.tabClose": never;
   readonly "menu.action.tabNext": never;
   readonly "menu.action.tabPrevious": never;
+  readonly "menu.action.tabReopenClosed": never;
   readonly "menu.action.togglePanel": { readonly "title": string | number };
   readonly "menu.action.windowNew": never;
   readonly "menu.category.app": never;

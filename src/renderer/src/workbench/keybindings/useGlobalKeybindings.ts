@@ -55,6 +55,9 @@ function runGlobalAction(actionId: string): void {
     case 'tab.close':
       store.closeActiveTab();
       return;
+    case 'tab.reopenClosed':
+      store.reopenClosedTab();
+      return;
     case 'tab.next':
       store.cycleTab('next');
       return;

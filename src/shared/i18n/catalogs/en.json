@@ -1731,6 +1731,7 @@
   "menu.action.tabClose": "Close tab",
   "menu.action.tabNext": "Next tab",
   "menu.action.tabPrevious": "Previous tab",
+  "menu.action.tabReopenClosed": "Reopen closed tab",
   "menu.action.togglePanel": "Show/hide panel: {title}",
   "menu.action.windowNew": "New window",
   "menu.category.app": "Application",

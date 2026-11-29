@@ -1731,6 +1731,7 @@
   "menu.action.tabClose": "Cerrar pestaña",
   "menu.action.tabNext": "Siguiente pestaña",
   "menu.action.tabPrevious": "Pestaña anterior",
+  "menu.action.tabReopenClosed": "Reabrir pestaña cerrada",
   "menu.action.togglePanel": "Mostrar/ocultar panel: {title}",
   "menu.action.windowNew": "Nueva ventana",
   "menu.category.app": "Aplicación",
