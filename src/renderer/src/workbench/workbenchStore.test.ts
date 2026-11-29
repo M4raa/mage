@@ -3435,7 +3435,7 @@ describe('adoptLiveSession (U17)', () => {
       const store = mountedHost(attachSession, { notify: vi.fn().mockResolvedValue(undefined), createSession });
       await store.getState().adoptLiveSession(mcpSession());
 
-      await store.getState().openDelegatedSession('s-host');
+      const openedResult = await store.getState().openDelegatedSession('s-host');
 
       const opened = store.getState().tabs.find((t) => t.id !== 'tab1');
       expect(store.getState().activeTabId).toBe(opened?.id);
@@ -3443,19 +3443,23 @@ describe('adoptLiveSession (U17)', () => {
       expect(createSession).not.toHaveBeenCalled();
       expect(attachSession).toHaveBeenCalledTimes(2);
       expect(store.getState().backgroundSessions).toEqual({});
+      expect(opened).toBeDefined();
+      expect(openedResult).toBe(true);
     });
 
-    it('openDelegatedSession_yaNoViveEnMain_lanzaYQuitaLaEntrada', async () => {
+    it('openDelegatedSession_yaNoViveEnMain_devuelveFalseQuitaLaEntradaYRecargaElHistorial', async () => {
       const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
       const attachSession = vi.fn().mockResolvedValueOnce(snapshotOf({ state: 'running' })).mockRejectedValueOnce(new Error('sesión desaparecida'));
-      const store = mountedHost(attachSession);
+      const listConversations = vi.fn().mockResolvedValue([]);
+      const store = mountedHost(attachSession, { listConversations });
       await store.getState().adoptLiveSession(mcpSession());
-      store.setState({ loadConversationHistory: vi.fn().mockResolvedValue(undefined) });
 
-      await expect(store.getState().openDelegatedSession('s-host')).rejects.toThrow('s-host');
+      const result = await store.getState().openDelegatedSession('s-host');
 
+      expect(result).toBe(false);
       expect(store.getState().backgroundSessions).toEqual({});
       expect(store.getState().tabs).toHaveLength(1);
+      expect(listConversations).toHaveBeenCalled();
       warn.mockRestore();
     });
 
