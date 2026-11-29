@@ -15,6 +15,8 @@ export interface PendingLaunch {
   readonly requestId: string;
   readonly metadata: SessionMetadata;
   readonly since: string;
+  // Una conversación independiente (`detached`): la creadora solo ve su tarjeta, no la tiene por suya.
+  readonly detached?: boolean;
   // Arranca la sesión por el camino de siempre con lo elegido; lanza si lo elegido no vale (y sigue pendiente).
   readonly start: (choice: LaunchChoice) => Promise<void>;
   // El usuario no la lanzó: avisa a la creadora.

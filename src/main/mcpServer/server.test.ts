@@ -69,7 +69,7 @@ describe('Mage MCP server', () => {
       expect(tool.inputSchema.additionalProperties).toBe(false);
       expect(tool.outputSchema?.type).toBe('object');
     }
-    expect(client.getServerVersion()).toEqual({ name: 'mage', version: '3' });
+    expect(client.getServerVersion()).toEqual({ name: 'mage', version: '4' });
   });
   it('initialize_instrucciones_recomiendanMirarElUsoYReanudar', async () => {
     const { client } = await connect();
@@ -250,6 +250,44 @@ describe('Mage MCP server', () => {
       const { call } = await connect({ port: withUsage(), scope: { accountIds: ['a'] } });
       const first = await call('get_usage');
       expect(await call('get_usage')).toEqual(first);
+    });
+  });
+  describe('mage_create_session con detached', () => {
+    it('listTools_createSession_documentaDetachedEnDescripcionYEsquema', async () => {
+      const { client } = await connect();
+      const tool = (await client.listTools()).tools.find((item) => item.name === 'mage_create_session');
+      expect(Object.keys(tool?.inputSchema.properties ?? {})).toContain('detached');
+      expect(tool?.inputSchema.required ?? []).not.toContain('detached');
+      expect(tool?.description).toContain('detached: true');
+      expect(tool?.description).toContain('conversación normal e independiente');
+    });
+    it('initialize_instrucciones_recomiendanDetachedParaUnaConversacionIndependiente', async () => {
+      const { client } = await connect();
+      expect(client.getInstructions() ?? '').toContain('detached: true');
+    });
+    it('create_detached_llegaAlPuertoYDevuelveConversationId', async () => {
+      const port = makePort();
+      const effect = vi.spyOn(port, 'createSession');
+      const { call } = await connect({ port });
+      const result = await call('create_session', createArgs({ detached: true, resumeOnReset: true }));
+      expect(result.structuredContent).toEqual({ conversationId: 'created-1', state: 'running' });
+      expect(effect).toHaveBeenCalledWith(expect.objectContaining({ detached: true, resumeOnReset: true }));
+    });
+    it('create_sinDetached_noLoMandaAlPuerto', async () => {
+      const port = makePort();
+      const effect = vi.spyOn(port, 'createSession');
+      const { call } = await connect({ port });
+      await call('create_session', createArgs());
+      expect(effect.mock.calls[0]?.[0]).not.toHaveProperty('detached');
+    });
+    it('create_detachedConOnDone_isErrorConElValorYNoCreaNada', async () => {
+      const port = makePort();
+      const effect = vi.spyOn(port, 'createSession');
+      const { call } = await connect({ port });
+      const result = await call('create_session', createArgs({ detached: true, onDone: 'keepAlive' }));
+      expect(result.isError).toBe(true);
+      expect(JSON.stringify(result)).toContain('onDone: valor recibido keepAlive');
+      expect(effect).not.toHaveBeenCalled();
     });
   });
   it('callTool_requestIdTexto_createAceptado', async () => {

@@ -3,7 +3,8 @@ import { z } from 'zod';
 
 // 2: `awaiting_launch` (la sesión espera a que el usuario la lance desde su tarjeta).
 // 3: `mage_get_usage` (uso de 5 h y semanal por cuenta), `resumeOnReset` y `onDone` en `mage_create_session` y `mage_close_session`.
-export const MAGE_MCP_CONTRACT_VERSION = 3;
+// 4: `detached` en `mage_create_session` (una conversación normal, sin vínculo de subsesión).
+export const MAGE_MCP_CONTRACT_VERSION = 4;
 export const DEFAULT_MAX_RESULT_BYTES = 65_536;
 // Largo máximo del nombre de una sesión delegada (el `title` de mage_create_session y el que se deriva del prompt).
 export const MAX_SESSION_TITLE_CHARS = 80;
@@ -40,7 +41,12 @@ export const createInputSchema = z.object({
   title: z.string(diagnostic('title')).trim().min(1, diagnostic('title')).max(MAX_SESSION_TITLE_CHARS, diagnostic('title')).optional(),
   resumeOnReset: z.boolean(diagnostic('resumeOnReset')).optional(),
   onDone: z.enum(['close', 'keepAlive'], diagnostic('onDone')).optional(),
-}).strict();
+  detached: z.boolean(diagnostic('detached')).optional(),
+}).strict().refine((input) => !(input.detached === true && input.onDone !== undefined), {
+  // Una conversación independiente no tiene creadora a la que entregar resultado: `onDone` no significa nada.
+  path: ['onDone'],
+  error: (issue) => ({ message: `onDone: valor recibido ${String((issue.input as { onDone?: unknown }).onDone)} (no se admite con detached: true)` }),
+});
 export const closeInputSchema = z.object({ requestId: requestId, conversationId: id('conversationId') }).strict();
 export const closeOutputSchema = z.object({ closed: z.boolean() }).strict();
 export const statusInputSchema = z.object({ conversationId: id('conversationId') }).strict();

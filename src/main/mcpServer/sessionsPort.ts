@@ -31,6 +31,8 @@ export interface CreateSessionCommand {
   readonly resumeOnReset?: boolean;
   // Qué hacer al acabar: `close` (por defecto) la cierra unos minutos después de entregar su resultado.
   readonly onDone?: OnDone;
+  // Una conversación NORMAL: sin vínculo de subsesión (ni «Encargada por», ni resultado para la creadora, ni cierre al acabar).
+  readonly detached?: boolean;
   readonly requestId: string;
   readonly createdBy?: CreatedBy;
   readonly creatorChain: readonly string[];

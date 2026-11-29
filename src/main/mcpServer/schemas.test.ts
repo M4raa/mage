@@ -49,6 +49,32 @@ describe('MCP input diagnostics', () => {
     expect(messages).toEqual(['Se requiere texto']);
   });
 
+  it('createInput_detachedTrue_aceptaYConservaElResto', () => {
+    // Arrange
+    const input = { ...BASE, detached: true, resumeOnReset: true, model: 'm', title: 'T' };
+    // Act
+    const parsed = createInputSchema.safeParse(input);
+    // Assert
+    expect(parsed).toMatchObject({ success: true, data: { detached: true, resumeOnReset: true, model: 'm', title: 'T' } });
+  });
+
+  it('createInput_detachedNoBooleano_rechazaConLoRecibido', () => {
+    expect(messagesOf(createInputSchema, { ...BASE, detached: 'sí' })).toEqual(['detached: valor recibido sí']);
+  });
+
+  it.each([['close'], ['keepAlive']])('createInput_detachedConOnDone_%s_rechazaConElValor', (onDone) => {
+    // Arrange
+    const input = { ...BASE, detached: true, onDone };
+    // Act
+    const messages = messagesOf(createInputSchema, input);
+    // Assert
+    expect(messages).toEqual([`onDone: valor recibido ${onDone} (no se admite con detached: true)`]);
+  });
+
+  it('createInput_detachedFalseConOnDone_acepta', () => {
+    expect(createInputSchema.safeParse({ ...BASE, detached: false, onDone: 'keepAlive' }).success).toBe(true);
+  });
+
   it('closeInput_emptyConversationId_keepsOwnDiagnostic', () => {
     // Arrange
     const input = { requestId: REQUEST, conversationId: '' };

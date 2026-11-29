@@ -50,6 +50,7 @@ export class MageToolHandlers {
         target: validatedTarget, prompt: input.prompt, model: input.model, effort: input.effort, permissionMode: input.permissionMode, title: input.title,
         ...(input.resumeOnReset === undefined ? {} : { resumeOnReset: input.resumeOnReset }),
         ...(input.onDone === undefined ? {} : { onDone: input.onDone }),
+        ...(input.detached === true ? { detached: true } : {}),
         requestId: input.requestId, createdBy, creatorChain,
       }));
       return schemas.createOutputSchema.parse({ conversationId: result.conversationId, state: result.state });
