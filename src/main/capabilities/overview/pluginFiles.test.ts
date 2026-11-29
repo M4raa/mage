@@ -10,6 +10,7 @@ import {
   parseMarketplaceManifest,
   pluginInstallPaths,
   splitPluginId,
+  summarizePluginComponents,
 } from './pluginFiles';
 
 // Ficheros MEDIDOS con Claude Code 2.1.319 (spike/plugin-cli-spike.mjs), con la raíz desechable reescrita a `/spike`.
@@ -58,11 +59,20 @@ describe('parseInstalledPlugins', () => {
   });
 
   it('parseInstalledPlugins_ausente_vacio', () => {
-    expect(parseInstalledPlugins(null, null)).toEqual({ state: 'absent', plugins: [] });
+    expect(parseInstalledPlugins(null, null)).toEqual({ state: 'absent', plugins: [], installPaths: new Map() });
   });
 
   it('parseInstalledPlugins_jsonRoto_estadoUnreadable', () => {
-    expect(parseInstalledPlugins('{ roto', null)).toEqual({ state: 'unreadable', plugins: [] });
+    expect(parseInstalledPlugins('{ roto', null)).toEqual({ state: 'unreadable', plugins: [], installPaths: new Map() });
+  });
+
+  it('parseInstalledPlugins_installPath_prefersTheUserInstallAndOnlyAbsolute', () => {
+    const user = join('/c', 'user', 'p');
+    const text = installed({ 'p@m': [{ scope: 'project', installPath: join('/c', 'proj') }, { scope: 'user', installPath: user }], 'q@m': [{ scope: 'user', installPath: 'relativa' }] });
+
+    const result = parseInstalledPlugins(text, null);
+
+    expect([...result.installPaths]).toEqual([['p@m', user]]);
   });
 
   it('parseInstalledPlugins_settingsConSecretos_noLosDevuelve', () => {
@@ -205,5 +215,52 @@ describe('buildPluginCatalog', () => {
 
     expect(result.marketplaces).toEqual([{ name: 'm', sourceKind: 'git', state: 'absent', count: 0 }]);
     expect(result.plugins).toEqual([]);
+  });
+});
+
+// Forma MEDIDA el 2026-11-29 en plugins reales instalados con Claude Code 2.1.319: `.claude-plugin/plugin.json` con
+// `hooks` como ruta (ponytail 4.8.4), `skills/<n>/SKILL.md` (frontend-design 1.1.1) y `commands/*.md`.
+describe('summarizePluginComponents', () => {
+  const ROOT = join('/plugins', 'p', '1.0.0');
+  const at = (...parts: string[]): string => join(ROOT, ...parts);
+
+  it('summarizePluginComponents_defaultFolders_listsSkillsCommandsAndAgents', () => {
+    const files = [at('skills', 'tdd', 'SKILL.md'), at('skills', 'tdd', 'ref.md'), at('commands', 'review.md'), at('commands', 'gemini.toml'), at('agents', 'planner.md')];
+
+    const result = summarizePluginComponents({ root: ROOT, manifestText: '{"name":"p"}', mcpText: null, hooksFileExists: false, files });
+
+    expect(result).toEqual({ skills: ['tdd'], commands: ['review'], agents: ['planner'], hooks: false, mcpServers: [] });
+  });
+
+  it('summarizePluginComponents_hooksPathInManifest_hasHooks', () => {
+    const manifest = '{"name":"ponytail","hooks":"./hooks/claude-codex-hooks.json"}';
+
+    expect(summarizePluginComponents({ root: ROOT, manifestText: manifest, mcpText: null, hooksFileExists: false, files: [] }).hooks).toBe(true);
+  });
+
+  it('summarizePluginComponents_mcpJson_listsItsServers', () => {
+    const mcp = '{"mcpServers":{"github":{"command":"x"},"db":{"url":"http://h"}}}';
+
+    expect(summarizePluginComponents({ root: ROOT, manifestText: null, mcpText: mcp, hooksFileExists: false, files: [] }).mcpServers).toEqual(['db', 'github']);
+  });
+
+  it('summarizePluginComponents_mcpServersInManifest_winsOverMcpJson', () => {
+    const manifest = '{"mcpServers":{"inline":{"command":"y"}}}';
+
+    const result = summarizePluginComponents({ root: ROOT, manifestText: manifest, mcpText: '{"mcpServers":{"otro":{}}}', hooksFileExists: false, files: [] });
+
+    expect(result.mcpServers).toEqual(['inline']);
+  });
+
+  it('summarizePluginComponents_unreadableJson_countsNothingFromIt', () => {
+    const result = summarizePluginComponents({ root: ROOT, manifestText: '{roto', mcpText: '[1,2]', hooksFileExists: true, files: [] });
+
+    expect(result).toEqual({ skills: [], commands: [], agents: [], hooks: true, mcpServers: [] });
+  });
+
+  it('summarizePluginComponents_fileOutsideRoot_isIgnored', () => {
+    const result = summarizePluginComponents({ root: ROOT, manifestText: null, mcpText: null, hooksFileExists: false, files: [join('/otro', 'skills', 'x', 'SKILL.md')] });
+
+    expect(result.skills).toEqual([]);
   });
 });

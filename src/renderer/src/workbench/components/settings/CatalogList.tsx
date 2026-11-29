@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import type { LibraryAccountView, LibraryEngine, LibraryEntryView, LibraryInstallView, LibraryKind, LibraryView } from '@shared/ipc';
 import type { Translate } from '@shared/i18n/translator';
 import { useT } from '../../../i18n/uiLanguage';
-import { CardCompatibility, CardSource, CardStatus, NoticeBand } from './LibrarySection';
+import { CardCompatibility, CardSource, CardStatus, NoticeBand } from './CatalogCard';
 import { LibraryPreviewDialog } from './LibraryPreviewDialog';
 import {
   cardActions,

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { LibraryAccountView, LibraryView } from '@shared/ipc';
 import { describeError } from '../../describeError';
-import type { Notice } from './LibrarySection';
+import type { Notice } from './CatalogCard';
 import type { CardAction } from './libraryModel';
 
 // El catálogo de Mage visto desde Ajustes: carga la vista (entradas, cuentas e instalaciones) y aplica una acción en una

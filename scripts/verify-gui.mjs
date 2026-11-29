@@ -1749,6 +1749,55 @@ const CHECKS = [
     },
   },
   {
+    // El índice de la búsqueda de Ajustes es una lista a mano: esto avisa del ajuste nuevo que nadie añadió. Recorre las
+    // secciones en el orden de la navegación y, en cada una, toda etiqueta de ajuste VISIBLE (`data-setting-label`) tiene
+    // que estar en el índice de esa sección, y cada entrada del índice tiene que existir en ella. Lo de dentro del detalle
+    // de un registro no se busca (`data-record-detail`) y no cuenta. Llega con Ajustes abierto, lo deja abierto (la
+    // restauración vuelve a la sección de partida) y no cambia ningún ajuste.
+    name: 'Ajustes: cada etiqueta de ajuste visible está en el índice de búsqueda',
+    state: { settingsSection: ui('settings.sections.conversations.nav') },
+    async run(page) {
+      const indice = await page.evaluate(() => window.__mageDev.settingsSearchEntries.map((entry) => [entry.section, entry.labelKey]));
+      const secciones = await page.locator('[role="tab"][id^="settings-tab-"]').evaluateAll((nodes) => nodes.map((node) => node.id.slice('settings-tab-'.length)));
+      const fuera = [];
+      const faltan = [];
+      for (const seccion of secciones) {
+        await page.locator(`#settings-tab-${seccion}`).click();
+        await page.locator(`#settings-tab-${seccion}[aria-selected="true"]`).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const esperadas = indice.filter(([section]) => section === seccion).map(([, label]) => label);
+        // Algunas aparecen cuando la sección termina de leer sus datos: se esperan, y la que no llega se apunta.
+        await page
+          .waitForFunction((labels) => labels.every((label) => document.querySelector(`[data-setting-label="${label}"]`) !== null), esperadas, { timeout: CONFIG.actionTimeoutMs })
+          .catch((err) => {
+            if (err?.name !== 'TimeoutError') throw err;
+          });
+        const visibles = await page.evaluate(() =>
+          [...document.querySelectorAll('[data-setting-label]')]
+            .filter((el) => el.closest('[data-record-detail]') === null && el.getClientRects().length > 0)
+            .map((el) => el.getAttribute('data-setting-label')),
+        );
+        const presentes = await page.evaluate((labels) => labels.filter((label) => document.querySelector(`[data-setting-label="${label}"]`) !== null), esperadas);
+        fuera.push(...visibles.filter((label) => !esperadas.includes(label)).map((label) => `${seccion}: ${label}`));
+        faltan.push(...esperadas.filter((label) => !presentes.includes(label)).map((label) => `${seccion}: ${label}`));
+      }
+      // Una entrada que no se monta en este perfil (p. ej. los grupos de Organización, que solo salen con políticas) vale
+      // si su etiqueta sigue en el código de Ajustes; la que ya no está en ningún sitio es la que falla.
+      const carpeta = path.join(repoRoot, 'src', 'renderer', 'src', 'workbench', 'components', 'settings');
+      const codigo = fs.readdirSync(carpeta).filter((f) => f.endsWith('.tsx')).map((f) => fs.readFileSync(path.join(carpeta, f), 'utf-8')).join('\n');
+      const enCodigo = (entrada) => {
+        const label = entrada.slice(entrada.indexOf(': ') + 2);
+        return codigo.includes(`'${label}'`) || codigo.includes(`"${label}"`);
+      };
+      const condicionales = faltan.filter(enCodigo);
+      const sinEtiqueta = faltan.filter((entrada) => !enCodigo(entrada));
+      const ok = secciones.length === 15 && indice.length > 0 && fuera.length === 0 && sinEtiqueta.length === 0;
+      return {
+        ok,
+        detail: `secciones=${secciones.length} entradas=${indice.length} fueraDelIndice=${JSON.stringify(fuera)} indiceSinEtiqueta=${JSON.stringify(sinEtiqueta)} condicionalesNoMontadas=${JSON.stringify(condicionales)}`,
+      };
+    },
+  },
+  {
     // Ajustes › Conversaciones: un interruptor se aplica al momento (sin Guardar) y el valor sobrevive a cerrar y abrir
     // Ajustes. Cambia «Abrir los enlaces del chat fuera», lo lee en el DOM y en `app-settings.json`, cierra y abre
     // Ajustes y vuelve a leerlo; al acabar deja el valor como estaba. Llega con Ajustes abierto y lo deja abierto.
@@ -1934,7 +1983,7 @@ const CHECKS = [
     name: 'E2: la seccion Proveedores carga y arranca sin proveedores',
     async run(page) {
       await openSettingsDialog(page);
-      await openSection(page, uiRegExp('mcp.servers.column.providers'));
+      await openSection(page, uiRegExp('settings.sections.providers.nav'));
       await providerRowIds(page);
       const rows = await providerRows(page).count();
       const addButton = await page.getByRole('button', { name: addProviderButtonName() }).count();
@@ -1961,7 +2010,7 @@ const CHECKS = [
     name: 'E2: el formulario rechaza nombre vacio, URL sin esquema y sin modelos',
     async run(page) {
       await openSettingsDialog(page);
-      await openSection(page, uiRegExp('mcp.servers.column.providers'));
+      await openSection(page, uiRegExp('settings.sections.providers.nav'));
       await providerRowIds(page);
       await page.getByRole('button', { name: addProviderButtonName() }).click();
       const reasons = [
@@ -2002,7 +2051,7 @@ const CHECKS = [
     async run(page) {
       await openSettingsDialog(page);
       const modelsBefore = await modelSelectorLabels(page);
-      await openSection(page, uiRegExp('mcp.servers.column.providers'));
+      await openSection(page, uiRegExp('settings.sections.providers.nav'));
       await page.getByRole('button', { name: addProviderButtonName() }).click();
       await page.getByRole('button', { name: templateChipName(OLLAMA_TEMPLATE.label) }).click();
       const prefilled = await readProviderForm(page);
@@ -2051,7 +2100,7 @@ const CHECKS = [
     state: { provider: 'ollama' },
     async run(page) {
       await openSettingsDialog(page);
-      await openSection(page, uiRegExp('mcp.servers.column.providers'));
+      await openSection(page, uiRegExp('settings.sections.providers.nav'));
       await providerRowIds(page);
       const filas = page.locator('[data-provider-card^="custom:"]').filter({ hasText: OLLAMA_TEMPLATE.label });
       const remove = page.getByRole('button', { name: ui('settings.records.remove'), exact: true });
@@ -2087,7 +2136,7 @@ const CHECKS = [
       const fake = await startFakeOpenAiServer();
       try {
         await openSettingsDialog(page);
-        await openSection(page, uiRegExp('mcp.servers.column.providers'));
+        await openSection(page, uiRegExp('settings.sections.providers.nav'));
         await providerRowIds(page);
         await page.getByRole('button', { name: addProviderButtonName() }).click();
         await page.getByRole('textbox', { name: ui('settings.providers.form.urlAria') }).fill(fake.baseUrl);
@@ -2124,7 +2173,7 @@ const CHECKS = [
     name: 'Grupo 0: la clave del proveedor se cifra en main y no vuelve al renderer',
     async run(page, { userDataDir }) {
       await openSettingsDialog(page);
-      await openSection(page, uiRegExp('mcp.servers.column.providers'));
+      await openSection(page, uiRegExp('settings.sections.providers.nav'));
       await providerRowIds(page);
       await page.getByRole('button', { name: addProviderButtonName() }).click();
       await page.getByRole('textbox', { name: ui('settings.providers.form.nameAria') }).fill(SECRET_PROVIDER.label);
@@ -7183,9 +7232,11 @@ const CHECKS = [
       if (raices.length === 0) return { ok: false, detail: 'main no devolvió ninguna raíz temporal' };
       const temporal = path.join(raices[0], 'vg-confianza-temporal');
       const normal = path.join(HARNESS_HOME, 'vg-confianza-proyecto');
+      // La raíz de la unidad (`C:\` o `/`) también autoriza todo lo que cuelga: sale marcada igual.
+      const raiz = path.parse(HARNESS_HOME).root;
       const previo = await page.evaluate(() => window.__mageDev.store.getState().settings.trustedFolders);
       try {
-        await page.evaluate((folders) => window.__mageDev.store.setState((s) => ({ settings: { ...s.settings, trustedFolders: folders } })), [temporal, normal, HARNESS_HOME]);
+        await page.evaluate((folders) => window.__mageDev.store.setState((s) => ({ settings: { ...s.settings, trustedFolders: folders } })), [temporal, normal, HARNESS_HOME, raiz]);
         const lista = page.locator('[data-record-list="trusted-folders"]');
         const filaNormal = lista.locator(`[data-trusted-folder="${cssAttr(normal)}"]`);
         await filaNormal.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
@@ -7197,10 +7248,15 @@ const CHECKS = [
         }), { temporalDir: temporal, normalDir: normal });
         medido.filas = await lista.locator('[data-trusted-folder]').evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-trusted-folder')));
         medido.textoFila = await filaNormal.innerText();
-        medido.textoRiesgo = await lista.locator(`[data-trusted-folder="${cssAttr(HARNESS_HOME)}"]`).innerText();
-        const ok = medido.filas.length === 2 && medido.filas.includes(normal) && medido.filas.includes(HARNESS_HOME) && medido.guardadas.includes(temporal)
+        // La carpeta de usuario la da main (`homeDir`); llega tras montar la lista.
+        const filaUsuario = lista.locator(`[data-trusted-folder="${cssAttr(HARNESS_HOME)}"]`);
+        await filaUsuario.filter({ hasText: ui('settings.trustedFolders.homeTitle') }).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        medido.textoRiesgo = await filaUsuario.innerText();
+        medido.textoRaiz = await lista.locator(`[data-trusted-folder="${cssAttr(raiz)}"]`).innerText();
+        const ok = medido.filas.length === 3 && medido.filas.includes(normal) && medido.filas.includes(HARNESS_HOME) && medido.filas.includes(raiz) && medido.guardadas.includes(temporal)
           && medido.temporalConfia === true && medido.normalConfia === false && medido.textoFila.includes('vg-confianza-proyecto')
-          && medido.textoRiesgo.includes(ui('settings.trustedFolders.homeTitle')) && medido.textoRiesgo.includes(ui('settings.trustedFolders.homeRisk'));
+          && medido.textoRiesgo.includes(ui('settings.trustedFolders.homeTitle')) && medido.textoRiesgo.includes(ui('settings.trustedFolders.homeRisk'))
+          && medido.textoRaiz.includes(raiz) && medido.textoRaiz.includes(ui('settings.trustedFolders.homeRisk'));
         return { ok, detail: `confianza=${JSON.stringify(medido)}` };
       } finally {
         await page.evaluate((trustedFolders) => window.__mageDev.store.setState((s) => ({ settings: { ...s.settings, trustedFolders } })), previo);

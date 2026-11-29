@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   ACCOUNT_GROUP_ORDER,
+  agyMeters,
   aliasToStore,
   applyAccountDraft,
   canBeSelected,
@@ -152,5 +153,36 @@ describe('applyAccountDraft', () => {
     applyAccountDraft(actions, account, before, { name: 'x', accent: 1, hidden: true });
 
     expect(actions.calls.mock.calls.map((call) => call[0])).toEqual(['rename', 'setAccent', 'setHidden']);
+  });
+});
+
+describe('agyMeters', () => {
+  const bucket = (id: string, window: string, usedPercent: number) => ({ id, name: id, window, usedPercent, resetsAt: null });
+
+  it('agyMeters_severalModelGroups_takesTheMostUsedOfEachWindow', () => {
+    const snapshot = {
+      status: 'ok' as const,
+      fetchedAt: 1,
+      groups: [
+        { name: 'Gemini', buckets: [bucket('g5', '5h', 20), bucket('g7', '7d', 70)] },
+        { name: 'Claude', buckets: [bucket('c5', '5h', 45), bucket('c7', '7d', 10)] },
+      ],
+    };
+
+    expect(agyMeters(snapshot)).toEqual({ fiveHour: 45, weekly: 70 });
+  });
+
+  it('agyMeters_notReadYet_returnsNull', () => {
+    expect(agyMeters(null)).toBeNull();
+  });
+
+  it('agyMeters_unavailable_returnsNull', () => {
+    expect(agyMeters({ status: 'unavailable', reason: 'sin login', fetchedAt: 1 })).toBeNull();
+  });
+
+  it('agyMeters_onlyFiveHourWindow_weeklyIsNull', () => {
+    const snapshot = { status: 'ok' as const, fetchedAt: 1, groups: [{ name: 'Gemini', buckets: [bucket('g5', '5h', 0)] }] };
+
+    expect(agyMeters(snapshot)).toEqual({ fiveHour: 0, weekly: null });
   });
 });

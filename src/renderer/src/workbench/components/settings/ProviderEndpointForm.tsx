@@ -1,27 +1,25 @@
-import { useState } from 'react';
 import { renderLocalized } from '@shared/i18n/localizedText';
-import { formatToolAccessRules, parseToolAccessText } from '@shared/toolAccess';
-import { probeErrorText, type CustomProviderDraft, type ProviderEntry } from '../../models';
+import { probeErrorText, type ProviderEntry } from '../../models';
 import { useT } from '../../../i18n/uiLanguage';
 import { useWorkbenchStore } from '../../workbenchStore';
-import { DefaultModelField } from './ProviderCliDetail';
+import { ModelField } from './ProviderCliDetail';
 import { ProviderFormFields } from './ProviderForm';
-import { hasSavedApiKey } from './providersModel';
+import { hasSavedApiKey, offeredModels, parseEndpointExtras, type EndpointDraft } from './providersModel';
 import { useProviderProbeStore } from './providerProbeStore';
 import { BUTTON_CLASS, FormField, Note } from './SettingsKit';
 
 interface EndpointFormProps {
   // null = un endpoint nuevo (el registro que se está creando).
   readonly item: ProviderEntry | null;
-  readonly draft: CustomProviderDraft;
-  readonly setDraft: (next: CustomProviderDraft) => void;
+  readonly draft: EndpointDraft;
+  readonly setDraft: (next: EndpointDraft) => void;
 }
 
-// Detalle de un endpoint propio: el formulario de siempre (se guarda con Guardar) y, si ya existe, lo que dice su
-// último sondeo, su modelo por defecto (que se aplica al momento) y el acceso a herramientas por modelo, que se
-// guarda al salir de su campo.
+// Detalle de un endpoint propio: el formulario de siempre y, si ya existe, lo que dice su último sondeo, su modelo por
+// defecto y el acceso a herramientas por modelo. Todo va en el borrador: se escribe con Guardar y Cancelar lo deshace.
 export function ProviderEndpointForm({ item, draft, setDraft }: EndpointFormProps): React.JSX.Element {
   const customProviders = useWorkbenchStore((s) => s.settings.customProviders);
+  const probe = useProviderProbeStore((s) => (item === null ? null : (s.probes[item.id] ?? null)));
   return (
     <>
       {item !== null && <ProbeFailureNote item={item} />}
@@ -31,8 +29,10 @@ export function ProviderEndpointForm({ item, draft, setDraft }: EndpointFormProp
         savedApiKey={item !== null && hasSavedApiKey(item, customProviders)}
         onChange={(changes) => setDraft({ ...draft, ...changes })}
       />
-      {item !== null && <DefaultModelField entry={item} />}
-      {item !== null && <ToolAccessField providerId={item.id} label={item.label} />}
+      {item !== null && (
+        <ModelField entry={item} models={offeredModels(item, probe?.result ?? null)} value={draft.defaultModel} onChange={(defaultModel) => setDraft({ ...draft, defaultModel })} />
+      )}
+      {item !== null && <ToolAccessField label={item.label} text={draft.toolAccess} onChange={(toolAccess) => setDraft({ ...draft, toolAccess })} />}
     </>
   );
 }
@@ -54,25 +54,23 @@ function ProbeFailureNote({ item }: { readonly item: ProviderEntry }): React.JSX
   return <Note kind="err" actions={retry}>{reason}</Note>;
 }
 
-// Acceso a herramientas por modelo de un proveedor del runtime propio. Se guarda al salir del campo; las líneas que no
-// se entienden se dicen y no se guardan.
-function ToolAccessField({ providerId, label }: { readonly providerId: string; readonly label: string }): React.JSX.Element {
-  const saved = useWorkbenchStore((s) => s.settings.runtimeToolAccess[providerId]);
-  const setAccess = useWorkbenchStore((s) => s.setRuntimeToolAccess);
-  const [text, setText] = useState(() => formatToolAccessRules(saved ?? []));
-  const [errors, setErrors] = useState<readonly string[]>([]);
+interface ToolAccessFieldProps {
+  readonly label: string;
+  readonly text: string;
+  readonly onChange: (text: string) => void;
+}
+
+// Acceso a herramientas por modelo de un proveedor del runtime propio. Las líneas que no se entienden se dicen bajo el
+// campo y bloquean Guardar.
+function ToolAccessField({ label, text, onChange }: ToolAccessFieldProps): React.JSX.Element {
   const t = useT();
-  const save = (): void => {
-    const parsed = parseToolAccessText(text);
-    setErrors(parsed.errors.map((error) => renderLocalized(t, error)));
-    if (parsed.errors.length === 0) setAccess(providerId, parsed.rules);
-  };
+  const extras = parseEndpointExtras({ defaultModel: '', toolAccess: text });
+  const errors = extras.ok ? [] : extras.errors.map((error) => renderLocalized(t, error));
   return (
     <FormField labelKey="settings.providers.field.toolAccess" hint={t('settings.providers.toolAccess.tip')}>
       <textarea
         value={text}
-        onChange={(e) => setText(e.target.value)}
-        onBlur={save}
+        onChange={(e) => onChange(e.target.value)}
         rows={2}
         placeholder={`${t('settings.providers.toolAccess.placeholder')}\n*: -Bash\nqwen2.5-coder: Read, Glob`}
         aria-label={t('settings.providers.toolAccess.aria', { provider: label })}

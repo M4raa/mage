@@ -264,11 +264,13 @@ export function installOwnedFiles(
   return { status: 'installed', entries };
 }
 
-export function uninstallOwnedFiles(ctx: OwnedFilesContext, ref: OwnedFilesRef): UninstallOwnedResult {
+// `discardChanges`: quitar también los ficheros propios que el usuario cambió (solo tras su confirmación explícita).
+// Lo que el usuario AÑADIÓ no es propio y se queda.
+export function uninstallOwnedFiles(ctx: OwnedFilesContext, ref: OwnedFilesRef, discardChanges = false): UninstallOwnedResult {
   const registry = loadOwnershipRegistry(ctx.fs, ctx.registryPath);
   const own = registry.entries.filter((e) => isOwnEntry(ctx, e, ref));
   if (own.length === 0) return { status: 'notInstalled' };
-  const modified = findModified(ctx, own);
+  const modified = discardChanges ? [] : findModified(ctx, own);
   if (modified.length > 0) return { status: 'modifiedByUser', paths: modified };
 
   // Los directorios que queden vacíos no se borran: lo propio son los ficheros.

@@ -6,9 +6,12 @@ import { useT } from '../../../i18n/uiLanguage';
 import { describeError } from '../../describeError';
 import { parseFrontmatter } from '../../memoryView';
 import { Markdown } from '../Markdown';
-import { TAB_ACTIVE, TAB_IDLE } from './CapabilityPage';
 import { MCP_BUTTON_CLASS } from './mcpStyles';
 import type { SkillEntry, SkillOriginKind } from './skillsModel';
+
+const TAB_BASE = 'rounded-[7px] px-[10px] py-[4px] text-[11.5px]';
+const TAB_ACTIVE = `${TAB_BASE} bg-mg-sel font-semibold text-mg-sel-ink`;
+const TAB_IDLE = `${TAB_BASE} text-mg-sec hover:bg-mg-hover`;
 
 // Detalle de una skill dentro del registro abierto: quién la hace y sus acciones (copiar el nombre, abrir su carpeta),
 // «Resumen» y «Contenido» (el SKILL.md con su cabecera en tabla y el cuerpo en Markdown). El fichero lo lee main

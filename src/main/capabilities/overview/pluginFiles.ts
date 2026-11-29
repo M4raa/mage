@@ -2,19 +2,22 @@
 // Si un plugin está activo lo dice settings.json → enabledPlugins (Mage lo hereda entre cuentas, accountService.ts:37-40).
 // De settings.json SOLO se lee esa clave: el resto (env, permisos…) nunca sale de aquí.
 import { z } from 'zod';
-import { isAbsolute } from 'node:path';
+import { isAbsolute, relative, sep } from 'node:path';
 import type {
   CapabilityFileState,
   DiscoverPluginView,
   InstalledPluginView,
   MarketplaceView,
   PluginCatalogView,
+  PluginComponentsView,
   PluginScope,
 } from '@shared/capabilities';
 import { parseJsonObject } from './policyFiles';
 
 const PLUGIN_SCOPES: ReadonlySet<string> = new Set<PluginScope>(['user', 'project', 'local']);
-const INSTALL = z.object({ scope: z.string().catch(''), version: z.string().nullable().optional().catch(null) }).passthrough();
+const INSTALL = z
+  .object({ scope: z.string().catch(''), version: z.string().nullable().optional().catch(null), installPath: z.string().min(1).optional().catch(undefined) })
+  .passthrough();
 const INSTALLED = z.object({ plugins: z.record(z.string(), z.array(INSTALL).catch([])).catch({}) }).passthrough();
 const SETTINGS = z.object({ enabledPlugins: z.record(z.string(), z.boolean()).catch({}) }).passthrough();
 
@@ -35,24 +38,34 @@ export function splitPluginId(id: string): { readonly name: string; readonly mar
   return { name: id.slice(0, at), marketplace: id.slice(at + 1) };
 }
 
+const chosenInstall = (installs: readonly Install[]): Install | undefined => installs.find((install) => install.scope === 'user') ?? installs[0];
+
 function pluginView(id: string, installs: readonly Install[], enabled: boolean): InstalledPluginView {
   const scopes = [...new Set(installs.map((install) => install.scope))].filter((scope): scope is PluginScope => PLUGIN_SCOPES.has(scope));
-  const chosen = installs.find((install) => install.scope === 'user') ?? installs[0];
-  return { id, ...splitPluginId(id), scopes, version: chosen?.version ?? null, enabled };
+  return { id, ...splitPluginId(id), scopes, version: chosenInstall(installs)?.version ?? null, enabled };
+}
+
+export interface InstalledPlugins {
+  readonly state: CapabilityFileState;
+  readonly plugins: readonly InstalledPluginView[];
+  // La carpeta instalada de cada plugin (la de usuario si la hay), solo rutas absolutas. Para leer lo que trae.
+  readonly installPaths: ReadonlyMap<string, string>;
 }
 
 // installed_plugins.json + settings.json → plugins instalados, ordenados por id.
-export function parseInstalledPlugins(
-  installedText: string | null,
-  settingsText: string | null,
-): { readonly state: CapabilityFileState; readonly plugins: readonly InstalledPluginView[] } {
+export function parseInstalledPlugins(installedText: string | null, settingsText: string | null): InstalledPlugins {
   const parsed = parseJsonObject(installedText);
-  if (parsed.state !== 'ok') return { state: parsed.state, plugins: [] };
+  if (parsed.state !== 'ok') return { state: parsed.state, plugins: [], installPaths: new Map() };
   const enabledIds = parseEnabledPlugins(settingsText);
-  const plugins = Object.entries(INSTALLED.parse(parsed.value).plugins)
-    .map(([id, installs]) => pluginView(id, installs, enabledIds.has(id)))
-    .sort((a, b) => a.id.localeCompare(b.id, 'en'));
-  return { state: 'ok', plugins };
+  const entries = Object.entries(INSTALLED.parse(parsed.value).plugins);
+  const plugins = entries.map(([id, installs]) => pluginView(id, installs, enabledIds.has(id))).sort((a, b) => a.id.localeCompare(b.id, 'en'));
+  const installPaths = new Map(
+    entries.flatMap(([id, installs]) => {
+      const path = chosenInstall(installs)?.installPath;
+      return path !== undefined && isAbsolute(path) ? [[id, path] as const] : [];
+    }),
+  );
+  return { state: 'ok', plugins, installPaths };
 }
 
 const INSTALL_PATHS = z
@@ -67,6 +80,70 @@ export function pluginInstallPaths(installedText: string | null, pluginName: str
     .filter(([id]) => splitPluginId(id).name === pluginName)
     .flatMap(([, installs]) => installs.map((install) => install.installPath))
     .filter((path): path is string => path !== undefined && isAbsolute(path));
+}
+
+// «Trae» de un plugin instalado, MEDIDO el 2026-11-29 en plugins reales de Claude Code 2.1.319: el manifiesto es
+// `.claude-plugin/plugin.json` (`hooks` puede ser una ruta, ponytail 4.8.4; `mcpServers`, una ruta o los servidores) y las
+// carpetas por defecto son `skills/<n>/SKILL.md`, `commands/*.md`, `agents/*.md`, `hooks/hooks.json` y `.mcp.json`.
+// Los `.toml` de `commands/` son de otros clientes (Gemini) y no cuentan. Un JSON ilegible no aporta nada.
+export const PLUGIN_MANIFEST = ['.claude-plugin', 'plugin.json'] as const;
+export const PLUGIN_COMPONENT_DIRS = ['skills', 'commands', 'agents'] as const;
+const MARKDOWN = '.md';
+const SKILL_FILE = 'SKILL.md';
+const SERVERS = z.record(z.string(), z.unknown());
+const PLUGIN_MANIFEST_SCHEMA = z
+  .object({
+    hooks: z.union([z.string(), z.record(z.string(), z.unknown()), z.array(z.unknown())]).optional().catch(undefined),
+    mcpServers: z.union([z.string(), SERVERS]).optional().catch(undefined),
+  })
+  .passthrough();
+const MCP_JSON = z.object({ mcpServers: SERVERS.catch({}) }).passthrough();
+
+export interface PluginComponentsInput {
+  readonly root: string;
+  readonly manifestText: string | null;
+  readonly mcpText: string | null;
+  readonly hooksFileExists: boolean;
+  // Ficheros (rutas absolutas) bajo las carpetas de PLUGIN_COMPONENT_DIRS.
+  readonly files: readonly string[];
+}
+
+function parsedOrNull<T>(text: string | null, schema: z.ZodType<T>): T | null {
+  const parsed = parseJsonObject(text);
+  return parsed.state === 'ok' ? schema.parse(parsed.value) : null;
+}
+
+// Partes de la ruta bajo la raíz; null si cae fuera.
+function partsUnder(root: string, file: string): readonly string[] | null {
+  const rel = relative(root, file);
+  if (rel.length === 0 || rel.startsWith('..') || isAbsolute(rel)) return null;
+  return rel.split(sep).flatMap((part) => part.split('/'));
+}
+
+function componentNames(input: PluginComponentsInput): Pick<PluginComponentsView, 'skills' | 'commands' | 'agents'> {
+  const out = { skills: new Set<string>(), commands: new Set<string>(), agents: new Set<string>() };
+  for (const file of input.files) {
+    const parts = partsUnder(input.root, file);
+    if (parts === null) continue;
+    const [dir, first, second] = parts;
+    if (dir === 'skills' && parts.length === 3 && second === SKILL_FILE && first !== undefined) out.skills.add(first);
+    const flat = parts.length === 2 && first !== undefined && first.endsWith(MARKDOWN) ? first.slice(0, -MARKDOWN.length) : null;
+    if (flat !== null && dir === 'commands') out.commands.add(flat);
+    if (flat !== null && dir === 'agents') out.agents.add(flat);
+  }
+  const sorted = (set: Set<string>): string[] => [...set].sort((a, b) => a.localeCompare(b, 'en'));
+  return { skills: sorted(out.skills), commands: sorted(out.commands), agents: sorted(out.agents) };
+}
+
+export function summarizePluginComponents(input: PluginComponentsInput): PluginComponentsView {
+  const manifest = parsedOrNull(input.manifestText, PLUGIN_MANIFEST_SCHEMA);
+  const inline = manifest !== null && typeof manifest.mcpServers === 'object' ? manifest.mcpServers : null;
+  const servers = inline ?? parsedOrNull(input.mcpText, MCP_JSON)?.mcpServers ?? {};
+  return {
+    ...componentNames(input),
+    hooks: input.hooksFileExists || (manifest?.hooks !== undefined && manifest.hooks !== null),
+    mcpServers: Object.keys(servers).sort((a, b) => a.localeCompare(b, 'en')),
+  };
 }
 
 // known_marketplaces.json MEDIDO con Claude Code 2.1.319: { "<nombre>": { source: { source: 'github'|'git'|'directory', repo?|url?|path? }, installLocation: <ruta absoluta>, lastUpdated, autoUpdate? } }.

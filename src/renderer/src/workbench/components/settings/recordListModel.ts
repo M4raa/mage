@@ -13,6 +13,8 @@ export interface RecordFilter<T> {
 export interface FilterableSpec<T> {
   readonly row: (item: T) => { readonly title: string; readonly sub?: string };
   readonly filters?: readonly RecordFilter<T>[];
+  // Texto que también encuentra el buscador aunque la fila no lo pinte (p. ej. el autor o el marketplace).
+  readonly searchText?: (item: T) => string;
 }
 
 export interface RecordQuery {
@@ -37,7 +39,7 @@ export function filterRecords<T>(items: readonly T[], { filterId, query }: Recor
     if (filter !== undefined && !filter.test(item)) return false;
     if (needle.length === 0) return true;
     const row = spec.row(item);
-    return `${row.title} ${row.sub ?? ''}`.toLowerCase().includes(needle);
+    return `${row.title} ${row.sub ?? ''} ${spec.searchText?.(item) ?? ''}`.toLowerCase().includes(needle);
   });
 }
 
@@ -68,6 +70,17 @@ export function resolveSelection(ids: readonly string[], selectedId: string | nu
   if (adding) return null;
   if (selectedId !== null && ids.includes(selectedId)) return selectedId;
   return ids[0] ?? null;
+}
+
+// Si el borrador de un registro que ya existe difiere de su original. Sin cambios, Guardar está apagado. Los borradores
+// son serializables (contrato de `RecordListSpec`) y se construyen con el mismo orden de campos, así que basta JSON.
+export function isDraftChanged<D>(original: D, draft: D): boolean {
+  return JSON.stringify(original) !== JSON.stringify(draft);
+}
+
+// Qué registro queda abierto tras guardar: el id que devuelve `save` (un renombrado lo cambia) o, sin él, el mismo.
+export function selectionAfterSave(currentId: string, savedId: string | undefined): string {
+  return savedId === undefined || savedId.length === 0 ? currentId : savedId;
 }
 
 // Qué registro se abre al quitar `removedId` de `ids` (la lista de antes de quitarlo): el siguiente o, si era el

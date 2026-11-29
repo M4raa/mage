@@ -6,8 +6,10 @@ import {
   countByFilter,
   filterRecords,
   groupRecords,
+  isDraftChanged,
   nextAfterRemoval,
   resolveSelection,
+  selectionAfterSave,
   type RecordFilter,
   type RecordGroup,
   type RecordQuery,
@@ -68,13 +70,16 @@ export interface RecordListSpec<T, D> {
   readonly filters?: readonly RecordFilter<T>[];
   readonly searchable?: boolean;
   readonly searchPlaceholder?: string;
+  // Texto que el buscador también mira aunque la fila no lo pinte.
+  readonly searchText?: (item: T) => string;
   readonly head?: React.ReactNode;
   readonly readOnly?: (item: T) => string | null;
   readonly toDraft: (item: T | null) => D;
   readonly renderForm: (context: RecordFormContext<T, D>) => React.ReactNode;
   // El motivo por el que el borrador no se puede guardar, o null si vale. El pie del detalle lo dice en gris.
   readonly validate?: (draft: D) => string | null;
-  readonly save?: (item: T, draft: D) => Promise<void> | void;
+  // Puede devolver el id con el que queda el registro (un renombrado lo cambia) para que el detalle lo siga.
+  readonly save?: (item: T, draft: D) => Promise<string | void> | string | void;
   // Un registro que no se edita con Guardar aunque la lista tenga `save` (p. ej. un CLI entre endpoints): sus controles
   // escriben directo. Por defecto, todos se guardan.
   readonly canSave?: (item: T) => boolean;
@@ -154,14 +159,16 @@ export function RecordList<T, D>({ spec }: { readonly spec: RecordListSpec<T, D>
     setAdd(null);
     if (id !== undefined) setSelectedId(id);
   };
+  const saved = (currentId: string, id: string | undefined): void => setSelectedId(selectionAfterSave(currentId, id));
   return (
     <div data-record-list={spec.listKey} className="grid grid-cols-[minmax(260px,1fr)_minmax(340px,1.15fr)] items-start gap-[16px]">
       <div className="flex min-w-0 flex-col gap-[6px] rounded-[9px] border border-mg-border-subtle bg-mg-panel p-[8px]">
         <RecordListHead spec={spec} query={query} onQuery={setQuery} adding={add !== null} onAdd={() => startAdd(null)} />
         <RecordListBody spec={spec} visible={visible} openId={openId} onSelect={select} onTemplate={startAdd} onClearFilter={() => setQuery({ filterId: ALL_FILTER_ID, query: '' })} />
       </div>
-      <div className="min-w-0 rounded-[9px] border border-mg-border-subtle bg-mg-panel">
-        <RecordDetailSlot spec={spec} add={add} openItem={openItem} onCancelAdd={() => setAdd(null)} onCreated={created} onRemove={remove} />
+      {/* `data-record-detail`: lo de dentro de un registro no entra en la búsqueda de Ajustes (verify:gui lo excluye). */}
+      <div data-record-detail="true" className="min-w-0 rounded-[9px] border border-mg-border-subtle bg-mg-panel">
+        <RecordDetailSlot spec={spec} add={add} openItem={openItem} onCancelAdd={() => setAdd(null)} onCreated={created} onSaved={saved} onRemove={remove} />
       </div>
       {undo.entry !== null && <UndoBar entry={undo.entry} error={undo.error} onUndo={undo.run} />}
     </div>
@@ -396,12 +403,13 @@ interface DetailSlotProps<T, D> {
   readonly openItem: T | null;
   readonly onCancelAdd: () => void;
   readonly onCreated: (id: string | undefined) => void;
+  readonly onSaved: (currentId: string, id: string | undefined) => void;
   readonly onRemove: (item: T) => Promise<void>;
 }
 
 // El detalle: el registro nuevo, el abierto o, si no hay ninguno, una frase. La clave incluye el borrador guardado
 // (`JSON`) para que un cambio hecho fuera del formulario —un interruptor de la fila, un Guardar— lo vuelva a montar.
-function RecordDetailSlot<T, D>({ spec, add, openItem, onCancelAdd, onCreated, onRemove }: DetailSlotProps<T, D>): React.JSX.Element {
+function RecordDetailSlot<T, D>({ spec, add, openItem, onCancelAdd, onCreated, onSaved, onRemove }: DetailSlotProps<T, D>): React.JSX.Element {
   const t = useT();
   if (add !== null && spec.addPanel !== undefined) {
     return (
@@ -412,11 +420,11 @@ function RecordDetailSlot<T, D>({ spec, add, openItem, onCancelAdd, onCreated, o
     );
   }
   if (add !== null) {
-    return <RecordDetail key={`new-${add.nonce}`} spec={spec} item={null} seed={add.seed} onCancelAdd={onCancelAdd} onCreated={onCreated} onRemove={onRemove} />;
+    return <RecordDetail key={`new-${add.nonce}`} spec={spec} item={null} seed={add.seed} onCancelAdd={onCancelAdd} onCreated={onCreated} onSaved={onSaved} onRemove={onRemove} />;
   }
   if (openItem !== null) {
     const key = `${spec.idOf(openItem)}:${JSON.stringify(spec.toDraft(openItem))}`;
-    return <RecordDetail key={key} spec={spec} item={openItem} seed={null} onCancelAdd={onCancelAdd} onCreated={onCreated} onRemove={onRemove} />;
+    return <RecordDetail key={key} spec={spec} item={openItem} seed={null} onCancelAdd={onCancelAdd} onCreated={onCreated} onSaved={onSaved} onRemove={onRemove} />;
   }
   return <div className="p-[32px] text-center text-[11.5px] text-mg-ter">{spec.items.length > 0 ? t('settings.records.pick') : t('settings.records.emptyAside')}</div>;
 }
@@ -445,30 +453,24 @@ function useDetailRun(): { readonly busy: boolean; readonly failure: string | nu
   return { busy, failure, run };
 }
 
-function RecordDetail<T, D>({ spec, item, seed, onCancelAdd, onCreated, onRemove }: DetailProps<T, D>): React.JSX.Element {
+function RecordDetail<T, D>({ spec, item, seed, onCancelAdd, onCreated, onSaved, onRemove }: DetailProps<T, D>): React.JSX.Element {
   const [draft, setDraft] = useState<D>(() => seed ?? spec.toDraft(item));
   const [confirming, setConfirming] = useState(false);
   const { busy, failure, run } = useDetailRun();
   const readOnly = item !== null ? (spec.readOnly?.(item) ?? null) : null;
   const canSave = item === null ? spec.create !== undefined : spec.save !== undefined && readOnly === null && (spec.canSave?.(item) ?? true);
   const invalidReason = spec.validate?.(draft) ?? null;
-  const invalid = invalidReason !== null;
+  // Un registro que ya existe sin cambios no se guarda: Guardar sale apagado, sin motivo en gris.
+  const unchanged = item !== null && !isDraftChanged(spec.toDraft(item), draft);
   const submit = (): Promise<void> => {
-    if (!canSave || invalid || busy) return Promise.resolve();
+    if (!canSave || invalidReason !== null || unchanged || busy) return Promise.resolve();
     if (item === null) return run(async () => onCreated(await spec.create?.(draft)));
-    return run(() => spec.save?.(item, draft));
+    return run(async () => onSaved(spec.idOf(item), (await spec.save?.(item, draft)) ?? undefined));
   };
-  const remove = (): void => {
-    if (item !== null) void run(() => onRemove(item));
-  };
+  // Tras intentarlo se cierra la pregunta: si falló, el pie enseña el motivo (con la pregunta abierta no se veía).
+  const remove = (): void => void (item !== null && run(() => onRemove(item)).then(() => setConfirming(false)));
   return (
-    <form
-      onSubmit={(e) => {
-        e.preventDefault();
-        void submit();
-      }}
-      className="flex flex-col"
-    >
+    <form onSubmit={(e) => void (e.preventDefault(), submit())} className="flex flex-col">
       <DetailHeader spec={spec} item={item} />
       <div className="flex flex-col gap-[14px] p-[16px]">
         {readOnly !== null && <LockNote>{readOnly}</LockNote>}
@@ -478,7 +480,7 @@ function RecordDetail<T, D>({ spec, item, seed, onCancelAdd, onCreated, onRemove
       <RecordFooter
         spec={spec}
         item={item}
-        state={{ canSave, invalidReason, busy, failure, confirming }}
+        state={{ canSave, invalidReason, unchanged, busy, failure, confirming }}
         onConfirming={setConfirming}
         onCancel={() => (item === null ? onCancelAdd() : setDraft(spec.toDraft(item)))}
         onConfirmRemove={remove}
@@ -512,6 +514,8 @@ interface FooterState {
   readonly canSave: boolean;
   // Por qué Guardar está apagado (null = se puede guardar).
   readonly invalidReason: string | null;
+  // El borrador es igual al registro guardado: Guardar apagado.
+  readonly unchanged: boolean;
   readonly busy: boolean;
   readonly failure: string | null;
   readonly confirming: boolean;
@@ -557,7 +561,7 @@ function RecordFooter<T, D>({ spec, item, state, onConfirming, onCancel, onConfi
       {state.canSave && (
         <>
           <button type="button" onClick={onCancel} className={GHOST_BUTTON_CLASS}>{t('settings.records.cancel')}</button>
-          <button type="submit" disabled={state.invalidReason !== null || state.busy} className={PRIMARY_BUTTON_CLASS}>
+          <button type="submit" disabled={state.invalidReason !== null || state.unchanged || state.busy} className={PRIMARY_BUTTON_CLASS}>
             {item === null ? (spec.createLabel ?? t('settings.records.create')) : t('settings.records.save')}
           </button>
         </>

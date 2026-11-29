@@ -1,12 +1,32 @@
 // Modelo PURO de la página Plugins: lo que dice la fila de un plugin instalado, si se puede quitar desde aquí y la
 // categoría y el orden de «Descubrir». El texto buscado lo filtra la lista de registros (`RecordList`).
-import type { DiscoverPluginView, InstalledPluginView } from '@shared/capabilities';
+import type { DiscoverPluginView, InstalledPluginView, PluginComponentsView } from '@shared/capabilities';
 
 export const DISCOVER_SORTS = ['installs', 'name'] as const;
 export type DiscoverSort = (typeof DISCOVER_SORTS)[number];
 export const ALL_CATEGORIES = '';
 // Un plugin sin dato de instalaciones va después de cualquiera que lo tenga (incluido 0).
 const NO_INSTALLS = -1;
+
+export type BringsKind = 'skills' | 'commands' | 'agents' | 'hooks' | 'mcp';
+export interface BringsLine {
+  readonly kind: BringsKind;
+  // Nombres de lo que trae; vacío en `hooks`, que solo dice si los trae.
+  readonly items: readonly string[];
+}
+
+// «Trae» del detalle de un instalado: solo los tipos que tiene, en un orden fijo. null si main no pudo leer su carpeta.
+export function pluginBrings(components: PluginComponentsView | undefined): readonly BringsLine[] | null {
+  if (components === undefined) return null;
+  const lines: readonly BringsLine[] = [
+    { kind: 'skills', items: components.skills },
+    { kind: 'commands', items: components.commands },
+    { kind: 'agents', items: components.agents },
+    { kind: 'hooks', items: [] },
+    { kind: 'mcp', items: components.mcpServers },
+  ];
+  return lines.filter((line) => (line.kind === 'hooks' ? components.hooks : line.items.length > 0));
+}
 
 export function parseDiscoverSort(value: string): DiscoverSort {
   return DISCOVER_SORTS.find((sort) => sort === value) ?? 'installs';

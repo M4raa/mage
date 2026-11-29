@@ -231,9 +231,9 @@ const ES = {
   mcpHostClosed: () => 'Mage cerró la conexión.',
   mcpNotMageSession: () => '`mage mcp` solo funciona desde una sesión de Mage: este proceso no trae la credencial de una sesión viva.',
   pairingAsk: () => '[esta terminal aún no está emparejada con Mage: autorízala en la ventana de Mage para seguir]',
-  pairingDone: () => '[terminal emparejada: no se volverá a preguntar. Puedes revocarla en Configuración › Hooks y permisos]',
+  pairingDone: () => '[terminal emparejada: no se volverá a preguntar. Puedes revocarla en Ajustes › Hooks y permisos]',
   pairingNeedsWindow: () => 'Esta terminal aún no está emparejada con Mage y no hay ningún Mage abierto con este perfil: abre Mage (con su ventana) y vuelve a lanzar el comando para autorizarla.',
-  notPairedLocal: () => 'Esta terminal ya no está emparejada con Mage (se revocó en Configuración): vuelve a lanzar el comando para emparejarla de nuevo.',
+  notPairedLocal: () => 'Esta terminal ya no está emparejada con Mage (se revocó en Ajustes): vuelve a lanzar el comando para emparejarla de nuevo.',
   accountKeyPrompt: () => 'Clave de API (no se verá al escribir):',
   accountAdded: (account) => `Cuenta dada de alta: ${account.provider} · ${account.name} · ${account.billing}`,
 };

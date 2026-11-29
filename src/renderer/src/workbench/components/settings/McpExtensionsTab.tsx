@@ -5,7 +5,8 @@ import type { McpExtensionConfigParams, McpExtensionInstallPreview, McpExtension
 import { useMcpStore } from '../../mcpStore';
 import type { McpTone } from '../../mcpView';
 import { Icon } from '../Icon';
-import { useClaudeAccountChoice } from './CapabilityPage';
+import { useWorkbenchStore } from '../../workbenchStore';
+import type { ScopeAccount } from './mcpServerFormModel';
 import { ExtensionDetail } from './McpExtensionForm';
 import { extensionFormDraft, NO_EXTENSION_DRAFT, saveExtensionForm, validateExtensionConfig, validateExtensionScope, type ExtensionFormDraft } from './mcpExtensionsModel';
 import { MCP_DIALOG_PANEL_CLASS, MCP_DIALOG_SCRIM_CLASS, MCP_PRIMARY_BUTTON_CLASS, stopEscape } from './mcpStyles';
@@ -30,7 +31,7 @@ interface ListDeps {
   readonly extensions: readonly McpExtensionView[];
   readonly state: ExtensionListSpec['state'];
   readonly revs: Readonly<Record<string, number>>;
-  readonly accounts: readonly { readonly id: string; readonly alias: string }[];
+  readonly accounts: readonly ScopeAccount[];
   readonly run: (action: () => Promise<unknown>) => Promise<void>;
   readonly onToggle: (extension: McpExtensionView) => void;
   readonly onSaved: (id: string) => void;
@@ -117,7 +118,8 @@ export function McpExtensionsTab(): React.JSX.Element {
   const loadError = useMcpStore((s) => s.extensionsError);
   const run = useMcpStore((s) => s.runExtensionAction);
   const loadExtensions = useMcpStore((s) => s.loadExtensions);
-  const { accounts } = useClaudeAccountChoice();
+  // «Dónde se carga» ofrece las cuentas de Claude y las de Codex, cada una bajo su familia.
+  const accounts = useWorkbenchStore((s) => s.accounts);
   const [install, setInstall] = useState<McpExtensionInstallPreview | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [revs, setRevs] = useState<Readonly<Record<string, number>>>({});

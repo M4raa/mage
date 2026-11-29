@@ -3,7 +3,7 @@ import type { ProviderProbeResult } from '@shared/ipc';
 import type { CustomProvider } from '@shared/providers';
 import type { ProviderEntry } from '../../models';
 import type { ProbeState } from './providerProbeStore';
-import { editDraftFor, hasSavedApiKey, isProviderListed, modelLabelFor, offeredModels } from './providersModel';
+import { editDraftFor, endpointDraftFor, hasSavedApiKey, isProviderListed, modelLabelFor, offeredModels, parseEndpointExtras } from './providersModel';
 
 const CLI: ProviderEntry = { id: 'codex', label: 'Codex', kind: 'cli', baseUrl: null, models: [{ id: 'declared', label: 'Declarado' }], custom: false, effortLevels: [] };
 const OWN: ProviderEntry = { id: 'custom:ollama', label: 'Ollama', kind: 'http', baseUrl: 'http://localhost:11434/v1', models: [{ id: 'llama3', label: 'llama3' }], custom: true, effortLevels: [] };
@@ -92,5 +92,48 @@ describe('editDraftFor', () => {
     expect(draft.label).toBe('Ollama');
     expect(draft.baseUrl).toBe('http://localhost:11434/v1');
     expect(draft.models).toBe('llama3');
+  });
+});
+
+describe('endpointDraftFor', () => {
+  const saved = { defaults: { 'custom:ollama': 'mistral' }, toolAccess: { 'custom:ollama': [{ model: '*', allow: null, deny: ['Bash'] }] } };
+
+  it('endpointDraftFor_savedEndpoint_carriesItsDefaultModelAndToolAccess', () => {
+    const draft = endpointDraftFor(OWN, [SAVED], saved);
+
+    expect(draft.label).toBe('Ollama');
+    expect(draft.defaultModel).toBe('mistral');
+    expect(draft.toolAccess).toBe('*: -Bash');
+  });
+
+  it('endpointDraftFor_newEndpoint_startsEmpty', () => {
+    const draft = endpointDraftFor(null, [SAVED], saved);
+
+    expect(draft.label).toBe('');
+    expect(draft.defaultModel).toBe('');
+    expect(draft.toolAccess).toBe('');
+  });
+
+  it('endpointDraftFor_cliEntry_startsEmpty', () => {
+    expect(endpointDraftFor(CLI, [SAVED], saved).defaultModel).toBe('');
+  });
+});
+
+describe('parseEndpointExtras', () => {
+  it('parseEndpointExtras_validToolAccess_returnsItsRules', () => {
+    const extras = parseEndpointExtras({ defaultModel: 'llama3', toolAccess: 'qwen: Read, Glob' });
+
+    expect(extras).toEqual({ ok: true, defaultModel: 'llama3', rules: [{ model: 'qwen', allow: ['Read', 'Glob'], deny: [] }] });
+  });
+
+  it('parseEndpointExtras_emptyToolAccess_returnsNoRules', () => {
+    expect(parseEndpointExtras({ defaultModel: '', toolAccess: '' })).toEqual({ ok: true, defaultModel: '', rules: [] });
+  });
+
+  it('parseEndpointExtras_lineWithoutModel_returnsItsErrors', () => {
+    const extras = parseEndpointExtras({ defaultModel: '', toolAccess: 'Read, Glob' });
+
+    expect(extras.ok).toBe(false);
+    expect(extras.ok === false && extras.errors.length).toBe(1);
   });
 });

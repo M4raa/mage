@@ -224,6 +224,18 @@ describe('LibraryService.apply (skills copiadas)', () => {
     expect(h.service.view().installs).toHaveLength(1);
   });
 
+  it('removeDiscardingChanges_skillModifiedByUser_removesFilesAndRecord', async () => {
+    const h = setup();
+    await h.service.apply('install', target(SKILL, CLAUDE_A));
+    h.mem.put(skillPath(CLAUDE_A, 'SKILL.md'), 'cambiado por el usuario');
+
+    const result = await h.service.removeDiscardingChanges(target(SKILL, CLAUDE_A));
+
+    expect(result.status).toBe('done');
+    expect(h.mem.files.has(skillPath(CLAUDE_A, 'SKILL.md'))).toBe(false);
+    expect(h.service.view().installs).toHaveLength(0);
+  });
+
   it('apply_installSkillOverForeignFile_returnsCollision', async () => {
     const h = setup();
     h.mem.put(skillPath(CLAUDE_A, 'notas.md'), 'mías');

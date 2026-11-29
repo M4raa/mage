@@ -98,8 +98,19 @@ describe('scope', () => {
     expect(toggleTarget(['a'], 'c')).toEqual(['a', 'c']);
   });
 
+  it('scopeTargets_claudeAndCodexAccounts_listsEachUnderItsFamily', () => {
+    const targets = scopeTargets([
+      { id: '/c1', alias: 'Personal', providerId: 'claude' },
+      { id: '/x1', alias: 'Trabajo', providerId: 'codex' },
+      { id: '/g1', alias: 'Gemini', providerId: 'agy' },
+    ]);
+
+    expect(targets.map((target) => target.key)).toEqual(['claude', 'claude|/c1', 'codex', 'codex|/x1', 'agy', 'local']);
+    expect(targets[3]).toMatchObject({ family: 'codex', accountAlias: 'Trabajo', indent: true });
+  });
+
   it('scopeTargets_oneClaudeAccount_listsFamiliesWithTheAccountUnderClaude', () => {
-    const targets = scopeTargets([{ id: '/c1', alias: 'Personal' }]);
+    const targets = scopeTargets([{ id: '/c1', alias: 'Personal', providerId: 'claude' }]);
 
     expect(targets.map((target) => [target.key, target.indent])).toEqual([['claude', false], ['claude|/c1', true], ['codex', false], ['agy', false], ['local', false]]);
     expect(targets[1]).toMatchObject({ family: 'claude', accountAlias: 'Personal' });

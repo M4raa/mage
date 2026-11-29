@@ -1,7 +1,9 @@
 import { localized, type LocalizedText } from '@shared/i18n/localizedText';
 import {
   MCP_PROVIDER_FAMILIES,
+  mcpFamilyOf,
   mcpScopeKey,
+  mcpTargetFor,
   validateServerDraft,
   type McpCommonMutation,
   type McpInventoryRow,
@@ -73,7 +75,7 @@ export function toggleTarget(picked: readonly string[], key: string): readonly s
   return picked.includes(key) ? picked.filter((item) => item !== key) : [...picked, key];
 }
 
-// Un destino de «Dónde se carga»: una familia de proveedor (todas sus cuentas) o, bajo Claude, una cuenta concreta.
+// Un destino de «Dónde se carga»: una familia de proveedor (todas sus cuentas) o, bajo Claude o Codex, una cuenta.
 export interface ScopeTarget {
   readonly key: string;
   readonly family: McpProviderFamily;
@@ -81,11 +83,20 @@ export interface ScopeTarget {
   readonly indent: boolean;
 }
 
-export function scopeTargets(claudeAccounts: readonly { readonly id: string; readonly alias: string }[]): readonly ScopeTarget[] {
+export interface ScopeAccount {
+  readonly id: string;
+  readonly alias: string;
+  readonly providerId: string;
+}
+
+// Las cuentas de cada familia van bajo ella; las de una familia sin cuentas elegibles (agy) no salen. Main aplica el
+// mismo criterio al lanzar (`mcpTargetFor`).
+export function scopeTargets(accounts: readonly ScopeAccount[]): readonly ScopeTarget[] {
   return MCP_PROVIDER_FAMILIES.flatMap((family) => {
     const head: ScopeTarget = { key: mcpScopeKey(family), family, accountAlias: null, indent: false };
-    if (family !== 'claude') return [head];
-    return [head, ...claudeAccounts.map((account) => ({ key: mcpScopeKey('claude', account.id), family, accountAlias: account.alias, indent: true }))];
+    if (mcpTargetFor(family, '').accountId === null) return [head];
+    const own = accounts.filter((account) => mcpFamilyOf(account.providerId) === family);
+    return [head, ...own.map((account) => ({ key: mcpScopeKey(family, account.id), family, accountAlias: account.alias, indent: true }))];
   });
 }
 

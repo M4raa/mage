@@ -7,12 +7,17 @@ export interface FolderRowView {
   readonly name: string;
   // La ruta del padre, sin la barra final (salvo la raíz). Vacía si la ruta no tiene separadores.
   readonly parent: string;
-  // Es la carpeta de usuario entera: autorizarla autoriza todo lo que cuelga de ella.
-  readonly risk: boolean;
+  // Autorizarla autoriza todo lo que cuelga de ella: la carpeta de usuario entera o la raíz de una unidad (`C:\`, `/`).
+  readonly risk: FolderRisk | null;
 }
+
+export type FolderRisk = 'home' | 'root';
 
 const TRAILING_SEPARATORS = /[\\/]+$/;
 const DRIVE_ONLY = /^[A-Za-z]:$/;
+const FILESYSTEM_ROOT = /^(?:[A-Za-z]:)?[\\/]*$/;
+// Absoluta en Windows (`C:\…`, `\\servidor\…`) o en POSIX (`/…`).
+const ABSOLUTE_PATH = /^(?:[A-Za-z]:[\\/]|[\\/])/;
 
 function sameFolder(a: string, b: string, caseInsensitive: boolean): boolean {
   return isInside(a, b, caseInsensitive) && isInside(b, a, caseInsensitive);
@@ -45,23 +50,22 @@ function splitFolder(path: string): SplitFolder {
   return { name: trimmed.slice(cut + 1), parent: parentIsRoot ? `${parent}${trimmed[cut]}` : parent };
 }
 
-// Lo que pinta la fila de una carpeta: su nombre, el padre debajo y la marca de riesgo si es la carpeta de usuario.
-// `home` llega por parámetro (null = no se sabe cuál es y no hay marca).
+function folderRisk(path: string, home: string | null): FolderRisk | null {
+  if (path.length > 0 && FILESYSTEM_ROOT.test(path)) return 'root';
+  return home !== null && sameFolder(path, home, true) ? 'home' : null;
+}
+
+// Lo que pinta la fila de una carpeta: su nombre, el padre debajo y la marca de riesgo si es la carpeta de usuario o una
+// raíz. `home` llega por parámetro (null = aún no se sabe cuál es y no hay marca de carpeta de usuario).
 export function folderRowView(path: string, home: string | null): FolderRowView {
   const { name, parent } = splitFolder(path);
-  return { name, parent, risk: home !== null && sameFolder(path, home, true) };
+  return { name, parent, risk: folderRisk(path, home) };
 }
 
-interface HomeAccount {
-  readonly id: string;
-  readonly providerId: string;
-  readonly isMain: boolean;
-}
-
-// El renderer no conoce la carpeta de usuario, pero la cuenta principal de Claude vive en `<usuario>/.claude`: su padre.
-export function homeFromAccounts(accounts: readonly HomeAccount[]): string | null {
-  const main = accounts.find((account) => account.isMain && account.providerId === 'claude');
-  if (main === undefined) return null;
-  const { parent } = splitFolder(main.id);
-  return parent.length > 0 ? parent : null;
+// La carpeta de usuario que da main (`homeDir`), validada en la frontera: una ruta absoluta o un error con lo recibido.
+export function parseHomeDir(raw: unknown): string {
+  if (typeof raw !== 'string' || !ABSOLUTE_PATH.test(raw.trim())) {
+    throw new Error(`Carpeta de usuario inválida: ${JSON.stringify(raw) ?? String(raw)}`);
+  }
+  return raw.trim();
 }

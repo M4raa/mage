@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { IpcChannel } from '@shared/ipc';
-import type { CapabilitiesOverview, InstalledPluginView, PluginCatalogView, SkillFileView } from '@shared/capabilities';
+import type { CapabilitiesOverview, InstalledPluginView, PluginCatalogView, SkillFileView, SkillUninstallResult } from '@shared/capabilities';
 import { registerCapabilitiesIpc } from './capabilitiesIpc';
 
 type Listener = (event: unknown, arg: unknown) => unknown;
@@ -20,7 +20,7 @@ function setup(plugins: readonly InstalledPluginView[] = []) {
   );
   const runPluginCommand = vi.fn(async () => undefined);
   const skillFile = vi.fn((): SkillFileView => ({ state: 'missing' }));
-  const uninstallSkill = vi.fn(async () => undefined);
+  const uninstallSkill = vi.fn(async (): Promise<SkillUninstallResult> => ({ status: 'uninstalled' }));
   registerCapabilitiesIpc({
     handle: (channel, listener) => void handlers.set(channel, listener),
     overview,
@@ -60,6 +60,22 @@ describe('registerCapabilitiesIpc', () => {
     await uninstall(arg);
 
     expect(uninstallSkill).toHaveBeenCalledWith(arg);
+  });
+
+  it('uninstallSkill_discardChanges_passesItThrough', async () => {
+    const { uninstall, uninstallSkill } = setup();
+    const arg = { accountDir: KNOWN, name: 'mia', origin: 'user', discardChanges: true };
+
+    await uninstall(arg);
+
+    expect(uninstallSkill).toHaveBeenCalledWith(arg);
+  });
+
+  it('uninstallSkill_discardChangesNotBoolean_rejects', async () => {
+    const { uninstall, uninstallSkill } = setup();
+
+    await expect(uninstall({ accountDir: KNOWN, name: 'mia', origin: 'user', discardChanges: 'sí' })).rejects.toThrow('discardChanges');
+    expect(uninstallSkill).not.toHaveBeenCalled();
   });
 
   it('uninstallSkill_unknownAccountDir_rejects', async () => {

@@ -5,8 +5,9 @@ import { isWindowsPlatform } from '../../keybindings/platform';
 import { useWorkbenchStore } from '../../workbenchStore';
 import { Icon } from '../Icon';
 import { RecordList, type RecordListSpec, type RecordRowView } from './RecordList';
-import { AREA_CLASS, BUTTON_CLASS, FormField, SettingsPage } from './SettingsKit';
-import { folderRowView, homeFromAccounts, isTrustedFolderListed, visibleTrustedFolders } from './trustedFoldersModel';
+import { describeError } from '../../describeError';
+import { AREA_CLASS, BUTTON_CLASS, FormField, Note, SettingsPage } from './SettingsKit';
+import { folderRowView, isTrustedFolderListed, parseHomeDir, visibleTrustedFolders } from './trustedFoldersModel';
 
 // Carpetas autorizadas para lanzar un agente. Existe por una razón concreta: sin marcha atrás, una lista de confianza es
 // una puerta de un solo sentido —se autoriza una carpeta al vuelo, en un diálogo, y ya no hay dónde deshacerlo—.
@@ -35,8 +36,10 @@ interface FolderDeps {
 function folderRow(deps: FolderDeps, folder: string): RecordRowView {
   const view = folderRowView(folder, deps.home);
   const data = { 'data-trusted-folder': folder } as const;
-  const lead = <Icon name="folder" className={view.risk ? 'text-mg-warn-text' : 'text-mg-muted'} />;
-  if (view.risk) return { title: deps.t('settings.trustedFolders.homeTitle'), lead, note: { text: deps.t('settings.trustedFolders.homeRisk'), tone: 'warn' }, data };
+  const lead = <Icon name="folder" className={view.risk !== null ? 'text-mg-warn-text' : 'text-mg-muted'} />;
+  const note = { text: deps.t('settings.trustedFolders.homeRisk'), tone: 'warn' } as const;
+  if (view.risk === 'home') return { title: deps.t('settings.trustedFolders.homeTitle'), lead, note, data };
+  if (view.risk === 'root') return { title: folder, mono: true, lead, note, data };
   return { title: view.name, sub: view.parent === '' ? undefined : view.parent, subMono: true, lead, data };
 }
 
@@ -103,12 +106,26 @@ function trustedFoldersSpec(deps: FolderDeps): RecordListSpec<string, FolderDraf
   };
 }
 
+// La carpeta de usuario REAL, de main (no el padre de una cuenta de Claude). Hasta que llega, sin marca; un fallo se dice.
+function useHomeDir(): { readonly home: string | null; readonly homeError: string | null } {
+  const [home, setHome] = useState<string | null>(null);
+  const [homeError, setHomeError] = useState<string | null>(null);
+  useEffect(() => {
+    let alive = true;
+    window.mage
+      .homeDir()
+      .then((raw) => alive && setHome(parseHomeDir(raw)))
+      .catch((err: unknown) => alive && setHomeError(describeError(err)));
+    return () => void (alive = false);
+  }, []);
+  return { home, homeError };
+}
+
 export function TrustedFoldersSection(): React.JSX.Element {
   const t = useT();
   const folders = useWorkbenchStore((s) => s.settings.trustedFolders);
   const scratchRoots = useWorkbenchStore((s) => s.scratchRoots);
   const scratchDir = useWorkbenchStore((s) => s.scratchDir);
-  const accounts = useWorkbenchStore((s) => s.accounts);
   const ensureScratchDir = useWorkbenchStore((s) => s.ensureScratchDir);
   // Autorizar desde aquí es EXACTAMENTE lo mismo que decir «sí» en el diálogo de confianza: se reutiliza esa acción (guarda
   // la carpeta y persiste los ajustes sin debounce) en vez de duplicar el guardado.
@@ -119,7 +136,7 @@ export function TrustedFoldersSection(): React.JSX.Element {
   useEffect(() => void ensureScratchDir().then(() => setSettled(true)), [ensureScratchDir]);
   const caseInsensitive = isWindowsPlatform();
   const visible = useMemo(() => visibleTrustedFolders(folders, scratchRoots, caseInsensitive), [folders, scratchRoots, caseInsensitive]);
-  const home = useMemo(() => homeFromAccounts(accounts), [accounts]);
+  const { home, homeError } = useHomeDir();
   const spec = trustedFoldersSpec({
     t,
     allFolders: folders,
@@ -132,6 +149,7 @@ export function TrustedFoldersSection(): React.JSX.Element {
   });
   return (
     <SettingsPage wide>
+      {homeError !== null && <Note kind="err">{homeError}</Note>}
       <RecordList spec={spec} />
       <p className="text-[11px] leading-[1.5] text-mg-ter">
         {t('settings.trustedFolders.cliNote')} {t('settings.trustedFolders.scratchNote')}
