@@ -3,13 +3,12 @@ import type { Translate } from '@shared/i18n/translator';
 import { useT } from '../../../i18n/uiLanguage';
 import type { Account } from '../../types';
 import { useWorkbenchStore } from '../../workbenchStore';
-import { Icon, type IconName } from '../Icon';
+import { Icon } from '../Icon';
 import { pickClaudeAccount } from './capabilitiesModel';
-import { MetaChip, RowMenu, type RowMenuItem } from './McpRow';
+import { RowMenu, type RowMenuItem } from './McpRow';
 
-// Piezas comunes de las páginas de Capacidades, con la estructura de los ajustes de Claude Desktop:
-// cabecera con «Tuyos»/«Descubrir», buscador, cuenta, filtro, orden y «Añadir ▾», y debajo una lista densa. El título ya
-// lo pinta la barra del diálogo (SettingsView), así que aquí no se repite.
+// Piezas comunes de las páginas de Capacidades que aún no tienen su lista de registros: la cabecera de Organización y
+// la elección de cuenta de Claude. El título ya lo pinta la barra del diálogo (SettingsView), así que aquí no se repite.
 
 export const CAPABILITY_PAGE_CLASS = 'flex min-h-0 flex-1 flex-col gap-[10px] overflow-y-auto p-[14px_16px]';
 export const NOOP = (): void => undefined;
@@ -144,56 +143,4 @@ export function useClaudeAccountChoice(): { readonly accounts: readonly Account[
   const [picked, setPicked] = useState<string | null>(null);
   const accountDir = pickClaudeAccount(accounts.map((account) => account.id), picked, activeAccountId);
   return { accounts, accountDir, setAccountDir: setPicked };
-}
-
-export interface CapabilityRowProps {
-  readonly icon: IconName;
-  readonly name: string;
-  readonly chips: readonly string[];
-  readonly origin: string;
-  readonly description: string;
-  readonly aside?: React.ReactNode;
-  readonly menu: readonly RowMenuItem[];
-  readonly dataAttrs: Readonly<Record<string, string>>;
-  // Con él, el nombre es un botón que abre el detalle.
-  readonly onOpen?: () => void;
-}
-
-export function CapabilityRow({ icon, name, chips, origin, description, aside, menu, dataAttrs, onOpen }: CapabilityRowProps): React.JSX.Element {
-  const t = useT();
-  return (
-    <div role="listitem" {...dataAttrs} className="grid grid-cols-[20px_minmax(0,1fr)_auto_auto] items-start gap-x-[10px] border-b border-mg-border-subtle py-[8px] text-[11px]">
-      <span className="mt-[1px] grid h-[20px] w-[20px] place-items-center rounded-[5px] bg-mg-hover text-mg-sec">
-        <Icon name={icon} size={12} />
-      </span>
-      <div className="flex min-w-0 flex-col gap-[2px]">
-        <div className="flex min-w-0 flex-wrap items-center gap-[4px]">
-          {onOpen === undefined ? (
-            <span className="truncate text-[11.5px] font-semibold text-mg-body">{name}</span>
-          ) : (
-            <button type="button" onClick={onOpen} data-capability-open="true" className="truncate text-left text-[11.5px] font-semibold text-mg-body hover:underline">{name}</button>
-          )}
-          {chips.map((chip) => (
-            <MetaChip key={chip}>{chip}</MetaChip>
-          ))}
-          <span data-capability-origin="true" className="text-[10.5px] text-mg-ter">{origin}</span>
-        </div>
-        {description !== '' && (
-          <span title={description} className="truncate text-[10.5px] text-mg-sec">
-            {description}
-          </span>
-        )}
-      </div>
-      <div className="text-[10.5px] text-mg-ter">{aside}</div>
-      <RowMenu label={t('capabilities.row.menuAria', { name })} items={menu} />
-    </div>
-  );
-}
-
-export function CapabilityList({ label, children }: { readonly label: string; readonly children: React.ReactNode }): React.JSX.Element {
-  return (
-    <div role="list" aria-label={label} className="flex flex-col border-t border-mg-border-subtle">
-      {children}
-    </div>
-  );
 }

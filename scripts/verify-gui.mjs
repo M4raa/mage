@@ -13379,10 +13379,11 @@ const CHECKS = [
     },
   },
   {
-    // Plugins (los instalados y Descubrir de un marketplace FALSO del HOME de prueba, ordenado por instalaciones)
-    // y «MCP y conectores» con los conectores por cuenta y el catálogo de MCP. NO pulsa Instalar: lanzaría el CLI. Sin Enter. Abre
-    // Configuración y la cierra (error 5); autosuficiente con --only=Capacidades: Plugins (error 8). Siembra y deshace lo suyo.
-    name: 'Capacidades: Plugins (tuyos y descubrir) y MCP y conectores en tabla, sin instalar nada',
+    // Plugins (los instalados con su detalle y Descubrir de un marketplace FALSO del HOME de prueba, ordenado por instalaciones, más
+    // el catálogo de plugins de Mage) y «MCP y conectores» con los conectores por cuenta y el catálogo de MCP. NO pulsa Instalar,
+    // el interruptor ni confirmar Desinstalar: lanzarían el CLI. Sin Enter. Abre Configuración y la cierra (error 5);
+    // autosuficiente con --only=Plugins y MCP (error 8). Siembra y deshace lo suyo.
+    name: 'Plugins y MCP: instalados, descubrir y catálogo, sin instalar nada',
     async run(page, { runDir }) {
       if (HARNESS_HOME === os.homedir()) return { ok: false, notRunnable: true, detail: 'HOME real: no se escribe en él' };
       const cuenta = path.join(HARNESS_HOME, '.claude');
@@ -15759,36 +15760,88 @@ function restorePluginsFixture({ files, dirs, settingsPath, settingsBefore }) {
   else fs.writeFileSync(settingsPath, settingsBefore, 'utf-8');
 }
 
-// Plugins: «Tuyos» y «Descubrir» del marketplace falso. NUNCA pulsa [data-plugin-install]: lanzaría el CLI de verdad.
+// Plugins: «Instalados» (lista de registros con su detalle, sus filtros y la confirmación de Desinstalar sin confirmarla), el catálogo
+// de plugins de Mage y «Descubrir» del marketplace falso. NUNCA pulsa [data-plugin-install], el interruptor ni «Desinstalar el
+// plugin»: lanzarían el CLI de verdad.
 async function measurePluginsPage(page, { cuenta, runDir }) {
   await page.locator(MODAL).first().getByRole('tab', { name: uiRegExp('settings.sections.plugins.nav') }).click();
   if (!(await selectCapabilityAccount(page, cuenta))) return { ok: false, motivo: 'sin la cuenta de prueba' };
-  const fila = page.locator('[data-capability-row="vgplug@vg-market"]');
+  const instalados = await measureInstalledPlugins(page, { runDir });
+  const catalogo = await measurePluginsCatalog(page);
+  const descubrir = await measureDiscoverPlugins(page, { runDir });
+  await page.locator('[data-capability-tab="mine"]').click();
+  return { ok: instalados.ok && catalogo.ok && descubrir.ok, instalados, catalogo, descubrir };
+}
+
+async function measureInstalledPlugins(page, { runDir }) {
+  const lista = page.locator('[data-record-list="plugins"]');
+  const fila = lista.locator('[data-capability-row="vgplug@vg-market"]');
   await fila.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
   const activado = await fila.getAttribute('data-plugin-enabled');
+  const interruptor = await fila.locator('[role="switch"]').getAttribute('aria-checked');
+  const pestana = await page.locator('[data-capability-tab="mine"]').innerText();
+  const filtros = await lista.locator('button[aria-pressed]').evaluateAll((nodes) => nodes.map((n) => (n.textContent ?? '').trim()));
+  await fila.locator('button[aria-expanded]').click();
+  const detalle = page.locator('[data-plugin-detail="vgplug@vg-market"]');
+  await detalle.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+  const identificador = await detalle.locator('[data-plugin-field="id"] dd').innerText();
+  const copiar = await lista.locator('[data-plugin-copy]').count();
   await page.screenshot({ path: path.join(runDir, 'capacidades-plugins.png') });
-  await page.locator('[data-capability-tab="discover"]').click();
-  await page.locator('[data-discover-plugin="vg-popular@vg-market"]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-  const lista = () => page.locator('[data-discover-plugin]').evaluateAll((nodes) => nodes.map((n) => n.getAttribute('data-discover-plugin')));
-  const orden = await lista();
-  const instalado = await page.locator('[data-discover-plugin="vgplug@vg-market"]').getAttribute('data-discover-installed');
-  const botonEnInstalado = await page.locator('[data-discover-plugin="vgplug@vg-market"] [data-plugin-install]').count();
-  const botonEnRaro = await page.locator('[data-discover-plugin="vg-raro@vg-market"] [data-plugin-install]').count();
-  const sinCatalogo = await page.locator('[data-marketplace-missing="vg-missing"]').count();
+  // Desinstalar pide confirmar en la línea con lo que pasa; se cancela: no se llama al CLI.
+  await lista.getByRole('button', { name: ui('capabilities.plugins.action.uninstall'), exact: true }).click();
+  const aviso = await lista.locator('[role="alert"]').innerText();
+  await lista.getByRole('button', { name: ui('settings.records.no'), exact: true }).click();
+  const trasCancelar = await fila.count();
+  const ocupado = await page.locator('[data-plugin-busy]').count();
+  await lista.locator('button[aria-pressed]').filter({ hasText: ui('capabilities.plugins.filter.disabled') }).click();
+  const conDesactivados = await lista.locator('[data-capability-row]').count();
+  await lista.locator('button[aria-pressed]').filter({ hasText: ui('settings.records.filterAll') }).click();
+  const ok =
+    activado === 'true' && interruptor === 'true' && /\b1\b/.test(pestana) &&
+    filtros.length === 3 && filtros[1].startsWith(ui('capabilities.plugins.filter.disabled')) && filtros[2].startsWith(ui('capabilities.plugins.filter.project')) &&
+    identificador === 'vgplug@vg-market' && copiar === 1 &&
+    aviso.includes('vgplug') && aviso.includes(ui('settings.plugins.uninstallConfirm')) && trasCancelar === 1 && ocupado === 0 && conDesactivados === 0;
+  return { ok, activado, interruptor, pestana, filtros, identificador, copiar, aviso, trasCancelar, ocupado, conDesactivados };
+}
+
+// «Añadir desde el catálogo» de Instalados: el catálogo de Mage de plugins, con su vuelta a la lista. Solo mira: no instala.
+async function measurePluginsCatalog(page) {
+  await page.locator('[data-plugins-catalog]').click();
+  const catalogo = page.locator('[data-catalog-list]');
+  await catalogo.locator('[data-library-entry]').first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+  const fichas = await catalogo.locator('[data-library-entry]').count();
   const biblioteca = await page.locator('[data-library-section]').count();
+  await page.locator('[data-catalog-back]').click();
+  await page.locator('[data-record-list="plugins"]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+  return { ok: fichas >= 1 && biblioteca === 0, fichas, biblioteca };
+}
+
+async function measureDiscoverPlugins(page, { runDir }) {
+  await page.locator('[data-capability-tab="discover"]').click();
+  const lista = page.locator('[data-record-list="plugins-discover"]');
+  await lista.locator('[data-discover-plugin="vg-popular@vg-market"]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+  const filas = () => lista.locator('[data-discover-plugin]').evaluateAll((nodes) => nodes.map((n) => n.getAttribute('data-discover-plugin')));
+  const orden = await filas();
+  const instalado = await lista.locator('[data-discover-plugin="vgplug@vg-market"]').getAttribute('data-discover-installed');
+  // El botón de instalar vive en el detalle del plugin abierto: está en el que no está instalado y no en el instalado.
+  const abrir = (id) => lista.locator(`[data-discover-plugin="${id}"] button`).click();
+  await abrir('vg-raro@vg-market');
+  const botonEnRaro = await lista.locator('[data-plugin-install]').count();
+  await abrir('vgplug@vg-market');
+  const botonEnInstalado = await lista.locator('[data-plugin-install]').count();
+  await abrir('vg-popular@vg-market');
+  const paginaDelPopular = await lista.locator('[data-plugin-homepage]').count();
+  await page.screenshot({ path: path.join(runDir, 'capacidades-plugins-descubrir.png') });
+  const sinCatalogo = await page.locator('[data-marketplace-missing="vg-missing"]').count();
   const avisoCompartido = await page.locator('[data-plugins-shared-warning]').count();
   await page.locator('[data-capability-choice="category"]').selectOption('productivity');
-  const trasCategoria = await lista();
+  const trasCategoria = await filas();
   await page.locator('[data-capability-choice="category"]').selectOption('');
-  await page.screenshot({ path: path.join(runDir, 'capacidades-plugins-descubrir.png') });
-  await page.locator('[data-capability-tab="mine"]').click();
   const ok =
-    activado === 'true' &&
     JSON.stringify(orden) === JSON.stringify(['vg-popular@vg-market', 'vg-raro@vg-market', 'vgplug@vg-market']) &&
-    instalado === 'true' && botonEnInstalado === 0 && botonEnRaro === 1 && sinCatalogo === 1 && biblioteca === 1 &&
-    avisoCompartido === 1 &&
+    instalado === 'true' && botonEnInstalado === 0 && botonEnRaro === 1 && paginaDelPopular === 1 && sinCatalogo === 1 && avisoCompartido === 1 &&
     JSON.stringify(trasCategoria) === JSON.stringify(['vg-popular@vg-market']);
-  return { ok, activado, orden, instalado, botonEnInstalado, botonEnRaro, sinCatalogo, biblioteca, avisoCompartido, trasCategoria };
+  return { ok, orden, instalado, botonEnInstalado, botonEnRaro, paginaDelPopular, sinCatalogo, avisoCompartido, trasCategoria };
 }
 
 // MCP y conectores: los conectores por cuenta (campos, sin tabla, «Claude in Chrome» incluido, con «Gestionar en claude.ai») y
