@@ -5,6 +5,7 @@ import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSy
 import { dirname, join } from 'node:path';
 import { sleepSync } from '../os/renameRetry';
 import type { SkillRemoveFs } from './overview/skillFiles';
+import type { SkillDiskFs } from './overview/skillsOnDisk';
 
 export interface CapabilityFs {
   readonly exists: (path: string) => boolean;
@@ -42,6 +43,23 @@ export function nodeCapabilityFs(): CapabilityFs {
     removeTree: (path) => rmSync(path, { recursive: true, force: true }),
     tempSuffix: () => `.${process.pid}.${randomUUID()}.tmp`,
     sleep: sleepSync,
+  };
+}
+
+// Lo que la lista de skills del disco necesita: `listFiles` no entra en los enlaces, y las skills propias son a menudo
+// enlaces del usuario a un repositorio suyo; `listDirs` los devuelve y `exists` los sigue.
+export function nodeSkillDiskFs(): SkillDiskFs {
+  const base = nodeCapabilityFs();
+  return {
+    exists: base.exists,
+    readFile: base.readFile,
+    listFiles: base.listFiles,
+    listDirs: (dir) => {
+      if (!existsSync(dir)) return [];
+      return readdirSync(dir, { withFileTypes: true })
+        .filter((entry) => entry.isDirectory() || entry.isSymbolicLink())
+        .map((entry) => entry.name);
+    },
   };
 }
 

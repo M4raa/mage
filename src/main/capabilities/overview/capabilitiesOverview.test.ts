@@ -7,14 +7,15 @@ import {
   readCapabilitiesOverview,
   readManagedSettings,
   readPluginCatalog,
-  type OverviewFs,
 } from './capabilitiesOverview';
+import type { SkillDiskFs } from './skillsOnDisk';
 
-function memoryFs(files: ReadonlyMap<string, string>): OverviewFs {
+function memoryFs(files: ReadonlyMap<string, string>): SkillDiskFs {
   return {
     exists: (path) => files.has(path),
     readFile: (path) => Buffer.from(files.get(path) ?? ''),
     listFiles: (dir) => [...files.keys()].filter((key) => key.startsWith(dir + sep)),
+    listDirs: (dir) => [...new Set([...files.keys()].filter((key) => key.startsWith(dir + sep)).map((key) => key.slice(dir.length + 1).split(sep)).filter((parts) => parts.length > 1).map((parts) => parts[0] as string))],
   };
 }
 
@@ -29,19 +30,21 @@ describe('readCapabilitiesOverview', () => {
       [join(ACCOUNT, 'plugins', 'installed_plugins.json'), JSON.stringify({ version: 2, plugins: { 'a@m': [{ scope: 'user' }] } })],
       [join(ACCOUNT, 'settings.json'), JSON.stringify({ enabledPlugins: { 'a@m': true } })],
       [join(MANAGED, 'managed-settings.json'), JSON.stringify({ env: { K: 'v' } })],
+      [join(ACCOUNT, 'skills', 'mia', 'SKILL.md'), '---\nname: mia\ndescription: Propia\n---\n'],
     ]);
 
-    const result = readCapabilitiesOverview({ fs: memoryFs(files), managedDir: MANAGED }, ACCOUNT);
+    const result = readCapabilitiesOverview({ fs: memoryFs(files), managedDir: MANAGED, projectDir: null }, ACCOUNT);
 
     expect(result.accountDir).toBe(ACCOUNT);
     expect(result.policies.restrictions).toEqual([{ name: 'allow_routines', allowed: true }]);
     expect(result.policies.remote).toEqual([{ name: 'channelsEnabled', value: 'true' }]);
     expect(result.plugins.map((p) => [p.id, p.enabled])).toEqual([['a@m', true]]);
     expect(result.managed.files.map((f) => f.file)).toEqual(['managed-settings.json']);
+    expect(result.skills.map((s) => [s.name, s.origin, s.description])).toEqual([['mia', 'user', 'Propia']]);
   });
 
   it('readCapabilitiesOverview_sinFicheros_todoAusente', () => {
-    const result = readCapabilitiesOverview({ fs: memoryFs(new Map()), managedDir: MANAGED }, ACCOUNT);
+    const result = readCapabilitiesOverview({ fs: memoryFs(new Map()), managedDir: MANAGED, projectDir: null }, ACCOUNT);
 
     expect(result.policies.state).toBe('absent');
     expect(result.policies.remoteState).toBe('absent');

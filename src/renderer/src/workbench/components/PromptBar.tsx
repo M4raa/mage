@@ -22,7 +22,9 @@ import { offersResumeOnReset } from '../resumeOnResetTab';
 import type { SendMode } from '@shared/coordination';
 import type { ImageAttachment, PendingAttachment, PromptDraft } from '../types';
 import { buildSlashCatalog, insertSlashCommand, slashQueryAt, slashSuggestionsAt, type SlashCommand } from '../slashCommands';
-import { useCachedCommandCatalog } from '../commandCatalogStore';
+import { useActiveAccountDir, useCachedCommandCatalog } from '../commandCatalogStore';
+import { mergeStaleSkills } from '../skillCatalogChanges';
+import type { SlashCommandInfo } from '@shared/events';
 import { resolveKeyEvent, shortcutText } from '../keybindings/resolver';
 import { isMacPlatform } from '../keybindings/platform';
 import { ChatInfoBar } from './ChatInfoBar';
@@ -58,7 +60,7 @@ const PromptEditor = lazy(() => import('./PromptEditor').then((m) => ({ default:
 
 // Referencia estable para "esta pestana no ha reportado comandos": devolver [] recien creado en cada
 // render haria que el selector de Zustand viera un valor nuevo siempre y re-renderizara sin parar.
-const EMPTY_COMMANDS: readonly SlashCommand[] = [];
+const EMPTY_COMMANDS: readonly SlashCommandInfo[] = [];
 
 // Los cinco llevan icono: uno sin el hacia que el chip encogiera 16 px al pasar por el y la fila, alineada
 // a la derecha, lo desplazaba.
@@ -161,6 +163,25 @@ function ReclaimedLockNotice(): React.JSX.Element {
   );
 }
 
+// Se eligió en «/» una skill que el CLI de esta conversación aún no ve: reiniciarla (con su historial) la carga. Con un turno
+// en marcha no se ofrece el botón: soltar la sesión lo cortaría.
+function SkillRestartNotice({ running, onRestart, onDismiss }: { readonly running: boolean; readonly onRestart: () => void; readonly onDismiss: () => void }): React.JSX.Element {
+  const t = useT();
+  return (
+    <div role="status" data-skill-restart-offer="true" className="mb-[6px] flex items-center gap-[8px] rounded-[7px] border border-mg-warn-border bg-mg-warn-bg px-[10px] py-[5px] text-[11px] text-mg-warn-text">
+      <span className="min-w-0 flex-1">{t('prompt.slash.restartText')}</span>
+      {!running && (
+        <button type="button" data-skill-restart="true" onClick={onRestart} className="shrink-0 font-medium underline">
+          {t('prompt.slash.restartAction')}
+        </button>
+      )}
+      <button type="button" onClick={onDismiss} aria-label={t('prompt.error.close')} className="shrink-0 opacity-70 hover:opacity-100">
+        <Icon name="close" size={11} label={t('prompt.error.close')} />
+      </button>
+    </div>
+  );
+}
+
 export interface PromptBarProps {
   // La barra pone aquí su `addFiles`, para que su panel (ChatPane) le pase las imágenes que se sueltan en el chat.
   readonly fileDropRef?: React.MutableRefObject<((files: readonly File[]) => void) | null>;
@@ -213,6 +234,11 @@ export function PromptBar({ fileDropRef }: PromptBarProps = {}): React.JSX.Eleme
   const notSteerable = useWorkbenchStore((s) => s.notSteerableByChat[activeTabId] ?? null);
   // Comandos "/" reales que declaro la sesion en su arranque (D4); vacio -> se usa la lista curada.
   const sessionSlashCommands = useWorkbenchStore((s) => s.slashCommandsByChat[activeTabId] ?? EMPTY_COMMANDS);
+  const accountDirForSkills = useActiveAccountDir();
+  // Elegir en «/» una skill que el CLI de esta sesión aún no ve ofrece reiniciar la conversación (se olvida al cambiar de pestaña).
+  const [skillRestartOffer, setSkillRestartOffer] = useState(false);
+  useEffect(() => setSkillRestartOffer(false), [activeTabId]);
+  const restartSessionForSkills = useWorkbenchStore((s) => s.restartSessionForSkills);
   // Peticion de foco desde el store (nueva conversacion / abrir del historial).
   const promptFocusToken = useWorkbenchStore((s) => s.promptFocusToken);
   // BORRADOR de ESTA conversacion (auditoria B.1.2). Ya no es estado local: `PromptBar` no se remonta
@@ -285,10 +311,12 @@ export function PromptBar({ fileDropRef }: PromptBarProps = {}): React.JSX.Eleme
   // Catalogo efectivo: el de la SESION si ya lo reporto; si no (conversacion recien abierta, porque
   // `ensureSession` es perezoso), la cache en disco de la cuenta (2.2). La cache es RESPALDO, nunca
   // fuente: en cuanto la sesion habla, manda ella.
+  // Con sesión viva, las skills añadidas desde Mage que su CLI aún no ve salen marcadas y las quitadas no salen.
   const cachedSlashCommands = useCachedCommandCatalog();
+  const skillChanges = useWorkbenchStore((s) => s.skillChangesByAccount[accountDirForSkills]);
   const slashCatalog = useMemo(
-    () => buildSlashCatalog(sessionSlashCommands.length > 0 ? sessionSlashCommands : cachedSlashCommands),
-    [sessionSlashCommands, cachedSlashCommands],
+    () => buildSlashCatalog(sessionSlashCommands.length > 0 ? mergeStaleSkills(sessionSlashCommands, cachedSlashCommands, skillChanges) : cachedSlashCommands),
+    [sessionSlashCommands, cachedSlashCommands, skillChanges],
   );
   // Menciones `@` (Q06): el cursor lo avisa el editor; elegir una pone `@ruta ` en el texto y la ficha en el borrador.
   const [cursor, setCursor] = useState(0);
@@ -494,6 +522,7 @@ export function PromptBar({ fileDropRef }: PromptBarProps = {}): React.JSX.Eleme
     const inserted = insertSlashCommand(state.value, at, command);
     setText(inserted.text);
     setSlashDismissed(true);
+    if (command.pendingRestart === true) setSkillRestartOffer(true);
     editorRef.current?.applyTextState({ value: inserted.text, selectionStart: inserted.cursor, selectionEnd: inserted.cursor });
   };
 
@@ -733,6 +762,16 @@ export function PromptBar({ fileDropRef }: PromptBarProps = {}): React.JSX.Eleme
       {readOnlyLock !== null && <ReadOnlyLockNotice profile={readOnlyLock.profile} />}
       {ownerMissing && <div role="status" data-host-owner="missing" className="mb-[6px] flex items-center gap-[8px] rounded-[7px] border border-mg-warn-border bg-mg-warn-bg px-[10px] py-[5px] text-[11px] text-mg-warn-text">{t('chat.hostOwner.accountMissing', { account: activeTab.accountAlias })}</div>}
       {readOnlyLock === null && lockReclaimed && <ReclaimedLockNotice />}
+      {skillRestartOffer && (
+        <SkillRestartNotice
+          running={running}
+          onRestart={() => {
+            setSkillRestartOffer(false);
+            restartSessionForSkills(activeTabId).catch((err: unknown) => setError(describeError(err)));
+          }}
+          onDismiss={() => setSkillRestartOffer(false)}
+        />
+      )}
 
       {/* Tira de adjuntos (2.12.1): las imagenes que se van a enviar con este mensaje. */}
       {(attachments.length > 0 || draft.mentions.length > 0) && (
@@ -798,6 +837,9 @@ export function PromptBar({ fileDropRef }: PromptBarProps = {}): React.JSX.Eleme
                 <span className="truncate text-[10.5px] text-mg-muted">{command.description}</span>
                 {(command.aliases?.length ?? 0) > 0 && (
                   <span className="flex-none text-[10px] text-mg-muted">({command.aliases?.join(', ')})</span>
+                )}
+                {command.pendingRestart === true && (
+                  <span data-slash-pending-restart="true" className="flex-none text-[10px] italic text-mg-ter">{t('prompt.slash.loadsOnRestart')}</span>
                 )}
               </button>
             ))}

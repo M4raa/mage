@@ -1,5 +1,5 @@
-// Lector de las capacidades de una cuenta de Claude: políticas de la organización, plugins instalados y ajustes
-// gestionados del equipo. Solo lee; el FS se inyecta. Ver `policyFiles.ts` y `pluginFiles.ts` para las formas medidas.
+// Lector de las capacidades de una cuenta de Claude: políticas de la organización, plugins instalados, skills del disco y
+// ajustes gestionados del equipo. Solo lee; el FS se inyecta. Ver `policyFiles.ts`, `pluginFiles.ts` y `skillsOnDisk.ts`.
 import { dirname, join, relative } from 'node:path';
 import type { CapabilitiesOverview, InstalledPluginView, ManagedSettingsView, PluginCatalogView } from '@shared/capabilities';
 import type { CapabilityFs } from '../capabilityFs';
@@ -14,6 +14,7 @@ import {
   summarizePluginComponents,
 } from './pluginFiles';
 import { parseManagedFile, parsePolicyLimits, parseRemoteSettings } from './policyFiles';
+import { skillsOnDisk, type SkillDiskFs, type SkillsOnDiskDeps } from './skillsOnDisk';
 
 export type OverviewFs = Pick<CapabilityFs, 'exists' | 'readFile' | 'listFiles'>;
 export interface OverviewDeps { readonly fs: OverviewFs; readonly managedDir: string }
@@ -52,16 +53,24 @@ export function readManagedSettings(deps: OverviewDeps): ManagedSettingsView {
   return { dir: deps.managedDir, files };
 }
 
+// El resumen lee además las skills del disco: necesita listar carpetas y el proyecto de la última sesión de la cuenta.
+export interface CapabilitiesOverviewDeps extends OverviewDeps, SkillsOnDiskDeps { readonly fs: SkillDiskFs }
+
 // Todo lo que Mage enseña de UNA cuenta de Claude, ya resumido y sin valores que puedan ser secretos.
-export function readCapabilitiesOverview(deps: OverviewDeps, accountDir: string): CapabilitiesOverview {
+export function readCapabilitiesOverview(deps: CapabilitiesOverviewDeps, accountDir: string): CapabilitiesOverview {
   const read = (...parts: string[]): string | null => readTextOrNull(deps.fs, join(accountDir, ...parts));
   const installed = parseInstalledPlugins(read('plugins', 'installed_plugins.json'), read('settings.json'));
+  const pluginRoots = installed.plugins.flatMap((plugin) => {
+    const root = installed.installPaths.get(plugin.id);
+    return root === undefined ? [] : [{ plugin, root }];
+  });
   return {
     accountDir,
     policies: { ...parsePolicyLimits(read(POLICY_LIMITS_FILE)), ...parseRemoteSettings(read(REMOTE_SETTINGS_FILE)) },
     managed: readManagedSettings(deps),
     pluginsState: installed.state,
     plugins: installed.plugins.map((plugin) => withComponents(deps.fs, plugin, installed.installPaths.get(plugin.id))),
+    skills: skillsOnDisk(deps, accountDir, pluginRoots),
   };
 }
 

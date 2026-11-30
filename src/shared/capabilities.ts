@@ -43,6 +43,7 @@ export interface CapabilitiesOverview {
   readonly managed: ManagedSettingsView;
   readonly pluginsState: CapabilityFileState;
   readonly plugins: readonly InstalledPluginView[];
+  readonly skills: readonly SkillView[];
 }
 export interface MarketplaceView { readonly name: string; readonly sourceKind: string; readonly state: CapabilityFileState; readonly count: number }
 export interface DiscoverPluginView {
@@ -56,6 +57,16 @@ export interface PluginActionParams { readonly accountDir: string; readonly acti
 // Detalle de una skill: su origen (el que da el catálogo) y su SKILL.md tal como lo lee main (solo bajo raíces conocidas).
 export const SKILL_ORIGINS = ['user', 'project', 'plugin', 'organization'] as const;
 export type SkillOrigin = (typeof SKILL_ORIGINS)[number];
+// Una skill de una cuenta tal como está en el DISCO (Ajustes › Skills). `name` es el del frontmatter (el que usa el CLI como
+// comando, medido con 2.1.319) o, sin él, el de la carpeta; `folder` es la carpeta. `plugin`/`marketplace`, solo en las de plugin.
+export interface SkillView {
+  readonly name: string;
+  readonly folder: string;
+  readonly description: string;
+  readonly origin: SkillOrigin;
+  readonly plugin: string | null;
+  readonly marketplace: string | null;
+}
 export interface SkillFileParams { readonly accountDir: string; readonly name: string; readonly origin: SkillOrigin }
 // `discardChanges`: una skill instalada desde el catálogo y editada a mano se quita igualmente, con los cambios del
 // usuario. Solo tras una segunda confirmación explícita en Ajustes › Skills.

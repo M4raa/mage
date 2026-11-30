@@ -30,7 +30,7 @@ export function splitSkillName(name: string): { readonly prefix: string | null; 
   return { prefix, base };
 }
 
-function isUnder(root: string, path: string): boolean {
+export function isUnder(root: string, path: string): boolean {
   const rel = relative(root, path);
   return rel.length > 0 && !rel.startsWith('..') && !isAbsolute(rel);
 }

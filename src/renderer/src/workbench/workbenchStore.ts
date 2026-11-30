@@ -19,6 +19,7 @@ import { aliasFromConfigDir, applyAccountOverrides } from './accountView';
 import { offersResumeOnReset, withResumeOnReset } from './resumeOnResetTab';
 import { nextIndexForArrow } from './a11y/keyboardNav';
 import { canChangeCwd } from './cwdChange';
+import { applySkillChange, type SkillChanges } from './skillCatalogChanges';
 import {
   answerQuestionBlock,
   appendSubagentBlock,
@@ -280,6 +281,9 @@ export interface WorkbenchState extends PrState, PrActions, PrPanelStoreState, P
   // Modelos que el CLI publico para cada config dir (P-026 2.4): la sesion viva lo actualiza y, antes,
   // la cache del sondeo de arranque. Vacio -> el selector usa la lista de reserva.
   readonly modelCatalogByAccount: Readonly<Record<string, readonly ProviderModel[]>>;
+  // Skills añadidas o quitadas desde Mage por config dir, desde que arrancó esta ventana (`skillCatalogChanges.ts`). Cada
+  // cambio relee la caché del «/» y la lista de Ajustes › Skills, y marca las de las sesiones vivas que el CLI aún no ve.
+  readonly skillChangesByAccount: Readonly<Record<string, SkillChanges>>;
   // Subagentes que el CLI declara en la respuesta al `initialize`, por pestaña. Los consume la Fase F
   // (panel "Subagentes"); aqui solo se guardan, que es lo que abre la Fase B.
   readonly subagentsByChat: Readonly<Record<string, readonly SubagentInfo[]>>;
@@ -702,6 +706,9 @@ export interface WorkbenchState extends PrState, PrActions, PrPanelStoreState, P
   ensureSession: (tabId: string) => Promise<string>;
   // Punto 23: suelta el proceso de una pestaña inactiva; la pestaña se queda.
   releaseIdleSession: (tabId: string) => Promise<void>;
+  // Reinicia la conversación de una pestaña para que su CLI cargue las skills añadidas desde Mage: suelta su proceso como
+  // `releaseIdleSession` (el siguiente mensaje la reanuda con su historial) y su «/» pasa a la caché, que ya las trae.
+  restartSessionForSkills: (tabId: string) => Promise<void>;
   // F8: apunta el id de la tarea que viajará en el `createSession` de la pestaña (solo el primero).
   attachTaskToTab: (tabId: string, taskId: string) => void;
   // `attachments` (2.12.1): imagenes del mensaje. Vacio o ausente = mensaje de solo texto, y
@@ -1671,6 +1678,7 @@ export function createWorkbenchStore(mage: MageClient) {
     lastActivityByChat: {},
     slashCommandsByChat: {},
     modelCatalogByAccount: {},
+    skillChangesByAccount: {},
     subagentsByChat: {},
     contextUsageByChat: {},
     backgroundTasksByChat: {},
@@ -2259,6 +2267,10 @@ export function createWorkbenchStore(mage: MageClient) {
         if (get().accounts.some((account) => account.id === configDir && account.loginStatus === 'expired')) {
           void get().refreshAccounts().catch((err: unknown) => console.warn('No se pudo releer las cuentas:', err));
         }
+      });
+      // Una skill añadida o quitada desde Mage, en esta ventana o en otra.
+      mage.onCommandCatalogChanged((change) => {
+        set((s) => ({ skillChangesByAccount: { ...s.skillChangesByAccount, [change.configDir]: applySkillChange(s.skillChangesByAccount[change.configDir], change) } }));
       });
     },
 
@@ -2931,6 +2943,14 @@ export function createWorkbenchStore(mage: MageClient) {
     },
 
     releaseIdleSession: (tabId) => releaseIdleTabSession(mage, get, set, tabId),
+
+    // Sin sesión, o sin conversación todavía (no hay a qué volver), no se suelta nada y su «/» se queda como estaba.
+    restartSessionForSkills: async (tabId) => {
+      if (get().sessionIdByChat[tabId] === undefined) return;
+      await releaseIdleTabSession(mage, get, set, tabId);
+      if (get().sessionIdByChat[tabId] !== undefined) return;
+      set((s) => ({ slashCommandsByChat: without(s.slashCommandsByChat, tabId) }));
+    },
 
     // Envia un mensaje del usuario en la pestana activa: bloque optimista + sesion + envio al motor.
     sendActiveMessage: (text, attachments = [], options = {}) => get().sendMessageToTab(get().activeTabId, text, attachments, options),

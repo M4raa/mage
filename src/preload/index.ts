@@ -19,6 +19,7 @@ import {
   SETTINGS_CHANGED_CHANNEL,
   UI_LANGUAGE_CHANGED_CHANNEL,
   MODEL_CATALOG_CHANGED_CHANNEL,
+  COMMAND_CATALOG_CHANGED_CHANNEL,
   GH_PR_UPDATE_CHANNEL,
   WINDOW_TAB_RECEIVED_CHANNEL,
   CLOSE_PROMPT_CHANNEL,
@@ -43,6 +44,7 @@ import type {
 import type {
   AnswerPermissionParams,
   ModelCatalogChange,
+  CommandCatalogChange,
   CreateSessionParams,
   JumpListOpenPayload,
   NotificationTarget,
@@ -356,6 +358,11 @@ const api: MageApi = {
     const handler = (_: unknown, change: ModelCatalogChange) => listener(change);
     ipcRenderer.on(MODEL_CATALOG_CHANGED_CHANNEL, handler);
     return () => ipcRenderer.removeListener(MODEL_CATALOG_CHANGED_CHANNEL, handler);
+  },
+  onCommandCatalogChanged: (listener: (change: CommandCatalogChange) => void) => {
+    const handler = (_: unknown, change: CommandCatalogChange) => listener(change);
+    ipcRenderer.on(COMMAND_CATALOG_CHANGED_CHANNEL, handler);
+    return () => ipcRenderer.removeListener(COMMAND_CATALOG_CHANGED_CHANNEL, handler);
   },
   onTabReceived: (listener: (tab: PersistedTab) => void) => {
     const handler = (_: unknown, tab: PersistedTab) => listener(tab);
