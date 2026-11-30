@@ -174,9 +174,20 @@ describe('SessionTitles', () => {
     expect(announced).toHaveLength(0);
   });
 
-  it('rename_sesionQueNoEsDeClaude_lanza', async () => {
-    const titles = new SessionTitles({ request: vi.fn(), announce: vi.fn(), providerOf: () => 'codex', nativeIdOf: () => null, log: vi.fn() });
+  it('rename_runtimePropio_mandaRenameSession', async () => {
+    const request = vi.fn(() => Promise.resolve(ok(null)));
+    const titles = new SessionTitles({ request, announce: vi.fn(), providerOf: () => 'custom:ollama', nativeIdOf: () => null, log: vi.fn() });
 
-    await expect(titles.rename('s1', 'Mi nombre')).rejects.toThrow('codex');
+    await titles.rename('s1', 'Mi nombre');
+
+    expect(request).toHaveBeenCalledWith('s1', { kind: 'rename_session', title: 'Mi nombre', nativeSessionId: 's1' }, SESSION_TITLE_TIMEOUT_MS);
+  });
+
+  it.each(['codex', 'agy'])('rename_%s_lanza', async (provider) => {
+    const request = vi.fn();
+    const titles = new SessionTitles({ request, announce: vi.fn(), providerOf: () => provider, nativeIdOf: () => null, log: vi.fn() });
+
+    await expect(titles.rename('s1', 'Mi nombre')).rejects.toThrow(provider);
+    expect(request).not.toHaveBeenCalled();
   });
 });

@@ -1378,8 +1378,8 @@ describe('pestaña nueva sin formulario', () => {
 });
 
 // Renombrar una conversación de Claude: con la sesión viva, control `rename_session` (medido en 2.1.319: escribe
-// `custom-title` sin modelo); sin ella, el nombre sale con `-n` en el siguiente arranque. El runtime propio sigue con
-// su `/rename <t>` en texto, que resuelve en local.
+// `custom-title` sin modelo); sin ella, el nombre sale con `-n` en el siguiente arranque. El runtime propio usa el
+// mismo control con la sesión viva (también con un turno en marcha) y, sin ella, lo manda al arrancar.
 describe('renameConversation', () => {
   const RESULT = (numTurns: number) =>
     ({ kind: 'result', result: { isError: false, subtype: 'success', numTurns } }) as const;
@@ -1482,53 +1482,59 @@ describe('renameConversation', () => {
     expect(store.getState().tabs[0]?.resumeOnReset).toBeUndefined();
   });
 
-  it('renameConversation_runtimeOcioso_mandaRenameEnTexto', () => {
+  it('renameConversation_runtimeVivo_mandaElControlYNoTexto', () => {
     const { store, sendMessage, renameSession } = mounted('idle', true, RUNTIME);
 
     store.getState().renameConversation('a', 'Nuevo nombre');
 
-    expect(sendMessage).toHaveBeenCalledWith({ sessionId: 's-a', text: '/rename Nuevo nombre' });
-    expect(renameSession).not.toHaveBeenCalled();
+    expect(renameSession).toHaveBeenCalledWith({ sessionId: 's-a', title: 'Nuevo nombre' });
+    expect(sendMessage).not.toHaveBeenCalled();
+    expect(store.getState().tabs[0]?.pendingCliTitle).toBeUndefined();
   });
 
-  it('renameConversation_runtimeConTurnoEnMarcha_quedaPendienteYSaleAlAcabar', () => {
-    const { store, sendMessage } = mounted('streaming', true, RUNTIME);
+  it('renameConversation_runtimeConTurnoEnMarcha_mandaElControlAlMomento', () => {
+    const { store, sendMessage, renameSession } = mounted('streaming', true, RUNTIME);
 
     store.getState().renameConversation('a', 'Nuevo');
-    expect(sendMessage).not.toHaveBeenCalled();
-    expect(store.getState().tabs[0]?.pendingCliTitle).toBe('Nuevo');
-
     store.getState().handleEvent('s-a', RESULT(3));
 
-    expect(sendMessage).toHaveBeenCalledWith({ sessionId: 's-a', text: '/rename Nuevo' });
+    expect(renameSession).toHaveBeenCalledTimes(1);
+    expect(renameSession).toHaveBeenCalledWith({ sessionId: 's-a', title: 'Nuevo' });
+    expect(sendMessage).not.toHaveBeenCalled();
+  });
+
+  it('renameConversation_runtimeSinSesion_seMandaAlArrancar', async () => {
+    const { store, renameSession, sendMessage, createSession } = mounted('idle', false, RUNTIME);
+
+    store.getState().renameConversation('a', 'Nuevo');
+    expect(renameSession).not.toHaveBeenCalled();
+    expect(store.getState().tabs[0]?.pendingCliTitle).toBe('Nuevo');
+
+    await store.getState().ensureSession('a');
+
+    expect(createSession.mock.calls[0]?.[0]).not.toHaveProperty('title');
+    expect(renameSession).toHaveBeenCalledWith({ sessionId: 's-a', title: 'Nuevo' });
+    expect(sendMessage).not.toHaveBeenCalled();
     expect(store.getState().tabs[0]?.pendingCliTitle).toBeUndefined();
+  });
+
+  it('renameConversation_runtimeControlRechazado_quedaPendiente', async () => {
+    const { store, renameSession, sendMessage } = mounted('idle', true, RUNTIME);
+    renameSession.mockRejectedValue(new Error('Sesion inexistente: s-a'));
+
+    store.getState().renameConversation('a', 'Nuevo');
+    await vi.waitFor(() => expect(store.getState().tabs[0]?.pendingCliTitle).toBe('Nuevo'));
+    store.getState().handleEvent('s-a', RESULT(1));
+
+    expect(sendMessage).not.toHaveBeenCalled();
   });
 
   const RENAME_OUTPUT = { kind: 'local_command_output', command: 'rename', args: 'Nuevo', text: 'Session renamed to: Nuevo' } as const;
   const commandOutputs = (store: ReturnType<typeof mounted>['store']) => (store.getState().blocksByChat.a ?? []).filter((b) => b.kind === 'command-output');
 
-  it('renameConversation_salidaDelRenameSilenciosoDelRuntime_noPintaFila', () => {
-    const { store } = mounted('idle', true, RUNTIME);
-    store.getState().renameConversation('a', 'Nuevo');
-
-    store.getState().handleEvent('s-a', RENAME_OUTPUT);
-
-    expect(commandOutputs(store)).toHaveLength(0);
-  });
-
   it('localCommandOutput_renameTecleadoPorElUsuario_siPintaFila', () => {
     const { store } = mounted('idle');
 
-    store.getState().handleEvent('s-a', RENAME_OUTPUT);
-
-    expect(commandOutputs(store)).toHaveLength(1);
-  });
-
-  it('renameConversation_soloSeTragaUnaSalida', () => {
-    const { store } = mounted('idle', true, RUNTIME);
-    store.getState().renameConversation('a', 'Nuevo');
-
-    store.getState().handleEvent('s-a', RENAME_OUTPUT);
     store.getState().handleEvent('s-a', RENAME_OUTPUT);
 
     expect(commandOutputs(store)).toHaveLength(1);
@@ -1557,18 +1563,17 @@ describe('renameConversation', () => {
     expect((store.getState().blocksByChat.a ?? []).filter((b) => b.kind === 'user')).toEqual([]);
   });
 
-  it('sendMessageToTab_renameConTurnoEnMarchaEnElRuntime_renombraAlMomentoYSaleAlAcabar', async () => {
-    const { store, sendMessage } = mounted('streaming', true, RUNTIME);
+  it('sendMessageToTab_renameConTurnoEnMarchaEnElRuntime_renombraAlMomentoPorElControl', async () => {
+    const { store, sendMessage, renameSession } = mounted('streaming', true, RUNTIME);
 
     await store.getState().sendMessageToTab('a', '/rename prueba');
-
-    expect(store.getState().tabs[0]?.title).toBe('prueba');
-    expect(sendMessage).not.toHaveBeenCalled();
-    expect(store.getState().tabs[0]?.pendingCliTitle).toBe('prueba');
-
     store.getState().handleEvent('s-a', RESULT(3));
 
-    expect(sendMessage).toHaveBeenCalledWith({ sessionId: 's-a', text: '/rename prueba' });
+    expect(store.getState().tabs[0]?.title).toBe('prueba');
+    expect(renameSession).toHaveBeenCalledTimes(1);
+    expect(renameSession).toHaveBeenCalledWith({ sessionId: 's-a', title: 'prueba' });
+    expect(sendMessage).not.toHaveBeenCalled();
+    expect(store.getState().tabs[0]?.pendingCliTitle).toBeUndefined();
   });
 
   it('sendMessageToTab_renameSinNombre_vaAlCliComoMensaje', async () => {
