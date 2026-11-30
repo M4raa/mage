@@ -116,6 +116,22 @@ describe('registerCapabilitiesIpc', () => {
     expect(skillFile).not.toHaveBeenCalled();
   });
 
+  it.each(['a/b', '..', '.', 'a\\b', 'a:b'])('parseSkillFileParams_carpetaConSeparador_lanza (%s)', (folder) => {
+    const { skill, skillFile } = setup();
+
+    expect(() => skill({ accountDir: KNOWN, name: 's', origin: 'user', folder })).toThrow(JSON.stringify(folder));
+    expect(skillFile).not.toHaveBeenCalled();
+  });
+
+  it('parseSkillFileParams_carpetaValida_laConserva', () => {
+    const { skill, skillFile } = setup();
+    const arg = { accountDir: KNOWN, name: 'tdd-workflow', origin: 'user', folder: 'ecc-tdd-workflow' };
+
+    skill(arg);
+
+    expect(skillFile).toHaveBeenCalledWith(arg);
+  });
+
   it('capabilitiesSkillFile_origenRaro_lanza', () => {
     const { skill, skillFile } = setup();
 

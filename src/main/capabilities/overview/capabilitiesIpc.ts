@@ -48,7 +48,20 @@ export function parsePluginActionParams(raw: unknown, known: readonly string[]):
   return result.data;
 }
 
-const SKILL_FILE_PARAMS = z.object({ accountDir: z.string().min(1), name: z.string().min(1).max(SKILL_NAME_MAX_CHARS), origin: z.enum(SKILL_ORIGINS) });
+// Un solo segmento de ruta: sin separadores ni `:` y distinto de `.` y `..`.
+const SKILL_FOLDER = z
+  .string()
+  .min(1)
+  .max(SKILL_NAME_MAX_CHARS)
+  .regex(/^[^/\\:]+$/)
+  .refine((folder) => folder !== '.' && folder !== '..');
+
+const SKILL_FILE_PARAMS = z.object({
+  accountDir: z.string().min(1),
+  name: z.string().min(1).max(SKILL_NAME_MAX_CHARS),
+  origin: z.enum(SKILL_ORIGINS),
+  folder: SKILL_FOLDER.optional(),
+});
 
 // La skill pedida, solo de una cuenta de Claude conocida y con un nombre sin rutas.
 export function parseSkillFileParams(raw: unknown, known: readonly string[]): SkillFileParams {

@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { SkillFileParams } from '@shared/capabilities';
 import type { LibraryActionResult, LibraryTarget } from '@shared/ipc';
 import type { OverviewFs } from './capabilitiesOverview';
-import { readSkillFile, SKILL_MAX_BYTES, splitSkillName, uninstallSkill, type SkillUninstallDeps } from './skillFiles';
+import { readSkillFile, SKILL_MAX_BYTES, skillFileCandidates, splitSkillName, uninstallSkill, type SkillUninstallDeps } from './skillFiles';
 
 function memoryFs(files: ReadonlyMap<string, string>): OverviewFs {
   return {
@@ -16,6 +16,24 @@ function memoryFs(files: ReadonlyMap<string, string>): OverviewFs {
 const ACCOUNT = resolve('home', '.claude');
 const PROJECT = resolve('work', 'repo');
 const skill = (name: string, origin: SkillFileParams['origin']): SkillFileParams => ({ accountDir: ACCOUNT, name, origin });
+
+describe('skillFileCandidates', () => {
+  it('skillFileCandidates_conCarpeta_buscaLaCarpetaNoElNombre', () => {
+    const fs = memoryFs(new Map());
+
+    const result = skillFileCandidates({ fs, projectDir: null }, { ...skill('tdd-workflow', 'user'), folder: 'ecc-tdd-workflow' });
+
+    expect(result).toEqual([join(ACCOUNT, 'skills', 'ecc-tdd-workflow', 'SKILL.md')]);
+  });
+
+  it('skillFileCandidates_sinCarpeta_comoHoy', () => {
+    const fs = memoryFs(new Map());
+
+    const result = skillFileCandidates({ fs, projectDir: null }, skill('tdd-workflow', 'user'));
+
+    expect(result).toEqual([join(ACCOUNT, 'skills', 'tdd-workflow', 'SKILL.md')]);
+  });
+});
 
 describe('readSkillFile', () => {
   it('readSkillFile_usuario_leeSuSkillMd', () => {
@@ -132,6 +150,16 @@ describe('uninstallSkill', () => {
 
     expect([...h.files.keys()]).toEqual([other]);
     expect(h.libraryRemove).not.toHaveBeenCalled();
+  });
+
+  it('uninstallSkill_conCarpeta_quitaEsaCarpeta', async () => {
+    const folder = join(ACCOUNT, 'skills', 'ecc-tdd-workflow');
+    const other = join(ACCOUNT, 'skills', 'tdd-workflow', 'SKILL.md');
+    const h = uninstallHarness({ files: new Map([[join(folder, 'SKILL.md'), 'x'], [other, 'z']]) });
+
+    await uninstallSkill(h.deps, { ...skill('tdd-workflow', 'user'), folder: 'ecc-tdd-workflow' });
+
+    expect([...h.files.keys()]).toEqual([other]);
   });
 
   it('uninstallSkill_projectSkill_removesFolderUnderProject', async () => {

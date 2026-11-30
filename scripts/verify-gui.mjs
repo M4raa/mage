@@ -319,6 +319,28 @@ async function applyCatalogSkillFor(page, cuenta, action) {
   return true;
 }
 
+// Ajustes › Skills (ya en la cuenta de prueba): abre el detalle de la skill de prueba, cuyo `name` NO es el de su carpeta, y
+// mide que «Contenido» enseña su SKILL.md y no el estado «no encontrada» (main busca la carpeta, no el nombre).
+async function measureLibrarySkillDetail(page) {
+  await page.locator(`[data-capability-row="${LIBRARY_SKILL_NAME}"] button`).click();
+  const detalle = page.locator(`[data-skill-detail="${LIBRARY_SKILL_NAME}"]`);
+  await detalle.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+  await detalle.locator('[data-skill-detail-tab="content"]').click();
+  const contenido = detalle.locator('[data-skill-content="ok"]');
+  await contenido.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+  return { sinFichero: await detalle.locator('[data-skill-content="missing"]').count(), caracteres: ((await contenido.textContent()) ?? '').trim().length };
+}
+
+// Desinstala desde Ajustes (no desde el catálogo) la skill de prueba cuyo detalle está abierto: pide confirmación y espera a
+// que su fila salga de la lista; un fallo de main deja la fila y el aviso de error, y la espera caduca.
+async function uninstallLibrarySkillFromSettings(page) {
+  await page.getByRole('button', { name: ui('settings.skills.uninstall'), exact: true }).click();
+  const aviso = page.locator(`${MODAL} [role="alert"]`).filter({ hasText: ui('settings.skills.uninstallConfirm') });
+  await aviso.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+  await aviso.getByRole('button', { name: ui('settings.skills.uninstallConfirm'), exact: true }).click();
+  await page.locator(`[data-capability-row="${LIBRARY_SKILL_NAME}"]`).waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+}
+
 // Nombres del popover «/» tras teclear `query` en la pestaña activa (sin Enter); deja el prompt vacío.
 async function slashNamesFor(page, query) {
   await clearPrompt(page);
@@ -13922,7 +13944,8 @@ const CHECKS = [
   },
   {
     // Una skill instalada desde el catálogo sale sin reiniciar: en Ajustes › Skills (se lee del disco) y en el «/» de una
-    // pestaña NUEVA de esa cuenta (main la añade a la caché del catálogo); quitarla la saca de los dos, con la pestaña ya
+    // pestaña NUEVA de esa cuenta (main la añade a la caché del catálogo). Su nombre no es el de su carpeta: el detalle enseña
+    // su SKILL.md y se desinstala desde Ajustes (no desde el catálogo); eso la saca de los dos, con la pestaña ya
     // abierta (main avisa y el «/» relee la caché). Cuenta de Claude del HOME de prueba; siembra y deshace lo suyo. Sin CLI
     // ni Enter: la pestaña no tiene sesión. Abre Configuración y la cierra (error 5); deja una pestaña de más, que la
     // restauración retira (error 8).
@@ -13955,15 +13978,20 @@ const CHECKS = [
         if (pestana === null) return { ok: false, detail: 'sin la cuenta de prueba en el store' };
         const conSkill = await slashNamesFor(page, '/tdd');
         await openSettingsDialog(page);
-        await applyCatalogSkillFor(page, cuenta, 'remove');
-        await fila.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+        await page.locator(MODAL).first().getByRole('tab', { name: uiRegExp('settings.sections.skills.nav') }).click();
+        if (!(await selectCapabilityAccount(page, cuenta))) return { ok: false, detail: 'sin la cuenta de prueba en el selector' };
+        const detalle = await measureLibrarySkillDetail(page);
+        await uninstallLibrarySkillFromSettings(page);
+        // La biblioteca quita los ficheros que instaló y puede dejar la carpeta vacía: se mira el SKILL.md.
+        const carpetaQuitada = !fs.existsSync(path.join(cuenta, 'skills', LIBRARY_SKILL_ID, 'SKILL.md'));
         await cerrarAjustes();
         const sinSkill = await slashNamesFor(page, '/tdd');
         const cache = JSON.parse(fs.readFileSync(path.join(userDataDir, 'command-catalog.json'), 'utf8')).byAccount[cuenta]?.commands ?? [];
         const enCache = cache.some((c) => c.name === LIBRARY_SKILL_NAME);
         const ok = enAjustes === 1 && pestana.provider === 'claude' && pestana.sesion === null
-          && conSkill.includes(`/${LIBRARY_SKILL_NAME}`) && !sinSkill.includes(`/${LIBRARY_SKILL_NAME}`) && !enCache;
-        return { ok, detail: JSON.stringify({ enAjustes, pestana, conSkill, sinSkill, enCache }) };
+          && conSkill.includes(`/${LIBRARY_SKILL_NAME}`) && !sinSkill.includes(`/${LIBRARY_SKILL_NAME}`) && !enCache
+          && detalle.sinFichero === 0 && detalle.caracteres > 0 && carpetaQuitada;
+        return { ok, detail: JSON.stringify({ enAjustes, pestana, conSkill, sinSkill, enCache, detalle, carpetaQuitada }) };
       } finally {
         if ((await page.locator(MODAL).count()) > 0) await cerrarAjustes();
         restoreCapabilitiesFixture(sembrados);
