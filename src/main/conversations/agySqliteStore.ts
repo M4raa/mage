@@ -13,6 +13,11 @@ interface StepRow {
   readonly step_payload: Uint8Array | null;
 }
 
+interface SummaryRow {
+  readonly conversation_id: string;
+  readonly title: string;
+}
+
 function toStep(row: StepRow): AgyStep {
   return { index: row.idx, stepType: row.step_type, payload: row.step_payload ?? new Uint8Array() };
 }
@@ -39,6 +44,11 @@ export function createAgySqliteStore(): AgyStore {
       withDb(dbPath, (db) => {
         const row = db.prepare('SELECT idx, step_type, step_payload FROM steps WHERE step_type = 14 ORDER BY idx LIMIT 1').get() as unknown as StepRow | undefined;
         return row === undefined ? null : toStep(row);
+      }),
+    readSummaryTitles: (dbPath) =>
+      withDb(dbPath, (db) => {
+        const rows = db.prepare('SELECT conversation_id, title FROM conversation_summaries WHERE title IS NOT NULL AND length(trim(title)) > 0').all() as unknown as SummaryRow[];
+        return new Map(rows.map((row) => [row.conversation_id, row.title]));
       }),
   };
 }

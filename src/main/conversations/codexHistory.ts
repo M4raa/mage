@@ -1,6 +1,6 @@
 import { join } from 'node:path';
 import type { ConversationSummary } from '@shared/conversations';
-import { readCodexRolloutHead, type CodexRolloutHead } from '@shared/codexTranscript';
+import { readCodexRolloutHead, TITLE_MAX_CHARS, type CodexRolloutHead } from '@shared/codexTranscript';
 import type { LogFn } from '../debug/logBus';
 import type { ConversationsDeps } from './conversationsService';
 import { isCompressedRollout, rolloutSizeBytes } from './rolloutFile';
@@ -27,6 +27,54 @@ const MAX_TAIL_BYTES = 4 * 1024 * 1024;
 const TAIL_GROWTH = 4;
 // ISO 8601 completo, como lo escribe Codex («2026-10-26T12:43:35.654Z»): `Date.parse` sola acepta demasiado.
 const ISO_TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/;
+// Índice de nombres del CLI (`<CODEX_HOME>/session_index.jsonl`, medido): una línea por cambio con `id` y `thread_name`.
+// Crece sin parar y lo reciente es lo que manda, así que solo se lee la cola.
+const SESSION_INDEX_FILE = 'session_index.jsonl';
+export const SESSION_INDEX_MAX_BYTES = 4 * 1024 * 1024;
+
+export interface CodexThreadNames {
+  readonly names: ReadonlyMap<string, string>;
+  // Líneas no vacías que no son JSON o no tienen `id` y `thread_name` de texto.
+  readonly badLines: number;
+}
+
+// Nombre de la línea del índice: null si no es JSON o no trae `id` y `thread_name` de tipo texto; '' si el nombre
+// está en blanco (línea válida que no da nombre).
+function threadNameOf(line: string): { readonly id: string; readonly name: string } | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(line);
+  } catch {
+    return null;
+  }
+  if (typeof parsed !== 'object' || parsed === null) return null;
+  const { id, thread_name: name } = parsed as { id?: unknown; thread_name?: unknown };
+  if (typeof id !== 'string' || typeof name !== 'string') return null;
+  return { id, name: name.trim().slice(0, TITLE_MAX_CHARS) };
+}
+
+// Los nombres que el CLI guarda para sus hilos: por cada id gana la ÚLTIMA línea con nombre. Un nombre en blanco ni
+// da nombre ni cuenta como ilegible; una línea rota se cuenta y se sigue.
+export function codexThreadNames(text: string): CodexThreadNames {
+  const names = new Map<string, string>();
+  let badLines = 0;
+  for (const line of text.split(/\r?\n/)) {
+    if (line.trim().length === 0) continue;
+    const entry = threadNameOf(line);
+    if (entry === null) badLines += 1;
+    else if (entry.name.length > 0) names.set(entry.id, entry.name);
+  }
+  return { names, badLines };
+}
+
+// Los nombres leídos del índice, válidos mientras no cambien su mtime ni su tamaño.
+interface CachedThreadNames {
+  readonly mtimeMs: number;
+  readonly sizeBytes: number;
+  readonly names: ReadonlyMap<string, string>;
+}
+
+const NO_NAMES: ReadonlyMap<string, string> = new Map();
 
 // Lo leído de un rollout, válido mientras no cambien su mtime ni su tamaño (el tamaño SÍ cambia al escribir).
 interface CachedRollout {
@@ -74,6 +122,7 @@ type MutableGroups =Map<string, { original: string | null; segments: string[] }>
 
 export class CodexHistoryService {
   private readonly cache = new Map<string, CachedRollout>();
+  private readonly indexCache = new Map<string, CachedThreadNames>();
   private readonly warnedNames = new Set<string>();
 
   constructor(
@@ -86,12 +135,40 @@ export class CodexHistoryService {
   list(home: string): ConversationSummary[] {
     if (home.trim().length === 0) throw new Error(`CODEX_HOME vacio al listar conversaciones: ${JSON.stringify(home)}`);
     const summaries: ConversationSummary[] = [];
+    const names = this.threadNames(home);
     for (const group of this.rolloutGroups(home).values()) {
-      const summary = this.describeGroup(group, home);
+      const summary = this.describeGroup(group, home, names);
       if (summary !== null) summaries.push(summary);
     }
     summaries.sort((a, b) => b.updatedAtMs - a.updatedAtMs);
     return summaries.slice(0, MAX_CONVERSATIONS);
+  }
+
+  // Los nombres del CLI, con caché por mtime+tamaño: el aviso de líneas ilegibles sale al leer una versión nueva del
+  // fichero, así que una sola vez por versión. Un índice ilegible se avisa una vez y el historial sigue con los primeros mensajes.
+  private threadNames(home: string): ReadonlyMap<string, string> {
+    const path = join(home, SESSION_INDEX_FILE);
+    if (!this.deps.exists(path)) return NO_NAMES;
+    try {
+      const stat = this.deps.statFile(path);
+      const cached = this.indexCache.get(path);
+      if (cached !== undefined && cached.mtimeMs === stat.mtimeMs && cached.sizeBytes === stat.sizeBytes) return cached.names;
+      const { names, badLines } = codexThreadNames(this.readIndexTail(path, stat.sizeBytes));
+      if (badLines > 0) this.log('warn', `${SESSION_INDEX_FILE} de Codex con ${badLines} líneas ilegibles`, { file: path });
+      this.indexCache.set(path, { mtimeMs: stat.mtimeMs, sizeBytes: stat.sizeBytes, names });
+      return names;
+    } catch (error) {
+      this.warnOnce(path, `${SESSION_INDEX_FILE} de Codex ilegible: los títulos salen del primer mensaje`, error);
+      return NO_NAMES;
+    }
+  }
+
+  // La cola del índice; si no cabe entero, su primera línea está cortada (y puede traer UTF-8 partido): no cuenta.
+  private readIndexTail(path: string, sizeBytes: number): string {
+    const text = this.deps.readSuffix(path, SESSION_INDEX_MAX_BYTES);
+    if (sizeBytes <= SESSION_INDEX_MAX_BYTES) return text;
+    const firstBreak = text.indexOf('\n');
+    return firstBreak < 0 ? '' : text.slice(firstBreak + 1);
   }
 
   // Ruta del rollout original de una conversación, o null. El id se valida: nunca llega un segmento de ruta del renderer.
@@ -218,8 +295,9 @@ export class CodexHistoryService {
     return this.deps.listDir(parent).filter((name) => this.deps.isDirectory(join(parent, name)));
   }
 
-  // null si un fichero desaparece, es ilegible o el hilo no tiene ningún mensaje real del usuario.
-  private describeGroup(group: RolloutGroup, home: string): ConversationSummary | null {
+  // null si un fichero desaparece, es ilegible o el hilo no tiene ningún mensaje real del usuario. El título es el
+  // nombre que guarda el CLI y, sin él, el primer mensaje.
+  private describeGroup(group: RolloutGroup, home: string, names: ReadonlyMap<string, string>): ConversationSummary | null {
     try {
       const paths = group.original === null ? group.segments : [group.original, ...group.segments];
       const first = paths[0];
@@ -234,11 +312,12 @@ export class CodexHistoryService {
         updatedAtMs = Math.max(updatedAtMs, stat.mtimeMs, this.read(path, stat).lastLineMs ?? stat.mtimeMs);
         sizeBytes += stat.sizeBytes;
       }
+      const title = names.get(head.sessionId) ?? head.title;
       return {
         sessionId: head.sessionId,
         configDir: home,
         cwd: head.cwd,
-        title: this.decorateTitle?.(head.sessionId, head.title) ?? head.title,
+        title: this.decorateTitle?.(head.sessionId, title) ?? title,
         updatedAtMs,
         sizeBytes,
         isScheduled: false,
