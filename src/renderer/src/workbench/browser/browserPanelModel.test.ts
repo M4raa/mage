@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { BrowserEntryState } from '@shared/browser';
-import { browserPanelViewOf, indexStates, placesView, sameBounds, shouldRevealBrowser, toWindowBounds } from './browserPanelModel';
+import { browserPanelViewOf, hostIsCovered, indexStates, placesView, sameBounds, shouldRevealBrowser, toWindowBounds } from './browserPanelModel';
 
 const stateOf = (sessionId: string, control: BrowserEntryState['control'] = 'idle'): BrowserEntryState => ({
   sessionId,
@@ -82,6 +82,71 @@ describe('shouldRevealBrowser', () => {
 
   it('shouldRevealBrowser_userControl_false', () => {
     expect(shouldRevealBrowser({}, indexStates([stateOf('A', 'user')]), 'A')).toBe(false);
+  });
+});
+
+describe('hostIsCovered', () => {
+  const RECT = { left: 0, top: 0, width: 200, height: 100 };
+  const STEP = 48;
+  // Esquina inferior derecha interior (margen de 2 px) y centro del RECT de las pruebas.
+  const CORNER = { x: 198, y: 98 };
+  const CENTER = { x: 100, y: 50 };
+
+  it('hostIsCovered_nadaEncima_false', () => {
+    const hitsHost = vi.fn(() => true);
+
+    expect(hostIsCovered(RECT, STEP, hitsHost)).toBe(false);
+  });
+
+  it('hostIsCovered_unPuntoFuera_true', () => {
+    const hitsHost = (x: number, y: number): boolean => !(x === CENTER.x && y === CENTER.y);
+
+    expect(hostIsCovered(RECT, STEP, hitsHost)).toBe(true);
+  });
+
+  it('hostIsCovered_esquinaTapada_true', () => {
+    const hitsHost = (x: number, y: number): boolean => !(x === CORNER.x && y === CORNER.y);
+
+    expect(hostIsCovered(RECT, STEP, hitsHost)).toBe(true);
+  });
+
+  it('hostIsCovered_rectVacio_false', () => {
+    const hitsHost = vi.fn(() => false);
+
+    expect(hostIsCovered({ ...RECT, width: 0 }, STEP, hitsHost)).toBe(false);
+    expect(hostIsCovered({ ...RECT, height: -1 }, STEP, hitsHost)).toBe(false);
+    expect(hitsHost).not.toHaveBeenCalled();
+  });
+
+  it('hostIsCovered_rejilla_pruebaCadaPaso', () => {
+    const calls: Array<[number, number]> = [];
+    const hitsHost = (x: number, y: number): boolean => {
+      calls.push([x, y]);
+      return true;
+    };
+
+    hostIsCovered(RECT, STEP, hitsHost);
+
+    const xs = new Set(calls.map(([x]) => x));
+    const ys = new Set(calls.map(([, y]) => y));
+    expect([...xs].sort((a, b) => a - b)).toEqual([2, 50, 98, 100, 146, 194, 198]);
+    expect([...ys].sort((a, b) => a - b)).toEqual([2, 50, 98]);
+    expect(calls).toHaveLength(19);
+  });
+
+  it('hostIsCovered_rectMenorQueElMargen_pruebaElCentro', () => {
+    const calls: Array<[number, number]> = [];
+
+    hostIsCovered({ left: 10, top: 20, width: 2, height: 2 }, STEP, (x, y) => {
+      calls.push([x, y]);
+      return true;
+    });
+
+    expect(calls).toContainEqual([11, 21]);
+  });
+
+  it('hostIsCovered_pasoInvalido_lanzaConElValor', () => {
+    expect(() => hostIsCovered(RECT, 0, () => true)).toThrow('0');
   });
 });
 

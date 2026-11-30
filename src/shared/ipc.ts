@@ -4,7 +4,7 @@
 
 import type { UsageHistory } from './usageHistory';
 import type { HostClientView, HostPairAnswer, HostPairRequestView } from './hostClients';
-import type { BrowserBounds, BrowserEntryState, BrowserPenCapture, BrowserPenResult, BrowserPenStroke, BrowserZoomStep } from './browser';
+import type { BrowserBounds, BrowserEntryState, BrowserFreezeFrame, BrowserPenCapture, BrowserPenResult, BrowserPenStroke, BrowserZoomStep } from './browser';
 import type { ConversationLockParams, ConversationLockRef, ConversationLockStatus } from './conversationLock';
 import type { ResolvedUiLanguage } from './i18n/language';
 import type { LocalizedText } from './i18n/localizedText';
@@ -404,6 +404,7 @@ export const IpcChannel = {
   BrowserReturnControl: 'browser:return-control',
   BrowserPenCapture: 'browser:pen-capture',
   BrowserPenCompose: 'browser:pen-compose',
+  BrowserFreezeFrame: 'browser:freeze-frame',
 } as const;
 
 export type IpcChannel = (typeof IpcChannel)[keyof typeof IpcChannel];
@@ -1456,6 +1457,8 @@ export interface MageApi {
   browserSetBounds(params: { readonly sessionId: string; readonly bounds: BrowserBounds | null }): Promise<void>;
   browserTakeControl(sessionId: string): Promise<void>;
   browserReturnControl(sessionId: string): Promise<void>;
+  // La página como se ve ahora, sin colocar ni aparcar nada: el panel la pinta mientras un menú o diálogo tapa el hueco.
+  browserFreezeFrame(sessionId: string): Promise<BrowserFreezeFrame>;
   browserPenCapture(sessionId: string): Promise<BrowserPenCapture>;
   browserPenCompose(params: { readonly sessionId: string; readonly captureId: string; readonly strokes: readonly BrowserPenStroke[] }): Promise<BrowserPenResult>;
   onBrowserState(listener: (states: readonly BrowserEntryState[]) => void): () => void;

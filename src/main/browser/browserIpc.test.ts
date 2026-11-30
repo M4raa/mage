@@ -25,6 +25,7 @@ function createHandle() {
     onStateChange: vi.fn(() => vi.fn()),
     setBounds: vi.fn(),
     setVisible: vi.fn(),
+    screenshot: vi.fn(async () => ({ mime: 'image/png', base64: 'AAAA', widthPx: 10, heightPx: 5 })),
   };
 }
 
@@ -192,6 +193,40 @@ describe('registerBrowserIpc', () => {
 
     expect(pens.capture).toHaveBeenCalledWith('A');
     expect(result).toEqual({ captureId: 'c1' });
+  });
+
+  it('freezeFrame_sesionConocida_devuelveLaCaptura', async () => {
+    const { call, registry, handles } = setup();
+    registry.open('A');
+    const shot = { mime: 'image/png', base64: 'QUJD', widthPx: 800, heightPx: 600 };
+    handles[0]?.screenshot.mockResolvedValueOnce(shot);
+
+    const result = await call(IpcChannel.BrowserFreezeFrame, 'A');
+
+    expect(result).toBe(shot);
+  });
+
+  it('freezeFrame_sinNavegador_browserNotOpenKey', async () => {
+    const { call } = setup();
+
+    expect(await keyOf(call(IpcChannel.BrowserFreezeFrame, 'A'))).toBe('errors.browser.browserNotOpen');
+  });
+
+  it('freezeFrame_idInvalido_lanza', async () => {
+    const { call, handles } = setup();
+
+    await expect(call(IpcChannel.BrowserFreezeFrame, '')).rejects.toThrow(/inválida/);
+    await expect(call(IpcChannel.BrowserFreezeFrame, { sessionId: 'A' })).rejects.toThrow(/inválida.*sessionId/s);
+    expect(handles).toHaveLength(0);
+  });
+
+  it('freezeFrame_noEsAccionDelUsuario_noTomaElControl', async () => {
+    const { call, registry } = setup();
+    registry.beginAgentAction('A', 'navigate');
+
+    await call(IpcChannel.BrowserFreezeFrame, 'A');
+
+    expect(registry.states()[0]?.control).toBe('agent');
   });
 
   it('penCompose_invalidStrokes_throws', async () => {

@@ -414,6 +414,7 @@ const api: MageApi = {
   browserSetBounds: (params) => ipcRenderer.invoke(IpcChannel.BrowserSetBounds, params),
   browserTakeControl: (sessionId) => ipcRenderer.invoke(IpcChannel.BrowserTakeControl, sessionId),
   browserReturnControl: (sessionId) => ipcRenderer.invoke(IpcChannel.BrowserReturnControl, sessionId),
+  browserFreezeFrame: (sessionId) => ipcRenderer.invoke(IpcChannel.BrowserFreezeFrame, sessionId),
   browserPenCapture: (sessionId) => ipcRenderer.invoke(IpcChannel.BrowserPenCapture, sessionId),
   browserPenCompose: (params) => ipcRenderer.invoke(IpcChannel.BrowserPenCompose, params),
   onBrowserState: (listener) => {
