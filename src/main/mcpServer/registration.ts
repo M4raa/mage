@@ -27,7 +27,8 @@ export function mageMcpLaunch(input: MageMcpLaunchInput): MageMcpLaunch {
   if (input.appImage !== undefined && input.appImage !== '') {
     return { command: input.appImage, args: ['--cli', ...tail], env: {} };
   }
-  const script = input.isPackaged ? join(input.resourcesPath, 'cli', 'mage.mjs') : join(input.appPath, 'scripts', 'mage-cli', 'mage.mjs');
+  // El relevo tiene su propio punto de entrada mínimo (`mageMcp.mjs`): no carga el cliente de terminal entero.
+  const script = input.isPackaged ? join(input.resourcesPath, 'cli', 'mageMcp.mjs') : join(input.appPath, 'scripts', 'mage-cli', 'mageMcp.mjs');
   return { command: input.execPath, args: [script, ...tail], env: { ELECTRON_RUN_AS_NODE: '1' } };
 }
 

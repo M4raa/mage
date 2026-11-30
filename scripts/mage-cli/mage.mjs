@@ -3,9 +3,8 @@
 // (readline, señales, sockets, el arranque de Mage sin ventanas); la lógica vive en los módulos puros de esta
 // carpeta. Sin dependencias: solo `node:*` (lo ejecuta el Electron de la app en modo Node).
 import { spawn } from 'node:child_process';
-import { randomBytes, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
-import net from 'node:net';
 import os from 'node:os';
 import readline from 'node:readline';
 import { defaultUserDataDir } from './chatArgs.mjs';
@@ -14,6 +13,7 @@ import { parseCliArgs } from './cliArgs.mjs';
 import { runAccountAdd, runStop } from './commands.mjs';
 import { EarlyInput } from './earlyInput.mjs';
 import { connectVerified } from './hostLink.mjs';
+import { CLIENT_VERSION, linkDeps } from './hostLinkDeps.mjs';
 import { runMcpRelay } from './mcpRelay.mjs';
 import { clientTokenPath, ensurePaired, readClientToken, saveClientToken } from './pairing.mjs';
 import { ensureHost, headlessLaunch, isNoHostError } from './hostStarter.mjs';
@@ -26,26 +26,8 @@ import { resolveTarget } from './targetPicker.mjs';
 const EXIT_OK = 0;
 const EXIT_ERROR = 1;
 const EXIT_BAD_ARGUMENTS = 2;
-const CLIENT_VERSION = 'mage-chat';
 // Idioma del cliente, calculado una vez: pinta los textos del CLI y se le pide al host para sus errores (1.6).
 const CLIENT_LANGUAGE = pickLanguage({ env: process.env, intlLocale: Intl.DateTimeFormat().resolvedOptions().locale });
-
-function connectSocket(address) {
-  return new Promise((resolve, reject) => {
-    const socket = net.createConnection(address);
-    socket.once('connect', () => resolve(socket));
-    socket.once('error', reject);
-  });
-}
-
-const linkDeps = {
-  platform: process.platform,
-  readFile: (file) => fs.readFileSync(file, 'utf8'),
-  lstat: fs.lstatSync,
-  getuid: process.getuid?.bind(process) ?? (() => -1),
-  connect: connectSocket,
-  randomBytes,
-};
 
 const writeOut = (text) => process.stdout.write(text);
 const writeLine = (text) => writeOut(`${text}\n`);
