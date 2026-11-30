@@ -1,7 +1,7 @@
 import { join, sep } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { foreignText, localized, type LocalizedText } from '@shared/i18n/localizedText';
-import { esText, jsonMessage, thrownText } from '@testing/localizedText';
+import { foreignText, localized, UserFacingError, type LocalizedText } from '@shared/i18n/localizedText';
+import { esText, thrownText } from '@testing/localizedText';
 import { agyConfigVersion, AgySyncService, planAgySync, serversNeedingSecretConfirmation, type AgySyncDeps } from './mcpAgySync';
 import { resolveCommonServers, resolveServerConfig, type ResolvedMcpServer } from './mcpResolved';
 
@@ -135,11 +135,24 @@ describe('planAgySync', () => {
     expect(() => planAgySync('{"env":"secreto"', [local], [])).not.toThrow(/secreto/);
   });
 
-  it('planAgySync_ficheroQueNoEsJson_lanzaLaClaveConElDetalleDeJsonParse', () => {
+  it('planAgySync_ficheroQueNoEsJson_lanzaLaClaveConLaLongitudSinDetalle', () => {
     const text = thrownText(() => planAgySync('{', [local], []));
 
-    expect(text).toMatchObject({ key: 'errors.config.agyConfigInvalidJson', values: { length: '1' } });
-    expect(text.parts?.detail).toEqual(foreignText(jsonMessage('{')));
+    expect(text).toEqual(localized('errors.config.agyConfigInvalidJson', { length: '1' }));
+  });
+
+  // El mensaje de `JSON.parse` en V8 cita a veces un trozo del fichero (el segundo texto lo hace): no debe viajar.
+  it.each([
+    '{"mcpServers": {"x": {"env": {"TOKEN": "s3cr3t-valor"',
+    '{"mcpServers": {"x": {"env": {"TOKEN": s3cr3t-valor}}}}',
+  ])('planAgySync_ficheroRotoConUnValor_elErrorNoLoCitaNiEnSuCausa (%#)', (raw) => {
+    const error = caught(() => planAgySync(raw, [local], []));
+
+    for (let current: unknown = error; current !== undefined; current = (current as Error).cause) {
+      expect(String((current as Error).message)).not.toContain('s3cr3t');
+    }
+    expect(JSON.stringify((error as UserFacingError).localized)).not.toContain('s3cr3t');
+    expect((error as UserFacingError).localized.values).toEqual({ length: String(raw.length) });
   });
 
   it('planAgySync_ficheroQueNoEsObjeto_lanzaLaClaveConLaLongitud', () => {
@@ -148,6 +161,16 @@ describe('planAgySync', () => {
     expect(text).toEqual(localized('errors.config.agyConfigNotObject', { length: '5' }));
   });
 });
+
+// Lo que lanza `run` (falla si no lanza).
+function caught(run: () => unknown): unknown {
+  try {
+    run();
+  } catch (error) {
+    return error;
+  }
+  throw new Error('se esperaba que lanzara');
+}
 
 // FS en memoria con el contrato de AtomicWriteDeps.
 function setup(servers: readonly ResolvedMcpServer[]) {
@@ -257,7 +280,7 @@ describe('AgySyncService', () => {
 
     expect(service.autoSync()?.status).toBe('stale');
     expect(service.state().lastError).toMatchObject({ key: 'errors.config.agyConfigInvalidJson' });
-    expect(esText(service.state().lastError)).toContain('El mcp_config.json de agy no es JSON válido (1 caracteres): ');
+    expect(esText(service.state().lastError)).toBe('El mcp_config.json de agy no es JSON válido (1 caracteres)');
   });
 
   it('state_ilegible_porDefectoConElErrorDicho', () => {

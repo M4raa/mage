@@ -1061,7 +1061,7 @@ export interface MessageValues {
   readonly "errors.capabilities.unknownPackage": { readonly "packageId": string | number };
   readonly "errors.capabilities.upToDate": { readonly "packageId": string | number; readonly "version": string | number };
   readonly "errors.codexApps.queryFailed": never;
-  readonly "errors.config.agyConfigInvalidJson": { readonly "detail": string | number; readonly "length": string | number };
+  readonly "errors.config.agyConfigInvalidJson": { readonly "length": string | number };
   readonly "errors.config.agyConfigNotObject": { readonly "length": string | number };
   readonly "errors.config.commonJsonInvalid": { readonly "length": string | number };
   readonly "errors.config.commonJsonNotObject": { readonly "length": string | number };
