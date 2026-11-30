@@ -1,6 +1,7 @@
 import type { LoginStatus } from '@shared/accounts';
 import type { LogLevel } from '@shared/debug';
 import type { ProviderModel } from '@shared/providers';
+import { describeErrorForAuthLog } from '../debug/authLog';
 
 // «Refrescar sesión» de una cuenta de Claude por suscripción: quien renueva el token es su CLI, al arrancar el sondeo
 // de modelos. Antes se relee el disco: si otra instalación ya dejó una sesión vigente, no hace falta lanzar el CLI.
@@ -41,7 +42,7 @@ export async function refreshAccountLogin(deps: RefreshAccountLoginDeps, configD
   try {
     models = await deps.probeModels(configDir);
   } catch (err) {
-    deps.log('warn', line(`sondeo fallido: ${errorText(err)}`));
+    deps.log('warn', line(`sondeo fallido: ${describeErrorForAuthLog(err)}`));
     throw err;
   }
   if (models === null) deps.log('warn', line('sondeo fallido: el CLI no respondió'));
@@ -65,10 +66,6 @@ function statusAfter(deps: RefreshAccountLoginDeps, configDir: string): string {
   try {
     return deps.readLoginState(configDir).status;
   } catch (err) {
-    return `ilegible (${errorText(err)})`;
+    return `ilegible (${describeErrorForAuthLog(err)})`;
   }
-}
-
-function errorText(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
 }
