@@ -252,6 +252,7 @@ import { claudeUserAgent, resolveClaudeVersion } from './os/claudeVersion';
 import { LogBus } from './debug/logBus';
 import { AUTH_LOG_FILE, AuthLog } from './debug/authLog';
 import { LoginStatusTracker } from './accounts/loginStatusTracker';
+import { refreshAccountLogin } from './accounts/refreshAccountLogin';
 import { DebugWindowController } from './debug/debugWindow';
 import { TranscriptService, type BranchReadOptions } from './transcripts/transcriptService';
 import { resolveSubagentTranscriptPath, resolveTranscriptPath } from './transcripts/transcriptPath';
@@ -3457,7 +3458,7 @@ function registerRuntimeIpc1(): void {
   });
 }
 
-// «Reintentar» y fin de turno: relee del disco el login de una cuenta de Claude por suscripción. Ni CLI ni endpoint:
+// «Volver a comprobar» y fin de turno: relee del disco el login de una cuenta de Claude por suscripción. Ni CLI ni endpoint:
 // recoge lo que haya escrito otra instalación. Una cuenta por clave de API no tiene login que releer.
 function reloadAccountLogin(configDir: unknown): AccountLoginState {
   if (typeof configDir !== 'string') throw new Error(`Cuenta inválida al releer la sesión: ${JSON.stringify(configDir)}`);
@@ -3470,17 +3471,24 @@ function reloadAccountLogin(configDir: unknown): AccountLoginState {
   return state;
 }
 
+// «Refrescar sesión»: solo cuentas de Claude por suscripción que Mage conoce. Lo renueva su CLI, no Mage, y solo si el
+// disco no trae ya una sesión vigente.
+async function refreshClaudeLogin(configDir: unknown): Promise<void> {
+  const account = accountService.listAccounts().find((candidate) => candidate.configDir === configDir);
+  if (account === undefined) throw new Error(`Cuenta desconocida para refrescar la sesión: ${JSON.stringify(configDir)}`);
+  const models = await refreshAccountLogin({
+    readLoginStatus: (dir) => accountService.readLoginStatus(dir).status,
+    probeModels: (dir) => probeModelCatalog(MODEL_PROBE_DEPS, dir),
+    log: authLogFn,
+  }, account.configDir);
+  if (models !== null && models.length > 0) cacheModelCatalog(account.configDir, models);
+}
+
 function registerAccountsIpc1(): void {
   // Cuentas: listar (datos seguros), crear (dir + enlaces + settings) y lanzar login interactivo
   // en terminal externa (headless no puede loguear). El binario se resuelve por SO.
   ipcMain.handle(IpcChannel.AccountsList, () => listAllAccounts());
-  // «Refrescar sesión» (P-038): solo cuentas de Claude por suscripción que Mage conoce. Lo renueva su CLI, no Mage.
-  ipcMain.handle(IpcChannel.AccountsRefreshLogin, async (_e, configDir: unknown): Promise<void> => {
-    const account = accountService.listAccounts().find((candidate) => candidate.configDir === configDir);
-    if (account === undefined) throw new Error(`Cuenta desconocida para refrescar la sesión: ${JSON.stringify(configDir)}`);
-    const models = await probeModelCatalog(MODEL_PROBE_DEPS, account.configDir);
-    if (models !== null && models.length > 0) cacheModelCatalog(account.configDir, models);
-  });
+  ipcMain.handle(IpcChannel.AccountsRefreshLogin, (_e, configDir: unknown) => refreshClaudeLogin(configDir));
   ipcMain.handle(IpcChannel.AccountsReloadLogin, (_e, configDir: unknown) => reloadAccountLogin(configDir));
   ipcMain.handle(IpcChannel.AccountsCodexConfirm, () => getCodexAccountCatalog().confirm(getProviderAccounts().list(accountService.listAccounts())));
   ipcMain.handle(IpcChannel.AccountsCreate, (_e, name: string): AccountInfo =>

@@ -2877,17 +2877,20 @@ const CHECKS = [
     },
   },
   {
-    // «Reintentar» relee del disco el login de una cuenta de Claude sin sesión (no renueva nada). Se escribe en el HOME de
-    // prueba el fichero que deja el CLI al fallar un refresh (bloque vacío) y luego uno válido con tokens falsos, como si
-    // otra instalación lo hubiera renovado. No pulsa «Iniciar sesión» ni spawnea ningún CLI. Restaura el fichero.
-    name: 'Cuentas: una cuenta sin sesión ofrece Reintentar y recoge una sesión escrita después',
-    async run(page) {
+    // «Volver a comprobar» relee del disco el login de una cuenta de Claude sin sesión o caducada (no renueva nada). Se
+    // escribe en el HOME de prueba el fichero que deja el CLI al fallar un refresh (bloque vacío) y luego uno válido con
+    // tokens falsos, como si otra instalación lo hubiera renovado; después, uno caducado y de nuevo uno vigente. No pulsa
+    // «Iniciar sesión» ni «Refrescar sesión» ni spawnea ningún CLI. Restaura el fichero. Al final mira el auth.log del
+    // perfil aislado: recoge los cambios de estado y no lleva el token sembrado.
+    name: 'Cuentas: una cuenta sin sesión o caducada ofrece Volver a comprobar y recoge una sesión escrita después',
+    async run(page, { userDataDir }) {
       if (HARNESS_HOME === os.homedir()) return { ok: false, notRunnable: true, detail: 'HOME real: no se escribe en él' };
       const cuenta = path.join(HARNESS_HOME, TEST_ACCOUNT_DIRS[1]);
       const fichero = path.join(cuenta, '.credentials.json');
       const original = fs.readFileSync(fichero, 'utf-8');
       const escribir = (oauth) => fs.writeFileSync(fichero, JSON.stringify({ claudeAiOauth: { ...oauth, scopes: [] } }), 'utf-8');
       const loginDe = () => page.evaluate((id) => window.__mageDev.store.getState().accounts.find((a) => a.id === id)?.loginStatus ?? null, cuenta);
+      const tokenSembrado = `vg-token-sembrado-${Date.now()}`;
       const medido = {};
       try {
         escribir({ accessToken: '', refreshToken: '', expiresAt: 0 });
@@ -2913,6 +2916,7 @@ const CHECKS = [
         await reintentar.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
         medido.despues = await loginDe();
         medido.botonesDespues = await ficha.locator('[data-retry-login], [data-retry-login-result]').count();
+        Object.assign(medido, await recheckExpiredLogin({ page, ficha, cuenta, escribir, loginDe, tokenSembrado }));
       } finally {
         fs.writeFileSync(fichero, original, 'utf-8');
         await page.evaluate(async () => {
@@ -2921,8 +2925,13 @@ const CHECKS = [
           await store.refreshAccounts();
         });
       }
+      medido.authLog = readAuthLogEvidence(userDataDir, tokenSembrado);
       const ok = medido.antes === 'logged_out' && medido.iniciar === 1 && medido.reintentar === 1 && medido.aviso === true
-        && medido.despues === 'logged_in' && medido.botonesDespues === 0;
+        && medido.despues === 'logged_in' && medido.botonesDespues === 0
+        && medido.caducada === 'expired' && medido.comprobarCaducada === 1 && medido.refrescarCaducada === 1
+        && medido.trasComprobar === 'logged_in' && medido.refrescarDespues === 0
+        && medido.authLog.existe && medido.authLog.lineasLogin > 0 && !medido.authLog.conToken && !medido.authLog.conAccessToken
+        && !medido.authLog.conRefrescar;
       return { ok, detail: JSON.stringify(medido) };
     },
   },
@@ -15908,6 +15917,36 @@ async function selectOptionsOf(page, fieldLabel) {
 async function seedAgyAccount(page) {
   await page.evaluate(() => window.__mageDev.store.setState((s) => ({ accounts: [...s.accounts,
     { ...s.accounts[0], id: 'vg-agy-account', providerId: 'agy', alias: 'agy de prueba', isMain: false, apiBilled: false }] })));
+}
+
+// Sesión caducada en el disco → la ficha ofrece «Volver a comprobar» junto a «Refrescar sesión»; otra instalación deja
+// una vigente → pulsar la recoge sin lanzar el CLI (el auth.log no debe tener ninguna línea de «Refrescar sesión»).
+async function recheckExpiredLogin({ page, ficha, cuenta, escribir, loginDe, tokenSembrado }) {
+  const hora = 60 * 60 * 1000;
+  const comprobar = ficha.locator(`[data-retry-login="${cssAttr(cuenta)}"]`);
+  const refrescar = ficha.locator(`[data-refresh-login="${cssAttr(cuenta)}"]`);
+  escribir({ accessToken: tokenSembrado, refreshToken: tokenSembrado, expiresAt: Date.now() - hora });
+  await page.evaluate(() => window.__mageDev.store.getState().refreshAccounts());
+  await comprobar.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+  const medido = { caducada: await loginDe(), comprobarCaducada: await comprobar.count(), refrescarCaducada: await refrescar.count() };
+  escribir({ accessToken: tokenSembrado, refreshToken: tokenSembrado, expiresAt: Date.now() + hora });
+  await comprobar.click();
+  await comprobar.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+  return { ...medido, trasComprobar: await loginDe(), refrescarDespues: await refrescar.count() };
+}
+
+// Lo que el auth.log del perfil aislado deja ver: que existe, que anota los cambios de login y que no lleva secretos.
+function readAuthLogEvidence(userDataDir, tokenSembrado) {
+  const fichero = path.join(userDataDir, 'logs', 'auth.log');
+  if (!fs.existsSync(fichero)) return { existe: false };
+  const texto = fs.readFileSync(fichero, 'utf-8');
+  return {
+    existe: true,
+    lineasLogin: texto.split('\n').filter((linea) => linea.includes(' Login de ')).length,
+    conToken: texto.includes(tokenSembrado),
+    conAccessToken: texto.includes('accessToken'),
+    conRefrescar: texto.includes('Refrescar sesión de'),
+  };
 }
 
 // Refresca las cuentas hasta que aparece la de `home` (el registro se acaba de escribir en la carpeta de datos).
