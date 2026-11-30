@@ -191,6 +191,16 @@ function envSafe(text: string): string {
   return text.toUpperCase().replace(/[^A-Z0-9]/g, '_');
 }
 
+// Codex pasa su entorno entero a los comandos del agente: medido con codex-cli 0.164.0
+// (spike/codex-mcp-env-spike.mjs), un `set`/`env` del agente enseña los valores que le llegan para los MCP. Con
+// `shell_environment_policy.exclude` el shell deja de verlos y el servidor MCP los sigue recibiendo por `env_vars`.
+// Este `-c` SUSTITUYE al `exclude` que el usuario tuviera en el config.toml de la cuenta (no se suma).
+export function codexShellExcludeArgs(names: readonly string[]): readonly string[] {
+  if (names.length === 0) return [];
+  const unique = [...new Set(names)].sort();
+  return ['-c', `shell_environment_policy.exclude=${tomlArray(unique)}`];
+}
+
 // Cadena basica de TOML. Las secuencias de escape de JSON (\" \\ \n \t \uXXXX) son validas en TOML
 // (medido con rutas de Windows con espacios y comillas en los argumentos).
 function tomlString(value: string): string {

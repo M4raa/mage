@@ -22,7 +22,10 @@ las carpetas que autorices. Además toca cosas sensibles por diseño:
   porque, medido con Claude Code 2.1.319, el CLI pasa su entorno entero a los comandos que ejecuta el agente (un
   `env` los habría enseñado), mientras que el `env` de un servidor del fichero solo le llega a ese servidor. Es un
   fichero tuyo más: un agente con permiso para leer fuera de su carpeta podría abrirlo. A Codex se le siguen
-  pasando por el entorno de su proceso.
+  pasando por el entorno de su proceso, que (medido con codex-cli 0.164.0) también heredan los comandos del agente;
+  por eso Mage le pasa esas variables, la credencial de su sesión y la clave de API en
+  `shell_environment_policy.exclude`, que las quita del shell del agente sin quitárselas al servidor MCP. Ese ajuste
+  sustituye al `exclude` que tengas en el `config.toml` de la cuenta.
 - Un **proxy local** en `127.0.0.1` para los proveedores compatibles con la API de OpenAI.
 - Un **host local** para otros clientes de la misma máquina (terminal, widget, MCP): un *named pipe* en Windows o
   un socket Unix en Linux y macOS (directorio `0700`, socket `0600`), nunca un puerto de red. Hay dos credenciales:
