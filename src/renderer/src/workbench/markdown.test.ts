@@ -101,6 +101,67 @@ describe('parseMarkdown', () => {
   });
 });
 
+describe('parseMarkdown con HTML', () => {
+  const HTML = { html: true } as const;
+  const DETAILS = '<details>\n<summary>Notas</summary>\n\nhola\n</details>';
+
+  it('parseMarkdown_sinHtml_details_esTexto', () => {
+    const blocks = parseMarkdown(DETAILS);
+    expect(blocks.map((b) => b.type)).toEqual(['paragraph', 'paragraph']);
+    expect(blocks[0]).toMatchObject({ children: [{ type: 'text', text: expect.stringContaining('<details>') }] });
+  });
+
+  it('parseMarkdown_conHtml_details_bloqueConResumenEHijos', () => {
+    const blocks = parseMarkdown(DETAILS, HTML);
+    expect(blocks).toEqual([
+      {
+        type: 'details',
+        open: false,
+        summary: [{ type: 'text', text: 'Notas' }],
+        children: [{ type: 'paragraph', children: [{ type: 'text', text: 'hola' }] }],
+      },
+    ]);
+  });
+
+  it('parseMarkdown_conHtml_detailsOpen_open', () => {
+    expect(parseMarkdown('<details open>\n<summary>x</summary>\n</details>', HTML)[0]).toMatchObject({ type: 'details', open: true });
+  });
+
+  it('parseMarkdown_conHtml_detailsSinCerrar_llegaAlFinal', () => {
+    const blocks = parseMarkdown('<details><summary>x</summary>uno\n\ndos', HTML);
+    expect(blocks).toHaveLength(1);
+    expect(blocks[0]).toMatchObject({ type: 'details', children: [{ type: 'paragraph' }, { type: 'paragraph' }] });
+  });
+
+  it('parseMarkdown_conHtml_detailsAnidados_respetaElCierre', () => {
+    const src = '<details><summary>a</summary><details><summary>b</summary>dentro</details>fuera</details>\n\ndespués';
+    const blocks = parseMarkdown(src, HTML);
+    expect(blocks.map((b) => b.type)).toEqual(['details', 'paragraph']);
+    const outer = blocks[0];
+    if (outer?.type !== 'details') throw new Error('sin details');
+    expect(outer.children.map((b) => b.type)).toEqual(['details', 'paragraph']);
+  });
+
+  it('parseMarkdown_conHtml_detailsSinSummary_resumenVacio', () => {
+    expect(parseMarkdown('<details>\nsolo cuerpo\n</details>', HTML)[0]).toMatchObject({ type: 'details', summary: [] });
+  });
+
+  it('parseMarkdown_conHtml_cierreDentroDeUnFence_noCierraElDetails', () => {
+    const src = '<details><summary>a</summary>\n\n```html\n</details>\n```\n\nfin\n</details>';
+    const blocks = parseMarkdown(src, HTML);
+    expect(blocks).toHaveLength(1);
+    expect(blocks[0]).toMatchObject({ type: 'details', children: [{ type: 'code' }, { type: 'paragraph' }] });
+  });
+
+  it('parseMarkdown_conHtml_enlaceScriptEImagen_soloTextoYEnlaces', () => {
+    const src = '<a href="https://example.com/vg">enlace</a>\n\n<script>alert(1)</script>\n\n<img src="https://example.com/vg.png" alt="captura">';
+    const blocks = parseMarkdown(src, HTML);
+    expect(blocks[0]).toMatchObject({ children: [{ type: 'link', href: 'https://example.com/vg' }] });
+    expect(blocks[1]).toMatchObject({ children: [{ type: 'text', text: '<script>alert(1)</script>' }] });
+    expect(blocks[2]).toMatchObject({ children: [{ type: 'link', href: 'https://example.com/vg.png' }] });
+  });
+});
+
 describe('parseInline', () => {
   it('parseInline_negrita_devuelveStrong', () => {
     const runs = parseInline('esto es **fuerte** vale');

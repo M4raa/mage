@@ -53,7 +53,7 @@ export function PrDetailView({ tabId, prKey, detail, options, sameRepoAsTab, lin
       </div>
       {detail.mergeable === 'conflicting' && detail.state === 'open' && <ConflictNotice tabId={tabId} prKey={prKey} />}
       <Checks tabId={tabId} detail={detail} withRerun={sameRepoAsTab} />
-      {detail.body.trim().length === 0 ? <span className="text-mg-muted">{t('pr.noBody')}</span> : <Markdown text={detail.body} />}
+      {detail.body.trim().length === 0 ? <span className="text-mg-muted">{t('pr.noBody')}</span> : <Markdown text={detail.body} html />}
       <Discussion detail={detail} />
       <Files detail={detail} />
       <PrDiff tabId={tabId} prKey={prKey} />

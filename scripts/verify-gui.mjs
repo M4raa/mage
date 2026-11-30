@@ -9141,6 +9141,30 @@ const CHECKS = [
     },
   },
   {
+    // El cuerpo de la PR pasa por el subconjunto seguro de HTML (el `gh` falso del repo de demo lleva un
+    // <details>, un <a>, un <script> y una <img>): el desplegable y el enlace se pintan, el <script> sale como
+    // texto y la imagen como enlace (nunca un elemento <script> ni <img>). No se pulsa ningun enlace.
+    name: 'PR: el cuerpo con HTML seguro se pinta (desplegable y enlace) y el resto sale como texto',
+    async run(page) {
+      return withQ08Panel(page, async () => {
+        await page.locator(`[data-pr-row="${Q08_DEMO}"]`).click();
+        const detalle = page.locator(`[data-pr-detail="${Q08_DEMO}"]`);
+        await detalle.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const resumen = detalle.locator('details > summary', { hasText: /^Notas$/ });
+        await resumen.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        await resumen.click();
+        const enlace = detalle.locator('details a', { hasText: /^enlace$/ });
+        await enlace.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const href = await enlace.getAttribute('href');
+        const captura = await detalle.locator('a', { hasText: /^captura$/ }).count();
+        const prohibidos = await detalle.locator('script, img').count();
+        const texto = (await detalle.textContent()) ?? '';
+        const ok = href === 'https://example.com/vg' && captura === 1 && prohibidos === 0 && texto.includes('<script>alert(1)</script>');
+        return { ok, detail: `href=${JSON.stringify(href)} captura=${captura} scriptOImg=${prohibidos} scriptComoTexto=${texto.includes('<script>alert(1)</script>')}` };
+      });
+    },
+  },
+  {
     // Q08: dos PR #7 de repos distintos (acme/demo y acme/otro) se vinculan a la misma conversacion y no se
     // pisan: cada una con su titulo, su detalle y sus comentarios.
     name: 'Q08: dos PR #7 de repos distintos no se pisan',
