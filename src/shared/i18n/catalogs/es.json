@@ -1059,7 +1059,7 @@
   "errors.capabilities.unknownPackage": "{packageId} no está en el catálogo.",
   "errors.capabilities.upToDate": "{packageId} ya está en la versión {version}.",
   "errors.codexApps.queryFailed": "No se pudieron consultar las Apps de esta cuenta.",
-  "errors.config.agyConfigInvalidJson": "El mcp_config.json de agy no es JSON válido ({length} caracteres): {detail}",
+  "errors.config.agyConfigInvalidJson": "El mcp_config.json de agy no es JSON válido ({length} caracteres)",
   "errors.config.agyConfigNotObject": "El mcp_config.json de agy no es un objeto JSON ({length} caracteres)",
   "errors.config.commonJsonInvalid": "mcp-common.json no es JSON válido: {length} caracteres",
   "errors.config.commonJsonNotObject": "mcp-common.json no es un objeto JSON: {length} caracteres",

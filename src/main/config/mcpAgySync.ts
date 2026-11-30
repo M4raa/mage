@@ -119,8 +119,9 @@ function parseAgyRoot(text: string | null): Record<string, unknown> {
   let parsed: unknown;
   try {
     parsed = JSON.parse(text.replace(/^﻿/, ''));
-  } catch (error) {
-    throw new UserFacingError(wrapError('errors.config.agyConfigInvalidJson', { length: String(text.length) }, error));
+  } catch {
+    // Solo el tamaño: el mensaje de `JSON.parse` en V8 cita un trozo del fichero (y ahí puede ir un valor en claro).
+    throw new UserFacingError(localized('errors.config.agyConfigInvalidJson', { length: String(text.length) }));
   }
   if (!isRecord(parsed)) throw new UserFacingError(localized('errors.config.agyConfigNotObject', { length: String(text.length) }));
   return parsed;
