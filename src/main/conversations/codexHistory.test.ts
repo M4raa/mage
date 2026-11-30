@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join, sep } from 'node:path';
 import { zstdCompressSync } from 'node:zlib';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { CodexHistoryService, ROLLOUT_NAME } from './codexHistory';
+import { CodexHistoryService, ROLLOUT_NAME, SESSION_INDEX_MAX_BYTES, codexThreadNames } from './codexHistory';
 import type { ConversationsDeps } from './conversationsService';
 import { MAX_DECOMPRESSED_BYTES, readHeadText, readTailText } from './rolloutFile';
 
@@ -57,6 +57,128 @@ describe('CodexHistoryService.list', () => {
     const deps = { ...fakeDeps({ [join(DAY, FILE)]: ROLLOUT }), readPrefix: () => { throw new Error('EACCES'); } };
 
     expect(new CodexHistoryService(deps, vi.fn()).list(HOME)).toEqual([]);
+  });
+});
+
+const nameLine = (id: string, name: unknown, updatedAt = '2026-10-05T10:00:00Z'): string => `${JSON.stringify({ id, thread_name: name, updated_at: updatedAt })}\n`;
+
+describe('codexThreadNames', () => {
+  it('codexThreadNames_ultimaLineaGana', () => {
+    const text = nameLine('a', 'Primero') + nameLine('b', 'Otro') + nameLine('a', 'Renombrado');
+
+    const { names, badLines } = codexThreadNames(text);
+
+    expect(names.get('a')).toBe('Renombrado');
+    expect(names.get('b')).toBe('Otro');
+    expect(badLines).toBe(0);
+  });
+
+  it('codexThreadNames_nombreVacio_noCuenta', () => {
+    const text = nameLine('a', 'Bueno') + nameLine('a', '   ') + nameLine('b', '') + '\n   \n';
+
+    const { names, badLines } = codexThreadNames(text);
+
+    expect([...names.entries()]).toEqual([['a', 'Bueno']]);
+    expect(badLines).toBe(0);
+  });
+
+  it('codexThreadNames_lineaRota_cuentaYSigue', () => {
+    const text = nameLine('a', 'Uno') + 'no es json\n' + '{"id":"x"}\n' + '[1]\n' + JSON.stringify({ id: 7, thread_name: 'n' }) + '\n' + nameLine('c', 'Tres');
+
+    const { names, badLines } = codexThreadNames(text);
+
+    expect([...names.keys()]).toEqual(['a', 'c']);
+    expect(badLines).toBe(4);
+  });
+
+  it('codexThreadNames_nombreLargo_seRecortaA80', () => {
+    const { names } = codexThreadNames(nameLine('a', `  ${'x'.repeat(200)}  `));
+
+    expect(names.get('a')).toBe('x'.repeat(80));
+  });
+});
+
+describe('CodexHistoryService.list — nombre que guarda el CLI', () => {
+  const INDEX = join(HOME, 'session_index.jsonl');
+  const rollout = { [join(DAY, FILE)]: ROLLOUT };
+
+  it('list_conSessionIndex_usaElNombreDelCli', () => {
+    const service = new CodexHistoryService(fakeDeps({ ...rollout, [INDEX]: nameLine(THREAD, 'Nombre del CLI') }), vi.fn());
+
+    expect(service.list(HOME)[0]?.title).toBe('Nombre del CLI');
+  });
+
+  it('list_sinNombreEnElIndice_usaElPrimerMensaje', () => {
+    const service = new CodexHistoryService(fakeDeps({ ...rollout, [INDEX]: nameLine('otro-hilo', 'Ajeno') }), vi.fn());
+
+    expect(service.list(HOME)[0]?.title).toBe('Lista los ficheros');
+  });
+
+  it('list_sinSessionIndex_comoHoy', () => {
+    const log = vi.fn();
+
+    expect(new CodexHistoryService(fakeDeps(rollout), log).list(HOME)[0]?.title).toBe('Lista los ficheros');
+    expect(log).not.toHaveBeenCalled();
+  });
+
+  it('list_hiloSinMensajeDeUsuario_noSaleAunqueTengaNombre', () => {
+    const onlyMeta = ROLLOUT.split('\n').slice(0, 2).join('\n');
+    const service = new CodexHistoryService(fakeDeps({ [join(DAY, FILE)]: onlyMeta, [INDEX]: nameLine(THREAD, 'Con nombre') }), vi.fn());
+
+    expect(service.list(HOME)).toEqual([]);
+  });
+
+  it('list_conNombreDelCli_decorateTitleSeAplicaDespues', () => {
+    const decorate = (_id: string, title: string): string => `Copia de ${title}`;
+    const service = new CodexHistoryService(fakeDeps({ ...rollout, [INDEX]: nameLine(THREAD, 'Nombre del CLI') }), vi.fn(), decorate);
+
+    expect(service.list(HOME)[0]?.title).toBe('Copia de Nombre del CLI');
+  });
+
+  it('list_indiceConLineasRotas_avisaUnaVezPorVersion', () => {
+    const files: Record<string, string> = { ...rollout, [INDEX]: `${nameLine(THREAD, 'Uno')}basura\n` };
+    const log = vi.fn();
+    const service = new CodexHistoryService(fakeDeps(files), log);
+
+    service.list(HOME);
+    service.list(HOME);
+    expect(log).toHaveBeenCalledTimes(1);
+    expect(log).toHaveBeenCalledWith('warn', expect.stringContaining('1 líneas ilegibles'), expect.anything());
+
+    files[INDEX] = `${nameLine(THREAD, 'Dos')}basura\nmás basura\n`;
+    service.list(HOME);
+    service.list(HOME);
+    expect(log).toHaveBeenCalledTimes(2);
+    expect(JSON.stringify(log.mock.calls)).not.toContain('basura');
+  });
+
+  it('list_indiceSinLineasRotas_noAvisa', () => {
+    const log = vi.fn();
+
+    new CodexHistoryService(fakeDeps({ ...rollout, [INDEX]: nameLine(THREAD, 'Uno') }), log).list(HOME);
+
+    expect(log).not.toHaveBeenCalled();
+  });
+
+  it('list_indiceMasGrandeQueElTope_descartaLaPrimeraLineaCortada', () => {
+    const readSuffix = vi.fn((_path: string, max: number) => `${'x'.repeat(10)}"}\n${nameLine(THREAD, 'Reciente')}`.slice(-max));
+    const log = vi.fn();
+    const deps = { ...fakeDeps({ ...rollout, [INDEX]: 'y' }), statFile: (path: string) => ({ mtimeMs: 1000, sizeBytes: path === INDEX ? SESSION_INDEX_MAX_BYTES + 1 : ROLLOUT.length }), readSuffix: (path: string, max: number) => (path === INDEX ? readSuffix(path, max) : ROLLOUT.slice(-max)) };
+
+    const title = new CodexHistoryService(deps, log).list(HOME)[0]?.title;
+
+    expect(readSuffix).toHaveBeenCalledWith(INDEX, SESSION_INDEX_MAX_BYTES);
+    expect(title).toBe('Reciente');
+    expect(log).not.toHaveBeenCalled();
+  });
+
+  it('list_indiceIlegible_avisaYSigueConElPrimerMensaje', () => {
+    const base = fakeDeps({ ...rollout, [INDEX]: 'x' });
+    const deps = { ...base, readSuffix: (path: string, max: number) => { if (path === INDEX) throw new Error('EBUSY'); return base.readSuffix(path, max); } };
+    const log = vi.fn();
+
+    expect(new CodexHistoryService(deps, log).list(HOME)[0]?.title).toBe('Lista los ficheros');
+    expect(log).toHaveBeenCalledWith('warn', expect.any(String), expect.objectContaining({ error: 'EBUSY' }));
   });
 });
 

@@ -40,7 +40,7 @@ function world(listTurns: (home: string, threadId: string) => Promise<readonly C
     readSuffix: readTailText,
   };
   const codexHistory = new CodexHistoryService(fsDeps, vi.fn());
-  const agyHistory = new AgyHistoryService(createAgySqliteStore());
+  const agyHistory = new AgyHistoryService(createAgySqliteStore(), vi.fn());
   const deleted: string[] = [];
   const endpoints = createMigrationEndpoints({
     readText: readRolloutText,

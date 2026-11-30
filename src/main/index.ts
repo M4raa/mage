@@ -1337,7 +1337,7 @@ const conversationsService = new ConversationsService(conversationFsDeps);
 // El tercer argumento titula una copia de «Guardar una copia antes» (U3) como «Copia de …»; `getRewindState` es lazy y solo se llama al listar.
 const codexHistory = new CodexHistoryService(conversationFsDeps, mainLog, (id, title) => (getRewindState().copyOrigin(id) === null ? title : getUiLanguageService().translate('chat.rewind.copyTitle', { title })));
 // Historial de agy: las bases SQLite de los perfiles con los que Mage lo lanza (resumibles con `--conversation`).
-const agyHistory = new AgyHistoryService(createAgySqliteStore());
+const agyHistory = new AgyHistoryService(createAgySqliteStore(), mainLog);
 
 // FS del fichero de credenciales, compartido por los DOS escritores del token: el login y la
 // renovacion de sesion. 0600 en el tmp ANTES del rename (no tras publicar el fichero final): cierra la
