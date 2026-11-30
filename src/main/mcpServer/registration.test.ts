@@ -21,13 +21,13 @@ describe('mageMcpLaunch', () => {
   it('mageMcpLaunch_packaged_resourcesCliWithNodeMode', () => {
     const launch = mageMcpLaunch(BASE);
     expect(launch.command).toBe(BASE.execPath);
-    expect(launch.args[0]).toBe(join(BASE.resourcesPath, 'cli', 'mage.mjs'));
+    expect(launch.args[0]).toBe(join(BASE.resourcesPath, 'cli', 'mageMcp.mjs'));
     expect(launch.env).toEqual({ ELECTRON_RUN_AS_NODE: '1' });
   });
 
   it('mageMcpLaunch_dev_scriptsCli', () => {
     const launch = mageMcpLaunch({ ...BASE, isPackaged: false });
-    expect(launch.args[0]).toBe(join(BASE.appPath, 'scripts', 'mage-cli', 'mage.mjs'));
+    expect(launch.args[0]).toBe(join(BASE.appPath, 'scripts', 'mage-cli', 'mageMcp.mjs'));
   });
 
   it('mageMcpLaunch_alwaysUserDataDir', () => {
@@ -59,7 +59,7 @@ describe('add args', () => {
 });
 
 describe('mageMcpServer', () => {
-  const launch: MageMcpLaunch = { command: 'C:/Mage/Mage.exe', args: ['C:/Mage/resources/cli/mage.mjs', 'mcp', '--user-data-dir', 'C:/perfil'], env: { ELECTRON_RUN_AS_NODE: '1' } };
+  const launch: MageMcpLaunch = { command: 'C:/Mage/Mage.exe', args: ['C:/Mage/resources/cli/mageMcp.mjs', 'mcp', '--user-data-dir', 'C:/perfil'], env: { ELECTRON_RUN_AS_NODE: '1' } };
 
   it('mageMcpServer_credencial_vaEnElEnvDelServidor', () => {
     const server = mageMcpServer(launch, 'cred-123');
