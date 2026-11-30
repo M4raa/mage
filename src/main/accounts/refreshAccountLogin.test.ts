@@ -82,11 +82,41 @@ describe('refreshAccountLogin', () => {
   });
 
   it('refreshAccountLogin_sondeoFallido_loAnotaYLanza', async () => {
+    const fallo = Object.assign(new Error('spawn ENOENT'), { code: 'ENOENT' });
     const d = deps([state('expired')], async () => {
-      throw new Error('spawn ENOENT');
+      throw fallo;
     });
 
-    await expect(refreshAccountLogin(d, DIR)).rejects.toThrow('spawn ENOENT');
-    expect(d.log).toHaveBeenCalledWith('warn', `Refrescar sesión de ${DIR}: antes expired, sondeo fallido: spawn ENOENT, después expired`);
+    await expect(refreshAccountLogin(d, DIR)).rejects.toBe(fallo);
+    expect(d.log).toHaveBeenCalledWith('warn', `Refrescar sesión de ${DIR}: antes expired, sondeo fallido: Error ENOENT, después expired`);
+  });
+
+  it('refresh_sondeoLanzaConMensajeAjeno_noLoEscribe', async () => {
+    const d = deps([state('expired')], async () => {
+      throw new TypeError('salida del CLI con /ruta/secreta');
+    });
+
+    await expect(refreshAccountLogin(d, DIR)).rejects.toThrow('/ruta/secreta');
+
+    const lines = d.log.mock.calls.map(([, message]) => String(message));
+    expect(lines.some((line) => line.includes('/ruta/secreta'))).toBe(false);
+    expect(lines).toContain(`Refrescar sesión de ${DIR}: antes expired, sondeo fallido: TypeError, después expired`);
+  });
+
+  it('refresh_estadoPosteriorIlegibleConMensajeAjeno_soloNombreDelError', async () => {
+    let reads = 0;
+    const d: RefreshAccountLoginDeps & { log: ReturnType<typeof vi.fn> } = {
+      readLoginState: () => {
+        if (reads++ > 0) throw new Error('Cuenta desconocida: "/ruta/secreta"');
+        return state('expired');
+      },
+      now: () => NOW,
+      probeModels: async () => null,
+      log: vi.fn(),
+    };
+
+    await refreshAccountLogin(d, DIR);
+
+    expect(d.log).toHaveBeenCalledWith('warn', `Refrescar sesión de ${DIR}: antes expired, sondeo fallido: el CLI no respondió, después ilegible (Error)`);
   });
 });
