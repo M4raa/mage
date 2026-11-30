@@ -122,7 +122,7 @@ import type { PanelLayoutState } from '@shared/panelLayout';
 import type { MenuItemConstructorOptions } from 'electron';
 import { BACKGROUND_TEST_SWITCHES, isBackgroundTestRun, offScreenPosition } from './windows/backgroundTestWindow';
 import { DebugChannel } from '@shared/debug';
-import type { RendererLogInput } from '@shared/debug';
+import type { LogLevel, RendererLogInput } from '@shared/debug';
 import { supportsResumeOnReset } from '@shared/resumeOnReset';
 import type { AccountAuthKind, AccountCreateParams, AccountInfo, AccountLoginState, AccountProviderId, AgyLoginStart, CliLoginStart, EmbeddedLoginResult } from '@shared/accounts';
 import { BASE_ARGS as CLAUDE_BASE_ARGS, ClaudeAdapter } from './engine/claudeAdapter';
@@ -250,6 +250,8 @@ import type { UsageInfo } from '@shared/usage';
 import { StatusService } from './status/statusService';
 import { claudeUserAgent, resolveClaudeVersion } from './os/claudeVersion';
 import { LogBus } from './debug/logBus';
+import { AUTH_LOG_FILE, AuthLog } from './debug/authLog';
+import { LoginStatusTracker } from './accounts/loginStatusTracker';
 import { DebugWindowController } from './debug/debugWindow';
 import { TranscriptService, type BranchReadOptions } from './transcripts/transcriptService';
 import { resolveSubagentTranscriptPath, resolveTranscriptPath } from './transcripts/transcriptPath';
@@ -462,6 +464,41 @@ const killTreeDeps = defaultKillTreeDeps();
 const logBus = new LogBus();
 const mainLog = logBus.loggerFor('main');
 let debugWindow: DebugWindowController | null = null;
+
+// Eventos de sesión de las cuentas, también en disco (`<userData>/logs/auth.log`): el LogBus muere con el proceso, y
+// para medir por qué «se perdió» un login hace falta lo que pasó antes. Perezoso: `userData` se fija al arrancar.
+let authLogSingleton: AuthLog | null = null;
+let authLogWarned = false;
+function getAuthLog(): AuthLog {
+  authLogSingleton ??= new AuthLog({
+    appendFile: (path, text) => appendFileSync(path, text, 'utf-8'),
+    fileSize: (path) => statSync(path, { throwIfNoEntry: false })?.size ?? null,
+    rename: (from, to) => renameSync(from, to),
+    mkdir: (dir) => mkdirSync(dir, { recursive: true }),
+    now: () => new Date(),
+    homeDir: homedir(),
+    filePath: join(app.getPath('userData'), 'logs', AUTH_LOG_FILE),
+    // Una vez por proceso: un disco lleno no debe inundar el LogBus con un aviso por línea.
+    onWriteError: (err) => {
+      if (authLogWarned) return;
+      authLogWarned = true;
+      mainLog('warn', 'No se pudo escribir en auth.log; los eventos de sesión siguen solo en memoria', { error: err instanceof Error ? err.message : String(err) });
+    },
+  });
+  return authLogSingleton;
+}
+
+function authLogFn(level: LogLevel, message: string): void {
+  mainLog(level, message);
+  getAuthLog().write(level, message);
+}
+
+// Cambios de estado de login de las cuentas de Claude por suscripción, vistos al listarlas o al releer una.
+const loginStatusTracker = new LoginStatusTracker();
+function trackLoginStatus(configDir: string, state: AccountLoginState): void {
+  const line = loginStatusTracker.observe(configDir, state.loginStatus, state.expiresAt, Date.now());
+  if (line !== null) authLogFn('info', line);
+}
 
 // Config comun de Mage (D1 Fase 1): dos ficheros propiedad de Mage, FUERA de cualquier
 // CLAUDE_CONFIG_DIR (ver PLAN-D1-CONFIGURACION.md). Lazy: app.getPath('userData') solo esta
@@ -1193,6 +1230,9 @@ function getProviderAccounts(): ProviderAccountService {
 // Todas las cuentas: las de Claude descubiertas en disco (marcadas si son de API) y las del registro.
 function listAllAccounts(): readonly AccountInfo[] {
   const accounts = getProviderAccounts().list(accountService.listAccounts());
+  for (const account of accounts) {
+    if (account.providerId === 'claude' && account.authKind === 'subscription') trackLoginStatus(account.configDir, account);
+  }
   return getCodexAccountCatalog().list(accounts);
 }
 
@@ -1379,7 +1419,7 @@ const cliLogin =
 // Config dir del login en curso: al confirmarse, se sondean los modelos de esa cuenta (P-026 2.4).
 let loginConfigDir: string | null = null;
 const cliLoginService = new CliLoginService({
-  log: (level, message) => mainLog(level, message),
+  log: authLogFn,
   spawnLogin: (configDir, email) => spawnCliLogin(configDir, email),
   readAuthStatus: (configDir) => readCliAuthStatus(configDir),
   openPrivate: (url) => openWithService.openPrivate(url),
@@ -1455,7 +1495,7 @@ const tokenRefreshService = new TokenRefreshService({
   readOauthBlock: (configDir) => readOauthBlock(configDir),
   writeOauthBlock: (configDir, oauth) => writeCredentials(configDir, oauth, credentialsDeps),
   now: () => Date.now(),
-  log: (level, message) => mainLog(level, message),
+  log: authLogFn,
 });
 
 // Servicios de uso/estado (M1.3). SEGURIDAD: UsageService es el UNICO que lee el token OAuth, y solo
@@ -3425,7 +3465,9 @@ function reloadAccountLogin(configDir: unknown): AccountLoginState {
     throw new Error(`Una cuenta de Claude por clave de API no tiene sesión que releer: ${configDir}`);
   }
   const { status, expiresAt } = accountService.readLoginStatus(configDir);
-  return { loginStatus: status, expiresAt };
+  const state: AccountLoginState = { loginStatus: status, expiresAt };
+  trackLoginStatus(configDir, state);
+  return state;
 }
 
 function registerAccountsIpc1(): void {

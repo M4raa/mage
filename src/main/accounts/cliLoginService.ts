@@ -1,5 +1,6 @@
 import type { EmbeddedLoginResult } from '@shared/accounts';
-import { localized, UserFacingError } from '@shared/i18n/localizedText';
+import type { LogLevel } from '@shared/debug';
+import { localized, renderForLog, UserFacingError } from '@shared/i18n/localizedText';
 
 // Login de cuenta POR EL CLI (Fase 9.2). Mage spawnea `claude auth login`, le saca la URL de su
 // stdout, la abre en ventana privada, relaya el *code* que pegue el usuario por stdin y verifica con
@@ -33,7 +34,8 @@ export interface CliLoginDeps {
   readonly openPrivate: (url: string) => Promise<'private' | 'normal'>;
   // Frontera IPC: solo dirs de cuenta gestionados bajo HOME (mismo whitelisting que el borrado).
   readonly validateConfigDir: (configDir: string) => boolean;
-  readonly log?: (level: 'warn', message: string) => void;
+  // Cada paso del login (sin URL, sin code, sin email): en `index.ts` va también a `auth.log`.
+  readonly log: (level: LogLevel, message: string) => void;
   // Tiempo maximo desde el spawn hasta que aparece la URL. Sin esto un CLI colgado deja el dialogo fijo.
   readonly urlTimeoutMs?: number;
   // Tiempo maximo desde que se escribe el *code* hasta que el CLI sale (o lo rechaza).
@@ -89,6 +91,7 @@ export class CliLoginService {
     if (this.pending !== null) throw new UserFacingError(localized('errors.accounts.loginInProgress', { configDir: this.pending.configDir }));
 
     const child = this.deps.spawnLogin(configDir, email);
+    this.deps.log('info', `Inicio de sesión lanzado para ${configDir}`);
     const pending: Pending = { configDir, process: child, exited: false, exitCode: null, tail: '', wake: null };
     this.pending = pending;
     child.onOutput((chunk) => {
@@ -103,12 +106,15 @@ export class CliLoginService {
 
     try {
       const authorizeUrl = await waitForAuthorizeUrl(child, this.deps.urlTimeoutMs ?? DEFAULT_URL_TIMEOUT_MS);
+      this.deps.log('info', `URL de inicio de sesión recibida para ${configDir}`);
       const browser = await this.deps.openPrivate(authorizeUrl);
       if (browser === 'normal') {
-        this.deps.log?.('warn', 'El login se abrio en una ventana normal: si el navegador ya tenia sesion, autorizara ESA cuenta');
+        this.deps.log('warn', 'El login se abrio en una ventana normal: si el navegador ya tenia sesion, autorizara ESA cuenta');
       }
       return { authorizeUrl, browser };
     } catch (err) {
+      // El plazo de la URL o la salida del CLI antes de imprimirla: sus mensajes no llevan la URL ni el code.
+      this.deps.log('warn', `Inicio de sesión de ${configDir} interrumpido antes de abrir el navegador: ${errorText(err)}`);
       this.cancel();
       throw err;
     }
@@ -119,6 +125,22 @@ export class CliLoginService {
   // intercambio, con lo que `auth status` corria antes de que hubiera credenciales y el code, de un solo
   // uso, quedaba gastado. Nunca se mata el CLI antes de su `exit` salvo que venza el plazo.
   async submitCode(code: string): Promise<EmbeddedLoginResult> {
+    const configDir = this.pending?.configDir ?? null;
+    const result = await this.relayCode(code);
+    this.logOutcome(configDir, result);
+    return result;
+  }
+
+  // Fin del login en `auth.log`: el `reason` es una de las claves fijas de este servicio, nunca salida del CLI.
+  private logOutcome(configDir: string | null, result: EmbeddedLoginResult): void {
+    if (result.status === 'ok') {
+      this.deps.log('info', `Inicio de sesión completado para ${configDir}`);
+      return;
+    }
+    this.deps.log('warn', `Inicio de sesión fallido para ${configDir ?? '(ninguno en curso)'}: ${result.reason}`);
+  }
+
+  private async relayCode(code: string): Promise<EmbeddedLoginResult> {
     const pending = this.pending;
     if (pending === null) return failure('no_login_in_progress');
 
@@ -136,6 +158,7 @@ export class CliLoginService {
       this.cancel();
       return failure('cli_stdin_closed');
     }
+    this.deps.log('info', `Código enviado al CLI de ${pending.configDir}`);
 
     const outcome = await waitForExchange(pending, this.deps.exchangeTimeoutMs ?? DEFAULT_EXCHANGE_TIMEOUT_MS);
     // Code con formato invalido: el CLI sigue vivo esperando otro, asi que el login NO se cierra.
@@ -275,6 +298,12 @@ function waitForAuthorizeUrl(child: CliLoginProcess, timeoutMs: number): Promise
     // Si el proceso muere antes de imprimir la URL, no hay nada que esperar.
     child.onExit((code) => finish(() => reject(new UserFacingError(localized('errors.accounts.loginExitedNoUrl', { code: String(code) })))));
   });
+}
+
+// Texto de un error para el log: el de un `UserFacingError` sin su JSON de traducción.
+function errorText(err: unknown): string {
+  if (err instanceof UserFacingError) return renderForLog(err.localized);
+  return err instanceof Error ? err.message : String(err);
 }
 
 function failure(reason: string): EmbeddedLoginResult {
