@@ -85,6 +85,16 @@ function rollup(repo: FakeRepo): unknown[] {
   }));
 }
 
+// Cuerpo de la PR: el repo de demo suma HTML de notas de version (desplegable, enlace, un <script> que
+// debe salir como texto y una imagen que debe salir como enlace) para medir el render del subconjunto seguro.
+function fakeBody(repoRef: string): string {
+  const base = `Cuerpo de la PR falsa de ${repoRef}`;
+  if (repoRef !== DEMO_REPO) return base;
+  const notes = '<details><summary>Notas</summary>\n\n<p><a href="https://example.com/vg">enlace</a></p>\n\n</details>';
+  const image = '<img src="https://example.com/vg.png" alt="captura">';
+  return [base, notes, '<script>alert(1)</script>', image].join('\n\n');
+}
+
 function fakePr(repoRef: string, branch: string): Record<string, unknown> {
   const repo = repos[repoRef]!;
   return {
@@ -105,7 +115,7 @@ function fakePr(repoRef: string, branch: string): Record<string, unknown> {
     statusCheckRollup: rollup(repo),
     updatedAt: FAKE_DATE,
     author: FAKE_AUTHOR,
-    body: `Cuerpo de la PR falsa de ${repoRef}`,
+    body: fakeBody(repoRef),
     latestReviews: repo.reviews,
     comments: repo.comments,
     files: [{ path: 'README.md', additions: 1, deletions: 0 }],

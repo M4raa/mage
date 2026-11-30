@@ -2,7 +2,10 @@
 // anidadas, blockquotes, tablas GFM, hr y enfasis/codigo/enlaces inline). Sin React ni DOM: solo
 // texto -> AST (datos), testeable en Vitest. El render a React vive en Markdown.tsx. Es TOLERANTE
 // (pensado para streaming): un fence sin cerrar se trata como bloque de codigo hasta el final; nunca
-// lanza. NO interpreta HTML crudo (se muestra como texto) por seguridad.
+// lanza. NO interpreta HTML crudo (se muestra como texto) por seguridad, salvo que se pida `html: true`:
+// entonces un subconjunto seguro se reescribe a Markdown (markdownHtml.ts) y `<details>` es un bloque.
+
+import { FENCE_RE, fenceEnd, rewriteHtmlSubset } from './markdownHtml';
 
 export type MdInline =
   | { readonly type: 'text'; readonly text: string }
@@ -22,24 +25,35 @@ export type MdBlock =
   | { readonly type: 'code'; readonly lang: string | null; readonly text: string }
   | { readonly type: 'list'; readonly ordered: boolean; readonly start: number; readonly items: readonly MdListItem[] }
   | { readonly type: 'blockquote'; readonly children: readonly MdBlock[] }
+  | { readonly type: 'details'; readonly open: boolean; readonly summary: readonly MdInline[]; readonly children: readonly MdBlock[] }
   | { readonly type: 'hr' }
   | { readonly type: 'table'; readonly header: readonly (readonly MdInline[])[]; readonly rows: readonly (readonly (readonly MdInline[])[])[] };
 
-const FENCE_RE = /^(\s*)(`{3,}|~{3,})\s*([^`~]*)$/;
 const HR_RE = /^ {0,3}([-*_])[ \t]*(?:\1[ \t]*){2,}$/;
 const HEADING_RE = /^ {0,3}(#{1,6})[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*$/;
 const BLOCKQUOTE_RE = /^ {0,3}>[ \t]?(.*)$/;
 const LIST_ITEM_RE = /^(\s*)([-*+]|\d{1,9}[.)])[ \t]+(.*)$/;
 const TABLE_SEP_RE = /^ {0,3}\|?[ \t]*:?-+:?[ \t]*(\|[ \t]*:?-+:?[ \t]*)+\|?[ \t]*$/;
 
+const DETAILS_OPEN_RE = /^\s*<details(\s[^>]*)?>\s*$/i;
+const DETAILS_CLOSE_RE = /^\s*<\/details\s*>\s*$/i;
+const SUMMARY_RE = /^\s*<summary(?:\s[^>]*)?>(.*)<\/summary\s*>\s*$/i;
+const OPEN_ATTR_RE = /(?:^|\s)open(?:\s|=|$)/i;
+
+export interface MarkdownOptions {
+  // Admite el subconjunto seguro de HTML (ver markdownHtml.ts). Sin el, el HTML sale como texto.
+  readonly html?: boolean;
+}
+
 // Punto de entrada: convierte texto Markdown en una lista de bloques.
-export function parseMarkdown(source: string): readonly MdBlock[] {
-  const lines = source.replace(/\r\n?/g, '\n').split('\n');
-  return parseBlocks(lines);
+export function parseMarkdown(source: string, options: MarkdownOptions = {}): readonly MdBlock[] {
+  const html = options.html === true;
+  const text = source.replace(/\r\n?/g, '\n');
+  return parseBlocks((html ? rewriteHtmlSubset(text) : text).split('\n'), html);
 }
 
 // Bucle principal de bloques: consume `lines` de arriba a abajo, delegando en parsers especificos.
-function parseBlocks(lines: readonly string[]): MdBlock[] {
+function parseBlocks(lines: readonly string[], html: boolean): MdBlock[] {
   const blocks: MdBlock[] = [];
   let i = 0;
   while (i < lines.length) {
@@ -49,10 +63,11 @@ function parseBlocks(lines: readonly string[]): MdBlock[] {
       continue;
     }
     const consumed =
+      (html ? tryDetails(lines, i, blocks) : null) ??
       tryFence(lines, i, blocks) ??
-      tryHeadingHrQuote(lines, i, blocks) ??
+      tryHeadingHrQuote(lines, i, blocks, html) ??
       tryTable(lines, i, blocks) ??
-      tryList(lines, i, blocks) ??
+      tryList(lines, i, blocks, html) ??
       consumeParagraph(lines, i, blocks);
     i = consumed;
   }
@@ -76,8 +91,45 @@ function tryFence(lines: readonly string[], start: number, out: MdBlock[]): numb
   return i < lines.length ? i + 1 : i; // salta la linea de cierre si existe
 }
 
+// Desplegable `<details>` (solo con `html`): de su linea de apertura a su cierre, contando anidados y sin
+// mirar dentro de los bloques cercados. La primera linea `<summary>…</summary>` es el resumen; el resto se
+// parsea de nuevo. Tolerante: sin cierre llega hasta el final.
+function tryDetails(lines: readonly string[], start: number, out: MdBlock[]): number | null {
+  const open = DETAILS_OPEN_RE.exec(lines[start] ?? '');
+  if (open === null) return null;
+  const end = findDetailsEnd(lines, start + 1);
+  const body = lines.slice(start + 1, end);
+  const summaryAt = body.findIndex((line) => line.trim().length > 0);
+  const summary = summaryAt === -1 ? null : SUMMARY_RE.exec(body[summaryAt] ?? '');
+  out.push({
+    type: 'details',
+    open: OPEN_ATTR_RE.test(open[1] ?? ''),
+    summary: parseInline((summary?.[1] ?? '').trim()),
+    children: parseBlocks(summary === null ? body : body.slice(summaryAt + 1), true),
+  });
+  return Math.min(end + 1, lines.length);
+}
+
+// Indice de la linea que cierra el `<details>` abierto justo antes de `from`; `lines.length` si no cierra.
+function findDetailsEnd(lines: readonly string[], from: number): number {
+  let depth = 1;
+  let i = from;
+  while (i < lines.length) {
+    const line = lines[i] ?? '';
+    if (FENCE_RE.test(line)) {
+      i = fenceEnd(lines, i);
+      continue;
+    }
+    if (DETAILS_OPEN_RE.test(line)) depth += 1;
+    else if (DETAILS_CLOSE_RE.test(line)) depth -= 1;
+    if (depth === 0) return i;
+    i += 1;
+  }
+  return lines.length;
+}
+
 // Bloques de una sola pista al inicio de linea: hr, heading y blockquote (agrupa lineas `>`).
-function tryHeadingHrQuote(lines: readonly string[], start: number, out: MdBlock[]): number | null {
+function tryHeadingHrQuote(lines: readonly string[], start: number, out: MdBlock[], html: boolean): number | null {
   const line = lines[start] ?? '';
   if (HR_RE.test(line)) {
     out.push({ type: 'hr' });
@@ -97,7 +149,7 @@ function tryHeadingHrQuote(lines: readonly string[], start: number, out: MdBlock
     inner.push(m[1] ?? '');
     i += 1;
   }
-  out.push({ type: 'blockquote', children: parseBlocks(inner) });
+  out.push({ type: 'blockquote', children: parseBlocks(inner, html) });
   return i;
 }
 
@@ -141,7 +193,7 @@ function splitTableRow(line: string): (readonly MdInline[])[] {
 
 // Lista (ordenada o no) con anidamiento por indentacion. Cada item re-parsea su contenido dedentado
 // (asi las sublistas y los parrafos de continuacion salen gratis por recursion).
-function tryList(lines: readonly string[], start: number, out: MdBlock[]): number | null {
+function tryList(lines: readonly string[], start: number, out: MdBlock[], html: boolean): number | null {
   const first = LIST_ITEM_RE.exec(lines[start] ?? '');
   if (first === null) return null;
   const markerIndent = (first[1] ?? '').length;
@@ -170,7 +222,7 @@ function tryList(lines: readonly string[], start: number, out: MdBlock[]): numbe
       i += 1;
     }
     while (itemLines.length > 0 && itemLines[itemLines.length - 1] === '') itemLines.pop();
-    items.push({ children: parseBlocks(itemLines) });
+    items.push({ children: parseBlocks(itemLines, html) });
   }
   out.push({ type: 'list', ordered, start: startNum, items });
   return i;
