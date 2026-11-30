@@ -58,6 +58,29 @@ export function sameBounds(a: BrowserBounds | null, b: BrowserBounds | null): bo
   return a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
 }
 
+const COVER_EDGE_MARGIN_PX = 2;
+
+// Los puntos de un eje: desde el margen, uno cada `stepPx`, y siempre el último (el borde interior opuesto).
+function axisPoints(start: number, size: number, stepPx: number): number[] {
+  const margin = Math.min(COVER_EDGE_MARGIN_PX, size / 2);
+  const first = start + margin;
+  const last = start + size - margin;
+  const points: number[] = [];
+  for (let at = first; at < last; at += stepPx) points.push(at);
+  points.push(last);
+  return points;
+}
+
+// ¿Algo de la interfaz tapa el hueco? Prueba una rejilla de puntos del rectángulo (las cuatro esquinas interiores
+// entran siempre) y el centro; basta UNO que `hitsHost` diga que no cae en el hueco. Un rectángulo vacío no se tapa.
+export function hostIsCovered(rect: ClientRect, stepPx: number, hitsHost: (x: number, y: number) => boolean): boolean {
+  if (!Number.isFinite(stepPx) || stepPx <= 0) throw new Error(`Paso de rejilla inválido para medir el hueco del navegador: ${stepPx}`);
+  if (rect.width <= 0 || rect.height <= 0) return false;
+  if (!hitsHost(rect.left + rect.width / 2, rect.top + rect.height / 2)) return true;
+  const xs = axisPoints(rect.left, rect.width, stepPx);
+  return axisPoints(rect.top, rect.height, stepPx).some((y) => xs.some((x) => !hitsHost(x, y)));
+}
+
 // Se revela cuando el agente EMPIEZA a controlar el navegador de la sesión de la pestaña activa.
 export function shouldRevealBrowser(previous: BrowserStates, next: BrowserStates, activeSessionId: string | undefined): boolean {
   if (activeSessionId === undefined) return false;

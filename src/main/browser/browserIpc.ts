@@ -160,6 +160,8 @@ export function registerBrowserIpc(deps: BrowserIpcDeps): void {
   bySession(IpcChannel.BrowserPopIn, (sessionId) => deps.popouts.popIn(sessionId));
   bySession(IpcChannel.BrowserTakeControl, (sessionId) => registry.takeControl(sessionId));
   bySession(IpcChannel.BrowserReturnControl, (sessionId) => registry.returnControl(sessionId));
+  // Sin `beginUserAction`: congelar la página bajo un menú no es una acción del usuario sobre ella.
+  bySession(IpcChannel.BrowserFreezeFrame, (sessionId) => requireBrowser(deps, sessionId).screenshot());
   bySession(IpcChannel.BrowserPenCapture, (sessionId) => pens.capture(sessionId));
   route(IpcChannel.BrowserPenCompose, (arg) => {
     const { sessionId, captureId, strokes } = parseWith(composeSchema, arg);

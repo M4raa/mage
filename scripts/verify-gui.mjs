@@ -13988,6 +13988,35 @@ const CHECKS = [
     },
   },
   {
+    // La página del navegador es una vista NATIVA que se pinta siempre encima del HTML: cuando un menú o un diálogo tapa su
+    // hueco, el panel la congela en una captura (`img[data-browser-frozen]`), aparca la vista y, al destaparse, la devuelve.
+    // Mismo montaje que la vecina (servidor local de páginas, pestaña del runtime propio, sin Enter en el prompt). Mide con un
+    // `div` fijo encima del hueco y con Configuración, anota cuánto tarda la captura y deja todo como estaba: el diálogo que
+    // abre lo cierra (error 5) y el `div` se quita aunque la medida se corte.
+    name: 'Navegador: con un menú o un diálogo encima, la página se congela en una captura y vuelve al cerrarlo',
+    async run(page, { userDataDir }) {
+      const pages = await startCountingPageServer();
+      const fake = await startFakeOpenAiServer();
+      let tabId = null;
+      try {
+        ({ tabId } = await openRuntimeTab(page, { fake, userDataDir, provider: BROWSER_TURN_PROVIDER, model: QUEUE_TURN_MODEL }));
+        const sessionId = await page.evaluate((id) => window.__mageDev.store.getState().ensureSession(id), tabId);
+        await page.evaluate(() => window.__mageDev.panelStore.getState().revealPanelById('browser'));
+        await page.locator('[data-browser-panel]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const medido = await measureBrowserCoverFreeze(page, sessionId, pages);
+        const { frozenAfterMs, ...flags } = medido;
+        const ok = Object.values(flags).every((value) => value === true);
+        return { ok, detail: JSON.stringify(medido) };
+      } finally {
+        await page.evaluate(() => document.getElementById('vg-browser-cover')?.remove());
+        if (tabId !== null) await page.evaluate((id) => window.__mageDev.store.getState().closeTab(id), tabId);
+        await page.evaluate((id) => window.__mageDev.store.getState().removeCustomProvider(id), BROWSER_TURN_PROVIDER.id);
+        await fake.close();
+        await pages.close();
+      }
+    },
+  },
+  {
     // Enlaces del chat: el botón derecho abre un menú con tres elementos y Ctrl+clic va al navegador EXTERNO (`linkOpener.external`
     // sustituido por un espía vía __mageDev: no se abre nada). Sin Enter ni CLI. No se prueba el clic normal: abriría el integrado con red.
     name: 'Chat: menú de enlace y Ctrl+clic al navegador externo',
@@ -17929,6 +17958,54 @@ async function measureBrowserForwardAndZoom(page, sessionId, pages) {
   await page.locator('[data-browser-zoom-in]').click();
   medido.zoom125 = await waitBrowserState(page, sessionId, { zoomPercent: 125 });
   medido.etiquetaZoom125 = (await page.locator('[data-browser-zoom-reset]').getAttribute('data-browser-zoom-reset')) === '125';
+  return medido;
+}
+
+// Espera (sondeando) a que la captura congelada del hueco esté pintada (`present`) o ya no esté. Devuelve lo que tardó en ms,
+// o null si no llegó a tiempo. La resolución es la del sondeo.
+const BROWSER_FREEZE_POLL_MS = 25;
+// Cuánto se espera para dar por buena una AUSENCIA (sin nada encima no debe aparecer ninguna captura): dos sondeos del panel.
+const BROWSER_FREEZE_ABSENCE_MS = 600;
+
+async function waitBrowserFrozen(page, present) {
+  const started = Date.now();
+  const reached = await page.waitForFunction((wantsFrozen) => {
+    const img = document.querySelector('[data-browser-host] img[data-browser-frozen]');
+    return wantsFrozen ? img !== null && img.naturalWidth > 0 : img === null;
+  }, present, { polling: BROWSER_FREEZE_POLL_MS, timeout: CONFIG.actionTimeoutMs }).then(() => true, () => false);
+  return reached ? Date.now() - started : null;
+}
+
+// Un `div` fijo de 200×200, con el z-index máximo, centrado sobre el hueco del navegador.
+async function coverBrowserHostWithDiv(page) {
+  await page.evaluate(() => {
+    const rect = document.querySelector('[data-browser-host]').getBoundingClientRect();
+    const cover = document.createElement('div');
+    cover.id = 'vg-browser-cover';
+    cover.style.cssText = `position:fixed;width:200px;height:200px;z-index:2147483647;background:#c0392b;left:${rect.left + rect.width / 2 - 100}px;top:${rect.top + rect.height / 2 - 100}px`;
+    document.body.appendChild(cover);
+  });
+}
+
+// Con /a cargada: un `div` encima congela la página y al quitarlo vuelve; Configuración igual (se cierra con Escape y se
+// espera a su desmontaje); y sin nada encima no hay captura. `frozenAfterMs`: lo que tardó en llegar con el `div`.
+async function measureBrowserCoverFreeze(page, sessionId, pages) {
+  const address = page.locator('[data-browser-address]');
+  await address.fill(pages.url('/a'));
+  await address.press('Enter');
+  const medido = { cargada: await waitBrowserState(page, sessionId, { urlEndsWith: '/a' }) };
+  await coverBrowserHostWithDiv(page);
+  medido.frozenAfterMs = await waitBrowserFrozen(page, true);
+  medido.congelaConDiv = medido.frozenAfterMs !== null;
+  await page.evaluate(() => document.getElementById('vg-browser-cover')?.remove());
+  medido.vuelveTrasDiv = (await waitBrowserFrozen(page, false)) !== null;
+  await page.evaluate(() => window.__mageDev.store.getState().openSettings());
+  medido.congelaConAjustes = (await waitBrowserFrozen(page, true)) !== null;
+  await page.keyboard.press('Escape');
+  await page.locator(MODAL).first().waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+  medido.vuelveTrasAjustes = (await waitBrowserFrozen(page, false)) !== null;
+  await page.waitForTimeout(BROWSER_FREEZE_ABSENCE_MS);
+  medido.sinCapturaLibre = (await page.locator('[data-browser-host] img[data-browser-frozen]').count()) === 0;
   return medido;
 }
 
