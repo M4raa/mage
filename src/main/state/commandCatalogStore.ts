@@ -89,6 +89,30 @@ export class CommandCatalogStore {
     this.writeEntry(accountDir, entry.measuredAtMs, (previous) => ({ ...previous, commands: previous.commands.filter((command) => command.name !== name) }));
   }
 
+  // Añade (o sustituye, por nombre) UNA skill instalada desde Mage al catálogo de una cuenta: el CLI no la ve hasta
+  // reiniciarse (spike/claude-skills-reload-spike.mjs) y, sin esto, el «/» de una pestaña sin sesión no la ofrecería. Sin
+  // entrada de esa cuenta no crea nada: un catálogo con una sola skill taparía los comandos curados.
+  addSkill(accountDir: string, command: SlashCommandInfo): void {
+    if (command.name.length === 0) throw new Error(`Nombre de skill vacio al añadirla al catalogo: ${JSON.stringify(command.name)}`);
+    const entry = this.readFileOrNull()?.byAccount[accountDir];
+    if (entry === undefined) return;
+    const others = entry.commands.filter((existing) => existing.name !== command.name);
+    this.writeEntry(accountDir, entry.measuredAtMs, (previous) => ({ ...previous, commands: [...others, command] }));
+  }
+
+  // Quita la skill de la carpeta `folder`: por nombre o por alias (el CLI pone la carpeta de alias cuando el frontmatter le
+  // da otro nombre, medido). Devuelve los nombres quitados; sin entrada o sin coincidencias no escribe.
+  // ponytail: un comando del CLI con ese alias también saldría; con el origen en la caché si alguna vez choca.
+  removeSkill(accountDir: string, folder: string): readonly string[] {
+    const entry = this.readFileOrNull()?.byAccount[accountDir];
+    if (entry === undefined) return [];
+    const matches = (command: SlashCommandInfo): boolean => command.name === folder || command.aliases.includes(folder);
+    const removed = entry.commands.filter(matches).map((command) => command.name);
+    if (removed.length === 0) return removed;
+    this.writeEntry(accountDir, entry.measuredAtMs, (previous) => ({ ...previous, commands: previous.commands.filter((command) => !matches(command)) }));
+    return removed;
+  }
+
   // Modelos cacheados de UNA cuenta. Vacio en los mismos casos que `load`: entonces el selector usa la
   // lista de reserva, que es lo de antes de la cache.
   loadModels(accountDir: string): readonly ProviderModel[] {

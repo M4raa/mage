@@ -236,6 +236,55 @@ describe('CommandCatalogStore.removeCommand', () => {
   });
 });
 
+describe('CommandCatalogStore.addSkill / removeSkill', () => {
+  const SKILL: SlashCommandInfo = { name: 'nueva', description: 'Skill nueva (user)', argumentHint: null, aliases: [] };
+
+  it('addSkillToCachedCatalog_anadeSinBorrarElResto', () => {
+    const { store } = memoryStore();
+    store.save(ACCOUNT, COMMANDS, 1, 'C:\\work\\repo');
+    store.save(OTHER, COMMANDS, 1);
+
+    store.addSkill(ACCOUNT, SKILL);
+    store.addSkill(ACCOUNT, { ...SKILL, description: 'Otra descripción (user)' });
+
+    expect(store.load(ACCOUNT)).toEqual([...COMMANDS, { ...SKILL, description: 'Otra descripción (user)' }]);
+    expect(store.load(OTHER)).toEqual(COMMANDS);
+    expect(store.loadCwd(ACCOUNT)).toBe('C:\\work\\repo');
+  });
+
+  it('addSkillToCachedCatalog_cuentaSinEntrada_noCrea', () => {
+    const writeFile = vi.fn();
+    const store = new CommandCatalogStore(buildDeps({ exists: () => true, readFile: () => JSON.stringify({ version: 1, byAccount: { [OTHER]: { measuredAtMs: 1, commands: COMMANDS } } }), writeFile }));
+
+    store.addSkill(ACCOUNT, SKILL);
+
+    expect(writeFile).not.toHaveBeenCalled();
+  });
+
+  it('removeSkillFromCachedCatalog_laQuita', () => {
+    const { store } = memoryStore();
+    store.save(ACCOUNT, [...COMMANDS, SKILL, { ...SKILL, name: 'renombrada', aliases: ['carpeta'] }], 1);
+
+    const removedByName = store.removeSkill(ACCOUNT, 'nueva');
+    const removedByAlias = store.removeSkill(ACCOUNT, 'carpeta');
+
+    expect([removedByName, removedByAlias]).toEqual([['nueva'], ['renombrada']]);
+    expect(store.load(ACCOUNT)).toEqual(COMMANDS);
+  });
+
+  it('removeSkillFromCachedCatalog_cuentaSinEntrada_noCrea', () => {
+    const writeFile = vi.fn();
+    const store = new CommandCatalogStore(buildDeps({ exists: () => false, writeFile }));
+
+    expect(store.removeSkill(ACCOUNT, 'nueva')).toEqual([]);
+    expect(writeFile).not.toHaveBeenCalled();
+  });
+
+  it('addSkill_nombreVacio_lanzaConElValor', () => {
+    expect(() => memoryStore().store.addSkill(ACCOUNT, { ...SKILL, name: '' })).toThrow(/""/);
+  });
+});
+
 describe('CommandCatalogStore.forgetAccount', () => {
   it('forgetAccount_quitaLasEntradasDeLaCuentaYConservaLasDemas', () => {
     const { store } = memoryStore();

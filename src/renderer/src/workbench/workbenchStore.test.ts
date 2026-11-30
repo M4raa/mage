@@ -245,6 +245,32 @@ describe('closeTab — pestaña que hereda el foco (#38)', () => {
   });
 });
 
+describe('restartSessionForSkills', () => {
+  it('restartSessionForSkills_conConversacion_sueltaLaSesionYOlvidaSuCatalogo', async () => {
+    const closeSession = vi.fn().mockResolvedValue({ background: false });
+    const store = createWorkbenchStore(fakeMage({ closeSession }));
+    store.setState({ tabs: [tab('a')], activeTabId: 'a', sessionIdByChat: { a: 's-a' }, slashCommandsByChat: { a: [{ name: 'vieja', description: '', argumentHint: null, aliases: [] }] } });
+
+    await store.getState().restartSessionForSkills('a');
+
+    const s = store.getState();
+    expect(closeSession).toHaveBeenCalledWith('s-a');
+    expect(s.sessionIdByChat).toEqual({});
+    expect(s.slashCommandsByChat).toEqual({});
+    expect(s.tabs[0]?.resumeSessionId).toBe('s-a');
+  });
+
+  it('restartSessionForSkills_sinSesion_noTocaNada', async () => {
+    const store = createWorkbenchStore(fakeMage());
+    const commands = { a: [{ name: 'vieja', description: '', argumentHint: null, aliases: [] }] };
+    store.setState({ tabs: [tab('a')], activeTabId: 'a', slashCommandsByChat: commands });
+
+    await store.getState().restartSessionForSkills('a');
+
+    expect(store.getState().slashCommandsByChat).toEqual(commands);
+  });
+});
+
 describe('closeTab', () => {
   it('closeTab_pestanaConEstadoDeMotor_limpiaTodosSusMapas', async () => {
     // B12: se limpiaban diez mapas y faltaban `turnStartByChat` y `lastActivityByChat`.

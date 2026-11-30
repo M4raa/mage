@@ -290,6 +290,44 @@ async function openLibraryPreview(page) {
   return dialog.locator('[data-library-preview-file]').evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-library-preview-file') ?? ''));
 }
 
+// Nombre con el que sale la skill de prueba (el `name` de su frontmatter; la carpeta, `LIBRARY_SKILL_ID`, va de alias).
+const LIBRARY_SKILL_NAME = 'tdd-workflow';
+
+// Skills › «Añadir desde el catálogo» con «Para:» en la cuenta `cuenta` (ruta exacta), y la acción `action` (install|remove)
+// sobre la skill de prueba; vuelve a la lista de Skills. `false` si la cuenta no está en el selector.
+async function applyCatalogSkillFor(page, cuenta, action) {
+  await page.locator(MODAL).first().getByRole('tab', { name: uiRegExp('settings.sections.skills.nav') }).click();
+  if (!(await selectCapabilityAccount(page, cuenta))) return false;
+  await page.locator('[data-skills-catalog]').click();
+  const picker = page.locator('[data-library-account]');
+  await picker.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+  const value = await picker.locator('option').evaluateAll((options, wanted) => options.map((o) => o.value).find((v) => v.toLowerCase() === wanted.toLowerCase()) ?? null, cuenta);
+  if (value === null) return false;
+  await picker.selectOption(value);
+  if (action === 'install') {
+    const dialog = page.locator(`[data-library-preview="${LIBRARY_SKILL_ID}"]`);
+    await openLibraryPreview(page);
+    await dialog.locator('[data-library-action="install"]').click();
+    await dialog.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+  } else {
+    await openCatalogRecord(page, LIBRARY_SKILL_ID);
+    await page.locator('[data-record-list="catalog"] [data-library-action="remove"]').click();
+  }
+  const status = action === 'install' ? 'installed' : 'none';
+  await page.locator(`[data-library-entry="${LIBRARY_SKILL_ID}"][data-library-status="${status}"]`).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+  await page.locator('[data-catalog-back]').click();
+  return true;
+}
+
+// Nombres del popover «/» tras teclear `query` en la pestaña activa (sin Enter); deja el prompt vacío.
+async function slashNamesFor(page, query) {
+  await clearPrompt(page);
+  await typeInPrompt(page, query);
+  const names = await slashOptionNames(page);
+  await clearPrompt(page);
+  return names;
+}
+
 // Entra en Skills › «Añadir desde el catálogo» y elige en «Para:» la cuenta de prueba que acaba en `suffix`. `false` si no existe.
 async function openSkillsCatalogFor(page, suffix) {
   await page.locator(MODAL).first().getByRole('tab', { name: uiRegExp('settings.sections.skills.nav') }).click();
@@ -13813,7 +13851,7 @@ const CHECKS = [
     },
   },
   {
-    // Skills con su ORIGEN (catálogo con skills sembradas) y Organización con las políticas FALSAS del HOME de prueba
+    // Skills con su ORIGEN (skills sembradas en el disco) y Organización con las políticas FALSAS del HOME de prueba
     // (policy-limits, remote-settings, managed-settings y un drop-in): la frase de cabecera cuenta lo sembrado. Mide que
     // ningún valor secreto sembrado llega al DOM. No lanza ningún CLI ni pulsa Enter. Abre Configuración y la cierra
     // (error 5); autosuficiente con --only="Skills y Organización" (error 8). Siembra y deshace lo suyo.
@@ -13836,7 +13874,7 @@ const CHECKS = [
     },
   },
   {
-    // Detalle de una skill: sin fichero, «Contenido» lo dice; con fichero, «Resumen» trae su ruta y su origen y «Contenido» su
+    // Detalle de una skill: sin fichero (borrado tras listarla), «Contenido» lo dice; con fichero, «Resumen» trae su ruta y su origen y «Contenido» su
     // cabecera en tabla y su cuerpo. Ofrece copiar el nombre y abrir la carpeta, y ya no ofrece «Probar en chat» (se quitó:
     // abría una conversación nueva). Siembra y deshace lo suyo; no toca pestañas ni la cuenta activa.
     name: 'Skills: el detalle enseña su SKILL.md, su origen y no ofrece «Probar en chat»',
@@ -13849,6 +13887,9 @@ const CHECKS = [
         await page.locator(MODAL).first().getByRole('tab', { name: uiRegExp('settings.sections.skills.nav') }).click();
         if (!(await selectCapabilityAccount(page, cuenta))) return { ok: false, detail: 'sin la cuenta de prueba en el selector' };
         const medido = {};
+        // La lista sale del disco: para el caso «sin fichero» se borra el SKILL.md de la del proyecto ya listada.
+        await page.locator('[data-capability-row="vg-proyecto"]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        fs.rmSync(path.join(HARNESS_HOME, 'vg-proyecto-repo', '.claude', 'skills', 'vg-proyecto', 'SKILL.md'), { force: true });
         await page.locator('[data-capability-row="vg-proyecto"] button').click();
         await page.locator('[data-skill-detail="vg-proyecto"] [data-skill-detail-tab="content"]').click();
         medido.sinFichero = await page.locator('[data-skill-content="missing"]').count();
@@ -13875,6 +13916,56 @@ const CHECKS = [
       } finally {
         await page.keyboard.press('Escape');
         await page.locator(MODAL).first().waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+        restoreCapabilitiesFixture(sembrados);
+      }
+    },
+  },
+  {
+    // Una skill instalada desde el catálogo sale sin reiniciar: en Ajustes › Skills (se lee del disco) y en el «/» de una
+    // pestaña NUEVA de esa cuenta (main la añade a la caché del catálogo); quitarla la saca de los dos, con la pestaña ya
+    // abierta (main avisa y el «/» relee la caché). Cuenta de Claude del HOME de prueba; siembra y deshace lo suyo. Sin CLI
+    // ni Enter: la pestaña no tiene sesión. Abre Configuración y la cierra (error 5); deja una pestaña de más, que la
+    // restauración retira (error 8).
+    name: 'Skills: una skill añadida desde el catálogo sale en Ajustes y en el menú «/» sin reiniciar',
+    state: { tabs: 1 },
+    async run(page, { userDataDir }) {
+      if (HARNESS_HOME === os.homedir()) return { ok: false, notRunnable: true, detail: 'HOME real: no se escribe en él' };
+      const cuenta = path.join(HARNESS_HOME, '.claude');
+      const sembrados = seedCapabilitiesFixture(cuenta, userDataDir);
+      const fila = page.locator(`[data-capability-row="${LIBRARY_SKILL_NAME}"]`);
+      const cerrarAjustes = async () => {
+        await page.keyboard.press('Escape');
+        await page.locator(MODAL).first().waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+      };
+      try {
+        await openSettingsDialog(page);
+        if (!(await applyCatalogSkillFor(page, cuenta, 'install'))) return { ok: false, detail: 'sin la cuenta de prueba en los selectores' };
+        await fila.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const enAjustes = await fila.count();
+        await cerrarAjustes();
+        const pestana = await page.evaluate(async (dir) => {
+          const store = window.__mageDev.store;
+          const account = store.getState().accounts.find((a) => a.id.toLowerCase() === dir.toLowerCase());
+          if (account === undefined) return null;
+          const cwd = store.getState().tabs.find((tab) => tab.id === store.getState().activeTabId)?.cwd ?? '';
+          await store.getState().newTab({ accountId: account.id, cwd, model: 'haiku', provider: 'claude' });
+          const state = store.getState();
+          return { provider: state.tabs.find((tab) => tab.id === state.activeTabId)?.provider ?? null, sesion: state.sessionIdByChat[state.activeTabId] ?? null };
+        }, cuenta);
+        if (pestana === null) return { ok: false, detail: 'sin la cuenta de prueba en el store' };
+        const conSkill = await slashNamesFor(page, '/tdd');
+        await openSettingsDialog(page);
+        await applyCatalogSkillFor(page, cuenta, 'remove');
+        await fila.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+        await cerrarAjustes();
+        const sinSkill = await slashNamesFor(page, '/tdd');
+        const cache = JSON.parse(fs.readFileSync(path.join(userDataDir, 'command-catalog.json'), 'utf8')).byAccount[cuenta]?.commands ?? [];
+        const enCache = cache.some((c) => c.name === LIBRARY_SKILL_NAME);
+        const ok = enAjustes === 1 && pestana.provider === 'claude' && pestana.sesion === null
+          && conSkill.includes(`/${LIBRARY_SKILL_NAME}`) && !sinSkill.includes(`/${LIBRARY_SKILL_NAME}`) && !enCache;
+        return { ok, detail: JSON.stringify({ enAjustes, pestana, conSkill, sinSkill, enCache }) };
+      } finally {
+        if ((await page.locator(MODAL).count()) > 0) await cerrarAjustes();
         restoreCapabilitiesFixture(sembrados);
       }
     },
@@ -16272,31 +16363,43 @@ function seedCapabilitiesFixture(cuenta, userDataDir) {
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, JSON.stringify(json), 'utf-8');
   }
-  // SKILL.md de la skill del usuario y de la del plugin (los lee el detalle de Skills). Sus carpetas son solo nuestras.
-  const skillDirs = [path.join(cuenta, 'skills', 'vg-mia'), path.join(cuenta, 'plugins', 'cache', 'vgplug'), path.join(cuenta, 'skills', 'vg-borrar')];
+  // SKILL.md de cada skill sembrada: Ajustes › Skills lista las del DISCO (la del proyecto, bajo la carpeta de la caché del
+  // catálogo; la del plugin, con el plugin activado). Sus carpetas son solo nuestras.
+  const proyecto = path.join(HARNESS_HOME, 'vg-proyecto-repo');
+  const skillDirs = [
+    path.join(cuenta, 'skills', 'vg-mia'), path.join(cuenta, 'plugins', 'cache', 'vgplug'), path.join(cuenta, 'skills', 'vg-borrar'),
+    path.join(cuenta, 'skills', 'synced', 'vg-org_vg'), proyecto,
+  ];
   const skillTexts = {
     [path.join(skillDirs[0], 'SKILL.md')]: '---\nname: vg-mia\ndescription: Skill mía de prueba\n---\n# Skill mía\n\nCuerpo de prueba.\n',
     [path.join(skillDirs[1], 'skills', 'vg-de-plugin', 'SKILL.md')]: '---\nname: vg-de-plugin\ndescription: Skill de un plugin de prueba\n---\nCuerpo del plugin.\n',
     [path.join(skillDirs[2], 'SKILL.md')]: '---\nname: vg-borrar\ndescription: Skill mía para desinstalar\n---\nSe borra en la comprobación de desinstalar.\n',
+    [path.join(skillDirs[3], 'vg-org', 'SKILL.md')]: '---\nname: vg-org\ndescription: Skill de la organización de prueba\n---\nCuerpo de la organización.\n',
+    [path.join(proyecto, '.claude', 'skills', 'vg-proyecto', 'SKILL.md')]: '---\nname: vg-proyecto\ndescription: Skill del proyecto de prueba\n---\nCuerpo del proyecto.\n',
   };
   for (const [file, text] of Object.entries(skillTexts)) {
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, text, 'utf-8');
   }
+  const settingsPath = path.join(cuenta, 'settings.json');
+  const settingsBefore = readIfExists(settingsPath);
+  fs.writeFileSync(settingsPath, JSON.stringify({ ...(settingsBefore === null ? {} : JSON.parse(settingsBefore)), enabledPlugins: { 'vgplug@vg-market': true } }), 'utf-8');
   const catalogPath = path.join(userDataDir, 'command-catalog.json');
   const catalogBefore = readIfExists(catalogPath);
   const catalog = catalogBefore === null ? { version: 1, byAccount: {} } : JSON.parse(catalogBefore);
   const previo = catalog.byAccount[cuenta] ?? { measuredAtMs: 1, commands: [] };
-  catalog.byAccount[cuenta] = { ...previo, commands: [...previo.commands, ...CAPABILITY_SKILLS] };
+  catalog.byAccount[cuenta] = { ...previo, commands: [...previo.commands, ...CAPABILITY_SKILLS], cwd: proyecto };
   fs.writeFileSync(catalogPath, JSON.stringify(catalog, null, 2), 'utf-8');
-  return { files: Object.keys(files), dirs: [...dirs, ...skillDirs], catalogPath, catalogBefore };
+  return { files: Object.keys(files), dirs: [...dirs, ...skillDirs], catalogPath, catalogBefore, settingsPath, settingsBefore };
 }
 
-function restoreCapabilitiesFixture({ files, dirs, catalogPath, catalogBefore }) {
+function restoreCapabilitiesFixture({ files, dirs, catalogPath, catalogBefore, settingsPath, settingsBefore }) {
   for (const file of files) fs.rmSync(file, { force: true });
   for (const dir of dirs) fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
   if (catalogBefore === null) fs.rmSync(catalogPath, { force: true });
   else fs.writeFileSync(catalogPath, catalogBefore, 'utf-8');
+  if (settingsBefore === null) fs.rmSync(settingsPath, { force: true });
+  else fs.writeFileSync(settingsPath, settingsBefore, 'utf-8');
 }
 
 // Un marketplace FALSO con tres plugins, uno instalado y activado, otro sin manifiesto y la caché de instalaciones. Devuelve lo que hay que deshacer.

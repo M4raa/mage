@@ -85,6 +85,12 @@ describe('buildSlashCatalog (D4)', () => {
     return names.map((name) => ({ name, description: '' }));
   }
 
+  it('buildSlashCatalog_skillPendienteDeReinicio_conservaLaMarca', () => {
+    const catalog = buildSlashCatalog([{ name: 'nueva', description: 'd', pendingRestart: true }, { name: 'otra', description: 'd' }]);
+
+    expect(catalog.map((c) => [c.name, c.pendingRestart === true])).toEqual([['nueva', true], ['otra', false]]);
+  });
+
   it('buildSlashCatalog_sesionSinComandos_caeALaListaCurada', () => {
     // Mientras no llega el session_init (o un proveedor que no los reporta) mejor un autocompletado
     // aproximado que ninguno.

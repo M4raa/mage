@@ -24,6 +24,8 @@ export interface SlashCommand {
   // Nombres alternativos con los que tambien se puede escribir el comando. El filtro casa contra ellos,
   // pero se completa SIEMPRE con el nombre canonico.
   readonly aliases?: readonly string[];
+  // Skill añadida desde Mage que el CLI de esta sesión aún no ve: se carga al reiniciar la conversación (`skillCatalogChanges.ts`).
+  readonly pendingRestart?: boolean;
 }
 
 // Nº maximo de sugerencias del popover (la lista completa no cabe y no aporta).
@@ -122,6 +124,7 @@ export function buildSlashCatalog(sessionCommands: readonly SlashCommand[]): rea
       // La pista y los alias solo pueden venir del CLI: la lista curada no los tiene.
       argumentHint: emptyToNull(command.argumentHint),
       aliases: normalizeAliases(command.aliases, name),
+      ...(command.pendingRestart === true ? { pendingRestart: true } : {}),
     });
   }
   if (byName.size === 0) return SLASH_COMMANDS;

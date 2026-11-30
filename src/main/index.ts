@@ -68,6 +68,7 @@ import {
   JUMP_LIST_OPEN_CHANNEL,
   TASKS_DUE_CHANNEL,
   MODEL_CATALOG_CHANGED_CHANNEL,
+  COMMAND_CATALOG_CHANGED_CHANNEL,
   GH_PR_UPDATE_CHANNEL,
   NOTIFICATION_CLICKED_CHANNEL,
   SETTINGS_CHANGED_CHANNEL,
@@ -84,6 +85,7 @@ import {
 } from '@shared/ipc';
 import type {
   ModelCatalogChange,
+  CommandCatalogChange,
   CreateSessionParams,
   AdoptableSession,
   CreateSessionResult,
@@ -130,13 +132,14 @@ import { probeModelCatalog, probeModelCatalogs, type ProbeProcess } from './engi
 import { registerMcpIpc } from './config/mcpIpc';
 import { migrateMcpCommonFile } from './config/mcpCommonSecrets';
 import { execFileRunner } from './capabilities/commandRunner';
-import { nodeCapabilityFs, nodeSkillRemoveFs } from './capabilities/capabilityFs';
+import { nodeCapabilityFs, nodeSkillDiskFs, nodeSkillRemoveFs } from './capabilities/capabilityFs';
 import type { CapabilityEngine } from './capabilities/capabilityPackage';
 import { bundledContents, loadBundledCatalog } from './capabilities/catalog/libraryCatalog';
 import { registerLibraryIpc } from './capabilities/library/libraryIpc';
 import { registerCapabilitiesIpc } from './capabilities/overview/capabilitiesIpc';
 import { managedSettingsDir, readCapabilitiesOverview, readPluginCatalog } from './capabilities/overview/capabilitiesOverview';
 import { readSkillFile, uninstallSkill } from './capabilities/overview/skillFiles';
+import { userSkillCommand, userSkillInFolder } from './capabilities/overview/skillsOnDisk';
 import { runNativeCommand } from './capabilities/nativeRunner';
 import { BROWSER_STATE_CHANNEL, type BrowserEntryState } from '@shared/browser';
 import { registerBrowserIpc } from './browser/browserIpc';
@@ -4368,6 +4371,7 @@ function registerPromptIpc1(): void {
   registerLibraryIpc({
     handle: (channel, listener) => ipcMain.handle(channel, listener as Parameters<typeof ipcMain.handle>[1]),
     service: getLibraryService,
+    afterApply: refreshCachedLibrarySkillLogged,
   });
   registerCapabilitiesIpcFromMain();
   registerBrowserIpcFromMain();
@@ -4390,7 +4394,7 @@ function registerCapabilitiesIpcFromMain(): void {
   const managedDir = managedSettingsDir(process.platform, decideTestHome({ env: process.env, isPackaged: app.isPackaged }));
   registerCapabilitiesIpc({
     handle: (channel, listener) => ipcMain.handle(channel, listener as Parameters<typeof ipcMain.handle>[1]),
-    overview: (accountDir) => readCapabilitiesOverview({ fs: nodeCapabilityFs(), managedDir }, accountDir),
+    overview: (accountDir) => readCapabilitiesOverview({ fs: nodeSkillDiskFs(), managedDir, projectDir: getCommandCatalogStore().loadCwd(accountDir) }, accountDir),
     claudeAccountDirs: () => listAllAccounts().filter((account) => account.providerId === 'claude').map((account) => account.configDir),
     pluginCatalog: (accountDir) => readPluginCatalog({ fs: nodeCapabilityFs(), managedDir }, accountDir),
     // D-4 de la 094: el CLI de la cuenta con el entorno saneado (buildNativeEnv); ninguna clave llega al hijo.
@@ -4398,15 +4402,49 @@ function registerCapabilitiesIpcFromMain(): void {
       await runNativeCommand({ engine: 'claude', binary: resolveClaudeBinary(), configDir: accountDir, runner: execFileRunner, baseEnv: process.env }, command);
     },
     skillFile: (params) => readSkillFile({ fs: nodeCapabilityFs(), projectDir: getCommandCatalogStore().loadCwd(params.accountDir) }, params),
-    // Tras quitarla se saca también del catálogo cacheado: solo se reescribe cuando una sesión lo reporta.
+    // Tras quitarla se saca también del catálogo cacheado (solo se reescribe cuando una sesión lo reporta) y se avisa.
     uninstallSkill: async (params) => {
       const libraryRemove = (target: LibraryTarget, discard: boolean) => (discard ? getLibraryService().removeDiscardingChanges(target) : getLibraryService().apply('remove', target));
       const deps = { fs: nodeSkillRemoveFs(), projectDir: getCommandCatalogStore().loadCwd(params.accountDir), libraryTarget: libraryTargetOfSkill, libraryRemove };
       const result = await uninstallSkill(deps, params);
-      if (result.status === 'uninstalled') getCommandCatalogStore().removeCommand(params.accountDir, params.name);
+      if (result.status !== 'uninstalled') return result;
+      getCommandCatalogStore().removeCommand(params.accountDir, params.name);
+      announceSkillChange({ configDir: params.accountDir, skill: params.name, change: 'removed' });
       return result;
     },
   });
+}
+
+// Una skill añadida o quitada desde Mage: las ventanas releen la caché del catálogo «/» de esa cuenta y su lista de Skills.
+function announceSkillChange(change: CommandCatalogChange): void {
+  windowManager.broadcast(COMMAND_CATALOG_CHANGED_CHANNEL, change);
+}
+
+// La acción de la biblioteca ya está hecha: un fallo al poner al día la caché se registra, no se le devuelve como error al usuario.
+function refreshCachedLibrarySkillLogged(target: LibraryTarget): void {
+  try {
+    refreshCachedLibrarySkill(target);
+  } catch (err) {
+    mainLog('warn', `No se pudo poner al día el catálogo de comandos tras ${target.packageId}: ${err instanceof Error ? err.message : String(err)}`);
+  }
+}
+
+// Tras una acción de la biblioteca sobre una skill de Claude: el CLI no relee sus skills a mitad de sesión
+// (spike/claude-skills-reload-spike.mjs), así que la caché del catálogo «/» de esa cuenta la añade si su carpeta tiene
+// SKILL.md o la quita si no, sin tocar el resto. Así la ve el «/» de una pestaña sin sesión sin reiniciar Mage.
+function refreshCachedLibrarySkill(target: LibraryTarget): void {
+  if (target.engine !== 'claude') return;
+  const kind = getLibraryService().view().entries.find((entry) => entry.id === target.packageId)?.kind;
+  if (kind !== 'skill') return;
+  const store = getCommandCatalogStore();
+  const skill = userSkillInFolder(nodeCapabilityFs(), target.accountDir, target.packageId);
+  if (skill === null) {
+    const removed = store.removeSkill(target.accountDir, target.packageId);
+    announceSkillChange({ configDir: target.accountDir, skill: removed[0] ?? target.packageId, change: 'removed' });
+    return;
+  }
+  store.addSkill(target.accountDir, userSkillCommand(skill));
+  announceSkillChange({ configDir: target.accountDir, skill: skill.name, change: 'added' });
 }
 
 // Navegador de Mage (F11b.3): su IPC va aparte para no engordar el registro de arriba.

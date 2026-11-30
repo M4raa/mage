@@ -10,10 +10,11 @@ import { CatalogList } from './CatalogList';
 import { RecordList, type RecordListSpec } from './RecordList';
 import { BUTTON_CLASS, InlineConfirm, SettingsPage } from './SettingsKit';
 import { SkillDetail } from './SkillDetail';
-import { canUninstall, classifySkills, SKILL_GROUP_ORDER, sortByName, type SkillEntry, type SkillOriginKind } from './skillsModel';
+import { canUninstall, SKILL_GROUP_ORDER, sortByName, type SkillEntry, type SkillOriginKind } from './skillsModel';
+import { useWorkbenchStore } from '../../workbenchStore';
 
-// Skills de Ajustes: las skills de UNA cuenta de Claude con su ORIGEN, agrupadas por él. Sale de la caché del catálogo de
-// comandos, que llena cada sesión al arrancar, y de los plugins instalados. Las propias y las del proyecto se desinstalan;
+// Skills de Ajustes: las skills de UNA cuenta de Claude con su ORIGEN, agrupadas por él. Las lee main del DISCO (el resumen
+// de capacidades), así que una skill añadida sale sin reiniciar nada. Las propias y las del proyecto se desinstalan;
 // las de la organización y las de los plugins se ven con su candado: se gestionan en su origen.
 
 const SKILL_LIBRARY_KINDS: readonly LibraryKind[] = ['skill', 'agent', 'hook'];
@@ -29,15 +30,18 @@ type SkillsState = { readonly entries: readonly SkillEntry[] | null; readonly er
 type LoadedSkills = SkillsState & { readonly dir: string | null };
 const LOADING: SkillsState = { entries: null, error: null };
 
+// Se vuelve a leer al cambiar de cuenta, al pedirlo (`reload`) y cuando main avisa de que se añadió o quitó una skill en ella.
 function useSkillEntries(accountDir: string | null): SkillsState & { readonly reload: () => void } {
   const [loaded, setLoaded] = useState<LoadedSkills>({ dir: null, ...LOADING });
   const [nonce, setNonce] = useState(0);
+  const skillChanges = useWorkbenchStore((s) => (accountDir === null ? undefined : s.skillChangesByAccount[accountDir]));
   useEffect(() => {
     if (accountDir === null) return undefined;
     let cancelled = false;
-    Promise.all([window.mage.loadCommandCatalog(accountDir), window.mage.capabilitiesOverview(accountDir)])
-      .then(([commands, overview]) => {
-        if (!cancelled) setLoaded({ dir: accountDir, entries: classifySkills(commands, overview.plugins), error: null });
+    window.mage
+      .capabilitiesOverview(accountDir)
+      .then((overview) => {
+        if (!cancelled) setLoaded({ dir: accountDir, entries: overview.skills, error: null });
       })
       .catch((err: unknown) => {
         if (!cancelled) setLoaded({ dir: accountDir, entries: null, error: describeError(err) });
@@ -45,7 +49,7 @@ function useSkillEntries(accountDir: string | null): SkillsState & { readonly re
     return () => {
       cancelled = true;
     };
-  }, [accountDir, nonce]);
+  }, [accountDir, nonce, skillChanges]);
   const reload = useCallback(() => setNonce((value) => value + 1), []);
   return { ...(loaded.dir === accountDir ? loaded : LOADING), reload };
 }
@@ -203,7 +207,15 @@ export function SkillsPage(): React.JSX.Element {
     <SettingsPage wide>
       <div data-capabilities-page="skills" className="flex flex-col gap-[10px]">
         {catalog ? (
-          <CatalogList kinds={SKILL_LIBRARY_KINDS} preferredAccountDir={accountDir} backLabel={t('settings.skills.backToMine')} onBack={() => setCatalog(false)} />
+          <CatalogList
+            kinds={SKILL_LIBRARY_KINDS}
+            preferredAccountDir={accountDir}
+            backLabel={t('settings.skills.backToMine')}
+            onBack={() => {
+              setCatalog(false);
+              state.reload();
+            }}
+          />
         ) : (
           <RecordList spec={spec} />
         )}

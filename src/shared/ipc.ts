@@ -943,6 +943,9 @@ export const WINDOW_TAB_RECEIVED_CHANNEL = 'windows:tabReceived';
 // main -> TODAS las ventanas: el catalogo de modelos de un config dir cambio (P-026 2.4). Llega del
 // sondeo de arranque, que termina cuando la ventana ya esta pintada.
 export const MODEL_CATALOG_CHANGED_CHANNEL = 'modelCatalog:changed';
+// main -> TODAS las ventanas: se añadió o se quitó una skill desde Mage en un config dir (`CommandCatalogChange`). Releen la
+// caché del catálogo «/» de esa cuenta y Ajustes › Skills su lista.
+export const COMMAND_CATALOG_CHANGED_CHANNEL = 'commandCatalog:changed';
 // Main -> todas las ventanas: lectura nueva de un PR vigilado (`GhPrUpdate`).
 export const GH_PR_UPDATE_CHANNEL = 'gh:prUpdate';
 
@@ -969,6 +972,13 @@ export const UPDATE_PROMPT_CHANNEL = 'update:prompt';
 export interface ModelCatalogChange {
   readonly configDir: string;
   readonly models: readonly ProviderModel[];
+}
+
+// `skill` es el nombre con el que sale en el catálogo «/».
+export interface CommandCatalogChange {
+  readonly configDir: string;
+  readonly skill: string;
+  readonly change: 'added' | 'removed';
 }
 
 // Una ventana abierta, tal como la ve el renderer que pregunta. `isCurrent` es la ventana desde la
@@ -1403,6 +1413,8 @@ export interface MageApi {
   onSettingsChanged(listener: (settings: AppSettings) => void): () => void;
   // El catalogo de modelos de una cuenta cambio (sondeo de arranque o sesion). Devuelve desuscribir.
   onModelCatalogChanged(listener: (change: ModelCatalogChange) => void): () => void;
+  // Una skill añadida o quitada desde Mage (`COMMAND_CATALOG_CHANGED_CHANNEL`). Devuelve funcion para desuscribir.
+  onCommandCatalogChanged(listener: (change: CommandCatalogChange) => void): () => void;
   // Llega una pestaña movida desde otra ventana. Devuelve funcion para desuscribir.
   onTabReceived(listener: (tab: PersistedTab) => void): () => void;
 

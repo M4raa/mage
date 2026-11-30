@@ -1957,6 +1957,9 @@ export interface MessageValues {
   readonly "prompt.slash.fromPlugin": never;
   readonly "prompt.slash.fromSession": never;
   readonly "prompt.slash.listLabel": never;
+  readonly "prompt.slash.loadsOnRestart": never;
+  readonly "prompt.slash.restartAction": never;
+  readonly "prompt.slash.restartText": never;
   readonly "prompt.stop.ariaLabel": never;
   readonly "prompt.stop.button": never;
   readonly "prompt.stop.tip": never;
