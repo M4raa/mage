@@ -13101,6 +13101,19 @@ const CHECKS = [
     },
   },
   {
+    // Los errores de entrada de `session.create` salen en el idioma que el cliente pidió con `client.setLanguage`: dos
+    // clientes de prueba (uno en `en`, otro en `es`), emparejados con un clic, piden crear con una cuenta que no existe
+    // y con una carpeta relativa. Ninguna petición es válida, así que no se crea ninguna sesión. Los textos se comparan
+    // con los catálogos. Los dos sockets se cierran al acabar.
+    name: 'Host: con el cliente en inglés, los errores de crear sesión salen en inglés',
+    state: { tabs: 1 },
+    async run(page, { userDataDir }) {
+      const medido = {};
+      for (const language of HOST_ERROR_LANGUAGES) medido[language] = await measureHostCreateErrors(page, userDataDir, language);
+      return { ok: HOST_ERROR_LANGUAGES.every((language) => medido[language].coincide), detail: JSON.stringify(medido) };
+    },
+  },
+  {
     // F2.4: con la pestaña CERRADA, main sigue decidiendo los permisos. Turno del runtime propio contra el servidor
     // falso (escenario `regla-en-main`, modo Manual), sin CLI ni cuota: el agente pide un `mkdir` que SÍ pregunta. Ya no se crean reglas por conversación desde la interfaz (0.1.4), pero main sigue respetando las guardadas: se siembra
     // una en el índice (como la dejó una versión anterior), la petición de ahora se contesta «esta vez», se cierra la pestaña
@@ -18352,6 +18365,28 @@ async function pairByClick(page, rpc, clientName) {
   const paired = await pairing;
   await page.locator('[data-host-pair-dialog]').waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
   return paired;
+}
+
+const HOST_ERROR_LANGUAGES = ['en', 'es'];
+const HOST_NO_SUCH_ACCOUNT = 'vg-no-existe';
+const HOST_RELATIVE_CWD = 'relativa';
+
+// `session.create` con una cuenta inexistente y con una carpeta relativa, desde un cliente emparejado que pidió `language`.
+// Devuelve el mensaje de cada error y si es el del catálogo de ese idioma. Cierra su socket al acabar.
+async function measureHostCreateErrors(page, userDataDir, language) {
+  const clientName = `verify-lang-${language}`;
+  const link = await connectVerified({ userDataDir, clientVersion: clientName, deps: hostLinkDeps(), language });
+  try {
+    await pairByClick(page, link.rpc, clientName);
+    const create = (accountId, cwd) => rpcOutcome(link.rpc.call('session.create', { commandId: randomUUID(), provider: 'claude', accountId, cwd, model: 'x', trust: { acknowledged: true } }));
+    const unknownAccount = await create(HOST_NO_SUCH_ACCOUNT, os.tmpdir());
+    const relativeCwd = await create(HOST_NO_SUCH_ACCOUNT, HOST_RELATIVE_CWD);
+    const expectedAccount = uiIn(language, 'errors.host.unknownAccount', { provider: 'claude', accountId: HOST_NO_SUCH_ACCOUNT });
+    const expectedCwd = uiIn(language, 'errors.host.cwdNotAbsolute', { cwd: HOST_RELATIVE_CWD });
+    return { unknownAccount: unknownAccount.message, relativeCwd: relativeCwd.message, coincide: unknownAccount.message === expectedAccount && relativeCwd.message === expectedCwd };
+  } finally {
+    link.socket.destroy();
+  }
 }
 
 const HOST_NOT_PAIRED = -32013;

@@ -1,6 +1,7 @@
 import { resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import type { AccountCreateParams, AccountInfo } from '@shared/accounts';
+import { UserFacingError, type LocalizedText } from '@shared/i18n/localizedText';
 import type { ChatProject } from '@shared/settings';
 import { createHostControl, MAX_CREATE_RECEIPTS, resolveHostLaunchParams, type HostControlDeps } from './hostControl';
 import { BypassPermissionsBlockedError, PermissionAnswersDisabledError, TrustRequiredError, UnknownAccountError } from './hostErrors';
@@ -32,6 +33,17 @@ function harness(overrides: Partial<HostControlDeps> = {}) {
 
 function request(overrides: Partial<HostCreateRequest> = {}): HostCreateRequest {
   return { commandId: COMMAND_ID, provider: 'claude', accountId: '/h/.claude', cwd: CWD, trust: { acknowledged: false }, ...overrides };
+}
+
+// El texto localizado del error que lanza `attempt` (falla si lo que se lanzó no es un UserFacingError).
+function userFacingOf(attempt: () => unknown): LocalizedText {
+  try {
+    attempt();
+  } catch (err) {
+    if (err instanceof UserFacingError) return err.localized;
+    throw err;
+  }
+  throw new Error('Se esperaba que lanzara un UserFacingError y no lanzó nada');
 }
 
 describe('HostControl.guardPermissionAnswer', () => {
@@ -117,6 +129,33 @@ describe('HostControl.createSession', () => {
 
     expect(() => h.control.createSession(request({ provider: 'codex', accountId: '/h/.codex', model: 'gpt', permissionMode: 'plan' }))).toThrow('codex');
     expect(h.deps.launch).not.toHaveBeenCalled();
+  });
+
+  it('createSession_cwdRelativa_errorLocalizadoConLaCarpeta', () => {
+    const h = harness();
+
+    const attempt = () => h.control.createSession(request({ cwd: 'relativa' }));
+
+    expect(attempt).toThrow(UserFacingError);
+    expect(userFacingOf(attempt)).toEqual({ key: 'errors.host.cwdNotAbsolute', values: { cwd: 'relativa' } });
+  });
+
+  it('createSession_sinModeloPorDefecto_errorLocalizado', () => {
+    const h = harness();
+
+    const attempt = () => h.control.createSession(request({ provider: 'codex', accountId: '/h/.codex' }));
+
+    expect(attempt).toThrow(UserFacingError);
+    expect(userFacingOf(attempt)).toEqual({ key: 'errors.host.noDefaultModel', values: { provider: 'codex' } });
+  });
+
+  it('createSession_modoDePermisoEnCodex_errorLocalizado', () => {
+    const h = harness();
+
+    const attempt = () => h.control.createSession(request({ provider: 'codex', accountId: '/h/.codex', model: 'gpt', permissionMode: 'plan' }));
+
+    expect(attempt).toThrow(UserFacingError);
+    expect(userFacingOf(attempt)).toEqual({ key: 'errors.host.permissionModeClaudeOnly', values: { provider: 'codex' } });
   });
 
   it('createSession_bypassPermissions_rechazaSinLanzarNiGuardarRecibo', () => {

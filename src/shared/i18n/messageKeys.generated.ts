@@ -1136,12 +1136,15 @@ export interface MessageValues {
   readonly "errors.git.worktreeBranchGone": { readonly "branch": string | number; readonly "repoRoot": string | number };
   readonly "errors.git.worktreeCreateRejected": { readonly "detail": string | number };
   readonly "errors.host.bypassPermissionsBlocked": never;
+  readonly "errors.host.cwdNotAbsolute": { readonly "cwd": string | number };
   readonly "errors.host.directoryNotPrivate": { readonly "directory": string | number; readonly "mode": string | number; readonly "owner": string | number; readonly "user": string | number };
+  readonly "errors.host.noDefaultModel": { readonly "provider": string | number };
   readonly "errors.host.notPaired": never;
   readonly "errors.host.pairNoWindow": never;
   readonly "errors.host.pairRejected": never;
   readonly "errors.host.pairTimeout": never;
   readonly "errors.host.permissionAnswersDisabled": never;
+  readonly "errors.host.permissionModeClaudeOnly": { readonly "provider": string | number };
   readonly "errors.host.socketPathTooLong": { readonly "address": string | number; readonly "bytes": string | number; readonly "max": string | number };
   readonly "errors.host.startFailedCleanup": { readonly "detail": string | number; readonly "reason": string | number };
   readonly "errors.host.trustRequired": { readonly "cwd": string | number };

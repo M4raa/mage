@@ -646,6 +646,19 @@ describe('HostConnection — métodos 1.2', () => {
     expect(create!.error.data).toEqual({ localized: { key: 'errors.host.trustRequired', values: { cwd: '/x' } } });
   });
 
+  it('clientSetLanguage_en_cwdRelativa_mensajeEnIngles', () => {
+    const relative = new UserFacingError(localized('errors.host.cwdNotAbsolute', { cwd: 'relativa' }));
+    const h = harness({ control: { createSession: vi.fn(() => { throw relative; }) } });
+    h.hello();
+
+    h.send({ jsonrpc: '2.0', id: 2, method: 'client.setLanguage', params: { language: 'en' } });
+    h.send({ jsonrpc: '2.0', id: 3, method: 'session.create', params: CREATE });
+
+    const create = h.lines()[2]!;
+    expect(create.error.message).toContain('The folder must be an absolute path: relativa');
+    expect(create.error.data).toEqual({ localized: { key: 'errors.host.cwdNotAbsolute', values: { cwd: 'relativa' } } });
+  });
+
   it('sessionCreate_trustRequiredSinIdioma_castellanoSinMarcaYConLocalized', () => {
     const h = harness({ control: { createSession: vi.fn(() => { throw new TrustRequiredError('/x'); }) } });
     h.hello();
