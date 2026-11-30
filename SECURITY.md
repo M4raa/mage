@@ -29,6 +29,11 @@ las carpetas que autorices. Además toca cosas sensibles por diseño:
   agente (Claude Code también la deja en su shell). Esa lista se une con el `exclude` que tengas en el
   `config.toml` de la cuenta; si Mage no lo entiende, avisa en el log y aplica solo la suya. Un servidor cuyas
   variables tengan `*`, `?`, `[` o `]` en el nombre no se pasa a Codex, que las leería como comodines.
+- Un **registro de sesiones** en `<datos de Mage>/logs/auth.log`: cuándo se lanza, completa o falla un inicio de
+  sesión, cada renovación del token de una cuenta y cada cambio de estado de su login (vigente, caducada, sin sesión),
+  con la carpeta de la cuenta y la hora. No guarda tokens, códigos, URLs de inicio de sesión ni emails; tu carpeta de
+  usuario aparece como `~` y lo que tenga forma de credencial se escribe `[REDACTED]`. Al llegar a 1 MiB pasa a
+  `auth.log.1` (pisando el anterior) y empieza otro, así que nunca ocupa más de 2 MiB.
 - Un **proxy local** en `127.0.0.1` para los proveedores compatibles con la API de OpenAI.
 - Un **host local** para otros clientes de la misma máquina (terminal, widget, MCP): un *named pipe* en Windows o
   un socket Unix en Linux y macOS (directorio `0700`, socket `0600`), nunca un puerto de red. Hay dos credenciales:
