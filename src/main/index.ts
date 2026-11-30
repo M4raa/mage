@@ -470,9 +470,11 @@ let debugWindow: DebugWindowController | null = null;
 // para medir por qué «se perdió» un login hace falta lo que pasó antes. Perezoso: `userData` se fija al arrancar.
 let authLogSingleton: AuthLog | null = null;
 let authLogWarned = false;
+// El fichero se crea solo para su dueño (en Windows el modo no se aplica): aunque no lleve secretos, cita carpetas y horas.
+const AUTH_LOG_FILE_MODE = 0o600;
 function getAuthLog(): AuthLog {
   authLogSingleton ??= new AuthLog({
-    appendFile: (path, text) => appendFileSync(path, text, 'utf-8'),
+    appendFile: (path, text) => appendFileSync(path, text, { encoding: 'utf-8', mode: AUTH_LOG_FILE_MODE }),
     fileSize: (path) => statSync(path, { throwIfNoEntry: false })?.size ?? null,
     rename: (from, to) => renameSync(from, to),
     mkdir: (dir) => mkdirSync(dir, { recursive: true }),
@@ -3477,7 +3479,8 @@ async function refreshClaudeLogin(configDir: unknown): Promise<void> {
   const account = accountService.listAccounts().find((candidate) => candidate.configDir === configDir);
   if (account === undefined) throw new Error(`Cuenta desconocida para refrescar la sesión: ${JSON.stringify(configDir)}`);
   const models = await refreshAccountLogin({
-    readLoginStatus: (dir) => accountService.readLoginStatus(dir).status,
+    readLoginState: (dir) => accountService.readLoginStatus(dir),
+    now: () => Date.now(),
     probeModels: (dir) => probeModelCatalog(MODEL_PROBE_DEPS, dir),
     log: authLogFn,
   }, account.configDir);

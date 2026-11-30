@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import type { LoginStatus } from '@shared/accounts';
 import { ACCOUNT_ALIAS_MAX } from '@shared/settings';
 import { useWorkbenchStore } from '../workbenchStore';
 import { useLocalPopover } from '../localPopovers';
@@ -10,6 +11,7 @@ import { ColorSwatches } from './TabContextMenu';
 import { DeleteAccountDialog } from './AccountMenu';
 import { CliLoginPanel, useCliLogin } from './CliLoginPanel';
 import { loginLabel } from './accountBadge';
+import { retryLoginResultKey } from '../retryLoginResult';
 import { apiBilledLabel } from '../accountView';
 import { useT } from '../../i18n/uiLanguage';
 
@@ -103,6 +105,7 @@ export function SessionButtons({ account }: { readonly account: Account }): Reac
   const loggedOut = claudeSubscription && account.loginStatus === 'logged_out';
   // «Volver a comprobar» también con la sesión caducada: otra instalación puede haberla renovado ya en el disco.
   const canRecheck = loggedOut || (claudeSubscription && account.loginStatus === 'expired');
+  const resultKey = canRecheck ? retryLoginResultKey(account.loginStatus, retry.checkedStatus) : null;
   return (
     <div className="flex flex-col items-end gap-[6px]">
       <div className="flex gap-[6px]">
@@ -110,27 +113,28 @@ export function SessionButtons({ account }: { readonly account: Account }): Reac
         {canRecheck && <button type="button" className={BUTTON} onClick={retry.run} disabled={retry.busy} data-retry-login={account.id}>{t('accountsUsage.retryLogin')}</button>}
         {claudeSubscription && account.loginStatus === 'expired' && <button type="button" className={BUTTON} onClick={runRefresh} disabled={refreshing} data-refresh-login={account.id} data-tip={t('accountsUsage.refreshLoginTip')}>{refreshing ? t('accountsUsage.refreshLoginBusy') : t('accountsUsage.refreshLogin')}</button>}
       </div>
-      {loggedOut && retry.done && <span data-retry-login-result={account.id} className="max-w-[260px] text-right text-[10.5px] text-mg-muted">{t('accountsUsage.retryLoginNoSession')}</span>}
+      {resultKey !== null && <span data-retry-login-result={account.id} className="max-w-[260px] text-right text-[10.5px] text-mg-muted">{t(resultKey)}</span>}
       <CliLoginPanel login={login} />
     </div>
   );
 }
 
-// «Volver a comprobar»: relee del disco el login de la cuenta (no renueva nada). `done` queda a true tras la primera relectura,
-// así la línea de «sin sesión» solo sale si la cuenta SIGUE sin sesión después de reintentar.
-function useRetryLogin(accountId: string): { readonly run: () => void; readonly busy: boolean; readonly done: boolean } {
+// «Volver a comprobar»: relee del disco el login de la cuenta (no renueva nada). `checkedStatus` es el estado que dejó la
+// relectura: la línea de «sin sesión» o de «sigue caducada» solo sale si la cuenta SIGUE así después de reintentar.
+function useRetryLogin(accountId: string): { readonly run: () => void; readonly busy: boolean; readonly checkedStatus: LoginStatus | null } {
   const t = useT();
   const reloadLogin = useWorkbenchStore((s) => s.reloadLogin);
   const [busy, setBusy] = useState(false);
-  const [done, setDone] = useState(false);
+  const [checkedStatus, setCheckedStatus] = useState<LoginStatus | null>(null);
   const run = (): void => {
     setBusy(true);
+    setCheckedStatus(null);
     reloadLogin(accountId)
-      .then(() => setDone(true))
+      .then(() => setCheckedStatus(useWorkbenchStore.getState().accounts.find((a) => a.id === accountId)?.loginStatus ?? null))
       .catch((err: unknown) => reportActionError(t('accountsUsage.retryLoginFailed'), err, 'accounts'))
       .finally(() => setBusy(false));
   };
-  return { run, busy, done };
+  return { run, busy, checkedStatus };
 }
 
 type Popover = 'none' | 'menu' | 'rename' | 'color';

@@ -1,4 +1,5 @@
 import type { LogLevel } from '@shared/debug';
+import { describeErrorForAuthLog } from '../debug/authLog';
 import { buildRefreshBody, toRefreshedOauth, tokenResponseSchema, TOKEN_URL, type ClaudeAiOauth } from './oauthFlow';
 
 // Renovacion del accessToken de una cuenta (refresh grant de OAuth), para que el panel de Uso siga
@@ -63,7 +64,7 @@ export class TokenRefreshService {
     } catch (err) {
       // El token nuevo es valido pero no se pudo persistir: no se devuelve, porque usarlo dejaria el
       // fichero con el viejo y el siguiente arranque volveria a fallar sin explicacion.
-      this.deps.log('error', `Sesion renovada pero no se pudo escribir en ${configDir}: ${errorText(err)}`);
+      this.deps.log('error', `Sesion renovada pero no se pudo escribir en ${configDir}: ${describeErrorForAuthLog(err)}`);
       return null;
     }
     this.deps.log('info', `Sesion renovada para ${configDir}`);
@@ -91,12 +92,9 @@ export class TokenRefreshService {
       }
       return parsed.data;
     } catch (err) {
-      this.deps.log('warn', `Fallo de red al renovar la sesion de ${configDir}: ${errorText(err)}`);
+      this.deps.log('warn', `Fallo de red al renovar la sesion de ${configDir}: ${describeErrorForAuthLog(err)}`);
       return null;
     }
   }
 }
 
-function errorText(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
-}

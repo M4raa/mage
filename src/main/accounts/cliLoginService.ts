@@ -1,6 +1,7 @@
 import type { EmbeddedLoginResult } from '@shared/accounts';
 import type { LogLevel } from '@shared/debug';
-import { localized, renderForLog, UserFacingError } from '@shared/i18n/localizedText';
+import { localized, UserFacingError } from '@shared/i18n/localizedText';
+import { describeErrorForAuthLog } from '../debug/authLog';
 
 // Login de cuenta POR EL CLI (Fase 9.2). Mage spawnea `claude auth login`, le saca la URL de su
 // stdout, la abre en ventana privada, relaya el *code* que pegue el usuario por stdin y verifica con
@@ -90,8 +91,7 @@ export class CliLoginService {
     if (!this.deps.validateConfigDir(configDir)) throw new Error(`Cuenta no valida para login: ${configDir}`);
     if (this.pending !== null) throw new UserFacingError(localized('errors.accounts.loginInProgress', { configDir: this.pending.configDir }));
 
-    const child = this.deps.spawnLogin(configDir, email);
-    this.deps.log('info', `Inicio de sesión lanzado para ${configDir}`);
+    const child = this.spawnLogged(configDir, email);
     const pending: Pending = { configDir, process: child, exited: false, exitCode: null, tail: '', wake: null };
     this.pending = pending;
     child.onOutput((chunk) => {
@@ -113,9 +113,21 @@ export class CliLoginService {
       }
       return { authorizeUrl, browser };
     } catch (err) {
-      // El plazo de la URL o la salida del CLI antes de imprimirla: sus mensajes no llevan la URL ni el code.
-      this.deps.log('warn', `Inicio de sesión de ${configDir} interrumpido antes de abrir el navegador: ${errorText(err)}`);
+      // El error del navegador (`openPrivate`) puede citar la URL de authorize, que lleva el email: solo se escribe el
+      // texto de los errores de Mage (el plazo, la salida del CLI sin URL) y, de los demás, su nombre y su código.
+      this.deps.log('warn', `Inicio de sesión de ${configDir} interrumpido antes de abrir el navegador: ${describeErrorForAuthLog(err)}`);
       this.cancel();
+      throw err;
+    }
+  }
+
+  // La línea de inicio va ANTES del spawn: si el CLI ni se puede lanzar, el log dice que se intentó y por qué falló.
+  private spawnLogged(configDir: string, email: string | null): CliLoginProcess {
+    this.deps.log('info', `Inicio de sesión: lanzando el CLI para ${configDir}`);
+    try {
+      return this.deps.spawnLogin(configDir, email);
+    } catch (err) {
+      this.deps.log('warn', `Inicio de sesión de ${configDir} no se pudo lanzar: ${describeErrorForAuthLog(err)}`);
       throw err;
     }
   }
@@ -298,12 +310,6 @@ function waitForAuthorizeUrl(child: CliLoginProcess, timeoutMs: number): Promise
     // Si el proceso muere antes de imprimir la URL, no hay nada que esperar.
     child.onExit((code) => finish(() => reject(new UserFacingError(localized('errors.accounts.loginExitedNoUrl', { code: String(code) })))));
   });
-}
-
-// Texto de un error para el log: el de un `UserFacingError` sin su JSON de traducción.
-function errorText(err: unknown): string {
-  if (err instanceof UserFacingError) return renderForLog(err.localized);
-  return err instanceof Error ? err.message : String(err);
 }
 
 function failure(reason: string): EmbeddedLoginResult {

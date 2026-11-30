@@ -2880,8 +2880,9 @@ const CHECKS = [
     // «Volver a comprobar» relee del disco el login de una cuenta de Claude sin sesión o caducada (no renueva nada). Se
     // escribe en el HOME de prueba el fichero que deja el CLI al fallar un refresh (bloque vacío) y luego uno válido con
     // tokens falsos, como si otra instalación lo hubiera renovado; después, uno caducado y de nuevo uno vigente. No pulsa
-    // «Iniciar sesión» ni «Refrescar sesión» ni spawnea ningún CLI. Restaura el fichero. Al final mira el auth.log del
-    // perfil aislado: recoge los cambios de estado y no lleva el token sembrado.
+    // «Iniciar sesión» ni «Refrescar sesión» ni spawnea ningún CLI. Con la cuenta caducada, «Volver a comprobar» sin nada
+    // nuevo en el disco dice que sigue caducada. Restaura el fichero. Al final mira el auth.log del perfil aislado: recoge
+    // los cambios de estado y no lleva el token sembrado.
     name: 'Cuentas: una cuenta sin sesión o caducada ofrece Volver a comprobar y recoge una sesión escrita después',
     async run(page, { userDataDir }) {
       if (HARNESS_HOME === os.homedir()) return { ok: false, notRunnable: true, detail: 'HOME real: no se escribe en él' };
@@ -2929,6 +2930,7 @@ const CHECKS = [
       const ok = medido.antes === 'logged_out' && medido.iniciar === 1 && medido.reintentar === 1 && medido.aviso === true
         && medido.despues === 'logged_in' && medido.botonesDespues === 0
         && medido.caducada === 'expired' && medido.comprobarCaducada === 1 && medido.refrescarCaducada === 1
+        && medido.lineaAntesDePulsar === 0 && medido.lineaSigueCaducada === true && medido.loginTrasPulsarCaducada === 'expired'
         && medido.trasComprobar === 'logged_in' && medido.refrescarDespues === 0
         && medido.authLog.existe && medido.authLog.lineasLogin > 0 && !medido.authLog.conToken && !medido.authLog.conAccessToken
         && !medido.authLog.conRefrescar;
@@ -15929,6 +15931,14 @@ async function recheckExpiredLogin({ page, ficha, cuenta, escribir, loginDe, tok
   await page.evaluate(() => window.__mageDev.store.getState().refreshAccounts());
   await comprobar.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
   const medido = { caducada: await loginDe(), comprobarCaducada: await comprobar.count(), refrescarCaducada: await refrescar.count() };
+  // Sin pulsar nada no hay línea (la comprobación anterior se hizo con otra sesión); tras pulsar con el disco aún
+  // caducado, dice que sigue caducada.
+  const linea = ficha.locator(`[data-retry-login-result="${cssAttr(cuenta)}"]`);
+  medido.lineaAntesDePulsar = await linea.count();
+  await comprobar.click();
+  await linea.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+  medido.lineaSigueCaducada = (await linea.textContent())?.trim() === ui('accountsUsage.retryLoginStillExpired');
+  medido.loginTrasPulsarCaducada = await loginDe();
   escribir({ accessToken: tokenSembrado, refreshToken: tokenSembrado, expiresAt: Date.now() + hora });
   await comprobar.click();
   await comprobar.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
