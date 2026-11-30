@@ -81,7 +81,7 @@ function PlanPriceField({ account }: { readonly account: Account }): React.JSX.E
   );
 }
 
-// Iniciar, reintentar o refrescar la sesión. También lo usa el detalle de Ajustes › Cuentas, que lo pinta dentro de un
+// Iniciar, volver a comprobar o refrescar la sesión. También lo usa el detalle de Ajustes › Cuentas, que lo pinta dentro de un
 // formulario: por eso sus botones son `type="button"` y no envían Guardar.
 export function SessionButtons({ account }: { readonly account: Account }): React.JSX.Element {
   const t = useT();
@@ -101,11 +101,13 @@ export function SessionButtons({ account }: { readonly account: Account }): Reac
   };
   const retry = useRetryLogin(account.id);
   const loggedOut = claudeSubscription && account.loginStatus === 'logged_out';
+  // «Volver a comprobar» también con la sesión caducada: otra instalación puede haberla renovado ya en el disco.
+  const canRecheck = loggedOut || (claudeSubscription && account.loginStatus === 'expired');
   return (
     <div className="flex flex-col items-end gap-[6px]">
       <div className="flex gap-[6px]">
         {loggedOut && <button type="button" className={BUTTON} onClick={() => login.begin(account.id, account.email)} disabled={login.phase === 'starting' || login.phase === 'submitting'}>{t('accountsUsage.login')}</button>}
-        {loggedOut && <button type="button" className={BUTTON} onClick={retry.run} disabled={retry.busy} data-retry-login={account.id}>{t('accountsUsage.retryLogin')}</button>}
+        {canRecheck && <button type="button" className={BUTTON} onClick={retry.run} disabled={retry.busy} data-retry-login={account.id}>{t('accountsUsage.retryLogin')}</button>}
         {claudeSubscription && account.loginStatus === 'expired' && <button type="button" className={BUTTON} onClick={runRefresh} disabled={refreshing} data-refresh-login={account.id} data-tip={t('accountsUsage.refreshLoginTip')}>{refreshing ? t('accountsUsage.refreshLoginBusy') : t('accountsUsage.refreshLogin')}</button>}
       </div>
       {loggedOut && retry.done && <span data-retry-login-result={account.id} className="max-w-[260px] text-right text-[10.5px] text-mg-muted">{t('accountsUsage.retryLoginNoSession')}</span>}
@@ -114,7 +116,7 @@ export function SessionButtons({ account }: { readonly account: Account }): Reac
   );
 }
 
-// «Reintentar»: relee del disco el login de la cuenta (no renueva nada). `done` queda a true tras la primera relectura,
+// «Volver a comprobar»: relee del disco el login de la cuenta (no renueva nada). `done` queda a true tras la primera relectura,
 // así la línea de «sin sesión» solo sale si la cuenta SIGUE sin sesión después de reintentar.
 function useRetryLogin(accountId: string): { readonly run: () => void; readonly busy: boolean; readonly done: boolean } {
   const t = useT();
