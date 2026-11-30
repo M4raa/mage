@@ -189,7 +189,7 @@ export function SkillsPage(): React.JSX.Element {
   // Quitarla borra su carpeta (main) y la saca del catálogo cacheado; se vuelve a leer para que desaparezca de la lista.
   // Una del catálogo editada a mano no se toca: queda esperando la segunda confirmación y el pie dice por qué.
   const uninstall = async (entry: SkillEntry, discardChanges = false): Promise<void> => {
-    const result = await window.mage.capabilitiesUninstallSkill({ accountDir, name: entry.name, origin: entry.origin, discardChanges });
+    const result = await window.mage.capabilitiesUninstallSkill({ accountDir, name: entry.name, origin: entry.origin, folder: entry.folder, discardChanges });
     if (result.status === 'modifiedByUser') {
       setDiscard({ name: entry.name, items: result.items });
       throw new Error(t('settings.skills.modifiedFailure'));

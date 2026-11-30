@@ -39,13 +39,13 @@ function useSkillFile(accountDir: string, entry: SkillEntry): FileLoad {
     let alive = true;
     setLoad({ kind: 'loading' });
     window.mage
-      .capabilitiesSkillFile({ accountDir, name: entry.name, origin: entry.origin })
+      .capabilitiesSkillFile({ accountDir, name: entry.name, origin: entry.origin, folder: entry.folder })
       .then((file) => alive && setLoad({ kind: 'ready', file }))
       .catch((err: unknown) => alive && setLoad({ kind: 'error', message: describeError(err) }));
     return () => {
       alive = false;
     };
-  }, [accountDir, entry.name, entry.origin]);
+  }, [accountDir, entry.name, entry.origin, entry.folder]);
   return load;
 }
 

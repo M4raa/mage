@@ -67,7 +67,8 @@ export interface SkillView {
   readonly plugin: string | null;
   readonly marketplace: string | null;
 }
-export interface SkillFileParams { readonly accountDir: string; readonly name: string; readonly origin: SkillOrigin }
+// `folder`: la carpeta de la skill (`SkillView.folder`). Puede no coincidir con `name` (el del frontmatter); sin ella se busca por el nombre.
+export interface SkillFileParams { readonly accountDir: string; readonly name: string; readonly origin: SkillOrigin; readonly folder?: string }
 // `discardChanges`: una skill instalada desde el catálogo y editada a mano se quita igualmente, con los cambios del
 // usuario. Solo tras una segunda confirmación explícita en Ajustes › Skills.
 export interface SkillUninstallParams extends SkillFileParams { readonly discardChanges?: boolean }

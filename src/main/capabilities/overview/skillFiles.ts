@@ -30,6 +30,11 @@ export function splitSkillName(name: string): { readonly prefix: string | null; 
   return { prefix, base };
 }
 
+// La carpeta que se busca: la que manda el renderer si la manda y, si no, la base del nombre.
+export function skillFolderOf(params: SkillFileParams): string {
+  return params.folder ?? splitSkillName(params.name).base;
+}
+
 export function isUnder(root: string, path: string): boolean {
   const rel = relative(root, path);
   return rel.length > 0 && !rel.startsWith('..') && !isAbsolute(rel);
@@ -56,8 +61,9 @@ function pluginRoots(fs: OverviewFs, accountDir: string, plugin: string): readon
 
 // Rutas posibles, en orden, del SKILL.md de una skill. Vacío si su origen no da ninguna.
 export function skillFileCandidates(deps: SkillFileDeps, params: SkillFileParams): readonly string[] {
-  const { prefix, base } = splitSkillName(params.name);
-  const under = (dir: string): string => join(dir, base, SKILL_FILE);
+  const { prefix } = splitSkillName(params.name);
+  const base = skillFolderOf(params);
+  const under =(dir: string): string => join(dir, base, SKILL_FILE);
   if (params.origin === 'user') return [under(join(params.accountDir, 'skills'))];
   if (params.origin === 'project') return deps.projectDir === null ? [] : [under(join(deps.projectDir, '.claude', 'skills'))];
   if (params.origin === 'organization') return syncedCandidates(deps.fs, params.accountDir, base);
@@ -132,7 +138,7 @@ export async function uninstallSkill(deps: SkillUninstallDeps, params: SkillUnin
   const root = skillsRoot(deps, params);
   const file = skillFileCandidates(deps, params).find((candidate) => deps.fs.exists(candidate));
   if (file === undefined) throw new Error(`No se encuentra la carpeta de la skill ${JSON.stringify(params.name)} (origen ${params.origin})`);
-  const owner = params.origin === 'user' ? deps.libraryTarget(params.accountDir, splitSkillName(params.name).base) : null;
+  const owner = params.origin === 'user' ? deps.libraryTarget(params.accountDir, skillFolderOf(params)) : null;
   if (owner !== null) return removeThroughLibrary(deps, owner, params.discardChanges === true);
   removeFolder(deps.fs, dirname(file), root);
   return UNINSTALLED;
