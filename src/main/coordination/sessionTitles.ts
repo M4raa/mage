@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { MageEvent } from '@shared/events';
-import { CLAUDE_PROVIDER_ID } from '@shared/providers';
+import { CLAUDE_PROVIDER_ID, writesClaudeTranscript } from '@shared/providers';
 import type { SessionLogFn } from '../engine/agentSession';
 import type { EngineRequest } from '../engine/providerAdapter';
 import type { EngineResponse } from './sessionCoordinator';
@@ -73,10 +73,11 @@ export class SessionTitles {
     void this.generate(sessionId, candidate.description);
   }
 
-  // Renombra la conversación viva por el control del CLI. Lanza con el motivo si el CLI lo rechaza.
+  // Renombra la conversación viva por el control del motor: el CLI de Claude y el runtime propio, que escriben la
+  // misma transcripción. Lanza con el motivo si el motor lo rechaza.
   async rename(sessionId: string, title: string): Promise<void> {
     const provider = this.deps.providerOf(sessionId);
-    if (provider !== CLAUDE_PROVIDER_ID) throw new Error(`Solo se renombra por el CLI una sesión de Claude (recibido: ${provider})`);
+    if (!writesClaudeTranscript(provider)) throw new Error(`Solo se renombra por el motor una sesión que escribe la transcripción de Claude (recibido: ${provider})`);
     this.candidates.delete(sessionId);
     const nativeSessionId = this.deps.nativeIdOf(sessionId) ?? sessionId;
     const response = await this.deps.request(sessionId, { kind: 'rename_session', title, nativeSessionId }, SESSION_TITLE_TIMEOUT_MS);

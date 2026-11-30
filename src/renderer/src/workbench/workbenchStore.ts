@@ -1394,54 +1394,15 @@ async function createSessionFor(
       tabs: s.tabs.map((t) => (t.id === tabId ? launchedTab(t, configDir, launchTitle) : t)),
     }));
     if (workspaceWarning !== undefined) patchBlocks(set, tabId, blocks => [...blocks, { kind: 'system', id: nextBlockId(), text: renderLocalized(t, workspaceWarning) }]);
+    // Runtime propio: el nombre puesto antes de que hubiera sesion se manda ahora por el control (Claude lo llevó en `-n`).
+    const pendingTitle = get().tabs.find((t) => t.id === tabId)?.pendingCliTitle;
+    if (pendingTitle !== undefined && runsOnMageRuntime(tab.provider)) renameLiveSession(mage, get, set, { tabId, sessionId, title: pendingTitle });
     schedulePersist(mage, get); // ya hay sesion viva: persistir su id para poder reanudar en el futuro
     // Es el momento en que una conversacion NUEVA estrena `sessionId`: hasta ahora no habia a que
     // asociar sus preferencias (2.1).
     persistConversationPrefs(mage, get(), tabId);
     if (projectId !== undefined) get().assignChatProject(sessionId, tabId, projectId);
   return sessionId;
-}
-
-// `/rename` que mando Mage sin que el usuario lo tecleara, por sesion: solo el runtime propio, que lo resuelve en
-// local y contesta con un `local_command_output` (sin `result`). `handleEvent` se traga esa salida (el nombre ya esta
-// en la pestaña); el recuento acota lo que se traga. Claude renombra por su control (`renameSession`).
-const silentRenameOutputsBySession = new Map<string, number>();
-
-// Consume UNO del recuento de la sesión; false si no quedaba ninguno.
-function takeOne(counts: Map<string, number>, sessionId: string): boolean {
-  const pending = counts.get(sessionId) ?? 0;
-  if (pending === 0) return false;
-  if (pending === 1) counts.delete(sessionId);
-  else counts.set(sessionId, pending - 1);
-  return true;
-}
-
-function consumeSilentRenameOutput(sessionId: string): boolean {
-  return takeOne(silentRenameOutputsBySession, sessionId);
-}
-
-// Runtime propio: manda el nombre pendiente de la pestaña si su sesion esta viva y ociosa. Si el envio falla, el
-// nombre vuelve a quedar pendiente: el titulo local ya esta puesto y se reintenta al siguiente turno. En Claude el
-// pendiente espera al siguiente arranque (`-n`): nunca sale como texto.
-function flushPendingCliTitle(
-  mage: MageClient,
-  get: () => WorkbenchState,
-  set: (partial: Partial<WorkbenchState> | ((s: WorkbenchState) => Partial<WorkbenchState>)) => void,
-  tabId: string,
-): void {
-  const tab = get().tabs.find((t) => t.id === tabId);
-  const title = tab?.pendingCliTitle;
-  const sessionId = get().sessionIdByChat[tabId];
-  const status = get().statusByChat[tabId] ?? 'idle';
-  if (title === undefined || tab?.provider === CLAUDE_PROVIDER_ID || sessionId === undefined || status !== 'idle') return;
-  silentRenameOutputsBySession.set(sessionId, (silentRenameOutputsBySession.get(sessionId) ?? 0) + 1);
-  set((s) => ({ tabs: s.tabs.map((t) => (t.id === tabId ? withoutPendingCliTitle(t) : t)) }));
-  schedulePersist(mage, get);
-  mage.sendMessage({ sessionId, text: `/rename ${title}` }).catch((err: unknown) => {
-    consumeSilentRenameOutput(sessionId);
-    set((s) => ({ tabs: s.tabs.map((t) => (t.id === tabId && t.pendingCliTitle === undefined ? { ...t, pendingCliTitle: title } : t)) }));
-    console.warn(`No se pudo mandar /rename al CLI (${tabId}):`, describeError(err));
-  });
 }
 
 // Auto-titulo (M2.6): el primer PROMPT de una pestaña sin titulo elegido. Ni un comando "/" ni un
@@ -1630,13 +1591,14 @@ function setPendingCliTitle(mage: MageClient, get: () => WorkbenchState, set: Se
   schedulePersist(mage, get);
 }
 
-// Renombra la conversación viva de Claude por el control del CLI (escribe `custom-title`). Si main no puede (la sesión
-// ya no está o el CLI lo rechaza), el nombre queda para el siguiente arranque, salvo que otro posterior lo haya pisado.
-function renameLiveClaudeSession(mage: MageClient, get: () => WorkbenchState, set: SetFn, target: { readonly tabId: string; readonly sessionId: string; readonly title: string }): void {
+// Renombra la conversación viva (Claude o runtime propio) por el control del motor (escribe `custom-title`), también
+// con un turno en marcha. Si main no puede (la sesión ya no está o el motor lo rechaza), el nombre queda pendiente para
+// el siguiente arranque, salvo que otro posterior lo haya pisado.
+function renameLiveSession(mage: MageClient, get: () => WorkbenchState, set: SetFn, target: { readonly tabId: string; readonly sessionId: string; readonly title: string }): void {
   const { tabId, sessionId, title } = target;
   if (get().tabs.find((t) => t.id === tabId)?.pendingCliTitle !== undefined) set((s) => ({ tabs: s.tabs.map((t) => (t.id === tabId ? withoutPendingCliTitle(t) : t)) }));
   mage.renameSession({ sessionId, title }).catch((err: unknown) => {
-    console.warn(`No se pudo renombrar la conversación en el CLI (${tabId}):`, describeError(err));
+    console.warn(`No se pudo renombrar la conversación en el motor (${tabId}):`, describeError(err));
     if (get().tabs.find((t) => t.id === tabId)?.title === title) setPendingCliTitle(mage, get, set, tabId, title);
   });
 }
@@ -1653,8 +1615,6 @@ export function createWorkbenchStore(mage: MageClient) {
   cancelPendingPersist();
   // Mismo motivo: el intervalo del continuar automatico lee el `get` del store anterior.
   clearAutoContinueTimer();
-  // Lo mismo con los `/rename` silenciosos: los recuentos son de las sesiones del store anterior.
-  silentRenameOutputsBySession.clear();
   adoptedTabIds.clear();
   gitTrustAsked.clear();
   resetPrActionsState();
@@ -2549,9 +2509,9 @@ export function createWorkbenchStore(mage: MageClient) {
     },
 
     // El usuario renombra la conversacion en Mage: ademas del titulo local, la transcripcion —y `/resume` en el
-    // terminal— dicen lo mismo. Gana el ultimo nombre. Claude con la sesion viva: control `rename_session`, también con
-    // un turno en marcha; sin ella (o si el control falla), sale con `-n` en el siguiente arranque. El runtime propio
-    // recibe `/rename` con la sesion viva y OCIOSA; si no, sale al acabar el siguiente turno.
+    // terminal— dicen lo mismo. Gana el ultimo nombre. Claude y el runtime propio con la sesion viva: control
+    // `rename_session`, también con un turno en marcha; sin ella (o si el control falla), el nombre queda pendiente:
+    // Claude sale con `-n` en el siguiente arranque y el runtime lo manda en cuanto arranca su sesion.
     renameConversation: (tabId, title) => {
       const clean = title.trim();
       if (clean.length === 0) return;
@@ -2559,12 +2519,11 @@ export function createWorkbenchStore(mage: MageClient) {
       const tab = get().tabs.find((t) => t.id === tabId);
       if (tab === undefined || !writesClaudeTranscript(tab.provider)) return;
       const sessionId = get().sessionIdByChat[tabId];
-      if (tab.provider === CLAUDE_PROVIDER_ID && sessionId !== undefined) {
-        renameLiveClaudeSession(mage, get, set, { tabId, sessionId, title: clean });
+      if (sessionId !== undefined) {
+        renameLiveSession(mage, get, set, { tabId, sessionId, title: clean });
         return;
       }
       setPendingCliTitle(mage, get, set, tabId, clean);
-      flushPendingCliTitle(mage, get, set, tabId);
     },
 
     ...createHistoryActions({
@@ -2992,9 +2951,9 @@ export function createWorkbenchStore(mage: MageClient) {
       // #55: en solo lectura no se escribe en la conversación (la tiene otra instancia de Mage).
       const lock = get().lockByChat[tabId];
       if (lock !== undefined && !lock.owner) throw new Error(renderLocalized(t, readOnlyLockMessage(lock.profile)));
-      // `/rename <nombre>` tecleado: la pestaña cambia AL MOMENTO, también con un turno en marcha, y el CLI lo recibe por
-      // `renameConversation` (Claude: su control; el runtime propio: su `/rename` en cuanto esté ocioso). Mismo nombre
-      // final en el índice y en el CLI, sin esperar a la cola. `/rename` a secas, con adjuntos o en otro proveedor, como siempre.
+      // `/rename <nombre>` tecleado: la pestaña cambia AL MOMENTO, también con un turno en marcha, y el motor lo recibe por
+      // `renameConversation` (el control de Claude o del runtime propio). Mismo nombre final en el índice y en el
+      // motor, sin esperar a la cola. `/rename` a secas, con adjuntos o en otro proveedor, como siempre.
       const typedTitle = attachments.length === 0 ? typedRenameTitle(trimmed) : null;
       if (typedTitle !== null && writesClaudeTranscript(get().tabs.find((t) => t.id === tabId)?.provider ?? '')) {
         get().renameConversation(tabId, typedTitle);
@@ -3276,8 +3235,6 @@ export function createWorkbenchStore(mage: MageClient) {
         applyBackgroundEvent(mage, get, set, sessionId, event);
         return;
       }
-      // La salida de un `/rename` que mando Mage al runtime propio: el nombre ya está puesto en la pestaña.
-      if (event.kind === 'local_command_output' && event.command === 'rename' && consumeSilentRenameOutput(sessionId)) return;
       // UN SOLO `set` por evento (P5). Cada `set` de zustand ejecuta los selectores de TODOS los
       // componentes montados, asi que dos parches por evento eran el doble de trabajo por token. La
       // señal de actividad (que usa el indicador de "pensando" para el timer y para detectar cuelgues)
@@ -3328,8 +3285,6 @@ export function createWorkbenchStore(mage: MageClient) {
         schedulePersist(mage, get);
         persistConversationPrefs(mage, get(), tab.id);
       }
-      // Y es el momento de mandar al runtime propio un nombre que el usuario puso con el turno en marcha.
-      if (event.kind === 'result') flushPendingCliTitle(mage, get, set, tabId);
       // El título que generó el CLI tras el primer turno (Claude): la pestaña lo toma como su nombre.
       if (event.kind === 'session_title') get().renameTab(tabId, event.title);
       // La propia sesión activó o quitó «Continuar al restablecerse» por el MCP: el interruptor del menú «+» lo refleja.

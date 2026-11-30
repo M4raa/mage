@@ -261,6 +261,50 @@ describe('RuntimeSession turno', () => {
     expect(events).toContainEqual({ kind: 'local_command_output', command: 'rename', args: 'Mi conversación', text: '' });
   });
 
+  it('engineRequest_renameSession_escribeElTituloYRespondeOk', () => {
+    const titles: string[] = [];
+    const recorder = { user: () => undefined, loop: () => undefined, turnEnd: () => undefined, reset: () => undefined, rename: (t: string) => titles.push(t), compact: () => undefined };
+    const { session, events } = setup([], { recorder });
+    session.start();
+
+    session.engineRequest('req-1', { kind: 'rename_session', title: 'Mi conversación', nativeSessionId: 's1' });
+
+    expect(titles).toEqual(['Mi conversación']);
+    expect(events).toContainEqual({ kind: 'engine_response', requestId: 'req-1', ok: true, result: null, error: null });
+    expect(events.filter((e) => e.kind === 'local_command_output')).toEqual([]);
+  });
+
+  it('engineRequest_renameDuranteUnTurno_escribeElTitulo', async () => {
+    const titles: string[] = [];
+    const recorder = { user: () => undefined, loop: () => undefined, turnEnd: () => undefined, reset: () => undefined, rename: (t: string) => titles.push(t), compact: () => undefined };
+    let release: () => void = () => undefined;
+    const slow = (): AsyncIterable<StreamPart> => (async function* () {
+      await new Promise<void>((resolve) => { release = resolve; });
+      yield* textReply('hecho');
+    })();
+    const { session, events } = setup([slow], { recorder });
+    session.start();
+    session.sendUserMessage('hola');
+    await settle();
+
+    session.engineRequest('req-2', { kind: 'rename_session', title: 'Con turno', nativeSessionId: 's1' });
+    release();
+    await settle();
+
+    expect(titles).toEqual(['Con turno']);
+    expect(events).toContainEqual({ kind: 'engine_response', requestId: 'req-2', ok: true, result: null, error: null });
+    expect(events.at(-1)).toEqual({ kind: 'session_state', state: 'idle' });
+  });
+
+  it('engineRequest_otraPeticion_respondeError', () => {
+    const { session, events } = setup([]);
+    session.start();
+
+    session.engineRequest('req-3', { kind: 'thread_turns', cursor: null });
+
+    expect(events).toContainEqual({ kind: 'engine_response', requestId: 'req-3', ok: false, result: null, error: 'El runtime propio no atiende "thread_turns"' });
+  });
+
   it('setPermissionMode_enteringAuto_noticeOnce', () => {
     const { session, events } = setup([]);
     session.start();
