@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { claudeSharedLaunch, codexEnvName, toAgyEntry, toClaudeArgs, toClaudeMcpConfig, toCodexOverrides } from './mcpProviderTranslate';
+import { claudeSharedLaunch, codexEnvName, codexShellExcludeArgs, toAgyEntry, toClaudeArgs, toClaudeMcpConfig, toCodexOverrides } from './mcpProviderTranslate';
 import { mergeServerLists, resolveCommonServers, resolveServerConfig, selectForTarget, type ResolvedStdioServer } from './mcpResolved';
 
 // Formato neutro y su traduccion a cada CLI. La forma de cada salida es la MEDIDA en
@@ -252,6 +252,16 @@ describe('toCodexOverrides', () => {
 
   it('toCodexOverrides_vacio_nada', () => {
     expect(toCodexOverrides([])).toEqual({ args: [], env: {}, warnings: [] });
+  });
+
+  it('codexShellExcludeArgs_vacio_sinArgs', () => {
+    expect(codexShellExcludeArgs([])).toEqual([]);
+  });
+
+  it('codexShellExcludeArgs_ordenaYQuitaRepetidos', () => {
+    const result = codexShellExcludeArgs(['MAGE_MCP_API_AUTHORIZATION', 'DB_TOKEN', 'MAGE_MCP_API_AUTHORIZATION']);
+
+    expect(result).toEqual(['-c', 'shell_environment_policy.exclude=["DB_TOKEN","MAGE_MCP_API_AUTHORIZATION"]']);
   });
 
   it('codexEnvName_nombresRaros_soloMayusculasNumerosYGuionBajo', () => {

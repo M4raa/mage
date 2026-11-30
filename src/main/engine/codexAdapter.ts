@@ -7,7 +7,7 @@ import { parseCodexPermissionPreset } from '@shared/codexPermissions';
 import { resolveCodexBinary, type CodexSpawnCommand } from '../os/codexBinaryResolver';
 import { MAGE_MCP_CALLER_ENV } from '../host/mcpCallers';
 import { scrubAgentEnv } from '../os/agentEnv';
-import { toCodexOverrides } from '../config/mcpProviderTranslate';
+import { codexShellExcludeArgs, toCodexOverrides } from '../config/mcpProviderTranslate';
 import { bridgeDocument, type BridgedFile } from '../instructions/instructionsBridge';
 import type { AuthModel, EngineRequest, LaunchParams, PermissionRef, ProviderAdapter, SpawnPlan, SteerEncoding } from './providerAdapter';
 import { describeRpcError, isRecord, redactEventSecrets } from './jsonRpc';
@@ -148,7 +148,10 @@ export class CodexAdapter implements ProviderAdapter {
     // `toCodexOverrides` con los secretos de los MCP compartidos). Sin `mage` registrado no se anade: un
     // `mcp_servers.mage` sin comando haria fallar el arranque.
     const callerArgs = caller?.forwardToCodexMcp === true ? ['-c', `mcp_servers.mage.env_vars=["${MAGE_MCP_CALLER_ENV}"]`] : [];
-    const args = ['app-server', ...mcp.args, ...callerArgs, ...fallback, ...(this.apiKey === null ? [] : API_PROVIDER_ARGS)];
+    // Lo que va por el entorno de `codex` para los MCP y la clave no debe verlo el shell del agente.
+    const shellExclude = codexShellExcludeArgs([...Object.keys(mcp.env),
+      ...(caller === undefined ? [] : [MAGE_MCP_CALLER_ENV]), ...(this.apiKey === null ? [] : [CODEX_API_KEY_ENV])]);
+    const args = ['app-server', ...mcp.args, ...callerArgs, ...shellExclude, ...fallback, ...(this.apiKey === null ? [] : API_PROVIDER_ARGS)];
     const env: NodeJS.ProcessEnv = {
       ...scrubAgentEnv(process.env),
       ...mcp.env,

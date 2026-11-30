@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { UserFacingError } from '@shared/i18n/localizedText';
+import { resolveServerConfig } from '../config/mcpResolved';
 import { CODEX_API_KEY_ENV, CodexAdapter } from './codexAdapter';
 import type { LaunchParams } from './providerAdapter';
 
@@ -90,6 +91,32 @@ describe('CodexAdapter: arranque (codex app-server, sin verificar)', () => {
     expect(plan.args.join(' ')).toContain(`env_key="${CODEX_API_KEY_ENV}"`);
     expect(plan.args).toContain('model_provider="mage-openai"');
     expect(plan.args.join(' ')).not.toContain('sk-cuenta');
+  });
+
+  // Medido (codex-cli 0.164.0, spike/codex-mcp-env-spike.mjs): el shell del agente hereda el entorno de `codex`; con
+  // `shell_environment_policy.exclude` deja de verlo y el servidor MCP lo sigue recibiendo por `env_vars`.
+  it('launch_conSecretosMcp_losExcluyeDelShell', () => {
+    const server = resolveServerConfig('db', { command: 'db', env: { DB_TOKEN: 'secreto-db' } }, 'common', null);
+    const shared = { mcpServers: [server], settingsFragment: null, claudeAiConnectors: true, mageCaller: { credential: 'c'.repeat(64), forwardToCodexMcp: true } };
+
+    const plan = codex().buildSpawnPlan({ ...launch, shared });
+
+    expect(plan.args).toContain('shell_environment_policy.exclude=["DB_TOKEN","MAGE_MCP_CALLER"]');
+    expect(plan.env.DB_TOKEN).toBe('secreto-db');
+  });
+
+  it('launch_conClaveDeApi_laExcluyeDelShell', () => {
+    const adapter = new CodexAdapter({ resolveBinary: () => 'codex.exe', resolveAccount: () => ({ home: 'C:\\Users\\u\\.codex-api', apiKey: 'sk-cuenta' }) });
+
+    const plan = adapter.buildSpawnPlan(launch);
+
+    expect(plan.args).toContain(`shell_environment_policy.exclude=["${CODEX_API_KEY_ENV}"]`);
+  });
+
+  it('launch_sinSecretos_noTocaLaPoliticaDelShell', () => {
+    const plan = codex().buildSpawnPlan(launch);
+
+    expect(plan.args.join(' ')).not.toContain('shell_environment_policy');
   });
 
   describe('mageCaller (D-M6)', () => {
