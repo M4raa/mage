@@ -1009,6 +1009,11 @@ function buildCodexAdapter(): CodexAdapter {
     },
     resolveInstructions: (cwd, codexHome) =>
       resolveBridge(instructionsFs, { cwd, claudeUserDir: claudeUserDir(), spec: codexBridgeSpec(codexHome ?? join(accountsHome(), '.codex')) }),
+    codexConfig: {
+      path: (codexHome) => join(codexHome ?? join(accountsHome(), '.codex'), 'config.toml'),
+      read: (path) => (existsSync(path) ? readFileSync(path, 'utf8') : null),
+      warn: (message, data) => mainLog('warn', message, data),
+    },
   });
 }
 

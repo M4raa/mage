@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { claudeSharedLaunch, codexEnvName, codexShellExcludeArgs, toAgyEntry, toClaudeArgs, toClaudeMcpConfig, toCodexOverrides } from './mcpProviderTranslate';
+import { claudeSharedLaunch, codexEnvName, codexShellExcludeArgs, codexUserShellExclude, toAgyEntry, toClaudeArgs, toClaudeMcpConfig, toCodexOverrides } from './mcpProviderTranslate';
 import { mergeServerLists, resolveCommonServers, resolveServerConfig, selectForTarget, type ResolvedStdioServer } from './mcpResolved';
 
 // Formato neutro y su traduccion a cada CLI. La forma de cada salida es la MEDIDA en
@@ -264,8 +264,77 @@ describe('toCodexOverrides', () => {
     expect(result).toEqual(['-c', 'shell_environment_policy.exclude=["DB_TOKEN","MAGE_MCP_API_AUTHORIZATION"]']);
   });
 
+  // Codex lee las entradas de `exclude` como globs (medido con codex-cli 0.164.0): una clave `A*` quitaría de más.
+  it('toCodexOverrides_claveConComodin_seOmiteConAvisoSinElValor', () => {
+    const server = stdio({ name: 'raro', env: { 'A*': 'valor-secreto-largo' } });
+
+    const result = toCodexOverrides([server]);
+
+    expect(result.args).toEqual([]);
+    expect(result.env).toEqual({});
+    expect(result.warnings).toEqual(['"raro" no se pasa a Codex: la variable A* tiene caracteres que Codex lee como comodines.']);
+    expect(result.warnings.join(' ')).not.toContain('valor-secreto-largo');
+  });
+
   it('codexEnvName_nombresRaros_soloMayusculasNumerosYGuionBajo', () => {
     expect(codexEnvName('my-srv', 'X-Api.Key')).toBe('MAGE_MCP_MY_SRV_X_API_KEY');
+  });
+});
+
+describe('codexUserShellExclude', () => {
+  it('codexUserShellExclude_sinClave_vacio', () => {
+    const toml = 'model = "gpt-5"\n[shell_environment_policy]\ninherit = "all"\n';
+
+    expect(codexUserShellExclude(toml)).toEqual([]);
+  });
+
+  it('codexUserShellExclude_tablaUnaLinea_devuelveLista', () => {
+    const toml = '[shell_environment_policy]\nexclude = ["AWS_*", \'X\']';
+
+    expect(codexUserShellExclude(toml)).toEqual(['AWS_*', 'X']);
+  });
+
+  it('codexUserShellExclude_tablaVariasLineasConComentario', () => {
+    const toml = [
+      'model = "gpt-5"',
+      '[ shell_environment_policy ] # mi política',
+      'exclude = [ # lo que no quiero en el shell',
+      '  "AWS_*",   # nube',
+      "  'C:\\ruta',",
+      '  "con \\"comillas\\" y \\\\barra",',
+      ']',
+      '[otra]',
+      'x = 1',
+    ].join('\r\n');
+
+    expect(codexUserShellExclude(toml)).toEqual(['AWS_*', 'C:\\ruta', 'con "comillas" y \\barra']);
+  });
+
+  it('codexUserShellExclude_claveConPuntosEnRaiz', () => {
+    const toml = 'shell_environment_policy.exclude = ["SECRET_*"]\n[profiles.a]\nmodel = "x"\n';
+
+    expect(codexUserShellExclude(toml)).toEqual(['SECRET_*']);
+  });
+
+  it('codexUserShellExclude_otraTablaConExclude_noCuenta', () => {
+    const toml = '[otra]\nexclude=["Y"]\n[shell_environment_policy.set]\nexclude = ["Z"]\n';
+
+    expect(codexUserShellExclude(toml)).toEqual([]);
+  });
+
+  it.each([
+    ['cadena en vez de lista', '[shell_environment_policy]\nexclude = "AWS_*"'],
+    ['lista sin cerrar', '[shell_environment_policy]\nexclude = ["AWS_*"'],
+    ['escape no admitido', '[shell_environment_policy]\nexclude = ["A\\nB"]'],
+    ['elemento que no es cadena', '[shell_environment_policy]\nexclude = ["A", 3]'],
+    ['tabla en línea en la raíz', 'shell_environment_policy = { exclude = ["A"] }'],
+  ])('codexUserShellExclude_valorIlegible_null (%s)', (_caso, toml) => {
+    expect(codexUserShellExclude(toml)).toBeNull();
+  });
+
+  it('codexUserShellExclude_comaFinalYVacia_admitidas', () => {
+    expect(codexUserShellExclude('[shell_environment_policy]\nexclude = ["A",]')).toEqual(['A']);
+    expect(codexUserShellExclude('[shell_environment_policy]\nexclude = []')).toEqual([]);
   });
 });
 
