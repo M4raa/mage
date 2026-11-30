@@ -33,7 +33,8 @@ las carpetas que autorices. Además toca cosas sensibles por diseño:
   sesión, cada renovación del token de una cuenta y cada cambio de estado de su login (vigente, caducada, sin sesión),
   con la carpeta de la cuenta y la hora. No guarda tokens, códigos, URLs de inicio de sesión ni emails; tu carpeta de
   usuario aparece como `~` y lo que tenga forma de credencial se escribe `[REDACTED]`. Al llegar a 1 MiB pasa a
-  `auth.log.1` (pisando el anterior) y empieza otro, así que nunca ocupa más de 2 MiB.
+  `auth.log.1` (pisando el anterior) y empieza otro, así que nunca ocupa más de 2 MiB. En Linux y macOS se crea
+  legible solo por tu usuario (`0600`).
 - Un **proxy local** en `127.0.0.1` para los proveedores compatibles con la API de OpenAI.
 - Un **host local** para otros clientes de la misma máquina (terminal, widget, MCP): un *named pipe* en Windows o
   un socket Unix en Linux y macOS (directorio `0700`, socket `0600`), nunca un puerto de red. Hay dos credenciales:

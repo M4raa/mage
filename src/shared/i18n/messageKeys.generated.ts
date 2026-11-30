@@ -200,6 +200,7 @@ export interface MessageValues {
   readonly "accountsUsage.retryLogin": never;
   readonly "accountsUsage.retryLoginFailed": never;
   readonly "accountsUsage.retryLoginNoSession": never;
+  readonly "accountsUsage.retryLoginStillExpired": never;
   readonly "accountsUsage.rowLimits": { readonly "count": number };
   readonly "accountsUsage.rowWindows": { readonly "fiveHour": string | number; readonly "weekly": string | number };
   readonly "accountsUsage.save": never;

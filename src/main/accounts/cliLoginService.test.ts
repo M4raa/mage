@@ -176,8 +176,38 @@ describe('CliLoginService.start', () => {
     await started;
 
     const lines = log.mock.calls.map(([, message]) => String(message));
-    expect(lines).toEqual([`Inicio de sesión lanzado para ${DIR}`, `URL de inicio de sesión recibida para ${DIR}`]);
+    expect(lines).toEqual([`Inicio de sesión: lanzando el CLI para ${DIR}`, `URL de inicio de sesión recibida para ${DIR}`]);
     expect(lines.some((line) => line.includes('oauth') || line.includes('a@b.c'))).toBe(false);
+  });
+
+  it('start_spawnLanza_dejaLineaDeFallo', async () => {
+    const log = vi.fn();
+    const fallo = Object.assign(new Error(`spawn C:\\Users\\ana\\claude.exe ENOENT`), { code: 'ENOENT' });
+    const service = new CliLoginService(deps({ spawnLogin: () => { throw fallo; }, log }));
+
+    await expect(service.start(DIR, 'a@b.c')).rejects.toBe(fallo);
+
+    expect(log.mock.calls).toEqual([
+      ['info', `Inicio de sesión: lanzando el CLI para ${DIR}`],
+      ['warn', `Inicio de sesión de ${DIR} no se pudo lanzar: Error ENOENT`],
+    ]);
+    // Un login que no arrancó no deja nada en curso: el siguiente intento no choca con él.
+    await expect(service.start(DIR, null)).rejects.toBe(fallo);
+  });
+
+  it('start_openPrivateRechazaConUrl_noEscribeLaUrl', async () => {
+    const child = fakeProcess();
+    const log = vi.fn();
+    const rechazo = new Error('No se pudo abrir https://claude.com/cai/oauth/authorize?login_hint=ana%40x.com&state=abc');
+    const service = new CliLoginService(deps({ spawnLogin: () => child, openPrivate: async () => { throw rechazo; }, log }));
+
+    const started = service.start(DIR, 'ana@x.com');
+    child.emit(SALIDA_REAL);
+
+    await expect(started).rejects.toBe(rechazo);
+    const lines = log.mock.calls.map(([, message]) => String(message));
+    expect(lines.at(-1)).toBe(`Inicio de sesión de ${DIR} interrumpido antes de abrir el navegador: Error`);
+    expect(lines.some((line) => line.includes('authorize') || line.includes('ana') || line.includes('%40'))).toBe(false);
   });
 
   it('start_conOtroLoginEnCurso_lanza', async () => {

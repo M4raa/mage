@@ -198,6 +198,7 @@
   "accountsUsage.retryLogin": "Volver a comprobar",
   "accountsUsage.retryLoginFailed": "No se pudo releer la sesión",
   "accountsUsage.retryLoginNoSession": "Sin sesión válida en el disco. Si otra instalación de Claude Code la renovó, Volver a comprobar la recoge; si no, inicia sesión.",
+  "accountsUsage.retryLoginStillExpired": "Sigue caducada: usa «Refrescar sesión».",
   "accountsUsage.rowLimits": "{count, plural, one {# tope} other {# topes}}",
   "accountsUsage.rowWindows": "5 h {fiveHour} % · sem {weekly} %",
   "accountsUsage.save": "Guardar",
