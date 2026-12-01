@@ -39,7 +39,7 @@ export interface PromptEditorProps {
   readonly onSelectionChange: (cursor: number) => void;
   // Devuelve `true` si la tecla se ha consumido (entonces CodeMirror no la ve).
   readonly onKeyDown: (event: KeyboardEvent) => boolean;
-  readonly onPasteImages: (files: readonly File[]) => void;
+  readonly onPasteFiles: (files: readonly File[]) => void;
   readonly handleRef: Ref<PromptEditorHandle>;
 }
 
@@ -77,15 +77,15 @@ export function PromptEditor({
   onChange,
   onSelectionChange,
   onKeyDown,
-  onPasteImages,
+  onPasteFiles,
   handleRef,
 }: PromptEditorProps): React.JSX.Element {
   const hostRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
   // Los callbacks viven en una ref para que el editor se cree UNA vez: recrearlo en cada render
   // perderia el foco, el historial y el cursor a cada tecla.
-  const handlersRef = useRef({ onChange, onSelectionChange, onKeyDown, onPasteImages });
-  handlersRef.current = { onChange, onSelectionChange, onKeyDown, onPasteImages };
+  const handlersRef = useRef({ onChange, onSelectionChange, onKeyDown, onPasteFiles });
+  handlersRef.current = { onChange, onSelectionChange, onKeyDown, onPasteFiles };
   // El placeholder SI cambia (depende de `disabled`: «Abre una pestaña…» sin pestaña): va en su propio
   // compartimento para reconfigurarlo sin recrear el editor.
   const placeholderRef = useRef(new Compartment());
@@ -109,11 +109,11 @@ export function PromptEditor({
                 const files = [...(event.clipboardData?.files ?? [])];
                 if (files.length === 0) return false; // texto normal: que lo pegue CodeMirror
                 event.preventDefault();
-                // Texto e imágenes a la vez (un mensaje copiado con su imagen): el texto se pega sin sus tokens y
-                // `onPasteImages` pone el de cada imagen que adjunta, en el cursor, detrás del texto.
+                // Texto y ficheros a la vez (un mensaje copiado con su imagen): el texto se pega sin sus tokens y
+                // `onPasteFiles` adjunta los ficheros; cada imagen pone su token en el cursor, detrás del texto.
                 const text = withoutImageTokens(event.clipboardData?.getData('text/plain') ?? '');
                 if (text.length > 0) view.dispatch(view.state.replaceSelection(text));
-                handlersRef.current.onPasteImages(files);
+                handlersRef.current.onPasteFiles(files);
                 return true;
               },
               dragover: (event, view) => acceptLinkDrag(event, view),

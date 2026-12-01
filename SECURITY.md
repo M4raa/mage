@@ -9,6 +9,12 @@ las carpetas que autorices. Además toca cosas sensibles por diseño:
   credenciales de tu sesión.
 - Variables de entorno del proceso hijo, que se sanean antes de lanzarlo (`scrubAgentEnv`) para que
   una credencial del entorno no se cuele en el agente.
+- Los valores (variables de entorno y cabeceras) de los **servidores MCP comunes** van cifrados en la bóveda del sistema
+  (`<datos de Mage>/secrets.json`); `mcp-common.json` solo guarda una referencia y Ajustes nunca los enseña. Si la
+  bóveda no está disponible (p. ej. Linux sin llavero), se quedan en claro en ese fichero y Ajustes lo avisa. A agy
+  (que solo lee su propio fichero, en claro) solo se copian si lo confirmas al sincronizar. Ojo al volver a una versión
+  anterior de Mage: no entiende esas referencias y los servidores comunes arrancarían con «[object Object]» como valor;
+  en esa versión, vuelve a escribir sus valores en Ajustes.
 - Los valores de los **servidores MCP** que reparte Mage a Claude (variables de entorno y cabeceras, también las
   claves que guardas en la bóveda) se escriben en el fichero de configuración MCP de cada cuenta,
   `<datos de Mage>/shared-config/generated/claude-<huella>.mcp.json`, que se reescribe en cada arranque: en Linux y
@@ -16,7 +22,19 @@ las carpetas que autorices. Además toca cosas sensibles por diseño:
   porque, medido con Claude Code 2.1.319, el CLI pasa su entorno entero a los comandos que ejecuta el agente (un
   `env` los habría enseñado), mientras que el `env` de un servidor del fichero solo le llega a ese servidor. Es un
   fichero tuyo más: un agente con permiso para leer fuera de su carpeta podría abrirlo. A Codex se le siguen
-  pasando por el entorno de su proceso.
+  pasando por el entorno de su proceso, que (medido con codex-cli 0.164.0) también heredan los comandos del agente;
+  por eso Mage le pasa esas variables y la clave de API en `shell_environment_policy.exclude`, que las quita del
+  shell del agente sin quitárselas al servidor MCP. No excluye una variable que ya tengas en tu entorno (`PATH`,
+  `HOME`…): el shell la vería igualmente. Tampoco la credencial de la sesión ante Mage, que es la de ese mismo
+  agente (Claude Code también la deja en su shell). Esa lista se une con el `exclude` que tengas en el
+  `config.toml` de la cuenta; si Mage no lo entiende, avisa en el log y aplica solo la suya. Un servidor cuyas
+  variables tengan `*`, `?`, `[` o `]` en el nombre no se pasa a Codex, que las leería como comodines.
+- Un **registro de sesiones** en `<datos de Mage>/logs/auth.log`: cuándo se lanza, completa o falla un inicio de
+  sesión, cada renovación del token de una cuenta y cada cambio de estado de su login (vigente, caducada, sin sesión),
+  con la carpeta de la cuenta y la hora. No guarda tokens, códigos, URLs de inicio de sesión ni emails; tu carpeta de
+  usuario aparece como `~` y lo que tenga forma de credencial se escribe `[REDACTED]`. Al llegar a 1 MiB pasa a
+  `auth.log.1` (pisando el anterior) y empieza otro, así que nunca ocupa más de 2 MiB. En Linux y macOS se crea
+  legible solo por tu usuario (`0600`).
 - Un **proxy local** en `127.0.0.1` para los proveedores compatibles con la API de OpenAI.
 - Un **host local** para otros clientes de la misma máquina (terminal, widget, MCP): un *named pipe* en Windows o
   un socket Unix en Linux y macOS (directorio `0700`, socket `0600`), nunca un puerto de red. Hay dos credenciales:

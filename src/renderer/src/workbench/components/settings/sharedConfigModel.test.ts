@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseCommonSettings, serializeCommonSettings, type HookDraft, type PermissionDraft } from './sharedConfigModel';
+import { groupRuleFamilies, parseCommonSettings, replaceRow, serializeCommonSettings, type HookDraft, type PermissionDraft } from './sharedConfigModel';
 
 // Los servidores MCP ya no se editan aqui como texto (P-028): su modelo vive en `@shared/mcp`.
 
@@ -89,5 +89,88 @@ describe('serializeCommonSettings', () => {
 
   it('serializeCommonSettings_baseNoEsJson_lanzaConElMotivo', () => {
     expect(() => serializeCommonSettings('[]', [], [])).toThrow(/settings-common\.json/);
+  });
+
+  it('serializeCommonSettings_editOneRule_keepsOthersAndHooks', () => {
+    const base = '{"model":"x","hooks":{"Stop":[{"hooks":[{"type":"command","command":"echo fin"}]}]},"permissions":{"allow":["Read(*)","Bash(ls)"],"deny":["Bash(rm*)"]}}';
+    const parsed = parseCommonSettings(base);
+    const edited = parsed.permissions.map((rule) => (rule.pattern === 'Bash(ls)' ? { ...rule, pattern: 'Bash(ls -la)' } : rule));
+
+    const result = JSON.parse(serializeCommonSettings(base, parsed.hooks, edited));
+
+    expect(result.permissions).toEqual({ allow: ['Read(*)', 'Bash(ls -la)'], deny: ['Bash(rm*)'] });
+    expect(result.hooks).toEqual({ Stop: [{ hooks: [{ type: 'command', command: 'echo fin' }] }] });
+    expect(result.model).toBe('x');
+  });
+});
+
+describe('replaceRow', () => {
+  const rows = [{ p: 'a' }, { p: 'b' }, { p: 'c' }];
+
+  it('replaceRow_matchingRow_replacesOnlyThatOne', () => {
+    expect(replaceRow(rows, 1, (row) => row.p === 'b', { p: 'B' })).toEqual([{ p: 'a' }, { p: 'B' }, { p: 'c' }]);
+  });
+
+  it('replaceRow_nullReplacement_removesIt', () => {
+    expect(replaceRow(rows, 0, (row) => row.p === 'a', null)).toEqual([{ p: 'b' }, { p: 'c' }]);
+  });
+
+  it('replaceRow_rowChangedOutside_throws', () => {
+    expect(() => replaceRow(rows, 1, (row) => row.p === 'x', null)).toThrow();
+  });
+
+  it('replaceRow_indexOutOfRange_throws', () => {
+    expect(() => replaceRow(rows, 7, () => true, null)).toThrow();
+  });
+});
+
+describe('groupRuleFamilies', () => {
+  const rule = (pattern: string, source = 'account', effect = 'allow') => ({ pattern, effect, source });
+  const SCRIPT = 'pwsh -NoProfile -File ~/scripts/servidores.ps1';
+
+  it('groupRuleFamilies_sixteenSiblings_oneFamilyOfSixteen', () => {
+    const rules = ['Bash', 'PowerShell'].flatMap((tool) =>
+      ['list', 'info', 'read', 'check'].flatMap((command) => ['', ':*'].map((suffix) => rule(`${tool}(${SCRIPT} ${command}${suffix})`))),
+    );
+
+    const entries = groupRuleFamilies(rules);
+
+    expect(entries).toHaveLength(1);
+    expect(entries[0]).toMatchObject({ kind: 'family', prefix: SCRIPT });
+    expect(entries[0]?.kind === 'family' ? entries[0].rules : []).toHaveLength(16);
+  });
+
+  it('groupRuleFamilies_twoSiblings_notGrouped', () => {
+    const entries = groupRuleFamilies([rule(`Bash(${SCRIPT} list)`), rule(`Bash(${SCRIPT} info)`)]);
+
+    expect(entries.map((entry) => entry.kind)).toEqual(['single', 'single']);
+  });
+
+  it('groupRuleFamilies_differentSource_notGrouped', () => {
+    const entries = groupRuleFamilies([rule(`Bash(${SCRIPT} list)`), rule(`Bash(${SCRIPT} info)`), rule(`Bash(${SCRIPT} read)`, 'project')]);
+
+    expect(entries.map((entry) => entry.kind)).toEqual(['single', 'single', 'single']);
+  });
+
+  it('groupRuleFamilies_differentEffect_notGrouped', () => {
+    const entries = groupRuleFamilies([rule(`Bash(${SCRIPT} list)`), rule(`Bash(${SCRIPT} info)`), rule(`Bash(${SCRIPT} read)`, 'account', 'deny')]);
+
+    expect(entries.map((entry) => entry.kind)).toEqual(['single', 'single', 'single']);
+  });
+
+  it('groupRuleFamilies_noArguments_neverGrouped', () => {
+    const entries = groupRuleFamilies([rule('Artifact'), rule('Artifact'), rule('Artifact'), rule('Bash(ls:*)'), rule('Bash(cat:*)'), rule('Bash(pwd:*)')]);
+
+    expect(entries.every((entry) => entry.kind === 'single')).toBe(true);
+  });
+
+  it('groupRuleFamilies_familyBetweenSingles_keepsPositionOfFirstMember', () => {
+    const entries = groupRuleFamilies([rule('Read(*)'), rule('Bash(git status)'), rule('WebFetch'), rule('Bash(git log)'), rule('Bash(git diff)')]);
+
+    expect(entries.map((entry) => entry.kind)).toEqual(['single', 'family', 'single']);
+  });
+
+  it('groupRuleFamilies_empty_empty', () => {
+    expect(groupRuleFamilies([])).toEqual([]);
   });
 });

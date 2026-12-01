@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { ConversationSummary } from '@shared/conversations';
+import type { LogFn } from '../debug/logBus';
 import { collectTexts, messageAt, parseProtobuf, textAt, type WireField } from './protobufWire';
 
 // Historial de agy: cada conversación es una base SQLite `<perfil>/.gemini/antigravity-cli/conversations/<id>.db`
@@ -19,6 +20,8 @@ const TOOL_OUTPUT_MAX_CHARS = 8000;
 const TITLE_MAX_CHARS = 80;
 export const AGY_CONVERSATIONS_DIR = ['.gemini', 'antigravity-cli', 'conversations'] as const;
 const CONVERSATIONS_DIR = AGY_CONVERSATIONS_DIR;
+// Resúmenes que guarda agy (`conversation_summaries`: `conversation_id`, `title`…), una base por perfil.
+export const AGY_SUMMARIES_FILE = ['.gemini', 'antigravity-cli', 'conversation_summaries.db'] as const;
 const DB_EXT = '.db';
 const MAX_CONVERSATIONS = 300;
 // Campos de nivel superior que NO son la salida de una herramienta: tipo, estado y metadatos.
@@ -126,6 +129,16 @@ export interface AgyStore {
   readonly readSteps: (dbPath: string) => AgyStep[];
   // Solo el primer paso de entrada del usuario (título y carpeta): el historial no carga conversaciones enteras.
   readonly readFirstUserStep: (dbPath: string) => AgyStep | null;
+  // `conversation_id` → título que agy guarda en `conversation_summaries` (solo los no vacíos). Lanza si la base no se puede leer.
+  readonly readSummaryTitles: (dbPath: string) => ReadonlyMap<string, string>;
+}
+
+const NO_TITLES: ReadonlyMap<string, string> = new Map();
+
+// El título de `conversation_summaries`, recortado, sustituye al del primer paso; sin fila (o en blanco), el de hoy.
+function withSavedTitle(summary: ConversationSummary, titles: ReadonlyMap<string, string>): ConversationSummary {
+  const saved = titles.get(summary.sessionId)?.trim().slice(0, TITLE_MAX_CHARS);
+  return saved === undefined || saved.length === 0 ? summary : { ...summary, title: saved };
 }
 
 interface CachedSummary {
@@ -138,7 +151,13 @@ export class AgyHistoryService {
   // Por ruta + mtime + tamaño, como el historial de Claude y el de Codex: el sondeo es periódico.
   private readonly cache = new Map<string, CachedSummary>();
 
-  constructor(private readonly store: AgyStore) {}
+  // Rutas de resúmenes ya avisadas: el historial se sondea y una base ilegible se cuenta una vez por proceso.
+  private readonly warnedSummaries = new Set<string>();
+
+  constructor(
+    private readonly store: AgyStore,
+    private readonly log: LogFn,
+  ) {}
 
   // Conversaciones de un perfil de agy (`USERPROFILE` con el que Mage lo lanza), más recientes primero. `externalDirs`
   // son otros perfiles de agy (el REAL del usuario, su `~/.gemini`, y el antiguo común de Mage): sus conversaciones
@@ -161,12 +180,29 @@ export class AgyHistoryService {
     const dir = join(profileDir, ...CONVERSATIONS_DIR);
     if (!this.store.exists(dir)) return [];
     const summaries: ConversationSummary[] = [];
+    const titles = this.summaryTitles(profileDir);
     for (const file of this.store.listDir(dir)) {
       if (!file.endsWith(DB_EXT)) continue;
       const summary = this.describe(join(dir, file), file.slice(0, -DB_EXT.length), configDir);
-      if (summary !== null) summaries.push(summary);
+      if (summary !== null) summaries.push(withSavedTitle(summary, titles));
     }
     return summaries;
+  }
+
+  // Los títulos que agy guarda para las conversaciones del perfil. Sin la base, o si no se puede leer (bloqueada, sin
+  // la tabla…), vacío: el historial sigue con el primer paso del usuario y lo avisa una vez por ruta.
+  private summaryTitles(profileDir: string): ReadonlyMap<string, string> {
+    const path = join(profileDir, ...AGY_SUMMARIES_FILE);
+    if (!this.store.exists(path)) return NO_TITLES;
+    try {
+      return this.store.readSummaryTitles(path);
+    } catch (error) {
+      if (!this.warnedSummaries.has(path)) {
+        this.warnedSummaries.add(path);
+        this.log('warn', 'Resúmenes de agy ilegibles: los títulos salen del primer mensaje', { file: path, error: error instanceof Error ? error.message : String(error) });
+      }
+      return NO_TITLES;
+    }
   }
 
   // Ruta de la base de una conversación (en el perfil de Mage y, si no está, en el real del usuario), o null. El id se

@@ -1,20 +1,23 @@
 import { useMemo } from 'react';
 import { useWorkbenchStore, type WorkbenchState } from '../../workbenchStore';
-import type { Account, ChatStatus } from '../../types';
-import { backgroundOfConversation, type BackgroundSession } from '../../backgroundWork';
+import type { ChatStatus } from '../../types';
+import type { BackgroundSession } from '../../backgroundWork';
+import { visibleTabIds } from '../../splitLayout';
+import { makeBackgroundOf } from '../../sidebarSnapshot';
 import {
   applySidebarFilter,
   buildSidebarRows,
   groupSidebarRows,
-  missingOwnerOf as findMissingOwner,
-  providerOfRow,
-  rowAccountKnown,
-  rowIndicator,
+  makeGlyphOf,
+  needsTray,
+  needsYou,
+  projectCounts,
+  projectNameOfRow,
   sidebarRowId,
   descendantRows,
   withPendingDelegates,
   EMPTY_SIDEBAR_FILTER,
-  type RowIndicator,
+  type RowGlyph,
   type SidebarFilter,
   type SidebarGroups,
   type SidebarRow,
@@ -36,6 +39,18 @@ function readOnlyKey(s: WorkbenchState): string {
   return s.tabs.filter((tab) => s.lockByChat[tab.id]?.owner === false).map((tab) => tab.id).join(KEY_SEPARATOR);
 }
 
+// Pestañas con «Tu turno» pendiente y pestañas a la vista, también como cadenas: no se repinta el lateral por un
+// cambio del árbol que no mueve cuál se ve ni por un `result` en una pestaña que ya estaba marcada.
+function unseenKey(s: WorkbenchState): string {
+  return Object.keys(s.unseenTurnByChat).join(KEY_SEPARATOR);
+}
+
+function visibleKey(s: WorkbenchState): string {
+  return [s.activeTabId, ...visibleTabIds(s.splitLayout)].join(KEY_SEPARATOR);
+}
+
+const splitKey = (key: string): ReadonlySet<string> => new Set(key.length === 0 ? [] : key.split(KEY_SEPARATOR));
+
 function parseStatuses(key: string): ReadonlyMap<string, ChatStatus> {
   const pairs = key.length === 0 ? [] : key.split(KEY_SEPARATOR);
   return new Map(pairs.map((pair) => {
@@ -46,17 +61,23 @@ function parseStatuses(key: string): ReadonlyMap<string, ChatStatus> {
 
 export interface SidebarView {
   readonly groups: SidebarGroups;
+  // Conversaciones de cada proyecto por clave de grupo: sobre la agrupación sin filtro, no cambia al buscar.
+  readonly projectCounts: ReadonlyMap<string, number>;
+  // Bandeja «Te necesitan»: sobre todas las filas no archivadas, sin el filtro (con filtro activo no se enseña).
+  readonly tray: readonly SidebarRow[];
+  // Proyecto de una fila para la bandeja, o null si va a «Sin proyecto».
+  readonly projectNameOf: (row: SidebarRow) => string | null;
+  // Archivadas (filtradas solo por la búsqueda; vacías con «Abiertas» o «Te necesitan»).
+  readonly archived: readonly SidebarRow[];
   readonly hiddenCount: number;
-  readonly workingCount: number;
-  readonly providers: readonly string[];
-  readonly accounts: readonly Account[];
+  // Contadores del selector: sobre todas las filas no archivadas, sin el filtro.
+  readonly openCount: number;
+  readonly needCount: number;
   readonly filterActive: boolean;
   readonly statusOf: (row: SidebarRow) => ChatStatus | undefined;
-  readonly indicatorOf: (row: SidebarRow) => RowIndicator | null;
-  readonly descendantIndicatorsOf: (row: SidebarRow) => readonly (RowIndicator | null)[];
+  readonly glyphOf: (row: SidebarRow) => RowGlyph;
+  readonly descendantGlyphsOf: (row: SidebarRow) => readonly RowGlyph[];
   readonly backgroundOf: (row: SidebarRow) => BackgroundSession | undefined;
-  readonly accountOf: (row: SidebarRow) => Account | undefined;
-  readonly missingOwnerOf: (row: SidebarRow) => string | undefined;
 }
 
 // Todo lo que el lateral necesita para pintarse: filas de todas las cuentas, filtradas y agrupadas. Estado
@@ -65,50 +86,50 @@ export function useSidebarModel(filter: SidebarFilter): SidebarView {
   const tabs = useWorkbenchStore((s) => s.tabs);
   const sessionIdByChat = useWorkbenchStore((s) => s.sessionIdByChat);
   const history = useWorkbenchStore((s) => s.allConversationHistory);
-  const accounts = useWorkbenchStore((s) => s.accounts);
   const settings = useWorkbenchStore((s) => s.settings);
   const scratchRoots = useWorkbenchStore((s) => s.scratchRoots);
   const backgroundSessions = useWorkbenchStore((s) => s.backgroundSessions);
   const statusKey = useWorkbenchStore(liveStatusKey);
   const lockKey = useWorkbenchStore(readOnlyKey);
+  const unseenIdsKey = useWorkbenchStore(unseenKey);
+  const visibleIdsKey = useWorkbenchStore(visibleKey);
   const statuses = useMemo(() => parseStatuses(statusKey), [statusKey]);
-  const readOnlyIds = useMemo(() => new Set(lockKey.length === 0 ? [] : lockKey.split(KEY_SEPARATOR)), [lockKey]);
-  const accountById = useMemo(() => new Map(accounts.map((account) => [account.id, account])), [accounts]);
+  const readOnlyIds = useMemo(() => splitKey(lockKey), [lockKey]);
+  const unseenIds = useMemo(() => splitKey(unseenIdsKey), [unseenIdsKey]);
+  const visibleIds = useMemo(() => splitKey(visibleIdsKey), [visibleIdsKey]);
   const rows = useMemo(() => buildSidebarRows(tabs, withPendingDelegates(history, backgroundSessions), sessionIdByChat), [tabs, history, sessionIdByChat, backgroundSessions]);
 
   return useMemo(() => {
-    const backgroundOf = (row: SidebarRow): BackgroundSession | undefined => {
-      const id = sidebarRowId(row, sessionIdByChat);
-      return row.kind === 'history' && id !== undefined ? backgroundOfConversation(backgroundSessions, id) : undefined;
-    };
+    const backgroundOf = makeBackgroundOf(backgroundSessions, sessionIdByChat);
     const statusOf = (row: SidebarRow): ChatStatus | undefined => (row.kind === 'tab' ? statuses.get(row.tab.id) : undefined);
-    const indicatorOf = (row: SidebarRow): RowIndicator | null =>
-      rowIndicator({ status: statusOf(row), background: backgroundOf(row)?.state, readOnly: row.kind === 'tab' && readOnlyIds.has(row.tab.id) });
-    // «Trabajando»: lo que avanza o espera una respuesta tuya.
-    const isWorking = (row: SidebarRow): boolean => {
-      const indicator = indicatorOf(row);
-      return indicator === 'working' || indicator === 'attention';
-    };
-    const archivedIds = new Set(settings.archivedConversations);
-    const filtered = applySidebarFilter(rows, filter, { isWorking, archivedIds, sessionIdByChat });
-    const groups = groupSidebarRows(filtered.rows, { projects: settings.chatProjects, pinnedIds: new Set(settings.pinnedConversations), scratchRoots, sessionIdByChat, projectOrder: settings.projectOrder });
-    const descendantIndicatorsOf = (row: SidebarRow): readonly (RowIndicator | null)[] => descendantRows(row, groups.childrenOf, sessionIdByChat).map(indicatorOf);
-    const visibleToChips =applySidebarFilter(rows, EMPTY_SIDEBAR_FILTER, { isWorking, archivedIds, sessionIdByChat }).rows;
-    const accountIds = new Set(rows.filter(rowAccountKnown).map((row) => row.accountId));
+    const glyphOf = makeGlyphOf({ statuses, readOnlyIds, unseenIds, visibleIds, backgroundOf });
+    // «Abierta»: tiene pestaña o su CLI sigue vivo en segundo plano.
+    const isOpen = (row: SidebarRow): boolean => row.kind === 'tab' || backgroundOf(row) !== undefined;
+    // «Te necesita»: pide permiso o espera tu turno (una pestaña que acabó sin que la vieras, o una en segundo plano).
+    const rowNeedsYou = (row: SidebarRow): boolean => needsYou(glyphOf(row));
+    const filterCtx = { isOpen, needsYou: rowNeedsYou, archivedIds: new Set(settings.archivedConversations), sessionIdByChat };
+    const filtered = applySidebarFilter(rows, filter, filterCtx);
+    const groupCtx = { projects: settings.chatProjects, pinnedIds: new Set(settings.pinnedConversations), scratchRoots, sessionIdByChat, projectOrder: settings.projectOrder };
+    const groups = groupSidebarRows(filtered.rows, groupCtx);
+    const descendantGlyphsOf = (row: SidebarRow): readonly RowGlyph[] => descendantRows(row, groups.childrenOf, sessionIdByChat).map(glyphOf);
+    const unfiltered = applySidebarFilter(rows, EMPTY_SIDEBAR_FILTER, filterCtx).rows;
+    const filterActive = filter.scope !== 'all' || filter.query.trim().length > 0;
+    // Sin filtro, lo agrupado ya es la agrupación completa: solo se agrupa otra vez cuando el filtro la reduce.
+    const unfilteredGroups = filterActive ? groupSidebarRows(unfiltered, groupCtx) : groups;
     return {
       groups,
+      projectCounts: projectCounts(unfilteredGroups, sessionIdByChat),
+      tray: needsTray(unfiltered, glyphOf),
+      projectNameOf: (row) => projectNameOfRow(row, groupCtx),
+      archived: filtered.archived,
       hiddenCount: filtered.hiddenCount,
-      workingCount: visibleToChips.filter(isWorking).length,
-      providers: [...new Set(rows.map(providerOfRow))],
-      accounts: accounts.filter((account) => accountIds.has(account.id)),
-      filterActive: filter.archived || filter.working || filter.provider !== null || filter.accountId !== null || filter.query.trim().length > 0,
+      openCount: unfiltered.filter(isOpen).length,
+      needCount: unfiltered.filter(rowNeedsYou).length,
+      filterActive,
       statusOf,
-      indicatorOf,
-      descendantIndicatorsOf,
+      glyphOf,
+      descendantGlyphsOf,
       backgroundOf,
-      // Sin cuenta conocida no se nombra ninguna (antes salía la activa en todas las compartidas sin apuntar).
-      accountOf: (row) => (findMissingOwner(row, (id) => accountById.has(id)) === undefined && rowAccountKnown(row) ? accountById.get(row.accountId) : undefined),
-      missingOwnerOf: (row) => findMissingOwner(row, (id) => accountById.has(id)),
     };
-  }, [rows, filter, statuses, readOnlyIds, settings, scratchRoots, sessionIdByChat, backgroundSessions, accounts, accountById]);
+  }, [rows, filter, statuses, readOnlyIds, unseenIds, visibleIds, settings, scratchRoots, sessionIdByChat, backgroundSessions]);
 }

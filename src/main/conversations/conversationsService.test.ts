@@ -299,23 +299,36 @@ describe('withScheduledTaskRun', () => {
   });
 
   it('withScheduledTaskRun_creadaPorTarea_programada', () => {
-    const result = withScheduledTaskRun([summary('a'), summary('b')], (id) => id === 'a');
+    const result = withScheduledTaskRun([summary('a'), summary('b')], (id) => (id === 'a' ? 'task-1' : undefined));
 
     expect(result.map((item) => item.isScheduled)).toEqual([true, false]);
   });
 
-  it('withScheduledTaskRun_programadaPorTranscripcion_sigueProgramada', () => {
+  it('withScheduledTaskRun_creadaPorTarea_llevaElIdDeLaTarea', () => {
+    const result = withScheduledTaskRun([summary('a'), summary('b')], (id) => (id === 'a' ? 'task-1' : undefined));
+
+    expect(result.map((item) => item.createdByTaskId)).toEqual(['task-1', undefined]);
+  });
+
+  it('withScheduledTaskRun_programadaPorTranscripcionYMarcada_llevaElIdDeLaTarea', () => {
+    const result = withScheduledTaskRun([summary('a', true)], () => 'task-1');
+
+    expect(result[0]).toMatchObject({ isScheduled: true, createdByTaskId: 'task-1' });
+  });
+
+  it('withScheduledTaskRun_programadaPorTranscripcionSinMarca_sigueProgramadaSinTarea', () => {
     const item = summary('a', true);
 
-    const result = withScheduledTaskRun([item], () => false);
+    const result = withScheduledTaskRun([item], () => undefined);
 
-    expect(result[0]?.isScheduled).toBe(true);
+    expect(result[0]).toBe(item);
+    expect(result[0]?.createdByTaskId).toBeUndefined();
   });
 
   it('withScheduledTaskRun_sinMarca_mismoObjeto', () => {
     const item = summary('a');
 
-    const result = withScheduledTaskRun([item], () => false);
+    const result = withScheduledTaskRun([item], () => undefined);
 
     expect(result[0]).toBe(item);
   });

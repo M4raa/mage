@@ -5,23 +5,18 @@ import type { Translate } from '@shared/i18n/translator';
 import { useT } from '../../../i18n/uiLanguage';
 import { describeError } from '../../describeError';
 import { parseFrontmatter } from '../../memoryView';
-import { useWorkbenchStore } from '../../workbenchStore';
-import { Icon } from '../Icon';
 import { Markdown } from '../Markdown';
-import { TAB_ACTIVE, TAB_IDLE } from './CapabilityPage';
 import { MCP_BUTTON_CLASS } from './mcpStyles';
-import { MetaChip, RowMenu } from './McpRow';
 import type { SkillEntry, SkillOriginKind } from './skillsModel';
 
-// Detalle de una skill, como en Claude Desktop: cabecera con su origen y acciones, «Resumen» y «Contenido» (el SKILL.md con su
-// cabecera en tabla y el cuerpo en Markdown). El fichero lo lee main (`capabilitiesSkillFile`); aquí solo se pinta.
+const TAB_BASE = 'rounded-[7px] px-[10px] py-[4px] text-[11.5px]';
+const TAB_ACTIVE = `${TAB_BASE} bg-mg-sel font-semibold text-mg-sel-ink`;
+const TAB_IDLE = `${TAB_BASE} text-mg-sec hover:bg-mg-hover`;
 
-const CHIP_KEYS = {
-  user: 'capabilities.skills.detail.chip.user',
-  project: 'capabilities.skills.detail.chip.project',
-  plugin: 'capabilities.skills.detail.chip.plugin',
-  organization: 'capabilities.skills.detail.chip.organization',
-} as const satisfies Record<SkillOriginKind, MessageKey>;
+// Detalle de una skill dentro del registro abierto: quién la hace y sus acciones (copiar el nombre, abrir su carpeta),
+// «Resumen» y «Contenido» (el SKILL.md con su cabecera en tabla y el cuerpo en Markdown). El fichero lo lee main
+// (`capabilitiesSkillFile`); aquí solo se pinta. El título y desinstalar los pone la lista.
+
 const BY_KEYS = {
   user: 'capabilities.skills.detail.by.user',
   project: 'capabilities.skills.detail.by.project',
@@ -36,7 +31,6 @@ export interface SkillDetailProps {
   readonly entry: SkillEntry;
   readonly accountDir: string;
   readonly originText: string;
-  readonly onBack: () => void;
 }
 
 function useSkillFile(accountDir: string, entry: SkillEntry): FileLoad {
@@ -45,13 +39,13 @@ function useSkillFile(accountDir: string, entry: SkillEntry): FileLoad {
     let alive = true;
     setLoad({ kind: 'loading' });
     window.mage
-      .capabilitiesSkillFile({ accountDir, name: entry.name, origin: entry.origin })
+      .capabilitiesSkillFile({ accountDir, name: entry.name, origin: entry.origin, folder: entry.folder })
       .then((file) => alive && setLoad({ kind: 'ready', file }))
       .catch((err: unknown) => alive && setLoad({ kind: 'error', message: describeError(err) }));
     return () => {
       alive = false;
     };
-  }, [accountDir, entry.name, entry.origin]);
+  }, [accountDir, entry.name, entry.origin, entry.folder]);
   return load;
 }
 
@@ -64,45 +58,29 @@ function pathOf(load: FileLoad): string | null {
   return load.kind === 'ready' && load.file.state !== 'missing' ? load.file.path : null;
 }
 
-export function SkillDetail({ entry, accountDir, originText, onBack }: SkillDetailProps): React.JSX.Element {
-  const t = useT();
+export function SkillDetail({ entry, accountDir, originText }: SkillDetailProps): React.JSX.Element {
   const [tab, setTab] = useState<DetailTab>('summary');
   const load = useSkillFile(accountDir, entry);
   return (
     <div data-skill-detail={entry.name} className="flex flex-col gap-[12px]">
-      <button type="button" data-skill-detail-back="true" onClick={onBack} className="self-start text-[11px] text-mg-icon hover:text-mg-body">
-        {t('capabilities.skills.detail.back')}
-      </button>
-      <SkillDetailHeader entry={entry} accountDir={accountDir} path={pathOf(load)} />
+      <SkillDetailHeader entry={entry} path={pathOf(load)} />
       <DetailTabs tab={tab} onTab={setTab} />
       {tab === 'summary' ? <SkillSummary entry={entry} originText={originText} load={load} /> : <SkillContent load={load} />}
     </div>
   );
 }
 
-function SkillDetailHeader({ entry, accountDir, path }: { readonly entry: SkillEntry; readonly accountDir: string; readonly path: string | null }): React.JSX.Element {
+// Botones de tipo `button`: el detalle vive dentro del formulario del registro y un envío accidental sería «Guardar».
+function SkillDetailHeader({ entry, path }: { readonly entry: SkillEntry; readonly path: string | null }): React.JSX.Element {
   const t = useT();
-  const tryCommand = useWorkbenchStore((s) => s.tryCommandInNewConversation);
   const warn = (what: string) => (err: unknown): void => console.warn(what, describeError(err));
   const copy = (): void => void navigator.clipboard.writeText(`/${entry.name}`).catch(warn('No se pudo copiar la skill:'));
   const reveal = (file: string): void => void window.mage.revealFile(file).catch(warn('No se pudo abrir la carpeta de la skill:'));
-  const menu = [
-    { label: t('capabilities.skills.copy', { name: entry.name }), onSelect: copy },
-    ...(path === null ? [] : [{ label: t('capabilities.skills.detail.openFolder'), onSelect: () => reveal(path) }]),
-  ];
-  const tryIt = (): void => void tryCommand(accountDir, `/${entry.name}`).catch(warn('Probar en chat: no se pudo abrir la conversacion'));
   return (
-    <header className="flex items-start gap-[10px]">
-      <span className="grid h-[32px] w-[32px] flex-none place-items-center rounded-[7px] bg-mg-hover text-mg-sec"><Icon name="brain" size={16} /></span>
-      <div className="flex min-w-0 flex-1 flex-col gap-[3px]">
-        <div className="flex min-w-0 flex-wrap items-center gap-[6px]">
-          <h3 className="truncate text-[14px] font-semibold text-mg-text">{entry.name}</h3>
-          <MetaChip>{t(CHIP_KEYS[entry.origin])}</MetaChip>
-        </div>
-        <p data-skill-byline="true" className="truncate text-[11px] text-mg-ter">{bylineOf(t, entry)}</p>
-      </div>
-      <button type="button" data-skill-try="true" onClick={tryIt} className={MCP_BUTTON_CLASS}>{t('capabilities.skills.detail.try')}</button>
-      <RowMenu label={t('capabilities.row.menuAria', { name: entry.name })} items={menu} />
+    <header className="flex flex-wrap items-center gap-[8px]">
+      <p data-skill-byline="true" className="min-w-0 flex-1 truncate text-[11px] text-mg-ter">{bylineOf(t, entry)}</p>
+      <button type="button" data-skill-copy="true" onClick={copy} className={MCP_BUTTON_CLASS}>{t('capabilities.skills.copy', { name: entry.name })}</button>
+      {path !== null && <button type="button" data-skill-folder="true" onClick={() => reveal(path)} className={MCP_BUTTON_CLASS}>{t('capabilities.skills.detail.openFolder')}</button>}
     </header>
   );
 }

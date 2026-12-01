@@ -19,6 +19,7 @@ import {
   SETTINGS_CHANGED_CHANNEL,
   UI_LANGUAGE_CHANGED_CHANNEL,
   MODEL_CATALOG_CHANGED_CHANNEL,
+  COMMAND_CATALOG_CHANGED_CHANNEL,
   GH_PR_UPDATE_CHANNEL,
   WINDOW_TAB_RECEIVED_CHANNEL,
   CLOSE_PROMPT_CHANNEL,
@@ -43,17 +44,14 @@ import type {
 import type {
   AnswerPermissionParams,
   ModelCatalogChange,
+  CommandCatalogChange,
   CreateSessionParams,
-  HandoffPromptParams,
   JumpListOpenPayload,
   NotificationTarget,
-  EditCommandName,
   TitleBarOverlayColors,
-  ImprovePromptParams,
   LoadPanelLayoutParams,
   MageApi,
   NotifyParams,
-  OpenEditorParams,
   OpenTranscriptParams,
   ProviderApiKeySetParams,
   ProviderProbeParams,
@@ -65,6 +63,7 @@ import type {
   OpenArtifactParams,
   RecordArtifactParams,
   SaveConversationPrefsParams,
+  TransferHostOwnerParams,
   SaveSharedConfigParams,
   SendMessageParams,
   QueuedMessageParams,
@@ -75,6 +74,7 @@ import type {
   SessionEventPayload,
   AdoptableSession,
   SetModelParams,
+  RenameSessionParams,
   SetEffortParams,
   SetResumeOnResetParams,
   StopTaskParams,
@@ -115,6 +115,7 @@ const api: MageApi = {
   takeQueuedMessages: (sessionId: string) => ipcRenderer.invoke(IpcChannel.SessionQueueTake, sessionId),
   setModel: (params: SetModelParams) => ipcRenderer.invoke(IpcChannel.SessionSetModel, params),
   setEffort: (params: SetEffortParams) => ipcRenderer.invoke(IpcChannel.SessionSetEffort, params),
+  renameSession: (params: RenameSessionParams) => ipcRenderer.invoke(IpcChannel.SessionRename, params),
   setResumeOnReset: (params: SetResumeOnResetParams) => ipcRenderer.invoke(IpcChannel.SessionSetResumeOnReset, params),
   setPermissionMode: (params: SetPermissionModeParams) =>
     ipcRenderer.invoke(IpcChannel.SessionSetPermissionMode, params),
@@ -130,6 +131,7 @@ const api: MageApi = {
   getScratchDir: () => ipcRenderer.invoke(IpcChannel.SessionGetScratchDir),
   getScratchRoot: () => ipcRenderer.invoke(IpcChannel.SessionGetScratchRoot),
   getScratchRoots: () => ipcRenderer.invoke(IpcChannel.SessionGetScratchRoots),
+  homeDir: () => ipcRenderer.invoke(IpcChannel.SystemHomeDir),
   existsDirs: (paths: readonly string[]) => ipcRenderer.invoke(IpcChannel.FsExistsDirs, paths),
   isAgyInstalled: () => ipcRenderer.invoke(IpcChannel.AgyInstalled),
   probeProvider: (params: ProviderProbeParams) => ipcRenderer.invoke(IpcChannel.ProviderProbe, params),
@@ -142,10 +144,6 @@ const api: MageApi = {
   openPath: (path: string) => ipcRenderer.invoke(IpcChannel.OpenPath, path),
   openExternal: (url: string) => ipcRenderer.invoke(IpcChannel.OpenExternal, url),
   setTitleBarOverlay: (colors: TitleBarOverlayColors) => ipcRenderer.invoke(IpcChannel.TitleBarOverlay, colors),
-  runEditCommand: (command: EditCommandName) => ipcRenderer.invoke(IpcChannel.EditCommand, command),
-  openTerminal: (cwd: string) => ipcRenderer.invoke(IpcChannel.OpenTerminal, cwd),
-  listEditors: () => ipcRenderer.invoke(IpcChannel.EditorsList),
-  openEditor: (params: OpenEditorParams) => ipcRenderer.invoke(IpcChannel.OpenEditor, params),
   listAccounts: () => ipcRenderer.invoke(IpcChannel.AccountsList),
   refreshLogin: (configDir: string) => ipcRenderer.invoke(IpcChannel.AccountsRefreshLogin, configDir),
   reloadLogin: (configDir: string) => ipcRenderer.invoke(IpcChannel.AccountsReloadLogin, configDir),
@@ -209,7 +207,6 @@ const api: MageApi = {
   getAbout: () => ipcRenderer.invoke(IpcChannel.AboutGet),
   getStartupWarnings: () => ipcRenderer.invoke(IpcChannel.StartupWarningsGet),
   acquireConversationLock: (params: ConversationLockParams) => ipcRenderer.invoke(IpcChannel.ConversationLockAcquire, params),
-  takeOverConversationLock: (params: ConversationLockParams) => ipcRenderer.invoke(IpcChannel.ConversationLockTakeOver, params),
   releaseConversationLock: (params: ConversationLockParams) => ipcRenderer.invoke(IpcChannel.ConversationLockRelease, params),
   onConversationLockLost: (listener: (ref: ConversationLockRef) => void) => {
     const handler = (_: unknown, ref: ConversationLockRef) => listener(ref);
@@ -257,6 +254,7 @@ const api: MageApi = {
   loadModelCatalog: (accountDir: string) => ipcRenderer.invoke(IpcChannel.ModelCatalogLoad, accountDir),
   loadConversationPrefs: (sessionId: string) => ipcRenderer.invoke(IpcChannel.ConversationPrefsLoad, sessionId),
   saveConversationPrefs: (params: SaveConversationPrefsParams) => ipcRenderer.invoke(IpcChannel.ConversationPrefsSave, params),
+  transferHostOwner: (params: TransferHostOwnerParams) => ipcRenderer.invoke(IpcChannel.ConversationTransferHostOwner, params),
   recordArtifact: (params: RecordArtifactParams) => ipcRenderer.invoke(IpcChannel.ArtifactRecordSave, params),
   openArtifact: (params: OpenArtifactParams) => ipcRenderer.invoke(IpcChannel.ArtifactOpen, params),
   lookupArtifactPublisher: (url: string) => ipcRenderer.invoke(IpcChannel.ArtifactPublisherLookup, url),
@@ -271,8 +269,6 @@ const api: MageApi = {
   readEffectiveSettings: (params: ReadInstructionsParams) => ipcRenderer.invoke(IpcChannel.EffectiveSettingsRead, params),
   loadSettings: () => ipcRenderer.invoke(IpcChannel.SettingsLoad),
   saveSettings: (settings: AppSettings) => ipcRenderer.invoke(IpcChannel.SettingsSave, settings),
-  improvePrompt: (params: ImprovePromptParams) => ipcRenderer.invoke(IpcChannel.PromptImprove, params),
-  generateHandoff: (params: HandoffPromptParams) => ipcRenderer.invoke(IpcChannel.PromptHandoff, params),
   notify: (params: NotifyParams) => ipcRenderer.invoke(IpcChannel.NotifyShow, params),
   setWidgetEnabled: (enabled: boolean) => ipcRenderer.invoke(IpcChannel.WidgetSetEnabled, enabled),
   pushWidgetSnapshot: (snapshot: WidgetSnapshot) => ipcRenderer.send(IpcChannel.WidgetUpdate, snapshot),
@@ -323,7 +319,6 @@ const api: MageApi = {
   saveSharedConfig: (params: SaveSharedConfigParams) => ipcRenderer.invoke(IpcChannel.SharedConfigSave, params),
   loadMcpInventory: (params: McpInventoryParams) => ipcRenderer.invoke(IpcChannel.McpInventoryLoad, params),
   mutateMcpCommon: (params: McpCommonMutateParams) => ipcRenderer.invoke(IpcChannel.McpCommonMutate, params),
-  revealMcpCommon: (name: string) => ipcRenderer.invoke(IpcChannel.McpCommonReveal, name),
   previewMcpImport: (params: McpInventoryParams) => ipcRenderer.invoke(IpcChannel.McpImportPreview, params),
   applyMcpImport: (params: McpImportApplyParams) => ipcRenderer.invoke(IpcChannel.McpImportApply, params),
   probeMcpStatus: () => ipcRenderer.invoke(IpcChannel.McpStatusProbe),
@@ -363,6 +358,11 @@ const api: MageApi = {
     const handler = (_: unknown, change: ModelCatalogChange) => listener(change);
     ipcRenderer.on(MODEL_CATALOG_CHANGED_CHANNEL, handler);
     return () => ipcRenderer.removeListener(MODEL_CATALOG_CHANGED_CHANNEL, handler);
+  },
+  onCommandCatalogChanged: (listener: (change: CommandCatalogChange) => void) => {
+    const handler = (_: unknown, change: CommandCatalogChange) => listener(change);
+    ipcRenderer.on(COMMAND_CATALOG_CHANGED_CHANNEL, handler);
+    return () => ipcRenderer.removeListener(COMMAND_CATALOG_CHANGED_CHANNEL, handler);
   },
   onTabReceived: (listener: (tab: PersistedTab) => void) => {
     const handler = (_: unknown, tab: PersistedTab) => listener(tab);
@@ -404,6 +404,7 @@ const api: MageApi = {
   capabilitiesPluginCatalog: (accountDir) => ipcRenderer.invoke(IpcChannel.CapabilitiesPluginCatalog, accountDir),
   capabilitiesPluginAction: (params) => ipcRenderer.invoke(IpcChannel.CapabilitiesPluginAction, params),
   capabilitiesSkillFile: (params) => ipcRenderer.invoke(IpcChannel.CapabilitiesSkillFile, params),
+  capabilitiesUninstallSkill: (params) => ipcRenderer.invoke(IpcChannel.CapabilitiesUninstallSkill, params),
   // Navegador de Mage (F11b.3).
   browserList: () => ipcRenderer.invoke(IpcChannel.BrowserList),
   browserOpen: (sessionId) => ipcRenderer.invoke(IpcChannel.BrowserOpen, sessionId),
@@ -420,6 +421,7 @@ const api: MageApi = {
   browserSetBounds: (params) => ipcRenderer.invoke(IpcChannel.BrowserSetBounds, params),
   browserTakeControl: (sessionId) => ipcRenderer.invoke(IpcChannel.BrowserTakeControl, sessionId),
   browserReturnControl: (sessionId) => ipcRenderer.invoke(IpcChannel.BrowserReturnControl, sessionId),
+  browserFreezeFrame: (sessionId) => ipcRenderer.invoke(IpcChannel.BrowserFreezeFrame, sessionId),
   browserPenCapture: (sessionId) => ipcRenderer.invoke(IpcChannel.BrowserPenCapture, sessionId),
   browserPenCompose: (params) => ipcRenderer.invoke(IpcChannel.BrowserPenCompose, params),
   onBrowserState: (listener) => {

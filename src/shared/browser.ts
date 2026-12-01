@@ -70,6 +70,12 @@ export interface BrowserPenCapture {
   readonly elements: readonly BrowserPenElement[];
 }
 
+// La página tal como se ve ahora, para congelarla bajo un menú o un diálogo (el renderer la pinta como `data:`).
+export interface BrowserFreezeFrame {
+  readonly mime: 'image/png';
+  readonly base64: string;
+}
+
 export interface BrowserPenResult {
   readonly attachment: ImageAttachment;
   readonly elementsText: string;

@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useT } from '../../i18n/uiLanguage';
 import { motion } from 'motion/react';
-import { POPOVER_VARIANTS, TAB_COLOR_SWATCH_TRANSITION } from '../motionPresets';
+import { TAB_COLOR_SWATCH_TRANSITION, menuDirectionFor, menuVariantsFor } from '../motionPresets';
 import { TAB_COLOR_COUNT } from '../tabActions';
 import type { DropZone } from '../splitLayout';
 
@@ -104,13 +104,14 @@ export function TabContextMenu({
   // confirmacion de "Cerrar todas", el contenido del menu ya no cambia de alto mientras esta abierto.
   const left = Math.max(0, Math.min(x, window.innerWidth - size.width - MENU_MARGIN_PX));
   const top = Math.max(0, Math.min(y, window.innerHeight - size.height - MENU_MARGIN_PX));
+  const direction = menuDirectionFor(y, top);
 
   return createPortal(
     <>
       {/* Capa invisible: un clic fuera cierra el menu. */}
       <div className="fixed inset-0 z-[9998]" onClick={onClose} onContextMenu={(e) => { e.preventDefault(); onClose(); }} />
       <motion.div
-        variants={POPOVER_VARIANTS}
+        variants={menuVariantsFor(direction)}
         initial="initial"
         animate="animate"
         exit="exit"
@@ -197,6 +198,7 @@ export function ColorSwatches({
       {Array.from({ length: TAB_COLOR_COUNT }, (_, index) => (
         <motion.button
           key={index}
+          type="button"
           whileHover={{ scale: 1.15 }}
           transition={TAB_COLOR_SWATCH_TRANSITION}
           onClick={() => onPick(index)}
@@ -207,6 +209,7 @@ export function ColorSwatches({
         />
       ))}
       <button
+        type="button"
         onClick={() => onPick(undefined)}
         aria-label={autoLabel}
         aria-pressed={selected === undefined}

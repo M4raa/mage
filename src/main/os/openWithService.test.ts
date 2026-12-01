@@ -144,68 +144,6 @@ describe('OpenWithService', () => {
     await expect(new OpenWithService(d).openPath('/no/existe')).rejects.toThrow(/no such directory/);
   });
 
-  it('openTerminal_spawneaElComandoDelSOConElCwd', () => {
-    const spawnDetached = vi.fn();
-    const d = deps({ platform: 'darwin', spawnDetached });
-
-    new OpenWithService(d).openTerminal('/proj');
-
-    expect(spawnDetached).toHaveBeenCalledWith('open', ['-a', 'Terminal', '/proj'], '/proj');
-  });
-
-  it('openTerminal_cwdVacio_lanza', () => {
-    expect(() => new OpenWithService(deps()).openTerminal('  ')).toThrow(/cwd/i);
-  });
-
-  it('listAvailableEditors_ningunoEnPath_devuelveVacio', () => {
-    const d = deps({ isCommandAvailable: () => false });
-
-    expect(new OpenWithService(d).listAvailableEditors()).toEqual([]);
-  });
-
-  it('listAvailableEditors_filtraPorDisponibilidad', () => {
-    const d = deps({ isCommandAvailable: (bin) => bin === 'code' || bin === 'cursor' });
-
-    const editors = new OpenWithService(d).listAvailableEditors();
-
-    expect(editors.map((e) => e.bin)).toEqual(['code', 'cursor']);
-  });
-
-  it('openEditor_win32_lanzaViaCmdSlashCConElCwd', () => {
-    const spawnDetached = vi.fn();
-    const d = deps({ platform: 'win32', spawnDetached });
-
-    new OpenWithService(d).openEditor('code', 'C:\\proj');
-
-    expect(spawnDetached).toHaveBeenCalledWith('cmd', ['/c', 'code', 'C:\\proj'], 'C:\\proj');
-  });
-
-  it('openEditor_posix_lanzaElBinDirecto', () => {
-    const spawnDetached = vi.fn();
-    const d = deps({ platform: 'linux', spawnDetached });
-
-    new OpenWithService(d).openEditor('cursor', '/proj');
-
-    expect(spawnDetached).toHaveBeenCalledWith('cursor', ['/proj'], '/proj');
-  });
-
-  it('openEditor_cwdVacio_lanza', () => {
-    expect(() => new OpenWithService(deps()).openEditor('code', ' ')).toThrow(/cwd/i);
-  });
-
-  it('openEditor_binVacio_lanza', () => {
-    expect(() => new OpenWithService(deps()).openEditor('', '/proj')).toThrow(/bin/i);
-  });
-
-  it("openEditor_binFueraDelWhitelist_lanzaYNoLanzaProceso", () => {
-    // B3: el bin llega del renderer y en Windows acaba en `cmd /c`, donde `&` encadena comandos.
-    // Lo que se comprueba no es solo que lance: es que NO se haya spawneado nada.
-    const spawned: string[] = [];
-    const service = new OpenWithService({ ...deps(), spawnDetached: (command: string) => { spawned.push(command); } });
-
-    expect(() => service.openEditor("code&calc", "/proj")).toThrow(/no permitido/i);
-    expect(spawned).toEqual([]);
-  });
 });
 
 // Fase 9.2: el alta de cuenta abre el login en ventana PRIVADA. Si no la hay, se abre igual en el

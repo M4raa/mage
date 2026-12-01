@@ -7,7 +7,15 @@ import type { Tab } from './types';
 import {
   accountToOpenWith,
   descendantRows,
-  foldedIndicator,
+  foldedGlyph,
+  makeGlyphOf,
+  needsTray,
+  needsYou,
+  nextNeeding,
+  projectCounts,
+  projectNameOfRow,
+  rowGlyph,
+  type RowGlyph,
   withPendingDelegates,
   applySidebarFilter,
   buildSidebarRows,
@@ -16,7 +24,6 @@ import {
   folderProjectName,
   groupSidebarRows,
   mergeAccountHistories,
-  missingOwnerOf,
   moveProjectKey,
   nestDelegatedRows,
   normalizeFolderKey,
@@ -25,7 +32,6 @@ import {
   type ProjectGroup,
   projectSummary,
   providerMonogram,
-  rowIndicator,
   type AccountConversation,
   type FilterContext,
   type GroupContext,
@@ -89,7 +95,7 @@ describe('mergeAccountHistories', () => {
       { accountId: 'acc-b', items: [item] },
     ]);
 
-    expect(merged).toEqual([{ item, accountId: 'acc-b', accountKnown: true }]);
+    expect(merged).toEqual([{ item, accountId: 'acc-b' }]);
   });
 
   it('mergeAccountHistories_unknownLastAccount_keepsFirstList', () => {
@@ -100,9 +106,8 @@ describe('mergeAccountHistories', () => {
       { accountId: 'acc-b', items: [item] },
     ]);
 
-    expect(merged.map((entry) => entry.accountId)).toEqual(['acc-a']);
-    // Sale en las dos y nadie apuntó con cuál se usó: no es de ninguna (antes se enseñaba la primera, la activa).
-    expect(merged[0]?.accountKnown).toBe(false);
+    // Sale en las dos y nadie apuntó con cuál se usó: queda una vez, con la primera que la listó.
+    expect(merged).toEqual([{ item, accountId: 'acc-a' }]);
   });
 
   it('mergeAccountHistories_soloLaListaUnaCuenta_esDeEsaCuenta', () => {
@@ -110,15 +115,15 @@ describe('mergeAccountHistories', () => {
 
     const merged = mergeAccountHistories([{ accountId: 'acc-a', items: [item] }, { accountId: 'acc-b', items: [] }]);
 
-    expect(merged).toEqual([{ item, accountId: 'acc-a', accountKnown: true }]);
+    expect(merged).toEqual([{ item, accountId: 'acc-a' }]);
   });
 
-  it('mergeAccountHistories_ultimaCuentaEsLaPrimeraQueLaLista_conocida', () => {
+  it('mergeAccountHistories_ultimaCuentaEsLaPrimeraQueLaLista_laConserva', () => {
     const item = summary({ lastAccountId: 'acc-a' });
 
     const merged = mergeAccountHistories([{ accountId: 'acc-a', items: [item] }, { accountId: 'acc-b', items: [item] }]);
 
-    expect(merged).toEqual([{ item, accountId: 'acc-a', accountKnown: true }]);
+    expect(merged).toEqual([{ item, accountId: 'acc-a' }]);
   });
 
   it('mergeAccountHistories_codexSameIdOtherProvider_keepsBoth', () => {
@@ -160,6 +165,43 @@ describe('buildSidebarRows', () => {
     const rows = buildSidebarRows([open], history, {});
 
     expect(rows.map((row) => (row.kind === 'tab' ? 'tab' : row.item.sessionId))).toEqual(['new', 'tab', 'old']);
+  });
+
+  it('buildSidebarRows_conversacionDeTarea_noSale', () => {
+    const history: AccountConversation[] = [
+      { item: summary({ sessionId: 'normal' }), accountId: 'acc-a' },
+      { item: summary({ sessionId: 'de-tarea', isScheduled: true, createdByTaskId: 'task-1' }), accountId: 'acc-a' },
+    ];
+
+    const rows = buildSidebarRows([], history, {});
+
+    expect(rows.map((row) => (row.kind === 'history' ? row.item.sessionId : 'tab'))).toEqual(['normal']);
+  });
+
+  it('buildSidebarRows_pestanaAbiertaDeUnaTarea_noSaleEnLaLista', () => {
+    const history: AccountConversation[] = [{ item: summary({ sessionId: 's1', createdByTaskId: 'task-1' }), accountId: 'acc-a' }];
+    const open = tab({ resumeSessionId: 's1' });
+
+    const rows = buildSidebarRows([open], history, {});
+
+    expect(rows).toEqual([]);
+  });
+
+  it('buildSidebarRows_programadaPorTranscripcionSinTareaDeMage_sigueSaliendo', () => {
+    const history: AccountConversation[] = [{ item: summary({ sessionId: 'desktop', isScheduled: true }), accountId: 'acc-a' }];
+
+    const rows = buildSidebarRows([], history, {});
+
+    expect(rows).toHaveLength(1);
+  });
+
+  it('buildSidebarRows_buscarPorElTituloDeUnaTarea_noLaEncuentra', () => {
+    const history: AccountConversation[] = [{ item: summary({ sessionId: 'de-tarea', title: 'informe diario', createdByTaskId: 'task-1' }), accountId: 'acc-a' }];
+    const rows = buildSidebarRows([], history, {});
+
+    const filtered = applySidebarFilter(rows, { ...EMPTY_SIDEBAR_FILTER, query: 'informe' }, { isOpen: () => false, needsYou: () => false, archivedIds: new Set(), sessionIdByChat: {} });
+
+    expect(filtered.rows).toEqual([]);
   });
 });
 
@@ -379,81 +421,168 @@ describe('moveProjectKey', () => {
 
 describe('applySidebarFilter', () => {
   const fctx = (over: Partial<FilterContext> = {}): FilterContext => ({
-    isWorking: () => false,
+    isOpen: (row) => row.kind === 'tab',
+    needsYou: () => false,
     archivedIds: new Set(),
     sessionIdByChat: {},
     ...over,
   });
+  const tabRow = (id: string, title = 'abierta'): SidebarRow => ({ kind: 'tab', tab: tab({ id, title }), accountId: 'acc-a' });
+  const idsOf = (rows: readonly SidebarRow[]): (string | undefined)[] => rows.map((row) => sidebarRowId(row, {}) ?? (row.kind === 'tab' ? row.tab.id : undefined));
+  const scope = (value: 'all' | 'open' | 'need') => ({ ...EMPTY_SIDEBAR_FILTER, scope: value });
 
-  it('applySidebarFilter_archivedHiddenNotCounted', () => {
+  it('applySidebarFilter_scopeOpen_keepsTabsAndBackgroundRows', () => {
+    const rows = [tabRow('t1'), historyRow({ sessionId: 'cerrada' }), historyRow({ sessionId: 'fondo' })];
+    const isOpen = (row: SidebarRow): boolean => row.kind === 'tab' || (row.kind === 'history' && row.item.sessionId === 'fondo');
+
+    const result = applySidebarFilter(rows, scope('open'), fctx({ isOpen }));
+
+    expect(idsOf(result.rows)).toEqual(['t1', 'fondo']);
+  });
+
+  it('applySidebarFilter_scopeNeed_keepsOnlyRowsThatNeedYou', () => {
+    const rows = [tabRow('t1'), tabRow('t2'), historyRow({ sessionId: 'h1' })];
+    const needsYou = (row: SidebarRow): boolean => row.kind === 'tab' && row.tab.id === 't2';
+
+    const result = applySidebarFilter(rows, scope('need'), fctx({ needsYou }));
+
+    expect(idsOf(result.rows)).toEqual(['t2']);
+  });
+
+  it('applySidebarFilter_archivedRow_goesToArchivedNotRows', () => {
     const rows = [historyRow({ sessionId: 'a' }), historyRow({ sessionId: 'b' })];
 
     const result = applySidebarFilter(rows, EMPTY_SIDEBAR_FILTER, fctx({ archivedIds: new Set(['b']) }));
 
-    expect(result.rows).toHaveLength(1);
-    expect(result.hiddenCount).toBe(0);
+    expect(idsOf(result.rows)).toEqual(['a']);
+    expect(idsOf(result.archived)).toEqual(['b']);
   });
 
-  it('applySidebarFilter_archivedOnly_showsOnlyArchived', () => {
+  it('applySidebarFilter_scopeNotAll_returnsNoArchived', () => {
     const rows = [historyRow({ sessionId: 'a' }), historyRow({ sessionId: 'b' })];
 
-    const result = applySidebarFilter(rows, { ...EMPTY_SIDEBAR_FILTER, archived: true }, fctx({ archivedIds: new Set(['b']) }));
+    const open = applySidebarFilter(rows, scope('open'), fctx({ archivedIds: new Set(['b']), isOpen: () => true }));
+    const need = applySidebarFilter(rows, scope('need'), fctx({ archivedIds: new Set(['b']), needsYou: () => true }));
 
-    expect(result.rows.map((row) => (row.kind === 'history' ? row.item.sessionId : ''))).toEqual(['b']);
+    expect(open.archived).toEqual([]);
+    expect(need.archived).toEqual([]);
   });
 
-  it('applySidebarFilter_providerFilter_countsHidden', () => {
-    const rows = [historyRow({ sessionId: 'a' }), historyRow({ sessionId: 'b', providerId: 'codex' })];
-
-    const result = applySidebarFilter(rows, { ...EMPTY_SIDEBAR_FILTER, provider: 'codex' }, fctx());
-
-    expect(result.rows).toHaveLength(1);
-    expect(result.hiddenCount).toBe(1);
-  });
-
-  it('applySidebarFilter_cuentaYFilaSinCuentaConocida_laOculta', () => {
-    const known = historyRow({ sessionId: 'a' });
-    const unknown: SidebarRow = { ...historyRow({ sessionId: 'b' }), accountKnown: false } as SidebarRow;
-
-    const result = applySidebarFilter([known, unknown], { ...EMPTY_SIDEBAR_FILTER, accountId: known.accountId }, fctx());
-
-    expect(result.rows.map((row) => sidebarRowId(row, {}))).toEqual(['a']);
-  });
-
-  it('applySidebarFilter_queryAndAccount_combine', () => {
+  it('applySidebarFilter_query_filtersArchivedToo', () => {
     const rows = [
-      historyRow({ sessionId: 'a', title: 'Arreglar login' }, 'acc-a'),
-      historyRow({ sessionId: 'b', title: 'Arreglar login' }, 'acc-b'),
-      historyRow({ sessionId: 'c', title: 'Otra cosa' }, 'acc-a'),
+      historyRow({ sessionId: 'a', title: 'Arreglar login' }),
+      historyRow({ sessionId: 'b', title: 'Arreglar login' }),
+      historyRow({ sessionId: 'c', title: 'Otra cosa' }),
     ];
 
-    const result = applySidebarFilter(rows, { ...EMPTY_SIDEBAR_FILTER, query: ' LOGIN ', accountId: 'acc-a' }, fctx());
+    const result = applySidebarFilter(rows, { ...EMPTY_SIDEBAR_FILTER, query: ' LOGIN ' }, fctx({ archivedIds: new Set(['b', 'c']) }));
 
-    expect(result.rows).toHaveLength(1);
+    expect(idsOf(result.rows)).toEqual(['a']);
+    expect(idsOf(result.archived)).toEqual(['b']);
+  });
+
+  it('applySidebarFilter_hiddenCount_countsScopeAndQueryButNotArchived', () => {
+    const rows = [
+      tabRow('t1', 'Arreglar login'),
+      tabRow('t2', 'Otra cosa'),
+      historyRow({ sessionId: 'h1', title: 'Arreglar login' }),
+      historyRow({ sessionId: 'arch', title: 'Arreglar login' }),
+    ];
+
+    const result = applySidebarFilter(rows, { scope: 'open', query: 'login' }, fctx({ archivedIds: new Set(['arch']) }));
+
+    expect(idsOf(result.rows)).toEqual(['t1']);
+    // Fuera quedan t2 (la búsqueda) y h1 (el selector); la archivada no cuenta como oculta.
     expect(result.hiddenCount).toBe(2);
+  });
+
+  it('applySidebarFilter_emptyRows_returnsEmpty', () => {
+    const result = applySidebarFilter([], scope('need'), fctx());
+
+    expect(result).toEqual({ rows: [], archived: [], hiddenCount: 0 });
   });
 });
 
-describe('rowIndicator y projectSummary', () => {
-  it('rowIndicator_permissionBeatsError', () => {
-    expect(rowIndicator({ status: 'needs_permission', background: undefined, readOnly: false })).toBe('attention');
-    expect(rowIndicator({ status: 'error', background: 'needs_action', readOnly: false })).toBe('attention');
-    expect(rowIndicator({ status: 'error', background: 'working', readOnly: true })).toBe('error');
+describe('rowGlyph y projectSummary', () => {
+  // Una pestaña abierta, quieta, oculta y sin nada pendiente; cada caso cambia solo lo que prueba.
+  const baseGlyph: Parameters<typeof rowGlyph>[0] = {
+    status: 'idle',
+    background: undefined,
+    readOnly: false,
+    unseenTurn: false,
+    visible: false,
+    isTab: true,
+  };
+
+  it('rowGlyph_permissionAndUnseen_attentionWins', () => {
+    expect(rowGlyph({ ...baseGlyph, status: 'needs_permission', unseenTurn: true })).toBe('attention');
+    expect(rowGlyph({ ...baseGlyph, isTab: false, background: 'needs_action' })).toBe('attention');
   });
 
-  it('rowIndicator_backgroundWorking_isWorking', () => {
-    expect(rowIndicator({ status: 'idle', background: 'working', readOnly: true })).toBe('working');
-    expect(rowIndicator({ status: 'streaming', background: undefined, readOnly: false })).toBe('working');
+  it('rowGlyph_errorBeatsTurn', () => {
+    expect(rowGlyph({ ...baseGlyph, status: 'error', unseenTurn: true })).toBe('error');
   });
 
-  it('rowIndicator_idle_null', () => {
-    expect(rowIndicator({ status: undefined, background: 'done', readOnly: false })).toBeNull();
-    expect(rowIndicator({ status: 'idle', background: undefined, readOnly: true })).toBe('readOnly');
+  it('rowGlyph_backgroundDone_isTurn', () => {
+    expect(rowGlyph({ ...baseGlyph, isTab: false, background: 'done' })).toBe('turn');
   });
 
-  it('projectSummary_countsAttentionAndWorking', () => {
-    expect(projectSummary(['attention', null, 'attention', 'working'])).toEqual({ attention: 2, working: true });
-    expect(projectSummary([])).toEqual({ attention: 0, working: false });
+  it('rowGlyph_unseenOverWorking_isTurn', () => {
+    expect(rowGlyph({ ...baseGlyph, status: 'streaming', unseenTurn: true })).toBe('turn');
+    expect(rowGlyph({ ...baseGlyph, status: 'streaming' })).toBe('working');
+    expect(rowGlyph({ ...baseGlyph, isTab: false, background: 'working' })).toBe('working');
+  });
+
+  it('rowGlyph_readOnlyVisibleTab_isReadOnly', () => {
+    expect(rowGlyph({ ...baseGlyph, readOnly: true, visible: true })).toBe('readOnly');
+  });
+
+  it('rowGlyph_visibleIdleTab_isVisible', () => {
+    expect(rowGlyph({ ...baseGlyph, visible: true })).toBe('visible');
+  });
+
+  it('rowGlyph_hiddenIdleTab_isOpen', () => {
+    expect(rowGlyph(baseGlyph)).toBe('open');
+  });
+
+  it('rowGlyph_idleHistory_isClosed', () => {
+    expect(rowGlyph({ ...baseGlyph, isTab: false, status: undefined })).toBe('closed');
+  });
+
+  it('projectSummary_mixed_countsAttentionTurnAndWorking', () => {
+    expect(projectSummary(['attention', 'closed', 'attention', 'working', 'turn'])).toEqual({ attention: 2, turn: 1, working: true });
+    expect(projectSummary([])).toEqual({ attention: 0, turn: 0, working: false });
+  });
+
+  it('needsYou_attentionAndTurnOnly', () => {
+    expect(needsYou('attention')).toBe(true);
+    expect(needsYou('turn')).toBe(true);
+    expect(needsYou('error')).toBe(false);
+    expect(needsYou('working')).toBe(false);
+  });
+});
+
+describe('makeGlyphOf', () => {
+  const emptyCtx = { statuses: new Map(), readOnlyIds: new Set<string>(), unseenIds: new Set<string>(), visibleIds: new Set<string>(), backgroundOf: () => undefined };
+
+  it('makeGlyphOf_tabRow_readsEveryContextSet', () => {
+    // Arrange
+    const row: SidebarRow = { kind: 'tab', tab: tab({ id: 'b' }), accountId: 'acc-a' };
+    const glyphOf = (ctx: Partial<typeof emptyCtx>) => makeGlyphOf({ ...emptyCtx, ...ctx })(row);
+
+    // Act + Assert
+    expect(glyphOf({})).toBe('open');
+    expect(glyphOf({ visibleIds: new Set(['b']) })).toBe('visible');
+    expect(glyphOf({ unseenIds: new Set(['b']) })).toBe('turn');
+    expect(glyphOf({ readOnlyIds: new Set(['b']) })).toBe('readOnly');
+    expect(glyphOf({ statuses: new Map([['b', 'needs_permission' as const]]) })).toBe('attention');
+  });
+
+  it('makeGlyphOf_historyRowInBackground_usesItsState', () => {
+    const glyphOf = makeGlyphOf({ ...emptyCtx, backgroundOf: () => ({ state: 'done' }) as BackgroundSession });
+
+    expect(glyphOf(historyRow())).toBe('turn');
+    expect(makeGlyphOf(emptyCtx)(historyRow())).toBe('closed');
   });
 });
 
@@ -512,32 +641,6 @@ describe('recentFolderProjects', () => {
   });
 });
 
-describe('missingOwnerOf', () => {
-  const known = (id: string): boolean => id === 'acc-a';
-  const historyRow = (item: ConversationSummary): SidebarRow => ({ kind: 'history', item, accountId: 'acc-a' });
-  const tabRow = (over: Partial<Tab>): SidebarRow => ({ kind: 'tab', tab: tab({ accountId: 'acc-x', ...over }), accountId: 'acc-x' });
-
-  it('missingOwnerOf_historialConDuenaBorrada_devuelveLaDuena', () => {
-    expect(missingOwnerOf(historyRow(summary({ hostOwnerAccountId: 'acc-x' })), known)).toBe('acc-x');
-  });
-
-  it('missingOwnerOf_historialConDuenaViva_undefined', () => {
-    expect(missingOwnerOf(historyRow(summary({ hostOwnerAccountId: 'acc-a' })), known)).toBeUndefined();
-  });
-
-  it('missingOwnerOf_historialSinDuena_undefined', () => {
-    expect(missingOwnerOf(historyRow(summary()), known)).toBeUndefined();
-  });
-
-  it('missingOwnerOf_pestanaFijadaSinCuenta_devuelveSuCuenta', () => {
-    expect(missingOwnerOf(tabRow({ accountPinned: true }), known)).toBe('acc-x');
-  });
-
-  it('missingOwnerOf_pestanaNoFijada_undefined', () => {
-    expect(missingOwnerOf(tabRow({}), known)).toBeUndefined();
-  });
-});
-
 // Decisión 13-11: subsesiones del MCP sin pestaña.
 describe('withPendingDelegates', () => {
   const host = (over: Partial<AdoptableSession> = {}): AdoptableSession => ({
@@ -591,20 +694,142 @@ describe('descendantRows', () => {
   });
 });
 
-describe('foldedIndicator', () => {
-  it('foldedIndicator_hijaPidePermiso_atencion', () => {
-    expect(foldedIndicator(null, [null, 'attention'])).toBe('attention');
+describe('foldedGlyph', () => {
+  it('foldedGlyph_childAttention_propagates', () => {
+    expect(foldedGlyph('open', ['closed', 'attention'])).toBe('attention');
   });
 
-  it('foldedIndicator_propiaTrabajandoHijaConError_error', () => {
-    expect(foldedIndicator('working', ['error'])).toBe('error');
+  it('foldedGlyph_ownWorkingChildError_error', () => {
+    expect(foldedGlyph('working', ['error'])).toBe('error');
   });
 
-  it('foldedIndicator_hijaSoloLectura_noSube', () => {
-    expect(foldedIndicator(null, ['readOnly'])).toBeNull();
+  it('foldedGlyph_childTurn_propagates', () => {
+    expect(foldedGlyph('visible', ['turn'])).toBe('turn');
+    expect(foldedGlyph('working', ['turn'])).toBe('turn');
+    expect(foldedGlyph('turn', ['working'])).toBe('turn');
   });
 
-  it('foldedIndicator_sinNada_null', () => {
-    expect(foldedIndicator(null, [])).toBeNull();
+  it('foldedGlyph_childReadOnly_doesNotPropagate', () => {
+    expect(foldedGlyph('open', ['readOnly', 'visible'])).toBe('open');
+  });
+
+  it('foldedGlyph_noDescendants_keepsOwn', () => {
+    expect(foldedGlyph('closed', [])).toBe('closed');
+  });
+});
+
+describe('needsTray y nextNeeding', () => {
+  const rowOf = (sessionId: string, updatedAtMs: number, over: Partial<ConversationSummary> = {}): SidebarRow => historyRow({ sessionId, updatedAtMs, ...over });
+  const glyphsBy = (glyphs: Readonly<Record<string, RowGlyph>>) => (row: SidebarRow): RowGlyph => glyphs[sidebarRowId(row, {}) ?? ''] ?? 'closed';
+  const idsOf = (rows: readonly SidebarRow[]): (string | undefined)[] => rows.map((row) => sidebarRowId(row, {}));
+
+  it('needsTray_attentionBeforeTurn_thenRecency', () => {
+    // Arrange
+    const rows = [rowOf('turn-viejo', 10), rowOf('turn-nuevo', 50), rowOf('permiso-viejo', 5), rowOf('permiso-nuevo', 20)];
+    const glyphOf = glyphsBy({ 'turn-viejo': 'turn', 'turn-nuevo': 'turn', 'permiso-viejo': 'attention', 'permiso-nuevo': 'attention' });
+
+    // Act
+    const tray = needsTray(rows, glyphOf);
+
+    // Assert
+    expect(idsOf(tray)).toEqual(['permiso-nuevo', 'permiso-viejo', 'turn-nuevo', 'turn-viejo']);
+  });
+
+  it('needsTray_noneNeedsYou_returnsEmpty', () => {
+    const rows = [rowOf('a', 1), rowOf('b', 2), rowOf('c', 3)];
+
+    expect(needsTray(rows, glyphsBy({ a: 'working', b: 'error', c: 'visible' }))).toEqual([]);
+    expect(needsTray([], glyphsBy({}))).toEqual([]);
+  });
+
+  it('needsTray_includesSubsessionsAndPinned', () => {
+    // Arrange: una hija de otra fila y una fijada, las dos esperando.
+    const rows = [rowOf('madre', 1), rowOf('hija', 2, { createdByConversationId: 'madre' }), rowOf('fijada', 3)];
+    const glyphOf = glyphsBy({ hija: 'turn', fijada: 'attention' });
+
+    // Act: la bandeja recibe las filas planas, sin agrupar ni anidar.
+    const tray = needsTray(rows, glyphOf);
+
+    // Assert
+    expect(idsOf(tray)).toEqual(['fijada', 'hija']);
+  });
+
+  it('needsTray_equalRecency_keepsInputOrder', () => {
+    const rows = [rowOf('a', 7), rowOf('b', 7), rowOf('c', 7)];
+
+    expect(idsOf(needsTray(rows, glyphsBy({ a: 'turn', b: 'turn', c: 'turn' })))).toEqual(['a', 'b', 'c']);
+  });
+
+  const idOf = (id: string): string => id;
+
+  it('nextNeeding_noCurrent_returnsFirst', () => {
+    expect(nextNeeding(['a', 'b', 'c'], undefined, idOf)).toBe('a');
+    expect(nextNeeding(['a', 'b', 'c'], 'fuera', idOf)).toBe('a');
+  });
+
+  it('nextNeeding_currentInMiddle_returnsNext', () => {
+    expect(nextNeeding(['a', 'b', 'c'], 'a', idOf)).toBe('b');
+  });
+
+  it('nextNeeding_currentLast_wrapsToFirst', () => {
+    expect(nextNeeding(['a', 'b', 'c'], 'c', idOf)).toBe('a');
+  });
+
+  it('nextNeeding_empty_returnsUndefined', () => {
+    expect(nextNeeding([], 'a', idOf)).toBeUndefined();
+    expect(nextNeeding([], undefined, idOf)).toBeUndefined();
+  });
+});
+
+describe('projectNameOfRow', () => {
+  it('projectNameOfRow_scratchRow_returnsNull', () => {
+    const ctx = groupCtx({ scratchRoots: ['C:\\tmp\\mage'] });
+
+    expect(projectNameOfRow(historyRow({ cwd: 'C:\\tmp\\mage\\abc' }), ctx)).toBeNull();
+    expect(projectNameOfRow(historyRow({ cwd: '' }), ctx)).toBeNull();
+  });
+
+  it('projectNameOfRow_userProject_returnsItsName', () => {
+    const ctx = groupCtx({ projects: [project({ id: 'p1', name: 'Mi proyecto', sessionIds: ['s1'] })] });
+
+    expect(projectNameOfRow(historyRow({ sessionId: 's1' }), ctx)).toBe('Mi proyecto');
+  });
+
+  it('projectNameOfRow_folderRow_returnsFolderName', () => {
+    expect(projectNameOfRow(historyRow({ cwd: 'C:\\vg\\proyecto-a' }), groupCtx())).toBe('proyecto-a');
+  });
+});
+
+describe('projectCounts', () => {
+  const FOLDER_KEY = 'd:c:/vg/proyecto-a';
+
+  it('projectCounts_pinnedRow_notCounted', () => {
+    const rows = [historyRow({ sessionId: 'a' }), historyRow({ sessionId: 'b' }), historyRow({ sessionId: 'fijada' })];
+    const groups = groupSidebarRows(rows, groupCtx({ pinnedIds: new Set(['fijada']) }));
+
+    const counts = projectCounts(groups, {});
+
+    expect(counts.get(FOLDER_KEY)).toBe(2);
+  });
+
+  it('projectCounts_subsessions_counted', () => {
+    const rows = [
+      historyRow({ sessionId: 'madre' }),
+      historyRow({ sessionId: 'hija', createdByConversationId: 'madre' }),
+      historyRow({ sessionId: 'nieta', createdByConversationId: 'hija' }),
+    ];
+    const groups = groupSidebarRows(rows, groupCtx());
+
+    const counts = projectCounts(groups, {});
+
+    expect(counts.get(FOLDER_KEY)).toBe(3);
+  });
+
+  it('projectCounts_emptyProject_isZero', () => {
+    const groups = groupSidebarRows([], groupCtx({ projects: [project({ id: 'p1' })] }));
+
+    const counts = projectCounts(groups, {});
+
+    expect(counts.get('p:p1')).toBe(0);
   });
 });

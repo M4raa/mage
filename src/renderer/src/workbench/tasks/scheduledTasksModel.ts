@@ -10,6 +10,7 @@ import { taskDisplayName } from './taskView';
 const PROMPT_PREVIEW_CHARS = 280;
 const ELLIPSIS = '…';
 const DEFAULT_DESKTOP_RUNS = 3;
+const DEFAULT_TASK_RUNS = 5;
 const SUNDAY_2024_01_07_DAY = 7; // el 7-1-2024 fue domingo: base de `weekdayName`
 
 const includesText = (haystack: string, needle: string): boolean => haystack.toLowerCase().includes(needle);
@@ -90,6 +91,18 @@ export function desktopTaskOf(file: DesktopScheduledTaskFile): DesktopTaskView {
     description: attributes.description ?? '',
     promptPreview,
   };
+}
+
+// Las últimas ejecuciones de una tarea de Mage: sus conversaciones (las marcó el índice), la más reciente primero.
+export function taskRunsOf(
+  history: readonly { readonly accountId: string; readonly item: ConversationSummary }[],
+  taskId: string,
+  limit: number = DEFAULT_TASK_RUNS,
+): readonly { readonly accountId: string; readonly item: ConversationSummary }[] {
+  return history
+    .filter((entry) => entry.item.createdByTaskId === taskId)
+    .sort((a, b) => b.item.updatedAtMs - a.item.updatedAtMs)
+    .slice(0, limit);
 }
 
 // Las últimas conversaciones que creó una tarea de Claude Desktop: programadas y tituladas con su nombre.

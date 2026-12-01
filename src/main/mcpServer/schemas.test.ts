@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { askCreatorInputSchema, closeInputSchema, createInputSchema, readInputSchema } from './schemas';
+import { askCreatorInputSchema, closeInputSchema, createInputSchema, readInputSchema, setResumeOnResetInputSchema } from './schemas';
 
 const REQUEST = 'r-1';
 const BASE = { requestId: REQUEST, provider: 'claude', cwd: '/synthetic', prompt: 'p' };
@@ -47,6 +47,50 @@ describe('MCP input diagnostics', () => {
     const messages = messagesOf(askCreatorInputSchema, input);
     // Assert
     expect(messages).toEqual(['Se requiere texto']);
+  });
+
+  it('createInput_detachedTrue_aceptaYConservaElResto', () => {
+    // Arrange
+    const input = { ...BASE, detached: true, resumeOnReset: true, model: 'm', title: 'T' };
+    // Act
+    const parsed = createInputSchema.safeParse(input);
+    // Assert
+    expect(parsed).toMatchObject({ success: true, data: { detached: true, resumeOnReset: true, model: 'm', title: 'T' } });
+  });
+
+  it('createInput_detachedNoBooleano_rechazaConLoRecibido', () => {
+    expect(messagesOf(createInputSchema, { ...BASE, detached: 'sí' })).toEqual(['detached: valor recibido sí']);
+  });
+
+  it.each([['close'], ['keepAlive']])('createInput_detachedConOnDone_%s_rechazaConElValor', (onDone) => {
+    // Arrange
+    const input = { ...BASE, detached: true, onDone };
+    // Act
+    const messages = messagesOf(createInputSchema, input);
+    // Assert
+    expect(messages).toEqual([`onDone: valor recibido ${onDone} (no se admite con detached: true)`]);
+  });
+
+  it('createInput_detachedFalseConOnDone_acepta', () => {
+    expect(createInputSchema.safeParse({ ...BASE, detached: false, onDone: 'keepAlive' }).success).toBe(true);
+  });
+
+  it('setResumeOnResetInput_enabledBooleano_acepta', () => {
+    expect(setResumeOnResetInputSchema.safeParse({ enabled: true }).success).toBe(true);
+    expect(setResumeOnResetInputSchema.safeParse({ enabled: false }).success).toBe(true);
+  });
+
+  it.each([
+    ['sinEnabled', {}, 'enabled: valor recibido <undefined>'],
+    ['enabledTexto', { enabled: 'sí' }, 'enabled: valor recibido sí'],
+  ])('setResumeOnResetInput_%s_rechazaConLoRecibido', (_name, input, expected) => {
+    expect(messagesOf(setResumeOnResetInputSchema, input)).toEqual([expected]);
+  });
+
+  it('setResumeOnResetInput_conIdDeSesion_rechaza', () => {
+    // Actúa solo sobre quien llama: no hay forma de pasarle otra sesión.
+    expect(setResumeOnResetInputSchema.safeParse({ enabled: true, conversationId: 'otra' }).success).toBe(false);
+    expect(setResumeOnResetInputSchema.safeParse({ enabled: true, sessionId: 'otra' }).success).toBe(false);
   });
 
   it('closeInput_emptyConversationId_keepsOwnDiagnostic', () => {

@@ -78,7 +78,7 @@ export function notificationForEvent(event: MageEvent, context: NotificationCont
       // agentes serian nueve «Turno completado» que el usuario no pidio. Ya avisa `SubagentStop`.
       return event.result.origin === TASK_NOTIFICATION_ORIGIN ? null : { title: t('notifications.event.turnComplete'), body: tabTitle };
     case 'permission_request':
-      // Lo que contesta main sola (regla o barrera de PR, F2.4) no llega como peticion: esta SI pide al usuario.
+      // Lo que contesta main sola (una regla, F2.4) no llega como peticion: esta SI pide al usuario.
       return { title: t('notifications.event.permissionRequired'), body: `${tabTitle}: ${event.request.toolName}` };
     case 'elicitation_request':
       return { title: t('notifications.event.mcpFormPending'), body: `${tabTitle}: ${event.request.server}` };

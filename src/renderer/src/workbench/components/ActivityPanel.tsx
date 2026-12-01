@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
+import { DISCLOSURE_VARIANTS } from '../motionPresets';
 import { useWorkbenchStore } from '../workbenchStore';
 import { useT } from '../../i18n/uiLanguage';
 import { displayTitle } from '../conversationTitle';
@@ -9,7 +11,10 @@ import { activityStepLabel, activityTurns, runningStepId, runsText, type Activit
 import { formatElapsed } from '../thinkingStatus';
 import { subagentStatusLabel } from '../engineBlocks';
 import { Hint } from './TranscriptHint';
+import { isTurnOpen, stepNumbers, toggledManual, type ManualTurnState } from '../activityTurnFolding';
 import { Icon } from './Icon';
+import { RotatingChevron } from './AnimatedIcon';
+import { JumpToEndButton } from './JumpToEndButton';
 import { ToolBody } from './ToolDetail';
 import { SubagentTranscriptView } from './SubagentTranscriptView';
 import type { Block } from '../types';
@@ -29,6 +34,33 @@ const EMPTY: readonly Block[] = [];
 // el panel, de modo que sirve igual en tema claro y oscuro.
 const LIVE_ROW_BG_PERCENT = 14;
 const LIVE_ICON_BOX_PX = 16;
+// Columna del número de paso: ancho para tres cifras tabulares (pasos 1–999 de un turno).
+const STEP_NUMBER_BOX_PX = 22;
+
+const NO_MANUAL: ManualTurnState = {};
+
+// Qué turnos están desplegados: por defecto solo el último (el en curso) y lo que el usuario abra o cierre a mano, por
+// pestaña y sin persistir. `lastKey` es el turno por defecto de la lista que se está pintando.
+interface TurnFolding {
+  readonly isOpen: (key: string, lastKey: string | null) => boolean;
+  readonly toggle: (key: string, lastKey: string | null) => void;
+}
+
+function useTurnFolding(tabId: string): TurnFolding {
+  const [manualByTab, setManualByTab] = useState<Readonly<Record<string, ManualTurnState>>>({});
+  const manual = manualByTab[tabId] ?? NO_MANUAL;
+  return {
+    isOpen: (key, lastKey) => isTurnOpen(key, lastKey, manual),
+    toggle: (key, lastKey) => setManualByTab((cur) => ({ ...cur, [tabId]: toggledManual(cur[tabId] ?? NO_MANUAL, key, lastKey) })),
+  };
+}
+
+// Clave de los turnos de la rama descartada: no choca con los del hilo vivo, que tienen el mismo `turnIndex`.
+const DISCARDED_KEY_PREFIX = 'discarded-';
+
+function turnKeyOf(turn: ActivityTurn, prefix = ''): string {
+  return `${prefix}${turn.turnIndex}`;
+}
 
 export function ActivityPanel(): React.JSX.Element {
   const t = useT();
@@ -54,7 +86,11 @@ export function ActivityPanel(): React.JSX.Element {
   const activeTurn = turns.length > 0 ? turns[turns.length - 1] : undefined;
   const activeRunningId = activeTurn === undefined ? null : runningStepId(activeTurn, turnLive);
   const stepCount = turns.reduce((n, t) => n + t.steps.length, 0);
-  const { ref, onScroll } = useStickToBottom([stepCount, turnLive, tabId, filter]);
+  // `resetKey` = la pestaña: al volver a una conversación el panel aterriza abajo aunque se hubiera subido en otra.
+  const { ref, onScroll, away, jumpToEnd } = useStickToBottom([stepCount, turnLive, tabId, filter], tabId);
+
+  const folding = useTurnFolding(tabId);
+  const lastKey = activeTurn === undefined ? null : turnKeyOf(activeTurn);
 
   // Al cambiar de pestaña o de filtro, la fila de antes ya no esta en la lista.
   useEffect(() => setSelectedId(null), [tabId, filter]);
@@ -64,20 +100,26 @@ export function ActivityPanel(): React.JSX.Element {
   return (
     <div data-panel="activity" className="relative flex h-full min-h-0 flex-col">
       <ActivityHeader tabId={tabId} title={displayTitle(tab.title, t)} subagent={subagent} />
-      <div ref={ref} onScroll={onScroll} className="min-h-0 flex-1 overflow-auto py-[4px]">
-        {stepCount === 0 && <Hint text={emptyActivityText(t, { turnLive, resumed: tab.resumeSessionId !== undefined, transcriptFinal, transcriptError })} />}
-        {turns.map((turn) => (
-          <TurnSection
-            key={turn.turnIndex}
-            turn={turn}
-            selectedId={selectedId}
-            onSelect={(id) => setSelectedId((cur) => (cur === id ? null : id))}
-            live={turnLive && turn === activeTurn}
-            runningId={turn === activeTurn ? activeRunningId : null}
-            accent={accent}
-          />
-        ))}
-        {discardedTurns.length > 0 && <DiscardedBranch turns={discardedTurns} selectedId={selectedId} onSelect={(id) => setSelectedId((cur) => (cur === id ? null : id))} accent={accent} />}
+      {/* El botón flota sobre la lista, no sobre el detalle de debajo: por eso el contenedor `relative` es este. */}
+      <div className="relative flex min-h-0 flex-1 flex-col">
+        <div ref={ref} onScroll={onScroll} data-activity-scroller className="min-h-0 flex-1 overflow-auto py-[4px]">
+          {stepCount === 0 && <Hint text={emptyActivityText(t, { turnLive, resumed: tab.resumeSessionId !== undefined, transcriptFinal, transcriptError })} />}
+          {turns.map((turn) => (
+            <TurnSection
+              key={turn.turnIndex}
+              turn={turn}
+              selectedId={selectedId}
+              onSelect={(id) => setSelectedId((cur) => (cur === id ? null : id))}
+              live={turnLive && turn === activeTurn}
+              runningId={turn === activeTurn ? activeRunningId : null}
+              accent={accent}
+              open={folding.isOpen(turnKeyOf(turn), lastKey)}
+              onToggle={() => folding.toggle(turnKeyOf(turn), lastKey)}
+            />
+          ))}
+          {discardedTurns.length > 0 && <DiscardedBranch turns={discardedTurns} selectedId={selectedId} onSelect={(id) => setSelectedId((cur) => (cur === id ? null : id))} accent={accent} folding={folding} />}
+        </div>
+        {away && <JumpToEndButton onClick={jumpToEnd} />}
       </div>
       {selected !== undefined && <StepDetail block={selected} onClose={() => setSelectedId(null)} />}
       {subagent !== null && <SubagentOverlay tabId={tabId} subagent={subagent} />}
@@ -141,6 +183,8 @@ function TurnSection({
   live,
   runningId,
   accent,
+  open,
+  onToggle,
 }: {
   readonly turn: ActivityTurn;
   readonly selectedId: string | null;
@@ -149,51 +193,86 @@ function TurnSection({
   readonly live: boolean;
   readonly runningId: string | null;
   readonly accent: string;
+  // Desplegado o plegado: la cabecera es el boton que lo alterna. Plegado no pinta sus filas.
+  readonly open: boolean;
+  readonly onToggle: () => void;
 }): React.JSX.Element {
   const t = useT();
   const n = turn.steps.length;
+  const numbers = useMemo(() => stepNumbers(turn.steps), [turn.steps]);
   return (
-    <div>
-      <div
-        className={`sticky top-0 z-10 truncate bg-mg-panel px-[10px] py-[3px] text-[9.5px] font-semibold uppercase tracking-[0.04em] ${live ? '' : 'text-mg-ter'}`}
+    <div data-activity-section>
+      <button
+        type="button"
+        onClick={onToggle}
+        aria-expanded={open}
+        className={`sticky top-0 z-10 flex w-full items-center gap-[5px] bg-mg-panel px-[10px] py-[3px] text-left text-[9.5px] font-semibold uppercase tracking-[0.04em] hover:bg-mg-hover ${live ? '' : 'text-mg-ter'}`}
         style={live ? { color: accent } : undefined}
         data-activity-turn
         data-activity-live={live ? 'true' : undefined}
       >
-        {t('chat.activity.turnHeader', { turn: turn.turnIndex, count: n })}
-        {turn.userPreview.length > 0 && <span className="ml-[6px] font-normal normal-case tracking-normal text-mg-muted">{turn.userPreview}</span>}
-      </div>
-      {turn.steps.map((step) => (
-        <StepRow key={step.id} block={step} selected={step.id === selectedId} onSelect={onSelect} running={step.id === runningId} accent={accent} />
-      ))}
+        <span aria-hidden="true" className="flex-none"><RotatingChevron open={open} size={10} /></span>
+        <span className="min-w-0 truncate">
+          {t('chat.activity.turnHeader', { turn: turn.turnIndex, count: n })}
+          {turn.userPreview.length > 0 && <span className="ml-[6px] font-normal normal-case tracking-normal text-mg-muted">{turn.userPreview}</span>}
+        </span>
+      </button>
+      <TurnSteps open={open}>
+        {turn.steps.map((step, index) => (
+          <StepRow key={step.id} block={step} number={numbers[index] ?? null} selected={step.id === selectedId} onSelect={onSelect} running={step.id === runningId} accent={accent} />
+        ))}
+      </TurnSteps>
     </div>
   );
 }
 
+// Las filas de un turno: plegar y desplegar anima el alto (DISCLOSURE_VARIANTS). `initial={false}`: montar la
+// lista (cambiar de pestaña, abrir el panel) no anima, solo el gesto. Con movimiento reducido, sin animación:
+// MotionConfig no recorta el alto ni la opacidad, así que se respeta aquí a mano.
+function TurnSteps({ open, children }: { readonly open: boolean; readonly children: React.ReactNode }): React.JSX.Element | null {
+  const reduced = useReducedMotion();
+  if (reduced === true) return open ? <div data-activity-steps>{children}</div> : null;
+  return (
+    <AnimatePresence initial={false}>
+      {open && (
+        <motion.div key="steps" variants={DISCLOSURE_VARIANTS} initial="initial" animate="animate" exit="exit" className="overflow-hidden" data-activity-steps>
+          {children}
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+}
+
 // Punto 14 de P-043: lo que vino después del punto rebobinado. No se borra: va atenuado y bajo su etiqueta.
-function DiscardedBranch({ turns, selectedId, onSelect, accent }: { readonly turns: readonly ActivityTurn[]; readonly selectedId: string | null; readonly onSelect: (id: string) => void; readonly accent: string }): React.JSX.Element {
+function DiscardedBranch({ turns, selectedId, onSelect, accent, folding }: { readonly turns: readonly ActivityTurn[]; readonly selectedId: string | null; readonly onSelect: (id: string) => void; readonly accent: string; readonly folding: TurnFolding }): React.JSX.Element {
   const t = useT();
   const count = turns.reduce((n, turn) => n + turn.steps.length, 0);
+  const lastTurn = turns[turns.length - 1];
+  const lastKey = lastTurn === undefined ? null : turnKeyOf(lastTurn, DISCARDED_KEY_PREFIX);
   return (
     <div data-activity-discarded="true" className="opacity-50">
       <div data-activity-discarded-label className="truncate border-t border-mg-border-subtle px-[10px] py-[3px] text-[9.5px] font-semibold uppercase tracking-[0.04em] text-mg-ter">
         {t('chat.activity.discardedBranch', { count })}
       </div>
-      {turns.map((turn) => (
-        <TurnSection key={`discarded-${turn.turnIndex}`} turn={turn} selectedId={selectedId} onSelect={onSelect} live={false} runningId={null} accent={accent} />
-      ))}
+      {turns.map((turn) => {
+        const key = turnKeyOf(turn, DISCARDED_KEY_PREFIX);
+        return <TurnSection key={key} turn={turn} selectedId={selectedId} onSelect={onSelect} live={false} runningId={null} accent={accent} open={folding.isOpen(key, lastKey)} onToggle={() => folding.toggle(key, lastKey)} />;
+      })}
     </div>
   );
 }
 
 function StepRow({
   block,
+  number,
   selected,
   onSelect,
   running,
   accent,
 }: {
   readonly block: Block;
+  // Posicion del paso dentro de su turno; null en lo que cuelga de un subagente (la columna se deja vacia).
+  readonly number: number | null;
   readonly selected: boolean;
   readonly onSelect: (id: string) => void;
   readonly running: boolean;
@@ -210,6 +289,9 @@ function StepRow({
       style={running ? { borderLeft: `2px solid ${accent}`, backgroundColor: `color-mix(in srgb, ${accent} ${LIVE_ROW_BG_PERCENT}%, transparent)` } : undefined}
       className={`flex h-[24px] w-full items-center gap-[7px] px-[10px] text-left font-mono text-[10.5px] ${running || selected ? (selected ? 'bg-mg-sel text-mg-sel-ink relative before:pointer-events-none before:absolute before:inset-y-0 before:left-0 before:w-[2px] before:bg-mg-sel-mark' : '') : 'hover:bg-mg-hover'} ${label.nested ? 'pl-[24px]' : ''}`}
     >
+      <span data-activity-step-number className="flex-none text-right text-[9.5px] tabular-nums text-mg-muted" style={{ width: STEP_NUMBER_BOX_PX }}>
+        {number}
+      </span>
       <span
         data-tool-glyph
         className={`inline-flex flex-none items-center justify-center text-mg-ter ${running ? 'mg-pulse' : ''}`}

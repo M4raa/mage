@@ -1,11 +1,11 @@
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { toAgyPermissionRules } from '@shared/agyRules';
-import { agyAttachmentPath, agyProfileSettings, writeAgyProfileSettings } from './agyProfile';
+import { agyProfileSettings, writeAgyProfileSettings } from './agyProfile';
 
 describe('agyProfileSettings', () => {
-  const base = { profileDir: '/perfil', cwd: '/proyecto', attachmentsDir: '/tmp/adjuntos' };
-  const essentials = ['write_file(/proyecto)', 'read_file(/tmp/adjuntos)', `read_file(${join('/perfil', '.gemini', 'antigravity-cli', 'mcp')})`];
+  const base = { profileDir: '/perfil' };
+  const essentials = [`read_file(${join('/perfil', '.gemini', 'antigravity-cli', 'mcp')})`];
 
   it('agyProfileSettings_cuentaPorClave_modoClaveYLasReglasImprescindibles', () => {
     expect(agyProfileSettings({ ...base, mode: 'api-key' })).toEqual({ modelProvider: 'gemini', permissions: { allow: essentials, deny: [] } });
@@ -14,6 +14,13 @@ describe('agyProfileSettings', () => {
   // Sin `modelProvider` agy usa su login de suscripcion (medido en un perfil aislado).
   it('agyProfileSettings_suscripcion_sinModelProvider', () => {
     expect(agyProfileSettings({ ...base, mode: 'subscription' })).toEqual({ permissions: { allow: essentials, deny: [] } });
+  });
+
+  // Por ACP decide el modo de la pestaña: una regla `write_file(<cwd>)` haria que agy escribiera sin preguntar.
+  it.each(['api-key', 'subscription'] as const)('agyProfileSettings_anyMode_hasNoWriteFileRuleForCwd_%s', (mode) => {
+    const settings = agyProfileSettings({ ...base, mode, extra: { allow: ['command(git status)'], deny: [] } });
+
+    expect(JSON.stringify(settings)).not.toContain('write_file');
   });
 
   it('agyProfileSettings_conReglasDelUsuario_seSumanDetrasDeLasImprescindibles', () => {
@@ -31,12 +38,8 @@ describe('agyProfileSettings', () => {
     expect(settings.permissions).toEqual({ allow: [...essentials, 'command(git status)', 'mcp(magespike/*)'], deny: ['mcp(magespike/mage_echo)'] });
   });
 
-  it.each(['', '  '])('agyProfileSettings_cwdVacio_lanza_%#', (cwd) => {
-    expect(() => agyProfileSettings({ ...base, mode: 'api-key', cwd })).toThrow(/vacia/);
-  });
-
-  it('agyProfileSettings_perfilVacio_lanza', () => {
-    expect(() => agyProfileSettings({ ...base, mode: 'subscription', profileDir: '' })).toThrow(/Perfil de agy vacio/);
+  it.each(['', '  '])('agyProfileSettings_perfilVacio_lanza_%#', (profileDir) => {
+    expect(() => agyProfileSettings({ mode: 'subscription', profileDir })).toThrow(/Perfil de agy vacio/);
   });
 });
 
@@ -48,14 +51,5 @@ describe('writeAgyProfileSettings', () => {
 
     expect(path).toBe(join('/perfil', '.gemini', 'antigravity-cli', 'settings.json'));
     expect(JSON.parse(written.get(path) ?? '')).toEqual({ modelProvider: 'gemini' });
-  });
-});
-
-describe('agyAttachmentPath', () => {
-  it('agyAttachmentPath_idConCaracteresRaros_seLimpianYLlevaSuExtension', () => {
-    const path = agyAttachmentPath(join('/tmp', 'adj'), '../s1', { mediaType: 'image/jpeg', data: '' }, 1);
-
-    expect(path.startsWith(join('/tmp', 'adj', '___s1'))).toBe(true);
-    expect(path.endsWith('-2.jpg')).toBe(true);
   });
 });

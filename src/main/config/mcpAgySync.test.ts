@@ -1,14 +1,51 @@
 import { join, sep } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { foreignText, localized, type LocalizedText } from '@shared/i18n/localizedText';
-import { esText, jsonMessage, thrownText } from '@testing/localizedText';
-import { agyConfigVersion, AgySyncService, planAgySync, type AgySyncDeps } from './mcpAgySync';
-import { resolveServerConfig, type ResolvedMcpServer } from './mcpResolved';
+import { foreignText, localized, UserFacingError, type LocalizedText } from '@shared/i18n/localizedText';
+import { esText, thrownText } from '@testing/localizedText';
+import { agyConfigVersion, AgySyncService, planAgySync, serversNeedingSecretConfirmation, type AgySyncDeps } from './mcpAgySync';
+import { resolveCommonServers, resolveServerConfig, type ResolvedMcpServer } from './mcpResolved';
 
 const local = resolveServerConfig('db', { command: 'node', args: ['db.js'], env: { K: 'v' } }, 'common', null);
 const remote = resolveServerConfig('api', { type: 'http', url: 'https://api.dev' }, 'common', null);
 const sse = resolveServerConfig('viejo', { type: 'sse', url: 'https://s.dev' }, 'common', null);
 const userEntry = { command: 'suyo', args: [], env: {}, disabled: false };
+
+// Un común con valores en la bóveda (`{"$secret": …}`): agy solo los recibe en claro en su fichero, así que piden la
+// misma confirmación que los de una extensión. Sin ella, el servidor se copia sin esos valores.
+describe('planAgySync con comunes cuyos valores están en la bóveda', () => {
+  const vault = new Map([['mcp-common:t', 'valor-de-boveda']]);
+  const declared = {
+    db: { command: 'node', env: { TOKEN: { $secret: 'mcp-common:t' }, MODO: 'prod' } },
+    api: { type: 'http', url: 'https://api.dev', headers: { Authorization: { $secret: 'mcp-common:t' } } },
+  };
+  const { servers } = resolveCommonServers(declared, {}, (id) => vault.get(id) ?? null);
+
+  it('serversNeedingSecretConfirmation_comunConReferencias_losPide', () => {
+    expect(serversNeedingSecretConfirmation(servers)).toEqual(['db', 'api']);
+  });
+
+  it('planAgySync_comunConValoresDeLaBovedaSinConfirmar_seCopiaSinEsosValoresYLoDice', () => {
+    const plan = planAgySync(null, servers, []);
+
+    expect(plan.text).not.toContain('valor-de-boveda');
+    expect(JSON.parse(plan.text!).mcpServers).toEqual({
+      db: { command: 'node', args: [], env: { MODO: 'prod' }, disabled: false },
+      api: { serverUrl: 'https://api.dev', headers: {}, disabled: false },
+    });
+    expect(plan.changes).toEqual([
+      { name: 'db', action: 'add', reason: localized('mcp.main.agyVaultValuesOmitted') },
+      { name: 'api', action: 'add', reason: localized('mcp.main.agyVaultValuesOmitted') },
+    ]);
+    expect(plan.exported).toEqual(['db', 'api']);
+  });
+
+  it('planAgySync_comunConValoresDeLaBovedaConfirmado_seCopiaConSusValores', () => {
+    const plan = planAgySync(null, servers, [], new Set(['db']));
+
+    expect(JSON.parse(plan.text!).mcpServers.db.env).toEqual({ TOKEN: 'valor-de-boveda', MODO: 'prod' });
+    expect(plan.changes[0]).toEqual({ name: 'db', action: 'add', reason: null });
+  });
+});
 
 describe('planAgySync', () => {
   it('planAgySync_ficheroAusente_añadeLasDeMage', () => {
@@ -98,11 +135,24 @@ describe('planAgySync', () => {
     expect(() => planAgySync('{"env":"secreto"', [local], [])).not.toThrow(/secreto/);
   });
 
-  it('planAgySync_ficheroQueNoEsJson_lanzaLaClaveConElDetalleDeJsonParse', () => {
+  it('planAgySync_ficheroQueNoEsJson_lanzaLaClaveConLaLongitudSinDetalle', () => {
     const text = thrownText(() => planAgySync('{', [local], []));
 
-    expect(text).toMatchObject({ key: 'errors.config.agyConfigInvalidJson', values: { length: '1' } });
-    expect(text.parts?.detail).toEqual(foreignText(jsonMessage('{')));
+    expect(text).toEqual(localized('errors.config.agyConfigInvalidJson', { length: '1' }));
+  });
+
+  // El mensaje de `JSON.parse` en V8 cita a veces un trozo del fichero (el segundo texto lo hace): no debe viajar.
+  it.each([
+    '{"mcpServers": {"x": {"env": {"TOKEN": "s3cr3t-valor"',
+    '{"mcpServers": {"x": {"env": {"TOKEN": s3cr3t-valor}}}}',
+  ])('planAgySync_ficheroRotoConUnValor_elErrorNoLoCitaNiEnSuCausa (%#)', (raw) => {
+    const error = caught(() => planAgySync(raw, [local], []));
+
+    for (let current: unknown = error; current !== undefined; current = (current as Error).cause) {
+      expect(String((current as Error).message)).not.toContain('s3cr3t');
+    }
+    expect(JSON.stringify((error as UserFacingError).localized)).not.toContain('s3cr3t');
+    expect((error as UserFacingError).localized.values).toEqual({ length: String(raw.length) });
   });
 
   it('planAgySync_ficheroQueNoEsObjeto_lanzaLaClaveConLaLongitud', () => {
@@ -111,6 +161,16 @@ describe('planAgySync', () => {
     expect(text).toEqual(localized('errors.config.agyConfigNotObject', { length: '5' }));
   });
 });
+
+// Lo que lanza `run` (falla si no lanza).
+function caught(run: () => unknown): unknown {
+  try {
+    run();
+  } catch (error) {
+    return error;
+  }
+  throw new Error('se esperaba que lanzara');
+}
 
 // FS en memoria con el contrato de AtomicWriteDeps.
 function setup(servers: readonly ResolvedMcpServer[]) {
@@ -177,6 +237,17 @@ describe('AgySyncService', () => {
     expect(service.preview().secretServers).toEqual(['ext']);
   });
 
+  it('autoSync_comunConValoresDeLaBovedaSinConfirmar_noLosCopia', () => {
+    const { servers } = resolveCommonServers({ db: { command: 'node', env: { TOKEN: { $secret: 'mcp-common:t' } } } }, {}, () => 'valor-de-boveda');
+    const { service, files, deps } = setup(servers);
+    service.setAuto(true);
+
+    service.autoSync();
+
+    expect(files.get(deps.configPath) ?? '').not.toContain('valor-de-boveda');
+    expect(service.state().exported).toEqual(['db']);
+  });
+
   it('apply_conConfirmacion_laGuardaYLaUsaLaAutomatica', () => {
     const ext = { ...local, name: 'ext', secrets: { MAGE_MCP_SECRET_EXT_K: 'v' } };
     const { service } = setup([ext]);
@@ -209,7 +280,7 @@ describe('AgySyncService', () => {
 
     expect(service.autoSync()?.status).toBe('stale');
     expect(service.state().lastError).toMatchObject({ key: 'errors.config.agyConfigInvalidJson' });
-    expect(esText(service.state().lastError)).toContain('El mcp_config.json de agy no es JSON válido (1 caracteres): ');
+    expect(esText(service.state().lastError)).toBe('El mcp_config.json de agy no es JSON válido (1 caracteres)');
   });
 
   it('state_ilegible_porDefectoConElErrorDicho', () => {

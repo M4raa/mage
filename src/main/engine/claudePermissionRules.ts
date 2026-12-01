@@ -39,8 +39,8 @@ export interface ScopeContext {
   readonly suppressAlwaysAllow: boolean;
 }
 
-// Una pregunta, una petición en la que el CLI pide no ofrecer reglas, o un comando de la barrera del turno de PR: solo
-// «esta vez». El resto: sesión y siempre.
+// Una pregunta, una petición en la que el CLI pide no ofrecer reglas, o un comando de git/gh que publica (`git push`,
+// `git commit`, `gh pr create`): solo «esta vez». El resto: sesión y siempre.
 export function allowScopesFor(ctx: ScopeContext): readonly PermissionScope[] {
   if (ctx.requiresUserInteraction || ctx.suppressAlwaysAllow) return [];
   if (ctx.toolName === 'Bash' && touchesPrTurnCommand(String(ctx.input.command ?? ''))) return [];

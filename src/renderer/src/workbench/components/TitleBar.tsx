@@ -1,8 +1,6 @@
-import { useState } from 'react';
 import { useT } from '../../i18n/uiLanguage';
 import { useWorkbenchStore } from '../workbenchStore';
 import { MageMark } from './MageMark';
-import { AppMenu } from './AppMenu';
 import { AccountSwitcher } from './AccountSwitcher';
 import { Icon } from './Icon';
 import { buildBugReportUrl, buildIdeaUrl } from '../bugReport';
@@ -20,30 +18,18 @@ const MAC_TRAFFIC_LIGHTS_WIDTH_PX = 78;
 
 const isMac = navigator.platform.toLowerCase().includes('mac');
 
-// El boton de "Preferencias" que habia aqui a la derecha desaparecio (peticion del usuario: "eso tiene
-// que ir dentro de los 3 puntitos"). No hubo que moverlo: `app.openSettings` es una accion del catalogo
-// con categoria "Aplicación", asi que el menu propio YA la generaba dentro de "Conversación" — el boton
-// era una tercera copia de la misma accion. Quedan dos puertas, y las dos se pidieron: el menu y el
-// icono de la app de la esquina.
+// Cabecera propia de la ventana. La barra nativa vive fuera del DOM y ningun tema podia alcanzarla;
+// esta es HTML normal, asi que hereda los tokens del tema como el resto de la app — incluidos los
+// importados de Open VSX.
 //
-// Cabecera propia de la ventana (Ronda 3, item 9: "el tema no afecta a la titlebar ni al menú
-// Editar"). La barra nativa vive fuera del DOM y ningun tema podia alcanzarla; esta es HTML normal, asi
-// que hereda los tokens del tema como el resto de la app — incluidos los importados de Open VSX.
-//
-// Dos piezas que NO son DOM y se resuelven aparte:
-// - Los tres botones de sistema los sigue pintando el SO (franja `titleBarOverlay`), recoloreada en
-//   caliente desde theme.ts. Por eso aqui se reserva su ancho a la derecha.
-// - El menu de aplicacion ya NO es el `Menu` nativo (2.9.b): es `AppMenu`, HTML normal generado del
-//   catalogo de acciones, asi que tambien hereda el tema. El nativo se conserva solo en macOS, donde la
-//   barra la pinta el SO y sus roles de edicion son los que hacen funcionar Cmd+C/Cmd+V.
+// Los tres botones de sistema NO son DOM: los pinta el SO (franja `titleBarOverlay`), recoloreada en
+// caliente desde theme.ts. Por eso aqui se reserva su ancho a la derecha.
+// No hay barra de menus en la cabecera: el menu nativo de main (en macOS, el que da Cmd+Q y los roles
+// de copiar/pegar) y los atajos globales cubren lo que hacia.
 export function TitleBar(): React.JSX.Element {
   const t = useT();
   const openSettings = useWorkbenchStore((s) => s.openSettings);
   const avatarsOnTop = useWorkbenchStore((s) => s.settings.accountAvatarsPlacement === 'top');
-  // El menu desplegado SUSTITUYE al resto de la cabecera (cuentas y Preferencias) en vez de añadirse y
-  // empujarlo a la derecha — peticion explicita del usuario tras el primer intento, y es como se
-  // comporta IntelliJ: pulsar el boton de menu cambia la barra, no la alarga.
-  const [menuExpanded, setMenuExpanded] = useState(false);
 
   return (
     <div
@@ -77,27 +63,18 @@ export function TitleBar(): React.JSX.Element {
         <MageMark size={18} />
       </button>
       {window.mage.isDevelopment && <span>Mage (dev)</span>}
-      {/* Menu de aplicacion PROPIO (2.9.b), generado del catalogo de acciones. Sustituye al `Menu`
-          nativo, que ya solo existe en macOS y solo por sus roles de edicion (ver main/index.ts). */}
-      <AppMenu expanded={menuExpanded} onExpandedChange={setMenuExpanded} />
-      {/* Con el menu desplegado, la barra es SOLO el menu. Lo demas no se oculta con CSS sino que no se
-          monta: un `hidden` dejaria sus controles alcanzables por teclado detras del menu. */}
-      {!menuExpanded && (
-        <>
-          {avatarsOnTop && <AccountSwitcher orientation="horizontal" />}
-          <div className="flex-1" />
-          <BackgroundCount />
-          <NotificationBell />
-          <IdeaButton />
-          <BugReportButton />
-        </>
-      )}
+      {avatarsOnTop && <AccountSwitcher orientation="horizontal" />}
+      <div className="flex-1" />
+      <BackgroundCount />
+      <NotificationBell />
+      <IdeaButton />
+      <BugReportButton />
     </div>
   );
 }
 
 // «N en segundo plano»: conversaciones sin pestaña que siguen trabajando o esperan una acción tuya. Pulsarlo abre el
-// lateral y activa el chip «Trabajando» (las que esperan acción cuentan como trabajando en ese filtro).
+// lateral y activa «Abiertas» (las de segundo plano cuentan como abiertas).
 function BackgroundCount(): React.JSX.Element | null {
   const t = useT();
   const count = useWorkbenchStore((s) => countBackgroundWork(s.backgroundSessions));
@@ -105,7 +82,7 @@ function BackgroundCount(): React.JSX.Element | null {
   if (count === 0) return null;
   const reveal = (): void => {
     revealSidebarPanel();
-    setSidebarFilter({ ...EMPTY_SIDEBAR_FILTER, working: true });
+    setSidebarFilter({ ...EMPTY_SIDEBAR_FILTER, scope: 'open' });
   };
   return (
     <button

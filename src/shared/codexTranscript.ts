@@ -81,7 +81,7 @@ export interface CodexRolloutHead {
   readonly parentThreadId: string | null;
 }
 
-const TITLE_MAX_CHARS = 80;
+export const TITLE_MAX_CHARS = 80;
 
 export function readCodexRolloutHead(lines: readonly string[]): CodexRolloutHead | null {
   let meta: Rec | null = null;

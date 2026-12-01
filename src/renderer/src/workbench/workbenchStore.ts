@@ -19,6 +19,7 @@ import { aliasFromConfigDir, applyAccountOverrides } from './accountView';
 import { offersResumeOnReset, withResumeOnReset } from './resumeOnResetTab';
 import { nextIndexForArrow } from './a11y/keyboardNav';
 import { canChangeCwd } from './cwdChange';
+import { applySkillChange, type SkillChanges } from './skillCatalogChanges';
 import {
   answerQuestionBlock,
   appendSubagentBlock,
@@ -46,8 +47,9 @@ import {
 } from './engineBlocks';
 import { removeAlwaysAllow } from './permissionRules';
 import { createSettingsActions } from './settingsActions';
-import { createHistoryActions, withIdPresence } from './historyActions';
+import { createHistoryActions, settingsWithoutConversation, withIdPresence } from './historyActions';
 import { EMPTY_SIDEBAR_FILTER, type AccountConversation, type SidebarFilter } from './sidebarModel';
+import { clearUnseenTurn, markTurnEnded, type UnseenTurns } from './unseenTurn';
 import { createAccountsActions } from './accountsActions';
 import { createPrActions, resetPrActionsState, type PrActions, type PrState } from './prActions';
 import { createPrPanelActions, resetPrPanelState, type PrPanelActions, type PrPanelStoreState } from './prPanelActions';
@@ -80,6 +82,7 @@ import { deliveryNotices } from './sendNow';
 import { readOnlyLockMessage, type ConversationLockStatus } from '@shared/conversationLock';
 import { lockRefOf } from './conversationLockSync';
 import { conversationIdOfTab } from './conversationId';
+import { popClosedTab, pushClosedTab, summaryOfClosedTab, type ClosedTabEntry } from './closedTabsStack';
 import type { Account, AccountSwitchPrompt, Block, ChatStatus, ContextInfo, ImageAttachment, PermissionView, PromptDraft, RateLimitNotice, SessionExtensions, Tab } from './types';
 import type { ConversationSummary } from '@shared/conversations';
 import { planOpenConversation, tabFromConversation } from './conversationList';
@@ -150,7 +153,7 @@ import { DEFAULT_APP_SETTINGS, type KeepAliveSettings, type RuntimeShell } from 
 import type { UiLanguagePreference } from '@shared/i18n/language';
 import type { ToolAccessRule } from '@shared/toolAccess';
 import type { AgyCommandVerdict } from '@shared/agyRules';
-import { AGY_PROVIDER_ID, CODEX_PROVIDER_ID, ownsConversation, runsOnMageRuntime, writesClaudeTranscript, type CustomProvider, type ProviderModel } from '@shared/providers';
+import { AGY_PROVIDER_ID, CLAUDE_PROVIDER_ID, CODEX_PROVIDER_ID, ownsConversation, runsOnMageRuntime, writesClaudeTranscript, type CustomProvider, type ProviderModel } from '@shared/providers';
 import { applyThemeFromSettings, findActiveImportedTheme, resolveTheme, systemPrefersDark } from './theme';
 import { toWidgetSnapshot } from './widgetView';
 import { deriveTitleFromPrompt, displayTitle, isSlashCommandText, renamedTitleFrom, typedRenameTitle } from './conversationTitle';
@@ -167,6 +170,7 @@ import { recentProjects, RECENT_PROJECTS_LIMIT } from './recentProjects';
 import { projectForRow } from './chatProjects';
 import { isWindowsPlatform } from './keybindings/platform';
 import { describeError } from './describeError';
+import { shouldCloseWindowAfterMove } from './windowAfterMove';
 import { localized, renderLocalized } from '@shared/i18n/localizedText';
 import { t } from '../i18n/uiLanguage';
 import { applyLaunchEvent, launchCardIpc, launchParamsOf, patchLaunchCard } from './launchCards';
@@ -179,6 +183,12 @@ const CONTEXT_PLACEHOLDER: ContextInfo = { usedTokens: '—', maxTokens: '200k',
 
 // Opciones de un envío: el modo (cola o directo) y la ruta de cada adjunto, alineada por índice con `attachments`
 // (U51). Las rutas solo llegan a la burbuja propia, para copiarla: nunca viajan a main.
+// Con qué se abre la pantalla «Tareas programadas» desde el panel de tareas: el diálogo de nueva tarea, o el detalle de una.
+export type ScheduledTasksIntent = { readonly kind: 'new' } | { readonly kind: 'task'; readonly taskId: string };
+
+// Con qué se abre Ajustes › Cuentas: el alta de una cuenta nueva, o una cuenta ya elegida. Solo en memoria.
+export type SettingsIntent = { readonly kind: 'addAccount' } | { readonly kind: 'account'; readonly accountId: string };
+
 export interface SendOptions {
   readonly mode?: SendMode;
   readonly attachmentPaths?: readonly (string | null)[];
@@ -200,17 +210,19 @@ export interface WorkbenchState extends PrState, PrActions, PrPanelStoreState, P
   splitLayout: SplitLayout;
   readonly context: ContextInfo;
   newTabOpen: boolean; // dialogo de nueva pestana (selector cuenta/proyecto/modelo) abierto
-  addAccountOpen: boolean; // dialogo de alta de cuenta (crear + login) abierto
-  handoffOpen: boolean; // modal de prompt handoff (preview + copiar / nuevo chat) abierto
   settingsOpen: boolean; // pantalla de Configuracion de la app (M2.3) abierta
   accountsUsageOpen: boolean; // pantalla «Cuentas y consumo» (P-038 V11) abierta
   scheduledTasksOpen: boolean; // pantalla «Tareas programadas» abierta
+  // Con qué se abrió la pantalla desde el panel de tareas: nueva tarea o el detalle de una. null = sin intención.
+  scheduledTasksIntent: ScheduledTasksIntent | null;
   artifactsLibraryOpen: boolean; // pantalla «Artifacts» (todos los de todas las cuentas) abierta
   // el espacio de trabajo terminó de restaurarse (bien o mal): a partir de aquí se pueden abrir conversaciones de tareas programadas
   workspaceReady: boolean;
   // Seccion con la que se abre Configuracion (P-028, 41: «Añadir cuenta» del gateway lleva a
   // «Proveedores y modelos»). null = la de siempre. La valida SettingsView contra su lista.
   settingsSection: string | null;
+  // Lo que Ajustes abre dentro de su sección (el alta de una cuenta, o una cuenta elegida). Se limpia al cerrar.
+  settingsIntent: SettingsIntent | null;
   // Version que enseña la pestaña de novedades; null = la instalada (el caso del arranque).
   releaseNotesVersion: string | null;
   // Version de Mage instalada ('' hasta que el arranque la pregunta a main).
@@ -263,6 +275,8 @@ export interface WorkbenchState extends PrState, PrActions, PrPanelStoreState, P
   // El indicador de "pensando" muestra el tiempo transcurrido y detecta inactividad (posible cuelgue).
   readonly turnStartByChat: Readonly<Record<string, number>>;
   readonly lastActivityByChat: Readonly<Record<string, number>>;
+  // «Tu turno»: pestañas que acabaron un turno fuera de la vista y no se han mirado desde entonces. No se persiste.
+  readonly unseenTurnByChat: UnseenTurns;
   // Comandos "/" REALES que la sesion declaro en su arranque (D4), por pestana. Se rellena con los
   // nombres del `session_init` y se enriquece con las descripciones de la respuesta al `initialize`
   // (D2). Vacio hasta entonces; el autocompletado cae mientras a la lista curada.
@@ -270,6 +284,9 @@ export interface WorkbenchState extends PrState, PrActions, PrPanelStoreState, P
   // Modelos que el CLI publico para cada config dir (P-026 2.4): la sesion viva lo actualiza y, antes,
   // la cache del sondeo de arranque. Vacio -> el selector usa la lista de reserva.
   readonly modelCatalogByAccount: Readonly<Record<string, readonly ProviderModel[]>>;
+  // Skills añadidas o quitadas desde Mage por config dir, desde que arrancó esta ventana (`skillCatalogChanges.ts`). Cada
+  // cambio relee la caché del «/» y la lista de Ajustes › Skills, y marca las de las sesiones vivas que el CLI aún no ve.
+  readonly skillChangesByAccount: Readonly<Record<string, SkillChanges>>;
   // Subagentes que el CLI declara en la respuesta al `initialize`, por pestaña. Los consume la Fase F
   // (panel "Subagentes"); aqui solo se guardan, que es lo que abre la Fase B.
   readonly subagentsByChat: Readonly<Record<string, readonly SubagentInfo[]>>;
@@ -348,8 +365,6 @@ export interface WorkbenchState extends PrState, PrActions, PrPanelStoreState, P
   readonly allConversationHistory: readonly AccountConversation[];
   readonly elicitationsByChat: Readonly<Record<string, readonly { readonly request: ElicitationRequest; readonly state: 'pending' | 'accept' | 'decline' | 'cancel' }[]>>;
   answerElicitation: (tabId: string, answer: Omit<ElicitationAnswer, 'sessionId'>) => Promise<void>;
-  // «Tomar el control» de una conversación cuya otra instancia parece muerta (#55): solo si su lock es huérfano.
-  takeOverConversation: (tabId: string) => Promise<void>;
   saveChatProject: (project: ChatProject) => Promise<void>;
   deleteChatProject: (projectId: string) => void;
   assignChatProject: (sessionId: string | undefined, tabId: string | undefined, projectId: string | null) => void;
@@ -384,6 +399,11 @@ export interface WorkbenchState extends PrState, PrActions, PrPanelStoreState, P
   closeTab: (tabId: string, options?: { readonly moved?: boolean; readonly stop?: boolean }) => Promise<void>;
   // Cierra la pestana ACTIVA (D5, atajo tab.close): resuelve el id activo y delega en closeTab.
   closeActiveTab: () => void;
+  // Pestañas cerradas de esta ventana (la cima es la ultima), para reabrirlas. No se persiste.
+  closedTabs: readonly ClosedTabEntry[];
+  // Reabre la ultima pestaña cerrada (atajo tab.reopenClosed); si su conversacion ya esta abierta aqui, la
+  // activa en vez de duplicarla. Pila vacia: no hace nada.
+  reopenClosedTab: () => void;
   // Cierre a mano de UNA pestaña (✕, clic central, menú, atajo): si trabaja, según `runningTabClose` pregunta,
   // la deja en segundo plano o la para; si no, cierra sin más.
   requestCloseTab: (tabId: string) => void;
@@ -401,8 +421,9 @@ export interface WorkbenchState extends PrState, PrActions, PrPanelStoreState, P
   discardBackgroundSession: (sessionId: string) => Promise<void>;
   discardBackgroundConversation: (conversationId: string) => Promise<void>;
   // Decisión 13-11: abre como pestaña ACTIVA una subsesión del MCP que seguía sin pestaña, enganchada a su sesión
-  // viva. Lanza si main ya no la sigue.
-  openDelegatedSession: (sessionId: string) => Promise<void>;
+  // viva. Devuelve `false` si main ya no la sigue (se cerró sola): quita la entrada y recarga el historial, donde
+  // queda su conversación. Lanza solo si no hay entrada con sesión (error de programación).
+  openDelegatedSession: (sessionId: string) => Promise<boolean>;
   // Tarjeta «Lanzar»: arranca la delegada con lo elegido («» = el de la cuenta) o la descarta. Un fallo queda en la tarjeta.
   launchDelegated: (childId: string, choice: { readonly model: string; readonly effort: string }) => Promise<void>;
   cancelDelegatedLaunch: (childId: string) => Promise<void>;
@@ -489,14 +510,12 @@ export interface WorkbenchState extends PrState, PrActions, PrPanelStoreState, P
   // pestaña se vuelve a localizar. `null` = la pidio la barra del panel enfocado.
   newTabAnchorTabId: string | null;
   closeNewTab: () => void;
+  // El alta de cuenta vive en Ajustes › Cuentas: abrirla es abrir Ajustes allí con el alta abierta.
   openAddAccount: () => void;
-  closeAddAccount: () => void;
-  openHandoff: () => void;
-  closeHandoff: () => void;
-  openSettings: (section?: string) => void;
+  openSettings: (section?: string, intent?: SettingsIntent) => void;
   openAccountsUsage: () => void;
   closeAccountsUsage: () => void;
-  openScheduledTasks: () => void;
+  openScheduledTasks: (intent?: ScheduledTasksIntent) => void;
   closeScheduledTasks: () => void;
   openArtifactsLibrary: () => void;
   closeArtifactsLibrary: () => void;
@@ -607,11 +626,9 @@ export interface WorkbenchState extends PrState, PrActions, PrPanelStoreState, P
   // Carpeta: `cwd` la fija (un proyecto elegido en la pantalla sin pestañas); `scratch` fuerza la temporal;
   // sin ninguna de las dos, la que diga el ajuste `newConversationFolder`.
   createConversation: (folder?: ConversationFolderChoice) => Promise<void>;
-  // «Probar en chat» de una skill: conversación nueva de ESA cuenta con `command` en el prompt, sin enviarlo; cierra Configuración.
-  tryCommandInNewConversation: (accountId: string, command: string) => Promise<void>;
   // Renombra una pestana (M2.6): titulo editable a mano; ignora un titulo vacio. Persiste.
   renameTab: (tabId: string, title: string) => void;
-  // Renombrado hecho por el USUARIO: titulo local + `/rename` al CLI (D3). `renameTab` es el de siempre,
+  // Renombrado hecho por el USUARIO: titulo local + el nombre al CLI. `renameTab` es el de siempre,
   // el que tambien usan el auto-titulo y el titulo que llega del CLI, y no manda nada.
   renameConversation: (tabId: string, title: string) => void;
   // Guarda el borrador de UNA pestaña (auditoria B.1.2). `null` lo borra: es lo que hace el envio.
@@ -635,7 +652,9 @@ export interface WorkbenchState extends PrState, PrActions, PrPanelStoreState, P
   loadConversationHistory: () => Promise<void>;
   // Abre (reanuda) una conversacion del historial: activa su pestana si ya esta abierta, o crea una.
   // `accountId` (opcional) sustituye a la cuenta activa: el lateral de todas las cuentas abre con la de la fila.
-  openConversation: (item: ConversationSummary, accountId?: string) => void;
+  // `explicitAccount`: el usuario pidió ESA cuenta (migrar a otra): manda sobre la dueña guardada de una conversación
+  // creada fuera y la pestaña deja de estar fijada. Sin él, `accountId` es solo la preferida (el lateral, una tarea…).
+  openConversation: (item: ConversationSummary, accountId?: string, options?: { readonly explicitAccount?: boolean }) => void;
   // Elimina una conversacion en disco (#2): cierra su pestana si esta abierta, borra el .jsonl y
   // refresca el historial. accountDir = cuenta activa.
   // `accountDir` (opcional) sustituye a la cuenta activa: la cuenta de la fila del lateral.
@@ -650,6 +669,10 @@ export interface WorkbenchState extends PrState, PrActions, PrPanelStoreState, P
   // `moveProject` pone `key` justo antes de `beforeKey` (null = al final).
   ensureProjectOrder: (keys: readonly string[]) => void;
   moveProject: (key: string, beforeKey: string | null) => void;
+  // Pliega o despliega la tarjeta de un proyecto del lateral (clave de grupo); lo plegado se guarda en los ajustes.
+  toggleProjectCollapsed: (key: string) => void;
+  // Pliega o despliega las subsesiones de una creadora (id de conversación); lo plegado se guarda en los ajustes.
+  toggleBranchCollapsed: (conversationId: string) => void;
   // Archiva o desarchiva una conversación del lateral.
   setConversationArchived: (sessionId: string, archived: boolean) => void;
   // Mueve una conversacion (#2) entre cuentas: cierra su pestana si
@@ -677,9 +700,6 @@ export interface WorkbenchState extends PrState, PrActions, PrPanelStoreState, P
   // Retira una carpeta de la lista de confianza. La siguiente sesion que se lance ahi volvera a
   // preguntar (las que ya estan corriendo no se paran: el proceso ya leyo lo que tenia que leer).
   revokeTrustedFolder: (folder: string) => Promise<void>;
-  // Abre una pestana nueva con los MISMOS {cuenta, proyecto, modelo} que la activa y envia `prompt`
-  // como primer mensaje (usado por el handoff: "empezar nuevo chat con este prompt").
-  startChatWithPrompt: (prompt: string) => Promise<void>;
 
   // --- Uso y estado (M1.3) ---
   refreshUsage: (configDir: string) => Promise<void>;
@@ -693,6 +713,9 @@ export interface WorkbenchState extends PrState, PrActions, PrPanelStoreState, P
   ensureSession: (tabId: string) => Promise<string>;
   // Punto 23: suelta el proceso de una pestaña inactiva; la pestaña se queda.
   releaseIdleSession: (tabId: string) => Promise<void>;
+  // Reinicia la conversación de una pestaña para que su CLI cargue las skills añadidas desde Mage: suelta su proceso como
+  // `releaseIdleSession` (el siguiente mensaje la reanuda con su historial) y su «/» pasa a la caché, que ya las trae.
+  restartSessionForSkills: (tabId: string) => Promise<void>;
   // F8: apunta el id de la tarea que viajará en el `createSession` de la pestaña (solo el primero).
   attachTaskToTab: (tabId: string, taskId: string) => void;
   // `attachments` (2.12.1): imagenes del mensaje. Vacio o ausente = mensaje de solo texto, y
@@ -1032,9 +1055,27 @@ function movableTab(state: WorkbenchState, tabId: string): PersistedTab {
   return persisted;
 }
 
+// La entrada de la pila de cerradas de una pestaña: la misma serializacion que `movableTab` pero SIN el
+// bloqueo por turno en marcha (cerrar una que trabaja tambien se puede reabrir). `null` si la pestaña no
+// existe o aun no tiene conversacion (nada que reanudar).
+function closedTabEntry(state: WorkbenchState, tabId: string): ClosedTabEntry | null {
+  const tab = state.tabs.find((t) => t.id === tabId);
+  if (tab === undefined) return null;
+  const conversationId = conversationIdOfTab(tab, state.sessionIdByChat[tabId]);
+  if (conversationId === undefined) return null;
+  const [persisted] = toPersistedWorkspace([tab], tab.id, state.sessionIdByChat).tabs;
+  return persisted === undefined ? null : { persisted, conversationId };
+}
+
 // La pestaña abierta de una conversacion (viva o por reanudar), si la hay.
 function tabOfConversation(state: WorkbenchState, sessionId: string): Tab | undefined {
   return state.tabs.find((t) => conversationIdOfTab(t, state.sessionIdByChat[t.id]) === sessionId);
+}
+
+// La fila con la que `openConversation` abre una pestaña cerrada: la del historial, o la que sale de la propia pestaña
+// si el historial aún no la lista.
+function historyRowOfClosedTab(state: WorkbenchState, entry: ClosedTabEntry): ConversationSummary {
+  return state.conversationHistory.find((row) => row.sessionId === entry.conversationId) ?? summaryOfClosedTab(entry, Date.now());
 }
 
 // Una fila del historial como pestaña para OTRA ventana: la misma que abriria `openConversation`
@@ -1332,6 +1373,8 @@ async function createSessionFor(
     const projectId = projectForRow({ kind: 'tab', tab }, get().settings.chatProjects, get().sessionIdByChat)?.id;
     const forkFrom = forkFromByTab.get(tabId);
     const taskId = taskIdByTab.get(tabId);
+    // Claude: un nombre puesto sin sesión viva sale con el arranque (`-n`, que con `--resume` también lo escribe).
+    const launchTitle = tab.provider === CLAUDE_PROVIDER_ID ? tab.pendingCliTitle : undefined;
     const { sessionId, configDir, workspaceWarning } = await mage.createSession({
       accountDir: tab.accountId,
       model: tab.model,
@@ -1347,6 +1390,7 @@ async function createSessionFor(
       ...(tab.importedContext === undefined || tab.resumeSessionId !== undefined ? {} : { contextImport: tab.importedContext }),
       ...(forkFrom === undefined ? {} : { forkFrom }),
       ...(taskId === undefined ? {} : { taskId }),
+      ...(launchTitle === undefined ? {} : { title: launchTitle }),
     });
     forkFromByTab.delete(tabId);
     taskIdByTab.delete(tabId);
@@ -1357,69 +1401,22 @@ async function createSessionFor(
     await mage.stop(sessionId).catch(() => undefined);
     throw new Error(`La pestana se cerro mientras arrancaba su sesion: ${tabId}`);
   }
-    // Guarda el config dir en la pestana: localiza sus transcripciones/memoria y se persiste.
+    // Guarda el config dir en la pestana: localiza sus transcripciones/memoria y se persiste. El nombre que salio con el
+    // arranque ya no esta pendiente (si no lo cambiaron mientras tanto).
     set((s) => ({
       sessionIdByChat: { ...s.sessionIdByChat, [tabId]: sessionId },
-      tabs: s.tabs.map((t) => (t.id === tabId ? { ...t, resolvedConfigDir: configDir } : t)),
+      tabs: s.tabs.map((t) => (t.id === tabId ? launchedTab(t, configDir, launchTitle) : t)),
     }));
     if (workspaceWarning !== undefined) patchBlocks(set, tabId, blocks => [...blocks, { kind: 'system', id: nextBlockId(), text: renderLocalized(t, workspaceWarning) }]);
+    // Runtime propio: el nombre puesto antes de que hubiera sesion se manda ahora por el control (Claude lo llevó en `-n`).
+    const pendingTitle = get().tabs.find((t) => t.id === tabId)?.pendingCliTitle;
+    if (pendingTitle !== undefined && runsOnMageRuntime(tab.provider)) renameLiveSession(mage, get, set, { tabId, sessionId, title: pendingTitle });
     schedulePersist(mage, get); // ya hay sesion viva: persistir su id para poder reanudar en el futuro
     // Es el momento en que una conversacion NUEVA estrena `sessionId`: hasta ahora no habia a que
     // asociar sus preferencias (2.1).
     persistConversationPrefs(mage, get(), tabId);
     if (projectId !== undefined) get().assignChatProject(sessionId, tabId, projectId);
   return sessionId;
-}
-
-// `/rename` que mando Mage sin que el usuario lo tecleara (D3), por sesion. MEDIDO (CLI 2.1.283,
-// `spike/engine-spike.mjs --rename`): el CLI lo resuelve en local —0 turnos, coste 0, sin deltas— y
-// solo contesta con un `result`, que `handleEvent` se traga para no cerrar ni notificar un «turno» que
-// no existio. El recuento acota lo que se traga: nunca mas `result` de los `/rename` enviados.
-const silentRenamesBySession = new Map<string, number>();
-
-// Su salida («Session renamed to…») es un `local_command_output`: se cuenta aparte, con el mismo patrón.
-const silentRenameOutputsBySession = new Map<string, number>();
-
-// Consume UNO del recuento de la sesión; false si no quedaba ninguno.
-function takeOne(counts: Map<string, number>, sessionId: string): boolean {
-  const pending = counts.get(sessionId) ?? 0;
-  if (pending === 0) return false;
-  if (pending === 1) counts.delete(sessionId);
-  else counts.set(sessionId, pending - 1);
-  return true;
-}
-
-function consumeSilentRename(sessionId: string, numTurns: number | null): boolean {
-  if (numTurns !== 0) return false;
-  return takeOne(silentRenamesBySession, sessionId);
-}
-
-function consumeSilentRenameOutput(sessionId: string): boolean {
-  return takeOne(silentRenameOutputsBySession, sessionId);
-}
-
-// Manda el nombre pendiente de la pestaña si su sesion esta viva y ociosa (D3). Si el envio falla, el
-// nombre vuelve a quedar pendiente: el titulo local ya esta puesto y se reintenta al siguiente turno.
-function flushPendingCliTitle(
-  mage: MageClient,
-  get: () => WorkbenchState,
-  set: (partial: Partial<WorkbenchState> | ((s: WorkbenchState) => Partial<WorkbenchState>)) => void,
-  tabId: string,
-): void {
-  const title = get().tabs.find((t) => t.id === tabId)?.pendingCliTitle;
-  const sessionId = get().sessionIdByChat[tabId];
-  const status = get().statusByChat[tabId] ?? 'idle';
-  if (title === undefined || sessionId === undefined || status !== 'idle') return;
-  silentRenamesBySession.set(sessionId, (silentRenamesBySession.get(sessionId) ?? 0) + 1);
-  silentRenameOutputsBySession.set(sessionId, (silentRenameOutputsBySession.get(sessionId) ?? 0) + 1);
-  set((s) => ({ tabs: s.tabs.map((t) => (t.id === tabId ? withoutPendingCliTitle(t) : t)) }));
-  schedulePersist(mage, get);
-  mage.sendMessage({ sessionId, text: `/rename ${title}` }).catch((err: unknown) => {
-    consumeSilentRename(sessionId, 0);
-    consumeSilentRenameOutput(sessionId);
-    set((s) => ({ tabs: s.tabs.map((t) => (t.id === tabId && t.pendingCliTitle === undefined ? { ...t, pendingCliTitle: title } : t)) }));
-    console.warn(`No se pudo mandar /rename al CLI (${tabId}):`, describeError(err));
-  });
 }
 
 // Auto-titulo (M2.6): el primer PROMPT de una pestaña sin titulo elegido. Ni un comando "/" ni un
@@ -1449,6 +1446,20 @@ async function adoptHostSessionsIfMain(mage: MageClient, get: () => WorkbenchSta
     for (const session of await mage.listAdoptableSessions()) await get().adoptLiveSession(session);
   } catch (err) {
     console.warn('No se pudieron listar las sesiones del host:', describeError(err));
+  }
+}
+
+// Tras mover la última pestaña, una ventana secundaria vacía se cierra. Un fallo se dice y deja la ventana abierta: el movimiento ya está hecho.
+async function closeWindowIfEmptyAfterMove(mage: MageClient, get: () => WorkbenchState): Promise<void> {
+  const remainingTabs = get().tabs.length;
+  if (remainingTabs > 0) return;
+  try {
+    const current = (await mage.listWindows()).find((w) => w.isCurrent);
+    // Sin ventana actual en la lista se trata como principal: ante la duda no se cierra.
+    const isMainWindow = current === undefined || current.windowId === MAIN_WINDOW_ID;
+    if (shouldCloseWindowAfterMove({ remainingTabs, isMainWindow })) await mage.closeWindow();
+  } catch (err) {
+    console.warn('No se pudo cerrar la ventana que se quedó vacía:', describeError(err));
   }
 }
 
@@ -1525,9 +1536,8 @@ async function adoptLiveSessionInto(mage: MageClient, get: () => WorkbenchState,
   }
   set((s) => ({ statusByChat: { ...s.statusByChat, [tabId]: chatStatusOf(snapshot.state) } }));
   for (const event of snapshotEvents(snapshot)) get().handleEvent(session.sessionId, event);
-  // El nombre que dio la creadora se graba como el que escribe el usuario al renombrar: en Claude queda también
-  // pendiente de `/rename` para su transcripción (sale al acabar el turno); en Codex y agy solo es el título local.
-  if (isNew && session.title !== undefined) get().renameConversation(tabId, session.title);
+  // El nombre que dio la creadora: en Claude el CLI ya nació con él (`-n`), así que solo es el título local.
+  if (isNew && session.title !== undefined) get().renameTab(tabId, session.title);
   schedulePersist(mage, get);
 }
 
@@ -1569,19 +1579,42 @@ async function answerLaunchCard(set: SetFn, childId: string, call: () => Promise
   }
 }
 
-async function openDelegatedSessionInto(mage: MageClient, get: () => WorkbenchState, set: SetFn, sessionId: string): Promise<void> {
+async function openDelegatedSessionInto(mage: MageClient, get: () => WorkbenchState, set: SetFn, sessionId: string): Promise<boolean> {
   const entry = get().backgroundSessions[sessionId];
   if (entry?.hostSession === undefined) throw new Error(`No hay ninguna subsesión sin pestaña con la sesión ${JSON.stringify(sessionId)}`);
   set((s) => ({ backgroundSessions: without(s.backgroundSessions, sessionId) }));
   await adoptLiveSessionInto(mage, get, set, delegatedSessionToOpen(entry));
   const tabId = tabIdForSession(get(), sessionId);
   if (tabId === null) {
-    void get().loadConversationHistory();
-    throw new Error(`La subsesión ${JSON.stringify(sessionId)} ya no está en marcha en main`);
+    await get().loadConversationHistory();
+    return false;
   }
   if (entry.awaitingCreator === true) set((s) => ({ tabs: s.tabs.map((t) => (t.id === tabId ? { ...t, awaitingCreator: true } : t)) }));
   get().setActiveTab(tabId);
   get().focusPrompt();
+  return true;
+}
+
+function launchedTab(tab: Tab, configDir: string, launchTitle: string | undefined): Tab {
+  const launched = { ...tab, resolvedConfigDir: configDir };
+  return launchTitle !== undefined && tab.pendingCliTitle === launchTitle ? withoutPendingCliTitle(launched) : launched;
+}
+
+function setPendingCliTitle(mage: MageClient, get: () => WorkbenchState, set: SetFn, tabId: string, title: string): void {
+  set((s) => ({ tabs: s.tabs.map((t) => (t.id === tabId ? { ...t, pendingCliTitle: title } : t)) }));
+  schedulePersist(mage, get);
+}
+
+// Renombra la conversación viva (Claude o runtime propio) por el control del motor (escribe `custom-title`), también
+// con un turno en marcha. Si main no puede (la sesión ya no está o el motor lo rechaza), el nombre queda pendiente para
+// el siguiente arranque, salvo que otro posterior lo haya pisado.
+function renameLiveSession(mage: MageClient, get: () => WorkbenchState, set: SetFn, target: { readonly tabId: string; readonly sessionId: string; readonly title: string }): void {
+  const { tabId, sessionId, title } = target;
+  if (get().tabs.find((t) => t.id === tabId)?.pendingCliTitle !== undefined) set((s) => ({ tabs: s.tabs.map((t) => (t.id === tabId ? withoutPendingCliTitle(t) : t)) }));
+  mage.renameSession({ sessionId, title }).catch((err: unknown) => {
+    console.warn(`No se pudo renombrar la conversación en el motor (${tabId}):`, describeError(err));
+    if (get().tabs.find((t) => t.id === tabId)?.title === title) setPendingCliTitle(mage, get, set, tabId, title);
+  });
 }
 
 function withoutPendingCliTitle(tab: Tab): Tab {
@@ -1596,9 +1629,6 @@ export function createWorkbenchStore(mage: MageClient) {
   cancelPendingPersist();
   // Mismo motivo: el intervalo del continuar automatico lee el `get` del store anterior.
   clearAutoContinueTimer();
-  // Lo mismo con los `/rename` silenciosos: los recuentos son de las sesiones del store anterior.
-  silentRenamesBySession.clear();
-  silentRenameOutputsBySession.clear();
   adoptedTabIds.clear();
   gitTrustAsked.clear();
   resetPrActionsState();
@@ -1619,15 +1649,15 @@ export function createWorkbenchStore(mage: MageClient) {
     splitLayout: singleLeaf(''),
     context: CONTEXT_PLACEHOLDER,
     newTabOpen: false,
-    addAccountOpen: false,
-    handoffOpen: false,
     accountSwitchPrompt: null,
     settingsOpen: false,
     accountsUsageOpen: false,
     scheduledTasksOpen: false,
+    scheduledTasksIntent: null,
     artifactsLibraryOpen: false,
     workspaceReady: false,
     settingsSection: null,
+    settingsIntent: null,
     releaseNotesVersion: null,
     appVersion: '',
     settings: DEFAULT_APP_SETTINGS,
@@ -1653,8 +1683,10 @@ export function createWorkbenchStore(mage: MageClient) {
     missingConversationByChat: {},
     turnStartByChat: {},
     lastActivityByChat: {},
+    unseenTurnByChat: {},
     slashCommandsByChat: {},
     modelCatalogByAccount: {},
+    skillChangesByAccount: {},
     subagentsByChat: {},
     contextUsageByChat: {},
     backgroundTasksByChat: {},
@@ -1705,6 +1737,7 @@ export function createWorkbenchStore(mage: MageClient) {
         destAccountId,
         destLoggedIn: state.accounts.find((a) => a.id === destAccountId)?.loginStatus === 'logged_in',
         hasBlocks: hasConversationBlocks(state.blocksByChat[state.activeTabId] ?? []),
+        ownerMissing: tab !== undefined && pinnedAccountMissing(tab, state.accounts),
       });
       if (plan === 'ask' && tab !== undefined) {
         set({ accountSwitchPrompt: { tabId: tab.id, destAccountId, sourceAccountId: tab.accountId } });
@@ -1803,7 +1836,6 @@ export function createWorkbenchStore(mage: MageClient) {
       set,
       persistTabs: () => schedulePersist(mage, get),
       persistSettings: () => scheduleSettingsPersist(mage, get),
-      insertPrompt: (tabId, prompt) => insertPromptIntoDraft(get, tabId, prompt),
       sendToTab: (tabId, text) => get().sendMessageToTab(tabId, text),
       archiveTab: (tabId) => get().closeTab(tabId),
     }),
@@ -1833,14 +1865,15 @@ export function createWorkbenchStore(mage: MageClient) {
       // posicion, asi que mover el arbol no hacia falta para nada.
       // Con grupos, "ya esta en el arbol" ya no basta: hay que ACTIVARLA dentro de su propia barra,
       // que es lo que hace que cada panel recuerde cual de sus pestañas enseña.
+      // Mirarla borra su «Tu turno» (las dos ramas).
       if (findLeafPath(splitLayout, tabId) !== null) {
-        set({ activeTabId: tabId, splitLayout: activateTab(splitLayout, tabId) });
+        set((s) => ({ activeTabId: tabId, splitLayout: activateTab(splitLayout, tabId), unseenTurnByChat: clearUnseenTurn(s.unseenTurnByChat, tabId) }));
         schedulePersist(mage, get);
         return;
       }
       // No estaba en ningun panel: entra en la barra del panel ENFOCADO (antes sustituia su contenido).
       const destino = findLeafPath(splitLayout, activeTabId) ?? firstLeafPath(splitLayout);
-      set({ activeTabId: tabId, splitLayout: addTabToLeaf(splitLayout, destino, tabId) });
+      set((s) => ({ activeTabId: tabId, splitLayout: addTabToLeaf(splitLayout, destino, tabId), unseenTurnByChat: clearUnseenTurn(s.unseenTurnByChat, tabId) }));
       schedulePersist(mage, get);
     },
 
@@ -1873,6 +1906,8 @@ export function createWorkbenchStore(mage: MageClient) {
       // el resto de su estado por pestaña: es la misma fuga que B12, en otro sitio (4.1).
       disposeTranscriptStore(tabId);
       taskIdByTab.delete(tabId);
+      // Antes de quitarla: una pestaña que se va a otra ventana (`moved`) no se apila, vive alli.
+      const closed = options?.moved === true ? null : closedTabEntry(get(), tabId);
       set((s) => {
         const tabs = s.tabs.filter((t) => t.id !== tabId);
         const activeTabId = s.activeTabId === tabId ? nextActiveAfterClose(s.tabs, s.splitLayout, tabId) : s.activeTabId;
@@ -1883,6 +1918,7 @@ export function createWorkbenchStore(mage: MageClient) {
           tabs,
           activeTabId,
           splitLayout,
+          ...(closed === null ? {} : { closedTabs: pushClosedTab(s.closedTabs, closed) }),
           blocksByChat: without(s.blocksByChat, tabId),
           sessionIdByChat: without(s.sessionIdByChat, tabId),
           streamingIdByChat: without(s.streamingIdByChat, tabId),
@@ -1912,6 +1948,7 @@ export function createWorkbenchStore(mage: MageClient) {
           // pestaña — fuga pequeña, pero que crece con cada conversacion que se cierra.
           turnStartByChat: without(s.turnStartByChat, tabId),
           lastActivityByChat: without(s.lastActivityByChat, tabId),
+          unseenTurnByChat: clearUnseenTurn(s.unseenTurnByChat, tabId),
           prByTab: without(s.prByTab, tabId),
           ghRunsByTab: without(s.ghRunsByTab, tabId),
         };
@@ -1936,6 +1973,26 @@ export function createWorkbenchStore(mage: MageClient) {
     closeActiveTab: () => {
       const tabId = get().activeTabId;
       if (tabId.length > 0) get().requestCloseTab(tabId);
+    },
+
+    closedTabs: [],
+
+    reopenClosedTab: () => {
+      const popped = popClosedTab(get().closedTabs);
+      if (popped === null) return;
+      set({ closedTabs: popped.rest });
+      const { entry } = popped;
+      const open = tabOfConversation(get(), entry.conversationId);
+      // Cerrada trabajando: su sesión sigue viva en segundo plano y `adoptTab` pondría un segundo proceso sobre la misma
+      // transcripción. Se abre por el camino de la lista de conversaciones, que se engancha a la viva o la reanuda (y
+      // ya enfoca el prompt).
+      if (open === undefined && backgroundOfConversation(get().backgroundSessions, entry.conversationId) !== undefined) {
+        void get().openConversation(historyRowOfClosedTab(get(), entry));
+        return;
+      }
+      if (open === undefined) get().adoptTab(entry.persisted);
+      else get().setActiveTab(open.id);
+      get().focusPrompt();
     },
 
     requestCloseTab: (tabId) => {
@@ -2221,6 +2278,10 @@ export function createWorkbenchStore(mage: MageClient) {
           void get().refreshAccounts().catch((err: unknown) => console.warn('No se pudo releer las cuentas:', err));
         }
       });
+      // Una skill añadida o quitada desde Mage, en esta ventana o en otra.
+      mage.onCommandCatalogChanged((change) => {
+        set((s) => ({ skillChangesByAccount: { ...s.skillChangesByAccount, [change.configDir]: applySkillChange(s.skillChangesByAccount[change.configDir], change) } }));
+      });
     },
 
     // A una ventana NUEVA por el transporte "pull" (P-028, 36): antes se abria la ventana y se le
@@ -2229,6 +2290,7 @@ export function createWorkbenchStore(mage: MageClient) {
       const persisted = movableTab(get(), tabId);
       await mage.openWindowWithTab(persisted);
       await get().closeTab(tabId, { moved: true });
+      await closeWindowIfEmptyAfterMove(mage, get);
     },
 
     moveTabToWindow: async (tabId, targetWindowId) => {
@@ -2237,12 +2299,15 @@ export function createWorkbenchStore(mage: MageClient) {
       // el IPC lanza, y cerrarla antes habria perdido la conversacion de la vista sin ganar nada.
       await mage.moveTabToWindow({ targetWindowId, tab: persisted });
       await get().closeTab(tabId, { moved: true });
+      await closeWindowIfEmptyAfterMove(mage, get);
     },
 
     dropTabOutside: async (tabId) => {
       const persisted = movableTab(get(), tabId);
       const outcome = await mage.dropTabOutside(persisted);
-      if (outcome === 'moved') await get().closeTab(tabId, { moved: true });
+      if (outcome !== 'moved') return;
+      await get().closeTab(tabId, { moved: true });
+      await closeWindowIfEmptyAfterMove(mage, get);
     },
 
     openConversationInNewWindow: async (item) => {
@@ -2408,17 +2473,6 @@ export function createWorkbenchStore(mage: MageClient) {
       });
     },
 
-    tryCommandInNewConversation: async (accountId, command) => {
-      if (!get().accounts.some((account) => account.id === accountId)) {
-        throw new Error(`Cuenta desconocida para probar ${JSON.stringify(command)}: ${JSON.stringify(accountId)}`);
-      }
-      get().setActiveAccount(accountId);
-      await get().createConversation();
-      get().setDraft(get().activeTabId, { text: `${command} `, attachments: [], mentions: [] });
-      get().closeSettings();
-      get().focusPrompt();
-    },
-
     // Renombra una pestana (M2.6). Ignora un titulo vacio (no deja la pestana sin nombre). Persiste.
     setDraft: (tabId, draft) => {
       if (tabId.length === 0) return;
@@ -2476,19 +2530,22 @@ export function createWorkbenchStore(mage: MageClient) {
       schedulePersist(mage, get);
     },
 
-    // El usuario renombra la conversacion en Mage (P-026, D3): ademas del titulo local, el CLI recibe
-    // `/rename` para que su transcripcion —y `/resume` en el terminal— digan lo mismo. Gana el ultimo
-    // nombre. Solo se manda con la sesion viva y OCIOSA: en mitad de un turno, el `result` del comando
-    // se cruzaria con el del turno. Si no, queda pendiente y sale al acabar el siguiente turno.
+    // El usuario renombra la conversacion en Mage: ademas del titulo local, la transcripcion —y `/resume` en el
+    // terminal— dicen lo mismo. Gana el ultimo nombre. Claude y el runtime propio con la sesion viva: control
+    // `rename_session`, también con un turno en marcha; sin ella (o si el control falla), el nombre queda pendiente:
+    // Claude sale con `-n` en el siguiente arranque y el runtime lo manda en cuanto arranca su sesion.
     renameConversation: (tabId, title) => {
       const clean = title.trim();
       if (clean.length === 0) return;
       get().renameTab(tabId, clean);
       const tab = get().tabs.find((t) => t.id === tabId);
       if (tab === undefined || !writesClaudeTranscript(tab.provider)) return;
-      set((s) => ({ tabs: s.tabs.map((t) => (t.id === tabId ? { ...t, pendingCliTitle: clean } : t)) }));
-      schedulePersist(mage, get);
-      flushPendingCliTitle(mage, get, set, tabId);
+      const sessionId = get().sessionIdByChat[tabId];
+      if (sessionId !== undefined) {
+        renameLiveSession(mage, get, set, { tabId, sessionId, title: clean });
+        return;
+      }
+      setPendingCliTitle(mage, get, set, tabId, clean);
     },
 
     ...createHistoryActions({
@@ -2505,12 +2562,16 @@ export function createWorkbenchStore(mage: MageClient) {
     // excepcion es que ya este VIVA bajo otra cuenta: ahi se va a donde esta, porque dos procesos del CLI
     // sobre la misma transcripcion la corromperian. La decision vive en planOpenConversation (pura).
     // La sesion arranca perezosa al primer mensaje (ensureSession con --resume). Solo Claude.
-    openConversation: async (item, accountIdOverride) => {
+    openConversation: async (item, accountIdOverride, options) => {
       // Subsesión del MCP sin pestaña (decisión 13-11): se engancha a la viva, no se corta.
       const delegated = backgroundOfConversation(get().backgroundSessions, item.sessionId);
       if (delegated?.hostSession !== undefined) {
-        await get().openDelegatedSession(delegated.sessionId).catch((err: unknown) => reportActionError(t('errors.workbench.openDelegatedFailed'), err, 'chat'));
-        return;
+        const live = await get().openDelegatedSession(delegated.sessionId).catch((err: unknown) => {
+          reportActionError(t('errors.workbench.openDelegatedFailed'), err, 'chat');
+          return true; // ya avisado: no seguir con la ruta normal
+        });
+        // Si se cerró sola, la entrada ya está fuera: sigue la apertura normal de una conversación del historial.
+        if (live) return;
       }
       // Reabrir una conversacion que quedo en segundo plano CORTA su sesion viva y la reanuda con
       // `--resume` (decision del usuario, 2026-09-15): dos procesos del CLI no pueden escribir la misma
@@ -2521,9 +2582,11 @@ export function createWorkbenchStore(mage: MageClient) {
       // conversacion. Se lee ANTES de construir la Tab a proposito: `effort` es un flag de ARRANQUE del
       // CLI, asi que ponerlo despues del primer `ensureSession` no tendria ningun efecto.
       // El índice ANTES de decidir la cuenta: una conversación creada fuera de la ventana se abre siempre con la cuenta de
-      // su sesión (`hostOwnerAccountId`), elija lo que elija el lateral, y nunca con otra (facturación).
+      // su sesión (`hostOwnerAccountId`), elija lo que elija el lateral, y nunca con otra (facturación) salvo que el usuario
+      // pida otra explícitamente (migrarla): entonces manda la pedida.
       const indexPrefs = await loadConversationPrefsSafely(mage, item.sessionId);
-      const owner = indexPrefs?.hostOwnerAccountId;
+      const explicit = options?.explicitAccount === true && accountIdOverride !== undefined;
+      const owner = explicit ? undefined : indexPrefs?.hostOwnerAccountId;
       const accountId = owner ?? accountIdOverride ?? get().activeAccountId;
       const account = get().accounts.find((a) => a.id === accountId);
       const plan = planOpenConversation({
@@ -2552,7 +2615,7 @@ export function createWorkbenchStore(mage: MageClient) {
             ? {
                 tabs: s.tabs.map((t) =>
                   t.id === plan.tabId
-                    ? { ...t, accountId, accountAlias: account?.alias ?? aliasFromConfigDir(accountId), resolvedConfigDir: item.configDir, ...(owner === undefined ? {} : { accountPinned: true }) }
+                    ? pinOpenedTab({ ...t, accountId, accountAlias: account?.alias ?? aliasFromConfigDir(accountId), resolvedConfigDir: item.configDir }, { owner, explicit })
                     : t,
                 ),
               }
@@ -2578,7 +2641,7 @@ export function createWorkbenchStore(mage: MageClient) {
         prefs: providerModel === null ? prefs : { ...prefs, model: providerModel } });
       const project = get().settings.chatProjects.find((p) => p.sessionIds.includes(item.sessionId) || (p.cwd !== null && p.cwd === item.cwd));
       const tab = project === undefined ? reopened : { ...reopened, projectId: project.id };
-      const pinned: Tab = owner === undefined ? tab : { ...tab, accountPinned: true };
+      const pinned = pinOpenedTab(tab, { owner, explicit });
       // Sin la cuenta dueña la pestaña se abre de solo lectura y la cuenta activa no cambia (no existe esa cuenta).
       const readOnly = pinnedAccountMissing(pinned, get().accounts);
       set((s) => ({
@@ -2608,13 +2671,7 @@ export function createWorkbenchStore(mage: MageClient) {
       } catch (err) {
         reportActionError(t('errors.workbench.deleteConversationFailed'), err, 'history');
       }
-      set((s) => ({
-        settings: {
-          ...s.settings,
-          pinnedConversations: withIdPresence(s.settings.pinnedConversations, sessionId, false),
-          archivedConversations: withIdPresence(s.settings.archivedConversations, sessionId, false),
-        },
-      }));
+      set((s) => ({ settings: settingsWithoutConversation(s.settings, sessionId) }));
       scheduleSettingsPersist(mage, get);
       await get().loadConversationHistory();
     },
@@ -2665,12 +2722,15 @@ export function createWorkbenchStore(mage: MageClient) {
       } finally {
         await get().loadConversationHistory();
       }
+      // Movida la transcripción, la destino pasa a ser la dueña de una conversación creada fuera (subsesión del MCP o
+      // terminal), ANTES de reabrirla: si no, la reapertura y el siguiente arranque de Mage volverían a la cuenta vieja.
+      await mage.transferHostOwner({ sessionId, destAccountId });
       get().setActiveAccount(destAccountId);
       await get().loadConversationHistory();
       const moved = get().conversationHistory.find((c) => c.sessionId === sessionId);
       // Sin entrada en el historial no se reabre nada: la pestaña apuntaría a un fichero que no apareció.
       if (moved === undefined) return get().closeTab(tabId, { moved: true });
-      await get().openConversation(moved);
+      await get().openConversation(moved, destAccountId, { explicitAccount: true });
     },
 
     continueWithHistoryIn: async (tabId, destAccountId) => {
@@ -2753,16 +2813,13 @@ export function createWorkbenchStore(mage: MageClient) {
       set({ newTabOpen: true, newTabAnchorTabId: path === undefined ? null : leafAt(splitLayout, path).activeTabId });
     },
     closeNewTab: () => set({ newTabOpen: false, newTabAnchorTabId: null }),
-    openAddAccount: () => set({ addAccountOpen: true }),
-    closeAddAccount: () => set({ addAccountOpen: false }),
-    openHandoff: () => set({ handoffOpen: true }),
-    closeHandoff: () => set({ handoffOpen: false }),
-    openSettings: (section) => set({ settingsOpen: true, settingsSection: section ?? null }),
-    closeSettings: () => set({ settingsOpen: false }),
+    openAddAccount: () => set({ settingsOpen: true, settingsSection: 'accounts', settingsIntent: { kind: 'addAccount' } }),
+    openSettings: (section, intent) => set({ settingsOpen: true, settingsSection: section ?? null, settingsIntent: intent ?? null }),
+    closeSettings: () => set({ settingsOpen: false, settingsIntent: null }),
     openAccountsUsage: () => set({ accountsUsageOpen: true }),
     closeAccountsUsage: () => set({ accountsUsageOpen: false }),
-    openScheduledTasks: () => set({ scheduledTasksOpen: true }),
-    closeScheduledTasks: () => set({ scheduledTasksOpen: false }),
+    openScheduledTasks: (intent) => set({ scheduledTasksOpen: true, scheduledTasksIntent: intent ?? null }),
+    closeScheduledTasks: () => set({ scheduledTasksOpen: false, scheduledTasksIntent: null }),
     openArtifactsLibrary: () => set({ artifactsLibraryOpen: true }),
     closeArtifactsLibrary: () => set({ artifactsLibraryOpen: false }),
 
@@ -2818,17 +2875,6 @@ export function createWorkbenchStore(mage: MageClient) {
       pushWidgetSnapshot: () => pushWidgetSnapshotNow(mage, get()),
       isReleaseNotesDevRun,
     }),
-
-    // Crea una pestana nueva clonando {cuenta, proyecto, modelo} de la activa y envia `prompt`. newTab
-    // fija la nueva pestana como activa, asi sendActiveMessage la usa como destino.
-    startChatWithPrompt: async (prompt) => {
-      const text = prompt.trim();
-      if (text.length === 0) return;
-      const src = get().tabs.find((t) => t.id === get().activeTabId);
-      if (src === undefined) return;
-      await get().newTab({ accountId: src.accountId, cwd: src.cwd, model: src.model, provider: src.provider });
-      await get().sendActiveMessage(text);
-    },
 
     // Elimina una cuenta: cierra sus pestanas (para sus sesiones) y re-descubre. refreshAccounts
     // reajusta la cuenta activa si era la borrada.
@@ -2902,6 +2948,14 @@ export function createWorkbenchStore(mage: MageClient) {
 
     releaseIdleSession: (tabId) => releaseIdleTabSession(mage, get, set, tabId),
 
+    // Sin sesión, o sin conversación todavía (no hay a qué volver), no se suelta nada y su «/» se queda como estaba.
+    restartSessionForSkills: async (tabId) => {
+      if (get().sessionIdByChat[tabId] === undefined) return;
+      await releaseIdleTabSession(mage, get, set, tabId);
+      if (get().sessionIdByChat[tabId] !== undefined) return;
+      set((s) => ({ slashCommandsByChat: without(s.slashCommandsByChat, tabId) }));
+    },
+
     // Envia un mensaje del usuario en la pestana activa: bloque optimista + sesion + envio al motor.
     sendActiveMessage: (text, attachments = [], options = {}) => get().sendMessageToTab(get().activeTabId, text, attachments, options),
 
@@ -2921,9 +2975,9 @@ export function createWorkbenchStore(mage: MageClient) {
       // #55: en solo lectura no se escribe en la conversación (la tiene otra instancia de Mage).
       const lock = get().lockByChat[tabId];
       if (lock !== undefined && !lock.owner) throw new Error(renderLocalized(t, readOnlyLockMessage(lock.profile)));
-      // `/rename <nombre>` tecleado: la pestaña cambia AL MOMENTO, también con un turno en marcha, y el CLI lo recibe
-      // por el `/rename` silencioso de `renameConversation` en cuanto la sesión esté ociosa. Mismo nombre final en el
-      // índice y en el CLI, sin esperar a la cola. `/rename` a secas, con adjuntos o en otro proveedor, como siempre.
+      // `/rename <nombre>` tecleado: la pestaña cambia AL MOMENTO, también con un turno en marcha, y el motor lo recibe por
+      // `renameConversation` (el control de Claude o del runtime propio). Mismo nombre final en el índice y en el
+      // motor, sin esperar a la cola. `/rename` a secas, con adjuntos o en otro proveedor, como siempre.
       const typedTitle = attachments.length === 0 ? typedRenameTitle(trimmed) : null;
       if (typedTitle !== null && writesClaudeTranscript(get().tabs.find((t) => t.id === tabId)?.provider ?? '')) {
         get().renameConversation(tabId, typedTitle);
@@ -3121,14 +3175,6 @@ export function createWorkbenchStore(mage: MageClient) {
       void mage.stopTask({ sessionId, taskId }).catch((err: unknown) => failChat(set, tabId, describeError(err)));
     },
 
-    takeOverConversation: async (tabId) => {
-      const tab = get().tabs.find((t) => t.id === tabId);
-      const ref = tab === undefined ? null : lockRefOf(tab, get().sessionIdByChat[tabId]);
-      if (ref === null) return;
-      const status = await mage.takeOverConversationLock({ ...ref, tabId });
-      set((s) => ({ lockByChat: { ...s.lockByChat, [tabId]: status } }));
-    },
-
     // Responde a una elicitation MCP. La tarjeta se cierra cuando main confirma con `elicitation_resolved`.
     answerElicitation: async (tabId, answer) => {
       const sessionId = get().sessionIdByChat[tabId];
@@ -3213,10 +3259,6 @@ export function createWorkbenchStore(mage: MageClient) {
         applyBackgroundEvent(mage, get, set, sessionId, event);
         return;
       }
-      // El `result` de un `/rename` que mando Mage (D3) no es un turno: ni cierra nada ni notifica.
-      if (event.kind === 'result' && consumeSilentRename(sessionId, event.result.numTurns)) return;
-      // Y su salida («Session renamed to…»): el nombre ya está puesto en la pestaña.
-      if (event.kind === 'local_command_output' && event.command === 'rename' && consumeSilentRenameOutput(sessionId)) return;
       // UN SOLO `set` por evento (P5). Cada `set` de zustand ejecuta los selectores de TODOS los
       // componentes montados, asi que dos parches por evento eran el doble de trabajo por token. La
       // señal de actividad (que usa el indicador de "pensando" para el timer y para detectar cuelgues)
@@ -3229,6 +3271,7 @@ export function createWorkbenchStore(mage: MageClient) {
         ...reduceEvent(s, tabId, event),
         lastActivityByChat: { ...s.lastActivityByChat, [tabId]: activeAt },
         ...(opensTurn ? { turnStartByChat: { ...s.turnStartByChat, [tabId]: activeAt } } : {}),
+        ...unseenTurnPatch(s, tabId, event.kind === 'result', opensTurn),
       }));
       // El registro de artifacts vive AQUI y no dentro de `reduceEvent` (3.8): el reducer esta
       // documentado y testeado como PURO, y llamar al IPC desde dentro lo hacia mentir — ademas de
@@ -3267,8 +3310,10 @@ export function createWorkbenchStore(mage: MageClient) {
         schedulePersist(mage, get);
         persistConversationPrefs(mage, get(), tab.id);
       }
-      // Y es el momento de mandar un nombre que el usuario puso con el turno en marcha (D3).
-      if (event.kind === 'result') flushPendingCliTitle(mage, get, set, tabId);
+      // El título que generó el CLI tras el primer turno (Claude): la pestaña lo toma como su nombre.
+      if (event.kind === 'session_title') get().renameTab(tabId, event.title);
+      // La propia sesión activó o quitó «Continuar al restablecerse» por el MCP: el interruptor del menú «+» lo refleja.
+      if (event.kind === 'resume_on_reset_changed') set((s) => ({ tabs: s.tabs.map((t) => (t.id === tabId ? withResumeOnReset(t, event.enabled) : t)) }));
       // Main saco de su cola el primero como turno propio (F2.2): se pinta como si se acabara de enviar. Si no
       // pudo enviarlo, vuelve al input con el error.
       if (event.kind === 'queued_message_sent') beginTurnLocally(mage, get, set, tabId, { text: event.message.text, attachments: event.message.attachments, nativeId: event.message.id });
@@ -3290,7 +3335,7 @@ export function createWorkbenchStore(mage: MageClient) {
       }
       // Notificacion del SO (M2.3): main solo la muestra si la ventana no tiene el foco. Se pasa el
       // titulo de la pestana como cuerpo; los eventos de ruido devuelven null (no se notifica).
-      // Un permiso que main contesto sola (regla o barrera de PR, F2.4) no llega aqui como peticion: no avisa.
+      // Un permiso que main contesto sola (una regla, F2.4) no llega aqui como peticion: no avisa.
       if (tab !== undefined) {
         const content = notificationForEvent(event, { tabTitle: displayTitle(tab.title), rules: get().settings.notificationRules });
         if (content !== null) void mage.notify(toNotifyParams(content, { tabId, sessionId })).catch(() => undefined);
@@ -3301,6 +3346,14 @@ export function createWorkbenchStore(mage: MageClient) {
   followFocusedTabAccount(store);
   notifyBypassActivations(store);
   return store;
+}
+
+// «Tu turno»: un `result` en una pestaña que no está en ningún panel visible la marca; empezar otro turno la
+// desmarca. Cualquier otro evento no toca el mapa (parche vacío).
+function unseenTurnPatch(s: WorkbenchState, tabId: string, turnEnded: boolean, turnStarted: boolean): Partial<WorkbenchState> {
+  if (turnEnded) return { unseenTurnByChat: markTurnEnded(s.unseenTurnByChat, tabId, [s.activeTabId, ...visibleTabIds(s.splitLayout)]) };
+  if (turnStarted) return { unseenTurnByChat: clearUnseenTurn(s.unseenTurnByChat, tabId) };
+  return {};
 }
 
 // #24: si el envío falla, lo enviado vuelve a la caja para reintentar sin reescribirlo. Solo si la caja
@@ -3411,6 +3464,16 @@ function settleElicitation(state: WorkbenchState, tabId: string, requestId: stri
 // Suelta la sesión de una pestaña que se va a migrar SIN cerrarla (0.1.4): la pestaña conserva su sitio, su título y su
 // borrador, y queda apuntando a su conversación (`resumeSessionId`) para que reabrirla la reutilice. Una sesión que main
 // deja en segundo plano al cerrarla (turno en marcha o permiso pendiente) se para igual: migrar descarta ese turno.
+// La pestaña que abre o reasigna `openConversation`: fijada si la conversación tiene dueña; suelta si el usuario pidió
+// otra cuenta (la migró), aunque viniera fijada.
+function pinOpenedTab(tab: Tab, pin: { readonly owner: string | undefined; readonly explicit: boolean }): Tab {
+  if (pin.explicit) {
+    const { accountPinned: _suelta, ...rest } = tab;
+    return rest;
+  }
+  return pin.owner === undefined ? tab : { ...tab, accountPinned: true };
+}
+
 async function releaseTabSessionForMigration(mage: MageClient, get: () => WorkbenchState, set: SetFn, target: { readonly tabId: string; readonly conversationId: string }): Promise<void> {
   const { tabId, conversationId } = target;
   const live = get().sessionIdByChat[tabId];
@@ -3646,8 +3709,7 @@ export function reduceEvent(state: WorkbenchState, tabId: string, event: MageEve
         ? {}
         : { pendingByChat: { ...state.pendingByChat, [tabId]: [...queue, { requestId: event.request.requestId, input: event.request.input, view }] } };
 
-      // Lo que cubre una regla «Permitir siempre» o la barrera del turno de PR lo contesta main (F2.4) y no
-      // llega aqui como peticion.
+      // Lo que cubre una regla «Permitir siempre» lo contesta main (F2.4) y no llega aqui como peticion.
       // La tarjeta: de pregunta si el input tiene esa forma, de permiso si no. En los dos casos, una
       // sola por requestId.
       const yaTieneTarjeta = questions === null
@@ -3694,10 +3756,9 @@ export function reduceEvent(state: WorkbenchState, tabId: string, event: MageEve
     // y quita la peticion de pendientes; si esta ventana ya lo habia hecho al contestar, no cambia nada.
     case 'permission_resolved':
       return resolvedPermissionPatch(state, tabId, event);
-    // F2.4: main contesto solo. Una regla no deja rastro (el usuario ya dijo que si); la barrera del turno de PR
-    // deja la linea del comando denegado.
+    // F2.4: main contesto solo, por una regla. No deja rastro (el usuario ya dijo que si).
     case 'permission_auto_answered':
-      return event.blocked === null ? {} : withBlocks(state, tabId, [...blocks, { kind: 'system', id: nextBlockId(), text: t('chat.system.blockedDuringPr', { command: event.blocked }) }]);
+      return {};
     case 'permission_cancelled': {
       // Si no habia tarjeta para ese requestId, `cancelQuestionBlock` devuelve el MISMO array y no se
       // emite parche de bloques: un parche vacio tiene que seguir siendo vacio.
@@ -3752,7 +3813,7 @@ export function reduceEvent(state: WorkbenchState, tabId: string, event: MageEve
     case 'delegation_waiting':
       return { tabs: state.tabs.map((t) => (t.id === tabId ? { ...t, awaitingCreator: event.waiting } : t)) };
     case 'error': {
-      const next = appendErrorBlock(closeStreaming(blocks, streamingId), renderLocalized(t, event.localized), nextBlockId(), event.deniedCommand);
+      const next = appendErrorBlock(closeStreaming(blocks, streamingId), renderLocalized(t, event.localized), nextBlockId());
       return {
         ...withBlocks(state, tabId, next),
         streamingIdByChat: { ...state.streamingIdByChat, [tabId]: null },
@@ -3815,12 +3876,16 @@ export function reduceEvent(state: WorkbenchState, tabId: string, event: MageEve
     case 'queued_message_sent':
     case 'queued_message_failed':
     case 'message_delivery':
+    // «Continuar al restablecerse» cambiado desde main: lo aplica `handleEvent` a la pestaña, no toca el hilo.
+    case 'resume_on_reset_changed':
       return {};
     // Rebobinar (K07): quien rebobina recibe la cola y la proyección en el resultado de `rewindApply`, y solo hay
     // una pestaña por conversación; no hay nada que hacer con estos avisos. `thread_history` lo usa main en el plan.
     case 'queue_returned':
     case 'conversation_rewound':
     case 'thread_history':
+    // El título generado por el CLI renombra la pestaña en `handleEvent` (`renameTab`, que persiste): no toca el hilo.
+    case 'session_title':
       return {};
     // Tareas en segundo plano (P-038 V2): el CLI manda la lista ENTERA; vacía, se quita la entrada.
     case 'background_tasks': {
@@ -4067,6 +4132,8 @@ function startTurnClock(mage: MageClient, get: () => WorkbenchState, set: SetFn,
     rateLimitByChat: without(s.rateLimitByChat, tabId),
     turnStartByChat: { ...s.turnStartByChat, [tabId]: startedAt },
     lastActivityByChat: { ...s.lastActivityByChat, [tabId]: startedAt },
+    // Un turno nuevo (el mensaje que main saca de la cola también) deja de ser «Tu turno».
+    unseenTurnByChat: clearUnseenTurn(s.unseenTurnByChat, tabId),
     tabs: s.tabs.map((t) => (t.id === tabId ? { ...t, lastMessageAtMs: startedAt } : t)),
   }));
   schedulePersist(mage, get);

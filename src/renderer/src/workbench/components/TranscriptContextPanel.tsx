@@ -45,10 +45,9 @@ export function TranscriptContextPanel(): React.JSX.Element {
   // encima de una conversacion llena. Ver `useActiveTranscript.ts`.
   const shownSessionId = useActiveTranscriptSessionId();
   const hasSession = shownSessionId !== undefined;
-  // Compactar y el handoff SI necesitan sesion viva: son acciones sobre el proceso, no sobre el fichero.
+  // Compactar SI necesita sesion viva: es una accion sobre el proceso, no sobre el fichero.
   const hasLiveSession = useWorkbenchStore((s) => s.sessionIdByChat[s.activeTabId] !== undefined);
   const isClaude = useWorkbenchStore((s) => s.tabs.find((t) => t.id === s.activeTabId)?.provider === 'claude');
-  const openHandoff = useWorkbenchStore((s) => s.openHandoff);
   const compactActiveSession = useWorkbenchStore((s) => s.compactActiveSession);
   // 4.1: el store de la pestaña ACTIVA (este panel vive fuera del centro, asi que `usePaneTabId`
   // devuelve la activa). Decision del usuario: los paneles globales siguen a la pestaña activa.
@@ -82,11 +81,10 @@ export function TranscriptContextPanel(): React.JSX.Element {
       {context.advice.level !== 'ok' && (
         <ContextAdvisor
           advice={context.advice}
-          // Compactar y el handoff actuan sobre el PROCESO del CLI, no sobre el fichero: sin sesion
-          // viva no hay a quien mandarselo. Antes daba igual porque el panel entero se escondia sin
-          // sesion; ahora que se muestra con la transcripcion en disco, los botones se van solos.
-          canHandoff={isClaude && hasLiveSession}
-          onHandoff={openHandoff}
+          // Compactar actua sobre el PROCESO del CLI, no sobre el fichero: sin sesion viva no hay a
+          // quien mandarselo. Antes daba igual porque el panel entero se escondia sin sesion; ahora que
+          // se muestra con la transcripcion en disco, el boton se va solo.
+          canCompact={isClaude && hasLiveSession}
           onCompact={() => void compactActiveSession()}
         />
       )}
@@ -139,7 +137,7 @@ function ProviderContextPanel({ provider }: { readonly provider: string }): Reac
     <div data-provider-context-panel={provider} className="flex flex-col gap-[16px] p-[14px] text-[11px]">
       <LastTurnUsageRow />
       {context !== null && context.advice.level !== 'ok' && (
-        <ContextAdvisor advice={context.advice} canHandoff={false} onHandoff={() => undefined} onCompact={() => undefined} />
+        <ContextAdvisor advice={context.advice} canCompact={false} onCompact={() => undefined} />
       )}
       <section data-context-window="true" className="flex flex-col gap-[8px]">
         <div className="text-[9.5px] font-bold tracking-[.08em] text-mg-ter">{t('chat.context.windowTitle')}</div>
@@ -223,16 +221,14 @@ function consumedTokensHint(
 }
 
 // Aviso de ocupacion de la ventana de contexto (M2.4). No invasivo: informa del % y ofrece
-// compactar la sesion (/compact) o un handoff (chat nuevo autocontenido). warn = ambar, high = rojo.
+// compactar la sesion (/compact). warn = ambar, high = rojo.
 function ContextAdvisor({
   advice,
-  canHandoff,
-  onHandoff,
+  canCompact,
   onCompact,
 }: {
   readonly advice: ContextUsageAdvice;
-  readonly canHandoff: boolean;
-  readonly onHandoff: () => void;
+  readonly canCompact: boolean;
   readonly onCompact: () => void;
 }): React.JSX.Element {
   const t = useT();
@@ -244,7 +240,7 @@ function ContextAdvisor({
         <span className="font-bold">{t('chat.context.advisorLevel', { pct: advice.pct })}</span>{' '}
         {high ? t('chat.context.advisorHigh') : t('chat.context.advisorWarn')}
       </div>
-      {canHandoff && (
+      {canCompact && (
         <div className="flex items-center gap-[8px]">
           <button
             onClick={onCompact}
@@ -252,12 +248,6 @@ function ContextAdvisor({
             className="rounded-[6px] border border-mg-border-emph px-[10px] py-[4px] text-[10.5px] text-mg-body2 hover:bg-mg-hover"
           >
             <Icon name="compress" size={12} /> {t('chat.context.compactNow')}
-          </button>
-          <button
-            onClick={onHandoff}
-            className="rounded-[6px] border border-mg-border-emph px-[10px] py-[4px] text-[10.5px] text-mg-body2 hover:bg-mg-hover"
-          >
-            <Icon name="handshake" size={12} /> {t('chat.context.createHandoff')}
           </button>
         </div>
       )}

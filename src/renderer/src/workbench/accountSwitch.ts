@@ -22,16 +22,22 @@ export interface AccountSwitchContext {
   readonly destLoggedIn: boolean;
   // La pestaña ya tiene conversación en pantalla (ver hasConversationBlocks): ya no es un chat nuevo.
   readonly hasBlocks: boolean;
+  // La pestaña es de una conversación creada fuera (`accountPinned`) cuya cuenta dueña ya no existe (ver pinnedAccountMissing).
+  readonly ownerMissing: boolean;
 }
 
 export function planAccountSwitch(ctx: AccountSwitchContext): AccountSwitchPlan {
   const tab = ctx.activeTab;
   if (tab === undefined || tab.accountId === ctx.destAccountId || !ctx.destLoggedIn) return 'switch';
-  // Una conversación creada fuera de la ventana se queda con su cuenta: cambiar de cuenta no se la lleva.
-  if (tab.accountPinned === true) return 'switch';
+  // Una conversación creada fuera (subsesión del MCP o terminal) se migra como cualquier otra cuando el usuario la pide;
+  // sin su cuenta dueña es de solo lectura y no se lleva a ningún sitio.
+  if (ctx.ownerMissing) return 'switch';
   if (ctx.status === 'streaming' || ctx.status === 'needs_permission') return 'switch-and-new-chat';
-  // Sin conversación no hay nada que llevarse: la pestaña sigue a la cuenta pulsada (con sesión viva o sin ella).
-  if (tab.resumeSessionId === undefined && !ctx.hasBlocks) return 'reassign';
+  // Sin conversación no hay nada que llevarse: la pestaña sigue a la cuenta pulsada (con sesión viva o sin ella). Salvo
+  // una creada fuera, que se queda con su sesión: reasignarla cerraría la que su creadora (el MCP) está por usar.
+  const hasConversation = tab.resumeSessionId !== undefined || ctx.hasBlocks;
+  if (!hasConversation && tab.accountPinned === true) return 'switch';
+  if (!hasConversation) return 'reassign';
   const migratable = ctx.liveSessionId !== undefined || tab.resumeSessionId !== undefined;
   if (migratable) return 'ask';
   return 'switch';

@@ -119,6 +119,85 @@ function groupPermissions(permissions: readonly PermissionDraft[]): Record<strin
   return Object.keys(result).length > 0 ? result : null;
 }
 
+// Cambia la fila `index` de una lista por `replacement`, o la quita si es null. Falla si la fila ya no es la que se abrió
+// (`matches` la reconoce): el fichero cambió por fuera y la lista aún no lo ha releído.
+export function replaceRow<T>(rows: readonly T[], index: number, matches: (row: T) => boolean, replacement: T | null): T[] {
+  const row = rows[index];
+  if (row === undefined || !matches(row)) throw new Error(t('settings.permissions.rowChanged'));
+  return replacement === null ? rows.filter((_, position) => position !== index) : rows.map((candidate, position) => (position === index ? replacement : candidate));
+}
+
+// --- Familias de reglas ---------------------------------------------------------------------------
+
+export interface RuleLike {
+  readonly pattern: string;
+  readonly effect: string;
+  readonly source: string;
+}
+
+export type RuleEntry<R extends RuleLike> =
+  | { readonly kind: 'single'; readonly rule: R }
+  | { readonly kind: 'family'; readonly prefix: string; readonly rules: readonly R[] };
+
+// Cuántas reglas casi iguales hacen falta para plegarlas en una fila «×N».
+const MIN_FAMILY_SIZE = 3;
+// Para agrupar, Bash y PowerShell cuentan como la misma herramienta: la misma orden suele permitirse en las dos.
+const SHELL_TOOLS: ReadonlySet<string> = new Set(['Bash', 'PowerShell']);
+const ALL_ARGUMENTS_SUFFIX = ':*';
+
+// `Bash(git status:*)` → herramienta `Bash` y argumentos `git status:*`; `Artifact` → sin argumentos. Un patrón que no
+// encaja (corchetes sin cerrar) se toma entero como herramienta: no se reinterpreta.
+export function parseRulePattern(pattern: string): { readonly tool: string; readonly args: string | null } {
+  const match = /^([^()\s]+)\(([\s\S]*)\)$/.exec(pattern);
+  if (match === null) return { tool: pattern, args: null };
+  return { tool: match[1] ?? pattern, args: match[2] ?? '' };
+}
+
+interface FamilyKey {
+  readonly key: string;
+  readonly prefix: string;
+}
+
+// La familia de una regla: lo que comparten las que solo difieren en el último token de los argumentos y en el
+// sufijo `:*`. Sin argumentos, o con un solo token (nada en común), no tiene familia.
+function familyKeyOf(rule: RuleLike): FamilyKey | null {
+  const { tool, args } = parseRulePattern(rule.pattern);
+  if (args === null) return null;
+  const tokens = args.trim().replace(/:\*$/, '').trim().split(/\s+/);
+  const prefix = tokens.slice(0, -1).join(' ');
+  if (prefix === '') return null;
+  const toolKey = SHELL_TOOLS.has(tool) ? 'shell' : tool;
+  return { key: JSON.stringify([toolKey, rule.source, rule.effect, prefix]), prefix };
+}
+
+// Pliega las reglas casi iguales (misma fuente y mismo efecto) en una familia, desde `MIN_FAMILY_SIZE`. La familia
+// ocupa el sitio de su primera regla; el resto conserva su orden. Una pasada para contar y otra para emitir: O(n).
+export function groupRuleFamilies<R extends RuleLike>(rules: readonly R[]): RuleEntry<R>[] {
+  const members = new Map<string, R[]>();
+  const keys = rules.map(familyKeyOf);
+  rules.forEach((rule, index) => {
+    const key = keys[index]?.key;
+    if (key === undefined) return;
+    const bucket = members.get(key);
+    if (bucket === undefined) members.set(key, [rule]);
+    else bucket.push(rule);
+  });
+  const emitted = new Set<string>();
+  const entries: RuleEntry<R>[] = [];
+  rules.forEach((rule, index) => {
+    const family = keys[index];
+    const bucket = family === null || family === undefined ? undefined : members.get(family.key);
+    if (family === null || family === undefined || bucket === undefined || bucket.length < MIN_FAMILY_SIZE) {
+      entries.push({ kind: 'single', rule });
+      return;
+    }
+    if (emitted.has(family.key)) return;
+    emitted.add(family.key);
+    entries.push({ kind: 'family', prefix: family.prefix, rules: bucket });
+  });
+  return entries;
+}
+
 // --- Utilidades comunes -------------------------------------------------------------------------
 
 interface JsonObjectParse {

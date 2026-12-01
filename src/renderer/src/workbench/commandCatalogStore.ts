@@ -9,16 +9,21 @@ import { useWorkbenchStore } from './workbenchStore';
 // Es RESPALDO, nunca fuente: en cuanto la sesion reporta su catalogo (`commands_available`), el
 // PromptBar usa ese. La cache la ESCRIBE main al ver ese mismo evento, con el config dir EFECTIVO.
 //
-// Un hook y no un store de zustand: es un dato de solo lectura, por cuenta, que se pide una vez por
-// cambio de cuenta. Un store mas seria estado duplicado.
+// Un hook y no un store de zustand: es un dato de solo lectura, por cuenta, que se pide al cambiar de
+// cuenta y cuando main avisa de que se añadió o quitó una skill en ella. Un store mas seria estado duplicado.
 const EMPTY: readonly SlashCommandInfo[] = [];
 
-export function useCachedCommandCatalog(): readonly SlashCommandInfo[] {
-  // El config dir de la pestaña activa: es la clave con la que main escribio la cache.
-  const accountDir = useWorkbenchStore((s) => {
+// El config dir de la pestaña activa: es la clave con la que main escribio la cache.
+export function useActiveAccountDir(): string {
+  return useWorkbenchStore((s) => {
     const tab = s.tabs.find((t) => t.id === s.activeTabId);
     return tab === undefined ? s.activeAccountId : (tab.resolvedConfigDir ?? tab.accountId);
   });
+}
+
+export function useCachedCommandCatalog(): readonly SlashCommandInfo[] {
+  const accountDir = useActiveAccountDir();
+  const skillChanges = useWorkbenchStore((s) => s.skillChangesByAccount[accountDir]);
   const [catalog, setCatalog] = useState<readonly SlashCommandInfo[]>(EMPTY);
 
   useEffect(() => {
@@ -38,7 +43,7 @@ export function useCachedCommandCatalog(): readonly SlashCommandInfo[] {
     return () => {
       cancelled = true;
     };
-  }, [accountDir]);
+  }, [accountDir, skillChanges]);
 
   return catalog;
 }

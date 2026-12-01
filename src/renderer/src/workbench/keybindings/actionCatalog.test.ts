@@ -33,6 +33,28 @@ describe('permisos', () => {
   });
 });
 
+describe('tab.reopenClosed', () => {
+  it('catalogo_reopenClosed_esCmdOrCtrlShiftTEnElScopeGlobal', () => {
+    const action = KEYBINDING_ACTIONS.find((a) => a.id === 'tab.reopenClosed');
+
+    expect(action).toMatchObject({ scope: 'global', defaultKeys: 'CmdOrCtrl+Shift+T', rebindable: true });
+  });
+});
+
+describe('conversation.nextNeeding', () => {
+  it('catalogo_nextNeeding_esCmdOrCtrlJEnElScopeGlobal', () => {
+    const action = KEYBINDING_ACTIONS.find((a) => a.id === 'conversation.nextNeeding');
+
+    expect(action).toMatchObject({ scope: 'global', defaultKeys: 'CmdOrCtrl+J', rebindable: true });
+  });
+
+  it('catalogo_nextNeeding_ningunaOtraAccionGlobalUsaSuTecla', () => {
+    const sameKeys = KEYBINDING_ACTIONS.filter((a) => a.scope === 'global' && a.defaultKeys === 'CmdOrCtrl+J');
+
+    expect(sameKeys.map((a) => a.id)).toEqual(['conversation.nextNeeding']);
+  });
+});
+
 describe('prompt.sendNow (G-U1)', () => {
   it('catalogo_sendNow_esCmdOrCtrlEnterEnElScopePrompt', () => {
     const action = KEYBINDING_ACTIONS.find((a) => a.id === 'prompt.sendNow');

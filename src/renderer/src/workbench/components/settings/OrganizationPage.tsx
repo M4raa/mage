@@ -1,23 +1,21 @@
-import { useEffect, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useState } from 'react';
 import type { CapabilitiesOverview, ManagedSettingsView, PolicyEntryView } from '@shared/capabilities';
 import type { Translate } from '@shared/i18n/translator';
 import { useT } from '../../../i18n/uiLanguage';
 import { describeError } from '../../describeError';
-import { useWorkbenchStore } from '../../workbenchStore';
 import { Icon } from '../Icon';
-import { allowedKey, entryValueKey, policyLabelKey } from './capabilitiesModel';
-import { CAPABILITY_PAGE_CLASS, CapabilityHeader, NOOP } from './CapabilityPage';
-import { MCP_BUTTON_CLASS } from './mcpStyles';
+import { allowedKey, entryValueKey, orgSummary, policyLabelKey } from './capabilitiesModel';
+import { useClaudeAccountChoice } from './useClaudeAccountChoice';
+import { BUTTON_CLASS, Note, SegmentedField, SettingsField, SettingsGroup, SettingsPage, type PlainKey } from './SettingsKit';
 
-// Página Organización de Capacidades: SOLO LECTURA de las políticas de cada cuenta de Claude y de
-// los ajustes gestionados del equipo. Editar no se hace en Mage: el enlace abre la consola de administración (D-6).
+// Organización: SOLO LECTURA de las políticas de la cuenta de Claude elegida y de los ajustes gestionados del equipo.
+// Editar no se hace en Mage: el botón abre la consola de administración (D-6).
 
 export const ADMIN_CONSOLE_URL = 'https://claude.ai/admin-settings';
-const SECTION_CLASS = 'flex flex-col gap-[6px] rounded-[9px] border border-mg-border-subtle p-[10px_12px]';
 const ID_SEPARATOR = '\n';
 
 type OverviewState = { readonly kind: 'ready'; readonly overview: CapabilitiesOverview } | { readonly kind: 'error'; readonly message: string };
-interface PolicyRowData { readonly name: string; readonly value: string; readonly attr: string }
+interface PolicyRowData { readonly name: string; readonly value: string; readonly attr: `data-${string}` }
 
 function useOverviews(accountIds: readonly string[]): Readonly<Record<string, OverviewState>> {
   const [states, setStates] = useState<Readonly<Record<string, OverviewState>>>({});
@@ -40,23 +38,21 @@ function useOverviews(accountIds: readonly string[]): Readonly<Record<string, Ov
   return states;
 }
 
-function entryRows(t: Translate, entries: readonly PolicyEntryView[], attr: string): readonly PolicyRowData[] {
+function entryRows(t: Translate, entries: readonly PolicyEntryView[], attr: PolicyRowData['attr']): readonly PolicyRowData[] {
   return entries.map(({ name, value }) => {
     const valueKey = entryValueKey(value);
     return { name, value: valueKey === null ? value : t(valueKey), attr };
   });
 }
 
+// El enlace a la consola de administración, en la cabecera. No se pulsa en las comprobaciones: abriría el navegador.
 function AdminLink(): React.JSX.Element {
   const t = useT();
   return (
-    <div className="flex flex-col items-end gap-[2px]">
-      <button data-org-admin-link="true" onClick={() => void window.mage.openExternal(ADMIN_CONSOLE_URL)} className={MCP_BUTTON_CLASS}>
-        <Icon name="external" />
-        {t('capabilities.org.adminLink')}
-      </button>
-      <span className="text-[10px] text-mg-ter">{t('capabilities.org.adminOnly')}</span>
-    </div>
+    <button data-org-admin-link="true" data-tip={t('capabilities.org.adminOnly')} onClick={() => void window.mage.openExternal(ADMIN_CONSOLE_URL)} className={`${BUTTON_CLASS} flex items-center gap-[6px]`}>
+      <Icon name="external" />
+      {t('capabilities.org.adminLink')}
+    </button>
   );
 }
 
@@ -64,104 +60,123 @@ function PolicyRow({ row }: { readonly row: PolicyRowData }): React.JSX.Element 
   const t = useT();
   const labelKey = policyLabelKey(row.name);
   return (
-    <div role="listitem" {...{ [row.attr]: row.name }} className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-[10px] border-b border-mg-border-subtle py-[5px] text-[11px]">
-      {labelKey === null ? <code className="font-mono text-[10.5px]">{row.name}</code> : <span>{t(labelKey)}</span>}
-      <span className="text-mg-sec">{row.value}</span>
-    </div>
+    <SettingsField label={labelKey === null ? row.name : t(labelKey)} hint={labelKey === null ? undefined : <code className="font-mono">{row.name}</code>} data={{ [row.attr]: row.name }}>
+      <span className="text-[11.5px] text-mg-body2">{row.value}</span>
+    </SettingsField>
   );
 }
 
-function PolicyGroup({ title, rows }: { readonly title: string; readonly rows: readonly PolicyRowData[] }): React.JSX.Element | null {
+function PolicyGroup({ labelKey, rows }: { readonly labelKey: PlainKey; readonly rows: readonly PolicyRowData[] }): React.JSX.Element | null {
   if (rows.length === 0) return null;
   return (
-    <div className="flex flex-col gap-[2px]">
-      <span className="text-[9.5px] font-bold uppercase tracking-[.08em] text-mg-ter">{title}</span>
-      <div role="list">
-        {rows.map((row) => (
-          <PolicyRow key={`${row.attr}:${row.name}`} row={row} />
-        ))}
-      </div>
-    </div>
+    <SettingsGroup labelKey={labelKey}>
+      {rows.map((row) => (
+        <PolicyRow key={`${row.attr}:${row.name}`} row={row} />
+      ))}
+    </SettingsGroup>
   );
 }
 
-function PolicyFileNote({ state }: { readonly state: 'absent' | 'ok' | 'unreadable' }): React.JSX.Element | null {
-  const t = useT();
-  if (state === 'absent') return <p className="text-[11px] text-mg-sec">{t('capabilities.org.fileAbsent')}</p>;
-  if (state === 'unreadable') return <p role="status" className="text-[11px] text-mg-warn-text">{t('capabilities.org.fileUnreadable')}</p>;
-  return null;
-}
-
-function PoliciesDetail({ overview }: { readonly overview: CapabilitiesOverview }): React.JSX.Element {
+// La frase que importa («bloquea 5 de 6»), o por qué no hay frase: el fichero no se pudo leer o la organización no fija nada.
+function OrgSummaryLine({ alias, overview }: { readonly alias: string; readonly overview: CapabilitiesOverview }): React.JSX.Element | null {
   const t = useT();
   const { policies } = overview;
   const broken = policies.state === 'unreadable' || policies.remoteState === 'unreadable';
-  const restrictions = policies.restrictions.map(({ name, allowed }) => ({ name, value: t(allowedKey(allowed)), attr: 'data-org-restriction' }));
-  const taints = policies.complianceTaints.map((taint, i) => ({ name: `#${i + 1}`, value: taint, attr: 'data-org-taint' }));
+  const summary = orgSummary(overview);
+  const note = broken ? <Note kind="warn">{t('capabilities.org.fileUnreadable')}</Note> : null;
+  if (summary === null) return broken ? note : <Note kind="info">{t('capabilities.org.fileAbsent')}</Note>;
+  const text = summaryText(t, alias, summary);
   return (
     <>
-      <PolicyFileNote state={broken ? 'unreadable' : policies.state} />
-      <PolicyGroup title={t('capabilities.org.restrictions')} rows={restrictions} />
-      <PolicyGroup title={t('capabilities.org.defaults')} rows={entryRows(t, policies.defaults, 'data-org-default')} />
-      <PolicyGroup title={t('capabilities.org.remote')} rows={entryRows(t, policies.remote, 'data-org-remote')} />
-      <PolicyGroup title={t('capabilities.org.monitoring')} rows={entryRows(t, policies.monitoringNotice ?? [], 'data-org-monitoring')} />
-      <PolicyGroup title={t('capabilities.org.taints')} rows={taints} />
-      <PolicyGroup title={t('capabilities.org.extra')} rows={entryRows(t, policies.extra, 'data-org-extra')} />
+      {note}
+      <p data-org-summary="true" className="text-[14px] leading-[1.4] text-mg-text">{text}</p>
     </>
   );
 }
 
-function PoliciesBody({ state }: { readonly state: OverviewState | undefined }): React.JSX.Element {
+function summaryText(t: Translate, account: string, { blocked, total, fixed }: NonNullable<ReturnType<typeof orgSummary>>): string {
+  if (total === 0) return t('capabilities.org.summary.settings', { account, fixed });
+  if (fixed === 0) return t('capabilities.org.summary.restrictions', { account, blocked, total });
+  return t('capabilities.org.summary.both', { account, blocked, total, fixed });
+}
+
+function PoliciesDetail({ alias, overview }: { readonly alias: string; readonly overview: CapabilitiesOverview }): React.JSX.Element {
   const t = useT();
-  if (state === undefined) return <p className="text-[11px] text-mg-muted">{t('mcp.common.loading')}</p>;
-  if (state.kind === 'error') return <div role="alert" className="text-[11px] text-mg-danger">{t('capabilities.loadError', { error: state.message })}</div>;
-  return <PoliciesDetail overview={state.overview} />;
+  const { policies } = overview;
+  const restrictions = policies.restrictions.map(({ name, allowed }) => ({ name, value: t(allowedKey(allowed)), attr: 'data-org-restriction' as const }));
+  const taints = policies.complianceTaints.map((taint, i) => ({ name: `#${i + 1}`, value: taint, attr: 'data-org-taint' as const }));
+  return (
+    <>
+      <OrgSummaryLine alias={alias} overview={overview} />
+      <PolicyGroup labelKey="capabilities.org.restrictions" rows={restrictions} />
+      <PolicyGroup labelKey="capabilities.org.defaults" rows={entryRows(t, policies.defaults, 'data-org-default')} />
+      <PolicyGroup labelKey="capabilities.org.remote" rows={entryRows(t, policies.remote, 'data-org-remote')} />
+      <PolicyGroup labelKey="capabilities.org.monitoring" rows={entryRows(t, policies.monitoringNotice ?? [], 'data-org-monitoring')} />
+      <PolicyGroup labelKey="capabilities.org.taints" rows={taints} />
+      <PolicyGroup labelKey="capabilities.org.extra" rows={entryRows(t, policies.extra, 'data-org-extra')} />
+    </>
+  );
+}
+
+function PoliciesBody({ alias, state }: { readonly alias: string; readonly state: OverviewState | undefined }): React.JSX.Element {
+  const t = useT();
+  if (state === undefined) return <p className="text-[11.5px] text-mg-muted">{t('mcp.common.loading')}</p>;
+  if (state.kind === 'error') return <Note kind="err">{t('capabilities.loadError', { error: state.message })}</Note>;
+  return <PoliciesDetail alias={alias} overview={state.overview} />;
 }
 
 function AccountPolicies({ accountId, alias, state }: { readonly accountId: string; readonly alias: string; readonly state: OverviewState | undefined }): React.JSX.Element {
   return (
-    <section data-org-account={accountId} aria-label={alias} className={SECTION_CLASS}>
-      <h3 className="text-[11.5px] font-semibold text-mg-text">{alias}</h3>
-      <PoliciesBody state={state} />
+    <section data-org-account={accountId} aria-label={alias} className="flex flex-col gap-[24px]">
+      <PoliciesBody alias={alias} state={state} />
     </section>
   );
 }
 
-function ManagedBlock({ view }: { readonly view: ManagedSettingsView }): React.JSX.Element {
+// Lo gestionado en este equipo (managed-settings.json y su carpeta): no depende de la cuenta, pero se lee con su resumen.
+function ManagedGroup({ view }: { readonly view: ManagedSettingsView }): React.JSX.Element {
   const t = useT();
   return (
-    <section data-org-managed="true" className={SECTION_CLASS}>
-      <h3 className="text-[11.5px] font-semibold text-mg-text">{t('capabilities.org.managed.title')}</h3>
-      {view.files.length === 0 && <p className="text-[11px] text-mg-sec">{t('capabilities.org.managed.none', { dir: view.dir })}</p>}
-      {view.files.map((file) =>
-        file.state === 'ok' ? (
-          <PolicyGroup key={file.file} title={file.file} rows={entryRows(t, file.entries, 'data-org-managed-entry')} />
-        ) : (
-          <p key={file.file} className="text-[11px] text-mg-warn-text">
-            {file.file}: {t('capabilities.org.fileUnreadable')}
-          </p>
-        ),
-      )}
-      <p className="text-[10px] text-mg-ter">{t('capabilities.org.managed.mdmNote')}</p>
-    </section>
+    <div data-org-managed="true">
+      <SettingsGroup labelKey="capabilities.org.thisComputer" footer={t('capabilities.org.managed.mdmNote')}>
+        {view.files.length === 0 && (
+          <SettingsField label={t('capabilities.org.managed.title')} hint={t('capabilities.org.managed.none', { dir: view.dir })}>
+            <span className="text-[11.5px] text-mg-ter">{t('capabilities.org.managed.noneValue')}</span>
+          </SettingsField>
+        )}
+        {view.files.map((file) => (
+          <Fragment key={file.file}>
+            <div className="pt-[10px] font-mono text-[11px] text-mg-ter">{file.file}</div>
+            {file.state === 'ok' ? (
+              entryRows(t, file.entries, 'data-org-managed-entry').map((row) => <PolicyRow key={row.name} row={row} />)
+            ) : (
+              <p className="py-[8px] text-[11px] text-mg-warn-text">{t('capabilities.org.fileUnreadable')}</p>
+            )}
+          </Fragment>
+        ))}
+      </SettingsGroup>
+    </div>
   );
 }
 
 export function OrganizationPage(): React.JSX.Element {
   const t = useT();
-  const allAccounts = useWorkbenchStore((s) => s.accounts);
-  const accounts = useMemo(() => allAccounts.filter((account) => account.providerId === 'claude'), [allAccounts]);
-  const overviews = useOverviews(useMemo(() => accounts.map((account) => account.id), [accounts]));
-  const first = accounts[0] === undefined ? undefined : overviews[accounts[0].id];
+  const { accounts, accountDir, setAccountDir } = useClaudeAccountChoice();
+  const overviews = useOverviews(useMemo(() => (accountDir === null ? [] : [accountDir]), [accountDir]));
+  const selected = accounts.find((account) => account.id === accountDir);
+  const state = selected === undefined ? undefined : overviews[selected.id];
   return (
-    <div data-capabilities-page="organization" className={CAPABILITY_PAGE_CLASS}>
-      <CapabilityHeader tab={null} onTab={NOOP} query={null} onQuery={NOOP} placeholder="" choices={[]} add={[]} actions={<AdminLink />} />
-      <p className="text-[11px] leading-[1.5] text-mg-sec">{t('capabilities.org.intro')}</p>
-      {accounts.length === 0 && <p className="text-[11px] text-mg-muted">{t('capabilities.noClaudeAccounts')}</p>}
-      {first?.kind === 'ready' && <ManagedBlock view={first.overview.managed} />}
-      {accounts.map((account) => (
-        <AccountPolicies key={account.id} accountId={account.id} alias={account.alias} state={overviews[account.id]} />
-      ))}
-    </div>
+    <SettingsPage>
+      <div className="flex flex-wrap items-start justify-between gap-[12px]">
+        {selected !== undefined && (
+          <SegmentedField value={selected.id} options={accounts.map((account) => ({ value: account.id, label: account.alias }))} onChange={setAccountDir} ariaLabel={t('capabilities.account.aria')} />
+        )}
+        <span className="flex-1" />
+        <AdminLink />
+      </div>
+      {accounts.length === 0 && <Note kind="info">{t('capabilities.noClaudeAccounts')}</Note>}
+      {selected !== undefined && <AccountPolicies accountId={selected.id} alias={selected.alias} state={state} />}
+      {state?.kind === 'ready' && <ManagedGroup view={state.overview.managed} />}
+    </SettingsPage>
   );
 }

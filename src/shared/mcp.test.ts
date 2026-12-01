@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createTranslator } from './i18n/translator';
 import { renderLocalized, UserFacingError, type LocalizedText } from './i18n/localizedText';
-import { familiesInScope, isInMcpScope, mcpFamilyOf, toServerDraft, toServerObject, transportOf, validateServerDraft, validateServers, type McpServerDraft } from './mcp';
+import { familiesInScope, isInMcpScope, mcpFamilyOf, mcpTargetFor, toServerDraft, toServerObject, transportOf, validateServerDraft, validateServers, type McpServerDraft } from './mcp';
 
 const es = (text: LocalizedText | null): string | null => (text === null ? null : renderLocalized(createTranslator('es'), text));
 
@@ -62,10 +62,10 @@ describe('toServerDraft', () => {
     expect(JSON.stringify(result)).not.toContain('secreto');
   });
 
-  it('toServerDraft_conValoresRevelados_losRellena', () => {
-    const result = toServerDraft('srv', REMOTE, { env: {}, headers: { Authorization: 'Bearer secreto-remoto' } });
+  it('toServerDraft_valorEnLaBoveda_tambienEnmascarado', () => {
+    const result = toServerDraft('srv', { ...REMOTE, headers: { Authorization: { $secret: 'mcp-common:x' } } });
 
-    expect(result.headers).toEqual([{ key: 'Authorization', value: 'Bearer secreto-remoto' }]);
+    expect(result.headers).toEqual([{ key: 'Authorization', value: null }]);
   });
 });
 
@@ -97,6 +97,12 @@ describe('toServerObject', () => {
     const next = draft({ env: [{ key: 'API_TOKEN', value: 'otro' }] });
 
     expect(toServerObject(next, LOCAL).env).toEqual({ API_TOKEN: 'otro' });
+  });
+
+  it('toServerObject_valorOcultoQueEstaEnLaBoveda_conservaLaReferencia', () => {
+    const stored = { ...LOCAL, env: { API_TOKEN: { $secret: 'mcp-common:x' } } };
+
+    expect(toServerObject(toServerDraft('srv', stored), stored).env).toEqual({ API_TOKEN: { $secret: 'mcp-common:x' } });
   });
 
   it('toServerObject_claveQuitada_desapareceDelEnv', () => {
@@ -165,6 +171,25 @@ describe('validateServers', () => {
 
   it('validateServers_listaVacia_esValida', () => {
     expect(validateServers([])).toBeNull();
+  });
+});
+
+describe('mcpTargetFor', () => {
+  it('mcpTargetFor_codexAccount_keepsItsAccountSoAScopedServerLoadsOnlyThere', () => {
+    const target = mcpTargetFor('codex', 'C:\\Users\\u\\.codex-trabajo');
+
+    expect(target).toEqual({ family: 'codex', accountId: 'C:\\Users\\u\\.codex-trabajo' });
+    expect(isInMcpScope(['codex|C:\\Users\\u\\.codex-trabajo'], target)).toBe(true);
+    expect(isInMcpScope(['codex|C:\\Users\\u\\.codex'], target)).toBe(false);
+  });
+
+  it('mcpTargetFor_claudeAccount_keepsItsAccount', () => {
+    expect(mcpTargetFor('claude', '/home/u/.claude').accountId).toBe('/home/u/.claude');
+  });
+
+  it('mcpTargetFor_agyOrLocal_hasNoAccount', () => {
+    expect(mcpTargetFor('agy', '/home/u/.gemini').accountId).toBeNull();
+    expect(mcpTargetFor('local', '/x').accountId).toBeNull();
   });
 });
 

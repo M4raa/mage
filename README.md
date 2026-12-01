@@ -98,6 +98,9 @@ desde el código:
 pnpm install && pnpm dist:linux   # o: pnpm dist:mac
 ```
 
+En Linux, el AppImage necesita `libfuse2`; sin él sale «Cannot mount AppImage». Se arranca igualmente
+con `APPIMAGE_EXTRACT_AND_RUN=1 ./Mage.AppImage`, que se extrae solo (unos 300 MB en `/tmp`).
+
 **Si lo levantas ahí, cuéntalo en una issue**: un informe de que arranca (o de que no) es lo único que
 falta para activar esos dos instaladores.
 
@@ -142,7 +145,8 @@ no añade nada. El Inspector › Instrucciones de la conversación dice qué est
 ## Qué trae
 
 - **Varias conversaciones a la vez.** Pestañas por panel, y paneles que se dividen en horizontal y
-  vertical. Cada conversación en su directorio de trabajo.
+  vertical. Cada conversación en su directorio de trabajo. Un selector (Todas, Abiertas, Te necesitan),
+  una bandeja y Ctrl+J te llevan a la que espera por ti.
 - **Permisos delante.** Cuando el agente quiere ejecutar algo o escribir un fichero, lo ves antes:
   el comando entero, el diff, la ruta. Apruebas, rechazas o lo dejas recordado.
 - **Multicuenta.** Varias cuentas de Claude, Codex y `agy` conviviendo, cada una por suscripción o por
@@ -158,7 +162,7 @@ no añade nada. El Inspector › Instrucciones de la conversación dice qué est
 - **Avisos.** Notificaciones propias (campana en la cabecera) de lo que pasa en las conversaciones que
   no estás viendo, y una pestaña de novedades al actualizar.
 - **Tuyo.** Temas importables de Open VSX, escala de interfaz del 80 % al 150 %, atajos reasignables,
-  paneles acoplables.
+  paneles acoplables y unos Ajustes con buscador.
 
 ---
 
@@ -178,7 +182,7 @@ no añade nada. El Inspector › Instrucciones de la conversación dice qué est
 │      ProviderAdapter ── un modelo de eventos común      │
 │        ├── claude  → CLI real, stream-json              │
 │        ├── codex   → CLI real, app-server (JSON-RPC)    │
-│        ├── agy     → CLI real, stream-json              │
+│        ├── agy     → CLI real, ACP (`agy acp`, JSON-RPC)│
 │        └── runtime propio → endpoints OpenAI-compatibles│
 └───────────────────────┬─────────────────────────────────┘
                         │  spawn + NDJSON / JSON-RPC por stdio
@@ -188,8 +192,8 @@ no añade nada. El Inspector › Instrucciones de la conversación dice qué est
                   └────────────┘
 ```
 
-Cada agente es un **proceso real del CLI** en headless: `claude` y `agy` hablan `stream-json` y `codex`
-su `app-server` (JSON-RPC), siempre validado con esquemas Zod en la frontera. Los modelos sin CLI
+Cada agente es un **proceso real del CLI** en headless: `claude` habla `stream-json`, `codex` su
+`app-server` y `agy` su `acp` (los dos, JSON-RPC), siempre validado con esquemas Zod en la frontera. Los modelos sin CLI
 corren en el runtime propio de Mage, que habla Chat Completions y emite los mismos eventos. El entorno
 del hijo se limpia de toda variable de credencial antes de lanzarlo.
 
@@ -292,4 +296,4 @@ una licencia de software no cede marcas. Haz el fork que quieras; ponle otro nom
 
 Las dependencias son también software libre y conservan las suyas. El texto completo, con el aviso de
 copyright de cada paquete, viaja en [`THIRD-PARTY-NOTICES.txt`](THIRD-PARTY-NOTICES.txt) —generado con
-`pnpm notices`— y se consulta desde la propia app en **Configuración → Acerca de Mage**.
+`pnpm notices`— y se consulta desde la propia app en **Ajustes → Acerca de Mage**.

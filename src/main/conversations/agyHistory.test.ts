@@ -1,5 +1,5 @@
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { AgyHistoryService, agyStepsToLines, agyTitleOf, agyWorkspaceOf, type AgyStep, type AgyStore } from './agyHistory';
 
 // Codificador protobuf mínimo para construir pasos sintéticos con la forma medida en agy 1.2.14 / 1.3.1.
@@ -84,6 +84,7 @@ describe('título y carpeta', () => {
 describe('AgyHistoryService', () => {
   const PROFILE = join('C:', 'perfil');
   const DB = join(PROFILE, '.gemini', 'antigravity-cli', 'conversations', 'aaaa-1111.db');
+  const SUMMARIES = join(PROFILE, '.gemini', 'antigravity-cli', 'conversation_summaries.db');
   const store = (steps: AgyStep[], onRead?: () => void): AgyStore => ({
     exists: (path) => path === DB || DB.startsWith(path),
     listDir: () => ['aaaa-1111.db', 'vieja.pb'],
@@ -93,22 +94,28 @@ describe('AgyHistoryService', () => {
       onRead?.();
       return steps.find((s) => s.stepType === 14) ?? null;
     },
+    readSummaryTitles: () => new Map(),
+  });
+  const withSummaries = (titles: ReadonlyMap<string, string> | (() => never)): AgyStore => ({
+    ...store(STEPS),
+    exists: (path) => path === DB || path === SUMMARIES || DB.startsWith(path),
+    readSummaryTitles: typeof titles === 'function' ? titles : () => titles,
   });
 
   it('list_baseConEntradaDeUsuario_resumenConProveedorAgy', () => {
-    const [first, ...rest] = new AgyHistoryService(store(STEPS)).list(PROFILE, 'cfg');
+    const [first, ...rest] = new AgyHistoryService(store(STEPS), vi.fn()).list(PROFILE, 'cfg');
 
     expect(rest).toEqual([]);
     expect(first).toMatchObject({ sessionId: 'aaaa-1111', configDir: 'cfg', title: 'Lista el proyecto', providerId: 'agy' });
   });
 
   it('list_baseSinEntradaDeUsuario_noSale', () => {
-    expect(new AgyHistoryService(store([modelStep(0, 'x')])).list(PROFILE, 'cfg')).toEqual([]);
+    expect(new AgyHistoryService(store([modelStep(0, 'x')]), vi.fn()).list(PROFILE, 'cfg')).toEqual([]);
   });
 
   it('list_segundaLlamadaSinCambios_usaLaCache', () => {
     let reads = 0;
-    const service = new AgyHistoryService(store(STEPS, () => { reads += 1; }));
+    const service = new AgyHistoryService(store(STEPS, () => { reads += 1; }), vi.fn());
 
     service.list(PROFILE, 'cfg');
     service.list(PROFILE, 'cfg');
@@ -117,11 +124,54 @@ describe('AgyHistoryService', () => {
   });
 
   it('list_perfilVacio_lanza', () => {
-    expect(() => new AgyHistoryService(store(STEPS)).list(' ', 'cfg')).toThrow('Perfil de agy vacio');
+    expect(() => new AgyHistoryService(store(STEPS), vi.fn()).list(' ', 'cfg')).toThrow('Perfil de agy vacio');
+  });
+
+  it('list_conTituloEnSummaries_loUsa', () => {
+    const long = `  ${'y'.repeat(200)}  `;
+    const service = new AgyHistoryService(withSummaries(new Map([['aaaa-1111', 'Título de agy']])), vi.fn());
+    const trimmed = new AgyHistoryService(withSummaries(new Map([['aaaa-1111', long]])), vi.fn());
+
+    expect(service.list(PROFILE, 'cfg')[0]?.title).toBe('Título de agy');
+    expect(trimmed.list(PROFILE, 'cfg')[0]?.title).toBe('y'.repeat(80));
+  });
+
+  it('list_sinFilaEnSummaries_usaElPrimerPaso', () => {
+    const service = new AgyHistoryService(withSummaries(new Map([['otra-conversacion', 'Ajeno']])), vi.fn());
+
+    expect(service.list(PROFILE, 'cfg')[0]?.title).toBe('Lista el proyecto');
+  });
+
+  it('list_sinBaseDeSummaries_comoHoy', () => {
+    const readSummaryTitles = vi.fn(() => new Map([['aaaa-1111', 'No debe leerse']]));
+    const service = new AgyHistoryService({ ...store(STEPS), readSummaryTitles }, vi.fn());
+
+    expect(service.list(PROFILE, 'cfg')[0]?.title).toBe('Lista el proyecto');
+    expect(readSummaryTitles).not.toHaveBeenCalled();
+  });
+
+  it('list_baseDeSummariesQueLanza_avisaYSigue', () => {
+    const log = vi.fn();
+    const service = new AgyHistoryService(withSummaries(() => { throw new Error('database is locked'); }), log);
+
+    expect(service.list(PROFILE, 'cfg')[0]?.title).toBe('Lista el proyecto');
+    service.list(PROFILE, 'cfg');
+    expect(log).toHaveBeenCalledTimes(1);
+    expect(log).toHaveBeenCalledWith('warn', expect.any(String), expect.objectContaining({ file: SUMMARIES, error: 'database is locked' }));
+  });
+
+  it('list_tituloDeSummaries_noPisaLaCachePorConversacion', () => {
+    let titles = new Map([['aaaa-1111', 'Uno']]);
+    const service = new AgyHistoryService({ ...withSummaries(new Map()), readSummaryTitles: () => titles }, vi.fn());
+
+    expect(service.list(PROFILE, 'cfg')[0]?.title).toBe('Uno');
+    titles = new Map([['aaaa-1111', 'Dos']]);
+
+    expect(service.list(PROFILE, 'cfg')[0]?.title).toBe('Dos');
   });
 
   it('findDb_idValidoYExistente_ruta_idConSeparadores_lanza', () => {
-    const service = new AgyHistoryService(store(STEPS));
+    const service = new AgyHistoryService(store(STEPS), vi.fn());
 
     expect(service.findDb(PROFILE, 'aaaa-1111')).toBe(DB);
     expect(service.findDb(PROFILE, 'otra')).toBeNull();
@@ -134,7 +184,7 @@ describe('AgyHistoryService', () => {
       [join(PROFILE, '.gemini', 'antigravity-cli', 'conversations')]: ['aaaa-1111.db'],
       [join(EXTERNAL, '.gemini', 'antigravity-cli', 'conversations')]: ['aaaa-1111.db', 'bbbb-2222.db'],
     };
-    const service = new AgyHistoryService({ ...store(STEPS), exists: (path) => path in files, listDir: (path) => files[path] ?? [] });
+    const service = new AgyHistoryService({ ...store(STEPS), exists: (path) => path in files, listDir: (path) => files[path] ?? [] }, vi.fn());
 
     const ids = service.list(PROFILE, 'cfg', [EXTERNAL]).map((summary) => summary.sessionId).sort();
 
@@ -145,8 +195,8 @@ describe('AgyHistoryService', () => {
     const EXTERNAL = join('C:', 'real');
     const own = join(PROFILE, '.gemini', 'antigravity-cli', 'conversations', 'x-1.db');
     const outside = join(EXTERNAL, '.gemini', 'antigravity-cli', 'conversations', 'x-1.db');
-    const onlyOutside = new AgyHistoryService({ ...store(STEPS), exists: (path) => path === outside });
-    const both = new AgyHistoryService({ ...store(STEPS), exists: (path) => path === outside || path === own });
+    const onlyOutside = new AgyHistoryService({ ...store(STEPS), exists: (path) => path === outside }, vi.fn());
+    const both = new AgyHistoryService({ ...store(STEPS), exists: (path) => path === outside || path === own }, vi.fn());
 
     expect(onlyOutside.findDb(PROFILE, 'x-1', [EXTERNAL])).toBe(outside);
     expect(onlyOutside.findDb(PROFILE, 'x-1')).toBeNull();
@@ -159,7 +209,7 @@ describe('AgyHistoryService', () => {
     const own = join(PROFILE, '.gemini', 'antigravity-cli', 'conversations', 'x-1.db');
     const copied: string[][] = [];
     let present = false;
-    const service = new AgyHistoryService({ ...store(STEPS), exists: (path) => path === outside || (present && path === own) });
+    const service = new AgyHistoryService({ ...store(STEPS), exists: (path) => path === outside || (present && path === own) }, vi.fn());
     const copy = (from: string, to: string): void => { copied.push([from, to]); present = true; };
 
     service.ensureInProfile(PROFILE, [EXTERNAL], 'x-1', copy);
@@ -171,7 +221,7 @@ describe('AgyHistoryService', () => {
   it('ensureInProfile_conversacionInexistente_noCopiaNada', () => {
     const copied: string[] = [];
 
-    new AgyHistoryService({ ...store(STEPS), exists: () => false }).ensureInProfile(PROFILE, ['C:\real'], 'x-1', (from) => copied.push(from));
+    new AgyHistoryService({ ...store(STEPS), exists: () => false }, vi.fn()).ensureInProfile(PROFILE, ['C:\real'], 'x-1', (from) => copied.push(from));
 
     expect(copied).toEqual([]);
   });

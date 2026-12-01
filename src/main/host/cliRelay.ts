@@ -17,10 +17,12 @@ export interface CliRelayPlan {
   readonly env: Readonly<Record<string, string | undefined>>;
 }
 
+// `mcp` va al punto de entrada mínimo del relevo; todo lo demás, al cliente de terminal completo.
 export function cliRelayPlan(input: { readonly execPath: string; readonly resourcesPath: string; readonly args: readonly string[]; readonly env: Readonly<Record<string, string | undefined>> }): CliRelayPlan {
+  const script = input.args[0] === 'mcp' ? 'mageMcp.mjs' : 'mage.mjs';
   return {
     command: input.execPath,
-    args: [join(input.resourcesPath, 'cli', 'mage.mjs'), ...input.args],
+    args: [join(input.resourcesPath, 'cli', script), ...input.args],
     env: { ...input.env, ELECTRON_RUN_AS_NODE: '1' },
   };
 }

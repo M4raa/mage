@@ -1,197 +1,200 @@
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { renderLocalized } from '@shared/i18n/localizedText';
-import type { McpExtensionInstallPreview, McpExtensionView, McpUserConfigField, McpUserConfigValue } from '@shared/mcp';
+import type { Translate } from '@shared/i18n/translator';
+import type { McpExtensionConfigParams, McpExtensionInstallPreview, McpExtensionView, McpScope } from '@shared/mcp';
 import { useMcpStore } from '../../mcpStore';
+import type { McpTone } from '../../mcpView';
 import { Icon } from '../Icon';
-import { McpScopeDialog, ProviderPills } from './McpScopeDialog';
-import { MCP_BUTTON_CLASS as BUTTON_CLASS, MCP_DIALOG_PANEL_CLASS, MCP_DIALOG_SCRIM_CLASS, MCP_PRIMARY_BUTTON_CLASS, stopEscape } from './mcpStyles';
+import { useWorkbenchStore } from '../../workbenchStore';
+import type { ScopeAccount } from './mcpServerFormModel';
+import { ExtensionDetail } from './McpExtensionForm';
+import { extensionFormDraft, NO_EXTENSION_DRAFT, saveExtensionForm, validateExtensionConfig, validateExtensionScope, type ExtensionFormDraft } from './mcpExtensionsModel';
+import { MCP_DIALOG_PANEL_CLASS, MCP_DIALOG_SCRIM_CLASS, MCP_PRIMARY_BUTTON_CLASS, stopEscape } from './mcpStyles';
+import { RecordList, type RecordDot, type RecordListSpec, type RecordRowView } from './RecordList';
+import { BUTTON_CLASS, Note } from './SettingsKit';
 import { useT } from '../../../i18n/uiLanguage';
-import { McpRow, MetaChip, RowMenu, type RowMenuItem } from './McpRow';
 import { describeError } from '../../describeError';
 
-// Pestaña «Extensiones» (C3-a…d): paquetes .mcpb/.dxt de Mage. Instalar desde archivo (el dialogo lo
-// abre main y el usuario confirma viendo autor y version), importar de Claude Desktop COPIANDO,
-// activar, «Solo en…», ajustes de user_config (los sensibles van a la boveda de main y nunca vuelven) y
-// desinstalar.
-
-const INPUT_CLASS =
-  'w-full min-w-0 rounded-[5px] border border-mg-border-subtle bg-mg-panel px-[7px] py-[3px] font-mono text-[11px] text-mg-body outline-none focus:border-mg-border-emph';
+// Pestaña «Extensiones»: paquetes .mcpb/.dxt de Mage, en una lista de registros. Instalar desde archivo (el diálogo lo
+// abre main y el usuario confirma viendo autor y versión), importar de Claude Desktop COPIANDO, activar con el
+// interruptor de la fila y, en el detalle, los ajustes de su `user_config` (los sensibles van a la bóveda de main y
+// nunca vuelven), «Dónde se carga» y desinstalar.
 
 const BYTES_PER_KB = 1024;
 
-// Campos de ruta: el dialogo nativo lo abre main.
-const PATH_PICKERS: Partial<Record<McpUserConfigField['type'], () => Promise<string | null>>> = {
-  directory: () => window.mage.pickDirectory(),
-  file: () => window.mage.pickMcpFile(),
-};
+type ExtensionListSpec = RecordListSpec<McpExtensionView, ExtensionFormDraft>;
 
-type Dialog =
-  | { readonly kind: 'none' }
-  | { readonly kind: 'install'; readonly preview: McpExtensionInstallPreview }
-  | { readonly kind: 'config'; readonly extension: McpExtensionView }
-  | { readonly kind: 'scope'; readonly extension: McpExtensionView };
+const errorText = (err: unknown): string => (err instanceof Error ? describeError(err) : String(err));
+
+interface ListDeps {
+  readonly t: Translate;
+  readonly extensions: readonly McpExtensionView[];
+  readonly state: ExtensionListSpec['state'];
+  readonly revs: Readonly<Record<string, number>>;
+  readonly accounts: readonly ScopeAccount[];
+  readonly run: (action: () => Promise<unknown>) => Promise<void>;
+  readonly onToggle: (extension: McpExtensionView) => void;
+  readonly onSaved: (id: string) => void;
+  readonly onRetry: () => void;
+}
+
+// Apagada, con un problema (pide configurar, falta el runtime…) o bien: el tono para las comprobaciones y el punto.
+function rowState(enabled: boolean, hasProblem: boolean): { readonly tone: McpTone; readonly dot: RecordDot } {
+  if (!enabled) return { tone: 'idle', dot: 'off' };
+  return hasProblem ? { tone: 'attention', dot: 'warn' } : { tone: 'ok', dot: 'ok' };
+}
+
+function rowView(deps: ListDeps, extension: McpExtensionView): RecordRowView {
+  const { t } = deps;
+  const problem = extension.problem === null ? null : renderLocalized(t, extension.problem);
+  const author = extension.author.length > 0 ? [t('mcp.extensions.byAuthor', { author: extension.author })] : [];
+  const { tone, dot } = rowState(extension.enabled, problem !== null);
+  return {
+    title: extension.displayName,
+    sub: [extension.version, ...author, extension.serverType].join(' · '),
+    dot,
+    side:
+      extension.enabled && problem !== null ? (
+        <span data-mcp-extension-problem="true" title={problem} className="block max-w-[180px] truncate text-mg-warn-text">
+          {problem}
+        </span>
+      ) : undefined,
+    toggle: { on: extension.enabled, onChange: () => deps.onToggle(extension), ariaLabel: t('mcp.extensions.enableAria', { name: extension.displayName }) },
+    dim: !extension.enabled,
+    data: { 'data-mcp-extension': extension.id, 'data-mcp-tone': tone },
+  };
+}
+
+// El motivo por el que Guardar está apagado: un campo obligatorio sin valor (solo si se ha tocado alguno: cambiar solo
+// «Dónde se carga» de una extensión sin configurar sigue valiendo) o un ámbito vacío.
+function draftProblem(deps: ListDeps, draft: ExtensionFormDraft): string | null {
+  const extension = deps.extensions.find((candidate) => candidate.id === draft.id);
+  if (extension === undefined) return null;
+  const missing = Object.keys(draft.values).length === 0 ? null : validateExtensionConfig(extension.fields, draft.values);
+  if (missing !== null) return deps.t('settings.mcp.ext.missing', { field: missing });
+  const scope = validateExtensionScope(draft);
+  return scope === null ? null : renderLocalized(deps.t, scope);
+}
+
+export function extensionListSpec(deps: ListDeps): ExtensionListSpec {
+  const { t, run } = deps;
+  const saveDeps = {
+    saveConfig: (params: McpExtensionConfigParams) => window.mage.saveMcpExtensionConfig(params),
+    setOnlyIn: (id: string, scope: McpScope) => window.mage.setMcpExtensionOnlyIn(id, scope),
+  };
+  return {
+    listKey: 'mcp-extensions',
+    items: deps.extensions,
+    idOf: (extension) => extension.id,
+    row: (extension) => rowView(deps, extension),
+    toDraft: (extension) => (extension === null ? NO_EXTENSION_DRAFT : extensionFormDraft(extension, deps.revs[extension.id] ?? 0)),
+    renderForm: ({ item, draft, setDraft }) => (item === null ? null : <ExtensionDetail extension={item} draft={draft} setDraft={setDraft} accounts={deps.accounts} />),
+    validate: (draft) => draftProblem(deps, draft),
+    save: async (extension, draft) => {
+      await run(() => saveExtensionForm(saveDeps, extension, draft));
+      deps.onSaved(extension.id);
+    },
+    remove: (extension) => run(() => window.mage.removeMcpExtension(extension.id)),
+    removeLabel: t('mcp.extensions.uninstall'),
+    removeText: (extension) => t('settings.mcp.ext.removeText', { name: extension.displayName }),
+    actions: (extension) => (
+      <button type="button" onClick={() => void window.mage.revealFile(extension.dir)} className={BUTTON_CLASS}>
+        {t('mcp.extensions.revealFolder')}
+      </button>
+    ),
+    empty: { title: t('mcp.extensions.empty'), text: t('settings.mcp.ext.emptyText') },
+    state: deps.state,
+    onRetry: deps.onRetry,
+  };
+}
+
+function listState(loaded: boolean, loadError: string | null): ExtensionListSpec['state'] {
+  if (loadError !== null) return { error: loadError };
+  return loaded ? 'ready' : 'loading';
+}
 
 export function McpExtensionsTab(): React.JSX.Element {
   const list = useMcpStore((s) => s.extensions);
   const loadError = useMcpStore((s) => s.extensionsError);
   const run = useMcpStore((s) => s.runExtensionAction);
-  const [dialog, setDialog] = useState<Dialog>({ kind: 'none' });
+  const loadExtensions = useMcpStore((s) => s.loadExtensions);
+  // «Dónde se carga» ofrece las cuentas de Claude y las de Codex, cada una bajo su familia.
+  const accounts = useWorkbenchStore((s) => s.accounts);
+  const [install, setInstall] = useState<McpExtensionInstallPreview | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [revs, setRevs] = useState<Readonly<Record<string, number>>>({});
   const t = useT();
   const attempt = (action: () => Promise<unknown>): void => {
     setError(null);
-    run(action).catch((err: unknown) => setError(err instanceof Error ? describeError(err) : String(err)));
+    run(action).catch((err: unknown) => setError(errorText(err)));
   };
   const pick = (): void => {
     setError(null);
     window.mage
       .pickMcpExtension()
-      .then((preview) => preview !== null && setDialog({ kind: 'install', preview }))
-      .catch((err: unknown) => setError(err instanceof Error ? describeError(err) : String(err)));
+      .then((preview) => preview !== null && setInstall(preview))
+      .catch((err: unknown) => setError(errorText(err)));
   };
-  const close = (): void => setDialog({ kind: 'none' });
+  const spec = extensionListSpec({
+    t,
+    extensions: list?.extensions ?? [],
+    state: listState(list !== null, loadError),
+    revs,
+    accounts,
+    run,
+    onToggle: (extension) => attempt(() => window.mage.setMcpExtensionEnabled(extension.id, !extension.enabled)),
+    onSaved: (id) => setRevs((current) => ({ ...current, [id]: (current[id] ?? 0) + 1 })),
+    onRetry: () => void loadExtensions(),
+  });
   return (
-    <div className="flex flex-col gap-[10px]" data-mcp-extensions="true">
-      <div role="note" className="rounded-[7px] border border-mg-warn-border bg-mg-warn-bg p-[7px_10px] text-[10.5px] text-mg-warn-text">
-        {t('mcp.extensions.warning')}
-      </div>
-      <div className="flex items-center gap-[8px]">
-        <span className="flex-1 text-[10.5px] text-mg-sec">{t('mcp.extensions.loadedIn')}</span>
-        <button onClick={pick} className={BUTTON_CLASS}>
-          <Icon name="import" />
+    <div className="flex flex-col gap-[12px]" data-mcp-extensions="true">
+      <Note kind="warn">{t('mcp.extensions.warning')}</Note>
+      <p className="text-[11px] leading-[1.5] text-mg-ter">{t('mcp.extensions.loadedIn')}</p>
+      {error !== null && <Note kind="err">{error}</Note>}
+      {(list?.warnings ?? []).map((warning) => renderLocalized(t, warning)).map((warning) => (
+        <Note key={warning} kind="warn">
+          {warning}
+        </Note>
+      ))}
+      <RecordList spec={spec} />
+      <div className="flex flex-wrap items-center gap-[8px]">
+        <button type="button" onClick={pick} className={BUTTON_CLASS}>
+          <Icon name="import" className="mr-[5px] inline" />
           {t('mcp.extensions.installFromFile')}
         </button>
       </div>
-      {(error ?? loadError) !== null && (
-        <div role="alert" className="text-[10.5px] text-mg-danger">
-          {error ?? loadError}
-        </div>
-      )}
-      {(list?.warnings ?? []).map((warning) => renderLocalized(t, warning)).map((warning) => (
-        <div key={warning} role="status" className="text-[10px] text-mg-warn-text">
-          {warning}
-        </div>
-      ))}
-      {list === null && <p className="text-[11px] text-mg-muted">{t('mcp.common.loading')}</p>}
-      {list !== null && list.extensions.length === 0 && <p className="text-[11px] text-mg-muted">{t('mcp.extensions.empty')}</p>}
-      {list !== null &&
-        list.extensions.map((extension) => (
-          <ExtensionCard
-            key={extension.id}
-            extension={extension}
-            onToggle={() => attempt(() => window.mage.setMcpExtensionEnabled(extension.id, !extension.enabled))}
-            onConfig={() => setDialog({ kind: 'config', extension })}
-            onScope={() => setDialog({ kind: 'scope', extension })}
-            onRemove={() => attempt(() => window.mage.removeMcpExtension(extension.id))}
-          />
-        ))}
       <DesktopImport onImport={(dirName) => attempt(() => window.mage.importDesktopMcpExtension(dirName))} />
-      {dialog.kind === 'install' && <InstallDialog preview={dialog.preview} onClose={close} onError={setError} />}
-      {dialog.kind === 'config' && <ExtensionConfigDialog extension={dialog.extension} onClose={close} />}
-      {dialog.kind === 'scope' && (
-        <McpScopeDialog
-          title={t('mcp.scope.dialogTitle', { name: dialog.extension.displayName })}
-          scope={dialog.extension.onlyIn}
-          onSave={(scope) => run(() => window.mage.setMcpExtensionOnlyIn(dialog.extension.id, scope))}
-          onClose={close}
-        />
-      )}
+      {install !== null && <InstallDialog preview={install} onClose={() => setInstall(null)} onError={setError} />}
     </div>
   );
 }
 
-// P-038 V12: la misma fila que en Servidores y Conectores. «Ajustes» queda a la vista (es lo que pide una extensión sin
-// configurar); dónde se carga, la carpeta y desinstalar van al «⋯».
-function ExtensionCard({
-  extension,
-  onToggle,
-  onConfig,
-  onScope,
-  onRemove,
-}: {
-  readonly extension: McpExtensionView;
-  readonly onToggle: () => void;
-  readonly onConfig: () => void;
-  readonly onScope: () => void;
-  readonly onRemove: () => void;
-}): React.JSX.Element {
-  const [confirmRemove, setConfirmRemove] = useState(false);
-  const t = useT();
-  const meta = (
-    <>
-      <MetaChip>{extension.version}</MetaChip>
-      {extension.author.length > 0 && <MetaChip>{t('mcp.extensions.byAuthor', { author: extension.author })}</MetaChip>}
-      <MetaChip warn>{t('mcp.extensions.unsigned')}</MetaChip>
-      <MetaChip>{extension.serverType}</MetaChip>
-      {extension.platforms.length > 0 && <MetaChip>{extension.platforms.join(', ')}</MetaChip>}
-      <ProviderPills providers={extension.enabled ? extension.providers : []} testId={extension.id} />
-    </>
-  );
-  const status = (
-    <div className="flex flex-col gap-[3px]">
-      <label className="flex items-center gap-[5px] text-[10.5px] text-mg-body2">
-        <input type="checkbox" checked={extension.enabled} onChange={onToggle} aria-label={t('mcp.extensions.enableAria', { name: extension.displayName })} />
-        {t('mcp.extensions.enabled')}
-      </label>
-      {extension.problem !== null && (
-        <span role="status" data-mcp-extension-problem="true" className="text-[10.5px] text-mg-warn-text">
-          {renderLocalized(t, extension.problem)}
-        </span>
-      )}
-    </div>
-  );
-  const items: readonly RowMenuItem[] = [
-    { label: t('mcp.extensions.scope'), onSelect: onScope },
-    { label: t('mcp.extensions.revealFolder'), onSelect: () => void window.mage.revealFile(extension.dir) },
-    { label: t('mcp.extensions.uninstall'), ariaLabel: t('mcp.extensions.uninstallAria', { name: extension.displayName }), onSelect: () => setConfirmRemove(true), danger: true },
-  ];
-  const actions = (
-    <>
-      {extension.fields.length > 0 && (
-        <button onClick={onConfig} className={BUTTON_CLASS}>
-          <Icon name="gear" />
-          {t('mcp.extensions.settings')}
-        </button>
-      )}
-      {confirmRemove && (
-        <button onClick={onRemove} className={`${BUTTON_CLASS} text-mg-danger`}>
-          {t('mcp.extensions.confirmUninstall')}
-        </button>
-      )}
-      <RowMenu label={t('mcp.row.moreActions', { name: extension.displayName })} items={items} />
-    </>
-  );
-  const tone = !extension.enabled ? 'idle' : extension.problem === null ? 'ok' : 'attention';
-  return (
-    <div className="flex flex-col">
-      <McpRow name={extension.displayName} meta={meta} status={status} tone={tone} actions={actions} dataAttrs={{ 'data-mcp-extension': extension.id }} />
-      {extension.description.length > 0 && <p className="-mt-[4px] border-b border-mg-border-subtle pb-[8px] pl-[18px] text-[10.5px] text-mg-sec">{extension.description}</p>}
-    </div>
-  );
-}
-
+// «Importar de Claude Desktop»: las extensiones de Desktop se COPIAN a la carpeta de Mage.
 function DesktopImport({ onImport }: { readonly onImport: (dirName: string) => void }): React.JSX.Element | null {
   const candidates = useMcpStore((s) => s.extensions?.desktop ?? []);
   const t = useT();
   if (candidates.length === 0) return null;
   return (
-    <div data-mcp-desktop-import="true" className="flex flex-col gap-[5px]">
-      <span className="text-[10px] font-semibold uppercase tracking-[.06em] text-mg-ter">{t('mcp.extensions.desktopImport.title')}</span>
-      <span className="text-[10.5px] text-mg-sec">{t('mcp.extensions.desktopImport.hint')}</span>
-      {candidates.map((candidate) => (
-        <div key={candidate.dirName} data-mcp-desktop-candidate={candidate.dirName} className="flex items-center gap-[8px] text-[11px]">
-          <span className="min-w-0 flex-1 text-mg-body">
-            {candidate.displayName} <span className="text-mg-sec">{candidate.version}</span>
-          </span>
-          <button onClick={() => onImport(candidate.dirName)} className={BUTTON_CLASS}>
-            {candidate.installed ? t('mcp.extensions.desktopImport.reimport') : t('mcp.extensions.desktopImport.import')}
-          </button>
-        </div>
-      ))}
-    </div>
+    <section data-mcp-desktop-import="true" className="flex flex-col">
+      <h3 className="text-[12px] font-medium text-mg-ter">{t('mcp.extensions.desktopImport.title')}</h3>
+      <p className="mb-[6px] text-[11px] leading-[1.5] text-mg-ter">{t('mcp.extensions.desktopImport.hint')}</p>
+      <div className="border-t border-mg-border-subtle">
+        {candidates.map((candidate) => (
+          <div key={candidate.dirName} data-mcp-desktop-candidate={candidate.dirName} className="flex items-center gap-[10px] border-b border-mg-border-subtle py-[10px] text-[12px]">
+            <span className="min-w-0 flex-1 text-mg-text">
+              {candidate.displayName} <span className="text-mg-ter">{candidate.version}</span>
+            </span>
+            <button type="button" onClick={() => onImport(candidate.dirName)} className={BUTTON_CLASS}>
+              {candidate.installed ? t('mcp.extensions.desktopImport.reimport') : t('mcp.extensions.desktopImport.import')}
+            </button>
+          </div>
+        ))}
+      </div>
+    </section>
   );
 }
 
+// El diálogo de instalar se queda: confirma un fichero externo, con su autor y su firma a la vista.
 function InstallDialog({
   preview,
   onClose,
@@ -205,7 +208,7 @@ function InstallDialog({
   const t = useT();
   const install = (): void => {
     run(() => window.mage.installMcpExtension(preview.token))
-      .catch((err: unknown) => onError(err instanceof Error ? describeError(err) : String(err)))
+      .catch((err: unknown) => onError(errorText(err)))
       .finally(onClose);
   };
   return (
@@ -239,123 +242,5 @@ function InstallDialog({
         </div>
       </div>
     </div>
-  );
-}
-
-// Formulario de user_config. Solo se envia lo que el usuario toca: un sensible sin tocar no viaja (se
-// conserva en la boveda); vaciarlo y guardar lo borra.
-function ExtensionConfigDialog({ extension, onClose }: { readonly extension: McpExtensionView; readonly onClose: () => void }): React.JSX.Element {
-  const run = useMcpStore((s) => s.runExtensionAction);
-  const [values, setValues] = useState<Readonly<Record<string, McpUserConfigValue>>>({});
-  const [error, setError] = useState<string | null>(null);
-  const first = useRef<HTMLDivElement | null>(null);
-  const t = useT();
-  useEffect(() => first.current?.querySelector<HTMLElement>('input, button')?.focus(), []);
-  const change = (key: string, value: McpUserConfigValue): void => setValues((current) => ({ ...current, [key]: value }));
-  const save = (): void => {
-    setError(null);
-    run(() => window.mage.saveMcpExtensionConfig({ id: extension.id, values }))
-      .then(onClose)
-      .catch((err: unknown) => setError(err instanceof Error ? describeError(err) : String(err)));
-  };
-  return (
-    <div className={MCP_DIALOG_SCRIM_CLASS} onClick={onClose}>
-      <div
-        ref={first}
-        role="dialog"
-        aria-modal="true"
-        aria-label={t('mcp.extensions.config.title', { name: extension.displayName })}
-        data-mcp-extension-config="true"
-        onClick={(e) => e.stopPropagation()}
-        onKeyDown={stopEscape(onClose)}
-        className={MCP_DIALOG_PANEL_CLASS}
-      >
-        <div className="text-[12.5px] font-bold text-mg-text">{t('mcp.extensions.config.title', { name: extension.displayName })}</div>
-        {extension.fields.map((field) => (
-          <ConfigField key={field.key} field={field} value={values[field.key]} onChange={(value) => change(field.key, value)} />
-        ))}
-        {error !== null && (
-          <div role="alert" className="text-[10.5px] text-mg-danger">
-            {error}
-          </div>
-        )}
-        <div className="flex justify-end gap-[8px]">
-          <button onClick={onClose} className={BUTTON_CLASS}>
-            {t('mcp.common.cancel')}
-          </button>
-          <button onClick={save} className={MCP_PRIMARY_BUTTON_CLASS}>
-            {t('mcp.common.save')}
-          </button>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function ConfigField({
-  field,
-  value,
-  onChange,
-}: {
-  readonly field: McpUserConfigField;
-  readonly value: McpUserConfigValue | undefined;
-  readonly onChange: (value: McpUserConfigValue) => void;
-}): React.JSX.Element {
-  const current = value === undefined ? field.value : value;
-  const label = `${field.title}${field.required ? ' *' : ''}`;
-  return (
-    <label className="flex flex-col gap-[3px]" data-mcp-config-field={field.key}>
-      <span className="text-[9.5px] uppercase tracking-[.06em] text-mg-ter">{label}</span>
-      <FieldInput field={field} current={current} touched={value !== undefined} onChange={onChange} />
-      {field.description.length > 0 && <span className="text-[10px] text-mg-sec">{field.description}</span>}
-    </label>
-  );
-}
-
-function FieldInput({
-  field,
-  current,
-  touched,
-  onChange,
-}: {
-  readonly field: McpUserConfigField;
-  readonly current: McpUserConfigValue;
-  readonly touched: boolean;
-  readonly onChange: (value: McpUserConfigValue) => void;
-}): React.JSX.Element {
-  const t = useT();
-  if (field.type === 'boolean') return <input type="checkbox" checked={current === true} onChange={(e) => onChange(e.target.checked)} aria-label={field.title} />;
-  if (field.sensitive) {
-    return (
-      <input
-        type="password"
-        autoComplete="off"
-        value={touched && typeof current === 'string' ? current : ''}
-        placeholder={field.hasValue ? t('mcp.common.maskedPlaceholder') : ''}
-        onChange={(e) => onChange(e.target.value)}
-        aria-label={field.title}
-        className={INPUT_CLASS}
-      />
-    );
-  }
-  if (field.multiple) {
-    const text = Array.isArray(current) ? current.join('\n') : '';
-    return <textarea value={text} rows={3} onChange={(e) => onChange(e.target.value.split('\n').filter((line) => line.trim().length > 0))} aria-label={field.title} className={`${INPUT_CLASS} resize-y`} />;
-  }
-  const text = current === null || Array.isArray(current) ? '' : String(current);
-  const parse = (raw: string): McpUserConfigValue => {
-    if (field.type !== 'number') return raw;
-    return raw.trim().length === 0 ? null : Number(raw);
-  };
-  const pickPath = PATH_PICKERS[field.type] ?? null;
-  return (
-    <span className="flex gap-[6px]">
-      <input type={field.type === 'number' ? 'number' : 'text'} value={text} onChange={(e) => onChange(parse(e.target.value))} aria-label={field.title} className={INPUT_CLASS} />
-      {pickPath !== null && (
-        <button type="button" onClick={() => void pickPath().then((path) => path !== null && onChange(path))} className={BUTTON_CLASS}>
-          {t('mcp.extensions.config.pick')}
-        </button>
-      )}
-    </span>
   );
 }

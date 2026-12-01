@@ -366,8 +366,8 @@ export function applyToolResult(blocks: readonly Block[], result: ToolResult): r
 }
 
 
-export function appendErrorBlock(blocks: readonly Block[], message: string, id: string, deniedCommand?: string): readonly Block[] {
-  return [...blocks, { kind: 'error', id, message, ...(deniedCommand === undefined ? {} : { deniedCommand }) }];
+export function appendErrorBlock(blocks: readonly Block[], message: string, id: string): readonly Block[] {
+  return [...blocks, { kind: 'error', id, message }];
 }
 
 // Marcador de sistema (M2.4): p.ej. "🗜 Contexto compactado (manual)".

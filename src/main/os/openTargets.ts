@@ -1,49 +1,7 @@
-// Comando por SO para abrir una terminal en un directorio (M2.3, "Open with"). PURO y testeable:
-// devuelve {command, args}; el cwd se aplica por la OPCION `cwd` del spawn (no con `cd`), evitando el
-// escapado de comillas. En macOS `open -a Terminal <dir>` sí necesita el path como argumento.
+// Comando por SO para abrir un navegador en ventana privada. PURO y testeable: devuelve {command, args}.
 export interface OpenCommand {
   readonly command: string;
   readonly args: readonly string[];
-}
-
-// Editores candidatos a detectar en el PATH (M2.3, "Abrir en <editor>"). El `bin` es el comando de
-// linea (shim) que instalan; el `label` es lo que ve el usuario en el menu.
-export interface EditorCandidate {
-  readonly bin: string;
-  readonly label: string;
-}
-
-export const EDITOR_CANDIDATES: readonly EditorCandidate[] = [
-  { bin: 'code', label: 'VS Code' },
-  { bin: 'cursor', label: 'Cursor' },
-  { bin: 'codium', label: 'VSCodium' },
-  { bin: 'subl', label: 'Sublime Text' },
-] as const;
-
-// Comando para abrir la carpeta `cwd` en el editor `bin`. En win32 los shims de estos editores son
-// scripts .cmd (no .exe): spawn no los resuelve directamente, hay que lanzarlos via `cmd /c`.
-export function buildOpenEditorCommand(platform: NodeJS.Platform, bin: string, cwd: string): OpenCommand {
-  if (bin.trim().length === 0) throw new Error(`bin vacio para abrir editor: ${JSON.stringify(bin)}`);
-  if (cwd.trim().length === 0) throw new Error(`cwd vacio para abrir editor: ${JSON.stringify(cwd)}`);
-  if (platform === 'win32') {
-    return { command: 'cmd', args: ['/c', bin, cwd] };
-  }
-  return { command: bin, args: [cwd] };
-}
-
-export function buildOpenTerminalCommand(platform: NodeJS.Platform, cwd: string): OpenCommand {
-  if (cwd.trim().length === 0) throw new Error(`cwd vacio para abrir terminal: ${JSON.stringify(cwd)}`);
-  if (platform === 'win32') {
-    // `start "" cmd` abre una nueva ventana de cmd cuyo directorio inicial es el cwd del proceso que
-    // la lanza (se fija con la opcion `cwd` del spawn); el "" es el titulo (requerido por `start`).
-    return { command: 'cmd', args: ['/c', 'start', '', 'cmd'] };
-  }
-  if (platform === 'darwin') {
-    // `open -a Terminal <dir>` abre Terminal.app en ese directorio (el arg del path es necesario).
-    return { command: 'open', args: ['-a', 'Terminal', cwd] };
-  }
-  // Linux/otros POSIX: emulador estandar de Debian/alternatives; hereda el cwd del spawn.
-  return { command: 'x-terminal-emulator', args: [] };
 }
 
 // --- Ventana privada del navegador (Fase 9.2) --------------------------------------------------

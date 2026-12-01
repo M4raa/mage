@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { DiscoverPluginView, InstalledPluginView } from '@shared/capabilities';
-import { categoriesOf, filterDiscover, filterInstalled, parseDiscoverSort, sortDiscover } from './pluginsModel';
+import { ALL_CATEGORIES, canUninstall, categoriesOf, filterByCategory, parseDiscoverSort, pluginBrings, pluginRow, sortDiscover } from './pluginsModel';
 
 const installed = (patch: Partial<InstalledPluginView>): InstalledPluginView => ({
   id: 'a@m',
@@ -26,33 +26,51 @@ const discover = (patch: Partial<DiscoverPluginView>): DiscoverPluginView => ({
   ...patch,
 });
 
-describe('filterInstalled', () => {
-  it('filterInstalled_soloProyecto_losQueNoSonTuyos', () => {
-    const plugins = [installed({ name: 'u' }), installed({ name: 'p', scopes: ['project'] })];
+describe('pluginRow', () => {
+  it('pluginRow_projectInstalled_marksProject', () => {
+    const plugin = installed({ marketplace: 'oficial', version: '2.0.0', scopes: ['project'] });
 
-    const result = filterInstalled(plugins, '', 'project');
-
-    expect(result.map((p) => p.name)).toEqual(['p']);
+    expect(pluginRow(plugin)).toEqual({ version: '2.0.0', marketplace: 'oficial', project: true });
   });
 
-  it('filterInstalled_desactivados_soloEsos', () => {
-    const plugins = [installed({ name: 'on' }), installed({ name: 'off', enabled: false })];
+  it('pluginRow_userInstalled_notProject', () => {
+    expect(pluginRow(installed({ scopes: ['user'] })).project).toBe(false);
+  });
 
-    expect(filterInstalled(plugins, '', 'disabled').map((p) => p.name)).toEqual(['off']);
+  it('pluginRow_userAndProject_notProject', () => {
+    expect(pluginRow(installed({ scopes: ['project', 'user'] })).project).toBe(false);
+  });
+
+  it('pluginRow_noVersion_keepsNull', () => {
+    expect(pluginRow(installed({ version: null })).version).toBeNull();
   });
 });
 
-describe('filterDiscover', () => {
-  it('filterDiscover_categoria_soloEsa', () => {
-    const plugins = [discover({ name: 'a', category: 'dev' }), discover({ name: 'b', category: 'ops' })];
-
-    expect(filterDiscover(plugins, '', 'ops').map((p) => p.name)).toEqual(['b']);
+describe('canUninstall', () => {
+  it('canUninstall_notUserInstalled_false', () => {
+    expect(canUninstall(installed({ scopes: ['project'] }))).toBe(false);
   });
 
-  it('filterDiscover_textoEnAutor_loEncuentra', () => {
-    const plugins = [discover({ name: 'a', author: 'Ana Pérez' }), discover({ name: 'b' })];
+  it('canUninstall_noScopes_false', () => {
+    expect(canUninstall(installed({ scopes: [] }))).toBe(false);
+  });
 
-    expect(filterDiscover(plugins, 'ANA', '').map((p) => p.name)).toEqual(['a']);
+  it('canUninstall_userInstalled_true', () => {
+    expect(canUninstall(installed({ scopes: ['user'] }))).toBe(true);
+  });
+});
+
+describe('filterByCategory', () => {
+  it('filterByCategory_category_onlyThatOne', () => {
+    const plugins = [discover({ name: 'a', category: 'dev' }), discover({ name: 'b', category: 'ops' })];
+
+    expect(filterByCategory(plugins, 'ops').map((p) => p.name)).toEqual(['b']);
+  });
+
+  it('filterByCategory_allCategories_keepsEverything', () => {
+    const plugins = [discover({ name: 'a', category: 'dev' }), discover({ name: 'b' })];
+
+    expect(filterByCategory(plugins, ALL_CATEGORIES)).toHaveLength(2);
   });
 });
 
@@ -81,5 +99,26 @@ describe('categoriesOf', () => {
 describe('parseDiscoverSort', () => {
   it('parseDiscoverSort_desconocido_installs', () => {
     expect(parseDiscoverSort('raro')).toBe('installs');
+  });
+});
+
+describe('pluginBrings', () => {
+  it('pluginBrings_someComponents_listsOnlyTheKindsItHasInOrder', () => {
+    const components = { skills: ['tdd'], commands: [], agents: ['planner'], hooks: true, mcpServers: ['github'] };
+
+    expect(pluginBrings(components)).toEqual([
+      { kind: 'skills', items: ['tdd'] },
+      { kind: 'agents', items: ['planner'] },
+      { kind: 'hooks', items: [] },
+      { kind: 'mcp', items: ['github'] },
+    ]);
+  });
+
+  it('pluginBrings_nothing_returnsEmpty', () => {
+    expect(pluginBrings({ skills: [], commands: [], agents: [], hooks: false, mcpServers: [] })).toEqual([]);
+  });
+
+  it('pluginBrings_unknown_returnsNull', () => {
+    expect(pluginBrings(undefined)).toBeNull();
   });
 });

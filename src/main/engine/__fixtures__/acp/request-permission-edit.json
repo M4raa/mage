@@ -1,0 +1,24 @@
+{
+  "jsonrpc": "2.0",
+  "id": "1",
+  "method": "session/request_permission",
+  "params": {
+    "sessionId": "sess-0001-redacted",
+    "toolCall": {
+      "sessionUpdate": "tool_call",
+      "toolCallId": "call_0002",
+      "name": "write_file",
+      "args": { "Content": "dos", "Overwrite": true, "Path": "C:\\proyecto\\nota.txt" },
+      "status": "pending",
+      "kind": "edit",
+      "title": "File nota.txt",
+      "locations": [{ "path": "C:/proyecto/nota.txt" }],
+      "rawInput": { "Content": "dos", "Overwrite": true, "Path": "C:\\proyecto\\nota.txt" },
+      "content": [{ "type": "diff", "path": "C:\\proyecto\\nota.txt", "newText": "dos" }]
+    },
+    "options": [
+      { "optionId": "allow", "name": "Allow", "kind": "allow_once" },
+      { "optionId": "deny", "name": "Deny", "kind": "reject_once" }
+    ]
+  }
+}

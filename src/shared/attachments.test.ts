@@ -63,7 +63,7 @@ describe('validateAttachment', () => {
     const existing = Array.from({ length: MAX_ATTACHMENTS }, () => png(10));
     const thrown = catchError(() => validateAttachmentSet(existing, [{ mediaType: 'image/png', byteLength: 10 }], ES));
 
-    expect((thrown as UserFacingError).localized).toEqual({ key: 'errors.attachments.tooMany', values: { max: '10', count: '11' } });
+    expect((thrown as UserFacingError).localized).toEqual({ key: 'errors.attachments.tooMany', values: { max: '20', count: '21' } });
   });
 
   it('validateAttachment_pdf_accepted', () => {
@@ -98,7 +98,7 @@ describe('validateAttachmentSet', () => {
   it('validateAttachmentSet_undecimoAdjunto_lanza', () => {
     const existing = Array.from({ length: MAX_ATTACHMENTS }, () => png(10));
 
-    expect(() => validateAttachmentSet(existing, [{ mediaType: 'image/png', byteLength: 10 }], ES)).toThrow(/no más de 10|no se pueden adjuntar más de 10/i);
+    expect(() => validateAttachmentSet(existing, [{ mediaType: 'image/png', byteLength: 10 }], ES)).toThrow(/no más de 20|no se pueden adjuntar más de 20/i);
   });
 
   it('validateAttachmentSet_sumaSuperaElTotal_lanza', () => {

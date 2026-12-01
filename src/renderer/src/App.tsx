@@ -29,9 +29,7 @@ import { CloseRunningTabDialog } from './workbench/components/CloseRunningTabDia
 // para CodeMirror. El `fallback` es `null` a proposito: un dialogo cerrado no pinta nada, asi que un
 // spinner mientras carga el chunk seria un parpadeo donde antes no habia nada.
 const NewTabDialog = lazy(() => import('./workbench/components/NewTabDialog').then((m) => ({ default: m.NewTabDialog })));
-const AddAccountDialog = lazy(() => import('./workbench/components/AddAccountDialog').then((m) => ({ default: m.AddAccountDialog })));
 const AccountSwitchDialog = lazy(() => import('./workbench/components/AccountSwitchDialog').then((m) => ({ default: m.AccountSwitchDialog })));
-const HandoffModal = lazy(() => import('./workbench/components/HandoffModal').then((m) => ({ default: m.HandoffModal })));
 import { OnboardingWizard } from './workbench/components/OnboardingWizard';
 
 const SettingsView = lazy(() => import('./workbench/components/SettingsView').then((m) => ({ default: m.SettingsView })));
@@ -298,7 +296,7 @@ export function App(): React.JSX.Element {
             <RightDockPanes />
           </div>
           {/* El borde inferior es otra isla: con el mismo hueco a los lados y abajo que el resto. */}
-          <div className="flex shrink-0 p-[0_3px_3px]">
+          <div className="flex shrink-0 p-[0_3px_3px]" data-bottom-dock>
             <BottomDock />
           </div>
         </div>
@@ -309,8 +307,6 @@ export function App(): React.JSX.Element {
       <NotificationToasts />
       <Suspense fallback={null}>
         <NewTabDialog />
-        <AddAccountDialog />
-        <HandoffModal />
         <AccountSwitchDialog />
         <SettingsView />
         <AccountsUsageView />

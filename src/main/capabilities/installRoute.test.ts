@@ -1,7 +1,7 @@
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parseCapabilityPackage, type CapabilityEngine, type CapabilityKind, type CapabilityPackage } from './capabilityPackage';
-import { claudeSkillRoot, installRouteFor } from './installRoute';
+import { installRouteFor, skillRoot } from './installRoute';
 
 const BASE = {
   id: 'demo-skill',
@@ -54,11 +54,11 @@ describe('installRouteFor', () => {
     expect(installRouteFor(pkg, 'claude')).toBe('ownedFiles');
   });
 
-  it('installRouteFor_codexSkill_throwsNotMeasured', () => {
+  it('installRouteFor_codexSkill_returnsOwnedFiles', () => {
     // Arrange
     const pkg = make('skill', { engines: BOTH });
     // Act / Assert
-    expect(() => installRouteFor(pkg, 'codex')).toThrow(/no está medido/i);
+    expect(installRouteFor(pkg, 'codex')).toBe('ownedFiles');
   });
 
   it('installRouteFor_agent_throws', () => {
@@ -83,16 +83,16 @@ describe('installRouteFor', () => {
   });
 });
 
-describe('claudeSkillRoot', () => {
-  it('claudeSkillRoot_absoluteConfigDir_returnsSkillsDir', () => {
+describe('skillRoot', () => {
+  it('skillRoot_absoluteDir_returnsSkillsDir', () => {
     // Arrange / Act
-    const root = claudeSkillRoot(resolve('/c'), 'demo-skill');
+    const root = skillRoot(resolve('/c'), 'demo-skill');
     // Assert
     expect(root).toBe(join(resolve('/c'), 'skills', 'demo-skill'));
   });
 
-  it.each(['', 'rel'])('claudeSkillRoot_relativeConfigDir_throws', (configDir) => {
+  it.each(['', 'rel'])('skillRoot_relativeDir_throwsWithValue (%j)', (dir) => {
     // Arrange / Act / Assert
-    expect(() => claudeSkillRoot(configDir, 'demo-skill')).toThrow(/config dir/);
+    expect(() => skillRoot(dir, 'demo-skill')).toThrow(new RegExp(`CODEX_HOME[\\s\\S]*${JSON.stringify(dir)}`));
   });
 });

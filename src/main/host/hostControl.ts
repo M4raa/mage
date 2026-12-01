@@ -2,6 +2,7 @@ import { isAbsolute } from 'node:path';
 import type { AccountCreateParams, AccountInfo } from '@shared/accounts';
 import type { ConversationId } from '@shared/coordination';
 import type { CreateSessionParams } from '@shared/ipc';
+import { localized, UserFacingError } from '@shared/i18n/localizedText';
 import type { ChatProject } from '@shared/settings';
 import { grantsFullAccess } from '../mcpServer/delegatedSettings';
 import { BypassPermissionsBlockedError, PermissionAnswersDisabledError, TrustRequiredError, UnknownAccountError } from './hostErrors';
@@ -87,7 +88,7 @@ function createOnce(deps: HostControlDeps, receipts: Map<string, HostCreateResul
 function guardHostCreate(request: HostCreateRequest): HostCreateRequest {
   if (request.permissionMode !== undefined && grantsFullAccess(request.permissionMode)) throw new BypassPermissionsBlockedError();
   if (request.permissionMode !== undefined && request.provider !== 'claude') {
-    throw new Error(`El modo de permiso solo se elige al crear en Claude (pedido en ${request.provider})`);
+    throw new UserFacingError(localized('errors.host.permissionModeClaudeOnly', { provider: request.provider }));
   }
   return request;
 }
@@ -100,14 +101,14 @@ function guardHostOption(key: HostOptionKey, value: string): string {
 // Valida la petición y resuelve cuenta, modelo y esfuerzo. La confianza la decide main, nunca `trust.acknowledged`.
 // La frontera de `session.create` (cuenta, modelo por defecto y confianza decidida por main), también para el MCP.
 export function resolveHostLaunchParams(deps: HostControlDeps, request: HostCreateRequest, options: { readonly cliDefaultModel?: boolean } = {}): CreateSessionParams {
-  if (!isAbsolute(request.cwd)) throw new Error(`La carpeta tiene que ser una ruta absoluta: ${request.cwd}`);
+  if (!isAbsolute(request.cwd)) throw new UserFacingError(localized('errors.host.cwdNotAbsolute', { cwd: request.cwd }));
   const wanted = deps.canonicalPath(request.accountId);
   const account = deps.listAccounts().find((a) => a.providerId === request.provider && deps.canonicalPath(a.configDir) === wanted);
   if (account === undefined) throw new UnknownAccountError(request.accountId, request.provider);
   const defaults = deps.defaultModels();
   const requested = request.model ?? nonEmpty(defaults[request.provider]) ?? nonEmpty(account.defaultModel ?? undefined);
   // La terminal tiene que indicar modelo; el MCP no: una delegada sin modelo conocido usa el del CLI (como antes de S2).
-  if (requested === undefined && options.cliDefaultModel !== true) throw new Error(`No hay modelo por defecto para ${request.provider}: indica uno`);
+  if (requested === undefined && options.cliDefaultModel !== true) throw new UserFacingError(localized('errors.host.noDefaultModel', { provider: request.provider }));
   const model = requested ?? '';
   const effort = request.effort ?? nonEmpty(defaults[`${request.provider}${EFFORT_KEY_SUFFIX}`]);
   if (!deps.isTrusted(request.cwd, account.configDir)) throw new TrustRequiredError(request.cwd);

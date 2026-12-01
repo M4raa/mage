@@ -55,20 +55,25 @@ export function typedRenameTitle(text: string): string | null {
   return match?.[1]?.trim() ?? null;
 }
 
-// El ULTIMO `custom-title` de la transcripcion (P-026, 1.6): el nombre que el usuario le dio con
-// `/rename`, en Mage o en el CLI. El CLI re-añade la linea y la que vale es la ultima, asi que se
-// recorre hacia atras. null si no hay ninguna.
-export function latestCustomTitle(entries: readonly TranscriptEntry[]): string | null {
+// El nombre que la conversacion tiene en el CLI: el ULTIMO `custom-title` (el que le dio el usuario, en Mage o en el
+// CLI) y, sin ninguno, el ULTIMO `ai-title` (el que genero el CLI). Es la misma preferencia que la lista. El CLI
+// re-añade las lineas y la que vale es la ultima, asi que se recorre hacia atras. null si no hay ninguna.
+export function latestCliTitle(entries: readonly TranscriptEntry[]): string | null {
+  return latestTitleField(entries, 'custom-title', 'customTitle') ?? latestTitleField(entries, 'ai-title', 'aiTitle');
+}
+
+function latestTitleField(entries: readonly TranscriptEntry[], kind: string, field: string): string | null {
   for (let i = entries.length - 1; i >= 0; i -= 1) {
     const entry = entries[i];
-    if (entry === undefined || entry.kind !== 'custom-title') continue;
-    const title = customTitleOf(entry.raw);
+    if (entry === undefined || entry.kind !== kind) continue;
+    const title = stringField(entry.raw, field);
     if (title.length > 0) return title;
   }
   return null;
 }
 
-function customTitleOf(raw: unknown): string {
-  if (typeof raw !== 'object' || raw === null || !('customTitle' in raw)) return '';
-  return typeof raw.customTitle === 'string' ? raw.customTitle.trim() : '';
+function stringField(raw: unknown, field: string): string {
+  if (typeof raw !== 'object' || raw === null) return '';
+  const value = (raw as Record<string, unknown>)[field];
+  return typeof value === 'string' ? value.trim() : '';
 }

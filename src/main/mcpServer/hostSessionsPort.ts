@@ -24,7 +24,7 @@ import { needsLaunchCard } from './launchCard';
 import type { CreatorFacts } from './launchCard';
 import type { LaunchChoice, PendingLaunches } from './pendingLaunches';
 import { MAX_SESSION_TITLE_CHARS } from './schemas';
-import type { AskCreatorInput, AskCreatorOutput, CancelInput, CancelOutput, CloseOutput, CreatedBy, CreateOutput, ListInput, PublicMessage, SendInput, SendOutput, StatusOutput, UsageAccountEntry } from './types';
+import type { AskCreatorInput, AskCreatorOutput, CancelInput, CancelOutput, CloseOutput, CreatedBy, CreateOutput, ListInput, PublicMessage, SendInput, SendOutput, SetResumeOnResetInput, SetResumeOnResetOutput, StatusOutput, UsageAccountEntry } from './types';
 import type { CreateSessionCommand, CreationRequest, CreationTarget, MageSessionsPort, SessionMetadata } from './sessionsPort';
 
 // El puerto REAL del MCP en main: UNO por conexión, con la sesión que llama ya resuelta. Solo ve a sus
@@ -45,7 +45,8 @@ export interface HostSessionsPortDeps {
   // Lanza por la frontera del host (`resolveHostLaunchParams` + `launchHostSession(…, 'mcp', createdBy)`); devuelve el sessionId.
   // `title` es el nombre de la subsesión (el que dio la creadora, o la primera línea del prompt).
   // Con `resumeSessionId` reanuda esa conversación (`--resume`) en vez de abrir una nueva.
-  readonly launch: (request: HostCreateRequest, createdBy: { readonly conversationId: string; readonly sessionId: string }, title: string, resumeSessionId?: string) => string;
+  // `createdBy` null = una conversación independiente (`detached`): nace sin vínculo con su creadora.
+  readonly launch: (request: HostCreateRequest, createdBy: { readonly conversationId: string; readonly sessionId: string } | null, title: string, resumeSessionId?: string) => string;
   readonly setTimer: (fn: () => void, ms: number) => () => void;
   // Lo que main sabe de la creadora (`SessionSettingsRegistry`); null si no la tiene anotada.
   readonly creatorSettings: () => SessionSettings | null;
@@ -188,8 +189,19 @@ export class HostSessionsPort implements MageSessionsPort {
     return this.deps.log.get(child.conversationId);
   }
 
+  // «Continuar al restablecerse» de la sesión que llama: el mismo interruptor del menú «+» de su pestaña. Rechaza lo que
+  // no es Claude por suscripción (el error lleva lo recibido) y avisa a la pestaña, que pinta el interruptor.
+  async setResumeOnReset(input: SetResumeOnResetInput): Promise<SetResumeOnResetOutput> {
+    const { caller, coordinator } = this.deps;
+    const provider = this.deps.usage.accounts().find((account) => account.id === caller.accountId)?.provider;
+    this.assertResumeSupported({ provider: provider ?? 'unknown', accountId: caller.accountId });
+    this.deps.setResumeOnReset(caller.sessionId, input.enabled);
+    coordinator.announce(caller.sessionId, { kind: 'resume_on_reset_changed', enabled: input.enabled });
+    return { enabled: input.enabled };
+  }
+
   // Rechazo ANTES de crear nada: la opción solo existe en Claude por suscripción (el error lleva lo recibido).
-  private assertResumeSupported(target: CreationTarget): void {
+  private assertResumeSupported(target: { readonly provider: string; readonly accountId: string }): void {
     const billing = this.deps.usage.accounts().find((account) => account.id === target.accountId)?.billing;
     if (!supportsResumeOnReset(target.provider, billing)) {
       throw new MageValidationError(`resume_on_reset_unsupported: ${target.provider}/${billing ?? 'unknown'}`);
@@ -221,6 +233,7 @@ export class HostSessionsPort implements MageSessionsPort {
 
   // El camino de creación de siempre; devuelve el id real de la conversación. `launchId`: el que ya tiene la creadora.
   private async start(cmd: Delegation, settings: DelegatedSettings, launchId?: string): Promise<string> {
+    if (cmd.detached === true) return this.startDetached(cmd, settings);
     const { caller, coordinator, index, log } = this.deps;
     const { target, prompt, requestId } = cmd;
     const title = cmd.title ?? titleOf(prompt);
@@ -243,6 +256,21 @@ export class HostSessionsPort implements MageSessionsPort {
     return conversationId;
   }
 
+  // `detached`: una conversación normal. Sin vínculo con quien la pidió: no sale «Encargada por» (`createdBy` null), no
+  // entra en el registro (ni resultado para la creadora ni lista suya) y no se programa su cierre. Lo único que se anota
+  // es su cadena de creadoras, para el TOPE de profundidad: cuenta como hija de su creadora (la suya + 1) y lo que ella
+  // cree parte de ahí. Lo demás es lo de siempre: modo de Codex, «Continuar al restablecerse» y el primer mensaje.
+  private async startDetached(cmd: Delegation, settings: DelegatedSettings): Promise<string> {
+    const { target, prompt, requestId } = cmd;
+    const sessionId = this.launchTranslated(launchRequestOf(cmd, settings), null, cmd.title ?? titleOf(prompt));
+    if (target.provider === 'codex') this.setCodexMode(sessionId, settings.permissionMode);
+    if (cmd.resumeOnReset === true) this.deps.setResumeOnReset(sessionId, true);
+    const conversationId = await this.waitForConversationId(sessionId);
+    this.deps.index.recordDelegation(conversationId, { createdBy: null, creatorChain: cmd.creatorChain });
+    this.deps.coordinator.send({ sessionId, text: prompt, commandId: requestId });
+    return conversationId;
+  }
+
   // Deja la sesión pendiente (sin CLI) y pinta la tarjeta en la creadora. El índice la apunta como delegada sin sesión
   // nativa: si Mage se reinicia antes de lanzarla, `parked` la contesta como interrumpida y nada la arranca.
   private holdForLaunch(cmd: Delegation, settings: DelegatedSettings): CreateOutput {
@@ -251,11 +279,14 @@ export class HostSessionsPort implements MageSessionsPort {
     if (existing !== null) return { conversationId: existing.id, state: 'awaiting_launch' };
     const id = this.deps.newId();
     const title = cmd.title ?? titleOf(cmd.prompt);
-    index.recordDelegation(id, { createdBy: cmd.createdBy, creatorChain: cmd.creatorChain });
-    index.savePrefs(id, { provider: cmd.target.provider, accountId: cmd.target.accountId });
+    const detached = cmd.detached === true;
+    if (!detached) {
+      index.recordDelegation(id, { createdBy: cmd.createdBy, creatorChain: cmd.creatorChain });
+      index.savePrefs(id, { provider: cmd.target.provider, accountId: cmd.target.accountId });
+    }
     pending.add({
       id, creatorSessionId: caller.sessionId, requestId: cmd.requestId, since: cmd.createdBy.at, metadata: pendingMetadata(id, cmd, title),
-      start: (choice) => this.launchPending(id, cmd, choice), discard: () => this.discardPending(id, title),
+      start: (choice) => this.launchPending(id, cmd, choice), discard: () => this.discardPending(id, title, detached), detached,
     });
     const models = this.deps.modelCatalog(cmd.target.accountId).map((model) => ({ id: model.id, label: model.label, efforts: model.supportedEfforts ?? [] }));
     coordinator.announce(caller.sessionId, {
@@ -276,11 +307,13 @@ export class HostSessionsPort implements MageSessionsPort {
     });
   }
 
-  // La creadora recibe el resultado como el de cualquier otra sesión, con el texto de que no se lanzó.
-  private discardPending(id: string, title: string): void {
+  // La creadora recibe el resultado como el de cualquier otra sesión, con el texto de que no se lanzó. Una independiente
+  // (`detached`) no entrega resultados: solo cierra su tarjeta.
+  private discardPending(id: string, title: string, detached: boolean): void {
     const { coordinator, caller } = this.deps;
     if (coordinator.ownerOf(caller.sessionId) === undefined) return;
     coordinator.announce(caller.sessionId, { kind: 'delegation_launch_settled', childId: id, outcome: { launched: false } });
+    if (detached) return;
     coordinator.send({ sessionId: caller.sessionId, text: sessionResultMessage({ title, conversationId: id, text: NOT_LAUNCHED_TEXT }) });
   }
 
@@ -289,6 +322,7 @@ export class HostSessionsPort implements MageSessionsPort {
     if (this.deps.log.get(conversationId) !== null) return null;
     const found = this.deps.pending.find(conversationId);
     if (found === null) return this.leftover(conversationId);
+    if (found.launch.detached === true) return null;
     if (!found.launch.metadata.creatorChain.includes(this.deps.caller.conversationId)) return null;
     const state = found.status === 'cancelled' ? 'interrupted' : 'awaiting_launch';
     return { metadata: { ...found.launch.metadata, state }, since: found.launch.since };
@@ -329,7 +363,7 @@ export class HostSessionsPort implements MageSessionsPort {
   }
 
   // `creator`: la sesión que la creó (al reabrir una cerrada no es la llamante, que puede ser una antepasada).
-  private launchTranslated(request: HostCreateRequest, creator: { readonly conversationId: string; readonly sessionId: string }, title: string, resumeSessionId?: string): string {
+  private launchTranslated(request: HostCreateRequest, creator: { readonly conversationId: string; readonly sessionId: string } | null, title: string, resumeSessionId?: string): string {
     try {
       return resumeSessionId === undefined ? this.deps.launch(request, creator, title) : this.deps.launch(request, creator, title, resumeSessionId);
     } catch (error) {
@@ -409,6 +443,7 @@ export class ExternalSessionsPort implements MageSessionsPort {
   askCreator(): Promise<never> { return reject(); }
   getUsage(): Promise<never> { return reject(); }
   closeSession(): Promise<never> { return reject(); }
+  setResumeOnReset(): Promise<never> { return reject(); }
 }
 function reject(): Promise<never> {
   return Promise.reject(new MagePolicyError('mage_external_caller: las herramientas de Mage solo funcionan desde una sesión lanzada por Mage'));

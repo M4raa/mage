@@ -1,9 +1,11 @@
 // Sistema de ficheros que necesita el registro de propiedad, síncrono a propósito: así una instalación entera corre
 // sin ceder el bucle de eventos y dos operaciones de main no se intercalan. Inyectado para probarlo en memoria.
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { sleepSync } from '../os/renameRetry';
+import type { SkillRemoveFs } from './overview/skillFiles';
+import type { SkillDiskFs } from './overview/skillsOnDisk';
 
 export interface CapabilityFs {
   readonly exists: (path: string) => boolean;
@@ -41,5 +43,37 @@ export function nodeCapabilityFs(): CapabilityFs {
     removeTree: (path) => rmSync(path, { recursive: true, force: true }),
     tempSuffix: () => `.${process.pid}.${randomUUID()}.tmp`,
     sleep: sleepSync,
+  };
+}
+
+// Lo que la lista de skills del disco necesita: `listFiles` no entra en los enlaces, y las skills propias son a menudo
+// enlaces del usuario a un repositorio suyo; `listDirs` los devuelve y `exists` los sigue.
+export function nodeSkillDiskFs(): SkillDiskFs {
+  const base = nodeCapabilityFs();
+  return {
+    exists: base.exists,
+    readFile: base.readFile,
+    listFiles: base.listFiles,
+    listDirs: (dir) => {
+      if (!existsSync(dir)) return [];
+      return readdirSync(dir, { withFileTypes: true })
+        .filter((entry) => entry.isDirectory() || entry.isSymbolicLink())
+        .map((entry) => entry.name);
+    },
+  };
+}
+
+// Lo que desinstalar una skill necesita del disco. `lstat` no sigue el enlace; `unlink` quita un symlink o una junction de
+// Windows sin tocar lo que hay en su destino.
+export function nodeSkillRemoveFs(): SkillRemoveFs {
+  const base = nodeCapabilityFs();
+  return {
+    exists: base.exists,
+    readFile: base.readFile,
+    listFiles: base.listFiles,
+    realpath: realpathSync,
+    isLink: (path) => lstatSync(path).isSymbolicLink(),
+    removeLink: unlinkSync,
+    removeTree: base.removeTree,
   };
 }

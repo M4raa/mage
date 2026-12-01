@@ -11,6 +11,8 @@ export const MAX_ID_CHARS = 256;
 export const MAX_MESSAGE_CHARS = 8_000_000;
 export const MAX_DENY_MESSAGE_CHARS = 20_000;
 export const MAX_MODE_CHARS = 128;
+// Nombre de una conversación: acotado (el CLI no documenta su tope).
+export const MAX_TITLE_CHARS = 256;
 
 // Forma de un UUID (T2, F4.1): el id de un directo es el `uuid` del mensaje para el CLI de Claude.
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -59,6 +61,8 @@ export const SET_MODEL_SCHEMA = z.object({ sessionId: id, model: label }).strict
 export const SET_EFFORT_SCHEMA = z.object({ sessionId: id, effort: z.string().max(MAX_MODE_CHARS) }).strict();
 export const SET_RESUME_ON_RESET_SCHEMA = z.object({ sessionId: id, enabled: z.boolean() }).strict();
 export const STOP_TASK_SCHEMA = z.object({ sessionId: id, taskId: id }).strict();
+// Renombrar una conversación viva de Claude: una línea, no vacía.
+export const RENAME_SESSION_SCHEMA = z.object({ sessionId: id, title: z.string().trim().min(1).max(MAX_TITLE_CHARS).regex(/^[^\r\n]*$/) }).strict();
 
 // Valida `value` con `schema` o lanza un Error que nombra el canal y qué campo falla (con el tipo recibido que
 // aporta zod). Nunca incluye el valor recibido entero: puede ser un mensaje del usuario o un `updatedInput`.

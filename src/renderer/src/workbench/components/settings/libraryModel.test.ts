@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { LibraryAccountView, LibraryBlock, LibraryEntryView, LibraryInstallView, LibraryKind, LibraryView } from '@shared/ipc';
-import { blockKey, canInstallKeyed, cardActions, embeddedAccount, entriesOfKinds, filterEntries, indexInstalls, installKey, keyedFieldsFor, kindFilters, resultKey, selectedAccount, shortCommit } from './libraryModel';
+import { blockKey, canInstallKeyed, cardActions, entriesOfKinds, indexInstalls, installKey, installStatus, keyedFieldsFor, resultKey, selectedAccount, shortCommit } from './libraryModel';
 
 const entry = (id: string, kind: LibraryKind): LibraryEntryView =>
   ({ id, kind, title: id, summary: '', publisher: '', version: '1', engines: [], platforms: [], scopes: ['user'] }) as unknown as LibraryEntryView;
@@ -10,24 +10,17 @@ const install = (over: Partial<LibraryInstallView> = {}): LibraryInstallView => 
 const account = (accountDir: string): LibraryAccountView => ({ accountDir, engine: 'claude', label: accountDir });
 const viewOf = (accounts: readonly LibraryAccountView[]): LibraryView => ({ platform: 'win32', accounts, entries: [], installs: [] });
 
-describe('kindFilters', () => {
-  it('kindFilters_skillsPluginAndMcp_returnsAllThenPresentKindsInOrder', () => {
-    const entries = [entry('a', 'plugin'), entry('b', 'skill'), entry('c', 'mcp')];
-
-    expect(kindFilters(entries)).toEqual(['all', 'skill', 'mcp', 'plugin']);
+describe('installStatus', () => {
+  it('installStatus_noInstall_none', () => {
+    expect(installStatus(null)).toBe('none');
   });
 
-  it('kindFilters_empty_returnsOnlyAll', () => {
-    expect(kindFilters([])).toEqual(['all']);
+  it('installStatus_enabled_installed', () => {
+    expect(installStatus(install())).toBe('installed');
   });
-});
 
-describe('filterEntries', () => {
-  it('filterEntries_mcp_returnsOnlyMcp', () => {
-    const entries = [entry('a', 'skill'), entry('b', 'mcp')];
-
-    expect(filterEntries(entries, 'mcp').map((e) => e.id)).toEqual(['b']);
-    expect(filterEntries(entries, 'all')).toHaveLength(2);
+  it('installStatus_disabled_disabled', () => {
+    expect(installStatus(install({ enabled: false }))).toBe('disabled');
   });
 });
 
@@ -77,7 +70,7 @@ describe('selectedAccount', () => {
 
 describe('message keys', () => {
   it('blockKey_everyBlock_hasKey', () => {
-    const blocks: LibraryBlock[] = ['engineNotDeclared', 'platformUnsupported', 'needsSecrets', 'kindNotInstallable', 'codexSkillsUnmeasured'];
+    const blocks: LibraryBlock[] = ['engineNotDeclared', 'platformUnsupported', 'needsSecrets', 'kindNotInstallable'];
 
     for (const block of blocks) expect(blockKey(block)).toBe(`library.block.${block}`);
   });
@@ -130,35 +123,13 @@ describe('canInstallKeyed', () => {
 });
 
 describe('entriesOfKinds', () => {
-  it('entriesOfKinds_sinTipos_mismaLista', () => {
-    const entries = [entry('a', 'skill')];
-
-    expect(entriesOfKinds(entries, undefined)).toBe(entries);
-  });
-
   it('entriesOfKinds_soloSkill_lasSkills', () => {
     const entries = [entry('a', 'skill'), entry('b', 'mcp')];
 
     expect(entriesOfKinds(entries, ['skill']).map((e) => e.id)).toEqual(['a']);
   });
-});
 
-describe('embeddedAccount', () => {
-  it('embeddedAccount_sinFija_laElegida', () => {
-    const view = viewOf([account('/a'), account('/b')]);
-
-    expect(embeddedAccount(view, undefined, '/b')?.accountDir).toBe('/b');
-  });
-
-  it('embeddedAccount_fijaQueExiste_esa', () => {
-    const view = viewOf([account('/a'), account('/b')]);
-
-    expect(embeddedAccount(view, '/b', '/a')?.accountDir).toBe('/b');
-  });
-
-  it('embeddedAccount_fijaQueNoExiste_null', () => {
-    const view = viewOf([account('/a')]);
-
-    expect(embeddedAccount(view, '/z', '/a')).toBeNull();
+  it('entriesOfKinds_sinTipos_vacia', () => {
+    expect(entriesOfKinds([entry('a', 'skill')], [])).toEqual([]);
   });
 });

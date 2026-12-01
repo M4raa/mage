@@ -6,6 +6,7 @@ import { usePanelLayoutStore } from './panelLayoutStore';
 import { PANEL_REGISTRY } from './panels/panelRegistry';
 import { notify, useNotificationStore } from './notificationStore';
 import { useCodexAppsStore } from './codexAppsStore';
+import { useMcpStore } from './mcpStore';
 import { useTaskStore } from './tasks/taskStore';
 import { restoreTabs, toPersistedWorkspace } from './workspaceView';
 import { t } from '../i18n/uiLanguage';
@@ -14,6 +15,7 @@ import { sweepIdleSessions } from './idleSessionCloser';
 import { linkOpener } from './linkOpener';
 import { artifactsSource } from './artifactsSource';
 import { launchCardIpc } from './launchCards';
+import { SEARCH_ENTRIES } from './components/settings/settingsSearch';
 
 // Asidero SOLO de desarrollo para `pnpm verify:gui`: deja medir el DOM del chat sin gastar un turno
 // real ni spawnear el CLI. Sin el, el harness no puede hidratar una conversacion (el store de Zustand
@@ -25,6 +27,8 @@ import { launchCardIpc } from './launchCards';
 // el modulo entero. Comprobado en el "hecho" de la Fase A con `grep __mageDev out/renderer/assets`.
 export interface MageDevBridge {
   readonly codexAppsStore: typeof useCodexAppsStore;
+  // El harness pone en él el estado de un servidor MCP (p. ej. uno que falla) sin arrancar ningún CLI, y lo devuelve al acabar.
+  readonly mcpStore: typeof useMcpStore;
   readonly store: typeof useWorkbenchStore;
   // 4.1: ya no hay un store global, hay uno por pestaña. El puente entrega el de la ACTIVA, que es lo
   // que el harness siempre quiso decir (mide el panel enfocado) — asi sus llamadas no cambian.
@@ -64,10 +68,13 @@ export interface MageDevBridge {
   readonly artifactsSource: typeof artifactsSource;
   // El harness espía «Lanzar» y «Cancelar» de la tarjeta de una delegada (y así no llega nada a main).
   readonly launchCardIpc: typeof launchCardIpc;
+  // El índice de la búsqueda de Ajustes: el harness comprueba que cada etiqueta visible está en él.
+  readonly settingsSearchEntries: typeof SEARCH_ENTRIES;
 }
 
 (window as unknown as { __mageDev?: MageDevBridge }).__mageDev = {
   codexAppsStore: useCodexAppsStore,
+  mcpStore: useMcpStore,
   store: useWorkbenchStore,
   // Getter, no valor: la pestaña activa cambia durante la propia verificacion.
   get transcriptStore() {
@@ -90,4 +97,5 @@ export interface MageDevBridge {
   linkOpener,
   artifactsSource,
   launchCardIpc,
+  settingsSearchEntries: SEARCH_ENTRIES,
 };

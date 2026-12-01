@@ -49,12 +49,7 @@ export interface AgentSessionDeps {
 // puente de permisos (requestId -> toolUseId).
 //
 // La sesion se mantiene VIVA entre turnos (no cerramos stdin) para conservar contexto y maximizar
-// cache_read. Desde la 0.1.2 todos los CLI son persistentes: `agy` estreno `--input-format stream-json`
-// en la 1.1.15 (medido en 1.2.14) y `codex app-server` habla JSON-RPC por stdio.
-//
-// Un proveedor SIN interrupcion por protocolo (`agy` declara `interruptsByKill`) se interrumpe
-// matando el arbol; el siguiente mensaje relanza el CLI reanudando SU conversacion (`conversationId`,
-// el id que emitio en su `session_init`). Medido en agy 1.2.14: la conversacion sobrevive al corte.
+// cache_read. Todos los CLI son persistentes: `codex app-server` y `agy acp` hablan JSON-RPC por stdio.
 export class AgentSession {
   private child: ChildProcessWithoutNullStreams | null = null;
   private stdoutBuffer = '';
@@ -90,15 +85,6 @@ export class AgentSession {
   // Id de conversacion del PROVEEDOR, capturado de su primer `session_init` (en Claude coincide con el
   // de Mage; en agy y codex es otro). Es lo que un relanzado le devuelve para no empezar de cero.
   private providerConversationId: string | null = null;
-  // El turno se corto matando el proceso (proveedor sin interrupcion por protocolo): el siguiente
-  // mensaje relanza el CLI reanudando la conversacion.
-  private relaunchOnNextMessage = false;
-  // Proveedor con modelo/esfuerzo/modo como flags de arranque (`launchFlagSettings`): lo elegido por el usuario despues
-  // de lanzar. Pisa a `deps.params` en cada (re)lanzamiento; `launchStale` = el proceso vivo aun no lo lleva.
-  private launchOverrides: Partial<LaunchParams> = {};
-  private launchStale = false;
-  // Hay un turno en marcha (desde el mensaje hasta su `result`): no se recicla el proceso a mitad de uno.
-  private turnActive = false;
   // Mensajes (normales o directos) escritos al CLI que aun no han pasado su hook `UserPromptSubmit`. MEDIDO en 2.1.319
   // (`spike/resume-hook-spike.mjs`): un `initialize` que llega con ese hook pendiente lo cancela y el CLI descarta el
   // prompt («The SDK host reconnected before its prompt hook answered…»). No solo pasaba con un directo: al reanudar
@@ -130,7 +116,7 @@ export class AgentSession {
     // Repone el flag por si la instancia se reutiliza tras un stop(): si se quedara en true, el reinicio
     // automatico se daria por desactivado para siempre en esa sesion.
     this.stopping = false;
-    this.launch(this.currentParams());
+    this.launch(this.deps.params);
   }
 
   private launch(params: LaunchParams): void {
@@ -143,8 +129,6 @@ export class AgentSession {
     this.stdoutBuffer = '';
     this.launchErrorCode = undefined;
     this.lastStderr = '';
-    this.launchStale = false; // el proceso nuevo ya lleva los ajustes de `currentParams()`
-    this.turnActive = false;
     this.promptsAwaitingHook = 0;
     const plan = this.deps.adapter.buildSpawnPlan(params);
     this.log('info', 'Spawn del agente', {
@@ -175,11 +159,9 @@ export class AgentSession {
       this.deps.emit({ kind: 'error', localized: describeSpawnError(err) });
       if (this.child === child) this.onExit(null, null);
     });
-    // Solo se atiende el exit del hijo VIGENTE (B4). Con la interrupcion por corte (`agy`) la secuencia
-    // send -> interrupt -> send deja al viejo muriendo mientras el nuevo ya arranco, y su `exit`
-    // llegaba despues: ponia `this.child = null` (dejando huerfano al nuevo, que `stop()` ya no
-    // mata), emitia "el proceso termino inesperadamente" sobre un turno que iba bien, cancelaba sus
-    // permisos y concatenaba los dos stdout. La ventana es lo que tarde `taskkill`.
+    // Solo se atiende el exit del hijo VIGENTE (B4): si el viejo muere mientras el nuevo ya arranco,
+    // su `exit` tardio pondria `this.child = null` (dejando huerfano al nuevo, que `stop()` ya no
+    // mata), emitiria "el proceso termino inesperadamente" sobre un turno que iba bien y cancelaria sus permisos.
     child.on('exit', (code, signal) => {
       if (this.child !== child) return;
       this.onExit(code, signal);
@@ -227,15 +209,11 @@ export class AgentSession {
     }
   }
 
-  // Envia un mensaje de usuario. Precondicion: proceso vivo, o un turno cortado matando el proceso
-  // (entonces se relanza aqui, reanudando la conversacion del proveedor).
+  // Envia un mensaje de usuario. Precondicion: proceso vivo o reinicio pendiente.
   sendUserMessage(text: string, attachments: readonly ImageAttachment[] = [], messageId?: string): void {
-    if (this.launchStale && this.child !== null && !this.turnActive) this.recycleForLaunchSettings();
-    if (this.child === null && this.relaunchOnNextMessage && !this.stopping) {
-      this.relaunchOnNextMessage = false;
-      this.launch(this.resumeParams());
-    }
-    this.turnActive = true;
+    // Sin proceso ni reinicio pendiente (se rindio o se paro) nadie leera el mensaje. Un adapter que encola en vez de
+    // escribir (agy, codex) lo perderia en silencio: el error de siempre. Durante la espera del reinicio, el adapter decide.
+    if (this.child === null && this.pendingRestart === null) throw this.sessionNotActive();
     this.promptsAwaitingHook += 1;
     this.writePayload(this.deps.adapter.encodeUserMessage(text, attachments, messageId));
   }
@@ -280,33 +258,16 @@ export class AgentSession {
   // de conversacion del proveedor si ya lo emitio. Si nunca hubo handshake no hay nada que reanudar y se
   // relanza con los params originales (arranque fresco con el mismo id).
   private resumeParams(): LaunchParams {
-    if (!this.handshaked) return this.currentParams();
+    if (!this.handshaked) return this.deps.params;
     // Tras el `init` del fork la conversacion nueva ya existe y se reanuda por su id; repetir el fork crearia otra.
-    const { forkFrom: _alreadyForked, ...params } = this.currentParams();
+    // Y el nombre de arranque ya esta escrito: `-n` con `--resume` lo reescribiria y desharia un renombrado posterior.
+    const { forkFrom: _alreadyForked, title: _alreadyNamed, ...params } = this.deps.params;
     return {
       ...params,
       sessionId: this.resetConversationId ?? this.deps.params.sessionId,
       resume: true,
       ...(this.providerConversationId === null ? {} : { conversationId: this.providerConversationId }),
     };
-  }
-
-  // Params del lanzamiento: los de la sesion con lo que el usuario cambio despues (solo `launchFlagSettings`).
-  private currentParams(): LaunchParams {
-    return { ...this.deps.params, ...this.launchOverrides };
-  }
-
-  // Guarda un ajuste de arranque. El CLI no lo aplica en caliente: el siguiente mensaje, con la sesion en reposo, relanza.
-  private changeLaunchSetting(patch: Partial<LaunchParams>): void {
-    this.launchOverrides = { ...this.launchOverrides, ...patch };
-    this.launchStale = true;
-  }
-
-  // Corta el proceso en reposo para que el siguiente mensaje lo relance con los ajustes nuevos, reanudando la conversacion.
-  private recycleForLaunchSettings(): void {
-    this.launchStale = false;
-    this.killForRelaunch();
-    this.log('info', 'Relanzado para aplicar modelo, esfuerzo o modo', { sessionId: this.deps.params.sessionId });
   }
 
   // Responde a un permiso pendiente. Precondicion: el requestId existe.
@@ -335,59 +296,19 @@ export class AgentSession {
     this.deps.emit({ kind: 'elicitation_resolved', requestId: answer.requestId, action: answer.action });
   }
 
-  // Sin interrupcion por protocolo (`interruptsByKill`) el turno se corta matando el arbol;
-  // el terminador lo emitimos nosotros para que la pestana vuelva a 'idle' (nadie mas va a mandarlo).
+  // Interrumpe el turno en marcha por el protocolo del CLI (el proceso sigue vivo).
   interrupt(): void {
-    if (this.deps.adapter.interruptsByKill === true) {
-      this.interruptByKill();
-      return;
-    }
     this.writePayload(this.deps.adapter.encodeInterrupt());
-  }
-
-  private interruptByKill(): void {
-    if (this.child === null) return; // no hay proceso: nada que interrumpir
-    this.killForRelaunch();
-    this.deps.emit({ kind: 'result', result: { isError: false, subtype: 'interrupted', numTurns: null } });
-  }
-
-  // Mata el arbol y deja el relanzado para el siguiente mensaje. Sin `result`: quien interrumpe lo emite.
-  private killForRelaunch(): void {
-    const child = this.child;
-    if (child === null) return;
-    this.relaunchOnNextMessage = true;
-    this.turnActive = false;
-    const outcome = killProcessTree(child, this.killTree);
-    this.log('info', 'Proceso cortado matando el arbol (interrupcion sin protocolo o relanzado por ajustes de arranque)', {
-      sessionId: this.deps.params.sessionId,
-      pid: child.pid,
-      outcome,
-    });
-    this.child = null;
-    // Este es el UNICO camino de muerte que no pasa por `onExit` (pone `child = null` antes de que el
-    // proceso muera, asi que su `exit` real lo descarta el guard de B4). Hay que repetir aqui su
-    // limpieza: los permisos en el aire mueren con el proceso —sin cancelarlos, la tarjeta se queda
-    // esperando una respuesta que nadie leera— y los tiempos de tool del turno abortado no los borra
-    // nadie (en `agy` el `step_index` es monotono, asi que se acumulaban toda la vida de la pestaña).
-    for (const requestId of this.pendingPermissions.keys()) {
-      this.deps.emit({ kind: 'permission_cancelled', requestId });
-    }
-    this.pendingPermissions.clear();
-    this.cancelPendingElicitations();
-    this.failPendingEngineRequests();
-    this.toolStartTimes.clear();
   }
 
   // Cambia el modelo de la sesion en caliente (M2.4). El CLI lo aplica al SIGUIENTE turno.
   setModel(model: string): void {
     if (model.trim().length === 0) throw new Error(`Modelo vacio para set_model: ${JSON.stringify(model)}`);
     this.log('info', 'Cambio de modelo en caliente', { sessionId: this.deps.params.sessionId, model });
-    if (this.deps.adapter.launchFlagSettings === true) return this.changeLaunchSetting({ model });
     this.writePayload(this.deps.adapter.encodeSetModel(model));
   }
 
   setEffort(effort: string): void {
-    if (this.deps.adapter.launchFlagSettings === true) return this.changeLaunchSetting({ effort: effort.length > 0 ? effort : undefined });
     if (this.deps.adapter.encodeSetEffort === undefined) throw new Error(`Este proveedor no admite cambiar esfuerzo: ${JSON.stringify(effort)}`);
     this.writePayload(this.deps.adapter.encodeSetEffort(effort));
   }
@@ -396,7 +317,6 @@ export class AgentSession {
   setPermissionMode(mode: string): void {
     if (mode.trim().length === 0) throw new Error(`Modo de permiso vacio para set_permission_mode: ${JSON.stringify(mode)}`);
     this.log('info', 'Cambio de modo de permiso', { sessionId: this.deps.params.sessionId, mode });
-    if (this.deps.adapter.launchFlagSettings === true) return this.changeLaunchSetting({ permissionMode: mode });
     this.writePayload(this.deps.adapter.encodeSetPermissionMode(mode));
   }
 
@@ -495,8 +415,12 @@ export class AgentSession {
   }
 
   private writeLine(obj: unknown): void {
-    if (this.child === null) throw new UserFacingError(localized('errors.engine.sessionNotActive', { sessionId: this.deps.params.sessionId }));
+    if (this.child === null) throw this.sessionNotActive();
     this.child.stdin.write(`${JSON.stringify(obj)}\n`);
+  }
+
+  private sessionNotActive(): UserFacingError {
+    return new UserFacingError(localized('errors.engine.sessionNotActive', { sessionId: this.deps.params.sessionId }));
   }
 
   // Lo que devuelve un `encode*`: null = el adapter no tiene nada que mandar ahora (lo aplica despues o
@@ -560,7 +484,6 @@ export class AgentSession {
       this.handshaked = true; // ya hay transcripcion: un relanzado puede reanudarla
       this.captureProviderConversationId(event.sessionId);
     } else if (event.kind === 'result') {
-      this.turnActive = false;
       this.requestContextUsage(); // fin de turno: es cuando el desglose de contexto cambia (D3)
       // Refresco del catalogo de comandos "/" (2.2): un `/reload-plugins` o un plugin instalado a
       // mitad de sesion aparece SIN reiniciar nada. Medido: un segundo `initialize` responde con los

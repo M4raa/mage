@@ -1,0 +1,8 @@
+{
+  "jsonrpc": "2.0",
+  "id": 6,
+  "result": {
+    "stopReason": "end_turn",
+    "usage": { "inputTokens": 14976, "outputTokens": 31, "cachedReadTokens": 0, "cachedWriteTokens": 0, "thoughtTokens": 29, "totalTokens": 15007 }
+  }
+}

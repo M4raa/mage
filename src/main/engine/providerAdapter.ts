@@ -38,13 +38,16 @@ export interface LaunchParams {
   readonly shared?: SharedLaunchConfig;
   // Id de conversacion que asigna el PROVEEDOR, no Mage (E3): el que emitio en su `session_init`. Solo
   // viaja en un RELANZADO (tras un corte o un cierre inesperado) para que el proceso nuevo continue la
-  // misma conversacion: `agy --conversation <id>`, `thread/resume` de codex. Claude no lo necesita
-  // (reanuda por `sessionId`). Medido en `agy` 1.1.11: un id arbitrario NO sirve (`warning:
-  // conversation "…" not found` y arranca otra), hay que devolverle el que emitio.
+  // misma conversacion: `session/load` de agy, `thread/resume` de codex. Claude no lo necesita
+  // (reanuda por `sessionId`). Un id arbitrario NO sirve en agy (el servidor contesta «Session not
+  // found»), hay que devolverle el que emitio.
   readonly conversationId?: string;
   // Divergir en Claude (medido en 2.1.311): `--resume <origen> --resume-session-at <at>
   // --fork-session --session-id <nuevo>`; la conversacion original no cambia (C-3b). Excluyente con `resume`.
   readonly forkFrom?: { readonly sessionId: string; readonly atUuid: string };
+  // Nombre de la conversación al arrancar (solo Claude: `-n <title>`; Codex y agy lo ignoran). Medido en 2.1.319:
+  // escribe `custom-title` antes del primer mensaje, sin modelo. Solo vale para el PRIMER arranque del proceso.
+  readonly title?: string;
 }
 
 // Plan de spawn resuelto: comando, argumentos y entorno del proceso hijo.
@@ -71,6 +74,8 @@ export type SteerEncoding =
 export type EngineRequest =
   | { readonly kind: 'rewind_conversation'; readonly targetUuid: string; readonly lastSeenUuid: string }
   | { readonly kind: 'rewind_files'; readonly userMessageUuid: string; readonly dryRun: boolean }
+  | { readonly kind: 'rename_session'; readonly title: string; readonly nativeSessionId: string }
+  | { readonly kind: 'generate_session_title'; readonly description: string }
   | { readonly kind: 'thread_revert'; readonly beforeTurnId: string }
   | { readonly kind: 'thread_fork'; readonly lastTurnId: string }
   | { readonly kind: 'thread_turns'; readonly cursor: string | null };
@@ -114,7 +119,7 @@ export type AuthModel =
 // Costura multi-proveedor. `AgentSession` es provider-agnostic y delega TODA la especificidad del
 // proveedor (comando, formato NDJSON de entrada, protocolo de permisos, parseo) en un adapter. Hay una
 // instancia POR SESION, asi que un adapter puede guardar estado del protocolo (codex: el hilo y el turno
-// en curso; agy: el uso acumulado del proceso).
+// en curso; agy: la fase del handshake ACP y la cola de mensajes).
 //
 // Contrato de los `encode*`: devuelven el mensaje a escribir en stdin, o `null` si no hay nada que
 // mandar AHORA (el adapter lo aplica mas tarde o lo encola en `takeOutgoing`).
@@ -140,12 +145,6 @@ export interface ProviderAdapter {
   encodePermissionResponse(ref: PermissionRef, decision: PermissionDecision): unknown;
   encodeElicitationResponse?(answer: ElicitationAnswer): unknown;
   encodeInterrupt(): unknown;
-  // true = el CLI no tiene interrupcion por protocolo: AgentSession corta matando el arbol y el siguiente
-  // mensaje relanza reanudando la conversacion (`agy`). Entonces `encodeInterrupt` no se llama.
-  readonly interruptsByKill?: boolean;
-  // true = modelo, esfuerzo y modo de permiso son flags de ARRANQUE (`agy`): no hay cambio en caliente, asi que
-  // AgentSession los guarda y relanza el CLI, reanudando la conversacion, en el siguiente mensaje con la sesion en reposo.
-  readonly launchFlagSettings?: boolean;
   // Cambio de modelo en caliente (M2.4): control_request set_model; aplica al siguiente turno.
   // Los adapters que no lo soportan lanzan Error (la UI solo lo ofrece para Claude).
   encodeSetModel(model: string): unknown;

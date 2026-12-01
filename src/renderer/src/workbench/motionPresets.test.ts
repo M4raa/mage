@@ -32,3 +32,49 @@ describe('motionPresets', () => {
     }
   });
 });
+
+describe('menuVariantsFor', () => {
+  const origin = (v: Variants, state: string): unknown => (v[state] as { transformOrigin?: string }).transformOrigin;
+
+  it('menuVariantsFor_abajo_creceDesdeElBordeSuperior', () => {
+    const v = presets.menuVariantsFor('down');
+    for (const state of ['initial', 'animate', 'exit']) expect(origin(v, state), state).toBe('top');
+  });
+
+  it('menuVariantsFor_arriba_creceDesdeElBordeInferior', () => {
+    const v = presets.menuVariantsFor('up');
+    for (const state of ['initial', 'animate', 'exit']) expect(origin(v, state), state).toBe('bottom');
+  });
+
+  it('menuVariantsFor_crecimiento_scaleYDe092A1SinDesplazamiento', () => {
+    const v = presets.menuVariantsFor('down');
+    expect(v.initial).toMatchObject({ opacity: 0, scaleY: 0.92 });
+    expect(v.animate).toMatchObject({ opacity: 1, scaleY: 1 });
+    expect(Object.keys(v.initial as object)).not.toContain('y');
+  });
+
+  it('menuVariantsFor_salida_masRapidaQueLaEntradaPorExitFactor', () => {
+    const v = presets.menuVariantsFor('up');
+    const enter = (v.animate as { transition: { duration: number } }).transition.duration;
+    const exit = (v.exit as { transition: { duration: number } }).transition.duration;
+    expect(exit).toBeCloseTo(enter * presets.EXIT_FACTOR, 6);
+  });
+
+  it('menuVariantsFor_mismaDireccion_mismoObjeto', () => {
+    expect(presets.menuVariantsFor('down')).toBe(presets.menuVariantsFor('down'));
+  });
+});
+
+describe('menuDirectionFor', () => {
+  it('menuDirectionFor_cabeDebajo_abajo', () => {
+    expect(presets.menuDirectionFor(300, 300)).toBe('down');
+  });
+
+  it('menuDirectionFor_clampSubeElMenu_arriba', () => {
+    expect(presets.menuDirectionFor(700, 540)).toBe('up');
+  });
+
+  it('menuDirectionFor_clampNoPuedeBajarlo_abajo', () => {
+    expect(presets.menuDirectionFor(-5, 0)).toBe('down');
+  });
+});

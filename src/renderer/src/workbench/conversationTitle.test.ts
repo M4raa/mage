@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { deriveTitleFromPrompt, displayTitle, isSlashCommandText, latestCustomTitle, renamedTitleFrom, typedRenameTitle } from './conversationTitle';
+import { deriveTitleFromPrompt, displayTitle, isSlashCommandText, latestCliTitle, renamedTitleFrom, typedRenameTitle } from './conversationTitle';
 import { createTranslator } from '@shared/i18n/translator';
 import { scheduledTaskMessage } from '@shared/systemWrappers';
 import { makeEntry } from '@testing/transcriptEntry';
@@ -50,21 +50,30 @@ describe('displayTitle', () => {
   });
 });
 
-describe('latestCustomTitle', () => {
+describe('latestCliTitle', () => {
   const titleEntry = (customTitle: unknown, index: number) => makeEntry({ kind: 'custom-title', raw: { type: 'custom-title', customTitle }, index });
+  const aiEntry = (aiTitle: unknown, index: number) => makeEntry({ kind: 'ai-title', raw: { type: 'ai-title', aiTitle }, index });
 
-  it('latestCustomTitle_sinEntradas_null', () => {
-    expect(latestCustomTitle([])).toBeNull();
+  it('latestCliTitle_sinEntradas_null', () => {
+    expect(latestCliTitle([])).toBeNull();
   });
 
-  it('latestCustomTitle_varias_ultima', () => {
+  it('latestCliTitle_varias_ultima', () => {
     const entries = [titleEntry('Viejo', 0), makeEntry({ kind: 'user', raw: {}, index: 1 }), titleEntry('Nuevo', 2)];
 
-    expect(latestCustomTitle(entries)).toBe('Nuevo');
+    expect(latestCliTitle(entries)).toBe('Nuevo');
   });
 
-  it('latestCustomTitle_ultimaVaciaOMalFormada_usaLaAnterior', () => {
-    expect(latestCustomTitle([titleEntry('Bueno', 0), titleEntry('  ', 1), titleEntry(42, 2)])).toBe('Bueno');
+  it('latestCliTitle_ultimaVaciaOMalFormada_usaLaAnterior', () => {
+    expect(latestCliTitle([titleEntry('Bueno', 0), titleEntry('  ', 1), titleEntry(42, 2)])).toBe('Bueno');
+  });
+
+  it('latestCliTitle_customYAi_ganaElCustomAunqueElAiSeaPosterior', () => {
+    expect(latestCliTitle([titleEntry('Del usuario', 0), aiEntry('Generado', 1)])).toBe('Del usuario');
+  });
+
+  it('latestCliTitle_soloAi_usaElUltimoAi', () => {
+    expect(latestCliTitle([aiEntry('Primero', 0), makeEntry({ kind: 'user', raw: {}, index: 1 }), aiEntry('Segundo', 2), aiEntry(7, 3)])).toBe('Segundo');
   });
 });
 

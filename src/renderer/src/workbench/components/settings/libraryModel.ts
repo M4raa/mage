@@ -11,22 +11,12 @@ import type {
   LibraryView,
 } from '@shared/ipc';
 
-// Lógica pura de la sección «Biblioteca» de Configuración: filtros, acciones de cada ficha y claves del catálogo.
+// Lógica pura del catálogo de Mage visto desde Ajustes: acciones de cada ficha, cuenta elegida y claves del catálogo.
 
-export const KIND_ORDER = ['skill', 'agent', 'mcp', 'hook', 'plugin'] as const;
-export type LibraryFilter = 'all' | LibraryKind;
 export type CardAction = 'preview' | 'enable' | 'disable' | 'update' | 'remove';
 
 const COMMIT_PREFIX_LENGTH = 7;
 const KEY_SEPARATOR = '\u0000';
-
-export function kindFilters(entries: readonly LibraryEntryView[]): readonly LibraryFilter[] {
-  return ['all', ...KIND_ORDER.filter((kind) => entries.some((entry) => entry.kind === kind))];
-}
-
-export function filterEntries(entries: readonly LibraryEntryView[], filter: LibraryFilter): readonly LibraryEntryView[] {
-  return filter === 'all' ? entries : entries.filter((entry) => entry.kind === filter);
-}
 
 export function installKey(packageId: string, engine: string, accountDir: string): string {
   return [packageId, engine, accountDir].join(KEY_SEPARATOR);
@@ -42,6 +32,14 @@ export function cardActions(install: LibraryInstallView | null): readonly CardAc
   return install.updateAvailable ? ['update', 'disable', 'remove'] : ['disable', 'remove'];
 }
 
+export type InstallStatus = 'installed' | 'disabled' | 'none';
+
+// El estado que enseña una ficha del catálogo: instalada y activa, instalada y desactivada, o sin instalar.
+export function installStatus(install: LibraryInstallView | null): InstallStatus {
+  if (install === null) return 'none';
+  return install.enabled ? 'installed' : 'disabled';
+}
+
 export function selectedAccount(view: LibraryView, accountDir: string | null): LibraryAccountView | null {
   const chosen = view.accounts.find((account) => account.accountDir === accountDir);
   return chosen ?? view.accounts[0] ?? null;
@@ -52,7 +50,6 @@ const BLOCK_KEYS = {
   platformUnsupported: 'library.block.platformUnsupported',
   needsSecrets: 'library.block.needsSecrets',
   kindNotInstallable: 'library.block.kindNotInstallable',
-  codexSkillsUnmeasured: 'library.block.codexSkillsUnmeasured',
 } as const satisfies Record<LibraryBlock, MessageKey>;
 const RESULT_KEYS = {
   done: 'library.result.done',
@@ -101,13 +98,7 @@ export function canInstallKeyed(fields: readonly string[], values: Readonly<Reco
   return fields.every((field) => (values[field] ?? '').trim().length > 0);
 }
 
-// Sin `kinds`, la MISMA lista; con ellos, solo las fichas de esos tipos.
-export function entriesOfKinds(entries: readonly LibraryEntryView[], kinds: readonly LibraryKind[] | undefined): readonly LibraryEntryView[] {
-  return kinds === undefined ? entries : entries.filter((entry) => kinds.includes(entry.kind));
-}
-
-// Biblioteca incrustada en Capacidades: la cuenta la elige la cabecera y, si la biblioteca no la tiene, ninguna (nunca cae a otra).
-export function embeddedAccount(view: LibraryView, fixed: string | undefined, picked: string | null): LibraryAccountView | null {
-  if (fixed === undefined) return selectedAccount(view, picked);
-  return view.accounts.find((account) => account.accountDir === fixed) ?? null;
+// Solo las fichas de esos tipos (el catálogo de cada sección: skills, MCP o plugins).
+export function entriesOfKinds(entries: readonly LibraryEntryView[], kinds: readonly LibraryKind[]): readonly LibraryEntryView[] {
+  return entries.filter((entry) => kinds.includes(entry.kind));
 }

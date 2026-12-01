@@ -1,9 +1,11 @@
-import { useMemo } from 'react';
+import { useContext, useMemo } from 'react';
 import { useWorkbenchStore } from '../workbenchStore';
 import { useT } from '../../i18n/uiLanguage';
 import { usePaneTabId } from '../paneContext';
 import { artifactCardsOf } from '../artifactView';
+import { InStackedZoneContext } from './dock/stackedContext';
 import { ArtifactCard } from './ArtifactCard';
+import { ArtifactsCompactList } from './ArtifactsCompactList';
 import { Hint } from './TranscriptHint';
 import type { Block } from '../types';
 
@@ -22,7 +24,14 @@ import type { Block } from '../types';
 // conversacion: por eso el boton va en la cabecera, que se pinta siempre.
 const EMPTY_BLOCKS: readonly Block[] = [];
 
+// En la zona apilada del borde izquierdo (donde vive por defecto) enseña la lista compacta de los más recientes de todas las
+// cuentas; en cualquier otro sitio, los artifacts de la conversación activa.
 export function ArtifactsPanel(): React.JSX.Element {
+  const compact = useContext(InStackedZoneContext);
+  return compact ? <ArtifactsCompactList /> : <ConversationArtifacts />;
+}
+
+function ConversationArtifacts(): React.JSX.Element {
   const t = useT();
   const tabId = usePaneTabId();
   const blocks = useWorkbenchStore((s) => s.blocksByChat[tabId] ?? EMPTY_BLOCKS);

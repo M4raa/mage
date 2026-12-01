@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Icon } from './Icon';
 import { AnimatePresence, motion } from 'motion/react';
 import { EFFORT_LEVELS } from '@shared/ipc';
-import { isAutoApprovedProvider, isUnverifiedProvider, runsOnMageRuntime } from '@shared/providers';
+import { AGY_PROVIDER_ID, isUnverifiedProvider, runsOnMageRuntime } from '@shared/providers';
 import { apiBilledLabel } from '../accountView';
 import { useWorkbenchStore } from '../workbenchStore';
 import { useDialogA11y } from '../a11y/useDialogA11y';
@@ -94,7 +94,7 @@ function DialogBody({
 
   // Cerrar el dialogo (Escape, clic fuera, Cancelar) tiene que MATAR el CLI de re-login: si no, queda
   // un `claude setup-token` esperando un codigo que ya nadie va a pegar y el siguiente intento se
-  // encuentra con "ya hay un login en curso" (lo avisa CliLoginPanel.tsx; AddAccountDialog ya lo hacia).
+  // encuentra con "ya hay un login en curso" (lo avisa CliLoginPanel.tsx; AddAccountFlow ya lo hacia).
   const cancelAll = (): void => {
     relogin.cancel();
     onCancel();
@@ -115,10 +115,9 @@ function DialogBody({
     () => modelOptionsForProvider(provider, model, customProviders, claudeCatalog),
     [provider, model, customProviders, claudeCatalog],
   );
-  // Proveedor sin puente de permisos (E3, `agy`): hay que avisar antes de abrir la pestana y, como su
-  // CLI no lo instala Mage, comprobar que existe. null = aun sin respuesta (no se bloquea por eso).
-  const autoApproved = isAutoApprovedProvider(provider);
-  const agyInstalled = useAgyInstalled(autoApproved);
+  // El CLI de agy no lo instala Mage: se comprueba que existe antes de abrir su pestana. null = aun sin respuesta
+  // (no se bloquea por eso).
+  const agyInstalled = useAgyInstalled(provider === AGY_PROVIDER_ID);
   // El runtime propio no usa la cuenta (A6): ni se enseña ni se exige.
   const onRuntime = runsOnMageRuntime(provider);
   const matchingAccount = selectedAccount?.providerId === provider;
@@ -297,23 +296,16 @@ function DialogBody({
             {t('prompt.providers.unverifiedNote')}
           </div>
         )}
-        {autoApproved && (
-          // Aviso ANTES de abrir la pestana (E3): el usuario decide sabiendo que esa conversacion no
-          // pasara por los dialogos de permiso de Mage. Y si el CLI no esta instalado, no se puede
-          // abrir: ofrecerla como si funcionara seria mentir (el fallo saldria despues, en el chat).
+        {agyInstalled === false && (
+          // Si el CLI de agy no esta instalado no se puede abrir la pestana: ofrecerla como si funcionara seria
+          // mentir (el fallo saldria despues, en el chat).
           <div
             role="status"
             className="flex items-start gap-[8px] rounded-[7px] border border-mg-warn-border bg-mg-warn-bg p-[8px_10px] text-[10.5px] text-mg-warn-text"
           >
             <Icon name="warning" />
             <span>
-              {t('prompt.providers.noPermissionControl')}
-              {agyInstalled === false && (
-                <>
-                  {' '}
-                  <strong>{t('dialogs.newTab.agyMissingEmphasis')}</strong>{t('dialogs.newTab.agyMissingRest')}
-                </>
-              )}
+              <strong>{t('dialogs.newTab.agyMissingEmphasis')}</strong>{t('dialogs.newTab.agyMissingRest')}
             </span>
           </div>
         )}

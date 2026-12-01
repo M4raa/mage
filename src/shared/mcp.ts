@@ -2,9 +2,9 @@
 //
 // Regla de seguridad que da forma a todo el fichero (§0.9 del plan): los VALORES de `env` y `headers`
 // de un servidor MCP (tokens, claves) nunca cruzan el IPC hacia el renderer. Viajan sus NOMBRES de
-// clave; el valor solo llega al renderer cuando el usuario pulsa «mostrar» sobre un comun de Mage
-// (`McpCommonReveal`). Por eso el borrador del editor representa un valor guardado que no se ha
-// revelado como `null` («se conserva el que hay»), y es main quien lo resuelve al guardar.
+// clave. Por eso el borrador del editor representa un valor guardado como `null` («se conserva el que
+// hay»), y es main quien lo resuelve al guardar. En un comun de Mage ese valor ni siquiera esta en
+// `mcp-common.json`: vive en la boveda de main y el fichero guarda una referencia (`McpSecretRef`).
 
 import { foreignText, localized, localizedWithParts, UserFacingError, type LocalizedText } from './i18n/localizedText';
 
@@ -65,6 +65,9 @@ export interface McpInventoryRow {
   readonly onlyIn: McpScope;
   // Solo comunes: exportado a agy por «Sincronizar con agy» (copia, puede estar desfasada).
   readonly exportedToAgy: boolean;
+  // Solo comunes: variables o cabeceras cuyo valor guardado falta en la boveda o no se descifra (al lanzar,
+  // el servidor se omite). Solo NOMBRES: ni valores ni ids de la boveda.
+  readonly missingValues: readonly string[];
 }
 
 // Cuentas con MCP de ambito usuario que no estan en los comunes (aviso de Ajustes, punto 34).
@@ -155,10 +158,22 @@ export type McpWriteResult =
   | { readonly status: 'saved'; readonly notes: readonly LocalizedText[] }
   | { readonly status: 'stale'; readonly message: LocalizedText };
 
-// Valores de un comun, SOLO tras pulsar «mostrar».
-export interface McpRevealedSecrets {
-  readonly env: Readonly<Record<string, string>>;
-  readonly headers: Readonly<Record<string, string>>;
+// Valor de una variable o cabecera de un comun guardado en la boveda de main: en `mcp-common.json` queda
+// `{"$secret": "<id>"}` y el valor solo existe en main, que lo resuelve al lanzar.
+export const MCP_SECRET_REF_KEY = '$secret';
+
+export interface McpSecretRef {
+  readonly [MCP_SECRET_REF_KEY]: string;
+}
+
+export function mcpSecretRef(id: string): McpSecretRef {
+  return { [MCP_SECRET_REF_KEY]: id };
+}
+
+export function isMcpSecretRef(value: unknown): value is McpSecretRef {
+  if (!isRecord(value)) return false;
+  const id = value[MCP_SECRET_REF_KEY];
+  return typeof id === 'string' && id.length > 0;
 }
 
 // --- Estado sin mensaje (mcp_status, medido en 2.1.284) -----------------------------------------
@@ -218,6 +233,14 @@ export interface McpTarget {
 
 export function mcpScopeKey(family: McpProviderFamily, accountId: string | null = null): string {
   return accountId === null ? family : `${family}|${accountId}`;
+}
+
+// Familias cuyas cuentas se pueden elegir una a una en «Dónde se carga» (las que tienen varias cuentas en Mage).
+const FAMILIES_WITH_ACCOUNTS: ReadonlySet<McpProviderFamily> = new Set(['claude', 'codex']);
+
+// El destino de un lanzamiento: la cuenta solo cuenta en las familias que la distinguen.
+export function mcpTargetFor(family: McpProviderFamily, accountDir: string): McpTarget {
+  return { family, accountId: FAMILIES_WITH_ACCOUNTS.has(family) ? accountDir : null };
 }
 
 export function isInMcpScope(scope: McpScope, target: McpTarget): boolean {
@@ -344,7 +367,8 @@ export type McpAgyChangeAction = 'add' | 'update' | 'remove' | 'skip';
 export interface McpAgyChange {
   readonly name: string;
   readonly action: McpAgyChangeAction;
-  readonly reason: LocalizedText | null; // solo en `skip`
+  // En `skip`, por que; en `add`/`update`, solo si se copia sin los valores de la boveda.
+  readonly reason: LocalizedText | null;
 }
 
 export interface McpAgySyncPreview {
@@ -390,9 +414,8 @@ export function keysOf(value: unknown): readonly string[] {
   return isRecord(value) ? Object.keys(value) : [];
 }
 
-// Borrador desde la declaracion cruda. Sin `revealed`, cada valor de env/headers queda enmascarado
-// (`null`); con `revealed`, se rellenan con los valores que devolvio «mostrar».
-export function toServerDraft(name: string, raw: unknown, revealed: McpRevealedSecrets | null = null): McpServerDraft {
+// Borrador desde la declaracion cruda. Cada valor de env/headers queda enmascarado (`null`).
+export function toServerDraft(name: string, raw: unknown): McpServerDraft {
   const record = isRecord(raw) ? raw : {};
   return {
     name,
@@ -400,8 +423,8 @@ export function toServerDraft(name: string, raw: unknown, revealed: McpRevealedS
     command: typeof record.command === 'string' ? record.command : '',
     argsText: Array.isArray(record.args) ? record.args.map((arg) => String(arg)).join('\n') : '',
     url: typeof record.url === 'string' ? record.url : '',
-    env: keysOf(record.env).map((key) => ({ key, value: revealed?.env[key] ?? null })),
-    headers: keysOf(record.headers).map((key) => ({ key, value: revealed?.headers[key] ?? null })),
+    env: keysOf(record.env).map((key) => ({ key, value: null })),
+    headers: keysOf(record.headers).map((key) => ({ key, value: null })),
   };
 }
 
@@ -434,18 +457,21 @@ export function toServerObject(draft: McpServerDraft, previous: unknown): Record
   };
 }
 
-function resolveValues(entries: readonly McpKeyValueDraft[], previous: unknown, what: LocalizedText): Record<string, string> {
+// Un valor enmascarado conserva lo guardado: el valor en claro o la referencia a la boveda, tal cual. Un
+// valor VACIO sobre una clave que ya tenia uno («Cambiar» y Guardar sin escribir) tambien: solo un valor
+// nuevo no vacio lo sustituye, y vaciarlo a proposito es quitar la variable.
+function resolveValues(entries: readonly McpKeyValueDraft[], previous: unknown, what: LocalizedText): Record<string, string | McpSecretRef> {
   const stored = isRecord(previous) ? previous : {};
-  const result: Record<string, string> = {};
+  const result: Record<string, string | McpSecretRef> = {};
   for (const entry of entries) {
     const key = entry.key.trim();
-    if (entry.value !== null) {
+    const kept = stored[key];
+    if (entry.value !== null && (entry.value.length > 0 || kept === undefined)) {
       result[key] = entry.value;
       continue;
     }
-    const kept = stored[key];
     // Se nombra la CLAVE, nunca el valor.
-    if (typeof kept !== 'string') throw new UserFacingError(localizedWithParts('mcp.validation.secretMissing', { key }, { what }));
+    if (typeof kept !== 'string' && !isMcpSecretRef(kept)) throw new UserFacingError(localizedWithParts('mcp.validation.secretMissing', { key }, { what }));
     result[key] = kept;
   }
   return result;

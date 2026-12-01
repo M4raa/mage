@@ -170,6 +170,13 @@ linux:
 appImage:
   executableArgs: []
 
+# Runtime de AppImage de 2025-11 (toolset 1.0.3; el 0.0.0 por defecto es el antiguo). Sin FUSE 2 el AppImage se
+# extrae y se ejecuta (APPIMAGE_EXTRACT_AND_RUN=1): el runtime antiguo escribía en STDOUT las ~140 rutas que
+# extrae, mezcladas con la salida de Mage, y rompía `--cli mcp`, cuyo stdout solo puede llevar mensajes MCP.
+# El nuevo no escribe nada en stdout. Medido en Arch sin FUSE: `--cli help` 12 líneas (antes 155) y `--cli mcp` 0.
+toolsets:
+  appimage: "1.0.3"
+
 # /usr/bin/mage = lanzador de la terminal, no la app gráfica (F7.4). El rpm se genera sin garantía, con el mismo script.
 # U25: el paquete se llama mage-desktop porque Debian y Ubuntu ya tienen un paquete `mage` (la herramienta de Go) con su /usr/bin/mage. Los scripts nunca pisan ni borran un /usr/bin/mage que no sea nuestro.
 deb:

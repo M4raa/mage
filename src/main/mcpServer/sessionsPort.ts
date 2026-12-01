@@ -1,5 +1,5 @@
 import type { OnDone } from './delegatedCloser';
-import type { AskCreatorInput, AskCreatorOutput, CancelInput, CancelOutput, CloseOutput, CreatedBy, CreateInput, CreateOutput, ListInput, PublicMessage, SendInput, SendOutput, SessionState, StatusOutput, UsageAccountEntry } from './types';
+import type { AskCreatorInput, AskCreatorOutput, CancelInput, CancelOutput, CloseOutput, CreatedBy, CreateInput, CreateOutput, ListInput, PublicMessage, SendInput, SendOutput, SessionState, SetResumeOnResetInput, SetResumeOnResetOutput, StatusOutput, UsageAccountEntry } from './types';
 
 export type CreationRequest = Pick<CreateInput, 'provider' | 'accountId' | 'cwd'>;
 export interface CreationTarget {
@@ -31,6 +31,8 @@ export interface CreateSessionCommand {
   readonly resumeOnReset?: boolean;
   // Qué hacer al acabar: `close` (por defecto) la cierra unos minutos después de entregar su resultado.
   readonly onDone?: OnDone;
+  // Una conversación NORMAL: sin vínculo de subsesión (ni «Encargada por», ni resultado para la creadora, ni cierre al acabar).
+  readonly detached?: boolean;
   readonly requestId: string;
   readonly createdBy?: CreatedBy;
   readonly creatorChain: readonly string[];
@@ -55,4 +57,6 @@ export interface MageSessionsPort {
   // Cierra ya la sesión (para su proceso; la conversación queda en el historial y un `send` posterior la reabre).
   // `closed: false` = ya estaba cerrada o no tenía proceso que parar: no es un error.
   closeSession(input: { readonly conversationId: string }): Promise<CloseOutput>;
+  // «Continuar al restablecerse» de la sesión que LLAMA (no recibe id: nunca actúa sobre otra). Solo Claude por suscripción.
+  setResumeOnReset(input: SetResumeOnResetInput): Promise<SetResumeOnResetOutput>;
 }

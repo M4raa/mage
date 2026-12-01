@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import type { Anchor, PanelId, ZoneKey } from '@shared/panelLayout';
+import { isStackedZone, type Anchor, type PanelId, type ZoneKey } from '@shared/panelLayout';
 import type { PanelDefinition } from '../../panels/panelRegistry';
 import { focusFirst, useDialogA11y } from '../../a11y/useDialogA11y';
 import { usePanelLayoutStore } from '../../panelLayoutStore';
@@ -8,6 +8,7 @@ import { PANEL_CONTENT_VARIANTS } from '../../motionPresets';
 import { DOCK_ZONE_SIZE_VAR } from './ZoneResizeHandle';
 import { Icon } from '../Icon';
 import { PANEL_ICON_PX } from './Stripe';
+import { StackedPanels } from './StackedPanels';
 
 export interface ZonePaneProps {
   readonly zoneRef: React.RefObject<HTMLDivElement | null>;
@@ -48,6 +49,7 @@ export function ZonePane({ zoneRef, anchor, zone, panels, activePanelId, sizePx,
 
   const activeDef = panels.find((p) => p.id === activePanelId);
   const dimension = anchor === 'bottom' ? 'height' : 'width';
+  const stacked = isStackedZone(anchor, zone);
 
   return (
     <div
@@ -67,7 +69,7 @@ export function ZonePane({ zoneRef, anchor, zone, panels, activePanelId, sizePx,
     >
       {/* Solo con mas de un panel compartiendo zona: para uno solo, el propio contenido (p.ej. la
           cabecera de ChatSidebar con la cuenta) ya dice de que va — una cabecera aqui seria redundante. */}
-      {panels.length > 1 && activeDef !== undefined && (
+      {!stacked && panels.length > 1 && activeDef !== undefined && (
         <div className="flex shrink-0 items-center gap-[6px] border-b border-mg-border px-[10px] py-[7px] text-[10.5px] font-bold tracking-[.03em] text-mg-ter">
           <Icon name={activeDef.icon} size={PANEL_ICON_PX} />
           {activeDef.title.toUpperCase()}
@@ -79,18 +81,22 @@ export function ZonePane({ zoneRef, anchor, zone, panels, activePanelId, sizePx,
           un fundido al abrir la zona y al cambiar de panel activo dentro de ella (F6, varios paneles
           por zona) — key=activePanelId hace que AnimatePresence lo trate como "entra uno, sale otro". */}
       <div className="relative min-h-0 flex-1 overflow-hidden">
-        <AnimatePresence mode="popLayout">
-          <motion.div
-            key={activePanelId}
-            variants={PANEL_CONTENT_VARIANTS}
-            initial="initial"
-            animate="animate"
-            exit="exit"
-            className="absolute inset-0 overflow-y-auto"
-          >
-            {activeDef?.render()}
-          </motion.div>
-        </AnimatePresence>
+        {stacked ? (
+          <StackedPanels panels={panels} />
+        ) : (
+          <AnimatePresence mode="popLayout">
+            <motion.div
+              key={activePanelId}
+              variants={PANEL_CONTENT_VARIANTS}
+              initial="initial"
+              animate="animate"
+              exit="exit"
+              className="absolute inset-0 overflow-y-auto"
+            >
+              {activeDef?.render()}
+            </motion.div>
+          </AnimatePresence>
+        )}
       </div>
     </div>
   );

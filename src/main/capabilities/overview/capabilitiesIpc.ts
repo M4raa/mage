@@ -1,7 +1,16 @@
 // Frontera IPC de Capacidades. Valida con Zod y delega. Solo se tocan cuentas de Claude que
 // Mage conoce: el renderer no puede pedir que se lea ni se ejecute nada en una ruta cualquiera.
 import { z } from 'zod';
-import { SKILL_ORIGINS, type CapabilitiesOverview, type PluginActionParams, type PluginCatalogView, type SkillFileParams, type SkillFileView } from '@shared/capabilities';
+import {
+  SKILL_ORIGINS,
+  type CapabilitiesOverview,
+  type PluginActionParams,
+  type PluginCatalogView,
+  type SkillFileParams,
+  type SkillFileView,
+  type SkillUninstallParams,
+  type SkillUninstallResult,
+} from '@shared/capabilities';
 import { IpcChannel } from '@shared/ipc';
 import { describeIssues, NATIVE_NAME, previewValue } from '../capabilityPackage';
 import { pluginActionCommand, type NativeCommand } from '../nativeCommands';
@@ -14,6 +23,7 @@ export interface CapabilitiesIpcDeps {
   readonly pluginCatalog: (accountDir: string) => PluginCatalogView;
   readonly runPluginCommand: (accountDir: string, command: NativeCommand) => Promise<void>;
   readonly skillFile: (params: SkillFileParams) => SkillFileView;
+  readonly uninstallSkill: (params: SkillUninstallParams) => Promise<SkillUninstallResult>;
 }
 
 // El config dir pedido, solo si es el de una cuenta de Claude conocida.
@@ -38,11 +48,35 @@ export function parsePluginActionParams(raw: unknown, known: readonly string[]):
   return result.data;
 }
 
-const SKILL_FILE_PARAMS = z.object({ accountDir: z.string().min(1), name: z.string().min(1).max(SKILL_NAME_MAX_CHARS), origin: z.enum(SKILL_ORIGINS) });
+// Un solo segmento de ruta: sin separadores ni `:` y distinto de `.` y `..`.
+const SKILL_FOLDER = z
+  .string()
+  .min(1)
+  .max(SKILL_NAME_MAX_CHARS)
+  .regex(/^[^/\\:]+$/)
+  .refine((folder) => folder !== '.' && folder !== '..');
+
+const SKILL_FILE_PARAMS = z.object({
+  accountDir: z.string().min(1),
+  name: z.string().min(1).max(SKILL_NAME_MAX_CHARS),
+  origin: z.enum(SKILL_ORIGINS),
+  folder: SKILL_FOLDER.optional(),
+});
 
 // La skill pedida, solo de una cuenta de Claude conocida y con un nombre sin rutas.
 export function parseSkillFileParams(raw: unknown, known: readonly string[]): SkillFileParams {
   const result = SKILL_FILE_PARAMS.safeParse(raw);
+  if (!result.success) throw new Error(`Skill invalida (${describeIssues(result.error)}): ${previewValue(raw)}`);
+  parseClaudeAccountDir(result.data.accountDir, known);
+  splitSkillName(result.data.name);
+  return result.data;
+}
+
+const SKILL_UNINSTALL_PARAMS = SKILL_FILE_PARAMS.extend({ discardChanges: z.boolean().optional() });
+
+// Lo mismo que `parseSkillFileParams`, más el permiso explícito de perder los cambios del usuario.
+export function parseSkillUninstallParams(raw: unknown, known: readonly string[]): SkillUninstallParams {
+  const result = SKILL_UNINSTALL_PARAMS.safeParse(raw);
   if (!result.success) throw new Error(`Skill invalida (${describeIssues(result.error)}): ${previewValue(raw)}`);
   parseClaudeAccountDir(result.data.accountDir, known);
   splitSkillName(result.data.name);
@@ -74,4 +108,6 @@ export function registerCapabilitiesIpc(deps: CapabilitiesIpcDeps): void {
   deps.handle(IpcChannel.CapabilitiesPluginCatalog, (_event, arg) => deps.pluginCatalog(parseClaudeAccountDir(arg, deps.claudeAccountDirs())));
   deps.handle(IpcChannel.CapabilitiesPluginAction, (_event, arg) => runPluginAction(deps, parsePluginActionParams(arg, deps.claudeAccountDirs())));
   deps.handle(IpcChannel.CapabilitiesSkillFile, (_event, arg) => deps.skillFile(parseSkillFileParams(arg, deps.claudeAccountDirs())));
+  // `async`: un argumento inválido llega al renderer como un rechazo, igual que un fallo al borrar.
+  deps.handle(IpcChannel.CapabilitiesUninstallSkill, async (_event, arg) => deps.uninstallSkill(parseSkillUninstallParams(arg, deps.claudeAccountDirs())));
 }

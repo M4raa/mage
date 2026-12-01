@@ -101,6 +101,28 @@ describe('HostOwnership', () => {
     expect(log).toHaveBeenCalledWith('warn', expect.any(String), expect.objectContaining({ error: 'EBUSY' }));
   });
 
+  it('releaseConversation_watched_stopsRewritingOwner', () => {
+    const { ownership, index, unsubscribe, listener } = setup('c1');
+    ownership.watch('s1', RECORD);
+
+    ownership.releaseConversation('c1');
+    ownership.updateOptions('s1', { model: 'claude-sonnet-4-5' });
+    listener().sink(eventOf('c2'));
+
+    expect(index.recordHostSession).toHaveBeenCalledTimes(1);
+    expect(unsubscribe).toHaveBeenCalled();
+    expect(ownership.watchCount('s1')).toBe(0);
+  });
+
+  it('releaseConversation_otherConversation_keepsWatching', () => {
+    const { ownership } = setup('c1');
+    ownership.watch('s1', RECORD);
+
+    ownership.releaseConversation('c9');
+
+    expect(ownership.watchCount('s1')).toBe(1);
+  });
+
   it('watch_sameSessionTwice_throws', () => {
     const { ownership } = setup('c1');
     ownership.watch('s1', RECORD);

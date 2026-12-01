@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { MentionCandidate } from '@shared/mentions';
-import { fileMentionOf, insertAtCursor, isAttachableImage, relativeToCwd } from './fileAttach';
+import { fileMentionOf, insertAtCursor, isAttachableImage, partitionAttachable, relativeToCwd } from './fileAttach';
 
 const candidate = (relPath: string): MentionCandidate => ({ relPath, absPath: `/p/${relPath}`, kind: 'text', bytes: 1 });
 
@@ -8,6 +8,22 @@ describe('isAttachableImage', () => {
   it('isAttachableImage_png_true', () => expect(isAttachableImage({ type: 'image/png' })).toBe(true));
   it('isAttachableImage_svg_false', () => expect(isAttachableImage({ type: 'image/svg+xml' })).toBe(false));
   it('isAttachableImage_pdf_false', () => expect(isAttachableImage({ type: 'application/pdf' })).toBe(false));
+});
+
+describe('partitionAttachable', () => {
+  it('partitionAttachable_pngYPdf_separaEnOrden', () => {
+    const files = [{ type: 'image/png', n: 1 }, { type: 'application/pdf', n: 2 }, { type: 'image/jpeg', n: 3 }];
+    const { images, others } = partitionAttachable(files);
+    expect(images.map((f) => f.n)).toEqual([1, 3]);
+    expect(others.map((f) => f.n)).toEqual([2]);
+  });
+  it('partitionAttachable_vacio_ambosVacios', () => {
+    expect(partitionAttachable([])).toEqual({ images: [], others: [] });
+  });
+  it('partitionAttachable_tipoVacio_vaAlResto', () => {
+    const file = { type: '' };
+    expect(partitionAttachable([file])).toEqual({ images: [], others: [file] });
+  });
 });
 
 describe('relativeToCwd', () => {

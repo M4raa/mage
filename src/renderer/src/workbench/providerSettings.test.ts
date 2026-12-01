@@ -24,7 +24,7 @@ describe('effortLevelsForProvider', () => {
   });
 
   it('effortLevelsForProvider_agy_devuelveLosCuatroQueAceptaSuCli', () => {
-    expect(effortLevelsForProvider('agy')).toEqual(['low', 'medium', 'high', 'max']);
+    expect(effortLevelsForProvider('agy')).toEqual(['low', 'medium', 'high', 'xhigh']);
   });
 
   it('effortLevelsForProvider_proveedorPorGateway_noOfreceNinguno', () => {

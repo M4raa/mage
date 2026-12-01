@@ -189,4 +189,51 @@ describe('removeListMarker', () => {
   it('removeListMarker_noEsLista_null', () => {
     expect(removeListMarker(at('hola|'))).toBeNull();
   });
+
+  it('removeListMarker_dosEspaciosTrasElNumero_devuelveNull', () => {
+    expect(removeListMarker({ value: '1.  texto', selectionStart: 4, selectionEnd: 4 })).toBeNull();
+  });
+
+  it('removeListMarker_tabTrasLaVineta_devuelveNull', () => {
+    expect(removeListMarker({ value: '-\ttexto', selectionStart: 2, selectionEnd: 2 })).toBeNull();
+  });
+
+  it('removeListMarker_unEspacio_sigueBorrandoElMarcador', () => {
+    const result = removeListMarker(at('2. |'));
+
+    expect(result?.value).toBe('');
+    expect(result?.selectionStart).toBe(0);
+  });
+});
+
+describe('continueListOnNewline: renumerado', () => {
+  it('continueListOnNewline_enMitadDeLista_renumeraLosSiguientes', () => {
+    const result = continueListOnNewline(at('1. a|\n2. b\n3. c'));
+
+    expect(result?.value).toBe('1. a\n2. \n3. b\n4. c');
+    expect(result?.selectionStart).toBe('1. a\n2. '.length);
+    expect(result?.selectionEnd).toBe('1. a\n2. '.length);
+  });
+
+  it('continueListOnNewline_conSublista_laSaltaYRenumeraElNivel', () => {
+    const result = continueListOnNewline(at('1. a|\n  1. x\n2. b'));
+
+    expect(result?.value).toBe('1. a\n2. \n  1. x\n3. b');
+  });
+
+  it('continueListOnNewline_seCortaEnLineaNoLista', () => {
+    const result = continueListOnNewline(at('1. a|\n2. b\n\ntexto\n3. c'));
+
+    expect(result?.value).toBe('1. a\n2. \n3. b\n\ntexto\n3. c');
+  });
+
+  it('continueListOnNewline_conservaDelimitadorYEspaciado', () => {
+    const result = continueListOnNewline(at('1) a|\n2)  b'));
+
+    expect(result?.value).toBe('1) a\n2) \n3)  b');
+  });
+
+  it('continueListOnNewline_alFinalDeLista_igualQueHoy', () => {
+    expect(continueListOnNewline(at('1. a\n2. b|'))?.value).toBe('1. a\n2. b\n3. ');
+  });
 });

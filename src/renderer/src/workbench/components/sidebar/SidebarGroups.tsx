@@ -2,7 +2,7 @@ import { useLocalPopover } from '../../localPopovers';
 import { useState } from 'react';
 import { Icon } from '../Icon';
 import { RotatingChevron } from '../AnimatedIcon';
-import { projectSummary, type ProjectGroup, type RowIndicator, type SidebarRow } from '../../sidebarModel';
+import { projectSummary, type ProjectGroup, type RowGlyph, type SidebarRow } from '../../sidebarModel';
 import { useT } from '../../../i18n/uiLanguage';
 
 // Nº de conversaciones visibles por grupo antes de «mostrar más» (#1 de AJUSTES) y tamaño del incremento de
@@ -55,15 +55,94 @@ export function RowList<T>({ rows, renderRow, unlimited, collapsed = COLLAPSED_L
   );
 }
 
-// Grupo plano (Fijadas, Sin proyecto).
-export function FlatGroup({ kind, title, rows, renderRow, unlimited }: RowListProps & {
-  readonly kind: 'pinned' | 'unassigned';
-  readonly title: string;
-}): React.JSX.Element {
+// Grupo plano de las Fijadas (sin tope).
+export function FlatGroup({ title, rows, renderRow, unlimited }: RowListProps & { readonly title: string }): React.JSX.Element {
   return (
-    <section data-sidebar-group={kind} className="flex flex-col gap-px">
+    <section data-sidebar-group="pinned" className="flex flex-col gap-px">
       <SectionLabel text={title} hint={`${rows.length}`} />
       <RowList rows={rows} renderRow={renderRow} unlimited={unlimited} />
+    </section>
+  );
+}
+
+// Tarjeta del lateral: borde redondeado sobre el fondo del panel; su cabecera es la primera fila y el cuerpo, con las
+// conversaciones sangradas, va separado por una línea. El de «Sin proyecto» es discontinuo.
+const CARD_CLASS = 'flex flex-col rounded-[10px] border border-mg-border-subtle bg-mg-panel';
+const CARD_BODY_CLASS = 'flex flex-col gap-px border-t border-mg-border-subtle p-[4px_4px_6px_14px]';
+const CARD_ICON_BUTTON_CLASS = 'grid h-[20px] w-[20px] flex-none place-items-center rounded-[4px] text-mg-icon hover:bg-mg-sel hover:text-mg-sel-ink';
+
+// «＋» de una tarjeta: siempre visible, junto al contador.
+function NewInButton({ label, onClick }: { readonly label: string; readonly onClick: () => void }): React.JSX.Element {
+  return (
+    <button type="button" data-project-new="true" onClick={onClick} aria-label={label} className={CARD_ICON_BUTTON_CLASS}>
+      <Icon name="plus" size={13} />
+    </button>
+  );
+}
+
+// «Sin proyecto»: tarjeta discontinua tras los proyectos, no plegable. Su «＋» abre una conversación en una carpeta
+// temporal.
+export function LooseCard({ title, newLabel, rows, renderRow, unlimited, onCreate }: RowListProps & {
+  readonly title: string;
+  readonly newLabel: string;
+  readonly onCreate: () => void;
+}): React.JSX.Element {
+  return (
+    <section data-sidebar-group="unassigned" className={`${CARD_CLASS} border-dashed`}>
+      <div className="flex h-[30px] items-center gap-[2px] pr-[4px]">
+        <span className="min-w-0 flex-1 truncate p-[0_8px] font-semibold text-mg-ter">{title}</span>
+        <span data-project-count={rows.length} className="flex-none pr-[4px] text-[10.5px] font-normal text-mg-muted">{rows.length}</span>
+        <NewInButton label={newLabel} onClick={onCreate} />
+      </div>
+      <div className={CARD_BODY_CLASS}>
+        <RowList rows={rows} renderRow={renderRow} unlimited={unlimited} />
+      </div>
+    </section>
+  );
+}
+
+// Bandeja «Te necesitan»: arriba del todo, las conversaciones que piden permiso o esperan tu turno, vengan del
+// proyecto que vengan (aunque su tarjeta esté plegada). Con el atajo de «siguiente» a la derecha, el que resuelve
+// el catálogo (puede estar reasignado), o sin él si se quitó.
+export function NeedsTray({ rows, renderRow, shortcut }: Pick<RowListProps, 'rows' | 'renderRow'> & {
+  readonly shortcut: string | null;
+}): React.JSX.Element {
+  const t = useT();
+  return (
+    <section data-sidebar-group="needs" className="flex flex-col gap-px">
+      <div className="flex items-center gap-[6px] p-[10px_6px_4px] text-[10.5px] font-semibold uppercase tracking-[.06em] text-mg-ter">
+        {t('sidebar.tray.title')}
+        <span data-tray-count={rows.length} className="font-normal normal-case tracking-normal text-mg-muted">{rows.length}</span>
+        {shortcut !== null && <kbd data-tip={t('menu.action.conversationNextNeeding')} className="ml-auto font-mono text-[10px] font-normal normal-case tracking-normal text-mg-muted">{shortcut}</kbd>}
+      </div>
+      <div className="flex flex-col gap-px rounded-[8px] border border-mg-warn-border/30 bg-mg-warn-bg/40 p-[4px]">
+        {rows.map((row) => renderRow(row))}
+      </div>
+    </section>
+  );
+}
+
+// Archivadas: sección al final de la lista, plegada por defecto (el plegado no se guarda). Con una búsqueda activa
+// se abre sola: lo que encuentra no puede quedar escondido.
+export function ArchivedSection({ rows, renderRow, forceOpen }: Pick<RowListProps, 'rows' | 'renderRow'> & {
+  readonly forceOpen: boolean;
+}): React.JSX.Element {
+  const t = useT();
+  const [override, setOverride] = useState(false);
+  const open = forceOpen || override;
+  return (
+    <section data-sidebar-group="archived" className="flex flex-col gap-px">
+      <button
+        data-archived-toggle={open ? 'open' : 'closed'}
+        aria-expanded={open}
+        onClick={() => setOverride(!open)}
+        className="flex h-[26px] items-center gap-[6px] rounded-[6px] p-[0_6px] text-left text-[10.5px] font-semibold uppercase tracking-[.06em] text-mg-ter hover:bg-mg-hover"
+      >
+        <span aria-hidden="true" className="text-mg-icon"><RotatingChevron open={open} size={12} /></span>
+        {t('sidebar.archived.title')}
+        <span className="ml-auto font-normal normal-case tracking-normal text-mg-muted">{rows.length}</span>
+      </button>
+      {open && <RowList rows={rows} renderRow={renderRow} unlimited={forceOpen} />}
     </section>
   );
 }
@@ -71,11 +150,16 @@ export function FlatGroup({ kind, title, rows, renderRow, unlimited }: RowListPr
 export interface ProjectGroupViewProps {
   readonly group: ProjectGroup;
   readonly renderRow: (row: SidebarRow) => React.ReactNode;
-  readonly indicatorOf: (row: SidebarRow) => RowIndicator | null;
-  readonly descendantIndicatorsOf: (row: SidebarRow) => readonly (RowIndicator | null)[];
+  readonly glyphOf: (row: SidebarRow) => RowGlyph;
+  readonly descendantGlyphsOf: (row: SidebarRow) => readonly RowGlyph[];
   readonly unlimited: boolean;
-  // Con un filtro activo se enseñan todos desplegados.
+  // Con un filtro activo se enseñan todos desplegados, sin tocar lo que plegó el usuario.
   readonly forceOpen: boolean;
+  // Plegada por el usuario (se guarda en los ajustes) y cómo se pliega o despliega.
+  readonly collapsed: boolean;
+  readonly onToggleCollapsed: () => void;
+  // Conversaciones del proyecto: fijo, no cambia con el filtro (ver `projectCounts`).
+  readonly count: number;
   readonly emptyHint: string;
   readonly onCreate: () => void;
   // Solo en los proyectos del usuario.
@@ -127,71 +211,113 @@ export function ProjectEndDropZone({ onMove }: { readonly onMove: ProjectGroupVi
   );
 }
 
-// Proyecto: cabecera con chevron, carpeta, nombre, resumen (ámbar con el nº que piden algo, anillo si trabaja)
-// y nº de conversaciones; «＋» y «⋯» solo con el ratón encima o el foco dentro. Desplegado por defecto; el
-// plegado que elige el usuario vive aquí y no se persiste.
+// Destino de un arrastre de carpeta sobre una tarjeta: `active` pinta una línea de 2 px arriba (no mueve el contenido).
+function useProjectDropTarget(key: string, onMove: ProjectGroupViewProps['onMove']): {
+  readonly active: boolean;
+  readonly handlers: Pick<React.HTMLAttributes<HTMLElement>, 'onDragOver' | 'onDragLeave' | 'onDrop'>;
+} {
+  const [active, setActive] = useState(false);
+  return {
+    active,
+    handlers: {
+      onDragOver: (e) => {
+        if (!isProjectDrag(e)) return;
+        e.preventDefault();
+        setActive(true);
+      },
+      onDragLeave: (e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setActive(false);
+      },
+      onDrop: (e) => {
+        setActive(false);
+        if (!isProjectDrag(e)) return;
+        e.preventDefault();
+        onMove(e.dataTransfer.getData(PROJECT_DRAG_TYPE), key);
+      },
+    },
+  };
+}
+
+const DROP_LINE_CLASS = ' before:pointer-events-none before:absolute before:inset-x-0 before:top-[-1px] before:h-[2px] before:bg-mg-primary';
+
+// Proyecto como tarjeta: la cabecera (chevron, carpeta, nombre, contador fijo, «＋» siempre visible y «⋯» al pasar el
+// ratón) es su primera fila y las conversaciones van dentro, sangradas. Desplegada por defecto; lo que pliega el usuario
+// se guarda en los ajustes. Con la tarjeta plegada, la cabecera resume lo urgente de lo que esconde.
 export function ProjectGroupView(props: ProjectGroupViewProps): React.JSX.Element {
-  const { group, renderRow, indicatorOf, descendantIndicatorsOf, unlimited, forceOpen, emptyHint } = props;
-  const [override, setOverride] = useState<boolean | null>(null);
-  const open = forceOpen || (override ?? true);
-  const indicators = group.rows.flatMap((row) => [indicatorOf(row), ...descendantIndicatorsOf(row)]);
-  const summary = projectSummary(indicators);
-  const t = useT();
-  // Destino de un arrastre: línea de 2 px arriba (no mueve el contenido). Con el filtro activo no se arrastra.
-  const [dropTarget, setDropTarget] = useState(false);
-  const dropLine = dropTarget ? ' before:pointer-events-none before:absolute before:inset-x-0 before:top-[-1px] before:h-[2px] before:bg-mg-primary' : '';
+  const { group, renderRow, glyphOf, descendantGlyphsOf, unlimited, forceOpen, emptyHint } = props;
+  const open = forceOpen || !props.collapsed;
+  const summary = open ? null : projectSummary(group.rows.flatMap((row) => [glyphOf(row), ...descendantGlyphsOf(row)]));
+  const drop = useProjectDropTarget(group.key, props.onMove);
   return (
     <section
       data-sidebar-group="project"
       {...(group.projectId === null ? {} : { 'data-chat-project': group.projectId })}
-      className={`relative flex flex-col gap-px${dropLine}`}
-      onDragOver={(e) => {
-        if (!isProjectDrag(e)) return;
-        e.preventDefault();
-        setDropTarget(true);
-      }}
-      onDragLeave={(e) => {
-        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropTarget(false);
-      }}
-      onDrop={(e) => {
-        setDropTarget(false);
-        if (!isProjectDrag(e)) return;
-        e.preventDefault();
-        props.onMove(e.dataTransfer.getData(PROJECT_DRAG_TYPE), group.key);
-      }}
+      className={`${CARD_CLASS} relative${drop.active ? DROP_LINE_CLASS : ''}`}
+      {...drop.handlers}
     >
-      <div
-        draggable={!forceOpen}
-        onDragStart={(e) => {
-          e.dataTransfer.setData(PROJECT_DRAG_TYPE, group.key);
-          e.dataTransfer.effectAllowed = 'move';
-        }}
-        className="group/proj flex h-[28px] items-center gap-[2px] rounded-[6px] pr-[4px] hover:bg-mg-hover focus-within:bg-mg-hover"
-      >
-        <button
-          data-project-key={group.key}
-          aria-expanded={open}
-          data-tip={t('sidebar.project.reorderHint')}
-          onKeyDown={(e) => moveByKey(e, group.key, props.neighbors, props.onMove)}
-          onClick={() => setOverride(!open)}
-          className="flex h-full min-w-0 flex-1 items-center gap-[6px] p-[0_6px] text-left font-semibold text-mg-body"
-        >
-          <span aria-hidden="true" className="text-mg-icon"><RotatingChevron open={open} size={12} /></span>
-          <Icon name="folder" size={12} />
-          <span className="truncate" title={group.name}>{group.name}</span>
-        </button>
-        <span className="flex flex-none items-center gap-[6px] text-[10.5px] font-normal text-mg-muted">
-          {summary.attention > 0 && (
-            <span data-project-attention={summary.attention} className="rounded-full border border-mg-warn-border bg-mg-warn-bg px-[6px] text-[10px] font-bold text-mg-warn-text">{summary.attention}</span>
-          )}
-          {summary.working && <span data-project-working="true" aria-hidden="true" className="mg-pulse h-[9px] w-[9px] rounded-full border-[1.5px] border-mg-sec" />}
-          <span data-project-count={indicators.length}>{indicators.length}</span>
-        </span>
-        <ProjectActions group={group} onCreate={props.onCreate} onEdit={props.onEdit} onRemove={props.onRemove} />
-      </div>
-      {open && group.rows.length === 0 && <div data-volatile-text="true" className="p-[4px_9px_4px_22px] text-[11px] text-mg-muted">{emptyHint}</div>}
-      {open && <RowList rows={group.rows} renderRow={renderRow} unlimited={unlimited} />}
+      <ProjectCardHeader {...props} open={open} summary={summary} draggable={!forceOpen} />
+      {open && (
+        <div className={CARD_BODY_CLASS}>
+          {group.rows.length === 0 && <div data-volatile-text="true" className="p-[4px_9px] text-[11px] text-mg-muted">{emptyHint}</div>}
+          <RowList rows={group.rows} renderRow={renderRow} unlimited={unlimited} />
+        </div>
+      )}
     </section>
+  );
+}
+
+type ProjectSummary = ReturnType<typeof projectSummary>;
+
+// Resumen de una tarjeta plegada: ámbar con el nº que piden permiso, azul con el nº que esperan tu turno y un anillo
+// si alguna trabaja.
+function ProjectSummaryBadges({ summary }: { readonly summary: ProjectSummary }): React.JSX.Element {
+  return (
+    <>
+      {summary.attention > 0 && (
+        <span data-project-attention={summary.attention} className="rounded-full border border-mg-warn-border bg-mg-warn-bg px-[6px] text-[10px] font-bold text-mg-warn-text">{summary.attention}</span>
+      )}
+      {summary.turn > 0 && (
+        <span data-project-turn={summary.turn} className="rounded-full bg-mg-wait/15 px-[6px] text-[10px] font-bold text-mg-wait">{summary.turn}</span>
+      )}
+      {summary.working && <span data-project-working="true" aria-hidden="true" className="mg-pulse h-[9px] w-[9px] rounded-full border-[1.5px] border-mg-sec" />}
+    </>
+  );
+}
+
+function ProjectCardHeader(props: ProjectGroupViewProps & {
+  readonly open: boolean;
+  readonly summary: ProjectSummary | null;
+  readonly draggable: boolean;
+}): React.JSX.Element {
+  const { group, open, summary } = props;
+  const t = useT();
+  return (
+    <div
+      draggable={props.draggable}
+      onDragStart={(e) => {
+        e.dataTransfer.setData(PROJECT_DRAG_TYPE, group.key);
+        e.dataTransfer.effectAllowed = 'move';
+      }}
+      className="group/proj flex h-[30px] items-center gap-[2px] rounded-[9px] pr-[4px] hover:bg-mg-hover focus-within:bg-mg-hover"
+    >
+      <button
+        data-project-key={group.key}
+        aria-expanded={open}
+        data-tip={t('sidebar.project.reorderHint')}
+        onKeyDown={(e) => moveByKey(e, group.key, props.neighbors, props.onMove)}
+        onClick={props.onToggleCollapsed}
+        className="flex h-full min-w-0 flex-1 items-center gap-[6px] p-[0_6px] text-left font-semibold text-mg-body"
+      >
+        <span aria-hidden="true" className="text-mg-icon"><RotatingChevron open={open} size={12} /></span>
+        <Icon name="folder" size={12} />
+        <span className="truncate" title={group.name}>{group.name}</span>
+      </button>
+      <span className="flex flex-none items-center gap-[6px] text-[10.5px] font-normal text-mg-muted">
+        {summary !== null && <ProjectSummaryBadges summary={summary} />}
+        <span data-project-count={props.count}>{props.count}</span>
+      </span>
+      <ProjectActions group={group} onCreate={props.onCreate} onEdit={props.onEdit} onRemove={props.onRemove} />
+    </div>
   );
 }
 
@@ -200,10 +326,10 @@ function ProjectActions({ group, onCreate, onEdit, onRemove }: Pick<ProjectGroup
   const [menuOpen, setMenuOpen] = useState(false);
   useLocalPopover(menuOpen);
   const reveal = 'opacity-0 transition-opacity duration-100 ease-out group-hover/proj:opacity-100 group-focus-within/proj:opacity-100 focus-visible:opacity-100';
-  const btn = `grid h-[20px] w-[20px] flex-none place-items-center rounded-[4px] text-mg-icon hover:bg-mg-sel hover:text-mg-sel-ink ${reveal}`;
+  const btn = `${CARD_ICON_BUTTON_CLASS} ${reveal}`;
   return (
     <span className="relative flex flex-none items-center" onKeyDown={(e) => e.key === 'Escape' && menuOpen && setMenuOpen(false)}>
-      <button onClick={onCreate} aria-label={t('sidebar.projects.newIn', { name: group.name })} className={btn}><Icon name="plus" size={13} /></button>
+      <NewInButton label={t('sidebar.projects.newIn', { name: group.name })} onClick={onCreate} />
       {onEdit !== null && onRemove !== null && (
         <>
           <button onClick={() => setMenuOpen((v) => !v)} aria-haspopup="menu" aria-expanded={menuOpen} aria-label={t('sidebar.projects.moreActions', { name: group.name })} className={btn}>

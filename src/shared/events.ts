@@ -347,9 +347,7 @@ export type MageEvent =
   // boton que abre el login (`openMcpLogin(loginId)`). Mage no abre el navegador por su cuenta.
   | { readonly kind: 'mcp_login_required'; readonly server: string; readonly loginId: string }
   | { readonly kind: 'result'; readonly result: ResultInfo }
-  // `deniedCommand`: la linea EXACTA de un comando que agy denego (grupo E, fase 2), para ofrecer permitirlo
-  // en la conversacion siguiente. Solo cuando el CLI la dice.
-  | { readonly kind: 'error'; readonly localized: LocalizedText; readonly deniedCommand?: string }
+  | { readonly kind: 'error'; readonly localized: LocalizedText }
   // Cola de Mage (F2.2): los emite la coordinación de main, no un proveedor. `queue_changed` lleva la cola
   // ENTERA tras cada cambio; `queued_message_sent`, el primero que acaba de salir como turno propio; y
   // `queued_message_failed`, el que no se pudo enviar (vuelve al usuario).
@@ -364,13 +362,17 @@ export type MageEvent =
   // que todo cliente cierre su tarjeta, también el que no contestó.
   // `answers`: las respuestas de una PREGUNTA (AskUserQuestion), para que otro cliente cierre su tarjeta con ellas.
   | { readonly kind: 'permission_resolved'; readonly requestId: string; readonly behavior: 'allow' | 'deny'; readonly answers?: Readonly<Record<string, string>> }
-  // Un permiso que main contestó solo (F2.4): una regla «Permitir siempre» o la barrera del turno de «Crear PR»
-  // (`blocked`: el comando denegado; null si lo permitió una regla). Ese permiso NO se anunció a los clientes.
+  // Un permiso que main contestó solo (F2.4): lo permitió una regla «Permitir siempre». Ese permiso NO se anunció a los clientes.
   // Una sesion en segundo plano que nadie reclamo caduca (F2.4): main la para justo despues de este evento.
   | { readonly kind: 'background_expired' }
   // Main cierra una subsesion terminada (o a peticion de su creadora) y la para justo despues de este evento: la pestaña
   // que la tenga abierta suelta su estado de motor y queda lista para reabrirla con `--resume` al escribir.
   | { readonly kind: 'closed_by_mage' }
+  // «Continuar al restablecerse» cambió desde main (la propia sesión lo pidió por el MCP): la pestaña pinta el interruptor.
+  | { readonly kind: 'resume_on_reset_changed'; readonly enabled: boolean }
+  // Título que el CLI generó para la conversación tras su primer turno (lo pide main, solo Claude). La transcripción
+  // ya lo tiene como `ai-title`; la pestaña lo toma como su nombre.
+  | { readonly kind: 'session_title'; readonly title: string }
   // Respuesta del motor a una peticion de Mage con `requestId` (rewind/fork, F4.4/F4.5): la emite el adapter al
   // reconocer la respuesta del CLI. `result` es el cuerpo TAL CUAL (su forma depende de la peticion); `error`
   // lleva el motivo cuando `ok` es false (o `process_not_running`/`process_exited` si no hubo proceso).
@@ -379,7 +381,7 @@ export type MageEvent =
   // Solo un hilo `paginated` admite `thread/revert`.
   | { readonly kind: 'thread_history'; readonly mode: 'legacy' | 'paginated' | null }
   // Dato/texto ajeno: no se traduce (F3.3).
-  | { readonly kind: 'permission_auto_answered'; readonly requestId: string; readonly toolName: string; readonly behavior: 'allow' | 'deny'; readonly blocked: string | null }
+  | { readonly kind: 'permission_auto_answered'; readonly requestId: string; readonly toolName: string; readonly behavior: 'allow' }
   // `inferred`: el adapter lo dedujo sin la señal del CLI (salvaguarda); `turnKind`: el tipo de turno que
   // rechazo el directo; `localized`: el detalle de un fallo.
   | {

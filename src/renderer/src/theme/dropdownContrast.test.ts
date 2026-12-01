@@ -33,6 +33,15 @@ describe('Dropdown en los temas de serie', () => {
   });
 });
 
+// «Tu turno» (texto de la pastilla y glifo de la fila) sobre el panel del lateral.
+describe('Estado «Tu turno» en los temas de serie', () => {
+  it.each(['dark', 'light'] as const)('contraste_temaDeSerie_%s_waitSobrePanelA4coma5', (theme) => {
+    const block = themeBlock(theme);
+
+    expect(contrastHex(token(block, '--color-mg-wait'), token(block, '--color-mg-panel'))).toBeGreaterThanOrEqual(WCAG_TEXT);
+  });
+});
+
 describe('Dropdown en temas importados', () => {
   it.each(Object.keys(themes) as (keyof typeof themes)[])('contraste_temaImportado_%s_opcionElegidaA4coma5YBotonNoPeorQueAntes', (id) => {
     const tokens = mapVscodeTheme({ label: id, uiTheme: 'vs-dark', type: null, colors: themes[id], tokenColors: [] }).tokens;

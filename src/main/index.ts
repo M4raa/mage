@@ -11,6 +11,7 @@ import { codexHomeHasMageServer } from './mcpServer/registrationStatus';
 import { MAGE_MCP_OFF_NOTICE, mageMcpLaunch, mageMcpServer, withMageReadOnlyAllow } from './mcpServer/registration';
 import { McpRegistrationService, type McpRegistrationDeps } from './mcpServer/registrationService';
 import { DelegationLog } from './mcpServer/delegationLog';
+import { delegateChainOf } from './mcpServer/delegation';
 import { HostSessionsPort } from './mcpServer/hostSessionsPort';
 import type { CreatorFacts } from './mcpServer/launchCard';
 import { registerLaunchCardIpc } from './mcpServer/launchCardIpc';
@@ -25,15 +26,11 @@ import {
   accessSync,
   constants as fsConstants,
   copyFileSync,
-  closeSync,
   createReadStream,
   existsSync,
-  fstatSync,
   mkdirSync,
-  openSync,
   readdirSync,
   readFileSync,
-  readSync,
   realpathSync,
   renameSync,
   rmSync,
@@ -71,6 +68,7 @@ import {
   JUMP_LIST_OPEN_CHANNEL,
   TASKS_DUE_CHANNEL,
   MODEL_CATALOG_CHANGED_CHANNEL,
+  COMMAND_CATALOG_CHANGED_CHANNEL,
   GH_PR_UPDATE_CHANNEL,
   NOTIFICATION_CLICKED_CHANNEL,
   SETTINGS_CHANGED_CHANNEL,
@@ -87,18 +85,15 @@ import {
 } from '@shared/ipc';
 import type {
   ModelCatalogChange,
+  CommandCatalogChange,
   CreateSessionParams,
   AdoptableSession,
   CreateSessionResult,
-  HandoffPromptParams,
   JumpListOpenPayload,
-  EditCommandName,
   TitleBarOverlayColors,
-  ImprovePromptParams,
   LoadPanelLayoutParams,
   AdoptLoginParams,
   LoginStartParams,
-  OpenEditorParams,
   OpenTranscriptParams,
   CodexThreadParams,
   CodexLegacyStatus,
@@ -118,7 +113,7 @@ import { buildAboutInfo } from './about/aboutService';
 import type { MemoryFile } from '@shared/memory';
 import type { MageEvent, SlashCommandInfo } from '@shared/events';
 import { localized, localizedFromError, localizedWithParts, renderForLog, UserFacingError, type LocalizedText } from '@shared/i18n/localizedText';
-import type { ImageAttachment, KeepAliveStats, McpRegistrationResult, ProviderProbeParams } from '@shared/ipc';
+import type { ImageAttachment, KeepAliveStats, LibraryTarget, McpRegistrationResult, ProviderProbeParams } from '@shared/ipc';
 import { base64ByteLength, ERROR_FORMAT_LOCALE, validateAttachmentSet } from '@shared/attachments';
 import type { EffectiveSettings, InstructionsFile, ProjectFileContent, ReadProjectFileParams, WriteProjectFileParams } from '@shared/ipc';
 import type { ConversationSummary, DeleteConversationParams, MigrateConversationResult, MoveConversationParams, MoveConversationResult } from '@shared/conversations';
@@ -129,20 +124,22 @@ import type { PanelLayoutState } from '@shared/panelLayout';
 import type { MenuItemConstructorOptions } from 'electron';
 import { BACKGROUND_TEST_SWITCHES, isBackgroundTestRun, offScreenPosition } from './windows/backgroundTestWindow';
 import { DebugChannel } from '@shared/debug';
-import type { RendererLogInput } from '@shared/debug';
+import type { LogLevel, RendererLogInput } from '@shared/debug';
 import { supportsResumeOnReset } from '@shared/resumeOnReset';
 import type { AccountAuthKind, AccountCreateParams, AccountInfo, AccountLoginState, AccountProviderId, AgyLoginStart, CliLoginStart, EmbeddedLoginResult } from '@shared/accounts';
 import { BASE_ARGS as CLAUDE_BASE_ARGS, ClaudeAdapter } from './engine/claudeAdapter';
 import { probeModelCatalog, probeModelCatalogs, type ProbeProcess } from './engine/modelProbe';
 import { registerMcpIpc } from './config/mcpIpc';
+import { migrateMcpCommonFile } from './config/mcpCommonSecrets';
 import { execFileRunner } from './capabilities/commandRunner';
-import { nodeCapabilityFs } from './capabilities/capabilityFs';
+import { nodeCapabilityFs, nodeSkillDiskFs, nodeSkillRemoveFs } from './capabilities/capabilityFs';
 import type { CapabilityEngine } from './capabilities/capabilityPackage';
 import { bundledContents, loadBundledCatalog } from './capabilities/catalog/libraryCatalog';
 import { registerLibraryIpc } from './capabilities/library/libraryIpc';
 import { registerCapabilitiesIpc } from './capabilities/overview/capabilitiesIpc';
 import { managedSettingsDir, readCapabilitiesOverview, readPluginCatalog } from './capabilities/overview/capabilitiesOverview';
-import { readSkillFile } from './capabilities/overview/skillFiles';
+import { readSkillFile, uninstallSkill } from './capabilities/overview/skillFiles';
+import { userSkillCommand, userSkillInFolder } from './capabilities/overview/skillsOnDisk';
 import { runNativeCommand } from './capabilities/nativeRunner';
 import { BROWSER_STATE_CHANNEL, type BrowserEntryState } from '@shared/browser';
 import { registerBrowserIpc } from './browser/browserIpc';
@@ -153,9 +150,9 @@ import { IsolatedBrowser } from './browser/isolatedBrowser';
 import { PenSessions } from './browser/penSession';
 import { createParkingHost, ViewPlacement } from './browser/viewPlacement';
 import { BrowserPopouts, type PopoutWindow } from './browser/browserPopout';
-import { libraryStatePath, loadLibraryState } from './capabilities/library/libraryState';
+import { libraryStatePath, loadLibraryState, sameAccountDir } from './capabilities/library/libraryState';
 import { LibraryService, type LibraryAccount } from './capabilities/library/libraryService';
-import { decideTestLibraryClaudeDir, testLibraryAccounts } from './capabilities/library/testLibraryAccount';
+import { decideTestLibraryClaudeDir, decideTestLibraryCodexDir, testLibraryAccounts } from './capabilities/library/testLibraryAccount';
 import { registerTaskIpc } from './tasks/taskIpc';
 import { buildTaskInstructions } from './tasks/taskInstructions';
 import { nodeDeliverableFs, nodeDesktopTaskFs, nodeIsDirectory, nodeIsFile, nodeTaskStoreFs } from './tasks/taskNodeFs';
@@ -171,7 +168,7 @@ import { FAKE_AUTH_URL, spawnFakeMcpCli } from './config/mcpFakeCli';
 import type { ProviderModel } from '@shared/providers';
 import { AgyAdapter } from './engine/agyAdapter';
 import { CodexAdapter } from './engine/codexAdapter';
-import { agyAttachmentPath, agyProfileSettings, writeAgyProfileSettings, type AgyProfileMode } from './engine/agyProfile';
+import { agyProfileSettings, writeAgyProfileSettings, type AgyProfileMode } from './engine/agyProfile';
 import { linkAgyProfile, type AgyProfileLinksDeps } from './engine/agyProfileLinks';
 import { agyLinkedPaths, toAgyPermissionRules } from '@shared/agyRules';
 import { AGY_USAGE_ARGS, readAgyUsage } from './usage/agyUsage';
@@ -183,7 +180,7 @@ import {
   type PermissionModesByProvider,
 } from './engine/permissionModes';
 import { codexSpawnCommand, findCodexBinary, type CodexSpawnCommand } from './os/codexBinaryResolver';
-import { resolveAgyBinary } from './os/agyBinaryResolver';
+import { agySpawnCommand, resolveAgyBinary } from './os/agyBinaryResolver';
 import { ProviderAccountService } from './accounts/providerAccounts';
 import { CodexLoginService, type CodexLoginResult } from './accounts/codexLoginService';
 import { probeCodexAccount } from './accounts/codexAccountProbe';
@@ -213,7 +210,7 @@ import {
 import { createMcpServices, type McpServices } from './config/mcpServices';
 import { claudeSharedLaunch } from './config/mcpProviderTranslate';
 import { mergeServerLists, selectForTarget, type ResolvedMcpServer } from './config/mcpResolved';
-import { mcpFamilyOf } from '@shared/mcp';
+import { mcpFamilyOf, mcpTargetFor } from '@shared/mcp';
 import { AccountService } from './accounts/accountService';
 import { ConversationsService, withCreator, withHostOwner, withLastAccount, withScheduledTaskRun, type ConversationsDeps } from './conversations/conversationsService';
 import { taskRunMarker } from './tasks/taskRunMarker';
@@ -225,6 +222,7 @@ import { forgetDeletedConversation, forgetMigratedSource } from './conversations
 import { updateLegacyCodexThread } from './conversations/codexLegacyUpdate';
 import { ConversationMigrationService } from './conversations/conversationMigration';
 import { createMigrationEndpoints } from './conversations/migrationEndpoints';
+import { assertNotCompressedRollout, createRolloutStream, isCompressedRollout, readHeadText, readRolloutText, readTailText, rolloutSizeBytes } from './conversations/rolloutFile';
 import { codexThreadDelete, codexThreadTurnsList } from './conversations/codexRpc';
 import { codexTranscriptSource, codexTurnsBatches } from './conversations/codexTurnsTranscript';
 import type { TranscriptSource } from './transcripts/transcriptSource';
@@ -255,6 +253,9 @@ import type { UsageInfo } from '@shared/usage';
 import { StatusService } from './status/statusService';
 import { claudeUserAgent, resolveClaudeVersion } from './os/claudeVersion';
 import { LogBus } from './debug/logBus';
+import { AUTH_LOG_FILE, AuthLog } from './debug/authLog';
+import { LoginStatusTracker } from './accounts/loginStatusTracker';
+import { refreshAccountLogin } from './accounts/refreshAccountLogin';
 import { DebugWindowController } from './debug/debugWindow';
 import { TranscriptService, type BranchReadOptions } from './transcripts/transcriptService';
 import { resolveSubagentTranscriptPath, resolveTranscriptPath } from './transcripts/transcriptPath';
@@ -299,6 +300,7 @@ import { registerMentionsIpc } from './mentions/mentionsIpc';
 import { nodeReaddir, readHeadBytes, statBytes, walkFiles } from './mentions/walkFiles';
 import { SessionCoordinator } from './coordination/sessionCoordinator';
 import { ResumeOnReset } from './coordination/resumeOnReset';
+import { SessionTitles } from './coordination/sessionTitles';
 import { DelegatedCloser } from './mcpServer/delegatedCloser';
 import { ProjectFileService, resolveProjectFilePath } from './files/projectFileService';
 import { resolvedPath } from './os/resolvedPath';
@@ -338,7 +340,6 @@ import { FAKE_GH_BIN, runFakeGh } from './gh/ghFakeRunner';
 import { createWorktreeService, nodeWorktreeFs, type WorktreeService } from './git/worktreeService';
 import type { WorktreeCreateParams, WorktreeMergeBaseParams, WorktreeRemoveResult } from '@shared/worktree';
 import { PanelLayoutStore } from './state/panelLayoutStore';
-import { PromptService } from './prompt/promptService';
 import { WidgetWindowController } from './widget/widgetWindow';
 import { registerWidgetIpc } from './widget/widgetIpc';
 import { WidgetPrefsStore } from './widget/widgetPrefsStore';
@@ -460,9 +461,6 @@ let widgetWindow: WidgetWindowController | null = null;
 let widgetSessionTracker: WidgetSessionTracker | null = null;
 let widgetPrefsSingleton: WidgetPrefsStore | null = null;
 
-// Tope de una peticion PUNTUAL al CLI (mejora de prompt / handoff). No es una sesion: si tarda mas
-// que esto, algo va mal y se termina el arbol de procesos.
-const PROMPT_RUN_TIMEOUT_MS = 60_000;
 const killTreeDeps = defaultKillTreeDeps();
 
 // Bus central de logs (dev): unico punto por el que pasan main + motor + renderer, con redaccion
@@ -470,6 +468,43 @@ const killTreeDeps = defaultKillTreeDeps();
 const logBus = new LogBus();
 const mainLog = logBus.loggerFor('main');
 let debugWindow: DebugWindowController | null = null;
+
+// Eventos de sesión de las cuentas, también en disco (`<userData>/logs/auth.log`): el LogBus muere con el proceso, y
+// para medir por qué «se perdió» un login hace falta lo que pasó antes. Perezoso: `userData` se fija al arrancar.
+let authLogSingleton: AuthLog | null = null;
+let authLogWarned = false;
+// El fichero se crea solo para su dueño (en Windows el modo no se aplica): aunque no lleve secretos, cita carpetas y horas.
+const AUTH_LOG_FILE_MODE = 0o600;
+function getAuthLog(): AuthLog {
+  authLogSingleton ??= new AuthLog({
+    appendFile: (path, text) => appendFileSync(path, text, { encoding: 'utf-8', mode: AUTH_LOG_FILE_MODE }),
+    fileSize: (path) => statSync(path, { throwIfNoEntry: false })?.size ?? null,
+    rename: (from, to) => renameSync(from, to),
+    mkdir: (dir) => mkdirSync(dir, { recursive: true }),
+    now: () => new Date(),
+    homeDir: homedir(),
+    filePath: join(app.getPath('userData'), 'logs', AUTH_LOG_FILE),
+    // Una vez por proceso: un disco lleno no debe inundar el LogBus con un aviso por línea.
+    onWriteError: (err) => {
+      if (authLogWarned) return;
+      authLogWarned = true;
+      mainLog('warn', 'No se pudo escribir en auth.log; los eventos de sesión siguen solo en memoria', { error: err instanceof Error ? err.message : String(err) });
+    },
+  });
+  return authLogSingleton;
+}
+
+function authLogFn(level: LogLevel, message: string): void {
+  mainLog(level, message);
+  getAuthLog().write(level, message);
+}
+
+// Cambios de estado de login de las cuentas de Claude por suscripción, vistos al listarlas o al releer una.
+const loginStatusTracker = new LoginStatusTracker();
+function trackLoginStatus(configDir: string, state: AccountLoginState): void {
+  const line = loginStatusTracker.observe(configDir, state.loginStatus, state.expiresAt, Date.now());
+  if (line !== null) authLogFn('info', line);
+}
 
 // Config comun de Mage (D1 Fase 1): dos ficheros propiedad de Mage, FUERA de cualquier
 // CLAUDE_CONFIG_DIR (ver PLAN-D1-CONFIGURACION.md). Lazy: app.getPath('userData') solo esta
@@ -632,7 +667,7 @@ function loadSharedLaunch(provider: string, accountDir: string, sessionId: strin
   const settingsCommon = getSharedConfigService().loadSettingsCommon(settingsCommonPath());
   const settings = getSettingsStore().load();
   const caller = mageCallerFor(provider, accountDir, sessionId);
-  const servers = withLibraryServers(selectForTarget(shared.servers, { family, accountId: family === 'claude' ? account : null }), family, account);
+  const servers = withLibraryServers(selectForTarget(shared.servers, mcpTargetFor(family, account)), family, account);
   return {
     mcpServers: withMageServer(servers, settings.mageMcpEnabled, caller.mageCaller),
     settingsFragment: family === 'claude' ? claudeSettingsFragment(withTaskDirectories(buildSettingsFragment(settingsCommon), launchingTaskExtras), settings.mageMcpEnabled && caller.mageCaller !== undefined) : buildSettingsFragment(settingsCommon),
@@ -745,10 +780,11 @@ const sessionCoordinator = new SessionCoordinator({
     release: (sessionId) => getConversationLocks().releaseWhere((holder) => holder === `session:${sessionId}`),
   },
   // El navegador de Mage vive lo que su sesión: se cierra con ella (y su ventana propia), sin esperar al barrido.
-  onReleased: (sessionId) => { resumeOnReset.forget(sessionId); delegatedCloser.forget(sessionId); void browserRegistry.close(sessionId); },
+  onReleased: (sessionId) => { resumeOnReset.forget(sessionId); delegatedCloser.forget(sessionId); sessionTitles.forget(sessionId); void browserRegistry.close(sessionId); },
   // «Continuar al restablecerse»: main reacciona a los `rate_limit` de cada sesión y a cualquier envío que se adelante.
-  onSessionEvent: (sessionId, event) => resumeOnReset.onEvent(sessionId, event),
-  onSend: (sessionId) => { resumeOnReset.onUserSend(sessionId); delegatedCloser.cancel(sessionId); },
+  // Y el título de una conversación nueva de Claude: su primer mensaje lo describe y se pide tras su primer turno.
+  onSessionEvent: (sessionId, event) => { resumeOnReset.onEvent(sessionId, event); sessionTitles.onEvent(sessionId, event); },
+  onSend: (sessionId, text) => { resumeOnReset.onUserSend(sessionId); delegatedCloser.cancel(sessionId); sessionTitles.onSend(sessionId, text); },
   // A8: el corte pendiente de un rewind de Claude se borra en cuanto sale el siguiente mensaje.
   onUserMessageSent: (ref) => { if (ref.provider === 'claude') getRewindState().clearPendingCut(ref.nativeId); },
   // Keep-alive de la cache (F4.6). Para saber si una cuenta es de API basta su ficha: no se lee la clave de la boveda.
@@ -776,6 +812,7 @@ function getConversationLocks(): ConversationLocks {
       now: Date.now,
       isPidAlive: pidAliveCheck((pid, signal) => { process.kill(pid, signal); }),
       fs: nodeLockFs({ mkdirSync, writeFileSync, readFileSync, renameSync, rmSync, statSync }, randomUUID),
+      log: mainLog,
     });
   }
   return conversationLocksSingleton;
@@ -799,8 +836,7 @@ function assertConversationNotLockedElsewhere(params: CreateSessionParams): void
   if (params.resumeSessionId === undefined) return;
   const status = getConversationLocks().peek({ provider: params.provider, accountDir: params.accountDir, nativeId: params.resumeSessionId });
   if (status === null || status.owner) return;
-  const hint = localized(status.orphan ? 'errors.app.lockedElsewhereTakeOver' : 'errors.app.lockedElsewhereClose');
-  throw new UserFacingError(localizedWithParts('errors.app.lockedElsewhere', {}, { lock: readOnlyLockMessage(status.profile), hint }));
+  throw new UserFacingError(localizedWithParts('errors.app.lockedElsewhere', {}, { lock: readOnlyLockMessage(status.profile), hint: localized('errors.app.lockedElsewhereClose') }));
 }
 
 // Lo que el runtime propio necesita de main: el proveedor de los ajustes, su clave de la boveda (en
@@ -919,27 +955,19 @@ function claudeApiKeyFor(dir: string): string | null {
   return key;
 }
 
-// Imagenes que se le pasan a agy por ruta (solo admite texto, medido en 1.2.14). En el temporal del SO.
-// ponytail: no se barren; las limpia el SO con su temporal. Si pesan, barrerlas con scratchRetention.
-function agyAttachmentsDir(): string {
-  const dir = join(tmpdir(), 'mage-agy-attachments');
-  mkdirSync(dir, { recursive: true });
-  return realpathSync.native(dir); // ruta LARGA: con la 8.3 la regla read_file no casa (medido)
-}
-
 // Carpeta (en userData) del perfil de agy por suscripcion. Las cuentas por clave tienen el suyo.
 const AGY_SUBSCRIPTION_PROFILE = 'agy-profile';
 
 // Deja el perfil de agy listo ANTES de lanzar: enlaces a la casa del usuario y settings.json con las
 // reglas imprescindibles mas las del usuario. Rutas LARGAS: con la 8.3 las reglas no casan (medido).
-function prepareAgyProfile(profileDir: string, cwd: string, mode: AgyProfileMode): void {
+function prepareAgyProfile(profileDir: string, mode: AgyProfileMode): void {
   mkdirSync(profileDir, { recursive: true });
   const profile = realpathSync.native(profileDir);
   const settings = getSettingsStore().load();
   const paths = agyLinkedPaths(settings.agyLinkedPaths, process.platform === 'win32');
   linkAgyProfile(agyProfileLinksDeps(), { profileDir: profile, home: homedir(), paths });
   const extra = toAgyPermissionRules(settings.agyCommandRules);
-  const content = agyProfileSettings({ mode, profileDir: profile, cwd: realpathSync.native(cwd), attachmentsDir: agyAttachmentsDir(), extra });
+  const content = agyProfileSettings({ mode, profileDir: profile, extra });
   writeAgyProfileSettings({ mkdir: (path) => mkdirSync(path, { recursive: true }), writeFile: (path, text) => writeFileSync(path, text, 'utf8') }, profile, content);
 }
 
@@ -981,7 +1009,7 @@ function bridgeSpecFor(provider: string, accountDir: string): BridgeSpec | null 
 }
 
 // GEMINI.md de una sesion de agy en una carpeta suya del temporal (nunca en el repo ni en el perfil).
-// ponytail: no se barren, como las imagenes adjuntas; las limpia el SO con su temporal.
+// ponytail: no se barren; las limpia el SO con su temporal. Si pesan, barrerlas con scratchRetention.
 function bridgeAgyInstructions(sessionId: string, cwd: string, profileDir: string, projectInstructions?: string): string | null {
   const files = resolveBridge(instructionsFs, { cwd, claudeUserDir: claudeUserDir(), spec: agyBridgeSpec(profileDir) });
   if (files.length === 0 && !projectInstructions) return null;
@@ -993,6 +1021,7 @@ function bridgeAgyInstructions(sessionId: string, cwd: string, profileDir: strin
 
 function buildAgyAdapter(): AgyAdapter {
   return new AgyAdapter({
+    spawnCommand: (args) => agySpawnCommand(args, { isPackaged: app.isPackaged, execPath: process.execPath, log: mainLog }),
     resolveApiAccount: (dir) => {
       const entry = getProviderAccounts().find('agy', dir);
       if (entry === null || entry.authKind !== 'api-key') return null;
@@ -1009,12 +1038,6 @@ function buildAgyAdapter(): AgyAdapter {
     subscriptionProfileDir: () => join(app.getPath('userData'), AGY_SUBSCRIPTION_PROFILE),
     prepareProfile: prepareAgyProfile,
     bridgeInstructions: bridgeAgyInstructions,
-    saveAttachment: (sessionId, attachment, index) => {
-      const path = agyAttachmentPath(agyAttachmentsDir(), sessionId, attachment, index);
-      mkdirSync(dirname(path), { recursive: true });
-      writeFileSync(path, Buffer.from(attachment.data, 'base64'));
-      return path;
-    },
   });
 }
 
@@ -1029,6 +1052,11 @@ function buildCodexAdapter(): CodexAdapter {
     },
     resolveInstructions: (cwd, codexHome) =>
       resolveBridge(instructionsFs, { cwd, claudeUserDir: claudeUserDir(), spec: codexBridgeSpec(codexHome ?? join(accountsHome(), '.codex')) }),
+    codexConfig: {
+      path: (codexHome) => join(codexHome ?? join(accountsHome(), '.codex'), 'config.toml'),
+      read: (path) => (existsSync(path) ? readFileSync(path, 'utf8') : null),
+      warn: (message, data) => mainLog('warn', message, data),
+    },
   });
 }
 
@@ -1208,6 +1236,9 @@ function getProviderAccounts(): ProviderAccountService {
 // Todas las cuentas: las de Claude descubiertas en disco (marcadas si son de API) y las del registro.
 function listAllAccounts(): readonly AccountInfo[] {
   const accounts = getProviderAccounts().list(accountService.listAccounts());
+  for (const account of accounts) {
+    if (account.providerId === 'claude' && account.authKind === 'subscription') trackLoginStatus(account.configDir, account);
+  }
   return getCodexAccountCatalog().list(accounts);
 }
 
@@ -1348,8 +1379,8 @@ const conversationFsDeps: ConversationsDeps = {
     const stat = statSync(path);
     return { mtimeMs: stat.mtimeMs, sizeBytes: stat.size };
   },
-  readPrefix: (path, maxBytes) => readFilePrefix(path, maxBytes),
-  readSuffix: (path, maxBytes) => readFileSuffix(path, maxBytes),
+  readPrefix: readHeadText,
+  readSuffix: readTailText,
   runtimeProjectsDir: () => join(runtimeTranscriptRoot(), 'projects'),
 };
 const conversationsService = new ConversationsService(conversationFsDeps);
@@ -1357,7 +1388,7 @@ const conversationsService = new ConversationsService(conversationFsDeps);
 // El tercer argumento titula una copia de «Guardar una copia antes» (U3) como «Copia de …»; `getRewindState` es lazy y solo se llama al listar.
 const codexHistory = new CodexHistoryService(conversationFsDeps, mainLog, (id, title) => (getRewindState().copyOrigin(id) === null ? title : getUiLanguageService().translate('chat.rewind.copyTitle', { title })));
 // Historial de agy: las bases SQLite de los perfiles con los que Mage lo lanza (resumibles con `--conversation`).
-const agyHistory = new AgyHistoryService(createAgySqliteStore());
+const agyHistory = new AgyHistoryService(createAgySqliteStore(), mainLog);
 
 // FS del fichero de credenciales, compartido por los DOS escritores del token: el login y la
 // renovacion de sesion. 0600 en el tmp ANTES del rename (no tras publicar el fichero final): cierra la
@@ -1394,7 +1425,7 @@ const cliLogin =
 // Config dir del login en curso: al confirmarse, se sondean los modelos de esa cuenta (P-026 2.4).
 let loginConfigDir: string | null = null;
 const cliLoginService = new CliLoginService({
-  log: (level, message) => mainLog(level, message),
+  log: authLogFn,
   spawnLogin: (configDir, email) => spawnCliLogin(configDir, email),
   readAuthStatus: (configDir) => readCliAuthStatus(configDir),
   openPrivate: (url) => openWithService.openPrivate(url),
@@ -1470,7 +1501,7 @@ const tokenRefreshService = new TokenRefreshService({
   readOauthBlock: (configDir) => readOauthBlock(configDir),
   writeOauthBlock: (configDir, oauth) => writeCredentials(configDir, oauth, credentialsDeps),
   now: () => Date.now(),
-  log: (level, message) => mainLog(level, message),
+  log: authLogFn,
 });
 
 // Servicios de uso/estado (M1.3). SEGURIDAD: UsageService es el UNICO que lee el token OAuth, y solo
@@ -1519,9 +1550,16 @@ const statusService = new StatusService({ fetch, now: () => Date.now() });
 
 // «Cuentas y consumo» (P-038 V11). Caché en userData: por transcripción, hasta qué byte se leyó y lo que sumaba.
 const USAGE_HISTORY_FILE = 'usage-history.json';
+// Un rollout comprimido que no se puede leer se salta del consumo; se avisa una vez por fichero (el sondeo se repite).
+const warnedUsageRollouts = new Set<string>();
+function warnUsageRolloutOnce(path: string, error: Error): void {
+  if (warnedUsageRollouts.has(path)) return;
+  warnedUsageRollouts.add(path);
+  mainLog('warn', 'Rollout comprimido ilegible: no cuenta en el consumo', { path, error: error.message });
+}
 const usageHistoryService = new UsageHistoryService({
   roots: usageHistoryRoots,
-  listTranscripts: listTranscriptsOf,
+  listTranscripts: (root, format) => listTranscriptsOf(root, format, warnUsageRolloutOnce),
   readAgySteps: (path) => createAgySqliteStore().readSteps(path),
   readRange,
   loadCache: () => {
@@ -1580,8 +1618,10 @@ const themeMarketService = new ThemeMarketService({ fetch });
 // AbortController por lectura en curso (openTranscriptControllers).
 const transcriptService = new TranscriptService({
   exists: existsSync,
-  sizeOf: (path) => (existsSync(path) ? statSync(path).size : -1),
-  createReadStream: (path, start) => createReadStream(path, { encoding: 'utf8', ...(start === undefined ? {} : { start }) }),
+  sizeOf: (path) => (existsSync(path) ? rolloutSizeBytes(path) : -1),
+  // Un rollout de Codex comprimido (.zst) se sirve descomprimido desde memoria; el resto, del disco.
+  createReadStream: (path, start) =>
+    isCompressedRollout(path) ? createRolloutStream(path, start) : createReadStream(path, { encoding: 'utf8', ...(start === undefined ? {} : { start }) }),
 });
 // Un AbortController por transcriptId en curso; se limpia solo al terminar o al cancelar.
 const openTranscriptControllers = new Map<string, AbortController>();
@@ -1713,34 +1753,6 @@ function isManagedAccountConfigDir(dir: string): boolean {
   if (!isInsideHome(resolved)) return false;
   const segments = resolved.slice(accountsHome().length).split(sep).filter(Boolean);
   return segments.length === 1 && ACCOUNT_DIR_PATTERN.test(segments[0] ?? '');
-}
-
-// Lee solo los primeros `maxBytes` de un fichero (para derivar cwd/titulo de una transcripcion sin
-// cargar 9MB). fd + read acotado; cierra siempre.
-function readFilePrefix(path: string, maxBytes: number): string {
-  const fd = openSync(path, 'r');
-  try {
-    const buffer = Buffer.alloc(maxBytes);
-    const bytesRead = readSync(fd, buffer, 0, maxBytes, 0);
-    return buffer.toString('utf8', 0, bytesRead);
-  } finally {
-    closeSync(fd);
-  }
-}
-
-// Los ultimos `maxBytes` de un fichero (o el fichero entero si es mas pequeño). La primera linea suele
-// venir partida: el parser de metadatos la ignora por ser JSON invalido.
-function readFileSuffix(path: string, maxBytes: number): string {
-  const fd = openSync(path, 'r');
-  try {
-    const size = fstatSync(fd).size;
-    const length = Math.min(size, maxBytes);
-    const buffer = Buffer.alloc(length);
-    const bytesRead = readSync(fd, buffer, 0, length, size - length);
-    return buffer.toString('utf8', 0, bytesRead);
-  } finally {
-    closeSync(fd);
-  }
 }
 
 // Lee y parsea un JSON del FS; devuelve null si no existe o es invalido (la validacion de forma la
@@ -2719,10 +2731,9 @@ function rememberCloseBehavior(closeBehavior: CloseBehavior): void {
 // + los roles que macOS espera siempre presentes (appMenu/windowMenu). El diseño completo del menu
 // (estilo JetBrains) es un encargo aparte, todavia sin ejecutar (`PROMPT-F6-PANELES-ACOPLABLES.md`):
 // esto solo quita la colision, no lo sustituye.
-// Menu de aplicacion NATIVO. Desde 2.9.b, Mage pinta su propio menu dentro de la ventana (AppMenu.tsx),
-// generado del catalogo de acciones; el nativo se queda SOLO en macOS y solo por una razon concreta:
-// alli la barra de menus es del SISTEMA OPERATIVO, no se puede sustituir por una barra dentro de la
-// ventana, y sin `role: 'editMenu'` los Cmd+C/Cmd+V dejan de funcionar en campos nativos.
+// Menu de aplicacion NATIVO. Mage no pinta ninguna barra de menus dentro de la ventana; el nativo se
+// queda SOLO en macOS y solo por una razon concreta: alli la barra de menus es del SISTEMA OPERATIVO
+// y, sin `role: 'editMenu'`, los Cmd+C/Cmd+V (y Cmd+Q con `appMenu`) dejan de funcionar.
 //
 // En Windows/Linux se quita del todo (`null`): Chromium maneja Ctrl+C/V/X/A/Z dentro de campos
 // editables sin necesidad de acelerador de menu — y eso NO se da por supuesto, lo mide la comprobacion
@@ -2984,6 +2995,7 @@ function launchSession(params: CreateSessionParams, sender: Electron.WebContents
       launchingTaskExtras = [];
     }
     sessionSettings.record(sessionId, settingsOfLaunch(params));
+    sessionTitles.register(sessionId, params);
     if (task !== null) getTaskService().bindSession(task.id, sessionId, task.provider);
     if (params.forkFrom !== undefined) recordClaudeFork(sessionId, params.forkFrom.sessionId);
     if (sender !== null) stopSessionsWhenDestroyed(sender);
@@ -3127,6 +3139,14 @@ const resumeOnReset = new ResumeOnReset({
   now: Date.now,
   log: logBus.loggerFor('engine'),
 });
+// Nombres de las conversaciones de Claude: el título que genera el CLI tras el primer turno y renombrar una viva.
+const sessionTitles = new SessionTitles({
+  request: (sessionId, request, timeoutMs) => sessionCoordinator.engineRequest(sessionId, request, timeoutMs),
+  announce: (sessionId, event) => sessionCoordinator.announce(sessionId, event),
+  providerOf: (sessionId) => sessionCoordinator.rewindContext(sessionId).provider,
+  nativeIdOf: (sessionId) => sessionCoordinator.rewindContext(sessionId).nativeId,
+  log: logBus.loggerFor('engine'),
+});
 // Modelo, esfuerzo y modo de cada sesión viva: lo hereda una delegada (mage_create_session).
 const sessionSettings = new SessionSettingsRegistry();
 // Delegadas pedidas sin modelo o sin esfuerzo que esperan a la tarjeta «Lanzar» de su creadora (una para todas las conexiones).
@@ -3223,7 +3243,6 @@ interface IpcDependencies {
   readonly instructionsService: ReturnType<typeof createIpcInstructionsService>;
   readonly effectiveSettingsService: ReturnType<typeof createIpcEffectiveSettingsService>;
   readonly projectFileService: ReturnType<typeof createIpcProjectFileService>;
-  readonly promptService: ReturnType<typeof createIpcPromptService>;
 }
 
 function createIpcDependencies(): IpcDependencies {
@@ -3234,7 +3253,6 @@ function createIpcDependencies(): IpcDependencies {
     instructionsService: createIpcInstructionsService(),
     effectiveSettingsService: createIpcEffectiveSettingsService(),
     projectFileService: createIpcProjectFileService(),
-    promptService: createIpcPromptService(),
   };
 }
 
@@ -3293,42 +3311,10 @@ function createIpcProjectFileService() {
   });
 }
 
-function createIpcPromptService() {
-  return new PromptService({
-    resolveBinary: () => resolveClaudeBinary(),
-    run: (command, args, env, cwd) =>
-      new Promise<string>((resolvePromise, rejectPromise) => {
-        const child = execFile(
-          command,
-          [...args],
-          { env, cwd, maxBuffer: 4 * 1024 * 1024, windowsHide: true },
-          (err, stdout) => {
-            clearTimeout(timer);
-            if (err !== null) rejectPromise(err);
-            else resolvePromise(stdout);
-          },
-        );
-        const timer = setTimeout(() => {
-          const outcome = killProcessTree(child, killTreeDeps);
-          mainLog('warn', 'Timeout de una peticion puntual al CLI; arbol terminado', {
-            timeoutMs: PROMPT_RUN_TIMEOUT_MS,
-            pid: child.pid,
-            outcome,
-          });
-          rejectPromise(new UserFacingError(localized('errors.app.promptTimeout', { ms: String(PROMPT_RUN_TIMEOUT_MS) })));
-        }, PROMPT_RUN_TIMEOUT_MS);
-        // El CLI espera datos por stdin unos segundos antes de seguir ("no stdin data received in 3s"):
-        // no le vamos a mandar nada, asi que se cierra ya y arranca sin esperar.
-        child.stdin?.end();
-      }),
-  });
-}
-
 function registerEngineIpc(deps: IpcDependencies): void {
   registerSessionIpc1();
   registerSessionIpc2();
   registerRuntimeIpc1();
-  registerEditIpc1();
   registerAccountsIpc1();
   registerAccountsIpc2();
   registerAgyAccountIpc();
@@ -3354,8 +3340,8 @@ function registerApplicationIpc(deps: IpcDependencies): void {
   });
   registerProjectIpc1(deps);
   registerSharedIpc1();
-  registerPromptIpc1(deps);
-  registerPromptIpc2(deps);
+  registerPromptIpc1();
+  registerPromptIpc2();
   registerThemeIpc1();
   ipcMain.handle(IpcChannel.KeepAliveStats, (): KeepAliveStats => getRewindState().keepAliveTotals());
   registerMcpRegistrationIpc();
@@ -3404,6 +3390,7 @@ function trackedSessionCommands(): SessionCommands {
     setPermissionMode: (id, mode) => { sessionManager.setPermissionMode(id, mode); sessionSettings.apply(id, 'permissionMode', mode); },
     stopTask: (id, taskId) => sessionManager.stopTask(id, taskId),
     setResumeOnReset: setResumeOnResetChecked,
+    renameSession: (id, title) => sessionTitles.rename(id, title),
   };
 }
 
@@ -3414,6 +3401,8 @@ function registerSessionIpc2(): void {
   // de informacion del chat para saber si la conversacion vive en el scratchpad.
   ipcMain.handle(IpcChannel.SessionGetScratchRoot, () => scratchRoot());
   ipcMain.handle(IpcChannel.SessionGetScratchRoots, () => scratchRoots());
+  // Solo lectura: la carpeta de usuario, para marcarla como riesgo en Carpetas de confianza.
+  ipcMain.handle(IpcChannel.SystemHomeDir, (): string => accountsHome());
   ipcMain.handle(IpcChannel.FsExistsDirs, (_e, paths: unknown): readonly boolean[] => existsDirs(paths));
   ipcMain.handle(IpcChannel.CodexInstalled, (): boolean => findCodexBinary() !== null);
   // Uso de la suscripcion de agy (`/usage`, gratis: 0 turnos, medido en 1.2.14), con TTL.
@@ -3474,41 +3463,7 @@ function registerRuntimeIpc1(): void {
   });
 }
 
-function registerEditIpc1(): void {
-  // Comandos de EDICION (2.9.b). Existen porque el menu de aplicacion propio sustituye al `Menu`
-  // nativo, y con el se fueron los `role:` que daban deshacer/cortar/copiar/pegar. Es literalmente lo
-  // que hacian aquellos: el metodo homonimo del webContents que tiene el foco.
-  ipcMain.handle(IpcChannel.EditCommand, (event, command: EditCommandName): void => {
-    const contents = event.sender;
-    switch (command) {
-      case 'undo':
-        contents.undo();
-        return;
-      case 'redo':
-        contents.redo();
-        return;
-      case 'cut':
-        contents.cut();
-        return;
-      case 'copy':
-        contents.copy();
-        return;
-      case 'paste':
-        contents.paste();
-        return;
-      case 'selectAll':
-        contents.selectAll();
-        return;
-    }
-  });
-  ipcMain.handle(IpcChannel.OpenTerminal, (_e, cwd: string) => openWithService.openTerminal(cwd));
-  ipcMain.handle(IpcChannel.EditorsList, () => openWithService.listAvailableEditors());
-  ipcMain.handle(IpcChannel.OpenEditor, (_e, params: OpenEditorParams) =>
-    openWithService.openEditor(params.bin, params.cwd),
-  );
-}
-
-// «Reintentar» y fin de turno: relee del disco el login de una cuenta de Claude por suscripción. Ni CLI ni endpoint:
+// «Volver a comprobar» y fin de turno: relee del disco el login de una cuenta de Claude por suscripción. Ni CLI ni endpoint:
 // recoge lo que haya escrito otra instalación. Una cuenta por clave de API no tiene login que releer.
 function reloadAccountLogin(configDir: unknown): AccountLoginState {
   if (typeof configDir !== 'string') throw new Error(`Cuenta inválida al releer la sesión: ${JSON.stringify(configDir)}`);
@@ -3516,20 +3471,30 @@ function reloadAccountLogin(configDir: unknown): AccountLoginState {
     throw new Error(`Una cuenta de Claude por clave de API no tiene sesión que releer: ${configDir}`);
   }
   const { status, expiresAt } = accountService.readLoginStatus(configDir);
-  return { loginStatus: status, expiresAt };
+  const state: AccountLoginState = { loginStatus: status, expiresAt };
+  trackLoginStatus(configDir, state);
+  return state;
+}
+
+// «Refrescar sesión»: solo cuentas de Claude por suscripción que Mage conoce. Lo renueva su CLI, no Mage, y solo si el
+// disco no trae ya una sesión vigente.
+async function refreshClaudeLogin(configDir: unknown): Promise<void> {
+  const account = accountService.listAccounts().find((candidate) => candidate.configDir === configDir);
+  if (account === undefined) throw new Error(`Cuenta desconocida para refrescar la sesión: ${JSON.stringify(configDir)}`);
+  const models = await refreshAccountLogin({
+    readLoginState: (dir) => accountService.readLoginStatus(dir),
+    now: () => Date.now(),
+    probeModels: (dir) => probeModelCatalog(MODEL_PROBE_DEPS, dir),
+    log: authLogFn,
+  }, account.configDir);
+  if (models !== null && models.length > 0) cacheModelCatalog(account.configDir, models);
 }
 
 function registerAccountsIpc1(): void {
   // Cuentas: listar (datos seguros), crear (dir + enlaces + settings) y lanzar login interactivo
   // en terminal externa (headless no puede loguear). El binario se resuelve por SO.
   ipcMain.handle(IpcChannel.AccountsList, () => listAllAccounts());
-  // «Refrescar sesión» (P-038): solo cuentas de Claude por suscripción que Mage conoce. Lo renueva su CLI, no Mage.
-  ipcMain.handle(IpcChannel.AccountsRefreshLogin, async (_e, configDir: unknown): Promise<void> => {
-    const account = accountService.listAccounts().find((candidate) => candidate.configDir === configDir);
-    if (account === undefined) throw new Error(`Cuenta desconocida para refrescar la sesión: ${JSON.stringify(configDir)}`);
-    const models = await probeModelCatalog(MODEL_PROBE_DEPS, account.configDir);
-    if (models !== null && models.length > 0) cacheModelCatalog(account.configDir, models);
-  });
+  ipcMain.handle(IpcChannel.AccountsRefreshLogin, (_e, configDir: unknown) => refreshClaudeLogin(configDir));
   ipcMain.handle(IpcChannel.AccountsReloadLogin, (_e, configDir: unknown) => reloadAccountLogin(configDir));
   ipcMain.handle(IpcChannel.AccountsCodexConfirm, () => getCodexAccountCatalog().confirm(getProviderAccounts().list(accountService.listAccounts())));
   ipcMain.handle(IpcChannel.AccountsCreate, (_e, name: string): AccountInfo =>
@@ -3885,7 +3850,7 @@ function listClaudeConversations(accountDir: string): readonly ConversationSumma
 function withIndexMarks(items: readonly ConversationSummary[]): ConversationSummary[] {
   const index = getConversationIndexStore();
   const withCreators = withCreator(items, (id) => index.delegationOf(id).createdBy?.conversationId);
-  return withScheduledTaskRun(withCreators, (id) => index.taskRunOf(id) !== undefined);
+  return withScheduledTaskRun(withCreators, (id) => index.taskRunOf(id));
 }
 
 function registerTranscriptIpc2(deps: IpcDependencies): void {
@@ -4044,9 +4009,10 @@ function accountProviderOf(dir: string): AccountProviderId | null {
 let conversationMigrationService: ConversationMigrationService | null = null;
 function conversationMigration(): ConversationMigrationService {
   conversationMigrationService ??= new ConversationMigrationService(createMigrationEndpoints({
-    readText: (path) => readFileSync(path, 'utf8'),
-    writeText: (path, text) => { mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, text, 'utf8'); },
-    copyFile: (from, to) => { mkdirSync(dirname(to), { recursive: true }); copyFileSync(from, to); },
+    // Lee también los rollouts de Codex comprimidos (.zst); escribir en uno nunca: lanza con la ruta.
+    readText: readRolloutText,
+    writeText: (path, text) => { assertNotCompressedRollout(path); mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, text, 'utf8'); },
+    copyFile: (from, to) => { assertNotCompressedRollout(to); mkdirSync(dirname(to), { recursive: true }); copyFileSync(from, to); },
     removeFile: (path) => rmSync(path, { force: true }),
     nowMs: Date.now,
     newId: randomUUID,
@@ -4165,7 +4131,11 @@ function registerThinkingIpc1(): void {
   ipcMain.handle(IpcChannel.CommandCatalogLoad, (_e, accountDir: string): readonly SlashCommandInfo[] =>
     getCommandCatalogStore().load(accountDir),
   );
-  registerConversationPrefsIpc({ handle: (channel, listener) => ipcMain.handle(channel, listener), index: getConversationIndexStore, coordinator: sessionCoordinator });
+  registerConversationPrefsIpc({
+    handle: (channel, listener) => ipcMain.handle(channel, listener), index: getConversationIndexStore, coordinator: sessionCoordinator,
+    accountExists: (accountId) => listAllAccounts().some((account) => account.configDir === accountId),
+    releaseHostWatch: (conversationId) => hostOwnership.releaseConversation(conversationId),
+  });
   registerMentionsIpc({
     handle: (channel, listener) => ipcMain.handle(channel, listener),
     index: getFileIndexService,
@@ -4274,8 +4244,8 @@ function libraryAccounts(): readonly LibraryAccount[] {
   const real = listAllAccounts().flatMap((a): LibraryAccount[] =>
     a.providerId === 'claude' || a.providerId === 'codex' ? [{ configDir: a.configDir, engine: a.providerId satisfies CapabilityEngine }] : [],
   );
-  const userDataDir = app.getPath('userData');
-  return [...real, ...testLibraryAccounts(decideTestLibraryClaudeDir({ env: process.env, isPackaged: app.isPackaged, userDataDir }))];
+  const input = { env: process.env, isPackaged: app.isPackaged, userDataDir: app.getPath('userData') };
+  return [...real, ...testLibraryAccounts({ claude: decideTestLibraryClaudeDir(input), codex: decideTestLibraryCodexDir(input) })];
 }
 
 // Modo de tareas (F8): perezoso porque depende de app.getPath('userData').
@@ -4372,8 +4342,7 @@ function getLibraryService(): LibraryService {
   return librarySingleton;
 }
 
-function registerPromptIpc1(deps: IpcDependencies): void {
-  const { promptService } = deps;
+function registerPromptIpc1(): void {
   // MCP y conectores (P-028 puntos 5 y 34).
   registerMcpIpc({
     handle: (channel, listener) => ipcMain.handle(channel, listener as Parameters<typeof ipcMain.handle>[1]),
@@ -4391,6 +4360,7 @@ function registerPromptIpc1(deps: IpcDependencies): void {
     pickArchive: () => pickNativeFile([{ name: getUiLanguageService().translate('dialogs.mcpExtensionFilter'), extensions: ['mcpb', 'dxt'] }]),
     pickFile: () => pickNativeFile([]),
     onSharedChanged: onSharedMcpChanged,
+    commonSecrets: { vault: getSecretStore(), usable: () => currentVaultStatus().usable, newId: randomUUID },
     probeStatuses: () => {
       const dirs = accountService.listAccounts().filter((a) => a.loginStatus === 'logged_in').map((a) => a.configDir);
       return probeMcpStatuses({ spawnProbe: spawnMcpStatusProbe, timeoutMs: MCP_STATUS_TIMEOUT_MS, pollMs: MCP_STATUS_POLL_MS, exitGraceMs: MODEL_PROBE_EXIT_GRACE_MS }, dirs);
@@ -4401,22 +4371,30 @@ function registerPromptIpc1(deps: IpcDependencies): void {
   registerLibraryIpc({
     handle: (channel, listener) => ipcMain.handle(channel, listener as Parameters<typeof ipcMain.handle>[1]),
     service: getLibraryService,
+    afterApply: refreshCachedLibrarySkillLogged,
   });
   registerCapabilitiesIpcFromMain();
   registerBrowserIpcFromMain();
   wireTaskIpc();
-  ipcMain.handle(IpcChannel.PromptImprove, (_e, params: ImprovePromptParams): Promise<string> =>
-    promptService.improve(params.draft, params.accountDir),
-  );
 }
 
-// Capacidades: skills, plugins y políticas de cada cuenta de Claude, solo lectura. Con el HOME de prueba,
-// los ajustes gestionados se leen de una carpeta dentro de él (managedSettingsDir).
+// La instalación de la biblioteca que dejó la carpeta `<cuenta>/skills/<base>`: si la hay, quitarla pasa por la biblioteca
+// para que su registro de propiedad no quede colgando.
+function libraryTargetOfSkill(accountDir: string, base: string): LibraryTarget | null {
+  const caseInsensitive = process.platform === 'win32' || process.platform === 'darwin';
+  const install = getLibraryService()
+    .view()
+    .installs.find((item) => item.packageId === base && item.engine === 'claude' && sameAccountDir(item.accountDir, accountDir, caseInsensitive));
+  return install === undefined ? null : { packageId: install.packageId, engine: 'claude', accountDir: install.accountDir };
+}
+
+// Capacidades: skills, plugins y políticas de cada cuenta de Claude. Solo las skills propias y de proyecto se pueden quitar. Con
+// el HOME de prueba, los ajustes gestionados se leen de una carpeta dentro de él (managedSettingsDir).
 function registerCapabilitiesIpcFromMain(): void {
   const managedDir = managedSettingsDir(process.platform, decideTestHome({ env: process.env, isPackaged: app.isPackaged }));
   registerCapabilitiesIpc({
     handle: (channel, listener) => ipcMain.handle(channel, listener as Parameters<typeof ipcMain.handle>[1]),
-    overview: (accountDir) => readCapabilitiesOverview({ fs: nodeCapabilityFs(), managedDir }, accountDir),
+    overview: (accountDir) => readCapabilitiesOverview({ fs: nodeSkillDiskFs(), managedDir, projectDir: getCommandCatalogStore().loadCwd(accountDir) }, accountDir),
     claudeAccountDirs: () => listAllAccounts().filter((account) => account.providerId === 'claude').map((account) => account.configDir),
     pluginCatalog: (accountDir) => readPluginCatalog({ fs: nodeCapabilityFs(), managedDir }, accountDir),
     // D-4 de la 094: el CLI de la cuenta con el entorno saneado (buildNativeEnv); ninguna clave llega al hijo.
@@ -4424,7 +4402,49 @@ function registerCapabilitiesIpcFromMain(): void {
       await runNativeCommand({ engine: 'claude', binary: resolveClaudeBinary(), configDir: accountDir, runner: execFileRunner, baseEnv: process.env }, command);
     },
     skillFile: (params) => readSkillFile({ fs: nodeCapabilityFs(), projectDir: getCommandCatalogStore().loadCwd(params.accountDir) }, params),
+    // Tras quitarla se saca también del catálogo cacheado (solo se reescribe cuando una sesión lo reporta) y se avisa.
+    uninstallSkill: async (params) => {
+      const libraryRemove = (target: LibraryTarget, discard: boolean) => (discard ? getLibraryService().removeDiscardingChanges(target) : getLibraryService().apply('remove', target));
+      const deps = { fs: nodeSkillRemoveFs(), projectDir: getCommandCatalogStore().loadCwd(params.accountDir), libraryTarget: libraryTargetOfSkill, libraryRemove };
+      const result = await uninstallSkill(deps, params);
+      if (result.status !== 'uninstalled') return result;
+      getCommandCatalogStore().removeCommand(params.accountDir, params.name);
+      announceSkillChange({ configDir: params.accountDir, skill: params.name, change: 'removed' });
+      return result;
+    },
   });
+}
+
+// Una skill añadida o quitada desde Mage: las ventanas releen la caché del catálogo «/» de esa cuenta y su lista de Skills.
+function announceSkillChange(change: CommandCatalogChange): void {
+  windowManager.broadcast(COMMAND_CATALOG_CHANGED_CHANNEL, change);
+}
+
+// La acción de la biblioteca ya está hecha: un fallo al poner al día la caché se registra, no se le devuelve como error al usuario.
+function refreshCachedLibrarySkillLogged(target: LibraryTarget): void {
+  try {
+    refreshCachedLibrarySkill(target);
+  } catch (err) {
+    mainLog('warn', `No se pudo poner al día el catálogo de comandos tras ${target.packageId}: ${err instanceof Error ? err.message : String(err)}`);
+  }
+}
+
+// Tras una acción de la biblioteca sobre una skill de Claude: el CLI no relee sus skills a mitad de sesión
+// (spike/claude-skills-reload-spike.mjs), así que la caché del catálogo «/» de esa cuenta la añade si su carpeta tiene
+// SKILL.md o la quita si no, sin tocar el resto. Así la ve el «/» de una pestaña sin sesión sin reiniciar Mage.
+function refreshCachedLibrarySkill(target: LibraryTarget): void {
+  if (target.engine !== 'claude') return;
+  const kind = getLibraryService().view().entries.find((entry) => entry.id === target.packageId)?.kind;
+  if (kind !== 'skill') return;
+  const store = getCommandCatalogStore();
+  const skill = userSkillInFolder(nodeCapabilityFs(), target.accountDir, target.packageId);
+  if (skill === null) {
+    const removed = store.removeSkill(target.accountDir, target.packageId);
+    announceSkillChange({ configDir: target.accountDir, skill: removed[0] ?? target.packageId, change: 'removed' });
+    return;
+  }
+  store.addSkill(target.accountDir, userSkillCommand(skill));
+  announceSkillChange({ configDir: target.accountDir, skill: skill.name, change: 'added' });
 }
 
 // Navegador de Mage (F11b.3): su IPC va aparte para no engordar el registro de arriba.
@@ -4491,11 +4511,7 @@ function showBrowserPopout(window: BrowserWindow): void {
   window.showInactive();
 }
 
-function registerPromptIpc2(deps: IpcDependencies): void {
-  const { promptService } = deps;
-  ipcMain.handle(IpcChannel.PromptHandoff, (_e, params: HandoffPromptParams): Promise<string> => {
-    return promptService.handoff(params);
-  });
+function registerPromptIpc2(): void {
   // Notificacion del SO (M2.3): solo si la ventana NO tiene el foco (si el usuario ya esta mirando,
   // seria ruido). Requiere soporte del SO (Notification.isSupported).
   // P-028 40: el foco que cuenta es el de la ventana QUE LA PIDIO, y el clic lleva a su conversacion.
@@ -4848,8 +4864,10 @@ export function createHostSessionsPort(callerSessionId: string): HostSessionsPor
     accounts: () => listAllAccounts().filter((account) => (HOST_SESSION_PROVIDERS as readonly string[]).includes(account.providerId))
       .map((account) => ({ id: account.configDir, provider: account.providerId })),
     projects: () => getSettingsStore().load().chatProjects,
+    // Una subsesión nueva nace con su nombre (`-n`, solo Claude; en una línea, que el MCP no la exige); reabrirla no
+    // lo reescribe (pudo renombrarse).
     launch: (request, createdBy, title, resumeSessionId) => launchHostSession(
-      { ...resolveHostLaunchParams(deps, request, { cliDefaultModel: true }), ...(resumeSessionId === undefined ? {} : { resumeSessionId }) }, 'mcp', createdBy, title),
+      { ...resolveHostLaunchParams(deps, request, { cliDefaultModel: true }), ...(resumeSessionId === undefined ? { title: title.replace(/\s*[\r\n]+\s*/g, ' ') } : { resumeSessionId }) }, 'mcp', createdBy, title),
     creatorSettings: () => sessionSettings.get(callerSessionId),
     modelCatalog: (accountDir) => getCommandCatalogStore().loadModels(accountDir),
     setPermissionMode: (sessionId, mode) => { sessionManager.setPermissionMode(sessionId, mode); sessionSettings.apply(sessionId, 'permissionMode', mode); },
@@ -4874,7 +4892,7 @@ function creatorFactsOf(sessionId: string, conversationId: string): CreatorFacts
   const index = getConversationIndexStore();
   return {
     isTaskRun: index.taskRunOf(conversationId) !== undefined,
-    creatorChain: index.delegationOf(conversationId).creatorChain,
+    creatorChain: delegateChainOf(index.delegationOf(conversationId)),
     ultracode: sessionSettings.get(sessionId)?.ultracode === true,
   };
 }
@@ -4967,13 +4985,34 @@ function movePrivateConversationsOnce(): void {
   });
 }
 
+// Los valores de los MCP comunes pasan de mcp-common.json a la bóveda, y un «Solo en…» que el diálogo antiguo guardó
+// como `claude|<cuenta de Codex>` se corrige al destino de Codex. Idempotente; sin bóveda no mueve ningún valor y lo
+// avisa una vez (aquí y en la sección MCP de Ajustes). Si falla, el fichero se queda como estaba.
+function migrateMcpCommonSecretsOnce(): void {
+  const codexAccountDirs = listAllAccounts().filter((account) => account.providerId === 'codex').map((account) => account.configDir);
+  try {
+    migrateMcpCommonFile({
+      path: mcpCommonPath(),
+      service: getSharedConfigService(),
+      vault: currentVaultStatus().usable ? getSecretStore() : null,
+      newId: randomUUID,
+      codexAccountDirs,
+      log: (level, message, data) => mainLog(level, message, data),
+    });
+  } catch (err) {
+    mainLog('error', 'No se pudieron mover los valores de los MCP comunes a la bóveda', { error: renderForLog(localizedFromError(err)) });
+  }
+}
+
 // Lo que las sesiones necesitan con ventana y sin ella: el latido de los bloqueos de conversación, las claves de
-// proveedor antiguas ya en la bóveda y los MCP compartidos importados antes de la primera sesión.
+// proveedor antiguas ya en la bóveda y los MCP compartidos importados (con sus valores en la bóveda) antes de la
+// primera sesión.
 function prepareSessionServices(): void {
   movePrivateConversationsOnce();
   startConversationLockHeartbeat();
   migrateLegacyProviderKeysOnce();
   importSharedMcpOnce();
+  migrateMcpCommonSecretsOnce();
   // Y a agy, lo que haya cambiado mientras Mage estaba cerrado (si la sincronizacion automatica esta activa).
   onSharedMcpChanged();
 }

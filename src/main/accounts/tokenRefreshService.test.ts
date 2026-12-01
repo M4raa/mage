@@ -121,6 +121,18 @@ describe('TokenRefreshService.refresh', () => {
     expect(await service.refresh('/home/u/.claude')).toBeNull();
   });
 
+  it('refresh_errorAjeno_elLogLlevaSoloNombreYCodigo', async () => {
+    const log = vi.fn();
+    const red = Object.assign(new Error('fallo contra https://x/token?login_hint=ana%40x.com'), { code: 'ECONNRESET' });
+    const disco = Object.assign(new Error('EACCES: C:\\Users\\ana\\.claude\\.credentials.json'), { code: 'EACCES' });
+
+    await new TokenRefreshService(deps({ log, fetch: (async () => { throw red; }) as unknown as typeof fetch })).refresh('/h/.a');
+    await new TokenRefreshService(deps({ log, writeOauthBlock: () => { throw disco; } })).refresh('/h/.b');
+
+    expect(log).toHaveBeenCalledWith('warn', 'Fallo de red al renovar la sesion de /h/.a: Error ECONNRESET');
+    expect(log).toHaveBeenCalledWith('error', 'Sesion renovada pero no se pudo escribir en /h/.b: Error EACCES');
+  });
+
   it('refresh_dosLlamadasSimultaneas_hacenUnSoloGrant', async () => {
     // Dos paneles pidiendo uso a la vez no deben gastar el mismo refresh token dos veces.
     const fetchMock = vi.fn(async () => jsonResponse(OK_TOKEN));

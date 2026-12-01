@@ -27,19 +27,15 @@ describe('previewInstall', () => {
     expect(preview.runsCode).toBe(false);
   });
 
-  it('previewInstall_codexSkill_blockedCodexSkillsUnmeasured', () => {
+  it('previewInstall_codexSkill_listsFilesUnderCodexHomeSkills', () => {
     // Arrange
     const entry = byId('ecc-tdd-workflow');
     // Act
     const preview = previewInstall({ entry, engine: 'codex', accountDir, platform: 'linux' }, bundledContents(entry));
     // Assert
-    expect(preview).toMatchObject({
-      block: 'codexSkillsUnmeasured',
-      route: null,
-      files: [],
-      commands: [],
-      envVar: 'CODEX_HOME',
-    });
+    const root = join(accountDir, 'skills', 'ecc-tdd-workflow');
+    expect(preview).toMatchObject({ block: null, route: 'ownedFiles', commands: [], envVar: 'CODEX_HOME' });
+    expect(preview.files.map((f) => f.absPath)).toEqual([join(root, 'SKILL.md'), join(root, 'LICENSE')]);
   });
 
   it('previewInstall_mageMcp_sinComandosNiFicheros', () => {
@@ -153,6 +149,11 @@ describe('installBlockFor', () => {
     const entry = { ...base, package: pkg };
     // Act / Assert
     expect(installBlockFor(entry, 'claude', 'linux')).toBe('needsSecrets');
+  });
+
+  it('installBlockFor_codexSkill_returnsNull', () => {
+    // Arrange / Act / Assert
+    expect(installBlockFor(byId('ecc-tdd-workflow'), 'codex', 'linux')).toBeNull();
   });
 
   it('installBlockFor_context7Claude_returnsNull', () => {

@@ -68,12 +68,14 @@ export function chatStatusOf(state: CoordinatedState): ChatStatus {
   return CHAT_STATUS_BY_STATE[state] ?? 'idle';
 }
 
-// Peticiones pendientes y cola de la instantánea como los eventos que las habrían pintado en vivo.
+// Peticiones pendientes, cola y «Continuar al restablecerse» de la instantánea como los eventos que los habrían pintado
+// en vivo (el interruptor, con el mismo evento que usa la propia sesión por el MCP).
 export function snapshotEvents(snapshot: ConversationSnapshot): readonly MageEvent[] {
   const events: MageEvent[] = snapshot.pending.map((p) =>
     p.kind === 'permission' ? { kind: 'permission_request', request: p.request } : { kind: 'elicitation_request', request: p.request },
   );
   if (snapshot.queue.length > 0) events.push({ kind: 'queue_changed', queue: snapshot.queue });
+  if (snapshot.resumeOnReset === true) events.push({ kind: 'resume_on_reset_changed', enabled: true });
   return events;
 }
 
@@ -95,9 +97,10 @@ export function pinnedAccountMissing(tab: Pick<Tab, 'accountPinned' | 'accountId
 }
 
 // Decisión 13-11: una subsesión creada por otra conversación con `mage_create_session` no abre pestaña mientras su
-// adopción fuera una pestaña NUEVA; las de la terminal, enlazadas o con pestaña restaurada, como siempre.
+// adopción fuera una pestaña NUEVA; las de la terminal, enlazadas o con pestaña restaurada, como siempre. Una del MCP SIN
+// creadora (`detached`) es una conversación normal: abre su pestaña.
 export function adoptsWithoutTab(state: Pick<WorkbenchState, 'tabs' | 'sessionIdByChat'>, session: AdoptableSession): boolean {
-  return session.origin === 'mcp' && adoptionTarget(state, session).kind === 'new';
+  return session.origin === 'mcp' && session.createdBy !== null && adoptionTarget(state, session).kind === 'new';
 }
 
 // Estado de segundo plano según la instantánea de main (D-3). `lastSeq === 0` = recién lanzada, con su primer

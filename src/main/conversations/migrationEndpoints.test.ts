@@ -1,6 +1,7 @@
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { zstdCompressSync } from 'node:zlib';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { CodexTurn } from '@shared/codexTranscript';
 import { AgyHistoryService } from './agyHistory';
@@ -9,6 +10,7 @@ import { CodexHistoryService } from './codexHistory';
 import { UserFacingError } from '@shared/i18n/localizedText';
 import { ConversationMigrationService } from './conversationMigration';
 import { createMigrationEndpoints } from './migrationEndpoints';
+import { readHeadText, readRolloutText, readTailText } from './rolloutFile';
 import { agyDbContent, claudeTranscriptText } from './nativeWriters';
 import { resolveTranscriptPath } from '../transcripts/transcriptPath';
 
@@ -34,14 +36,14 @@ function world(listTurns: (home: string, threadId: string) => Promise<readonly C
     listDir: (path: string) => readdirSync(path),
     isDirectory: (path: string) => statSync(path).isDirectory(),
     statFile: (path: string) => ({ mtimeMs: statSync(path).mtimeMs, sizeBytes: statSync(path).size }),
-    readPrefix: (path: string, max: number) => readFileSync(path, 'utf8').slice(0, max),
-    readSuffix: (path: string, max: number) => readFileSync(path, 'utf8').slice(-max),
+    readPrefix: readHeadText,
+    readSuffix: readTailText,
   };
   const codexHistory = new CodexHistoryService(fsDeps, vi.fn());
-  const agyHistory = new AgyHistoryService(createAgySqliteStore());
+  const agyHistory = new AgyHistoryService(createAgySqliteStore(), vi.fn());
   const deleted: string[] = [];
   const endpoints = createMigrationEndpoints({
-    readText: (path) => readFileSync(path, 'utf8'),
+    readText: readRolloutText,
     writeText: (path, text) => { mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, text); },
     copyFile: (from, to) => { mkdirSync(dirname(to), { recursive: true }); copyFileSync(from, to); },
     removeFile: (path) => rmSync(path, { force: true }),
@@ -128,6 +130,22 @@ describe('migración de punta a punta', () => {
     expect(copied).not.toBeNull();
     expect(readFileSync(copied!, 'utf8')).toBe(readFileSync(ROLLOUT, 'utf8'));
     expect(w.codexHistory.findRollout(w.dirs.codexA, THREAD)).toBeNull();
+  });
+
+  // Un rollout comprimido (.zst) no se copia tal cual: se lee descomprimido y se escribe como un `.jsonl` nuevo.
+  it('codexACodex_rolloutZst_seMigraLeyendoloYRetiraElOrigen', async () => {
+    const w = world();
+    const day = join(w.dirs.codexA, 'sessions', '2026', '10', '05');
+    mkdirSync(day, { recursive: true });
+    const zst = join(day, `rollout-2026-10-05T08-00-00-${THREAD}.jsonl.zst`);
+    writeFileSync(zst, zstdCompressSync(readFileSync(ROLLOUT)));
+
+    const result = await w.service.migrate({ sourceAccountDir: w.dirs.codexA, sourceProvider: 'codex', sessionId: THREAD, cwd: CWD, destAccountDir: w.dirs.codexB, destProvider: 'codex' });
+
+    const written = w.codexHistory.findRollout(w.dirs.codexB, result.sessionId);
+    expect(written?.endsWith('.jsonl')).toBe(true);
+    expect(w.codexHistory.list(w.dirs.codexB)[0]).toMatchObject({ sessionId: result.sessionId, title: 'Lista los ficheros' });
+    expect(existsSync(zst)).toBe(false);
   });
 
   it('codexACodex_elDestinoYaTieneLaConversacion_lanzaYNoTocaElOrigen', async () => {

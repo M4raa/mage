@@ -3,7 +3,7 @@ import { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { motion } from 'motion/react';
 import type { MoveDestination } from '../../panels/panelLayoutOps';
-import { POPOVER_VARIANTS } from '../../motionPresets';
+import { menuDirectionFor, menuVariantsFor } from '../../motionPresets';
 import { Icon } from '../Icon';
 import { useT } from '../../../i18n/uiLanguage';
 
@@ -59,13 +59,14 @@ export function PanelMoveMenu({
   // destino (30) + el item "Esconder icono", que lleva dos lineas (44).
   const left = Math.min(x, window.innerWidth - 200);
   const top = Math.min(y, window.innerHeight - (destinations.length + 2) * 30 - 84);
+  const direction = menuDirectionFor(y, top);
 
   return createPortal(
     <>
       {/* Capa invisible: un clic fuera cierra el menu. */}
       <div className="fixed inset-0 z-[9998]" onClick={onClose} onContextMenu={(e) => { e.preventDefault(); onClose(); }} />
       <motion.div
-        variants={POPOVER_VARIANTS}
+        variants={menuVariantsFor(direction)}
         initial="initial"
         animate="animate"
         exit="exit"
