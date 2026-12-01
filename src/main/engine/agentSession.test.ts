@@ -66,6 +66,20 @@ describe('AgentSession ciclo de vida', () => {
   });
 });
 
+describe('AgentSession stdin del CLI', () => {
+  it('stdinError_epipe_seAnotaYNoLanza', () => {
+    const log = vi.fn();
+    const h = harness(undefined, log);
+    h.session.start();
+    const eventsBefore = h.events.length;
+
+    expect(() => h.children[0]!.stdin.emit('error', Object.assign(new Error('write EPIPE'), { code: 'EPIPE' }))).not.toThrow();
+
+    expect(log).toHaveBeenCalledWith('warn', 'Escritura en el stdin del CLI fallida (el proceso ya terminó)', { sessionId: 's1', code: 'EPIPE' });
+    expect(h.events).toHaveLength(eventsBefore);
+  });
+});
+
 describe('AgentSession protocolo de control (D2/D3)', () => {
   it('start_registraLosHooksAlArrancarYPideElContexto', () => {
     // El CLI no emite su init hasta recibir algo por stdin: el initialize es lo primero que se manda.

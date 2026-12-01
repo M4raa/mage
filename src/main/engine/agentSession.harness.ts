@@ -25,7 +25,8 @@ export class FakeStream extends EventEmitter {
 export class FakeChild extends EventEmitter {
   readonly stdout = new FakeStream();
   readonly stderr = new FakeStream();
-  readonly stdin = { write: vi.fn(), end: vi.fn() };
+  // Emisor, como el `Writable` real: un `'error'` sin listeners lanza, que es justo lo que pasa con un EPIPE.
+  readonly stdin = Object.assign(new EventEmitter(), { write: vi.fn(), end: vi.fn() });
   readonly kill = vi.fn();
   readonly pid = FAKE_PID;
 

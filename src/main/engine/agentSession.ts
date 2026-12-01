@@ -159,6 +159,14 @@ export class AgentSession {
       this.deps.emit({ kind: 'error', localized: describeSpawnError(err) });
       if (this.child === child) this.onExit(null, null);
     });
+    // Un EPIPE al escribir justo cuando el hijo muere es una excepcion no capturada si nadie escucha el
+    // `error` del stdin. Solo se anota: el cierre del proceso ya lo gestionan sus handlers de `exit`/`error`.
+    child.stdin.on('error', (err) => {
+      this.log('warn', 'Escritura en el stdin del CLI fallida (el proceso ya terminó)', {
+        sessionId: this.deps.params.sessionId,
+        code: (err as NodeJS.ErrnoException).code,
+      });
+    });
     // Solo se atiende el exit del hijo VIGENTE (B4): si el viejo muere mientras el nuevo ya arranco,
     // su `exit` tardio pondria `this.child = null` (dejando huerfano al nuevo, que `stop()` ya no
     // mata), emitiria "el proceso termino inesperadamente" sobre un turno que iba bien y cancelaria sus permisos.
