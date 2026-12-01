@@ -2732,6 +2732,7 @@
   "sidebar.tray.none": "No conversation needs you",
   "sidebar.tray.noProject": "no project",
   "sidebar.tray.title": "Need you",
+  "sidebar.unassigned.newIn": "New conversation with no project",
   "sidebar.unassigned.title": "No project",
   "tabs.bar.listLabel": "Open conversations",
   "tabs.bar.listPaneLabel": "Open conversations (pane {path})",

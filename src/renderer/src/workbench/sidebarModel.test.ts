@@ -12,6 +12,7 @@ import {
   needsTray,
   needsYou,
   nextNeeding,
+  projectCounts,
   projectNameOfRow,
   rowGlyph,
   type RowGlyph,
@@ -796,5 +797,39 @@ describe('projectNameOfRow', () => {
 
   it('projectNameOfRow_folderRow_returnsFolderName', () => {
     expect(projectNameOfRow(historyRow({ cwd: 'C:\\vg\\proyecto-a' }), groupCtx())).toBe('proyecto-a');
+  });
+});
+
+describe('projectCounts', () => {
+  const FOLDER_KEY = 'd:c:/vg/proyecto-a';
+
+  it('projectCounts_pinnedRow_notCounted', () => {
+    const rows = [historyRow({ sessionId: 'a' }), historyRow({ sessionId: 'b' }), historyRow({ sessionId: 'fijada' })];
+    const groups = groupSidebarRows(rows, groupCtx({ pinnedIds: new Set(['fijada']) }));
+
+    const counts = projectCounts(groups, {});
+
+    expect(counts.get(FOLDER_KEY)).toBe(2);
+  });
+
+  it('projectCounts_subsessions_counted', () => {
+    const rows = [
+      historyRow({ sessionId: 'madre' }),
+      historyRow({ sessionId: 'hija', createdByConversationId: 'madre' }),
+      historyRow({ sessionId: 'nieta', createdByConversationId: 'hija' }),
+    ];
+    const groups = groupSidebarRows(rows, groupCtx());
+
+    const counts = projectCounts(groups, {});
+
+    expect(counts.get(FOLDER_KEY)).toBe(3);
+  });
+
+  it('projectCounts_emptyProject_isZero', () => {
+    const groups = groupSidebarRows([], groupCtx({ projects: [project({ id: 'p1' })] }));
+
+    const counts = projectCounts(groups, {});
+
+    expect(counts.get('p:p1')).toBe(0);
   });
 });

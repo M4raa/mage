@@ -121,6 +121,9 @@ export interface AppSettings {
   // Orden de las carpetas de proyecto del lateral, por clave de grupo (`p:<projectId>` o `d:<carpeta>`). Solo lo
   // cambia el usuario al arrastrar una carpeta; una carpeta nueva entra arriba del todo. Solo lo lee el renderer.
   readonly projectOrder: readonly string[];
+  // Tarjetas de proyecto PLEGADAS en el lateral, por clave de grupo (`p:<projectId>` o `d:<carpeta>`). Se guarda lo
+  // plegado: lo desplegado es lo de por defecto, así que una carpeta nueva nace desplegada. Solo lo lee el renderer.
+  readonly collapsedProjects: readonly string[];
   // Ids de conversación archivadas: salen del lateral salvo con el chip «Archivadas».
   readonly archivedConversations: readonly string[];
   // Preferencia de tema base (claro/oscuro/sistema). Default 'dark' para preservar el aspecto actual.
@@ -320,6 +323,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   chatProjects: [],
   pinnedConversations: [],
   projectOrder: [],
+  collapsedProjects: [],
   archivedConversations: [],
   theme: 'dark',
   accountAvatarsPlacement: 'top',

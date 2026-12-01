@@ -2734,6 +2734,7 @@ export interface MessageValues {
   readonly "sidebar.tray.none": never;
   readonly "sidebar.tray.noProject": never;
   readonly "sidebar.tray.title": never;
+  readonly "sidebar.unassigned.newIn": never;
   readonly "sidebar.unassigned.title": never;
   readonly "tabs.bar.listLabel": never;
   readonly "tabs.bar.listPaneLabel": { readonly "path": string | number };

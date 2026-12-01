@@ -21,7 +21,7 @@ export function withIdPresence(list: readonly string[], id: string, present: boo
   return present ? [...list, id] : list.filter((candidate) => candidate !== id);
 }
 
-export type HistoryActions = Pick<WorkbenchState, 'saveChatProject' | 'deleteChatProject' | 'assignChatProject' | 'loadConversationHistory' | 'togglePinnedConversation' | 'setConversationArchived' | 'ensureProjectOrder' | 'moveProject'>;
+export type HistoryActions = Pick<WorkbenchState, 'saveChatProject' | 'deleteChatProject' | 'assignChatProject' | 'loadConversationHistory' | 'togglePinnedConversation' | 'setConversationArchived' | 'ensureProjectOrder' | 'moveProject' | 'toggleProjectCollapsed'>;
 
 export interface HistoryDeps {
   readonly mage: MageApi;
@@ -46,6 +46,7 @@ export function createHistoryActions(deps: HistoryDeps): HistoryActions {
           ...s.settings,
           chatProjects: s.settings.chatProjects.filter((p) => p.id !== projectId),
           projectOrder: s.settings.projectOrder.filter((key) => key !== `p:${projectId}`),
+          collapsedProjects: s.settings.collapsedProjects.filter((key) => key !== `p:${projectId}`),
         },
         tabs: s.tabs.map((t) => t.projectId === projectId ? { ...t, projectId: undefined } : t),
       }));
@@ -94,6 +95,14 @@ export function createHistoryActions(deps: HistoryDeps): HistoryActions {
       const next = moveProjectKey(current, key, beforeKey);
       if (next === current) return;
       set((s) => ({ settings: { ...s.settings, projectOrder: next } }));
+      deps.persistSettings();
+    },
+
+    // Pliega o despliega la tarjeta de un proyecto; lo plegado se guarda y sobrevive al reinicio.
+    toggleProjectCollapsed: (key) => {
+      const current = get().settings.collapsedProjects;
+      const next = withIdPresence(current, key, !current.includes(key));
+      set((s) => ({ settings: { ...s.settings, collapsedProjects: next } }));
       deps.persistSettings();
     },
 
