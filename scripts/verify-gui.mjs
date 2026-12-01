@@ -293,9 +293,9 @@ async function openLibraryPreview(page) {
 // Nombre con el que sale la skill de prueba (el `name` de su frontmatter; la carpeta, `LIBRARY_SKILL_ID`, va de alias).
 const LIBRARY_SKILL_NAME = 'tdd-workflow';
 
-// Skills › «Añadir desde el catálogo» con «Para:» en la cuenta `cuenta` (ruta exacta), y la acción `action` (install|remove)
-// sobre la skill de prueba; vuelve a la lista de Skills. `false` si la cuenta no está en el selector.
-async function applyCatalogSkillFor(page, cuenta, action) {
+// Skills › «Añadir desde el catálogo» con «Para:» en la cuenta `cuenta` (ruta exacta): instala la skill de prueba y vuelve
+// a la lista de Skills. `false` si la cuenta no está en el selector.
+async function installCatalogSkillFor(page, cuenta) {
   await page.locator(MODAL).first().getByRole('tab', { name: uiRegExp('settings.sections.skills.nav') }).click();
   if (!(await selectCapabilityAccount(page, cuenta))) return false;
   await page.locator('[data-skills-catalog]').click();
@@ -304,17 +304,11 @@ async function applyCatalogSkillFor(page, cuenta, action) {
   const value = await picker.locator('option').evaluateAll((options, wanted) => options.map((o) => o.value).find((v) => v.toLowerCase() === wanted.toLowerCase()) ?? null, cuenta);
   if (value === null) return false;
   await picker.selectOption(value);
-  if (action === 'install') {
-    const dialog = page.locator(`[data-library-preview="${LIBRARY_SKILL_ID}"]`);
-    await openLibraryPreview(page);
-    await dialog.locator('[data-library-action="install"]').click();
-    await dialog.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
-  } else {
-    await openCatalogRecord(page, LIBRARY_SKILL_ID);
-    await page.locator('[data-record-list="catalog"] [data-library-action="remove"]').click();
-  }
-  const status = action === 'install' ? 'installed' : 'none';
-  await page.locator(`[data-library-entry="${LIBRARY_SKILL_ID}"][data-library-status="${status}"]`).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+  const dialog = page.locator(`[data-library-preview="${LIBRARY_SKILL_ID}"]`);
+  await openLibraryPreview(page);
+  await dialog.locator('[data-library-action="install"]').click();
+  await dialog.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+  await page.locator(`[data-library-entry="${LIBRARY_SKILL_ID}"][data-library-status="installed"]`).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
   await page.locator('[data-catalog-back]').click();
   return true;
 }
@@ -13962,7 +13956,7 @@ const CHECKS = [
       };
       try {
         await openSettingsDialog(page);
-        if (!(await applyCatalogSkillFor(page, cuenta, 'install'))) return { ok: false, detail: 'sin la cuenta de prueba en los selectores' };
+        if (!(await installCatalogSkillFor(page, cuenta))) return { ok: false, detail: 'sin la cuenta de prueba en los selectores' };
         await fila.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
         const enAjustes = await fila.count();
         await cerrarAjustes();
