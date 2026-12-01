@@ -6,7 +6,7 @@
 import type { GuardContext, KeybindingAction, KeybindingScope } from './actionCatalog';
 import { KEYBINDING_ACTIONS } from './actionCatalog';
 import type { KeyEventLike, ParsedKeyCombo } from './keyParser';
-import { displayKeyCombo, isBareAlphanumeric, matchesKeyboardEvent, parseKeyCombo } from './keyParser';
+import { displayKeyCombo, effectiveCombo, isBareAlphanumeric, matchesKeyboardEvent } from './keyParser';
 
 export interface KeybindingOverride {
   readonly actionId: string;
@@ -26,16 +26,6 @@ export interface ResolveKeyEventParams {
   readonly guardContext: GuardContext;
   // Inyectable para tests; por defecto el catalogo real de la app.
   readonly catalog?: readonly KeybindingAction[];
-}
-
-// Combinacion EFECTIVA de una accion: el override del usuario si es valido, si no el default del
-// catalogo. Un override presente pero MALFORMADO (combinacion invalida) se trata como "sin override" y
-// cae al default — nunca deja la accion sin atajo por un valor corrupto en el fichero (§5).
-function effectiveCombo(action: KeybindingAction, overrides: readonly KeybindingOverride[]): ParsedKeyCombo | null {
-  const override = overrides.find((o) => o.actionId === action.id);
-  const fromOverride = override === undefined ? null : parseKeyCombo(override.keys);
-  if (fromOverride !== null) return fromOverride;
-  return action.defaultKeys === null ? null : parseKeyCombo(action.defaultKeys);
 }
 
 // Texto del atajo EFECTIVO de una accion para la interfaz (override valido o default), o null si no tiene.

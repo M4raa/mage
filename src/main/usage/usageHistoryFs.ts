@@ -2,6 +2,7 @@ import { open, readdir, stat } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { z } from 'zod';
 import { HOURS_PER_DAY } from '@shared/usageHistory';
+import { isCompressedRollout, readRolloutRange, rolloutSizeBytes } from '../conversations/rolloutFile';
 import { EMPTY_CACHE, USAGE_HISTORY_CACHE_VERSION, type TranscriptFile, type TranscriptFormat, type UsageHistoryCache } from './usageHistoryService';
 
 // El disco de «Cuentas y consumo» (P-038 V11): listar transcripciones, leer un rango de bytes y validar la caché. Todo
@@ -11,8 +12,8 @@ const JSONL = '.jsonl';
 const SUBAGENTS_DIR = 'subagents';
 
 // Los registros de una raíz según su formato.
-export function listTranscriptsOf(dir: string, format: TranscriptFormat): Promise<readonly TranscriptFile[]> {
-  if (format === 'codex') return listCodexRollouts(dir);
+export function listTranscriptsOf(dir: string, format: TranscriptFormat, onUnreadable?: UnreadableRollout): Promise<readonly TranscriptFile[]> {
+  if (format === 'codex') return listCodexRollouts(dir, onUnreadable);
   return format === 'agy' ? listAgyConversations(dir) : listTranscripts(dir);
 }
 
@@ -33,24 +34,55 @@ export async function listAgyConversations(dir: string): Promise<readonly Transc
   return result;
 }
 
-const CODEX_ROLLOUT = /^rollout-.*\.jsonl$/;
+// Con `.zst` opcional: Codex Desktop comprime los rollouts que llevan días sin escribirse.
+const CODEX_ROLLOUT = /^rollout-.*\.jsonl(\.zst)?$/;
 // Profundidad de `sessions/AAAA/MM/DD/`: no se baja más (ni se sigue nada raro que haya debajo).
 const CODEX_DATE_DEPTH = 3;
 
-// `<CODEX_HOME>/sessions/AAAA/MM/DD/rollout-<fecha>-<id>.jsonl` (P-039 F2). Cada registro es una conversación.
-export async function listCodexRollouts(sessionsDir: string, depth = 0): Promise<readonly TranscriptFile[]> {
+// Se llama con la ruta de un rollout comprimido que no se pudo descomprimir (corrupto o por encima del tope): no cuenta.
+export type UnreadableRollout = (path: string, error: Error) => void;
+
+// `<CODEX_HOME>/sessions/AAAA/MM/DD/rollout-<fecha>-<id>.jsonl[.zst]`. Cada registro es una conversación.
+export async function listCodexRollouts(sessionsDir: string, onUnreadable?: UnreadableRollout, depth = 0): Promise<readonly TranscriptFile[]> {
+  if (depth === CODEX_DATE_DEPTH) return listRolloutsOfDay(sessionsDir, onUnreadable);
   const result: TranscriptFile[] = [];
   for (const entry of await readDirOrEmpty(sessionsDir)) {
-    const path = join(sessionsDir, entry);
-    if (depth === CODEX_DATE_DEPTH) {
-      if (!CODEX_ROLLOUT.test(entry)) continue;
-      const file = await describe(path, basename(entry, JSONL));
-      if (file !== null) result.push(file);
-      continue;
-    }
-    result.push(...(await listCodexRollouts(path, depth + 1)));
+    result.push(...(await listCodexRollouts(join(sessionsDir, entry), onUnreadable, depth + 1)));
   }
   return result;
+}
+
+// Los rollouts de un día. Un hilo con su `.jsonl` y su `.jsonl.zst` (Codex escribe en el `.jsonl` un hilo que ya estaba
+// comprimido, o comprime y borra) cuenta UNA vez: el de fecha más reciente; en empate, el `.jsonl`.
+async function listRolloutsOfDay(dir: string, onUnreadable?: UnreadableRollout): Promise<readonly TranscriptFile[]> {
+  const byThread = new Map<string, TranscriptFile>();
+  for (const entry of await readDirOrEmpty(dir)) {
+    if (!CODEX_ROLLOUT.test(entry)) continue;
+    const sessionId = basename(entry, isCompressedRollout(entry) ? `${JSONL}.zst` : JSONL);
+    const file = await describeRollout(join(dir, entry), sessionId, onUnreadable);
+    if (file === null) continue;
+    const other = byThread.get(sessionId);
+    if (other === undefined || isNewerRollout(file, other)) byThread.set(sessionId, file);
+  }
+  return [...byThread.values()];
+}
+
+function isNewerRollout(candidate: TranscriptFile, current: TranscriptFile): boolean {
+  if (candidate.mtimeMs !== current.mtimeMs) return candidate.mtimeMs > current.mtimeMs;
+  return !isCompressedRollout(candidate.path);
+}
+
+// Un `.zst` pesa su contenido descomprimido (los desplazamientos de lectura son sobre él). Si no se puede descomprimir, no
+// cuenta y se avisa; el fallo de un `.jsonl` normal sigue propagándose como siempre.
+async function describeRollout(path: string, sessionId: string, onUnreadable?: UnreadableRollout): Promise<TranscriptFile | null> {
+  const file = await describe(path, sessionId);
+  if (file === null || !isCompressedRollout(path)) return file;
+  try {
+    return { ...file, sizeBytes: rolloutSizeBytes(path) };
+  } catch (error) {
+    onUnreadable?.(path, error as Error);
+    return null;
+  }
 }
 
 // `<proyecto>/<sesión>.jsonl` y los de sus subagentes `<proyecto>/<sesión>/subagents/*.jsonl` (cuentan para su sesión).
@@ -99,6 +131,7 @@ async function describe(path: string, sessionId: string): Promise<TranscriptFile
 
 export async function readRange(path: string, start: number, end: number): Promise<Buffer> {
   if (!Number.isInteger(start) || !Number.isInteger(end) || start < 0 || end < start) throw new Error(`Rango no valido para ${path}: ${start}..${end}`);
+  if (isCompressedRollout(path)) return readRolloutRange(path, start, end);
   const handle = await open(path, 'r');
   try {
     const buffer = Buffer.alloc(end - start);

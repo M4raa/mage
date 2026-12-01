@@ -1,9 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import { foreignText, localized } from '@shared/i18n/localizedText';
 import { IDLE_UPDATE_STATE } from '@shared/update';
-import { canCheckForUpdates, updateStatusText } from './updateStatus';
+import { canCheckForUpdates, updateStatusText, updateTone } from './updateStatus';
 
 describe('updateStatus (#15)', () => {
+  it('updateTone_cadaEstado_devuelveSuTono', () => {
+    expect(updateTone(IDLE_UPDATE_STATE)).toBe('off');
+    expect(updateTone({ kind: 'checking' })).toBe('off');
+    expect(updateTone({ kind: 'upToDate', version: '0.1.3' })).toBe('ok');
+    expect(updateTone({ kind: 'error', message: foreignText('x') })).toBe('err');
+    expect(updateTone({ kind: 'downloading', version: '0.1.4' })).toBe('warn');
+    expect(updateTone({ kind: 'ready', version: '0.1.4', releaseNotes: null })).toBe('warn');
+  });
+
   it('updateStatusText_cadaEstado_loDiceConSuVersionOMotivo', () => {
     expect(updateStatusText(IDLE_UPDATE_STATE)).toContain('Todavía no');
     expect(updateStatusText({ kind: 'checking' })).toBe('Buscando actualizaciones…');

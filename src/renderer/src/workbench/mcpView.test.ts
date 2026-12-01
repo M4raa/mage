@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { foreignText, localized } from '@shared/i18n/localizedText';
 import type { McpExtensionView, McpInventory, McpInventoryRow } from '@shared/mcp';
-import { mcpAuthMessage, buildClaudeConnectorGroups, connectorColumns, buildMcpTable, buildServersTable, describeCheckedAt, filterMcpTable, mcpStatusLabel, mergeLiveStatuses, statusTone, summarizeStatus, tagSessionServers } from './mcpView';
+import { authMessagesOf, mcpAuthKey, mcpAuthMessage, buildClaudeConnectorGroups, connectorColumns, buildMcpTable, describeCheckedAt, isServerRow, mcpStatusLabel, mcpTabCounts, mergeLiveStatuses, serverSummary, statusTone, summarizeStatus, tagSessionServers } from './mcpView';
+import { mcpProblems } from './components/settings/settingsSections';
 
 const row = (patch: Partial<McpInventoryRow>): McpInventoryRow => ({
   name: 'a',
@@ -16,6 +17,7 @@ const row = (patch: Partial<McpInventoryRow>): McpInventoryRow => ({
   ownedBy: null,
   onlyIn: null,
   exportedToAgy: false,
+  missingValues: [],
   ...patch,
 });
 const inventory = (rows: McpInventoryRow[]): McpInventory => ({ rows, unshared: [], commonVersion: null, warnings: [] });
@@ -73,6 +75,19 @@ describe('buildMcpTable', () => {
     expect(first).toMatchObject({ name: 'a', kind: 'server', typeLabel: 'Local', statusLabel: 'Conectado', badges: [{ kind: 'common', label: 'Mage' }] });
   });
 
+  it('buildMcpTable_comunConUnValorQueFalta_esUnProblemaAunqueConecte', () => {
+    const [first] = buildMcpTable(inventory([row({ missingValues: ['A'] })]), { '/c1': [{ name: 'a', status: 'connected', scope: null }] });
+
+    expect(first).toMatchObject({ tone: 'error', statusLabel: 'Falta un valor guardado' });
+    expect(mcpProblems([first!])).toEqual({ count: 1, tone: 'err' });
+  });
+
+  it('buildMcpTable_comunDesactivadoConUnValorQueFalta_noCuenta', () => {
+    const [first] = buildMcpTable(inventory([row({ missingValues: ['A'], disabled: true })]), {});
+
+    expect(mcpProblems([first!])).toBeNull();
+  });
+
   it('buildMcpTable_desactivado_ganaAlEstado', () => {
     const [first] = buildMcpTable(inventory([row({ disabled: true })]), { '/c1': [{ name: 'a', status: 'connected', scope: null }] });
 
@@ -125,16 +140,57 @@ describe('buildMcpTable › needsAuth', () => {
   });
 });
 
-describe('filterMcpTable', () => {
-  const rows = buildMcpTable(inventory([row({ name: 'huginndb' }), row({ name: 'playwright', transport: 'http' })]), {});
+describe('serverSummary', () => {
+  const summaryOf = (patch: Partial<McpInventoryRow>): string => serverSummary(buildMcpTable(inventory([row(patch)]), {})[0]!);
 
-  it('filterMcpTable_vacio_todo', () => {
-    expect(filterMcpTable(rows, '  ')).toHaveLength(2);
+  it('serverSummary_commonInTwoProviders_listsProvidersAndCount', () => {
+    expect(summaryOf({ providers: ['claude', 'codex'], accounts: ['/c1', '/c2', '/c3'] })).toBe('Común de Mage · se carga en Claude, Codex · 3 cuentas');
   });
 
-  it('filterMcpTable_porNombreOTipo_sinMayusculas', () => {
-    expect(filterMcpTable(rows, 'HUGIN').map((r) => r.name)).toEqual(['huginndb']);
-    expect(filterMcpTable(rows, 'remoto').map((r) => r.name)).toEqual(['playwright']);
+  it('serverSummary_loadedNowhere_saysSo', () => {
+    expect(summaryOf({ providers: [], accounts: [] })).toBe('Común de Mage · no se carga en ninguna');
+  });
+
+  it('serverSummary_oneAccount_singular', () => {
+    expect(summaryOf({ providers: ['claude'], accounts: ['/c1'] })).toBe('Común de Mage · se carga en Claude · 1 cuenta');
+  });
+
+  it('serverSummary_providersWithoutAccounts_omitsTheCount', () => {
+    expect(summaryOf({ providers: ['codex'], accounts: [] })).toBe('Común de Mage · se carga en Codex');
+  });
+
+  it('serverSummary_exportedToAgy_marksTheCopy', () => {
+    expect(summaryOf({ providers: ['claude', 'agy'], accounts: ['/c1'], exportedToAgy: true })).toBe('Común de Mage · se carga en Claude, agy (copia) · 1 cuenta');
+  });
+
+  it('serverSummary_foreignOrigin_usesItsBadgeLabel', () => {
+    const origin = { kind: 'account' as const, label: localized('mcp.main.originAccount', { name: 'claude-p' }), path: '/c.json', accountDir: '/c1', projectDir: null, importId: 'account|/c.json||a' };
+
+    expect(summaryOf({ origins: [origin], common: null, providers: ['claude'], accounts: ['/c1'] })).toBe('Cuenta claude-p · se carga en Claude · 1 cuenta');
+  });
+});
+
+describe('authMessagesOf', () => {
+  it('authMessagesOf_twoServers_keepsOnlyTheRequestedOne', () => {
+    const messages = { [mcpAuthKey('/c1', 'figma')]: 'a', [mcpAuthKey('/c2', 'figma')]: 'b', [mcpAuthKey('/c1', 'otro-figma')]: 'c' };
+
+    expect(authMessagesOf(messages, 'figma').map(([, message]) => message)).toEqual(['a', 'b']);
+  });
+
+  it('authMessagesOf_noMessages_empty', () => {
+    expect(authMessagesOf({}, 'figma')).toEqual([]);
+  });
+});
+
+describe('mcpTabCounts', () => {
+  it('mcpTabCounts_connectorsServersAndExtensions_splitsTheTable', () => {
+    const table = buildMcpTable(inventory([row({})]), { '/c1': [reported('claude.ai Miro', 'connected'), reported('plugin:figma:figma', 'connected')] });
+
+    expect(mcpTabCounts(table, 4)).toEqual({ servers: 2, connectors: 1, extensions: 4 });
+  });
+
+  it('mcpTabCounts_emptyTable_allZero', () => {
+    expect(mcpTabCounts([], 0)).toEqual({ servers: 0, connectors: 0, extensions: 0 });
   });
 });
 
@@ -177,8 +233,8 @@ describe('mcpAuthMessage', () => {
 });
 
 describe('pestaña Servidores', () => {
-  it('buildServersTable_sinConectoresDeClaudeAi_peroConPluginsYSoloClaude', () => {
-    const rows = buildServersTable(inventory([row({})]), { '/c1': [reported('claude.ai Miro', 'needs-auth'), reported('plugin:figma:figma', 'connected')] });
+  it('isServerRow_sinConectoresDeClaudeAi_peroConPluginsYSoloClaude', () => {
+    const rows = buildMcpTable(inventory([row({})]), { '/c1': [reported('claude.ai Miro', 'needs-auth'), reported('plugin:figma:figma', 'connected')] }).filter(isServerRow);
 
     expect(rows.map((r) => [r.kind, r.name, r.ownedBy])).toEqual([
       ['server', 'a', null],
@@ -187,13 +243,12 @@ describe('pestaña Servidores', () => {
     expect(rows[0]!.providers).toEqual(['claude', 'codex', 'local']);
   });
 
-  it('buildMcpTable_origenConFraseDeMage_laInsigniaYElFiltroUsanElTextoTraducido', () => {
+  it('buildMcpTable_origenConFraseDeMage_laInsigniaUsaElTextoTraducido', () => {
     const origin = { kind: 'account' as const, label: localized('mcp.main.originAccount', { name: 'claude-p' }), path: '/c.json', accountDir: '/c1', projectDir: null, importId: 'account|/c.json||a' };
 
     const rows = buildMcpTable(inventory([row({ origins: [origin] })]), {});
 
     expect(rows[0]!.badges).toEqual([{ kind: 'account', label: 'Cuenta claude-p' }]);
-    expect(filterMcpTable(rows, 'cuenta CLAUDE-P')).toHaveLength(1);
   });
 });
 

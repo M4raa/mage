@@ -335,6 +335,24 @@ describe('uninstallOwnedFiles', () => {
     expect(text(REGISTRY_PATH)).toBe(registryBefore);
   });
 
+  it('uninstallOwnedFiles_modifiedFileWithDiscardChanges_removesItAndTheEntries', () => {
+    // Arrange
+    const { ctx, put, install, fs } = setup();
+    install(v1());
+    const script = join(TARGET_ROOT, 'scripts/run.sh');
+    put(script, 'echo del usuario');
+    const added = join(TARGET_ROOT, 'notas-del-usuario.md');
+    put(added, 'mío');
+    // Act
+    const result = uninstallOwnedFiles(ctx, REF, true);
+    // Assert
+    expect(result.status).toBe('uninstalled');
+    expect(fs.exists(script)).toBe(false);
+    expect(fs.exists(join(TARGET_ROOT, 'SKILL.md'))).toBe(false);
+    expect(fs.exists(added)).toBe(true);
+    expect(loadOwnershipRegistry(ctx.fs, REGISTRY_PATH).entries).toEqual([]);
+  });
+
   it('uninstallOwnedFiles_ownFileAlreadyMissing_removesEntry', () => {
     // Arrange
     const { ctx, install, fs } = setup();

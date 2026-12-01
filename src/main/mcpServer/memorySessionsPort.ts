@@ -1,5 +1,5 @@
 import type { CreationRequest, CreationTarget, CreateSessionCommand, MageSessionsPort, SessionMetadata } from './sessionsPort';
-import type { AskCreatorInput, AskCreatorOutput, CancelInput, CancelOutput, CloseOutput, CreateOutput, ListInput, PublicMessage, SendInput, SendOutput, StatusOutput, UsageAccountEntry } from './types';
+import type { AskCreatorInput, AskCreatorOutput, CancelInput, CancelOutput, CloseOutput, CreateOutput, ListInput, PublicMessage, SendInput, SendOutput, SetResumeOnResetInput, SetResumeOnResetOutput, StatusOutput, UsageAccountEntry } from './types';
 import { createdBySchema, publicMessageSchema, statusOutputSchema, utcSchema } from './schemas';
 
 export interface MemorySessionSeed {
@@ -95,6 +95,9 @@ export class MemorySessionsPort implements MageSessionsPort {
   async getUsage(input: { readonly accountIds: readonly string[] }): Promise<readonly UsageAccountEntry[]> {
     const wanted = new Set(input.accountIds);
     return (this.options.usage ?? []).filter((entry) => wanted.has(entry.accountId)).map((entry) => structuredClone(entry));
+  }
+  async setResumeOnReset(input: SetResumeOnResetInput): Promise<SetResumeOnResetOutput> {
+    return { enabled: input.enabled };
   }
   private findSession(conversationId: string): MemorySession {
     const session = this.sessions.get(conversationId);

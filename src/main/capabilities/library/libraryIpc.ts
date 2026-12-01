@@ -9,6 +9,8 @@ export interface LibraryIpcDeps {
   readonly handle: (channel: string, listener: (event: unknown, arg: unknown) => unknown) => void;
   // Perezoso: depende de `app.getPath('userData')`.
   readonly service: () => LibraryService;
+  // Tras una acción aplicada (`done`): main pone al día lo que depende del disco (el catálogo «/» de una skill).
+  readonly afterApply: (target: LibraryTarget) => void;
 }
 
 const LIBRARY_ACTIONS = ['install', 'enable', 'disable', 'update', 'remove'] as const;
@@ -42,6 +44,9 @@ export function registerLibraryIpc(deps: LibraryIpcDeps): void {
   deps.handle(IpcChannel.LibraryPreview, (_event, arg) => deps.service().preview(parseLibraryTarget(arg)));
   deps.handle(IpcChannel.LibraryApply, (_event, arg) => {
     const { action, secrets, ...target } = parseLibraryApplyParams(arg);
-    return deps.service().apply(action, target, secrets);
+    return deps.service().apply(action, target, secrets).then((result) => {
+      if (result.status === 'done') deps.afterApply(target);
+      return result;
+    });
   });
 }

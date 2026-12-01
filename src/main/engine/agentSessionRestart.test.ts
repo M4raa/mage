@@ -26,6 +26,20 @@ describe('AgentSession reinicio automatico (C1)', () => {
     expect(h.plans[1]).toMatchObject({ sessionId: 's1', resume: true }); // reanudando el hilo
   });
 
+  it('onExit_conTituloDeArranque_reanudaSinRepetirElTitulo', () => {
+    // `-n` con `--resume` vuelve a escribir el nombre: repetirlo desharia un renombrado posterior.
+    const h = harness(undefined, undefined, { title: 'Mi encargo' });
+    h.session.start();
+    emitLine(h.children[0]!, [{ kind: 'session_init', sessionId: 's1', model: 'sonnet', tools: [], mcpServers: [], slashCommands: [], skills: [], plugins: [], pluginErrors: [] }]);
+
+    h.children[0]!.exit(1, null);
+    h.runPendingTimer();
+
+    expect(h.plans[0]?.title).toBe('Mi encargo');
+    expect(h.plans[1]).toMatchObject({ sessionId: 's1', resume: true });
+    expect(h.plans[1]).not.toHaveProperty('title');
+  });
+
   it('onExit_trasConversationReset_reanudaLaConversacionDeDespuesDelClear', () => {
     // P-028: tras `/clear` el CLI escribe en OTRO .jsonl; reanudar el id del arranque volveria a antes.
     const h = harness();

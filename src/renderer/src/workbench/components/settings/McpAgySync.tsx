@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { renderLocalized } from '@shared/i18n/localizedText';
 import type { McpAgyChange, McpAgySyncPreview } from '@shared/mcp';
 import { useMcpStore } from '../../mcpStore';
-import { Icon } from '../Icon';
+import { BUTTON_CLASS as KIT_BUTTON_CLASS, Note } from './SettingsKit';
 import { MCP_BUTTON_CLASS as BUTTON_CLASS, MCP_DIALOG_PANEL_CLASS, MCP_DIALOG_SCRIM_CLASS, MCP_PRIMARY_BUTTON_CLASS, stopEscape } from './mcpStyles';
 import { useT } from '../../../i18n/uiLanguage';
 import { formatDateTime } from '../../../i18n/format';
@@ -36,31 +36,30 @@ export function McpAgySyncPanel(): React.JSX.Element {
       .then(setPreview)
       .catch((err: unknown) => setError(describe(err)));
   };
-  return (
-    <div data-mcp-agy-sync="true" className="flex flex-col gap-[5px] rounded-[7px] border border-mg-border-subtle bg-mg-code p-[8px_10px] text-[10.5px] text-mg-sec">
-      <div className="flex items-center gap-[8px]">
-        <span className="min-w-0 flex-1">
-          <strong className="text-mg-body">agy</strong> {t('mcp.agy.intro.start')}{' '}
-          <code>mcp_config.json</code>
-          {t('mcp.agy.intro.middle')}{' '}
-          <code>agy mcp add</code>
-          {t('mcp.agy.intro.end')}
-        </span>
-        <button onClick={open} className={BUTTON_CLASS}>
-          <Icon name="refresh" />
-          {t('mcp.agy.sync')}
-        </button>
-      </div>
-      <label className="flex items-center gap-[6px] text-mg-body2">
+  const actions = (
+    <>
+      <label className="flex items-center gap-[6px] text-[11.5px] text-mg-body2">
         <input type="checkbox" checked={agy?.auto ?? false} disabled={agy === null} onChange={(e) => void setAgyAuto(e.target.checked).catch((err: unknown) => setError(describe(err)))} />
         {t('mcp.agy.auto')}
       </label>
-      {agy?.lastSyncAt != null && <span>{t('mcp.agy.lastSync', { date: formatDateTime(new Date(agy.lastSyncAt).getTime()) })}</span>}
-      {shownError !== null && (
-        <span role="alert" className="text-mg-danger">
-          {shownError}
-        </span>
-      )}
+      <button type="button" onClick={open} className={KIT_BUTTON_CLASS}>
+        {t('mcp.agy.syncShort')}
+      </button>
+    </>
+  );
+  return (
+    <div data-mcp-agy-sync="true">
+      <Note kind={shownError === null ? 'info' : 'warn'} actions={actions}>
+        <strong>agy</strong> {t('mcp.agy.intro.start')} <code>mcp_config.json</code>
+        {t('mcp.agy.intro.middle')} <code>agy mcp add</code>
+        {t('mcp.agy.intro.end')}
+        {agy?.lastSyncAt != null && <span className="mt-[4px] block">{t('mcp.agy.lastSync', { date: formatDateTime(new Date(agy.lastSyncAt).getTime()) })}</span>}
+        {shownError !== null && (
+          <span role="alert" className="mt-[4px] block text-mg-danger">
+            {shownError}
+          </span>
+        )}
+      </Note>
       {preview !== null && <AgySyncDialog preview={preview} onClose={() => setPreview(null)} />}
     </div>
   );

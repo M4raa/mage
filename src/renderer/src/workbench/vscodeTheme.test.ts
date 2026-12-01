@@ -52,6 +52,16 @@ describe('mapVscodeTheme', () => {
     expect(result.tokens['--color-mg-window']).toBe('#101114');
   });
 
+  it('mapVscodeTheme_editorInfo_mapeaWait', () => {
+    const result = mapVscodeTheme(theme({ colors: { 'editor.background': '#101114', 'editorInfo.foreground': '#3794ff' } }));
+    expect(result.tokens['--color-mg-wait']).toBe('#3794ff');
+  });
+
+  it('mapVscodeTheme_sinAzulInformativo_noEmiteWait', () => {
+    const result = mapVscodeTheme(theme({ colors: { 'editor.background': '#101114' } }));
+    expect(result.tokens['--color-mg-wait']).toBeUndefined();
+  });
+
   it('mapVscodeTheme_sinSideBar_panelCaeAEditorBackground', () => {
     const result = mapVscodeTheme(theme({ colors: { 'editor.background': '#101114' } }));
     expect(result.tokens['--color-mg-panel']).toBe('#101114');

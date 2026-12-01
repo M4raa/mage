@@ -21,7 +21,7 @@ describe('BUILT_IN_PROVIDERS labels', () => {
     const agy = BUILT_IN_PROVIDERS.find((provider) => provider.id === AGY_PROVIDER_ID);
 
     expect(agy?.label).toEqual({ key: 'prompt.providers.agyLabel' });
-    expect(agy === undefined ? '' : renderForLog(agy.label)).toBe('Antigravity · el CLI de Google (agy) · sin permisos');
+    expect(agy === undefined ? '' : renderForLog(agy.label)).toBe('Antigravity · el CLI de Google (agy)');
   });
 
   it('builtInProviders_agyRespaldo_sinGemini36', () => {
@@ -69,7 +69,7 @@ describe('supportsSteer', () => {
 });
 
 describe('agyModelFixesEffort', () => {
-  it.each(['gemini-3.8-flash-high', 'gemini-3.8-flash-medium', 'gemini-3.8-flash-low', 'gpt-oss-120b-medium', 'modelo-max'])(
+  it.each(['gemini-3.8-flash-high', 'gemini-3.8-flash-medium', 'gemini-3.8-flash-low', 'gpt-oss-120b-medium', 'gemini-4-hydrogen-xhigh'])(
     'agyModelFixesEffort_idConSufijo_%s_true',
     (modelId) => {
       expect(agyModelFixesEffort(modelId)).toBe(true);

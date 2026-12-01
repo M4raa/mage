@@ -740,3 +740,164 @@ describe('HostSessionsPort tarjeta Lanzar', () => {
     await expect(port.getStatus('pend-1')).rejects.toThrow('not_found: pend-1');
   });
 });
+
+describe('HostSessionsPort.createSession: detached', () => {
+  const HUMAN: CreatorFacts = { isTaskRun: false, creatorChain: [], ultracode: false };
+  const accounts = [{ id: 'acc1', provider: 'claude', name: '.claude', billing: 'subscription' as const }];
+  const withAccounts = { accounts: () => accounts, read: async () => null };
+
+  it('createSession_detached_lanzaSinCreadoraNiRegistroNiCierre', async () => {
+    // Arrange
+    const { port, deps, announced } = setup({ snapshot: snap('child-c') });
+    // Act
+    const result = await port.createSession(command({ model: 'm1', detached: true, title: 'Suelta' }));
+    // Assert: solo anota su profundidad, sin «Encargada por» (`createdBy` null)
+    expect(result).toEqual({ conversationId: 'child-c', state: 'running' });
+    expect(deps.launch).toHaveBeenCalledWith(expect.anything(), null, 'Suelta');
+    expect(deps.log.watch).not.toHaveBeenCalled();
+    expect(deps.log.recordInstruction).not.toHaveBeenCalled();
+    expect(deps.index.recordDelegation).toHaveBeenCalledTimes(1);
+    expect(deps.index.recordDelegation).toHaveBeenCalledWith('child-c', { createdBy: null, creatorChain: ['caller-c'] });
+    expect(deps.closer.register).not.toHaveBeenCalled();
+    expect(deps.coordinator.send).toHaveBeenCalledTimes(1);
+    expect(deps.coordinator.send).toHaveBeenCalledWith({ sessionId: 'child-s', text: 'Haz algo\nsegunda línea', commandId: REQUEST });
+    expect(announced).toEqual([]);
+  });
+  it('createSession_detached_noSaleEnLaListaDeLaCreadora', async () => {
+    const { port } = setup({ snapshot: snap('child-c'), views: [] });
+    await port.createSession(command({ model: 'm1', detached: true }));
+    expect(await port.listSessions({})).toEqual([]);
+    await expect(port.getStatus('child-c')).rejects.toThrow('not_found: child-c');
+  });
+  it('createSession_detachedConResumeOnReset_enciendeLaOpcionYNoRegistraCierre', async () => {
+    const { port, deps } = setup({ snapshot: snap('child-c'), usage: withAccounts });
+    await port.createSession(command({ model: 'm1', detached: true, resumeOnReset: true }));
+    expect(deps.setResumeOnReset).toHaveBeenCalledWith('child-s', true);
+    expect(deps.closer.register).not.toHaveBeenCalled();
+  });
+  it('createSession_detachedCodex_fijaElModoComoLasDemas', async () => {
+    const { port, deps } = setup({ snapshot: snap('child-c') });
+    await port.createSession(command({ target: { projectId: 'p1', accountId: 'acc2', provider: 'codex', cwd: CWD }, model: 'm1', detached: true }));
+    expect(deps.setPermissionMode).toHaveBeenCalledTimes(1);
+  });
+  it('createSession_detachedSinModeloConUsuario_esperaALaTarjetaYAlLanzarSeAbreSuelta', async () => {
+    // Arrange
+    const pending = new PendingLaunches();
+    const { port, deps, announced } = setup({ facts: HUMAN, snapshot: snap('child-c'), pending, views: [] });
+    // Act
+    const held = await port.createSession(command({ detached: true }));
+    // Assert: pendiente, sin CLI y fuera de la lista de la creadora
+    expect(held).toEqual({ conversationId: 'pend-1', state: 'awaiting_launch' });
+    expect(deps.launch).not.toHaveBeenCalled();
+    expect(deps.index.recordDelegation).not.toHaveBeenCalled();
+    expect(await port.listSessions({})).toEqual([]);
+    await expect(port.getStatus('pend-1')).rejects.toThrow('not_found: pend-1');
+    // Act: el usuario la lanza desde la tarjeta
+    await pending.launch('pend-1', { model: 'haiku', effort: 'low' });
+    // Assert: al lanzarse anota su profundidad (no antes: una pendiente aún no existe como conversación)
+    expect(deps.index.recordDelegation).toHaveBeenCalledWith('child-c', { createdBy: null, creatorChain: ['caller-c'] });
+    expect(deps.launch).toHaveBeenCalledWith(expect.objectContaining({ model: 'haiku', effort: 'low' }), null, 'Haz algo');
+    expect(deps.log.watch).not.toHaveBeenCalled();
+    expect(deps.closer.register).not.toHaveBeenCalled();
+    expect(announced.map((entry) => entry.event)).toEqual([
+      { kind: 'delegation_launch', childId: 'pend-1', title: 'Haz algo', provider: 'claude', accountId: 'acc1', model: null, effort: null, models: [] },
+      { kind: 'delegation_launch_settled', childId: 'pend-1', outcome: { launched: true, model: 'haiku', effort: 'low', conversationId: 'child-c' } },
+    ]);
+  });
+  it('createSession_detachedDescartada_laTarjetaSeCierraSinResultadoParaLaCreadora', async () => {
+    const pending = new PendingLaunches();
+    const { port, deps, announced } = setup({ facts: HUMAN, pending });
+    await port.createSession(command({ detached: true }));
+    pending.cancel('pend-1');
+    expect(deps.coordinator.send).not.toHaveBeenCalled();
+    expect(announced.map((entry) => entry.event)).toContainEqual({ kind: 'delegation_launch_settled', childId: 'pend-1', outcome: { launched: false } });
+  });
+  it('createSession_detachedMismoRequestIdDosVeces_unaSolaTarjeta', async () => {
+    const { port, announced } = setup({ facts: HUMAN });
+    const first = await port.createSession(command({ detached: true }));
+    const second = await port.createSession(command({ detached: true }));
+    expect([first, second]).toEqual([{ conversationId: 'pend-1', state: 'awaiting_launch' }, { conversationId: 'pend-1', state: 'awaiting_launch' }]);
+    expect(announced.filter((entry) => entry.event.kind === 'delegation_launch')).toHaveLength(1);
+  });
+});
+
+// El tope de profundidad cuenta una `detached` como hija de su creadora aunque no tenga cadena de resultado.
+describe('MageToolHandlers.create: detached y tope de profundidad', () => {
+  const input = { requestId: REQUEST, provider: 'claude' as const, cwd: CWD, prompt: 'x', model: 'm1' };
+  const handlersFor = (harness: ReturnType<typeof setup>, caller: { conversationId: string; creatorChain: readonly string[] }, maxDepth: number) => (
+    new MageToolHandlers({ port: harness.port, scope: snapshotScope({ accountIds: ['acc1'], caller }), store: new MemoryIdempotencyStore(), now: () => AT, maxDepth })
+  );
+
+  it('create_detachedDesdeCreadoraEnProfundidadN_laNuevaQuedaEnProfundidadNMasUno', async () => {
+    // Arrange: la creadora ya cuelga de «root-c» (cadena de 1)
+    const harness = setup({ snapshot: snap('child-c') });
+    // Act
+    await handlersFor(harness, { conversationId: 'caller-c', creatorChain: ['root-c'] }, 5).create({ ...input, detached: true });
+    // Assert: su cadena es la de la creadora más ella misma; sin «Encargada por»
+    expect(harness.deps.index.delegationOf('child-c')).toEqual({ createdBy: null, creatorChain: ['root-c', 'caller-c'] });
+  });
+  it('create_detachedDesdeCreadoraEnElTope_falla', async () => {
+    const harness = setup({ snapshot: snap('child-c') });
+    const failure = handlersFor(harness, { conversationId: 'caller-c', creatorChain: ['a', 'b'] }, 3).create({ ...input, detached: true });
+    await expect(failure).rejects.toThrow('delegation_depth_exceeded');
+    expect(harness.deps.launch).not.toHaveBeenCalled();
+  });
+  it('create_subsesionDesdeUnaDetachedEnElTope_falla', async () => {
+    // Arrange: una `detached` creada a profundidad 2 (maxDepth 3: ella es la última que puede crear)
+    const harness = setup({ snapshot: snap('child-c') });
+    await handlersFor(harness, { conversationId: 'caller-c', creatorChain: ['root-c'] }, 3).create({ ...input, detached: true });
+    const { creatorChain } = harness.deps.index.delegationOf('child-c');
+    // Act + Assert: la propia `detached` ya no puede crear ninguna, ni subsesión ni otra `detached`
+    const fromDetached = handlersFor(harness, { conversationId: 'child-c', creatorChain }, 3);
+    await expect(fromDetached.create({ ...input, requestId: '22222222-2222-4222-8222-222222222222' })).rejects.toThrow('delegation_depth_exceeded');
+    await expect(fromDetached.create({ ...input, requestId: '33333333-3333-4333-8333-333333333333', detached: true })).rejects.toThrow('delegation_depth_exceeded');
+  });
+});
+
+describe('HostSessionsPort.setResumeOnReset: sobre la propia sesión', () => {
+  const accounts = [
+    { id: 'acc1', provider: 'claude', name: '.claude', billing: 'subscription' as const },
+    { id: 'api1', provider: 'claude', name: 'api', billing: 'api-key' as const },
+    { id: 'acc2', provider: 'codex', name: '.codex', billing: 'subscription' as const },
+  ];
+  const as = (accountId: string) => {
+    const harness = setup({ usage: { accounts: () => accounts, read: async () => null } });
+    return { ...harness, port: new HostSessionsPort({ ...harness.deps, caller: { sessionId: 'caller-s', conversationId: 'caller-c', accountId } }) };
+  };
+
+  it.each([[true], [false]])('setResumeOnReset_claudePorSuscripcion_%s_actuaSobreLaSesionDelLlamante', async (enabled) => {
+    // Arrange
+    const { port, deps, announced } = as('acc1');
+    // Act
+    const result = await port.setResumeOnReset({ enabled });
+    // Assert
+    expect(result).toEqual({ enabled });
+    expect(deps.setResumeOnReset).toHaveBeenCalledTimes(1);
+    expect(deps.setResumeOnReset).toHaveBeenCalledWith('caller-s', enabled);
+    expect(announced).toEqual([{ sessionId: 'caller-s', event: { kind: 'resume_on_reset_changed', enabled } }]);
+  });
+  it('handlerSetResumeOnReset_cuerpoConIdAjeno_soloActuaSobreLaSesionDelLlamante', async () => {
+    // Arrange: el cuerpo trae el id de OTRA sesión (aunque el esquema ya lo rechaza, el handler no debe leerlo).
+    const { port, deps } = as('acc1');
+    const scope = snapshotScope({ accountIds: ['acc1'], caller: { conversationId: 'caller-c', creatorChain: [] } });
+    const handlers = new MageToolHandlers({ port, scope, store: new MemoryIdempotencyStore(), now: () => AT });
+    // Act
+    const result = await handlers.setResumeOnReset({ enabled: true, conversationId: 'child-c', sessionId: 'child-s' } as never);
+    // Assert
+    expect(result).toEqual({ enabled: true });
+    expect(deps.setResumeOnReset).toHaveBeenCalledTimes(1);
+    expect(deps.setResumeOnReset).toHaveBeenCalledWith('caller-s', true);
+  });
+  it.each([
+    ['codex', 'acc2', 'codex/subscription'],
+    ['cuenta de API', 'api1', 'claude/api-key'],
+    ['cuenta desconocida', 'nope', 'unknown/unknown'],
+  ])('setResumeOnReset_%s_rechazaConLoRecibidoYNoTocaNada', async (_name, accountId, received) => {
+    const { port, deps, announced } = as(accountId);
+    const failure = port.setResumeOnReset({ enabled: true });
+    await expect(failure).rejects.toThrow(`resume_on_reset_unsupported: ${received}`);
+    await expect(failure).rejects.toBeInstanceOf(MageValidationError);
+    expect(deps.setResumeOnReset).not.toHaveBeenCalled();
+    expect(announced).toEqual([]);
+  });
+});

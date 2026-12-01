@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { localized } from '@shared/i18n/localizedText';
-import { agyCommandName, findAgyBinary, resolveAgyBinary, type AgyResolverDeps } from './agyBinaryResolver';
+import { agyCommandName, agySpawnCommand, findAgyBinary, resolveAgyBinary, type AgyResolverDeps } from './agyBinaryResolver';
 
 // Ruta MEDIDA en Windows el 2026-08-11: %LOCALAPPDATA%\agy\bin\agy.exe.
 const WINDOWS_PATH = 'C:\\Users\\u\\AppData\\Local\\agy\\bin\\agy.exe';
@@ -85,5 +85,36 @@ describe('agyBinaryResolver', () => {
     expect(() => resolveAgyBinary(deps())).toThrow(/MAGE_AGY_BIN/);
     expect(() => resolveAgyBinary(deps())).toThrow(/agy\.exe/);
     expect(() => resolveAgyBinary(deps())).toThrow(expect.objectContaining({ localized: localized('errors.os.agyNotFound', { command: agyCommandName('win32') }) }));
+  });
+});
+
+const SCRIPT = 'C:\\repo\\scripts\\fake-agy-acp-server.mjs';
+const ELECTRON = 'C:\\repo\\node_modules\\electron\\dist\\electron.exe';
+const INSTALLED = 'C:\\Users\\u\\AppData\\Local\\agy\\bin\\agy.exe';
+
+describe('agySpawnCommand', () => {
+  it('agySpawnCommand_scriptOverrideUnpackaged_usesElectronNode', () => {
+    const log = vi.fn();
+
+    const result = agySpawnCommand(['acp'], { resolver: deps({ binOverride: SCRIPT }), isPackaged: false, execPath: ELECTRON, log });
+
+    expect(result).toEqual({ command: ELECTRON, args: [SCRIPT, 'acp'], env: { ELECTRON_RUN_AS_NODE: '1' } });
+    expect(log).not.toHaveBeenCalled();
+  });
+
+  it('agySpawnCommand_scriptOverridePackaged_ignoredWithWarning', () => {
+    const log = vi.fn();
+
+    const result = agySpawnCommand(['acp'], { resolver: deps({ binOverride: SCRIPT, fileExists: (path) => path === INSTALLED }), isPackaged: true, execPath: ELECTRON, log });
+
+    expect(result).toEqual({ command: INSTALLED, args: ['acp'], env: {} });
+    expect(log).toHaveBeenCalledTimes(1);
+    expect(log).toHaveBeenCalledWith('warn', expect.stringContaining('MAGE_AGY_BIN'), { binOverride: SCRIPT });
+  });
+
+  it('agySpawnCommand_noOverride_resolvesBinary', () => {
+    const result = agySpawnCommand(['acp'], { resolver: deps({ commandInPath: () => true }), isPackaged: false, execPath: ELECTRON, log: vi.fn() });
+
+    expect(result).toEqual({ command: 'agy.exe', args: ['acp'], env: {} });
   });
 });

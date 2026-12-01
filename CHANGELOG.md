@@ -1,8 +1,56 @@
 # Novedades de Mage
 
 Lo que cambia de una versión a otra, contado para quien usa la app. La más reciente va arriba. Mage
-enseña estas mismas notas en su pestaña de novedades al actualizarse, y en Configuración › Notas de
-versión.
+enseña estas mismas notas en su pestaña de novedades al actualizarse, y en Ajustes › Versiones.
+
+## 0.1.8 — 2026-12-01
+
+### Añadido
+- **Ajustes rediseñado.** Una navegación a la izquierda con todas las secciones y, en las que son listas, su contador; cada sección tiene la misma forma de lista y detalle. «Buscar un ajuste» salta al control y lo resalta, y Ctrl+F busca dentro del diálogo. «Gestionar cuentas» está en el avatar y «Biblioteca» desaparece: sus skills, plugins y MCP se gestionan en su propia sección.
+- **Secciones de Ajustes nuevas o renovadas.** Skills con catálogo para Claude y Codex y «Desinstalar» para las propias y las de proyecto; Plugins con detalle, filtros y «Añadir desde el catálogo»; Hooks y permisos con las reglas agrupadas por familias; Carpetas de confianza sin las carpetas temporales y con la tuya marcada; Proveedores y modelos con la versión de cada CLI; Versiones con la tarjeta de estado de la actualización; y Acerca de con las licencias de terceros plegables.
+- **Conversaciones con selector.** «Todas», «Abiertas» y «Te necesitan», cada una con su contador; las filas ya no repiten la cuenta y las archivadas van en su sección plegada, al final.
+- **«Tu turno» y la bandeja «Te necesitan».** Cada fila lleva delante un glifo con su estado, y la que acabó un turno que aún no has visto dice «Tu turno». Arriba del lateral, la bandeja reúne las conversaciones que piden permiso o esperan tu turno, y Ctrl+J salta a la siguiente (se reasigna en Ajustes › Atajos de teclado).
+- **Proyectos y subsesiones en el lateral.** Cada proyecto es una tarjeta que recuerda si está plegada, con su contador fijo y el «+» siempre visible; «Sin proyecto» va al final. Las subsesiones cuelgan con una línea en «L» hacia cada hija, y se recuerda el plegado de cada creadora.
+- **agy por ACP.** Mage habla con agy por su protocolo ACP: en los modos que preguntan, los permisos salen en la interfaz de Mage; cancelar un turno no cierra agy; el modo, el modelo y el esfuerzo se cambian sin relanzarlo; reanudar recupera el historial; y las imágenes llegan como imagen.
+- **Las skills nuevas, sin reiniciar Mage.** Una skill que instalas o quitas desde Mage sale al momento en Ajustes › Skills y en el menú «/» de las conversaciones sin sesión.
+- **Actividad más clara.** Los pasos van numerados y cada turno se pliega, con el activo abierto y el plegado animado (salvo con movimiento reducido); al volver a la pestaña sigue donde la dejaste, con el botón de ir al último.
+- **El pensamiento, en el hilo.** La línea de «trabajando» despliega el pensamiento del agente en el chat, y cada turno lo guarda plegado.
+- **Pestañas.** Ctrl+Mayús+T reabre las últimas 20 cerradas de cada ventana; al volver a una pestaña, el hilo queda donde estaba (abajo, si estaba abajo); una subsesión se puede pasar a otra cuenta como cualquier pestaña, y abrir una que ya se cerró abre su conversación del historial.
+- **HTML en el cuerpo de un PR.** Desplegables, enlaces y listas se ven como tales; lo demás sale como texto.
+- **Los inicios de sesión dejan rastro.** Los inicios de sesión, las renovaciones y los cambios de estado de cada cuenta quedan en `logs/auth.log`, dentro de la carpeta de datos de Mage, sin tokens ni datos personales. En una cuenta de Claude con la sesión caducada, «Volver a comprobar» vuelve a leer el disco y «Refrescar sesión» lo mira antes de lanzar el CLI.
+- **Para los agentes.** En el MCP de Mage, `mage_create_session` con `detached` abre una conversación independiente, sin vínculo de subsesión, y `mage_set_resume_on_reset` deja que una sesión active o quite sobre sí misma «Continuar al restablecerse».
+
+### Cambiado
+- **Paneles.** Tareas programadas y Artifacts se ven por defecto bajo Conversaciones (al actualizar se aplica una vez; lo que cambies después se respeta); las conversaciones de una tarea salen de la lista general y se ven en la propia tarea. En la zona de abajo, el panel ocupa todo el ancho.
+- **Cabecera más limpia.** Fuera la barra de menús de tres puntos (el menú nativo y los atajos se quedan) y los botones Crear PR, Mejorar prompt, Handoff, Abrir terminal y Abrir en editor.
+- **Prompt.** Pegar ficheros que no son imágenes los adjunta como el «+» y el tope sube a 20 adjuntos; las listas numeradas se renumeran al insertar en medio; el % de contexto es un anillo con el número en su ayuda.
+- **Menús.** Crecen desde su origen, hacia arriba o hacia abajo según dónde nacen.
+- **Títulos.** En Claude, tras el primer turno el CLI genera un título con sentido, y las subsesiones nacen con su nombre. El historial de Codex y de agy usa el título que guarda su CLI antes que el primer mensaje.
+- **Bloqueos.** Una conversación bloqueada por una instancia de Mage que murió se toma sola; ya no existe «Tomar el control».
+- El relay de `mage mcp` arranca con un punto de entrada mínimo, más ligero que antes.
+
+### Corregido
+- Un menú o un diálogo encima del navegador integrado ya no queda debajo: la página se congela en una captura mientras tanto.
+- Mover la última pestaña de una ventana secundaria cierra esa ventana.
+- Codex: el historial, el uso y la transcripción leen también los rollouts comprimidos (`.jsonl.zst`).
+- Los errores al crear una sesión desde la terminal salen en el idioma del cliente.
+- Linux: el AppImage usa el runtime nuevo y, sin FUSE, ya no escribe en su salida las rutas que extrae (rompía `mage mcp`).
+- Renombrar una conversación de un proveedor propio (Ollama, LM Studio…) va directo, sin enviar «/rename» como texto.
+- Reabrir una pestaña cerrada que sigue en segundo plano se engancha a su sesión, sin lanzar un segundo proceso.
+
+### Seguridad
+- **Secretos de los MCP comunes en la bóveda del sistema.** Los valores (variables y cabeceras) ya no se guardan en claro: al actualizar se migran, Ajustes enseña «••••» con «Cambiar» y desaparece «Mostrar valores». Sin bóveda (Linux sin llavero) se quedan como estaban y Ajustes lo avisa; a agy solo se copian si lo confirmas.
+- **Codex ya no deja ver los secretos de los MCP al shell del agente.** Mage los pasa en `shell_environment_policy.exclude`, que se une con el tuyo; un servidor con comodines en el nombre de una variable no se pasa.
+- **El registro de inicios de sesión, sin datos personales.** Tu carpeta de usuario aparece como `~` y no lleva emails, URLs de inicio de sesión ni tokens; en Linux y macOS solo lo lee tu usuario, y nunca pasa de 2 MiB.
+- El error de un `mcp_config.json` de agy roto y los de los MCP comunes ya no citan su contenido.
+
+### Limitaciones conocidas
+- En Linux, el AppImage necesita `libfuse2`; sin él sale «Cannot mount AppImage». Se arranca con `APPIMAGE_EXTRACT_AND_RUN=1`, que deja unos 300 MB en `/tmp`.
+- Una skill añadida con una conversación de Claude ya abierta no la usa esa conversación hasta reiniciarla: Mage lo avisa y ofrece reiniciarla con su historial.
+- Con la sincronización con agy activa, los MCP comunes con valores en la bóveda llegan a agy sin esos valores hasta que marcas su casilla.
+- Volver a una versión anterior de Mage: no entiende las referencias de la bóveda, y los MCP comunes arrancarían con un valor roto hasta que los vuelvas a escribir en Ajustes.
+- Una conversación que nace en «Omitir permisos» no añade las acciones que siempre preguntan si después se cambia de modo sin reabrirla.
+- El visor de artifacts enseña una copia local: puede pedir a la red, pero sin cookies de claude.ai ni acceso a otros ficheros.
 
 ## 0.1.7 — 2026-11-20
 

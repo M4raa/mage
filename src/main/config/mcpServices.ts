@@ -78,7 +78,8 @@ export function createMcpServices(ctx: McpServicesContext): McpServices {
     newToken: () => randomUUID(),
     desktopDirs: ctx.desktopDirs,
   });
-  const sharedMcp = (): ResolvedMcpList => resolveSharedMcp(ctx.loadCommon(), extensions.resolveActive());
+  // Las referencias de los comunes a la boveda se resuelven aqui, en cada lanzamiento: el valor no se cachea.
+  const sharedMcp = (): ResolvedMcpList => resolveSharedMcp(ctx.loadCommon(), extensions.resolveActive(), (id) => ctx.vault.get(id));
   const agySync = new AgySyncService({
     configPath: ctx.agyConfigPath,
     statePath: join(ctx.userDataDir, 'shared-config', 'agy-sync.json'),

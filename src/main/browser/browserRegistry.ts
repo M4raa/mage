@@ -12,6 +12,7 @@ export type BrowserHandle = Pick<
   | 'view'
   | 'navigate'
   | 'captureRaw'
+  | 'screenshot'
   | 'readDom'
   | 'click'
   | 'type'

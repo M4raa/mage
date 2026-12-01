@@ -1,5 +1,5 @@
 // Modelo PURO del lateral de conversaciones de TODAS las cuentas (D6): fusión de los historiales,
-// agrupación (Fijadas → Sin proyecto → Proyectos), filtros e indicadores de fila. Sin store
+// agrupación (Fijadas, Proyectos y Sin proyecto), filtros y glifos de estado de fila. Sin store
 // ni IPC: el componente solo pinta lo que sale de aquí.
 import type { ConversationSummary } from '@shared/conversations';
 import type { ChatProject } from '@shared/settings';
@@ -15,13 +15,9 @@ const DEFAULT_PROVIDER = 'claude';
 
 export interface AccountConversation {
   readonly item: ConversationSummary;
-  // La cuenta con la que se abre. Si no se sabe de quién es, la primera que la listó: sirve para abrirla, no para
-  // decir de quién es (ver `accountKnown`).
+  // La cuenta con la que se abre: la que la guarda (Codex, agy), con la que se usó por última vez o, si no se sabe,
+  // la primera que la listó. Sirve para abrirla; el lateral no la nombra en la fila.
   readonly accountId: string;
-  // Se sabe de verdad de qué cuenta es: la lista una sola cuenta (Codex, agy) o el índice de Mage sabe con cuál
-  // se usó por última vez. Una compartida de Claude que nadie apuntó (antigua, del CLI en la terminal, o de otro perfil
-  // de Mage) sale en TODAS las cuentas y no es de ninguna en concreto (P-038, informe del 10-11).
-  readonly accountKnown?: boolean; // ausente = se sabe
 }
 
 export interface AccountHistory {
@@ -35,17 +31,14 @@ function historyKey(item: ConversationSummary): string {
 
 // Une los historiales de varias cuentas. Una conversación compartida de Claude sale en todas las cuentas de
 // Claude (`projects/` está enlazado): queda UNA vez, con la cuenta con la que se usó por última vez o, si no se
-// sabe, la primera que la listó (y entonces `accountKnown` es false: antes se enseñaba esa, que era la activa).
+// sabe, la primera que la listó.
 export function mergeAccountHistories(lists: readonly AccountHistory[]): AccountConversation[] {
   const byKey = new Map<string, AccountConversation>();
   for (const list of lists) {
     for (const item of list.items) {
       const key = historyKey(item);
-      const current = byKey.get(key);
       const isLastAccount = item.lastAccountId !== undefined && list.accountId === item.lastAccountId;
-      if (current === undefined) byKey.set(key, { item, accountId: list.accountId, accountKnown: true });
-      else if (isLastAccount) byKey.set(key, { item, accountId: list.accountId, accountKnown: true });
-      else if (current.accountId !== item.lastAccountId) byKey.set(key, { ...current, accountKnown: false });
+      if (!byKey.has(key) || isLastAccount) byKey.set(key, { item, accountId: list.accountId });
     }
   }
   return [...byKey.values()].sort((a, b) => b.item.updatedAtMs - a.item.updatedAtMs);
@@ -53,24 +46,12 @@ export function mergeAccountHistories(lists: readonly AccountHistory[]): Account
 
 export type SidebarRow =
   | { readonly kind: 'tab'; readonly tab: Tab; readonly history?: ConversationSummary; readonly accountId: string }
-  | { readonly kind: 'history'; readonly item: ConversationSummary; readonly accountId: string; readonly accountKnown?: boolean };
-
-// Se sabe de qué cuenta es la fila: una pestaña abierta usa la suya; una del historial, si `mergeAccountHistories` lo supo.
-export function rowAccountKnown(row: SidebarRow): boolean {
-  return row.kind === 'tab' || row.accountKnown !== false;
-}
+  | { readonly kind: 'history'; readonly item: ConversationSummary; readonly accountId: string };
 
 // Id de la conversación de una fila (el que lleva el historial), o undefined si la pestaña aún no tiene.
 export function sidebarRowId(row: SidebarRow, sessionIdByChat: Readonly<Record<string, string>>): string | undefined {
   if (row.kind === 'history') return row.item.sessionId;
   return conversationIdOfTab(row.tab, sessionIdByChat[row.tab.id]);
-}
-
-// Cuenta dueña que ya no existe de una fila (conversación creada fuera de la ventana cuya cuenta se borró), o undefined.
-// La fila no puede nombrar otra cuenta: la conversación es de solo lectura y no se envía con ninguna.
-export function missingOwnerOf(row: SidebarRow, knownAccount: (accountId: string) => boolean): string | undefined {
-  const owner = row.kind === 'tab' ? (row.tab.accountPinned === true ? row.tab.accountId : undefined) : row.item.hostOwnerAccountId;
-  return owner === undefined || knownAccount(owner) ? undefined : owner;
 }
 
 export function providerOfRow(row: SidebarRow): string {
@@ -90,17 +71,19 @@ export function buildSidebarRows(
 ): SidebarRow[] {
   const historyById = new Map(history.map((entry) => [entry.item.sessionId, entry.item]));
   const openIds = new Set<string>();
-  const tabRows = tabs.map((tab): SidebarRow => {
+  const tabRows = tabs.flatMap((tab): SidebarRow[] => {
     const id = conversationIdOfTab(tab, sessionIdByChat[tab.id]);
     if (id !== undefined) openIds.add(id);
     const known = id === undefined ? undefined : historyById.get(id);
-    return known === undefined
+    // Una conversación lanzada por una tarea se ve desde Tareas, no aquí (la pestaña sigue en la barra de pestañas).
+    if (known?.createdByTaskId !== undefined) return [];
+    return [known === undefined
       ? { kind: 'tab', tab, accountId: tab.accountId }
-      : { kind: 'tab', tab, history: known, accountId: tab.accountId };
+      : { kind: 'tab', tab, history: known, accountId: tab.accountId }];
   });
   const historyRows = history
-    .filter((entry) => !openIds.has(entry.item.sessionId))
-    .map((entry): SidebarRow => ({ kind: 'history', item: entry.item, accountId: entry.accountId, accountKnown: entry.accountKnown }));
+    .filter((entry) => !openIds.has(entry.item.sessionId) && entry.item.createdByTaskId === undefined)
+    .map((entry): SidebarRow => ({ kind: 'history', item: entry.item, accountId: entry.accountId }));
   return [...tabRows, ...historyRows].sort((a, b) => rowRecency(b) - rowRecency(a));
 }
 
@@ -271,6 +254,11 @@ function projectGroupFor(row: SidebarRow, ctx: GroupContext): Omit<ProjectGroup,
   return { key: `d:${normalizeFolderKey(cwd)}`, name: folderProjectName(cwd), cwd, projectId: null };
 }
 
+// Nombre del proyecto al que iría una fila (el del usuario o el de su carpeta), o null si va a «Sin proyecto».
+export function projectNameOfRow(row: SidebarRow, ctx: GroupContext): string | null {
+  return projectGroupFor(row, ctx)?.name ?? null;
+}
+
 function groupRecency(group: ProjectGroup): number {
   return Math.max(0, ...group.rows.map(rowRecency));
 }
@@ -333,65 +321,149 @@ export function groupSidebarRows(rows: readonly SidebarRow[], ctx: GroupContext)
   return { pinned, projects: orderProjectGroups([...groups.values()], ctx.projectOrder), unassigned, childrenOf };
 }
 
+// Conversaciones de cada proyecto por clave de grupo: las filas del grupo más sus subsesiones a cualquier profundidad.
+// Las fijadas no cuentan (salen en su grupo). Se calcula sobre la agrupación SIN filtro y sin archivadas, así el número
+// de la tarjeta no cambia al buscar ni al usar el selector.
+export function projectCounts(groups: SidebarGroups, sessionIdByChat: Readonly<Record<string, string>>): ReadonlyMap<string, number> {
+  const counts = new Map<string, number>();
+  for (const group of groups.projects) {
+    const nested = group.rows.reduce((sum, row) => sum + descendantRows(row, groups.childrenOf, sessionIdByChat).length, 0);
+    counts.set(group.key, group.rows.length + nested);
+  }
+  return counts;
+}
+
+// Qué enseña el selector del lateral: todas, las abiertas (con pestaña o con su CLI vivo en segundo plano) o las que
+// te necesitan (piden permiso o acabaron su turno).
+export type SidebarScope = 'all' | 'open' | 'need';
+
 export interface SidebarFilter {
-  readonly working: boolean;
-  readonly provider: string | null;
-  readonly accountId: string | null;
-  readonly archived: boolean;
+  readonly scope: SidebarScope;
   readonly query: string;
 }
 
-export const EMPTY_SIDEBAR_FILTER: SidebarFilter = { working: false, provider: null, accountId: null, archived: false, query: '' };
+export const EMPTY_SIDEBAR_FILTER: SidebarFilter = { scope: 'all', query: '' };
 
 export interface FilterContext {
-  readonly isWorking: (row: SidebarRow) => boolean;
+  readonly isOpen: (row: SidebarRow) => boolean;
+  readonly needsYou: (row: SidebarRow) => boolean;
   readonly archivedIds: ReadonlySet<string>;
   readonly sessionIdByChat: Readonly<Record<string, string>>;
 }
 
-function matchesFilter(row: SidebarRow, filter: SidebarFilter, ctx: FilterContext, needle: string): boolean {
-  if (filter.working && !ctx.isWorking(row)) return false;
-  if (filter.provider !== null && providerOfRow(row) !== filter.provider) return false;
-  if (filter.accountId !== null && (row.accountId !== filter.accountId || !rowAccountKnown(row))) return false;
-  return needle.length === 0 || rowTitle(row).toLowerCase().includes(needle);
+export interface FilteredRows {
+  readonly rows: SidebarRow[];
+  // Archivadas: solo se filtran por la búsqueda y solo salen con el selector en «Todas».
+  readonly archived: SidebarRow[];
+  // Filas NO archivadas que dejan fuera el selector y la búsqueda.
+  readonly hiddenCount: number;
 }
 
-// El archivado va primero y NO cuenta como «oculto»; lo que quitan los demás filtros sí.
-export function applySidebarFilter(
-  rows: readonly SidebarRow[],
-  filter: SidebarFilter,
-  ctx: FilterContext,
-): { rows: SidebarRow[]; hiddenCount: number } {
+function matchesScope(row: SidebarRow, scope: SidebarScope, ctx: FilterContext): boolean {
+  if (scope === 'open') return ctx.isOpen(row);
+  if (scope === 'need') return ctx.needsYou(row);
+  return true;
+}
+
+// Separa las archivadas de las demás. Las archivadas NO cuentan como «ocultas»; lo que quitan el selector y la
+// búsqueda sí.
+export function applySidebarFilter(rows: readonly SidebarRow[], filter: SidebarFilter, ctx: FilterContext): FilteredRows {
   const needle = filter.query.trim().toLowerCase();
-  const scoped = rows.filter((row) => {
+  const matchesQuery = (row: SidebarRow): boolean => needle.length === 0 || rowTitle(row).toLowerCase().includes(needle);
+  const isArchived = (row: SidebarRow): boolean => {
     const id = sidebarRowId(row, ctx.sessionIdByChat);
-    return (id !== undefined && ctx.archivedIds.has(id)) === filter.archived;
-  });
-  const kept = scoped.filter((row) => matchesFilter(row, filter, ctx, needle));
-  return { rows: kept, hiddenCount: scoped.length - kept.length };
+    return id !== undefined && ctx.archivedIds.has(id);
+  };
+  const live = rows.filter((row) => !isArchived(row));
+  const kept = live.filter((row) => matchesScope(row, filter.scope, ctx) && matchesQuery(row));
+  const archived = filter.scope === 'all' ? rows.filter((row) => isArchived(row) && matchesQuery(row)) : [];
+  return { rows: kept, archived, hiddenCount: live.length - kept.length };
 }
 
-export type RowIndicator = 'attention' | 'error' | 'working' | 'readOnly';
+// Estado de una fila, de más a menos urgente: pide permiso, error, te toca (acabó sin que lo vieras), trabaja,
+// solo lectura, abierta en un panel visible, abierta en una pestaña oculta o cerrada.
+export type RowGlyph = 'attention' | 'error' | 'turn' | 'working' | 'readOnly' | 'visible' | 'open' | 'closed';
 
-export function rowIndicator(state: {
+export interface RowGlyphState {
   readonly status: ChatStatus | undefined;
   readonly background: BackgroundState | undefined;
   readonly readOnly: boolean;
-}): RowIndicator | null {
-  if (state.status === 'needs_permission' || state.background === 'needs_action') return 'attention';
-  if (state.status === 'error') return 'error';
-  if (state.status === 'streaming' || state.background === 'working') return 'working';
-  return state.readOnly ? 'readOnly' : null;
+  // La pestaña acabó un turno fuera de la vista y no se ha mirado desde entonces.
+  readonly unseenTurn: boolean;
+  // La pestaña está en un panel visible.
+  readonly visible: boolean;
+  readonly isTab: boolean;
 }
 
-export function projectSummary(indicators: readonly (RowIndicator | null)[]): { readonly attention: number; readonly working: boolean } {
-  return {
-    attention: indicators.filter((indicator) => indicator === 'attention').length,
-    working: indicators.includes('working'),
+export function rowGlyph(state: RowGlyphState): RowGlyph {
+  if (state.status === 'needs_permission' || state.background === 'needs_action') return 'attention';
+  if (state.status === 'error') return 'error';
+  if (state.unseenTurn || state.background === 'done') return 'turn';
+  if (state.status === 'streaming' || state.background === 'working') return 'working';
+  if (state.readOnly) return 'readOnly';
+  if (!state.isTab) return 'closed';
+  return state.visible ? 'visible' : 'open';
+}
+
+// Lo que hace falta para calcular el glifo de CUALQUIER fila: lo lee el lateral y lo leerá el salto a la
+// siguiente que te necesita, para que los dos coincidan.
+export interface GlyphContext {
+  readonly statuses: ReadonlyMap<string, ChatStatus>;
+  readonly readOnlyIds: ReadonlySet<string>;
+  readonly unseenIds: ReadonlySet<string>;
+  readonly visibleIds: ReadonlySet<string>;
+  readonly backgroundOf: (row: SidebarRow) => BackgroundSession | undefined;
+}
+
+export function makeGlyphOf(ctx: GlyphContext): (row: SidebarRow) => RowGlyph {
+  return (row) => {
+    const tabId = row.kind === 'tab' ? row.tab.id : undefined;
+    return rowGlyph({
+      status: tabId === undefined ? undefined : ctx.statuses.get(tabId),
+      background: ctx.backgroundOf(row)?.state,
+      readOnly: tabId !== undefined && ctx.readOnlyIds.has(tabId),
+      unseenTurn: tabId !== undefined && ctx.unseenIds.has(tabId),
+      visible: tabId !== undefined && ctx.visibleIds.has(tabId),
+      isTab: tabId !== undefined,
+    });
   };
 }
 
-const PROPAGATED_RANK: Readonly<Record<RowIndicator, number>> = { attention: 3, error: 2, working: 1, readOnly: 0 };
+// «Te necesita»: pide permiso o espera tu turno. Un error no entra: ya se ve en su glifo.
+export function needsYou(glyph: RowGlyph): boolean {
+  return glyph === 'attention' || glyph === 'turn';
+}
+
+// Bandeja «Te necesitan»: las filas que esperan algo tuyo, las que piden permiso antes que las de «tu turno» y,
+// dentro de cada grupo, la más reciente primero. Recibe las filas PLANAS (subsesiones y fijadas incluidas) y sin
+// archivadas; el orden de entrada decide los empates (el sort es estable).
+export function needsTray(rows: readonly SidebarRow[], glyphOf: (row: SidebarRow) => RowGlyph): SidebarRow[] {
+  const ranked = rows.map((row) => ({ row, glyph: glyphOf(row) })).filter((entry) => needsYou(entry.glyph));
+  const urgency = (glyph: RowGlyph): number => (glyph === 'attention' ? 0 : 1);
+  return ranked
+    .sort((a, b) => urgency(a.glyph) - urgency(b.glyph) || rowRecency(b.row) - rowRecency(a.row))
+    .map((entry) => entry.row);
+}
+
+// Siguiente de la bandeja tras la que está activa, en bucle; la primera si la activa no está en ella y `undefined`
+// si no hay ninguna.
+export function nextNeeding<T>(tray: readonly T[], currentId: string | undefined, idOf: (item: T) => string | undefined): T | undefined {
+  if (tray.length === 0) return undefined;
+  const at = currentId === undefined ? -1 : tray.findIndex((item) => idOf(item) === currentId);
+  return tray[(at + 1) % tray.length];
+}
+
+// Resumen de un proyecto: cuántas piden permiso, cuántas esperan tu turno y si alguna trabaja.
+export function projectSummary(glyphs: readonly RowGlyph[]): { readonly attention: number; readonly turn: number; readonly working: boolean } {
+  return {
+    attention: glyphs.filter((glyph) => glyph === 'attention').length,
+    turn: glyphs.filter((glyph) => glyph === 'turn').length,
+    working: glyphs.includes('working'),
+  };
+}
+
+// Solo estos suben de una hija a su creadora plegada; el resto (solo lectura, visible, abierta, cerrada) no.
+const PROPAGATED_RANK: Readonly<Partial<Record<RowGlyph, number>>> = { attention: 4, error: 3, turn: 2, working: 1 };
 
 // Filas que cuelgan de `row` a cualquier profundidad (sin ella). Termina aunque hubiera un ciclo.
 export function descendantRows(
@@ -414,13 +486,13 @@ export function descendantRows(
   return found;
 }
 
-// Indicador de una creadora PLEGADA (D-7): el más fuerte entre el suyo y los de sus descendientes; el candado de
-// una hija no sube.
-export function foldedIndicator(own: RowIndicator | null, descendants: readonly (RowIndicator | null)[]): RowIndicator | null {
+// Glifo de una creadora PLEGADA: el más fuerte entre el suyo y los de sus descendientes (permiso > error >
+// tu turno > trabajando); el candado, «visible», «abierta» y «cerrada» de una hija no suben.
+export function foldedGlyph(own: RowGlyph, descendants: readonly RowGlyph[]): RowGlyph {
   let best = own;
-  for (const indicator of descendants) {
-    if (indicator === null || indicator === 'readOnly') continue;
-    if (best === null || PROPAGATED_RANK[indicator] > PROPAGATED_RANK[best]) best = indicator;
+  for (const glyph of descendants) {
+    const rank = PROPAGATED_RANK[glyph];
+    if (rank !== undefined && rank > (PROPAGATED_RANK[best] ?? 0)) best = glyph;
   }
   return best;
 }

@@ -168,6 +168,19 @@ export class ConversationIndexStore {
     this.write({ ...index, conversations: { ...index.conversations, [key]: merged } });
   }
 
+  // El usuario se lleva una conversación del host a otra cuenta: la destino pasa a ser su dueña (y su última cuenta), para
+  // que la ventana la reabra con ella. Una conversación sin dueña no se toca. Devuelve la clave de la entrada (su
+  // ConversationId), o null si no era del host. `id` es el ConversationId o el nativo.
+  transferHostOwner(id: string, accountId: string): ConversationId | null {
+    if (id.length === 0 || accountId.length === 0) throw new Error(`id o cuenta vacios al cambiar la dueña de la conversacion: ${JSON.stringify({ id, accountId })}`);
+    const index = this.read();
+    const key = this.keyFor(index, id);
+    const entry = index.conversations[key];
+    if (entry?.hostOwnerAccountId === undefined) return null;
+    this.write({ ...index, conversations: { ...index.conversations, [key]: { ...entry, accountId, hostOwnerAccountId: accountId } } });
+    return key;
+  }
+
   // Conversación creada por una tarea de Mage: el lateral le pone «programada» sea cual sea el proveedor. `id` es el
   // ConversationId o el nativo. Solo escribe si cambia.
   recordTaskRun(id: string, taskId: string): void {

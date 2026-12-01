@@ -1,6 +1,55 @@
 # What's new in Mage
 
-What changes from one version to the next, written for the people who use the app. The most recent version is at the top. Mage shows these same notes in its what's-new tab after an update, and in Settings › Release notes.
+What changes from one version to the next, written for the people who use the app. The most recent version is at the top. Mage shows these same notes in its what's-new tab after an update, and in Settings › Versions.
+
+## 0.1.8 — 2026-12-01
+
+### Added
+- **Redesigned Settings.** A navigation on the left with every section and, on the list ones, its counter; each section has the same list-and-detail shape. "Search settings" jumps to the control and highlights it, and Ctrl+F searches inside the dialog. "Manage accounts" is in the avatar and "Library" is gone: its skills, plugins and MCP are managed in their own section.
+- **New or renewed Settings sections.** Skills with a catalog for Claude and Codex and "Uninstall" for your own and project ones; Plugins with detail, filters and "Add from the catalog"; Hooks and permissions with rules grouped by family; Trusted folders without the temporary folders and with yours marked; Providers and models with each CLI's version; Versions with the update status card; and About with collapsible third-party licenses.
+- **Conversations with a selector.** "All", "Open" and "Need you", each with its counter; rows no longer repeat the account and archived ones go in their own folded section, at the end.
+- **"Your turn" and the "Need you" tray.** Every row has a glyph with its state in front, and one that finished a turn you haven't seen yet says "Your turn". At the top of the sidebar, the tray gathers the conversations that ask for permission or wait for your turn, and Ctrl+J jumps to the next one (reassign it in Settings › Keyboard shortcuts).
+- **Projects and subsessions in the sidebar.** Each project is a card that remembers whether it is folded, with a fixed counter and an always-visible "+"; "No project" goes last. Subsessions hang with an "L" line to each child, and each creator's folding is remembered.
+- **agy over ACP.** Mage talks to agy through its ACP protocol: in the modes that ask, permissions appear in Mage's interface; cancelling a turn doesn't close agy; mode, model and effort change without relaunching it; resuming recovers the history; and images arrive as images.
+- **New skills, without restarting Mage.** A skill you install or remove from Mage shows up at once in Settings › Skills and in the "/" menu of conversations without a session.
+- **Clearer Activity.** Steps are numbered and each turn folds, with the active one open and the folding animated (except with reduced motion); when you come back to the tab it stays where you left it, with the jump-to-latest button.
+- **Thinking, in the thread.** The "working" line unfolds the agent's thinking in the chat, and each turn keeps it folded.
+- **Tabs.** Ctrl+Shift+T reopens the last 20 closed ones in each window; going back to a tab, the thread stays where it was (at the bottom, if it was at the bottom); a subsession can be moved to another account like any tab, and opening one that was already closed opens its history conversation.
+- **HTML in a PR's body.** Collapsibles, links and lists show as such; the rest comes out as text.
+- **Sign-ins leave a trail.** Sign-ins, renewals and state changes of each account are logged in `logs/auth.log`, inside Mage's data folder, without tokens or personal data. On a Claude account with an expired session, "Check again" reads the disk again and "Refresh session" looks at it before launching the CLI.
+- **For agents.** In Mage's MCP, `mage_create_session` with `detached` opens an independent conversation, with no subsession link, and `mage_set_resume_on_reset` lets a session turn "Continue when the limit resets" on or off for itself.
+
+### Changed
+- **Panels.** Scheduled tasks and Artifacts show by default under Conversations (it applies once when updating; what you change later is kept); a task's conversations leave the general list and show in the task itself. In the bottom zone, the panel takes the full width.
+- **Cleaner header.** The three-dot menu bar is gone (the native menu and the shortcuts stay), and so are the Create PR, Improve prompt, Handoff, Open terminal and Open in editor buttons.
+- **Prompt.** Pasting files that aren't images attaches them like the "+" and the limit rises to 20 attachments; numbered lists renumber when you insert in the middle; the context % is a ring with the number in its tooltip.
+- **Menus.** They grow from where they start, upward or downward.
+- **Titles.** In Claude, after the first turn the CLI generates a meaningful title, and subsessions are born with their name. The Codex and agy history uses the title their CLI keeps before the first message.
+- **Locks.** A conversation locked by a Mage instance that died is taken over automatically; "Take control" no longer exists.
+- The `mage mcp` relay starts from a minimal entry point, lighter than before.
+
+### Fixed
+- A menu or dialog over the built-in browser no longer ends up underneath: the page freezes into a snapshot meanwhile.
+- Moving the last tab of a secondary window closes that window.
+- Codex: the history, usage and transcript also read the compressed rollouts (`.jsonl.zst`).
+- Errors when creating a session from the terminal come out in the client's language.
+- Linux: the AppImage uses the new runtime and, without FUSE, no longer writes the paths it extracts to its output (it broke `mage mcp`).
+- Renaming a conversation of your own provider (Ollama, LM Studio…) goes straight through, without sending "/rename" as text.
+- Reopening a closed tab that is still running in the background attaches to its session, without launching a second process.
+
+### Security
+- **Common MCP secrets in the system vault.** Values (variables and headers) are no longer stored in plain text: they are migrated on update, Settings shows "••••" with "Change" and "Show values" is gone. Without a vault (Linux without a keyring) they stay as they were and Settings warns you; they are copied to agy only if you confirm.
+- **Codex no longer lets the agent's shell see MCP secrets.** Mage passes them in `shell_environment_policy.exclude`, which is merged with yours; a server with wildcards in a variable's name isn't passed.
+- **The sign-in log, without personal data.** Your user folder appears as `~` and it carries no emails, sign-in URLs or tokens; on Linux and macOS only your user reads it, and it never goes over 2 MiB.
+- The error from a broken agy `mcp_config.json` and the ones from common MCP no longer quote their content.
+
+### Known limitations
+- On Linux, the AppImage needs `libfuse2`; without it you get "Cannot mount AppImage". Start it with `APPIMAGE_EXTRACT_AND_RUN=1`, which leaves about 300 MB in `/tmp`.
+- A skill added while a Claude conversation is already open isn't used by that conversation until you restart it: Mage tells you and offers to restart it with its history.
+- With agy sync on, common MCP whose values are in the vault reach agy without those values until you tick their box.
+- Going back to an earlier Mage version: it doesn't understand the vault references, and common MCP would start with a broken value until you write them again in Settings.
+- A conversation started in "Bypass permissions" doesn't add the always-ask actions if its mode changes later without reopening it.
+- The artifact viewer shows a local copy: it can reach the network, but without claude.ai cookies or access to other files.
 
 ## 0.1.7 — 2026-11-20
 

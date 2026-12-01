@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { claudeSharedLaunch, codexEnvName, toAgyEntry, toClaudeArgs, toClaudeMcpConfig, toCodexOverrides } from './mcpProviderTranslate';
+import { claudeSharedLaunch, codexEnvName, codexShellExcludeArgs, codexUserShellExclude, toAgyEntry, toClaudeArgs, toClaudeMcpConfig, toCodexOverrides } from './mcpProviderTranslate';
 import { mergeServerLists, resolveCommonServers, resolveServerConfig, selectForTarget, type ResolvedStdioServer } from './mcpResolved';
 
 // Formato neutro y su traduccion a cada CLI. La forma de cada salida es la MEDIDA en
@@ -9,6 +9,38 @@ const STDIO = resolveServerConfig('db', { command: 'C:\\Program Files\\db\\db.ex
 const stdio = (patch: Partial<ResolvedStdioServer> = {}): ResolvedStdioServer => ({ ...STDIO, ...patch });
 const remote = resolveServerConfig('api', { type: 'http', url: 'https://api.dev/mcp', headers: { Authorization: 'Bearer secreto-api' }, oauth: { clientId: 'cid', callbackPort: 7777, resource: 'https://res' } }, 'common', null);
 const sse = resolveServerConfig('viejo', { type: 'sse', url: 'https://sse.dev' }, 'common', null);
+const NO_SECRETS = (): string | null => null;
+
+// Un común con sus valores en la bóveda (`{"$secret": …}` en mcp-common.json): main resuelve la referencia al lanzar y
+// cada CLI recibe el VALOR por el mismo camino que si estuviera en claro.
+describe('resolveCommonServers con valores en la bóveda', () => {
+  const vault = new Map([['mcp-common:t', 'valor-de-boveda']]);
+  const lookup = (id: string): string | null => vault.get(id) ?? null;
+  const declared = {
+    db: { command: 'db', env: { DB_TOKEN: { $secret: 'mcp-common:t' } } },
+    api: { type: 'http', url: 'https://api.dev/mcp', headers: { Authorization: { $secret: 'mcp-common:t' } } },
+  };
+
+  it('resolveCommonServers_referencia_llegaComoValorAlEntornoDeCodex', () => {
+    const { servers } = resolveCommonServers(declared, {}, lookup);
+
+    expect(toCodexOverrides(servers).env).toEqual({ DB_TOKEN: 'valor-de-boveda', [codexEnvName('api', 'Authorization')]: 'valor-de-boveda' });
+  });
+
+  it('resolveCommonServers_referencia_llegaComoValorAlFicheroDeClaude', () => {
+    const { servers } = resolveCommonServers(declared, {}, lookup);
+
+    expect(toClaudeMcpConfig(servers).config.mcpServers).toMatchObject({ db: { env: { DB_TOKEN: 'valor-de-boveda' } }, api: { headers: { Authorization: 'valor-de-boveda' } } });
+  });
+
+  it('resolveCommonServers_referenciaQueFaltaEnLaBoveda_omiteElServidorConElNombreDeLaVariable', () => {
+    const result = resolveCommonServers(declared, {}, NO_SECRETS);
+
+    expect(result.servers).toEqual([]);
+    expect(result.warnings[0]).toContain('DB_TOKEN');
+    expect(result.warnings.join(' ')).not.toContain('mcp-common:t');
+  });
+});
 
 describe('resolveServerConfig', () => {
   it('resolveServerConfig_stdio_separaLoQueNoInterpretaEnExtra', () => {
@@ -45,7 +77,7 @@ describe('resolveServerConfig', () => {
 
 describe('mergeServerLists + selectForTarget', () => {
   it('mergeServerLists_mismoNombre_ganaElComunYAvisa', () => {
-    const common = resolveCommonServers({ db: { command: 'a' } }, {});
+    const common = resolveCommonServers({ db: { command: 'a' } }, {}, NO_SECRETS);
     const extensions = { servers: [{ ...stdio(), name: 'db', source: 'extension' as const }], warnings: [] };
 
     const merged = mergeServerLists(common, extensions);
@@ -222,8 +254,87 @@ describe('toCodexOverrides', () => {
     expect(toCodexOverrides([])).toEqual({ args: [], env: {}, warnings: [] });
   });
 
+  it('codexShellExcludeArgs_vacio_sinArgs', () => {
+    expect(codexShellExcludeArgs([])).toEqual([]);
+  });
+
+  it('codexShellExcludeArgs_ordenaYQuitaRepetidos', () => {
+    const result = codexShellExcludeArgs(['MAGE_MCP_API_AUTHORIZATION', 'DB_TOKEN', 'MAGE_MCP_API_AUTHORIZATION']);
+
+    expect(result).toEqual(['-c', 'shell_environment_policy.exclude=["DB_TOKEN","MAGE_MCP_API_AUTHORIZATION"]']);
+  });
+
+  // Codex lee las entradas de `exclude` como globs (medido con codex-cli 0.164.0): una clave `A*` quitaría de más.
+  it('toCodexOverrides_claveConComodin_seOmiteConAvisoSinElValor', () => {
+    const server = stdio({ name: 'raro', env: { 'A*': 'valor-secreto-largo' } });
+
+    const result = toCodexOverrides([server]);
+
+    expect(result.args).toEqual([]);
+    expect(result.env).toEqual({});
+    expect(result.warnings).toEqual(['"raro" no se pasa a Codex: la variable A* tiene caracteres que Codex lee como comodines.']);
+    expect(result.warnings.join(' ')).not.toContain('valor-secreto-largo');
+  });
+
   it('codexEnvName_nombresRaros_soloMayusculasNumerosYGuionBajo', () => {
     expect(codexEnvName('my-srv', 'X-Api.Key')).toBe('MAGE_MCP_MY_SRV_X_API_KEY');
+  });
+});
+
+describe('codexUserShellExclude', () => {
+  it('codexUserShellExclude_sinClave_vacio', () => {
+    const toml = 'model = "gpt-5"\n[shell_environment_policy]\ninherit = "all"\n';
+
+    expect(codexUserShellExclude(toml)).toEqual([]);
+  });
+
+  it('codexUserShellExclude_tablaUnaLinea_devuelveLista', () => {
+    const toml = '[shell_environment_policy]\nexclude = ["AWS_*", \'X\']';
+
+    expect(codexUserShellExclude(toml)).toEqual(['AWS_*', 'X']);
+  });
+
+  it('codexUserShellExclude_tablaVariasLineasConComentario', () => {
+    const toml = [
+      'model = "gpt-5"',
+      '[ shell_environment_policy ] # mi política',
+      'exclude = [ # lo que no quiero en el shell',
+      '  "AWS_*",   # nube',
+      "  'C:\\ruta',",
+      '  "con \\"comillas\\" y \\\\barra",',
+      ']',
+      '[otra]',
+      'x = 1',
+    ].join('\r\n');
+
+    expect(codexUserShellExclude(toml)).toEqual(['AWS_*', 'C:\\ruta', 'con "comillas" y \\barra']);
+  });
+
+  it('codexUserShellExclude_claveConPuntosEnRaiz', () => {
+    const toml = 'shell_environment_policy.exclude = ["SECRET_*"]\n[profiles.a]\nmodel = "x"\n';
+
+    expect(codexUserShellExclude(toml)).toEqual(['SECRET_*']);
+  });
+
+  it('codexUserShellExclude_otraTablaConExclude_noCuenta', () => {
+    const toml = '[otra]\nexclude=["Y"]\n[shell_environment_policy.set]\nexclude = ["Z"]\n';
+
+    expect(codexUserShellExclude(toml)).toEqual([]);
+  });
+
+  it.each([
+    ['cadena en vez de lista', '[shell_environment_policy]\nexclude = "AWS_*"'],
+    ['lista sin cerrar', '[shell_environment_policy]\nexclude = ["AWS_*"'],
+    ['escape no admitido', '[shell_environment_policy]\nexclude = ["A\\nB"]'],
+    ['elemento que no es cadena', '[shell_environment_policy]\nexclude = ["A", 3]'],
+    ['tabla en línea en la raíz', 'shell_environment_policy = { exclude = ["A"] }'],
+  ])('codexUserShellExclude_valorIlegible_null (%s)', (_caso, toml) => {
+    expect(codexUserShellExclude(toml)).toBeNull();
+  });
+
+  it('codexUserShellExclude_comaFinalYVacia_admitidas', () => {
+    expect(codexUserShellExclude('[shell_environment_policy]\nexclude = ["A",]')).toEqual(['A']);
+    expect(codexUserShellExclude('[shell_environment_policy]\nexclude = []')).toEqual([]);
   });
 });
 

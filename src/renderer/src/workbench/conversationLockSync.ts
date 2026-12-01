@@ -50,7 +50,8 @@ export interface LockSyncDeps {
 }
 
 // Cada cuánto se vuelve a preguntar por una conversación en solo lectura: el ritmo del latido de main. Si la otra
-// instancia la soltó, esta pasa a ser la dueña; si murió (pid caído o sin latido), se ofrece «Tomar el control».
+// instancia la soltó, esta pasa a ser la dueña; si murió (pid caído o sin latido), main toma el bloqueo huérfano y
+// también pasa a serlo.
 export const READ_ONLY_RECHECK_MS = 30_000;
 // Cuánto se ve «Ya puedes continuar aquí».
 export const RECLAIMED_NOTICE_MS = 6_000;
@@ -71,7 +72,7 @@ const defaultOnWindowFocus = (fn: () => void): (() => void) => {
 };
 
 // El resultado de preguntar por la pestaña. Si estaba en solo lectura y ahora es suya (la otra la soltó), se marca para
-// el aviso; «Tomar el control» no pasa por aquí (lo pide el usuario y no hace falta decírselo).
+// el aviso.
 function lockPatch(state: LockSyncState, tabId: string, status: ConversationLockStatus): Partial<LockSyncState> {
   const reclaimed = status.owner && state.lockByChat[tabId]?.owner === false;
   return {

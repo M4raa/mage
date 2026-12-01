@@ -3,7 +3,7 @@ import type { ConversationSummary } from '@shared/conversations';
 import type { Translate } from '@shared/i18n/translator';
 import type { TaskRecord } from '@shared/tasks';
 import {
-  desktopRunsOf, desktopTaskOf, describeSchedule, duplicateDraftOf, filterDesktopTasks, filterTasks, lastRunKind, weekdayName,
+  desktopRunsOf, desktopTaskOf, describeSchedule, duplicateDraftOf, filterDesktopTasks, filterTasks, lastRunKind, taskRunsOf, weekdayName,
 } from './scheduledTasksModel';
 
 const fake = ((key: string, params?: unknown) => `${key}|${JSON.stringify(params)}`) as unknown as Translate;
@@ -111,6 +111,27 @@ describe('filterDesktopTasks', () => {
 
     expect(filterDesktopTasks(items, 'activ').map((i) => i.name)).toEqual(['a']);
     expect(filterDesktopTasks(items, '')).toEqual(items);
+  });
+});
+
+describe('taskRunsOf', () => {
+  const entry = (sessionId: string, createdByTaskId: string | undefined, updatedAtMs: number) => ({
+    accountId: 'acc',
+    item: { sessionId, configDir: '.claude', cwd: '/w', title: sessionId, updatedAtMs, sizeBytes: 1, isScheduled: createdByTaskId !== undefined, ...(createdByTaskId === undefined ? {} : { createdByTaskId }) } as ConversationSummary,
+  });
+
+  it('taskRunsOf_soloLasDeEsaTarea_masRecientePrimero', () => {
+    const history = [entry('a', 't1', 1), entry('b', 't2', 9), entry('c', 't1', 5), entry('d', undefined, 7)];
+
+    expect(taskRunsOf(history, 't1').map((e) => e.item.sessionId)).toEqual(['c', 'a']);
+  });
+  it('taskRunsOf_masDelLimite_recortaLasMasAntiguas', () => {
+    const history = [1, 2, 3, 4, 5].map((n) => entry(`s${n}`, 't1', n));
+
+    expect(taskRunsOf(history, 't1', 2).map((e) => e.item.sessionId)).toEqual(['s5', 's4']);
+  });
+  it('taskRunsOf_sinEjecuciones_vacio', () => {
+    expect(taskRunsOf([entry('a', 't2', 1)], 't1')).toEqual([]);
   });
 });
 

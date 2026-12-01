@@ -1,0 +1,22 @@
+{
+  "jsonrpc": "2.0",
+  "id": "1",
+  "method": "session/request_permission",
+  "params": {
+    "sessionId": "sess-0001-redacted",
+    "toolCall": {
+      "sessionUpdate": "tool_call",
+      "toolCallId": "call_0001",
+      "name": "run_command",
+      "args": { "CommandLine": "echo mage-acp-ok", "WaitMsBeforeAsync": 5000, "toolSummary": "Echo mage-acp-ok" },
+      "status": "pending",
+      "kind": "execute",
+      "title": "echo mage-acp-ok",
+      "rawInput": { "CommandLine": "echo mage-acp-ok", "WaitMsBeforeAsync": 5000, "toolSummary": "Echo mage-acp-ok" }
+    },
+    "options": [
+      { "optionId": "allow", "name": "Allow", "kind": "allow_once" },
+      { "optionId": "deny", "name": "Deny", "kind": "reject_once" }
+    ]
+  }
+}

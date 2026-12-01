@@ -4,7 +4,7 @@
 // Requiere `pnpm build` antes (out/main/index.js). Medido contra: protocolo del host 1.5, SDK MCP del repo.
 // Uso: node spike/mage-mcp-relay.mjs --out <fichero.json> [--packaged <carpeta de win-unpacked>]
 // cp/M-06: con `--packaged` mide lo MISMO (r1-r4) desde el paquete: lanza `<carpeta>\Mage.exe --headless --user-data-dir <tmp>` y `mage mcp` como
-// `<carpeta>\Mage.exe <carpeta>\resources\cli\mage.mjs mcp --user-data-dir <tmp>` con ELECTRON_RUN_AS_NODE=1 (lo que registra `mageMcpLaunch`
+// `<carpeta>\Mage.exe <carpeta>\resources\cli\mageMcp.mjs mcp --user-data-dir <tmp>` con ELECTRON_RUN_AS_NODE=1 (lo que registra `mageMcpLaunch`
 // empaquetado). Sin la opción, nada cambia.
 import { spawn, execFileSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -18,13 +18,16 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const requireFromRepo = createRequire(join(repo, 'package.json'));
 const MAIN_ENTRY = join(repo, 'out', 'main', 'index.js');
-const MAGE_CLI = join(repo, 'scripts', 'mage-cli', 'mage.mjs');
+const MAGE_CLI = join(repo, 'scripts', 'mage-cli', 'mageMcp.mjs');
 const PACKAGED_ENV = { ELECTRON_RUN_AS_NODE: '1' };
 const HOST_WAIT_MS = 30_000;
 const POLL_MS = 250;
 const EXIT_TIMEOUT_MS = 15_000;
 const PROFILE_PREFIX = 'mage-m-mcp-';
-const EXPECTED_TOOLS = ['mage_ask_creator', 'mage_cancel', 'mage_create_session', 'mage_get_status', 'mage_list_sessions', 'mage_read_result', 'mage_send'];
+const EXPECTED_TOOLS = [
+  'mage_ask_creator', 'mage_cancel', 'mage_close_session', 'mage_create_session', 'mage_get_status', 'mage_get_usage',
+  'mage_list_sessions', 'mage_read_result', 'mage_send', 'mage_set_resume_on_reset',
+];
 const FAKE_CALLER = 'ab'.repeat(32);
 const NO_HOST_TEXT_ES = 'Mage no está abierto: `mage mcp` solo funciona desde una sesión de Mage.';
 const NO_HOST_TEXT_EN = 'Mage is not open: `mage mcp` only works from a Mage session.';
@@ -40,7 +43,7 @@ function packagedLayout() {
   if (folder === undefined || folder.startsWith('--')) throw new Error('Uso: --packaged <carpeta de win-unpacked>');
   const root = resolve(folder);
   const executable = join(root, process.platform === 'win32' ? 'Mage.exe' : 'mage');
-  const cli = join(root, 'resources', 'cli', 'mage.mjs');
+  const cli = join(root, 'resources', 'cli', 'mageMcp.mjs');
   const missing = [executable, cli].filter((file) => !existsSync(file));
   if (missing.length > 0) throw new Error(`El paquete no tiene: ${missing.join(', ')}`);
   return { executable, cli };

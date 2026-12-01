@@ -9,12 +9,14 @@ type Listener = (event: unknown, arg: unknown) => unknown;
 function setup() {
   const handlers = new Map<string, Listener>();
   const service = { view: vi.fn(), preview: vi.fn(), apply: vi.fn(async () => ({ status: 'done' })) };
+  const afterApply = vi.fn();
   registerLibraryIpc({
     handle: (channel, listener) => void handlers.set(channel, listener),
     service: () => service as unknown as LibraryService,
+    afterApply,
   });
   const call = (channel: string, arg?: unknown): unknown => (handlers.get(channel) as Listener)(null, arg);
-  return { handlers, service, call };
+  return { handlers, service, call, afterApply };
 }
 
 const VALID = { packageId: 'context7', engine: 'claude', accountDir: '/a/.claude' };
@@ -44,6 +46,23 @@ describe('registerLibraryIpc', () => {
     await call(IpcChannel.LibraryApply, { ...VALID, action: 'install' });
 
     expect(service.apply).toHaveBeenCalledWith('install', VALID, undefined);
+  });
+
+  it('libraryApply_hecha_avisaConElDestino', async () => {
+    const { call, afterApply } = setup();
+
+    await call(IpcChannel.LibraryApply, { ...VALID, action: 'remove' });
+
+    expect(afterApply).toHaveBeenCalledWith(VALID);
+  });
+
+  it('libraryApply_noHecha_noAvisa', async () => {
+    const { call, service, afterApply } = setup();
+    service.apply.mockResolvedValueOnce({ status: 'modifiedByUser' });
+
+    await call(IpcChannel.LibraryApply, { ...VALID, action: 'remove' });
+
+    expect(afterApply).not.toHaveBeenCalled();
   });
 });
 

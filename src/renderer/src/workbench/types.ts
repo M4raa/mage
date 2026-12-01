@@ -105,9 +105,9 @@ export interface Tab {
   // asi que sobrevive al cierre de la pestaña y a reabrir la conversacion desde el historial.
   // Se ve y se revoca en el panel de Permisos.
   readonly alwaysAllowTools?: readonly string[];
-  // Nombre puesto en Mage que aun no llego al CLI (P-026, D3): la pestaña no tenia sesion, o estaba en
-  // mitad de un turno. Se manda como `/rename` al acabar el siguiente turno, y mientras exista, el
-  // `custom-title` de la transcripcion (el viejo) no pisa el titulo de la pestaña.
+  // Nombre puesto en Mage que aun no llego al CLI. Claude: la pestaña no tenia sesion viva (o el control fallo) y
+  // sale con `-n` en el siguiente arranque. Runtime propio: no tenia sesion o estaba en mitad de un turno, y sale como
+  // `/rename` al acabar el siguiente. Mientras exista, el titulo de la transcripcion (el viejo) no pisa el de la pestaña.
   readonly pendingCliTitle?: string;
   // PR vinculado (grupo D, como Claude Desktop): lo vincula el `gh pr create` del agente, su
   // `<pr-created>` o la rama con un PR abierto; la ✕ lo quita y lo deja en `prDismissed`. Main lo vigila.
@@ -276,7 +276,7 @@ export type Block =
       readonly rule?: string | null;
       readonly state: 'pending' | 'allowed' | 'denied' | 'cancelled';
     }
-  | { readonly kind: 'error'; readonly id: string; readonly message: string; readonly deniedCommand?: string }
+  | { readonly kind: 'error'; readonly id: string; readonly message: string }
   // Marcador de sistema (M2.4): eventos de la sesion que no son conversacion (p.ej. "contexto
   // compactado"). Se renderiza como una linea tenue centrada.
   // `tip`: texto secundario en el tooltip (P-028, 20: el aviso del CLI en ingles tras la linea de Mage).

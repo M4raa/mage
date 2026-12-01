@@ -20,7 +20,7 @@ import type { CapabilityFs } from '../capabilityFs';
 import type { CapabilityEngine, CapabilityPackage } from '../capabilityPackage';
 import { previewValue } from '../capabilityPackage';
 import type { CommandRunner } from '../commandRunner';
-import { claudeSkillRoot, installRouteFor } from '../installRoute';
+import { installRouteFor, skillRoot } from '../installRoute';
 import {
   nativeInstallCommands,
   nativeListCommand,
@@ -123,7 +123,21 @@ export class LibraryService {
   apply(action: LibraryAction, target: LibraryTarget, secrets?: Secrets): Promise<LibraryActionResult> {
     // El `catch` de la cola NO silencia nada: el error sigue en `run`, que es lo que recibe quien llama. Solo evita
     // que una acción fallida deje rechazada la cola y bloquee las siguientes (D-P5).
-    const run = this.tail.then(() => this.applyNow(action, target, secrets));
+    return this.enqueue(() => this.applyNow(action, target, secrets));
+  }
+
+  // Quitar una skill del catálogo que el usuario editó a mano: se pierden sus cambios. Solo lo pide Ajustes › Skills
+  // tras una segunda confirmación explícita; `apply('remove')` sigue negándose (`modifiedByUser`).
+  removeDiscardingChanges(target: LibraryTarget): Promise<LibraryActionResult> {
+    return this.enqueue(() => {
+      const { key, entry } = this.resolveTarget(target, false);
+      const state = loadLibraryState(this.deps.fs, libraryStatePath(this.deps.userDataDir));
+      return this.remove({ key, entry, state, record: findInstall(state, key, this.deps.caseInsensitivePaths) }, true);
+    });
+  }
+
+  private enqueue(action: () => Promise<LibraryActionResult>): Promise<LibraryActionResult> {
+    const run = this.tail.then(action);
     this.tail = run.catch(() => undefined);
     return run;
   }
@@ -260,9 +274,9 @@ export class LibraryService {
     return this.settle(result, op, () => ({ ...record, enabled: false }));
   }
 
-  private async remove(op: Operation): Promise<LibraryActionResult> {
+  private async remove(op: Operation, discardChanges = false): Promise<LibraryActionResult> {
     const record = this.requireRecord(op);
-    const result = record.enabled ? await this.uninstallPackage(record.package, op.key) : DONE;
+    const result = record.enabled ? await this.uninstallPackage(record.package, op.key, discardChanges) : DONE;
     if (result.status !== 'done') return result;
     if (installRouteFor(record.package, op.key.engine) === 'mageMcp') {
       clearLibrarySecrets(this.secretScope(op.key), record.package.requires.secrets ?? []);
@@ -347,7 +361,7 @@ export class LibraryService {
 
   private installFiles(pkg: CapabilityPackage, key: LibraryKey, entry: LibraryCatalogEntry | null): LibraryActionResult {
     if (entry === null) throw new Error(`Faltan los contenidos que copiar de ${pkg.id}`);
-    const targetRoot = claudeSkillRoot(key.accountDir, pkg.id);
+    const targetRoot = skillRoot(key.accountDir, pkg.id);
     const result = installOwnedFiles(this.ownedCtx(), { pkg, engine: key.engine, scope: 'user', targetRoot }, this.deps.contentsOf(entry));
     if (result.status === 'installed') return DONE;
     if (result.status === 'collision') return { status: 'collision', items: result.collisions.map((c) => c.absPath) };
@@ -372,18 +386,18 @@ export class LibraryService {
     return listed.some((server) => server.name === native.name) ? native.name : null;
   }
 
-  private async uninstallPackage(pkg: CapabilityPackage, key: LibraryKey): Promise<LibraryActionResult> {
+  private async uninstallPackage(pkg: CapabilityPackage, key: LibraryKey, discardChanges = false): Promise<LibraryActionResult> {
     const route = installRouteFor(pkg, key.engine);
     if (route === 'mageMcp') return DONE;
-    if (route === 'ownedFiles') return this.uninstallFiles(pkg, key);
+    if (route === 'ownedFiles') return this.uninstallFiles(pkg, key, discardChanges);
     if (pkg.native === undefined) throw new Error(`El paquete ${pkg.id} no declara native y su ruta es nativa`);
     await runNativeCommands(this.nativeCtx(key), nativeUninstallCommands(key.engine, pkg.native));
     return DONE;
   }
 
-  private uninstallFiles(pkg: CapabilityPackage, key: LibraryKey): LibraryActionResult {
-    const targetRoot = claudeSkillRoot(key.accountDir, pkg.id);
-    const result = uninstallOwnedFiles(this.ownedCtx(), { packageId: pkg.id, engine: key.engine, scope: 'user', targetRoot });
+  private uninstallFiles(pkg: CapabilityPackage, key: LibraryKey, discardChanges: boolean): LibraryActionResult {
+    const targetRoot = skillRoot(key.accountDir, pkg.id);
+    const result = uninstallOwnedFiles(this.ownedCtx(), { packageId: pkg.id, engine: key.engine, scope: 'user', targetRoot }, discardChanges);
     if (result.status === 'modifiedByUser') return { status: 'modifiedByUser', items: result.paths };
     return DONE;
   }

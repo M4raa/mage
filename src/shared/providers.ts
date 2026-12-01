@@ -77,36 +77,24 @@ export function isUnverifiedProvider(providerId: string): boolean {
   return UNVERIFIED_PROVIDER_IDS.includes(providerId);
 }
 
-// Proveedores cuyo CLI NO tiene puente de permisos y por tanto AUTO-APRUEBAN toda tool.
-//   - `agy` 1.2.14: no existe `--permission-prompt-tool`, y `control_request`/`control_response` por
-//     stdin estan reservados («not supported yet»). Con `--add-dir` las escrituras se aplican sin
-//     preguntar (en sus tres modos, medido) y los comandos se DENIEGAN en silencio salvo regla en su
-//     configuracion.
-// Eso rompe la decision nº 2 del proyecto (dialogos de permiso propios) solo para este proveedor, asi
-// que la UI tiene la obligacion de decirlo donde no se pueda pasar por alto.
-export const AUTO_APPROVED_PROVIDER_IDS: readonly string[] = [AGY_PROVIDER_ID];
-
 // Auto en el runtime propio (D1 de P-033, M5): una lista blanca, no el sandbox de Codex. Lo dicen el
 // aviso al entrar en el modo (main) y la nota del deslizador (renderer): clave
 // `prompt.providers.runtimeAutoModeNote`.
 
-// El texto del aviso de agy es la clave `prompt.providers.noPermissionControl` (una sola, para que si
-// cambia, cambie en todos los sitios a la vez).
+// Niveles de esfuerzo de `agy` por ACP: los valores de su opcion `thought_level`, medidos en 1.5.19 (`xhigh` solo lo
+// ofrece Hydrogen; Flash, low|medium|high). Un solo sitio: lo usan su adapter (main) y los selectores (renderer).
+export const AGY_EFFORT_LEVELS: readonly string[] = ['low', 'medium', 'high', 'xhigh'];
 
-// Niveles de `--effort` de `agy`, medidos en 1.2.14 (`--help`: low|medium|high|max). Un solo sitio: lo
-// usan su adapter (main) y los selectores (renderer).
-export const AGY_EFFORT_LEVELS: readonly string[] = ['low', 'medium', 'high', 'max'];
-
-// MEDIDO con agy 1.5.2 (2026-11-07): un id con sufijo de esfuerzo (`gemini-3.8-flash-high`) ya lo fija, y un
-// `--effort` distinto aborta el arranque («--model X conflicts with --effort=Y», antes de gastar nada); con el
-// mismo nivel arranca. Con sufijo, Mage no manda `--effort` ni enseña el control de esfuerzo.
+// MEDIDO con agy 1.5.2 (2026-11-07) y por ACP en 1.5.19: un id con sufijo de esfuerzo (`gemini-3.8-flash-high`) ya lo
+// fija (`session/set_model` fija modelo y `thought_level` a la vez). Con sufijo, Mage no manda el esfuerzo ni enseña su
+// control. `-high` no casa con `-xhigh`: el guion va delante del nivel.
 export function agyModelFixesEffort(modelId: string): boolean {
   return AGY_EFFORT_LEVELS.some((level) => modelId.endsWith(`-${level}`));
 }
 
-// Modos de permiso de agy: su `--mode` solo admite `accept-edits` y `plan` (medido en 1.2.14), con los nombres de Mage.
-// En los dos el CLI deniega los comandos: no hay modo manual.
-export const AGY_PERMISSION_MODES: readonly string[] = ['acceptEdits', 'plan'];
+// Modos de permiso de agy por ACP (medidos en 1.5.19: `plan`, `default`, `accept-edits` y `auto`), con los nombres de
+// Mage y de menos a mas permiso. `bypassPermissions` no existe en ACP («Unknown mode»).
+export const AGY_PERMISSION_MODES: readonly string[] = ['plan', 'default', 'acceptEdits', 'auto'];
 
 // ¿Corre este proveedor en el runtime propio de Mage (P-032)? Los del usuario (endpoints
 // OpenAI-compatibles, locales o remotos): no tienen CLI. Los de serie con CLI nunca.
@@ -118,12 +106,6 @@ export function runsOnMageRuntime(providerId: string): boolean {
 // Codex (escribir y ejecutar dentro del workspace sin preguntar; preguntar fuera y para red).
 export const RUNTIME_PERMISSION_MODES = ['default', 'acceptEdits', 'plan', 'auto', 'bypassPermissions'] as const;
 export type RuntimePermissionMode = (typeof RUNTIME_PERMISSION_MODES)[number];
-
-// ¿Las sesiones de este proveedor auto-aprueban las tools? Lo consultan la barra de prompt, el estado
-// vacio de la conversacion y el dialogo de nueva pestana.
-export function isAutoApprovedProvider(providerId: string): boolean {
-  return AUTO_APPROVED_PROVIDER_IDS.includes(providerId);
-}
 
 // ¿Deja este proveedor una transcripcion en el formato del CLI de Claude Code, que Mage sabe releer?
 // La escribe ese CLI (`claude`) y, en el mismo formato, el runtime propio (los del usuario, P-032 R4,
@@ -170,9 +152,9 @@ export const BUILT_IN_PROVIDERS: readonly BuiltInProvider[] = [
     ],
   },
   {
-    // Motor NATIVO nº 2 (E3): el CLI `agy` de Antigravity en `--output-format stream-json`, que
-    // consume la SUSCRIPCION de Google con su propio login OAuth (nada de GEMINI_API_KEY, que
-    // facturaria la API). Es un CLI nativo.
+    // Motor NATIVO nº 2 (E3): el CLI `agy` de Antigravity por ACP (`agy acp`), que consume la SUSCRIPCION
+    // de Google con su propio login OAuth (nada de GEMINI_API_KEY, que facturaria la API, salvo en una
+    // cuenta por clave). Es un CLI nativo.
     // Modelos MEDIDOS con `agy models` contra la cuenta real (2026-09-18), en su mismo orden. Esta lista
     // es solo el RESPALDO de la seccion "Proveedores y modelos", que sondea el CLI en vivo: cuando se
     // pudo preguntar manda lo que responda `agy models`, no esto. Aun asi se mantiene al dia porque es

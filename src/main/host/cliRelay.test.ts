@@ -18,7 +18,16 @@ describe('cliRelayArgs', () => {
 });
 
 describe('cliRelayPlan', () => {
-  it('cliRelayPlan_scriptEnResourcesYModoNode', () => {
+  it('cliRelayPlan_mcp_usaElRelayMinimo', () => {
+    const resourcesPath = resolve('r');
+
+    const plan = cliRelayPlan({ execPath: '/opt/Mage/mage', resourcesPath, args: ['mcp', '--user-data-dir', '/p'], env: { PATH: 'p' } });
+
+    expect(plan.args).toEqual([join(resourcesPath, 'cli', 'mageMcp.mjs'), 'mcp', '--user-data-dir', '/p']);
+    expect(plan.env['ELECTRON_RUN_AS_NODE']).toBe('1');
+  });
+
+  it('cliRelayPlan_otroComando_sigueConMage', () => {
     const resourcesPath = resolve('r');
 
     const plan = cliRelayPlan({ execPath: '/opt/Mage/mage', resourcesPath, args: ['stop'], env: { PATH: 'p' } });

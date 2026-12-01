@@ -6,6 +6,7 @@ import {
   RENDERER_ANSWER_PERMISSION_SCHEMA,
   parseSessionInput,
   QUEUED_MESSAGE_SCHEMA,
+  RENAME_SESSION_SCHEMA,
   RENDERER_SEND_MESSAGE_SCHEMA,
   SESSION_ID_SCHEMA,
   SET_EFFORT_SCHEMA,
@@ -38,6 +39,8 @@ export type SessionCommands = Pick<SessionManager,
   'setPermissionMode' | 'setModel' | 'setEffort' | 'stopTask'> & {
   // «Continuar al restablecerse»: lanza si la cuenta de la sesión no lo admite (solo Claude por suscripción).
   setResumeOnReset(sessionId: string, enabled: boolean): void;
+  // Renombra una conversación viva de Claude por el control del CLI; rechaza con el motivo.
+  renameSession(sessionId: string, title: string): Promise<void>;
 };
 
 export interface SessionIpcDeps {
@@ -132,6 +135,10 @@ function registerSessionOptions({ handle, sessions }: SessionIpcDeps, authorize:
   handle(IpcChannel.SessionSetEffort, (event, arg) => {
     const params = authorize(event, IpcChannel.SessionSetEffort, parseSessionInput(SET_EFFORT_SCHEMA, arg, IpcChannel.SessionSetEffort));
     sessions.setEffort(params.sessionId, params.effort);
+  });
+  handle(IpcChannel.SessionRename, (event, arg) => {
+    const params = authorize(event, IpcChannel.SessionRename, parseSessionInput(RENAME_SESSION_SCHEMA, arg, IpcChannel.SessionRename));
+    return sessions.renameSession(params.sessionId, params.title);
   });
   handle(IpcChannel.SessionSetResumeOnReset, (event, arg) => {
     const params = authorize(event, IpcChannel.SessionSetResumeOnReset, parseSessionInput(SET_RESUME_ON_RESET_SCHEMA, arg, IpcChannel.SessionSetResumeOnReset));

@@ -15,6 +15,7 @@ import { useWorkbenchStore } from '../../workbenchStore';
 import { reportActionError } from '../../notificationStore';
 import { canReimportTheme, reimportTheme } from './themeReimport';
 import { Icon } from '../Icon';
+import { BUTTON_CLASS, GHOST_BUTTON_CLASS, InlineConfirm, Note, PRIMARY_BUTTON_CLASS, TextField } from './SettingsKit';
 import { useT } from '../../../i18n/uiLanguage';
 import { formatInteger } from '../../../i18n/format';
 import { describeError } from '../../describeError';
@@ -138,19 +139,18 @@ export function ThemeMarketSection({
   const previewed = preview.previewed;
 
   return (
-    <div className="flex flex-col gap-[8px]">
-      <span className="text-[10.5px] font-bold tracking-[.06em] text-mg-ter">{t('settings.themeMarket.heading')}</span>
-      <p className="text-[10.5px] leading-[1.5] text-mg-sec">
+    // El título lo pone el grupo de Apariencia que lo envuelve.
+    <div className="flex flex-col gap-[10px] pt-[12px]">
+      <p className="text-[11px] leading-[1.5] text-mg-sec">
         {t('settings.themeMarket.intro.start')} <b className="font-semibold text-mg-body2">{t('settings.themeMarket.preview')}</b>{' '}
         {t('settings.themeMarket.intro.middle')} <b className="font-semibold text-mg-body2">{t('settings.themeMarket.download')}</b>{' '}
         {t('settings.themeMarket.intro.end')}
       </p>
-      <input
+      <TextField
         value={query}
-        onChange={(e) => setQuery(e.target.value)}
+        onChange={setQuery}
         placeholder={t('settings.themeMarket.searchPlaceholder')}
-        aria-label={t('settings.themeMarket.searchAria')}
-        className="w-full rounded-[7px] border border-mg-border-ctrl bg-mg-window p-[7px_9px] text-[11.5px] text-mg-body outline-none placeholder:text-mg-muted"
+        ariaLabel={t('settings.themeMarket.searchAria')}
       />
 
       {previewed !== null && (
@@ -164,13 +164,13 @@ export function ThemeMarketSection({
         />
       )}
 
-      {error !== null && <div role="alert" className="text-[10.5px] text-mg-danger">{error}</div>}
-      {loading && <div className="text-[10.5px] text-mg-muted">{t('settings.themeMarket.searching')}</div>}
+      {error !== null && <Note kind="err">{error}</Note>}
+      {loading && <div className="text-[11px] text-mg-muted">{t('settings.themeMarket.searching')}</div>}
       {!loading && listed.length === 0 && error === null && (
-        <div className="text-[10.5px] text-mg-muted">{t('settings.themeMarket.noResults')}</div>
+        <div className="text-[11px] text-mg-muted">{t('settings.themeMarket.noResults')}</div>
       )}
       {query.trim().length < THEME_SEARCH_MIN_CHARS && listed.length > 0 && (
-        <span className="text-[10px] text-mg-ter">{t('settings.themeMarket.mostDownloaded')}</span>
+        <span className="text-[11px] text-mg-ter">{t('settings.themeMarket.mostDownloaded')}</span>
       )}
 
       {shown.length > 0 && (
@@ -197,7 +197,7 @@ export function ThemeMarketSection({
       {listed.length > visibleCount && (
         <button
           onClick={() => setVisibleCount((n) => n + VISIBLE_CARDS_STEP)}
-          className="self-center rounded-[7px] border border-mg-border-emph px-[14px] py-[6px] text-[11px] text-mg-body2 hover:bg-mg-hover"
+          className={`self-center ${BUTTON_CLASS}`}
         >
           {t('settings.themeMarket.showMore', { count: listed.length - visibleCount })}
         </button>
@@ -205,7 +205,7 @@ export function ThemeMarketSection({
 
       {importedThemes.length > 0 && (
         <div className="mt-[6px] flex flex-col gap-[8px]">
-          <span className="text-[10px] font-bold tracking-[.06em] text-mg-ter">{t('settings.themeMarket.downloadedHeading')}</span>
+          <h4 className="text-[12px] font-medium text-mg-ter">{t('settings.themeMarket.downloadedHeading')}</h4>
           {/* Los descargados YA traen sus `tokens`, asi que su miniatura es exactamente la misma que la
               de la tienda y no cuesta ni una descarga. */}
           <ul className="grid gap-[12px] [grid-template-columns:repeat(auto-fill,minmax(300px,1fr))]">
@@ -301,24 +301,22 @@ function PreviewBanner({
 }): React.JSX.Element {
   const t = useT();
   return (
-    <div className="flex items-center gap-[8px] rounded-[7px] border border-mg-focus bg-mg-sel p-[7px_9px] text-mg-sel-ink">
-      <Icon name="wand" size={13} className="text-mg-focus" />
-      <span className="min-w-0 flex-1 truncate text-[11px] text-mg-body">
-        {t('settings.themeMarket.banner.start')} <b className="font-semibold">{theme.label}</b> {t('settings.themeMarket.banner.end')}
-      </span>
-      <button
-        onClick={onKeep}
-        className="shrink-0 rounded-[6px] border border-mg-focus px-[9px] py-[3px] text-[10.5px] text-mg-text hover:bg-mg-hover"
-      >
-        {t('settings.themeMarket.download')}
-      </button>
-      <button
-        onClick={onDiscard}
-        className="shrink-0 rounded-[6px] border border-mg-border-ctrl px-[9px] py-[3px] text-[10.5px] text-mg-body2 hover:bg-mg-hover"
-      >
-        {t('settings.themeMarket.discard')}
-      </button>
-    </div>
+    <Note
+      kind="info"
+      actions={
+        <>
+          <button type="button" onClick={onDiscard} className={GHOST_BUTTON_CLASS}>
+            {t('settings.themeMarket.discard')}
+          </button>
+          <button type="button" onClick={onKeep} className={PRIMARY_BUTTON_CLASS}>
+            {t('settings.themeMarket.downloadAndUse')}
+          </button>
+        </>
+      }
+    >
+      {t('settings.themeMarket.banner.start')} <b className="font-semibold">{theme.label}</b>
+      {t('settings.themeMarket.banner.end')}
+    </Note>
   );
 }
 
@@ -482,7 +480,7 @@ function ThemeCard({
           onClick={() => thumbnail !== null && onPreview(thumbnail)}
           disabled={thumbnail === null}
           data-tip={t('settings.themeMarket.previewTip')}
-          className="flex-1 rounded-[6px] border border-mg-border-ctrl px-[8px] py-[4px] text-[10.5px] text-mg-body2 hover:bg-mg-hover disabled:cursor-default disabled:text-mg-disabled disabled:hover:bg-transparent"
+          className={`flex-1 ${BUTTON_CLASS} disabled:cursor-default disabled:text-mg-disabled disabled:hover:bg-transparent`}
         >
           {t('settings.themeMarket.preview')}
         </button>
@@ -490,7 +488,7 @@ function ThemeCard({
           onClick={() => thumbnail !== null && onDownload(thumbnail)}
           disabled={thumbnail === null}
           data-tip={installed ? t('settings.themeMarket.redownloadTip') : t('settings.themeMarket.downloadTip')}
-          className="flex flex-1 items-center justify-center gap-[4px] rounded-[6px] border border-mg-focus px-[8px] py-[4px] text-[10.5px] text-mg-text hover:bg-mg-hover disabled:cursor-default disabled:border-mg-border-ctrl disabled:text-mg-disabled disabled:hover:bg-transparent"
+          className={`flex flex-1 items-center justify-center gap-[4px] ${installed ? BUTTON_CLASS : PRIMARY_BUTTON_CLASS}`}
         >
           {installed && <Icon name="check" size={11} className="text-mg-focus" />}
           {installed ? t('settings.themeMarket.downloaded') : t('settings.themeMarket.download')}
@@ -550,7 +548,8 @@ function ImportedThemeCard({
         <span className="flex min-w-0 items-center gap-[6px]">
           {active && <Icon name="check" size={12} className="text-mg-focus" />}
           <span className="truncate text-[11.5px] text-mg-body">{theme.label}</span>
-          <span className="ml-auto shrink-0 text-[9.5px] text-mg-ter">{theme.type}</span>
+          {active && <span className="shrink-0 text-[10.5px] font-semibold text-mg-focus">{t('settings.themeMarket.inUse')}</span>}
+          <span className="ml-auto shrink-0 text-[10.5px] text-mg-ter">{theme.type}</span>
         </span>
       </button>
       {canReimportTheme(theme) && (
@@ -558,27 +557,19 @@ function ImportedThemeCard({
           onClick={onReimport}
           data-theme-reimport="true"
           data-tip={t('settings.appearance.reimportTip')}
-          className="self-start rounded-[6px] border border-mg-focus px-[8px] py-[3px] text-[10.5px] text-mg-body2 hover:bg-mg-hover"
+          className={`self-start ${BUTTON_CLASS}`}
         >
           {t('settings.appearance.reimport')}
         </button>
       )}
       {confirming ? (
-        <div className="flex items-center gap-[6px] text-[10.5px]">
-          <span className="min-w-0 flex-1 truncate text-mg-sec">{t('settings.themeMarket.confirmRemove')}</span>
-          <button
-            onClick={onRemove}
-            className="rounded-[6px] border border-mg-danger px-[8px] py-[3px] text-mg-danger hover:bg-mg-hover"
-          >
-            {t('settings.themeMarket.remove')}
-          </button>
-          <button
-            onClick={() => setConfirming(false)}
-            className="rounded-[6px] border border-mg-border-ctrl px-[8px] py-[3px] text-mg-body2 hover:bg-mg-hover"
-          >
-            {t('settings.themeMarket.cancel')}
-          </button>
-        </div>
+        <InlineConfirm
+          text={t('settings.themeMarket.confirmRemove')}
+          confirmLabel={t('settings.themeMarket.remove')}
+          cancelLabel={t('settings.themeMarket.cancel')}
+          onConfirm={onRemove}
+          onCancel={() => setConfirming(false)}
+        />
       ) : (
         <button
           onClick={() => setConfirming(true)}

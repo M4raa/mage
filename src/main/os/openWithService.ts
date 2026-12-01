@@ -1,14 +1,7 @@
 import { basename } from 'node:path';
 import { localized, UserFacingError } from '@shared/i18n/localizedText';
 import { parseLoopbackHttpUrl } from './agentEnv';
-import {
-  buildOpenEditorCommand,
-  buildOpenTerminalCommand,
-  buildPrivateBrowserCommand,
-  EDITOR_CANDIDATES,
-  privateBrowserCandidates,
-} from './openTargets';
-import type { EditorCandidate } from './openTargets';
+import { buildPrivateBrowserCommand, privateBrowserCandidates } from './openTargets';
 
 // Dependencias inyectables (SO/FS) -> testable sin tocar electron ni el disco.
 export interface OpenWithDeps {
@@ -22,10 +15,10 @@ export interface OpenWithDeps {
   // Abre una URL en el NAVEGADOR del usuario (shell.openExternal). Distinta de openPath: aquella
   // resuelve rutas del disco, esta un esquema de red.
   readonly openExternal: (url: string) => Promise<void>;
-  // SO actual (para elegir el comando de terminal) y lanzador detached de un proceso con su cwd.
+  // SO actual (para elegir los navegadores privados) y lanzador detached de un proceso con su cwd.
   readonly platform: NodeJS.Platform;
   readonly spawnDetached: (command: string, args: readonly string[], cwd: string) => void;
-  // Disponibilidad de un comando en el PATH (where/which). Para detectar editores instalados.
+  // Disponibilidad de un comando en el PATH (where/which). Para detectar navegadores en Linux.
   readonly isCommandAvailable: (bin: string) => boolean;
   // Variables del SO. Solo se leen las rutas de instalacion de navegadores (ProgramFiles y demas):
   // inyectadas, no leidas de `process.env` dentro, para poder probar los tres SO sin tocar el real.
@@ -105,35 +98,6 @@ export class OpenWithService {
       await this.deps.openExternal(url);
       return 'normal';
     }
-  }
-
-  // Abre una terminal del SO en `cwd` (M2.3). El directorio se aplica por la opcion `cwd` del spawn
-  // (evita el escapado de comillas); en macOS el comando ya lleva el path como argumento.
-  openTerminal(cwd: string): void {
-    if (cwd.trim().length === 0) throw new Error(`cwd vacio para abrir terminal: ${JSON.stringify(cwd)}`);
-    const plan = buildOpenTerminalCommand(this.deps.platform, cwd);
-    this.deps.spawnDetached(plan.command, plan.args, cwd);
-  }
-
-  // Editores del catalogo presentes en el PATH de la maquina (M2.3, "Abrir en <editor>").
-  listAvailableEditors(): readonly EditorCandidate[] {
-    return EDITOR_CANDIDATES.filter((candidate) => this.deps.isCommandAvailable(candidate.bin));
-  }
-
-  // Abre la carpeta `cwd` en el editor `bin` (uno de los detectados). El builder puro encapsula la
-  // diferencia por SO (shims .cmd en Windows via `cmd /c`).
-  openEditor(bin: string, cwd: string): void {
-    // `EDITOR_CANDIDATES` existia y solo se usaba para LISTAR: el bin volvia del renderer y se
-    // pasaba tal cual a `cmd /c` en Windows, donde cmd reparsea `&` y ejecuta lo que venga detras.
-    // Hoy el unico llamante manda un bin de la lista, asi que no es explotable sin un XSS previo en
-    // nuestro propio renderer — pero esto es una FRONTERA de confianza y el estandar del repo obliga
-    // a validar precondiciones en funciones publicas. Cuesta una linea.
-    if (!EDITOR_CANDIDATES.some((candidate) => candidate.bin === bin)) {
-      throw new Error(`bin de editor no permitido: ${JSON.stringify(bin)}`);
-    }
-    if (cwd.trim().length === 0) throw new Error(`cwd vacio para abrir editor: ${JSON.stringify(cwd)}`);
-    const plan = buildOpenEditorCommand(this.deps.platform, bin, cwd);
-    this.deps.spawnDetached(plan.command, plan.args, cwd);
   }
 
   // ¿Esta instalado el candidato? En Windows y macOS viene como ruta absoluta (los navegadores NO

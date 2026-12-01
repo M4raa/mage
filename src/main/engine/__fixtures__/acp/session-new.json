@@ -1,0 +1,40 @@
+{
+  "jsonrpc": "2.0",
+  "id": 2,
+  "result": {
+    "sessionId": "sess-0001-redacted",
+    "models": {
+      "availableModels": [
+        { "modelId": "gemini-4-hydrogen-high", "name": "Gemini 4 Hydrogen (High)" },
+        { "modelId": "gemini-4-hydrogen-xhigh", "name": "Gemini 4 Hydrogen (XHigh)" },
+        { "modelId": "gemini-3.8-flash-low", "name": "Gemini 3.8 Flash (Low)" },
+        { "modelId": "claude-sonnet-4-6", "name": "Claude Sonnet 4.6 (Thinking)" }
+      ],
+      "currentModelId": "gemini-4-hydrogen-high"
+    },
+    "modes": {
+      "currentModeId": "default",
+      "availableModes": [
+        { "id": "default", "name": "Default", "description": "Ask before edits and commands, per your permission settings." },
+        { "id": "accept-edits", "name": "Accept edits", "description": "Approve file edits in the workspace without asking." },
+        { "id": "auto", "name": "Auto", "description": "Approve edits and safe commands; ask before irreversible actions." },
+        { "id": "plan", "name": "Plan", "description": "Plan carefully before executing a task." }
+      ]
+    },
+    "configOptions": [
+      {
+        "id": "thought_level",
+        "name": "Thinking Level",
+        "category": "thought_level",
+        "type": "select",
+        "currentValue": "high",
+        "options": [
+          { "value": "low", "name": "Low" },
+          { "value": "medium", "name": "Medium" },
+          { "value": "high", "name": "High" },
+          { "value": "xhigh", "name": "Extra" }
+        ]
+      }
+    ]
+  }
+}

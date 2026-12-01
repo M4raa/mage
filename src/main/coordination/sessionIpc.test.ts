@@ -8,7 +8,7 @@ type Listener = (event: IpcMainInvokeEvent, arg: unknown) => unknown;
 function setup(over: Partial<SessionIpcDeps> = {}) {
   const handlers = new Map<string, Listener>();
   const sessions: SessionCommands = {
-    setPermissionMode: vi.fn(), setModel: vi.fn(), setEffort: vi.fn(), stopTask: vi.fn(), setResumeOnReset: vi.fn(),
+    setPermissionMode: vi.fn(), setModel: vi.fn(), setEffort: vi.fn(), stopTask: vi.fn(), setResumeOnReset: vi.fn(), renameSession: vi.fn().mockResolvedValue(undefined),
   };
   const coordinator = {
     send: vi.fn().mockReturnValue({ status: 'queued', commandId: 'c1' }),
@@ -60,7 +60,7 @@ describe('registerSessionIpc', () => {
 
     expect([...handlers.keys()].sort()).toEqual([
       IpcChannel.SessionAnswerElicitation, IpcChannel.SessionAnswerPermission, IpcChannel.SessionClose, IpcChannel.SessionAttach, IpcChannel.SessionCreate, IpcChannel.SessionDiverge, IpcChannel.SessionGetScratchDir,
-      IpcChannel.SessionIdleState, IpcChannel.SessionInterrupt, IpcChannel.SessionQueueRemove, IpcChannel.SessionQueueTake, IpcChannel.SessionQueueUpdate, IpcChannel.SessionRewindApply, IpcChannel.SessionRewindPlan, IpcChannel.SessionSendMessage, IpcChannel.SessionSetEffort, IpcChannel.SessionSetModel,
+      IpcChannel.SessionIdleState, IpcChannel.SessionInterrupt, IpcChannel.SessionQueueRemove, IpcChannel.SessionQueueTake, IpcChannel.SessionQueueUpdate, IpcChannel.SessionRename, IpcChannel.SessionRewindApply, IpcChannel.SessionRewindPlan, IpcChannel.SessionSendMessage, IpcChannel.SessionSetEffort, IpcChannel.SessionSetModel,
       IpcChannel.SessionSetPermissionMode, IpcChannel.SessionSetResumeOnReset, IpcChannel.SessionSnapshot, IpcChannel.SessionStop, IpcChannel.SessionStopTask, IpcChannel.SessionsAdoptable,
     ].sort());
   });
@@ -144,6 +144,21 @@ describe('registerSessionIpc', () => {
     expect(sessions.setPermissionMode).toHaveBeenCalledWith('s1', 'plan');
     expect(sessions.stopTask).toHaveBeenCalledWith('s1', 't1');
     expect(coordinator.stop).toHaveBeenCalledWith('s1');
+  });
+
+  it('rename_nombreValido_vaRecortadoAlRenombradoDeLaSesion', async () => {
+    const { sessions, invoke } = setup();
+
+    await invoke(IpcChannel.SessionRename, { sessionId: 's1', title: '  Mi nombre ' });
+
+    expect(sessions.renameSession).toHaveBeenCalledWith('s1', 'Mi nombre');
+  });
+
+  it.each([{ sessionId: 's1', title: '  ' }, { sessionId: 's1', title: 'a\nb' }, { sessionId: 's1' }])('rename_entradaInvalida_%j_lanzaSinRenombrar', (arg) => {
+    const { sessions, invoke } = setup();
+
+    expect(() => invoke(IpcChannel.SessionRename, arg)).toThrow(/Entrada inválida en session:rename/);
+    expect(sessions.renameSession).not.toHaveBeenCalled();
   });
 
   it('setResumeOnReset_enciendeYApagaLaOpcionDeLaSesion', () => {
@@ -246,6 +261,7 @@ describe('registerSessionIpc — frontera de entrada (F2.6, H3 de la devolución
     [IpcChannel.SessionSetPermissionMode, { sessionId: 's1', mode: 'plan' }],
     [IpcChannel.SessionSetModel, { sessionId: 's1', model: 'haiku' }],
     [IpcChannel.SessionSetEffort, { sessionId: 's1', effort: 'low' }],
+    [IpcChannel.SessionRename, { sessionId: 's1', title: 'x' }],
     [IpcChannel.SessionStopTask, { sessionId: 's1', taskId: 't' }],
     [IpcChannel.SessionStop, 's1'],
     [IpcChannel.SessionClose, 's1'],

@@ -3,6 +3,7 @@ import { RUNTIME_PERMISSION_MODES, type RuntimePermissionMode } from '@shared/pr
 import { localized, UserFacingError, wrapError, type LocalizedText } from '@shared/i18n/localizedText';
 import type { ContextUsage, MageEvent, McpServerStatus, PermissionDecision, PermissionScope, TurnUsage } from '@shared/events';
 import type { ManagedSession } from '../engine/sessionManager';
+import type { EngineRequest } from '../engine/providerAdapter';
 import type { ElicitationAnswer } from '@shared/elicitation';
 import type { ElicitationBroker } from './mcp/elicitationBroker';
 import type { SessionLogFn } from '../engine/agentSession';
@@ -121,7 +122,7 @@ interface PendingPermission {
 const SESSION_ONLY: readonly PermissionScope[] = ['session'];
 
 // Clave de «esta sesión»: la herramienta, salvo Bash, que se recuerda por comando EXACTO (una regla por herramienta le
-// abriría paso a cualquier comando, también a los que vigila la barrera del turno de PR).
+// abriría paso a cualquier comando, también a `git push` o `git commit`).
 function sessionKeyOf(call: PreparedCall): string {
   return call.name === 'Bash' ? `Bash\u0000${String(call.input.command ?? '')}` : call.name;
 }
@@ -210,6 +211,17 @@ export class RuntimeSession implements ManagedSession {
 
   stopTask(taskId: string): void {
     throw new Error(`El runtime propio no tiene subagentes que parar (tarea ${JSON.stringify(taskId)})`);
+  }
+
+  // Peticiones de Mage al motor con respuesta. El runtime solo atiende `rename_session`: el `custom-title` va directo a
+  // la transcripción, también con un turno en marcha y sin escribir nada en el hilo. Si el grabador falla, lanza.
+  engineRequest(requestId: string, request: EngineRequest): void {
+    if (request.kind === 'rename_session') {
+      this.deps.recorder?.rename(request.title);
+      this.deps.emit({ kind: 'engine_response', requestId, ok: true, result: null, error: null });
+      return;
+    }
+    this.deps.emit({ kind: 'engine_response', requestId, ok: false, result: null, error: `El runtime propio no atiende "${request.kind}"` });
   }
 
   // Idempotente: abortar, vaciar la cola y retirar los permisos pendientes.

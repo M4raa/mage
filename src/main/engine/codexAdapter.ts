@@ -7,13 +7,13 @@ import { parseCodexPermissionPreset } from '@shared/codexPermissions';
 import { resolveCodexBinary, type CodexSpawnCommand } from '../os/codexBinaryResolver';
 import { MAGE_MCP_CALLER_ENV } from '../host/mcpCallers';
 import { scrubAgentEnv } from '../os/agentEnv';
-import { toCodexOverrides } from '../config/mcpProviderTranslate';
+import { codexShellExcludeArgs, codexUserShellExclude, toCodexOverrides } from '../config/mcpProviderTranslate';
 import { bridgeDocument, type BridgedFile } from '../instructions/instructionsBridge';
 import type { AuthModel, EngineRequest, LaunchParams, PermissionRef, ProviderAdapter, SpawnPlan, SteerEncoding } from './providerAdapter';
+import { describeRpcError, isRecord, redactEventSecrets } from './jsonRpc';
 import {
   approvalRequest,
   approvalResult,
-  isRecord,
   modelsEvent,
   normalizeNotification,
   rateLimitEvents,
@@ -50,7 +50,19 @@ export interface CodexAdapterDeps {
   // Puente de instrucciones (grupo H): los CLAUDE.md que codex no tiene como suyos, para el cwd y el
   // CODEX_HOME (null = el de por defecto). Lo lee main: el adapter no toca el disco.
   readonly resolveInstructions?: (cwd: string, codexHome: string | null) => readonly BridgedFile[];
+  // El config.toml de la cuenta, para unir su `shell_environment_policy.exclude` al de Mage. Sin él, solo el de Mage.
+  readonly codexConfig?: CodexConfigReader;
 }
+
+export interface CodexConfigReader {
+  // Ruta del config.toml del CODEX_HOME dado (null = el de por defecto).
+  readonly path: (codexHome: string | null) => string;
+  // Su texto, o null si no existe; lanza si no se puede leer.
+  readonly read: (path: string) => string | null;
+  readonly warn: (message: string, data: Record<string, unknown>) => void;
+}
+
+const UNREADABLE_USER_EXCLUDE = 'No se entiende el shell_environment_policy.exclude del config.toml de Codex: se aplica solo el de Mage';
 
 // Medido en 0.144.4: el app-server NO lee `CODEX_API_KEY`/`OPENAI_API_KEY` del entorno («Missing
 // bearer»), pero un proveedor propio con `env_key` SI manda la clave («Incorrect API key provided»).
@@ -93,6 +105,15 @@ interface PendingApproval {
   readonly rawId: unknown;
   readonly method: string;
   readonly params: unknown;
+}
+
+// Las claves de `mcp.env` que el entorno heredado no tiene ya (sin distinguir mayúsculas, como `exclude`). Una que el
+// usuario ya tiene (`PATH`, `SYSTEMROOT`, `HOME`…) la vería el shell igualmente sin Mage, y quitarla lo rompe.
+// ponytail: si un MCP declara con un valor secreto una variable que ya existe en el entorno del usuario, el shell ve
+// el valor del MCP (como antes de excluir nada). Si molesta, una lista propia de variables de uso general.
+function newEnvNames(mcpEnv: Readonly<Record<string, string>>, inherited: NodeJS.ProcessEnv): string[] {
+  const present = new Set(Object.keys(inherited).filter((name) => inherited[name] !== undefined).map((name) => name.toUpperCase()));
+  return Object.keys(mcpEnv).filter((name) => !present.has(name.toUpperCase()));
 }
 
 export class CodexAdapter implements ProviderAdapter {
@@ -148,9 +169,11 @@ export class CodexAdapter implements ProviderAdapter {
     // `toCodexOverrides` con los secretos de los MCP compartidos). Sin `mage` registrado no se anade: un
     // `mcp_servers.mage` sin comando haria fallar el arranque.
     const callerArgs = caller?.forwardToCodexMcp === true ? ['-c', `mcp_servers.mage.env_vars=["${MAGE_MCP_CALLER_ENV}"]`] : [];
-    const args = ['app-server', ...mcp.args, ...callerArgs, ...fallback, ...(this.apiKey === null ? [] : API_PROVIDER_ARGS)];
+    const inherited = scrubAgentEnv(process.env);
+    const shellExclude = this.shellExcludeArgs(mcp.env, inherited, account?.home ?? null);
+    const args = ['app-server', ...mcp.args, ...callerArgs, ...shellExclude, ...fallback, ...(this.apiKey === null ? [] : API_PROVIDER_ARGS)];
     const env: NodeJS.ProcessEnv = {
-      ...scrubAgentEnv(process.env),
+      ...inherited,
       ...mcp.env,
       ...(caller === undefined ? {} : { [MAGE_MCP_CALLER_ENV]: caller.credential }),
       ...(account === null ? {} : { CODEX_HOME: account.home }),
@@ -160,6 +183,33 @@ export class CodexAdapter implements ProviderAdapter {
     this.request('initialize', { clientInfo: CLIENT_INFO, capabilities: { experimentalApi: true } }, 'initialize');
     const launch = this.deps.spawnCommand?.(args) ?? { command: (this.deps.resolveBinary ?? resolveCodexBinary)(), args, env: {} };
     return { command: launch.command, args: launch.args, env: { ...env, ...launch.env } };
+  }
+
+  // Lo que va por el entorno de `codex` para los MCP y la clave no debe verlo el shell del agente. Sin nada que
+  // excluir no hay `-c` y el `exclude` del usuario queda intacto. `MAGE_MCP_CALLER` no entra: es la credencial de la
+  // MISMA sesión cuyo agente ya tiene las herramientas de Mage, y Claude ya la deja en el shell de su agente.
+  private shellExcludeArgs(mcpEnv: Readonly<Record<string, string>>, inherited: NodeJS.ProcessEnv, codexHome: string | null): readonly string[] {
+    const own = [...newEnvNames(mcpEnv, inherited), ...(this.apiKey === null ? [] : [CODEX_API_KEY_ENV])];
+    if (own.length === 0) return [];
+    return codexShellExcludeArgs([...own, ...this.userShellExclude(codexHome)]);
+  }
+
+  // El `exclude` del config.toml de la cuenta: un `-c` lo sustituiría, así que se une. Si no se entiende, mandan los
+  // secretos de Mage: aviso (sin el contenido del fichero) y solo la lista de Mage.
+  private userShellExclude(codexHome: string | null): readonly string[] {
+    const reader = this.deps.codexConfig;
+    if (reader === undefined) return [];
+    const path = reader.path(codexHome);
+    let text: string | null;
+    try {
+      text = reader.read(path);
+    } catch (error) {
+      reader.warn(UNREADABLE_USER_EXCLUDE, { path, error: error instanceof Error ? error.message : String(error) });
+      return [];
+    }
+    const list = text === null ? [] : codexUserShellExclude(text);
+    if (list === null) reader.warn(UNREADABLE_USER_EXCLUDE, { path });
+    return list ?? [];
   }
 
   private resetProcess(params: LaunchParams): void {
@@ -511,12 +561,6 @@ export class CodexAdapter implements ProviderAdapter {
   }
 }
 
-// `"-32600 mensaje"` si el error trae codigo numerico; solo el mensaje si no.
-function describeRpcError(error: Record<string, unknown>): string {
-  const message = String(error.message);
-  return typeof error.code === 'number' ? `${error.code} ${message}` : message;
-}
-
 function buildInput(text: string, attachments: readonly ImageAttachment[]): unknown[] {
   const input: unknown[] = [{ type: 'text', text, text_elements: [] }];
   for (const attachment of attachments) {
@@ -540,16 +584,4 @@ function steerRejection(messageId: string, error: Record<string, unknown>): Mage
   const stale = error.code === JSONRPC_INVALID_REQUEST && STALE_STEER_MESSAGES.some((prefix) => message.startsWith(prefix));
   if (stale) return { kind: 'steer_result', messageId, outcome: 'no_active_turn' };
   return { kind: 'steer_result', messageId, outcome: 'failed', localized: localized('events.codex.requestRejected', { kind: 'steer', detail: message }) };
-}
-
-// Medido con una clave falsa: OpenAI devuelve la clave en el error («Incorrect API key provided:
-// sk-…»). Nunca llega asi a la conversacion.
-function redactEventSecrets(event: MageEvent, secrets: readonly string[]): MageEvent {
-  // Son eventos propios, ya normalizados, sin ciclos. La proyeccion preserva su forma y limpia
-  // TODOS los strings antes de salir a logs/IPC, incluidos outputs, diffs e inputs de permisos.
-  const serialized = JSON.stringify(event, (_field, value: unknown) => {
-    if (typeof value !== 'string') return value;
-    return secrets.reduce((text, secret) => text.split(secret).join('[clave oculta]'), value);
-  });
-  return JSON.parse(serialized) as MageEvent;
 }

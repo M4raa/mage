@@ -4,7 +4,7 @@
 
 import type { UsageHistory } from './usageHistory';
 import type { HostClientView, HostPairAnswer, HostPairRequestView } from './hostClients';
-import type { BrowserBounds, BrowserEntryState, BrowserPenCapture, BrowserPenResult, BrowserPenStroke, BrowserZoomStep } from './browser';
+import type { BrowserBounds, BrowserEntryState, BrowserFreezeFrame, BrowserPenCapture, BrowserPenResult, BrowserPenStroke, BrowserZoomStep } from './browser';
 import type { ConversationLockParams, ConversationLockRef, ConversationLockStatus } from './conversationLock';
 import type { ResolvedUiLanguage } from './i18n/language';
 import type { LocalizedText } from './i18n/localizedText';
@@ -25,7 +25,7 @@ import type { UsageInfo } from './usage';
 import type { StatusInfo } from './status';
 import type { TranscriptBatch, TranscriptTailPosition } from './transcripts';
 import type { MemoryFile } from './memory';
-import type { CapabilitiesOverview, PluginActionParams, PluginCatalogView, SkillFileParams, SkillFileView } from './capabilities';
+import type { CapabilitiesOverview, PluginActionParams, PluginCatalogView, SkillFileParams, SkillFileView, SkillUninstallParams, SkillUninstallResult } from './capabilities';
 import type { ConversationSummary, DeleteConversationParams, MigrateConversationParams, MigrateConversationResult, MoveConversationParams, MoveConversationResult } from './conversations';
 import type { PersistedWorkspace } from './state';
 import type { AppSettings } from './settings';
@@ -41,7 +41,6 @@ import type {
   McpImportPreview,
   McpInventory,
   McpInventoryParams,
-  McpRevealedSecrets,
   McpAuthParams,
   McpAuthResult,
   McpWriteResult,
@@ -95,6 +94,8 @@ export interface ProviderProbeResult {
   readonly endpoint: string | null;
   readonly models: readonly ProviderModel[] | null;
   readonly error: LocalizedText | null;
+  // Versión del CLI (`<cli> --version`); ausente en un endpoint o si el binario no la dice.
+  readonly version?: string;
 }
 
 // --- Canales renderer -> main (request/response via ipcRenderer.invoke) -----------------------
@@ -115,6 +116,8 @@ export const IpcChannel = {
   SessionDiverge: 'session:diverge',
   SessionSetModel: 'session:setModel',
   SessionSetEffort: 'session:setEffort',
+  // Renombra una conversación viva de Claude por el control del CLI (`rename_session`).
+  SessionRename: 'session:rename',
   // Enciende o apaga «Continuar al restablecerse» de una sesión viva (solo Claude por suscripción).
   SessionSetResumeOnReset: 'session:setResumeOnReset',
   SessionSetPermissionMode: 'session:setPermissionMode',
@@ -136,6 +139,7 @@ export const IpcChannel = {
   // La RAIZ de los borradores, sin crear nada (a diferencia de la de arriba, que acuña una carpeta).
   SessionGetScratchRoot: 'session:getScratchRoot',
   SessionGetScratchRoots: 'session:getScratchRoots',
+  SystemHomeDir: 'system:homeDir',
   FsExistsDirs: 'fs:existsDirs',
   // ¿Esta instalado el CLI de Antigravity (E3)? Solo main puede mirar el disco/PATH.
   AgyInstalled: 'engine:agyInstalled',
@@ -154,14 +158,6 @@ export const IpcChannel = {
   OpenExternal: 'openWith:external',
   // Ventana sin marco nativa (Ronda 3, item 9): recolorear los botones de sistema en caliente.
   TitleBarOverlay: 'window:titleBarOverlay',
-  // Comandos de EDICION del webContents (2.9.b). Existen porque el menu de aplicacion propio sustituye
-  // al `Menu` nativo, y con el se fueron los `role:` que daban deshacer/cortar/copiar/pegar.
-  // `window:menuPopup` se BORRO en la misma fase: sin menu nativo no hay nada que desplegar, y dejar el
-  // canal seria superficie IPC muerta.
-  EditCommand: 'window:editCommand',
-  OpenTerminal: 'openWith:terminal',
-  OpenEditor: 'openWith:editor',
-  EditorsList: 'openWith:editorsList',
   AccountsList: 'accounts:list',
   // Renueva el token caducado de una cuenta de Claude con su propio CLI (un `initialize` sin turno, P-038).
   AccountsRefreshLogin: 'accounts:refresh-login',
@@ -202,9 +198,8 @@ export const IpcChannel = {
   // revision legal). Bajo demanda: el texto son ~124 kB que no pinta nadie hasta abrir la seccion.
   AboutGet: 'app:about',
   StartupWarningsGet: 'app:startup-warnings',
-  // Bloqueo de conversación entre instancias (#55, F2.8): tenerla, tomar el control de una huérfana y soltarla.
+  // Bloqueo de conversación entre instancias (#55, F2.8): tenerla (si la otra está muerta, se toma sola) y soltarla.
   ConversationLockAcquire: 'conversation-lock:acquire',
-  ConversationLockTakeOver: 'conversation-lock:take-over',
   ConversationLockRelease: 'conversation-lock:release',
   // Opacidad de fondo: main activa/desactiva el material translucido de la ventana (Windows 11).
   WindowOpacitySet: 'window:opacity',
@@ -263,8 +258,6 @@ export const IpcChannel = {
   WorktreeRestore: 'worktree:restore',
   WorktreeRemove: 'worktree:remove',
   WorktreeMergeBase: 'worktree:mergeBase',
-  PromptImprove: 'prompt:improve',
-  PromptHandoff: 'prompt:handoff',
   NotifyShow: 'notify:show',
   // Widget flotante (M3): activar/desactivar la ventana y activar una pestana desde el widget.
   WidgetSetEnabled: 'widget:setEnabled',
@@ -287,7 +280,6 @@ export const IpcChannel = {
   // estado sin mensaje (`mcp_status`).
   McpInventoryLoad: 'mcp:inventory',
   McpCommonMutate: 'mcp:commonMutate',
-  McpCommonReveal: 'mcp:commonReveal',
   McpImportPreview: 'mcp:importPreview',
   McpImportApply: 'mcp:importApply',
   McpStatusProbe: 'mcp:statusProbe',
@@ -322,6 +314,7 @@ export const IpcChannel = {
   // Indice propio de Mage por conversacion (2.1) y registro de artifacts (2.4, lo estrena la Fase G).
   ConversationPrefsLoad: 'conversationIndex:loadPrefs',
   ConversationPrefsSave: 'conversationIndex:savePrefs',
+  ConversationTransferHostOwner: 'conversationIndex:transferHostOwner',
   ArtifactRecordSave: 'conversationIndex:recordArtifact',
   // Artifacts (2.4): abrir uno en una ventana con la sesion de SU cuenta, y saber cual fue esa cuenta.
   ArtifactOpen: 'artifact:open',
@@ -374,6 +367,7 @@ export const IpcChannel = {
   CapabilitiesPluginCatalog: 'capabilities:pluginCatalog',
   CapabilitiesPluginAction: 'capabilities:pluginAction',
   CapabilitiesSkillFile: 'capabilities:skillFile',
+  CapabilitiesUninstallSkill: 'capabilities:uninstallSkill',
   // Modo de tareas (F8).
   TasksList: 'tasks:list',
   TasksCreate: 'tasks:create',
@@ -410,6 +404,7 @@ export const IpcChannel = {
   BrowserReturnControl: 'browser:return-control',
   BrowserPenCapture: 'browser:pen-capture',
   BrowserPenCompose: 'browser:pen-compose',
+  BrowserFreezeFrame: 'browser:freeze-frame',
 } as const;
 
 export type IpcChannel = (typeof IpcChannel)[keyof typeof IpcChannel];
@@ -475,6 +470,8 @@ export interface CreateSessionParams {
   readonly forkFrom?: { readonly sessionId: string; readonly atUuid: string };
   // F8: id de la tarea cuya PRIMERA sesión es esta (lo manda `startTask`); main enlaza por él. Ausente = no es una tarea, o se reanuda (entonces enlaza `resumeSessionId`).
   readonly taskId?: string;
+  // Nombre con el que arranca la conversación (solo Claude: `-n`, escribe su `custom-title`). Una línea; main lo valida.
+  readonly title?: string;
 }
 
 export interface LaunchDelegatedParams {
@@ -567,6 +564,11 @@ export interface SetModelParams {
   readonly model: string;
 }
 
+export interface RenameSessionParams {
+  readonly sessionId: string;
+  readonly title: string;
+}
+
 export interface SetEffortParams {
   readonly sessionId: string;
   readonly effort: string;
@@ -653,6 +655,12 @@ export interface SaveConversationPrefsParams {
   readonly prefs: ConversationPrefs;
 }
 
+// Cambio de dueña de una conversación del host (subsesión del MCP o terminal) pedido por el usuario al migrarla.
+export interface TransferHostOwnerParams {
+  readonly sessionId: string;
+  readonly destAccountId: string;
+}
+
 // Registro de un artifact publicado (2.4). `record.accountDir` es el config dir EFECTIVO de la sesion
 // que lo publico.
 export interface RecordArtifactParams {
@@ -665,35 +673,6 @@ export interface OpenArtifactParams {
   // Cuenta con la que abrirlo. Omitido -> main mira el indice; si tampoco esta, LANZA y el renderer
   // ofrece el selector "abrir con...".
   readonly accountDir?: string;
-}
-
-// Mejora de prompt (M2.3): reescribe `draft` con un `claude -p` puntual en la cuenta `accountDir`.
-export interface ImprovePromptParams {
-  readonly draft: string;
-  readonly accountDir: string;
-}
-
-// Prompt handoff (M2.3): genera un prompt autocontenido reanudando la sesion `sessionId`.
-export interface HandoffPromptParams {
-  readonly sessionId: string;
-  // Config dir EFECTIVO de la conversación (cuenta o su perfil privado): sin él, una conversación
-  // privada no se encuentra al reanudar.
-  readonly accountDir: string;
-  readonly model: string;
-  // cwd de la conversación: `claude --resume <id>` busca la sesión bajo projects/<cwd-codificado>.
-  readonly cwd: string;
-}
-
-// Editor detectado en el PATH (M2.3, "Abrir en <editor>"): bin = comando, label = nombre visible.
-export interface EditorInfo {
-  readonly bin: string;
-  readonly label: string;
-}
-
-// Apertura de la carpeta `cwd` en el editor `bin` (uno de los devueltos por listEditors).
-export interface OpenEditorParams {
-  readonly bin: string;
-  readonly cwd: string;
 }
 
 // Notificacion del SO (M2.3). main solo la muestra si la ventana NO tiene el foco (evita ruido).
@@ -781,7 +760,8 @@ export interface AdoptableSession {
   // El nombre que le dio la sesión creadora (`title` de mage_create_session); las de terminal no lo llevan.
   readonly title?: string;
   readonly origin: 'terminal' | 'mcp';
-  readonly createdBy: { readonly conversationId: string; readonly sessionId: string } | null;  // la M05 lo rellena para el MCP; `sessionId` es el VIVO de la creadora
+  // La M05 lo rellena para el MCP; `sessionId` es el VIVO de la creadora. null también en una del MCP creada con `detached`.
+  readonly createdBy: { readonly conversationId: string; readonly sessionId: string } | null;
 }
 
 export interface SessionEventPayload {
@@ -925,10 +905,6 @@ export interface EffectiveSettings {
   readonly editableOrigin: SettingsOrigin;
 }
 
-// Comandos de edicion nativos que el menu propio tiene que reponer (2.9.b).
-export const EDIT_COMMANDS = ['undo', 'redo', 'cut', 'copy', 'paste', 'selectAll'] as const;
-export type EditCommandName = (typeof EDIT_COMMANDS)[number];
-
 
 export interface JumpListOpenPayload {
   readonly accountDir: string;
@@ -967,6 +943,9 @@ export const WINDOW_TAB_RECEIVED_CHANNEL = 'windows:tabReceived';
 // main -> TODAS las ventanas: el catalogo de modelos de un config dir cambio (P-026 2.4). Llega del
 // sondeo de arranque, que termina cuando la ventana ya esta pintada.
 export const MODEL_CATALOG_CHANGED_CHANNEL = 'modelCatalog:changed';
+// main -> TODAS las ventanas: se añadió o se quitó una skill desde Mage en un config dir (`CommandCatalogChange`). Releen la
+// caché del catálogo «/» de esa cuenta y Ajustes › Skills su lista.
+export const COMMAND_CATALOG_CHANGED_CHANNEL = 'commandCatalog:changed';
 // Main -> todas las ventanas: lectura nueva de un PR vigilado (`GhPrUpdate`).
 export const GH_PR_UPDATE_CHANNEL = 'gh:prUpdate';
 
@@ -993,6 +972,13 @@ export const UPDATE_PROMPT_CHANNEL = 'update:prompt';
 export interface ModelCatalogChange {
   readonly configDir: string;
   readonly models: readonly ProviderModel[];
+}
+
+// `skill` es el nombre con el que sale en el catálogo «/».
+export interface CommandCatalogChange {
+  readonly configDir: string;
+  readonly skill: string;
+  readonly change: 'added' | 'removed';
 }
 
 // Una ventana abierta, tal como la ve el renderer que pregunta. `isCurrent` es la ventana desde la
@@ -1074,6 +1060,8 @@ export interface MageApi {
   // Cambia el modelo de una sesion viva (M2.4, solo Claude); aplica al siguiente turno.
   setModel(params: SetModelParams): Promise<void>;
   setEffort(params: SetEffortParams): Promise<void>;
+  // Renombra una conversación viva de Claude (control `rename_session`); rechaza si no es de Claude o el CLI no lo acepta.
+  renameSession(params: RenameSessionParams): Promise<void>;
   // «Continuar al restablecerse» de una sesion viva (solo Claude por suscripcion; main lanza si la cuenta no vale).
   setResumeOnReset(params: SetResumeOnResetParams): Promise<void>;
   // Cambia el modo de permiso de una sesion viva (M2.6, solo Claude): default/acceptEdits/plan.
@@ -1092,6 +1080,9 @@ export interface MageApi {
   // llamada, asi que no vale para averiguar la raiz — devolveria un hermano, no el padre.
   getScratchRoot(): Promise<string>;
   getScratchRoots?(): Promise<readonly string[]>;
+  // La carpeta de usuario (`os.homedir()`; con el HOME de prueba de verify:gui, ese). Solo lectura: Carpetas de
+  // confianza la marca como riesgo.
+  homeDir(): Promise<string>;
   // ¿Existe cada carpeta, en el mismo orden? Para no ofrecer proyectos recientes borrados (P-028, 16).
   existsDirs(paths: readonly string[]): Promise<readonly boolean[]>;
   // ¿Esta instalado el CLI `agy` (E3)? El renderer no puede mirar el PATH ni el disco, y ofrecer un
@@ -1115,7 +1106,6 @@ export interface MageApi {
   getStartupWarnings(): Promise<readonly StartupWarning[]>;
   // Bloqueo de conversación entre instancias (#55, F2.8). `tabId` identifica a la pestaña que la sujeta.
   acquireConversationLock(params: ConversationLockParams): Promise<ConversationLockStatus>;
-  takeOverConversationLock(params: ConversationLockParams): Promise<ConversationLockStatus>;
   releaseConversationLock(params: ConversationLockParams): Promise<void>;
   // Esta instancia perdió una conversación (otra tomó el control mientras esta no latía).
   onConversationLockLost(listener: (ref: ConversationLockRef) => void): () => void;
@@ -1130,15 +1120,6 @@ export interface MageApi {
   // Recolorea los botones de sistema de la ventana con los colores del tema activo. No-op donde la
   // plataforma no soporta `titleBarOverlay` (macOS/Linux).
   setTitleBarOverlay(colors: TitleBarOverlayColors): Promise<void>;
-  // Ejecuta un comando de edicion en el webContents con el foco (2.9.b): es literalmente lo que hacian
-  // los `role:` del menu nativo que el menu propio sustituye.
-  runEditCommand(command: EditCommandName): Promise<void>;
-  // Abre una terminal del SO en el directorio dado (M2.3, "Open with").
-  openTerminal(cwd: string): Promise<void>;
-  // Editores detectados en el PATH (M2.3); vacio si no hay ninguno instalado.
-  listEditors(): Promise<readonly EditorInfo[]>;
-  // Abre la carpeta del proyecto en uno de los editores detectados (M2.3).
-  openEditor(params: OpenEditorParams): Promise<void>;
   // Suscripcion a eventos; devuelve funcion para desuscribir.
   onSessionEvent(listener: (payload: SessionEventPayload) => void): () => void;
   // Sesiones del host sin ventana que esta ventana puede adoptar (U17).
@@ -1272,6 +1253,9 @@ export interface MageApi {
   // persiste. null si esa conversacion no tiene nada guardado.
   loadConversationPrefs(sessionId: string): Promise<ConversationPrefs | null>;
   saveConversationPrefs(params: SaveConversationPrefsParams): Promise<void>;
+  // El usuario se lleva una conversación del host a otra cuenta: la destino pasa a ser su dueña en el índice. LANZA si
+  // main no conoce esa cuenta. No-op si la conversación no era del host.
+  transferHostOwner(params: TransferHostOwnerParams): Promise<void>;
   // Registro de artifacts publicados (2.4): quien lo publico, para poder reabrirlo con ESA cuenta.
   recordArtifact(params: RecordArtifactParams): Promise<void>;
   // Abre el artifact en una ventana con la sesion de su cuenta. LANZA si no se sabe con cual (ni en el
@@ -1308,11 +1292,6 @@ export interface MageApi {
   // Configuracion de la app (M2.3): reglas de notificacion, etc. Defaults si nunca se guardo.
   loadSettings(): Promise<AppSettings>;
   saveSettings(settings: AppSettings): Promise<void>;
-  // Mejora un borrador de prompt (M2.3) con un `claude -p` puntual y modelo barato; devuelve el
-  // prompt reescrito. Lanza si el CLI falla o la respuesta viene vacia.
-  improvePrompt(params: ImprovePromptParams): Promise<string>;
-  // Genera un prompt de handoff autocontenido (M2.3) reanudando la sesion; devuelve el prompt.
-  generateHandoff(params: HandoffPromptParams): Promise<string>;
   // Muestra una notificacion del SO (M2.3); main la ignora si la ventana tiene el foco.
   notify(params: NotifyParams): Promise<void>;
 
@@ -1374,8 +1353,6 @@ export interface MageApi {
   // Añade/edita/quita/desactiva un comun. `expected` es el `commonVersion` que se leyo: si el fichero
   // cambio desde entonces devuelve `stale` sin escribir. Lanza si el borrador no es valido.
   mutateMcpCommon(params: McpCommonMutateParams): Promise<McpWriteResult>;
-  // «Mostrar»: los valores de env/headers de UN comun. Unica via por la que un valor llega aqui.
-  revealMcpCommon(name: string): Promise<McpRevealedSecrets>;
   previewMcpImport(params: McpInventoryParams): Promise<McpImportPreview>;
   applyMcpImport(params: McpImportApplyParams): Promise<McpWriteResult>;
   // Estado de los MCP de cada cuenta con login, sin turno (un CLI por cuenta, en serie). Devuelve la
@@ -1436,6 +1413,8 @@ export interface MageApi {
   onSettingsChanged(listener: (settings: AppSettings) => void): () => void;
   // El catalogo de modelos de una cuenta cambio (sondeo de arranque o sesion). Devuelve desuscribir.
   onModelCatalogChanged(listener: (change: ModelCatalogChange) => void): () => void;
+  // Una skill añadida o quitada desde Mage (`COMMAND_CATALOG_CHANGED_CHANNEL`). Devuelve funcion para desuscribir.
+  onCommandCatalogChanged(listener: (change: CommandCatalogChange) => void): () => void;
   // Llega una pestaña movida desde otra ventana. Devuelve funcion para desuscribir.
   onTabReceived(listener: (tab: PersistedTab) => void): () => void;
 
@@ -1468,6 +1447,9 @@ export interface MageApi {
   capabilitiesPluginCatalog(accountDir: string): Promise<PluginCatalogView>;
   capabilitiesPluginAction(params: PluginActionParams): Promise<void>;
   capabilitiesSkillFile(params: SkillFileParams): Promise<SkillFileView>;
+  // Borra la carpeta de una skill propia o de proyecto (nunca la de una organización ni la de un plugin). No se puede deshacer.
+  // Una del catálogo editada a mano devuelve `modifiedByUser` sin tocar nada, salvo con `discardChanges`.
+  capabilitiesUninstallSkill(params: SkillUninstallParams): Promise<SkillUninstallResult>;
   // --- Navegador de Mage (F11b.3) ---
   browserList(): Promise<readonly BrowserEntryState[]>;
   browserOpen(sessionId: string): Promise<readonly BrowserEntryState[]>;
@@ -1487,6 +1469,8 @@ export interface MageApi {
   browserSetBounds(params: { readonly sessionId: string; readonly bounds: BrowserBounds | null }): Promise<void>;
   browserTakeControl(sessionId: string): Promise<void>;
   browserReturnControl(sessionId: string): Promise<void>;
+  // La página como se ve ahora, sin colocar ni aparcar nada: el panel la pinta mientras un menú o diálogo tapa el hueco.
+  browserFreezeFrame(sessionId: string): Promise<BrowserFreezeFrame>;
   browserPenCapture(sessionId: string): Promise<BrowserPenCapture>;
   browserPenCompose(params: { readonly sessionId: string; readonly captureId: string; readonly strokes: readonly BrowserPenStroke[] }): Promise<BrowserPenResult>;
   onBrowserState(listener: (states: readonly BrowserEntryState[]) => void): () => void;
@@ -1517,7 +1501,7 @@ export interface MageApi {
 // Lo que viaja por IPC entre el servicio de la biblioteca (main) y su pantalla. Solo strings, números y booleanos.
 export type LibraryEngine = 'claude' | 'codex';
 export type LibraryKind = 'skill' | 'agent' | 'mcp' | 'hook' | 'plugin';
-export type LibraryBlock = 'engineNotDeclared' | 'platformUnsupported' | 'needsSecrets' | 'kindNotInstallable' | 'codexSkillsUnmeasured';
+export type LibraryBlock = 'engineNotDeclared' | 'platformUnsupported' | 'needsSecrets' | 'kindNotInstallable';
 export type LibraryAction = 'install' | 'enable' | 'disable' | 'update' | 'remove';
 export interface LibraryTarget { readonly packageId: string; readonly engine: LibraryEngine; readonly accountDir: string }
 export interface LibraryApplyParams extends LibraryTarget { readonly action: LibraryAction; readonly secrets?: Readonly<Record<string, string>> }

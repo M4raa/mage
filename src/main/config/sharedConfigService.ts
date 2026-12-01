@@ -11,6 +11,7 @@ import {
 import { localized, localizedWithParts, renderForLog, UserFacingError, wrapError, type LocalizedText } from '@shared/i18n/localizedText';
 import type { McpScope } from '@shared/mcp';
 import { ONLY_IN_SERVERS_KEY, scopeOf } from './mcpInventory';
+import type { SecretLookup } from './mcpCommonSecrets';
 import { mergeServerLists, resolveCommonServers, type ResolvedMcpList } from './mcpResolved';
 
 // Configuracion COMUN a todas las cuentas (D1 Fase 1): dos ficheros propiedad exclusiva de Mage,
@@ -77,13 +78,14 @@ export interface McpCommonParseResult {
 }
 
 // Interpreta el TEXTO crudo de mcp-common.json. `value === null` significa "inservible" (JSON
-// invalido o sin la forma esperada); en ese caso `warnings` explica por que.
+// invalido o sin la forma esperada); en ese caso `warnings` explica por que. El aviso va al log en cada
+// lanzamiento: lleva el tamaño, nunca el mensaje de `JSON.parse`, que en V8 cita un trozo del fichero.
 export function parseMcpCommonJson(raw: string): McpCommonParseResult {
   let parsed: unknown;
   try {
     parsed = JSON.parse(raw);
-  } catch (error) {
-    return { value: null, warnings: [wrapError('settings.sharedConfig.commonJsonInvalid', {}, error)] };
+  } catch {
+    return { value: null, warnings: [localized('settings.sharedConfig.commonJsonInvalid', { length: String(raw.length) })] };
   }
   if (!isRecord(parsed) || !isRecord(parsed.mcpServers)) {
     return { value: null, warnings: [localized('settings.sharedConfig.commonWrongShape')] };
@@ -377,9 +379,10 @@ export class SharedConfigService {
 }
 
 // Lo compartido de MCP en formato neutro (lo traduce cada adapter): los comunes activos con su «Solo
-// en…» mas las extensiones activas. PURA (los loaders ya leyeron y validaron).
-export function resolveSharedMcp(mcpCommon: McpCommonConfig | null, extensions: ResolvedMcpList): ResolvedMcpList {
-  const common = mcpCommon === null ? { servers: [], warnings: [] } : resolveCommonServers(mcpCommon.mcpServers, mcpCommon.onlyIn);
+// en…» (con sus valores de la boveda ya resueltos por `secret`) mas las extensiones activas. PURA (los
+// loaders ya leyeron y validaron).
+export function resolveSharedMcp(mcpCommon: McpCommonConfig | null, extensions: ResolvedMcpList, secret: SecretLookup): ResolvedMcpList {
+  const common = mcpCommon === null ? { servers: [], warnings: [] } : resolveCommonServers(mcpCommon.mcpServers, mcpCommon.onlyIn, secret);
   return mergeServerLists(common, extensions);
 }
 

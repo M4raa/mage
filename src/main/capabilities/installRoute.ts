@@ -15,7 +15,7 @@ export function installRouteFor(pkg: CapabilityPackage, engine: CapabilityEngine
     case 'plugin':
       return 'native';
     case 'skill':
-      return skillRoute(pkg, engine);
+      return 'ownedFiles';
     case 'agent':
       throw new Error(
         `Los agentes sueltos todavía no se instalan: comparten el directorio agents/ y el registro de propiedad trabaja con un directorio por paquete (${pkg.id})`,
@@ -33,20 +33,14 @@ function mcpRoute(pkg: CapabilityPackage): InstallRoute {
   throw new Error(`Un MCP con clave solo se admite como stdio (${pkg.id})`);
 }
 
-function skillRoute(pkg: CapabilityPackage, engine: CapabilityEngine): InstallRoute {
-  if (engine === 'claude') return 'ownedFiles';
-  throw new Error(
-    `No está medido dónde lee Codex las skills sueltas: el paquete ${pkg.id} no se instala en Codex`,
-  );
-}
-
-// Medido en C2: `<config>/skills/<nombre>/SKILL.md`.
-export function claudeSkillRoot(configDir: string, packageId: string): string {
-  if (configDir.trim() === '' || !isAbsolute(configDir)) {
+// Claude (medido en C2): `<CLAUDE_CONFIG_DIR>/skills/<nombre>/SKILL.md`. Codex (medido en la 0.1.8): la misma forma bajo
+// `<CODEX_HOME>/skills/<nombre>/SKILL.md`, ámbito de usuario. Las dos son «ficheros propios»: ningún CLI se lanza.
+export function skillRoot(accountDir: string, packageId: string): string {
+  if (accountDir.trim() === '' || !isAbsolute(accountDir)) {
     throw new Error(
-      `Falta el config dir de la cuenta (CLAUDE_CONFIG_DIR): nunca se usa el del usuario por defecto. ` +
-        `Recibido: ${JSON.stringify(configDir)}`,
+      `Falta el config dir de la cuenta (CLAUDE_CONFIG_DIR o CODEX_HOME): nunca se usa el del usuario por defecto. ` +
+        `Recibido: ${JSON.stringify(accountDir)}`,
     );
   }
-  return join(configDir, 'skills', packageId);
+  return join(accountDir, 'skills', packageId);
 }

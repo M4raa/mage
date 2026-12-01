@@ -30,6 +30,10 @@
 //   pnpm verify:gui --inspect-running # lee el estado de la tanda en curso, sin otra instancia
 //   pnpm verify:gui --initial-close-prompt --only=2.7: # prueba el aislamiento con la pregunta de cierre
 //   pnpm verify:gui --dump-dom-text=f.jsonl # SOLO F3 (T4): texto del DOM al final de cada caso, para compare-dom-text
+//   pnpm verify:gui --design-shots[=03,05] # SOLO capturas: 20 pantallas a 1440×900 con datos inventados, en .verify-out/design-shots/NN-<nombre>.png
+//
+// `--design-shots` no corre las comprobaciones ni envía turnos: usa el perfil aislado con un HOME de prueba (dos cuentas de
+// Claude con correos de example.com, tres carpetas de proyecto y una conversación por cada una), sin tocar nada del usuario.
 //
 // UN TURNO REAL POR EJECUCION: la ultima comprobacion envia un mensaje minimo a Claude (modelo y
 // esfuerzo mas bajos). Antes mira el uso de la cuenta; con mas del 70 % gastado avisa y deja elegir
@@ -65,6 +69,8 @@ import { appendDomText } from './lib/domTextDump.mjs';
 import { classifyTextFit, collectTextFit } from './lib/textFit.mjs';
 import { redactLocalUser, redactUserData } from './lib/redactUserData.mjs';
 import { seededAppSettings, seedTestAccounts, TEST_ACCOUNT_DIRS } from './lib/profileSeed.mjs';
+import { initDesignRepos, parseDesignShotsArg, seedDesignCommandCatalog, seedDesignHome, seedDesignMcp, seedDesignProjects } from './lib/designShots.mjs';
+import { runDesignShots } from './lib/designShotsRun.mjs';
 import { ui, uiIn, uiPlural, uiPrefix, uiRegExp, uiSegment, escapeRegExp, cssAttr, getUiLanguage, setUiLanguage, parseUiLangArg } from './lib/uiText.mjs';
 
 // Línea resumen del dock de subagentes (agentsDock.ts): «N en ejecución · M terminados», sin la parte que vale cero.
@@ -104,6 +110,9 @@ const PROD_BUILD = process.argv.includes('--prod');
 const PERF_REVIEW = process.argv.includes('--perf-review');
 const MAIN_INSPECT_PORT = 9339;
 const PERF_MODE = PERF_REVIEW || process.argv.includes('--perf-baseline');
+// `--design-shots`: solo capturas (números de las pedidas, o null si no se pide). Nunca con el HOME ni el turno reales.
+const DESIGN_SHOTS = parseDesignShotsArg(process.argv);
+if (DESIGN_SHOTS !== null && process.argv.includes('--turn=real')) throw new Error('--design-shots no admite --turn=real: usa solo el perfil aislado');
 const FOREGROUND = process.argv.includes('--foreground') || PERF_MODE || process.argv.includes('--keep');
 if (PROD_BUILD && !PERF_MODE) throw new Error('--prod solo se admite con --perf-baseline o --perf-review');
 
@@ -132,6 +141,8 @@ const CONFIG = {
 // fichero es un .mjs que corre en node, sin el pipeline de TS: si alguien cambia el catalogo, el aviso o
 // una etiqueta y no toca esto, la comprobacion lo canta en su medida en vez de pasar en verde.
 const MODAL = '[role="dialog"][aria-modal="true"]';
+// El flujo de alta de cuenta, que Ajustes › Cuentas pinta en su panel de detalle (ya no es un diálogo propio).
+const ADD_ACCOUNT_FLOW = '[data-account-add-flow]';
 // F3.6: textos largos de prueba (inglés, como la interfaz): una frase larga y un «token» sin espacios (una ruta).
 const F36_LONG_TEXT = 'Quarterly reconciliation of the international subsidiaries general ledger, including every supporting document and the follow-up notes from the external auditors';
 const F36_LONG_TOKEN = 'C:\\Projects\\InternationalSubsidiaries\\QuarterlyReconciliation\\SupportingDocumentation\\AuditorsFollowUp\\final-report-v12-reviewed-and-approved.md';
@@ -143,10 +154,10 @@ const NEW_TAB_FIELD = {
   get provider() { return newTabFieldPattern('dialogs.newTab.providerLabel'); },
   get model() { return newTabFieldPattern('dialogs.newTab.modelLabel'); },
 };
-// Botón «＋ Añadir proveedor» de la sección Proveedores, sin el símbolo (el accesible empieza por el texto).
-const addProviderButtonName = () => new RegExp(escapeRegExp(ui('settings.providers.addProvider').replace(/^＋\s*/, '')));
-// Motivo del rechazo del formulario de ALTA de proveedor (`idSuffix="nuevo"` en SettingsView).
-const PROVIDER_NEW_ERROR = '#provider-error-nuevo';
+// Botón «+ Añadir endpoint OpenAI-compatible» de la cabecera de la lista de Proveedores (su nombre accesible lleva el «+»).
+const addProviderButtonName = () => new RegExp(escapeRegExp(ui('settings.providers.addProvider')));
+// Una plantilla del registro nuevo (Ollama, LM Studio): un chip con «+» delante.
+const templateChipName = (label) => new RegExp(`^\\+ ${escapeRegExp(label)}$`);
 // PROVIDER_TEMPLATES de src/shared/providers.ts: solo prerrellenan el formulario, no son proveedores.
 const PROVIDER_TEMPLATE_LABELS = ['Ollama', 'LM Studio'];
 const OLLAMA_TEMPLATE = {
@@ -155,15 +166,13 @@ const OLLAMA_TEMPLATE = {
   models: 'llama3, mistral, qwen2.5-coder',
   modelCount: 3,
 };
-// Primeras palabras de NO_PERMISSION_CONTROL_WARNING y del aviso de `agy` sin instalar (E3).
-const NO_PERMISSION_HEAD = ui('prompt.providers.noPermissionControl').split(':')[0];
+// Primeras palabras del aviso de `agy` sin instalar (E3).
 const AGY_MISSING_HEAD = ui('dialogs.newTab.agyMissingEmphasis');
 const AGY_PROVIDER_ID = 'agy';
-const AGY_PERMISSION_CHIP = ui('prompt.permission.none');
+// Pasos del selector de modo de agy por ACP: plan, preguntar, aceptar ediciones y auto.
+const AGY_MODE_STEPS = 4;
 // Grupo E, fase 2: comando y carpeta de prueba (nunca se lanza agy con ellos).
 const AGY_VG_COMMAND = 'vg-comando --exacto > vg.txt';
-const AGY_VG_DENIED = 'vg-denegado > vg.txt';
-const AGY_VG_DENIED_MCP = 'mcp(vg-agy-suyo/vg_tool)';
 const AGY_VG_LINK = '.vg-carpeta';
 // Vallas de codigo para medir el resaltado (F4): `ts` esta en HIGHLIGHT_LANGS (debe tokenizar) y `rust`
 // no lo esta (debe caer a texto plano, que NO es lo mismo que quedarse en blanco).
@@ -226,6 +235,7 @@ const VENTANAS_PEQUENAS = [{ etiqueta: 'minima', width: 900, height: 600 }];
 
 // Biblioteca (carril P): la cuenta de prueba vive en `library-fixture` dentro del perfil aislado.
 const LIBRARY_FIXTURE_ACCOUNT_SUFFIX = '.claude-vglib';
+const LIBRARY_CODEX_FIXTURE_ACCOUNT_SUFFIX = '.codex-vglib';
 const LIBRARY_SKILL_ID = 'ecc-tdd-workflow';
 const LIBRARY_SKILL_SHA256 = '8887afa786ef30de834e7567115d3df71934b343c3d9d849714f8ea43f979ee0';
 const LIBRARY_LICENSE_SHA256 = '326146379f01bb137c0a5d3c54770c1aa31076705c8b88a7f6b26a460f6221b2';
@@ -247,31 +257,104 @@ function sha256OfFile(file) {
   return fs.existsSync(file) ? createHash('sha256').update(fs.readFileSync(file)).digest('hex') : null;
 }
 
-// Mide las fichas de la Biblioteca que importan para la comprobación (todo en una sola lectura del DOM).
-function measureLibraryCards(page) {
+// Abre el registro de una ficha del catálogo (la lista abre sola la primera) y espera a su detalle.
+async function openCatalogRecord(page, id) {
+  await page.locator(`[data-library-entry="${id}"] button`).click();
+  await page.locator(`[data-library-detail="${id}"]`).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+}
+
+// Mide la ficha de la skill de prueba en el catálogo de Skills: su fila y su detalle (todo en una sola lectura del DOM).
+async function measureCatalogSkill(page) {
+  await openCatalogRecord(page, LIBRARY_SKILL_ID);
   return page.evaluate((skillId) => {
-    const card = (id) => document.querySelector(`[data-library-entry="${id}"]`);
-    const skill = card(skillId);
+    const row = document.querySelector(`[data-library-entry="${skillId}"]`);
+    const detail = document.querySelector(`[data-library-detail="${skillId}"]`);
     return {
-      entradas: document.querySelectorAll('[data-library-entry]').length,
-      tipo: skill?.querySelector('[data-library-kind]')?.textContent?.trim() ?? null,
-      version: (skill?.textContent ?? '').includes('2.2.3'),
-      licencia: (skill?.textContent ?? '').includes('MIT'),
-      codexBloqueo: skill?.querySelector('[data-library-engine="codex"]')?.getAttribute('data-library-block') ?? null,
-      exaClaude: card('exa-mcp')?.querySelector('[data-library-engine="claude"]')?.getAttribute('data-library-block') ?? null,
-      exaClaveEnBoveda: card('exa-mcp')?.querySelector('[data-library-needs-key]') != null,
-      eccEjecutaCodigo: card('ecc')?.querySelector('[data-library-runs-code]') != null,
+      filas: document.querySelectorAll('[data-record-list="catalog"] [data-library-entry]').length,
+      tipo: (row?.textContent ?? '').includes('Skill'),
+      version: (row?.textContent ?? '').includes('2.2.3'),
+      licencia: (detail?.textContent ?? '').includes('MIT'),
+      claudeBloqueo: detail?.querySelector('[data-library-engine="claude"]')?.getAttribute('data-library-block') ?? null,
+      codexBloqueo: detail?.querySelector('[data-library-engine="codex"]')?.getAttribute('data-library-block') ?? null,
     };
   }, LIBRARY_SKILL_ID);
 }
 
-// Abre la vista previa de la skill, espera al diálogo y devuelve las rutas de los ficheros que enseña.
+// Abre la vista previa de la skill de prueba, espera al diálogo y devuelve las rutas de los ficheros que enseña.
 async function openLibraryPreview(page) {
   const dialog = page.locator(`[data-library-preview="${LIBRARY_SKILL_ID}"]`);
-  await page.locator(`[data-library-entry="${LIBRARY_SKILL_ID}"] [data-library-action="preview"]`).click();
+  await openCatalogRecord(page, LIBRARY_SKILL_ID);
+  await page.locator('[data-record-list="catalog"] [data-library-action="preview"]').click();
   await dialog.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
   await dialog.locator('[data-library-preview-file]').first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
   return dialog.locator('[data-library-preview-file]').evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-library-preview-file') ?? ''));
+}
+
+// Nombre con el que sale la skill de prueba (el `name` de su frontmatter; la carpeta, `LIBRARY_SKILL_ID`, va de alias).
+const LIBRARY_SKILL_NAME = 'tdd-workflow';
+
+// Skills › «Añadir desde el catálogo» con «Para:» en la cuenta `cuenta` (ruta exacta): instala la skill de prueba y vuelve
+// a la lista de Skills. `false` si la cuenta no está en el selector.
+async function installCatalogSkillFor(page, cuenta) {
+  await page.locator(MODAL).first().getByRole('tab', { name: uiRegExp('settings.sections.skills.nav') }).click();
+  if (!(await selectCapabilityAccount(page, cuenta))) return false;
+  await page.locator('[data-skills-catalog]').click();
+  const picker = page.locator('[data-library-account]');
+  await picker.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+  const value = await picker.locator('option').evaluateAll((options, wanted) => options.map((o) => o.value).find((v) => v.toLowerCase() === wanted.toLowerCase()) ?? null, cuenta);
+  if (value === null) return false;
+  await picker.selectOption(value);
+  const dialog = page.locator(`[data-library-preview="${LIBRARY_SKILL_ID}"]`);
+  await openLibraryPreview(page);
+  await dialog.locator('[data-library-action="install"]').click();
+  await dialog.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+  await page.locator(`[data-library-entry="${LIBRARY_SKILL_ID}"][data-library-status="installed"]`).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+  await page.locator('[data-catalog-back]').click();
+  return true;
+}
+
+// Ajustes › Skills (ya en la cuenta de prueba): abre el detalle de la skill de prueba, cuyo `name` NO es el de su carpeta, y
+// mide que «Contenido» enseña su SKILL.md y no el estado «no encontrada» (main busca la carpeta, no el nombre).
+async function measureLibrarySkillDetail(page) {
+  await page.locator(`[data-capability-row="${LIBRARY_SKILL_NAME}"] button`).click();
+  const detalle = page.locator(`[data-skill-detail="${LIBRARY_SKILL_NAME}"]`);
+  await detalle.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+  await detalle.locator('[data-skill-detail-tab="content"]').click();
+  const contenido = detalle.locator('[data-skill-content="ok"]');
+  await contenido.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+  return { sinFichero: await detalle.locator('[data-skill-content="missing"]').count(), caracteres: ((await contenido.textContent()) ?? '').trim().length };
+}
+
+// Desinstala desde Ajustes (no desde el catálogo) la skill de prueba cuyo detalle está abierto: pide confirmación y espera a
+// que su fila salga de la lista; un fallo de main deja la fila y el aviso de error, y la espera caduca.
+async function uninstallLibrarySkillFromSettings(page) {
+  await page.getByRole('button', { name: ui('settings.skills.uninstall'), exact: true }).click();
+  const aviso = page.locator(`${MODAL} [role="alert"]`).filter({ hasText: ui('settings.skills.uninstallConfirm') });
+  await aviso.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+  await aviso.getByRole('button', { name: ui('settings.skills.uninstallConfirm'), exact: true }).click();
+  await page.locator(`[data-capability-row="${LIBRARY_SKILL_NAME}"]`).waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+}
+
+// Nombres del popover «/» tras teclear `query` en la pestaña activa (sin Enter); deja el prompt vacío.
+async function slashNamesFor(page, query) {
+  await clearPrompt(page);
+  await typeInPrompt(page, query);
+  const names = await slashOptionNames(page);
+  await clearPrompt(page);
+  return names;
+}
+
+// Entra en Skills › «Añadir desde el catálogo» y elige en «Para:» la cuenta de prueba que acaba en `suffix`. `false` si no existe.
+async function openSkillsCatalogFor(page, suffix) {
+  await page.locator(MODAL).first().getByRole('tab', { name: uiRegExp('settings.sections.skills.nav') }).click();
+  await page.locator('[data-skills-catalog]').click();
+  const picker = page.locator('[data-library-account]');
+  await picker.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+  const value = await picker.locator('option').evaluateAll((options, wanted) => options.map((option) => option.value).find((v) => v.endsWith(wanted)) ?? null, suffix);
+  if (value === null) return false;
+  await picker.selectOption(value);
+  await page.locator('[data-record-list="catalog"] [data-library-entry]').first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+  return true;
 }
 
 const CHECKS = [
@@ -311,14 +394,12 @@ const CHECKS = [
   },
   {
     // Ronda 3, item 9: la barra de titulo NATIVA no se puede tematizar. Se mide que la app pinta la
-    // suya (arrastrable, con el boton "Editar" que despliega el Menu nativo) y que hereda los tokens
-    // del tema en vez de un color fijo del SO.
+    // suya (arrastrable, sin barra de menus) y que hereda los tokens del tema en vez de un color fijo
+    // del SO.
     name: 'Cabecera propia: existe, es arrastrable y hereda el tema',
     async run(page, { runDir }) {
-      // Ancla: el icono de la app. El boton "Preferencias" que se usaba antes ya no existe — su accion
-      // vive en el menu de tres puntos (donde el catalogo la generaba desde el principio) y en el propio
-      // icono, que desde 2026-09-07 es quien abre los ajustes.
-      const header = page.getByRole('button', { name: uiRegExp('settings.dialog.title') });
+      // Ancla: el icono de la app, que es quien abre los ajustes.
+      const header = page.getByRole('button', { name: ui('app.titleBar.settingsLabel'), exact: true });
       await header.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
       const measured = await page.evaluate(() => {
         const bar = document.querySelector('button[aria-label^="Mage"]')?.parentElement;
@@ -330,15 +411,11 @@ const CHECKS = [
           appRegion: styles.getPropertyValue('-webkit-app-region').trim(),
           background: styles.backgroundColor,
           rail: getComputedStyle(document.documentElement).getPropertyValue('--color-mg-rail').trim(),
-          // Ya NO hay etiquetas de menu en la cabecera: viven detras del boton de tres puntos (peticion
-          // del usuario). Lo que se exige ahora es que ese boton este, y que su nombre accesible siga
-          // siendo el del menu — era el unico que tenia la cabecera.
-          menuPlegado: document.querySelectorAll('[data-app-menu-toggle="true"]').length,
-          nombreDelMenu: document.querySelector('[data-app-menu-toggle="true"]')?.getAttribute('aria-label') ?? null,
+          // La cabecera ya no tiene barra de menus ni botón de tres puntos: se mide que no hay ninguno.
+          menuDeTresPuntos: document.querySelectorAll('[data-app-menu-toggle], [role="menubar"]').length,
           development: window.mage.isDevelopment,
           marcaDevVisible: [...bar.querySelectorAll('span')].some((node) =>
             node.textContent === 'Mage (dev)' && node.getBoundingClientRect().width > 0),
-          regionMenu: getComputedStyle(document.querySelector('[data-app-menu-toggle="true"]')).getPropertyValue('-webkit-app-region').trim(),
         };
       });
       const ok =
@@ -346,9 +423,8 @@ const CHECKS = [
         measured.top === 0 &&
         measured.height === 32 &&
         measured.appRegion === 'drag' &&
-        measured.menuPlegado === 1 &&
-        measured.development === true && measured.marcaDevVisible && measured.regionMenu === 'no-drag' &&
-        measured.nombreDelMenu === ui('menu.appMenu.label') &&
+        measured.menuDeTresPuntos === 0 &&
+        measured.development === true && measured.marcaDevVisible &&
         measured.background !== 'rgba(0, 0, 0, 0)';
       await page.locator('[data-titlebar]').screenshot({ path: path.join(runDir, 'barra-titulo-dev.png') });
       return { ok, detail: `cabecera=${JSON.stringify(measured)}` };
@@ -495,99 +571,6 @@ const CHECKS = [
     },
   },
   {
-    // 2.9.b: el menu de aplicacion propio SUSTITUYE al `Menu` nativo. La medida que demuestra la
-    // sustitucion es que el desplegable esta EN EL DOM del renderer (el nativo no lo estaba), y que sus
-    // atajos vienen del catalogo de acciones — por eso se busca `Ctrl+N`, que nadie escribio a mano.
-    name: '2.9.b: la cabecera lista el menu de app con acciones del actionCatalog',
-    async run(page) {
-      // La barra vive detras del boton de tres puntos: hay que desplegarla. El clic se dispara desde
-      // dentro de la pagina porque la cabecera es region de ARRASTRE de ventana y Electron se come los
-      // eventos sinteticos de raton que caen sobre ella.
-      await page.evaluate(() => document.querySelector('[data-app-menu-toggle="true"]')?.dispatchEvent(new MouseEvent('click', { bubbles: true })));
-      const menubar = page.locator(`[role="menubar"][aria-label="${cssAttr(ui('menu.appMenu.label'))}"]`);
-      await menubar.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-      const menus = await menubar.locator('[role="menuitem"]').allInnerTexts();
-      await page.evaluate(() =>
-        document.querySelector('[role="menubar"] > [role="menuitem"]')?.dispatchEvent(new MouseEvent('click', { bubbles: true })),
-      );
-      await page.waitForTimeout(CONFIG.settleMs);
-      const measured = await page.evaluate(() => {
-        const menu = document.querySelector('[role="menu"]');
-        const items = [...(menu?.querySelectorAll('[role="menuitem"]') ?? [])];
-        return {
-          desplegables: document.querySelectorAll('[role="menu"]').length,
-          items: items.length,
-          etiquetas: items.map((i) => i.textContent?.trim() ?? ''),
-          conAtajoCtrlN: items.some((i) => (i.textContent ?? '').includes('Ctrl+N')),
-        };
-      });
-      await page.keyboard.press('Escape');
-      await page.waitForTimeout(CONFIG.settleMs);
-      const cerrado = await page.locator('[role="menu"]').count();
-      const ok =
-        menus.length >= 3 &&
-        measured.desplegables === 1 &&
-        measured.items >= 3 &&
-        measured.conAtajoCtrlN &&
-        cerrado === 0;
-      return { ok, detail: `menus=${JSON.stringify(menus)} desplegado=${JSON.stringify(measured)} tras Escape=${cerrado}` };
-    },
-  },
-  {
-    // El patron de teclado que este repo ya ha roto TRES veces. Se mide foco Y `aria-expanded`, no solo
-    // que algo cambie.
-    name: '2.9.b: el menu de app se navega con el teclado',
-    async run(page) {
-      // La barra ya NO esta desplegada de entrada: ahora vive detras del boton de tres puntos, asi que
-      // hay que abrirla antes de navegarla. El contrato de teclado de dentro no cambia.
-      // Se dispara desde dentro de la pagina: la cabecera es region de arrastre y Electron se come los
-      // clics sinteticos que caen sobre ella (ver la comprobacion del menu plegado).
-      await page.evaluate(() => document.querySelector('[data-app-menu-toggle="true"]')?.dispatchEvent(new MouseEvent('click', { bubbles: true })));
-      await page.waitForTimeout(CONFIG.settleMs);
-      const menubar = page.locator(`[role="menubar"][aria-label="${cssAttr(ui('menu.appMenu.label'))}"]`);
-      const first = menubar.locator('[role="menuitem"]').first();
-      await first.focus();
-      await page.keyboard.press('ArrowRight');
-      await page.waitForTimeout(CONFIG.settleMs);
-      const trasDerecha = await focusedMenuLabel(page);
-      await page.keyboard.press('ArrowLeft');
-      await page.waitForTimeout(CONFIG.settleMs);
-      const vuelta = await focusedMenuLabel(page);
-
-      // Igual que arriba: dispatch en vez de clic real, por la region de arrastre de la cabecera.
-      await page.evaluate(() =>
-        document.querySelector('[role="menubar"] > [role="menuitem"]')?.dispatchEvent(new MouseEvent('click', { bubbles: true })),
-      ); // abre el primer desplegable
-      await page.waitForTimeout(CONFIG.settleMs);
-      const abierto = await menubar.locator('[role="menuitem"]').first().getAttribute('aria-expanded');
-      await page.keyboard.press('ArrowDown');
-      await page.waitForTimeout(CONFIG.settleMs);
-      const enElSegundoItem = await page.evaluate(() => {
-        const menu = document.querySelector('[role="menu"]');
-        const items = [...(menu?.querySelectorAll('[role="menuitem"]') ?? [])];
-        return items.findIndex((item) => item === document.activeElement);
-      });
-      await page.keyboard.press('Escape');
-      await page.waitForTimeout(CONFIG.settleMs);
-      const focoTrasEscape = await focusedMenuLabel(page);
-      // Se deja la cabecera como estaba: el primer Escape cerro el desplegable, el segundo pliega la
-      // barra en los tres puntos. Sin esto, la comprobacion deja residuo para las siguientes — que es
-      // justo el fallo que ya costo una tarde con el estado del store.
-      await page.keyboard.press('Escape');
-      await page.waitForTimeout(CONFIG.settleMs);
-      const ok =
-        trasDerecha.length > 0 &&
-        trasDerecha !== vuelta &&
-        abierto === 'true' &&
-        enElSegundoItem === 1 &&
-        focoTrasEscape.length > 0;
-      return {
-        ok,
-        detail: `ArrowRight=${JSON.stringify(trasDerecha)} ArrowLeft=${JSON.stringify(vuelta)} aria-expanded=${abierto} item enfocado tras ArrowDown=${enElSegundoItem} foco tras Escape=${JSON.stringify(focoTrasEscape)}`,
-      };
-    },
-  },
-  {
     name: 'La StatusBar esta montada',
     async run(page) {
       const text = await page.locator('body').innerText();
@@ -608,12 +591,8 @@ const CHECKS = [
     name: 'Proveedores y modelos: un selector de modelo por proveedor (F3)',
     state: { settingsSection: ui('settings.sections.providers.nav') },
     async run(page) {
-      // La seccion 'Modelos' se fundio con 'Proveedores' el 2026-09-18: una ficha por proveedor con su
-      // ruta/URL, sus modelos reales y sus valores por defecto.
-      await openSection(page, uiRegExp('settings.sections.providers.nav'));
-      const selectors = page.locator(`[aria-label^="${cssAttr(uiPrefix('settings.providers.defaultModelAria'))}"]`);
-      await selectors.first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-      const labels = await selectors.evaluateAll((nodes) => nodes.map((n) => n.getAttribute('aria-label')));
+      // Cada proveedor es un registro de la lista: se abre cada fila y se cuenta su selector de modelo por defecto.
+      const labels = await modelSelectorLabels(page);
       return { ok: labels.length >= 2, detail: `selectores=${labels.length} ${JSON.stringify(labels)}` };
     },
   },
@@ -625,6 +604,7 @@ const CHECKS = [
     state: { settingsSection: ui('settings.sections.providers.nav') },
     async run(page) {
       await openSection(page, uiRegExp('settings.sections.providers.nav'));
+      await providerRowIds(page);
       const selectors = page.locator(`[aria-label^="${cssAttr(uiPrefix('settings.providers.defaultModelAria'))}"]`);
       await selectors.first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
       const shapes = await selectors.evaluateAll((nodes) =>
@@ -636,21 +616,29 @@ const CHECKS = [
     },
   },
   {
-    // P-038: las fichas son cards con el logo del proveedor; Codex y agy traen su modo de permiso por defecto y Codex,
+    // Cada proveedor con CLI es una fila con su logo; abierta, Codex y agy traen su modo de permiso por defecto y Codex,
     // además, el esfuerzo. Se elige un modo de Codex en su selector, se mide que se guarda y se restaura.
-    name: 'Proveedores y modelos: cards con logo; Codex y agy con modo por defecto y Codex con esfuerzo (P-038)',
+    name: 'Proveedores y modelos: filas con logo; Codex y agy con modo por defecto y Codex con esfuerzo',
     state: { settingsSection: ui('settings.sections.providers.nav') },
     async run(page) {
       await openSection(page, uiRegExp('settings.sections.providers.nav'));
-      await page.locator('[data-provider-card]').first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-      // Los de serie que no están instalados no salen: se espera a que acaben de sondearse.
-      await page.waitForTimeout(CONFIG.settleMs * 4);
-      const cards = await page.evaluate((textos) => [...document.querySelectorAll('[data-provider-card]')].map((card) => ({
-        id: card.getAttribute('data-provider-card'),
-        logo: card.querySelector('[data-provider-logo]')?.getAttribute('data-provider-logo') ?? null,
-        modo: [...card.querySelectorAll('button[aria-label]')].some((b) => b.getAttribute('aria-label').startsWith(textos.modo) || b.getAttribute('aria-label').startsWith(textos.modoClaude)),
-        esfuerzo: [...card.querySelectorAll('button[aria-label]')].some((b) => b.getAttribute('aria-label').startsWith(textos.esfuerzo)),
-      })), { modo: uiPrefix('settings.providers.permission.providerAria'), modoClaude: ui('settings.providers.permission.aria'), esfuerzo: uiPrefix('settings.providers.effort.aria') });
+      // Los de serie que no están instalados no salen: `providerRowIds` espera a que acaben de sondearse.
+      const ids = await providerRowIds(page);
+      const textos = { modo: uiPrefix('settings.providers.permission.providerAria'), modoClaude: ui('settings.providers.permission.aria'), esfuerzo: uiPrefix('settings.providers.effort.aria') };
+      const cards = [];
+      for (const id of ids) {
+        await openProviderRow(page, id);
+        cards.push(await page.evaluate(({ id: cardId, textos: t }) => {
+          const card = document.querySelector(`[data-provider-card="${cardId}"]`);
+          const botones = [...document.querySelectorAll('[data-record-list="providers"] button[aria-label]')].map((b) => b.getAttribute('aria-label'));
+          return {
+            id: cardId,
+            logo: card?.querySelector('[data-provider-logo]')?.getAttribute('data-provider-logo') ?? null,
+            modo: botones.some((label) => label.startsWith(t.modo) || label.startsWith(t.modoClaude)),
+            esfuerzo: botones.some((label) => label.startsWith(t.esfuerzo)),
+          };
+        }, { id, textos }));
+      }
       const porId = Object.fromEntries(cards.map((c) => [c.id, c]));
       const conLogo = cards.filter((c) => c.id === 'claude' || c.id === 'codex' || c.id === 'agy').every((c) => c.logo === c.id);
       const codex = porId.codex ?? null;
@@ -659,7 +647,8 @@ const CHECKS = [
       if (codex !== null) {
         const previo = await page.evaluate(() => window.__mageDev.store.getState().settings.defaultModelByProvider['codex#permission'] ?? '');
         try {
-          await page.locator(`[data-provider-card="codex"] button[aria-label^="${cssAttr(uiPrefix('settings.providers.permission.providerAria'))}"]`).click();
+          await openProviderRow(page, 'codex');
+          await page.locator(`[data-record-list="providers"] button[aria-label^="${cssAttr(uiPrefix('settings.providers.permission.providerAria'))}"]`).click();
           await page.locator('[role="listbox"] [data-value=":workspace"]').click();
           guardado = await page.evaluate(() => window.__mageDev.store.getState().settings.defaultModelByProvider['codex#permission'] ?? '');
         } finally {
@@ -674,23 +663,30 @@ const CHECKS = [
     },
   },
   {
-    // 0.1.1 R2, punto 6: «Omitir permisos» como modo por defecto, con su linea fija en Ajustes. Se elige
-    // por la accion del store (no abre ninguna conversacion) y se restaura el que habia.
+    // 0.1.1 R2, punto 6: «Omitir permisos» como modo por defecto, con su linea fija en el detalle de Claude y resumida
+    // en su fila («· sin preguntar»). Se elige por la accion del store (no abre ninguna conversacion) y se restaura el
+    // que habia.
     name: 'Proveedores y modelos: «Omitir permisos» por defecto enseña su aviso fijo (R2 6)',
     state: { settingsSection: ui('settings.sections.providers.nav') },
     async run(page) {
       await openSection(page, uiRegExp('settings.sections.providers.nav'));
+      await providerRowIds(page);
+      await openProviderRow(page, 'claude');
       const aviso = page.locator('[data-testid="default-bypass-warning"]');
+      const fila = page.locator('[data-provider-card="claude"]');
       const previo = await page.evaluate(() => window.__mageDev?.store.getState().settings.defaultPermissionMode ?? '');
       try {
         await page.evaluate(() => window.__mageDev?.store.getState().setDefaultPermissionMode('bypassPermissions'));
         await aviso.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
         const conBypass = await aviso.count();
         const texto = (await aviso.textContent()) ?? '';
+        const resumen = (await fila.textContent()) ?? '';
         await page.evaluate(() => window.__mageDev?.store.getState().setDefaultPermissionMode(''));
         await aviso.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
-        const ok = conBypass === 1 && texto.includes(ui('settings.providers.permission.bypassWarning'));
-        return { ok, detail: `avisos con bypass=${conBypass} texto=${JSON.stringify(texto)} sin bypass=${await aviso.count()}` };
+        const resumenSin = (await fila.textContent()) ?? '';
+        const ok = conBypass === 1 && texto.includes(ui('settings.providers.permission.bypassWarning'))
+          && resumen.includes(ui('settings.providers.summary.unasked')) && !resumenSin.includes(ui('settings.providers.summary.unasked'));
+        return { ok, detail: `avisos con bypass=${conBypass} texto=${JSON.stringify(texto)} fila con bypass=${JSON.stringify(resumen)} fila sin bypass=${JSON.stringify(resumenSin)} sin bypass=${await aviso.count()}` };
       } finally {
         await page.evaluate((modo) => window.__mageDev?.store.getState().setDefaultPermissionMode(modo), previo);
       }
@@ -712,6 +708,98 @@ const CHECKS = [
     },
   },
   {
+    // La fila de un CLI resume `modelo · esfuerzo · permiso` con lo que dice el store, y un endpoint que no responde
+    // suma 1 al contador de Proveedores de la navegacion y enseña su error en la fila. El endpoint apunta a
+    // 127.0.0.1:9 (nadie escucha: no sale a la red) y se quita al acabar; los ajustes que toca se devuelven. Llega con
+    // Ajustes abierto y lo deja abierto.
+    name: 'Ajustes › Proveedores: la fila resume modelo, esfuerzo y permiso, y un endpoint que no responde cuenta en la navegación',
+    state: { settingsSection: ui('settings.sections.providers.nav') },
+    async run(page) {
+      const ids = await providerRowIds(page);
+      const contador = () => page.evaluate(() => Number(document.querySelector('#settings-tab-providers > span')?.textContent ?? '0') || 0);
+      const esperarContador = (valor) => page.waitForFunction((n) => (Number(document.querySelector('#settings-tab-providers > span')?.textContent ?? '0') || 0) === n, valor, { timeout: CONFIG.actionTimeoutMs });
+      const previo = await page.evaluate(() => {
+        const s = window.__mageDev.store.getState().settings;
+        return { modo: s.defaultPermissionMode, modelo: s.defaultModelByProvider.claude ?? '', esfuerzo: s.defaultModelByProvider['claude#effort'] ?? '' };
+      });
+      let resumen = null;
+      const esperado = [ui('settings.providers.automatic'), ui('settings.providers.summary.effort', { level: ui('prompt.effort.step.high') }), ui('prompt.permission.mode.acceptEdits')].join(' · ');
+      if (ids.includes('claude')) {
+        try {
+          await page.evaluate(() => {
+            const s = window.__mageDev.store.getState();
+            s.setDefaultPermissionMode('acceptEdits');
+            s.setDefaultModelForProvider('claude', '');
+            s.setDefaultModelForProvider('claude#effort', 'high');
+          });
+          await page.waitForFunction((texto) => document.querySelector('[data-provider-card="claude"]')?.textContent?.includes(texto) === true, esperado, { timeout: CONFIG.actionTimeoutMs }).catch(() => undefined);
+          resumen = ((await page.locator('[data-provider-card="claude"]').textContent()) ?? '').trim();
+        } finally {
+          await page.evaluate((p) => {
+            const s = window.__mageDev.store.getState();
+            s.setDefaultPermissionMode(p.modo);
+            s.setDefaultModelForProvider('claude', p.modelo);
+            s.setDefaultModelForProvider('claude#effort', p.esfuerzo);
+          }, previo);
+        }
+      }
+      const antes = await contador();
+      await page.getByRole('button', { name: addProviderButtonName() }).click();
+      await fillNewProvider(page, { label: 'VG no responde', baseUrl: 'http://127.0.0.1:9/v1', models: 'vg' });
+      await page.getByRole('button', { name: ui('settings.providers.add'), exact: true }).click();
+      const fila = providerRows(page).filter({ hasText: 'VG no responde' });
+      await fila.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+      let despues = null;
+      let error = '';
+      let quitado = false;
+      try {
+        await esperarContador(antes + 1).catch(() => undefined);
+        despues = await contador();
+        error = ((await fila.textContent()) ?? '').trim();
+        await page.screenshot({ path: path.join(CONFIG.outDir, 'ajustes-proveedores-endpoint-caido.png') });
+      } finally {
+        const idEndpoint = await fila.getAttribute('data-provider-card');
+        await page.evaluate((id) => window.__mageDev.store.getState().removeCustomProvider(id), idEndpoint);
+        await fila.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+        await esperarContador(antes).catch(() => undefined);
+        quitado = (await contador()) === antes;
+      }
+      const ok = (resumen === null || resumen.includes(esperado)) && despues === antes + 1 && error.includes(uiPrefix('settings.providers.listFailed')) && quitado;
+      const nota = resumen === null ? ' (Claude no está instalado aquí: su fila no se ha medido)' : '';
+      return { ok, detail: `resumen=${JSON.stringify(resumen)} esperado=${JSON.stringify(esperado)} contador ${antes}->${despues}->${quitado ? antes : 'sin volver'} fila del endpoint=${JSON.stringify(error)}${nota}` };
+    },
+  },
+  {
+    // Escape dentro de la confirmacion en la linea de «Quitar» cierra SOLO la confirmacion: Ajustes sigue abierto y el
+    // endpoint sigue en su sitio. El foco entra en la confirmacion al aparecer (si no, Escape llegaria al dialogo). El
+    // endpoint se da de alta por el store (apunta a 127.0.0.1:9, sin red) y se quita al acabar. Llega con Ajustes
+    // abierto y lo deja abierto.
+    name: 'Ajustes › Proveedores: Escape en la confirmación de quitar cierra solo la confirmación',
+    state: { settingsSection: ui('settings.sections.providers.nav') },
+    async run(page) {
+      const id = 'custom:vg-escape';
+      await page.evaluate(async (provider) => {
+        await window.__mageDev.store.getState().saveCustomProvider(provider);
+      }, { id, label: 'VG escape', baseUrl: 'http://127.0.0.1:9/v1', hasApiKey: false, models: [{ id: 'vg', label: 'vg' }] });
+      try {
+        await providerRowIds(page);
+        await openProviderRow(page, id);
+        await page.getByRole('button', { name: ui('settings.records.remove'), exact: true }).click();
+        const confirmacion = page.getByRole('alert').filter({ hasText: ui('settings.providers.removeConfirm', { name: 'VG escape' }) });
+        await confirmacion.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const focoDentro = await page.evaluate(() => document.activeElement?.closest('[role="alert"]') !== null);
+        await page.keyboard.press('Escape');
+        await confirmacion.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+        const dialogos = await page.locator(`${MODAL}[aria-labelledby="settings-title"]`).count();
+        const sigue = await page.locator(`[data-provider-card="${id}"]`).count();
+        const ok = focoDentro && dialogos === 1 && sigue === 1;
+        return { ok, detail: `foco dentro de la confirmacion=${focoDentro} dialogos de Ajustes tras Escape=${dialogos} endpoint sigue=${sigue}` };
+      } finally {
+        await page.evaluate((endpoint) => window.__mageDev.store.getState().removeCustomProvider(endpoint), id);
+      }
+    },
+  },
+  {
     // D5: la seccion existe, lista atajos y el buscador FILTRA de verdad (no solo pinta la caja).
     name: 'Seccion Atajos: lista y el buscador filtra (D5)',
     state: { settingsSection: ui('settings.sections.keybindings.nav') },
@@ -729,6 +817,70 @@ const CHECKS = [
       const restored = await rows.count();
       const ok = total > 0 && none === 0 && restored === total;
       return { ok, detail: `filas=${total} tras filtro imposible=${none} restauradas=${restored}` };
+    },
+  },
+  {
+    // El buscador de atajos también busca por la combinación que se ve, y «Solo los cambiados» deja solo los que se
+    // tocaron. «Restablecer todo» y «Restablecer» solo salen cuando hay algún cambio. El cambio se hace con la acción
+    // del store (el contrato real, la captura por teclado ya la prueba su caso) y al acabar se devuelven los atajos
+    // que hubiera en el perfil.
+    name: 'Ajustes › Atajos: el buscador encuentra por tecla y «Solo los cambiados» filtra',
+    state: { settingsSection: ui('settings.sections.keybindings.nav') },
+    async run(page) {
+      await openSection(page, uiRegExp('settings.sections.keybindings.nav'));
+      const buscador = page.getByRole('textbox', { name: ui('settings.keybindings.searchAria') });
+      await buscador.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+      const filas = page.locator('[data-keybinding-keys]');
+      const solo = page.getByRole('checkbox', { name: ui('settings.keybindings.onlyChanged') });
+      const restablecerTodo = page.getByRole('button', { name: ui('settings.keybindings.resetAll'), exact: true });
+      const fijar = (overrides) =>
+        page.evaluate(async (valor) => {
+          const store = window.__mageDev.store;
+          const settings = { ...store.getState().settings, keybindingOverrides: valor };
+          store.setState({ settings });
+          await window.mage.saveSettings(settings);
+        }, overrides);
+      const previos = await page.evaluate(() => window.__mageDev.store.getState().settings.keybindingOverrides);
+      try {
+        await fijar([]);
+        const total = await filas.count();
+        // Por tecla: la combinación de «Abrir Ajustes» (se lee de su fila, así vale en cualquier sistema).
+        const combinacion = (await page.locator('[data-keybinding-keys="app.openSettings"]').innerText()).trim();
+        await buscador.fill(combinacion);
+        await page.waitForFunction((n) => document.querySelectorAll('[data-keybinding-keys]').length !== n, total, { timeout: CONFIG.actionTimeoutMs }).catch(() => undefined);
+        const porTecla = await filas.evaluateAll((nodos) => nodos.map((n) => n.getAttribute('data-keybinding-keys')));
+        await buscador.fill('');
+        // «Solo los cambiados» sin ningún cambio: lista vacía, con su frase y sin Restablecer todo.
+        await solo.check();
+        const sinCambios = { filas: await filas.count(), todo: await restablecerTodo.count() };
+        await page.evaluate(() => window.__mageDev.store.getState().setKeybindingOverride('app.toggleSidebar', 'CmdOrCtrl+Alt+Shift+K'));
+        await page.waitForFunction(() => document.querySelectorAll('[data-keybinding-keys]').length === 1, null, { timeout: CONFIG.actionTimeoutMs }).catch(() => undefined);
+        const conUno = {
+          ids: await filas.evaluateAll((nodos) => nodos.map((n) => n.getAttribute('data-keybinding-keys'))),
+          marcas: await page.locator('[data-keybinding-changed]').count(),
+          todo: await restablecerTodo.count(),
+        };
+        await solo.uncheck();
+        const todas = await filas.count();
+        await solo.check();
+        await page.getByRole('button', { name: ui('settings.keybindings.reset'), exact: true }).click();
+        await page.waitForFunction(() => document.querySelectorAll('[data-keybinding-keys]').length === 0, null, { timeout: CONFIG.actionTimeoutMs }).catch(() => undefined);
+        const tras = {
+          filas: await filas.count(),
+          todo: await restablecerTodo.count(),
+          overrides: await page.evaluate(() => window.__mageDev.store.getState().settings.keybindingOverrides.length),
+        };
+        const ok =
+          total > 1 && combinacion.length > 0 &&
+          porTecla.length === 1 && porTecla[0] === 'app.openSettings' &&
+          sinCambios.filas === 0 && sinCambios.todo === 0 &&
+          conUno.ids.length === 1 && conUno.ids[0] === 'app.toggleSidebar' && conUno.marcas === 1 && conUno.todo === 1 &&
+          todas === total && tras.filas === 0 && tras.todo === 0 && tras.overrides === 0;
+        return { ok, detail: JSON.stringify({ total, combinacion, porTecla, sinCambios, conUno, todas, tras }) };
+      } finally {
+        if (await solo.isChecked()) await solo.uncheck();
+        await fijar(previos);
+      }
     },
   },
   {
@@ -755,22 +907,24 @@ const CHECKS = [
     state: { settingsSection: ui('settings.sections.appearance.nav') },
     async run(page, { userDataDir }) {
       await openSection(page, uiRegExp('settings.sections.appearance.nav'));
-      const label = page.locator('[data-setting="ui-language"] > span').first();
+      // La etiqueta del campo es el nombre accesible de su grupo de opciones (`role=radiogroup`).
+      const grupo = '[data-setting="ui-language"] [role="radiogroup"]';
       const previo = await page.evaluate(() => {
         window.__mageF31Marca = true;
         return window.__mageDev.store.getState().settings.uiLanguage ?? null;
       });
-      const inicial = await label.textContent();
+      const inicial = await page.locator(grupo).getAttribute('aria-label');
       // Va al OTRO idioma del de la tanda (`--lang`), así vale partiendo del castellano o del inglés.
       const destino = getUiLanguage() === 'en' ? 'es' : 'en';
       const etiquetaDestino = uiIn(destino, 'settings.language.label');
-      await page.locator(`[data-setting="ui-language"] [data-language="${destino}"]`).click();
-      await page.waitForFunction((esperado) => document.querySelector('[data-setting="ui-language"] > span')?.textContent === esperado, etiquetaDestino, { timeout: CONFIG.actionTimeoutMs }).catch(() => undefined);
-      const enCaliente = await page.evaluate(() => ({
-        texto: document.querySelector('[data-setting="ui-language"] > span')?.textContent ?? null,
+      // El nombre de cada idioma es su endónimo, igual en los dos catálogos.
+      await page.locator('[data-setting="ui-language"]').getByRole('radio', { name: uiIn('es', `settings.language.${destino}`), exact: true }).click();
+      await page.waitForFunction(({ selector, esperado }) => document.querySelector(selector)?.getAttribute('aria-label') === esperado, { selector: grupo, esperado: etiquetaDestino }, { timeout: CONFIG.actionTimeoutMs }).catch(() => undefined);
+      const enCaliente = await page.evaluate((selector) => ({
+        texto: document.querySelector(selector)?.getAttribute('aria-label') ?? null,
         lang: document.documentElement.lang,
         sinRecargar: window.__mageF31Marca === true,
-      }));
+      }), grupo);
       const file = path.join(userDataDir, 'app-settings.json');
       const enDisco = await waitForFile(file, (text) => JSON.parse(text).uiLanguage === destino);
       await page.reload();
@@ -937,46 +1091,60 @@ const CHECKS = [
           filas,
           secretoEnDom: document.documentElement.outerHTML.includes(secreto) || valores.some((v) => v.includes(secreto)),
           editorDeHooks: botones.some((t) => /Añadir (regla|hook)/.test(t)),
+          dialogoDeEdicion: document.querySelector('[data-mcp-server-dialog]') !== null,
         };
       }, SEEDED_MCP_SECRET);
       const esperadas = [...SEEDED_MCP_SERVERS, SEEDED_MCP_ACCOUNT_SERVER, SEEDED_MCP_DESKTOP_SERVER];
       const faltan = esperadas.filter((nombre) => !medida.filas.includes(nombre));
-      const ok = faltan.length === 0 && !medida.secretoEnDom && !medida.editorDeHooks;
-      return { ok, detail: `filas=${JSON.stringify(medida.filas)} faltan=${JSON.stringify(faltan)} secretoEnDom=${medida.secretoEnDom} editorDeHooks=${medida.editorDeHooks}` };
+      const ok = faltan.length === 0 && !medida.secretoEnDom && !medida.editorDeHooks && !medida.dialogoDeEdicion;
+      return { ok, detail: `filas=${JSON.stringify(medida.filas)} faltan=${JSON.stringify(faltan)} secretoEnDom=${medida.secretoEnDom} editorDeHooks=${medida.editorDeHooks} dialogoDeEdicion=${medida.dialogoDeEdicion}` };
     },
   },
   {
-    // P-028 bug HTTP/SSE: el editor antiguo no podia guardar un remoto (exigia `command`). Se abre el
-    // HTTP sembrado, se comprueba que la cabecera sale ENMASCARADA, que Escape cierra solo el dialogo
-    // (Configuracion sigue abierta: es una capa dentro de otra) y que «Guardar» sin tocar nada deja en
-    // DISCO el remoto intacto: con su URL, sin `command` y con el valor de la cabecera conservado.
-    name: 'MCP y conectores: un comun HTTP se edita y se guarda sin comando y sin perder su cabecera',
+    // Bug HTTP/SSE: el editor antiguo no podia guardar un remoto (exigia `command`). Se abre el registro del HTTP
+    // sembrado (el detalle es el formulario: ya no hay dialogo de edicion), se comprueba que la cabecera sale
+    // ENMASCARADA («••••» con «Cambiar»), que Cancelar devuelve el formulario a lo guardado y que «Guardar» con la URL
+    // cambiada deja en DISCO el remoto con su URL nueva, sin `command` y con la cabecera conservada. La cabecera se sembró
+    // EN CLARO: main la movió a la bóveda al arrancar, así que en el fichero solo queda su referencia y la bóveda del
+    // perfil tiene ese id, cifrado (el valor no aparece en ninguno de los dos). Despues repone la URL.
+    name: 'MCP y conectores: un comun HTTP se edita en su detalle y se guarda sin comando y sin perder su cabecera',
     state: { settingsSection: ui('mcp.section.tabsAria') },
     async run(page, { userDataDir }) {
-      const dialogo = page.locator('[data-mcp-server-dialog]');
-      // P-038 V12: Editar vive en el «⋯» de la fila.
-      await page.getByRole('button', { name: ui('mcp.row.moreActions', { name: SEEDED_MCP_HTTP }), exact: true }).click();
-      await page.getByRole('menuitem', { name: ui('mcp.servers.editAria', { name: SEEDED_MCP_HTTP }), exact: true }).click();
-      await dialogo.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+      const fichero = path.join(userDataDir, 'shared-config', 'mcp-common.json');
+      const formulario = await openMcpRow(page, SEEDED_MCP_HTTP);
+      const urlCampo = formulario.getByRole('textbox', { name: ui('mcp.serverDialog.urlAria'), exact: true });
+      const urlOriginal = await urlCampo.inputValue();
       const enmascarado = await page.evaluate(
         (secreto) => !document.documentElement.outerHTML.includes(secreto) && [...document.querySelectorAll('input')].every((i) => !i.value.includes(secreto)),
         SEEDED_MCP_SECRET,
       );
-      await page.keyboard.press('Escape');
-      await dialogo.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
-      const configuracionAbierta = (await page.locator('[data-mcp-section]').count()) === 1;
-      // P-038 V12: Editar vive en el «⋯» de la fila.
-      await page.getByRole('button', { name: ui('mcp.row.moreActions', { name: SEEDED_MCP_HTTP }), exact: true }).click();
-      await page.getByRole('menuitem', { name: ui('mcp.servers.editAria', { name: SEEDED_MCP_HTTP }), exact: true }).click();
-      await dialogo.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-      await dialogo.getByRole('button', { name: ui('chat.files.save'), exact: true }).click();
-      await dialogo.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
-      const enDisco = JSON.parse(fs.readFileSync(path.join(userDataDir, 'shared-config', 'mcp-common.json'), 'utf-8')).mcpServers[SEEDED_MCP_HTTP];
-      const remotoIntacto =
-        enDisco?.type === 'http' && typeof enDisco.url === 'string' && enDisco.command === undefined && enDisco.headers?.Authorization === SEEDED_MCP_SECRET;
-      const ok = enmascarado && configuracionAbierta && remotoIntacto;
-      // Solo se mide la FORMA de lo guardado: el valor de la cabecera no sale al informe.
-      return { ok, detail: `enmascarado=${enmascarado} escapeSoloDialogo=${configuracionAbierta} remotoIntacto=${remotoIntacto} claves=${JSON.stringify(Object.keys(enDisco ?? {}))}` };
+      // «Cambiar» abre un campo de contraseña vacío (el guardado no llega) y Cancelar vuelve a la máscara.
+      const cambiar = formulario.locator('[data-mcp-stored-value] + button');
+      const conMascara = (await formulario.locator('[data-mcp-stored-value]').count()) === 1 && (await cambiar.innerText()).trim() === ui('mcp.serverDialog.change');
+      await cambiar.click();
+      const campoNuevo = formulario.locator('[data-mcp-kv] input[type="password"]');
+      const abreVacio = (await campoNuevo.count()) === 1 && (await campoNuevo.inputValue()) === '';
+      await formulario.getByRole('button', { name: ui('settings.records.cancel'), exact: true }).click();
+      const mascara = conMascara && abreVacio && (await formulario.locator('[data-mcp-stored-value]').count()) === 1;
+      await urlCampo.fill(`${urlOriginal}#vg`);
+      await formulario.getByRole('button', { name: ui('settings.records.cancel'), exact: true }).click();
+      const cancelado = (await urlCampo.inputValue()) === urlOriginal;
+      const sinDialogo = (await page.locator('[data-mcp-server-dialog]').count()) === 0;
+      const guardar = async (url) => {
+        await urlCampo.fill(url);
+        await formulario.getByRole('button', { name: ui('settings.records.save'), exact: true }).click();
+        return waitForFile(fichero, (texto) => (JSON.parse(texto).mcpServers[SEEDED_MCP_HTTP]?.url ?? '') === url);
+      };
+      const texto = await guardar(`${urlOriginal}#vg`);
+      const enDisco = JSON.parse(texto).mcpServers[SEEDED_MCP_HTTP];
+      const remotoIntacto = enDisco?.type === 'http' && enDisco.url === `${urlOriginal}#vg` && enDisco.command === undefined;
+      const id = enDisco?.headers?.Authorization?.$secret;
+      const boveda = readIfExists(path.join(userDataDir, 'secrets.json')) ?? '{}';
+      const enLaBoveda = typeof id === 'string' && typeof JSON.parse(boveda).secrets?.[id] === 'string' && !boveda.includes(SEEDED_MCP_SECRET) && !texto.includes(SEEDED_MCP_SECRET);
+      const repuesto = JSON.parse(await guardar(urlOriginal)).mcpServers[SEEDED_MCP_HTTP]?.url === urlOriginal;
+      const ok = enmascarado && mascara && cancelado && sinDialogo && remotoIntacto && enLaBoveda && repuesto;
+      // Solo se mide la FORMA de lo guardado: ni el valor de la cabecera ni su id salen al informe.
+      return { ok, detail: `enmascarado=${enmascarado} mascaraYCambiar=${mascara} canceladoVuelveALoGuardado=${cancelado} sinDialogo=${sinDialogo} remotoIntacto=${remotoIntacto} cabeceraEnLaBoveda=${enLaBoveda} urlRepuesta=${repuesto} claves=${JSON.stringify(Object.keys(enDisco ?? {}))}` };
     },
   },
   {
@@ -1005,7 +1173,8 @@ const CHECKS = [
     // 0.1.1 R2, punto 18: «Autenticar» en un MCP que pide OAuth. Con MAGE_MCP_FAKE_CLI=1 main contesta con
     // un CLI FALSO en proceso (config/mcpFakeCli.ts): `vg-auth` sale en `needs-auth` en cada cuenta con
     // login, `mcp_authenticate` da una URL falsa que NO se abre y el «callback» llega a los 1,5 s. Se mide
-    // la secuencia visible: boton → «Autenticando…» → mensaje de conectado y el boton de esa cuenta fuera.
+    // la secuencia visible: boton → «Autenticando…» → mensaje de conectado y el boton de esa cuenta fuera. El boton y el
+    // mensaje viven en el campo «Autenticación» del DETALLE del registro; la fila solo dice «Falta autenticar en…».
     // Nunca hay OAuth real ni se spawnea el CLI. Configuracion se deja abierta, como llego.
     name: '18: «Autenticar» un MCP que pide OAuth pasa por «Autenticando…» y acaba conectado (CLI falso)',
     state: { settingsSection: ui('mcp.section.tabsAria') },
@@ -1021,28 +1190,31 @@ const CHECKS = [
         return { ok: false, detail: `con ${cuentas} cuentas con login no aparece la fila ${FAKE_MCP_AUTH_SERVER}` };
       }
       const estadoAntes = await fila.locator('[data-mcp-status]').innerText();
-      const botones = fila.getByRole('button', { name: new RegExp(`^${escapeRegExp(ui('mcp.auth.buttonAria', { server: FAKE_MCP_AUTH_SERVER, account: '' }))}`) });
+      const resumenAntes = await fila.innerText();
+      const detalle = await openMcpRow(page, FAKE_MCP_AUTH_SERVER);
+      const botones = detalle.locator('[data-mcp-auth]').getByRole('button', { name: new RegExp(`^${escapeRegExp(ui('mcp.auth.buttonAria', { server: FAKE_MCP_AUTH_SERVER, account: '' }))}`) });
       const antes = await botones.count();
       const boton = botones.first();
       const etiqueta = await boton.getAttribute('aria-label');
       await boton.click();
-      const vioAutenticando = await fila.getByText(ui('mcp.auth.running')).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs }).then(() => true, () => false);
-      const mensaje = fila.locator('[data-mcp-auth-message]');
+      const vioAutenticando = await detalle.getByText(ui('mcp.auth.running')).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs }).then(() => true, () => false);
+      const mensaje = detalle.locator('[data-mcp-auth-message]');
       await mensaje.first().waitFor({ state: 'visible', timeout: 15_000 });
       const texto = await mensaje.first().innerText();
       const despues = await botones.count();
-      const sigueSuBoton = (await fila.getByRole('button', { name: etiqueta, exact: true }).count()) > 0;
-      const ok = estadoAntes.includes(ui('mcp.status.needsAuth')) && antes >= 1 && vioAutenticando && texto.includes(ui('mcp.auth.connected')) && despues === antes - 1 && !sigueSuBoton;
-      return { ok, detail: `estadoAntes=«${estadoAntes}» botones ${antes}→${despues} autenticando=${vioAutenticando} mensaje=«${texto}»` };
+      const sigueSuBoton = (await detalle.getByRole('button', { name: etiqueta, exact: true }).count()) > 0;
+      const filaPide = resumenAntes.includes(uiPrefix('settings.mcp.needsAuthIn'));
+      const ok = estadoAntes.includes(ui('mcp.status.needsAuth')) && filaPide && antes >= 1 && vioAutenticando && texto.includes(ui('mcp.auth.connected')) && despues === antes - 1 && !sigueSuBoton;
+      return { ok, detail: `estadoAntes=«${estadoAntes}» filaDiceFaltaAutenticar=${filaPide} botones ${antes}→${despues} autenticando=${vioAutenticando} mensaje=«${texto}»` };
     },
   },
   {
-    // P-038 V12: Servidores y Extensiones con la MISMA fila (punto de estado, etiquetas del mismo tamaño,
-    // acciones en «⋯»), Conectores en TABLA como Claude Desktop, la explicación plegada tras «ⓘ» y el MCP de Mage arriba
-    // como tarjeta con su interruptor.
-    name: 'P-038 V12: MCP y conectores homogéneo, con el MCP de Mage arriba',
+    // Las tres pestañas (Servidores y Extensiones en lista de registros, Conectores en campos por cuenta) con su fila
+    // de estado, sin tablas ni muro de explicación en el panel, y el grupo del servidor MCP de Mage arriba, con su
+    // interruptor, la profundidad y el registro.
+    name: 'MCP y conectores: homogéneo, con el servidor MCP de Mage arriba',
     state: { settingsSection: ui('mcp.section.tabsAria') },
-    async run(page) {
+    async run(page, { runDir }) {
       if ((await page.locator(MODAL).count()) === 0) await openSettingsDialog(page);
       if ((await page.locator('[data-mcp-section]').count()) === 0) await openSection(page, uiRegExp('mcp.section.tabsAria'));
       const porPestaña = {};
@@ -1051,39 +1223,37 @@ const CHECKS = [
         await page.waitForTimeout(CONFIG.settleMs);
         porPestaña[tab] = await page.evaluate(() => {
           const section = document.querySelector('[data-mcp-section]');
-          const rows = [...section.querySelectorAll('[role="tabpanel"] [data-mcp-tone]')];
-          const chips = [...section.querySelectorAll('[role="tabpanel"] [data-mcp-tone] + div span.rounded-\\[4px\\]')];
-          return {
-            tablas: section.querySelectorAll('table').length,
-            filas: rows.length,
-            tamañosDeEtiqueta: [...new Set(chips.map((chip) => getComputedStyle(chip).fontSize))],
-          };
+          return { tablas: section.querySelectorAll('table').length, filas: section.querySelectorAll('[role="tabpanel"] [data-mcp-tone]').length };
         });
       }
       const arriba = await page.evaluate(() => {
         const section = document.querySelector('[data-mcp-section]');
-        const card = section.querySelector('[data-setting="mage-mcp-enabled"]');
+        const grupo = section.querySelector('[data-setting="mage-mcp-enabled"]');
         const tablist = section.querySelector('[role="tablist"]');
         return {
-          tarjetaAntesDePestañas: card !== null && tablist !== null && Boolean(card.compareDocumentPosition(tablist) & Node.DOCUMENT_POSITION_FOLLOWING),
-          interruptor: card?.querySelector('input[type="checkbox"]') !== null,
+          grupoAntesDePestañas: grupo !== null && tablist !== null && Boolean(grupo.compareDocumentPosition(tablist) & Node.DOCUMENT_POSITION_FOLLOWING),
+          interruptor: grupo?.querySelector('[role="switch"]')?.getAttribute('aria-checked') ?? null,
+          campos: grupo?.querySelectorAll('[data-setting-label]').length ?? 0,
+          profundidad: grupo?.querySelector('input[type="number"]') !== null,
         };
       });
       await page.locator('[data-mcp-tab="servers"]').click();
-      const textoPlegado = (await page.locator('[data-mcp-section] [role="tabpanel"]').textContent())?.includes(ui('mcp.servers.intro.commons')) ?? true;
+      await page.screenshot({ path: path.join(runDir, 'mcp-grupo-de-mage.png') });
+      const textoPlegado = (await page.locator('[data-mcp-section] [role="tabpanel"]').textContent())?.includes(ui('settings.sections.mcp.lede')) ?? true;
       const ok =
-        arriba.tarjetaAntesDePestañas && arriba.interruptor && !textoPlegado &&
-        Object.entries(porPestaña).every(([tab, p]) => (tab === 'connectors' ? p.tablas >= 1 : p.tablas === 0) && p.tamañosDeEtiqueta.length <= 1) &&
-        porPestaña.servers.filas > 0 && porPestaña.connectors.filas > 0;
+        arriba.grupoAntesDePestañas && arriba.interruptor !== null && arriba.campos === 3 && arriba.profundidad && !textoPlegado &&
+        Object.values(porPestaña).every((p) => p.tablas === 0) &&
+        porPestaña.servers.filas > 0 && porPestaña.connectors.filas > 0 && porPestaña.extensions.filas > 0;
       return { ok, detail: JSON.stringify({ arriba, textoPlegado, porPestaña }) };
     },
   },
   {
-    // 0.1.2 grupo C: «MCP y conectores» con tres pestañas, como Claude Desktop. En Servidores, la columna
-    // «Proveedores» (un comun local llega a Claude, Codex y locales; a agy solo si se sincroniza) y lo
-    // propio de agy con su insignia «Solo agy» (mcp_config.json FALSO de MAGE_MCP_FAKE_SOURCES). Los
-    // conectores de claude.ai ya no salen aqui. Se deja en Servidores, como llego.
-    name: 'MCP y conectores: tres pestañas, columna Proveedores y «Solo agy» en Servidores',
+    // 0.1.2 grupo C: «MCP y conectores» con tres pestañas, como Claude Desktop, cada una con su recuento. En Servidores, el
+    // resumen de la fila dice quién carga un comun local (Claude, Codex y locales; a agy solo si se sincroniza), el campo
+    // «Dónde se carga» de su detalle lista los destinos (apagados mientras vale «todos») y lo propio de agy dice «Solo agy»
+    // en su detalle (mcp_config.json FALSO de MAGE_MCP_FAKE_SOURCES). Los conectores de claude.ai ya no salen aqui. Se
+    // deja en Servidores, como llego.
+    name: 'MCP y conectores: tres pestañas, «Dónde se carga» y «Solo agy» en Servidores',
     state: { settingsSection: ui('mcp.section.tabsAria') },
     async run(page) {
       if ((await page.locator(MODAL).count()) === 0) await openSettingsDialog(page);
@@ -1091,20 +1261,98 @@ const CHECKS = [
       await page.locator('[data-mcp-tab="servers"]').click();
       await page.locator(`[data-mcp-row="${SEEDED_AGY_SERVER}"]`).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
       const medida = await page.evaluate(
-        ({ local, agy, conector }) => ({
+        ({ local, conector }) => ({
           pestañas: [...document.querySelectorAll('[data-mcp-tab]')].map((t) => t.getAttribute('data-mcp-tab')),
-          pastillasLocal: document.querySelector(`[data-mcp-providers="${local}"]`)?.textContent ?? null,
-          filaAgy: document.querySelector(`[data-mcp-row="${agy}"]`)?.textContent ?? '',
+          recuentos: [...document.querySelectorAll('[data-mcp-tab]')].map((t) => (t.querySelector('span')?.textContent ?? '').trim()),
+          resumenLocal: document.querySelector(`[data-mcp-row="${local}"]`)?.textContent ?? '',
           conectorEnServidores: document.querySelector(`[data-mcp-row="${conector}"]`) !== null,
         }),
-        { local: SEEDED_MCP_LOCAL, agy: SEEDED_AGY_SERVER, conector: FAKE_MCP_CONNECTOR },
+        { local: SEEDED_MCP_LOCAL, conector: FAKE_MCP_CONNECTOR },
       );
+      const formularioLocal = await openMcpRow(page, SEEDED_MCP_LOCAL);
+      const destinos = formularioLocal.locator('[data-mcp-where] input[type="checkbox"]');
+      const dondeSeCarga = {
+        destinos: await destinos.count(),
+        apagados: await formularioLocal.locator('[data-mcp-where]').evaluate((nodo) => nodo.disabled),
+        marcaAgy: (await formularioLocal.innerText()).includes(ui('settings.mcp.agyCopyMark')),
+      };
+      const formularioAgy = await openMcpRow(page, SEEDED_AGY_SERVER);
+      const soloAgy = (await formularioAgy.innerText()).includes(ui('mcp.scope.ownedBy', { provider: 'agy' }));
       const ok =
         JSON.stringify(medida.pestañas) === JSON.stringify(['servers', 'connectors', 'extensions']) &&
-        medida.pastillasLocal === 'ClaudeCodexLocales' &&
-        medida.filaAgy.includes(ui('mcp.scope.ownedBy', { provider: 'agy' })) &&
-        !medida.conectorEnServidores;
-      return { ok, detail: JSON.stringify(medida) };
+        medida.recuentos.every((recuento) => /^\d+$/.test(recuento)) &&
+        medida.resumenLocal.includes(ui('mcp.summary.common')) && medida.resumenLocal.includes('Claude, Codex, Locales') &&
+        dondeSeCarga.destinos >= 4 && dondeSeCarga.apagados && dondeSeCarga.marcaAgy &&
+        soloAgy && !medida.conectorEnServidores;
+      return { ok, detail: JSON.stringify({ medida, dondeSeCarga, soloAgy }) };
+    },
+  },
+  {
+    // Un común que falla suma al contador de MCP de la navegación y sale en «Con problemas»: el contador y el filtro usan el
+    // MISMO predicado y tienen que dar la misma cuenta. El común se da de alta por el formulario (un stdio con un comando que
+    // no existe: nada lo arranca) y el fallo lo pone el estado que guarda el store, que es por donde llega lo que dice un CLI;
+    // no se sondea nada fuera. «Quitar» pide confirmación en la línea. Al acabar el común se va, el estado se repone y el
+    // filtro vuelve a «Todo». Llega con Ajustes abierto y lo deja abierto.
+    name: 'MCP: un común que falla cuenta en la navegación y sale en «Con problemas»',
+    state: { settingsSection: ui('mcp.section.tabsAria') },
+    async run(page, { userDataDir }) {
+      const NOMBRE = 'vg-roto';
+      const fichero = path.join(userDataDir, 'shared-config', 'mcp-common.json');
+      await page.locator('[data-mcp-tab="servers"]').click();
+      const lista = page.locator('[data-record-list="mcp-servers"]');
+      const contador = () => page.evaluate(() => {
+        const marca = document.querySelector('#settings-tab-mcp > span');
+        return { n: marca === null ? 0 : Number(marca.textContent ?? '0') || 0, rojo: marca !== null && marca.className.includes('text-mg-danger') };
+      });
+      const esperarContador = (n) => page.waitForFunction((valor) => (Number(document.querySelector('#settings-tab-mcp > span')?.textContent ?? '0') || 0) === valor, n, { timeout: CONFIG.actionTimeoutMs });
+      const antes = (await contador()).n;
+      const previo = await page.evaluate(() => window.__mageDev.mcpStore.getState().probed);
+      const cuenta = await page.evaluate(() => {
+        const s = window.__mageDev.store.getState();
+        return Object.keys(window.__mageDev.mcpStore.getState().probed)[0] ?? s.tabs.find((tab) => tab.id === s.activeTabId)?.accountId ?? '';
+      });
+      let medida = null;
+      try {
+        await lista.getByRole('button', { name: ui('mcp.serverDialog.addTitle') }).first().click();
+        const formulario = lista.locator('form');
+        await formulario.getByRole('textbox', { name: ui('mcp.serverDialog.nameAria'), exact: true }).fill(NOMBRE);
+        await formulario.getByRole('textbox', { name: ui('mcp.serverDialog.commandAria'), exact: true }).fill('vg-comando-que-no-existe');
+        await formulario.locator('button[type="submit"]').click();
+        await waitForFile(fichero, (texto) => JSON.parse(texto).mcpServers?.[NOMBRE] !== undefined);
+        const fila = page.locator(`[data-mcp-row="${NOMBRE}"]`);
+        await fila.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const sinFallo = (await contador()).n === antes;
+        await page.evaluate(({ id, nombre }) => window.__mageDev.mcpStore.setState((s) => ({ probed: { ...s.probed, [id]: [...(s.probed[id] ?? []), { name: nombre, status: 'failed', scope: 'user' }] } })), { id: cuenta, nombre: NOMBRE });
+        await esperarContador(antes + 1).catch(() => undefined);
+        const conFallo = await contador();
+        await lista.getByRole('button', { name: ui('settings.mcp.filter.problems') }).click();
+        const filtradas = await page.locator('[data-mcp-row]').count();
+        const tono = await fila.getAttribute('data-mcp-tone');
+        await page.screenshot({ path: path.join(CONFIG.outDir, 'ajustes-mcp-con-problemas.png') });
+        await lista.getByRole('button', { name: ui('settings.records.filterAll') }).click();
+        // El estado inventado se repone ANTES de quitar el común: un estado de un nombre que ya no está en los ficheros
+        // saldría como una fila de sesión con el mismo nombre.
+        await page.evaluate((probed) => window.__mageDev.mcpStore.setState({ probed }), previo);
+        await esperarContador(antes);
+        await fila.locator('button[aria-expanded]').click();
+        await lista.getByRole('button', { name: ui('settings.mcp.remove'), exact: true }).click();
+        const confirmacion = page.getByRole('alert').filter({ hasText: ui('settings.mcp.removeText', { name: NOMBRE }) });
+        await confirmacion.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        await confirmacion.getByRole('button', { name: ui('settings.mcp.remove'), exact: true }).click();
+        await fila.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+        const quitado = !(readIfExists(fichero) ?? '').includes(NOMBRE);
+        medida = { sinFallo, conFallo, filtradas, tono, quitado };
+      } finally {
+        await page.evaluate((probed) => window.__mageDev.mcpStore.setState({ probed }), previo);
+        await page.evaluate(async (nombre) => {
+          const inventario = await window.mage.loadMcpInventory({ projectDirs: [] });
+          if (inventario.rows.some((fila) => fila.name === nombre)) await window.mage.mutateMcpCommon({ mutation: { op: 'remove', name: nombre }, expected: inventario.commonVersion });
+        }, NOMBRE);
+        await esperarContador(antes).catch(() => undefined);
+      }
+      const despues = (await contador()).n;
+      const ok = medida !== null && medida.sinFallo && medida.conFallo.n === antes + 1 && medida.conFallo.rojo && medida.filtradas === medida.conFallo.n && medida.tono === 'error' && medida.quitado && despues === antes;
+      return { ok, detail: `contador ${antes} -> ${medida?.conFallo.n} (rojo=${medida?.conFallo.rojo}) -> ${despues}; «Con problemas» enseña ${medida?.filtradas}; tono de la fila=${medida?.tono}; sinFalloAntes=${medida?.sinFallo}; quitado=${medida?.quitado}` };
     },
   },
   {
@@ -1139,32 +1387,37 @@ const CHECKS = [
     },
   },
   {
-    // C3-a…d: la extension sembrada pide configurar; el valor sensible sube UNA vez a la boveda (cifrado)
-    // y no vuelve al DOM ni queda en extensions-settings/; «Importar de Claude Desktop» COPIA la de la
-    // carpeta falsa a la de Mage, y se desinstala para dejarlo como estaba. Se deja en Servidores.
+    // C3-a…d: la extension sembrada pide configurar; en su detalle, el valor sensible sube UNA vez a la boveda (cifrado)
+    // con Guardar y no vuelve al DOM ni queda en extensions-settings/; Cancelar descarta lo escrito; «Importar de
+    // Claude Desktop» COPIA la de la carpeta falsa a la de Mage, y se desinstala (con su confirmacion en la linea) para
+    // dejarlo como estaba. Se deja en Servidores.
     name: 'MCP y conectores: Extensiones, el secreto va a la bóveda y no vuelve; importar de Desktop copia y se desinstala',
     state: { settingsSection: ui('mcp.section.tabsAria') },
-    async run(page, { userDataDir }) {
+    async run(page, { userDataDir, runDir }) {
       await page.locator('[data-mcp-tab="extensions"]').click();
+      const lista = page.locator('[data-record-list="mcp-extensions"]');
       const tarjeta = page.locator(`[data-mcp-extension="${SEEDED_EXTENSION}"]`);
       await tarjeta.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
       const pideConfigurar = (await tarjeta.locator('[data-mcp-extension-problem]').innerText()).includes(ui('mcp.main.extensionNeedsConfig'));
-      const dialogo = page.locator('[data-mcp-extension-config]');
-      await tarjeta.getByRole('button', { name: ui('mcp.extensions.settings'), exact: true }).click();
-      await dialogo.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-      await dialogo.getByLabel('Clave API').fill(SEEDED_EXTENSION_SECRET);
-      await dialogo.getByRole('button', { name: ui('chat.files.save'), exact: true }).click();
-      await dialogo.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+      await abrirExtension(page, tarjeta);
+      const detalle = page.locator('[data-mcp-extension-config]');
+      await lista.evaluate((nodo) => nodo.scrollIntoView({ block: 'start' }));
+      await page.screenshot({ path: path.join(runDir, 'mcp-extension-detalle.png') });
+      await detalle.getByLabel('Clave API').fill(SEEDED_EXTENSION_SECRET);
+      await lista.getByRole('button', { name: ui('settings.records.save'), exact: true }).click();
       await tarjeta.locator('[data-mcp-extension-problem]').waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs }).catch(() => undefined);
       const configurada = (await tarjeta.locator('[data-mcp-extension-problem]').count()) === 0;
-      await tarjeta.getByRole('button', { name: ui('mcp.extensions.settings'), exact: true }).click();
-      await dialogo.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+      await page.waitForFunction(() => {
+        const campo = document.querySelector('[data-mcp-extension-config] input[type="password"]');
+        return campo !== null && campo.value === '' && (campo.getAttribute('placeholder') ?? '') !== '';
+      }, null, { timeout: CONFIG.actionTimeoutMs });
       const reabierto = await page.evaluate((secreto) => ({
         enDom: document.documentElement.outerHTML.includes(secreto) || [...document.querySelectorAll('input')].some((i) => i.value.includes(secreto)),
         guardado: document.querySelector('[data-mcp-extension-config] input[type="password"]')?.getAttribute('placeholder') ?? '',
       }), SEEDED_EXTENSION_SECRET);
-      await dialogo.getByRole('button', { name: ui('accounts.add.cancel'), exact: true }).click();
-      await dialogo.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+      await detalle.getByLabel('Clave API').fill('descartado');
+      await lista.getByRole('button', { name: ui('settings.records.cancel'), exact: true }).click();
+      const descartado = (await detalle.getByLabel('Clave API').inputValue()) === '';
       const enAjustes = (readIfExists(path.join(userDataDir, 'extensions-settings', `${SEEDED_EXTENSION}.json`)) ?? '').includes(SEEDED_EXTENSION_SECRET);
       const enBoveda = (readIfExists(path.join(userDataDir, 'secrets.json')) ?? '').includes(SEEDED_EXTENSION_SECRET);
       const candidato = page.locator(`[data-mcp-desktop-candidate="${SEEDED_DESKTOP_EXTENSION_DIR}"]`);
@@ -1172,27 +1425,27 @@ const CHECKS = [
       const importada = page.locator(`[data-mcp-extension="${SEEDED_DESKTOP_EXTENSION}"]`);
       await importada.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
       const copiada = fs.existsSync(path.join(userDataDir, 'extensions', SEEDED_DESKTOP_EXTENSION, 'manifest.json'));
-      await importada.locator('[data-mcp-row-menu]').click();
-      await page.getByRole('menuitem', { name: uiStartsWith('mcp.extensions.uninstallAria') }).click();
-      await importada.getByRole('button', { name: ui('mcp.extensions.confirmUninstall'), exact: true }).click();
+      await abrirExtension(page, importada);
+      await lista.getByRole('button', { name: ui('mcp.extensions.uninstall'), exact: true }).click();
+      await lista.locator('[role="alert"]').getByRole('button', { name: ui('mcp.extensions.uninstall'), exact: true }).click();
       await importada.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
       const limpia = !fs.existsSync(path.join(userDataDir, 'extensions', SEEDED_DESKTOP_EXTENSION));
       await page.locator('[data-mcp-tab="servers"]').click();
-      const ok = pideConfigurar && configurada && !reabierto.enDom && reabierto.guardado.includes(ui('mcp.common.maskedPlaceholder')) && !enAjustes && !enBoveda && copiada && limpia;
-      return { ok, detail: `pideConfigurar=${pideConfigurar} configurada=${configurada} secretoEnDom=${reabierto.enDom} placeholder=«${reabierto.guardado}» enAjustes=${enAjustes} enClaroEnBoveda=${enBoveda} copiada=${copiada} desinstalada=${limpia}` };
+      const ok = pideConfigurar && configurada && !reabierto.enDom && reabierto.guardado.includes(ui('mcp.common.maskedPlaceholder')) && descartado && !enAjustes && !enBoveda && copiada && limpia;
+      return { ok, detail: `pideConfigurar=${pideConfigurar} configurada=${configurada} secretoEnDom=${reabierto.enDom} placeholder=«${reabierto.guardado}» cancelarDescarta=${descartado} enAjustes=${enAjustes} enClaroEnBoveda=${enBoveda} copiada=${copiada} desinstalada=${limpia}` };
     },
   },
   {
     // C3-j: «Sincronizar con agy» enseña el cambio ANTES de escribir, y al aplicar escribe en el
     // mcp_config.json FALSO solo lo de Mage (lo del usuario se queda), con copia previa en la carpeta de
-    // Mage. Despues, los comunes llevan la pastilla agy con su nota de copia. Va la ultima de las de MCP:
+    // Mage. Despues, el resumen de los comunes dice «agy (copia)». Va la ultima de las de MCP:
     // deja el fichero falso de agy sincronizado.
-    name: 'MCP y conectores: «Sincronizar con agy» enseña el cambio y escribe solo lo de Mage, con copia previa',
+    name: 'MCP y conectores: «Sincronizar con agy» enseña el cambio y escribe solo lo de Mage, con copia previa y sin valores de la bóveda',
     state: { settingsSection: ui('mcp.section.tabsAria') },
     async run(page, { userDataDir }) {
       const fichero = path.join(mcpFakeSourcesDir(userDataDir), 'agy', 'mcp_config.json');
       const dialogo = page.locator('[data-mcp-agy-dialog]');
-      await page.locator('[data-mcp-agy-sync]').getByRole('button', { name: ui('mcp.agy.sync'), exact: true }).click();
+      await page.locator('[data-mcp-agy-sync]').getByRole('button', { name: ui('mcp.agy.syncShort'), exact: true }).click();
       await dialogo.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
       const cambios = await dialogo.locator('[data-mcp-agy-change="add"]').allInnerTexts();
       const antes = fs.readFileSync(fichero, 'utf-8');
@@ -1200,11 +1453,13 @@ const CHECKS = [
       await dialogo.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
       const texto = fs.readFileSync(fichero, 'utf-8');
       const despues = JSON.parse(texto).mcpServers ?? {};
-      // El valor de la boveda de la extension (comprobacion anterior) no se copia sin confirmarlo.
-      const secretoEnAgy = texto.includes(SEEDED_EXTENSION_SECRET);
+      // El valor de la boveda de la extension (comprobacion anterior) no se copia sin confirmarlo; tampoco el de un
+      // comun (migrado a la boveda al arrancar): el comun se copia, pero sin ese valor.
+      const secretoEnAgy = texto.includes(SEEDED_EXTENSION_SECRET) || texto.includes(SEEDED_MCP_SECRET);
       const copias = fs.existsSync(path.join(userDataDir, 'agy-backups')) ? fs.readdirSync(path.join(userDataDir, 'agy-backups')).length : 0;
-      await page.locator(`[data-mcp-providers="${SEEDED_MCP_LOCAL}"]`).getByText('agy').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs }).catch(() => undefined);
-      const pastillas = (await page.locator(`[data-mcp-providers="${SEEDED_MCP_LOCAL}"]`).innerText()).replace(/\s+/g, '');
+      const filaLocal = page.locator(`[data-mcp-row="${SEEDED_MCP_LOCAL}"]`);
+      await filaLocal.getByText(ui('mcp.summary.agyCopy')).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs }).catch(() => undefined);
+      const resumen = ((await filaLocal.innerText()) ?? '').replace(/\s+/g, ' ');
       const ok =
         cambios.some((t) => t.includes(SEEDED_MCP_LOCAL)) &&
         antes.includes(SEEDED_AGY_SERVER) &&
@@ -1212,51 +1467,135 @@ const CHECKS = [
         Object.hasOwn(despues, SEEDED_MCP_LOCAL) &&
         copias === 1 &&
         !secretoEnAgy &&
-        pastillas.includes('agy');
-      return { ok, detail: `añade=${JSON.stringify(cambios)} enAgy=${JSON.stringify(Object.keys(despues))} copias=${copias} secretoEnAgy=${secretoEnAgy} pastillas=${pastillas}` };
+        resumen.includes(ui('mcp.summary.agyCopy'));
+      return { ok, detail: `añade=${JSON.stringify(cambios)} enAgy=${JSON.stringify(Object.keys(despues))} copias=${copias} secretoEnAgy=${secretoEnAgy} resumen=${JSON.stringify(resumen)}` };
     },
   },
   {
     // M2.3 / Ronda 3 item 4: las reglas de notificacion son regex del usuario, o sea una FRONTERA. Se mide
-    // que una regex rota se rechaza con motivo (y no revienta la pantalla) y que el banco de pruebas usa
-    // el mismo compilador que el matcher real: mismo patron, un texto que casa y otro que no.
+    // que una regex rota se rechaza con motivo (y no revienta la pantalla), que Guardar se queda apagado mientras no
+    // compile y que el banco de pruebas, que vive en el detalle del aviso nuevo, usa el mismo compilador que el matcher
+    // real: mismo patron, un texto que casa y otro que no. Nada de esto se guarda: Cancelar descarta el aviso.
     name: 'Notificaciones: regex invalida con motivo y banco de pruebas que acierta',
-    state: { settingsSection: ui('notifications.center.bellLabel') },
+    state: { settingsSection: ui('settings.sections.notifications.nav') },
     async run(page) {
-      await openSection(page, uiRegExp('notifications.center.bellLabel'));
-      const add = page.getByRole('button', { name: uiRegExp('settings.commonRules.rules.add') });
+      await openSection(page, uiRegExp('settings.sections.notifications.nav'));
+      const add = page.getByRole('button', { name: uiRegExp('settings.notifications.addRule') });
       await add.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-      const before = await notificationRuleRows(page).count();
+      const before = await savedNotificationRuleCount(page);
       await add.click();
-      await page.waitForTimeout(CONFIG.settleMs);
-      const pattern = page.getByRole('textbox', { name: ui('settings.notifications.patternAria') }).last();
+      const pattern = page.getByRole('textbox', { name: ui('settings.notifications.patternAria') });
+      await pattern.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+      await page.getByRole('textbox', { name: ui('settings.notifications.ruleName') }).fill('Despliegue');
       await pattern.fill('deploy (ok');
       await page.waitForTimeout(CONFIG.settleMs);
       const brokenReason = await patternErrorText(page);
+      const saveOffWhenBroken = await page.getByRole('button', { name: ui('settings.notifications.createRule'), exact: true }).isDisabled();
       await pattern.fill('deploy (ok|listo)');
       await page.waitForTimeout(CONFIG.settleMs);
       const fixedReason = await patternErrorText(page);
+      const saveOnWhenFixed = await page.getByRole('button', { name: ui('settings.notifications.createRule'), exact: true }).isEnabled();
       const matches = await probeVerdict(page, 'el deploy ok por fin');
       const misses = await probeVerdict(page, 'nada que ver');
-      // Limpieza: la regla se guarda en el app-settings.json del perfil aislado, y una regla con un
-      // patron de prueba cambiaria lo que miden las comprobaciones siguientes.
-      const remove = page.getByRole('button', { name: ui('settings.notifications.removeRule'), exact: true });
-      if ((await remove.count()) === 1) await remove.click();
-      await page.waitForTimeout(CONFIG.settleMs);
-      const after = await notificationRuleRows(page).count();
+      // Limpieza: Cancelar descarta el aviso; nada llego a guardarse en el app-settings.json del perfil aislado.
+      await page.getByRole('button', { name: ui('settings.records.cancel'), exact: true }).click();
+      await pattern.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+      const after = await savedNotificationRuleCount(page);
       // El dialogo se deja ABIERTO a proposito: las dos comprobaciones siguientes son de dentro.
       const ok =
         before === 0 &&
         typeof brokenReason === 'string' &&
         brokenReason.length > 0 &&
+        saveOffWhenBroken &&
         fixedReason === null &&
+        saveOnWhenFixed &&
         matches === ui('settings.notifications.probeMatches') &&
         misses === ui('settings.notifications.probeNoMatch') &&
         after === 0;
       return {
         ok,
-        detail: `reglas ${before}->${after} motivo con "deploy (ok"=${JSON.stringify(brokenReason)} tras arreglarla=${JSON.stringify(fixedReason)} prueba que casa=${JSON.stringify(matches)} que no casa=${JSON.stringify(misses)}`,
+        detail: `reglas ${before}->${after} motivo con "deploy (ok"=${JSON.stringify(brokenReason)} botonDeCrearApagadoConLaRota=${saveOffWhenBroken} tras arreglarla=${JSON.stringify(fixedReason)} botonDeCrearEncendido=${saveOnWhenFixed} prueba que casa=${JSON.stringify(matches)} que no casa=${JSON.stringify(misses)}`,
       };
+    },
+  },
+  {
+    // Ajustes › Notificaciones: un aviso nuevo vive solo en el detalle hasta que se pulsa Guardar. Se mide en el store y
+    // en el fichero del perfil: rellenarlo no guarda nada, Cancelar lo descarta, Crear lo guarda (también en disco) y
+    // el aviso queda como fila de la lista, con su patrón. Limpia lo creado y deja Ajustes abierto.
+    name: 'Ajustes › Notificaciones: un aviso nuevo no se guarda hasta Guardar, y Cancelar lo descarta',
+    state: { settingsSection: ui('settings.sections.notifications.nav') },
+    async run(page, { userDataDir }) {
+      const ajustes = path.join(userDataDir, 'app-settings.json');
+      const add = page.getByRole('button', { name: uiRegExp('settings.notifications.addRule') });
+      const name = page.getByRole('textbox', { name: ui('settings.notifications.ruleName') });
+      const pattern = page.getByRole('textbox', { name: ui('settings.notifications.patternAria') });
+      const fillNew = async () => {
+        await add.click();
+        await name.fill('Zeta uno');
+        await pattern.fill('deploy (ok|listo)');
+      };
+      await add.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+      await fillNew();
+      const rellenarNoGuarda = (await savedNotificationRuleCount(page)) === 0;
+      await page.getByRole('button', { name: ui('settings.records.cancel'), exact: true }).click();
+      await name.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+      const cancelarDescarta = (await savedNotificationRuleCount(page)) === 0;
+      await fillNew();
+      await page.getByRole('button', { name: ui('settings.notifications.createRule'), exact: true }).click();
+      const fila = page.locator('[data-record-list="notifications"]').getByRole('button', { name: /Zeta uno/ });
+      await fila.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+      const enDisco = await waitForFile(ajustes, (texto) => JSON.parse(texto).notificationRules?.length === 1);
+      const guardada = enDisco !== null ? JSON.parse(enDisco).notificationRules : [];
+      const filaConPatron = (await fila.innerText()).includes('/deploy (ok|listo)/');
+      await page.evaluate(() => window.__mageDev.store.getState().saveNotificationRules([]));
+      await fila.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+      const ok =
+        rellenarNoGuarda &&
+        cancelarDescarta &&
+        guardada.length === 1 &&
+        guardada[0].label === 'Zeta uno' &&
+        guardada[0].pattern === 'deploy (ok|listo)' &&
+        guardada[0].enabled === true &&
+        filaConPatron;
+      return { ok, detail: `rellenar no guarda=${rellenarNoGuarda} Cancelar descarta=${cancelarDescarta} en disco=${JSON.stringify(guardada)} fila con /patrón/=${filaConPatron}` };
+    },
+  },
+  {
+    // Ajustes › Notificaciones: eliminar pide confirmación en la propia línea (No no borra), la confirmación borra y
+    // «Deshacer» devuelve el aviso a SU sitio, no al final. Tres avisos sembrados por el store; se borra el del medio.
+    name: 'Ajustes › Notificaciones: eliminar pide confirmación en la línea y Deshacer lo devuelve',
+    state: { settingsSection: ui('settings.sections.notifications.nav') },
+    async run(page) {
+      const reglas = ['a', 'b', 'c'].map((id) => ({ id: `rule-${id}`, label: `Aviso ${id}`, pattern: `x${id}`, enabled: true }));
+      await page.evaluate((lista) => window.__mageDev.store.getState().saveNotificationRules(lista), reglas);
+      const lista = page.locator('[data-record-list="notifications"]');
+      const eliminar = lista.getByRole('button', { name: ui('settings.notifications.removeRule'), exact: true });
+      try {
+        await lista.getByRole('button', { name: /Aviso b/ }).click();
+        await eliminar.click();
+        const confirmacion = lista.getByRole('alert').filter({ hasText: ui('settings.notifications.removeConfirm', { name: 'Aviso b' }) });
+        await confirmacion.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        await page.screenshot({ path: path.join(CONFIG.outDir, 'ajustes-notificaciones-confirmar.png') });
+        const pideConfirmar = (await savedNotificationRuleIds(page)).length === 3;
+        await confirmacion.getByRole('button', { name: ui('settings.records.no'), exact: true }).click();
+        await confirmacion.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+        const noBorra = (await savedNotificationRuleIds(page)).length === 3;
+        await eliminar.click();
+        await confirmacion.getByRole('button', { name: ui('settings.notifications.removeRule'), exact: true }).click();
+        const aviso = page.getByRole('status').filter({ hasText: ui('settings.notifications.removed', { name: 'Aviso b' }) });
+        await aviso.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const trasBorrar = await savedNotificationRuleIds(page);
+        await aviso.getByRole('button', { name: ui('settings.records.undo'), exact: true }).click();
+        await aviso.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+        const trasDeshacer = await savedNotificationRuleIds(page);
+        const ok =
+          pideConfirmar && noBorra &&
+          JSON.stringify(trasBorrar) === JSON.stringify(['rule-a', 'rule-c']) &&
+          JSON.stringify(trasDeshacer) === JSON.stringify(['rule-a', 'rule-b', 'rule-c']);
+        return { ok, detail: `pide confirmar=${pideConfirmar} No no borra=${noBorra} tras borrar=${JSON.stringify(trasBorrar)} tras Deshacer=${JSON.stringify(trasDeshacer)}` };
+      } finally {
+        await page.evaluate(() => window.__mageDev.store.getState().saveNotificationRules([]));
+      }
     },
   },
   {
@@ -1317,18 +1656,259 @@ const CHECKS = [
     },
   },
   {
-    // A3 de la checklist: "Widget flotante: activarlo en Configuracion". Se mide que aparece una
-    // VENTANA nueva (widget.html), no solo que la casilla queda marcada.
-    name: 'Widget flotante: activarlo abre su ventana y desactivarlo la cierra',
-    state: { settingsSection: ui('settings.sections.widget.nav') },
+    // Marco de Ajustes: la navegación pinta los seis grupos del diseño en su orden (en minúscula de frase), con
+    // Conversaciones y Ventana y widget dentro de «General», y ya no existen Almacenamiento ni Widget flotante.
+    // Cada página lleva su título y su entradilla. Solo lee.
+    name: 'Ajustes: seis grupos en su orden, con Conversaciones y Ventana y widget y sin Almacenamiento ni Widget flotante',
+    state: { settingsSection: ui('settings.sections.conversations.nav') },
     async run(page) {
-      await openSection(page, uiRegExp('settings.sections.widget.nav'));
-      const toggle = page.getByRole('checkbox');
-      await toggle.first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+      const grupos = ['general', 'appearance', 'agents', 'capabilities', 'security', 'about'].map((g) => ui(`settings.groups.${g}`));
+      const medido = await page.evaluate(() => {
+        const nav = document.querySelector('#settings-title')?.closest('nav');
+        const dialogo = nav?.closest('[role="dialog"]');
+        const etiquetas = [];
+        const pestañas = [];
+        // El buscador va encima de la lista y fuera de ella: la lista solo trae las etiquetas de grupo y las pestañas.
+        for (const hijo of nav?.querySelector('[role="tablist"]')?.children ?? []) {
+          if (hijo.getAttribute('role') === 'tab') pestañas.push({ id: hijo.id, grupo: etiquetas.length - 1 });
+          else etiquetas.push(hijo.textContent?.trim() ?? '');
+        }
+        const cabecera = dialogo?.querySelector('header');
+        return {
+          titulo: nav?.querySelector('#settings-title')?.textContent?.trim() ?? null,
+          etiquetas,
+          pestañas,
+          cabecera: { h2: cabecera?.querySelector('h2')?.textContent?.trim() ?? '', entradilla: cabecera?.querySelector('p')?.textContent?.trim() ?? '' },
+          iconos: nav?.querySelectorAll('[role="tab"] svg').length ?? -1,
+        };
+      });
+      const ids = medido.pestañas.map((p) => p.id);
+      const enGeneral = (id) => medido.pestañas.find((p) => p.id === id)?.grupo === 0;
+      const ok =
+        medido.titulo === ui('settings.dialog.title') &&
+        JSON.stringify(medido.etiquetas) === JSON.stringify(grupos) &&
+        enGeneral('settings-tab-conversations') && enGeneral('settings-tab-window') &&
+        ids.indexOf('settings-tab-conversations') < ids.indexOf('settings-tab-window') &&
+        !ids.includes('settings-tab-storage') && !ids.includes('settings-tab-widget') && !ids.includes('settings-tab-library') &&
+        medido.iconos === 0 &&
+        medido.cabecera.h2 === ui('settings.sections.conversations.title') &&
+        medido.cabecera.entradilla === ui('settings.sections.conversations.lede');
+      return { ok, detail: JSON.stringify({ ...medido, pestañas: ids }) };
+    },
+  },
+  {
+    // Búsqueda de Ajustes: Ctrl+F enfoca el buscador; «cache» (sin tilde) ofrece «Mantener la caché de Claude · Conversaciones»
+    // en lugar de los grupos; elegirlo salta a esa sección y resalta el ajuste 1,2 s, y con movimiento reducido el resalte no
+    // lleva animación. Un texto sin resultados lo dice y Escape vacía el buscador SIN cerrar Ajustes. Llega con Ajustes abierto
+    // y lo deja abierto (en «Acerca de»); solo teclea en el buscador y no cambia ningún ajuste.
+    name: 'Ajustes: buscar «caché» salta a Conversaciones y resalta el ajuste',
+    state: { settingsSection: ui('settings.sections.about.nav') },
+    async run(page, { runDir }) {
+      const buscador = page.locator('[data-settings-search="input"]');
+      const marca = 'mg-setting-found';
+      const medirSalto = (selector) =>
+        page.evaluate(
+          ({ selector, marca }) => {
+            const el = document.querySelector(selector);
+            if (el === null) return null;
+            const caja = el.getBoundingClientRect();
+            const scroller = el.closest('.overflow-y-auto');
+            const vista = scroller?.getBoundingClientRect();
+            const estilo = getComputedStyle(el);
+            return {
+              seccion: document.querySelector('#settings-title')?.closest('nav')?.querySelector('[aria-selected="true"]')?.id ?? null,
+              marcado: el.classList.contains(marca),
+              animacion: estilo.animationName,
+              fondo: estilo.backgroundColor,
+              enVista: vista !== undefined && caja.bottom > vista.top && caja.top < vista.bottom,
+              scroll: scroller?.scrollTop ?? -1,
+              desborda: scroller === null ? false : scroller.scrollHeight > scroller.clientHeight,
+            };
+          },
+          { selector, marca },
+        );
+      // Escribe `texto`, elige el resultado de `etiqueta` y espera a que el ajuste quede marcado.
+      const buscarYElegir = async (texto, etiqueta, captura) => {
+        await buscador.fill(texto);
+        const resultado = page.locator(`[data-search-result="${etiqueta}"]`);
+        await resultado.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        if (captura !== undefined) await page.screenshot({ path: path.join(runDir, `${captura}-resultados.png`) });
+        const textoResultado = (await resultado.innerText()).replace(/\s+/g, ' ');
+        await resultado.click();
+        const selector = `[data-setting-label="${etiqueta}"]`;
+        await page.waitForFunction(({ selector, marca }) => document.querySelector(selector)?.classList.contains(marca) === true, { selector, marca }, { timeout: CONFIG.actionTimeoutMs });
+        if (captura !== undefined) await page.screenshot({ path: path.join(runDir, `${captura}-salto.png`) });
+        return { selector, textoResultado, salto: await medirSalto(selector) };
+      };
+      // Cuánto dura la marca, medido DENTRO de la página desde que aparece hasta que se quita (las capturas y las medidas
+      // de después tardan, y no deben contar). El observador se instala antes de elegir el resultado y se retira al leer.
+      const vigilarMarca = () =>
+        page.evaluate((marca) => {
+          const medida = { el: null, inicio: null, fin: null };
+          const observador = new MutationObserver((registros) => {
+            for (const { target } of registros) {
+              const marcado = target.classList.contains(marca);
+              if (marcado && medida.el === null) Object.assign(medida, { el: target, inicio: performance.now() });
+              if (!marcado && target === medida.el && medida.fin === null) medida.fin = performance.now();
+            }
+          });
+          observador.observe(document.body, { subtree: true, attributes: true, attributeFilter: ['class'] });
+          window.__marcaMedida = { medida, observador };
+        }, marca);
+      const leerDuracion = async () => {
+        await page.waitForFunction(() => window.__marcaMedida?.medida.fin !== null, undefined, { timeout: CONFIG.actionTimeoutMs });
+        return page.evaluate(() => {
+          const { medida, observador } = window.__marcaMedida;
+          observador.disconnect();
+          delete window.__marcaMedida;
+          return medida.fin - medida.inicio;
+        });
+      };
+
+      await page.locator('[role="tab"][aria-selected="true"]').first().focus();
+      await page.keyboard.press('Control+f');
+      const enfocado = await buscador.evaluate((el) => el === document.activeElement);
+      await vigilarMarca();
+      const cache = await buscarYElegir('cache', 'settings.keepAlive.label', 'ajustes-busqueda');
+      const duracion = await leerDuracion();
+      const tras = await page.evaluate(() => ({
+        texto: document.querySelector('[data-settings-search="input"]').value,
+        pestañas: document.querySelector('#settings-title').closest('nav').querySelectorAll('[role="tab"]').length,
+        resultados: document.querySelectorAll('[data-search-result]').length,
+      }));
+
+      // Un ajuste del final de la página (hay que desplazar), con movimiento reducido: sin animación.
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      let reducido;
+      try {
+        reducido = await buscarYElegir('enlaces', 'settings.storage.links.toggle');
+      } finally {
+        await page.emulateMedia({ reducedMotion: null });
+      }
+
+      await buscador.fill('zzzqq');
+      await page.waitForFunction(() => document.querySelector('#settings-title')?.closest('nav')?.querySelector('[role="status"]') !== null, undefined, { timeout: CONFIG.actionTimeoutMs });
+      const vacio = await page.evaluate(() => document.querySelector('#settings-title').closest('nav').querySelector('[role="status"]').textContent.trim());
+      await page.keyboard.press('Escape');
+      await page.waitForFunction(() => document.querySelector('[data-settings-search="input"]').value === '', undefined, { timeout: CONFIG.actionTimeoutMs });
+      await page.waitForTimeout(300);
+      const dialogos = await page.locator(MODAL).count();
+
+      const ok =
+        enfocado &&
+        cache.textoResultado.includes(ui('settings.keepAlive.label')) &&
+        cache.textoResultado.includes(ui('settings.sections.conversations.nav')) &&
+        cache.salto?.seccion === 'settings-tab-conversations' &&
+        cache.salto.enVista &&
+        cache.salto.animacion === 'mg-setting-found' &&
+        duracion >= 800 && duracion <= 2500 &&
+        tras.texto === '' && tras.pestañas === 15 && tras.resultados === 0 &&
+        reducido.salto?.seccion === 'settings-tab-conversations' &&
+        reducido.salto.enVista &&
+        (reducido.salto.scroll > 0 || !reducido.salto.desborda) &&
+        reducido.salto.animacion === 'none' && reducido.salto.fondo !== 'rgba(0, 0, 0, 0)' &&
+        vacio.includes('zzzqq') &&
+        dialogos === 1;
+      return {
+        ok,
+        detail: `enfocado=${enfocado} resultado=${JSON.stringify(cache.textoResultado)} salto=${JSON.stringify(cache.salto)} duracionMarcaMs=${Math.round(duracion)} tras=${JSON.stringify(tras)} reducido=${JSON.stringify(reducido.salto)} sinResultados=${JSON.stringify(vacio)} dialogosTrasEscape=${dialogos}`,
+      };
+    },
+  },
+  {
+    // El índice de la búsqueda de Ajustes es una lista a mano: esto avisa del ajuste nuevo que nadie añadió. Recorre las
+    // secciones en el orden de la navegación y, en cada una, toda etiqueta de ajuste VISIBLE (`data-setting-label`) tiene
+    // que estar en el índice de esa sección, y cada entrada del índice tiene que existir en ella. Lo de dentro del detalle
+    // de un registro no se busca (`data-record-detail`) y no cuenta. Llega con Ajustes abierto, lo deja abierto (la
+    // restauración vuelve a la sección de partida) y no cambia ningún ajuste.
+    name: 'Ajustes: cada etiqueta de ajuste visible está en el índice de búsqueda',
+    state: { settingsSection: ui('settings.sections.conversations.nav') },
+    async run(page) {
+      const indice = await page.evaluate(() => window.__mageDev.settingsSearchEntries.map((entry) => [entry.section, entry.labelKey]));
+      const secciones = await page.locator('[role="tab"][id^="settings-tab-"]').evaluateAll((nodes) => nodes.map((node) => node.id.slice('settings-tab-'.length)));
+      const fuera = [];
+      const faltan = [];
+      for (const seccion of secciones) {
+        await page.locator(`#settings-tab-${seccion}`).click();
+        await page.locator(`#settings-tab-${seccion}[aria-selected="true"]`).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const esperadas = indice.filter(([section]) => section === seccion).map(([, label]) => label);
+        // Algunas aparecen cuando la sección termina de leer sus datos: se esperan, y la que no llega se apunta.
+        await page
+          .waitForFunction((labels) => labels.every((label) => document.querySelector(`[data-setting-label="${label}"]`) !== null), esperadas, { timeout: CONFIG.actionTimeoutMs })
+          .catch((err) => {
+            if (err?.name !== 'TimeoutError') throw err;
+          });
+        const visibles = await page.evaluate(() =>
+          [...document.querySelectorAll('[data-setting-label]')]
+            .filter((el) => el.closest('[data-record-detail]') === null && el.getClientRects().length > 0)
+            .map((el) => el.getAttribute('data-setting-label')),
+        );
+        const presentes = await page.evaluate((labels) => labels.filter((label) => document.querySelector(`[data-setting-label="${label}"]`) !== null), esperadas);
+        fuera.push(...visibles.filter((label) => !esperadas.includes(label)).map((label) => `${seccion}: ${label}`));
+        faltan.push(...esperadas.filter((label) => !presentes.includes(label)).map((label) => `${seccion}: ${label}`));
+      }
+      // Una entrada que no se monta en este perfil (p. ej. los grupos de Organización, que solo salen con políticas) vale
+      // si su etiqueta sigue en el código de Ajustes; la que ya no está en ningún sitio es la que falla.
+      const carpeta = path.join(repoRoot, 'src', 'renderer', 'src', 'workbench', 'components', 'settings');
+      const codigo = fs.readdirSync(carpeta).filter((f) => f.endsWith('.tsx')).map((f) => fs.readFileSync(path.join(carpeta, f), 'utf-8')).join('\n');
+      const enCodigo = (entrada) => {
+        const label = entrada.slice(entrada.indexOf(': ') + 2);
+        return codigo.includes(`'${label}'`) || codigo.includes(`"${label}"`);
+      };
+      const condicionales = faltan.filter(enCodigo);
+      const sinEtiqueta = faltan.filter((entrada) => !enCodigo(entrada));
+      const ok = secciones.length === 15 && indice.length > 0 && fuera.length === 0 && sinEtiqueta.length === 0;
+      return {
+        ok,
+        detail: `secciones=${secciones.length} entradas=${indice.length} fueraDelIndice=${JSON.stringify(fuera)} indiceSinEtiqueta=${JSON.stringify(sinEtiqueta)} condicionalesNoMontadas=${JSON.stringify(condicionales)}`,
+      };
+    },
+  },
+  {
+    // Ajustes › Conversaciones: un interruptor se aplica al momento (sin Guardar) y el valor sobrevive a cerrar y abrir
+    // Ajustes. Cambia «Abrir los enlaces del chat fuera», lo lee en el DOM y en `app-settings.json`, cierra y abre
+    // Ajustes y vuelve a leerlo; al acabar deja el valor como estaba. Llega con Ajustes abierto y lo deja abierto.
+    name: 'Ajustes › Conversaciones: un interruptor se aplica al momento y sobrevive a cerrar y abrir Ajustes',
+    state: { settingsSection: ui('settings.sections.conversations.nav') },
+    async run(page, { userDataDir }) {
+      const interruptor = page.locator('[data-setting="links-open-externally"] [role="switch"]');
+      const encendido = async () => (await interruptor.getAttribute('aria-checked')) === 'true';
+      const ajustes = path.join(userDataDir, 'app-settings.json');
+      const enDisco = async (valor) => {
+        const texto = await waitForFile(ajustes, (contenido) => JSON.parse(contenido).linksOpenExternally === valor);
+        return texto !== null && JSON.parse(texto).linksOpenExternally === valor;
+      };
+      await interruptor.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+      const inicial = await encendido();
+      await interruptor.click();
+      const alMomento = (await encendido()) === !inicial;
+      const guardado = await enDisco(!inicial);
+      await page.evaluate(() => window.__mageDev.store.getState().closeSettings());
+      await page.locator(`${MODAL}[aria-labelledby="settings-title"]`).waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+      await openSettingsDialog(page);
+      await openSection(page, uiRegExp('settings.sections.conversations.nav'));
+      await interruptor.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+      const trasReabrir = (await encendido()) === !inicial;
+      const sinGuardar = await page.locator('[role="tabpanel"]').getByRole('button', { name: ui('settings.providers.save'), exact: true }).count();
+      await interruptor.click();
+      const restaurado = (await encendido()) === inicial && (await enDisco(inicial));
+      const ok = alMomento && guardado && trasReabrir && restaurado && sinGuardar === 0;
+      return { ok, detail: `inicial=${inicial} alMomento=${alMomento} enDisco=${guardado} trasReabrir=${trasReabrir} restaurado=${restaurado} botonesGuardar=${sinGuardar}` };
+    },
+  },
+  {
+    // A3 de la checklist: "Widget flotante: activarlo en Configuracion". Se mide que aparece una
+    // VENTANA nueva (widget.html), no solo que el interruptor queda encendido. El interruptor es `role=switch`.
+    name: 'Widget flotante: activarlo abre su ventana y desactivarlo la cierra',
+    state: { settingsSection: ui('settings.sections.window.nav') },
+    async run(page) {
+      await openSection(page, uiRegExp('settings.sections.window.nav'));
+      const toggle = page.getByRole('switch', { name: ui('settings.widget.toggle'), exact: true });
+      await toggle.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
       const before = countWidgetPages(page);
-      await toggle.first().check();
+      await toggle.click();
       const opened = await waitForWidgetPages(page, 1);
-      await toggle.first().uncheck();
+      await toggle.click();
       const closed = await waitForWidgetPages(page, 0);
       const ok = before === 0 && opened && closed;
       return { ok, detail: `ventanas widget: inicio=${before} tras activar=${opened ? 1 : 'ninguna'} tras desactivar=${closed ? 0 : 'sigue abierta'}` };
@@ -1443,35 +2023,43 @@ const CHECKS = [
     // minificado los borra. Se mide el TEXTO de una licencia real, no que la seccion exista: un panel
     // con el titulo y el hueco vacio es exactamente el fallo que esto viene a cazar.
     name: 'B.2: «Acerca de» enseña los avisos de terceros con su copyright',
-    async run(page) {
+    async run(page, { runDir }) {
       await openSettingsDialog(page);
       await openSection(page, uiRegExp('settings.sections.about.nav'));
+      // Los avisos están plegados: sin pulsar «Ver las licencias» no hay recuadro que leer.
+      const plegado = await page.locator('[data-about="notices"]').count();
+      await page.getByRole('button', { name: ui('settings.about.licensesShow'), exact: true }).click();
       const medido = await waitForNotices(page);
+      await page.screenshot({ path: path.join(runDir, 'acerca-de-licencias.png') });
       const closed = await closeDialog(page);
       const ok =
+        plegado === 0 &&
         medido !== null &&
         medido.conClausulaMit && // el texto literal de la MIT, no un resumen
         medido.conCopyright &&
         medido.paquetes >= 50 && // la revision conto 85; por debajo de 50 algo se quedo por el camino
         medido.versiones &&
         closed === 0;
-      return { ok, detail: `${JSON.stringify(medido)} dialogos al cerrar=${closed}` };
+      return { ok, detail: `${JSON.stringify(medido)} recuadro antes de pulsar=${plegado} dialogos al cerrar=${closed}` };
     },
   },
   {
-    // Mage no asume que el usuario tenga ninguna IA local: de serie la lista esta VACIA y Ollama/LM
-    // Studio son solo plantillas del formulario. Se mide el numero de filas guardadas (0) y que las dos
-    // plantillas existen; "hay algo en la seccion" no distinguiria una lista vacia de una precargada.
+    // Mage no asume que el usuario tenga ninguna IA local: de serie no hay endpoints propios y Ollama/LM
+    // Studio son solo plantillas del registro nuevo. Se mide el numero de endpoints guardados (0) y que las dos
+    // plantillas existen al abrir el alta; "hay algo en la seccion" no distinguiria una lista vacia de una precargada.
     name: 'E2: la seccion Proveedores carga y arranca sin proveedores',
     async run(page) {
       await openSettingsDialog(page);
-      await openSection(page, uiRegExp('mcp.servers.column.providers'));
+      await openSection(page, uiRegExp('settings.sections.providers.nav'));
+      await providerRowIds(page);
       const rows = await providerRows(page).count();
+      const addButton = await page.getByRole('button', { name: addProviderButtonName() }).count();
+      await page.getByRole('button', { name: addProviderButtonName() }).click();
       const templates = [];
       for (const label of PROVIDER_TEMPLATE_LABELS) {
-        templates.push(await page.getByRole('button', { name: label, exact: true }).count());
+        templates.push(await page.getByRole('button', { name: templateChipName(label) }).count());
       }
-      const addButton = await page.getByRole('button', { name: addProviderButtonName() }).count();
+      await page.getByRole('button', { name: ui('settings.records.cancel'), exact: true }).click();
       const closed = await closeDialog(page);
       const ok = rows === 0 && templates.every((count) => count === 1) && addButton === 1 && closed === 0;
       return {
@@ -1483,20 +2071,22 @@ const CHECKS = [
   {
     // Los tres rechazos con MOTIVO. Sin ellos se guardaria basura que solo falla en el primer turno:
     // sin nombre, URL sin esquema (`localhost:11434`, que `new URL` lee como protocolo "localhost:") y
-    // sin ningun modelo (un proveedor sin modelos no puede abrir conversacion). Se mide el texto exacto
-    // del motivo Y que la lista sigue con 0 filas: un formulario que avisa pero guarda seria peor.
+    // sin ningun modelo (un proveedor sin modelos no puede abrir conversacion). El motivo sale en gris en el pie del
+    // detalle y «Añadir» queda apagado. Se mide el texto exacto del motivo Y que la lista sigue con 0 endpoints: un
+    // formulario que avisa pero guarda seria peor.
     name: 'E2: el formulario rechaza nombre vacio, URL sin esquema y sin modelos',
     async run(page) {
       await openSettingsDialog(page);
-      await openSection(page, uiRegExp('mcp.servers.column.providers'));
+      await openSection(page, uiRegExp('settings.sections.providers.nav'));
+      await providerRowIds(page);
       await page.getByRole('button', { name: addProviderButtonName() }).click();
       const reasons = [
-        await submitNewProvider(page, { label: '', baseUrl: '', models: '' }),
-        await submitNewProvider(page, { label: 'Prueba', baseUrl: 'localhost:11434', models: 'llama3' }),
-        await submitNewProvider(page, { label: 'Prueba', baseUrl: OLLAMA_TEMPLATE.baseUrl, models: '' }),
+        await fillNewProvider(page, { label: '', baseUrl: '', models: '' }),
+        await fillNewProvider(page, { label: 'Prueba', baseUrl: 'localhost:11434', models: 'llama3' }),
+        await fillNewProvider(page, { label: 'Prueba', baseUrl: OLLAMA_TEMPLATE.baseUrl, models: '' }),
       ];
       const rows = await providerRows(page).count();
-      await page.getByRole('button', { name: ui('accounts.add.cancel'), exact: true }).click();
+      await page.getByRole('button', { name: ui('settings.records.cancel'), exact: true }).click();
       // Donde queda el foco tras "Cancelar": su boton se DESMONTA con el formulario, asi que Chromium lo
       // manda a <body>, FUERA del panel. Se mide porque de aqui salio un bug real —el modal se quedaba
       // sin Escape— y el `closed === 0` de abajo es lo que lo detecta (ver useDialogA11y.ts).
@@ -1520,21 +2110,23 @@ const CHECKS = [
     },
   },
   {
-    // La plantilla PRERRELLENA (no guarda) y "Añadir" guarda. Se mide el resumen de la fila (URL y nº de
-    // modelos, que es lo que prueba que se guardo el proveedor entero y no solo su nombre) y que aparece
-    // un selector NUEVO en "🧠 Modelos" — comparando la lista de antes con la de despues, no un conteo
-    // fijo: los proveedores de serie pueden cambiar sin que eso rompa esta comprobacion.
+    // La plantilla PRERRELLENA (no guarda) y "Añadir" guarda. Se mide el formulario del endpoint ya guardado (URL y
+    // modelos, que es lo que prueba que se guardo el proveedor entero y no solo su nombre) y que aparece un selector
+    // NUEVO de modelo por defecto — comparando la lista de antes con la de despues, no un conteo fijo: los
+    // proveedores de serie pueden cambiar sin que eso rompa esta comprobacion.
     name: 'E2: la plantilla de Ollama anade el proveedor y sale en Modelos',
     async run(page) {
       await openSettingsDialog(page);
       const modelsBefore = await modelSelectorLabels(page);
-      await openSection(page, uiRegExp('mcp.servers.column.providers'));
-      await page.getByRole('button', { name: OLLAMA_TEMPLATE.label, exact: true }).click();
+      await openSection(page, uiRegExp('settings.sections.providers.nav'));
+      await page.getByRole('button', { name: addProviderButtonName() }).click();
+      await page.getByRole('button', { name: templateChipName(OLLAMA_TEMPLATE.label) }).click();
       const prefilled = await readProviderForm(page);
-      await page.getByRole('button', { name: ui('accounts.add.local.submit'), exact: true }).click();
-      await page.waitForTimeout(CONFIG.settleMs);
+      const sinGuardar = await providerRows(page).count();
+      await page.getByRole('button', { name: ui('settings.providers.add'), exact: true }).click();
+      await page.locator('[data-provider-card^="custom:"]').first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
       const rows = await providerRows(page).count();
-      const summary = await providerRowSummary(page, OLLAMA_TEMPLATE.label);
+      const saved = await readProviderForm(page);
       const modelsAfter = await modelSelectorLabels(page);
       const closed = await closeDialog(page);
       const added = modelsAfter.filter((label) => !modelsBefore.includes(label));
@@ -1542,20 +2134,17 @@ const CHECKS = [
         prefilled.label === OLLAMA_TEMPLATE.label &&
         prefilled.baseUrl === OLLAMA_TEMPLATE.baseUrl &&
         prefilled.models === OLLAMA_TEMPLATE.models &&
+        sinGuardar === 0 && // la plantilla solo rellena: no guarda hasta pulsar «Añadir»
         rows === 1 &&
-        summary !== null &&
-        summary.includes(OLLAMA_TEMPLATE.baseUrl) &&
-        // La ficha nueva (2026-09-18) ya no imprime "N modelos" en su resumen: los modelos viven en su
-        // propio selector, y eso es justo lo que comprueba `added` un par de lineas mas abajo. Lo que
-        // SI tiene que decir la ficha es de que CLASE es el proveedor, que es lo que distingue un CLI
-        // local de un endpoint HTTP.
-        summary.includes(ui('settings.providers.kind.http')) &&
+        saved.label === OLLAMA_TEMPLATE.label &&
+        saved.baseUrl === OLLAMA_TEMPLATE.baseUrl &&
+        saved.models === OLLAMA_TEMPLATE.models &&
         added.length === 1 &&
         added[0] === ui('settings.providers.defaultModelAria', { provider: OLLAMA_TEMPLATE.label }) &&
         closed === 0;
       return {
         ok,
-        detail: `plantilla=${JSON.stringify(prefilled)} filas=${rows} resumen=${JSON.stringify(summary)} selectores de Modelos ${modelsBefore.length}->${modelsAfter.length} nuevos=${JSON.stringify(added)}`,
+        detail: `plantilla=${JSON.stringify(prefilled)} guardados antes de añadir=${sinGuardar} endpoints=${rows} guardado=${JSON.stringify(saved)} selectores de Modelos ${modelsBefore.length}->${modelsAfter.length} nuevos=${JSON.stringify(added)}`,
       };
     },
   },
@@ -1571,18 +2160,27 @@ const CHECKS = [
     },
   },
   {
-    // Y el ciclo completo: borrarlo lo quita de los TRES sitios. Antes de clicar se comprueba que hay
-    // exactamente 1 boton de borrado con ese nombre (regla de la skill: si esperas 1 y hay otra cosa, no
-    // se clica).
+    // Y el ciclo completo: borrarlo lo quita de los TRES sitios. Quitar pide confirmacion en la linea. Antes de
+    // clicar se comprueba que hay exactamente 1 fila de ese proveedor y 1 boton de quitar (regla de la skill: si
+    // esperas 1 y hay otra cosa, no se clica).
     name: 'E2: borrar el proveedor lo quita de la lista, de Modelos y de Nueva conversacion',
     state: { provider: 'ollama' },
     async run(page) {
       await openSettingsDialog(page);
-      await openSection(page, uiRegExp('mcp.servers.column.providers'));
-      const remove = page.getByRole('button', { name: ui('settings.providers.removeAria', { provider: OLLAMA_TEMPLATE.label }) });
-      const targets = await remove.count();
-      if (targets === 1) await remove.click();
-      await page.waitForTimeout(CONFIG.settleMs);
+      await openSection(page, uiRegExp('settings.sections.providers.nav'));
+      await providerRowIds(page);
+      const filas = page.locator('[data-provider-card^="custom:"]').filter({ hasText: OLLAMA_TEMPLATE.label });
+      const remove = page.getByRole('button', { name: ui('settings.records.remove'), exact: true });
+      let targets = 0;
+      if ((await filas.count()) === 1) {
+        await filas.locator('button[aria-expanded]').click();
+        targets = await remove.count();
+      }
+      if (targets === 1) {
+        await remove.click();
+        await page.getByRole('button', { name: ui('settings.records.remove'), exact: true }).click();
+        await filas.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+      }
       const rows = await providerRows(page).count();
       const models = await modelSelectorLabels(page);
       const closed = await closeDialog(page);
@@ -1605,7 +2203,8 @@ const CHECKS = [
       const fake = await startFakeOpenAiServer();
       try {
         await openSettingsDialog(page);
-        await openSection(page, uiRegExp('mcp.servers.column.providers'));
+        await openSection(page, uiRegExp('settings.sections.providers.nav'));
+        await providerRowIds(page);
         await page.getByRole('button', { name: addProviderButtonName() }).click();
         await page.getByRole('textbox', { name: ui('settings.providers.form.urlAria') }).fill(fake.baseUrl);
         await page.locator('[data-runtime-probe="true"]').click();
@@ -1618,7 +2217,7 @@ const CHECKS = [
           herramientas: ((await page.getByRole('button', { name: ui('settings.providers.form.toolsAria') }).innerText()) ?? '').trim(),
           peticionesDeModelos: fake.stats.models,
         };
-        await page.getByRole('button', { name: ui('accounts.add.cancel'), exact: true }).click();
+        await page.getByRole('button', { name: ui('settings.records.cancel'), exact: true }).click();
         const closed = await closeDialog(page);
         const ok =
           measured.modelos === FAKE_SCENARIOS.length + 1 &&
@@ -1641,14 +2240,16 @@ const CHECKS = [
     name: 'Grupo 0: la clave del proveedor se cifra en main y no vuelve al renderer',
     async run(page, { userDataDir }) {
       await openSettingsDialog(page);
-      await openSection(page, uiRegExp('mcp.servers.column.providers'));
+      await openSection(page, uiRegExp('settings.sections.providers.nav'));
+      await providerRowIds(page);
       await page.getByRole('button', { name: addProviderButtonName() }).click();
       await page.getByRole('textbox', { name: ui('settings.providers.form.nameAria') }).fill(SECRET_PROVIDER.label);
       await page.getByRole('textbox', { name: ui('settings.providers.form.urlAria') }).fill(SECRET_PROVIDER.baseUrl);
       await page.getByRole('textbox', { name: ui('settings.providers.form.modelsAria') }).fill('vg');
       await page.getByLabel(ui('settings.providers.form.apiKeyAria')).fill(SECRET_PROVIDER.key);
-      await page.getByRole('button', { name: ui('accounts.add.local.submit'), exact: true }).click();
-      await page.getByRole('button', { name: ui('settings.providers.removeAria', { provider: SECRET_PROVIDER.label }) }).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+      await page.getByRole('button', { name: ui('settings.providers.add'), exact: true }).click();
+      const fila = page.locator('[data-provider-card^="custom:"]').filter({ hasText: SECRET_PROVIDER.label });
+      await fila.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
       const settingsFile = path.join(userDataDir, 'app-settings.json');
       const secretsFile = path.join(userDataDir, 'secrets.json');
       // Los ajustes se guardan con debounce: `SettingsLoad` solo sabe del proveedor cuando ha llegado a disco.
@@ -1660,12 +2261,13 @@ const CHECKS = [
       }, SECRET_PROVIDER.label);
       const secretId = `provider-api-key:${renderer.own?.id ?? '?'}`;
       const vault = readIfExists(secretsFile);
+      // Al crearlo, su registro queda abierto: el campo de la clave sale vacío y dice que hay una guardada.
       const modal = page.locator(MODAL).first();
-      await modal.getByRole('button', { name: ui('chat.files.edit'), exact: true }).click();
       const keyField = modal.getByLabel(ui('settings.providers.form.apiKeyAria'));
       const editField = { value: await keyField.inputValue(), placeholder: await keyField.getAttribute('placeholder') };
-      await modal.getByRole('button', { name: ui('accounts.add.cancel'), exact: true }).click();
-      await page.getByRole('button', { name: ui('settings.providers.removeAria', { provider: SECRET_PROVIDER.label }) }).click();
+      await modal.getByRole('button', { name: ui('settings.records.remove'), exact: true }).click();
+      await modal.getByRole('button', { name: ui('settings.records.remove'), exact: true }).click();
+      await fila.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
       const vaultAfter = await waitForFile(secretsFile, (text) => !text.includes(secretId));
       const closed = await closeDialog(page);
       const measured = {
@@ -1901,14 +2503,16 @@ const CHECKS = [
     },
   },
   {
-    // Accesibilidad: "Escape en los 4 modales" de la checklist. Abrir el dialogo NO crea ninguna
-    // cuenta (eso solo pasa al enviar el formulario), asi que es seguro dejarlo en el harness.
+    // Accesibilidad: "Escape en los 4 modales" de la checklist. El «+» de la barra abre Ajustes › Cuentas con el alta
+    // abierta, y Escape cierra Ajustes entero. Abrirla NO crea ninguna cuenta (eso solo pasa al enviar el formulario),
+    // asi que es seguro dejarlo en el harness.
     name: 'Accesibilidad: el dialogo "Añadir cuenta" abre y cierra con Escape',
     async run(page) {
       await page.getByRole('button', { name: ui('accounts.add.title') }).first().click();
       const dialog = page.locator(MODAL);
       await dialog.first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-      const opened = await dialog.count();
+      await page.locator(ADD_ACCOUNT_FLOW).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+      const opened = await page.locator(`${MODAL}[aria-labelledby="settings-title"] ${ADD_ACCOUNT_FLOW}`).count();
       // DONDE esta el foco al pulsar Escape. Es la diferencia entre "el modal ignora Escape" y "algo se
       // llevo el foco fuera del modal", que son dos bugs distintos con dos arreglos distintos — y el
       // segundo ya ha pasado dos veces en este proyecto (ver useDialogA11y.ts).
@@ -1936,11 +2540,10 @@ const CHECKS = [
     name: '9.2: el alta de cuenta pide nombre y email, y ya no ofrece ventana embebida',
     async run(page) {
       await page.getByRole('button', { name: ui('accounts.add.title') }).first().click();
-      const dialog = page.locator(MODAL);
-      await dialog.first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+      await page.locator(ADD_ACCOUNT_FLOW).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
 
-      const measured = await page.evaluate(({ adopt, emailLabel, cliName }) => {
-        const modal = document.querySelector('[role="dialog"]');
+      const measured = await page.evaluate(({ adopt, emailLabel, cliName, flow }) => {
+        const modal = document.querySelector(flow);
         const text = modal?.textContent ?? '';
         return {
           campos: modal?.querySelectorAll('input[type="text"], input:not([type])').length ?? 0,
@@ -1955,7 +2558,7 @@ const CHECKS = [
           ).length,
           conLogin: (window.__mageDev?.store.getState().accounts ?? []).filter((a) => a.providerId === 'claude' && a.loginStatus === 'logged_in').length,
         };
-      }, { adopt: uiPrefix('accounts.add.adopt.use'), emailLabel: ui('accounts.add.claude.emailLabel'), cliName: ui('accounts.add.claude.hint.cli') });
+      }, { adopt: uiPrefix('accounts.add.adopt.use'), emailLabel: ui('accounts.add.claude.emailLabel'), cliName: ui('accounts.add.claude.hint.cli'), flow: ADD_ACCOUNT_FLOW });
       const closed = await closeDialog(page);
 
       const ok =
@@ -1985,7 +2588,7 @@ const CHECKS = [
     name: '41/E: el alta de cuenta es la matriz fabricante × forma de pago (sin crear nada)',
     async run(page) {
       await page.getByRole('button', { name: ui('accounts.add.title') }).first().click();
-      const dialog = page.locator(MODAL).first();
+      const dialog = page.locator(ADD_ACCOUNT_FLOW);
       await dialog.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
       await page.waitForTimeout(CONFIG.settleMs);
       const vendors = dialog.locator(`[role="group"][aria-label="${cssAttr(ui('accounts.add.vendorAria'))}"] button`);
@@ -2178,6 +2781,28 @@ const CHECKS = [
     },
   },
   {
+    // agy por ACP: una pestaña de agy pide permiso con la tarjeta de Mage (Permitir y Esta sesión, sin Siempre: ACP solo
+    // ofrece «esta vez») y al permitir el turno acaba con la salida del comando. Otra instancia con perfil propio y SOLO
+    // el servidor ACP falso (MAGE_AGY_BIN, que solo vale sin empaquetar): sin CLI real y sin turnos reales. El turno
+    // `[perm]` sale por la acción de enviar del store, sin Enter en el prompt.
+    name: 'agy ACP: tarjeta de permiso del servidor falso con Permitir y Esta sesión, sin Siempre',
+    async run(page, { runDir }) {
+      if (!fs.existsSync(path.join(repoRoot, 'out', 'main', 'index.js'))) return { ok: false, detail: 'falta out/main: la otra instancia arranca del main construido' };
+      const rendererUrl = page.url().split('#')[0];
+      const { profile } = seedRestartProfile();
+      const agyHome = seedAgyAcpAccount(profile);
+      let instance = null;
+      try {
+        instance = await startRestartInstance(profile, rendererUrl, { MAGE_AGY_BIN: path.join(repoRoot, 'scripts', 'fake-agy-acp-server.mjs') });
+        const medido = await measureAgyAcpPermission(instance, { agyHome, runDir });
+        return { ok: agyAcpPermissionPassed(medido), detail: JSON.stringify(medido) };
+      } finally {
+        if (instance !== null) await stopRestartInstance(instance);
+        fs.rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 });
+      }
+    },
+  },
+  {
     // Migración REAL (IPC, ficheros y SQLite reales de la carpeta aislada): una conversación de agy pasa a una cuenta de
     // Codex como la MISMA conversación (su rollout nativo, con los mismos mensajes) y desaparece de agy. No se lanza
     // ningún CLI: agy se retira borrando su base, y Codex solo se escribe.
@@ -2290,7 +2915,7 @@ const CHECKS = [
     name: 'Cuentas: añadir una de agy por suscripción pide nombre y avisa de que es un perfil propio',
     async run(page) {
       await page.getByRole('button', { name: ui('accounts.add.title') }).first().click();
-      const dialog = page.locator(MODAL).first();
+      const dialog = page.locator(ADD_ACCOUNT_FLOW);
       await dialog.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
       await dialog.getByRole('button', { name: 'Google · agy', exact: true }).click();
       await page.waitForTimeout(CONFIG.settleMs);
@@ -2306,17 +2931,21 @@ const CHECKS = [
     },
   },
   {
-    // «Reintentar» relee del disco el login de una cuenta de Claude sin sesión (no renueva nada). Se escribe en el HOME de
-    // prueba el fichero que deja el CLI al fallar un refresh (bloque vacío) y luego uno válido con tokens falsos, como si
-    // otra instalación lo hubiera renovado. No pulsa «Iniciar sesión» ni spawnea ningún CLI. Restaura el fichero.
-    name: 'Cuentas: una cuenta sin sesión ofrece Reintentar y recoge una sesión escrita después',
-    async run(page) {
+    // «Volver a comprobar» relee del disco el login de una cuenta de Claude sin sesión o caducada (no renueva nada). Se
+    // escribe en el HOME de prueba el fichero que deja el CLI al fallar un refresh (bloque vacío) y luego uno válido con
+    // tokens falsos, como si otra instalación lo hubiera renovado; después, uno caducado y de nuevo uno vigente. No pulsa
+    // «Iniciar sesión» ni «Refrescar sesión» ni spawnea ningún CLI. Con la cuenta caducada, «Volver a comprobar» sin nada
+    // nuevo en el disco dice que sigue caducada. Restaura el fichero. Al final mira el auth.log del perfil aislado: recoge
+    // los cambios de estado y no lleva el token sembrado.
+    name: 'Cuentas: una cuenta sin sesión o caducada ofrece Volver a comprobar y recoge una sesión escrita después',
+    async run(page, { userDataDir }) {
       if (HARNESS_HOME === os.homedir()) return { ok: false, notRunnable: true, detail: 'HOME real: no se escribe en él' };
       const cuenta = path.join(HARNESS_HOME, TEST_ACCOUNT_DIRS[1]);
       const fichero = path.join(cuenta, '.credentials.json');
       const original = fs.readFileSync(fichero, 'utf-8');
       const escribir = (oauth) => fs.writeFileSync(fichero, JSON.stringify({ claudeAiOauth: { ...oauth, scopes: [] } }), 'utf-8');
       const loginDe = () => page.evaluate((id) => window.__mageDev.store.getState().accounts.find((a) => a.id === id)?.loginStatus ?? null, cuenta);
+      const tokenSembrado = `vg-token-sembrado-${Date.now()}`;
       const medido = {};
       try {
         escribir({ accessToken: '', refreshToken: '', expiresAt: 0 });
@@ -2342,6 +2971,7 @@ const CHECKS = [
         await reintentar.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
         medido.despues = await loginDe();
         medido.botonesDespues = await ficha.locator('[data-retry-login], [data-retry-login-result]').count();
+        Object.assign(medido, await recheckExpiredLogin({ page, ficha, cuenta, escribir, loginDe, tokenSembrado }));
       } finally {
         fs.writeFileSync(fichero, original, 'utf-8');
         await page.evaluate(async () => {
@@ -2350,8 +2980,14 @@ const CHECKS = [
           await store.refreshAccounts();
         });
       }
+      medido.authLog = readAuthLogEvidence(userDataDir, tokenSembrado);
       const ok = medido.antes === 'logged_out' && medido.iniciar === 1 && medido.reintentar === 1 && medido.aviso === true
-        && medido.despues === 'logged_in' && medido.botonesDespues === 0;
+        && medido.despues === 'logged_in' && medido.botonesDespues === 0
+        && medido.caducada === 'expired' && medido.comprobarCaducada === 1 && medido.refrescarCaducada === 1
+        && medido.lineaAntesDePulsar === 0 && medido.lineaSigueCaducada === true && medido.loginTrasPulsarCaducada === 'expired'
+        && medido.trasComprobar === 'logged_in' && medido.refrescarDespues === 0
+        && medido.authLog.existe && medido.authLog.lineasLogin > 0 && !medido.authLog.conToken && !medido.authLog.conAccessToken
+        && !medido.authLog.conRefrescar;
       return { ok, detail: JSON.stringify(medido) };
     },
   },
@@ -2641,9 +3277,10 @@ const CHECKS = [
     // #55 (F2.8): dos perfiles AISLADOS de Mage sobre la MISMA conversación, del runtime propio (sin CLI ni cuota). La
     // segunda instancia (otro perfil, arrancada del build en `out/`) la abre primero por su IPC real; esta la abre
     // después en una pestaña y tiene que quedar en solo lectura (aviso, editor no editable, envío rechazado). Se mata la
-    // segunda POR SU PID: el lock queda huérfano y, en la revisión periódica (30 s), aparece «Tomar el control»; al
-    // pulsarlo esta pasa a ser la dueña. Al cerrar la pestaña, el fichero del lock desaparece.
-    name: 'F2.8: una conversación abierta en otra instancia se ve en solo lectura y, muerta esa, se puede tomar el control',
+    // segunda POR SU PID: el lock queda huérfano y, en la revisión periódica (30 s), esta lo toma sola: el editor pasa a
+    // ser editable y sale el aviso de «recuperada», sin ningún botón de «Tomar el control». Al cerrar la pestaña, el
+    // fichero del lock desaparece.
+    name: 'F2.8: una conversación abierta en otra instancia se ve en solo lectura y, muerta esa, pasa sola a esta',
     state: { tabs: 1 },
     async run(page) {
       if (!fs.existsSync(path.join(repoRoot, 'out', 'main', 'index.js'))) return { ok: false, detail: 'falta out/ (pnpm build): la segunda instancia arranca del build' };
@@ -2668,27 +3305,31 @@ const CHECKS = [
           const envio = await store.getState().sendMessageToTab(id, 'no debe salir').then(() => 'enviado', (err) => err.message);
           return {
             aviso: document.querySelector('[data-conversation-lock="read-only"]')?.textContent?.trim() ?? null,
-            tomar: [...document.querySelectorAll('button')].filter((b) => b.textContent?.trim() === window.__mageDev.t('prompt.lock.takeOver')).length,
+            tomar: [...document.querySelectorAll('button')].filter((b) => b.textContent?.trim() === 'Tomar el control').length,
             editable: document.querySelector(`[data-pane-tab-id="${id}"] .cm-content`)?.getAttribute('contenteditable') ?? null,
             estado: store.getState().lockByChat[id] ?? null,
             envio,
           };
         }, tabId);
         killTree(second.child);
-        const tomar = page.getByRole('button', { name: ui('prompt.lock.takeOver'), exact: true });
-        await tomar.waitFor({ state: 'visible', timeout: 45_000 });
-        await tomar.click();
-        await aviso.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+        // La revisión periódica (30 s) reintenta el bloqueo y, al estar huérfano, esta pestaña pasa sola a ser la dueña.
+        const reclamada = page.locator('[data-conversation-lock="reclaimed"]');
+        await reclamada.waitFor({ state: 'visible', timeout: 45_000 });
+        await page.waitForFunction((id) => document.querySelector(`[data-pane-tab-id="${id}"] .cm-content`)?.getAttribute('contenteditable') === 'true', tabId, { timeout: CONFIG.actionTimeoutMs });
         const duena = await page.evaluate((id) => ({
           estado: window.__mageDev.store.getState().lockByChat[id] ?? null,
+          aviso: document.querySelector('[data-conversation-lock="reclaimed"]')?.textContent?.trim() ?? null,
+          soloLectura: document.querySelectorAll('[data-conversation-lock="read-only"]').length,
           editable: document.querySelector(`[data-pane-tab-id="${id}"] .cm-content`)?.getAttribute('contenteditable') ?? null,
+          tomar: [...document.querySelectorAll('button')].filter((b) => b.textContent?.trim() === 'Tomar el control').length,
         }), tabId);
         await page.evaluate((id) => window.__mageDev.store.getState().closeTab(id), tabId);
         const liberado = await waitForCondition(() => !fs.existsSync(lockFile), CONFIG.actionTimeoutMs);
-        const ok = segunda.owner === true && ficheroConLaSegunda && !enLaCarpetaReal && soloLectura.estado?.owner === false && soloLectura.estado.orphan === false
+        const ok = segunda.owner === true && ficheroConLaSegunda && !enLaCarpetaReal && soloLectura.estado?.owner === false
           && soloLectura.aviso?.includes(ui('prompt.lock.openElsewhere', { profile: second.profileName })) === true && soloLectura.tomar === 0
           && soloLectura.editable === 'false' && soloLectura.envio.startsWith(uiPrefix('prompt.lock.openElsewhere'))
-          && duena.estado?.owner === true && duena.editable === 'true' && liberado;
+          && duena.estado?.owner === true && duena.editable === 'true' && duena.aviso?.startsWith(ui('prompt.lock.reclaimed')) === true
+          && duena.soloLectura === 0 && duena.tomar === 0 && liberado;
         return { ok, detail: JSON.stringify({ segunda, ficheroConLaSegunda, enLaCarpetaReal, soloLectura, duena, liberado }) };
       } finally {
         killTree(second.child);
@@ -2773,7 +3414,7 @@ const CHECKS = [
         const file = path.join(profile, 'workspace-state.json');
         const texto = await waitForFile(file, (t) => JSON.parse(t).tabs?.find((x) => x.id === tabId)?.colorIndex === 3);
         const guardada = texto === null ? null : (JSON.parse(texto).tabs.find((x) => x.id === tabId)?.sessionId ?? null);
-        // Lo que hace un cierre normal; matar el proceso deja el lock con el pid muerto (solo lectura al reabrir).
+        // Lo que hace un cierre normal; matar el proceso deja el lock con el pid muerto.
         await instance.page.evaluate((p) => window.mage.releaseConversationLock(p), { provider: 'codex', accountDir: fx.codexHome, nativeId: CODEX_FIXTURE_ID, tabId });
         await stopRestartInstance(instance);
         instance = await startRestartInstance(profile, rendererUrl);
@@ -2854,7 +3495,7 @@ const CHECKS = [
     // CDP que la pestaña esta alli con su titulo, y en la de origen que ya no. No se envia nada ni se
     // arranca ninguna sesion; la ventana nueva se cierra al final (una secundaria no pregunta).
     // Espera al montaje de la ventana nueva y sondea el origen (P-043, 43).
-    name: 'P-028 36: mover una pestaña a una ventana nueva la entrega alli y la quita de aqui',
+    name: 'Ventanas: mover una pestaña a una ventana nueva la entrega allí y la quita de aquí; devolverla cierra la ventana que se queda vacía',
     async run(page) {
       const before = countMainPages(page);
       await openTemporaryConversation(page);
@@ -2891,6 +3532,18 @@ const CHECKS = [
         }
         // El origen la quita cuando main confirma la entrega: se sondea hasta el plazo, no se lee una vez.
         medido.enElOrigen = await page.waitForFunction((id) => !window.__mageDev.store.getState().tabs.some((t) => t.id === id), tabId, { timeout: CONFIG.actionTimeoutMs }).then(() => false, () => true);
+        // La vuelta: la ventana nueva solo tiene esa pestaña; al devolverla a la de origen se queda vacía y se cierra sola.
+        if (nueva !== null && medido.enLaNueva === 1) {
+          const mainId = await page.evaluate(async () => (await window.mage.listWindows()).find((w) => w.isCurrent)?.windowId ?? null);
+          const idInNew = await nueva.evaluate((nuevoTitulo) => window.__mageDev.store.getState().tabs.find((t) => t.title === nuevoTitulo)?.id ?? null, title);
+          medido.mainId = mainId;
+          medido.idEnLaNueva = idInNew;
+          await nueva.evaluate(({ id, main }) => window.__mageDev.store.getState().moveTabToWindow(id, main), { id: idInNew, main: mainId });
+          medido.vuelta = await page.waitForFunction((nuevoTitulo) => window.__mageDev.store.getState().tabs.some((t) => t.title === nuevoTitulo), title, { timeout: CONFIG.actionTimeoutMs }).then(() => true, () => false);
+          const closeDeadline = Date.now() + CONFIG.actionTimeoutMs;
+          while (!nueva.isClosed() && Date.now() < closeDeadline) await page.waitForTimeout(200);
+          medido.nuevaCerrada = nueva.isClosed();
+        }
       } catch (error) {
         medido.fallo = error.message;
       } finally {
@@ -2899,7 +3552,7 @@ const CHECKS = [
         while (countMainPages(page) > before && Date.now() < deadline) await page.waitForTimeout(200);
         medido.alFinal = countMainPages(page);
       }
-      const ok = nueva !== null && medido.enLaNueva === 1 && medido.enElOrigen === false && medido.alFinal === before;
+      const ok = nueva !== null && medido.enLaNueva === 1 && medido.enElOrigen === false && medido.vuelta === true && medido.nuevaCerrada === true && medido.alFinal === before;
       return { ok, detail: JSON.stringify(medido) };
     },
   },
@@ -3362,8 +4015,8 @@ const CHECKS = [
     },
   },
   {
-    // 0.1.6, grupo C: una creadora con dos subsesiones («Hola 1», «Hola 2»). El lateral las anida bajo ella (guía
-    // vertical + chevron que las pliega), el chat lleva una tarjeta por `mage_create_session` y las dos respuestas
+    // 0.1.6, grupo C: una creadora con dos subsesiones («Hola 1», «Hola 2»). El lateral las anida bajo ella (línea con
+    // codo en «L» hacia cada hija + chevron que las pliega, y el plegado queda guardado), el chat lleva una tarjeta por `mage_create_session` y las dos respuestas
     // recibidas seguidas son UNA línea «Recibió 2 mensajes» que, desplegada, enseña las dos. Todo sembrado en el
     // estado (historial y bloques): no spawnea ningún CLI ni manda ningún turno.
     name: 'Subsesiones: nombre, anidadas en el lateral, tarjeta en el chat y respuestas agrupadas',
@@ -3371,8 +4024,17 @@ const CHECKS = [
     async run(page, { runDir }) {
       const previo = await page.evaluate(() => {
         const s = window.__mageDev.store.getState();
-        return { tabs: s.tabs, activeTabId: s.activeTabId, blocksByChat: s.blocksByChat, allConversationHistory: s.allConversationHistory, loadConversationHistory: s.loadConversationHistory };
+        return { tabs: s.tabs, activeTabId: s.activeTabId, blocksByChat: s.blocksByChat, allConversationHistory: s.allConversationHistory, loadConversationHistory: s.loadConversationHistory, settings: s.settings };
       });
+      // El plegado de la creadora se guarda en los ajustes del disco (con un pequeño retraso): se espera a que cambie.
+      const plegadaEnDisco = () => page.evaluate(async () => (await window.mage.loadSettings()).collapsedBranches.includes('vg58-madre'));
+      const esperarDisco = async (esperada) => {
+        for (let intento = 0; intento < 10; intento += 1) {
+          if ((await plegadaEnDisco()) === esperada) return esperada;
+          await page.waitForTimeout(CONFIG.settleMs);
+        }
+        return plegadaEnDisco();
+      };
       try {
         await page.evaluate(() => {
           const store = window.__mageDev.store;
@@ -3405,22 +4067,30 @@ const CHECKS = [
         const medir = () => page.evaluate(() => {
           const rama = [...document.querySelectorAll('[data-chat-sidebar] [data-row-branch]')].find((n) => n.querySelector(':scope > [data-sidebar-row] [data-row-fold]') !== null) ?? null;
           const hijos = rama?.querySelector(':scope > [data-row-children]') ?? null;
+          // La «L» de cada hija es el `::before` de su contenedor `[data-row-child]` (borde izquierdo + inferior redondeado).
+          const codos = [...(hijos?.querySelectorAll(':scope > [data-row-child]') ?? [])].map((n) => {
+            const codo = getComputedStyle(n, '::before');
+            return { radio: codo.borderBottomLeftRadius, ancho: codo.borderLeftWidth, abajo: codo.borderBottomWidth };
+          });
           return {
             ramas: document.querySelectorAll('[data-chat-sidebar] [data-row-branch]').length,
-            guia: hijos === null ? null : getComputedStyle(hijos).borderLeftWidth,
+            codos,
             hijas: hijos === null ? [] : [...hijos.querySelectorAll('[data-sidebar-row]')].map((n) => n.textContent?.trim()),
             plegado: rama?.querySelector('[data-row-fold]')?.getAttribute('data-row-fold') ?? null,
           };
         });
         const desplegado = await medir();
         await page.screenshot({ path: path.join(runDir, 'subsesiones-lateral-y-tarjetas-grupo-plegado.png') });
+        const enDiscoInicial = await plegadaEnDisco();
         const chevron = page.locator('[data-chat-sidebar] [data-row-fold]').first();
         await chevron.click();
         await page.waitForTimeout(CONFIG.settleMs);
         const plegado = await medir();
+        const plegadoEnDisco = await esperarDisco(true);
         await chevron.click();
         await page.waitForTimeout(CONFIG.settleMs);
         const vuelto = await medir();
+        const desplegadoEnDisco = await esperarDisco(false);
         const tarjetas = await page.evaluate(() => [...document.querySelectorAll('[data-delegation-card]')].map((n) => ({ id: n.getAttribute('data-delegation-card'), texto: n.textContent?.trim() })));
         const grupo = page.locator('[data-session-results]');
         const grupos = await grupo.count();
@@ -3432,13 +4102,17 @@ const CHECKS = [
         await page.waitForTimeout(CONFIG.settleMs);
         const respuestas = await grupo.first().locator('[data-session-result]').count();
         await page.screenshot({ path: path.join(runDir, 'subsesiones-grupo-desplegado.png') });
-        const ok = desplegado.ramas === 1 && desplegado.guia === '1px' && desplegado.hijas.join('|') === 'Hola 1|Hola 2' && desplegado.plegado === 'open'
+        const codoEnL = (codo) => codo.radio !== '0px' && codo.ancho !== '0px' && codo.abajo !== '0px';
+        const ok = desplegado.ramas === 1 && desplegado.codos.length === 2 && desplegado.codos.every(codoEnL)
+          && desplegado.hijas.join('|') === 'Hola 1|Hola 2' && desplegado.plegado === 'open'
+          && !enDiscoInicial && plegadoEnDisco && !desplegadoEnDisco
           && plegado.hijas.length === 0 && plegado.plegado === 'closed' && vuelto.hijas.length === 2
           && tarjetas.map((c) => c.texto).join('|') === 'Hola 1|Hola 2' && tarjetas.map((c) => c.id).join('|') === 'vg58-h1|vg58-h2'
           && grupos === 1 && resumen === esperado && abiertoAntes === false && respuestas === 2;
-        return { ok, detail: JSON.stringify({ desplegado, plegado, vuelto, tarjetas, grupos, resumen, abiertoAntes, respuestas }) };
+        return { ok, detail: JSON.stringify({ desplegado, plegado, vuelto, enDisco: { enDiscoInicial, plegadoEnDisco, desplegadoEnDisco }, tarjetas, grupos, resumen, abiertoAntes, respuestas }) };
       } finally {
         await page.evaluate((estado) => window.__mageDev.store.setState(estado), previo);
+        await page.evaluate((guardado) => window.mage.saveSettings(guardado), previo.settings);
       }
     },
   },
@@ -3476,7 +4150,7 @@ const CHECKS = [
           store.setState({
             loadConversationHistory: async () => undefined,
             allConversationHistory: [],
-            openDelegatedSession: async (id) => { window.__vg92Abiertas = [...(window.__vg92Abiertas ?? []), id]; },
+            openDelegatedSession: async (id) => { window.__vg92Abiertas = [...(window.__vg92Abiertas ?? []), id]; return true; },
             tabs: s.tabs.map((t) => (t.id === s.activeTabId ? { ...t, resumeSessionId: 'vg92-madre', cwd } : t)),
             blocksByChat: { ...s.blocksByChat, [s.activeTabId]: [herramienta] },
             backgroundSessions: {
@@ -3497,12 +4171,21 @@ const CHECKS = [
         medido.hijaAtencion = await filaHija.locator('[data-row-indicator="attention"]').count();
         medido.pestanas = await page.evaluate(() => window.__mageDev.store.getState().tabs.length);
         const proyecto = page.locator('[data-sidebar-group="project"]', { has: page.locator('[data-project-key$="/vg92-proyecto"]') });
-        medido.atencionCarpeta = await proyecto.locator('[data-project-attention]').first().getAttribute('data-project-attention');
         medido.filasCarpeta = await proyecto.locator('[data-project-count]').first().getAttribute('data-project-count');
         await page.screenshot({ path: path.join(runDir, 'subsesion-sin-pestana.png') });
+        // Con la tarjeta plegada su cabecera resume lo que esconde (la hija pide acción) y el contador no cambia.
+        const cabeceraCarpeta = proyecto.locator('[data-project-key]');
+        await cabeceraCarpeta.click();
+        const avisoPlegada = proyecto.locator('[data-project-attention]').first();
+        await avisoPlegada.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        medido.atencionCarpeta = await avisoPlegada.getAttribute('data-project-attention');
+        medido.filasCarpetaPlegada = await proyecto.locator('[data-project-count]').first().getAttribute('data-project-count');
+        await cabeceraCarpeta.click();
+        await hija.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
         const chevron = proyecto.locator('[data-row-fold]').first();
         await chevron.click();
-        await page.locator('[data-history-session="vg92-hija"]').waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+        // La hija sigue en la bandeja «Te necesitan» (pide acción): lo que desaparece al plegar es su fila anidada.
+        await hija.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
         medido.madrePlegada = await proyecto.locator('[data-row-branch] > [data-sidebar-row]').first().locator('[data-row-indicator="attention"]').count();
         await page.screenshot({ path: path.join(runDir, 'subsesion-creadora-plegada.png') });
         await chevron.click();
@@ -3512,11 +4195,12 @@ const CHECKS = [
         await page.locator('[data-delegation-card="vg92-hija"]').click();
         await page.waitForFunction(() => window.__vg92Abiertas?.length === 2, undefined, { timeout: CONFIG.actionTimeoutMs });
         medido.abiertas = await page.evaluate(() => window.__vg92Abiertas);
-        const ok = medido.hijaAtencion === 1 && medido.pestanas === previo.tabs.length && medido.atencionCarpeta === '1' && medido.filasCarpeta === '2'
+        const ok = medido.hijaAtencion === 1 && medido.pestanas === previo.tabs.length && medido.atencionCarpeta === '1' && medido.filasCarpeta === '2' && medido.filasCarpetaPlegada === '2'
           && medido.madrePlegada === 1 && JSON.stringify(medido.abiertas) === JSON.stringify(['vg92-hija', 'vg92-hija']);
         return { ok, detail: JSON.stringify(medido) };
       } finally {
         await page.evaluate((estado) => window.__mageDev.store.setState(estado), previo);
+        await page.evaluate((guardado) => window.mage.saveSettings(guardado), previo.settings);
         await page.evaluate(() => { delete window.__vg92Abiertas; });
         fs.rmSync(carpeta, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
       }
@@ -3677,40 +4361,38 @@ const CHECKS = [
     },
   },
   {
-    name: 'E3: elegir `agy` en Nueva conversacion muestra el aviso de sin permisos',
+    name: 'E3: elegir `agy` en Nueva conversacion no avisa de sin permisos y ofrece su primer modelo',
     async run(page) {
       await seedAgyAccount(page);
       return withNewTabDialog(page, async () => {
-        // Solo el aviso de permisos: el de «Añade una cuenta» (sin cuenta de agy) es otro `role=status`.
-        const warning = page.locator(`${NEW_TAB_DIALOG} [role="status"]`).filter({ hasText: NO_PERMISSION_HEAD });
-        const withClaude = await warning.count();
         const provider = newTabSelect(page, NEW_TAB_FIELD.provider);
         const targets = await provider.count();
         if (targets !== 1) return { ok: false, detail: `selectores de proveedor=${targets} (se esperaba 1: no se toca)` };
         await provider.selectOption(AGY_PROVIDER_ID);
         await page.waitForTimeout(CONFIG.settleMs);
-        const withAgy = await warning.count();
-        const text = withAgy === 0 ? '' : (await warning.first().innerText()).trim();
+        // El unico aviso que le queda a agy es el de «sin CLI instalado»; cualquier otro `role=status` del dialogo sobra.
+        const notices = await page.locator(`${NEW_TAB_DIALOG} [role="status"]`).allInnerTexts();
+        const unexpected = notices.filter((text) => !text.includes(AGY_MISSING_HEAD));
         const model = await newTabSelect(page, NEW_TAB_FIELD.model).inputValue();
         const modelOptions = await selectOptionsOf(page, NEW_TAB_FIELD.model);
         // El modelo por defecto de un proveedor sin preferencia fijada es el PRIMERO de su catalogo.
         const firstModel = modelOptions?.[0]?.split('|')[0] ?? null;
-        const ok = withClaude === 0 && withAgy === 1 && text.includes(NO_PERMISSION_HEAD) && model === firstModel;
+        const ok = unexpected.length === 0 && model === firstModel;
         return {
           ok,
-          detail: `avisos con claude=${withClaude} con agy=${withAgy} modelo=${JSON.stringify(model)} primer modelo de agy=${JSON.stringify(firstModel)} aviso=${JSON.stringify(text)}`,
+          detail: `avisos de agy=${JSON.stringify(notices)} sobrantes=${unexpected.length} modelo=${JSON.stringify(model)} primer modelo de agy=${JSON.stringify(firstModel)}`,
         };
       });
     },
   },
   {
-    // La mas delicada del lote. Con `agy` instalado se abre su pestaña y se mide lo que la UI DEBE tener
-    // (el chip permanente "⚠ Sin permisos", el recuadro del estado vacio y, desde la 0.1.2, los selectores de
-    // modelo, esfuerzo y modo: son flags de arranque de agy y Mage relanza el CLI en el siguiente mensaje).
-    // El modo solo ofrece `accept-edits` y `plan` (dos pasos): no finge un modo manual que su CLI no tiene.
+    // La mas delicada del lote. Con `agy` instalado se abre su pestaña y se mide lo que la UI DEBE tener: los
+    // selectores de modelo, esfuerzo y modo (se cambian en caliente por ACP) y NINGUN aviso de «sin permisos»,
+    // porque sus permisos pasan por los dialogos de Mage. El modo ofrece cuatro pasos (plan, preguntar, aceptar
+    // ediciones y auto) y arranca en el que pregunta.
     // Si `agy` NO estuviera instalado, el contrato es otro y se mide ese: boton de crear DESHABILITADO y
     // el motivo a la vista.
-    name: 'E3: la pestaña de `agy` lleva el chip "Sin permisos" y los selectores de modelo, esfuerzo y modo',
+    name: 'E3: la pestaña de `agy` no avisa de «sin permisos» y lleva los selectores de modelo, esfuerzo y modo de 4 pasos',
     async run(page) {
       await seedAgyAccount(page);
       await page.locator(`button[aria-label="${cssAttr(ui('tabs.bar.newLabel'))}"]`).first().click({ button: 'right' });
@@ -3724,7 +4406,9 @@ const CHECKS = [
       }
       await provider.selectOption(AGY_PROVIDER_ID);
       await page.waitForTimeout(CONFIG.settleMs);
-      const warning = (await page.locator(`${NEW_TAB_DIALOG} [role="status"]`).last().innerText()).trim();
+      // Con agy instalado el dialogo no tiene ningun aviso (el de «sin permisos» ya no existe); solo queda el de «sin CLI».
+      const notices = page.locator(`${NEW_TAB_DIALOG} [role="status"]`);
+      const warning = (await notices.count()) === 0 ? '' : (await notices.last().innerText()).trim();
       const open = page.getByRole('button', { name: openTabButtonName() });
       const enabled = await open.isEnabled();
       if (warning.includes(AGY_MISSING_HEAD)) {
@@ -3741,52 +4425,40 @@ const CHECKS = [
       await page.locator(NEW_TAB_DIALOG).waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
       // Abre el menú del modelo para que su fila «Esfuerzo» (si la hay) esté en el DOM al medir.
       await page.locator('[data-model-menu]').first().click();
-      const measured = await page.evaluate((head) => {
-        // El chip de la PromptBar es el unico role=status con aria-label; el recuadro del estado vacio
-        // lleva el aviso como TEXTO. Distinguirlos importa: si se contaran juntos, tener solo uno de los
-        // dos pasaria en verde.
-        const chips = [...document.querySelectorAll('[role="status"][aria-label]')].filter((node) =>
-          (node.getAttribute('aria-label') ?? '').startsWith(head),
-        );
-        const boxes = [...document.querySelectorAll('[role="status"]')].filter((node) => (node.textContent ?? '').includes(head));
-        return {
-          chips: chips.length,
-          chipText: chips[0]?.textContent?.trim() ?? null,
-          emptyStateBoxes: boxes.length,
-          // Quien es cada uno: `[role=status]` ANIDADOS contarian dos veces el mismo aviso, y un conteo
-          // pelado no distingue "falta el recuadro" de "hay uno de mas".
-          boxOwners: boxes.map((node) => {
-            const inDialog = node.closest('[role="dialog"]') !== null;
-            const nested = boxes.some((other) => other !== node && other.contains(node));
-            return `${node.tagName.toLowerCase()}${inDialog ? ' en-dialogo' : ''}${nested ? ' anidado' : ''}`;
-          }),
-          permissionModeControls: document.querySelectorAll(`[aria-label^="${window.__mageDev.t('chat.permissions.mode.title').replace(/["\\]/g, '\\$&')}"]`).length,
-          // El esfuerzo es una fila del menú del modelo: se cuenta con el menú abierto (más abajo).
-          effortControls: document.querySelectorAll('[data-menu-effort]').length,
-          modelControls: document.querySelectorAll('[data-model-menu]').length,
-          modelo: (() => { const s = window.__mageDev.store.getState(); return s.tabs.find((t) => t.id === s.activeTabId)?.model ?? null; })(),
-        };
-      }, NO_PERMISSION_HEAD);
+      const measured = await page.evaluate(() => ({
+        // Sin el chip permanente «Sin permisos» (era el unico role=status con aria-label de la barra).
+        warningChips: document.querySelectorAll('[data-chat-info-bar] [role="status"][aria-label]').length,
+        // El estado vacio de agy conserva la entrada a sus comandos permitidos.
+        commandsEntries: document.querySelectorAll('[data-agy-commands-open="true"]').length,
+        initialMode: document.querySelector('[data-chat-info-bar] [data-permission-mode]')?.getAttribute('data-permission-mode') ?? null,
+        permissionModeControls: document.querySelectorAll(`[aria-label^="${window.__mageDev.t('chat.permissions.mode.title').replace(/["\\]/g, '\\$&')}"]`).length,
+        // El esfuerzo es una fila del menú del modelo: se cuenta con el menú abierto (más abajo).
+        effortControls: document.querySelectorAll('[data-menu-effort]').length,
+        modelControls: document.querySelectorAll('[data-model-menu]').length,
+        modelo: (() => { const s = window.__mageDev.store.getState(); return s.tabs.find((t) => t.id === s.activeTabId)?.model ?? null; })(),
+      }));
       await page.keyboard.press('Escape');
       await page.locator('[data-model-menu][aria-expanded="true"]').waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+      const modeSteps = await openPermissionSteps(page);
       // Un modelo de agy con sufijo de esfuerzo lo fija y oculta el control (I2, `agyModelFixesEffort`).
       const esfuerzoFijado = typeof measured.modelo === 'string' && AGY_EFFORT_LEVELS_FUENTE.some((nivel) => measured.modelo.endsWith(`-${nivel}`));
       const esfuerzoEsperado = esfuerzoFijado ? 0 : 1;
       const ok =
-        measured.chips === 1 &&
-        measured.chipText === AGY_PERMISSION_CHIP &&
-        measured.emptyStateBoxes === 1 &&
+        measured.warningChips === 0 &&
+        measured.commandsEntries === 1 &&
+        measured.initialMode === 'default' &&
         measured.permissionModeControls === 1 &&
+        modeSteps === AGY_MODE_STEPS &&
         measured.effortControls === esfuerzoEsperado &&
         measured.modelControls === 1;
-      return { ok, detail: `agy instalado; pestaña abierta: ${JSON.stringify({ ...measured, esfuerzoEsperado })}` };
+      return { ok, detail: `agy instalado; pestaña abierta: ${JSON.stringify({ ...measured, modeSteps, esfuerzoEsperado })}` };
     },
   },
   {
     // Grupo E, fase 2: los comandos de agy se conceden al EMPEZAR la conversacion (el estado vacio de su
-    // pestaña) por linea exacta, sin regex, y el aviso de comando denegado ofrece permitirlo para la
-    // siguiente. Autosuficiente: pestaña temporal marcada como agy en el store (no se lanza nada).
-    name: 'E fase 2: comandos de agy al empezar la conversación y «permitir» desde el aviso de denegado',
+    // pestaña) por linea exacta, sin regex. Autosuficiente: pestaña temporal marcada como agy en el store
+    // (no se lanza nada).
+    name: 'E fase 2: comandos de agy al empezar la conversación',
     async run(page, { userDataDir }) {
       const previo = await page.evaluate(() => (({ tabs, activeTabId, splitLayout, blocksByChat }) => ({ tabs, activeTabId, splitLayout, blocksByChat }))(window.__mageDev.store.getState()));
       const ajustes = path.join(userDataDir, 'app-settings.json');
@@ -3820,24 +4492,19 @@ const CHECKS = [
         medido.quitado = (await waitForFile(ajustes, (t) => !reglas(t).deny.includes(AGY_VG_COMMAND))) !== null;
         await dialogo.getByRole('button', { name: ui('settings.agyCommands.done'), exact: true }).click();
         await dialogo.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
-        await hydrateBlocks(page, [{ kind: 'error', id: 'vg-denied', message: `agy denegó el comando «${AGY_VG_DENIED}»`, deniedCommand: AGY_VG_DENIED }]);
-        await page.locator('[data-agy-allow-command="true"]').click();
-        await page.locator('[data-agy-command-allowed="true"]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-        medido.desdeElAviso = (await waitForFile(ajustes, (t) => reglas(t).allow.includes(AGY_VG_DENIED))) !== null;
       } finally {
-        await page.evaluate((cmd) => window.__mageDev.store.getState().setAgyCommandVerdict(cmd, null), AGY_VG_DENIED);
         await page.evaluate((p) => window.__mageDev.store.setState(p), previo);
         await page.waitForTimeout(CONFIG.settleMs);
       }
-      const ok = medido.errorRegex === 1 && medido.permitido && medido.denegado && medido.quitado && medido.desdeElAviso;
+      const ok = medido.errorRegex === 1 && medido.permitido && medido.denegado && medido.quitado;
       return { ok, detail: JSON.stringify(medido) };
     },
   },
   {
     // Grupo E, fase 3: el mismo dialogo concede herramientas MCP (`mcp(<servidor>/<tool>)`, medido con
     // `agy-spike --mcp-rules`), eligiendo el servidor entre los que carga agy (su mcp_config.json, aqui el
-    // falso sembrado), con `*` para todas; y el aviso de una tool MCP denegada ofrece permitirla.
-    name: 'E fase 3: herramientas MCP de agy en el dialogo de comandos y «permitir» desde el aviso',
+    // falso sembrado), con `*` para todas.
+    name: 'E fase 3: herramientas MCP de agy en el dialogo de comandos',
     async run(page, { userDataDir }) {
       const previo = await page.evaluate(() => (({ tabs, activeTabId, splitLayout, blocksByChat }) => ({ tabs, activeTabId, splitLayout, blocksByChat }))(window.__mageDev.store.getState()));
       const ajustes = path.join(userDataDir, 'app-settings.json');
@@ -3872,17 +4539,8 @@ const CHECKS = [
         medido.quitada = (await waitForFile(ajustes, (t) => !reglas(t).deny.includes(todas))) !== null;
         await page.locator('[data-agy-commands-dialog="true"]').getByRole('button', { name: ui('settings.agyCommands.done'), exact: true }).click();
         await page.locator('[data-agy-commands-dialog="true"]').waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
-        await hydrateBlocks(page, [{ kind: 'error', id: 'vg-mcp-denied', message: `agy denegó la herramienta MCP «${SEEDED_AGY_SERVER}/vg_tool»`, deniedCommand: AGY_VG_DENIED_MCP }]);
-        const boton = page.locator('[data-agy-allow-command="true"]');
-        // El texto del botón llega tras hidratar el bloque: se espera a que no esté vacío antes de leerlo.
-        await boton.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-        await page.waitForFunction(() => (document.querySelector('[data-agy-allow-command="true"]')?.textContent ?? '').trim() !== '', null, { timeout: CONFIG.actionTimeoutMs });
-        medido.textoAviso = (await boton.innerText()).trim();
-        await boton.click();
-        await page.locator('[data-agy-command-allowed="true"]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-        medido.desdeElAviso = (await waitForFile(ajustes, (t) => reglas(t).allow.includes(AGY_VG_DENIED_MCP))) !== null;
       } finally {
-        await page.evaluate((reglasVg) => reglasVg.forEach((r) => window.__mageDev.store.getState().setAgyCommandVerdict(r, null)), [AGY_VG_DENIED_MCP, todas]);
+        await page.evaluate((regla) => window.__mageDev.store.getState().setAgyCommandVerdict(regla, null), todas);
         await page.evaluate((p) => window.__mageDev.store.setState(p), previo);
         await page.waitForTimeout(CONFIG.settleMs);
       }
@@ -3892,9 +4550,7 @@ const CHECKS = [
         medido.permitida &&
         medido.fila?.startsWith(ui('settings.agyCommands.mcp.allTools', { server: SEEDED_AGY_SERVER })) &&
         medido.denegada &&
-        medido.quitada &&
-        (medido.textoAviso ?? '').includes(ui('chat.agyDenied.allowTool')) &&
-        medido.desdeElAviso;
+        medido.quitada;
       return { ok: ok === true, detail: JSON.stringify(medido) };
     },
   },
@@ -4315,7 +4971,7 @@ const CHECKS = [
     // segundo plano es MAIN (`closeSession`), y eso lo mide de punta a punta «F2.4: segundo plano en main» con
     // una sesion real del runtime propio. Aqui queda la parte del renderer: con la sesion apuntada en segundo
     // plano (como la deja `closeTab` cuando main dice `background`), la pestaña se ha ido y la fila del
-    // historial pinta la pastilla REVISAR al terminar. La sesion es FALSA (un id inventado, nunca se spawnea
+    // historial pinta la pastilla «Tu turno» al terminar. La sesion es FALSA (un id inventado, nunca se spawnea
     // el CLI) y el estado previo se restaura.
     name: 'Segundo plano: la conversacion cerrada con trabajo en vuelo queda en su fila, pendiente de revisar',
     async run(page) {
@@ -4834,6 +5490,14 @@ const CHECKS = [
     },
   },
   {
+    // Una subsesión (pestaña fijada a su cuenta, `accountPinned`) ofrece el mismo diálogo de migrar al elegir otra cuenta
+    // en el selector; antes solo cambiaba la cuenta activa. Se cancela con Escape: nada se mueve ni cambia de cuenta.
+    name: 'Cuentas: una subsesión fijada ofrece migrar a otra cuenta',
+    async run(page) {
+      return verifyPinnedMigrationOffer(page);
+    },
+  },
+  {
     // P-028, punto 2: cada pestaña lleva el MONOGRAMA de su cuenta y, si no es de Claude, una marca
     // corta del proveedor; la barra de estado dice el proveedor de la pestaña ENFOCADA. Se simula una
     // pestaña de agy cambiando solo su `provider` en el store (no se lanza nada) y se restaura.
@@ -5010,35 +5674,80 @@ const CHECKS = [
     },
   },
   {
-    // P-028, punto 30: el menu contextual del avatar ofrece «Eliminar cuenta…» en las cuentas que no
-    // son la principal, y NUNCA en la principal. Se abre la confirmacion y se CANCELA: pulsar
-    // «Eliminar la cuenta» borraria de verdad un dir del HOME real (el harness no aisla el HOME).
-    name: '30: el menú del avatar ofrece eliminar cuenta (salvo la principal) y la confirmación se cancela',
+    // Ajustes › Cuentas: eliminar una cuenta pide confirmación en la propia línea (dice qué se borra y que no se puede
+    // deshacer), la principal no ofrece el botón y «No» no borra nada. La confirmación NO se acepta: «Eliminar la
+    // cuenta» borraría de verdad una carpeta del HOME (el harness aísla `userData`, no siempre el HOME).
+    name: 'Ajustes › Cuentas: eliminar pide confirmación en la línea, la principal no lo ofrece y Cancelar no borra',
+    state: { settingsSection: ui('settings.sections.accounts.nav') },
     async run(page) {
-      const avatares = page.locator(`[role="group"][aria-label="${cssAttr(ui('accounts.switcher.groupAria'))}"] button[aria-pressed]`);
-      const cuentas = await page.evaluate(() => window.__mageDev.store.getState().accounts.map((a) => ({ id: a.id, isMain: a.isMain })));
-      const menuTiene = async (index) => {
-        await avatares.nth(index).click({ button: 'right' });
-        const menu = page.locator('[data-account-menu="true"]');
-        await menu.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-        return (await menu.getByRole('menuitem', { name: ui('accounts.menu.delete') }).count()) > 0;
+      const lista = page.locator('[data-record-list="accounts"]');
+      const cuentas = await page.evaluate(() => window.__mageDev.store.getState().accounts.map((a) => ({ id: a.id, alias: a.alias, isMain: a.isMain })));
+      const abrir = async (cuenta) => {
+        await lista.locator(`[data-settings-account="${cssAttr(cuenta.id)}"] button[aria-expanded]`).click();
+        await lista.locator('header h3').filter({ hasText: cuenta.alias }).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
       };
-      const principal = cuentas.findIndex((c) => c.isMain);
-      const principalOfrece = principal >= 0 ? await menuTiene(principal) : false;
-      await page.keyboard.press('Escape');
-      const otra = cuentas.findIndex((c) => !c.isMain);
-      if (otra < 0) return { ok: !principalOfrece, detail: `solo la principal: ofrece borrar=${principalOfrece}` };
-      const otraOfrece = await menuTiene(otra);
-      await page.locator('[data-account-menu="true"]').getByRole('menuitem', { name: ui('accounts.menu.delete') }).click();
-      const dialogo = page.locator('[data-delete-account-dialog="true"]');
-      await dialogo.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-      const texto = (await dialogo.textContent()) ?? '';
-      await dialogo.getByRole('button', { name: ui('accounts.add.cancel') }).click();
-      await dialogo.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+      const eliminar = lista.getByRole('button', { name: ui('accounts.menu.delete'), exact: true });
+      const principal = cuentas.find((c) => c.isMain);
+      if (principal !== undefined) await abrir(principal);
+      const principalOfrece = principal !== undefined && (await eliminar.count()) > 0;
+      const otra = cuentas.find((c) => !c.isMain);
+      if (otra === undefined) return { ok: !principalOfrece, detail: `solo la principal: ofrece eliminar=${principalOfrece}` };
+      await abrir(otra);
+      await eliminar.click();
+      const dice = ui('settings.accounts.deleteConfirm', { folder: otra.id });
+      const linea = lista.getByRole('alert').filter({ hasText: dice });
+      await linea.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+      const texto = (await linea.textContent()) ?? '';
+      const botonesConfirmar = await linea.getByRole('button', { name: ui('accounts.delete.confirm'), exact: true }).count();
+      await linea.getByRole('button', { name: ui('settings.records.no'), exact: true }).click();
+      await linea.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
       const siguen = await page.evaluate(() => window.__mageDev.store.getState().accounts.length);
+      const ajustesAbiertos = await page.locator(`${MODAL}[aria-labelledby="settings-title"]`).count();
+      const ok = !principalOfrece && texto.includes(dice) && botonesConfirmar === 1 && siguen === cuentas.length && ajustesAbiertos === 1;
+      return { ok, detail: JSON.stringify({ principalOfrece, dice: texto.includes(dice), botonesConfirmar, siguen, esperadas: cuentas.length, ajustesAbiertos }) };
+    },
+  },
+  {
+    // Ajustes › Cuentas: la lista sale agrupada por fabricante; el detalle se edita con Guardar/Cancelar (Cancelar no
+    // cambia nada; Guardar cambia el nombre en el store y en `app-settings.json`); y «Gestionar cuentas» del menú del
+    // avatar abre Ajustes en esa cuenta, sin las opciones de color ni de eliminar que tenía el menú. Renombra una cuenta
+    // y la devuelve a su nombre. No crea ni elimina nada. Llega con Ajustes abierto y lo deja abierto.
+    name: 'Ajustes › Cuentas: lista por fabricante, detalle con Guardar/Cancelar y «Gestionar cuentas» desde el avatar',
+    state: { settingsSection: ui('settings.sections.accounts.nav') },
+    async run(page, { userDataDir }) {
+      const lista = page.locator('[data-record-list="accounts"]');
+      const cuentas = await page.evaluate(() => window.__mageDev.store.getState().accounts.map((a) => ({ id: a.id, alias: a.alias, provider: a.providerId })));
+      if (cuentas.length === 0) return { ok: false, detail: 'el perfil de prueba no tiene cuentas: falló la siembra' };
+      const fabricante = { claude: 'Claude', codex: 'Codex', agy: 'Antigravity' };
+      const esperados = ['Claude', 'Codex', 'Antigravity'].map((nombre) => ({ nombre, filas: cuentas.filter((c) => fabricante[c.provider] === nombre).length })).filter((g) => g.filas > 0);
+      const grupos = await page.evaluate(() => [...document.querySelectorAll('[data-record-list="accounts"] [data-record-group]')].map((g) => ({ nombre: g.getAttribute('data-record-group'), filas: g.querySelectorAll('[data-settings-account]').length })));
+      const cuenta = cuentas[0];
+      const previo = await page.evaluate((id) => window.__mageDev.store.getState().settings.aliasByAccount[id] ?? null, cuenta.id);
+      const aliasActual = () => page.evaluate((id) => window.__mageDev.store.getState().accounts.find((a) => a.id === id)?.alias ?? null, cuenta.id);
+      const nuevo = `${cuenta.alias}-vg`;
+      const campo = lista.getByRole('textbox', { name: ui('settings.accounts.field.nameAria'), exact: true });
+      const medido = {};
+      try {
+        await lista.locator(`[data-settings-account="${cssAttr(cuenta.id)}"] button[aria-expanded]`).click();
+        await campo.fill(nuevo);
+        await lista.getByRole('button', { name: ui('settings.records.cancel'), exact: true }).click();
+        medido.trasCancelar = { alias: await aliasActual(), campo: await campo.inputValue() };
+        await campo.fill(nuevo);
+        await lista.getByRole('button', { name: ui('settings.records.save'), exact: true }).click();
+        await page.waitForFunction(({ id, valor }) => window.__mageDev.store.getState().accounts.find((a) => a.id === id)?.alias === valor, { id: cuenta.id, valor: nuevo }, { timeout: CONFIG.actionTimeoutMs });
+        const enDisco = await waitForFile(path.join(userDataDir, 'app-settings.json'), (texto) => JSON.parse(texto).aliasByAccount?.[cuenta.id] === nuevo);
+        medido.enDisco = enDisco !== null && JSON.parse(enDisco).aliasByAccount?.[cuenta.id] === nuevo;
+        medido.fila = (await lista.locator(`[data-settings-account="${cssAttr(cuenta.id)}"]`).innerText()).includes(nuevo);
+      } finally {
+        await page.evaluate(({ id, valor }) => window.__mageDev.store.getState().renameAccount(id, valor), { id: cuenta.id, valor: previo });
+      }
+      Object.assign(medido, await manageFromAvatar(page, lista));
       const ok =
-        !principalOfrece && otraOfrece && texto.includes(ui('accounts.delete.loginAndSettings')) && texto.includes(ui('accounts.delete.sharedUntouched')) && siguen === cuentas.length;
-      return { ok, detail: JSON.stringify({ principalOfrece, otraOfrece, dice: texto.includes(ui('accounts.delete.loginAndSettings')), siguen }) };
+        JSON.stringify(grupos) === JSON.stringify(esperados.map((g) => ({ nombre: g.nombre, filas: g.filas }))) &&
+        medido.trasCancelar.alias === cuenta.alias && medido.trasCancelar.campo === cuenta.alias &&
+        medido.enDisco && medido.fila &&
+        medido.opcionesMenu === 1 && medido.gruposDeColor === 0 && medido.seccionAbierta && medido.cuentaElegida === 1;
+      return { ok, detail: JSON.stringify({ grupos, esperados, ...medido }) };
     },
   },
   {
@@ -5219,8 +5928,9 @@ const CHECKS = [
   },
   {
     // P-038: el «+» de abajo a la izquierda de la caja agrupa «Adjuntar imagen» (antes un clip suelto) y las acciones
-    // del antiguo «⋯». «Abrir carpeta» sigue fuera: la carpeta se abre desde su insignia. Se abre y se cierra con Escape.
-    name: 'Menú «+» del prompt: con «Adjuntar archivo» y «Abrir terminal», sin «Abrir carpeta»',
+    // del antiguo «⋯». Solo quedan adjuntar, Compactar, «Continuar al restablecerse» y «Pedir commit»: ni «Abrir carpeta»,
+    // ni terminal, editor, mejora o handoff. Se abre y se cierra con Escape.
+    name: 'Menú «+» del prompt: solo adjuntar, compactar, continuar al restablecerse y pedir commit',
     async run(page) {
       const previo = await page.evaluate(() => {
         const s = window.__mageDev.store.getState();
@@ -5235,7 +5945,8 @@ const CHECKS = [
       await page.locator('[role="menu"]').first().waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
       await page.evaluate((estado) => window.__mageDev.store.setState(estado), previo);
       await page.waitForTimeout(CONFIG.settleMs);
-      const ok = items.length >= 2 && !items.some((t) => removedPromptMenuItems().test(t)) && items[0] === ui('i2.prompt.attachImage') && items.some((t) => t.includes(ui('prompt.actions.openTerminal')));
+      const permitidos = [ui('i2.prompt.attachImage'), ui('prompt.actions.compact'), ui('prompt.actions.resumeOnReset'), ui('chat.git.askCommit')];
+      const ok = items.length >= 2 && !items.some((t) => removedPromptMenuItems().test(t)) && items[0] === ui('i2.prompt.attachImage') && items.every((t) => permitidos.includes(t));
       return { ok, detail: `items=${JSON.stringify(items)}` };
     },
   },
@@ -5595,7 +6306,8 @@ const CHECKS = [
         fallidas: document.querySelectorAll('[data-block="tool-failed"]').length,
         estado: document.querySelector('[data-turn-status]')?.textContent?.trim() ?? null,
       }));
-      await page.locator('[data-turn-status]').first().click();
+      // La línea de «trabajando» ya no abre Actividad (despliega el pensamiento): para eso está su botón de icono.
+      await page.locator('[data-turn-activity]').first().click();
       await page.locator('[data-panel="activity"]').first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
       const panel = await page.evaluate(() => ({
         filas: document.querySelectorAll('[data-panel="activity"] [data-activity-row]').length,
@@ -5627,6 +6339,60 @@ const CHECKS = [
         panel.filasVivas[0].includes('Read') &&
         detalle.includes('salida de v34-t1');
       return { ok, detail: `chat=${JSON.stringify(chat)} panel=${JSON.stringify(panel)} detalle=${JSON.stringify(detalle.slice(0, 80))}` };
+    },
+  },
+  {
+    // El pensamiento en el hilo: la línea de «trabajando» lo despliega mientras el turno vive (y Actividad pasa a su botón de icono);
+    // al acabar el turno se pliega en «Pensó N s», donde estaba, y un clic lo despliega. Todo SEMBRADO en una pestaña propia: sin Enter ni turno.
+    name: 'Chat: el pensamiento se despliega desde la línea de trabajando y queda plegado al acabar el turno',
+    async run(page) {
+      const previo = await captureTurnState(page);
+      const actividadAbierta = await page.evaluate(() => window.__mageDev.panelStore.getState().isPanelOpen('activity'));
+      try {
+        await openTemporaryConversation(page);
+        const tabId = await seedThinkingTurn(page, true);
+        const estado = page.locator('[data-turn-status]');
+        await estado.first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const plegadoVivo = { expandido: await estado.first().getAttribute('aria-expanded'), cuerpos: await page.locator('[data-thinking-body]').count() };
+        await estado.first().click();
+        const vivo = await measureThinkingBody(page, '[data-thinking-body="live"]');
+        await page.screenshot({ path: path.join(CONFIG.outDir, 'pensamiento-desplegado.png') });
+        const vivoExpandido = await estado.first().getAttribute('aria-expanded');
+        const botonActividad = page.getByRole('button', { name: ui('chat.thinking.openActivity'), exact: true });
+        if ((await botonActividad.count()) !== 1) throw new Error('Se esperaba exactamente un botón «Abrir Actividad» junto a la línea de trabajando');
+        await botonActividad.click();
+        await page.locator('[data-panel="activity"]').first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const filasActividad = await page.locator('[data-panel="activity"] [data-activity-row]').count();
+        await finishThinkingTurn(page, tabId);
+        await page.locator('[data-thinking-body="live"]').waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+        await page.locator('[data-turn-status]').waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+        const linea = page.locator('[data-thought-line] [data-thought-toggle]');
+        await linea.first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const plegada = await page.evaluate(() => {
+          const toggle = document.querySelector('[data-thought-line] [data-thought-toggle]');
+          const respuesta = document.querySelector('[data-block="agent"]');
+          return {
+            texto: toggle?.textContent?.trim() ?? null,
+            expandido: toggle?.getAttribute('aria-expanded') ?? null,
+            cuerpos: document.querySelectorAll('[data-thinking-body]').length,
+            antesDeLaRespuesta: toggle !== null && respuesta !== null && Boolean(toggle.compareDocumentPosition(respuesta) & Node.DOCUMENT_POSITION_FOLLOWING),
+          };
+        });
+        await page.screenshot({ path: path.join(CONFIG.outDir, 'pensamiento-plegado-al-acabar.png') });
+        await linea.first().click();
+        const abierta = await measureThinkingBody(page, '[data-thought-line] [data-thinking-body]');
+        const abiertaExpandido = await linea.first().getAttribute('aria-expanded');
+        const ok =
+          plegadoVivo.expandido === 'false' && plegadoVivo.cuerpos === 0 &&
+          vivoExpandido === 'true' && vivo.bloques.length === 2 && vivo.cursiva && vivo.alturaFinal &&
+          filasActividad >= 2 &&
+          plegada.texto === ui('chat.thinking.thought', { elapsed: '5 s' }) && plegada.expandido === 'false' && plegada.cuerpos === 0 && plegada.antesDeLaRespuesta &&
+          abiertaExpandido === 'true' && abierta.bloques.length === 2 && abierta.alturaFinal;
+        return { ok, detail: `vivo=${JSON.stringify({ plegadoVivo, vivoExpandido, ...vivo })} actividad=${filasActividad} plegada=${JSON.stringify(plegada)} abierta=${JSON.stringify({ abiertaExpandido, ...abierta })}` };
+      } finally {
+        if (!actividadAbierta) await page.evaluate(() => window.__mageDev.panelStore.getState().hidePanel('activity'));
+        await restoreTurnState(page, previo);
+      }
     },
   },
   {
@@ -5678,7 +6444,7 @@ const CHECKS = [
           { kind: 'tool_use', tool: { toolUseId: 'v14-t1', toolName: 'Bash', input: { command: 'ls' } } },
           { kind: 'tool_result', result: { toolUseId: 'v14-t1', isError: false, output: 'salida v14', durationMs: 3 } },
         ]);
-        await page.locator('[data-turn-status]').first().click();
+        await page.locator('[data-turn-activity]').first().click();
         await page.locator('[data-panel="activity"]').first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
         await page.evaluate(() => {
           const st = window.__mageDev.store.getState();
@@ -5701,6 +6467,60 @@ const CHECKS = [
         return { ok, detail: JSON.stringify(medido) };
       } finally {
         await page.evaluate(() => window.__mageDev.store.setState({ discardedBranchByChat: {} }));
+        await restoreTurnState(page, previo);
+      }
+    },
+  },
+  {
+    // Actividad al abrir: pegada al fondo, con los pasos numerados dentro de su turno y SOLO el turno en curso desplegado; subir
+    // saca el botón de «ir al último» y pulsarlo vuelve al fondo. Todo SEMBRADO en una pestaña propia: sin Enter ni turno.
+    name: 'Actividad: abre abajo, numera los pasos y solo el turno activo está desplegado',
+    async run(page) {
+      const previo = await captureTurnState(page);
+      const actividadAbierta = await page.evaluate(() => window.__mageDev.panelStore.getState().isPanelOpen('activity'));
+      try {
+        await openTemporaryConversation(page);
+        const tabId = await seedActivityTurns(page);
+        // Con el panel ya abierto no se mediría el montaje: se cierra y se vuelve a abrir.
+        if (actividadAbierta) {
+          await page.evaluate(() => window.__mageDev.panelStore.getState().hidePanel('activity'));
+          await page.locator('[data-panel="activity"]').first().waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+        }
+        await page.evaluate(() => window.__mageDev.panelStore.getState().revealPanelById('activity'));
+        await page.locator('[data-panel="activity"] [data-activity-scroller]').first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        // El estado terminal de la animación de entrada (Motion por JS: no aparece en getAnimations), no un tiempo fijo.
+        await page.waitForFunction(() => {
+          const wrapper = document.querySelector('[data-panel="activity"]')?.parentElement;
+          return wrapper !== null && wrapper !== undefined && getComputedStyle(wrapper).opacity === '1';
+        }, undefined, { timeout: CONFIG.actionTimeoutMs });
+        const abierto = await measureActivityPanel(page);
+        await page.screenshot({ path: path.join(CONFIG.outDir, 'actividad-abre-abajo.png') });
+        await page.locator('[data-panel="activity"] [data-activity-scroller]').first().evaluate((el) => { el.scrollTop = 0; });
+        await page.locator('[data-panel="activity"] [data-jump-to-end]').first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const arriba = await measureActivityPanel(page);
+        await page.locator('[data-panel="activity"] [data-jump-to-end]').first().click();
+        await page.locator('[data-panel="activity"] [data-jump-to-end]').first().waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+        const trasPulsar = await measureActivityPanel(page);
+        // Con el panel abierto, subir, irse a otra pestaña y volver: aterriza abajo (el «pegado» no se hereda de la vez anterior).
+        await page.locator('[data-panel="activity"] [data-activity-scroller]').first().evaluate((el) => { el.scrollTop = 0; });
+        await page.locator('[data-panel="activity"] [data-jump-to-end]').first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        await openTemporaryConversation(page);
+        await measureActivityPanel(page);
+        await page.evaluate((id) => window.__mageDev.store.setState({ activeTabId: id }), tabId);
+        const alVolver = await measureActivityPanel(page);
+        const ok =
+          abierto.conScroll && abierto.distancia <= 2 && abierto.botones === 0 &&
+          abierto.turnos === 4 && abierto.expandidos === 1 && abierto.primerNumero === '1' &&
+          arriba.botones === 1 && arriba.distancia > 2 &&
+          trasPulsar.distancia <= 2 && trasPulsar.botones === 0 &&
+          alVolver.distancia <= 2;
+        return { ok, detail: `abierto=${JSON.stringify(abierto)} arriba=${JSON.stringify(arriba)} trasPulsar=${JSON.stringify(trasPulsar)} alVolver=${JSON.stringify(alVolver)}` };
+      } finally {
+        await page.evaluate((abiertaAntes) => {
+          const store = window.__mageDev.panelStore.getState();
+          if (abiertaAntes) store.revealPanelById('activity');
+          else store.hidePanel('activity');
+        }, actividadAbierta);
         await restoreTurnState(page, previo);
       }
     },
@@ -6417,21 +7237,26 @@ const CHECKS = [
       await page.keyboard.press('Control+Comma');
       await page.locator(MODAL).first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
       await openSection(page, uiRegExp('settings.sections.hooksPermissions.nav'));
-      await page.getByRole('heading', { name: /^Hooks \(/ }).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-      const measured = await page.evaluate(({ reglas }) => {
+      // Las reglas fijas de Mage salen siempre: esperarlas es esperar a que la lista esté montada.
+      await page.locator('[data-rule-source="mageFixed"]').first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+      const measured = await page.evaluate(() => {
         const dialog = document.querySelector('[role="dialog"][aria-modal="true"]');
-        const text = dialog?.textContent ?? '';
         return {
           errores: dialog?.querySelectorAll('[role="alert"]').length ?? 0,
-          conHooks: text.includes('Hooks ('),
-          conReglas: text.includes(reglas),
-          // El estado vacio es un MENSAJE, no una lista de cero filas sin explicar.
-          conMensaje: text.includes(window.__mageDev.t('settings.hooks.noHooks')) || text.includes(window.__mageDev.t('settings.hooks.noRules')) || text.includes(window.__mageDev.t('settings.hooks.intro.union')),
+          pestañas: [...(dialog?.querySelectorAll('[data-permissions-tab]') ?? [])].map((node) => node.getAttribute('data-permissions-tab')),
+          conversaciones: dialog?.querySelectorAll('[data-permissions-conversation] option').length ?? 0,
+          listaReglas: dialog?.querySelectorAll('[data-record-list="permission-rules"]').length ?? 0,
         };
-      }, { reglas: uiPrefix('settings.hooks.rulesHeading') });
-      // D3 (13-11): «Contestar permisos desde la terminal» sale APAGADA y cambia el ajuste.
+      });
+      // Hooks: o hay filas o hay un estado vacío con su frase, nunca una lista de cero filas sin explicar.
+      await page.locator('[data-permissions-tab="hooks"]').click();
+      await page.locator('[data-record-list="permission-hooks"]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+      await page.locator('[data-hook-row], [data-record-empty]').first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+      measured.hooksFilasOVacio = await page.locator('[data-hook-row], [data-record-empty]').count();
+      // D3 (13-11): «Contestar permisos desde la terminal» sale APAGADO y cambia el ajuste.
+      await page.locator('[data-permissions-tab="clients"]').click();
       const casilla = page.locator('[data-host-permission-answers="true"]');
-      await casilla.scrollIntoViewIfNeeded();
+      await casilla.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
       measured.casillas = await casilla.count();
       measured.terminalAntes = await casilla.isChecked();
       await casilla.click();
@@ -6439,31 +7264,112 @@ const CHECKS = [
       await casilla.click();
       measured.ajusteAlFinal = await page.evaluate(() => window.__mageDev.store.getState().settings.hostPermissionAnswers);
       await closeDialog(page);
-      const ok = measured.errores === 0 && measured.conHooks && measured.conReglas && measured.conMensaje
+      const ok = measured.errores === 0 && measured.pestañas.join() === 'rules,hooks,clients' && measured.conversaciones >= 1 && measured.listaReglas === 1
+        && measured.hooksFilasOVacio >= 1
         && measured.casillas === 1 && measured.terminalAntes === false && measured.ajusteTrasPulsar === true && measured.ajusteAlFinal === false;
       return { ok, detail: `seccion=${JSON.stringify(measured)}` };
     },
   },
   {
-    // Bloque de solo lectura con las reglas `ask` que Mage pasa siempre a Claude. Abre y cierra su diálogo.
+    // Las reglas `ask` que Mage pasa siempre a Claude son filas del grupo «Preguntar siempre», con la fuente «Mage (fija)»
+    // y su candado en el detalle. Abre y cierra su diálogo.
     name: 'Permisos: Ajustes enseña las acciones que siempre preguntan',
     state: { tabs: 1 },
     async run(page) {
       await page.keyboard.press('Control+Comma');
       await page.locator(MODAL).first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
       await openSection(page, uiRegExp('settings.sections.hooksPermissions.nav'));
-      const block = page.locator('[data-external-action-ask="true"]');
-      await block.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-      await block.scrollIntoViewIfNeeded();
-      const measured = await block.evaluate((node, heading) => ({
-        filas: [...node.querySelectorAll('li')].map((li) => li.textContent),
-        cabecera: node.querySelector('h3')?.textContent === heading,
-      }), ui('settings.hooks.externalAsk.heading'));
-      measured.bloques = await block.count();
+      const grupo = page.locator(`[data-record-list="permission-rules"] [data-record-group="${cssAttr(ui('settings.permissions.effect.ask'))}"]`);
+      await grupo.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+      const fijas = grupo.locator('[data-rule-source="mageFixed"]');
+      const measured = {
+        filas: await fijas.evaluateAll((nodes) => nodes.map((node) => ({ patron: node.getAttribute('data-rule-pattern'), texto: node.textContent ?? '' }))),
+        grupos: await grupo.count(),
+      };
+      // El detalle de una fija trae el candado y no ofrece Guardar ni Quitar.
+      await fijas.first().getByRole('button').first().click();
+      const detalle = page.locator('[data-record-list="permission-rules"] form');
+      measured.candado = (await detalle.textContent())?.includes(ui('settings.permissions.lock.fixed')) === true;
+      measured.sinEdicion = (await detalle.getByRole('button', { name: ui('settings.records.save'), exact: true }).count()) === 0
+        && (await detalle.getByRole('button', { name: ui('settings.permissions.rules.remove'), exact: true }).count()) === 0;
       await closeDialog(page);
-      const ok = measured.bloques === 1 && measured.cabecera
-        && measured.filas.includes('Bash(git push:*)') && measured.filas.includes('Artifact');
-      return { ok, detail: `bloque=${JSON.stringify(measured)}` };
+      const fuente = ui('settings.permissions.source.mageFixed');
+      const ok = measured.grupos === 1 && measured.filas.length >= 4 && measured.filas.every((fila) => fila.texto.includes(fuente))
+        && measured.filas.some((fila) => fila.patron === 'Bash(git push:*)') && measured.filas.some((fila) => fila.patron === 'Artifact')
+        && measured.candado && measured.sinEdicion;
+      return { ok, detail: `fijas=${JSON.stringify(measured)}` };
+    },
+  },
+  {
+    // Una regla común se añade con Guardar, Cancelar no escribe y se quita tras confirmar; las casi iguales se pliegan en
+    // una familia «×N» y «Agrupar parecidas» las suelta. Trabaja sobre el settings-common.json del perfil de prueba: lo
+    // siembra con tres hermanas y lo deja como lo encontró.
+    name: 'Ajustes › Permisos: una regla común se añade con Guardar, Cancelar no escribe y se quita tras confirmar',
+    state: { settingsSection: ui('settings.sections.hooksPermissions.nav') },
+    async run(page, { userDataDir, runDir }) {
+      const fichero = path.join(userDataDir, 'shared-config', 'settings-common.json');
+      return withSeededSettingsCommon(fichero, SEEDED_COMMON_RULES, async () => {
+        // La sección lee el fichero al montarse: se sale y se vuelve para que lea el sembrado.
+        await openSection(page, uiRegExp('settings.sections.conversations.nav'));
+        await openSection(page, uiRegExp('settings.sections.hooksPermissions.nav'));
+        const lista = page.locator('[data-record-list="permission-rules"]');
+        // Las `ask` fijas de Mage también forman una familia («gh pr ×4»): se mide solo la del fichero común.
+        const familia = lista.locator('[data-rule-row="family"][data-rule-source="mageCommon"]');
+        await familia.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const medido = { familias: await familia.count(), miembros: await openFamilyMembers(lista, familia) };
+        await page.screenshot({ path: path.join(runDir, 'permisos-reglas.png') });
+        await page.locator('[data-permissions-group="true"]').click();
+        medido.sueltas = await lista.locator('[data-rule-row="rule"][data-rule-source="mageCommon"]').count();
+        await page.locator('[data-permissions-group="true"]').click();
+        Object.assign(medido, await addRuleCancelThenSave(page, lista, fichero));
+        Object.assign(medido, await removeRuleWithConfirm(page, lista, fichero));
+        const ok = medido.familias === 1 && medido.miembros === 3 && medido.sueltas === 3
+          && medido.canceladaSinEscribir && medido.guardadaEnDisco && medido.aparece && medido.quitadaTrasConfirmar && medido.hermanasIntactas;
+        return { ok, detail: `permisos=${JSON.stringify(medido)}` };
+      });
+    },
+  },
+  {
+    // Una carpeta temporal de Mage autorizada no sale en la lista (no la elige el usuario) y sigue siendo de confianza: main
+    // la admite por su raíz, así que no vuelve a preguntar. Siembra en el store (no en el fichero) una ruta bajo una raíz
+    // temporal y otra normal, y además la carpeta de usuario entera (el HOME de prueba): su fila sale marcada como riesgo.
+    // No lanza ningún agente: `isFolderTrusted` solo contesta sí o no.
+    name: 'Ajustes › Carpetas de confianza: una carpeta scratch autorizada no sale en la lista y sigue sin preguntar',
+    state: { settingsSection: ui('settings.sections.trustedFolders.nav') },
+    async run(page, { runDir }) {
+      const raices = await page.evaluate(() => window.mage.getScratchRoots());
+      if (raices.length === 0) return { ok: false, detail: 'main no devolvió ninguna raíz temporal' };
+      const temporal = path.join(raices[0], 'vg-confianza-temporal');
+      const normal = path.join(HARNESS_HOME, 'vg-confianza-proyecto');
+      // La raíz de la unidad (`C:\` o `/`) también autoriza todo lo que cuelga: sale marcada igual.
+      const raiz = path.parse(HARNESS_HOME).root;
+      const previo = await page.evaluate(() => window.__mageDev.store.getState().settings.trustedFolders);
+      try {
+        await page.evaluate((folders) => window.__mageDev.store.setState((s) => ({ settings: { ...s.settings, trustedFolders: folders } })), [temporal, normal, HARNESS_HOME, raiz]);
+        const lista = page.locator('[data-record-list="trusted-folders"]');
+        const filaNormal = lista.locator(`[data-trusted-folder="${cssAttr(normal)}"]`);
+        await filaNormal.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        await page.screenshot({ path: path.join(runDir, 'confianza-lista.png') });
+        const medido = await page.evaluate(async ({ temporalDir, normalDir }) => ({
+          guardadas: window.__mageDev.store.getState().settings.trustedFolders,
+          temporalConfia: await window.mage.isFolderTrusted({ cwd: temporalDir, accountDir: '' }),
+          normalConfia: await window.mage.isFolderTrusted({ cwd: normalDir, accountDir: '' }),
+        }), { temporalDir: temporal, normalDir: normal });
+        medido.filas = await lista.locator('[data-trusted-folder]').evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-trusted-folder')));
+        medido.textoFila = await filaNormal.innerText();
+        // La carpeta de usuario la da main (`homeDir`); llega tras montar la lista.
+        const filaUsuario = lista.locator(`[data-trusted-folder="${cssAttr(HARNESS_HOME)}"]`);
+        await filaUsuario.filter({ hasText: ui('settings.trustedFolders.homeTitle') }).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        medido.textoRiesgo = await filaUsuario.innerText();
+        medido.textoRaiz = await lista.locator(`[data-trusted-folder="${cssAttr(raiz)}"]`).innerText();
+        const ok = medido.filas.length === 3 && medido.filas.includes(normal) && medido.filas.includes(HARNESS_HOME) && medido.filas.includes(raiz) && medido.guardadas.includes(temporal)
+          && medido.temporalConfia === true && medido.normalConfia === false && medido.textoFila.includes('vg-confianza-proyecto')
+          && medido.textoRiesgo.includes(ui('settings.trustedFolders.homeTitle')) && medido.textoRiesgo.includes(ui('settings.trustedFolders.homeRisk'))
+          && medido.textoRaiz.includes(raiz) && medido.textoRaiz.includes(ui('settings.trustedFolders.homeRisk'));
+        return { ok, detail: `confianza=${JSON.stringify(medido)}` };
+      } finally {
+        await page.evaluate((trustedFolders) => window.__mageDev.store.setState((s) => ({ settings: { ...s.settings, trustedFolders } })), previo);
+      }
     },
   },
   // --- Fase E (2.7 y 2.12.1). NINGUNA pulsa `Enter`, y hay una que deliberadamente NO existe: medir
@@ -6680,9 +7586,10 @@ const CHECKS = [
     },
   },
   {
-    // 2.12.1: adjuntar. El camino FELIZ (un PNG real) deja 1 miniatura con `naturalWidth > 0`, y el
-    // invalido (un .svg) da un error EXPLICITO con el tipo recibido y no adjunta nada. No se envia.
-    name: '2.12.1: adjuntar una imagen valida deja miniatura y una invalida da error explicito',
+    // 2.12.1: adjuntar. El camino FELIZ (un PNG real) deja 1 miniatura con `naturalWidth > 0`, y
+    // lo que no es imagen y no tiene ruta en disco (un .svg y un .pdf pegados) da el error de fichero sin ruta con su
+    // nombre y no adjunta nada. No se envia.
+    name: '2.12.1: pegar una imagen válida deja miniatura; pegar algo que no es imagen y no tiene ruta da error con su nombre, nunca «tipo de imagen no admitido»',
     async run(page, ctx) {
       // Con dos pestañas PROPIAS (P-026, 1.2): el error de adjuntar vivia en estado local de la barra,
       // que no se remonta, y se quedaba pintado en la pestaña siguiente para siempre.
@@ -6704,14 +7611,29 @@ const CHECKS = [
       const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>', 'utf-8').toString('base64');
       await pasteFiles(page, [{ name: 'adjunto-invalido.svg', type: 'image/svg+xml', base64: svg }]);
       await page.waitForTimeout(CONFIG.settleMs);
-      const invalido = await page.evaluate((unsupported) => {
-        const alerts = [...document.querySelectorAll('[role="alert"]')].map((n) => n.textContent ?? '');
-        return {
-          errores: alerts.filter((t) => t.includes(unsupported)).length,
-          conElTipo: alerts.some((t) => t.includes('image/svg+xml')),
-          miniaturas: document.querySelectorAll('img[data-attachment="thumb"]').length,
-        };
-      }, uiSegment('errors.attachments.unsupportedType', 0));
+      // El mensaje empieza por `{name}`: su tramo 0 es vacío y el 1 es «no tiene ruta en el disco».
+      const sinRuta = uiSegment('prompt.attach.noDiskPath', 1);
+      const tipoNoAdmitido = uiSegment('errors.attachments.unsupportedType', 0);
+      const medirAlertas = () =>
+        page.evaluate(
+          ({ noPath, unsupported, svgName, pdfName }) => {
+            const alerts = [...document.querySelectorAll('[role="alert"]')].map((n) => n.textContent ?? '');
+            return {
+              conNombreSvg: alerts.some((t) => t.includes(svgName) && t.includes(noPath)),
+              conNombrePdf: alerts.some((t) => t.includes(pdfName) && t.includes(noPath)),
+              tipoNoAdmitido: alerts.filter((t) => t.includes(unsupported)).length,
+              miniaturas: document.querySelectorAll('img[data-attachment="thumb"]').length,
+            };
+          },
+          { noPath: sinRuta, unsupported: tipoNoAdmitido, svgName: 'adjunto-invalido.svg', pdfName: 'documento.pdf' },
+        );
+      const trasSvg = await medirAlertas();
+
+      const pdf = Buffer.from('%PDF-1.4', 'utf-8').toString('base64');
+      await pasteFiles(page, [{ name: 'documento.pdf', type: 'application/pdf', base64: pdf }]);
+      await page.waitForTimeout(CONFIG.settleMs);
+      // `setError` guarda solo el último: el error del svg se reemplaza por el del pdf (`conNombreSvg` es informativo).
+      const invalido = { ...(await medirAlertas()), conNombreSvg: trasSvg.conNombreSvg };
 
       // El error NO viaja a otra pestaña, ni vuelve al regresar a la suya.
       const erroresDeAdjuntar = () =>
@@ -6734,9 +7656,9 @@ const CHECKS = [
       const ok =
         valido.miniaturas === 1 &&
         valido.naturalWidth > 0 &&
-        invalido.errores === 1 &&
-        invalido.conElTipo &&
-        invalido.miniaturas === 1 && // el invalido NO se adjunta: sigue habiendo solo el valido
+        invalido.conNombrePdf &&
+        invalido.tipoNoAdmitido === 0 &&
+        invalido.miniaturas === 1 && // lo que no es imagen NO se adjunta como miniatura: sigue habiendo solo el valido
         enOtraPestana === 0 &&
         alVolver === 0 &&
         limpio === 0;
@@ -8190,27 +9112,16 @@ const CHECKS = [
   {
     // Grupo D (PR como Claude Desktop): con MAGE_GH_FAKE=1 main contesta con un `gh` FALSO en proceso
     // (src/main/gh/ghFakeRunner.ts), nunca el real. El repo temporal tiene un remoto de github.com y esta
-    // en `main`, que en el falso no tiene PR: sale «Crear PR», que deja el prompt SIN enviar. Despues un
+    // en `main`, que en el falso no tiene PR: la barra no pinta nada (ya no hay «Crear PR»). Despues un
     // `gh pr create` falso con la URL en su resultado vincula el PR #7 a la pestaña, la ✕ lo quita, y en
     // una rama sin sesion de gh sale el aviso, que se descarta para siempre.
-    name: 'Grupo D: «Crear PR» no envía, la URL de gh pr create vincula el PR y el aviso de gh se descarta',
+    name: 'Grupo D: la URL de gh pr create vincula el PR y el aviso de gh se descarta',
     async run(page) {
       const repo = createTempGhRepo('main');
       if (repo === null) return { ok: true, detail: 'saltada: no hay git en esta maquina' };
       const previo = await capturePrState(page);
       try {
         await pointActiveTabAtTrustedRepo(page, repo);
-        await page.locator('[data-pr-create]').first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-        await page.locator('[data-pr-create]').first().click();
-        await page.waitForTimeout(CONFIG.settleMs);
-        const trasCrear = await page.evaluate(() => {
-          const s = window.__mageDev.store.getState();
-          return {
-            borrador: s.draftByChat[s.activeTabId]?.text ?? '',
-            estado: s.statusByChat[s.activeTabId] ?? 'idle',
-            mensajes: (s.blocksByChat[s.activeTabId] ?? []).filter((b) => b.kind === 'user').length,
-          };
-        });
         // El `gh pr create` del agente, por el reducer real: tool_use + tool_result con la URL.
         await page.evaluate(() => {
           const dev = window.__mageDev;
@@ -8246,16 +9157,13 @@ const CHECKS = [
         await page.locator('[data-gh-notice]').first().waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
         const descartado = await page.evaluate(() => window.__mageDev.store.getState().settings.ghNoticeDismissed);
         const ok =
-          trasCrear.borrador.includes('gh pr create') &&
-          trasCrear.estado === 'idle' &&
-          trasCrear.mensajes === 0 &&
           vinculado.prNumber === 7 &&
           vinculado.chip.includes('#7') &&
           quitado.prNumber === null &&
           quitado.prDismissed === 7 &&
           (aviso ?? '').includes(ui('chat.gh.noAuth')) &&
           descartado === true;
-        return { ok, detail: `crear=${JSON.stringify({ ...trasCrear, borrador: trasCrear.borrador.slice(0, 40) })} vinculado=${JSON.stringify(vinculado)} quitado=${JSON.stringify(quitado)} aviso=${JSON.stringify(aviso)} descartado=${descartado}` };
+        return { ok, detail: `vinculado=${JSON.stringify(vinculado)} quitado=${JSON.stringify(quitado)} aviso=${JSON.stringify(aviso)} descartado=${descartado}` };
       } finally {
         await restorePrState(page, previo, repo);
       }
@@ -8325,6 +9233,30 @@ const CHECKS = [
         const filtros = await page.locator('[data-pr-filter]').evaluateAll((nodes) => nodes.map((n) => n.getAttribute('data-pr-filter')));
         const ok = texto.includes('VG: PR falso de verify:gui') && filtros.join(',') === 'open,draft,closed,merged,all';
         return { ok, detail: `detalle=${JSON.stringify(texto.slice(0, 80))} filtros=${JSON.stringify(filtros)}` };
+      });
+    },
+  },
+  {
+    // El cuerpo de la PR pasa por el subconjunto seguro de HTML (el `gh` falso del repo de demo lleva un
+    // <details>, un <a>, un <script> y una <img>): el desplegable y el enlace se pintan, el <script> sale como
+    // texto y la imagen como enlace (nunca un elemento <script> ni <img>). No se pulsa ningun enlace.
+    name: 'PR: el cuerpo con HTML seguro se pinta (desplegable y enlace) y el resto sale como texto',
+    async run(page) {
+      return withQ08Panel(page, async () => {
+        await page.locator(`[data-pr-row="${Q08_DEMO}"]`).click();
+        const detalle = page.locator(`[data-pr-detail="${Q08_DEMO}"]`);
+        await detalle.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const resumen = detalle.locator('details > summary', { hasText: /^Notas$/ });
+        await resumen.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        await resumen.click();
+        const enlace = detalle.locator('details a', { hasText: /^enlace$/ });
+        await enlace.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const href = await enlace.getAttribute('href');
+        const captura = await detalle.locator('a', { hasText: /^captura$/ }).count();
+        const prohibidos = await detalle.locator('script, img').count();
+        const texto = (await detalle.textContent()) ?? '';
+        const ok = href === 'https://example.com/vg' && captura === 1 && prohibidos === 0 && texto.includes('<script>alert(1)</script>');
+        return { ok, detail: `href=${JSON.stringify(href)} captura=${captura} scriptOImg=${prohibidos} scriptComoTexto=${texto.includes('<script>alert(1)</script>')}` };
       });
     },
   },
@@ -8607,7 +9539,14 @@ const CHECKS = [
       }
 
       // 3) En el PANEL nuevo: las mismas, sin tener que scrollear el hilo.
-      await revealHiddenPanels(page, ['artifacts']);
+      // El panel de la conversación (las tarjetas de ESTE hilo) es el de fuera de la zona apilada: en la apilada, Artifacts
+      // enseña la lista compacta de las cuentas. Se mueve a la derecha y se deja cerrado, como un panel recién añadido.
+      await page.evaluate(() => {
+        const store = window.__mageDev.panelStore.getState();
+        store.movePanel('artifacts', 'right', 'a');
+        if (store.isPanelOpen('artifacts')) store.togglePanelById('artifacts');
+      });
+      await page.waitForTimeout(CONFIG.settleMs);
       const boton = page.getByRole('button', { name: 'Artifacts', exact: true }).first();
       const hayPanel = await boton.isVisible().catch(() => false);
       let enElPanel = null;
@@ -9118,7 +10057,7 @@ const CHECKS = [
     // las ventanas. En dev main contesta con su motivo (no hay updater); una version lista se abre en el
     // dialogo de siempre. Abre Configuración y la deja cerrada (la cierra «Ver y reiniciar»).
     name: 'F1.3 #15: Buscar actualizaciones responde con su estado y una versión lista abre su diálogo',
-    async run(page) {
+    async run(page, { runDir }) {
       await openSettingsDialog(page);
       await openSection(page, uiRegExp('settings.sections.releaseNotes.nav'));
       const check = page.locator('[data-update-check="true"]');
@@ -9129,6 +10068,8 @@ const CHECKS = [
       await page.evaluate(() => window.__mageDev.store.setState({ updateState: { kind: 'checking' } }));
       const deshabilitado = await check.getByRole('button', { name: ui('settings.update.check'), exact: true }).isDisabled();
       await page.evaluate(() => window.__mageDev.store.setState({ updateState: { kind: 'ready', version: '9.9.9', releaseNotes: null } }));
+      await check.getByRole('button', { name: ui('settings.update.viewAndRestart'), exact: true }).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+      await page.screenshot({ path: path.join(runDir, 'versiones-actualizacion-lista.png') });
       await check.getByRole('button', { name: ui('settings.update.viewAndRestart'), exact: true }).click();
       const dialogo = page.getByRole('dialog').filter({ hasText: '9.9.9' });
       await dialogo.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
@@ -9283,12 +10224,115 @@ const CHECKS = [
     },
   },
   {
-    // Un perfil nuevo enseña solo cinco paneles; abrir uno de los escondidos lo coloca en su sitio y lo abre.
-    // Sin Enter. Deja `usage` escondido como lo encontró.
-    name: 'Paneles: un perfil nuevo enseña solo cinco paneles y abrir uno escondido lo coloca',
+    // La zona inferior es una fila: con una sola zona abierta ocupa todo el ancho del borde, y con dos se
+    // reparten ese ancho con el divisor de por medio. Mueve Actividad y Contexto abajo y los devuelve.
+    name: 'Paneles: abajo, una zona sola ocupa el ancho y dos se reparten el ancho',
+    async run(page) {
+      const sitioDe = (id) => page.evaluate((panelId) => { const l = window.__mageDev.panelStore.getState().layout; for (const anchor of ['left', 'right', 'bottom']) for (const zone of ['a', 'b']) if (l.stripes[anchor][zone].panelIds.includes(panelId)) return { anchor, zone }; return null; }, id);
+      const sitios = { activity: await sitioDe('activity'), context: await sitioDe('context') };
+      const abajo = async (id, zone) => {
+        await page.evaluate(({ panelId, z }) => { window.__mageDev.panelStore.getState().movePanel(panelId, 'bottom', z); window.__mageDev.panelStore.getState().revealPanelById(panelId); }, { panelId: id, z: zone });
+        // `attached` y no `visible`: una zona de ancho 0 es justo el fallo que se mide, y no debe salir como un timeout.
+        await page.locator(`[data-zone-pane="bottom-${zone}"]`).waitFor({ state: 'attached', timeout: CONFIG.actionTimeoutMs });
+        await page.waitForTimeout(CONFIG.settleMs);
+      };
+      const ancho = (selector) => page.evaluate((s) => document.querySelector(s)?.getBoundingClientRect().width ?? 0, selector);
+      const divisorDe = () => page.evaluate(() => {
+        const a = document.querySelector('[data-zone-pane="bottom-a"]');
+        const b = document.querySelector('[data-zone-pane="bottom-b"]');
+        const dock = document.querySelector('[data-bottom-dock]');
+        if (a === null || b === null || dock === null) return 0;
+        const sep = [...dock.querySelectorAll('[role="separator"]')].find((el) => el.getBoundingClientRect().left >= a.getBoundingClientRect().right - 1 && el.getBoundingClientRect().right <= b.getBoundingClientRect().left + 1);
+        return sep === undefined ? 0 : sep.getBoundingClientRect().width;
+      });
+      try {
+        await abajo('activity', 'a');
+        const anchoA = await ancho('[data-zone-pane="bottom-a"]');
+        const anchoDock = await ancho('[data-bottom-dock]');
+        await abajo('context', 'b');
+        const anchoA2 = await ancho('[data-zone-pane="bottom-a"]');
+        const anchoB2 = await ancho('[data-zone-pane="bottom-b"]');
+        const divisor = await divisorDe();
+        const util = anchoDock - 6;
+        const ok = Math.abs(anchoA - util) <= 2 && Math.abs(anchoA2 + anchoB2 + divisor - util) <= 4;
+        return { ok, detail: JSON.stringify({ anchoA, anchoDock, anchoA2, anchoB2, divisor }) };
+      } finally {
+        for (const [id, sitio] of Object.entries(sitios)) if (sitio !== null) await page.evaluate(({ panelId, s }) => window.__mageDev.panelStore.getState().movePanel(panelId, s.anchor, s.zone), { panelId: id, s: sitio });
+      }
+    },
+  },
+  {
+    // Plegar y desplegar un turno de Actividad anima el alto de sus filas; con movimiento reducido, no. Dos turnos
+    // (solo el último llega desplegado) en una conversación temporal; el primero se alterna con un clic y se
+    // muestrea su alto en fotogramas seguidos. `useReducedMotion` lee el ajuste al MONTAR: tras emularlo se
+    // remonta el panel (cambia de ancla). El panel y la conversación vuelven a su sitio.
+    name: 'Actividad: plegar un turno se anima, y sin animación con movimiento reducido',
+    async run(page) {
+      const sitio = await page.evaluate(() => { const l = window.__mageDev.panelStore.getState().layout; for (const anchor of ['left', 'right', 'bottom']) for (const zone of ['a', 'b']) if (l.stripes[anchor][zone].panelIds.includes('activity')) return { anchor, zone }; return null; });
+      const previo = await captureTurnState(page);
+      const enAncla = async (anchor) => {
+        await page.evaluate((a) => { window.__mageDev.panelStore.getState().movePanel('activity', a, 'a'); window.__mageDev.panelStore.getState().revealPanelById('activity'); }, anchor);
+        await page.locator('[data-panel="activity"] [data-activity-section]').first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        await page.waitForTimeout(CONFIG.settleMs);
+      };
+      const alternar = async () => {
+        await page.evaluate(() => document.querySelector('[data-panel="activity"] [data-activity-section] [data-activity-turn]').click());
+        await page.waitForTimeout(CONFIG.settleMs);
+      };
+      // Clic en la cabecera del PRIMER turno y su alto, fotograma a fotograma; el alto final, tras asentarse.
+      const muestrear = (frames) => page.evaluate(async (n) => {
+        const section = document.querySelector('[data-panel="activity"] [data-activity-section]');
+        const alto = () => Math.round(section.querySelector('[data-activity-steps]')?.getBoundingClientRect().height ?? 0);
+        section.querySelector('[data-activity-turn]').click();
+        const altos = [];
+        for (let i = 0; i < n; i++) { await new Promise((r) => requestAnimationFrame(r)); altos.push(alto()); }
+        await new Promise((r) => setTimeout(r, 400));
+        return { altos, altoFinal: alto() };
+      }, frames);
+      const esAnimado = (m) => m.altoFinal > 0 && m.altos.some((h) => h > 0 && h < m.altoFinal) && Math.abs(m.altos[m.altos.length - 1] - m.altoFinal) <= 1;
+      try {
+        await page.emulateMedia({ reducedMotion: 'no-preference' });
+        await openTemporaryConversation(page);
+        await page.evaluate(() => {
+          const dev = window.__mageDev;
+          const tabId = dev.store.getState().activeTabId;
+          const user = (id) => ({ kind: 'user', id, text: 'revisa esto', time: '12:00', attachments: [] });
+          const tool = (id) => [
+            { kind: 'tool_use', tool: { toolUseId: id, toolName: 'Bash', input: { command: 'ls' } } },
+            { kind: 'tool_result', result: { toolUseId: id, isError: false, output: 'a.ts', durationMs: 3 } },
+          ];
+          dev.store.setState((s) => ({ blocksByChat: { ...s.blocksByChat, [tabId]: [user('vg-plegado-u1')] } }));
+          for (const event of [...tool('vg-plegado-t1'), ...tool('vg-plegado-t2')]) dev.store.setState((s) => dev.reduceEvent(s, tabId, event));
+          dev.store.setState((s) => ({ blocksByChat: { ...s.blocksByChat, [tabId]: [...s.blocksByChat[tabId], user('vg-plegado-u2')] } }));
+          for (const event of [...tool('vg-plegado-t3'), ...tool('vg-plegado-t4')]) dev.store.setState((s) => dev.reduceEvent(s, tabId, event));
+        });
+        await enAncla('right');
+        const turnos = await page.locator('[data-panel="activity"] [data-activity-turn]').count();
+        let animado = await muestrear(20);
+        if (!esAnimado(animado)) { await alternar(); animado = await muestrear(40); }
+        await page.emulateMedia({ reducedMotion: 'reduce' });
+        await enAncla('bottom');
+        await alternar();
+        await alternar();
+        const reducido = await muestrear(20);
+        // React pinta el cambio una tarea después del primer fotograma (también animado, donde el primero es 0): sin
+        // animación = ningún alto intermedio y el final alcanzado en como mucho 2 fotogramas tras el clic.
+        const reducidoOk = reducido.altoFinal > 0 && !reducido.altos.some((h) => h > 0 && h < reducido.altoFinal) && reducido.altos.slice(0, 2).includes(reducido.altoFinal);
+        return { ok: turnos === 2 && esAnimado(animado) && reducidoOk, detail: JSON.stringify({ turnos, animado, reducido }) };
+      } finally {
+        await page.emulateMedia({ reducedMotion: null });
+        if (sitio !== null) await page.evaluate((s) => window.__mageDev.panelStore.getState().movePanel('activity', s.anchor, s.zone), sitio);
+        await page.evaluate((estado) => window.__mageDev.store.setState(estado), previo);
+      }
+    },
+  },
+  {
+    // Un perfil nuevo enseña solo siete paneles (los cinco de siempre más Tareas y Artifacts); abrir uno de los escondidos lo
+    // coloca en su sitio y lo abre. Sin Enter. Deja `usage` escondido como lo encontró.
+    name: 'Paneles: un perfil nuevo enseña solo siete paneles y abrir uno escondido lo coloca',
     async run(page) {
       const visibleIds = () => page.evaluate(() => [...document.querySelectorAll('button[data-stripe-btn="true"][data-panel-id]')].map((b) => b.getAttribute('data-panel-id')).sort());
-      const esperados = ['activity', 'browser', 'context', 'conversations', 'files'];
+      const esperados = ['activity', 'artifacts', 'browser', 'context', 'conversations', 'files', 'tasks'];
       const inicial = await visibleIds();
       try {
         await page.evaluate(() => window.__mageDev.panelStore.getState().revealPanelById('usage'));
@@ -9447,13 +10491,52 @@ const CHECKS = [
         return {
           sublinea: pane?.querySelector('[data-tab-subline]') !== null,
           privacidad: pane?.querySelector('[data-tab-subline-privacy]') !== null,
-          contexto: contexto?.textContent?.trim() ?? null,
+          contexto: contexto?.getAttribute('aria-label') ?? null,
+          pctAttr: contexto?.getAttribute('data-chat-context') ?? null,
+          tooltip: contexto?.getAttribute('data-tip') ?? null,
+          anillo: contexto?.querySelectorAll('svg circle').length ?? 0,
           derechaDelModelo,
           barraSinContexto: document.querySelector('[data-status-bar] [data-chat-context], [data-status-context]') === null,
         };
       });
-      const ok = medido.sublinea && !medido.privacidad && medido.contexto === ui('tabs.subline.context', { pct: 42 }) && medido.derechaDelModelo && medido.barraSinContexto;
-      return { ok, detail: JSON.stringify(medido) };
+      const ok = medido.sublinea && !medido.privacidad && medido.contexto === ui('tabs.subline.context', { pct: 42 }) && medido.pctAttr === '42' && medido.tooltip?.startsWith(medido.contexto) === true && medido.anillo === 2 && medido.derechaDelModelo && medido.barraSinContexto;
+      const colores = await medirColorDelAnillo(page);
+      return { ok: ok && colores.ok, detail: JSON.stringify({ ...medido, colores: colores.detalle }) };
+    },
+  },
+  {
+    name: 'Menús: crecen desde su origen (modelo hacia arriba, pestaña hacia abajo) y acaban a escala 1',
+    async run(page) {
+      await openTemporaryConversation(page);
+      // Origen vertical del menú (calculado, en px) respecto a su alto, y su estado terminal (sin escala, opaco).
+      const medir = (selector) => page.evaluate((css) => {
+        const menu = document.querySelector(css);
+        if (menu === null) return null;
+        const estilo = getComputedStyle(menu);
+        return { origenY: Number.parseFloat(estilo.transformOrigin.split(' ')[1] ?? ''), alto: menu.offsetHeight, quieto: estilo.transform === 'none' || estilo.transform === 'matrix(1, 0, 0, 1, 0, 0)', opacidad: estilo.opacity };
+      }, selector);
+      const terminal = async (selector) => {
+        await page.waitForFunction((css) => {
+          const estilo = getComputedStyle(document.querySelector(css));
+          return estilo.opacity === '1' && (estilo.transform === 'none' || estilo.transform === 'matrix(1, 0, 0, 1, 0, 0)');
+        }, selector, { timeout: CONFIG.actionTimeoutMs });
+        return medir(selector);
+      };
+      const MODEL_MENU = '[role="menu"][aria-label]:has([role="menuitemradio"])';
+      await page.locator('[data-model-menu]').first().click();
+      await page.locator(MODEL_MENU).first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+      const modelo = await terminal(MODEL_MENU);
+      await page.keyboard.press('Escape');
+      await page.locator(MODEL_MENU).first().waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+      const pestana = page.locator(`[role="tablist"][aria-label^="${cssAttr(ui('tabs.bar.listLabel'))}"] [role="tab"][aria-selected="true"]`);
+      await pestana.click({ button: 'right' });
+      await page.locator(TAB_MENU).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+      const tabMenu = await terminal(TAB_MENU);
+      await page.keyboard.press('Escape');
+      await page.locator(TAB_MENU).waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+      const ok = modelo !== null && tabMenu !== null && modelo.quieto && tabMenu.quieto
+        && Math.abs(modelo.origenY - modelo.alto) <= 1 && Math.abs(tabMenu.origenY) <= 1;
+      return { ok, detail: JSON.stringify({ modelo, tabMenu }) };
     },
   },
   {
@@ -9611,6 +10694,63 @@ const CHECKS = [
     },
   },
   {
+    // Al cambiar de pestaña y volver, el hilo vuelve a la misma fila y desplazamiento (no al final); si estaba abajo, abajo.
+    name: 'Chat: al volver a una pestaña, el hilo vuelve a la misma fila y desplazamiento',
+    async run(page) {
+      const previo = await page.evaluate(() => {
+        const s = window.__mageDev.store.getState();
+        return { tabs: s.tabs, activeTabId: s.activeTabId, splitLayout: s.splitLayout };
+      });
+      await openTemporaryConversation(page);
+      const larga = await page.evaluate(() => window.__mageDev.store.getState().activeTabId);
+      await hydrateBlocks(page, Array.from({ length: 60 }, (_, i) => (i % 2 === 0
+        ? { kind: 'user', id: `vg-memo-${i}`, text: i % 6 === 0 ? `Fila ${i}\n${'Texto largo de prueba. '.repeat(80)}` : `Fila ${i}`, time: '12:00', attachments: [] }
+        : { kind: 'agent', id: `vg-memo-${i}`, runs: [{ code: false, text: i % 4 === 1 ? `Mira:\n\n${CODE_FENCE_LONG}` : 'Respuesta larga del agente. '.repeat(120) }], streaming: false })));
+      await openTemporaryConversation(page);
+      const otra = await page.evaluate(() => window.__mageDev.store.getState().activeTabId);
+      const irA = async (id, espera) => {
+        await page.evaluate((destino) => window.__mageDev.store.getState().setActiveTab(destino), id);
+        await page.waitForTimeout(espera);
+      };
+      // Misma regla que `firstVisibleRow`, por DOM: la primera fila que aún asoma por el borde superior del scroller.
+      const medir = (id) => page.evaluate((tab) => {
+        const el = document.querySelector(`[data-pane-tab-id="${tab}"] [data-chat-scroller]`);
+        if (el === null) return null;
+        const top = el.getBoundingClientRect().top;
+        const fila = Array.from(el.querySelectorAll('[data-chat-row]')).find((row) => row.getBoundingClientRect().bottom > top);
+        return {
+          fila: fila?.getAttribute('data-row-key') ?? null,
+          offset: fila === undefined ? null : Math.round(top - fila.getBoundingClientRect().top),
+          distancia: Math.round(el.scrollHeight - el.scrollTop - el.clientHeight),
+          botones: document.querySelectorAll(`[data-pane-tab-id="${tab}"] [data-jump-to-end="true"]`).length,
+        };
+      }, id);
+      try {
+        await irA(larga, CONFIG.settleMs * 2);
+        const caja = await page.locator(`[data-pane-tab-id="${larga}"] [data-chat-scroller]`).boundingBox();
+        await page.mouse.move(caja.x + caja.width / 2, caja.y + caja.height / 2);
+        for (let golpe = 0; golpe < 3; golpe += 1) await page.mouse.wheel(0, -600);
+        await page.waitForTimeout(CONFIG.settleMs);
+        const antes = await medir(larga);
+        await irA(otra, CONFIG.settleMs);
+        await irA(larga, CONFIG.settleMs * 2);
+        const despues = await medir(larga);
+        // Y abajo del todo (con gesto) sigue abajo al volver.
+        await page.mouse.wheel(0, 100_000);
+        await page.waitForTimeout(CONFIG.settleMs);
+        await irA(otra, CONFIG.settleMs);
+        await irA(larga, CONFIG.settleMs * 2);
+        const alFinal = await medir(larga);
+        const mismaFila = antes !== null && despues !== null && antes.fila !== null && antes.fila === despues.fila && Math.abs(antes.offset - despues.offset) <= 4;
+        const ok = mismaFila && despues.botones > 0 && alFinal !== null && alFinal.distancia <= 3;
+        return { ok, detail: JSON.stringify({ antes, despues, alFinal }) };
+      } finally {
+        await page.evaluate((estado) => window.__mageDev.store.setState(estado), previo);
+        await page.waitForTimeout(CONFIG.settleMs);
+      }
+    },
+  },
+  {
     // P-038: al subir en el hilo sale, centrado justo encima del input, un botón que lleva al final y vuelve a seguirlo.
     name: 'P-038: subir en el hilo enseña «Ir al final» centrado sobre el input y pulsarlo lleva al final',
     async run(page) {
@@ -9677,9 +10817,9 @@ const CHECKS = [
     },
   },
   {
-    // Informe del usuario (10-11): en el lateral todas las conversaciones salían con la cuenta ACTIVA (al cambiar de
-    // cuenta, cambiaban todas). Una compartida que nadie apuntó no es de ninguna: no se nombra. La que sí, con la suya.
-    name: 'P-038: el lateral no atribuye a la cuenta activa una conversación cuya cuenta no se sabe',
+    // El lateral no nombra ninguna cuenta (antes salían todas con la ACTIVA): el texto de cada fila es su título y la
+    // cabecera no ofrece desplegables de proveedor ni de cuenta.
+    name: 'Lateral: ninguna fila nombra una cuenta',
     async run(page) {
       const previo = await page.evaluate(() => {
         const s = window.__mageDev.store.getState();
@@ -9697,8 +10837,8 @@ const CHECKS = [
             activeTabId: '',
             conversationHistory: [conocida, desconocida],
             allConversationHistory: [
-              { item: conocida, accountId: s.activeAccountId, accountKnown: true },
-              { item: desconocida, accountId: s.activeAccountId, accountKnown: false },
+              { item: conocida, accountId: s.activeAccountId },
+              { item: desconocida, accountId: 'vg-cuenta-otra' },
             ],
           });
         });
@@ -9710,10 +10850,16 @@ const CHECKS = [
           const s = window.__mageDev.store.getState();
           const alias = s.accounts.find((a) => a.id === s.activeAccountId)?.alias ?? '';
           const meta = (id) => document.querySelector(`[data-history-session="${id}"]`)?.textContent ?? null;
-          return { alias, conocida: meta('vg-cuenta-conocida'), desconocida: meta('vg-cuenta-desconocida') };
+          const cabecera = document.querySelector('[data-chat-sidebar]');
+          return {
+            alias,
+            conocida: meta('vg-cuenta-conocida'),
+            desconocida: meta('vg-cuenta-desconocida'),
+            desplegables: cabecera?.querySelectorAll('[data-filter-chip], [aria-haspopup="listbox"]').length ?? -1,
+          };
         });
-        // U-A2: la fila ya no nombra ninguna cuenta; su texto es solo el título (ni la activa ni otra).
-        const ok = medido.alias.length > 0 && medido.conocida === 'VG conocida' && medido.desconocida === 'VG desconocida';
+        // La fila ya no nombra ninguna cuenta; su texto es solo el título (ni la activa ni otra).
+        const ok = medido.alias.length > 0 && medido.conocida === 'VG conocida' && medido.desconocida === 'VG desconocida' && medido.desplegables === 0;
         return { ok, detail: JSON.stringify(medido) };
       } finally {
         await page.evaluate((estado) => window.__mageDev.store.setState(estado), previo);
@@ -10239,7 +11385,11 @@ const CHECKS = [
         medido.pendientes === 0 &&
         medido.autorizadas === 0 &&
         medido.enAjustes.listada &&
-        medido.enAjustes.trasRetirar === 0;
+        medido.enAjustes.pideConfirmar &&
+        medido.enAjustes.trasPedirlo === 1 &&
+        medido.enAjustes.trasCancelar === 1 &&
+        medido.enAjustes.trasRetirar === 0 &&
+        medido.enAjustes.trasDeshacer === 1;
       return { ok, detail: JSON.stringify(medido) };
     },
   },
@@ -10443,100 +11593,6 @@ const CHECKS = [
     },
   },
   {
-    // Menu de aplicacion plegado en tres puntos (peticion del usuario, estilo IntelliJ). Se comprueba el
-    // ciclo COMPLETO y las cuatro cosas que fallaron en el primer intento:
-    //   1. el boton no puede ser diminuto (tiene que medir como el resto de la cabecera),
-    //   2. al desplegar, el menu SUSTITUYE al contenido de la barra en vez de empujarlo,
-    //   3. NO se abre ningun submenu solo al desplegar,
-    //   4. el hover CONMUTA de un menu a otro (antes un backdrop a pantalla completa se comia el raton).
-    //
-    // Los clics van por `dispatchEvent`: la cabecera es region de ARRASTRE de ventana y Electron se come
-    // los eventos de raton sinteticos que caen sobre ella. El hover si funciona, porque no es un clic.
-    name: 'Cabecera: el menu se pliega en tres puntos, reemplaza la barra y el hover conmuta',
-    async run(page) {
-      const contar = (sel) => page.evaluate((s) => document.querySelectorAll(s).length, sel);
-      const abierto = () => page.evaluate(() => document.querySelector('[role="menu"]')?.getAttribute('aria-label') ?? null);
-      const pulsarPuntos = () =>
-        page.evaluate(() => document.querySelector('[data-app-menu-toggle="true"]')?.dispatchEvent(new MouseEvent('click', { bubbles: true })));
-
-      const medido = {
-        puntosAlInicio: await contar('[data-app-menu-toggle="true"]'),
-        altoDeLosPuntos: await page.evaluate(
-          () => Math.round(document.querySelector('[data-app-menu-toggle="true"]')?.getBoundingClientRect().height ?? 0),
-        ),
-        cuentasAlInicio: await contar(`[role="group"][aria-label="${cssAttr(ui('accounts.switcher.groupAria'))}"]`),
-      };
-
-      await pulsarPuntos();
-      await page.waitForTimeout(CONFIG.settleMs);
-      medido.etiquetas = await page.evaluate(() =>
-        [...document.querySelectorAll('[role="menubar"] > [role="menuitem"]')].map((n) => (n.textContent ?? '').trim()),
-      );
-      // Reemplaza, no empuja: con el menu desplegado no queda el selector de cuentas. El icono de la app
-      // SI se queda (es el ancla de la barra y su acceso a los ajustes), asi que se comprueba justo eso:
-      // que sigue habiendo exactamente uno.
-      medido.cuentasConMenu = await contar(`[role="group"][aria-label="${cssAttr(ui('accounts.switcher.groupAria'))}"]`);
-      // ANCLADO al icono de la app, no a cualquier boton cuyo nombre EMPIECE por 'Mage': hay etiquetas
-      // de la UI que tambien empiezan asi ('Mage (común)', el origen de una regla de permisos). Y si
-      // vuelve a contar de mas, que el informe diga CUALES: un numero suelto no se puede diagnosticar
-      // sin volver a ejecutar los diez minutos de harness.
-      medido.iconoAppConMenu = await contar(`button[aria-label="${cssAttr(ui('app.titleBar.settingsLabel'))}"]`);
-      medido.botonesQueEmpiezanPorMage = await page.evaluate(() =>
-        [...document.querySelectorAll('button[aria-label^="Mage"]')].map((n) => n.getAttribute('aria-label')),
-      );
-      medido.submenusTrasDesplegar = await contar('[role="menu"]');
-
-      // HOVER sobre la primera y despues sobre la SEGUNDA: lo que se mide es que conmute.
-      //
-      // El hover mueve el raton DE VERDAD, asi que necesita la ventana delante y con el foco del SO —
-      // la misma condicion de entorno que hacia parpadear a la 2.8. Y se SONDEA el resultado en vez de
-      // esperar un tiempo fijo: el desplegable entra con una animacion, y una espera ciega lo pillaba
-      // a medias segun lo cargada que estuviera la maquina.
-      // En segundo plano el foco lo simula CDP: traer la ventana al frente es justo lo que no se quiere.
-      if (FOREGROUND) await page.bringToFront().catch(() => undefined);
-      await page.evaluate(async () => {
-        for (let i = 0; i < 40 && !document.hasFocus(); i += 1) {
-          window.focus();
-          await new Promise((resolve) => setTimeout(resolve, 50));
-        }
-      });
-      const hoverHasta = async (indice, esperado) => {
-        const etiquetas = page.locator('[role="menubar"] > [role="menuitem"]');
-        for (let i = 0; i < 20; i += 1) {
-          await etiquetas.nth(indice).hover();
-          await page.waitForTimeout(50);
-          const actual = await abierto();
-          if (actual === esperado) return actual;
-        }
-        return abierto();
-      };
-      medido.trasHover1 = await hoverHasta(0, ui('menu.appMenu.conversation'));
-      medido.trasHover2 = await hoverHasta(1, ui('chat.commands.sessionGroup'));
-
-      // Clic fuera: sobre la barra de estado, que no es interactiva ni abre nada.
-      await page.mouse.click(600, 790);
-      await page.waitForTimeout(CONFIG.settleMs);
-      medido.puntosAlFinal = await contar('[data-app-menu-toggle="true"]');
-      medido.barraAlFinal = await contar('[role="menubar"]');
-      medido.cuentasAlFinal = await contar(`[role="group"][aria-label="${cssAttr(ui('accounts.switcher.groupAria'))}"]`);
-
-      const ok =
-        medido.puntosAlInicio === 1 &&
-        medido.altoDeLosPuntos >= 24 &&
-        medido.cuentasAlInicio === 1 &&
-        medido.etiquetas.length >= 3 &&
-        medido.cuentasConMenu === 0 &&
-        medido.iconoAppConMenu === 1 &&
-        medido.submenusTrasDesplegar === 0 &&
-        medido.trasHover1 === medido.etiquetas[0] &&
-        medido.trasHover2 === medido.etiquetas[1] &&
-        medido.puntosAlFinal === 1 &&
-        medido.barraAlFinal === 0 &&
-        medido.cuentasAlFinal === 1;
-      return { ok, detail: JSON.stringify(medido) };
-    },
-  },
-  {
     // H2: la burbuja del usuario se pintaba en PLANO (`whitespace-pre-wrap`), asi que un `**negrita**`
     // o un bloque de codigo enviados se veian en crudo (reporte del usuario). Decision del usuario
     // (2026-09-09): tiene que renderizar Markdown, igual que el mensaje del agente.
@@ -10736,14 +11792,25 @@ const CHECKS = [
     },
   },
   {
-    // Grupo F (0.1.2, respuesta 19): Configuracion › Notas de version abre la pseudo-pestaña de novedades
+    // Grupo F (0.1.2, respuesta 19): Configuracion › Versiones abre la pseudo-pestaña de novedades
     // en la version instalada, sin prompt, con el menu lateral de versiones; elegir otra la cambia, y al
     // cerrarla se DESMONTA (error n.º 6 de la skill). Llega y se va sin dialogo ni pestaña de mas.
-    name: 'Grupo F: Ajustes › Notas de versión abre la pestaña de novedades sin prompt',
+    name: 'Grupo F: Ajustes › Versiones abre la pestaña de novedades sin prompt',
     async run(page) {
       await openSettingsDialog(page);
       await openSection(page, uiRegExp('settings.sections.releaseNotes.nav'));
-      await page.getByRole('button', { name: ui('settings.releaseNotes.open'), exact: true }).click();
+      // La fila de la versión instalada es la que abre la pestaña (ya no hay botón suelto), y es la única marcada.
+      const lista = await page.evaluate((version) => {
+        const marca = window.__mageDev.t('settings.releaseNotes.installed');
+        const filas = [...document.querySelectorAll('[data-release-version]')];
+        const instalada = filas.find((fila) => fila.getAttribute('data-release-version') === version);
+        return {
+          filas: filas.length,
+          marcadas: filas.filter((fila) => fila.textContent?.includes(marca)).length,
+          instaladaMarcada: instalada?.textContent?.includes(marca) === true,
+        };
+      }, APP_VERSION);
+      await page.locator(`[data-release-version="${APP_VERSION}"]`).click();
       const modales = await waitForModalsGone(page);
       await page.locator(RELEASE_NOTES_PANE).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
       const alAbrir = await measureReleaseNotes(page);
@@ -10753,6 +11820,9 @@ const CHECKS = [
       const trasElegir = await measureReleaseNotes(page);
       const cerrado = await closeReleaseNotesTab(page);
       const ok =
+        lista.filas >= 3 &&
+        lista.marcadas === 1 &&
+        lista.instaladaMarcada &&
         modales === 0 &&
         alAbrir.pestañas === 1 &&
         alAbrir.activa &&
@@ -10764,14 +11834,14 @@ const CHECKS = [
         trasElegir.titulo === `Mage ${otra}` &&
         cerrado.paneles === 0 &&
         cerrado.pestañas === 0;
-      return { ok, detail: JSON.stringify({ modales, alAbrir, otra, trasElegir: trasElegir.titulo, cerrado }) };
+      return { ok, detail: JSON.stringify({ lista, modales, alAbrir, otra, trasElegir: trasElegir.titulo, cerrado }) };
     },
   },
   {
     // Notas de version (0.1.4): la seccion 0.1.4 sale en el idioma de la interfaz. En «en» lleva
     // el subtitulo «Added» y la primera viñeta inglesa; en «es», «Añadido» y la castellana. Cierra la
     // pestaña al acabar (error n.º 6 de la skill).
-    name: 'Notas de versión: la sección 0.1.4 sale en el idioma de la interfaz',
+    name: 'Versiones: la sección 0.1.4 sale en el idioma de la interfaz',
     async run(page) {
       const english = getUiLanguage() === 'en';
       const expected = english
@@ -10779,7 +11849,7 @@ const CHECKS = [
         : { heading: 'Añadido', bullet: 'Rebobinar, Reintentar y Divergir.' };
       await openSettingsDialog(page);
       await openSection(page, uiRegExp('settings.sections.releaseNotes.nav'));
-      await page.getByRole('button', { name: ui('settings.releaseNotes.open'), exact: true }).click();
+      await page.locator(`[data-release-version="${APP_VERSION}"]`).click();
       await waitForModalsGone(page);
       await page.locator(RELEASE_NOTES_PANE).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
       await page.locator(`${RELEASE_NOTES_PANE} nav button`).filter({ hasText: '0.1.4' }).first().click();
@@ -11219,31 +12289,45 @@ const CHECKS = [
   // cuentas, una real y una ficticia) y el estado previo se restaura. Mientras se mide, la recarga del
   // historial por IPC se apaga (pisaría las filas sintéticas); el restaurado la repone.
   {
-    name: 'Q02: el lateral va Fijadas → Sin proyecto → Proyectos',
+    name: 'Lateral: Fijadas → Proyectos → Sin proyecto, y el contador no cuenta las fijadas',
     async run(page) {
       const previo = await seedSidebar(page);
       try {
-        // Los grupos por carpeta nacen plegados: se despliega el de proyecto-a para medir sus filas.
+        // Una fijada más DENTRO de la carpeta de proyecto-a: sale en Fijadas y no entra en el contador de su tarjeta.
+        await page.evaluate(() => {
+          const store = window.__mageDev.store;
+          const s = store.getState();
+          const item = { configDir: '', title: 'Fijada en proyecto', sizeBytes: 1, isScheduled: false, sessionId: 'vg-q02-pin-a', cwd: 'C:\\vg\\proyecto-a', updatedAtMs: Date.now() - 1500 };
+          store.setState({
+            allConversationHistory: [...s.allConversationHistory, { accountId: s.activeAccountId, item }],
+            settings: { ...s.settings, pinnedConversations: [...s.settings.pinnedConversations, 'vg-q02-pin-a'] },
+          });
+        });
+        await page.locator('[data-sidebar-group="pinned"] [data-history-session="vg-q02-pin-a"]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        // Las tarjetas nacen desplegadas: solo se despliega la de proyecto-a si algo la dejó plegada.
         const cabecera = page.locator('[data-project-key$="/proyecto-a"]');
         await cabecera.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
         if ((await cabecera.getAttribute('aria-expanded')) !== 'true') await cabecera.click();
         const medido = await page.evaluate(() => {
-          const grupos = [...document.querySelectorAll('[data-sidebar-group]')].map((n) => n.getAttribute('data-sidebar-group'));
+          // Sin la bandeja «Te necesitan»: lo que se mide es el orden de los grupos de la lista.
+          const grupos = [...document.querySelectorAll('[data-sidebar-group]')].map((n) => n.getAttribute('data-sidebar-group')).filter((g) => g !== 'needs');
           const sinRepetir = grupos.filter((g, i) => g !== grupos[i - 1]);
-          const proyecto = document.querySelector('[data-project-key$="/proyecto-a"]');
+          const tarjeta = document.querySelector('[data-project-key$="/proyecto-a"]')?.closest('[data-sidebar-group="project"]') ?? null;
           const filas = [...document.querySelectorAll('[data-sidebar-row]')].map((n) => n.textContent ?? '');
           return {
             orden: sinRepetir,
             archivadaPresente: document.querySelector('[data-history-session="vg-q02-arch"]') !== null,
-            proyecto: (proyecto?.parentElement?.textContent ?? '').trim(),
+            contador: tarjeta?.querySelector('[data-project-count]')?.getAttribute('data-project-count') ?? null,
+            filasTarjeta: tarjeta?.querySelectorAll('[data-sidebar-row]').length ?? null,
             filasConPeso: filas.filter((t) => /\b(MB|kB)\b/.test(t)).length,
             filas: filas.length,
           };
         });
         const ok =
-          medido.orden.join(',') === 'pinned,unassigned,project' &&
+          medido.orden.join(',') === 'pinned,project,unassigned,archived' &&
           !medido.archivadaPresente &&
-          /^proyecto-a\s*2$/.test(medido.proyecto) &&
+          medido.contador === '2' &&
+          medido.filasTarjeta === 2 &&
           medido.filasConPeso === 0 &&
           medido.filas >= 4;
         return { ok, detail: JSON.stringify(medido) };
@@ -11253,43 +12337,217 @@ const CHECKS = [
     },
   },
   {
-    name: 'Q02: un filtro que oculta filas lo dice y se quita',
+    // El «＋» de cada tarjeta se ve sin pasar el ratón (el «⋯» sigue oculto hasta entonces) y lo que el usuario pliega
+    // queda en los ajustes del disco y sobrevive a recargar el historial. No pulsa el «＋»: abriría una pestaña.
+    name: 'Lateral: un proyecto plegado queda guardado y su «＋» se ve sin pasar el ratón',
+    async run(page, { runDir }) {
+      const previo = await seedSidebar(page);
+      const claveEnDisco = () => page.evaluate(async () => (await window.mage.loadSettings()).collapsedProjects.includes('d:c:/vg/proyecto-a'));
+      const esperarDisco = async (esperada) => {
+        for (let intento = 0; intento < 10; intento += 1) {
+          if ((await claveEnDisco()) === esperada) return esperada;
+          await page.waitForTimeout(CONFIG.settleMs);
+        }
+        return claveEnDisco();
+      };
+      try {
+        const cabecera = page.locator('[data-project-key$="/proyecto-a"]');
+        await cabecera.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        if ((await cabecera.getAttribute('aria-expanded')) !== 'true') await cabecera.click();
+        await page.mouse.move(0, 0);
+        const tarjeta = page.locator('[data-sidebar-group="project"]', { has: cabecera });
+        const opacidadMas = await tarjeta.locator('[data-project-new]').evaluate((el) => getComputedStyle(el).opacity);
+        const inicial = { aria: await cabecera.getAttribute('aria-expanded'), enDisco: await claveEnDisco() };
+        await page.locator('[data-chat-sidebar]').screenshot({ path: path.join(runDir, 'lateral-proyecto-desplegado.png') });
+        await cabecera.click();
+        await page.mouse.move(0, 0);
+        const plegada = { aria: await cabecera.getAttribute('aria-expanded'), enDisco: await esperarDisco(true) };
+        // Volver a sembrar el historial (un refresco del lateral) no despliega lo plegado.
+        await page.evaluate(() => window.__mageDev.store.setState((s) => ({ allConversationHistory: [...s.allConversationHistory] })));
+        await page.waitForTimeout(CONFIG.settleMs * 2);
+        const trasSembrar = await cabecera.getAttribute('aria-expanded');
+        await page.locator('[data-chat-sidebar]').screenshot({ path: path.join(runDir, 'lateral-proyecto-plegado.png') });
+        await cabecera.click();
+        const desplegada = { aria: await cabecera.getAttribute('aria-expanded'), enDisco: await esperarDisco(false) };
+        const ok =
+          opacidadMas === '1' && inicial.aria === 'true' && !inicial.enDisco &&
+          plegada.aria === 'false' && plegada.enDisco && trasSembrar === 'false' &&
+          desplegada.aria === 'true' && !desplegada.enDisco;
+        return { ok, detail: JSON.stringify({ opacidadMas, inicial, plegada, trasSembrar, desplegada }) };
+      } finally {
+        await restoreSidebar(page, previo);
+        await page.evaluate((guardado) => window.mage.saveSettings(guardado), previo.settings);
+      }
+    },
+  },
+  {
+    name: 'Lateral: «Te necesitan» oculta lo demás, lo dice y se quita',
     async run(page) {
       const previo = await seedSidebar(page);
       try {
         await page.locator('[data-sidebar-row]').first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
         const antes = await page.locator('[data-sidebar-row]').count();
-        // Una fila sembrada es de Codex: el filtro «Claude» la deja fuera (más las pestañas que no sean de Claude).
-        const esperadas = await page.evaluate(() => 1 + window.__mageDev.store.getState().tabs.filter((t) => t.provider !== 'claude').length);
-        await page.locator('[data-filter-chip="provider"]').click();
-        await page.getByRole('option', { name: 'Claude', exact: true }).click();
+        // Nada pide permiso ni espera revisión: el selector deja fuera las 4 filas sembradas no archivadas y las pestañas.
+        const esperadas = await page.evaluate(() => 4 + window.__mageDev.store.getState().tabs.length);
+        await page.locator('[data-sidebar-scope="need"]').click();
         const aviso = page.locator('[data-filter-hidden]');
         await aviso.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
         const oculto = await aviso.getAttribute('data-filter-hidden');
+        const conFiltro = await page.locator('[data-sidebar-row]').count();
         await aviso.getByRole('button', { name: ui('sidebar.filters.clear') }).click();
         await page.waitForTimeout(CONFIG.settleMs);
         const despues = await page.locator('[data-sidebar-row]').count();
         const avisoQueda = await page.locator('[data-filter-hidden]').count();
-        const ok = oculto === String(esperadas) && avisoQueda === 0 && despues === antes;
-        return { ok, detail: JSON.stringify({ antes, esperadas, oculto, avisoQueda, despues }) };
+        const todas = await page.locator('[data-sidebar-scope="all"]').getAttribute('aria-pressed');
+        const ok = oculto === String(esperadas) && conFiltro === 0 && avisoQueda === 0 && despues === antes && todas === 'true';
+        return { ok, detail: JSON.stringify({ antes, esperadas, oculto, conFiltro, avisoQueda, despues, todas }) };
       } finally {
         await restoreSidebar(page, previo);
       }
     },
   },
   {
-    name: 'Q02: Archivadas enseña solo las archivadas',
-    async run(page) {
+    name: 'Lateral: las archivadas van plegadas al final y se despliegan',
+    async run(page, { runDir }) {
       const previo = await seedSidebar(page);
       try {
         await page.locator('[data-sidebar-row]').first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-        await page.locator('[data-filter-chip="archived"]').click();
-        await page.waitForTimeout(CONFIG.settleMs);
-        const filas = await page.locator('[data-sidebar-row]').count();
-        const pulsado = await page.locator('[data-filter-chip="archived"]').getAttribute('aria-pressed');
-        await page.locator('[data-filter-chip="archived"]').click();
-        return { ok: filas === 1 && pulsado === 'true', detail: JSON.stringify({ filas, pulsado }) };
+        const seccion = page.locator('[data-sidebar-group="archived"]');
+        await seccion.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const interruptor = seccion.locator('[data-archived-toggle]');
+        const medirPlegada = await page.evaluate(() => ({
+          ultima: document.querySelector('[data-sidebar-list]')?.lastElementChild?.getAttribute('data-sidebar-group') ?? null,
+          filaVisible: document.querySelector('[data-history-session="vg-q02-arch"]') !== null,
+          chips: document.querySelectorAll('[data-filter-chip]').length,
+        }));
+        const plegada = await interruptor.getAttribute('aria-expanded');
+        await interruptor.click();
+        await seccion.locator('[data-history-session="vg-q02-arch"]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const filasDesplegada = await seccion.locator('[data-sidebar-row]').count();
+        await page.locator('[data-chat-sidebar]').screenshot({ path: path.join(runDir, 'lateral-selector-y-archivadas.png') });
+        const ok = medirPlegada.ultima === 'archived' && !medirPlegada.filaVisible && medirPlegada.chips === 0 && plegada === 'false' && filasDesplegada === 1;
+        return { ok, detail: JSON.stringify({ ...medirPlegada, plegada, filasDesplegada }) };
       } finally {
+        await restoreSidebar(page, previo);
+      }
+    },
+  },
+  {
+    // El estado va en un glifo delante del título. Una pestaña que acabó su turno sin estar a la vista dice «Tu
+    // turno» hasta que se activa; los permisos y el trabajo en segundo plano de las filas del historial también.
+    // Sin turno ni CLI: el estado se siembra por el puente `__mageDev` y se restaura.
+    name: 'Lateral: una pestaña que acabó fuera de la vista dice «Tu turno» hasta que la miras',
+    state: { tabs: 2 },
+    async run(page, { runDir }) {
+      const previo = await seedSidebar(page);
+      const antes = await page.evaluate(() => {
+        const s = window.__mageDev.store.getState();
+        return { unseenTurnByChat: s.unseenTurnByChat, backgroundSessions: s.backgroundSessions };
+      });
+      try {
+        const ids = await page.evaluate(() => {
+          const s = window.__mageDev.store.getState();
+          const base = { title: 'fila', accountId: s.activeAccountId, sinceMs: Date.now() };
+          const fondo = (id, state) => ({ ...base, sessionId: id, conversationId: id, state });
+          window.__mageDev.store.setState({
+            unseenTurnByChat: { [s.tabs.find((t) => t.id !== s.activeTabId)?.id ?? '']: true },
+            backgroundSessions: { ...s.backgroundSessions, 'vg-q02-p2': fondo('vg-q02-p2', 'working'), 'vg-q02-un': fondo('vg-q02-un', 'needs_action') },
+          });
+          return { activa: s.activeTabId, oculta: s.tabs.find((t) => t.id !== s.activeTabId)?.id ?? null };
+        });
+        // Solo la lista: lo que espera además sale repetido en la bandeja «Te necesitan», que mide su propia comprobación.
+        const lista = page.locator('[data-sidebar-list] > :not([data-sidebar-group="needs"])');
+        const turno = lista.locator('[data-sidebar-row]:has([data-row-glyph="turn"])');
+        await turno.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const glifoDe = (sessionId) => lista.locator(`[data-history-session="${sessionId}"] [data-row-glyph]`).getAttribute('data-row-glyph');
+        const medido = {
+          filasTurno: await lista.locator('[data-row-glyph="turn"]').count(),
+          pastilla: (await turno.locator('[data-row-indicator="turn"]').textContent())?.trim() ?? null,
+          visibles: await lista.locator('[data-row-glyph="visible"]').count(),
+          cerrada: await glifoDe('vg-q02-pin'),
+          trabajando: await glifoDe('vg-q02-p2'),
+          permiso: await glifoDe('vg-q02-un'),
+          marcaAntes: await page.evaluate((id) => window.__mageDev.store.getState().unseenTurnByChat[id] === true, ids.oculta),
+        };
+        await page.locator('[data-chat-sidebar]').screenshot({ path: path.join(runDir, 'lateral-estado-en-la-fila.png') });
+        // Mirarla (clic en su fila) la activa y borra la marca; la otra pestaña pasa a «abierta».
+        await turno.locator('button[aria-label]').first().click();
+        await page.waitForTimeout(CONFIG.settleMs);
+        const despues = await page.evaluate((id) => {
+          const s = window.__mageDev.store.getState();
+          return { activa: s.activeTabId === id, marca: s.unseenTurnByChat[id] === true, filasTurno: document.querySelectorAll('[data-row-glyph="turn"]').length, abiertas: document.querySelectorAll('[data-row-glyph="open"]').length };
+        }, ids.oculta);
+        const ok =
+          ids.oculta !== null && medido.filasTurno === 1 && medido.pastilla === ui('sidebar.row.yourTurn') && medido.visibles >= 1 &&
+          medido.cerrada === 'closed' && medido.trabajando === 'working' && medido.permiso === 'attention' && medido.marcaAntes &&
+          despues.activa && !despues.marca && despues.filasTurno === 0 && despues.abiertas >= 1;
+        return { ok, detail: JSON.stringify({ medido, despues }) };
+      } finally {
+        await page.evaluate((estado) => window.__mageDev.store.setState(estado), antes);
+        await restoreSidebar(page, previo);
+      }
+    },
+  },
+  {
+    // Lo que espera una decisión tuya sube a una bandeja arriba del todo, con el proyecto de cada fila, y Ctrl+J salta
+    // a la siguiente. Una pestaña que pide permiso hace de «necesita»; no se reabre ninguna conversación del historial
+    // (abriría un CLI): el salto se mide solo sobre pestañas. Sin Enter ni CLI; el estado se siembra y se restaura.
+    name: 'Lateral: la bandeja «Te necesitan» reúne lo que espera y Ctrl+J salta a la siguiente',
+    state: { tabs: 2 },
+    async run(page, { runDir }) {
+      const previo = await seedSidebar(page);
+      const antes = await page.evaluate(() => ({
+        activeTabId: window.__mageDev.store.getState().activeTabId,
+        statusByChat: window.__mageDev.store.getState().statusByChat,
+        notifications: window.__mageDev.notifications.getState(),
+      }));
+      try {
+        const ids = await page.evaluate(() => {
+          const s = window.__mageDev.store.getState();
+          const otra = s.tabs.find((t) => t.id !== s.activeTabId);
+          window.__mageDev.store.setState({ statusByChat: { ...s.statusByChat, [otra?.id ?? '']: 'needs_permission' } });
+          return { activa: s.activeTabId, otra: otra?.id ?? null, tituloOtra: otra?.title ?? null };
+        });
+        const bandeja = page.locator('[data-sidebar-group="needs"]');
+        await bandeja.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const lista = page.locator('[data-sidebar-list]');
+        const medido = {
+          filas: await bandeja.locator('[data-sidebar-row]').count(),
+          glifo: await bandeja.locator('[data-row-glyph]').first().getAttribute('data-row-glyph'),
+          proyecto: ((await bandeja.locator('[data-tray-project]').first().textContent()) ?? '').trim(),
+          contador: await bandeja.locator('[data-tray-count]').getAttribute('data-tray-count'),
+          atajo: ((await bandeja.locator('kbd').textContent()) ?? '').trim(),
+          primera: await lista.evaluate((el) => el.firstElementChild?.getAttribute('data-sidebar-group') ?? null),
+        };
+        await page.locator('[data-chat-sidebar]').screenshot({ path: path.join(runDir, 'lateral-bandeja-te-necesitan.png') });
+        // Con un selector activo la bandeja no está (el selector ya hace su trabajo); al quitarlo vuelve.
+        await page.locator('[data-sidebar-scope="need"]').click();
+        await bandeja.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+        await page.locator('[data-sidebar-scope="all"]').click();
+        await bandeja.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        // Ctrl+J con la otra pestaña pidiendo permiso: va a ella.
+        await page.keyboard.press('ControlOrMeta+KeyJ');
+        await page.waitForFunction((id) => window.__mageDev.store.getState().activeTabId === id, ids.otra, { timeout: CONFIG.actionTimeoutMs });
+        // Sin nada que espere, un aviso informativo de 2,5 s y la pestaña activa no cambia.
+        await page.evaluate(() => window.__mageDev.store.setState({ statusByChat: {} }));
+        await bandeja.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+        await page.keyboard.press('ControlOrMeta+KeyJ');
+        await page.waitForFunction(() => window.__mageDev.notifications.getState().toasts.length > 0, undefined, { timeout: CONFIG.actionTimeoutMs });
+        const aviso = await page.evaluate(() => {
+          const toast = window.__mageDev.notifications.getState().toasts[0];
+          return { titulo: toast.title, nivel: toast.level, ms: toast.timeoutMs, activa: window.__mageDev.store.getState().activeTabId };
+        });
+        const ok =
+          ids.otra !== null && medido.filas === 1 && medido.glifo === 'attention' && medido.proyecto.length > 0 && medido.contador === '1' &&
+          medido.atajo.length > 0 && medido.primera === 'needs' &&
+          aviso.titulo === ui('sidebar.tray.none') && aviso.nivel === 'info' && aviso.ms === 2500 && aviso.activa === ids.otra;
+        return { ok, detail: JSON.stringify({ ids, medido, aviso }) };
+      } finally {
+        await page.evaluate((estado) => {
+          window.__mageDev.store.setState({ statusByChat: estado.statusByChat });
+          window.__mageDev.store.getState().setActiveTab(estado.activeTabId);
+          window.__mageDev.notifications.setState(estado.notifications, true);
+        }, antes);
         await restoreSidebar(page, previo);
       }
     },
@@ -11451,10 +12709,9 @@ const CHECKS = [
         await boton.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
         await boton.click();
         await page.waitForTimeout(CONFIG.settleMs);
-        const chip = page.locator('[data-filter-chip="working"]');
-        await chip.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-        const pulsado = await chip.getAttribute('aria-pressed');
-        return { ok: pulsado === 'true', detail: JSON.stringify({ chipTrabajando: pulsado }) };
+        await page.locator('[data-sidebar-scope="open"][aria-pressed="true"]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const pulsado = await page.locator('[data-sidebar-scope="open"]').getAttribute('aria-pressed');
+        return { ok: pulsado === 'true', detail: JSON.stringify({ abiertas: pulsado }) };
       } finally {
         await page.evaluate((estado) => window.__mageDev.store.setState(estado), previo);
         await page.waitForTimeout(CONFIG.settleMs);
@@ -12122,26 +13379,37 @@ const CHECKS = [
     },
   },
   {
+    // Los errores de entrada de `session.create` salen en el idioma que el cliente pidió con `client.setLanguage`: dos
+    // clientes de prueba (uno en `en`, otro en `es`), emparejados con un clic, piden crear con una cuenta que no existe
+    // y con una carpeta relativa. Ninguna petición es válida, así que no se crea ninguna sesión. Los textos se comparan
+    // con los catálogos. Los dos sockets se cierran al acabar.
+    name: 'Host: con el cliente en inglés, los errores de crear sesión salen en inglés',
+    state: { tabs: 1 },
+    async run(page, { userDataDir }) {
+      const medido = {};
+      for (const language of HOST_ERROR_LANGUAGES) medido[language] = await measureHostCreateErrors(page, userDataDir, language);
+      return { ok: HOST_ERROR_LANGUAGES.every((language) => medido[language].coincide), detail: JSON.stringify(medido) };
+    },
+  },
+  {
     // F2.4: con la pestaña CERRADA, main sigue decidiendo los permisos. Turno del runtime propio contra el servidor
-    // falso (escenario `pr-barrera`, modo Manual), sin CLI ni cuota: se envía el prompt de «Crear PR»; el agente
-    // pide un `git push --force` (la barrera lo deniega) y un `mkdir` que SÍ pregunta. Ya no se crean reglas por conversación desde la interfaz (0.1.4), pero main sigue respetando las guardadas: se siembra
+    // falso (escenario `regla-en-main`, modo Manual), sin CLI ni cuota: el agente pide un `mkdir` que SÍ pregunta. Ya no se crean reglas por conversación desde la interfaz (0.1.4), pero main sigue respetando las guardadas: se siembra
     // una en el índice (como la dejó una versión anterior), la petición de ahora se contesta «esta vez», se cierra la pestaña
     // con el turno en marcha (segundo plano en main) y el segundo `mkdir` lo contesta la regla.
     // Va antes del turno mínimo por la transcripción que deja en el perfil.
-    name: 'F2.4: segundo plano en main: con la pestaña cerrada, la barrera de PR deniega y la regla creada desde la interfaz permite',
+    name: 'F2.4: segundo plano en main: con la pestaña cerrada, la regla guardada permite sin preguntar',
     async run(page, { userDataDir }) {
       const fake = await startFakeOpenAiServer();
       let sessionId = null;
       try {
-        const { tabId, cwd } = await openRuntimeTab(page, { fake, userDataDir, provider: PR_BARRIER_PROVIDER, model: 'fake:pr-barrera', permissionMode: 'default' });
+        const { tabId, cwd } = await openRuntimeTab(page, { fake, userDataDir, provider: RULE_IN_MAIN_PROVIDER, model: 'fake:regla-en-main', permissionMode: 'default' });
         sessionId = await page.evaluate(async (id) => {
           const state = () => window.__mageDev.store.getState();
           const sid = await state().ensureSession(id);
-          state().insertCreatePrPrompt(id);
-          await state().sendMessageToTab(id, state().draftByChat[id].text);
+          await state().sendMessageToTab(id, 'Crea las carpetas.');
           return sid;
         }, tabId);
-        // Sin regla, el `mkdir` llega al usuario: la barrera ya denegó el push forzado sin preguntar.
+        // Sin regla, el primer `mkdir` llega al usuario.
         await page.waitForFunction((id) => (window.__mageDev.store.getState().pendingByChat[id] ?? []).some((p) => p.view.toolLabel === 'Bash'), tabId, { timeout: CONFIG.actionTimeoutMs });
         const preguntaba = await page.evaluate((id) => window.__mageDev.store.getState().pendingByChat[id].map((p) => p.view.allowScopes.includes('session')), tabId);
         await page.evaluate(async ({ id, sid }) => {
@@ -12166,21 +13434,19 @@ const CHECKS = [
           return { estados: window.__vgBgStates, pendientesMain: snapshot.pending.length };
         }, sessionId);
         const toolText = (request) => String(request?.messages.filter((m) => m.role === 'tool').at(-1)?.content ?? '');
-        const denegado = toolText(fake.stats.requests[1]);
-        const preguntado = toolText(fake.stats.requests[2]);
-        const porRegla = toolText(fake.stats.requests[3]);
+        const preguntado = toolText(fake.stats.requests[1]);
+        const porRegla = toolText(fake.stats.requests[2]);
         const carpetas = ['vg-pregunta', 'vg-regla'].map((name) => fs.existsSync(path.join(cwd, name)));
         const ok =
           preguntaba.length === 1 && preguntaba[0] === true &&
           cierre.fila === 'working' && cierre.enMain === true &&
-          denegado.includes('Mage no permite') && denegado.includes('git push --force') &&
           !preguntado.includes('Mage no permite') && !porRegla.includes('Mage no permite') && carpetas.every(Boolean) &&
           !final.estados.includes('needs_action') && final.pendientesMain === 0 &&
-          fake.stats.completions === 4;
-        return { ok, detail: JSON.stringify({ preguntaba, cierre, final, denegado: denegado.slice(0, 160), preguntado: preguntado.slice(0, 80), porRegla: porRegla.slice(0, 80), carpetas, peticionesAlFalso: fake.stats.completions }) };
+          fake.stats.completions === 3;
+        return { ok, detail: JSON.stringify({ preguntaba, cierre, final, preguntado: preguntado.slice(0, 80), porRegla: porRegla.slice(0, 80), carpetas, peticionesAlFalso: fake.stats.completions }) };
       } finally {
         if (sessionId !== null) await page.evaluate((sid) => window.__mageDev.store.getState().discardBackgroundSession(sid), sessionId);
-        await page.evaluate((id) => window.__mageDev.store.getState().removeCustomProvider(id), PR_BARRIER_PROVIDER.id);
+        await page.evaluate((id) => window.__mageDev.store.getState().removeCustomProvider(id), RULE_IN_MAIN_PROVIDER.id);
         await fake.close();
       }
     },
@@ -12649,20 +13915,21 @@ const CHECKS = [
     },
   },
   {
-    // Carril K (F4.6, U11, U15): Ajustes › Almacenamiento enseña «Mantener la caché de Claude» con sus valores por defecto: suscripción sí, clave de
-    // API no, 100 000 tokens y 8 horas. Solo lee (el perfil es aislado, pero no escribe ajustes); abre Configuración y la cierra.
+    // Carril K (F4.6, U11, U15): Ajustes › Conversaciones enseña «Mantener la caché de Claude» con sus valores por defecto: suscripción sí, clave de
+    // API no, 100 000 tokens y 8 horas. Los dos interruptores son `role=switch` y los dos números `input[type=number]`. Solo lee (el perfil es
+    // aislado, pero no escribe ajustes); abre Configuración y la cierra.
     name: 'K F4.6: Ajustes › Mantener la caché de Claude enseña los valores por defecto (suscripción sí, API no, 100000, 8)',
     async run(page) {
       await openSettingsDialog(page);
       try {
-        await openSection(page, uiRegExp('settings.sections.storage.nav'));
+        await openSection(page, uiRegExp('settings.sections.conversations.nav'));
         const seccion = page.locator('[data-setting="keep-alive"]');
         await seccion.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
         const medido = await page.evaluate(() => {
           const root = document.querySelector('[data-setting="keep-alive"]');
           return {
             secciones: document.querySelectorAll('[data-setting="keep-alive"]').length,
-            casillas: [...root.querySelectorAll('input[type="checkbox"]')].map((input) => input.checked),
+            casillas: [...root.querySelectorAll('[role="switch"]')].map((interruptor) => interruptor.getAttribute('aria-checked') === 'true'),
             numeros: [...root.querySelectorAll('input[type="number"]')].map((input) => input.value),
           };
         });
@@ -12675,32 +13942,29 @@ const CHECKS = [
     },
   },
   {
-    // Carril P (P03): la sección «Biblioteca» de Configuración, contra una cuenta de Claude de PRUEBA dentro del perfil
-    // aislado (MAGE_TEST_LIBRARY_CLAUDE_DIR). Mide las fichas, que la vista previa no escribe nada, y que instalar y
-    // quitar una skill deja en disco lo esperado y lo borra. No lanza ningún CLI ni pulsa Enter. Abre Configuración y la
-    // cierra (error 5 de la skill); autosuficiente con --only=Biblioteca (error 8).
-    name: 'Biblioteca: fichas, vista previa sin efectos, instalar y quitar en una cuenta de prueba',
-    async run(page, { userDataDir }) {
+    // Carril P (P03): «Añadir desde el catálogo» de Skills, contra una cuenta de Claude de PRUEBA dentro del perfil aislado
+    // (MAGE_TEST_LIBRARY_CLAUDE_DIR). Mide las fichas, que la vista previa no escribe nada, y que instalar y quitar una skill
+    // deja en disco lo esperado y lo borra. Lo de las fichas de MCP y plugins (Exa con clave, ECC que ejecuta código) se
+    // lee de la vista de la biblioteca, que es la misma que pinta sus catálogos. No lanza ningún CLI ni pulsa Enter. Abre
+    // Configuración y la cierra (error 5 de la skill); autosuficiente con --only=Skills (error 8).
+    name: 'Skills: «Añadir desde el catálogo» enseña la vista previa sin efectos, instala y quita en una cuenta de Claude de prueba',
+    async run(page, { userDataDir, runDir }) {
       const fixtureRoot = path.join(userDataDir, 'library-fixture');
       const capabilitiesRoot = path.join(userDataDir, 'capabilities');
       const skillDir = path.join(fixtureRoot, LIBRARY_FIXTURE_ACCOUNT_SUFFIX, 'skills', LIBRARY_SKILL_ID);
-      const entry = page.locator(`[data-library-entry="${LIBRARY_SKILL_ID}"]`);
       await openSettingsDialog(page);
       try {
-        await page.locator(MODAL).first().getByRole('tab', { name: uiRegExp('settings.sections.library.nav') }).click();
-        const picker = page.locator('[data-library-account]');
-        await picker.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-        const fixtureValue = await picker.locator('option').evaluateAll(
-          (options, suffix) => options.map((option) => option.value).find((value) => value.endsWith(suffix)) ?? null,
-          LIBRARY_FIXTURE_ACCOUNT_SUFFIX,
-        );
-        if (fixtureValue === null) return { ok: false, detail: 'sin cuenta de prueba: falta MAGE_TEST_LIBRARY_CLAUDE_DIR' };
-        await picker.selectOption(fixtureValue);
-        await entry.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-        const fichas = await measureLibraryCards(page);
-        // Desde R, Exa (MCP stdio con clave) se instala: sin bloqueo para Claude y con la línea de la clave en la bóveda.
-        const fichasOk = fichas.entradas >= LIBRARY_MIN_ENTRIES && fichas.tipo === 'Skill' && fichas.version && fichas.licencia
-          && fichas.codexBloqueo === 'codexSkillsUnmeasured' && fichas.exaClaude === '' && fichas.exaClaveEnBoveda && fichas.eccEjecutaCodigo;
+        if (!(await openSkillsCatalogFor(page, LIBRARY_FIXTURE_ACCOUNT_SUFFIX))) return { ok: false, detail: 'sin cuenta de prueba: falta MAGE_TEST_LIBRARY_CLAUDE_DIR' };
+        const fichas = await measureCatalogSkill(page);
+        await page.screenshot({ path: path.join(runDir, 'skills-catalogo.png') });
+        const vista = await page.evaluate(() => window.mage.libraryView());
+        const entrada = (id) => vista.entries.find((item) => item.id === id);
+        const filasEsperadas = vista.entries.filter((item) => ['skill', 'agent', 'hook'].includes(item.kind)).length;
+        // Desde R, Exa (MCP stdio con clave) se instala: sin bloqueo para Claude y pidiendo una clave. ECC ejecuta código.
+        const exa = entrada('exa-mcp');
+        const fichasOk = vista.entries.length >= LIBRARY_MIN_ENTRIES && fichas.filas === filasEsperadas && filasEsperadas > 0 && fichas.tipo && fichas.version && fichas.licencia
+          && fichas.claudeBloqueo === '' && fichas.codexBloqueo === ''
+          && exa?.blocks.claude === null && exa.requiresSecrets.length > 0 && entrada('ecc')?.runsCode === true;
 
         // Sin efectos: abrir la vista previa y cancelarla no cambia ni un fichero.
         const antes = [...listTreeWithSizes(fixtureRoot), '--', ...listTreeWithSizes(capabilitiesRoot)];
@@ -12723,7 +13987,7 @@ const CHECKS = [
         const instalada = skillSha === LIBRARY_SKILL_SHA256 && licenseSha === LIBRARY_LICENSE_SHA256;
 
         // Quitar: el estado de la ficha llega tras recargar la vista, o sea con la acción ya aplicada.
-        await entry.locator('[data-library-action="remove"]').click();
+        await page.locator('[data-record-list="catalog"] [data-library-action="remove"]').click();
         await page.locator(`[data-library-entry="${LIBRARY_SKILL_ID}"][data-library-status="none"]`).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
         const registro = readIfExists(path.join(capabilitiesRoot, 'library.json'));
         const instalaciones = registro === null ? null : JSON.parse(registro).installs;
@@ -12739,11 +14003,99 @@ const CHECKS = [
     },
   },
   {
-    // «Capacidades». Skills con su ORIGEN (catálogo con skills sembradas) y Organización con las políticas
-    // FALSAS del HOME de prueba (policy-limits, remote-settings, managed-settings y un drop-in). Mide que ningún valor
-    // secreto sembrado llega al DOM. No lanza ningún CLI ni pulsa Enter. Abre Configuración y la cierra (error 5);
-    // autosuficiente con --only=Capacidades (error 8). Siembra y deshace lo suyo.
-    name: 'Capacidades: Skills con su origen y Organización con las políticas sembradas, sin secretos en el DOM',
+    // Skills de Codex (decisión de la 0.1.8): el catálogo instala una skill en una cuenta de Codex de PRUEBA, bajo su
+    // CODEX_HOME\skills (MAGE_TEST_LIBRARY_CODEX_DIR, dentro del perfil aislado), y la quita. Es la misma ruta de ficheros que
+    // Claude: no lanza ningún CLI ni pulsa Enter. Abre Configuración y la cierra (error 5); autosuficiente con --only=Skills (error 8).
+    name: 'Skills: el catálogo instala una skill en una cuenta de Codex de prueba bajo CODEX_HOME\\skills y la quita',
+    async run(page, { userDataDir }) {
+      const fixtureRoot = path.join(userDataDir, 'library-fixture');
+      const capabilitiesRoot = path.join(userDataDir, 'capabilities');
+      const skillDir = path.join(fixtureRoot, LIBRARY_CODEX_FIXTURE_ACCOUNT_SUFFIX, 'skills', LIBRARY_SKILL_ID);
+      const dialog = page.locator(`[data-library-preview="${LIBRARY_SKILL_ID}"]`);
+      await openSettingsDialog(page);
+      try {
+        if (!(await openSkillsCatalogFor(page, LIBRARY_CODEX_FIXTURE_ACCOUNT_SUFFIX))) return { ok: false, detail: 'sin cuenta de Codex de prueba: falta MAGE_TEST_LIBRARY_CODEX_DIR' };
+        // La vista previa de Codex ya no está bloqueada: lista los ficheros bajo `<CODEX_HOME>/skills/<nombre>` y deja instalar.
+        const antes = listTreeWithSizes(fixtureRoot);
+        const rutas = (await openLibraryPreview(page)).map((ruta) => ruta.split('\\').join('/'));
+        const bajoCodexHome = rutas.length === 2 && rutas.every((ruta) => ruta.includes(`/${LIBRARY_CODEX_FIXTURE_ACCOUNT_SUFFIX}/skills/${LIBRARY_SKILL_ID}/`));
+        const instalable = await dialog.locator('[data-library-action="install"]').isEnabled();
+        const sinEfectos = JSON.stringify(antes) === JSON.stringify(listTreeWithSizes(fixtureRoot));
+        await dialog.locator('[data-library-action="install"]').click();
+        await page.locator('[data-library-notice="done"]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        await dialog.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+        await page.locator(`[data-library-entry="${LIBRARY_SKILL_ID}"][data-library-status="installed"]`).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const instalada = sha256OfFile(path.join(skillDir, 'SKILL.md')) === LIBRARY_SKILL_SHA256 && sha256OfFile(path.join(skillDir, 'LICENSE')) === LIBRARY_LICENSE_SHA256;
+        const registrada = JSON.parse(readIfExists(path.join(capabilitiesRoot, 'library.json')) ?? '{"installs":[]}').installs.map((item) => item.engine);
+        await page.locator('[data-record-list="catalog"] [data-library-action="remove"]').click();
+        await page.locator(`[data-library-entry="${LIBRARY_SKILL_ID}"][data-library-status="none"]`).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const instalaciones = JSON.parse(readIfExists(path.join(capabilitiesRoot, 'library.json')) ?? '{"installs":[]}').installs;
+        const quitada = !fs.existsSync(path.join(skillDir, 'SKILL.md')) && !fs.existsSync(path.join(skillDir, 'LICENSE')) && instalaciones.length === 0;
+        const ok = bajoCodexHome && instalable && sinEfectos && instalada && JSON.stringify(registrada) === JSON.stringify(['codex']) && quitada;
+        return { ok, detail: `rutas=${JSON.stringify(rutas)} bajoCodexHome=${bajoCodexHome} instalable=${instalable} sinEfectos=${sinEfectos} instalada=${instalada} registrada=${JSON.stringify(registrada)} quitada=${quitada}` };
+      } finally {
+        await page.keyboard.press('Escape');
+        await page.locator(MODAL).first().waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+      }
+    },
+  },
+  {
+    // Desinstalar una skill propia: «Desinstalar» pide confirmación en la línea («no se puede deshacer»); «No» no borra nada;
+    // confirmar borra su carpeta de la cuenta de prueba (el HOME de la tanda) y la skill sale de la lista. Las de la organización
+    // y las de un plugin no lo ofrecen: llevan su candado. Siembra y deshace lo suyo; sin CLI ni Enter. Abre Configuración y la cierra.
+    name: 'Skills: desinstalar una skill propia la borra de la cuenta de prueba tras confirmar',
+    async run(page, { userDataDir }) {
+      if (HARNESS_HOME === os.homedir()) return { ok: false, notRunnable: true, detail: 'HOME real: no se escribe en él' };
+      const cuenta = path.join(HARNESS_HOME, '.claude');
+      const sembrados = seedCapabilitiesFixture(cuenta, userDataDir);
+      const carpeta = path.join(cuenta, 'skills', 'vg-borrar');
+      const abrir = async (nombre) => {
+        await page.locator(`[data-capability-row="${nombre}"] button`).click();
+        await page.locator(`[data-skill-detail="${nombre}"]`).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+      };
+      const quitar = page.getByRole('button', { name: ui('settings.skills.uninstall'), exact: true });
+      await openSettingsDialog(page);
+      try {
+        await page.locator(MODAL).first().getByRole('tab', { name: uiRegExp('settings.sections.skills.nav') }).click();
+        if (!(await selectCapabilityAccount(page, cuenta))) return { ok: false, detail: 'sin la cuenta de prueba en el selector' };
+        await page.locator('[data-capability-row="vg-borrar"]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        // Con candado: la de la organización y la de un plugin no ofrecen desinstalar.
+        await abrir('vg-org');
+        const orgSinBoton = await quitar.count();
+        await abrir('vgplug:vg-de-plugin');
+        const pluginSinBoton = await quitar.count();
+        // Cancelar no borra.
+        await abrir('vg-borrar');
+        await quitar.click();
+        const aviso = page.locator(`${MODAL} [role="alert"]`).filter({ hasText: ui('settings.skills.uninstallConfirm') });
+        await aviso.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const textoAviso = (await aviso.textContent()) ?? '';
+        await aviso.getByRole('button', { name: ui('settings.records.no'), exact: true }).click();
+        await aviso.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+        const trasCancelar = fs.existsSync(path.join(carpeta, 'SKILL.md'));
+        // Confirmar borra la carpeta y la quita de la lista.
+        await quitar.click();
+        await aviso.getByRole('button', { name: ui('settings.skills.uninstallConfirm'), exact: true }).click();
+        await page.locator('[data-capability-row="vg-borrar"]').waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+        const borrada = !fs.existsSync(carpeta);
+        const cache = JSON.parse(fs.readFileSync(path.join(userDataDir, 'command-catalog.json'), 'utf8'));
+        const enCache = (cache.byAccount[cuenta]?.commands ?? []).some((comando) => comando.name === 'vg-borrar');
+        const vecinas = fs.existsSync(path.join(cuenta, 'skills', 'vg-mia', 'SKILL.md'));
+        const ok = orgSinBoton === 0 && pluginSinBoton === 0 && trasCancelar && textoAviso.includes('/vg-borrar') && borrada && !enCache && vecinas;
+        return { ok, detail: JSON.stringify({ orgSinBoton, pluginSinBoton, trasCancelar, textoAviso, borrada, enCache, vecinas }) };
+      } finally {
+        await page.keyboard.press('Escape');
+        await page.locator(MODAL).first().waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+        restoreCapabilitiesFixture(sembrados);
+      }
+    },
+  },
+  {
+    // Skills con su ORIGEN (skills sembradas en el disco) y Organización con las políticas FALSAS del HOME de prueba
+    // (policy-limits, remote-settings, managed-settings y un drop-in): la frase de cabecera cuenta lo sembrado. Mide que
+    // ningún valor secreto sembrado llega al DOM. No lanza ningún CLI ni pulsa Enter. Abre Configuración y la cierra
+    // (error 5); autosuficiente con --only="Skills y Organización" (error 8). Siembra y deshace lo suyo.
+    name: 'Skills y Organización: origen y políticas sembradas, sin secretos en el DOM',
     async run(page, { userDataDir, runDir }) {
       if (HARNESS_HOME === os.homedir()) return { ok: false, notRunnable: true, detail: 'HOME real: no se escribe en él' };
       const cuenta = path.join(HARNESS_HOME, '.claude');
@@ -12762,68 +14114,114 @@ const CHECKS = [
     },
   },
   {
-    // Detalle de una skill: sin fichero, «Contenido» lo dice; con fichero, «Resumen» trae su ruta y «Contenido» su cabecera en
-    // tabla y su cuerpo. «Probar en chat» cierra Configuración y deja «/vg-mia » en el prompt de una pestaña nueva de esa cuenta,
-    // sin enviar ni arrancar el CLI. Siembra y deshace lo suyo; cierra la pestaña y repone la cuenta activa.
-    name: 'Capacidades: el detalle de una skill enseña su SKILL.md y «Probar en chat» deja /nombre sin enviar',
+    // Detalle de una skill: sin fichero (borrado tras listarla), «Contenido» lo dice; con fichero, «Resumen» trae su ruta y su origen y «Contenido» su
+    // cabecera en tabla y su cuerpo. Ofrece copiar el nombre y abrir la carpeta, y ya no ofrece «Probar en chat» (se quitó:
+    // abría una conversación nueva). Siembra y deshace lo suyo; no toca pestañas ni la cuenta activa.
+    name: 'Skills: el detalle enseña su SKILL.md, su origen y no ofrece «Probar en chat»',
     async run(page, { userDataDir, runDir }) {
       if (HARNESS_HOME === os.homedir()) return { ok: false, notRunnable: true, detail: 'HOME real: no se escribe en él' };
       const cuenta = path.join(HARNESS_HOME, '.claude');
-      const cuentaPrevia = await page.evaluate(() => window.__mageDev.store.getState().activeAccountId);
       const sembrados = seedCapabilitiesFixture(cuenta, userDataDir);
-      let pestanaNueva = null;
       await openSettingsDialog(page);
       try {
         await page.locator(MODAL).first().getByRole('tab', { name: uiRegExp('settings.sections.skills.nav') }).click();
         if (!(await selectCapabilityAccount(page, cuenta))) return { ok: false, detail: 'sin la cuenta de prueba en el selector' };
         const medido = {};
-        await page.locator('[data-capability-row="vg-proyecto"] [data-capability-open]').click();
+        // La lista sale del disco: para el caso «sin fichero» se borra el SKILL.md de la del proyecto ya listada.
+        await page.locator('[data-capability-row="vg-proyecto"]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        fs.rmSync(path.join(HARNESS_HOME, 'vg-proyecto-repo', '.claude', 'skills', 'vg-proyecto', 'SKILL.md'), { force: true });
+        await page.locator('[data-capability-row="vg-proyecto"] button').click();
         await page.locator('[data-skill-detail="vg-proyecto"] [data-skill-detail-tab="content"]').click();
         medido.sinFichero = await page.locator('[data-skill-content="missing"]').count();
-        await page.locator('[data-skill-detail-back]').click();
-        await page.locator('[data-capability-row="vg-mia"] [data-capability-open]').click();
+        await page.locator('[data-capability-row="vg-mia"] button').click();
         const detalle = page.locator('[data-skill-detail="vg-mia"]');
         await detalle.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
         medido.linea = await detalle.locator('[data-skill-byline]').textContent();
         await detalle.locator('[data-skill-field="location"] dd').filter({ hasText: 'vg-mia' }).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
         medido.ruta = await detalle.locator('[data-skill-field="location"] dd').textContent();
+        medido.origen = await detalle.locator('[data-skill-field="origin"] dd').textContent();
+        medido.copiar = await detalle.locator('[data-skill-copy]').count();
+        medido.carpeta = await detalle.locator('[data-skill-folder]').count();
+        medido.probarEnChat = await page.locator(`${MODAL} [data-skill-try], ${MODAL} button:text-matches("probar en chat|try in chat", "i")`).count();
         await detalle.locator('[data-skill-detail-tab="content"]').click();
         const contenido = detalle.locator('[data-skill-content="ok"]');
         await contenido.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
         medido.cabecera = await detalle.locator('[data-frontmatter-key]').evaluateAll((n) => n.map((x) => x.getAttribute('data-frontmatter-key')));
         medido.cuerpo = (await contenido.textContent()) ?? '';
         await page.screenshot({ path: path.join(runDir, 'capacidades-skill-detalle.png') });
-        await detalle.locator('[data-skill-try]').click();
-        await page.locator(MODAL).first().waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
-        await page.waitForFunction(() => { const s = window.__mageDev.store.getState(); return s.draftByChat[s.activeTabId]?.text === '/vg-mia '; }, null, { timeout: CONFIG.actionTimeoutMs }).catch(() => undefined);
-        const tras = await page.evaluate(() => {
-          const s = window.__mageDev.store.getState();
-          const tab = s.tabs.find((t) => t.id === s.activeTabId);
-          return { tabId: s.activeTabId, cuenta: tab?.accountId ?? null, borrador: s.draftByChat[s.activeTabId]?.text ?? null, sesion: s.sessionIdByChat[s.activeTabId] ?? null };
-        });
-        pestanaNueva = tras.tabId;
         const ok = medido.sinFichero === 1 && (medido.linea ?? '').includes('/vg-mia') && (medido.ruta ?? '').includes('vg-mia')
-          && JSON.stringify(medido.cabecera) === JSON.stringify(['name', 'description']) && medido.cuerpo.includes('Cuerpo de prueba.')
-          && tras.borrador === '/vg-mia ' && (tras.cuenta ?? '').toLowerCase() === cuenta.toLowerCase() && tras.sesion === null;
-        return { ok, detail: JSON.stringify({ medido, tras }) };
+          && medido.origen === ui('capabilities.skills.origin.user') && medido.copiar === 1 && medido.carpeta === 1 && medido.probarEnChat === 0
+          && JSON.stringify(medido.cabecera) === JSON.stringify(['name', 'description']) && medido.cuerpo.includes('Cuerpo de prueba.');
+        return { ok, detail: JSON.stringify(medido) };
       } finally {
-        if (pestanaNueva !== null) {
-          await page.evaluate((id) => { const st = window.__mageDev.store.getState(); st.setDraft(id, null); return st.closeTab(id); }, pestanaNueva);
-        }
-        if ((await page.locator(MODAL).count()) > 0) {
-          await page.keyboard.press('Escape');
-          await page.locator(MODAL).first().waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
-        }
-        await page.evaluate((id) => window.__mageDev.store.getState().setActiveAccount(id), cuentaPrevia);
+        await page.keyboard.press('Escape');
+        await page.locator(MODAL).first().waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
         restoreCapabilitiesFixture(sembrados);
       }
     },
   },
   {
-    // Plugins (los instalados y Descubrir de un marketplace FALSO del HOME de prueba, ordenado por instalaciones)
-    // y «MCP y conectores» con la tabla de Conectores y su Descubrir. NO pulsa Instalar: lanzaría el CLI. Sin Enter. Abre
-    // Configuración y la cierra (error 5); autosuficiente con --only=Capacidades: Plugins (error 8). Siembra y deshace lo suyo.
-    name: 'Capacidades: Plugins (tuyos y descubrir) y MCP y conectores en tabla, sin instalar nada',
+    // Una skill instalada desde el catálogo sale sin reiniciar: en Ajustes › Skills (se lee del disco) y en el «/» de una
+    // pestaña NUEVA de esa cuenta (main la añade a la caché del catálogo). Su nombre no es el de su carpeta: el detalle enseña
+    // su SKILL.md y se desinstala desde Ajustes (no desde el catálogo); eso la saca de los dos, con la pestaña ya
+    // abierta (main avisa y el «/» relee la caché). Cuenta de Claude del HOME de prueba; siembra y deshace lo suyo. Sin CLI
+    // ni Enter: la pestaña no tiene sesión. Abre Configuración y la cierra (error 5); deja una pestaña de más, que la
+    // restauración retira (error 8).
+    name: 'Skills: una skill añadida desde el catálogo sale en Ajustes y en el menú «/» sin reiniciar',
+    state: { tabs: 1 },
+    async run(page, { userDataDir }) {
+      if (HARNESS_HOME === os.homedir()) return { ok: false, notRunnable: true, detail: 'HOME real: no se escribe en él' };
+      const cuenta = path.join(HARNESS_HOME, '.claude');
+      const sembrados = seedCapabilitiesFixture(cuenta, userDataDir);
+      const fila = page.locator(`[data-capability-row="${LIBRARY_SKILL_NAME}"]`);
+      const cerrarAjustes = async () => {
+        await page.keyboard.press('Escape');
+        await page.locator(MODAL).first().waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+      };
+      try {
+        await openSettingsDialog(page);
+        if (!(await installCatalogSkillFor(page, cuenta))) return { ok: false, detail: 'sin la cuenta de prueba en los selectores' };
+        await fila.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const enAjustes = await fila.count();
+        await cerrarAjustes();
+        const pestana = await page.evaluate(async (dir) => {
+          const store = window.__mageDev.store;
+          const account = store.getState().accounts.find((a) => a.id.toLowerCase() === dir.toLowerCase());
+          if (account === undefined) return null;
+          const cwd = store.getState().tabs.find((tab) => tab.id === store.getState().activeTabId)?.cwd ?? '';
+          await store.getState().newTab({ accountId: account.id, cwd, model: 'haiku', provider: 'claude' });
+          const state = store.getState();
+          return { provider: state.tabs.find((tab) => tab.id === state.activeTabId)?.provider ?? null, sesion: state.sessionIdByChat[state.activeTabId] ?? null };
+        }, cuenta);
+        if (pestana === null) return { ok: false, detail: 'sin la cuenta de prueba en el store' };
+        const conSkill = await slashNamesFor(page, '/tdd');
+        await openSettingsDialog(page);
+        await page.locator(MODAL).first().getByRole('tab', { name: uiRegExp('settings.sections.skills.nav') }).click();
+        if (!(await selectCapabilityAccount(page, cuenta))) return { ok: false, detail: 'sin la cuenta de prueba en el selector' };
+        const detalle = await measureLibrarySkillDetail(page);
+        await uninstallLibrarySkillFromSettings(page);
+        // La biblioteca quita los ficheros que instaló y puede dejar la carpeta vacía: se mira el SKILL.md.
+        const carpetaQuitada = !fs.existsSync(path.join(cuenta, 'skills', LIBRARY_SKILL_ID, 'SKILL.md'));
+        await cerrarAjustes();
+        const sinSkill = await slashNamesFor(page, '/tdd');
+        const cache = JSON.parse(fs.readFileSync(path.join(userDataDir, 'command-catalog.json'), 'utf8')).byAccount[cuenta]?.commands ?? [];
+        const enCache = cache.some((c) => c.name === LIBRARY_SKILL_NAME);
+        const ok = enAjustes === 1 && pestana.provider === 'claude' && pestana.sesion === null
+          && conSkill.includes(`/${LIBRARY_SKILL_NAME}`) && !sinSkill.includes(`/${LIBRARY_SKILL_NAME}`) && !enCache
+          && detalle.sinFichero === 0 && detalle.caracteres > 0 && carpetaQuitada;
+        return { ok, detail: JSON.stringify({ enAjustes, pestana, conSkill, sinSkill, enCache, detalle, carpetaQuitada }) };
+      } finally {
+        if ((await page.locator(MODAL).count()) > 0) await cerrarAjustes();
+        restoreCapabilitiesFixture(sembrados);
+      }
+    },
+  },
+  {
+    // Plugins (los instalados con su detalle y Descubrir de un marketplace FALSO del HOME de prueba, ordenado por instalaciones, más
+    // el catálogo de plugins de Mage) y «MCP y conectores» con los conectores por cuenta y el catálogo de MCP. NO pulsa Instalar,
+    // el interruptor ni confirmar Desinstalar: lanzarían el CLI. Sin Enter. Abre Configuración y la cierra (error 5);
+    // autosuficiente con --only=Plugins y MCP (error 8). Siembra y deshace lo suyo.
+    name: 'Plugins y MCP: instalados, descubrir y catálogo, sin instalar nada',
     async run(page, { runDir }) {
       if (HARNESS_HOME === os.homedir()) return { ok: false, notRunnable: true, detail: 'HOME real: no se escribe en él' };
       const cuenta = path.join(HARNESS_HOME, '.claude');
@@ -12951,6 +14349,35 @@ const CHECKS = [
     },
   },
   {
+    // La página del navegador es una vista NATIVA que se pinta siempre encima del HTML: cuando un menú o un diálogo tapa su
+    // hueco, el panel la congela en una captura (`img[data-browser-frozen]`), aparca la vista y, al destaparse, la devuelve.
+    // Mismo montaje que la vecina (servidor local de páginas, pestaña del runtime propio, sin Enter en el prompt). Mide con un
+    // `div` fijo encima del hueco y con Configuración, anota cuánto tarda la captura y deja todo como estaba: el diálogo que
+    // abre lo cierra (error 5) y el `div` se quita aunque la medida se corte.
+    name: 'Navegador: con un menú o un diálogo encima, la página se congela en una captura y vuelve al cerrarlo',
+    async run(page, { userDataDir }) {
+      const pages = await startCountingPageServer();
+      const fake = await startFakeOpenAiServer();
+      let tabId = null;
+      try {
+        ({ tabId } = await openRuntimeTab(page, { fake, userDataDir, provider: BROWSER_TURN_PROVIDER, model: QUEUE_TURN_MODEL }));
+        const sessionId = await page.evaluate((id) => window.__mageDev.store.getState().ensureSession(id), tabId);
+        await page.evaluate(() => window.__mageDev.panelStore.getState().revealPanelById('browser'));
+        await page.locator('[data-browser-panel]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const medido = await measureBrowserCoverFreeze(page, sessionId, pages);
+        const { frozenAfterMs, ...flags } = medido;
+        const ok = Object.values(flags).every((value) => value === true);
+        return { ok, detail: JSON.stringify(medido) };
+      } finally {
+        await page.evaluate(() => document.getElementById('vg-browser-cover')?.remove());
+        if (tabId !== null) await page.evaluate((id) => window.__mageDev.store.getState().closeTab(id), tabId);
+        await page.evaluate((id) => window.__mageDev.store.getState().removeCustomProvider(id), BROWSER_TURN_PROVIDER.id);
+        await fake.close();
+        await pages.close();
+      }
+    },
+  },
+  {
     // Enlaces del chat: el botón derecho abre un menú con tres elementos y Ctrl+clic va al navegador EXTERNO (`linkOpener.external`
     // sustituido por un espía vía __mageDev: no se abre nada). Sin Enter ni CLI. No se prueba el clic normal: abriría el integrado con red.
     name: 'Chat: menú de enlace y Ctrl+clic al navegador externo',
@@ -12986,25 +14413,65 @@ const CHECKS = [
     },
   },
   {
-    // Carril R (R04): la entrada «Tareas programadas» del lateral (sustituye a la sección «Tareas»). Solo mide el DOM:
-    // no pulsa Enter ni lanza ningún CLI.
-    name: 'R: el lateral tiene la entrada Tareas programadas',
-    async run(page) {
-      const medido = await page.evaluate(() => {
-        const sidebar = document.querySelector('[data-chat-sidebar]');
-        const entrada = sidebar?.querySelector('[data-scheduled-tasks-entry]') ?? null;
-        const others = [...(sidebar?.querySelector('[data-sidebar-list]')?.children ?? [])].filter((node) => node !== entrada);
-        return {
-          lateral: document.querySelectorAll('[data-chat-sidebar]').length,
-          entradas: sidebar?.querySelectorAll('[data-scheduled-tasks-entry]').length ?? 0,
-          seccionesViejas: sidebar?.querySelectorAll('[data-tasks-section]').length ?? 0,
-          // Antes que cualquier otro grupo del lateral (si no hay ninguno, basta con que exista).
-          otrosGrupos: others.length,
-          antes: entrada !== null && others.every((node) => (entrada.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0),
-        };
-      });
-      const ok = medido.lateral === 1 && medido.entradas === 1 && medido.seccionesViejas === 0 && medido.antes;
-      return { ok, detail: JSON.stringify(medido) };
+    // Paneles (0.1.8): Tareas programadas y Artifacts son paneles visibles por defecto, apilados en secciones plegables bajo
+    // Conversaciones (zona de abajo del borde izquierdo); la lista de Conversaciones ya no tiene la entrada «Tareas».
+    // Mide por `data-*` y `getBoundingClientRect` que los dos están montados A LA VEZ debajo del de Conversaciones y que
+    // «Ver todas» y «Ver todos» abren sus pantallas. Siembra la lista de artifacts (sin red) y deja todo como estaba:
+    // cierra lo que abre. No pulsa Enter ni lanza ningún CLI.
+    name: 'Paneles: Tareas y Artifacts se ven bajo Conversaciones en un perfil nuevo',
+    state: { panel: 'tasks' },
+    async run(page, { runDir }) {
+      await sembrarArtifacts(page);
+      try {
+        const medido = await page.evaluate(() => {
+          const rect = (selector) => {
+            const node = document.querySelector(selector);
+            if (node === null) return null;
+            const r = node.getBoundingClientRect();
+            return { top: Math.round(r.top), bottom: Math.round(r.bottom), left: Math.round(r.left), height: Math.round(r.height) };
+          };
+          return {
+            conversaciones: rect('[data-zone-pane="left-a"]'),
+            zonaApilada: rect('[data-zone-pane="left-b"]'),
+            tareas: rect('[data-stacked-toggle="tasks"]'),
+            artifacts: rect('[data-stacked-toggle="artifacts"]'),
+            panelTareas: document.querySelectorAll('[data-tasks-panel]').length,
+            seccionesAbiertas: [...document.querySelectorAll('[data-stacked-panel]')].map((n) => `${n.getAttribute('data-stacked-panel')}:${n.getAttribute('data-open')}`),
+            entradasViejas: document.querySelectorAll('[data-chat-sidebar] [data-scheduled-tasks-entry]').length,
+          };
+        });
+        const { conversaciones, zonaApilada, tareas, artifacts } = medido;
+        const colocados = conversaciones !== null && zonaApilada !== null && tareas !== null && artifacts !== null
+          && zonaApilada.top >= conversaciones.bottom - 1 && tareas.top >= conversaciones.bottom - 1
+          && artifacts.top >= tareas.bottom - 1 && tareas.height > 0 && artifacts.height > 0
+          && tareas.top >= zonaApilada.top - 1 && artifacts.bottom <= zonaApilada.bottom + 1;
+        // «Ver todas» abre la pantalla de Tareas; se cierra con su ✕ y se espera a su desmontaje.
+        await page.locator('[data-tasks-panel] [data-tasks-panel-open-all]').click();
+        const pantallaTareas = page.locator('[data-scheduled-tasks]');
+        await pantallaTareas.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        await page.locator('[data-scheduled-close]').click();
+        await pantallaTareas.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+        // La lista compacta de Artifacts se vuelve a montar (plegar y desplegar) y lee la lista sembrada.
+        const alternar = page.locator('[data-stacked-toggle="artifacts"]');
+        await alternar.click();
+        await page.locator('[data-artifacts-compact]').waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+        await alternar.click();
+        await page.locator('[data-artifacts-compact-row="vgCreadoA"]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const filaCompacta = (await page.locator('[data-artifacts-compact-row="vgCreadoA"]').textContent())?.includes('vg-artifact-a') === true;
+        await page.screenshot({ path: path.join(runDir, 'paneles-tareas-artifacts.png') });
+        // «Ver todos» abre la pantalla de Artifacts.
+        await page.locator('[data-artifacts-compact] [data-artifacts-open-library]').click();
+        await page.locator('[data-artifacts-library]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const ok = colocados && medido.panelTareas === 1 && medido.entradasViejas === 0 && filaCompacta
+          && JSON.stringify(medido.seccionesAbiertas) === '["tasks:true","artifacts:true"]';
+        return { ok, detail: JSON.stringify({ ...medido, colocados, filaCompacta }) };
+      } finally {
+        await restaurarArtifacts(page);
+        if (await page.locator('[data-scheduled-tasks]').count() > 0) {
+          await page.evaluate(() => window.__mageDev.store.getState().closeScheduledTasks());
+          await page.locator('[data-scheduled-tasks]').waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+        }
+      }
     },
   },
   {
@@ -13012,9 +14479,10 @@ const CHECKS = [
     // carpeta no deja guardar (el selector nativo no se puede pulsar desde CDP) y Escape cierra SOLO el diálogo. Quien abre
     // un diálogo lo cierra (error 5) y se espera a su desmontaje (error 6).
     name: 'R: Tareas programadas: Nueva tarea no deja guardar sin carpeta y Escape solo cierra el diálogo',
+    state: { panel: 'tasks' },
     async run(page) {
-      const entrada = page.locator('[data-chat-sidebar] [data-scheduled-tasks-entry]');
-      if (await entrada.count() !== 1) return { ok: false, detail: `entradas «Tareas programadas»: ${await entrada.count()} (se esperaba 1)` };
+      const entrada = page.locator('[data-tasks-panel] [data-tasks-panel-open-all]');
+      if (await entrada.count() !== 1) return { ok: false, detail: `botones «Ver todas» del panel de tareas: ${await entrada.count()} (se esperaba 1)` };
       await entrada.click();
       const pantalla = page.locator('[data-scheduled-tasks]');
       await pantalla.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
@@ -13107,6 +14575,7 @@ const CHECKS = [
     // pulsa Enter y no lanza ningún CLI. El menú ⋯ se cierra con Escape y la pantalla sigue abierta (decisión 13-11: el
     // Escape es del menú mientras esté abierto, `useDialogA11y`). Escribe un SKILL.md en el HOME de PRUEBA: nunca contra el HOME real.
     name: 'Tareas programadas: pantalla, programar, activar, buscar, duplicar, eliminar, Mantener activo y De Claude Desktop',
+    state: { panel: 'tasks' },
     async run(page, { userDataDir, runDir }) {
       const cuenta = await page.evaluate(() => {
         const state = window.__mageDev.store.getState();
@@ -13136,7 +14605,7 @@ const CHECKS = [
           schedule: await page.evaluate(() => ({ kind: 'weekly', weekday: (new Date().getDay() + 3) % 7, time: { hour: 10, minute: 0 }, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone })),
         });
         await page.evaluate(() => window.__mageDev.taskStore.getState().load());
-        await page.locator('[data-chat-sidebar] [data-scheduled-tasks-entry]').click();
+        await page.locator('[data-tasks-panel] [data-tasks-panel-open-all]').click();
         await page.locator('[data-scheduled-tasks]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
         await tarjeta(creada.id).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
         medido.nextRun = await tarjeta(creada.id).getAttribute('data-next-run');
@@ -13801,6 +15270,20 @@ const CHECKS = [
     },
   },
   {
+    // Sin Enter ni CLI: la conversacion se simula con un `resumeSessionId` sembrado en una temporal (basta para
+    // que sea apilable); la pila de cerradas y las pestañas se dejan como estaban.
+    name: 'Pestañas: Ctrl+Mayús+T reabre la última pestaña cerrada',
+    async run(page) {
+      const previo = await snapshotTabsState(page);
+      const pilaPrevia = await page.evaluate(() => window.__mageDev.store.getState().closedTabs);
+      try {
+        return await medirReabrirPestanaCerrada(page);
+      } finally {
+        await restoreTabsState(page, { ...previo, closedTabs: pilaPrevia });
+      }
+    },
+  },
+  {
     // Grupo 0 (0.1.2, ficha D11 de P-032): UN turno minimo de verdad, de punta a punta — teclear, Enter,
     // proceso del CLI, respuesta pintada. Es la unica comprobacion que envia: todas las demas miden sin
     // gastar. Contra Claude con el modelo y el esfuerzo mas bajos; si la cuenta lleva gastado mas del
@@ -14097,10 +15580,14 @@ async function typeInPrompt(page, text) {
 }
 
 // Vacia el editor por teclado (Ctrl+A + Backspace): no hay `fill` en un contenteditable.
-// Seccion "Carpetas de confianza" de Configuracion: mete una carpeta en los ajustes, comprueba que
-// aparece listada y que "Retirar" la quita. Deja los ajustes como estaban.
+// Seccion "Carpetas de confianza" de Configuracion: mete una carpeta en los ajustes, comprueba que aparece como fila,
+// que "Retirar" pide confirmacion en la linea y solo confirmarla la quita, y que "Deshacer" la vuelve a autorizar.
+// Deja los ajustes como estaban.
 async function medirSeccionDeConfianza(page, folder) {
-  const previo = await page.evaluate(() => window.__mageDev.store.getState().settings.trustedFolders);
+  const previo = await page.evaluate(() => {
+    const { trustedFolders, distrustedFolders } = window.__mageDev.store.getState().settings;
+    return { trustedFolders, distrustedFolders };
+  });
   await page.evaluate((f) => {
     const dev = window.__mageDev;
     dev.store.setState((s) => ({ settings: { ...s.settings, trustedFolders: [f] } }));
@@ -14108,22 +15595,36 @@ async function medirSeccionDeConfianza(page, folder) {
   }, folder);
   await page.waitForTimeout(CONFIG.settleMs);
   await page.getByRole('tab', { name: uiRegExp('settings.sections.trustedFolders.nav') }).click();
-  await page.waitForTimeout(CONFIG.settleMs);
-
-  const listada = await page.getByTitle(folder).isVisible().catch(() => false);
+  const lista = page.locator('[data-record-list="trusted-folders"]');
+  const fila = lista.locator(`[data-trusted-folder="${cssAttr(folder)}"]`);
+  const autorizadas = () => page.evaluate(() => window.__mageDev.store.getState().settings.trustedFolders.length);
+  const listada = await fila.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs }).then(() => true, () => false);
+  const medido = { listada, pideConfirmar: false, trasPedirlo: -1, trasCancelar: -1, trasRetirar: -1, trasDeshacer: -1 };
   if (listada) {
-    await page.getByRole('button', { name: ui('settings.trustedFolders.revokeAria', { folder }) }).click();
-    await page.waitForTimeout(CONFIG.settleMs);
+    await fila.locator('button').first().click();
+    const retirar = lista.getByRole('button', { name: ui('settings.trustedFolders.revoke'), exact: true });
+    await retirar.click();
+    const confirmacion = lista.locator('[role="alert"]');
+    medido.pideConfirmar = await confirmacion.isVisible();
+    medido.trasPedirlo = await autorizadas();
+    await confirmacion.getByRole('button', { name: ui('settings.records.no'), exact: true }).click();
+    medido.trasCancelar = await autorizadas();
+    await retirar.click();
+    await confirmacion.getByRole('button', { name: ui('settings.trustedFolders.revoke'), exact: true }).click();
+    await fila.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+    medido.trasRetirar = await autorizadas();
+    await page.getByRole('button', { name: ui('settings.records.undo'), exact: true }).click();
+    await fila.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+    medido.trasDeshacer = await autorizadas();
   }
-  const trasRetirar = await page.evaluate(() => window.__mageDev.store.getState().settings.trustedFolders.length);
 
-  await page.evaluate((trustedFolders) => {
+  await page.evaluate((anterior) => {
     const dev = window.__mageDev;
-    dev.store.setState((s) => ({ settings: { ...s.settings, trustedFolders } }));
+    dev.store.setState((s) => ({ settings: { ...s.settings, ...anterior } }));
     dev.store.getState().closeSettings();
   }, previo);
   await page.waitForTimeout(CONFIG.settleMs);
-  return { listada, trasRetirar };
+  return medido;
 }
 
 async function clearPrompt(page) {
@@ -14145,21 +15646,25 @@ async function selectedTabLabel(tablist) {
 
 // --- Seccion "Notificaciones" ---------------------------------------------------------------------
 
-// Reglas guardadas: se cuenta el campo de patron, que existe una vez por regla.
-function notificationRuleRows(page) {
-  return page.getByRole('textbox', { name: ui('settings.notifications.patternAria') });
+// Ids de las reglas guardadas, en el orden del store (lo que de verdad persiste, no lo que pinta la lista).
+function savedNotificationRuleIds(page) {
+  return page.evaluate(() => window.__mageDev.store.getState().settings.notificationRules.map((rule) => rule.id));
 }
 
-// Motivo del rechazo de la ULTIMA regla, o null si su patron compila.
+async function savedNotificationRuleCount(page) {
+  return (await savedNotificationRuleIds(page)).length;
+}
+
+// Motivo del rechazo del patron del detalle abierto, o null si compila.
 async function patternErrorText(page) {
-  const alerts = page.locator('[id^="rule-pattern-error-"]');
-  return (await alerts.count()) === 0 ? null : (await alerts.last().innerText()).trim();
+  const alerts = page.locator('#rule-pattern-error');
+  return (await alerts.count()) === 0 ? null : (await alerts.innerText()).trim();
 }
 
 // Veredicto del banco de pruebas ("✓ notificaría" / "✗ no casa") para un texto dado. Se ancla al input de
 // prueba y se sube a su contenedor: un `[role=status]` suelto casaria con el chip de la PromptBar.
 async function probeVerdict(page, sample) {
-  await page.getByRole('textbox', { name: ui('settings.notifications.probeAria') }).last().fill(sample);
+  await page.getByRole('textbox', { name: ui('settings.notifications.probeAria') }).fill(sample);
   await page.waitForTimeout(CONFIG.settleMs);
   return page.evaluate(() => {
     const inputs = [...document.querySelectorAll(`[aria-label="${window.__mageDev.t('settings.notifications.probeAria').replace(/["\\]/g, '\\$&')}"]`)];
@@ -14446,6 +15951,19 @@ async function permissionModeLabel(page) {
   return ((await chip.getAttribute('aria-label')) ?? '').replace(uiPrefix('prompt.permission.ariaLabel'), '').trim();
 }
 
+// Abre el selector de modo de permiso de la pestaña activa, cuenta sus pasos y lo cierra con Escape.
+async function openPermissionSteps(page) {
+  const chip = page.locator(`button[aria-label^="${cssAttr(uiPrefix('prompt.permission.ariaLabel'))}"]`).first();
+  await chip.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+  await chip.click();
+  const lista = page.locator('[role="listbox"]');
+  await lista.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+  const steps = await lista.locator('[role="option"]').count();
+  await page.keyboard.press('Escape');
+  await lista.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+  return steps;
+}
+
 // Nombres ("/mcp") de las sugerencias abiertas ahora mismo en el popover de comandos. Se lee el PRIMER
 // hijo, no el textContent: nombre y descripcion son dos spans hermanos sin espacio entre ellos, asi que
 // partir por espacios devolvia "/mcpServidores".
@@ -14504,6 +16022,8 @@ async function focusedTabLabel(page) {
 // Grupo E, fase 2: el editor de carpetas extra del perfil de agy (Ajustes › Proveedores y modelos).
 async function measureAgyProfileLinks(page, userDataDir) {
   await openSection(page, uiRegExp('settings.sections.providers.nav'));
+  // Las carpetas viven en el detalle del registro de agy: se abre su fila (si agy no esta instalado, no hay fila).
+  if ((await providerRowIds(page)).includes(AGY_PROVIDER_ID)) await openProviderRow(page, AGY_PROVIDER_ID);
   const editor = page.locator('[data-agy-profile-links="true"]');
   await editor.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs }).catch(() => undefined);
   if ((await editor.count()) !== 1) return { ok: false, detail: `editores de carpetas de agy=${await editor.count()} (¿agy no instalado?)` };
@@ -14524,6 +16044,31 @@ async function measureAgyProfileLinks(page, userDataDir) {
 async function openSection(page, namePattern) {
   await page.getByRole('tab', { name: namePattern }).click();
   await page.waitForTimeout(150);
+}
+
+// Cierra Ajustes, abre el menú contextual del avatar de una cuenta (otra que la activa, si la hay) y pulsa «Gestionar
+// cuentas»: Ajustes vuelve a abrirse en Cuentas con esa cuenta elegida. Devuelve lo que midió. `lista` es el
+// localizador de la lista de cuentas de Ajustes.
+async function manageFromAvatar(page, lista) {
+  await page.evaluate(() => window.__mageDev.store.getState().closeSettings());
+  await page.locator(`${MODAL}[aria-labelledby="settings-title"]`).waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+  const visibles = await page.evaluate(() => {
+    const s = window.__mageDev.store.getState();
+    return s.accounts.filter((a) => a.id === s.activeAccountId || !s.settings.hiddenAccounts.includes(a.id)).map((a) => ({ id: a.id, activa: a.id === s.activeAccountId }));
+  });
+  const destino = visibles.find((v) => !v.activa) ?? visibles[0];
+  const avatares = page.locator(`[role="group"][aria-label="${cssAttr(ui('accounts.switcher.groupAria'))}"] button[aria-pressed]`);
+  await avatares.nth(visibles.indexOf(destino)).click({ button: 'right' });
+  const menu = page.locator('[data-account-menu="true"]');
+  await menu.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+  const opcionesMenu = await menu.getByRole('menuitem').count();
+  const gruposDeColor = await menu.getByRole('group').count();
+  await menu.getByRole('menuitem', { name: ui('accounts.menu.manage'), exact: true }).click();
+  await page.locator(`${MODAL}[aria-labelledby="settings-title"]`).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+  const elegida = lista.locator(`[data-settings-account="${cssAttr(destino.id)}"] button[aria-expanded="true"]`);
+  await elegida.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+  const seccionAbierta = (await page.locator('#settings-tab-accounts').getAttribute('aria-selected')) === 'true';
+  return { opcionesMenu, gruposDeColor, seccionAbierta, cuentaElegida: await elegida.count() };
 }
 
 function captureSettingsPosition(page) {
@@ -14642,10 +16187,26 @@ async function waitForFile(file, predicate) {
   return text;
 }
 
-// Filas de proveedor GUARDADAS. Se ancla al boton de borrar (`aria-label` explicito): un contador de
-// divs de la seccion incluiria el formulario y los textos de ayuda.
+// Endpoints propios GUARDADOS: las filas de la lista de Proveedores cuyo id lleva el prefijo `custom:` (los CLI de
+// serie no lo llevan).
 function providerRows(page) {
-  return page.locator(`[aria-label^="${cssAttr(uiPrefix('settings.providers.removeAria'))} "]`);
+  return page.locator('[data-provider-card^="custom:"]');
+}
+
+// Ids de las filas de Proveedores, tras esperar a que acabe el sondeo: un CLI que no esta instalado se esconde al
+// resolverse, y medir antes contaria filas que van a desaparecer.
+async function providerRowIds(page) {
+  await page.locator('[data-providers-probing="false"]').waitFor({ state: 'attached', timeout: CONFIG.actionTimeoutMs });
+  await page.locator('[data-provider-card]').first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+  return page.locator('[data-provider-card]').evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-provider-card')));
+}
+
+// Abre el registro de un proveedor por su id y espera a que su detalle quede abierto.
+async function openProviderRow(page, id) {
+  const fila = page.locator(`[data-provider-card="${cssAttr(id)}"]`);
+  if ((await fila.count()) !== 1) throw new Error(`Se esperaba 1 fila de Proveedores con id ${JSON.stringify(id)} y hay ${await fila.count()}`);
+  await fila.locator('button[aria-expanded]').click();
+  await fila.locator('button[aria-expanded="true"]').waitFor({ state: 'attached', timeout: CONFIG.actionTimeoutMs });
 }
 
 // Valores que tiene ahora mismo el formulario de alta (para comprobar que una plantilla PRERRELLENA).
@@ -14657,35 +16218,32 @@ async function readProviderForm(page) {
   };
 }
 
-// Rellena el formulario de alta, pulsa "Añadir" y devuelve el motivo del rechazo que pinta la UI, o null
-// si lo acepto. La API key no se toca: es opcional y va en un input type=password.
-async function submitNewProvider(page, draft) {
+// Rellena el registro nuevo SIN pulsar «Añadir» y devuelve el motivo que el pie dice en gris, o null si no hay motivo
+// o si «Añadir» sigue encendido (un motivo con el boton encendido no seria un rechazo). La API key no se toca: es
+// opcional y va en un campo de contrasena.
+async function fillNewProvider(page, draft) {
   await page.getByRole('textbox', { name: ui('settings.providers.form.nameAria') }).fill(draft.label);
   await page.getByRole('textbox', { name: ui('settings.providers.form.urlAria') }).fill(draft.baseUrl);
   await page.getByRole('textbox', { name: ui('settings.providers.form.modelsAria') }).fill(draft.models);
-  await page.getByRole('button', { name: ui('accounts.add.local.submit'), exact: true }).click();
-  await page.waitForTimeout(CONFIG.settleMs);
-  const alert = page.locator(PROVIDER_NEW_ERROR);
-  return (await alert.count()) === 0 ? null : (await alert.innerText()).trim();
+  const reason = page.locator('[data-record-invalid="true"]');
+  const add = page.getByRole('button', { name: ui('settings.providers.add'), exact: true });
+  if ((await reason.count()) === 0 || (await add.isEnabled())) return null;
+  return (await reason.innerText()).trim();
 }
 
-// Resumen (URL + nº de modelos) de la fila de un proveedor guardado, o null si no esta.
-async function providerRowSummary(page, label) {
-  return page.evaluate((removeAria) => {
-    const remove = [...document.querySelectorAll('[aria-label]')].find((node) => node.getAttribute('aria-label') === removeAria);
-    return remove?.parentElement?.textContent?.trim() ?? null;
-  }, ui('settings.providers.removeAria', { provider: label }));
-}
-
-// Etiquetas de los selectores de modelo (uno por proveedor OFRECIDO), en "Proveedores y modelos".
-// Abre la seccion por su
-// cuenta: las tres comprobaciones que la consultan vienen de otra.
+// Etiquetas de los selectores de modelo por defecto (uno por proveedor listado), en "Proveedores y modelos". Abre
+// la seccion y, una a una, cada fila: el selector vive en el detalle del registro abierto. Las comprobaciones que la
+// consultan vienen de otra seccion.
 async function modelSelectorLabels(page) {
-  // La seccion "Modelos" se fundio con "Proveedores" el 2026-09-18.
   await openSection(page, uiRegExp('settings.sections.providers.nav'));
-  return page
-    .locator(`[aria-label^="${cssAttr(uiPrefix('settings.providers.defaultModelAria'))}"]`)
-    .evaluateAll((nodes) => nodes.map((node) => node.getAttribute('aria-label')));
+  const labels = [];
+  for (const id of await providerRowIds(page)) {
+    await openProviderRow(page, id);
+    const selector = page.locator(`[aria-label^="${cssAttr(uiPrefix('settings.providers.defaultModelAria'))}"]`);
+    await selector.first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+    labels.push(...(await selector.evaluateAll((nodes) => nodes.map((node) => node.getAttribute('aria-label')))));
+  }
+  return labels;
 }
 
 // --- Dialogo "Nueva conversacion" ----------------------------------------------------------------
@@ -14711,6 +16269,44 @@ async function selectOptionsOf(page, fieldLabel) {
 async function seedAgyAccount(page) {
   await page.evaluate(() => window.__mageDev.store.setState((s) => ({ accounts: [...s.accounts,
     { ...s.accounts[0], id: 'vg-agy-account', providerId: 'agy', alias: 'agy de prueba', isMain: false, apiBilled: false }] })));
+}
+
+// Sesión caducada en el disco → la ficha ofrece «Volver a comprobar» junto a «Refrescar sesión»; otra instalación deja
+// una vigente → pulsar la recoge sin lanzar el CLI (el auth.log no debe tener ninguna línea de «Refrescar sesión»).
+async function recheckExpiredLogin({ page, ficha, cuenta, escribir, loginDe, tokenSembrado }) {
+  const hora = 60 * 60 * 1000;
+  const comprobar = ficha.locator(`[data-retry-login="${cssAttr(cuenta)}"]`);
+  const refrescar = ficha.locator(`[data-refresh-login="${cssAttr(cuenta)}"]`);
+  escribir({ accessToken: tokenSembrado, refreshToken: tokenSembrado, expiresAt: Date.now() - hora });
+  await page.evaluate(() => window.__mageDev.store.getState().refreshAccounts());
+  await comprobar.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+  const medido = { caducada: await loginDe(), comprobarCaducada: await comprobar.count(), refrescarCaducada: await refrescar.count() };
+  // Sin pulsar nada no hay línea (la comprobación anterior se hizo con otra sesión); tras pulsar con el disco aún
+  // caducado, dice que sigue caducada.
+  const linea = ficha.locator(`[data-retry-login-result="${cssAttr(cuenta)}"]`);
+  medido.lineaAntesDePulsar = await linea.count();
+  await comprobar.click();
+  await linea.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+  medido.lineaSigueCaducada = (await linea.textContent())?.trim() === ui('accountsUsage.retryLoginStillExpired');
+  medido.loginTrasPulsarCaducada = await loginDe();
+  escribir({ accessToken: tokenSembrado, refreshToken: tokenSembrado, expiresAt: Date.now() + hora });
+  await comprobar.click();
+  await comprobar.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+  return { ...medido, trasComprobar: await loginDe(), refrescarDespues: await refrescar.count() };
+}
+
+// Lo que el auth.log del perfil aislado deja ver: que existe, que anota los cambios de login y que no lleva secretos.
+function readAuthLogEvidence(userDataDir, tokenSembrado) {
+  const fichero = path.join(userDataDir, 'logs', 'auth.log');
+  if (!fs.existsSync(fichero)) return { existe: false };
+  const texto = fs.readFileSync(fichero, 'utf-8');
+  return {
+    existe: true,
+    lineasLogin: texto.split('\n').filter((linea) => linea.includes(' Login de ')).length,
+    conToken: texto.includes(tokenSembrado),
+    conAccessToken: texto.includes('accessToken'),
+    conRefrescar: texto.includes('Refrescar sesión de'),
+  };
 }
 
 // Refresca las cuentas hasta que aparece la de `home` (el registro se acaba de escribir en la carpeta de datos).
@@ -14860,7 +16456,8 @@ function seedOnboardingDone(userDataDir, trustedFolders = []) {
 // los `.claude.json` REALES del usuario —con los `env` de sus servidores— y lo escribiria en este
 // perfil. Se siembra uno falso: la importacion no corre y la seccion tiene algo conocido que enseñar.
 // P-028: un local con `env` y un HTTP con cabecera, los dos con un valor centinela que NO puede llegar
-// al DOM; mas fuentes falsas de cuenta y de Claude Desktop (MAGE_MCP_FAKE_SOURCES, ver main).
+// al DOM; mas fuentes falsas de cuenta y de Claude Desktop (MAGE_MCP_FAKE_SOURCES, ver main). Se siembran
+// en claro, como los dejaba una version anterior: main los mueve a la boveda de ESTE perfil al arrancar.
 const SEEDED_MCP_LOCAL = 'vg-comun-local';
 const SEEDED_MCP_HTTP = 'vg-comun-http';
 const SEEDED_MCP_SERVERS = [SEEDED_MCP_LOCAL, SEEDED_MCP_HTTP];
@@ -14879,6 +16476,28 @@ const SEEDED_EXTENSION = 'vg-ext';
 const SEEDED_EXTENSION_SECRET = 'vg-secreto-de-extension';
 const SEEDED_DESKTOP_EXTENSION = 'vg-desk';
 const SEEDED_DESKTOP_EXTENSION_DIR = 'local.mcpb.vg.desk';
+
+// Abre el registro de un servidor MCP por su nombre en la lista de Servidores y devuelve su detalle (el formulario). Falla si
+// la fila no es UNA (el nombre es la clave de la lista).
+async function openMcpRow(page, nombre) {
+  const fila = page.locator(`[data-mcp-row="${cssAttr(nombre)}"]`);
+  await fila.first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+  if ((await fila.count()) !== 1) throw new Error(`Se esperaba 1 fila de Servidores con nombre ${JSON.stringify(nombre)} y hay ${await fila.count()}`);
+  const boton = fila.locator('button[aria-expanded]');
+  if ((await boton.getAttribute('aria-expanded')) !== 'true') await boton.click();
+  await fila.locator('button[aria-expanded="true"]').waitFor({ state: 'attached', timeout: CONFIG.actionTimeoutMs });
+  const formulario = page.locator('[data-record-list="mcp-servers"] form');
+  await formulario.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+  return formulario;
+}
+
+// Abre el detalle de una extensión de la lista de Extensiones desde su fila y espera a que monte su formulario.
+async function abrirExtension(page, fila) {
+  const boton = fila.locator('button[aria-expanded]');
+  if ((await boton.getAttribute('aria-expanded')) !== 'true') await boton.click();
+  await fila.locator('button[aria-expanded="true"]').waitFor({ state: 'attached', timeout: CONFIG.actionTimeoutMs });
+  await page.locator('[data-record-list="mcp-extensions"] [data-mcp-extension-config]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+}
 
 function mcpFakeSourcesDir(userDataDir) {
   return path.join(userDataDir, 'mcp-fake-sources');
@@ -14955,6 +16574,7 @@ const CAPABILITY_SECRETS = ['vg-secreto-politica', 'vg-secreto-gestionado'];
 // Comandos del catálogo con la forma de `COMMAND_SCHEMA`: cuatro skills de origen distinto y un prompt de MCP.
 const CAPABILITY_SKILLS = [
   { name: 'vg-mia', description: 'Skill mía de prueba (user)', argumentHint: null, aliases: [] },
+  { name: 'vg-borrar', description: 'Skill mía para desinstalar (user)', argumentHint: null, aliases: [] },
   { name: 'vg-proyecto', description: 'Skill del proyecto de prueba (project)', argumentHint: null, aliases: [] },
   { name: 'vgplug:vg-de-plugin', description: 'Skill de un plugin de prueba', argumentHint: null, aliases: [] },
   { name: 'vg-org', description: 'Skill de la organización de prueba (claude.ai sync)', argumentHint: null, aliases: [] },
@@ -14989,30 +16609,43 @@ function seedCapabilitiesFixture(cuenta, userDataDir) {
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, JSON.stringify(json), 'utf-8');
   }
-  // SKILL.md de la skill del usuario y de la del plugin (los lee el detalle de Skills). Sus carpetas son solo nuestras.
-  const skillDirs = [path.join(cuenta, 'skills', 'vg-mia'), path.join(cuenta, 'plugins', 'cache', 'vgplug')];
+  // SKILL.md de cada skill sembrada: Ajustes › Skills lista las del DISCO (la del proyecto, bajo la carpeta de la caché del
+  // catálogo; la del plugin, con el plugin activado). Sus carpetas son solo nuestras.
+  const proyecto = path.join(HARNESS_HOME, 'vg-proyecto-repo');
+  const skillDirs = [
+    path.join(cuenta, 'skills', 'vg-mia'), path.join(cuenta, 'plugins', 'cache', 'vgplug'), path.join(cuenta, 'skills', 'vg-borrar'),
+    path.join(cuenta, 'skills', 'synced', 'vg-org_vg'), proyecto,
+  ];
   const skillTexts = {
     [path.join(skillDirs[0], 'SKILL.md')]: '---\nname: vg-mia\ndescription: Skill mía de prueba\n---\n# Skill mía\n\nCuerpo de prueba.\n',
     [path.join(skillDirs[1], 'skills', 'vg-de-plugin', 'SKILL.md')]: '---\nname: vg-de-plugin\ndescription: Skill de un plugin de prueba\n---\nCuerpo del plugin.\n',
+    [path.join(skillDirs[2], 'SKILL.md')]: '---\nname: vg-borrar\ndescription: Skill mía para desinstalar\n---\nSe borra en la comprobación de desinstalar.\n',
+    [path.join(skillDirs[3], 'vg-org', 'SKILL.md')]: '---\nname: vg-org\ndescription: Skill de la organización de prueba\n---\nCuerpo de la organización.\n',
+    [path.join(proyecto, '.claude', 'skills', 'vg-proyecto', 'SKILL.md')]: '---\nname: vg-proyecto\ndescription: Skill del proyecto de prueba\n---\nCuerpo del proyecto.\n',
   };
   for (const [file, text] of Object.entries(skillTexts)) {
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, text, 'utf-8');
   }
+  const settingsPath = path.join(cuenta, 'settings.json');
+  const settingsBefore = readIfExists(settingsPath);
+  fs.writeFileSync(settingsPath, JSON.stringify({ ...(settingsBefore === null ? {} : JSON.parse(settingsBefore)), enabledPlugins: { 'vgplug@vg-market': true } }), 'utf-8');
   const catalogPath = path.join(userDataDir, 'command-catalog.json');
   const catalogBefore = readIfExists(catalogPath);
   const catalog = catalogBefore === null ? { version: 1, byAccount: {} } : JSON.parse(catalogBefore);
   const previo = catalog.byAccount[cuenta] ?? { measuredAtMs: 1, commands: [] };
-  catalog.byAccount[cuenta] = { ...previo, commands: [...previo.commands, ...CAPABILITY_SKILLS] };
+  catalog.byAccount[cuenta] = { ...previo, commands: [...previo.commands, ...CAPABILITY_SKILLS], cwd: proyecto };
   fs.writeFileSync(catalogPath, JSON.stringify(catalog, null, 2), 'utf-8');
-  return { files: Object.keys(files), dirs: [...dirs, ...skillDirs], catalogPath, catalogBefore };
+  return { files: Object.keys(files), dirs: [...dirs, ...skillDirs], catalogPath, catalogBefore, settingsPath, settingsBefore };
 }
 
-function restoreCapabilitiesFixture({ files, dirs, catalogPath, catalogBefore }) {
+function restoreCapabilitiesFixture({ files, dirs, catalogPath, catalogBefore, settingsPath, settingsBefore }) {
   for (const file of files) fs.rmSync(file, { force: true });
   for (const dir of dirs) fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
   if (catalogBefore === null) fs.rmSync(catalogPath, { force: true });
   else fs.writeFileSync(catalogPath, catalogBefore, 'utf-8');
+  if (settingsBefore === null) fs.rmSync(settingsPath, { force: true });
+  else fs.writeFileSync(settingsPath, settingsBefore, 'utf-8');
 }
 
 // Un marketplace FALSO con tres plugins, uno instalado y activado, otro sin manifiesto y la caché de instalaciones. Devuelve lo que hay que deshacer.
@@ -15063,55 +16696,111 @@ function restorePluginsFixture({ files, dirs, settingsPath, settingsBefore }) {
   else fs.writeFileSync(settingsPath, settingsBefore, 'utf-8');
 }
 
-// Plugins: «Tuyos» y «Descubrir» del marketplace falso. NUNCA pulsa [data-plugin-install]: lanzaría el CLI de verdad.
+// Plugins: «Instalados» (lista de registros con su detalle, sus filtros y la confirmación de Desinstalar sin confirmarla), el catálogo
+// de plugins de Mage y «Descubrir» del marketplace falso. NUNCA pulsa [data-plugin-install], el interruptor ni «Desinstalar el
+// plugin»: lanzarían el CLI de verdad.
 async function measurePluginsPage(page, { cuenta, runDir }) {
   await page.locator(MODAL).first().getByRole('tab', { name: uiRegExp('settings.sections.plugins.nav') }).click();
   if (!(await selectCapabilityAccount(page, cuenta))) return { ok: false, motivo: 'sin la cuenta de prueba' };
-  const fila = page.locator('[data-capability-row="vgplug@vg-market"]');
-  await fila.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-  const activado = await fila.getAttribute('data-plugin-enabled');
-  await page.screenshot({ path: path.join(runDir, 'capacidades-plugins.png') });
-  await page.locator('[data-capability-tab="discover"]').click();
-  await page.locator('[data-discover-plugin="vg-popular@vg-market"]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-  const lista = () => page.locator('[data-discover-plugin]').evaluateAll((nodes) => nodes.map((n) => n.getAttribute('data-discover-plugin')));
-  const orden = await lista();
-  const instalado = await page.locator('[data-discover-plugin="vgplug@vg-market"]').getAttribute('data-discover-installed');
-  const botonEnInstalado = await page.locator('[data-discover-plugin="vgplug@vg-market"] [data-plugin-install]').count();
-  const botonEnRaro = await page.locator('[data-discover-plugin="vg-raro@vg-market"] [data-plugin-install]').count();
-  const sinCatalogo = await page.locator('[data-marketplace-missing="vg-missing"]').count();
-  const biblioteca = await page.locator('[data-library-section]').count();
-  const avisoCompartido = await page.locator('[data-plugins-shared-warning]').count();
-  await page.locator('[data-capability-choice="category"]').selectOption('productivity');
-  const trasCategoria = await lista();
-  await page.locator('[data-capability-choice="category"]').selectOption('');
-  await page.screenshot({ path: path.join(runDir, 'capacidades-plugins-descubrir.png') });
+  const instalados = await measureInstalledPlugins(page, { runDir });
+  const catalogo = await measurePluginsCatalog(page);
+  const descubrir = await measureDiscoverPlugins(page, { runDir });
   await page.locator('[data-capability-tab="mine"]').click();
-  const ok =
-    activado === 'true' &&
-    JSON.stringify(orden) === JSON.stringify(['vg-popular@vg-market', 'vg-raro@vg-market', 'vgplug@vg-market']) &&
-    instalado === 'true' && botonEnInstalado === 0 && botonEnRaro === 1 && sinCatalogo === 1 && biblioteca === 1 &&
-    avisoCompartido === 1 &&
-    JSON.stringify(trasCategoria) === JSON.stringify(['vg-popular@vg-market']);
-  return { ok, activado, orden, instalado, botonEnInstalado, botonEnRaro, sinCatalogo, biblioteca, avisoCompartido, trasCategoria };
+  return { ok: instalados.ok && catalogo.ok && descubrir.ok, instalados, catalogo, descubrir };
 }
 
-// MCP y conectores: la tabla de Conectores (cuatro columnas, «Claude in Chrome» incluido) y el Descubrir con el directorio.
+async function measureInstalledPlugins(page, { runDir }) {
+  const lista = page.locator('[data-record-list="plugins"]');
+  const fila = lista.locator('[data-capability-row="vgplug@vg-market"]');
+  await fila.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+  const activado = await fila.getAttribute('data-plugin-enabled');
+  const interruptor = await fila.locator('[role="switch"]').getAttribute('aria-checked');
+  const pestana = await page.locator('[data-capability-tab="mine"]').innerText();
+  const filtros = await lista.locator('button[aria-pressed]').evaluateAll((nodes) => nodes.map((n) => (n.textContent ?? '').trim()));
+  await fila.locator('button[aria-expanded]').click();
+  const detalle = page.locator('[data-plugin-detail="vgplug@vg-market"]');
+  await detalle.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+  const identificador = await detalle.locator('[data-plugin-field="id"] dd').innerText();
+  const copiar = await lista.locator('[data-plugin-copy]').count();
+  await page.screenshot({ path: path.join(runDir, 'capacidades-plugins.png') });
+  // Desinstalar pide confirmar en la línea con lo que pasa; se cancela: no se llama al CLI.
+  await lista.getByRole('button', { name: ui('capabilities.plugins.action.uninstall'), exact: true }).click();
+  const aviso = await lista.locator('[role="alert"]').innerText();
+  await lista.getByRole('button', { name: ui('settings.records.no'), exact: true }).click();
+  const trasCancelar = await fila.count();
+  const ocupado = await page.locator('[data-plugin-busy]').count();
+  await lista.locator('button[aria-pressed]').filter({ hasText: ui('capabilities.plugins.filter.disabled') }).click();
+  const conDesactivados = await lista.locator('[data-capability-row]').count();
+  await lista.locator('button[aria-pressed]').filter({ hasText: ui('settings.records.filterAll') }).click();
+  const ok =
+    activado === 'true' && interruptor === 'true' && /\b1\b/.test(pestana) &&
+    filtros.length === 3 && filtros[1].startsWith(ui('capabilities.plugins.filter.disabled')) && filtros[2].startsWith(ui('capabilities.plugins.filter.project')) &&
+    identificador === 'vgplug@vg-market' && copiar === 1 &&
+    aviso.includes('vgplug') && aviso.includes(ui('settings.plugins.uninstallConfirm')) && trasCancelar === 1 && ocupado === 0 && conDesactivados === 0;
+  return { ok, activado, interruptor, pestana, filtros, identificador, copiar, aviso, trasCancelar, ocupado, conDesactivados };
+}
+
+// «Añadir desde el catálogo» de Instalados: el catálogo de Mage de plugins, con su vuelta a la lista. Solo mira: no instala.
+async function measurePluginsCatalog(page) {
+  await page.locator('[data-plugins-catalog]').click();
+  const catalogo = page.locator('[data-catalog-list]');
+  await catalogo.locator('[data-library-entry]').first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+  const fichas = await catalogo.locator('[data-library-entry]').count();
+  const biblioteca = await page.locator('[data-library-section]').count();
+  await page.locator('[data-catalog-back]').click();
+  await page.locator('[data-record-list="plugins"]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+  return { ok: fichas >= 1 && biblioteca === 0, fichas, biblioteca };
+}
+
+async function measureDiscoverPlugins(page, { runDir }) {
+  await page.locator('[data-capability-tab="discover"]').click();
+  const lista = page.locator('[data-record-list="plugins-discover"]');
+  await lista.locator('[data-discover-plugin="vg-popular@vg-market"]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+  const filas = () => lista.locator('[data-discover-plugin]').evaluateAll((nodes) => nodes.map((n) => n.getAttribute('data-discover-plugin')));
+  const orden = await filas();
+  const instalado = await lista.locator('[data-discover-plugin="vgplug@vg-market"]').getAttribute('data-discover-installed');
+  // El botón de instalar vive en el detalle del plugin abierto: está en el que no está instalado y no en el instalado.
+  const abrir = (id) => lista.locator(`[data-discover-plugin="${id}"] button`).click();
+  await abrir('vg-raro@vg-market');
+  const botonEnRaro = await lista.locator('[data-plugin-install]').count();
+  await abrir('vgplug@vg-market');
+  const botonEnInstalado = await lista.locator('[data-plugin-install]').count();
+  await abrir('vg-popular@vg-market');
+  const paginaDelPopular = await lista.locator('[data-plugin-homepage]').count();
+  await page.screenshot({ path: path.join(runDir, 'capacidades-plugins-descubrir.png') });
+  const sinCatalogo = await page.locator('[data-marketplace-missing="vg-missing"]').count();
+  const avisoCompartido = await page.locator('[data-plugins-shared-warning]').count();
+  await page.locator('[data-capability-choice="category"]').selectOption('productivity');
+  const trasCategoria = await filas();
+  await page.locator('[data-capability-choice="category"]').selectOption('');
+  const ok =
+    JSON.stringify(orden) === JSON.stringify(['vg-popular@vg-market', 'vg-raro@vg-market', 'vgplug@vg-market']) &&
+    instalado === 'true' && botonEnInstalado === 0 && botonEnRaro === 1 && paginaDelPopular === 1 && sinCatalogo === 1 && avisoCompartido === 1 &&
+    JSON.stringify(trasCategoria) === JSON.stringify(['vg-popular@vg-market']);
+  return { ok, orden, instalado, botonEnInstalado, botonEnRaro, paginaDelPopular, sinCatalogo, avisoCompartido, trasCategoria };
+}
+
+// MCP y conectores: los conectores por cuenta (campos, sin tabla, «Claude in Chrome» incluido, con «Gestionar en claude.ai») y
+// el «Añadir desde el catálogo» de Servidores, que sustituye al antiguo Descubrir: el catálogo de MCP con su vuelta a la lista.
 async function measureConnectorsPage(page, { runDir }) {
   await page.locator(MODAL).first().getByRole('tab', { name: uiRegExp('mcp.section.tabsAria') }).click();
   await page.locator('[data-mcp-tab="connectors"]').click();
-  const tabla = page.locator('[data-mcp-connector-group] table').first();
-  await tabla.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-  const columnas = await tabla.locator('th').count();
+  const campo = page.locator('[data-mcp-connector-group]').first().locator('[data-mcp-connector]').first();
+  await campo.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+  const tablas = await page.locator('[data-mcp-connectors] table').count();
   const chrome = await page.locator('[data-mcp-connector-group]').first().locator('[data-mcp-connector="Claude in Chrome"]').innerText();
+  const gestionar = await page.locator('[data-mcp-connectors]').getByRole('button', { name: ui('mcp.connectors.manage'), exact: true }).count();
   await page.screenshot({ path: path.join(runDir, 'capacidades-conectores.png') });
   await page.locator('[data-mcp-tab="servers"]').click();
-  await page.locator('[data-capability-tab="discover"]').click();
-  await page.locator('[data-connectors-directory]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-  const biblioteca = await page.locator('[data-library-section]').count();
-  await page.locator('[data-capability-tab="mine"]').click();
-  await page.locator('[data-mcp-section]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-  const ok = columnas === 4 && chrome.includes(ui('capabilities.connectors.chip.included')) && chrome.includes(ui('mcp.connectors.desktopOnly')) && biblioteca === 1;
-  return { ok, columnas, chrome, biblioteca };
+  await page.locator('[data-mcp-catalog]').click();
+  const catalogo = page.locator('[data-catalog-list]');
+  await catalogo.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+  await catalogo.locator('[data-library-entry]').first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+  const fichas = await catalogo.locator('[data-library-entry]').count();
+  await page.locator('[data-catalog-back]').click();
+  await page.locator('[data-record-list="mcp-servers"]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+  const ok = tablas === 0 && chrome.includes(ui('capabilities.connectors.chip.included')) && chrome.includes(ui('mcp.connectors.desktopOnly')) && gestionar === 1 && fichas >= 1;
+  return { ok, tablas, chrome, gestionar, fichasDelCatalogo: fichas };
 }
 
 // Elige en el selector de cuenta de la cabecera la que se llama como `cuenta` (sin distinguir mayúsculas).
@@ -15130,33 +16819,38 @@ async function measureSkillsPage(page, { cuenta, runDir }) {
   await page.locator('[data-capability-row="vg-mia"]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
   const filas = page.locator('[data-capability-row]');
   const origenes = Object.fromEntries(await filas.evaluateAll((nodes) => nodes.map((n) => [n.getAttribute('data-capability-row'), n.getAttribute('data-skill-origin')])));
-  const textoPlugin = await page.locator('[data-capability-row="vgplug:vg-de-plugin"] [data-capability-origin]').innerText();
+  // Los grupos por origen, en su orden; el filtro y el orden de antes ya no existen (los cubren los grupos).
+  const grupos = await page.locator('[data-record-list="skills"] [data-record-group]').evaluateAll((nodes) => nodes.map((n) => n.getAttribute('data-record-group')));
+  const gruposEsperados = ['user', 'organization', 'plugin', 'project'].map((origen) => ui(`settings.skills.group.${origen}`));
+  const sinFiltroNiOrden = (await page.locator('[data-capability-choice="filter"], [data-capability-choice="sort"]').count()) === 0;
+  // El origen de una skill de plugin sale en su detalle (la fila ya no lo repite).
+  await page.locator('[data-capability-row="vgplug:vg-de-plugin"] button').click();
+  const origenDelPlugin = page.locator('[data-skill-detail="vgplug:vg-de-plugin"] [data-skill-field="origin"] dd');
+  await origenDelPlugin.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+  const textoPlugin = await origenDelPlugin.innerText();
   await page.screenshot({ path: path.join(runDir, 'capacidades-skills.png') });
-  await page.locator('[data-capability-search]').fill('proyecto de prueba');
+  await page.locator('[data-record-list="skills"] input[type="search"]').fill('proyecto de prueba');
   const trasBuscar = await filas.count();
-  await page.locator('[data-capability-search]').fill('');
-  await page.locator('[data-capability-choice="filter"]').selectOption('organization');
-  const trasFiltrar = await filas.evaluateAll((nodes) => nodes.map((n) => n.getAttribute('data-capability-row')));
-  await page.locator('[data-capability-choice="filter"]').selectOption('all');
-  await page.locator('[data-capability-tab="discover"]').click();
-  await page.locator('[data-library-section]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-  const selectorDeBiblioteca = await page.locator('[data-library-account]').count();
-  await page.locator('[data-capability-tab="mine"]').click();
+  await page.locator('[data-record-list="skills"] input[type="search"]').fill('');
   const sembradas = { 'vg-mia': 'user', 'vg-proyecto': 'project', 'vgplug:vg-de-plugin': 'plugin', 'vg-org': 'organization' };
   const ok =
     Object.entries(sembradas).every(([nombre, origen]) => origenes[nombre] === origen) &&
     !('vgserver:prompt (MCP)' in origenes) &&
     !('compact' in origenes) &&
+    JSON.stringify(grupos) === JSON.stringify(gruposEsperados) &&
+    sinFiltroNiOrden &&
     textoPlugin.includes('vg-market') &&
-    trasBuscar === 1 &&
-    JSON.stringify(trasFiltrar) === JSON.stringify(['vg-org']) &&
-    selectorDeBiblioteca === 0;
+    trasBuscar === 1;
   const sembradasMedidas = Object.fromEntries(Object.keys(sembradas).map((nombre) => [nombre, origenes[nombre] ?? null]));
-  return { ok, origenes: sembradasMedidas, textoPlugin, trasBuscar, trasFiltrar, selectorDeBiblioteca };
+  return { ok, origenes: sembradasMedidas, grupos, sinFiltroNiOrden, textoPlugin, trasBuscar };
 }
 
 async function measureOrganizationPage(page, { cuenta, runDir }) {
   await page.locator(MODAL).first().getByRole('tab', { name: uiRegExp('settings.sections.organization.nav') }).click();
+  // Una cuenta a la vez: se elige la de prueba en el segmentado (su etiqueta es el alias de la cuenta).
+  const alias = await page.evaluate((dir) => window.__mageDev.store.getState().accounts.find((a) => a.id.toLowerCase() === dir.toLowerCase())?.alias ?? null, cuenta);
+  if (alias === null) return { ok: false, motivo: 'sin la cuenta de prueba en el store' };
+  await page.getByRole('radiogroup', { name: ui('capabilities.account.aria') }).getByRole('radio', { name: alias, exact: true }).click();
   const bloque = page.locator(`[data-org-account="${cssAttr(cuenta)}"]`);
   await bloque.locator('[data-org-restriction]').first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
   const control = await bloque.locator('[data-org-restriction="allow_remote_control"]').innerText();
@@ -15166,6 +16860,9 @@ async function measureOrganizationPage(page, { cuenta, runDir }) {
   const gestionado = await page.locator('[data-org-managed]').innerText();
   // No se pulsa el enlace de administración: abriría el navegador del sistema.
   const admin = await page.locator('[data-org-admin-link]').count();
+  // Sembrado: 3 restricciones (1 bloqueada: allow_remote_control), 1 valor por defecto y 1 ajuste del servidor.
+  const frase = await bloque.locator('[data-org-summary]').innerText();
+  const fraseEsperada = uiPlural('capabilities.org.summary.both', { account: alias, blocked: 1, total: 3, fixed: 2 });
   await page.screenshot({ path: path.join(runDir, 'capacidades-organizacion.png') });
   const ok =
     control.includes(ui('capabilities.org.policy.allowRemoteControl')) &&
@@ -15173,10 +16870,10 @@ async function measureOrganizationPage(page, { cuenta, runDir }) {
     desconocida.includes('vg_unknown_flag') &&
     canales.includes(ui('capabilities.org.state.on')) &&
     extra.includes('{token}') &&
-    // El título del grupo va en versales por CSS (`uppercase`) y `innerText` lo respeta: se compara sin mayúsculas.
+    frase === fraseEsperada &&
     ['permissions', 'VG_SECRET', '10-vg.json'].every((texto) => gestionado.toLowerCase().includes(texto.toLowerCase())) &&
     admin === 1;
-  return { ok, control, desconocida, canales, extra, gestionado: gestionado.slice(0, 300), admin };
+  return { ok, control, desconocida, canales, extra, frase, fraseEsperada, gestionado: gestionado.slice(0, 300), admin };
 }
 
 // --- Fase A: hidratacion del chat por el puente de desarrollo -------------------------------------
@@ -15367,6 +17064,39 @@ const STILL_FRAMES = 3;
 // Espera a que la caja de `selector` deje de moverse: STILL_FRAMES frames seguidos sin cambiar, y las
 // animaciones finitas terminadas. Para lo que mueve motion con `layout` (FLIP por rAF, invisible para
 // `getAnimations()`): con un tiempo fijo, si los frames van lentos se mide a mitad del recorrido.
+// Anillo de contexto de la pestaña activa a ~40 / ~90 / ~97 %: cuánto del trazo va lleno y de qué color (texto
+// secundario; aviso desde el 80 %; peligro desde el 95 %). Deja una captura de la línea bajo el prompt a ~40 y a ~90 %.
+async function medirColorDelAnillo(page) {
+  const niveles = [
+    { pct: 42, token: '--color-mg-sec', foto: 'anillo-contexto-40.png' },
+    { pct: 90, token: '--color-mg-warn', foto: 'anillo-contexto-90.png' },
+    { pct: 97, token: '--color-mg-danger', foto: null },
+  ];
+  const tabId = await page.evaluate(() => window.__mageDev.store.getState().activeTabId);
+  const anillo = `[data-pane-tab-id="${tabId}"] [data-chat-context]`;
+  const detalle = [];
+  for (const nivel of niveles) {
+    await page.evaluate(({ id, pct }) => {
+      const store = window.__mageDev.store;
+      store.setState((s) => ({ contextUsageByChat: { ...s.contextUsageByChat, [id]: { totalTokens: pct * 2_000, maxTokens: 200_000, percentage: pct, categories: [] } } }));
+    }, { id: tabId, pct: nivel.pct });
+    await page.waitForFunction(({ css, pct }) => document.querySelector(css)?.getAttribute('data-chat-context') === String(pct), { css: anillo, pct: nivel.pct }, { timeout: CONFIG.actionTimeoutMs });
+    const medida = await page.evaluate(({ css, token }) => {
+      const arco = document.querySelectorAll(`${css} circle`)[1];
+      const sonda = document.createElement('span');
+      sonda.style.color = `var(${token})`;
+      document.body.append(sonda);
+      const esperado = getComputedStyle(sonda).color;
+      sonda.remove();
+      const [lleno, total] = (arco.getAttribute('stroke-dasharray') ?? '').split(' ').map(Number);
+      return { color: getComputedStyle(arco).stroke, esperado, llenado: lleno / total };
+    }, { css: anillo, token: nivel.token });
+    if (nivel.foto !== null) await page.locator(anillo).locator('xpath=..').screenshot({ path: path.join(CONFIG.outDir, nivel.foto) });
+    detalle.push({ pct: nivel.pct, ...medida, ok: medida.color === medida.esperado && Math.abs(medida.llenado - nivel.pct / 100) < 0.01 });
+  }
+  return { ok: detalle.every((d) => d.ok), detalle };
+}
+
 async function waitForStillBox(page, selector) {
   await waitForFiniteAnimations(page);
   await page.evaluate(
@@ -15672,6 +17402,39 @@ async function openFocusedSplitPair(page) {
   await page.locator(`[data-pane-tab-id="${tabB}"] [data-prompt-editor="true"]`).click();
   await page.waitForTimeout(CONFIG.settleMs);
   return { tabA, tabB };
+}
+
+// Cierra con Ctrl+W una temporal con conversacion y la reabre con Ctrl+Mayús+T: vuelve una pestaña con su mismo título
+// y su misma conversacion, activa y en la barra, y la pila queda vacia (la reabierta se saca de ella).
+async function medirReabrirPestanaCerrada(page) {
+  const title = 'vg-reabrir-cerrada';
+  const conversation = 'vg-reabrir-conversacion';
+  const barTab = (id) => page.locator(`[role="tab"][data-tab-id="${id}"]`);
+  await openTemporaryConversation(page);
+  const closedId = await page.evaluate(({ title: t, conversation: c }) => {
+    const store = window.__mageDev.store;
+    const id = store.getState().activeTabId;
+    store.setState((s) => ({ tabs: s.tabs.map((tab) => (tab.id === id ? { ...tab, title: t, resumeSessionId: c } : tab)) }));
+    return id;
+  }, { title, conversation });
+  await barTab(closedId).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+  await page.keyboard.press('Control+KeyW');
+  await barTab(closedId).waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+  const stackAfterClose = await page.evaluate(() => window.__mageDev.store.getState().closedTabs.length);
+  // El foco puede haberse quedado en el input de la pestaña cerrada: se suelta para que el atajo llegue a la ventana.
+  await page.evaluate(() => document.activeElement?.blur());
+  await page.keyboard.press('Control+Shift+KeyT');
+  const read = () => page.evaluate((c) => {
+    const s = window.__mageDev.store.getState();
+    const matches = s.tabs.filter((tab) => tab.resumeSessionId === c);
+    return { ids: matches.map((tab) => tab.id), titles: matches.map((tab) => tab.title), active: s.activeTabId, stack: s.closedTabs.length };
+  }, conversation);
+  await page.waitForFunction((c) => window.__mageDev.store.getState().tabs.some((tab) => tab.resumeSessionId === c), conversation, { timeout: CONFIG.actionTimeoutMs });
+  const reopened = await read();
+  const [reopenedId] = reopened.ids;
+  const inBar = reopenedId === undefined ? 0 : await barTab(reopenedId).count();
+  const ok = stackAfterClose >= 1 && reopened.ids.length === 1 && reopened.titles[0] === title && reopened.active === reopenedId && inBar === 1 && reopened.stack === stackAfterClose - 1;
+  return { ok, detail: JSON.stringify({ closedId, stackAfterClose, reopened, inBar }) };
 }
 
 function editorTextOf(page, tabId) {
@@ -16171,8 +17934,9 @@ async function verifyMigrationWithLogin(page) {
   }
 }
 
-function seedMigrationTarget(page) {
-  return page.evaluate(() => {
+// `pinned`: la pestaña queda fijada a su cuenta, como una subsesión del MCP adoptada.
+function seedMigrationTarget(page, pinned = false) {
+  return page.evaluate((pin) => {
     const store = window.__mageDev.store;
     const { activeTabId, tabs, accounts } = store.getState();
     const base = accounts[0];
@@ -16180,9 +17944,49 @@ function seedMigrationTarget(page) {
     // El destino del caso ask DEBE tener login; una cuenta expirada produce switch.
     // Solo presentacion: no se registra ni se inicia una sesion de CLI.
     const target = { ...base, id: 'vg-migrate-target', alias: 'vg-migracion', loginStatus: 'logged_in', isMain: false };
-    store.setState({ accounts: [...accounts, target], tabs: tabs.map((t) => (t.id === activeTabId ? { ...t, resumeSessionId: 'vg-migrar' } : t)) });
+    const seeded = (t) => ({ ...t, resumeSessionId: 'vg-migrar', ...(pin ? { accountPinned: true } : {}) });
+    store.setState({ accounts: [...accounts, target], tabs: tabs.map((t) => (t.id === activeTabId ? seeded(t) : t)) });
     return activeTabId;
-  });
+  }, pinned);
+}
+
+// Abre el diálogo desde el selector con una pestaña fijada, lo cancela y mide que todo sigue como estaba.
+async function verifyPinnedMigrationOffer(page) {
+  const previous = { ...await captureTurnState(page), ...await page.evaluate(() => {
+    const s = window.__mageDev.store.getState();
+    return { accounts: s.accounts, activeAccountId: s.activeAccountId, accountSwitchPrompt: s.accountSwitchPrompt };
+  }) };
+  try {
+    await openTemporaryConversation(page);
+    const tabId = await seedMigrationTarget(page, true);
+    const before = await page.evaluate((id) => {
+      const s = window.__mageDev.store.getState();
+      const tab = s.tabs.find((t) => t.id === id);
+      return { accountId: tab?.accountId ?? null, pinned: tab?.accountPinned === true, active: s.activeAccountId };
+    }, tabId);
+    const other = page.getByRole('group', { name: ui('accounts.switcher.groupAria'), exact: true }).getByRole('button', { name: new RegExp(`^${escapeRegExp(`${uiSegment('accounts.switcher.accountAria', 0)} vg-migracion${uiSegment('accounts.switcher.accountAria', 1)}`)}`) });
+    if ((await other.count()) !== 1) throw new Error('Destino controlado de migración ambiguo');
+    await other.click();
+    const dialog = page.locator('[data-account-switch-dialog="true"]');
+    await dialog.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+    const buttons = await dialog.locator('button').allTextContents();
+    await page.keyboard.press('Escape');
+    await dialog.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+    const after = await page.evaluate((id) => {
+      const s = window.__mageDev.store.getState();
+      const tab = s.tabs.find((t) => t.id === id);
+      return { accountId: tab?.accountId ?? null, pinned: tab?.accountPinned === true, active: s.activeAccountId, prompt: s.accountSwitchPrompt, resume: tab?.resumeSessionId ?? null };
+    }, tabId);
+    const offered = buttons.some((b) => b.startsWith(uiPrefix('accounts.switch.migrate')));
+    const unchanged = after.accountId === before.accountId && after.pinned && before.pinned && after.active === before.active && after.prompt === null && after.resume === 'vg-migrar';
+    return { ok: offered && unchanged, detail: JSON.stringify({ buttons, before, after }) };
+  } finally {
+    await page.evaluate((state) => {
+      window.__mageDev.store.getState().setActiveAccount(state.activeAccountId);
+      window.__mageDev.store.setState(state);
+    }, previous);
+    await page.waitForTimeout(CONFIG.settleMs);
+  }
 }
 
 async function restoreTurnState(page, previo) {
@@ -16278,6 +18082,95 @@ async function hydrateBlocks(page, blocks) {
   return count;
 }
 
+// Un turno de mentira con DOS bloques de pensamiento en la pestaña ACTIVA (sin Enter, sin sesión): `live` lo deja en curso.
+async function seedThinkingTurn(page, live) {
+  return page.evaluate((streaming) => {
+    const dev = window.__mageDev;
+    const tabId = dev.store.getState().activeTabId;
+    const thinking = (id, text) => ({ kind: 'thinking', id, runs: [{ code: false, text }], streaming: false, elapsedMs: null });
+    const blocks = [
+      { kind: 'user', id: 'vt-user', text: 'piensa antes de contestar', time: '12:00', attachments: [], nativeId: null },
+      thinking('vt-th1', 'Primero reviso el fallo.'),
+      thinking('vt-th2', 'Después decido el arreglo.'),
+      { kind: 'agent', id: 'vt-agent', runs: [{ code: false, text: 'Hecho.' }], streaming: false },
+    ];
+    dev.store.setState((s) => ({
+      blocksByChat: { ...s.blocksByChat, [tabId]: blocks },
+      statusByChat: { ...s.statusByChat, [tabId]: streaming ? 'streaming' : 'idle' },
+    }));
+    return tabId;
+  }, live);
+}
+
+// Cuatro turnos de mentira en la pestaña ACTIVA, en reposo y sin Enter: tres de 3 pasos y uno de 36, para que el último pase
+// de largo la altura del panel. Devuelve el id de la pestaña.
+const ACTIVITY_SEED_TURNS = [3, 3, 3, 36];
+
+async function seedActivityTurns(page) {
+  return page.evaluate((stepsPerTurn) => {
+    const dev = window.__mageDev;
+    const tabId = dev.store.getState().activeTabId;
+    const tool = (id) => ({
+      kind: 'tool', id, toolUseId: `u-${id}`, tool: 'Bash', toolClass: 'command', command: 'ls', meta: 'ok', isError: false, output: [],
+      filePath: null, diff: null, writtenContent: null, artifact: null, artifactDraft: null, parentToolUseId: null,
+    });
+    const blocks = stepsPerTurn.flatMap((count, turn) => [
+      { kind: 'user', id: `va-user-${turn}`, text: `turno ${turn + 1}`, time: '12:00', attachments: [], nativeId: null },
+      ...Array.from({ length: count }, (_, step) => tool(`va-t${turn}-${step}`)),
+    ]);
+    dev.store.setState((s) => ({
+      blocksByChat: { ...s.blocksByChat, [tabId]: blocks },
+      statusByChat: { ...s.statusByChat, [tabId]: 'idle' },
+    }));
+    return tabId;
+  }, ACTIVITY_SEED_TURNS);
+}
+
+// Lo que mide la comprobación de Actividad: distancia al fondo del scroller, turnos (y cuántos desplegados) y el número del
+// primer paso del turno abierto. Espera dos fotogramas para que el scroll pendiente ya se haya aplicado.
+function measureActivityPanel(page) {
+  return page.evaluate(async () => {
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const panel = document.querySelector('[data-panel="activity"]');
+    const scroller = panel?.querySelector('[data-activity-scroller]');
+    if (panel === null || scroller === null || scroller === undefined) throw new Error('Actividad sin scroller montado');
+    const headers = [...panel.querySelectorAll('[data-activity-turn]')];
+    const open = headers.find((h) => h.getAttribute('aria-expanded') === 'true')?.closest('[data-activity-section]');
+    return {
+      distancia: Math.round(scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight),
+      conScroll: scroller.scrollHeight > scroller.clientHeight + 2,
+      botones: panel.querySelectorAll('[data-jump-to-end]').length,
+      turnos: headers.length,
+      expandidos: headers.filter((h) => h.getAttribute('aria-expanded') === 'true').length,
+      primerNumero: open?.querySelector('[data-activity-step-number]')?.textContent?.trim() ?? null,
+    };
+  });
+}
+
+// Marca el turno sembrado como terminado: estado en reposo y la duración de cada bloque (2 s y 3 s, «Pensó 5 s»).
+function finishThinkingTurn(page, tabId) {
+  return page.evaluate((id) => {
+    window.__mageDev.store.setState((s) => ({
+      blocksByChat: { ...s.blocksByChat, [id]: (s.blocksByChat[id] ?? []).map((b) => (b.kind === 'thinking' ? { ...b, elapsedMs: b.id === 'vt-th1' ? 2000 : 3000 } : b)) },
+      statusByChat: { ...s.statusByChat, [id]: 'idle' },
+    }));
+  }, tabId);
+}
+
+// Espera al estado TERMINAL del despliegue (altura 'auto' y opacidad 1, no un tiempo fijo: la altura se anima por JS y no sale en
+// getAnimations) y mide lo que enseña: los textos, si van en cursiva.
+async function measureThinkingBody(page, selector) {
+  await page.waitForFunction((sel) => {
+    const box = document.querySelector(sel)?.parentElement;
+    return box !== undefined && box !== null && box.style.height === 'auto' && box.style.opacity === '1';
+  }, selector, { timeout: CONFIG.actionTimeoutMs });
+  return page.evaluate((sel) => {
+    const body = document.querySelector(sel);
+    const bloques = [...(body?.querySelectorAll('[data-thinking-block]') ?? [])].map((n) => n.textContent?.trim() ?? '');
+    return { bloques, cursiva: body !== null && getComputedStyle(body).fontStyle === 'italic', alturaFinal: body !== null && body.getBoundingClientRect().height > 0 };
+  }, selector);
+}
+
 // Caja de tool sintetica, con la forma del modelo de la Fase D.
 function toolBlock(id, toolClass, over = {}) {
   return {
@@ -16298,15 +18191,6 @@ function toolBlock(id, toolClass, over = {}) {
     parentToolUseId: null,
     ...over,
   };
-}
-
-// Etiqueta del boton de menu que tiene el foco ahora mismo ('' si el foco no esta en la barra).
-function focusedMenuLabel(page) {
-  return page.evaluate(() => {
-    const active = document.activeElement;
-    if (active === null || active.getAttribute('role') !== 'menuitem') return '';
-    return active.closest('[role="menubar"]') === null ? '' : (active.textContent?.trim() ?? '');
-  });
 }
 
 const TAB_MENU = `[role="menu"][aria-label^="${cssAttr(uiPrefix('tabs.menu.actionsLabel'))}"]`;
@@ -16394,7 +18278,7 @@ async function openQueueTab(page, { fake, userDataDir }) {
 }
 
 const PERMISSION_TURN_PROVIDER = { id: 'custom:vg-permiso', label: 'VG permiso' };
-const PR_BARRIER_PROVIDER = { id: 'custom:vg-barrera-pr', label: 'VG barrera PR' };
+const RULE_IN_MAIN_PROVIDER = { id: 'custom:vg-regla-main', label: 'VG regla en main' };
 const HOST_TURN_PROVIDER = { id: 'custom:vg-host', label: 'VG host' };
 
 // --- F11b: el panel del navegador (carril S) ------------------------------------------------------------
@@ -16485,6 +18369,54 @@ async function measureBrowserForwardAndZoom(page, sessionId, pages) {
   await page.locator('[data-browser-zoom-in]').click();
   medido.zoom125 = await waitBrowserState(page, sessionId, { zoomPercent: 125 });
   medido.etiquetaZoom125 = (await page.locator('[data-browser-zoom-reset]').getAttribute('data-browser-zoom-reset')) === '125';
+  return medido;
+}
+
+// Espera (sondeando) a que la captura congelada del hueco esté pintada (`present`) o ya no esté. Devuelve lo que tardó en ms,
+// o null si no llegó a tiempo. La resolución es la del sondeo.
+const BROWSER_FREEZE_POLL_MS = 25;
+// Cuánto se espera para dar por buena una AUSENCIA (sin nada encima no debe aparecer ninguna captura): dos sondeos del panel.
+const BROWSER_FREEZE_ABSENCE_MS = 600;
+
+async function waitBrowserFrozen(page, present) {
+  const started = Date.now();
+  const reached = await page.waitForFunction((wantsFrozen) => {
+    const img = document.querySelector('[data-browser-host] img[data-browser-frozen]');
+    return wantsFrozen ? img !== null && img.naturalWidth > 0 : img === null;
+  }, present, { polling: BROWSER_FREEZE_POLL_MS, timeout: CONFIG.actionTimeoutMs }).then(() => true, () => false);
+  return reached ? Date.now() - started : null;
+}
+
+// Un `div` fijo de 200×200, con el z-index máximo, centrado sobre el hueco del navegador.
+async function coverBrowserHostWithDiv(page) {
+  await page.evaluate(() => {
+    const rect = document.querySelector('[data-browser-host]').getBoundingClientRect();
+    const cover = document.createElement('div');
+    cover.id = 'vg-browser-cover';
+    cover.style.cssText = `position:fixed;width:200px;height:200px;z-index:2147483647;background:#c0392b;left:${rect.left + rect.width / 2 - 100}px;top:${rect.top + rect.height / 2 - 100}px`;
+    document.body.appendChild(cover);
+  });
+}
+
+// Con /a cargada: un `div` encima congela la página y al quitarlo vuelve; Configuración igual (se cierra con Escape y se
+// espera a su desmontaje); y sin nada encima no hay captura. `frozenAfterMs`: lo que tardó en llegar con el `div`.
+async function measureBrowserCoverFreeze(page, sessionId, pages) {
+  const address = page.locator('[data-browser-address]');
+  await address.fill(pages.url('/a'));
+  await address.press('Enter');
+  const medido = { cargada: await waitBrowserState(page, sessionId, { urlEndsWith: '/a' }) };
+  await coverBrowserHostWithDiv(page);
+  medido.frozenAfterMs = await waitBrowserFrozen(page, true);
+  medido.congelaConDiv = medido.frozenAfterMs !== null;
+  await page.evaluate(() => document.getElementById('vg-browser-cover')?.remove());
+  medido.vuelveTrasDiv = (await waitBrowserFrozen(page, false)) !== null;
+  await page.evaluate(() => window.__mageDev.store.getState().openSettings());
+  medido.congelaConAjustes = (await waitBrowserFrozen(page, true)) !== null;
+  await page.keyboard.press('Escape');
+  await page.locator(MODAL).first().waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+  medido.vuelveTrasAjustes = (await waitBrowserFrozen(page, false)) !== null;
+  await page.waitForTimeout(BROWSER_FREEZE_ABSENCE_MS);
+  medido.sinCapturaLibre = (await page.locator('[data-browser-host] img[data-browser-frozen]').count()) === 0;
   return medido;
 }
 
@@ -16784,6 +18716,28 @@ async function pairByClick(page, rpc, clientName) {
   return paired;
 }
 
+const HOST_ERROR_LANGUAGES = ['en', 'es'];
+const HOST_NO_SUCH_ACCOUNT = 'vg-no-existe';
+const HOST_RELATIVE_CWD = 'relativa';
+
+// `session.create` con una cuenta inexistente y con una carpeta relativa, desde un cliente emparejado que pidió `language`.
+// Devuelve el mensaje de cada error y si es el del catálogo de ese idioma. Cierra su socket al acabar.
+async function measureHostCreateErrors(page, userDataDir, language) {
+  const clientName = `verify-lang-${language}`;
+  const link = await connectVerified({ userDataDir, clientVersion: clientName, deps: hostLinkDeps(), language });
+  try {
+    await pairByClick(page, link.rpc, clientName);
+    const create = (accountId, cwd) => rpcOutcome(link.rpc.call('session.create', { commandId: randomUUID(), provider: 'claude', accountId, cwd, model: 'x', trust: { acknowledged: true } }));
+    const unknownAccount = await create(HOST_NO_SUCH_ACCOUNT, os.tmpdir());
+    const relativeCwd = await create(HOST_NO_SUCH_ACCOUNT, HOST_RELATIVE_CWD);
+    const expectedAccount = uiIn(language, 'errors.host.unknownAccount', { provider: 'claude', accountId: HOST_NO_SUCH_ACCOUNT });
+    const expectedCwd = uiIn(language, 'errors.host.cwdNotAbsolute', { cwd: HOST_RELATIVE_CWD });
+    return { unknownAccount: unknownAccount.message, relativeCwd: relativeCwd.message, coincide: unknownAccount.message === expectedAccount && relativeCwd.message === expectedCwd };
+  } finally {
+    link.socket.destroy();
+  }
+}
+
 const HOST_NOT_PAIRED = -32013;
 const HOST_UNKNOWN_SESSION = -32004;
 // La escritura de menos efecto: cambiar el modelo de una sesión que no existe.
@@ -16832,16 +18786,84 @@ async function measurePairDialog(page, rpc, runDir) {
   return { medido, clientId, clientToken };
 }
 
-// «Revocar» en Configuración › Hooks y permisos. Abre y cierra su diálogo. Devuelve cuántas conexiones se cortaron.
+// Reglas de la comprobación de Permisos: tres hermanas sembradas (forman una familia «×3») y la que se añade y se quita.
+const VG_RULE_FAMILY = 'vg-fam';
+const SEEDED_COMMON_RULES = { permissions: { allow: ['list', 'info', 'read'].map((command) => `Bash(${VG_RULE_FAMILY} ${command})`) } };
+const VG_NEW_RULE_ARG = 'vg-regla:*';
+const VG_NEW_RULE = `Bash(${VG_NEW_RULE_ARG})`;
+
+// Deja `settings-common.json` con `seed` mientras corre `run` y lo repone después (o lo borra si no existía), también si
+// `run` falla: es el fichero compartido del perfil de prueba y las demás comprobaciones lo esperan como estaba.
+async function withSeededSettingsCommon(file, seed, run) {
+  const previous = readIfExists(file);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, `${JSON.stringify(seed, null, 2)}\n`);
+  try {
+    return await run();
+  } finally {
+    if (previous === null) fs.rmSync(file, { force: true });
+    else fs.writeFileSync(file, previous);
+  }
+}
+
+// Abre la familia de reglas y cuenta las que lista su detalle.
+async function openFamilyMembers(lista, familia) {
+  await familia.getByRole('button').first().click();
+  const miembros = lista.locator('[data-rule-family-members] li');
+  await miembros.first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+  return miembros.count();
+}
+
+function openNewRuleForm(lista) {
+  return lista.getByRole('button', { name: `+ ${ui('settings.permissions.rules.add')}`, exact: true }).click();
+}
+
+// Alta de una regla común: Cancelar no toca el fichero y Guardar deja la regla en disco y en la lista.
+async function addRuleCancelThenSave(page, lista, fichero) {
+  const antes = readIfExists(fichero);
+  const campo = () => lista.getByRole('textbox', { name: ui('settings.permissions.field.patternAria'), exact: true });
+  await openNewRuleForm(lista);
+  await campo().fill(VG_NEW_RULE_ARG);
+  await lista.locator('form').getByRole('button', { name: ui('settings.records.cancel'), exact: true }).click();
+  const canceladaSinEscribir = readIfExists(fichero) === antes && (await campo().count()) === 0;
+  await openNewRuleForm(lista);
+  await campo().fill(VG_NEW_RULE_ARG);
+  await lista.locator('form').getByRole('button', { name: ui('settings.permissions.rules.create'), exact: true }).click();
+  const texto = await waitForFile(fichero, (contenido) => (JSON.parse(contenido).permissions?.allow ?? []).includes(VG_NEW_RULE));
+  const fila = lista.locator(`[data-rule-row="rule"][data-rule-pattern="${cssAttr(VG_NEW_RULE)}"]`);
+  await fila.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+  return { canceladaSinEscribir, guardadaEnDisco: texto !== null && JSON.parse(texto).permissions.allow.includes(VG_NEW_RULE), aparece: (await fila.count()) === 1 };
+}
+
+// Quitar la regla añadida: el botón abre la confirmación en la línea y solo confirmarla reescribe el fichero. Las tres
+// hermanas sembradas siguen en disco.
+async function removeRuleWithConfirm(page, lista, fichero) {
+  const formulario = lista.locator('form');
+  await formulario.getByRole('button', { name: ui('settings.permissions.rules.remove'), exact: true }).click();
+  const aviso = formulario.getByRole('alert');
+  await aviso.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+  await aviso.getByRole('button', { name: ui('settings.permissions.rules.remove'), exact: true }).click();
+  const texto = await waitForFile(fichero, (contenido) => !(JSON.parse(contenido).permissions?.allow ?? []).includes(VG_NEW_RULE));
+  const allow = texto === null ? [] : (JSON.parse(texto).permissions?.allow ?? []);
+  return { quitadaTrasConfirmar: texto !== null && !allow.includes(VG_NEW_RULE), hermanasIntactas: allow.length === SEEDED_COMMON_RULES.permissions.allow.length };
+}
+
+// «Revocar» en Ajustes › Permisos y hooks › Programas emparejados: el botón abre la confirmación en la línea y solo
+// confirmarla revoca. Abre y cierra su diálogo. Devuelve cuántas conexiones se cortaron.
 async function revokeInSettings(page, clientId, sockets) {
   const closed = sockets.map((socket) => new Promise((resolve) => socket.once('close', resolve)));
   await page.keyboard.press('Control+Comma');
   await page.locator(MODAL).first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
   await openSection(page, uiRegExp('settings.sections.hooksPermissions.nav'));
+  await page.locator('[data-permissions-tab="clients"]').click();
   const row = page.locator(`[data-host-client="${clientId}"]`);
   await row.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-  await row.scrollIntoViewIfNeeded();
-  await page.locator(`[data-host-client-revoke="${clientId}"]`).click();
+  await row.getByRole('button').first().click();
+  const formulario = page.locator('[data-record-list="host-clients"] form');
+  await formulario.getByRole('button', { name: ui('settings.hooks.hostClients.revoke'), exact: true }).click();
+  const aviso = formulario.getByRole('alert');
+  await aviso.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+  await aviso.getByRole('button', { name: ui('settings.hooks.hostClients.revoke'), exact: true }).click();
   await row.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
   const cortadas = await Promise.race([
     Promise.all(closed).then(() => sockets.length),
@@ -16990,6 +19012,87 @@ async function answerFromWindow(ctx, firstRequestId) {
 function hostTabPassed(m) {
   return m.adoptada && m.sinRobarFoco && m.reciboHost === 'accepted' && m.permiso1RetiradoEnVentana && m.segundaPeticionDistinta
     && m.permiso2ResueltoEnHost && m.tardiaRechazada && m.sesionViva && m.duplicados === 0;
+}
+
+// Pestaña de agy contra el servidor ACP falso: el turno `[perm]` pide permiso por la tarjeta y, al permitir, acaba.
+async function measureAgyAcpPermission(instance, { agyHome, runDir }) {
+  const { page } = instance;
+  await refreshAccountsUntil(page, agyHome);
+  const cwd = await page.evaluate(() => window.mage.getScratchDir());
+  await page.evaluate((folder) => window.__mageDev.store.getState().answerTrustRequest(folder, true), cwd);
+  const tabId = await page.evaluate(async ({ accountId, folder, model }) => {
+    await window.__mageDev.store.getState().newTab({ accountId, cwd: folder, model, provider: 'agy', title: 'VG agy ACP', privacy: 'shared' });
+    return window.__mageDev.store.getState().activeTabId;
+  }, { accountId: agyHome, folder: cwd, model: AGY_ACP_MODEL });
+  await page.evaluate((id) => window.__mageDev.store.getState().sendMessageToTab(id, '[perm]'), tabId);
+  const card = page.locator('[data-permission-card="pending"]').first();
+  await card.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs * 3 }).catch(async (cause) => {
+    throw new Error(`${cause.message.split('\n')[0]}; estado de la pestaña: ${JSON.stringify(await describeAgyTab(page, tabId))}`);
+  });
+  const botones = await card.evaluate(measureAgyPermissionButtons);
+  await page.screenshot({ path: path.join(runDir, 'agy-acp-permiso.png') });
+  await card.getByRole('button', { name: ui('chat.permission.allow'), exact: true }).click();
+  await page.waitForFunction((id) => window.__mageDev.store.getState().statusByChat[id] === 'idle', tabId, { timeout: CONFIG.actionTimeoutMs * 3 });
+  const turno = await page.evaluate((id) => {
+    const blocks = window.__mageDev.store.getState().blocksByChat[id] ?? [];
+    return { tarjetas: blocks.filter((b) => b.kind === 'permission').map((b) => b.state), errores: blocks.filter((b) => b.kind === 'error').length, salida: JSON.stringify(blocks).includes('mage-acp-ok') };
+  }, tabId);
+  await page.evaluate((id) => window.__mageDev.store.getState().closeTab(id), tabId);
+  return { ...botones, ...turno };
+}
+
+const AGY_ACP_MODEL = 'gemini-3.8-flash-low';
+
+// Registra en el perfil aislado una cuenta de agy por SUSCRIPCION con su fichero de login de relleno (solo se comprueba que
+// exista; el servidor falso no lo lee). Va antes de arrancar la instancia: main lee el registro al empezar.
+function seedAgyAcpAccount(profile) {
+  const home = path.join(profile, 'agy-acp-account');
+  const token = path.join(home, '.gemini', 'antigravity-cli', 'antigravity-oauth-token');
+  fs.mkdirSync(path.dirname(token), { recursive: true });
+  fs.writeFileSync(token, 'relleno-de-prueba');
+  const registryPath = path.join(profile, 'provider-accounts.json');
+  const registry = JSON.parse(fs.readFileSync(registryPath, 'utf8'));
+  registry.accounts.push({ providerId: 'agy', authKind: 'subscription', name: 'vg-acp', home });
+  fs.writeFileSync(registryPath, JSON.stringify(registry));
+  return home;
+}
+
+// Qué pasó en la pestaña si la tarjeta no salió: estado, sesión, permisos pendientes y bloques (tipo y texto de los errores).
+function describeAgyTab(page, tabId) {
+  return page.evaluate((id) => {
+    const s = window.__mageDev.store.getState();
+    const blocks = s.blocksByChat[id] ?? [];
+    return {
+      estado: s.statusByChat[id] ?? null, sesion: s.sessionIdByChat[id] ?? null, pendientes: (s.pendingByChat[id] ?? []).length,
+      bloques: blocks.map((b) => b.kind), errores: blocks.filter((b) => b.kind === 'error').map((b) => b.message),
+    };
+  }, tabId);
+}
+
+// Se ejecuta en la página, sobre la tarjeta: qué decisiones ofrece (por el nombre accesible de cada botón).
+function measureAgyPermissionButtons(card) {
+  const marker = '\u0001';
+  const t = window.__mageDev.t;
+  const labels = [...card.querySelectorAll('button')].map((button) => button.getAttribute('aria-label') ?? '');
+  // La plantilla lleva el marcador donde va la herramienta o la regla: se casan su principio Y su final (el principio de
+  // «Permitir {tool} en esta sesión» también lo tiene «Permitir siempre {rule} en esta cuenta»).
+  const offers = (template) => {
+    const [head, tail] = template.split(marker);
+    return labels.some((label) => label.startsWith(head) && label.endsWith(tail) && label.length > head.length + tail.length);
+  };
+  return {
+    permitir: labels.includes(t('chat.permission.allow')),
+    estaSesion: offers(t('i3.permission.allowSessionAria', { tool: marker })),
+    siempre: offers(t('i3.permission.allowAlwaysAria', { rule: marker })),
+    denegar: labels.includes(t('chat.permission.denyAria')),
+    comando: (card.textContent ?? '').includes('echo mage-acp-ok'),
+  };
+}
+
+// `ok` = la tarjeta ofrece Permitir, Esta sesión y Denegar, NO Siempre, y al permitir el turno acaba con la salida del falso.
+function agyAcpPermissionPassed(m) {
+  return m.permitir && m.estaSesion && !m.siempre && m.denegar && m.comando
+    && m.tarjetas.length === 1 && m.tarjetas[0] === 'allowed' && m.errores === 0 && m.salida;
 }
 
 // --- Grupo 0: el turno minimo de verdad -----------------------------------------------------------
@@ -17307,6 +19410,8 @@ function launchApp(userDataDir, extraEnv = {}) {
       // La biblioteca instala en una cuenta de Claude de PRUEBA dentro del perfil aislado, nunca en una real (el harness no
       // aísla el HOME). Solo la lee una app sin empaquetar.
       MAGE_TEST_LIBRARY_CLAUDE_DIR: path.join(userDataDir, 'library-fixture', '.claude-vglib'),
+      // Igual para Codex: instalar una skill copia ficheros bajo su CODEX_HOME de prueba; no se lanza ningún CLI.
+      MAGE_TEST_LIBRARY_CODEX_DIR: path.join(userDataDir, 'library-fixture', LIBRARY_CODEX_FIXTURE_ACCOUNT_SUFFIX),
       MAGE_MCP_FAKE_SOURCES: mcpFakeSourcesDir(userDataDir),
       MAGE_MCP_FAKE_CLI: '1',
       // MAGE_GH_FAKE: el PR y el CI salen de un `gh` falso en proceso; nunca se lanza el real.
@@ -17422,6 +19527,12 @@ function writeReport(runDir, results, consoleErrors) {
   fs.writeFileSync(path.join(runDir, 'session.md'), `${lines.join('\n')}\n`, 'utf-8');
 }
 
+// --design-shots: `git` para dejar cada carpeta de proyecto como un repositorio propio; lanza si el comando falla.
+function runGitForDesign(args, cwd) {
+  const result = spawnSync('git', args, { cwd, windowsHide: true, encoding: 'utf-8' });
+  if (result.status !== 0) throw new Error(`git ${args.join(' ')} falló en ${cwd}: ${result.stderr ?? result.error?.message}`);
+}
+
 // --- Main ----------------------------------------------------------------------------------------
 
 async function main() {
@@ -17457,16 +19568,22 @@ async function main() {
     // HOME de prueba dentro del perfil de la tanda (V6): la app descubre ahí dos cuentas de Claude de PRUEBA con login (V7). Su token no sale a la red: main la cierra con MAGE_TEST_HOME.
     HARNESS_HOME = path.join(userDataDir, 'vg-home');
     fs.mkdirSync(path.join(HARNESS_HOME, '.claude', 'plans'), { recursive: true });
-    seedTestAccounts(HARNESS_HOME);
+    if (DESIGN_SHOTS === null) seedTestAccounts(HARNESS_HOME);
+    else seedDesignHome(HARNESS_HOME);
     process.env.MAGE_TEST_HOME = HARNESS_HOME;
   }
   prunePreviousProfiles(userDataDir);
-  seedCommandCatalog(userDataDir);
+  if (DESIGN_SHOTS === null) seedCommandCatalog(userDataDir);
+  else seedDesignCommandCatalog({ userDataDir, home: HARNESS_HOME });
+  // --design-shots: tres carpetas de proyecto de verdad dentro del perfil, de confianza (sin ella el diálogo tapa la captura).
+  const designProjects = DESIGN_SHOTS === null ? null : seedDesignProjects(path.join(userDataDir, 'design-projects'));
+  if (designProjects !== null) initDesignRepos(designProjects, runGitForDesign);
   // Q01: la conversacion larga del runtime propio que `--perf-baseline` abre desde el historial (en produccion no hay puente).
   // Su carpeta se siembra de confianza en ESTE perfil: sin eso, TrustFolderDialog tapa la medicion en `--prod` (V7).
   const perfCwd = process.argv.includes('--perf-baseline') ? path.join(userDataDir, 'vg-t3-cwd') : null;
-  if (reuseProfile === undefined || !fs.existsSync(path.join(userDataDir, 'app-settings.json'))) seedOnboardingDone(userDataDir, perfCwd === null ? [] : [perfCwd]);
-  seedMcpCommon(userDataDir);
+  if (reuseProfile === undefined || !fs.existsSync(path.join(userDataDir, 'app-settings.json'))) seedOnboardingDone(userDataDir, [...(perfCwd === null ? [] : [perfCwd]), ...Object.values(designProjects ?? {})]);
+  if (DESIGN_SHOTS === null) seedMcpCommon(userDataDir);
+  else seedDesignMcp({ userDataDir, fakeSourcesDir: mcpFakeSourcesDir(userDataDir) });
   const longTranscript = perfCwd === null ? null : writeLongTranscript(userDataDir, { cwd: perfCwd, blocks: LONG_TRANSCRIPT_BLOCKS });
 
   console.log(`[verify:gui] perfil aislado: ${userDataDir}`);
@@ -17517,6 +19634,13 @@ async function main() {
       fs.writeFileSync(path.join(runDir, 'perf-baseline.json'), JSON.stringify(medido, null, 2), 'utf-8');
       console.log(`[verify:gui] baseline: ${path.join(runDir, 'perf-baseline.json')}`);
       results.push({ name: 'Baseline de interfaz #40', ok: true, detail: redactUserData('medido', accountAliases) });
+      return;
+    }
+    // --design-shots: SOLO capturas de diseño; no corre ninguna comprobación ni envía turnos.
+    if (DESIGN_SHOTS !== null) {
+      const rows = await runDesignShots(page, { numbers: DESIGN_SHOTS, outDir: path.join(CONFIG.outDir, 'design-shots'), projects: designProjects, home: HARNESS_HOME, log: console.log, deps: { openRuntimeTab, startFakeOpenAiServer, userDataDir } });
+      for (const row of rows) results.push({ name: `Captura ${String(row.number).padStart(2, '0')}`, ok: row.ok, detail: redactUserData(row.note ?? (row.file === null ? '' : path.basename(row.file)), accountAliases) });
+      console.log(`[verify:gui] design-shots: ${rows.filter((row) => row.ok).length}/${rows.length} capturas en ${path.join(CONFIG.outDir, 'design-shots')}`);
       return;
     }
     // --perf-review: SOLO mide y deja `perf-review.json`; no corre ninguna comprobación.
@@ -17685,13 +19809,16 @@ async function measureClaudeConnectorGroup(page, { userDataDir }, group) {
       const fecha = await group.locator('[data-mcp-checked-at]').innerText();
       const chrome = await group.locator('[data-mcp-connector="Claude in Chrome"]').innerText();
       const codex = await page.locator('[data-mcp-codex-apps]').innerText();
-      const interruptor = group.getByRole('checkbox', { name: uiStartsWith('mcp.connectors.claudeAiToggleAria') });
-      await interruptor.uncheck();
+      const interruptor = group.getByRole('switch', { name: uiStartsWith('mcp.connectors.claudeAiToggleAria') });
+      const poner = async (valor) => {
+        if ((await interruptor.getAttribute('aria-checked')) !== valor) await interruptor.click();
+      };
+      await poner('false');
       const ajustes = path.join(userDataDir, 'app-settings.json');
       const apagado = await waitForFile(ajustes, (t) => (JSON.parse(t).claudeAiConnectorsOff ?? []).includes(cuenta));
       const guardado = apagado !== null && (JSON.parse(apagado).claudeAiConnectorsOff ?? []).includes(cuenta);
       const etiquetaApagado = hayConector ? await conector.locator('[data-mcp-status]').innerText() : '';
-      await interruptor.check();
+      await poner('true');
       const repuesto = await waitForFile(ajustes, (t) => !(JSON.parse(t).claudeAiConnectorsOff ?? []).includes(cuenta));
       await page.locator('[data-mcp-tab="servers"]').click();
       const ok =

@@ -29,6 +29,7 @@ import { UsagePanel } from '../components/UsagePanel';
 import { ActivityPanel } from '../components/ActivityPanel';
 import { PullRequestsPanel } from '../components/PullRequestsPanel';
 import { BrowserPanel } from '../browser/BrowserPanel';
+import { TasksPanel } from '../tasks/TasksPanel';
 
 export interface PanelDefinition {
   readonly id: PanelId;
@@ -53,7 +54,7 @@ export interface PanelDefinition {
 // probar el split Permiso+Contexto/Logs+Memoria+MCP en vivo, se prefiere volver al tablist unico (un
 // panel activo a la vez, switch por icono, sin pestañas — ver ZonePane.tsx) y dejar 'b' libre para lo
 // que el usuario decida mover ahi a mano.
-type PanelTitleKey = 'menu.panel.conversations' | 'menu.panel.usage' | 'menu.panel.permissions' | 'menu.panel.context' | 'menu.panel.logs' | 'menu.panel.memory' | 'menu.panel.instructions' | 'menu.panel.commands' | 'menu.panel.agents' | 'menu.panel.tools' | 'menu.panel.artifacts' | 'menu.panel.files' | 'menu.panel.activity' | 'menu.panel.pullRequests' | 'menu.panel.browser';
+type PanelTitleKey = 'menu.panel.conversations' | 'menu.panel.usage' | 'menu.panel.permissions' | 'menu.panel.context' | 'menu.panel.logs' | 'menu.panel.memory' | 'menu.panel.instructions' | 'menu.panel.commands' | 'menu.panel.agents' | 'menu.panel.tools' | 'menu.panel.artifacts' | 'menu.panel.tasks' | 'menu.panel.files' | 'menu.panel.activity' | 'menu.panel.pullRequests' | 'menu.panel.browser';
 
 // Como se escribe cada panel aqui: el titulo es una CLAVE del catalogo de textos (o el literal, para «MCP»).
 type PanelSpec = Omit<PanelDefinition, 'title'> & ({ readonly titleKey: PanelTitleKey } | { readonly title: string });
@@ -71,10 +72,12 @@ function definePanel(spec: PanelSpec): PanelDefinition {
   };
 }
 
-// Visibles por defecto: Conversaciones, Contexto, Ficheros, Actividad y Navegador. El resto, escondido (`defaultHidden`): se añade desde «Añadir panel».
+// Visibles por defecto: Conversaciones, Tareas programadas y Artifacts (estos dos bajo Conversaciones), Contexto, Ficheros, Actividad y Navegador. El resto, escondido (`defaultHidden`): se añade desde «Añadir panel».
 const PANEL_SPECS: readonly PanelSpec[] = [
   { id: 'conversations', titleKey: 'menu.panel.conversations', icon: 'panelConversations', defaultAnchor: 'left', defaultZone: 'a', render: () => createElement(ChatSidebar) },
   { id: 'usage', titleKey: 'menu.panel.usage', icon: 'panelUsage', defaultAnchor: 'left', defaultZone: 'b', defaultHidden: true, render: () => createElement(UsagePanel) },
+  // Tareas programadas: lista compacta bajo Conversaciones, en la zona apilada del borde izquierdo (se ve junto a Artifacts).
+  { id: 'tasks', titleKey: 'menu.panel.tasks', icon: 'panelTasks', defaultAnchor: 'left', defaultZone: 'b', render: () => createElement(TasksPanel) },
   { id: 'permissions', titleKey: 'menu.panel.permissions', icon: 'panelPermissions', defaultAnchor: 'right', defaultZone: 'a', defaultHidden: true, render: () => createElement(PermissionPanel) },
   { id: 'context', titleKey: 'menu.panel.context', icon: 'panelContext', defaultAnchor: 'right', defaultZone: 'a', render: () => createElement(TranscriptContextPanel) },
   { id: 'logs', titleKey: 'menu.panel.logs', icon: 'panelLogs', defaultAnchor: 'right', defaultZone: 'a', defaultHidden: true, render: () => createElement(TranscriptLogPanel) },
@@ -94,7 +97,9 @@ const PANEL_SPECS: readonly PanelSpec[] = [
   { id: 'tools', titleKey: 'menu.panel.tools', icon: 'panelTools', defaultAnchor: 'right', defaultZone: 'a', defaultHidden: true, render: () => createElement(ToolsPanel) },
   // Artifacts publicados por la conversacion activa (peticion del usuario). Mismo criterio que los de
   // arriba: id nuevo en la misma zona, asi que aparece sin abrirse solo ni obligar a borrar el layout.
-  { id: 'artifacts', titleKey: 'menu.panel.artifacts', icon: 'panelArtifacts', defaultAnchor: 'right', defaultZone: 'a', defaultHidden: true, render: () => createElement(ArtifactsPanel) },
+  // Desde la versión 3 del layout vive bajo Conversaciones (izquierda, zona apilada) y se ve por defecto; en ese lado enseña la
+  // lista compacta de los más recientes. Movido a otro borde, vuelve a ser el panel de los artifacts de la conversación.
+  { id: 'artifacts', titleKey: 'menu.panel.artifacts', icon: 'panelArtifacts', defaultAnchor: 'left', defaultZone: 'b', render: () => createElement(ArtifactsPanel) },
   // Ficheros que la conversacion ha CREADO (2.10, peticion del usuario: "que aparezca a la derecha como
   // un artifact y asi poder ver el plan, poder editarlo"). Mismo criterio que los de arriba: id NUEVO en
   // la misma zona, asi que `reconcileLayoutWithRegistry` lo añade al final sin abrirlo solo y sin

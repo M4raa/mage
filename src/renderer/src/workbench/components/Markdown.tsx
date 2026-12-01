@@ -26,7 +26,8 @@ export const ReferenceContext = createContext<ReferenceLinks | null>(null);
 
 // Render de Markdown a React (bloques + inline). El parseo vive en el modulo PURO markdown.ts; aqui
 // solo se mapea AST -> elementos con los tokens de tema `mg-*`. Todo el texto se rende como texto
-// (nunca dangerouslySetInnerHTML): el HTML crudo del modelo se muestra literal. Los contenedores de
+// (nunca dangerouslySetInnerHTML): el HTML crudo del modelo se muestra literal (solo con `html` un
+// subconjunto seguro se convierte antes, en el parser, a bloques y enlaces). Los contenedores de
 // codigo/tablas hacen scroll horizontal propio (no arrastran scroll a toda la ventana).
 
 // Mismo numero y misma razon que `HIGHLIGHT_DEBOUNCE_MS` (highlighter.ts): mientras el bloque esta en
@@ -49,9 +50,18 @@ function useDebouncedText(text: string, streaming: boolean): string {
 }
 
 // Punto de entrada: memoiza el parseo por texto (se re-render en cada delta de streaming).
-export function Markdown({ text, streaming = false }: { readonly text: string; readonly streaming?: boolean }): React.JSX.Element {
+// `html` admite el subconjunto seguro de HTML (notas de una PR); sin el, el HTML se pinta como texto.
+export function Markdown({
+  text,
+  streaming = false,
+  html = false,
+}: {
+  readonly text: string;
+  readonly streaming?: boolean;
+  readonly html?: boolean;
+}): React.JSX.Element {
   const debounced = useDebouncedText(text, streaming);
-  const blocks = useMemo(() => parseMarkdown(debounced), [debounced]);
+  const blocks = useMemo(() => parseMarkdown(debounced, { html }), [debounced, html]);
   return (
     <div className="mg-md flex flex-col gap-[8px] break-words">
       {blocks.map((block, i) => (
@@ -89,7 +99,25 @@ function BlockNode({ block }: { readonly block: MdBlock }): React.JSX.Element {
       return <hr className="my-[2px] border-0 border-t border-mg-border-subtle" />;
     case 'table':
       return <TableNode block={block} />;
+    case 'details':
+      return <DetailsNode block={block} />;
   }
+}
+
+// Desplegable con los elementos NATIVOS <details>/<summary>: accesibles sin JS propio.
+function DetailsNode({ block }: { readonly block: Extract<MdBlock, { type: 'details' }> }): React.JSX.Element {
+  return (
+    <details open={block.open} className="rounded-[7px] border border-mg-border-subtle px-[10px] py-[6px]">
+      <summary className="cursor-pointer font-medium text-mg-text">
+        <Inlines nodes={block.summary} />
+      </summary>
+      <div className="mt-[6px] flex flex-col gap-[6px]">
+        {block.children.map((b, i) => (
+          <BlockNode key={i} block={b} />
+        ))}
+      </div>
+    </details>
+  );
 }
 
 // Encabezados: tamaño decreciente por nivel. h1/h2 con separador inferior sutil.

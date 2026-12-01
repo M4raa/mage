@@ -86,6 +86,9 @@ export interface ConversationSnapshot {
   readonly pending: readonly PendingRequest[];
   // Cerrada con trabajo en vuelo: sigue viva sin cliente que la muestre (F2.4).
   readonly background: boolean;
+  // «Continuar al restablecerse» encendido en main (presente solo si lo está): un cliente que llega tarde, como la
+  // pestaña de una subsesión creada con `resumeOnReset`, pinta su interruptor igual.
+  readonly resumeOnReset?: boolean;
 }
 
 // Resultado de cerrar una conversacion (F2.4): con trabajo en vuelo queda en segundo plano; si no, se para.

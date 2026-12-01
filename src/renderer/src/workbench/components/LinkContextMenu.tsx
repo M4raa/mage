@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { motion } from 'motion/react';
 import { useLocalPopover } from '../localPopovers';
-import { POPOVER_VARIANTS } from '../motionPresets';
+import { menuDirectionFor, menuVariantsFor } from '../motionPresets';
 import { useT } from '../../i18n/uiLanguage';
 import { reportActionError } from '../notificationStore';
 
@@ -55,13 +55,14 @@ export function LinkContextMenu({
 
   const left = Math.max(0, Math.min(x, window.innerWidth - MENU_WIDTH));
   const top = Math.max(0, Math.min(y, window.innerHeight - MENU_HEIGHT));
+  const direction = menuDirectionFor(y, top);
 
   return createPortal(
     <>
       {/* Capa invisible: un clic fuera cierra el menú. */}
       <div className="fixed inset-0 z-[9998]" onClick={onClose} onContextMenu={(e) => { e.preventDefault(); onClose(); }} />
       <motion.div
-        variants={POPOVER_VARIANTS}
+        variants={menuVariantsFor(direction)}
         initial="initial"
         animate="animate"
         exit="exit"

@@ -5,6 +5,8 @@ import type { ProviderModel } from '@shared/providers';
 import { localized, UserFacingError, wrapError, type LocalizedText } from '@shared/i18n/localizedText';
 import { AGY_PROVIDER_ID, BUILT_IN_PROVIDERS, CODEX_PROVIDER_ID, modelsUrl } from '@shared/providers';
 import { resolveClaudeBinary } from '../os/claudeBinaryResolver';
+import { findClaudeVersion, parseClaudeVersion } from '../os/claudeVersion';
+import { scrubAgentEnv } from '../os/agentEnv';
 import { findAgyBinary } from '../os/agyBinaryResolver';
 import { findCodexBinary } from '../os/codexBinaryResolver';
 import { isCommandOnPath } from '../os/commandOnPath';
@@ -39,6 +41,8 @@ export const CODEX_CATALOG_REASON = localized('settings.providers.codexCatalogPe
 // Tiempos: un sondeo es interactivo, no puede colgar la pantalla de Configuracion.
 const CLI_TIMEOUT_MS = 20_000;
 const HTTP_TIMEOUT_MS = 10_000;
+// `<cli> --version` contesta al momento (medido: codex-cli 0.164.0, agy 1.5.20); no lanza ningun turno.
+const VERSION_TIMEOUT_MS = 5_000;
 // Cuanto cuerpo de respuesta se cita en un Error (el contrato pide el valor recibido, pero un JSON
 // entero en un mensaje no ayuda a nadie).
 const BODY_IN_ERROR_MAX = 200;
@@ -55,6 +59,10 @@ export interface ProbeDeps {
   readonly readCustomApiKey: (providerId: string) => string;
   // Catalogo de Claude cacheado de la cuenta principal (P-026 2.4); vacio si aun no se sondeo.
   readonly loadClaudeModels: () => readonly ProviderModel[];
+  // Version del CLI: la de Claude la resuelve `claudeVersion.ts`; la de Codex y agy, su `--version`.
+  // null = el binario no la dice. Lanzar tambien vale: el sondeo lo trata como «sin version».
+  readonly readClaudeVersion: () => string | null;
+  readonly readCliVersion: (bin: string) => Promise<string | null>;
 }
 
 // Sondea un proveedor. NUNCA lanza por un fallo del proveedor (binario ausente, endpoint caido, JSON
@@ -80,9 +88,24 @@ function probeClaude(deps: ProbeDeps): ProviderProbeResult {
     return { kind: 'cli', endpoint: null, models: null, error: localized('settings.providers.claudeBinaryNotFound') };
   }
   const models = deps.loadClaudeModels();
+  const version = versionPart(deps.readClaudeVersion());
   return models.length === 0
-    ? { kind: 'cli', endpoint: bin, models: null, error: CLAUDE_NO_CATALOG_REASON }
-    : { kind: 'cli', endpoint: bin, models, error: null };
+    ? { kind: 'cli', endpoint: bin, models: null, error: CLAUDE_NO_CATALOG_REASON, ...version }
+    : { kind: 'cli', endpoint: bin, models, error: null, ...version };
+}
+
+function versionPart(version: string | null): { readonly version?: string } {
+  return version === null ? {} : { version };
+}
+
+// La version es un dato informativo de la fila: si el binario no la da, la fila sale sin ella. Que el
+// binario no funcione ya lo dice el resto del sondeo (ruta, catalogo, error), no esta lectura.
+async function cliVersion(deps: ProbeDeps, bin: string): Promise<{ readonly version?: string }> {
+  try {
+    return versionPart(await deps.readCliVersion(bin));
+  } catch {
+    return {};
+  }
 }
 
 // agy: binario por el resolutor de siempre y catalogo por `agy models` contra la cuenta real.
@@ -96,28 +119,22 @@ async function probeAgy(deps: ProbeDeps): Promise<ProviderProbeResult> {
       error: localized('settings.providers.agyCliNotFound'),
     };
   }
+  const version = cliVersion(deps, bin);
   try {
     const stdout = await deps.runCli(bin, ['models']);
-    return { kind: 'cli', endpoint: bin, models: parseAgyModelsOutput(stdout), error: null };
+    return { kind: 'cli', endpoint: bin, models: parseAgyModelsOutput(stdout), error: null, ...(await version) };
   } catch (err) {
-    return { kind: 'cli', endpoint: bin, models: null, error: wrapError('settings.providers.listFailed', {}, err) };
+    return { kind: 'cli', endpoint: bin, models: null, error: wrapError('settings.providers.listFailed', {}, err), ...(await version) };
   }
 }
 
 // Codex (OpenAI) corre sobre `codex app-server` (codexAdapter.ts), que SI tiene puente de permisos y
 // catalogo (`model/list`, medido sin cuenta en 0.144.4). El sondeo de Ajustes no lanza el app-server: el
 // catalogo vivo llega con la primera conversacion, y aqui se dice.
-function probeCodex(deps: ProbeDeps): ProviderProbeResult {
+async function probeCodex(deps: ProbeDeps): Promise<ProviderProbeResult> {
   const bin = deps.findCodexBinary();
-  return {
-    kind: 'cli',
-    endpoint: bin,
-    models: null,
-    error:
-      bin === null
-        ? localized('settings.providers.codexCliNotFound')
-        : CODEX_CATALOG_REASON,
-  };
+  if (bin === null) return { kind: 'cli', endpoint: null, models: null, error: localized('settings.providers.codexCliNotFound') };
+  return { kind: 'cli', endpoint: bin, models: null, error: CODEX_CATALOG_REASON, ...(await cliVersion(deps, bin)) };
 }
 
 // Proveedores OpenAI-compatibles (los del usuario): GET <base>/models.
@@ -200,7 +217,15 @@ export function defaultProbeDeps(
     runCli: runCliCapturingStdout,
     fetchJson: fetchJsonBody,
     env: process.env,
+    readClaudeVersion: findClaudeVersion,
+    readCliVersion: readCliVersionOutput,
   };
+}
+
+// `<bin> --version` con el entorno saneado (ningun hijo ve una credencial) y su version extraida.
+async function readCliVersionOutput(bin: string): Promise<string | null> {
+  const stdout = await execCapturingStdout(bin, ['--version'], { timeoutMs: VERSION_TIMEOUT_MS, env: scrubAgentEnv(process.env) });
+  return parseClaudeVersion(stdout);
 }
 
 // `resolveClaudeBinary` NUNCA devuelve null: su ultimo recurso es confiar en el PATH. Para la UI eso no

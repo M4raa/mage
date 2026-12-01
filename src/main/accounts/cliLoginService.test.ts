@@ -56,6 +56,7 @@ function deps(overrides: Partial<CliLoginDeps> = {}): CliLoginDeps {
     readAuthStatus: async () => STATUS_CON_SESION,
     openPrivate: async () => 'private',
     validateConfigDir: () => true,
+    log: () => undefined,
     urlTimeoutMs: 50,
     ...overrides,
   };
@@ -165,6 +166,50 @@ describe('CliLoginService.start', () => {
     await expect(started).rejects.toThrow(/terminó \(código 1\)/i);
   });
 
+  it('begin_escribeInicioYUrlRecibidaSinLaUrl', async () => {
+    const child = fakeProcess();
+    const log = vi.fn();
+    const service = new CliLoginService(deps({ spawnLogin: () => child, log }));
+
+    const started = service.start(DIR, 'a@b.c');
+    child.emit(SALIDA_REAL);
+    await started;
+
+    const lines = log.mock.calls.map(([, message]) => String(message));
+    expect(lines).toEqual([`Inicio de sesión: lanzando el CLI para ${DIR}`, `URL de inicio de sesión recibida para ${DIR}`]);
+    expect(lines.some((line) => line.includes('oauth') || line.includes('a@b.c'))).toBe(false);
+  });
+
+  it('start_spawnLanza_dejaLineaDeFallo', async () => {
+    const log = vi.fn();
+    const fallo = Object.assign(new Error(`spawn C:\\Users\\ana\\claude.exe ENOENT`), { code: 'ENOENT' });
+    const service = new CliLoginService(deps({ spawnLogin: () => { throw fallo; }, log }));
+
+    await expect(service.start(DIR, 'a@b.c')).rejects.toBe(fallo);
+
+    expect(log.mock.calls).toEqual([
+      ['info', `Inicio de sesión: lanzando el CLI para ${DIR}`],
+      ['warn', `Inicio de sesión de ${DIR} no se pudo lanzar: Error ENOENT`],
+    ]);
+    // Un login que no arrancó no deja nada en curso: el siguiente intento no choca con él.
+    await expect(service.start(DIR, null)).rejects.toBe(fallo);
+  });
+
+  it('start_openPrivateRechazaConUrl_noEscribeLaUrl', async () => {
+    const child = fakeProcess();
+    const log = vi.fn();
+    const rechazo = new Error('No se pudo abrir https://claude.com/cai/oauth/authorize?login_hint=ana%40x.com&state=abc');
+    const service = new CliLoginService(deps({ spawnLogin: () => child, openPrivate: async () => { throw rechazo; }, log }));
+
+    const started = service.start(DIR, 'ana@x.com');
+    child.emit(SALIDA_REAL);
+
+    await expect(started).rejects.toBe(rechazo);
+    const lines = log.mock.calls.map(([, message]) => String(message));
+    expect(lines.at(-1)).toBe(`Inicio de sesión de ${DIR} interrumpido antes de abrir el navegador: Error`);
+    expect(lines.some((line) => line.includes('authorize') || line.includes('ana') || line.includes('%40'))).toBe(false);
+  });
+
   it('start_conOtroLoginEnCurso_lanza', async () => {
     const child = fakeProcess();
     const service = new CliLoginService(deps({ spawnLogin: () => child }));
@@ -207,6 +252,27 @@ describe('CliLoginService.submitCode', () => {
     const { service } = await started();
 
     expect(await service.submitCode('abc123#state')).toEqual({ status: 'ok', email: 'a@b.c', org: 'gar.im', reason: null });
+  });
+
+  it('submit_exito_escribeFin', async () => {
+    const log = vi.fn();
+    const { service } = await started({ log });
+    log.mockClear();
+
+    await service.submitCode('abc123#state');
+
+    const lines = log.mock.calls.map(([level, message]) => `${String(level)} ${String(message)}`);
+    expect(lines).toEqual([`info Código enviado al CLI de ${DIR}`, `info Inicio de sesión completado para ${DIR}`]);
+    expect(lines.some((line) => line.includes('abc123'))).toBe(false);
+  });
+
+  it('submit_fallo_escribeElMotivo', async () => {
+    const log = vi.fn();
+    const { service } = await started({ log }, 1);
+
+    await service.submitCode('abc#def');
+
+    expect(log).toHaveBeenLastCalledWith('warn', `Inicio de sesión fallido para ${DIR}: cli_exit_1`);
   });
 
   it('submitCode_cliSaleConDistintoDe0_devuelveErrorSinAuthStatus', async () => {

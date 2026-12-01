@@ -4,9 +4,9 @@ import { Icon } from '../Icon';
 import { RotatingChevron } from '../AnimatedIcon';
 import { selectIsActiveTab, useConversation } from '../../conversationSelectors';
 import { useWorkbenchStore } from '../../workbenchStore';
-import type { Account, ChatStatus } from '../../types';
+import type { ChatStatus } from '../../types';
 import { backgroundLabel, backgroundMoveBlockedReason, type BackgroundSession } from '../../backgroundWork';
-import { type RowIndicator, type SidebarRow } from '../../sidebarModel';
+import { type RowGlyph, type SidebarRow } from '../../sidebarModel';
 import { displayTitle } from '../../conversationTitle';
 import { useT } from '../../../i18n/uiLanguage';
 
@@ -26,13 +26,15 @@ function useHighlight(sessionId: string | undefined): { readonly on: boolean; re
   return { on, ref };
 }
 
-type StatusLabelKey = 'sidebar.tab.status.streaming' | 'sidebar.tab.status.needsPermission' | 'sidebar.tab.status.error' | 'sidebar.tab.status.idle';
+type StatusLabelKey = 'sidebar.tab.status.streaming' | 'sidebar.tab.status.needsPermission' | 'sidebar.tab.status.error' | 'sidebar.tab.status.yourTurn' | 'sidebar.tab.status.idle';
 
-// Estado de la conversación en palabras (nombre accesible de la fila). Devuelve la clave: se traduce al pintar.
-function statusLabel(status: ChatStatus | undefined): StatusLabelKey {
-  if (status === 'streaming') return 'sidebar.tab.status.streaming';
+// Estado de la conversación en palabras (nombre accesible de la fila), con la misma prioridad que el glifo:
+// permiso, error, tu turno, trabajando. Devuelve la clave: se traduce al pintar.
+function statusLabel(status: ChatStatus | undefined, glyph: RowGlyph): StatusLabelKey {
   if (status === 'needs_permission') return 'sidebar.tab.status.needsPermission';
   if (status === 'error') return 'sidebar.tab.status.error';
+  if (glyph === 'turn') return 'sidebar.tab.status.yourTurn';
+  if (status === 'streaming') return 'sidebar.tab.status.streaming';
   return 'sidebar.tab.status.idle';
 }
 
@@ -62,22 +64,23 @@ export interface SidebarRowItemProps {
   readonly row: SidebarRow;
   // Presente = la fila tiene subsesiones y lleva su chevron delante del título.
   readonly fold?: RowFold;
-  readonly account: Account | undefined;
-  // Cuenta dueña borrada (config dir): la fila lo dice en vez de nombrar otra cuenta.
-  readonly missingOwner: string | undefined;
   readonly status: ChatStatus | undefined;
-  readonly indicator: RowIndicator | null;
+  readonly glyph: RowGlyph;
   // Presente = la conversación se cerró con trabajo en vuelo y su CLI sigue vivo (solo filas de historial).
   readonly background: BackgroundSession | undefined;
-  readonly onSelectTab: (tabId: string) => void;
-  readonly onOpenHistory: (row: SidebarRow) => void;
+  // Presente = fila de la bandeja «Te necesitan»: el glifo ya dice por qué está ahí, así que en vez de la pastilla
+  // va el nombre de su proyecto (null = «Sin proyecto»).
+  readonly trayProject?: string;
+  // Un clic en la fila: activa su pestaña o reabre la conversación del historial.
+  readonly onOpen: (row: SidebarRow) => void;
   readonly onRename: (tabId: string, title: string) => void;
   readonly onDragOutside: (row: SidebarRow) => void;
   readonly onMenu: (row: SidebarRow, x: number, y: number) => void;
 }
 
-// Una fila del lateral (pestaña abierta o conversación del historial): solo el título, en una línea. A la
-// derecha UN indicador y, al pasar el ratón, «⋯».
+// Una fila del lateral (pestaña abierta o conversación del historial): el glifo de estado, siempre en la misma
+// columna, y el título en una línea. A la derecha, solo si urge («Permiso», «Tu turno»), su pastilla y, al pasar
+// el ratón, «⋯».
 export const SidebarRowItem = memo(function SidebarRowItem(props: SidebarRowItemProps): React.JSX.Element {
   const { row } = props;
   return row.kind === 'tab' ? <TabRow {...props} row={row} /> : <HistoryRow {...props} row={row} />;
@@ -86,7 +89,7 @@ export const SidebarRowItem = memo(function SidebarRowItem(props: SidebarRowItem
 const ROW_CLASS = 'group relative flex items-center rounded-[6px] transition-colors duration-90 ease-out';
 
 function TabRow(props: SidebarRowItemProps & { readonly row: Extract<SidebarRow, { kind: 'tab' }> }): React.JSX.Element {
-  const { row, account, status, indicator, fold, onSelectTab, onRename, onMenu } = props;
+  const { row, status, glyph, fold, onOpen, onRename, onMenu } = props;
   const t = useT();
   const { tab } = row;
   const selected = useConversation(tab.id, selectIsActiveTab);
@@ -118,26 +121,27 @@ function TabRow(props: SidebarRowItemProps & { readonly row: Extract<SidebarRow,
     <div data-sidebar-row="true" className={`${ROW_CLASS} ${selected ? 'bg-mg-sel text-mg-sel-ink before:pointer-events-none before:absolute before:inset-y-0 before:left-0 before:w-[2px] before:bg-mg-sel-mark' : 'hover:bg-mg-hover'}`}>
       {fold !== undefined && <FoldToggle fold={fold} />}
       <button
-        onClick={() => onSelectTab(tab.id)}
+        onClick={() => onOpen(row)}
         onDoubleClick={() => setEditing(true)}
         onContextMenu={(e) => {
           e.preventDefault();
           onMenu(row, e.clientX, e.clientY);
         }}
         aria-current={selected}
-        aria-label={`${title}, ${tab.provider} ${tab.model}, ${t(statusLabel(status))}`}
+        aria-label={`${title}, ${tab.provider} ${tab.model}, ${t(statusLabel(status, glyph))}`}
         data-tip={t('sidebar.tab.tip', { provider: tab.provider, model: tab.model })}
-        className="flex min-w-0 flex-1 items-center p-[5px_8px] text-left"
+        className="flex min-w-0 flex-1 items-center gap-[7px] p-[5px_8px] text-left"
       >
+        <RowGlyphView glyph={glyph} />
         <span className={`block truncate ${selected ? 'font-semibold text-mg-sel-ink' : 'text-mg-body2'}`}>{title}</span>
       </button>
-      <RowTail row={row} indicator={indicator} background={undefined} account={account} onMenu={onMenu} />
+      <RowTail row={row} glyph={glyph} background={undefined} trayProject={props.trayProject} onMenu={onMenu} />
     </div>
   );
 }
 
 function HistoryRow(props: SidebarRowItemProps & { readonly row: Extract<SidebarRow, { kind: 'history' }> }): React.JSX.Element {
-  const { row, account, indicator, background, fold, onOpenHistory, onDragOutside, onMenu } = props;
+  const { row, glyph, background, fold, onOpen, onDragOutside, onMenu } = props;
   const t = useT();
   const { item } = row;
   const highlighted = useHighlight(item.sessionId);
@@ -149,7 +153,7 @@ function HistoryRow(props: SidebarRowItemProps & { readonly row: Extract<Sidebar
       {fold !== undefined && <FoldToggle fold={fold} />}
       <button
         ref={highlighted.ref}
-        onClick={() => onOpenHistory(row)}
+        onClick={() => onOpen(row)}
         onContextMenu={(e) => {
           e.preventDefault();
           onMenu(row, e.clientX, e.clientY);
@@ -167,8 +171,9 @@ function HistoryRow(props: SidebarRowItemProps & { readonly row: Extract<Sidebar
         data-history-highlighted={highlighted.on ? 'true' : undefined}
         data-tip={background === undefined ? title : t(background.hostSession === undefined ? 'sidebar.history.backgroundTip' : 'sidebar.history.delegatedTip', { title, state: backgroundLabel(background.state) })}
         aria-label={background === undefined ? title : `${title}, ${backgroundLabel(background.state)}`}
-        className="flex min-w-0 flex-1 items-center p-[5px_8px] text-left"
+        className="flex min-w-0 flex-1 items-center gap-[7px] p-[5px_8px] text-left"
       >
+        <RowGlyphView glyph={glyph} />
         <span className="flex min-w-0 items-center gap-[5px]">
           <span className="truncate text-mg-sec">{title}</span>
           {/* La empezó una tarea programada, no el usuario (P-026, D20). */}
@@ -179,22 +184,24 @@ function HistoryRow(props: SidebarRowItemProps & { readonly row: Extract<Sidebar
           )}
         </span>
       </button>
-      <RowTail row={row} indicator={indicator} background={background} account={account} onMenu={onMenu} />
+      <RowTail row={row} glyph={glyph} background={background} trayProject={props.trayProject} onMenu={onMenu} />
     </div>
   );
 }
 
-function RowTail({ row, indicator, background, account, onMenu }: {
+function RowTail({ row, glyph, background, trayProject, onMenu }: {
   readonly row: SidebarRow;
-  readonly indicator: RowIndicator | null;
+  readonly glyph: RowGlyph;
   readonly background: BackgroundSession | undefined;
-  readonly account: Account | undefined;
+  readonly trayProject: string | undefined;
   readonly onMenu: (row: SidebarRow, x: number, y: number) => void;
 }): React.JSX.Element {
   const t = useT();
   return (
     <span className="flex flex-none items-center gap-[4px] pr-[6px]">
-      <RowIndicatorView row={row} indicator={indicator} background={background} account={account} />
+      {trayProject === undefined
+        ? <RowPill row={row} glyph={glyph} background={background} />
+        : <span data-tray-project={trayProject} className="max-w-[90px] truncate text-[11px] text-mg-muted">{trayProject}</span>}
       <button
         aria-label={t('sidebar.row.moreActions')}
         onClick={(e) => {
@@ -209,40 +216,49 @@ function RowTail({ row, indicator, background, account, onMenu }: {
   );
 }
 
-// El ÚNICO indicador de la fila. Si no hay ninguno pero la conversación terminó en segundo plano, queda
-// pendiente de revisar: ese es el único caso en que se pinta una pastilla neutra.
-function RowIndicatorView({ row, indicator, background, account }: {
+// Forma de cada glifo de estado. «cerrada» no pinta nada: la columna queda vacía y el título apagado lo dice.
+const GLYPH_SHAPE: Readonly<Record<RowGlyph, string>> = {
+  attention: 'h-[9px] w-[9px] rotate-45 rounded-[2px] bg-mg-warn ring-[3px] ring-mg-warn/15',
+  error: 'h-[7px] w-[7px] rounded-full bg-mg-danger',
+  turn: 'h-[10px] w-[10px] rounded-full border-2 border-mg-wait ring-[3px] ring-mg-wait/15',
+  working: 'h-[12px] w-[12px] animate-spin rounded-full border-2 border-mg-primary/25 border-t-mg-primary',
+  readOnly: '',
+  visible: 'h-[7px] w-[7px] rounded-[2px] bg-mg-sec',
+  open: 'h-[6px] w-[6px] rounded-full bg-mg-sec',
+  closed: '',
+};
+
+// El estado de la fila, delante del título y en la misma columna en todas. Solo se mira; no lleva texto propio.
+function RowGlyphView({ glyph }: { readonly glyph: RowGlyph }): React.JSX.Element {
+  const t = useT();
+  return (
+    // El candado conserva su título (se dice «solo lectura»); las formas son decoración: el nombre accesible ya lleva el estado.
+    <span data-row-glyph={glyph} {...(glyph === 'readOnly' ? {} : { 'aria-hidden': true })} className="grid h-[14px] w-[14px] flex-none place-items-center">
+      {glyph === 'readOnly' ? <span title={t('sidebar.row.readOnly')} className="text-mg-sec"><Icon name="lock" size={12} /></span> : <i className={`block ${GLYPH_SHAPE[glyph]}`} />}
+    </span>
+  );
+}
+
+// Pastilla de texto: solo lo que urge. El resto de estados lo dice el glifo.
+function RowPill({ row, glyph, background }: {
   readonly row: SidebarRow;
-  readonly indicator: RowIndicator | null;
+  readonly glyph: RowGlyph;
   readonly background: BackgroundSession | undefined;
-  readonly account: Account | undefined;
 }): React.JSX.Element | null {
   const t = useT();
-  if (indicator === 'attention') {
-    const text = row.kind === 'tab' ? t('sidebar.tab.permissionBadge') : t('sidebar.history.badgeAction');
+  if (glyph !== 'attention' && glyph !== 'turn') return null;
+  const backgroundMark = background === undefined ? {} : { 'data-background-badge': background.state };
+  if (glyph === 'turn') {
     return (
-      <span
-        data-row-indicator="attention"
-        {...(background === undefined ? {} : { 'data-background-badge': background.state })}
-        className="rounded-full border border-mg-warn-border bg-mg-warn-bg px-[7px] py-px text-[10px] font-bold text-mg-warn-text"
-      >
-        {text}
+      <span data-row-indicator="turn" {...backgroundMark} className="rounded-full bg-mg-wait/15 px-[7px] py-px text-[10px] font-bold text-mg-wait">
+        {t('sidebar.row.yourTurn')}
       </span>
     );
   }
-  if (indicator === 'error') return <span data-row-indicator="error" aria-hidden="true" className="h-[7px] w-[7px] rounded-full bg-mg-danger" />;
-  if (indicator === 'working') {
-    return <span data-row-indicator="working" aria-hidden="true" className="mg-pulse h-[7px] w-[7px] rounded-full" style={{ background: account?.accent.base ?? 'var(--color-mg-activity)' }} />;
-  }
-  if (indicator === 'readOnly') {
-    return <span data-row-indicator="readOnly" title={t('sidebar.row.readOnly')} className="text-mg-sec"><Icon name="lock" size={12} /></span>;
-  }
-  if (background?.state === 'done') {
-    return (
-      <span data-background-badge="done" className="rounded-full border border-mg-focus px-[6px] py-px text-[9.5px] font-bold text-mg-text">
-        {t('sidebar.history.badgeReview')}
-      </span>
-    );
-  }
-  return null;
+  const text = row.kind === 'tab' ? t('sidebar.tab.permissionBadge') : t('sidebar.history.badgeAction');
+  return (
+    <span data-row-indicator="attention" {...backgroundMark} className="rounded-full border border-mg-warn-border bg-mg-warn-bg px-[7px] py-px text-[10px] font-bold text-mg-warn-text">
+      {text}
+    </span>
+  );
 }

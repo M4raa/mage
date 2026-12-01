@@ -202,7 +202,7 @@ export function occupiedCategories(usage: ContextUsage): readonly ContextCategor
     .sort((a, b) => b.tokens - a.tokens);
 }
 
-// Umbrales de aviso (% de la ventana): a partir de warn se sugiere handoff pronto; a partir de high,
+// Umbrales de aviso (% de la ventana): a partir de warn se sugiere compactar pronto; a partir de high,
 // ya. Constantes con nombre (sin magic numbers).
 export const CONTEXT_WARN_PCT = 70;
 export const CONTEXT_HIGH_PCT = 90;
@@ -215,8 +215,8 @@ export interface ContextUsageAdvice {
 }
 
 // Consejo de ocupacion de contexto a partir del tamano vivo (contextTokens del ultimo punto) y la
-// ventana del modelo. PURO: no toca la sesion (el "compactar" real se difiere; aqui solo se avisa y
-// se sugiere un handoff). % acotado a [0,100]; ventana <= 0 -> nivel ok (evita division por 0).
+// ventana del modelo. PURO: no toca la sesion (el "compactar" real lo pide el usuario; aqui solo se
+// avisa). % acotado a [0,100]; ventana <= 0 -> nivel ok (evita division por 0).
 export function contextUsageAdvice(
   contextTokens: number,
   windowTokens: number = DEFAULT_CONTEXT_WINDOW_TOKENS,
@@ -268,4 +268,23 @@ export function currentContextTokens(points: readonly ContextSizePoint[]): numbe
 export function contextPctOf(usage: ContextUsage | undefined): number | null {
   if (usage === undefined || usage.maxTokens <= 0 || !Number.isFinite(usage.percentage)) return null;
   return Math.min(100, Math.max(0, Math.round(usage.percentage)));
+}
+
+// Umbrales del color del anillo de contexto bajo el prompt: aviso desde el 80 %, peligro desde el 95 %.
+export const RING_WARN_PCT = 80;
+export const RING_DANGER_PCT = 95;
+
+export type RingTone = 'normal' | 'warn' | 'danger';
+
+export function ringToneFor(pct: number): RingTone {
+  if (pct >= RING_DANGER_PCT) return 'danger';
+  return pct >= RING_WARN_PCT ? 'warn' : 'normal';
+}
+
+// Arco de un anillo SVG de radio `radius` que representa `pct` (acotado a 0–100): longitud de la circunferencia y
+// del trozo lleno, para `strokeDasharray`.
+export function ringDashFor(pct: number, radius: number): { circumference: number; filled: number } {
+  if (!Number.isFinite(pct)) throw new Error(`ringDashFor: porcentaje no finito (${pct})`);
+  const circumference = 2 * Math.PI * radius;
+  return { circumference, filled: (circumference * Math.min(100, Math.max(0, pct))) / 100 };
 }

@@ -4,7 +4,7 @@ import { createPortal } from 'react-dom';
 import { motion } from 'motion/react';
 import type { PanelDefinition } from '../../panels/panelRegistry';
 import type { PanelId } from '@shared/panelLayout';
-import { POPOVER_VARIANTS } from '../../motionPresets';
+import { menuDirectionFor, menuVariantsFor } from '../../motionPresets';
 import { Icon } from '../Icon';
 import { useT } from '../../../i18n/uiLanguage';
 import { PANEL_ICON_PX } from './Stripe';
@@ -41,12 +41,13 @@ export function AddPanelMenu({
 
   const left = Math.min(x, window.innerWidth - 210);
   const top = Math.min(y, window.innerHeight - panels.length * 30 - 40);
+  const direction = menuDirectionFor(y, top);
 
   return createPortal(
     <>
       <div className="fixed inset-0 z-[9998]" onClick={onClose} onContextMenu={(e) => { e.preventDefault(); onClose(); }} />
       <motion.div
-        variants={POPOVER_VARIANTS}
+        variants={menuVariantsFor(direction)}
         initial="initial"
         animate="animate"
         exit="exit"

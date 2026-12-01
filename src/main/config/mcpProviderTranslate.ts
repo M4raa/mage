@@ -110,6 +110,7 @@ export interface CodexOverrides {
 // da «invalid transport»), asi que un nombre fuera de este patron no se puede inyectar.
 const CODEX_NAME_PATTERN = /^[A-Za-z0-9_-]+$/;
 const CODEX_ENV_PREFIX = 'MAGE_MCP_';
+const CODEX_GLOB_CHARS = /[*?[\]]/;
 
 // Los secretos NUNCA van en `args`:
 //  - stdio: `env_vars=["KEY"]` reenvia al servidor la variable KEY del entorno de codex con el MISMO
@@ -142,6 +143,10 @@ function codexProblem(server: ResolvedMcpServer, env: Readonly<Record<string, st
   if ([server.command, ...server.args, server.cwd ?? ''].some((text) => referencesSecret(text, server.secrets))) {
     return `"${server.name}" no se pasa a Codex: lleva un valor sensible en el comando o en los argumentos.`;
   }
+  // Las claves van a `shell_environment_policy.exclude`, que Codex lee como globs (medido con codex-cli 0.164.0): una
+  // clave `*` dejaría al shell del agente sin ninguna variable.
+  const glob = Object.keys(server.env).find((key) => CODEX_GLOB_CHARS.test(key));
+  if (glob !== undefined) return `"${server.name}" no se pasa a Codex: la variable ${glob} tiene caracteres que Codex lee como comodines.`;
   const clash = Object.entries(plainValues(server.env, server.secrets)).find(([key, value]) => env[key] !== undefined && env[key] !== value);
   return clash === undefined ? null : `"${server.name}" no se pasa a Codex: otro servidor usa la variable ${clash[0]} con otro valor.`;
 }
@@ -191,6 +196,112 @@ function envSafe(text: string): string {
   return text.toUpperCase().replace(/[^A-Z0-9]/g, '_');
 }
 
+// Codex pasa su entorno entero a los comandos del agente: medido con codex-cli 0.164.0
+// (spike/codex-mcp-env-spike.mjs), un `set`/`env` del agente enseña los valores que le llegan para los MCP. Con
+// `shell_environment_policy.exclude` el shell deja de verlos y el servidor MCP los sigue recibiendo por `env_vars`.
+// Un `-c` sustituye al `exclude` del config.toml de la cuenta (medido), así que `names` ya llega unida con el del
+// usuario (`codexUserShellExclude`); si Mage no lo entiende, el adapter avisa en el log y aplica solo el suyo.
+export function codexShellExcludeArgs(names: readonly string[]): readonly string[] {
+  if (names.length === 0) return [];
+  const unique = [...new Set(names)].sort();
+  return ['-c', `shell_environment_policy.exclude=${tomlArray(unique)}`];
+}
+
+const SHELL_POLICY_TABLE = 'shell_environment_policy';
+const TABLE_EXCLUDE_KEY = /^exclude\s*=/;
+const ROOT_EXCLUDE_KEY = /^shell_environment_policy\s*\.\s*exclude\s*=/;
+const ROOT_INLINE_POLICY = /^shell_environment_policy\s*=/;
+const EXCLUDE_ABSENT = -1;
+
+// El `shell_environment_policy.exclude` de un config.toml de Codex, sin parser TOML (no hay ninguno en las
+// dependencias): `[]` si la clave no está y null si está pero no se entiende. Reconoce la clave en la tabla
+// `[shell_environment_policy]` y la forma con puntos en la raíz; elementos `"…"` (escapes \" y \\) o `'…'`.
+// ponytail: lectura por líneas; una línea que empiece por `[` dentro de una cadena multilínea o de una lista de
+// listas de OTRA clave se tomaría por cabecera. Si aparece, cambiar a un parser TOML.
+export function codexUserShellExclude(configToml: string): readonly string[] | null {
+  const start = findExcludeValue(configToml);
+  if (start === null) return null;
+  return start === EXCLUDE_ABSENT ? [] : parseTomlStringArray(configToml, start);
+}
+
+// Dónde empieza el valor (tras el `=`); EXCLUDE_ABSENT si la clave no está; null si la política va en una tabla en línea.
+function findExcludeValue(configToml: string): number | null {
+  let table: string | null = null; // null = la raíz, antes de la primera cabecera
+  let offset = 0;
+  for (const line of configToml.split('\n')) {
+    const lineStart = offset;
+    offset += line.length + 1;
+    const trimmed = line.trim();
+    if (trimmed.startsWith('[')) {
+      table = tomlTableName(trimmed);
+      continue;
+    }
+    if (table === null && ROOT_INLINE_POLICY.test(trimmed)) return null;
+    const match = excludeKeyFor(table)?.exec(trimmed);
+    if (match) return lineStart + (line.length - line.trimStart().length) + match[0].length;
+  }
+  return EXCLUDE_ABSENT;
+}
+
+// Nombre de la tabla de una cabecera `[ nombre ]`; las de listas de tablas (`[[…]]`) nunca son la política.
+function tomlTableName(header: string): string {
+  return header.startsWith('[[') ? '' : header.slice(1, header.indexOf(']')).trim();
+}
+
+function excludeKeyFor(table: string | null): RegExp | null {
+  if (table === null) return ROOT_EXCLUDE_KEY;
+  return table === SHELL_POLICY_TABLE ? TABLE_EXCLUDE_KEY : null;
+}
+
+// Lista de cadenas desde `start`, en una o varias líneas, con comentarios y coma final; null si no es eso.
+function parseTomlStringArray(text: string, start: number): string[] | null {
+  let pos = skipTomlBlank(text, start);
+  if (text[pos] !== '[') return null;
+  const items: string[] = [];
+  pos = skipTomlBlank(text, pos + 1);
+  while (text[pos] !== ']') {
+    const item = readTomlString(text, pos);
+    if (item === null) return null;
+    items.push(item.value);
+    pos = skipTomlBlank(text, item.end);
+    if (text[pos] === ',') pos = skipTomlBlank(text, pos + 1);
+    else if (text[pos] !== ']') return null;
+  }
+  return items;
+}
+
+// Salta espacios, saltos de línea y comentarios `#` hasta el final de su línea.
+function skipTomlBlank(text: string, from: number): number {
+  let pos = from;
+  while (pos < text.length) {
+    if (/\s/.test(text[pos]!)) pos += 1;
+    else if (text[pos] === '#') pos = text.includes('\n', pos) ? text.indexOf('\n', pos) : text.length;
+    else return pos;
+  }
+  return pos;
+}
+
+// Cadena básica `"…"` (solo los escapes \" y \\) o literal `'…'` que empieza en `pos`; null si no lo es.
+function readTomlString(text: string, pos: number): { readonly value: string; readonly end: number } | null {
+  const quote = text[pos];
+  if (quote !== '"' && quote !== "'") return null;
+  let value = '';
+  for (let at = pos + 1; at < text.length; at += 1) {
+    const char = text[at]!;
+    if (char === '\n') return null;
+    if (char === quote) return { value, end: at + 1 };
+    if (quote === "'" || char !== '\\') {
+      value += char;
+      continue;
+    }
+    const escaped = text[at + 1];
+    if (escaped !== '"' && escaped !== '\\') return null;
+    value += escaped;
+    at += 1;
+  }
+  return null;
+}
+
 // Cadena basica de TOML. Las secuencias de escape de JSON (\" \\ \n \t \uXXXX) son validas en TOML
 // (medido con rutas de Windows con espacios y comillas en los argumentos).
 function tomlString(value: string): string {
@@ -220,6 +331,8 @@ export function toAgyEntry(server: ResolvedMcpServer): Record<string, unknown> |
   return { serverUrl: server.url, headers: plainValues(server.headers, server.secrets), disabled: false };
 }
 
+// Valores de la boveda: los `sensitive` de una extension (`secrets`) o los de un comun (`vaultKeys`, que sale de
+// las referencias del fichero).
 export function hasVaultSecrets(server: ResolvedMcpServer): boolean {
-  return Object.keys(server.secrets).length > 0;
+  return Object.keys(server.secrets).length > 0 || (server.vaultKeys?.length ?? 0) > 0;
 }

@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { UserFacingError } from '@shared/i18n/localizedText';
+import { resolveServerConfig } from '../config/mcpResolved';
 import { CODEX_API_KEY_ENV, CodexAdapter } from './codexAdapter';
 import type { LaunchParams } from './providerAdapter';
 
@@ -90,6 +91,119 @@ describe('CodexAdapter: arranque (codex app-server, sin verificar)', () => {
     expect(plan.args.join(' ')).toContain(`env_key="${CODEX_API_KEY_ENV}"`);
     expect(plan.args).toContain('model_provider="mage-openai"');
     expect(plan.args.join(' ')).not.toContain('sk-cuenta');
+  });
+
+  // Medido (codex-cli 0.164.0, spike/codex-mcp-env-spike.mjs): el shell del agente hereda el entorno de `codex`; con
+  // `shell_environment_policy.exclude` deja de verlo y el servidor MCP lo sigue recibiendo por `env_vars`.
+  describe('política del shell', () => {
+    const caller = { credential: 'c'.repeat(64), forwardToCodexMcp: true };
+    const withMcp = (env: Record<string, string>): LaunchParams => ({
+      ...launch,
+      shared: { mcpServers: [resolveServerConfig('db', { command: 'db', env }, 'common', null)], settingsFragment: null, claudeAiConnectors: true, mageCaller: caller },
+    });
+    // Lector de config.toml en memoria: `text` null = el fichero no existe; `fail` = no se puede leer.
+    const configReader = (text: string | null, fail = false) => {
+      const warnings: Array<{ message: string; data: Record<string, unknown> }> = [];
+      const paths: Array<string | null> = [];
+      const reader = {
+        path: (home: string | null) => { paths.push(home); return `${home ?? 'C:\\Users\\u\\.codex'}\\config.toml`; },
+        read: () => { if (fail) throw new Error('EACCES'); return text; },
+        warn: (message: string, data: Record<string, unknown>) => { warnings.push({ message, data }); },
+      };
+      return { reader, warnings, paths };
+    };
+    const excludeArg = (args: readonly string[]): string | undefined => args.find((arg) => arg.startsWith('shell_environment_policy'));
+
+    it('launch_conSecretosMcp_losExcluyeDelShell', () => {
+      const plan = codex().buildSpawnPlan(withMcp({ DB_TOKEN: 'secreto-db' }));
+
+      expect(excludeArg(plan.args)).toBe('shell_environment_policy.exclude=["DB_TOKEN"]');
+      expect(plan.env.DB_TOKEN).toBe('secreto-db');
+    });
+
+    it('launch_mcpConSecretoNuevo_loExcluye', () => {
+      const plan = codex().buildSpawnPlan(withMcp({ MAGE_TEST_NUEVO_TOKEN: 'secreto-nuevo' }));
+
+      expect(excludeArg(plan.args)).toBe('shell_environment_policy.exclude=["MAGE_TEST_NUEVO_TOKEN"]');
+    });
+
+    // El shell vería `Path` igualmente sin Mage: quitarlo deja al agente sin `node`, `git`… (medido con codex-cli 0.164.0).
+    it('launch_mcpDeclaraPath_noLaQuitaDelShell', () => {
+      expect(process.env.PATH ?? process.env.Path).toBeDefined();
+
+      const plan = codex().buildSpawnPlan(withMcp({ PATH: 'C:\\tools', DB_TOKEN: 'secreto-db' }));
+
+      expect(excludeArg(plan.args)).toBe('shell_environment_policy.exclude=["DB_TOKEN"]');
+      expect(plan.env.PATH).toBe('C:\\tools');
+    });
+
+    it('launch_mcpDeclaraHeredadaConOtrasMayusculas_noLaQuitaDelShell', () => {
+      process.env.Mage_Test_Heredada = 'x';
+      try {
+        const plan = codex().buildSpawnPlan(withMcp({ MAGE_TEST_HEREDADA: 'y' }));
+
+        expect(excludeArg(plan.args)).toBeUndefined();
+      } finally {
+        delete process.env.Mage_Test_Heredada;
+      }
+    });
+
+    it('launch_conClaveDeApi_laExcluyeDelShell', () => {
+      const adapter = new CodexAdapter({ resolveBinary: () => 'codex.exe', resolveAccount: () => ({ home: 'C:\\Users\\u\\.codex-api', apiKey: 'sk-cuenta' }) });
+
+      const plan = adapter.buildSpawnPlan(launch);
+
+      expect(excludeArg(plan.args)).toBe(`shell_environment_policy.exclude=["${CODEX_API_KEY_ENV}"]`);
+    });
+
+    it('launch_sinSecretos_noTocaLaPoliticaDelShell', () => {
+      const plan = codex().buildSpawnPlan(launch);
+
+      expect(plan.args.join(' ')).not.toContain('shell_environment_policy');
+    });
+
+    // La credencial es de la MISMA sesión cuyo agente ya tiene las herramientas de Mage (y Claude ya la deja en su shell).
+    it('launch_sinSecretosNiClave_noTocaLaPoliticaDelShell', () => {
+      const { reader } = configReader('[shell_environment_policy]\nexclude = ["AWS_*"]\n');
+
+      const plan = new CodexAdapter({ resolveBinary: () => 'codex', codexConfig: reader }).buildSpawnPlan(withMcp({}));
+
+      expect(plan.env.MAGE_MCP_CALLER).toBe(caller.credential);
+      expect(plan.args.join(' ')).not.toContain('shell_environment_policy');
+    });
+
+    it('launch_conExcludeDelUsuario_losUne', () => {
+      const { reader, warnings, paths } = configReader('[shell_environment_policy]\nexclude = ["AWS_*", "DB_TOKEN"]\n');
+      const adapter = new CodexAdapter({ resolveBinary: () => 'codex', codexConfig: reader, resolveAccount: () => ({ home: 'C:\\Users\\u\\.codex-b', apiKey: null }) });
+
+      const plan = adapter.buildSpawnPlan(withMcp({ DB_TOKEN: 'secreto-db' }));
+
+      expect(excludeArg(plan.args)).toBe('shell_environment_policy.exclude=["AWS_*","DB_TOKEN"]');
+      expect(paths).toEqual(['C:\\Users\\u\\.codex-b']);
+      expect(warnings).toEqual([]);
+    });
+
+    it('launch_sinConfigToml_aplicaElDeMage', () => {
+      const { reader, warnings } = configReader(null);
+
+      const plan = new CodexAdapter({ resolveBinary: () => 'codex', codexConfig: reader }).buildSpawnPlan(withMcp({ DB_TOKEN: 'secreto-db' }));
+
+      expect(excludeArg(plan.args)).toBe('shell_environment_policy.exclude=["DB_TOKEN"]');
+      expect(warnings).toEqual([]);
+    });
+
+    it.each([
+      ['no se entiende', configReader('[shell_environment_policy]\nexclude = "AWS_SECRETO_*"\n')],
+      ['no se puede leer', configReader(null, true)],
+    ])('launch_configIlegible_avisaYAplicaElDeMage (%s)', (_caso, { reader, warnings }) => {
+      const plan = new CodexAdapter({ resolveBinary: () => 'codex', codexConfig: reader }).buildSpawnPlan(withMcp({ DB_TOKEN: 'secreto-db' }));
+
+      expect(excludeArg(plan.args)).toBe('shell_environment_policy.exclude=["DB_TOKEN"]');
+      expect(warnings).toHaveLength(1);
+      expect(warnings[0]!.message).toBe('No se entiende el shell_environment_policy.exclude del config.toml de Codex: se aplica solo el de Mage');
+      expect(warnings[0]!.data.path).toBe('C:\\Users\\u\\.codex\\config.toml');
+      expect(JSON.stringify(warnings)).not.toContain('AWS_SECRETO');
+    });
   });
 
   describe('mageCaller (D-M6)', () => {

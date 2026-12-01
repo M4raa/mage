@@ -3,8 +3,11 @@
 // abierto. Los atajos de scope 'prompt' NO viven aqui: se resuelven donde ya esta el `onKeyDown` del
 // textarea (PromptBar.tsx), que es quien tiene el estado local (texto, seleccion) que necesitan.
 import { useEffect } from 'react';
-import { headPermission, useWorkbenchStore } from '../workbenchStore';
+import { headPermission, selectAccount, useWorkbenchStore } from '../workbenchStore';
 import type { WorkbenchState } from '../workbenchStore';
+import { makeGlyphOf, needsTray, nextNeeding } from '../sidebarModel';
+import { glyphContextOfState, sidebarRowsOfState } from '../sidebarSnapshot';
+import { openSidebarRow } from '../sidebarOpen';
 import { usePanelLayoutStore } from '../panelLayoutStore';
 import type { PanelId } from '@shared/panelLayout';
 import { resolveKeyEvent } from './resolver';
@@ -13,7 +16,7 @@ import { isMacPlatform } from './platform';
 import { focusSidebarSearch, revealSidebarPanel } from '../sidebarFocus';
 import { hasPendingQuestion } from '../engineBlocks';
 import { hasOpenLocalPopover } from '../localPopovers';
-import { reportActionError } from '../notificationStore';
+import { notify, reportActionError } from '../notificationStore';
 import { t } from '../../i18n/uiLanguage';
 
 const PANEL_TOGGLE_PREFIX = 'panel.toggle.';
@@ -28,15 +31,34 @@ function toKeyEventLike(e: KeyboardEvent): KeyEventLike {
   return { code: e.code, ctrlKey: e.ctrlKey, metaKey: e.metaKey, altKey: e.altKey, shiftKey: e.shiftKey };
 }
 
-// Cualquiera de los 4 modales reales abierto: el resolver global se apaga por completo mientras dure
+// Cualquiera de los modales reales abierto: el resolver global se apaga por completo mientras dure
 // (el modal se queda con el teclado; su propio Escape/Tab los gestiona useDialogA11y, ajeno al catalogo).
 function isAnyDialogOpen(state: WorkbenchState): boolean {
-  return state.newTabOpen || state.addAccountOpen || state.handoffOpen || state.settingsOpen || state.accountSwitchPrompt !== null;
+  return state.newTabOpen || state.settingsOpen || state.accountSwitchPrompt !== null;
 }
 
-// Exportada desde la Fase F: el MENU de aplicacion dispara exactamente las mismas acciones que los
-// atajos. Si el menu tuviera su propio despachador, un dia harian cosas distintas.
-export function runGlobalAction(actionId: string): void {
+// Cuánto dura el aviso de que ninguna conversación te necesita.
+const NEXT_NEEDING_NOTICE_MS = 2500;
+
+// Salta a la siguiente conversación que te necesita (la misma bandeja que enseña el lateral, con sus mismas reglas):
+// pestaña → se activa; historial en «tu turno» → se reabre. Sin ninguna, un aviso informativo.
+function jumpToNextNeeding(): void {
+  const state = useWorkbenchStore.getState();
+  const tray = needsTray(sidebarRowsOfState(state), makeGlyphOf(glyphContextOfState(state)));
+  const next = nextNeeding(tray, state.activeTabId, (row) => (row.kind === 'tab' ? row.tab.id : undefined));
+  if (next === undefined) {
+    notify({ level: 'info', title: t('sidebar.tray.none'), timeoutMs: NEXT_NEEDING_NOTICE_MS, dedupeKey: 'next-needing-none', source: 'next-needing' });
+    return;
+  }
+  const account = selectAccount(state, state.activeAccountId);
+  openSidebarRow(next, {
+    setActiveTab: state.setActiveTab,
+    openConversation: state.openConversation,
+    active: account === undefined ? undefined : { id: account.id, providerId: account.providerId },
+  });
+}
+
+function runGlobalAction(actionId: string): void {
   // Generado (I10b): un `case` por panel duplicaria en este switch la misma lista de ids que ya vive
   // en PANEL_REGISTRY/actionCatalog.ts. 'conversations'/'permissions' no pasan por aqui: los resuelve
   // el switch de abajo (app.toggleSidebar/app.toggleInspector), que es su unico id.
@@ -56,6 +78,9 @@ export function runGlobalAction(actionId: string): void {
       return;
     case 'tab.close':
       store.closeActiveTab();
+      return;
+    case 'tab.reopenClosed':
+      store.reopenClosedTab();
       return;
     case 'tab.next':
       store.cycleTab('next');
@@ -77,6 +102,9 @@ export function runGlobalAction(actionId: string): void {
       return;
     case 'app.toggleInspector':
       store.toggleInspector();
+      return;
+    case 'conversation.nextNeeding':
+      jumpToNextNeeding();
       return;
     case 'sidebar.focusSearch': {
       revealSidebarPanel();

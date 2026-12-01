@@ -1,0 +1,15 @@
+{
+  "jsonrpc": "2.0",
+  "method": "session/update",
+  "params": {
+    "sessionId": "sess-0001-redacted",
+    "update": {
+      "sessionUpdate": "config_option_update",
+      "configOptions": [
+        { "id": "model", "name": "Model", "category": "model", "type": "select", "currentValue": "gemini-3.8-flash", "options": [{ "value": "gemini-4-hydrogen", "name": "Gemini 4 Hydrogen" }, { "value": "gemini-3.8-flash", "name": "Gemini 3.8 Flash" }] },
+        { "id": "thought_level", "name": "Thinking Level", "category": "thought_level", "type": "select", "currentValue": "low", "options": [{ "value": "low", "name": "Low" }, { "value": "medium", "name": "Medium" }, { "value": "high", "name": "High" }] },
+        { "id": "mode", "name": "Mode", "category": "mode", "type": "select", "currentValue": "default", "options": [{ "value": "default", "name": "Default" }, { "value": "plan", "name": "Plan" }] }
+      ]
+    }
+  }
+}

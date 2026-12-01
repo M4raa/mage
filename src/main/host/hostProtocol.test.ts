@@ -14,10 +14,10 @@ describe('withLegacyText', () => {
     expect(withLegacyText(event, translate)).toEqual({ ...event, text: 'No hay nada que compactar todavía.' });
   });
 
-  it('withLegacyText_error_anadeMessageYConservaDeniedCommand', () => {
-    const event: MageEvent = { kind: 'error', localized: localized('events.agy.deniedCommandByRule', { command: 'ls' }), deniedCommand: 'ls' };
+  it('withLegacyText_error_anadeMessage', () => {
+    const event: MageEvent = { kind: 'error', localized: localized('events.agy.turnStopped', { reason: 'refusal' }) };
 
-    expect(withLegacyText(event, translate)).toEqual({ ...event, message: 'agy denegó el comando «ls»: lo prohíbe una regla deny.' });
+    expect(withLegacyText(event, translate)).toEqual({ ...event, message: 'agy detuvo el turno antes de terminarlo: refusal' });
   });
 
   it('withLegacyText_queuedMessageFailed_anadeError', () => {

@@ -9,7 +9,6 @@ function setup() {
   const handlers = new Map<string, (event: LockIpcEvent, raw: unknown) => unknown>();
   const locks = {
     acquire: vi.fn((_ref: unknown, _holder: string) => ({ owner: true })),
-    takeOver: vi.fn((_ref: unknown, _holder: string) => ({ owner: true })),
     release: vi.fn((_ref: unknown, _holder: string) => undefined),
     releaseWhere: vi.fn((_matches: (holder: string) => boolean) => undefined),
   };
@@ -41,13 +40,11 @@ describe('registerConversationLockIpc', () => {
     expect(locks.acquire).not.toHaveBeenCalled();
   });
 
-  it('takeOverYRelease_conElMismoDueno', () => {
+  it('release_conElMismoDueno', () => {
     const { locks, call } = setup();
 
-    call(IpcChannel.ConversationLockTakeOver, PARAMS);
     call(IpcChannel.ConversationLockRelease, PARAMS);
 
-    expect(locks.takeOver.mock.calls[0]?.[1]).toBe('tab:7:t1');
     expect(locks.release.mock.calls[0]?.[1]).toBe('tab:7:t1');
   });
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_DELEGATION, DELEGATION_DEPTH_MAX, DELEGATION_DEPTH_MIN } from '@shared/settings';
-import { DEFAULT_MAX_DELEGATION_DEPTH, MAX_DELEGATION_DEPTH, validateDelegation } from './delegation';
+import { DEFAULT_MAX_DELEGATION_DEPTH, MAX_DELEGATION_DEPTH, delegateChainOf, validateDelegation } from './delegation';
 
 describe('validateDelegation', () => {
   it('validateDelegation_humano_devuelveCadenaVacia', () => {
@@ -28,6 +28,20 @@ describe('validateDelegation', () => {
     { creatorChain: ['A', 'A'] },
   ])('validateDelegation_ciclo_precedeProfundidad', (input) => {
     expect(() => validateDelegation({ ...input, maxDepth: 1 })).toThrow(/delegation_cycle: A→/);
+  });
+});
+
+describe('delegateChainOf', () => {
+  const at = '2026-11-29T10:00:00.000Z';
+  it('delegateChainOf_subsesion_devuelveSuCadena', () => {
+    const record = { createdBy: { conversationId: 'b', requestId: 'r', at }, creatorChain: ['a', 'b'] };
+    expect(delegateChainOf(record)).toEqual(['a', 'b']);
+  });
+  it('delegateChainOf_independienteConProfundidad_noEsDelegada', () => {
+    expect(delegateChainOf({ createdBy: null, creatorChain: ['a', 'b'] })).toEqual([]);
+  });
+  it('delegateChainOf_conversacionManual_vacia', () => {
+    expect(delegateChainOf({ createdBy: null, creatorChain: [] })).toEqual([]);
   });
 });
 

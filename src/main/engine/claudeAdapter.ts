@@ -118,6 +118,8 @@ export class ClaudeAdapter implements ProviderAdapter {
     const args = [...BASE_ARGS, ...sessionArgsOf(params)];
     // Modelo vacío = sin `--model`: el CLI elige el suyo (una delegada sin modelo conocido).
     if (params.model.length > 0) args.push('--model', params.model);
+    // Nombre de la conversación (medido en 2.1.319): `custom-title` antes del primer mensaje, sin modelo.
+    if (params.title !== undefined) args.push('-n', params.title);
     // Effort opcional (M2.4): solo se anade si viene (ya validado en la frontera); sin el, default CLI.
     if (params.effort !== undefined && params.effort.length > 0) args.push('--effort', params.effort);
     // Tope de gasto opcional (M2.4): centavos enteros -> dolares con 2 decimales SOLO en la frontera
@@ -303,6 +305,12 @@ export class ClaudeAdapter implements ProviderAdapter {
         };
       case 'rewind_files':
         return { subtype: 'rewind_files', user_message_id: requireUuid(request.userMessageUuid), dry_run: request.dryRun };
+      // MEDIDO en 2.1.319: escribe `custom-title` y emite `system/session_title_changed`, sin modelo.
+      case 'rename_session':
+        return { subtype: 'rename_session', title: request.title, source: 'host', session_id: request.nativeSessionId };
+      // MEDIDO en 2.1.319: una llamada al modelo pequeño (~0,5 s), guarda `ai-title` y responde `{ title }`.
+      case 'generate_session_title':
+        return { subtype: 'generate_session_title', description: request.description, persist: true };
       default:
         throw new Error(`Claude no admite la peticion al motor: ${request.kind}`);
     }

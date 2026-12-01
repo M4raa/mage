@@ -79,6 +79,9 @@
   --color-mg-warn-border: #5a5030;
   --color-mg-warn-bg: #242017;
 
+  /* «Tu turno»: una conversación acabó y espera tu respuesta (azul informativo, distinto del ámbar de permiso). */
+  --color-mg-wait: #7fb6e8;
+
   /* Diff: texto + FONDO de linea (2026-09-18). El fondo es lo que hace que una insercion y un
      borrado se distingan de un vistazo sin leer el signo, como en Claude Code. Muy desaturados: el
      diff lleva encima resaltado de sintaxis y un fondo fuerte se lo comeria. */
@@ -218,6 +221,7 @@
   --color-mg-warn-text: #92610a;
   --color-mg-warn-border: #f0d9a0;
   --color-mg-warn-bg: #fef8ec;
+  --color-mg-wait: #26619c;
 
   /* Diff */
   --color-mg-diff-add: #067647;
@@ -327,6 +331,34 @@ body {
   border-radius: var(--mg-radius-island);
 }
 
+/* Árbol de subsesiones: una línea recta a la izquierda y, hacia cada hija, un codo en «L» redondeado. La hija no
+   última lleva además el tramo vertical completo, así que la línea sigue hasta la siguiente hermana. */
+.mg-tree-kid {
+  position: relative;
+  padding-left: 13px;
+}
+.mg-tree-kid::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: -1px;
+  width: 10px;
+  height: 16px;
+  border-left: 1.5px solid var(--color-mg-border-emph);
+  border-bottom: 1.5px solid var(--color-mg-border-emph);
+  border-bottom-left-radius: 8px;
+  pointer-events: none;
+}
+.mg-tree-kid:not(:last-child)::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  border-left: 1.5px solid var(--color-mg-border-emph);
+  pointer-events: none;
+}
+
 /* Animaciones del handoff: pulso de actividad y cursor de streaming. */
 @keyframes mg-pulse {
   0%,
@@ -366,6 +398,26 @@ body {
 }
 .mg-blink {
   animation: mg-blink 1s steps(1) infinite;
+}
+/* Ajuste al que salta la búsqueda de Ajustes: el fondo se enciende y se apaga solo (el código quita la clase al
+   cabo de 1,2 s). Con movimiento reducido no hay animación: queda el fondo fijo hasta que se quita. */
+@keyframes mg-setting-found {
+  from {
+    background-color: var(--color-mg-sel);
+  }
+  to {
+    background-color: transparent;
+  }
+}
+.mg-setting-found {
+  border-radius: 7px;
+  animation: mg-setting-found 1.2s ease-out both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .mg-setting-found {
+    animation: none;
+    background-color: var(--color-mg-sel);
+  }
 }
 
 /* Estado vacio de una conversacion: constelacion de chispas de la marca (la misma estrella de cuatro

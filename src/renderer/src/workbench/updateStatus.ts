@@ -22,6 +22,25 @@ export function updateStatusText(state: UpdateState): string {
   }
 }
 
+export type UpdateTone = 'ok' | 'warn' | 'err' | 'off';
+
+// El tono del punto de la tarjeta de estado: al día en verde, algo que atender (descargando o lista) en ámbar, el fallo
+// en rojo y el reposo o la búsqueda en gris.
+export function updateTone(state: UpdateState): UpdateTone {
+  switch (state.kind) {
+    case 'idle':
+    case 'checking':
+      return 'off';
+    case 'upToDate':
+      return 'ok';
+    case 'error':
+      return 'err';
+    case 'downloading':
+    case 'ready':
+      return 'warn';
+  }
+}
+
 // Mientras busca o descarga, el botón no lanza otra consulta (main tampoco la duplicaría).
 export function canCheckForUpdates(state: UpdateState): boolean {
   return state.kind !== 'checking' && state.kind !== 'downloading';
