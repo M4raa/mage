@@ -4015,8 +4015,8 @@ const CHECKS = [
     },
   },
   {
-    // 0.1.6, grupo C: una creadora con dos subsesiones («Hola 1», «Hola 2»). El lateral las anida bajo ella (guía
-    // vertical + chevron que las pliega), el chat lleva una tarjeta por `mage_create_session` y las dos respuestas
+    // 0.1.6, grupo C: una creadora con dos subsesiones («Hola 1», «Hola 2»). El lateral las anida bajo ella (línea con
+    // codo en «L» hacia cada hija + chevron que las pliega, y el plegado queda guardado), el chat lleva una tarjeta por `mage_create_session` y las dos respuestas
     // recibidas seguidas son UNA línea «Recibió 2 mensajes» que, desplegada, enseña las dos. Todo sembrado en el
     // estado (historial y bloques): no spawnea ningún CLI ni manda ningún turno.
     name: 'Subsesiones: nombre, anidadas en el lateral, tarjeta en el chat y respuestas agrupadas',
@@ -4024,8 +4024,17 @@ const CHECKS = [
     async run(page, { runDir }) {
       const previo = await page.evaluate(() => {
         const s = window.__mageDev.store.getState();
-        return { tabs: s.tabs, activeTabId: s.activeTabId, blocksByChat: s.blocksByChat, allConversationHistory: s.allConversationHistory, loadConversationHistory: s.loadConversationHistory };
+        return { tabs: s.tabs, activeTabId: s.activeTabId, blocksByChat: s.blocksByChat, allConversationHistory: s.allConversationHistory, loadConversationHistory: s.loadConversationHistory, settings: s.settings };
       });
+      // El plegado de la creadora se guarda en los ajustes del disco (con un pequeño retraso): se espera a que cambie.
+      const plegadaEnDisco = () => page.evaluate(async () => (await window.mage.loadSettings()).collapsedBranches.includes('vg58-madre'));
+      const esperarDisco = async (esperada) => {
+        for (let intento = 0; intento < 10; intento += 1) {
+          if ((await plegadaEnDisco()) === esperada) return esperada;
+          await page.waitForTimeout(CONFIG.settleMs);
+        }
+        return plegadaEnDisco();
+      };
       try {
         await page.evaluate(() => {
           const store = window.__mageDev.store;
@@ -4058,22 +4067,30 @@ const CHECKS = [
         const medir = () => page.evaluate(() => {
           const rama = [...document.querySelectorAll('[data-chat-sidebar] [data-row-branch]')].find((n) => n.querySelector(':scope > [data-sidebar-row] [data-row-fold]') !== null) ?? null;
           const hijos = rama?.querySelector(':scope > [data-row-children]') ?? null;
+          // La «L» de cada hija es el `::before` de su contenedor `[data-row-child]` (borde izquierdo + inferior redondeado).
+          const codos = [...(hijos?.querySelectorAll(':scope > [data-row-child]') ?? [])].map((n) => {
+            const codo = getComputedStyle(n, '::before');
+            return { radio: codo.borderBottomLeftRadius, ancho: codo.borderLeftWidth, abajo: codo.borderBottomWidth };
+          });
           return {
             ramas: document.querySelectorAll('[data-chat-sidebar] [data-row-branch]').length,
-            guia: hijos === null ? null : getComputedStyle(hijos).borderLeftWidth,
+            codos,
             hijas: hijos === null ? [] : [...hijos.querySelectorAll('[data-sidebar-row]')].map((n) => n.textContent?.trim()),
             plegado: rama?.querySelector('[data-row-fold]')?.getAttribute('data-row-fold') ?? null,
           };
         });
         const desplegado = await medir();
         await page.screenshot({ path: path.join(runDir, 'subsesiones-lateral-y-tarjetas-grupo-plegado.png') });
+        const enDiscoInicial = await plegadaEnDisco();
         const chevron = page.locator('[data-chat-sidebar] [data-row-fold]').first();
         await chevron.click();
         await page.waitForTimeout(CONFIG.settleMs);
         const plegado = await medir();
+        const plegadoEnDisco = await esperarDisco(true);
         await chevron.click();
         await page.waitForTimeout(CONFIG.settleMs);
         const vuelto = await medir();
+        const desplegadoEnDisco = await esperarDisco(false);
         const tarjetas = await page.evaluate(() => [...document.querySelectorAll('[data-delegation-card]')].map((n) => ({ id: n.getAttribute('data-delegation-card'), texto: n.textContent?.trim() })));
         const grupo = page.locator('[data-session-results]');
         const grupos = await grupo.count();
@@ -4085,13 +4102,17 @@ const CHECKS = [
         await page.waitForTimeout(CONFIG.settleMs);
         const respuestas = await grupo.first().locator('[data-session-result]').count();
         await page.screenshot({ path: path.join(runDir, 'subsesiones-grupo-desplegado.png') });
-        const ok = desplegado.ramas === 1 && desplegado.guia === '1px' && desplegado.hijas.join('|') === 'Hola 1|Hola 2' && desplegado.plegado === 'open'
+        const codoEnL = (codo) => codo.radio !== '0px' && codo.ancho !== '0px' && codo.abajo !== '0px';
+        const ok = desplegado.ramas === 1 && desplegado.codos.length === 2 && desplegado.codos.every(codoEnL)
+          && desplegado.hijas.join('|') === 'Hola 1|Hola 2' && desplegado.plegado === 'open'
+          && !enDiscoInicial && plegadoEnDisco && !desplegadoEnDisco
           && plegado.hijas.length === 0 && plegado.plegado === 'closed' && vuelto.hijas.length === 2
           && tarjetas.map((c) => c.texto).join('|') === 'Hola 1|Hola 2' && tarjetas.map((c) => c.id).join('|') === 'vg58-h1|vg58-h2'
           && grupos === 1 && resumen === esperado && abiertoAntes === false && respuestas === 2;
-        return { ok, detail: JSON.stringify({ desplegado, plegado, vuelto, tarjetas, grupos, resumen, abiertoAntes, respuestas }) };
+        return { ok, detail: JSON.stringify({ desplegado, plegado, vuelto, enDisco: { enDiscoInicial, plegadoEnDisco, desplegadoEnDisco }, tarjetas, grupos, resumen, abiertoAntes, respuestas }) };
       } finally {
         await page.evaluate((estado) => window.__mageDev.store.setState(estado), previo);
+        await page.evaluate((guardado) => window.mage.saveSettings(guardado), previo.settings);
       }
     },
   },
@@ -4179,6 +4200,7 @@ const CHECKS = [
         return { ok, detail: JSON.stringify(medido) };
       } finally {
         await page.evaluate((estado) => window.__mageDev.store.setState(estado), previo);
+        await page.evaluate((guardado) => window.mage.saveSettings(guardado), previo.settings);
         await page.evaluate(() => { delete window.__vg92Abiertas; });
         fs.rmSync(carpeta, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
       }

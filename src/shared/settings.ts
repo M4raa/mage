@@ -112,6 +112,9 @@ export const IMPORTED_CONTEXT_LIMITS = { default: 24_000, min: 4_000, max: 120_0
 // Punto 23 (D2): minutos sin turno tras los que se suelta el proceso de una pestaña fuera de la vista; 0 = nunca.
 export const IDLE_CLOSE_LIMITS = { default: 30, min: 0, max: 1440 } as const;
 
+// Tope de creadoras plegadas que se recuerdan (`AppSettings.collapsedBranches`).
+export const MAX_COLLAPSED_BRANCHES = 500;
+
 export interface AppSettings {
   readonly version: number;
   readonly notificationRules: readonly NotificationRule[];
@@ -124,6 +127,9 @@ export interface AppSettings {
   // Tarjetas de proyecto PLEGADAS en el lateral, por clave de grupo (`p:<projectId>` o `d:<carpeta>`). Se guarda lo
   // plegado: lo desplegado es lo de por defecto, así que una carpeta nueva nace desplegada. Solo lo lee el renderer.
   readonly collapsedProjects: readonly string[];
+  // Ids de las conversaciones creadoras con sus subsesiones PLEGADAS en el lateral. Se guarda lo plegado (una
+  // conversación nueva nace desplegada) y lleva tope `MAX_COLLAPSED_BRANCHES`: al pasarlo se descartan las más viejas.
+  readonly collapsedBranches: readonly string[];
   // Ids de conversación archivadas: salen del lateral salvo con el chip «Archivadas».
   readonly archivedConversations: readonly string[];
   // Preferencia de tema base (claro/oscuro/sistema). Default 'dark' para preservar el aspecto actual.
@@ -324,6 +330,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   pinnedConversations: [],
   projectOrder: [],
   collapsedProjects: [],
+  collapsedBranches: [],
   archivedConversations: [],
   theme: 'dark',
   accountAvatarsPlacement: 'top',

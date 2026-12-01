@@ -56,6 +56,8 @@ export function ChatSidebar(): React.JSX.Element {
   const pinnedIds = useWorkbenchStore((s) => s.settings.pinnedConversations);
   const collapsedProjects = useWorkbenchStore((s) => s.settings.collapsedProjects);
   const collapsedKeys = useMemo(() => new Set(collapsedProjects), [collapsedProjects]);
+  const collapsedBranches = useWorkbenchStore((s) => s.settings.collapsedBranches);
+  const collapsedBranchIds = useMemo(() => new Set(collapsedBranches), [collapsedBranches]);
   const archivedIds = useWorkbenchStore((s) => s.settings.archivedConversations);
   const keybindingOverrides = useWorkbenchStore((s) => s.settings.keybindingOverrides);
   const backgroundSessions = useWorkbenchStore((s) => s.backgroundSessions);
@@ -97,9 +99,12 @@ export function ChatSidebar(): React.JSX.Element {
   // Una fila y, si las tiene, sus subsesiones anidadas debajo (a cualquier profundidad).
   const renderRow = (row: SidebarRow): React.ReactNode => {
     const id = sidebarRowId(row, sessionIdByChat);
-    const kids = id === undefined ? undefined : view.groups.childrenOf.get(id);
+    if (id === undefined) return renderRowItem(row);
+    const kids = view.groups.childrenOf.get(id);
     if (kids === undefined) return renderRowItem(row);
-    return <RowBranch key={rowKey(row)} head={(fold) => renderRowItem(row, fold)} kids={kids.map(renderRow)} />;
+    // Con búsqueda o selector activos las ramas se enseñan abiertas sin tocar lo guardado.
+    const open = view.filterActive || !collapsedBranchIds.has(id);
+    return <RowBranch key={rowKey(row)} head={(fold) => renderRowItem(row, fold)} kids={kids.map(renderRow)} open={open} onToggle={() => actions.toggleBranchCollapsed(id)} />;
   };
   const openRow = (row: SidebarRow): void => openSidebarRow(row, {
     setActiveTab: actions.setActiveTab,
@@ -285,6 +290,7 @@ function useSidebarActions(): {
   readonly ensureProjectOrder: (keys: readonly string[]) => void;
   readonly moveProject: (key: string, beforeKey: string | null) => void;
   readonly toggleProjectCollapsed: (key: string) => void;
+  readonly toggleBranchCollapsed: (conversationId: string) => void;
 } {
   return {
     setActiveTab: useWorkbenchStore((s) => s.setActiveTab),
@@ -305,6 +311,7 @@ function useSidebarActions(): {
     ensureProjectOrder: useWorkbenchStore((s) => s.ensureProjectOrder),
     moveProject: useWorkbenchStore((s) => s.moveProject),
     toggleProjectCollapsed: useWorkbenchStore((s) => s.toggleProjectCollapsed),
+    toggleBranchCollapsed: useWorkbenchStore((s) => s.toggleBranchCollapsed),
   };
 }
 
