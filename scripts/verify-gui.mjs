@@ -4940,7 +4940,7 @@ const CHECKS = [
     // segundo plano es MAIN (`closeSession`), y eso lo mide de punta a punta «F2.4: segundo plano en main» con
     // una sesion real del runtime propio. Aqui queda la parte del renderer: con la sesion apuntada en segundo
     // plano (como la deja `closeTab` cuando main dice `background`), la pestaña se ha ido y la fila del
-    // historial pinta la pastilla REVISAR al terminar. La sesion es FALSA (un id inventado, nunca se spawnea
+    // historial pinta la pastilla «Tu turno» al terminar. La sesion es FALSA (un id inventado, nunca se spawnea
     // el CLI) y el estado previo se restaura.
     name: 'Segundo plano: la conversacion cerrada con trabajo en vuelo queda en su fila, pendiente de revisar',
     async run(page) {
@@ -12339,6 +12339,60 @@ const CHECKS = [
         const ok = medirPlegada.ultima === 'archived' && !medirPlegada.filaVisible && medirPlegada.chips === 0 && plegada === 'false' && filasDesplegada === 1;
         return { ok, detail: JSON.stringify({ ...medirPlegada, plegada, filasDesplegada }) };
       } finally {
+        await restoreSidebar(page, previo);
+      }
+    },
+  },
+  {
+    // El estado va en un glifo delante del título. Una pestaña que acabó su turno sin estar a la vista dice «Tu
+    // turno» hasta que se activa; los permisos y el trabajo en segundo plano de las filas del historial también.
+    // Sin turno ni CLI: el estado se siembra por el puente `__mageDev` y se restaura.
+    name: 'Lateral: una pestaña que acabó fuera de la vista dice «Tu turno» hasta que la miras',
+    state: { tabs: 2 },
+    async run(page, { runDir }) {
+      const previo = await seedSidebar(page);
+      const antes = await page.evaluate(() => {
+        const s = window.__mageDev.store.getState();
+        return { unseenTurnByChat: s.unseenTurnByChat, backgroundSessions: s.backgroundSessions };
+      });
+      try {
+        const ids = await page.evaluate(() => {
+          const s = window.__mageDev.store.getState();
+          const base = { title: 'fila', accountId: s.activeAccountId, sinceMs: Date.now() };
+          const fondo = (id, state) => ({ ...base, sessionId: id, conversationId: id, state });
+          window.__mageDev.store.setState({
+            unseenTurnByChat: { [s.tabs.find((t) => t.id !== s.activeTabId)?.id ?? '']: true },
+            backgroundSessions: { ...s.backgroundSessions, 'vg-q02-p2': fondo('vg-q02-p2', 'working'), 'vg-q02-un': fondo('vg-q02-un', 'needs_action') },
+          });
+          return { activa: s.activeTabId, oculta: s.tabs.find((t) => t.id !== s.activeTabId)?.id ?? null };
+        });
+        const turno = page.locator('[data-sidebar-row]:has([data-row-glyph="turn"])');
+        await turno.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const glifoDe = (sessionId) => page.locator(`[data-history-session="${sessionId}"] [data-row-glyph]`).getAttribute('data-row-glyph');
+        const medido = {
+          filasTurno: await page.locator('[data-row-glyph="turn"]').count(),
+          pastilla: (await turno.locator('[data-row-indicator="turn"]').textContent())?.trim() ?? null,
+          visibles: await page.locator('[data-row-glyph="visible"]').count(),
+          cerrada: await glifoDe('vg-q02-pin'),
+          trabajando: await glifoDe('vg-q02-p2'),
+          permiso: await glifoDe('vg-q02-un'),
+          marcaAntes: await page.evaluate((id) => window.__mageDev.store.getState().unseenTurnByChat[id] === true, ids.oculta),
+        };
+        await page.locator('[data-chat-sidebar]').screenshot({ path: path.join(runDir, 'lateral-estado-en-la-fila.png') });
+        // Mirarla (clic en su fila) la activa y borra la marca; la otra pestaña pasa a «abierta».
+        await turno.locator('button[aria-label]').first().click();
+        await page.waitForTimeout(CONFIG.settleMs);
+        const despues = await page.evaluate((id) => {
+          const s = window.__mageDev.store.getState();
+          return { activa: s.activeTabId === id, marca: s.unseenTurnByChat[id] === true, filasTurno: document.querySelectorAll('[data-row-glyph="turn"]').length, abiertas: document.querySelectorAll('[data-row-glyph="open"]').length };
+        }, ids.oculta);
+        const ok =
+          ids.oculta !== null && medido.filasTurno === 1 && medido.pastilla === ui('sidebar.row.yourTurn') && medido.visibles >= 1 &&
+          medido.cerrada === 'closed' && medido.trabajando === 'working' && medido.permiso === 'attention' && medido.marcaAntes &&
+          despues.activa && !despues.marca && despues.filasTurno === 0 && despues.abiertas >= 1;
+        return { ok, detail: JSON.stringify({ medido, despues }) };
+      } finally {
+        await page.evaluate((estado) => window.__mageDev.store.setState(estado), antes);
         await restoreSidebar(page, previo);
       }
     },

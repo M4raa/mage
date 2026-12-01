@@ -2672,7 +2672,6 @@ export interface MessageValues {
   readonly "sidebar.header.noEmail": never;
   readonly "sidebar.history.backgroundTip": { readonly "state": string | number; readonly "title": string | number };
   readonly "sidebar.history.badgeAction": never;
-  readonly "sidebar.history.badgeReview": never;
   readonly "sidebar.history.delegatedTip": { readonly "state": string | number; readonly "title": string | number };
   readonly "sidebar.history.scheduled": never;
   readonly "sidebar.history.sizeOnDisk": { readonly "bytes": string | number };
@@ -2706,6 +2705,7 @@ export interface MessageValues {
   readonly "sidebar.row.expandChildren": never;
   readonly "sidebar.row.moreActions": never;
   readonly "sidebar.row.readOnly": never;
+  readonly "sidebar.row.yourTurn": never;
   readonly "sidebar.scope.all": never;
   readonly "sidebar.scope.label": never;
   readonly "sidebar.scope.need": never;
@@ -2728,6 +2728,7 @@ export interface MessageValues {
   readonly "sidebar.tab.status.idle": never;
   readonly "sidebar.tab.status.needsPermission": never;
   readonly "sidebar.tab.status.streaming": never;
+  readonly "sidebar.tab.status.yourTurn": never;
   readonly "sidebar.tab.tip": { readonly "model": string | number; readonly "provider": string | number };
   readonly "sidebar.unassigned.title": never;
   readonly "tabs.bar.listLabel": never;

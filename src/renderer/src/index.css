@@ -79,6 +79,9 @@
   --color-mg-warn-border: #5a5030;
   --color-mg-warn-bg: #242017;
 
+  /* «Tu turno»: una conversación acabó y espera tu respuesta (azul informativo, distinto del ámbar de permiso). */
+  --color-mg-wait: #7fb6e8;
+
   /* Diff: texto + FONDO de linea (2026-09-18). El fondo es lo que hace que una insercion y un
      borrado se distingan de un vistazo sin leer el signo, como en Claude Code. Muy desaturados: el
      diff lleva encima resaltado de sintaxis y un fondo fuerte se lo comeria. */
@@ -218,6 +221,7 @@
   --color-mg-warn-text: #92610a;
   --color-mg-warn-border: #f0d9a0;
   --color-mg-warn-bg: #fef8ec;
+  --color-mg-wait: #26619c;
 
   /* Diff */
   --color-mg-diff-add: #067647;

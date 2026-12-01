@@ -53,6 +53,8 @@ const TOKEN_MAP: readonly (readonly [string, readonly string[]])[] = [
   // Error
   ['--color-mg-danger', ['errorForeground', 'editorError.foreground', 'list.errorForeground', 'inputValidation.errorBorder']],
   ['--color-mg-danger-emph', ['inputValidation.errorBorder', 'errorForeground', 'editorError.foreground']],
+  // «Tu turno»: el azul informativo del tema.
+  ['--color-mg-wait', ['editorInfo.foreground', 'notificationsInfoIcon.foreground']],
 ];
 
 // Tokens que pinta la vista previa de la tienda de temas (ThemePreviewMock). Si no se resuelven los dos
