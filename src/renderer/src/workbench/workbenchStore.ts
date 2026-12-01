@@ -669,6 +669,8 @@ export interface WorkbenchState extends PrState, PrActions, PrPanelStoreState, P
   // `moveProject` pone `key` justo antes de `beforeKey` (null = al final).
   ensureProjectOrder: (keys: readonly string[]) => void;
   moveProject: (key: string, beforeKey: string | null) => void;
+  // Pliega o despliega la tarjeta de un proyecto del lateral (clave de grupo); lo plegado se guarda en los ajustes.
+  toggleProjectCollapsed: (key: string) => void;
   // Archiva o desarchiva una conversación del lateral.
   setConversationArchived: (sessionId: string, archived: boolean) => void;
   // Mueve una conversacion (#2) entre cuentas: cierra su pestana si

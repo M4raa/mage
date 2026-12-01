@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence } from 'motion/react';
 import { selectAccount, useWorkbenchStore } from '../workbenchStore';
 import type { Account } from '../types';
@@ -19,7 +19,7 @@ import { isMacPlatform } from '../keybindings/platform';
 import { SidebarHeader } from './sidebar/SidebarHeader';
 import { RowBranch } from './sidebar/RowBranch';
 import { SidebarRowItem, type RowFold } from './sidebar/SidebarRowItem';
-import { ArchivedSection, FlatGroup, NeedsTray, PROJECTS_COLLAPSED_LIMIT, ProjectEndDropZone, ProjectGroupView, RowList, SectionLabel } from './sidebar/SidebarGroups';
+import { ArchivedSection, FlatGroup, LooseCard, NeedsTray, PROJECTS_COLLAPSED_LIMIT, ProjectEndDropZone, ProjectGroupView, RowList, SectionLabel } from './sidebar/SidebarGroups';
 import { useSidebarModel } from './sidebar/useSidebarModel';
 
 // Estado del menu contextual abierto (posicion + conversacion objetivo).
@@ -44,9 +44,9 @@ function rowKey(row: SidebarRow): string {
   return row.kind === 'tab' ? `t:${row.tab.id}` : `h:${row.item.providerId ?? 'claude'}:${row.item.sessionId}`;
 }
 
-// Lateral de conversaciones de TODAS las cuentas con historial: Fijadas → Sin proyecto → Proyectos (por carpeta y los
-// del usuario) → Archivadas; el selector Todas / Abiertas / Te necesitan y la búsqueda filtran. Una pestaña = una conversación
-// real. El modelo (fusión, grupos, filtros) vive en `sidebarModel.ts` y `useSidebarModel`; esto solo pinta.
+// Lateral de conversaciones de TODAS las cuentas con historial: bandeja «Te necesitan» → Fijadas → Proyectos (tarjetas,
+// por carpeta y los del usuario) → Sin proyecto → Archivadas; el selector Todas / Abiertas / Te necesitan y la búsqueda
+// filtran. Una pestaña = una conversación real. El modelo (fusión, grupos, filtros) vive en `sidebarModel.ts` y `useSidebarModel`; esto solo pinta.
 export function ChatSidebar(): React.JSX.Element {
   const t = useT();
   const account = useWorkbenchStore((s) => selectAccount(s, s.activeAccountId));
@@ -54,6 +54,8 @@ export function ChatSidebar(): React.JSX.Element {
   const accounts = useWorkbenchStore((s) => s.accounts);
   const projects = useWorkbenchStore((s) => s.settings.chatProjects);
   const pinnedIds = useWorkbenchStore((s) => s.settings.pinnedConversations);
+  const collapsedProjects = useWorkbenchStore((s) => s.settings.collapsedProjects);
+  const collapsedKeys = useMemo(() => new Set(collapsedProjects), [collapsedProjects]);
   const archivedIds = useWorkbenchStore((s) => s.settings.archivedConversations);
   const keybindingOverrides = useWorkbenchStore((s) => s.settings.keybindingOverrides);
   const backgroundSessions = useWorkbenchStore((s) => s.backgroundSessions);
@@ -153,9 +155,8 @@ export function ChatSidebar(): React.JSX.Element {
         {isEmpty && projects.length === 0 && (
           <div data-volatile-text="true" className="p-[8px_9px] text-[11px] text-mg-muted">{view.filterActive ? t('sidebar.search.noMatches') : t('sidebar.shared.empty')}</div>
         )}
-        {groups.pinned.length > 0 && <FlatGroup kind="pinned" title={t('sidebar.pinned.title')} rows={groups.pinned} renderRow={renderRow} unlimited />}
-        {groups.unassigned.length > 0 && <FlatGroup kind="unassigned" title={t('sidebar.unassigned.title')} rows={groups.unassigned} renderRow={renderRow} unlimited={view.filterActive} />}
-        <div className="flex flex-col gap-px">
+        {groups.pinned.length > 0 && <FlatGroup title={t('sidebar.pinned.title')} rows={groups.pinned} renderRow={renderRow} unlimited />}
+        <div className="flex flex-col gap-[6px]">
           {groups.projects.length > 0 && <SectionLabel text={t('sidebar.projects.title')} hint={`${groups.projects.length}`} />}
           {editingProject !== null && <ProjectEditor project={editingProject === 'new' ? null : editingProject}
             onSave={async (project) => { await actions.saveChatProject(project); setEditingProject(null); }} onCancel={() => setEditingProject(null)} />}
@@ -172,6 +173,9 @@ export function ChatSidebar(): React.JSX.Element {
                 descendantGlyphsOf={view.descendantGlyphsOf}
                 unlimited={view.filterActive}
                 forceOpen={view.filterActive}
+                collapsed={collapsedKeys.has(group.key)}
+                onToggleCollapsed={() => actions.toggleProjectCollapsed(group.key)}
+                count={view.projectCounts.get(group.key) ?? 0}
                 emptyHint={t('sidebar.projects.empty')}
                 onMove={actions.moveProject}
                 onCreate={() => void actions.createConversation(userProject === undefined
@@ -187,6 +191,16 @@ export function ChatSidebar(): React.JSX.Element {
             ＋ {t('sidebar.projects.create')}
           </button>
         </div>
+        {groups.unassigned.length > 0 && (
+          <LooseCard
+            title={t('sidebar.unassigned.title')}
+            newLabel={t('sidebar.unassigned.newIn')}
+            rows={groups.unassigned}
+            renderRow={renderRow}
+            unlimited={view.filterActive}
+            onCreate={() => void actions.createConversation({ scratch: true })}
+          />
+        )}
         {view.archived.length > 0 && <ArchivedSection rows={view.archived} renderRow={renderRow} forceOpen={view.filterActive} />}
       </div>
 
@@ -270,6 +284,7 @@ function useSidebarActions(): {
   readonly setConversationArchived: (sessionId: string, archived: boolean) => void;
   readonly ensureProjectOrder: (keys: readonly string[]) => void;
   readonly moveProject: (key: string, beforeKey: string | null) => void;
+  readonly toggleProjectCollapsed: (key: string) => void;
 } {
   return {
     setActiveTab: useWorkbenchStore((s) => s.setActiveTab),
@@ -289,6 +304,7 @@ function useSidebarActions(): {
     setConversationArchived: useWorkbenchStore((s) => s.setConversationArchived),
     ensureProjectOrder: useWorkbenchStore((s) => s.ensureProjectOrder),
     moveProject: useWorkbenchStore((s) => s.moveProject),
+    toggleProjectCollapsed: useWorkbenchStore((s) => s.toggleProjectCollapsed),
   };
 }
 

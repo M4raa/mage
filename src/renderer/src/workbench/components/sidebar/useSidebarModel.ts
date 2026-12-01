@@ -11,6 +11,7 @@ import {
   makeGlyphOf,
   needsTray,
   needsYou,
+  projectCounts,
   projectNameOfRow,
   sidebarRowId,
   descendantRows,
@@ -60,6 +61,8 @@ function parseStatuses(key: string): ReadonlyMap<string, ChatStatus> {
 
 export interface SidebarView {
   readonly groups: SidebarGroups;
+  // Conversaciones de cada proyecto por clave de grupo: sobre la agrupación sin filtro, no cambia al buscar.
+  readonly projectCounts: ReadonlyMap<string, number>;
   // Bandeja «Te necesitan»: sobre todas las filas no archivadas, sin el filtro (con filtro activo no se enseña).
   readonly tray: readonly SidebarRow[];
   // Proyecto de una fila para la bandeja, o null si va a «Sin proyecto».
@@ -110,15 +113,19 @@ export function useSidebarModel(filter: SidebarFilter): SidebarView {
     const groups = groupSidebarRows(filtered.rows, groupCtx);
     const descendantGlyphsOf = (row: SidebarRow): readonly RowGlyph[] => descendantRows(row, groups.childrenOf, sessionIdByChat).map(glyphOf);
     const unfiltered = applySidebarFilter(rows, EMPTY_SIDEBAR_FILTER, filterCtx).rows;
+    const filterActive = filter.scope !== 'all' || filter.query.trim().length > 0;
+    // Sin filtro, lo agrupado ya es la agrupación completa: solo se agrupa otra vez cuando el filtro la reduce.
+    const unfilteredGroups = filterActive ? groupSidebarRows(unfiltered, groupCtx) : groups;
     return {
       groups,
+      projectCounts: projectCounts(unfilteredGroups, sessionIdByChat),
       tray: needsTray(unfiltered, glyphOf),
       projectNameOf: (row) => projectNameOfRow(row, groupCtx),
       archived: filtered.archived,
       hiddenCount: filtered.hiddenCount,
       openCount: unfiltered.filter(isOpen).length,
       needCount: unfiltered.filter(rowNeedsYou).length,
-      filterActive: filter.scope !== 'all' || filter.query.trim().length > 0,
+      filterActive,
       statusOf,
       glyphOf,
       descendantGlyphsOf,

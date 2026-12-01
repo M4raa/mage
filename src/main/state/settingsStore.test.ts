@@ -9,6 +9,7 @@ const VALID: AppSettings = {
   chatProjects: [],
   pinnedConversations: [],
   projectOrder: [],
+  collapsedProjects: [],
   archivedConversations: [],
   theme: 'light',
   accountAvatarsPlacement: 'top',
@@ -223,6 +224,27 @@ describe('SettingsStore.load', () => {
 
     expect(valido.load().projectOrder).toEqual(['p:1', 'd:c:/x']);
     expect(invalido.load().projectOrder).toEqual([]);
+  });
+
+  it('collapsedProjects_missing_defaultsToEmpty', () => {
+    const { collapsedProjects: _omitted, ...withoutKey } = VALID;
+    const store = new SettingsStore(deps({ readFile: () => JSON.stringify(withoutKey) }));
+
+    expect(store.load().collapsedProjects).toEqual([]);
+  });
+
+  it('collapsedProjects_garbage_fallsBackToEmpty', () => {
+    const notAnArray = new SettingsStore(deps({ readFile: () => JSON.stringify({ ...VALID, collapsedProjects: 'p:1' }) }));
+    const emptyKey = new SettingsStore(deps({ readFile: () => JSON.stringify({ ...VALID, collapsedProjects: ['p:1', ''] }) }));
+
+    expect(notAnArray.load().collapsedProjects).toEqual([]);
+    expect(emptyKey.load().collapsedProjects).toEqual([]);
+  });
+
+  it('collapsedProjects_valid_roundTrips', () => {
+    const store = new SettingsStore(deps({ readFile: () => JSON.stringify({ ...VALID, collapsedProjects: ['p:1', 'd:c:/x'] }) }));
+
+    expect(store.load().collapsedProjects).toEqual(['p:1', 'd:c:/x']);
   });
 
   it('load_jsonCorrupto_devuelveDefaults', () => {

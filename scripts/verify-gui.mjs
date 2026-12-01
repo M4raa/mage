@@ -4150,9 +4150,17 @@ const CHECKS = [
         medido.hijaAtencion = await filaHija.locator('[data-row-indicator="attention"]').count();
         medido.pestanas = await page.evaluate(() => window.__mageDev.store.getState().tabs.length);
         const proyecto = page.locator('[data-sidebar-group="project"]', { has: page.locator('[data-project-key$="/vg92-proyecto"]') });
-        medido.atencionCarpeta = await proyecto.locator('[data-project-attention]').first().getAttribute('data-project-attention');
         medido.filasCarpeta = await proyecto.locator('[data-project-count]').first().getAttribute('data-project-count');
         await page.screenshot({ path: path.join(runDir, 'subsesion-sin-pestana.png') });
+        // Con la tarjeta plegada su cabecera resume lo que esconde (la hija pide acción) y el contador no cambia.
+        const cabeceraCarpeta = proyecto.locator('[data-project-key]');
+        await cabeceraCarpeta.click();
+        const avisoPlegada = proyecto.locator('[data-project-attention]').first();
+        await avisoPlegada.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        medido.atencionCarpeta = await avisoPlegada.getAttribute('data-project-attention');
+        medido.filasCarpetaPlegada = await proyecto.locator('[data-project-count]').first().getAttribute('data-project-count');
+        await cabeceraCarpeta.click();
+        await hija.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
         const chevron = proyecto.locator('[data-row-fold]').first();
         await chevron.click();
         // La hija sigue en la bandeja «Te necesitan» (pide acción): lo que desaparece al plegar es su fila anidada.
@@ -4166,7 +4174,7 @@ const CHECKS = [
         await page.locator('[data-delegation-card="vg92-hija"]').click();
         await page.waitForFunction(() => window.__vg92Abiertas?.length === 2, undefined, { timeout: CONFIG.actionTimeoutMs });
         medido.abiertas = await page.evaluate(() => window.__vg92Abiertas);
-        const ok = medido.hijaAtencion === 1 && medido.pestanas === previo.tabs.length && medido.atencionCarpeta === '1' && medido.filasCarpeta === '2'
+        const ok = medido.hijaAtencion === 1 && medido.pestanas === previo.tabs.length && medido.atencionCarpeta === '1' && medido.filasCarpeta === '2' && medido.filasCarpetaPlegada === '2'
           && medido.madrePlegada === 1 && JSON.stringify(medido.abiertas) === JSON.stringify(['vg92-hija', 'vg92-hija']);
         return { ok, detail: JSON.stringify(medido) };
       } finally {
@@ -12259,36 +12267,94 @@ const CHECKS = [
   // cuentas, una real y una ficticia) y el estado previo se restaura. Mientras se mide, la recarga del
   // historial por IPC se apaga (pisaría las filas sintéticas); el restaurado la repone.
   {
-    name: 'Q02: el lateral va Fijadas → Sin proyecto → Proyectos',
+    name: 'Lateral: Fijadas → Proyectos → Sin proyecto, y el contador no cuenta las fijadas',
     async run(page) {
       const previo = await seedSidebar(page);
       try {
-        // Los grupos por carpeta nacen plegados: se despliega el de proyecto-a para medir sus filas.
+        // Una fijada más DENTRO de la carpeta de proyecto-a: sale en Fijadas y no entra en el contador de su tarjeta.
+        await page.evaluate(() => {
+          const store = window.__mageDev.store;
+          const s = store.getState();
+          const item = { configDir: '', title: 'Fijada en proyecto', sizeBytes: 1, isScheduled: false, sessionId: 'vg-q02-pin-a', cwd: 'C:\\vg\\proyecto-a', updatedAtMs: Date.now() - 1500 };
+          store.setState({
+            allConversationHistory: [...s.allConversationHistory, { accountId: s.activeAccountId, item }],
+            settings: { ...s.settings, pinnedConversations: [...s.settings.pinnedConversations, 'vg-q02-pin-a'] },
+          });
+        });
+        await page.locator('[data-sidebar-group="pinned"] [data-history-session="vg-q02-pin-a"]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        // Las tarjetas nacen desplegadas: solo se despliega la de proyecto-a si algo la dejó plegada.
         const cabecera = page.locator('[data-project-key$="/proyecto-a"]');
         await cabecera.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
         if ((await cabecera.getAttribute('aria-expanded')) !== 'true') await cabecera.click();
         const medido = await page.evaluate(() => {
-          const grupos = [...document.querySelectorAll('[data-sidebar-group]')].map((n) => n.getAttribute('data-sidebar-group'));
+          // Sin la bandeja «Te necesitan»: lo que se mide es el orden de los grupos de la lista.
+          const grupos = [...document.querySelectorAll('[data-sidebar-group]')].map((n) => n.getAttribute('data-sidebar-group')).filter((g) => g !== 'needs');
           const sinRepetir = grupos.filter((g, i) => g !== grupos[i - 1]);
-          const proyecto = document.querySelector('[data-project-key$="/proyecto-a"]');
+          const tarjeta = document.querySelector('[data-project-key$="/proyecto-a"]')?.closest('[data-sidebar-group="project"]') ?? null;
           const filas = [...document.querySelectorAll('[data-sidebar-row]')].map((n) => n.textContent ?? '');
           return {
             orden: sinRepetir,
             archivadaPresente: document.querySelector('[data-history-session="vg-q02-arch"]') !== null,
-            proyecto: (proyecto?.parentElement?.textContent ?? '').trim(),
+            contador: tarjeta?.querySelector('[data-project-count]')?.getAttribute('data-project-count') ?? null,
+            filasTarjeta: tarjeta?.querySelectorAll('[data-sidebar-row]').length ?? null,
             filasConPeso: filas.filter((t) => /\b(MB|kB)\b/.test(t)).length,
             filas: filas.length,
           };
         });
         const ok =
-          medido.orden.join(',') === 'pinned,unassigned,project,archived' &&
+          medido.orden.join(',') === 'pinned,project,unassigned,archived' &&
           !medido.archivadaPresente &&
-          /^proyecto-a\s*2$/.test(medido.proyecto) &&
+          medido.contador === '2' &&
+          medido.filasTarjeta === 2 &&
           medido.filasConPeso === 0 &&
           medido.filas >= 4;
         return { ok, detail: JSON.stringify(medido) };
       } finally {
         await restoreSidebar(page, previo);
+      }
+    },
+  },
+  {
+    // El «＋» de cada tarjeta se ve sin pasar el ratón (el «⋯» sigue oculto hasta entonces) y lo que el usuario pliega
+    // queda en los ajustes del disco y sobrevive a recargar el historial. No pulsa el «＋»: abriría una pestaña.
+    name: 'Lateral: un proyecto plegado queda guardado y su «＋» se ve sin pasar el ratón',
+    async run(page, { runDir }) {
+      const previo = await seedSidebar(page);
+      const claveEnDisco = () => page.evaluate(async () => (await window.mage.loadSettings()).collapsedProjects.includes('d:c:/vg/proyecto-a'));
+      const esperarDisco = async (esperada) => {
+        for (let intento = 0; intento < 10; intento += 1) {
+          if ((await claveEnDisco()) === esperada) return esperada;
+          await page.waitForTimeout(CONFIG.settleMs);
+        }
+        return claveEnDisco();
+      };
+      try {
+        const cabecera = page.locator('[data-project-key$="/proyecto-a"]');
+        await cabecera.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        if ((await cabecera.getAttribute('aria-expanded')) !== 'true') await cabecera.click();
+        await page.mouse.move(0, 0);
+        const tarjeta = page.locator('[data-sidebar-group="project"]', { has: cabecera });
+        const opacidadMas = await tarjeta.locator('[data-project-new]').evaluate((el) => getComputedStyle(el).opacity);
+        const inicial = { aria: await cabecera.getAttribute('aria-expanded'), enDisco: await claveEnDisco() };
+        await page.locator('[data-chat-sidebar]').screenshot({ path: path.join(runDir, 'lateral-proyecto-desplegado.png') });
+        await cabecera.click();
+        await page.mouse.move(0, 0);
+        const plegada = { aria: await cabecera.getAttribute('aria-expanded'), enDisco: await esperarDisco(true) };
+        // Volver a sembrar el historial (un refresco del lateral) no despliega lo plegado.
+        await page.evaluate(() => window.__mageDev.store.setState((s) => ({ allConversationHistory: [...s.allConversationHistory] })));
+        await page.waitForTimeout(CONFIG.settleMs * 2);
+        const trasSembrar = await cabecera.getAttribute('aria-expanded');
+        await page.locator('[data-chat-sidebar]').screenshot({ path: path.join(runDir, 'lateral-proyecto-plegado.png') });
+        await cabecera.click();
+        const desplegada = { aria: await cabecera.getAttribute('aria-expanded'), enDisco: await esperarDisco(false) };
+        const ok =
+          opacidadMas === '1' && inicial.aria === 'true' && !inicial.enDisco &&
+          plegada.aria === 'false' && plegada.enDisco && trasSembrar === 'false' &&
+          desplegada.aria === 'true' && !desplegada.enDisco;
+        return { ok, detail: JSON.stringify({ opacidadMas, inicial, plegada, trasSembrar, desplegada }) };
+      } finally {
+        await restoreSidebar(page, previo);
+        await page.evaluate((guardado) => window.mage.saveSettings(guardado), previo.settings);
       }
     },
   },

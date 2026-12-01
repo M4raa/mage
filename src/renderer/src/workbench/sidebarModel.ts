@@ -1,5 +1,5 @@
 // Modelo PURO del lateral de conversaciones de TODAS las cuentas (D6): fusión de los historiales,
-// agrupación (Fijadas → Sin proyecto → Proyectos), filtros y glifos de estado de fila. Sin store
+// agrupación (Fijadas, Proyectos y Sin proyecto), filtros y glifos de estado de fila. Sin store
 // ni IPC: el componente solo pinta lo que sale de aquí.
 import type { ConversationSummary } from '@shared/conversations';
 import type { ChatProject } from '@shared/settings';
@@ -319,6 +319,18 @@ export function groupSidebarRows(rows: readonly SidebarRow[], ctx: GroupContext)
     else addToProjectGroup(groups, target, row);
   }
   return { pinned, projects: orderProjectGroups([...groups.values()], ctx.projectOrder), unassigned, childrenOf };
+}
+
+// Conversaciones de cada proyecto por clave de grupo: las filas del grupo más sus subsesiones a cualquier profundidad.
+// Las fijadas no cuentan (salen en su grupo). Se calcula sobre la agrupación SIN filtro y sin archivadas, así el número
+// de la tarjeta no cambia al buscar ni al usar el selector.
+export function projectCounts(groups: SidebarGroups, sessionIdByChat: Readonly<Record<string, string>>): ReadonlyMap<string, number> {
+  const counts = new Map<string, number>();
+  for (const group of groups.projects) {
+    const nested = group.rows.reduce((sum, row) => sum + descendantRows(row, groups.childrenOf, sessionIdByChat).length, 0);
+    counts.set(group.key, group.rows.length + nested);
+  }
+  return counts;
 }
 
 // Qué enseña el selector del lateral: todas, las abiertas (con pestaña o con su CLI vivo en segundo plano) o las que
