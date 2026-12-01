@@ -33,12 +33,32 @@ interface Harness {
   readonly logged: () => LoggedMessage[];
 }
 
-const harnesses: Array<{ readonly session: AgentSession; readonly root: string }> = [];
+const harnesses: Array<{ readonly session: AgentSession; readonly root: string; readonly children: readonly ChildProcessWithoutNullStreams[] }> = [];
 
-afterEach(() => {
-  for (const { session, root } of harnesses.splice(0)) {
+// En Windows no se puede borrar una carpeta que es el cwd de un proceso vivo: `stop()` mata al hijo pero no lo espera.
+// Tope por hijo; al agotarse no se lanza nada y el `rmSync` con reintentos decide.
+const CHILD_EXIT_TIMEOUT_MS = 5_000;
+const RM_MAX_RETRIES = 20;
+const RM_RETRY_DELAY_MS = 100;
+
+function waitForExit(child: ChildProcessWithoutNullStreams): Promise<void> {
+  if (child.exitCode !== null || child.signalCode !== null) return Promise.resolve();
+  return new Promise((resolve) => {
+    const finish = (): void => {
+      clearTimeout(timer);
+      child.off('exit', finish);
+      resolve();
+    };
+    const timer = setTimeout(finish, CHILD_EXIT_TIMEOUT_MS);
+    child.once('exit', finish);
+  });
+}
+
+afterEach(async () => {
+  for (const { session, root, children } of harnesses.splice(0)) {
     session.stop();
-    rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    await Promise.all(children.map(waitForExit));
+    rmSync(root, { recursive: true, force: true, maxRetries: RM_MAX_RETRIES, retryDelay: RM_RETRY_DELAY_MS });
   }
 });
 
@@ -62,7 +82,7 @@ function startHarness(restartPolicy: RestartPolicy = FAST_RESTART): Harness {
     spawn: recordingSpawn,
     restartPolicy,
   });
-  harnesses.push({ session, root });
+  harnesses.push({ session, root, children });
   const logged = (): LoggedMessage[] =>
     existsSync(logFile) ? readFileSync(logFile, 'utf8').split('\n').filter((line) => line.length > 0).map((line) => JSON.parse(line) as LoggedMessage) : [];
   session.start();
