@@ -12,7 +12,7 @@ import { accountRecovery } from '../accountRecovery';
 import { CliLoginPanel, useCliLogin } from './CliLoginPanel';
 import { t as translate, useT } from '../../i18n/uiLanguage';
 import { displayTitle } from '../conversationTitle';
-import { accountToOpenWith, foldedIndicator, sidebarRowId, type SidebarRow } from '../sidebarModel';
+import { accountToOpenWith, foldedGlyph, sidebarRowId, type SidebarRow } from '../sidebarModel';
 import { SidebarHeader } from './sidebar/SidebarHeader';
 import { RowBranch } from './sidebar/RowBranch';
 import { SidebarRowItem, type RowFold } from './sidebar/SidebarRowItem';
@@ -101,7 +101,7 @@ export function ChatSidebar(): React.JSX.Element {
       row={row}
       {...(fold === undefined ? {} : { fold })}
       status={view.statusOf(row)}
-      indicator={fold?.open === false ? foldedIndicator(view.indicatorOf(row), view.descendantIndicatorsOf(row)) : view.indicatorOf(row)}
+      glyph={fold?.open === false ? foldedGlyph(view.glyphOf(row), view.descendantGlyphsOf(row)) : view.glyphOf(row)}
       background={view.backgroundOf(row)}
       onSelectTab={actions.setActiveTab}
       onOpenHistory={(historyRow) => {
@@ -157,8 +157,8 @@ export function ChatSidebar(): React.JSX.Element {
                 group={group}
                 neighbors={{ prev: shownProjects[at - 1]?.key ?? null, next: shownProjects[at + 1]?.key ?? null, afterNext: shownProjects[at + 2]?.key ?? null }}
                 renderRow={renderRow}
-                indicatorOf={view.indicatorOf}
-                descendantIndicatorsOf={view.descendantIndicatorsOf}
+                glyphOf={view.glyphOf}
+                descendantGlyphsOf={view.descendantGlyphsOf}
                 unlimited={view.filterActive}
                 forceOpen={view.filterActive}
                 emptyHint={t('sidebar.projects.empty')}

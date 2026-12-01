@@ -2,7 +2,7 @@ import { useLocalPopover } from '../../localPopovers';
 import { useState } from 'react';
 import { Icon } from '../Icon';
 import { RotatingChevron } from '../AnimatedIcon';
-import { projectSummary, type ProjectGroup, type RowIndicator, type SidebarRow } from '../../sidebarModel';
+import { projectSummary, type ProjectGroup, type RowGlyph, type SidebarRow } from '../../sidebarModel';
 import { useT } from '../../../i18n/uiLanguage';
 
 // Nº de conversaciones visibles por grupo antes de «mostrar más» (#1 de AJUSTES) y tamaño del incremento de
@@ -96,8 +96,8 @@ export function ArchivedSection({ rows, renderRow, forceOpen }: Pick<RowListProp
 export interface ProjectGroupViewProps {
   readonly group: ProjectGroup;
   readonly renderRow: (row: SidebarRow) => React.ReactNode;
-  readonly indicatorOf: (row: SidebarRow) => RowIndicator | null;
-  readonly descendantIndicatorsOf: (row: SidebarRow) => readonly (RowIndicator | null)[];
+  readonly glyphOf: (row: SidebarRow) => RowGlyph;
+  readonly descendantGlyphsOf: (row: SidebarRow) => readonly RowGlyph[];
   readonly unlimited: boolean;
   // Con un filtro activo se enseñan todos desplegados.
   readonly forceOpen: boolean;
@@ -152,15 +152,16 @@ export function ProjectEndDropZone({ onMove }: { readonly onMove: ProjectGroupVi
   );
 }
 
-// Proyecto: cabecera con chevron, carpeta, nombre, resumen (ámbar con el nº que piden algo, anillo si trabaja)
+// Proyecto: cabecera con chevron, carpeta, nombre, resumen (ámbar con el nº que piden permiso, azul con el nº
+// que esperan tu turno, anillo si alguna trabaja)
 // y nº de conversaciones; «＋» y «⋯» solo con el ratón encima o el foco dentro. Desplegado por defecto; el
 // plegado que elige el usuario vive aquí y no se persiste.
 export function ProjectGroupView(props: ProjectGroupViewProps): React.JSX.Element {
-  const { group, renderRow, indicatorOf, descendantIndicatorsOf, unlimited, forceOpen, emptyHint } = props;
+  const { group, renderRow, glyphOf, descendantGlyphsOf, unlimited, forceOpen, emptyHint } = props;
   const [override, setOverride] = useState<boolean | null>(null);
   const open = forceOpen || (override ?? true);
-  const indicators = group.rows.flatMap((row) => [indicatorOf(row), ...descendantIndicatorsOf(row)]);
-  const summary = projectSummary(indicators);
+  const glyphs = group.rows.flatMap((row) => [glyphOf(row), ...descendantGlyphsOf(row)]);
+  const summary = projectSummary(glyphs);
   const t = useT();
   // Destino de un arrastre: línea de 2 px arriba (no mueve el contenido). Con el filtro activo no se arrastra.
   const [dropTarget, setDropTarget] = useState(false);
@@ -209,8 +210,11 @@ export function ProjectGroupView(props: ProjectGroupViewProps): React.JSX.Elemen
           {summary.attention > 0 && (
             <span data-project-attention={summary.attention} className="rounded-full border border-mg-warn-border bg-mg-warn-bg px-[6px] text-[10px] font-bold text-mg-warn-text">{summary.attention}</span>
           )}
+          {summary.turn > 0 && (
+            <span data-project-turn={summary.turn} className="rounded-full bg-mg-wait/15 px-[6px] text-[10px] font-bold text-mg-wait">{summary.turn}</span>
+          )}
           {summary.working && <span data-project-working="true" aria-hidden="true" className="mg-pulse h-[9px] w-[9px] rounded-full border-[1.5px] border-mg-sec" />}
-          <span data-project-count={indicators.length}>{indicators.length}</span>
+          <span data-project-count={glyphs.length}>{glyphs.length}</span>
         </span>
         <ProjectActions group={group} onCreate={props.onCreate} onEdit={props.onEdit} onRemove={props.onRemove} />
       </div>

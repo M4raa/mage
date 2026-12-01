@@ -49,6 +49,7 @@ import { removeAlwaysAllow } from './permissionRules';
 import { createSettingsActions } from './settingsActions';
 import { createHistoryActions, withIdPresence } from './historyActions';
 import { EMPTY_SIDEBAR_FILTER, type AccountConversation, type SidebarFilter } from './sidebarModel';
+import { clearUnseenTurn, markTurnEnded, type UnseenTurns } from './unseenTurn';
 import { createAccountsActions } from './accountsActions';
 import { createPrActions, resetPrActionsState, type PrActions, type PrState } from './prActions';
 import { createPrPanelActions, resetPrPanelState, type PrPanelActions, type PrPanelStoreState } from './prPanelActions';
@@ -274,6 +275,8 @@ export interface WorkbenchState extends PrState, PrActions, PrPanelStoreState, P
   // El indicador de "pensando" muestra el tiempo transcurrido y detecta inactividad (posible cuelgue).
   readonly turnStartByChat: Readonly<Record<string, number>>;
   readonly lastActivityByChat: Readonly<Record<string, number>>;
+  // «Tu turno»: pestañas que acabaron un turno fuera de la vista y no se han mirado desde entonces. No se persiste.
+  readonly unseenTurnByChat: UnseenTurns;
   // Comandos "/" REALES que la sesion declaro en su arranque (D4), por pestana. Se rellena con los
   // nombres del `session_init` y se enriquece con las descripciones de la respuesta al `initialize`
   // (D2). Vacio hasta entonces; el autocompletado cae mientras a la lista curada.
@@ -1676,6 +1679,7 @@ export function createWorkbenchStore(mage: MageClient) {
     missingConversationByChat: {},
     turnStartByChat: {},
     lastActivityByChat: {},
+    unseenTurnByChat: {},
     slashCommandsByChat: {},
     modelCatalogByAccount: {},
     skillChangesByAccount: {},
@@ -1857,14 +1861,15 @@ export function createWorkbenchStore(mage: MageClient) {
       // posicion, asi que mover el arbol no hacia falta para nada.
       // Con grupos, "ya esta en el arbol" ya no basta: hay que ACTIVARLA dentro de su propia barra,
       // que es lo que hace que cada panel recuerde cual de sus pestañas enseña.
+      // Mirarla borra su «Tu turno» (las dos ramas).
       if (findLeafPath(splitLayout, tabId) !== null) {
-        set({ activeTabId: tabId, splitLayout: activateTab(splitLayout, tabId) });
+        set((s) => ({ activeTabId: tabId, splitLayout: activateTab(splitLayout, tabId), unseenTurnByChat: clearUnseenTurn(s.unseenTurnByChat, tabId) }));
         schedulePersist(mage, get);
         return;
       }
       // No estaba en ningun panel: entra en la barra del panel ENFOCADO (antes sustituia su contenido).
       const destino = findLeafPath(splitLayout, activeTabId) ?? firstLeafPath(splitLayout);
-      set({ activeTabId: tabId, splitLayout: addTabToLeaf(splitLayout, destino, tabId) });
+      set((s) => ({ activeTabId: tabId, splitLayout: addTabToLeaf(splitLayout, destino, tabId), unseenTurnByChat: clearUnseenTurn(s.unseenTurnByChat, tabId) }));
       schedulePersist(mage, get);
     },
 
@@ -1939,6 +1944,7 @@ export function createWorkbenchStore(mage: MageClient) {
           // pestaña — fuga pequeña, pero que crece con cada conversacion que se cierra.
           turnStartByChat: without(s.turnStartByChat, tabId),
           lastActivityByChat: without(s.lastActivityByChat, tabId),
+          unseenTurnByChat: clearUnseenTurn(s.unseenTurnByChat, tabId),
           prByTab: without(s.prByTab, tabId),
           ghRunsByTab: without(s.ghRunsByTab, tabId),
         };
@@ -3267,6 +3273,7 @@ export function createWorkbenchStore(mage: MageClient) {
         ...reduceEvent(s, tabId, event),
         lastActivityByChat: { ...s.lastActivityByChat, [tabId]: activeAt },
         ...(opensTurn ? { turnStartByChat: { ...s.turnStartByChat, [tabId]: activeAt } } : {}),
+        ...unseenTurnPatch(s, tabId, event.kind === 'result', opensTurn),
       }));
       // El registro de artifacts vive AQUI y no dentro de `reduceEvent` (3.8): el reducer esta
       // documentado y testeado como PURO, y llamar al IPC desde dentro lo hacia mentir — ademas de
@@ -3341,6 +3348,14 @@ export function createWorkbenchStore(mage: MageClient) {
   followFocusedTabAccount(store);
   notifyBypassActivations(store);
   return store;
+}
+
+// «Tu turno»: un `result` en una pestaña que no está en ningún panel visible la marca; empezar otro turno la
+// desmarca. Cualquier otro evento no toca el mapa (parche vacío).
+function unseenTurnPatch(s: WorkbenchState, tabId: string, turnEnded: boolean, turnStarted: boolean): Partial<WorkbenchState> {
+  if (turnEnded) return { unseenTurnByChat: markTurnEnded(s.unseenTurnByChat, tabId, [s.activeTabId, ...visibleTabIds(s.splitLayout)]) };
+  if (turnStarted) return { unseenTurnByChat: clearUnseenTurn(s.unseenTurnByChat, tabId) };
+  return {};
 }
 
 // #24: si el envío falla, lo enviado vuelve a la caja para reintentar sin reescribirlo. Solo si la caja
@@ -4119,6 +4134,8 @@ function startTurnClock(mage: MageClient, get: () => WorkbenchState, set: SetFn,
     rateLimitByChat: without(s.rateLimitByChat, tabId),
     turnStartByChat: { ...s.turnStartByChat, [tabId]: startedAt },
     lastActivityByChat: { ...s.lastActivityByChat, [tabId]: startedAt },
+    // Un turno nuevo (el mensaje que main saca de la cola también) deja de ser «Tu turno».
+    unseenTurnByChat: clearUnseenTurn(s.unseenTurnByChat, tabId),
     tabs: s.tabs.map((t) => (t.id === tabId ? { ...t, lastMessageAtMs: startedAt } : t)),
   }));
   schedulePersist(mage, get);

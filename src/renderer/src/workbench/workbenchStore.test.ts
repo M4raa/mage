@@ -3356,6 +3356,79 @@ describe('worktree de la pestaña (grupo D)', () => {
     expect(useNotificationStore.getState().toasts.filter((n) => n.source === 'conversation')).toHaveLength(0);
   });
 
+  describe('unseenTurnByChat', () => {
+    const RESULT = { kind: 'result', result: { isError: false, subtype: 'success', numTurns: 1 } } as const;
+
+    // `a` está a la vista (activa) y `b` en la barra de `a`, oculta: el caso de un turno que acaba fuera de la vista.
+    function withHiddenTab() {
+      const store = createWorkbenchStore(fakeMage({ notify: vi.fn().mockResolvedValue(undefined), getUsage: vi.fn().mockResolvedValue(null), saveWorkspace: vi.fn().mockResolvedValue(undefined), closeSession: vi.fn().mockResolvedValue({ background: false }), listConversations: vi.fn().mockResolvedValue([]) }));
+      store.setState({
+        tabs: [tab('a'), tab('b')],
+        activeTabId: 'a',
+        splitLayout: { kind: 'leaf', tabIds: ['a', 'b'], activeTabId: 'a' },
+        sessionIdByChat: { a: 's-a', b: 's-b' },
+      });
+      return store;
+    }
+
+    it('result_onHiddenTab_marksUnseenTurn', () => {
+      const store = withHiddenTab();
+
+      store.getState().handleEvent('s-b', RESULT);
+
+      expect(store.getState().unseenTurnByChat).toEqual({ b: true });
+    });
+
+    it('result_onVisibleTab_doesNotMark', () => {
+      const store = withHiddenTab();
+
+      store.getState().handleEvent('s-a', RESULT);
+
+      expect(store.getState().unseenTurnByChat).toEqual({});
+    });
+
+    it('setActiveTab_unseenTab_clearsMark', () => {
+      const store = withHiddenTab();
+      store.setState({ unseenTurnByChat: { b: true } });
+
+      store.getState().setActiveTab('b');
+
+      expect(store.getState().unseenTurnByChat).toEqual({});
+    });
+
+    it('setActiveTab_unseenTabAlreadyInAnotherPanel_clearsMark', () => {
+      const store = createWorkbenchStore(fakeMage({ saveWorkspace: vi.fn().mockResolvedValue(undefined) }));
+      store.setState({
+        tabs: [tab('a'), tab('b')],
+        activeTabId: 'a',
+        splitLayout: { kind: 'split', direction: 'row', ratio: 0.5, a: singleLeaf('a'), b: singleLeaf('b') },
+        unseenTurnByChat: { b: true },
+      });
+
+      store.getState().setActiveTab('b');
+
+      expect(store.getState().unseenTurnByChat).toEqual({});
+    });
+
+    it('turnStart_unseenTab_clearsMark', () => {
+      const store = withHiddenTab();
+      store.setState({ unseenTurnByChat: { b: true } });
+
+      store.getState().handleEvent('s-b', { kind: 'request_started' });
+
+      expect(store.getState().unseenTurnByChat).toEqual({});
+    });
+
+    it('closeTab_unseenTab_dropsMark', async () => {
+      const store = withHiddenTab();
+      store.setState({ unseenTurnByChat: { b: true } });
+
+      await store.getState().closeTab('b');
+
+      expect(store.getState().unseenTurnByChat).toEqual({});
+    });
+  });
+
   it('applyGhPrUpdate_prFusionadoConAutoArchivo_cierraLaPestañaParada', async () => {
     const store = createWorkbenchStore(fakeMage({ ghUnwatch: vi.fn().mockResolvedValue(undefined), saveWorkspace: vi.fn().mockResolvedValue(undefined), listConversations: vi.fn().mockResolvedValue([]) }));
     store.setState({ tabs: [tab('a', { prNumber: 7 })], activeTabId: 'a', splitLayout: singleLeaf('a'), settings: { ...store.getState().settings, autoArchiveOnPrClose: true } });

@@ -1,5 +1,5 @@
 // Modelo PURO del lateral de conversaciones de TODAS las cuentas (D6): fusión de los historiales,
-// agrupación (Fijadas → Sin proyecto → Proyectos), filtros e indicadores de fila. Sin store
+// agrupación (Fijadas → Sin proyecto → Proyectos), filtros y glifos de estado de fila. Sin store
 // ni IPC: el componente solo pinta lo que sale de aquí.
 import type { ConversationSummary } from '@shared/conversations';
 import type { ChatProject } from '@shared/settings';
@@ -363,27 +363,71 @@ export function applySidebarFilter(rows: readonly SidebarRow[], filter: SidebarF
   return { rows: kept, archived, hiddenCount: live.length - kept.length };
 }
 
-export type RowIndicator = 'attention' | 'error' | 'working' | 'readOnly';
+// Estado de una fila, de más a menos urgente: pide permiso, error, te toca (acabó sin que lo vieras), trabaja,
+// solo lectura, abierta en un panel visible, abierta en una pestaña oculta o cerrada.
+export type RowGlyph = 'attention' | 'error' | 'turn' | 'working' | 'readOnly' | 'visible' | 'open' | 'closed';
 
-export function rowIndicator(state: {
+export interface RowGlyphState {
   readonly status: ChatStatus | undefined;
   readonly background: BackgroundState | undefined;
   readonly readOnly: boolean;
-}): RowIndicator | null {
-  if (state.status === 'needs_permission' || state.background === 'needs_action') return 'attention';
-  if (state.status === 'error') return 'error';
-  if (state.status === 'streaming' || state.background === 'working') return 'working';
-  return state.readOnly ? 'readOnly' : null;
+  // La pestaña acabó un turno fuera de la vista y no se ha mirado desde entonces.
+  readonly unseenTurn: boolean;
+  // La pestaña está en un panel visible.
+  readonly visible: boolean;
+  readonly isTab: boolean;
 }
 
-export function projectSummary(indicators: readonly (RowIndicator | null)[]): { readonly attention: number; readonly working: boolean } {
-  return {
-    attention: indicators.filter((indicator) => indicator === 'attention').length,
-    working: indicators.includes('working'),
+export function rowGlyph(state: RowGlyphState): RowGlyph {
+  if (state.status === 'needs_permission' || state.background === 'needs_action') return 'attention';
+  if (state.status === 'error') return 'error';
+  if (state.unseenTurn || state.background === 'done') return 'turn';
+  if (state.status === 'streaming' || state.background === 'working') return 'working';
+  if (state.readOnly) return 'readOnly';
+  if (!state.isTab) return 'closed';
+  return state.visible ? 'visible' : 'open';
+}
+
+// Lo que hace falta para calcular el glifo de CUALQUIER fila: lo lee el lateral y lo leerá el salto a la
+// siguiente que te necesita, para que los dos coincidan.
+export interface GlyphContext {
+  readonly statuses: ReadonlyMap<string, ChatStatus>;
+  readonly readOnlyIds: ReadonlySet<string>;
+  readonly unseenIds: ReadonlySet<string>;
+  readonly visibleIds: ReadonlySet<string>;
+  readonly backgroundOf: (row: SidebarRow) => BackgroundSession | undefined;
+}
+
+export function makeGlyphOf(ctx: GlyphContext): (row: SidebarRow) => RowGlyph {
+  return (row) => {
+    const tabId = row.kind === 'tab' ? row.tab.id : undefined;
+    return rowGlyph({
+      status: tabId === undefined ? undefined : ctx.statuses.get(tabId),
+      background: ctx.backgroundOf(row)?.state,
+      readOnly: tabId !== undefined && ctx.readOnlyIds.has(tabId),
+      unseenTurn: tabId !== undefined && ctx.unseenIds.has(tabId),
+      visible: tabId !== undefined && ctx.visibleIds.has(tabId),
+      isTab: tabId !== undefined,
+    });
   };
 }
 
-const PROPAGATED_RANK: Readonly<Record<RowIndicator, number>> = { attention: 3, error: 2, working: 1, readOnly: 0 };
+// «Te necesita»: pide permiso o espera tu turno. Un error no entra: ya se ve en su glifo.
+export function needsYou(glyph: RowGlyph): boolean {
+  return glyph === 'attention' || glyph === 'turn';
+}
+
+// Resumen de un proyecto: cuántas piden permiso, cuántas esperan tu turno y si alguna trabaja.
+export function projectSummary(glyphs: readonly RowGlyph[]): { readonly attention: number; readonly turn: number; readonly working: boolean } {
+  return {
+    attention: glyphs.filter((glyph) => glyph === 'attention').length,
+    turn: glyphs.filter((glyph) => glyph === 'turn').length,
+    working: glyphs.includes('working'),
+  };
+}
+
+// Solo estos suben de una hija a su creadora plegada; el resto (solo lectura, visible, abierta, cerrada) no.
+const PROPAGATED_RANK: Readonly<Partial<Record<RowGlyph, number>>> = { attention: 4, error: 3, turn: 2, working: 1 };
 
 // Filas que cuelgan de `row` a cualquier profundidad (sin ella). Termina aunque hubiera un ciclo.
 export function descendantRows(
@@ -406,13 +450,13 @@ export function descendantRows(
   return found;
 }
 
-// Indicador de una creadora PLEGADA (D-7): el más fuerte entre el suyo y los de sus descendientes; el candado de
-// una hija no sube.
-export function foldedIndicator(own: RowIndicator | null, descendants: readonly (RowIndicator | null)[]): RowIndicator | null {
+// Glifo de una creadora PLEGADA: el más fuerte entre el suyo y los de sus descendientes (permiso > error >
+// tu turno > trabajando); el candado, «visible», «abierta» y «cerrada» de una hija no suben.
+export function foldedGlyph(own: RowGlyph, descendants: readonly RowGlyph[]): RowGlyph {
   let best = own;
-  for (const indicator of descendants) {
-    if (indicator === null || indicator === 'readOnly') continue;
-    if (best === null || PROPAGATED_RANK[indicator] > PROPAGATED_RANK[best]) best = indicator;
+  for (const glyph of descendants) {
+    const rank = PROPAGATED_RANK[glyph];
+    if (rank !== undefined && rank > (PROPAGATED_RANK[best] ?? 0)) best = glyph;
   }
   return best;
 }

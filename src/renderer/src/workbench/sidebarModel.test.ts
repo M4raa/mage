@@ -7,7 +7,10 @@ import type { Tab } from './types';
 import {
   accountToOpenWith,
   descendantRows,
-  foldedIndicator,
+  foldedGlyph,
+  makeGlyphOf,
+  needsYou,
+  rowGlyph,
   withPendingDelegates,
   applySidebarFilter,
   buildSidebarRows,
@@ -24,7 +27,6 @@ import {
   type ProjectGroup,
   projectSummary,
   providerMonogram,
-  rowIndicator,
   type AccountConversation,
   type FilterContext,
   type GroupContext,
@@ -496,26 +498,86 @@ describe('applySidebarFilter', () => {
   });
 });
 
-describe('rowIndicator y projectSummary', () => {
-  it('rowIndicator_permissionBeatsError', () => {
-    expect(rowIndicator({ status: 'needs_permission', background: undefined, readOnly: false })).toBe('attention');
-    expect(rowIndicator({ status: 'error', background: 'needs_action', readOnly: false })).toBe('attention');
-    expect(rowIndicator({ status: 'error', background: 'working', readOnly: true })).toBe('error');
+describe('rowGlyph y projectSummary', () => {
+  // Una pestaña abierta, quieta, oculta y sin nada pendiente; cada caso cambia solo lo que prueba.
+  const baseGlyph: Parameters<typeof rowGlyph>[0] = {
+    status: 'idle',
+    background: undefined,
+    readOnly: false,
+    unseenTurn: false,
+    visible: false,
+    isTab: true,
+  };
+
+  it('rowGlyph_permissionAndUnseen_attentionWins', () => {
+    expect(rowGlyph({ ...baseGlyph, status: 'needs_permission', unseenTurn: true })).toBe('attention');
+    expect(rowGlyph({ ...baseGlyph, isTab: false, background: 'needs_action' })).toBe('attention');
   });
 
-  it('rowIndicator_backgroundWorking_isWorking', () => {
-    expect(rowIndicator({ status: 'idle', background: 'working', readOnly: true })).toBe('working');
-    expect(rowIndicator({ status: 'streaming', background: undefined, readOnly: false })).toBe('working');
+  it('rowGlyph_errorBeatsTurn', () => {
+    expect(rowGlyph({ ...baseGlyph, status: 'error', unseenTurn: true })).toBe('error');
   });
 
-  it('rowIndicator_idle_null', () => {
-    expect(rowIndicator({ status: undefined, background: 'done', readOnly: false })).toBeNull();
-    expect(rowIndicator({ status: 'idle', background: undefined, readOnly: true })).toBe('readOnly');
+  it('rowGlyph_backgroundDone_isTurn', () => {
+    expect(rowGlyph({ ...baseGlyph, isTab: false, background: 'done' })).toBe('turn');
   });
 
-  it('projectSummary_countsAttentionAndWorking', () => {
-    expect(projectSummary(['attention', null, 'attention', 'working'])).toEqual({ attention: 2, working: true });
-    expect(projectSummary([])).toEqual({ attention: 0, working: false });
+  it('rowGlyph_unseenOverWorking_isTurn', () => {
+    expect(rowGlyph({ ...baseGlyph, status: 'streaming', unseenTurn: true })).toBe('turn');
+    expect(rowGlyph({ ...baseGlyph, status: 'streaming' })).toBe('working');
+    expect(rowGlyph({ ...baseGlyph, isTab: false, background: 'working' })).toBe('working');
+  });
+
+  it('rowGlyph_readOnlyVisibleTab_isReadOnly', () => {
+    expect(rowGlyph({ ...baseGlyph, readOnly: true, visible: true })).toBe('readOnly');
+  });
+
+  it('rowGlyph_visibleIdleTab_isVisible', () => {
+    expect(rowGlyph({ ...baseGlyph, visible: true })).toBe('visible');
+  });
+
+  it('rowGlyph_hiddenIdleTab_isOpen', () => {
+    expect(rowGlyph(baseGlyph)).toBe('open');
+  });
+
+  it('rowGlyph_idleHistory_isClosed', () => {
+    expect(rowGlyph({ ...baseGlyph, isTab: false, status: undefined })).toBe('closed');
+  });
+
+  it('projectSummary_mixed_countsAttentionTurnAndWorking', () => {
+    expect(projectSummary(['attention', 'closed', 'attention', 'working', 'turn'])).toEqual({ attention: 2, turn: 1, working: true });
+    expect(projectSummary([])).toEqual({ attention: 0, turn: 0, working: false });
+  });
+
+  it('needsYou_attentionAndTurnOnly', () => {
+    expect(needsYou('attention')).toBe(true);
+    expect(needsYou('turn')).toBe(true);
+    expect(needsYou('error')).toBe(false);
+    expect(needsYou('working')).toBe(false);
+  });
+});
+
+describe('makeGlyphOf', () => {
+  const emptyCtx = { statuses: new Map(), readOnlyIds: new Set<string>(), unseenIds: new Set<string>(), visibleIds: new Set<string>(), backgroundOf: () => undefined };
+
+  it('makeGlyphOf_tabRow_readsEveryContextSet', () => {
+    // Arrange
+    const row: SidebarRow = { kind: 'tab', tab: tab({ id: 'b' }), accountId: 'acc-a' };
+    const glyphOf = (ctx: Partial<typeof emptyCtx>) => makeGlyphOf({ ...emptyCtx, ...ctx })(row);
+
+    // Act + Assert
+    expect(glyphOf({})).toBe('open');
+    expect(glyphOf({ visibleIds: new Set(['b']) })).toBe('visible');
+    expect(glyphOf({ unseenIds: new Set(['b']) })).toBe('turn');
+    expect(glyphOf({ readOnlyIds: new Set(['b']) })).toBe('readOnly');
+    expect(glyphOf({ statuses: new Map([['b', 'needs_permission' as const]]) })).toBe('attention');
+  });
+
+  it('makeGlyphOf_historyRowInBackground_usesItsState', () => {
+    const glyphOf = makeGlyphOf({ ...emptyCtx, backgroundOf: () => ({ state: 'done' }) as BackgroundSession });
+
+    expect(glyphOf(historyRow())).toBe('turn');
+    expect(makeGlyphOf(emptyCtx)(historyRow())).toBe('closed');
   });
 });
 
@@ -627,20 +689,26 @@ describe('descendantRows', () => {
   });
 });
 
-describe('foldedIndicator', () => {
-  it('foldedIndicator_hijaPidePermiso_atencion', () => {
-    expect(foldedIndicator(null, [null, 'attention'])).toBe('attention');
+describe('foldedGlyph', () => {
+  it('foldedGlyph_childAttention_propagates', () => {
+    expect(foldedGlyph('open', ['closed', 'attention'])).toBe('attention');
   });
 
-  it('foldedIndicator_propiaTrabajandoHijaConError_error', () => {
-    expect(foldedIndicator('working', ['error'])).toBe('error');
+  it('foldedGlyph_ownWorkingChildError_error', () => {
+    expect(foldedGlyph('working', ['error'])).toBe('error');
   });
 
-  it('foldedIndicator_hijaSoloLectura_noSube', () => {
-    expect(foldedIndicator(null, ['readOnly'])).toBeNull();
+  it('foldedGlyph_childTurn_propagates', () => {
+    expect(foldedGlyph('visible', ['turn'])).toBe('turn');
+    expect(foldedGlyph('working', ['turn'])).toBe('turn');
+    expect(foldedGlyph('turn', ['working'])).toBe('turn');
   });
 
-  it('foldedIndicator_sinNada_null', () => {
-    expect(foldedIndicator(null, [])).toBeNull();
+  it('foldedGlyph_childReadOnly_doesNotPropagate', () => {
+    expect(foldedGlyph('open', ['readOnly', 'visible'])).toBe('open');
+  });
+
+  it('foldedGlyph_noDescendants_keepsOwn', () => {
+    expect(foldedGlyph('closed', [])).toBe('closed');
   });
 });

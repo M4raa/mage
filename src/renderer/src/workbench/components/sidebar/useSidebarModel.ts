@@ -2,16 +2,18 @@ import { useMemo } from 'react';
 import { useWorkbenchStore, type WorkbenchState } from '../../workbenchStore';
 import type { ChatStatus } from '../../types';
 import { backgroundOfConversation, type BackgroundSession } from '../../backgroundWork';
+import { visibleTabIds } from '../../splitLayout';
 import {
   applySidebarFilter,
   buildSidebarRows,
   groupSidebarRows,
-  rowIndicator,
+  makeGlyphOf,
+  needsYou,
   sidebarRowId,
   descendantRows,
   withPendingDelegates,
   EMPTY_SIDEBAR_FILTER,
-  type RowIndicator,
+  type RowGlyph,
   type SidebarFilter,
   type SidebarGroups,
   type SidebarRow,
@@ -33,6 +35,18 @@ function readOnlyKey(s: WorkbenchState): string {
   return s.tabs.filter((tab) => s.lockByChat[tab.id]?.owner === false).map((tab) => tab.id).join(KEY_SEPARATOR);
 }
 
+// Pestañas con «Tu turno» pendiente y pestañas a la vista, también como cadenas: no se repinta el lateral por un
+// cambio del árbol que no mueve cuál se ve ni por un `result` en una pestaña que ya estaba marcada.
+function unseenKey(s: WorkbenchState): string {
+  return Object.keys(s.unseenTurnByChat).join(KEY_SEPARATOR);
+}
+
+function visibleKey(s: WorkbenchState): string {
+  return [s.activeTabId, ...visibleTabIds(s.splitLayout)].join(KEY_SEPARATOR);
+}
+
+const splitKey = (key: string): ReadonlySet<string> => new Set(key.length === 0 ? [] : key.split(KEY_SEPARATOR));
+
 function parseStatuses(key: string): ReadonlyMap<string, ChatStatus> {
   const pairs = key.length === 0 ? [] : key.split(KEY_SEPARATOR);
   return new Map(pairs.map((pair) => {
@@ -51,8 +65,8 @@ export interface SidebarView {
   readonly needCount: number;
   readonly filterActive: boolean;
   readonly statusOf: (row: SidebarRow) => ChatStatus | undefined;
-  readonly indicatorOf: (row: SidebarRow) => RowIndicator | null;
-  readonly descendantIndicatorsOf: (row: SidebarRow) => readonly (RowIndicator | null)[];
+  readonly glyphOf: (row: SidebarRow) => RowGlyph;
+  readonly descendantGlyphsOf: (row: SidebarRow) => readonly RowGlyph[];
   readonly backgroundOf: (row: SidebarRow) => BackgroundSession | undefined;
 }
 
@@ -67,8 +81,12 @@ export function useSidebarModel(filter: SidebarFilter): SidebarView {
   const backgroundSessions = useWorkbenchStore((s) => s.backgroundSessions);
   const statusKey = useWorkbenchStore(liveStatusKey);
   const lockKey = useWorkbenchStore(readOnlyKey);
+  const unseenIdsKey = useWorkbenchStore(unseenKey);
+  const visibleIdsKey = useWorkbenchStore(visibleKey);
   const statuses = useMemo(() => parseStatuses(statusKey), [statusKey]);
-  const readOnlyIds = useMemo(() => new Set(lockKey.length === 0 ? [] : lockKey.split(KEY_SEPARATOR)), [lockKey]);
+  const readOnlyIds = useMemo(() => splitKey(lockKey), [lockKey]);
+  const unseenIds = useMemo(() => splitKey(unseenIdsKey), [unseenIdsKey]);
+  const visibleIds = useMemo(() => splitKey(visibleIdsKey), [visibleIdsKey]);
   const rows = useMemo(() => buildSidebarRows(tabs, withPendingDelegates(history, backgroundSessions), sessionIdByChat), [tabs, history, sessionIdByChat, backgroundSessions]);
 
   return useMemo(() => {
@@ -77,28 +95,27 @@ export function useSidebarModel(filter: SidebarFilter): SidebarView {
       return row.kind === 'history' && id !== undefined ? backgroundOfConversation(backgroundSessions, id) : undefined;
     };
     const statusOf = (row: SidebarRow): ChatStatus | undefined => (row.kind === 'tab' ? statuses.get(row.tab.id) : undefined);
-    const indicatorOf = (row: SidebarRow): RowIndicator | null =>
-      rowIndicator({ status: statusOf(row), background: backgroundOf(row)?.state, readOnly: row.kind === 'tab' && readOnlyIds.has(row.tab.id) });
+    const glyphOf = makeGlyphOf({ statuses, readOnlyIds, unseenIds, visibleIds, backgroundOf });
     // «Abierta»: tiene pestaña o su CLI sigue vivo en segundo plano.
     const isOpen = (row: SidebarRow): boolean => row.kind === 'tab' || backgroundOf(row) !== undefined;
-    // «Te necesita»: pide permiso o acabó en segundo plano y espera tu revisión.
-    const needsYou = (row: SidebarRow): boolean => indicatorOf(row) === 'attention' || backgroundOf(row)?.state === 'done';
-    const filterCtx = { isOpen, needsYou, archivedIds: new Set(settings.archivedConversations), sessionIdByChat };
+    // «Te necesita»: pide permiso o espera tu turno (una pestaña que acabó sin que la vieras, o una en segundo plano).
+    const rowNeedsYou = (row: SidebarRow): boolean => needsYou(glyphOf(row));
+    const filterCtx = { isOpen, needsYou: rowNeedsYou, archivedIds: new Set(settings.archivedConversations), sessionIdByChat };
     const filtered = applySidebarFilter(rows, filter, filterCtx);
     const groups = groupSidebarRows(filtered.rows, { projects: settings.chatProjects, pinnedIds: new Set(settings.pinnedConversations), scratchRoots, sessionIdByChat, projectOrder: settings.projectOrder });
-    const descendantIndicatorsOf = (row: SidebarRow): readonly (RowIndicator | null)[] => descendantRows(row, groups.childrenOf, sessionIdByChat).map(indicatorOf);
+    const descendantGlyphsOf = (row: SidebarRow): readonly RowGlyph[] => descendantRows(row, groups.childrenOf, sessionIdByChat).map(glyphOf);
     const unfiltered = applySidebarFilter(rows, EMPTY_SIDEBAR_FILTER, filterCtx).rows;
     return {
       groups,
       archived: filtered.archived,
       hiddenCount: filtered.hiddenCount,
       openCount: unfiltered.filter(isOpen).length,
-      needCount: unfiltered.filter(needsYou).length,
+      needCount: unfiltered.filter(rowNeedsYou).length,
       filterActive: filter.scope !== 'all' || filter.query.trim().length > 0,
       statusOf,
-      indicatorOf,
-      descendantIndicatorsOf,
+      glyphOf,
+      descendantGlyphsOf,
       backgroundOf,
     };
-  }, [rows, filter, statuses, readOnlyIds, settings, scratchRoots, sessionIdByChat, backgroundSessions]);
+  }, [rows, filter, statuses, readOnlyIds, unseenIds, visibleIds, settings, scratchRoots, sessionIdByChat, backgroundSessions]);
 }
