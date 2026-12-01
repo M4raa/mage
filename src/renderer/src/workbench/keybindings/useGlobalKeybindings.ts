@@ -3,8 +3,11 @@
 // abierto. Los atajos de scope 'prompt' NO viven aqui: se resuelven donde ya esta el `onKeyDown` del
 // textarea (PromptBar.tsx), que es quien tiene el estado local (texto, seleccion) que necesitan.
 import { useEffect } from 'react';
-import { headPermission, useWorkbenchStore } from '../workbenchStore';
+import { headPermission, selectAccount, useWorkbenchStore } from '../workbenchStore';
 import type { WorkbenchState } from '../workbenchStore';
+import { makeGlyphOf, needsTray, nextNeeding } from '../sidebarModel';
+import { glyphContextOfState, sidebarRowsOfState } from '../sidebarSnapshot';
+import { openSidebarRow } from '../sidebarOpen';
 import { usePanelLayoutStore } from '../panelLayoutStore';
 import type { PanelId } from '@shared/panelLayout';
 import { resolveKeyEvent } from './resolver';
@@ -13,7 +16,7 @@ import { isMacPlatform } from './platform';
 import { focusSidebarSearch, revealSidebarPanel } from '../sidebarFocus';
 import { hasPendingQuestion } from '../engineBlocks';
 import { hasOpenLocalPopover } from '../localPopovers';
-import { reportActionError } from '../notificationStore';
+import { notify, reportActionError } from '../notificationStore';
 import { t } from '../../i18n/uiLanguage';
 
 const PANEL_TOGGLE_PREFIX = 'panel.toggle.';
@@ -32,6 +35,27 @@ function toKeyEventLike(e: KeyboardEvent): KeyEventLike {
 // (el modal se queda con el teclado; su propio Escape/Tab los gestiona useDialogA11y, ajeno al catalogo).
 function isAnyDialogOpen(state: WorkbenchState): boolean {
   return state.newTabOpen || state.settingsOpen || state.accountSwitchPrompt !== null;
+}
+
+// Cuánto dura el aviso de que ninguna conversación te necesita.
+const NEXT_NEEDING_NOTICE_MS = 2500;
+
+// Salta a la siguiente conversación que te necesita (la misma bandeja que enseña el lateral, con sus mismas reglas):
+// pestaña → se activa; historial en «tu turno» → se reabre. Sin ninguna, un aviso informativo.
+function jumpToNextNeeding(): void {
+  const state = useWorkbenchStore.getState();
+  const tray = needsTray(sidebarRowsOfState(state), makeGlyphOf(glyphContextOfState(state)));
+  const next = nextNeeding(tray, state.activeTabId, (row) => (row.kind === 'tab' ? row.tab.id : undefined));
+  if (next === undefined) {
+    notify({ level: 'info', title: t('sidebar.tray.none'), timeoutMs: NEXT_NEEDING_NOTICE_MS, dedupeKey: 'next-needing-none', source: 'next-needing' });
+    return;
+  }
+  const account = selectAccount(state, state.activeAccountId);
+  openSidebarRow(next, {
+    setActiveTab: state.setActiveTab,
+    openConversation: state.openConversation,
+    active: account === undefined ? undefined : { id: account.id, providerId: account.providerId },
+  });
 }
 
 function runGlobalAction(actionId: string): void {
@@ -78,6 +102,9 @@ function runGlobalAction(actionId: string): void {
       return;
     case 'app.toggleInspector':
       store.toggleInspector();
+      return;
+    case 'conversation.nextNeeding':
+      jumpToNextNeeding();
       return;
     case 'sidebar.focusSearch': {
       revealSidebarPanel();

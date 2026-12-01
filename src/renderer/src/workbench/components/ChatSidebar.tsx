@@ -12,11 +12,14 @@ import { accountRecovery } from '../accountRecovery';
 import { CliLoginPanel, useCliLogin } from './CliLoginPanel';
 import { t as translate, useT } from '../../i18n/uiLanguage';
 import { displayTitle } from '../conversationTitle';
-import { accountToOpenWith, foldedGlyph, sidebarRowId, type SidebarRow } from '../sidebarModel';
+import { foldedGlyph, sidebarRowId, type SidebarRow } from '../sidebarModel';
+import { openSidebarRow } from '../sidebarOpen';
+import { nextNeedingShortcut } from '../keybindings/nextNeedingShortcut';
+import { isMacPlatform } from '../keybindings/platform';
 import { SidebarHeader } from './sidebar/SidebarHeader';
 import { RowBranch } from './sidebar/RowBranch';
 import { SidebarRowItem, type RowFold } from './sidebar/SidebarRowItem';
-import { ArchivedSection, FlatGroup, PROJECTS_COLLAPSED_LIMIT, ProjectEndDropZone, ProjectGroupView, RowList, SectionLabel } from './sidebar/SidebarGroups';
+import { ArchivedSection, FlatGroup, NeedsTray, PROJECTS_COLLAPSED_LIMIT, ProjectEndDropZone, ProjectGroupView, RowList, SectionLabel } from './sidebar/SidebarGroups';
 import { useSidebarModel } from './sidebar/useSidebarModel';
 
 // Estado del menu contextual abierto (posicion + conversacion objetivo).
@@ -52,6 +55,7 @@ export function ChatSidebar(): React.JSX.Element {
   const projects = useWorkbenchStore((s) => s.settings.chatProjects);
   const pinnedIds = useWorkbenchStore((s) => s.settings.pinnedConversations);
   const archivedIds = useWorkbenchStore((s) => s.settings.archivedConversations);
+  const keybindingOverrides = useWorkbenchStore((s) => s.settings.keybindingOverrides);
   const backgroundSessions = useWorkbenchStore((s) => s.backgroundSessions);
   const sessionIdByChat = useWorkbenchStore((s) => s.sessionIdByChat);
   const actions = useSidebarActions();
@@ -95,18 +99,23 @@ export function ChatSidebar(): React.JSX.Element {
     if (kids === undefined) return renderRowItem(row);
     return <RowBranch key={rowKey(row)} head={(fold) => renderRowItem(row, fold)} kids={kids.map(renderRow)} />;
   };
-  const renderRowItem = (row: SidebarRow, fold?: RowFold): React.ReactNode => (
+  const openRow = (row: SidebarRow): void => openSidebarRow(row, {
+    setActiveTab: actions.setActiveTab,
+    openConversation: actions.openConversation,
+    active: { id: account.id, providerId: account.providerId },
+  });
+  // Una fila de la bandeja: sin plegado y con el nombre de su proyecto en vez de la pastilla.
+  const renderTrayRow = (row: SidebarRow): React.ReactNode => renderRowItem(row, undefined, view.projectNameOf(row) ?? t('sidebar.tray.noProject'));
+  const renderRowItem = (row: SidebarRow, fold?: RowFold, trayProject?: string): React.ReactNode => (
     <SidebarRowItem
       key={rowKey(row)}
       row={row}
       {...(fold === undefined ? {} : { fold })}
+      {...(trayProject === undefined ? {} : { trayProject })}
       status={view.statusOf(row)}
       glyph={fold?.open === false ? foldedGlyph(view.glyphOf(row), view.descendantGlyphsOf(row)) : view.glyphOf(row)}
       background={view.backgroundOf(row)}
-      onSelectTab={actions.setActiveTab}
-      onOpenHistory={(historyRow) => {
-        if (historyRow.kind === 'history') void actions.openConversation(historyRow.item, accountToOpenWith(historyRow, { id: account.id, providerId: account.providerId }));
-      }}
+      onOpen={openRow}
       onRename={actions.renameConversation}
       onDragOutside={(historyRow) => {
         if (historyRow.kind === 'history') void actions.dropConversationOutside(historyRow.item).catch(reportNewWindowError);
@@ -118,6 +127,7 @@ export function ChatSidebar(): React.JSX.Element {
   const shownProjects = groups.projects;
   const isEmpty = groups.pinned.length + groups.unassigned.length === 0 && groups.projects.every((group) => group.rows.length === 0);
   const menuSessionId = menu?.target.sessionId ?? '';
+  const trayShortcut = nextNeedingShortcut(keybindingOverrides, isMacPlatform());
 
   return (
     // Sin ancho ni borde propios (F6: el ancho lo fija la zona del dock via CSS var y el borde ya lo
@@ -139,6 +149,7 @@ export function ChatSidebar(): React.JSX.Element {
       <OrphanBanner key={account.id} account={account} onDelete={actions.deleteAccount} />
 
       <div data-sidebar-list="true" className="flex flex-1 flex-col gap-[6px] overflow-y-auto p-[2px_6px_8px] text-[12px]">
+        {!view.filterActive && view.tray.length > 0 && <NeedsTray rows={view.tray} renderRow={renderTrayRow} shortcut={trayShortcut} />}
         {isEmpty && projects.length === 0 && (
           <div data-volatile-text="true" className="p-[8px_9px] text-[11px] text-mg-muted">{view.filterActive ? t('sidebar.search.noMatches') : t('sidebar.shared.empty')}</div>
         )}

@@ -9,8 +9,12 @@ import {
   descendantRows,
   foldedGlyph,
   makeGlyphOf,
+  needsTray,
   needsYou,
+  nextNeeding,
+  projectNameOfRow,
   rowGlyph,
+  type RowGlyph,
   withPendingDelegates,
   applySidebarFilter,
   buildSidebarRows,
@@ -710,5 +714,87 @@ describe('foldedGlyph', () => {
 
   it('foldedGlyph_noDescendants_keepsOwn', () => {
     expect(foldedGlyph('closed', [])).toBe('closed');
+  });
+});
+
+describe('needsTray y nextNeeding', () => {
+  const rowOf = (sessionId: string, updatedAtMs: number, over: Partial<ConversationSummary> = {}): SidebarRow => historyRow({ sessionId, updatedAtMs, ...over });
+  const glyphsBy = (glyphs: Readonly<Record<string, RowGlyph>>) => (row: SidebarRow): RowGlyph => glyphs[sidebarRowId(row, {}) ?? ''] ?? 'closed';
+  const idsOf = (rows: readonly SidebarRow[]): (string | undefined)[] => rows.map((row) => sidebarRowId(row, {}));
+
+  it('needsTray_attentionBeforeTurn_thenRecency', () => {
+    // Arrange
+    const rows = [rowOf('turn-viejo', 10), rowOf('turn-nuevo', 50), rowOf('permiso-viejo', 5), rowOf('permiso-nuevo', 20)];
+    const glyphOf = glyphsBy({ 'turn-viejo': 'turn', 'turn-nuevo': 'turn', 'permiso-viejo': 'attention', 'permiso-nuevo': 'attention' });
+
+    // Act
+    const tray = needsTray(rows, glyphOf);
+
+    // Assert
+    expect(idsOf(tray)).toEqual(['permiso-nuevo', 'permiso-viejo', 'turn-nuevo', 'turn-viejo']);
+  });
+
+  it('needsTray_noneNeedsYou_returnsEmpty', () => {
+    const rows = [rowOf('a', 1), rowOf('b', 2), rowOf('c', 3)];
+
+    expect(needsTray(rows, glyphsBy({ a: 'working', b: 'error', c: 'visible' }))).toEqual([]);
+    expect(needsTray([], glyphsBy({}))).toEqual([]);
+  });
+
+  it('needsTray_includesSubsessionsAndPinned', () => {
+    // Arrange: una hija de otra fila y una fijada, las dos esperando.
+    const rows = [rowOf('madre', 1), rowOf('hija', 2, { createdByConversationId: 'madre' }), rowOf('fijada', 3)];
+    const glyphOf = glyphsBy({ hija: 'turn', fijada: 'attention' });
+
+    // Act: la bandeja recibe las filas planas, sin agrupar ni anidar.
+    const tray = needsTray(rows, glyphOf);
+
+    // Assert
+    expect(idsOf(tray)).toEqual(['fijada', 'hija']);
+  });
+
+  it('needsTray_equalRecency_keepsInputOrder', () => {
+    const rows = [rowOf('a', 7), rowOf('b', 7), rowOf('c', 7)];
+
+    expect(idsOf(needsTray(rows, glyphsBy({ a: 'turn', b: 'turn', c: 'turn' })))).toEqual(['a', 'b', 'c']);
+  });
+
+  const idOf = (id: string): string => id;
+
+  it('nextNeeding_noCurrent_returnsFirst', () => {
+    expect(nextNeeding(['a', 'b', 'c'], undefined, idOf)).toBe('a');
+    expect(nextNeeding(['a', 'b', 'c'], 'fuera', idOf)).toBe('a');
+  });
+
+  it('nextNeeding_currentInMiddle_returnsNext', () => {
+    expect(nextNeeding(['a', 'b', 'c'], 'a', idOf)).toBe('b');
+  });
+
+  it('nextNeeding_currentLast_wrapsToFirst', () => {
+    expect(nextNeeding(['a', 'b', 'c'], 'c', idOf)).toBe('a');
+  });
+
+  it('nextNeeding_empty_returnsUndefined', () => {
+    expect(nextNeeding([], 'a', idOf)).toBeUndefined();
+    expect(nextNeeding([], undefined, idOf)).toBeUndefined();
+  });
+});
+
+describe('projectNameOfRow', () => {
+  it('projectNameOfRow_scratchRow_returnsNull', () => {
+    const ctx = groupCtx({ scratchRoots: ['C:\\tmp\\mage'] });
+
+    expect(projectNameOfRow(historyRow({ cwd: 'C:\\tmp\\mage\\abc' }), ctx)).toBeNull();
+    expect(projectNameOfRow(historyRow({ cwd: '' }), ctx)).toBeNull();
+  });
+
+  it('projectNameOfRow_userProject_returnsItsName', () => {
+    const ctx = groupCtx({ projects: [project({ id: 'p1', name: 'Mi proyecto', sessionIds: ['s1'] })] });
+
+    expect(projectNameOfRow(historyRow({ sessionId: 's1' }), ctx)).toBe('Mi proyecto');
+  });
+
+  it('projectNameOfRow_folderRow_returnsFolderName', () => {
+    expect(projectNameOfRow(historyRow({ cwd: 'C:\\vg\\proyecto-a' }), groupCtx())).toBe('proyecto-a');
   });
 });

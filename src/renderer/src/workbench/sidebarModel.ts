@@ -254,6 +254,11 @@ function projectGroupFor(row: SidebarRow, ctx: GroupContext): Omit<ProjectGroup,
   return { key: `d:${normalizeFolderKey(cwd)}`, name: folderProjectName(cwd), cwd, projectId: null };
 }
 
+// Nombre del proyecto al que iría una fila (el del usuario o el de su carpeta), o null si va a «Sin proyecto».
+export function projectNameOfRow(row: SidebarRow, ctx: GroupContext): string | null {
+  return projectGroupFor(row, ctx)?.name ?? null;
+}
+
 function groupRecency(group: ProjectGroup): number {
   return Math.max(0, ...group.rows.map(rowRecency));
 }
@@ -415,6 +420,25 @@ export function makeGlyphOf(ctx: GlyphContext): (row: SidebarRow) => RowGlyph {
 // «Te necesita»: pide permiso o espera tu turno. Un error no entra: ya se ve en su glifo.
 export function needsYou(glyph: RowGlyph): boolean {
   return glyph === 'attention' || glyph === 'turn';
+}
+
+// Bandeja «Te necesitan»: las filas que esperan algo tuyo, las que piden permiso antes que las de «tu turno» y,
+// dentro de cada grupo, la más reciente primero. Recibe las filas PLANAS (subsesiones y fijadas incluidas) y sin
+// archivadas; el orden de entrada decide los empates (el sort es estable).
+export function needsTray(rows: readonly SidebarRow[], glyphOf: (row: SidebarRow) => RowGlyph): SidebarRow[] {
+  const ranked = rows.map((row) => ({ row, glyph: glyphOf(row) })).filter((entry) => needsYou(entry.glyph));
+  const urgency = (glyph: RowGlyph): number => (glyph === 'attention' ? 0 : 1);
+  return ranked
+    .sort((a, b) => urgency(a.glyph) - urgency(b.glyph) || rowRecency(b.row) - rowRecency(a.row))
+    .map((entry) => entry.row);
+}
+
+// Siguiente de la bandeja tras la que está activa, en bucle; la primera si la activa no está en ella y `undefined`
+// si no hay ninguna.
+export function nextNeeding<T>(tray: readonly T[], currentId: string | undefined, idOf: (item: T) => string | undefined): T | undefined {
+  if (tray.length === 0) return undefined;
+  const at = currentId === undefined ? -1 : tray.findIndex((item) => idOf(item) === currentId);
+  return tray[(at + 1) % tray.length];
 }
 
 // Resumen de un proyecto: cuántas piden permiso, cuántas esperan tu turno y si alguna trabaja.

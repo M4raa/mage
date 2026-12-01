@@ -68,8 +68,11 @@ export interface SidebarRowItemProps {
   readonly glyph: RowGlyph;
   // Presente = la conversación se cerró con trabajo en vuelo y su CLI sigue vivo (solo filas de historial).
   readonly background: BackgroundSession | undefined;
-  readonly onSelectTab: (tabId: string) => void;
-  readonly onOpenHistory: (row: SidebarRow) => void;
+  // Presente = fila de la bandeja «Te necesitan»: el glifo ya dice por qué está ahí, así que en vez de la pastilla
+  // va el nombre de su proyecto (null = «Sin proyecto»).
+  readonly trayProject?: string;
+  // Un clic en la fila: activa su pestaña o reabre la conversación del historial.
+  readonly onOpen: (row: SidebarRow) => void;
   readonly onRename: (tabId: string, title: string) => void;
   readonly onDragOutside: (row: SidebarRow) => void;
   readonly onMenu: (row: SidebarRow, x: number, y: number) => void;
@@ -86,7 +89,7 @@ export const SidebarRowItem = memo(function SidebarRowItem(props: SidebarRowItem
 const ROW_CLASS = 'group relative flex items-center rounded-[6px] transition-colors duration-90 ease-out';
 
 function TabRow(props: SidebarRowItemProps & { readonly row: Extract<SidebarRow, { kind: 'tab' }> }): React.JSX.Element {
-  const { row, status, glyph, fold, onSelectTab, onRename, onMenu } = props;
+  const { row, status, glyph, fold, onOpen, onRename, onMenu } = props;
   const t = useT();
   const { tab } = row;
   const selected = useConversation(tab.id, selectIsActiveTab);
@@ -118,7 +121,7 @@ function TabRow(props: SidebarRowItemProps & { readonly row: Extract<SidebarRow,
     <div data-sidebar-row="true" className={`${ROW_CLASS} ${selected ? 'bg-mg-sel text-mg-sel-ink before:pointer-events-none before:absolute before:inset-y-0 before:left-0 before:w-[2px] before:bg-mg-sel-mark' : 'hover:bg-mg-hover'}`}>
       {fold !== undefined && <FoldToggle fold={fold} />}
       <button
-        onClick={() => onSelectTab(tab.id)}
+        onClick={() => onOpen(row)}
         onDoubleClick={() => setEditing(true)}
         onContextMenu={(e) => {
           e.preventDefault();
@@ -132,13 +135,13 @@ function TabRow(props: SidebarRowItemProps & { readonly row: Extract<SidebarRow,
         <RowGlyphView glyph={glyph} />
         <span className={`block truncate ${selected ? 'font-semibold text-mg-sel-ink' : 'text-mg-body2'}`}>{title}</span>
       </button>
-      <RowTail row={row} glyph={glyph} background={undefined} onMenu={onMenu} />
+      <RowTail row={row} glyph={glyph} background={undefined} trayProject={props.trayProject} onMenu={onMenu} />
     </div>
   );
 }
 
 function HistoryRow(props: SidebarRowItemProps & { readonly row: Extract<SidebarRow, { kind: 'history' }> }): React.JSX.Element {
-  const { row, glyph, background, fold, onOpenHistory, onDragOutside, onMenu } = props;
+  const { row, glyph, background, fold, onOpen, onDragOutside, onMenu } = props;
   const t = useT();
   const { item } = row;
   const highlighted = useHighlight(item.sessionId);
@@ -150,7 +153,7 @@ function HistoryRow(props: SidebarRowItemProps & { readonly row: Extract<Sidebar
       {fold !== undefined && <FoldToggle fold={fold} />}
       <button
         ref={highlighted.ref}
-        onClick={() => onOpenHistory(row)}
+        onClick={() => onOpen(row)}
         onContextMenu={(e) => {
           e.preventDefault();
           onMenu(row, e.clientX, e.clientY);
@@ -181,21 +184,24 @@ function HistoryRow(props: SidebarRowItemProps & { readonly row: Extract<Sidebar
           )}
         </span>
       </button>
-      <RowTail row={row} glyph={glyph} background={background} onMenu={onMenu} />
+      <RowTail row={row} glyph={glyph} background={background} trayProject={props.trayProject} onMenu={onMenu} />
     </div>
   );
 }
 
-function RowTail({ row, glyph, background, onMenu }: {
+function RowTail({ row, glyph, background, trayProject, onMenu }: {
   readonly row: SidebarRow;
   readonly glyph: RowGlyph;
   readonly background: BackgroundSession | undefined;
+  readonly trayProject: string | undefined;
   readonly onMenu: (row: SidebarRow, x: number, y: number) => void;
 }): React.JSX.Element {
   const t = useT();
   return (
     <span className="flex flex-none items-center gap-[4px] pr-[6px]">
-      <RowPill row={row} glyph={glyph} background={background} />
+      {trayProject === undefined
+        ? <RowPill row={row} glyph={glyph} background={background} />
+        : <span data-tray-project={trayProject} className="max-w-[90px] truncate text-[11px] text-mg-muted">{trayProject}</span>}
       <button
         aria-label={t('sidebar.row.moreActions')}
         onClick={(e) => {
