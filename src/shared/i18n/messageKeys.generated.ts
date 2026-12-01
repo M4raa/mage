@@ -2648,7 +2648,7 @@ export interface MessageValues {
   readonly "settings.widget.toggle": never;
   readonly "settings.window.group.widget": never;
   readonly "settings.window.group.window": never;
-  readonly "sidebar.archived.empty": never;
+  readonly "sidebar.archived.title": never;
   readonly "sidebar.contextMenu.archive": never;
   readonly "sidebar.contextMenu.delete": never;
   readonly "sidebar.contextMenu.deleteAccept": never;
@@ -2667,14 +2667,8 @@ export interface MessageValues {
   readonly "sidebar.deleteAccount.confirmEnd": never;
   readonly "sidebar.deleteAccount.confirmStart": never;
   readonly "sidebar.discoveringAccounts": never;
-  readonly "sidebar.filters.account": never;
-  readonly "sidebar.filters.allAccounts": never;
-  readonly "sidebar.filters.allProviders": never;
-  readonly "sidebar.filters.archived": never;
   readonly "sidebar.filters.clear": never;
   readonly "sidebar.filters.hidden": { readonly "count": string | number };
-  readonly "sidebar.filters.provider": never;
-  readonly "sidebar.filters.working": never;
   readonly "sidebar.header.noEmail": never;
   readonly "sidebar.history.backgroundTip": { readonly "state": string | number; readonly "title": string | number };
   readonly "sidebar.history.badgeAction": never;
@@ -2712,6 +2706,10 @@ export interface MessageValues {
   readonly "sidebar.row.expandChildren": never;
   readonly "sidebar.row.moreActions": never;
   readonly "sidebar.row.readOnly": never;
+  readonly "sidebar.scope.all": never;
+  readonly "sidebar.scope.label": never;
+  readonly "sidebar.scope.need": never;
+  readonly "sidebar.scope.open": never;
   readonly "sidebar.search.clear": never;
   readonly "sidebar.search.label": never;
   readonly "sidebar.search.noMatches": never;

@@ -16,7 +16,7 @@ import { accountToOpenWith, foldedIndicator, sidebarRowId, type SidebarRow } fro
 import { SidebarHeader } from './sidebar/SidebarHeader';
 import { RowBranch } from './sidebar/RowBranch';
 import { SidebarRowItem, type RowFold } from './sidebar/SidebarRowItem';
-import { FlatGroup, PROJECTS_COLLAPSED_LIMIT, ProjectEndDropZone, ProjectGroupView, RowList, SectionLabel } from './sidebar/SidebarGroups';
+import { ArchivedSection, FlatGroup, PROJECTS_COLLAPSED_LIMIT, ProjectEndDropZone, ProjectGroupView, RowList, SectionLabel } from './sidebar/SidebarGroups';
 import { useSidebarModel } from './sidebar/useSidebarModel';
 
 // Estado del menu contextual abierto (posicion + conversacion objetivo).
@@ -41,8 +41,8 @@ function rowKey(row: SidebarRow): string {
   return row.kind === 'tab' ? `t:${row.tab.id}` : `h:${row.item.providerId ?? 'claude'}:${row.item.sessionId}`;
 }
 
-// Lateral de conversaciones de TODAS las cuentas con historial (D6): Fijadas → Sin proyecto → Proyectos (por carpeta y los
-// del usuario); la cuenta y el proveedor son filtros. Una pestaña = una conversación
+// Lateral de conversaciones de TODAS las cuentas con historial: Fijadas → Sin proyecto → Proyectos (por carpeta y los
+// del usuario) → Archivadas; el selector Todas / Abiertas / Te necesitan y la búsqueda filtran. Una pestaña = una conversación
 // real. El modelo (fusión, grupos, filtros) vive en `sidebarModel.ts` y `useSidebarModel`; esto solo pinta.
 export function ChatSidebar(): React.JSX.Element {
   const t = useT();
@@ -100,8 +100,6 @@ export function ChatSidebar(): React.JSX.Element {
       key={rowKey(row)}
       row={row}
       {...(fold === undefined ? {} : { fold })}
-      account={view.accountOf(row)}
-      missingOwner={view.missingOwnerOf(row)}
       status={view.statusOf(row)}
       indicator={fold?.open === false ? foldedIndicator(view.indicatorOf(row), view.descendantIndicatorsOf(row)) : view.indicatorOf(row)}
       background={view.backgroundOf(row)}
@@ -117,7 +115,7 @@ export function ChatSidebar(): React.JSX.Element {
     />
   );
   const { groups } = view;
-  const shownProjects = groups.projects.filter((group) => !filter.archived || group.rows.length > 0);
+  const shownProjects = groups.projects;
   const isEmpty = groups.pinned.length + groups.unassigned.length === 0 && groups.projects.every((group) => group.rows.length === 0);
   const menuSessionId = menu?.target.sessionId ?? '';
 
@@ -132,9 +130,8 @@ export function ChatSidebar(): React.JSX.Element {
         onFilter={setFilter}
         onNewConversation={() => void actions.createConversation()}
         onNewWithOptions={actions.openNewTabDialog}
-        workingCount={view.workingCount}
-        providers={view.providers}
-        accounts={view.accounts}
+        openCount={view.openCount}
+        needCount={view.needCount}
         hiddenCount={view.hiddenCount}
       />
 
@@ -142,48 +139,44 @@ export function ChatSidebar(): React.JSX.Element {
       <OrphanBanner key={account.id} account={account} onDelete={actions.deleteAccount} />
 
       <div data-sidebar-list="true" className="flex flex-1 flex-col gap-[6px] overflow-y-auto p-[2px_6px_8px] text-[12px]">
-        {filter.archived && isEmpty && <div data-volatile-text="true" className="p-[8px_9px] text-[11px] text-mg-muted">{t('sidebar.archived.empty')}</div>}
-        {!filter.archived && isEmpty && projects.length === 0 && (
+        {isEmpty && projects.length === 0 && (
           <div data-volatile-text="true" className="p-[8px_9px] text-[11px] text-mg-muted">{view.filterActive ? t('sidebar.search.noMatches') : t('sidebar.shared.empty')}</div>
         )}
         {groups.pinned.length > 0 && <FlatGroup kind="pinned" title={t('sidebar.pinned.title')} rows={groups.pinned} renderRow={renderRow} unlimited />}
         {groups.unassigned.length > 0 && <FlatGroup kind="unassigned" title={t('sidebar.unassigned.title')} rows={groups.unassigned} renderRow={renderRow} unlimited={view.filterActive} />}
-        {(groups.projects.length > 0 || !filter.archived) && (
-          <div className="flex flex-col gap-px">
-            {groups.projects.length > 0 && <SectionLabel text={t('sidebar.projects.title')} hint={`${groups.projects.length}`} />}
-            {editingProject !== null && <ProjectEditor project={editingProject === 'new' ? null : editingProject}
-              onSave={async (project) => { await actions.saveChatProject(project); setEditingProject(null); }} onCancel={() => setEditingProject(null)} />}
-            <RowList rows={shownProjects} unlimited={view.filterActive} collapsed={PROJECTS_COLLAPSED_LIMIT} renderRow={(group) => {
-              const userProject = group.projectId === null ? undefined : projects.find((p) => p.id === group.projectId);
-              const at = shownProjects.indexOf(group);
-              return (
-                <ProjectGroupView
-                  key={group.key}
-                  group={group}
-                  neighbors={{ prev: shownProjects[at - 1]?.key ?? null, next: shownProjects[at + 1]?.key ?? null, afterNext: shownProjects[at + 2]?.key ?? null }}
-                  renderRow={renderRow}
-                  indicatorOf={view.indicatorOf}
-                  descendantIndicatorsOf={view.descendantIndicatorsOf}
-                  unlimited={view.filterActive}
-                  forceOpen={view.filterActive}
-                  emptyHint={t('sidebar.projects.empty')}
-                  onMove={actions.moveProject}
-                  onCreate={() => void actions.createConversation(userProject === undefined
-                    ? (group.cwd === null ? {} : { cwd: group.cwd })
-                    : { projectId: userProject.id, ...(userProject.cwd === null ? { scratch: true } : { cwd: userProject.cwd }) })}
-                  onEdit={userProject === undefined ? null : () => setEditingProject(userProject)}
-                  onRemove={userProject === undefined ? null : () => actions.deleteChatProject(userProject.id)}
-                />
-              );
-            }} />
-            {!view.filterActive && shownProjects.length > 0 && <ProjectEndDropZone onMove={actions.moveProject} />}
-            {!filter.archived && (
-              <button onClick={() => setEditingProject('new')} aria-label={t('sidebar.projects.create')} className="mx-[2px] mt-[2px] rounded-[6px] p-[4px_9px] text-left text-[11px] text-mg-icon hover:bg-mg-hover hover:text-mg-body">
-                ＋ {t('sidebar.projects.create')}
-              </button>
-            )}
-          </div>
-        )}
+        <div className="flex flex-col gap-px">
+          {groups.projects.length > 0 && <SectionLabel text={t('sidebar.projects.title')} hint={`${groups.projects.length}`} />}
+          {editingProject !== null && <ProjectEditor project={editingProject === 'new' ? null : editingProject}
+            onSave={async (project) => { await actions.saveChatProject(project); setEditingProject(null); }} onCancel={() => setEditingProject(null)} />}
+          <RowList rows={shownProjects} unlimited={view.filterActive} collapsed={PROJECTS_COLLAPSED_LIMIT} renderRow={(group) => {
+            const userProject = group.projectId === null ? undefined : projects.find((p) => p.id === group.projectId);
+            const at = shownProjects.indexOf(group);
+            return (
+              <ProjectGroupView
+                key={group.key}
+                group={group}
+                neighbors={{ prev: shownProjects[at - 1]?.key ?? null, next: shownProjects[at + 1]?.key ?? null, afterNext: shownProjects[at + 2]?.key ?? null }}
+                renderRow={renderRow}
+                indicatorOf={view.indicatorOf}
+                descendantIndicatorsOf={view.descendantIndicatorsOf}
+                unlimited={view.filterActive}
+                forceOpen={view.filterActive}
+                emptyHint={t('sidebar.projects.empty')}
+                onMove={actions.moveProject}
+                onCreate={() => void actions.createConversation(userProject === undefined
+                  ? (group.cwd === null ? {} : { cwd: group.cwd })
+                  : { projectId: userProject.id, ...(userProject.cwd === null ? { scratch: true } : { cwd: userProject.cwd }) })}
+                onEdit={userProject === undefined ? null : () => setEditingProject(userProject)}
+                onRemove={userProject === undefined ? null : () => actions.deleteChatProject(userProject.id)}
+              />
+            );
+          }} />
+          {!view.filterActive && shownProjects.length > 0 && <ProjectEndDropZone onMove={actions.moveProject} />}
+          <button onClick={() => setEditingProject('new')} aria-label={t('sidebar.projects.create')} className="mx-[2px] mt-[2px] rounded-[6px] p-[4px_9px] text-left text-[11px] text-mg-icon hover:bg-mg-hover hover:text-mg-body">
+            ＋ {t('sidebar.projects.create')}
+          </button>
+        </div>
+        {view.archived.length > 0 && <ArchivedSection rows={view.archived} renderRow={renderRow} forceOpen={view.filterActive} />}
       </div>
 
       <AnimatePresence>

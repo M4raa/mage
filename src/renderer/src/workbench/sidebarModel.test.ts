@@ -16,7 +16,6 @@ import {
   folderProjectName,
   groupSidebarRows,
   mergeAccountHistories,
-  missingOwnerOf,
   moveProjectKey,
   nestDelegatedRows,
   normalizeFolderKey,
@@ -89,7 +88,7 @@ describe('mergeAccountHistories', () => {
       { accountId: 'acc-b', items: [item] },
     ]);
 
-    expect(merged).toEqual([{ item, accountId: 'acc-b', accountKnown: true }]);
+    expect(merged).toEqual([{ item, accountId: 'acc-b' }]);
   });
 
   it('mergeAccountHistories_unknownLastAccount_keepsFirstList', () => {
@@ -100,9 +99,8 @@ describe('mergeAccountHistories', () => {
       { accountId: 'acc-b', items: [item] },
     ]);
 
-    expect(merged.map((entry) => entry.accountId)).toEqual(['acc-a']);
-    // Sale en las dos y nadie apuntó con cuál se usó: no es de ninguna (antes se enseñaba la primera, la activa).
-    expect(merged[0]?.accountKnown).toBe(false);
+    // Sale en las dos y nadie apuntó con cuál se usó: queda una vez, con la primera que la listó.
+    expect(merged).toEqual([{ item, accountId: 'acc-a' }]);
   });
 
   it('mergeAccountHistories_soloLaListaUnaCuenta_esDeEsaCuenta', () => {
@@ -110,15 +108,15 @@ describe('mergeAccountHistories', () => {
 
     const merged = mergeAccountHistories([{ accountId: 'acc-a', items: [item] }, { accountId: 'acc-b', items: [] }]);
 
-    expect(merged).toEqual([{ item, accountId: 'acc-a', accountKnown: true }]);
+    expect(merged).toEqual([{ item, accountId: 'acc-a' }]);
   });
 
-  it('mergeAccountHistories_ultimaCuentaEsLaPrimeraQueLaLista_conocida', () => {
+  it('mergeAccountHistories_ultimaCuentaEsLaPrimeraQueLaLista_laConserva', () => {
     const item = summary({ lastAccountId: 'acc-a' });
 
     const merged = mergeAccountHistories([{ accountId: 'acc-a', items: [item] }, { accountId: 'acc-b', items: [item] }]);
 
-    expect(merged).toEqual([{ item, accountId: 'acc-a', accountKnown: true }]);
+    expect(merged).toEqual([{ item, accountId: 'acc-a' }]);
   });
 
   it('mergeAccountHistories_codexSameIdOtherProvider_keepsBoth', () => {
@@ -194,7 +192,7 @@ describe('buildSidebarRows', () => {
     const history: AccountConversation[] = [{ item: summary({ sessionId: 'de-tarea', title: 'informe diario', createdByTaskId: 'task-1' }), accountId: 'acc-a' }];
     const rows = buildSidebarRows([], history, {});
 
-    const filtered = applySidebarFilter(rows, { ...EMPTY_SIDEBAR_FILTER, query: 'informe' }, { isWorking: () => false, archivedIds: new Set(), sessionIdByChat: {} });
+    const filtered = applySidebarFilter(rows, { ...EMPTY_SIDEBAR_FILTER, query: 'informe' }, { isOpen: () => false, needsYou: () => false, archivedIds: new Set(), sessionIdByChat: {} });
 
     expect(filtered.rows).toEqual([]);
   });
@@ -416,58 +414,85 @@ describe('moveProjectKey', () => {
 
 describe('applySidebarFilter', () => {
   const fctx = (over: Partial<FilterContext> = {}): FilterContext => ({
-    isWorking: () => false,
+    isOpen: (row) => row.kind === 'tab',
+    needsYou: () => false,
     archivedIds: new Set(),
     sessionIdByChat: {},
     ...over,
   });
+  const tabRow = (id: string, title = 'abierta'): SidebarRow => ({ kind: 'tab', tab: tab({ id, title }), accountId: 'acc-a' });
+  const idsOf = (rows: readonly SidebarRow[]): (string | undefined)[] => rows.map((row) => sidebarRowId(row, {}) ?? (row.kind === 'tab' ? row.tab.id : undefined));
+  const scope = (value: 'all' | 'open' | 'need') => ({ ...EMPTY_SIDEBAR_FILTER, scope: value });
 
-  it('applySidebarFilter_archivedHiddenNotCounted', () => {
+  it('applySidebarFilter_scopeOpen_keepsTabsAndBackgroundRows', () => {
+    const rows = [tabRow('t1'), historyRow({ sessionId: 'cerrada' }), historyRow({ sessionId: 'fondo' })];
+    const isOpen = (row: SidebarRow): boolean => row.kind === 'tab' || (row.kind === 'history' && row.item.sessionId === 'fondo');
+
+    const result = applySidebarFilter(rows, scope('open'), fctx({ isOpen }));
+
+    expect(idsOf(result.rows)).toEqual(['t1', 'fondo']);
+  });
+
+  it('applySidebarFilter_scopeNeed_keepsOnlyRowsThatNeedYou', () => {
+    const rows = [tabRow('t1'), tabRow('t2'), historyRow({ sessionId: 'h1' })];
+    const needsYou = (row: SidebarRow): boolean => row.kind === 'tab' && row.tab.id === 't2';
+
+    const result = applySidebarFilter(rows, scope('need'), fctx({ needsYou }));
+
+    expect(idsOf(result.rows)).toEqual(['t2']);
+  });
+
+  it('applySidebarFilter_archivedRow_goesToArchivedNotRows', () => {
     const rows = [historyRow({ sessionId: 'a' }), historyRow({ sessionId: 'b' })];
 
     const result = applySidebarFilter(rows, EMPTY_SIDEBAR_FILTER, fctx({ archivedIds: new Set(['b']) }));
 
-    expect(result.rows).toHaveLength(1);
-    expect(result.hiddenCount).toBe(0);
+    expect(idsOf(result.rows)).toEqual(['a']);
+    expect(idsOf(result.archived)).toEqual(['b']);
   });
 
-  it('applySidebarFilter_archivedOnly_showsOnlyArchived', () => {
+  it('applySidebarFilter_scopeNotAll_returnsNoArchived', () => {
     const rows = [historyRow({ sessionId: 'a' }), historyRow({ sessionId: 'b' })];
 
-    const result = applySidebarFilter(rows, { ...EMPTY_SIDEBAR_FILTER, archived: true }, fctx({ archivedIds: new Set(['b']) }));
+    const open = applySidebarFilter(rows, scope('open'), fctx({ archivedIds: new Set(['b']), isOpen: () => true }));
+    const need = applySidebarFilter(rows, scope('need'), fctx({ archivedIds: new Set(['b']), needsYou: () => true }));
 
-    expect(result.rows.map((row) => (row.kind === 'history' ? row.item.sessionId : ''))).toEqual(['b']);
+    expect(open.archived).toEqual([]);
+    expect(need.archived).toEqual([]);
   });
 
-  it('applySidebarFilter_providerFilter_countsHidden', () => {
-    const rows = [historyRow({ sessionId: 'a' }), historyRow({ sessionId: 'b', providerId: 'codex' })];
-
-    const result = applySidebarFilter(rows, { ...EMPTY_SIDEBAR_FILTER, provider: 'codex' }, fctx());
-
-    expect(result.rows).toHaveLength(1);
-    expect(result.hiddenCount).toBe(1);
-  });
-
-  it('applySidebarFilter_cuentaYFilaSinCuentaConocida_laOculta', () => {
-    const known = historyRow({ sessionId: 'a' });
-    const unknown: SidebarRow = { ...historyRow({ sessionId: 'b' }), accountKnown: false } as SidebarRow;
-
-    const result = applySidebarFilter([known, unknown], { ...EMPTY_SIDEBAR_FILTER, accountId: known.accountId }, fctx());
-
-    expect(result.rows.map((row) => sidebarRowId(row, {}))).toEqual(['a']);
-  });
-
-  it('applySidebarFilter_queryAndAccount_combine', () => {
+  it('applySidebarFilter_query_filtersArchivedToo', () => {
     const rows = [
-      historyRow({ sessionId: 'a', title: 'Arreglar login' }, 'acc-a'),
-      historyRow({ sessionId: 'b', title: 'Arreglar login' }, 'acc-b'),
-      historyRow({ sessionId: 'c', title: 'Otra cosa' }, 'acc-a'),
+      historyRow({ sessionId: 'a', title: 'Arreglar login' }),
+      historyRow({ sessionId: 'b', title: 'Arreglar login' }),
+      historyRow({ sessionId: 'c', title: 'Otra cosa' }),
     ];
 
-    const result = applySidebarFilter(rows, { ...EMPTY_SIDEBAR_FILTER, query: ' LOGIN ', accountId: 'acc-a' }, fctx());
+    const result = applySidebarFilter(rows, { ...EMPTY_SIDEBAR_FILTER, query: ' LOGIN ' }, fctx({ archivedIds: new Set(['b', 'c']) }));
 
-    expect(result.rows).toHaveLength(1);
+    expect(idsOf(result.rows)).toEqual(['a']);
+    expect(idsOf(result.archived)).toEqual(['b']);
+  });
+
+  it('applySidebarFilter_hiddenCount_countsScopeAndQueryButNotArchived', () => {
+    const rows = [
+      tabRow('t1', 'Arreglar login'),
+      tabRow('t2', 'Otra cosa'),
+      historyRow({ sessionId: 'h1', title: 'Arreglar login' }),
+      historyRow({ sessionId: 'arch', title: 'Arreglar login' }),
+    ];
+
+    const result = applySidebarFilter(rows, { scope: 'open', query: 'login' }, fctx({ archivedIds: new Set(['arch']) }));
+
+    expect(idsOf(result.rows)).toEqual(['t1']);
+    // Fuera quedan t2 (la búsqueda) y h1 (el selector); la archivada no cuenta como oculta.
     expect(result.hiddenCount).toBe(2);
+  });
+
+  it('applySidebarFilter_emptyRows_returnsEmpty', () => {
+    const result = applySidebarFilter([], scope('need'), fctx());
+
+    expect(result).toEqual({ rows: [], archived: [], hiddenCount: 0 });
   });
 });
 
@@ -546,32 +571,6 @@ describe('recentFolderProjects', () => {
     const history = [entry('1', 'C:/vg/a', 10), entry('2', 'C:\\vg\\b', 20), entry('3', 'C:/vg/c', 30)];
 
     expect(recentFolderProjects(history, [], new Set(), 2).map((p) => p.name)).toEqual(['c', 'b']);
-  });
-});
-
-describe('missingOwnerOf', () => {
-  const known = (id: string): boolean => id === 'acc-a';
-  const historyRow = (item: ConversationSummary): SidebarRow => ({ kind: 'history', item, accountId: 'acc-a' });
-  const tabRow = (over: Partial<Tab>): SidebarRow => ({ kind: 'tab', tab: tab({ accountId: 'acc-x', ...over }), accountId: 'acc-x' });
-
-  it('missingOwnerOf_historialConDuenaBorrada_devuelveLaDuena', () => {
-    expect(missingOwnerOf(historyRow(summary({ hostOwnerAccountId: 'acc-x' })), known)).toBe('acc-x');
-  });
-
-  it('missingOwnerOf_historialConDuenaViva_undefined', () => {
-    expect(missingOwnerOf(historyRow(summary({ hostOwnerAccountId: 'acc-a' })), known)).toBeUndefined();
-  });
-
-  it('missingOwnerOf_historialSinDuena_undefined', () => {
-    expect(missingOwnerOf(historyRow(summary()), known)).toBeUndefined();
-  });
-
-  it('missingOwnerOf_pestanaFijadaSinCuenta_devuelveSuCuenta', () => {
-    expect(missingOwnerOf(tabRow({ accountPinned: true }), known)).toBe('acc-x');
-  });
-
-  it('missingOwnerOf_pestanaNoFijada_undefined', () => {
-    expect(missingOwnerOf(tabRow({}), known)).toBeUndefined();
   });
 });
 

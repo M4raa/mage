@@ -1,12 +1,7 @@
 import { Icon } from '../Icon';
-import { Dropdown, type DropdownOption } from '../Dropdown';
 import { isMacPlatform } from '../../keybindings/platform';
-import { EMPTY_SIDEBAR_FILTER, type SidebarFilter } from '../../sidebarModel';
-import { providerLabel } from '../../accountView';
-import type { Account } from '../../types';
+import { EMPTY_SIDEBAR_FILTER, type SidebarFilter, type SidebarScope } from '../../sidebarModel';
 import { useT } from '../../../i18n/uiLanguage';
-
-const ALL = '';
 
 export interface SidebarHeaderProps {
   readonly filter: SidebarFilter;
@@ -14,14 +9,14 @@ export interface SidebarHeaderProps {
   readonly onNewConversation: () => void;
   // Clic derecho en «＋»: el diálogo de cuenta, carpeta, proveedor y modelo.
   readonly onNewWithOptions: () => void;
-  readonly workingCount: number;
-  // Proveedores y cuentas con alguna conversación: lo que se puede elegir en los chips.
-  readonly providers: readonly string[];
-  readonly accounts: readonly Account[];
+  // Contadores del selector («Todas» no lleva).
+  readonly openCount: number;
+  readonly needCount: number;
   readonly hiddenCount: number;
 }
 
-// Cabecera del lateral: buscador (Ctrl/Cmd+K) + «＋», los chips de filtro y, si algo se oculta, el aviso.
+// Cabecera del lateral: buscador (Ctrl/Cmd+K) + «＋», el selector Todas / Abiertas / Te necesitan y, si algo se
+// oculta, el aviso.
 export function SidebarHeader(props: SidebarHeaderProps): React.JSX.Element {
   const t = useT();
   const { filter, onFilter, hiddenCount } = props;
@@ -59,7 +54,7 @@ export function SidebarHeader(props: SidebarHeaderProps): React.JSX.Element {
           <Icon name="plus" size={14} />
         </button>
       </div>
-      <FilterChips {...props} />
+      <ScopeSwitch {...props} />
       {hiddenCount > 0 && (
         <div data-filter-hidden={hiddenCount} data-volatile-text="true" className="flex items-center gap-[6px] rounded-[6px] border border-dashed border-mg-border-subtle p-[5px_8px] text-[11px] text-mg-sec">
           <span>{t('sidebar.filters.hidden', { count: hiddenCount })}</span>
@@ -70,49 +65,28 @@ export function SidebarHeader(props: SidebarHeaderProps): React.JSX.Element {
   );
 }
 
-function chipClass(on: boolean): string {
-  return `flex h-[22px] items-center gap-[4px] rounded-full border px-[8px] text-[11px] transition-colors duration-90 ease-out hover:text-mg-body ${
-    on ? 'border-mg-border-ctrl bg-mg-sel text-mg-sel-ink relative before:pointer-events-none before:absolute before:inset-y-0 before:left-0 before:w-[2px] before:bg-mg-sel-mark' : 'border-mg-border-subtle text-mg-sec'
+function scopeClass(on: boolean): string {
+  return `flex h-[24px] min-w-0 flex-1 items-center justify-center gap-[4px] rounded-[5px] text-[11px] transition-colors duration-90 ease-out hover:text-mg-body ${
+    on ? 'bg-mg-sel text-mg-sel-ink relative before:pointer-events-none before:absolute before:inset-y-0 before:left-0 before:w-[2px] before:bg-mg-sel-mark' : 'text-mg-sec'
   }`;
 }
 
-function FilterChips({ filter, onFilter, workingCount, providers, accounts }: SidebarHeaderProps): React.JSX.Element {
+// Selector de tres posiciones: lo que se ve de la lista. Conserva la búsqueda al cambiar.
+function ScopeSwitch({ filter, onFilter, openCount, needCount }: SidebarHeaderProps): React.JSX.Element {
   const t = useT();
-  const providerOptions: DropdownOption[] = [
-    { value: ALL, label: t('sidebar.filters.allProviders') },
-    ...providers.map((id) => ({ value: id, label: providerLabel(id) })),
-  ];
-  const accountOptions: DropdownOption[] = [
-    { value: ALL, label: t('sidebar.filters.allAccounts') },
-    ...accounts.map((a) => ({ value: a.id, label: a.alias, accent: a.accent.base })),
+  const options: readonly { readonly scope: SidebarScope; readonly label: string; readonly count: number | null }[] = [
+    { scope: 'all', label: t('sidebar.scope.all'), count: null },
+    { scope: 'open', label: t('sidebar.scope.open'), count: openCount },
+    { scope: 'need', label: t('sidebar.scope.need'), count: needCount },
   ];
   return (
-    <div className="flex flex-wrap gap-[4px]">
-      <button data-filter-chip="working" aria-pressed={filter.working} onClick={() => onFilter({ ...filter, working: !filter.working })} className={chipClass(filter.working)}>
-        {t('sidebar.filters.working')}
-        {workingCount > 0 && <span className="text-mg-muted">{workingCount}</span>}
-      </button>
-      <Dropdown
-        value={filter.provider ?? ALL}
-        options={providerOptions}
-        onChange={(value) => onFilter({ ...filter, provider: value === ALL ? null : value })}
-        ariaLabel={t('sidebar.filters.provider')}
-        leading={<span className="text-mg-muted">{t('sidebar.filters.provider')}</span>}
-        triggerClassName={filter.provider === null ? '' : 'bg-mg-sel !text-mg-sel-ink relative before:pointer-events-none before:absolute before:inset-y-0 before:left-0 before:w-[2px] before:bg-mg-sel-mark'}
-        triggerData={{ 'data-filter-chip': 'provider' }}
-      />
-      <Dropdown
-        value={filter.accountId ?? ALL}
-        options={accountOptions}
-        onChange={(value) => onFilter({ ...filter, accountId: value === ALL ? null : value })}
-        ariaLabel={t('sidebar.filters.account')}
-        leading={<span className="text-mg-muted">{t('sidebar.filters.account')}</span>}
-        triggerClassName={filter.accountId === null ? '' : 'bg-mg-sel !text-mg-sel-ink relative before:pointer-events-none before:absolute before:inset-y-0 before:left-0 before:w-[2px] before:bg-mg-sel-mark'}
-        triggerData={{ 'data-filter-chip': 'account' }}
-      />
-      <button data-filter-chip="archived" aria-pressed={filter.archived} onClick={() => onFilter({ ...filter, archived: !filter.archived })} className={chipClass(filter.archived)}>
-        {t('sidebar.filters.archived')}
-      </button>
+    <div role="group" aria-label={t('sidebar.scope.label')} className="flex gap-[2px] rounded-[7px] border border-mg-border-subtle p-[2px]">
+      {options.map(({ scope, label, count }) => (
+        <button key={scope} data-sidebar-scope={scope} aria-pressed={filter.scope === scope} onClick={() => onFilter({ ...filter, scope })} className={scopeClass(filter.scope === scope)}>
+          <span className="truncate">{label}</span>
+          {count !== null && <span data-scope-count={count} className="text-mg-muted">{count}</span>}
+        </button>
+      ))}
     </div>
   );
 }

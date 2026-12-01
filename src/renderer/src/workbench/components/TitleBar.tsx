@@ -74,7 +74,7 @@ export function TitleBar(): React.JSX.Element {
 }
 
 // «N en segundo plano»: conversaciones sin pestaña que siguen trabajando o esperan una acción tuya. Pulsarlo abre el
-// lateral y activa el chip «Trabajando» (las que esperan acción cuentan como trabajando en ese filtro).
+// lateral y activa «Abiertas» (las de segundo plano cuentan como abiertas).
 function BackgroundCount(): React.JSX.Element | null {
   const t = useT();
   const count = useWorkbenchStore((s) => countBackgroundWork(s.backgroundSessions));
@@ -82,7 +82,7 @@ function BackgroundCount(): React.JSX.Element | null {
   if (count === 0) return null;
   const reveal = (): void => {
     revealSidebarPanel();
-    setSidebarFilter({ ...EMPTY_SIDEBAR_FILTER, working: true });
+    setSidebarFilter({ ...EMPTY_SIDEBAR_FILTER, scope: 'open' });
   };
   return (
     <button
