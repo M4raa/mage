@@ -10786,9 +10786,9 @@ const CHECKS = [
     },
   },
   {
-    // Informe del usuario (10-11): en el lateral todas las conversaciones salían con la cuenta ACTIVA (al cambiar de
-    // cuenta, cambiaban todas). Una compartida que nadie apuntó no es de ninguna: no se nombra. La que sí, con la suya.
-    name: 'P-038: el lateral no atribuye a la cuenta activa una conversación cuya cuenta no se sabe',
+    // El lateral no nombra ninguna cuenta (antes salían todas con la ACTIVA): el texto de cada fila es su título y la
+    // cabecera no ofrece desplegables de proveedor ni de cuenta.
+    name: 'Lateral: ninguna fila nombra una cuenta',
     async run(page) {
       const previo = await page.evaluate(() => {
         const s = window.__mageDev.store.getState();
@@ -10806,8 +10806,8 @@ const CHECKS = [
             activeTabId: '',
             conversationHistory: [conocida, desconocida],
             allConversationHistory: [
-              { item: conocida, accountId: s.activeAccountId, accountKnown: true },
-              { item: desconocida, accountId: s.activeAccountId, accountKnown: false },
+              { item: conocida, accountId: s.activeAccountId },
+              { item: desconocida, accountId: 'vg-cuenta-otra' },
             ],
           });
         });
@@ -10819,10 +10819,16 @@ const CHECKS = [
           const s = window.__mageDev.store.getState();
           const alias = s.accounts.find((a) => a.id === s.activeAccountId)?.alias ?? '';
           const meta = (id) => document.querySelector(`[data-history-session="${id}"]`)?.textContent ?? null;
-          return { alias, conocida: meta('vg-cuenta-conocida'), desconocida: meta('vg-cuenta-desconocida') };
+          const cabecera = document.querySelector('[data-chat-sidebar]');
+          return {
+            alias,
+            conocida: meta('vg-cuenta-conocida'),
+            desconocida: meta('vg-cuenta-desconocida'),
+            desplegables: cabecera?.querySelectorAll('[data-filter-chip], [aria-haspopup="listbox"]').length ?? -1,
+          };
         });
-        // U-A2: la fila ya no nombra ninguna cuenta; su texto es solo el título (ni la activa ni otra).
-        const ok = medido.alias.length > 0 && medido.conocida === 'VG conocida' && medido.desconocida === 'VG desconocida';
+        // La fila ya no nombra ninguna cuenta; su texto es solo el título (ni la activa ni otra).
+        const ok = medido.alias.length > 0 && medido.conocida === 'VG conocida' && medido.desconocida === 'VG desconocida' && medido.desplegables === 0;
         return { ok, detail: JSON.stringify(medido) };
       } finally {
         await page.evaluate((estado) => window.__mageDev.store.setState(estado), previo);
@@ -12274,7 +12280,7 @@ const CHECKS = [
           };
         });
         const ok =
-          medido.orden.join(',') === 'pinned,unassigned,project' &&
+          medido.orden.join(',') === 'pinned,unassigned,project,archived' &&
           !medido.archivadaPresente &&
           /^proyecto-a\s*2$/.test(medido.proyecto) &&
           medido.filasConPeso === 0 &&
@@ -12286,42 +12292,52 @@ const CHECKS = [
     },
   },
   {
-    name: 'Q02: un filtro que oculta filas lo dice y se quita',
+    name: 'Lateral: «Te necesitan» oculta lo demás, lo dice y se quita',
     async run(page) {
       const previo = await seedSidebar(page);
       try {
         await page.locator('[data-sidebar-row]').first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
         const antes = await page.locator('[data-sidebar-row]').count();
-        // Una fila sembrada es de Codex: el filtro «Claude» la deja fuera (más las pestañas que no sean de Claude).
-        const esperadas = await page.evaluate(() => 1 + window.__mageDev.store.getState().tabs.filter((t) => t.provider !== 'claude').length);
-        await page.locator('[data-filter-chip="provider"]').click();
-        await page.getByRole('option', { name: 'Claude', exact: true }).click();
+        // Nada pide permiso ni espera revisión: el selector deja fuera las 4 filas sembradas no archivadas y las pestañas.
+        const esperadas = await page.evaluate(() => 4 + window.__mageDev.store.getState().tabs.length);
+        await page.locator('[data-sidebar-scope="need"]').click();
         const aviso = page.locator('[data-filter-hidden]');
         await aviso.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
         const oculto = await aviso.getAttribute('data-filter-hidden');
+        const conFiltro = await page.locator('[data-sidebar-row]').count();
         await aviso.getByRole('button', { name: ui('sidebar.filters.clear') }).click();
         await page.waitForTimeout(CONFIG.settleMs);
         const despues = await page.locator('[data-sidebar-row]').count();
         const avisoQueda = await page.locator('[data-filter-hidden]').count();
-        const ok = oculto === String(esperadas) && avisoQueda === 0 && despues === antes;
-        return { ok, detail: JSON.stringify({ antes, esperadas, oculto, avisoQueda, despues }) };
+        const todas = await page.locator('[data-sidebar-scope="all"]').getAttribute('aria-pressed');
+        const ok = oculto === String(esperadas) && conFiltro === 0 && avisoQueda === 0 && despues === antes && todas === 'true';
+        return { ok, detail: JSON.stringify({ antes, esperadas, oculto, conFiltro, avisoQueda, despues, todas }) };
       } finally {
         await restoreSidebar(page, previo);
       }
     },
   },
   {
-    name: 'Q02: Archivadas enseña solo las archivadas',
-    async run(page) {
+    name: 'Lateral: las archivadas van plegadas al final y se despliegan',
+    async run(page, { runDir }) {
       const previo = await seedSidebar(page);
       try {
         await page.locator('[data-sidebar-row]').first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-        await page.locator('[data-filter-chip="archived"]').click();
-        await page.waitForTimeout(CONFIG.settleMs);
-        const filas = await page.locator('[data-sidebar-row]').count();
-        const pulsado = await page.locator('[data-filter-chip="archived"]').getAttribute('aria-pressed');
-        await page.locator('[data-filter-chip="archived"]').click();
-        return { ok: filas === 1 && pulsado === 'true', detail: JSON.stringify({ filas, pulsado }) };
+        const seccion = page.locator('[data-sidebar-group="archived"]');
+        await seccion.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const interruptor = seccion.locator('[data-archived-toggle]');
+        const medirPlegada = await page.evaluate(() => ({
+          ultima: document.querySelector('[data-sidebar-list]')?.lastElementChild?.getAttribute('data-sidebar-group') ?? null,
+          filaVisible: document.querySelector('[data-history-session="vg-q02-arch"]') !== null,
+          chips: document.querySelectorAll('[data-filter-chip]').length,
+        }));
+        const plegada = await interruptor.getAttribute('aria-expanded');
+        await interruptor.click();
+        await seccion.locator('[data-history-session="vg-q02-arch"]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const filasDesplegada = await seccion.locator('[data-sidebar-row]').count();
+        await page.locator('[data-chat-sidebar]').screenshot({ path: path.join(runDir, 'lateral-selector-y-archivadas.png') });
+        const ok = medirPlegada.ultima === 'archived' && !medirPlegada.filaVisible && medirPlegada.chips === 0 && plegada === 'false' && filasDesplegada === 1;
+        return { ok, detail: JSON.stringify({ ...medirPlegada, plegada, filasDesplegada }) };
       } finally {
         await restoreSidebar(page, previo);
       }
@@ -12484,10 +12500,9 @@ const CHECKS = [
         await boton.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
         await boton.click();
         await page.waitForTimeout(CONFIG.settleMs);
-        const chip = page.locator('[data-filter-chip="working"]');
-        await chip.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-        const pulsado = await chip.getAttribute('aria-pressed');
-        return { ok: pulsado === 'true', detail: JSON.stringify({ chipTrabajando: pulsado }) };
+        await page.locator('[data-sidebar-scope="open"][aria-pressed="true"]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const pulsado = await page.locator('[data-sidebar-scope="open"]').getAttribute('aria-pressed');
+        return { ok: pulsado === 'true', detail: JSON.stringify({ abiertas: pulsado }) };
       } finally {
         await page.evaluate((estado) => window.__mageDev.store.setState(estado), previo);
         await page.waitForTimeout(CONFIG.settleMs);

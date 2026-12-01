@@ -68,6 +68,31 @@ export function FlatGroup({ kind, title, rows, renderRow, unlimited }: RowListPr
   );
 }
 
+// Archivadas: sección al final de la lista, plegada por defecto (el plegado no se guarda). Con una búsqueda activa
+// se abre sola: lo que encuentra no puede quedar escondido.
+export function ArchivedSection({ rows, renderRow, forceOpen }: Pick<RowListProps, 'rows' | 'renderRow'> & {
+  readonly forceOpen: boolean;
+}): React.JSX.Element {
+  const t = useT();
+  const [override, setOverride] = useState(false);
+  const open = forceOpen || override;
+  return (
+    <section data-sidebar-group="archived" className="flex flex-col gap-px">
+      <button
+        data-archived-toggle={open ? 'open' : 'closed'}
+        aria-expanded={open}
+        onClick={() => setOverride(!open)}
+        className="flex h-[26px] items-center gap-[6px] rounded-[6px] p-[0_6px] text-left text-[10.5px] font-semibold uppercase tracking-[.06em] text-mg-ter hover:bg-mg-hover"
+      >
+        <span aria-hidden="true" className="text-mg-icon"><RotatingChevron open={open} size={12} /></span>
+        {t('sidebar.archived.title')}
+        <span className="ml-auto font-normal normal-case tracking-normal text-mg-muted">{rows.length}</span>
+      </button>
+      {open && <RowList rows={rows} renderRow={renderRow} unlimited={forceOpen} />}
+    </section>
+  );
+}
+
 export interface ProjectGroupViewProps {
   readonly group: ProjectGroup;
   readonly renderRow: (row: SidebarRow) => React.ReactNode;

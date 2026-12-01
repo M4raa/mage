@@ -15,13 +15,9 @@ const DEFAULT_PROVIDER = 'claude';
 
 export interface AccountConversation {
   readonly item: ConversationSummary;
-  // La cuenta con la que se abre. Si no se sabe de quién es, la primera que la listó: sirve para abrirla, no para
-  // decir de quién es (ver `accountKnown`).
+  // La cuenta con la que se abre: la que la guarda (Codex, agy), con la que se usó por última vez o, si no se sabe,
+  // la primera que la listó. Sirve para abrirla; el lateral no la nombra en la fila.
   readonly accountId: string;
-  // Se sabe de verdad de qué cuenta es: la lista una sola cuenta (Codex, agy) o el índice de Mage sabe con cuál
-  // se usó por última vez. Una compartida de Claude que nadie apuntó (antigua, del CLI en la terminal, o de otro perfil
-  // de Mage) sale en TODAS las cuentas y no es de ninguna en concreto (P-038, informe del 10-11).
-  readonly accountKnown?: boolean; // ausente = se sabe
 }
 
 export interface AccountHistory {
@@ -35,17 +31,14 @@ function historyKey(item: ConversationSummary): string {
 
 // Une los historiales de varias cuentas. Una conversación compartida de Claude sale en todas las cuentas de
 // Claude (`projects/` está enlazado): queda UNA vez, con la cuenta con la que se usó por última vez o, si no se
-// sabe, la primera que la listó (y entonces `accountKnown` es false: antes se enseñaba esa, que era la activa).
+// sabe, la primera que la listó.
 export function mergeAccountHistories(lists: readonly AccountHistory[]): AccountConversation[] {
   const byKey = new Map<string, AccountConversation>();
   for (const list of lists) {
     for (const item of list.items) {
       const key = historyKey(item);
-      const current = byKey.get(key);
       const isLastAccount = item.lastAccountId !== undefined && list.accountId === item.lastAccountId;
-      if (current === undefined) byKey.set(key, { item, accountId: list.accountId, accountKnown: true });
-      else if (isLastAccount) byKey.set(key, { item, accountId: list.accountId, accountKnown: true });
-      else if (current.accountId !== item.lastAccountId) byKey.set(key, { ...current, accountKnown: false });
+      if (!byKey.has(key) || isLastAccount) byKey.set(key, { item, accountId: list.accountId });
     }
   }
   return [...byKey.values()].sort((a, b) => b.item.updatedAtMs - a.item.updatedAtMs);
@@ -53,24 +46,12 @@ export function mergeAccountHistories(lists: readonly AccountHistory[]): Account
 
 export type SidebarRow =
   | { readonly kind: 'tab'; readonly tab: Tab; readonly history?: ConversationSummary; readonly accountId: string }
-  | { readonly kind: 'history'; readonly item: ConversationSummary; readonly accountId: string; readonly accountKnown?: boolean };
-
-// Se sabe de qué cuenta es la fila: una pestaña abierta usa la suya; una del historial, si `mergeAccountHistories` lo supo.
-export function rowAccountKnown(row: SidebarRow): boolean {
-  return row.kind === 'tab' || row.accountKnown !== false;
-}
+  | { readonly kind: 'history'; readonly item: ConversationSummary; readonly accountId: string };
 
 // Id de la conversación de una fila (el que lleva el historial), o undefined si la pestaña aún no tiene.
 export function sidebarRowId(row: SidebarRow, sessionIdByChat: Readonly<Record<string, string>>): string | undefined {
   if (row.kind === 'history') return row.item.sessionId;
   return conversationIdOfTab(row.tab, sessionIdByChat[row.tab.id]);
-}
-
-// Cuenta dueña que ya no existe de una fila (conversación creada fuera de la ventana cuya cuenta se borró), o undefined.
-// La fila no puede nombrar otra cuenta: la conversación es de solo lectura y no se envía con ninguna.
-export function missingOwnerOf(row: SidebarRow, knownAccount: (accountId: string) => boolean): string | undefined {
-  const owner = row.kind === 'tab' ? (row.tab.accountPinned === true ? row.tab.accountId : undefined) : row.item.hostOwnerAccountId;
-  return owner === undefined || knownAccount(owner) ? undefined : owner;
 }
 
 export function providerOfRow(row: SidebarRow): string {
@@ -102,7 +83,7 @@ export function buildSidebarRows(
   });
   const historyRows = history
     .filter((entry) => !openIds.has(entry.item.sessionId) && entry.item.createdByTaskId === undefined)
-    .map((entry): SidebarRow => ({ kind: 'history', item: entry.item, accountId: entry.accountId, accountKnown: entry.accountKnown }));
+    .map((entry): SidebarRow => ({ kind: 'history', item: entry.item, accountId: entry.accountId }));
   return [...tabRows, ...historyRows].sort((a, b) => rowRecency(b) - rowRecency(a));
 }
 
@@ -335,42 +316,51 @@ export function groupSidebarRows(rows: readonly SidebarRow[], ctx: GroupContext)
   return { pinned, projects: orderProjectGroups([...groups.values()], ctx.projectOrder), unassigned, childrenOf };
 }
 
+// Qué enseña el selector del lateral: todas, las abiertas (con pestaña o con su CLI vivo en segundo plano) o las que
+// te necesitan (piden permiso o acabaron su turno).
+export type SidebarScope = 'all' | 'open' | 'need';
+
 export interface SidebarFilter {
-  readonly working: boolean;
-  readonly provider: string | null;
-  readonly accountId: string | null;
-  readonly archived: boolean;
+  readonly scope: SidebarScope;
   readonly query: string;
 }
 
-export const EMPTY_SIDEBAR_FILTER: SidebarFilter = { working: false, provider: null, accountId: null, archived: false, query: '' };
+export const EMPTY_SIDEBAR_FILTER: SidebarFilter = { scope: 'all', query: '' };
 
 export interface FilterContext {
-  readonly isWorking: (row: SidebarRow) => boolean;
+  readonly isOpen: (row: SidebarRow) => boolean;
+  readonly needsYou: (row: SidebarRow) => boolean;
   readonly archivedIds: ReadonlySet<string>;
   readonly sessionIdByChat: Readonly<Record<string, string>>;
 }
 
-function matchesFilter(row: SidebarRow, filter: SidebarFilter, ctx: FilterContext, needle: string): boolean {
-  if (filter.working && !ctx.isWorking(row)) return false;
-  if (filter.provider !== null && providerOfRow(row) !== filter.provider) return false;
-  if (filter.accountId !== null && (row.accountId !== filter.accountId || !rowAccountKnown(row))) return false;
-  return needle.length === 0 || rowTitle(row).toLowerCase().includes(needle);
+export interface FilteredRows {
+  readonly rows: SidebarRow[];
+  // Archivadas: solo se filtran por la búsqueda y solo salen con el selector en «Todas».
+  readonly archived: SidebarRow[];
+  // Filas NO archivadas que dejan fuera el selector y la búsqueda.
+  readonly hiddenCount: number;
 }
 
-// El archivado va primero y NO cuenta como «oculto»; lo que quitan los demás filtros sí.
-export function applySidebarFilter(
-  rows: readonly SidebarRow[],
-  filter: SidebarFilter,
-  ctx: FilterContext,
-): { rows: SidebarRow[]; hiddenCount: number } {
+function matchesScope(row: SidebarRow, scope: SidebarScope, ctx: FilterContext): boolean {
+  if (scope === 'open') return ctx.isOpen(row);
+  if (scope === 'need') return ctx.needsYou(row);
+  return true;
+}
+
+// Separa las archivadas de las demás. Las archivadas NO cuentan como «ocultas»; lo que quitan el selector y la
+// búsqueda sí.
+export function applySidebarFilter(rows: readonly SidebarRow[], filter: SidebarFilter, ctx: FilterContext): FilteredRows {
   const needle = filter.query.trim().toLowerCase();
-  const scoped = rows.filter((row) => {
+  const matchesQuery = (row: SidebarRow): boolean => needle.length === 0 || rowTitle(row).toLowerCase().includes(needle);
+  const isArchived = (row: SidebarRow): boolean => {
     const id = sidebarRowId(row, ctx.sessionIdByChat);
-    return (id !== undefined && ctx.archivedIds.has(id)) === filter.archived;
-  });
-  const kept = scoped.filter((row) => matchesFilter(row, filter, ctx, needle));
-  return { rows: kept, hiddenCount: scoped.length - kept.length };
+    return id !== undefined && ctx.archivedIds.has(id);
+  };
+  const live = rows.filter((row) => !isArchived(row));
+  const kept = live.filter((row) => matchesScope(row, filter.scope, ctx) && matchesQuery(row));
+  const archived = filter.scope === 'all' ? rows.filter((row) => isArchived(row) && matchesQuery(row)) : [];
+  return { rows: kept, archived, hiddenCount: live.length - kept.length };
 }
 
 export type RowIndicator = 'attention' | 'error' | 'working' | 'readOnly';

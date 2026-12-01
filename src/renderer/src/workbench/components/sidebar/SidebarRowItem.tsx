@@ -4,7 +4,7 @@ import { Icon } from '../Icon';
 import { RotatingChevron } from '../AnimatedIcon';
 import { selectIsActiveTab, useConversation } from '../../conversationSelectors';
 import { useWorkbenchStore } from '../../workbenchStore';
-import type { Account, ChatStatus } from '../../types';
+import type { ChatStatus } from '../../types';
 import { backgroundLabel, backgroundMoveBlockedReason, type BackgroundSession } from '../../backgroundWork';
 import { type RowIndicator, type SidebarRow } from '../../sidebarModel';
 import { displayTitle } from '../../conversationTitle';
@@ -62,9 +62,6 @@ export interface SidebarRowItemProps {
   readonly row: SidebarRow;
   // Presente = la fila tiene subsesiones y lleva su chevron delante del título.
   readonly fold?: RowFold;
-  readonly account: Account | undefined;
-  // Cuenta dueña borrada (config dir): la fila lo dice en vez de nombrar otra cuenta.
-  readonly missingOwner: string | undefined;
   readonly status: ChatStatus | undefined;
   readonly indicator: RowIndicator | null;
   // Presente = la conversación se cerró con trabajo en vuelo y su CLI sigue vivo (solo filas de historial).
@@ -86,7 +83,7 @@ export const SidebarRowItem = memo(function SidebarRowItem(props: SidebarRowItem
 const ROW_CLASS = 'group relative flex items-center rounded-[6px] transition-colors duration-90 ease-out';
 
 function TabRow(props: SidebarRowItemProps & { readonly row: Extract<SidebarRow, { kind: 'tab' }> }): React.JSX.Element {
-  const { row, account, status, indicator, fold, onSelectTab, onRename, onMenu } = props;
+  const { row, status, indicator, fold, onSelectTab, onRename, onMenu } = props;
   const t = useT();
   const { tab } = row;
   const selected = useConversation(tab.id, selectIsActiveTab);
@@ -131,13 +128,13 @@ function TabRow(props: SidebarRowItemProps & { readonly row: Extract<SidebarRow,
       >
         <span className={`block truncate ${selected ? 'font-semibold text-mg-sel-ink' : 'text-mg-body2'}`}>{title}</span>
       </button>
-      <RowTail row={row} indicator={indicator} background={undefined} account={account} onMenu={onMenu} />
+      <RowTail row={row} indicator={indicator} background={undefined} onMenu={onMenu} />
     </div>
   );
 }
 
 function HistoryRow(props: SidebarRowItemProps & { readonly row: Extract<SidebarRow, { kind: 'history' }> }): React.JSX.Element {
-  const { row, account, indicator, background, fold, onOpenHistory, onDragOutside, onMenu } = props;
+  const { row, indicator, background, fold, onOpenHistory, onDragOutside, onMenu } = props;
   const t = useT();
   const { item } = row;
   const highlighted = useHighlight(item.sessionId);
@@ -179,22 +176,21 @@ function HistoryRow(props: SidebarRowItemProps & { readonly row: Extract<Sidebar
           )}
         </span>
       </button>
-      <RowTail row={row} indicator={indicator} background={background} account={account} onMenu={onMenu} />
+      <RowTail row={row} indicator={indicator} background={background} onMenu={onMenu} />
     </div>
   );
 }
 
-function RowTail({ row, indicator, background, account, onMenu }: {
+function RowTail({ row, indicator, background, onMenu }: {
   readonly row: SidebarRow;
   readonly indicator: RowIndicator | null;
   readonly background: BackgroundSession | undefined;
-  readonly account: Account | undefined;
   readonly onMenu: (row: SidebarRow, x: number, y: number) => void;
 }): React.JSX.Element {
   const t = useT();
   return (
     <span className="flex flex-none items-center gap-[4px] pr-[6px]">
-      <RowIndicatorView row={row} indicator={indicator} background={background} account={account} />
+      <RowIndicatorView row={row} indicator={indicator} background={background} />
       <button
         aria-label={t('sidebar.row.moreActions')}
         onClick={(e) => {
@@ -211,11 +207,10 @@ function RowTail({ row, indicator, background, account, onMenu }: {
 
 // El ÚNICO indicador de la fila. Si no hay ninguno pero la conversación terminó en segundo plano, queda
 // pendiente de revisar: ese es el único caso en que se pinta una pastilla neutra.
-function RowIndicatorView({ row, indicator, background, account }: {
+function RowIndicatorView({ row, indicator, background }: {
   readonly row: SidebarRow;
   readonly indicator: RowIndicator | null;
   readonly background: BackgroundSession | undefined;
-  readonly account: Account | undefined;
 }): React.JSX.Element | null {
   const t = useT();
   if (indicator === 'attention') {
@@ -232,7 +227,7 @@ function RowIndicatorView({ row, indicator, background, account }: {
   }
   if (indicator === 'error') return <span data-row-indicator="error" aria-hidden="true" className="h-[7px] w-[7px] rounded-full bg-mg-danger" />;
   if (indicator === 'working') {
-    return <span data-row-indicator="working" aria-hidden="true" className="mg-pulse h-[7px] w-[7px] rounded-full" style={{ background: account?.accent.base ?? 'var(--color-mg-activity)' }} />;
+    return <span data-row-indicator="working" aria-hidden="true" className="mg-pulse h-[7px] w-[7px] rounded-full" style={{ background: 'var(--color-mg-primary)' }} />;
   }
   if (indicator === 'readOnly') {
     return <span data-row-indicator="readOnly" title={t('sidebar.row.readOnly')} className="text-mg-sec"><Icon name="lock" size={12} /></span>;

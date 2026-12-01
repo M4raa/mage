@@ -1,14 +1,11 @@
 import { useMemo } from 'react';
 import { useWorkbenchStore, type WorkbenchState } from '../../workbenchStore';
-import type { Account, ChatStatus } from '../../types';
+import type { ChatStatus } from '../../types';
 import { backgroundOfConversation, type BackgroundSession } from '../../backgroundWork';
 import {
   applySidebarFilter,
   buildSidebarRows,
   groupSidebarRows,
-  missingOwnerOf as findMissingOwner,
-  providerOfRow,
-  rowAccountKnown,
   rowIndicator,
   sidebarRowId,
   descendantRows,
@@ -46,17 +43,17 @@ function parseStatuses(key: string): ReadonlyMap<string, ChatStatus> {
 
 export interface SidebarView {
   readonly groups: SidebarGroups;
+  // Archivadas (filtradas solo por la búsqueda; vacías con «Abiertas» o «Te necesitan»).
+  readonly archived: readonly SidebarRow[];
   readonly hiddenCount: number;
-  readonly workingCount: number;
-  readonly providers: readonly string[];
-  readonly accounts: readonly Account[];
+  // Contadores del selector: sobre todas las filas no archivadas, sin el filtro.
+  readonly openCount: number;
+  readonly needCount: number;
   readonly filterActive: boolean;
   readonly statusOf: (row: SidebarRow) => ChatStatus | undefined;
   readonly indicatorOf: (row: SidebarRow) => RowIndicator | null;
   readonly descendantIndicatorsOf: (row: SidebarRow) => readonly (RowIndicator | null)[];
   readonly backgroundOf: (row: SidebarRow) => BackgroundSession | undefined;
-  readonly accountOf: (row: SidebarRow) => Account | undefined;
-  readonly missingOwnerOf: (row: SidebarRow) => string | undefined;
 }
 
 // Todo lo que el lateral necesita para pintarse: filas de todas las cuentas, filtradas y agrupadas. Estado
@@ -65,7 +62,6 @@ export function useSidebarModel(filter: SidebarFilter): SidebarView {
   const tabs = useWorkbenchStore((s) => s.tabs);
   const sessionIdByChat = useWorkbenchStore((s) => s.sessionIdByChat);
   const history = useWorkbenchStore((s) => s.allConversationHistory);
-  const accounts = useWorkbenchStore((s) => s.accounts);
   const settings = useWorkbenchStore((s) => s.settings);
   const scratchRoots = useWorkbenchStore((s) => s.scratchRoots);
   const backgroundSessions = useWorkbenchStore((s) => s.backgroundSessions);
@@ -73,7 +69,6 @@ export function useSidebarModel(filter: SidebarFilter): SidebarView {
   const lockKey = useWorkbenchStore(readOnlyKey);
   const statuses = useMemo(() => parseStatuses(statusKey), [statusKey]);
   const readOnlyIds = useMemo(() => new Set(lockKey.length === 0 ? [] : lockKey.split(KEY_SEPARATOR)), [lockKey]);
-  const accountById = useMemo(() => new Map(accounts.map((account) => [account.id, account])), [accounts]);
   const rows = useMemo(() => buildSidebarRows(tabs, withPendingDelegates(history, backgroundSessions), sessionIdByChat), [tabs, history, sessionIdByChat, backgroundSessions]);
 
   return useMemo(() => {
@@ -84,31 +79,26 @@ export function useSidebarModel(filter: SidebarFilter): SidebarView {
     const statusOf = (row: SidebarRow): ChatStatus | undefined => (row.kind === 'tab' ? statuses.get(row.tab.id) : undefined);
     const indicatorOf = (row: SidebarRow): RowIndicator | null =>
       rowIndicator({ status: statusOf(row), background: backgroundOf(row)?.state, readOnly: row.kind === 'tab' && readOnlyIds.has(row.tab.id) });
-    // «Trabajando»: lo que avanza o espera una respuesta tuya.
-    const isWorking = (row: SidebarRow): boolean => {
-      const indicator = indicatorOf(row);
-      return indicator === 'working' || indicator === 'attention';
-    };
-    const archivedIds = new Set(settings.archivedConversations);
-    const filtered = applySidebarFilter(rows, filter, { isWorking, archivedIds, sessionIdByChat });
+    // «Abierta»: tiene pestaña o su CLI sigue vivo en segundo plano.
+    const isOpen = (row: SidebarRow): boolean => row.kind === 'tab' || backgroundOf(row) !== undefined;
+    // «Te necesita»: pide permiso o acabó en segundo plano y espera tu revisión.
+    const needsYou = (row: SidebarRow): boolean => indicatorOf(row) === 'attention' || backgroundOf(row)?.state === 'done';
+    const filterCtx = { isOpen, needsYou, archivedIds: new Set(settings.archivedConversations), sessionIdByChat };
+    const filtered = applySidebarFilter(rows, filter, filterCtx);
     const groups = groupSidebarRows(filtered.rows, { projects: settings.chatProjects, pinnedIds: new Set(settings.pinnedConversations), scratchRoots, sessionIdByChat, projectOrder: settings.projectOrder });
     const descendantIndicatorsOf = (row: SidebarRow): readonly (RowIndicator | null)[] => descendantRows(row, groups.childrenOf, sessionIdByChat).map(indicatorOf);
-    const visibleToChips =applySidebarFilter(rows, EMPTY_SIDEBAR_FILTER, { isWorking, archivedIds, sessionIdByChat }).rows;
-    const accountIds = new Set(rows.filter(rowAccountKnown).map((row) => row.accountId));
+    const unfiltered = applySidebarFilter(rows, EMPTY_SIDEBAR_FILTER, filterCtx).rows;
     return {
       groups,
+      archived: filtered.archived,
       hiddenCount: filtered.hiddenCount,
-      workingCount: visibleToChips.filter(isWorking).length,
-      providers: [...new Set(rows.map(providerOfRow))],
-      accounts: accounts.filter((account) => accountIds.has(account.id)),
-      filterActive: filter.archived || filter.working || filter.provider !== null || filter.accountId !== null || filter.query.trim().length > 0,
+      openCount: unfiltered.filter(isOpen).length,
+      needCount: unfiltered.filter(needsYou).length,
+      filterActive: filter.scope !== 'all' || filter.query.trim().length > 0,
       statusOf,
       indicatorOf,
       descendantIndicatorsOf,
       backgroundOf,
-      // Sin cuenta conocida no se nombra ninguna (antes salía la activa en todas las compartidas sin apuntar).
-      accountOf: (row) => (findMissingOwner(row, (id) => accountById.has(id)) === undefined && rowAccountKnown(row) ? accountById.get(row.accountId) : undefined),
-      missingOwnerOf: (row) => findMissingOwner(row, (id) => accountById.has(id)),
     };
-  }, [rows, filter, statuses, readOnlyIds, settings, scratchRoots, sessionIdByChat, backgroundSessions, accounts, accountById]);
+  }, [rows, filter, statuses, readOnlyIds, settings, scratchRoots, sessionIdByChat, backgroundSessions]);
 }
