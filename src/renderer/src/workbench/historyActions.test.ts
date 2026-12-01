@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { MageApi } from '@shared/ipc';
-import { DEFAULT_APP_SETTINGS, type AppSettings } from '@shared/settings';
-import { createHistoryActions } from './historyActions';
+import { DEFAULT_APP_SETTINGS, MAX_COLLAPSED_BRANCHES, type AppSettings } from '@shared/settings';
+import { createHistoryActions, settingsWithoutConversation } from './historyActions';
 import type { WorkbenchState } from './workbenchStore';
 
 // Estado mínimo con los ajustes de partida: las acciones solo leen y escriben `settings` y `tabs`.
@@ -43,6 +43,44 @@ describe('toggleProjectCollapsed', () => {
     actions.toggleProjectCollapsed('p:uno');
 
     expect(persistSettings).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('toggleBranchCollapsed', () => {
+  it('toggleBranchCollapsed_twice_restoresList', () => {
+    const { actions, state } = harness({ collapsedBranches: ['otra'] });
+
+    actions.toggleBranchCollapsed('madre');
+    const folded = state().settings.collapsedBranches;
+    actions.toggleBranchCollapsed('madre');
+
+    expect(folded).toEqual(['otra', 'madre']);
+    expect(state().settings.collapsedBranches).toEqual(['otra']);
+  });
+
+  it('toggleBranchCollapsed_overCap_dropsOldest', () => {
+    const full = Array.from({ length: MAX_COLLAPSED_BRANCHES }, (_, index) => `c${index}`);
+    const { actions, state, persistSettings } = harness({ collapsedBranches: full });
+
+    actions.toggleBranchCollapsed('nueva');
+
+    const next = state().settings.collapsedBranches;
+    expect(next).toHaveLength(MAX_COLLAPSED_BRANCHES);
+    expect(next[0]).toBe('c1');
+    expect(next.at(-1)).toBe('nueva');
+    expect(persistSettings).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('settingsWithoutConversation', () => {
+  it('deleteConversation_collapsedBranch_prunesId', () => {
+    const settings = { ...DEFAULT_APP_SETTINGS, pinnedConversations: ['madre', 'x'], archivedConversations: ['madre'], collapsedBranches: ['madre', 'otra'] };
+
+    const pruned = settingsWithoutConversation(settings, 'madre');
+
+    expect(pruned.collapsedBranches).toEqual(['otra']);
+    expect(pruned.pinnedConversations).toEqual(['x']);
+    expect(pruned.archivedConversations).toEqual([]);
   });
 });
 

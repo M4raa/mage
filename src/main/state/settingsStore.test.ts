@@ -10,6 +10,7 @@ const VALID: AppSettings = {
   pinnedConversations: [],
   projectOrder: [],
   collapsedProjects: [],
+  collapsedBranches: [],
   archivedConversations: [],
   theme: 'light',
   accountAvatarsPlacement: 'top',
@@ -239,6 +240,21 @@ describe('SettingsStore.load', () => {
 
     expect(notAnArray.load().collapsedProjects).toEqual([]);
     expect(emptyKey.load().collapsedProjects).toEqual([]);
+  });
+
+  it('collapsedBranches_missing_defaultsToEmpty', () => {
+    const { collapsedBranches: _omitted, ...withoutKey } = VALID;
+    const store = new SettingsStore(deps({ readFile: () => JSON.stringify(withoutKey) }));
+
+    expect(store.load().collapsedBranches).toEqual([]);
+  });
+
+  it('collapsedBranches_garbage_fallsBackToEmpty', () => {
+    const notAnArray = new SettingsStore(deps({ readFile: () => JSON.stringify({ ...VALID, collapsedBranches: 'madre' }) }));
+    const emptyId = new SettingsStore(deps({ readFile: () => JSON.stringify({ ...VALID, collapsedBranches: ['madre', ''] }) }));
+
+    expect(notAnArray.load().collapsedBranches).toEqual([]);
+    expect(emptyId.load().collapsedBranches).toEqual([]);
   });
 
   it('collapsedProjects_valid_roundTrips', () => {

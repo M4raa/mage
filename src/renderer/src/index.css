@@ -331,6 +331,34 @@ body {
   border-radius: var(--mg-radius-island);
 }
 
+/* Árbol de subsesiones: una línea recta a la izquierda y, hacia cada hija, un codo en «L» redondeado. La hija no
+   última lleva además el tramo vertical completo, así que la línea sigue hasta la siguiente hermana. */
+.mg-tree-kid {
+  position: relative;
+  padding-left: 13px;
+}
+.mg-tree-kid::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: -1px;
+  width: 10px;
+  height: 16px;
+  border-left: 1.5px solid var(--color-mg-border-emph);
+  border-bottom: 1.5px solid var(--color-mg-border-emph);
+  border-bottom-left-radius: 8px;
+  pointer-events: none;
+}
+.mg-tree-kid:not(:last-child)::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  border-left: 1.5px solid var(--color-mg-border-emph);
+  pointer-events: none;
+}
+
 /* Animaciones del handoff: pulso de actividad y cursor de streaming. */
 @keyframes mg-pulse {
   0%,

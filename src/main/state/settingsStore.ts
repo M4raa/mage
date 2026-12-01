@@ -127,6 +127,8 @@ const APP_SETTINGS_SCHEMA = z.object({
   projectOrder: z.array(z.string().min(1)).catch([]),
   // Tarjetas de proyecto plegadas (claves de grupo): mismo trato tolerante.
   collapsedProjects: z.array(z.string().min(1)).catch([]),
+  // Creadoras con subsesiones plegadas (ids de conversación): mismo trato tolerante.
+  collapsedBranches: z.array(z.string().min(1)).catch([]),
   archivedConversations: z.array(z.string().min(1)).catch([]),
   // theme opcional en disco: ficheros antiguos (sin la clave) y valores invalidos caen a 'dark' via
   // .catch (frontera laxa; el default preserva el aspecto oscuro actual).

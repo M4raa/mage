@@ -5,6 +5,7 @@ import { describeError } from './describeError';
 import { conversationIdOfTab } from './conversationId';
 import { mergeAccountHistories, moveProjectKey, withNewProjectKeys, type AccountHistory } from './sidebarModel';
 import type { ConversationSummary } from '@shared/conversations';
+import { MAX_COLLAPSED_BRANCHES, type AppSettings } from '@shared/settings';
 
 // Historial de conversaciones y proyectos de chat (F2.5, division del store por dominio): cargar la lista de la
 // cuenta activa y organizar las conversaciones en proyectos. Fuera de `workbenchStore.ts` como las de PR y
@@ -21,7 +22,18 @@ export function withIdPresence(list: readonly string[], id: string, present: boo
   return present ? [...list, id] : list.filter((candidate) => candidate !== id);
 }
 
-export type HistoryActions = Pick<WorkbenchState, 'saveChatProject' | 'deleteChatProject' | 'assignChatProject' | 'loadConversationHistory' | 'togglePinnedConversation' | 'setConversationArchived' | 'ensureProjectOrder' | 'moveProject' | 'toggleProjectCollapsed'>;
+// Los ajustes sin las marcas de una conversación borrada: ya no está fijada, archivada ni plegada. Pura, para que el
+// borrado del store y su test compartan la misma regla.
+export function settingsWithoutConversation(settings: AppSettings, conversationId: string): AppSettings {
+  return {
+    ...settings,
+    pinnedConversations: withIdPresence(settings.pinnedConversations, conversationId, false),
+    archivedConversations: withIdPresence(settings.archivedConversations, conversationId, false),
+    collapsedBranches: withIdPresence(settings.collapsedBranches, conversationId, false),
+  };
+}
+
+export type HistoryActions = Pick<WorkbenchState, 'saveChatProject' | 'deleteChatProject' | 'assignChatProject' | 'loadConversationHistory' | 'togglePinnedConversation' | 'setConversationArchived' | 'ensureProjectOrder' | 'moveProject' | 'toggleProjectCollapsed' | 'toggleBranchCollapsed'>;
 
 export interface HistoryDeps {
   readonly mage: MageApi;
@@ -103,6 +115,16 @@ export function createHistoryActions(deps: HistoryDeps): HistoryActions {
       const current = get().settings.collapsedProjects;
       const next = withIdPresence(current, key, !current.includes(key));
       set((s) => ({ settings: { ...s.settings, collapsedProjects: next } }));
+      deps.persistSettings();
+    },
+
+    // Pliega o despliega las subsesiones de una creadora; lo plegado se guarda con un tope: al pasarlo se descartan las
+    // plegadas hace más tiempo (la lista guarda el orden de plegado).
+    toggleBranchCollapsed: (conversationId) => {
+      const current = get().settings.collapsedBranches;
+      const added = withIdPresence(current, conversationId, !current.includes(conversationId));
+      const next = added.length > MAX_COLLAPSED_BRANCHES ? added.slice(added.length - MAX_COLLAPSED_BRANCHES) : added;
+      set((s) => ({ settings: { ...s.settings, collapsedBranches: next } }));
       deps.persistSettings();
     },
 

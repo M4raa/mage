@@ -47,7 +47,7 @@ import {
 } from './engineBlocks';
 import { removeAlwaysAllow } from './permissionRules';
 import { createSettingsActions } from './settingsActions';
-import { createHistoryActions, withIdPresence } from './historyActions';
+import { createHistoryActions, settingsWithoutConversation, withIdPresence } from './historyActions';
 import { EMPTY_SIDEBAR_FILTER, type AccountConversation, type SidebarFilter } from './sidebarModel';
 import { clearUnseenTurn, markTurnEnded, type UnseenTurns } from './unseenTurn';
 import { createAccountsActions } from './accountsActions';
@@ -671,6 +671,8 @@ export interface WorkbenchState extends PrState, PrActions, PrPanelStoreState, P
   moveProject: (key: string, beforeKey: string | null) => void;
   // Pliega o despliega la tarjeta de un proyecto del lateral (clave de grupo); lo plegado se guarda en los ajustes.
   toggleProjectCollapsed: (key: string) => void;
+  // Pliega o despliega las subsesiones de una creadora (id de conversación); lo plegado se guarda en los ajustes.
+  toggleBranchCollapsed: (conversationId: string) => void;
   // Archiva o desarchiva una conversación del lateral.
   setConversationArchived: (sessionId: string, archived: boolean) => void;
   // Mueve una conversacion (#2) entre cuentas: cierra su pestana si
@@ -2669,13 +2671,7 @@ export function createWorkbenchStore(mage: MageClient) {
       } catch (err) {
         reportActionError(t('errors.workbench.deleteConversationFailed'), err, 'history');
       }
-      set((s) => ({
-        settings: {
-          ...s.settings,
-          pinnedConversations: withIdPresence(s.settings.pinnedConversations, sessionId, false),
-          archivedConversations: withIdPresence(s.settings.archivedConversations, sessionId, false),
-        },
-      }));
+      set((s) => ({ settings: settingsWithoutConversation(s.settings, sessionId) }));
       scheduleSettingsPersist(mage, get);
       await get().loadConversationHistory();
     },
