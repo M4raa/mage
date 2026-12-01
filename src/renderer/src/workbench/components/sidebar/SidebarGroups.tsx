@@ -68,6 +68,27 @@ export function FlatGroup({ kind, title, rows, renderRow, unlimited }: RowListPr
   );
 }
 
+// Bandeja «Te necesitan»: arriba del todo, las conversaciones que piden permiso o esperan tu turno, vengan del
+// proyecto que vengan (aunque su tarjeta esté plegada). Con el atajo de «siguiente» a la derecha, el que resuelve
+// el catálogo (puede estar reasignado), o sin él si se quitó.
+export function NeedsTray({ rows, renderRow, shortcut }: Pick<RowListProps, 'rows' | 'renderRow'> & {
+  readonly shortcut: string | null;
+}): React.JSX.Element {
+  const t = useT();
+  return (
+    <section data-sidebar-group="needs" className="flex flex-col gap-px">
+      <div className="flex items-center gap-[6px] p-[10px_6px_4px] text-[10.5px] font-semibold uppercase tracking-[.06em] text-mg-ter">
+        {t('sidebar.tray.title')}
+        <span data-tray-count={rows.length} className="font-normal normal-case tracking-normal text-mg-muted">{rows.length}</span>
+        {shortcut !== null && <kbd data-tip={t('menu.action.conversationNextNeeding')} className="ml-auto font-mono text-[10px] font-normal normal-case tracking-normal text-mg-muted">{shortcut}</kbd>}
+      </div>
+      <div className="flex flex-col gap-px rounded-[8px] border border-mg-warn-border/30 bg-mg-warn-bg/40 p-[4px]">
+        {rows.map((row) => renderRow(row))}
+      </div>
+    </section>
+  );
+}
+
 // Archivadas: sección al final de la lista, plegada por defecto (el plegado no se guarda). Con una búsqueda activa
 // se abre sola: lo que encuentra no puede quedar escondido.
 export function ArchivedSection({ rows, renderRow, forceOpen }: Pick<RowListProps, 'rows' | 'renderRow'> & {

@@ -4155,7 +4155,8 @@ const CHECKS = [
         await page.screenshot({ path: path.join(runDir, 'subsesion-sin-pestana.png') });
         const chevron = proyecto.locator('[data-row-fold]').first();
         await chevron.click();
-        await page.locator('[data-history-session="vg92-hija"]').waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+        // La hija sigue en la bandeja «Te necesitan» (pide acción): lo que desaparece al plegar es su fila anidada.
+        await hija.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
         medido.madrePlegada = await proyecto.locator('[data-row-branch] > [data-sidebar-row]').first().locator('[data-row-indicator="attention"]').count();
         await page.screenshot({ path: path.join(runDir, 'subsesion-creadora-plegada.png') });
         await chevron.click();
@@ -12366,13 +12367,15 @@ const CHECKS = [
           });
           return { activa: s.activeTabId, oculta: s.tabs.find((t) => t.id !== s.activeTabId)?.id ?? null };
         });
-        const turno = page.locator('[data-sidebar-row]:has([data-row-glyph="turn"])');
+        // Solo la lista: lo que espera además sale repetido en la bandeja «Te necesitan», que mide su propia comprobación.
+        const lista = page.locator('[data-sidebar-list] > :not([data-sidebar-group="needs"])');
+        const turno = lista.locator('[data-sidebar-row]:has([data-row-glyph="turn"])');
         await turno.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-        const glifoDe = (sessionId) => page.locator(`[data-history-session="${sessionId}"] [data-row-glyph]`).getAttribute('data-row-glyph');
+        const glifoDe = (sessionId) => lista.locator(`[data-history-session="${sessionId}"] [data-row-glyph]`).getAttribute('data-row-glyph');
         const medido = {
-          filasTurno: await page.locator('[data-row-glyph="turn"]').count(),
+          filasTurno: await lista.locator('[data-row-glyph="turn"]').count(),
           pastilla: (await turno.locator('[data-row-indicator="turn"]').textContent())?.trim() ?? null,
-          visibles: await page.locator('[data-row-glyph="visible"]').count(),
+          visibles: await lista.locator('[data-row-glyph="visible"]').count(),
           cerrada: await glifoDe('vg-q02-pin'),
           trabajando: await glifoDe('vg-q02-p2'),
           permiso: await glifoDe('vg-q02-un'),
@@ -12393,6 +12396,70 @@ const CHECKS = [
         return { ok, detail: JSON.stringify({ medido, despues }) };
       } finally {
         await page.evaluate((estado) => window.__mageDev.store.setState(estado), antes);
+        await restoreSidebar(page, previo);
+      }
+    },
+  },
+  {
+    // Lo que espera una decisión tuya sube a una bandeja arriba del todo, con el proyecto de cada fila, y Ctrl+J salta
+    // a la siguiente. Una pestaña que pide permiso hace de «necesita»; no se reabre ninguna conversación del historial
+    // (abriría un CLI): el salto se mide solo sobre pestañas. Sin Enter ni CLI; el estado se siembra y se restaura.
+    name: 'Lateral: la bandeja «Te necesitan» reúne lo que espera y Ctrl+J salta a la siguiente',
+    state: { tabs: 2 },
+    async run(page, { runDir }) {
+      const previo = await seedSidebar(page);
+      const antes = await page.evaluate(() => ({
+        activeTabId: window.__mageDev.store.getState().activeTabId,
+        statusByChat: window.__mageDev.store.getState().statusByChat,
+        notifications: window.__mageDev.notifications.getState(),
+      }));
+      try {
+        const ids = await page.evaluate(() => {
+          const s = window.__mageDev.store.getState();
+          const otra = s.tabs.find((t) => t.id !== s.activeTabId);
+          window.__mageDev.store.setState({ statusByChat: { ...s.statusByChat, [otra?.id ?? '']: 'needs_permission' } });
+          return { activa: s.activeTabId, otra: otra?.id ?? null, tituloOtra: otra?.title ?? null };
+        });
+        const bandeja = page.locator('[data-sidebar-group="needs"]');
+        await bandeja.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const lista = page.locator('[data-sidebar-list]');
+        const medido = {
+          filas: await bandeja.locator('[data-sidebar-row]').count(),
+          glifo: await bandeja.locator('[data-row-glyph]').first().getAttribute('data-row-glyph'),
+          proyecto: ((await bandeja.locator('[data-tray-project]').first().textContent()) ?? '').trim(),
+          contador: await bandeja.locator('[data-tray-count]').getAttribute('data-tray-count'),
+          atajo: ((await bandeja.locator('kbd').textContent()) ?? '').trim(),
+          primera: await lista.evaluate((el) => el.firstElementChild?.getAttribute('data-sidebar-group') ?? null),
+        };
+        await page.locator('[data-chat-sidebar]').screenshot({ path: path.join(runDir, 'lateral-bandeja-te-necesitan.png') });
+        // Con un selector activo la bandeja no está (el selector ya hace su trabajo); al quitarlo vuelve.
+        await page.locator('[data-sidebar-scope="need"]').click();
+        await bandeja.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+        await page.locator('[data-sidebar-scope="all"]').click();
+        await bandeja.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        // Ctrl+J con la otra pestaña pidiendo permiso: va a ella.
+        await page.keyboard.press('ControlOrMeta+KeyJ');
+        await page.waitForFunction((id) => window.__mageDev.store.getState().activeTabId === id, ids.otra, { timeout: CONFIG.actionTimeoutMs });
+        // Sin nada que espere, un aviso informativo de 2,5 s y la pestaña activa no cambia.
+        await page.evaluate(() => window.__mageDev.store.setState({ statusByChat: {} }));
+        await bandeja.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+        await page.keyboard.press('ControlOrMeta+KeyJ');
+        await page.waitForFunction(() => window.__mageDev.notifications.getState().toasts.length > 0, undefined, { timeout: CONFIG.actionTimeoutMs });
+        const aviso = await page.evaluate(() => {
+          const toast = window.__mageDev.notifications.getState().toasts[0];
+          return { titulo: toast.title, nivel: toast.level, ms: toast.timeoutMs, activa: window.__mageDev.store.getState().activeTabId };
+        });
+        const ok =
+          ids.otra !== null && medido.filas === 1 && medido.glifo === 'attention' && medido.proyecto.length > 0 && medido.contador === '1' &&
+          medido.atajo.length > 0 && medido.primera === 'needs' &&
+          aviso.titulo === ui('sidebar.tray.none') && aviso.nivel === 'info' && aviso.ms === 2500 && aviso.activa === ids.otra;
+        return { ok, detail: JSON.stringify({ ids, medido, aviso }) };
+      } finally {
+        await page.evaluate((estado) => {
+          window.__mageDev.store.setState({ statusByChat: estado.statusByChat });
+          window.__mageDev.store.getState().setActiveTab(estado.activeTabId);
+          window.__mageDev.notifications.setState(estado.notifications, true);
+        }, antes);
         await restoreSidebar(page, previo);
       }
     },

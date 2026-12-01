@@ -1638,6 +1638,7 @@ export interface MessageValues {
   readonly "menu.action.appToggleInspector": never;
   readonly "menu.action.appToggleSidebar": never;
   readonly "menu.action.conversationNew": never;
+  readonly "menu.action.conversationNextNeeding": never;
   readonly "menu.action.openWindowError": never;
   readonly "menu.action.permissionAllow": never;
   readonly "menu.action.permissionAllowAlways": never;
@@ -2730,6 +2731,9 @@ export interface MessageValues {
   readonly "sidebar.tab.status.streaming": never;
   readonly "sidebar.tab.status.yourTurn": never;
   readonly "sidebar.tab.tip": { readonly "model": string | number; readonly "provider": string | number };
+  readonly "sidebar.tray.none": never;
+  readonly "sidebar.tray.noProject": never;
+  readonly "sidebar.tray.title": never;
   readonly "sidebar.unassigned.title": never;
   readonly "tabs.bar.listLabel": never;
   readonly "tabs.bar.listPaneLabel": { readonly "path": string | number };

@@ -132,6 +132,20 @@ export function displayKeyCombo(combo: ParsedKeyCombo, isMac: boolean): string {
   return parts.join('+');
 }
 
+// Combinacion EFECTIVA de una accion: el override del usuario si es valido, si no el default del catalogo. Un
+// override presente pero MALFORMADO (combinacion invalida) se trata como "sin override" y cae al default — nunca
+// deja la accion sin atajo por un valor corrupto en el fichero (§5). Vive aqui (sin dependencias) para que la lean
+// tambien los componentes que el catalogo de acciones importa, sin cerrar un ciclo de modulos con el.
+export function effectiveCombo(
+  action: { readonly id: string; readonly defaultKeys: string | null },
+  overrides: readonly { readonly actionId: string; readonly keys: string }[],
+): ParsedKeyCombo | null {
+  const override = overrides.find((o) => o.actionId === action.id);
+  const fromOverride = override === undefined ? null : parseKeyCombo(override.keys);
+  if (fromOverride !== null) return fromOverride;
+  return action.defaultKeys === null ? null : parseKeyCombo(action.defaultKeys);
+}
+
 // ¿Es una combinacion "letra/digito suelto sin modificador"? Regla general de §3.2: estas nunca se
 // resuelven mientras el foco esta en un campo de texto editable (si no, escribir en el prompt con un
 // atajo de una tecla pendiente seria imposible). Tab/Enter/Escape/flechas NO entran aqui: deben seguir

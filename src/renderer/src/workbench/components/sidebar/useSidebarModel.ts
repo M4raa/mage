@@ -1,14 +1,17 @@
 import { useMemo } from 'react';
 import { useWorkbenchStore, type WorkbenchState } from '../../workbenchStore';
 import type { ChatStatus } from '../../types';
-import { backgroundOfConversation, type BackgroundSession } from '../../backgroundWork';
+import type { BackgroundSession } from '../../backgroundWork';
 import { visibleTabIds } from '../../splitLayout';
+import { makeBackgroundOf } from '../../sidebarSnapshot';
 import {
   applySidebarFilter,
   buildSidebarRows,
   groupSidebarRows,
   makeGlyphOf,
+  needsTray,
   needsYou,
+  projectNameOfRow,
   sidebarRowId,
   descendantRows,
   withPendingDelegates,
@@ -57,6 +60,10 @@ function parseStatuses(key: string): ReadonlyMap<string, ChatStatus> {
 
 export interface SidebarView {
   readonly groups: SidebarGroups;
+  // Bandeja «Te necesitan»: sobre todas las filas no archivadas, sin el filtro (con filtro activo no se enseña).
+  readonly tray: readonly SidebarRow[];
+  // Proyecto de una fila para la bandeja, o null si va a «Sin proyecto».
+  readonly projectNameOf: (row: SidebarRow) => string | null;
   // Archivadas (filtradas solo por la búsqueda; vacías con «Abiertas» o «Te necesitan»).
   readonly archived: readonly SidebarRow[];
   readonly hiddenCount: number;
@@ -90,10 +97,7 @@ export function useSidebarModel(filter: SidebarFilter): SidebarView {
   const rows = useMemo(() => buildSidebarRows(tabs, withPendingDelegates(history, backgroundSessions), sessionIdByChat), [tabs, history, sessionIdByChat, backgroundSessions]);
 
   return useMemo(() => {
-    const backgroundOf = (row: SidebarRow): BackgroundSession | undefined => {
-      const id = sidebarRowId(row, sessionIdByChat);
-      return row.kind === 'history' && id !== undefined ? backgroundOfConversation(backgroundSessions, id) : undefined;
-    };
+    const backgroundOf = makeBackgroundOf(backgroundSessions, sessionIdByChat);
     const statusOf = (row: SidebarRow): ChatStatus | undefined => (row.kind === 'tab' ? statuses.get(row.tab.id) : undefined);
     const glyphOf = makeGlyphOf({ statuses, readOnlyIds, unseenIds, visibleIds, backgroundOf });
     // «Abierta»: tiene pestaña o su CLI sigue vivo en segundo plano.
@@ -102,11 +106,14 @@ export function useSidebarModel(filter: SidebarFilter): SidebarView {
     const rowNeedsYou = (row: SidebarRow): boolean => needsYou(glyphOf(row));
     const filterCtx = { isOpen, needsYou: rowNeedsYou, archivedIds: new Set(settings.archivedConversations), sessionIdByChat };
     const filtered = applySidebarFilter(rows, filter, filterCtx);
-    const groups = groupSidebarRows(filtered.rows, { projects: settings.chatProjects, pinnedIds: new Set(settings.pinnedConversations), scratchRoots, sessionIdByChat, projectOrder: settings.projectOrder });
+    const groupCtx = { projects: settings.chatProjects, pinnedIds: new Set(settings.pinnedConversations), scratchRoots, sessionIdByChat, projectOrder: settings.projectOrder };
+    const groups = groupSidebarRows(filtered.rows, groupCtx);
     const descendantGlyphsOf = (row: SidebarRow): readonly RowGlyph[] => descendantRows(row, groups.childrenOf, sessionIdByChat).map(glyphOf);
     const unfiltered = applySidebarFilter(rows, EMPTY_SIDEBAR_FILTER, filterCtx).rows;
     return {
       groups,
+      tray: needsTray(unfiltered, glyphOf),
+      projectNameOf: (row) => projectNameOfRow(row, groupCtx),
       archived: filtered.archived,
       hiddenCount: filtered.hiddenCount,
       openCount: unfiltered.filter(isOpen).length,
