@@ -35,6 +35,13 @@ las carpetas que autorices. Además toca cosas sensibles por diseño:
   usuario aparece como `~` y lo que tenga forma de credencial se escribe `[REDACTED]`. Al llegar a 1 MiB pasa a
   `auth.log.1` (pisando el anterior) y empieza otro, así que nunca ocupa más de 2 MiB. En Linux y macOS se crea
   legible solo por tu usuario (`0600`).
+- Las imágenes y los PDF del panel Ficheros se enseñan por un esquema propio de solo lectura (`mage-file:`), solo en las
+  ventanas de Mage: la URL lleva un token que Mage emite para ficheros que ya puede leer (nunca una ruta), el esquema
+  sirve solo imágenes y PDF, solo ficheros regulares (una carpeta o un FIFO con nombre de imagen cuentan como
+  inexistentes), y cada respuesta prohíbe scripts, así que un SVG o un PDF que escriba un agente no ejecutan nada.
+  «Abrir fuera» abre con la aplicación del sistema solo documentos de una lista blanca (imágenes, PDF, texto y datos,
+  ofimática, audio y vídeo); cualquier otro fichero —programas, scripts, accesos directos como `.url`, páginas HTML o
+  SVG, ficheros sin extensión y tipos desconocidos— se muestra en su carpeta, sin abrirlo.
 - Un **proxy local** en `127.0.0.1` para los proveedores compatibles con la API de OpenAI.
 - Un **host local** para otros clientes de la misma máquina (terminal, widget, MCP): un *named pipe* en Windows o
   un socket Unix en Linux y macOS (directorio `0700`, socket `0600`), nunca un puerto de red. Hay dos credenciales:

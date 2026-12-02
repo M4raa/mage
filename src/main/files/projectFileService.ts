@@ -32,7 +32,8 @@ const PDF_MIME = 'application/pdf';
 export const MAX_PROJECT_FILE_BYTES = 2 * 1024 * 1024;
 
 export interface ProjectFileDeps {
-  readonly exists: (path: string) => boolean;
+  // ¿Existe y es un fichero regular? Una carpeta, un FIFO, un socket o un dispositivo cuentan como «no existe».
+  readonly isRegularFile: (path: string) => boolean;
   readonly readFile: (path: string) => string;
   readonly writeFile: (path: string, content: string) => void;
   // mtime en ms, o null si el fichero no existe. Es el testigo del compare-and-swap.
@@ -89,7 +90,7 @@ export class ProjectFileService {
     // Fuera de las raices y sin aprobar: no es un error, es una PREGUNTA pendiente. El panel la ve por
     // `outsideCwd` y ofrece abrirlo (dialogo en main); el contenido no sale hasta entonces.
     if (!allowed) return { path, content: null, mtimeMs: null, tooLarge: false, outsideCwd: true };
-    if (!this.deps.exists(path)) {
+    if (!this.deps.isRegularFile(path)) {
       // No es un caso raro: el agente pudo crear el fichero y borrarlo despues, o la conversacion se
       // reabrio en otra maquina. Se dice claro en vez de devolver un contenido vacio que se veria como
       // un fichero de verdad.
@@ -110,6 +111,7 @@ export class ProjectFileService {
     const { realPath, allowed } = this.classify(target);
     this.assertServableMedia(realPath);
     if (!allowed) return { kind: 'outside' };
+    if (!this.deps.isRegularFile(realPath)) return { kind: 'missing' };
     const mtimeMs = this.deps.mtimeMs(realPath);
     if (mtimeMs === null) return { kind: 'missing' };
     const bytes = this.deps.byteLength(realPath);
@@ -127,7 +129,7 @@ export class ProjectFileService {
     const { realPath, allowed } = this.classify(target);
     if (!allowed) throw new Error(`No se puede leer un libro que Ficheros no puede abrir: ${realPath}`);
     if (!isWorkbookName(realPath)) throw new Error(`Solo se leen como hoja los libros .xlsx y .xlsm, no: ${realPath}`);
-    if (!this.deps.exists(realPath)) throw new Error(`No existe el libro: ${realPath}`);
+    if (!this.deps.isRegularFile(realPath)) throw new Error(`No existe el libro: ${realPath}`);
     const bytes = this.deps.byteLength(realPath);
     if (bytes > MAX_XLSX_BYTES) {
       throw new UserFacingError(localized('errors.files.xlsxTooLarge', { bytes: String(bytes), max: String(MAX_XLSX_BYTES) }));

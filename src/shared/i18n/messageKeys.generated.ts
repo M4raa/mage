@@ -643,6 +643,7 @@ export interface MessageValues {
   readonly "chat.files.save": never;
   readonly "chat.files.saveFile": { readonly "name": string | number };
   readonly "chat.files.saving": never;
+  readonly "chat.files.shownInFolder": never;
   readonly "chat.files.title": { readonly "count": string | number };
   readonly "chat.files.tooLarge": never;
   readonly "chat.files.writeFailed": never;

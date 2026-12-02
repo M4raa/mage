@@ -864,13 +864,18 @@ export interface ProjectFileContent {
 //   - `ok`       -> `url` es del esquema `mage-file:` (la emite main solo para ficheros que ya puede leer).
 //                   `pages` solo en un PDF cuyas páginas se pudieron contar.
 //   - `outside`  -> fuera de la carpeta y sin aprobar (como `outsideCwd` de `ProjectFileContent`).
-//   - `missing`  -> no existe (el agente lo creó y lo borró, o la conversación se reabrió en otra máquina).
+//   - `missing`  -> no existe o no es un fichero regular (una carpeta, un FIFO…); el agente pudo crearlo y borrarlo, o la
+//                   conversación se reabrió en otra máquina.
 //   - `tooLarge` -> pasa del tope que se sirve; no se pinta.
 export type ProjectFileMedia =
   | { readonly kind: 'ok'; readonly url: string; readonly bytes: number; readonly mtimeMs: number; readonly pages?: number }
   | { readonly kind: 'outside' }
   | { readonly kind: 'missing' }
   | { readonly kind: 'tooLarge'; readonly bytes: number };
+
+// Qué hizo «Abrir fuera»: `opened` lo abrió con la aplicación del sistema; `revealed` lo mostró en su carpeta sin abrirlo
+// (no es un documento de la lista blanca) y la interfaz lo dice.
+export type OpenOutsideResult = 'opened' | 'revealed';
 
 // Las filas de una hoja como texto, ya recortadas a los topes de `sheetLimits`. Las filas pueden tener distinta longitud
 // (una celda vacía al final no se guarda): quien las pinta rellena hasta la más ancha.
@@ -1330,9 +1335,10 @@ export interface MageApi {
   // Una hoja de un libro .xlsx/.xlsm, de solo lectura. Lanza si el fichero no es un libro, si el panel no puede leerlo,
   // si pasa del tope de tamaño o si `sheetIndex` no existe.
   projectFileSheet(params: ReadProjectSheetParams): Promise<SheetView>;
-  // Abre fuera de Mage un fichero que el panel ya puede leer: con la aplicación del SO, salvo los programas (.bat, .sh,
-  // .exe…), que se muestran en su carpeta sin ejecutarlos. Lanza si el panel no puede leer ese fichero.
-  openFileOutside(params: ReadProjectFileParams): Promise<void>;
+  // Abre fuera de Mage un fichero que el panel ya puede leer: con la aplicación del SO solo si es un documento de una
+  // lista blanca (imágenes, PDF, texto y datos, ofimática, multimedia); lo demás se muestra en su carpeta sin abrirlo
+  // ('revealed'). Lanza si el panel no puede leer ese fichero.
+  openFileOutside(params: ReadProjectFileParams): Promise<OpenOutsideResult>;
   // Texto de los bloques de pensamiento de una conversacion, EN ORDEN. El CLI persiste sus bloques
   // `thinking` vacios, asi que este es el unico sitio donde existe el cuerpo al reanudar. Vacio para
   // una conversacion anterior a esto o sin pensamiento ninguno.

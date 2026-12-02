@@ -641,6 +641,7 @@
   "chat.files.save": "Save",
   "chat.files.saveFile": "Save {name}",
   "chat.files.saving": "Saving…",
+  "chat.files.shownInFolder": "This file type is shown in its folder instead of being opened",
   "chat.files.title": "FILES ({count})",
   "chat.files.tooLarge": "The file is too large to view here. Open it in your editor.",
   "chat.files.writeFailed": "failed",

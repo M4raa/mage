@@ -3,6 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { isRegularFile } from './fileProbes';
 import { ProjectFileService } from './projectFileService';
 
 const temporaryDirs: string[] = [];
@@ -32,7 +33,7 @@ describe('A04 — frontera del panel de archivos', () => {
   it('A04_panelDeArchivos_junctionExterno_exigeAprobacion', () => {
     const { cwd, outside } = linkedFixture();
     const service = new ProjectFileService({
-      exists: existsSync,
+      isRegularFile,
       readFile: (path) => readFileSync(path, 'utf8'),
       writeFile: (path, content) => writeFileSync(path, content),
       mtimeMs: (path) => existsSync(path) ? statSync(path).mtimeMs : null,
@@ -53,7 +54,7 @@ describe('A04 — frontera del panel de archivos', () => {
 });
 
 function diskService(approved: (path: string) => boolean = () => false) {
-  return new ProjectFileService({ exists: existsSync, readFile: (p) => readFileSync(p, 'utf8'),
+  return new ProjectFileService({ isRegularFile, readFile: (p) => readFileSync(p, 'utf8'),
     writeFile: (p, content) => writeFileSync(p, content), mtimeMs: (p) => existsSync(p) ? statSync(p).mtimeMs : null,
     byteLength: (p) => statSync(p).size, isAllowedOutsideCwd: () => false, isApprovedOutside: approved, isTouchedByConversation: () => false, ...mediaDeps });
 }

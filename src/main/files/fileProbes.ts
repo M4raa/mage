@@ -1,4 +1,4 @@
-import { closeSync, openSync, readFileSync, readSync, statSync } from 'node:fs';
+import { closeSync, existsSync, openSync, readFileSync, readSync, statSync } from 'node:fs';
 import { countPdfPages, MAX_PDF_PAGE_COUNT_BYTES } from './pdfPages';
 
 // Sondeos baratos de un fichero en disco para el panel «Ficheros».
@@ -10,6 +10,12 @@ export const BINARY_SNIFF_BYTES = 8 * 1024;
 // UTF-16 también lleva NULs y se trata como binario: leído como UTF-8 se vería igual de ilegible.
 export function hasNulByte(head: Uint8Array): boolean {
   return head.includes(0);
+}
+
+// ¿Existe y es un fichero regular? Una carpeta, un FIFO, un socket o un dispositivo con nombre de fichero dan false, igual
+// que si no existiera: abrirlos para leer puede lanzar (carpeta) o bloquear main para siempre (FIFO sin escritor).
+export function isRegularFile(path: string): boolean {
+  return existsSync(path) && statSync(path).isFile();
 }
 
 export function isBinaryFile(path: string): boolean {

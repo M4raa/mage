@@ -90,13 +90,21 @@ export interface MediaHandlerDeps {
   readonly registry: Pick<MediaTokenRegistry, 'resolve'>;
   // Ruta real de una ruta (enlaces resueltos). Si ya no es la que se aprobó, el fichero cambió por un enlace.
   readonly realPathOf: (path: string) => string;
-  // Tamaño en bytes, o null si no existe o no es un fichero.
-  readonly sizeOf: (path: string) => number | null;
-  readonly readBody: (path: string) => Promise<MediaBody>;
+  // Abre el fichero YA resuelto y lo deja listo para servir, o null si no existe, no es un fichero regular o ya no es el
+  // que se aprobó. Tamaño y bytes salen del MISMO descriptor (ver `openRegularFile`): lo que se compruebe y lo que se sirva
+  // no puede ser dos ficheros distintos aunque el enlace cambie entre una cosa y otra.
+  readonly open: (realPath: string) => OpenedMedia | null;
 }
 
 // Lo que acepta `new Response(...)` como cuerpo (el entorno de main no trae el tipo `BodyInit`).
-type MediaBody = ConstructorParameters<typeof Response>[0];
+export type MediaBody = ConstructorParameters<typeof Response>[0];
+
+// Un fichero abierto. Quien lo abre lo cierra: o consume `body()` (que lo cierra al terminar) o llama a `close()`.
+export interface OpenedMedia {
+  readonly size: number;
+  readonly body: () => MediaBody;
+  readonly close: () => void;
+}
 
 function statusResponse(status: number, headers: Readonly<Record<string, string>> = {}): Response {
   return new Response(null, { status, headers });
@@ -110,9 +118,12 @@ export function createMediaHandler(deps: MediaHandlerDeps): (request: Request) =
     if (realPath === null || mime === null) return statusResponse(403);
     // Entre emitir el token y servir, el fichero pudo pasar a ser un enlace a otra parte.
     if (deps.realPathOf(realPath) !== realPath) return statusResponse(403);
-    const size = deps.sizeOf(realPath);
-    if (size === null) return statusResponse(404);
-    if (size > MAX_MEDIA_BYTES) return statusResponse(413);
-    return new Response(await deps.readBody(realPath), { status: 200, headers: { ...MEDIA_RESPONSE_HEADERS, 'Content-Type': mime } });
+    const file = deps.open(realPath);
+    if (file === null) return statusResponse(404);
+    if (file.size > MAX_MEDIA_BYTES) {
+      file.close();
+      return statusResponse(413);
+    }
+    return new Response(file.body(), { status: 200, headers: { ...MEDIA_RESPONSE_HEADERS, 'Content-Type': mime } });
   };
 }

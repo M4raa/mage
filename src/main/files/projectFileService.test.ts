@@ -17,7 +17,7 @@ function service(files: Record<string, { readonly content: string; readonly mtim
     files[path] = { content, mtimeMs: (files[path]?.mtimeMs ?? 0) + 1000 };
   });
   const svc = new ProjectFileService({
-    exists: (path) => path in files,
+    isRegularFile: (path) => path in files,
     readFile: (path) => files[path]?.content ?? '',
     writeFile,
     mtimeMs: (path) => files[path]?.mtimeMs ?? null,
@@ -47,6 +47,17 @@ describe('ProjectFileService.read', () => {
     const { svc } = service({});
 
     expect(svc.read({ cwd: CWD, path: FILE })).toEqual({ path: FILE, content: null, mtimeMs: null, tooLarge: false });
+  });
+
+  it('read_noEsUnFicheroRegular_contentNullSinAbrirlo', () => {
+    // Carpeta, FIFO, socket o dispositivo: abrirlos para mirar los primeros bytes puede lanzar o bloquear main.
+    const isBinary = vi.fn(() => false);
+    const readFile = vi.fn(() => '');
+    const { svc } = service({}, { isRegularFile: () => false, isBinary, readFile });
+
+    expect(svc.read({ cwd: CWD, path: FILE })).toEqual({ path: FILE, content: null, mtimeMs: null, tooLarge: false });
+    expect(isBinary).not.toHaveBeenCalled();
+    expect(readFile).not.toHaveBeenCalled();
   });
 
   it('read_ficheroVacio_devuelveCadenaVacia', () => {
@@ -200,6 +211,17 @@ describe('ProjectFileService.media', () => {
     const { svc } = service({});
 
     expect(svc.media({ cwd: CWD, path: 'img/a.png' })).toEqual({ kind: 'missing' });
+  });
+
+  it.each(['datos.pdf', 'img/carpeta.png'])('media_%sNoEsUnFicheroRegular_missingSinEmitirNiContar', (name) => {
+    // Una carpeta o un FIFO con nombre de imagen: «existe» (tiene mtime) pero no es un fichero. Es lo mismo que no existir.
+    const issueMediaUrl = vi.fn(() => 'mage-file://v/tok');
+    const countPages = vi.fn(() => 1);
+    const { svc } = service({}, { mtimeMs: () => 5, byteLength: () => 0, isRegularFile: () => false, issueMediaUrl, countPages });
+
+    expect(svc.media({ cwd: CWD, path: name })).toEqual({ kind: 'missing' });
+    expect(issueMediaUrl).not.toHaveBeenCalled();
+    expect(countPages).not.toHaveBeenCalled();
   });
 
   it('media_overCap_tooLargeWithBytes', () => {

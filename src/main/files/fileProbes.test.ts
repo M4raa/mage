@@ -1,8 +1,9 @@
-import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { BINARY_SNIFF_BYTES, countPdfFilePages, hasNulByte, isBinaryFile } from './fileProbes';
+import { BINARY_SNIFF_BYTES, countPdfFilePages, hasNulByte, isBinaryFile, isRegularFile } from './fileProbes';
 import { MAX_PDF_PAGE_COUNT_BYTES } from './pdfPages';
 
 const temporaryDirs: string[] = [];
@@ -29,6 +30,39 @@ describe('hasNulByte', () => {
 
   it('hasNulByte_empty_false', () => {
     expect(hasNulByte(new Uint8Array())).toBe(false);
+  });
+});
+
+describe('isRegularFile', () => {
+  it('isRegularFile_regularFile_true', () => {
+    expect(isRegularFile(fileWith('x'))).toBe(true);
+  });
+
+  it('isRegularFile_emptyRegularFile_true', () => {
+    expect(isRegularFile(fileWith(''))).toBe(true);
+  });
+
+  it('isRegularFile_directoryNamedLikeAPdf_false', () => {
+    // El caso medido: una carpeta `datos.pdf` hacía lanzar EISDIR a quien intentaba leerla.
+    const dir = join(realpathSync.native(mkdtempSync(join(tmpdir(), 'mage-probes-'))), 'datos.pdf');
+    temporaryDirs.push(join(dir, '..'));
+    mkdirSync(dir);
+
+    expect(isRegularFile(dir)).toBe(false);
+  });
+
+  it('isRegularFile_missing_false', () => {
+    expect(isRegularFile(join(tmpdir(), 'mage-no-existe-sondeo.bin'))).toBe(false);
+  });
+
+  // Un FIFO sin escritor bloquea `readFileSync` para siempre: solo existe en POSIX.
+  it.skipIf(process.platform === 'win32')('isRegularFile_fifoNamedLikeAPdf_falseWithoutBlocking', () => {
+    const dir = realpathSync.native(mkdtempSync(join(tmpdir(), 'mage-probes-')));
+    temporaryDirs.push(dir);
+    const fifo = join(dir, 'informe.pdf');
+    execFileSync('mkfifo', [fifo]);
+
+    expect(isRegularFile(fifo)).toBe(false);
   });
 });
 

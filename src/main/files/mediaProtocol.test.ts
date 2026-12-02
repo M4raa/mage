@@ -1,7 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createMediaHandler, MAX_MEDIA_BYTES, MediaTokenRegistry, mediaMimeOf, type MediaHandlerDeps } from './mediaProtocol';
+import { createMediaHandler, MAX_MEDIA_BYTES, MediaTokenRegistry, mediaMimeOf, type MediaHandlerDeps, type OpenedMedia } from './mediaProtocol';
 
 const PNG = process.platform === 'win32' ? 'C:\\proj\\img\\a.png' : '/proj/img/a.png';
+
+// Un fichero abierto de mentira: `size` y el texto del cuerpo; `close` para ver si se cierra sin servirlo.
+function openedFile(size = 8, body = 'PNGDATA'): OpenedMedia & { readonly close: ReturnType<typeof vi.fn> } {
+  return { size, body: () => body, close: vi.fn() };
+}
 
 function handlerFor(overrides: Partial<MediaHandlerDeps> = {}) {
   const registry = new MediaTokenRegistry(() => 'tok-1');
@@ -9,8 +14,7 @@ function handlerFor(overrides: Partial<MediaHandlerDeps> = {}) {
   const deps: MediaHandlerDeps = {
     registry,
     realPathOf: (path) => path,
-    sizeOf: () => 8,
-    readBody: async () => 'PNGDATA',
+    open: () => openedFile(),
     ...overrides,
   };
   return { handle: createMediaHandler(deps), url, deps };
@@ -123,31 +127,46 @@ describe('createMediaHandler', () => {
     expect(response.headers.get('content-security-policy')).toBe("default-src 'none'; style-src 'unsafe-inline'");
   });
 
-  it('handle_overCap_413', async () => {
-    const { handle, url } = handlerFor({ sizeOf: () => MAX_MEDIA_BYTES + 1 });
+  it('handle_overCap_413AndClosesTheFileWithoutReadingIt', async () => {
+    const file = openedFile(MAX_MEDIA_BYTES + 1);
+    const body = vi.spyOn(file, 'body');
+    const { handle, url } = handlerFor({ open: () => file });
 
     expect((await handle(new Request(url))).status).toBe(413);
+    expect(file.close).toHaveBeenCalledTimes(1);
+    expect(body).not.toHaveBeenCalled();
   });
 
   it('handle_atCap_200', async () => {
-    const { handle, url } = handlerFor({ sizeOf: () => MAX_MEDIA_BYTES });
+    const { handle, url } = handlerFor({ open: () => openedFile(MAX_MEDIA_BYTES) });
 
     expect((await handle(new Request(url))).status).toBe(200);
   });
 
   it('handle_realPathChangedSinceIssue_403', async () => {
     // Entre emitir el token y servir, el fichero pasó a ser un enlace a otra parte.
-    const readBody = vi.fn(async () => 'SECRETO');
-    const { handle, url } = handlerFor({ realPathOf: () => '/otro/secreto.png', readBody });
+    const open = vi.fn(() => openedFile(8, 'SECRETO'));
+    const { handle, url } = handlerFor({ realPathOf: () => '/otro/secreto.png', open });
 
     const response = await handle(new Request(url));
 
     expect(response.status).toBe(403);
-    expect(readBody).not.toHaveBeenCalled();
+    expect(open).not.toHaveBeenCalled();
   });
 
-  it('handle_missingFile_404', async () => {
-    const { handle, url } = handlerFor({ sizeOf: () => null });
+  it('handle_serves_theResolvedPathTheTokenWasIssuedFor', async () => {
+    // Se abre la ruta REAL aprobada, nunca otra: lo que se sirve es lo que se comprobó.
+    const open = vi.fn(() => openedFile());
+    const { handle, url } = handlerFor({ open });
+
+    await handle(new Request(url));
+
+    expect(open).toHaveBeenCalledWith(PNG);
+  });
+
+  it('handle_missingOrNotRegularOrSwappedFile_404', async () => {
+    // `open` devuelve null para lo que no existe, no es un fichero regular o ya no es el aprobado.
+    const { handle, url } = handlerFor({ open: () => null });
 
     expect((await handle(new Request(url))).status).toBe(404);
   });
@@ -165,7 +184,7 @@ describe('createMediaHandler', () => {
     // Defensa en profundidad: aunque se hubiera emitido un token para un .html, nunca se sirve.
     const registry = new MediaTokenRegistry(() => 'tok-html');
     const html = process.platform === 'win32' ? 'C:\\proj\\a.html' : '/proj/a.html';
-    const handle = createMediaHandler({ registry, realPathOf: (p) => p, sizeOf: () => 3, readBody: async () => '<b>' });
+    const handle = createMediaHandler({ registry, realPathOf: (p) => p, open: () => openedFile(3, '<b>') });
 
     expect((await handle(new Request(registry.issue(html, 1)))).status).toBe(403);
   });

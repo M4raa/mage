@@ -1,7 +1,8 @@
 import { basename } from 'node:path';
 import { localized, UserFacingError } from '@shared/i18n/localizedText';
 import { parseLoopbackHttpUrl } from './agentEnv';
-import { opensAsProgram } from './launchableExtensions';
+import type { OpenOutsideResult } from '@shared/ipc';
+import { isOpenableDocument } from './openableExtensions';
 import { buildPrivateBrowserCommand, privateBrowserCandidates } from './openTargets';
 
 // Dependencias inyectables (SO/FS) -> testable sin tocar electron ni el disco.
@@ -54,14 +55,17 @@ export class OpenWithService {
     if (error.length > 0) throw new Error(`No se pudo abrir la ruta "${path}": ${error}`);
   }
 
-  // Abre un fichero que escribió un agente (Ficheros → «Abrir fuera»). Un programa (.bat, .sh, .exe…) NO se abre, porque
-  // abrirlo lo ejecutaría: se muestra en su carpeta y el usuario decide. Lo demás va a la aplicación asociada del SO.
-  async openOutside(path: string): Promise<void> {
-    if (opensAsProgram(path)) {
+  // Abre un fichero que escribió un agente (Ficheros → «Abrir fuera»). Solo los documentos de la lista blanca van a la
+  // aplicación asociada del SO; todo lo demás (programas, accesos directos, código, tipos desconocidos) NO se abre,
+  // porque abrirlo podría ejecutarlo: se muestra en su carpeta y el usuario decide. Dice qué se hizo para que la
+  // interfaz pueda avisar.
+  async openOutside(path: string): Promise<OpenOutsideResult> {
+    if (!isOpenableDocument(path)) {
       this.reveal(path);
-      return;
+      return 'revealed';
     }
     await this.openPath(path);
+    return 'opened';
   }
 
   // Abre una URL en el navegador del usuario (Ronda 3, item 20: el badge de estado de Claude lleva a

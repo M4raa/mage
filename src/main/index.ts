@@ -117,7 +117,7 @@ import type { MageEvent, SlashCommandInfo } from '@shared/events';
 import { localized, localizedFromError, localizedWithParts, renderForLog, UserFacingError, type LocalizedText } from '@shared/i18n/localizedText';
 import type { ImageAttachment, KeepAliveStats, LibraryTarget, McpRegistrationResult, ProviderProbeParams } from '@shared/ipc';
 import { base64ByteLength, ERROR_FORMAT_LOCALE, validateAttachmentSet } from '@shared/attachments';
-import type { EffectiveSettings, InstructionsFile, ProjectFileContent, ProjectFileMedia, ReadProjectFileParams, ReadProjectSheetParams, SheetView, WriteProjectFileParams } from '@shared/ipc';
+import type { EffectiveSettings, InstructionsFile, OpenOutsideResult, ProjectFileContent, ProjectFileMedia, ReadProjectFileParams, ReadProjectSheetParams, SheetView, WriteProjectFileParams } from '@shared/ipc';
 import type { ConversationSummary, DeleteConversationParams, MigrateConversationResult, MoveConversationParams, MoveConversationResult } from '@shared/conversations';
 import type { PersistedWorkspace } from '@shared/state';
 import type { AppSettings } from '@shared/settings';
@@ -307,7 +307,8 @@ import { SessionTitles } from './coordination/sessionTitles';
 import { DelegatedCloser } from './mcpServer/delegatedCloser';
 import { NEVER_SERVED_FILE_NAMES, ProjectFileService, resolveProjectFilePath } from './files/projectFileService';
 import { TouchedPathRegistry } from './files/touchedPaths';
-import { countPdfFilePages, isBinaryFile } from './files/fileProbes';
+import { countPdfFilePages, isBinaryFile, isRegularFile } from './files/fileProbes';
+import { openRegularFile } from './files/openRegularFile';
 import { createMediaHandler, MEDIA_SCHEME, MediaTokenRegistry } from './files/mediaProtocol';
 import { appliesContentSecurityPolicy, contentSecurityPolicy } from './windows/contentSecurityPolicy';
 import { resolvedPath } from './os/resolvedPath';
@@ -1720,12 +1721,8 @@ function installMediaProtocol(): void {
     createMediaHandler({
       registry: mediaTokens,
       realPathOf: resolvedPath,
-      sizeOf: (path) => {
-        const entry = statSync(path, { throwIfNoEntry: false });
-        return entry?.isFile() === true ? entry.size : null;
-      },
-      // `net.fetch` del `file:` de la ruta ya resuelta: streaming desde disco y sin pasar otra vez por este manejador.
-      readBody: async (path) => (await net.fetch(pathToFileURL(path).href, { bypassCustomProtocolHandlers: true })).body,
+      // Streaming desde el descriptor del fichero ya resuelto: lo que se comprueba y lo que se sirve es el mismo fichero.
+      open: (path) => openRegularFile(path),
     }),
   );
 }
@@ -3331,7 +3328,7 @@ function createIpcEffectiveSettingsService() {
 
 function createIpcProjectFileService() {
   return new ProjectFileService({
-    exists: existsSync,
+    isRegularFile,
     readFile: (path) => readFileSync(path, 'utf8'),
     writeFile: (path, content) => writeFileSync(path, content, 'utf8'),
     mtimeMs: (path) => (existsSync(path) ? statSync(path).mtimeMs : null),
@@ -4243,8 +4240,9 @@ function registerProjectIpc1(deps: IpcDependencies): void {
   ipcMain.handle(IpcChannel.ProjectFileSheet, (_e, params: ReadProjectSheetParams): SheetView =>
     projectFileService.sheet(params),
   );
-  // Abre fuera de Mage SOLO lo que Ficheros ya puede leer; un programa se muestra en su carpeta, no se ejecuta.
-  ipcMain.handle(IpcChannel.OpenFileOutside, (_e, params: ReadProjectFileParams): Promise<void> =>
+  // Abre fuera de Mage SOLO lo que Ficheros ya puede leer, y solo un documento de la lista blanca; lo demás se muestra
+  // en su carpeta, no se abre.
+  ipcMain.handle(IpcChannel.OpenFileOutside, (_e, params: ReadProjectFileParams): Promise<OpenOutsideResult> =>
     openWithService.openOutside(projectFileService.openablePath(params)),
   );
   // Layout de paneles acoplables (F6 Fase 2): userData/panels-layout.json, global (§5.3). El
