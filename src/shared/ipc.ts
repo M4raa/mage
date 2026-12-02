@@ -216,6 +216,7 @@ export const IpcChannel = {
   ProjectFileApproveOutside: 'projectFile:approveOutside',
   // URL de un medio (imagen o PDF) del panel «Ficheros»: la emite main, para el esquema `mage-file:`.
   ProjectFileMediaUrl: 'projectFile:mediaUrl',
+  ProjectFileSheet: 'projectFile:sheet',
   // Historial de conversaciones en disco de una cuenta (M2.6, sidebar = historial).
   ConversationsList: 'conversations:list',
   // Menciones @ de ficheros de la carpeta (Q05): buscar, resolver al enviar y vista previa; todo en main.
@@ -871,10 +872,31 @@ export type ProjectFileMedia =
   | { readonly kind: 'missing' }
   | { readonly kind: 'tooLarge'; readonly bytes: number };
 
+// Las filas de una hoja como texto, ya recortadas a los topes de `sheetLimits`. Las filas pueden tener distinta longitud
+// (una celda vacía al final no se guarda): quien las pinta rellena hasta la más ancha.
+//   - `truncatedRows` / `truncatedCols` -> había más filas o columnas CON contenido que las que se enseñan.
+export interface SheetRows {
+  readonly rows: readonly (readonly string[])[];
+  readonly truncatedRows: boolean;
+  readonly truncatedCols: boolean;
+}
+
+// Una hoja de un libro XLSX leída en main: solo el valor que Excel guardó, nunca fórmulas ni macros.
+//   - `sheets` -> los nombres de todas las hojas, en el orden de las pestañas; `sheetIndex` es la que trae `rows`.
+export interface SheetView extends SheetRows {
+  readonly sheets: readonly string[];
+  readonly sheetIndex: number;
+}
+
 export interface ReadProjectFileParams {
   // Carpeta de la conversacion. El fichero tiene que estar DENTRO; main lo valida y lanza si no.
   readonly cwd: string;
   readonly path: string;
+}
+
+export interface ReadProjectSheetParams extends ReadProjectFileParams {
+  // Hoja a leer, entero >= 0 en el orden de las pestañas; main lanza con el valor recibido si no lo es.
+  readonly sheetIndex: number;
 }
 
 export interface WriteProjectFileParams extends ReadProjectFileParams {
@@ -1305,6 +1327,9 @@ export interface MageApi {
   // URL con la que pintar una imagen o un PDF del panel (esquema `mage-file:`, solo lectura). Lanza si no es una imagen
   // ni un PDF o si es un fichero de credenciales.
   projectFileMediaUrl(params: ReadProjectFileParams): Promise<ProjectFileMedia>;
+  // Una hoja de un libro .xlsx/.xlsm, de solo lectura. Lanza si el fichero no es un libro, si el panel no puede leerlo,
+  // si pasa del tope de tamaño o si `sheetIndex` no existe.
+  projectFileSheet(params: ReadProjectSheetParams): Promise<SheetView>;
   // Abre fuera de Mage un fichero que el panel ya puede leer: con la aplicación del SO, salvo los programas (.bat, .sh,
   // .exe…), que se muestran en su carpeta sin ejecutarlos. Lanza si el panel no puede leer ese fichero.
   openFileOutside(params: ReadProjectFileParams): Promise<void>;

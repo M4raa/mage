@@ -117,7 +117,7 @@ import type { MageEvent, SlashCommandInfo } from '@shared/events';
 import { localized, localizedFromError, localizedWithParts, renderForLog, UserFacingError, type LocalizedText } from '@shared/i18n/localizedText';
 import type { ImageAttachment, KeepAliveStats, LibraryTarget, McpRegistrationResult, ProviderProbeParams } from '@shared/ipc';
 import { base64ByteLength, ERROR_FORMAT_LOCALE, validateAttachmentSet } from '@shared/attachments';
-import type { EffectiveSettings, InstructionsFile, ProjectFileContent, ProjectFileMedia, ReadProjectFileParams, WriteProjectFileParams } from '@shared/ipc';
+import type { EffectiveSettings, InstructionsFile, ProjectFileContent, ProjectFileMedia, ReadProjectFileParams, ReadProjectSheetParams, SheetView, WriteProjectFileParams } from '@shared/ipc';
 import type { ConversationSummary, DeleteConversationParams, MigrateConversationResult, MoveConversationParams, MoveConversationResult } from '@shared/conversations';
 import type { PersistedWorkspace } from '@shared/state';
 import type { AppSettings } from '@shared/settings';
@@ -3345,6 +3345,7 @@ function createIpcProjectFileService() {
     isBinary: isBinaryFile,
     issueMediaUrl: (realPath, mtimeMs) => mediaTokens.issue(realPath, mtimeMs),
     countPages: countPdfFilePages,
+    readBytes: (path) => readFileSync(path),
   });
 }
 
@@ -4238,6 +4239,9 @@ function registerProjectIpc1(deps: IpcDependencies): void {
   );
   ipcMain.handle(IpcChannel.ProjectFileMediaUrl, (_e, params: ReadProjectFileParams): ProjectFileMedia =>
     projectFileService.media(params),
+  );
+  ipcMain.handle(IpcChannel.ProjectFileSheet, (_e, params: ReadProjectSheetParams): SheetView =>
+    projectFileService.sheet(params),
   );
   // Abre fuera de Mage SOLO lo que Ficheros ya puede leer; un programa se muestra en su carpeta, no se ejecuta.
   ipcMain.handle(IpcChannel.OpenFileOutside, (_e, params: ReadProjectFileParams): Promise<void> =>

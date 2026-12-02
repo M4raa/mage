@@ -1,7 +1,9 @@
+import { strToU8, zipSync } from 'fflate';
 import { describe, expect, it, vi } from 'vitest';
-import { localized } from '@shared/i18n/localizedText';
+import { localized, UserFacingError } from '@shared/i18n/localizedText';
 import { MAX_MEDIA_BYTES } from './mediaProtocol';
 import { MAX_PROJECT_FILE_BYTES, ProjectFileService, type ProjectFileDeps } from './projectFileService';
+import { MAX_XLSX_BYTES } from './xlsxReader';
 
 const CWD = process.platform === 'win32' ? 'C:\\proj' : '/proj';
 const FILE = process.platform === 'win32' ? 'C:\\proj\\plan.md' : '/proj/plan.md';
@@ -27,6 +29,7 @@ function service(files: Record<string, { readonly content: string; readonly mtim
     isBinary: () => false,
     issueMediaUrl: (_realPath, mtimeMs) => `mage-file://v/tok?v=${mtimeMs}`,
     countPages: () => null,
+    readBytes: (path) => strToU8(files[path]?.content ?? ''),
     ...overrides,
   });
   return { svc, writeFile, files };
@@ -209,6 +212,99 @@ describe('ProjectFileService.media', () => {
     const { svc } = service({});
 
     expect(() => svc.media({ cwd: '  ', path: 'a.png' })).toThrow(/Carpeta de la conversación vacía/);
+  });
+});
+
+// Un libro de una hoja con una celda, el mínimo que lee `readXlsx`.
+function tinyWorkbook(): Uint8Array {
+  return zipSync({
+    'xl/workbook.xml': strToU8('<workbook><sheets><sheet name="Datos" sheetId="1" r:id="rId1"/></sheets></workbook>'),
+    'xl/_rels/workbook.xml.rels': strToU8('<Relationships><Relationship Id="rId1" Target="worksheets/sheet1.xml"/></Relationships>'),
+    'xl/worksheets/sheet1.xml': strToU8('<worksheet><sheetData><row r="1"><c r="A1"><v>42</v></c></row></sheetData></worksheet>'),
+  });
+}
+
+describe('ProjectFileService.sheet', () => {
+  const BOOK = process.platform === 'win32' ? 'C:\\proj\\libro.xlsx' : '/proj/libro.xlsx';
+
+  it('sheet_xlsxInsideCwd_readsBytesAndReturnsTheView', () => {
+    const readBytes = vi.fn(() => tinyWorkbook());
+    const { svc } = service({ [BOOK]: { content: 'zip', mtimeMs: 5 } }, { readBytes });
+
+    const view = svc.sheet({ cwd: CWD, path: 'libro.xlsx', sheetIndex: 0 });
+
+    expect(view).toEqual({ sheets: ['Datos'], sheetIndex: 0, rows: [['42']], truncatedRows: false, truncatedCols: false });
+    expect(readBytes).toHaveBeenCalledWith(BOOK);
+  });
+
+  it('sheet_xlsmUppercaseExtension_accepted', () => {
+    const upper = process.platform === 'win32' ? 'C:\\proj\\MACROS.XLSM' : '/proj/MACROS.XLSM';
+    const { svc } = service({ [upper]: { content: 'zip', mtimeMs: 5 } }, { readBytes: tinyWorkbook });
+
+    expect(svc.sheet({ cwd: CWD, path: 'MACROS.XLSM', sheetIndex: 0 }).rows).toEqual([['42']]);
+  });
+
+  it('sheet_csvExtension_throwsWithPath', () => {
+    const csv = process.platform === 'win32' ? 'C:\\proj\\t.csv' : '/proj/t.csv';
+    const readBytes = vi.fn(() => tinyWorkbook());
+    const { svc } = service({ [csv]: { content: 'a;b', mtimeMs: 1 } }, { readBytes });
+
+    expect(() => svc.sheet({ cwd: CWD, path: 't.csv', sheetIndex: 0 })).toThrow(/t\.csv/);
+    expect(readBytes).not.toHaveBeenCalled();
+  });
+
+  it.each([-1, 1.5, Number.NaN])('sheet_invalidIndex_throwsWithValue (%s)', (sheetIndex) => {
+    const readBytes = vi.fn(() => tinyWorkbook());
+    const { svc } = service({ [BOOK]: { content: 'zip', mtimeMs: 5 } }, { readBytes });
+
+    expect(() => svc.sheet({ cwd: CWD, path: 'libro.xlsx', sheetIndex })).toThrow(new RegExp(String(sheetIndex)));
+    expect(readBytes).not.toHaveBeenCalled();
+  });
+
+  it('sheet_outsideNotTouched_throwsWithPathAndReadsNothing', () => {
+    const outside = process.platform === 'win32' ? 'C:\\otro\\libro.xlsx' : '/otro/libro.xlsx';
+    const readBytes = vi.fn(() => tinyWorkbook());
+    const { svc } = service({ [outside]: { content: 'zip', mtimeMs: 5 } }, { readBytes });
+
+    expect(() => svc.sheet({ cwd: CWD, path: outside, sheetIndex: 0 })).toThrow(/libro\.xlsx/);
+    expect(readBytes).not.toHaveBeenCalled();
+  });
+
+  it('sheet_outsideButTouched_reads', () => {
+    const outside = process.platform === 'win32' ? 'C:\\otro\\libro.xlsx' : '/otro/libro.xlsx';
+    const { svc } = service({ [outside]: { content: 'zip', mtimeMs: 5 } }, { readBytes: tinyWorkbook, isTouchedByConversation: (p) => p === outside });
+
+    expect(svc.sheet({ cwd: CWD, path: outside, sheetIndex: 0 }).rows).toEqual([['42']]);
+  });
+
+  it('sheet_missingFile_throwsWithPath', () => {
+    const { svc } = service({});
+
+    expect(() => svc.sheet({ cwd: CWD, path: 'libro.xlsx', sheetIndex: 0 })).toThrow(/libro\.xlsx/);
+  });
+
+  it('sheet_overCap_throwsUserFacingWithoutReading', () => {
+    const readBytes = vi.fn(() => tinyWorkbook());
+    const { svc } = service({ [BOOK]: { content: 'zip', mtimeMs: 5 } }, { readBytes, byteLength: () => MAX_XLSX_BYTES + 1 });
+
+    const thrown = (() => {
+      try {
+        svc.sheet({ cwd: CWD, path: 'libro.xlsx', sheetIndex: 0 });
+      } catch (error) {
+        return error;
+      }
+      return null;
+    })();
+
+    expect(thrown).toBeInstanceOf(UserFacingError);
+    expect((thrown as UserFacingError).localized).toEqual(localized('errors.files.xlsxTooLarge', { bytes: String(MAX_XLSX_BYTES + 1), max: String(MAX_XLSX_BYTES) }));
+    expect(readBytes).not.toHaveBeenCalled();
+  });
+
+  it('sheet_emptyCwd_throwsWithValue', () => {
+    const { svc } = service({});
+
+    expect(() => svc.sheet({ cwd: '  ', path: 'libro.xlsx', sheetIndex: 0 })).toThrow(/Carpeta de la conversación vacía/);
   });
 });
 

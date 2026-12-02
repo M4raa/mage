@@ -17,7 +17,7 @@ afterEach(() => {
 });
 
 // Estas pruebas no sirven medios ni miran si un fichero es binario: dependencias neutras.
-const mediaDeps = { isBinary: () => false, issueMediaUrl: () => 'mage-file://v/x', countPages: () => null };
+const mediaDeps = { isBinary: () => false, issueMediaUrl: () => 'mage-file://v/x', countPages: () => null, readBytes: () => new Uint8Array() };
 
 function linkedFixture() {
   const base = temporaryDir();

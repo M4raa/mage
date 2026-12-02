@@ -1117,6 +1117,12 @@ export interface MessageValues {
   readonly "errors.engine.sessionNotActive": { readonly "sessionId": string | number };
   readonly "errors.files.changedOnDisk": { readonly "actual": string | number; readonly "expected": string | number };
   readonly "errors.files.writeNotApproved": { readonly "path": string | number };
+  readonly "errors.files.xlsxMissingPart": { readonly "part": string | number };
+  readonly "errors.files.xlsxReadFailed": { readonly "detail": string | number };
+  readonly "errors.files.xlsxSheetOutOfRange": { readonly "count": string | number; readonly "index": string | number };
+  readonly "errors.files.xlsxTooLarge": { readonly "bytes": string | number; readonly "max": string | number };
+  readonly "errors.files.xlsxTooManyEntries": { readonly "max": string | number };
+  readonly "errors.files.xlsxUnpackedTooLarge": { readonly "max": string | number };
   readonly "errors.gh.autoMergeRejected": { readonly "code": string | number; readonly "number": string | number };
   readonly "errors.gh.invalidJson": { readonly "detail": string | number; readonly "output": string | number; readonly "what": string | number };
   readonly "errors.gh.prActionFailed": { readonly "action": string | number; readonly "code": string | number; readonly "key": string | number };
