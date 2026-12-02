@@ -1105,6 +1105,11 @@ export interface MessageValues {
   readonly "errors.conversations.moveDestinationExists": { readonly "destination": string | number; readonly "source": string | number };
   readonly "errors.conversations.sourceMissing": { readonly "id": string | number; readonly "provider": string | number };
   readonly "errors.conversations.transcriptToMoveMissing": { readonly "path": string | number };
+  readonly "errors.documents.officeReadFailed": { readonly "detail": string | number; readonly "name": string | number };
+  readonly "errors.documents.officeTooLarge": { readonly "bytes": string | number; readonly "max": string | number; readonly "name": string | number };
+  readonly "errors.documents.officeTooLong": { readonly "chars": string | number; readonly "max": string | number; readonly "name": string | number };
+  readonly "errors.documents.officeTooManyEntries": { readonly "max": string | number; readonly "name": string | number };
+  readonly "errors.documents.officeUnpackedTooLarge": { readonly "max": string | number; readonly "name": string | number };
   readonly "errors.engine.accountNoLogin": { readonly "accountDir": string | number; readonly "credentialsFile": string | number };
   readonly "errors.engine.agyLoginMissing": { readonly "profileDir": string | number };
   readonly "errors.engine.codexApprovalUnknown": { readonly "requestId": string | number };
