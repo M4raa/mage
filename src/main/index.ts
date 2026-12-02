@@ -264,13 +264,12 @@ import { MemoryService, resolveMemoryDir } from './memory/memoryService';
 import { WorkspaceStore } from './state/workspaceStore';
 import { CommandCatalogStore } from './state/commandCatalogStore';
 import { closeArtifactWindowsOf, openArtifactWindow, partitionForAccount } from './artifacts/artifactWindow';
-import { forgetClaudeWebPartition } from './artifacts/claudeWeb';
+import { forgetClaudeWebPartition, hardenClaudeWebContents, hardenClaudeWebSession, hasClaudeWebSession, onClaudeWebSessionChange } from './artifacts/claudeWeb';
 import { FrameClient } from './artifacts/frameClient';
 import { ArtifactsService, artifactAccountIds } from './artifacts/artifactsService';
 import { registerArtifactsIpc } from './artifacts/artifactsIpc';
 import { ArtifactThumbnails } from './artifacts/artifactThumbnails';
-import { ArtifactReader } from './artifacts/artifactReader';
-import { ArtifactViewer } from './artifacts/artifactViewer';
+import { ArtifactViewer, type WebSession } from './artifacts/artifactViewer';
 import { ARTIFACT_VIEWER_SESSION_ID } from '@shared/artifactLibrary';
 import { InstructionsService } from './instructions/instructionsService';
 import { agyBridgeSpec, bridgeDocument, codexBridgeSpec, resolveBridge, type BridgeFs, type BridgeSpec } from './instructions/instructionsBridge';
@@ -3078,30 +3077,44 @@ const browserRegistry: BrowserRegistry = new BrowserRegistry({
   isPoppedOut: (handle) => viewPlacement.detachedWindowOf(handle) !== null,
   log: mainLog,
 });
-// Visor de artifacts: lee el artifact desde main (boot + ficheros, sin cookies) a una cache bajo los datos de Mage y lo
-// abre en un navegador aislado con esa carpeta como raiz. SIN la segunda raiz del navegador normal (el scratchpad del
-// CLI): una pagina ajena no lee nada de fuera de su carpeta. Sus enlaces http(s) van al navegador del sistema.
-const artifactReader = new ArtifactReader({
-  client: frameClient,
-  get userDataDir() {
-    return app.getPath('userData');
-  },
-  fs: {
-    exists: existsSync,
-    mkdir: (target) => mkdirSync(target, { recursive: true }),
-    writeFile: (target, bytes) => writeFileSync(target, bytes),
-    rename: renameSync,
-    rmrf: (target) => rmSync(target, { recursive: true, force: true, maxRetries: RMRF_RETRIES, retryDelay: RMRF_RETRY_DELAY_MS }),
-  },
-  newId: randomUUID,
-});
+// Visor de artifacts: carga la URL real del artifact en un navegador aislado con la sesion web de claude.ai de la cuenta
+// (particion persistente propia, endurecida en `claudeWeb.ts`). Sus enlaces https externos van al navegador del sistema.
 const artifactViewer: ArtifactViewer = new ArtifactViewer({
-  reader: artifactReader,
   registry: () => browserRegistry,
-  createBrowser: (instanceId, root) =>
-    new IsolatedBrowser(instanceId, { ...electronBrowserDeps, isAllowedOutsideRoot: undefined }, { fileRoot: root, onExternalLink: openViewerLinkOutside }),
-  toFileUrl: (filePath) => pathToFileURL(filePath).href,
+  createBrowser: (instanceId, accountDir) =>
+    new IsolatedBrowser(instanceId, electronBrowserDeps, {
+      fileRoot: null,
+      claudeWeb: {
+        partition: partitionForAccount(accountDir),
+        harden: (browserSession, contents) => {
+          hardenClaudeWebSession(browserSession);
+          hardenClaudeWebContents(contents, openViewerLinkOutside);
+        },
+      },
+    }),
+  sessionOf: webSessionOf,
+  closeWindowsOf: closeArtifactWindowsOf,
+  log: (message, detail) => mainLog('warn', message, { error: detail }),
 });
+
+// La sesion web de claude.ai de una cuenta, sobre su particion (se crea al usarla por primera vez).
+function webSessionOf(accountDir: string): WebSession {
+  const partition = partitionForAccount(accountDir);
+  return {
+    hasSession: () => hasClaudeWebSession(session.fromPartition(partition)),
+    onSessionChange: (callback) => onClaudeWebSessionChange(session.fromPartition(partition), callback),
+    forget: async () => void (await forgetWebPartition(accountDir)),
+  };
+}
+
+// Vacia la particion web de una cuenta si existe (si no, no se crea una vacia). Devuelve si habia algo que olvidar.
+function forgetWebPartition(accountDir: string): Promise<boolean> {
+  return forgetClaudeWebPartition(partitionForAccount(accountDir), {
+    userDataDir: app.getPath('userData'),
+    exists: existsSync,
+    sessionFor: (partition) => session.fromPartition(partition),
+  });
+}
 
 // Un enlace del artifact hacia fuera: al navegador del sistema (su guarda solo deja https). Un fallo se registra.
 function openViewerLinkOutside(url: string): void {
@@ -3624,11 +3637,7 @@ function registerAccountsIpc2(): void {
 async function forgetArtifactWebSession(configDir: string): Promise<void> {
   closeArtifactWindowsOf(configDir);
   try {
-    await forgetClaudeWebPartition(partitionForAccount(configDir), {
-      userDataDir: app.getPath('userData'),
-      exists: existsSync,
-      sessionFor: (partition) => session.fromPartition(partition),
-    });
+    await forgetWebPartition(configDir);
   } catch (error) {
     mainLog('warn', 'No se pudo olvidar la sesion web de claude.ai de una cuenta borrada', { error: error instanceof Error ? error.message : String(error) });
   }

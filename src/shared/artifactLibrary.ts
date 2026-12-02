@@ -88,9 +88,27 @@ export interface ArtifactThumbnail {
   readonly dataUrl: string;
 }
 
+// Abre un artifact en el visor con la sesion web de claude.ai de la cuenta. `url` es la `openUrl` de la lista.
 export interface ArtifactsOpenParams {
   readonly accountId: string;
-  readonly id: string;
+  readonly url: string;
+  // true = «Ya he iniciado sesion: abrir»: navega aunque main no vea la cookie de sesion.
+  readonly skipSessionCheck: boolean;
+}
+
+export interface ArtifactOpenResult {
+  // ¿Tiene la cuenta sesion web de claude.ai en Mage? Sin ella (y sin `skipSessionCheck`) el visor no ha navegado.
+  readonly webSession: boolean;
+}
+
+// Lleva el visor a la pagina de inicio de sesion de claude.ai y, al iniciarse, a `url`.
+export interface ArtifactsWebLoginParams {
+  readonly accountId: string;
+  readonly url: string;
+}
+
+export interface ArtifactsWebLogoutParams {
+  readonly accountId: string;
 }
 
 // Id reservado del visor de artifacts en el registro del navegador de Mage: con el, la barra y la IPC del navegador

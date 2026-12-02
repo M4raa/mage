@@ -15,7 +15,7 @@ export interface LibraryListProps {
   readonly loadingMore: ReadonlySet<string>;
   readonly moreErrors: Readonly<Record<string, string>>;
   readonly onOpen: (item: ArtifactSummary) => void;
-  readonly onOpenOutside: (url: string) => void;
+  readonly onOpenOutside: (item: ArtifactSummary) => void;
   readonly onMore: (accountId: string, rel: ArtifactRel, pageToken: string) => void;
 }
 
@@ -33,7 +33,7 @@ export function ArtifactsLibraryList(props: LibraryListProps): React.JSX.Element
   );
 }
 
-function useAccountLabel(accountId: string): string {
+export function useAccountLabel(accountId: string): string {
   const account = useWorkbenchStore((s) => s.accounts.find((candidate) => candidate.id === accountId));
   if (account !== undefined) return `${account.provider} · ${account.alias}`;
   const parts = accountId.split(/[\\/]/);
@@ -103,17 +103,19 @@ interface RowProps extends Pick<LibraryListProps, 'onOpen' | 'onOpenOutside'> {
 function ArtifactRow({ item, selected, onOpen, onOpenOutside }: RowProps): React.JSX.Element {
   const t = useT();
   const title = item.title.length > 0 ? item.title : t('artifactsLibrary.untitled');
+  // Sin dirección de claude.ai no hay qué cargar: el botón queda deshabilitado y su pista dice por qué.
+  const hasUrl = item.openUrl.length > 0;
   return (
     <div className={`flex items-center gap-[2px] rounded-[7px] ${selected ? 'bg-mg-sel' : 'hover:bg-mg-hover'}`}>
-      <button data-artifact-row={item.id} data-artifact-rel={item.rel} aria-current={selected} onClick={() => onOpen(item)} className="flex min-w-0 flex-1 flex-col items-start p-[5px_8px] text-left">
+      <button data-artifact-row={item.id} data-artifact-rel={item.rel} aria-current={selected} disabled={!hasUrl} title={hasUrl ? undefined : t('artifactsLibrary.noUrl')} onClick={() => onOpen(item)} className="flex min-w-0 flex-1 flex-col items-start p-[5px_8px] text-left disabled:cursor-not-allowed disabled:opacity-60">
         <span className="w-full truncate text-[11.5px] text-mg-text">{title}</span>
         <span data-artifact-audience={item.audience} className="w-full truncate text-[10px] text-mg-muted">{rowMeta(t, item)}</span>
       </button>
-      {item.openUrl.length > 0 && (
+      {hasUrl && (
         <button
           aria-label={t('artifactsLibrary.openOnClaudeAria', { title })}
           title={t('artifactsLibrary.openOnClaude')}
-          onClick={() => onOpenOutside(item.openUrl)}
+          onClick={() => onOpenOutside(item)}
           className="grid h-[22px] w-[22px] flex-none place-items-center rounded-[6px] text-mg-muted hover:text-mg-body"
         >
           <Icon name="external" size={12} />

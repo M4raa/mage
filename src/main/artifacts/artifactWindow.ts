@@ -29,8 +29,14 @@ interface OpenWindow {
   readonly accountDir: string;
 }
 
-// Ventanas abiertas por URL: reabrir el mismo artifact ENFOCA la que ya hay en vez de acumular veinte.
+// Ventanas abiertas por cuenta + URL: reabrir el mismo artifact con la misma cuenta ENFOCA la que ya hay en vez de
+// acumular veinte; la misma URL con OTRA cuenta abre la suya, que usa la partición (la sesión web) de esa cuenta.
 const openWindows = new Map<string, { readonly window: BrowserWindow; readonly accountDir: string }>();
+
+// El salto de línea no aparece en una ruta de cuenta ni en una URL: la clave no es ambigua.
+function windowKey(accountDir: string, url: string): string {
+  return `${accountDir}\n${url}`;
+}
 
 // Nombre de partition para una cuenta. El config dir es una ruta (`C:\Users\…\.claude-p`), con
 // separadores y dos puntos: no vale como nombre de partition. Se deriva de un hash ESTABLE: si el hash
@@ -69,7 +75,8 @@ export function openArtifactWindow(url: string, accountDir: string, options: Ope
   if (!isArtifactUrl(url)) {
     throw new Error(`URL de artifact invalida: ${JSON.stringify(url)}`);
   }
-  const existing = openWindows.get(url)?.window;
+  const key = windowKey(accountDir, url);
+  const existing = openWindows.get(key)?.window;
   if (existing !== undefined && !existing.isDestroyed()) {
     if (backgroundTest) return;
     if (existing.isMinimized()) existing.restore();
@@ -97,7 +104,10 @@ export function openArtifactWindow(url: string, accountDir: string, options: Ope
     if (backgroundTest) placeOffscreenInactive(window, screen.getAllDisplays().map((display) => display.bounds));
     else window.show();
   });
-  window.on('closed', () => openWindows.delete(url));
-  openWindows.set(url, { window, accountDir });
+  window.on('closed', () => {
+    // Una ventana que se cierra tarde (al cerrar la sesión) no se lleva por delante la que se abrió después con la misma clave.
+    if (openWindows.get(key)?.window === window) openWindows.delete(key);
+  });
+  openWindows.set(key, { window, accountDir });
   void window.loadURL(url);
 }

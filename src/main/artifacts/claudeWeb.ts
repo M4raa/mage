@@ -5,7 +5,7 @@
 // Mage no lee el valor de ninguna cookie, no las usa para llamar a la API y no rellena el inicio de sesión: lo hace el
 // usuario en la propia página. La CSP de Mage no cubre esta partición (no es `defaultSession`); se compensa con lo de aquí.
 import { join } from 'node:path';
-import type { BrowserWindow, BrowserWindowConstructorOptions, Session, WebContents, WindowOpenHandlerResponse } from 'electron';
+import type { BrowserWindow, BrowserWindowConstructorOptions, Cookie, Session, WebContents, WindowOpenHandlerResponse } from 'electron';
 import type { ExternalLinkHandler } from '../browser/browserHardening';
 import { CLAUDE_WEB_PARTITION_PREFIX } from '../browser/isolationConfig';
 
@@ -127,6 +127,20 @@ export function hardenClaudeWebContents(contents: WebContents, onExternal: Exter
 export async function hasClaudeWebSession(session: Pick<Session, 'cookies'>): Promise<boolean> {
   const cookies = await session.cookies.get({ url: CLAUDE_WEB_ORIGIN, name: CLAUDE_WEB_SESSION_COOKIE });
   return cookies.length > 0;
+}
+
+// Avisa cuando la cookie de sesión de claude.ai aparece (`true`) o desaparece (`false`) en la partición. Devuelve la
+// función que quita el aviso. Solo se mira el nombre y el dominio de la cookie, nunca su valor.
+export function onClaudeWebSessionChange(session: Pick<Session, 'cookies'>, callback: (present: boolean) => void): () => void {
+  const listener = (_event: unknown, cookie: Cookie, _cause: string, removed: boolean): void => {
+    if (cookie.name !== CLAUDE_WEB_SESSION_COOKIE) return;
+    if (!isClaudeHost((cookie.domain ?? '').replace(/^\./, ''))) return;
+    callback(!removed);
+  };
+  session.cookies.on('changed', listener);
+  return () => {
+    session.cookies.off('changed', listener);
+  };
 }
 
 // Olvida todo lo de la partición: cookies y demás almacenamiento, caché y credenciales HTTP.

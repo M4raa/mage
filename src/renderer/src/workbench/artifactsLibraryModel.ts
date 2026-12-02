@@ -30,6 +30,42 @@ export function recentArtifacts(entries: readonly AccountArtifacts[], limit: num
     .slice(0, limit);
 }
 
+// Dónde está el visor del artifact que se pidió abrir (lo que la pantalla ha hecho, no lo que ve la vista):
+// comprobando la sesión, sin sesión, con el inicio de sesión de claude.ai a la vista, abierto o con un error.
+export type ViewerStep = 'idle' | 'checking' | 'needs-login' | 'logging-in' | 'opened' | 'error';
+export type ViewerPhase = 'idle' | 'checking' | 'needsLogin' | 'loggingIn' | 'open' | 'error';
+
+export interface ViewerPhaseInput {
+  readonly step: ViewerStep;
+  // La URL del artifact pedido y la que enseña ahora el navegador del visor (null si no hay vista).
+  readonly artifactUrl: string;
+  readonly browserUrl: string | null;
+}
+
+// Mismo origen y misma ruta (sin barra final), sin mirar la query ni el fragmento: tras iniciar sesión claude.ai puede
+// añadir parámetros a la URL del artifact.
+export function sameArtifactPage(expected: string, actual: string): boolean {
+  if (!URL.canParse(expected) || !URL.canParse(actual)) return false;
+  const a = new URL(expected);
+  const b = new URL(actual);
+  const trimmed = (path: string): string => path.replace(/\/+$/, '');
+  return a.origin === b.origin && trimmed(a.pathname) === trimmed(b.pathname);
+}
+
+// Fase del visor. Con el inicio de sesión a la vista, pasa a `open` cuando el navegador ya está en el artifact.
+export function viewerPhase({ step, artifactUrl, browserUrl }: ViewerPhaseInput): ViewerPhase {
+  switch (step) {
+    case 'needs-login':
+      return 'needsLogin';
+    case 'opened':
+      return 'open';
+    case 'logging-in':
+      return browserUrl !== null && sameArtifactPage(artifactUrl, browserUrl) ? 'open' : 'loggingIn';
+    default:
+      return step;
+  }
+}
+
 // Visibilidades que conoce Mage (las asignables que dio el boot medido). Otra cosa se enseña tal cual.
 const AUDIENCE_KEYS: Readonly<Record<string, MessageKey>> = {
   owner: 'chat.artifact.audience.owner',

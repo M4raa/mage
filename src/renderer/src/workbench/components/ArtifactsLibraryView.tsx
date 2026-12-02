@@ -5,16 +5,15 @@ import { useDialogA11y } from '../a11y/useDialogA11y';
 import { describeError } from '../describeError';
 import { withMorePage } from '../artifactsLibraryModel';
 import { artifactsSource } from '../artifactsSource';
-import { BrowserPanelBody } from '../browser/BrowserPanel';
-import { useBrowserStore } from '../browser/browserStore';
 import { useWorkbenchStore } from '../workbenchStore';
 import { ArtifactsLibraryList, itemKey, listKey } from './ArtifactsLibraryList';
+import { ViewerPane, type ViewerErrorKind, type ViewerRequest } from './ArtifactsViewerPane';
 import { Icon } from './Icon';
 
 // Pantalla «Artifacts»: todos los artifacts de todas las cuentas de Claude por suscripción (los creados y los
 // compartidos con cada una), a la izquierda, y el visor a la derecha. El visor es el navegador de Mage (la misma barra
-// y la misma vista aislada, sin cookies de claude.ai) con el id reservado del visor: no necesita ninguna conversación.
-// Se abre desde el panel «Artifacts» («Todos los artifacts»).
+// y la misma vista aislada) con el id reservado del visor y la sesión web de claude.ai de la cuenta: no necesita
+// ninguna conversación. Se abre desde el panel «Artifacts» («Todos los artifacts»).
 
 export function ArtifactsLibraryView(): React.JSX.Element | null {
   const open = useWorkbenchStore((s) => s.artifactsLibraryOpen);
@@ -56,19 +55,49 @@ function useArtifactLists() {
   return { load, loadingMore, moreErrors, more, refresh: () => setRound((r) => ({ n: r.n + 1, refresh: true })) };
 }
 
-type Opening = { readonly key: string; readonly title: string; readonly error: string | null; readonly busy: boolean };
+// Cambia el estado de la petición solo si sigue siendo la del artifact `key`: una respuesta tardía de otro no la pisa.
+type SetRequest = React.Dispatch<React.SetStateAction<ViewerRequest | null>>;
+function updateRequest(set: SetRequest, key: string, change: (request: ViewerRequest) => ViewerRequest): void {
+  set((current) => (current !== null && itemKey(current.item) === key ? change(current) : current));
+}
 
 function useViewer() {
-  const [opening, setOpening] = useState<Opening | null>(null);
-  const open = (item: ArtifactSummary): void => {
+  const [request, setRequest] = useState<ViewerRequest | null>(null);
+  const failWith = (key: string, kind: ViewerErrorKind) => (err: unknown): void =>
+    updateRequest(setRequest, key, (r) => ({ ...r, step: kind === 'open' ? 'error' : r.step, error: { kind, message: describeError(err) } }));
+  // `skipSessionCheck`: «Ya he iniciado sesión: abrir» navega aunque main no vea la cookie.
+  const open = (item: ArtifactSummary, skipSessionCheck = false): void => {
     const key = itemKey(item);
-    setOpening({ key, title: item.title, error: null, busy: true });
+    setRequest({ item, step: 'checking', error: null });
     artifactsSource
-      .open({ accountId: item.accountId, id: item.id })
-      .then(() => setOpening((o) => (o?.key === key ? { ...o, busy: false } : o)))
-      .catch((err: unknown) => setOpening((o) => (o?.key === key ? { ...o, busy: false, error: describeError(err) } : o)));
+      .open({ accountId: item.accountId, url: item.openUrl, skipSessionCheck })
+      .then(({ webSession }) => updateRequest(setRequest, key, (r) => ({ ...r, step: webSession || skipSessionCheck ? 'opened' : 'needs-login' })))
+      .catch(failWith(key, 'open'));
   };
-  return { opening, open, setOpening };
+  const login = (item: ArtifactSummary): void => {
+    const key = itemKey(item);
+    updateRequest(setRequest, key, (r) => ({ ...r, step: 'logging-in', error: null }));
+    artifactsSource.webLogin({ accountId: item.accountId, url: item.openUrl }).catch(failWith(key, 'open'));
+  };
+  const logout = (item: ArtifactSummary): void => {
+    const key = itemKey(item);
+    artifactsSource
+      .webLogout({ accountId: item.accountId })
+      .then(() => updateRequest(setRequest, key, (r) => ({ ...r, step: 'needs-login', error: null })))
+      .catch(failWith(key, 'logout'));
+  };
+  const close = (): void => {
+    setRequest(null);
+    window.mage.browserClose(ARTIFACT_VIEWER_SESSION_ID).catch(warnClose);
+  };
+  // La URL real en el navegador del sistema; un fallo se enseña en el visor.
+  const openOutside = (item: ArtifactSummary): void => {
+    artifactsSource.openOutside(item.openUrl).catch((err: unknown) => {
+      const error = { kind: 'open', message: describeError(err) } as const;
+      setRequest((current) => (current !== null && itemKey(current.item) === itemKey(item) ? { ...current, error } : { item, step: 'error', error }));
+    });
+  };
+  return { request, open, login, logout, close, openOutside };
 }
 
 function ArtifactsLibraryDialog(): React.JSX.Element {
@@ -79,9 +108,7 @@ function ArtifactsLibraryDialog(): React.JSX.Element {
   const viewer = useViewer();
   // Cerrar la pantalla libera la vista del visor (y su partición).
   useEffect(() => () => void window.mage.browserClose(ARTIFACT_VIEWER_SESSION_ID).catch(warnClose), []);
-  const openOutside = (url: string): void => {
-    window.mage.openExternal(url).catch((err: unknown) => viewer.setOpening((o) => ({ key: o?.key ?? '', title: o?.title ?? '', busy: false, error: describeError(err) })));
-  };
+  const current = viewer.request?.item ?? null;
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-mg-scrim" onClick={closeLibrary}>
       <div ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="artifacts-library-title" data-artifacts-library="true" onClick={(e) => e.stopPropagation()} className="flex h-[min(90vh,900px)] w-[min(96vw,1400px)] flex-col overflow-hidden rounded-[11px] border border-mg-border-pop bg-mg-panel text-[12px] mg-shadow-modal">
@@ -91,10 +118,17 @@ function ArtifactsLibraryDialog(): React.JSX.Element {
             {lists.load.kind === 'loading' && <p className="p-[12px] text-[11px] text-mg-muted">{t('artifactsLibrary.loading')}</p>}
             {lists.load.kind === 'error' && <p role="alert" className="p-[12px] text-[11px] text-mg-danger">{t('artifactsLibrary.loadError', { error: lists.load.message })}</p>}
             {lists.load.kind === 'ready' && (
-              <ArtifactsLibraryList entries={lists.load.entries} selectedKey={viewer.opening?.key ?? null} loadingMore={lists.loadingMore} moreErrors={lists.moreErrors} onOpen={viewer.open} onOpenOutside={openOutside} onMore={lists.more} />
+              <ArtifactsLibraryList entries={lists.load.entries} selectedKey={current === null ? null : itemKey(current)} loadingMore={lists.loadingMore} moreErrors={lists.moreErrors} onOpen={viewer.open} onOpenOutside={viewer.openOutside} onMore={lists.more} />
             )}
           </nav>
-          <ViewerPane opening={viewer.opening} />
+          <ViewerPane
+            request={viewer.request}
+            onLogin={() => current !== null && viewer.login(current)}
+            onOpenAnyway={() => current !== null && viewer.open(current, true)}
+            onOpenOutside={() => current !== null && viewer.openOutside(current)}
+            onLogout={() => current !== null && viewer.logout(current)}
+            onClose={viewer.close}
+          />
         </div>
       </div>
     </div>
@@ -117,19 +151,3 @@ function LibraryHeader({ onRefresh, onClose }: { readonly onRefresh: () => void;
   );
 }
 
-function ViewerPane({ opening }: { readonly opening: Opening | null }): React.JSX.Element {
-  const t = useT();
-  const state = useBrowserStore((s) => s.states[ARTIFACT_VIEWER_SESSION_ID] ?? null);
-  const title = opening === null || opening.title.length === 0 ? t('artifactsLibrary.untitled') : opening.title;
-  return (
-    <main data-artifacts-viewer={state === null ? 'empty' : 'open'} className="flex min-w-0 flex-1 flex-col">
-      {opening?.busy === true && <p role="status" className="px-[12px] py-[6px] text-[11px] text-mg-muted">{t('artifactsLibrary.opening', { title })}</p>}
-      {opening?.error != null && <p role="alert" className="px-[12px] py-[6px] text-[11px] text-mg-danger">{t('artifactsLibrary.openError', { title, error: opening.error })}</p>}
-      {state === null ? (
-        <p className="m-auto max-w-[420px] p-[14px] text-center text-[11px] text-mg-muted">{t('artifactsLibrary.viewerHint')}</p>
-      ) : (
-        <BrowserPanelBody sessionId={ARTIFACT_VIEWER_SESSION_ID} state={state} place="viewer" />
-      )}
-    </main>
-  );
-}

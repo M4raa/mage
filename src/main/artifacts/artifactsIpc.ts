@@ -3,15 +3,16 @@
 // credenciales de CUALQUIER ruta y usara ese token (mismo motivo que la guarda de `UsageGet`).
 import { z } from 'zod';
 import { IpcChannel } from '@shared/ipc';
-import type { AccountArtifacts, ArtifactPage, ArtifactThumbnail, ArtifactVisibility } from '@shared/artifactLibrary';
+import type { AccountArtifacts, ArtifactOpenResult, ArtifactPage, ArtifactThumbnail, ArtifactVisibility } from '@shared/artifactLibrary';
+import { isArtifactUrl } from '@shared/artifacts';
 import { ARTIFACT_ID_PATTERN, type ArtifactsService } from './artifactsService';
 import type { ArtifactThumbnails } from './artifactThumbnails';
-import type { ArtifactViewer, OpenedArtifact } from './artifactViewer';
+import type { ArtifactViewer } from './artifactViewer';
 
 export interface ArtifactsIpcDeps {
   readonly handle: (channel: string, listener: (event: unknown, arg: unknown) => unknown) => void;
   readonly service: Pick<ArtifactsService, 'page' | 'listAll' | 'visibilityOf'>;
-  readonly viewer: Pick<ArtifactViewer, 'open'>;
+  readonly viewer: Pick<ArtifactViewer, 'open' | 'login' | 'logout'>;
   readonly thumbnails: Pick<ArtifactThumbnails, 'get'>;
   // Las cuentas con lista, en este momento (las cuentas cambian mientras Mage corre).
   readonly accountIds: () => readonly string[];
@@ -37,8 +38,12 @@ const visibilitySchema = z
   .object({ accountId: z.string().min(1).max(MAX_ACCOUNT_CHARS), url: z.string().min(1).max(MAX_URL_CHARS) })
   .strict();
 const openSchema = z
-  .object({ accountId: z.string().min(1).max(MAX_ACCOUNT_CHARS), id: z.string().regex(ARTIFACT_ID_PATTERN) })
+  .object({ accountId: z.string().min(1).max(MAX_ACCOUNT_CHARS), url: z.string().min(1).max(MAX_URL_CHARS), skipSessionCheck: z.boolean() })
   .strict();
+const webLoginSchema = z
+  .object({ accountId: z.string().min(1).max(MAX_ACCOUNT_CHARS), url: z.string().min(1).max(MAX_URL_CHARS) })
+  .strict();
+const webLogoutSchema = z.object({ accountId: z.string().min(1).max(MAX_ACCOUNT_CHARS) }).strict();
 
 const thumbnailSchema = z
   .object({ accountId: z.string().min(1).max(MAX_ACCOUNT_CHARS), id: z.string().regex(ARTIFACT_ID_PATTERN), dark: z.boolean() })
@@ -77,10 +82,29 @@ export async function artifactVisibility(deps: ArtifactsIpcDeps, raw: unknown): 
   return deps.service.visibilityOf(accountId, url);
 }
 
-export function openArtifactInViewer(deps: ArtifactsIpcDeps, raw: unknown): Promise<OpenedArtifact> {
-  const { accountId, id } = parseWith(openSchema, raw);
+// La URL que se va a cargar con la sesión web de la cuenta: solo la de un artifact de claude.ai. Una de otro host (o un
+// `file:`) lanza con el valor recibido en vez de abrir la sesión de la cuenta en un sitio ajeno.
+function requireArtifactUrl(url: string): string {
+  if (!isArtifactUrl(url)) throw new Error(`URL de artifact inválida para el visor: ${JSON.stringify(url)}`);
+  return url;
+}
+
+export function openArtifactInViewer(deps: ArtifactsIpcDeps, raw: unknown): Promise<ArtifactOpenResult> {
+  const { accountId, url, skipSessionCheck } = parseWith(openSchema, raw);
   requireArtifactAccount(deps, accountId);
-  return deps.viewer.open(accountId, id);
+  return deps.viewer.open(accountId, requireArtifactUrl(url), skipSessionCheck);
+}
+
+export function webLogin(deps: ArtifactsIpcDeps, raw: unknown): Promise<void> {
+  const { accountId, url } = parseWith(webLoginSchema, raw);
+  requireArtifactAccount(deps, accountId);
+  return deps.viewer.login(accountId, requireArtifactUrl(url));
+}
+
+export function webLogout(deps: ArtifactsIpcDeps, raw: unknown): Promise<void> {
+  const { accountId } = parseWith(webLogoutSchema, raw);
+  requireArtifactAccount(deps, accountId);
+  return deps.viewer.logout(accountId);
 }
 
 // El renderer pide por cuenta + id: la URL de la miniatura (lleva un token) nunca cruza. Un id que no este en una
@@ -95,6 +119,8 @@ export function registerArtifactsIpc(deps: ArtifactsIpcDeps): void {
   deps.handle(IpcChannel.ArtifactsList, (_event, arg) => listArtifacts(deps, arg));
   deps.handle(IpcChannel.ArtifactsMore, (_event, arg) => moreArtifacts(deps, arg));
   deps.handle(IpcChannel.ArtifactsOpen, (_event, arg) => openArtifactInViewer(deps, arg));
+  deps.handle(IpcChannel.ArtifactsWebLogin, (_event, arg) => webLogin(deps, arg));
+  deps.handle(IpcChannel.ArtifactsWebLogout, (_event, arg) => webLogout(deps, arg));
   deps.handle(IpcChannel.ArtifactsVisibility, (_event, arg) => artifactVisibility(deps, arg));
   deps.handle(IpcChannel.ArtifactsThumbnail, (_event, arg) => artifactThumbnail(deps, arg));
 }

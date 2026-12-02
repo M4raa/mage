@@ -12,6 +12,7 @@ import {
   hardenClaudeWebContents,
   hardenClaudeWebSession,
   hasClaudeWebSession,
+  onClaudeWebSessionChange,
   CLAUDE_WEB_SESSION_COOKIE,
 } from './claudeWeb';
 
@@ -348,5 +349,61 @@ describe('forgetClaudeWebPartition', () => {
     expect(exists).toHaveBeenCalledWith(join('datos', 'Partitions', 'mage-artifact-0123456789abcdef'));
     expect(sessionFor).toHaveBeenCalledWith(PARTITION);
     expect(session.clearStorageData).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('onClaudeWebSessionChange', () => {
+  type CookieListener = (event: unknown, cookie: { name: string; domain: string }, cause: string, removed: boolean) => void;
+
+  function createCookieFake() {
+    let listener: CookieListener | undefined;
+    const cookies = {
+      on: vi.fn((_event: string, handler: CookieListener) => {
+        listener = handler;
+      }),
+      off: vi.fn(),
+    };
+    const emit = (name: string, removed: boolean, domain = '.claude.ai'): void => listener?.({}, { name, domain }, 'explicit', removed);
+    return { cookies, emit, asSession: { cookies } as unknown as Session };
+  }
+
+  it('onClaudeWebSessionChange_sessionCookieSet_reportsPresent', () => {
+    const { emit, asSession } = createCookieFake();
+    const callback = vi.fn();
+    onClaudeWebSessionChange(asSession, callback);
+
+    emit(CLAUDE_WEB_SESSION_COOKIE, false);
+
+    expect(callback).toHaveBeenCalledWith(true);
+  });
+
+  it('onClaudeWebSessionChange_sessionCookieRemoved_reportsAbsent', () => {
+    const { emit, asSession } = createCookieFake();
+    const callback = vi.fn();
+    onClaudeWebSessionChange(asSession, callback);
+
+    emit(CLAUDE_WEB_SESSION_COOKIE, true);
+
+    expect(callback).toHaveBeenCalledWith(false);
+  });
+
+  it('onClaudeWebSessionChange_otherCookieOrOtherDomain_ignored', () => {
+    const { emit, asSession } = createCookieFake();
+    const callback = vi.fn();
+    onClaudeWebSessionChange(asSession, callback);
+
+    emit('otra-cookie', false);
+    emit(CLAUDE_WEB_SESSION_COOKIE, false, 'claude.ai.evil.com');
+
+    expect(callback).not.toHaveBeenCalled();
+  });
+
+  it('onClaudeWebSessionChange_off_removesTheListener', () => {
+    const { cookies, asSession } = createCookieFake();
+
+    const off = onClaudeWebSessionChange(asSession, vi.fn());
+    off();
+
+    expect(cookies.off).toHaveBeenCalledWith('changed', expect.any(Function));
   });
 });

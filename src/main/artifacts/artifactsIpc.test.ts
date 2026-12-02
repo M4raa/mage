@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
-import { artifactThumbnail, artifactVisibility, listArtifacts, moreArtifacts, openArtifactInViewer, requireArtifactAccount, type ArtifactsIpcDeps } from './artifactsIpc';
+import { artifactThumbnail, artifactVisibility, listArtifacts, moreArtifacts, openArtifactInViewer, requireArtifactAccount, webLogin, webLogout, type ArtifactsIpcDeps } from './artifactsIpc';
 
 const ACCOUNT = '/home/u/.claude';
+const ARTIFACT_URL = 'https://claude.ai/artifact/ApBG3JewJ2xSMoUq4UFmkW';
 
 function deps(overrides: Partial<ArtifactsIpcDeps> = {}): ArtifactsIpcDeps {
   return {
@@ -11,7 +12,7 @@ function deps(overrides: Partial<ArtifactsIpcDeps> = {}): ArtifactsIpcDeps {
       listAll: vi.fn(async () => []),
       visibilityOf: vi.fn(async () => ({ audience: 'owner', openUrl: 'https://claude.ai/artifact/x' })),
     },
-    viewer: { open: vi.fn(async () => ({ title: 't' })) },
+    viewer: { open: vi.fn(async () => ({ webSession: true })), login: vi.fn(async () => undefined), logout: vi.fn(async () => undefined) },
     thumbnails: { get: vi.fn(async () => ({ dataUrl: 'data:image/png;base64,AA==' })) },
     accountIds: () => [ACCOUNT],
     ...overrides,
@@ -54,20 +55,67 @@ describe('artifactsIpc', () => {
     expect(() => moreArtifacts(deps(), { accountId: ACCOUNT, rel: 'mine', pageToken: '' })).toThrow(/inválida/);
   });
 
-  it('openArtifactInViewer_valid_opensIt', async () => {
+  it('openArtifactInViewer_valid_opensItWithTheRealUrl', async () => {
     // Arrange
     const d = deps();
 
     // Act
-    await openArtifactInViewer(d, { accountId: ACCOUNT, id: '477497ff-1111' });
+    const result = await openArtifactInViewer(d, { accountId: ACCOUNT, url: ARTIFACT_URL, skipSessionCheck: false });
 
     // Assert
-    expect(d.viewer.open).toHaveBeenCalledWith(ACCOUNT, '477497ff-1111');
+    expect(result).toEqual({ webSession: true });
+    expect(d.viewer.open).toHaveBeenCalledWith(ACCOUNT, ARTIFACT_URL, false);
   });
 
-  it('openArtifactInViewer_unsafeIdOrUnknownAccount_throws', () => {
-    expect(() => openArtifactInViewer(deps(), { accountId: ACCOUNT, id: 'evil.com/x' })).toThrow(/inválida/);
-    expect(() => openArtifactInViewer(deps(), { accountId: '/etc', id: 'abc' })).toThrow(/\/etc/);
+  it('openArtifactInViewer_fileUrl_throws', () => {
+    expect(() => openArtifactInViewer(deps(), { accountId: ACCOUNT, url: 'file:///C:/cache/index.html', skipSessionCheck: false })).toThrow(/file:\/\/\/C:/);
+  });
+
+  it('openArtifactInViewer_otherHost_throws', () => {
+    expect(() => openArtifactInViewer(deps(), { accountId: ACCOUNT, url: 'https://claude.ai.evil.com/artifact/x', skipSessionCheck: false })).toThrow(/evil\.com/);
+  });
+
+  it('openArtifactInViewer_missingSkipSessionCheck_throws', () => {
+    expect(() => openArtifactInViewer(deps(), { accountId: ACCOUNT, url: ARTIFACT_URL })).toThrow(/inválida/);
+  });
+
+  it('openArtifactInViewer_unknownAccountOrExtraKey_throws', () => {
+    expect(() => openArtifactInViewer(deps(), { accountId: '/etc', url: ARTIFACT_URL, skipSessionCheck: false })).toThrow(/\/etc/);
+    expect(() => openArtifactInViewer(deps(), { accountId: ACCOUNT, url: ARTIFACT_URL, skipSessionCheck: false, id: 'x' })).toThrow(/inválida/);
+  });
+
+  it('webLogin_valid_asksTheViewerToLogInAndContinueToTheUrl', async () => {
+    // Arrange
+    const d = deps();
+
+    // Act
+    await webLogin(d, { accountId: ACCOUNT, url: ARTIFACT_URL });
+
+    // Assert
+    expect(d.viewer.login).toHaveBeenCalledWith(ACCOUNT, ARTIFACT_URL);
+  });
+
+  it('webLogin_unknownAccount_throws', () => {
+    expect(() => webLogin(deps(), { accountId: '/etc', url: ARTIFACT_URL })).toThrow(/\/etc/);
+  });
+
+  it('webLogin_otherHostUrl_throws', () => {
+    expect(() => webLogin(deps(), { accountId: ACCOUNT, url: 'https://evil.example/artifact/x' })).toThrow(/evil\.example/);
+  });
+
+  it('webLogout_valid_asksTheViewerToLogOut', async () => {
+    // Arrange
+    const d = deps();
+
+    // Act
+    await webLogout(d, { accountId: ACCOUNT });
+
+    // Assert
+    expect(d.viewer.logout).toHaveBeenCalledWith(ACCOUNT);
+  });
+
+  it('webLogout_unknownAccount_throws', () => {
+    expect(() => webLogout(deps(), { accountId: '/etc' })).toThrow(/\/etc/);
   });
 
   it('artifactVisibility_listedAccount_asksTheService', async () => {

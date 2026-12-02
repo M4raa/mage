@@ -7147,6 +7147,57 @@ const CHECKS = [
     },
   },
   {
+    // Visor de «Artifacts» sin sesión web de claude.ai: no carga nada, explica cómo iniciarla y deja abrir fuera. Sin red
+    // ni main: `open`, `webLogin` y `openOutside` de `artifactsSource` son registradores (no llaman a main), así que no se
+    // inicia sesión en claude.ai ni se abre el navegador del sistema.
+    name: 'Artifacts: sin sesión web, el visor explica e inicia sesión; Abrir fuera usa la URL real',
+    state: { tabs: 1 },
+    async run(page, { runDir }) {
+      await sembrarArtifacts(page);
+      try {
+        await sembrarVisorSinSesion(page);
+        await page.evaluate(() => window.__mageDev.store.getState().openArtifactsLibrary());
+        const fila = page.locator('[data-artifacts-library] [data-artifact-row="vgCreadoA"]');
+        await fila.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        await fila.click();
+        const visor = page.locator('[data-artifacts-library] [data-artifacts-viewer="needs-login"]');
+        await visor.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const panel = await medirVisorSinSesion(page);
+        await page.locator('[data-artifacts-library]').screenshot({ path: path.join(runDir, 'artifacts-visor-sin-sesion.png') });
+        await page.locator('[data-artifacts-library] [data-artifacts-open-outside]').first().click();
+        await page.locator('[data-artifacts-library] [data-artifacts-open-anyway]').click();
+        await page.locator('[data-artifacts-library] [data-artifacts-viewer="open"]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        await fila.click();
+        await visor.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        await page.locator('[data-artifacts-library] [data-artifacts-web-login]').click();
+        await page.locator('[data-artifacts-library] [data-artifacts-viewer="logging-in"]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const llamadas = await page.evaluate(() => window.__vgViewerCalls);
+        const url = 'https://claude.ai/artifact/vgCreadoA';
+        const ok =
+          panel.botones.login !== '' &&
+          panel.botones.login === panel.esperados.login &&
+          panel.botones.abrirYa === panel.esperados.abrirYa &&
+          panel.botones.abrirFuera === panel.esperados.abrirFuera &&
+          !panel.vistaNativa &&
+          panel.titulo.includes('vg-cuenta-a') &&
+          llamadas.open.length === 3 &&
+          llamadas.open[0].url === url &&
+          llamadas.open[0].accountId === 'vg-cuenta-a' &&
+          llamadas.open[0].skipSessionCheck === false &&
+          llamadas.open[1].skipSessionCheck === true &&
+          llamadas.openOutside.length === 1 &&
+          llamadas.openOutside[0] === url &&
+          !llamadas.openOutside[0].startsWith('file:') &&
+          llamadas.webLogin.length === 1 &&
+          llamadas.webLogin[0].accountId === 'vg-cuenta-a' &&
+          llamadas.webLogin[0].url === url;
+        return { ok, detail: JSON.stringify({ panel, llamadas }) };
+      } finally {
+        await restaurarArtifacts(page);
+      }
+    },
+  },
+  {
     // 2.4: sin cuenta publicadora conocida (el indice del perfil aislado esta vacio), NO puede haber un
     // "Abrir" que abriria con una cuenta arbitraria: solo "Abrir con…", que lo elige el usuario.
     name: '2.4: sin cuenta publicadora conocida, el boton ofrece "abrir con…"',
@@ -17654,7 +17705,9 @@ const REAL_ARTIFACT = {
 async function sembrarArtifacts(page) {
   await page.evaluate(() => {
     const src = window.__mageDev.artifactsSource;
-    window.__vgArtifactsOriginal = { list: src.list, publisher: src.publisher, visibility: src.visibility };
+    window.__vgArtifactsOriginal = {
+      list: src.list, publisher: src.publisher, visibility: src.visibility, open: src.open, webLogin: src.webLogin, openOutside: src.openOutside,
+    };
     const item = (accountId, id, rel, title, audience) => ({
       accountId, id, kind: 'page', rel, title, openUrl: `https://claude.ai/artifact/${id}`, audience,
       sortTime: Date.parse('2026-11-19T22:44:00Z'), external: false, typeTitle: null, viewCount: null, hasThumbnail: false,
@@ -17674,9 +17727,45 @@ async function restaurarArtifacts(page) {
     const original = window.__vgArtifactsOriginal;
     if (original !== undefined) Object.assign(window.__mageDev.artifactsSource, original);
     delete window.__vgArtifactsOriginal;
+    delete window.__vgViewerCalls;
     window.__mageDev.store.getState().closeArtifactsLibrary();
   });
   await page.locator('[data-artifacts-library]').waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+}
+
+// Registradores para el visor sin sesión: `open` dice que la cuenta no tiene sesión web (salvo que se fuerce) y las tres
+// llamadas quedan en `window.__vgViewerCalls`. Los originales los devuelve `restaurarArtifacts`.
+async function sembrarVisorSinSesion(page) {
+  await page.evaluate(() => {
+    const src = window.__mageDev.artifactsSource;
+    const calls = { open: [], webLogin: [], openOutside: [] };
+    window.__vgViewerCalls = calls;
+    src.open = async (params) => {
+      calls.open.push(params);
+      return { webSession: false };
+    };
+    src.webLogin = async (params) => void calls.webLogin.push(params);
+    src.openOutside = async (url) => void calls.openOutside.push(url);
+  });
+}
+
+// Mide el panel «sin sesión» del visor: título con la cuenta, los tres botones (con su texto traducido) y que NO hay vista
+// nativa del navegador (iría encima del panel).
+async function medirVisorSinSesion(page) {
+  return page.evaluate(() => {
+    const raiz = document.querySelector('[data-artifacts-library] [data-artifacts-viewer="needs-login"]');
+    const texto = (selector) => raiz.querySelector(selector)?.textContent?.trim() ?? null;
+    return {
+      titulo: raiz.querySelector('h4')?.textContent?.trim() ?? '',
+      botones: { login: texto('[data-artifacts-web-login]'), abrirYa: texto('[data-artifacts-open-anyway]'), abrirFuera: texto('[data-artifacts-open-outside]') },
+      esperados: {
+        login: window.__mageDev.t('artifactsLibrary.needsLogin.login'),
+        abrirYa: window.__mageDev.t('artifactsLibrary.needsLogin.openAnyway'),
+        abrirFuera: window.__mageDev.t('artifactsLibrary.openOutside'),
+      },
+      vistaNativa: document.querySelector('[data-artifacts-library] [data-browser-panel="viewer"]') !== null,
+    };
+  });
 }
 
 // Abre la pantalla, mide sus filas (rel, título y cuenta de su sección) y el visor vacío, la captura y la cierra con
