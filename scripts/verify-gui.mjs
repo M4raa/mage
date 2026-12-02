@@ -55,6 +55,7 @@ import { AGY_FIXTURE_ID, AGY_FIXTURE_TITLE, CODEX_FIXTURE_ID, CODEX_FIXTURE_TITL
 import readline from 'node:readline/promises';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { connectVerified } from './mage-cli/hostLink.mjs';
+import { runWhilePending } from './lib/pendingCall.mjs';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
 import { FAKE_SCENARIOS, startFakeOpenAiServer } from './fake-openai-server.mjs';
@@ -13631,13 +13632,20 @@ const CHECKS = [
     },
   },
   {
-    // F9 (a): geometria del widget. Abre plegado en la esquina superior derecha del area de trabajo (margen 24),
+    // F9 (a): geometria del widget. Abre plegado en la esquina superior derecha del area de trabajo (margen 24; en segundo
+    // plano, fuera de las pantallas),
     // se expande creciendo hacia la izquierda y hacia abajo sin moverse del borde derecho, y recuerda la vista
     // en widget-prefs.json. Margen de ±2 px (T). Sin servidor falso ni turno.
     name: 'F9: el widget abre plegado en la esquina, se expande sin moverse del borde derecho y recuerda la vista',
     async run(page, { userDataDir }) {
       const T = 2;
-      const medir = (w) => w.evaluate(() => ({ x: window.screenX + Math.round((window.outerWidth - window.innerWidth) / 2), y: window.screenY, w: window.innerWidth, h: window.innerHeight, ax: screen.availLeft, ay: screen.availTop, aw: screen.availWidth, zoom: window.devicePixelRatio }));
+      const medir = (w) => w.evaluate(async () => {
+        // Todas las pantallas si el navegador las da (Window Management); si no, solo la principal.
+        const details = typeof window.getScreenDetails === 'function' ? await window.getScreenDetails().catch(() => null) : null;
+        const pantallas = (details?.screens ?? [screen]).map((s) => ({ l: s.left ?? s.availLeft, t: s.top ?? s.availTop, w: s.width, h: s.height }));
+        return { x: window.screenX + Math.round((window.outerWidth - window.innerWidth) / 2), y: window.screenY, w: window.innerWidth, h: window.innerHeight, ax: screen.availLeft, ay: screen.availTop, aw: screen.availWidth, zoom: window.devicePixelRatio, pantallas };
+      });
+      const dentroDeAlgunaPantalla = (m) => m.pantallas.some((p) => m.x < p.l + p.w && m.x + m.w > p.l && m.y < p.t + p.h && m.y + m.h > p.t);
       try {
         await page.evaluate(() => window.mage.setWidgetPrefs({ expanded: false, doNotDisturb: false }));
         await page.evaluate(() => window.__mageDev.store.getState().setWidgetEnabled(true));
@@ -13653,11 +13661,15 @@ const CHECKS = [
         await widget.locator('[data-widget-pill]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
         const detail = JSON.stringify({ plegado, expandido, guardado });
         if (plegado.zoom !== 1) return { ok: false, detail: `zoom distinto de 1: medir a mano. ${detail}` };
+        // En segundo plano (por defecto) el widget vive fuera de todas las pantallas: se miden las relaciones entre las dos
+        // vistas y que ninguna toque una pantalla. Con `--foreground`, además, la esquina del área de trabajo (margen 24).
+        const posicion = FOREGROUND
+          ? Math.abs((plegado.x + plegado.w) - (plegado.ax + plegado.aw - 24)) <= T && Math.abs(plegado.y - (plegado.ay + 24)) <= T
+          : !dentroDeAlgunaPantalla(plegado) && !dentroDeAlgunaPantalla(expandido);
         const ok =
           plegado.foco === false &&
           Math.abs(plegado.w - 232) <= T && Math.abs(plegado.h - 52) <= T &&
-          Math.abs((plegado.x + plegado.w) - (plegado.ax + plegado.aw - 24)) <= T &&
-          Math.abs(plegado.y - (plegado.ay + 24)) <= T &&
+          posicion &&
           Math.abs(expandido.w - 320) <= T && Math.abs(expandido.h - 460) <= T &&
           Math.abs((expandido.x + expandido.w) - (plegado.x + plegado.w)) <= T &&
           Math.abs(expandido.y - plegado.y) <= T &&
@@ -18835,12 +18847,14 @@ function connectProbeClient(userDataDir, clientToken) {
 
 // Host 1.8: escribir exige estar emparejado. Pide `host.pair` y pulsa «Autorizar» en el diálogo de la ventana (un clic);
 // la misma conexión pasa a emparejada. Espera al desmontaje del diálogo (no a un tiempo fijo).
+// `host.pair` se escucha desde que nace (`runWhilePending`): si el host lo rechaza mientras se espera al clic, la
+// comprobación se pone roja y la tanda sigue, en vez de abortar con una promesa rechazada sin capturar.
 async function pairByClick(page, rpc, clientName) {
-  const pairing = rpc.call('host.pair', { clientName, clientKind: 'terminal' });
   const approve = page.locator('[data-dialog-action="host-pair-approve"]');
-  await approve.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-  await approve.click();
-  const paired = await pairing;
+  const [paired] = await runWhilePending(rpc.call('host.pair', { clientName, clientKind: 'terminal' }), async () => {
+    await approve.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+    await approve.click();
+  });
   await page.locator('[data-host-pair-dialog]').waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
   return paired;
 }
@@ -18894,22 +18908,23 @@ async function measureHostPairing(page, { connect, runDir }) {
 
 // El diálogo: uno solo, con el nombre del cliente, el foco en «Rechazar»; «Autorizar» devuelve un token.
 async function measurePairDialog(page, rpc, runDir) {
-  const pairing = rpc.call('host.pair', { clientName: 'verify-gui', clientKind: 'terminal' });
   const dialog = page.locator('[data-host-pair-dialog]');
-  await dialog.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-  // El foco inicial lo pone un efecto tras montar: se espera a él, y si no llega se mide lo que haya.
-  await page.waitForFunction(() => document.activeElement?.getAttribute('data-dialog-action') === 'host-pair-reject', null, { timeout: CONFIG.actionTimeoutMs })
-    .catch((err) => console.warn(`[verify] el foco no llegó a «Rechazar»: ${err.message}`));
-  const medido = {
-    dialogos: await dialog.count(),
-    titulo: (await page.locator('#host-pair-title').textContent()) ?? '',
-    foco: await page.evaluate(() => document.activeElement?.getAttribute('data-dialog-action') ?? null),
-  };
-  // La captura, con la animación de entrada acabada (opacidad 1 en el panel), no a mitad.
-  await page.waitForFunction(() => getComputedStyle(document.querySelector('[data-host-pair-dialog]')).opacity === '1', null, { timeout: CONFIG.actionTimeoutMs });
-  await page.screenshot({ path: path.join(runDir, 'host-pair.png') });
-  await page.locator('[data-dialog-action="host-pair-approve"]').click();
-  const { clientId, clientToken } = await pairing;
+  const [{ clientId, clientToken }, medido] = await runWhilePending(rpc.call('host.pair', { clientName: 'verify-gui', clientKind: 'terminal' }), async () => {
+    await dialog.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+    // El foco inicial lo pone un efecto tras montar: se espera a él, y si no llega se mide lo que haya.
+    await page.waitForFunction(() => document.activeElement?.getAttribute('data-dialog-action') === 'host-pair-reject', null, { timeout: CONFIG.actionTimeoutMs })
+      .catch((err) => console.warn(`[verify] el foco no llegó a «Rechazar»: ${err.message}`));
+    const measured = {
+      dialogos: await dialog.count(),
+      titulo: (await page.locator('#host-pair-title').textContent()) ?? '',
+      foco: await page.evaluate(() => document.activeElement?.getAttribute('data-dialog-action') ?? null),
+    };
+    // La captura, con la animación de entrada acabada (opacidad 1 en el panel), no a mitad.
+    await page.waitForFunction(() => getComputedStyle(document.querySelector('[data-host-pair-dialog]')).opacity === '1', null, { timeout: CONFIG.actionTimeoutMs });
+    await page.screenshot({ path: path.join(runDir, 'host-pair.png') });
+    await page.locator('[data-dialog-action="host-pair-approve"]').click();
+    return measured;
+  });
   await dialog.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
   medido.tokenValido = /^[0-9a-f]{64}$/.test(clientToken);
   return { medido, clientId, clientToken };
@@ -19436,7 +19451,7 @@ async function startSecondInstance({ profile = fs.mkdtempSync(path.join(os.tmpdi
   const dev = rendererUrl === undefined ? {} : { ELECTRON_RENDERER_URL: rendererUrl, MAGE_MCP_FAKE_SOURCES: mcpFakeSourcesDir(profile) };
   const child = spawn(requireFromHere('electron'), ['.', `--user-data-dir=${profile}`, `--remote-debugging-port=${port}`], {
     cwd: repoRoot,
-    env: { ...inherited, MAGE_SKIP_MODEL_PROBE: '1', MAGE_MCP_FAKE_CLI: '1', MAGE_GH_FAKE: '1', [HARNESS_LOCKS_ENV]: HARNESS_LOCKS_DIR, ...dev, ...extraEnv },
+    env: { ...inherited, MAGE_SKIP_MODEL_PROBE: '1', MAGE_MCP_FAKE_CLI: '1', MAGE_GH_FAKE: '1', [HARNESS_LOCKS_ENV]: HARNESS_LOCKS_DIR, ...(FOREGROUND ? {} : { MAGE_TEST_BACKGROUND: '1' }), ...dev, ...extraEnv },
     windowsHide: true,
     stdio: 'ignore',
     detached: process.platform !== 'win32',

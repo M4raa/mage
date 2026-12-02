@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
-import { BrowserWindow } from 'electron';
+import { BrowserWindow, screen } from 'electron';
 import { isArtifactUrl } from '@shared/artifacts';
+import { placeOffscreenInactive } from '../windows/backgroundTestWindow';
 
 // Ventana de artifact (2.4), con la plantilla de `oauthWindow.ts` y dos guardas mas que aquella no
 // necesita. Lo que resuelve: un artifact publicado con la cuenta A tiene que abrirse CON LA CUENTA A,
@@ -39,12 +40,14 @@ export function partitionForAccount(accountDir: string): string {
 // Abre (o enfoca) la ventana de un artifact con la sesion de `accountDir`. La URL se valida ANTES de
 // abrir nada: una que no case el patron es un error de programacion o un dato corrupto, y lanza con el
 // valor recibido en vez de abrir una ventana con la sesion de la cuenta en un sitio ajeno.
-export function openArtifactWindow(url: string, accountDir: string): void {
+// `backgroundTest`: ejecución de pruebas en segundo plano; la ventana queda fuera de las pantallas y sin foco.
+export function openArtifactWindow(url: string, accountDir: string, backgroundTest: boolean): void {
   if (!isArtifactUrl(url)) {
     throw new Error(`URL de artifact invalida: ${JSON.stringify(url)}`);
   }
   const existing = openWindows.get(url);
   if (existing !== undefined && !existing.isDestroyed()) {
+    if (backgroundTest) return;
     if (existing.isMinimized()) existing.restore();
     existing.focus();
     return;
@@ -54,6 +57,7 @@ export function openArtifactWindow(url: string, accountDir: string): void {
     width: ARTIFACT_WINDOW.width,
     height: ARTIFACT_WINDOW.height,
     title: 'Artifact — Mage',
+    show: false,
     autoHideMenuBar: true,
     webPreferences: {
       contextIsolation: true,
@@ -66,6 +70,10 @@ export function openArtifactWindow(url: string, accountDir: string): void {
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   window.webContents.on('will-navigate', (event, target) => {
     if (!isSameHost(target, ALLOWED_HOST)) event.preventDefault();
+  });
+  window.on('ready-to-show', () => {
+    if (backgroundTest) placeOffscreenInactive(window, screen.getAllDisplays().map((display) => display.bounds));
+    else window.show();
   });
   window.on('closed', () => openWindows.delete(url));
   openWindows.set(url, window);

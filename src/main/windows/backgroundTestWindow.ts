@@ -31,3 +31,17 @@ export function offScreenPosition(displays: readonly DisplayBounds[], windowWidt
   const top = Math.min(...displays.map((display) => display.y));
   return { x: left - windowWidth - OFFSCREEN_MARGIN_PX, y: top };
 }
+
+// Lo mínimo que se usa de una ventana de Electron: así se prueba con un doble.
+export interface PlaceableWindow {
+  getBounds(): { readonly width: number };
+  setPosition(x: number, y: number): void;
+  showInactive(): void;
+}
+
+// Muestra la ventana de una prueba en segundo plano: fuera de todas las pantallas y sin activarla.
+export function placeOffscreenInactive(window: PlaceableWindow, displays: readonly DisplayBounds[]): void {
+  const { x, y } = offScreenPosition(displays, window.getBounds().width);
+  window.setPosition(x, y);
+  window.showInactive();
+}
