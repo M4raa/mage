@@ -10,10 +10,6 @@ allowBuilds:
   electron-winstaller: false
   esbuild: true
 
-# Electron 44.12.0 es más reciente que la antigüedad mínima de pnpm; se exime solo esa versión (parche de avisos de seguridad).
-minimumReleaseAgeExclude:
-  - electron@44.12.0
-
 # Overrides de resolucion. `js-yaml` entra en PRODUCCION por electron-updater y la 4.3.1 arrastra
 # GHSA-2883-xcg3-v3hh (severidad alta, B.7 de la revision de licencias de terceros). El arbol ya resolvia
 # la 4.3.2 en otros sitios: esto obliga a que la de produccion tambien lo sea, sin esperar a que
