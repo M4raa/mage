@@ -31,6 +31,7 @@
 //   pnpm verify:gui --initial-close-prompt --only=2.7: # prueba el aislamiento con la pregunta de cierre
 //   pnpm verify:gui --dump-dom-text=f.jsonl # SOLO F3 (T4): texto del DOM al final de cada caso, para compare-dom-text
 //   pnpm verify:gui --design-shots[=03,05] # SOLO capturas: 20 pantallas a 1440×900 con datos inventados, en .verify-out/design-shots/NN-<nombre>.png
+//   MAGE_VERIFY_CDP_PORT=9231 pnpm verify:gui # puerto de depuración (por defecto 9222; la segunda instancia usa el siguiente): una tanda por puerto, separados al menos por 2
 //
 // `--design-shots` no corre las comprobaciones ni envía turnos: usa el perfil aislado con un HOME de prueba (dos cuentas de
 // Claude con correos de example.com, tres carpetas de proyecto y una conversación por cada una), sin tocar nada del usuario.
@@ -126,8 +127,24 @@ process.on('exit', () => fs.rmSync(HARNESS_LOCKS_DIR, { recursive: true, force: 
 // HOME que ven la app y el harness: el de prueba de la tanda salvo con `--turn=real` (V6: el lateral D6 enseñaba las cuentas reales).
 let HARNESS_HOME = os.homedir();
 
+const DEFAULT_CDP_PORT = 9222;
+const MIN_CDP_PORT = 1024;
+const MAX_CDP_PORT = 65534;
+
+// Puerto de depuración (CDP) de la tanda: `MAGE_VERIFY_CDP_PORT` o 9222. La segunda instancia usa el siguiente.
+function resolveCdpPort(env) {
+  const raw = env.MAGE_VERIFY_CDP_PORT;
+  if (raw === undefined) return DEFAULT_CDP_PORT;
+  const port = /^\d+$/.test(raw) ? Number(raw) : Number.NaN;
+  if (!Number.isInteger(port) || port < MIN_CDP_PORT || port > MAX_CDP_PORT) {
+    throw new Error(`MAGE_VERIFY_CDP_PORT no es un puerto valido (entero entre ${MIN_CDP_PORT} y ${MAX_CDP_PORT}): "${raw}"`);
+  }
+  return port;
+}
+
 const CONFIG = {
-  port: 9222,
+  // Para varias tandas a la vez (una por copia de trabajo), cada una con su MAGE_VERIFY_CDP_PORT, separados al menos por 2.
+  port: resolveCdpPort(process.env),
   outDir: path.join(repoRoot, '.verify-out'),
   bootTimeoutMs: 120_000,
   pollIntervalMs: 500,
