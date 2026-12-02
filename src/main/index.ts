@@ -233,6 +233,7 @@ import { createAgySqliteStore, writeAgyConversationDb } from './conversations/ag
 import { AGY_TOKEN_PARTS } from './accounts/providerAccounts';
 import { AgyLoginService } from './accounts/agyLoginService';
 import { sendToConsole } from './accounts/agyConsoleInput';
+import { logStdinErrors } from './os/childStdin';
 import { AGY_FILE_TOKEN_ENV } from './engine/agyProfile';
 import { staticTranscriptBatch } from './transcripts/staticBatch';
 import { ConversationAdminService } from './conversations/conversationAdminService';
@@ -1166,6 +1167,7 @@ async function readCodexPermissionProfiles(): Promise<unknown> {
     };
     const timer = setTimeout(() => done(null), CLI_PROBE_TIMEOUT_MS);
     child.on('error', () => done(null));
+    logStdinErrors(child, mainLog, 'codex-permission-probe');
     child.stdout.setEncoding('utf8');
     child.stdout.on('data', (chunk: string) => {
       buffer += chunk;
@@ -1204,6 +1206,7 @@ function getCodexLogin(): CodexLoginService {
     killTree: (child) => {
       killProcessTree(child, defaultKillTreeDeps());
     },
+    log: mainLog,
     timeoutMs: CODEX_LOGIN_TIMEOUT_MS,
   });
   return codexLoginSingleton;
@@ -1458,6 +1461,7 @@ function spawnCliLogin(configDir: string, email: string | null): CliLoginProcess
   });
   child.stdout.setEncoding('utf8');
   child.stderr.setEncoding('utf8');
+  logStdinErrors(child, mainLog, 'claude-login');
   return {
     // La URL puede salir por cualquiera de los dos: se escuchan ambos.
     onOutput: (listener: (chunk: string) => void) => {
@@ -3529,9 +3533,13 @@ function registerAccountsIpc1(): void {
 let agyLoginService: AgyLoginService | null = null;
 function getAgyLogin(): AgyLoginService {
   agyLoginService ??= new AgyLoginService({
-    spawnLogin: (profileDir) => spawn(resolveAgyBinary(), AGY_USAGE_ARGS, {
-      cwd: profileDir, env: { ...scrubAgentEnv(process.env), USERPROFILE: profileDir, HOME: homedir(), ...AGY_FILE_TOKEN_ENV }, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true,
-    }),
+    spawnLogin: (profileDir) => {
+      const child = spawn(resolveAgyBinary(), AGY_USAGE_ARGS, {
+        cwd: profileDir, env: { ...scrubAgentEnv(process.env), USERPROFILE: profileDir, HOME: homedir(), ...AGY_FILE_TOKEN_ENV }, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true,
+      });
+      logStdinErrors(child, mainLog, 'agy-login');
+      return child;
+    },
     openUrl: (url) => openWithService.openExternal(url),
     killTree: (child) => killProcessTree(child, defaultKillTreeDeps()),
     sendCode: (child, code) => sendAgyLoginCode(child, code),
@@ -3554,6 +3562,7 @@ function sendAgyLoginCode(child: ChildProcessWithoutNullStreams, code: string): 
   }
   return sendToConsole({
     timeoutMs: AGY_CONSOLE_INPUT_TIMEOUT_MS,
+    log: mainLog,
     spawnHelper: (script, pid) => spawn('powershell', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', `& { ${script} } -TargetPid ${pid}`], { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true }),
   }, child.pid, code);
 }

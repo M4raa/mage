@@ -6,8 +6,11 @@
 // `AttachConsole(pid)` + `WriteConsoleInput` (en el spike, agy lo recibió y contestó al instante).
 // El código viaja por la ENTRADA ESTÁNDAR del auxiliar, nunca por su línea de comandos (se vería en la lista de procesos).
 
+import type { LogFn } from '../debug/logBus';
+import { logStdinErrors } from '../os/childStdin';
+
 export interface ConsoleHelperProcess {
-  readonly stdin: { write: (text: string) => unknown; end: () => unknown };
+  readonly stdin: { write: (text: string) => unknown; end: () => unknown; on: (event: 'error', listener: (err: Error) => void) => unknown };
   readonly stdout: { on: (event: 'data', listener: (chunk: Buffer | string) => void) => unknown };
   readonly stderr: { on: (event: 'data', listener: (chunk: Buffer | string) => void) => unknown };
   on: (event: 'exit' | 'error', listener: () => void) => unknown;
@@ -16,6 +19,7 @@ export interface ConsoleHelperProcess {
 export interface ConsoleInputDeps {
   readonly spawnHelper: (script: string, targetPid: number) => ConsoleHelperProcess;
   readonly timeoutMs: number;
+  readonly log: LogFn;
 }
 
 // La respuesta del auxiliar: «ok <n>» o «<paso> fallo: <código de Windows>».
@@ -97,6 +101,7 @@ export function sendToConsole(deps: ConsoleInputDeps, targetPid: number, text: s
     helper.stderr.on('data', collect);
     helper.on('error', () => finish(new Error('No se pudo lanzar PowerShell para escribir en la consola de agy')));
     helper.on('exit', () => finish(OK_PATTERN.test(output) ? null : new Error(`No se pudo escribir en la consola de agy: ${output.trim().split('\n')[0]?.slice(0, 120) ?? 'sin salida'}`)));
+    logStdinErrors(helper, deps.log, 'agy-console-input');
     helper.stdin.write(`${text}\n`);
     helper.stdin.end();
   });
