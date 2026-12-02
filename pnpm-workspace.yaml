@@ -10,6 +10,10 @@ allowBuilds:
   electron-winstaller: false
   esbuild: true
 
+# Electron 44.12.0 es más reciente que la antigüedad mínima de pnpm; se exime solo esa versión (parche de avisos de seguridad).
+minimumReleaseAgeExclude:
+  - electron@44.12.0
+
 # Overrides de resolucion. `js-yaml` entra en PRODUCCION por electron-updater y la 4.3.1 arrastra
 # GHSA-2883-xcg3-v3hh (severidad alta, B.7 de la revision de licencias de terceros). El arbol ya resolvia
 # la 4.3.2 en otros sitios: esto obliga a que la de produccion tambien lo sea, sin esperar a que
@@ -22,3 +26,21 @@ overrides:
   body-parser@>=2.0.0 <2.4.0: ^2.4.0
   # Aviso crítico de Windows (inyección de comandos al lanzar .bat), transitiva del SDK de MCP.
   cross-spawn@>=7.0.0 <7.1.0: ^7.1.0
+  # Avisos de producción (medios y bajos) con parche en su misma versión mayor; transitivas del SDK de MCP
+  # (hono y @hono/node-server por el transporte HTTP; qs por express; ip-address por express-rate-limit).
+  hono@<4.13.16: ^4.13.16
+  '@hono/node-server@>=2.0.0 <2.1.6': ^2.1.6
+  qs@>=6.7.0 <6.16.1: ^6.16.1
+  ip-address@<10.7.4: ^10.7.4
+  # Avisos de desarrollo (no viajan en el instalador) con parche en su misma versión mayor: herramientas de
+  # empaquetado (undici, @xmldom/xmldom, minimatch y brace-expansion bajo electron-builder y eslint) y de bundle (vite, postcss, source-map-js).
+  undici@>=6.0.0 <6.29.1: ^6.29.1
+  undici@>=7.0.0 <7.30.1: ^7.30.1
+  '@xmldom/xmldom@>=0.7.0 <0.8.15': ^0.8.15
+  vite@<6.4.4: ^6.4.4
+  postcss@<8.5.23: ^8.5.23
+  source-map-js@<1.2.2: ^1.2.2
+  brace-expansion@<1.1.21: ^1.1.21
+  brace-expansion@>=2.0.0 <2.1.7: ^2.1.7
+  brace-expansion@>=4.0.0 <5.0.12: ^5.0.12
+  tar@>=7.0.0 <7.5.24: ^7.5.24
