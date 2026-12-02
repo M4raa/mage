@@ -261,7 +261,7 @@ export function PromptBar({ fileDropRef }: PromptBarProps = {}): React.JSX.Eleme
   const [error, setError] = useState<string | null>(null);
   const rowRef = useRef<HTMLDivElement>(null);
   // La barra no se remonta al cambiar de pestaña (ver el borrador, arriba): sin esto, un error de la
-  // pestaña A (p. ej. «mas de 10 imagenes») se quedaba pintado en B para siempre.
+  // pestaña A (p. ej. «más de 20 adjuntos») se quedaba pintado en B para siempre.
   useEffect(() => setError(null), [activeTabId]);
   // Editor WYSIWYG (2.7). El handle expone lo unico que la barra necesita del editor: foco, estado de
   // texto y aplicar un resultado de `promptEditing`. Con el se van el `pendingSelectionRef` del
@@ -423,11 +423,12 @@ export function PromptBar({ fileDropRef }: PromptBarProps = {}): React.JSX.Eleme
         setError(mentionFailureMessages(failures, draft.mentions));
         return;
       }
-      const merged = applyResolution(trimmed, sent, resolution);
+      const merged = applyResolution({ text: trimmed, attachments: sent, documents: [] }, resolution);
       validateAttachmentSet([], merged.attachments.map((a) => ({ mediaType: a.mediaType, byteLength: base64ByteLength(a.data) })), activeFormatLocale());
       setDraft(tabId, null);
-      // Los PDF de las menciones van detrás de las imágenes: `attachmentPaths` sigue alineado por índice.
-      void sendMessageToTab(tabId, merged.text, merged.attachments, options);
+      // Los PDF y Office de las menciones viajan por su ruta (`documents`): main los lee al enviar y los pone detrás de las
+      // imágenes, así que `attachmentPaths` sigue alineado por índice.
+      void sendMessageToTab(tabId, merged.text, merged.attachments, { ...options, documents: merged.documents });
     } catch (err) {
       console.warn('No se pudieron resolver las menciones:', describeError(err));
       setError(t('errors.mentions.resolveFailed', { error: describeError(err) }));

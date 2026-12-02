@@ -93,7 +93,12 @@ describe('mentionRows', () => {
   });
 });
 
-const resolution = (outcomes: MentionResolution['outcomes'], text = '', attachments: MentionResolution['attachments'] = []): MentionResolution => ({ text, attachments, outcomes });
+const resolution = (
+  outcomes: MentionResolution['outcomes'],
+  text = '',
+  attachments: MentionResolution['attachments'] = [],
+  documents: MentionResolution['documents'] = [],
+): MentionResolution => ({ text, attachments, documents, outcomes });
 
 describe('failedMentions', () => {
   it('failedMentions_missingAndOutside_listed', () => {
@@ -114,10 +119,20 @@ describe('failedMentions', () => {
 describe('applyResolution', () => {
   it('applyResolution_appendsTextAndAttachments', () => {
     const own = { mediaType: 'image/png' as const, data: 'AAAA' };
-    const extra = { mediaType: 'application/pdf' as const, data: 'BBBB' };
+    const extra = { mediaType: 'image/webp' as const, data: 'BBBB' };
 
-    const result = applyResolution('mira @a.md', [own], resolution([], ' BLOQUE', [extra]));
+    const result = applyResolution({ text: 'mira @a.md', attachments: [own], documents: [] }, resolution([], ' BLOQUE', [extra]));
 
-    expect(result).toEqual({ text: 'mira @a.md BLOQUE', attachments: [own, extra] });
+    expect(result).toEqual({ text: 'mira @a.md BLOQUE', attachments: [own, extra], documents: [] });
+  });
+
+  it('applyResolution_conDocumentos_losAñadeAlFinalSinTocarLosAdjuntos', () => {
+    const before = { path: '/p/previo.docx', name: 'previo.docx' };
+    const mentioned = { path: '/p/a.pdf', name: 'a.pdf' };
+
+    const result = applyResolution({ text: 'mira', attachments: [], documents: [before] }, resolution([], '', [], [mentioned]));
+
+    expect(result.documents).toEqual([before, mentioned]);
+    expect(result.attachments).toEqual([]);
   });
 });

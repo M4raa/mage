@@ -1,5 +1,5 @@
 import { ERROR_FORMAT_LOCALE, validateAttachment } from '@shared/attachments';
-import type { ImageAttachment } from '@shared/ipc';
+import type { DocumentRef, ImageAttachment } from '@shared/ipc';
 import type { MentionKind, MentionOutcome, MentionRef, MentionResolution, MentionResolveParams } from '@shared/mentions';
 import { planDelivery, type DeliveryPlan } from '@shared/mentionDelivery';
 import { inlineBlock, pathOnlyNote } from './mentionDelivery';
@@ -12,7 +12,13 @@ export interface MentionResolverDeps extends MentionGuardDeps {
   readonly readFile: (absPath: string) => Promise<Buffer>;
 }
 
-type Outcome = { readonly outcome: MentionOutcome; readonly kind: MentionKind | null; readonly text?: string; readonly attachment?: ImageAttachment };
+type Outcome = {
+  readonly outcome: MentionOutcome;
+  readonly kind: MentionKind | null;
+  readonly text?: string;
+  readonly attachment?: ImageAttachment;
+  readonly document?: DocumentRef;
+};
 
 // Resuelve las menciones de un mensaje EN EL MOMENTO DE ENVIAR. Todo se rehace aqui leyendo el disco:
 // del renderer solo se usan las rutas. Un fichero concreto nunca lanza: su resultado va en `outcomes`.
@@ -24,6 +30,7 @@ export async function resolveMentions(params: MentionResolveParams, deps: Mentio
   return {
     text: results.map((result) => result.text ?? '').join(''),
     attachments: results.flatMap((result) => (result.attachment === undefined ? [] : [result.attachment])),
+    documents: results.flatMap((result) => (result.document === undefined ? [] : [result.document])),
     outcomes: params.refs.map((ref, index) => ({ relPath: ref.relPath, outcome: results[index]!.outcome, kind: results[index]!.kind })),
   };
 }
@@ -65,6 +72,8 @@ async function deliver(context: DeliveryContext, deps: MentionResolverDeps): Pro
   const { plan, kind, real } = context;
   const pathOnly: Outcome = { outcome: 'pathOnly', kind, text: pathOnlyNote(real) };
   if (plan === 'pathOnly') return pathOnly;
+  // El contenido NO se lee aqui: main lo cargara por su ruta real al enviar (`loadDocuments`), sin base64 por IPC.
+  if (plan === 'document') return { outcome: 'attached', kind, document: { path: real, name: context.relPath } };
   if (plan === 'inline') {
     return { outcome: 'inline', kind, text: inlineBlock(context.relPath, (await deps.readFile(real)).toString('utf8')) };
   }

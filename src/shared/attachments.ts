@@ -26,6 +26,13 @@ export const MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024;
 export const MAX_TOTAL_ATTACHMENT_BYTES = 15 * 1024 * 1024;
 export const MAX_ATTACHMENTS = 20;
 
+// El PDF no viaja por IPC: main lo lee del disco al enviar, y el tope es el de la API (20 MiB por documento).
+export const MAX_PDF_BYTES = 20 * 1024 * 1024;
+// Un Office (zip) mayor que esto ni se lee: es el tope del archivo, no el del texto que sale de el.
+export const MAX_OFFICE_FILE_BYTES = 50 * 1024 * 1024;
+// Peso en crudo de las imagenes y los PDF de UN mensaje: en base64 son ~26,7 MB, por debajo de los 32 MB que admite la API por peticion.
+export const MAX_MESSAGE_ATTACHMENT_BYTES = 20 * 1024 * 1024;
+
 export interface ImageAttachmentMeta {
   readonly mediaType: ImageAttachment['mediaType'];
   readonly byteLength: number;
@@ -36,7 +43,13 @@ export interface AttachmentCandidate {
   readonly byteLength: number;
 }
 
-export function validateAttachment(candidate: AttachmentCandidate, formatLocale: string): ImageAttachmentMeta {
+// Tope de bytes de un adjunto por su tipo: imagen 5 MiB, PDF 20 MiB.
+function maxBytesFor(mediaType: string): number {
+  return ALLOWED_DOCUMENT_TYPES.has(mediaType) ? MAX_PDF_BYTES : MAX_ATTACHMENT_BYTES;
+}
+
+// `maxBytes` sustituye al tope del tipo: lo usa la frontera IPC, donde ningun adjunto en base64 pasa de 5 MiB.
+export function validateAttachment(candidate: AttachmentCandidate, formatLocale: string, maxBytes?: number): ImageAttachmentMeta {
   const mediaType = candidate.mediaType.trim().toLowerCase();
   if (!ALLOWED_IMAGE_TYPES.has(mediaType) && !ALLOWED_DOCUMENT_TYPES.has(mediaType)) {
     throw new UserFacingError(
@@ -46,12 +59,28 @@ export function validateAttachment(candidate: AttachmentCandidate, formatLocale:
   if (!Number.isInteger(candidate.byteLength) || candidate.byteLength <= 0) {
     throw new UserFacingError(localized('errors.attachments.invalidSize', { size: String(candidate.byteLength) }));
   }
-  if (candidate.byteLength > MAX_ATTACHMENT_BYTES) {
-    throw new UserFacingError(
-      localized('errors.attachments.imageTooLarge', { size: formatBytes(candidate.byteLength, formatLocale), max: formatBytes(MAX_ATTACHMENT_BYTES, formatLocale) }),
-    );
+  const limit = maxBytes ?? maxBytesFor(mediaType);
+  if (candidate.byteLength > limit) {
+    const key = ALLOWED_DOCUMENT_TYPES.has(mediaType) ? 'errors.attachments.documentTooLarge' : 'errors.attachments.imageTooLarge';
+    throw new UserFacingError(localized(key, { size: formatBytes(candidate.byteLength, formatLocale), max: formatBytes(limit, formatLocale) }));
   }
   return { mediaType: mediaType as ImageAttachment['mediaType'], byteLength: candidate.byteLength };
+}
+
+// Lo que sale hacia el modelo en UN mensaje (imagenes y PDF juntos): cada adjunto con el tope de su tipo, el numero y el
+// peso total en crudo. Devuelve los adjuntos validados.
+export function validateMessageAttachments(all: readonly AttachmentCandidate[], formatLocale: string): readonly ImageAttachmentMeta[] {
+  const validated = all.map((candidate) => validateAttachment(candidate, formatLocale));
+  if (validated.length > MAX_ATTACHMENTS) {
+    throw new UserFacingError(localized('errors.attachments.tooMany', { max: String(MAX_ATTACHMENTS), count: String(validated.length) }));
+  }
+  const total = validated.reduce((sum, attachment) => sum + attachment.byteLength, 0);
+  if (total > MAX_MESSAGE_ATTACHMENT_BYTES) {
+    throw new UserFacingError(
+      localized('errors.attachments.totalTooLarge', { total: formatBytes(total, formatLocale), max: formatBytes(MAX_MESSAGE_ATTACHMENT_BYTES, formatLocale) }),
+    );
+  }
+  return validated;
 }
 
 // Valida un lote NUEVO contra lo que ya hay adjunto: el numero y el peso total son del conjunto, no de

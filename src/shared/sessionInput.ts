@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { MAX_ATTACHMENTS } from './attachments';
 import type { ImageAttachment } from './ipc';
 
 // Esquemas de entrada de las sesiones (F2.6, H3 de la devolución 14). Los comparten el IPC del renderer y el
@@ -36,6 +37,16 @@ export const PERMISSION_DECISION_SCHEMA = z.discriminatedUnion('behavior', [
 export const ATTACHMENT_MEDIA_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'application/pdf'] as const satisfies readonly ImageAttachment['mediaType'][];
 export const ATTACHMENT_SCHEMA = z.object({ mediaType: z.enum(ATTACHMENT_MEDIA_TYPES), data: z.string() }).strict();
 
+// Un documento por ruta (solo del renderer): la ruta es absoluta, y main lo comprueba al leerlo; aqui, forma y tope.
+const MAX_DOCUMENT_PATH_CHARS = 4096;
+const MAX_DOCUMENT_NAME_CHARS = 255;
+export const DOCUMENT_REF_SCHEMA = z.object({
+  path: z.string().min(1).max(MAX_DOCUMENT_PATH_CHARS),
+  name: z.string().min(1).max(MAX_DOCUMENT_NAME_CHARS),
+}).strict();
+// Tantos como adjuntos admite un mensaje: cada documento puede acabar en un adjunto.
+export const DOCUMENT_REFS_SCHEMA = z.array(DOCUMENT_REF_SCHEMA).max(MAX_ATTACHMENTS).optional();
+
 export const SEND_MESSAGE_SCHEMA = z.object({
   sessionId: id,
   text: z.string().max(MAX_MESSAGE_CHARS),
@@ -45,8 +56,9 @@ export const SEND_MESSAGE_SCHEMA = z.object({
 
 export const ANSWER_PERMISSION_SCHEMA = z.object({ sessionId: id, requestId: id, decision: PERMISSION_DECISION_SCHEMA }).strict();
 export const QUEUED_MESSAGE_SCHEMA = z.object({ sessionId: id, messageId: id }).strict();
-// Envío desde el renderer (F4.1): el de siempre más el modo. Esquema APARTE para no cambiar el del host.
-export const RENDERER_SEND_MESSAGE_SCHEMA = SEND_MESSAGE_SCHEMA.extend({ mode: z.enum(['queue', 'steer']).optional() });
+// Envío desde el renderer (F4.1): el de siempre más el modo y los documentos por ruta. Esquema APARTE para no cambiar el
+// del host: un cliente externo no puede hacer que main lea ficheros.
+export const RENDERER_SEND_MESSAGE_SCHEMA = SEND_MESSAGE_SCHEMA.extend({ mode: z.enum(['queue', 'steer']).optional(), documents: DOCUMENT_REFS_SCHEMA });
 // Respuesta a un permiso desde la VENTANA (0.1.4): la de siempre más el alcance («esta sesión» o «siempre»). Esquema APARTE
 // para no cambiar el del host: un cliente externo no puede guardar reglas en la cuenta.
 const RENDERER_PERMISSION_DECISION_SCHEMA = z.discriminatedUnion('behavior', [

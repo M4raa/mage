@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { ClaudeAdapter } from './claudeAdapter';
 import { normalizeRawEvent } from './normalize';
+import { MAX_ATTACHMENT_BYTES, MAX_PDF_BYTES } from '@shared/attachments';
 import { localized } from '@shared/i18n/localizedText';
 import { EXTERNAL_ACTION_ASK_RULES } from '@shared/externalActionAsk';
 
@@ -773,6 +774,37 @@ describe('ClaudeAdapter — adjunto PDF', () => {
       { type: 'text', text: 'lee esto' },
       { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data } },
     ]);
+  });
+
+  it('claudeAdapter_pdf20MiB_bloqueDocument', () => {
+    const adapter = new ClaudeAdapter({ resolveBinary: () => 'claude' });
+    const data = Buffer.alloc(MAX_PDF_BYTES).toString('base64');
+
+    const result = adapter.encodeUserMessage('lee esto', [{ mediaType: 'application/pdf', data }]) as { message: { content: { type: string }[] } };
+
+    expect(result.message.content.map((block) => block.type)).toEqual(['text', 'document']);
+  });
+
+  it('claudeAdapter_pdf20MiBMas1_lanza', () => {
+    const adapter = new ClaudeAdapter({ resolveBinary: () => 'claude' });
+    const data = Buffer.alloc(MAX_PDF_BYTES + 1).toString('base64');
+
+    expect(() => adapter.encodeUserMessage('lee esto', [{ mediaType: 'application/pdf', data }])).toThrow(/20,0 MiB/);
+  });
+
+  it('claudeAdapter_imagen5MiBMas1_sigueLanzando', () => {
+    const adapter = new ClaudeAdapter({ resolveBinary: () => 'claude' });
+    const data = Buffer.alloc(MAX_ATTACHMENT_BYTES + 1).toString('base64');
+
+    expect(() => adapter.encodeUserMessage('mira', [{ mediaType: 'image/png', data }])).toThrow(/5,0 MiB/);
+  });
+
+  it('claudeAdapter_pdfYImagenesQueSumanMasDe20MiB_lanza', () => {
+    const adapter = new ClaudeAdapter({ resolveBinary: () => 'claude' });
+    const pdf = { mediaType: 'application/pdf' as const, data: Buffer.alloc(MAX_PDF_BYTES - MAX_ATTACHMENT_BYTES).toString('base64') };
+    const image = { mediaType: 'image/png' as const, data: Buffer.alloc(MAX_ATTACHMENT_BYTES).toString('base64') };
+
+    expect(() => adapter.encodeUserMessage('x', [pdf, image, image])).toThrow(/máximo por mensaje/);
   });
 });
 

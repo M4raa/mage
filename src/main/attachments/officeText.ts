@@ -1,5 +1,7 @@
 import { strFromU8, unzipSync } from 'fflate';
+import { MAX_OFFICE_FILE_BYTES } from '@shared/attachments';
 import { localized, UserFacingError, wrapError } from '@shared/i18n/localizedText';
+import type { OfficeKind } from '@shared/mentions';
 
 // Extracción de TEXTO de un documento de Office (DOCX, PPTX, XLSX), todo en main: el fichero es un zip ajeno y el
 // texto se saca del XML con expresiones regulares (no hay un parser de XML instalado). Es puro: recibe los bytes y
@@ -14,7 +16,7 @@ import { localized, UserFacingError, wrapError } from '@shared/i18n/localizedTex
 //
 // Fuera de alcance: encabezados y pies de DOCX, notas de PPTX y fórmulas de XLSX (solo su valor guardado).
 
-export type OfficeKind = 'docx' | 'pptx' | 'xlsx';
+export type { OfficeKind };
 
 export interface OfficeSource {
   readonly name: string;
@@ -29,7 +31,7 @@ export interface OfficeLimits {
 }
 
 const MIB = 1024 * 1024;
-export const OFFICE_LIMITS: OfficeLimits = { maxArchiveBytes: 50 * MIB, maxEntries: 5_000, maxUnpackedBytes: 64 * MIB, maxTextChars: 500_000 };
+export const OFFICE_LIMITS: OfficeLimits = { maxArchiveBytes: MAX_OFFICE_FILE_BYTES, maxEntries: 5_000, maxUnpackedBytes: 64 * MIB, maxTextChars: 500_000 };
 
 type OfficeFiles = Readonly<Record<string, Uint8Array>>;
 

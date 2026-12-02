@@ -4,7 +4,7 @@ import type { PersistedTab } from '@shared/state';
 import { disposeTranscriptStore, transcriptStoreForTab } from './transcriptStore';
 import type { ContextUsage, MageEvent, McpServerStatus, PermissionDecision, PermissionRequest, SlashCommandInfo, SubagentInfo, TurnUsage } from '@shared/events';
 import { buildUpdatedInput, parseAskUserQuestion } from '@shared/askUserQuestion';
-import type { AdoptableSession, CloseAnswer, DivergeResult, NotificationTarget, PermissionMode, PermissionModesByProviderView, RewindAction, RewindPlan, RewindPointRef, SessionEventPayload } from '@shared/ipc';
+import type { AdoptableSession, CloseAnswer, DivergeResult, DocumentRef, NotificationTarget, PermissionMode, PermissionModesByProviderView, RewindAction, RewindPlan, RewindPointRef, SessionEventPayload } from '@shared/ipc';
 import type { TranscriptBatch } from '@shared/transcripts';
 import { divergeTitle, rewindPointOf } from './rewindActions';
 import { discardedBranchOf } from './discardedBranch';
@@ -192,6 +192,8 @@ export type SettingsIntent = { readonly kind: 'addAccount' } | { readonly kind: 
 export interface SendOptions {
   readonly mode?: SendMode;
   readonly attachmentPaths?: readonly (string | null)[];
+  // Documentos por ruta (PDF y Office de las menciones): main los lee del disco al enviar y los une al mensaje.
+  readonly documents?: readonly DocumentRef[];
 }
 
 // Estado del workbench. Cuentas y pestanas son REALES (M1.2): las cuentas se descubren en disco via
@@ -2968,7 +2970,7 @@ export function createWorkbenchStore(mage: MageClient) {
     },
 
     sendMessageToTab: async (tabId, text, attachments = [], options = {}) => {
-      const { mode = 'queue', attachmentPaths } = options;
+      const { mode = 'queue', attachmentPaths, documents = [] } = options;
       const trimmed = text.trim();
       // Un mensaje SIN texto pero CON imagen es valido (mandar solo un pantallazo es un caso real).
       if ((trimmed.length === 0 && attachments.length === 0) || tabId.length === 0) return;
@@ -2996,7 +2998,12 @@ export function createWorkbenchStore(mage: MageClient) {
       const optimisticBlockId = isTurnRunning(get().statusByChat[tabId]) ? null : beginTurnLocally(mage, get, set, tabId, { text: trimmed, attachments, nativeId: commandId, ...paths });
       try {
         const sessionId = await get().ensureSession(tabId);
-        const receipt = await mage.sendMessage({ sessionId, text: trimmed, commandId, ...(attachments.length === 0 ? {} : { attachments }), ...(mode === 'steer' ? { mode } : {}) });
+        const receipt = await mage.sendMessage({
+          sessionId, text: trimmed, commandId,
+          ...(attachments.length === 0 ? {} : { attachments }),
+          ...(documents.length === 0 ? {} : { documents }),
+          ...(mode === 'steer' ? { mode } : {}),
+        });
         reconcileReceipt(mage, get, set, { tabId, receipt, optimisticBlockId, text: trimmed, attachments, commandId, ...paths });
       } catch (err) {
         failChat(set, tabId, describeError(err));

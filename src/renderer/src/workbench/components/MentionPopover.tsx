@@ -8,6 +8,7 @@ import { Icon, type IconName } from './Icon';
 export const MENTION_KIND_ICON: Readonly<Record<MentionKind, IconName>> = {
   image: 'eye',
   pdf: 'note',
+  office: 'file',
   text: 'file',
   binary: 'file',
 };
