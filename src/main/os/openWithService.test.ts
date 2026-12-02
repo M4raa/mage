@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { localized } from '@shared/i18n/localizedText';
+import { opensAsProgram } from './launchableExtensions';
 import { isHttpsUrl, OpenWithService, type OpenWithDeps } from './openWithService';
 
 function deps(overrides: Partial<OpenWithDeps> = {}): OpenWithDeps {
@@ -144,6 +145,72 @@ describe('OpenWithService', () => {
     await expect(new OpenWithService(d).openPath('/no/existe')).rejects.toThrow(/no such directory/);
   });
 
+});
+
+describe('opensAsProgram', () => {
+  it.each(['run.exe', 'a.bat', 'x.ps1', 'deploy.sh', 'acceso.lnk', 'Instalar.CMD', 'Mage.AppImage', 'a.jar', 'a.msi'])('opensAsProgram_%s_true', (name) => {
+    expect(opensAsProgram(`/proj/${name}`)).toBe(true);
+  });
+
+  it.each(['foto.png', 'informe.pdf', 'datos.csv', 'notas.txt', 'README.md', 'Makefile', 'hoja.xlsx'])('opensAsProgram_%s_false', (name) => {
+    expect(opensAsProgram(`/proj/${name}`)).toBe(false);
+  });
+
+  it('opensAsProgram_exeBatPs1ShLnk_true', () => {
+    expect(['a.exe', 'a.bat', 'a.ps1', 'a.sh', 'a.lnk'].every((name) => opensAsProgram(name))).toBe(true);
+  });
+
+  it('opensAsProgram_pngPdfCsvTxt_false', () => {
+    expect(['a.png', 'a.pdf', 'a.csv', 'a.txt'].some((name) => opensAsProgram(name))).toBe(false);
+  });
+
+  it('opensAsProgram_windowsTrailingDotsAndSpaces_true', () => {
+    // Windows ignora los puntos y espacios finales: «a.bat.» y «a.bat » se ejecutan como «a.bat».
+    expect(opensAsProgram('C:\\proj\\a.bat.')).toBe(true);
+    expect(opensAsProgram('C:\\proj\\a.cmd  ')).toBe(true);
+  });
+
+  it('opensAsProgram_hiddenFileNamedLikeExtension_false', () => {
+    // «.sh» a secas es un fichero oculto sin extensión, no un script.
+    expect(opensAsProgram('/proj/.sh')).toBe(false);
+  });
+
+  it('opensAsProgram_emptyPath_false', () => {
+    expect(opensAsProgram('')).toBe(false);
+  });
+});
+
+describe('OpenWithService.openOutside', () => {
+  it('openOutside_batFile_revealsWithoutOpening', async () => {
+    const d = deps();
+
+    await new OpenWithService(d).openOutside('/proj/run.bat');
+
+    expect(d.reveal).toHaveBeenCalledWith('/proj/run.bat');
+    expect(d.openPath).not.toHaveBeenCalled();
+  });
+
+  it('openOutside_pdfFile_opensWithSystem', async () => {
+    const d = deps();
+
+    await new OpenWithService(d).openOutside('/proj/informe.pdf');
+
+    expect(d.openPath).toHaveBeenCalledWith('/proj/informe.pdf');
+    expect(d.reveal).not.toHaveBeenCalled();
+  });
+
+  it('openOutside_missingProgramFile_throwsWithPathInsteadOfSilentlyDoingNothing', async () => {
+    const d = deps({ fileExists: () => false });
+
+    await expect(new OpenWithService(d).openOutside('/proj/run.sh')).rejects.toThrow(/\/proj\/run\.sh/);
+    expect(d.openPath).not.toHaveBeenCalled();
+  });
+
+  it('openOutside_osError_throwsWithMessage', async () => {
+    const d = deps({ openPath: vi.fn(async () => 'sin aplicación asociada') });
+
+    await expect(new OpenWithService(d).openOutside('/proj/a.png')).rejects.toThrow(/sin aplicación asociada/);
+  });
 });
 
 // Fase 9.2: el alta de cuenta abre el login en ventana PRIVADA. Si no la hay, se abre igual en el

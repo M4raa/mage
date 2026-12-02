@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { localized } from '@shared/i18n/localizedText';
+import { MAX_MEDIA_BYTES } from './mediaProtocol';
 import { MAX_PROJECT_FILE_BYTES, ProjectFileService, type ProjectFileDeps } from './projectFileService';
 
 const CWD = process.platform === 'win32' ? 'C:\\proj' : '/proj';
@@ -23,6 +24,9 @@ function service(files: Record<string, { readonly content: string; readonly mtim
     isAllowedOutsideCwd: () => false,
     isApprovedOutside: () => false,
     isTouchedByConversation: () => false,
+    isBinary: () => false,
+    issueMediaUrl: (_realPath, mtimeMs) => `mage-file://v/tok?v=${mtimeMs}`,
+    countPages: () => null,
     ...overrides,
   });
   return { svc, writeFile, files };
@@ -98,6 +102,137 @@ describe('ProjectFileService.read', () => {
     const { svc } = service({ [FILE]: { content: '# Plan', mtimeMs: 3 } });
 
     expect(svc.read({ cwd: CWD, path: 'plan.md' })).toMatchObject({ path: FILE, content: '# Plan' });
+  });
+
+  it('read_nulInFirstBytes_binaryNoContent', () => {
+    const readFile = vi.fn(() => 'no se debe leer');
+    const { svc } = service({ [FILE]: { content: 'x', mtimeMs: 9 } }, { isBinary: () => true, readFile });
+
+    expect(svc.read({ cwd: CWD, path: FILE })).toEqual({ path: FILE, content: null, mtimeMs: 9, tooLarge: false, binary: true });
+    expect(readFile).not.toHaveBeenCalled();
+  });
+
+  it('read_bigBinary_binaryWinsOverTooLarge', () => {
+    // Un binario grande se dice «binario» (ábrelo fuera), no «demasiado grande».
+    const { svc } = service({ [FILE]: { content: 'x', mtimeMs: 9 } }, { isBinary: () => true, byteLength: () => MAX_PROJECT_FILE_BYTES + 1 });
+
+    expect(svc.read({ cwd: CWD, path: FILE })).toMatchObject({ content: null, binary: true, tooLarge: false });
+  });
+
+  it('read_missingFile_doesNotAskIfBinary', () => {
+    const isBinary = vi.fn(() => true);
+    const { svc } = service({}, { isBinary });
+
+    expect(svc.read({ cwd: CWD, path: FILE })).toEqual({ path: FILE, content: null, mtimeMs: null, tooLarge: false });
+    expect(isBinary).not.toHaveBeenCalled();
+  });
+});
+
+describe('ProjectFileService.media', () => {
+  const IMAGE = process.platform === 'win32' ? 'C:\\proj\\img\\a.png' : '/proj/img/a.png';
+  const DOC = process.platform === 'win32' ? 'C:\\proj\\doc.pdf' : '/proj/doc.pdf';
+
+  it('media_insideCwd_okWithUrl', () => {
+    const { svc } = service({ [IMAGE]: { content: 'PNG', mtimeMs: 77 } });
+
+    expect(svc.media({ cwd: CWD, path: 'img/a.png' })).toEqual({ kind: 'ok', url: 'mage-file://v/tok?v=77', bytes: 3, mtimeMs: 77 });
+  });
+
+  it('media_pdf_okWithPagesWhenCountable', () => {
+    const countPages = vi.fn(() => 3);
+    const { svc } = service({ [DOC]: { content: '%PDF', mtimeMs: 5 } }, { countPages });
+
+    expect(svc.media({ cwd: CWD, path: 'doc.pdf' })).toMatchObject({ kind: 'ok', pages: 3 });
+    expect(countPages).toHaveBeenCalledWith(DOC);
+  });
+
+  it('media_pdfWithoutCountablePages_noPagesKey', () => {
+    const { svc } = service({ [DOC]: { content: '%PDF', mtimeMs: 5 } });
+
+    expect(svc.media({ cwd: CWD, path: 'doc.pdf' })).not.toHaveProperty('pages');
+  });
+
+  it('media_image_neverCountsPages', () => {
+    const countPages = vi.fn(() => 3);
+    const { svc } = service({ [IMAGE]: { content: 'PNG', mtimeMs: 1 } }, { countPages });
+
+    svc.media({ cwd: CWD, path: 'img/a.png' });
+
+    expect(countPages).not.toHaveBeenCalled();
+  });
+
+  it('media_outsideNotTouched_outside', () => {
+    const outside = process.platform === 'win32' ? 'C:\\otro\\x.png' : '/otro/x.png';
+    const issueMediaUrl = vi.fn(() => 'mage-file://v/no');
+    const { svc } = service({ [outside]: { content: 'PNG', mtimeMs: 1 } }, { issueMediaUrl });
+
+    expect(svc.media({ cwd: CWD, path: outside })).toEqual({ kind: 'outside' });
+    expect(issueMediaUrl).not.toHaveBeenCalled();
+  });
+
+  it('media_outsideButTouched_ok', () => {
+    const outside = process.platform === 'win32' ? 'C:\\otro\\x.png' : '/otro/x.png';
+    const { svc } = service({ [outside]: { content: 'PNG', mtimeMs: 1 } }, { isTouchedByConversation: (p) => p === outside });
+
+    expect(svc.media({ cwd: CWD, path: outside })).toMatchObject({ kind: 'ok' });
+  });
+
+  it('media_htmlExtension_throwsWithPath', () => {
+    const html = process.platform === 'win32' ? 'C:\\proj\\pagina.html' : '/proj/pagina.html';
+    const issueMediaUrl = vi.fn(() => 'mage-file://v/no');
+    const { svc } = service({ [html]: { content: '<b>', mtimeMs: 1 } }, { issueMediaUrl });
+
+    expect(() => svc.media({ cwd: CWD, path: 'pagina.html' })).toThrow(/pagina\.html/);
+    expect(issueMediaUrl).not.toHaveBeenCalled();
+  });
+
+  it('media_credentialsName_throws', () => {
+    const secret = process.platform === 'win32' ? 'C:\\proj\\.credentials.json' : '/proj/.credentials.json';
+    const { svc } = service({ [secret]: { content: 'token', mtimeMs: 1 } });
+
+    expect(() => svc.media({ cwd: CWD, path: '.credentials.json' })).toThrow(/\.credentials\.json/);
+  });
+
+  it('media_missingFile_missing', () => {
+    const { svc } = service({});
+
+    expect(svc.media({ cwd: CWD, path: 'img/a.png' })).toEqual({ kind: 'missing' });
+  });
+
+  it('media_overCap_tooLargeWithBytes', () => {
+    const { svc } = service({ [IMAGE]: { content: 'PNG', mtimeMs: 1 } }, { byteLength: () => MAX_MEDIA_BYTES + 1 });
+
+    expect(svc.media({ cwd: CWD, path: 'img/a.png' })).toEqual({ kind: 'tooLarge', bytes: MAX_MEDIA_BYTES + 1 });
+  });
+
+  it('media_emptyCwd_throwsWithValue', () => {
+    const { svc } = service({});
+
+    expect(() => svc.media({ cwd: '  ', path: 'a.png' })).toThrow(/Carpeta de la conversación vacía/);
+  });
+});
+
+describe('ProjectFileService.openablePath', () => {
+  const NOTE = process.platform === 'win32' ? 'C:\\proj\\run.bat' : '/proj/run.bat';
+
+  it('openablePath_insideCwd_returnsTheResolvedPath', () => {
+    const { svc } = service({ [NOTE]: { content: 'echo', mtimeMs: 1 } });
+
+    expect(svc.openablePath({ cwd: CWD, path: 'run.bat' })).toBe(NOTE);
+  });
+
+  it('openablePath_outsideNotTouched_throwsWithPath', () => {
+    const outside = process.platform === 'win32' ? 'C:\\otro\\run.bat' : '/otro/run.bat';
+    const { svc } = service({ [outside]: { content: 'echo', mtimeMs: 1 } });
+
+    expect(() => svc.openablePath({ cwd: CWD, path: outside })).toThrow(/run\.bat/);
+  });
+
+  it('openablePath_outsideButTouched_returnsIt', () => {
+    const outside = process.platform === 'win32' ? 'C:\\otro\\run.bat' : '/otro/run.bat';
+    const { svc } = service({ [outside]: { content: 'echo', mtimeMs: 1 } }, { isTouchedByConversation: (p) => p === outside });
+
+    expect(svc.openablePath({ cwd: CWD, path: outside })).toBe(outside);
   });
 });
 

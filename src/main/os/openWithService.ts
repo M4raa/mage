@@ -1,6 +1,7 @@
 import { basename } from 'node:path';
 import { localized, UserFacingError } from '@shared/i18n/localizedText';
 import { parseLoopbackHttpUrl } from './agentEnv';
+import { opensAsProgram } from './launchableExtensions';
 import { buildPrivateBrowserCommand, privateBrowserCandidates } from './openTargets';
 
 // Dependencias inyectables (SO/FS) -> testable sin tocar electron ni el disco.
@@ -51,6 +52,16 @@ export class OpenWithService {
     if (path.trim().length === 0) throw new Error(`Ruta vacia para abrir: ${JSON.stringify(path)}`);
     const error = await this.deps.openPath(path);
     if (error.length > 0) throw new Error(`No se pudo abrir la ruta "${path}": ${error}`);
+  }
+
+  // Abre un fichero que escribió un agente (Ficheros → «Abrir fuera»). Un programa (.bat, .sh, .exe…) NO se abre, porque
+  // abrirlo lo ejecutaría: se muestra en su carpeta y el usuario decide. Lo demás va a la aplicación asociada del SO.
+  async openOutside(path: string): Promise<void> {
+    if (opensAsProgram(path)) {
+      this.reveal(path);
+      return;
+    }
+    await this.openPath(path);
   }
 
   // Abre una URL en el navegador del usuario (Ronda 3, item 20: el badge de estado de Claude lleva a

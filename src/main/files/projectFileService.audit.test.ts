@@ -16,6 +16,9 @@ afterEach(() => {
   for (const dir of temporaryDirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
+// Estas pruebas no sirven medios ni miran si un fichero es binario: dependencias neutras.
+const mediaDeps = { isBinary: () => false, issueMediaUrl: () => 'mage-file://v/x', countPages: () => null };
+
 function linkedFixture() {
   const base = temporaryDir();
   const cwd = join(base, 'project');
@@ -37,6 +40,7 @@ describe('A04 — frontera del panel de archivos', () => {
       isAllowedOutsideCwd: () => false,
       isApprovedOutside: () => false,
       isTouchedByConversation: () => false,
+      ...mediaDeps,
     });
     const target = { cwd, path: 'linked/note.txt' };
     const result = service.read(target);
@@ -51,7 +55,7 @@ describe('A04 — frontera del panel de archivos', () => {
 function diskService(approved: (path: string) => boolean = () => false) {
   return new ProjectFileService({ exists: existsSync, readFile: (p) => readFileSync(p, 'utf8'),
     writeFile: (p, content) => writeFileSync(p, content), mtimeMs: (p) => existsSync(p) ? statSync(p).mtimeMs : null,
-    byteLength: (p) => statSync(p).size, isAllowedOutsideCwd: () => false, isApprovedOutside: approved, isTouchedByConversation: () => false });
+    byteLength: (p) => statSync(p).size, isAllowedOutsideCwd: () => false, isApprovedOutside: approved, isTouchedByConversation: () => false, ...mediaDeps });
 }
 describe('A04 — regresiones con sistema de archivos real', () => {
   it('enlaceInterno_conservaLecturaYCompareAndSwap', () => {

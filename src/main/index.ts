@@ -59,6 +59,8 @@ import {
   safeStorage,
   screen,
   powerSaveBlocker,
+  protocol,
+  net,
 } from 'electron';
 import {
   CLOSE_PROMPT_CHANNEL,
@@ -115,7 +117,7 @@ import type { MageEvent, SlashCommandInfo } from '@shared/events';
 import { localized, localizedFromError, localizedWithParts, renderForLog, UserFacingError, type LocalizedText } from '@shared/i18n/localizedText';
 import type { ImageAttachment, KeepAliveStats, LibraryTarget, McpRegistrationResult, ProviderProbeParams } from '@shared/ipc';
 import { base64ByteLength, ERROR_FORMAT_LOCALE, validateAttachmentSet } from '@shared/attachments';
-import type { EffectiveSettings, InstructionsFile, ProjectFileContent, ReadProjectFileParams, WriteProjectFileParams } from '@shared/ipc';
+import type { EffectiveSettings, InstructionsFile, ProjectFileContent, ProjectFileMedia, ReadProjectFileParams, WriteProjectFileParams } from '@shared/ipc';
 import type { ConversationSummary, DeleteConversationParams, MigrateConversationResult, MoveConversationParams, MoveConversationResult } from '@shared/conversations';
 import type { PersistedWorkspace } from '@shared/state';
 import type { AppSettings } from '@shared/settings';
@@ -305,6 +307,9 @@ import { SessionTitles } from './coordination/sessionTitles';
 import { DelegatedCloser } from './mcpServer/delegatedCloser';
 import { NEVER_SERVED_FILE_NAMES, ProjectFileService, resolveProjectFilePath } from './files/projectFileService';
 import { TouchedPathRegistry } from './files/touchedPaths';
+import { countPdfFilePages, isBinaryFile } from './files/fileProbes';
+import { createMediaHandler, MEDIA_SCHEME, MediaTokenRegistry } from './files/mediaProtocol';
+import { appliesContentSecurityPolicy, contentSecurityPolicy } from './windows/contentSecurityPolicy';
 import { resolvedPath } from './os/resolvedPath';
 import { readSnapshot, writeAtomic, type AtomicWriteDeps } from './os/atomicFile';
 import { HOST_CLIENTS_FILE, HostClientStore, parseClientId } from './host/hostClients';
@@ -1701,6 +1706,29 @@ function approvalKey(targetPath: string): string {
 // Ficheros que las conversaciones de esta ejecucion han tocado con una herramienta (Ficheros los abre sin preguntar).
 // Se alimenta de los eventos en vivo y de las transcripciones que main ya lee, antes de que lleguen al renderer.
 const touchedPaths = new TouchedPathRegistry({ canonicalKey: approvalKey });
+
+// Esquema de solo lectura con el que Ficheros pinta imágenes y PDF (ver files/mediaProtocol.ts). El registro de
+// privilegios tiene que ir ANTES de `ready`; el manejador se instala después, en la sesión por defecto.
+const mediaTokens = new MediaTokenRegistry();
+protocol.registerSchemesAsPrivileged([
+  { scheme: MEDIA_SCHEME, privileges: { standard: true, secure: true, stream: true, supportFetchAPI: true } },
+]);
+
+function installMediaProtocol(): void {
+  session.defaultSession.protocol.handle(
+    MEDIA_SCHEME,
+    createMediaHandler({
+      registry: mediaTokens,
+      realPathOf: resolvedPath,
+      sizeOf: (path) => {
+        const entry = statSync(path, { throwIfNoEntry: false });
+        return entry?.isFile() === true ? entry.size : null;
+      },
+      // `net.fetch` del `file:` de la ruta ya resuelta: streaming desde disco y sin pasar otra vez por este manejador.
+      readBody: async (path) => (await net.fetch(pathToFileURL(path).href, { bypassCustomProtocolHandlers: true })).body,
+    }),
+  );
+}
 
 function isApprovedOutside(targetPath: string): boolean {
   return approvedOutsidePaths.has(approvalKey(targetPath));
@@ -3316,6 +3344,9 @@ function createIpcProjectFileService() {
     isAllowedOutsideCwd: (path: string) => isUnderManagedPlans(path) || isUnderManagedMemory(path) || isUnderCliScratchpad(path),
     isApprovedOutside,
     isTouchedByConversation: (path: string) => touchedPaths.has(path),
+    isBinary: isBinaryFile,
+    issueMediaUrl: (realPath, mtimeMs) => mediaTokens.issue(realPath, mtimeMs),
+    countPages: countPdfFilePages,
   });
 }
 
@@ -4207,6 +4238,13 @@ function registerProjectIpc1(deps: IpcDependencies): void {
   ipcMain.handle(IpcChannel.ProjectFileApproveOutside, (event, params: ReadProjectFileParams): Promise<boolean> =>
     approveOutsideFile(event, params),
   );
+  ipcMain.handle(IpcChannel.ProjectFileMediaUrl, (_e, params: ReadProjectFileParams): ProjectFileMedia =>
+    projectFileService.media(params),
+  );
+  // Abre fuera de Mage SOLO lo que Ficheros ya puede leer; un programa se muestra en su carpeta, no se ejecuta.
+  ipcMain.handle(IpcChannel.OpenFileOutside, (_e, params: ReadProjectFileParams): Promise<void> =>
+    openWithService.openOutside(projectFileService.openablePath(params)),
+  );
   // Layout de paneles acoplables (F6 Fase 2): userData/panels-layout.json, global (§5.3). El
   // renderer manda su catalogo real (sin `render`) en cada `load`; ver cabecera de panelLayoutStore.ts.
   // POR VENTANA (como el workspace): main resuelve la ventana por el `event.sender`, la firma del
@@ -4652,21 +4690,19 @@ function registerThemeIpc1(): void {
 }
 
 
-// CSP como cabecera de respuesta (recomendacion de seguridad de Electron). En dev se relaja para
-// permitir el WebSocket de HMR y el refresh de React; en produccion queda estricta.
+// CSP como cabecera de respuesta (recomendacion de seguridad de Electron); la politica y a que respuestas no se
+// les pone estan en windows/contentSecurityPolicy.ts.
 // Desde la Fase 9.2 Mage ya NO aloja ninguna pagina de login: el alta la hace el CLI y la pagina de
 // Anthropic se abre en el navegador del usuario, fuera de la app. Asi que aqui no hay excepcion que
 // hacer — la CSP de `session.defaultSession` cubre todo lo que Mage renderiza.
 function applyContentSecurityPolicy(): void {
-  const devPolicy =
-    "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; " +
-    "style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' ws: http: https:;";
-  const prodPolicy =
-    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; " +
-    "img-src 'self' data:; connect-src 'self';";
-  const policy = isDev ? devPolicy : prodPolicy;
+  const policy = contentSecurityPolicy(isDev);
 
   session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
+    if (!appliesContentSecurityPolicy(details.url)) {
+      callback({});
+      return;
+    }
     callback({
       responseHeaders: { ...details.responseHeaders, 'Content-Security-Policy': [policy] },
     });
@@ -5050,6 +5086,7 @@ app.whenReady().then(async () => {
 
   if (process.platform === 'win32') app.setAppUserModelId(app.isPackaged ? WINDOWS_APP_USER_MODEL_ID : process.execPath);
   applyContentSecurityPolicy();
+  installMediaProtocol();
   // TODAS las ventanas (workbench, widget, debug y las que vengan): un enlace `target="_blank"` va al
   // navegador del sistema y nunca crea otra ventana. El artifact pone despues su propio `deny` y manda.
   app.on('web-contents-created', (_event, contents) => installExternalLinkHandler(contents, externalLinkDeps));

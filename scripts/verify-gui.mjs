@@ -8346,6 +8346,90 @@ const CHECKS = [
     },
   },
   {
+    // El esquema `mage-file:` con el que Ficheros pintara imagenes y PDF, medido en la app real (la CSP la pone main):
+    // una imagen aprobada carga; un token que main no emitio, no; el PDF monta el visor de Chromium en un iframe; un
+    // .html y un fichero de credenciales no se sirven; y un binario se lee como «binario», no como texto. No pulsa nada
+    // ni lanza el CLI: llama a los canales de main y mide el DOM.
+    name: 'G9: el esquema de ficheros sirve una imagen y un PDF aprobados, y nada más',
+    async run(page) {
+      const previo = await page.evaluate(() => {
+        const s = window.__mageDev.store.getState();
+        return { tabs: s.tabs, activeTabId: s.activeTabId, splitLayout: s.splitLayout, sessionIdByChat: s.sessionIdByChat };
+      });
+      await openTemporaryConversation(page);
+      const cwd = await page.evaluate(() => {
+        const s = window.__mageDev.store.getState();
+        return s.tabs.find((t) => t.id === s.activeTabId)?.cwd ?? null;
+      });
+      if (cwd === null) throw new Error('la conversacion temporal no tiene cwd');
+      const pdf = '%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n'
+        + '3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]>>endobj\ntrailer<</Root 1 0 R/Size 4>>\n%%EOF\n';
+      const written = {
+        'img.png': Buffer.from(TINY_PNG_BASE64, 'base64'),
+        'doc.pdf': pdf,
+        'datos.bin': Buffer.from([0x50, 0x4b, 0x00, 0x01, 0x02]),
+        'pagina.html': '<b>hola</b>',
+        '.credentials.json': '{}',
+      };
+      for (const [name, content] of Object.entries(written)) fs.writeFileSync(path.join(cwd, name), content);
+      try {
+        const medido = await page.evaluate(async (carpeta) => {
+          const ask = (name) => window.mage.projectFileMediaUrl({ cwd: carpeta, path: name });
+          const rejection = (promise) => promise.then(() => null, (error) => String(error?.message ?? error));
+          const load = (tag, url) => new Promise((resolve) => {
+            const el = document.createElement(tag);
+            el.setAttribute('data-g9-media', tag);
+            if (tag === 'iframe') el.style.cssText = 'position:fixed;left:0;top:0;width:600px;height:400px;z-index:2147483647';
+            const finish = (loaded) => resolve({ loaded, width: el.naturalWidth ?? 0 });
+            el.addEventListener('load', () => finish(true));
+            el.addEventListener('error', () => finish(false));
+            setTimeout(() => finish(false), 8000);
+            el.src = url;
+            document.body.appendChild(el);
+          });
+          const png = await ask('img.png');
+          const doc = await ask('doc.pdf');
+          const image = png.kind === 'ok' ? await load('img', png.url) : null;
+          const unknownToken = await load('img', 'mage-file://v/no-existe');
+          const frame = doc.kind === 'ok' ? await load('iframe', doc.url) : null;
+          const binary = await window.mage.readProjectFile({ cwd: carpeta, path: 'datos.bin' });
+          return {
+            png: { kind: png.kind, scheme: png.url?.split(':')[0] ?? null, bytes: png.bytes ?? null },
+            doc: { kind: doc.kind, pages: doc.pages ?? null },
+            image, unknownToken, frame,
+            html: await rejection(ask('pagina.html')),
+            credentials: await rejection(ask('.credentials.json')),
+            binary: { content: binary.content, binary: binary.binary ?? false },
+          };
+        }, cwd);
+        // El visor de PDF vive en otro proceso (una extension de Chromium): se mide su frame, que monte su elemento.
+        const viewerMounted = await (async () => {
+          const deadline = Date.now() + CONFIG.actionTimeoutMs;
+          while (Date.now() < deadline) {
+            const viewerFrame = page.frames().find((f) => f.url().startsWith('chrome-extension://'));
+            const mounted = viewerFrame === undefined ? false : await viewerFrame
+              .evaluate(() => customElements.get('pdf-viewer') !== undefined && document.querySelector('pdf-viewer')?.shadowRoot != null)
+              .catch(() => false);
+            if (mounted) return true;
+            await page.waitForTimeout(CONFIG.settleMs);
+          }
+          return false;
+        })();
+        const ok = medido.png.kind === 'ok' && medido.png.scheme === 'mage-file' && medido.image?.loaded === true && medido.image.width > 0
+          && medido.unknownToken.loaded === false
+          && medido.doc.kind === 'ok' && medido.doc.pages === 1 && medido.frame?.loaded === true && viewerMounted
+          && (medido.html ?? '').includes('pagina.html') && (medido.credentials ?? '').includes('.credentials.json')
+          && medido.binary.binary === true && medido.binary.content === null;
+        return { ok, detail: JSON.stringify({ ...medido, viewerMounted }) };
+      } finally {
+        await page.evaluate(() => document.querySelectorAll('[data-g9-media]').forEach((n) => n.remove()));
+        for (const name of Object.keys(written)) fs.rmSync(path.join(cwd, name), { force: true });
+        await page.evaluate((p) => window.__mageDev.store.setState(p), previo);
+        await page.waitForTimeout(CONFIG.settleMs);
+      }
+    },
+  },
+  {
     // P-028 grupo C (puntos 3, 35 y `/clear`): la salida de un comando local se VE en el chat. Se
     // inyecta por `handleEvent` lo que normalize.ts saca de los payloads medidos en 2.1.284 (un
     // `assistant` sintetico con `local_command_run`, y `conversation_reset`). Ningun turno: el sessionId

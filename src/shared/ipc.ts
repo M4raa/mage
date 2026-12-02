@@ -155,6 +155,8 @@ export const IpcChannel = {
   FileReveal: 'file:reveal',
   FileSaveAs: 'file:saveAs',
   OpenPath: 'openWith:path',
+  // Abre fuera de Mage un fichero que el panel «Ficheros» ya puede leer; un programa (.bat, .sh…) se muestra, no se ejecuta.
+  OpenFileOutside: 'openWith:fileOutside',
   OpenExternal: 'openWith:external',
   // Ventana sin marco nativa (Ronda 3, item 9): recolorear los botones de sistema en caliente.
   TitleBarOverlay: 'window:titleBarOverlay',
@@ -212,6 +214,8 @@ export const IpcChannel = {
   ProjectFileRead: 'projectFile:read',
   ProjectFileWrite: 'projectFile:write',
   ProjectFileApproveOutside: 'projectFile:approveOutside',
+  // URL de un medio (imagen o PDF) del panel «Ficheros»: la emite main, para el esquema `mage-file:`.
+  ProjectFileMediaUrl: 'projectFile:mediaUrl',
   // Historial de conversaciones en disco de una cuenta (M2.6, sidebar = historial).
   ConversationsList: 'conversations:list',
   // Menciones @ de ficheros de la carpeta (Q05): buscar, resolver al enviar y vista previa; todo en main.
@@ -850,7 +854,22 @@ export interface ProjectFileContent {
   // Fuera de la carpeta de la conversacion y sin aprobar (P-028, 15): `content` es null y el panel
   // ofrece abrirlo con `approveProjectFileOutside`. Ausente = dentro o ya aprobado.
   readonly outsideCwd?: boolean;
+  // Es un binario (hay un NUL en sus primeros bytes): `content` es null y el panel dice «ábrelo fuera» en vez de
+  // enseñar basura como texto. Ausente = es texto.
+  readonly binary?: true;
 }
+
+// Un medio (imagen o PDF) que el panel pinta con su visor, sin pasar sus bytes por IPC:
+//   - `ok`       -> `url` es del esquema `mage-file:` (la emite main solo para ficheros que ya puede leer).
+//                   `pages` solo en un PDF cuyas páginas se pudieron contar.
+//   - `outside`  -> fuera de la carpeta y sin aprobar (como `outsideCwd` de `ProjectFileContent`).
+//   - `missing`  -> no existe (el agente lo creó y lo borró, o la conversación se reabrió en otra máquina).
+//   - `tooLarge` -> pasa del tope que se sirve; no se pinta.
+export type ProjectFileMedia =
+  | { readonly kind: 'ok'; readonly url: string; readonly bytes: number; readonly mtimeMs: number; readonly pages?: number }
+  | { readonly kind: 'outside' }
+  | { readonly kind: 'missing' }
+  | { readonly kind: 'tooLarge'; readonly bytes: number };
 
 export interface ReadProjectFileParams {
   // Carpeta de la conversacion. El fichero tiene que estar DENTRO; main lo valida y lanza si no.
@@ -1283,6 +1302,12 @@ export interface MageApi {
   // Pregunta con un dialogo nativo si abrir un fichero de fuera de la carpeta de la conversacion (la
   // ruta la resuelve y la ensena main). true = aprobado para leer y editar hasta cerrar Mage.
   approveProjectFileOutside(params: ReadProjectFileParams): Promise<boolean>;
+  // URL con la que pintar una imagen o un PDF del panel (esquema `mage-file:`, solo lectura). Lanza si no es una imagen
+  // ni un PDF o si es un fichero de credenciales.
+  projectFileMediaUrl(params: ReadProjectFileParams): Promise<ProjectFileMedia>;
+  // Abre fuera de Mage un fichero que el panel ya puede leer: con la aplicación del SO, salvo los programas (.bat, .sh,
+  // .exe…), que se muestran en su carpeta sin ejecutarlos. Lanza si el panel no puede leer ese fichero.
+  openFileOutside(params: ReadProjectFileParams): Promise<void>;
   // Texto de los bloques de pensamiento de una conversacion, EN ORDEN. El CLI persiste sus bloques
   // `thinking` vacios, asi que este es el unico sitio donde existe el cuerpo al reanudar. Vacio para
   // una conversacion anterior a esto o sin pensamiento ninguno.
