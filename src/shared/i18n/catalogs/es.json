@@ -1268,7 +1268,7 @@
   "events.agy.turnStopped": "agy detuvo el turno antes de terminarlo: {reason}",
   "events.cli.apiError": "Error de la API: {detail}",
   "events.cli.controlRejected": "El CLI rechazó una petición de control: {detail}",
-  "events.cli.mediaRemoved": "Claude no pudo leer un documento adjunto y lo quitó; el turno sigue sin él",
+  "events.cli.mediaRemoved": "Claude no pudo leer un adjunto y lo quitó; el turno sigue sin él",
   "events.cli.unparseableEvent": "Evento no parseable del CLI: {detail}",
   "events.codex.error": "codex: {detail}",
   "events.codex.requestRejected": "codex rechazó la petición ({kind}): {detail}",

@@ -40,7 +40,7 @@ describe('noticeTextFor', () => {
   it('noticeTextFor_mediaRemoved_textoTraducido', () => {
     const text = noticeTextFor({ kind: 'notice', localized: localized('events.cli.mediaRemoved') });
 
-    expect(text).toBe('Claude no pudo leer un documento adjunto y lo quitó; el turno sigue sin él');
+    expect(text).toBe('Claude no pudo leer un adjunto y lo quitó; el turno sigue sin él');
   });
 
   it('noticeTextFor_hookNotification_noVaAlHilo', () => {

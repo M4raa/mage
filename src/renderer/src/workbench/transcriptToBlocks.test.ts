@@ -130,7 +130,7 @@ describe('transcriptToBlocks', () => {
     const blocks = transcriptToBlocks([entry('assistant', raw, 7)]);
 
     expect(blocks).toEqual([
-      { kind: 'system', id: 'tb-7-0', text: 'Claude no pudo leer un documento adjunto y lo quitó; el turno sigue sin él' },
+      { kind: 'system', id: 'tb-7-0', text: 'Claude no pudo leer un adjunto y lo quitó; el turno sigue sin él' },
     ]);
   });
 
