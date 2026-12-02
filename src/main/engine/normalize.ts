@@ -260,6 +260,8 @@ function normalizeStreamDelta(raw: Record<string, unknown>): MageEvent[] {
   return [];
 }
 
+const MEDIA_REMOVED = 'media_removed';
+
 // Un mensaje assistant trae su TEXTO completo y 0..n bloques tool_use.
 //
 // El texto se emite como `assistant_text`, que el reducer del chat IGNORA a proposito (Mage lanza con
@@ -278,6 +280,11 @@ function normalizeAssistant(raw: Record<string, unknown>): MageEvent[] {
   }
   // Error de la API (MEDIDO con 2.1.314 contra un 401; igual en 2.1.318): `assistant` sintético con `is_api_error_message: true` y el texto
   // del error; el `result` que sigue dice `subtype: "success"` con `is_error: true`. No es texto del asistente: es un error.
+  // Salvo `api_error: "media_removed"` (MEDIDO con un DOCX que la API no procesó): el CLI quita el documento y el turno sigue,
+  // así que es un aviso en el hilo y no un bloque rojo.
+  if (raw.is_api_error_message === true && raw.api_error === MEDIA_REMOVED) {
+    return [{ kind: 'notice', localized: localized('events.cli.mediaRemoved') }];
+  }
   if (raw.is_api_error_message === true) {
     return [{ kind: 'error', localized: localized('events.cli.apiError', { detail: assistantTextOf(message.content) }) }];
   }

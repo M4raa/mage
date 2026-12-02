@@ -1270,6 +1270,7 @@ export interface MessageValues {
   readonly "events.agy.turnStopped": { readonly "reason": string | number };
   readonly "events.cli.apiError": { readonly "detail": string | number };
   readonly "events.cli.controlRejected": { readonly "detail": string | number };
+  readonly "events.cli.mediaRemoved": never;
   readonly "events.cli.unparseableEvent": { readonly "detail": string | number };
   readonly "events.codex.error": { readonly "detail": string | number };
   readonly "events.codex.requestRejected": { readonly "detail": string | number; readonly "kind": string | number };

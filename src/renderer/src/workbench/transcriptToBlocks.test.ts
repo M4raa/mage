@@ -117,6 +117,23 @@ describe('transcriptToBlocks', () => {
     expect(blocks).toEqual([{ kind: 'error', id: 'tb-5-0', message: 'Error de la API: Invalid API key · Fix external API key' }]);
   });
 
+  // El nombre del campo persistido no está medido: se aceptan `apiError` y `api_error`.
+  it.each(['apiError', 'api_error'])('transcriptToBlocks_mediaRemoved_bloqueSystem (%s)', (field) => {
+    const raw = {
+      type: 'assistant',
+      isApiErrorMessage: true,
+      error: 'invalid_request',
+      [field]: 'media_removed',
+      message: { role: 'assistant', model: '<synthetic>', content: [{ type: 'text', text: 'API Error: a document in the conversation could not be processed and was removed.' }] },
+    };
+
+    const blocks = transcriptToBlocks([entry('assistant', raw, 7)]);
+
+    expect(blocks).toEqual([
+      { kind: 'system', id: 'tb-7-0', text: 'Claude no pudo leer un documento adjunto y lo quitó; el turno sigue sin él' },
+    ]);
+  });
+
   it('transcriptToBlocks_rateLimitWithApiErrorFlag_stillSystemLine', () => {
     const raw = {
       type: 'assistant',
