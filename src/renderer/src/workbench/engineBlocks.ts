@@ -1,7 +1,8 @@
 import type { PermissionRequest, PermissionScope, ToolResult, ToolUse, TurnUsage } from '@shared/events';
 import { SUBAGENT_ASYNC_LAUNCHED, type SubagentRunInfo } from '@shared/subagentRun';
 import type { AskQuestion } from '@shared/askUserQuestion';
-import type { Block, ImageAttachment, PermissionView, TextRun } from './types';
+import type { DocumentRef } from '@shared/ipc';
+import type { Block, BlockDocument, ImageAttachment, PermissionView, TextRun } from './types';
 import type { DiffLine } from './diffLines';
 import { parseStructuredPatch } from './diffLines';
 import { classifyTool } from './toolClassify';
@@ -70,6 +71,9 @@ export interface NewUserBlock {
   readonly attachments: readonly ImageAttachment[];
   // Ruta de cada adjunto, alineada con `attachments` (ver `Block`); ausente si el mensaje no viene del borrador.
   readonly attachmentPaths?: readonly (string | null)[];
+  // Documentos enviados por ruta y sus rutas (ver `Block`); ausentes si el mensaje no los lleva.
+  readonly documents?: readonly BlockDocument[];
+  readonly documentRefs?: readonly DocumentRef[];
   // Id del mensaje ante su CLI (ver `Block`): null si no se conoce.
   readonly nativeId: string | null;
 }

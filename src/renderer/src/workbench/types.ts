@@ -7,6 +7,8 @@ import type { PermissionScope, SessionPlugin } from '@shared/events';
 import type { ArtifactDraft, ArtifactPublication } from '@shared/artifacts';
 import type { DelegationCard, DelegationDraft } from '@shared/delegationCards';
 import type { MentionCandidate } from '@shared/mentions';
+import type { DocumentRef } from '@shared/ipc';
+import type { DocumentKind } from '@shared/mentionDelivery';
 import type { DiffLine } from './diffLines';
 import type { ToolClass } from './toolClassify';
 import type { SubagentStatus } from './engineBlocks';
@@ -173,6 +175,11 @@ export type Block =
       // Ruta de cada adjunto, alineada por índice con `attachments` (null = sin ruta), para copiar el mensaje con
       // `[Imagen N](ruta)` (U51). Ausente en los bloques hidratados de la transcripción.
       readonly attachmentPaths?: readonly (string | null)[];
+      // Documentos que viajaron por ruta (fichas, menciones de PDF u Office): la burbuja los pinta con su nombre y
+      // `documentRefs` guarda sus rutas para que Reintentar los vuelva a mandar. Ausentes en los bloques de la transcripción:
+      // alli el texto de Office ya va dentro del mensaje y los PDF vuelven como adjuntos.
+      readonly documents?: readonly BlockDocument[];
+      readonly documentRefs?: readonly DocumentRef[];
       // Id del mensaje ante su CLI (Claude: el `uuid` que Mage mandó o el de la transcripción; Codex: el
       // id del item o el `clientUserMessageId`); null si no se conoce, y entonces la burbuja no ofrece
       // rebobinar.
@@ -339,4 +346,20 @@ export interface PromptDraft {
   readonly attachments: readonly PendingAttachment[];
   // Ficheros mencionados con @ (Q06): viven en el texto como `@ruta` y aqui como ficha.
   readonly mentions: readonly MentionCandidate[];
+  // Documentos de fuera de la carpeta (PDF, Office, texto): solo su ruta; main los lee al enviar. OBLIGATORIO y
+  // posiblemente vacio, para que el compilador encuentre cada constructor de borrador.
+  readonly documents: readonly DraftDocument[];
+}
+
+// Ficha de un documento del borrador. `bytes` solo sirve para el tooltip y el prechequeo de tamaño (0 = no se sabe, p. ej.
+// al devolver al borrador un envio fallido); `kind` sale de la extension, porque main decide la clase por los bytes.
+export interface DraftDocument extends DocumentRef {
+  readonly bytes: number;
+  readonly kind: DocumentKind;
+}
+
+// Lo que la burbuja del usuario pinta de un documento enviado por ruta: su nombre y su clase (el icono).
+export interface BlockDocument {
+  readonly name: string;
+  readonly kind: DocumentKind;
 }

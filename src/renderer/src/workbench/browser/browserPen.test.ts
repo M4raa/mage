@@ -9,7 +9,7 @@ const translate = ((key: string, values?: unknown) => `${key}|${JSON.stringify(v
 const LOCALE = 'es-ES';
 const image = (data: string): ImageAttachment => ({ mediaType: 'image/png', data });
 const pending = (data: string) => ({ attachment: image(data), byteLength: 4, sourcePath: null });
-const draftOf = (text: string, attachments: PromptDraft['attachments'] = []): PromptDraft => ({ text, attachments, mentions: [] });
+const draftOf = (text: string, attachments: PromptDraft['attachments'] = []): PromptDraft => ({ text, attachments, mentions: [], documents: [] });
 const resultOf = (elementsText: string, strokesText: string): BrowserPenResult => ({
   attachment: image('AAAA'),
   elementsText,

@@ -135,4 +135,13 @@ describe('applyResolution', () => {
     expect(result.documents).toEqual([before, mentioned]);
     expect(result.attachments).toEqual([]);
   });
+
+  it('applyResolution_juntaDocumentsDeMencionesYFichas', () => {
+    const fichas = [{ path: '/f/uno.pdf', name: 'uno.pdf' }, { path: '/f/dos.docx', name: 'dos.docx' }];
+    const menciones = [{ path: '/p/tres.pdf', name: 'tres.pdf' }, { path: '/p/cuatro.xlsx', name: 'cuatro.xlsx' }];
+
+    const result = applyResolution({ text: 'mira', attachments: [], documents: fichas }, resolution([], '', [], menciones));
+
+    expect(result.documents.map((document) => document.name)).toEqual(['uno.pdf', 'dos.docx', 'tres.pdf', 'cuatro.xlsx']);
+  });
 });

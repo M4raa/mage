@@ -66,6 +66,7 @@ export interface DocumentTarget {
   readonly at: number;
 }
 import { mergeIntoDraft, type QueuedMessage } from './messageQueue';
+import { documentRefsOf, draftDocumentsOf, sentDocumentsOf, type SentDocuments } from './documentDraft';
 import type { ConversationSnapshot, SendMode, SendReceipt } from '@shared/coordination';
 import {
   adoptedTab,
@@ -1350,7 +1351,7 @@ function isTurnLive(status: string | undefined): boolean {
 function insertPromptIntoDraft(get: () => WorkbenchState, tabId: string, prompt: string): void {
   const draft = get().draftByChat[tabId];
   const text = draft === undefined || draft.text.trim().length === 0 ? prompt : `${draft.text.trimEnd()}\n\n${prompt}`;
-  get().setDraft(tabId, { text, attachments: draft?.attachments ?? [], mentions: draft?.mentions ?? [] });
+  get().setDraft(tabId, { text, attachments: draft?.attachments ?? [], mentions: draft?.mentions ?? [], documents: draft?.documents ?? [] });
 }
 
 // Arranca (o reanuda) la sesion del CLI de una pestaña y deja su id en el estado. Extraida de la
@@ -2480,7 +2481,7 @@ export function createWorkbenchStore(mage: MageClient) {
       if (tabId.length === 0) return;
       // Un borrador VACIO se borra en vez de guardarse: si no, cada pestaña por la que has pasado
       // dejaria una entrada muerta en el mapa.
-      const vacio = draft === null || (draft.text.length === 0 && draft.attachments.length === 0 && draft.mentions.length === 0);
+      const vacio = draft === null || (draft.text.length === 0 && draft.attachments.length === 0 && draft.mentions.length === 0 && draft.documents.length === 0);
       set((s) => ({ draftByChat: vacio ? without(s.draftByChat, tabId) : { ...s.draftByChat, [tabId]: draft } }));
     },
 
@@ -2972,15 +2973,15 @@ export function createWorkbenchStore(mage: MageClient) {
     sendMessageToTab: async (tabId, text, attachments = [], options = {}) => {
       const { mode = 'queue', attachmentPaths, documents = [] } = options;
       const trimmed = text.trim();
-      // Un mensaje SIN texto pero CON imagen es valido (mandar solo un pantallazo es un caso real).
-      if ((trimmed.length === 0 && attachments.length === 0) || tabId.length === 0) return;
+      // Un mensaje SIN texto pero CON imagen o documento es valido (mandar solo un pantallazo o un PDF es un caso real).
+      if ((trimmed.length === 0 && attachments.length === 0 && documents.length === 0) || tabId.length === 0) return;
       // #55: en solo lectura no se escribe en la conversación (la tiene otra instancia de Mage).
       const lock = get().lockByChat[tabId];
       if (lock !== undefined && !lock.owner) throw new Error(renderLocalized(t, readOnlyLockMessage(lock.profile)));
       // `/rename <nombre>` tecleado: la pestaña cambia AL MOMENTO, también con un turno en marcha, y el motor lo recibe por
       // `renameConversation` (el control de Claude o del runtime propio). Mismo nombre final en el índice y en el
       // motor, sin esperar a la cola. `/rename` a secas, con adjuntos o en otro proveedor, como siempre.
-      const typedTitle = attachments.length === 0 ? typedRenameTitle(trimmed) : null;
+      const typedTitle = attachments.length === 0 && documents.length === 0 ? typedRenameTitle(trimmed) : null;
       if (typedTitle !== null && writesClaudeTranscript(get().tabs.find((t) => t.id === tabId)?.provider ?? '')) {
         get().renameConversation(tabId, typedTitle);
         return;
@@ -2995,19 +2996,20 @@ export function createWorkbenchStore(mage: MageClient) {
       // sin el, la burbuja sale al instante. Si main decide otra cosa, `reconcileReceipt` lo corrige.
       const commandId = crypto.randomUUID();
       const paths = attachmentPaths === undefined ? {} : { attachmentPaths };
-      const optimisticBlockId = isTurnRunning(get().statusByChat[tabId]) ? null : beginTurnLocally(mage, get, set, tabId, { text: trimmed, attachments, nativeId: commandId, ...paths });
+      const sentDocuments = sentDocumentsOf(documents);
+      const optimisticBlockId = isTurnRunning(get().statusByChat[tabId]) ? null : beginTurnLocally(mage, get, set, tabId, { text: trimmed, attachments, nativeId: commandId, ...paths, ...sentDocuments });
       try {
         const sessionId = await get().ensureSession(tabId);
         const receipt = await mage.sendMessage({
           sessionId, text: trimmed, commandId,
           ...(attachments.length === 0 ? {} : { attachments }),
-          ...(documents.length === 0 ? {} : { documents }),
+          ...(documents.length === 0 ? {} : { documents: documentRefsOf(documents) }),
           ...(mode === 'steer' ? { mode } : {}),
         });
-        reconcileReceipt(mage, get, set, { tabId, receipt, optimisticBlockId, text: trimmed, attachments, commandId, ...paths });
+        reconcileReceipt(mage, get, set, { tabId, receipt, optimisticBlockId, text: trimmed, attachments, commandId, sentDocuments, ...paths });
       } catch (err) {
         failChat(set, tabId, describeError(err));
-        restoreDraftAfterFailedSend(set, tabId, { text: trimmed, attachments, ...paths });
+        restoreDraftAfterFailedSend(set, tabId, { text: trimmed, attachments, documents, ...paths });
       }
     },
 
@@ -3365,12 +3367,14 @@ function unseenTurnPatch(s: WorkbenchState, tabId: string, turnEnded: boolean, t
 
 // #24: si el envío falla, lo enviado vuelve a la caja para reintentar sin reescribirlo. Solo si la caja
 // sigue vacia: lo que el usuario haya empezado a escribir despues no se pisa.
-function restoreDraftAfterFailedSend(set: SetFn, tabId: string, sent: { readonly text: string; readonly attachments: readonly ImageAttachment[]; readonly attachmentPaths?: readonly (string | null)[] }): void {
+// Los documentos por ruta vuelven como fichas: main los lee al enviar, asi que un documento que falla (ya no existe, es
+// demasiado grande…) deja el mensaje sin salir y el usuario lo corrige sin volver a adjuntarlo todo.
+function restoreDraftAfterFailedSend(set: SetFn, tabId: string, sent: { readonly text: string; readonly attachments: readonly ImageAttachment[]; readonly attachmentPaths?: readonly (string | null)[]; readonly documents?: readonly DocumentRef[] }): void {
   const { text, attachments } = sent;
   set((s) => {
     if (s.draftByChat[tabId] !== undefined) return {};
     const restored = attachments.map((attachment, index) => ({ attachment, byteLength: base64ByteLength(attachment.data), sourcePath: sent.attachmentPaths?.[index] ?? null }));
-    return { draftByChat: { ...s.draftByChat, [tabId]: { text, attachments: restored, mentions: [] } } };
+    return { draftByChat: { ...s.draftByChat, [tabId]: { text, attachments: restored, mentions: [], documents: draftDocumentsOf(sent.documents ?? []) } } };
   });
 }
 
@@ -4015,7 +4019,7 @@ function isTurnRunning(status: ChatStatus | undefined): boolean {
   return status === 'streaming' || status === 'needs_permission';
 }
 
-const NO_DRAFT: PromptDraft = { text: '', attachments: [], mentions: [] };
+const NO_DRAFT: PromptDraft = { text: '', attachments: [], mentions: [], documents: [] };
 
 // Al acabar un turno sale el PRIMERO de la cola; el siguiente espera a que acabe ese.
 // Vinculacion del PR (grupo D, `prBinding.ts`): la URL del `gh pr create` o la marca `<pr-created>`.
@@ -4153,13 +4157,14 @@ interface ReceiptContext {
   readonly text: string;
   readonly attachments: readonly ImageAttachment[];
   readonly attachmentPaths?: readonly (string | null)[];
+  readonly sentDocuments?: SentDocuments;
   readonly commandId: string;
 }
 
-// La burbuja propia del mensaje que se envió (con sus rutas, si las trae).
+// La burbuja propia del mensaje que se envió (con sus rutas y sus documentos, si los trae).
 function ownUserMessage(context: ReceiptContext): Omit<NewUserBlock, 'id' | 'time'> {
   const { text, attachments, attachmentPaths, commandId } = context;
-  return { text, attachments, nativeId: commandId, ...(attachmentPaths === undefined ? {} : { attachmentPaths }) };
+  return { text, attachments, nativeId: commandId, ...(attachmentPaths === undefined ? {} : { attachmentPaths }), ...context.sentDocuments };
 }
 
 // El renderer adelanto lo que creia (burbuja o nada); main decidio. Si no coinciden (un turno que el renderer
@@ -4256,9 +4261,10 @@ interface RewindTarget {
   readonly sessionId: string;
   readonly point: RewindPointRef;
   readonly attachments: readonly ImageAttachment[];
+  readonly documentRefs: readonly DocumentRef[];
 }
 
-// Sesión, punto y adjuntos de la burbuja pulsada. Sin sesión viva o sin burbuja de usuario no hay a qué aplicarlo.
+// Sesión, punto, adjuntos y documentos por ruta de la burbuja pulsada. Sin sesión viva o sin burbuja de usuario no hay a qué aplicarlo.
 function rewindTargetOf(state: WorkbenchState, tabId: string, blockId: string): RewindTarget {
   const sessionId = state.sessionIdByChat[tabId];
   const blocks = blocksOf(state, tabId);
@@ -4267,7 +4273,7 @@ function rewindTargetOf(state: WorkbenchState, tabId: string, blockId: string): 
   if (sessionId === undefined || point === null || block?.kind !== 'user') {
     throw new Error(`No se puede rebobinar: pestaña=${JSON.stringify(tabId)} bloque=${JSON.stringify(blockId)} sesión=${JSON.stringify(sessionId)}`);
   }
-  return { sessionId, point, attachments: block.attachments };
+  return { sessionId, point, attachments: block.attachments, documentRefs: block.documentRefs ?? [] };
 }
 
 // La conversación vigente tras rebobinar SUSTITUYE a los bloques (no `hydrateBlocks`, que solo antepone y no
@@ -4288,24 +4294,25 @@ function pendingAttachmentsOf(attachments: readonly ImageAttachment[]): PromptDr
 }
 
 async function applyRewind(mage: MageClient, get: () => WorkbenchState, set: SetFn, tabId: string, blockId: string, options: RewindOptions): Promise<void> {
-  const { sessionId, point, attachments } = rewindTargetOf(get(), tabId, blockId);
+  const { sessionId, point, attachments, documentRefs } = rewindTargetOf(get(), tabId, blockId);
   const { action, restoreFiles, saveCopy } = options;
   const discarded = discardedBranchOf(blocksOf(get(), tabId), blockId);
   const result = await mage.rewindApply({
     sessionId, point, action, restoreFiles, saveCopy,
     ...(action === 'retry' && attachments.length > 0 ? { attachments } : {}),
+    ...(action === 'retry' && documentRefs.length > 0 ? { documents: documentRefs } : {}),
   });
   // ponytail: solo la rama del último rebobinado; una lista por rebobinado si hace falta ver varias.
   set((s) => ({ discardedBranchByChat: { ...s.discardedBranchByChat, [tabId]: discarded } }));
   adoptProjection(set, tabId, result.projection);
   // En `rewind` el mensaje vuelve al cuadro de texto; en `retry` ya salió, salvo que main no pudiera enviarlo
   // (`retried` null): entonces su texto también vuelve, para no perderlo.
-  if (action === 'rewind' || result.retried === null) get().setDraft(tabId, { text: result.draft, attachments: pendingAttachmentsOf(attachments), mentions: [] });
+  if (action === 'rewind' || result.retried === null) get().setDraft(tabId, { text: result.draft, attachments: pendingAttachmentsOf(attachments), mentions: [], documents: draftDocumentsOf(documentRefs) });
   returnMessagesToDraft(get, tabId, result.returnedQueue);
   if (result.retried === null) return;
   // `reconcileReceipt` pinta la burbuja del reintento (y el reloj del turno) si el recibo es `accepted`: no se
   // añade aparte, saldría dos veces. La proyección se leyó ANTES de enviarlo.
-  reconcileReceipt(mage, get, set, { tabId, receipt: result.retried, optimisticBlockId: null, text: point.text, attachments, commandId: result.retried.commandId });
+  reconcileReceipt(mage, get, set, { tabId, receipt: result.retried, optimisticBlockId: null, text: point.text, attachments, sentDocuments: sentDocumentsOf(documentRefs), commandId: result.retried.commandId });
 }
 
 // «Divergir»: Claude abre una pestaña nueva cuya primera sesión es un fork; Codex abre el hilo nuevo del historial.

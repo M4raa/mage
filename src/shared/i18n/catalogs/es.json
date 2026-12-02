@@ -1834,6 +1834,7 @@
   "prompt.costAdvice.effortPlain": "Esfuerzo \"{level}\".",
   "prompt.costAdvice.heavierModel": "{to} consume tu bolsa de uso bastante más rápido que {from}. Aplica al siguiente turno.",
   "prompt.costAdvice.modelChanged": "Modelo cambiado a {model}. Aplica al siguiente turno.",
+  "prompt.documents.remove": "Quitar {name}",
   "prompt.editor.ariaLabel": "Escribe una instrucción para el agente",
   "prompt.effort.ariaLabel": "Nivel de esfuerzo",
   "prompt.effort.autoLevel": "automático",

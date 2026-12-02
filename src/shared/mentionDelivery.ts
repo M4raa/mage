@@ -1,6 +1,6 @@
 import { MAX_OFFICE_FILE_BYTES, MAX_PDF_BYTES } from './attachments';
 import { AGY_PROVIDER_ID, CLAUDE_PROVIDER_ID, CODEX_PROVIDER_ID } from './providers';
-import type { MentionKind } from './mentions';
+import { fileExtension, officeKindOf, type MentionKind } from './mentions';
 
 export const MENTION_INLINE_MAX_BYTES = 100 * 1024;
 
@@ -18,4 +18,30 @@ export function planDelivery(kind: MentionKind, bytes: number, provider: string)
   if (kind === 'office') return bytes <= MAX_OFFICE_FILE_BYTES ? 'document' : 'pathOnly';
   if (kind === 'text') return bytes <= MENTION_INLINE_MAX_BYTES ? 'inline' : 'pathOnly';
   return 'pathOnly';
+}
+
+// Clase de un fichero que va como FICHA de documento (fuera de la carpeta): solo para pintar la ficha y decidir la
+// politica; main vuelve a decidirla por los bytes al enviar.
+export type DocumentKind = 'pdf' | 'office' | 'text';
+
+// La clase que dice la extension del nombre, o null si no es un PDF ni un Office (`.doc`, `.xls` y OpenDocument no lo son).
+export function documentKindOf(fileName: string): DocumentKind | null {
+  if (fileExtension(fileName) === 'pdf') return 'pdf';
+  return officeKindOf(fileName) === null ? null : 'office';
+}
+
+// Tope de tamaño de cada clase, el mismo con el que main rechaza el documento al enviar.
+export function documentMaxBytes(kind: DocumentKind): number {
+  if (kind === 'pdf') return MAX_PDF_BYTES;
+  return kind === 'office' ? MAX_OFFICE_FILE_BYTES : MENTION_INLINE_MAX_BYTES;
+}
+
+export type FileAttachPlan = 'document' | 'path';
+
+// Un fichero de FUERA de la carpeta: ficha de documento o su ruta. PDF como ficha solo en Claude (Codex y agy lo leen por
+// ruta, el runtime propio no lo admite); Office y texto, en todos, porque main manda su texto; el resto, la ruta.
+export function planFileAttach(kind: DocumentKind | null, provider: string): FileAttachPlan {
+  if (kind === null) return 'path';
+  if (kind === 'pdf') return provider === CLAUDE_PROVIDER_ID ? 'document' : 'path';
+  return 'document';
 }

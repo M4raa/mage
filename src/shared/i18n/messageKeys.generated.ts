@@ -1836,6 +1836,7 @@ export interface MessageValues {
   readonly "prompt.costAdvice.effortPlain": { readonly "level": string | number };
   readonly "prompt.costAdvice.heavierModel": { readonly "from": string | number; readonly "to": string | number };
   readonly "prompt.costAdvice.modelChanged": { readonly "model": string | number };
+  readonly "prompt.documents.remove": { readonly "name": string | number };
   readonly "prompt.editor.ariaLabel": never;
   readonly "prompt.effort.ariaLabel": never;
   readonly "prompt.effort.autoLevel": never;

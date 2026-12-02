@@ -1834,6 +1834,7 @@
   "prompt.costAdvice.effortPlain": "Effort “{level}”.",
   "prompt.costAdvice.heavierModel": "{to} uses up your usage allowance much faster than {from}. Applies to the next turn.",
   "prompt.costAdvice.modelChanged": "Model changed to {model}. Applies to the next turn.",
+  "prompt.documents.remove": "Remove {name}",
   "prompt.editor.ariaLabel": "Write an instruction for the agent",
   "prompt.effort.ariaLabel": "Effort level",
   "prompt.effort.autoLevel": "automatic",
