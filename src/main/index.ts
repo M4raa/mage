@@ -1976,6 +1976,17 @@ function migrateLegacyProviderKeysOnce(): void {
   }
 }
 
+// Las versiones anteriores descargaban los artifacts a esta carpeta para enseñarlos como ficheros locales. El visor
+// ya abre la URL real, así que es un residuo: se borra en cada arranque (con `force`, si no existe no hace nada).
+const LEGACY_ARTIFACT_CACHE_DIR = 'artifact-cache';
+function removeLegacyArtifactCache(): void {
+  try {
+    rmSync(join(app.getPath('userData'), LEGACY_ARTIFACT_CACHE_DIR), { recursive: true, force: true, maxRetries: RMRF_RETRIES, retryDelay: RMRF_RETRY_DELAY_MS });
+  } catch (err) {
+    mainLog('warn', 'No se pudo borrar la caché antigua de artifacts', { error: err instanceof Error ? err.message : String(err) });
+  }
+}
+
 // Cache del catalogo de comandos "/" (2.2) e indice propio por conversacion (2.1). Lazy por el mismo
 // motivo que los otros dos: `app.getPath('userData')` solo vale tras `whenReady`.
 let commandCatalogStoreSingleton: CommandCatalogStore | null = null;
@@ -5041,12 +5052,13 @@ function migrateMcpCommonSecretsOnce(): void {
 }
 
 // Lo que las sesiones necesitan con ventana y sin ella: el latido de los bloqueos de conversación, las claves de
-// proveedor antiguas ya en la bóveda y los MCP compartidos importados (con sus valores en la bóveda) antes de la
+// proveedor antiguas ya en la bóveda, la caché antigua de artifacts fuera y los MCP compartidos importados (con sus valores en la bóveda) antes de la
 // primera sesión.
 function prepareSessionServices(): void {
   movePrivateConversationsOnce();
   startConversationLockHeartbeat();
   migrateLegacyProviderKeysOnce();
+  removeLegacyArtifactCache();
   importSharedMcpOnce();
   migrateMcpCommonSecretsOnce();
   // Y a agy, lo que haya cambiado mientras Mage estaba cerrado (si la sincronizacion automatica esta activa).

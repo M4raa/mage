@@ -67,7 +67,7 @@ export interface ClaudeWebOptions {
 export interface IsolatedBrowserOptions {
   /** Carpeta de trabajo de la conversación; sus .html se pueden abrir. null: ningún fichero. Con `claudeWeb` no se usa. */
   readonly fileRoot: string | null;
-  /** Solo el visor de artifacts con copia local: los enlaces http(s) de la página salen por ahí en vez de navegar aquí. */
+  /** Los enlaces http(s) de la página salen por ahí en vez de navegar aquí. No rige con `claudeWeb`, que usa su propio endurecimiento (`claudeWeb.ts`). */
   readonly onExternalLink?: ExternalLinkHandler;
   /**
    * Perfil `claudeWeb`: partición persistente `persist:mage-artifact-…`, sin `file:`, solo https y sin vaciar al cerrar.
