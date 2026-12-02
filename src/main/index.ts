@@ -263,7 +263,8 @@ import { resolveSubagentTranscriptPath, resolveTranscriptPath } from './transcri
 import { MemoryService, resolveMemoryDir } from './memory/memoryService';
 import { WorkspaceStore } from './state/workspaceStore';
 import { CommandCatalogStore } from './state/commandCatalogStore';
-import { openArtifactWindow } from './artifacts/artifactWindow';
+import { closeArtifactWindowsOf, openArtifactWindow, partitionForAccount } from './artifacts/artifactWindow';
+import { forgetClaudeWebPartition } from './artifacts/claudeWeb';
 import { FrameClient } from './artifacts/frameClient';
 import { ArtifactsService, artifactAccountIds } from './artifacts/artifactsService';
 import { registerArtifactsIpc } from './artifacts/artifactsIpc';
@@ -3066,7 +3067,7 @@ const viewPlacement = new ViewPlacement<PopoutWindow>(createParkingHost(createPa
 const browserRegistry: BrowserRegistry = new BrowserRegistry({
   createBrowser: (instanceId, sessionId) => sessionId === ARTIFACT_VIEWER_SESSION_ID
     ? artifactViewer.createBrowser(instanceId)
-    : new IsolatedBrowser(instanceId, electronBrowserDeps, sessionCoordinator.rewindContext(sessionId).cwd),
+    : new IsolatedBrowser(instanceId, electronBrowserDeps, { fileRoot: sessionCoordinator.rewindContext(sessionId).cwd }),
   newId: randomUUID,
   isLive: (sessionId) => sessionId === ARTIFACT_VIEWER_SESSION_ID ? artifactViewer.isOpen() : sessionCoordinator.ownerOf(sessionId) !== undefined,
   onChange: broadcastBrowserStates,
@@ -3100,7 +3101,7 @@ const artifactViewer: ArtifactViewer = new ArtifactViewer({
   reader: artifactReader,
   registry: () => browserRegistry,
   createBrowser: (instanceId, root) =>
-    new IsolatedBrowser(instanceId, { ...electronBrowserDeps, isAllowedOutsideRoot: undefined }, root, openViewerLinkOutside),
+    new IsolatedBrowser(instanceId, { ...electronBrowserDeps, isAllowedOutsideRoot: undefined }, { fileRoot: root, onExternalLink: openViewerLinkOutside }),
   toFileUrl: (filePath) => pathToFileURL(filePath).href,
 });
 
@@ -3616,7 +3617,23 @@ function registerAccountsIpc2(): void {
       configDir,
       (key) => pathEquals(key, configDir) || pathEquals(dirname(key), configDir),
     );
+    await forgetArtifactWebSession(configDir);
   });
+}
+
+// Olvida la sesion web de claude.ai de una cuenta borrada: cierra sus ventanas de artifact y vacia su particion (solo si
+// existe). La cuenta ya esta borrada: un fallo aqui se registra, no deshace el borrado.
+async function forgetArtifactWebSession(configDir: string): Promise<void> {
+  closeArtifactWindowsOf(configDir);
+  try {
+    await forgetClaudeWebPartition(partitionForAccount(configDir), {
+      userDataDir: app.getPath('userData'),
+      exists: existsSync,
+      sessionFor: (partition) => session.fromPartition(partition),
+    });
+  } catch (error) {
+    mainLog('warn', 'No se pudo olvidar la sesion web de claude.ai de una cuenta borrada', { error: error instanceof Error ? error.message : String(error) });
+  }
 }
 
 // Uso de una cuenta para `UsageGet`, con la foto de sus ventanas para «Cuentas y consumo» (P-038 V11).
@@ -4171,7 +4188,7 @@ function registerArtifactIpc1(deps: IpcDependencies): void {
     if (!isManagedAccountConfigDir(accountDir)) {
       throw new Error(`Cuenta no gestionada por Mage para abrir un artifact: ${JSON.stringify(accountDir)}`);
     }
-    openArtifactWindow(params.url, accountDir);
+    openArtifactWindow(params.url, accountDir, openViewerLinkOutside);
   });
   ipcMain.handle(IpcChannel.ArtifactPublisherLookup, (_e, url: string): string | null =>
     getConversationIndexStore().loadArtifact(url)?.accountDir ?? null,

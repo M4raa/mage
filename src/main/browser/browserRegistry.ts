@@ -1,5 +1,6 @@
 // Un navegador aislado por sesión VIVA de Mage (D-S1) y su estado de control (D-S2). Lo usan las herramientas
 // MCP (la sesión que llama, resuelta por main) y el panel. Sin Electron.
+import { ARTIFACT_VIEWER_SESSION_ID } from '@shared/artifactLibrary';
 import type { BrowserAgentAction, BrowserControl, BrowserEntryState } from '@shared/browser';
 import type { IsolatedBrowser } from './isolatedBrowser';
 
@@ -87,6 +88,10 @@ export class BrowserRegistry {
   }
 
   beginAgentAction(sessionId: string, action: BrowserAgentAction): BrowserHandle {
+    // El visor de artifacts tiene la sesión web de claude.ai del usuario (sus chats): ningún agente lo controla.
+    if (sessionId === ARTIFACT_VIEWER_SESSION_ID) {
+      throw new BrowserControlError('session_not_live', `La sesión ${sessionId} no es una sesión de agente`);
+    }
     if (action === 'navigate') this.open(sessionId);
     const entry = this.requireEntry(sessionId, 'No hay navegador abierto en esta sesión: navega primero con mage_browser_navigate');
     if (entry.control === 'user') {

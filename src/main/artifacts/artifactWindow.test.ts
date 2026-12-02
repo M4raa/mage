@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { partitionForAccount } from './artifactWindow';
+import { describe, expect, it, vi } from 'vitest';
+import { closeWindowsOf, partitionForAccount } from './artifactWindow';
 
 // Solo la parte PURA: la ventana en si depende de Electron y se revisa a mano (mismo criterio que
 // oauthWindow). Lo que si hay que blindar es la partition, porque de ella depende que dos cuentas NO
@@ -30,5 +30,36 @@ describe('partitionForAccount', () => {
   it('partitionForAccount_cadenaVacia_lanza', () => {
     expect(() => partitionForAccount('')).toThrow(/config dir vacio.*""/i);
     expect(() => partitionForAccount('   ')).toThrow(/config dir vacio/i);
+  });
+});
+
+describe('closeWindowsOf', () => {
+  function entry(accountDir: string, destroyed = false) {
+    return { accountDir, window: { isDestroyed: vi.fn(() => destroyed), close: vi.fn() } };
+  }
+
+  it('closeWindowsOf_twoAccounts_closesOnlyThatAccount', () => {
+    const mine = entry('cuenta-a');
+    const other = entry('cuenta-b');
+    const windows = new Map([['https://claude.ai/artifact/1', mine], ['https://claude.ai/artifact/2', other]]);
+
+    const closed = closeWindowsOf(windows, 'cuenta-a');
+
+    expect(closed).toBe(1);
+    expect(mine.window.close).toHaveBeenCalledTimes(1);
+    expect(other.window.close).not.toHaveBeenCalled();
+  });
+
+  it('closeWindowsOf_destroyedWindow_isSkipped', () => {
+    const gone = entry('cuenta-a', true);
+
+    const closed = closeWindowsOf(new Map([['https://claude.ai/artifact/1', gone]]), 'cuenta-a');
+
+    expect(closed).toBe(0);
+    expect(gone.window.close).not.toHaveBeenCalled();
+  });
+
+  it('closeWindowsOf_noWindows_zero', () => {
+    expect(closeWindowsOf(new Map(), 'cuenta-a')).toBe(0);
   });
 });

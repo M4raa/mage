@@ -108,7 +108,7 @@ function createFakes() {
 
 function createBrowser(fileRoot: string | null = ROOT) {
   const fakes = createFakes();
-  return { ...fakes, browser: new IsolatedBrowser('t1', fakes.deps, fileRoot) };
+  return { ...fakes, browser: new IsolatedBrowser('t1', fakes.deps, { fileRoot }) };
 }
 
 async function browserWithElement() {
@@ -125,7 +125,7 @@ describe('IsolatedBrowser constructor', () => {
   it('constructor_validId_usesInMemoryPartition', () => {
     const fakes = createFakes();
 
-    new IsolatedBrowser('t1', fakes.deps, ROOT);
+    new IsolatedBrowser('t1', fakes.deps, { fileRoot: ROOT });
 
     expect(fakes.deps.createSession).toHaveBeenCalledWith('mage-browser-t1');
   });
@@ -134,15 +134,85 @@ describe('IsolatedBrowser constructor', () => {
     const fakes = createFakes();
     fakes.fakeSession.isPersistent.mockReturnValue(true);
 
-    expect(() => new IsolatedBrowser('t1', fakes.deps, ROOT)).toThrow(/persistente/);
+    expect(() => new IsolatedBrowser('t1', fakes.deps, { fileRoot: ROOT })).toThrow(/persistente/);
     expect(fakes.deps.createView).not.toHaveBeenCalled();
   });
 
   it('constructor_invalidId_throwsBeforeCreatingSession', () => {
     const fakes = createFakes();
 
-    expect(() => new IsolatedBrowser('a/b', fakes.deps, ROOT)).toThrow(/no válido/);
+    expect(() => new IsolatedBrowser('a/b', fakes.deps, { fileRoot: ROOT })).toThrow(/no válido/);
     expect(fakes.deps.createSession).not.toHaveBeenCalled();
+  });
+});
+
+describe('IsolatedBrowser con la sesión web de claude.ai', () => {
+  const PARTITION = 'persist:mage-artifact-0123456789abcdef';
+
+  function claudeWebBrowser(overrides: { partition?: string; persistent?: boolean } = {}) {
+    const fakes = createFakes();
+    fakes.fakeSession.isPersistent.mockReturnValue(overrides.persistent ?? true);
+    const harden = vi.fn();
+    const options = { fileRoot: null, claudeWeb: { partition: overrides.partition ?? PARTITION, harden } };
+    return { ...fakes, harden, options, create: () => new IsolatedBrowser('t1', fakes.deps, options) };
+  }
+
+  it('constructor_claudeWebPersistent_doesNotRegisterFileProtocol', () => {
+    const setup = claudeWebBrowser();
+
+    setup.create();
+
+    expect(setup.deps.createSession).toHaveBeenCalledWith(PARTITION);
+    expect(setup.fakeSession.protocol.handle).not.toHaveBeenCalled();
+    expect(setup.fakeSession.setPermissionRequestHandler).not.toHaveBeenCalled();
+    expect(setup.harden).toHaveBeenCalledWith(setup.fakeSession, setup.contents);
+  });
+
+  it('constructor_claudeWebNotPersistent_throws', () => {
+    const setup = claudeWebBrowser({ persistent: false });
+
+    expect(() => setup.create()).toThrow(/en memoria.*persist:mage-artifact-0123456789abcdef/);
+    expect(setup.deps.createView).not.toHaveBeenCalled();
+  });
+
+  it.each(['persist:mage-browser-abc', 'mage-artifact-abc', 'persist:otra'])('constructor_claudeWebWrongPrefix_throws (%s)', (partition) => {
+    const setup = claudeWebBrowser({ partition });
+
+    expect(() => setup.create()).toThrow(new RegExp(partition.replace(/[-:]/g, '.')));
+    expect(setup.deps.createSession).not.toHaveBeenCalled();
+  });
+
+  it('close_claudeWeb_keepsData', async () => {
+    const setup = claudeWebBrowser();
+    const browser = setup.create();
+
+    await browser.close();
+
+    expect(setup.contents.close).toHaveBeenCalledTimes(1);
+    expect(setup.fakeSession.clearData).not.toHaveBeenCalled();
+  });
+
+  it.each(['http://claude.ai/artifact/x', 'file:///etc/passwd', 'javascript:alert(1)'])('navigate_claudeWebNotHttps_throws (%s)', async (url) => {
+    const setup = claudeWebBrowser();
+    const browser = setup.create();
+
+    await expect(browser.navigate(url)).rejects.toThrow();
+    expect(setup.contents.loadURL).not.toHaveBeenCalled();
+  });
+
+  it('navigate_claudeWebHttpsAnyHost_loads', async () => {
+    const setup = claudeWebBrowser();
+    const browser = setup.create();
+
+    await browser.navigate('https://login.empresa.example/sso');
+
+    expect(setup.contents.loadURL).toHaveBeenCalledWith('https://login.empresa.example/sso');
+  });
+
+  it('navigate_claudeWebHttp_throwsNamingTheUrl', async () => {
+    const browser = claudeWebBrowser().create();
+
+    await expect(browser.navigate('http://claude.ai/artifact/x')).rejects.toThrow(/https.*http:\/\/claude\.ai\/artifact\/x/);
   });
 });
 
@@ -201,7 +271,7 @@ describe('IsolatedBrowser external links (visor de artifacts)', () => {
   function viewerBrowser() {
     const fakes = createFakes();
     const onExternalLink = vi.fn();
-    new IsolatedBrowser('t1', fakes.deps, ROOT, onExternalLink);
+    new IsolatedBrowser('t1', fakes.deps, { fileRoot: ROOT, onExternalLink });
     return { ...fakes, onExternalLink };
   }
 
