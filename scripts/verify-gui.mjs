@@ -55,6 +55,7 @@ import { AGY_FIXTURE_ID, AGY_FIXTURE_TITLE, CODEX_FIXTURE_ID, CODEX_FIXTURE_TITL
 import readline from 'node:readline/promises';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { connectVerified } from './mage-cli/hostLink.mjs';
+import { runWhilePending } from './lib/pendingCall.mjs';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
 import { FAKE_SCENARIOS, startFakeOpenAiServer } from './fake-openai-server.mjs';
@@ -18734,12 +18735,14 @@ function connectProbeClient(userDataDir, clientToken) {
 
 // Host 1.8: escribir exige estar emparejado. Pide `host.pair` y pulsa «Autorizar» en el diálogo de la ventana (un clic);
 // la misma conexión pasa a emparejada. Espera al desmontaje del diálogo (no a un tiempo fijo).
+// `host.pair` se escucha desde que nace (`runWhilePending`): si el host lo rechaza mientras se espera al clic, la
+// comprobación se pone roja y la tanda sigue, en vez de abortar con una promesa rechazada sin capturar.
 async function pairByClick(page, rpc, clientName) {
-  const pairing = rpc.call('host.pair', { clientName, clientKind: 'terminal' });
   const approve = page.locator('[data-dialog-action="host-pair-approve"]');
-  await approve.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-  await approve.click();
-  const paired = await pairing;
+  const [paired] = await runWhilePending(rpc.call('host.pair', { clientName, clientKind: 'terminal' }), async () => {
+    await approve.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+    await approve.click();
+  });
   await page.locator('[data-host-pair-dialog]').waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
   return paired;
 }
@@ -18793,22 +18796,23 @@ async function measureHostPairing(page, { connect, runDir }) {
 
 // El diálogo: uno solo, con el nombre del cliente, el foco en «Rechazar»; «Autorizar» devuelve un token.
 async function measurePairDialog(page, rpc, runDir) {
-  const pairing = rpc.call('host.pair', { clientName: 'verify-gui', clientKind: 'terminal' });
   const dialog = page.locator('[data-host-pair-dialog]');
-  await dialog.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-  // El foco inicial lo pone un efecto tras montar: se espera a él, y si no llega se mide lo que haya.
-  await page.waitForFunction(() => document.activeElement?.getAttribute('data-dialog-action') === 'host-pair-reject', null, { timeout: CONFIG.actionTimeoutMs })
-    .catch((err) => console.warn(`[verify] el foco no llegó a «Rechazar»: ${err.message}`));
-  const medido = {
-    dialogos: await dialog.count(),
-    titulo: (await page.locator('#host-pair-title').textContent()) ?? '',
-    foco: await page.evaluate(() => document.activeElement?.getAttribute('data-dialog-action') ?? null),
-  };
-  // La captura, con la animación de entrada acabada (opacidad 1 en el panel), no a mitad.
-  await page.waitForFunction(() => getComputedStyle(document.querySelector('[data-host-pair-dialog]')).opacity === '1', null, { timeout: CONFIG.actionTimeoutMs });
-  await page.screenshot({ path: path.join(runDir, 'host-pair.png') });
-  await page.locator('[data-dialog-action="host-pair-approve"]').click();
-  const { clientId, clientToken } = await pairing;
+  const [{ clientId, clientToken }, medido] = await runWhilePending(rpc.call('host.pair', { clientName: 'verify-gui', clientKind: 'terminal' }), async () => {
+    await dialog.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+    // El foco inicial lo pone un efecto tras montar: se espera a él, y si no llega se mide lo que haya.
+    await page.waitForFunction(() => document.activeElement?.getAttribute('data-dialog-action') === 'host-pair-reject', null, { timeout: CONFIG.actionTimeoutMs })
+      .catch((err) => console.warn(`[verify] el foco no llegó a «Rechazar»: ${err.message}`));
+    const measured = {
+      dialogos: await dialog.count(),
+      titulo: (await page.locator('#host-pair-title').textContent()) ?? '',
+      foco: await page.evaluate(() => document.activeElement?.getAttribute('data-dialog-action') ?? null),
+    };
+    // La captura, con la animación de entrada acabada (opacidad 1 en el panel), no a mitad.
+    await page.waitForFunction(() => getComputedStyle(document.querySelector('[data-host-pair-dialog]')).opacity === '1', null, { timeout: CONFIG.actionTimeoutMs });
+    await page.screenshot({ path: path.join(runDir, 'host-pair.png') });
+    await page.locator('[data-dialog-action="host-pair-approve"]').click();
+    return measured;
+  });
   await dialog.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
   medido.tokenValido = /^[0-9a-f]{64}$/.test(clientToken);
   return { medido, clientId, clientToken };
