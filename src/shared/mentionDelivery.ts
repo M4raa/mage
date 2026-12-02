@@ -1,6 +1,6 @@
 import { MAX_OFFICE_FILE_BYTES, MAX_PDF_BYTES } from './attachments';
 import { AGY_PROVIDER_ID, CLAUDE_PROVIDER_ID, CODEX_PROVIDER_ID } from './providers';
-import { fileExtension, officeKindOf, type MentionKind } from './mentions';
+import { fileExtension, officeKindOf, SNIFF_BYTES, type MentionKind } from './mentions';
 
 export const MENTION_INLINE_MAX_BYTES = 100 * 1024;
 
@@ -28,6 +28,15 @@ export type DocumentKind = 'pdf' | 'office' | 'text';
 export function documentKindOf(fileName: string): DocumentKind | null {
   if (fileExtension(fileName) === 'pdf') return 'pdf';
   return officeKindOf(fileName) === null ? null : 'office';
+}
+
+// La clase de un fichero de fuera de la carpeta con su cabecera a la vista: PDF y Office mandan por la extension (main
+// comprueba sus bytes al enviar) y el resto es texto si no tiene bytes 0 en los primeros `SNIFF_BYTES`, como decide main.
+// null = no se puede adjuntar (un ejecutable, un zip, un `.bin`…).
+export function documentKindOfBytes(fileName: string, head: Uint8Array): DocumentKind | null {
+  const byName = documentKindOf(fileName);
+  if (byName !== null) return byName;
+  return head.subarray(0, SNIFF_BYTES).includes(0) ? null : 'text';
 }
 
 // Tope de tamaño de cada clase, el mismo con el que main rechaza el documento al enviar.

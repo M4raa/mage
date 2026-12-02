@@ -10,6 +10,9 @@ export type MentionKind = 'image' | 'pdf' | 'office' | 'text' | 'binary';
 export const OFFICE_KINDS = ['docx', 'pptx', 'xlsx'] as const;
 export type OfficeKind = (typeof OFFICE_KINDS)[number];
 
+// Cuantos bytes del principio se miran para decidir si un fichero sin extension conocida es texto (main y renderer).
+export const SNIFF_BYTES = 8000;
+
 // Extension en minusculas, sin el punto ('' si no tiene).
 export function fileExtension(fileName: string): string {
   const dot = fileName.lastIndexOf('.');

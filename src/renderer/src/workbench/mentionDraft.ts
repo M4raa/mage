@@ -52,6 +52,12 @@ function findToken(text: string, relPath: string): number {
   return -1;
 }
 
+// Donde está el token `@ruta` completo (desde su `@` hasta su último carácter), o null si no está.
+export function mentionTokenSpan(text: string, relPath: string): { readonly from: number; readonly to: number } | null {
+  const from = findToken(text, relPath);
+  return from < 0 ? null : { from, to: from + mentionToken(relPath).length };
+}
+
 // Misma referencia si no cambia nada (evita un set de store por cada tecla).
 export function reconcileMentions(text: string, mentions: readonly MentionCandidate[]): readonly MentionCandidate[] {
   const kept = mentions.filter((mention) => findToken(text, mention.relPath) >= 0);

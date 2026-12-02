@@ -2,7 +2,15 @@ import { describe, expect, it } from 'vitest';
 import type { MentionCandidate } from '@shared/mentions';
 import type { CreatedFile } from './createdFilesView';
 import type { MentionResolution } from '@shared/mentions';
-import { addMention, applyResolution, failedMentions, conversationMatches, insertMention, mentionQueryAt, mentionRows, reconcileMentions, removeMentionToken } from './mentionDraft';
+import { addMention, applyResolution, failedMentions, conversationMatches, insertMention, mentionQueryAt, mentionRows, mentionTokenSpan, reconcileMentions, removeMentionToken } from './mentionDraft';
+
+describe('mentionTokenSpan', () => {
+  it('mentionTokenSpan_tokenCompleto_daDesdeElArrobaHastaSuFinal', () => {
+    expect(mentionTokenSpan('lee @src/a.ts ya', 'src/a.ts')).toEqual({ from: 4, to: 13 });
+  });
+  it('mentionTokenSpan_prefijoDeOtroToken_null', () => expect(mentionTokenSpan('lee @src/ab.ts', 'src/a')).toBeNull());
+  it('mentionTokenSpan_sinToken_null', () => expect(mentionTokenSpan('nada', 'src/a.ts')).toBeNull());
+});
 
 const candidate = (relPath: string): MentionCandidate => ({ relPath, absPath: `/p/${relPath}`, kind: 'text', bytes: 1 });
 const created = (path: string, failed = false): CreatedFile => ({ path, name: path, dir: '', blockId: 'b', failed });

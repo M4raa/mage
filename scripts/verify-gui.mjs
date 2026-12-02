@@ -13284,13 +13284,14 @@ const CHECKS = [
     },
   },
   {
-    // Punto 15 de P-043 (D1): «Adjuntar archivo» con ficheros REALES (`DOM.setFileInputFiles`, así tienen ruta). Dentro de la
-    // carpeta entra como mención `@ruta` con su ficha; fuera, como su ruta entre comillas invertidas. No envía nada.
-    name: 'Punto 15: adjuntar un fichero que no es imagen lo menciona; fuera de la carpeta deja su ruta',
+    // Punto 15: «Adjuntar archivo» con ficheros REALES (`DOM.setFileInputFiles`, así tienen ruta). Dentro de la
+    // carpeta entra como mención `@ruta` con su ficha; fuera, un fichero que no se puede adjuntar (bytes 0) deja su ruta entre
+    // comillas invertidas (uno de texto o un PDF de fuera es ficha: lo miden las comprobaciones «Adjuntos:»). No envía nada.
+    name: 'Punto 15: adjuntar un fichero que no es imagen lo menciona; fuera de la carpeta, un fichero no adjuntable deja su ruta',
     async run(page, { userDataDir }) {
       const fuera = fs.mkdtempSync(path.join(os.tmpdir(), 'mage-verify-adjunto-'));
-      const ajeno = path.join(fuera, 'ajeno.txt');
-      fs.writeFileSync(ajeno, 'fuera de la carpeta');
+      const ajeno = path.join(fuera, 'ajeno.bin');
+      fs.writeFileSync(ajeno, Buffer.from([0x00, 0x01, 0x02, 0x00]));
       const cdp = await page.context().newCDPSession(page);
       try {
         return await withMentionTab(page, userDataDir, async ({ tabId, cwd }) => {
@@ -13303,7 +13304,7 @@ const CHECKS = [
           await elegir(path.join(cwd, 'notas.md'));
           await page.locator('[data-mention-chip="notas.md"]').first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
           await elegir(ajeno);
-          await page.waitForFunction((id) => (window.__mageDev.store.getState().draftByChat[id]?.text ?? '').includes('ajeno.txt'), tabId, { timeout: CONFIG.actionTimeoutMs });
+          await page.waitForFunction((id) => (window.__mageDev.store.getState().draftByChat[id]?.text ?? '').includes('ajeno.bin'), tabId, { timeout: CONFIG.actionTimeoutMs });
           const borrador = await page.evaluate((id) => {
             const d = window.__mageDev.store.getState().draftByChat[id];
             return { texto: d?.text ?? '', menciones: (d?.mentions ?? []).map((m) => m.relPath), imagenes: d?.attachments.length ?? 0 };
@@ -13346,6 +13347,32 @@ const CHECKS = [
         const fichas = await page.locator('[data-document-chip]').evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-document-chip')));
         const ok = fichas.length === 1 && fichas[0] === 'informe.docx' && borrador.documentos.length === 1 && borrador.documentos[0].name === 'informe.docx' && borrador.texto.includes(`\`${fixtures.pdf}\``);
         return { ok, detail: JSON.stringify({ borrador, fichas, pdf: fixtures.pdf }) };
+      });
+    },
+  },
+  {
+    // Punto 38: «Usar la ruta» cambia la ficha de un PDF por su ruta en el texto; un texto de fuera queda como ficha; un fichero que
+    // no se puede adjuntar (un ejecutable) deja su ruta y lo avisa con su nombre. Ficheros REALES, sin enviar nada.
+    name: 'Adjuntos: «Usar la ruta» cambia la ficha por su ruta y un fichero que no se puede adjuntar deja su ruta con aviso',
+    async run(page, { runDir }) {
+      return withDocumentTab(page, 'claude', async ({ tabId, cdp, fixtures }) => {
+        const pane = `[data-pane-tab-id="${tabId}"]`;
+        await attachFilesTo(cdp, tabId, [fixtures.pdf]);
+        await page.locator(`${pane} [data-document-chip="informe.pdf"]`).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        await page.locator(`${pane} [data-use-path="informe.pdf"]`).click();
+        await page.locator(`${pane} [data-document-chip="informe.pdf"]`).waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+        const trasUsarLaRuta = await draftDocumentsOf(page, tabId);
+        await attachFilesTo(cdp, tabId, [fixtures.txt]);
+        await page.locator(`${pane} [data-document-chip="notas.txt"][data-document-kind="text"]`).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        await attachFilesTo(cdp, tabId, [fixtures.exe]);
+        await page.locator(`${pane} [data-attach-notice]`).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        await page.screenshot({ path: path.join(runDir, 'adjuntos-usar-la-ruta-y-aviso.png') });
+        const aviso = await page.locator(`${pane} [data-attach-notice]`).textContent();
+        const final = await draftDocumentsOf(page, tabId);
+        const ok = trasUsarLaRuta.documentos.length === 0 && trasUsarLaRuta.texto.includes(`\`${fixtures.pdf}\``)
+          && final.documentos.length === 1 && final.documentos[0].name === 'notas.txt' && final.texto.includes(`\`${fixtures.exe}\``)
+          && !final.texto.includes('notas.txt') && (aviso ?? '').includes('programa.exe');
+        return { ok, detail: JSON.stringify({ trasUsarLaRuta, final, aviso }) };
       });
     },
   },
@@ -18681,7 +18708,12 @@ function writeDocumentFixtures() {
   const docx = path.join(dir, 'informe.docx');
   fs.writeFileSync(pdf, '%PDF-1.4\n%%EOF\n');
   fs.writeFileSync(docx, zipSync({ 'word/document.xml': strToU8('<w:document><w:body><w:p><w:r><w:t>Hola</w:t></w:r></w:p></w:body></w:document>') }));
-  return { dir, pdf, docx };
+  // Un texto (ficha `text`) y un ejecutable (con bytes 0: no se puede adjuntar, deja su ruta).
+  const txt = path.join(dir, 'notas.txt');
+  const exe = path.join(dir, 'programa.exe');
+  fs.writeFileSync(txt, 'unas notas de fuera de la carpeta\n');
+  fs.writeFileSync(exe, Buffer.from([0x4d, 0x5a, 0x00, 0x00, 0x03, 0x00]));
+  return { dir, pdf, docx, txt, exe };
 }
 
 // «+» con ficheros reales: se elige en el `<input type=file>` de la pestaña, como «Punto 15».

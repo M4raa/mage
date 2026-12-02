@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { MAX_OFFICE_FILE_BYTES, MAX_PDF_BYTES } from './attachments';
-import { documentKindOf, documentMaxBytes, MENTION_INLINE_MAX_BYTES, planDelivery, planFileAttach } from './mentionDelivery';
+import { documentKindOf, documentKindOfBytes, documentMaxBytes, MENTION_INLINE_MAX_BYTES, planDelivery, planFileAttach } from './mentionDelivery';
+import { SNIFF_BYTES } from './mentions';
+
+const textBytes = (content: string): Uint8Array => new TextEncoder().encode(content);
 
 describe('planDelivery', () => {
   it('planDelivery_imageRuntime_pathOnly', () => expect(planDelivery('image', 10, 'ollama-local')).toBe('pathOnly'));
@@ -25,6 +28,28 @@ describe('planFileAttach', () => {
   it('planFileAttach_docxAgy_document', () => expect(planFileAttach('office', 'agy')).toBe('document'));
   it('planFileAttach_textoEnCodex_document', () => expect(planFileAttach('text', 'codex')).toBe('document'));
   it('planFileAttach_zip_path', () => expect(planFileAttach(documentKindOf('datos.zip'), 'claude')).toBe('path'));
+  it('planFileAttach_txtFuera_document', () => {
+    expect(planFileAttach(documentKindOfBytes('notas.txt', textBytes('hola')), 'claude')).toBe('document');
+    expect(planFileAttach(documentKindOfBytes('notas.txt', textBytes('hola')), 'codex')).toBe('document');
+  });
+  it('planFileAttach_exe_pathConAviso', () => {
+    expect(planFileAttach(documentKindOfBytes('programa.exe', Uint8Array.of(0x4d, 0x5a, 0, 0)), 'claude')).toBe('path');
+  });
+});
+
+describe('documentKindOfBytes', () => {
+  it('documentKindOfBytes_pdfYOffice_mandaLaExtension', () => {
+    expect(documentKindOfBytes('a.pdf', Uint8Array.of(0, 1))).toBe('pdf');
+    expect(documentKindOfBytes('a.docx', Uint8Array.of(0, 1))).toBe('office');
+  });
+  it('documentKindOfBytes_sinBytesCero_text', () => expect(documentKindOfBytes('LEEME', textBytes('hola'))).toBe('text'));
+  it('documentKindOfBytes_conByteCero_null', () => expect(documentKindOfBytes('ajeno.bin', Uint8Array.of(1, 0, 2))).toBeNull());
+  it('documentKindOfBytes_ficheroVacio_text', () => expect(documentKindOfBytes('vacio.txt', new Uint8Array())).toBe('text'));
+  it('documentKindOfBytes_byteCeroTrasLaCabecera_text', () => {
+    const head = new Uint8Array(SNIFF_BYTES + 1).fill(65);
+    head[SNIFF_BYTES] = 0;
+    expect(documentKindOfBytes('grande.log', head)).toBe('text');
+  });
 });
 
 describe('documentKindOf', () => {

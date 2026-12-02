@@ -1822,6 +1822,7 @@ export interface MessageValues {
   readonly "prompt.actions.resumeOnResetTip": never;
   readonly "prompt.attach.failed": { readonly "error": string | number };
   readonly "prompt.attach.noDiskPath": { readonly "name": string | number };
+  readonly "prompt.attach.pathInstead": { readonly "name": string | number };
   readonly "prompt.attach.remove": { readonly "n": string | number };
   readonly "prompt.attach.removeIcon": never;
   readonly "prompt.attach.thumbAlt": { readonly "n": string | number };
@@ -1980,6 +1981,8 @@ export interface MessageValues {
   readonly "prompt.ultracode.changed": { readonly "state": string };
   readonly "prompt.ultracode.label": never;
   readonly "prompt.ultracode.tip": never;
+  readonly "prompt.usePath.label": never;
+  readonly "prompt.usePath.tip": { readonly "name": string | number };
   readonly "scheduledTasks.banner": never;
   readonly "scheduledTasks.close": never;
   readonly "scheduledTasks.copyName": { readonly "name": string | number };

@@ -1,8 +1,7 @@
 import { ALLOWED_IMAGE_TYPES } from '@shared/attachments';
-import { fileExtension, officeKindOf, type MentionKind } from '@shared/mentions';
+import { fileExtension, officeKindOf, SNIFF_BYTES, type MentionKind } from '@shared/mentions';
 
-// Cuantos bytes del principio se miran para decidir si un fichero sin extension conocida es texto.
-export const SNIFF_BYTES = 8000;
+export { SNIFF_BYTES };
 
 const IMAGE_MIME_BY_EXTENSION: Readonly<Record<string, string>> = {
   png: 'image/png',
