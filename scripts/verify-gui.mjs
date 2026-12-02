@@ -13519,13 +13519,20 @@ const CHECKS = [
     },
   },
   {
-    // F9 (a): geometria del widget. Abre plegado en la esquina superior derecha del area de trabajo (margen 24),
+    // F9 (a): geometria del widget. Abre plegado en la esquina superior derecha del area de trabajo (margen 24; en segundo
+    // plano, fuera de las pantallas),
     // se expande creciendo hacia la izquierda y hacia abajo sin moverse del borde derecho, y recuerda la vista
     // en widget-prefs.json. Margen de ±2 px (T). Sin servidor falso ni turno.
     name: 'F9: el widget abre plegado en la esquina, se expande sin moverse del borde derecho y recuerda la vista',
     async run(page, { userDataDir }) {
       const T = 2;
-      const medir = (w) => w.evaluate(() => ({ x: window.screenX + Math.round((window.outerWidth - window.innerWidth) / 2), y: window.screenY, w: window.innerWidth, h: window.innerHeight, ax: screen.availLeft, ay: screen.availTop, aw: screen.availWidth, zoom: window.devicePixelRatio }));
+      const medir = (w) => w.evaluate(async () => {
+        // Todas las pantallas si el navegador las da (Window Management); si no, solo la principal.
+        const details = typeof window.getScreenDetails === 'function' ? await window.getScreenDetails().catch(() => null) : null;
+        const pantallas = (details?.screens ?? [screen]).map((s) => ({ l: s.left ?? s.availLeft, t: s.top ?? s.availTop, w: s.width, h: s.height }));
+        return { x: window.screenX + Math.round((window.outerWidth - window.innerWidth) / 2), y: window.screenY, w: window.innerWidth, h: window.innerHeight, ax: screen.availLeft, ay: screen.availTop, aw: screen.availWidth, zoom: window.devicePixelRatio, pantallas };
+      });
+      const dentroDeAlgunaPantalla = (m) => m.pantallas.some((p) => m.x < p.l + p.w && m.x + m.w > p.l && m.y < p.t + p.h && m.y + m.h > p.t);
       try {
         await page.evaluate(() => window.mage.setWidgetPrefs({ expanded: false, doNotDisturb: false }));
         await page.evaluate(() => window.__mageDev.store.getState().setWidgetEnabled(true));
@@ -13541,11 +13548,15 @@ const CHECKS = [
         await widget.locator('[data-widget-pill]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
         const detail = JSON.stringify({ plegado, expandido, guardado });
         if (plegado.zoom !== 1) return { ok: false, detail: `zoom distinto de 1: medir a mano. ${detail}` };
+        // En segundo plano (por defecto) el widget vive fuera de todas las pantallas: se miden las relaciones entre las dos
+        // vistas y que ninguna toque una pantalla. Con `--foreground`, además, la esquina del área de trabajo (margen 24).
+        const posicion = FOREGROUND
+          ? Math.abs((plegado.x + plegado.w) - (plegado.ax + plegado.aw - 24)) <= T && Math.abs(plegado.y - (plegado.ay + 24)) <= T
+          : !dentroDeAlgunaPantalla(plegado) && !dentroDeAlgunaPantalla(expandido);
         const ok =
           plegado.foco === false &&
           Math.abs(plegado.w - 232) <= T && Math.abs(plegado.h - 52) <= T &&
-          Math.abs((plegado.x + plegado.w) - (plegado.ax + plegado.aw - 24)) <= T &&
-          Math.abs(plegado.y - (plegado.ay + 24)) <= T &&
+          posicion &&
           Math.abs(expandido.w - 320) <= T && Math.abs(expandido.h - 460) <= T &&
           Math.abs((expandido.x + expandido.w) - (plegado.x + plegado.w)) <= T &&
           Math.abs(expandido.y - plegado.y) <= T &&
@@ -19324,7 +19335,7 @@ async function startSecondInstance({ profile = fs.mkdtempSync(path.join(os.tmpdi
   const dev = rendererUrl === undefined ? {} : { ELECTRON_RENDERER_URL: rendererUrl, MAGE_MCP_FAKE_SOURCES: mcpFakeSourcesDir(profile) };
   const child = spawn(requireFromHere('electron'), ['.', `--user-data-dir=${profile}`, `--remote-debugging-port=${port}`], {
     cwd: repoRoot,
-    env: { ...inherited, MAGE_SKIP_MODEL_PROBE: '1', MAGE_MCP_FAKE_CLI: '1', MAGE_GH_FAKE: '1', [HARNESS_LOCKS_ENV]: HARNESS_LOCKS_DIR, ...dev, ...extraEnv },
+    env: { ...inherited, MAGE_SKIP_MODEL_PROBE: '1', MAGE_MCP_FAKE_CLI: '1', MAGE_GH_FAKE: '1', [HARNESS_LOCKS_ENV]: HARNESS_LOCKS_DIR, ...(FOREGROUND ? {} : { MAGE_TEST_BACKGROUND: '1' }), ...dev, ...extraEnv },
     windowsHide: true,
     stdio: 'ignore',
     detached: process.platform !== 'win32',

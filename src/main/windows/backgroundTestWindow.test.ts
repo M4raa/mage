@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { isBackgroundTestRun, offScreenPosition } from './backgroundTestWindow';
+import { describe, expect, it, vi } from 'vitest';
+import { isBackgroundTestRun, offScreenPosition, placeOffscreenInactive } from './backgroundTestWindow';
 
 describe('isBackgroundTestRun', () => {
   it('isBackgroundTestRun_sinEmpaquetarYVariable_true', () => {
@@ -28,5 +28,32 @@ describe('offScreenPosition', () => {
   it('offScreenPosition_sinPantallasOAnchoInvalido_lanzaConElValor', () => {
     expect(() => offScreenPosition([], 100)).toThrow(/Sin pantallas/);
     expect(() => offScreenPosition([{ x: 0, y: 0 }], 0)).toThrow(/Ancho de ventana no valido: 0/);
+  });
+});
+
+describe('placeOffscreenInactive', () => {
+  function fakeWindow(width: number) {
+    const calls: string[] = [];
+    return {
+      calls,
+      getBounds: () => ({ width }),
+      setPosition: vi.fn((x: number, y: number) => calls.push(`setPosition(${x},${y})`)),
+      showInactive: vi.fn(() => calls.push('showInactive')),
+    };
+  }
+
+  it('placeOffscreenInactive_dosPantallasUnaALaIzquierda_colocaFueraDeTodasYNoActiva', () => {
+    const window = fakeWindow(1000);
+
+    placeOffscreenInactive(window, [{ x: 0, y: 0 }, { x: -1920, y: -200 }]);
+
+    expect(window.calls).toEqual(['setPosition(-3120,-200)', 'showInactive']);
+  });
+
+  it('placeOffscreenInactive_sinPantallas_lanzaYNoMuestraLaVentana', () => {
+    const window = fakeWindow(1000);
+
+    expect(() => placeOffscreenInactive(window, [])).toThrow(/Sin pantallas/);
+    expect(window.showInactive).not.toHaveBeenCalled();
   });
 });

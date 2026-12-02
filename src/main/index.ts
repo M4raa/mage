@@ -122,7 +122,7 @@ import type { AppSettings } from '@shared/settings';
 import { IMPORTED_CONTEXT_LIMITS } from '@shared/settings';
 import type { PanelLayoutState } from '@shared/panelLayout';
 import type { MenuItemConstructorOptions } from 'electron';
-import { BACKGROUND_TEST_SWITCHES, isBackgroundTestRun, offScreenPosition } from './windows/backgroundTestWindow';
+import { BACKGROUND_TEST_SWITCHES, isBackgroundTestRun, placeOffscreenInactive } from './windows/backgroundTestWindow';
 import { DebugChannel } from '@shared/debug';
 import type { LogLevel, RendererLogInput } from '@shared/debug';
 import { supportsResumeOnReset } from '@shared/resumeOnReset';
@@ -2558,9 +2558,7 @@ function createWorkbenchWindow(windowId: string, placement?: WindowPlacement): B
   window.on('ready-to-show', () => {
     if (backgroundTestRun) {
       // Las pruebas no saltan delante de la app del usuario: fuera de la pantalla y sin activarla.
-      const { x, y } = offScreenPosition(screen.getAllDisplays().map((display) => display.bounds), window.getBounds().width);
-      window.setPosition(x, y);
-      window.showInactive();
+      placeOffscreenInactive(window, screen.getAllDisplays().map((display) => display.bounds));
       return;
     }
     if (saved?.maximized === true) window.maximize();
@@ -4168,7 +4166,7 @@ function registerArtifactIpc1(deps: IpcDependencies): void {
     if (!isManagedAccountConfigDir(accountDir)) {
       throw new Error(`Cuenta no gestionada por Mage para abrir un artifact: ${JSON.stringify(accountDir)}`);
     }
-    openArtifactWindow(params.url, accountDir);
+    openArtifactWindow(params.url, accountDir, backgroundTestRun);
   });
   ipcMain.handle(IpcChannel.ArtifactPublisherLookup, (_e, url: string): string | null =>
     getConversationIndexStore().loadArtifact(url)?.accountDir ?? null,
@@ -4515,9 +4513,7 @@ function showBrowserPopout(window: BrowserWindow): void {
     window.show();
     return;
   }
-  const { x, y } = offScreenPosition(screen.getAllDisplays().map((display) => display.bounds), window.getBounds().width);
-  window.setPosition(x, y);
-  window.showInactive();
+  placeOffscreenInactive(window, screen.getAllDisplays().map((display) => display.bounds));
 }
 
 function registerPromptIpc2(): void {
@@ -4682,6 +4678,7 @@ function getWidgetWindow(): WidgetWindowController {
         notifyWidgetEnabledChanged(false);
       },
       initiallyExpanded: () => getWidgetPrefs().load().expanded,
+      backgroundTest: backgroundTestRun,
     });
   }
   return widgetWindow;
@@ -4705,6 +4702,7 @@ function openDebugWindow(): void {
       preloadPath,
       process.env['ELECTRON_RENDERER_URL'],
       rendererDir,
+      backgroundTestRun,
     );
   }
   debugWindow.open();
