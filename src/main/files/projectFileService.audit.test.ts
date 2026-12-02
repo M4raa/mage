@@ -36,6 +36,7 @@ describe('A04 — frontera del panel de archivos', () => {
       byteLength: (path) => statSync(path).size,
       isAllowedOutsideCwd: () => false,
       isApprovedOutside: () => false,
+      isTouchedByConversation: () => false,
     });
     const target = { cwd, path: 'linked/note.txt' };
     const result = service.read(target);
@@ -50,7 +51,7 @@ describe('A04 — frontera del panel de archivos', () => {
 function diskService(approved: (path: string) => boolean = () => false) {
   return new ProjectFileService({ exists: existsSync, readFile: (p) => readFileSync(p, 'utf8'),
     writeFile: (p, content) => writeFileSync(p, content), mtimeMs: (p) => existsSync(p) ? statSync(p).mtimeMs : null,
-    byteLength: (p) => statSync(p).size, isAllowedOutsideCwd: () => false, isApprovedOutside: approved });
+    byteLength: (p) => statSync(p).size, isAllowedOutsideCwd: () => false, isApprovedOutside: approved, isTouchedByConversation: () => false });
 }
 describe('A04 — regresiones con sistema de archivos real', () => {
   it('enlaceInterno_conservaLecturaYCompareAndSwap', () => {

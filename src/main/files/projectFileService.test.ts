@@ -22,6 +22,7 @@ function service(files: Record<string, { readonly content: string; readonly mtim
     // Por defecto NADA de fuera del cwd: cada test que quiera la segunda raiz la declara.
     isAllowedOutsideCwd: () => false,
     isApprovedOutside: () => false,
+    isTouchedByConversation: () => false,
     ...overrides,
   });
   return { svc, writeFile, files };
@@ -207,5 +208,36 @@ describe('ProjectFileService — fuera del cwd aprobado por el usuario (P-028, 1
     const { svc } = service({ [vecino]: { content: 'x', mtimeMs: 1 } }, aprobado);
 
     expect(svc.read({ cwd: CWD, path: vecino })).toMatchObject({ content: null, outsideCwd: true });
+  });
+});
+
+describe('ProjectFileService — fuera del cwd pero tocado por la conversación', () => {
+  const tocado = { isTouchedByConversation: (p: string) => p === OUTSIDE };
+
+  it('read_outsideTouched_returnsContentWithoutOutsideFlag', () => {
+    const { svc } = service({ [OUTSIDE]: { content: 'nota', mtimeMs: 5 } }, tocado);
+
+    expect(svc.read({ cwd: CWD, path: OUTSIDE })).toEqual({ path: OUTSIDE, content: 'nota', mtimeMs: 5, tooLarge: false });
+  });
+
+  it('read_outsideNotTouched_outsideFlag', () => {
+    const { svc } = service({ [OUTSIDE]: { content: 'nota', mtimeMs: 5 } }, { isTouchedByConversation: () => false });
+
+    expect(svc.read({ cwd: CWD, path: OUTSIDE })).toMatchObject({ content: null, outsideCwd: true });
+  });
+
+  it('write_outsideTouched_writes', () => {
+    const { svc, writeFile } = service({ [OUTSIDE]: { content: 'viejo', mtimeMs: 5 } }, tocado);
+
+    svc.write({ cwd: CWD, path: OUTSIDE, content: 'nuevo', expectedMtimeMs: 5 });
+
+    expect(writeFile).toHaveBeenCalledWith(OUTSIDE, 'nuevo');
+  });
+
+  it.each(['.credentials.json', '.claude.json', '.CREDENTIALS.JSON'])('read_touchedCredentialsFile_outsideFlag (%s)', (name) => {
+    const secret = process.platform === 'win32' ? `C:\\otro\\${name}` : `/otro/${name}`;
+    const { svc } = service({ [secret]: { content: 'token', mtimeMs: 1 } }, { isTouchedByConversation: () => true });
+
+    expect(svc.read({ cwd: CWD, path: secret })).toMatchObject({ content: null, outsideCwd: true });
   });
 });

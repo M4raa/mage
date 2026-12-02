@@ -7,7 +7,7 @@ import { completeArtifactPublication, parseArtifactDraft } from '@shared/artifac
 import { completeDelegation, parseDelegationDraft } from '@shared/delegationCards';
 import { planTextField, SUBAGENT_TOOL_NAMES } from './toolSummary';
 import { noticeTextFor } from './cliNotices';
-import { fileTouchesField } from './fileTouches';
+import { fileTouchesField } from '@shared/fileTouches';
 import { rateLimitLine } from './rateLimit';
 import { t } from '../i18n/uiLanguage';
 import { classifySystemWrapper } from '@shared/systemWrappers';

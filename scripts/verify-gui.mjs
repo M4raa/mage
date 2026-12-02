@@ -64,7 +64,7 @@ import { withGuiState } from './lib/guiState.mjs';
 import { closeCheckOverlays, runGuiCheck } from './lib/guiCheckState.mjs';
 import { runPerfBaseline } from './lib/perfBaseline.mjs';
 import { runPerfReview, seedPerfConversationIndex, seedPerfHistory } from './lib/perfReview.mjs';
-import { writeLongTranscript } from './lib/longTranscriptFixture.mjs';
+import { encodeProjectFolderName, writeLongTranscript } from './lib/longTranscriptFixture.mjs';
 import { runMageBench } from './lib/benchMage.mjs';
 import { appendDomText } from './lib/domTextDump.mjs';
 import { classifyTextFit, collectTextFit } from './lib/textFit.mjs';
@@ -8261,60 +8261,88 @@ const CHECKS = [
     ];
   })(),
   {
-    // P-028, punto 15: un fichero que el agente escribio FUERA de la carpeta de la conversacion ya no
-    // da un error: el panel lo lista y ofrece «Abrir de todos modos…» (la pregunta la hace main con un
-    // dialogo NATIVO). Esta comprobacion NO pulsa nada: el dialogo nativo no se puede contestar por CDP
-    // y bloquearia el arnes. Se mide solo el aviso del fichero que el panel abre por defecto (ese no
-    // pregunta solo: el dialogo sale unicamente cuando el usuario elige el fichero).
-    name: 'P-028 15: un fichero fuera de la carpeta se ofrece abrir en vez de dar error',
+    // Lo que la conversacion TOCO fuera de su carpeta se abre sin aviso: main lo sabe porque lo lee de la transcripcion
+    // (aqui, una de verdad en la cuenta de prueba), nunca por un dato del renderer. Un adjunto de fuera, que el usuario
+    // eligio y main no ve, sigue preguntando («Abrir de todos modos…»). Esta comprobacion NO pulsa ese boton: el dialogo
+    // nativo no se puede contestar por CDP y bloquearia el arnes.
+    name: 'G9: lo que la conversación tocó fuera de la carpeta se abre sin aviso; un adjunto de fuera sigue preguntando',
     async run(page) {
-      const previoStore = await page.evaluate(() => {
+      const previo = await page.evaluate(() => {
         const s = window.__mageDev.store.getState();
-        return { tabs: s.tabs, activeTabId: s.activeTabId, splitLayout: s.splitLayout, sessionIdByChat: s.sessionIdByChat };
+        return {
+          store: { tabs: s.tabs, activeTabId: s.activeTabId, splitLayout: s.splitLayout, sessionIdByChat: s.sessionIdByChat },
+          layout: JSON.parse(JSON.stringify(window.__mageDev.panelStore.getState().layout)),
+        };
       });
       await openTemporaryConversation(page);
-      const cwd = await page.evaluate(() => {
+      const tab = await page.evaluate(() => {
         const s = window.__mageDev.store.getState();
-        return s.tabs.find((t) => t.id === s.activeTabId)?.cwd ?? null;
+        const active = s.tabs.find((t) => t.id === s.activeTabId);
+        return { id: active?.id ?? null, cwd: active?.cwd ?? null, accountDir: active?.resolvedConfigDir ?? active?.accountId ?? null };
       });
-      if (cwd === null) throw new Error('la conversacion temporal no tiene cwd');
+      if (tab.cwd === null || tab.accountDir === null || tab.accountDir.length === 0) throw new Error(`la conversacion temporal no tiene cwd o cuenta: ${JSON.stringify(tab)}`);
       // Hermana del cwd: fuera de el y fuera de las tres raices sin pregunta (planes, memoria, scratchpad).
-      const outsideDir = path.join(path.dirname(cwd), `mage-verify-fuera-${Date.now()}`);
-      const outsidePath = path.join(outsideDir, 'nota.md');
+      const outsideDir = path.join(path.dirname(tab.cwd), `mage-verify-fuera-${Date.now()}`);
+      const touchedPath = path.join(outsideDir, 'nota.md');
+      const attachedPath = path.join(outsideDir, 'adjunto.md');
       fs.mkdirSync(outsideDir, { recursive: true });
-      fs.writeFileSync(outsidePath, '# Nota de fuera\n', 'utf-8');
-      let medido = null;
+      fs.writeFileSync(touchedPath, '# Nota de fuera\n', 'utf-8');
+      fs.writeFileSync(attachedPath, '# Contenido del adjunto g9\n', 'utf-8');
+      const sessionId = randomUUID();
+      const transcriptDir = path.join(tab.accountDir, 'projects', encodeProjectFolderName(tab.cwd));
+      const measureOutsideFile = (fileName) => page.evaluate((name) => {
+        const panel = document.querySelector('[data-files-panel="true"]');
+        const aviso = panel?.querySelector('[data-outside-cwd="true"]') ?? null;
+        return {
+          avisoFuera: aviso !== null,
+          botonDeTodosModos: [...(aviso?.querySelectorAll('button') ?? [])].some((b) => (b.textContent ?? '').includes(window.__mageDev.t('chat.files.openAnyway'))),
+          errores: [...(panel?.querySelectorAll('[role="alert"]') ?? [])].map((n) => n.textContent ?? ''),
+          contenidoVisible: (panel?.textContent ?? '').includes(name),
+        };
+      }, fileName);
       try {
-        await page.evaluate((ruta) => {
-          const dev = window.__mageDev;
-          const tabId = dev.store.getState().activeTabId;
-          const sessionId = 'verify-outside-session';
-          dev.store.setState((state) => ({ sessionIdByChat: { ...state.sessionIdByChat, [tabId]: sessionId } }));
-          const handle = (event) => dev.store.getState().handleEvent(sessionId, event);
-          handle({ kind: 'tool_use', tool: { toolUseId: 'tu-write-fuera', toolName: 'Write', input: { file_path: ruta } } });
-          handle({
-            kind: 'tool_result',
-            result: { toolUseId: 'tu-write-fuera', isError: false, output: 'File created successfully', durationMs: 3, file: { path: ruta, content: '# Nota' } },
-          });
-        }, outsidePath);
-        await page.waitForTimeout(CONFIG.settleMs * 5);
-        medido = await page.evaluate(() => {
-          const panel = document.querySelector('[data-files-panel="true"]');
-          const aviso = panel?.querySelector('[data-outside-cwd="true"]') ?? null;
-          return {
-            aviso: aviso !== null,
-            boton: [...(aviso?.querySelectorAll('button') ?? [])].some((b) => (b.textContent ?? '').includes(window.__mageDev.t('chat.files.openAnyway'))),
-            errores: [...(panel?.querySelectorAll('[role="alert"]') ?? [])].map((n) => n.textContent ?? ''),
-            contenidoFiltrado: (panel?.textContent ?? '').includes('Nota de fuera'),
-          };
-        });
+        // 1. Tocado: una transcripcion de Claude con un Write de la ruta de fuera, reabierta por su id.
+        fs.mkdirSync(transcriptDir, { recursive: true });
+        const line = {
+          type: 'assistant', uuid: randomUUID(), parentUuid: null, isSidechain: false, timestamp: new Date().toISOString(), sessionId,
+          message: { role: 'assistant', content: [{ type: 'tool_use', id: 'tu-g9', name: 'Write', input: { file_path: touchedPath } }] },
+        };
+        fs.writeFileSync(path.join(transcriptDir, `${sessionId}.jsonl`), `${JSON.stringify(line)}\n`, 'utf-8');
+        await page.evaluate((id) => window.__mageDev.store.setState((s) => ({
+          tabs: s.tabs.map((t) => (t.id === s.activeTabId ? { ...t, resumeSessionId: id } : t)),
+          sessionIdByChat: Object.fromEntries(Object.entries(s.sessionIdByChat).filter(([key]) => key !== s.activeTabId)),
+        })), sessionId);
+        await page.evaluate(() => window.__mageDev.panelStore.getState().revealPanelById('files'));
+        const fila = page.locator('[data-files-panel="true"] [data-created-file$="nota.md"]').first();
+        await fila.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        await fila.click();
+        await page.waitForFunction(() => (document.querySelector('[data-files-panel="true"]')?.textContent ?? '').includes('Nota de fuera'), undefined, { timeout: CONFIG.actionTimeoutMs }).catch(() => undefined);
+        const tocado = await measureOutsideFile('Nota de fuera');
+
+        // 2. Adjunto: un mensaje del usuario que menciona otro fichero de fuera; main no lo ha visto tocar.
+        await openTemporaryConversation(page);
+        await hydrateBlocks(page, [
+          { kind: 'user', id: 'vg-g9-u', text: `mira esto\n\n[Fichero mencionado: ${attachedPath}. Léelo con tus herramientas si lo necesitas.]`, time: '10:00', attachments: [], nativeId: null },
+        ]);
+        await page.evaluate(() => window.__mageDev.panelStore.getState().revealPanelById('files'));
+        const filaAdjunto = page.locator('[data-files-panel="true"] [data-created-file$="adjunto.md"]').first();
+        await filaAdjunto.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        await filaAdjunto.click();
+        await page.waitForSelector('[data-files-panel="true"] [data-outside-cwd="true"]', { timeout: CONFIG.actionTimeoutMs }).catch(() => undefined);
+        const adjunto = await measureOutsideFile('Contenido del adjunto g9');
+
+        const ok = tocado.avisoFuera === false && tocado.contenidoVisible === true && tocado.errores.length === 0
+          && adjunto.avisoFuera === true && adjunto.botonDeTodosModos === true && adjunto.contenidoVisible === false;
+        return { ok, detail: JSON.stringify({ tocado, adjunto }) };
       } finally {
         fs.rmSync(outsideDir, { recursive: true, force: true });
-        await page.evaluate((estado) => window.__mageDev.store.setState(estado), previoStore);
+        fs.rmSync(transcriptDir, { recursive: true, force: true });
+        await page.evaluate((p) => {
+          window.__mageDev.store.setState(p.store);
+          window.__mageDev.panelStore.setState({ layout: p.layout });
+        }, previo);
         await page.waitForTimeout(CONFIG.settleMs);
       }
-      const ok = medido?.aviso === true && medido.boton === true && medido.errores.length === 0 && medido.contenidoFiltrado === false;
-      return { ok, detail: JSON.stringify(medido) };
     },
   },
   {

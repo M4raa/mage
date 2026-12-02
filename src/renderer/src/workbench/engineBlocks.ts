@@ -9,7 +9,7 @@ import { completeArtifactPublication, parseArtifactDraft } from '@shared/artifac
 import { completeDelegation, parseDelegationDraft } from '@shared/delegationCards';
 import { formatToolMeta, planTextField, SKILL_TOOL_NAME, summarizeToolInput } from './toolSummary';
 import { codexChangeView } from './codexChanges';
-import { fileTouchesField } from './fileTouches';
+import { fileTouchesField } from '@shared/fileTouches';
 import { t } from '../i18n/uiLanguage';
 import type { MessageKey } from '@shared/i18n/messageKeys.generated';
 import type { Translate } from '@shared/i18n/translator';

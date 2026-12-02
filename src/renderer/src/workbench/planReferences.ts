@@ -1,5 +1,5 @@
 import { createdFilesOf, listedFile, type CreatedFile } from './createdFilesView';
-import type { FileTouch, FileTouchAction } from './fileTouches';
+import type { FileTouch, FileTouchAction } from '@shared/fileTouches';
 import { splitSentAttachments } from './sentAttachments';
 import type { Block } from './types';
 

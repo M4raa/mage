@@ -10,7 +10,7 @@ import type { MentionCandidate } from '@shared/mentions';
 import type { DiffLine } from './diffLines';
 import type { ToolClass } from './toolClassify';
 import type { SubagentStatus } from './engineBlocks';
-import type { FileTouch } from './fileTouches';
+import type { FileTouch } from '@shared/fileTouches';
 import type { LoginStatus } from '@shared/accounts';
 
 // Paleta acentual de una cuenta. El acento tine avatar, border de pestana, chips, punto del agente

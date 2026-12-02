@@ -303,7 +303,8 @@ import { SessionCoordinator } from './coordination/sessionCoordinator';
 import { ResumeOnReset } from './coordination/resumeOnReset';
 import { SessionTitles } from './coordination/sessionTitles';
 import { DelegatedCloser } from './mcpServer/delegatedCloser';
-import { ProjectFileService, resolveProjectFilePath } from './files/projectFileService';
+import { NEVER_SERVED_FILE_NAMES, ProjectFileService, resolveProjectFilePath } from './files/projectFileService';
+import { TouchedPathRegistry } from './files/touchedPaths';
 import { resolvedPath } from './os/resolvedPath';
 import { readSnapshot, writeAtomic, type AtomicWriteDeps } from './os/atomicFile';
 import { HOST_CLIENTS_FILE, HostClientStore, parseClientId } from './host/hostClients';
@@ -1692,14 +1693,14 @@ function segmentsInsideManagedConfigDir(targetPath: string): readonly string[] |
 // sin mayusculas), la misma que se consulta al leer.
 const approvedOutsidePaths = new Set<string>();
 
-// Nombres que nunca se aprueban, se pregunte lo que se pregunte: son las credenciales y el estado
-// (`oauthAccount`, `userID`) de una cuenta del CLI. Un clic de mas en el dialogo no puede sacarlos.
-const NEVER_APPROVED_FILE_NAMES: ReadonlySet<string> = new Set(['.credentials.json', '.claude.json']);
-
 function approvalKey(targetPath: string): string {
   const canonical = canonicalPath(targetPath);
   return process.platform === 'win32' ? canonical.toLowerCase() : canonical;
 }
+
+// Ficheros que las conversaciones de esta ejecucion han tocado con una herramienta (Ficheros los abre sin preguntar).
+// Se alimenta de los eventos en vivo y de las transcripciones que main ya lee, antes de que lleguen al renderer.
+const touchedPaths = new TouchedPathRegistry({ canonicalKey: approvalKey });
 
 function isApprovedOutside(targetPath: string): boolean {
   return approvedOutsidePaths.has(approvalKey(targetPath));
@@ -1712,7 +1713,7 @@ async function approveOutsideFile(event: Electron.IpcMainInvokeEvent, params: Re
     throw new Error(`Carpeta o ruta vacia al aprobar un fichero: ${JSON.stringify(params)}`);
   }
   const path = resolvedPath(resolveProjectFilePath(params));
-  if (NEVER_APPROVED_FILE_NAMES.has(basename(path).toLowerCase())) {
+  if (NEVER_SERVED_FILE_NAMES.has(basename(path).toLowerCase())) {
     throw new UserFacingError(localized('errors.app.credentialFileBlocked', { path }));
   }
   if (isApprovedOutside(path)) return true;
@@ -2933,6 +2934,8 @@ function stopSessionsWhenDestroyed(sender: Electron.WebContents): void {
 function relaySessionEvent(payload: { readonly sessionId: string; readonly event: MageEvent },
   { sender, configDir, accountDir, cwd }: { sender: Electron.WebContents | null; configDir: string; accountDir: string; cwd: string }): void {
   sessionSettings.observe(payload.sessionId, payload.event);
+      // Antes del `send`: el renderer nunca tiene un bloque con un fichero que main aun no conoce.
+      touchedPaths.recordEvent(cwd, payload.event);
       // Cache del catalogo "/" (2.2): la sesion es la UNICA fuente del catalogo real, y una
       // conversacion recien abierta no tiene sesion. Se escribe con el config dir de la sesion: si no,
       // la cache de una cuenta acabaria con el catalogo de otra.
@@ -3312,6 +3315,7 @@ function createIpcProjectFileService() {
     // solo con aprobacion del usuario (dialogo nativo de `approveOutsideFile`).
     isAllowedOutsideCwd: (path: string) => isUnderManagedPlans(path) || isUnderManagedMemory(path) || isUnderCliScratchpad(path),
     isApprovedOutside,
+    isTouchedByConversation: (path: string) => touchedPaths.has(path),
   });
 }
 
@@ -3772,6 +3776,7 @@ function streamTranscript(sender: Electron.WebContents, transcriptId: string, pa
       else batches = transcriptService.openStream(source.filePath, controller.signal, params.resumeFrom, source.adapt);
       for await (const batch of batches) {
         if (sender.isDestroyed()) break;
+        touchedPaths.recordBatch(params.cwd, batch);
         sender.send(TRANSCRIPT_BATCH_CHANNEL, { transcriptId, batch });
       }
     } catch (err) {
@@ -3817,6 +3822,7 @@ function openAgyTranscript(sender: Electron.WebContents, transcriptId: string, p
   }
   try {
     const batch = staticTranscriptBatch(agyHistory.readLines(dbPath));
+    touchedPaths.recordBatch(params.cwd, batch);
     if (!sender.isDestroyed()) sender.send(TRANSCRIPT_BATCH_CHANNEL, { transcriptId, batch });
   } catch (err) {
     const error = localizedFromError(err);

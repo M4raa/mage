@@ -1,4 +1,4 @@
-import { isAbsolute, relative, resolve } from 'node:path';
+import { basename, isAbsolute, relative, resolve } from 'node:path';
 import type { ProjectFileContent } from '@shared/ipc';
 import { localized, UserFacingError } from '@shared/i18n/localizedText';
 import { resolvedPath } from '../os/resolvedPath';
@@ -40,7 +40,15 @@ export interface ProjectFileDeps {
   // Rutas de fuera que el usuario APROBO en esta ejecucion (P-028, 15): la pregunta la hace main con
   // un dialogo nativo sobre la ruta que resolvio el mismo, nunca un flag que mande el renderer.
   readonly isApprovedOutside: (path: string) => boolean;
+  // Rutas de fuera que una conversación de esta ejecución vio, creó o editó con una herramienta: las decide main con lo que
+  // sale del CLI, y abrirlas no pregunta (el usuario ya vio al agente tocarlas). Nunca valen las de `NEVER_SERVED_FILE_NAMES`.
+  readonly isTouchedByConversation: (path: string) => boolean;
 }
+
+// Nombres que nunca se sirven ni se aprueban, se pregunte lo que se pregunte: son las credenciales y el estado
+// (`oauthAccount`, `userID`) de una cuenta del CLI. Un clic de más en el diálogo, o que el agente los haya leído, no
+// puede sacarlos.
+export const NEVER_SERVED_FILE_NAMES: ReadonlySet<string> = new Set(['.credentials.json', '.claude.json']);
 
 export interface ProjectFileTarget {
   readonly cwd: string;
@@ -100,13 +108,18 @@ export class ProjectFileService {
   }
 
   // Precondicion compartida por las dos operaciones: ruta dentro del cwd de la conversacion, en una de
-  // las raices permitidas de fuera (planes, memoria y scratchpad del CLI) o aprobada por el usuario.
+  // las raices permitidas de fuera (planes, memoria y scratchpad del CLI), aprobada por el usuario o
+  // tocada por una conversacion (salvo las credenciales).
   private classify(target: ProjectFileTarget): { readonly path: string; readonly allowed: boolean } {
     if (target.cwd.trim().length === 0) throw new Error('Carpeta de la conversación vacía al abrir un fichero');
     if (target.path.trim().length === 0) throw new Error('Ruta de fichero vacía');
     const path = resolveProjectFilePath(target);
     const realPath = resolvedPath(path);
-    const allowed = isInside(resolvedPath(target.cwd), realPath) || this.deps.isAllowedOutsideCwd(realPath) || this.deps.isApprovedOutside(realPath);
+    const allowed = isInside(resolvedPath(target.cwd), realPath) || this.deps.isAllowedOutsideCwd(realPath) || this.deps.isApprovedOutside(realPath) || this.isTouched(realPath);
     return { path, allowed };
+  }
+
+  private isTouched(realPath: string): boolean {
+    return !NEVER_SERVED_FILE_NAMES.has(basename(realPath).toLowerCase()) && this.deps.isTouchedByConversation(realPath);
   }
 }

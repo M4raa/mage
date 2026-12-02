@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { appendToolUse } from './engineBlocks';
 import { fileTouchesField, fileTouchesOf, type FileTouchAction } from './fileTouches';
 
 describe('fileTouchesOf', () => {
@@ -54,16 +53,5 @@ describe('fileTouchesField', () => {
 
   it('fileTouchesField_conToques_llevaElCampo', () => {
     expect(fileTouchesField('Read', { file_path: '/a' })).toEqual({ fileTouches: [{ path: '/a', action: 'read' }] });
-  });
-});
-
-describe('appendToolUse', () => {
-  it('appendToolUse_applyPatch_guardaSusToques', () => {
-    const input = { changes: [{ path: '/p/n.ts', kind: { type: 'add' }, diff: '' }] };
-
-    const blocks = appendToolUse([], { toolUseId: 't1', toolName: 'apply_patch', input }, 'b1');
-
-    const block = blocks[0];
-    expect(block?.kind === 'tool' ? block.fileTouches : null).toEqual([{ path: '/p/n.ts', action: 'created' }]);
   });
 });
