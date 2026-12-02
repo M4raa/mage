@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { artifactVisibility, listArtifacts, moreArtifacts, openArtifactInViewer, requireArtifactAccount, type ArtifactsIpcDeps } from './artifactsIpc';
+import { artifactThumbnail, artifactVisibility, listArtifacts, moreArtifacts, openArtifactInViewer, requireArtifactAccount, type ArtifactsIpcDeps } from './artifactsIpc';
 
 const ACCOUNT = '/home/u/.claude';
 
@@ -12,6 +12,7 @@ function deps(overrides: Partial<ArtifactsIpcDeps> = {}): ArtifactsIpcDeps {
       visibilityOf: vi.fn(async () => ({ audience: 'owner', openUrl: 'https://claude.ai/artifact/x' })),
     },
     viewer: { open: vi.fn(async () => ({ title: 't' })) },
+    thumbnails: { get: vi.fn(async () => ({ dataUrl: 'data:image/png;base64,AA==' })) },
     accountIds: () => [ACCOUNT],
     ...overrides,
   };
@@ -94,6 +95,31 @@ describe('artifactsIpc', () => {
 
   it('artifactVisibility_badParams_rejects', async () => {
     await expect(artifactVisibility(deps(), { accountId: ACCOUNT })).rejects.toThrow(/inválida/);
+  });
+
+  it('artifactThumbnail_valid_asksTheThumbnailsWithTheTheme', async () => {
+    // Arrange
+    const d = deps();
+
+    // Act
+    const result = await artifactThumbnail(d, { accountId: ACCOUNT, id: 'ApBG3JewJ2xSMoUq4UFmkW', dark: true });
+
+    // Assert
+    expect(result).toEqual({ dataUrl: 'data:image/png;base64,AA==' });
+    expect(d.thumbnails.get).toHaveBeenCalledWith(ACCOUNT, 'ApBG3JewJ2xSMoUq4UFmkW', true);
+  });
+
+  it('artifactThumbnail_unknownAccount_throws', () => {
+    expect(() => artifactThumbnail(deps(), { accountId: '/etc', id: 'abc', dark: false })).toThrow(/\/etc/);
+  });
+
+  it('artifactThumbnail_extraKey_throws', () => {
+    expect(() => artifactThumbnail(deps(), { accountId: ACCOUNT, id: 'abc', dark: false, url: 'https://evil.com/x' })).toThrow(/inválida.*url/);
+  });
+
+  it('artifactThumbnail_badId_throws', () => {
+    expect(() => artifactThumbnail(deps(), { accountId: ACCOUNT, id: 'evil.com/x', dark: false })).toThrow(/inválida/);
+    expect(() => artifactThumbnail(deps(), { accountId: ACCOUNT, id: 'abc' })).toThrow(/inválida/);
   });
 
   it('requireArtifactAccount_known_returnsIt', () => {

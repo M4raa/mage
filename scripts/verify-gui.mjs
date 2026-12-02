@@ -17646,7 +17646,7 @@ async function sembrarArtifacts(page) {
     window.__vgArtifactsOriginal = { list: src.list, publisher: src.publisher, visibility: src.visibility };
     const item = (accountId, id, rel, title, audience) => ({
       accountId, id, kind: 'page', rel, title, openUrl: `https://claude.ai/artifact/${id}`, audience,
-      sortTime: Date.parse('2026-11-19T22:44:00Z'), external: false,
+      sortTime: Date.parse('2026-11-19T22:44:00Z'), external: false, typeTitle: null, viewCount: null, hasThumbnail: false,
     });
     const page = (accountId, rel, items) => ({ ok: true, page: { accountId, rel, items, nextPageToken: null } });
     src.list = async () => [

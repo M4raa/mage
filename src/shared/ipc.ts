@@ -18,7 +18,7 @@ import type { ProviderModel } from './providers';
 import type { AgyUsageSnapshot } from './usage';
 import type { MageEvent, PermissionDecision, SlashCommandInfo } from './events';
 import type { ArtifactRecord, ConversationPrefs } from './conversationIndex';
-import type { AccountArtifacts, ArtifactPage, ArtifactsListParams, ArtifactsMoreParams, ArtifactsOpenParams, ArtifactsVisibilityParams, ArtifactVisibility } from './artifactLibrary';
+import type { AccountArtifacts, ArtifactPage, ArtifactsListParams, ArtifactsMoreParams, ArtifactsOpenParams, ArtifactsThumbnailParams, ArtifactsVisibilityParams, ArtifactThumbnail, ArtifactVisibility } from './artifactLibrary';
 import type { MentionPreview, MentionPreviewParams, MentionResolution, MentionResolveParams, MentionSearchParams, MentionSearchResult } from './mentions';
 import type { AnswerReceipt, CloseReceipt, ConversationId, ConversationSnapshot, QueuedMessage, SendMode, SendReceipt } from './coordination';
 import type { UsageInfo } from './usage';
@@ -329,6 +329,7 @@ export const IpcChannel = {
   ArtifactsMore: 'artifacts:more',
   ArtifactsOpen: 'artifacts:open',
   ArtifactsVisibility: 'artifacts:visibility',
+  ArtifactsThumbnail: 'artifacts:thumbnail',
   // Varias ventanas del workbench sobre la MISMA instancia (peticion del usuario: la app en dos
   // pantallas). No es una duplicacion: ajustes/temas/permisos/carpetas de confianza son los mismos
   // objetos de main para todas; lo que cambia por ventana es el workspace (pestañas, paneles, cuenta
@@ -1272,6 +1273,9 @@ export interface MageApi {
   openArtifactInViewer(params: ArtifactsOpenParams): Promise<{ readonly title: string }>;
   // Quién puede ver un artifact publicado (de la lista `mine` de la cuenta que lo publicó). null si no consta.
   artifactVisibility(params: ArtifactsVisibilityParams): Promise<ArtifactVisibility | null>;
+  // Miniatura de una tarjeta como `data:` (main la descarga: su URL lleva un token y no cruza). null si no tiene. LANZA
+  // si la descarga falla (token caducado: «Actualizar» trae URLs nuevas).
+  artifactThumbnail(params: ArtifactsThumbnailParams): Promise<ArtifactThumbnail | null>;
   // Instrucciones que aplican a la conversacion (2.9.b): CLAUDE.md de proyecto y de usuario. `content`
   // null = el fichero no existe (no es un error).
   readInstructions(params: ReadInstructionsParams): Promise<readonly InstructionsFile[]>;

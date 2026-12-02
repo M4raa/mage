@@ -267,6 +267,7 @@ import { openArtifactWindow } from './artifacts/artifactWindow';
 import { FrameClient } from './artifacts/frameClient';
 import { ArtifactsService, artifactAccountIds } from './artifacts/artifactsService';
 import { registerArtifactsIpc } from './artifacts/artifactsIpc';
+import { ArtifactThumbnails } from './artifacts/artifactThumbnails';
 import { ArtifactReader } from './artifacts/artifactReader';
 import { ArtifactViewer } from './artifacts/artifactViewer';
 import { ARTIFACT_VIEWER_SESSION_ID } from '@shared/artifactLibrary';
@@ -1542,6 +1543,7 @@ const frameClient = new FrameClient({
   sessionId: randomUUID(),
 });
 const artifactsService = new ArtifactsService({ client: frameClient, now: () => Date.now() });
+const artifactThumbnails = new ArtifactThumbnails({ service: artifactsService, client: frameClient });
 const apiUsageStore = new ApiUsageStore({
   read: () => {
     const path = join(app.getPath('userData'), 'api-usage.json');
@@ -3340,6 +3342,7 @@ function registerApplicationIpc(deps: IpcDependencies): void {
     handle: (channel, listener) => ipcMain.handle(channel, listener),
     service: artifactsService,
     viewer: artifactViewer,
+    thumbnails: artifactThumbnails,
     accountIds: () => artifactAccountIds(listAllAccounts()),
   });
   registerProjectIpc1(deps);

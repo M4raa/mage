@@ -3,14 +3,16 @@
 // credenciales de CUALQUIER ruta y usara ese token (mismo motivo que la guarda de `UsageGet`).
 import { z } from 'zod';
 import { IpcChannel } from '@shared/ipc';
-import type { AccountArtifacts, ArtifactPage, ArtifactVisibility } from '@shared/artifactLibrary';
+import type { AccountArtifacts, ArtifactPage, ArtifactThumbnail, ArtifactVisibility } from '@shared/artifactLibrary';
 import { ARTIFACT_ID_PATTERN, type ArtifactsService } from './artifactsService';
+import type { ArtifactThumbnails } from './artifactThumbnails';
 import type { ArtifactViewer, OpenedArtifact } from './artifactViewer';
 
 export interface ArtifactsIpcDeps {
   readonly handle: (channel: string, listener: (event: unknown, arg: unknown) => unknown) => void;
   readonly service: Pick<ArtifactsService, 'page' | 'listAll' | 'visibilityOf'>;
   readonly viewer: Pick<ArtifactViewer, 'open'>;
+  readonly thumbnails: Pick<ArtifactThumbnails, 'get'>;
   // Las cuentas con lista, en este momento (las cuentas cambian mientras Mage corre).
   readonly accountIds: () => readonly string[];
 }
@@ -36,6 +38,10 @@ const visibilitySchema = z
   .strict();
 const openSchema = z
   .object({ accountId: z.string().min(1).max(MAX_ACCOUNT_CHARS), id: z.string().regex(ARTIFACT_ID_PATTERN) })
+  .strict();
+
+const thumbnailSchema = z
+  .object({ accountId: z.string().min(1).max(MAX_ACCOUNT_CHARS), id: z.string().regex(ARTIFACT_ID_PATTERN), dark: z.boolean() })
   .strict();
 
 function parseWith<T>(schema: z.ZodType<T>, raw: unknown): T {
@@ -77,9 +83,18 @@ export function openArtifactInViewer(deps: ArtifactsIpcDeps, raw: unknown): Prom
   return deps.viewer.open(accountId, id);
 }
 
+// El renderer pide por cuenta + id: la URL de la miniatura (lleva un token) nunca cruza. Un id que no este en una
+// pagina ya pedida de la cuenta da null.
+export function artifactThumbnail(deps: ArtifactsIpcDeps, raw: unknown): Promise<ArtifactThumbnail | null> {
+  const { accountId, id, dark } = parseWith(thumbnailSchema, raw);
+  requireArtifactAccount(deps, accountId);
+  return deps.thumbnails.get(accountId, id, dark);
+}
+
 export function registerArtifactsIpc(deps: ArtifactsIpcDeps): void {
   deps.handle(IpcChannel.ArtifactsList, (_event, arg) => listArtifacts(deps, arg));
   deps.handle(IpcChannel.ArtifactsMore, (_event, arg) => moreArtifacts(deps, arg));
   deps.handle(IpcChannel.ArtifactsOpen, (_event, arg) => openArtifactInViewer(deps, arg));
   deps.handle(IpcChannel.ArtifactsVisibility, (_event, arg) => artifactVisibility(deps, arg));
+  deps.handle(IpcChannel.ArtifactsThumbnail, (_event, arg) => artifactThumbnail(deps, arg));
 }

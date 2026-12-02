@@ -1,6 +1,6 @@
 import { BROWSER_STATE_CHANNEL, type BrowserEntryState } from '@shared/browser';
 import type { ConversationLockParams, ConversationLockRef } from '@shared/conversationLock';
-import type { ArtifactsListParams, ArtifactsMoreParams, ArtifactsOpenParams, ArtifactsVisibilityParams } from '@shared/artifactLibrary';
+import type { ArtifactsListParams, ArtifactsMoreParams, ArtifactsOpenParams, ArtifactsThumbnailParams, ArtifactsVisibilityParams } from '@shared/artifactLibrary';
 import type { MentionPreviewParams, MentionResolveParams, MentionSearchParams } from '@shared/mentions';
 import { contextBridge, ipcRenderer, webFrame, webUtils } from 'electron';
 import {
@@ -262,6 +262,7 @@ const api: MageApi = {
   moreArtifacts: (params: ArtifactsMoreParams) => ipcRenderer.invoke(IpcChannel.ArtifactsMore, params),
   openArtifactInViewer: (params: ArtifactsOpenParams) => ipcRenderer.invoke(IpcChannel.ArtifactsOpen, params),
   artifactVisibility: (params: ArtifactsVisibilityParams) => ipcRenderer.invoke(IpcChannel.ArtifactsVisibility, params),
+  artifactThumbnail: (params: ArtifactsThumbnailParams) => ipcRenderer.invoke(IpcChannel.ArtifactsThumbnail, params),
   readInstructions: (params: ReadInstructionsParams) => ipcRenderer.invoke(IpcChannel.InstructionsRead, params),
   readProjectFile: (params: ReadProjectFileParams) => ipcRenderer.invoke(IpcChannel.ProjectFileRead, params),
   writeProjectFile: (params: WriteProjectFileParams) => ipcRenderer.invoke(IpcChannel.ProjectFileWrite, params),

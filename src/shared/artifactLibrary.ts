@@ -24,6 +24,12 @@ export interface ArtifactSummary {
   readonly sortTime: number | null;
   // Compartido desde otra organizacion (`outside_organization`).
   readonly external: boolean;
+  // Tipo de la pagina que da la lista («Design», «Docs»…); null si no trae.
+  readonly typeTitle: string | null;
+  // Visitas; null si la lista no lo da (no es lo mismo que cero).
+  readonly viewCount: number | null;
+  // Hay miniatura que pedir con `artifacts:thumbnail`. Su URL (lleva un token de lectura) nunca cruza.
+  readonly hasThumbnail: boolean;
 }
 
 export interface ArtifactPage {
@@ -68,6 +74,18 @@ export interface ArtifactsVisibilityParams {
   readonly accountId: string;
   // La URL de la tarjeta.
   readonly url: string;
+}
+
+// Miniatura de una tarjeta: se pide por cuenta + id, y `dark` pide la del tema oscuro si existe.
+export interface ArtifactsThumbnailParams {
+  readonly accountId: string;
+  readonly id: string;
+  readonly dark: boolean;
+}
+
+// La imagen ya descargada por main, como `data:` (la CSP del renderer solo admite `'self' data:`).
+export interface ArtifactThumbnail {
+  readonly dataUrl: string;
 }
 
 export interface ArtifactsOpenParams {

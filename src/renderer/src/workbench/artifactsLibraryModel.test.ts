@@ -3,7 +3,7 @@ import type { AccountArtifacts, ArtifactSummary } from '@shared/artifactLibrary'
 import { audienceLabel, recentArtifacts, withMorePage } from './artifactsLibraryModel';
 
 function item(id: string, accountId = 'a'): ArtifactSummary {
-  return { accountId, id, kind: 'page', rel: 'mine', title: id, openUrl: '', audience: 'owner', sortTime: null, external: false };
+  return { accountId, id, kind: 'page', rel: 'mine', title: id, openUrl: '', audience: 'owner', sortTime: null, external: false, typeTitle: null, viewCount: null, hasThumbnail: false };
 }
 
 function entry(accountId: string, mineIds: readonly string[], token: string | null): AccountArtifacts {
