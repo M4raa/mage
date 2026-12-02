@@ -18,7 +18,7 @@ import type { ProviderModel } from './providers';
 import type { AgyUsageSnapshot } from './usage';
 import type { MageEvent, PermissionDecision, SlashCommandInfo } from './events';
 import type { ArtifactRecord, ConversationPrefs } from './conversationIndex';
-import type { AccountArtifacts, ArtifactPage, ArtifactsListParams, ArtifactsMoreParams, ArtifactsOpenParams, ArtifactsVisibilityParams, ArtifactVisibility } from './artifactLibrary';
+import type { AccountArtifacts, ArtifactOpenResult, ArtifactPage, ArtifactsListParams, ArtifactsMoreParams, ArtifactsOpenParams, ArtifactsThumbnailParams, ArtifactsVisibilityParams, ArtifactsWebLoginParams, ArtifactsWebLogoutParams, ArtifactThumbnail, ArtifactVisibility } from './artifactLibrary';
 import type { MentionPreview, MentionPreviewParams, MentionResolution, MentionResolveParams, MentionSearchParams, MentionSearchResult } from './mentions';
 import type { AnswerReceipt, CloseReceipt, ConversationId, ConversationSnapshot, QueuedMessage, SendMode, SendReceipt } from './coordination';
 import type { UsageInfo } from './usage';
@@ -328,7 +328,10 @@ export const IpcChannel = {
   ArtifactsList: 'artifacts:list',
   ArtifactsMore: 'artifacts:more',
   ArtifactsOpen: 'artifacts:open',
+  ArtifactsWebLogin: 'artifacts:webLogin',
+  ArtifactsWebLogout: 'artifacts:webLogout',
   ArtifactsVisibility: 'artifacts:visibility',
+  ArtifactsThumbnail: 'artifacts:thumbnail',
   // Varias ventanas del workbench sobre la MISMA instancia (peticion del usuario: la app en dos
   // pantallas). No es una duplicacion: ajustes/temas/permisos/carpetas de confianza son los mismos
   // objetos de main para todas; lo que cambia por ventana es el workspace (pestañas, paneles, cuenta
@@ -1267,11 +1270,19 @@ export interface MageApi {
   listArtifacts(params: ArtifactsListParams): Promise<readonly AccountArtifacts[]>;
   // «Cargar más» de una lista. LANZA si falla.
   moreArtifacts(params: ArtifactsMoreParams): Promise<ArtifactPage>;
-  // Abre un artifact en el visor de Mage (navegador aislado, sin cookies); su vista la coloca la barra del navegador
-  // con el id `ARTIFACT_VIEWER_SESSION_ID`. Devuelve su titulo. LANZA si falla.
-  openArtifactInViewer(params: ArtifactsOpenParams): Promise<{ readonly title: string }>;
+  // Abre un artifact en el visor de Mage con su URL real y la sesion web de claude.ai de la cuenta (navegador aislado,
+  // particion propia de la cuenta); su vista la coloca la barra del navegador con el id `ARTIFACT_VIEWER_SESSION_ID`.
+  // Sin sesion (y sin `skipSessionCheck`) no navega y devuelve `webSession: false`. LANZA si falla.
+  openArtifactInViewer(params: ArtifactsOpenParams): Promise<ArtifactOpenResult>;
+  // Lleva el visor a la pagina de inicio de sesion de claude.ai (lo inicia el usuario) y, al iniciarse, al artifact.
+  artifactWebLogin(params: ArtifactsWebLoginParams): Promise<void>;
+  // Cierra la sesion web de claude.ai de una cuenta en Mage (visor, ventanas de tarjeta y particion). LANZA si falla.
+  artifactWebLogout(params: ArtifactsWebLogoutParams): Promise<void>;
   // Quién puede ver un artifact publicado (de la lista `mine` de la cuenta que lo publicó). null si no consta.
   artifactVisibility(params: ArtifactsVisibilityParams): Promise<ArtifactVisibility | null>;
+  // Miniatura de una tarjeta como `data:` (main la descarga: su URL lleva un token y no cruza). null si no tiene. LANZA
+  // si la descarga falla (token caducado: «Actualizar» trae URLs nuevas).
+  artifactThumbnail(params: ArtifactsThumbnailParams): Promise<ArtifactThumbnail | null>;
   // Instrucciones que aplican a la conversacion (2.9.b): CLAUDE.md de proyecto y de usuario. `content`
   // null = el fichero no existe (no es un error).
   readInstructions(params: ReadInstructionsParams): Promise<readonly InstructionsFile[]>;

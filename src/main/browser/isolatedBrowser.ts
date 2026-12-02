@@ -6,7 +6,8 @@ import { buildDomReadScript } from './domReadScript';
 import { parseDomSnapshot, resolveReadDomOptions, type ReadDomOptions } from './domSnapshot';
 import { ElementRegistry, type DomElement } from './elementRegistry';
 import { createFileAccess, type FileAccess, type FileAccessDeps } from './fileAccess';
-import { partitionNameFor } from './isolationConfig';
+import { claudeWebNavigationAllowed } from '../artifacts/claudeWeb';
+import { CLAUDE_WEB_PARTITION_PREFIX, partitionNameFor } from './isolationConfig';
 import { normalizeNavigationUrl } from './navigationPolicy';
 import { zoomStepForKey } from '@shared/browser';
 import { nextZoom, type ZoomStep } from './zoomSteps';
@@ -57,6 +58,36 @@ const KEEP_PAINTING_SCREENCAST = { format: 'jpeg', quality: 1, maxWidth: 64, max
 // Eventos del webContents tras los que cambia el estado que enseña la barra del panel.
 const STATE_EVENTS = ['did-navigate', 'did-navigate-in-page', 'page-title-updated', 'did-start-loading', 'did-stop-loading'];
 
+// Sesión web de claude.ai de una cuenta (el visor de artifacts): partición PERSISTENTE ya endurecida por quien la pasa.
+export interface ClaudeWebOptions {
+  readonly partition: string;
+  readonly harden: (session: Session, contents: WebContents) => void;
+}
+
+export interface IsolatedBrowserOptions {
+  /** Carpeta de trabajo de la conversación; sus .html se pueden abrir. null: ningún fichero. Con `claudeWeb` no se usa. */
+  readonly fileRoot: string | null;
+  /** Los enlaces http(s) de la página salen por ahí en vez de navegar aquí. No rige con `claudeWeb`, que usa su propio endurecimiento (`claudeWeb.ts`). */
+  readonly onExternalLink?: ExternalLinkHandler;
+  /**
+   * Perfil `claudeWeb`: partición persistente `persist:mage-artifact-…`, sin `file:`, solo https y sin vaciar al cerrar.
+   * Sin él, todo igual que siempre: partición en memoria, única por instancia.
+   */
+  readonly claudeWeb?: ClaudeWebOptions;
+}
+
+function assertClaudeWebPartition(partition: string): void {
+  if (partition.startsWith(CLAUDE_WEB_PARTITION_PREFIX)) return;
+  throw new Error(`La partición de la sesión web de claude.ai debe empezar por «${CLAUDE_WEB_PARTITION_PREFIX}»: ${partition}`);
+}
+
+// En memoria para el navegador normal; persistente para la sesión web (si no, habría que iniciar sesión cada vez).
+function assertSessionKind(session: Session, partition: string, claudeWeb: boolean): void {
+  if (session.isPersistent() === claudeWeb) return;
+  const problem = claudeWeb ? 'está en memoria y debe ser persistente' : 'es persistente y debe ser en memoria';
+  throw new Error(`La partición del navegador ${problem}: ${partition}`);
+}
+
 /**
  * Núcleo de F11b.1, sin consumidores todavía: F11b.2 (herramientas MCP `mage_browser_*`) y F11b.3 (interfaz)
  * lo conectarán. Colocar `view` en una ventana es cosa del consumidor.
@@ -69,25 +100,24 @@ export class IsolatedBrowser {
   private readonly stateListeners = new Set<() => void>();
   private closed = false;
 
-  /**
-   * `fileRoot`: carpeta de trabajo de la conversación; sus .html se pueden abrir. null: ningún fichero.
-   * `onExternalLink`: solo el visor de artifacts; los enlaces http(s) de la página salen por ahí en vez de navegar aquí.
-   */
+  private readonly claudeWeb: boolean;
+
   constructor(
     instanceId: string,
     private readonly deps: BrowserDeps,
-    fileRoot: string | null,
-    onExternalLink?: ExternalLinkHandler,
+    options: IsolatedBrowserOptions = { fileRoot: null },
   ) {
-    const partition = partitionNameFor(instanceId);
-    this.files = createFileAccess(fileRoot, deps);
+    const web = options.claudeWeb;
+    this.claudeWeb = web !== undefined;
+    const partition = web?.partition ?? partitionNameFor(instanceId);
+    if (web !== undefined) assertClaudeWebPartition(partition);
+    this.files = web === undefined ? createFileAccess(options.fileRoot, deps) : null;
     this.session = deps.createSession(partition);
-    if (this.session.isPersistent()) {
-      throw new Error(`La partición del navegador es persistente y debe ser en memoria: ${partition}`);
-    }
-    hardenSession(this.session, this.files, deps.serveFile);
+    assertSessionKind(this.session, partition, web !== undefined);
+    if (web === undefined) hardenSession(this.session, this.files, deps.serveFile);
     this.view = deps.createView(this.session);
-    hardenContents(this.view.webContents, this.files, onExternalLink);
+    if (web === undefined) hardenContents(this.view.webContents, this.files, options.onExternalLink);
+    else web.harden(this.session, this.view.webContents);
     for (const event of STATE_EVENTS) {
       this.view.webContents.on(event as 'did-navigate', () => this.notifyStateChange());
     }
@@ -114,7 +144,7 @@ export class IsolatedBrowser {
 
   async navigate(url: string): Promise<string> {
     this.assertOpen();
-    const target = normalizeNavigationUrl(url, this.files);
+    const target = this.resolveTarget(url);
     this.elements.clear();
     try {
       await this.contents.loadURL(target);
@@ -124,6 +154,15 @@ export class IsolatedBrowser {
       });
     }
     return this.contents.getURL();
+  }
+
+  // La sesión web de claude.ai solo navega por https (el resto lo permite `normalizeNavigationUrl`).
+  private resolveTarget(url: string): string {
+    const target = normalizeNavigationUrl(url, this.files);
+    if (this.claudeWeb && !claudeWebNavigationAllowed(target)) {
+      throw new Error(`El visor de claude.ai solo navega por https: «${url}»`);
+    }
+    return target;
   }
 
   /** Captura cruda (imagen de Electron + tamaño en DIP), sin reducir ni anotar: `composeCapture` lo hace. */
@@ -272,8 +311,8 @@ export class IsolatedBrowser {
       this.contents.close();
     }
     // Electron 44 no tiene API para destruir una Session: se vacía la partición y su nombre, único por
-    // instancia, nunca se reutiliza.
-    await this.session.clearData();
+    // instancia, nunca se reutiliza. La de la sesión web es de la cuenta y persiste: se borra solo al cerrar su sesión.
+    if (!this.claudeWeb) await this.session.clearData();
   }
 
   private pointFor(target: ClickTarget): { x: number; y: number } {

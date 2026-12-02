@@ -309,7 +309,7 @@ export function usageHistory({ accountIds, nowMs }) {
 
 // Dos artifacts de la cuenta que publica y uno compartido en la otra, para la pantalla «Artifacts».
 export function artifactListing(accountIds, nowMs) {
-  const item = (accountId, id, rel, title, audience, agoDays) => ({ accountId, id, kind: 'page', rel, title, openUrl: `https://claude.ai/artifact/${id}`, audience, sortTime: nowMs - agoDays * 86_400_000, external: false });
+  const item = (accountId, id, rel, title, audience, agoDays) => ({ accountId, id, kind: 'page', rel, title, openUrl: `https://claude.ai/artifact/${id}`, audience, sortTime: nowMs - agoDays * 86_400_000, external: false, typeTitle: null, viewCount: null, hasThumbnail: false });
   const pageOf = (accountId, rel, items) => ({ ok: true, page: { accountId, rel, items, nextPageToken: null } });
   return [
     { accountId: accountIds[0], mine: pageOf(accountIds[0], 'mine', [item(accountIds[0], 'dsA1', 'mine', 'Resumen de ventas de octubre', 'owner', 1), item(accountIds[0], 'dsA2', 'mine', 'Mapa de la migración del catálogo', 'users', 6)]), shared: pageOf(accountIds[0], 'shared', []) },

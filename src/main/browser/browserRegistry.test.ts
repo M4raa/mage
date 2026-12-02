@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { ARTIFACT_VIEWER_SESSION_ID } from '@shared/artifactLibrary';
 import {
   BrowserControlError,
   BrowserRegistry,
@@ -113,6 +114,26 @@ describe('BrowserRegistry beginAgentAction', () => {
     registry.takeControl('s1');
 
     expect(codeOf(() => registry.beginAgentAction('s1', 'screenshot'))).toBe('browser_user_in_control');
+  });
+
+  it.each(['navigate', 'screenshot', 'read_dom', 'click', 'type', 'back', 'close'] as const)(
+    'beginAgentAction_artifactViewerId_throws (%s)',
+    (action) => {
+      // El visor de artifacts tiene la sesión web del usuario: ningún agente lo controla, esté o no abierto.
+      const { registry, deps } = setup([ARTIFACT_VIEWER_SESSION_ID]);
+      registry.open(ARTIFACT_VIEWER_SESSION_ID);
+
+      expect(codeOf(() => registry.beginAgentAction(ARTIFACT_VIEWER_SESSION_ID, action))).toBe('session_not_live');
+      expect(deps.createBrowser).toHaveBeenCalledTimes(1);
+      expect(registry.states()[0]).toMatchObject({ control: 'idle', lastAction: null });
+    },
+  );
+
+  it('beginAgentAction_artifactViewerNotOpen_throwsWithoutOpening', () => {
+    const { registry, deps } = setup([ARTIFACT_VIEWER_SESSION_ID]);
+
+    expect(codeOf(() => registry.beginAgentAction(ARTIFACT_VIEWER_SESSION_ID, 'navigate'))).toBe('session_not_live');
+    expect(deps.createBrowser).not.toHaveBeenCalled();
   });
 
   it('beginAgentAction_setsAgentAndLastAction', () => {

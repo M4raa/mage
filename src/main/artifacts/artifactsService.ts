@@ -18,6 +18,11 @@ const KNOWN_KINDS: ReadonlySet<string> = new Set<ArtifactKind>(['page', 'documen
 // El id es el «slug»: va en la ruta de la API y como subdominio del host del contenido. Nada fuera de esto.
 export const ARTIFACT_ID_PATTERN = /^[A-Za-z0-9-]{1,64}$/;
 const OPEN_URL_HOST = 'claude.ai';
+const MAX_TYPE_TITLE_CHARS = 40;
+// Las miniaturas salen de `https://<id>.frame.claudeusercontent.com/_f/<version>/_thumb.img` (medido): ni otro host
+// ni otra ruta.
+const THUMBNAIL_HOST_SUFFIX = '.frame.claudeusercontent.com';
+const THUMBNAIL_PATH_PREFIX = '/_f/';
 
 // Solo los campos que se usan; el resto de la fila pasa sin validar y no sale de aqui. Validacion laxa: el
 // protocolo no es un contrato estable (`.catch()` en lo opcional).
@@ -34,8 +39,27 @@ const RowSchema = z
     owner_account: z.string().nullish().catch(null),
     soft_deleted: z.boolean().nullish().catch(null),
     outside_organization: z.boolean().nullish().catch(null),
+    type_title: z.string().max(MAX_TYPE_TITLE_CHARS).nullish().catch(null),
+    view_count: z.number().int().nonnegative().nullish().catch(null),
+    thumbnail_url: z.string().nullish().catch(null),
+    thumbnail_dark_url: z.string().nullish().catch(null),
+    thumbnail_version: z.string().nullish().catch(null),
   })
   .passthrough();
+
+// Referencia a la miniatura de una fila: lleva el token de lectura de ese artifact, asi que se queda en main (como
+// el `assetToken`) y nunca entra en un resumen, un log ni un mensaje de error.
+export interface ThumbnailRef {
+  readonly url: string;
+  readonly darkUrl: string | null;
+  readonly version: string | null;
+}
+
+// Una fila de la lista ya saneada: lo que cruza al renderer y lo que se queda en main.
+interface ListedArtifact {
+  readonly summary: ArtifactSummary;
+  readonly thumbnail: ThumbnailRef | null;
+}
 
 const ListSchema = z
   .object({
@@ -61,24 +85,35 @@ export function artifactAccountIds(accounts: readonly AccountInfo[]): readonly s
 
 // Respuesta de la API -> pagina saneada. Filas `soft_deleted`, de otra clase o sin id valido se descartan, como el CLI.
 export function toArtifactPage(accountId: string, rel: ArtifactRel, raw: unknown): ArtifactPage {
+  return toListedPage(accountId, rel, raw).page;
+}
+
+// La pagina y, aparte, las referencias de miniatura de sus filas (por id).
+function toListedPage(accountId: string, rel: ArtifactRel, raw: unknown): { readonly page: ArtifactPage; readonly listed: readonly ListedArtifact[] } {
   const parsed = ListSchema.safeParse(raw);
   if (!parsed.success) {
     throw new Error(`Lista de artifacts con forma inesperada (${accountId}, ${rel}): ${parsed.error.issues.map((i) => i.message).join('; ')}`);
   }
-  const items = (parsed.data.artifacts ?? []).flatMap((row) => {
-    const summary = toArtifactSummary(accountId, rel, row);
-    return summary === null ? [] : [summary];
+  const listed = (parsed.data.artifacts ?? []).flatMap((row) => {
+    const entry = toListedArtifact(accountId, rel, row);
+    return entry === null ? [] : [entry];
   });
   const token = parsed.data.next_page_token;
-  return { accountId, rel, items, nextPageToken: typeof token === 'string' && token.length > 0 ? token : null };
+  const nextPageToken = typeof token === 'string' && token.length > 0 ? token : null;
+  return { page: { accountId, rel, items: listed.map((entry) => entry.summary), nextPageToken }, listed };
 }
 
 export function toArtifactSummary(accountId: string, rel: ArtifactRel, raw: unknown): ArtifactSummary | null {
+  return toListedArtifact(accountId, rel, raw)?.summary ?? null;
+}
+
+function toListedArtifact(accountId: string, rel: ArtifactRel, raw: unknown): ListedArtifact | null {
   const parsed = RowSchema.safeParse(raw);
   if (!parsed.success) return null;
   const row = parsed.data;
   if (row.soft_deleted === true || !KNOWN_KINDS.has(row.kind) || !ARTIFACT_ID_PATTERN.test(row.id)) return null;
-  return {
+  const thumbnail = toThumbnailRef(row.id, row);
+  const summary: ArtifactSummary = {
     accountId,
     id: row.id,
     kind: row.kind as ArtifactKind,
@@ -88,7 +123,33 @@ export function toArtifactSummary(accountId: string, rel: ArtifactRel, raw: unkn
     audience: row.audience ?? '',
     sortTime: epochMsOrNull(row.sort_time),
     external: row.outside_organization === true,
+    typeTitle: row.type_title ?? null,
+    viewCount: row.view_count ?? null,
+    hasThumbnail: thumbnail !== null,
   };
+  return { summary, thumbnail };
+}
+
+interface ThumbnailFields {
+  readonly thumbnail_url?: string | null;
+  readonly thumbnail_dark_url?: string | null;
+  readonly thumbnail_version?: string | null;
+}
+
+// Referencia de miniatura de una fila, o null si la clara no es una URL del host del contenido de ESE artifact. La
+// oscura que no lo sea se descarta sola (se usara la clara).
+export function toThumbnailRef(id: string, row: ThumbnailFields): ThumbnailRef | null {
+  const url = thumbnailUrlOrNull(id, row.thumbnail_url);
+  if (url === null) return null;
+  return { url, darkUrl: thumbnailUrlOrNull(id, row.thumbnail_dark_url), version: row.thumbnail_version ?? null };
+}
+
+function thumbnailUrlOrNull(id: string, value: string | null | undefined): string | null {
+  if (typeof value !== 'string' || !URL.canParse(value)) return null;
+  const url = new URL(value);
+  const validHost = url.hostname === `${id.toLowerCase()}${THUMBNAIL_HOST_SUFFIX}`;
+  const validOrigin = url.protocol === 'https:' && url.port === '' && validHost;
+  return validOrigin && url.pathname.startsWith(THUMBNAIL_PATH_PREFIX) ? url.href : null;
 }
 
 // Solo https://claude.ai/…: la abre el navegador del sistema y no se enlaza nada de otro host.
@@ -139,6 +200,8 @@ export interface PageRequest {
 
 export class ArtifactsService {
   private readonly cache = new Map<string, CacheEntry>();
+  // ponytail: sin tope ni limpieza; son las filas de las paginas pedidas (decenas). Si la lista crece a miles, acotar.
+  private readonly thumbnailRefs = new Map<string, ThumbnailRef>();
 
   constructor(private readonly deps: ArtifactsServiceDeps) {}
 
@@ -186,10 +249,28 @@ export class ArtifactsService {
     }
   }
 
+  // Referencia de miniatura de un artifact de una pagina ya pedida de esa cuenta; null si no la hay o no se ha pedido.
+  thumbnailRef(accountId: string, id: string): ThumbnailRef | null {
+    return this.thumbnailRefs.get(thumbnailKey(accountId, id)) ?? null;
+  }
+
   private async fetchPage(accountId: string, rel: ArtifactRel, pageToken: string | null): Promise<ArtifactPage> {
     const raw = await this.deps.client.getJson(accountId, listPath(rel, pageToken));
-    return toArtifactPage(accountId, rel, raw);
+    const { page, listed } = toListedPage(accountId, rel, raw);
+    for (const { summary, thumbnail } of listed) this.rememberThumbnail(accountId, summary.id, thumbnail);
+    return page;
   }
+
+  // Una fila que ya no trae miniatura olvida la anterior: su token puede haber caducado.
+  private rememberThumbnail(accountId: string, id: string, thumbnail: ThumbnailRef | null): void {
+    const key = thumbnailKey(accountId, id);
+    if (thumbnail === null) this.thumbnailRefs.delete(key);
+    else this.thumbnailRefs.set(key, thumbnail);
+  }
+}
+
+function thumbnailKey(accountId: string, id: string): string {
+  return `${accountId}\n${id}`;
 }
 
 function errorText(error: unknown): UserFacingError['localized'] {

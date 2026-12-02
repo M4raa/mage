@@ -24,6 +24,12 @@ export interface ArtifactSummary {
   readonly sortTime: number | null;
   // Compartido desde otra organizacion (`outside_organization`).
   readonly external: boolean;
+  // Tipo de la pagina que da la lista («Design», «Docs»…); null si no trae.
+  readonly typeTitle: string | null;
+  // Visitas; null si la lista no lo da (no es lo mismo que cero).
+  readonly viewCount: number | null;
+  // Hay miniatura que pedir con `artifacts:thumbnail`. Su URL (lleva un token de lectura) nunca cruza.
+  readonly hasThumbnail: boolean;
 }
 
 export interface ArtifactPage {
@@ -70,9 +76,39 @@ export interface ArtifactsVisibilityParams {
   readonly url: string;
 }
 
-export interface ArtifactsOpenParams {
+// Miniatura de una tarjeta: se pide por cuenta + id, y `dark` pide la del tema oscuro si existe.
+export interface ArtifactsThumbnailParams {
   readonly accountId: string;
   readonly id: string;
+  readonly dark: boolean;
+}
+
+// La imagen ya descargada por main, como `data:` (la CSP del renderer solo admite `'self' data:`).
+export interface ArtifactThumbnail {
+  readonly dataUrl: string;
+}
+
+// Abre un artifact en el visor con la sesion web de claude.ai de la cuenta. `url` es la `openUrl` de la lista.
+export interface ArtifactsOpenParams {
+  readonly accountId: string;
+  readonly url: string;
+  // true = «Ya he iniciado sesion: abrir»: navega aunque main no vea la cookie de sesion.
+  readonly skipSessionCheck: boolean;
+}
+
+export interface ArtifactOpenResult {
+  // ¿Tiene la cuenta sesion web de claude.ai en Mage? Sin ella (y sin `skipSessionCheck`) el visor no ha navegado.
+  readonly webSession: boolean;
+}
+
+// Lleva el visor a la pagina de inicio de sesion de claude.ai y, al iniciarse, a `url`.
+export interface ArtifactsWebLoginParams {
+  readonly accountId: string;
+  readonly url: string;
+}
+
+export interface ArtifactsWebLogoutParams {
+  readonly accountId: string;
 }
 
 // Id reservado del visor de artifacts en el registro del navegador de Mage: con el, la barra y la IPC del navegador

@@ -23,7 +23,7 @@ export function hardenSession(session: Session, files: FileAccess | null, serveF
   });
 }
 
-/** Recibe un enlace http(s) que la página quiere abrir fuera (el visor de artifacts lo manda al navegador del sistema). */
+/** Recibe un enlace http(s) que la página quiere abrir fuera (normalmente, para mandarlo al navegador del sistema). */
 export type ExternalLinkHandler = (url: string) => void;
 
 const EXTERNAL_PROTOCOLS: ReadonlySet<string> = new Set(['http:', 'https:']);
@@ -33,7 +33,7 @@ function isExternalLink(url: string): boolean {
 }
 
 /**
- * Bloquea ventanas nuevas y navegaciones/redirecciones no permitidas. Con `onExternalLink` (el visor de artifacts),
+ * Bloquea ventanas nuevas y navegaciones/redirecciones no permitidas. Con `onExternalLink`,
  * un clic hacia una página http(s) —en la misma pestaña o con `target=_blank`— no navega aquí: se le pasa a él.
  */
 export function hardenContents(contents: WebContents, files: FileAccess | null, onExternalLink?: ExternalLinkHandler): void {

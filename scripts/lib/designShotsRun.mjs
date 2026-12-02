@@ -229,7 +229,7 @@ async function shotArtifacts(c) {
     src.visibility = async () => ({ audience: 'owner', openUrl: 'https://claude.ai/artifact/dsA1' });
     window.__mageDev.store.getState().openArtifactsLibrary();
   }, { listing: artifactListing(accountIds, Date.now()), publisher: accountIds[0] });
-  await c.page.locator('[data-artifacts-library] [data-artifact-row]').nth(1).waitFor({ state: 'visible', timeout: WAIT_MS });
+  await c.page.locator('[data-artifacts-library] [data-artifact-card]').nth(1).waitFor({ state: 'visible', timeout: WAIT_MS });
   const cleanup = () => evalIn(c.page, () => { Object.assign(window.__mageDev.artifactsSource, window.__designArtifactsOriginal); delete window.__designArtifactsOriginal; });
   return { cleanup };
 }

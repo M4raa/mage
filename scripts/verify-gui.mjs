@@ -6273,7 +6273,8 @@ const CHECKS = [
         const texts = bubbles.map((node) => (node.textContent ?? '').trim());
         return {
           burbujas: bubbles.length,
-          empiezanPorTu: texts.filter((text) => text.startsWith('Tú')).length,
+          // La cabecera que ya no debe haber era la palabra «Tú»: se toma del catálogo (`artifactsLibrary.you`).
+          empiezanPorTu: texts.filter((text) => text.startsWith(window.__mageDev.t('artifactsLibrary.you'))).length,
           // Ya NO debe haber hora en la burbuja (buzon, punto 1): se cuenta para exigir CERO.
           conHora: texts.filter((text) => /\d{2}:\d{2}/.test(text)).length,
         };
@@ -7108,11 +7109,11 @@ const CHECKS = [
     },
   },
   {
-    // Pantalla «Artifacts» (todos los de todas las cuentas) y visibilidad en la tarjeta del chat. Sin red ni CLI: se
-    // siembran las respuestas sustituyendo las funciones de `artifactsSource` (`window.mage` no se puede sustituir) y
-    // se devuelven en `finally`. El visor NO se abre: necesitaría red. «Cambiar en claude.ai» no se pulsa: abriría
-    // el navegador del sistema.
-    name: 'Artifacts: la pantalla lista creados y compartidos de dos cuentas y la tarjeta enseña la visibilidad',
+    // Galería de «Artifacts» (todos los de todas las cuentas, en tarjetas con filtros) y visibilidad en la tarjeta del chat.
+    // Sin red ni CLI: se siembran las respuestas sustituyendo las funciones de `artifactsSource` (`window.mage` no se puede
+    // sustituir) y se devuelven en `finally`. El visor NO se abre: necesitaría red. «Cambiar en claude.ai» no se pulsa:
+    // abriría el navegador del sistema.
+    name: 'Artifacts: la galería enseña tarjetas con miniatura, tipo y filtros de dos cuentas y la tarjeta del chat enseña la visibilidad',
     state: { tabs: 1 },
     async run(page, { runDir }) {
       await sembrarArtifacts(page);
@@ -7131,17 +7132,62 @@ const CHECKS = [
             enlaceEsperado: window.__mageDev.t('chat.artifact.changeVisibility'),
           };
         });
-        const ok =
-          pantalla.filas.length === 2 &&
-          pantalla.filas.some((f) => f.rel === 'mine' && f.cuenta === 'vg-cuenta-a' && f.titulo === 'vg-artifact-a') &&
-          pantalla.filas.some((f) => f.rel === 'shared' && f.cuenta === 'vg-cuenta-b' && f.titulo === 'vg-artifact-b') &&
-          pantalla.etiquetasCuenta.join('|') === 'vg-cuenta-a|vg-cuenta-b' &&
-          pantalla.visorVacio &&
-          pantalla.cerrada &&
+        const ok = galeriaArtifactsCorrecta(pantalla) &&
           tarjeta.audience === 'owner' &&
           tarjeta.texto.startsWith(tarjeta.esperado) &&
           tarjeta.enlace === tarjeta.enlaceEsperado;
         return { ok, detail: JSON.stringify({ pantalla, tarjeta }) };
+      } finally {
+        await restaurarArtifacts(page);
+      }
+    },
+  },
+  {
+    // Visor de «Artifacts» sin sesión web de claude.ai: no carga nada, explica cómo iniciarla y deja abrir fuera. Sin red
+    // ni main: `open`, `webLogin` y `openOutside` de `artifactsSource` son registradores (no llaman a main), así que no se
+    // inicia sesión en claude.ai ni se abre el navegador del sistema.
+    name: 'Artifacts: sin sesión web, el visor explica e inicia sesión; Abrir fuera usa la URL real',
+    state: { tabs: 1 },
+    async run(page, { runDir }) {
+      await sembrarArtifacts(page);
+      try {
+        await sembrarVisorSinSesion(page);
+        await page.evaluate(() => window.__mageDev.store.getState().openArtifactsLibrary());
+        const fila = page.locator('[data-artifacts-library] [data-artifact-card="vgCreadoA"]');
+        await fila.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        await fila.click();
+        const visor = page.locator('[data-artifacts-library] [data-artifacts-viewer="needs-login"]');
+        await visor.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const panel = await medirVisorSinSesion(page);
+        await page.locator('[data-artifacts-library]').screenshot({ path: path.join(runDir, 'artifacts-visor-sin-sesion.png') });
+        await page.locator('[data-artifacts-library] [data-artifacts-open-outside]').first().click();
+        await page.locator('[data-artifacts-library] [data-artifacts-open-anyway]').click();
+        await page.locator('[data-artifacts-library] [data-artifacts-viewer="open"]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        await fila.click();
+        await visor.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        await page.locator('[data-artifacts-library] [data-artifacts-web-login]').click();
+        await page.locator('[data-artifacts-library] [data-artifacts-viewer="logging-in"]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const llamadas = await page.evaluate(() => window.__vgViewerCalls);
+        const url = 'https://claude.ai/artifact/vgCreadoA';
+        const ok =
+          panel.botones.login !== '' &&
+          panel.botones.login === panel.esperados.login &&
+          panel.botones.abrirYa === panel.esperados.abrirYa &&
+          panel.botones.abrirFuera === panel.esperados.abrirFuera &&
+          !panel.vistaNativa &&
+          panel.titulo.includes('vg-cuenta-a') &&
+          llamadas.open.length === 3 &&
+          llamadas.open[0].url === url &&
+          llamadas.open[0].accountId === 'vg-cuenta-a' &&
+          llamadas.open[0].skipSessionCheck === false &&
+          llamadas.open[1].skipSessionCheck === true &&
+          llamadas.openOutside.length === 1 &&
+          llamadas.openOutside[0] === url &&
+          !llamadas.openOutside[0].startsWith('file:') &&
+          llamadas.webLogin.length === 1 &&
+          llamadas.webLogin[0].accountId === 'vg-cuenta-a' &&
+          llamadas.webLogin[0].url === url;
+        return { ok, detail: JSON.stringify({ panel, llamadas }) };
       } finally {
         await restaurarArtifacts(page);
       }
@@ -17650,24 +17696,48 @@ const REAL_ARTIFACT = {
   url: 'https://claude.ai/code/artifact/477497ff-717a-4375-a39e-a47e383648a8',
 };
 
-// Pantalla «Artifacts»: siembra dos cuentas (una con un creado, otra con un compartido), la publicadora de cualquier
-// tarjeta (vg-cuenta-a) y su visibilidad (`owner`). Lo original queda en `window.__vgArtifactsOriginal`.
+// PNG de 1×1 píxel como `data:`: lo que main devolvería de una miniatura.
+const PNG_1X1_DATA_URL = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
+
+// Pantalla «Artifacts»: siembra dos cuentas con cinco artifacts (dos «Design» con miniatura, dos «Docs», uno sin tipo y sin
+// fecha; tres creados y dos compartidos), la publicadora de cualquier tarjeta (vg-cuenta-a) y su visibilidad (`owner`). Las
+// miniaturas devuelven un PNG de 1×1 y sus peticiones quedan en `window.__vgThumbCalls`. Lo original queda en
+// `window.__vgArtifactsOriginal`.
 async function sembrarArtifacts(page) {
-  await page.evaluate(() => {
+  await page.evaluate((png) => {
     const src = window.__mageDev.artifactsSource;
-    window.__vgArtifactsOriginal = { list: src.list, publisher: src.publisher, visibility: src.visibility };
-    const item = (accountId, id, rel, title, audience) => ({
+    window.__vgArtifactsOriginal = {
+      list: src.list, publisher: src.publisher, visibility: src.visibility, open: src.open, webLogin: src.webLogin, openOutside: src.openOutside, thumbnail: src.thumbnail,
+    };
+    const item = (accountId, id, rel, title, audience, extra = {}) => ({
       accountId, id, kind: 'page', rel, title, openUrl: `https://claude.ai/artifact/${id}`, audience,
-      sortTime: Date.parse('2026-11-19T22:44:00Z'), external: false,
+      sortTime: Date.parse('2026-11-19T22:44:00Z'), external: false, typeTitle: null, viewCount: null, hasThumbnail: false, ...extra,
     });
     const page = (accountId, rel, items) => ({ ok: true, page: { accountId, rel, items, nextPageToken: null } });
+    const [a, b] = ['vg-cuenta-a', 'vg-cuenta-b'];
     src.list = async () => [
-      { accountId: 'vg-cuenta-a', mine: page('vg-cuenta-a', 'mine', [item('vg-cuenta-a', 'vgCreadoA', 'mine', 'vg-artifact-a', 'owner')]), shared: page('vg-cuenta-a', 'shared', []) },
-      { accountId: 'vg-cuenta-b', mine: page('vg-cuenta-b', 'mine', []), shared: page('vg-cuenta-b', 'shared', [item('vg-cuenta-b', 'vgCompartidoB', 'shared', 'vg-artifact-b', 'users')]) },
+      {
+        accountId: a,
+        mine: page(a, 'mine', [
+          item(a, 'vgCreadoA', 'mine', 'vg-artifact-a', 'owner', { typeTitle: 'Design', viewCount: 8, hasThumbnail: true }),
+          item(a, 'vgDocA', 'mine', 'vg-doc-a', 'org', { typeTitle: 'Docs', sortTime: Date.parse('2026-11-18T10:00:00Z') }),
+        ]),
+        shared: page(a, 'shared', [item(a, 'vgCompartidoA', 'shared', 'vg-compartido-a', 'users', { typeTitle: 'Docs', viewCount: 1, sortTime: Date.parse('2026-11-17T10:00:00Z') })]),
+      },
+      {
+        accountId: b,
+        mine: page(b, 'mine', [item(b, 'vgSinTipoB', 'mine', 'vg-sin-tipo-b', 'owner', { sortTime: null })]),
+        shared: page(b, 'shared', [item(b, 'vgCompartidoB', 'shared', 'vg-artifact-b', 'users', { typeTitle: 'Design', viewCount: 54, hasThumbnail: true, sortTime: Date.parse('2026-11-16T10:00:00Z') })]),
+      },
     ];
+    window.__vgThumbCalls = [];
+    src.thumbnail = async (params) => {
+      window.__vgThumbCalls.push(params);
+      return { dataUrl: png };
+    };
     src.publisher = async () => 'vg-cuenta-a';
     src.visibility = async () => ({ audience: 'owner', openUrl: 'https://claude.ai/artifact/vgCreadoA' });
-  });
+  }, PNG_1X1_DATA_URL);
 }
 
 async function restaurarArtifacts(page) {
@@ -17675,33 +17745,152 @@ async function restaurarArtifacts(page) {
     const original = window.__vgArtifactsOriginal;
     if (original !== undefined) Object.assign(window.__mageDev.artifactsSource, original);
     delete window.__vgArtifactsOriginal;
+    delete window.__vgViewerCalls;
+    delete window.__vgThumbCalls;
     window.__mageDev.store.getState().closeArtifactsLibrary();
   });
   await page.locator('[data-artifacts-library]').waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
 }
 
-// Abre la pantalla, mide sus filas (rel, título y cuenta de su sección) y el visor vacío, la captura y la cierra con
-// Escape (que la cierra de verdad: espera al desmontaje).
-async function medirPantallaArtifacts(page, runDir) {
-  await page.evaluate(() => window.__mageDev.store.getState().openArtifactsLibrary());
-  const filas = page.locator('[data-artifacts-library] [data-artifact-row]');
-  await filas.nth(1).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+// Registradores para el visor sin sesión: `open` dice que la cuenta no tiene sesión web (salvo que se fuerce) y las tres
+// llamadas quedan en `window.__vgViewerCalls`. Los originales los devuelve `restaurarArtifacts`.
+async function sembrarVisorSinSesion(page) {
+  await page.evaluate(() => {
+    const src = window.__mageDev.artifactsSource;
+    const calls = { open: [], webLogin: [], openOutside: [] };
+    window.__vgViewerCalls = calls;
+    src.open = async (params) => {
+      calls.open.push(params);
+      return { webSession: false };
+    };
+    src.webLogin = async (params) => void calls.webLogin.push(params);
+    src.openOutside = async (url) => void calls.openOutside.push(url);
+  });
+}
+
+// Mide el panel «sin sesión» del visor: título con la cuenta, los tres botones (con su texto traducido) y que NO hay vista
+// nativa del navegador (iría encima del panel).
+async function medirVisorSinSesion(page) {
+  return page.evaluate(() => {
+    const raiz = document.querySelector('[data-artifacts-library] [data-artifacts-viewer="needs-login"]');
+    const texto = (selector) => raiz.querySelector(selector)?.textContent?.trim() ?? null;
+    return {
+      titulo: raiz.querySelector('h4')?.textContent?.trim() ?? '',
+      botones: { login: texto('[data-artifacts-web-login]'), abrirYa: texto('[data-artifacts-open-anyway]'), abrirFuera: texto('[data-artifacts-open-outside]') },
+      esperados: {
+        login: window.__mageDev.t('artifactsLibrary.needsLogin.login'),
+        abrirYa: window.__mageDev.t('artifactsLibrary.needsLogin.openAnyway'),
+        abrirFuera: window.__mageDev.t('artifactsLibrary.openOutside'),
+      },
+      vistaNativa: document.querySelector('[data-artifacts-library] [data-browser-panel="viewer"]') !== null,
+    };
+  });
+}
+
+// Lo que enseña la galería ahora: cada tarjeta (rel, cuenta, tipo, miniatura, visibilidad y texto), el recuento «N de M», los
+// botones de filtro con su estado, y los textos traducidos que se esperan de ellas.
+async function medirGaleriaArtifacts(page) {
+  return page.evaluate(() => {
+    const raiz = document.querySelector('[data-artifacts-library]');
+    const t = window.__mageDev.t;
+    const texto = (nodo) => (nodo?.textContent ?? '').replace(/\s+/g, ' ').trim();
+    return {
+      tarjetas: [...raiz.querySelectorAll('[data-artifact-card]')].map((n) => ({
+        id: n.getAttribute('data-artifact-card'),
+        rel: n.getAttribute('data-artifact-rel'),
+        cuenta: n.getAttribute('data-artifact-account'),
+        tipo: n.getAttribute('data-artifact-type'),
+        miniatura: n.querySelector('[data-artifact-thumb]')?.getAttribute('data-artifact-thumb') ?? null,
+        imagenData: n.querySelector('[data-artifact-thumb] img')?.getAttribute('src')?.startsWith('data:') === true,
+        audiencia: n.querySelector('[data-artifact-audience]')?.getAttribute('data-artifact-audience') ?? null,
+        visibilidad: texto(n.querySelector('[data-artifact-audience]')),
+        texto: texto(n),
+      })),
+      recuento: texto(raiz.querySelector('[data-artifacts-count]')),
+      pulsados: [...raiz.querySelectorAll('[data-artifacts-filter][aria-pressed="true"]')].map((n) => `${n.getAttribute('data-artifacts-filter')}:${n.getAttribute('data-artifacts-filter-value')}`),
+      tipos: [...raiz.querySelectorAll('[data-artifacts-filter="type"]')].map((n) => n.getAttribute('data-artifacts-filter-value')),
+      vacio: raiz.querySelector('[data-artifacts-empty]') !== null,
+      esperado: {
+        compartido: t('artifactsLibrary.sharedWithYou'),
+        tu: t('artifactsLibrary.you'),
+        vistas8: t('artifactsLibrary.views', { count: 8 }),
+        owner: t('chat.artifact.audience.owner'),
+        org: t('chat.artifact.audience.org'),
+        users: t('chat.artifact.audience.users'),
+        recuentos: { 5: t('artifactsLibrary.countOf', { shown: 5, total: 5 }), 3: t('artifactsLibrary.countOf', { shown: 3, total: 5 }), 2: t('artifactsLibrary.countOf', { shown: 2, total: 5 }) },
+      },
+    };
+  });
+}
+
+// Pulsa un botón de filtro, espera a que quede pulsado (la lista y el recuento se pintan en el mismo render) y mide qué
+// tarjetas quedan y qué recuento dice. Después lo suelta pulsando «todo» del mismo filtro.
+async function medirFiltroArtifacts(page, filtro, valor) {
+  const boton = (v) => page.locator(`[data-artifacts-library] [data-artifacts-filter="${filtro}"][data-artifacts-filter-value="${v}"]`);
+  await boton(valor).click();
+  await page.locator(`[data-artifacts-library] [data-artifacts-filter="${filtro}"][data-artifacts-filter-value="${valor}"][aria-pressed="true"]`).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
   const medida = await page.evaluate(() => {
     const raiz = document.querySelector('[data-artifacts-library]');
     return {
-      filas: [...raiz.querySelectorAll('[data-artifact-row]')].map((fila) => ({
-        rel: fila.getAttribute('data-artifact-rel'),
-        titulo: fila.querySelector('span')?.textContent?.trim() ?? '',
-        cuenta: fila.closest('[data-artifacts-account]')?.getAttribute('data-artifacts-account') ?? null,
-      })),
-      etiquetasCuenta: [...raiz.querySelectorAll('[data-artifacts-account-label]')].map((n) => n.textContent?.trim() ?? ''),
-      visorVacio: raiz.querySelector('[data-artifacts-viewer]')?.getAttribute('data-artifacts-viewer') === 'empty',
+      ids: [...raiz.querySelectorAll('[data-artifact-card]')].map((n) => n.getAttribute('data-artifact-card')).sort(),
+      recuento: (raiz.querySelector('[data-artifacts-count]')?.textContent ?? '').replace(/\s+/g, ' ').trim(),
     };
   });
-  await page.locator('[data-artifacts-library]').screenshot({ path: path.join(runDir, 'artifacts-pantalla-sembrada.png') });
+  await boton('all').click();
+  await page.locator(`[data-artifacts-library] [data-artifacts-filter="${filtro}"][data-artifacts-filter-value="all"][aria-pressed="true"]`).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+  return medida;
+}
+
+// ¿Cumple lo medido de la galería sembrada? Orden por fecha (los sin fecha, al final), recuento «N de M», miniatura `data:`
+// solo donde la lista la trae (y solo esas se piden), «Tú» y «Compartido contigo» y la visibilidad traducidas, los tipos
+// presentes como segmento y cada filtro con su recuento.
+function galeriaArtifactsCorrecta({ inicial, miniaturasPedidas, filtros, cerrada }) {
+  const { tarjetas, esperado } = inicial;
+  const tarjeta = (id) => tarjetas.find((c) => c.id === id);
+  const creadoA = tarjeta('vgCreadoA');
+  const docA = tarjeta('vgDocA');
+  const compartidoB = tarjeta('vgCompartidoB');
+  const ids = (medida) => medida.ids.join('|');
+  return (
+    cerrada &&
+    tarjetas.map((c) => c.id).join('|') === 'vgCreadoA|vgDocA|vgCompartidoA|vgCompartidoB|vgSinTipoB' &&
+    inicial.recuento === esperado.recuentos[5] &&
+    inicial.pulsados.join('|') === 'rel:all|account:all|type:all' &&
+    inicial.tipos.join('|') === 'all|Design|Docs' &&
+    creadoA.miniatura === 'img' && creadoA.imagenData && compartidoB.miniatura === 'img' && compartidoB.imagenData &&
+    docA.miniatura === 'placeholder' && !docA.imagenData &&
+    miniaturasPedidas.join('|') === 'vg-cuenta-a/vgCreadoA|vg-cuenta-b/vgCompartidoB' &&
+    creadoA.tipo === 'Design' && tarjeta('vgSinTipoB').tipo === '' &&
+    creadoA.texto.includes(esperado.tu) && creadoA.texto.includes(esperado.vistas8) &&
+    compartidoB.texto.includes(esperado.compartido) && !compartidoB.texto.includes(esperado.tu) &&
+    creadoA.audiencia === 'owner' && creadoA.visibilidad.includes(esperado.owner) &&
+    docA.visibilidad.includes(esperado.org) && compartidoB.visibilidad.includes(esperado.users) &&
+    ids(filtros.tuyos) === 'vgCreadoA|vgDocA|vgSinTipoB' && filtros.tuyos.recuento === esperado.recuentos[3] &&
+    ids(filtros.compartido) === 'vgCompartidoA|vgCompartidoB' && filtros.compartido.recuento === esperado.recuentos[2] &&
+    ids(filtros.cuenta) === 'vgCompartidoA|vgCreadoA|vgDocA' && filtros.cuenta.recuento === esperado.recuentos[3] &&
+    ids(filtros.design) === 'vgCompartidoB|vgCreadoA' && filtros.design.recuento === esperado.recuentos[2]
+  );
+}
+
+// Abre la pantalla, mide la galería sembrada (tarjetas, recuento, miniaturas) y cada filtro (Tuyos, Compartido contigo, una
+// cuenta y Design), la captura y la cierra con Escape (que la cierra de verdad: espera al desmontaje).
+async function medirPantallaArtifacts(page, runDir) {
+  await page.evaluate(() => window.__mageDev.store.getState().openArtifactsLibrary());
+  await page.locator('[data-artifacts-library] [data-artifact-card]').nth(4).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+  await page.locator('[data-artifacts-library] [data-artifact-thumb="img"]').nth(1).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+  const inicial = await medirGaleriaArtifacts(page);
+  // Sin repetidas: en desarrollo React monta cada efecto dos veces (StrictMode) y main ya junta las peticiones iguales.
+  const miniaturasPedidas = await page.evaluate(() => [...new Set(window.__vgThumbCalls.map((c) => `${c.accountId}/${c.id}`))].sort());
+  await page.locator('[data-artifacts-library]').screenshot({ path: path.join(runDir, 'artifacts-galeria.png') });
+  const filtros = {
+    tuyos: await medirFiltroArtifacts(page, 'rel', 'mine'),
+    compartido: await medirFiltroArtifacts(page, 'rel', 'shared'),
+    cuenta: await medirFiltroArtifacts(page, 'account', 'vg-cuenta-a'),
+    design: await medirFiltroArtifacts(page, 'type', 'Design'),
+  };
   await page.keyboard.press('Escape');
   await page.locator('[data-artifacts-library]').waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
-  return { ...medida, cerrada: true };
+  return { inicial, miniaturasPedidas, filtros, cerrada: true };
 }
 
 // Bloque de tool que YA publico un artifact, con la forma que produce el reducer.

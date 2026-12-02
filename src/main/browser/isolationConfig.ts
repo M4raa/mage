@@ -15,6 +15,9 @@ export const ISOLATED_WEB_PREFERENCES = Object.freeze({
 
 export const BROWSER_PARTITION_PREFIX = 'mage-browser-';
 
+// Partición PERSISTENTE de la sesión web de claude.ai de una cuenta (la única persistente de un navegador aislado).
+export const CLAUDE_WEB_PARTITION_PREFIX = 'persist:mage-artifact-';
+
 const INSTANCE_ID_PATTERN = /^[A-Za-z0-9-]{1,64}$/;
 
 /**
