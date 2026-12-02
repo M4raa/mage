@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { MAIN_WINDOW_ID, type AdoptableSession, type MageApi } from '@shared/ipc';
 import type { ConversationSnapshot } from '@shared/coordination';
 import type { PermissionRequest } from '@shared/events';
@@ -1174,8 +1174,8 @@ describe('pestaña a otra ventana', () => {
 
   // Mover la última pestaña: la ventana secundaria que se queda vacía se cierra sola; la principal no.
   describe('ventana que se queda vacía', () => {
-    const currentWindow = (windowId: string) => vi.fn().mockResolvedValue([{ windowId, isCurrent: true }]);
-    const moveApi = (listWindows: ReturnType<typeof vi.fn>, closeWindow = vi.fn().mockResolvedValue(undefined)) => ({
+    const currentWindow = (windowId: string) => vi.fn<MageApi['listWindows']>().mockResolvedValue([{ windowId, isCurrent: true }]);
+    const moveApi = (listWindows: Mock<MageApi['listWindows']>,closeWindow = vi.fn().mockResolvedValue(undefined)) => ({
       closeWindow,
       mageApi: fakeMage({ moveTabToWindow: vi.fn().mockResolvedValue(undefined), listWindows, closeWindow, saveWorkspace: vi.fn().mockResolvedValue(undefined) }),
     });

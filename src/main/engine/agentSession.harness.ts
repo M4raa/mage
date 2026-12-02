@@ -5,7 +5,7 @@
 // fixtures que cruzan modulos (una `TranscriptEntry`); esto conoce la superficie intima de
 // `AgentSession` (su SpawnFn, sus timers, su killTree) y no le sirve a nadie mas.
 import { EventEmitter } from 'node:events';
-import { vi } from 'vitest';
+import { vi, type Mock } from 'vitest';
 import type { MageEvent, PermissionDecision } from '@shared/events';
 import { AgentSession, type AgentSessionDeps, type SpawnFn, type TimerHandle } from './agentSession';
 import type { LaunchParams, PermissionRef, ProviderAdapter, SpawnPlan } from './providerAdapter';
@@ -26,8 +26,11 @@ export class FakeChild extends EventEmitter {
   readonly stdout = new FakeStream();
   readonly stderr = new FakeStream();
   // Emisor, como el `Writable` real: un `'error'` sin listeners lanza, que es justo lo que pasa con un EPIPE.
-  readonly stdin = Object.assign(new EventEmitter(), { write: vi.fn(), end: vi.fn() });
-  readonly kill = vi.fn();
+  readonly stdin: EventEmitter & { write: Mock<(chunk: string) => boolean>; end: Mock<() => void> } = Object.assign(new EventEmitter(), {
+    write: vi.fn<(chunk: string) => boolean>(),
+    end: vi.fn<() => void>(),
+  });
+  readonly kill = vi.fn<() => void>();
   readonly pid = FAKE_PID;
 
   exit(code: number | null, signal: string | null = null): void {

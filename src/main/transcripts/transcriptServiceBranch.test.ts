@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Readable } from 'node:stream';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi, type Mock } from 'vitest';
 import type { TranscriptBatch } from '@shared/transcripts';
 import { tailOf } from '@testing/transcriptRead';
 import { BRANCH_CACHE_LIMIT, TranscriptService, type BranchReadOptions } from './transcriptService';
@@ -29,7 +29,7 @@ const uuids = (batch: TranscriptBatch): string[] =>
   batch.entries.flatMap((e) => (e.uuid === null ? [] : [e.uuid]));
 
 // Servicio en memoria: `content` es el fichero entero y cambia entre lecturas.
-function setup(): { service: () => TranscriptService; set: (text: string) => void; add: (...lines: Line[]) => void; onMissingParent: ReturnType<typeof vi.fn> } {
+function setup(): { service: () => TranscriptService; set: (text: string) => void; add: (...lines: Line[]) => void; onMissingParent: Mock<(uuid: string) => void> } {
   let content = '';
   const service = (): TranscriptService => new TranscriptService({
     exists: () => true,
@@ -41,7 +41,7 @@ function setup(): { service: () => TranscriptService; set: (text: string) => voi
     service,
     set: (text) => { content = text; },
     add: (...lines) => { content += lines.map(line).join(''); },
-    onMissingParent: vi.fn(),
+    onMissingParent: vi.fn<(uuid: string) => void>(),
   };
 }
 

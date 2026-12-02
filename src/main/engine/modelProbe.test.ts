@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi, type Mock } from 'vitest';
 import { probeModelCatalog, probeModelCatalogs, type ModelProbeDeps, type ProbeProcess } from './modelProbe';
 
 // Respuesta REAL del CLI 2.1.283 al `initialize`, recortada a lo que importa (spike/init-spike.mjs).
@@ -23,8 +23,8 @@ type FakeProbe = ProbeProcess & {
   emit: (chunk: string) => void;
   exit: () => void;
   readonly written: string[];
-  readonly endInput: ReturnType<typeof vi.fn>;
-  readonly killTree: ReturnType<typeof vi.fn>;
+  readonly endInput: Mock<() => void>;
+  readonly killTree: Mock<() => void>;
 };
 
 function fakeProbe(): FakeProbe {
@@ -36,8 +36,8 @@ function fakeProbe(): FakeProbe {
     onStdout: (listener) => outs.push(listener),
     onExit: (listener) => exits.push(listener),
     writeLine: (line) => written.push(line),
-    endInput: vi.fn(),
-    killTree: vi.fn(),
+    endInput: vi.fn<() => void>(),
+    killTree: vi.fn<() => void>(),
     emit: (chunk) => outs.forEach((listener) => listener(chunk)),
     exit: () => exits.forEach((listener) => listener()),
   };
