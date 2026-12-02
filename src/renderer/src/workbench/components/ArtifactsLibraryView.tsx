@@ -1,19 +1,33 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { ARTIFACT_VIEWER_SESSION_ID, type AccountArtifacts, type ArtifactRel, type ArtifactSummary } from '@shared/artifactLibrary';
 import { useT } from '../../i18n/uiLanguage';
 import { useDialogA11y } from '../a11y/useDialogA11y';
 import { describeError } from '../describeError';
-import { withMorePage } from '../artifactsLibraryModel';
+import {
+  filterArtifacts,
+  flattenArtifacts,
+  itemKey,
+  listErrors,
+  listKey,
+  morePages,
+  NO_FILTERS,
+  reconcileFilters,
+  typeOptions,
+  withMorePage,
+  type ArtifactFilters,
+  type ListFailure,
+  type MoreRequest,
+} from '../artifactsLibraryModel';
 import { artifactsSource } from '../artifactsSource';
 import { useWorkbenchStore } from '../workbenchStore';
-import { ArtifactsLibraryList, itemKey, listKey } from './ArtifactsLibraryList';
+import { ArtifactsFilters, ArtifactsGrid, ListFailureLine, LoadMoreButton } from './ArtifactsGallery';
 import { ViewerPane, type ViewerErrorKind, type ViewerRequest } from './ArtifactsViewerPane';
 import { Icon } from './Icon';
 
 // Pantalla «Artifacts»: todos los artifacts de todas las cuentas de Claude por suscripción (los creados y los
-// compartidos con cada una), a la izquierda, y el visor a la derecha. El visor es el navegador de Mage (la misma barra
-// y la misma vista aislada) con el id reservado del visor y la sesión web de claude.ai de la cuenta: no necesita
-// ninguna conversación. Se abre desde el panel «Artifacts» («Todos los artifacts»).
+// compartidos con cada una) en una galería de tarjetas con filtros, y el visor en un cajón a la derecha. El visor es el
+// navegador de Mage (la misma barra y la misma vista aislada) con el id reservado del visor y la sesión web de claude.ai
+// de la cuenta: no necesita ninguna conversación. Se abre desde el panel «Artifacts» («Todos los artifacts»).
 
 export function ArtifactsLibraryView(): React.JSX.Element | null {
   const open = useWorkbenchStore((s) => s.artifactsLibraryOpen);
@@ -52,7 +66,36 @@ function useArtifactLists() {
       .catch((err: unknown) => setMoreErrors((errors) => ({ ...errors, [key]: describeError(err) })))
       .finally(() => setLoadingMore((s) => new Set([...s].filter((k) => k !== key))));
   };
-  return { load, loadingMore, moreErrors, more, refresh: () => setRound((r) => ({ n: r.n + 1, refresh: true })) };
+  const moreAll = (requests: readonly MoreRequest[]): void => requests.forEach((request) => more(request.accountId, request.rel, request.pageToken));
+  return { load, loadingMore, moreErrors, moreAll, refresh: () => setRound((r) => ({ n: r.n + 1, refresh: true })) };
+}
+
+// Lo que la galería deriva de las listas y de los filtros (vacío mientras no hay listas).
+interface GalleryData {
+  readonly filters: ArtifactFilters;
+  readonly total: number;
+  readonly shown: readonly ArtifactSummary[];
+  readonly accounts: readonly string[];
+  readonly types: readonly string[];
+  readonly errors: readonly ListFailure[];
+  readonly more: readonly MoreRequest[];
+}
+
+function useGalleryData(load: Load, filters: ArtifactFilters): GalleryData {
+  return useMemo(() => {
+    if (load.kind !== 'ready') return { filters, total: 0, shown: [], accounts: [], types: [], errors: [], more: [] };
+    const all = flattenArtifacts(load.entries);
+    const effective = reconcileFilters(filters, load.entries);
+    return {
+      filters: effective,
+      total: all.length,
+      shown: filterArtifacts(all, effective),
+      accounts: load.entries.map((entry) => entry.accountId),
+      types: typeOptions(all),
+      errors: listErrors(load.entries),
+      more: morePages(load.entries, effective),
+    };
+  }, [load, filters]);
 }
 
 // Cambia el estado de la petición solo si sigue siendo la del artifact `key`: una respuesta tardía de otro no la pisa.
@@ -101,45 +144,80 @@ function useViewer() {
 }
 
 function ArtifactsLibraryDialog(): React.JSX.Element {
-  const t = useT();
   const closeLibrary = useWorkbenchStore((s) => s.closeArtifactsLibrary);
   const dialogRef = useDialogA11y({ onClose: closeLibrary });
   const lists = useArtifactLists();
   const viewer = useViewer();
+  const [filters, setFilters] = useState<ArtifactFilters>(NO_FILTERS);
+  const data = useGalleryData(lists.load, filters);
   // Cerrar la pantalla libera la vista del visor (y su partición).
   useEffect(() => () => void window.mage.browserClose(ARTIFACT_VIEWER_SESSION_ID).catch(warnClose), []);
   const current = viewer.request?.item ?? null;
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-mg-scrim" onClick={closeLibrary}>
       <div ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="artifacts-library-title" data-artifacts-library="true" onClick={(e) => e.stopPropagation()} className="flex h-[min(90vh,900px)] w-[min(96vw,1400px)] flex-col overflow-hidden rounded-[11px] border border-mg-border-pop bg-mg-panel text-[12px] mg-shadow-modal">
-        <LibraryHeader onRefresh={lists.refresh} onClose={closeLibrary} />
+        <LibraryHeader count={lists.load.kind === 'ready' ? { shown: data.shown.length, total: data.total } : null} onRefresh={lists.refresh} onClose={closeLibrary} />
         <div className="flex min-h-0 flex-1">
-          <nav aria-label={t('artifactsLibrary.listAria')} className="flex w-[320px] flex-none flex-col overflow-y-auto border-r border-mg-border-subtle">
-            {lists.load.kind === 'loading' && <p className="p-[12px] text-[11px] text-mg-muted">{t('artifactsLibrary.loading')}</p>}
-            {lists.load.kind === 'error' && <p role="alert" className="p-[12px] text-[11px] text-mg-danger">{t('artifactsLibrary.loadError', { error: lists.load.message })}</p>}
-            {lists.load.kind === 'ready' && (
-              <ArtifactsLibraryList entries={lists.load.entries} selectedKey={current === null ? null : itemKey(current)} loadingMore={lists.loadingMore} moreErrors={lists.moreErrors} onOpen={viewer.open} onOpenOutside={viewer.openOutside} onMore={lists.more} />
-            )}
-          </nav>
-          <ViewerPane
-            request={viewer.request}
-            onLogin={() => current !== null && viewer.login(current)}
-            onOpenAnyway={() => current !== null && viewer.open(current, true)}
-            onOpenOutside={() => current !== null && viewer.openOutside(current)}
-            onLogout={() => current !== null && viewer.logout(current)}
-            onClose={viewer.close}
-          />
+          <GalleryPane lists={lists} data={data} selectedKey={current === null ? null : itemKey(current)} onFilters={setFilters} onOpen={viewer.open} />
+          {viewer.request !== null && (
+            <aside className="flex w-[540px] max-w-[60%] flex-none border-l border-mg-border-subtle">
+              <ViewerPane
+                request={viewer.request}
+                onLogin={() => current !== null && viewer.login(current)}
+                onOpenAnyway={() => current !== null && viewer.open(current, true)}
+                onOpenOutside={() => current !== null && viewer.openOutside(current)}
+                onLogout={() => current !== null && viewer.logout(current)}
+                onClose={viewer.close}
+              />
+            </aside>
+          )}
         </div>
       </div>
     </div>
   );
 }
 
-function LibraryHeader({ onRefresh, onClose }: { readonly onRefresh: () => void; readonly onClose: () => void }): React.JSX.Element {
+interface GalleryPaneProps {
+  readonly lists: ReturnType<typeof useArtifactLists>;
+  readonly data: GalleryData;
+  readonly selectedKey: string | null;
+  readonly onFilters: (filters: ArtifactFilters) => void;
+  readonly onOpen: (item: ArtifactSummary) => void;
+}
+
+// Filtros, líneas de error, cuadrícula y «Cargar más» (o el estado de carga / error / sin cuentas).
+function GalleryPane({ lists, data, selectedKey, onFilters, onOpen }: GalleryPaneProps): React.JSX.Element {
+  const t = useT();
+  const { load } = lists;
+  if (load.kind === 'loading') return <p className="flex-1 p-[18px] text-[11px] text-mg-muted">{t('artifactsLibrary.loading')}</p>;
+  if (load.kind === 'error') return <p role="alert" className="flex-1 p-[18px] text-[11px] text-mg-danger">{t('artifactsLibrary.loadError', { error: load.message })}</p>;
+  if (load.entries.length === 0) return <p className="flex-1 p-[18px] text-[11px] text-mg-muted">{t('artifactsLibrary.noAccounts')}</p>;
+  const busy = data.more.some((request) => lists.loadingMore.has(listKey(request.accountId, request.rel)));
+  return (
+    <section data-artifacts-gallery className="flex min-w-0 flex-1 flex-col">
+      <ArtifactsFilters filters={data.filters} accounts={data.accounts} types={data.types} onChange={onFilters} />
+      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+        {data.errors.map((failure) => <ListFailureLine key={listKey(failure.accountId, failure.rel)} failure={failure} />)}
+        {Object.entries(lists.moreErrors).map(([key, message]) => <p key={key} role="alert" className="px-[18px] py-[4px] text-[11px] text-mg-danger">{message}</p>)}
+        <ArtifactsGrid items={data.shown} selectedKey={selectedKey} onOpen={onOpen} />
+        {data.more.length > 0 && <LoadMoreButton busy={busy} onClick={() => lists.moreAll(data.more)} />}
+      </div>
+    </section>
+  );
+}
+
+interface LibraryCount {
+  readonly shown: number;
+  readonly total: number;
+}
+
+function LibraryHeader({ count, onRefresh, onClose }: { readonly count: LibraryCount | null; readonly onRefresh: () => void; readonly onClose: () => void }): React.JSX.Element {
   const t = useT();
   return (
     <header className="flex items-center gap-[10px] border-b border-mg-border-subtle p-[12px_18px]">
-      <h2 id="artifacts-library-title" className="flex-1 text-[14px] font-semibold text-mg-text">{t('artifactsLibrary.title')}</h2>
+      <h2 id="artifacts-library-title" className="text-[14px] font-semibold text-mg-text">{t('artifactsLibrary.title')}</h2>
+      {count !== null && <span data-artifacts-count className="text-[11px] text-mg-muted">{t('artifactsLibrary.countOf', { shown: count.shown, total: count.total })}</span>}
+      <span className="flex-1" />
       <button data-artifacts-refresh onClick={onRefresh} className="flex items-center gap-[5px] rounded-[6px] border border-mg-border-emph px-[9px] py-[3px] text-[10.5px] text-mg-body2 hover:bg-mg-hover">
         <Icon name="refresh" size={12} />
         {t('artifactsLibrary.refresh')}

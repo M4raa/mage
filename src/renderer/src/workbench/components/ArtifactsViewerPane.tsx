@@ -3,12 +3,12 @@ import { useT } from '../../i18n/uiLanguage';
 import { viewerPhase, type ViewerPhase, type ViewerStep } from '../artifactsLibraryModel';
 import { BrowserPanelBody } from '../browser/BrowserPanel';
 import { useBrowserStore } from '../browser/browserStore';
-import { useAccountLabel } from './ArtifactsLibraryList';
 import { Icon } from './Icon';
+import { useAccountLabel } from './useArtifactAccount';
 
-// Lado derecho de la pantalla «Artifacts»: el visor. Carga la URL real del artifact en el navegador de Mage con la sesión
-// web de claude.ai de la cuenta. Sin esa sesión no enseña la vista nativa (va encima del DOM y taparía el panel): explica
-// cómo iniciarla. La lógica de las fases vive en `artifactsLibraryModel.ts`.
+// Cajón derecho de la pantalla «Artifacts»: el visor del artifact elegido. Carga la URL real en el navegador de Mage con la
+// sesión web de claude.ai de la cuenta. Sin esa sesión no enseña la vista nativa (va encima del DOM y taparía el panel):
+// explica cómo iniciarla. La lógica de las fases vive en `artifactsLibraryModel.ts`.
 
 export type ViewerErrorKind = 'open' | 'logout';
 
@@ -20,7 +20,7 @@ export interface ViewerRequest {
 }
 
 export interface ViewerPaneProps {
-  readonly request: ViewerRequest | null;
+  readonly request: ViewerRequest;
   readonly onLogin: () => void;
   readonly onOpenAnyway: () => void;
   readonly onOpenOutside: () => void;
@@ -28,9 +28,9 @@ export interface ViewerPaneProps {
   readonly onClose: () => void;
 }
 
-// Valor de `data-artifacts-viewer` de cada fase (`empty` = nada pedido todavía).
+// Valor de `data-artifacts-viewer` de cada fase.
 const PHASE_ATTRIBUTE: Readonly<Record<ViewerPhase, string>> = {
-  idle: 'empty',
+  idle: 'idle',
   checking: 'checking',
   needsLogin: 'needs-login',
   loggingIn: 'logging-in',
@@ -43,12 +43,11 @@ const BUTTON = 'rounded-[6px] border border-mg-border-ctrl px-[9px] py-[3px] tex
 export function ViewerPane(props: ViewerPaneProps): React.JSX.Element {
   const state = useBrowserStore((s) => s.states[ARTIFACT_VIEWER_SESSION_ID] ?? null);
   const { request, ...handlers } = props;
-  const phase: ViewerPhase =
-    request === null ? 'idle' : viewerPhase({ step: request.step, artifactUrl: request.item.openUrl, browserUrl: state?.url ?? null });
+  const phase = viewerPhase({ step: request.step, artifactUrl: request.item.openUrl, browserUrl: state?.url ?? null });
   return (
     <main data-artifacts-viewer={PHASE_ATTRIBUTE[phase]} className="flex min-w-0 flex-1 flex-col">
-      {request !== null && <ViewerHeader request={request} phase={phase} {...handlers} />}
-      {request !== null && <ViewerFailure request={request} />}
+      <ViewerHeader request={request} phase={phase} {...handlers} />
+      <ViewerFailure request={request} />
       <ViewerBody phase={phase} request={request} state={state} {...handlers} />
     </main>
   );
@@ -78,14 +77,13 @@ function ViewerHeader({ request, phase, onOpenOutside, onLogout, onClose }: View
 }
 
 interface ViewerBodyProps extends ViewerHandlers {
-  readonly request: ViewerRequest | null;
+  readonly request: ViewerRequest;
   readonly phase: ViewerPhase;
   readonly state: Parameters<typeof BrowserPanelBody>[0]['state'];
 }
 
 function ViewerBody({ phase, request, state, ...props }: ViewerBodyProps): React.JSX.Element | null {
   const t = useT();
-  if (request === null) return <p className="m-auto max-w-[420px] p-[14px] text-center text-[11px] text-mg-muted">{t('artifactsLibrary.viewerHint')}</p>;
   const title = request.item.title.length === 0 ? t('artifactsLibrary.untitled') : request.item.title;
   if (phase === 'checking') return <p role="status" className="px-[12px] py-[6px] text-[11px] text-mg-muted">{t('artifactsLibrary.opening', { title })}</p>;
   if (phase === 'needsLogin') return <NeedsLoginPanel accountId={request.item.accountId} {...props} />;
