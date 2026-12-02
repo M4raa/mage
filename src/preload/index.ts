@@ -317,7 +317,7 @@ const api: MageApi = {
     return () => ipcRenderer.removeListener(WIDGET_ENABLED_CHANGED_CHANNEL, handler);
   },
   searchThemes: (query: string, offset?: number) => ipcRenderer.invoke(IpcChannel.ThemeMarketSearch, query, offset),
-  fetchTheme: (params: FetchThemeParams) => ipcRenderer.invoke(IpcChannel.ThemeMarketFetch, params),
+  fetchThemes: (params: FetchThemeParams) => ipcRenderer.invoke(IpcChannel.ThemeMarketFetch, params),
   loadSharedConfig: () => ipcRenderer.invoke(IpcChannel.SharedConfigLoad),
   saveSharedConfig: (params: SaveSharedConfigParams) => ipcRenderer.invoke(IpcChannel.SharedConfigSave, params),
   loadMcpInventory: (params: McpInventoryParams) => ipcRenderer.invoke(IpcChannel.McpInventoryLoad, params),

@@ -4,7 +4,7 @@ import type { FetchedVscodeTheme } from '@shared/themeMarket';
 import themes from '../theme/__fixtures__/vscodeThemes.json';
 
 function theme(overrides: Partial<FetchedVscodeTheme> = {}): FetchedVscodeTheme {
-  return { label: 'T', uiTheme: 'vs-dark', type: null, colors: {}, tokenColors: [], ...overrides };
+  return { label: 'T', path: './t.json', uiTheme: 'vs-dark', type: null, colors: {}, tokenColors: [], ...overrides };
 }
 
 describe('normalizeColor', () => {

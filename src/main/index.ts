@@ -4674,7 +4674,7 @@ function registerThemeIpc1(): void {
   // Mercado de temas Open VSX (M3): buscar y traer un tema de color de VS Code (colores crudos; el
   // mapeo a los tokens de Mage lo hace el renderer).
   ipcMain.handle(IpcChannel.ThemeMarketSearch, (_e, query: string, offset?: number) => themeMarketService.search(query, offset ?? 0));
-  ipcMain.handle(IpcChannel.ThemeMarketFetch, (_e, params: FetchThemeParams) => themeMarketService.fetchTheme(params));
+  ipcMain.handle(IpcChannel.ThemeMarketFetch, (_e, params: FetchThemeParams) => themeMarketService.fetchThemes(params));
   // Renderer principal -> LogBus: reenvio de su consola/errores (source 'renderer').
   ipcMain.on(DebugChannel.RendererLog, (_e, input: RendererLogInput) => {
     logBus.publish('renderer', input.level, input.message, input.data);

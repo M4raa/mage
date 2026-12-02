@@ -1345,8 +1345,9 @@ export interface MageApi {
   // `offset` salta las N primeras coincidencias: es lo que deja EXPLORAR mas alla de la primera
   // pagina en vez de quedarse siempre en los mas descargados.
   searchThemes(query: string, offset?: number): Promise<readonly ThemeSearchItem[]>;
-  // Resuelve un tema concreto (manifest + fichero del tema) con los colores CRUDOS de VS Code.
-  fetchTheme(params: FetchThemeParams): Promise<FetchedVscodeTheme>;
+  // Resuelve TODOS los temas de color de una extension (uno por contribucion, en el orden del manifest, con una sola
+  // bajada del .vsix) con los colores CRUDOS de VS Code. Lanza NOT_A_COLOR_THEME si no contribuye ninguno.
+  fetchThemes(params: FetchThemeParams): Promise<readonly FetchedVscodeTheme[]>;
 
   // --- Config compartida entre cuentas (D1 Fase 2) --------------------------------------------
   // Snapshot actual de mcp-common.json/settings-common.json (texto crudo + avisos + nombres de

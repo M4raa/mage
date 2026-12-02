@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { ImportedTheme } from '@shared/settings';
 import type { ThemeSearchItem } from '@shared/themeMarket';
 import { isNotAColorThemeError } from '@shared/themeMarket';
-import { hasReliableThumbnail, mapVscodeTheme, pickPreviewSyntaxColors } from '../../vscodeTheme';
+import { hasReliableThumbnail, pickPreviewSyntaxColors } from '../../vscodeTheme';
 import {
   applyBackgroundOpacity,
   applyCustomThemeTokens,
@@ -13,7 +13,7 @@ import {
 } from '../../theme';
 import { useWorkbenchStore } from '../../workbenchStore';
 import { reportActionError } from '../../notificationStore';
-import { canReimportTheme, reimportTheme } from './themeReimport';
+import { buildVariantThemes, canReimportTheme, reimportTheme, variantName } from './themeReimport';
 import { Icon } from '../Icon';
 import { BUTTON_CLASS, GHOST_BUTTON_CLASS, InlineConfirm, Note, PRIMARY_BUTTON_CLASS, TextField } from './SettingsKit';
 import { useT } from '../../../i18n/uiLanguage';
@@ -46,7 +46,8 @@ const OBSERVER_ROOT_MARGIN = '300px';
 // comunitario y gratuito.
 const THUMBNAIL_CONCURRENCY = 4;
 
-// Id estable de un item de busqueda (namespace.name), usado para importados y thumbnails.
+// Id estable de una extension de la busqueda (namespace.name), usado para sus thumbnails. Coincide con el id de
+// su PRIMERA variante (ver `variantThemeId`).
 function ovsxId(item: ThemeSearchItem): string {
   return `ovsx:${item.namespace}.${item.name}`;
 }
@@ -55,7 +56,8 @@ function ovsxId(item: ThemeSearchItem): string {
 // Viven fuera de React A PROPOSITO: Ajustes se monta y desmonta cada vez que se abre el dialogo, y sin
 // esto cada apertura volvia a bajar los mismos .vsix. Se pierden al recargar la ventana, que es
 // exactamente la vida util que tiene sentido para un catalogo remoto.
-const thumbnailCache = new Map<string, ImportedTheme>();
+// Una extension puede traer varios temas: se guarda la lista de variantes, en el orden del manifest.
+const thumbnailCache = new Map<string, readonly ImportedTheme[]>();
 const failedCache = new Set<string>();
 const notAThemeCache = new Set<string>();
 const inFlight = new Set<string>();
@@ -87,7 +89,7 @@ export function ThemeMarketSection({
   const replaceImported = useWorkbenchStore((s) => s.replaceImportedTheme);
   const t = useT();
   const reimport = (theme: ImportedTheme): void => {
-    reimportTheme(theme, window.mage.fetchTheme)
+    reimportTheme(theme, window.mage.fetchThemes)
       .then(replaceImported)
       .catch((err: unknown) => reportActionError(t('settings.appearance.reimportFailed'), err, 'theme'));
   };
@@ -179,10 +181,10 @@ export function ThemeMarketSection({
             <ThemeCard
               key={ovsxId(item)}
               item={item}
-              thumbnail={thumbnails.byId[ovsxId(item)] ?? null}
+              variants={thumbnails.byId[ovsxId(item)] ?? null}
               failed={thumbnails.failedIds.includes(ovsxId(item))}
-              installed={installedIds.has(ovsxId(item))}
-              previewing={previewed?.id === ovsxId(item)}
+              installedIds={installedIds}
+              previewedId={previewed?.id ?? null}
               observe={thumbnails.observe}
               onPreview={preview.show}
               onDownload={(imported) => {
@@ -323,7 +325,7 @@ function PreviewBanner({
 // --- Miniaturas bajo demanda ---------------------------------------------------------------------
 
 interface ThemeThumbnails {
-  readonly byId: Readonly<Record<string, ImportedTheme>>; // temas ya descargados y mapeados
+  readonly byId: Readonly<Record<string, readonly ImportedTheme[]>>; // variantes ya descargadas y mapeadas, por extension
   readonly failedIds: readonly string[]; // los que no se pudieron leer (se listan sin miniatura)
   readonly notAThemeIds: readonly string[]; // icon themes: no se pueden aplicar, se caen de la lista
   // Ref callback de cada tarjeta: registra su nodo en el observador de visibilidad.
@@ -333,7 +335,7 @@ interface ThemeThumbnails {
 // Descarga y mapea el tema de cada tarjeta que ENTRA EN PANTALLA (no antes) para poder pintar su
 // miniatura, con un pool de N descargas a la vez y cache de modulo. Se cancela al desmontar.
 function useThemeThumbnails(): ThemeThumbnails {
-  const [byId, setById] = useState<Readonly<Record<string, ImportedTheme>>>(() => Object.fromEntries(thumbnailCache));
+  const [byId, setById] = useState<Readonly<Record<string, readonly ImportedTheme[]>>>(() => Object.fromEntries(thumbnailCache));
   const [failedIds, setFailedIds] = useState<readonly string[]>(() => [...failedCache]);
   const [notAThemeIds, setNotAThemeIds] = useState<readonly string[]>(() => [...notAThemeCache]);
   const cancelledRef = useRef(false);
@@ -360,13 +362,11 @@ function useThemeThumbnails(): ThemeThumbnails {
   const loadOne = async (item: ThemeSearchItem): Promise<void> => {
     const id = ovsxId(item);
     try {
-      const fetched = await window.mage.fetchTheme({ namespace: item.namespace, name: item.name, version: item.version });
-      const mapped = mapVscodeTheme(fetched);
-      const label = item.displayName.length > 0 ? item.displayName : fetched.label;
+      const fetched = await window.mage.fetchThemes({ namespace: item.namespace, name: item.name, version: item.version });
       // `tokenColors` viaja TAL CUAL (F4): es lo que come el resaltador de sintaxis del chat.
-      const imported: ImportedTheme = { id, label, type: mapped.type, tokens: mapped.tokens, tokenColors: fetched.tokenColors };
-      thumbnailCache.set(id, imported);
-      if (!cancelledRef.current) setById((current) => ({ ...current, [id]: imported }));
+      const variants = buildVariantThemes(item, fetched);
+      thumbnailCache.set(id, variants);
+      if (!cancelledRef.current) setById((current) => ({ ...current, [id]: variants }));
     } catch (err: unknown) {
       if (isNotAColorThemeError(err)) {
         notAThemeCache.add(id);
@@ -429,26 +429,31 @@ function useThemeThumbnails(): ThemeThumbnails {
 // --- Tarjetas -------------------------------------------------------------------------------------
 
 // Tarjeta de un tema del listado: vista previa grande (maqueta pintada con los colores reales del
-// tema) + nombre/descargas + las DOS acciones separadas.
+// tema) + nombre/descargas + las DOS acciones separadas. Una extension con varios temas ofrece elegir la
+// variante con chips; la maqueta y las dos acciones van con la elegida (por defecto, la primera).
 function ThemeCard({
   item,
-  thumbnail,
+  variants,
   failed,
-  installed,
-  previewing,
+  installedIds,
+  previewedId,
   observe,
   onPreview,
   onDownload,
 }: {
   readonly item: ThemeSearchItem;
-  readonly thumbnail: ImportedTheme | null;
+  readonly variants: readonly ImportedTheme[] | null;
   readonly failed: boolean;
-  readonly installed: boolean;
-  readonly previewing: boolean;
+  readonly installedIds: ReadonlySet<string>;
+  readonly previewedId: string | null;
   readonly observe: (element: HTMLElement | null, item: ThemeSearchItem) => void;
   readonly onPreview: (imported: ImportedTheme) => void;
   readonly onDownload: (imported: ImportedTheme) => void;
 }): React.JSX.Element {
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const thumbnail = variants?.find((variant) => variant.id === selectedId) ?? variants?.[0] ?? null;
+  const installed = thumbnail !== null && installedIds.has(thumbnail.id);
+  const previewing = thumbnail !== null && previewedId === thumbnail.id;
   // Un tema que resuelve muy pocos colores da una maqueta enteramente de respaldo: enseñar "sin vista
   // previa" es mas honesto que fingir una miniatura que no se parece al tema (Ronda 3, item 3). Se
   // sigue pudiendo aplicar: lo que falta es el preview, no el tema.
@@ -475,6 +480,9 @@ function ThemeCard({
           {thumbnail !== null && ` · ${thumbnail.type}`}
         </span>
       </span>
+      {variants !== null && variants.length > 1 && thumbnail !== null && (
+        <VariantChips displayName={item.displayName} variants={variants} selectedId={thumbnail.id} onSelect={setSelectedId} />
+      )}
       <div className="flex gap-[6px]">
         <button
           onClick={() => thumbnail !== null && onPreview(thumbnail)}
@@ -495,6 +503,41 @@ function ThemeCard({
         </button>
       </div>
     </li>
+  );
+}
+
+// Fila de chips para elegir la variante de una extension con varios temas.
+function VariantChips({
+  displayName,
+  variants,
+  selectedId,
+  onSelect,
+}: {
+  readonly displayName: string;
+  readonly variants: readonly ImportedTheme[];
+  readonly selectedId: string;
+  readonly onSelect: (id: string) => void;
+}): React.JSX.Element {
+  const t = useT();
+  return (
+    <div role="group" aria-label={t('settings.themeMarket.variants')} className="flex flex-wrap gap-[4px]">
+      {variants.map((variant) => {
+        const selected = variant.id === selectedId;
+        return (
+          <button
+            key={variant.id}
+            type="button"
+            aria-pressed={selected}
+            onClick={() => onSelect(variant.id)}
+            className={`rounded-[10px] border px-[7px] py-[2px] text-[10px] transition-colors duration-90 ease-out ${
+              selected ? 'border-mg-focus bg-mg-sel text-mg-sel-ink' : 'border-mg-border-ctrl text-mg-sec hover:bg-mg-hover'
+            }`}
+          >
+            {variantName(variant.label, displayName)}
+          </button>
+        );
+      })}
+    </div>
   );
 }
 
