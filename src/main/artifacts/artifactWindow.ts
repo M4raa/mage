@@ -1,8 +1,9 @@
 import { createHash } from 'node:crypto';
-import { BrowserWindow } from 'electron';
+import { BrowserWindow, screen } from 'electron';
 import { isArtifactUrl } from '@shared/artifacts';
 import type { ExternalLinkHandler } from '../browser/browserHardening';
 import { CLAUDE_WEB_PARTITION_PREFIX } from '../browser/isolationConfig';
+import { placeOffscreenInactive } from '../windows/backgroundTestWindow';
 import { hardenClaudeWebContents, hardenClaudeWebSession } from './claudeWeb';
 
 // Ventana de artifact (2.4), con la plantilla de `oauthWindow.ts` y dos guardas mas que aquella no
@@ -57,12 +58,20 @@ export function closeArtifactWindowsOf(accountDir: string): number {
 // abrir nada: una que no case el patron es un error de programacion o un dato corrupto, y lanza con el
 // valor recibido en vez de abrir una ventana con la sesion de la cuenta en un sitio ajeno.
 // `onExternal` recibe los enlaces https de la pagina que salen al navegador del sistema.
-export function openArtifactWindow(url: string, accountDir: string, onExternal: ExternalLinkHandler): void {
+// `backgroundTest`: ejecución de pruebas en segundo plano; la ventana queda fuera de las pantallas y sin foco.
+export interface OpenArtifactWindowOptions {
+  readonly onExternal: ExternalLinkHandler;
+  readonly backgroundTest: boolean;
+}
+
+export function openArtifactWindow(url: string, accountDir: string, options: OpenArtifactWindowOptions): void {
+  const { onExternal, backgroundTest } = options;
   if (!isArtifactUrl(url)) {
     throw new Error(`URL de artifact invalida: ${JSON.stringify(url)}`);
   }
   const existing = openWindows.get(url)?.window;
   if (existing !== undefined && !existing.isDestroyed()) {
+    if (backgroundTest) return;
     if (existing.isMinimized()) existing.restore();
     existing.focus();
     return;
@@ -72,6 +81,7 @@ export function openArtifactWindow(url: string, accountDir: string, onExternal: 
     width: ARTIFACT_WINDOW.width,
     height: ARTIFACT_WINDOW.height,
     title: 'Artifact — Mage',
+    show: false,
     autoHideMenuBar: true,
     webPreferences: {
       contextIsolation: true,
@@ -83,6 +93,10 @@ export function openArtifactWindow(url: string, accountDir: string, onExternal: 
   window.setMenuBarVisibility(false);
   hardenClaudeWebSession(window.webContents.session);
   hardenClaudeWebContents(window.webContents, onExternal);
+  window.on('ready-to-show', () => {
+    if (backgroundTest) placeOffscreenInactive(window, screen.getAllDisplays().map((display) => display.bounds));
+    else window.show();
+  });
   window.on('closed', () => openWindows.delete(url));
   openWindows.set(url, { window, accountDir });
   void window.loadURL(url);

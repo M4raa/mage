@@ -1,6 +1,7 @@
 import { join } from 'node:path';
-import { BrowserWindow } from 'electron';
+import { BrowserWindow, screen } from 'electron';
 import { DebugChannel } from '@shared/debug';
+import { placeOffscreenInactive } from '../windows/backgroundTestWindow';
 import { installNavigationGuard, isRendererUrl } from '../windows/navigationGuard';
 import type { LogBus } from './logBus';
 
@@ -20,12 +21,15 @@ export class DebugWindowController {
     private readonly preloadPath: string,
     private readonly rendererBaseUrl: string | undefined,
     private readonly rendererDir: string,
+    // Ejecución de pruebas en segundo plano: la ventana se coloca fuera de las pantallas y no se activa.
+    private readonly backgroundTest: boolean,
   ) {}
 
   // Abre la ventana (o la enfoca si ya existe). Idempotente.
   open(): void {
     if (this.window !== null && !this.window.isDestroyed()) {
-      this.window.show();
+      if (this.backgroundTest) this.showOffscreen(this.window);
+      else this.window.show();
       return;
     }
     this.window = this.createWindow();
@@ -57,13 +61,20 @@ export class DebugWindowController {
     });
     // Lleva el preload de Mage: no puede navegar a nada que no sea su renderer.
     installNavigationGuard(window.webContents, (url) => isRendererUrl(url, { devUrl: this.rendererBaseUrl, rendererDir: this.rendererDir }));
-    window.on('ready-to-show', () => window.showInactive()); // no robar foco a la principal
+    window.on('ready-to-show', () => {
+      if (this.backgroundTest) this.showOffscreen(window);
+      else window.showInactive(); // no robar foco a la principal
+    });
     window.on('closed', () => {
       this.unsubscribe?.();
       this.unsubscribe = null;
       this.window = null;
     });
     return window;
+  }
+
+  private showOffscreen(window: BrowserWindow): void {
+    placeOffscreenInactive(window, screen.getAllDisplays().map((display) => display.bounds));
   }
 
   // Al terminar de cargar: reproduce el backlog y luego empuja cada entrada nueva en vivo.
