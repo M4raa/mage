@@ -23,8 +23,18 @@ function withoutTrailingDotsAndSpaces(path: string): string {
   return path.replace(/[. ]+$/, '');
 }
 
+// NTFS admite flujos alternativos de datos («b.url:x.pdf» es el flujo «x.pdf» del fichero «b.url», que Windows abre
+// como el fichero). Tras quitar la letra de unidad («C:»), un `:` en la ruta no es de un documento: se muestra en su
+// carpeta. En macOS y Linux un `:` en un nombre es legal, pero mostrar en la carpeta es el lado seguro.
+const DRIVE_LETTER_PREFIX = /^[A-Za-z]:/;
+
+function hasAlternateDataStream(path: string): boolean {
+  return path.replace(DRIVE_LETTER_PREFIX, '').includes(':');
+}
+
 // Solo cuenta la ÚLTIMA extensión: «informe.pdf.url» es un `.url`.
 export function isOpenableDocument(path: string): boolean {
+  if (hasAlternateDataStream(path)) return false;
   const extension = extname(withoutTrailingDotsAndSpaces(path)).slice(1).toLowerCase();
   return OPENABLE_DOCUMENT_EXTENSIONS.has(extension);
 }

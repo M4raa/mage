@@ -184,6 +184,13 @@ describe('isOpenableDocument', () => {
     expect(isOpenableDocument('/proj/script.bat.pdf')).toBe(true);
   });
 
+  it('isOpenable_flujoAlternativoNtfs_noSeAbre', () => {
+    expect(isOpenableDocument('C:\\a\\b.url:x.pdf')).toBe(false);
+    expect(isOpenableDocument('b.url:x.pdf')).toBe(false);
+    expect(isOpenableDocument('C:\\a\\b.pdf:Zone.Identifier')).toBe(false);
+    expect(isOpenableDocument('C:\\a\\b.pdf')).toBe(true);
+  });
+
   it('isOpenableDocument_mayusculas_true', () => {
     expect(isOpenableDocument('/proj/a.PDF')).toBe(true);
     expect(isOpenableDocument('C:\\proj\\Foto.JPG')).toBe(true);
