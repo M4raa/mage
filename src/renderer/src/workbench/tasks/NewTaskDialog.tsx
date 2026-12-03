@@ -165,7 +165,7 @@ function WhenGroup({ mode, editing, onMode, scheduleForm, onScheduleForm }: When
   const t = useT();
   return (
     <fieldset className="flex flex-col gap-[8px]">
-      <legend className="mb-[6px] text-ui-sm font-bold tracking-[.06em] text-mg-ter">{t('tasks.dialog.when').toUpperCase()}</legend>
+      <legend className="mb-[6px] text-ui-sm font-medium text-mg-ter">{t('tasks.dialog.when')}</legend>
       <label className="flex items-center gap-[6px] text-mg-body">
         <input type="radio" name="task-when" data-task-when="now" checked={mode === 'now'} onChange={() => onMode('now')} />
         {editing ? t('tasks.dialog.whenUnscheduled') : t('tasks.dialog.whenNow')}
@@ -182,7 +182,7 @@ function WhenGroup({ mode, editing, onMode, scheduleForm, onScheduleForm }: When
 function Field({ label, children }: { readonly label: string; readonly children: React.ReactNode }): React.JSX.Element {
   return (
     <label className="flex flex-col gap-[6px]">
-      <span className="text-ui-sm font-bold tracking-[.06em] text-mg-ter">{label.toUpperCase()}</span>
+      <span className="text-ui-sm font-medium text-mg-ter">{label}</span>
       {children}
     </label>
   );
@@ -205,7 +205,7 @@ function PathList({ label, addLabel, paths, markFirst, pick, onChange }: PathLis
   };
   return (
     <div className="flex flex-col gap-[6px]">
-      <span className="text-ui-sm font-bold tracking-[.06em] text-mg-ter">{label.toUpperCase()}</span>
+      <span className="text-ui-sm font-medium text-mg-ter">{label}</span>
       {paths.map((path, index) => (
         <div key={path} className="flex items-center gap-[6px]">
           <span className="min-w-0 flex-1 truncate text-mg-body" title={path}>{path}</span>
@@ -229,7 +229,7 @@ function Capabilities({ items, chosen, onToggle, loadError }: CapabilitiesProps)
   const t = useT();
   return (
     <div className="flex flex-col gap-[6px]">
-      <span className="text-ui-sm font-bold tracking-[.06em] text-mg-ter">{t('tasks.dialog.capabilities').toUpperCase()}</span>
+      <span className="text-ui-sm font-medium text-mg-ter">{t('tasks.dialog.capabilities')}</span>
       {loadError !== null && <span role="alert" className="text-ui-md text-mg-danger">{t('tasks.dialog.capabilitiesFailed', { error: loadError })}</span>}
       {loadError === null && items.length === 0 && <span className="text-ui-md text-mg-muted">{t('tasks.dialog.noCapabilities')}</span>}
       {items.map((item) => (

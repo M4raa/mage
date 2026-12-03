@@ -73,7 +73,7 @@ function MemoryList({
   return (
     <div className="flex h-full flex-col">
       <div className="flex shrink-0 items-center justify-between border-b border-mg-border-subtle px-[10px] py-[6px] text-ui-xs text-mg-ter">
-        <span className="font-bold tracking-[.06em]">{t('chat.memory.title', { count: notes.length })}</span>
+        <span className="font-medium">{t('chat.memory.title', { count: notes.length })}</span>
         <button onClick={onRefresh} data-tip={t('chat.memory.refresh')} className="flex h-4 w-4 items-center justify-center rounded-[4px] text-mg-muted hover:text-mg-body">
           ⟳
         </button>

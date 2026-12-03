@@ -383,5 +383,5 @@ function UsageBar({ label, usage }: { readonly label: string; readonly usage: Wi
 }
 
 function SectionTitle({ children }: { readonly children: React.ReactNode }): React.JSX.Element {
-  return <span className="px-[2px] text-ui-3xs font-bold tracking-[.09em] text-mg-ter">{children}</span>;
+  return <span className="px-[2px] text-ui-3xs font-medium text-mg-ter">{children}</span>;
 }

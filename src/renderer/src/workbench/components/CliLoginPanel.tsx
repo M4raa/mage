@@ -132,7 +132,7 @@ export function CliLoginPanel({ login }: { readonly login: CliLogin }): React.JS
         {t('accounts.cliLogin.authorize.end')}
       </div>
       <label className="flex flex-col gap-[6px]">
-        <span className="text-ui-sm font-bold tracking-[.06em] text-mg-ter">{t('accounts.cliLogin.codeLabel')}</span>
+        <span className="text-ui-sm font-medium text-mg-ter">{t('accounts.cliLogin.codeLabel')}</span>
         <input
           value={code}
           autoFocus

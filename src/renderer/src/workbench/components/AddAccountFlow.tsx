@@ -225,7 +225,7 @@ function ApiKeyBody({ kind, onRefresh, onClose }: { readonly kind: AccountKindOp
     <>
       <NameField name={name} onName={setName} onSubmit={submit} hint={t('accounts.add.apiKey.hint', { home: accountHomeHint(kind, name), badge: apiBilledLabel() })} />
       <label className="flex flex-col gap-[6px]">
-        <span className="text-ui-sm font-bold tracking-[.06em] text-mg-ter">{t('accounts.add.apiKey.label')}</span>
+        <span className="text-ui-sm font-medium text-mg-ter">{t('accounts.add.apiKey.label')}</span>
         <input
           type="password"
           value={apiKey}
@@ -563,7 +563,7 @@ function ChoiceGroup({
 }): React.JSX.Element {
   return (
     <div className="flex flex-col gap-[6px]">
-      <span className="text-ui-sm font-bold tracking-[.06em] text-mg-ter">{label}</span>
+      <span className="text-ui-sm font-medium text-mg-ter">{label}</span>
       <div role="group" aria-label={ariaLabel} className="flex flex-wrap gap-[6px]">
         {options.map((option) => (
           <button
@@ -587,7 +587,7 @@ function NameField({ name, onName, onSubmit, hint }: { readonly name: string; re
   const t = useT();
   return (
     <label className="flex flex-col gap-[6px]">
-      <span className="text-ui-sm font-bold tracking-[.06em] text-mg-ter">{t('accounts.add.nameLabel')}</span>
+      <span className="text-ui-sm font-medium text-mg-ter">{t('accounts.add.nameLabel')}</span>
       <input
         value={name}
         onChange={(e) => onName(e.target.value)}
@@ -653,7 +653,7 @@ function FormPhase({
   return (
     <div className="flex flex-col gap-[12px]">
       <label className="flex flex-col gap-[6px]">
-        <span className="text-ui-sm font-bold tracking-[.06em] text-mg-ter">{t('accounts.add.nameLabel')}</span>
+        <span className="text-ui-sm font-medium text-mg-ter">{t('accounts.add.nameLabel')}</span>
         <input
           value={name}
           onChange={(e) => onName(e.target.value)}
@@ -669,7 +669,7 @@ function FormPhase({
       </label>
 
       <label className="flex flex-col gap-[6px]">
-        <span className="text-ui-sm font-bold tracking-[.06em] text-mg-ter">{t('accounts.add.claude.emailLabel')}</span>
+        <span className="text-ui-sm font-medium text-mg-ter">{t('accounts.add.claude.emailLabel')}</span>
         <input
           value={email}
           onChange={(e) => onEmail(e.target.value)}

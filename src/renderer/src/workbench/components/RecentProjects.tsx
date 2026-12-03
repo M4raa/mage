@@ -70,7 +70,7 @@ export function RecentProjects({
   if (projects.length === 0) return null;
   return (
     <div data-recent-projects="true" className="flex w-[min(520px,90%)] flex-col gap-[8px]">
-      <div className="text-left text-ui-2xs font-bold tracking-[.1em] text-mg-ter">{t('history.recentProjects.title')}</div>
+      <div className="text-left text-ui-2xs font-medium text-mg-ter">{t('history.recentProjects.title')}</div>
       <div className="grid grid-cols-4 gap-[8px]">
         {projects.map((project) => (
           <button

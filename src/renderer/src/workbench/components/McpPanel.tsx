@@ -52,7 +52,7 @@ export function McpPanel(): React.JSX.Element {
   return (
     <div className="flex h-full flex-col">
       <div className="flex shrink-0 items-center justify-between border-b border-mg-border-subtle px-[10px] py-[6px] text-ui-xs text-mg-ter">
-        <span className="font-bold tracking-[.06em]">{t('mcp.inspector.title', { count: tagged.length })}</span>
+        <span className="font-medium">{t('mcp.inspector.title', { count: tagged.length })}</span>
       </div>
       <ul className="flex flex-1 flex-col gap-[6px] overflow-y-auto px-[10px] py-[8px]">
         {tagged.map((server) => (

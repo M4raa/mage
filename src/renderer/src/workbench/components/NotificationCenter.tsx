@@ -71,7 +71,7 @@ function CenterPanel({ onClose }: { readonly onClose: () => void }): React.JSX.E
       className="absolute top-[calc(100%_+_10px)] right-0 flex max-h-[min(420px,70vh)] w-[340px] flex-col rounded-mg-card border border-mg-border-pop bg-mg-popover text-ui-md text-mg-body mg-shadow-pop"
     >
       <div className="flex items-center gap-[6px] border-b border-mg-border-subtle p-[8px_10px]">
-        <span className="flex-1 text-ui-2xs font-bold tracking-[.08em] text-mg-ter">{t('notifications.center.heading')}</span>
+        <span className="flex-1 text-ui-2xs font-medium text-mg-ter">{t('notifications.center.heading')}</span>
         <button onClick={markNotificationsRead} disabled={!anyUnread} className="cursor-pointer rounded-[5px] px-[6px] py-[1px] text-mg-sec hover:bg-mg-hover disabled:cursor-default disabled:opacity-40">
           {t('notifications.center.markRead')}
         </button>

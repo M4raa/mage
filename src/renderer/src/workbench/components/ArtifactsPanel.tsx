@@ -41,7 +41,7 @@ function ConversationArtifacts(): React.JSX.Element {
   return (
     <div className="flex min-h-0 flex-col">
       <div className="flex shrink-0 items-center justify-between gap-[8px] border-b border-mg-border-subtle px-[10px] py-[6px] text-ui-xs text-mg-ter">
-        <span className="font-bold tracking-[.06em]">{t('chat.artifacts.title', { count: cards.length })}</span>
+        <span className="font-medium">{t('chat.artifacts.title', { count: cards.length })}</span>
         <button data-artifacts-open-library onClick={openLibrary} className="rounded-mg-ctl border border-mg-border-ctrl px-[8px] py-[2px] text-ui-sm text-mg-body2 hover:bg-mg-hover">
           {t('chat.artifacts.openLibrary')}
         </button>

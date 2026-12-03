@@ -10939,7 +10939,7 @@ const CHECKS = [
         enElPanel = await page.evaluate(() => {
           const pane = document.querySelector('[data-active-panel="artifacts"]');
           const texto = (pane?.innerText ?? '').replace(/\s+/g, ' ');
-          return { cabecera: /ARTIFACTS \((\d+)\)/.exec(texto)?.[1] ?? null, desborda: pane === null ? null : pane.scrollWidth > pane.clientWidth + 1 };
+          return { cabecera: /Artifacts \((\d+)\)/.exec(texto)?.[1] ?? null, desborda: pane === null ? null : pane.scrollWidth > pane.clientWidth + 1 };
         });
         await boton.click();
         await page.waitForTimeout(CONFIG.settleMs);
@@ -20015,7 +20015,7 @@ async function measureTabContextMenu(page) {
 
   await active.click({ button: 'right' });
   await page.locator(TAB_MENU).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-  const measured = await page.evaluate((selector) => {
+  const measured = await page.evaluate(({ selector, colorHeading }) => {
     const menu = document.querySelector(selector);
     if (menu === null) return null;
     const items = [...menu.querySelectorAll('[role="menuitem"]')];
@@ -20025,11 +20025,11 @@ async function measureTabContextMenu(page) {
       items: items.length,
       // Un subtitulo era un elemento DENTRO del item con su propia linea de texto tenue.
       subtitulos: items.filter((item) => item.querySelector('span, div') !== null).length,
-      color: nodes.filter((node) => node.textContent?.trim() === 'COLOR').length,
+      color: nodes.filter((node) => node.textContent?.trim() === colorHeading).length,
       contadores: items.filter((item) => /\(\d+\)/.test(item.textContent ?? '')).length,
       etiquetas: items.map((item) => (item.textContent ?? '').trim()),
     };
-  }, TAB_MENU);
+  }, { selector: TAB_MENU, colorHeading: ui('tabs.menu.colorHeading') });
   await page.keyboard.press('Escape');
   await page.locator(TAB_MENU).waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
   return { seleccionadas: selected, ...measured, cerrado: await page.locator(TAB_MENU).count() };

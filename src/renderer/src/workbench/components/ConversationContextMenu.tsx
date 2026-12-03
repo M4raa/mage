@@ -136,7 +136,7 @@ export function ConversationContextMenu({
 
         {onAssignProject !== undefined && (
           <>
-            <div className="px-[10px] pt-[5px] text-ui-2xs font-bold tracking-[.06em] text-mg-ter">{t('sidebar.contextMenu.projectHeader')}</div>
+            <div className="px-[10px] pt-[5px] text-ui-2xs font-medium text-mg-ter">{t('sidebar.contextMenu.projectHeader')}</div>
             {projects.map((project) => <MenuItem key={project.id} onClick={() => onAssignProject(project.id)}>{project.name}</MenuItem>)}
             <MenuItem onClick={() => onAssignProject(null)}>{t('sidebar.contextMenu.removeFromProject')}</MenuItem>
             <div className="my-[3px] h-px bg-mg-border-subtle" />
@@ -145,7 +145,7 @@ export function ConversationContextMenu({
         {/* Mover a otra cuenta. */}
         {otherAccounts.length > 0 && (
           <>
-            <div className="px-[10px] pt-[5px] text-ui-2xs font-bold tracking-[.06em] text-mg-ter">{t('sidebar.contextMenu.moveToAccountHeader')}</div>
+            <div className="px-[10px] pt-[5px] text-ui-2xs font-medium text-mg-ter">{t('sidebar.contextMenu.moveToAccountHeader')}</div>
             {otherAccounts.map((account) => (
               <MenuItem key={account.id} disabled={!hasSession} onClick={() => onMove(account.id)}>
                 <span className="inline-flex items-center gap-[7px]">

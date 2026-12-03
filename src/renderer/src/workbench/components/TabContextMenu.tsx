@@ -149,7 +149,7 @@ export function TabContextMenu({
         ))}
 
         <div className="my-[3px] h-px bg-mg-border-subtle" />
-        <div className="px-[10px] pt-[2px] text-ui-2xs font-bold tracking-[.06em] text-mg-ter">{t('tabs.menu.colorHeading')}</div>
+        <div className="px-[10px] pt-[2px] text-ui-2xs font-medium text-mg-ter">{t('tabs.menu.colorHeading')}</div>
         <ColorSwatches selected={colorIndex} onPick={(index) => { onPickColor(index); onClose(); }} />
 
         <div className="my-[3px] h-px bg-mg-border-subtle" />

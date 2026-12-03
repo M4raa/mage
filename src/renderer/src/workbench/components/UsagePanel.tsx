@@ -140,7 +140,7 @@ function UsageBody({ account, usage }: { readonly account: Account; readonly usa
 
       {models.length > 0 && (
         <div className="flex flex-col gap-[8px]">
-          <div className="text-ui-2xs font-bold tracking-[.08em] text-mg-ter">{t('usage.panel.perModel')}</div>
+          <div className="text-ui-2xs font-medium text-mg-ter">{t('usage.panel.perModel')}</div>
           {models.map((bar) => (
             <WindowRow key={bar.label} title={bar.label} pct={bar.pct} label={`${bar.pct}%`} severity={bar.severity} okColor={okColor} />
           ))}
@@ -220,7 +220,7 @@ function AgyUsageSection({ accountId, okColor }: { readonly accountId: string; r
   return (
     <section aria-label={t('usage.panel.agyAria')} data-agy-usage="true" className="flex flex-col gap-[8px] border-t border-mg-border-subtle pt-[10px]">
       <div className="flex items-center justify-between">
-        <div className="text-ui-2xs font-bold tracking-[.08em] text-mg-ter">{t('usage.panel.agyTitle')}</div>
+        <div className="text-ui-2xs font-medium text-mg-ter">{t('usage.panel.agyTitle')}</div>
         <button onClick={load} data-tip={t('usage.panel.agyRefresh')} aria-label={t('usage.panel.agyRefresh')} className="flex h-5 w-5 items-center justify-center rounded-[5px] text-mg-muted hover:bg-mg-hover hover:text-mg-body">
           ⟳
         </button>

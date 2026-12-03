@@ -89,7 +89,7 @@ export function TranscriptContextPanel(): React.JSX.Element {
         />
       )}
       <section data-context-window="true" className="flex flex-col gap-[8px]">
-        <div className="text-ui-2xs font-bold tracking-[.08em] text-mg-ter">{t('chat.context.windowTitle')}</div>
+        <div className="text-ui-2xs font-medium text-mg-ter">{t('chat.context.windowTitle')}</div>
         <ContextBreakdown usage={context.estimated ? undefined : usage} context={context.info} estimated={context.estimated} />
       </section>
       <ConsumedTokens entries={entries.length} isFinal={isFinal} errorMessage={errorMessage} refresh={refresh} totalTokens={totals.totalTokens}>
@@ -99,7 +99,7 @@ export function TranscriptContextPanel(): React.JSX.Element {
       </ConsumedTokens>
       {totals.totalTokens > 0 && (
         <section className="flex flex-col gap-[8px] border-t border-mg-border-subtle pt-[12px]">
-          <div className="text-ui-2xs font-bold tracking-[.08em] text-mg-ter">{t('chat.context.evolutionTitle')}</div>
+          <div className="text-ui-2xs font-medium text-mg-ter">{t('chat.context.evolutionTitle')}</div>
           <ContextEvolutionChart points={series} />
           <CompactionNote count={countCompactBoundaries(entries)} />
         </section>
@@ -140,7 +140,7 @@ function ProviderContextPanel({ provider }: { readonly provider: string }): Reac
         <ContextAdvisor advice={context.advice} canCompact={false} onCompact={() => undefined} />
       )}
       <section data-context-window="true" className="flex flex-col gap-[8px]">
-        <div className="text-ui-2xs font-bold tracking-[.08em] text-mg-ter">{t('chat.context.windowTitle')}</div>
+        <div className="text-ui-2xs font-medium text-mg-ter">{t('chat.context.windowTitle')}</div>
         {context !== null && <ContextBreakdown usage={usage} context={context.info} noBreakdownNote={t('chat.context.noBreakdown', { name })} />}
         {context === null && totals !== undefined && (
           <div className="text-mg-body2">
@@ -152,7 +152,7 @@ function ProviderContextPanel({ provider }: { readonly provider: string }): Reac
       </section>
       <section className="flex flex-col gap-[10px] border-t border-mg-border-subtle pt-[12px]">
         <div className="flex items-center justify-between">
-          <span className="text-ui-2xs font-bold tracking-[.08em] text-mg-ter">{t('chat.context.consumedTitle')}</span>
+          <span className="text-ui-2xs font-medium text-mg-ter">{t('chat.context.consumedTitle')}</span>
           {totals !== undefined && (
             <span className="text-ui-xs text-mg-body" style={{ fontVariantNumeric: 'tabular-nums' }}>
               {formatInteger(totalTokens)} {t('chat.context.tokensUnit')}
@@ -188,7 +188,7 @@ function ConsumedTokens({
   return (
     <section className="flex flex-col gap-[10px] border-t border-mg-border-subtle pt-[12px]">
       <div className="flex items-center justify-between">
-        <span className="text-ui-2xs font-bold tracking-[.08em] text-mg-ter">{t('chat.context.consumedTitle')}</span>
+        <span className="text-ui-2xs font-medium text-mg-ter">{t('chat.context.consumedTitle')}</span>
         <div className="flex items-center gap-[8px]">
           {hint === null && (
             <span className="text-ui-xs text-mg-body" style={{ fontVariantNumeric: 'tabular-nums' }}>

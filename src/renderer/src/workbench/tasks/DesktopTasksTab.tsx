@@ -68,7 +68,7 @@ function DesktopRuns({ runs }: { readonly runs: ReturnType<typeof desktopRunsOf>
   const closeScreen = useWorkbenchStore((s) => s.closeScheduledTasks);
   return (
     <div className="flex flex-col gap-[3px]">
-      <span className="text-ui-sm font-bold tracking-[.06em] text-mg-ter">{t('scheduledTasks.desktopRuns').toUpperCase()}</span>
+      <span className="text-ui-sm font-medium text-mg-ter">{t('scheduledTasks.desktopRuns')}</span>
       {runs.length === 0 && <span className="text-ui-md text-mg-muted">{t('scheduledTasks.desktopNoRuns')}</span>}
       {runs.map(({ item, accountId }) => (
         <button

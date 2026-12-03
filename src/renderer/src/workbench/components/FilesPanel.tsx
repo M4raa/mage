@@ -79,7 +79,7 @@ export function FilesPanel(): React.JSX.Element {
     // error de un adjunto rechazado de tres comprobaciones antes. No la usa ningun codigo de produccion.
     <div data-files-panel="true" className="flex h-full min-h-0 flex-col">
       <div className="flex shrink-0 items-center justify-between border-b border-mg-border-subtle px-[10px] py-[6px] text-ui-xs text-mg-ter">
-        <span className="font-bold tracking-[.04em]">{t('chat.files.title', { count: entries.length })}</span>
+        <span className="font-medium">{t('chat.files.title', { count: entries.length })}</span>
       </div>
       <FileList entries={entries} planNumbers={planNumbers} selectedId={selected?.docId ?? null} git={git} listRef={listRef} listSize={selected === null ? null : listSize} onToggle={toggle} />
       {selected !== null && (

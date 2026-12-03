@@ -30,7 +30,7 @@ export function ReleaseNotesPane({ focused, split }: { readonly focused: boolean
       }`}
     >
       <nav aria-label={t('settings.releaseNotes.versionsAria')} className="flex w-[168px] shrink-0 flex-col gap-[1px] overflow-y-auto border-r border-mg-border p-[12px]">
-        <div className="mb-[6px] px-[10px] text-ui-2xs font-bold tracking-[.1em] text-mg-ter">{t('settings.releaseNotes.versionsHeading')}</div>
+        <div className="mb-[6px] px-[10px] text-ui-2xs font-medium text-mg-ter">{t('settings.releaseNotes.versionsHeading')}</div>
         {entries.map((candidate) => {
           const current = candidate.version === entry?.version;
           return (

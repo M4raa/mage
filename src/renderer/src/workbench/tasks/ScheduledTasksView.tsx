@@ -144,7 +144,7 @@ function TaskRuns({ task }: { readonly task: TaskRecord }): React.JSX.Element | 
   if (runs.length === 0) return null;
   return (
     <div data-scheduled-runs={task.id} className="flex flex-col gap-[2px] border-t border-mg-border-subtle pt-[6px]">
-      <span className="text-ui-sm font-bold tracking-[.06em] text-mg-ter">{t('scheduledTasks.runs').toUpperCase()}</span>
+      <span className="text-ui-sm font-medium text-mg-ter">{t('scheduledTasks.runs')}</span>
       {runs.map(({ item, accountId }) => (
         <button
           key={item.sessionId} data-scheduled-run={item.sessionId}

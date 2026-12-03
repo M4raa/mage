@@ -393,7 +393,7 @@ function useAgyInstalled(needed: boolean): boolean | null {
 function Field({ label, children }: { readonly label: string; readonly children: React.ReactNode }): React.JSX.Element {
   return (
     <label className="flex flex-col gap-[6px]">
-      <span className="text-ui-sm font-bold tracking-[.06em] text-mg-ter">{label.toUpperCase()}</span>
+      <span className="text-ui-sm font-medium text-mg-ter">{label}</span>
       {children}
     </label>
   );
