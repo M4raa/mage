@@ -23,7 +23,7 @@ export function mergeIntoDraft(messages: readonly QueuedMessage[], draft: Prompt
     for (const attachment of message.attachments) attachments.push({ attachment, byteLength: base64ByteLength(attachment.data), sourcePath: null });
   }
   pushText(texts, shiftImageTokens(draft.text, attachments.length));
-  return { text: texts.join(JOIN), attachments: [...attachments, ...draft.attachments], mentions: draft.mentions };
+  return { text: texts.join(JOIN), attachments: [...attachments, ...draft.attachments], mentions: draft.mentions, documents: draft.documents };
 }
 
 function pushText(texts: string[], text: string): void {

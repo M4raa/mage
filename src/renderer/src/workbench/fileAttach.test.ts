@@ -58,6 +58,12 @@ describe('fileMentionOf', () => {
     expect(await fileMentionOf('a.txt', '/otra/a.txt', { cwd: '/p', lookup })).toEqual({ kind: 'path', absPath: '/otra/a.txt' });
     expect(lookup).not.toHaveBeenCalled();
   });
+  it('fileMentionOf_pdfFueraDeLaCarpeta_path', async () => {
+    const lookup = vi.fn();
+    // La política (ficha o ruta) se decide después, con `planFileAttach`: aquí sigue siendo `path`.
+    expect(await fileMentionOf('informe.pdf', '/otra/informe.pdf', { cwd: '/p', lookup })).toEqual({ kind: 'path', absPath: '/otra/informe.pdf' });
+    expect(lookup).not.toHaveBeenCalled();
+  });
   it('fileMentionOf_dentroYIndexado_mention', async () => {
     const found = candidate('a.md');
     const lookup = vi.fn().mockResolvedValue(found);

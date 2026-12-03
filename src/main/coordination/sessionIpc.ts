@@ -1,6 +1,6 @@
 import type { IpcMainInvokeEvent } from 'electron';
 import { IpcChannel } from '@shared/ipc';
-import type { AdoptableSession, CreateSessionParams, CreateSessionResult, ImageAttachment } from '@shared/ipc';
+import type { AdoptableSession, CreateSessionParams, CreateSessionResult, DocumentRef, ImageAttachment } from '@shared/ipc';
 import type { CloseReceipt, ConversationSnapshot } from '@shared/coordination';
 import {
   RENDERER_ANSWER_PERMISSION_SCHEMA,
@@ -17,6 +17,7 @@ import {
   UPDATE_QUEUED_SCHEMA,
 } from '@shared/sessionInput';
 import { ELICITATION_ANSWER_SCHEMA } from '@shared/elicitation';
+import type { LoadedDocuments } from '../attachments/documentLoader';
 import type { SessionManager } from '../engine/sessionManager';
 import { parseDiverge, parseRewindApply, parseRewindPlan } from './rewindInput';
 import type { RewindCoordinator } from './rewindCoordinator';
@@ -52,6 +53,9 @@ export interface SessionIpcDeps {
   readonly rewind: Pick<RewindCoordinator, 'plan' | 'apply' | 'diverge'>;
   readonly createSession: (event: IpcMainInvokeEvent, params: CreateSessionParams) => CreateSessionResult;
   readonly validateAttachments: (attachments: readonly ImageAttachment[] | undefined) => readonly ImageAttachment[];
+  // Lee del disco los documentos que el renderer manda por ruta (`existing` son las imagenes que ya llegan por IPC, para
+  // validar el mensaje entero). Lanza si alguno falla: el mensaje no se envia.
+  readonly loadDocuments: (refs: readonly DocumentRef[], existing: readonly ImageAttachment[]) => Promise<LoadedDocuments>;
   // Carpeta scratch AISLADA por conversación (subdir único y vacío), ya creada y canonizada.
   readonly newScratchDir: () => string;
   // ¿Puede el webContents `senderId` dar órdenes a esta sesión? (su dueño o la ventana principal). Una sesión
@@ -78,9 +82,13 @@ export function registerSessionIpc(deps: SessionIpcDeps): void {
 
   handle(IpcChannel.SessionCreate, (event, params) => deps.createSession(event, params as CreateSessionParams));
   // Los adjuntos se validan también AQUÍ (el renderer valida por cortesía; esta es la frontera de verdad).
+  // Con documentos por ruta, se cargan ANTES de enviar: si uno falla el mensaje no sale y el borrador se queda.
   handle(IpcChannel.SessionSendMessage, (event, arg) => {
-    const params = authorize(event, IpcChannel.SessionSendMessage, parseSessionInput(RENDERER_SEND_MESSAGE_SCHEMA, arg, IpcChannel.SessionSendMessage));
-    return coordinator.send({ ...params, attachments: deps.validateAttachments(params.attachments) });
+    const { documents, ...params } = authorize(event, IpcChannel.SessionSendMessage, parseSessionInput(RENDERER_SEND_MESSAGE_SCHEMA, arg, IpcChannel.SessionSendMessage));
+    const attachments = deps.validateAttachments(params.attachments);
+    if (documents === undefined || documents.length === 0) return coordinator.send({ ...params, attachments });
+    return deps.loadDocuments(documents, attachments).then((loaded) =>
+      coordinator.send({ ...params, text: `${params.text}${loaded.text}`, attachments: [...attachments, ...loaded.attachments] }));
   });
   handle(IpcChannel.SessionAnswerPermission, (event, arg) => {
     const params = authorize(event, IpcChannel.SessionAnswerPermission, parseSessionInput(RENDERER_ANSWER_PERMISSION_SCHEMA, arg, IpcChannel.SessionAnswerPermission));
@@ -112,12 +120,16 @@ export function registerSessionIpc(deps: SessionIpcDeps): void {
 type Authorize = <T extends { readonly sessionId: string }>(event: IpcMainInvokeEvent, channel: string, value: T) => T;
 
 // Los tres canales del rewind: validan con `rewindInput`, comprueban al emisor y, en `apply`, los adjuntos.
-function registerRewind({ handle, rewind, validateAttachments }: SessionIpcDeps, authorize: Authorize): void {
+function registerRewind({ handle, rewind, validateAttachments, loadDocuments }: SessionIpcDeps, authorize: Authorize): void {
   handle(IpcChannel.SessionRewindPlan, (event, arg) =>
     rewind.plan(authorize(event, IpcChannel.SessionRewindPlan, parseRewindPlan(arg, IpcChannel.SessionRewindPlan))));
   handle(IpcChannel.SessionRewindApply, (event, arg) => {
-    const params = authorize(event, IpcChannel.SessionRewindApply, parseRewindApply(arg, IpcChannel.SessionRewindApply));
-    return rewind.apply({ ...params, attachments: validateAttachments(params.attachments) });
+    const { documents, ...params } = authorize(event, IpcChannel.SessionRewindApply, parseRewindApply(arg, IpcChannel.SessionRewindApply));
+    const attachments = validateAttachments(params.attachments);
+    // Solo `retry` reenvia el mensaje, y su texto sale de la transcripcion (con el texto de Office y de ficheros ya dentro):
+    // de los documentos solo se vuelven a adjuntar los PDF.
+    if (params.action !== 'retry' || documents === undefined || documents.length === 0) return rewind.apply({ ...params, attachments });
+    return loadDocuments(documents, attachments).then((loaded) => rewind.apply({ ...params, attachments: [...attachments, ...loaded.attachments] }));
   });
   handle(IpcChannel.SessionDiverge, (event, arg) =>
     rewind.diverge(authorize(event, IpcChannel.SessionDiverge, parseDiverge(arg, IpcChannel.SessionDiverge))));

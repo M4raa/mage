@@ -2867,7 +2867,7 @@ const CHECKS = [
           const dev = window.__mageDev;
           dev.store.getState().setActiveTab(id);
           dev.store.getState().renameTab(id, 'Título I3');
-          dev.store.getState().setDraft(id, { text: 'borrador I3', attachments: [], mentions: [] });
+          dev.store.getState().setDraft(id, { text: 'borrador I3', attachments: [], mentions: [], documents: [] });
           const s = dev.store.getState();
           const hojaDe = (node, tab) => (node.kind === 'leaf' ? (node.tabIds.includes(tab) ? node : null) : (hojaDe(node.a, tab) ?? hojaDe(node.b, tab)));
           const hoja = hojaDe(s.splitLayout, id);
@@ -5477,7 +5477,7 @@ const CHECKS = [
       const caso = (m) => m !== null && Math.abs(m.masBottom - m.enviarBottom) <= 2 && m.editorRight <= m.enviarLeft + 1 && m.controlesTop >= m.filaBottom - 1;
       try {
         const vacio = await medir();
-        await page.evaluate((id) => window.__mageDev.store.getState().setDraft(id, { text: 'a '.repeat(400), attachments: [], mentions: [] }), tabId);
+        await page.evaluate((id) => window.__mageDev.store.getState().setDraft(id, { text: 'a '.repeat(400), attachments: [], mentions: [], documents: [] }), tabId);
         await page.waitForTimeout(CONFIG.settleMs * 3);
         const largo = await medir();
         // Con el texto largo el editor crece hacia arriba: enviar se queda abajo y por encima de él no hay texto.
@@ -6795,7 +6795,7 @@ const CHECKS = [
           const queue = document.querySelector('[data-send-queue]');
           return { parar: withLabel(window.__mageDev.t('prompt.stop.ariaLabel')), cola: queue?.textContent, colaDesactivado: queue?.disabled, retorno: withLabel(window.__mageDev.t('menu.action.promptSend')) };
         });
-        await page.evaluate((id) => window.__mageDev.store.getState().setDraft(id, { text: 'hola', attachments: [], mentions: [] }), tabId);
+        await page.evaluate((id) => window.__mageDev.store.getState().setDraft(id, { text: 'hola', attachments: [], mentions: [], documents: [] }), tabId);
         const claude = await openMeasureClose();
         await setProvider('agy');
         const agy = await openMeasureClose();
@@ -7490,7 +7490,7 @@ const CHECKS = [
       });
       await openTemporaryConversation(page);
       const tabId = await page.evaluate(() => window.__mageDev.store.getState().activeTabId);
-      await page.evaluate((id) => window.__mageDev.store.getState().setDraft(id, { text: '1. uno\n2. dos\n3. tres', attachments: [], mentions: [] }), tabId);
+      await page.evaluate((id) => window.__mageDev.store.getState().setDraft(id, { text: '1. uno\n2. dos\n3. tres', attachments: [], mentions: [], documents: [] }), tabId);
       await page.waitForTimeout(CONFIG.settleMs);
       const numeros = await page.evaluate(() =>
         [...document.querySelectorAll('[data-prompt-editor="true"] .cm-mg-ordinal')].map((node) => ({
@@ -13331,13 +13331,14 @@ const CHECKS = [
     },
   },
   {
-    // Punto 15 de P-043 (D1): «Adjuntar archivo» con ficheros REALES (`DOM.setFileInputFiles`, así tienen ruta). Dentro de la
-    // carpeta entra como mención `@ruta` con su ficha; fuera, como su ruta entre comillas invertidas. No envía nada.
-    name: 'Punto 15: adjuntar un fichero que no es imagen lo menciona; fuera de la carpeta deja su ruta',
+    // Punto 15: «Adjuntar archivo» con ficheros REALES (`DOM.setFileInputFiles`, así tienen ruta). Dentro de la
+    // carpeta entra como mención `@ruta` con su ficha; fuera, un fichero que no se puede adjuntar (bytes 0) deja su ruta entre
+    // comillas invertidas (uno de texto o un PDF de fuera es ficha: lo miden las comprobaciones «Adjuntos:»). No envía nada.
+    name: 'Punto 15: adjuntar un fichero que no es imagen lo menciona; fuera de la carpeta, un fichero no adjuntable deja su ruta',
     async run(page, { userDataDir }) {
       const fuera = fs.mkdtempSync(path.join(os.tmpdir(), 'mage-verify-adjunto-'));
-      const ajeno = path.join(fuera, 'ajeno.txt');
-      fs.writeFileSync(ajeno, 'fuera de la carpeta');
+      const ajeno = path.join(fuera, 'ajeno.bin');
+      fs.writeFileSync(ajeno, Buffer.from([0x00, 0x01, 0x02, 0x00]));
       const cdp = await page.context().newCDPSession(page);
       try {
         return await withMentionTab(page, userDataDir, async ({ tabId, cwd }) => {
@@ -13350,7 +13351,7 @@ const CHECKS = [
           await elegir(path.join(cwd, 'notas.md'));
           await page.locator('[data-mention-chip="notas.md"]').first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
           await elegir(ajeno);
-          await page.waitForFunction((id) => (window.__mageDev.store.getState().draftByChat[id]?.text ?? '').includes('ajeno.txt'), tabId, { timeout: CONFIG.actionTimeoutMs });
+          await page.waitForFunction((id) => (window.__mageDev.store.getState().draftByChat[id]?.text ?? '').includes('ajeno.bin'), tabId, { timeout: CONFIG.actionTimeoutMs });
           const borrador = await page.evaluate((id) => {
             const d = window.__mageDev.store.getState().draftByChat[id];
             return { texto: d?.text ?? '', menciones: (d?.mentions ?? []).map((m) => m.relPath), imagenes: d?.attachments.length ?? 0 };
@@ -13363,6 +13364,85 @@ const CHECKS = [
         await cdp.detach();
         fs.rmSync(fuera, { recursive: true, force: true });
       }
+    },
+  },
+  {
+    // Documentos de fuera de la carpeta con ficheros REALES (`DOM.setFileInputFiles`): con Claude, un PDF y un DOCX quedan
+    // como fichas de documento (solo su ruta viaja, main los leerá al enviar) y la ruta no se pega en el texto. No envía nada.
+    name: 'Adjuntos: un PDF y un DOCX de fuera de la carpeta en Claude quedan como fichas, no como su ruta',
+    async run(page, { runDir }) {
+      return withDocumentTab(page, 'claude', async ({ tabId, cdp, fixtures }) => {
+        await attachFilesTo(cdp, tabId, [fixtures.pdf, fixtures.docx]);
+        await waitForDocuments(page, tabId, 2);
+        await page.screenshot({ path: path.join(runDir, 'adjuntos-fichas-de-documento.png') });
+        const borrador = await draftDocumentsOf(page, tabId);
+        const fichas = await page.locator('[data-document-chip]').count();
+        const ok = fichas === 2 && borrador.documentos.length === 2 && borrador.documentos.every((d) => d.path.startsWith(fixtures.dir)) && !borrador.texto.includes('informe') && borrador.menciones === 0;
+        return { ok, detail: JSON.stringify({ borrador, fichas, aviso: borrador.aviso, dir: fixtures.dir }) };
+      });
+    },
+  },
+  {
+    // Lo mismo en una pestaña de Codex: un PDF de fuera deja su ruta entre comillas invertidas (Codex lo lee por ruta) y un
+    // DOCX queda como ficha, porque main manda su texto extraído a todos los proveedores. No envía nada.
+    name: 'Adjuntos: en Codex un PDF de fuera deja su ruta y un DOCX de fuera queda como ficha',
+    async run(page) {
+      return withDocumentTab(page, 'codex', async ({ tabId, cdp, fixtures }) => {
+        await attachFilesTo(cdp, tabId, [fixtures.pdf, fixtures.docx]);
+        await waitForDocuments(page, tabId, 1);
+        const borrador = await draftDocumentsOf(page, tabId);
+        const fichas = await page.locator('[data-document-chip]').evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-document-chip')));
+        const ok = fichas.length === 1 && fichas[0] === 'informe.docx' && borrador.documentos.length === 1 && borrador.documentos[0].name === 'informe.docx' && borrador.texto.includes(`\`${fixtures.pdf}\``);
+        return { ok, detail: JSON.stringify({ borrador, fichas, pdf: fixtures.pdf }) };
+      });
+    },
+  },
+  {
+    // Punto 38: «Usar la ruta» cambia la ficha de un PDF por su ruta en el texto; un texto de fuera queda como ficha; un fichero que
+    // no se puede adjuntar (un ejecutable) deja su ruta y lo avisa con su nombre. Ficheros REALES, sin enviar nada.
+    name: 'Adjuntos: «Usar la ruta» cambia la ficha por su ruta y un fichero que no se puede adjuntar deja su ruta con aviso',
+    async run(page, { runDir }) {
+      return withDocumentTab(page, 'claude', async ({ tabId, cdp, fixtures }) => {
+        const pane = `[data-pane-tab-id="${tabId}"]`;
+        await attachFilesTo(cdp, tabId, [fixtures.pdf]);
+        await page.locator(`${pane} [data-document-chip="informe.pdf"]`).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        await page.locator(`${pane} [data-use-path="informe.pdf"]`).click();
+        await page.locator(`${pane} [data-document-chip="informe.pdf"]`).waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+        const trasUsarLaRuta = await draftDocumentsOf(page, tabId);
+        await attachFilesTo(cdp, tabId, [fixtures.txt]);
+        await page.locator(`${pane} [data-document-chip="notas.txt"][data-document-kind="text"]`).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        await attachFilesTo(cdp, tabId, [fixtures.exe]);
+        await page.locator(`${pane} [data-attach-notice]`).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        await page.screenshot({ path: path.join(runDir, 'adjuntos-usar-la-ruta-y-aviso.png') });
+        const aviso = await page.locator(`${pane} [data-attach-notice]`).textContent();
+        const final = await draftDocumentsOf(page, tabId);
+        const ok = trasUsarLaRuta.documentos.length === 0 && trasUsarLaRuta.texto.includes(`\`${fixtures.pdf}\``)
+          && final.documentos.length === 1 && final.documentos[0].name === 'notas.txt' && final.texto.includes(`\`${fixtures.exe}\``)
+          && !final.texto.includes('notas.txt') && (aviso ?? '').includes('programa.exe');
+        return { ok, detail: JSON.stringify({ trasUsarLaRuta, final, aviso }) };
+      });
+    },
+  },
+  {
+    // La burbuja del usuario con documentos enviados por ruta los pinta por su NOMBRE (no hay turno: se inyecta el bloque que
+    // dejaría el envío, con la misma forma que el optimista del store).
+    name: 'Adjuntos: la burbuja del usuario pinta sus documentos con su nombre',
+    async run(page, { runDir }) {
+      return withDocumentTab(page, 'claude', async ({ tabId }) => {
+        await page.evaluate((id) => {
+          const block = {
+            kind: 'user', id: 'vg-documentos', text: 'mira esto', time: '', attachments: [], nativeId: null,
+            documents: [{ name: 'informe.pdf', kind: 'pdf' }, { name: 'informe.docx', kind: 'office' }],
+            documentRefs: [{ path: '/f/informe.pdf', name: 'informe.pdf' }, { path: '/f/informe.docx', name: 'informe.docx' }],
+          };
+          window.__mageDev.store.setState((s) => ({ blocksByChat: { ...s.blocksByChat, [id]: [block] } }));
+        }, tabId);
+        await page.locator('[data-user-document]').first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        await page.screenshot({ path: path.join(runDir, 'adjuntos-burbuja-con-documentos.png') });
+        const nombres = await page.locator('[data-user-document]').evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-user-document')));
+        const ok = nombres.length === 2 && nombres[0] === 'informe.pdf' && nombres[1] === 'informe.docx';
+        return { ok, detail: JSON.stringify({ nombres }) };
+      });
     },
   },
   {
@@ -18808,6 +18888,79 @@ function writeMentionFixtures(cwd) {
   fs.writeFileSync(path.join(cwd, 'notas.md'), 'hola desde notas\n');
   fs.writeFileSync(path.join(cwd, 'src', 'util.ts'), 'export const util = 1;\n');
   fs.writeFileSync(path.join(cwd, 'pixel.png'), Buffer.from(MENTION_PNG_BASE64, 'base64'));
+}
+
+// Documentos de prueba FUERA de la carpeta de la pestaña: un PDF mínimo y un DOCX generado en el momento (sin binarios en el repo).
+function writeDocumentFixtures() {
+  const { strToU8, zipSync } = requireFromHere('fflate');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mage-verify-documentos-'));
+  const pdf = path.join(dir, 'informe.pdf');
+  const docx = path.join(dir, 'informe.docx');
+  fs.writeFileSync(pdf, '%PDF-1.4\n%%EOF\n');
+  fs.writeFileSync(docx, zipSync({ 'word/document.xml': strToU8('<w:document><w:body><w:p><w:r><w:t>Hola</w:t></w:r></w:p></w:body></w:document>') }));
+  // Un texto (ficha `text`) y un ejecutable (con bytes 0: no se puede adjuntar, deja su ruta).
+  const txt = path.join(dir, 'notas.txt');
+  const exe = path.join(dir, 'programa.exe');
+  fs.writeFileSync(txt, 'unas notas de fuera de la carpeta\n');
+  fs.writeFileSync(exe, Buffer.from([0x4d, 0x5a, 0x00, 0x00, 0x03, 0x00]));
+  return { dir, pdf, docx, txt, exe };
+}
+
+// «+» con ficheros reales: se elige en el `<input type=file>` de la pestaña, como «Punto 15».
+async function attachFilesTo(cdp, tabId, files) {
+  const { root } = await cdp.send('DOM.getDocument', { depth: 0 });
+  const { nodeId } = await cdp.send('DOM.querySelector', { nodeId: root.nodeId, selector: `[data-pane-tab-id="${tabId}"] input[data-attach-input="image"]` });
+  await cdp.send('DOM.setFileInputFiles', { nodeId, files });
+}
+
+// Lo que el borrador de la pestaña lleva de documentos, de menciones y de texto, y el aviso de la barra (`role="alert"`).
+function draftDocumentsOf(page, tabId) {
+  return page.evaluate((id) => {
+    const draft = window.__mageDev.store.getState().draftByChat[id];
+    const aviso = document.querySelector(`[data-pane-tab-id="${id}"] [role="alert"]`)?.textContent ?? null;
+    return { texto: draft?.text ?? '', documentos: (draft?.documents ?? []).map((d) => ({ name: d.name, path: d.path, kind: d.kind })), menciones: draft?.mentions.length ?? 0, aviso };
+  }, tabId);
+}
+
+// Espera a que el borrador tenga `count` fichas y a que se pinten. Sin llegar al tope no lanza: la comprobación mide y
+// cuenta en su detalle lo que hay (con el aviso de la barra), que es más útil que un «Timeout».
+async function waitForDocuments(page, tabId, count) {
+  await page
+    .waitForFunction(({ id, wanted }) => (window.__mageDev.store.getState().draftByChat[id]?.documents.length ?? 0) === wanted, { id: tabId, wanted: count }, { timeout: CONFIG.actionTimeoutMs })
+    .catch(() => undefined);
+  await page.waitForTimeout(CONFIG.settleMs);
+}
+
+// Pestaña temporal (la de por defecto, o con el proveedor cambiado a `provider` solo en la interfaz: no arranca ninguna
+// sesión) y los documentos de prueba fuera de su carpeta. Afirma el proveedor de la pestaña antes de medir; cierra la pestaña y
+// borra los ficheros aunque `body` falle.
+async function withDocumentTab(page, provider, body) {
+  const fixtures = writeDocumentFixtures();
+  const cdp = await page.context().newCDPSession(page);
+  let tabId = null;
+  try {
+    await openTemporaryConversation(page);
+    tabId = await page.evaluate((wanted) => {
+      const dev = window.__mageDev;
+      const id = dev.store.getState().activeTabId;
+      if (wanted !== 'claude') dev.store.setState((s) => ({ tabs: s.tabs.map((t) => (t.id === id ? { ...t, provider: wanted } : t)) }));
+      return id;
+    }, provider);
+    const actual = await page.evaluate((id) => window.__mageDev.store.getState().tabs.find((t) => t.id === id)?.provider ?? null, tabId);
+    if (actual !== provider) return { ok: false, detail: `la pestaña de prueba es de «${actual}» y se esperaba «${provider}»` };
+    await clearPrompt(page);
+    return await body({ tabId, cdp, fixtures });
+  } finally {
+    if (tabId !== null) {
+      await page.evaluate((id) => {
+        const state = window.__mageDev.store.getState();
+        state.setDraft(id, null);
+        return state.closeTab(id);
+      }, tabId);
+    }
+    await cdp.detach();
+    fs.rmSync(fixtures.dir, { recursive: true, force: true });
+  }
 }
 
 // Pestaña del runtime propio contra el servidor falso, con su carpeta y los tres ficheros. Cierra la pestaña, borra el proveedor y

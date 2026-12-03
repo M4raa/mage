@@ -497,6 +497,9 @@ export interface SendMessageParams {
   // Imagenes adjuntas (2.12.1). `data` es base64 SIN el prefijo `data:`. AUSENTE o [] = mensaje de solo
   // texto, y entonces el adapter manda EXACTAMENTE el payload de siempre (`content` como string).
   readonly attachments?: readonly ImageAttachment[];
+  // Documentos por ruta. Solo los manda el renderer: el esquema del host no los admite y main los consume en el IPC
+  // (los convierte en `attachments` y texto antes de llegar al coordinador).
+  readonly documents?: readonly DocumentRef[];
   // F2.2: id del envío, generado por quien envía. Reenviar el mismo devuelve el mismo recibo sin enviar dos
   // veces; si el mensaje espera en la cola, es su id. Ausente = main genera uno.
   readonly commandId?: string;
@@ -539,6 +542,9 @@ export interface SessionIdleState { readonly keepAliveActive: boolean; readonly 
 export interface RewindApplyParams {
   readonly sessionId: string; readonly point: RewindPointRef; readonly action: 'rewind' | 'retry';
   readonly restoreFiles: boolean; readonly saveCopy: boolean; readonly attachments?: readonly ImageAttachment[];
+  // Documentos por ruta que Reintentar vuelve a adjuntar (main solo los carga en `retry` y solo aporta sus PDF: el texto
+  // de Office y de ficheros ya va dentro del texto del mensaje que reenvia).
+  readonly documents?: readonly DocumentRef[];
 }
 export interface RewindApplyResult {
   readonly draft: string;                                  // texto para el cuadro de texto ('' en retry)
@@ -559,6 +565,13 @@ export type DivergeResult =
 export interface ImageAttachment {
   readonly mediaType: 'image/png' | 'image/jpeg' | 'image/webp' | 'image/gif' | 'application/pdf';
   readonly data: string;
+}
+
+// Documento que el renderer manda POR RUTA (no por contenido): main lo lee del disco al enviar, decide su clase por los
+// bytes y lo convierte en adjunto (PDF) o en texto (Office y texto). `name` es el que ve el modelo y la burbuja.
+export interface DocumentRef {
+  readonly path: string;
+  readonly name: string;
 }
 
 // Cambio de modelo en caliente (M2.4, solo Claude): aplica al siguiente turno de la sesion.

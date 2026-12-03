@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { localized } from '@shared/i18n/localizedText';
 import { noticeTextFor } from './cliNotices';
 
 describe('noticeTextFor', () => {
@@ -34,6 +35,12 @@ describe('noticeTextFor', () => {
     const resetsAtMs = new Date(2026, 8, 29, 15, 0).getTime();
 
     expect(noticeTextFor({ kind: 'rate_limit', summary: '', resetsAtMs })).toMatch(/^Límite de uso alcanzado · se restablece a las .*15.*00/);
+  });
+
+  it('noticeTextFor_mediaRemoved_textoTraducido', () => {
+    const text = noticeTextFor({ kind: 'notice', localized: localized('events.cli.mediaRemoved') });
+
+    expect(text).toBe('Claude no pudo leer un adjunto y lo quitó; el turno sigue sin él');
   });
 
   it('noticeTextFor_hookNotification_noVaAlHilo', () => {

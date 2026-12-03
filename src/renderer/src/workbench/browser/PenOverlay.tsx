@@ -16,7 +16,7 @@ const STROKE_COLOR = '#00c800';
 const STROKE_WIDTH = 3;
 const ARROW_HEAD_PX = 12;
 const ARROW_HEAD_ANGLE = Math.PI / 6;
-const EMPTY_DRAFT = { text: '', attachments: [], mentions: [] };
+const EMPTY_DRAFT = { text: '', attachments: [], mentions: [], documents: [] };
 const TOOLS: readonly { readonly kind: BrowserPenStrokeKind; readonly label: 'chat.browser.penToolPen' | 'chat.browser.penToolBox' | 'chat.browser.penToolArrow' }[] = [
   { kind: 'pen', label: 'chat.browser.penToolPen' },
   { kind: 'box', label: 'chat.browser.penToolBox' },

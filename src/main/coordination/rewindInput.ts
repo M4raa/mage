@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { RewindApplyParams, DivergeParams, RewindPlanParams } from '@shared/ipc';
-import { ATTACHMENT_SCHEMA, MAX_ID_CHARS, parseSessionInput } from '@shared/sessionInput';
+import { ATTACHMENT_SCHEMA, DOCUMENT_REFS_SCHEMA, MAX_ID_CHARS, parseSessionInput } from '@shared/sessionInput';
 
 // Esquemas de entrada de los tres canales del rewind (F4.4/F4.5). Frontera de verdad: todo `.strict()` y acotado.
 
@@ -24,6 +24,7 @@ const REWIND_APPLY_SCHEMA = z.object({
   restoreFiles: z.boolean(),
   saveCopy: z.boolean(),
   attachments: z.array(ATTACHMENT_SCHEMA).optional(),
+  documents: DOCUMENT_REFS_SCHEMA,
 }).strict();
 
 const DIVERGE_SCHEMA = z.object({ sessionId: id, point: REWIND_POINT_SCHEMA }).strict();

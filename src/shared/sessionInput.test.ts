@@ -101,6 +101,33 @@ describe('RENDERER_SEND_MESSAGE_SCHEMA', () => {
   it('sendMessage_esquemaDelHost_noAceptaMode', () => {
     expect(() => parseSessionInput(SEND_MESSAGE_SCHEMA, { sessionId: 's', text: 'x', mode: 'steer' }, 'canal')).toThrow();
   });
+
+  it('sendMessageSchemaHost_documents_rechazado', () => {
+    const withDocuments = { sessionId: 's', text: 'x', documents: [{ path: '/etc/passwd', name: 'passwd' }] };
+
+    expect(() => parseSessionInput(SEND_MESSAGE_SCHEMA, withDocuments, 'canal')).toThrow(/documents/);
+  });
+
+  it('rendererSendMessage_documents_loAcepta', () => {
+    const documents = [{ path: '/docs/informe.pdf', name: 'informe.pdf' }];
+
+    expect(parseSessionInput(RENDERER_SEND_MESSAGE_SCHEMA, { sessionId: 's', text: 'x', documents }, 'canal').documents).toEqual(documents);
+  });
+
+  it.each([
+    ['rutaVacia', { path: '', name: 'a.pdf' }],
+    ['nombreVacio', { path: '/docs/a.pdf', name: '' }],
+    ['rutaDeMasDe4096', { path: `/${'a'.repeat(4096)}`, name: 'a.pdf' }],
+    ['campoDeMas', { path: '/docs/a.pdf', name: 'a.pdf', kind: 'pdf' }],
+  ])('rendererSendMessage_documento_%s_lanza', (_name, document) => {
+    expect(() => parseSessionInput(RENDERER_SEND_MESSAGE_SCHEMA, { sessionId: 's', text: 'x', documents: [document] }, 'canal')).toThrow(/documents/);
+  });
+
+  it('rendererSendMessage_veintiunDocumentos_lanza', () => {
+    const documents = Array.from({ length: 21 }, (_unused, index) => ({ path: `/docs/${index}.pdf`, name: `${index}.pdf` }));
+
+    expect(() => parseSessionInput(RENDERER_SEND_MESSAGE_SCHEMA, { sessionId: 's', text: 'x', documents }, 'canal')).toThrow(/documents/);
+  });
 });
 
 describe('UPDATE_QUEUED_SCHEMA', () => {

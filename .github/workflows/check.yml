@@ -16,8 +16,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     env:
       # Limitar workers por timeouts bajo carga con la concurrencia por defecto. No ampliar timeouts.
-      VITEST_MAX_THREADS: 2
-      VITEST_MIN_THREADS: 1
+      VITEST_MAX_WORKERS: 2
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4

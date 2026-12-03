@@ -180,7 +180,12 @@ function appendAssistant(entry: TranscriptEntry, blocks: Block[], toolIndexById:
     return;
   }
   // Error de la API (401, 500…): el CLI lo persiste como `assistant` sintético con `isApiErrorMessage: true`. No lo dijo
-  // el agente: se pinta como el mismo bloque de error que en vivo.
+  // el agente: se pinta como el mismo bloque de error que en vivo. Salvo `media_removed` (el CLI quitó un documento y el turno
+  // siguió): línea de aviso, como en vivo. El campo persistido no está medido, por eso se aceptan `apiError` y `api_error`.
+  if (isRecord(entry.raw) && entry.raw.isApiErrorMessage === true && isMediaRemoved(entry.raw)) {
+    blocks.push({ kind: 'system', id: blockId(entry.index, 0), text: t('events.cli.mediaRemoved') });
+    return;
+  }
   if (isRecord(entry.raw) && entry.raw.isApiErrorMessage === true) {
     blocks.push({ kind: 'error', id: blockId(entry.index, 0), message: t('events.cli.apiError', { detail: assistantText(entry.raw).trim() }) });
     return;
@@ -336,6 +341,12 @@ function blockId(entryIndex: number, slot: number): string {
 function formatTime(timestampMs: number | null): string {
   if (timestampMs === null) return '';
   return formatClockTime(timestampMs);
+}
+
+const MEDIA_REMOVED = 'media_removed';
+
+function isMediaRemoved(raw: Record<string, unknown>): boolean {
+  return raw.apiError === MEDIA_REMOVED || raw.api_error === MEDIA_REMOVED;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

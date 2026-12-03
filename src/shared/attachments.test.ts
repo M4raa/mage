@@ -3,10 +3,13 @@ import { UserFacingError } from './i18n/localizedText';
 import {
   MAX_ATTACHMENT_BYTES,
   MAX_ATTACHMENTS,
+  MAX_MESSAGE_ATTACHMENT_BYTES,
+  MAX_PDF_BYTES,
   assertPastedImages,
   sourcePathOf,
   validateAttachment,
   validateAttachmentSet,
+  validateMessageAttachments,
   type ImageAttachmentMeta,
 } from './attachments';
 
@@ -59,7 +62,7 @@ describe('validateAttachment', () => {
     expect((thrown as UserFacingError).localized).toEqual({ key: 'errors.attachments.imageTooLarge', values: { size: '5,0 MiB', max: '5,0 MiB' } });
   });
 
-  it('validateAttachmentSet_undecimoAdjunto_lanzaConClaveYCifrasComoTexto', () => {
+  it('validateAttachmentSet_adjuntoVeintiuno_lanzaConClaveYCifrasComoTexto', () => {
     const existing = Array.from({ length: MAX_ATTACHMENTS }, () => png(10));
     const thrown = catchError(() => validateAttachmentSet(existing, [{ mediaType: 'image/png', byteLength: 10 }], ES));
 
@@ -82,6 +85,58 @@ describe('validateAttachment', () => {
     expect(() => validateAttachment({ mediaType: 'image/png', byteLength: 0 }, ES)).toThrow(/tamaño de imagen inválido: 0/i);
     expect(() => validateAttachment({ mediaType: 'image/png', byteLength: -5 }, ES)).toThrow(/inválido: -5/i);
   });
+
+  it('validateAttachment_pdf20MiB_acepta', () => {
+    expect(validateAttachment({ mediaType: 'application/pdf', byteLength: MAX_PDF_BYTES }, ES).byteLength).toBe(MAX_PDF_BYTES);
+  });
+
+  it('validateAttachment_pdf20MiBMas1_lanzaConClaveDeDocumento', () => {
+    const thrown = catchError(() => validateAttachment({ mediaType: 'application/pdf', byteLength: MAX_PDF_BYTES + 1 }, ES)) as UserFacingError;
+
+    expect(thrown.localized).toEqual({ key: 'errors.attachments.documentTooLarge', values: { size: '20,0 MiB', max: '20,0 MiB' } });
+  });
+
+  it('validateAttachment_imagen5MiBMas1_lanzaAunqueCabriaComoPdf', () => {
+    const thrown = catchError(() => validateAttachment({ mediaType: 'image/png', byteLength: MAX_ATTACHMENT_BYTES + 1 }, ES)) as UserFacingError;
+
+    expect(thrown.localized.key).toBe('errors.attachments.imageTooLarge');
+  });
+
+  it('validateAttachment_topeExplicito_sustituyeAlDelTipo', () => {
+    const thrown = catchError(() => validateAttachment({ mediaType: 'application/pdf', byteLength: MAX_ATTACHMENT_BYTES + 1 }, ES, MAX_ATTACHMENT_BYTES)) as UserFacingError;
+
+    expect(thrown.localized).toEqual({ key: 'errors.attachments.documentTooLarge', values: { size: '5,0 MiB', max: '5,0 MiB' } });
+  });
+});
+
+describe('validateMessageAttachments', () => {
+  it('validateMessageAttachments_imagenYPdfDentroDeLosTopes_devuelveLosValidados', () => {
+    const result = validateMessageAttachments([{ mediaType: 'image/png', byteLength: MAX_ATTACHMENT_BYTES }, { mediaType: 'application/pdf', byteLength: 10 * 1024 * 1024 }], ES);
+
+    expect(result).toHaveLength(2);
+  });
+
+  it('validateMessageAttachments_veintiunAdjuntos_lanza', () => {
+    const all = Array.from({ length: MAX_ATTACHMENTS + 1 }, () => png(10));
+    const thrown = catchError(() => validateMessageAttachments(all, ES)) as UserFacingError;
+
+    expect(thrown.localized).toEqual({ key: 'errors.attachments.tooMany', values: { max: '20', count: '21' } });
+  });
+
+  it('validateMessageAttachments_totalSupera20MiB_lanza', () => {
+    const all = [{ mediaType: 'application/pdf', byteLength: MAX_PDF_BYTES }, png(1024)];
+    const thrown = catchError(() => validateMessageAttachments(all, ES)) as UserFacingError;
+
+    expect(thrown.localized.key).toBe('errors.attachments.totalTooLarge');
+  });
+
+  it('validateMessageAttachments_exactamente20MiB_acepta', () => {
+    expect(validateMessageAttachments([{ mediaType: 'application/pdf', byteLength: MAX_MESSAGE_ATTACHMENT_BYTES }], ES)).toHaveLength(1);
+  });
+
+  it('validateMessageAttachments_vacio_devuelveVacio', () => {
+    expect(validateMessageAttachments([], ES)).toEqual([]);
+  });
 });
 
 describe('validateAttachmentSet', () => {
@@ -95,7 +150,7 @@ describe('validateAttachmentSet', () => {
     expect(result).toEqual([png(10), { mediaType: 'image/webp', byteLength: 20 }]);
   });
 
-  it('validateAttachmentSet_undecimoAdjunto_lanza', () => {
+  it('validateAttachmentSet_adjuntoVeintiuno_lanza', () => {
     const existing = Array.from({ length: MAX_ATTACHMENTS }, () => png(10));
 
     expect(() => validateAttachmentSet(existing, [{ mediaType: 'image/png', byteLength: 10 }], ES)).toThrow(/no más de 20|no se pueden adjuntar más de 20/i);

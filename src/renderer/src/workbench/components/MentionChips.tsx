@@ -6,6 +6,7 @@ import { chipDelivery, type MentionFailure } from '../mentionDraft';
 import type { MentionPreviews } from '../useMentionPreviews';
 import { Icon } from './Icon';
 import { MENTION_KIND_ICON } from './MentionPopover';
+import { UsePathButton } from './UsePathButton';
 
 // Fichas de los ficheros mencionados con `@` (Q06), en la fila de los adjuntos.
 
@@ -27,9 +28,10 @@ interface MentionChipProps {
   readonly failure: MentionFailure | undefined;
   readonly previews: MentionPreviews;
   readonly onRemove: () => void;
+  readonly onUsePath: () => void;
 }
 
-function MentionChip({ mention, provider, failure, previews, onRemove }: MentionChipProps): React.JSX.Element {
+function MentionChip({ mention, provider, failure, previews, onRemove, onUsePath }: MentionChipProps): React.JSX.Element {
   const t = useT();
   const name = baseName(mention.relPath);
   const preview = previews.get(mention.absPath);
@@ -61,6 +63,7 @@ function MentionChip({ mention, provider, failure, previews, onRemove }: Mention
           {t('prompt.mentions.pathOnly')}
         </span>
       )}
+      <UsePathButton name={name} onUse={onUsePath} />
       <button onClick={onRemove} aria-label={t('prompt.mentions.remove', { name })} className="flex h-[14px] w-[14px] items-center justify-center rounded-full text-mg-sec hover:bg-mg-hover">
         <Icon name="close" size={10} />
       </button>
@@ -74,13 +77,14 @@ export interface MentionChipsProps {
   readonly failures: ReadonlyMap<string, MentionFailure>;
   readonly previews: MentionPreviews;
   readonly onRemove: (mention: MentionCandidate) => void;
+  readonly onUsePath: (mention: MentionCandidate) => void;
 }
 
-export function MentionChips({ mentions, provider, failures, previews, onRemove }: MentionChipsProps): React.JSX.Element {
+export function MentionChips({ mentions, provider, failures, previews, onRemove, onUsePath }: MentionChipsProps): React.JSX.Element {
   return (
     <>
       {mentions.map((mention) => (
-        <MentionChip key={mention.absPath} mention={mention} provider={provider} failure={failures.get(mention.relPath)} previews={previews} onRemove={() => onRemove(mention)} />
+        <MentionChip key={mention.absPath} mention={mention} provider={provider} failure={failures.get(mention.relPath)} previews={previews} onRemove={() => onRemove(mention)} onUsePath={() => onUsePath(mention)} />
       ))}
     </>
   );

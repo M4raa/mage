@@ -20,7 +20,7 @@ import { sendNowAvailability } from '../sendNow';
 import { providerLabel } from '../accountView';
 import { offersResumeOnReset } from '../resumeOnResetTab';
 import type { SendMode } from '@shared/coordination';
-import type { ImageAttachment, PendingAttachment, PromptDraft } from '../types';
+import type { DraftDocument, ImageAttachment, PendingAttachment, PromptDraft } from '../types';
 import { buildSlashCatalog, insertSlashCommand, slashQueryAt, slashSuggestionsAt, type SlashCommand } from '../slashCommands';
 import { useActiveAccountDir, useCachedCommandCatalog } from '../commandCatalogStore';
 import { mergeStaleSkills } from '../skillCatalogChanges';
@@ -47,9 +47,14 @@ import { lookupCandidate } from '../useMentionSuggestions';
 import { addMention, applyResolution, failedMentions, insertMention, mentionQueryAt, mentionToken, reconcileMentions, removeMentionToken, type MentionFailure } from '../mentionDraft';
 import { useMentionPreviews } from '../useMentionPreviews';
 import { MentionChips } from './MentionChips';
+import { DocumentChips } from './DocumentChips';
+import { UsePathButton } from './UsePathButton';
+import { replaceByPath, type UsePathTarget } from '../usePath';
+import { addDocument, documentRefsOf, documentSizeProblem, removeDocument } from '../documentDraft';
+import { documentKindOfBytes, planFileAttach, type DocumentKind } from '@shared/mentionDelivery';
 import { useMentionSuggestions } from '../useMentionSuggestions';
 import { MentionPopover } from './MentionPopover';
-import type { MentionCandidate } from '@shared/mentions';
+import { SNIFF_BYTES, type MentionCandidate } from '@shared/mentions';
 
 // Referencia ESTABLE para el selector de zustand (un array nuevo por render seria un bucle).
 const NO_MODELS: readonly ProviderModel[] = [];
@@ -106,9 +111,20 @@ async function readImageFile(file: File, sourcePath: string | null): Promise<Pen
   };
 }
 
+// La cabecera de un fichero de fuera de la carpeta, para saber si es texto. null si no se puede leer (una carpeta soltada,
+// un fichero que ya no esta): entonces no se adjunta, se deja su ruta y el aviso lo dice.
+async function readFileHead(file: File): Promise<Uint8Array | null> {
+  try {
+    return new Uint8Array(await file.slice(0, SNIFF_BYTES).arrayBuffer());
+  } catch (err) {
+    console.warn(`No se pudo leer la cabecera de ${file.name}:`, describeError(err));
+    return null;
+  }
+}
+
 // Referencia ESTABLE para "esta pestaña no tiene borrador": un objeto nuevo por render haria que el
 // selector de zustand viera un valor distinto siempre y repintara la barra en bucle.
-const EMPTY_DRAFT: PromptDraft = { text: '', attachments: [], mentions: [] };
+const EMPTY_DRAFT: PromptDraft = { text: '', attachments: [], mentions: [], documents: [] };
 const NO_FAILURES: ReadonlyMap<string, MentionFailure> = new Map();
 
 // El aviso de un envio rechazado: una frase por ficha que falla, con el nombre del fichero.
@@ -249,7 +265,11 @@ export function PromptBar({ fileDropRef }: PromptBarProps = {}): React.JSX.Eleme
   const setDraft = useWorkbenchStore((s) => s.setDraft);
   const text = draft.text;
   const attachments = draft.attachments;
-  const setText = (next: string): void => setDraft(activeTabId, { text: next, attachments, mentions: reconcileMentions(next, draftOf(activeTabId).mentions) });
+  // Menciones y documentos se leen del store, no del cierre: una ficha puede haber llegado mientras se escribia.
+  const setText = (next: string): void => {
+    const latest = draftOf(activeTabId);
+    setDraft(activeTabId, { text: next, attachments: latest.attachments, mentions: reconcileMentions(next, latest.mentions), documents: latest.documents });
+  };
   // Autocompletado de comandos "/" (M2.6): indice seleccionado + flag de descartado (Escape).
   const [slashIndex, setSlashIndex] = useState(0);
   const [slashDismissed, setSlashDismissed] = useState(false);
@@ -261,8 +281,11 @@ export function PromptBar({ fileDropRef }: PromptBarProps = {}): React.JSX.Eleme
   const [error, setError] = useState<string | null>(null);
   const rowRef = useRef<HTMLDivElement>(null);
   // La barra no se remonta al cambiar de pestaña (ver el borrador, arriba): sin esto, un error de la
-  // pestaña A (p. ej. «mas de 10 imagenes») se quedaba pintado en B para siempre.
+  // pestaña A (p. ej. «más de 20 adjuntos») se quedaba pintado en B para siempre.
   useEffect(() => setError(null), [activeTabId]);
+  // Aviso (no error) de un adjunto que se dejó como ruta: se va al cambiar de pestaña, al enviar o al adjuntar otra cosa.
+  const [notice, setNotice] = useState<string | null>(null);
+  useEffect(() => setNotice(null), [activeTabId]);
   // Editor WYSIWYG (2.7). El handle expone lo unico que la barra necesita del editor: foco, estado de
   // texto y aplicar un resultado de `promptEditing`. Con el se van el `pendingSelectionRef` del
   // textarea (CodeMirror aplica seleccion en la misma transaccion) y el efecto de auto-crecimiento (que
@@ -339,7 +362,7 @@ export function PromptBar({ fileDropRef }: PromptBarProps = {}): React.JSX.Eleme
     if (at === null) return;
     const inserted = insertMention(state.value, at, candidate.relPath);
     const latest = draftOf(activeTabId);
-    setDraft(activeTabId, { text: inserted.text, attachments: latest.attachments, mentions: addMention(latest.mentions, candidate) });
+    setDraft(activeTabId, { ...latest, text: inserted.text, mentions: addMention(latest.mentions, candidate) });
     editor.applyTextState({ value: inserted.text, selectionStart: inserted.cursor, selectionEnd: inserted.cursor });
   };
   // Fichas en rojo tras un envio rechazado (`missing` / `outsideFolder`) y envio en curso: la resolucion de main es
@@ -391,17 +414,19 @@ export function PromptBar({ fileDropRef }: PromptBarProps = {}): React.JSX.Eleme
   // manda el borrador SIN el marcador huerfano.
   const submit = (override?: string, mode: SendMode = 'queue'): void => {
     const trimmed = (override ?? text).trim();
-    // Con adjuntos, un mensaje SIN texto es valido (mandar solo una imagen es un caso real).
-    if ((trimmed.length === 0 && attachments.length === 0) || disabled || resolvingRef.current) return;
+    // Con adjuntos o documentos, un mensaje SIN texto es valido (mandar solo una imagen o un PDF es un caso real).
+    if ((trimmed.length === 0 && attachments.length === 0 && draft.documents.length === 0) || disabled || resolvingRef.current) return;
     const sent = attachments.map((a) => a.attachment);
-    // Las rutas se quedan en el renderer (solo la burbuja las usa al copiar, U51): no viajan con `sent`.
-    const options: SendOptions = { mode, attachmentPaths: attachments.map((a) => a.sourcePath) };
+    // Las rutas se quedan en el renderer (solo la burbuja las usa al copiar, U51): no viajan con `sent`. Los documentos
+    // viajan SOLO por su ruta y nombre: main los lee del disco al enviar.
+    const options: SendOptions = { mode, attachmentPaths: attachments.map((a) => a.sourcePath), documents: documentRefsOf(draft.documents) };
     if (draft.mentions.length > 0) {
       void sendWithMentions(trimmed, sent, options);
       return;
     }
     setDraft(activeTabId, null);
     setError(null);
+    setNotice(null);
     void sendActiveMessage(trimmed, sent, options);
   };
 
@@ -414,6 +439,7 @@ export function PromptBar({ fileDropRef }: PromptBarProps = {}): React.JSX.Eleme
     resolvingRef.current = true;
     setResolving(true);
     setError(null);
+    setNotice(null);
     setMentionFailures(NO_FAILURES);
     try {
       const resolution = await window.mage.resolveMentions({ cwd: activeTab.cwd, accountDir: activeTab.resolvedConfigDir ?? activeTab.accountId, provider: activeTab.provider, refs });
@@ -423,11 +449,12 @@ export function PromptBar({ fileDropRef }: PromptBarProps = {}): React.JSX.Eleme
         setError(mentionFailureMessages(failures, draft.mentions));
         return;
       }
-      const merged = applyResolution(trimmed, sent, resolution);
+      const merged = applyResolution({ text: trimmed, attachments: sent, documents: [] }, resolution);
       validateAttachmentSet([], merged.attachments.map((a) => ({ mediaType: a.mediaType, byteLength: base64ByteLength(a.data) })), activeFormatLocale());
       setDraft(tabId, null);
-      // Los PDF de las menciones van detrás de las imágenes: `attachmentPaths` sigue alineado por índice.
-      void sendMessageToTab(tabId, merged.text, merged.attachments, options);
+      // Los PDF y Office de las menciones viajan por su ruta (`documents`), delante de las fichas del borrador: main los lee
+      // al enviar y los pone detrás de las imágenes, así que `attachmentPaths` sigue alineado por índice.
+      void sendMessageToTab(tabId, merged.text, merged.attachments, { ...options, documents: [...merged.documents, ...(options.documents ?? [])] });
     } catch (err) {
       console.warn('No se pudieron resolver las menciones:', describeError(err));
       setError(t('errors.mentions.resolveFailed', { error: describeError(err) }));
@@ -439,12 +466,17 @@ export function PromptBar({ fileDropRef }: PromptBarProps = {}): React.JSX.Eleme
 
   const removeMention = (mention: MentionCandidate): void => {
     const latest = draftOf(activeTabId);
-    setDraft(activeTabId, { text: removeMentionToken(latest.text, mention.relPath), attachments: latest.attachments, mentions: latest.mentions.filter((m) => m.absPath !== mention.absPath) });
+    setDraft(activeTabId, { ...latest, text: removeMentionToken(latest.text, mention.relPath), mentions: latest.mentions.filter((m) => m.absPath !== mention.absPath) });
+  };
+
+  const removeDocumentChip = (document: DraftDocument): void => {
+    const latest = draftOf(activeTabId);
+    setDraft(activeTabId, { ...latest, documents: removeDocument(latest.documents, document.path) });
   };
 
   // #24: el botón de enviar hace lo mismo que Enter cuando Enter envía: el borrador entero y, si el cursor
   // está en un item de lista VACÍO, sin su marcador huérfano. Vacío o sin pestaña, no se puede pulsar.
-  const canSend = !disabled && !resolving && (text.trim().length > 0 || attachments.length > 0);
+  const canSend = !disabled && !resolving && (text.trim().length > 0 || attachments.length > 0 || draft.documents.length > 0);
   // El borrador tal como lo mandaría Enter: entero y, si el cursor está en un item de lista VACÍO, sin su marcador huérfano.
   const draftToSend = (): string | undefined => {
     const state = currentTextState();
@@ -507,7 +539,7 @@ export function PromptBar({ fileDropRef }: PromptBarProps = {}): React.JSX.Eleme
   const removeDeletedImageAttachments = (value: string): void => {
     const latest = draftOf(activeTabId);
     const result = reconcileImageTokens(latest.text, value, latest.attachments);
-    setDraft(activeTabId, { text: result.text, attachments: result.attachments, mentions: reconcileMentions(result.text, latest.mentions) });
+    setDraft(activeTabId, { ...latest, text: result.text, attachments: result.attachments, mentions: reconcileMentions(result.text, latest.mentions) });
     const editor = editorRef.current;
     if (result.text === value || editor === null) return;
     const caret = Math.min(editor.getTextState().selectionStart, result.text.length);
@@ -670,7 +702,7 @@ export function PromptBar({ fileDropRef }: PromptBarProps = {}): React.JSX.Eleme
       .then((candidates) => {
         // Del store, no del cierre: mientras se leia, el usuario pudo seguir escribiendo.
         const latest = draftOf(tabId);
-        setDraft(tabId, { text: latest.text, attachments: [...latest.attachments, ...candidates], mentions: latest.mentions });
+        setDraft(tabId, { ...latest, attachments: [...latest.attachments, ...candidates] });
       })
       .catch((err: unknown) => setError(t('prompt.attach.failed', { error: err instanceof Error ? err.message : String(err) })))
       .finally(() => {
@@ -695,24 +727,52 @@ export function PromptBar({ fileDropRef }: PromptBarProps = {}): React.JSX.Eleme
   const attachOtherFiles = async (files: readonly File[]): Promise<void> => {
     const tabId = activeTabId;
     const ctx = { cwd: tabCwd, lookup: (relPath: string) => (mentionTab === null ? Promise.resolve(null) : lookupCandidate(mentionTab, relPath)) };
+    setNotice(null);
     try {
-      for (const file of files) applyFileMention(tabId, await fileMentionOf(file.name, window.mage.pathForFile(file), ctx));
+      for (const file of files) {
+        const outcome = await fileMentionOf(file.name, window.mage.pathForFile(file), ctx);
+        // Solo un fichero de fuera de la carpeta necesita su clase: se mira su cabecera, como hace main al enviar.
+        const head = outcome.kind === 'path' ? await readFileHead(file) : null;
+        const kind = head === null ? null : documentKindOfBytes(file.name, head);
+        applyFileMention(tabId, outcome, file, kind);
+      }
     } catch (err) {
       setError(t('prompt.attach.failed', { error: describeError(err) }));
     }
   };
 
-  const applyFileMention = (tabId: string, outcome: FileMention): void => {
+  // Un fichero de fuera de la carpeta que `planFileAttach` manda a ficha (PDF, Office o texto, segun el proveedor). Un documento
+  // que ya pasa del tope de su clase se rechaza aqui, con su nombre, sin esperar al envio.
+  const attachAsDocument = (tabId: string, absPath: string, file: File, kind: DocumentKind): void => {
+    const document: DraftDocument = { path: absPath, name: file.name, bytes: file.size, kind };
+    const problem = documentSizeProblem(document, activeFormatLocale());
+    if (problem !== null) {
+      setError(t('prompt.attach.failed', { error: renderLocalized(t, problem) }));
+      return;
+    }
+    const latest = draftOf(tabId);
+    setDraft(tabId, { ...latest, documents: addDocument(latest.documents, document) });
+  };
+
+  // `kind` es la clase de un fichero de fuera de la carpeta (null si no se puede adjuntar). Lo que no se adjunta deja su ruta Y lo dice.
+  const applyFileMention = (tabId: string, outcome: FileMention, file: File, kind: DocumentKind | null): void => {
     if (outcome.kind === 'noPath') {
       setError(t('prompt.attach.failed', { error: t('prompt.attach.noDiskPath', { name: outcome.name }) }));
       return;
+    }
+    if (outcome.kind === 'path') {
+      if (kind !== null && planFileAttach(kind, providerId) === 'document') {
+        attachAsDocument(tabId, outcome.absPath, file, kind);
+        return;
+      }
+      setNotice(t('prompt.attach.pathInstead', { name: file.name }));
     }
     const latest = draftOf(tabId);
     const editor = editorRef.current;
     const end = latest.text.length;
     const next = insertAtCursor(editor?.getTextState() ?? { value: latest.text, selectionStart: end, selectionEnd: end }, outcome.kind === 'mention' ? `${mentionToken(outcome.candidate.relPath)} ` : pathNoteText(outcome.absPath));
     const mentions = outcome.kind === 'mention' ? addMention(latest.mentions, outcome.candidate) : latest.mentions;
-    setDraft(tabId, { text: next.value, attachments: latest.attachments, mentions });
+    setDraft(tabId, { ...latest, text: next.value, mentions });
     editor?.applyTextState(next);
   };
 
@@ -740,10 +800,21 @@ export function PromptBar({ fileDropRef }: PromptBarProps = {}): React.JSX.Eleme
     editor.applyTextState(insertImageTokens(editor.getTextState(), fromN, count));
   };
 
+  // «Usar la ruta» (punto 38): el adjunto se va y su ruta queda en el texto, en el sitio de su token o en el cursor.
+  const swapAttachmentForPath = (target: UsePathTarget): void => {
+    setError(null);
+    setNotice(null);
+    const editor = editorRef.current;
+    const latest = draftOf(activeTabId);
+    const result = replaceByPath(latest, target, editor?.getTextState() ?? { value: latest.text, selectionStart: latest.text.length, selectionEnd: latest.text.length });
+    setDraft(activeTabId, result.draft);
+    editor?.applyTextState(result.state);
+  };
+
   // Quitar la miniatura N quita su token y renumera los de detras (igual que la lista de adjuntos).
   const removeAttachment = (index: number): void => {
     setError(null);
-    setDraft(activeTabId, { text: removeImageToken(text, index + 1), attachments: attachments.filter((_, i) => i !== index), mentions: draft.mentions });
+    setDraft(activeTabId, { ...draftOf(activeTabId), text: removeImageToken(text, index + 1), attachments: attachments.filter((_, i) => i !== index), mentions: draft.mentions });
   };
 
   return (
@@ -754,6 +825,15 @@ export function PromptBar({ fileDropRef }: PromptBarProps = {}): React.JSX.Eleme
         <div role="alert" className="mb-[6px] flex items-center gap-[8px] text-[10.5px] text-mg-danger">
           <span className="min-w-0 flex-1">{error}</span>
           <button onClick={() => setError(null)} aria-label={t('prompt.error.close')} className="shrink-0 opacity-70 hover:opacity-100">
+            <Icon name="close" size={11} label={t('prompt.error.close')} />
+          </button>
+        </div>
+      )}
+
+      {notice !== null && (
+        <div role="status" data-attach-notice="true" className="mb-[6px] flex items-center gap-[8px] rounded-[7px] border border-mg-warn-border bg-mg-warn-bg px-[10px] py-[5px] text-[11px] text-mg-warn-text">
+          <span className="min-w-0 flex-1">{notice}</span>
+          <button onClick={() => setNotice(null)} aria-label={t('prompt.error.close')} className="shrink-0 opacity-70 hover:opacity-100">
             <Icon name="close" size={11} label={t('prompt.error.close')} />
           </button>
         </div>
@@ -774,7 +854,7 @@ export function PromptBar({ fileDropRef }: PromptBarProps = {}): React.JSX.Eleme
       )}
 
       {/* Tira de adjuntos (2.12.1): las imagenes que se van a enviar con este mensaje. */}
-      {(attachments.length > 0 || draft.mentions.length > 0) && (
+      {(attachments.length > 0 || draft.mentions.length > 0 || draft.documents.length > 0) && (
         <div className="mb-[8px] flex flex-wrap items-center gap-[6px]">
           {attachments.map((item, index) => (
             <div key={`${item.attachment.data.slice(0, 24)}-${index}`} className="relative">
@@ -793,6 +873,9 @@ export function PromptBar({ fileDropRef }: PromptBarProps = {}): React.JSX.Eleme
               >
                 {index + 1}
               </span>
+              {item.sourcePath !== null && (
+                <UsePathButton name={t('prompt.attach.thumbAlt', { n: index + 1 })} onUse={() => swapAttachmentForPath({ kind: 'image', index })} className="absolute bottom-[3px] right-[3px]" />
+              )}
               <button
                 onClick={() => removeAttachment(index)}
                 aria-label={t('prompt.attach.remove', { n: index + 1 })}
@@ -802,7 +885,8 @@ export function PromptBar({ fileDropRef }: PromptBarProps = {}): React.JSX.Eleme
               </button>
             </div>
           ))}
-          <MentionChips mentions={draft.mentions} provider={providerId} failures={mentionFailures} previews={previews} onRemove={removeMention} />
+          <MentionChips mentions={draft.mentions} provider={providerId} failures={mentionFailures} previews={previews} onRemove={removeMention} onUsePath={(mention) => swapAttachmentForPath({ kind: 'mention', mention })} />
+          <DocumentChips documents={draft.documents} onRemove={removeDocumentChip} onUsePath={(document) => swapAttachmentForPath({ kind: 'document', path: document.path })} />
         </div>
       )}
 

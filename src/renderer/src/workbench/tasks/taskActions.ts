@@ -29,7 +29,7 @@ export function realStartTaskDeps(): StartTaskDeps {
       return { accountDir: tab.resolvedConfigDir ?? tab.accountId, provider: tab.provider };
     },
     resolveMentions: (params) => window.mage.resolveMentions(params),
-    sendMessageToTab: (tabId, text, attachments) => store().sendMessageToTab(tabId, text, attachments),
+    sendMessageToTab: (tabId, text, attachments, options) => store().sendMessageToTab(tabId, text, attachments, options),
   };
 }
 

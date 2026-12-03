@@ -265,6 +265,29 @@ describe('normalizeRawEvent: el turno', () => {
     expect(events).toEqual([{ kind: 'error', localized: localized('events.cli.apiError', { detail: 'Invalid API key · Fix external API key' }) }]);
   });
 
+  // Línea medida (CLI 2.1.x, un DOCX que la API no pudo procesar), con los ids redactados.
+  const mediaRemovedRaw = () => ({
+    type: 'assistant', error: 'invalid_request', is_api_error_message: true, api_error: 'media_removed',
+    api_error_params: { media: 'document', media_reason: 'unprocessable' },
+    message: {
+      model: '<synthetic>', role: 'assistant', stop_reason: 'tool_use',
+      content: [{ type: 'text', text: 'API Error: a document in the conversation could not be processed and was removed. Re-read the file with a different approach if you still need it.' }],
+    },
+    parent_tool_use_id: null, session_id: '<uuid>', uuid: '<uuid>',
+  });
+
+  it('normalizeAssistant_mediaRemoved_esNotice', () => {
+    const events = normalizeRawEvent(mediaRemovedRaw());
+
+    expect(events).toEqual([{ kind: 'notice', localized: localized('events.cli.mediaRemoved') }]);
+  });
+
+  it('normalizeAssistant_otroApiError_sigueSiendoError', () => {
+    const events = normalizeRawEvent({ ...mediaRemovedRaw(), api_error: 'otra_cosa' });
+
+    expect(events.map((e) => e.kind)).toEqual(['error']);
+  });
+
   it('normalizeRawEvent_assistantConIsApiErrorFalse_sigueSiendoTexto', () => {
     const events = normalizeRawEvent(apiErrorRaw(false));
 

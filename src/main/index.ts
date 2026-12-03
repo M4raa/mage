@@ -113,8 +113,9 @@ import { buildAboutInfo } from './about/aboutService';
 import type { MemoryFile } from '@shared/memory';
 import type { MageEvent, SlashCommandInfo } from '@shared/events';
 import { localized, localizedFromError, localizedWithParts, renderForLog, UserFacingError, type LocalizedText } from '@shared/i18n/localizedText';
-import type { ImageAttachment, KeepAliveStats, LibraryTarget, McpRegistrationResult, ProviderProbeParams } from '@shared/ipc';
-import { base64ByteLength, ERROR_FORMAT_LOCALE, validateAttachmentSet } from '@shared/attachments';
+import type { KeepAliveStats, LibraryTarget, McpRegistrationResult, ProviderProbeParams } from '@shared/ipc';
+import { loadDocuments } from './attachments/documentLoader';
+import { validateAttachments } from './attachments/ipcAttachments';
 import type { EffectiveSettings, InstructionsFile, ProjectFileContent, ReadProjectFileParams, WriteProjectFileParams } from '@shared/ipc';
 import type { ConversationSummary, DeleteConversationParams, MigrateConversationResult, MoveConversationParams, MoveConversationResult } from '@shared/conversations';
 import type { PersistedWorkspace } from '@shared/state';
@@ -2240,18 +2241,6 @@ function fileSystemDeps(): Omit<AtomicWriteDeps, never> {
   };
 }
 
-// Valida los adjuntos que llegan por IPC. Lanza con el motivo (el renderer lo pinta): un adjunto que se
-// cae en silencio es peor que un error, porque el usuario cree que mando algo que no mando.
-function validateAttachments(attachments: readonly ImageAttachment[] | undefined): readonly ImageAttachment[] {
-  if (attachments === undefined || attachments.length === 0) return [];
-  validateAttachmentSet(
-    [],
-    attachments.map((attachment) => ({ mediaType: attachment.mediaType, byteLength: base64ByteLength(attachment.data) })),
-    ERROR_FORMAT_LOCALE,
-  );
-  return attachments;
-}
-
 // Escribe la cache del catalogo de una cuenta. Best-effort: un fallo de disco aqui NO puede tumbar la
 // sesion (es una cache que se regenera al siguiente turno), pero tampoco se traga en silencio.
 // Ultimo catalogo escrito por cuenta, serializado. El catalogo se re-pide al final de CADA turno y
@@ -3394,6 +3383,7 @@ function registerSessionIpc1(): void {
     rewind: createRewindCoordinator(),
     createSession: createSessionFromIpc,
     validateAttachments,
+    loadDocuments: (refs, existing) => loadDocuments(refs, { realpath: nodeRealpath, stat: statBytes, readHead: readHeadBytes, readFile }, existing),
     listAdoptable: () => adoptableSessions.list(liveIdsOf),
     attachWindow: (event, sessionId) => attachWindowToHostSession(event.sender, sessionId),
     // D-M11: el registro de delegaciones es un suscriptor más del coordinador; no cuenta como cliente que mantenga viva la sesión; tampoco la marca de la cuenta dueña.

@@ -15,7 +15,7 @@ const recordOf = (d: TaskDraft): TaskRecord => ({
   enabled: true, nextRunAtMs: null, lastRun: null,
 });
 
-const okResolution =(text: string): MentionResolution => ({ text, attachments: [], outcomes: [] });
+const okResolution =(text: string): MentionResolution => ({ text, attachments: [], documents: [], outcomes: [] });
 
 function fakeDeps(over: Partial<StartTaskDeps> = {}): { deps: StartTaskDeps; calls: string[]; sent: { text: string }[]; resolved: MentionResolveParams[]; attached: { tabId: string; taskId: string }[] } {
   const calls: string[] = [];
@@ -69,8 +69,21 @@ describe('startTask', () => {
     expect(sent[0]?.text).toBe('Haz el informe[a.pdf,c.md][b.txt]');
   });
 
+  it('startTask_documentosPorRuta_viajanEnElEnvioEnElOrdenDeLasCarpetas', async () => {
+    const withPath = async (params: MentionResolveParams): Promise<MentionResolution> => ({
+      ...okResolution(''),
+      documents: params.refs.map((ref) => ({ path: ref.absPath, name: ref.relPath })),
+    });
+    const options: unknown[] = [];
+    const { deps } = fakeDeps({ resolveMentions: withPath, sendMessageToTab: async (_tabId, _text, _attachments, sendOptions) => { options.push(sendOptions); } });
+
+    await startTask(draft({ documents: ['/work/a.pdf', '/other/b.docx'] }), deps);
+
+    expect(options).toEqual([{ documents: [{ path: '/work/a.pdf', name: 'a.pdf' }, { path: '/other/b.docx', name: 'b.docx' }] }]);
+  });
+
   it('startTask_documentoFalla_noEnvia', async () => {
-    const failing = async (): Promise<MentionResolution> => ({ text: '', attachments: [], outcomes: [{ relPath: 'a.pdf', outcome: 'missing', kind: null }] });
+    const failing = async (): Promise<MentionResolution> => ({ text: '', attachments: [], documents: [], outcomes: [{ relPath: 'a.pdf', outcome: 'missing', kind: null }] });
     const { deps, sent } = fakeDeps({ resolveMentions: failing });
     await expect(startTask(draft({ documents: ['/work/a.pdf'] }), deps)).rejects.toThrow('/work/a.pdf');
     expect(sent).toHaveLength(0);

@@ -37,7 +37,8 @@ import { SentAttachmentCards } from './SentAttachmentCards';
 import { splitSentAttachments } from '../sentAttachments';
 import { chatRows, currentTurnSummary, runsText, stickResetKey, type ChatRow } from '../chatVisibility';
 import { currentThinkingTurn, liveThinkingKey, thinkingElapsedMs, type ThinkingBlock } from '../threadThinking';import { usePaneTabId, usePaneTranscriptStore } from '../paneContext';
-import type { Block, ImageAttachment } from '../types';
+import type { Block, BlockDocument, ImageAttachment } from '../types';
+import { DOCUMENT_KIND_ICON } from './DocumentChips';
 import { classifySystemWrapper } from '@shared/systemWrappers';
 import { firstVisibleRow, restoreLocation, type ChatScrollSpot, type RestoreLocation } from '../chatScrollMemory';
 import { AT_BOTTOM_PX, INITIAL_ANCHOR, appendedTailKeys, nextListAnchor, resetAway, settleAtBottom, watchChatBottom, type AwayState, type FrameApi, type ListAnchor } from '../chatListAnchor';
@@ -1068,6 +1069,7 @@ function UserBlock({ block }: { readonly block: Extract<Block, { kind: 'user' }>
         </Collapsible>
         {sent.files.length > 0 && <SentAttachmentCards files={sent.files} />}
         {block.attachments.length > 0 && <UserAttachments attachments={block.attachments} />}
+        {block.documents !== undefined && block.documents.length > 0 && <UserDocuments documents={block.documents} />}
       </div>
     </div>
   );
@@ -1261,6 +1263,21 @@ function UserAttachments({ attachments }: { readonly attachments: readonly Image
           </span>
         ),
       )}
+    </div>
+  );
+}
+
+// Documentos que el usuario mando por ruta (fichas de PDF, Office o texto): su nombre, con el icono de su clase. Los PDF
+// que vuelven de la transcripcion no pasan por aqui: son adjuntos y siguen con la ficha generica de `UserAttachments`.
+function UserDocuments({ documents }: { readonly documents: readonly BlockDocument[] }): React.JSX.Element {
+  return (
+    <div className="flex flex-wrap gap-[6px] pt-[2px]">
+      {documents.map((document, index) => (
+        <span key={index} data-user-document={document.name} className="inline-flex items-center gap-[6px] rounded-[8px] border border-mg-border-subtle px-[8px] py-[4px] text-[12px]">
+          <Icon name={DOCUMENT_KIND_ICON[document.kind]} size={14} />
+          <span className="font-mono">{document.name}</span>
+        </span>
+      ))}
     </div>
   );
 }

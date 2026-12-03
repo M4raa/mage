@@ -1056,6 +1056,7 @@ export interface MessageValues {
   readonly "errors.artifacts.badStatus": { readonly "account": string | number; readonly "status": string | number };
   readonly "errors.artifacts.sessionExpired": { readonly "account": string | number };
   readonly "errors.artifacts.tooLarge": { readonly "file": string | number; readonly "limitKib": string | number };
+  readonly "errors.attachments.documentTooLarge": { readonly "max": string | number; readonly "size": string | number };
   readonly "errors.attachments.imageTooLarge": { readonly "max": string | number; readonly "size": string | number };
   readonly "errors.attachments.invalidSize": { readonly "size": string | number };
   readonly "errors.attachments.tooMany": { readonly "count": string | number; readonly "max": string | number };
@@ -1119,6 +1120,16 @@ export interface MessageValues {
   readonly "errors.conversations.moveDestinationExists": { readonly "destination": string | number; readonly "source": string | number };
   readonly "errors.conversations.sourceMissing": { readonly "id": string | number; readonly "provider": string | number };
   readonly "errors.conversations.transcriptToMoveMissing": { readonly "path": string | number };
+  readonly "errors.documents.missing": { readonly "name": string | number };
+  readonly "errors.documents.officeEmpty": { readonly "name": string | number };
+  readonly "errors.documents.officeReadFailed": { readonly "detail": string | number; readonly "name": string | number };
+  readonly "errors.documents.officeTooLarge": { readonly "bytes": string | number; readonly "max": string | number; readonly "name": string | number };
+  readonly "errors.documents.officeTooLong": { readonly "chars": string | number; readonly "max": string | number; readonly "name": string | number };
+  readonly "errors.documents.officeTooManyEntries": { readonly "max": string | number; readonly "name": string | number };
+  readonly "errors.documents.officeUnpackedTooLarge": { readonly "max": string | number; readonly "name": string | number };
+  readonly "errors.documents.pdfTooLarge": { readonly "max": string | number; readonly "name": string | number; readonly "size": string | number };
+  readonly "errors.documents.textTooLarge": { readonly "max": string | number; readonly "name": string | number; readonly "size": string | number };
+  readonly "errors.documents.unsupported": { readonly "name": string | number };
   readonly "errors.engine.accountNoLogin": { readonly "accountDir": string | number; readonly "credentialsFile": string | number };
   readonly "errors.engine.agyLoginMissing": { readonly "profileDir": string | number };
   readonly "errors.engine.codexApprovalUnknown": { readonly "requestId": string | number };
@@ -1284,6 +1295,7 @@ export interface MessageValues {
   readonly "events.agy.turnStopped": { readonly "reason": string | number };
   readonly "events.cli.apiError": { readonly "detail": string | number };
   readonly "events.cli.controlRejected": { readonly "detail": string | number };
+  readonly "events.cli.mediaRemoved": never;
   readonly "events.cli.unparseableEvent": { readonly "detail": string | number };
   readonly "events.codex.error": { readonly "detail": string | number };
   readonly "events.codex.requestRejected": { readonly "detail": string | number; readonly "kind": string | number };
@@ -1824,6 +1836,7 @@ export interface MessageValues {
   readonly "prompt.actions.resumeOnResetTip": never;
   readonly "prompt.attach.failed": { readonly "error": string | number };
   readonly "prompt.attach.noDiskPath": { readonly "name": string | number };
+  readonly "prompt.attach.pathInstead": { readonly "name": string | number };
   readonly "prompt.attach.remove": { readonly "n": string | number };
   readonly "prompt.attach.removeIcon": never;
   readonly "prompt.attach.thumbAlt": { readonly "n": string | number };
@@ -1838,6 +1851,7 @@ export interface MessageValues {
   readonly "prompt.costAdvice.effortPlain": { readonly "level": string | number };
   readonly "prompt.costAdvice.heavierModel": { readonly "from": string | number; readonly "to": string | number };
   readonly "prompt.costAdvice.modelChanged": { readonly "model": string | number };
+  readonly "prompt.documents.remove": { readonly "name": string | number };
   readonly "prompt.editor.ariaLabel": never;
   readonly "prompt.effort.ariaLabel": never;
   readonly "prompt.effort.autoLevel": never;
@@ -1981,6 +1995,8 @@ export interface MessageValues {
   readonly "prompt.ultracode.changed": { readonly "state": string };
   readonly "prompt.ultracode.label": never;
   readonly "prompt.ultracode.tip": never;
+  readonly "prompt.usePath.label": never;
+  readonly "prompt.usePath.tip": { readonly "name": string | number };
   readonly "scheduledTasks.banner": never;
   readonly "scheduledTasks.close": never;
   readonly "scheduledTasks.copyName": { readonly "name": string | number };
