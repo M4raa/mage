@@ -88,6 +88,7 @@ principal de Mage hace estas peticiones:
 | Estado del servicio de Claude | `GET https://status.claude.com/api/v2/summary.json` | Nada tuyo | Cuando la interfaz enseña el estado |
 | Buscar e importar temas | `https://open-vsx.org` | El texto que buscas | Solo al buscar o importar un tema |
 | Actualizaciones | Releases de GitHub de `M4raa/mage` | Nada tuyo | Al arrancar y al pedirlo en Configuración |
+| Git: Fetch, Pull y Publicar rama | Los remotos de tu repositorio | Lo que `git` envía con tus credenciales del sistema (gestor de credenciales o clave SSH); Mage no lee ni guarda ninguna | Solo al pulsarlos |
 | Proveedores que das de alta tú (Ollama, LM Studio…) | La URL que pusiste | Tus mensajes y, si la diste, tu clave | Al probar el proveedor y en cada turno |
 
 **Por qué se presenta como Claude Code.** El endpoint de uso responde 429 a cualquier otro `User-Agent`, así

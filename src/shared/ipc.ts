@@ -8,7 +8,7 @@ import type { BrowserBounds, BrowserEntryState, BrowserFreezeFrame, BrowserPenCa
 import type { ConversationLockParams, ConversationLockRef, ConversationLockStatus } from './conversationLock';
 import type { ResolvedUiLanguage } from './i18n/language';
 import type { LocalizedText } from './i18n/localizedText';
-import type { GitCommit, GitFileDiff, GitFileDiffParams, GitParams, GitRefs, GitSnapshot, GitSwitchParams } from './git';
+import type { GitActionParams, GitCommit, GitFileDiff, GitFileDiffParams, GitParams, GitRefs, GitSnapshot } from './git';
 import type { WorktreeCreateParams, WorktreeMergeBaseParams, WorktreeRemoveResult } from './worktree';
 import type { PrCatalogEntry, PrCatalogLinkParams, PrCatalogUnlinkParams, PrDetail, PrListParams, PrListResult, PrMigrateParams, PrReadParams, PrWriteParams, PrWriteResult } from './pr';
 import type { GhAutoMergeParams, GhPrUpdate, GhRunActionParams, GhRunsParams, GhRunsSnapshot, GhSnapshot, GhWatchParams } from './gh';
@@ -241,11 +241,11 @@ export const IpcChannel = {
   SettingsSave: 'settings:save',
   // Confianza por carpeta: solo CONSULTA. Conceder se hace guardando `trustedFolders` por SettingsSave.
   TrustIsFolderTrusted: 'trust:isFolderTrusted',
-  // Git de la carpeta de una conversacion: estado, ramas y remotos, ultimos commits y cambio de rama.
+  // Git de la carpeta de una conversacion: estado, ramas y remotos, ultimos commits y las acciones de escritura.
   GitStatus: 'git:status',
   GitRefs: 'git:refs',
   GitLog: 'git:log',
-  GitSwitch: 'git:switch',
+  GitAction: 'git:action',
   // El diff de un fichero contra HEAD, para marcar sus líneas cambiadas en Ficheros.
   GitFileDiff: 'git:fileDiff',
   // PR y CI de la rama con el GitHub CLI (grupo D de la 0.1.2). Lectura, vigilancia y tres acciones que
@@ -1254,7 +1254,8 @@ export interface MageApi {
   gitStatus(params: GitParams): Promise<GitSnapshot>;
   gitRefs(params: GitParams): Promise<GitRefs>;
   gitLog(params: GitParams): Promise<readonly GitCommit[]>;
-  gitSwitch(params: GitSwitchParams): Promise<void>;
+  // Fetch, pull, publicar, nueva rama, cambiar de rama y seguir una remota. Rechaza con un `UserFacingError`.
+  gitAction(params: GitActionParams): Promise<void>;
   gitFileDiff(params: GitFileDiffParams): Promise<GitFileDiff>;
   // PR/CI (grupo D). Sin gh, sin sesion, sin repo de GitHub o sin confianza, el estado lo dice.
   ghBranchPr(params: GitParams): Promise<GhSnapshot>;

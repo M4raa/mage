@@ -6,6 +6,7 @@ import { disposeTranscriptStore, transcriptStoreForTab } from './transcriptStore
 import type { ConversationSummary } from '@shared/conversations';
 import { foreignText, localized, UserFacingError, type LocalizedText } from '@shared/i18n/localizedText';
 import { createWorkbenchStore, type ConversationFolderChoice } from './workbenchStore';
+import { t } from '../i18n/uiLanguage';
 import { findLeafPath, singleLeaf } from './splitLayout';
 import { useNotificationStore } from './notificationStore';
 import { EMPTY_NOTIFICATIONS } from './notifications';
@@ -3338,7 +3339,7 @@ describe('worktree de la pestaña (grupo D)', () => {
       tabs: [tab('a', { cwd: 'C:/proyecto', ...over })],
       activeTabId: 'a',
       splitLayout: singleLeaf('a'),
-      gitByCwd: { 'C:/proyecto': { snapshot: REPO_SNAPSHOT, refs: null, log: null, error: null } },
+      gitByCwd: { 'C:/proyecto': { snapshot: REPO_SNAPSHOT, refs: null, log: null, busy: null, error: null } },
       blocksByChat: { a: [{ kind: 'user', id: 'b1', text: 'Arreglar el login', time: '10:00', attachments: [], nativeId: null }] },
     });
     return store;
@@ -3353,7 +3354,7 @@ describe('worktree de la pestaña (grupo D)', () => {
     await store.getState().refreshGit('a');
 
     expect(gitStatus).toHaveBeenCalledTimes(1);
-    expect(store.getState().gitByCwd['C:/proyecto']).toMatchObject({ snapshot: REPO_SNAPSHOT, refs: null, log: null, error: null });
+    expect(store.getState().gitByCwd['C:/proyecto']).toMatchObject({ snapshot: REPO_SNAPSHOT, refs: null, log: null, busy: null, error: null });
   });
 
   it('loadGitRefs_repo_storesRefs', async () => {
@@ -3382,6 +3383,109 @@ describe('worktree de la pestaña (grupo D)', () => {
     await store.getState().loadGitLog('a');
 
     expect(store.getState().gitByCwd['C:/proyecto']?.log).toEqual([commit]);
+  });
+
+  it('runGitAction_turnActive_throwsWithoutIpc', async () => {
+    const gitAction = vi.fn().mockResolvedValue(undefined);
+    const store = withRepo(sessionMage({ gitAction }));
+    store.setState({ statusByChat: { a: 'streaming' } });
+
+    await expect(store.getState().runGitAction('a', { kind: 'fetch' })).rejects.toThrow(t('history.branchSwitch.turnActive'));
+
+    expect(gitAction).not.toHaveBeenCalled();
+    expect(store.getState().gitByCwd['C:/proyecto']?.busy).toBeNull();
+  });
+
+  it('runGitAction_whileBusy_throwsWithoutIpc', async () => {
+    const gitAction = vi.fn().mockResolvedValue(undefined);
+    const store = withRepo(sessionMage({ gitAction }));
+    store.setState({ gitByCwd: { 'C:/proyecto': { snapshot: REPO_SNAPSHOT, refs: null, log: null, busy: 'pull', error: null } } });
+
+    await expect(store.getState().runGitAction('a', { kind: 'fetch' })).rejects.toThrow(t('chat.git.busy'));
+
+    expect(gitAction).not.toHaveBeenCalled();
+  });
+
+  it('runGitAction_failure_setsErrorAndClearsBusy', async () => {
+    const gitAction = vi.fn().mockRejectedValue(new Error('git se negó'));
+    const store = withRepo(sessionMage({ gitAction, gitStatus: vi.fn().mockResolvedValue(REPO_SNAPSHOT) }));
+
+    await expect(store.getState().runGitAction('a', { kind: 'fetch' })).rejects.toThrow('git se negó');
+
+    expect(store.getState().gitByCwd['C:/proyecto']).toMatchObject({ busy: null, error: 'git se negó' });
+  });
+
+  it('runGitAction_failureThenRefresh_errorSurvives', async () => {
+    const gitAction = vi.fn().mockRejectedValue(new Error('git se negó'));
+    const store = withRepo(sessionMage({ gitAction, gitStatus: vi.fn().mockResolvedValue(REPO_SNAPSHOT) }));
+    await expect(store.getState().runGitAction('a', { kind: 'fetch' })).rejects.toThrow('git se negó');
+
+    await store.getState().refreshGit('a');
+
+    expect(store.getState().gitByCwd['C:/proyecto']?.error).toBe('git se negó');
+  });
+
+  it('runGitAction_nextActionStarts_clearsPreviousError', async () => {
+    const gitAction = vi.fn().mockRejectedValueOnce(new Error('git se negó')).mockResolvedValue(undefined);
+    const store = withRepo(sessionMage({ gitAction, gitStatus: vi.fn().mockResolvedValue(REPO_SNAPSHOT) }));
+    await expect(store.getState().runGitAction('a', { kind: 'fetch' })).rejects.toThrow('git se negó');
+
+    await store.getState().runGitAction('a', { kind: 'fetch' });
+
+    expect(store.getState().gitByCwd['C:/proyecto']?.error).toBeNull();
+  });
+
+  it('refreshGit_folderNoLongerRepo_dropsError', async () => {
+    const gitAction = vi.fn().mockRejectedValue(new Error('git se negó'));
+    const gitStatus = vi.fn().mockResolvedValue(REPO_SNAPSHOT);
+    const store = withRepo(sessionMage({ gitAction, gitStatus }));
+    await expect(store.getState().runGitAction('a', { kind: 'fetch' })).rejects.toThrow('git se negó');
+    gitStatus.mockResolvedValue({ kind: 'no-repo' });
+
+    await store.getState().refreshGit('a');
+
+    expect(store.getState().gitByCwd['C:/proyecto']?.error).toBeNull();
+  });
+
+  it('dismissGitError_withError_clearsIt', async () => {
+    const gitAction = vi.fn().mockRejectedValue(new Error('git se negó'));
+    const store = withRepo(sessionMage({ gitAction, gitStatus: vi.fn().mockResolvedValue(REPO_SNAPSHOT) }));
+    await expect(store.getState().runGitAction('a', { kind: 'fetch' })).rejects.toThrow('git se negó');
+
+    store.getState().dismissGitError('a');
+
+    expect(store.getState().gitByCwd['C:/proyecto']?.error).toBeNull();
+  });
+
+  it('runGitAction_success_refreshesStatusAndLoadedRefs', async () => {
+    const gitAction = vi.fn().mockResolvedValue(undefined);
+    const gitStatus = vi.fn().mockResolvedValue(REPO_SNAPSHOT);
+    const gitRefs = vi.fn().mockResolvedValue(REFS);
+    const gitLog = vi.fn().mockResolvedValue([]);
+    const store = withRepo(sessionMage({ gitAction, gitStatus, gitRefs, gitLog }));
+    await store.getState().loadGitRefs('a');
+    gitRefs.mockClear();
+
+    await store.getState().runGitAction('a', { kind: 'createBranch', name: 'nueva' });
+
+    expect(gitAction).toHaveBeenCalledWith({ cwd: 'C:/proyecto', accountDir: 'C:\\Users\\u\\.claude', action: { kind: 'createBranch', name: 'nueva' } });
+    expect(gitStatus).toHaveBeenCalledTimes(1);
+    expect(gitRefs).toHaveBeenCalledTimes(1);
+    expect(gitLog).not.toHaveBeenCalled(); // el panel no estaba abierto: no se piden commits que nadie mira
+    expect(store.getState().gitByCwd['C:/proyecto']).toMatchObject({ busy: null, error: null });
+  });
+
+  it('runGitAction_inFlight_marksBusyUntilItEnds', async () => {
+    let finish: () => void = () => undefined;
+    const gitAction = vi.fn(() => new Promise<void>((resolve) => (finish = resolve)));
+    const store = withRepo(sessionMage({ gitAction, gitStatus: vi.fn().mockResolvedValue(REPO_SNAPSHOT) }));
+
+    const running = store.getState().runGitAction('a', { kind: 'fetch' });
+    await vi.waitFor(() => expect(store.getState().gitByCwd['C:/proyecto']?.busy).toBe('fetch'));
+    finish();
+    await running;
+
+    expect(store.getState().gitByCwd['C:/proyecto']?.busy).toBeNull();
   });
 
   it('ensureSession_conversacionNuevaEnUnRepo_creaElWorktreeYArrancaAlli', async () => {

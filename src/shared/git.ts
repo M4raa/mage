@@ -74,6 +74,21 @@ export interface GitParams {
   readonly accountDir: string; // para la confianza: suma la de Mage y la del CLI de esa cuenta
 }
 
+// Acciones de escritura que main ejecuta contra el repositorio de la carpeta. El renderer nunca construye
+// argumentos de git: manda una de estas y main la valida contra lo que acaba de leer.
+export type GitAction =
+  | { readonly kind: 'fetch' }
+  | { readonly kind: 'pull' }
+  | { readonly kind: 'publish' }
+  | { readonly kind: 'createBranch'; readonly name: string }
+  | { readonly kind: 'switch'; readonly name: string }
+  | { readonly kind: 'trackRemote'; readonly ref: string }; // `origin/x`: crea la local `x` siguiendo a la remota
+export type GitActionKind = GitAction['kind'];
+
+export interface GitActionParams extends GitParams {
+  readonly action: GitAction;
+}
+
 // Un hunk del diff de un fichero, con la forma que ya entiende `parseStructuredPatch`: `lines` van prefijadas con
 // `+`, `-` o un espacio (el contexto).
 export interface GitDiffHunk {
@@ -84,7 +99,19 @@ export interface GitDiffHunk {
   readonly lines: readonly string[];
 }
 
-export interface GitFileDiffParams extends GitParams {
+// `full`: el fichero ENTERO como contexto (salvo que sea grande); `hunks`: solo 3 líneas de contexto alrededor de cada cambio.
+export type GitFileDiffMode = 'full' | 'hunks';
+
+export interface GitFileDiffOptions {
+  // Ausente = `full`.
+  readonly mode?: GitFileDiffMode;
+  // Ruta de origen de un renombrado o copia, tal cual la da el estado (relativa a la raíz del repo): con ella el diff
+  // se pide con detección de renombrados y enseña solo lo que cambió, no el fichero entero como añadido. main rechaza
+  // una ruta absoluta o con `..`.
+  readonly origPath?: string;
+}
+
+export interface GitFileDiffParams extends GitParams, GitFileDiffOptions {
   // Ruta del fichero, absoluta o relativa a `cwd`; main exige que caiga dentro del repo y lanza con ella si no.
   readonly path: string;
 }
@@ -94,11 +121,8 @@ export interface GitFileDiffParams extends GitParams {
 //   - `untracked` -> git no lo sigue (creado): no hay contra qué comparar.
 //   - `clean`     -> sin cambios respecto a HEAD (o ignorado).
 //   - `binary`    -> git lo trata como binario.
-//   - `changes`   -> los hunks; `full` = con el fichero ENTERO como contexto, o solo con 3 líneas de contexto si es grande.
+//   - `changes`   -> los hunks; `full` = con el fichero ENTERO como contexto, o solo con 3 líneas de contexto si es grande
+//                    o si se pidió el modo `hunks`.
 export type GitFileDiff =
   | { readonly kind: 'unavailable' | 'no-repo' | 'untrusted' | 'untracked' | 'clean' | 'binary' }
   | { readonly kind: 'changes'; readonly hunks: readonly GitDiffHunk[]; readonly full: boolean };
-
-export interface GitSwitchParams extends GitParams {
-  readonly name: string;
-}

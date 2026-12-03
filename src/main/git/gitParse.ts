@@ -2,7 +2,9 @@
 // una ruta con espacios, tabuladores o saltos de linea no rompe nada. Tolerante a lo que no entiende
 // (una linea desconocida se salta), estricto con los numeros (un contador que no es entero lanza).
 
-import type { GitChangeKind, GitChangedFile, GitCommit, GitDiffHunk, GitLocalBranch, LineDelta } from '@shared/git';
+import { posix, win32 } from 'node:path';
+import { z } from 'zod';
+import type { GitChangeKind, GitChangedFile, GitCommit, GitDiffHunk, GitFileDiffMode, GitLocalBranch, LineDelta } from '@shared/git';
 import { foreignText, localized, type LocalizedText } from '@shared/i18n/localizedText';
 
 export interface GitStatusSummary {
@@ -280,6 +282,25 @@ const MS_PER_SECOND = 1000;
 // SHA-1 (40) o SHA-256 (64).
 const COMMIT_HASH_PATTERN = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 
+// El modo de `git:fileDiff` que llega por IPC: ausente = `full`; cualquier otro valor lanza con el recibido.
+export function parseFileDiffMode(value: unknown): GitFileDiffMode {
+  if (value === undefined || value === 'full') return 'full';
+  if (value === 'hunks') return 'hunks';
+  throw new Error(`Modo de diff no válido: ${String(value)}`);
+}
+
+const isRepoRelative = (path: string): boolean => !posix.isAbsolute(path) && !win32.isAbsolute(path) && !path.split(/[\\/]/).includes('..');
+const origPathSchema = z.string().min(1).refine(isRepoRelative);
+
+// La ruta de origen de `git:fileDiff` (la que da el estado: relativa a la raíz del repo). Ausente = sin ella; vacía,
+// absoluta, con un segmento `..` o que no sea texto lanza con el valor recibido.
+export function parseOrigPath(value: unknown): string | undefined {
+  if (value === undefined) return undefined;
+  const parsed = origPathSchema.safeParse(value);
+  if (!parsed.success) throw new Error(`Ruta de origen no válida para el diff: ${JSON.stringify(value)}`);
+  return parsed.data;
+}
+
 // `git log -z --format=%H%x1f%h%x1f%an%x1f%at%x1f%s`: un registro por commit, terminado en NUL.
 export function parseLog(stdout: string): readonly GitCommit[] {
   return stdout.split(NUL).filter((record) => record.length > 0).map(parseCommitRecord);
@@ -304,6 +325,45 @@ export function switchTargetError(name: string, branches: readonly string[]): Lo
   if (name.startsWith('-')) return foreignText(`rama no válida: "${name}"`);
   if (!branches.includes(name)) return localized('errors.git.branchMissing', { name });
   return null;
+}
+
+// Nombre de una rama NUEVA. Sin `checkRefFormatStdout` solo mira lo que se decide sin ejecutar nada; con
+// él (la salida de `git check-ref-format --branch <nombre>`, que ya salio con 0) exige ademas que git
+// devuelva EL MISMO nombre: medido, `@{-1}` sale con 0 y se expande a la rama anterior. `@` tambien pasa
+// por git, y `switch -c @` crearia una rama llamada `@`. Devuelve el motivo, o null si vale.
+export function branchNameError(name: string, checkRefFormatStdout: string | null): LocalizedText | null {
+  const invalid = localized('errors.git.branchNameInvalid', { name });
+  if (name.length === 0 || name.startsWith('-') || name === '@') return invalid;
+  if (checkRefFormatStdout !== null && checkRefFormatStdout.replace(/\r?\n$/, '') !== name) return invalid;
+  return null;
+}
+
+const DEFAULT_PUBLISH_REMOTE = 'origin';
+
+// Remoto al que publica una rama nueva: `origin` si esta; si no, el unico que haya; con varios y sin
+// `origin`, null (Mage no adivina) y sin ninguno, null.
+export function publishRemote(remotes: readonly string[]): string | null {
+  if (remotes.includes(DEFAULT_PUBLISH_REMOTE)) return DEFAULT_PUBLISH_REMOTE;
+  return remotes.length === 1 ? remotes[0]! : null;
+}
+
+export const MAX_FAILURE_LINES = 6;
+export const MAX_FAILURE_CHARS = 500;
+const ELLIPSIS = '…';
+// `esquema://usuario:contraseña@host`: se quita todo hasta la ULTIMA arroba de la autoridad (una contraseña
+// con `@` sin codificar no deja resto). Git 2.55 ya lo hace; versiones viejas no.
+const URL_USERINFO = /([a-z][a-z0-9+.-]*:\/\/)[^/\s]*@/gi;
+
+// El texto que sale al usuario cuando un git falla: stdout y stderr (en ese orden, el de `push --porcelain`
+// trae el rechazo en stdout), sin las lineas `hint:` (consejos de git sobre su propia configuracion), sin las
+// credenciales de una URL, y recortado a las ultimas lineas y a un maximo de caracteres.
+export function gitFailureText(stderr: string, stdout: string): string {
+  const lines = `${stdout}\n${stderr}`
+    .split(/\r?\n/)
+    .map((line) => line.replace(URL_USERINFO, '$1').trimEnd())
+    .filter((line) => line.trim().length > 0 && !line.startsWith('hint:'));
+  const text = lines.slice(-MAX_FAILURE_LINES).join('\n');
+  return text.length <= MAX_FAILURE_CHARS ? text : `${text.slice(0, MAX_FAILURE_CHARS - ELLIPSIS.length)}${ELLIPSIS}`;
 }
 
 // Remoto de GitHub (o de cualquier host) reducido a lo que Mage necesita: host, dueño y repo. NUNCA lleva

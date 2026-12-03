@@ -165,8 +165,8 @@ import type { ConversationPrefs } from '@shared/conversationIndex';
 import type { MageApi } from '@shared/ipc';
 import type { AccountProviderId } from '@shared/accounts';
 import type { ElicitationAnswer, ElicitationRequest } from '@shared/elicitation';
-import type { GitCommit, GitParams, GitRefs, GitSnapshot } from '@shared/git';
-import { canSwitchBranch } from './canSwitchBranch';
+import type { GitAction, GitActionKind, GitCommit, GitParams, GitRefs, GitSnapshot } from '@shared/git';
+import { gitActionRefusal } from './gitActionsModel';
 import { recentProjects, RECENT_PROJECTS_LIMIT } from './recentProjects';
 import { projectForRow } from './chatProjects';
 import { isWindowsPlatform } from './keybindings/platform';
@@ -327,7 +327,12 @@ export interface WorkbenchState extends PrState, PrActions, PrPanelStoreState, P
   // Ramas y remotos / ultimos commits de la carpeta de la pestaña, bajo demanda. Sin estado de git leido, no hacen nada.
   loadGitRefs: (tabId: string) => Promise<void>;
   loadGitLog: (tabId: string) => Promise<void>;
-  switchGitBranch: (tabId: string, name: string) => Promise<void>;
+  // Fetch, pull, publicar, nueva rama, cambiar de rama o seguir una remota. Revalida con el modelo (no se fia de la
+  // interfaz): si no procede lanza el motivo SIN llamar a main; si main falla, guarda el error en la vista y lo lanza.
+  runGitAction: (tabId: string, action: GitAction) => Promise<void>;
+  // El fallo de la última acción se queda en la vista hasta que empiece la siguiente acción de esa carpeta o el
+  // usuario lo cierre; un refresco del estado no lo borra.
+  dismissGitError: (tabId: string) => void;
   // D27: deja en el input el prompt de commit, SIN enviarlo.
   insertCommitPrompt: (tabId: string) => void;
   // Worktrees (grupo D): la casilla de antes del primer mensaje y «Traer la base» (merge, nunca rebase).
@@ -1340,13 +1345,15 @@ export interface GitView {
   // Ramas y commits se leen bajo demanda (al abrir el selector o el panel), no con cada refresco del estado.
   readonly refs: GitRefs | null;
   readonly log: readonly GitCommit[] | null;
-  readonly error: string | null; // el ultimo cambio de rama que fallo, con el mensaje de main
+  readonly busy: GitActionKind | null; // la accion de escritura en curso en esa carpeta
+  readonly error: string | null; // la ultima accion que fallo, con el mensaje de main
 }
 
-// Vista nueva tras releer el estado: ramas y commits ya leidos se conservan mientras siga habiendo repo.
+// Vista nueva tras releer el estado: ramas, commits, la accion en curso y el fallo de la ultima accion se
+// conservan mientras siga habiendo repo (el fallo solo lo borra la siguiente accion o cerrarlo).
 function keepLoadedGit(previous: GitView | undefined, snapshot: GitSnapshot): GitView {
   const kept = snapshot.kind === 'repo' ? previous : undefined;
-  return { snapshot, refs: kept?.refs ?? null, log: kept?.log ?? null, error: null };
+  return { snapshot, refs: kept?.refs ?? null, log: kept?.log ?? null, busy: kept?.busy ?? null, error: kept?.error ?? null };
 }
 
 // Carpeta y parametros de git de una pestaña cuyo estado ya se leyo y es un repo; null en otro caso.
@@ -1361,11 +1368,28 @@ function patchGitView(state: WorkbenchState, cwd: string, patch: Partial<GitView
   return view === undefined ? {} : { gitByCwd: { ...state.gitByCwd, [cwd]: { ...view, ...patch } } };
 }
 
+// Por que no se puede lanzar la accion en esa carpeta (null si se puede). Cuenta cualquier pestaña del agente
+// trabajando en ella.
+function gitRefusalOf(state: WorkbenchState, cwd: string, action: GitAction): string | null {
+  const view = state.gitByCwd[cwd];
+  if (view?.snapshot.kind !== 'repo') return null;
+  const turnActive = state.tabs.some((t) => t.cwd === cwd && isTurnLive(state.statusByChat[t.id]));
+  return gitActionRefusal(action, { snapshot: view.snapshot, refs: view.refs, turnActive, busy: view.busy, worktree: worktreeOfCwd(cwd) !== null });
+}
+
+// Tras una accion (con o sin exito) se relee el estado y solo lo que la interfaz ya habia cargado: no se
+// piden ramas ni commits que nadie esta mirando.
+async function reloadGitAfterAction(get: () => WorkbenchState, tabId: string, cwd: string): Promise<void> {
+  await get().refreshGit(tabId);
+  const view = get().gitByCwd[cwd];
+  await Promise.all([view?.refs ? get().loadGitRefs(tabId) : undefined, view?.log ? get().loadGitLog(tabId) : undefined]);
+}
+
 // D27, tal cual lo fija el plan.
 export const COMMIT_PROMPT =
   'Haz commit de los cambios pendientes con un mensaje descriptivo. Revisa el diff antes y no incluyas ficheros que no deban ir.';
 
-function isTurnLive(status: string | undefined): boolean {
+export function isTurnLive(status: string | undefined): boolean {
   return status === 'streaming' || status === 'needs_permission';
 }
 
@@ -1836,28 +1860,33 @@ export function createWorkbenchStore(mage: MageClient) {
       }
     },
 
-    switchGitBranch: async (tabId, name) => {
-      const state = get();
-      const tab = state.tabs.find((t) => t.id === tabId);
-      const view = tab === undefined ? undefined : state.gitByCwd[tab.cwd];
-      if (tab === undefined || view?.snapshot.kind !== 'repo') return;
-      // Revalida la guarda que la UI ya aplico (D26). Cuenta cualquier pestaña trabajando en la carpeta.
-      const turnActive = state.tabs.some((t) => t.cwd === tab.cwd && isTurnLive(state.statusByChat[t.id]));
-      const verdict = canSwitchBranch({ turnActive, dirty: view.snapshot.dirty, detached: view.snapshot.detached, worktree: worktreeOfCwd(tab.cwd) !== null });
-      if (!verdict.allowed) throw new Error(verdict.reason);
+    runGitAction: async (tabId, action) => {
+      const target = gitTargetOf(get(), tabId);
+      if (target === null) return;
+      // Revalida lo que la interfaz ya aplico (D26 y las reglas de las acciones): el modelo es el mismo.
+      const refusal = gitRefusalOf(get(), target.cwd, action);
+      if (refusal !== null) {
+        set((s) => patchGitView(s, target.cwd, { error: refusal })); // el panel Git lo pinta; quien lanzó la acción no lo repite
+        throw new Error(refusal);
+      }
+      set((s) => patchGitView(s, target.cwd, { busy: action.kind, error: null }));
       let error: string | null = null;
       try {
-        await mage.gitSwitch({ cwd: tab.cwd, accountDir: tab.accountId, name });
+        await mage.gitAction({ ...target.params, action });
       } catch (err) {
-        error = describeError(err);
+        error = describeError(err); // se guarda en la vista y se vuelve a lanzar abajo, tras releer el estado
       }
-      await get().refreshGit(tabId);
+      set((s) => patchGitView(s, target.cwd, { busy: null }));
+      await reloadGitAfterAction(get, tabId, target.cwd);
       if (error === null) return;
       const failed = error;
-      set((s) => {
-        const current = s.gitByCwd[tab.cwd];
-        return current === undefined ? {} : { gitByCwd: { ...s.gitByCwd, [tab.cwd]: { ...current, error: failed } } };
-      });
+      set((s) => patchGitView(s, target.cwd, { error: failed }));
+      throw new Error(failed);
+    },
+
+    dismissGitError: (tabId) => {
+      const cwd = get().tabs.find((t) => t.id === tabId)?.cwd ?? '';
+      set((s) => patchGitView(s, cwd, { error: null }));
     },
 
     insertCommitPrompt: (tabId) => insertPromptIntoDraft(get, tabId, COMMIT_PROMPT),

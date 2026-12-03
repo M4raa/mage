@@ -348,8 +348,10 @@ import { isTrusted, readCliTrustedFolders } from './os/workspaceTrust';
 import { findGitBinary } from './os/gitBinaryResolver';
 import { resolveShell } from './os/shellResolver';
 import { execCapturingStdout } from './os/execCapture';
-import { createGitService, findRepoRootWith, type GitService } from './git/gitService';
-import type { GitCommit, GitFileDiff, GitFileDiffParams, GitParams, GitRefs, GitSnapshot, GitSwitchParams } from '@shared/git';
+import { createGitService, findRepoRootWith, type GitRunner, type GitService } from './git/gitService';
+import { createGitActions, parseGitAction, type GitActions } from './git/gitActions';
+import { parseFileDiffMode, parseOrigPath } from './git/gitParse';
+import type { GitActionParams, GitCommit, GitFileDiff, GitFileDiffParams, GitParams, GitRefs, GitSnapshot } from '@shared/git';
 import type { GhAutoMergeParams, GhRunActionParams, GhRunsParams, GhRunsSnapshot, GhSnapshot, GhWatchParams } from '@shared/gh';
 import { findGhBinary } from './os/ghBinaryResolver';
 import { createGhService, type GhRunner, type GhService } from './gh/ghService';
@@ -2087,12 +2089,15 @@ function getCommandCatalogStore(): CommandCatalogStore {
 // Git de la carpeta de cada conversacion (P-026 3.5). Perezoso: el binario se busca la primera vez que
 // una pestaña lo pide, y la confianza es la MISMA que decide si arranca un agente.
 const GIT_TIMEOUT_MS = 10_000;
+// Un fetch, un pull o un push hablan con la red, y el gestor de credenciales del sistema puede abrir su ventana.
+const GIT_NETWORK_TIMEOUT_MS = 120_000;
 const GIT_MAX_BUFFER_BYTES = 8 * 1024 * 1024;
+const runGit: GitRunner = (bin, args, options) => execCapturingStdout(bin, args, { ...options, timeoutMs: options.timeoutMs ?? GIT_TIMEOUT_MS, maxBufferBytes: GIT_MAX_BUFFER_BYTES });
 let gitServiceSingleton: GitService | null = null;
 function getGitService(): GitService {
   gitServiceSingleton ??= createGitService({
     findBin: () => findGitBinary(),
-    run: (bin, args, options) => execCapturingStdout(bin, args, { ...options, timeoutMs: GIT_TIMEOUT_MS, maxBufferBytes: GIT_MAX_BUFFER_BYTES }),
+    run: runGit,
     isTrusted: isFolderTrusted,
     findRepoRoot: (cwd) => findRepoRootWith(cwd, existsSync),
     baseEnv: process.env,
@@ -2101,6 +2106,22 @@ function getGitService(): GitService {
     byteLength: (path) => statSync(path).size,
   });
   return gitServiceSingleton;
+}
+
+let gitActionsSingleton: GitActions | null = null;
+function getGitActions(): GitActions {
+  gitActionsSingleton ??= createGitActions({
+    findBin: () => findGitBinary(),
+    run: runGit,
+    isTrusted: isFolderTrusted,
+    findRepoRoot: (cwd) => findRepoRootWith(cwd, existsSync),
+    baseEnv: process.env,
+    reads: getGitService(),
+    localTimeoutMs: GIT_TIMEOUT_MS,
+    networkTimeoutMs: GIT_NETWORK_TIMEOUT_MS,
+    platform: process.platform,
+  });
+  return gitActionsSingleton;
 }
 
 // Frontera de los canales de git: una ruta absoluta y una cuenta gestionada, como el resto de canales
@@ -2126,15 +2147,14 @@ function registerGitHandlers(): void {
     assertGitParams(params);
     return getGitService().log(params.cwd, params.accountDir);
   });
-  ipcMain.handle(IpcChannel.GitSwitch, (_e, params: GitSwitchParams): Promise<void> => {
+  ipcMain.handle(IpcChannel.GitAction, (_e, params: GitActionParams): Promise<void> => {
     assertGitParams(params);
-    if (typeof params.name !== 'string') throw new Error(`Rama no valida: ${String(params.name)}`);
-    return getGitService().switchBranch(params.cwd, params.accountDir, params.name);
+    return getGitActions().run(params.cwd, params.accountDir, parseGitAction(params.action));
   });
   ipcMain.handle(IpcChannel.GitFileDiff, (_e, params: GitFileDiffParams): Promise<GitFileDiff> => {
     assertGitParams(params);
     if (typeof params.path !== 'string') throw new Error(`Ruta no valida para el diff: ${String(params.path)}`);
-    return getGitService().fileDiff(params.cwd, params.accountDir, params.path);
+    return getGitService().fileDiff(params.cwd, params.accountDir, params.path, { mode: parseFileDiffMode(params.mode), origPath: parseOrigPath(params.origPath) });
   });
 }
 

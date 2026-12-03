@@ -1,6 +1,5 @@
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
-import type { GitCommit, GitFileDiff, GitRefs, GitRepoState, GitSnapshot } from '@shared/git';
-import { localized, localizedWithParts, UserFacingError } from '@shared/i18n/localizedText';
+import type { GitCommit, GitFileDiff, GitFileDiffOptions, GitRefs, GitRepoState, GitSnapshot } from '@shared/git';
 import {
   MAX_CHANGED_FILES,
   parseBranches,
@@ -8,25 +7,33 @@ import {
   parseLog,
   parseNumstat,
   parseNumstatFiles,
+  parseOrigPath,
   parseRemoteBranches,
   parseRemoteUrl,
   parseStatusEntries,
   parseStatusV2,
   parseUnifiedDiff,
   pickRemoteUrl,
-  switchTargetError,
   type GitRemoteRef,
 } from './gitParse';
 
-// Git de la carpeta de una conversacion (P-026 3.5, fase A): estado, ramas y cambio de rama. Todo
-// inyectado (binario, runner, confianza, deteccion del repo) para poder testear sin procesos.
+// Git de la carpeta de una conversacion: estado, ramas y commits (lecturas; las
+// escrituras viven en `gitActions.ts`). Todo inyectado (binario, runner, confianza, deteccion del repo)
+// para poder testear sin procesos.
 //
 // Seguridad: argumentos SIEMPRE en array y sin shell (lo garantiza el runner). En las lecturas,
 // `core.fsmonitor=false` (el fsmonitor de un repo es un comando que git ejecutaria) y sin textconv ni
 // diff externo; en el entorno, `GIT_OPTIONAL_LOCKS=0` para no quitarle el `index.lock` al agente que
 // trabaja en esa misma carpeta, y `GIT_TERMINAL_PROMPT=0` para que nada se quede esperando en un tty.
 
-export type GitRunner = (bin: string, args: readonly string[], options: { readonly cwd: string; readonly env: NodeJS.ProcessEnv }) => Promise<string>;
+// Rechaza con el `Error` del proceso, que trae `stderr`, `stdout`, `code` (salida) y `killed` (cortado por el
+// tiempo). `timeoutMs` ausente = el de las lecturas locales.
+export interface GitRunOptions {
+  readonly cwd: string;
+  readonly env: NodeJS.ProcessEnv;
+  readonly timeoutMs?: number;
+}
+export type GitRunner = (bin: string, args: readonly string[], options: GitRunOptions) => Promise<string>;
 
 export interface GitServiceDeps {
   readonly findBin: () => string | null;
@@ -50,13 +57,13 @@ export interface GitService {
   log(cwd: string, accountDir: string): Promise<readonly GitCommit[]>;
   // Olvida el estado en cache (lo llaman las escrituras: el siguiente `status` vuelve a leer).
   invalidate(): void;
-  switchBranch(cwd: string, accountDir: string, name: string): Promise<void>;
   // Remoto de la rama actual (o `origin`), ya sin credenciales. null sin git, sin repo, sin confianza,
   // con la HEAD suelta o sin un remoto reconocible.
   remote(cwd: string, accountDir: string): Promise<GitRemoteRef | null>;
-  // El diff de un fichero contra HEAD (con el fichero entero como contexto si no es grande). Lanza con la ruta si cae
-  // fuera del repo; sin git, sin repo o sin confianza lo dice en `kind` y no ejecuta nada.
-  fileDiff(cwd: string, accountDir: string, path: string): Promise<GitFileDiff>;
+  // El diff de un fichero contra HEAD: con el fichero entero como contexto si no es grande (`full`, lo de siempre) o
+  // solo con 3 líneas alrededor de cada cambio (`hunks`). Lanza con la ruta si cae fuera del repo; sin git, sin repo o
+  // sin confianza lo dice en `kind` y no ejecuta nada.
+  fileDiff(cwd: string, accountDir: string, path: string, options?: GitFileDiffOptions): Promise<GitFileDiff>;
 }
 
 const READ_FLAGS = ['-c', 'core.fsmonitor=false'] as const;
@@ -65,7 +72,8 @@ const HEAD_SHORT_CHARS = 7;
 const FULL_CONTEXT_FLAG = '-U1000000';
 const SHORT_CONTEXT_FLAG = '-U3';
 export const FULL_DIFF_MAX_BYTES = 512 * 1024;
-const BINARY_DIFF = /^Binary files .* differ$/m;
+const TOP_LITERAL = ':(top,literal)';
+const BINARY_DIFF =/^Binary files .* differ$/m;
 // Dos pestañas en split sobre el mismo repo piden a la vez: dentro de esta ventana se devuelve la
 // MISMA promesa (en vuelo o recien resuelta). El refresco va por eventos, asi que no hace falta mas.
 const STATUS_FRESH_MS = 1_500;
@@ -88,7 +96,7 @@ export function createGitService(deps: GitServiceDeps): GitService {
 }
 
 // El binario se busca la primera vez y se recuerda (tambien la ausencia).
-function memoizeBin(findBin: () => string | null): () => string | null {
+export function memoizeBin(findBin: () => string | null): () => string | null {
   let bin: string | null | undefined;
   return () => (bin === undefined ? (bin = findBin()) : bin);
 }
@@ -150,32 +158,22 @@ class CachedGitService implements GitService {
     this.cache.clear();
   }
 
-  async switchBranch(cwd: string, accountDir: string, name: string): Promise<void> {
-    const gated = this.gate(cwd, accountDir);
-    if (!('git' in gated)) throw new UserFacingError(localized('errors.git.unavailable', { cwd, reason: gated.kind }));
-    // Se revalida TODO aqui: el renderer ya lo comprobo, pero main no se fia (D26 y el nombre).
-    const rejected = switchTargetError(name, await this.listBranches(gated.git, cwd));
-    if (rejected !== null) throw new UserFacingError(localizedWithParts('errors.git.switchRejected', {}, { detail: rejected }));
-    const current = await this.readStatus(cwd, accountDir);
-    if (current.kind === 'repo' && current.dirty) throw new UserFacingError(localized('errors.git.switchDirty', { cwd }));
-    this.cache.delete(cwd);
-    await this.deps.run(gated.git, ['switch', name], { cwd, env: this.env });
-    this.cache.delete(cwd);
-  }
-
-  async fileDiff(cwd: string, accountDir: string, path: string): Promise<GitFileDiff> {
+  async fileDiff(cwd: string, accountDir: string, path: string, options: GitFileDiffOptions = {}): Promise<GitFileDiff> {
     if (path.trim().length === 0) throw new Error(`Ruta de fichero vacía al pedir su diff: ${JSON.stringify(path)}`);
+    const origin = parseOrigPath(options.origPath);
     const gated = this.gate(cwd, accountDir);
     if (!('git' in gated)) return { kind: gated.kind };
     const absolute = resolve(cwd, path);
     const pathspec = repoPathspec(gated.repoRoot, absolute, path);
-    const status = parseStatusV2(await this.read(gated.git, cwd, ['status', '--porcelain=v2', '--branch', '-z', '--', pathspec]));
+    // Con la ruta de origen van las DOS: sin la vieja, git no puede emparejar el renombrado y el fichero sale entero como añadido.
+    const pathspecs = origin === undefined ? [pathspec] : [`${TOP_LITERAL}${origin}`, pathspec];
+    const status = parseStatusV2(await this.read(gated.git, cwd, ['status', '--porcelain=v2', '--branch', '-z', '--', ...pathspecs]));
     if (status.untracked > 0) return { kind: 'untracked' };
     // Sin commits no hay HEAD contra la que comparar.
     if (status.oid === null) return { kind: 'clean' };
-    const full = this.deps.byteLength(absolute) <= FULL_DIFF_MAX_BYTES;
-    const context = full ? FULL_CONTEXT_FLAG : SHORT_CONTEXT_FLAG;
-    const stdout = await this.read(gated.git, cwd, ['diff', '--no-color', '--no-textconv', '--no-ext-diff', context, 'HEAD', '--', pathspec]);
+    const full = (options.mode ?? 'full') === 'full' && this.deps.byteLength(absolute) <= FULL_DIFF_MAX_BYTES;
+    const flags = [...(origin === undefined ? [] : ['-M']), full ? FULL_CONTEXT_FLAG : SHORT_CONTEXT_FLAG];
+    const stdout = await this.read(gated.git, cwd, ['diff', '--no-color', '--no-textconv', '--no-ext-diff', ...flags, 'HEAD', '--', ...pathspecs]);
     const hunks = parseUnifiedDiff(stdout);
     if (hunks.length > 0) return { kind: 'changes', hunks, full };
     return { kind: BINARY_DIFF.test(stdout) ? 'binary' : 'clean' };
@@ -196,21 +194,27 @@ class CachedGitService implements GitService {
     return gateGit(this.gateDeps, cwd, accountDir);
   }
 
-  // `--path-format=absolute`: desde una subcarpeta, la ruta a secas saldria relativa a ella (medido).
+  // Dos vias: `--path-format=absolute` (git 2.31 o posterior; desde una subcarpeta, la ruta a secas saldria
+  // relativa a ella, medido) y, si git no la conoce, la ruta sin ese flag resuelta contra `cwd` (una ya
+  // absoluta queda igual). Si tambien falla la segunda, el error sale tal cual.
   private async fetchHeadPath(git: string, cwd: string): Promise<string> {
     const known = this.fetchHeadPaths.get(cwd);
     if (known !== undefined) return known;
-    const path = (await this.read(git, cwd, ['rev-parse', '--path-format=absolute', '--git-path', 'FETCH_HEAD'])).trim();
+    const path = await this.readFetchHeadPath(git, cwd);
     this.fetchHeadPaths.set(cwd, path);
     return path;
   }
 
-  private read(git: string, cwd: string, args: readonly string[]): Promise<string> {
-    return this.deps.run(git, [...READ_FLAGS, ...args], { cwd, env: this.env });
+  private async readFetchHeadPath(git: string, cwd: string): Promise<string> {
+    try {
+      return (await this.read(git, cwd, ['rev-parse', '--path-format=absolute', '--git-path', 'FETCH_HEAD'])).trim();
+    } catch {
+      return resolve(cwd, (await this.read(git, cwd, ['rev-parse', '--git-path', 'FETCH_HEAD'])).trim());
+    }
   }
 
-  private async listBranches(git: string, cwd: string): Promise<readonly string[]> {
-    return parseBranches(await this.read(git, cwd, ['for-each-ref', '--format=%(refname:short)', 'refs/heads']));
+  private read(git: string, cwd: string, args: readonly string[]): Promise<string> {
+    return this.deps.run(git, [...READ_FLAGS, ...args], { cwd, env: this.env });
   }
 
   private async readStatus(cwd: string, accountDir: string): Promise<GitSnapshot> {
@@ -252,7 +256,7 @@ function repoPathspec(repoRoot: string, absolute: string, received: string): str
   if (inside === '' || /^\.\.(?:[\\/]|$)/.test(inside) || isAbsolute(inside)) {
     throw new Error(`El fichero no está dentro del repo ${repoRoot}: ${received}`);
   }
-  return `:(top,literal)${inside.split(sep).join('/')}`;
+  return `${TOP_LITERAL}${inside.split(sep).join('/')}`;
 }
 
 // Raiz del repo sin ejecutar nada: sube por los padres buscando `.git` (directorio, o fichero en un

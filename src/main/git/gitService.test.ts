@@ -1,6 +1,5 @@
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import { localized, localizedWithParts } from '@shared/i18n/localizedText';
 import { createGitService, findRepoRootWith, type GitRunner, type GitServiceDeps } from './gitService';
 
 const Z = '\u0000';
@@ -191,6 +190,34 @@ describe('createGitService.refs', () => {
 
     expect(refs.lastFetchAt).toBeNull();
   });
+
+  // Runner cuyo `rev-parse` falla (o contesta) según el flag `--path-format`, como un git anterior a 2.31.
+  function revParseRunner(onRevParse: (args: readonly string[]) => string): ReturnType<typeof vi.fn<GitRunner>> {
+    const base = refsRunner();
+    return vi.fn<GitRunner>(async (bin, args, options) => (args.includes('rev-parse') ? onRevParse(args) : base(bin, args, options)));
+  }
+
+  it('fetchHeadPath_gitSinPathFormat_resuelveRelativaContraCwd', async () => {
+    const run = revParseRunner((args) => {
+      if (args.includes('--path-format=absolute')) throw new Error('unknown option: --path-format=absolute');
+      return '.git/FETCH_HEAD\n';
+    });
+    const statMtime = vi.fn(() => 1_700_000_000_000);
+
+    await createGitService(deps({ run, statMtime })).refs('/r', '/acc');
+
+    expect(statMtime).toHaveBeenCalledWith(resolve('/r', '.git/FETCH_HEAD'));
+    const retry = run.mock.calls.filter(([, args]) => args.includes('rev-parse')).map(([, args]) => args);
+    expect(retry.at(-1)).toEqual(['-c', 'core.fsmonitor=false', 'rev-parse', '--git-path', 'FETCH_HEAD']);
+  });
+
+  it('fetchHeadPath_lasDosFallan_propagaElError', async () => {
+    const run = revParseRunner((args) => {
+      throw new Error(args.includes('--path-format=absolute') ? 'primera' : 'segunda');
+    });
+
+    await expect(createGitService(deps({ run })).refs('/r', '/acc')).rejects.toThrow('segunda');
+  });
 });
 
 describe('createGitService.log', () => {
@@ -213,35 +240,6 @@ describe('createGitService.log', () => {
   });
 });
 
-describe('createGitService.switchBranch', () => {
-  it('switchBranch_ramaValidaYLimpio_haceSwitchSinFlagsDeLectura', async () => {
-    const run = fakeRunner({ status: CLEAN_STATUS, diff: '', 'for-each-ref': 'main\nfeature\n', switch: '' });
-
-    await createGitService(deps({ run })).switchBranch('/r', '/acc', 'feature');
-
-    expect(run.mock.calls.at(-1)?.[1]).toEqual(['switch', 'feature']);
-  });
-
-  it('switchBranch_ramaQueNoEsta_lanzaSinSwitch', async () => {
-    const run = fakeRunner({ 'for-each-ref': 'main\n' });
-
-    await expect(createGitService(deps({ run })).switchBranch('/r', '/acc', 'otra')).rejects.toThrow('"otra"');
-    await expect(createGitService(deps({ run })).switchBranch('/r', '/acc', 'otra')).rejects.toThrow(expect.objectContaining({ localized: localizedWithParts('errors.git.switchRejected', {}, { detail: localized('errors.git.branchMissing', { name: 'otra' }) }) }));
-    expect(run.mock.calls.some(([, args]) => args[0] === 'switch')).toBe(false);
-  });
-
-  it('switchBranch_conCambios_lanza', async () => {
-    const run = fakeRunner({ status: DIRTY_STATUS, diff: '', 'for-each-ref': 'main\nfeature\n' });
-
-    await expect(createGitService(deps({ run })).switchBranch('/r', '/acc', 'feature')).rejects.toThrow('cambios sin confirmar');
-    await expect(createGitService(deps({ run })).switchBranch('/r', '/acc', 'feature')).rejects.toThrow(expect.objectContaining({ localized: localized('errors.git.switchDirty', { cwd: '/r' }) }));
-  });
-
-  it('switchBranch_sinConfianza_lanza', async () => {
-    await expect(createGitService(deps({ isTrusted: () => false })).switchBranch('/r', '/acc', 'main')).rejects.toThrow('untrusted');
-  });
-});
-
 const FILE_DIFF = ['diff --git a/a.txt b/a.txt', '--- a/a.txt', '+++ b/a.txt', '@@ -1,2 +1,2 @@', ' uno', '-dos', '+DOS', ''].join('\n');
 const TRACKED_STATUS = [`# branch.oid ${OID}`, '# branch.head main', ''].join(Z);
 const FULL_CONTEXT_FLAG = '-U1000000';
@@ -255,6 +253,25 @@ describe('createGitService.fileDiff', () => {
     expect(result).toEqual({ kind: 'changes', full: true, hunks: [{ oldStart: 1, oldLines: 2, newStart: 1, newLines: 2, lines: [' uno', '-dos', '+DOS'] }] });
     const diffArgs = run.mock.calls.map((call) => call[1]).find((args) => args.includes('diff'));
     expect(diffArgs).toEqual(['-c', 'core.fsmonitor=false', 'diff', '--no-color', '--no-textconv', '--no-ext-diff', FULL_CONTEXT_FLAG, 'HEAD', '--', ':(top,literal)sub/a.txt']);
+  });
+
+  it('fileDiff_withOrigPath_asksRenameDetectionWithBothTopLiteralPathspecs', async () => {
+    const run = fakeRunner({ status: TRACKED_STATUS, diff: FILE_DIFF });
+
+    await createGitService(deps({ run, findRepoRoot: () => '/raiz' })).fileDiff('/raiz/sub', '/acc', 'b.txt', { origPath: 'viejo/a.txt' });
+
+    const diffArgs = run.mock.calls.map((call) => call[1]).find((args) => args.includes('diff'));
+    expect(diffArgs).toEqual(['-c', 'core.fsmonitor=false', 'diff', '--no-color', '--no-textconv', '--no-ext-diff', '-M', FULL_CONTEXT_FLAG, 'HEAD', '--', ':(top,literal)viejo/a.txt', ':(top,literal)sub/b.txt']);
+  });
+
+  it('fileDiff_originPathInvalid_throwsWithValueAndRunsNothing', async () => {
+    const run = fakeRunner({ status: TRACKED_STATUS, diff: FILE_DIFF });
+    const service = createGitService(deps({ run }));
+
+    await expect(service.fileDiff('/r', '/acc', 'a.txt', { origPath: '../x.txt' })).rejects.toThrow('../x.txt');
+    await expect(service.fileDiff('/r', '/acc', 'a.txt', { origPath: '/etc/x' })).rejects.toThrow('/etc/x');
+    await expect(service.fileDiff('/r', '/acc', 'a.txt', { origPath: '' })).rejects.toThrow(/Ruta de origen/);
+    expect(run).not.toHaveBeenCalled();
   });
 
   it('fileDiff_untracked_untracked', async () => {
@@ -291,6 +308,27 @@ describe('createGitService.fileDiff', () => {
     const diffArgs = run.mock.calls.map((call) => call[1]).find((args) => args.includes('diff'));
     expect(diffArgs).toContain('-U3');
     expect(diffArgs).not.toContain(FULL_CONTEXT_FLAG);
+  });
+
+  it('fileDiff_hunksMode_usesU3WithoutMeasuringTheFile', async () => {
+    const run = fakeRunner({ status: TRACKED_STATUS, diff: FILE_DIFF });
+    const byteLength = vi.fn(() => 10);
+
+    const result = await createGitService(deps({ run, byteLength })).fileDiff('/r', '/acc', 'a.txt', { mode: 'hunks' });
+
+    expect(result).toMatchObject({ kind: 'changes', full: false });
+    const diffArgs = run.mock.calls.map((call) => call[1]).find((args) => args.includes('diff'));
+    expect(diffArgs).toEqual(['-c', 'core.fsmonitor=false', 'diff', '--no-color', '--no-textconv', '--no-ext-diff', '-U3', 'HEAD', '--', ':(top,literal)a.txt']);
+    expect(byteLength).not.toHaveBeenCalled();
+  });
+
+  it('fileDiff_explicitFullMode_sameAsDefault', async () => {
+    const run = fakeRunner({ status: TRACKED_STATUS, diff: FILE_DIFF });
+
+    const result = await createGitService(deps({ run })).fileDiff('/r', '/acc', 'a.txt', { mode: 'full' });
+
+    expect(result).toMatchObject({ kind: 'changes', full: true });
+    expect(run.mock.calls.map((call) => call[1]).find((args) => args.includes('diff'))).toContain(FULL_CONTEXT_FLAG);
   });
 
   it('fileDiff_atFullBytesLimit_stillFull', async () => {

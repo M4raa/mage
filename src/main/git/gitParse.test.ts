@@ -1,12 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import { foreignText, localized, renderForLog } from '@shared/i18n/localizedText';
 import {
+  branchNameError,
   changeKindOf,
+  gitFailureText,
+  MAX_FAILURE_CHARS,
   parseBranches,
   parseLocalBranches,
   parseLog,
   parseNumstat,
+  parseFileDiffMode,
   parseNumstatFiles,
+  parseOrigPath,
   parseRemoteBranches,
   parseRemoteUrl,
   parseStatusEntries,
@@ -14,6 +19,7 @@ import {
   parseUnifiedDiff,
   parseWorktreeList,
   pickRemoteUrl,
+  publishRemote,
   switchTargetError,
   worktreeSlug,
 } from './gitParse';
@@ -301,6 +307,89 @@ describe('switchTargetError', () => {
   });
 });
 
+describe('branchNameError', () => {
+  const invalid = (name: string): ReturnType<typeof localized> => localized('errors.git.branchNameInvalid', { name });
+
+  it('branchNameError_atBraceExpanded_rejected', () => {
+    // Medido: `check-ref-format --branch @{-1}` sale con 0 y escribe la rama anterior (`main`).
+    expect(branchNameError('@{-1}', 'main\n')).toEqual(invalid('@{-1}'));
+  });
+
+  it('branchNameError_at_rejected', () => {
+    // Medido: `@` es un nombre que git acepta y con el que `switch -c` crearia una rama llamada `@`.
+    expect(branchNameError('@', null)).toEqual(invalid('@'));
+    expect(branchNameError('@', '@\n')).toEqual(invalid('@'));
+  });
+
+  it('branchNameError_leadingDash_rejected', () => {
+    expect(branchNameError('-x', null)).toEqual(invalid('-x'));
+  });
+
+  it('branchNameError_empty_rejected', () => {
+    expect(branchNameError('', null)).toEqual(invalid(''));
+  });
+
+  it('branchNameError_nonAscii_null', () => {
+    expect(branchNameError('ñandú/日本', null)).toBeNull();
+    expect(branchNameError('ñandú/日本', 'ñandú/日本\r\n')).toBeNull();
+  });
+});
+
+describe('publishRemote', () => {
+  it('publishRemote_originAmongMany_origin', () => {
+    expect(publishRemote(['fork', 'origin', 'upstream'])).toBe('origin');
+  });
+
+  it('publishRemote_singleOther_thatOne', () => {
+    expect(publishRemote(['fork'])).toBe('fork');
+  });
+
+  it('publishRemote_twoWithoutOrigin_null', () => {
+    expect(publishRemote(['fork', 'upstream'])).toBeNull();
+  });
+
+  it('publishRemote_none_null', () => {
+    expect(publishRemote([])).toBeNull();
+  });
+});
+
+describe('gitFailureText', () => {
+  it('gitFailureText_userinfoInUrl_redacted', () => {
+    const stderr = "fatal: unable to access 'https://usuario:secreto@host.invalid/x/y.git/': Could not resolve host\nfatal: ssh://git:p@ss@h.invalid/r";
+
+    const text = gitFailureText(stderr, '');
+
+    expect(text).not.toContain('secreto');
+    expect(text).not.toContain('p@ss');
+    expect(text).toContain("'https://host.invalid/x/y.git/'");
+    expect(text).toContain('ssh://h.invalid/r');
+  });
+
+  it('gitFailureText_hintLines_dropped', () => {
+    const stderr = ['error: failed to push some refs', "hint: Updates were rejected because the remote contains work", 'hint: Pull first', 'fatal: no se pudo'].join('\n');
+
+    expect(gitFailureText(stderr, '')).toBe('error: failed to push some refs\nfatal: no se pudo');
+  });
+
+  it('gitFailureText_stdoutBeforeStderr_bothKept', () => {
+    expect(gitFailureText('error: failed to push', '!\trefs/heads/x:refs/heads/x\t[rejected] (fetch first)\n')).toBe('!\trefs/heads/x:refs/heads/x\t[rejected] (fetch first)\nerror: failed to push');
+  });
+
+  it('gitFailureText_long_cappedToLinesAndChars', () => {
+    const manyLines = Array.from({ length: 10 }, (_, i) => `linea ${i}`).join('\n');
+    const longLine = 'x'.repeat(2000);
+
+    expect(gitFailureText(manyLines, '').split('\n')).toEqual(['linea 4', 'linea 5', 'linea 6', 'linea 7', 'linea 8', 'linea 9']);
+    expect(gitFailureText(longLine, '')).toHaveLength(MAX_FAILURE_CHARS);
+    expect(gitFailureText(longLine, '').endsWith('…')).toBe(true);
+  });
+
+  it('gitFailureText_empty_empty', () => {
+    expect(gitFailureText('', '')).toBe('');
+    expect(gitFailureText('\r\n  \n', '')).toBe('');
+  });
+});
+
 describe('parseRemoteUrl', () => {
   it('https_conYSinPuntoGit_daHostDueñoYRepo', () => {
     expect(parseRemoteUrl('https://github.com/acme/demo.git')).toEqual({ host: 'github.com', owner: 'acme', repo: 'demo' });
@@ -444,5 +533,76 @@ describe('parseUnifiedDiff', () => {
     const out = ['@@ -1,2 +0,0 @@', '-a', '-b', ''].join('\n');
 
     expect(parseUnifiedDiff(out)).toEqual([{ oldStart: 1, oldLines: 2, newStart: 0, newLines: 0, lines: ['-a', '-b'] }]);
+  });
+});
+
+describe('parseOrigPath', () => {
+  it('parseOrigPath_absent_undefined', () => {
+    expect(parseOrigPath(undefined)).toBeUndefined();
+  });
+
+  it('parseOrigPath_repoRelativePath_sameValue', () => {
+    expect(parseOrigPath('src/a b/viejo.ts')).toBe('src/a b/viejo.ts');
+    expect(parseOrigPath('..hidden/x')).toBe('..hidden/x');
+  });
+
+  it.each(['', '../x', 'a/../../x', 'a\\..\\x', '..', '/etc/x', 'C:\\x\\y', '\\\\srv\\share\\x'])('parseOrigPath_invalid_throwsWithValue %j', (value) => {
+    expect(() => parseOrigPath(value)).toThrow(JSON.stringify(value));
+  });
+
+  it('parseOrigPath_notAString_throwsWithValue', () => {
+    expect(() => parseOrigPath(3)).toThrow('3');
+    expect(() => parseOrigPath(null)).toThrow('null');
+  });
+});
+
+describe('parseUnifiedDiff con un renombrado', () => {
+  const RENAMED = [
+    'diff --git a/viejo.txt b/renombrado.txt',
+    'similarity index 95%',
+    'rename from viejo.txt',
+    'rename to renombrado.txt',
+    'index 2f8e4a1..9b0c7d3 100644',
+    '--- a/viejo.txt',
+    '+++ b/renombrado.txt',
+    '@@ -7,7 +7,7 @@ linea 6',
+    ' linea 7',
+    ' linea 8',
+    ' linea 9',
+    '-linea 10',
+    '+CAMBIADA',
+    ' linea 11',
+    ' linea 12',
+    ' linea 13',
+    '',
+  ].join('\n');
+
+  it('parseUnifiedDiff_renamedWithChanges_onlyTheHunkNotTheRenameHeaders', () => {
+    expect(parseUnifiedDiff(RENAMED)).toEqual([
+      { oldStart: 7, oldLines: 7, newStart: 7, newLines: 7, lines: [' linea 7', ' linea 8', ' linea 9', '-linea 10', '+CAMBIADA', ' linea 11', ' linea 12', ' linea 13'] },
+    ]);
+  });
+
+  it('parseUnifiedDiff_renamedWithoutChanges_noHunks', () => {
+    const pure = ['diff --git a/igual.txt b/igual2.txt', 'similarity index 100%', 'rename from igual.txt', 'rename to igual2.txt', ''].join('\n');
+
+    expect(parseUnifiedDiff(pure)).toEqual([]);
+  });
+});
+
+describe('parseFileDiffMode', () => {
+  it('parseFileDiffMode_absent_full', () => {
+    expect(parseFileDiffMode(undefined)).toBe('full');
+  });
+
+  it('parseFileDiffMode_knownModes_sameMode', () => {
+    expect(parseFileDiffMode('full')).toBe('full');
+    expect(parseFileDiffMode('hunks')).toBe('hunks');
+  });
+
+  it('parseFileDiffMode_unknownValue_throwsWithValue', () => {
+    expect(() => parseFileDiffMode('-U0')).toThrow('-U0');
+    expect(() => parseFileDiffMode(3)).toThrow('3');
+    expect(() => parseFileDiffMode(null)).toThrow('null');
   });
 });
