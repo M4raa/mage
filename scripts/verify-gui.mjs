@@ -9149,6 +9149,8 @@ const CHECKS = [
         await page.evaluate(() => window.__mageDev.store.getState().refreshGit(window.__mageDev.store.getState().activeTabId));
         await page.locator(`button[aria-label="${cssAttr(ui('chat.git.switchBranchAria'))}"]`).first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
         await page.locator(`button[aria-label="${cssAttr(ui('chat.git.switchBranchAria'))}"]`).first().click();
+        // Las ramas se leen al ABRIR la lista: esperar a que lleguen las dos antes de leerlas.
+        await page.waitForFunction((aria) => document.querySelectorAll(`[role="listbox"][aria-label="${aria.replace(/["\\]/g, '\\$&')}"] [role="option"]`).length >= 2, ui('chat.git.switchBranchAria'), { timeout: CONFIG.actionTimeoutMs });
         const ramas = await page.evaluate(() => [...document.querySelectorAll(`[role="listbox"][aria-label="${window.__mageDev.t('chat.git.switchBranchAria').replace(/["\\]/g, '\\$&')}"] [role="option"]`)].map((n) => n.textContent?.trim() ?? ''));
         await page.keyboard.press('Escape');
         const ok =

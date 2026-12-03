@@ -331,7 +331,7 @@ import { findGitBinary } from './os/gitBinaryResolver';
 import { resolveShell } from './os/shellResolver';
 import { execCapturingStdout } from './os/execCapture';
 import { createGitService, findRepoRootWith, type GitService } from './git/gitService';
-import type { GitParams, GitSnapshot, GitSwitchParams } from '@shared/git';
+import type { GitCommit, GitParams, GitRefs, GitSnapshot, GitSwitchParams } from '@shared/git';
 import type { GhAutoMergeParams, GhRunActionParams, GhRunsParams, GhRunsSnapshot, GhSnapshot, GhWatchParams } from '@shared/gh';
 import { findGhBinary } from './os/ghBinaryResolver';
 import { createGhService, type GhRunner, type GhService } from './gh/ghService';
@@ -2016,6 +2016,7 @@ function getGitService(): GitService {
     findRepoRoot: (cwd) => findRepoRootWith(cwd, existsSync),
     baseEnv: process.env,
     now: Date.now,
+    statMtime: (path) => (existsSync(path) ? statSync(path).mtimeMs : null),
   });
   return gitServiceSingleton;
 }
@@ -2035,9 +2036,13 @@ function registerGitHandlers(): void {
     assertGitParams(params);
     return getGitService().status(params.cwd, params.accountDir);
   });
-  ipcMain.handle(IpcChannel.GitBranches, (_e, params: GitParams): Promise<readonly string[]> => {
+  ipcMain.handle(IpcChannel.GitRefs, (_e, params: GitParams): Promise<GitRefs> => {
     assertGitParams(params);
-    return getGitService().branches(params.cwd, params.accountDir);
+    return getGitService().refs(params.cwd, params.accountDir);
+  });
+  ipcMain.handle(IpcChannel.GitLog, (_e, params: GitParams): Promise<readonly GitCommit[]> => {
+    assertGitParams(params);
+    return getGitService().log(params.cwd, params.accountDir);
   });
   ipcMain.handle(IpcChannel.GitSwitch, (_e, params: GitSwitchParams): Promise<void> => {
     assertGitParams(params);
