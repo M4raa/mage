@@ -240,7 +240,7 @@ export function toolsConversationBlocks(projectDir) {
     user('t-u1', 'Los webhooks del banco a veces llegan tarde y perdemos cobros. Plantea los reintentos y déjame un plan.'),
     toolBlock('t-read', 'Read', 'read', { command: reintentos, filePath: reintentos, output: [{ code: false, text: 'export const MAX_REINTENTOS = 5;' }] }),
     toolBlock('t-edit', 'Edit', 'edit', { command: reintentos, filePath: reintentos, diff: [HUNK] }),
-    toolBlock('t-write', 'Write', 'edit', { command: planPath, filePath: planPath, writtenContent: PLAN_FILE_TEXT }),
+    toolBlock('t-write', 'Write', 'edit', { command: planPath, filePath: planPath, writtenContent: PLAN_FILE_TEXT.split('\n') }),
     toolBlock('t-bash', 'Bash', 'command', { command: 'pnpm test --run webhooks', meta: 'ok · 2,4 s', output: [{ code: false, text: 'Test Files  3 passed (3)\n     Tests  14 passed (14)' }] }),
     toolBlock('t-artifact', 'Artifact', 'other', {
       command: path.join(projectDir, 'informe-reintentos.html'),
