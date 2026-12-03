@@ -6,8 +6,8 @@ import { Icon, type IconName } from '../components/Icon';
 
 // Barra de direcciones del navegador de Mage. La misma en el panel y en su ventana propia: lo que no existe en un
 // sitio (la pluma fuera del chat) llega sin su callback y no se pinta.
-const ICON_BUTTON = 'flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-[6px] text-mg-muted hover:bg-mg-hover hover:text-mg-body disabled:opacity-40';
-const ZOOM_LABEL = 'h-[22px] shrink-0 rounded-[6px] px-[4px] font-mono text-[10px] text-mg-muted hover:bg-mg-hover hover:text-mg-body';
+const ICON_BUTTON = 'flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-mg-ctl text-mg-muted hover:bg-mg-hover hover:text-mg-body disabled:opacity-40';
+const ZOOM_LABEL = 'h-[22px] shrink-0 rounded-mg-ctl px-[4px] font-mono text-[10px] text-mg-muted hover:bg-mg-hover hover:text-mg-body';
 
 interface ToolButtonProps {
   readonly icon: IconName;
@@ -58,7 +58,7 @@ function AddressInput({ sessionId, state, run }: { readonly sessionId: string; r
       onChange={(e) => setTyped(e.target.value)}
       onKeyDown={(e) => onEnter(e, typed, submit)}
       spellCheck={false}
-      className="min-w-[120px] flex-1 basis-[160px] rounded-[6px] border border-mg-border-ctrl bg-transparent px-[8px] py-[3px] font-mono text-[10.5px] text-mg-body"
+      className="min-w-[120px] flex-1 basis-[160px] rounded-mg-ctl border border-mg-border-ctrl bg-transparent px-[8px] py-[3px] font-mono text-[10.5px] text-mg-body"
     />
   );
 }

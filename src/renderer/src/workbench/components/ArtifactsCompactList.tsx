@@ -41,7 +41,7 @@ export function ArtifactsCompactList(): React.JSX.Element {
   return (
     <div data-artifacts-compact="true" className="flex min-h-0 flex-col">
       <div className="flex shrink-0 items-center justify-end border-b border-mg-border-subtle px-[10px] py-[6px]">
-        <button data-artifacts-open-library onClick={openLibrary} className="rounded-[6px] border border-mg-border-ctrl px-[8px] py-[2px] text-[10.5px] text-mg-body2 hover:bg-mg-hover">
+        <button data-artifacts-open-library onClick={openLibrary} className="rounded-mg-ctl border border-mg-border-ctrl px-[8px] py-[2px] text-[10.5px] text-mg-body2 hover:bg-mg-hover">
           {t('artifactsPanel.viewAll')}
         </button>
       </div>

@@ -61,7 +61,7 @@ function SendButton({ canSend, onSend }: { readonly canSend: boolean; readonly o
       disabled={!canSend}
       aria-label={t('prompt.send.ariaLabel')}
       data-tip={t('prompt.send.tip')}
-      className="flex h-[28px] w-[28px] shrink-0 cursor-pointer items-center justify-center rounded-[7px] bg-mg-primary text-mg-primary-ink transition-opacity duration-90 ease-out hover:opacity-90 disabled:cursor-default disabled:bg-mg-hover disabled:text-mg-muted"
+      className="flex h-[28px] w-[28px] shrink-0 cursor-pointer items-center justify-center rounded-mg-ctl bg-mg-primary text-mg-primary-ink transition-opacity duration-90 ease-out hover:opacity-90 disabled:cursor-default disabled:bg-mg-hover disabled:text-mg-muted"
     >
       <AnimatedGlyph animation="lift" trigger={sent}><Icon name="enter" size={15} /></AnimatedGlyph>
     </button>
@@ -124,7 +124,7 @@ function SendNowMenu(props: SendControlsProps & { readonly onClose: () => void; 
   return (
     <>
       <div className="fixed inset-0 z-10" onClick={props.onClose} />
-      <div role="menu" className="absolute bottom-full right-0 z-20 mb-[6px] w-[190px] overflow-hidden rounded-[8px] border border-mg-border-pop bg-mg-panel py-[4px] mg-shadow-pop">
+      <div role="menu" className="absolute bottom-full right-0 z-20 mb-[6px] w-[190px] overflow-hidden rounded-mg-card border border-mg-border-pop bg-mg-panel py-[4px] mg-shadow-pop">
         <button
           role="menuitem"
           data-send-now="true"

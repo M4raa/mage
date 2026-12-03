@@ -64,7 +64,7 @@ export function TrendSection({ detail, accounts, period, labelOf }: { readonly d
 
 function Segmented<T extends string>({ value, options, onChange, label, data }: { readonly value: T; readonly options: readonly (readonly [T, string])[]; readonly onChange: (value: T) => void; readonly label: string; readonly data: string }): React.JSX.Element {
   return (
-    <div role="radiogroup" aria-label={label} data-usage-toggle={data} className="flex overflow-hidden rounded-[7px] border border-mg-border-ctrl">
+    <div role="radiogroup" aria-label={label} data-usage-toggle={data} className="flex overflow-hidden rounded-mg-ctl border border-mg-border-ctrl">
       {options.map(([option, text]) => (
         <button key={option} role="radio" aria-checked={value === option} data-option={option} onClick={() => onChange(option)} className={`px-[9px] py-[2px] text-[10.5px] ${value === option ? 'bg-mg-sel text-mg-sel-ink' : 'text-mg-sec hover:bg-mg-hover'}`}>
           {text}
@@ -150,7 +150,7 @@ function Column({ day, series, axisMax, dimmed, onHover }: { readonly day: Serie
 
 function DayTooltip({ day, series, label, format }: { readonly day: SeriesDay; readonly series: readonly string[]; readonly label: (id: string) => string; readonly format: (value: number) => string }): React.JSX.Element {
   return (
-    <div role="tooltip" className="pointer-events-none absolute left-1/2 top-0 z-10 flex -translate-x-1/2 flex-col gap-[2px] rounded-[7px] border border-mg-border-pop bg-mg-popover p-[6px_9px] text-[10.5px] text-mg-body mg-shadow-pop">
+    <div role="tooltip" className="pointer-events-none absolute left-1/2 top-0 z-10 flex -translate-x-1/2 flex-col gap-[2px] rounded-mg-ctl border border-mg-border-pop bg-mg-popover p-[6px_9px] text-[10.5px] text-mg-body mg-shadow-pop">
       <span className="font-semibold">{dayLabel(day.day, activeFormatLocale())} · {format(day.total)}</span>
       {series.map((id, index) => ((day.values[index] ?? 0) > 0 ? (
         <span key={id} className="flex items-center gap-[5px]">

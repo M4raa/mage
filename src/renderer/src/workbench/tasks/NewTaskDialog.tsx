@@ -17,8 +17,8 @@ import { useTaskStore } from './taskStore';
 import { canStartTask, capabilitiesFor, taskDisplayName } from './taskView';
 
 const TASK_PROVIDERS: readonly string[] = ['claude', 'codex'];
-const FIELD_CLASS = 'w-full rounded-[7px] border border-mg-border-ctrl bg-mg-window p-[7px_9px] text-mg-body outline-none';
-const SMALL_BUTTON_CLASS = 'rounded-[6px] border border-mg-border-ctrl px-[8px] py-[3px] text-[10.5px] text-mg-body2 hover:bg-mg-hover';
+const FIELD_CLASS = 'w-full rounded-mg-ctl border border-mg-border-ctrl bg-mg-window p-[7px_9px] text-mg-body outline-none';
+const SMALL_BUTTON_CLASS = 'rounded-mg-ctl border border-mg-border-ctrl px-[8px] py-[3px] text-[10.5px] text-mg-body2 hover:bg-mg-hover';
 
 const taskAccounts = (accounts: readonly Account[]): readonly Account[] => accounts.filter((account) => TASK_PROVIDERS.includes(account.providerId));
 
@@ -121,7 +121,7 @@ export function NewTaskDialog({ onClose, editing }: NewTaskDialogProps): React.J
       <motion.div
         variants={MODAL_PANEL_VARIANTS} ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="newtask-title"
         onClick={(e) => e.stopPropagation()}
-        className="flex max-h-[85vh] w-[480px] flex-col gap-[14px] overflow-y-auto rounded-[11px] border border-mg-border-pop bg-mg-panel p-[18px] text-[12px] mg-shadow-modal"
+        className="flex max-h-[85vh] w-[480px] flex-col gap-[14px] overflow-y-auto rounded-mg-card border border-mg-border-pop bg-mg-panel p-[18px] text-[12px] mg-shadow-modal"
       >
         <div id="newtask-title" className="text-[13px] font-bold text-mg-text">{editing === null ? t('tasks.dialog.title') : t('tasks.dialog.editTitle')}</div>
         <Field label={t('tasks.dialog.name')}>
@@ -145,7 +145,7 @@ export function NewTaskDialog({ onClose, editing }: NewTaskDialogProps): React.J
         <div className="flex justify-end gap-[8px]">
           <button onClick={onClose} className={SMALL_BUTTON_CLASS}>{t('tasks.dialog.cancel')}</button>
           <button data-task-start="true" disabled={busy || !valid} onClick={submit}
-            className="rounded-[6px] bg-mg-primary px-[12px] py-[4px] text-[11px] font-semibold text-mg-primary-ink disabled:opacity-40">{startsNow ? t('tasks.dialog.start') : t('tasks.dialog.save')}</button>
+            className="rounded-mg-ctl bg-mg-primary px-[12px] py-[4px] text-[11px] font-semibold text-mg-primary-ink disabled:opacity-40">{startsNow ? t('tasks.dialog.start') : t('tasks.dialog.save')}</button>
         </div>
       </motion.div>
     </motion.div>

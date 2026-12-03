@@ -19,15 +19,15 @@ import { useT } from '../../i18n/uiLanguage';
 // refrescar la sesión, el precio de su plan y el menú ⋯ (renombrar, color, ocultar, eliminar). Renombrar y color abren
 // un popover: antes se desplegaban dentro de la card y la agrandaban.
 
-const BUTTON = 'rounded-[6px] border border-mg-border-ctrl px-[9px] py-[3px] text-[11px] text-mg-body2 hover:bg-mg-hover disabled:opacity-40';
+const BUTTON = 'rounded-mg-ctl border border-mg-border-ctrl px-[9px] py-[3px] text-[11px] text-mg-body2 hover:bg-mg-hover disabled:opacity-40';
 
 export function AccountDetailHeader({ account }: { readonly account: Account }): React.JSX.Element {
   const t = useT();
   const hidden = useWorkbenchStore((s) => s.settings.hiddenAccounts.includes(account.id));
   return (
-    <section data-account-card={account.id} className="flex flex-col gap-[10px] rounded-[10px] border border-mg-border-subtle p-[12px_14px]">
+    <section data-account-card={account.id} className="flex flex-col gap-[10px] rounded-mg-card border border-mg-border-subtle p-[12px_14px]">
       <div className="flex items-center gap-[10px]">
-        <span aria-hidden="true" className="grid h-[30px] w-[30px] flex-none place-items-center rounded-[7px] text-[13px] font-bold text-mg-window" style={{ background: account.accent.base }}>{account.monogram}</span>
+        <span aria-hidden="true" className="grid h-[30px] w-[30px] flex-none place-items-center rounded-mg-ctl text-[13px] font-bold text-mg-window" style={{ background: account.accent.base }}>{account.monogram}</span>
         <div className="flex min-w-0 flex-1 flex-col">
           <span className="truncate text-[13.5px] font-semibold text-mg-text">{account.provider} · {account.alias}</span>
           <span className="truncate text-[10.5px] text-mg-muted">{account.email ?? account.id}</span>
@@ -76,7 +76,7 @@ function PlanPriceField({ account }: { readonly account: Account }): React.JSX.E
         onKeyDown={(e) => e.key === 'Enter' && save()}
         aria-label={account.apiBilled ? t('accountsUsage.budgetPriceAria', { alias: account.alias }) : t('accountsUsage.planPriceAria', { alias: account.alias })}
         aria-invalid={invalid}
-        className={`w-[110px] rounded-[6px] border bg-transparent px-[7px] py-[3px] text-[11.5px] tabular-nums text-mg-body ${invalid ? 'border-mg-danger-border' : 'border-mg-border-ctrl'}`}
+        className={`w-[110px] rounded-mg-ctl border bg-transparent px-[7px] py-[3px] text-[11.5px] tabular-nums text-mg-body ${invalid ? 'border-mg-danger-border' : 'border-mg-border-ctrl'}`}
       />
       {invalid && <span role="alert" className="max-w-[160px] text-mg-danger">{t('accountsUsage.planPriceInvalid')}</span>}
     </label>
@@ -151,12 +151,12 @@ function AccountMenuButton({ account, hidden }: { readonly account: Account; rea
   const item = 'flex w-full items-center gap-[8px] px-[11px] py-[6px] text-left text-[11.5px] text-mg-body2 hover:bg-mg-hover disabled:opacity-40 disabled:hover:bg-transparent';
   return (
     <div className="relative" onKeyDown={(e) => e.key === 'Escape' && setOpen('none')}>
-      <button data-account-menu={account.id} aria-haspopup="menu" aria-expanded={open !== 'none'} aria-label={t('accountsUsage.menuAria', { alias: account.alias })} onClick={() => setOpen(open === 'none' ? 'menu' : 'none')} className="grid h-[26px] w-[26px] place-items-center rounded-[6px] text-mg-sec hover:bg-mg-hover hover:text-mg-body">
+      <button data-account-menu={account.id} aria-haspopup="menu" aria-expanded={open !== 'none'} aria-label={t('accountsUsage.menuAria', { alias: account.alias })} onClick={() => setOpen(open === 'none' ? 'menu' : 'none')} className="grid h-[26px] w-[26px] place-items-center rounded-mg-ctl text-mg-sec hover:bg-mg-hover hover:text-mg-body">
         <Icon name="ellipsis" size={14} />
       </button>
       {open !== 'none' && <div className="fixed inset-0 z-10" onClick={() => setOpen('none')} />}
       {open === 'menu' && (
-        <div role="menu" className="absolute right-0 top-full z-20 mt-[4px] w-[190px] overflow-hidden rounded-[8px] border border-mg-border-pop bg-mg-popover py-[4px] mg-shadow-pop">
+        <div role="menu" className="absolute right-0 top-full z-20 mt-[4px] w-[190px] overflow-hidden rounded-mg-card border border-mg-border-pop bg-mg-popover py-[4px] mg-shadow-pop">
           <button role="menuitem" className={item} onClick={() => setOpen('rename')}><Icon name="pencil" size={12} />{t('accountsUsage.rename')}</button>
           <button role="menuitem" className={item} onClick={() => setOpen('color')}><Icon name="palette" size={12} />{t('accountsUsage.color')}</button>
           <button role="menuitem" className={item} disabled={!hidden && isActive} data-tip={!hidden && isActive ? t('accountsUsage.hideActiveTip') : undefined} onClick={() => { setAccountHidden(account.id, !hidden); setOpen('none'); }}>
@@ -172,7 +172,7 @@ function AccountMenuButton({ account, hidden }: { readonly account: Account; rea
   );
 }
 
-const POPOVER = 'absolute right-0 top-full z-20 mt-[4px] rounded-[8px] border border-mg-border-pop bg-mg-popover p-[10px] mg-shadow-pop';
+const POPOVER = 'absolute right-0 top-full z-20 mt-[4px] rounded-mg-card border border-mg-border-pop bg-mg-popover p-[10px] mg-shadow-pop';
 
 function RenamePopover({ account, onDone }: { readonly account: Account; readonly onDone: () => void }): React.JSX.Element {
   const t = useT();
@@ -188,7 +188,7 @@ function RenamePopover({ account, onDone }: { readonly account: Account; readonl
         onDone();
       }}
     >
-      <input value={name} maxLength={ACCOUNT_ALIAS_MAX} onChange={(e) => setName(e.target.value)} aria-label={t('accountsUsage.renameAria', { alias: account.alias })} className="rounded-[6px] border border-mg-border-ctrl bg-transparent px-[7px] py-[3px] text-[11.5px] text-mg-body" autoFocus />
+      <input value={name} maxLength={ACCOUNT_ALIAS_MAX} onChange={(e) => setName(e.target.value)} aria-label={t('accountsUsage.renameAria', { alias: account.alias })} className="rounded-mg-ctl border border-mg-border-ctrl bg-transparent px-[7px] py-[3px] text-[11.5px] text-mg-body" autoFocus />
       <div className="flex justify-end gap-[6px]">
         <button type="button" className={BUTTON} onClick={() => { renameAccount(account.id, null); onDone(); }}>{t('accountsUsage.resetName')}</button>
         <button type="submit" className={BUTTON}>{t('accountsUsage.save')}</button>

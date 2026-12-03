@@ -39,7 +39,7 @@ function UpdateCheck(): React.JSX.Element {
     openUpdatePrompt();
   };
   return (
-    <div data-update-check="true" data-setting-label="settings.update.check" className="flex flex-wrap items-center gap-[12px] rounded-[10px] border border-mg-border-subtle bg-mg-hover px-[14px] py-[12px]">
+    <div data-update-check="true" data-setting-label="settings.update.check" className="flex flex-wrap items-center gap-[12px] rounded-mg-card border border-mg-border-subtle bg-mg-hover px-[14px] py-[12px]">
       <UpdateStatusLine state={state} />
       {state.kind === 'ready' && (
         <button type="button" onClick={showReady} className={PRIMARY_BUTTON_CLASS}>

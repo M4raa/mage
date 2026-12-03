@@ -10,7 +10,7 @@ import { activeFormatLocale } from '../../i18n/format';
 
 export function Kpi({ label, value, hint, tip, data }: { readonly label: string; readonly value: string; readonly hint?: string; readonly tip?: string; readonly data?: string }): React.JSX.Element {
   return (
-    <div data-kpi={data} data-tip={tip} className={`flex min-w-0 flex-col gap-[2px] rounded-[9px] border border-mg-border-subtle p-[9px_12px] ${tip === undefined ? '' : 'cursor-help'}`}>
+    <div data-kpi={data} data-tip={tip} className={`flex min-w-0 flex-col gap-[2px] rounded-mg-card border border-mg-border-subtle p-[9px_12px] ${tip === undefined ? '' : 'cursor-help'}`}>
       <span className="truncate text-[10.5px] text-mg-sec">{label}</span>
       <span className="truncate text-[17px] font-semibold tabular-nums text-mg-text">{value}</span>
       {hint !== undefined && <span className="truncate text-[10px] text-mg-muted">{hint}</span>}

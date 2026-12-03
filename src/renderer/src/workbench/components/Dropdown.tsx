@@ -154,7 +154,7 @@ export function Dropdown({
                 aria-label={ariaLabel}
                 onKeyDown={onListKeyDown}
                 style={{ position: 'fixed', left, top, zIndex: 9999 }}
-                className="max-h-[70vh] w-[170px] overflow-y-auto rounded-[8px] border border-mg-border-pop bg-mg-popover py-[4px] text-[11.5px] text-mg-body mg-shadow-pop"
+                className="max-h-[70vh] w-[170px] overflow-y-auto rounded-mg-card border border-mg-border-pop bg-mg-popover py-[4px] text-[11.5px] text-mg-body mg-shadow-pop"
               >
                 {options.map((o) => (
                   <button

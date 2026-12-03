@@ -41,7 +41,7 @@ function HeaderIconButton({ icon, label, onClick, disabled = false }: { readonly
       aria-label={label}
       data-tip={label}
       disabled={disabled}
-      className="flex size-[24px] shrink-0 items-center justify-center rounded-[6px] text-mg-body2 hover:bg-mg-hover disabled:opacity-40"
+      className="flex size-[24px] shrink-0 items-center justify-center rounded-mg-ctl text-mg-body2 hover:bg-mg-hover disabled:opacity-40"
     >
       <Icon name={icon} size={14} />
     </button>
@@ -51,7 +51,7 @@ function HeaderIconButton({ icon, label, onClick, disabled = false }: { readonly
 function PanelButton({ onClick, label, disabled = false, primary = false, children }: { readonly onClick: () => void; readonly label: string; readonly disabled?: boolean; readonly primary?: boolean; readonly children: React.ReactNode }): React.JSX.Element {
   const skin = primary ? 'bg-mg-primary font-semibold text-mg-primary-ink' : 'border border-mg-border-ctrl text-mg-body2 hover:bg-mg-hover';
   return (
-    <button onClick={onClick} aria-label={label} data-tip={label} disabled={disabled} className={`shrink-0 rounded-[6px] px-[8px] py-[2px] text-[10.5px] disabled:opacity-40 ${skin}`}>
+    <button onClick={onClick} aria-label={label} data-tip={label} disabled={disabled} className={`shrink-0 rounded-mg-ctl px-[8px] py-[2px] text-[10.5px] disabled:opacity-40 ${skin}`}>
       {children}
     </button>
   );
@@ -95,7 +95,7 @@ function OutsideCwdHint({ path, onApprove }: { readonly path: string; readonly o
     <div data-outside-cwd="true" className="flex flex-col items-start gap-[8px] p-[14px] text-[11px] text-mg-muted">
       <span>{t('chat.files.outsideCwd')}</span>
       <span className="break-all font-mono text-[10.5px] text-mg-sec">{path}</span>
-      <button onClick={onApprove} className="rounded-[6px] border border-mg-border-emph px-[10px] py-[4px] text-[10.5px] text-mg-body2 hover:bg-mg-hover">
+      <button onClick={onApprove} className="rounded-mg-ctl border border-mg-border-emph px-[10px] py-[4px] text-[10.5px] text-mg-body2 hover:bg-mg-hover">
         {t('chat.files.openAnyway')}
       </button>
     </div>

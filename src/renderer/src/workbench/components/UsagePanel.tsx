@@ -60,7 +60,7 @@ export function UsagePanel(): React.JSX.Element {
         <button
           onClick={() => void refreshUsage(account.id)}
           data-tip={t('usage.panel.refresh')}
-          className="flex h-6 w-6 items-center justify-center rounded-[6px] text-mg-muted hover:bg-mg-hover hover:text-mg-body"
+          className="flex h-6 w-6 items-center justify-center rounded-mg-ctl text-mg-muted hover:bg-mg-hover hover:text-mg-body"
         >
           ⟳
         </button>
@@ -69,7 +69,7 @@ export function UsagePanel(): React.JSX.Element {
       {account.apiBilled && <Hint text={t('usage.panel.apiBilledNoWindows')} />}
       {!account.apiBilled && account.loginStatus !== 'logged_in' && <Hint text={t('usage.panel.notLoggedIn')} />}
       {error !== null && account.loginStatus === 'logged_in' && (
-        <div className="rounded-[7px] border border-mg-danger-border bg-mg-danger-bg p-[8px_10px] text-[10.5px] text-mg-danger">
+        <div className="rounded-mg-ctl border border-mg-danger-border bg-mg-danger-bg p-[8px_10px] text-[10.5px] text-mg-danger">
           {t('usage.panel.fetchError', { error })}
         </div>
       )}

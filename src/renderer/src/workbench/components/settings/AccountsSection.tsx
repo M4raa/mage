@@ -41,7 +41,7 @@ interface AccountListDeps {
 
 function AccountAvatar({ account }: { readonly account: Account }): React.JSX.Element {
   return (
-    <span aria-hidden="true" className="grid h-[22px] w-[22px] shrink-0 place-items-center rounded-[6px] text-[11px] font-bold text-mg-window" style={{ background: account.accent.base }}>
+    <span aria-hidden="true" className="grid h-[22px] w-[22px] shrink-0 place-items-center rounded-mg-ctl text-[11px] font-bold text-mg-window" style={{ background: account.accent.base }}>
       {account.monogram}
     </span>
   );

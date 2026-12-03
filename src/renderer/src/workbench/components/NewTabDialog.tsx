@@ -212,7 +212,7 @@ function DialogBody({
         aria-modal="true"
         aria-labelledby="newtab-title"
         onClick={(e) => e.stopPropagation()}
-        className="flex w-[420px] flex-col gap-[14px] rounded-[11px] border border-mg-border-pop bg-mg-panel p-[18px] text-[12px] mg-shadow-modal"
+        className="flex w-[420px] flex-col gap-[14px] rounded-mg-card border border-mg-border-pop bg-mg-panel p-[18px] text-[12px] mg-shadow-modal"
       >
         <div id="newtab-title" className="text-[13px] font-bold text-mg-text">{t('dialogs.newTab.title')}</div>
 
@@ -221,7 +221,7 @@ function DialogBody({
             <select
               value={accountId}
               onChange={(e) => onAccountChange(e.target.value)}
-              className="w-full rounded-[7px] border border-mg-border-ctrl bg-mg-window p-[7px_9px] text-mg-body outline-none"
+              className="w-full rounded-mg-ctl border border-mg-border-ctrl bg-mg-window p-[7px_9px] text-mg-body outline-none"
             >
               {accounts.filter((a) => a.providerId === provider).map((a) => (
                 <option key={a.id} value={a.id}>
@@ -235,7 +235,7 @@ function DialogBody({
                 <span className="text-[10.5px] text-mg-danger">{t('dialogs.newTab.invalidLogin')}</span>
                 <button
                   onClick={() => reloginExpired(selectedAccount.id)}
-                  className="rounded-[6px] border border-mg-border-ctrl px-[8px] py-[3px] text-[10.5px] text-mg-body2 hover:bg-mg-hover"
+                  className="rounded-mg-ctl border border-mg-border-ctrl px-[8px] py-[3px] text-[10.5px] text-mg-body2 hover:bg-mg-hover"
                 >
                   {t('dialogs.newTab.relogin')}
                 </button>
@@ -249,13 +249,13 @@ function DialogBody({
           <div className="flex items-center gap-[8px]">
             <button
               onClick={pickProject}
-              className="rounded-[7px] border border-mg-border-ctrl px-[10px] py-[6px] text-mg-body2 hover:bg-mg-hover"
+              className="rounded-mg-ctl border border-mg-border-ctrl px-[10px] py-[6px] text-mg-body2 hover:bg-mg-hover"
             >
               {t('dialogs.newTab.pickFolder')}
             </button>
             <button
               onClick={useScratch}
-              className="rounded-[7px] border border-mg-border-ctrl px-[10px] py-[6px] text-mg-body2 hover:bg-mg-hover"
+              className="rounded-mg-ctl border border-mg-border-ctrl px-[10px] py-[6px] text-mg-body2 hover:bg-mg-hover"
             >
               {t('dialogs.newTab.scratchFolder')}
             </button>
@@ -267,7 +267,7 @@ function DialogBody({
           <select
             value={provider}
             onChange={(e) => onProviderChange(e.target.value)}
-            className="w-full rounded-[7px] border border-mg-border-ctrl bg-mg-window p-[7px_9px] text-mg-body outline-none"
+            className="w-full rounded-mg-ctl border border-mg-border-ctrl bg-mg-window p-[7px_9px] text-mg-body outline-none"
           >
             {providers.map((p) => (
               <option key={p.id} value={p.id}>
@@ -281,7 +281,7 @@ function DialogBody({
           <select
             value={displayModelId(model, modelOptions)}
             onChange={(e) => setModel(e.target.value)}
-            className="w-full rounded-[7px] border border-mg-border-ctrl bg-mg-window p-[7px_9px] text-mg-body outline-none"
+            className="w-full rounded-mg-ctl border border-mg-border-ctrl bg-mg-window p-[7px_9px] text-mg-body outline-none"
           >
             {modelOptions.map((m) => (
               <option key={m.id} value={m.id}>
@@ -292,7 +292,7 @@ function DialogBody({
         </Field>
 
         {isUnverifiedProvider(provider) && (
-          <div data-unverified-provider="true" className="rounded-[7px] border border-mg-warn-border bg-mg-warn-bg p-[8px_10px] text-[10.5px] text-mg-warn-text">
+          <div data-unverified-provider="true" className="rounded-mg-ctl border border-mg-warn-border bg-mg-warn-bg p-[8px_10px] text-[10.5px] text-mg-warn-text">
             {t('prompt.providers.unverifiedNote')}
           </div>
         )}
@@ -301,7 +301,7 @@ function DialogBody({
           // mentir (el fallo saldria despues, en el chat).
           <div
             role="status"
-            className="flex items-start gap-[8px] rounded-[7px] border border-mg-warn-border bg-mg-warn-bg p-[8px_10px] text-[10.5px] text-mg-warn-text"
+            className="flex items-start gap-[8px] rounded-mg-ctl border border-mg-warn-border bg-mg-warn-bg p-[8px_10px] text-[10.5px] text-mg-warn-text"
           >
             <Icon name="warning" />
             <span>
@@ -315,7 +315,7 @@ function DialogBody({
             <select
               value={effort}
               onChange={(e) => setEffort(e.target.value)}
-              className="w-full rounded-[7px] border border-mg-border-ctrl bg-mg-window p-[7px_9px] text-mg-body outline-none"
+              className="w-full rounded-mg-ctl border border-mg-border-ctrl bg-mg-window p-[7px_9px] text-mg-body outline-none"
             >
               <option value="">{t('dialogs.newTab.effortDefault')}</option>
               {(provider === 'codex' ? modelOptions.find((option) => option.id === model)?.supportedEfforts ?? [] : EFFORT_LEVELS).map((level) => (
@@ -336,7 +336,7 @@ function DialogBody({
               value={budgetUsd}
               onChange={(e) => setBudgetUsd(e.target.value)}
               placeholder={t('dialogs.newTab.budgetPlaceholder')}
-              className="w-full rounded-[7px] border border-mg-border-ctrl bg-mg-window p-[7px_9px] text-mg-body outline-none"
+              className="w-full rounded-mg-ctl border border-mg-border-ctrl bg-mg-window p-[7px_9px] text-mg-body outline-none"
             />
           </Field>
         )}
@@ -346,14 +346,14 @@ function DialogBody({
         <div className="mt-[2px] flex justify-end gap-[8px]">
           <button
             onClick={cancelAll}
-            className="rounded-[7px] border border-mg-border-emph px-[12px] py-[7px] text-mg-body2 transition-colors duration-90 ease-out hover:bg-mg-hover"
+            className="rounded-mg-ctl border border-mg-border-emph px-[12px] py-[7px] text-mg-body2 transition-colors duration-90 ease-out hover:bg-mg-hover"
           >
             {t('dialogs.newTab.cancel')}
           </button>
           <button
             onClick={submit}
             disabled={!canSubmit}
-            className="rounded-[7px] bg-mg-primary px-[12px] py-[7px] font-semibold text-mg-primary-ink transition-opacity duration-150 ease-out disabled:opacity-40"
+            className="rounded-mg-ctl bg-mg-primary px-[12px] py-[7px] font-semibold text-mg-primary-ink transition-opacity duration-150 ease-out disabled:opacity-40"
           >
             {busy ? t('dialogs.newTab.opening') : t('dialogs.newTab.open')}
           </button>

@@ -54,7 +54,7 @@ export function AgyCommandsDialog({ onClose }: { readonly onClose: () => void })
         aria-labelledby="agy-commands-title"
         data-agy-commands-dialog="true"
         onClick={(e) => e.stopPropagation()}
-        className="flex max-h-[calc(100vh-32px)] w-[480px] max-w-[calc(100vw-32px)] flex-col gap-[12px] overflow-y-auto rounded-[11px] border border-mg-border-pop bg-mg-panel p-[18px] text-[12px] mg-shadow-modal"
+        className="flex max-h-[calc(100vh-32px)] w-[480px] max-w-[calc(100vw-32px)] flex-col gap-[12px] overflow-y-auto rounded-mg-card border border-mg-border-pop bg-mg-panel p-[18px] text-[12px] mg-shadow-modal"
       >
         <div id="agy-commands-title" className="text-[13px] font-bold text-mg-text">
           {t('settings.agyCommands.title')}
@@ -78,7 +78,7 @@ export function AgyCommandsDialog({ onClose }: { readonly onClose: () => void })
               }}
               aria-label={t('settings.agyCommands.commandAria')}
               placeholder={t('settings.agyCommands.commandPlaceholder')}
-              className="min-w-0 flex-1 rounded-[7px] border border-mg-border-ctrl bg-mg-window px-[8px] py-[5px] font-mono text-[11.5px] text-mg-text"
+              className="min-w-0 flex-1 rounded-mg-ctl border border-mg-border-ctrl bg-mg-window px-[8px] py-[5px] font-mono text-[11.5px] text-mg-text"
             />
             <DialogButton onClick={() => add('allow')}>{t('settings.agyCommands.allow')}</DialogButton>
             <DialogButton onClick={() => add('deny')}>{t('settings.agyCommands.deny')}</DialogButton>
@@ -194,7 +194,7 @@ function McpToolRules({ entries, onVerdict }: { readonly entries: readonly RuleE
             }}
             aria-label={t('settings.agyCommands.mcp.toolAria')}
             placeholder={t('settings.agyCommands.mcp.toolPlaceholder', { any: AGY_MCP_ANY_TOOL })}
-            className="min-w-0 flex-1 rounded-[7px] border border-mg-border-ctrl bg-mg-window px-[8px] py-[5px] font-mono text-[11.5px] text-mg-text"
+            className="min-w-0 flex-1 rounded-mg-ctl border border-mg-border-ctrl bg-mg-window px-[8px] py-[5px] font-mono text-[11.5px] text-mg-text"
           />
           <DialogButton onClick={() => add('allow')}>{t('settings.agyCommands.allow')}</DialogButton>
           <DialogButton onClick={() => add('deny')}>{t('settings.agyCommands.deny')}</DialogButton>
@@ -223,7 +223,7 @@ function CommandList({
   return (
     <ul className="flex max-h-[220px] flex-col gap-[4px] overflow-y-auto" data-agy-command-list="true">
       {entries.map(({ rule, label, verdict }) => (
-        <li key={`${verdict}:${rule}`} className="flex items-center gap-[8px] rounded-[7px] border border-mg-border-subtle bg-mg-code px-[8px] py-[4px]">
+        <li key={`${verdict}:${rule}`} className="flex items-center gap-[8px] rounded-mg-ctl border border-mg-border-subtle bg-mg-code px-[8px] py-[4px]">
           <code className="min-w-0 flex-1 truncate text-[11.5px] text-mg-body">{label}</code>
           <button
             onClick={() => onVerdict(rule, verdict === 'allow' ? 'deny' : 'allow')}

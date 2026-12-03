@@ -75,7 +75,7 @@ function Toast({ notification }: { readonly notification: AppNotification }): Re
       onBlur={(e) => {
         if (!e.currentTarget.contains(e.relatedTarget)) setFocusWithin(false);
       }}
-      className={`pointer-events-auto rounded-[8px] border p-[8px_10px] text-[11px] mg-shadow-pop ${LEVEL_SKIN[notification.level]}`}
+      className={`pointer-events-auto rounded-mg-card border p-[8px_10px] text-[11px] mg-shadow-pop ${LEVEL_SKIN[notification.level]}`}
     >
       <NotificationContent notification={notification} titleId={titleId} onDismiss={() => dismissToast(id)} />
       {notification.timeoutMs !== null && (

@@ -194,7 +194,7 @@ function AlertList({ alerts }: { readonly alerts: readonly WidgetAlert[] }): Rea
       {alerts.map((alert, i) => (
         <div
           key={i}
-          className="flex min-w-0 items-center gap-[6px] rounded-[6px] px-[8px] py-[5px] text-[10.5px]"
+          className="flex min-w-0 items-center gap-[6px] rounded-mg-ctl px-[8px] py-[5px] text-[10.5px]"
           style={{ background: 'var(--color-mg-code)', color: SEVERITY_COLOR[alert.severity] }}
         >
           <Icon name={alert.severity === 'critical' ? 'error' : 'warning'} size={12} />
@@ -227,7 +227,7 @@ function WidgetRowView({ row, actions }: { readonly row: WidgetRow; readonly act
       data-widget-row
       data-widget-session-id={row.sessionId ?? ''}
       data-widget-status={row.status}
-      className="flex flex-col gap-[5px] rounded-[7px] bg-mg-block px-[8px] py-[6px]"
+      className="flex flex-col gap-[5px] rounded-mg-ctl bg-mg-block px-[8px] py-[6px]"
     >
       <button
         onClick={() => actions.open(row)}
@@ -287,7 +287,7 @@ function RequestView({ row, request, actions }: {
     <div
       data-widget-request-id={request.requestId}
       data-widget-request-kind={request.kind}
-      className="flex flex-col gap-[4px] rounded-[6px] px-[6px] py-[5px] text-[10.5px]"
+      className="flex flex-col gap-[4px] rounded-mg-ctl px-[6px] py-[5px] text-[10.5px]"
       style={{ background: 'var(--color-mg-code)' }}
     >
       <RequestBody request={request} />

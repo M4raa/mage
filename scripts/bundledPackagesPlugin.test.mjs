@@ -1,5 +1,34 @@
 import { describe, expect, it } from 'vitest';
-import { packageOf } from './bundledPackagesPlugin';
+import { packageOf, packagesOfBundle } from './bundledPackagesPlugin';
+
+describe('packagesOfBundle', () => {
+  const FONT = 'C:\\m\\node_modules\\.pnpm\\@fontsource-variable+figtree@5.3.0\\node_modules\\@fontsource-variable\\figtree\\files\\figtree-latin-wght-normal.woff2';
+
+  it('packagesOfBundle_chunkWithRenderedModule_includesPackage', () => {
+    const chunk = { type: 'chunk', modules: { '/p/node_modules/zod/index.js': { renderedLength: 10 } } };
+
+    expect([...packagesOfBundle([chunk])]).toEqual(['zod']);
+  });
+
+  it('packagesOfBundle_chunkWithShakenModule_skipsPackage', () => {
+    const chunk = { type: 'chunk', modules: { '/p/node_modules/zod/index.js': { renderedLength: 0 } } };
+
+    expect(packagesOfBundle([chunk]).size).toBe(0);
+  });
+
+  it('packagesOfBundle_assetFromPackageFile_includesPackage', () => {
+    const asset = { type: 'asset', originalFileNames: [FONT] };
+
+    expect([...packagesOfBundle([asset])]).toEqual(['@fontsource-variable/figtree']);
+  });
+
+  it('packagesOfBundle_assetFromOwnSourceOrWithoutOrigin_isIgnored', () => {
+    const own = { type: 'asset', originalFileNames: ['/p/src/renderer/logo.svg'] };
+    const unknown = { type: 'asset' };
+
+    expect(packagesOfBundle([own, unknown]).size).toBe(0);
+  });
+});
 
 describe('packageOf', () => {
   it('packageOf_pnpmNestedScoped_returnsInnermostName', () => {

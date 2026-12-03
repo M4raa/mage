@@ -47,7 +47,7 @@ function CloseRunningTabBody({ tabId }: { readonly tabId: string }): React.JSX.E
         aria-describedby="close-tab-body"
         data-close-tab-dialog="true"
         onClick={(e) => e.stopPropagation()}
-        className="flex w-[440px] flex-col gap-[12px] rounded-[11px] border border-mg-border-pop bg-mg-panel p-[18px] text-[12px] mg-shadow-modal"
+        className="flex w-[440px] flex-col gap-[12px] rounded-mg-card border border-mg-border-pop bg-mg-panel p-[18px] text-[12px] mg-shadow-modal"
       >
         <div id="close-tab-title" className="text-[13px] font-bold text-mg-text">
           {t('dialogs.closeTab.title')}

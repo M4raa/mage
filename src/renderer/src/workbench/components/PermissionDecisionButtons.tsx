@@ -87,13 +87,13 @@ export function PermissionDecisionButtons({
         {t('chat.permission.deny')}
       </Option>
       {alwaysOpen && (
-        <div role="alert" data-permission-always-warning="true" className="basis-full rounded-[7px] border border-mg-danger bg-mg-block p-[8px_10px] text-[11.5px] leading-[1.5] text-mg-body2">
+        <div role="alert" data-permission-always-warning="true" className="basis-full rounded-mg-ctl border border-mg-danger bg-mg-block p-[8px_10px] text-[11.5px] leading-[1.5] text-mg-body2">
           <p>{t('i3.permission.alwaysWarning', { rule: shownRule, account })}</p>
           <div className="mt-[6px] flex flex-wrap items-center gap-[6px]">
-            <button type="button" data-permission-always-confirm="true" disabled={sending} onClick={() => confirmAlways(tabId)} className="rounded-[7px] border border-mg-danger px-[10px] py-[4px] font-semibold text-mg-danger hover:bg-mg-hover disabled:opacity-50">
+            <button type="button" data-permission-always-confirm="true" disabled={sending} onClick={() => confirmAlways(tabId)} className="rounded-mg-ctl border border-mg-danger px-[10px] py-[4px] font-semibold text-mg-danger hover:bg-mg-hover disabled:opacity-50">
               {t('i3.permission.alwaysConfirm')}
             </button>
-            <button type="button" onClick={() => cancelAlways(tabId)} className="rounded-[7px] px-[10px] py-[4px] text-mg-sec hover:bg-mg-hover hover:text-mg-body">
+            <button type="button" onClick={() => cancelAlways(tabId)} className="rounded-mg-ctl px-[10px] py-[4px] text-mg-sec hover:bg-mg-hover hover:text-mg-body">
               {t('i3.permission.alwaysCancel')}
             </button>
           </div>
@@ -124,8 +124,8 @@ function Option({
   readonly children: React.ReactNode;
 }): React.JSX.Element {
   const base = compact
-    ? 'flex items-center gap-[6px] rounded-[7px] px-[10px] py-[4px]'
-    : 'flex items-center justify-between rounded-[7px] p-[8px_12px]';
+    ? 'flex items-center gap-[6px] rounded-mg-ctl px-[10px] py-[4px]'
+    : 'flex items-center justify-between rounded-mg-ctl p-[8px_12px]';
   // En la tarjeta compacta "Denegar" es un boton de texto: una primaria, una secundaria y esa (Q-U3).
   const textOnly = compact && deny;
   const primarySkin = 'bg-mg-primary font-semibold text-mg-primary-ink';

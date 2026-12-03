@@ -110,7 +110,7 @@ function DeliverableRow({ task, deliverable }: { readonly task: TaskRecord; read
     void window.mage.previewMention({ cwd, accountDir: task.accountDir, absPath: deliverable.path }).then(setPreview).catch(fail(t('tasks.deliverable.preview')));
   };
   return (
-    <div data-task-deliverable={deliverable.path} data-deliverable-status={deliverable.status} className="flex flex-col gap-[3px] rounded-[6px] border border-mg-border p-[5px_8px]">
+    <div data-task-deliverable={deliverable.path} data-deliverable-status={deliverable.status} className="flex flex-col gap-[3px] rounded-mg-ctl border border-mg-border p-[5px_8px]">
       <div className="flex min-w-0 items-baseline gap-[8px]">
         <span className="font-semibold">{name}</span>
         <span className="min-w-0 flex-1 truncate text-[10.5px] text-mg-muted" title={dir}>{dir}</span>

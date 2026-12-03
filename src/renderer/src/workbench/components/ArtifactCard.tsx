@@ -98,7 +98,7 @@ export function ArtifactCard({ card }: { readonly card: ArtifactCardModel }): Re
 
   return (
     <div className="flex justify-start">
-      <div className="flex min-w-0 max-w-[92%] flex-col gap-[8px] rounded-[10px] border border-mg-border-emph bg-mg-block p-[11px_13px]">
+      <div className="flex min-w-0 max-w-[92%] flex-col gap-[8px] rounded-mg-card border border-mg-border-emph bg-mg-block p-[11px_13px]">
         <div className="flex items-start gap-[9px]">
           <span data-artifact-favicon aria-hidden="true" className="text-[16px] leading-none">{card.favicon.length > 0 ? card.favicon : <Icon name="file" size={15} />}</span>
           <div className="flex min-w-0 flex-col gap-[2px]">
@@ -122,7 +122,7 @@ export function ArtifactCard({ card }: { readonly card: ArtifactCardModel }): Re
               onClick={() => open()}
               data-tip={t('chat.artifact.openWithTip', { alias: publisherAlias })}
               aria-label={t('chat.artifact.openAria', { title: card.title })}
-              className="rounded-[6px] border border-mg-border-ctrl px-[9px] py-[3px] text-mg-body2 hover:bg-mg-hover"
+              className="rounded-mg-ctl border border-mg-border-ctrl px-[9px] py-[3px] text-mg-body2 hover:bg-mg-hover"
             >
               {t('chat.artifact.openWith', { alias: publisherAlias })}
             </button>
@@ -131,18 +131,18 @@ export function ArtifactCard({ card }: { readonly card: ArtifactCardModel }): Re
               onClick={() => setPickerOpen((v) => !v)}
               aria-expanded={pickerOpen}
               aria-label={t('chat.artifact.openWithPickerAria', { title: card.title })}
-              className="rounded-[6px] border border-mg-border-ctrl px-[9px] py-[3px] text-mg-body2 hover:bg-mg-hover"
+              className="rounded-mg-ctl border border-mg-border-ctrl px-[9px] py-[3px] text-mg-body2 hover:bg-mg-hover"
             >
               {t('chat.artifact.openWithPicker')}
             </button>
           )}
-          <button onClick={copy} className="rounded-[6px] border border-mg-border-ctrl px-[9px] py-[3px] text-mg-body2 hover:bg-mg-hover">
+          <button onClick={copy} className="rounded-mg-ctl border border-mg-border-ctrl px-[9px] py-[3px] text-mg-body2 hover:bg-mg-hover">
             {copied ? t('chat.artifact.copied') : t('chat.artifact.copyLink')}
           </button>
           {card.localPath.length > 0 && (
             <button
               onClick={() => void window.mage.openPath(card.localPath).catch(() => setError(t('chat.artifact.openLocalFailed')))}
-              className="rounded-[6px] border border-mg-border-ctrl px-[9px] py-[3px] text-mg-body2 hover:bg-mg-hover"
+              className="rounded-mg-ctl border border-mg-border-ctrl px-[9px] py-[3px] text-mg-body2 hover:bg-mg-hover"
             >
               {t('chat.artifact.openLocal')}
             </button>
@@ -155,7 +155,7 @@ export function ArtifactCard({ card }: { readonly card: ArtifactCardModel }): Re
               <button
                 key={account.id}
                 onClick={() => open(account.id)}
-                className="rounded-[6px] border border-mg-border-ctrl px-[8px] py-[3px] text-[10.5px] text-mg-body2 hover:bg-mg-hover"
+                className="rounded-mg-ctl border border-mg-border-ctrl px-[8px] py-[3px] text-[10.5px] text-mg-body2 hover:bg-mg-hover"
                 style={{ borderColor: account.accent.borderInactive }}
               >
                 {account.alias}

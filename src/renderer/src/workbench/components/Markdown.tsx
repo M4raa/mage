@@ -107,7 +107,7 @@ function BlockNode({ block }: { readonly block: MdBlock }): React.JSX.Element {
 // Desplegable con los elementos NATIVOS <details>/<summary>: accesibles sin JS propio.
 function DetailsNode({ block }: { readonly block: Extract<MdBlock, { type: 'details' }> }): React.JSX.Element {
   return (
-    <details open={block.open} className="rounded-[7px] border border-mg-border-subtle px-[10px] py-[6px]">
+    <details open={block.open} className="rounded-mg-ctl border border-mg-border-subtle px-[10px] py-[6px]">
       <summary className="cursor-pointer font-medium text-mg-text">
         <Inlines nodes={block.summary} />
       </summary>
@@ -147,7 +147,7 @@ function CodeBlock({ lang, text }: { readonly lang: string | null; readonly text
   const lines = useHighlightedCode(text, lang);
   const t = useT();
   return (
-    <div className="group/code relative overflow-hidden rounded-[7px] border border-mg-border-subtle bg-mg-code">
+    <div className="group/code relative overflow-hidden rounded-mg-ctl border border-mg-border-subtle bg-mg-code">
       {/* Con `lang` el boton va en la cabecera; sin ella, flotante en hover/foco (punto 8). */}
       {lang === null ? (
         <CopyButton
@@ -274,7 +274,7 @@ function TableCopyButton({ kind, label, text }: { readonly kind: 'markdown' | 't
 
 function TableGrid({ block }: { readonly block: Extract<MdBlock, { type: 'table' }> }): React.JSX.Element {
   return (
-    <div className="overflow-x-auto rounded-[7px] border border-mg-border-subtle">
+    <div className="overflow-x-auto rounded-mg-ctl border border-mg-border-subtle">
       <table className="w-full border-collapse text-[11.5px]">
         <thead>
           <tr className="bg-mg-tool">

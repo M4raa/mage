@@ -38,7 +38,7 @@ const PHASE_ATTRIBUTE: Readonly<Record<ViewerPhase, string>> = {
   error: 'error',
 };
 
-const BUTTON = 'rounded-[6px] border border-mg-border-ctrl px-[9px] py-[3px] text-[10.5px] text-mg-body2 hover:bg-mg-hover';
+const BUTTON = 'rounded-mg-ctl border border-mg-border-ctrl px-[9px] py-[3px] text-[10.5px] text-mg-body2 hover:bg-mg-hover';
 
 export function ViewerPane(props: ViewerPaneProps): React.JSX.Element {
   const state = useBrowserStore((s) => s.states[ARTIFACT_VIEWER_SESSION_ID] ?? null);
@@ -64,7 +64,7 @@ function ViewerHeader({ request, phase, onOpenOutside, onLogout, onClose }: View
       <div className="flex items-center gap-[8px]">
         <h3 data-artifacts-viewer-title className="min-w-0 flex-1 truncate text-[12px] font-semibold text-mg-text">{title}</h3>
         <button data-artifacts-open-outside onClick={onOpenOutside} className={BUTTON}>{t('artifactsLibrary.openOutside')}</button>
-        <button onClick={onClose} aria-label={t('artifactsLibrary.closeViewer')} className="grid h-[22px] w-[22px] place-items-center rounded-[6px] text-mg-muted hover:bg-mg-hover hover:text-mg-body">
+        <button onClick={onClose} aria-label={t('artifactsLibrary.closeViewer')} className="grid h-[22px] w-[22px] place-items-center rounded-mg-ctl text-mg-muted hover:bg-mg-hover hover:text-mg-body">
           <Icon name="close" size={12} />
         </button>
       </div>

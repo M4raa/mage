@@ -149,7 +149,7 @@ function ConversationSection({ tabId, linked, selectedKey }: ConversationProps):
           const key = prKeyToString(pr.key);
           const detail: PrDetail | undefined = details[key];
           return (
-            <li key={key} data-pr-conv-row={key} className="flex flex-wrap items-center gap-[6px] rounded-[6px] px-[6px] py-[4px]">
+            <li key={key} data-pr-conv-row={key} className="flex flex-wrap items-center gap-[6px] rounded-mg-ctl px-[6px] py-[4px]">
               <button aria-pressed={key === selectedKey} onClick={() => void selectPr(tabId, pr.key)} className="flex min-w-0 flex-1 items-center gap-[6px] text-left hover:text-mg-body">
                 <span className="shrink-0 font-mono text-mg-ter">{`${pr.key.owner}/${pr.key.repo}#${pr.key.number}`}</span>
                 <span className="min-w-0 flex-1 truncate text-[11px] text-mg-body">{detail?.title ?? ''}</span>
@@ -205,7 +205,7 @@ function PrRow({ pr, selected, onSelect }: { readonly pr: PrSnapshot; readonly s
         aria-pressed={selected}
         aria-label={t('pr.rowLabel', { number: pr.number, title: pr.title })}
         onClick={() => onSelect(pr.key)}
-        className={`flex w-full flex-col items-start gap-[2px] rounded-[6px] px-[8px] py-[5px] text-left ${selected ? 'bg-mg-sel text-mg-sel-ink' : 'hover:bg-mg-hover'}`}
+        className={`flex w-full flex-col items-start gap-[2px] rounded-mg-ctl px-[8px] py-[5px] text-left ${selected ? 'bg-mg-sel text-mg-sel-ink' : 'hover:bg-mg-hover'}`}
       >
         <span className="flex w-full items-center gap-[6px]">
           <span className="shrink-0 font-mono text-mg-ter">{`#${pr.number}`}</span>

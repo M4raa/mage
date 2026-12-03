@@ -159,7 +159,7 @@ function FileRow({ entry, planNumber, selected, git, onToggle }: FileRowProps): 
         aria-pressed={selected}
         title={t('chat.files.stateTip', { state: stateLabel(state, t), path })}
         {...(entry.kind === 'file' ? { 'data-created-file': entry.file.path } : { 'data-plan-doc': entry.docId })}
-        className={`relative flex h-[28px] w-full items-center gap-[8px] rounded-[6px] px-[8px] text-left ${
+        className={`relative flex h-[28px] w-full items-center gap-[8px] rounded-mg-ctl px-[8px] text-left ${
           selected ? 'bg-mg-sel text-mg-sel-ink before:pointer-events-none before:absolute before:inset-y-0 before:left-0 before:w-[2px] before:bg-mg-sel-mark' : 'hover:bg-mg-hover'
         }`}
       >

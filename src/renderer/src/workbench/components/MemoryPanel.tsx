@@ -87,7 +87,7 @@ function MemoryList({
                 <li key={note.fileName}>
                   <button
                     onClick={() => onOpen(note.fileName)}
-                    className="flex w-full flex-col gap-[1px] rounded-[6px] border border-mg-border-subtle px-[8px] py-[5px] text-left hover:bg-mg-hover"
+                    className="flex w-full flex-col gap-[1px] rounded-mg-ctl border border-mg-border-subtle px-[8px] py-[5px] text-left hover:bg-mg-hover"
                     data-tip={note.fileName}
                   >
                     <span className="truncate text-[11px] text-mg-body2">{note.name}</span>

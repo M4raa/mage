@@ -395,7 +395,7 @@ function SubagentFacts({ block }: { readonly block: SubagentBlock }): React.JSX.
       />
       <button
         onClick={() => openActivity(tabId, block.toolUseId)}
-        className="w-fit rounded-[6px] border border-mg-border-ctrl px-[9px] py-[3px] text-[10.5px] text-mg-body2 hover:bg-mg-hover"
+        className="w-fit rounded-mg-ctl border border-mg-border-ctrl px-[9px] py-[3px] text-[10.5px] text-mg-body2 hover:bg-mg-hover"
       >
         {t('chat.activity.showOnlyItsSteps')}
       </button>

@@ -49,7 +49,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
           // variables CSS estan en :root y conmutan con data-theme, asi que el error se ve bien en ambos.
           background: 'var(--color-mg-window)',
           color: 'var(--color-mg-body)',
-          fontFamily: 'ui-monospace, Menlo, monospace',
+          fontFamily: 'var(--font-mono)',
           fontSize: '12px',
           lineHeight: 1.6,
         }}

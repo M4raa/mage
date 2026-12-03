@@ -60,7 +60,7 @@ function HostPairBody({ request }: { readonly request: HostPairRequestView }): R
         aria-describedby="host-pair-body"
         data-host-pair-dialog={request.requestId}
         onClick={(e) => e.stopPropagation()}
-        className="flex w-[440px] flex-col gap-[12px] rounded-[11px] border border-mg-border-pop bg-mg-panel p-[18px] text-[12px] mg-shadow-modal"
+        className="flex w-[440px] flex-col gap-[12px] rounded-mg-card border border-mg-border-pop bg-mg-panel p-[18px] text-[12px] mg-shadow-modal"
       >
         <div id="host-pair-title" className="text-[13px] font-bold text-mg-text [overflow-wrap:anywhere]">
           {t('dialogs.hostPair.title', { name: request.clientName, kind: t(HOST_CLIENT_KIND_KEY[request.clientKind]) })}

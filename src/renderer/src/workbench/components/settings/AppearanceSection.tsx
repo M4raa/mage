@@ -95,13 +95,13 @@ function BaseThemeButton({ value, label, selected, onSelect }: BaseThemeButtonPr
       role="radio"
       aria-checked={selected}
       onClick={() => onSelect(value)}
-      className={`flex flex-col gap-[6px] rounded-[8px] border p-[8px] text-left ${
+      className={`flex flex-col gap-[6px] rounded-mg-card border p-[8px] text-left ${
         selected ? 'border-mg-focus bg-mg-sel text-mg-sel-ink' : 'border-mg-border-ctrl text-mg-body2 hover:bg-mg-hover'
       }`}
     >
       <span
         aria-hidden="true"
-        className="grid h-[46px] grid-cols-[30%_1fr] overflow-hidden rounded-[6px] border border-mg-border-subtle"
+        className="grid h-[46px] grid-cols-[30%_1fr] overflow-hidden rounded-mg-ctl border border-mg-border-subtle"
         style={{ background: swatch.window }}
       >
         <span style={{ background: swatch.side }} />

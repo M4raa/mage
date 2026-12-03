@@ -12,11 +12,11 @@ import { BUTTON_CLASS, GHOST_BUTTON_CLASS, Note, PRIMARY_BUTTON_CLASS, SettingsG
 type SetOverride = (actionId: string, keys: string | null) => void;
 
 const SEARCH_CLASS =
-  'min-w-0 flex-1 rounded-[7px] border border-mg-border-ctrl bg-mg-window px-[9px] py-[7px] text-[11.5px] text-mg-body outline-none placeholder:text-mg-muted';
+  'min-w-0 flex-1 rounded-mg-ctl border border-mg-border-ctrl bg-mg-window px-[9px] py-[7px] text-[11.5px] text-mg-body outline-none placeholder:text-mg-muted';
 const ROW_CLASS = 'flex items-center gap-[10px] border-b border-mg-border-subtle py-[8px]';
-const KEYS_CLASS = 'shrink-0 rounded-[6px] border border-dashed border-transparent px-[6px] py-[3px] hover:border-mg-border-emph';
+const KEYS_CLASS = 'shrink-0 rounded-mg-ctl border border-dashed border-transparent px-[6px] py-[3px] hover:border-mg-border-emph';
 const KEYS_CHIP_CLASS = 'rounded-[5px] border border-mg-border-emph bg-mg-panel px-[7px] py-[2px] font-mono text-[10.5px] text-mg-body2';
-const CAPTURING_CLASS = 'shrink-0 rounded-[6px] border border-mg-focus bg-mg-sel px-[10px] py-[3px] text-[10.5px] text-mg-sel-ink outline-none';
+const CAPTURING_CLASS = 'shrink-0 rounded-mg-ctl border border-mg-focus bg-mg-sel px-[10px] py-[3px] text-[10.5px] text-mg-sel-ink outline-none';
 
 // Los atajos del catálogo agrupados por categoría, con buscador (por acción o por tecla), «Solo los cambiados» y la
 // captura de la combinación pulsándola. Se aplican al momento: no hay Guardar.

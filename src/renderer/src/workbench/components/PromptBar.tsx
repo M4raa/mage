@@ -168,7 +168,7 @@ function PromptEditorFallback({ placeholder, ariaLabel }: { readonly placeholder
 function ReadOnlyLockNotice({ profile }: { readonly profile: LocalizedText }): React.JSX.Element {
   const t = useT();
   return (
-    <div role="status" data-conversation-lock="read-only" className="mb-[6px] flex items-center gap-[8px] rounded-[7px] border border-mg-warn-border bg-mg-warn-bg px-[10px] py-[5px] text-[11px] text-mg-warn-text">
+    <div role="status" data-conversation-lock="read-only" className="mb-[6px] flex items-center gap-[8px] rounded-mg-ctl border border-mg-warn-border bg-mg-warn-bg px-[10px] py-[5px] text-[11px] text-mg-warn-text">
       <span className="min-w-0 flex-1">
         {renderLocalized(t, readOnlyLockMessage(profile))}. {t('prompt.lock.readOnly')}
       </span>
@@ -180,7 +180,7 @@ function ReadOnlyLockNotice({ profile }: { readonly profile: LocalizedText }): R
 function ReclaimedLockNotice(): React.JSX.Element {
   const t = useT();
   return (
-    <div role="status" data-conversation-lock="reclaimed" className="mb-[6px] rounded-[7px] border border-mg-border px-[10px] py-[5px] text-[11px] text-mg-body2">
+    <div role="status" data-conversation-lock="reclaimed" className="mb-[6px] rounded-mg-ctl border border-mg-border px-[10px] py-[5px] text-[11px] text-mg-body2">
       {t('prompt.lock.reclaimed')}
     </div>
   );
@@ -191,7 +191,7 @@ function ReclaimedLockNotice(): React.JSX.Element {
 function SkillRestartNotice({ running, onRestart, onDismiss }: { readonly running: boolean; readonly onRestart: () => void; readonly onDismiss: () => void }): React.JSX.Element {
   const t = useT();
   return (
-    <div role="status" data-skill-restart-offer="true" className="mb-[6px] flex items-center gap-[8px] rounded-[7px] border border-mg-warn-border bg-mg-warn-bg px-[10px] py-[5px] text-[11px] text-mg-warn-text">
+    <div role="status" data-skill-restart-offer="true" className="mb-[6px] flex items-center gap-[8px] rounded-mg-ctl border border-mg-warn-border bg-mg-warn-bg px-[10px] py-[5px] text-[11px] text-mg-warn-text">
       <span className="min-w-0 flex-1">{t('prompt.slash.restartText')}</span>
       {!running && (
         <button type="button" data-skill-restart="true" onClick={onRestart} className="shrink-0 font-medium underline">
@@ -852,7 +852,7 @@ export function PromptBar({ fileDropRef }: PromptBarProps = {}): React.JSX.Eleme
       )}
 
       {notice !== null && (
-        <div role="status" data-attach-notice="true" className="mb-[6px] flex items-center gap-[8px] rounded-[7px] border border-mg-warn-border bg-mg-warn-bg px-[10px] py-[5px] text-[11px] text-mg-warn-text">
+        <div role="status" data-attach-notice="true" className="mb-[6px] flex items-center gap-[8px] rounded-mg-ctl border border-mg-warn-border bg-mg-warn-bg px-[10px] py-[5px] text-[11px] text-mg-warn-text">
           <span className="min-w-0 flex-1">{notice}</span>
           <button onClick={() => setNotice(null)} aria-label={t('prompt.error.close')} className="shrink-0 opacity-70 hover:opacity-100">
             <Icon name="close" size={11} label={t('prompt.error.close')} />
@@ -863,7 +863,7 @@ export function PromptBar({ fileDropRef }: PromptBarProps = {}): React.JSX.Eleme
       {dictation.notice !== null && <DictationNoticeLine notice={dictation.notice} onDismiss={dictation.dismissNotice} />}
 
       {readOnlyLock !== null && <ReadOnlyLockNotice profile={readOnlyLock.profile} />}
-      {ownerMissing && <div role="status" data-host-owner="missing" className="mb-[6px] flex items-center gap-[8px] rounded-[7px] border border-mg-warn-border bg-mg-warn-bg px-[10px] py-[5px] text-[11px] text-mg-warn-text">{t('chat.hostOwner.accountMissing', { account: activeTab.accountAlias })}</div>}
+      {ownerMissing && <div role="status" data-host-owner="missing" className="mb-[6px] flex items-center gap-[8px] rounded-mg-ctl border border-mg-warn-border bg-mg-warn-bg px-[10px] py-[5px] text-[11px] text-mg-warn-text">{t('chat.hostOwner.accountMissing', { account: activeTab.accountAlias })}</div>}
       {readOnlyLock === null && lockReclaimed && <ReclaimedLockNotice />}
       {skillRestartOffer && (
         <SkillRestartNotice
@@ -886,7 +886,7 @@ export function PromptBar({ fileDropRef }: PromptBarProps = {}): React.JSX.Eleme
                 alt={t('prompt.attach.thumbAlt', { n: index + 1 })}
                 title={describeAttachment(index + 1, item.attachment.mediaType, item.byteLength, activeFormatLocale())}
                 data-attachment="thumb"
-                className="h-[56px] w-auto rounded-[6px] border border-mg-border-ctrl"
+                className="h-[56px] w-auto rounded-mg-ctl border border-mg-border-ctrl"
               />
               {/* Insignia fija con el numero: el mismo que lleva su `[Imagen N]` en el texto. */}
               <span
@@ -918,7 +918,7 @@ export function PromptBar({ fileDropRef }: PromptBarProps = {}): React.JSX.Eleme
       {/* La caja del input: «+» (acciones y adjuntar) · editor · enviar. Los dos botones van pegados al FONDO
           (`items-end`): el texto crece hacia arriba sin moverlos, y encima de enviar no hay nada.
           Relleno de 5 px arriba y abajo: la caja vacía mide lo que el botón más su borde y poco más. */}
-      <div ref={rowRef} className="relative flex items-end gap-[8px] rounded-[9px] border border-mg-border-ctrl bg-mg-panel p-[5px_6px_5px_4px]">
+      <div ref={rowRef} className="relative flex items-end gap-[8px] rounded-mg-card border border-mg-border-ctrl bg-mg-panel p-[5px_6px_5px_4px]">
         {mentions.open && <MentionPopover suggestions={mentions} anchor={mentionAnchor} />}
         {slashOpen && (
           // Popover de comandos "/" (M2.6): navegable con flechas/Enter/Tab; click completa.
@@ -926,7 +926,7 @@ export function PromptBar({ fileDropRef }: PromptBarProps = {}): React.JSX.Eleme
             role="listbox"
             aria-label={t('prompt.slash.listLabel')}
             style={slashAnchor}
-            className="absolute bottom-full left-0 mb-[6px] w-[300px] overflow-hidden rounded-[8px] border border-mg-border-pop bg-mg-panel py-[4px] mg-shadow-pop"
+            className="absolute bottom-full left-0 mb-[6px] w-[300px] overflow-hidden rounded-mg-card border border-mg-border-pop bg-mg-panel py-[4px] mg-shadow-pop"
           >
             {slashSuggestions.map((command, i) => (
               <button
@@ -1135,7 +1135,7 @@ function ActionsMenu({ items }: { readonly items: readonly ActionItem[] }): Reac
       {open && (
         <>
           <div className="fixed inset-0 z-10" onClick={() => setOpen(false)} />
-          <div role="menu" className="absolute bottom-full left-0 z-20 mb-[6px] w-max min-w-[200px] max-w-[300px] overflow-hidden rounded-[8px] border border-mg-border-pop bg-mg-panel py-[4px] mg-shadow-pop">
+          <div role="menu" className="absolute bottom-full left-0 z-20 mb-[6px] w-max min-w-[200px] max-w-[300px] overflow-hidden rounded-mg-card border border-mg-border-pop bg-mg-panel py-[4px] mg-shadow-pop">
             {visible.map((item) => (
               <button
                 key={item.label}
@@ -1182,7 +1182,7 @@ function IconButton({
       aria-label={title}
       aria-haspopup={ariaHasPopup}
       aria-expanded={ariaExpanded}
-      className="flex h-[28px] w-[28px] shrink-0 items-center justify-center rounded-[7px] text-mg-sec transition-colors duration-90 ease-out hover:bg-mg-hover hover:text-mg-body disabled:opacity-40"
+      className="flex h-[28px] w-[28px] shrink-0 items-center justify-center rounded-mg-ctl text-mg-sec transition-colors duration-90 ease-out hover:bg-mg-hover hover:text-mg-body disabled:opacity-40"
     >
       {children}
     </button>

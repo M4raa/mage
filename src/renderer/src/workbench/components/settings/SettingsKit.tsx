@@ -16,7 +16,7 @@ export type PlainKey = { [K in MessageKey]: [MessageValues[K]] extends [never] ?
 // Atributos `data-*` que un campo hereda de lo que había antes (los usan las comprobaciones de verify:gui).
 export type DataAttributes = Readonly<Record<`data-${string}`, string | true>>;
 
-const CONTROL_RADIUS = 'rounded-[7px]';
+const CONTROL_RADIUS = 'rounded-mg-ctl';
 const FIELD_ROW_CLASS = 'grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-[24px] gap-y-[6px] border-b border-mg-border-subtle py-[12px]';
 const FIELD_LABEL_CLASS = 'text-[12px] font-semibold text-mg-text';
 const HINT_CLASS = 'text-[11px] leading-[1.5] text-mg-ter';
@@ -193,7 +193,7 @@ export function SegmentedField<T extends string>({ value, options, onChange, ari
         role="radiogroup"
         aria-label={ariaLabel}
         onKeyDown={onKeyDown}
-        className="inline-flex flex-wrap justify-end gap-[2px] rounded-[9px] border border-mg-border-subtle bg-mg-hover p-[2px]"
+        className="inline-flex flex-wrap justify-end gap-[2px] rounded-mg-card border border-mg-border-subtle bg-mg-hover p-[2px]"
       >
         {options.map((option, index) => (
           <button
@@ -330,7 +330,7 @@ export function Note({ kind, children, actions }: { readonly kind: NoteKind; rea
   return (
     <div
       role={kind === 'err' ? 'alert' : 'note'}
-      className={`flex items-start gap-[10px] rounded-[8px] border px-[12px] py-[10px] text-[11.5px] leading-[1.5] ${NOTE_CLASS[kind]}`}
+      className={`flex items-start gap-[10px] rounded-mg-card border px-[12px] py-[10px] text-[11.5px] leading-[1.5] ${NOTE_CLASS[kind]}`}
     >
       <Icon name={NOTE_ICON[kind]} className="mt-[2px]" />
       <div className="min-w-0 flex-1">{children}</div>

@@ -27,13 +27,13 @@ export function ProviderLogo({ providerId, label, size = 28 }: { readonly provid
   const box = { width: size, height: size };
   if (art === undefined) {
     return (
-      <span aria-hidden="true" data-provider-logo="initial" style={box} className="flex flex-none items-center justify-center rounded-[7px] border border-mg-border-ctrl bg-mg-panel text-[12px] font-semibold text-mg-body2">
+      <span aria-hidden="true" data-provider-logo="initial" style={box} className="flex flex-none items-center justify-center rounded-mg-ctl border border-mg-border-ctrl bg-mg-panel text-[12px] font-semibold text-mg-body2">
         {(label.trim()[0] ?? '?').toUpperCase()}
       </span>
     );
   }
   return (
-    <span aria-hidden="true" data-provider-logo={providerId} style={box} className="flex flex-none items-center justify-center rounded-[7px] border border-mg-border-ctrl bg-mg-panel text-mg-text">
+    <span aria-hidden="true" data-provider-logo={providerId} style={box} className="flex flex-none items-center justify-center rounded-mg-ctl border border-mg-border-ctrl bg-mg-panel text-mg-text">
       <svg viewBox="0 0 24 24" width={size * 0.6} height={size * 0.6} fill={art.color ?? 'currentColor'}>
         <path d={art.path} />
       </svg>

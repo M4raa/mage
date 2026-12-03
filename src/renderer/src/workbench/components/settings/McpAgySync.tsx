@@ -103,7 +103,7 @@ function AgySyncDialog({ preview: initial, onClose }: { readonly preview: McpAgy
           </ul>
         )}
         {preview.secretServers.length > 0 && (
-          <div data-mcp-agy-secrets="true" className="flex flex-col gap-[3px] rounded-[7px] border border-mg-warn-border bg-mg-warn-bg p-[7px_10px] text-[10.5px] text-mg-warn-text">
+          <div data-mcp-agy-secrets="true" className="flex flex-col gap-[3px] rounded-mg-ctl border border-mg-warn-border bg-mg-warn-bg p-[7px_10px] text-[10.5px] text-mg-warn-text">
             <span>
               {t('mcp.agy.secrets.start')} <strong>{t('mcp.agy.secrets.emphasis')}</strong> {t('mcp.agy.secrets.end')}
             </span>

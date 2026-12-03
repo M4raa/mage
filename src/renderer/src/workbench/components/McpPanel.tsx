@@ -56,7 +56,7 @@ export function McpPanel(): React.JSX.Element {
       </div>
       <ul className="flex flex-1 flex-col gap-[6px] overflow-y-auto px-[10px] py-[8px]">
         {tagged.map((server) => (
-          <li key={server.name} className="flex flex-col gap-[2px] rounded-[6px] border border-mg-border-subtle px-[8px] py-[6px]">
+          <li key={server.name} className="flex flex-col gap-[2px] rounded-mg-ctl border border-mg-border-subtle px-[8px] py-[6px]">
             <div className="flex items-center justify-between gap-[8px]">
               <span className="min-w-0 truncate text-[11px] text-mg-body" data-tip={server.name}>
                 {server.name}

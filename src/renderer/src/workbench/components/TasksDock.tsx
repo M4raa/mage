@@ -27,7 +27,7 @@ function TasksDockBody({ tabId, tasks }: { readonly tabId: string; readonly task
   const now = useNow(true);
   return (
     <motion.div variants={DISCLOSURE_VARIANTS} initial="initial" animate="animate" exit="exit" className="overflow-hidden px-[22px] pt-[8px]">
-      <div data-tasks-dock="true" role="group" aria-label={t('chat.tasks.ariaLabel')} className="overflow-hidden rounded-[10px] border border-mg-border bg-mg-panel">
+      <div data-tasks-dock="true" role="group" aria-label={t('chat.tasks.ariaLabel')} className="overflow-hidden rounded-mg-card border border-mg-border bg-mg-panel">
         <button
           onClick={() => setExpanded((open) => !open)}
           aria-expanded={expanded}

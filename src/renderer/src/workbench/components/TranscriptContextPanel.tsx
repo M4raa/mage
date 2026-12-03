@@ -235,7 +235,7 @@ function ContextAdvisor({
   const high = advice.level === 'high';
   const skin = high ? 'border-mg-danger-border bg-mg-danger-bg text-mg-danger' : 'border-mg-warn-border bg-mg-warn-bg text-mg-warn-text';
   return (
-    <div className={`flex flex-col gap-[8px] rounded-[8px] border p-[10px_12px] ${skin}`}>
+    <div className={`flex flex-col gap-[8px] rounded-mg-card border p-[10px_12px] ${skin}`}>
       <div className="text-[11px] leading-[1.5]">
         <span className="font-bold">{t('chat.context.advisorLevel', { pct: advice.pct })}</span>{' '}
         {high ? t('chat.context.advisorHigh') : t('chat.context.advisorWarn')}
@@ -245,7 +245,7 @@ function ContextAdvisor({
           <button
             onClick={onCompact}
             data-tip={t('chat.context.compactTip')}
-            className="rounded-[6px] border border-mg-border-emph px-[10px] py-[4px] text-[10.5px] text-mg-body2 hover:bg-mg-hover"
+            className="rounded-mg-ctl border border-mg-border-emph px-[10px] py-[4px] text-[10.5px] text-mg-body2 hover:bg-mg-hover"
           >
             <Icon name="compress" size={12} /> {t('chat.context.compactNow')}
           </button>

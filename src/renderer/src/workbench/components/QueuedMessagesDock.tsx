@@ -21,7 +21,7 @@ export function QueuedMessagesDock(): React.JSX.Element {
     <AnimatePresence initial={false}>
       {queue.length > 0 && (
         <motion.div key="queue" variants={DISCLOSURE_VARIANTS} initial="initial" animate="animate" exit="exit" className="overflow-hidden px-[22px] pt-[8px]">
-          <div data-queued-messages="true" className="overflow-hidden rounded-[10px] border border-mg-border bg-mg-panel">
+          <div data-queued-messages="true" className="overflow-hidden rounded-mg-card border border-mg-border bg-mg-panel">
             <div className="flex h-[24px] items-center gap-[6px] pl-[10px] text-[10.5px] font-semibold text-mg-sec">
               <Icon name="queue" size={10} />
               {t('prompt.queue.header', { count: queue.length })}

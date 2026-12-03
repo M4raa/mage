@@ -29,7 +29,7 @@ export interface BranchMenuProps {
 }
 
 const TRIGGER_CLASS = 'shrink-0 cursor-pointer self-auto bg-transparent text-[10.5px] text-mg-muted outline-none transition-colors duration-90 ease-out max-w-[280px]';
-const PANEL_CLASS = 'flex flex-col overflow-hidden rounded-[8px] border border-mg-border-pop bg-mg-panel mg-shadow-pop';
+const PANEL_CLASS = 'flex flex-col overflow-hidden rounded-mg-card border border-mg-border-pop bg-mg-panel mg-shadow-pop';
 const ROW_CLASS = 'flex w-full items-center gap-[9px] px-[11px] py-[6px] text-left text-[11.5px] text-mg-body2';
 const NAV_SELECTOR = 'input, [role^="menuitem"]';
 

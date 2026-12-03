@@ -64,7 +64,7 @@ export function OnboardingWizard(): React.JSX.Element | null {
         role="dialog"
         aria-modal="true"
         aria-labelledby="onboarding-title"
-        className="flex h-[min(80vh,560px)] w-[min(92vw,620px)] flex-col overflow-hidden rounded-[11px] border border-mg-border-pop bg-mg-panel text-[12px] mg-shadow-modal"
+        className="flex h-[min(80vh,560px)] w-[min(92vw,620px)] flex-col overflow-hidden rounded-mg-card border border-mg-border-pop bg-mg-panel text-[12px] mg-shadow-modal"
       >
         <div className="flex items-center gap-[9px] border-b border-mg-border p-[13px_16px]">
           <Icon name="sparkles" size={15} className="text-mg-focus" />
@@ -95,7 +95,7 @@ export function OnboardingWizard(): React.JSX.Element | null {
             {previous !== null && (
               <button
                 onClick={() => setStep(previous)}
-                className="rounded-[7px] border border-mg-border-ctrl px-[12px] py-[5px] text-[11.5px] text-mg-body2 hover:bg-mg-hover"
+                className="rounded-mg-ctl border border-mg-border-ctrl px-[12px] py-[5px] text-[11.5px] text-mg-body2 hover:bg-mg-hover"
               >
                 {t('dialogs.onboarding.back')}
               </button>
@@ -103,7 +103,7 @@ export function OnboardingWizard(): React.JSX.Element | null {
             <button
               onClick={next}
               data-onboarding="next"
-              className="rounded-[7px] bg-mg-focus px-[14px] py-[5px] text-[11.5px] font-semibold text-mg-window hover:opacity-90"
+              className="rounded-mg-ctl bg-mg-focus px-[14px] py-[5px] text-[11.5px] font-semibold text-mg-window hover:opacity-90"
             >
               {stepAfter(step) === null ? t('dialogs.onboarding.start') : t('dialogs.onboarding.next')}
             </button>
@@ -136,7 +136,7 @@ function EngineStep(): React.JSX.Element {
         <select
           value={defaultProvider}
           onChange={(e) => setDefaultProvider(e.target.value)}
-          className="rounded-[7px] border border-mg-border-ctrl bg-mg-block p-[6px_8px] text-[11.5px] text-mg-body"
+          className="rounded-mg-ctl border border-mg-border-ctrl bg-mg-block p-[6px_8px] text-[11.5px] text-mg-body"
         >
           {options.map((option) => (
             <option key={option.id} value={option.id}>
@@ -146,7 +146,7 @@ function EngineStep(): React.JSX.Element {
         </select>
       </label>
 
-      <div className="rounded-[7px] border border-mg-border-subtle bg-mg-block p-[10px_12px]" data-onboarding="engine-status">
+      <div className="rounded-mg-ctl border border-mg-border-subtle bg-mg-block p-[10px_12px]" data-onboarding="engine-status">
         {probe === null ? (
           <div className="text-[11px] text-mg-ter">{t('dialogs.onboarding.checking')}</div>
         ) : probe.endpoint !== null ? (
@@ -165,7 +165,7 @@ function EngineStep(): React.JSX.Element {
             <button
               onClick={recheck}
               data-onboarding="recheck"
-              className="self-start rounded-[6px] border border-mg-border-ctrl px-[9px] py-[4px] text-[11px] text-mg-body2 hover:bg-mg-hover"
+              className="self-start rounded-mg-ctl border border-mg-border-ctrl px-[9px] py-[4px] text-[11px] text-mg-body2 hover:bg-mg-hover"
             >
               {t('dialogs.onboarding.recheck')}
             </button>
@@ -174,7 +174,7 @@ function EngineStep(): React.JSX.Element {
       </div>
 
       {accounts.length === 0 && defaultProvider === 'claude' && (
-        <div className="rounded-[7px] border border-mg-warn-border bg-mg-warn-bg p-[8px_11px] text-[11px] leading-[1.5] text-mg-warn-text">
+        <div className="rounded-mg-ctl border border-mg-warn-border bg-mg-warn-bg p-[8px_11px] text-[11px] leading-[1.5] text-mg-warn-text">
           {t('dialogs.onboarding.noAccountStart')} <b>＋</b> {t('dialogs.onboarding.noAccountEnd')}
         </div>
       )}
@@ -235,10 +235,10 @@ function CommandToCopy({ command }: { readonly command: string }): React.JSX.Ele
   };
   return (
     <div className="flex items-center gap-[8px]">
-      <code className="flex-1 break-all rounded-[6px] bg-mg-code p-[7px_9px] font-mono text-[10.5px] text-mg-body">{command}</code>
+      <code className="flex-1 break-all rounded-mg-ctl bg-mg-code p-[7px_9px] font-mono text-[10.5px] text-mg-body">{command}</code>
       <button
         onClick={copy}
-        className="flex-none rounded-[6px] border border-mg-border-ctrl px-[9px] py-[5px] text-[11px] text-mg-body2 hover:bg-mg-hover"
+        className="flex-none rounded-mg-ctl border border-mg-border-ctrl px-[9px] py-[5px] text-[11px] text-mg-body2 hover:bg-mg-hover"
       >
         {t(COPY_LABEL[copyState])}
       </button>
@@ -273,7 +273,7 @@ function AppearanceStep(): React.JSX.Element {
               key={preference}
               onClick={() => setTheme(preference)}
               aria-pressed={theme === preference}
-              className={`flex-1 rounded-[7px] border p-[9px] text-[11.5px] ${
+              className={`flex-1 rounded-mg-ctl border p-[9px] text-[11.5px] ${
                 theme === preference ? 'border-mg-focus bg-mg-sel text-mg-sel-ink relative before:pointer-events-none before:absolute before:inset-y-0 before:left-0 before:w-[2px] before:bg-mg-sel-mark' : 'border-mg-border-ctrl text-mg-body2 hover:bg-mg-hover'
               }`}
             >
@@ -323,7 +323,7 @@ function ShortcutsStep(): React.JSX.Element {
       </p>
       <div className="flex flex-col gap-[1px]" data-onboarding="shortcuts">
         {shortcuts.map((shortcut) => (
-          <div key={shortcut.actionId} className="flex items-center gap-[10px] rounded-[6px] p-[6px_8px] odd:bg-mg-block">
+          <div key={shortcut.actionId} className="flex items-center gap-[10px] rounded-mg-ctl p-[6px_8px] odd:bg-mg-block">
             <span className="text-[11.5px] text-mg-body2">{shortcut.label}</span>
             <kbd className="ml-auto rounded-[5px] border border-mg-border-ctrl bg-mg-code px-[7px] py-[2px] font-mono text-[10.5px] text-mg-body">
               {shortcut.keys}

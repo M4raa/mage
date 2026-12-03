@@ -36,7 +36,7 @@ export function RowList<T>({ rows, renderRow, unlimited, collapsed = COLLAPSED_L
   const [limit, setLimit] = useState(collapsed);
   const visible = unlimited ? rows : rows.slice(0, limit);
   const hidden = rows.length - visible.length;
-  const moreClass = 'mx-[2px] mt-[2px] rounded-[6px] p-[4px_9px] text-left text-[11px] text-mg-icon transition-colors duration-90 ease-out hover:bg-mg-hover hover:text-mg-body';
+  const moreClass = 'mx-[2px] mt-[2px] rounded-mg-ctl p-[4px_9px] text-left text-[11px] text-mg-icon transition-colors duration-90 ease-out hover:bg-mg-hover hover:text-mg-body';
   return (
     <>
       {visible.map((row) => renderRow(row))}
@@ -67,7 +67,7 @@ export function FlatGroup({ title, rows, renderRow, unlimited }: RowListProps & 
 
 // Tarjeta del lateral: borde redondeado sobre el fondo del panel; su cabecera es la primera fila y el cuerpo, con las
 // conversaciones sangradas, va separado por una línea. El de «Sin proyecto» es discontinuo.
-const CARD_CLASS = 'flex flex-col rounded-[10px] border border-mg-border-subtle bg-mg-panel';
+const CARD_CLASS = 'flex flex-col rounded-mg-card border border-mg-border-subtle bg-mg-panel';
 const CARD_BODY_CLASS = 'flex flex-col gap-px border-t border-mg-border-subtle p-[4px_4px_6px_14px]';
 const CARD_ICON_BUTTON_CLASS = 'grid h-[20px] w-[20px] flex-none place-items-center rounded-[4px] text-mg-icon hover:bg-mg-sel hover:text-mg-sel-ink';
 
@@ -115,7 +115,7 @@ export function NeedsTray({ rows, renderRow, shortcut }: Pick<RowListProps, 'row
         <span data-tray-count={rows.length} className="font-normal normal-case tracking-normal text-mg-muted">{rows.length}</span>
         {shortcut !== null && <kbd data-tip={t('menu.action.conversationNextNeeding')} className="ml-auto font-mono text-[10px] font-normal normal-case tracking-normal text-mg-muted">{shortcut}</kbd>}
       </div>
-      <div className="flex flex-col gap-px rounded-[8px] border border-mg-warn-border/30 bg-mg-warn-bg/40 p-[4px]">
+      <div className="flex flex-col gap-px rounded-mg-card border border-mg-warn-border/30 bg-mg-warn-bg/40 p-[4px]">
         {rows.map((row) => renderRow(row))}
       </div>
     </section>
@@ -136,7 +136,7 @@ export function ArchivedSection({ rows, renderRow, forceOpen }: Pick<RowListProp
         data-archived-toggle={open ? 'open' : 'closed'}
         aria-expanded={open}
         onClick={() => setOverride(!open)}
-        className="flex h-[26px] items-center gap-[6px] rounded-[6px] p-[0_6px] text-left text-[10.5px] font-semibold uppercase tracking-[.06em] text-mg-ter hover:bg-mg-hover"
+        className="flex h-[26px] items-center gap-[6px] rounded-mg-ctl p-[0_6px] text-left text-[10.5px] font-semibold uppercase tracking-[.06em] text-mg-ter hover:bg-mg-hover"
       >
         <span aria-hidden="true" className="text-mg-icon"><RotatingChevron open={open} size={12} /></span>
         {t('sidebar.archived.title')}
@@ -298,7 +298,7 @@ function ProjectCardHeader(props: ProjectGroupViewProps & {
         e.dataTransfer.setData(PROJECT_DRAG_TYPE, group.key);
         e.dataTransfer.effectAllowed = 'move';
       }}
-      className="group/proj flex h-[30px] items-center gap-[2px] rounded-[9px] pr-[4px] hover:bg-mg-hover focus-within:bg-mg-hover"
+      className="group/proj flex h-[30px] items-center gap-[2px] rounded-mg-card pr-[4px] hover:bg-mg-hover focus-within:bg-mg-hover"
     >
       <button
         data-project-key={group.key}
@@ -338,7 +338,7 @@ function ProjectActions({ group, onCreate, onEdit, onRemove }: Pick<ProjectGroup
           {menuOpen && (
             <>
               <div className="fixed inset-0 z-[40]" onClick={() => setMenuOpen(false)} />
-              <div role="menu" className="absolute right-0 top-[22px] z-[41] w-[130px] overflow-hidden rounded-[8px] border border-mg-border-pop bg-mg-popover py-[4px] text-[11.5px] text-mg-body mg-shadow-pop">
+              <div role="menu" className="absolute right-0 top-[22px] z-[41] w-[130px] overflow-hidden rounded-mg-card border border-mg-border-pop bg-mg-popover py-[4px] text-[11.5px] text-mg-body mg-shadow-pop">
                 <button role="menuitem" onClick={() => { setMenuOpen(false); onEdit(); }} aria-label={t('sidebar.projects.editAria', { name: group.name })} className="block w-full px-[10px] py-[5px] text-left hover:bg-mg-hover">{t('sidebar.projects.edit')}</button>
                 <button role="menuitem" onClick={() => { setMenuOpen(false); onRemove(); }} aria-label={t('sidebar.projects.removeAria', { name: group.name })} className="block w-full px-[10px] py-[5px] text-left text-mg-danger hover:bg-mg-danger-bg">{t('sidebar.projects.remove')}</button>
               </div>

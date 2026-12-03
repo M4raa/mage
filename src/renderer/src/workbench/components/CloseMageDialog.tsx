@@ -54,7 +54,7 @@ function CloseMageBody(): React.JSX.Element {
         aria-describedby="close-mage-body"
         data-close-mage-dialog="true"
         onClick={(e) => e.stopPropagation()}
-        className="flex w-[440px] flex-col gap-[12px] rounded-[11px] border border-mg-border-pop bg-mg-panel p-[18px] text-[12px] mg-shadow-modal"
+        className="flex w-[440px] flex-col gap-[12px] rounded-mg-card border border-mg-border-pop bg-mg-panel p-[18px] text-[12px] mg-shadow-modal"
       >
         <div id="close-mage-title" className="text-[13px] font-bold text-mg-text">
           {t('dialogs.closeMage.title')}
@@ -85,7 +85,7 @@ function WorkingNotice({ working }: { readonly working: number }): React.JSX.Ele
   const t = useT();
   if (working === 0) return null;
   return (
-    <p data-close-working={working} className="rounded-[7px] border border-mg-border-ctrl bg-mg-window p-[8px_10px] text-mg-body">
+    <p data-close-working={working} className="rounded-mg-ctl border border-mg-border-ctrl bg-mg-window p-[8px_10px] text-mg-body">
       <strong>{t('dialogs.closeMage.workingHeadline', { count: working })}</strong>{' '}
       {t('dialogs.closeMage.workingConsequence', { count: working })}
     </p>
@@ -116,7 +116,7 @@ export function DialogButton({
       data-close-tab-action={closeTabAction}
       data-dialog-action={dialogAction}
       onClick={onClick}
-      className={`rounded-[7px] border border-mg-border-emph px-[12px] py-[6px] transition-colors duration-90 ease-out hover:bg-mg-hover ${tone}`}
+      className={`rounded-mg-ctl border border-mg-border-emph px-[12px] py-[6px] transition-colors duration-90 ease-out hover:bg-mg-hover ${tone}`}
     >
       {children}
     </button>

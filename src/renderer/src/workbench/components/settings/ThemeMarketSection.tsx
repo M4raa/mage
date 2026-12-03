@@ -462,14 +462,14 @@ function ThemeCard({
   return (
     <li
       ref={(el) => observe(el, item)}
-      className={`flex flex-col gap-[7px] rounded-[8px] border p-[8px] ${
+      className={`flex flex-col gap-[7px] rounded-mg-card border p-[8px] ${
         previewing ? 'border-mg-focus bg-mg-sel text-mg-sel-ink relative before:pointer-events-none before:absolute before:inset-y-0 before:left-0 before:w-[2px] before:bg-mg-sel-mark' : 'border-mg-border-ctrl'
       }`}
     >
       {reliable && thumbnail !== null ? (
         <ThemePreviewMock theme={thumbnail} />
       ) : (
-        <div className="flex h-[176px] items-center justify-center rounded-[6px] border border-dashed border-mg-border-subtle text-[10px] text-mg-muted">
+        <div className="flex h-[176px] items-center justify-center rounded-mg-ctl border border-dashed border-mg-border-subtle text-[10px] text-mg-muted">
           {t(thumbnailStateKey(thumbnail !== null, failed))}
         </div>
       )}
@@ -529,7 +529,7 @@ function VariantChips({
             type="button"
             aria-pressed={selected}
             onClick={() => onSelect(variant.id)}
-            className={`rounded-[10px] border px-[7px] py-[2px] text-[10px] transition-colors duration-90 ease-out ${
+            className={`rounded-mg-card border px-[7px] py-[2px] text-[10px] transition-colors duration-90 ease-out ${
               selected ? 'border-mg-focus bg-mg-sel text-mg-sel-ink' : 'border-mg-border-ctrl text-mg-sec hover:bg-mg-hover'
             }`}
           >
@@ -571,7 +571,7 @@ function ImportedThemeCard({
   const t = useT();
   return (
     <li
-      className={`flex flex-col gap-[7px] rounded-[8px] border p-[8px] ${
+      className={`flex flex-col gap-[7px] rounded-mg-card border p-[8px] ${
         active ? 'border-mg-focus bg-mg-sel text-mg-sel-ink relative before:pointer-events-none before:absolute before:inset-y-0 before:left-0 before:w-[2px] before:bg-mg-sel-mark' : 'border-mg-border-ctrl'
       }`}
     >
@@ -584,7 +584,7 @@ function ImportedThemeCard({
         {reliable ? (
           <ThemePreviewMock theme={theme} />
         ) : (
-          <div className="flex h-[176px] items-center justify-center rounded-[6px] border border-dashed border-mg-border-subtle text-[10px] text-mg-muted">
+          <div className="flex h-[176px] items-center justify-center rounded-mg-ctl border border-dashed border-mg-border-subtle text-[10px] text-mg-muted">
             {t('settings.themeMarket.fewColors')}
           </div>
         )}
@@ -617,7 +617,7 @@ function ImportedThemeCard({
         <button
           onClick={() => setConfirming(true)}
           aria-label={t('settings.themeMarket.removeAria', { theme: theme.label })}
-          className="flex items-center gap-[5px] self-start rounded-[6px] px-[6px] py-[3px] text-[10.5px] text-mg-muted transition-colors duration-90 ease-out hover:bg-mg-hover hover:text-mg-danger"
+          className="flex items-center gap-[5px] self-start rounded-mg-ctl px-[6px] py-[3px] text-[10.5px] text-mg-muted transition-colors duration-90 ease-out hover:bg-mg-hover hover:text-mg-danger"
         >
           <Icon name="trash" size={12} />
           {t('settings.themeMarket.remove')}
@@ -655,7 +655,7 @@ function ThemePreviewMock({ theme }: { readonly theme: ImportedTheme }): React.J
   return (
     <div
       aria-hidden
-      className="flex h-[176px] flex-col overflow-hidden rounded-[6px] border"
+      className="flex h-[176px] flex-col overflow-hidden rounded-mg-ctl border"
       style={{ background: windowBg, borderColor: border }}
     >
       {/* Barra de pestañas: una activa (fondo de ventana) y dos en reposo. */}

@@ -137,7 +137,7 @@ export function StepSlider({
                 aria-label={heading}
                 data-step-slider-popover="true"
                 style={{ position: 'fixed', left: placement.left, ...placement.anchor, zIndex: 9999, width: STEP_SLIDER_POPOVER.widthPx }}
-                className="rounded-[8px] border border-mg-border-pop bg-mg-popover p-[12px_14px] text-[11.5px] text-mg-body mg-shadow-pop"
+                className="rounded-mg-card border border-mg-border-pop bg-mg-popover p-[12px_14px] text-[11.5px] text-mg-body mg-shadow-pop"
               >
                 <div className="mb-[10px] text-[12px] font-semibold">{heading}</div>
                 <div className="relative">

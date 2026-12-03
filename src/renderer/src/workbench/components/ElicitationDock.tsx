@@ -12,8 +12,8 @@ import { isActivePane } from './QuestionDock';
 // Formulario de un servidor MCP (elicitation) anclado encima del input, como la pregunta del agente.
 // Se genera del esquema acotado de `@shared/elicitation`; los valores solo viajan por IPC a main.
 
-const BUTTON = 'rounded-[7px] border border-mg-border-emph px-[11px] py-[5px] text-[11.5px] text-mg-body2 hover:bg-mg-hover';
-const INPUT = 'rounded-[6px] border border-mg-border-emph bg-mg-window px-[8px] py-[4px] text-[12px] text-mg-body outline-none focus-visible:border-mg-focus';
+const BUTTON = 'rounded-mg-ctl border border-mg-border-emph px-[11px] py-[5px] text-[11.5px] text-mg-body2 hover:bg-mg-hover';
+const INPUT = 'rounded-mg-ctl border border-mg-border-emph bg-mg-window px-[8px] py-[4px] text-[12px] text-mg-body outline-none focus-visible:border-mg-focus';
 
 type FormRequest = Extract<ElicitationRequest, { mode: 'form' }>;
 
@@ -70,7 +70,7 @@ function ElicitationBody({ request, tabId }: { readonly request: ElicitationRequ
             send('accept');
           }
         }}
-        className="flex flex-col gap-[10px] rounded-[11px] border border-mg-border-emph bg-mg-panel p-[12px] outline-none focus-visible:border-mg-focus"
+        className="flex flex-col gap-[10px] rounded-mg-card border border-mg-border-emph bg-mg-panel p-[12px] outline-none focus-visible:border-mg-focus"
       >
         <div className="text-[11px] text-mg-sec">
           {t('prompt.elicitation.introStart')} <strong>{request.server}</strong> {t('prompt.elicitation.introEnd')}

@@ -26,7 +26,7 @@ export function ExpandableDescriptionRow({
       )}
     </>
   );
-  const rowClass = 'flex w-full min-w-0 flex-col gap-[1px] rounded-[6px] p-[4px_6px] text-left hover:bg-mg-hover';
+  const rowClass = 'flex w-full min-w-0 flex-col gap-[1px] rounded-mg-ctl p-[4px_6px] text-left hover:bg-mg-hover';
   if (!expandable) return <div className={rowClass}>{body}</div>;
   return (
     <button type="button" aria-expanded={expanded} onClick={onToggle} className={`${rowClass} cursor-pointer`}>

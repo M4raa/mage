@@ -20,7 +20,7 @@ ensureBrowserStateSync();
 const BOUNDS_POLL_MS = 250;
 // Separación de la rejilla con la que se mira si algo tapa el hueco (px CSS).
 const COVER_STEP_PX = 48;
-const NOTICE_ACTION = 'rounded-[6px] border border-mg-border-ctrl px-[10px] py-[4px] text-[11px] text-mg-body2 hover:bg-mg-hover hover:text-mg-body';
+const NOTICE_ACTION = 'rounded-mg-ctl border border-mg-border-ctrl px-[10px] py-[4px] text-[11px] text-mg-body2 hover:bg-mg-hover hover:text-mg-body';
 
 function warnBounds(err: unknown): void {
   console.warn('No se pudo colocar el navegador', describeError(err));

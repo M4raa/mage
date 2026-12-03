@@ -106,7 +106,7 @@ export function McpImportDialog({ onClose }: { readonly onClose: () => void }): 
                   role="radio"
                   aria-checked={filter === option.id}
                   onClick={() => setFilter(option.id)}
-                  className={`rounded-[6px] border px-[9px] py-[3px] text-[10.5px] ${filter === option.id ? 'border-mg-focus bg-mg-sel text-mg-sel-ink relative before:pointer-events-none before:absolute before:inset-y-0 before:left-0 before:w-[2px] before:bg-mg-sel-mark' : 'border-mg-border-subtle text-mg-body2 hover:bg-mg-hover'}`}
+                  className={`rounded-mg-ctl border px-[9px] py-[3px] text-[10.5px] ${filter === option.id ? 'border-mg-focus bg-mg-sel text-mg-sel-ink relative before:pointer-events-none before:absolute before:inset-y-0 before:left-0 before:w-[2px] before:bg-mg-sel-mark' : 'border-mg-border-subtle text-mg-body2 hover:bg-mg-hover'}`}
                 >
                   {option.product ?? t('mcp.import.filter.both')}
                 </button>
@@ -162,7 +162,7 @@ function CandidateRow({
   const selectable = isSelectable(candidate);
   const t = useT();
   return (
-    <li data-mcp-candidate={candidate.name} className="flex flex-col gap-[2px] rounded-[6px] border border-mg-border-subtle px-[8px] py-[5px]">
+    <li data-mcp-candidate={candidate.name} className="flex flex-col gap-[2px] rounded-mg-ctl border border-mg-border-subtle px-[8px] py-[5px]">
       <div className="flex items-center gap-[8px] text-[11px]">
         <input type="checkbox" checked={selectable && checked} disabled={!selectable} onChange={onToggle} aria-label={t('mcp.import.candidateAria', { name: candidate.name, origin: renderLocalized(t, candidate.originLabel) })} />
         <span className="font-medium text-mg-body">{candidate.name}</span>

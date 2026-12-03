@@ -55,7 +55,7 @@ export function AddPanelMenu({
         role="menu"
         aria-label={t('menu.dock.addPanelLabel')}
         style={{ position: 'fixed', left, top, zIndex: 9999 }}
-        className="w-[200px] overflow-hidden rounded-[8px] border border-mg-border-pop bg-mg-popover py-[4px] text-[11.5px] text-mg-body mg-shadow-pop"
+        className="w-[200px] overflow-hidden rounded-mg-card border border-mg-border-pop bg-mg-popover py-[4px] text-[11.5px] text-mg-body mg-shadow-pop"
       >
         <div className="truncate px-[10px] py-[5px] text-[10px] text-mg-muted">{t('menu.dock.addPanelHeading')}</div>
         <div className="my-[3px] h-px bg-mg-border-subtle" />

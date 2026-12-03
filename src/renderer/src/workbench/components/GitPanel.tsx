@@ -195,7 +195,7 @@ function NewBranchForm({ onCreate, onCancel }: { readonly onCreate: (name: strin
         }}
         aria-label={t('chat.git.panel.newBranchName')}
         placeholder={t('chat.git.panel.newBranchName')}
-        className="min-w-0 flex-1 rounded-[6px] border border-mg-border-ctrl bg-transparent px-[8px] py-[3px] text-[11px] text-mg-text outline-none placeholder:text-mg-muted"
+        className="min-w-0 flex-1 rounded-mg-ctl border border-mg-border-ctrl bg-transparent px-[8px] py-[3px] text-[11px] text-mg-text outline-none placeholder:text-mg-muted"
       />
       <button type="button" data-git-create-branch disabled={trimmed.length === 0} onClick={submit} className={BUTTON}>
         {t('chat.git.panel.createBranch')}

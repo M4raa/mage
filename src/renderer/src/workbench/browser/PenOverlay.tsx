@@ -22,7 +22,7 @@ const TOOLS: readonly { readonly kind: BrowserPenStrokeKind; readonly label: 'ch
   { kind: 'box', label: 'chat.browser.penToolBox' },
   { kind: 'arrow', label: 'chat.browser.penToolArrow' },
 ];
-const BUTTON = 'rounded-[6px] border border-mg-border-ctrl px-[8px] py-[3px] text-[10.5px] text-mg-body2 hover:bg-mg-hover hover:text-mg-body disabled:opacity-50';
+const BUTTON = 'rounded-mg-ctl border border-mg-border-ctrl px-[8px] py-[3px] text-[10.5px] text-mg-body2 hover:bg-mg-hover hover:text-mg-body disabled:opacity-50';
 
 interface DisplaySize {
   readonly width: number;

@@ -39,7 +39,7 @@ const TABS = [
   { id: 'discover', label: 'settings.plugins.tab.discover' },
 ] as const;
 type PluginTab = (typeof TABS)[number]['id'];
-const SELECT_CLASS = 'min-w-0 rounded-[7px] border border-mg-border-ctrl bg-mg-window px-[7px] py-[5px] text-[11.5px] text-mg-body';
+const SELECT_CLASS = 'min-w-0 rounded-mg-ctl border border-mg-border-ctrl bg-mg-window px-[7px] py-[5px] text-[11.5px] text-mg-body';
 
 type PluginData = {
   readonly overview: CapabilitiesOverview | null;

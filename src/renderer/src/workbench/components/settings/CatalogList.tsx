@@ -121,7 +121,7 @@ function CatalogHead({ account, accounts, backLabel, onBack, onAccount }: {
             aria-label={t('library.account.label')}
             value={account.accountDir}
             onChange={(e) => onAccount(e.target.value)}
-            className="min-w-0 rounded-[7px] border border-mg-border-ctrl bg-mg-window px-[7px] py-[4px] text-[11.5px] text-mg-body"
+            className="min-w-0 rounded-mg-ctl border border-mg-border-ctrl bg-mg-window px-[7px] py-[4px] text-[11.5px] text-mg-body"
           >
             {accounts.map((item) => (
               <option key={item.accountDir} value={item.accountDir}>{t('library.account.option', { engine: ENGINE_NAMES[item.engine], label: item.label })}</option>

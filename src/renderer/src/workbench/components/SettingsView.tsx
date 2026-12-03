@@ -78,7 +78,7 @@ function SectionTabs({ section, onSection, badges, tablistRef }: SectionTabsProp
             aria-controls={`settings-panel-${s.key}`}
             tabIndex={s.key === section ? 0 : -1}
             onClick={() => onSection(s.key)}
-            className={`flex items-center gap-[8px] rounded-[7px] px-[10px] py-[6px] text-left text-[11.5px] transition-colors duration-90 ease-out ${
+            className={`flex items-center gap-[8px] rounded-mg-ctl px-[10px] py-[6px] text-left text-[11.5px] transition-colors duration-90 ease-out ${
               s.key === section ? 'bg-mg-sel text-mg-sel-ink relative before:pointer-events-none before:absolute before:inset-y-0 before:left-0 before:w-[2px] before:bg-mg-sel-mark' : 'text-mg-body2 hover:bg-mg-hover'
             }`}
           >
@@ -148,7 +148,7 @@ function SettingsDialog(): React.JSX.Element {
         aria-labelledby="settings-title"
         onClick={(e) => e.stopPropagation()}
         onKeyDown={onDialogKeyDown}
-        className="flex h-[min(88vh,880px)] w-[min(94vw,1180px)] overflow-hidden rounded-[11px] border border-mg-border-pop bg-mg-panel text-[12px] mg-shadow-modal"
+        className="flex h-[min(88vh,880px)] w-[min(94vw,1180px)] overflow-hidden rounded-mg-card border border-mg-border-pop bg-mg-panel text-[12px] mg-shadow-modal"
       >
         <nav className="flex w-[196px] shrink-0 flex-col border-r border-mg-border bg-mg-rail">
           <div className="p-[12px_12px_0]">

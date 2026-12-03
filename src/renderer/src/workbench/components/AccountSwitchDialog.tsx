@@ -74,7 +74,7 @@ function AccountSwitchBody({ prompt }: { readonly prompt: AccountSwitchPrompt })
         aria-labelledby="account-switch-title"
         data-account-switch-dialog="true"
         onClick={(e) => e.stopPropagation()}
-        className="flex w-[420px] flex-col gap-[12px] rounded-[11px] border border-mg-border-pop bg-mg-panel p-[18px] text-[12px] mg-shadow-modal"
+        className="flex w-[420px] flex-col gap-[12px] rounded-mg-card border border-mg-border-pop bg-mg-panel p-[18px] text-[12px] mg-shadow-modal"
       >
         <div id="account-switch-title" className="text-[13px] font-bold text-mg-text">
           {t('accounts.switch.title', { alias })}
@@ -97,7 +97,7 @@ function AccountSwitchBody({ prompt }: { readonly prompt: AccountSwitchPrompt })
           <button
             onClick={newChatInDest}
             disabled={busy}
-            className="rounded-[7px] border border-mg-border-emph px-[12px] py-[6px] text-mg-body2 hover:bg-mg-hover disabled:opacity-50"
+            className="rounded-mg-ctl border border-mg-border-emph px-[12px] py-[6px] text-mg-body2 hover:bg-mg-hover disabled:opacity-50"
           >
             {t('accounts.switch.newChat', { alias })}
           </button>
@@ -106,7 +106,7 @@ function AccountSwitchBody({ prompt }: { readonly prompt: AccountSwitchPrompt })
               onClick={handoff}
               disabled={busy}
               data-account-switch-handoff="true"
-              className="rounded-[7px] border border-mg-border-emph px-[12px] py-[6px] text-mg-body2 hover:bg-mg-hover disabled:opacity-50"
+              className="rounded-mg-ctl border border-mg-border-emph px-[12px] py-[6px] text-mg-body2 hover:bg-mg-hover disabled:opacity-50"
             >
               {t('accounts.switch.handoff')}
             </button>
@@ -114,7 +114,7 @@ function AccountSwitchBody({ prompt }: { readonly prompt: AccountSwitchPrompt })
           <button
             onClick={migrate}
             disabled={busy}
-            className="rounded-[7px] bg-mg-primary px-[12px] py-[6px] font-semibold text-mg-primary-ink disabled:opacity-50"
+            className="rounded-mg-ctl bg-mg-primary px-[12px] py-[6px] font-semibold text-mg-primary-ink disabled:opacity-50"
           >
             {busy ? t('accounts.switch.migrating') : t('accounts.switch.migrate', { alias })}
           </button>

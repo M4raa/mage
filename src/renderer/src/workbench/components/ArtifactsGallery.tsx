@@ -50,7 +50,7 @@ function SegmentButton({ filter, value, active, onClick, children }: SegmentButt
 
 function Segment({ label, children }: { readonly label: string; readonly children: React.ReactNode }): React.JSX.Element {
   return (
-    <div role="group" aria-label={label} className="flex overflow-hidden rounded-[7px] border border-mg-border-ctrl">
+    <div role="group" aria-label={label} className="flex overflow-hidden rounded-mg-ctl border border-mg-border-ctrl">
       {children}
     </div>
   );
@@ -167,7 +167,7 @@ export function ArtifactCardTile({ item, selected, onOpen }: ArtifactCardProps):
       disabled={!hasUrl}
       title={hasUrl ? undefined : t('artifactsLibrary.noUrl')}
       onClick={() => onOpen(item)}
-      className={`flex min-w-0 flex-1 flex-col overflow-hidden rounded-[9px] border text-left disabled:cursor-not-allowed disabled:opacity-60 ${selected ? 'border-mg-border-emph bg-mg-sel' : 'border-mg-border-subtle hover:bg-mg-hover'}`}
+      className={`flex min-w-0 flex-1 flex-col overflow-hidden rounded-mg-card border text-left disabled:cursor-not-allowed disabled:opacity-60 ${selected ? 'border-mg-border-emph bg-mg-sel' : 'border-mg-border-subtle hover:bg-mg-hover'}`}
     >
       <ArtifactThumb item={item} />
       <span className="flex min-w-0 flex-col gap-[4px] p-[8px_10px]">
@@ -206,7 +206,7 @@ export function ArtifactsGrid({ items, selectedKey, onOpen }: ArtifactsGridProps
 export function LoadMoreButton({ busy, onClick }: { readonly busy: boolean; readonly onClick: () => void }): React.JSX.Element {
   const t = useT();
   return (
-    <button data-artifacts-more disabled={busy} onClick={onClick} className="mx-[18px] mb-[14px] self-start rounded-[6px] border border-mg-border-ctrl px-[10px] py-[3px] text-[10.5px] text-mg-body2 hover:bg-mg-hover disabled:opacity-50">
+    <button data-artifacts-more disabled={busy} onClick={onClick} className="mx-[18px] mb-[14px] self-start rounded-mg-ctl border border-mg-border-ctrl px-[10px] py-[3px] text-[10.5px] text-mg-body2 hover:bg-mg-hover disabled:opacity-50">
       {busy ? t('artifactsLibrary.loadingMore') : t('artifactsLibrary.loadMore')}
     </button>
   );

@@ -162,12 +162,12 @@ export function RecordList<T, D>({ spec }: { readonly spec: RecordListSpec<T, D>
   const saved = (currentId: string, id: string | undefined): void => setSelectedId(selectionAfterSave(currentId, id));
   return (
     <div data-record-list={spec.listKey} className="grid grid-cols-[minmax(260px,1fr)_minmax(340px,1.15fr)] items-start gap-[16px]">
-      <div className="flex min-w-0 flex-col gap-[6px] rounded-[9px] border border-mg-border-subtle bg-mg-panel p-[8px]">
+      <div className="flex min-w-0 flex-col gap-[6px] rounded-mg-card border border-mg-border-subtle bg-mg-panel p-[8px]">
         <RecordListHead spec={spec} query={query} onQuery={setQuery} adding={add !== null} onAdd={() => startAdd(null)} />
         <RecordListBody spec={spec} visible={visible} openId={openId} onSelect={select} onTemplate={startAdd} onClearFilter={() => setQuery({ filterId: ALL_FILTER_ID, query: '' })} />
       </div>
       {/* `data-record-detail`: lo de dentro de un registro no entra en la búsqueda de Ajustes (verify:gui lo excluye). */}
-      <div data-record-detail="true" className="min-w-0 rounded-[9px] border border-mg-border-subtle bg-mg-panel">
+      <div data-record-detail="true" className="min-w-0 rounded-mg-card border border-mg-border-subtle bg-mg-panel">
         <RecordDetailSlot spec={spec} add={add} openItem={openItem} onCancelAdd={() => setAdd(null)} onCreated={created} onSaved={saved} onRemove={remove} />
       </div>
       {undo.entry !== null && <UndoBar entry={undo.entry} error={undo.error} onUndo={undo.run} />}
@@ -229,7 +229,7 @@ function RecordListHead<T, D>({ spec, query, onQuery, adding, onAdd }: HeadProps
             onChange={(e) => onQuery({ ...query, query: e.target.value })}
             placeholder={spec.searchPlaceholder ?? t('settings.records.search')}
             aria-label={spec.searchPlaceholder ?? t('settings.records.search')}
-            className="min-w-[120px] flex-1 rounded-[7px] border border-mg-border-ctrl bg-mg-window px-[8px] py-[5px] text-[12px] text-mg-body outline-none placeholder:text-mg-muted"
+            className="min-w-[120px] flex-1 rounded-mg-ctl border border-mg-border-ctrl bg-mg-window px-[8px] py-[5px] text-[12px] text-mg-body outline-none placeholder:text-mg-muted"
           />
         )}
         {spec.head}
@@ -325,8 +325,8 @@ const NOTE_TONE_CLASS: Readonly<Record<'warn' | 'err', string>> = { warn: 'text-
 function RecordRow({ view, open, onOpen }: { readonly view: RecordRowView; readonly open: boolean; readonly onOpen: () => void }): React.JSX.Element {
   const dot = view.dot ?? 'none';
   return (
-    <div {...view.data} className={`flex items-center rounded-[7px] ${open ? SELECTED_ROW_CLASS : 'hover:bg-mg-hover'}`}>
-      <button type="button" aria-expanded={open} onClick={onOpen} className="flex min-w-0 flex-1 items-center gap-[10px] rounded-[7px] px-[10px] py-[8px] text-left">
+    <div {...view.data} className={`flex items-center rounded-mg-ctl ${open ? SELECTED_ROW_CLASS : 'hover:bg-mg-hover'}`}>
+      <button type="button" aria-expanded={open} onClick={onOpen} className="flex min-w-0 flex-1 items-center gap-[10px] rounded-mg-ctl px-[10px] py-[8px] text-left">
         {view.lead ?? (dot !== 'none' && <span aria-hidden="true" className={`h-[8px] w-[8px] shrink-0 rounded-full ${DOT_CLASS[dot]}`} />)}
         <span className="min-w-0 flex-1">
           <span className={`block truncate text-[12px] font-semibold ${view.dim === true ? 'text-mg-ter' : 'text-mg-text'} ${view.mono === true ? 'font-mono' : ''}`}>{view.title}</span>
@@ -573,9 +573,9 @@ function RecordFooter<T, D>({ spec, item, state, onConfirming, onCancel, onConfi
 function UndoBar<T>({ entry, error, onUndo }: { readonly entry: UndoEntry<T>; readonly error: string | null; readonly onUndo: () => void }): React.JSX.Element {
   const t = useT();
   return (
-    <div role="status" className="fixed bottom-[24px] left-1/2 z-[60] flex -translate-x-1/2 items-center gap-[14px] rounded-[9px] bg-mg-primary px-[16px] py-[10px] text-[12px] text-mg-primary-ink mg-shadow-modal">
+    <div role="status" className="fixed bottom-[24px] left-1/2 z-[60] flex -translate-x-1/2 items-center gap-[14px] rounded-mg-card bg-mg-primary px-[16px] py-[10px] text-[12px] text-mg-primary-ink mg-shadow-modal">
       <span>{error ?? entry.message}</span>
-      <button type="button" onClick={onUndo} className="rounded-[6px] bg-mg-primary-ink/15 px-[8px] py-[3px] font-semibold">
+      <button type="button" onClick={onUndo} className="rounded-mg-ctl bg-mg-primary-ink/15 px-[8px] py-[3px] font-semibold">
         {t('settings.records.undo')}
       </button>
     </div>

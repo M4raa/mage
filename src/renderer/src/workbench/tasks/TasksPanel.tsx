@@ -15,7 +15,7 @@ export function TasksPanel(): React.JSX.Element {
   const tasks = useTaskStore((s) => s.tasks);
   const rows = useMemo(() => taskPanelRows(tasks), [tasks]);
   const open = useWorkbenchStore((s) => s.openScheduledTasks);
-  const action = 'flex items-center gap-[4px] rounded-[6px] border border-mg-border-ctrl px-[8px] py-[2px] text-[10.5px] text-mg-body2 hover:bg-mg-hover';
+  const action = 'flex items-center gap-[4px] rounded-mg-ctl border border-mg-border-ctrl px-[8px] py-[2px] text-[10.5px] text-mg-body2 hover:bg-mg-hover';
   return (
     <div data-tasks-panel="true" className="flex min-h-0 flex-col">
       <div className="flex shrink-0 items-center justify-between gap-[8px] border-b border-mg-border-subtle px-[10px] py-[6px]">
@@ -53,7 +53,7 @@ function TaskRow({ row, onOpen }: { readonly row: TaskPanelRow; readonly onOpen:
         data-task-state={row.state}
         aria-label={t('tasksPanel.open', { name: row.name })}
         onClick={onOpen}
-        className="flex w-full items-center gap-[8px] rounded-[6px] p-[4px_8px] text-left hover:bg-mg-hover"
+        className="flex w-full items-center gap-[8px] rounded-mg-ctl p-[4px_8px] text-left hover:bg-mg-hover"
       >
         <span aria-hidden="true" className={`h-[7px] w-[7px] shrink-0 rounded-full ${dot}`} />
         <span className="flex min-w-0 flex-1 flex-col">

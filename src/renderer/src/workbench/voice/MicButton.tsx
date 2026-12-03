@@ -10,7 +10,7 @@ export interface MicButtonProps {
   readonly onToggle: () => void;
 }
 
-const BASE_CLASS = 'flex h-[28px] w-[28px] shrink-0 cursor-pointer items-center justify-center self-end rounded-[7px] border transition-colors duration-90 ease-out disabled:cursor-default disabled:opacity-60';
+const BASE_CLASS = 'flex h-[28px] w-[28px] shrink-0 cursor-pointer items-center justify-center self-end rounded-mg-ctl border transition-colors duration-90 ease-out disabled:cursor-default disabled:opacity-60';
 const IDLE_CLASS = 'border-transparent text-mg-sec hover:bg-mg-hover hover:text-mg-body';
 const ACTIVE_CLASS = 'border-mg-danger-border bg-mg-danger-bg text-mg-danger';
 

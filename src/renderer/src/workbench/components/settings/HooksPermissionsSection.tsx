@@ -31,7 +31,7 @@ const TABS = [
   { id: 'clients', label: 'settings.permissions.tab.clients' },
 ] as const;
 type PermissionsTab = (typeof TABS)[number]['id'];
-const SELECT_CLASS = 'min-w-0 rounded-[7px] border border-mg-border-ctrl bg-mg-window px-[7px] py-[5px] text-[11.5px] text-mg-body';
+const SELECT_CLASS = 'min-w-0 rounded-mg-ctl border border-mg-border-ctrl bg-mg-window px-[7px] py-[5px] text-[11.5px] text-mg-body';
 
 interface EffectiveState {
   readonly settings: EffectiveSettings | null;

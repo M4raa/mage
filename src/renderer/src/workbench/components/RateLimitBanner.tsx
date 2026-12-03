@@ -49,7 +49,7 @@ function RateLimitBannerBody(): React.JSX.Element | null {
   return (
     <div
       role="status"
-      className="mx-[10px] mb-[6px] flex flex-wrap items-center gap-[8px] rounded-[9px] border border-mg-warn-border bg-mg-warn-bg p-[8px_11px] text-[11.5px] text-mg-body"
+      className="mx-[10px] mb-[6px] flex flex-wrap items-center gap-[8px] rounded-mg-card border border-mg-warn-border bg-mg-warn-bg p-[8px_11px] text-[11.5px] text-mg-body"
     >
       {/* El mismo texto de Mage que la linea del hilo; el del CLI, en ingles, en el tooltip (P-028, 20). */}
       <span className="min-w-0 flex-1" {...(notice.summary.length === 0 ? {} : { 'data-tip': notice.summary })}>
@@ -83,7 +83,7 @@ function RateLimitBannerBody(): React.JSX.Element | null {
                   .catch((err: unknown) => console.error('No se pudo continuar en la otra cuenta:', err instanceof Error ? err.message : String(err)))
                   .finally(() => setMoving(false));
               }}
-              className="inline-flex items-center gap-[6px] rounded-[6px] border border-mg-border-emph px-[8px] py-[3px] text-mg-body transition-colors duration-90 ease-out hover:bg-mg-hover disabled:opacity-50"
+              className="inline-flex items-center gap-[6px] rounded-mg-ctl border border-mg-border-emph px-[8px] py-[3px] text-mg-body transition-colors duration-90 ease-out hover:bg-mg-hover disabled:opacity-50"
             >
               <span className="h-[7px] w-[7px] flex-none rounded-[2px]" style={{ background: account.accent.base }} />
               <span className="truncate">{account.alias}</span>

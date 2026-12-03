@@ -38,7 +38,7 @@ type QuestionBlock = Extract<Block, { kind: 'question' }>;
 const DENY_MESSAGE = 'El usuario no contestó la pregunta.';
 
 // Fila de opción y de «Otra cosa»: la MISMA caja, para que «Otra cosa» no parezca otro control.
-const ROW_CLASS = 'flex w-full items-start gap-[9px] rounded-[8px] border p-[6px_8px] text-left transition-colors duration-90';
+const ROW_CLASS = 'flex w-full items-start gap-[9px] rounded-mg-card border p-[6px_8px] text-left transition-colors duration-90';
 const ROW_SELECTED = 'border-mg-focus bg-mg-sel text-mg-sel-ink';
 const ROW_HIGHLIGHTED = 'border-mg-border-emph';
 const ROW_IDLE = 'border-transparent hover:bg-mg-hover';
@@ -154,7 +154,7 @@ function QuestionDockBody({ block, tabId }: { readonly block: QuestionBlock; rea
           e.stopPropagation();
           run(action);
         }}
-        className={`flex flex-col rounded-[11px] border border-mg-border-emph bg-mg-panel outline-none focus-visible:border-mg-focus ${sending ? 'pointer-events-none opacity-60' : ''}`}
+        className={`flex flex-col rounded-mg-card border border-mg-border-emph bg-mg-panel outline-none focus-visible:border-mg-focus ${sending ? 'pointer-events-none opacity-60' : ''}`}
       >
         {block.questions.length > 1 && <DockSteps questions={block.questions} state={state} onGo={(step) => setState((current) => goTo(current, step))} />}
         <DockHeader question={question} onClose={() => run({ type: 'close' })} />
@@ -317,7 +317,7 @@ function OtherRow({ question, value, highlighted, onChange }: { readonly questio
 
 function DockFooter({ last, onSkip, onNext, onSubmit }: { readonly last: boolean; readonly onSkip: () => void; readonly onNext: () => void; readonly onSubmit: () => void }): React.JSX.Element {
   const t = useT();
-  const secondary = 'rounded-[7px] border border-mg-border-ctrl px-[10px] py-[4px] text-[11px] text-mg-body2 hover:bg-mg-hover';
+  const secondary = 'rounded-mg-ctl border border-mg-border-ctrl px-[10px] py-[4px] text-[11px] text-mg-body2 hover:bg-mg-hover';
   return (
     <div className="flex items-center justify-end gap-[8px] border-t border-mg-border-subtle p-[7px_12px]">
       <button onClick={onSkip} className={secondary}>
@@ -328,7 +328,7 @@ function DockFooter({ last, onSkip, onNext, onSubmit }: { readonly last: boolean
           {t('prompt.question.advance')}
         </button>
       )}
-      <button onClick={onSubmit} className="rounded-[7px] bg-mg-primary px-[11px] py-[4px] text-[11px] font-semibold text-mg-primary-ink">
+      <button onClick={onSubmit} className="rounded-mg-ctl bg-mg-primary px-[11px] py-[4px] text-[11px] font-semibold text-mg-primary-ink">
         {t('prompt.question.submit')}
       </button>
     </div>

@@ -145,7 +145,7 @@ export function CliLoginPanel({ login }: { readonly login: CliLogin }): React.JS
             if (code.trim().length > 0) login.submit(code);
           }}
           placeholder={t('accounts.cliLogin.codePlaceholder')}
-          className="w-full rounded-[7px] border border-mg-border-ctrl bg-mg-window p-[7px_9px] font-mono text-mg-body outline-none disabled:opacity-50"
+          className="w-full rounded-mg-ctl border border-mg-border-ctrl bg-mg-window p-[7px_9px] font-mono text-mg-body outline-none disabled:opacity-50"
         />
       </label>
       <div className="flex items-center gap-[8px]">
@@ -153,7 +153,7 @@ export function CliLoginPanel({ login }: { readonly login: CliLogin }): React.JS
           type="button"
           onClick={() => login.submit(code)}
           disabled={busy || code.trim().length === 0}
-          className="rounded-[7px] bg-mg-primary px-[12px] py-[6px] font-semibold text-mg-primary-ink transition-opacity duration-150 ease-out disabled:opacity-40"
+          className="rounded-mg-ctl bg-mg-primary px-[12px] py-[6px] font-semibold text-mg-primary-ink transition-opacity duration-150 ease-out disabled:opacity-40"
         >
           {busy ? t('accounts.cliLogin.verifying') : t('accounts.cliLogin.continue')}
         </button>
@@ -178,7 +178,7 @@ export function CliLoginPanel({ login }: { readonly login: CliLogin }): React.JS
 
 function Box({ children }: { readonly children: React.ReactNode }): React.JSX.Element {
   return (
-    <div className="flex flex-col gap-[8px] rounded-[8px] border border-mg-sel bg-mg-block p-[10px_12px] text-[11.5px] leading-[1.55] text-mg-body2">
+    <div className="flex flex-col gap-[8px] rounded-mg-card border border-mg-sel bg-mg-block p-[10px_12px] text-[11.5px] leading-[1.55] text-mg-body2">
       {children}
     </div>
   );

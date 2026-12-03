@@ -257,7 +257,7 @@ function StatusPopover({ status }: { readonly status: StatusInfo | null }): Reac
   const t = useT();
   const incidents = status?.incidents ?? [];
   return (
-    <div className="flex w-[248px] flex-col gap-2 rounded-[9px] border border-mg-border-pop bg-mg-popover p-[11px_12px] text-[10.5px] mg-shadow-pop">
+    <div className="flex w-[248px] flex-col gap-2 rounded-mg-card border border-mg-border-pop bg-mg-popover p-[11px_12px] text-[10.5px] mg-shadow-pop">
       <div className="text-[9.5px] font-bold tracking-[.08em] text-mg-ter">{t('app.statusBar.popoverTitle')}</div>
       <div className="text-mg-body2">{status?.description || t('app.statusBar.statusUnavailable')}</div>
       {incidents.length > 0 && (

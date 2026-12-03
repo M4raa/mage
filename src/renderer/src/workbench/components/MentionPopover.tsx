@@ -52,7 +52,7 @@ export function MentionPopover({ suggestions, anchor }: { readonly suggestions: 
       data-mention-popover="true"
       aria-label={t('prompt.mentions.listLabel')}
       style={anchor}
-      className="absolute bottom-full left-0 mb-[6px] w-[340px] overflow-hidden rounded-[8px] border border-mg-border-pop bg-mg-panel py-[4px] mg-shadow-pop"
+      className="absolute bottom-full left-0 mb-[6px] w-[340px] overflow-hidden rounded-mg-card border border-mg-border-pop bg-mg-panel py-[4px] mg-shadow-pop"
     >
       {untrusted && <div className="px-[11px] py-[6px] text-[10.5px] text-mg-muted">{t('prompt.mentions.untrusted')}</div>}
       {state.status === 'error' && <div role="alert" className="px-[11px] py-[6px] text-[10.5px] text-mg-danger">{state.message}</div>}

@@ -71,13 +71,13 @@ export function FileActions({ path }: { readonly path: string }): React.JSX.Elem
     <div className="flex items-center gap-[8px] border-t border-mg-border-subtle p-[8px_14px] text-[11px]">
       <button
         onClick={reveal}
-        className="rounded-[6px] border border-mg-border-ctrl px-[9px] py-[4px] text-mg-body2 hover:bg-mg-hover"
+        className="rounded-mg-ctl border border-mg-border-ctrl px-[9px] py-[4px] text-mg-body2 hover:bg-mg-hover"
       >
         <Icon name="folderOpen" size={12} /> {t('chat.fileActions.reveal')}
       </button>
       <button
         onClick={save}
-        className="rounded-[6px] border border-mg-border-ctrl px-[9px] py-[4px] text-mg-body2 hover:bg-mg-hover"
+        className="rounded-mg-ctl border border-mg-border-ctrl px-[9px] py-[4px] text-mg-body2 hover:bg-mg-hover"
       >
         <Icon name="save" size={12} /> {t('chat.fileActions.saveAs')}
       </button>

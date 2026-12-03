@@ -97,7 +97,7 @@ export function FileCard({ card }: { readonly card: FileCardView }): React.JSX.E
   const onHeaderClick = expandable ? () => setOpen((value) => !value) : (openInFiles ?? (() => undefined));
   return (
     <div className="flex justify-start">
-      <div className={`min-w-0 overflow-hidden rounded-[8px] border border-mg-border-subtle bg-mg-block ${expandable && open ? 'w-full max-w-[640px]' : 'max-w-[340px]'}`}>
+      <div className={`min-w-0 overflow-hidden rounded-mg-card border border-mg-border-subtle bg-mg-block ${expandable && open ? 'w-full max-w-[640px]' : 'max-w-[340px]'}`}>
         <FileCardHeader card={card} expandable={expandable} open={open} bodyId={bodyId} disabled={!expandable && openInFiles === null} onClick={onHeaderClick} />
         {expandable && open && (
           <FileCardBody card={card} diff={diff} bodyId={bodyId} shownPath={cwd === null ? card.path : displayPath(card.path, cwd)} onOpenInFiles={openInFiles} />

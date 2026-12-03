@@ -78,7 +78,7 @@ export function PermissionPanel(): React.JSX.Element {
           </div>
           <button
             onClick={focusChat}
-            className="self-start rounded-[7px] border border-mg-border-emph px-[11px] py-[5px] text-[11.5px] text-mg-body2 hover:bg-mg-hover"
+            className="self-start rounded-mg-ctl border border-mg-border-emph px-[11px] py-[5px] text-[11.5px] text-mg-body2 hover:bg-mg-hover"
           >
             {t('chat.permissions.goToChat')}
           </button>
@@ -113,7 +113,7 @@ function PermissionDiff({ permission }: { readonly permission: PermissionView })
   const [tool, ...rest] = permission.target.split(' ');
   const path = rest.join(' ');
   return (
-    <div className="overflow-hidden rounded-[8px] border border-mg-sel font-mono text-[11px]">
+    <div className="overflow-hidden rounded-mg-card border border-mg-sel font-mono text-[11px]">
       <div className="overflow-x-auto bg-mg-hover p-[7px_11px] text-mg-body">
         {tool} <span className="text-mg-sec">{path}</span>
       </div>
@@ -192,12 +192,12 @@ function ConfiguredPermissions({
         ) : (
           <ul className="flex flex-col gap-[3px]">
             {alwaysAllowTools.map((toolName) => (
-              <li key={toolName} className="flex items-center gap-[8px] rounded-[6px] bg-mg-tool p-[5px_8px]">
+              <li key={toolName} className="flex items-center gap-[8px] rounded-mg-ctl bg-mg-tool p-[5px_8px]">
                 <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-mg-body">{toolName}</span>
                 <button
                   onClick={() => onRevoke(toolName)}
                   aria-label={t('chat.permissions.alwaysAllowed.revokeAria', { tool: toolName })}
-                  className="shrink-0 rounded-[6px] border border-mg-border-emph px-[7px] py-[1px] text-[10.5px] text-mg-body2 hover:bg-mg-hover"
+                  className="shrink-0 rounded-mg-ctl border border-mg-border-emph px-[7px] py-[1px] text-[10.5px] text-mg-body2 hover:bg-mg-hover"
                 >
                   {t('chat.permissions.alwaysAllowed.revoke')}
                 </button>

@@ -1,4 +1,7 @@
 @import 'tailwindcss';
+/* Fuentes de la interfaz y del codigo: vienen con la app (ninguna sale a la red). Las importa tambien el widget. */
+@import '@fontsource-variable/figtree';
+@import '@fontsource-variable/jetbrains-mono';
 
 /* Sistema de diseno de Mage — Workbench. Paleta «Hoja»: papel calido con tinta marron y un unico acento
    naranja; tema conmutable claro/oscuro (M3).
@@ -9,6 +12,16 @@
    y las series de graficas/estado (variables `--mg-*` mas abajo). NO usar `@theme inline` (inlinearia
    los valores y romperia el override por variable). */
 @theme {
+  /* Tipografia: Figtree para la interfaz y JetBrains Mono para el codigo (`font-sans` y `font-mono`). */
+  --font-sans: 'Figtree Variable', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-mono: 'JetBrains Mono Variable', ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  /* Radios: control (6-7 px), tarjeta y menu (8-12 px) y dialogo. Dan `rounded-mg-ctl`, `rounded-mg-card` y
+     `rounded-mg-dialog`; los radios de 2 a 5 px (marcas, kbd, pastillas) y `rounded-full` siguen literales. */
+  --radius-mg-ctl: 7px;
+  --radius-mg-card: 12px;
+  --radius-mg-dialog: 16px;
+
   /* Fondos */
   --color-mg-window: #161412;
   --color-mg-rail: #1a1815;
@@ -342,7 +355,7 @@ body,
 body {
   background-color: var(--color-mg-window);
   color: var(--color-mg-body);
-  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  font-family: var(--font-sans);
   font-size: 12px;
   -webkit-font-smoothing: antialiased;
 }
@@ -465,7 +478,7 @@ body {
   }
 }
 .mg-setting-found {
-  border-radius: 7px;
+  border-radius: var(--radius-mg-ctl);
   animation: mg-setting-found 1.2s ease-out both;
 }
 @media (prefers-reduced-motion: reduce) {
@@ -662,13 +675,13 @@ select:focus-visible,
   color: var(--color-mg-body);
 }
 .cm-mg-code {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--font-mono);
   background: var(--color-mg-code);
   border-radius: 4px;
   padding: 0 3px;
 }
 .cm-mg-fence {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--font-mono);
   color: var(--color-mg-sec);
 }
 .cm-mg-h1,

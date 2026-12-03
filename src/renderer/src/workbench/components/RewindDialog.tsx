@@ -99,7 +99,7 @@ export function RewindDialog({ tabId, blockId, action, onClose }: {
           e.stopPropagation();
           onClose();
         }}
-        className="flex w-[460px] max-w-[92vw] flex-col gap-[12px] rounded-[11px] border border-mg-border-pop bg-mg-panel p-[18px] text-[12px] mg-shadow-modal"
+        className="flex w-[460px] max-w-[92vw] flex-col gap-[12px] rounded-mg-card border border-mg-border-pop bg-mg-panel p-[18px] text-[12px] mg-shadow-modal"
       >
         <div id="rewind-dialog-title" className="text-[13px] font-bold text-mg-text">{t(TITLE_KEY[action])}</div>
         <div className="flex flex-col gap-[8px] leading-[1.55] text-mg-body2">
@@ -108,7 +108,7 @@ export function RewindDialog({ tabId, blockId, action, onClose }: {
             options={{ restoreFiles, saveCopy, setRestoreFiles, setSaveCopy }}
             legacy={{ tabId, onDone: onClose }}
           />
-          {error !== null && <p role="alert" data-rewind-error="true" className="rounded-[7px] border border-mg-danger-border bg-mg-danger-bg p-[7px_10px] text-mg-danger">{error}</p>}
+          {error !== null && <p role="alert" data-rewind-error="true" className="rounded-mg-ctl border border-mg-danger-border bg-mg-danger-bg p-[7px_10px] text-mg-danger">{error}</p>}
         </div>
         <div className="mt-[2px] flex justify-end gap-[8px]">
           <DialogButton buttonRef={cancelRef} onClick={onClose}>{unavailable ? t('chat.rewind.close') : t('chat.rewind.cancel')}</DialogButton>
@@ -118,7 +118,7 @@ export function RewindDialog({ tabId, blockId, action, onClose }: {
               data-rewind-confirm="true"
               disabled={!canApply}
               onClick={() => void confirm()}
-              className="rounded-[7px] border border-mg-border-emph bg-mg-sel px-[12px] py-[6px] font-bold text-mg-sel-ink transition-colors duration-90 ease-out hover:bg-mg-hover disabled:opacity-50"
+              className="rounded-mg-ctl border border-mg-border-emph bg-mg-sel px-[12px] py-[6px] font-bold text-mg-sel-ink transition-colors duration-90 ease-out hover:bg-mg-hover disabled:opacity-50"
             >
               {applying ? t('chat.rewind.applying') : confirmLabel(t, action)}
             </button>

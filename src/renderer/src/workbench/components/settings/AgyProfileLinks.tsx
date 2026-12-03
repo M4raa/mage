@@ -62,7 +62,7 @@ export function AgyProfileLinks(): React.JSX.Element {
             }}
             aria-label={t('settings.agyLinks.inputAria')}
             placeholder=".aws"
-            className="w-[180px] rounded-[7px] border border-mg-border-ctrl bg-mg-window px-[8px] py-[5px] font-mono text-[11.5px] text-mg-text outline-none placeholder:text-mg-muted"
+            className="w-[180px] rounded-mg-ctl border border-mg-border-ctrl bg-mg-window px-[8px] py-[5px] font-mono text-[11.5px] text-mg-text outline-none placeholder:text-mg-muted"
           />
           <button type="button" onClick={add} className={BUTTON_CLASS}>
             {t('settings.agyLinks.link')}

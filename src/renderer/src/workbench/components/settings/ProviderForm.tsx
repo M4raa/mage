@@ -137,7 +137,7 @@ export function ProviderForm({ idSuffix, providerId = null, draft, savedApiKey, 
   const errorId = `provider-error-${idSuffix}`;
   const t = useT();
   return (
-    <div className="flex flex-col gap-[12px] rounded-[9px] border border-mg-border-ctrl bg-mg-code p-[12px]">
+    <div className="flex flex-col gap-[12px] rounded-mg-card border border-mg-border-ctrl bg-mg-code p-[12px]">
       <ProviderFormFields providerId={providerId} draft={draft} savedApiKey={savedApiKey} onChange={onChange} urlErrorId={error === null ? undefined : errorId} />
       {error !== null && (
         <div id={errorId} role="alert" className="text-[11px] text-mg-danger">

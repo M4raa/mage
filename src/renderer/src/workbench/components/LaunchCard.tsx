@@ -6,9 +6,9 @@ import { DEFAULT_CHOICE, effortAfterModelChange, effortOptionsOf, modelOptionsOf
 import type { LaunchCardState } from '../launchCards';
 import { useT } from '../../i18n/uiLanguage';
 
-const CARD = 'flex max-w-[380px] min-w-0 flex-col gap-[8px] rounded-[8px] border border-mg-border-subtle bg-mg-block px-[11px] py-[9px] text-[12px]';
-const BUTTON = 'rounded-[6px] border border-mg-border-emph px-[11px] py-[4px] text-[11px] text-mg-body2 hover:bg-mg-hover disabled:opacity-50';
-const PRIMARY = 'rounded-[6px] bg-mg-primary px-[12px] py-[4px] text-[11px] font-semibold text-mg-primary-ink disabled:opacity-50';
+const CARD = 'flex max-w-[380px] min-w-0 flex-col gap-[8px] rounded-mg-card border border-mg-border-subtle bg-mg-block px-[11px] py-[9px] text-[12px]';
+const BUTTON = 'rounded-mg-ctl border border-mg-border-emph px-[11px] py-[4px] text-[11px] text-mg-body2 hover:bg-mg-hover disabled:opacity-50';
+const PRIMARY = 'rounded-mg-ctl bg-mg-primary px-[12px] py-[4px] text-[11px] font-semibold text-mg-primary-ink disabled:opacity-50';
 
 // Tarjeta «Lanzar» en la conversación que pidió la sesión: lo heredado ya puesto, y «Lanzar» o «Cancelar». Contestada,
 // queda en una línea.

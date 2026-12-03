@@ -104,7 +104,7 @@ function FamilyMembers({ family }: { readonly family: FamilyRecord }): React.JSX
   const t = useT();
   return (
     <FormField label={t('settings.permissions.familyMembers', { count: family.rules.length })}>
-      <ul data-rule-family-members={family.rules.length} className="flex flex-col gap-[3px] rounded-[7px] border border-mg-border-subtle bg-mg-code p-[8px]">
+      <ul data-rule-family-members={family.rules.length} className="flex flex-col gap-[3px] rounded-mg-ctl border border-mg-border-subtle bg-mg-code p-[8px]">
         {family.rules.map((rule) => (
           <li key={rule.id} className={VALUE_CLASS}>{rule.pattern}</li>
         ))}

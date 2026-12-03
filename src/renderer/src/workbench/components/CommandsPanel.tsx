@@ -40,7 +40,7 @@ export function CommandsPanel(): React.JSX.Element {
           onChange={(e) => setQuery(e.target.value)}
           aria-label={t('chat.commands.searchAria')}
           placeholder={t('chat.commands.searchPlaceholder')}
-          className="min-w-0 flex-1 rounded-[6px] border border-mg-border-ctrl bg-mg-code p-[4px_8px] text-[11px] text-mg-text placeholder:text-mg-muted"
+          className="min-w-0 flex-1 rounded-mg-ctl border border-mg-border-ctrl bg-mg-code p-[4px_8px] text-[11px] text-mg-text placeholder:text-mg-muted"
         />
         <span className="flex-none text-[10px] text-mg-muted">{total}</span>
       </div>

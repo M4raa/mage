@@ -950,6 +950,48 @@ const CHECKS = [
     },
   },
   {
+    // Tipografía empaquetada: Figtree (interfaz) y JetBrains Mono (código) vienen con la app. Se mide en el renderer que
+    // las fuentes se cargan de verdad (`document.fonts.load` devuelve caras, no basta `check`, que da true sin caras),
+    // que `body` y una sonda `font-mono` las llevan por delante y que ninguna `@font-face` apunta fuera del origen de la
+    // app. Se lee de las reglas de la hoja y no de `performance` porque en dev el búfer de recursos (250) se llena de
+    // módulos y no guarda las fuentes; los `.woff2` que sí consten también tienen que ser del origen.
+    name: 'Tipografía: Figtree y JetBrains Mono vienen con la app y se aplican',
+    async run(page) {
+      const medido = await page.evaluate(async () => {
+        const sans = '13.5px "Figtree Variable"';
+        const mono = '12px "JetBrains Mono Variable"';
+        const [carasSans, carasMono] = await Promise.all([document.fonts.load(sans, 'Aáñ'), document.fonts.load(mono, 'a')]);
+        const sonda = document.createElement('span');
+        sonda.className = 'font-mono';
+        document.body.append(sonda);
+        const familiaMono = getComputedStyle(sonda).fontFamily;
+        sonda.remove();
+        const delOrigen = (url) => url.protocol === location.protocol && url.host === location.host;
+        const caras = [...document.styleSheets].flatMap((hoja) =>
+          [...hoja.cssRules].filter((regla) => regla instanceof CSSFontFaceRule).map((regla) => ({
+            familia: regla.style.getPropertyValue('font-family').replace(/["']/g, ''),
+            urls: [...regla.style.getPropertyValue('src').matchAll(/url\(["']?([^"')]+)["']?\)/g)].map((m) => new URL(m[1], hoja.href ?? location.href)),
+          })));
+        const propias = caras.filter((cara) => /^(Figtree|JetBrains Mono) Variable$/.test(cara.familia));
+        const redes = propias.flatMap((cara) => cara.urls).filter((url) => url.protocol !== 'data:' && !delOrigen(url));
+        const recursos = performance.getEntriesByType('resource').map((entry) => new URL(entry.name)).filter((url) => /\.woff2$/.test(url.pathname));
+        return {
+          cargadas: { sans: carasSans.length, mono: carasMono.length },
+          check: document.fonts.check(sans) && document.fonts.check(mono),
+          body: getComputedStyle(document.body).fontFamily,
+          familiaMono,
+          reglas: { figtree: propias.filter((c) => c.familia.startsWith('Figtree')).length, mono: propias.filter((c) => c.familia.startsWith('JetBrains')).length },
+          fueraDelOrigen: [...redes, ...recursos.filter((url) => !delOrigen(url))].map(String),
+        };
+      });
+      const ok =
+        medido.cargadas.sans > 0 && medido.cargadas.mono > 0 && medido.check &&
+        /^["']?Figtree Variable/.test(medido.body) && /^["']?JetBrains Mono Variable/.test(medido.familiaMono) &&
+        medido.reglas.figtree > 0 && medido.reglas.mono > 0 && medido.fueraDelOrigen.length === 0;
+      return { ok, detail: JSON.stringify(medido) };
+    },
+  },
+  {
     // F3.1: elegir «English» repinta la interfaz SIN recargar (una marca en `window` sobrevive), se guarda en disco y
     // sigue en inglés tras recargar el renderer. Al final se deja el ajuste como estaba (ausente o el que hubiera).
     name: 'F3.1: cambiar el idioma repinta sin reiniciar y persiste tras recargar',
@@ -6144,7 +6186,7 @@ const CHECKS = [
         await clearPrompt(page);
         const medido = await page.evaluate((id) => {
           const pane = document.querySelector(`[data-pane-tab-id="${id}"]`);
-          const caja = pane?.querySelector('[data-prompt-editor="true"]')?.closest('.rounded-\\[9px\\]');
+          const caja = pane?.querySelector('[data-prompt-editor="true"]')?.closest('.rounded-mg-card');
           const barra = pane?.querySelector('[data-chat-info-bar]');
           const contenedor = caja?.parentElement?.closest('.border-t');
           const enviar = caja?.querySelectorAll('button');
@@ -6187,7 +6229,7 @@ const CHECKS = [
         page.evaluate(({ id, sel }) => {
           const pane = document.querySelector(`[data-pane-tab-id="${id}"]`);
           const pop = pane?.querySelector(sel);
-          const caja = pane?.querySelector('[data-prompt-editor="true"]')?.closest('.rounded-\\[9px\\]');
+          const caja = pane?.querySelector('[data-prompt-editor="true"]')?.closest('.rounded-mg-card');
           if (!pop || !caja) return null;
           const [p, c] = [pop.getBoundingClientRect(), caja.getBoundingClientRect()];
           const arriba = document.elementFromPoint(p.left + p.width / 2, p.top + 8);

@@ -33,7 +33,7 @@ export function ToolCallDetail({ entry }: { readonly entry: TranscriptEntry }): 
 
 function ToolUseCard({ use }: { readonly use: ToolUseView }): React.JSX.Element {
   return (
-    <div className="overflow-hidden rounded-[6px] border border-mg-border-subtle">
+    <div className="overflow-hidden rounded-mg-ctl border border-mg-border-subtle">
       <div className="flex items-center gap-[6px] bg-mg-hover px-[8px] py-[4px]">
         <span className="font-bold text-mg-body">{use.toolName}</span>
         {use.summary.length > 0 && <span className="truncate text-mg-sec">{use.summary}</span>}
@@ -45,7 +45,7 @@ function ToolUseCard({ use }: { readonly use: ToolUseView }): React.JSX.Element 
 function ToolResultCard({ result }: { readonly result: ToolResultView }): React.JSX.Element {
   const t = useT();
   return (
-    <div className={`overflow-hidden rounded-[6px] border ${result.isError ? 'border-mg-danger-border' : 'border-mg-border-subtle'}`}>
+    <div className={`overflow-hidden rounded-mg-ctl border ${result.isError ? 'border-mg-danger-border' : 'border-mg-border-subtle'}`}>
       <div className="flex items-center gap-[6px] bg-mg-hover px-[8px] py-[4px]">
         <span className={result.isError ? 'font-bold text-mg-danger' : 'font-bold text-mg-body'}>
           {result.isError ? t('chat.toolDetail.resultError') : t('chat.toolDetail.result')}

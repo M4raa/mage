@@ -49,7 +49,7 @@ function MentionChip({ mention, provider, failure, previews, onRemove, onUsePath
       data-mention-error={failure}
       title={tooltip}
       onMouseEnter={() => (mention.kind === 'text' ? previews.ensure(mention.absPath) : undefined)}
-      className={`flex items-center gap-[5px] rounded-[6px] border bg-mg-panel px-[7px] py-[3px] text-[11px] text-mg-body2 ${failure === undefined ? 'border-mg-border-ctrl' : 'border-mg-danger'}`}
+      className={`flex items-center gap-[5px] rounded-mg-ctl border bg-mg-panel px-[7px] py-[3px] text-[11px] text-mg-body2 ${failure === undefined ? 'border-mg-border-ctrl' : 'border-mg-danger'}`}
     >
       {preview?.kind === 'image' ? (
         <img src={preview.dataUrl} alt="" width={THUMB_PX} height={THUMB_PX} className="rounded-[3px] object-cover" style={{ width: THUMB_PX, height: THUMB_PX }} />

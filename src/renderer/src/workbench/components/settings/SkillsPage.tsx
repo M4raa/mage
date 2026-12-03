@@ -133,7 +133,7 @@ function SkillsHead({ accounts, accountDir, onAccount, onCatalog }: {
         aria-label={choice.ariaLabel}
         value={choice.value}
         onChange={(e) => choice.onChange(e.target.value)}
-        className="min-w-0 rounded-[7px] border border-mg-border-ctrl bg-mg-window px-[7px] py-[5px] text-[11.5px] text-mg-body"
+        className="min-w-0 rounded-mg-ctl border border-mg-border-ctrl bg-mg-window px-[7px] py-[5px] text-[11.5px] text-mg-body"
       >
         {choice.options.map((option) => (
           <option key={option.id} value={option.id}>{option.label}</option>

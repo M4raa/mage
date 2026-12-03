@@ -24,7 +24,7 @@ function SubsessionCard({ card }: { readonly card: DelegationCardView }): React.
         type="button"
         data-delegation-card={card.conversationId}
         onClick={() => open(card.conversationId)}
-        className="flex max-w-[340px] min-w-0 items-center gap-[8px] rounded-[8px] border border-mg-border-subtle bg-mg-block px-[11px] py-[7px] text-left text-[12px] hover:bg-mg-hover"
+        className="flex max-w-[340px] min-w-0 items-center gap-[8px] rounded-mg-card border border-mg-border-subtle bg-mg-block px-[11px] py-[7px] text-left text-[12px] hover:bg-mg-hover"
       >
         <span className="min-w-0 flex-1 truncate text-mg-body" title={title}>{title}</span>
         <Icon name="chevron" size={11} />

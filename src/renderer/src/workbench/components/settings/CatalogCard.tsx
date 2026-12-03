@@ -16,7 +16,7 @@ export function NoticeBand({ notice }: { readonly notice: Notice }): React.JSX.E
   const t = useT();
   if (notice.kind === 'error') {
     return (
-      <div role="status" data-library-notice="error" className="rounded-[7px] border border-mg-border-subtle p-[7px_10px] text-[10.5px] text-mg-danger">
+      <div role="status" data-library-notice="error" className="rounded-mg-ctl border border-mg-border-subtle p-[7px_10px] text-[10.5px] text-mg-danger">
         {notice.text}
       </div>
     );
@@ -25,7 +25,7 @@ export function NoticeBand({ notice }: { readonly notice: Notice }): React.JSX.E
   const items = 'items' in result ? result.items.join(LIST_SEPARATOR) : '';
   const detail = 'detail' in result ? result.detail : '';
   return (
-    <div role="status" data-library-notice={result.status} className="rounded-[7px] border border-mg-border-subtle p-[7px_10px] text-[10.5px] text-mg-body2">
+    <div role="status" data-library-notice={result.status} className="rounded-mg-ctl border border-mg-border-subtle p-[7px_10px] text-[10.5px] text-mg-body2">
       {t(resultKey(result), { items, detail })}
     </div>
   );

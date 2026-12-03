@@ -192,7 +192,7 @@ export function ChatSidebar(): React.JSX.Element {
             );
           }} />
           {!view.filterActive && shownProjects.length > 0 && <ProjectEndDropZone onMove={actions.moveProject} />}
-          <button onClick={() => setEditingProject('new')} aria-label={t('sidebar.projects.create')} className="mx-[2px] mt-[2px] rounded-[6px] p-[4px_9px] text-left text-[11px] text-mg-icon hover:bg-mg-hover hover:text-mg-body">
+          <button onClick={() => setEditingProject('new')} aria-label={t('sidebar.projects.create')} className="mx-[2px] mt-[2px] rounded-mg-ctl p-[4px_9px] text-left text-[11px] text-mg-icon hover:bg-mg-hover hover:text-mg-body">
             ＋ {t('sidebar.projects.create')}
           </button>
         </div>
@@ -336,7 +336,7 @@ function ProjectEditor({ project, onSave, onCancel }: {
       if (name.trim().length === 0) return;
       void onSave({ id: project?.id ?? crypto.randomUUID(), name: name.trim(), instructions, cwd, sessionIds: project?.sessionIds ?? [] })
         .catch((err: unknown) => reportActionError(t('sidebar.projectEditor.saveFailed'), err, 'projects'));
-    }} className="mx-[3px] flex flex-col gap-[6px] rounded-[7px] border border-mg-border-ctrl bg-mg-window p-[8px] text-[11px]">
+    }} className="mx-[3px] flex flex-col gap-[6px] rounded-mg-ctl border border-mg-border-ctrl bg-mg-window p-[8px] text-[11px]">
       <label className="flex flex-col gap-[2px]">{t('sidebar.projectEditor.name')}
         <input autoFocus value={name} onChange={(event) => setName(event.target.value)} maxLength={80}
           className="rounded-[5px] border border-mg-border-ctrl bg-mg-panel p-[5px] text-mg-body outline-none focus:border-mg-border-pop" />
@@ -389,13 +389,13 @@ function OrphanBanner({
             <button
               onClick={() => login.begin(account.id, account.email)}
               disabled={login.phase === 'starting' || login.phase === 'submitting'}
-              className="rounded-[6px] border border-mg-danger-border px-[8px] py-[3px] text-mg-danger hover:bg-mg-danger-bg disabled:opacity-50"
+              className="rounded-mg-ctl border border-mg-danger-border px-[8px] py-[3px] text-mg-danger hover:bg-mg-danger-bg disabled:opacity-50"
             >
               {t('sidebar.orphan.login')}
             </button>
           )}
           {recovery.remove && (
-            <button onClick={() => setConfirming(true)} className="rounded-[6px] border border-mg-danger-border px-[8px] py-[3px] text-mg-danger hover:bg-mg-danger-bg">
+            <button onClick={() => setConfirming(true)} className="rounded-mg-ctl border border-mg-danger-border px-[8px] py-[3px] text-mg-danger hover:bg-mg-danger-bg">
               {t('sidebar.orphan.delete')}
             </button>
           )}
@@ -425,13 +425,13 @@ function DeleteAccountConfirm({
       <div className="flex justify-end gap-[6px]">
         <button
           onClick={onCancel}
-          className="rounded-[6px] border border-mg-border-emph px-[8px] py-[3px] text-mg-body2 hover:bg-mg-hover"
+          className="rounded-mg-ctl border border-mg-border-emph px-[8px] py-[3px] text-mg-body2 hover:bg-mg-hover"
         >
           {t('sidebar.deleteAccount.cancel')}
         </button>
         <button
           onClick={() => void onDelete(account.id)}
-          className="rounded-[6px] bg-mg-danger-strong px-[8px] py-[3px] font-semibold text-mg-danger-ink hover:bg-mg-danger-strong-hover"
+          className="rounded-mg-ctl bg-mg-danger-strong px-[8px] py-[3px] font-semibold text-mg-danger-ink hover:bg-mg-danger-strong-hover"
         >
           {t('sidebar.deleteAccount.confirm')}
         </button>

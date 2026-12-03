@@ -119,7 +119,7 @@ export function TabContextMenu({
         role="menu"
         aria-label={t('tabs.menu.actionsLabel', { title })}
         style={{ position: 'fixed', left, top, zIndex: 9999, width: MENU_WIDTH_PX }}
-        className="overflow-hidden rounded-[8px] border border-mg-border-pop bg-mg-popover py-[4px] text-[11.5px] text-mg-body mg-shadow-pop"
+        className="overflow-hidden rounded-mg-card border border-mg-border-pop bg-mg-popover py-[4px] text-[11.5px] text-mg-body mg-shadow-pop"
       >
         {/* 2.11: sin fila de titulo (el menu se abre SOBRE la pestaña, ya se ve cual es) y sin
             subtitulos explicativos bajo los items. El nombre de la pestaña sigue en el `aria-label`

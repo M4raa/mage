@@ -47,7 +47,7 @@ function AgentsDockBody({ tabId, rows }: { readonly tabId: string; readonly rows
   const finishedIds = rows.filter((row) => row.state !== 'running').map((row) => row.toolUseId);
   return (
     <motion.div variants={DISCLOSURE_VARIANTS} initial="initial" animate="animate" exit="exit" className="overflow-hidden px-[22px] pt-[8px]">
-      <div data-agents-dock="true" className="overflow-hidden rounded-[10px] border border-mg-border bg-mg-panel">
+      <div data-agents-dock="true" className="overflow-hidden rounded-mg-card border border-mg-border bg-mg-panel">
         <div className="flex h-[26px] items-center gap-[4px] pr-[6px] text-[11px]">
           <button
             onClick={() => setExpanded((open) => !open)}

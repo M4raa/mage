@@ -12,7 +12,7 @@ import { useT } from '../../i18n/uiLanguage';
 type MediaOk = Extract<ProjectFileMedia, { kind: 'ok' }>;
 
 const TILE_CLASS =
-  'flex h-[120px] w-[190px] min-w-0 flex-col overflow-hidden rounded-[8px] border border-mg-border-subtle bg-mg-block text-left text-[11px] hover:bg-mg-hover';
+  'flex h-[120px] w-[190px] min-w-0 flex-col overflow-hidden rounded-mg-card border border-mg-border-subtle bg-mg-block text-left text-[11px] hover:bg-mg-hover';
 
 const baseNameOf = (path: string): string => path.slice(path.lastIndexOf('/') + 1);
 

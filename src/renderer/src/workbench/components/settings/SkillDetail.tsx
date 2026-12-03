@@ -9,7 +9,7 @@ import { Markdown } from '../Markdown';
 import { MCP_BUTTON_CLASS } from './mcpStyles';
 import type { SkillEntry, SkillOriginKind } from './skillsModel';
 
-const TAB_BASE = 'rounded-[7px] px-[10px] py-[4px] text-[11.5px]';
+const TAB_BASE = 'rounded-mg-ctl px-[10px] py-[4px] text-[11.5px]';
 const TAB_ACTIVE = `${TAB_BASE} bg-mg-sel font-semibold text-mg-sel-ink`;
 const TAB_IDLE = `${TAB_BASE} text-mg-sec hover:bg-mg-hover`;
 

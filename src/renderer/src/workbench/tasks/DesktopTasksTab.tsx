@@ -48,7 +48,7 @@ function DesktopCard({ view }: { readonly view: DesktopTaskView }): React.JSX.El
   const history = useWorkbenchStore((s) => s.allConversationHistory);
   const runs = useMemo(() => desktopRunsOf(history, view.name), [history, view.name]);
   return (
-    <div data-desktop-task={view.name} className="flex flex-col gap-[6px] rounded-[9px] border border-mg-border-subtle bg-mg-window p-[10px_12px]">
+    <div data-desktop-task={view.name} className="flex flex-col gap-[6px] rounded-mg-card border border-mg-border-subtle bg-mg-window p-[10px_12px]">
       <div className="flex items-center gap-[8px]">
         <span className="min-w-0 flex-1 truncate text-[12.5px] font-semibold text-mg-text" title={view.name}>{view.name}</span>
         {alias !== undefined && <span className="text-[10.5px] text-mg-muted">{alias}</span>}
@@ -74,7 +74,7 @@ function DesktopRuns({ runs }: { readonly runs: ReturnType<typeof desktopRunsOf>
         <button
           key={item.sessionId} data-desktop-run={item.sessionId}
           onClick={() => { closeScreen(); openConversation(item, accountId); }}
-          className="flex items-center gap-[8px] rounded-[6px] p-[3px_6px] text-left text-[11.5px] text-mg-body hover:bg-mg-hover"
+          className="flex items-center gap-[8px] rounded-mg-ctl p-[3px_6px] text-left text-[11.5px] text-mg-body hover:bg-mg-hover"
         >
           <span className="min-w-0 flex-1 truncate">{item.title}</span>
           <span className="text-[10.5px] text-mg-muted">{formatDateTime(item.updatedAtMs, activeFormatLocale())}</span>

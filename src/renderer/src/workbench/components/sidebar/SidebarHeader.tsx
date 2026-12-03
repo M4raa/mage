@@ -25,7 +25,7 @@ export function SidebarHeader(props: SidebarHeaderProps): React.JSX.Element {
   return (
     <div className="flex flex-col gap-[8px] border-b border-mg-border-subtle p-[10px_10px_8px]">
       <div className="flex gap-[6px]">
-        <div className="flex h-[28px] min-w-0 flex-1 items-center gap-[6px] rounded-[6px] border border-mg-border-ctrl bg-mg-window px-[8px] focus-within:border-mg-border-pop">
+        <div className="flex h-[28px] min-w-0 flex-1 items-center gap-[6px] rounded-mg-ctl border border-mg-border-ctrl bg-mg-window px-[8px] focus-within:border-mg-border-pop">
           <span aria-hidden="true" className="text-[11px] text-mg-muted">⌕</span>
           <input
             data-sidebar-search="true"
@@ -49,14 +49,14 @@ export function SidebarHeader(props: SidebarHeaderProps): React.JSX.Element {
           }}
           aria-label={t('sidebar.newConversation')}
           data-tip={t('sidebar.newConversation')}
-          className="grid h-[28px] w-[28px] flex-none place-items-center rounded-[6px] bg-mg-sel text-mg-sel-ink hover:bg-mg-hover"
+          className="grid h-[28px] w-[28px] flex-none place-items-center rounded-mg-ctl bg-mg-sel text-mg-sel-ink hover:bg-mg-hover"
         >
           <Icon name="plus" size={14} />
         </button>
       </div>
       <ScopeSwitch {...props} />
       {hiddenCount > 0 && (
-        <div data-filter-hidden={hiddenCount} data-volatile-text="true" className="flex items-center gap-[6px] rounded-[6px] border border-dashed border-mg-border-subtle p-[5px_8px] text-[11px] text-mg-sec">
+        <div data-filter-hidden={hiddenCount} data-volatile-text="true" className="flex items-center gap-[6px] rounded-mg-ctl border border-dashed border-mg-border-subtle p-[5px_8px] text-[11px] text-mg-sec">
           <span>{t('sidebar.filters.hidden', { count: hiddenCount })}</span>
           <button onClick={() => onFilter(EMPTY_SIDEBAR_FILTER)} className="ml-auto text-mg-body hover:underline">{t('sidebar.filters.clear')}</button>
         </div>
@@ -80,7 +80,7 @@ function ScopeSwitch({ filter, onFilter, openCount, needCount }: SidebarHeaderPr
     { scope: 'need', label: t('sidebar.scope.need'), count: needCount },
   ];
   return (
-    <div role="group" aria-label={t('sidebar.scope.label')} className="flex gap-[2px] rounded-[7px] border border-mg-border-subtle p-[2px]">
+    <div role="group" aria-label={t('sidebar.scope.label')} className="flex gap-[2px] rounded-mg-ctl border border-mg-border-subtle p-[2px]">
       {options.map(({ scope, label, count }) => (
         <button key={scope} data-sidebar-scope={scope} aria-pressed={filter.scope === scope} onClick={() => onFilter({ ...filter, scope })} className={scopeClass(filter.scope === scope)}>
           <span className="truncate">{label}</span>

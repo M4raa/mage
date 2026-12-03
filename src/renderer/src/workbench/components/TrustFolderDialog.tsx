@@ -42,13 +42,13 @@ export function TrustFolderDialog(): React.JSX.Element {
             role="dialog"
             aria-modal="true"
             aria-labelledby="trust-title"
-            className="flex w-[460px] flex-col gap-[14px] rounded-[11px] border border-mg-border-pop bg-mg-panel p-[18px] text-[12px] mg-shadow-modal"
+            className="flex w-[460px] flex-col gap-[14px] rounded-mg-card border border-mg-border-pop bg-mg-panel p-[18px] text-[12px] mg-shadow-modal"
           >
             <div id="trust-title" className="text-[13px] font-bold text-mg-text">
               {t('dialogs.trustFolder.title')}
             </div>
 
-            <div className="rounded-[7px] border border-mg-border-ctrl bg-mg-window p-[8px_10px] font-mono text-[11.5px] break-all text-mg-body">
+            <div className="rounded-mg-ctl border border-mg-border-ctrl bg-mg-window p-[8px_10px] font-mono text-[11.5px] break-all text-mg-body">
               {folder}
             </div>
 
@@ -77,13 +77,13 @@ export function TrustFolderDialog(): React.JSX.Element {
                 ref={refuse}
                 autoFocus
                 onClick={() => void answerTrustRequest(folder, false)}
-                className="rounded-[7px] border border-mg-border-emph px-[12px] py-[6px] text-mg-body transition-colors duration-90 ease-out hover:bg-mg-hover"
+                className="rounded-mg-ctl border border-mg-border-emph px-[12px] py-[6px] text-mg-body transition-colors duration-90 ease-out hover:bg-mg-hover"
               >
                 {t('dialogs.trustFolder.refuse')}
               </button>
               <button
                 onClick={() => void answerTrustRequest(folder, true, trustParent)}
-                className="rounded-[7px] border border-mg-border-emph bg-mg-sel px-[12px] py-[6px] font-bold text-mg-sel-ink transition-colors duration-90 ease-out hover:bg-mg-hover"
+                className="rounded-mg-ctl border border-mg-border-emph bg-mg-sel px-[12px] py-[6px] font-bold text-mg-sel-ink transition-colors duration-90 ease-out hover:bg-mg-hover"
               >
                 {t('dialogs.trustFolder.trust')}
               </button>

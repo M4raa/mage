@@ -32,7 +32,7 @@ function DocumentChip({ document, onRemove, onUsePath }: DocumentChipProps): Rea
       data-document-chip={document.name}
       data-document-kind={document.kind}
       title={tooltipOf(document)}
-      className="flex items-center gap-[5px] rounded-[6px] border border-mg-border-ctrl bg-mg-panel px-[7px] py-[3px] text-[11px] text-mg-body2"
+      className="flex items-center gap-[5px] rounded-mg-ctl border border-mg-border-ctrl bg-mg-panel px-[7px] py-[3px] text-[11px] text-mg-body2"
     >
       <Icon name={DOCUMENT_KIND_ICON[document.kind]} size={12} className="text-mg-sec" />
       <span className="font-mono">{document.name}</span>

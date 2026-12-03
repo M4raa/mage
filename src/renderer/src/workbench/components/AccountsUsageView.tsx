@@ -94,16 +94,16 @@ function AccountsUsageDialog(): React.JSX.Element {
         aria-labelledby="accounts-usage-title"
         data-accounts-usage="true"
         onClick={(e) => e.stopPropagation()}
-        className="flex h-[min(90vh,900px)] w-[min(96vw,1240px)] flex-col overflow-hidden rounded-[11px] border border-mg-border-pop bg-mg-panel text-[12px] mg-shadow-modal"
+        className="flex h-[min(90vh,900px)] w-[min(96vw,1240px)] flex-col overflow-hidden rounded-mg-card border border-mg-border-pop bg-mg-panel text-[12px] mg-shadow-modal"
       >
         <header className="flex items-center gap-[10px] border-b border-mg-border-subtle p-[12px_18px]">
           <h2 id="accounts-usage-title" className="flex-1 text-[14px] font-semibold text-mg-text">{t('accountsUsage.title')}</h2>
           <PeriodPicker value={periodDays} onChange={setPeriodDays} />
-          <button onClick={reload} className="flex items-center gap-[5px] rounded-[6px] border border-mg-border-emph px-[9px] py-[3px] text-[10.5px] text-mg-body2 hover:bg-mg-hover">
+          <button onClick={reload} className="flex items-center gap-[5px] rounded-mg-ctl border border-mg-border-emph px-[9px] py-[3px] text-[10.5px] text-mg-body2 hover:bg-mg-hover">
             <Icon name="refresh" size={12} />
             {t('accountsUsage.refresh')}
           </button>
-          <button onClick={close} aria-label={t('accountsUsage.close')} className="grid h-[24px] w-[24px] place-items-center rounded-[6px] text-mg-muted hover:bg-mg-hover hover:text-mg-body">
+          <button onClick={close} aria-label={t('accountsUsage.close')} className="grid h-[24px] w-[24px] place-items-center rounded-mg-ctl text-mg-muted hover:bg-mg-hover hover:text-mg-body">
             <Icon name="close" size={13} />
           </button>
         </header>
@@ -125,7 +125,7 @@ function AccountsUsageDialog(): React.JSX.Element {
 function PeriodPicker({ value, onChange }: { readonly value: PeriodDays; readonly onChange: (days: PeriodDays) => void }): React.JSX.Element {
   const t = useT();
   return (
-    <div role="radiogroup" aria-label={t('accountsUsage.periodAria')} className="flex overflow-hidden rounded-[7px] border border-mg-border-ctrl">
+    <div role="radiogroup" aria-label={t('accountsUsage.periodAria')} className="flex overflow-hidden rounded-mg-ctl border border-mg-border-ctrl">
       {PERIODS.map((days) => (
         <button key={days} role="radio" aria-checked={value === days} onClick={() => onChange(days)} className={`px-[10px] py-[3px] text-[11px] ${value === days ? 'bg-mg-sel text-mg-sel-ink' : 'text-mg-sec hover:bg-mg-hover'}`}>
           {t('accountsUsage.period', { days })}
@@ -149,7 +149,7 @@ function AccountList(props: {
     <nav aria-label={t('accountsUsage.accountsAria')} className="flex w-[290px] flex-none flex-col border-r border-mg-border-subtle">
       <div className="flex min-h-0 flex-1 flex-col gap-[3px] overflow-y-auto p-[10px]">
         <ListRow selected={props.selectedId === null} onClick={() => props.onSelect(null)} data="all">
-          <span className="grid h-[24px] w-[24px] flex-none place-items-center rounded-[6px] border border-mg-border-ctrl text-mg-sec"><Icon name="user" size={13} /></span>
+          <span className="grid h-[24px] w-[24px] flex-none place-items-center rounded-mg-ctl border border-mg-border-ctrl text-mg-sec"><Icon name="user" size={13} /></span>
           <span className="min-w-0 flex-1 truncate font-semibold text-mg-text">{t('accountsUsage.allAccounts')}</span>
         </ListRow>
         {props.accounts.map((account) => (
@@ -163,7 +163,7 @@ function AccountList(props: {
           closeAccountsUsage();
           openAddAccount();
         }}
-        className="m-[10px] flex items-center justify-center gap-[6px] rounded-[7px] border border-dashed border-mg-border-emph py-[6px] text-[11.5px] text-mg-body2 hover:bg-mg-hover"
+        className="m-[10px] flex items-center justify-center gap-[6px] rounded-mg-ctl border border-dashed border-mg-border-emph py-[6px] text-[11.5px] text-mg-body2 hover:bg-mg-hover"
       >
         <Icon name="plus" size={12} />
         {t('accountsUsage.addAccount')}
@@ -174,7 +174,7 @@ function AccountList(props: {
 
 function ListRow({ selected, onClick, data, children }: { readonly selected: boolean; readonly onClick: () => void; readonly data: string; readonly children: React.ReactNode }): React.JSX.Element {
   return (
-    <button data-account-row={data} aria-current={selected} onClick={onClick} className={`flex w-full items-center gap-[9px] rounded-[8px] p-[7px_9px] text-left text-[11.5px] transition-colors duration-90 ease-out ${selected ? 'bg-mg-sel' : 'hover:bg-mg-hover'}`}>
+    <button data-account-row={data} aria-current={selected} onClick={onClick} className={`flex w-full items-center gap-[9px] rounded-mg-card p-[7px_9px] text-left text-[11.5px] transition-colors duration-90 ease-out ${selected ? 'bg-mg-sel' : 'hover:bg-mg-hover'}`}>
       {children}
     </button>
   );
@@ -187,7 +187,7 @@ function AccountListRow({ account, history, period, selected, onSelect }: { read
   const limits = metrics === null ? 0 : metrics.limits.fiveHour + metrics.limits.weekly + metrics.limits.other;
   return (
     <ListRow selected={selected} onClick={onSelect} data={account.id}>
-      <span aria-hidden="true" className="grid h-[24px] w-[24px] flex-none place-items-center rounded-[6px] text-[11px] font-bold text-mg-window" style={{ background: account.accent.base }}>{account.monogram}</span>
+      <span aria-hidden="true" className="grid h-[24px] w-[24px] flex-none place-items-center rounded-mg-ctl text-[11px] font-bold text-mg-window" style={{ background: account.accent.base }}>{account.monogram}</span>
       <span className="flex min-w-0 flex-1 flex-col">
         <span className={`truncate font-semibold ${hidden ? 'text-mg-muted' : 'text-mg-text'}`}>{account.provider} · {account.alias}</span>
         <span className="truncate text-[10px] text-mg-muted">

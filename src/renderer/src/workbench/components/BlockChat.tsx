@@ -589,7 +589,7 @@ function AgyCommandsEntry(): React.JSX.Element {
       <button
         onClick={() => setOpen(true)}
         data-agy-commands-open="true"
-        className="rounded-[6px] border border-mg-border-emph px-[8px] py-[2px] text-[10.5px] text-mg-body2 hover:bg-mg-hover"
+        className="rounded-mg-ctl border border-mg-border-emph px-[8px] py-[2px] text-[10.5px] text-mg-body2 hover:bg-mg-hover"
       >
         {t('chat.agyNotice.allowedCommands', { count })}
       </button>
@@ -654,7 +654,7 @@ function ProjectPicker({
           disabled={!allowed}
           data-tip={allowed ? t('chat.project.pickTip') : reason}
           aria-label={t('chat.project.pickAria')}
-          className="flex items-center gap-[7px] rounded-[8px] bg-mg-primary px-[16px] py-[8px] text-[12px] font-semibold text-mg-primary-ink disabled:cursor-default disabled:opacity-40"
+          className="flex items-center gap-[7px] rounded-mg-card bg-mg-primary px-[16px] py-[8px] text-[12px] font-semibold text-mg-primary-ink disabled:cursor-default disabled:opacity-40"
         >
           <Icon name="folderOpen" />
           {t('chat.project.pick')}
@@ -699,7 +699,7 @@ function NoConversationState(): React.JSX.Element {
           <button
             onClick={() => void createConversation({ scratch: true })}
             disabled={!hasAccount}
-            className="rounded-[8px] border border-mg-border-emph px-[16px] py-[9px] text-[12px] text-mg-body2 hover:bg-mg-hover disabled:opacity-40"
+            className="rounded-mg-card border border-mg-border-emph px-[16px] py-[9px] text-[12px] text-mg-body2 hover:bg-mg-hover disabled:opacity-40"
           >
             {t('chat.noConversation.newChat')}
           </button>
@@ -753,7 +753,7 @@ function ThinkingIndicator({
           data-turn-status="true"
           aria-expanded={open}
           aria-label={t('chat.thinking.aria', { label, steps, errors })}
-          className="flex w-fit items-center gap-[9px] rounded-[7px] px-[4px] py-[2px] text-left text-[12px] text-mg-ter hover:bg-mg-hover hover:text-mg-body2"
+          className="flex w-fit items-center gap-[9px] rounded-mg-ctl px-[4px] py-[2px] text-left text-[12px] text-mg-ter hover:bg-mg-hover hover:text-mg-body2"
         >
           <TurnStatusSummary accent={accent} label={label} steps={steps} errors={errors} capability={capability} status={status} />
           <span aria-hidden="true" className="text-mg-muted"><RotatingChevron open={open} size={10} /></span>
@@ -835,7 +835,7 @@ function ThoughtLine({ id, blocks }: { readonly id: string; readonly blocks: rea
         onClick={() => setExpanded(id, !open)}
         data-thought-toggle="true"
         aria-expanded={open}
-        className="flex items-center gap-[5px] rounded-[7px] px-[4px] py-[2px] text-[11.5px] text-mg-ter hover:bg-mg-hover hover:text-mg-body2"
+        className="flex items-center gap-[5px] rounded-mg-ctl px-[4px] py-[2px] text-[11.5px] text-mg-ter hover:bg-mg-hover hover:text-mg-body2"
       >
         <span>{elapsedMs === null ? t('chat.activity.thinking') : t('chat.thinking.thought', { elapsed: formatElapsed(elapsedMs) })}</span>
         <span aria-hidden="true" className="text-mg-icon"><RotatingChevron open={open} size={10} /></span>
@@ -880,7 +880,7 @@ function ToolFailedLine({ block }: { readonly block: Extract<Block, { kind: 'too
     <div className="shrink-0" data-block="tool-failed">
       <button
         onClick={() => openActivity(paneTabId, null)}
-        className="flex items-center gap-[6px] rounded-[7px] px-[4px] py-[2px] text-[11.5px] text-mg-danger hover:bg-mg-hover"
+        className="flex items-center gap-[6px] rounded-mg-ctl px-[4px] py-[2px] text-[11.5px] text-mg-danger hover:bg-mg-hover"
       >
         <Icon name="warning" size={12} /> {t('chat.toolFailed.line', { tool: block.tool })}
       </button>
@@ -902,7 +902,7 @@ function SubagentsLine({ blocks }: { readonly blocks: readonly Extract<Block, { 
     <div className="shrink-0" data-block="subagents">
       <button
         onClick={() => openActivity(paneTabId, null)}
-        className="flex items-center gap-[7px] rounded-[7px] px-[4px] py-[2px] text-[11.5px] text-mg-ter hover:bg-mg-hover hover:text-mg-body2"
+        className="flex items-center gap-[7px] rounded-mg-ctl px-[4px] py-[2px] text-[11.5px] text-mg-ter hover:bg-mg-hover hover:text-mg-body2"
       >
         <span aria-hidden="true">⇲</span>
         <span>{text}</span>
@@ -981,7 +981,7 @@ function CommandOutputBlock({ block }: { readonly block: Extract<Block, { kind: 
   const t = useT();
   if (layout === 'line') return <div data-command-output="line"><SystemLine text={block.text} /></div>;
   return (
-    <div data-command-output={layout} className="min-w-0 rounded-[9px] border border-mg-border-subtle bg-mg-block p-[8px_12px] text-[12px]">
+    <div data-command-output={layout} className="min-w-0 rounded-mg-card border border-mg-border-subtle bg-mg-block p-[8px_12px] text-[12px]">
       {block.command !== null && <div className="mb-[6px] font-mono text-[11px] text-mg-sec">/{block.command}</div>}
       <Collapsible stateKey={block.id} maxHeightPx={COMMAND_OUTPUT_MAX_HEIGHT_PX} expandLabel={t('chat.collapsible.showFullResult')}>
         {layout === 'markdown' ? (
@@ -1005,7 +1005,7 @@ function ErrorBlock({ block, repeat }: { readonly block: Extract<Block, { kind: 
     <div
       role="alert"
       data-error-card="true"
-      className="rounded-[9px] border border-mg-danger-border bg-mg-danger-bg p-[10px_14px] text-[12px] leading-[1.55] text-mg-danger"
+      className="rounded-mg-card border border-mg-danger-border bg-mg-danger-bg p-[10px_14px] text-[12px] leading-[1.55] text-mg-danger"
     >
       <div className="text-[11px] font-semibold">
         {t('chat.error.title')}
@@ -1048,7 +1048,7 @@ function UserBlock({ block }: { readonly block: Extract<Block, { kind: 'user' }>
   const copiedImage = firstImageOf(block.attachments);
   return (
     <div className="flex justify-end">
-      <div className="group relative flex max-w-[80%] min-w-0 flex-col gap-[3px] rounded-[12px] rounded-br-[4px] border border-mg-border-emph bg-mg-sel p-[9px_13px] text-mg-sel-ink leading-[1.55]">
+      <div className="group relative flex max-w-[80%] min-w-0 flex-col gap-[3px] rounded-mg-card rounded-br-[4px] border border-mg-border-emph bg-mg-sel p-[9px_13px] text-mg-sel-ink leading-[1.55]">
         <div className="absolute right-[4px] top-[-10px] z-[1] flex items-center gap-[2px] opacity-0 focus-within:opacity-100 group-hover:opacity-100">
           <CopyButton text={withImagePaths(block.text, block.attachmentPaths ?? [])} image={copiedImage} label={t('chat.copy.userMessage')} className="border border-mg-border-subtle bg-mg-block" />
           {offersRewind && <BubbleActions onPick={setRewindAction} />}
@@ -1150,7 +1150,7 @@ function ScheduledTaskCard({ id, name, body }: { readonly id: string; readonly n
         data-scheduled-task="true"
         open={isExpanded(`${id}:task`)}
         onToggle={(event) => setExpanded(`${id}:task`, event.currentTarget.open)}
-        className="max-w-[80%] min-w-0 rounded-[9px] border border-mg-border-subtle bg-mg-block p-[6px_11px] text-[11.5px]">
+        className="max-w-[80%] min-w-0 rounded-mg-card border border-mg-border-subtle bg-mg-block p-[6px_11px] text-[11.5px]">
         <summary className="cursor-pointer text-mg-sec">
           {t('chat.scheduledTask.label')} <span className="font-semibold text-mg-text">{name.length > 0 ? name : t('chat.scheduledTask.unnamed')}</span>
         </summary>
@@ -1174,7 +1174,7 @@ function SessionResultCard({ id, name, body }: { readonly id: string; readonly n
         data-session-result="true"
         open={isExpanded(`${id}:result`)}
         onToggle={(event) => setExpanded(`${id}:result`, event.currentTarget.open)}
-        className="max-w-[80%] min-w-0 rounded-[9px] border border-mg-border-subtle bg-mg-block p-[6px_11px] text-[11.5px]">
+        className="max-w-[80%] min-w-0 rounded-mg-card border border-mg-border-subtle bg-mg-block p-[6px_11px] text-[11.5px]">
         <summary className="cursor-pointer text-mg-sec">
           {t('chat.sessionResult.label')} <span className="font-semibold text-mg-text">{name.length > 0 ? name : t('chat.sessionResult.unnamed')}</span>
         </summary>
@@ -1221,7 +1221,7 @@ function GroupedSessionResult({ block }: { readonly block: Extract<Block, { kind
       data-session-result="true"
       open={isExpanded(`${block.id}:result`)}
       onToggle={(event) => setExpanded(`${block.id}:result`, event.currentTarget.open)}
-      className="min-w-0 rounded-[9px] border border-mg-border-subtle bg-mg-block p-[6px_11px]">
+      className="min-w-0 rounded-mg-card border border-mg-border-subtle bg-mg-block p-[6px_11px]">
       <summary className="cursor-pointer text-mg-sec">
         {t('chat.sessionResult.label')}{' '}
         <button
@@ -1255,10 +1255,10 @@ function UserAttachments({ attachments }: { readonly attachments: readonly Image
             key={index}
             src={`data:${attachment.mediaType};base64,${attachment.data}`}
             alt={t('chat.user.imageAlt')}
-            className="max-h-[220px] max-w-full rounded-[8px]"
+            className="max-h-[220px] max-w-full rounded-mg-card"
           />
         ) : (
-          <span key={index} data-attachment-document="true" className="inline-flex items-center gap-[6px] rounded-[8px] border border-mg-border-subtle px-[8px] py-[4px] text-[12px]">
+          <span key={index} data-attachment-document="true" className="inline-flex items-center gap-[6px] rounded-mg-card border border-mg-border-subtle px-[8px] py-[4px] text-[12px]">
             <Icon name="file" size={14} />
             {t('chat.user.pdfAttachment')}
           </span>
@@ -1274,7 +1274,7 @@ function UserDocuments({ documents }: { readonly documents: readonly BlockDocume
   return (
     <div className="flex flex-wrap gap-[6px] pt-[2px]">
       {documents.map((document, index) => (
-        <span key={index} data-user-document={document.name} className="inline-flex items-center gap-[6px] rounded-[8px] border border-mg-border-subtle px-[8px] py-[4px] text-[12px]">
+        <span key={index} data-user-document={document.name} className="inline-flex items-center gap-[6px] rounded-mg-card border border-mg-border-subtle px-[8px] py-[4px] text-[12px]">
           <Icon name={DOCUMENT_KIND_ICON[document.kind]} size={14} />
           <span className="font-mono">{document.name}</span>
         </span>
@@ -1379,7 +1379,7 @@ function AgentBlock({
   // izquierda/derecha + los dos fondos distintos es lo que separa visualmente los turnos.
   return (
     <div className="flex justify-start">
-      <div className="group relative flex min-w-0 max-w-[92%] gap-[10px] rounded-[12px] rounded-bl-[4px] border border-mg-sel bg-mg-block p-[10px_14px]">
+      <div className="group relative flex min-w-0 max-w-[92%] gap-[10px] rounded-mg-card rounded-bl-[4px] border border-mg-sel bg-mg-block p-[10px_14px]">
         <CopyButton
           text={text}
           label={t('chat.copy.agentReply')}

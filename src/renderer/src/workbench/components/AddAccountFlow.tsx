@@ -233,7 +233,7 @@ function ApiKeyBody({ kind, onRefresh, onClose }: { readonly kind: AccountKindOp
           aria-label={t('accounts.add.apiKey.aria')}
           onChange={(e) => setApiKey(e.target.value)}
           onKeyDown={(e) => e.key === 'Enter' && submit()}
-          className="w-full rounded-[7px] border border-mg-border-ctrl bg-mg-window p-[7px_9px] font-mono text-mg-body outline-none"
+          className="w-full rounded-mg-ctl border border-mg-border-ctrl bg-mg-window p-[7px_9px] font-mono text-mg-body outline-none"
         />
         <span className="text-[10.5px] text-mg-ter">{t('accounts.add.apiKey.note')}</span>
       </label>
@@ -304,7 +304,7 @@ function CodexLoginBody({
   return (
     <>
       {created === null && <NameField name={name} onName={setName} onSubmit={create} hint={t('accounts.add.codex.hint', { home: accountHomeHint(kind, name) })} />}
-      {waiting && <div className="rounded-[8px] border border-mg-border-ctrl bg-mg-block p-[10px_12px] text-[11.5px] text-mg-body2">{t('accounts.add.codex.waiting')}</div>}
+      {waiting && <div className="rounded-mg-card border border-mg-border-ctrl bg-mg-block p-[10px_12px] text-[11.5px] text-mg-body2">{t('accounts.add.codex.waiting')}</div>}
       <ErrorLine error={error} />
       <div className="mt-[2px] flex justify-end gap-[8px]">
         <SecondaryButton onClick={discard}>{created === null ? t('accounts.add.cancel') : t('accounts.add.deleteAccount')}</SecondaryButton>
@@ -447,7 +447,7 @@ function AgyLoginBody({
         <NameField name={name} onName={setName} onSubmit={create} hint={t('accounts.add.agy.hint', { home: accountHomeHint(kind, name) })} />
       )}
       {url !== null && (
-        <div data-agy-login-step="code" className="flex flex-col gap-[8px] rounded-[8px] border border-mg-border-ctrl bg-mg-block p-[10px_12px] text-[11.5px] leading-[1.5] text-mg-body2">
+        <div data-agy-login-step="code" className="flex flex-col gap-[8px] rounded-mg-card border border-mg-border-ctrl bg-mg-block p-[10px_12px] text-[11.5px] leading-[1.5] text-mg-body2">
           <div>
             {t('accounts.add.agy.codeIntro')}{' '}
             <b data-agy-login-seconds={secondsLeft}>{secondsLeft > 0 ? t('accounts.add.agy.secondsLeft', { seconds: secondsLeft }) : t('accounts.add.agy.timeUp')}</b>
@@ -460,7 +460,7 @@ function AgyLoginBody({
             placeholder={t('accounts.add.agy.codePlaceholder')}
             autoComplete="off"
             spellCheck={false}
-            className="w-full rounded-[7px] border border-mg-border-ctrl bg-mg-window p-[7px_9px] font-mono text-mg-body outline-none"
+            className="w-full rounded-mg-ctl border border-mg-border-ctrl bg-mg-window p-[7px_9px] font-mono text-mg-body outline-none"
           />
           <button className="self-start text-[10.5px] text-mg-sec underline" onClick={() => void window.mage.openExternal(url)}>
             {t('accounts.add.agy.reopenLink')}
@@ -571,7 +571,7 @@ function ChoiceGroup({
             aria-pressed={option.key === selected}
             data-account-flow={option.flow}
             onClick={() => onSelect(option.key)}
-            className={`rounded-[6px] border px-[8px] py-[3px] text-[10.5px] transition-colors duration-90 ease-out hover:bg-mg-hover ${
+            className={`rounded-mg-ctl border px-[8px] py-[3px] text-[10.5px] transition-colors duration-90 ease-out hover:bg-mg-hover ${
               option.key === selected ? 'border-mg-focus text-mg-text' : 'border-mg-border-ctrl text-mg-body2'
             }`}
           >
@@ -594,7 +594,7 @@ function NameField({ name, onName, onSubmit, hint }: { readonly name: string; re
         onKeyDown={(e) => e.key === 'Enter' && onSubmit()}
         placeholder={t('accounts.add.namePlaceholder')}
         aria-label={t('accounts.add.nameAria')}
-        className="w-full rounded-[7px] border border-mg-border-ctrl bg-mg-window p-[7px_9px] font-mono text-mg-body outline-none"
+        className="w-full rounded-mg-ctl border border-mg-border-ctrl bg-mg-window p-[7px_9px] font-mono text-mg-body outline-none"
       />
       <span className="text-[10.5px] text-mg-ter">{hint}</span>
     </label>
@@ -615,7 +615,7 @@ function AdoptSection({
   const t = useT();
   if (accounts.length === 0) return null;
   return (
-    <div className="flex flex-col gap-[7px] rounded-[8px] border border-mg-sel bg-mg-block p-[10px_12px] text-[11.5px] leading-[1.55] text-mg-body2">
+    <div className="flex flex-col gap-[7px] rounded-mg-card border border-mg-sel bg-mg-block p-[10px_12px] text-[11.5px] leading-[1.55] text-mg-body2">
       <div>
         {t('accounts.add.adopt.start')} <b>{t('accounts.add.adopt.emphasis')}</b>
         {t('accounts.add.adopt.end')}
@@ -626,7 +626,7 @@ function AdoptSection({
             key={account.id}
             disabled={disabled}
             onClick={() => onAdopt(account.id)}
-            className="rounded-[6px] border border-mg-border-ctrl px-[8px] py-[3px] text-[10.5px] text-mg-body2 transition-colors duration-90 ease-out hover:bg-mg-hover disabled:opacity-40"
+            className="rounded-mg-ctl border border-mg-border-ctrl px-[8px] py-[3px] text-[10.5px] text-mg-body2 transition-colors duration-90 ease-out hover:bg-mg-hover disabled:opacity-40"
           >
             {t('accounts.add.adopt.use', { alias: account.alias })}
           </button>
@@ -659,7 +659,7 @@ function FormPhase({
           onChange={(e) => onName(e.target.value)}
           onKeyDown={(e) => e.key === 'Enter' && onSubmit()}
           placeholder={t('accounts.add.namePlaceholder')}
-          className="w-full rounded-[7px] border border-mg-border-ctrl bg-mg-window p-[7px_9px] font-mono text-mg-body outline-none"
+          className="w-full rounded-mg-ctl border border-mg-border-ctrl bg-mg-window p-[7px_9px] font-mono text-mg-body outline-none"
         />
         <span className="text-[10.5px] text-mg-ter">
           {t('accounts.add.claude.hint.start')} <span className="font-mono">~/.claude-{name.trim() || t('accounts.homeHint.namePlaceholder')}</span>{' '}
@@ -675,7 +675,7 @@ function FormPhase({
           onChange={(e) => onEmail(e.target.value)}
           onKeyDown={(e) => e.key === 'Enter' && onSubmit()}
           placeholder={t('accounts.add.claude.emailPlaceholder')}
-          className="w-full rounded-[7px] border border-mg-border-ctrl bg-mg-window p-[7px_9px] font-mono text-mg-body outline-none"
+          className="w-full rounded-mg-ctl border border-mg-border-ctrl bg-mg-window p-[7px_9px] font-mono text-mg-body outline-none"
         />
         <span className="text-[10.5px] text-mg-ter">{t('accounts.add.claude.emailNote')}</span>
       </label>
@@ -697,7 +697,7 @@ function PrimaryButton({ onClick, disabled = false, children }: { readonly onCli
     <button
       onClick={onClick}
       disabled={disabled}
-      className="rounded-[7px] bg-mg-primary px-[12px] py-[7px] font-semibold text-mg-primary-ink transition-opacity duration-150 ease-out disabled:opacity-40"
+      className="rounded-mg-ctl bg-mg-primary px-[12px] py-[7px] font-semibold text-mg-primary-ink transition-opacity duration-150 ease-out disabled:opacity-40"
     >
       {children}
     </button>
@@ -706,7 +706,7 @@ function PrimaryButton({ onClick, disabled = false, children }: { readonly onCli
 
 function SecondaryButton({ onClick, children }: { readonly onClick: () => void; readonly children: React.ReactNode }): React.JSX.Element {
   return (
-    <button onClick={onClick} className="rounded-[7px] border border-mg-border-emph px-[12px] py-[7px] text-mg-body2 transition-colors duration-90 ease-out hover:bg-mg-hover">
+    <button onClick={onClick} className="rounded-mg-ctl border border-mg-border-emph px-[12px] py-[7px] text-mg-body2 transition-colors duration-90 ease-out hover:bg-mg-hover">
       {children}
     </button>
   );

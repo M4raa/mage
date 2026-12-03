@@ -155,7 +155,7 @@ function ArtifactsLibraryDialog(): React.JSX.Element {
   const current = viewer.request?.item ?? null;
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-mg-scrim" onClick={closeLibrary}>
-      <div ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="artifacts-library-title" data-artifacts-library="true" onClick={(e) => e.stopPropagation()} className="flex h-[min(90vh,900px)] w-[min(96vw,1400px)] flex-col overflow-hidden rounded-[11px] border border-mg-border-pop bg-mg-panel text-[12px] mg-shadow-modal">
+      <div ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="artifacts-library-title" data-artifacts-library="true" onClick={(e) => e.stopPropagation()} className="flex h-[min(90vh,900px)] w-[min(96vw,1400px)] flex-col overflow-hidden rounded-mg-card border border-mg-border-pop bg-mg-panel text-[12px] mg-shadow-modal">
         <LibraryHeader count={lists.load.kind === 'ready' ? { shown: data.shown.length, total: data.total } : null} onRefresh={lists.refresh} onClose={closeLibrary} />
         <div className="flex min-h-0 flex-1">
           <GalleryPane lists={lists} data={data} selectedKey={current === null ? null : itemKey(current)} onFilters={setFilters} onOpen={viewer.open} />
@@ -218,11 +218,11 @@ function LibraryHeader({ count, onRefresh, onClose }: { readonly count: LibraryC
       <h2 id="artifacts-library-title" className="text-[14px] font-semibold text-mg-text">{t('artifactsLibrary.title')}</h2>
       {count !== null && <span data-artifacts-count className="text-[11px] text-mg-muted">{t('artifactsLibrary.countOf', { shown: count.shown, total: count.total })}</span>}
       <span className="flex-1" />
-      <button data-artifacts-refresh onClick={onRefresh} className="flex items-center gap-[5px] rounded-[6px] border border-mg-border-emph px-[9px] py-[3px] text-[10.5px] text-mg-body2 hover:bg-mg-hover">
+      <button data-artifacts-refresh onClick={onRefresh} className="flex items-center gap-[5px] rounded-mg-ctl border border-mg-border-emph px-[9px] py-[3px] text-[10.5px] text-mg-body2 hover:bg-mg-hover">
         <Icon name="refresh" size={12} />
         {t('artifactsLibrary.refresh')}
       </button>
-      <button onClick={onClose} aria-label={t('artifactsLibrary.close')} className="grid h-[24px] w-[24px] place-items-center rounded-[6px] text-mg-muted hover:bg-mg-hover hover:text-mg-body">
+      <button onClick={onClose} aria-label={t('artifactsLibrary.close')} className="grid h-[24px] w-[24px] place-items-center rounded-mg-ctl text-mg-muted hover:bg-mg-hover hover:text-mg-body">
         <Icon name="close" size={13} />
       </button>
     </header>

@@ -39,7 +39,7 @@ export function PermissionCard({ block }: { readonly block: Extract<Block, { kin
       aria-label={t('chat.permission.cardAria', { target: block.target })}
       data-permission-card={block.state}
       data-permission-pending={block.state === 'pending' ? 'true' : undefined}
-      className={`rounded-[9px] border p-[11px_13px] ${
+      className={`rounded-mg-card border p-[11px_13px] ${
         block.state === 'pending' ? 'border-mg-warn-border border-l-[3px] border-l-mg-warn bg-mg-warn-bg' : 'border-mg-border-subtle bg-mg-block'
       }`}
     >
@@ -50,7 +50,7 @@ export function PermissionCard({ block }: { readonly block: Extract<Block, { kin
       </div>
 
       <div className="text-[12px] leading-[1.5] text-mg-body2">{block.prompt}</div>
-      <div className="mt-[6px] overflow-x-auto rounded-[7px] bg-mg-code p-[7px_10px] font-mono text-[11px] text-mg-body">
+      <div className="mt-[6px] overflow-x-auto rounded-mg-ctl bg-mg-code p-[7px_10px] font-mono text-[11px] text-mg-body">
         {block.target}
       </div>
       {block.summary.trim().length > 0 && <div className="mt-[5px] text-[10.5px] text-mg-ter">{block.summary}</div>}

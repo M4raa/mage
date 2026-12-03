@@ -117,7 +117,7 @@ function LicensesGroup({ about, error }: { readonly about: AboutInfo | null; rea
         <pre
           id="about-notices"
           data-about="notices"
-          className="mt-[10px] max-h-[420px] overflow-auto whitespace-pre-wrap break-words rounded-[7px] border border-mg-border-subtle bg-mg-code p-[10px] font-mono text-[10.5px] leading-[1.5] text-mg-sec"
+          className="mt-[10px] max-h-[420px] overflow-auto whitespace-pre-wrap break-words rounded-mg-ctl border border-mg-border-subtle bg-mg-code p-[10px] font-mono text-[10.5px] leading-[1.5] text-mg-sec"
         >
           {aboutNoticesText(about, error, t)}
         </pre>

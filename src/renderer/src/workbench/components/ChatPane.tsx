@@ -24,7 +24,7 @@ const ZONE_RECT_CLASS: Readonly<Record<DropZone, string>> = {
   right: 'inset-y-0 right-0 w-1/2',
   top: 'inset-x-0 top-0 h-1/2',
   bottom: 'inset-x-0 bottom-0 h-1/2',
-  center: 'inset-[18%] rounded-[6px]',
+  center: 'inset-[18%] rounded-mg-ctl',
 };
 
 // Un panel de conversacion del centro (Ronda 3, item 13; N paneles en I11). Sin dividir hay uno solo
