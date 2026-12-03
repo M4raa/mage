@@ -5835,7 +5835,7 @@ const CHECKS = [
           { kind: 'user', id: 'vg-att-u', text: 'mira esto' + '\n\n```\n// notas.md\n# Hola\n```', time: '10:00', attachments: [], nativeId: null },
           {
             kind: 'tool', id: 'vg-att-t', toolUseId: 'u-vg-att-t', tool: 'Write', toolClass: 'edit', command: 'informe.md', meta: 'ok', isError: false,
-            output: [], filePath: 'informe.md', diff: null, writtenContent: null, artifact: null, artifactDraft: null, parentToolUseId: null,
+            output: [], filePath: 'informe.md', diff: null, writtenContent: ['# Informe', 'texto'], artifact: null, artifactDraft: null, parentToolUseId: null,
           },
         ]);
         const adjunto = page.locator('[data-sent-attachment$="notas.md"]').first();
@@ -5847,10 +5847,17 @@ const CHECKS = [
           return { burbujaSinContenido: !(burbuja?.textContent ?? '').includes('// notas.md'), texto: el.textContent ?? '' };
         });
         const conTamano = /\d+(?:[.,]\d+)? (?:B|kB|MB)/.test(medido.texto);
-        await adjunto.click();
+        // La ficha creada se despliega con lo escrito y su botón abre Ficheros; el adjunto sigue abriéndolo al pulsarlo.
+        await ficha.click();
+        await page.waitForSelector('[data-file-card$="informe.md"][aria-expanded="true"]', { timeout: CONFIG.actionTimeoutMs });
+        const fichaDesplegada = await ficha.evaluate((boton) => boton.parentElement?.querySelectorAll('[data-diff="lines"] > div').length ?? 0);
+        await ficha.locator('xpath=..').locator('[data-file-card-open]').click();
         const panel = page.locator('[data-files-panel="true"]').first();
-        const abierto = await panel.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs }).then(() => true, () => false);
-        const hechos = { burbujaSinContenido: medido.burbujaSinContenido, adjuntoConTamano: conTamano, fichaCreado: true, ficheros: abierto };
+        const abiertoPorLaFicha = await panel.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs }).then(() => true, () => false);
+        // El panel ya está abierto: lo que prueba el adjunto es que su fila queda seleccionada.
+        await adjunto.click();
+        const abierto = await panel.locator('[data-created-file$="notas.md"][aria-pressed="true"]').first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs }).then(() => true, () => false);
+        const hechos = { burbujaSinContenido: medido.burbujaSinContenido, adjuntoConTamano: conTamano, fichaDesplegada: fichaDesplegada === 2, fichaAbreFicheros: abiertoPorLaFicha, ficheros: abierto };
         return { ok: Object.values(hechos).every(Boolean), detail: `${JSON.stringify(hechos)} adjunto="${medido.texto}"` };
       } finally {
         await page.evaluate((estado) => window.__mageDev.store.setState(estado), previo);
@@ -8816,6 +8823,71 @@ const CHECKS = [
       } finally {
         fs.rmSync(path.join(cwd, '.git'), { recursive: true, force: true });
         for (const name of ['app.ts', 'plan.md']) fs.rmSync(path.join(cwd, name), { force: true });
+        await page.evaluate((estado) => window.__mageDev.store.setState(estado), previo);
+        await page.waitForTimeout(CONFIG.settleMs);
+      }
+    },
+  },
+  {
+    // La ficha del hilo se despliega: un `Edit` con su diff (1 − y 2 +) y un `Write` con su contenido salen plegados, sin
+    // diff; al pulsar se ve el diff con las lineas + en verde y − en rojo y un pie con la ruta; «Abrir en Ficheros» abre ese
+    // fichero. Un `Write` sin contenido no se despliega (sin `aria-expanded`) y su ficha abre Ficheros. Sin Enter ni CLI.
+    name: 'G9 Ficha: pulsar despliega el diff con + verde y − rojo, y «Abrir en Ficheros» abre ese fichero',
+    async run(page) {
+      const previo = await page.evaluate(() => {
+        const s = window.__mageDev.store.getState();
+        return { tabs: s.tabs, activeTabId: s.activeTabId, splitLayout: s.splitLayout };
+      });
+      await openTemporaryConversation(page);
+      const tool = (id, name, kind, over) => ({
+        kind: 'tool', id: `vg-fc-${id}`, toolUseId: `u-vg-fc-${id}`, tool: kind, toolClass: 'edit', command: name, meta: 'ok', isError: false,
+        output: [], filePath: name, diff: null, writtenContent: null, artifact: null, artifactDraft: null, parentToolUseId: null, ...over,
+      });
+      const line = (sign, text, oldLine, newLine) => ({ sign, text, oldLine, newLine });
+      const ficha = (name) => page.locator(`[data-file-card$="${name}"]`).first();
+      const medir = (name) => ficha(name).evaluate((boton) => {
+        const raiz = boton.parentElement;
+        const diff = raiz?.querySelector('[data-diff="lines"]') ?? null;
+        const filas = [...(diff?.children ?? [])];
+        const tiene = (fila, clase) => String(fila.className).includes(clase);
+        return {
+          expandida: boton.getAttribute('aria-expanded'),
+          diffs: raiz?.querySelectorAll('[data-diff]').length ?? -1,
+          anadidas: filas.filter((f) => tiene(f, 'bg-mg-diff-add-bg')).length,
+          borradas: filas.filter((f) => tiene(f, 'bg-mg-diff-del-bg')).length,
+          texto: filas.map((f) => f.textContent ?? '').join('|'),
+          pie: raiz?.querySelector('[data-file-card-path]')?.textContent ?? null,
+          cabecera: boton.textContent ?? '',
+        };
+      });
+      try {
+        await hydrateBlocks(page, [
+          tool('e', 'editado.txt', 'Edit', { diff: [line(' ', 'uno', 1, 1), line('-', 'dos', 2, null), line('+', 'DOS', null, 2), line('+', 'tres', null, 3)] }),
+          tool('w', 'nuevo.md', 'Write', { writtenContent: ['# Nuevo', 'a', 'b'] }),
+          tool('v', 'vacio.md', 'Write', {}),
+        ]);
+        await ficha('editado.txt').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const plegada = await medir('editado.txt');
+        await ficha('editado.txt').click();
+        await page.waitForSelector('[data-file-card$="editado.txt"][aria-expanded="true"]', { timeout: CONFIG.actionTimeoutMs });
+        const edit = await medir('editado.txt');
+        await ficha('nuevo.md').click();
+        await page.waitForSelector('[data-file-card$="nuevo.md"][aria-expanded="true"]', { timeout: CONFIG.actionTimeoutMs });
+        const write = await medir('nuevo.md');
+        const vacia = await medir('vacio.md');
+        await ficha('editado.txt').locator('xpath=../../..').screenshot({ path: path.join(CONFIG.outDir, 'g9-ficha-desplegada.png') });
+        await page.locator('[data-file-card$="editado.txt"]').first().locator('xpath=..').locator('[data-file-card-open]').click();
+        const fila = page.locator('[data-files-panel="true"] [data-created-file$="editado.txt"][aria-pressed="true"]');
+        const abre = await fila.first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs }).then(() => true, () => false);
+        const hechos = {
+          plegada: plegada.expandida === 'false' && plegada.diffs === 0 && plegada.cabecera.includes('+2') && plegada.cabecera.includes('−1'),
+          edit: edit.expandida === 'true' && edit.anadidas === 2 && edit.borradas === 1 && edit.texto.includes('DOS') && (edit.pie ?? '').includes('editado.txt'),
+          write: write.anadidas === 3 && write.borradas === 0 && write.texto.includes('# Nuevo'),
+          sinContenidoNoSeDespliega: vacia.expandida === null && vacia.diffs === 0,
+          abreFicheros: abre,
+        };
+        return { ok: Object.values(hechos).every(Boolean), detail: JSON.stringify({ hechos, plegada, edit, write, vacia }) };
+      } finally {
         await page.evaluate((estado) => window.__mageDev.store.setState(estado), previo);
         await page.waitForTimeout(CONFIG.settleMs);
       }

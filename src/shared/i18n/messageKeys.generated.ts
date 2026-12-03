@@ -619,8 +619,13 @@ export interface MessageValues {
   readonly "chat.fileActions.reveal": never;
   readonly "chat.fileActions.saveAs": never;
   readonly "chat.fileActions.saved": never;
+  readonly "chat.fileCard.changes": { readonly "count": number };
+  readonly "chat.fileCard.collapse": never;
   readonly "chat.fileCard.created": { readonly "name": string | number };
   readonly "chat.fileCard.edited": { readonly "name": string | number };
+  readonly "chat.fileCard.expand": never;
+  readonly "chat.fileCard.openInFiles": never;
+  readonly "chat.fileCard.truncated": { readonly "count": string | number };
   readonly "chat.files.binary": never;
   readonly "chat.files.browser": never;
   readonly "chat.files.cancel": never;

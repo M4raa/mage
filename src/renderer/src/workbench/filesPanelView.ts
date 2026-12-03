@@ -1,12 +1,23 @@
 import type { GitFileDiff, GitSnapshot, LineDelta } from '@shared/git';
 import type { ProjectFileContent, ProjectFileMedia, ProjectFileSheet } from '@shared/ipc';
 import { fileDocId, relativeDocumentPath, touchesOf, type PanelEntry } from './planReferences';
+import type { IconName } from './components/Icon';
 import type { Block } from './types';
 
 // Modelo de vista del panel Ficheros: lo que se decide sin React ni disco.
 
 export type FileState = 'created' | 'edited' | 'read' | 'cited' | 'attached' | 'plan';
 export type ViewerKind = 'image' | 'pdf' | 'csv' | 'xlsx' | 'markdown' | 'text';
+
+// Icono y color de cada estado: lo que antes decian los titulos de grupo. Los comparten la lista de Ficheros y la ficha del chat.
+export const STATE_ICON: Readonly<Record<FileState, { readonly icon: IconName; readonly className: string }>> = {
+  created: { icon: 'plus', className: 'bg-mg-diff-add-bg text-mg-diff-add' },
+  edited: { icon: 'pencil', className: 'text-mg-wait' },
+  read: { icon: 'search', className: 'text-mg-muted' },
+  cited: { icon: 'search', className: 'text-mg-muted' },
+  attached: { icon: 'paperclip', className: 'text-mg-muted' },
+  plan: { icon: 'note', className: 'text-mg-muted' },
+};
 
 // Lo que se leyó del fichero según su visor: texto (con su aviso de binario o de fuera), un medio que se enseña por su
 // URL, o una hoja de un libro XLSX.

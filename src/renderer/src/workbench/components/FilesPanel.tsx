@@ -4,12 +4,12 @@ import { useWorkbenchStore } from '../workbenchStore';
 import { useT } from '../../i18n/uiLanguage';
 import { usePaneTabId } from '../paneContext';
 import { panelEntries, type PanelEntry } from '../planReferences';
-import { fileStateOf, lineDeltaOf, type FileState } from '../filesPanelView';
+import { fileStateOf, lineDeltaOf, STATE_ICON, type FileState } from '../filesPanelView';
 import { Hint } from './TranscriptHint';
 import type { Block } from '../types';
 import { ZoneResizeHandle } from './dock/ZoneResizeHandle';
 import { FileViewer, PlanViewer } from './FileViewer';
-import { Icon, type IconName } from './Icon';
+import { Icon } from './Icon';
 
 // Panel "Ficheros" (2.10, peticion del usuario: "si creas un plan .md .txt o lo que sea tiene que
 // aparecer a la derecha como un artifact y así poder ver el plan, poder editarlo").
@@ -114,16 +114,6 @@ function entryName(entry: PanelEntry, planNumber: number | null, t: Translate): 
   if (entry.kind === 'file') return entry.file.name;
   return planNumber === null ? t('chat.references.planTitle') : t('chat.references.planTitleNumbered', { number: planNumber });
 }
-
-// Icono y color de cada estado: lo que antes decian los titulos de grupo.
-const STATE_ICON: Readonly<Record<FileState, { readonly icon: IconName; readonly className: string }>> = {
-  created: { icon: 'plus', className: 'bg-mg-diff-add-bg text-mg-diff-add' },
-  edited: { icon: 'pencil', className: 'text-mg-wait' },
-  read: { icon: 'search', className: 'text-mg-muted' },
-  cited: { icon: 'search', className: 'text-mg-muted' },
-  attached: { icon: 'paperclip', className: 'text-mg-muted' },
-  plan: { icon: 'note', className: 'text-mg-muted' },
-};
 
 // Un fichero que solo se leyo o se cito no es trabajo del agente: su nombre va atenuado.
 const MUTED_NAME_STATES: ReadonlySet<FileState> = new Set<FileState>(['read', 'cited']);
