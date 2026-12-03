@@ -21,6 +21,9 @@
 // Declarada antes de la lista negra para poder usarla en ella.
 export const TEST_ANTHROPIC_BASE_URL_ENV = 'MAGE_TEST_ANTHROPIC_BASE_URL';
 
+// Pruebas del dictado: apunta el WebSocket de voz de main a un servidor falso de loopback. Solo la lee main.
+export const TEST_VOICE_URL_ENV = 'MAGE_TEST_VOICE_URL';
+
 // Variables que NUNCA deben llegar al hijo. Todas son credenciales o redirecciones de endpoint.
 // Nombres contrastados con los binarios: claude 2.1.319, codex-cli 0.164.0 y agy 1.5.3.
 const BLOCKED_ENV_VARS = [
@@ -30,6 +33,8 @@ const BLOCKED_ENV_VARS = [
   'ANTHROPIC_BASE_URL',
   // La de pruebas de T6 solo la lee main (`decideTestAnthropicBaseUrl`); ningun hijo la hereda.
   TEST_ANTHROPIC_BASE_URL_ENV,
+  // La del dictado de pruebas tampoco: ningun hijo la hereda.
+  TEST_VOICE_URL_ENV,
   // Claude Code: token OAuth inyectado y sus backends alternativos, que cambian a quien se factura.
   'CLAUDE_CODE_OAUTH_TOKEN',
   'CLAUDE_CODE_USE_BEDROCK',
@@ -83,7 +88,7 @@ export type TestEndpointDecision =
   | { readonly kind: 'use'; readonly url: string }
   | { readonly kind: 'ignored'; readonly reason: 'packaged' | 'not_loopback' | 'not_api_account' };
 
-const LOOPBACK_HOSTNAMES: readonly string[] = ['127.0.0.1', 'localhost', '[::1]'];
+export const LOOPBACK_HOSTNAMES: readonly string[] = ['127.0.0.1', 'localhost', '[::1]'];
 
 // Decide si el hijo recibe la URL de pruebas. Las guardas van en este orden a proposito: lo primero que
 // falla manda, y la ultima (cuenta de API) es la que impide que un token OAuth salga hacia el servidor falso.
