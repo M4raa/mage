@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { localized, UserFacingError } from '@shared/i18n/localizedText';
 import type { VoiceEvent } from '@shared/voice';
 import type { MicCapture } from './micCapture';
+import { noticeForTab } from './dictationActions';
 import { Dictation, IDLE_VIEW, type DictationDeps, type DictationNotice, type DictationView } from './useDictation';
 
 const TARGET = { tabId: 'tab-a', accountDir: 'C:\\cfg\\.claude', cwd: 'C:\\work\\mage' };
@@ -112,7 +113,7 @@ describe('useDictation', () => {
     rig.emit({ streamId: 's1', kind: 'error', localized: failure });
 
     expect(rig.capture.stop).toHaveBeenCalled();
-    expect(rig.notices.at(-1)).toEqual({ severity: 'error', message: failure });
+    expect(rig.notices.at(-1)).toEqual({ severity: 'error', message: failure, tabId: 'tab-a' });
     expect(stateOf(rig)).toBe('idle');
     expect(rig.mage.voiceStop).not.toHaveBeenCalled();
     expect(rig.inserts).toEqual([]);
@@ -170,8 +171,38 @@ describe('useDictation', () => {
     rig.emit(done('texto parcial', { localized: warning }));
 
     expect(rig.inserts).toEqual([{ text: 'texto parcial', tabId: 'tab-a', atCursor: true }]);
-    expect(rig.notices.at(-1)).toEqual({ severity: 'warning', message: warning });
+    expect(rig.notices.at(-1)).toEqual({ severity: 'warning', message: warning, tabId: 'tab-a' });
     expect(stateOf(rig)).toBe('idle');
+  });
+
+  it('useDictation_avisoTrasCambiarDePestana_quedaEnLaPestanaDeOrigen', async () => {
+    const rig = buildRig();
+    await rig.dictation.toggle();
+    await rig.dictation.toggle();
+    rig.dictation.switchTab('tab-b');
+    const warning = localized('voice.warnings.incomplete');
+
+    rig.emit(done('texto parcial', { localized: warning }));
+    const notice = rig.notices.at(-1) ?? null;
+
+    expect(notice).toEqual({ severity: 'warning', message: warning, tabId: 'tab-a' });
+    expect(noticeForTab(notice, 'tab-b')).toBeNull();
+    expect(noticeForTab(notice, 'tab-a')).toBe(notice);
+  });
+
+  it('useDictation_errorTrasCambiarDePestana_quedaEnLaPestanaDeOrigen', async () => {
+    const rig = buildRig();
+    await rig.dictation.toggle();
+    rig.dictation.switchTab('tab-b');
+    const failure = localized('voice.errors.dropped', { code: 1011 });
+
+    rig.emit({ streamId: 's1', kind: 'error', localized: failure });
+
+    expect(rig.notices.at(-1)).toEqual({ severity: 'error', message: failure, tabId: 'tab-a' });
+  });
+
+  it('noticeForTab_sinAviso_devuelveNull', () => {
+    expect(noticeForTab(null, 'tab-a')).toBeNull();
   });
 
   it('useDictation_doneVacio_noInserta', async () => {
@@ -199,7 +230,7 @@ describe('useDictation', () => {
     await rig.dictation.toggle();
 
     expect(rig.capture.start).not.toHaveBeenCalled();
-    expect(rig.notices.at(-1)).toEqual({ severity: 'error', message: localized('voice.errors.notAvailable') });
+    expect(rig.notices.at(-1)).toEqual({ severity: 'error', message: localized('voice.errors.notAvailable'), tabId: 'tab-a' });
     expect(stateOf(rig)).toBe('idle');
   });
 
@@ -255,7 +286,7 @@ describe('useDictation', () => {
     await rig.dictation.toggle();
 
     expect(rig.capture.stop).toHaveBeenCalled();
-    expect(rig.notices.at(-1)).toEqual({ severity: 'error', message: failure });
+    expect(rig.notices.at(-1)).toEqual({ severity: 'error', message: failure, tabId: 'tab-a' });
     expect(stateOf(rig)).toBe('idle');
     expect(rig.mage.voiceStop).not.toHaveBeenCalled();
   });

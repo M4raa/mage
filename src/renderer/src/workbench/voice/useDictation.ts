@@ -28,10 +28,12 @@ export interface DictationInsertTarget {
   readonly atCursor: boolean;
 }
 
-// Un solo hueco de aviso para errores y avisos no fatales: se enseñan con el mismo componente.
+// Un solo hueco de aviso para errores y avisos no fatales: se enseñan con el mismo componente. `tabId` es la pestaña de
+// ORIGEN del dictado (donde se pidió, no donde esté el usuario cuando llega el aviso): el aviso se pinta solo en ella.
 export interface DictationNotice {
   readonly severity: 'error' | 'warning';
   readonly message: LocalizedText;
+  readonly tabId: string;
 }
 
 export interface DictationDeps {
@@ -124,7 +126,7 @@ export class Dictation {
     } catch (err) {
       this.end(run);
       await this.discard(streamId);
-      this.notify('error', localizedFromError(err));
+      this.notify(run, 'error', localizedFromError(err));
       return;
     }
     if (run.dead || run.cancelled) {
@@ -172,14 +174,14 @@ export class Dictation {
   private complete(run: Run, event: Extract<VoiceEvent, { kind: 'done' }>): void {
     this.deps.capture.stop();
     if (event.text.length > 0) this.deps.onInsert(event.text, { tabId: run.tabId, atCursor: !run.deliverAtEnd });
-    if (event.localized !== undefined) this.notify('warning', event.localized);
+    if (event.localized !== undefined) this.notify(run, 'warning', event.localized);
     this.end(run);
   }
 
   // Main dio el flujo por perdido: no hay nada que descartar. Si el micrófono aún se está abriendo, lo cierra `openMicrophone`.
   private onStreamError(run: Run, message: LocalizedText): void {
     run.dead = true;
-    this.notify('error', message);
+    this.notify(run, 'error', message);
     if (this.view.state === 'starting') return;
     this.deps.capture.stop();
     this.end(run);
@@ -188,7 +190,7 @@ export class Dictation {
   private fail(run: Run, err: unknown): void {
     this.deps.capture.stop();
     this.end(run);
-    this.notify('error', localizedFromError(err));
+    this.notify(run, 'error', localizedFromError(err));
   }
 
   // Descartar es lo mejor que se puede hacer ante un fallo: si main ya no conoce el flujo, no hay nada que perder.
@@ -200,8 +202,8 @@ export class Dictation {
     }
   }
 
-  private notify(severity: DictationNotice['severity'], message: LocalizedText): void {
-    this.deps.onNotice({ severity, message });
+  private notify(run: Run, severity: DictationNotice['severity'], message: LocalizedText): void {
+    this.deps.onNotice({ severity, message, tabId: run.tabId });
   }
 
   private end(run: Run): void {

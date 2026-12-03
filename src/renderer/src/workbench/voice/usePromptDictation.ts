@@ -1,7 +1,7 @@
 import { useEffect, useMemo } from 'react';
 import type { Account, Tab } from '../types';
 import { dictationAvailable } from './dictationAvailability';
-import { escapeCancelsDictation } from './dictationActions';
+import { escapeCancelsDictation, noticeForTab } from './dictationActions';
 import { createMicCapture } from './micCapture';
 import { useDictation, type DictationControls, type DictationInsertTarget } from './useDictation';
 
@@ -25,10 +25,7 @@ export function usePromptDictation({ tab, tabId, accounts, onInsert }: PromptDic
   const cwd = tab?.cwd ?? '';
   const target = useMemo(() => ({ tabId, accountDir, cwd }), [tabId, accountDir, cwd]);
   const controls = useDictation({ mage: window.mage, capture, target, onInsert });
-  const { view, cancel, dismissNotice } = controls;
-
-  // Un aviso es de la pestaña donde se dictó: no se queda pintado en otra.
-  useEffect(() => dismissNotice(), [tabId, dismissNotice]);
+  const { view, cancel } = controls;
 
   // Escape cancela el dictado y es SUYO: en la fase de captura, para que no llegue al atajo global que interrumpe el turno.
   useEffect(() => {
@@ -43,5 +40,6 @@ export function usePromptDictation({ tab, tabId, accounts, onInsert }: PromptDic
     return () => window.removeEventListener('keydown', onKeyDown, true);
   }, [view.state, cancel]);
 
-  return { ...controls, available: dictationAvailable(tab, accounts) };
+  // El aviso es de la pestaña de origen: en otra no se pinta y al volver a ella sale.
+  return { ...controls, notice: noticeForTab(controls.notice, tabId), available: dictationAvailable(tab, accounts) };
 }

@@ -5444,6 +5444,37 @@ const CHECKS = [
     },
   },
   {
+    // Mientras se dicta, el botón dice la acción de PARAR: su etiqueta accesible y su tooltip, también cuando la burbuja ya
+    // estaba abierta con el ratón encima (la capa de tooltips fijaba el texto al entrar). El dictado se arranca con un clic
+    // sin `pointerdown` (como lo haría el teclado), que es lo que cierra la burbuja al pulsar con el ratón.
+    name: 'Micrófono: mientras dicta, el tooltip y la etiqueta del botón dicen terminar',
+    state: { tabs: 1 },
+    async run(page) {
+      if (FAKE_VOICE === null) return VOICE_NOT_RUNNABLE;
+      const stop = ui('prompt.dictate.stop');
+      const start = ui('prompt.dictate.start');
+      const bubble = page.locator('[role="tooltip"]');
+      try {
+        FAKE_VOICE.setScenario('ok');
+        await installSyntheticMicrophone(page);
+        await dictationButton(page).hover();
+        await bubble.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const reposo = { tooltip: (await bubble.textContent())?.trim(), etiqueta: await dictationButton(page).getAttribute('aria-label') };
+        await dictationButton(page).dispatchEvent('click');
+        await waitDictationState(page, 'listening');
+        await page.waitForFunction((texto) => document.querySelector('[role="tooltip"]')?.textContent?.startsWith(texto) === true, stop, { timeout: CONFIG.actionTimeoutMs }).catch(() => undefined);
+        const dictando = { tooltip: (await bubble.textContent())?.trim(), etiqueta: await dictationButton(page).getAttribute('aria-label') };
+        const medido = { reposo, dictando };
+        const ok = reposo.tooltip?.startsWith(start) === true && reposo.etiqueta === start
+          && dictando.tooltip?.startsWith(stop) === true && dictando.etiqueta === stop;
+        return { ok, detail: JSON.stringify(medido) };
+      } finally {
+        await resetDictation(page);
+        await page.mouse.move(0, 0);
+      }
+    },
+  },
+  {
     // P-028, 25 (+13): un mensaje nuevo del usuario lleva al final aunque el chat estuviera arriba del
     // todo. Se anade el bloque por el store (lo mismo que hace `sendActiveMessage`); NUNCA Enter.
     name: 'P-028 25: un mensaje nuevo del usuario aterriza al fondo aunque se hubiera subido',
