@@ -37,10 +37,12 @@ export interface VoiceTimers {
 export type VoiceLog = (level: 'debug' | 'warn', message: string, data?: Record<string, unknown>) => void;
 
 export type VoiceErrorKey = 'voice.errors.connectTimeout' | 'voice.errors.dropped' | 'voice.errors.server';
+// Aviso NO fatal que acompaña a un `done`: el texto se entrega, pero puede faltarle el final.
+export type VoiceWarningKey = 'voice.warnings.incomplete';
 
 export type VoiceSessionEvent =
   | { readonly kind: 'transcript'; readonly text: string; readonly interim: string }
-  | { readonly kind: 'done'; readonly text: string }
+  | { readonly kind: 'done'; readonly text: string; readonly warning?: VoiceWarningKey }
   // `beforeOpen`: falló antes de abrir; el servicio puede diagnosticar el motivo antes de enseñárselo al usuario.
   | { readonly kind: 'error'; readonly key: VoiceErrorKey; readonly params: Record<string, string | number>; readonly beforeOpen: boolean };
 
@@ -166,12 +168,14 @@ export class VoiceSession {
     if (this.current === 'idle' || this.current === 'closed' || this.current === 'failed') return;
     // Cerrar antes de abrir nunca es normal: no hubo conversación que terminar.
     if (this.current !== 'connecting' && NORMAL_CLOSE_CODES.includes(code)) return this.finishDone();
+    // Un corte durante `stopping` no tira lo dictado: se entrega lo acumulado, avisando de que puede estar incompleto.
+    if (this.current === 'stopping' && finalTextOf(this.transcript) !== '') return this.finishDone('voice.warnings.incomplete');
     this.fail('voice.errors.dropped', { code });
   }
 
-  private finishDone(): void {
+  private finishDone(warning?: VoiceWarningKey): void {
     if (this.current !== 'open' && this.current !== 'stopping') return;
-    this.deps.emit({ kind: 'done', text: finalTextOf(this.transcript) });
+    this.deps.emit({ kind: 'done', text: finalTextOf(this.transcript), ...(warning !== undefined && { warning }) });
     this.shutdown('closed');
   }
 

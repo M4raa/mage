@@ -6,53 +6,11 @@ import {
   STOP_TIMEOUT_MS,
   VoiceSession,
   type VoiceSessionEvent,
-  type VoiceSocket,
-  type VoiceSocketListeners,
 } from './voiceSession';
 import { CLOSE_STREAM_MESSAGE, KEEPALIVE_MESSAGE, KEEPALIVE_MS } from './voiceProtocol';
+import { FakeSocket, FakeTimers } from './voiceTestKit';
 
-// Reloj a mano: las funciones se ejecutan al avanzar el tiempo, en orden de vencimiento.
-class FakeTimers {
-  private now = 0;
-  private nextId = 1;
-  private readonly pending = new Map<number, { at: number; fn: () => void }>();
-  setTimeout = (fn: () => void, ms: number): unknown => {
-    const id = this.nextId++;
-    this.pending.set(id, { at: this.now + ms, fn });
-    return id;
-  };
-  clearTimeout = (handle: unknown): void => {
-    this.pending.delete(handle as number);
-  };
-  advance(ms: number): void {
-    const target = this.now + ms;
-    for (;;) {
-      const due = [...this.pending.entries()].filter(([, t]) => t.at <= target).sort(([, a], [, b]) => a.at - b.at)[0];
-      if (due === undefined) break;
-      this.pending.delete(due[0]);
-      this.now = due[1].at;
-      due[1].fn();
-    }
-    this.now = target;
-  }
-}
-
-class FakeSocket implements VoiceSocket {
-  readonly sent: (string | Uint8Array)[] = [];
-  readonly closedWith: number[] = [];
-  constructor(readonly url: string, readonly headers: Record<string, string>, readonly listeners: VoiceSocketListeners) {}
-  send(data: string | Uint8Array): void {
-    this.sent.push(data);
-  }
-  close(code: number): void {
-    this.closedWith.push(code);
-  }
-  get texts(): string[] {
-    return this.sent.filter((d): d is string => typeof d === 'string');
-  }
-}
-
-const pcm = (bytes: number): Uint8Array => new Uint8Array(bytes);
+const pcm =(bytes: number): Uint8Array => new Uint8Array(bytes);
 
 function setup(): { session: VoiceSession; timers: FakeTimers; events: VoiceSessionEvent[]; socket: () => FakeSocket; logs: string[] } {
   const timers = new FakeTimers();
@@ -266,6 +224,36 @@ describe('VoiceSession', () => {
     expect(ctx.events.at(-1)).toEqual({ kind: 'done', text: 'Hola' });
     ctx.timers.advance(STOP_TIMEOUT_MS);
     expect(ctx.events.filter((e) => e.kind === 'done')).toHaveLength(1);
+  });
+
+  it('voiceSession_cierreAnormalTrasStop_conTexto_entregaDoneConAvisoDeIncompleto', () => {
+    const ctx = opened();
+    message(ctx, { type: 'TranscriptText', data: 'Hola' });
+    message(ctx, { type: 'TranscriptEndpoint' });
+    ctx.session.stop();
+    message(ctx, { type: 'TranscriptInterim', data: 'qué tal' });
+    ctx.socket().listeners.onClose(1011);
+    expect(ctx.events.at(-1)).toEqual({ kind: 'done', text: 'Hola qué tal', warning: 'voice.warnings.incomplete' });
+    expect(ctx.events.filter((e) => e.kind === 'error')).toEqual([]);
+    expect(ctx.session.state).toBe('closed');
+    ctx.timers.advance(STOP_TIMEOUT_MS);
+    expect(ctx.events.filter((e) => e.kind === 'done')).toHaveLength(1);
+  });
+
+  it('voiceSession_cierreAnormalTrasStop_sinTexto_errorDroppedComoAntes', () => {
+    const ctx = opened();
+    ctx.session.stop();
+    ctx.socket().listeners.onClose(1011);
+    expect(ctx.events).toEqual([{ kind: 'error', key: 'voice.errors.dropped', params: { code: 1011 }, beforeOpen: false }]);
+    expect(ctx.session.state).toBe('failed');
+  });
+
+  it('voiceSession_cierreNormalTrasStop_conTexto_noLlevaAviso', () => {
+    const ctx = opened();
+    message(ctx, { type: 'TranscriptText', data: 'Hola' });
+    ctx.session.stop();
+    ctx.socket().listeners.onClose(1005);
+    expect(ctx.events.at(-1)).toEqual({ kind: 'done', text: 'Hola' });
   });
 
   it('voiceSession_transcriptError_errorServer', () => {

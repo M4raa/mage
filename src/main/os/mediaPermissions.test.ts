@@ -21,13 +21,14 @@ function install() {
   };
   const log = vi.fn();
   installMediaPermissionHandlers(session, (contents) => contents === WORKBENCH, log);
-  const ask = (contents: WebContents, permission: string, mediaTypes?: readonly string[]): boolean => {
+  // `isMainFrame`: por defecto el marco principal; 'unknown' = Electron no dice de qué marco viene.
+  const ask = (contents: WebContents, permission: string, mediaTypes?: readonly string[], isMainFrame: boolean | 'unknown' = true): boolean => {
     const callback = vi.fn();
-    request?.(contents, permission, callback, mediaTypes === undefined ? {} : { mediaTypes });
+    request?.(contents, permission, callback, { ...(mediaTypes !== undefined && { mediaTypes }), ...(isMainFrame !== 'unknown' && { isMainFrame }) });
     return callback.mock.calls[0]?.[0] as boolean;
   };
-  const query = (contents: WebContents | null, permission: string, mediaType?: string): boolean =>
-    check?.(contents, permission, 'file://', mediaType === undefined ? {} : { mediaType }) ?? false;
+  const query = (contents: WebContents | null, permission: string, mediaType?: string, isMainFrame: boolean | 'unknown' = true): boolean =>
+    check?.(contents, permission, 'file://', { ...(mediaType !== undefined && { mediaType }), ...(isMainFrame !== 'unknown' && { isMainFrame }) }) ?? false;
   return { ask, query, log };
 }
 
@@ -46,6 +47,14 @@ describe('decidePermission', () => {
 
   it('decidePermission_audioDesdeOtraVentana_deniega', () => {
     expect(decidePermission({ permission: 'media', mediaTypes: ['audio'], requester: 'other' })).toBe(false);
+  });
+
+  it('decidePermission_subframeDelWorkbench_deniega', () => {
+    expect(decidePermission({ permission: 'media', mediaTypes: ['audio'], requester: 'workbench-subframe' })).toBe(false);
+  });
+
+  it('decidePermission_portapapelesDesdeSubframeDelWorkbench_concede', () => {
+    expect(decidePermission({ permission: 'clipboard-sanitized-write', mediaTypes: [], requester: 'workbench-subframe' })).toBe(true);
   });
 
   it('decidePermission_mediaSinTipos_deniega', () => {
@@ -76,6 +85,23 @@ describe('installMediaPermissionHandlers', () => {
     expect(ask(OTHER_WINDOW, 'media', ['audio'])).toBe(false);
     expect(ask(WORKBENCH, 'media', ['audio', 'video'])).toBe(false);
     expect(log).toHaveBeenCalledTimes(2);
+  });
+
+  it('installMediaPermissionHandlers_audioDesdeSubframeDelWorkbench_deniegaYAvisaComoElResto', () => {
+    const { ask, query, log } = install();
+
+    expect(ask(WORKBENCH, 'media', ['audio'], false)).toBe(false);
+    expect(query(WORKBENCH, 'media', 'audio', false)).toBe(false);
+
+    expect(log).toHaveBeenCalledTimes(1);
+    expect(log).toHaveBeenCalledWith('warn', expect.any(String), { permission: 'media:audio' });
+  });
+
+  it('installMediaPermissionHandlers_audioSinSaberElMarco_deniega', () => {
+    const { ask, query } = install();
+
+    expect(ask(WORKBENCH, 'media', ['audio'], 'unknown')).toBe(false);
+    expect(query(WORKBENCH, 'media', 'audio', 'unknown')).toBe(false);
   });
 
   it('installMediaPermissionHandlers_notificaciones_deniegaYAvisaUnaVez', () => {
