@@ -11,6 +11,7 @@ import {
   parseNumstat,
   parseFileDiffMode,
   parseNumstatFiles,
+  parseOrigPath,
   parseRemoteBranches,
   parseRemoteUrl,
   parseStatusEntries,
@@ -532,6 +533,60 @@ describe('parseUnifiedDiff', () => {
     const out = ['@@ -1,2 +0,0 @@', '-a', '-b', ''].join('\n');
 
     expect(parseUnifiedDiff(out)).toEqual([{ oldStart: 1, oldLines: 2, newStart: 0, newLines: 0, lines: ['-a', '-b'] }]);
+  });
+});
+
+describe('parseOrigPath', () => {
+  it('parseOrigPath_absent_undefined', () => {
+    expect(parseOrigPath(undefined)).toBeUndefined();
+  });
+
+  it('parseOrigPath_repoRelativePath_sameValue', () => {
+    expect(parseOrigPath('src/a b/viejo.ts')).toBe('src/a b/viejo.ts');
+    expect(parseOrigPath('..hidden/x')).toBe('..hidden/x');
+  });
+
+  it.each(['', '../x', 'a/../../x', 'a\\..\\x', '..', '/etc/x', 'C:\\x\\y', '\\\\srv\\share\\x'])('parseOrigPath_invalid_throwsWithValue %j', (value) => {
+    expect(() => parseOrigPath(value)).toThrow(JSON.stringify(value));
+  });
+
+  it('parseOrigPath_notAString_throwsWithValue', () => {
+    expect(() => parseOrigPath(3)).toThrow('3');
+    expect(() => parseOrigPath(null)).toThrow('null');
+  });
+});
+
+describe('parseUnifiedDiff con un renombrado', () => {
+  const RENAMED = [
+    'diff --git a/viejo.txt b/renombrado.txt',
+    'similarity index 95%',
+    'rename from viejo.txt',
+    'rename to renombrado.txt',
+    'index 2f8e4a1..9b0c7d3 100644',
+    '--- a/viejo.txt',
+    '+++ b/renombrado.txt',
+    '@@ -7,7 +7,7 @@ linea 6',
+    ' linea 7',
+    ' linea 8',
+    ' linea 9',
+    '-linea 10',
+    '+CAMBIADA',
+    ' linea 11',
+    ' linea 12',
+    ' linea 13',
+    '',
+  ].join('\n');
+
+  it('parseUnifiedDiff_renamedWithChanges_onlyTheHunkNotTheRenameHeaders', () => {
+    expect(parseUnifiedDiff(RENAMED)).toEqual([
+      { oldStart: 7, oldLines: 7, newStart: 7, newLines: 7, lines: [' linea 7', ' linea 8', ' linea 9', '-linea 10', '+CAMBIADA', ' linea 11', ' linea 12', ' linea 13'] },
+    ]);
+  });
+
+  it('parseUnifiedDiff_renamedWithoutChanges_noHunks', () => {
+    const pure = ['diff --git a/igual.txt b/igual2.txt', 'similarity index 100%', 'rename from igual.txt', 'rename to igual2.txt', ''].join('\n');
+
+    expect(parseUnifiedDiff(pure)).toEqual([]);
   });
 });
 

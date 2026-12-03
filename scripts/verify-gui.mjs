@@ -10067,6 +10067,51 @@ const CHECKS = [
     },
   },
   {
+    // G13, panel git: un fichero renombrado (con git add) cambiando una línea de 20 enseña en su diff esa línea (−1 +1),
+    // no el fichero entero como añadido; el +/− de la fila dice lo mismo. El diff pasa por `git:fileDiff` real con la
+    // ruta de origen que trae el estado.
+    name: 'G13 panel git: un fichero renombrado enseña sus cambios reales, no el fichero entero',
+    async run(page) {
+      const rig = createGitSelectorRig();
+      if (rig === null) return { ok: true, detail: 'saltada: no hay git en esta maquina' };
+      const previo = await capturePrState(page);
+      try {
+        const lines = (changed) => `${Array.from({ length: 20 }, (_, i) => (i + 1 === changed ? 'CAMBIADA' : `linea ${i + 1}`)).join('\n')}\n`;
+        fs.writeFileSync(path.join(rig.work, 'viejo.txt'), lines(0));
+        runGit(rig.work, ['add', 'viejo.txt']);
+        runGit(rig.work, [...GIT_IDENTITY_ARGS, 'commit', '-m', 'añade viejo.txt']);
+        runGit(rig.work, ['mv', 'viejo.txt', 'renombrado.txt']);
+        fs.writeFileSync(path.join(rig.work, 'renombrado.txt'), lines(10));
+        runGit(rig.work, ['add', '-A']);
+        await pointActiveTabAtTrustedRepo(page, rig.work);
+        await page.locator('[data-branch-trigger]').first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        await page.evaluate(() => window.__mageDev.panelStore.getState().revealPanelById('git'));
+        const toggle = page.locator('[data-git-panel] [data-git-file="renombrado.txt"] [data-git-file-toggle]');
+        await toggle.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        await toggle.click();
+        await page.locator('[data-git-panel] [data-git-file="renombrado.txt"] [data-diff]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const medido = await page.evaluate(() => {
+          const row = document.querySelector('[data-git-panel] [data-git-file="renombrado.txt"]');
+          const diff = row?.querySelector('[data-diff]');
+          const count = (marker) => (diff === null || diff === undefined ? -1 : [...diff.children].filter((n) => n.className.includes(marker)).length);
+          return {
+            additions: count('bg-mg-diff-add-bg'),
+            deletions: count('bg-mg-diff-del-bg'),
+            counts: row?.querySelector('[data-git-file-counts]')?.textContent ?? '',
+            name: row?.querySelector('span.truncate[data-tip]')?.getAttribute('data-tip') ?? '',
+          };
+        });
+        await page.screenshot({ path: path.join(CONFIG.outDir, 'g13-panel-git-renombrado.png') });
+        const ok = medido.additions === 1 && medido.deletions === 1 && medido.counts === '+1−1' && medido.name === 'viejo.txt → renombrado.txt';
+        return { ok, detail: `medido=${JSON.stringify(medido)}` };
+      } finally {
+        await page.evaluate(() => window.__mageDev.panelStore.getState().hidePanel('git'));
+        await restorePrState(page, previo, rig.work);
+        fs.rmSync(rig.root, { recursive: true, force: true });
+      }
+    },
+  },
+  {
     // G13, panel git: un fallo de acción (remoto roto: Fetch falla sin red) se ve UNA sola vez. Con el panel a la
     // vista, lo pinta el panel (también si la acción salió del selector) y no sale aviso; con el panel escondido, sale
     // el aviso y nada más.

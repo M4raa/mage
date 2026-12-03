@@ -1,5 +1,5 @@
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
-import type { GitCommit, GitFileDiff, GitFileDiffMode, GitRefs, GitRepoState, GitSnapshot } from '@shared/git';
+import type { GitCommit, GitFileDiff, GitFileDiffOptions, GitRefs, GitRepoState, GitSnapshot } from '@shared/git';
 import {
   MAX_CHANGED_FILES,
   parseBranches,
@@ -7,6 +7,7 @@ import {
   parseLog,
   parseNumstat,
   parseNumstatFiles,
+  parseOrigPath,
   parseRemoteBranches,
   parseRemoteUrl,
   parseStatusEntries,
@@ -62,7 +63,7 @@ export interface GitService {
   // El diff de un fichero contra HEAD: con el fichero entero como contexto si no es grande (`full`, lo de siempre) o
   // solo con 3 líneas alrededor de cada cambio (`hunks`). Lanza con la ruta si cae fuera del repo; sin git, sin repo o
   // sin confianza lo dice en `kind` y no ejecuta nada.
-  fileDiff(cwd: string, accountDir: string, path: string, mode?: GitFileDiffMode): Promise<GitFileDiff>;
+  fileDiff(cwd: string, accountDir: string, path: string, options?: GitFileDiffOptions): Promise<GitFileDiff>;
 }
 
 const READ_FLAGS = ['-c', 'core.fsmonitor=false'] as const;
@@ -71,7 +72,8 @@ const HEAD_SHORT_CHARS = 7;
 const FULL_CONTEXT_FLAG = '-U1000000';
 const SHORT_CONTEXT_FLAG = '-U3';
 export const FULL_DIFF_MAX_BYTES = 512 * 1024;
-const BINARY_DIFF = /^Binary files .* differ$/m;
+const TOP_LITERAL = ':(top,literal)';
+const BINARY_DIFF =/^Binary files .* differ$/m;
 // Dos pestañas en split sobre el mismo repo piden a la vez: dentro de esta ventana se devuelve la
 // MISMA promesa (en vuelo o recien resuelta). El refresco va por eventos, asi que no hace falta mas.
 const STATUS_FRESH_MS = 1_500;
@@ -156,19 +158,22 @@ class CachedGitService implements GitService {
     this.cache.clear();
   }
 
-  async fileDiff(cwd: string, accountDir: string, path: string, mode: GitFileDiffMode = 'full'): Promise<GitFileDiff> {
+  async fileDiff(cwd: string, accountDir: string, path: string, options: GitFileDiffOptions = {}): Promise<GitFileDiff> {
     if (path.trim().length === 0) throw new Error(`Ruta de fichero vacía al pedir su diff: ${JSON.stringify(path)}`);
+    const origin = parseOrigPath(options.origPath);
     const gated = this.gate(cwd, accountDir);
     if (!('git' in gated)) return { kind: gated.kind };
     const absolute = resolve(cwd, path);
     const pathspec = repoPathspec(gated.repoRoot, absolute, path);
-    const status = parseStatusV2(await this.read(gated.git, cwd, ['status', '--porcelain=v2', '--branch', '-z', '--', pathspec]));
+    // Con la ruta de origen van las DOS: sin la vieja, git no puede emparejar el renombrado y el fichero sale entero como añadido.
+    const pathspecs = origin === undefined ? [pathspec] : [`${TOP_LITERAL}${origin}`, pathspec];
+    const status = parseStatusV2(await this.read(gated.git, cwd, ['status', '--porcelain=v2', '--branch', '-z', '--', ...pathspecs]));
     if (status.untracked > 0) return { kind: 'untracked' };
     // Sin commits no hay HEAD contra la que comparar.
     if (status.oid === null) return { kind: 'clean' };
-    const full = mode === 'full' && this.deps.byteLength(absolute) <= FULL_DIFF_MAX_BYTES;
-    const context = full ? FULL_CONTEXT_FLAG : SHORT_CONTEXT_FLAG;
-    const stdout = await this.read(gated.git, cwd, ['diff', '--no-color', '--no-textconv', '--no-ext-diff', context, 'HEAD', '--', pathspec]);
+    const full = (options.mode ?? 'full') === 'full' && this.deps.byteLength(absolute) <= FULL_DIFF_MAX_BYTES;
+    const flags = [...(origin === undefined ? [] : ['-M']), full ? FULL_CONTEXT_FLAG : SHORT_CONTEXT_FLAG];
+    const stdout = await this.read(gated.git, cwd, ['diff', '--no-color', '--no-textconv', '--no-ext-diff', ...flags, 'HEAD', '--', ...pathspecs]);
     const hunks = parseUnifiedDiff(stdout);
     if (hunks.length > 0) return { kind: 'changes', hunks, full };
     return { kind: BINARY_DIFF.test(stdout) ? 'binary' : 'clean' };
@@ -251,7 +256,7 @@ function repoPathspec(repoRoot: string, absolute: string, received: string): str
   if (inside === '' || /^\.\.(?:[\\/]|$)/.test(inside) || isAbsolute(inside)) {
     throw new Error(`El fichero no está dentro del repo ${repoRoot}: ${received}`);
   }
-  return `:(top,literal)${inside.split(sep).join('/')}`;
+  return `${TOP_LITERAL}${inside.split(sep).join('/')}`;
 }
 
 // Raiz del repo sin ejecutar nada: sube por los padres buscando `.git` (directorio, o fichero en un

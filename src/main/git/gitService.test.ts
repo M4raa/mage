@@ -255,6 +255,25 @@ describe('createGitService.fileDiff', () => {
     expect(diffArgs).toEqual(['-c', 'core.fsmonitor=false', 'diff', '--no-color', '--no-textconv', '--no-ext-diff', FULL_CONTEXT_FLAG, 'HEAD', '--', ':(top,literal)sub/a.txt']);
   });
 
+  it('fileDiff_withOrigPath_asksRenameDetectionWithBothTopLiteralPathspecs', async () => {
+    const run = fakeRunner({ status: TRACKED_STATUS, diff: FILE_DIFF });
+
+    await createGitService(deps({ run, findRepoRoot: () => '/raiz' })).fileDiff('/raiz/sub', '/acc', 'b.txt', { origPath: 'viejo/a.txt' });
+
+    const diffArgs = run.mock.calls.map((call) => call[1]).find((args) => args.includes('diff'));
+    expect(diffArgs).toEqual(['-c', 'core.fsmonitor=false', 'diff', '--no-color', '--no-textconv', '--no-ext-diff', '-M', FULL_CONTEXT_FLAG, 'HEAD', '--', ':(top,literal)viejo/a.txt', ':(top,literal)sub/b.txt']);
+  });
+
+  it('fileDiff_originPathInvalid_throwsWithValueAndRunsNothing', async () => {
+    const run = fakeRunner({ status: TRACKED_STATUS, diff: FILE_DIFF });
+    const service = createGitService(deps({ run }));
+
+    await expect(service.fileDiff('/r', '/acc', 'a.txt', { origPath: '../x.txt' })).rejects.toThrow('../x.txt');
+    await expect(service.fileDiff('/r', '/acc', 'a.txt', { origPath: '/etc/x' })).rejects.toThrow('/etc/x');
+    await expect(service.fileDiff('/r', '/acc', 'a.txt', { origPath: '' })).rejects.toThrow(/Ruta de origen/);
+    expect(run).not.toHaveBeenCalled();
+  });
+
   it('fileDiff_untracked_untracked', async () => {
     const run = fakeRunner({ status: [`# branch.oid ${OID}`, '# branch.head main', '? a.txt', ''].join(Z), diff: FILE_DIFF });
 
@@ -295,7 +314,7 @@ describe('createGitService.fileDiff', () => {
     const run = fakeRunner({ status: TRACKED_STATUS, diff: FILE_DIFF });
     const byteLength = vi.fn(() => 10);
 
-    const result = await createGitService(deps({ run, byteLength })).fileDiff('/r', '/acc', 'a.txt', 'hunks');
+    const result = await createGitService(deps({ run, byteLength })).fileDiff('/r', '/acc', 'a.txt', { mode: 'hunks' });
 
     expect(result).toMatchObject({ kind: 'changes', full: false });
     const diffArgs = run.mock.calls.map((call) => call[1]).find((args) => args.includes('diff'));
@@ -306,7 +325,7 @@ describe('createGitService.fileDiff', () => {
   it('fileDiff_explicitFullMode_sameAsDefault', async () => {
     const run = fakeRunner({ status: TRACKED_STATUS, diff: FILE_DIFF });
 
-    const result = await createGitService(deps({ run })).fileDiff('/r', '/acc', 'a.txt', 'full');
+    const result = await createGitService(deps({ run })).fileDiff('/r', '/acc', 'a.txt', { mode: 'full' });
 
     expect(result).toMatchObject({ kind: 'changes', full: true });
     expect(run.mock.calls.map((call) => call[1]).find((args) => args.includes('diff'))).toContain(FULL_CONTEXT_FLAG);

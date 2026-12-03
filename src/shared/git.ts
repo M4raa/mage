@@ -102,11 +102,18 @@ export interface GitDiffHunk {
 // `full`: el fichero ENTERO como contexto (salvo que sea grande); `hunks`: solo 3 líneas de contexto alrededor de cada cambio.
 export type GitFileDiffMode = 'full' | 'hunks';
 
-export interface GitFileDiffParams extends GitParams {
-  // Ruta del fichero, absoluta o relativa a `cwd`; main exige que caiga dentro del repo y lanza con ella si no.
-  readonly path: string;
+export interface GitFileDiffOptions {
   // Ausente = `full`.
   readonly mode?: GitFileDiffMode;
+  // Ruta de origen de un renombrado o copia, tal cual la da el estado (relativa a la raíz del repo): con ella el diff
+  // se pide con detección de renombrados y enseña solo lo que cambió, no el fichero entero como añadido. main rechaza
+  // una ruta absoluta o con `..`.
+  readonly origPath?: string;
+}
+
+export interface GitFileDiffParams extends GitParams, GitFileDiffOptions {
+  // Ruta del fichero, absoluta o relativa a `cwd`; main exige que caiga dentro del repo y lanza con ella si no.
+  readonly path: string;
 }
 
 // El diff de UN fichero contra HEAD, para marcar sus líneas cambiadas en Ficheros:

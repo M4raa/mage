@@ -67,7 +67,7 @@ describe('createGitService.fileDiff (git real)', () => {
     git('commit', '-qm', 'largo');
     write('largo.txt', `${lines.map((line, i) => (i === 19 ? 'CAMBIADA' : line)).join('\n')}\n`);
 
-    const result = await service().fileDiff(join(root, 'sub'), '/acc', join(root, 'largo.txt'), 'hunks');
+    const result = await service().fileDiff(join(root, 'sub'), '/acc', join(root, 'largo.txt'), { mode: 'hunks' });
 
     expect(result).toMatchObject({ kind: 'changes', full: false });
     const hunks = result.kind === 'changes' ? result.hunks : [];
@@ -96,4 +96,55 @@ describe('createGitService.fileDiff (git real)', () => {
 
     expect(await service().fileDiff(root, '/acc', '[x].txt')).toMatchObject({ kind: 'changes', hunks: [{ lines: ['-k', '+k2'] }] });
   }, GIT_REAL_TIMEOUT_MS);
+
+  describe('renombrados con origPath', () => {
+    const twentyLines = (changed?: number): string =>
+      `${Array.from({ length: 20 }, (_, i) => (i + 1 === changed ? 'CAMBIADA' : `linea ${i + 1}`)).join('\n')}\n`;
+    const commitFile = (relative: string, content: string): void => {
+      write(relative, content);
+      git('add', relative);
+      git('commit', '-qm', relative);
+    };
+
+    it('fileDiff_renamedWithOneLineChanged_showsOnlyThatLineNotTheWholeFile', async () => {
+      commitFile('viejo.txt', twentyLines());
+      git('mv', 'viejo.txt', 'renombrado.txt');
+      write('renombrado.txt', twentyLines(10));
+      git('add', '-A');
+
+      const result = await service().fileDiff(root, '/acc', 'renombrado.txt', { mode: 'hunks', origPath: 'viejo.txt' });
+
+      expect(result).toMatchObject({ kind: 'changes', full: false });
+      const lines = result.kind === 'changes' ? result.hunks.flatMap((hunk) => hunk.lines) : [];
+      expect(lines.filter((line) => line.startsWith('-'))).toEqual(['-linea 10']);
+      expect(lines.filter((line) => line.startsWith('+'))).toEqual(['+CAMBIADA']);
+    }, GIT_REAL_TIMEOUT_MS);
+
+    it('fileDiff_renamedWithoutChanges_clean', async () => {
+      commitFile('igual.txt', twentyLines());
+      git('mv', 'igual.txt', 'igual-renombrado.txt');
+
+      expect(await service().fileDiff(root, '/acc', 'igual-renombrado.txt', { origPath: 'igual.txt' })).toEqual({ kind: 'clean' });
+    }, GIT_REAL_TIMEOUT_MS);
+
+    it('fileDiff_movedToSubfolderCwdInside_originReadFromRepoRoot', async () => {
+      commitFile('suelto.txt', twentyLines());
+      git('mv', 'suelto.txt', 'sub/movido.txt');
+      write('sub/movido.txt', twentyLines(3));
+      git('add', '-A');
+
+      const result = await service().fileDiff(join(root, 'sub'), '/acc', join(root, 'sub', 'movido.txt'), { origPath: 'suelto.txt' });
+
+      expect(result).toMatchObject({ kind: 'changes', hunks: [{ oldStart: 1, oldLines: 20, newStart: 1, newLines: 20 }] });
+      const lines = result.kind === 'changes' ? result.hunks.flatMap((hunk) => hunk.lines) : [];
+      expect(lines.filter((line) => line.startsWith('+'))).toEqual(['+CAMBIADA']);
+    }, GIT_REAL_TIMEOUT_MS);
+
+    it('fileDiff_originWithDotDotOrAbsolute_rejectedWithTheValue', async () => {
+      const absolute = join(root, 'viejo.txt');
+
+      await expect(service().fileDiff(root, '/acc', 'raiz.txt', { origPath: '../fuera.txt' })).rejects.toThrow('../fuera.txt');
+      await expect(service().fileDiff(root, '/acc', 'raiz.txt', { origPath: absolute })).rejects.toThrow(JSON.stringify(absolute));
+    }, GIT_REAL_TIMEOUT_MS);
+  });
 });

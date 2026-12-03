@@ -26,11 +26,13 @@ export interface FileDiffParams {
   readonly setError: (message: string | null) => void;
   // Ausente = el fichero entero como contexto (el visor de Ficheros); `hunks` = solo el contexto de cada cambio (panel Git).
   readonly mode?: GitFileDiffMode;
+  // Ruta de origen de un renombrado (la del estado de git): el diff enseña lo que cambió, no el fichero entero como añadido.
+  readonly origPath?: string;
 }
 
 // El diff del fichero según main. `null` mientras no se ha pedido o no ha llegado; una respuesta más vieja que otra ya
 // pedida se descarta, y al volver a preguntar se conserva la anterior hasta que llegue la nueva (sin parpadeo).
-export function useFileDiff({ docId, cwd, path, enabled, refreshKey, setError, mode }: FileDiffParams): GitFileDiff | null {
+export function useFileDiff({ docId, cwd, path, enabled, refreshKey, setError, mode, origPath }: FileDiffParams): GitFileDiff | null {
   const tabId = usePaneTabId();
   const accountDir = useWorkbenchStore((s) => s.tabs.find((tab) => tab.id === tabId)?.accountId ?? null);
   const git = useWorkbenchStore((s) => s.gitByCwd[cwd]?.snapshot);
@@ -44,7 +46,7 @@ export function useFileDiff({ docId, cwd, path, enabled, refreshKey, setError, m
       setDiff(null);
       return;
     }
-    void window.mage.gitFileDiff({ cwd, accountDir, path, mode }).then(
+    void window.mage.gitFileDiff({ cwd, accountDir, path, mode, origPath }).then(
       (next) => {
         if (request === requestRef.current) setDiff(next);
       },
@@ -52,7 +54,7 @@ export function useFileDiff({ docId, cwd, path, enabled, refreshKey, setError, m
         if (request === requestRef.current) setError(messageOf(err));
       },
     );
-  }, [ask, accountDir, cwd, path, mode, refreshKey, setError]);
+  }, [ask, accountDir, cwd, path, mode, origPath, refreshKey, setError]);
   return diff;
 }
 

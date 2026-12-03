@@ -280,7 +280,7 @@ function FileDiff({ cwd, repoRoot, headShort, row }: FileDiffProps): React.JSX.E
   const [error, setError] = useState<string | null>(null);
   const docId = fileDocId(row.path, repoRoot);
   const refreshKey = `${headShort ?? ''}|${row.kind}|${row.counts?.added ?? ''}|${row.counts?.removed ?? ''}`;
-  const diff = useFileDiff({ docId, cwd, path: docId, enabled: row.kind !== 'untracked', refreshKey, setError, mode: 'hunks' });
+  const diff = useFileDiff({ docId, cwd, path: docId, enabled: row.kind !== 'untracked', refreshKey, setError, mode: 'hunks', origPath: row.origin ?? undefined });
   const view = gitFileDiffView(diff, row.kind);
   return (
     <div data-git-file-diff className="border-y border-mg-border-subtle">

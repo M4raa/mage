@@ -2,6 +2,8 @@
 // una ruta con espacios, tabuladores o saltos de linea no rompe nada. Tolerante a lo que no entiende
 // (una linea desconocida se salta), estricto con los numeros (un contador que no es entero lanza).
 
+import { posix, win32 } from 'node:path';
+import { z } from 'zod';
 import type { GitChangeKind, GitChangedFile, GitCommit, GitDiffHunk, GitFileDiffMode, GitLocalBranch, LineDelta } from '@shared/git';
 import { foreignText, localized, type LocalizedText } from '@shared/i18n/localizedText';
 
@@ -285,6 +287,18 @@ export function parseFileDiffMode(value: unknown): GitFileDiffMode {
   if (value === undefined || value === 'full') return 'full';
   if (value === 'hunks') return 'hunks';
   throw new Error(`Modo de diff no válido: ${String(value)}`);
+}
+
+const isRepoRelative = (path: string): boolean => !posix.isAbsolute(path) && !win32.isAbsolute(path) && !path.split(/[\\/]/).includes('..');
+const origPathSchema = z.string().min(1).refine(isRepoRelative);
+
+// La ruta de origen de `git:fileDiff` (la que da el estado: relativa a la raíz del repo). Ausente = sin ella; vacía,
+// absoluta, con un segmento `..` o que no sea texto lanza con el valor recibido.
+export function parseOrigPath(value: unknown): string | undefined {
+  if (value === undefined) return undefined;
+  const parsed = origPathSchema.safeParse(value);
+  if (!parsed.success) throw new Error(`Ruta de origen no válida para el diff: ${JSON.stringify(value)}`);
+  return parsed.data;
 }
 
 // `git log -z --format=%H%x1f%h%x1f%an%x1f%at%x1f%s`: un registro por commit, terminado en NUL.
