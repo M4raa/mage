@@ -2,7 +2,7 @@
 // una ruta con espacios, tabuladores o saltos de linea no rompe nada. Tolerante a lo que no entiende
 // (una linea desconocida se salta), estricto con los numeros (un contador que no es entero lanza).
 
-import type { LineDelta } from '@shared/git';
+import type { GitDiffHunk, LineDelta } from '@shared/git';
 import { foreignText, localized, type LocalizedText } from '@shared/i18n/localizedText';
 
 export interface GitStatusSummary {
@@ -110,6 +110,45 @@ function scanNumstat(stdout: string): readonly NumstatEntry[] {
     entries.push({ path, delta: binary ? null : { added: Number(match[1]), removed: Number(match[2]) } });
   }
   return entries;
+}
+
+const HUNK_HEADER = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/;
+const NO_NEWLINE_MARKER = '\\';
+
+// `git diff --no-color` de un fichero → sus hunks. Lo que va antes del primer `@@` (cabeceras `diff --git`, `index`,
+// `---`, `+++`) se salta. Un hunk dura lo que dicen sus contadores, no hasta el siguiente `---`: una línea borrada que
+// empiece por `-- ` es una línea, no una cabecera. `\ No newline at end of file` no es una línea. Un `\r` final (fichero
+// con CRLF) se quita: la vista no lo pinta.
+export function parseUnifiedDiff(stdout: string): readonly GitDiffHunk[] {
+  const lines = stdout.split('\n');
+  const hunks: GitDiffHunk[] = [];
+  for (let i = 0; i < lines.length; i += 1) {
+    const header = HUNK_HEADER.exec(lines[i] ?? '');
+    if (header === null) continue;
+    const hunk = readHunk(header, lines, i + 1);
+    hunks.push(hunk.value);
+    i = hunk.next - 1;
+  }
+  return hunks;
+}
+
+function readHunk(header: RegExpExecArray, lines: readonly string[], from: number): { readonly value: GitDiffHunk; readonly next: number } {
+  const oldLines = header[2] === undefined ? 1 : Number(header[2]);
+  const newLines = header[4] === undefined ? 1 : Number(header[4]);
+  let oldLeft = oldLines;
+  let newLeft = newLines;
+  const body: string[] = [];
+  let next = from;
+  while (next < lines.length && (oldLeft > 0 || newLeft > 0)) {
+    const raw = (lines[next] ?? '').replace(/\r$/, '');
+    next += 1;
+    if (raw.startsWith(NO_NEWLINE_MARKER)) continue;
+    const sign = raw.charAt(0);
+    if (sign !== '+') oldLeft -= 1;
+    if (sign !== '-') newLeft -= 1;
+    body.push(raw === '' ? ' ' : raw);
+  }
+  return { value: { oldStart: Number(header[1]), oldLines, newStart: Number(header[3]), newLines, lines: body }, next };
 }
 
 // `git for-each-ref --format=%(refname:short) refs/heads`: una rama por linea.

@@ -6,7 +6,9 @@ import { useT } from '../../i18n/uiLanguage';
 import { usePaneTabId } from '../paneContext';
 import type { CreatedFile } from '../createdFilesView';
 import { detectDelimiter, parseCsv } from '../csvTable';
-import { canEdit, displayPath, fileRevisionOf, isOutsideLoad, readableText, viewerKindOf, type FileLoad, type ViewerKind } from '../filesPanelView';
+import { canEdit, displayPath, fileRevisionOf, isOutsideLoad, marksApply, marksViewOf, readableText, viewerKindOf, type FileLoad, type FileState, type MarksView, type ViewerKind } from '../filesPanelView';
+import type { GitFileDiff } from '@shared/git';
+import { MarkedBody, MarksToggle, NoGitNotice, useFileDiff, type MarksMode } from './MarkedViewer';
 import { Hint } from './TranscriptHint';
 import { useHighlightedCode } from '../highlighter';
 import { langFromPath } from '../codeHighlight';
@@ -108,15 +110,39 @@ function CsvBody({ name, text }: { readonly name: string; readonly text: string 
   return <SheetViewer rows={table.rows} truncatedRows={table.truncatedRows} truncatedCols={table.truncatedCols} />;
 }
 
+// Las marcas de un fichero editado: qué enseñar (`view`), el diff de git y, en un Markdown, si se ve el diff o el documento.
+interface MarksProps {
+  readonly view: MarksView;
+  readonly diff: GitFileDiff | null;
+  readonly mode: MarksMode;
+  readonly onMode: (mode: MarksMode) => void;
+}
+
 interface TextBodyProps {
   readonly file: CreatedFile;
   readonly kind: ViewerKind;
   readonly loaded: Extract<FileLoad, { kind: 'text' }>;
+  readonly marks: MarksProps;
   readonly onApproveOutside: () => void;
 }
 
+// El texto ya sin los avisos de estado: el fichero entero con las líneas cambiadas marcadas (un Markdown también puede
+// verse como documento) o, sin marcas, el visor de su tipo.
+function TextContent({ file, kind, content, marks }: { readonly file: CreatedFile; readonly kind: ViewerKind; readonly content: string; readonly marks: MarksProps }): React.JSX.Element {
+  const plain = <div className="min-h-0 flex-1 overflow-auto p-[10px_12px] text-[12px] leading-[1.6]">{kind === 'markdown' ? <Markdown text={content} /> : <HighlightedFile name={file.name} content={content} />}</div>;
+  if (marks.view === 'noGit') return <><NoGitNotice />{plain}</>;
+  if (marks.view !== 'marked' || marks.diff === null || marks.diff.kind !== 'changes') return plain;
+  const isMarkdown = kind === 'markdown';
+  return (
+    <>
+      {isMarkdown && <MarksToggle mode={marks.mode} onChange={marks.onMode} />}
+      {isMarkdown && marks.mode === 'document' ? plain : <MarkedBody name={file.name} diff={marks.diff} />}
+    </>
+  );
+}
+
 // El texto leído: los avisos de cada estado y, si hay contenido, el visor de su tipo.
-function TextBody({ file, kind, loaded, onApproveOutside }: TextBodyProps): React.JSX.Element {
+function TextBody({ file, kind, loaded, marks, onApproveOutside }: TextBodyProps): React.JSX.Element {
   const t = useT();
   const { content, outsideCwd, tooLarge, binary } = loaded.content;
   if (outsideCwd === true) return <OutsideCwdHint path={loaded.content.path} onApprove={onApproveOutside} />;
@@ -125,7 +151,7 @@ function TextBody({ file, kind, loaded, onApproveOutside }: TextBodyProps): Reac
   if (content === null) return <Hint text={t('chat.files.missing')} />;
   if (content.trim().length === 0) return <Hint text={t('chat.files.empty')} />;
   if (kind === 'csv') return <CsvBody name={file.name} text={content} />;
-  return <div className="min-h-0 flex-1 overflow-auto p-[10px_12px] text-[12px] leading-[1.6]">{kind === 'markdown' ? <Markdown text={content} /> : <HighlightedFile name={file.name} content={content} />}</div>;
+  return <TextContent file={file} kind={kind} content={content} marks={marks} />;
 }
 
 interface MediaBodyProps {
@@ -151,6 +177,7 @@ interface FileBodyProps {
   readonly error: string | null;
   readonly draft: string | null;
   readonly sheetIndex: number;
+  readonly marks: MarksProps;
   readonly onDraftChange: (value: string) => void;
   readonly onApproveOutside: () => void;
   readonly onSelectSheet: (index: number) => void;
@@ -158,7 +185,7 @@ interface FileBodyProps {
 
 // El cuerpo: el editor si se está editando y, si no, el visor del tipo de fichero. Separado del envoltorio para que el
 // `return` temprano de cada estado (cargando, no existe, demasiado grande) no anide ternarios en el JSX de arriba.
-function FileBody({ file, kind, loaded, error, draft, sheetIndex, onDraftChange, onApproveOutside, onSelectSheet }: FileBodyProps): React.JSX.Element {
+function FileBody({ file, kind, loaded, error, draft, sheetIndex, marks, onDraftChange, onApproveOutside, onSelectSheet }: FileBodyProps): React.JSX.Element {
   const t = useT();
   if (draft !== null) {
     return (
@@ -173,7 +200,7 @@ function FileBody({ file, kind, loaded, error, draft, sheetIndex, onDraftChange,
   }
   if (error !== null && loaded === null) return <div className="flex-1" />;
   if (loaded === null) return <Hint text={t('chat.files.loading')} />;
-  if (loaded.kind === 'text') return <TextBody file={file} kind={kind} loaded={loaded} onApproveOutside={onApproveOutside} />;
+  if (loaded.kind === 'text') return <TextBody file={file} kind={kind} loaded={loaded} marks={marks} onApproveOutside={onApproveOutside} />;
   if (loaded.kind === 'media') return <MediaBody file={file} kind={kind} media={loaded.media} onApproveOutside={onApproveOutside} />;
   if (loaded.sheet.kind === 'outside') return <OutsideCwdHint path={file.path} onApprove={onApproveOutside} />;
   const { rows, truncatedRows, truncatedCols, sheets } = loaded.sheet.view;
@@ -258,10 +285,35 @@ function ViewerHeader(props: HeaderProps): React.JSX.Element {
   );
 }
 
+interface FileMarksParams {
+  readonly docId: string;
+  readonly cwd: string;
+  readonly path: string;
+  readonly kind: ViewerKind;
+  readonly state: FileState;
+  readonly loaded: FileLoad | null;
+  readonly setError: (message: string | null) => void;
+}
+
+// Las marcas de un texto EDITADO: se le pregunta a git cada vez que el fichero se relee. Una referencia del chat a un
+// punto de un Markdown fuerza la vista de documento: sus puntos (encabezados) solo existen renderizados.
+function useFileMarks({ docId, cwd, path, kind, state, loaded, setError }: FileMarksParams): MarksProps {
+  const [mode, setMode] = useState<MarksMode>('changes');
+  const anchor = useDocumentTarget(docId);
+  useEffect(() => {
+    if (anchor !== null && anchor.key !== '') setMode('document');
+  }, [anchor]);
+  const enabled = marksApply(kind, state) && readableText(loaded) !== null;
+  const diff = useFileDiff({ docId, cwd, path, enabled, refreshKey: loaded, setError });
+  return { view: marksViewOf(kind, state, diff), diff, mode, onMode: setMode };
+}
+
 export interface FileViewerProps {
   readonly docId: string;
   readonly file: CreatedFile;
   readonly cwd: string;
+  // Cómo figura el fichero en la lista: solo el EDITADO se enseña con sus cambios marcados.
+  readonly state: FileState;
   // Solo se pregunta por un fichero de fuera si lo eligió el usuario: el que se abre solo no puede saltar con un diálogo.
   readonly askOutside: boolean;
 }
@@ -320,7 +372,7 @@ function useViewerActions(params: { readonly cwd: string; readonly path: string;
 
 // Visor/editor de UN fichero. `key={docId}` en quien lo monta: al cambiar de fichero se monta uno nuevo, así que el
 // borrador, el modo de edición, la hoja elegida y el error se reinician solos.
-export function FileViewer({ docId, file, cwd, askOutside }: FileViewerProps): React.JSX.Element {
+export function FileViewer({ docId, file, cwd, state, askOutside }: FileViewerProps): React.JSX.Element {
   const kind = viewerKindOf(file.name);
   const [sheetIndex, setSheetIndex] = useState(0);
   const { loaded, error, load, replaceText, setError } = useProjectFile({ cwd, path: file.path, kind, sheetIndex });
@@ -334,6 +386,7 @@ export function FileViewer({ docId, file, cwd, askOutside }: FileViewerProps): R
   useRefreshFromDisk({ docId, cwd, enabled: editing.draft === null, refresh: () => void load(true) });
   const approveOutside = useOutsideApproval({ cwd, path: file.path, askOutside, loaded, reload, setError });
   const actions = useViewerActions({ cwd, path: file.path, setError });
+  const marks = useFileMarks({ docId, cwd, path: file.path, kind, state, loaded, setError });
   return (
     <div ref={rootRef} data-file-viewer={docId} className="flex min-h-0 min-w-0 flex-1 flex-col">
       <ViewerHeader
@@ -351,7 +404,7 @@ export function FileViewer({ docId, file, cwd, askOutside }: FileViewerProps): R
         onOpenBrowser={actions.openInBrowser}
       />
       <ViewerNotices gone={gone} notice={actions.notice} error={error} onReload={reload} />
-      <FileBody file={file} kind={kind} loaded={loaded} error={error} draft={editing.draft} sheetIndex={sheetIndex} onDraftChange={editing.setDraft} onApproveOutside={approveOutside} onSelectSheet={setSheetIndex} />
+      <FileBody file={file} kind={kind} loaded={loaded} error={error} draft={editing.draft} sheetIndex={sheetIndex} marks={marks} onDraftChange={editing.setDraft} onApproveOutside={approveOutside} onSelectSheet={setSheetIndex} />
     </div>
   );
 }

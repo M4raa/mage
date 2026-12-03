@@ -1,4 +1,4 @@
-import type { GitSnapshot, LineDelta } from '@shared/git';
+import type { GitFileDiff, GitSnapshot, LineDelta } from '@shared/git';
 import type { ProjectFileContent, ProjectFileMedia, ProjectFileSheet } from '@shared/ipc';
 import { fileDocId, relativeDocumentPath, touchesOf, type PanelEntry } from './planReferences';
 import type { Block } from './types';
@@ -116,6 +116,32 @@ export function lineDeltaOf(docId: string, git: GitSnapshot | undefined): LineDe
   if (relative === null) return null;
   const caseless = DRIVE_PREFIX.test(git.repoRoot);
   return indexedStats(git.fileStats, caseless).get(caseless ? relative.toLowerCase() : relative) ?? null;
+}
+
+// Qué enseña el visor de texto de un fichero EDITADO: `marked` = el fichero entero con las líneas cambiadas marcadas (git
+// dijo qué cambió), `noGit` = el texto normal y una línea que dice que sin git no se marca, `plain` = el texto normal
+// (no se edita, no es texto, o git no tiene nada que marcar: creado sin seguir, sin cambios o binario).
+export type MarksView = 'marked' | 'noGit' | 'plain';
+
+const MARKABLE_KINDS: ReadonlySet<ViewerKind> = new Set<ViewerKind>(['markdown', 'text']);
+const NO_GIT_KINDS: ReadonlySet<GitFileDiff['kind']> = new Set<GitFileDiff['kind']>(['unavailable', 'no-repo', 'untrusted']);
+
+// ¿Tiene sentido pedirle a git las marcas de este fichero? Solo el texto que la conversación editó.
+export function marksApply(kind: ViewerKind, state: FileState): boolean {
+  return state === 'edited' && MARKABLE_KINDS.has(kind);
+}
+
+export function marksViewOf(kind: ViewerKind, state: FileState, diff: GitFileDiff | null): MarksView {
+  if (!marksApply(kind, state) || diff === null) return 'plain';
+  if (diff.kind === 'changes') return 'marked';
+  return NO_GIT_KINDS.has(diff.kind) ? 'noGit' : 'plain';
+}
+
+// ¿Se le puede preguntar ya a main por el diff de este fichero? No mientras no se sepa el estado de git de la carpeta
+// (la respuesta sería la misma que dará su instantánea) y no si el fichero cae fuera de la raíz del repo (main lanza).
+export function canAskFileDiff(docId: string, git: GitSnapshot | undefined): boolean {
+  if (git === undefined) return false;
+  return git.kind !== 'repo' || relativeDocumentPath(docId, git.repoRoot) !== null;
 }
 
 // Cambia cuando termina una herramienta que toca ESTE fichero (su `meta` pasa de vacío a lleno) o cuando otra lo

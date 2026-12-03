@@ -170,6 +170,7 @@ const api: MageApi = {
   gitStatus: (params) => ipcRenderer.invoke(IpcChannel.GitStatus, params),
   gitBranches: (params) => ipcRenderer.invoke(IpcChannel.GitBranches, params),
   gitSwitch: (params) => ipcRenderer.invoke(IpcChannel.GitSwitch, params),
+  gitFileDiff: (params) => ipcRenderer.invoke(IpcChannel.GitFileDiff, params),
   ghBranchPr: (params) => ipcRenderer.invoke(IpcChannel.GhBranchPr, params),
   ghWatch: (params) => ipcRenderer.invoke(IpcChannel.GhWatch, params),
   ghUnwatch: (key) => ipcRenderer.invoke(IpcChannel.GhUnwatch, key),

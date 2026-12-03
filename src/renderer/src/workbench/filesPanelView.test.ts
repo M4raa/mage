@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import type { GitSnapshot } from '@shared/git';
+import type { GitFileDiff, GitSnapshot } from '@shared/git';
 import type { ProjectFileContent } from '@shared/ipc';
-import { canEdit, canZoom, columnLabel, displayPath, fileRevisionOf, fileStateOf, isNumericCell, isOutsideLoad, lineDeltaOf, readableText, stepZoom, viewerKindOf, type FileLoad } from './filesPanelView';
+import { canAskFileDiff, canEdit, canZoom, columnLabel, displayPath, fileRevisionOf, fileStateOf, isNumericCell, isOutsideLoad, lineDeltaOf, marksViewOf, readableText, stepZoom, viewerKindOf, type FileLoad } from './filesPanelView';
 import type { PanelEntry } from './planReferences';
 import type { Block } from './types';
 
@@ -220,6 +220,58 @@ describe('lineDeltaOf', () => {
 
     expect(lineDeltaOf('/otro/src/a.ts', git)).toBeNull();
     expect(lineDeltaOf('/r/src/b.ts', git)).toBeNull();
+  });
+});
+
+const CHANGES: GitFileDiff = { kind: 'changes', full: true, hunks: [{ oldStart: 1, oldLines: 1, newStart: 1, newLines: 1, lines: ['-a', '+b'] }] };
+
+describe('marksViewOf', () => {
+  it('marksViewOf_editedTextWithChanges_marked', () => {
+    expect(marksViewOf('text', 'edited', CHANGES)).toBe('marked');
+    expect(marksViewOf('markdown', 'edited', CHANGES)).toBe('marked');
+  });
+
+  it.each(['unavailable', 'no-repo', 'untrusted'] as const)('marksViewOf_editedWithoutGit_noGit (%s)', (kind) => {
+    expect(marksViewOf('text', 'edited', { kind })).toBe('noGit');
+  });
+
+  it.each(['untracked', 'clean', 'binary'] as const)('marksViewOf_editedNothingToMark_plain (%s)', (kind) => {
+    expect(marksViewOf('text', 'edited', { kind })).toBe('plain');
+  });
+
+  it('marksViewOf_notEdited_plain', () => {
+    expect(marksViewOf('text', 'created', CHANGES)).toBe('plain');
+    expect(marksViewOf('text', 'read', { kind: 'no-repo' })).toBe('plain');
+  });
+
+  it('marksViewOf_notMarkableKind_plain', () => {
+    expect(marksViewOf('csv', 'edited', CHANGES)).toBe('plain');
+    expect(marksViewOf('image', 'edited', CHANGES)).toBe('plain');
+  });
+
+  it('marksViewOf_diffNotLoadedYet_plain', () => {
+    expect(marksViewOf('text', 'edited', null)).toBe('plain');
+  });
+});
+
+describe('canAskFileDiff', () => {
+  const repo = { kind: 'repo', repoRoot: '/r' } as unknown as GitSnapshot;
+
+  it('canAskFileDiff_gitStateUnknown_false', () => {
+    expect(canAskFileDiff('/r/a.ts', undefined)).toBe(false);
+  });
+
+  it('canAskFileDiff_repoAndInside_true', () => {
+    expect(canAskFileDiff('/r/src/a.ts', repo)).toBe(true);
+  });
+
+  it('canAskFileDiff_repoButOutsideTheRoot_false', () => {
+    expect(canAskFileDiff('/otro/a.ts', repo)).toBe(false);
+  });
+
+  it('canAskFileDiff_noRepoOrUntrusted_true', () => {
+    expect(canAskFileDiff('/otro/a.ts', { kind: 'no-repo' })).toBe(true);
+    expect(canAskFileDiff('/r/a.ts', { kind: 'untrusted', repoRoot: '/r' })).toBe(true);
   });
 });
 

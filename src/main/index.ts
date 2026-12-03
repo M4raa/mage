@@ -337,7 +337,7 @@ import { findGitBinary } from './os/gitBinaryResolver';
 import { resolveShell } from './os/shellResolver';
 import { execCapturingStdout } from './os/execCapture';
 import { createGitService, findRepoRootWith, type GitService } from './git/gitService';
-import type { GitParams, GitSnapshot, GitSwitchParams } from '@shared/git';
+import type { GitFileDiff, GitFileDiffParams, GitParams, GitSnapshot, GitSwitchParams } from '@shared/git';
 import type { GhAutoMergeParams, GhRunActionParams, GhRunsParams, GhRunsSnapshot, GhSnapshot, GhWatchParams } from '@shared/gh';
 import { findGhBinary } from './os/ghBinaryResolver';
 import { createGhService, type GhRunner, type GhService } from './gh/ghService';
@@ -2029,6 +2029,7 @@ function getGitService(): GitService {
     findRepoRoot: (cwd) => findRepoRootWith(cwd, existsSync),
     baseEnv: process.env,
     now: Date.now,
+    byteLength: (path) => statSync(path).size,
   });
   return gitServiceSingleton;
 }
@@ -2056,6 +2057,11 @@ function registerGitHandlers(): void {
     assertGitParams(params);
     if (typeof params.name !== 'string') throw new Error(`Rama no valida: ${String(params.name)}`);
     return getGitService().switchBranch(params.cwd, params.accountDir, params.name);
+  });
+  ipcMain.handle(IpcChannel.GitFileDiff, (_e, params: GitFileDiffParams): Promise<GitFileDiff> => {
+    assertGitParams(params);
+    if (typeof params.path !== 'string') throw new Error(`Ruta no valida para el diff: ${String(params.path)}`);
+    return getGitService().fileDiff(params.cwd, params.accountDir, params.path);
   });
 }
 

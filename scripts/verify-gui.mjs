@@ -8654,6 +8654,168 @@ const CHECKS = [
     },
   },
   {
+    // Sin git no se marcan los cambios: un fichero EDITADO en una carpeta que no es repo se ve normal y una linea dice por
+    // que no hay marcas. La carpeta de la conversacion temporal cuelga del repo de Mage (git la resuelve como repo), asi que
+    // la pestaña se apunta a una carpeta nueva del temporal del sistema, que no lo es. Sin Enter ni CLI.
+    name: 'G9 Ficheros: sin git, el visor enseña el fichero y dice que no marca cambios',
+    async run(page) {
+      const previo = await page.evaluate(() => {
+        const s = window.__mageDev.store.getState();
+        return { tabs: s.tabs, activeTabId: s.activeTabId, splitLayout: s.splitLayout, sessionIdByChat: s.sessionIdByChat };
+      });
+      await openTemporaryConversation(page);
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mage-verify-sin-git-'));
+      const file = path.join(dir, 'nota.txt');
+      fs.writeFileSync(file, 'uno\ndos\n', 'utf-8');
+      try {
+        const git = await page.evaluate(async ({ carpeta, ruta }) => {
+          const dev = window.__mageDev;
+          const tabId = dev.store.getState().activeTabId;
+          const sessionId = 'verify-g9-sin-git';
+          dev.store.setState((s) => ({ tabs: s.tabs.map((t) => (t.id === tabId ? { ...t, cwd: carpeta } : t)), sessionIdByChat: { ...s.sessionIdByChat, [tabId]: sessionId } }));
+          dev.store.getState().handleEvent(sessionId, { kind: 'tool_use', tool: { toolUseId: 'tu-g9-ng', toolName: 'Edit', input: { file_path: ruta, old_string: 'x', new_string: 'uno' } } });
+          dev.store.getState().handleEvent(sessionId, { kind: 'tool_result', result: { toolUseId: 'tu-g9-ng', isError: false, output: 'ok', durationMs: 1 } });
+          await dev.store.getState().refreshGit(tabId);
+          return dev.store.getState().gitByCwd[carpeta]?.snapshot?.kind ?? null;
+        }, { carpeta: dir, ruta: file });
+        await page.evaluate(() => window.__mageDev.panelStore.getState().revealPanelById('files'));
+        await page.locator('[data-files-panel="true"] [data-created-file$="nota.txt"]').first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        await page.waitForSelector('[data-files-panel="true"] [data-file-marks="none"]', { timeout: CONFIG.actionTimeoutMs }).catch(() => undefined);
+        const medido = await page.evaluate(() => {
+          const panel = document.querySelector('[data-files-panel="true"]');
+          const linea = panel?.querySelector('[data-file-marks="none"]') ?? null;
+          return {
+            linea: linea?.textContent ?? null,
+            texto: (panel?.querySelector('[data-file-viewer]')?.textContent ?? '').includes('dos'),
+            diffs: panel?.querySelectorAll('[data-diff]').length ?? -1,
+            conMarcas: panel?.querySelectorAll('[data-file-marks="changes"]').length ?? -1,
+            errores: [...(panel?.querySelectorAll('[role="alert"]') ?? [])].map((n) => n.textContent ?? ''),
+          };
+        });
+        const ok = git === 'no-repo' && medido.linea === ui('chat.files.marksNoGit') && medido.texto === true && medido.diffs === 0 && medido.conMarcas === 0 && medido.errores.length === 0;
+        return { ok, detail: JSON.stringify({ git, ...medido }) };
+      } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+        await page.evaluate((estado) => window.__mageDev.store.setState(estado), previo);
+        await page.waitForTimeout(CONFIG.settleMs);
+      }
+    },
+  },
+  {
+    // Con git de verdad: un repo creado EN la carpeta de la conversacion temporal (que es de confianza, asi que no sale el
+    // dialogo), un fichero de codigo y un .md commiteados y luego cambiados, e inyectados como `Edit`. El visor enseña el
+    // fichero ENTERO con las lineas + en verde y - en rojo, y los +/- salen en su fila; el .md se alterna entre «Cambios» y
+    // «Documento» (renderizado, con encabezados); y tras un commit desde fuera y volver a leer git, las marcas se van.
+    name: 'G9 Ficheros: un fichero editado en un repo se enseña entero con las líneas cambiadas marcadas',
+    async run(page) {
+      const previo = await page.evaluate(() => {
+        const s = window.__mageDev.store.getState();
+        return { tabs: s.tabs, activeTabId: s.activeTabId, splitLayout: s.splitLayout, sessionIdByChat: s.sessionIdByChat };
+      });
+      await openTemporaryConversation(page);
+      const cwd = await page.evaluate(() => {
+        const s = window.__mageDev.store.getState();
+        return s.tabs.find((t) => t.id === s.activeTabId)?.cwd ?? null;
+      });
+      if (cwd === null) throw new Error('la conversacion temporal no tiene cwd');
+      const git = (...args) => {
+        const result = spawnSync('git', args, { cwd, encoding: 'utf-8' });
+        if (result.status !== 0) throw new Error(`git ${args.join(' ')} fallo: ${result.stderr}`);
+      };
+      const write = (name, content) => fs.writeFileSync(path.join(cwd, name), content, 'utf-8');
+      const panel = page.locator('[data-files-panel="true"]');
+      // Git cachea el estado de la carpeta ~1,5 s: se vuelve a leer hasta que `app.ts` tiene (o ya no tiene) sus +/−.
+      const refreshGit = async (conStats) => {
+        const deadline = Date.now() + CONFIG.actionTimeoutMs;
+        for (;;) {
+          const hay = await page.evaluate(async () => {
+            const s = window.__mageDev.store.getState();
+            await s.refreshGit(s.activeTabId);
+            const tab = window.__mageDev.store.getState().tabs.find((t) => t.id === window.__mageDev.store.getState().activeTabId);
+            const snapshot = window.__mageDev.store.getState().gitByCwd[tab.cwd]?.snapshot;
+            return snapshot?.kind === 'repo' && snapshot.fileStats?.['app.ts'] !== undefined;
+          });
+          if (hay === conStats || Date.now() > deadline) return;
+          await page.waitForTimeout(CONFIG.settleMs);
+        }
+      };
+      const marcas = () => page.evaluate(() => {
+        const diff = document.querySelector('[data-files-panel="true"] [data-file-marks="changes"] [data-diff="lines"]');
+        const rows = [...(diff?.children ?? [])];
+        const has = (row, cls) => String(row.className).includes(cls);
+        return {
+          filas: rows.length,
+          anadidas: rows.filter((r) => has(r, 'bg-mg-diff-add-bg')).length,
+          borradas: rows.filter((r) => has(r, 'bg-mg-diff-del-bg')).length,
+          texto: rows.map((r) => r.textContent ?? '').join('|'),
+        };
+      });
+      try {
+        git('init', '-q', '.');
+        git('config', 'user.email', 'verify@example.com');
+        git('config', 'user.name', 'verify');
+        git('config', 'core.autocrlf', 'false');
+        write('app.ts', 'const a = 1;\nconst b = 2;\nconst c = 3;\n');
+        write('plan.md', '# Plan\n\nTexto viejo\n');
+        git('add', '.');
+        git('commit', '-qm', 'base');
+        write('app.ts', 'const a = 1;\nconst b = 20;\nconst c = 3;\nconst d = 4;\n');
+        write('plan.md', '# Plan\n\nTexto nuevo\n');
+        await page.evaluate((carpeta) => {
+          const dev = window.__mageDev;
+          const tabId = dev.store.getState().activeTabId;
+          const sessionId = 'verify-g9-marcas';
+          dev.store.setState((s) => ({ sessionIdByChat: { ...s.sessionIdByChat, [tabId]: sessionId } }));
+          ['app.ts', 'plan.md'].forEach((name, i) => {
+            dev.store.getState().handleEvent(sessionId, { kind: 'tool_use', tool: { toolUseId: `tu-g9-m${i}`, toolName: 'Edit', input: { file_path: `${carpeta}/${name}`, old_string: 'x', new_string: 'y' } } });
+            dev.store.getState().handleEvent(sessionId, { kind: 'tool_result', result: { toolUseId: `tu-g9-m${i}`, isError: false, output: 'ok', durationMs: 1 } });
+          });
+        }, cwd.replace(/\\/g, '/'));
+        await refreshGit(true);
+        await page.evaluate(() => window.__mageDev.panelStore.getState().revealPanelById('files'));
+        const abrir = async (name) => {
+          const row = panel.locator(`[data-created-file$="${name}"]`);
+          await row.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+          if ((await row.getAttribute('aria-pressed')) !== 'true') await row.click();
+        };
+
+        await abrir('app.ts');
+        await page.waitForSelector('[data-files-panel="true"] [data-file-marks="changes"]', { timeout: CONFIG.actionTimeoutMs }).catch(() => undefined);
+        const codigo = await marcas();
+        codigo.fila = await panel.locator('[data-created-file$="app.ts"]').first().textContent();
+        await panel.screenshot({ path: path.join(CONFIG.outDir, 'g9-ficheros-marcas.png') });
+
+        await abrir('plan.md');
+        await page.waitForSelector('[data-files-panel="true"] [data-marks-toggle]', { timeout: CONFIG.actionTimeoutMs }).catch(() => undefined);
+        const md = { cambios: await marcas(), pulsado: await panel.locator('[data-marks-mode="changes"]').getAttribute('aria-pressed').catch(() => null) };
+        await panel.locator('[data-marks-mode="document"]').click();
+        await page.waitForSelector('[data-files-panel="true"] [data-md-heading]', { timeout: CONFIG.actionTimeoutMs }).catch(() => undefined);
+        md.documento = { encabezado: await panel.locator('[data-md-heading]').count(), marcas: await panel.locator('[data-file-marks="changes"]').count() };
+        await panel.locator('[data-marks-mode="changes"]').click();
+        md.vuelta = await marcas();
+
+        // Commit desde fuera y volver a leer git (lo que hace el foco de la ventana): las marcas y los +/- se van.
+        git('commit', '-qam', 'hecho');
+        await refreshGit(false);
+        await page.waitForFunction(() => document.querySelector('[data-files-panel="true"] [data-marks-toggle]') === null, undefined, { timeout: CONFIG.actionTimeoutMs }).catch(() => undefined);
+        const tras = await page.evaluate(() => {
+          const rows = [...document.querySelectorAll('[data-files-panel="true"] [data-created-file]')];
+          return { marcas: document.querySelectorAll('[data-files-panel="true"] [data-file-marks]').length, filaConDelta: rows.filter((r) => /[+−]\d/.test(r.textContent ?? '')).length };
+        });
+
+        const ok = codigo.filas === 5 && codigo.anadidas === 2 && codigo.borradas === 1 && codigo.texto.includes('const b = 20;') && codigo.texto.includes('const d = 4;') && /\+2/.test(codigo.fila ?? '') && /−1/.test(codigo.fila ?? '')
+          && md.pulsado === 'true' && md.cambios.anadidas === 1 && md.cambios.borradas === 1 && md.documento.encabezado > 0 && md.documento.marcas === 0 && md.vuelta.anadidas === 1
+          && tras.marcas === 0 && tras.filaConDelta === 0;
+        return { ok, detail: JSON.stringify({ codigo, md, tras }) };
+      } finally {
+        fs.rmSync(path.join(cwd, '.git'), { recursive: true, force: true });
+        for (const name of ['app.ts', 'plan.md']) fs.rmSync(path.join(cwd, name), { force: true });
+        await page.evaluate((estado) => window.__mageDev.store.setState(estado), previo);
+        await page.waitForTimeout(CONFIG.settleMs);
+      }
+    },
+  },
+  {
     // P-028 grupo C (puntos 3, 35 y `/clear`): la salida de un comando local se VE en el chat. Se
     // inyecta por `handleEvent` lo que normalize.ts saca de los payloads medidos en 2.1.284 (un
     // `assistant` sintetico con `local_command_run`, y `conversation_reset`). Ningun turno: el sessionId

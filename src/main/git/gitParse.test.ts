@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { foreignText, localized, renderForLog } from '@shared/i18n/localizedText';
-import { parseBranches, parseNumstat, parseNumstatFiles, parseRemoteUrl, parseStatusV2, parseWorktreeList, pickRemoteUrl, switchTargetError, worktreeSlug } from './gitParse';
+import { parseBranches, parseNumstat, parseNumstatFiles, parseRemoteUrl, parseStatusV2, parseUnifiedDiff, parseWorktreeList, pickRemoteUrl, switchTargetError, worktreeSlug } from './gitParse';
 
 const Z = '\u0000';
 const OID = '1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d';
@@ -198,5 +198,75 @@ describe('worktreeSlug', () => {
 
   it('worktreeSlug_palabraLarguisima_seRecorta', () => {
     expect(worktreeSlug('a'.repeat(100)).length).toBe(40);
+  });
+});
+
+// Salida real de `git diff --no-color -U1000000 HEAD -- <ruta>` (git 2.55).
+const FULL_DIFF = [
+  'diff --git a/a.txt b/a.txt',
+  'index 8c85792..a976e5c 100644',
+  '--- a/a.txt',
+  '+++ b/a.txt',
+  '@@ -1,4 +1,5 @@',
+  ' uno',
+  '-dos',
+  '+DOS',
+  ' tres',
+  ' cuatro',
+  '+cinco',
+  '\\ No newline at end of file',
+  '',
+].join('\n');
+
+describe('parseUnifiedDiff', () => {
+  it('parseUnifiedDiff_fullContextSingleHunk_linesWithSigns', () => {
+    expect(parseUnifiedDiff(FULL_DIFF)).toEqual([
+      { oldStart: 1, oldLines: 4, newStart: 1, newLines: 5, lines: [' uno', '-dos', '+DOS', ' tres', ' cuatro', '+cinco'] },
+    ]);
+  });
+
+  it('parseUnifiedDiff_twoHunks_both', () => {
+    const out = ['diff --git a/x b/x', '--- a/x', '+++ b/x', '@@ -1,2 +1,2 @@ function f()', ' a', '-b', '+B', '@@ -10,2 +10,3 @@', ' j', '+k', ' l', ''].join('\n');
+
+    const hunks = parseUnifiedDiff(out);
+
+    expect(hunks).toHaveLength(2);
+    expect(hunks[0]).toMatchObject({ oldStart: 1, newStart: 1, lines: [' a', '-b', '+B'] });
+    expect(hunks[1]).toMatchObject({ oldStart: 10, oldLines: 2, newStart: 10, newLines: 3, lines: [' j', '+k', ' l'] });
+  });
+
+  it('parseUnifiedDiff_headerWithoutCounts_countsOne', () => {
+    const out = ['--- a/x', '+++ b/x', '@@ -5 +5 @@', '-viejo', '+nuevo', ''].join('\n');
+
+    expect(parseUnifiedDiff(out)).toEqual([{ oldStart: 5, oldLines: 1, newStart: 5, newLines: 1, lines: ['-viejo', '+nuevo'] }]);
+  });
+
+  it('parseUnifiedDiff_noNewlineMarker_notALine', () => {
+    const hunks = parseUnifiedDiff(FULL_DIFF);
+
+    expect(hunks[0]?.lines.some((line) => line.startsWith('\\'))).toBe(false);
+  });
+
+  it('parseUnifiedDiff_empty_noHunks', () => {
+    expect(parseUnifiedDiff('')).toEqual([]);
+    expect(parseUnifiedDiff('diff --git a/x b/x\nold mode 100644\nnew mode 100755\n')).toEqual([]);
+  });
+
+  it('parseUnifiedDiff_removedLineStartingWithDashes_keptAsLine', () => {
+    const out = ['--- a/x', '+++ b/x', '@@ -1,2 +1,1 @@', '--- viejo', ' queda', ''].join('\n');
+
+    expect(parseUnifiedDiff(out)[0]?.lines).toEqual(['--- viejo', ' queda']);
+  });
+
+  it('parseUnifiedDiff_crlfLines_carriageReturnStripped', () => {
+    const out = ['@@ -1,2 +1,2 @@', ' a\r', '-b\r', '+c\r', ''].join('\n');
+
+    expect(parseUnifiedDiff(out)[0]?.lines).toEqual([' a', '-b', '+c']);
+  });
+
+  it('parseUnifiedDiff_deletionAtStartOfFile_zeroStart', () => {
+    const out = ['@@ -1,2 +0,0 @@', '-a', '-b', ''].join('\n');
+
+    expect(parseUnifiedDiff(out)).toEqual([{ oldStart: 1, oldLines: 2, newStart: 0, newLines: 0, lines: ['-a', '-b'] }]);
   });
 });

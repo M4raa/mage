@@ -90,7 +90,7 @@ export function FilesPanel(): React.JSX.Element {
                 creado, al abrir el panel) no puede saltar con un dialogo. `key={docId}`: cambiar de fichero MONTA
                 otro visor, asi que el borrador, el modo de edicion y el error se reinician solos. */}
             {selected.kind === 'file' ? (
-              <FileViewer key={selected.docId} docId={selected.docId} file={selected.file} cwd={cwd} askOutside={selectedId === selected.docId} />
+              <FileViewer key={selected.docId} docId={selected.docId} file={selected.file} cwd={cwd} state={fileStateOf(selected)} askOutside={selectedId === selected.docId} />
             ) : (
               <PlanViewer key={selected.docId} docId={selected.docId} name={entryName(selected, planNumbers.get(selected.docId) ?? null, t)} text={selected.text} />
             )}

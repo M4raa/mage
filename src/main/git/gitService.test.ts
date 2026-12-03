@@ -26,6 +26,7 @@ function deps(over: Partial<GitServiceDeps> = {}): GitServiceDeps {
     findRepoRoot: (cwd) => cwd,
     baseEnv: { PATH: '/bin' },
     now: () => 0,
+    byteLength: () => 100,
     ...over,
   };
 }
@@ -139,6 +140,92 @@ describe('createGitService.switchBranch', () => {
 
   it('switchBranch_sinConfianza_lanza', async () => {
     await expect(createGitService(deps({ isTrusted: () => false })).switchBranch('/r', '/acc', 'main')).rejects.toThrow('untrusted');
+  });
+});
+
+const FILE_DIFF = ['diff --git a/a.txt b/a.txt', '--- a/a.txt', '+++ b/a.txt', '@@ -1,2 +1,2 @@', ' uno', '-dos', '+DOS', ''].join('\n');
+const TRACKED_STATUS = [`# branch.oid ${OID}`, '# branch.head main', ''].join(Z);
+const FULL_CONTEXT_FLAG = '-U1000000';
+
+describe('createGitService.fileDiff', () => {
+  it('fileDiff_changes_fullContextWithTopLiteralPathspecFromRepoRoot', async () => {
+    const run = fakeRunner({ status: TRACKED_STATUS, diff: FILE_DIFF });
+
+    const result = await createGitService(deps({ run, findRepoRoot: () => '/raiz' })).fileDiff('/raiz/sub', '/acc', 'a.txt');
+
+    expect(result).toEqual({ kind: 'changes', full: true, hunks: [{ oldStart: 1, oldLines: 2, newStart: 1, newLines: 2, lines: [' uno', '-dos', '+DOS'] }] });
+    const diffArgs = run.mock.calls.map((call) => call[1]).find((args) => args.includes('diff'));
+    expect(diffArgs).toEqual(['-c', 'core.fsmonitor=false', 'diff', '--no-color', '--no-textconv', '--no-ext-diff', FULL_CONTEXT_FLAG, 'HEAD', '--', ':(top,literal)sub/a.txt']);
+  });
+
+  it('fileDiff_untracked_untracked', async () => {
+    const run = fakeRunner({ status: [`# branch.oid ${OID}`, '# branch.head main', '? a.txt', ''].join(Z), diff: FILE_DIFF });
+
+    expect(await createGitService(deps({ run })).fileDiff('/r', '/acc', 'a.txt')).toEqual({ kind: 'untracked' });
+    expect(run.mock.calls.some((call) => call[1].includes('diff'))).toBe(false);
+  });
+
+  it('fileDiff_noChanges_clean', async () => {
+    const run = fakeRunner({ status: TRACKED_STATUS, diff: '' });
+
+    expect(await createGitService(deps({ run })).fileDiff('/r', '/acc', 'a.txt')).toEqual({ kind: 'clean' });
+  });
+
+  it('fileDiff_pathOutsideRepo_throwsWithPath', async () => {
+    const run = fakeRunner({ status: TRACKED_STATUS, diff: FILE_DIFF });
+    const outside = process.platform === 'win32' ? 'C:\\otro\\x.txt' : '/otro/x.txt';
+
+    await expect(createGitService(deps({ run, findRepoRoot: () => (process.platform === 'win32' ? 'C:\\raiz' : '/raiz') })).fileDiff(process.platform === 'win32' ? 'C:\\raiz' : '/raiz', '/acc', outside)).rejects.toThrow(outside);
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it('fileDiff_pathEmpty_throwsWithValue', async () => {
+    await expect(createGitService(deps()).fileDiff('/r', '/acc', '  ')).rejects.toThrow(/Ruta de fichero vacía/);
+  });
+
+  it('fileDiff_overFullBytes_usesU3AndFullFalse', async () => {
+    const run = fakeRunner({ status: TRACKED_STATUS, diff: FILE_DIFF });
+
+    const result = await createGitService(deps({ run, byteLength: () => 512 * 1024 + 1 })).fileDiff('/r', '/acc', 'a.txt');
+
+    expect(result).toMatchObject({ kind: 'changes', full: false });
+    const diffArgs = run.mock.calls.map((call) => call[1]).find((args) => args.includes('diff'));
+    expect(diffArgs).toContain('-U3');
+    expect(diffArgs).not.toContain(FULL_CONTEXT_FLAG);
+  });
+
+  it('fileDiff_atFullBytesLimit_stillFull', async () => {
+    const run = fakeRunner({ status: TRACKED_STATUS, diff: FILE_DIFF });
+
+    expect(await createGitService(deps({ run, byteLength: () => 512 * 1024 })).fileDiff('/r', '/acc', 'a.txt')).toMatchObject({ kind: 'changes', full: true });
+  });
+
+  it('fileDiff_untrusted_runsNothing', async () => {
+    const run = fakeRunner({});
+
+    expect(await createGitService(deps({ run, isTrusted: () => false })).fileDiff('/r', '/acc', 'a.txt')).toEqual({ kind: 'untrusted' });
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it('fileDiff_noRepoOrNoGit_reportsTheReasonAndRunsNothing', async () => {
+    const run = fakeRunner({});
+
+    expect(await createGitService(deps({ run, findRepoRoot: () => null })).fileDiff('/r', '/acc', 'a.txt')).toEqual({ kind: 'no-repo' });
+    expect(await createGitService(deps({ run, findBin: () => null })).fileDiff('/r', '/acc', 'a.txt')).toEqual({ kind: 'unavailable' });
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it('fileDiff_binaryOutput_binary', async () => {
+    const run = fakeRunner({ status: TRACKED_STATUS, diff: 'diff --git a/b.dat b/b.dat\nindex bdc955b..8835708 100644\nBinary files a/b.dat and b/b.dat differ\n' });
+
+    expect(await createGitService(deps({ run })).fileDiff('/r', '/acc', 'b.dat')).toEqual({ kind: 'binary' });
+  });
+
+  it('fileDiff_repoWithoutCommits_noDiffAsked', async () => {
+    const run = fakeRunner({ status: ['# branch.oid (initial)', '# branch.head main', ''].join(Z) });
+
+    expect(await createGitService(deps({ run })).fileDiff('/r', '/acc', 'a.txt')).toEqual({ kind: 'clean' });
+    expect(run.mock.calls.some((call) => call[1].includes('diff'))).toBe(false);
   });
 });
 

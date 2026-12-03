@@ -1,7 +1,7 @@
-import { dirname, join } from 'node:path';
-import type { GitRepoState, GitSnapshot } from '@shared/git';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import type { GitFileDiff, GitRepoState, GitSnapshot } from '@shared/git';
 import { localized, localizedWithParts, UserFacingError } from '@shared/i18n/localizedText';
-import { parseBranches, parseNumstat, parseNumstatFiles, parseRemoteUrl, parseStatusV2, pickRemoteUrl, switchTargetError, type GitRemoteRef } from './gitParse';
+import { parseBranches, parseNumstat, parseNumstatFiles, parseRemoteUrl, parseStatusV2, parseUnifiedDiff, pickRemoteUrl, switchTargetError, type GitRemoteRef } from './gitParse';
 
 // Git de la carpeta de una conversacion (P-026 3.5, fase A): estado, ramas y cambio de rama. Todo
 // inyectado (binario, runner, confianza, deteccion del repo) para poder testear sin procesos.
@@ -20,6 +20,8 @@ export interface GitServiceDeps {
   readonly findRepoRoot: (cwd: string) => string | null;
   readonly baseEnv: NodeJS.ProcessEnv;
   readonly now: () => number;
+  // Tamaño en bytes de un fichero del disco: decide si su diff lleva el fichero entero como contexto.
+  readonly byteLength: (path: string) => number;
 }
 
 export interface GitService {
@@ -29,10 +31,18 @@ export interface GitService {
   // Remoto de la rama actual (o `origin`), ya sin credenciales. null sin git, sin repo, sin confianza,
   // con la HEAD suelta o sin un remoto reconocible.
   remote(cwd: string, accountDir: string): Promise<GitRemoteRef | null>;
+  // El diff de un fichero contra HEAD (con el fichero entero como contexto si no es grande). Lanza con la ruta si cae
+  // fuera del repo; sin git, sin repo o sin confianza lo dice en `kind` y no ejecuta nada.
+  fileDiff(cwd: string, accountDir: string, path: string): Promise<GitFileDiff>;
 }
 
 const READ_FLAGS = ['-c', 'core.fsmonitor=false'] as const;
 const HEAD_SHORT_CHARS = 7;
+// El diff de un fichero se pide con el fichero ENTERO como contexto salvo que sea grande: entonces solo 3 líneas.
+const FULL_CONTEXT_FLAG = '-U1000000';
+const SHORT_CONTEXT_FLAG = '-U3';
+export const FULL_DIFF_MAX_BYTES = 512 * 1024;
+const BINARY_DIFF = /^Binary files .* differ$/m;
 // Dos pestañas en split sobre el mismo repo piden a la vez: dentro de esta ventana se devuelve la
 // MISMA promesa (en vuelo o recien resuelta). El refresco va por eventos, asi que no hace falta mas.
 const STATUS_FRESH_MS = 1_500;
@@ -83,6 +93,24 @@ class CachedGitService implements GitService {
     this.cache.delete(cwd);
     await this.deps.run(gated.git, ['switch', name], { cwd, env: this.env });
     this.cache.delete(cwd);
+  }
+
+  async fileDiff(cwd: string, accountDir: string, path: string): Promise<GitFileDiff> {
+    if (path.trim().length === 0) throw new Error(`Ruta de fichero vacía al pedir su diff: ${JSON.stringify(path)}`);
+    const gated = this.gate(cwd, accountDir);
+    if (!('git' in gated)) return { kind: gated.kind };
+    const absolute = resolve(cwd, path);
+    const pathspec = repoPathspec(gated.repoRoot, absolute, path);
+    const status = parseStatusV2(await this.read(gated.git, cwd, ['status', '--porcelain=v2', '--branch', '-z', '--', pathspec]));
+    if (status.untracked > 0) return { kind: 'untracked' };
+    // Sin commits no hay HEAD contra la que comparar.
+    if (status.oid === null) return { kind: 'clean' };
+    const full = this.deps.byteLength(absolute) <= FULL_DIFF_MAX_BYTES;
+    const context = full ? FULL_CONTEXT_FLAG : SHORT_CONTEXT_FLAG;
+    const stdout = await this.read(gated.git, cwd, ['diff', '--no-color', '--no-textconv', '--no-ext-diff', context, 'HEAD', '--', pathspec]);
+    const hunks = parseUnifiedDiff(stdout);
+    if (hunks.length > 0) return { kind: 'changes', hunks, full };
+    return { kind: BINARY_DIFF.test(stdout) ? 'binary' : 'clean' };
   }
 
   async remote(cwd: string, accountDir: string): Promise<GitRemoteRef | null> {
@@ -138,6 +166,17 @@ class CachedGitService implements GitService {
       untracked: status.untracked,
     };
   }
+}
+
+// La ruta como pathspec de git DESDE LA RAÍZ del repo y literal: `:(top,literal)<ruta>` (medido: desde una subcarpeta
+// `git diff HEAD -- raiz.txt` sale vacío y con código 0, porque la pathspec es relativa al cwd; `literal` evita que un
+// nombre con `*` o `:(` se lea como patrón). Lanza con la ruta recibida si el fichero cae fuera del repo.
+function repoPathspec(repoRoot: string, absolute: string, received: string): string {
+  const inside = relative(repoRoot, absolute);
+  if (inside === '' || /^\.\.(?:[\\/]|$)/.test(inside) || isAbsolute(inside)) {
+    throw new Error(`El fichero no está dentro del repo ${repoRoot}: ${received}`);
+  }
+  return `:(top,literal)${inside.split(sep).join('/')}`;
 }
 
 // Raiz del repo sin ejecutar nada: sube por los padres buscando `.git` (directorio, o fichero en un

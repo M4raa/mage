@@ -631,6 +631,11 @@ export interface MessageValues {
   readonly "chat.files.imageInfo": { readonly "height": string | number; readonly "size": string | number; readonly "width": string | number };
   readonly "chat.files.listSize": never;
   readonly "chat.files.loading": never;
+  readonly "chat.files.marksChanges": never;
+  readonly "chat.files.marksDocument": never;
+  readonly "chat.files.marksNoGit": never;
+  readonly "chat.files.marksOnlyChanges": never;
+  readonly "chat.files.marksView": never;
   readonly "chat.files.missing": never;
   readonly "chat.files.noConversation": never;
   readonly "chat.files.noFiles": never;

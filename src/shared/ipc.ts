@@ -8,7 +8,7 @@ import type { BrowserBounds, BrowserEntryState, BrowserFreezeFrame, BrowserPenCa
 import type { ConversationLockParams, ConversationLockRef, ConversationLockStatus } from './conversationLock';
 import type { ResolvedUiLanguage } from './i18n/language';
 import type { LocalizedText } from './i18n/localizedText';
-import type { GitParams, GitSnapshot, GitSwitchParams } from './git';
+import type { GitFileDiff, GitFileDiffParams, GitParams, GitSnapshot, GitSwitchParams } from './git';
 import type { WorktreeCreateParams, WorktreeMergeBaseParams, WorktreeRemoveResult } from './worktree';
 import type { PrCatalogEntry, PrCatalogLinkParams, PrCatalogUnlinkParams, PrDetail, PrListParams, PrListResult, PrMigrateParams, PrReadParams, PrWriteParams, PrWriteResult } from './pr';
 import type { GhAutoMergeParams, GhPrUpdate, GhRunActionParams, GhRunsParams, GhRunsSnapshot, GhSnapshot, GhWatchParams } from './gh';
@@ -240,6 +240,8 @@ export const IpcChannel = {
   GitStatus: 'git:status',
   GitBranches: 'git:branches',
   GitSwitch: 'git:switch',
+  // El diff de un fichero contra HEAD, para marcar sus líneas cambiadas en Ficheros.
+  GitFileDiff: 'git:fileDiff',
   // PR y CI de la rama con el GitHub CLI (grupo D de la 0.1.2). Lectura, vigilancia y tres acciones que
   // escriben en GitHub (relanzar, cancelar y el auto-merge nativo), siempre con confirmacion en la UI.
   GhBranchPr: 'gh:branchPr',
@@ -1227,6 +1229,7 @@ export interface MageApi {
   gitStatus(params: GitParams): Promise<GitSnapshot>;
   gitBranches(params: GitParams): Promise<readonly string[]>;
   gitSwitch(params: GitSwitchParams): Promise<void>;
+  gitFileDiff(params: GitFileDiffParams): Promise<GitFileDiff>;
   // PR/CI (grupo D). Sin gh, sin sesion, sin repo de GitHub o sin confianza, el estado lo dice.
   ghBranchPr(params: GitParams): Promise<GhSnapshot>;
   ghWatch(params: GhWatchParams): Promise<void>;
