@@ -1,6 +1,5 @@
 import { dirname, join, resolve } from 'node:path';
 import type { GitCommit, GitRefs, GitRepoState, GitSnapshot } from '@shared/git';
-import { localized, localizedWithParts, UserFacingError } from '@shared/i18n/localizedText';
 import {
   MAX_CHANGED_FILES,
   parseBranches,
@@ -12,19 +11,26 @@ import {
   parseStatusEntries,
   parseStatusV2,
   pickRemoteUrl,
-  switchTargetError,
   type GitRemoteRef,
 } from './gitParse';
 
-// Git de la carpeta de una conversacion (P-026 3.5, fase A): estado, ramas y cambio de rama. Todo
-// inyectado (binario, runner, confianza, deteccion del repo) para poder testear sin procesos.
+// Git de la carpeta de una conversacion: estado, ramas y commits (lecturas; las
+// escrituras viven en `gitActions.ts`). Todo inyectado (binario, runner, confianza, deteccion del repo)
+// para poder testear sin procesos.
 //
 // Seguridad: argumentos SIEMPRE en array y sin shell (lo garantiza el runner). En las lecturas,
 // `core.fsmonitor=false` (el fsmonitor de un repo es un comando que git ejecutaria) y sin textconv ni
 // diff externo; en el entorno, `GIT_OPTIONAL_LOCKS=0` para no quitarle el `index.lock` al agente que
 // trabaja en esa misma carpeta, y `GIT_TERMINAL_PROMPT=0` para que nada se quede esperando en un tty.
 
-export type GitRunner = (bin: string, args: readonly string[], options: { readonly cwd: string; readonly env: NodeJS.ProcessEnv }) => Promise<string>;
+// Rechaza con el `Error` del proceso, que trae `stderr`, `stdout`, `code` (salida) y `killed` (cortado por el
+// tiempo). `timeoutMs` ausente = el de las lecturas locales.
+export interface GitRunOptions {
+  readonly cwd: string;
+  readonly env: NodeJS.ProcessEnv;
+  readonly timeoutMs?: number;
+}
+export type GitRunner = (bin: string, args: readonly string[], options: GitRunOptions) => Promise<string>;
 
 export interface GitServiceDeps {
   readonly findBin: () => string | null;
@@ -46,7 +52,6 @@ export interface GitService {
   log(cwd: string, accountDir: string): Promise<readonly GitCommit[]>;
   // Olvida el estado en cache (lo llaman las escrituras: el siguiente `status` vuelve a leer).
   invalidate(): void;
-  switchBranch(cwd: string, accountDir: string, name: string): Promise<void>;
   // Remoto de la rama actual (o `origin`), ya sin credenciales. null sin git, sin repo, sin confianza,
   // con la HEAD suelta o sin un remoto reconocible.
   remote(cwd: string, accountDir: string): Promise<GitRemoteRef | null>;
@@ -76,7 +81,7 @@ export function createGitService(deps: GitServiceDeps): GitService {
 }
 
 // El binario se busca la primera vez y se recuerda (tambien la ausencia).
-function memoizeBin(findBin: () => string | null): () => string | null {
+export function memoizeBin(findBin: () => string | null): () => string | null {
   let bin: string | null | undefined;
   return () => (bin === undefined ? (bin = findBin()) : bin);
 }
@@ -138,19 +143,6 @@ class CachedGitService implements GitService {
     this.cache.clear();
   }
 
-  async switchBranch(cwd: string, accountDir: string, name: string): Promise<void> {
-    const gated = this.gate(cwd, accountDir);
-    if (!('git' in gated)) throw new UserFacingError(localized('errors.git.unavailable', { cwd, reason: gated.kind }));
-    // Se revalida TODO aqui: el renderer ya lo comprobo, pero main no se fia (D26 y el nombre).
-    const rejected = switchTargetError(name, await this.listBranches(gated.git, cwd));
-    if (rejected !== null) throw new UserFacingError(localizedWithParts('errors.git.switchRejected', {}, { detail: rejected }));
-    const current = await this.readStatus(cwd, accountDir);
-    if (current.kind === 'repo' && current.dirty) throw new UserFacingError(localized('errors.git.switchDirty', { cwd }));
-    this.cache.delete(cwd);
-    await this.deps.run(gated.git, ['switch', name], { cwd, env: this.env });
-    this.cache.delete(cwd);
-  }
-
   async remote(cwd: string, accountDir: string): Promise<GitRemoteRef | null> {
     const status = await this.status(cwd, accountDir);
     if (status.kind !== 'repo' || status.branch === null) return null;
@@ -187,10 +179,6 @@ class CachedGitService implements GitService {
 
   private read(git: string, cwd: string, args: readonly string[]): Promise<string> {
     return this.deps.run(git, [...READ_FLAGS, ...args], { cwd, env: this.env });
-  }
-
-  private async listBranches(git: string, cwd: string): Promise<readonly string[]> {
-    return parseBranches(await this.read(git, cwd, ['for-each-ref', '--format=%(refname:short)', 'refs/heads']));
   }
 
   private async readStatus(cwd: string, accountDir: string): Promise<GitSnapshot> {

@@ -18,7 +18,7 @@ export function GitChips({ tabId, cwd, bare = false }: { readonly tabId: string;
   const chipClass = bare ? BARE_CHIP_CLASS : CHIP_CLASS;
   const view = useWorkbenchStore((s) => s.gitByCwd[cwd]);
   const turnActive = useWorkbenchStore((s) => s.tabs.some((t) => t.cwd === cwd && isTurnLive(s.statusByChat[t.id])));
-  const switchGitBranch = useWorkbenchStore((s) => s.switchGitBranch);
+  const runGitAction = useWorkbenchStore((s) => s.runGitAction);
   const loadGitRefs = useWorkbenchStore((s) => s.loadGitRefs);
   const t = useT();
   const snapshot = view?.snapshot;
@@ -29,7 +29,7 @@ export function GitChips({ tabId, cwd, bare = false }: { readonly tabId: string;
   const verdict = canSwitchBranch({ turnActive, dirty: snapshot.dirty, detached: snapshot.detached, worktree: worktree !== null });
   const onSwitch = (name: string): void => {
     if (name === snapshot.branch) return;
-    void switchGitBranch(tabId, name).catch((err: unknown) => reportActionError(t('chat.git.switchBranchFailed'), err, 'git'));
+    void runGitAction(tabId, { kind: 'switch', name }).catch((err: unknown) => reportActionError(t('chat.git.switchBranchFailed'), err, 'git'));
   };
   return (
     <>

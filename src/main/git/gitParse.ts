@@ -242,6 +242,45 @@ export function switchTargetError(name: string, branches: readonly string[]): Lo
   return null;
 }
 
+// Nombre de una rama NUEVA. Sin `checkRefFormatStdout` solo mira lo que se decide sin ejecutar nada; con
+// él (la salida de `git check-ref-format --branch <nombre>`, que ya salio con 0) exige ademas que git
+// devuelva EL MISMO nombre: medido, `@{-1}` sale con 0 y se expande a la rama anterior. `@` tambien pasa
+// por git, y `switch -c @` crearia una rama llamada `@`. Devuelve el motivo, o null si vale.
+export function branchNameError(name: string, checkRefFormatStdout: string | null): LocalizedText | null {
+  const invalid = localized('errors.git.branchNameInvalid', { name });
+  if (name.length === 0 || name.startsWith('-') || name === '@') return invalid;
+  if (checkRefFormatStdout !== null && checkRefFormatStdout.replace(/\r?\n$/, '') !== name) return invalid;
+  return null;
+}
+
+const DEFAULT_PUBLISH_REMOTE = 'origin';
+
+// Remoto al que publica una rama nueva: `origin` si esta; si no, el unico que haya; con varios y sin
+// `origin`, null (Mage no adivina) y sin ninguno, null.
+export function publishRemote(remotes: readonly string[]): string | null {
+  if (remotes.includes(DEFAULT_PUBLISH_REMOTE)) return DEFAULT_PUBLISH_REMOTE;
+  return remotes.length === 1 ? remotes[0]! : null;
+}
+
+export const MAX_FAILURE_LINES = 6;
+export const MAX_FAILURE_CHARS = 500;
+const ELLIPSIS = '…';
+// `esquema://usuario:contraseña@host`: se quita todo hasta la ULTIMA arroba de la autoridad (una contraseña
+// con `@` sin codificar no deja resto). Git 2.55 ya lo hace; versiones viejas no.
+const URL_USERINFO = /([a-z][a-z0-9+.-]*:\/\/)[^/\s]*@/gi;
+
+// El texto que sale al usuario cuando un git falla: stdout y stderr (en ese orden, el de `push --porcelain`
+// trae el rechazo en stdout), sin las lineas `hint:` (consejos de git sobre su propia configuracion), sin las
+// credenciales de una URL, y recortado a las ultimas lineas y a un maximo de caracteres.
+export function gitFailureText(stderr: string, stdout: string): string {
+  const lines = `${stdout}\n${stderr}`
+    .split(/\r?\n/)
+    .map((line) => line.replace(URL_USERINFO, '$1').trimEnd())
+    .filter((line) => line.trim().length > 0 && !line.startsWith('hint:'));
+  const text = lines.slice(-MAX_FAILURE_LINES).join('\n');
+  return text.length <= MAX_FAILURE_CHARS ? text : `${text.slice(0, MAX_FAILURE_CHARS - ELLIPSIS.length)}${ELLIPSIS}`;
+}
+
 // Remoto de GitHub (o de cualquier host) reducido a lo que Mage necesita: host, dueño y repo. NUNCA lleva
 // las credenciales que una URL `https://usuario:token@host/...` pueda traer incrustadas: se descartan aqui
 // y no se copian a ningun sitio.

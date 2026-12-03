@@ -1,6 +1,5 @@
 import { join, resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import { localized, localizedWithParts } from '@shared/i18n/localizedText';
 import { createGitService, findRepoRootWith, type GitRunner, type GitServiceDeps } from './gitService';
 
 const Z = '\u0000';
@@ -222,35 +221,6 @@ describe('createGitService.log', () => {
     const args = run.mock.calls.find(([, a]) => a.includes('log'))?.[1] ?? [];
     expect(args).toEqual(['-c', 'core.fsmonitor=false', '-c', 'log.showSignature=false', 'log', '-n', '20', '-z', '--no-color', '--format=%H%x1f%h%x1f%an%x1f%at%x1f%s']);
     expect(commits).toEqual([{ hash, short: 'ddddddd', author: 'Ana', at: 1_700_000_000_000, subject: 'asunto' }]);
-  });
-});
-
-describe('createGitService.switchBranch', () => {
-  it('switchBranch_ramaValidaYLimpio_haceSwitchSinFlagsDeLectura', async () => {
-    const run = fakeRunner({ status: CLEAN_STATUS, diff: '', 'for-each-ref': 'main\nfeature\n', switch: '' });
-
-    await createGitService(deps({ run })).switchBranch('/r', '/acc', 'feature');
-
-    expect(run.mock.calls.at(-1)?.[1]).toEqual(['switch', 'feature']);
-  });
-
-  it('switchBranch_ramaQueNoEsta_lanzaSinSwitch', async () => {
-    const run = fakeRunner({ 'for-each-ref': 'main\n' });
-
-    await expect(createGitService(deps({ run })).switchBranch('/r', '/acc', 'otra')).rejects.toThrow('"otra"');
-    await expect(createGitService(deps({ run })).switchBranch('/r', '/acc', 'otra')).rejects.toThrow(expect.objectContaining({ localized: localizedWithParts('errors.git.switchRejected', {}, { detail: localized('errors.git.branchMissing', { name: 'otra' }) }) }));
-    expect(run.mock.calls.some(([, args]) => args[0] === 'switch')).toBe(false);
-  });
-
-  it('switchBranch_conCambios_lanza', async () => {
-    const run = fakeRunner({ status: DIRTY_STATUS, diff: '', 'for-each-ref': 'main\nfeature\n' });
-
-    await expect(createGitService(deps({ run })).switchBranch('/r', '/acc', 'feature')).rejects.toThrow('cambios sin confirmar');
-    await expect(createGitService(deps({ run })).switchBranch('/r', '/acc', 'feature')).rejects.toThrow(expect.objectContaining({ localized: localized('errors.git.switchDirty', { cwd: '/r' }) }));
-  });
-
-  it('switchBranch_sinConfianza_lanza', async () => {
-    await expect(createGitService(deps({ isTrusted: () => false })).switchBranch('/r', '/acc', 'main')).rejects.toThrow('untrusted');
   });
 });
 

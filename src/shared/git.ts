@@ -64,6 +64,17 @@ export interface GitParams {
   readonly accountDir: string; // para la confianza: suma la de Mage y la del CLI de esa cuenta
 }
 
-export interface GitSwitchParams extends GitParams {
-  readonly name: string;
+// Acciones de escritura que main ejecuta contra el repositorio de la carpeta. El renderer nunca construye
+// argumentos de git: manda una de estas y main la valida contra lo que acaba de leer.
+export type GitAction =
+  | { readonly kind: 'fetch' }
+  | { readonly kind: 'pull' }
+  | { readonly kind: 'publish' }
+  | { readonly kind: 'createBranch'; readonly name: string }
+  | { readonly kind: 'switch'; readonly name: string }
+  | { readonly kind: 'trackRemote'; readonly ref: string }; // `origin/x`: crea la local `x` siguiendo a la remota
+export type GitActionKind = GitAction['kind'];
+
+export interface GitActionParams extends GitParams {
+  readonly action: GitAction;
 }
