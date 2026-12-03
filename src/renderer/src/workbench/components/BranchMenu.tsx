@@ -28,9 +28,9 @@ export interface BranchMenuProps {
   readonly bare: boolean; // sin píldora, como texto en la sublínea de la pestaña
 }
 
-const TRIGGER_CLASS = 'shrink-0 cursor-pointer self-auto bg-transparent text-[10.5px] text-mg-muted outline-none transition-colors duration-90 ease-out max-w-[280px]';
+const TRIGGER_CLASS = 'shrink-0 cursor-pointer self-auto bg-transparent text-ui-sm text-mg-muted outline-none transition-colors duration-90 ease-out max-w-[280px]';
 const PANEL_CLASS = 'flex flex-col overflow-hidden rounded-mg-card border border-mg-border-pop bg-mg-panel mg-shadow-pop';
-const ROW_CLASS = 'flex w-full items-center gap-[9px] px-[11px] py-[6px] text-left text-[11.5px] text-mg-body2';
+const ROW_CLASS = 'flex w-full items-center gap-[9px] px-[11px] py-[6px] text-left text-ui-lg text-mg-body2';
 const NAV_SELECTOR = 'input, [role^="menuitem"]';
 
 // Icono, marca de verify y texto de cada acción con botón propio; el panel Git los reutiliza.
@@ -184,7 +184,7 @@ function SearchBox({ inputRef, query, onQuery }: SearchBoxProps): React.JSX.Elem
         onChange={(e) => onQuery(e.target.value)}
         aria-label={t('chat.git.searchOrCreate')}
         placeholder={t('chat.git.searchOrCreate')}
-        className="min-w-0 flex-1 bg-transparent text-[11.5px] text-mg-text outline-none placeholder:text-mg-muted"
+        className="min-w-0 flex-1 bg-transparent text-ui-lg text-mg-text outline-none placeholder:text-mg-muted"
       />
     </label>
   );
@@ -281,7 +281,7 @@ function ActionRow({ state, lastFetchAt, onRun, onNewBranch }: ActionRowProps): 
 
 function SectionHeader({ text }: { readonly text: string }): React.JSX.Element {
   return (
-    <div role="presentation" className="px-[11px] pb-[3px] pt-[8px] text-[10px] font-medium uppercase tracking-wide text-mg-muted">
+    <div role="presentation" className="px-[11px] pb-[3px] pt-[8px] text-ui-xs font-medium text-mg-ter">
       {text}
     </div>
   );

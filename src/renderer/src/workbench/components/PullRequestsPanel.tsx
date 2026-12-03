@@ -79,7 +79,7 @@ function PanelBody({ tabId, conversationId }: { readonly tabId: string; readonly
   const link = linked.find((pr) => selected !== null && prKeyToString(pr.key) === prKeyToString(selected));
   return (
     <div data-pr-panel="true" className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-      <div className="flex shrink-0 items-center gap-[8px] border-b border-mg-border-subtle px-[10px] py-[6px] text-[10.5px] text-mg-body2">
+      <div className="flex shrink-0 items-center gap-[8px] border-b border-mg-border-subtle px-[10px] py-[6px] text-ui-sm text-mg-body2">
         <span className="min-w-0 flex-1 truncate font-mono">{repo === null ? '' : `${repo.owner}/${repo.repo}`}</span>
         <button aria-label={t('pr.reload')} data-tip={t('pr.reload')} disabled={panel.loading} onClick={() => void loadPrPanel(tabId)} className="text-mg-muted hover:text-mg-body">
           <Icon name="refresh" size={12} />
@@ -87,7 +87,7 @@ function PanelBody({ tabId, conversationId }: { readonly tabId: string; readonly
       </div>
       <Filters tabId={tabId} active={panel.state} />
       {panel.error !== null && (
-        <div data-pr-error role="alert" className="px-[10px] py-[6px] text-[10.5px] text-mg-danger">
+        <div data-pr-error role="alert" className="px-[10px] py-[6px] text-ui-sm text-mg-danger">
           {panel.error}
         </div>
       )}
@@ -119,7 +119,7 @@ function Filters({ tabId, active }: { readonly tabId: string; readonly active: P
           data-pr-filter={state}
           aria-pressed={state === active}
           onClick={() => void setPrListState(tabId, state)}
-          className={`rounded-full border px-[8px] py-[1px] text-[10.5px] ${state === active ? 'border-mg-border-emph bg-mg-sel text-mg-sel-ink' : 'border-mg-border-ctrl text-mg-body2 hover:bg-mg-hover'}`}
+          className={`rounded-full border px-[8px] py-[1px] text-ui-sm ${state === active ? 'border-mg-border-emph bg-mg-sel text-mg-sel-ink' : 'border-mg-border-ctrl text-mg-body2 hover:bg-mg-hover'}`}
         >
           {t(FILTER_LABELS[state])}
         </button>
@@ -152,10 +152,10 @@ function ConversationSection({ tabId, linked, selectedKey }: ConversationProps):
             <li key={key} data-pr-conv-row={key} className="flex flex-wrap items-center gap-[6px] rounded-mg-ctl px-[6px] py-[4px]">
               <button aria-pressed={key === selectedKey} onClick={() => void selectPr(tabId, pr.key)} className="flex min-w-0 flex-1 items-center gap-[6px] text-left hover:text-mg-body">
                 <span className="shrink-0 font-mono text-mg-ter">{`${pr.key.owner}/${pr.key.repo}#${pr.key.number}`}</span>
-                <span className="min-w-0 flex-1 truncate text-[11px] text-mg-body">{detail?.title ?? ''}</span>
+                <span className="min-w-0 flex-1 truncate text-ui-md text-mg-body">{detail?.title ?? ''}</span>
                 {detail !== undefined && <StateBadge pr={detail} />}
               </button>
-              {pr.primary && <span data-pr-primary className="text-[9.5px] text-mg-ter">{t('pr.primary')}</span>}
+              {pr.primary && <span data-pr-primary className="text-ui-2xs text-mg-ter">{t('pr.primary')}</span>}
               {!pr.primary && (
                 <button data-pr-action="primary" onClick={() => void link(tabId, pr.key, true)} className={BUTTON}>
                   {t('pr.makePrimary')}
@@ -209,10 +209,10 @@ function PrRow({ pr, selected, onSelect }: { readonly pr: PrSnapshot; readonly s
       >
         <span className="flex w-full items-center gap-[6px]">
           <span className="shrink-0 font-mono text-mg-ter">{`#${pr.number}`}</span>
-          <span className="min-w-0 flex-1 truncate text-[11.5px] text-mg-body">{pr.title}</span>
+          <span className="min-w-0 flex-1 truncate text-ui-lg text-mg-body">{pr.title}</span>
           <StateBadge pr={pr} />
         </span>
-        <span className="flex w-full items-center gap-[8px] text-[10px] text-mg-ter">
+        <span className="flex w-full items-center gap-[8px] text-ui-xs text-mg-ter">
           <span className="truncate">{t('pr.by', { author: pr.author })}</span>
           <ChecksSummary pr={pr} />
           <span className="ml-auto shrink-0">{sinceText(pr.updatedAt)}</span>

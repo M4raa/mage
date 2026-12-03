@@ -47,14 +47,14 @@ function CloseRunningTabBody({ tabId }: { readonly tabId: string }): React.JSX.E
         aria-describedby="close-tab-body"
         data-close-tab-dialog="true"
         onClick={(e) => e.stopPropagation()}
-        className="flex w-[440px] flex-col gap-[12px] rounded-mg-card border border-mg-border-pop bg-mg-panel p-[18px] text-[12px] mg-shadow-modal"
+        className="flex w-[440px] flex-col gap-[12px] rounded-mg-card border border-mg-border-pop bg-mg-panel p-[18px] text-ui-base mg-shadow-modal"
       >
-        <div id="close-tab-title" className="text-[13px] font-bold text-mg-text">
+        <div id="close-tab-title" className="text-ui-xl font-bold text-mg-text">
           {t('dialogs.closeTab.title')}
         </div>
         <div id="close-tab-body" className="flex flex-col gap-[6px] leading-[1.55] text-mg-body2">
           <p>{t('dialogs.closeTab.body', { title: displayTitle(title, t) })}</p>
-          <p className="text-[11px] text-mg-muted">{t('dialogs.closeTab.changeLater')}</p>
+          <p className="text-ui-md text-mg-muted">{t('dialogs.closeTab.changeLater')}</p>
         </div>
         <label className="inline-flex items-center gap-[7px] text-mg-body2">
           <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} />

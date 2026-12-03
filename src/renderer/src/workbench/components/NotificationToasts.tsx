@@ -75,7 +75,7 @@ function Toast({ notification }: { readonly notification: AppNotification }): Re
       onBlur={(e) => {
         if (!e.currentTarget.contains(e.relatedTarget)) setFocusWithin(false);
       }}
-      className={`pointer-events-auto rounded-mg-card border p-[8px_10px] text-[11px] mg-shadow-pop ${LEVEL_SKIN[notification.level]}`}
+      className={`pointer-events-auto rounded-mg-card border p-[8px_10px] text-ui-md mg-shadow-pop ${LEVEL_SKIN[notification.level]}`}
     >
       <NotificationContent notification={notification} titleId={titleId} onDismiss={() => dismissToast(id)} />
       {notification.timeoutMs !== null && (
@@ -107,7 +107,7 @@ export function NotificationContent({
           <span id={titleId} className="min-w-0 flex-1 font-medium [overflow-wrap:anywhere]">
             {title}
           </span>
-          {count > 1 && <span className="shrink-0 font-mono text-[10px] opacity-75" data-notification-count="true">×{count}</span>}
+          {count > 1 && <span className="shrink-0 font-mono text-ui-xs opacity-75" data-notification-count="true">×{count}</span>}
         </div>
         {/* Rutas y mensajes largos: dos lineas como mucho, el texto entero en el `title`. */}
         {body !== null && (
@@ -121,7 +121,7 @@ export function NotificationContent({
               <button
                 key={action.label}
                 onClick={() => runNotificationAction(notification.id, action)}
-                className="cursor-pointer rounded-[5px] border border-mg-border-ctrl px-[7px] py-[2px] text-[10.5px] hover:bg-mg-hover"
+                className="cursor-pointer rounded-[5px] border border-mg-border-ctrl px-[7px] py-[2px] text-ui-sm hover:bg-mg-hover"
               >
                 {action.label}
               </button>

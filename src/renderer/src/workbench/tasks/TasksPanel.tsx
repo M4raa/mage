@@ -15,7 +15,7 @@ export function TasksPanel(): React.JSX.Element {
   const tasks = useTaskStore((s) => s.tasks);
   const rows = useMemo(() => taskPanelRows(tasks), [tasks]);
   const open = useWorkbenchStore((s) => s.openScheduledTasks);
-  const action = 'flex items-center gap-[4px] rounded-mg-ctl border border-mg-border-ctrl px-[8px] py-[2px] text-[10.5px] text-mg-body2 hover:bg-mg-hover';
+  const action = 'flex items-center gap-[4px] rounded-mg-ctl border border-mg-border-ctrl px-[8px] py-[2px] text-ui-sm text-mg-body2 hover:bg-mg-hover';
   return (
     <div data-tasks-panel="true" className="flex min-h-0 flex-col">
       <div className="flex shrink-0 items-center justify-between gap-[8px] border-b border-mg-border-subtle px-[10px] py-[6px]">
@@ -57,8 +57,8 @@ function TaskRow({ row, onOpen }: { readonly row: TaskPanelRow; readonly onOpen:
       >
         <span aria-hidden="true" className={`h-[7px] w-[7px] shrink-0 rounded-full ${dot}`} />
         <span className="flex min-w-0 flex-1 flex-col">
-          <span className="truncate text-[12px] text-mg-body" title={row.name}>{row.name}</span>
-          <span className="truncate text-[10.5px] text-mg-muted">{statusText(row, t)}</span>
+          <span className="truncate text-ui-base text-mg-body" title={row.name}>{row.name}</span>
+          <span className="truncate text-ui-sm text-mg-muted">{statusText(row, t)}</span>
         </span>
       </button>
     </li>

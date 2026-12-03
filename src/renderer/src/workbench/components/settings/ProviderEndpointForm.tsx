@@ -74,10 +74,10 @@ function ToolAccessField({ label, text, onChange }: ToolAccessFieldProps): React
         rows={2}
         placeholder={`${t('settings.providers.toolAccess.placeholder')}\n*: -Bash\nqwen2.5-coder: Read, Glob`}
         aria-label={t('settings.providers.toolAccess.aria', { provider: label })}
-        className="w-full rounded-mg-ctl border border-mg-border-ctrl bg-mg-window px-[8px] py-[6px] font-mono text-[11.5px] text-mg-body outline-none placeholder:text-mg-muted"
+        className="w-full rounded-mg-ctl border border-mg-border-ctrl bg-mg-window px-[8px] py-[6px] font-mono text-ui-lg text-mg-body outline-none placeholder:text-mg-muted"
       />
       {errors.map((error) => (
-        <div key={error} role="alert" className="text-[11px] text-mg-danger">
+        <div key={error} role="alert" className="text-ui-md text-mg-danger">
           {error}
         </div>
       ))}

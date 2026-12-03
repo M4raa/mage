@@ -70,7 +70,7 @@ export function RecentProjects({
   if (projects.length === 0) return null;
   return (
     <div data-recent-projects="true" className="flex w-[min(520px,90%)] flex-col gap-[8px]">
-      <div className="text-left text-[9.5px] font-bold tracking-[.1em] text-mg-ter">{t('history.recentProjects.title')}</div>
+      <div className="text-left text-ui-2xs font-bold tracking-[.1em] text-mg-ter">{t('history.recentProjects.title')}</div>
       <div className="grid grid-cols-4 gap-[8px]">
         {projects.map((project) => (
           <button
@@ -83,8 +83,8 @@ export function RecentProjects({
               project.cwd === currentCwd ? 'border-mg-focus bg-mg-sel text-mg-sel-ink relative before:pointer-events-none before:absolute before:inset-y-0 before:left-0 before:w-[2px] before:bg-mg-sel-mark' : 'border-mg-border-emph'
             }`}
           >
-            <span className={`w-full truncate text-[12px] font-semibold ${project.cwd === currentCwd ? 'text-mg-sel-ink' : 'text-mg-text'}`}>{project.name}</span>
-            <span className="w-full truncate font-mono text-[10px] text-mg-muted">{shortenPath(project.cwd, 40)}</span>
+            <span className={`w-full truncate text-ui-base font-semibold ${project.cwd === currentCwd ? 'text-mg-sel-ink' : 'text-mg-text'}`}>{project.name}</span>
+            <span className="w-full truncate font-mono text-ui-xs text-mg-muted">{shortenPath(project.cwd, 40)}</span>
           </button>
         ))}
       </div>
@@ -97,7 +97,7 @@ export function RecentProjects({
               onClick={() => onPick(folder.cwd)}
               data-recent-folder={folder.cwd}
               title={folder.cwd}
-              className="flex items-center gap-[8px] rounded-mg-ctl px-[8px] py-[4px] text-left text-[11.5px] text-mg-body transition-colors duration-90 ease-out hover:bg-mg-hover"
+              className="flex items-center gap-[8px] rounded-mg-ctl px-[8px] py-[4px] text-left text-ui-lg text-mg-body transition-colors duration-90 ease-out hover:bg-mg-hover"
             >
               <Icon name="folder" size={12} className="flex-none text-mg-sec" />
               <span className="min-w-0 flex-1 truncate">{folder.name}</span>

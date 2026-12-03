@@ -149,7 +149,7 @@ export function McpExtensionsTab(): React.JSX.Element {
   return (
     <div className="flex flex-col gap-[12px]" data-mcp-extensions="true">
       <Note kind="warn">{t('mcp.extensions.warning')}</Note>
-      <p className="text-[11px] leading-[1.5] text-mg-ter">{t('mcp.extensions.loadedIn')}</p>
+      <p className="text-ui-md leading-[1.5] text-mg-ter">{t('mcp.extensions.loadedIn')}</p>
       {error !== null && <Note kind="err">{error}</Note>}
       {(list?.warnings ?? []).map((warning) => renderLocalized(t, warning)).map((warning) => (
         <Note key={warning} kind="warn">
@@ -176,11 +176,11 @@ function DesktopImport({ onImport }: { readonly onImport: (dirName: string) => v
   if (candidates.length === 0) return null;
   return (
     <section data-mcp-desktop-import="true" className="flex flex-col">
-      <h3 className="text-[12px] font-medium text-mg-ter">{t('mcp.extensions.desktopImport.title')}</h3>
-      <p className="mb-[6px] text-[11px] leading-[1.5] text-mg-ter">{t('mcp.extensions.desktopImport.hint')}</p>
+      <h3 className="text-ui-base font-medium text-mg-ter">{t('mcp.extensions.desktopImport.title')}</h3>
+      <p className="mb-[6px] text-ui-md leading-[1.5] text-mg-ter">{t('mcp.extensions.desktopImport.hint')}</p>
       <div className="border-t border-mg-border-subtle">
         {candidates.map((candidate) => (
-          <div key={candidate.dirName} data-mcp-desktop-candidate={candidate.dirName} className="flex items-center gap-[10px] border-b border-mg-border-subtle py-[10px] text-[12px]">
+          <div key={candidate.dirName} data-mcp-desktop-candidate={candidate.dirName} className="flex items-center gap-[10px] border-b border-mg-border-subtle py-[10px] text-ui-base">
             <span className="min-w-0 flex-1 text-mg-text">
               {candidate.displayName} <span className="text-mg-ter">{candidate.version}</span>
             </span>
@@ -214,12 +214,12 @@ function InstallDialog({
   return (
     <div className={MCP_DIALOG_SCRIM_CLASS} onClick={onClose}>
       <div role="dialog" aria-modal="true" aria-label={t('mcp.extensions.install.dialogAria')} data-mcp-install-dialog="true" onClick={(e) => e.stopPropagation()} onKeyDown={stopEscape(onClose)} className={MCP_DIALOG_PANEL_CLASS}>
-        <div className="text-[12.5px] font-bold text-mg-text">
+        <div className="text-ui-xl font-bold text-mg-text">
           {preview.replacesVersion === null
             ? t('mcp.extensions.install.titleInstall', { name: preview.displayName })
             : t('mcp.extensions.install.titleUpdate', { name: preview.displayName })}
         </div>
-        <dl className="grid grid-cols-[auto_1fr] gap-x-[10px] gap-y-[2px] text-[11px]">
+        <dl className="grid grid-cols-[auto_1fr] gap-x-[10px] gap-y-[2px] text-ui-md">
           <dt className="text-mg-sec">{t('mcp.extensions.install.version')}</dt>
           <dd>{preview.replacesVersion === null ? preview.version : `${preview.replacesVersion} → ${preview.version}`}</dd>
           <dt className="text-mg-sec">{t('mcp.extensions.install.author')}</dt>
@@ -231,7 +231,7 @@ function InstallDialog({
           <dt className="text-mg-sec">{t('mcp.extensions.install.contents')}</dt>
           <dd>{t('mcp.extensions.install.contentsValue', { files: preview.fileCount, kilobytes: Math.ceil(preview.unpackedBytes / BYTES_PER_KB) })}</dd>
         </dl>
-        <p className="text-[10.5px] text-mg-warn-text">{t('mcp.extensions.install.warning')}</p>
+        <p className="text-ui-sm text-mg-warn-text">{t('mcp.extensions.install.warning')}</p>
         <div className="flex justify-end gap-[8px]">
           <button onClick={onClose} className={BUTTON_CLASS}>
             {t('mcp.common.cancel')}

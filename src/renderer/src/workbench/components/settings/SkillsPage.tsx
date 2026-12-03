@@ -133,7 +133,7 @@ function SkillsHead({ accounts, accountDir, onAccount, onCatalog }: {
         aria-label={choice.ariaLabel}
         value={choice.value}
         onChange={(e) => choice.onChange(e.target.value)}
-        className="min-w-0 rounded-mg-ctl border border-mg-border-ctrl bg-mg-window px-[7px] py-[5px] text-[11.5px] text-mg-body"
+        className="min-w-0 rounded-mg-ctl border border-mg-border-ctrl bg-mg-window px-[7px] py-[5px] text-ui-lg text-mg-body"
       >
         {choice.options.map((option) => (
           <option key={option.id} value={option.id}>{option.label}</option>
@@ -168,7 +168,7 @@ function DiscardChangesConfirm({ name, items, onConfirm, onCancel }: DiscardChan
         onConfirm={confirm}
         onCancel={onCancel}
       />
-      {failure !== null && <span role="alert" className="text-[11px] text-mg-danger">{failure}</span>}
+      {failure !== null && <span role="alert" className="text-ui-md text-mg-danger">{failure}</span>}
     </div>
   );
 }
@@ -185,7 +185,7 @@ export function SkillsPage(): React.JSX.Element {
   const [discard, setDiscard] = useState<{ readonly name: string; readonly items: readonly string[] } | null>(null);
   const state = useSkillEntries(accountDir);
   const entries = useMemo(() => sortByName(state.entries ?? []), [state.entries]);
-  if (accountDir === null) return <SettingsPage wide><p className="text-[11.5px] text-mg-muted">{t('capabilities.noClaudeAccounts')}</p></SettingsPage>;
+  if (accountDir === null) return <SettingsPage wide><p className="text-ui-lg text-mg-muted">{t('capabilities.noClaudeAccounts')}</p></SettingsPage>;
   // Quitarla borra su carpeta (main) y la saca del catálogo cacheado; se vuelve a leer para que desaparezca de la lista.
   // Una del catálogo editada a mano no se toca: queda esperando la segunda confirmación y el pie dice por qué.
   const uninstall = async (entry: SkillEntry, discardChanges = false): Promise<void> => {

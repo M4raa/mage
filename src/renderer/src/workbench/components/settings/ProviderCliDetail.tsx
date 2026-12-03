@@ -60,7 +60,7 @@ function ExecutableField({ entry, probe, modelCount }: { readonly entry: Provide
   return (
     <FormField labelKey="settings.providers.field.executable" hint={<ModelsLine probe={probe} count={modelCount} />}>
       <div className="flex items-center gap-[8px]">
-        <div title={path} data-volatile-text="true" className="min-w-0 flex-1 truncate rounded-mg-ctl border border-mg-border-subtle bg-mg-code px-[8px] py-[6px] font-mono text-[11.5px] text-mg-body2">
+        <div title={path} data-volatile-text="true" className="min-w-0 flex-1 truncate rounded-mg-ctl border border-mg-border-subtle bg-mg-code px-[8px] py-[6px] font-mono text-ui-lg text-mg-body2">
           {path}
         </div>
         <button

@@ -72,7 +72,7 @@ function MemoryList({
   const groups = useMemo(() => groupByType(notes), [notes]);
   return (
     <div className="flex h-full flex-col">
-      <div className="flex shrink-0 items-center justify-between border-b border-mg-border-subtle px-[10px] py-[6px] text-[10px] text-mg-ter">
+      <div className="flex shrink-0 items-center justify-between border-b border-mg-border-subtle px-[10px] py-[6px] text-ui-xs text-mg-ter">
         <span className="font-bold tracking-[.06em]">{t('chat.memory.title', { count: notes.length })}</span>
         <button onClick={onRefresh} data-tip={t('chat.memory.refresh')} className="flex h-4 w-4 items-center justify-center rounded-[4px] text-mg-muted hover:text-mg-body">
           ⟳
@@ -81,7 +81,7 @@ function MemoryList({
       <div className="flex-1 overflow-y-auto px-[10px] py-[8px]">
         {groups.map(({ type, items }) => (
           <div key={type} className="mb-[10px]">
-            <div className="mb-[4px] text-[9px] font-bold uppercase tracking-[.08em] text-mg-muted">{t(TYPE_LABEL_KEY[type])}</div>
+            <div className="mb-[4px] text-ui-3xs font-medium text-mg-ter">{t(TYPE_LABEL_KEY[type])}</div>
             <ul className="flex flex-col gap-[3px]">
               {items.map((note) => (
                 <li key={note.fileName}>
@@ -90,8 +90,8 @@ function MemoryList({
                     className="flex w-full flex-col gap-[1px] rounded-mg-ctl border border-mg-border-subtle px-[8px] py-[5px] text-left hover:bg-mg-hover"
                     data-tip={note.fileName}
                   >
-                    <span className="truncate text-[11px] text-mg-body2">{note.name}</span>
-                    {note.description !== null && <span className="line-clamp-2 text-[10px] text-mg-ter">{note.description}</span>}
+                    <span className="truncate text-ui-md text-mg-body2">{note.name}</span>
+                    {note.description !== null && <span className="line-clamp-2 text-ui-xs text-mg-ter">{note.description}</span>}
                   </button>
                 </li>
               ))}
@@ -119,15 +119,15 @@ function MemoryDetail({
   return (
     <div className="flex h-full flex-col">
       <div className="flex shrink-0 items-center gap-[8px] border-b border-mg-border-subtle px-[10px] py-[6px]">
-        <button onClick={onBack} className="shrink-0 rounded-[4px] px-[6px] py-[2px] text-[11px] text-mg-body2 hover:bg-mg-hover" data-tip={t('chat.memory.backTip')}>
+        <button onClick={onBack} className="shrink-0 rounded-[4px] px-[6px] py-[2px] text-ui-md text-mg-body2 hover:bg-mg-hover" data-tip={t('chat.memory.backTip')}>
           {t('chat.memory.back')}
         </button>
-        <span className="shrink-0 rounded-[4px] bg-mg-sel px-[5px] py-[1px] text-[9px] text-mg-sel-ink">{t(TYPE_LABEL_KEY[note.type])}</span>
+        <span className="shrink-0 rounded-[4px] bg-mg-sel px-[5px] py-[1px] text-ui-3xs text-mg-sel-ink">{t(TYPE_LABEL_KEY[note.type])}</span>
       </div>
       <div className="flex-1 overflow-y-auto px-[12px] py-[10px]">
-        <div className="text-[12px] font-bold text-mg-text">{note.name}</div>
-        {note.description !== null && <div className="mt-[2px] text-[10.5px] italic text-mg-ter">{note.description}</div>}
-        <div className="mt-[10px] whitespace-pre-wrap break-words text-[11px] leading-[1.55] text-mg-body2">
+        <div className="text-ui-base font-bold text-mg-text">{note.name}</div>
+        {note.description !== null && <div className="mt-[2px] text-ui-sm italic text-mg-ter">{note.description}</div>}
+        <div className="mt-[10px] whitespace-pre-wrap break-words text-ui-md leading-[1.55] text-mg-body2">
           {renderBodyNodes(note.body, linkByRaw, onNavigate)}
         </div>
       </div>

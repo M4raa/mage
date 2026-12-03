@@ -33,7 +33,7 @@ export function NotificationBell(): React.JSX.Element {
       >
         <AnimatedIcon name="bell" size={12} animation="swing" trigger={ring} />
         {unread > 0 && (
-          <span className="rounded-full bg-mg-activity px-[4px] font-mono text-[9px] leading-[13px] text-mg-window" data-notification-unread="true">
+          <span className="rounded-full bg-mg-activity px-[4px] font-mono text-ui-3xs leading-[13px] text-mg-window" data-notification-unread="true">
             {unread}
           </span>
         )}
@@ -68,10 +68,10 @@ function CenterPanel({ onClose }: { readonly onClose: () => void }): React.JSX.E
       aria-label={t('notifications.center.panelLabel')}
       data-notification-center="true"
       style={{ zIndex: 9999 }}
-      className="absolute top-[calc(100%_+_10px)] right-0 flex max-h-[min(420px,70vh)] w-[340px] flex-col rounded-mg-card border border-mg-border-pop bg-mg-popover text-[11px] text-mg-body mg-shadow-pop"
+      className="absolute top-[calc(100%_+_10px)] right-0 flex max-h-[min(420px,70vh)] w-[340px] flex-col rounded-mg-card border border-mg-border-pop bg-mg-popover text-ui-md text-mg-body mg-shadow-pop"
     >
       <div className="flex items-center gap-[6px] border-b border-mg-border-subtle p-[8px_10px]">
-        <span className="flex-1 text-[9.5px] font-bold tracking-[.08em] text-mg-ter">{t('notifications.center.heading')}</span>
+        <span className="flex-1 text-ui-2xs font-bold tracking-[.08em] text-mg-ter">{t('notifications.center.heading')}</span>
         <button onClick={markNotificationsRead} disabled={!anyUnread} className="cursor-pointer rounded-[5px] px-[6px] py-[1px] text-mg-sec hover:bg-mg-hover disabled:cursor-default disabled:opacity-40">
           {t('notifications.center.markRead')}
         </button>
@@ -86,7 +86,7 @@ function CenterPanel({ onClose }: { readonly onClose: () => void }): React.JSX.E
           {history.map((n) => (
             <li key={n.id} data-notification-entry={n.id} data-read={n.read} className="flex flex-col gap-[2px] border-b border-mg-border-subtle p-[8px_10px] last:border-b-0">
               <NotificationContent notification={n} titleId={`notification-entry-${n.id}`} />
-              <span className="pl-[22px] text-[9.5px] text-mg-muted">
+              <span className="pl-[22px] text-ui-2xs text-mg-muted">
                 {!n.read && <span className="mr-[5px] inline-block h-[5px] w-[5px] rounded-full bg-mg-activity" aria-label={t('notifications.center.unreadMark')} />}
                 {formatClockTime(n.createdAtMs)}
               </span>

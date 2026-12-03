@@ -49,7 +49,7 @@ const DRAG: React.CSSProperties = { WebkitAppRegion: 'drag' } as React.CSSProper
 const NO_DRAG: React.CSSProperties = { WebkitAppRegion: 'no-drag' } as React.CSSProperties;
 
 const ACTION_BUTTON =
-  'rounded-[5px] bg-mg-block px-[7px] py-[3px] text-[10px] text-mg-body hover:bg-mg-hover disabled:opacity-50';
+  'rounded-[5px] bg-mg-block px-[7px] py-[3px] text-ui-xs text-mg-body hover:bg-mg-hover disabled:opacity-50';
 
 // Ventana del WIDGET ACOMPAÑANTE (F9): píldora plegada o lista expandida de sesiones. Recibe el snapshot del
 // renderer principal y las sesiones vivas de main; contesta permisos y preguntas sencillas y lleva a la conversación.
@@ -109,7 +109,7 @@ function WidgetPill({ summary, prefs, update }: {
     <div data-widget-pill style={DRAG} className="flex h-full items-center gap-[7px] px-[10px]">
       <MageMark size={12} />
       <span className="h-[7px] w-[7px] shrink-0 rounded-full" style={{ background: color }} />
-      <span className="min-w-0 flex-1 truncate text-[11px] text-mg-text">{pillText(summary, t)}</span>
+      <span className="min-w-0 flex-1 truncate text-ui-md text-mg-text">{pillText(summary, t)}</span>
       {prefs?.doNotDisturb === true && (
         <span data-widget-dnd-indicator title={t('app.widget.dndOn')} className="h-[5px] w-[5px] shrink-0 rounded-full bg-mg-muted" />
       )}
@@ -156,7 +156,7 @@ function WidgetHeader({ prefs, update }: {
       style={DRAG}
       className="flex shrink-0 items-center justify-between border-b border-mg-border bg-mg-rail px-[10px] py-[7px]"
     >
-      <span className="flex items-center gap-[5px] text-[11px] font-bold tracking-[.06em] text-mg-text"><MageMark size={12} /> MAGE</span>
+      <span className="flex items-center gap-[5px] text-ui-md font-bold tracking-[.06em] text-mg-text"><MageMark size={12} /> MAGE</span>
       <span style={NO_DRAG} className="flex items-center gap-[8px]">
         <button
           data-widget-dnd
@@ -178,7 +178,7 @@ function WidgetHeader({ prefs, update }: {
         <button
           onClick={() => void window.mage.setWidgetEnabled(false)}
           title={t('app.widget.hide')}
-          className="text-[13px] leading-none text-mg-muted hover:text-mg-body"
+          className="text-ui-xl leading-none text-mg-muted hover:text-mg-body"
         >
           ✕
         </button>
@@ -194,7 +194,7 @@ function AlertList({ alerts }: { readonly alerts: readonly WidgetAlert[] }): Rea
       {alerts.map((alert, i) => (
         <div
           key={i}
-          className="flex min-w-0 items-center gap-[6px] rounded-mg-ctl px-[8px] py-[5px] text-[10.5px]"
+          className="flex min-w-0 items-center gap-[6px] rounded-mg-ctl px-[8px] py-[5px] text-ui-sm"
           style={{ background: 'var(--color-mg-code)', color: SEVERITY_COLOR[alert.severity] }}
         >
           <Icon name={alert.severity === 'critical' ? 'error' : 'warning'} size={12} />
@@ -211,7 +211,7 @@ function RowList({ rows, actions }: { readonly rows: readonly WidgetRow[]; reado
     <div className="flex flex-col gap-[4px]">
       <SectionTitle>{t('app.widget.agentsTitle')}</SectionTitle>
       {rows.length === 0 ? (
-        <div className="px-[2px] py-[4px] text-[10.5px] text-mg-muted">{t('app.widget.noConversations')}</div>
+        <div className="px-[2px] py-[4px] text-ui-sm text-mg-muted">{t('app.widget.noConversations')}</div>
       ) : (
         rows.map((row) => <WidgetRowView key={row.key} row={row} actions={actions} />)
       )}
@@ -236,8 +236,8 @@ function WidgetRowView({ row, actions }: { readonly row: WidgetRow; readonly act
       >
         <span className="h-[8px] w-[8px] shrink-0 rounded-[2px]" style={{ background: row.accentBase }} />
         <span className="flex min-w-0 flex-1 flex-col">
-          <span className="truncate text-[11px] text-mg-body" title={title}>{title}</span>
-          <span className="truncate text-[9.5px] text-mg-muted" title={row.accountAlias}>{row.accountAlias}</span>
+          <span className="truncate text-ui-md text-mg-body" title={title}>{title}</span>
+          <span className="truncate text-ui-2xs text-mg-muted" title={row.accountAlias}>{row.accountAlias}</span>
         </span>
         <StatusChip status={row.status} />
       </button>
@@ -252,7 +252,7 @@ function WidgetRowView({ row, actions }: { readonly row: WidgetRow; readonly act
 function StatusChip({ status }: { readonly status: WidgetSessionStatus }): React.JSX.Element {
   const t = useT();
   return (
-    <span className="flex shrink-0 items-center gap-[4px] text-[9.5px]" style={{ color: STATUS_COLOR[status] }}>
+    <span className="flex shrink-0 items-center gap-[4px] text-ui-2xs" style={{ color: STATUS_COLOR[status] }}>
       <span className="h-[6px] w-[6px] rounded-full" style={{ background: STATUS_COLOR[status] }} />
       {t(STATUS_LABEL[status])}
     </span>
@@ -263,7 +263,7 @@ function StopButton({ row, actions }: { readonly row: WidgetRow; readonly action
   const t = useT();
   if (!row.canStop || row.sessionId === null) return null;
   const sessionId = row.sessionId;
-  if (actions.stopFailed.has(sessionId)) return <span className="text-[9.5px] text-mg-muted">{t('app.widget.stopInApp')}</span>;
+  if (actions.stopFailed.has(sessionId)) return <span className="text-ui-2xs text-mg-muted">{t('app.widget.stopInApp')}</span>;
   return (
     <button
       data-widget-stop
@@ -287,16 +287,16 @@ function RequestView({ row, request, actions }: {
     <div
       data-widget-request-id={request.requestId}
       data-widget-request-kind={request.kind}
-      className="flex flex-col gap-[4px] rounded-mg-ctl px-[6px] py-[5px] text-[10.5px]"
+      className="flex flex-col gap-[4px] rounded-mg-ctl px-[6px] py-[5px] text-ui-sm"
       style={{ background: 'var(--color-mg-code)' }}
     >
       <RequestBody request={request} />
       {actions.late.has(request.requestId) ? (
-        <span data-widget-late className="text-[9.5px] text-mg-muted">{t('app.widget.alreadyAnswered')}</span>
+        <span data-widget-late className="text-ui-2xs text-mg-muted">{t('app.widget.alreadyAnswered')}</span>
       ) : (
         <RequestActions row={row} request={request} actions={actions} />
       )}
-      {actions.failed.has(request.requestId) && <span className="text-[9.5px] text-mg-muted">{t('app.widget.answerFailed')}</span>}
+      {actions.failed.has(request.requestId) && <span className="text-ui-2xs text-mg-muted">{t('app.widget.answerFailed')}</span>}
     </div>
   );
 }
@@ -308,7 +308,7 @@ function RequestBody({ request }: { readonly request: WidgetRequestView }): Reac
   return (
     <>
       <span className="text-mg-body">{t('app.widget.permissionAsks', { tool: request.tool })}</span>
-      {request.detail !== null && <span className="truncate font-mono text-[9.5px] text-mg-muted" title={request.detail}>{request.detail}</span>}
+      {request.detail !== null && <span className="truncate font-mono text-ui-2xs text-mg-muted" title={request.detail}>{request.detail}</span>}
     </>
   );
 }
@@ -369,7 +369,7 @@ function UsageBar({ label, usage }: { readonly label: string; readonly usage: Wi
   const color = SEVERITY_COLOR[severityForPct(usage.pct)];
   return (
     <div className="flex flex-col gap-[3px]">
-      <div className="flex items-center justify-between text-[9.5px] text-mg-ter">
+      <div className="flex items-center justify-between text-ui-2xs text-mg-ter">
         <span>{label}</span>
         <span>
           {usage.pct}% · {usage.label}
@@ -383,5 +383,5 @@ function UsageBar({ label, usage }: { readonly label: string; readonly usage: Wi
 }
 
 function SectionTitle({ children }: { readonly children: React.ReactNode }): React.JSX.Element {
-  return <span className="px-[2px] text-[9px] font-bold tracking-[.09em] text-mg-ter">{children}</span>;
+  return <span className="px-[2px] text-ui-3xs font-bold tracking-[.09em] text-mg-ter">{children}</span>;
 }

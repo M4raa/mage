@@ -39,23 +39,23 @@ export function ToolsPanel(): React.JSX.Element {
           onChange={(e) => setQuery(e.target.value)}
           aria-label={t('chat.tools.searchAria')}
           placeholder={t('chat.tools.searchPlaceholder')}
-          className="min-w-0 flex-1 rounded-mg-ctl border border-mg-border-ctrl bg-mg-code p-[4px_8px] text-[11px] text-mg-text placeholder:text-mg-muted"
+          className="min-w-0 flex-1 rounded-mg-ctl border border-mg-border-ctrl bg-mg-code p-[4px_8px] text-ui-md text-mg-text placeholder:text-mg-muted"
         />
-        <span className="flex-none text-[10px] text-mg-muted">{tools.length}</span>
+        <span className="flex-none text-ui-xs text-mg-muted">{tools.length}</span>
       </div>
       <div className="flex min-h-0 flex-col gap-[10px] overflow-y-auto p-[10px]">
         {groups.length === 0 ? (
-          <div className="text-[11px] text-mg-muted">{t('chat.tools.noMatch', { query })}</div>
+          <div className="text-ui-md text-mg-muted">{t('chat.tools.noMatch', { query })}</div>
         ) : (
           groups.map((group) => (
             <section key={group.origin} className="flex flex-col gap-[2px]">
-              <div className="text-[9.5px] font-bold uppercase tracking-[.07em] text-mg-ter">
+              <div className="text-ui-2xs font-medium text-mg-ter">
                 {group.origin === BUILTIN_GROUP ? t('chat.tools.builtinGroup') : group.origin} ({group.tools.length})
               </div>
               {group.tools.map((tool) => (
                 // `title` con el nombre COMPLETO: dentro de un grupo de MCP se pinta el corto, y el
                 // largo es el que hace falta para una regla de permisos o un `--allowedTools`.
-                <div key={tool.name} title={tool.name} className="rounded-mg-ctl p-[3px_6px] font-mono text-[11px] text-mg-body hover:bg-mg-hover">
+                <div key={tool.name} title={tool.name} className="rounded-mg-ctl p-[3px_6px] font-mono text-ui-md text-mg-body hover:bg-mg-hover">
                   {tool.label}
                 </div>
               ))}
@@ -76,7 +76,7 @@ function ExtensionsSection({ extensions }: { readonly extensions: SessionExtensi
   return (
     <section data-session-extensions="true" className="flex flex-col gap-[6px] border-t border-mg-border-subtle pt-[8px]">
       {extensions.pluginErrors.length > 0 && (
-        <div role="alert" className="rounded-mg-ctl border border-mg-danger-border bg-mg-danger-bg p-[6px_8px] text-[10.5px] text-mg-danger">
+        <div role="alert" className="rounded-mg-ctl border border-mg-danger-border bg-mg-danger-bg p-[6px_8px] text-ui-sm text-mg-danger">
           {extensions.pluginErrors.map((error) => (
             <div key={error}>{error}</div>
           ))}
@@ -100,12 +100,12 @@ function ExtensionList({
 }): React.JSX.Element {
   return (
     <details data-extension-list={id}>
-      <summary className="cursor-pointer text-[9.5px] font-bold uppercase tracking-[.07em] text-mg-ter">
+      <summary className="cursor-pointer text-ui-2xs font-medium text-mg-ter">
         {title} ({items.length})
       </summary>
       <div className="mt-[3px] flex flex-col gap-[2px]">
         {items.map((item) => (
-          <div key={item.key} title={item.tip} className="truncate rounded-mg-ctl p-[2px_6px] font-mono text-[11px] text-mg-body">
+          <div key={item.key} title={item.tip} className="truncate rounded-mg-ctl p-[2px_6px] font-mono text-ui-md text-mg-body">
             {item.label}
           </div>
         ))}

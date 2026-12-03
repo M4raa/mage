@@ -49,7 +49,7 @@ function RateLimitBannerBody(): React.JSX.Element | null {
   return (
     <div
       role="status"
-      className="mx-[10px] mb-[6px] flex flex-wrap items-center gap-[8px] rounded-mg-card border border-mg-warn-border bg-mg-warn-bg p-[8px_11px] text-[11.5px] text-mg-body"
+      className="mx-[10px] mb-[6px] flex flex-wrap items-center gap-[8px] rounded-mg-card border border-mg-warn-border bg-mg-warn-bg p-[8px_11px] text-ui-lg text-mg-body"
     >
       {/* El mismo texto de Mage que la linea del hilo; el del CLI, en ingles, en el tooltip (P-028, 20). */}
       <span className="min-w-0 flex-1" {...(notice.summary.length === 0 ? {} : { 'data-tip': notice.summary })}>

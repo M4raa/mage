@@ -17,7 +17,7 @@ interface ScheduleFieldsProps {
 function LabeledField({ label, children }: { readonly label: string; readonly children: React.ReactNode }): React.JSX.Element {
   return (
     <label className="flex flex-col gap-[4px]">
-      <span className="text-[10.5px] font-bold tracking-[.06em] text-mg-ter">{label.toUpperCase()}</span>
+      <span className="text-ui-sm font-bold tracking-[.06em] text-mg-ter">{label.toUpperCase()}</span>
       {children}
     </label>
   );

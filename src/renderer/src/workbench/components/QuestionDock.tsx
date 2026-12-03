@@ -166,7 +166,7 @@ function QuestionDockBody({ block, tabId }: { readonly block: QuestionBlock; rea
         />
         <DockFooter last={isLast(state)} onSkip={onSkip} onNext={() => run({ type: 'next' })} onSubmit={() => run({ type: 'submit' })} />
         {error !== null && (
-          <div role="alert" className="px-[12px] pb-[8px] text-[10.5px] text-mg-danger">
+          <div role="alert" className="px-[12px] pb-[8px] text-ui-sm text-mg-danger">
             {error}
           </div>
         )}
@@ -207,7 +207,7 @@ function DockSteps({ questions, state, onGo }: { readonly questions: readonly As
             data-question-step-tab={index}
             data-answered={answered ? 'true' : undefined}
             onClick={() => onGo(index)}
-            className={`flex flex-none items-center gap-[5px] rounded-full border px-[9px] py-[2px] text-[10.5px] transition-colors duration-90 ${
+            className={`flex flex-none items-center gap-[5px] rounded-full border px-[9px] py-[2px] text-ui-sm transition-colors duration-90 ${
               current ? 'border-mg-focus bg-mg-sel text-mg-sel-ink' : 'border-mg-border-subtle text-mg-sec hover:bg-mg-hover'
             }`}
           >
@@ -217,7 +217,7 @@ function DockSteps({ questions, state, onGo }: { readonly questions: readonly As
           </button>
         );
       })}
-      <span data-question-counter="true" aria-live="polite" className="ml-auto flex-none pl-[6px] text-[10.5px] tabular-nums text-mg-muted">
+      <span data-question-counter="true" aria-live="polite" className="ml-auto flex-none pl-[6px] text-ui-sm tabular-nums text-mg-muted">
         {t('prompt.question.counter', { step: state.step + 1, total: questions.length })}
       </span>
     </div>
@@ -229,8 +229,8 @@ function DockHeader({ question, onClose }: { readonly question: AskQuestion; rea
   return (
     <div className="flex items-start gap-[10px] p-[10px_12px_4px]">
       <div className="flex min-w-0 flex-1 flex-col gap-[2px]">
-        <div className="text-[12px] font-semibold leading-[1.45] text-mg-text">{question.question}</div>
-        <div data-question-kind={question.multiSelect ? 'multi' : 'single'} className="text-[10.5px] text-mg-muted">
+        <div className="text-ui-base font-semibold leading-[1.45] text-mg-text">{question.question}</div>
+        <div data-question-kind={question.multiSelect ? 'multi' : 'single'} className="text-ui-sm text-mg-muted">
           {question.multiSelect ? t('prompt.question.pickMany') : t('prompt.question.pickOne')}
         </div>
       </div>
@@ -282,10 +282,10 @@ function DockOptions({
           >
             <ChoiceMark multi={question.multiSelect} selected={selected} />
             <span className="flex min-w-0 flex-1 flex-col gap-[1px]">
-              <span className="text-[11.5px] text-mg-text">{option.label}</span>
-              {option.description.length > 0 && <span className="text-[10.5px] leading-[1.45] text-mg-muted">{option.description}</span>}
+              <span className="text-ui-lg text-mg-text">{option.label}</span>
+              {option.description.length > 0 && <span className="text-ui-sm leading-[1.45] text-mg-muted">{option.description}</span>}
             </span>
-            {index < 9 && <span aria-hidden="true" className="flex-none font-mono text-[10px] text-mg-muted">{index + 1}</span>}
+            {index < 9 && <span aria-hidden="true" className="flex-none font-mono text-ui-xs text-mg-muted">{index + 1}</span>}
           </button>
         );
       })}
@@ -309,7 +309,7 @@ function OtherRow({ question, value, highlighted, onChange }: { readonly questio
         onChange={(e) => onChange(e.target.value)}
         aria-label={t('prompt.question.other')}
         placeholder={t('prompt.question.otherPlaceholder')}
-        className="min-w-0 flex-1 bg-transparent text-[11.5px] text-mg-text outline-none placeholder:text-mg-muted"
+        className="min-w-0 flex-1 bg-transparent text-ui-lg text-mg-text outline-none placeholder:text-mg-muted"
       />
     </div>
   );
@@ -317,7 +317,7 @@ function OtherRow({ question, value, highlighted, onChange }: { readonly questio
 
 function DockFooter({ last, onSkip, onNext, onSubmit }: { readonly last: boolean; readonly onSkip: () => void; readonly onNext: () => void; readonly onSubmit: () => void }): React.JSX.Element {
   const t = useT();
-  const secondary = 'rounded-mg-ctl border border-mg-border-ctrl px-[10px] py-[4px] text-[11px] text-mg-body2 hover:bg-mg-hover';
+  const secondary = 'rounded-mg-ctl border border-mg-border-ctrl px-[10px] py-[4px] text-ui-md text-mg-body2 hover:bg-mg-hover';
   return (
     <div className="flex items-center justify-end gap-[8px] border-t border-mg-border-subtle p-[7px_12px]">
       <button onClick={onSkip} className={secondary}>
@@ -328,7 +328,7 @@ function DockFooter({ last, onSkip, onNext, onSubmit }: { readonly last: boolean
           {t('prompt.question.advance')}
         </button>
       )}
-      <button onClick={onSubmit} className="rounded-mg-ctl bg-mg-primary px-[11px] py-[4px] text-[11px] font-semibold text-mg-primary-ink">
+      <button onClick={onSubmit} className="rounded-mg-ctl bg-mg-primary px-[11px] py-[4px] text-ui-md font-semibold text-mg-primary-ink">
         {t('prompt.question.submit')}
       </button>
     </div>

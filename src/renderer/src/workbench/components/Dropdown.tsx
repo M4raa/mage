@@ -123,7 +123,7 @@ export function Dropdown({
         aria-label={ariaLabel}
         data-tip={tip}
         {...triggerData}
-        className={`shrink-0 cursor-pointer self-center ${bare ? 'rounded-[4px] px-[3px]' : 'rounded-full border border-mg-border-ctrl px-[8px] py-[2px]'} bg-transparent text-[10.5px] text-mg-text outline-none transition-colors duration-90 ease-out ${triggerClassName}`}
+        className={`shrink-0 cursor-pointer self-center ${bare ? 'rounded-[4px] px-[3px]' : 'rounded-full border border-mg-border-ctrl px-[8px] py-[2px]'} bg-transparent text-ui-sm text-mg-text outline-none transition-colors duration-90 ease-out ${triggerClassName}`}
       >
         {leading === undefined ? (
           selectedLabel
@@ -154,7 +154,7 @@ export function Dropdown({
                 aria-label={ariaLabel}
                 onKeyDown={onListKeyDown}
                 style={{ position: 'fixed', left, top, zIndex: 9999 }}
-                className="max-h-[70vh] w-[170px] overflow-y-auto rounded-mg-card border border-mg-border-pop bg-mg-popover py-[4px] text-[11.5px] text-mg-body mg-shadow-pop"
+                className="max-h-[70vh] w-[170px] overflow-y-auto rounded-mg-card border border-mg-border-pop bg-mg-popover py-[4px] text-ui-lg text-mg-body mg-shadow-pop"
               >
                 {options.map((o) => (
                   <button

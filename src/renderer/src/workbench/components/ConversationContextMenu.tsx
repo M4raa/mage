@@ -102,9 +102,9 @@ export function ConversationContextMenu({
         exit="exit"
         role="menu"
         style={{ position: 'fixed', left, top, zIndex: 9999 }}
-        className="w-[210px] overflow-hidden rounded-mg-card border border-mg-border-pop bg-mg-popover py-[4px] text-[11.5px] text-mg-body mg-shadow-pop"
+        className="w-[210px] overflow-hidden rounded-mg-card border border-mg-border-pop bg-mg-popover py-[4px] text-ui-lg text-mg-body mg-shadow-pop"
       >
-        <div className="truncate px-[10px] py-[5px] text-[10px] text-mg-muted">{target.title}</div>
+        <div className="truncate px-[10px] py-[5px] text-ui-xs text-mg-muted">{target.title}</div>
         <div className="my-[3px] h-px bg-mg-border-subtle" />
 
         {/* Abrir (reanudar) ESTA conversacion en una pestaña nueva. */}
@@ -136,7 +136,7 @@ export function ConversationContextMenu({
 
         {onAssignProject !== undefined && (
           <>
-            <div className="px-[10px] pt-[5px] text-[9.5px] font-bold tracking-[.06em] text-mg-ter">{t('sidebar.contextMenu.projectHeader')}</div>
+            <div className="px-[10px] pt-[5px] text-ui-2xs font-bold tracking-[.06em] text-mg-ter">{t('sidebar.contextMenu.projectHeader')}</div>
             {projects.map((project) => <MenuItem key={project.id} onClick={() => onAssignProject(project.id)}>{project.name}</MenuItem>)}
             <MenuItem onClick={() => onAssignProject(null)}>{t('sidebar.contextMenu.removeFromProject')}</MenuItem>
             <div className="my-[3px] h-px bg-mg-border-subtle" />
@@ -145,7 +145,7 @@ export function ConversationContextMenu({
         {/* Mover a otra cuenta. */}
         {otherAccounts.length > 0 && (
           <>
-            <div className="px-[10px] pt-[5px] text-[9.5px] font-bold tracking-[.06em] text-mg-ter">{t('sidebar.contextMenu.moveToAccountHeader')}</div>
+            <div className="px-[10px] pt-[5px] text-ui-2xs font-bold tracking-[.06em] text-mg-ter">{t('sidebar.contextMenu.moveToAccountHeader')}</div>
             {otherAccounts.map((account) => (
               <MenuItem key={account.id} disabled={!hasSession} onClick={() => onMove(account.id)}>
                 <span className="inline-flex items-center gap-[7px]">
@@ -165,14 +165,14 @@ export function ConversationContextMenu({
               <MenuItem onClick={() => setConfirmingUpdate(true)}>{t('history.legacyCodex.update')}</MenuItem>
             ) : (
               <div data-legacy-update-confirm="true" className="px-[10px] py-[6px]">
-                <div className="mb-[6px] text-[10.5px] text-mg-body">{t('history.legacyCodex.confirm')}</div>
+                <div className="mb-[6px] text-ui-sm text-mg-body">{t('history.legacyCodex.confirm')}</div>
                 <div className="flex justify-end gap-[6px]">
-                  <button onClick={onClose} className="rounded-[5px] border border-mg-border-emph px-[8px] py-[3px] text-[10.5px] text-mg-body2 hover:bg-mg-hover">
+                  <button onClick={onClose} className="rounded-[5px] border border-mg-border-emph px-[8px] py-[3px] text-ui-sm text-mg-body2 hover:bg-mg-hover">
                     {t('chat.rewind.cancel')}
                   </button>
                   <button
                     onClick={() => { onClose(); legacy.update(); }}
-                    className="rounded-[5px] bg-mg-sel px-[8px] py-[3px] text-[10.5px] font-semibold text-mg-sel-ink hover:bg-mg-hover"
+                    className="rounded-[5px] bg-mg-sel px-[8px] py-[3px] text-ui-sm font-semibold text-mg-sel-ink hover:bg-mg-hover"
                   >
                     {t('history.legacyCodex.update')}
                   </button>
@@ -191,17 +191,17 @@ export function ConversationContextMenu({
           </MenuItem>
         ) : (
           <div className="px-[10px] py-[6px]">
-            <div className="mb-[6px] text-[10.5px] text-mg-danger">{t('sidebar.contextMenu.deleteConfirm')}</div>
+            <div className="mb-[6px] text-ui-sm text-mg-danger">{t('sidebar.contextMenu.deleteConfirm')}</div>
             <div className="flex justify-end gap-[6px]">
               <button
                 onClick={onClose}
-                className="rounded-[5px] border border-mg-border-emph px-[8px] py-[3px] text-[10.5px] text-mg-body2 hover:bg-mg-hover"
+                className="rounded-[5px] border border-mg-border-emph px-[8px] py-[3px] text-ui-sm text-mg-body2 hover:bg-mg-hover"
               >
                 {t('sidebar.contextMenu.deleteCancel')}
               </button>
               <button
                 onClick={onDelete}
-                className="rounded-[5px] bg-mg-danger-strong px-[8px] py-[3px] text-[10.5px] font-semibold text-mg-danger-ink hover:bg-mg-danger-strong-hover"
+                className="rounded-[5px] bg-mg-danger-strong px-[8px] py-[3px] text-ui-sm font-semibold text-mg-danger-ink hover:bg-mg-danger-strong-hover"
               >
                 {t('sidebar.contextMenu.deleteAccept')}
               </button>

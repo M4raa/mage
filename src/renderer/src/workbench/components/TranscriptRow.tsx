@@ -29,7 +29,7 @@ export function TranscriptRow({
 
   const selected = selectedIndex === index;
   return (
-    <div style={style} className="border-b border-mg-border-subtle px-[10px] font-mono text-[10.5px]">
+    <div style={style} className="border-b border-mg-border-subtle px-[10px] font-mono text-ui-sm">
       <button
         onClick={() => onSelect(index)}
         aria-pressed={selected}
@@ -38,7 +38,7 @@ export function TranscriptRow({
         }`}
       >
         <span className="shrink-0 text-mg-ter">{entry.index + 1}</span>
-        <span className={`shrink-0 rounded-[4px] px-[5px] py-[1px] text-[9px] ${categoryBadgeClass(entry.category)}`}>
+        <span className={`shrink-0 rounded-[4px] px-[5px] py-[1px] text-ui-3xs ${categoryBadgeClass(entry.category)}`}>
           {entry.kind}
         </span>
         <span className="truncate">{entry.summary}</span>

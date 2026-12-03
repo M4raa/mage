@@ -44,6 +44,41 @@ describe('radios por token', () => {
   });
 });
 
+// Una sola lista de offenders por patrón: fichero y número de apariciones.
+function offendersOf(pattern: RegExp): string[] {
+  return productionSources(RENDERER_SRC).flatMap((file) => {
+    const found = readFileSync(file, 'utf8').match(pattern) ?? [];
+    return found.length === 0 ? [] : [`${file.slice(RENDERER_SRC.length)}: ${found.length}`];
+  });
+}
+
+describe('escala tipográfica por token', () => {
+  it('renderer_sources_noArbitraryFontSizes', () => {
+    expect(offendersOf(/\btext-\[\d+(\.\d+)?px\]/g)).toEqual([]);
+  });
+
+  it('renderer_sources_noUppercaseLabels', () => {
+    expect(offendersOf(/\buppercase\b/g)).toEqual([]);
+  });
+
+  it('indexCss_theme_declaresFontSizeScale', () => {
+    const scale = [
+      ['3xs', '9.5px'], ['2xs', '10.5px'], ['xs', '11px'], ['sm', '11.5px'], ['md', '12px'], ['lg', '12.5px'],
+      ['base', '13.5px'], ['xl', '14px'], ['2xl', '15px'], ['title', '17px'], ['display', '19px'], ['hero', '22px'],
+    ];
+
+    for (const [name, size] of scale) expect(css).toContain(`--text-ui-${name}: ${size};`);
+    expect(css).toContain('--text-chat: 14.5px;');
+  });
+
+  it('indexCss_body_usesBaseSizeAndLineHeight', () => {
+    const block = /\nbody\s*\{[^}]*\}/.exec(css)?.[0] ?? '';
+
+    expect(block).toContain('font-size: var(--text-ui-base);');
+    expect(block).toContain('line-height: 1.4;');
+  });
+});
+
 describe('fuentes por token', () => {
   it('indexCss_fonts_importPackagedFamiliesAfterTailwind', () => {
     const imports = [...css.matchAll(/^@import\s+['"]([^'"]+)['"];/gm)].map((match) => match[1]);

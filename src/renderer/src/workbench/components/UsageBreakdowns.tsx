@@ -49,7 +49,7 @@ export function RemainingSection({ accounts, history, period, showName }: { read
 function AccountRemaining({ account, history, period, showName }: { readonly account: Account; readonly history: UsageHistory; readonly period: readonly DayKey[]; readonly showName: boolean }): React.JSX.Element {
   return (
     <div data-remaining-account={account.id} className="flex flex-col gap-[5px]">
-      {showName && <span className="truncate text-[11px] font-semibold text-mg-body">{account.provider} · {account.alias}</span>}
+      {showName && <span className="truncate text-ui-md font-semibold text-mg-body">{account.provider} · {account.alias}</span>}
       {account.apiBilled ? <BudgetRow account={account} history={history} period={period} /> : <WindowMeters accountId={account.id} />}
     </div>
   );
@@ -58,7 +58,7 @@ function AccountRemaining({ account, history, period, showName }: { readonly acc
 function WindowMeters({ accountId }: { readonly accountId: string }): React.JSX.Element {
   const t = useT();
   const info = useWorkbenchStore((s) => s.usageByAccount[accountId] ?? null);
-  if (info === null) return <p className="text-[10.5px] text-mg-muted">{t('accountsUsage.windowsNoData')}</p>;
+  if (info === null) return <p className="text-ui-sm text-mg-muted">{t('accountsUsage.windowsNoData')}</p>;
   const now = Date.now();
   return (
     <div className="grid grid-cols-2 gap-[14px]">
@@ -71,10 +71,10 @@ function WindowMeters({ accountId }: { readonly accountId: string }): React.JSX.
 function MeterRow({ data, label, meter, reset }: { readonly data: string; readonly label: string; readonly meter: Meter; readonly reset: string }): React.JSX.Element {
   const t = useT();
   return (
-    <div data-meter={data} data-remaining={meter.remainingPct} data-severity={meter.severity} className="flex min-w-0 flex-col gap-[3px] text-[10.5px]">
+    <div data-meter={data} data-remaining={meter.remainingPct} data-severity={meter.severity} className="flex min-w-0 flex-col gap-[3px] text-ui-sm">
       <div className="flex items-baseline justify-between gap-[8px]">
         <span className="text-mg-sec">{label}</span>
-        <span className="text-[15px] font-semibold tabular-nums text-mg-text">{t('accountsUsage.remaining.left', { pct: meter.remainingPct })}</span>
+        <span className="text-ui-title font-semibold tabular-nums text-mg-text">{t('accountsUsage.remaining.left', { pct: meter.remainingPct })}</span>
       </div>
       <MeterBar label={label} usedPct={meter.usedPct} severity={meter.severity} />
       <div className="flex justify-between text-mg-muted">
@@ -116,13 +116,13 @@ function BudgetRow({ account, history, period }: { readonly account: Account; re
     [history, account.id, period],
   );
   const meter = budgetMeter(spent, monthly, period.length);
-  if (meter === null) return <p data-meter="budget" className="text-[10.5px] text-mg-muted">{t('accountsUsage.budget.none', { spent: money(spent) })}</p>;
+  if (meter === null) return <p data-meter="budget" className="text-ui-sm text-mg-muted">{t('accountsUsage.budget.none', { spent: money(spent) })}</p>;
   const label = t('accountsUsage.budget.label', { days: period.length });
   return (
-    <div data-meter="budget" data-used={meter.usedPct} data-severity={meter.severity} className="flex flex-col gap-[3px] text-[10.5px]">
+    <div data-meter="budget" data-used={meter.usedPct} data-severity={meter.severity} className="flex flex-col gap-[3px] text-ui-sm">
       <div className="flex items-baseline justify-between gap-[8px]">
         <span className="text-mg-sec">{label}</span>
-        <span className="text-[15px] font-semibold tabular-nums text-mg-text">{t('accountsUsage.budget.value', { spent: money(meter.spentMicroUsd), budget: money(meter.budgetMicroUsd) })}</span>
+        <span className="text-ui-title font-semibold tabular-nums text-mg-text">{t('accountsUsage.budget.value', { spent: money(meter.spentMicroUsd), budget: money(meter.budgetMicroUsd) })}</span>
       </div>
       <MeterBar label={label} usedPct={meter.usedPct} severity={meter.severity} />
       <SeverityNote severity={meter.severity} />
@@ -155,10 +155,10 @@ function RankedBars({ title, data, rows, labelOf, extraOf }: { readonly title: s
   const t = useT();
   return (
     <section data-usage-ranked={data} className="flex min-w-0 flex-col gap-[6px]">
-      <h4 className="text-[11px] font-semibold text-mg-sec">{title}</h4>
-      {rows.length === 0 && <p className="text-[10.5px] text-mg-muted">{t('accountsUsage.admin.none')}</p>}
+      <h4 className="text-ui-md font-semibold text-mg-sec">{title}</h4>
+      {rows.length === 0 && <p className="text-ui-sm text-mg-muted">{t('accountsUsage.admin.none')}</p>}
       {rows.map((row) => (
-        <div key={row.id} data-ranked-row={row.id} data-value={row.value} title={row.id} className="flex flex-col gap-[2px] text-[10.5px]">
+        <div key={row.id} data-ranked-row={row.id} data-value={row.value} title={row.id} className="flex flex-col gap-[2px] text-ui-sm">
           <div className="flex items-baseline gap-[6px]">
             <span className="min-w-0 flex-1 truncate text-mg-body2">{labelOf(row.id)}</span>
             <span className="tabular-nums text-mg-body">{formatTokensShort(row.value)}</span>
@@ -178,7 +178,7 @@ export function TokenSplitSection({ split }: { readonly split: TokenSplit }): Re
   const t = useT();
   return (
     <div data-token-split="true" className="flex flex-col gap-[8px]">
-      <p data-cache-hit={split.cacheHitPct ?? ''} data-tip={t('accountsUsage.tokens.cacheHitTip')} className="cursor-help text-[12px] text-mg-body">
+      <p data-cache-hit={split.cacheHitPct ?? ''} data-tip={t('accountsUsage.tokens.cacheHitTip')} className="cursor-help text-ui-base text-mg-body">
         {split.cacheHitPct === null ? t('accountsUsage.tokens.noInput') : t('accountsUsage.tokens.cacheHit', { pct: split.cacheHitPct })}
       </p>
       <div role="img" aria-label={t('accountsUsage.tokens.aria')} className="flex h-[12px] gap-[2px] overflow-hidden rounded-[4px]">
@@ -186,7 +186,7 @@ export function TokenSplitSection({ split }: { readonly split: TokenSplit }): Re
           <div key={part} style={{ flexGrow: split.tokens[part], background: PART_COLOR[part] }} />
         ))}
       </div>
-      <ul className="grid grid-cols-2 gap-x-[18px] gap-y-[4px] text-[10.5px]">
+      <ul className="grid grid-cols-2 gap-x-[18px] gap-y-[4px] text-ui-sm">
         {TOKEN_PARTS.map((part) => <TokenPartRow key={part} part={part} split={split} />)}
       </ul>
     </div>

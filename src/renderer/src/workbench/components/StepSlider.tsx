@@ -109,7 +109,7 @@ export function StepSlider({
         aria-expanded={open}
         aria-label={ariaLabel}
         data-tip={tip}
-        className={`shrink-0 cursor-pointer self-center rounded-full border border-mg-border-ctrl bg-transparent px-[8px] py-[2px] text-[10.5px] text-mg-sec outline-none transition-colors duration-90 ease-out hover:text-mg-body ${triggerClassName}`}
+        className={`shrink-0 cursor-pointer self-center rounded-full border border-mg-border-ctrl bg-transparent px-[8px] py-[2px] text-ui-sm text-mg-sec outline-none transition-colors duration-90 ease-out hover:text-mg-body ${triggerClassName}`}
       >
         {leading === undefined ? (
           label
@@ -137,9 +137,9 @@ export function StepSlider({
                 aria-label={heading}
                 data-step-slider-popover="true"
                 style={{ position: 'fixed', left: placement.left, ...placement.anchor, zIndex: 9999, width: STEP_SLIDER_POPOVER.widthPx }}
-                className="rounded-mg-card border border-mg-border-pop bg-mg-popover p-[12px_14px] text-[11.5px] text-mg-body mg-shadow-pop"
+                className="rounded-mg-card border border-mg-border-pop bg-mg-popover p-[12px_14px] text-ui-lg text-mg-body mg-shadow-pop"
               >
-                <div className="mb-[10px] text-[12px] font-semibold">{heading}</div>
+                <div className="mb-[10px] text-ui-base font-semibold">{heading}</div>
                 <div className="relative">
                   <input
                     ref={rangeRef}
@@ -169,11 +169,11 @@ export function StepSlider({
                     ))}
                   </div>
                 </div>
-                <div className="mt-[6px] flex justify-between text-[10.5px] text-mg-muted">
+                <div className="mt-[6px] flex justify-between text-ui-sm text-mg-muted">
                   <span>{endLabels[0]}</span>
                   <span>{endLabels[1]}</span>
                 </div>
-                {note !== undefined && <div className="mt-[8px] text-[10.5px] leading-[1.4] text-mg-ter">{note}</div>}
+                {note !== undefined && <div className="mt-[8px] text-ui-sm leading-[1.4] text-mg-ter">{note}</div>}
               </motion.div>
             </>
           )}

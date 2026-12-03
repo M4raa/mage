@@ -78,7 +78,7 @@ export function FilesPanel(): React.JSX.Element {
     // POR AMBITO — el hilo y el prompt tienen los suyos, y un scan global del documento se traia el
     // error de un adjunto rechazado de tres comprobaciones antes. No la usa ningun codigo de produccion.
     <div data-files-panel="true" className="flex h-full min-h-0 flex-col">
-      <div className="flex shrink-0 items-center justify-between border-b border-mg-border-subtle px-[10px] py-[6px] text-[10px] text-mg-ter">
+      <div className="flex shrink-0 items-center justify-between border-b border-mg-border-subtle px-[10px] py-[6px] text-ui-xs text-mg-ter">
         <span className="font-bold tracking-[.04em]">{t('chat.files.title', { count: entries.length })}</span>
       </div>
       <FileList entries={entries} planNumbers={planNumbers} selectedId={selected?.docId ?? null} git={git} listRef={listRef} listSize={selected === null ? null : listSize} onToggle={toggle} />
@@ -166,14 +166,14 @@ function FileRow({ entry, planNumber, selected, git, onToggle }: FileRowProps): 
         <span className={`flex size-[18px] shrink-0 items-center justify-center rounded-[4px] ${skin.className}`}>
           <Icon name={skin.icon} size={12} />
         </span>
-        <span className={`min-w-0 flex-1 truncate text-[11.5px] ${MUTED_NAME_STATES.has(state) ? 'text-mg-muted' : 'text-mg-body'}`}>{entryName(entry, planNumber, t)}</span>
+        <span className={`min-w-0 flex-1 truncate text-ui-lg ${MUTED_NAME_STATES.has(state) ? 'text-mg-muted' : 'text-mg-body'}`}>{entryName(entry, planNumber, t)}</span>
         {failed && (
-          <span className="shrink-0 text-[10px] text-mg-danger" title={t('chat.files.writeFailedTip')}>
+          <span className="shrink-0 text-ui-xs text-mg-danger" title={t('chat.files.writeFailedTip')}>
             {t('chat.files.writeFailed')}
           </span>
         )}
         {delta !== null && (
-          <span className="flex shrink-0 gap-[5px] font-mono text-[10px]">
+          <span className="flex shrink-0 gap-[5px] font-mono text-ui-xs">
             <span className="text-mg-diff-add">+{delta.added}</span>
             <span className="text-mg-diff-del">−{delta.removed}</span>
           </span>

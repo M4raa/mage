@@ -233,7 +233,7 @@ export function Stripe({
           onClick={(e) => onRequestAdd(e.clientX, e.clientY)}
           aria-label={t('menu.dock.addPanelLabel')}
           data-tip={t('menu.dock.addPanelLabel')}
-          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-mg-ctl text-[13px] text-mg-muted hover:bg-mg-hover hover:text-mg-body"
+          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-mg-ctl text-ui-xl text-mg-muted hover:bg-mg-hover hover:text-mg-body"
         >
           <Icon name="ellipsis" size={PANEL_ICON_PX} />
         </button>
@@ -354,7 +354,7 @@ export function StripeZoneButtons({
           data-drop-ghost="true"
           // Mas marcado bajo el cursor que en reposo: con el sitio reservado en TODAS las zonas a la
           // vez, la opacidad es lo unico que dice cual recibiria la suelta.
-          className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-mg-ctl border border-dashed border-mg-focus text-[13px] text-mg-focus transition-opacity duration-150 ease-out ${
+          className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-mg-ctl border border-dashed border-mg-focus text-ui-xl text-mg-focus transition-opacity duration-150 ease-out ${
             dragOver ? 'opacity-100' : 'opacity-45'
           }`}
         >
@@ -439,7 +439,7 @@ function StripeIconButton({
       aria-label={panel.title}
       data-tip={panel.title}
       data-stripe-attention={badged ? 'true' : undefined}
-      className={`relative flex h-7 w-7 shrink-0 items-center justify-center rounded-mg-ctl text-[13px] transition-opacity duration-150 ease-out hover:text-mg-body ${
+      className={`relative flex h-7 w-7 shrink-0 items-center justify-center rounded-mg-ctl text-ui-xl transition-opacity duration-150 ease-out hover:text-mg-body ${
         active ? 'bg-mg-sel text-mg-sel-ink before:pointer-events-none before:absolute before:inset-y-0 before:left-0 before:w-[2px] before:bg-mg-sel-mark' : 'text-mg-icon'
       } ${dragging ? 'opacity-40' : ''}`}
     >

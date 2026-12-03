@@ -57,7 +57,7 @@ function AccountFacts({ account }: { readonly account: Account }): React.JSX.Ele
   const t = useT();
   return (
     <FormField labelKey="settings.accounts.field.billing">
-      <dl className="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-[16px] gap-y-[6px] text-[11.5px]">
+      <dl className="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-[16px] gap-y-[6px] text-ui-lg">
         <dt className="text-mg-ter">{t('settings.accounts.fact.type')}</dt>
         <dd className="text-mg-body">{account.apiBilled ? apiBilledLabel() : t('accountsUsage.subscription')}</dd>
         <dt className="text-mg-ter">{t('settings.accounts.fact.session')}</dt>
@@ -89,7 +89,7 @@ function DailyUseField({ account, isActive }: { readonly account: Account; reado
   return (
     <FormField labelKey="settings.accounts.field.daily">
       {!canBeSelected(account) && <LockNote>{t('settings.accounts.apiCannotBeSelected')}</LockNote>}
-      {canBeSelected(account) && isActive && <p className="text-[11.5px] text-mg-body2">{t('settings.accounts.isSelected')}</p>}
+      {canBeSelected(account) && isActive && <p className="text-ui-lg text-mg-body2">{t('settings.accounts.isSelected')}</p>}
       {canBeSelected(account) && !isActive && (
         <button type="button" onClick={selectAccount} data-account-use={account.id} className={`${BUTTON_CLASS} self-start`}>
           {t('settings.accounts.use')}

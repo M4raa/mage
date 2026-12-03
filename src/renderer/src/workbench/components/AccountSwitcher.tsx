@@ -50,7 +50,7 @@ export function AccountSwitcher({ orientation }: { readonly orientation: 'horizo
         onClick={openAddAccount}
         data-tip={t('accounts.switcher.add')}
         aria-label={t('accounts.switcher.add')}
-        className={`flex shrink-0 items-center justify-center rounded-mg-ctl text-[13px] text-mg-muted transition-colors duration-90 ease-out hover:bg-mg-hover hover:text-mg-body ${SIZE}`}
+        className={`flex shrink-0 items-center justify-center rounded-mg-ctl text-ui-xl text-mg-muted transition-colors duration-90 ease-out hover:bg-mg-hover hover:text-mg-body ${SIZE}`}
       >
         ＋
       </button>
@@ -125,7 +125,7 @@ function CompactAccount({
       // de la cuenta por `style`, y una utilidad de Tailwind no gana a un estilo en linea. Se resuelve
       // con lo que SI queda libre — el brillo y la opacidad—, que ademas funciona igual en la activa
       // (que ya va a opacidad plena) y en las inactivas (que van al 85 %).
-      className={`relative flex shrink-0 items-center justify-center rounded-mg-ctl text-[11px] font-bold transition-[filter,opacity] duration-150 ease-out hover:!opacity-100 hover:brightness-125 ${SIZE}`}
+      className={`relative flex shrink-0 items-center justify-center rounded-mg-ctl text-ui-md font-bold transition-[filter,opacity] duration-150 ease-out hover:!opacity-100 hover:brightness-125 ${SIZE}`}
       data-tip={`${account.alias} · ${account.provider} · ${loginLabel(account)}`}
       aria-label={t('accounts.switcher.accountAria', { alias: account.alias, provider: account.provider, login: loginLabel(account) })}
     >

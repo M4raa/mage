@@ -99,9 +99,9 @@ export function RewindDialog({ tabId, blockId, action, onClose }: {
           e.stopPropagation();
           onClose();
         }}
-        className="flex w-[460px] max-w-[92vw] flex-col gap-[12px] rounded-mg-card border border-mg-border-pop bg-mg-panel p-[18px] text-[12px] mg-shadow-modal"
+        className="flex w-[460px] max-w-[92vw] flex-col gap-[12px] rounded-mg-card border border-mg-border-pop bg-mg-panel p-[18px] text-ui-base mg-shadow-modal"
       >
-        <div id="rewind-dialog-title" className="text-[13px] font-bold text-mg-text">{t(TITLE_KEY[action])}</div>
+        <div id="rewind-dialog-title" className="text-ui-xl font-bold text-mg-text">{t(TITLE_KEY[action])}</div>
         <div className="flex flex-col gap-[8px] leading-[1.55] text-mg-body2">
           <PlanBody
             plan={plan} loadError={loadError} action={action}
@@ -195,7 +195,7 @@ function ClaudeFiles({ files, checked, onChange }: {
       </Checkbox>
       {!files.available && <p className="text-mg-muted">{t('chat.rewind.filesUnavailable')}</p>}
       {files.available && <ChangedFiles files={files} />}
-      <p className="text-[11px] text-mg-muted">{t('chat.rewind.filesScope')}</p>
+      <p className="text-ui-md text-mg-muted">{t('chat.rewind.filesScope')}</p>
     </div>
   );
 }
@@ -207,10 +207,10 @@ function ChangedFiles({ files }: { readonly files: NonNullable<RewindPlan['files
   const [only] = files.changed;
   if (only === undefined) return null;
   if (files.changed.length === 1) {
-    return <p data-rewind-files-list="true" className="font-mono text-[11px] text-mg-sec">{t('chat.rewind.filesSummary', { path: only, insertions: files.insertions, deletions: files.deletions })}</p>;
+    return <p data-rewind-files-list="true" className="font-mono text-ui-md text-mg-sec">{t('chat.rewind.filesSummary', { path: only, insertions: files.insertions, deletions: files.deletions })}</p>;
   }
   return (
-    <ul data-rewind-files-list="true" className="max-h-[110px] overflow-y-auto font-mono text-[11px] text-mg-sec">
+    <ul data-rewind-files-list="true" className="max-h-[110px] overflow-y-auto font-mono text-ui-md text-mg-sec">
       {files.changed.map((path) => <li key={path} className="truncate">{path}</li>)}
       <li className="pt-[2px] text-mg-muted">+{files.insertions} −{files.deletions}</li>
     </ul>
@@ -229,7 +229,7 @@ function CodexNotes({ canSaveCopy, checked, onChange }: {
       {canSaveCopy && (
         <>
           <Checkbox dataAttr="data-rewind-save-copy" checked={checked} onChange={onChange}>{t('chat.rewind.saveCopy')}</Checkbox>
-          <p className="text-[11px] text-mg-muted">{t('chat.rewind.saveCopyNote')}</p>
+          <p className="text-ui-md text-mg-muted">{t('chat.rewind.saveCopyNote')}</p>
         </>
       )}
       <p className="text-mg-muted">{t('chat.rewind.codexNotRecoverable')}</p>

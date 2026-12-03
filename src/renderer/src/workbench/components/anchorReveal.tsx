@@ -106,7 +106,7 @@ export function useFileAnchorTarget(docId: string, text: string | null, reload: 
 export function GoneNotice(): React.JSX.Element {
   const t = useT();
   return (
-    <div role="status" data-anchor-gone="true" className="shrink-0 border-b border-mg-border-subtle p-[8px_10px] text-[10.5px] text-mg-muted">
+    <div role="status" data-anchor-gone="true" className="shrink-0 border-b border-mg-border-subtle p-[8px_10px] text-ui-sm text-mg-muted">
       {t('chat.references.gone')}
     </div>
   );

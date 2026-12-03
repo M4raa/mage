@@ -32,7 +32,7 @@ function VisibilityLine({ url, publisher, onError }: { readonly url: string; rea
   if (visibility === null) return null;
   const label = audienceLabel(t, visibility.audience);
   return (
-    <span data-artifact-visibility={visibility.audience} className="flex items-center gap-[6px] text-[10.5px] text-mg-sec2">
+    <span data-artifact-visibility={visibility.audience} className="flex items-center gap-[6px] text-ui-sm text-mg-sec2">
       <Icon name="eye" size={11} />
       <span aria-label={t('chat.artifact.visibilityAria', { audience: label })}>{label}</span>
       {visibility.openUrl.length > 0 && (
@@ -100,23 +100,23 @@ export function ArtifactCard({ card }: { readonly card: ArtifactCardModel }): Re
     <div className="flex justify-start">
       <div className="flex min-w-0 max-w-[92%] flex-col gap-[8px] rounded-mg-card border border-mg-border-emph bg-mg-block p-[11px_13px]">
         <div className="flex items-start gap-[9px]">
-          <span data-artifact-favicon aria-hidden="true" className="text-[16px] leading-none">{card.favicon.length > 0 ? card.favicon : <Icon name="file" size={15} />}</span>
+          <span data-artifact-favicon aria-hidden="true" className="text-ui-title leading-none">{card.favicon.length > 0 ? card.favicon : <Icon name="file" size={15} />}</span>
           <div className="flex min-w-0 flex-col gap-[2px]">
-            <span className="truncate text-[12px] font-bold text-mg-text">{card.title}</span>
+            <span className="truncate text-ui-base font-bold text-mg-text">{card.title}</span>
             {card.description.length > 0 && (
               // `break-words`: la descripcion la escribe el modelo y puede venir sin un solo espacio
               // (una ruta larga, una URL). Sin esto, esa palabra unica ensancha la tarjeta y saca
               // scroll horizontal al hilo — cazado midiendo `scrollWidth` con una de 300 caracteres.
-              <span className="break-words text-[11px] leading-[1.45] text-mg-sec2">{card.description}</span>
+              <span className="break-words text-ui-md leading-[1.45] text-mg-sec2">{card.description}</span>
             )}
-            <span className="truncate font-mono text-[10px] text-mg-muted" title={card.url}>
+            <span className="truncate font-mono text-ui-xs text-mg-muted" title={card.url}>
               {card.url}
             </span>
             {typeof publisher === 'string' && publisher.length > 0 && <VisibilityLine url={card.url} publisher={publisher} onError={setError} />}
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-[6px] text-[11px]">
+        <div className="flex flex-wrap items-center gap-[6px] text-ui-md">
           {knownPublisher ? (
             <button
               onClick={() => open()}
@@ -155,7 +155,7 @@ export function ArtifactCard({ card }: { readonly card: ArtifactCardModel }): Re
               <button
                 key={account.id}
                 onClick={() => open(account.id)}
-                className="rounded-mg-ctl border border-mg-border-ctrl px-[8px] py-[3px] text-[10.5px] text-mg-body2 hover:bg-mg-hover"
+                className="rounded-mg-ctl border border-mg-border-ctrl px-[8px] py-[3px] text-ui-sm text-mg-body2 hover:bg-mg-hover"
                 style={{ borderColor: account.accent.borderInactive }}
               >
                 {account.alias}
@@ -165,7 +165,7 @@ export function ArtifactCard({ card }: { readonly card: ArtifactCardModel }): Re
         )}
 
         {error !== null && (
-          <div role="alert" className="text-[10.5px] text-mg-danger">
+          <div role="alert" className="text-ui-sm text-mg-danger">
             {error}
           </div>
         )}

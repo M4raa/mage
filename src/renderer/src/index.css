@@ -22,6 +22,22 @@
   --radius-mg-card: 12px;
   --radius-mg-dialog: 16px;
 
+  /* Escala tipografica de la interfaz (`text-ui-*`) y del texto de la respuesta (`text-chat`). Ningun componente escribe
+     un tamano en px: cambiar la letra de toda la app es cambiar estos valores. */
+  --text-ui-3xs: 9.5px;
+  --text-ui-2xs: 10.5px;
+  --text-ui-xs: 11px;
+  --text-ui-sm: 11.5px;
+  --text-ui-md: 12px;
+  --text-ui-lg: 12.5px;
+  --text-ui-base: 13.5px;
+  --text-ui-xl: 14px;
+  --text-ui-2xl: 15px;
+  --text-ui-title: 17px;
+  --text-ui-display: 19px;
+  --text-ui-hero: 22px;
+  --text-chat: 14.5px;
+
   /* Fondos */
   --color-mg-window: #161412;
   --color-mg-rail: #1a1815;
@@ -356,7 +372,8 @@ body {
   background-color: var(--color-mg-window);
   color: var(--color-mg-body);
   font-family: var(--font-sans);
-  font-size: 12px;
+  font-size: var(--text-ui-base);
+  line-height: 1.4;
   -webkit-font-smoothing: antialiased;
 }
 

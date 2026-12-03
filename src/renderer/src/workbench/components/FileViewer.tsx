@@ -51,7 +51,7 @@ function HeaderIconButton({ icon, label, onClick, disabled = false }: { readonly
 function PanelButton({ onClick, label, disabled = false, primary = false, children }: { readonly onClick: () => void; readonly label: string; readonly disabled?: boolean; readonly primary?: boolean; readonly children: React.ReactNode }): React.JSX.Element {
   const skin = primary ? 'bg-mg-primary font-semibold text-mg-primary-ink' : 'border border-mg-border-ctrl text-mg-body2 hover:bg-mg-hover';
   return (
-    <button onClick={onClick} aria-label={label} data-tip={label} disabled={disabled} className={`shrink-0 rounded-mg-ctl px-[8px] py-[2px] text-[10.5px] disabled:opacity-40 ${skin}`}>
+    <button onClick={onClick} aria-label={label} data-tip={label} disabled={disabled} className={`shrink-0 rounded-mg-ctl px-[8px] py-[2px] text-ui-sm disabled:opacity-40 ${skin}`}>
       {children}
     </button>
   );
@@ -70,10 +70,10 @@ export function PlanViewer({ docId, name, text }: { readonly docId: string; read
   return (
     <div ref={rootRef} data-plan-viewer={docId} className="flex min-h-0 min-w-0 flex-1 flex-col">
       <div className="flex shrink-0 items-center border-b border-mg-border-subtle px-[10px] py-[5px]">
-        <span className="min-w-0 flex-1 truncate font-mono text-[10.5px] text-mg-sec">{name}</span>
+        <span className="min-w-0 flex-1 truncate font-mono text-ui-sm text-mg-sec">{name}</span>
       </div>
       {gone && <GoneNotice />}
-      <div className="min-h-0 flex-1 overflow-auto p-[10px_12px] text-[12px] leading-[1.6]">
+      <div className="min-h-0 flex-1 overflow-auto p-[10px_12px] text-ui-base leading-[1.6]">
         <Markdown text={text} />
       </div>
     </div>
@@ -85,17 +85,17 @@ export function PlanViewer({ docId, name, text }: { readonly docId: string; read
 // propio porque el hook no puede ir detrás de los `return` tempranos del cuerpo.
 function HighlightedFile({ name, content }: { readonly name: string; readonly content: string }): React.JSX.Element {
   const lines = useHighlightedCode(content, langFromPath(name));
-  return <pre className="whitespace-pre-wrap break-words font-mono text-[11.5px] leading-[1.6] text-mg-body2">{lines === null ? content : <HighlightedLines lines={lines} />}</pre>;
+  return <pre className="whitespace-pre-wrap break-words font-mono text-ui-lg leading-[1.6] text-mg-body2">{lines === null ? content : <HighlightedLines lines={lines} />}</pre>;
 }
 
 // Aviso de un fichero de fuera de la carpeta de la conversación que el usuario aún no ha aprobado.
 function OutsideCwdHint({ path, onApprove }: { readonly path: string; readonly onApprove: () => void }): React.JSX.Element {
   const t = useT();
   return (
-    <div data-outside-cwd="true" className="flex flex-col items-start gap-[8px] p-[14px] text-[11px] text-mg-muted">
+    <div data-outside-cwd="true" className="flex flex-col items-start gap-[8px] p-[14px] text-ui-md text-mg-muted">
       <span>{t('chat.files.outsideCwd')}</span>
-      <span className="break-all font-mono text-[10.5px] text-mg-sec">{path}</span>
-      <button onClick={onApprove} className="rounded-mg-ctl border border-mg-border-emph px-[10px] py-[4px] text-[10.5px] text-mg-body2 hover:bg-mg-hover">
+      <span className="break-all font-mono text-ui-sm text-mg-sec">{path}</span>
+      <button onClick={onApprove} className="rounded-mg-ctl border border-mg-border-emph px-[10px] py-[4px] text-ui-sm text-mg-body2 hover:bg-mg-hover">
         {t('chat.files.openAnyway')}
       </button>
     </div>
@@ -129,7 +129,7 @@ interface TextBodyProps {
 // El texto ya sin los avisos de estado: el fichero entero con las líneas cambiadas marcadas (un Markdown también puede
 // verse como documento) o, sin marcas, el visor de su tipo.
 function TextContent({ file, kind, content, marks }: { readonly file: CreatedFile; readonly kind: ViewerKind; readonly content: string; readonly marks: MarksProps }): React.JSX.Element {
-  const plain = <div className="min-h-0 flex-1 overflow-auto p-[10px_12px] text-[12px] leading-[1.6]">{kind === 'markdown' ? <Markdown text={content} /> : <HighlightedFile name={file.name} content={content} />}</div>;
+  const plain = <div className="min-h-0 flex-1 overflow-auto p-[10px_12px] text-ui-base leading-[1.6]">{kind === 'markdown' ? <Markdown text={content} /> : <HighlightedFile name={file.name} content={content} />}</div>;
   if (marks.view === 'noGit') return <><NoGitNotice />{plain}</>;
   if (marks.view !== 'marked' || marks.diff === null || marks.diff.kind !== 'changes') return plain;
   const isMarkdown = kind === 'markdown';
@@ -194,7 +194,7 @@ function FileBody({ file, kind, loaded, error, draft, sheetIndex, marks, onDraft
         onChange={(e) => onDraftChange(e.target.value)}
         aria-label={t('chat.files.contentOf', { name: file.name })}
         spellCheck={false}
-        className="min-h-0 flex-1 resize-none bg-mg-code p-[10px_12px] font-mono text-[11.5px] leading-[1.6] text-mg-body outline-none"
+        className="min-h-0 flex-1 resize-none bg-mg-code p-[10px_12px] font-mono text-ui-lg leading-[1.6] text-mg-body outline-none"
       />
     );
   }
@@ -261,7 +261,7 @@ function ViewerHeader(props: HeaderProps): React.JSX.Element {
   const { file, cwd, editing, saving } = props;
   return (
     <div className="flex shrink-0 items-center gap-[4px] border-b border-mg-border-subtle px-[10px] py-[4px]">
-      <span data-file-viewer-path="true" className="min-w-0 flex-1 truncate text-left font-mono text-[10.5px] text-mg-sec" style={{ direction: 'rtl' }} title={file.path}>
+      <span data-file-viewer-path="true" className="min-w-0 flex-1 truncate text-left font-mono text-ui-sm text-mg-sec" style={{ direction: 'rtl' }} title={file.path}>
         {LEFT_TO_RIGHT_MARK}
         {displayPath(file.path, cwd)}
       </span>
@@ -334,12 +334,12 @@ function ViewerNotices({ gone, notice, error, onReload }: { readonly gone: boole
     <>
       {gone && <GoneNotice />}
       {notice !== null && (
-        <div role="status" data-shown-in-folder="true" className="shrink-0 border-b border-mg-border-subtle p-[6px_10px] text-[10.5px] text-mg-muted">
+        <div role="status" data-shown-in-folder="true" className="shrink-0 border-b border-mg-border-subtle p-[6px_10px] text-ui-sm text-mg-muted">
           {notice}
         </div>
       )}
       {error !== null && (
-        <div role="alert" className="flex shrink-0 items-start gap-[8px] border-b border-mg-danger-border bg-mg-danger-bg p-[8px_10px] text-[10.5px] text-mg-danger-ink">
+        <div role="alert" className="flex shrink-0 items-start gap-[8px] border-b border-mg-danger-border bg-mg-danger-bg p-[8px_10px] text-ui-sm text-mg-danger-ink">
           <span className="min-w-0 flex-1">{error}</span>
           <button onClick={onReload} className="shrink-0 underline decoration-dotted">
             {t('chat.files.reload')}

@@ -12,7 +12,7 @@ import { planOf, taskDisplayName, taskOfTab, taskPhase } from './taskView';
 import type { Block } from '../types';
 
 const NO_BLOCKS: readonly Block[] = [];
-const BUTTON_CLASS = 'rounded-[5px] border border-mg-border-ctrl px-[7px] py-[2px] text-[10.5px] text-mg-body2 hover:bg-mg-hover';
+const BUTTON_CLASS = 'rounded-[5px] border border-mg-border-ctrl px-[7px] py-[2px] text-ui-sm text-mg-body2 hover:bg-mg-hover';
 
 // Franja de la tarea bajo la sublínea de su pestaña (U30): objetivo, plan, progreso, permisos y entregables.
 export function TaskStrip(): React.JSX.Element | null {
@@ -39,12 +39,12 @@ function StripBody({ task, tabId }: { readonly task: TaskRecord; readonly tabId:
     void useTaskStore.getState().verify(task.id, task.deliverables.map((d) => d.declared)).catch((err: unknown) => reportActionError(t('tasks.error.verifyFailed'), err, 'tasks'));
   };
   return (
-    <div data-task-strip="true" className="flex flex-col gap-[6px] border-b border-mg-border p-[6px_14px] text-[11px] text-mg-body">
+    <div data-task-strip="true" className="flex flex-col gap-[6px] border-b border-mg-border p-[6px_14px] text-ui-md text-mg-body">
       <div className="flex min-w-0 items-center gap-[8px]">
         <button onClick={() => setOpen(!open)} aria-expanded={open} aria-label={open ? t('tasks.strip.collapse') : t('tasks.strip.expand')} className="text-mg-icon hover:text-mg-body">{open ? '▾' : '▸'}</button>
         <span className="min-w-0 flex-1 truncate font-semibold" title={taskDisplayName(task)}>{taskDisplayName(task)}</span>
-        <span data-task-phase={phase} title={phase === 'verified' ? t('tasks.deliverable.okHint') : undefined} className="text-[10.5px] text-mg-muted">{t(`tasks.phase.${phase}`)}</span>
-        {plan !== null && <span className="text-[10.5px] text-mg-muted">{done}/{plan.length}</span>}
+        <span data-task-phase={phase} title={phase === 'verified' ? t('tasks.deliverable.okHint') : undefined} className="text-ui-sm text-mg-muted">{t(`tasks.phase.${phase}`)}</span>
+        {plan !== null && <span className="text-ui-sm text-mg-muted">{done}/{plan.length}</span>}
       </div>
       {open && (
         <>
@@ -57,7 +57,7 @@ function StripBody({ task, tabId }: { readonly task: TaskRecord; readonly tabId:
             <Deliverables task={task} phase={phase} />
             {task.deliverables.length > 0 && <button data-task-reverify="true" onClick={reverify} className={`${BUTTON_CLASS} self-start`}>{t('tasks.strip.reverify')}</button>}
           </Section>
-          {extraFolders && <div className="text-[10.5px] text-mg-muted">{t('tasks.strip.codexReadOnlyExtras')}</div>}
+          {extraFolders && <div className="text-ui-sm text-mg-muted">{t('tasks.strip.codexReadOnlyExtras')}</div>}
         </>
       )}
     </div>
@@ -67,7 +67,7 @@ function StripBody({ task, tabId }: { readonly task: TaskRecord; readonly tabId:
 function Section({ label, children }: { readonly label: string; readonly children: React.ReactNode }): React.JSX.Element {
   return (
     <div className="flex flex-col gap-[3px]">
-      <span className="text-[10px] font-bold uppercase tracking-[.06em] text-mg-ter">{label}</span>
+      <span className="text-ui-xs font-medium text-mg-ter">{label}</span>
       {children}
     </div>
   );
@@ -80,7 +80,7 @@ function PlanList({ plan, done }: { readonly plan: readonly { readonly text: str
       <ul className="flex flex-col gap-[1px]">
         {plan.map((step, index) => <li key={`${index}-${step.text}`}>{step.done ? '✓' : '○'} {step.text}</li>)}
       </ul>
-      <span className="text-[10.5px] text-mg-muted">{t('tasks.strip.steps', { done, total: plan.length })}</span>
+      <span className="text-ui-sm text-mg-muted">{t('tasks.strip.steps', { done, total: plan.length })}</span>
     </>
   );
 }
@@ -113,11 +113,11 @@ function DeliverableRow({ task, deliverable }: { readonly task: TaskRecord; read
     <div data-task-deliverable={deliverable.path} data-deliverable-status={deliverable.status} className="flex flex-col gap-[3px] rounded-mg-ctl border border-mg-border p-[5px_8px]">
       <div className="flex min-w-0 items-baseline gap-[8px]">
         <span className="font-semibold">{name}</span>
-        <span className="min-w-0 flex-1 truncate text-[10.5px] text-mg-muted" title={dir}>{dir}</span>
+        <span className="min-w-0 flex-1 truncate text-ui-sm text-mg-muted" title={dir}>{dir}</span>
         <span title={ok ? t('tasks.deliverable.okHint') : undefined} className={ok ? 'text-mg-body' : 'text-mg-danger'}>{t(`tasks.deliverable.${deliverable.status}`)}</span>
       </div>
       {ok && deliverable.bytes !== null && deliverable.modifiedAtMs !== null && (
-        <span className="text-[10.5px] text-mg-muted">{formatSize(deliverable.bytes)} · {formatDateTime(deliverable.modifiedAtMs)}</span>
+        <span className="text-ui-sm text-mg-muted">{formatSize(deliverable.bytes)} · {formatDateTime(deliverable.modifiedAtMs)}</span>
       )}
       {ok && (
         <div className="flex gap-[6px]">
@@ -134,6 +134,6 @@ function DeliverableRow({ task, deliverable }: { readonly task: TaskRecord; read
 function PreviewView({ preview }: { readonly preview: MentionPreview }): React.JSX.Element {
   const t = useT();
   if (preview.kind === 'image') return <img src={preview.dataUrl} alt="" className="max-h-[180px] self-start rounded-[4px]" />;
-  if (preview.kind === 'text') return <pre className="max-h-[180px] overflow-auto whitespace-pre-wrap rounded-[4px] bg-mg-window p-[6px] text-[10.5px]">{preview.head}</pre>;
-  return <span className="text-[10.5px] text-mg-muted">{t('tasks.deliverable.noPreview')}</span>;
+  if (preview.kind === 'text') return <pre className="max-h-[180px] overflow-auto whitespace-pre-wrap rounded-[4px] bg-mg-window p-[6px] text-ui-sm">{preview.head}</pre>;
+  return <span className="text-ui-sm text-mg-muted">{t('tasks.deliverable.noPreview')}</span>;
 }

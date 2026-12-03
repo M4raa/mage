@@ -19,7 +19,7 @@ export function UsePathButton({ name, onUse, className = '' }: UsePathButtonProp
       onClick={onUse}
       title={tip}
       aria-label={`${t('prompt.usePath.label')}: ${name}`}
-      className={`rounded-[4px] bg-mg-hover px-[4px] text-[9.5px] text-mg-sec hover:text-mg-body2 ${className}`}
+      className={`rounded-[4px] bg-mg-hover px-[4px] text-ui-2xs text-mg-sec hover:text-mg-body2 ${className}`}
     >
       {t('prompt.usePath.label')}
     </button>

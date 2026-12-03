@@ -65,9 +65,9 @@ export function AgentsPanel(): React.JSX.Element {
   return (
     <div data-agents-panel="true" className="flex min-h-0 flex-col gap-[10px] overflow-y-auto p-[10px_12px]">
       <section className="flex flex-col gap-[4px]">
-        <div className="text-[9.5px] font-bold uppercase tracking-[.07em] text-mg-ter">{t('chat.agents.declaredTitle', { count: declared.length })}</div>
+        <div className="text-ui-2xs font-medium text-mg-ter">{t('chat.agents.declaredTitle', { count: declared.length })}</div>
         {declared.length === 0 ? (
-          <div className="text-[11px] text-mg-muted">{t('chat.agents.noneDeclared')}</div>
+          <div className="text-ui-md text-mg-muted">{t('chat.agents.noneDeclared')}</div>
         ) : (
           declared.map((agent) => (
             <ExpandableDescriptionRow
@@ -77,8 +77,8 @@ export function AgentsPanel(): React.JSX.Element {
               onToggle={() => setExpandedAgents((set) => toggleInSet(set, agent.name))}
             >
               <span className="flex items-baseline gap-[7px]">
-                <span className="text-[11px] font-bold text-mg-body">{agent.name}</span>
-                {agent.model !== null && <span className="font-mono text-[10px] text-mg-muted">{agent.model}</span>}
+                <span className="text-ui-md font-bold text-mg-body">{agent.name}</span>
+                {agent.model !== null && <span className="font-mono text-ui-xs text-mg-muted">{agent.model}</span>}
               </span>
             </ExpandableDescriptionRow>
           ))
@@ -86,13 +86,13 @@ export function AgentsPanel(): React.JSX.Element {
       </section>
 
       <section className="flex flex-col gap-[4px] border-t border-mg-border-subtle pt-[8px]">
-        <div className="text-[9.5px] font-bold uppercase tracking-[.07em] text-mg-ter">
+        <div className="text-ui-2xs font-medium text-mg-ter">
           {t('chat.agents.inConversationTitle', { count: invocations.length })}
         </div>
         {invocations.length === 0 ? (
-          <div className="text-[11px] text-mg-muted">{t('chat.agents.noneYet')}</div>
+          <div className="text-ui-md text-mg-muted">{t('chat.agents.noneYet')}</div>
         ) : (
-          <ul className="flex flex-col gap-[2px] text-[10.5px]">
+          <ul className="flex flex-col gap-[2px] text-ui-sm">
             {invocations.map((row) => (
               <SubagentRow key={row.toolUseId} tabId={tabId} row={row} elapsedMs={elapsedOf(row)} onDrill={setDrilled} />
             ))}
@@ -123,10 +123,10 @@ function SubagentRow({
       <span className="flex w-full items-baseline gap-[6px]">
         <span aria-hidden="true" className={`h-[7px] w-[7px] flex-none self-center rounded-full ${AGENT_STATE_DOT[row.state]}`} />
         <span className="min-w-0 truncate font-semibold text-mg-body2">{row.description ?? t('chat.agents.noDescription')}</span>
-        <span className="shrink-0 rounded-[4px] bg-mg-sel px-[5px] py-[1px] text-[9px] text-mg-sel-ink">{row.name}</span>
+        <span className="shrink-0 rounded-[4px] bg-mg-sel px-[5px] py-[1px] text-ui-3xs text-mg-sel-ink">{row.name}</span>
         <span className="ml-auto shrink-0 text-mg-muted">{t(STATE_LABEL_KEY[row.state])}</span>
       </span>
-      <span className="flex w-full gap-[10px] pl-[13px] font-mono text-[10px] text-mg-muted" style={{ fontVariantNumeric: 'tabular-nums' }}>
+      <span className="flex w-full gap-[10px] pl-[13px] font-mono text-ui-xs text-mg-muted" style={{ fontVariantNumeric: 'tabular-nums' }}>
         <span>{formatElapsed(elapsedMs)}</span>
         <span>{t('chat.agents.tokensCount', { count: row.tokens === null ? MISSING : formatInteger(row.tokens) })}</span>
         <span>{t('chat.agents.toolsCount', { count: row.toolUses === null ? MISSING : String(row.toolUses) })}</span>

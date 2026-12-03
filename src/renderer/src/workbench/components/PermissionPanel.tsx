@@ -71,14 +71,14 @@ export function PermissionPanel(): React.JSX.Element {
     // existiera. No la usa ningun codigo de produccion.
     <div data-permissions-panel="true" className="flex min-h-0 flex-col overflow-y-auto">
       {permission !== null && pendingQuestion && (
-        <div className="flex flex-col gap-[10px] border-b border-mg-border-subtle p-[14px] text-[12px] leading-[1.5] text-mg-body2">
+        <div className="flex flex-col gap-[10px] border-b border-mg-border-subtle p-[14px] text-ui-base leading-[1.5] text-mg-body2">
           <div>
             {t('chat.permissions.question.start')} <strong>{t('chat.permissions.question.emphasis')}</strong>
             {t('chat.permissions.question.end')}
           </div>
           <button
             onClick={focusChat}
-            className="self-start rounded-mg-ctl border border-mg-border-emph px-[11px] py-[5px] text-[11.5px] text-mg-body2 hover:bg-mg-hover"
+            className="self-start rounded-mg-ctl border border-mg-border-emph px-[11px] py-[5px] text-ui-lg text-mg-body2 hover:bg-mg-hover"
           >
             {t('chat.permissions.goToChat')}
           </button>
@@ -87,7 +87,7 @@ export function PermissionPanel(): React.JSX.Element {
 
       {permission !== null && !pendingQuestion && (
         <div className="flex flex-col gap-[11px] border-b border-mg-border-subtle p-[14px]">
-          <div className="text-[12px] leading-[1.5] text-mg-body2">{permission.prompt}</div>
+          <div className="text-ui-base leading-[1.5] text-mg-body2">{permission.prompt}</div>
           <PermissionDiff permission={permission} />
           <PermissionDecisionButtons toolLabel={permission.toolLabel} allowScopes={permission.allowScopes} rule={permission.rule} />
         </div>
@@ -113,7 +113,7 @@ function PermissionDiff({ permission }: { readonly permission: PermissionView })
   const [tool, ...rest] = permission.target.split(' ');
   const path = rest.join(' ');
   return (
-    <div className="overflow-hidden rounded-mg-card border border-mg-sel font-mono text-[11px]">
+    <div className="overflow-hidden rounded-mg-card border border-mg-sel font-mono text-ui-md">
       <div className="overflow-x-auto bg-mg-hover p-[7px_11px] text-mg-body">
         {tool} <span className="text-mg-sec">{path}</span>
       </div>
@@ -174,30 +174,30 @@ function ConfiguredPermissions({
 
   return (
     <div className="flex flex-col gap-[14px] p-[14px]">
-      {provider !== 'claude' && <p className="text-[11px] text-mg-muted">{t('chat.permissions.otherProvider', { provider })}</p>}
+      {provider !== 'claude' && <p className="text-ui-md text-mg-muted">{t('chat.permissions.otherProvider', { provider })}</p>}
       <section className="flex flex-col gap-[5px]">
-        <h3 className="text-[10px] font-bold uppercase tracking-[.07em] text-mg-ter">{t('chat.permissions.mode.title')}</h3>
-        <p className="text-[11.5px] leading-[1.5] text-mg-body2">{modeKey === undefined ? permissionMode : t(modeKey)}</p>
-        <p className="text-[10.5px] text-mg-muted">{t('chat.permissions.mode.hint')}</p>
+        <h3 className="text-ui-xs font-medium text-mg-ter">{t('chat.permissions.mode.title')}</h3>
+        <p className="text-ui-lg leading-[1.5] text-mg-body2">{modeKey === undefined ? permissionMode : t(modeKey)}</p>
+        <p className="text-ui-sm text-mg-muted">{t('chat.permissions.mode.hint')}</p>
       </section>
 
       <section className="flex flex-col gap-[5px]">
-        <h3 className="text-[10px] font-bold uppercase tracking-[.07em] text-mg-ter">
+        <h3 className="text-ui-xs font-medium text-mg-ter">
           {t('chat.permissions.alwaysAllowed.title', { count: alwaysAllowTools.length })}
         </h3>
         {alwaysAllowTools.length === 0 ? (
-          <p className="text-[11.5px] text-mg-muted">
+          <p className="text-ui-lg text-mg-muted">
             {t('chat.permissions.alwaysAllowed.empty')}
           </p>
         ) : (
           <ul className="flex flex-col gap-[3px]">
             {alwaysAllowTools.map((toolName) => (
               <li key={toolName} className="flex items-center gap-[8px] rounded-mg-ctl bg-mg-tool p-[5px_8px]">
-                <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-mg-body">{toolName}</span>
+                <span className="min-w-0 flex-1 truncate font-mono text-ui-md text-mg-body">{toolName}</span>
                 <button
                   onClick={() => onRevoke(toolName)}
                   aria-label={t('chat.permissions.alwaysAllowed.revokeAria', { tool: toolName })}
-                  className="shrink-0 rounded-mg-ctl border border-mg-border-emph px-[7px] py-[1px] text-[10.5px] text-mg-body2 hover:bg-mg-hover"
+                  className="shrink-0 rounded-mg-ctl border border-mg-border-emph px-[7px] py-[1px] text-ui-sm text-mg-body2 hover:bg-mg-hover"
                 >
                   {t('chat.permissions.alwaysAllowed.revoke')}
                 </button>
@@ -208,30 +208,30 @@ function ConfiguredPermissions({
       </section>
 
       <section className="flex flex-col gap-[5px]">
-        <h3 className="text-[10px] font-bold uppercase tracking-[.07em] text-mg-ter">
+        <h3 className="text-ui-xs font-medium text-mg-ter">
           {rules === null ? t('chat.permissions.cliRules.title') : t('chat.permissions.cliRules.titleCount', { count: rules.length })}
         </h3>
         {error !== null && (
-          <div role="alert" className="text-[11.5px] text-mg-danger">
+          <div role="alert" className="text-ui-lg text-mg-danger">
             {error}
           </div>
         )}
-        {error === null && rules === null && <p className="text-[11.5px] text-mg-muted">{t('chat.permissions.cliRules.loading')}</p>}
+        {error === null && rules === null && <p className="text-ui-lg text-mg-muted">{t('chat.permissions.cliRules.loading')}</p>}
         {rules !== null && rules.length === 0 && (
-          <p className="text-[11.5px] text-mg-muted">{t('chat.permissions.cliRules.empty')}</p>
+          <p className="text-ui-lg text-mg-muted">{t('chat.permissions.cliRules.empty')}</p>
         )}
         {rules !== null && rules.length > 0 && (
           <ul className="flex flex-col gap-[3px]">
             {rules.map((rule, index) => (
-              <li key={`${rule.origin}-${rule.effect}-${rule.pattern}-${index}`} className="flex items-baseline gap-[7px] text-[11px]">
+              <li key={`${rule.origin}-${rule.effect}-${rule.pattern}-${index}`} className="flex items-baseline gap-[7px] text-ui-md">
                 <span className={`shrink-0 font-semibold ${EFFECT_SKIN[rule.effect].clase}`}>{t(EFFECT_SKIN[rule.effect].label)}</span>
                 <span className="min-w-0 flex-1 break-all font-mono text-mg-body2">{rule.pattern}</span>
-                <span className="shrink-0 text-[10px] text-mg-muted">{t(ORIGIN_LABEL[rule.origin])}</span>
+                <span className="shrink-0 text-ui-xs text-mg-muted">{t(ORIGIN_LABEL[rule.origin])}</span>
               </li>
             ))}
           </ul>
         )}
-        <p className="text-[10.5px] text-mg-muted">
+        <p className="text-ui-sm text-mg-muted">
           {t('chat.permissions.cliRules.sourceStart')} <span className="font-mono">settings.json</span> {t('chat.permissions.cliRules.sourceEnd')}
         </p>
       </section>

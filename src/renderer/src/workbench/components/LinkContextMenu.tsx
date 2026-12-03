@@ -70,7 +70,7 @@ export function LinkContextMenu({
         role="menu"
         aria-label={href}
         style={{ position: 'fixed', left, top, zIndex: 9999, width: MENU_WIDTH }}
-        className="overflow-hidden rounded-mg-card border border-mg-border-pop bg-mg-popover py-[4px] text-[11.5px] text-mg-body mg-shadow-pop"
+        className="overflow-hidden rounded-mg-card border border-mg-border-pop bg-mg-popover py-[4px] text-ui-lg text-mg-body mg-shadow-pop"
       >
         <button role="menuitem" data-link-menu="internal" disabled={!canOpenInternal} onClick={() => run(onOpenInternal)} className={ITEM_CLASS}>
           {t('chat.link.openInternal')}

@@ -42,14 +42,14 @@ export function McpConnectorsTab({ statuses }: { readonly statuses: McpStatusByA
     <div className="flex flex-col gap-[24px]" data-mcp-connectors="true">
       <div className="flex flex-col gap-[16px]">
         <div className="flex flex-wrap items-center gap-[8px]">
-          <h3 className="flex-1 text-[12px] font-medium text-mg-ter">Claude</h3>
+          <h3 className="flex-1 text-ui-base font-medium text-mg-ter">Claude</h3>
           <button type="button" onClick={() => void window.mage.openExternal(CLAUDE_AI_CONNECTORS_URL)} className={BUTTON_CLASS} data-tip={t('mcp.connectors.manageTip')}>
             <Icon name="external" className="mr-[5px] inline" />
             {t('mcp.connectors.manage')}
           </button>
           <ProbeButton />
         </div>
-        {groups.length === 0 && <p className="text-[11.5px] text-mg-ter">{t('mcp.connectors.noClaudeAccounts')}</p>}
+        {groups.length === 0 && <p className="text-ui-lg text-mg-ter">{t('mcp.connectors.noClaudeAccounts')}</p>}
         {groups.map((group) => (
           <ClaudeAccountGroup key={group.accountId} group={group} />
         ))}
@@ -99,7 +99,7 @@ function ConnectorField({ row, accountId }: { readonly row: McpConnectorRow; rea
   const parts = [row.typeLabel, chip === null ? null : t(CHIP_LABELS[chip]), individualAuth ? t('capabilities.connectors.auth.individual') : null];
   return (
     <SettingsField label={row.name} hint={parts.filter((part) => part !== null).join(' · ')} data={{ 'data-mcp-connector': row.name, 'data-mcp-connector-kind': row.kind, 'data-mcp-tone': row.tone }}>
-      <div className="flex flex-col items-end gap-[3px] text-[11.5px]">
+      <div className="flex flex-col items-end gap-[3px] text-ui-lg">
         <span className="flex items-center gap-[6px]">
           <span aria-hidden="true" className={`h-[8px] w-[8px] shrink-0 rounded-full ${TONE_DOT[row.tone]}`} />
           <span data-mcp-status="true" className={TONE_TEXT[row.tone]}>
@@ -150,7 +150,7 @@ function CodexAccountApps({ alias, result }: { readonly alias: string; readonly 
       </SettingsField>
       {apps.map((app) => (
         <SettingsField key={app.id} label={app.name} hint="ChatGPT">
-          <span className={`text-[11.5px] ${app.accessible && app.enabled ? TONE_TEXT.ok : TONE_TEXT.idle}`}>{codexAppStatus(app, t)}</span>
+          <span className={`text-ui-lg ${app.accessible && app.enabled ? TONE_TEXT.ok : TONE_TEXT.idle}`}>{codexAppStatus(app, t)}</span>
         </SettingsField>
       ))}
     </>

@@ -109,7 +109,7 @@ export function CliLoginPanel({ login }: { readonly login: CliLogin }): React.JS
   if (login.start === null) {
     return (
       <Box>
-        <div role="alert" className="text-[11px] text-mg-danger">
+        <div role="alert" className="text-ui-md text-mg-danger">
           {login.error ?? t('accounts.cliLogin.startFailed')}
         </div>
       </Box>
@@ -122,7 +122,7 @@ export function CliLoginPanel({ login }: { readonly login: CliLogin }): React.JS
       {login.start?.browser === 'normal' && (
         // No es un fallo, es un AVISO: sin navegador con ventana privada se abre el normal, y si ahi
         // ya hay sesion de otra cuenta, autorizar daria de alta la cuenta equivocada.
-        <div role="alert" className="text-[10.5px] text-mg-warn">
+        <div role="alert" className="text-ui-sm text-mg-warn">
           <Icon name="warning" size={12} /> {t('accounts.cliLogin.normalBrowser.start')} <b>{t('accounts.cliLogin.normalBrowser.emphasis')}</b>
           {t('accounts.cliLogin.normalBrowser.end')}
         </div>
@@ -132,7 +132,7 @@ export function CliLoginPanel({ login }: { readonly login: CliLogin }): React.JS
         {t('accounts.cliLogin.authorize.end')}
       </div>
       <label className="flex flex-col gap-[6px]">
-        <span className="text-[10.5px] font-bold tracking-[.06em] text-mg-ter">{t('accounts.cliLogin.codeLabel')}</span>
+        <span className="text-ui-sm font-bold tracking-[.06em] text-mg-ter">{t('accounts.cliLogin.codeLabel')}</span>
         <input
           value={code}
           autoFocus
@@ -161,14 +161,14 @@ export function CliLoginPanel({ login }: { readonly login: CliLogin }): React.JS
           <button
             type="button"
             onClick={() => void navigator.clipboard.writeText(login.start?.authorizeUrl ?? '')}
-            className="text-[10.5px] text-mg-ter underline hover:text-mg-body"
+            className="text-ui-sm text-mg-ter underline hover:text-mg-body"
           >
             {t('accounts.cliLogin.copyLink')}
           </button>
         )}
       </div>
       {login.error !== null && (
-        <div role="alert" className="text-[11px] text-mg-danger">
+        <div role="alert" className="text-ui-md text-mg-danger">
           {login.error}
         </div>
       )}
@@ -178,7 +178,7 @@ export function CliLoginPanel({ login }: { readonly login: CliLogin }): React.JS
 
 function Box({ children }: { readonly children: React.ReactNode }): React.JSX.Element {
   return (
-    <div className="flex flex-col gap-[8px] rounded-mg-card border border-mg-sel bg-mg-block p-[10px_12px] text-[11.5px] leading-[1.55] text-mg-body2">
+    <div className="flex flex-col gap-[8px] rounded-mg-card border border-mg-sel bg-mg-block p-[10px_12px] text-ui-lg leading-[1.55] text-mg-body2">
       {children}
     </div>
   );

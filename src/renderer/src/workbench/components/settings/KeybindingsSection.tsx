@@ -12,11 +12,11 @@ import { BUTTON_CLASS, GHOST_BUTTON_CLASS, Note, PRIMARY_BUTTON_CLASS, SettingsG
 type SetOverride = (actionId: string, keys: string | null) => void;
 
 const SEARCH_CLASS =
-  'min-w-0 flex-1 rounded-mg-ctl border border-mg-border-ctrl bg-mg-window px-[9px] py-[7px] text-[11.5px] text-mg-body outline-none placeholder:text-mg-muted';
+  'min-w-0 flex-1 rounded-mg-ctl border border-mg-border-ctrl bg-mg-window px-[9px] py-[7px] text-ui-lg text-mg-body outline-none placeholder:text-mg-muted';
 const ROW_CLASS = 'flex items-center gap-[10px] border-b border-mg-border-subtle py-[8px]';
 const KEYS_CLASS = 'shrink-0 rounded-mg-ctl border border-dashed border-transparent px-[6px] py-[3px] hover:border-mg-border-emph';
-const KEYS_CHIP_CLASS = 'rounded-[5px] border border-mg-border-emph bg-mg-panel px-[7px] py-[2px] font-mono text-[10.5px] text-mg-body2';
-const CAPTURING_CLASS = 'shrink-0 rounded-mg-ctl border border-mg-focus bg-mg-sel px-[10px] py-[3px] text-[10.5px] text-mg-sel-ink outline-none';
+const KEYS_CHIP_CLASS = 'rounded-[5px] border border-mg-border-emph bg-mg-panel px-[7px] py-[2px] font-mono text-ui-sm text-mg-body2';
+const CAPTURING_CLASS = 'shrink-0 rounded-mg-ctl border border-mg-focus bg-mg-sel px-[10px] py-[3px] text-ui-sm text-mg-sel-ink outline-none';
 
 // Los atajos del catálogo agrupados por categoría, con buscador (por acción o por tecla), «Solo los cambiados» y la
 // captura de la combinación pulsándola. Se aplican al momento: no hay Guardar.
@@ -41,7 +41,7 @@ export function KeybindingsSection(): React.JSX.Element {
     <SettingsPage>
       <KeybindingsHead filter={filter} onFilter={setFilter} changed={changed} canResetAll={changed > 0 || orphans.length > 0} onResetAll={resetAll} />
       {orphans.length > 0 && <OrphansNote orphans={orphans} />}
-      {visible.length === 0 && <div className="text-[11.5px] text-mg-muted">{t(emptyKey(filter))}</div>}
+      {visible.length === 0 && <div className="text-ui-lg text-mg-muted">{t(emptyKey(filter))}</div>}
       {categories.map((category) => (
         <SettingsGroup key={category} title={category}>
           {visible
@@ -79,7 +79,7 @@ function KeybindingsHead({ filter, onFilter, changed, canResetAll, onResetAll }:
         aria-label={t('settings.keybindings.searchAria')}
         className={SEARCH_CLASS}
       />
-      <label data-setting-label="settings.keybindings.onlyChanged" className="flex shrink-0 items-center gap-[6px] text-[11.5px] text-mg-body2">
+      <label data-setting-label="settings.keybindings.onlyChanged" className="flex shrink-0 items-center gap-[6px] text-ui-lg text-mg-body2">
         <input type="checkbox" checked={filter.onlyChanged} onChange={(e) => onFilter({ ...filter, onlyChanged: e.target.checked })} className="accent-mg-fill" />
         {t('settings.keybindings.onlyChanged')}
         <span className="font-mono text-mg-ter">{changed}</span>
@@ -162,7 +162,7 @@ function KeybindingRow(props: RowProps): React.JSX.Element {
   return (
     <>
       <div className={ROW_CLASS}>
-        <span className="min-w-0 flex-1 truncate text-[11.5px] text-mg-body">{action.label}</span>
+        <span className="min-w-0 flex-1 truncate text-ui-lg text-mg-body">{action.label}</span>
         {isChanged(action, overrides) && <ChangedControls onReset={() => onSetOverride(action.id, null)} />}
         <button
           ref={keysRef}
@@ -197,7 +197,7 @@ function ChangedControls({ onReset }: { readonly onReset: () => void }): React.J
 
 function KeysChip({ parsed, isMac }: { readonly parsed: ReturnType<typeof parseKeyCombo>; readonly isMac: boolean }): React.JSX.Element {
   const t = useT();
-  if (parsed === null) return <span className="text-[10.5px] text-mg-muted">{t('settings.keybindings.unbound')}</span>;
+  if (parsed === null) return <span className="text-ui-sm text-mg-muted">{t('settings.keybindings.unbound')}</span>;
   return <span className={KEYS_CHIP_CLASS}>{displayKeyCombo(parsed, isMac)}</span>;
 }
 

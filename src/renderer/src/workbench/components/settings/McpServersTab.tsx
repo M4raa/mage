@@ -128,7 +128,7 @@ function McpForeignActions({ row }: { readonly row: McpInventoryRow }): React.JS
         {t('mcp.row.reveal')}
       </button>
       {message !== null && (
-        <span role="alert" className="text-[11px] text-mg-danger">
+        <span role="alert" className="text-ui-md text-mg-danger">
           {message}
         </span>
       )}

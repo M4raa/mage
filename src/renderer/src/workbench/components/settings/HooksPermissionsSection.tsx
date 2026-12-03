@@ -31,7 +31,7 @@ const TABS = [
   { id: 'clients', label: 'settings.permissions.tab.clients' },
 ] as const;
 type PermissionsTab = (typeof TABS)[number]['id'];
-const SELECT_CLASS = 'min-w-0 rounded-mg-ctl border border-mg-border-ctrl bg-mg-window px-[7px] py-[5px] text-[11.5px] text-mg-body';
+const SELECT_CLASS = 'min-w-0 rounded-mg-ctl border border-mg-border-ctrl bg-mg-window px-[7px] py-[5px] text-ui-lg text-mg-body';
 
 interface EffectiveState {
   readonly settings: EffectiveSettings | null;
@@ -75,7 +75,7 @@ function ConversationPicker({ options, selectedId, onChange }: { readonly option
   const t = useT();
   if (options.length === 0) return null;
   return (
-    <label className="flex items-center gap-[8px] text-[11.5px] text-mg-ter">
+    <label className="flex items-center gap-[8px] text-ui-lg text-mg-ter">
       {t('settings.permissions.conversation.label')}
       <select data-permissions-conversation="true" aria-label={t('settings.permissions.conversation.aria')} value={selectedId ?? ''} onChange={(e) => onChange(e.target.value)} className={SELECT_CLASS}>
         {options.map((option) => (
@@ -92,14 +92,14 @@ function EffectiveNotes({ conversation, effective }: { readonly conversation: Ta
   if (conversation === undefined) return <Note kind="info">{t('settings.hooks.noTab')}</Note>;
   if (conversation.provider !== 'claude') return <Note kind="info">{t('settings.hooks.otherProvider', { provider: conversation.provider })}</Note>;
   if (effective.error !== null) return <Note kind="err">{effective.error}</Note>;
-  if (effective.settings === null) return <p role="status" className="text-[11px] text-mg-ter">{t('settings.permissions.effectiveLoading')}</p>;
+  if (effective.settings === null) return <p role="status" className="text-ui-md text-mg-ter">{t('settings.permissions.effectiveLoading')}</p>;
   return null;
 }
 
 function GroupToggle({ grouped, onChange }: { readonly grouped: boolean; readonly onChange: (on: boolean) => void }): React.JSX.Element {
   const t = useT();
   return (
-    <span className="flex items-center gap-[6px] text-[11.5px] text-mg-ter">
+    <span className="flex items-center gap-[6px] text-ui-lg text-mg-ter">
       <SwitchField checked={grouped} onChange={onChange} ariaLabel={t('settings.permissions.rules.group')} data={{ 'data-permissions-group': 'true' }} />
       {t('settings.permissions.rules.group')}
     </span>
@@ -135,9 +135,9 @@ function PermissionTabs({ tab, onTab, counts }: { readonly tab: PermissionsTab; 
           data-permissions-tab={item.id}
           data-setting-label={item.label}
           onClick={() => onTab(item.id)}
-          className={`-mb-px border-b-2 px-[10px] py-[5px] text-[11.5px] ${tab === item.id ? 'border-mg-focus font-semibold text-mg-body' : 'border-transparent text-mg-sec hover:text-mg-body'}`}
+          className={`-mb-px border-b-2 px-[10px] py-[5px] text-ui-lg ${tab === item.id ? 'border-mg-focus font-semibold text-mg-body' : 'border-transparent text-mg-sec hover:text-mg-body'}`}
         >
-          {t(item.label)} {counts[item.id] !== null && <span className="font-mono text-[10.5px] text-mg-muted">{counts[item.id]}</span>}
+          {t(item.label)} {counts[item.id] !== null && <span className="font-mono text-ui-sm text-mg-muted">{counts[item.id]}</span>}
         </button>
       ))}
     </div>

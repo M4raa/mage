@@ -20,7 +20,7 @@ export function ExpandableDescriptionRow({
     <>
       {children}
       {summary.length > 0 && (
-        <span className={`block text-[10.5px] leading-[1.4] text-mg-sec2 ${expanded && expandable ? 'whitespace-pre-wrap' : 'truncate'}`}>
+        <span className={`block text-ui-sm leading-[1.4] text-mg-sec2 ${expanded && expandable ? 'whitespace-pre-wrap' : 'truncate'}`}>
           {expanded && expandable ? description : summary}
         </span>
       )}

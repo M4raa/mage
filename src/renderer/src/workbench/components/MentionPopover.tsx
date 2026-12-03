@@ -35,8 +35,8 @@ function MentionOption({ row, selected, onPick, onHover }: { readonly row: Menti
       className={`flex w-full items-baseline gap-[8px] px-[11px] py-[6px] text-left ${selected ? 'bg-mg-hover' : ''}`}
     >
       <Icon name={row.candidate === null ? 'file' : MENTION_KIND_ICON[row.candidate.kind]} size={12} className="self-center text-mg-sec" />
-      <span className="flex-none font-mono text-[11.5px] text-mg-body">{name}</span>
-      <span className="truncate text-[10.5px] text-mg-muted">{dir}</span>
+      <span className="flex-none font-mono text-ui-lg text-mg-body">{name}</span>
+      <span className="truncate text-ui-sm text-mg-muted">{dir}</span>
     </button>
   );
 }
@@ -54,19 +54,19 @@ export function MentionPopover({ suggestions, anchor }: { readonly suggestions: 
       style={anchor}
       className="absolute bottom-full left-0 mb-[6px] w-[340px] overflow-hidden rounded-mg-card border border-mg-border-pop bg-mg-panel py-[4px] mg-shadow-pop"
     >
-      {untrusted && <div className="px-[11px] py-[6px] text-[10.5px] text-mg-muted">{t('prompt.mentions.untrusted')}</div>}
-      {state.status === 'error' && <div role="alert" className="px-[11px] py-[6px] text-[10.5px] text-mg-danger">{state.message}</div>}
+      {untrusted && <div className="px-[11px] py-[6px] text-ui-sm text-mg-muted">{t('prompt.mentions.untrusted')}</div>}
+      {state.status === 'error' && <div role="alert" className="px-[11px] py-[6px] text-ui-sm text-mg-danger">{state.message}</div>}
       {rows.map((row, i) => (
         <div key={`${row.section}:${row.relPath}`}>
           {(i === 0 || rows[i - 1]?.section !== row.section) && (
-            <div className="px-[11px] pb-[2px] pt-[4px] text-[9.5px] uppercase tracking-[0.04em] text-mg-ter">{t(SECTION_LABEL_KEY[row.section])}</div>
+            <div className="px-[11px] pb-[2px] pt-[4px] text-ui-2xs font-medium text-mg-ter">{t(SECTION_LABEL_KEY[row.section])}</div>
           )}
           <MentionOption row={row} selected={i === index} onPick={() => suggestions.pick(row)} onHover={() => suggestions.setIndex(i)} />
         </div>
       ))}
-      {rows.length === 0 && !untrusted && state.status === 'ready' && <div className="px-[11px] py-[6px] text-[10.5px] text-mg-muted">{t('prompt.mentions.empty')}</div>}
-      {rows.length === 0 && state.status === 'idle' && <div className="px-[11px] py-[6px] text-[10.5px] text-mg-muted">{t('prompt.mentions.searching')}</div>}
-      {state.status === 'ready' && state.truncated && <div className="px-[11px] py-[4px] text-[10px] text-mg-ter">{t('prompt.mentions.truncated')}</div>}
+      {rows.length === 0 && !untrusted && state.status === 'ready' && <div className="px-[11px] py-[6px] text-ui-sm text-mg-muted">{t('prompt.mentions.empty')}</div>}
+      {rows.length === 0 && state.status === 'idle' && <div className="px-[11px] py-[6px] text-ui-sm text-mg-muted">{t('prompt.mentions.searching')}</div>}
+      {state.status === 'ready' && state.truncated && <div className="px-[11px] py-[4px] text-ui-xs text-mg-ter">{t('prompt.mentions.truncated')}</div>}
     </div>
   );
 }

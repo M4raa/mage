@@ -33,14 +33,14 @@ function FileCardHeader({ card, expandable, open, bodyId, disabled, onClick }: F
       aria-controls={expandable ? bodyId : undefined}
       disabled={disabled}
       onClick={onClick}
-      className="flex w-full min-w-0 items-center gap-[8px] px-[11px] py-[7px] text-left text-[12px] hover:bg-mg-hover disabled:opacity-60"
+      className="flex w-full min-w-0 items-center gap-[8px] px-[11px] py-[7px] text-left text-ui-base hover:bg-mg-hover disabled:opacity-60"
     >
       <span className={`flex size-[18px] shrink-0 items-center justify-center rounded-[4px] ${skin.className}`}>
         <Icon name={skin.icon} size={12} />
       </span>
       <span className="min-w-0 flex-1 truncate font-mono text-mg-body">{label}</span>
       {expandable && (
-        <span className="flex shrink-0 gap-[5px] font-mono text-[10px]">
+        <span className="flex shrink-0 gap-[5px] font-mono text-ui-xs">
           {card.added > 0 && <span className="text-mg-diff-add">+{card.added}</span>}
           {card.removed > 0 && <span className="text-mg-diff-del">−{card.removed}</span>}
         </span>
@@ -67,8 +67,8 @@ function FileCardBody({ card, diff, bodyId, shownPath, onOpenInFiles }: FileCard
   return (
     <div id={bodyId}>
       <DiffView lines={diff} path={card.path} />
-      {card.truncated && <p role="status" className="border-t border-mg-border-subtle px-[11px] py-[4px] text-[10.5px] text-mg-muted">{t('chat.fileCard.truncated', { count: diff.length })}</p>}
-      <div className="flex items-center gap-[8px] border-t border-mg-border-subtle px-[11px] py-[6px] text-[11px] text-mg-muted">
+      {card.truncated && <p role="status" className="border-t border-mg-border-subtle px-[11px] py-[4px] text-ui-sm text-mg-muted">{t('chat.fileCard.truncated', { count: diff.length })}</p>}
+      <div className="flex items-center gap-[8px] border-t border-mg-border-subtle px-[11px] py-[6px] text-ui-md text-mg-muted">
         <span data-file-card-path="true" className="min-w-0 flex-1 truncate font-mono" title={shownPath}>
           {shownPath} · {t('chat.fileCard.changes', { count: card.added + card.removed })}
         </span>

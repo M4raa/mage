@@ -66,7 +66,7 @@ function Segmented<T extends string>({ value, options, onChange, label, data }: 
   return (
     <div role="radiogroup" aria-label={label} data-usage-toggle={data} className="flex overflow-hidden rounded-mg-ctl border border-mg-border-ctrl">
       {options.map(([option, text]) => (
-        <button key={option} role="radio" aria-checked={value === option} data-option={option} onClick={() => onChange(option)} className={`px-[9px] py-[2px] text-[10.5px] ${value === option ? 'bg-mg-sel text-mg-sel-ink' : 'text-mg-sec hover:bg-mg-hover'}`}>
+        <button key={option} role="radio" aria-checked={value === option} data-option={option} onClick={() => onChange(option)} className={`px-[9px] py-[2px] text-ui-sm ${value === option ? 'bg-mg-sel text-mg-sel-ink' : 'text-mg-sec hover:bg-mg-hover'}`}>
           {text}
         </button>
       ))}
@@ -77,7 +77,7 @@ function Segmented<T extends string>({ value, options, onChange, label, data }: 
 function Legend({ chart, label, format }: ChartViewProps): React.JSX.Element | null {
   if (chart.series.length === 0) return null;
   return (
-    <ul data-usage-legend="true" className="flex flex-wrap gap-x-[14px] gap-y-[4px] text-[10.5px]">
+    <ul data-usage-legend="true" className="flex flex-wrap gap-x-[14px] gap-y-[4px] text-ui-sm">
       {chart.series.map((id, index) => (
         <li key={id} data-series={id} className="flex items-center gap-[6px]">
           <span aria-hidden="true" className="h-[8px] w-[8px] flex-none rounded-[2px]" style={{ background: colorOf(id, index) }} />
@@ -107,14 +107,14 @@ function StackedColumns({ chart, label, format, measure }: ChartViewProps & { re
         </div>
       </div>
       <XLabels days={chart.days} />
-      {chart.max === 0 && <p className="text-[10.5px] text-mg-muted">{t('accountsUsage.trend.empty')}</p>}
+      {chart.max === 0 && <p className="text-ui-sm text-mg-muted">{t('accountsUsage.trend.empty')}</p>}
     </figure>
   );
 }
 
 function Axis({ max, format }: { readonly max: number; readonly format: (value: number) => string }): React.JSX.Element {
   return (
-    <div aria-hidden="true" className="flex w-[52px] flex-none flex-col justify-between text-right text-[9.5px] tabular-nums text-mg-muted" style={{ height: CHART_PX }}>
+    <div aria-hidden="true" className="flex w-[52px] flex-none flex-col justify-between text-right text-ui-2xs tabular-nums text-mg-muted" style={{ height: CHART_PX }}>
       <span>{format(max)}</span>
       <span>{format(Math.round(max / 2))}</span>
       <span>{format(0)}</span>
@@ -150,7 +150,7 @@ function Column({ day, series, axisMax, dimmed, onHover }: { readonly day: Serie
 
 function DayTooltip({ day, series, label, format }: { readonly day: SeriesDay; readonly series: readonly string[]; readonly label: (id: string) => string; readonly format: (value: number) => string }): React.JSX.Element {
   return (
-    <div role="tooltip" className="pointer-events-none absolute left-1/2 top-0 z-10 flex -translate-x-1/2 flex-col gap-[2px] rounded-mg-ctl border border-mg-border-pop bg-mg-popover p-[6px_9px] text-[10.5px] text-mg-body mg-shadow-pop">
+    <div role="tooltip" className="pointer-events-none absolute left-1/2 top-0 z-10 flex -translate-x-1/2 flex-col gap-[2px] rounded-mg-ctl border border-mg-border-pop bg-mg-popover p-[6px_9px] text-ui-sm text-mg-body mg-shadow-pop">
       <span className="font-semibold">{dayLabel(day.day, activeFormatLocale())} · {format(day.total)}</span>
       {series.map((id, index) => ((day.values[index] ?? 0) > 0 ? (
         <span key={id} className="flex items-center gap-[5px]">
@@ -169,7 +169,7 @@ function XLabels({ days }: { readonly days: readonly SeriesDay[] }): React.JSX.E
     return day === undefined ? '' : dayLabel(day.day, locale);
   };
   return (
-    <div aria-hidden="true" className="ml-[58px] flex justify-between text-[9.5px] text-mg-muted">
+    <div aria-hidden="true" className="ml-[58px] flex justify-between text-ui-2xs text-mg-muted">
       <span>{labelAt(0)}</span>
       <span>{labelAt(Math.floor(days.length / 2))}</span>
       <span>{labelAt(days.length - 1)}</span>
@@ -181,7 +181,7 @@ function DailyTable({ chart, label, format }: ChartViewProps): React.JSX.Element
   const t = useT();
   const locale = activeFormatLocale();
   return (
-    <details data-usage-table="true" className="text-[10.5px]">
+    <details data-usage-table="true" className="text-ui-sm">
       <summary className="cursor-pointer text-mg-sec">{t('accountsUsage.trend.table')}</summary>
       <table className="mt-[6px] w-full tabular-nums">
         <thead className="text-mg-muted">

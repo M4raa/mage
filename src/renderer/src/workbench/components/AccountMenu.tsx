@@ -62,7 +62,7 @@ export function AccountMenu({
         aria-label={t('accounts.menu.aria', { alias: account.alias })}
         data-account-menu="true"
         style={{ position: 'fixed', left, top, zIndex: 9999, width: MENU_WIDTH_PX }}
-        className="overflow-hidden rounded-mg-card border border-mg-border-pop bg-mg-popover py-[4px] text-[11.5px] text-mg-body mg-shadow-pop"
+        className="overflow-hidden rounded-mg-card border border-mg-border-pop bg-mg-popover py-[4px] text-ui-lg text-mg-body mg-shadow-pop"
       >
         <MenuItem onClick={() => { openSettings('accounts', { kind: 'account', accountId: account.id }); onClose(); }}>
           {t('accounts.menu.manage')}
@@ -116,9 +116,9 @@ export function DeleteAccountDialog({
         aria-labelledby="delete-account-title"
         data-delete-account-dialog="true"
         onClick={(e) => e.stopPropagation()}
-        className="flex w-[440px] flex-col gap-[12px] rounded-mg-card border border-mg-border-pop bg-mg-panel p-[18px] text-[12px] mg-shadow-modal"
+        className="flex w-[440px] flex-col gap-[12px] rounded-mg-card border border-mg-border-pop bg-mg-panel p-[18px] text-ui-base mg-shadow-modal"
       >
-        <div id="delete-account-title" className="text-[13px] font-bold text-mg-text">
+        <div id="delete-account-title" className="text-ui-xl font-bold text-mg-text">
           {t('accounts.delete.title', { alias: account.alias })}
         </div>
         <div className="leading-[1.5] text-mg-body2">
@@ -129,7 +129,7 @@ export function DeleteAccountDialog({
           <p className="mt-[6px]">{t('accounts.delete.sharedUntouched')}</p>
         </div>
         {error !== null && (
-          <div role="alert" className="text-[11px] text-mg-danger">
+          <div role="alert" className="text-ui-md text-mg-danger">
             {t('accounts.delete.error', { error })}
           </div>
         )}

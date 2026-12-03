@@ -64,5 +64,5 @@ function ToolResultCard({ result }: { readonly result: ToolResultView }): React.
 function OutputPre({ text }: { readonly text: string }): React.JSX.Element {
   const t = useT();
   const clipped = text.length > OUTPUT_MAX_CHARS ? `${text.slice(0, OUTPUT_MAX_CHARS)}\n${t('chat.toolDetail.clipped', { count: text.length - OUTPUT_MAX_CHARS })}` : text;
-  return <pre className="whitespace-pre-wrap break-all bg-mg-code p-[8px] text-[10px] leading-[1.55] text-mg-sec">{clipped}</pre>;
+  return <pre className="whitespace-pre-wrap break-all bg-mg-code p-[8px] text-ui-xs leading-[1.55] text-mg-sec">{clipped}</pre>;
 }

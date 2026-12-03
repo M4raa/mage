@@ -41,7 +41,7 @@ interface AccountListDeps {
 
 function AccountAvatar({ account }: { readonly account: Account }): React.JSX.Element {
   return (
-    <span aria-hidden="true" className="grid h-[22px] w-[22px] shrink-0 place-items-center rounded-mg-ctl text-[11px] font-bold text-mg-window" style={{ background: account.accent.base }}>
+    <span aria-hidden="true" className="grid h-[22px] w-[22px] shrink-0 place-items-center rounded-mg-ctl text-ui-md font-bold text-mg-window" style={{ background: account.accent.base }}>
       {account.monogram}
     </span>
   );
@@ -51,7 +51,7 @@ function Meter({ label, usage }: { readonly label: string; readonly usage: Pick<
   const pct = Number.isFinite(usage.pct) ? Math.min(100, Math.max(0, Math.round(usage.pct))) : 0;
   return (
     <span className="inline-flex flex-col gap-[2px]" title={usage.label}>
-      <span className="flex justify-between gap-[6px] text-[10px]">
+      <span className="flex justify-between gap-[6px] text-ui-xs">
         <span>{label}</span>
         <span className="font-mono tabular-nums">{pct} %</span>
       </span>

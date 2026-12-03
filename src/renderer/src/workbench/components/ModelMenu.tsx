@@ -41,9 +41,9 @@ const MENU_WIDTH_PX = 260;
 const MENU_GAP_PX = 6;
 const SUBMENU_GAP_PX = 2;
 const VIEWPORT_MARGIN_PX = 8;
-const TRIGGER_CLASS = 'shrink-0 self-center rounded-full border border-mg-border-ctrl bg-transparent px-[8px] py-[2px] text-[10.5px] text-mg-text outline-none transition-colors duration-90 ease-out';
+const TRIGGER_CLASS = 'shrink-0 self-center rounded-full border border-mg-border-ctrl bg-transparent px-[8px] py-[2px] text-ui-sm text-mg-text outline-none transition-colors duration-90 ease-out';
 const PANEL_CLASS = 'max-h-[70vh] overflow-y-auto rounded-mg-card border border-mg-border-pop bg-mg-panel py-[4px] mg-shadow-pop';
-const ROW_CLASS = 'flex w-full items-center gap-[9px] px-[11px] py-[6px] text-left text-[11.5px] text-mg-body2 hover:bg-mg-hover';
+const ROW_CLASS = 'flex w-full items-center gap-[9px] px-[11px] py-[6px] text-left text-ui-lg text-mg-body2 hover:bg-mg-hover';
 const ROW_SELECTOR = '[role^="menuitem"]';
 
 interface SubPlacement {
@@ -214,7 +214,7 @@ function ModelMenuPopover({ models, value, onModel, effort, ariaLabel, tip, chip
               <motion.div variants={menuVariantsFor('up')} initial="initial" animate="animate" exit="exit" ref={subRef} role="menu" aria-label={t(sub === 'effort' ? 'prompt.modelMenu.effort' : 'prompt.modelMenu.more')} data-model-submenu={sub} onKeyDown={(e) => onKeyDown(e, true)} style={submenuStyle} className={PANEL_CLASS}>
                 {sub === 'effort' && effort !== null && (
                   <>
-                    <div className="p-[8px_11px] text-[11px] text-mg-muted">{effort.note}</div>
+                    <div className="p-[8px_11px] text-ui-md text-mg-muted">{effort.note}</div>
                     {effort.steps.map((step) => (
                       <RadioRow key={step.value} label={step.label} checked={step.value === effort.value} onPick={() => pickEffort(step.value)} />
                     ))}

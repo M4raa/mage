@@ -110,7 +110,7 @@ function PrDetails({ tabId, pr, autoFix, details, inWorktree }: DetailsProps): R
   };
   const failing = pr.checks.filter((check) => check.state === 'fail');
   return (
-    <div data-pr-details role="region" aria-label={t('app.prBar.regionLabel', { number: pr.number })} className="flex basis-full flex-col gap-[6px] rounded-mg-card border border-mg-border-subtle p-[8px_10px] text-[10.5px]">
+    <div data-pr-details role="region" aria-label={t('app.prBar.regionLabel', { number: pr.number })} className="flex basis-full flex-col gap-[6px] rounded-mg-card border border-mg-border-subtle p-[8px_10px] text-ui-sm">
       <div className="flex flex-wrap items-center gap-[8px]">
         <span className="font-semibold text-mg-body">{pr.title}</span>
         {details.map((detail) => (

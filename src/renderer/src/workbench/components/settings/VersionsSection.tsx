@@ -58,7 +58,7 @@ function UpdateStatusLine({ state }: { readonly state: UpdateState }): React.JSX
   return (
     <div className="flex min-w-0 flex-1 items-start gap-[10px]">
       <span aria-hidden="true" className={`mt-[5px] h-[8px] w-[8px] shrink-0 rounded-full ${TONE_DOT_CLASS[updateTone(state)]}`} />
-      <span role="status" className="min-w-0 text-[12px] leading-[1.5] text-mg-text [overflow-wrap:anywhere]">
+      <span role="status" className="min-w-0 text-ui-base leading-[1.5] text-mg-text [overflow-wrap:anywhere]">
         {updateStatusText(state)}
       </span>
     </div>
@@ -77,7 +77,7 @@ function VersionList(): React.JSX.Element {
   };
   return (
     <SettingsGroup labelKey="settings.releaseNotes.versionsAria">
-      {entries.length === 0 && <p className="py-[12px] text-[11.5px] text-mg-ter">{t('settings.releaseNotes.empty')}</p>}
+      {entries.length === 0 && <p className="py-[12px] text-ui-lg text-mg-ter">{t('settings.releaseNotes.empty')}</p>}
       <ul aria-label={t('settings.releaseNotes.versionsAria')}>
         {entries.map((entry) => (
           <li key={entry.version}>
@@ -85,12 +85,12 @@ function VersionList(): React.JSX.Element {
               type="button"
               data-release-version={entry.version}
               onClick={() => open(entry.version)}
-              className="flex w-full items-center gap-[10px] border-b border-mg-border-subtle px-[2px] py-[10px] text-left text-[11.5px] transition-colors duration-90 ease-out hover:bg-mg-hover"
+              className="flex w-full items-center gap-[10px] border-b border-mg-border-subtle px-[2px] py-[10px] text-left text-ui-lg transition-colors duration-90 ease-out hover:bg-mg-hover"
             >
-              <span className="font-mono text-[12px] font-semibold text-mg-text">{entry.version}</span>
+              <span className="font-mono text-ui-base font-semibold text-mg-text">{entry.version}</span>
               <span className="text-mg-ter">{entry.label}</span>
               {entry.version === installed && (
-                <span className="rounded-full border border-mg-border-subtle px-[7px] text-[10px] leading-[16px] text-mg-body2">{t('settings.releaseNotes.installed')}</span>
+                <span className="rounded-full border border-mg-border-subtle px-[7px] text-ui-xs leading-[16px] text-mg-body2">{t('settings.releaseNotes.installed')}</span>
               )}
               <span className="flex-1" />
               <Icon name="chevron" className="text-mg-muted" />

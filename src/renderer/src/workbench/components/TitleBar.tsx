@@ -44,7 +44,7 @@ export function TitleBar(): React.JSX.Element {
         paddingLeft: isMac ? MAC_TRAFFIC_LIGHTS_WIDTH_PX : 10,
         paddingRight: isMac ? 10 : WINDOWS_CONTROLS_WIDTH_PX,
       } as React.CSSProperties}
-      className="flex shrink-0 items-center gap-[10px] border-b border-mg-border bg-mg-rail text-[11px] text-mg-sec"
+      className="flex shrink-0 items-center gap-[10px] border-b border-mg-border bg-mg-rail text-ui-md text-mg-sec"
     >
       {/* 2.9.a: el logo en lugar del texto "MAGE". Y desde 2026-09-07 es tambien el ACCESO a los
           ajustes (peticion del usuario), que es lo que hace el icono de la esquina en tantas apps: el
@@ -89,7 +89,7 @@ function BackgroundCount(): React.JSX.Element | null {
       onClick={reveal}
       data-background-count={count}
       style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
-      className="flex shrink-0 items-center gap-[6px] rounded-[5px] px-[6px] py-[3px] text-[11px] text-mg-sec transition-colors duration-90 ease-out hover:bg-mg-hover hover:text-mg-body"
+      className="flex shrink-0 items-center gap-[6px] rounded-[5px] px-[6px] py-[3px] text-ui-md text-mg-sec transition-colors duration-90 ease-out hover:bg-mg-hover hover:text-mg-body"
     >
       <span aria-hidden="true" className="h-[7px] w-[7px] rounded-full border-[1.5px] border-mg-sec" />
       {t('app.titleBar.background', { count })}

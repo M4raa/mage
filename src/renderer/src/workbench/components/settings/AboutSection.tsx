@@ -68,11 +68,11 @@ function ThisCopyGroup({ about }: { readonly about: AboutInfo | null }): React.J
       }
     >
       <SettingsField labelKey="settings.about.version">
-        <span className="font-mono text-[11.5px] text-mg-body2">{about?.versions.app ?? ''}</span>
+        <span className="font-mono text-ui-lg text-mg-body2">{about?.versions.app ?? ''}</span>
       </SettingsField>
       <SettingsField labelKey="settings.about.engine">
         {about !== null && (
-          <span className="font-mono text-[11px] text-mg-ter">
+          <span className="font-mono text-ui-md text-mg-ter">
             Electron {about.versions.electron} · Chromium {about.versions.chromium} · Node {about.versions.node}
           </span>
         )}
@@ -117,7 +117,7 @@ function LicensesGroup({ about, error }: { readonly about: AboutInfo | null; rea
         <pre
           id="about-notices"
           data-about="notices"
-          className="mt-[10px] max-h-[420px] overflow-auto whitespace-pre-wrap break-words rounded-mg-ctl border border-mg-border-subtle bg-mg-code p-[10px] font-mono text-[10.5px] leading-[1.5] text-mg-sec"
+          className="mt-[10px] max-h-[420px] overflow-auto whitespace-pre-wrap break-words rounded-mg-ctl border border-mg-border-subtle bg-mg-code p-[10px] font-mono text-ui-sm leading-[1.5] text-mg-sec"
         >
           {aboutNoticesText(about, error, t)}
         </pre>

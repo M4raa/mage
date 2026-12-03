@@ -62,7 +62,7 @@ export function useFileDiff({ docId, cwd, path, enabled, refreshKey, setError, m
 export function NoGitNotice(): React.JSX.Element {
   const t = useT();
   return (
-    <div role="status" data-file-marks="none" className="shrink-0 border-b border-mg-border-subtle px-[10px] py-[4px] text-[10.5px] text-mg-muted">
+    <div role="status" data-file-marks="none" className="shrink-0 border-b border-mg-border-subtle px-[10px] py-[4px] text-ui-sm text-mg-muted">
       {t('chat.files.marksNoGit')}
     </div>
   );
@@ -83,7 +83,7 @@ export function MarksToggle({ mode, onChange }: { readonly mode: MarksMode; read
           aria-pressed={mode === value}
           data-marks-mode={value}
           onClick={() => onChange(value)}
-          className={`rounded-[5px] px-[10px] py-[2px] text-[10.5px] ${mode === value ? 'bg-mg-sel text-mg-sel-ink' : 'text-mg-muted hover:bg-mg-hover'}`}
+          className={`rounded-[5px] px-[10px] py-[2px] text-ui-sm ${mode === value ? 'bg-mg-sel text-mg-sel-ink' : 'text-mg-muted hover:bg-mg-hover'}`}
         >
           {label}
         </button>
@@ -98,7 +98,7 @@ export function MarkedBody({ name, diff }: { readonly name: string; readonly dif
   return (
     <div data-file-marks="changes" className="flex min-h-0 flex-1 flex-col">
       {!diff.full && (
-        <div role="status" data-marks-partial="true" className="shrink-0 border-b border-mg-border-subtle px-[10px] py-[4px] text-[10.5px] text-mg-muted">
+        <div role="status" data-marks-partial="true" className="shrink-0 border-b border-mg-border-subtle px-[10px] py-[4px] text-ui-sm text-mg-muted">
           {t('chat.files.marksOnlyChanges')}
         </div>
       )}

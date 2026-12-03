@@ -49,7 +49,7 @@ function MentionChip({ mention, provider, failure, previews, onRemove, onUsePath
       data-mention-error={failure}
       title={tooltip}
       onMouseEnter={() => (mention.kind === 'text' ? previews.ensure(mention.absPath) : undefined)}
-      className={`flex items-center gap-[5px] rounded-mg-ctl border bg-mg-panel px-[7px] py-[3px] text-[11px] text-mg-body2 ${failure === undefined ? 'border-mg-border-ctrl' : 'border-mg-danger'}`}
+      className={`flex items-center gap-[5px] rounded-mg-ctl border bg-mg-panel px-[7px] py-[3px] text-ui-md text-mg-body2 ${failure === undefined ? 'border-mg-border-ctrl' : 'border-mg-danger'}`}
     >
       {preview?.kind === 'image' ? (
         <img src={preview.dataUrl} alt="" width={THUMB_PX} height={THUMB_PX} className="rounded-[3px] object-cover" style={{ width: THUMB_PX, height: THUMB_PX }} />
@@ -59,7 +59,7 @@ function MentionChip({ mention, provider, failure, previews, onRemove, onUsePath
       <span className="font-mono">{name}</span>
       <span className="text-mg-muted">{formatSize(mention.bytes)}</span>
       {pathOnly && (
-        <span data-mention-path-only="true" className="rounded-[4px] bg-mg-hover px-[4px] text-[9.5px] text-mg-sec">
+        <span data-mention-path-only="true" className="rounded-[4px] bg-mg-hover px-[4px] text-ui-2xs text-mg-sec">
           {t('prompt.mentions.pathOnly')}
         </span>
       )}

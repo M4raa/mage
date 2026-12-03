@@ -43,17 +43,17 @@ export function PermissionCard({ block }: { readonly block: Extract<Block, { kin
         block.state === 'pending' ? 'border-mg-warn-border border-l-[3px] border-l-mg-warn bg-mg-warn-bg' : 'border-mg-border-subtle bg-mg-block'
       }`}
     >
-      <div className="mb-[7px] flex items-center gap-[7px] text-[10px] font-bold uppercase tracking-[.06em] text-mg-ter">
+      <div className="mb-[7px] flex items-center gap-[7px] text-ui-xs font-medium text-mg-ter">
         <Icon name="lock" />
         <span>{t('chat.permission.title')}</span>
-        {resuelto !== undefined && <span className={`font-normal normal-case ${resuelto.clase}`}>· {t(resuelto.texto)}</span>}
+        {resuelto !== undefined && <span className={`font-normal ${resuelto.clase}`}>· {t(resuelto.texto)}</span>}
       </div>
 
-      <div className="text-[12px] leading-[1.5] text-mg-body2">{block.prompt}</div>
-      <div className="mt-[6px] overflow-x-auto rounded-mg-ctl bg-mg-code p-[7px_10px] font-mono text-[11px] text-mg-body">
+      <div className="text-ui-base leading-[1.5] text-mg-body2">{block.prompt}</div>
+      <div className="mt-[6px] overflow-x-auto rounded-mg-ctl bg-mg-code p-[7px_10px] font-mono text-ui-md text-mg-body">
         {block.target}
       </div>
-      {block.summary.trim().length > 0 && <div className="mt-[5px] text-[10.5px] text-mg-ter">{block.summary}</div>}
+      {block.summary.trim().length > 0 && <div className="mt-[5px] text-ui-sm text-mg-ter">{block.summary}</div>}
 
       {block.state === 'pending' && (
         <div className="mt-[10px] flex flex-wrap items-center gap-[8px]">
@@ -61,7 +61,7 @@ export function PermissionCard({ block }: { readonly block: Extract<Block, { kin
           {/* El detalle vive en el panel (decision del usuario): aqui solo el camino hasta el. */}
           <button
             onClick={() => revealPanel('permissions')}
-            className="text-[11px] text-mg-sec underline decoration-dotted hover:text-mg-body"
+            className="text-ui-md text-mg-sec underline decoration-dotted hover:text-mg-body"
           >
             {t('chat.permission.moreInfo')}
           </button>

@@ -46,7 +46,7 @@ export function StatusBar(): React.JSX.Element {
   const status = useWorkbenchStore((s) => s.status);
 
   return (
-    <div data-status-bar="true" className="flex h-[26px] items-center gap-[14px] border-t border-mg-border bg-mg-rail px-[12px] text-[10.5px] text-mg-ter">
+    <div data-status-bar="true" className="flex h-[26px] items-center gap-[14px] border-t border-mg-border bg-mg-rail px-[12px] text-ui-sm text-mg-ter">
       {account !== undefined && <AccountStatus account={account} />}
       <ServiceStatus status={status} />
       <AppVersion />
@@ -257,8 +257,8 @@ function StatusPopover({ status }: { readonly status: StatusInfo | null }): Reac
   const t = useT();
   const incidents = status?.incidents ?? [];
   return (
-    <div className="flex w-[248px] flex-col gap-2 rounded-mg-card border border-mg-border-pop bg-mg-popover p-[11px_12px] text-[10.5px] mg-shadow-pop">
-      <div className="text-[9.5px] font-bold tracking-[.08em] text-mg-ter">{t('app.statusBar.popoverTitle')}</div>
+    <div className="flex w-[248px] flex-col gap-2 rounded-mg-card border border-mg-border-pop bg-mg-popover p-[11px_12px] text-ui-sm mg-shadow-pop">
+      <div className="text-ui-2xs font-bold tracking-[.08em] text-mg-ter">{t('app.statusBar.popoverTitle')}</div>
       <div className="text-mg-body2">{status?.description || t('app.statusBar.statusUnavailable')}</div>
       {incidents.length > 0 && (
         <div className="flex flex-col gap-[6px] border-t border-mg-border-subtle pt-[7px]">

@@ -20,7 +20,7 @@ export function DictationPreview({ view, onCancel }: DictationPreviewProps): Rea
       aria-label={t('prompt.dictate.previewLabel')}
       data-dictation-preview="true"
       data-dictation-state={view.state}
-      className="mb-[6px] flex items-center gap-[8px] rounded-mg-ctl border border-mg-border-ctrl bg-mg-panel px-[10px] py-[5px] text-[11px] text-mg-body2"
+      className="mb-[6px] flex items-center gap-[8px] rounded-mg-ctl border border-mg-border-ctrl bg-mg-panel px-[10px] py-[5px] text-ui-md text-mg-body2"
     >
       <span className="min-w-0 flex-1 break-words">
         {empty && <span className="text-mg-muted">{status}</span>}

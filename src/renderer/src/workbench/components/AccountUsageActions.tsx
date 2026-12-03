@@ -19,7 +19,7 @@ import { useT } from '../../i18n/uiLanguage';
 // refrescar la sesión, el precio de su plan y el menú ⋯ (renombrar, color, ocultar, eliminar). Renombrar y color abren
 // un popover: antes se desplegaban dentro de la card y la agrandaban.
 
-const BUTTON = 'rounded-mg-ctl border border-mg-border-ctrl px-[9px] py-[3px] text-[11px] text-mg-body2 hover:bg-mg-hover disabled:opacity-40';
+const BUTTON = 'rounded-mg-ctl border border-mg-border-ctrl px-[9px] py-[3px] text-ui-md text-mg-body2 hover:bg-mg-hover disabled:opacity-40';
 
 export function AccountDetailHeader({ account }: { readonly account: Account }): React.JSX.Element {
   const t = useT();
@@ -27,15 +27,15 @@ export function AccountDetailHeader({ account }: { readonly account: Account }):
   return (
     <section data-account-card={account.id} className="flex flex-col gap-[10px] rounded-mg-card border border-mg-border-subtle p-[12px_14px]">
       <div className="flex items-center gap-[10px]">
-        <span aria-hidden="true" className="grid h-[30px] w-[30px] flex-none place-items-center rounded-mg-ctl text-[13px] font-bold text-mg-window" style={{ background: account.accent.base }}>{account.monogram}</span>
+        <span aria-hidden="true" className="grid h-[30px] w-[30px] flex-none place-items-center rounded-mg-ctl text-ui-xl font-bold text-mg-window" style={{ background: account.accent.base }}>{account.monogram}</span>
         <div className="flex min-w-0 flex-1 flex-col">
-          <span className="truncate text-[13.5px] font-semibold text-mg-text">{account.provider} · {account.alias}</span>
-          <span className="truncate text-[10.5px] text-mg-muted">{account.email ?? account.id}</span>
+          <span className="truncate text-ui-2xl font-semibold text-mg-text">{account.provider} · {account.alias}</span>
+          <span className="truncate text-ui-sm text-mg-muted">{account.email ?? account.id}</span>
         </div>
         <SessionButtons account={account} />
         <AccountMenuButton account={account} hidden={hidden} />
       </div>
-      <div className="flex flex-wrap items-center gap-[4px] text-[10px]">
+      <div className="flex flex-wrap items-center gap-[4px] text-ui-xs">
         <Chip warn={account.apiBilled}>{account.apiBilled ? apiBilledLabel() : t('accountsUsage.subscription')}</Chip>
         {!account.apiBilled && <Chip warn={account.loginStatus !== 'logged_in'}>{loginLabel(account)}</Chip>}
         {hidden && <Chip>{t('accountsUsage.hiddenChip')}</Chip>}
@@ -64,7 +64,7 @@ function PlanPriceField({ account }: { readonly account: Account }): React.JSX.E
     setPlanPrice(account.id, parsed.kind === 'ok' ? parsed.microUsd : null);
   };
   return (
-    <label className="flex flex-col gap-[3px] text-[10.5px] text-mg-sec">
+    <label className="flex flex-col gap-[3px] text-ui-sm text-mg-sec">
       <span>{account.apiBilled ? t('accountsUsage.budgetPrice') : t('accountsUsage.planPrice')}</span>
       <input
         data-plan-price={account.id}
@@ -76,7 +76,7 @@ function PlanPriceField({ account }: { readonly account: Account }): React.JSX.E
         onKeyDown={(e) => e.key === 'Enter' && save()}
         aria-label={account.apiBilled ? t('accountsUsage.budgetPriceAria', { alias: account.alias }) : t('accountsUsage.planPriceAria', { alias: account.alias })}
         aria-invalid={invalid}
-        className={`w-[110px] rounded-mg-ctl border bg-transparent px-[7px] py-[3px] text-[11.5px] tabular-nums text-mg-body ${invalid ? 'border-mg-danger-border' : 'border-mg-border-ctrl'}`}
+        className={`w-[110px] rounded-mg-ctl border bg-transparent px-[7px] py-[3px] text-ui-lg tabular-nums text-mg-body ${invalid ? 'border-mg-danger-border' : 'border-mg-border-ctrl'}`}
       />
       {invalid && <span role="alert" className="max-w-[160px] text-mg-danger">{t('accountsUsage.planPriceInvalid')}</span>}
     </label>
@@ -113,7 +113,7 @@ export function SessionButtons({ account }: { readonly account: Account }): Reac
         {canRecheck && <button type="button" className={BUTTON} onClick={retry.run} disabled={retry.busy} data-retry-login={account.id}>{t('accountsUsage.retryLogin')}</button>}
         {claudeSubscription && account.loginStatus === 'expired' && <button type="button" className={BUTTON} onClick={runRefresh} disabled={refreshing} data-refresh-login={account.id} data-tip={t('accountsUsage.refreshLoginTip')}>{refreshing ? t('accountsUsage.refreshLoginBusy') : t('accountsUsage.refreshLogin')}</button>}
       </div>
-      {resultKey !== null && <span data-retry-login-result={account.id} className="max-w-[260px] text-right text-[10.5px] text-mg-muted">{t(resultKey)}</span>}
+      {resultKey !== null && <span data-retry-login-result={account.id} className="max-w-[260px] text-right text-ui-sm text-mg-muted">{t(resultKey)}</span>}
       <CliLoginPanel login={login} />
     </div>
   );
@@ -148,7 +148,7 @@ function AccountMenuButton({ account, hidden }: { readonly account: Account; rea
   const [open, setOpen] = useState<Popover>('none');
   const [deleting, setDeleting] = useState(false);
   useLocalPopover(open !== 'none');
-  const item = 'flex w-full items-center gap-[8px] px-[11px] py-[6px] text-left text-[11.5px] text-mg-body2 hover:bg-mg-hover disabled:opacity-40 disabled:hover:bg-transparent';
+  const item = 'flex w-full items-center gap-[8px] px-[11px] py-[6px] text-left text-ui-lg text-mg-body2 hover:bg-mg-hover disabled:opacity-40 disabled:hover:bg-transparent';
   return (
     <div className="relative" onKeyDown={(e) => e.key === 'Escape' && setOpen('none')}>
       <button data-account-menu={account.id} aria-haspopup="menu" aria-expanded={open !== 'none'} aria-label={t('accountsUsage.menuAria', { alias: account.alias })} onClick={() => setOpen(open === 'none' ? 'menu' : 'none')} className="grid h-[26px] w-[26px] place-items-center rounded-mg-ctl text-mg-sec hover:bg-mg-hover hover:text-mg-body">
@@ -188,7 +188,7 @@ function RenamePopover({ account, onDone }: { readonly account: Account; readonl
         onDone();
       }}
     >
-      <input value={name} maxLength={ACCOUNT_ALIAS_MAX} onChange={(e) => setName(e.target.value)} aria-label={t('accountsUsage.renameAria', { alias: account.alias })} className="rounded-mg-ctl border border-mg-border-ctrl bg-transparent px-[7px] py-[3px] text-[11.5px] text-mg-body" autoFocus />
+      <input value={name} maxLength={ACCOUNT_ALIAS_MAX} onChange={(e) => setName(e.target.value)} aria-label={t('accountsUsage.renameAria', { alias: account.alias })} className="rounded-mg-ctl border border-mg-border-ctrl bg-transparent px-[7px] py-[3px] text-ui-lg text-mg-body" autoFocus />
       <div className="flex justify-end gap-[6px]">
         <button type="button" className={BUTTON} onClick={() => { renameAccount(account.id, null); onDone(); }}>{t('accountsUsage.resetName')}</button>
         <button type="submit" className={BUTTON}>{t('accountsUsage.save')}</button>

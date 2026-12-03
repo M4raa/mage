@@ -30,7 +30,7 @@ const ISSUE_LABEL = {
   eventMissing: 'settings.permissions.issue.eventMissing',
   commandMissing: 'settings.permissions.issue.commandMissing',
 } as const satisfies Readonly<Record<HookDraftIssue, MessageKey>>;
-const VALUE_CLASS = 'break-all font-mono text-[12px] text-mg-body';
+const VALUE_CLASS = 'break-all font-mono text-ui-base text-mg-body';
 
 function hookRow(t: Translate, hook: HookRecord): RecordRowView {
   return {

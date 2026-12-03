@@ -38,7 +38,7 @@ const PHASE_ATTRIBUTE: Readonly<Record<ViewerPhase, string>> = {
   error: 'error',
 };
 
-const BUTTON = 'rounded-mg-ctl border border-mg-border-ctrl px-[9px] py-[3px] text-[10.5px] text-mg-body2 hover:bg-mg-hover';
+const BUTTON = 'rounded-mg-ctl border border-mg-border-ctrl px-[9px] py-[3px] text-ui-sm text-mg-body2 hover:bg-mg-hover';
 
 export function ViewerPane(props: ViewerPaneProps): React.JSX.Element {
   const state = useBrowserStore((s) => s.states[ARTIFACT_VIEWER_SESSION_ID] ?? null);
@@ -62,13 +62,13 @@ function ViewerHeader({ request, phase, onOpenOutside, onLogout, onClose }: View
   return (
     <header className="flex flex-col gap-[2px] border-b border-mg-border-subtle p-[8px_12px]">
       <div className="flex items-center gap-[8px]">
-        <h3 data-artifacts-viewer-title className="min-w-0 flex-1 truncate text-[12px] font-semibold text-mg-text">{title}</h3>
+        <h3 data-artifacts-viewer-title className="min-w-0 flex-1 truncate text-ui-base font-semibold text-mg-text">{title}</h3>
         <button data-artifacts-open-outside onClick={onOpenOutside} className={BUTTON}>{t('artifactsLibrary.openOutside')}</button>
         <button onClick={onClose} aria-label={t('artifactsLibrary.closeViewer')} className="grid h-[22px] w-[22px] place-items-center rounded-mg-ctl text-mg-muted hover:bg-mg-hover hover:text-mg-body">
           <Icon name="close" size={12} />
         </button>
       </div>
-      <p className="flex items-center gap-[8px] text-[10.5px] text-mg-muted">
+      <p className="flex items-center gap-[8px] text-ui-sm text-mg-muted">
         <span data-artifacts-viewer-account>{t('artifactsLibrary.accountSession', { account })}</span>
         {phase === 'open' && <button data-artifacts-web-logout onClick={onLogout} className="underline hover:text-mg-body">{t('artifactsLibrary.webLogout')}</button>}
       </p>
@@ -85,12 +85,12 @@ interface ViewerBodyProps extends ViewerHandlers {
 function ViewerBody({ phase, request, state, ...props }: ViewerBodyProps): React.JSX.Element | null {
   const t = useT();
   const title = request.item.title.length === 0 ? t('artifactsLibrary.untitled') : request.item.title;
-  if (phase === 'checking') return <p role="status" className="px-[12px] py-[6px] text-[11px] text-mg-muted">{t('artifactsLibrary.opening', { title })}</p>;
+  if (phase === 'checking') return <p role="status" className="px-[12px] py-[6px] text-ui-md text-mg-muted">{t('artifactsLibrary.opening', { title })}</p>;
   if (phase === 'needsLogin') return <NeedsLoginPanel accountId={request.item.accountId} {...props} />;
   if (phase === 'error') return null;
   return (
     <>
-      {phase === 'loggingIn' && <p role="status" className="px-[12px] py-[6px] text-[11px] text-mg-muted">{t('artifactsLibrary.loggingIn')}</p>}
+      {phase === 'loggingIn' && <p role="status" className="px-[12px] py-[6px] text-ui-md text-mg-muted">{t('artifactsLibrary.loggingIn')}</p>}
       {state !== null && <BrowserPanelBody sessionId={ARTIFACT_VIEWER_SESSION_ID} state={state} place="viewer" />}
     </>
   );
@@ -105,7 +105,7 @@ function ViewerFailure({ request }: { readonly request: ViewerRequest }): React.
   const text = failure.kind === 'logout'
     ? t('artifactsLibrary.webLogoutError', { error: failure.message })
     : t('artifactsLibrary.openError', { title, error: failure.message });
-  return <p role="alert" className="px-[12px] py-[6px] text-[11px] text-mg-danger">{text}</p>;
+  return <p role="alert" className="px-[12px] py-[6px] text-ui-md text-mg-danger">{text}</p>;
 }
 
 function NeedsLoginPanel({ accountId, onLogin, onOpenAnyway }: Pick<ViewerPaneProps, 'onLogin' | 'onOpenAnyway'> & { readonly accountId: string }): React.JSX.Element {
@@ -113,8 +113,8 @@ function NeedsLoginPanel({ accountId, onLogin, onOpenAnyway }: Pick<ViewerPanePr
   const account = useAccountLabel(accountId);
   return (
     <div className="m-auto flex max-w-[460px] flex-col items-center gap-[10px] p-[16px] text-center">
-      <h4 className="text-[12.5px] font-semibold text-mg-text">{t('artifactsLibrary.needsLogin.title', { account })}</h4>
-      <p className="text-[11px] text-mg-muted">{t('artifactsLibrary.needsLogin.body')}</p>
+      <h4 className="text-ui-xl font-semibold text-mg-text">{t('artifactsLibrary.needsLogin.title', { account })}</h4>
+      <p className="text-ui-md text-mg-muted">{t('artifactsLibrary.needsLogin.body')}</p>
       <div className="flex flex-wrap justify-center gap-[8px]">
         <button data-artifacts-web-login onClick={onLogin} className={BUTTON}>{t('artifactsLibrary.needsLogin.login')}</button>
         <button data-artifacts-open-anyway onClick={onOpenAnyway} className={BUTTON}>{t('artifactsLibrary.needsLogin.openAnyway')}</button>

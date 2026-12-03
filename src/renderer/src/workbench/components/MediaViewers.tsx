@@ -50,7 +50,7 @@ export function ImageViewer({ url, bytes, name }: { readonly url: string; readon
           />
         </div>
       </div>
-      <div className="flex shrink-0 items-center gap-[6px] border-t border-mg-border-subtle px-[10px] py-[4px] text-[10.5px] text-mg-muted">
+      <div className="flex shrink-0 items-center gap-[6px] border-t border-mg-border-subtle px-[10px] py-[4px] text-ui-sm text-mg-muted">
         <ZoomButton label={t('chat.files.zoomOut')} icon="minus" onClick={() => setZoom((z) => stepZoom(z, -1))} disabled={!canZoom(zoom, -1)} />
         <span data-image-zoom={zoom} className="w-[44px] text-center">
           {t('chat.files.zoomLevel', { percent: zoom })}

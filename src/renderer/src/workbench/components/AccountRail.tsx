@@ -141,7 +141,7 @@ export function AccountRail(): React.JSX.Element {
           onClick={(e) => setAddMenu({ x: e.clientX, y: e.clientY })}
           aria-label={t('accounts.rail.addPanel')}
           data-tip={t('accounts.rail.addPanel')}
-          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-mg-ctl text-[13px] text-mg-muted hover:bg-mg-hover hover:text-mg-body"
+          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-mg-ctl text-ui-xl text-mg-muted hover:bg-mg-hover hover:text-mg-body"
         >
           <Icon name="ellipsis" size={PANEL_ICON_PX} />
         </button>

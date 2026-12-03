@@ -563,9 +563,9 @@ function EmptyConversation(): React.JSX.Element {
     <div className={EMPTY_STATE_CLASS}>
       <BrandConstellation />
       <div className="flex flex-col items-center gap-[12px]">
-        <div className="text-[13px] font-medium text-mg-text">{t('chat.empty.title')}</div>
+        <div className="text-ui-xl font-medium text-mg-text">{t('chat.empty.title')}</div>
         <WorkingFolder />
-        <div className="flex items-center gap-[7px] text-[10.5px] text-mg-muted">
+        <div className="flex items-center gap-[7px] text-ui-sm text-mg-muted">
           <Kbd>/</Kbd>
           <span>{t('chat.empty.hintCommands')}</span>
           <span className="opacity-50">·</span>
@@ -589,7 +589,7 @@ function AgyCommandsEntry(): React.JSX.Element {
       <button
         onClick={() => setOpen(true)}
         data-agy-commands-open="true"
-        className="rounded-mg-ctl border border-mg-border-emph px-[8px] py-[2px] text-[10.5px] text-mg-body2 hover:bg-mg-hover"
+        className="rounded-mg-ctl border border-mg-border-emph px-[8px] py-[2px] text-ui-sm text-mg-body2 hover:bg-mg-hover"
       >
         {t('chat.agyNotice.allowedCommands', { count })}
       </button>
@@ -654,14 +654,14 @@ function ProjectPicker({
           disabled={!allowed}
           data-tip={allowed ? t('chat.project.pickTip') : reason}
           aria-label={t('chat.project.pickAria')}
-          className="flex items-center gap-[7px] rounded-mg-card bg-mg-primary px-[16px] py-[8px] text-[12px] font-semibold text-mg-primary-ink disabled:cursor-default disabled:opacity-40"
+          className="flex items-center gap-[7px] rounded-mg-card bg-mg-primary px-[16px] py-[8px] text-ui-base font-semibold text-mg-primary-ink disabled:cursor-default disabled:opacity-40"
         >
           <Icon name="folderOpen" />
           {t('chat.project.pick')}
         </button>
         {/* La ruta completa en el title: lo que se pinta va acortado para no romper el centrado. */}
         {cwd !== undefined && (
-          <span data-working-folder="true" className="flex max-w-full items-center gap-[6px] text-[10.5px] text-mg-muted" title={cwd}>
+          <span data-working-folder="true" className="flex max-w-full items-center gap-[6px] text-ui-sm text-mg-muted" title={cwd}>
             <Icon name="folder" />
             <span className="truncate font-mono text-mg-sec">{shortenPath(cwd)}</span>
           </span>
@@ -675,7 +675,7 @@ function ProjectPicker({
 // Chip de tecla para las pistas del estado vacio (M2.6).
 function Kbd({ children }: { readonly children: React.ReactNode }): React.JSX.Element {
   return (
-    <span className="inline-flex h-[18px] items-center justify-center rounded-[5px] border border-mg-border-emph bg-mg-track px-[6px] font-mono text-[10px] text-mg-sec">
+    <span className="inline-flex h-[18px] items-center justify-center rounded-[5px] border border-mg-border-emph bg-mg-track px-[6px] font-mono text-ui-xs text-mg-sec">
       {children}
     </span>
   );
@@ -693,13 +693,13 @@ function NoConversationState(): React.JSX.Element {
     <div data-no-conversation="true" className={EMPTY_STATE_CLASS}>
       <BrandConstellation />
       <div className="flex w-full flex-col items-center gap-[12px]">
-        <div className="text-[13px] font-medium text-mg-text">{t('chat.noConversation.title')}</div>
+        <div className="text-ui-xl font-medium text-mg-text">{t('chat.noConversation.title')}</div>
         <ProjectPicker allowed={hasAccount} reason={t('chat.noConversation.noAccount')} onPick={(cwd) => void createConversation({ cwd })} />
         <div className="flex gap-[10px]">
           <button
             onClick={() => void createConversation({ scratch: true })}
             disabled={!hasAccount}
-            className="rounded-mg-card border border-mg-border-emph px-[16px] py-[9px] text-[12px] text-mg-body2 hover:bg-mg-hover disabled:opacity-40"
+            className="rounded-mg-card border border-mg-border-emph px-[16px] py-[9px] text-ui-base text-mg-body2 hover:bg-mg-hover disabled:opacity-40"
           >
             {t('chat.noConversation.newChat')}
           </button>
@@ -753,7 +753,7 @@ function ThinkingIndicator({
           data-turn-status="true"
           aria-expanded={open}
           aria-label={t('chat.thinking.aria', { label, steps, errors })}
-          className="flex w-fit items-center gap-[9px] rounded-mg-ctl px-[4px] py-[2px] text-left text-[12px] text-mg-ter hover:bg-mg-hover hover:text-mg-body2"
+          className="flex w-fit items-center gap-[9px] rounded-mg-ctl px-[4px] py-[2px] text-left text-ui-base text-mg-ter hover:bg-mg-hover hover:text-mg-body2"
         >
           <TurnStatusSummary accent={accent} label={label} steps={steps} errors={errors} capability={capability} status={status} />
           <span aria-hidden="true" className="text-mg-muted"><RotatingChevron open={open} size={10} /></span>
@@ -793,13 +793,13 @@ function TurnStatusSummary({
     <>
       <span className="h-[7px] w-[7px] flex-none rounded-full mg-pulse" style={{ background: accent }} />
       <span>{label}…</span>
-      <span className="text-[10.5px] text-mg-muted">· {t('chat.thinking.steps', { count: steps })}</span>
-      <span className="font-mono text-[10.5px] text-mg-muted" style={{ fontVariantNumeric: 'tabular-nums' }}>
+      <span className="text-ui-sm text-mg-muted">· {t('chat.thinking.steps', { count: steps })}</span>
+      <span className="font-mono text-ui-sm text-mg-muted" style={{ fontVariantNumeric: 'tabular-nums' }}>
         · {status.elapsedText}
       </span>
       {capability !== null && <TurnCapabilityChip capability={capability} />}
-      {errors > 0 && <span className="text-[10.5px] font-semibold text-mg-danger">· {t('chat.thinking.errors', { count: errors })}</span>}
-      {status.stalled && <span className="text-[10.5px] text-mg-warn-text">· {t('chat.thinking.stalled', { since: status.sinceActivityText })}</span>}
+      {errors > 0 && <span className="text-ui-sm font-semibold text-mg-danger">· {t('chat.thinking.errors', { count: errors })}</span>}
+      {status.stalled && <span className="text-ui-sm text-mg-warn-text">· {t('chat.thinking.stalled', { since: status.sinceActivityText })}</span>}
     </>
   );
 }
@@ -811,7 +811,7 @@ function ThinkingBody({ id, blocks, open }: { readonly id: string; readonly bloc
     <AnimatePresence initial={false}>
       {open && (
         <motion.div key={id} variants={DISCLOSURE_VARIANTS} initial="initial" animate="animate" exit="exit" className="overflow-hidden">
-          <div data-thinking-body={id} className="flex flex-col gap-[6px] px-[4px] pb-[6px] pt-[2px] text-[12px] italic leading-[1.55] text-mg-ter">
+          <div data-thinking-body={id} className="flex flex-col gap-[6px] px-[4px] pb-[6px] pt-[2px] text-ui-base italic leading-[1.55] text-mg-ter">
             {blocks.filter((block) => block.runs.length > 0).map((block) => (
               <p key={block.id} data-thinking-block="true" className="whitespace-pre-wrap break-words">{runsText(block.runs)}</p>
             ))}
@@ -835,7 +835,7 @@ function ThoughtLine({ id, blocks }: { readonly id: string; readonly blocks: rea
         onClick={() => setExpanded(id, !open)}
         data-thought-toggle="true"
         aria-expanded={open}
-        className="flex items-center gap-[5px] rounded-mg-ctl px-[4px] py-[2px] text-[11.5px] text-mg-ter hover:bg-mg-hover hover:text-mg-body2"
+        className="flex items-center gap-[5px] rounded-mg-ctl px-[4px] py-[2px] text-ui-lg text-mg-ter hover:bg-mg-hover hover:text-mg-body2"
       >
         <span>{elapsedMs === null ? t('chat.activity.thinking') : t('chat.thinking.thought', { elapsed: formatElapsed(elapsedMs) })}</span>
         <span aria-hidden="true" className="text-mg-icon"><RotatingChevron open={open} size={10} /></span>
@@ -850,7 +850,7 @@ function TurnCapabilityChip({ capability }: { readonly capability: TurnCapabilit
   const t = useT();
   const text = capability.kind === 'skill' ? t('chat.thinking.skill', { name: capability.name }) : t('chat.thinking.mcp', { server: capability.server, tool: capability.tool });
   return (
-    <span data-turn-capability={capability.kind} className="rounded-[4px] border border-mg-border-ctrl px-[5px] text-[10px] text-mg-sec">
+    <span data-turn-capability={capability.kind} className="rounded-[4px] border border-mg-border-ctrl px-[5px] text-ui-xs text-mg-sec">
       {text}
     </span>
   );
@@ -880,7 +880,7 @@ function ToolFailedLine({ block }: { readonly block: Extract<Block, { kind: 'too
     <div className="shrink-0" data-block="tool-failed">
       <button
         onClick={() => openActivity(paneTabId, null)}
-        className="flex items-center gap-[6px] rounded-mg-ctl px-[4px] py-[2px] text-[11.5px] text-mg-danger hover:bg-mg-hover"
+        className="flex items-center gap-[6px] rounded-mg-ctl px-[4px] py-[2px] text-ui-lg text-mg-danger hover:bg-mg-hover"
       >
         <Icon name="warning" size={12} /> {t('chat.toolFailed.line', { tool: block.tool })}
       </button>
@@ -902,7 +902,7 @@ function SubagentsLine({ blocks }: { readonly blocks: readonly Extract<Block, { 
     <div className="shrink-0" data-block="subagents">
       <button
         onClick={() => openActivity(paneTabId, null)}
-        className="flex items-center gap-[7px] rounded-mg-ctl px-[4px] py-[2px] text-[11.5px] text-mg-ter hover:bg-mg-hover hover:text-mg-body2"
+        className="flex items-center gap-[7px] rounded-mg-ctl px-[4px] py-[2px] text-ui-lg text-mg-ter hover:bg-mg-hover hover:text-mg-body2"
       >
         <span aria-hidden="true">⇲</span>
         <span>{text}</span>
@@ -962,7 +962,7 @@ function SystemBlock({ block }: { readonly block: Extract<Block, { kind: 'system
 // rayas conservan un minimo para que siga pareciendo una linea de sistema.
 function SystemLine({ text, tip }: { readonly text: string; readonly tip?: string }): React.JSX.Element {
   return (
-    <div className="flex min-w-0 items-center gap-[10px] px-[4px] text-[10.5px] text-mg-muted">
+    <div className="flex min-w-0 items-center gap-[10px] px-[4px] text-ui-sm text-mg-muted">
       <span className="h-px min-w-[16px] flex-1 bg-mg-border-subtle" />
       <span className="min-w-0 text-center [overflow-wrap:anywhere]" {...(tip === undefined ? {} : { 'data-tip': tip })}>
         {text}
@@ -981,15 +981,15 @@ function CommandOutputBlock({ block }: { readonly block: Extract<Block, { kind: 
   const t = useT();
   if (layout === 'line') return <div data-command-output="line"><SystemLine text={block.text} /></div>;
   return (
-    <div data-command-output={layout} className="min-w-0 rounded-mg-card border border-mg-border-subtle bg-mg-block p-[8px_12px] text-[12px]">
-      {block.command !== null && <div className="mb-[6px] font-mono text-[11px] text-mg-sec">/{block.command}</div>}
+    <div data-command-output={layout} className="min-w-0 rounded-mg-card border border-mg-border-subtle bg-mg-block p-[8px_12px] text-ui-base">
+      {block.command !== null && <div className="mb-[6px] font-mono text-ui-md text-mg-sec">/{block.command}</div>}
       <Collapsible stateKey={block.id} maxHeightPx={COMMAND_OUTPUT_MAX_HEIGHT_PX} expandLabel={t('chat.collapsible.showFullResult')}>
         {layout === 'markdown' ? (
           <div className="min-w-0 text-mg-text">
             <Markdown text={block.text} />
           </div>
         ) : (
-          <pre className="overflow-x-auto whitespace-pre font-mono text-[11.5px] leading-[1.5] text-mg-text">{block.text}</pre>
+          <pre className="overflow-x-auto whitespace-pre font-mono text-ui-lg leading-[1.5] text-mg-text">{block.text}</pre>
         )}
       </Collapsible>
     </div>
@@ -1005,9 +1005,9 @@ function ErrorBlock({ block, repeat }: { readonly block: Extract<Block, { kind: 
     <div
       role="alert"
       data-error-card="true"
-      className="rounded-mg-card border border-mg-danger-border bg-mg-danger-bg p-[10px_14px] text-[12px] leading-[1.55] text-mg-danger"
+      className="rounded-mg-card border border-mg-danger-border bg-mg-danger-bg p-[10px_14px] text-ui-base leading-[1.55] text-mg-danger"
     >
-      <div className="text-[11px] font-semibold">
+      <div className="text-ui-md font-semibold">
         {t('chat.error.title')}
         {repeat > 1 && <span data-error-repeat={repeat}> {t('chat.error.repeat', { count: repeat })}</span>}
       </div>
@@ -1016,7 +1016,7 @@ function ErrorBlock({ block, repeat }: { readonly block: Extract<Block, { kind: 
         <button
           onClick={() => revealPanel('logs')}
           data-error-open-logs="true"
-          className="text-[11px] underline-offset-2 hover:underline"
+          className="text-ui-md underline-offset-2 hover:underline"
         >
           {t('chat.error.openLogs')}
         </button>
@@ -1131,7 +1131,7 @@ function CommandChip({ command }: { readonly command: string }): React.JSX.Eleme
     <div className="flex justify-end">
       <span
         data-command-chip="true"
-        className="max-w-[80%] truncate rounded-full border border-mg-border-subtle bg-mg-block px-[9px] py-[2px] font-mono text-[11px] text-mg-sec"
+        className="max-w-[80%] truncate rounded-full border border-mg-border-subtle bg-mg-block px-[9px] py-[2px] font-mono text-ui-md text-mg-sec"
       >
         {command}
       </span>
@@ -1150,7 +1150,7 @@ function ScheduledTaskCard({ id, name, body }: { readonly id: string; readonly n
         data-scheduled-task="true"
         open={isExpanded(`${id}:task`)}
         onToggle={(event) => setExpanded(`${id}:task`, event.currentTarget.open)}
-        className="max-w-[80%] min-w-0 rounded-mg-card border border-mg-border-subtle bg-mg-block p-[6px_11px] text-[11.5px]">
+        className="max-w-[80%] min-w-0 rounded-mg-card border border-mg-border-subtle bg-mg-block p-[6px_11px] text-ui-lg">
         <summary className="cursor-pointer text-mg-sec">
           {t('chat.scheduledTask.label')} <span className="font-semibold text-mg-text">{name.length > 0 ? name : t('chat.scheduledTask.unnamed')}</span>
         </summary>
@@ -1174,7 +1174,7 @@ function SessionResultCard({ id, name, body }: { readonly id: string; readonly n
         data-session-result="true"
         open={isExpanded(`${id}:result`)}
         onToggle={(event) => setExpanded(`${id}:result`, event.currentTarget.open)}
-        className="max-w-[80%] min-w-0 rounded-mg-card border border-mg-border-subtle bg-mg-block p-[6px_11px] text-[11.5px]">
+        className="max-w-[80%] min-w-0 rounded-mg-card border border-mg-border-subtle bg-mg-block p-[6px_11px] text-ui-lg">
         <summary className="cursor-pointer text-mg-sec">
           {t('chat.sessionResult.label')} <span className="font-semibold text-mg-text">{name.length > 0 ? name : t('chat.sessionResult.unnamed')}</span>
         </summary>
@@ -1196,7 +1196,7 @@ function SessionResultsGroup({ id, blocks }: { readonly id: string; readonly blo
         data-session-results="true"
         open={open}
         onToggle={(event) => setExpanded(`${id}:group`, event.currentTarget.open)}
-        className="min-w-0 max-w-full text-[11.5px] text-mg-sec">
+        className="min-w-0 max-w-full text-ui-lg text-mg-sec">
         <summary className="flex cursor-pointer items-center gap-[5px]">
           <span>{t('chat.sessionResult.received', { count: blocks.length })}</span>
           <span aria-hidden="true" className="text-mg-icon"><RotatingChevron open={open} size={10} /></span>
@@ -1258,7 +1258,7 @@ function UserAttachments({ attachments }: { readonly attachments: readonly Image
             className="max-h-[220px] max-w-full rounded-mg-card"
           />
         ) : (
-          <span key={index} data-attachment-document="true" className="inline-flex items-center gap-[6px] rounded-mg-card border border-mg-border-subtle px-[8px] py-[4px] text-[12px]">
+          <span key={index} data-attachment-document="true" className="inline-flex items-center gap-[6px] rounded-mg-card border border-mg-border-subtle px-[8px] py-[4px] text-ui-base">
             <Icon name="file" size={14} />
             {t('chat.user.pdfAttachment')}
           </span>
@@ -1274,7 +1274,7 @@ function UserDocuments({ documents }: { readonly documents: readonly BlockDocume
   return (
     <div className="flex flex-wrap gap-[6px] pt-[2px]">
       {documents.map((document, index) => (
-        <span key={index} data-user-document={document.name} className="inline-flex items-center gap-[6px] rounded-mg-card border border-mg-border-subtle px-[8px] py-[4px] text-[12px]">
+        <span key={index} data-user-document={document.name} className="inline-flex items-center gap-[6px] rounded-mg-card border border-mg-border-subtle px-[8px] py-[4px] text-ui-base">
           <Icon name={DOCUMENT_KIND_ICON[document.kind]} size={14} />
           <span className="font-mono">{document.name}</span>
         </span>
@@ -1338,7 +1338,7 @@ function Collapsible({
         <button
           onClick={() => setExpanded(stateKey, !expanded)}
           aria-expanded={expanded}
-          className="mt-[2px] self-start text-[10.5px] text-mg-icon underline underline-offset-2 hover:text-mg-body"
+          className="mt-[2px] self-start text-ui-sm text-mg-icon underline underline-offset-2 hover:text-mg-body"
         >
           {expanded ? t('chat.collapsible.showLess') : expandLabel}
         </button>

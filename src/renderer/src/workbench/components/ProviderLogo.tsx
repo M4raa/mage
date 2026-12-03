@@ -27,7 +27,7 @@ export function ProviderLogo({ providerId, label, size = 28 }: { readonly provid
   const box = { width: size, height: size };
   if (art === undefined) {
     return (
-      <span aria-hidden="true" data-provider-logo="initial" style={box} className="flex flex-none items-center justify-center rounded-mg-ctl border border-mg-border-ctrl bg-mg-panel text-[12px] font-semibold text-mg-body2">
+      <span aria-hidden="true" data-provider-logo="initial" style={box} className="flex flex-none items-center justify-center rounded-mg-ctl border border-mg-border-ctrl bg-mg-panel text-ui-base font-semibold text-mg-body2">
         {(label.trim()[0] ?? '?').toUpperCase()}
       </span>
     );

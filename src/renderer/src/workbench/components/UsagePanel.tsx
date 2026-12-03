@@ -51,11 +51,11 @@ export function UsagePanel(): React.JSX.Element {
     // fijo) — sin el, el fondo del panel no llega al suelo de su zona, mismo bug que ya se corrigio en
     // ChatSidebar.tsx.
     // data-volatile-text: todo el panel es el uso real de la cuenta (verify:gui --dump-dom-text no lo vuelca).
-    <div className="flex h-full flex-col gap-[14px] p-[14px] text-[11px]" data-volatile-text="true">
+    <div className="flex h-full flex-col gap-[14px] p-[14px] text-ui-md" data-volatile-text="true">
       <div className="flex items-center justify-between">
         <div className="min-w-0">
-          <div className="truncate text-[12px] font-bold text-mg-text">{account.alias}</div>
-          <div className="truncate text-[10px] text-mg-ter">{account.email ?? t('usage.panel.noEmail')}</div>
+          <div className="truncate text-ui-base font-bold text-mg-text">{account.alias}</div>
+          <div className="truncate text-ui-xs text-mg-ter">{account.email ?? t('usage.panel.noEmail')}</div>
         </div>
         <button
           onClick={() => void refreshUsage(account.id)}
@@ -69,7 +69,7 @@ export function UsagePanel(): React.JSX.Element {
       {account.apiBilled && <Hint text={t('usage.panel.apiBilledNoWindows')} />}
       {!account.apiBilled && account.loginStatus !== 'logged_in' && <Hint text={t('usage.panel.notLoggedIn')} />}
       {error !== null && account.loginStatus === 'logged_in' && (
-        <div className="rounded-mg-ctl border border-mg-danger-border bg-mg-danger-bg p-[8px_10px] text-[10.5px] text-mg-danger">
+        <div className="rounded-mg-ctl border border-mg-danger-border bg-mg-danger-bg p-[8px_10px] text-ui-sm text-mg-danger">
           {t('usage.panel.fetchError', { error })}
         </div>
       )}
@@ -140,14 +140,14 @@ function UsageBody({ account, usage }: { readonly account: Account; readonly usa
 
       {models.length > 0 && (
         <div className="flex flex-col gap-[8px]">
-          <div className="text-[9.5px] font-bold tracking-[.08em] text-mg-ter">{t('usage.panel.perModel')}</div>
+          <div className="text-ui-2xs font-bold tracking-[.08em] text-mg-ter">{t('usage.panel.perModel')}</div>
           {models.map((bar) => (
             <WindowRow key={bar.label} title={bar.label} pct={bar.pct} label={`${bar.pct}%`} severity={bar.severity} okColor={okColor} />
           ))}
         </div>
       )}
 
-      <div className="flex items-center justify-between border-t border-mg-border-subtle pt-[10px] text-[10.5px] text-mg-ter">
+      <div className="flex items-center justify-between border-t border-mg-border-subtle pt-[10px] text-ui-sm text-mg-ter">
         <span>{t('usage.panel.apiCredits')}</span>
         <span className="text-mg-body">{formatApiCredits(usage.apiCreditsMinor)}</span>
       </div>
@@ -176,7 +176,7 @@ function WindowRow({
   const projectionText = projection === undefined ? null : formatProjection(projection);
   return (
     <div className="flex flex-col gap-[5px]">
-      <div className="flex items-center justify-between text-[10.5px] text-mg-ter">
+      <div className="flex items-center justify-between text-ui-sm text-mg-ter">
         <span className="flex items-center gap-[6px] truncate">
           {severity !== 'ok' && <Icon name={severity === 'critical' ? 'error' : 'warning'} size={12} />}
           {title}
@@ -189,7 +189,7 @@ function WindowRow({
         <div className="h-full rounded-[2px]" style={{ width: `${pct}%`, background: color }} />
       </div>
       {projectionText !== null && (
-        <div className="text-[9.5px] text-mg-muted" style={projection?.kind === 'depleting' ? { color } : undefined}>
+        <div className="text-ui-2xs text-mg-muted" style={projection?.kind === 'depleting' ? { color } : undefined}>
           {projectionText}
         </div>
       )}
@@ -220,7 +220,7 @@ function AgyUsageSection({ accountId, okColor }: { readonly accountId: string; r
   return (
     <section aria-label={t('usage.panel.agyAria')} data-agy-usage="true" className="flex flex-col gap-[8px] border-t border-mg-border-subtle pt-[10px]">
       <div className="flex items-center justify-between">
-        <div className="text-[9.5px] font-bold tracking-[.08em] text-mg-ter">{t('usage.panel.agyTitle')}</div>
+        <div className="text-ui-2xs font-bold tracking-[.08em] text-mg-ter">{t('usage.panel.agyTitle')}</div>
         <button onClick={load} data-tip={t('usage.panel.agyRefresh')} aria-label={t('usage.panel.agyRefresh')} className="flex h-5 w-5 items-center justify-center rounded-[5px] text-mg-muted hover:bg-mg-hover hover:text-mg-body">
           ⟳
         </button>
@@ -253,5 +253,5 @@ function agyWindowLabel(t: Translate, windowId: string): string {
 }
 
 function Hint({ text }: { readonly text: string }): React.JSX.Element {
-  return <div className="text-[11px] text-mg-muted">{text}</div>;
+  return <div className="text-ui-md text-mg-muted">{text}</div>;
 }

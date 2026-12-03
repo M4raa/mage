@@ -34,7 +34,7 @@ const NAV_BADGE_TONE_CLASS: Readonly<Record<NavBadgeTone, string>> = {
 function NavBadge({ count, tone }: { readonly count: number; readonly tone: NavBadgeTone }): React.JSX.Element | null {
   if (count <= 0) return null;
   return (
-    <span className={`ml-auto rounded-full border px-[6px] text-[10px] leading-[16px] tabular-nums ${NAV_BADGE_TONE_CLASS[tone]}`}>
+    <span className={`ml-auto rounded-full border px-[6px] text-ui-xs leading-[16px] tabular-nums ${NAV_BADGE_TONE_CLASS[tone]}`}>
       {count}
     </span>
   );
@@ -67,7 +67,7 @@ function SectionTabs({ section, onSection, badges, tablistRef }: SectionTabsProp
       {SETTINGS_SECTIONS.map((s, index) => (
         <Fragment key={s.key}>
           {(index === 0 || SETTINGS_SECTIONS[index - 1]?.group !== s.group) && (
-            <div className="mt-[14px] mb-[3px] px-[10px] text-[11px] font-medium text-mg-ter">
+            <div className="mt-[14px] mb-[3px] px-[10px] text-ui-md font-medium text-mg-ter">
               {t(s.group)}
             </div>
           )}
@@ -78,7 +78,7 @@ function SectionTabs({ section, onSection, badges, tablistRef }: SectionTabsProp
             aria-controls={`settings-panel-${s.key}`}
             tabIndex={s.key === section ? 0 : -1}
             onClick={() => onSection(s.key)}
-            className={`flex items-center gap-[8px] rounded-mg-ctl px-[10px] py-[6px] text-left text-[11.5px] transition-colors duration-90 ease-out ${
+            className={`flex items-center gap-[8px] rounded-mg-ctl px-[10px] py-[6px] text-left text-ui-lg transition-colors duration-90 ease-out ${
               s.key === section ? 'bg-mg-sel text-mg-sel-ink relative before:pointer-events-none before:absolute before:inset-y-0 before:left-0 before:w-[2px] before:bg-mg-sel-mark' : 'text-mg-body2 hover:bg-mg-hover'
             }`}
           >
@@ -148,11 +148,11 @@ function SettingsDialog(): React.JSX.Element {
         aria-labelledby="settings-title"
         onClick={(e) => e.stopPropagation()}
         onKeyDown={onDialogKeyDown}
-        className="flex h-[min(88vh,880px)] w-[min(94vw,1180px)] overflow-hidden rounded-mg-card border border-mg-border-pop bg-mg-panel text-[12px] mg-shadow-modal"
+        className="flex h-[min(88vh,880px)] w-[min(94vw,1180px)] overflow-hidden rounded-mg-card border border-mg-border-pop bg-mg-panel text-ui-base mg-shadow-modal"
       >
         <nav className="flex w-[196px] shrink-0 flex-col border-r border-mg-border bg-mg-rail">
           <div className="p-[12px_12px_0]">
-            <h1 id="settings-title" className="mb-[8px] px-[10px] text-[15px] font-semibold text-mg-text">
+            <h1 id="settings-title" className="mb-[8px] px-[10px] text-ui-title font-semibold text-mg-text">
               {t('settings.dialog.title')}
             </h1>
             <SettingsSearchBox query={search.query} onQuery={search.setQuery} onSubmit={pickFirst} inputRef={inputRef} onArrowDown={focusFirstResult} />
@@ -168,10 +168,10 @@ function SettingsDialog(): React.JSX.Element {
         <div className="flex min-w-0 flex-1 flex-col">
           <div className="flex items-start justify-between gap-[16px] border-b border-mg-border p-[14px_16px]">
             <header className="min-w-0">
-              <h2 className="text-[15px] font-semibold text-mg-text">{t(current.title)}</h2>
-              <p className="mt-[3px] max-w-[720px] text-[11.5px] leading-[1.5] text-mg-sec">{t(current.lede)}</p>
+              <h2 className="text-ui-title font-semibold text-mg-text">{t(current.title)}</h2>
+              <p className="mt-[3px] max-w-[720px] text-ui-lg leading-[1.5] text-mg-sec">{t(current.lede)}</p>
             </header>
-            <button onClick={closeSettings} data-tip={t('settings.dialog.close')} aria-label={t('settings.dialog.closeAria')} className="shrink-0 text-[14px] text-mg-muted hover:text-mg-body">
+            <button onClick={closeSettings} data-tip={t('settings.dialog.close')} aria-label={t('settings.dialog.closeAria')} className="shrink-0 text-ui-2xl text-mg-muted hover:text-mg-body">
               ✕
             </button>
           </div>

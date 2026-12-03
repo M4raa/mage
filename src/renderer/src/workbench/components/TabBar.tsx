@@ -125,7 +125,7 @@ export function TabBar({
   // La lista de pestañas scrollea AQUÍ dentro (overflow-x + min-w-0) si no caben; antes empujaba el
   // ancho y aparecia un scroll horizontal de TODA la ventana (#10 de AJUSTES). El botón ＋ queda fijo.
   return (
-    <div className="flex min-w-0 border-b border-mg-border bg-mg-panel text-[11.5px]">
+    <div className="flex min-w-0 border-b border-mg-border bg-mg-panel text-ui-lg">
       <div
         ref={listRef}
         role="tablist"
@@ -403,13 +403,13 @@ function Tab({
         aria-hidden="true"
         data-tab-monogram={monogram}
         data-tip={translate('tabs.monogram.tip', { provider: providerLabel(tab.provider), account: accountAlias })}
-        className="flex h-[14px] w-[14px] flex-none items-center justify-center rounded-[4px] text-[9px] font-bold leading-none text-mg-window"
+        className="flex h-[14px] w-[14px] flex-none items-center justify-center rounded-[4px] text-ui-3xs font-bold leading-none text-mg-window"
         style={{ background: accent }}
       >
         {monogram}
       </span>
       {apiBilled && (
-        <span data-tab-api-billed="true" className="flex-none rounded-[4px] border border-mg-warn px-[4px] text-[9px] leading-[13px] text-mg-warn">
+        <span data-tab-api-billed="true" className="flex-none rounded-[4px] border border-mg-warn px-[4px] text-ui-3xs leading-[13px] text-mg-warn">
           {apiBilledLabel()}
         </span>
       )}

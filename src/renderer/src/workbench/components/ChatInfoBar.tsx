@@ -46,7 +46,7 @@ export function ChatInfoBar({ children }: { readonly children?: ReactNode }): Re
   // Sin pestaña no hay nada que contar, y una fila vacia solo roba alto al hilo.
   if (tab === undefined) return null;
   return (
-    <div data-chat-info-bar="true" className="mt-[6px] flex flex-wrap items-center gap-x-[10px] gap-y-[4px] text-[10.5px] text-mg-muted">
+    <div data-chat-info-bar="true" className="mt-[6px] flex flex-wrap items-center gap-x-[10px] gap-y-[4px] text-ui-sm text-mg-muted">
       <div className="flex min-w-0 flex-1 flex-wrap items-center gap-[6px] whitespace-nowrap">
         <TabSubline />
         <CreatorChip tabId={tabId} />

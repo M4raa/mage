@@ -89,10 +89,10 @@ export function McpImportDialog({ onClose }: { readonly onClose: () => void }): 
         onKeyDown={stopEscape(onClose)}
         className={MCP_DIALOG_PANEL_CLASS}
       >
-        <div id="mcp-import-title" className="text-[12.5px] font-bold text-mg-text">
+        <div id="mcp-import-title" className="text-ui-xl font-bold text-mg-text">
           {t('mcp.import.title')}
         </div>
-        <p className="text-[10.5px] leading-[1.5] text-mg-sec">
+        <p className="text-ui-sm leading-[1.5] text-mg-sec">
           {t('mcp.import.intro.start')} <code>mcp-common.json</code> {t('mcp.import.intro.end')}
         </p>
         {notes !== null ? (
@@ -106,14 +106,14 @@ export function McpImportDialog({ onClose }: { readonly onClose: () => void }): 
                   role="radio"
                   aria-checked={filter === option.id}
                   onClick={() => setFilter(option.id)}
-                  className={`rounded-mg-ctl border px-[9px] py-[3px] text-[10.5px] ${filter === option.id ? 'border-mg-focus bg-mg-sel text-mg-sel-ink relative before:pointer-events-none before:absolute before:inset-y-0 before:left-0 before:w-[2px] before:bg-mg-sel-mark' : 'border-mg-border-subtle text-mg-body2 hover:bg-mg-hover'}`}
+                  className={`rounded-mg-ctl border px-[9px] py-[3px] text-ui-sm ${filter === option.id ? 'border-mg-focus bg-mg-sel text-mg-sel-ink relative before:pointer-events-none before:absolute before:inset-y-0 before:left-0 before:w-[2px] before:bg-mg-sel-mark' : 'border-mg-border-subtle text-mg-body2 hover:bg-mg-hover'}`}
                 >
                   {option.product ?? t('mcp.import.filter.both')}
                 </button>
               ))}
             </div>
-            {preview === null && error === null && <p className="text-[11px] text-mg-muted">{t('mcp.import.loading')}</p>}
-            {preview !== null && visible.length === 0 && <p className="text-[11px] text-mg-muted">{t('mcp.import.empty')}</p>}
+            {preview === null && error === null && <p className="text-ui-md text-mg-muted">{t('mcp.import.loading')}</p>}
+            {preview !== null && visible.length === 0 && <p className="text-ui-md text-mg-muted">{t('mcp.import.empty')}</p>}
             <ul className="flex flex-col gap-[4px]">
               {visible.map((candidate) => (
                 <CandidateRow
@@ -127,7 +127,7 @@ export function McpImportDialog({ onClose }: { readonly onClose: () => void }): 
               ))}
             </ul>
             {error !== null && (
-              <div role="alert" className="text-[10.5px] text-mg-danger">
+              <div role="alert" className="text-ui-sm text-mg-danger">
                 {error}
               </div>
             )}
@@ -163,20 +163,20 @@ function CandidateRow({
   const t = useT();
   return (
     <li data-mcp-candidate={candidate.name} className="flex flex-col gap-[2px] rounded-mg-ctl border border-mg-border-subtle px-[8px] py-[5px]">
-      <div className="flex items-center gap-[8px] text-[11px]">
+      <div className="flex items-center gap-[8px] text-ui-md">
         <input type="checkbox" checked={selectable && checked} disabled={!selectable} onChange={onToggle} aria-label={t('mcp.import.candidateAria', { name: candidate.name, origin: renderLocalized(t, candidate.originLabel) })} />
         <span className="font-medium text-mg-body">{candidate.name}</span>
-        <span className="text-[10px] text-mg-ter">{renderLocalized(t, candidate.originLabel)}</span>
-        <span className="ml-auto rounded-[4px] bg-mg-hover px-[5px] py-[1px] text-[9px] font-semibold text-mg-body2">{t(STATUS_LABELS[candidate.status])}</span>
+        <span className="text-ui-xs text-mg-ter">{renderLocalized(t, candidate.originLabel)}</span>
+        <span className="ml-auto rounded-[4px] bg-mg-hover px-[5px] py-[1px] text-ui-3xs font-semibold text-mg-body2">{t(STATUS_LABELS[candidate.status])}</span>
       </div>
       {candidate.status === 'different' && selectable && (
-        <label className="ml-[22px] flex items-center gap-[5px] text-[10px] text-mg-sec">
+        <label className="ml-[22px] flex items-center gap-[5px] text-ui-xs text-mg-sec">
           <input type="checkbox" checked={replace} onChange={onToggleReplace} aria-label={t('mcp.import.replaceAria', { name: candidate.name })} />
           {t('mcp.import.replace')}
         </label>
       )}
       {candidate.note !== null && (
-        <span className="ml-[22px] text-[10px] text-mg-sec">{renderLocalized(t, candidate.note)}</span>
+        <span className="ml-[22px] text-ui-xs text-mg-sec">{renderLocalized(t, candidate.note)}</span>
       )}
     </li>
   );
@@ -185,10 +185,10 @@ function CandidateRow({
 function ImportDone({ notes, count, onClose }: { readonly notes: readonly string[]; readonly count: number; readonly onClose: () => void }): React.JSX.Element {
   const t = useT();
   return (
-    <div role="status" className="flex flex-col gap-[6px] text-[11px] text-mg-body2">
+    <div role="status" className="flex flex-col gap-[6px] text-ui-md text-mg-body2">
       <span>{t('mcp.import.done', { count })}</span>
       {notes.map((note) => (
-        <span key={note} className="text-[10.5px] text-mg-sec">
+        <span key={note} className="text-ui-sm text-mg-sec">
           {note}
         </span>
       ))}

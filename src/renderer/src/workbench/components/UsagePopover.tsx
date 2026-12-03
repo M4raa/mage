@@ -25,9 +25,9 @@ export function UsagePopover(): React.JSX.Element {
   return (
     <div
       data-usage-popover="true"
-      className="flex max-h-[min(70vh,560px)] w-[260px] flex-col gap-2 overflow-y-auto rounded-mg-card border border-mg-border-pop bg-mg-popover p-[11px_12px] text-[10.5px] mg-shadow-pop"
+      className="flex max-h-[min(70vh,560px)] w-[260px] flex-col gap-2 overflow-y-auto rounded-mg-card border border-mg-border-pop bg-mg-popover p-[11px_12px] text-ui-sm mg-shadow-pop"
     >
-      <div className="text-[9.5px] font-bold tracking-[.08em] text-mg-ter">{t('usage.popover.title')}</div>
+      <div className="text-ui-2xs font-bold tracking-[.08em] text-mg-ter">{t('usage.popover.title')}</div>
       {accounts.map((a) => (
         <AccountUsageRow key={a.id} account={a} info={usageByAccount[a.id] ?? null} agy={a.providerId === 'agy' ? (agyUsageByAccount[a.id] ?? null) : undefined} now={now} />
       ))}

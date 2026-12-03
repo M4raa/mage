@@ -48,7 +48,7 @@ function AgentsDockBody({ tabId, rows }: { readonly tabId: string; readonly rows
   return (
     <motion.div variants={DISCLOSURE_VARIANTS} initial="initial" animate="animate" exit="exit" className="overflow-hidden px-[22px] pt-[8px]">
       <div data-agents-dock="true" className="overflow-hidden rounded-mg-card border border-mg-border bg-mg-panel">
-        <div className="flex h-[26px] items-center gap-[4px] pr-[6px] text-[11px]">
+        <div className="flex h-[26px] items-center gap-[4px] pr-[6px] text-ui-md">
           <button
             onClick={() => setExpanded((open) => !open)}
             aria-expanded={expanded}
@@ -76,7 +76,7 @@ function AgentsDockBody({ tabId, rows }: { readonly tabId: string; readonly rows
 
 function DockAction({ onClick, attr, tip, children }: { readonly onClick: () => void; readonly attr: string; readonly tip: string; readonly children: React.ReactNode }): React.JSX.Element {
   return (
-    <button onClick={onClick} {...{ [attr]: 'true' }} data-tip={tip} className="flex-none rounded-[4px] px-[6px] py-[1px] text-[10.5px] text-mg-sec hover:bg-mg-hover hover:text-mg-body">
+    <button onClick={onClick} {...{ [attr]: 'true' }} data-tip={tip} className="flex-none rounded-[4px] px-[6px] py-[1px] text-ui-sm text-mg-sec hover:bg-mg-hover hover:text-mg-body">
       {children}
     </button>
   );
@@ -88,13 +88,13 @@ function AgentDockRowView({ tabId, row, elapsedMs }: { readonly tabId: string; r
   const dismissSubagents = useWorkbenchStore((s) => s.dismissSubagents);
   return (
     <div data-agents-dock-row={row.state} className="flex h-[26px] items-center border-t border-mg-border-subtle hover:bg-mg-hover">
-      <button onClick={() => openActivity(tabId, row.toolUseId)} className="flex h-full min-w-0 flex-1 items-center gap-[8px] pl-[28px] pr-[4px] text-left text-[11px]">
+      <button onClick={() => openActivity(tabId, row.toolUseId)} className="flex h-full min-w-0 flex-1 items-center gap-[8px] pl-[28px] pr-[4px] text-left text-ui-md">
         <span aria-hidden="true" className={`h-[7px] w-[7px] flex-none rounded-full ${AGENT_STATE_DOT[row.state]}`} />
         {/* 37b: la TAREA en primer plano (nueve «general-purpose» iguales no dicen nada); el tipo, chip. */}
         <span className="min-w-0 truncate font-semibold text-mg-body2" title={row.description ?? undefined}>{row.description ?? row.name}</span>
-        <span className="flex-none rounded-[4px] bg-mg-sel px-[5px] py-[1px] text-[9px] text-mg-sel-ink">{row.name}</span>
+        <span className="flex-none rounded-[4px] bg-mg-sel px-[5px] py-[1px] text-ui-3xs text-mg-sel-ink">{row.name}</span>
         <span className="min-w-0 flex-1 truncate text-mg-sec">{row.currentStep}</span>
-        <span className="flex-none font-mono text-[10px] text-mg-muted" style={{ fontVariantNumeric: 'tabular-nums' }}>
+        <span className="flex-none font-mono text-ui-xs text-mg-muted" style={{ fontVariantNumeric: 'tabular-nums' }}>
           {formatElapsed(elapsedMs)}
         </span>
       </button>

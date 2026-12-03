@@ -61,7 +61,7 @@ export function PermissionDecisionButtons({
     <div
       aria-busy={sending}
       data-permission-sending={sending ? 'true' : undefined}
-      className={compact ? 'flex flex-wrap items-center gap-[6px] text-[11.5px]' : 'flex flex-col gap-[6px] text-[12px]'}
+      className={compact ? 'flex flex-wrap items-center gap-[6px] text-ui-lg' : 'flex flex-col gap-[6px] text-ui-base'}
     >
       <Option shortcut={keys.allow} label={t('chat.permission.allow')} primary compact={compact} disabled={sending} onClick={() => answer({ behavior: 'allow' })}>
         {t('i3.permission.allowOnce')}
@@ -87,7 +87,7 @@ export function PermissionDecisionButtons({
         {t('chat.permission.deny')}
       </Option>
       {alwaysOpen && (
-        <div role="alert" data-permission-always-warning="true" className="basis-full rounded-mg-ctl border border-mg-danger bg-mg-block p-[8px_10px] text-[11.5px] leading-[1.5] text-mg-body2">
+        <div role="alert" data-permission-always-warning="true" className="basis-full rounded-mg-ctl border border-mg-danger bg-mg-block p-[8px_10px] text-ui-lg leading-[1.5] text-mg-body2">
           <p>{t('i3.permission.alwaysWarning', { rule: shownRule, account })}</p>
           <div className="mt-[6px] flex flex-wrap items-center gap-[6px]">
             <button type="button" data-permission-always-confirm="true" disabled={sending} onClick={() => confirmAlways(tabId)} className="rounded-mg-ctl border border-mg-danger px-[10px] py-[4px] font-semibold text-mg-danger hover:bg-mg-hover disabled:opacity-50">
@@ -99,7 +99,7 @@ export function PermissionDecisionButtons({
           </div>
         </div>
       )}
-      {sending && <span className="text-[11px] text-mg-muted">{t('chat.permission.sending')}</span>}
+      {sending && <span className="text-ui-md text-mg-muted">{t('chat.permission.sending')}</span>}
     </div>
   );
 }
@@ -133,7 +133,7 @@ function Option({
   const textSkin = 'text-mg-sec underline-offset-2 hover:text-mg-body hover:underline';
   const filledSkin = primary ? primarySkin : secondarySkin;
   const skin = textOnly ? textSkin : filledSkin;
-  const keyClass = compact ? 'font-mono text-[10.5px] opacity-60' : 'font-mono text-[10.5px] opacity-50';
+  const keyClass = compact ? 'font-mono text-ui-sm opacity-60' : 'font-mono text-ui-sm opacity-50';
   return (
     <button onClick={onClick} disabled={disabled} aria-label={label} aria-keyshortcuts={shortcut ?? undefined} className={`${base} ${skin} disabled:cursor-default disabled:opacity-50`}>
       <span>{children}</span>

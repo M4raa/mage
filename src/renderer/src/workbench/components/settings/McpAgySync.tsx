@@ -38,7 +38,7 @@ export function McpAgySyncPanel(): React.JSX.Element {
   };
   const actions = (
     <>
-      <label className="flex items-center gap-[6px] text-[11.5px] text-mg-body2">
+      <label className="flex items-center gap-[6px] text-ui-lg text-mg-body2">
         <input type="checkbox" checked={agy?.auto ?? false} disabled={agy === null} onChange={(e) => void setAgyAuto(e.target.checked).catch((err: unknown) => setError(describe(err)))} />
         {t('mcp.agy.auto')}
       </label>
@@ -88,12 +88,12 @@ function AgySyncDialog({ preview: initial, onClose }: { readonly preview: McpAgy
   return (
     <div className={MCP_DIALOG_SCRIM_CLASS} onClick={onClose}>
       <div role="dialog" aria-modal="true" aria-label={t('mcp.agy.sync')} data-mcp-agy-dialog="true" onClick={(e) => e.stopPropagation()} onKeyDown={stopEscape(onClose)} className={MCP_DIALOG_PANEL_CLASS}>
-        <div className="text-[12.5px] font-bold text-mg-text">{t('mcp.agy.sync')}</div>
-        <code className="text-[10px] text-mg-sec">{preview.path}</code>
+        <div className="text-ui-xl font-bold text-mg-text">{t('mcp.agy.sync')}</div>
+        <code className="text-ui-xs text-mg-sec">{preview.path}</code>
         {preview.changes.length === 0 ? (
-          <p className="text-[11px] text-mg-sec">{t('mcp.agy.noChanges')}</p>
+          <p className="text-ui-md text-mg-sec">{t('mcp.agy.noChanges')}</p>
         ) : (
-          <ul className="flex flex-col gap-[3px] text-[11px]">
+          <ul className="flex flex-col gap-[3px] text-ui-md">
             {preview.changes.map((change) => (
               <li key={`${change.action}:${change.name}`} data-mcp-agy-change={change.action}>
                 <strong className="text-mg-body">{t(ACTION_LABELS[change.action])}</strong> {change.name}
@@ -103,7 +103,7 @@ function AgySyncDialog({ preview: initial, onClose }: { readonly preview: McpAgy
           </ul>
         )}
         {preview.secretServers.length > 0 && (
-          <div data-mcp-agy-secrets="true" className="flex flex-col gap-[3px] rounded-mg-ctl border border-mg-warn-border bg-mg-warn-bg p-[7px_10px] text-[10.5px] text-mg-warn-text">
+          <div data-mcp-agy-secrets="true" className="flex flex-col gap-[3px] rounded-mg-ctl border border-mg-warn-border bg-mg-warn-bg p-[7px_10px] text-ui-sm text-mg-warn-text">
             <span>
               {t('mcp.agy.secrets.start')} <strong>{t('mcp.agy.secrets.emphasis')}</strong> {t('mcp.agy.secrets.end')}
             </span>
@@ -120,9 +120,9 @@ function AgySyncDialog({ preview: initial, onClose }: { readonly preview: McpAgy
             ))}
           </div>
         )}
-        {writes && <p className="text-[10px] text-mg-sec">{t('mcp.agy.backupNote')}</p>}
+        {writes && <p className="text-ui-xs text-mg-sec">{t('mcp.agy.backupNote')}</p>}
         {message !== null && (
-          <div role="alert" className="text-[10.5px] text-mg-danger">
+          <div role="alert" className="text-ui-sm text-mg-danger">
             {message}
           </div>
         )}

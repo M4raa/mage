@@ -212,9 +212,9 @@ function DialogBody({
         aria-modal="true"
         aria-labelledby="newtab-title"
         onClick={(e) => e.stopPropagation()}
-        className="flex w-[420px] flex-col gap-[14px] rounded-mg-card border border-mg-border-pop bg-mg-panel p-[18px] text-[12px] mg-shadow-modal"
+        className="flex w-[420px] flex-col gap-[14px] rounded-mg-card border border-mg-border-pop bg-mg-panel p-[18px] text-ui-base mg-shadow-modal"
       >
-        <div id="newtab-title" className="text-[13px] font-bold text-mg-text">{t('dialogs.newTab.title')}</div>
+        <div id="newtab-title" className="text-ui-xl font-bold text-mg-text">{t('dialogs.newTab.title')}</div>
 
         {!onRuntime && (
           <Field label={t('dialogs.newTab.accountLabel')}>
@@ -232,10 +232,10 @@ function DialogBody({
             {!matchingAccount && <span role="status" className="text-mg-warn-text">{t('dialogs.newTab.noMatchingAccount')}</span>}
             {selectedAccount !== undefined && selectedAccount.loginStatus !== 'logged_in' && provider === 'claude' && (
               <div className="flex items-center gap-[8px]">
-                <span className="text-[10.5px] text-mg-danger">{t('dialogs.newTab.invalidLogin')}</span>
+                <span className="text-ui-sm text-mg-danger">{t('dialogs.newTab.invalidLogin')}</span>
                 <button
                   onClick={() => reloginExpired(selectedAccount.id)}
-                  className="rounded-mg-ctl border border-mg-border-ctrl px-[8px] py-[3px] text-[10.5px] text-mg-body2 hover:bg-mg-hover"
+                  className="rounded-mg-ctl border border-mg-border-ctrl px-[8px] py-[3px] text-ui-sm text-mg-body2 hover:bg-mg-hover"
                 >
                   {t('dialogs.newTab.relogin')}
                 </button>
@@ -260,7 +260,7 @@ function DialogBody({
               {t('dialogs.newTab.scratchFolder')}
             </button>
           </div>
-          <span className="truncate font-mono text-[10.5px] text-mg-ter">{cwd.length > 0 ? cwd : t('dialogs.newTab.noFolder')}</span>
+          <span className="truncate font-mono text-ui-sm text-mg-ter">{cwd.length > 0 ? cwd : t('dialogs.newTab.noFolder')}</span>
         </Field>
 
         <Field label={t('dialogs.newTab.providerLabel')}>
@@ -292,7 +292,7 @@ function DialogBody({
         </Field>
 
         {isUnverifiedProvider(provider) && (
-          <div data-unverified-provider="true" className="rounded-mg-ctl border border-mg-warn-border bg-mg-warn-bg p-[8px_10px] text-[10.5px] text-mg-warn-text">
+          <div data-unverified-provider="true" className="rounded-mg-ctl border border-mg-warn-border bg-mg-warn-bg p-[8px_10px] text-ui-sm text-mg-warn-text">
             {t('prompt.providers.unverifiedNote')}
           </div>
         )}
@@ -301,7 +301,7 @@ function DialogBody({
           // mentir (el fallo saldria despues, en el chat).
           <div
             role="status"
-            className="flex items-start gap-[8px] rounded-mg-ctl border border-mg-warn-border bg-mg-warn-bg p-[8px_10px] text-[10.5px] text-mg-warn-text"
+            className="flex items-start gap-[8px] rounded-mg-ctl border border-mg-warn-border bg-mg-warn-bg p-[8px_10px] text-ui-sm text-mg-warn-text"
           >
             <Icon name="warning" />
             <span>
@@ -341,7 +341,7 @@ function DialogBody({
           </Field>
         )}
 
-        {error !== null && <div role="alert" className="text-[11px] text-mg-danger">{error}</div>}
+        {error !== null && <div role="alert" className="text-ui-md text-mg-danger">{error}</div>}
 
         <div className="mt-[2px] flex justify-end gap-[8px]">
           <button
@@ -393,7 +393,7 @@ function useAgyInstalled(needed: boolean): boolean | null {
 function Field({ label, children }: { readonly label: string; readonly children: React.ReactNode }): React.JSX.Element {
   return (
     <label className="flex flex-col gap-[6px]">
-      <span className="text-[10.5px] font-bold tracking-[.06em] text-mg-ter">{label.toUpperCase()}</span>
+      <span className="text-ui-sm font-bold tracking-[.06em] text-mg-ter">{label.toUpperCase()}</span>
       {children}
     </label>
   );

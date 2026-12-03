@@ -119,7 +119,7 @@ export function TabContextMenu({
         role="menu"
         aria-label={t('tabs.menu.actionsLabel', { title })}
         style={{ position: 'fixed', left, top, zIndex: 9999, width: MENU_WIDTH_PX }}
-        className="overflow-hidden rounded-mg-card border border-mg-border-pop bg-mg-popover py-[4px] text-[11.5px] text-mg-body mg-shadow-pop"
+        className="overflow-hidden rounded-mg-card border border-mg-border-pop bg-mg-popover py-[4px] text-ui-lg text-mg-body mg-shadow-pop"
       >
         {/* 2.11: sin fila de titulo (el menu se abre SOBRE la pestaña, ya se ve cual es) y sin
             subtitulos explicativos bajo los items. El nombre de la pestaña sigue en el `aria-label`
@@ -149,7 +149,7 @@ export function TabContextMenu({
         ))}
 
         <div className="my-[3px] h-px bg-mg-border-subtle" />
-        <div className="px-[10px] pt-[2px] text-[9.5px] font-bold tracking-[.06em] text-mg-ter">{t('tabs.menu.colorHeading')}</div>
+        <div className="px-[10px] pt-[2px] text-ui-2xs font-bold tracking-[.06em] text-mg-ter">{t('tabs.menu.colorHeading')}</div>
         <ColorSwatches selected={colorIndex} onPick={(index) => { onPickColor(index); onClose(); }} />
 
         <div className="my-[3px] h-px bg-mg-border-subtle" />
@@ -214,7 +214,7 @@ export function ColorSwatches({
         aria-label={autoLabel}
         aria-pressed={selected === undefined}
         data-tip={autoLabel}
-        className={`h-[16px] rounded-[5px] border border-dashed px-[5px] text-[9px] leading-[14px] text-mg-muted ${
+        className={`h-[16px] rounded-[5px] border border-dashed px-[5px] text-ui-3xs leading-[14px] text-mg-muted ${
           selected === undefined ? 'border-mg-focus text-mg-body' : 'border-mg-border-ctrl'
         }`}
       >

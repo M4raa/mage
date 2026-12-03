@@ -54,9 +54,9 @@ export function AgyCommandsDialog({ onClose }: { readonly onClose: () => void })
         aria-labelledby="agy-commands-title"
         data-agy-commands-dialog="true"
         onClick={(e) => e.stopPropagation()}
-        className="flex max-h-[calc(100vh-32px)] w-[480px] max-w-[calc(100vw-32px)] flex-col gap-[12px] overflow-y-auto rounded-mg-card border border-mg-border-pop bg-mg-panel p-[18px] text-[12px] mg-shadow-modal"
+        className="flex max-h-[calc(100vh-32px)] w-[480px] max-w-[calc(100vw-32px)] flex-col gap-[12px] overflow-y-auto rounded-mg-card border border-mg-border-pop bg-mg-panel p-[18px] text-ui-base mg-shadow-modal"
       >
-        <div id="agy-commands-title" className="text-[13px] font-bold text-mg-text">
+        <div id="agy-commands-title" className="text-ui-xl font-bold text-mg-text">
           {t('settings.agyCommands.title')}
         </div>
         <p className="leading-[1.55] text-mg-body2">
@@ -78,13 +78,13 @@ export function AgyCommandsDialog({ onClose }: { readonly onClose: () => void })
               }}
               aria-label={t('settings.agyCommands.commandAria')}
               placeholder={t('settings.agyCommands.commandPlaceholder')}
-              className="min-w-0 flex-1 rounded-mg-ctl border border-mg-border-ctrl bg-mg-window px-[8px] py-[5px] font-mono text-[11.5px] text-mg-text"
+              className="min-w-0 flex-1 rounded-mg-ctl border border-mg-border-ctrl bg-mg-window px-[8px] py-[5px] font-mono text-ui-lg text-mg-text"
             />
             <DialogButton onClick={() => add('allow')}>{t('settings.agyCommands.allow')}</DialogButton>
             <DialogButton onClick={() => add('deny')}>{t('settings.agyCommands.deny')}</DialogButton>
           </div>
           {error !== null && (
-            <div role="alert" className="text-[11px] text-mg-danger">
+            <div role="alert" className="text-ui-md text-mg-danger">
               {error}
             </div>
           )}
@@ -158,16 +158,16 @@ function McpToolRules({ entries, onVerdict }: { readonly entries: readonly RuleE
 
   return (
     <div className="flex flex-col gap-[8px] border-t border-mg-border-subtle pt-[12px]" data-agy-mcp-rules="true">
-      <div className="text-[12px] font-bold text-mg-text">{t('settings.agyCommands.mcp.title')}</div>
+      <div className="text-ui-base font-bold text-mg-text">{t('settings.agyCommands.mcp.title')}</div>
       <p className="leading-[1.55] text-mg-body2">
         {t('settings.agyCommands.mcp.intro.start')} <code>{AGY_MCP_ANY_TOOL}</code> {t('settings.agyCommands.mcp.intro.end')}
       </p>
       <CommandList entries={entries} empty={t('settings.agyCommands.mcp.empty')} onVerdict={onVerdict} />
       {servers !== null && servers.length === 0 && (
-        <div className="text-[11px] text-mg-muted">{t('settings.agyCommands.mcp.noServers')}</div>
+        <div className="text-ui-md text-mg-muted">{t('settings.agyCommands.mcp.noServers')}</div>
       )}
       {loadError !== null && (
-        <div role="alert" className="text-[11px] text-mg-danger">
+        <div role="alert" className="text-ui-md text-mg-danger">
           {t('settings.agyCommands.mcp.loadError', { error: loadError })}
         </div>
       )}
@@ -194,14 +194,14 @@ function McpToolRules({ entries, onVerdict }: { readonly entries: readonly RuleE
             }}
             aria-label={t('settings.agyCommands.mcp.toolAria')}
             placeholder={t('settings.agyCommands.mcp.toolPlaceholder', { any: AGY_MCP_ANY_TOOL })}
-            className="min-w-0 flex-1 rounded-mg-ctl border border-mg-border-ctrl bg-mg-window px-[8px] py-[5px] font-mono text-[11.5px] text-mg-text"
+            className="min-w-0 flex-1 rounded-mg-ctl border border-mg-border-ctrl bg-mg-window px-[8px] py-[5px] font-mono text-ui-lg text-mg-text"
           />
           <DialogButton onClick={() => add('allow')}>{t('settings.agyCommands.allow')}</DialogButton>
           <DialogButton onClick={() => add('deny')}>{t('settings.agyCommands.deny')}</DialogButton>
         </div>
       )}
       {error !== null && (
-        <div role="alert" className="text-[11px] text-mg-danger">
+        <div role="alert" className="text-ui-md text-mg-danger">
           {error}
         </div>
       )}
@@ -219,16 +219,16 @@ function CommandList({
   readonly onVerdict: (rule: string, verdict: AgyCommandVerdict | null) => void;
 }): React.JSX.Element {
   const t = useT();
-  if (entries.length === 0) return <div className="text-[11px] text-mg-muted">{empty}</div>;
+  if (entries.length === 0) return <div className="text-ui-md text-mg-muted">{empty}</div>;
   return (
     <ul className="flex max-h-[220px] flex-col gap-[4px] overflow-y-auto" data-agy-command-list="true">
       {entries.map(({ rule, label, verdict }) => (
         <li key={`${verdict}:${rule}`} className="flex items-center gap-[8px] rounded-mg-ctl border border-mg-border-subtle bg-mg-code px-[8px] py-[4px]">
-          <code className="min-w-0 flex-1 truncate text-[11.5px] text-mg-body">{label}</code>
+          <code className="min-w-0 flex-1 truncate text-ui-lg text-mg-body">{label}</code>
           <button
             onClick={() => onVerdict(rule, verdict === 'allow' ? 'deny' : 'allow')}
             data-tip={verdict === 'allow' ? t('settings.agyCommands.toDenied') : t('settings.agyCommands.toAllowed')}
-            className={`shrink-0 rounded-[5px] border px-[6px] py-[1px] text-[10.5px] ${verdict === 'allow' ? 'border-mg-border-emph text-mg-body2' : 'border-mg-danger-border text-mg-danger'}`}
+            className={`shrink-0 rounded-[5px] border px-[6px] py-[1px] text-ui-sm ${verdict === 'allow' ? 'border-mg-border-emph text-mg-body2' : 'border-mg-danger-border text-mg-danger'}`}
           >
             {verdict === 'allow' ? t('settings.agyCommands.allowed') : t('settings.agyCommands.denied')}
           </button>

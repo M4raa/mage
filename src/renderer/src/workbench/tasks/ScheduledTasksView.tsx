@@ -18,7 +18,7 @@ import { useTaskStore } from './taskStore';
 import { taskDisplayName, taskOfTab, taskPhase } from './taskView';
 
 type Tab = 'mine' | 'desktop';
-const TAB_CLASS = 'rounded-mg-ctl px-[10px] py-[4px] text-[11.5px] aria-selected:bg-mg-hover aria-selected:font-semibold aria-selected:text-mg-text text-mg-sec hover:bg-mg-hover';
+const TAB_CLASS = 'rounded-mg-ctl px-[10px] py-[4px] text-ui-lg aria-selected:bg-mg-hover aria-selected:font-semibold aria-selected:text-mg-text text-mg-sec hover:bg-mg-hover';
 
 // «Tareas programadas»: pantalla completa con las tareas del usuario y, aparte, las de Claude Desktop (solo lectura).
 // El diálogo de tarea es HERMANO del panel: dentro de él, el Escape del diálogo cerraría también la pantalla.
@@ -54,11 +54,11 @@ function ScheduledTasksScreen({ onEdit }: { readonly onEdit: (editing: TaskRecor
         aria-labelledby="scheduled-tasks-title"
         data-scheduled-tasks="true"
         onClick={(e) => e.stopPropagation()}
-        className="flex h-[min(90vh,900px)] w-[min(96vw,1240px)] flex-col overflow-hidden rounded-mg-card border border-mg-border-pop bg-mg-panel text-[12px] mg-shadow-modal"
+        className="flex h-[min(90vh,900px)] w-[min(96vw,1240px)] flex-col overflow-hidden rounded-mg-card border border-mg-border-pop bg-mg-panel text-ui-base mg-shadow-modal"
       >
         <header className="flex items-center gap-[10px] border-b border-mg-border-subtle p-[12px_18px]">
-          <h2 id="scheduled-tasks-title" className="flex-1 text-[14px] font-semibold text-mg-text">{t('scheduledTasks.title')}</h2>
-          <button data-scheduled-new="true" onClick={() => onEdit(null)} className="flex items-center gap-[5px] rounded-mg-ctl bg-mg-primary px-[10px] py-[4px] text-[11px] font-semibold text-mg-primary-ink">
+          <h2 id="scheduled-tasks-title" className="flex-1 text-ui-2xl font-semibold text-mg-text">{t('scheduledTasks.title')}</h2>
+          <button data-scheduled-new="true" onClick={() => onEdit(null)} className="flex items-center gap-[5px] rounded-mg-ctl bg-mg-primary px-[10px] py-[4px] text-ui-md font-semibold text-mg-primary-ink">
             <Icon name="plus" size={12} />
             {t('scheduledTasks.new')}
           </button>
@@ -111,7 +111,7 @@ function MineTab({ query, onEdit }: { readonly query: string; readonly onEdit: (
     <>
       <KeepAwakeBanner />
       {shown.length === 0 && (
-        <p data-scheduled-empty="true" className="p-[10px_2px] text-[11.5px] text-mg-muted">{tasks.length === 0 ? t('scheduledTasks.empty') : t('scheduledTasks.noMatches')}</p>
+        <p data-scheduled-empty="true" className="p-[10px_2px] text-ui-lg text-mg-muted">{tasks.length === 0 ? t('scheduledTasks.empty') : t('scheduledTasks.noMatches')}</p>
       )}
       <div className="flex flex-col gap-[8px]">
         {shown.map((task) => <TaskCard key={task.id} task={task} focused={task.id === focusedId} onEdit={() => onEdit(task)} />)}
@@ -144,15 +144,15 @@ function TaskRuns({ task }: { readonly task: TaskRecord }): React.JSX.Element | 
   if (runs.length === 0) return null;
   return (
     <div data-scheduled-runs={task.id} className="flex flex-col gap-[2px] border-t border-mg-border-subtle pt-[6px]">
-      <span className="text-[10.5px] font-bold tracking-[.06em] text-mg-ter">{t('scheduledTasks.runs').toUpperCase()}</span>
+      <span className="text-ui-sm font-bold tracking-[.06em] text-mg-ter">{t('scheduledTasks.runs').toUpperCase()}</span>
       {runs.map(({ item, accountId }) => (
         <button
           key={item.sessionId} data-scheduled-run={item.sessionId}
           onClick={() => { useWorkbenchStore.getState().closeScheduledTasks(); openConversation(item, accountId); }}
-          className="flex items-center gap-[8px] rounded-mg-ctl p-[3px_6px] text-left text-[11.5px] text-mg-body hover:bg-mg-hover"
+          className="flex items-center gap-[8px] rounded-mg-ctl p-[3px_6px] text-left text-ui-lg text-mg-body hover:bg-mg-hover"
         >
           <span className="min-w-0 flex-1 truncate">{item.title}</span>
-          <span className="text-[10.5px] text-mg-muted">{formatDateTime(item.updatedAtMs, activeFormatLocale())}</span>
+          <span className="text-ui-sm text-mg-muted">{formatDateTime(item.updatedAtMs, activeFormatLocale())}</span>
         </button>
       ))}
     </div>
@@ -183,12 +183,12 @@ function TaskCard({ task, focused, onEdit }: { readonly task: TaskRecord; readon
     >
       <div className="flex items-center gap-[10px]">
         <button data-scheduled-edit="true" onClick={onEdit} className="flex min-w-0 flex-1 flex-col gap-[2px] text-left">
-          <span className="truncate text-[12.5px] font-semibold text-mg-text" title={name}>{name}</span>
+          <span className="truncate text-ui-xl font-semibold text-mg-text" title={name}>{name}</span>
           <span data-scheduled-summary="true" className="truncate text-mg-body2">{summary}</span>
-          <span className="truncate text-[11px] text-mg-muted">{next}</span>
-          <span className="truncate text-[11px] text-mg-muted">{lastRunText(task, t)} · {t(`tasks.phase.${phase}`)}</span>
+          <span className="truncate text-ui-md text-mg-muted">{next}</span>
+          <span className="truncate text-ui-md text-mg-muted">{lastRunText(task, t)} · {t(`tasks.phase.${phase}`)}</span>
         </button>
-        {hasConversation && <button data-scheduled-open-last="true" onClick={openLast} className="shrink-0 rounded-mg-ctl border border-mg-border-ctrl px-[8px] py-[3px] text-[10.5px] text-mg-body2 hover:bg-mg-hover">{t('scheduledTasks.openLast')}</button>}
+        {hasConversation && <button data-scheduled-open-last="true" onClick={openLast} className="shrink-0 rounded-mg-ctl border border-mg-border-ctrl px-[8px] py-[3px] text-ui-sm text-mg-body2 hover:bg-mg-hover">{t('scheduledTasks.openLast')}</button>}
         {task.schedule !== null && <EnabledToggle task={task} name={name} />}
         <TaskMenu task={task} name={name} />
       </div>
@@ -227,7 +227,7 @@ function TaskMenu({ task, name }: { readonly task: TaskRecord; readonly name: st
   const t = useT();
   const [open, setOpen] = useState(false);
   useLocalPopover(open);
-  const item = 'flex w-full items-center gap-[8px] px-[11px] py-[6px] text-left text-[11.5px] text-mg-body2 hover:bg-mg-hover';
+  const item = 'flex w-full items-center gap-[8px] px-[11px] py-[6px] text-left text-ui-lg text-mg-body2 hover:bg-mg-hover';
   const act = (run: () => Promise<unknown>): void => {
     setOpen(false);
     run().catch((err: unknown) => reportFailure(err, 'scheduledTasks.error.actionFailed', t));

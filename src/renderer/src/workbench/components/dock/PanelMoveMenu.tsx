@@ -74,9 +74,9 @@ export function PanelMoveMenu({
         role="menu"
         aria-label={t('menu.dock.movePanelLabel', { title: panelTitle })}
         style={{ position: 'fixed', left, top, zIndex: 9999 }}
-        className="w-[190px] overflow-hidden rounded-mg-card border border-mg-border-pop bg-mg-popover py-[4px] text-[11.5px] text-mg-body mg-shadow-pop"
+        className="w-[190px] overflow-hidden rounded-mg-card border border-mg-border-pop bg-mg-popover py-[4px] text-ui-lg text-mg-body mg-shadow-pop"
       >
-        <div className="truncate px-[10px] py-[5px] text-[10px] text-mg-muted">{t('menu.dock.movePanelHeading', { title: panelTitle })}</div>
+        <div className="truncate px-[10px] py-[5px] text-ui-xs text-mg-muted">{t('menu.dock.movePanelHeading', { title: panelTitle })}</div>
         <div className="my-[3px] h-px bg-mg-border-subtle" />
         {STEP_ITEMS.map((item) => (
           <button
@@ -120,7 +120,7 @@ export function PanelMoveMenu({
           className="block w-full px-[10px] py-[5px] text-left transition-colors duration-90 ease-out hover:bg-mg-hover"
         >
           {t('menu.dock.hideIcon')}
-          <span className="block text-[10px] text-mg-muted">{t('menu.dock.hideIconHint')}</span>
+          <span className="block text-ui-xs text-mg-muted">{t('menu.dock.hideIconHint')}</span>
         </button>
       </motion.div>
     </>,

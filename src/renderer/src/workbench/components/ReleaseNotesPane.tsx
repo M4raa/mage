@@ -30,7 +30,7 @@ export function ReleaseNotesPane({ focused, split }: { readonly focused: boolean
       }`}
     >
       <nav aria-label={t('settings.releaseNotes.versionsAria')} className="flex w-[168px] shrink-0 flex-col gap-[1px] overflow-y-auto border-r border-mg-border p-[12px]">
-        <div className="mb-[6px] px-[10px] text-[9.5px] font-bold tracking-[.1em] text-mg-ter">{t('settings.releaseNotes.versionsHeading')}</div>
+        <div className="mb-[6px] px-[10px] text-ui-2xs font-bold tracking-[.1em] text-mg-ter">{t('settings.releaseNotes.versionsHeading')}</div>
         {entries.map((candidate) => {
           const current = candidate.version === entry?.version;
           return (
@@ -38,12 +38,12 @@ export function ReleaseNotesPane({ focused, split }: { readonly focused: boolean
               key={candidate.version}
               aria-current={current ? 'page' : undefined}
               onClick={() => openReleaseNotes(candidate.version)}
-              className={`flex items-baseline justify-between gap-[6px] rounded-mg-ctl px-[10px] py-[6px] text-left text-[11.5px] transition-colors duration-90 ease-out ${
+              className={`flex items-baseline justify-between gap-[6px] rounded-mg-ctl px-[10px] py-[6px] text-left text-ui-lg transition-colors duration-90 ease-out ${
                 current ? 'bg-mg-sel text-mg-sel-ink relative before:pointer-events-none before:absolute before:inset-y-0 before:left-0 before:w-[2px] before:bg-mg-sel-mark' : 'text-mg-body2 hover:bg-mg-hover'
               }`}
             >
               <span className="font-mono">{candidate.version}</span>
-              {candidate.version === installed && <span className="text-[9.5px] text-mg-ter">{t('settings.releaseNotes.installed')}</span>}
+              {candidate.version === installed && <span className="text-ui-2xs text-mg-ter">{t('settings.releaseNotes.installed')}</span>}
             </button>
           );
         })}
@@ -51,14 +51,14 @@ export function ReleaseNotesPane({ focused, split }: { readonly focused: boolean
       {/* `key` por version: cambiar de version remonta el articulo y su scroll vuelve arriba. */}
       <article key={entry?.version ?? ''} aria-labelledby="release-notes-title" className="min-w-0 flex-1 overflow-y-auto p-[20px_28px]">
         {entry === null ? (
-          <p className="text-[12px] text-mg-sec">{t('settings.releaseNotes.empty')}</p>
+          <p className="text-ui-base text-mg-sec">{t('settings.releaseNotes.empty')}</p>
         ) : (
           <div className="max-w-[760px]">
-            <h2 id="release-notes-title" className="text-[16px] font-semibold text-mg-text">
+            <h2 id="release-notes-title" className="text-ui-title font-semibold text-mg-text">
               Mage {entry.version}
             </h2>
-            {entry.label.length > 0 && <div className="mt-[2px] text-[11px] text-mg-ter">{entry.label}</div>}
-            <div className="mt-[14px] text-[12.5px] leading-[1.6] text-mg-body">
+            {entry.label.length > 0 && <div className="mt-[2px] text-ui-md text-mg-ter">{entry.label}</div>}
+            <div className="mt-[14px] text-ui-xl leading-[1.6] text-mg-body">
               <Markdown text={entry.body} />
             </div>
           </div>

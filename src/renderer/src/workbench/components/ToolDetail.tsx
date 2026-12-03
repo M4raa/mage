@@ -31,7 +31,7 @@ export function ToolOutput({ block }: { readonly block: Extract<Block, { kind: '
   const lang = block.toolClass === 'read' ? langFromPath(block.filePath) : null;
   const lines = useHighlightedCode(text, lang);
   return (
-    <div className="whitespace-pre-wrap bg-mg-code p-[9px_14px] font-mono text-[11px] leading-[1.65] text-mg-sec">
+    <div className="whitespace-pre-wrap bg-mg-code p-[9px_14px] font-mono text-ui-md leading-[1.65] text-mg-sec">
       {lines === null ? text : <HighlightedLines lines={lines} />}
     </div>
   );
@@ -44,7 +44,7 @@ export function WrittenContent({ lines, path }: { readonly lines: readonly strin
   const text = useMemo(() => lines.join('\n'), [lines]);
   const highlighted = useHighlightedCode(text, langFromPath(path));
   return (
-    <div className="max-h-[260px] overflow-auto whitespace-pre-wrap border-t border-mg-border-subtle bg-mg-code p-[9px_14px] font-mono text-[11px] leading-[1.6] text-mg-sec">
+    <div className="max-h-[260px] overflow-auto whitespace-pre-wrap border-t border-mg-border-subtle bg-mg-code p-[9px_14px] font-mono text-ui-md leading-[1.6] text-mg-sec">
       {highlighted === null ? text : <HighlightedLines lines={highlighted} />}
     </div>
   );
@@ -68,7 +68,7 @@ export function FileActions({ path }: { readonly path: string }): React.JSX.Elem
   };
 
   return (
-    <div className="flex items-center gap-[8px] border-t border-mg-border-subtle p-[8px_14px] text-[11px]">
+    <div className="flex items-center gap-[8px] border-t border-mg-border-subtle p-[8px_14px] text-ui-md">
       <button
         onClick={reveal}
         className="rounded-mg-ctl border border-mg-border-ctrl px-[9px] py-[4px] text-mg-body2 hover:bg-mg-hover"
@@ -82,7 +82,7 @@ export function FileActions({ path }: { readonly path: string }): React.JSX.Elem
         <Icon name="save" size={12} /> {t('chat.fileActions.saveAs')}
       </button>
       {saved && <span className="text-mg-ter">{t('chat.fileActions.saved')}</span>}
-      <span className="ml-auto truncate font-mono text-[10px] text-mg-muted">{path}</span>
+      <span className="ml-auto truncate font-mono text-ui-xs text-mg-muted">{path}</span>
     </div>
   );
 }

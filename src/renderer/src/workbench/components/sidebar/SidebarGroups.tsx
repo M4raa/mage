@@ -14,9 +14,9 @@ export const PROJECTS_COLLAPSED_LIMIT = 10;
 
 export function SectionLabel({ text, hint }: { readonly text: string; readonly hint?: string }): React.JSX.Element {
   return (
-    <div className="flex items-center gap-[6px] p-[10px_6px_4px] text-[10.5px] font-semibold uppercase tracking-[.06em] text-mg-ter">
+    <div className="flex items-center gap-[6px] p-[10px_6px_4px] text-ui-sm font-medium text-mg-ter">
       {text}
-      {hint !== undefined && <span className="ml-auto truncate font-normal normal-case tracking-normal text-mg-muted">{hint}</span>}
+      {hint !== undefined && <span className="ml-auto truncate font-normal text-mg-muted">{hint}</span>}
     </div>
   );
 }
@@ -36,7 +36,7 @@ export function RowList<T>({ rows, renderRow, unlimited, collapsed = COLLAPSED_L
   const [limit, setLimit] = useState(collapsed);
   const visible = unlimited ? rows : rows.slice(0, limit);
   const hidden = rows.length - visible.length;
-  const moreClass = 'mx-[2px] mt-[2px] rounded-mg-ctl p-[4px_9px] text-left text-[11px] text-mg-icon transition-colors duration-90 ease-out hover:bg-mg-hover hover:text-mg-body';
+  const moreClass = 'mx-[2px] mt-[2px] rounded-mg-ctl p-[4px_9px] text-left text-ui-md text-mg-icon transition-colors duration-90 ease-out hover:bg-mg-hover hover:text-mg-body';
   return (
     <>
       {visible.map((row) => renderRow(row))}
@@ -91,7 +91,7 @@ export function LooseCard({ title, newLabel, rows, renderRow, unlimited, onCreat
     <section data-sidebar-group="unassigned" className={`${CARD_CLASS} border-dashed`}>
       <div className="flex h-[30px] items-center gap-[2px] pr-[4px]">
         <span className="min-w-0 flex-1 truncate p-[0_8px] font-semibold text-mg-ter">{title}</span>
-        <span data-project-count={rows.length} className="flex-none pr-[4px] text-[10.5px] font-normal text-mg-muted">{rows.length}</span>
+        <span data-project-count={rows.length} className="flex-none pr-[4px] text-ui-sm font-normal text-mg-muted">{rows.length}</span>
         <NewInButton label={newLabel} onClick={onCreate} />
       </div>
       <div className={CARD_BODY_CLASS}>
@@ -110,10 +110,10 @@ export function NeedsTray({ rows, renderRow, shortcut }: Pick<RowListProps, 'row
   const t = useT();
   return (
     <section data-sidebar-group="needs" className="flex flex-col gap-px">
-      <div className="flex items-center gap-[6px] p-[10px_6px_4px] text-[10.5px] font-semibold uppercase tracking-[.06em] text-mg-ter">
+      <div className="flex items-center gap-[6px] p-[10px_6px_4px] text-ui-sm font-medium text-mg-ter">
         {t('sidebar.tray.title')}
-        <span data-tray-count={rows.length} className="font-normal normal-case tracking-normal text-mg-muted">{rows.length}</span>
-        {shortcut !== null && <kbd data-tip={t('menu.action.conversationNextNeeding')} className="ml-auto font-mono text-[10px] font-normal normal-case tracking-normal text-mg-muted">{shortcut}</kbd>}
+        <span data-tray-count={rows.length} className="font-normal text-mg-muted">{rows.length}</span>
+        {shortcut !== null && <kbd data-tip={t('menu.action.conversationNextNeeding')} className="ml-auto font-mono text-ui-xs font-normal text-mg-muted">{shortcut}</kbd>}
       </div>
       <div className="flex flex-col gap-px rounded-mg-card border border-mg-warn-border/30 bg-mg-warn-bg/40 p-[4px]">
         {rows.map((row) => renderRow(row))}
@@ -136,11 +136,11 @@ export function ArchivedSection({ rows, renderRow, forceOpen }: Pick<RowListProp
         data-archived-toggle={open ? 'open' : 'closed'}
         aria-expanded={open}
         onClick={() => setOverride(!open)}
-        className="flex h-[26px] items-center gap-[6px] rounded-mg-ctl p-[0_6px] text-left text-[10.5px] font-semibold uppercase tracking-[.06em] text-mg-ter hover:bg-mg-hover"
+        className="flex h-[26px] items-center gap-[6px] rounded-mg-ctl p-[0_6px] text-left text-ui-sm font-medium text-mg-ter hover:bg-mg-hover"
       >
         <span aria-hidden="true" className="text-mg-icon"><RotatingChevron open={open} size={12} /></span>
         {t('sidebar.archived.title')}
-        <span className="ml-auto font-normal normal-case tracking-normal text-mg-muted">{rows.length}</span>
+        <span className="ml-auto font-normal text-mg-muted">{rows.length}</span>
       </button>
       {open && <RowList rows={rows} renderRow={renderRow} unlimited={forceOpen} />}
     </section>
@@ -258,7 +258,7 @@ export function ProjectGroupView(props: ProjectGroupViewProps): React.JSX.Elemen
       <ProjectCardHeader {...props} open={open} summary={summary} draggable={!forceOpen} />
       {open && (
         <div className={CARD_BODY_CLASS}>
-          {group.rows.length === 0 && <div data-volatile-text="true" className="p-[4px_9px] text-[11px] text-mg-muted">{emptyHint}</div>}
+          {group.rows.length === 0 && <div data-volatile-text="true" className="p-[4px_9px] text-ui-md text-mg-muted">{emptyHint}</div>}
           <RowList rows={group.rows} renderRow={renderRow} unlimited={unlimited} />
         </div>
       )}
@@ -274,10 +274,10 @@ function ProjectSummaryBadges({ summary }: { readonly summary: ProjectSummary })
   return (
     <>
       {summary.attention > 0 && (
-        <span data-project-attention={summary.attention} className="rounded-full border border-mg-warn-border bg-mg-warn-bg px-[6px] text-[10px] font-bold text-mg-warn-text">{summary.attention}</span>
+        <span data-project-attention={summary.attention} className="rounded-full border border-mg-warn-border bg-mg-warn-bg px-[6px] text-ui-xs font-bold text-mg-warn-text">{summary.attention}</span>
       )}
       {summary.turn > 0 && (
-        <span data-project-turn={summary.turn} className="rounded-full bg-mg-wait/15 px-[6px] text-[10px] font-bold text-mg-wait">{summary.turn}</span>
+        <span data-project-turn={summary.turn} className="rounded-full bg-mg-wait/15 px-[6px] text-ui-xs font-bold text-mg-wait">{summary.turn}</span>
       )}
       {summary.working && <span data-project-working="true" aria-hidden="true" className="mg-pulse h-[9px] w-[9px] rounded-full border-[1.5px] border-mg-sec" />}
     </>
@@ -312,7 +312,7 @@ function ProjectCardHeader(props: ProjectGroupViewProps & {
         <Icon name="folder" size={12} />
         <span className="truncate" title={group.name}>{group.name}</span>
       </button>
-      <span className="flex flex-none items-center gap-[6px] text-[10.5px] font-normal text-mg-muted">
+      <span className="flex flex-none items-center gap-[6px] text-ui-sm font-normal text-mg-muted">
         {summary !== null && <ProjectSummaryBadges summary={summary} />}
         <span data-project-count={props.count}>{props.count}</span>
       </span>
@@ -338,7 +338,7 @@ function ProjectActions({ group, onCreate, onEdit, onRemove }: Pick<ProjectGroup
           {menuOpen && (
             <>
               <div className="fixed inset-0 z-[40]" onClick={() => setMenuOpen(false)} />
-              <div role="menu" className="absolute right-0 top-[22px] z-[41] w-[130px] overflow-hidden rounded-mg-card border border-mg-border-pop bg-mg-popover py-[4px] text-[11.5px] text-mg-body mg-shadow-pop">
+              <div role="menu" className="absolute right-0 top-[22px] z-[41] w-[130px] overflow-hidden rounded-mg-card border border-mg-border-pop bg-mg-popover py-[4px] text-ui-lg text-mg-body mg-shadow-pop">
                 <button role="menuitem" onClick={() => { setMenuOpen(false); onEdit(); }} aria-label={t('sidebar.projects.editAria', { name: group.name })} className="block w-full px-[10px] py-[5px] text-left hover:bg-mg-hover">{t('sidebar.projects.edit')}</button>
                 <button role="menuitem" onClick={() => { setMenuOpen(false); onRemove(); }} aria-label={t('sidebar.projects.removeAria', { name: group.name })} className="block w-full px-[10px] py-[5px] text-left text-mg-danger hover:bg-mg-danger-bg">{t('sidebar.projects.remove')}</button>
               </div>

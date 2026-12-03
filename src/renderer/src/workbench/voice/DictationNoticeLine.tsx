@@ -8,8 +8,8 @@ export interface DictationNoticeLineProps {
   readonly onDismiss: () => void;
 }
 
-const ERROR_CLASS = 'mb-[6px] flex items-center gap-[8px] text-[10.5px] text-mg-danger';
-const WARNING_CLASS = 'mb-[6px] flex items-center gap-[8px] rounded-mg-ctl border border-mg-warn-border bg-mg-warn-bg px-[10px] py-[5px] text-[11px] text-mg-warn-text';
+const ERROR_CLASS = 'mb-[6px] flex items-center gap-[8px] text-ui-sm text-mg-danger';
+const WARNING_CLASS = 'mb-[6px] flex items-center gap-[8px] rounded-mg-ctl border border-mg-warn-border bg-mg-warn-bg px-[10px] py-[5px] text-ui-md text-mg-warn-text';
 
 // El aviso del dictado junto al prompt: un error (`alert`, como la línea de errores del prompt) o un aviso no fatal
 // (`status`, como el aviso de adjuntos), por ejemplo «la transcripción puede estar incompleta», con el texto ya insertado.

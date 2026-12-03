@@ -27,7 +27,7 @@ export function McpKeyValueEditor({ title, entries, onChange }: Props): React.JS
           <div className="flex min-w-0 flex-1 items-center gap-[6px]">
             {entry.value === null ? (
               <>
-                <span data-mcp-stored-value="true" aria-label={t('mcp.serverDialog.storedAria', { index: index + 1, title })} className="min-w-0 flex-1 font-mono text-[12px] text-mg-muted">
+                <span data-mcp-stored-value="true" aria-label={t('mcp.serverDialog.storedAria', { index: index + 1, title })} className="min-w-0 flex-1 font-mono text-ui-base text-mg-muted">
                   {STORED_MASK}
                 </span>
                 <button type="button" onClick={() => update(index, { value: '' })} aria-label={t('mcp.serverDialog.changeAria', { index: index + 1, title })} className={BUTTON_CLASS}>

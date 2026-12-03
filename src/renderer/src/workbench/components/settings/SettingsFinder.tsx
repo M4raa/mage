@@ -43,7 +43,7 @@ export function SettingsSearchBox({ query, onQuery, onSubmit, inputRef, onArrowD
         placeholder={t('settings.search.label')}
         aria-label={t('settings.search.label')}
         data-settings-search="input"
-        className="w-full rounded-mg-ctl border border-mg-border-ctrl bg-mg-window py-[5px] pl-[26px] pr-[8px] text-[11.5px] text-mg-body outline-none placeholder:text-mg-muted"
+        className="w-full rounded-mg-ctl border border-mg-border-ctrl bg-mg-window py-[5px] pl-[26px] pr-[8px] text-ui-lg text-mg-body outline-none placeholder:text-mg-muted"
       />
     </label>
   );
@@ -69,7 +69,7 @@ export function SettingsSearchResults({ query, hits, onPick, listRef }: ResultsP
   };
   if (hits.length === 0) {
     return (
-      <p role="status" className="px-[10px] py-[6px] text-[11.5px] text-mg-ter [overflow-wrap:anywhere]">
+      <p role="status" className="px-[10px] py-[6px] text-ui-lg text-mg-ter [overflow-wrap:anywhere]">
         {t('settings.search.empty', { query })}
       </p>
     );
@@ -95,10 +95,10 @@ function ResultButton({ hit, onPick }: { readonly hit: SearchHit; readonly onPic
       type="button"
       data-search-result={hit.labelKey ?? section.key}
       onClick={() => onPick(hit)}
-      className="flex w-full flex-col rounded-mg-ctl px-[10px] py-[5px] text-left text-[11.5px] text-mg-body2 hover:bg-mg-hover"
+      className="flex w-full flex-col rounded-mg-ctl px-[10px] py-[5px] text-left text-ui-lg text-mg-body2 hover:bg-mg-hover"
     >
       <span className="truncate">{label}</span>
-      <small className="truncate text-[10.5px] text-mg-ter">{where}</small>
+      <small className="truncate text-ui-sm text-mg-ter">{where}</small>
     </button>
   );
 }

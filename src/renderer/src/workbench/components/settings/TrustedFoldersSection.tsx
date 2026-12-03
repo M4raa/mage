@@ -68,7 +68,7 @@ function folderForm(t: Translate, { item, draft, setDraft }: { readonly item: st
   if (item === null) return <NewFolderField draft={draft} setDraft={setDraft} />;
   return (
     <FormField labelKey="settings.trustedFolders.field.path" hint={t('settings.trustedFolders.revokeNote')}>
-      <code data-trusted-folder-path="true" className="break-all font-mono text-[11.5px] text-mg-body">{item}</code>
+      <code data-trusted-folder-path="true" className="break-all font-mono text-ui-lg text-mg-body">{item}</code>
     </FormField>
   );
 }
@@ -151,7 +151,7 @@ export function TrustedFoldersSection(): React.JSX.Element {
     <SettingsPage wide>
       {homeError !== null && <Note kind="err">{homeError}</Note>}
       <RecordList spec={spec} />
-      <p className="text-[11px] leading-[1.5] text-mg-ter">
+      <p className="text-ui-md leading-[1.5] text-mg-ter">
         {t('settings.trustedFolders.cliNote')} {t('settings.trustedFolders.scratchNote')}
       </p>
     </SettingsPage>

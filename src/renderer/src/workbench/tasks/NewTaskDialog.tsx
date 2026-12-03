@@ -18,7 +18,7 @@ import { canStartTask, capabilitiesFor, taskDisplayName } from './taskView';
 
 const TASK_PROVIDERS: readonly string[] = ['claude', 'codex'];
 const FIELD_CLASS = 'w-full rounded-mg-ctl border border-mg-border-ctrl bg-mg-window p-[7px_9px] text-mg-body outline-none';
-const SMALL_BUTTON_CLASS = 'rounded-mg-ctl border border-mg-border-ctrl px-[8px] py-[3px] text-[10.5px] text-mg-body2 hover:bg-mg-hover';
+const SMALL_BUTTON_CLASS = 'rounded-mg-ctl border border-mg-border-ctrl px-[8px] py-[3px] text-ui-sm text-mg-body2 hover:bg-mg-hover';
 
 const taskAccounts = (accounts: readonly Account[]): readonly Account[] => accounts.filter((account) => TASK_PROVIDERS.includes(account.providerId));
 
@@ -121,9 +121,9 @@ export function NewTaskDialog({ onClose, editing }: NewTaskDialogProps): React.J
       <motion.div
         variants={MODAL_PANEL_VARIANTS} ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="newtask-title"
         onClick={(e) => e.stopPropagation()}
-        className="flex max-h-[85vh] w-[480px] flex-col gap-[14px] overflow-y-auto rounded-mg-card border border-mg-border-pop bg-mg-panel p-[18px] text-[12px] mg-shadow-modal"
+        className="flex max-h-[85vh] w-[480px] flex-col gap-[14px] overflow-y-auto rounded-mg-card border border-mg-border-pop bg-mg-panel p-[18px] text-ui-base mg-shadow-modal"
       >
-        <div id="newtask-title" className="text-[13px] font-bold text-mg-text">{editing === null ? t('tasks.dialog.title') : t('tasks.dialog.editTitle')}</div>
+        <div id="newtask-title" className="text-ui-xl font-bold text-mg-text">{editing === null ? t('tasks.dialog.title') : t('tasks.dialog.editTitle')}</div>
         <Field label={t('tasks.dialog.name')}>
           <input data-task-name="true" autoFocus maxLength={TASK_LIMITS.nameMaxChars} value={form.name} onChange={(e) => form.setName(e.target.value)} placeholder={t('tasks.dialog.namePlaceholder')} className={FIELD_CLASS} />
         </Field>
@@ -141,11 +141,11 @@ export function NewTaskDialog({ onClose, editing }: NewTaskDialogProps): React.J
         <PathList label={t('tasks.dialog.documents')} addLabel={t('tasks.dialog.addDocuments')} paths={form.documents}
           pick={() => window.mage.pickTaskDocuments()} onChange={form.setDocuments} />
         <Capabilities items={capabilities} chosen={form.chosen} onToggle={form.toggle} loadError={libraryError} />
-        {error !== null && <div role="alert" className="text-[11px] text-mg-danger">{error}</div>}
+        {error !== null && <div role="alert" className="text-ui-md text-mg-danger">{error}</div>}
         <div className="flex justify-end gap-[8px]">
           <button onClick={onClose} className={SMALL_BUTTON_CLASS}>{t('tasks.dialog.cancel')}</button>
           <button data-task-start="true" disabled={busy || !valid} onClick={submit}
-            className="rounded-mg-ctl bg-mg-primary px-[12px] py-[4px] text-[11px] font-semibold text-mg-primary-ink disabled:opacity-40">{startsNow ? t('tasks.dialog.start') : t('tasks.dialog.save')}</button>
+            className="rounded-mg-ctl bg-mg-primary px-[12px] py-[4px] text-ui-md font-semibold text-mg-primary-ink disabled:opacity-40">{startsNow ? t('tasks.dialog.start') : t('tasks.dialog.save')}</button>
         </div>
       </motion.div>
     </motion.div>
@@ -165,7 +165,7 @@ function WhenGroup({ mode, editing, onMode, scheduleForm, onScheduleForm }: When
   const t = useT();
   return (
     <fieldset className="flex flex-col gap-[8px]">
-      <legend className="mb-[6px] text-[10.5px] font-bold tracking-[.06em] text-mg-ter">{t('tasks.dialog.when').toUpperCase()}</legend>
+      <legend className="mb-[6px] text-ui-sm font-bold tracking-[.06em] text-mg-ter">{t('tasks.dialog.when').toUpperCase()}</legend>
       <label className="flex items-center gap-[6px] text-mg-body">
         <input type="radio" name="task-when" data-task-when="now" checked={mode === 'now'} onChange={() => onMode('now')} />
         {editing ? t('tasks.dialog.whenUnscheduled') : t('tasks.dialog.whenNow')}
@@ -182,7 +182,7 @@ function WhenGroup({ mode, editing, onMode, scheduleForm, onScheduleForm }: When
 function Field({ label, children }: { readonly label: string; readonly children: React.ReactNode }): React.JSX.Element {
   return (
     <label className="flex flex-col gap-[6px]">
-      <span className="text-[10.5px] font-bold tracking-[.06em] text-mg-ter">{label.toUpperCase()}</span>
+      <span className="text-ui-sm font-bold tracking-[.06em] text-mg-ter">{label.toUpperCase()}</span>
       {children}
     </label>
   );
@@ -205,11 +205,11 @@ function PathList({ label, addLabel, paths, markFirst, pick, onChange }: PathLis
   };
   return (
     <div className="flex flex-col gap-[6px]">
-      <span className="text-[10.5px] font-bold tracking-[.06em] text-mg-ter">{label.toUpperCase()}</span>
+      <span className="text-ui-sm font-bold tracking-[.06em] text-mg-ter">{label.toUpperCase()}</span>
       {paths.map((path, index) => (
         <div key={path} className="flex items-center gap-[6px]">
           <span className="min-w-0 flex-1 truncate text-mg-body" title={path}>{path}</span>
-          {index === 0 && markFirst !== undefined && <span className="text-[10px] text-mg-muted">{markFirst}</span>}
+          {index === 0 && markFirst !== undefined && <span className="text-ui-xs text-mg-muted">{markFirst}</span>}
           <button onClick={() => onChange(paths.filter((p) => p !== path))} aria-label={`${t('tasks.dialog.remove')} ${path}`} className="text-mg-icon hover:text-mg-body">✕</button>
         </div>
       ))}
@@ -229,9 +229,9 @@ function Capabilities({ items, chosen, onToggle, loadError }: CapabilitiesProps)
   const t = useT();
   return (
     <div className="flex flex-col gap-[6px]">
-      <span className="text-[10.5px] font-bold tracking-[.06em] text-mg-ter">{t('tasks.dialog.capabilities').toUpperCase()}</span>
-      {loadError !== null && <span role="alert" className="text-[11px] text-mg-danger">{t('tasks.dialog.capabilitiesFailed', { error: loadError })}</span>}
-      {loadError === null && items.length === 0 && <span className="text-[11px] text-mg-muted">{t('tasks.dialog.noCapabilities')}</span>}
+      <span className="text-ui-sm font-bold tracking-[.06em] text-mg-ter">{t('tasks.dialog.capabilities').toUpperCase()}</span>
+      {loadError !== null && <span role="alert" className="text-ui-md text-mg-danger">{t('tasks.dialog.capabilitiesFailed', { error: loadError })}</span>}
+      {loadError === null && items.length === 0 && <span className="text-ui-md text-mg-muted">{t('tasks.dialog.noCapabilities')}</span>}
       {items.map((item) => (
         <label key={item.packageId} className="flex items-center gap-[6px] text-mg-body">
           <input type="checkbox" checked={chosen.has(item.title)} onChange={() => onToggle(item.title)} />

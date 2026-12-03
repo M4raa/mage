@@ -63,7 +63,7 @@ export function PrActionsBar({ tabId, prKey, detail, options }: Props): React.JS
           rows={2}
           disabled={busy}
           onChange={(e) => setText(e.target.value)}
-          className="w-full resize-y rounded-mg-ctl border border-mg-border-ctrl bg-transparent p-[6px] text-[11px] text-mg-body"
+          className="w-full resize-y rounded-mg-ctl border border-mg-border-ctrl bg-transparent p-[6px] text-ui-md text-mg-body"
         />
       )}
       <div className="flex flex-wrap items-center gap-[6px]">
@@ -79,7 +79,7 @@ export function PrActionsBar({ tabId, prKey, detail, options }: Props): React.JS
       </div>
       {picking && (
         <div data-pr-strategies role="menu" className="flex flex-wrap items-center gap-[6px]">
-          {strategies.length === 0 && <span className="text-[10.5px] text-mg-muted">{t('pr.noStrategies')}</span>}
+          {strategies.length === 0 && <span className="text-ui-sm text-mg-muted">{t('pr.noStrategies')}</span>}
           {strategies.map((strategy) => (
             <button key={strategy} role="menuitem" data-pr-strategy={strategy} disabled={busy} onClick={() => setPending(strategy)} className={BUTTON}>
               {t(STRATEGY_LABELS[strategy])}
@@ -88,7 +88,7 @@ export function PrActionsBar({ tabId, prKey, detail, options }: Props): React.JS
         </div>
       )}
       {pending !== null && (
-        <div data-pr-confirm role="alertdialog" aria-label={t('pr.confirmMerge', { number: detail.number, strategy: t(STRATEGY_LABELS[pending]) })} className="flex flex-wrap items-center gap-[8px] rounded-mg-ctl bg-mg-hover p-[6px_8px] text-[11px] text-mg-body">
+        <div data-pr-confirm role="alertdialog" aria-label={t('pr.confirmMerge', { number: detail.number, strategy: t(STRATEGY_LABELS[pending]) })} className="flex flex-wrap items-center gap-[8px] rounded-mg-ctl bg-mg-hover p-[6px_8px] text-ui-md text-mg-body">
           <span>{t('pr.confirmMerge', { number: detail.number, strategy: t(STRATEGY_LABELS[pending]) })}</span>
           <label className="inline-flex items-center gap-[5px] text-mg-body2">
             <input type="checkbox" checked={deleteBranch} disabled={busy} onChange={(e) => setDeleteBranch(e.target.checked)} />

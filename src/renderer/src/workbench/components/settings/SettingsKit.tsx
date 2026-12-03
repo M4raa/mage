@@ -18,11 +18,11 @@ export type DataAttributes = Readonly<Record<`data-${string}`, string | true>>;
 
 const CONTROL_RADIUS = 'rounded-mg-ctl';
 const FIELD_ROW_CLASS = 'grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-[24px] gap-y-[6px] border-b border-mg-border-subtle py-[12px]';
-const FIELD_LABEL_CLASS = 'text-[12px] font-semibold text-mg-text';
-const HINT_CLASS = 'text-[11px] leading-[1.5] text-mg-ter';
-const INPUT_CLASS = `w-[96px] ${CONTROL_RADIUS} border border-mg-border-ctrl bg-mg-window px-[8px] py-[4px] text-[12px] text-mg-body`;
+const FIELD_LABEL_CLASS = 'text-ui-base font-semibold text-mg-text';
+const HINT_CLASS = 'text-ui-md leading-[1.5] text-mg-ter';
+const INPUT_CLASS = `w-[96px] ${CONTROL_RADIUS} border border-mg-border-ctrl bg-mg-window px-[8px] py-[4px] text-ui-base text-mg-body`;
 // Control de texto de un formulario de registro que no es `TextField` (área de texto, número): mismo borde y fondo.
-export const AREA_CLASS = `w-full ${CONTROL_RADIUS} border border-mg-border-ctrl bg-mg-window px-[8px] py-[6px] font-mono text-[12px] text-mg-body outline-none`;
+export const AREA_CLASS = `w-full ${CONTROL_RADIUS} border border-mg-border-ctrl bg-mg-window px-[8px] py-[6px] font-mono text-ui-base text-mg-body outline-none`;
 const RANGE_CLASS = 'h-[4px] w-[180px] cursor-pointer appearance-none rounded-full bg-mg-track accent-mg-fill disabled:cursor-not-allowed';
 const SELECTED_SEGMENT_CLASS = 'border-mg-border-ctrl bg-mg-panel font-semibold text-mg-text';
 const IDLE_SEGMENT_CLASS = 'border-transparent text-mg-body2 hover:text-mg-text';
@@ -53,7 +53,7 @@ export function SettingsGroup({ labelKey, title, note, footer, setting, children
   const heading = labelKey === undefined ? title : t(labelKey);
   return (
     <section data-setting={setting} data-setting-label={labelKey} className="flex flex-col">
-      {heading !== undefined && <h3 className="mb-[6px] text-[12px] font-medium text-mg-ter">{heading}</h3>}
+      {heading !== undefined && <h3 className="mb-[6px] text-ui-base font-medium text-mg-ter">{heading}</h3>}
       {note !== undefined && <p className={`mb-[6px] ${HINT_CLASS}`}>{note}</p>}
       <div className="border-t border-mg-border-subtle">{children}</div>
       {footer !== undefined && <div className={`pt-[8px] ${HINT_CLASS}`}>{footer}</div>}
@@ -105,10 +105,10 @@ export function toSegmentedOptions<T extends string>(defs: readonly OptionDef<T>
 }
 
 // Botón de acción dentro de un campo (p. ej. «Restablecer»).
-export const BUTTON_CLASS = `shrink-0 ${CONTROL_RADIUS} border border-mg-border-emph px-[10px] py-[6px] text-[11px] text-mg-body2 hover:bg-mg-hover`;
+export const BUTTON_CLASS = `shrink-0 ${CONTROL_RADIUS} border border-mg-border-emph px-[10px] py-[6px] text-ui-md text-mg-body2 hover:bg-mg-hover`;
 // El botón principal de un formulario (Guardar, Crear) y el discreto (Cancelar).
-export const PRIMARY_BUTTON_CLASS = `shrink-0 ${CONTROL_RADIUS} bg-mg-primary px-[12px] py-[6px] text-[11px] font-semibold text-mg-primary-ink hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40`;
-export const GHOST_BUTTON_CLASS = `shrink-0 ${CONTROL_RADIUS} px-[10px] py-[6px] text-[11px] text-mg-body2 hover:bg-mg-hover`;
+export const PRIMARY_BUTTON_CLASS = `shrink-0 ${CONTROL_RADIUS} bg-mg-primary px-[12px] py-[6px] text-ui-md font-semibold text-mg-primary-ink hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40`;
+export const GHOST_BUTTON_CLASS = `shrink-0 ${CONTROL_RADIUS} px-[10px] py-[6px] text-ui-md text-mg-body2 hover:bg-mg-hover`;
 
 interface FormFieldProps {
   // Un rótulo fijo del catálogo, o `label` para el que viene de un dato (el título de un campo de una extensión).
@@ -157,7 +157,7 @@ export function TextField({ value, onChange, ariaLabel, placeholder, mono = fals
       aria-label={ariaLabel}
       aria-invalid={invalid}
       aria-describedby={describedBy}
-      className={`w-full ${CONTROL_RADIUS} border bg-mg-window px-[8px] py-[6px] text-[12px] text-mg-body outline-none placeholder:text-mg-muted ${
+      className={`w-full ${CONTROL_RADIUS} border bg-mg-window px-[8px] py-[6px] text-ui-base text-mg-body outline-none placeholder:text-mg-muted ${
         mono ? 'font-mono' : ''
       } ${invalid ? 'border-mg-danger-emph' : 'border-mg-border-ctrl'}`}
     />
@@ -203,7 +203,7 @@ export function SegmentedField<T extends string>({ value, options, onChange, ari
             aria-checked={index === current}
             tabIndex={index === Math.max(0, current) ? 0 : -1}
             onClick={() => onChange(option.value)}
-            className={`${CONTROL_RADIUS} border px-[10px] py-[5px] text-[11.5px] ${index === current ? SELECTED_SEGMENT_CLASS : IDLE_SEGMENT_CLASS}`}
+            className={`${CONTROL_RADIUS} border px-[10px] py-[5px] text-ui-lg ${index === current ? SELECTED_SEGMENT_CLASS : IDLE_SEGMENT_CLASS}`}
           >
             {option.label}
           </button>
@@ -267,7 +267,7 @@ export function NumberField({ value, limits, unit, onCommit, ariaLabel, disabled
     if (parsed !== null && parsed !== value) onCommit(parsed);
   };
   return (
-    <div className="inline-flex items-center gap-[8px] text-[11.5px] text-mg-ter">
+    <div className="inline-flex items-center gap-[8px] text-ui-lg text-mg-ter">
       <input
         type="number"
         aria-label={ariaLabel}
@@ -311,7 +311,7 @@ export function RangeField({ value, min, max, step, format, onChange, ariaLabel,
         onChange={(e) => onChange(Number(e.target.value))}
         className={RANGE_CLASS}
       />
-      <output className="w-[124px] text-right font-mono text-[11px] tabular-nums text-mg-body2">{format(value)}</output>
+      <output className="w-[124px] text-right font-mono text-ui-md tabular-nums text-mg-body2">{format(value)}</output>
     </div>
   );
 }
@@ -330,7 +330,7 @@ export function Note({ kind, children, actions }: { readonly kind: NoteKind; rea
   return (
     <div
       role={kind === 'err' ? 'alert' : 'note'}
-      className={`flex items-start gap-[10px] rounded-mg-card border px-[12px] py-[10px] text-[11.5px] leading-[1.5] ${NOTE_CLASS[kind]}`}
+      className={`flex items-start gap-[10px] rounded-mg-card border px-[12px] py-[10px] text-ui-lg leading-[1.5] ${NOTE_CLASS[kind]}`}
     >
       <Icon name={NOTE_ICON[kind]} className="mt-[2px]" />
       <div className="min-w-0 flex-1">{children}</div>
@@ -373,7 +373,7 @@ export function InlineConfirm({ text, confirmLabel, cancelLabel, onConfirm, onCa
     <div
       role="alert"
       onKeyDown={onKeyDown}
-      className={`flex flex-wrap items-center gap-[8px] ${CONTROL_RADIUS} border border-mg-danger-border bg-mg-danger-bg px-[10px] py-[8px] text-[11.5px] text-mg-danger`}
+      className={`flex flex-wrap items-center gap-[8px] ${CONTROL_RADIUS} border border-mg-danger-border bg-mg-danger-bg px-[10px] py-[8px] text-ui-lg text-mg-danger`}
     >
       <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{text}</span>
       <button type="button" onClick={onConfirm} className={`${CONTROL_RADIUS} border border-mg-danger-border px-[10px] py-[4px] font-semibold hover:bg-mg-danger-strong`}>

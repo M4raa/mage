@@ -38,7 +38,7 @@ const KIND_LABELS = {
   conflict: 'chat.git.panel.kind.conflict',
 } as const satisfies Readonly<Record<GitChangeKind, MessageKey>>;
 
-const ROW_CLASS = 'flex items-center gap-[8px] px-[10px] py-[3px] text-[11px]';
+const ROW_CLASS = 'flex items-center gap-[8px] px-[10px] py-[3px] text-ui-md';
 
 export function GitPanel(): React.JSX.Element | null {
   const tabId = usePaneTabId();
@@ -97,7 +97,7 @@ function Header({ tabId, branch, sync }: { readonly tabId: string; readonly bran
     void loadGitLog(tabId);
   };
   return (
-    <div data-git-header className="flex shrink-0 items-center gap-[8px] border-b border-mg-border-subtle px-[10px] py-[6px] text-[10.5px] text-mg-body2">
+    <div data-git-header className="flex shrink-0 items-center gap-[8px] border-b border-mg-border-subtle px-[10px] py-[6px] text-ui-sm text-mg-body2">
       <Icon name="branch" size={12} />
       <span data-git-branch className="min-w-0 truncate font-mono text-mg-body">{branch}</span>
       <span data-git-sync className="min-w-0 flex-1 truncate text-mg-ter">{sync}</span>
@@ -113,7 +113,7 @@ function ErrorLine({ tabId, text }: { readonly tabId: string; readonly text: str
   const t = useT();
   const dismissGitError = useWorkbenchStore((s) => s.dismissGitError);
   return (
-    <div data-git-error role="alert" className="flex items-start gap-[6px] px-[10px] py-[6px] text-[10.5px] text-mg-danger">
+    <div data-git-error role="alert" className="flex items-start gap-[6px] px-[10px] py-[6px] text-ui-sm text-mg-danger">
       <span className="min-w-0 flex-1">{text}</span>
       <button
         type="button"
@@ -195,7 +195,7 @@ function NewBranchForm({ onCreate, onCancel }: { readonly onCreate: (name: strin
         }}
         aria-label={t('chat.git.panel.newBranchName')}
         placeholder={t('chat.git.panel.newBranchName')}
-        className="min-w-0 flex-1 rounded-mg-ctl border border-mg-border-ctrl bg-transparent px-[8px] py-[3px] text-[11px] text-mg-text outline-none placeholder:text-mg-muted"
+        className="min-w-0 flex-1 rounded-mg-ctl border border-mg-border-ctrl bg-transparent px-[8px] py-[3px] text-ui-md text-mg-text outline-none placeholder:text-mg-muted"
       />
       <button type="button" data-git-create-branch disabled={trimmed.length === 0} onClick={submit} className={BUTTON}>
         {t('chat.git.panel.createBranch')}
@@ -222,7 +222,7 @@ function ChangesSection({ cwd, repoRoot, headShort, title, files, truncatedNote 
   return (
     <section data-git-section="changes">
       <h3 className={SECTION_TITLE}>{title}</h3>
-      {files.length === 0 && <p className="px-[10px] py-[4px] text-[11px] text-mg-muted">{t('chat.git.panel.noChanges')}</p>}
+      {files.length === 0 && <p className="px-[10px] py-[4px] text-ui-md text-mg-muted">{t('chat.git.panel.noChanges')}</p>}
       <ul className="flex flex-col">
         {files.map((row) => (
           <FileRow key={`${row.kind}:${row.path}`} row={row} expanded={open === row.path} onToggle={() => setExpanded(toggleExpandedFile(open, row.path))}>
@@ -230,7 +230,7 @@ function ChangesSection({ cwd, repoRoot, headShort, title, files, truncatedNote 
           </FileRow>
         ))}
       </ul>
-      {truncatedNote !== null && <p data-git-truncated className="px-[10px] py-[4px] text-[10px] text-mg-ter">{truncatedNote}</p>}
+      {truncatedNote !== null && <p data-git-truncated className="px-[10px] py-[4px] text-ui-xs text-mg-ter">{truncatedNote}</p>}
     </section>
   );
 }
@@ -255,7 +255,7 @@ function FileRow({ row, expanded, onToggle, children }: FileRowProps): React.JSX
         </span>
         <span data-tip={name} className="min-w-0 flex-1 truncate font-mono text-mg-body">{name}</span>
         {row.counts !== null && (
-          <span data-git-file-counts className="inline-flex shrink-0 gap-[5px] font-mono text-[10px]">
+          <span data-git-file-counts className="inline-flex shrink-0 gap-[5px] font-mono text-ui-xs">
             <span className="text-mg-diff-add">{`+${row.counts.added}`}</span>
             <span className="text-mg-diff-del">{`−${row.counts.removed}`}</span>
           </span>
@@ -284,9 +284,9 @@ function FileDiff({ cwd, repoRoot, headShort, row }: FileDiffProps): React.JSX.E
   const view = gitFileDiffView(diff, row.kind);
   return (
     <div data-git-file-diff className="border-y border-mg-border-subtle">
-      {error !== null && <p role="alert" data-git-diff-note="error" className="px-[10px] py-[4px] text-[10.5px] text-mg-danger">{error}</p>}
-      {error === null && view.kind === 'loading' && <p data-git-diff-note="loading" className="px-[10px] py-[4px] text-[10.5px] text-mg-muted">{t('chat.git.panel.diffLoading')}</p>}
-      {error === null && view.kind === 'note' && <p data-git-diff-note={view.reason} className="px-[10px] py-[4px] text-[10.5px] text-mg-muted">{view.text}</p>}
+      {error !== null && <p role="alert" data-git-diff-note="error" className="px-[10px] py-[4px] text-ui-sm text-mg-danger">{error}</p>}
+      {error === null && view.kind === 'loading' && <p data-git-diff-note="loading" className="px-[10px] py-[4px] text-ui-sm text-mg-muted">{t('chat.git.panel.diffLoading')}</p>}
+      {error === null && view.kind === 'note' && <p data-git-diff-note={view.reason} className="px-[10px] py-[4px] text-ui-sm text-mg-muted">{view.text}</p>}
       {error === null && view.kind === 'lines' && <DiffView lines={view.lines} path={row.path} />}
     </div>
   );
@@ -297,14 +297,14 @@ function CommitsSection({ commits }: { readonly commits: readonly GitPanelCommit
   return (
     <section data-git-section="commits">
       <h3 className={SECTION_TITLE}>{t('chat.git.panel.commits')}</h3>
-      {commits === null && <p className="px-[10px] py-[4px] text-[11px] text-mg-muted">{t('chat.git.panel.commitsLoading')}</p>}
-      {commits?.length === 0 && <p className="px-[10px] py-[4px] text-[11px] text-mg-muted">{t('chat.git.unborn')}</p>}
+      {commits === null && <p className="px-[10px] py-[4px] text-ui-md text-mg-muted">{t('chat.git.panel.commitsLoading')}</p>}
+      {commits?.length === 0 && <p className="px-[10px] py-[4px] text-ui-md text-mg-muted">{t('chat.git.unborn')}</p>}
       <ul className="flex flex-col">
         {commits?.map((commit) => (
           <li key={commit.hash} data-git-commit={commit.short} className={ROW_CLASS}>
             <span className="shrink-0 font-mono text-mg-ter">{commit.short}</span>
             <span data-tip={commit.subject} className="min-w-0 flex-1 truncate text-mg-body">{commit.subject}</span>
-            <span className="shrink-0 truncate text-[10px] text-mg-ter">{`${commit.author} · ${commit.when}`}</span>
+            <span className="shrink-0 truncate text-ui-xs text-mg-ter">{`${commit.author} · ${commit.when}`}</span>
           </li>
         ))}
       </ul>

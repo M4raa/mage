@@ -20,7 +20,7 @@ ensureBrowserStateSync();
 const BOUNDS_POLL_MS = 250;
 // Separación de la rejilla con la que se mira si algo tapa el hueco (px CSS).
 const COVER_STEP_PX = 48;
-const NOTICE_ACTION = 'rounded-mg-ctl border border-mg-border-ctrl px-[10px] py-[4px] text-[11px] text-mg-body2 hover:bg-mg-hover hover:text-mg-body';
+const NOTICE_ACTION = 'rounded-mg-ctl border border-mg-border-ctrl px-[10px] py-[4px] text-ui-md text-mg-body2 hover:bg-mg-hover hover:text-mg-body';
 
 function warnBounds(err: unknown): void {
   console.warn('No se pudo colocar el navegador', describeError(err));
@@ -141,7 +141,7 @@ function BrowserHost({ sessionId, state, enabled }: { readonly sessionId: string
   const frozen = useFrozenFrame(sessionId, enabled, hostRef);
   useBrowserBounds(sessionId, enabled && frozen === null, hostRef);
   if (state === null) {
-    return <div className="flex min-h-0 flex-1 items-center justify-center p-[14px] text-center text-[11px] text-mg-muted">{t('chat.browser.closedHint')}</div>;
+    return <div className="flex min-h-0 flex-1 items-center justify-center p-[14px] text-center text-ui-md text-mg-muted">{t('chat.browser.closedHint')}</div>;
   }
   const border = state.control === 'agent' ? 'border-mg-warn-text' : 'border-transparent';
   return (
@@ -162,12 +162,12 @@ function PoppedOutNotice({ sessionId }: { readonly sessionId: string }): React.J
     window.mage.browserPopIn(sessionId).catch((err: unknown) => setError(describeError(err)));
   };
   return (
-    <div data-browser-panel data-browser-popped-out className="flex h-full min-h-0 flex-1 flex-col items-center justify-center gap-[10px] p-[14px] text-center text-[11px] text-mg-muted">
+    <div data-browser-panel data-browser-popped-out className="flex h-full min-h-0 flex-1 flex-col items-center justify-center gap-[10px] p-[14px] text-center text-ui-md text-mg-muted">
       <span>{t('chat.browser.poppedOut')}</span>
       <button data-browser-pop-in onClick={bringBack} className={NOTICE_ACTION}>
         {t('chat.browser.popIn')}
       </button>
-      {error !== null && <div role="alert" className="text-[10.5px] text-mg-danger">{error}</div>}
+      {error !== null && <div role="alert" className="text-ui-sm text-mg-danger">{error}</div>}
     </div>
   );
 }
@@ -196,7 +196,7 @@ export function BrowserPanelBody({ sessionId, state, place }: BodyProps): React.
     <div data-browser-panel={place} className="flex h-full min-h-0 flex-1 flex-col">
       <BrowserToolbar sessionId={sessionId} state={state} onError={setError} onPen={inPanel ? () => setPenOpen(true) : undefined} onPopOut={inPanel ? popOut : undefined} />
       {error !== null && (
-        <div role="alert" className="px-[10px] py-[4px] text-[10.5px] text-mg-danger">
+        <div role="alert" className="px-[10px] py-[4px] text-ui-sm text-mg-danger">
           {error}
         </div>
       )}

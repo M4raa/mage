@@ -107,7 +107,7 @@ function BaseThemeButton({ value, label, selected, onSelect }: BaseThemeButtonPr
         <span style={{ background: swatch.side }} />
         <span className="m-[9px_8px] h-[4px] w-[60%] rounded-full" style={{ background: swatch.line }} />
       </span>
-      <span className="text-[12px] font-semibold">{label}</span>
+      <span className="text-ui-base font-semibold">{label}</span>
     </button>
   );
 }

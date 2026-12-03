@@ -147,7 +147,7 @@ export function TooltipLayer(): React.JSX.Element | null {
           initial="initial"
           animate="animate"
           exit="exit"
-          className="mg-tip max-w-[280px] rounded-mg-ctl border border-mg-border-pop bg-mg-tooltip px-[8px] py-[4px] text-[11px] leading-[1.4] text-mg-tooltip-ink mg-shadow-pop"
+          className="mg-tip max-w-[280px] rounded-mg-ctl border border-mg-border-pop bg-mg-tooltip px-[8px] py-[4px] text-ui-md leading-[1.4] text-mg-tooltip-ink mg-shadow-pop"
         >
           {tip.text}
         </motion.div>

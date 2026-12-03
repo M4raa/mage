@@ -31,7 +31,7 @@ export function ExtensionDetail({ extension, draft, setDraft, accounts }: Detail
   return (
     <div data-mcp-extension-config="true" className="contents">
       {extension.problem !== null && <Note kind="warn">{renderLocalized(t, extension.problem)}</Note>}
-      {extension.description.length > 0 && <p className="text-[12px] leading-[1.5] text-mg-body2">{extension.description}</p>}
+      {extension.description.length > 0 && <p className="text-ui-base leading-[1.5] text-mg-body2">{extension.description}</p>}
       <ExtensionFacts extension={extension} />
       {extension.fields.map((field) => (
         <ConfigField key={field.key} field={field} value={draft.values[field.key]} onChange={(value) => change(field.key, value)} />

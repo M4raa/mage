@@ -26,19 +26,19 @@ export function SidebarHeader(props: SidebarHeaderProps): React.JSX.Element {
     <div className="flex flex-col gap-[8px] border-b border-mg-border-subtle p-[10px_10px_8px]">
       <div className="flex gap-[6px]">
         <div className="flex h-[28px] min-w-0 flex-1 items-center gap-[6px] rounded-mg-ctl border border-mg-border-ctrl bg-mg-window px-[8px] focus-within:border-mg-border-pop">
-          <span aria-hidden="true" className="text-[11px] text-mg-muted">⌕</span>
+          <span aria-hidden="true" className="text-ui-md text-mg-muted">⌕</span>
           <input
             data-sidebar-search="true"
             value={filter.query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder={t('sidebar.search.placeholder')}
             aria-label={t('sidebar.search.label')}
-            className="min-w-0 flex-1 bg-transparent text-[11.5px] text-mg-body outline-none placeholder:text-mg-muted"
+            className="min-w-0 flex-1 bg-transparent text-ui-lg text-mg-body outline-none placeholder:text-mg-muted"
           />
           {filter.query.length > 0 ? (
-            <button onClick={() => setQuery('')} aria-label={t('sidebar.search.clear')} className="flex-none text-[11px] text-mg-muted hover:text-mg-body">✕</button>
+            <button onClick={() => setQuery('')} aria-label={t('sidebar.search.clear')} className="flex-none text-ui-md text-mg-muted hover:text-mg-body">✕</button>
           ) : (
-            <kbd aria-hidden="true" className="flex-none whitespace-nowrap font-mono text-[10px] text-mg-muted">{shortcut}</kbd>
+            <kbd aria-hidden="true" className="flex-none whitespace-nowrap font-mono text-ui-xs text-mg-muted">{shortcut}</kbd>
           )}
         </div>
         <button
@@ -56,7 +56,7 @@ export function SidebarHeader(props: SidebarHeaderProps): React.JSX.Element {
       </div>
       <ScopeSwitch {...props} />
       {hiddenCount > 0 && (
-        <div data-filter-hidden={hiddenCount} data-volatile-text="true" className="flex items-center gap-[6px] rounded-mg-ctl border border-dashed border-mg-border-subtle p-[5px_8px] text-[11px] text-mg-sec">
+        <div data-filter-hidden={hiddenCount} data-volatile-text="true" className="flex items-center gap-[6px] rounded-mg-ctl border border-dashed border-mg-border-subtle p-[5px_8px] text-ui-md text-mg-sec">
           <span>{t('sidebar.filters.hidden', { count: hiddenCount })}</span>
           <button onClick={() => onFilter(EMPTY_SIDEBAR_FILTER)} className="ml-auto text-mg-body hover:underline">{t('sidebar.filters.clear')}</button>
         </div>
@@ -66,7 +66,7 @@ export function SidebarHeader(props: SidebarHeaderProps): React.JSX.Element {
 }
 
 function scopeClass(on: boolean): string {
-  return `flex h-[24px] min-w-0 flex-1 items-center justify-center gap-[4px] rounded-[5px] text-[11px] transition-colors duration-90 ease-out hover:text-mg-body ${
+  return `flex h-[24px] min-w-0 flex-1 items-center justify-center gap-[4px] rounded-[5px] text-ui-md transition-colors duration-90 ease-out hover:text-mg-body ${
     on ? 'bg-mg-sel text-mg-sel-ink relative before:pointer-events-none before:absolute before:inset-y-0 before:left-0 before:w-[2px] before:bg-mg-sel-mark' : 'text-mg-sec'
   }`;
 }

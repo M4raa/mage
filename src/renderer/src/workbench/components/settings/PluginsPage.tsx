@@ -39,7 +39,7 @@ const TABS = [
   { id: 'discover', label: 'settings.plugins.tab.discover' },
 ] as const;
 type PluginTab = (typeof TABS)[number]['id'];
-const SELECT_CLASS = 'min-w-0 rounded-mg-ctl border border-mg-border-ctrl bg-mg-window px-[7px] py-[5px] text-[11.5px] text-mg-body';
+const SELECT_CLASS = 'min-w-0 rounded-mg-ctl border border-mg-border-ctrl bg-mg-window px-[7px] py-[5px] text-ui-lg text-mg-body';
 
 type PluginData = {
   readonly overview: CapabilitiesOverview | null;
@@ -113,7 +113,7 @@ function copyId(id: string): void {
 
 function ActionNotice({ busy, notice }: { readonly busy: boolean; readonly notice: PluginNotice }): React.JSX.Element | null {
   const t = useT();
-  if (busy) return <p data-plugin-busy="true" className="text-[11px] text-mg-sec">{t('capabilities.plugins.running')}</p>;
+  if (busy) return <p data-plugin-busy="true" className="text-ui-md text-mg-sec">{t('capabilities.plugins.running')}</p>;
   if (notice === null) return null;
   return (
     <div role="status" data-plugin-notice={notice.ok ? 'done' : 'error'}>
@@ -132,7 +132,7 @@ interface FieldRow {
 // Los datos del detalle como pares nombre/valor.
 function FieldList({ rows }: { readonly rows: readonly FieldRow[] }): React.JSX.Element {
   return (
-    <dl className="grid grid-cols-[120px_minmax(0,1fr)] gap-x-[12px] gap-y-[8px] text-[11px]">
+    <dl className="grid grid-cols-[120px_minmax(0,1fr)] gap-x-[12px] gap-y-[8px] text-ui-md">
       {rows.map((row) => (
         <div key={row.id} data-plugin-field={row.id} className="contents">
           <dt className="text-mg-ter">{row.label}</dt>
@@ -224,8 +224,8 @@ function PluginBrings({ lines }: { readonly lines: readonly BringsLine[] | null 
   }));
   return (
     <section data-plugin-brings="true" className="flex flex-col gap-[8px]">
-      <h4 className="text-[12px] font-medium text-mg-ter">{t('settings.plugins.brings.title')}</h4>
-      {rows.length === 0 ? <p className="text-[11px] text-mg-ter">{t('settings.plugins.brings.nothing')}</p> : <FieldList rows={rows} />}
+      <h4 className="text-ui-base font-medium text-mg-ter">{t('settings.plugins.brings.title')}</h4>
+      {rows.length === 0 ? <p className="text-ui-md text-mg-ter">{t('settings.plugins.brings.nothing')}</p> : <FieldList rows={rows} />}
     </section>
   );
 }
@@ -333,7 +333,7 @@ function DiscoverDetail({ plugin }: { readonly plugin: DiscoverPluginView }): Re
   return (
     <div data-plugin-detail={plugin.id} className="flex flex-col gap-[12px]">
       <FieldList rows={rows} />
-      <p className="text-[11px] leading-[1.5] text-mg-ter">{t('capabilities.plugins.discover.note')}</p>
+      <p className="text-ui-md leading-[1.5] text-mg-ter">{t('capabilities.plugins.discover.note')}</p>
     </div>
   );
 }
@@ -452,9 +452,9 @@ function PluginTabs({ tab, onTab, counts }: { readonly tab: PluginTab; readonly 
           tabIndex={tab === item.id ? 0 : -1}
           data-capability-tab={item.id}
           onClick={() => onTab(item.id)}
-          className={`-mb-px border-b-2 px-[10px] py-[5px] text-[11.5px] ${tab === item.id ? 'border-mg-focus font-semibold text-mg-body' : 'border-transparent text-mg-sec hover:text-mg-body'}`}
+          className={`-mb-px border-b-2 px-[10px] py-[5px] text-ui-lg ${tab === item.id ? 'border-mg-focus font-semibold text-mg-body' : 'border-transparent text-mg-sec hover:text-mg-body'}`}
         >
-          {t(item.label)} {counts[item.id] !== null && <span className="font-mono text-[10.5px] text-mg-muted">{counts[item.id]}</span>}
+          {t(item.label)} {counts[item.id] !== null && <span className="font-mono text-ui-sm text-mg-muted">{counts[item.id]}</span>}
         </button>
       ))}
     </div>
@@ -467,7 +467,7 @@ export function PluginsPage(): React.JSX.Element {
   const [tab, setTab] = useState<PluginTab>('mine');
   const data = usePluginData(accountDir);
   const action = usePluginAction(accountDir, data.reload);
-  if (accountDir === null) return <SettingsPage wide><p className="text-[11.5px] text-mg-muted">{t('capabilities.noClaudeAccounts')}</p></SettingsPage>;
+  if (accountDir === null) return <SettingsPage wide><p className="text-ui-lg text-mg-muted">{t('capabilities.noClaudeAccounts')}</p></SettingsPage>;
   const counts = { mine: data.overview?.plugins.length ?? null, discover: data.catalog?.plugins.length ?? null };
   const tabProps: TabProps = { accounts, accountDir, onAccount: setAccountDir, data, action };
   return (

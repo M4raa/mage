@@ -56,7 +56,7 @@ export function InstructionsPanel(): React.JSX.Element {
   if (tab === undefined) return <Hint text={t('chat.instructions.noConversation')} />;
   if (error !== null) {
     return (
-      <div role="alert" className="p-[14px] text-[11.5px] text-mg-danger">
+      <div role="alert" className="p-[14px] text-ui-lg text-mg-danger">
         {error}
       </div>
     );
@@ -68,14 +68,14 @@ export function InstructionsPanel(): React.JSX.Element {
       {files.map((file) => (
         <section key={file.scope} data-instructions-scope={file.scope} className="flex flex-col gap-[6px]">
           <header className="flex items-baseline gap-[8px]">
-            <span className="text-[9.5px] font-bold uppercase tracking-[.07em] text-mg-ter">{t(SCOPE_LABEL_KEY[file.scope])}</span>
-            <span className="truncate font-mono text-[10px] text-mg-muted" title={file.path}>
+            <span className="text-ui-2xs font-medium text-mg-ter">{t(SCOPE_LABEL_KEY[file.scope])}</span>
+            <span className="truncate font-mono text-ui-xs text-mg-muted" title={file.path}>
               {file.path}
             </span>
             {file.content !== null && (
               <button
                 onClick={() => void window.mage.openPath(file.path).catch(() => undefined)}
-                className="ml-auto flex-none rounded-[5px] border border-mg-border-ctrl px-[7px] py-[1px] text-[10px] text-mg-body2 hover:bg-mg-hover"
+                className="ml-auto flex-none rounded-[5px] border border-mg-border-ctrl px-[7px] py-[1px] text-ui-xs text-mg-body2 hover:bg-mg-hover"
               >
                 {t('chat.instructions.open')}
               </button>
@@ -84,11 +84,11 @@ export function InstructionsPanel(): React.JSX.Element {
           {file.bridge !== undefined && file.content !== null && <BridgeNote bridge={file.bridge} provider={provider ?? ''} />}
           {file.content === null ? (
             // Ausente NO es un error: la mayoria de los proyectos no tienen CLAUDE.md.
-            <div className="text-[11px] text-mg-muted">{t('chat.instructions.noFile')}</div>
+            <div className="text-ui-md text-mg-muted">{t('chat.instructions.noFile')}</div>
           ) : file.content.trim().length === 0 ? (
-            <div className="text-[11px] text-mg-muted">{t('chat.instructions.emptyFile')}</div>
+            <div className="text-ui-md text-mg-muted">{t('chat.instructions.emptyFile')}</div>
           ) : (
-            <div className="text-[11.5px] leading-[1.55] text-mg-body">
+            <div className="text-ui-lg leading-[1.55] text-mg-body">
               <Markdown text={file.content} />
             </div>
           )}
@@ -104,13 +104,13 @@ function BridgeNote({ bridge, provider }: { readonly bridge: NonNullable<Instruc
   const cli = provider === AGY_PROVIDER_ID ? 'agy' : 'Codex';
   if (bridge.ownFile !== null) {
     return (
-      <div className="text-[10.5px] text-mg-muted" title={bridge.ownFile}>
+      <div className="text-ui-sm text-mg-muted" title={bridge.ownFile}>
         {t('chat.instructions.bridgeOwnFile', { cli })}
       </div>
     );
   }
   return (
-    <div data-instructions-bridge={bridge.target} className="text-[10.5px] text-mg-sec">
+    <div data-instructions-bridge={bridge.target} className="text-ui-sm text-mg-sec">
       {t('chat.instructions.bridgeUsed', { cli, target: bridge.target })}
     </div>
   );

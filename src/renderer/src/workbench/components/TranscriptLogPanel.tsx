@@ -71,7 +71,7 @@ export function TranscriptLogPanel(): React.JSX.Element {
         // dentro de una de ellas se entremezcla con el texto de las siguientes en vez de taparlas, que
         // es justo lo que reporto el usuario con dos capturas.
         <div className="flex min-h-0 shrink-0 basis-1/2 flex-col border-t border-mg-border bg-mg-code">
-          <div className="flex shrink-0 items-center justify-between gap-[8px] border-b border-mg-border-subtle px-[10px] py-[5px] text-[10px] text-mg-ter">
+          <div className="flex shrink-0 items-center justify-between gap-[8px] border-b border-mg-border-subtle px-[10px] py-[5px] text-ui-xs text-mg-ter">
             <span className="truncate font-mono">
               {t('chat.logs.lineTitle', { line: selected.index + 1, kind: selected.kind })}
             </span>
@@ -84,7 +84,7 @@ export function TranscriptLogPanel(): React.JSX.Element {
               ✕
             </button>
           </div>
-          <div className="min-h-0 flex-1 overflow-auto p-[8px] text-[10px]">
+          <div className="min-h-0 flex-1 overflow-auto p-[8px] text-ui-xs">
             {toolDetailFor(selected) !== null ? (
               <>
                 <ToolCallDetail entry={selected} />
@@ -100,7 +100,7 @@ export function TranscriptLogPanel(): React.JSX.Element {
         </div>
       )}
 
-      <div className="flex shrink-0 items-center justify-between border-t border-mg-border-subtle px-[10px] py-[5px] text-[10px] text-mg-ter">
+      <div className="flex shrink-0 items-center justify-between border-t border-mg-border-subtle px-[10px] py-[5px] text-ui-xs text-mg-ter">
         <span>
           {isFinal ? t('chat.logs.lineCount', { count: totalLinesSoFar }) : t('chat.logs.lineCountLoading', { count: totalLinesSoFar })}
         </span>

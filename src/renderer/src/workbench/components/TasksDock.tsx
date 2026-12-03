@@ -32,7 +32,7 @@ function TasksDockBody({ tabId, tasks }: { readonly tabId: string; readonly task
           onClick={() => setExpanded((open) => !open)}
           aria-expanded={expanded}
           data-tasks-dock-summary="true"
-          className="flex h-[26px] w-full min-w-0 items-center gap-[8px] pl-[10px] pr-[10px] text-left text-[11px] text-mg-body2 hover:text-mg-text"
+          className="flex h-[26px] w-full min-w-0 items-center gap-[8px] pl-[10px] pr-[10px] text-left text-ui-md text-mg-body2 hover:text-mg-text"
         >
           <RotatingChevron open={expanded} size={10} />
           <span aria-hidden="true" className={`h-[7px] w-[7px] flex-none rounded-full ${AGENT_STATE_DOT.running}`} />
@@ -50,10 +50,10 @@ function TaskRow({ tabId, task, elapsedMs }: { readonly tabId: string; readonly 
   const t = useT();
   const stopTask = useWorkbenchStore((s) => s.stopSubagent);
   return (
-    <div data-tasks-dock-row={task.taskId} className="flex h-[26px] items-center gap-[8px] border-t border-mg-border-subtle pl-[28px] pr-[6px] text-[11px]">
+    <div data-tasks-dock-row={task.taskId} className="flex h-[26px] items-center gap-[8px] border-t border-mg-border-subtle pl-[28px] pr-[6px] text-ui-md">
       <Icon name="toolBash" size={11} className="flex-none text-mg-sec" />
       <span className="min-w-0 flex-1 truncate text-mg-body2" title={task.description}>{task.description}</span>
-      <span className="flex-none font-mono text-[10px] text-mg-muted" style={{ fontVariantNumeric: 'tabular-nums' }}>
+      <span className="flex-none font-mono text-ui-xs text-mg-muted" style={{ fontVariantNumeric: 'tabular-nums' }}>
         {formatElapsed(elapsedMs)}
       </span>
       {/* `stop_task` es el mismo control del CLI que para un subagente: vale para cualquier `task_id`. */}

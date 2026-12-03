@@ -168,7 +168,7 @@ function PromptEditorFallback({ placeholder, ariaLabel }: { readonly placeholder
 function ReadOnlyLockNotice({ profile }: { readonly profile: LocalizedText }): React.JSX.Element {
   const t = useT();
   return (
-    <div role="status" data-conversation-lock="read-only" className="mb-[6px] flex items-center gap-[8px] rounded-mg-ctl border border-mg-warn-border bg-mg-warn-bg px-[10px] py-[5px] text-[11px] text-mg-warn-text">
+    <div role="status" data-conversation-lock="read-only" className="mb-[6px] flex items-center gap-[8px] rounded-mg-ctl border border-mg-warn-border bg-mg-warn-bg px-[10px] py-[5px] text-ui-md text-mg-warn-text">
       <span className="min-w-0 flex-1">
         {renderLocalized(t, readOnlyLockMessage(profile))}. {t('prompt.lock.readOnly')}
       </span>
@@ -180,7 +180,7 @@ function ReadOnlyLockNotice({ profile }: { readonly profile: LocalizedText }): R
 function ReclaimedLockNotice(): React.JSX.Element {
   const t = useT();
   return (
-    <div role="status" data-conversation-lock="reclaimed" className="mb-[6px] rounded-mg-ctl border border-mg-border px-[10px] py-[5px] text-[11px] text-mg-body2">
+    <div role="status" data-conversation-lock="reclaimed" className="mb-[6px] rounded-mg-ctl border border-mg-border px-[10px] py-[5px] text-ui-md text-mg-body2">
       {t('prompt.lock.reclaimed')}
     </div>
   );
@@ -191,7 +191,7 @@ function ReclaimedLockNotice(): React.JSX.Element {
 function SkillRestartNotice({ running, onRestart, onDismiss }: { readonly running: boolean; readonly onRestart: () => void; readonly onDismiss: () => void }): React.JSX.Element {
   const t = useT();
   return (
-    <div role="status" data-skill-restart-offer="true" className="mb-[6px] flex items-center gap-[8px] rounded-mg-ctl border border-mg-warn-border bg-mg-warn-bg px-[10px] py-[5px] text-[11px] text-mg-warn-text">
+    <div role="status" data-skill-restart-offer="true" className="mb-[6px] flex items-center gap-[8px] rounded-mg-ctl border border-mg-warn-border bg-mg-warn-bg px-[10px] py-[5px] text-ui-md text-mg-warn-text">
       <span className="min-w-0 flex-1">{t('prompt.slash.restartText')}</span>
       {!running && (
         <button type="button" data-skill-restart="true" onClick={onRestart} className="shrink-0 font-medium underline">
@@ -843,7 +843,7 @@ export function PromptBar({ fileDropRef }: PromptBarProps = {}): React.JSX.Eleme
       {/* Una sola linea de error para toda la barra: cada origen (adjuntos, menciones…) pone su
           propio prefijo, para que el mensaje describa lo que de verdad ha fallado. */}
       {error !== null && (
-        <div role="alert" className="mb-[6px] flex items-center gap-[8px] text-[10.5px] text-mg-danger">
+        <div role="alert" className="mb-[6px] flex items-center gap-[8px] text-ui-sm text-mg-danger">
           <span className="min-w-0 flex-1">{error}</span>
           <button onClick={() => setError(null)} aria-label={t('prompt.error.close')} className="shrink-0 opacity-70 hover:opacity-100">
             <Icon name="close" size={11} label={t('prompt.error.close')} />
@@ -852,7 +852,7 @@ export function PromptBar({ fileDropRef }: PromptBarProps = {}): React.JSX.Eleme
       )}
 
       {notice !== null && (
-        <div role="status" data-attach-notice="true" className="mb-[6px] flex items-center gap-[8px] rounded-mg-ctl border border-mg-warn-border bg-mg-warn-bg px-[10px] py-[5px] text-[11px] text-mg-warn-text">
+        <div role="status" data-attach-notice="true" className="mb-[6px] flex items-center gap-[8px] rounded-mg-ctl border border-mg-warn-border bg-mg-warn-bg px-[10px] py-[5px] text-ui-md text-mg-warn-text">
           <span className="min-w-0 flex-1">{notice}</span>
           <button onClick={() => setNotice(null)} aria-label={t('prompt.error.close')} className="shrink-0 opacity-70 hover:opacity-100">
             <Icon name="close" size={11} label={t('prompt.error.close')} />
@@ -863,7 +863,7 @@ export function PromptBar({ fileDropRef }: PromptBarProps = {}): React.JSX.Eleme
       {dictation.notice !== null && <DictationNoticeLine notice={dictation.notice} onDismiss={dictation.dismissNotice} />}
 
       {readOnlyLock !== null && <ReadOnlyLockNotice profile={readOnlyLock.profile} />}
-      {ownerMissing && <div role="status" data-host-owner="missing" className="mb-[6px] flex items-center gap-[8px] rounded-mg-ctl border border-mg-warn-border bg-mg-warn-bg px-[10px] py-[5px] text-[11px] text-mg-warn-text">{t('chat.hostOwner.accountMissing', { account: activeTab.accountAlias })}</div>}
+      {ownerMissing && <div role="status" data-host-owner="missing" className="mb-[6px] flex items-center gap-[8px] rounded-mg-ctl border border-mg-warn-border bg-mg-warn-bg px-[10px] py-[5px] text-ui-md text-mg-warn-text">{t('chat.hostOwner.accountMissing', { account: activeTab.accountAlias })}</div>}
       {readOnlyLock === null && lockReclaimed && <ReclaimedLockNotice />}
       {skillRestartOffer && (
         <SkillRestartNotice
@@ -892,7 +892,7 @@ export function PromptBar({ fileDropRef }: PromptBarProps = {}): React.JSX.Eleme
               <span
                 data-attachment-badge="true"
                 aria-hidden="true"
-                className="pointer-events-none absolute bottom-[3px] left-[3px] rounded-[4px] bg-mg-panel px-[4px] text-[9.5px] font-semibold leading-[14px] text-mg-body2"
+                className="pointer-events-none absolute bottom-[3px] left-[3px] rounded-[4px] bg-mg-panel px-[4px] text-ui-2xs font-semibold leading-[14px] text-mg-body2"
               >
                 {index + 1}
               </span>
@@ -902,7 +902,7 @@ export function PromptBar({ fileDropRef }: PromptBarProps = {}): React.JSX.Eleme
               <button
                 onClick={() => removeAttachment(index)}
                 aria-label={t('prompt.attach.remove', { n: index + 1 })}
-                className="absolute -right-[6px] -top-[6px] flex h-[16px] w-[16px] items-center justify-center rounded-full border border-mg-border-ctrl bg-mg-panel text-[9px] text-mg-body2 hover:bg-mg-hover"
+                className="absolute -right-[6px] -top-[6px] flex h-[16px] w-[16px] items-center justify-center rounded-full border border-mg-border-ctrl bg-mg-panel text-ui-3xs text-mg-body2 hover:bg-mg-hover"
               >
                 <Icon name="close" size={11} label={t('prompt.attach.removeIcon')} />
               </button>
@@ -937,18 +937,18 @@ export function PromptBar({ fileDropRef }: PromptBarProps = {}): React.JSX.Eleme
                 onMouseEnter={() => setSlashIndex(i)}
                 className={`flex w-full items-baseline gap-[8px] px-[11px] py-[6px] text-left ${i === slashCursor ? 'bg-mg-hover' : ''}`}
               >
-                <span className="font-mono text-[11.5px] text-mg-body">/{command.name}</span>
+                <span className="font-mono text-ui-lg text-mg-body">/{command.name}</span>
                 {/* La pista del argumento (2.2) se PINTA, no se inserta: dice QUE espera el comando, no
                     con que valor. Los alias, entre parentesis. */}
                 {command.argumentHint !== null && command.argumentHint !== undefined && (
-                  <span className="flex-none font-mono text-[10.5px] italic text-mg-ter">{command.argumentHint}</span>
+                  <span className="flex-none font-mono text-ui-sm italic text-mg-ter">{command.argumentHint}</span>
                 )}
-                <span className="truncate text-[10.5px] text-mg-muted">{command.description}</span>
+                <span className="truncate text-ui-sm text-mg-muted">{command.description}</span>
                 {(command.aliases?.length ?? 0) > 0 && (
-                  <span className="flex-none text-[10px] text-mg-muted">({command.aliases?.join(', ')})</span>
+                  <span className="flex-none text-ui-xs text-mg-muted">({command.aliases?.join(', ')})</span>
                 )}
                 {command.pendingRestart === true && (
-                  <span data-slash-pending-restart="true" className="flex-none text-[10px] italic text-mg-ter">{t('prompt.slash.loadsOnRestart')}</span>
+                  <span data-slash-pending-restart="true" className="flex-none text-ui-xs italic text-mg-ter">{t('prompt.slash.loadsOnRestart')}</span>
                 )}
               </button>
             ))}
@@ -1019,7 +1019,7 @@ export function PromptBar({ fileDropRef }: PromptBarProps = {}): React.JSX.Eleme
               data-unverified-provider="true"
               data-tip={t('prompt.providers.unverifiedNote')}
               aria-label={t('prompt.providers.unverifiedNote')}
-              className="shrink-0 cursor-help self-center rounded-full border border-mg-warn-border bg-mg-warn-bg px-[8px] py-[2px] text-[10.5px] text-mg-warn-text"
+              className="shrink-0 cursor-help self-center rounded-full border border-mg-warn-border bg-mg-warn-bg px-[8px] py-[2px] text-ui-sm text-mg-warn-text"
             >
               {t('prompt.provider.unverified')}
             </span>
@@ -1034,7 +1034,7 @@ export function PromptBar({ fileDropRef }: PromptBarProps = {}): React.JSX.Eleme
               aria-label={t('prompt.codex.readOnlyAria')}
               data-tip={t('prompt.codex.readOnlyTip')}
               onClick={() => setActivePermissionMode(CODEX_WRITE_PROFILE)}
-              className="shrink-0 self-center rounded-full border border-mg-border-emph px-[8px] py-[2px] text-[10.5px] text-mg-body2 hover:bg-mg-hover"
+              className="shrink-0 self-center rounded-full border border-mg-border-emph px-[8px] py-[2px] text-ui-sm text-mg-body2 hover:bg-mg-hover"
             >
               {t('prompt.codex.allowWrite')}
             </button>
@@ -1145,7 +1145,7 @@ function ActionsMenu({ items }: { readonly items: readonly ActionItem[] }): Reac
                 onClick={() => run(item)}
                 disabled={item.disabled === true}
                 data-tip={item.title}
-                className="flex w-full items-center gap-[9px] px-[11px] py-[6px] text-left text-[11.5px] text-mg-body2 hover:bg-mg-hover disabled:opacity-40 disabled:hover:bg-transparent"
+                className="flex w-full items-center gap-[9px] px-[11px] py-[6px] text-left text-ui-lg text-mg-body2 hover:bg-mg-hover disabled:opacity-40 disabled:hover:bg-transparent"
               >
                 <Icon name={item.icon} className="text-mg-ter" />
                 {item.label}

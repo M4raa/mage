@@ -41,7 +41,7 @@ export function ArtifactsCompactList(): React.JSX.Element {
   return (
     <div data-artifacts-compact="true" className="flex min-h-0 flex-col">
       <div className="flex shrink-0 items-center justify-end border-b border-mg-border-subtle px-[10px] py-[6px]">
-        <button data-artifacts-open-library onClick={openLibrary} className="rounded-mg-ctl border border-mg-border-ctrl px-[8px] py-[2px] text-[10.5px] text-mg-body2 hover:bg-mg-hover">
+        <button data-artifacts-open-library onClick={openLibrary} className="rounded-mg-ctl border border-mg-border-ctrl px-[8px] py-[2px] text-ui-sm text-mg-body2 hover:bg-mg-hover">
           {t('artifactsPanel.viewAll')}
         </button>
       </div>
@@ -50,9 +50,9 @@ export function ArtifactsCompactList(): React.JSX.Element {
       {items.length > 0 && (
         <ul className="flex min-h-0 flex-col gap-px overflow-y-auto p-[4px_6px]">
           {items.map((item) => (
-            <li key={`${item.accountId}:${item.id}`} data-artifacts-compact-row={item.id} className="flex items-baseline gap-[8px] p-[4px_8px] text-[12px] text-mg-body">
+            <li key={`${item.accountId}:${item.id}`} data-artifacts-compact-row={item.id} className="flex items-baseline gap-[8px] p-[4px_8px] text-ui-base text-mg-body">
               <span className="min-w-0 flex-1 truncate" title={item.title}>{item.title.length > 0 ? item.title : t('artifactsLibrary.untitled')}</span>
-              {item.sortTime !== null && <span className="shrink-0 text-[10.5px] text-mg-muted">{relativeTime(item.sortTime)}</span>}
+              {item.sortTime !== null && <span className="shrink-0 text-ui-sm text-mg-muted">{relativeTime(item.sortTime)}</span>}
             </li>
           ))}
         </ul>

@@ -37,7 +37,7 @@ function RegistrationField(): React.JSX.Element {
   const accountNames = new Map((result?.entries ?? []).map((entry) => [entry.accountId, entry.accountName]));
   return (
     <SettingsField labelKey="settings.mcpServer.registeredIn">
-      <ul role="status" className="flex flex-col items-end gap-[2px] text-[11.5px] text-mg-body2">
+      <ul role="status" className="flex flex-col items-end gap-[2px] text-ui-lg text-mg-body2">
         {unavailable && <li>{t('settings.mcpServer.statusUnavailable')}</li>}
         {result?.entries.map((entry) => (
           <li key={entry.accountId}>

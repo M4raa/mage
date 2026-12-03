@@ -74,22 +74,22 @@ function AccountSwitchBody({ prompt }: { readonly prompt: AccountSwitchPrompt })
         aria-labelledby="account-switch-title"
         data-account-switch-dialog="true"
         onClick={(e) => e.stopPropagation()}
-        className="flex w-[420px] flex-col gap-[12px] rounded-mg-card border border-mg-border-pop bg-mg-panel p-[18px] text-[12px] mg-shadow-modal"
+        className="flex w-[420px] flex-col gap-[12px] rounded-mg-card border border-mg-border-pop bg-mg-panel p-[18px] text-ui-base mg-shadow-modal"
       >
-        <div id="account-switch-title" className="text-[13px] font-bold text-mg-text">
+        <div id="account-switch-title" className="text-ui-xl font-bold text-mg-text">
           {t('accounts.switch.title', { alias })}
         </div>
         <p className="leading-[1.5] text-mg-body2">
           {t('accounts.switch.question.start', { title })}{' '}<strong>{alias}</strong>{' '}{t('accounts.switch.question.end')}
         </p>
         {/* P-028, 27: migrar no es lo mismo segun donde viva la conversacion. */}
-        <p className="text-[11px] leading-[1.5] text-mg-muted" data-account-switch-note={crossProvider ? 'history' : 'move'}>
+        <p className="text-ui-md leading-[1.5] text-mg-muted" data-account-switch-note={crossProvider ? 'history' : 'move'}>
           {crossProvider
             ? t('accounts.switch.note.crossProvider', { alias, toolsAsText: dest?.providerId === 'agy' ? 'yes' : 'no' })
             : t('accounts.switch.note.sameProvider', { alias })}
         </p>
         {error !== null && (
-          <div role="alert" className="text-[11px] text-mg-danger">
+          <div role="alert" className="text-ui-md text-mg-danger">
             {t('accounts.switch.error', { error })}
           </div>
         )}

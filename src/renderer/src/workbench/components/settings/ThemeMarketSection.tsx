@@ -143,7 +143,7 @@ export function ThemeMarketSection({
   return (
     // El título lo pone el grupo de Apariencia que lo envuelve.
     <div className="flex flex-col gap-[10px] pt-[12px]">
-      <p className="text-[11px] leading-[1.5] text-mg-sec">
+      <p className="text-ui-md leading-[1.5] text-mg-sec">
         {t('settings.themeMarket.intro.start')} <b className="font-semibold text-mg-body2">{t('settings.themeMarket.preview')}</b>{' '}
         {t('settings.themeMarket.intro.middle')} <b className="font-semibold text-mg-body2">{t('settings.themeMarket.download')}</b>{' '}
         {t('settings.themeMarket.intro.end')}
@@ -167,12 +167,12 @@ export function ThemeMarketSection({
       )}
 
       {error !== null && <Note kind="err">{error}</Note>}
-      {loading && <div className="text-[11px] text-mg-muted">{t('settings.themeMarket.searching')}</div>}
+      {loading && <div className="text-ui-md text-mg-muted">{t('settings.themeMarket.searching')}</div>}
       {!loading && listed.length === 0 && error === null && (
-        <div className="text-[11px] text-mg-muted">{t('settings.themeMarket.noResults')}</div>
+        <div className="text-ui-md text-mg-muted">{t('settings.themeMarket.noResults')}</div>
       )}
       {query.trim().length < THEME_SEARCH_MIN_CHARS && listed.length > 0 && (
-        <span className="text-[11px] text-mg-ter">{t('settings.themeMarket.mostDownloaded')}</span>
+        <span className="text-ui-md text-mg-ter">{t('settings.themeMarket.mostDownloaded')}</span>
       )}
 
       {shown.length > 0 && (
@@ -207,7 +207,7 @@ export function ThemeMarketSection({
 
       {importedThemes.length > 0 && (
         <div className="mt-[6px] flex flex-col gap-[8px]">
-          <h4 className="text-[12px] font-medium text-mg-ter">{t('settings.themeMarket.downloadedHeading')}</h4>
+          <h4 className="text-ui-base font-medium text-mg-ter">{t('settings.themeMarket.downloadedHeading')}</h4>
           {/* Los descargados YA traen sus `tokens`, asi que su miniatura es exactamente la misma que la
               de la tienda y no cuesta ni una descarga. */}
           <ul className="grid gap-[12px] [grid-template-columns:repeat(auto-fill,minmax(300px,1fr))]">
@@ -469,13 +469,13 @@ function ThemeCard({
       {reliable && thumbnail !== null ? (
         <ThemePreviewMock theme={thumbnail} />
       ) : (
-        <div className="flex h-[176px] items-center justify-center rounded-mg-ctl border border-dashed border-mg-border-subtle text-[10px] text-mg-muted">
+        <div className="flex h-[176px] items-center justify-center rounded-mg-ctl border border-dashed border-mg-border-subtle text-ui-xs text-mg-muted">
           {t(thumbnailStateKey(thumbnail !== null, failed))}
         </div>
       )}
       <span className="min-w-0">
-        <span className="block truncate text-[11.5px] text-mg-body">{item.displayName}</span>
-        <span className="block truncate text-[9.5px] text-mg-ter">
+        <span className="block truncate text-ui-lg text-mg-body">{item.displayName}</span>
+        <span className="block truncate text-ui-2xs text-mg-ter">
           {t('settings.themeMarket.downloads', { downloads: formatInteger(item.downloadCount) })}
           {thumbnail !== null && ` · ${thumbnail.type}`}
         </span>
@@ -529,7 +529,7 @@ function VariantChips({
             type="button"
             aria-pressed={selected}
             onClick={() => onSelect(variant.id)}
-            className={`rounded-mg-card border px-[7px] py-[2px] text-[10px] transition-colors duration-90 ease-out ${
+            className={`rounded-mg-card border px-[7px] py-[2px] text-ui-xs transition-colors duration-90 ease-out ${
               selected ? 'border-mg-focus bg-mg-sel text-mg-sel-ink' : 'border-mg-border-ctrl text-mg-sec hover:bg-mg-hover'
             }`}
           >
@@ -584,15 +584,15 @@ function ImportedThemeCard({
         {reliable ? (
           <ThemePreviewMock theme={theme} />
         ) : (
-          <div className="flex h-[176px] items-center justify-center rounded-mg-ctl border border-dashed border-mg-border-subtle text-[10px] text-mg-muted">
+          <div className="flex h-[176px] items-center justify-center rounded-mg-ctl border border-dashed border-mg-border-subtle text-ui-xs text-mg-muted">
             {t('settings.themeMarket.fewColors')}
           </div>
         )}
         <span className="flex min-w-0 items-center gap-[6px]">
           {active && <Icon name="check" size={12} className="text-mg-focus" />}
-          <span className="truncate text-[11.5px] text-mg-body">{theme.label}</span>
-          {active && <span className="shrink-0 text-[10.5px] font-semibold text-mg-focus">{t('settings.themeMarket.inUse')}</span>}
-          <span className="ml-auto shrink-0 text-[10.5px] text-mg-ter">{theme.type}</span>
+          <span className="truncate text-ui-lg text-mg-body">{theme.label}</span>
+          {active && <span className="shrink-0 text-ui-sm font-semibold text-mg-focus">{t('settings.themeMarket.inUse')}</span>}
+          <span className="ml-auto shrink-0 text-ui-sm text-mg-ter">{theme.type}</span>
         </span>
       </button>
       {canReimportTheme(theme) && (
@@ -617,7 +617,7 @@ function ImportedThemeCard({
         <button
           onClick={() => setConfirming(true)}
           aria-label={t('settings.themeMarket.removeAria', { theme: theme.label })}
-          className="flex items-center gap-[5px] self-start rounded-mg-ctl px-[6px] py-[3px] text-[10.5px] text-mg-muted transition-colors duration-90 ease-out hover:bg-mg-hover hover:text-mg-danger"
+          className="flex items-center gap-[5px] self-start rounded-mg-ctl px-[6px] py-[3px] text-ui-sm text-mg-muted transition-colors duration-90 ease-out hover:bg-mg-hover hover:text-mg-danger"
         >
           <Icon name="trash" size={12} />
           {t('settings.themeMarket.remove')}

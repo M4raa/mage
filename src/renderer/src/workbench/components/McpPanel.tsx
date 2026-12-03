@@ -51,18 +51,18 @@ export function McpPanel(): React.JSX.Element {
   const tagged = tagSessionServers(mcpServers, snapshot?.mcpCommonServerNames ?? []);
   return (
     <div className="flex h-full flex-col">
-      <div className="flex shrink-0 items-center justify-between border-b border-mg-border-subtle px-[10px] py-[6px] text-[10px] text-mg-ter">
+      <div className="flex shrink-0 items-center justify-between border-b border-mg-border-subtle px-[10px] py-[6px] text-ui-xs text-mg-ter">
         <span className="font-bold tracking-[.06em]">{t('mcp.inspector.title', { count: tagged.length })}</span>
       </div>
       <ul className="flex flex-1 flex-col gap-[6px] overflow-y-auto px-[10px] py-[8px]">
         {tagged.map((server) => (
           <li key={server.name} className="flex flex-col gap-[2px] rounded-mg-ctl border border-mg-border-subtle px-[8px] py-[6px]">
             <div className="flex items-center justify-between gap-[8px]">
-              <span className="min-w-0 truncate text-[11px] text-mg-body" data-tip={server.name}>
+              <span className="min-w-0 truncate text-ui-md text-mg-body" data-tip={server.name}>
                 {server.name}
               </span>
               <div className="flex shrink-0 items-center gap-[6px]">
-                <span className="text-[9.5px] text-mg-ter">{server.statusLabel}</span>
+                <span className="text-ui-2xs text-mg-ter">{server.statusLabel}</span>
                 <OriginBadge badge={server.badge} />
               </div>
             </div>

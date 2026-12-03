@@ -155,7 +155,7 @@ function ArtifactsLibraryDialog(): React.JSX.Element {
   const current = viewer.request?.item ?? null;
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-mg-scrim" onClick={closeLibrary}>
-      <div ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="artifacts-library-title" data-artifacts-library="true" onClick={(e) => e.stopPropagation()} className="flex h-[min(90vh,900px)] w-[min(96vw,1400px)] flex-col overflow-hidden rounded-mg-card border border-mg-border-pop bg-mg-panel text-[12px] mg-shadow-modal">
+      <div ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="artifacts-library-title" data-artifacts-library="true" onClick={(e) => e.stopPropagation()} className="flex h-[min(90vh,900px)] w-[min(96vw,1400px)] flex-col overflow-hidden rounded-mg-card border border-mg-border-pop bg-mg-panel text-ui-base mg-shadow-modal">
         <LibraryHeader count={lists.load.kind === 'ready' ? { shown: data.shown.length, total: data.total } : null} onRefresh={lists.refresh} onClose={closeLibrary} />
         <div className="flex min-h-0 flex-1">
           <GalleryPane lists={lists} data={data} selectedKey={current === null ? null : itemKey(current)} onFilters={setFilters} onOpen={viewer.open} />
@@ -189,16 +189,16 @@ interface GalleryPaneProps {
 function GalleryPane({ lists, data, selectedKey, onFilters, onOpen }: GalleryPaneProps): React.JSX.Element {
   const t = useT();
   const { load } = lists;
-  if (load.kind === 'loading') return <p className="flex-1 p-[18px] text-[11px] text-mg-muted">{t('artifactsLibrary.loading')}</p>;
-  if (load.kind === 'error') return <p role="alert" className="flex-1 p-[18px] text-[11px] text-mg-danger">{t('artifactsLibrary.loadError', { error: load.message })}</p>;
-  if (load.entries.length === 0) return <p className="flex-1 p-[18px] text-[11px] text-mg-muted">{t('artifactsLibrary.noAccounts')}</p>;
+  if (load.kind === 'loading') return <p className="flex-1 p-[18px] text-ui-md text-mg-muted">{t('artifactsLibrary.loading')}</p>;
+  if (load.kind === 'error') return <p role="alert" className="flex-1 p-[18px] text-ui-md text-mg-danger">{t('artifactsLibrary.loadError', { error: load.message })}</p>;
+  if (load.entries.length === 0) return <p className="flex-1 p-[18px] text-ui-md text-mg-muted">{t('artifactsLibrary.noAccounts')}</p>;
   const busy = data.more.some((request) => lists.loadingMore.has(listKey(request.accountId, request.rel)));
   return (
     <section data-artifacts-gallery className="flex min-w-0 flex-1 flex-col">
       <ArtifactsFilters filters={data.filters} accounts={data.accounts} types={data.types} onChange={onFilters} />
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
         {data.errors.map((failure) => <ListFailureLine key={listKey(failure.accountId, failure.rel)} failure={failure} />)}
-        {Object.entries(lists.moreErrors).map(([key, message]) => <p key={key} role="alert" className="px-[18px] py-[4px] text-[11px] text-mg-danger">{message}</p>)}
+        {Object.entries(lists.moreErrors).map(([key, message]) => <p key={key} role="alert" className="px-[18px] py-[4px] text-ui-md text-mg-danger">{message}</p>)}
         <ArtifactsGrid items={data.shown} selectedKey={selectedKey} onOpen={onOpen} />
         {data.more.length > 0 && <LoadMoreButton busy={busy} onClick={() => lists.moreAll(data.more)} />}
       </div>
@@ -215,10 +215,10 @@ function LibraryHeader({ count, onRefresh, onClose }: { readonly count: LibraryC
   const t = useT();
   return (
     <header className="flex items-center gap-[10px] border-b border-mg-border-subtle p-[12px_18px]">
-      <h2 id="artifacts-library-title" className="text-[14px] font-semibold text-mg-text">{t('artifactsLibrary.title')}</h2>
-      {count !== null && <span data-artifacts-count className="text-[11px] text-mg-muted">{t('artifactsLibrary.countOf', { shown: count.shown, total: count.total })}</span>}
+      <h2 id="artifacts-library-title" className="text-ui-2xl font-semibold text-mg-text">{t('artifactsLibrary.title')}</h2>
+      {count !== null && <span data-artifacts-count className="text-ui-md text-mg-muted">{t('artifactsLibrary.countOf', { shown: count.shown, total: count.total })}</span>}
       <span className="flex-1" />
-      <button data-artifacts-refresh onClick={onRefresh} className="flex items-center gap-[5px] rounded-mg-ctl border border-mg-border-emph px-[9px] py-[3px] text-[10.5px] text-mg-body2 hover:bg-mg-hover">
+      <button data-artifacts-refresh onClick={onRefresh} className="flex items-center gap-[5px] rounded-mg-ctl border border-mg-border-emph px-[9px] py-[3px] text-ui-sm text-mg-body2 hover:bg-mg-hover">
         <Icon name="refresh" size={12} />
         {t('artifactsLibrary.refresh')}
       </button>

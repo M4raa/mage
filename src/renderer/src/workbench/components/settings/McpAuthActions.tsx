@@ -53,7 +53,7 @@ export function McpAuthActions({
         );
       })}
       {results.map(([key, message]) => (
-        <span key={key} role={message.ok ? 'status' : 'alert'} data-mcp-auth-message="true" className={`max-w-[260px] text-[10px] ${message.ok ? 'text-mg-sec' : 'text-mg-danger'}`}>
+        <span key={key} role={message.ok ? 'status' : 'alert'} data-mcp-auth-message="true" className={`max-w-[260px] text-ui-xs ${message.ok ? 'text-mg-sec' : 'text-mg-danger'}`}>
           {message.text}
         </span>
       ))}

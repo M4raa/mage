@@ -70,7 +70,7 @@ export function ZonePane({ zoneRef, anchor, zone, panels, activePanelId, sizePx,
       {/* Solo con mas de un panel compartiendo zona: para uno solo, el propio contenido (p.ej. la
           cabecera de ChatSidebar con la cuenta) ya dice de que va — una cabecera aqui seria redundante. */}
       {!stacked && panels.length > 1 && activeDef !== undefined && (
-        <div className="flex shrink-0 items-center gap-[6px] border-b border-mg-border px-[10px] py-[7px] text-[10.5px] font-bold tracking-[.03em] text-mg-ter">
+        <div className="flex shrink-0 items-center gap-[6px] border-b border-mg-border px-[10px] py-[7px] text-ui-sm font-bold tracking-[.03em] text-mg-ter">
           <Icon name={activeDef.icon} size={PANEL_ICON_PX} />
           {activeDef.title.toUpperCase()}
         </div>

@@ -5,10 +5,10 @@ import { useT } from '../../i18n/uiLanguage';
 export function Hint({ text, onRetry }: { readonly text: string; readonly onRetry?: () => void }): React.JSX.Element {
   const t = useT();
   return (
-    <div className="flex flex-col items-start gap-[8px] p-[14px] text-[11px] text-mg-muted">
+    <div className="flex flex-col items-start gap-[8px] p-[14px] text-ui-md text-mg-muted">
       <span>{text}</span>
       {onRetry !== undefined && (
-        <button onClick={onRetry} className="rounded-mg-ctl border border-mg-border-emph px-[10px] py-[4px] text-[10.5px] text-mg-body2 hover:bg-mg-hover">
+        <button onClick={onRetry} className="rounded-mg-ctl border border-mg-border-emph px-[10px] py-[4px] text-ui-sm text-mg-body2 hover:bg-mg-hover">
           {t('chat.hint.retry')}
         </button>
       )}

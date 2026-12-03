@@ -229,7 +229,7 @@ function RecordListHead<T, D>({ spec, query, onQuery, adding, onAdd }: HeadProps
             onChange={(e) => onQuery({ ...query, query: e.target.value })}
             placeholder={spec.searchPlaceholder ?? t('settings.records.search')}
             aria-label={spec.searchPlaceholder ?? t('settings.records.search')}
-            className="min-w-[120px] flex-1 rounded-mg-ctl border border-mg-border-ctrl bg-mg-window px-[8px] py-[5px] text-[12px] text-mg-body outline-none placeholder:text-mg-muted"
+            className="min-w-[120px] flex-1 rounded-mg-ctl border border-mg-border-ctrl bg-mg-window px-[8px] py-[5px] text-ui-base text-mg-body outline-none placeholder:text-mg-muted"
           />
         )}
         {spec.head}
@@ -257,11 +257,11 @@ function RecordFilters<T, D>({ spec, query, onQuery }: Pick<HeadProps<T, D>, 'sp
           type="button"
           aria-pressed={query.filterId === option.id}
           onClick={() => onQuery({ ...query, filterId: option.id })}
-          className={`rounded-full px-[10px] py-[3px] text-[11.5px] ${
+          className={`rounded-full px-[10px] py-[3px] text-ui-lg ${
             query.filterId === option.id ? 'bg-mg-hover font-semibold text-mg-text' : 'text-mg-ter hover:text-mg-text'
           }`}
         >
-          {option.label} <span className="font-mono text-[10.5px] text-mg-muted">{option.count}</span>
+          {option.label} <span className="font-mono text-ui-sm text-mg-muted">{option.count}</span>
         </button>
       ))}
     </div>
@@ -288,7 +288,7 @@ function RecordListBody<T, D>({ spec, visible, openId, onSelect, onTemplate, onC
   if (spec.items.length === 0) return <RecordEmpty spec={spec} onTemplate={onTemplate} />;
   if (visible.length === 0) {
     return (
-      <div className="flex flex-col items-start gap-[6px] p-[8px] text-[11.5px] text-mg-ter">
+      <div className="flex flex-col items-start gap-[6px] p-[8px] text-ui-lg text-mg-ter">
         <p>{t('settings.records.noMatch')}</p>
         <button type="button" onClick={onClearFilter} className="text-mg-body2 underline hover:text-mg-text">{t('settings.records.clearFilter')}</button>
       </div>
@@ -308,8 +308,8 @@ function RecordGroupRows<T, D>({ spec, group, openId, onSelect }: { readonly spe
   return (
     <div data-record-group={group.name} className="flex flex-col">
       {group.name !== '' && (
-        <div className="flex items-center gap-[8px] px-[10px] pb-[4px] pt-[10px] text-[11px] font-medium text-mg-ter">
-          {group.name} <span className="font-mono text-[10.5px] text-mg-muted">{group.items.length}</span>
+        <div className="flex items-center gap-[8px] px-[10px] pb-[4px] pt-[10px] text-ui-md font-medium text-mg-ter">
+          {group.name} <span className="font-mono text-ui-sm text-mg-muted">{group.items.length}</span>
         </div>
       )}
       {group.items.map((item) => {
@@ -329,15 +329,15 @@ function RecordRow({ view, open, onOpen }: { readonly view: RecordRowView; reado
       <button type="button" aria-expanded={open} onClick={onOpen} className="flex min-w-0 flex-1 items-center gap-[10px] rounded-mg-ctl px-[10px] py-[8px] text-left">
         {view.lead ?? (dot !== 'none' && <span aria-hidden="true" className={`h-[8px] w-[8px] shrink-0 rounded-full ${DOT_CLASS[dot]}`} />)}
         <span className="min-w-0 flex-1">
-          <span className={`block truncate text-[12px] font-semibold ${view.dim === true ? 'text-mg-ter' : 'text-mg-text'} ${view.mono === true ? 'font-mono' : ''}`}>{view.title}</span>
+          <span className={`block truncate text-ui-base font-semibold ${view.dim === true ? 'text-mg-ter' : 'text-mg-text'} ${view.mono === true ? 'font-mono' : ''}`}>{view.title}</span>
           {(view.sub !== undefined || view.note !== undefined) && (
-            <span className="block truncate text-[11px] text-mg-ter">
+            <span className="block truncate text-ui-md text-mg-ter">
               <span className={view.subMono === true ? 'font-mono' : ''}>{view.sub}</span>
               {view.note !== undefined && <span className={NOTE_TONE_CLASS[view.note.tone]}>{view.sub === undefined ? '' : ' '}{view.note.text}</span>}
             </span>
           )}
         </span>
-        {view.side !== undefined && <span className="shrink-0 text-[11px] text-mg-ter">{view.side}</span>}
+        {view.side !== undefined && <span className="shrink-0 text-ui-md text-mg-ter">{view.side}</span>}
       </button>
       {view.toggle !== undefined && (
         <span className="pr-[10px]">
@@ -372,7 +372,7 @@ function TemplateChips<D>({ templates, onPick }: { readonly templates: readonly 
           key={template.id}
           type="button"
           onClick={() => onPick(template.draft)}
-          className="rounded-full border border-mg-border-ctrl px-[10px] py-[3px] text-[11.5px] text-mg-body2 hover:bg-mg-hover hover:text-mg-text"
+          className="rounded-full border border-mg-border-ctrl px-[10px] py-[3px] text-ui-lg text-mg-body2 hover:bg-mg-hover hover:text-mg-text"
         >
           + {template.label}
         </button>
@@ -385,8 +385,8 @@ function RecordEmpty<T, D>({ spec, onTemplate }: { readonly spec: RecordListSpec
   const t = useT();
   return (
     <div data-record-empty className="flex flex-col items-start gap-[10px] p-[10px]">
-      <div className="text-[13px] font-semibold text-mg-text">{spec.empty.title}</div>
-      {spec.empty.text !== undefined && <p className="max-w-[52ch] text-[11.5px] leading-[1.5] text-mg-ter">{spec.empty.text}</p>}
+      <div className="text-ui-xl font-semibold text-mg-text">{spec.empty.title}</div>
+      {spec.empty.text !== undefined && <p className="max-w-[52ch] text-ui-lg leading-[1.5] text-mg-ter">{spec.empty.text}</p>}
       {spec.templates !== undefined && <TemplateChips templates={spec.templates} onPick={onTemplate} />}
       {spec.templates === undefined && canAddRecords(spec) && (
         <button type="button" onClick={() => onTemplate(spec.toDraft(null))} className={PRIMARY_BUTTON_CLASS}>
@@ -426,7 +426,7 @@ function RecordDetailSlot<T, D>({ spec, add, openItem, onCancelAdd, onCreated, o
     const key = `${spec.idOf(openItem)}:${JSON.stringify(spec.toDraft(openItem))}`;
     return <RecordDetail key={key} spec={spec} item={openItem} seed={null} onCancelAdd={onCancelAdd} onCreated={onCreated} onSaved={onSaved} onRemove={onRemove} />;
   }
-  return <div className="p-[32px] text-center text-[11.5px] text-mg-ter">{spec.items.length > 0 ? t('settings.records.pick') : t('settings.records.emptyAside')}</div>;
+  return <div className="p-[32px] text-center text-ui-lg text-mg-ter">{spec.items.length > 0 ? t('settings.records.pick') : t('settings.records.emptyAside')}</div>;
 }
 
 interface DetailProps<T, D> extends Omit<DetailSlotProps<T, D>, 'add' | 'openItem'> {
@@ -494,8 +494,8 @@ function DetailHeader<T, D>({ spec, item }: { readonly spec: RecordListSpec<T, D
   const view = item === null ? null : spec.row(item);
   return (
     <header className="border-b border-mg-border-subtle px-[16px] py-[12px]">
-      <h3 className="truncate text-[13px] font-semibold text-mg-text">{view?.title ?? spec.addLabel ?? t('settings.records.add')}</h3>
-      {view?.sub !== undefined && <p className={`truncate text-[11px] text-mg-ter ${view.subMono === true ? 'font-mono' : ''}`}>{view.sub}</p>}
+      <h3 className="truncate text-ui-xl font-semibold text-mg-text">{view?.title ?? spec.addLabel ?? t('settings.records.add')}</h3>
+      {view?.sub !== undefined && <p className={`truncate text-ui-md text-mg-ter ${view.subMono === true ? 'font-mono' : ''}`}>{view.sub}</p>}
     </header>
   );
 }
@@ -504,7 +504,7 @@ function TemplatesRow<D>({ templates, onPick }: { readonly templates: readonly R
   const t = useT();
   return (
     <div className="flex flex-col gap-[6px]">
-      <span className="text-[11px] text-mg-ter">{t('settings.records.startFromExample')}</span>
+      <span className="text-ui-md text-mg-ter">{t('settings.records.startFromExample')}</span>
       <TemplateChips templates={templates} onPick={onPick} />
     </div>
   );
@@ -554,9 +554,9 @@ function RecordFooter<T, D>({ spec, item, state, onConfirming, onCancel, onConfi
       {removable && <button type="button" onClick={() => onConfirming(true)} className={`${GHOST_BUTTON_CLASS} text-mg-danger`}>{removeLabel}</button>}
       {extra}
       <span className="flex-1" />
-      {state.failure !== null && <span role="alert" className="text-[11px] text-mg-danger">{state.failure}</span>}
+      {state.failure !== null && <span role="alert" className="text-ui-md text-mg-danger">{state.failure}</span>}
       {state.canSave && state.invalidReason !== null && state.failure === null && (
-        <span data-record-invalid="true" className="min-w-0 text-[11px] text-mg-ter">{state.invalidReason}</span>
+        <span data-record-invalid="true" className="min-w-0 text-ui-md text-mg-ter">{state.invalidReason}</span>
       )}
       {state.canSave && (
         <>
@@ -573,7 +573,7 @@ function RecordFooter<T, D>({ spec, item, state, onConfirming, onCancel, onConfi
 function UndoBar<T>({ entry, error, onUndo }: { readonly entry: UndoEntry<T>; readonly error: string | null; readonly onUndo: () => void }): React.JSX.Element {
   const t = useT();
   return (
-    <div role="status" className="fixed bottom-[24px] left-1/2 z-[60] flex -translate-x-1/2 items-center gap-[14px] rounded-mg-card bg-mg-primary px-[16px] py-[10px] text-[12px] text-mg-primary-ink mg-shadow-modal">
+    <div role="status" className="fixed bottom-[24px] left-1/2 z-[60] flex -translate-x-1/2 items-center gap-[14px] rounded-mg-card bg-mg-primary px-[16px] py-[10px] text-ui-base text-mg-primary-ink mg-shadow-modal">
       <span>{error ?? entry.message}</span>
       <button type="button" onClick={onUndo} className="rounded-mg-ctl bg-mg-primary-ink/15 px-[8px] py-[3px] font-semibold">
         {t('settings.records.undo')}

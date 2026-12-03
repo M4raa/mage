@@ -147,7 +147,7 @@ export function ContextEvolutionChart({ points }: { readonly points: readonly Co
 
       {hover !== null && (
         <div
-          className="pointer-events-none absolute z-10 rounded-mg-ctl border border-mg-border-pop bg-mg-tooltip px-[8px] py-[5px] text-[10px] text-mg-tooltip-ink shadow-lg"
+          className="pointer-events-none absolute z-10 rounded-mg-ctl border border-mg-border-pop bg-mg-tooltip px-[8px] py-[5px] text-ui-xs text-mg-tooltip-ink shadow-lg"
           style={{ left: clampTooltipLeft(hover.x, width), top: 2 }}
         >
           <div className="text-mg-ter">{t('chat.context.chartTurn', { index: hover.point.entryIndex })}</div>

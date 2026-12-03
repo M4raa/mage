@@ -35,7 +35,7 @@ function StackedSection({ panel, open, onToggle }: { readonly panel: PanelDefini
         aria-expanded={open}
         aria-label={t('panelStack.toggle', { name: panel.title })}
         onClick={onToggle}
-        className="flex shrink-0 items-center gap-[6px] px-[10px] py-[7px] text-left text-[10.5px] font-bold tracking-[.03em] text-mg-ter hover:bg-mg-hover"
+        className="flex shrink-0 items-center gap-[6px] px-[10px] py-[7px] text-left text-ui-sm font-bold tracking-[.03em] text-mg-ter hover:bg-mg-hover"
       >
         <span aria-hidden="true" className={`inline-flex transition-transform ${open ? 'rotate-90' : ''}`}>
           <Icon name="chevron" size={PANEL_ICON_PX} />

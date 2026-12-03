@@ -62,9 +62,9 @@ export function McpSection(): React.JSX.Element {
             data-mcp-tab={item.id}
             data-setting-label={item.label}
             onClick={() => setTab(item.id)}
-            className={`-mb-px border-b-2 px-[10px] py-[5px] text-[11px] ${tab === item.id ? 'border-mg-focus font-semibold text-mg-body' : 'border-transparent text-mg-sec hover:text-mg-body'}`}
+            className={`-mb-px border-b-2 px-[10px] py-[5px] text-ui-md ${tab === item.id ? 'border-mg-focus font-semibold text-mg-body' : 'border-transparent text-mg-sec hover:text-mg-body'}`}
           >
-            {t(item.label)} <span className="font-mono text-[10.5px] text-mg-muted">{counts[item.id]}</span>
+            {t(item.label)} <span className="font-mono text-ui-sm text-mg-muted">{counts[item.id]}</span>
           </button>
         ))}
       </div>

@@ -42,13 +42,13 @@ export function TrustFolderDialog(): React.JSX.Element {
             role="dialog"
             aria-modal="true"
             aria-labelledby="trust-title"
-            className="flex w-[460px] flex-col gap-[14px] rounded-mg-card border border-mg-border-pop bg-mg-panel p-[18px] text-[12px] mg-shadow-modal"
+            className="flex w-[460px] flex-col gap-[14px] rounded-mg-card border border-mg-border-pop bg-mg-panel p-[18px] text-ui-base mg-shadow-modal"
           >
-            <div id="trust-title" className="text-[13px] font-bold text-mg-text">
+            <div id="trust-title" className="text-ui-xl font-bold text-mg-text">
               {t('dialogs.trustFolder.title')}
             </div>
 
-            <div className="rounded-mg-ctl border border-mg-border-ctrl bg-mg-window p-[8px_10px] font-mono text-[11.5px] break-all text-mg-body">
+            <div className="rounded-mg-ctl border border-mg-border-ctrl bg-mg-window p-[8px_10px] font-mono text-ui-lg break-all text-mg-body">
               {folder}
             </div>
 
@@ -61,7 +61,7 @@ export function TrustFolderDialog(): React.JSX.Element {
             </div>
 
             {pendientes > 1 && (
-              <div className="text-[11px] text-mg-muted">
+              <div className="text-ui-md text-mg-muted">
                 {t('dialogs.trustFolder.pending', { count: pendientes - 1 })}
               </div>
             )}

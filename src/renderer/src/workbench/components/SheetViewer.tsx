@@ -19,9 +19,9 @@ export interface SheetViewerProps {
   readonly tabs?: SheetTabsProps;
 }
 
-const HEADER_CELL = 'sticky top-0 z-[1] border-b border-r border-mg-border-subtle bg-mg-block px-[8px] py-[3px] text-center text-[10px] font-normal text-mg-ter';
-const ROW_NUMBER_CELL = 'sticky left-0 border-b border-r border-mg-border-subtle bg-mg-block px-[8px] py-[2px] text-right text-[10px] font-normal text-mg-ter';
-const DATA_CELL = 'max-w-[320px] truncate border-b border-r border-mg-border-subtle px-[8px] py-[2px] text-[11.5px] text-mg-body';
+const HEADER_CELL = 'sticky top-0 z-[1] border-b border-r border-mg-border-subtle bg-mg-block px-[8px] py-[3px] text-center text-ui-xs font-normal text-mg-ter';
+const ROW_NUMBER_CELL = 'sticky left-0 border-b border-r border-mg-border-subtle bg-mg-block px-[8px] py-[2px] text-right text-ui-xs font-normal text-mg-ter';
+const DATA_CELL = 'max-w-[320px] truncate border-b border-r border-mg-border-subtle px-[8px] py-[2px] text-ui-lg text-mg-body';
 
 function widthOf(rows: readonly (readonly string[])[]): number {
   return rows.reduce((width, row) => Math.max(width, row.length), 0);
@@ -74,7 +74,7 @@ function SheetTabs({ sheets, sheetIndex, onSelect }: SheetTabsProps): React.JSX.
           aria-selected={index === sheetIndex}
           data-sheet-tab={index}
           onClick={() => onSelect(index)}
-          className={`shrink-0 rounded-[5px] px-[10px] py-[3px] text-[10.5px] ${index === sheetIndex ? 'bg-mg-sel text-mg-sel-ink' : 'text-mg-muted hover:bg-mg-hover'}`}
+          className={`shrink-0 rounded-[5px] px-[10px] py-[3px] text-ui-sm ${index === sheetIndex ? 'bg-mg-sel text-mg-sel-ink' : 'text-mg-muted hover:bg-mg-hover'}`}
         >
           {name}
         </button>
@@ -91,7 +91,7 @@ export function SheetViewer({ rows, truncatedRows, truncatedCols, tabs }: SheetV
         <SheetTable rows={rows} />
       </div>
       {(truncatedRows || truncatedCols) && (
-        <div role="status" data-sheet-truncated="true" className="shrink-0 border-t border-mg-border-subtle px-[10px] py-[4px] text-[10.5px] text-mg-muted">
+        <div role="status" data-sheet-truncated="true" className="shrink-0 border-t border-mg-border-subtle px-[10px] py-[4px] text-ui-sm text-mg-muted">
           {[truncatedRows ? t('chat.files.sheetTruncated', { rows: rows.length }) : null, truncatedCols ? t('chat.files.sheetTruncatedCols', { cols: MAX_SHEET_COLS }) : null].filter((line) => line !== null).join(' · ')}
         </div>
       )}

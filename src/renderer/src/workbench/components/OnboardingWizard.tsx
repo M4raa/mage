@@ -64,11 +64,11 @@ export function OnboardingWizard(): React.JSX.Element | null {
         role="dialog"
         aria-modal="true"
         aria-labelledby="onboarding-title"
-        className="flex h-[min(80vh,560px)] w-[min(92vw,620px)] flex-col overflow-hidden rounded-mg-card border border-mg-border-pop bg-mg-panel text-[12px] mg-shadow-modal"
+        className="flex h-[min(80vh,560px)] w-[min(92vw,620px)] flex-col overflow-hidden rounded-mg-card border border-mg-border-pop bg-mg-panel text-ui-base mg-shadow-modal"
       >
         <div className="flex items-center gap-[9px] border-b border-mg-border p-[13px_16px]">
           <Icon name="sparkles" size={15} className="text-mg-focus" />
-          <div id="onboarding-title" className="text-[13px] font-semibold text-mg-text">
+          <div id="onboarding-title" className="text-ui-xl font-semibold text-mg-text">
             {t(TITLES[step])}
           </div>
           <div className="ml-auto flex items-center gap-[5px]" aria-hidden="true">
@@ -88,14 +88,14 @@ export function OnboardingWizard(): React.JSX.Element | null {
         </div>
 
         <div className="flex items-center gap-[8px] border-t border-mg-border p-[11px_16px]">
-          <button onClick={finish} data-onboarding="skip" className="text-[11px] text-mg-ter underline underline-offset-2 hover:text-mg-body">
+          <button onClick={finish} data-onboarding="skip" className="text-ui-md text-mg-ter underline underline-offset-2 hover:text-mg-body">
             {t('dialogs.onboarding.skip')}
           </button>
           <div className="ml-auto flex items-center gap-[8px]">
             {previous !== null && (
               <button
                 onClick={() => setStep(previous)}
-                className="rounded-mg-ctl border border-mg-border-ctrl px-[12px] py-[5px] text-[11.5px] text-mg-body2 hover:bg-mg-hover"
+                className="rounded-mg-ctl border border-mg-border-ctrl px-[12px] py-[5px] text-ui-lg text-mg-body2 hover:bg-mg-hover"
               >
                 {t('dialogs.onboarding.back')}
               </button>
@@ -103,7 +103,7 @@ export function OnboardingWizard(): React.JSX.Element | null {
             <button
               onClick={next}
               data-onboarding="next"
-              className="rounded-mg-ctl bg-mg-focus px-[14px] py-[5px] text-[11.5px] font-semibold text-mg-window hover:opacity-90"
+              className="rounded-mg-ctl bg-mg-focus px-[14px] py-[5px] text-ui-lg font-semibold text-mg-window hover:opacity-90"
             >
               {stepAfter(step) === null ? t('dialogs.onboarding.start') : t('dialogs.onboarding.next')}
             </button>
@@ -128,15 +128,15 @@ function EngineStep(): React.JSX.Element {
 
   return (
     <>
-      <p className="text-[11.5px] leading-[1.55] text-mg-sec">
+      <p className="text-ui-lg leading-[1.55] text-mg-sec">
         {t('dialogs.onboarding.engineIntroStart')} <b>{t('dialogs.onboarding.engineIntroEmphasis')}</b> {t('dialogs.onboarding.engineIntroEnd')}
       </p>
-      <label className="flex flex-col gap-[4px] text-[11px] text-mg-body2">
+      <label className="flex flex-col gap-[4px] text-ui-md text-mg-body2">
         {t('dialogs.onboarding.defaultProvider')}
         <select
           value={defaultProvider}
           onChange={(e) => setDefaultProvider(e.target.value)}
-          className="rounded-mg-ctl border border-mg-border-ctrl bg-mg-block p-[6px_8px] text-[11.5px] text-mg-body"
+          className="rounded-mg-ctl border border-mg-border-ctrl bg-mg-block p-[6px_8px] text-ui-lg text-mg-body"
         >
           {options.map((option) => (
             <option key={option.id} value={option.id}>
@@ -148,16 +148,16 @@ function EngineStep(): React.JSX.Element {
 
       <div className="rounded-mg-ctl border border-mg-border-subtle bg-mg-block p-[10px_12px]" data-onboarding="engine-status">
         {probe === null ? (
-          <div className="text-[11px] text-mg-ter">{t('dialogs.onboarding.checking')}</div>
+          <div className="text-ui-md text-mg-ter">{t('dialogs.onboarding.checking')}</div>
         ) : probe.endpoint !== null ? (
           <div className="flex flex-col gap-[3px]">
-            <div className="text-[11.5px] font-semibold text-mg-diff-add">{t('dialogs.onboarding.installed')}</div>
-            <div className="break-all font-mono text-[10.5px] text-mg-ter">{probe.endpoint}</div>
+            <div className="text-ui-lg font-semibold text-mg-diff-add">{t('dialogs.onboarding.installed')}</div>
+            <div className="break-all font-mono text-ui-sm text-mg-ter">{probe.endpoint}</div>
           </div>
         ) : (
           <div className="flex flex-col gap-[7px]">
-            <div className="text-[11.5px] font-semibold text-mg-warn-text">{t('dialogs.onboarding.notInstalled')}</div>
-            <div className="text-[11px] leading-[1.5] text-mg-sec">
+            <div className="text-ui-lg font-semibold text-mg-warn-text">{t('dialogs.onboarding.notInstalled')}</div>
+            <div className="text-ui-md leading-[1.5] text-mg-sec">
               {probeErrorText(probe.error) ?? t('dialogs.onboarding.binaryNotFound')}
               {installCommand !== null && ` ${t('dialogs.onboarding.installHint')}`}
             </div>
@@ -165,7 +165,7 @@ function EngineStep(): React.JSX.Element {
             <button
               onClick={recheck}
               data-onboarding="recheck"
-              className="self-start rounded-mg-ctl border border-mg-border-ctrl px-[9px] py-[4px] text-[11px] text-mg-body2 hover:bg-mg-hover"
+              className="self-start rounded-mg-ctl border border-mg-border-ctrl px-[9px] py-[4px] text-ui-md text-mg-body2 hover:bg-mg-hover"
             >
               {t('dialogs.onboarding.recheck')}
             </button>
@@ -174,7 +174,7 @@ function EngineStep(): React.JSX.Element {
       </div>
 
       {accounts.length === 0 && defaultProvider === 'claude' && (
-        <div className="rounded-mg-ctl border border-mg-warn-border bg-mg-warn-bg p-[8px_11px] text-[11px] leading-[1.5] text-mg-warn-text">
+        <div className="rounded-mg-ctl border border-mg-warn-border bg-mg-warn-bg p-[8px_11px] text-ui-md leading-[1.5] text-mg-warn-text">
           {t('dialogs.onboarding.noAccountStart')} <b>＋</b> {t('dialogs.onboarding.noAccountEnd')}
         </div>
       )}
@@ -235,10 +235,10 @@ function CommandToCopy({ command }: { readonly command: string }): React.JSX.Ele
   };
   return (
     <div className="flex items-center gap-[8px]">
-      <code className="flex-1 break-all rounded-mg-ctl bg-mg-code p-[7px_9px] font-mono text-[10.5px] text-mg-body">{command}</code>
+      <code className="flex-1 break-all rounded-mg-ctl bg-mg-code p-[7px_9px] font-mono text-ui-sm text-mg-body">{command}</code>
       <button
         onClick={copy}
-        className="flex-none rounded-mg-ctl border border-mg-border-ctrl px-[9px] py-[5px] text-[11px] text-mg-body2 hover:bg-mg-hover"
+        className="flex-none rounded-mg-ctl border border-mg-border-ctrl px-[9px] py-[5px] text-ui-md text-mg-body2 hover:bg-mg-hover"
       >
         {t(COPY_LABEL[copyState])}
       </button>
@@ -262,18 +262,18 @@ function AppearanceStep(): React.JSX.Element {
 
   return (
     <>
-      <p className="text-[11.5px] leading-[1.55] text-mg-sec">
+      <p className="text-ui-lg leading-[1.55] text-mg-sec">
         {t('dialogs.onboarding.appearanceIntro')}
       </p>
       <div className="flex flex-col gap-[6px]">
-        <div className="text-[11px] font-semibold text-mg-body">{t('dialogs.onboarding.theme')}</div>
+        <div className="text-ui-md font-semibold text-mg-body">{t('dialogs.onboarding.theme')}</div>
         <div className="flex gap-[7px]">
           {THEME_PREFERENCES.map((preference) => (
             <button
               key={preference}
               onClick={() => setTheme(preference)}
               aria-pressed={theme === preference}
-              className={`flex-1 rounded-mg-ctl border p-[9px] text-[11.5px] ${
+              className={`flex-1 rounded-mg-ctl border p-[9px] text-ui-lg ${
                 theme === preference ? 'border-mg-focus bg-mg-sel text-mg-sel-ink relative before:pointer-events-none before:absolute before:inset-y-0 before:left-0 before:w-[2px] before:bg-mg-sel-mark' : 'border-mg-border-ctrl text-mg-body2 hover:bg-mg-hover'
               }`}
             >
@@ -284,8 +284,8 @@ function AppearanceStep(): React.JSX.Element {
       </div>
       <div className="flex flex-col gap-[6px]">
         <div className="flex items-center gap-[8px]">
-          <div className="text-[11px] font-semibold text-mg-body">{t('dialogs.onboarding.uiScale')}</div>
-          <div className="ml-auto font-mono text-[11px] text-mg-ter" data-onboarding="scale-value">
+          <div className="text-ui-md font-semibold text-mg-body">{t('dialogs.onboarding.uiScale')}</div>
+          <div className="ml-auto font-mono text-ui-md text-mg-ter" data-onboarding="scale-value">
             {uiScale} %
           </div>
         </div>
@@ -299,7 +299,7 @@ function AppearanceStep(): React.JSX.Element {
           onChange={(e) => setUiScale(Number(e.target.value))}
           className="w-full"
         />
-        <div className="text-[10.5px] leading-[1.45] text-mg-ter">
+        <div className="text-ui-sm leading-[1.45] text-mg-ter">
           {t('dialogs.onboarding.uiScaleHint')}
         </div>
       </div>
@@ -318,14 +318,14 @@ function ShortcutsStep(): React.JSX.Element {
 
   return (
     <>
-      <p className="text-[11.5px] leading-[1.55] text-mg-sec">
+      <p className="text-ui-lg leading-[1.55] text-mg-sec">
         {t('dialogs.onboarding.shortcutsIntro')}
       </p>
       <div className="flex flex-col gap-[1px]" data-onboarding="shortcuts">
         {shortcuts.map((shortcut) => (
           <div key={shortcut.actionId} className="flex items-center gap-[10px] rounded-mg-ctl p-[6px_8px] odd:bg-mg-block">
-            <span className="text-[11.5px] text-mg-body2">{shortcut.label}</span>
-            <kbd className="ml-auto rounded-[5px] border border-mg-border-ctrl bg-mg-code px-[7px] py-[2px] font-mono text-[10.5px] text-mg-body">
+            <span className="text-ui-lg text-mg-body2">{shortcut.label}</span>
+            <kbd className="ml-auto rounded-[5px] border border-mg-border-ctrl bg-mg-code px-[7px] py-[2px] font-mono text-ui-sm text-mg-body">
               {shortcut.keys}
             </kbd>
           </div>
@@ -338,7 +338,7 @@ function ShortcutsStep(): React.JSX.Element {
           setOnboardingCompleted(true);
           openSettings();
         }}
-        className="self-start text-[11px] text-mg-icon underline underline-offset-2 hover:text-mg-body"
+        className="self-start text-ui-md text-mg-icon underline underline-offset-2 hover:text-mg-body"
       >
         {t('dialogs.onboarding.openSettings')}
       </button>

@@ -12,8 +12,8 @@ import { isActivePane } from './QuestionDock';
 // Formulario de un servidor MCP (elicitation) anclado encima del input, como la pregunta del agente.
 // Se genera del esquema acotado de `@shared/elicitation`; los valores solo viajan por IPC a main.
 
-const BUTTON = 'rounded-mg-ctl border border-mg-border-emph px-[11px] py-[5px] text-[11.5px] text-mg-body2 hover:bg-mg-hover';
-const INPUT = 'rounded-mg-ctl border border-mg-border-emph bg-mg-window px-[8px] py-[4px] text-[12px] text-mg-body outline-none focus-visible:border-mg-focus';
+const BUTTON = 'rounded-mg-ctl border border-mg-border-emph px-[11px] py-[5px] text-ui-lg text-mg-body2 hover:bg-mg-hover';
+const INPUT = 'rounded-mg-ctl border border-mg-border-emph bg-mg-window px-[8px] py-[4px] text-ui-base text-mg-body outline-none focus-visible:border-mg-focus';
 
 type FormRequest = Extract<ElicitationRequest, { mode: 'form' }>;
 
@@ -72,17 +72,17 @@ function ElicitationBody({ request, tabId }: { readonly request: ElicitationRequ
         }}
         className="flex flex-col gap-[10px] rounded-mg-card border border-mg-border-emph bg-mg-panel p-[12px] outline-none focus-visible:border-mg-focus"
       >
-        <div className="text-[11px] text-mg-sec">
+        <div className="text-ui-md text-mg-sec">
           {t('prompt.elicitation.introStart')} <strong>{request.server}</strong> {t('prompt.elicitation.introEnd')}
         </div>
-        <div className="text-[12.5px] leading-[1.5] text-mg-body">{request.message}</div>
+        <div className="text-ui-xl leading-[1.5] text-mg-body">{request.message}</div>
         {request.mode === 'form' ? (
           <FormFields request={request} values={values} errors={errors} onChange={(name, value) => setValues((v) => ({ ...v, [name]: value }))} />
         ) : (
-          <div className="break-all font-mono text-[11px] text-mg-sec">{request.url} {t('prompt.elicitation.urlNote')}</div>
+          <div className="break-all font-mono text-ui-md text-mg-sec">{request.url} {t('prompt.elicitation.urlNote')}</div>
         )}
         {error !== null && (
-          <div role="alert" className="text-[10.5px] text-mg-danger">
+          <div role="alert" className="text-ui-sm text-mg-danger">
             {error}
           </div>
         )}
@@ -128,13 +128,13 @@ function FormFields({ request, values, errors, onChange }: FieldsProps): React.J
         return (
           <div key={name} className="flex flex-col gap-[3px]">
             {field.type === 'boolean' ? (
-              <label className="flex items-center gap-[6px] text-[12px] text-mg-body2">
+              <label className="flex items-center gap-[6px] text-ui-base text-mg-body2">
                 <input {...common} type="checkbox" checked={values[name] === 'true'} onChange={(e) => onChange(name, String(e.target.checked))} />
                 {label}
               </label>
             ) : (
               <>
-                <label htmlFor={id} className="text-[11.5px] text-mg-body2">
+                <label htmlFor={id} className="text-ui-lg text-mg-body2">
                   {label}
                 </label>
                 {field.type === 'string' && field.enum !== undefined ? (
@@ -158,9 +158,9 @@ function FormFields({ request, values, errors, onChange }: FieldsProps): React.J
                 )}
               </>
             )}
-            {field.description !== undefined && <div className="text-[10.5px] text-mg-ter">{field.description}</div>}
+            {field.description !== undefined && <div className="text-ui-sm text-mg-ter">{field.description}</div>}
             {shown !== undefined && (
-              <div id={`${id}-err`} role="alert" className="text-[10.5px] text-mg-danger">
+              <div id={`${id}-err`} role="alert" className="text-ui-sm text-mg-danger">
                 {shown}
               </div>
             )}

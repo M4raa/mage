@@ -21,7 +21,7 @@ const REL_OPTIONS: readonly { readonly value: RelFilter; readonly label: RelLabe
   { value: 'shared', label: 'artifactsLibrary.sharedWithYou' },
 ];
 
-const SEGMENT_BUTTON = 'px-[10px] py-[3px] text-[10.5px]';
+const SEGMENT_BUTTON = 'px-[10px] py-[3px] text-ui-sm';
 const SEGMENT_ON = 'bg-mg-sel text-mg-text';
 const SEGMENT_OFF = 'text-mg-body2 hover:bg-mg-hover';
 
@@ -91,7 +91,7 @@ export function ListFailureLine({ failure }: { readonly failure: ListFailure }):
   const account = useAccountLabel(failure.accountId);
   const relation = t(failure.rel === 'mine' ? 'artifactsLibrary.filter.relMine' : 'artifactsLibrary.sharedWithYou');
   return (
-    <p role="alert" data-artifacts-list-error className="px-[18px] py-[4px] text-[11px] text-mg-danger">
+    <p role="alert" data-artifacts-list-error className="px-[18px] py-[4px] text-ui-md text-mg-danger">
       {account} · {relation}: {t('artifactsLibrary.listError', { error: renderLocalized(t, failure.error) })}
     </p>
   );
@@ -129,7 +129,7 @@ export function ArtifactThumb({ item }: { readonly item: ArtifactSummary }): Rea
   return (
     <span data-artifact-thumb={state.kind === 'img' ? 'img' : 'placeholder'} className="relative grid h-[128px] w-full flex-none place-items-center overflow-hidden bg-mg-hover text-mg-muted">
       {state.kind === 'img' ? <img src={state.dataUrl} alt="" className="h-full w-full object-cover" /> : <Icon name={icon} size={26} />}
-      {item.typeTitle !== null && <span className="absolute left-[8px] top-[8px] rounded-[5px] bg-mg-panel px-[6px] py-[1px] text-[10px] text-mg-body2">{item.typeTitle}</span>}
+      {item.typeTitle !== null && <span className="absolute left-[8px] top-[8px] rounded-[5px] bg-mg-panel px-[6px] py-[1px] text-ui-xs text-mg-body2">{item.typeTitle}</span>}
     </span>
   );
 }
@@ -171,8 +171,8 @@ export function ArtifactCardTile({ item, selected, onOpen }: ArtifactCardProps):
     >
       <ArtifactThumb item={item} />
       <span className="flex min-w-0 flex-col gap-[4px] p-[8px_10px]">
-        <span className="line-clamp-2 text-[12px] font-semibold text-mg-text">{title}</span>
-        <span className="flex flex-wrap items-center gap-x-[4px] text-[10.5px] text-mg-muted">
+        <span className="line-clamp-2 text-ui-base font-semibold text-mg-text">{title}</span>
+        <span className="flex flex-wrap items-center gap-x-[4px] text-ui-sm text-mg-muted">
           <span aria-hidden="true" title={account} className="h-[7px] w-[7px] flex-none rounded-full" style={{ background: accent }} />
           <span>{cardMeta(t, item)}</span>
           {audience.length > 0 && <span data-artifact-audience={item.audience}>· {audience}</span>}
@@ -190,7 +190,7 @@ export interface ArtifactsGridProps {
 
 export function ArtifactsGrid({ items, selectedKey, onOpen }: ArtifactsGridProps): React.JSX.Element {
   const t = useT();
-  if (items.length === 0) return <p data-artifacts-empty className="p-[18px] text-[11px] text-mg-muted">{t('artifactsLibrary.emptyFiltered')}</p>;
+  if (items.length === 0) return <p data-artifacts-empty className="p-[18px] text-ui-md text-mg-muted">{t('artifactsLibrary.emptyFiltered')}</p>;
   return (
     <div role="list" aria-label={t('artifactsLibrary.listAria')} data-artifacts-grid className="grid grid-cols-[repeat(auto-fill,minmax(220px,1fr))] gap-[12px] p-[14px_18px]">
       {items.map((item) => (
@@ -206,7 +206,7 @@ export function ArtifactsGrid({ items, selectedKey, onOpen }: ArtifactsGridProps
 export function LoadMoreButton({ busy, onClick }: { readonly busy: boolean; readonly onClick: () => void }): React.JSX.Element {
   const t = useT();
   return (
-    <button data-artifacts-more disabled={busy} onClick={onClick} className="mx-[18px] mb-[14px] self-start rounded-mg-ctl border border-mg-border-ctrl px-[10px] py-[3px] text-[10.5px] text-mg-body2 hover:bg-mg-hover disabled:opacity-50">
+    <button data-artifacts-more disabled={busy} onClick={onClick} className="mx-[18px] mb-[14px] self-start rounded-mg-ctl border border-mg-border-ctrl px-[10px] py-[3px] text-ui-sm text-mg-body2 hover:bg-mg-hover disabled:opacity-50">
       {busy ? t('artifactsLibrary.loadingMore') : t('artifactsLibrary.loadMore')}
     </button>
   );

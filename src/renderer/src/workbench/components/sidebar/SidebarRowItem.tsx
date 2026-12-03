@@ -112,7 +112,7 @@ function TabRow(props: SidebarRowItemProps & { readonly row: Extract<SidebarRow,
           }}
           onBlur={(e) => commit(e.target.value)}
           aria-label={t('sidebar.tab.renameAria')}
-          className="min-w-0 flex-1 bg-transparent text-[12px] font-semibold text-mg-text outline-none"
+          className="min-w-0 flex-1 bg-transparent text-ui-base font-semibold text-mg-text outline-none"
         />
       </div>
     );
@@ -178,7 +178,7 @@ function HistoryRow(props: SidebarRowItemProps & { readonly row: Extract<Sidebar
           <span className="truncate text-mg-sec">{title}</span>
           {/* La empezó una tarea programada, no el usuario (P-026, D20). */}
           {item.isScheduled && (
-            <span data-scheduled-badge="true" className="flex-none rounded-full border border-mg-border-subtle px-[5px] text-[9px] text-mg-muted">
+            <span data-scheduled-badge="true" className="flex-none rounded-full border border-mg-border-subtle px-[5px] text-ui-3xs text-mg-muted">
               {t('sidebar.history.scheduled')}
             </span>
           )}
@@ -201,7 +201,7 @@ function RowTail({ row, glyph, background, trayProject, onMenu }: {
     <span className="flex flex-none items-center gap-[4px] pr-[6px]">
       {trayProject === undefined
         ? <RowPill row={row} glyph={glyph} background={background} />
-        : <span data-tray-project={trayProject} className="max-w-[90px] truncate text-[11px] text-mg-muted">{trayProject}</span>}
+        : <span data-tray-project={trayProject} className="max-w-[90px] truncate text-ui-md text-mg-muted">{trayProject}</span>}
       <button
         aria-label={t('sidebar.row.moreActions')}
         onClick={(e) => {
@@ -250,14 +250,14 @@ function RowPill({ row, glyph, background }: {
   const backgroundMark = background === undefined ? {} : { 'data-background-badge': background.state };
   if (glyph === 'turn') {
     return (
-      <span data-row-indicator="turn" {...backgroundMark} className="rounded-full bg-mg-wait/15 px-[7px] py-px text-[10px] font-bold text-mg-wait">
+      <span data-row-indicator="turn" {...backgroundMark} className="rounded-full bg-mg-wait/15 px-[7px] py-px text-ui-xs font-bold text-mg-wait">
         {t('sidebar.row.yourTurn')}
       </span>
     );
   }
   const text = row.kind === 'tab' ? t('sidebar.tab.permissionBadge') : t('sidebar.history.badgeAction');
   return (
-    <span data-row-indicator="attention" {...backgroundMark} className="rounded-full border border-mg-warn-border bg-mg-warn-bg px-[7px] py-px text-[10px] font-bold text-mg-warn-text">
+    <span data-row-indicator="attention" {...backgroundMark} className="rounded-full border border-mg-warn-border bg-mg-warn-bg px-[7px] py-px text-ui-xs font-bold text-mg-warn-text">
       {text}
     </span>
   );

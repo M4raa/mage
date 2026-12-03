@@ -40,7 +40,7 @@ function StopButton({ onInterrupt }: { readonly onInterrupt: () => void }): Reac
       onClick={onInterrupt}
       data-tip={t('prompt.stop.tip')}
       aria-label={t('prompt.stop.ariaLabel')}
-      className="shrink-0 cursor-pointer self-end rounded-full border border-mg-danger-border bg-mg-danger-bg px-[9px] py-[2px] text-[10.5px] font-semibold text-mg-danger hover:opacity-90"
+      className="shrink-0 cursor-pointer self-end rounded-full border border-mg-danger-border bg-mg-danger-bg px-[9px] py-[2px] text-ui-sm font-semibold text-mg-danger hover:opacity-90"
     >
       <Icon name="stop" size={11} /> {t('prompt.stop.button')}
     </button>
@@ -70,7 +70,7 @@ function SendButton({ canSend, onSend }: { readonly canSend: boolean; readonly o
 
 // Mismas clases que el ⏎; cada mitad pone sus esquinas y su relleno.
 const SPLIT_BUTTON_CLASS =
-  'cursor-pointer border border-mg-border-ctrl py-[1px] text-[10.5px] text-mg-body2 transition-colors duration-90 ease-out hover:bg-mg-hover disabled:cursor-default disabled:text-mg-muted disabled:opacity-60 disabled:hover:bg-transparent';
+  'cursor-pointer border border-mg-border-ctrl py-[1px] text-ui-sm text-mg-body2 transition-colors duration-90 ease-out hover:bg-mg-hover disabled:cursor-default disabled:text-mg-muted disabled:opacity-60 disabled:hover:bg-transparent';
 
 function SplitSend(props: SendControlsProps): React.JSX.Element {
   const t = useT();
@@ -131,10 +131,10 @@ function SendNowMenu(props: SendControlsProps & { readonly onClose: () => void; 
           onClick={props.onPick}
           disabled={!enabled}
           data-tip={tip}
-          className="flex w-full items-center gap-[9px] px-[11px] py-[6px] text-left text-[11.5px] text-mg-body2 hover:bg-mg-hover disabled:opacity-40 disabled:hover:bg-transparent"
+          className="flex w-full items-center gap-[9px] px-[11px] py-[6px] text-left text-ui-lg text-mg-body2 hover:bg-mg-hover disabled:opacity-40 disabled:hover:bg-transparent"
         >
           {t('prompt.sendNow.label')}
-          {props.sendNowKeys !== null && <span className="ml-auto text-[10px] text-mg-muted">{props.sendNowKeys}</span>}
+          {props.sendNowKeys !== null && <span className="ml-auto text-ui-xs text-mg-muted">{props.sendNowKeys}</span>}
         </button>
       </div>
     </>

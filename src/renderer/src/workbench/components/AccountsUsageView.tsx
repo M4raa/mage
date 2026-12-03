@@ -94,12 +94,12 @@ function AccountsUsageDialog(): React.JSX.Element {
         aria-labelledby="accounts-usage-title"
         data-accounts-usage="true"
         onClick={(e) => e.stopPropagation()}
-        className="flex h-[min(90vh,900px)] w-[min(96vw,1240px)] flex-col overflow-hidden rounded-mg-card border border-mg-border-pop bg-mg-panel text-[12px] mg-shadow-modal"
+        className="flex h-[min(90vh,900px)] w-[min(96vw,1240px)] flex-col overflow-hidden rounded-mg-card border border-mg-border-pop bg-mg-panel text-ui-base mg-shadow-modal"
       >
         <header className="flex items-center gap-[10px] border-b border-mg-border-subtle p-[12px_18px]">
-          <h2 id="accounts-usage-title" className="flex-1 text-[14px] font-semibold text-mg-text">{t('accountsUsage.title')}</h2>
+          <h2 id="accounts-usage-title" className="flex-1 text-ui-2xl font-semibold text-mg-text">{t('accountsUsage.title')}</h2>
           <PeriodPicker value={periodDays} onChange={setPeriodDays} />
-          <button onClick={reload} className="flex items-center gap-[5px] rounded-mg-ctl border border-mg-border-emph px-[9px] py-[3px] text-[10.5px] text-mg-body2 hover:bg-mg-hover">
+          <button onClick={reload} className="flex items-center gap-[5px] rounded-mg-ctl border border-mg-border-emph px-[9px] py-[3px] text-ui-sm text-mg-body2 hover:bg-mg-hover">
             <Icon name="refresh" size={12} />
             {t('accountsUsage.refresh')}
           </button>
@@ -111,9 +111,9 @@ function AccountsUsageDialog(): React.JSX.Element {
           <AccountList accounts={accounts} history={history} period={period} selectedId={accountId} onSelect={setAccountId} />
           <main className="flex min-w-0 flex-1 flex-col gap-[16px] overflow-y-auto p-[16px_20px]" data-accounts-usage-detail={accountId ?? 'all'}>
             {selected !== null && <AccountDetailHeader account={selected} />}
-            {selected === null && <h3 className="text-[13px] font-semibold text-mg-text">{t('accountsUsage.allAccounts')}</h3>}
-            {load.kind === 'loading' && <p className="text-[11px] text-mg-muted">{t('accountsUsage.loading')}</p>}
-            {load.kind === 'error' && <p role="alert" className="text-[11px] text-mg-danger">{t('accountsUsage.loadError', { error: load.message })}</p>}
+            {selected === null && <h3 className="text-ui-xl font-semibold text-mg-text">{t('accountsUsage.allAccounts')}</h3>}
+            {load.kind === 'loading' && <p className="text-ui-md text-mg-muted">{t('accountsUsage.loading')}</p>}
+            {load.kind === 'error' && <p role="alert" className="text-ui-md text-mg-danger">{t('accountsUsage.loadError', { error: load.message })}</p>}
             {history !== null && <Detail history={history} accountId={accountId} account={selected} period={period} />}
           </main>
         </div>
@@ -127,7 +127,7 @@ function PeriodPicker({ value, onChange }: { readonly value: PeriodDays; readonl
   return (
     <div role="radiogroup" aria-label={t('accountsUsage.periodAria')} className="flex overflow-hidden rounded-mg-ctl border border-mg-border-ctrl">
       {PERIODS.map((days) => (
-        <button key={days} role="radio" aria-checked={value === days} onClick={() => onChange(days)} className={`px-[10px] py-[3px] text-[11px] ${value === days ? 'bg-mg-sel text-mg-sel-ink' : 'text-mg-sec hover:bg-mg-hover'}`}>
+        <button key={days} role="radio" aria-checked={value === days} onClick={() => onChange(days)} className={`px-[10px] py-[3px] text-ui-md ${value === days ? 'bg-mg-sel text-mg-sel-ink' : 'text-mg-sec hover:bg-mg-hover'}`}>
           {t('accountsUsage.period', { days })}
         </button>
       ))}
@@ -163,7 +163,7 @@ function AccountList(props: {
           closeAccountsUsage();
           openAddAccount();
         }}
-        className="m-[10px] flex items-center justify-center gap-[6px] rounded-mg-ctl border border-dashed border-mg-border-emph py-[6px] text-[11.5px] text-mg-body2 hover:bg-mg-hover"
+        className="m-[10px] flex items-center justify-center gap-[6px] rounded-mg-ctl border border-dashed border-mg-border-emph py-[6px] text-ui-lg text-mg-body2 hover:bg-mg-hover"
       >
         <Icon name="plus" size={12} />
         {t('accountsUsage.addAccount')}
@@ -174,7 +174,7 @@ function AccountList(props: {
 
 function ListRow({ selected, onClick, data, children }: { readonly selected: boolean; readonly onClick: () => void; readonly data: string; readonly children: React.ReactNode }): React.JSX.Element {
   return (
-    <button data-account-row={data} aria-current={selected} onClick={onClick} className={`flex w-full items-center gap-[9px] rounded-mg-card p-[7px_9px] text-left text-[11.5px] transition-colors duration-90 ease-out ${selected ? 'bg-mg-sel' : 'hover:bg-mg-hover'}`}>
+    <button data-account-row={data} aria-current={selected} onClick={onClick} className={`flex w-full items-center gap-[9px] rounded-mg-card p-[7px_9px] text-left text-ui-lg transition-colors duration-90 ease-out ${selected ? 'bg-mg-sel' : 'hover:bg-mg-hover'}`}>
       {children}
     </button>
   );
@@ -187,14 +187,14 @@ function AccountListRow({ account, history, period, selected, onSelect }: { read
   const limits = metrics === null ? 0 : metrics.limits.fiveHour + metrics.limits.weekly + metrics.limits.other;
   return (
     <ListRow selected={selected} onClick={onSelect} data={account.id}>
-      <span aria-hidden="true" className="grid h-[24px] w-[24px] flex-none place-items-center rounded-mg-ctl text-[11px] font-bold text-mg-window" style={{ background: account.accent.base }}>{account.monogram}</span>
+      <span aria-hidden="true" className="grid h-[24px] w-[24px] flex-none place-items-center rounded-mg-ctl text-ui-md font-bold text-mg-window" style={{ background: account.accent.base }}>{account.monogram}</span>
       <span className="flex min-w-0 flex-1 flex-col">
         <span className={`truncate font-semibold ${hidden ? 'text-mg-muted' : 'text-mg-text'}`}>{account.provider} · {account.alias}</span>
-        <span className="truncate text-[10px] text-mg-muted">
+        <span className="truncate text-ui-xs text-mg-muted">
           {account.apiBilled ? apiBilledLabel() : t('accountsUsage.rowWindows', { fiveHour: account.usage.fiveHour.pct, weekly: account.usage.weekly.pct })}
         </span>
       </span>
-      <span className="flex flex-none flex-col items-end text-[10px] tabular-nums">
+      <span className="flex flex-none flex-col items-end text-ui-xs tabular-nums">
         <span className="text-mg-body2">{metrics === null ? '…' : money(metrics.costMicroUsd)}</span>
         {limits > 0 && <span className="text-mg-warn-text">{t('accountsUsage.rowLimits', { count: limits })}</span>}
       </span>
@@ -220,7 +220,7 @@ function Detail({ history, accountId, account, period }: { readonly history: Usa
   return (
     <>
       <Kpis metrics={metrics} account={account} />
-      {metrics.unpriced && <p className="text-[10.5px] text-mg-warn-text">{t('accountsUsage.unpriced')}</p>}
+      {metrics.unpriced && <p className="text-ui-sm text-mg-warn-text">{t('accountsUsage.unpriced')}</p>}
       <Question id="remaining" title={t('accountsUsage.q.remaining')}>
         <RemainingSection accounts={account === null ? accounts : [account]} history={history} period={period} showName={account === null} />
       </Question>
@@ -236,7 +236,7 @@ function Detail({ history, accountId, account, period }: { readonly history: Usa
           {accountId !== null && <WindowPeaksSection windows={metrics.windows} limitsByDay={limitsByDay} period={period} />}
         </div>
       )}
-      <p className="text-[10.5px] leading-[1.45] text-mg-muted">{t('accountsUsage.sourceNote')}</p>
+      <p className="text-ui-sm leading-[1.45] text-mg-muted">{t('accountsUsage.sourceNote')}</p>
     </>
   );
 }
@@ -245,7 +245,7 @@ function Detail({ history, accountId, account, period }: { readonly history: Usa
 function Question({ id, title, children }: { readonly id: string; readonly title: string; readonly children: React.ReactNode }): React.JSX.Element {
   return (
     <section data-usage-question={id} aria-label={title} className="flex flex-col gap-[8px] border-t border-mg-border-subtle pt-[12px]">
-      <h3 className="text-[12.5px] font-semibold text-mg-text">{title}</h3>
+      <h3 className="text-ui-xl font-semibold text-mg-text">{title}</h3>
       {children}
     </section>
   );

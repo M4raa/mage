@@ -61,7 +61,7 @@ function PolicyRow({ row }: { readonly row: PolicyRowData }): React.JSX.Element 
   const labelKey = policyLabelKey(row.name);
   return (
     <SettingsField label={labelKey === null ? row.name : t(labelKey)} hint={labelKey === null ? undefined : <code className="font-mono">{row.name}</code>} data={{ [row.attr]: row.name }}>
-      <span className="text-[11.5px] text-mg-body2">{row.value}</span>
+      <span className="text-ui-lg text-mg-body2">{row.value}</span>
     </SettingsField>
   );
 }
@@ -89,7 +89,7 @@ function OrgSummaryLine({ alias, overview }: { readonly alias: string; readonly 
   return (
     <>
       {note}
-      <p data-org-summary="true" className="text-[14px] leading-[1.4] text-mg-text">{text}</p>
+      <p data-org-summary="true" className="text-ui-2xl leading-[1.4] text-mg-text">{text}</p>
     </>
   );
 }
@@ -120,7 +120,7 @@ function PoliciesDetail({ alias, overview }: { readonly alias: string; readonly 
 
 function PoliciesBody({ alias, state }: { readonly alias: string; readonly state: OverviewState | undefined }): React.JSX.Element {
   const t = useT();
-  if (state === undefined) return <p className="text-[11.5px] text-mg-muted">{t('mcp.common.loading')}</p>;
+  if (state === undefined) return <p className="text-ui-lg text-mg-muted">{t('mcp.common.loading')}</p>;
   if (state.kind === 'error') return <Note kind="err">{t('capabilities.loadError', { error: state.message })}</Note>;
   return <PoliciesDetail alias={alias} overview={state.overview} />;
 }
@@ -141,16 +141,16 @@ function ManagedGroup({ view }: { readonly view: ManagedSettingsView }): React.J
       <SettingsGroup labelKey="capabilities.org.thisComputer" footer={t('capabilities.org.managed.mdmNote')}>
         {view.files.length === 0 && (
           <SettingsField label={t('capabilities.org.managed.title')} hint={t('capabilities.org.managed.none', { dir: view.dir })}>
-            <span className="text-[11.5px] text-mg-ter">{t('capabilities.org.managed.noneValue')}</span>
+            <span className="text-ui-lg text-mg-ter">{t('capabilities.org.managed.noneValue')}</span>
           </SettingsField>
         )}
         {view.files.map((file) => (
           <Fragment key={file.file}>
-            <div className="pt-[10px] font-mono text-[11px] text-mg-ter">{file.file}</div>
+            <div className="pt-[10px] font-mono text-ui-md text-mg-ter">{file.file}</div>
             {file.state === 'ok' ? (
               entryRows(t, file.entries, 'data-org-managed-entry').map((row) => <PolicyRow key={row.name} row={row} />)
             ) : (
-              <p className="py-[8px] text-[11px] text-mg-warn-text">{t('capabilities.org.fileUnreadable')}</p>
+              <p className="py-[8px] text-ui-md text-mg-warn-text">{t('capabilities.org.fileUnreadable')}</p>
             )}
           </Fragment>
         ))}
