@@ -103,6 +103,22 @@ describe('servidor de voz falso', () => {
     expect(events.messages).toHaveLength(2);
   });
 
+  it('fakeVoiceServer_dropOnStop_cierraCon1011AlPararSinTextoFinal', async () => {
+    fake = await startFakeVoiceServer({ scenario: 'dropOnStop' });
+    const { socket, events, closed, opened } = connect(fake.url, goodHeaders);
+    await opened;
+    socket.send(new Uint8Array(CHUNK * 2));
+    await waitUntil(() => events.messages.length >= 2);
+    socket.send('{"type":"CloseStream"}');
+    await closed;
+    expect(events.close).toBe(1011);
+    expect(events.messages).toEqual([
+      { type: 'TranscriptInterim', data: 'Hola' },
+      { type: 'TranscriptInterim', data: 'Hola Mage,' },
+    ]);
+    expect(fake.connections[0].closeStream).toBe(true);
+  });
+
   it('fakeVoiceServer_policy403_rechazaElUpgradeYElGet', async () => {
     fake = await startFakeVoiceServer({ scenario: 'policy403' });
     const { events, closed } = connect(fake.url, goodHeaders);

@@ -59,6 +59,7 @@ import { runWhilePending } from './lib/pendingCall.mjs';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
 import { FAKE_SCENARIOS, startFakeOpenAiServer } from './fake-openai-server.mjs';
+import { FAKE_VOICE_PHRASE, startFakeVoiceServer } from './fake-voice-server.mjs';
 import { listenLoopback } from './lib/loopbackListen.mjs';
 import { decideTurnTarget, parseTurnAnswer, spentPercent } from './lib/usageGuard.mjs';
 import { withGuiState } from './lib/guiState.mjs';
@@ -5277,6 +5278,169 @@ const CHECKS = [
       const camaraCerrada = camara === 'NotAllowedError' || camara === 'NotFoundError';
       const consultasOk = consultas.camera === 'denied' && consultas.microphone === 'granted' && consultas.notifications === 'denied';
       return { ok: camaraCerrada && consultasOk && copiado, detail: `getUserMedia({video:true})=${camara} copiado=${copiado} consultas=${JSON.stringify(consultas)}` };
+    },
+  },
+  {
+    // El botón del micrófono es del dictado del CLI de Claude, que solo funciona con el login de una suscripción: sale en una
+    // pestaña de Claude con cuenta de suscripción y no sale en una de Claude con cuenta por clave de API, en una de Codex ni
+    // en una del runtime propio. Solo mira el DOM: no se pulsa el botón.
+    name: 'Micrófono: el botón solo aparece en una pestaña de Claude por suscripción',
+    state: { tabs: 1 },
+    async run(page, { userDataDir }) {
+      const claude = await dictationButtonCount(page, 1);
+      const cuentasPrevias = await page.evaluate(() => {
+        const dev = window.__mageDev;
+        const state = dev.store.getState();
+        const tab = state.tabs.find((item) => item.id === state.activeTabId);
+        const dir = tab.resolvedConfigDir ?? tab.accountId;
+        dev.store.setState({ accounts: state.accounts.map((account) => (account.id === dir ? { ...account, apiBilled: true } : account)) });
+        return state.accounts;
+      });
+      const apiKey = await dictationButtonCount(page, 0);
+      await page.evaluate((cuentas) => window.__mageDev.store.setState({ accounts: cuentas }), cuentasPrevias);
+      await page.evaluate(() => window.__mageDev.store.setState((state) => ({
+        tabs: state.tabs.map((tab) => (tab.id === state.activeTabId ? { ...tab, provider: 'codex', model: 'gpt-6.1-sol', effort: 'low', permissionMode: ':workspace' } : tab)),
+      })));
+      const codex = await dictationButtonCount(page, 0);
+      const fake = await startFakeOpenAiServer();
+      let runtimeTabId = null;
+      try {
+        ({ tabId: runtimeTabId } = await openRuntimeTab(page, { fake, userDataDir, provider: VOICE_BUTTON_PROVIDER, model: 'fake:eco' }));
+        const runtime = await dictationButtonCount(page, 0);
+        const ok = claude === 1 && apiKey === 0 && codex === 0 && runtime === 0;
+        return { ok, detail: `claude=${claude} claveDeApi=${apiKey} codex=${codex} runtime=${runtime}` };
+      } finally {
+        if (runtimeTabId !== null) await page.evaluate((id) => window.__mageDev.store.getState().closeTab(id), runtimeTabId);
+        await page.evaluate((id) => window.__mageDev.store.getState().removeCustomProvider(id), VOICE_BUTTON_PROVIDER.id);
+        await fake.close();
+      }
+    },
+  },
+  {
+    // Dictar de punta a punta con audio SINTÉTICO (un tono de 440 Hz en lugar del micrófono) contra el servidor de voz falso:
+    // pulsar empieza, la tira enseña el texto provisional, pulsar otra vez deja la frase final en el cursor (detrás de lo que ya
+    // había escrito) y NO envía nada: ningún bloque de usuario nuevo y ninguna sesión. Lo que viajó al servidor es lo medido
+    // en el endpoint real: PCM de 16 kHz, idioma de la interfaz, interinos tipados, el token de la cuenta, el UA del CLI sin
+    // las cabeceras de la app, y la carpeta de la conversación como término de ayuda.
+    name: 'Micrófono: dictar con audio sintético inserta la transcripción en el cursor sin enviar',
+    state: { tabs: 1 },
+    async run(page, context) {
+      if (FAKE_VOICE === null) return VOICE_NOT_RUNNABLE;
+      const primera = FAKE_VOICE.connections.length;
+      const previo = await activeTabFacts(page);
+      try {
+        FAKE_VOICE.setScenario('ok');
+        await installSyntheticMicrophone(page);
+        await typeInPrompt(page, 'Antes ');
+        await startDictation(page, 'Hola Mage,');
+        const sinInsertar = await promptDocument(page);
+        await page.screenshot({ path: context.screenshot.replace(/\.png$/, '-dictando.png') });
+        await stopDictation(page);
+        const documento = await promptDocument(page);
+        const enPantalla = await promptText(page);
+        const tras = await activeTabFacts(page);
+        const idioma = await page.evaluate(async () => (await window.mage.getUiLanguage()).language);
+        const conexion = FAKE_VOICE.connections[primera];
+        const query = new URLSearchParams(conexion?.query ?? '');
+        const carpeta = path.basename(previo.cwd).replaceAll(',', ' ');
+        const medido = {
+          mientrasDicta: sinInsertar, documento, enPantalla, bloquesDeUsuario: tras.users - previo.users, sesion: tras.session,
+          conexiones: FAKE_VOICE.connections.length - primera, query: conexion?.query, bearer: conexion?.hasBearerTestToken, userAgent: conexion?.userAgent,
+          cabeceras: conexion?.headerNames, keyterms: conexion?.keyterms, esperadoKeyterms: carpeta, bytes: conexion?.audioBytes, closeStream: conexion?.closeStream,
+        };
+        const ok = sinInsertar === 'Antes ' && documento === `Antes ${FAKE_VOICE_PHRASE}` && enPantalla === documento
+          && medido.bloquesDeUsuario === 0 && tras.session === null && medido.conexiones === 1
+          && query.get('encoding') === 'linear16' && query.get('sample_rate') === '16000' && query.get('channels') === '1'
+          && query.get('language') === idioma && query.get('forward_interims') === 'typed'
+          && conexion.hasBearerTestToken === true && String(conexion.userAgent).startsWith('claude-code/')
+          && !conexion.headerNames.includes('x-app') && !conexion.headerNames.includes('anthropic-client-platform')
+          && conexion.keyterms === carpeta && conexion.audioBytes > 0 && conexion.audioBytes % 2 === 0 && conexion.closeStream === true;
+        return { ok, detail: JSON.stringify(medido) };
+      } finally {
+        await resetDictation(page);
+      }
+    },
+  },
+  {
+    // La organización de la cuenta ha desactivado la voz (el servidor falso contesta 403 al abrir y al diagnosticar): sale la
+    // alerta con el texto de `voice.errors.policyDisabled`, el borrador no cambia y el botón vuelve a reposo.
+    name: 'Micrófono: con la voz desactivada por la organización avisa y no inserta nada',
+    state: { tabs: 1 },
+    async run(page) {
+      if (FAKE_VOICE === null) return VOICE_NOT_RUNNABLE;
+      try {
+        FAKE_VOICE.setScenario('policy403');
+        await installSyntheticMicrophone(page);
+        await typeInPrompt(page, 'Antes ');
+        await dictationButton(page).click();
+        const aviso = page.locator('[data-dictation-notice="error"]');
+        await aviso.waitFor({ state: 'visible', timeout: VOICE_WAIT_MS });
+        await waitDictationState(page, 'idle');
+        const medido = { texto: (await aviso.textContent())?.trim(), rol: await aviso.getAttribute('role'), documento: await promptDocument(page), tira: await page.locator('[data-dictation-preview]').count() };
+        const ok = medido.texto?.startsWith(ui('voice.errors.policyDisabled')) === true && medido.rol === 'alert' && medido.documento === 'Antes ' && medido.tira === 0;
+        return { ok, detail: JSON.stringify(medido) };
+      } finally {
+        await resetDictation(page);
+      }
+    },
+  },
+  {
+    // Cortes al parar: el servidor cierra con 1011 al recibir `CloseStream`, sin mandar el texto final. Lo dictado hasta
+    // entonces NO se pierde: se inserta (con lo provisional que había) y junto al prompt sale el aviso de que la
+    // transcripción puede estar incompleta, que es un aviso (`status`), no un error.
+    name: 'Micrófono: un corte al parar inserta lo dictado y enseña el aviso de transcripción incompleta',
+    state: { tabs: 1 },
+    async run(page) {
+      if (FAKE_VOICE === null) return VOICE_NOT_RUNNABLE;
+      try {
+        FAKE_VOICE.setScenario('dropOnStop');
+        await installSyntheticMicrophone(page);
+        await typeInPrompt(page, 'Antes ');
+        await startDictation(page, 'Hola');
+        await stopDictation(page);
+        const aviso = page.locator('[data-dictation-notice="warning"]');
+        await aviso.waitFor({ state: 'visible', timeout: VOICE_WAIT_MS });
+        const medido = { texto: (await aviso.textContent())?.trim(), rol: await aviso.getAttribute('role'), errores: await page.locator('[data-dictation-notice="error"]').count(), documento: await promptDocument(page) };
+        const ok = medido.texto?.startsWith(ui('voice.warnings.incomplete')) === true && medido.rol === 'status' && medido.errores === 0 && medido.documento.startsWith('Antes Hola');
+        return { ok, detail: JSON.stringify(medido) };
+      } finally {
+        await resetDictation(page);
+      }
+    },
+  },
+  {
+    // Escape con el dictado activo lo CANCELA (no inserta nada) y es suyo: no llega al atajo global que interrumpe el turno.
+    // Con un turno en marcha (estado `streaming` sembrado y la acción de interrumpir sustituida por un contador) el primer
+    // Escape cancela el dictado y no interrumpe; el segundo, ya sin dictado, sí interrumpe (control positivo del atajo).
+    name: 'Micrófono: Escape cancela el dictado sin insertar nada ni interrumpir el turno',
+    state: { tabs: 1 },
+    async run(page) {
+      if (FAKE_VOICE === null) return VOICE_NOT_RUNNABLE;
+      try {
+        FAKE_VOICE.setScenario('ok');
+        await installSyntheticMicrophone(page);
+        await page.evaluate(() => {
+          window.__vgInterrupts = 0;
+          window.__mageDev.store.setState((state) => ({
+            interruptActiveSession: () => { window.__vgInterrupts += 1; },
+            statusByChat: { ...state.statusByChat, [state.activeTabId]: 'streaming' },
+          }));
+        });
+        await typeInPrompt(page, 'Antes ');
+        await startDictation(page, 'Hola');
+        await page.keyboard.press('Escape');
+        await page.locator('[data-dictation-preview]').waitFor({ state: 'detached', timeout: VOICE_WAIT_MS });
+        await waitDictationState(page, 'idle');
+        const interrupcionesTrasCancelar = await page.evaluate(() => window.__vgInterrupts);
+        const documento = await promptDocument(page);
+        await page.keyboard.press('Escape');
+        await page.waitForFunction(() => window.__vgInterrupts === 1, undefined, { timeout: CONFIG.actionTimeoutMs }).catch(() => undefined);
+        const interrupcionesTrasSegundo = await page.evaluate(() => window.__vgInterrupts);
+        const ok = interrupcionesTrasCancelar === 0 && documento === 'Antes ' && interrupcionesTrasSegundo === 1;
+        return { ok, detail: `interrupcionesTrasCancelar=${interrupcionesTrasCancelar} documento=${JSON.stringify(documento)} interrupcionesTrasSegundoEscape=${interrupcionesTrasSegundo}` };
+      } finally {
+        await resetDictation(page);
+      }
     },
   },
   {
@@ -15760,6 +15924,87 @@ async function promptDocument(page) {
   return page.evaluate(() => { const s = window.__mageDev.store.getState(); return s.draftByChat[s.activeTabId]?.text ?? ''; });
 }
 
+// --- Micrófono (dictado): servidor de voz falso y audio sintético --------------------------------------------------
+
+// Servidor de voz falso de la tanda. Solo existe con el HOME de prueba: sin él, main ignora MAGE_TEST_VOICE_URL y el
+// dictado iría al servicio real.
+let FAKE_VOICE = null;
+const VOICE_WAIT_MS = 15_000;
+const SYNTHETIC_TONE_HZ = 440;
+const VOICE_NOT_RUNNABLE = { ok: false, notRunnable: true, detail: 'HOME real: el dictado iría al servicio real, no se ejecuta' };
+
+// El micrófono real no se abre nunca: `getUserMedia` devuelve un tono de 440 Hz generado en la propia página.
+async function installSyntheticMicrophone(page) {
+  await page.evaluate(async (hz) => {
+    const context = new AudioContext();
+    await context.resume();
+    const oscillator = context.createOscillator();
+    oscillator.frequency.value = hz;
+    const destination = context.createMediaStreamDestination();
+    oscillator.connect(destination);
+    oscillator.start();
+    window.__vgSyntheticMic = { context, oscillator };
+    navigator.mediaDevices.getUserMedia = async () => destination.stream;
+  }, SYNTHETIC_TONE_HZ);
+}
+
+async function removeSyntheticMicrophone(page) {
+  await page.evaluate(() => {
+    const mic = window.__vgSyntheticMic;
+    if (mic === undefined) return;
+    delete navigator.mediaDevices.getUserMedia;
+    mic.oscillator.stop();
+    void mic.context.close();
+    delete window.__vgSyntheticMic;
+  });
+}
+
+const dictationButton = (page) => page.locator('[data-dictation-button]');
+
+function waitDictationState(page, state) {
+  return page.locator(`[data-dictation-button][data-dictation-state="${state}"]`).waitFor({ state: 'attached', timeout: VOICE_WAIT_MS });
+}
+
+// Pulsa el micrófono y espera a que escuche y a que la tira ya enseñe `needle` (lo dictado hasta ahora).
+async function startDictation(page, needle) {
+  await dictationButton(page).click();
+  await waitDictationState(page, 'listening');
+  await page.waitForFunction((text) => document.querySelector('[data-dictation-preview]')?.textContent?.includes(text) === true, needle, { timeout: VOICE_WAIT_MS });
+}
+
+// Pulsa el micrófono otra vez y espera a que el dictado vuelva a reposo (el texto ya está en el prompt).
+async function stopDictation(page) {
+  await dictationButton(page).click();
+  await waitDictationState(page, 'idle');
+}
+
+// Deja el dictado como estaba aunque la comprobación fallara a medias: lo cancela con Escape, suelta el micrófono falso y
+// devuelve el servidor al guion normal.
+async function resetDictation(page) {
+  FAKE_VOICE?.setScenario('ok');
+  if (await page.locator('[data-dictation-preview]').count() > 0) {
+    await page.keyboard.press('Escape');
+    await page.locator('[data-dictation-preview]').waitFor({ state: 'detached', timeout: VOICE_WAIT_MS });
+  }
+  await removeSyntheticMicrophone(page);
+}
+
+async function activeTabFacts(page) {
+  return page.evaluate(() => {
+    const state = window.__mageDev.store.getState();
+    const tab = state.tabs.find((item) => item.id === state.activeTabId);
+    return { cwd: tab?.cwd ?? '', users: (state.blocksByChat[state.activeTabId] ?? []).filter((block) => block.kind === 'user').length, session: state.sessionIdByChat[state.activeTabId] ?? null };
+  });
+}
+
+// Cuenta los botones del micrófono cuando ya han dejado de cambiar: espera a `expected` y, si no llega, devuelve lo que hay.
+async function dictationButtonCount(page, expected) {
+  await page.waitForFunction((n) => document.querySelectorAll('[data-dictation-button]').length === n, expected, { timeout: CONFIG.actionTimeoutMs }).catch(() => undefined);
+  return dictationButton(page).count();
+}
+
+const VOICE_BUTTON_PROVIDER = { id: 'custom:vg-microfono', label: 'VG micrófono' };
+
 // Escribe en el editor sin pulsar Enter jamas. `click` para enfocar y `type` para que pase por el
 // mismo camino de teclado que usaria una persona (que es justo lo que hay que medir del puente).
 // Retardo entre teclas al escribir en el prompt. NO es cosmetico: el input es un `contenteditable`
@@ -19988,6 +20233,9 @@ async function main() {
     if (DESIGN_SHOTS === null) seedTestAccounts(HARNESS_HOME);
     else seedDesignHome(HARNESS_HOME);
     process.env.MAGE_TEST_HOME = HARNESS_HOME;
+    // El dictado de la app va a este servidor falso de loopback (solo vale sin empaquetar y con el HOME de prueba).
+    FAKE_VOICE = await startFakeVoiceServer();
+    process.env.MAGE_TEST_VOICE_URL = FAKE_VOICE.url;
   }
   prunePreviousProfiles(userDataDir);
   if (DESIGN_SHOTS === null) seedCommandCatalog(userDataDir);
@@ -20112,6 +20360,7 @@ async function main() {
     if (browser !== null) await browser.close().catch(() => {});
     if (!keepOpen) killTree(child);
     else console.log('[verify:gui] --keep: la app sigue abierta; ciérrala tú.');
+    await FAKE_VOICE?.close();
   }
 
   const notRunnable = results.filter((result) => result.notRunnable === true);

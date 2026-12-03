@@ -55,6 +55,13 @@ import { documentKindOfBytes, planFileAttach, type DocumentKind } from '@shared/
 import { useMentionSuggestions } from '../useMentionSuggestions';
 import { MentionPopover } from './MentionPopover';
 import { SNIFF_BYTES, type MentionCandidate } from '@shared/mentions';
+import { MicButton } from '../voice/MicButton';
+import { DictationPreview } from '../voice/DictationPreview';
+import { DictationNoticeLine } from '../voice/DictationNoticeLine';
+import { usePromptDictation } from '../voice/usePromptDictation';
+import { dictateAction } from '../voice/dictationActions';
+import { insertDictation } from '../voice/dictationPrompt';
+import type { DictationInsertTarget } from '../voice/useDictation';
 
 // Referencia ESTABLE para el selector de zustand (un array nuevo por render seria un bucle).
 const NO_MODELS: readonly ProviderModel[] = [];
@@ -328,6 +335,18 @@ export function PromptBar({ fileDropRef }: PromptBarProps = {}): React.JSX.Eleme
   const isMac = isMacPlatform();
   const queueKeys = shortcutText('prompt.send', keybindingOverrides, isMac);
   const sendNowKeys = shortcutText('prompt.sendNow', keybindingOverrides, isMac);
+  const dictateKeys = shortcutText('prompt.dictate', keybindingOverrides, isMac);
+  // Lo dictado entra en el cursor de la pestaña de origen, o al final de su borrador si el usuario ya se fue. Nunca se envía.
+  const insertDictated = (dictated: string, where: DictationInsertTarget): void => {
+    const latest = draftOf(where.tabId);
+    const editor = where.tabId === activeTabId ? editorRef.current : null;
+    const placed = insertDictation({ draftText: latest.text, editor: editor?.getTextState() ?? null, atCursor: where.atCursor }, dictated);
+    if (editor !== null && where.atCursor) {
+      editor.applyTextState(placed);
+      editor.focus();
+    } else setDraft(where.tabId, { ...latest, text: placed.value });
+  };
+  const dictation = usePromptDictation({ tab: activeTab, tabId: activeTabId, accounts, onInsert: insertDictated });
   // Catalogo efectivo de comandos "/" (D4): manda lo que la sesion declaro; la lista curada solo
   // aporta descripciones y sirve de fallback mientras no hay init. Memoizado: reconstruirlo en cada
   // tecla pulsada seria ordenar 60 entradas por pulsacion.
@@ -668,6 +687,8 @@ export function PromptBar({ fileDropRef }: PromptBarProps = {}): React.JSX.Eleme
       case 'prompt.cyclePermissionMode':
         if (isClaude || isRuntime) cyclePermissionMode();
         return true;
+      case 'prompt.dictate':
+        return dictateAction(dictation.available && !disabled, dictation.toggle);
       default:
         return false;
     }
@@ -839,6 +860,8 @@ export function PromptBar({ fileDropRef }: PromptBarProps = {}): React.JSX.Eleme
         </div>
       )}
 
+      {dictation.notice !== null && <DictationNoticeLine notice={dictation.notice} onDismiss={dictation.dismissNotice} />}
+
       {readOnlyLock !== null && <ReadOnlyLockNotice profile={readOnlyLock.profile} />}
       {ownerMissing && <div role="status" data-host-owner="missing" className="mb-[6px] flex items-center gap-[8px] rounded-[7px] border border-mg-warn-border bg-mg-warn-bg px-[10px] py-[5px] text-[11px] text-mg-warn-text">{t('chat.hostOwner.accountMissing', { account: activeTab.accountAlias })}</div>}
       {readOnlyLock === null && lockReclaimed && <ReclaimedLockNotice />}
@@ -889,6 +912,8 @@ export function PromptBar({ fileDropRef }: PromptBarProps = {}): React.JSX.Eleme
           <DocumentChips documents={draft.documents} onRemove={removeDocumentChip} onUsePath={(document) => swapAttachmentForPath({ kind: 'document', path: document.path })} />
         </div>
       )}
+
+      <DictationPreview view={dictation.view} onCancel={dictation.cancel} />
 
       {/* La caja del input: «+» (acciones y adjuntar) · editor · enviar. Los dos botones van pegados al FONDO
           (`items-end`): el texto crece hacia arriba sin moverlos, y encima de enviar no hay nada.
@@ -972,6 +997,7 @@ export function PromptBar({ fileDropRef }: PromptBarProps = {}): React.JSX.Eleme
             onPasteFiles={addPastedFiles}
           />
         </Suspense>
+        {dictation.available && <MicButton state={dictation.view.state} keys={dictateKeys} disabled={disabled} onToggle={dictation.toggle} />}
         <SendControls
           running={running}
           canInterrupt={canInterrupt}

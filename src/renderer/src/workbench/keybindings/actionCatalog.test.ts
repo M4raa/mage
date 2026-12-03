@@ -55,6 +55,27 @@ describe('conversation.nextNeeding', () => {
   });
 });
 
+describe('prompt.dictate', () => {
+  it('catalogo_dictate_esCmdOrCtrlShiftMEnElScopePrompt', () => {
+    const action = KEYBINDING_ACTIONS.find((a) => a.id === 'prompt.dictate');
+
+    expect(action).toMatchObject({ scope: 'prompt', defaultKeys: 'CmdOrCtrl+Shift+M', rebindable: true });
+  });
+
+  it('catalogo_dictate_ningunaOtraAccionUsaSuTecla', () => {
+    const sameKeys = KEYBINDING_ACTIONS.filter((a) => a.defaultKeys === 'CmdOrCtrl+Shift+M');
+
+    expect(sameKeys.map((a) => a.id)).toEqual(['prompt.dictate']);
+  });
+
+  it('catalogo_dictate_tieneEtiquetaYCategoriaDelPrompt', () => {
+    const action = KEYBINDING_ACTIONS.find((a) => a.id === 'prompt.dictate');
+
+    expect(action?.label).toBeTruthy();
+    expect(action?.category).toBe(KEYBINDING_ACTIONS.find((a) => a.id === 'prompt.send')?.category);
+  });
+});
+
 describe('prompt.sendNow (G-U1)', () => {
   it('catalogo_sendNow_esCmdOrCtrlEnterEnElScopePrompt', () => {
     const action = KEYBINDING_ACTIONS.find((a) => a.id === 'prompt.sendNow');

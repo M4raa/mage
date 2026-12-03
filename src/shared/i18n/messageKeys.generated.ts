@@ -1671,6 +1671,7 @@ export interface MessageValues {
   readonly "menu.action.permissionCycleMode": never;
   readonly "menu.action.permissionDeny": never;
   readonly "menu.action.promptCyclePermissionMode": never;
+  readonly "menu.action.promptDictate": never;
   readonly "menu.action.promptIndent": never;
   readonly "menu.action.promptOutdent": never;
   readonly "menu.action.promptSend": never;
@@ -1851,6 +1852,15 @@ export interface MessageValues {
   readonly "prompt.costAdvice.effortPlain": { readonly "level": string | number };
   readonly "prompt.costAdvice.heavierModel": { readonly "from": string | number; readonly "to": string | number };
   readonly "prompt.costAdvice.modelChanged": { readonly "model": string | number };
+  readonly "prompt.dictate.cancel": never;
+  readonly "prompt.dictate.listening": never;
+  readonly "prompt.dictate.previewLabel": never;
+  readonly "prompt.dictate.start": never;
+  readonly "prompt.dictate.starting": never;
+  readonly "prompt.dictate.stop": never;
+  readonly "prompt.dictate.stopping": never;
+  readonly "prompt.dictate.tipStart": { readonly "keys": string | number };
+  readonly "prompt.dictate.tipStop": { readonly "keys": string | number };
   readonly "prompt.documents.remove": { readonly "name": string | number };
   readonly "prompt.editor.ariaLabel": never;
   readonly "prompt.effort.ariaLabel": never;

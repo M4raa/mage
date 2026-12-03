@@ -12,6 +12,7 @@
 //   policy403   el upgrade y el GET responden 403 (organización sin voz).
 //   expired401  el upgrade y el GET responden 401 (token caducado).
 //   drop        cierra con 1011 a media frase.
+//   dropOnStop  al recibir `CloseStream` cierra con 1011 sin mandar el texto final (se pierde el final de lo dicho).
 // `GET /__stats` devuelve una entrada por conexión: query, nombres de cabeceras, `hasBearerTestToken` (booleano, NUNCA el
 // valor), `userAgent`, `keyterms`, bytes de audio, número de `KeepAlive` y si llegó `CloseStream`.
 //
@@ -26,7 +27,7 @@ import { listenLoopback } from './lib/loopbackListen.mjs';
 import { TEST_ACCOUNT_TOKEN } from './lib/profileSeed.mjs';
 
 export const FAKE_VOICE_PHRASE = 'Hola Mage, esto es una prueba de dictado por voz.';
-export const FAKE_VOICE_SCENARIOS = ['ok', 'policy403', 'expired401', 'drop'];
+export const FAKE_VOICE_SCENARIOS = ['ok', 'policy403', 'expired401', 'drop', 'dropOnStop'];
 const STREAM_PATH = '/api/ws/speech_to_text/voice_stream';
 const WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
 const BYTES_PER_INTERIM = 3200;
@@ -117,6 +118,7 @@ function serveConnection(socket, record, scenario) {
     if (type === 'KeepAlive') record.keepAlives += 1;
     if (type !== 'CloseStream') return;
     record.closeStream = true;
+    if (scenario() === 'dropOnStop') return closeWith(1011);
     sendJson({ type: 'TranscriptText', data: FAKE_VOICE_PHRASE });
     sendJson({ type: 'TranscriptEndpoint' });
     setTimeout(() => closeWith(1000), CLOSE_DELAY_MS);
