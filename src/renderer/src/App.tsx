@@ -119,20 +119,16 @@ function SplitLayoutView({
     // Cada hoja es un GRUPO: su propia barra de pestañas encima de su panel. Antes la barra era una
     // sola y comun, asi que al dividir los dos paneles obedecian a la misma lista — que es justo lo
     // que el usuario pidio arreglar ("cada espacio reacciona a su barra de pestañas").
-    // El redondeo y el recorte viven AQUI y no en el contenedor del centro (peticion del usuario,
-    // 2026-09-20): con el radio puesto solo fuera, al dividir salian dos rectangulos pegados dentro de
-    // una caja redondeada — solo las dos esquinas de los extremos se veian curvas. Cada espacio de
-    // trabajo (su barra de pestañas y su chat) es una ventana flotante con sus cuatro esquinas.
+    // El recorte vive AQUI y no en el contenedor del centro: cada espacio de trabajo (su barra de
+    // pestañas y su chat) es una hoja con su propia caja. En la Hoja continua las hojas se tocan, sin
+    // radio ni hueco (`--mg-radius-island` y `--mg-shell-gap`); al dividir, las separa la divisoria de
+    // 1 px de `SplitPaneResizeHandle`, asi que la hoja no lleva borde propio.
     return (
       <div
         // Ancla del harness: medir "la ventana de este panel" por el padre de su barra de pestañas
         // acababa midiendo el scroller de la barra (medido: radio 0 y una caja que no era la del panel).
         data-workspace="pane"
-        // El BORDE es lo que hace que se lea como ventana: el hueco de 3 px es del color del shell
-        // (`--color-mg-window`) y el panel tambien, asi que sin filete no habia nada que distinguir y el
-        // conjunto seguia pareciendo una superficie plana con una raya. Con el, cada espacio tiene
-        // contorno propio y el redondeo se ve.
-        className="mg-island flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden border border-mg-border bg-mg-window"
+        className="mg-island flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-mg-window"
       >
         <TabBar tabIds={layout.tabIds} paneActiveTabId={layout.activeTabId} path={path} />
         {/* La pseudo-pestaña de novedades no es una conversacion: su panel no lleva chat ni prompt. */}
@@ -157,9 +153,9 @@ function SplitLayoutView({
     <div
       ref={containerRef}
       style={splitRatioVars(layout.ratio)}
-      // `gap-[3px]`: el mismo hueco que separa las islas del shell. Sin el, las dos ventanas quedan
-      // pegadas por la divisoria de 1 px y sus esquinas interiores se tocan.
-      className={`flex min-h-0 min-w-0 flex-1 gap-[3px] ${layout.direction === 'row' ? 'flex-row' : 'flex-col'}`}
+      // El mismo hueco de la cascara (`--mg-shell-gap`, hoy 0): las dos hojas quedan pegadas a la
+      // divisoria de 1 px.
+      className={`flex min-h-0 min-w-0 flex-1 gap-[var(--mg-shell-gap)] ${layout.direction === 'row' ? 'flex-row' : 'flex-col'}`}
     >
       <div className={paneClass} style={{ ...paneMin, flexGrow: `var(${SPLIT_A_VAR})`, flexBasis: 0 }}>
         <SplitLayoutView layout={layout.a} path={[...path, 'a']} activeTabId={activeTabId} hasSplit={hasSplit} />
@@ -270,33 +266,26 @@ export function App(): React.JSX.Element {
   return (
     <div className="flex h-full flex-col bg-mg-window text-mg-body">
       <TitleBar />
-      {/* El hueco de 3px es lo que HACE VISIBLE el redondeo de las islas: hasta ahora se separaban con
-          un borde de 1px, asi que una esquina redondeada quedaba tapada por la isla de al lado y el
-          radio no se notaba. El fondo que asoma por las juntas es `bg-mg-window`, el mismo del shell.
-          El hueco es AHORA tambien vertical (`py`): con el redondeo puesto pero pegadas arriba a la
-          barra de titulo y abajo a la de estado —que son de otro color—, las esquinas de arriba y de
-          abajo se leian como angulos rectos. Una isla que toca el borde no parece flotar.
-
-          MARCO CONTINUO (2026-09-21, feedback del usuario: "los menús laterales siguen siendo un ángulo
-          recto"). Los rails NO se redondean: se funden con la barra de titulo y la de estado —las tres
-          piezas ya compartian el token `bg-mg-rail`— y forman UN marco de una pieza con las islas
-          redondeadas flotando dentro. Por eso esta fila ya NO lleva padding: los rails tienen que tocar
-          arriba, abajo y su borde de la ventana. El hueco de 3px baja a la columna de contenido. */}
+      {/* HOJA CONTINUA: la cabecera, las tiras de iconos, las zonas, el centro y la barra de estado se
+          tocan, sin islas ni hueco entre ellas, y cada una se separa de la vecina por una linea de 1 px
+          (`--color-mg-border`). El hueco (`--mg-shell-gap`) y el radio (`--mg-radius-island`) son tokens
+          y hoy valen 0. Las tiras de iconos forman con la cabecera y la barra de estado un marco de una
+          pieza: por eso esta fila no lleva padding y tocan arriba, abajo y su borde de la ventana. */}
       <div className="flex min-h-0 flex-1">
         <AccountRail />
         {/* Columna de contenido: lo que queda DENTRO del marco. El borde compartido de abajo vive aqui
-            dentro, asi que ahora abarca el ancho util entre los dos rails en vez de pasar por debajo de
-            ellos — que es lo que hace que el marco se lea como un marco y no como una U. */}
+            dentro, asi que abarca el ancho util entre las dos tiras en vez de pasar por debajo de
+            ellas. */}
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-          <div className="flex min-h-0 flex-1 gap-[3px] p-[3px]">
+          <div className="flex min-h-0 flex-1 gap-[var(--mg-shell-gap)] p-[var(--mg-shell-gap)]">
             <LeftDock />
             <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-mg-window">
               <SplitCenter />
             </div>
             <RightDockPanes />
           </div>
-          {/* El borde inferior es otra isla: con el mismo hueco a los lados y abajo que el resto. */}
-          <div className="flex shrink-0 p-[0_3px_3px]" data-bottom-dock>
+          {/* El borde inferior es otra zona de la cascara: con el mismo hueco a los lados y abajo. */}
+          <div className="flex shrink-0 px-[var(--mg-shell-gap)] pb-[var(--mg-shell-gap)]" data-bottom-dock>
             <BottomDock />
           </div>
         </div>

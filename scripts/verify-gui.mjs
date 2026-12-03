@@ -4786,14 +4786,14 @@ const CHECKS = [
     },
   },
   {
-    // VENTANAS FLOTANTES (2026-09-20, peticion del usuario): «no sirve de nada redondear los bordes y
-    // dejar los margenes con angulos rectos». Se mide lo que de verdad falla a ojo: el radio en las
-    // CUATRO esquinas de cada espacio de trabajo y que haya hueco a su alrededor por los cuatro lados
-    // —incluido ARRIBA, contra la barra de titulo, que era donde se veia el angulo recto—.
+    // HOJA CONTINUA: los espacios de trabajo se tocan, sin radio ni hueco, y los separa una linea de
+    // 1 px. Se mide el radio en las CUATRO esquinas de cada hoja, que no haya hueco ARRIBA contra la
+    // barra de titulo, que entre las dos hojas haya como mucho el pixel de la divisoria y que la
+    // divisoria se pinte con el token del borde.
     //
     // Mismo contrato de estado que las otras de grupos: divide con dos conversaciones temporales y
     // restaura lo que habia.
-    name: 'Cada espacio de trabajo flota: redondeo en las cuatro esquinas y hueco por los cuatro lados',
+    name: 'Hoja continua: los espacios de trabajo se tocan, sin radio ni hueco, y los separa una linea de 1 px',
     async run(page) {
       const original = await page.evaluate(() => {
         const s = window.__mageDev.store.getState();
@@ -4806,9 +4806,9 @@ const CHECKS = [
         await page.evaluate((a) => window.__mageDev.store.getState().movePaneTab(a, [], 'left'), tabA);
         await page.waitForTimeout(CONFIG.settleMs);
 
-        const medido = await page.evaluate(() => {
+        const medido = await page.evaluate((dividerLabel) => {
           // El espacio de trabajo (barra de pestañas + chat) se marca con `data-workspace` justo para
-          // esto: es la caja que tiene que flotar.
+          // esto: es la caja que se mide.
           const espacios = [...document.querySelectorAll('[data-workspace="pane"]')];
           const radios = espacios.map((nodo) => {
             const estilo = getComputedStyle(nodo);
@@ -4820,25 +4820,32 @@ const CHECKS = [
           // Hueco por arriba: contra la barra de titulo, que es lo que el usuario vio cuadrado.
           const barraTitulo = document.querySelector('[data-titlebar]');
           const topeSuperior = barraTitulo === null ? 0 : barraTitulo.getBoundingClientRect().bottom;
+          // El color del token resuelto por el propio navegador: una sonda con `var(--color-mg-border)`.
+          const sonda = document.createElement('div');
+          sonda.style.backgroundColor = 'var(--color-mg-border)';
+          document.body.appendChild(sonda);
+          const colorDelToken = getComputedStyle(sonda).backgroundColor;
+          sonda.remove();
+          const divisor = document.querySelector(`[role="separator"][aria-label="${dividerLabel}"]`);
           return {
             espacios: espacios.length,
             radios,
             huecoArriba: cajas.map((caja) => Math.round(caja.top - topeSuperior)),
-            // Separacion horizontal entre las dos ventanas. A la derecha NO se mide contra el borde de
-            // la ventana: ahi vive el borde acoplable (otra isla), asi que el hueco util es el que hay
-            // hasta ella, y eso ya lo cubre el hueco entre islas del shell.
+            // Separacion horizontal entre las dos hojas: solo cabe el pixel de la divisoria.
             huecoEntre: cajas.length === 2 ? Math.round(cajas[1].left - cajas[0].right) : null,
-            huecoAbajo: cajas.map((caja) => Math.round(window.innerHeight - caja.bottom)),
+            divisor: divisor === null ? null : getComputedStyle(divisor).backgroundColor,
+            colorDelToken,
           };
-        });
+        }, cssAttr(ui('app.splitLayout.resizeHandleLabel')));
 
-        const todasLasEsquinas = medido.radios.every((esquinas) => esquinas.length === 4 && esquinas.every((radio) => radio >= 4));
+        const todasLasEsquinas = medido.radios.every((esquinas) => esquinas.length === 4 && esquinas.every((radio) => radio === 0));
         const ok =
           medido.espacios === 2 &&
           todasLasEsquinas &&
-          medido.huecoArriba.every((hueco) => hueco >= 3) &&
-          medido.huecoAbajo.every((hueco) => hueco >= 3) &&
-          (medido.huecoEntre ?? 0) >= 3;
+          medido.huecoArriba.every((hueco) => hueco === 0) &&
+          medido.huecoEntre !== null &&
+          medido.huecoEntre <= 1 &&
+          medido.divisor === medido.colorDelToken;
         // Captura CON LA DIVISION PUESTA: la del final de la comprobacion se toma ya restaurada, y de
         // esto justamente hay que poder mirar el resultado (el harness mide, el ojo lo juzga).
         await page.screenshot({ path: path.join(CONFIG.outDir, 'espacios-divididos.png') }).catch(() => {});
@@ -11636,7 +11643,8 @@ const CHECKS = [
         const anchoA2 = await ancho('[data-zone-pane="bottom-a"]');
         const anchoB2 = await ancho('[data-zone-pane="bottom-b"]');
         const divisor = await divisorDe();
-        const util = anchoDock - 6;
+        // Sin hueco de cascara (`--mg-shell-gap` vale 0): el ancho util es el del contenedor entero.
+        const util = anchoDock;
         const ok = Math.abs(anchoA - util) <= 2 && Math.abs(anchoA2 + anchoB2 + divisor - util) <= 4;
         return { ok, detail: JSON.stringify({ anchoA, anchoDock, anchoA2, anchoB2, divisor }) };
       } finally {

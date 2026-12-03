@@ -409,7 +409,7 @@ function Tab({
         {monogram}
       </span>
       {apiBilled && (
-        <span data-tab-api-billed="true" className="flex-none rounded-[4px] border border-mg-warn px-[4px] text-ui-3xs leading-[13px] text-mg-warn">
+        <span data-tab-api-billed="true" className="flex-none rounded-[4px] bg-mg-sel px-[4px] text-ui-3xs leading-[13px] text-mg-body">
           {apiBilledLabel()}
         </span>
       )}

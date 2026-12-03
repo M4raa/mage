@@ -33,7 +33,7 @@ export function TitleBar(): React.JSX.Element {
 
   return (
     <div
-      // Ancla del harness: la cabecera propia es contra lo que se mide el hueco superior de las islas
+      // Ancla del harness: la cabecera propia es contra lo que se mide el hueco superior de las hojas
       // (un `header` a secas casaba con la cabecera del panel de conversaciones).
       data-titlebar=""
       // `app-region: drag` hace arrastrable la cabecera (como la nativa que sustituye); cada control

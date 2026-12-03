@@ -17,8 +17,9 @@ const RIGHT_ANCHOR: Anchor = 'right';
 const BOTTOM_ANCHOR: Anchor = 'bottom';
 
 // Los PANES del borde derecho, separados de su stripe de iconos (2026-09-21). Van aparte porque en el
-// marco continuo no viven en la misma caja: los panes flotan DENTRO del hueco de 3 px, como el resto de
-// islas, mientras que la stripe es parte del marco y toca la barra de titulo y la de estado. Separarlos
+// marco continuo no viven en la misma caja: los panes van DENTRO del hueco de la cascara
+// (`--mg-shell-gap`), como el resto de zonas, mientras que la stripe es parte del marco y toca la barra de
+// titulo y la de estado. Separarlos
 // no cuesta estado: `SplitZones` lo lee todo del store, no de `RightDock`.
 export function RightDockPanes(): React.JSX.Element {
   const t = useT();

@@ -147,11 +147,12 @@
   --mg-shadow-modal: 0 16px 36px rgba(0, 0, 0, 0.42);
   --mg-shadow-pop: 0 16px 36px rgba(0, 0, 0, 0.42);
 
-  /* Radio de las ISLAS (paneles de los bordes, dock de abajo, barra de estado, el centro). UN solo
-     numero para todas: si cada isla elige el suyo, el conjunto se ve descuadrado. Es un redondeo
-     LIGERO a proposito — la app es una rejilla de superficies pegadas, no una baraja de tarjetas.
-     NO es el radio de los controles (botones, inputs, popovers), que siguen con el suyo propio. */
-  --mg-radius-island: 7px;
+  /* Cascara de la «Hoja continua»: las zonas (paneles de los bordes, dock de abajo, espacios de
+     trabajo del centro) se tocan y las separa una linea de 1 px, sin hueco entre ellas ni radio en sus
+     esquinas. Los dos valores son tokens para que una variante con huecos y redondeo sea cambiar
+     numeros, no componentes. El radio NO es el de los controles (botones, inputs, popovers). */
+  --mg-radius-island: 0px;
+  --mg-shell-gap: 0px;
 
   /* Estado del servicio / severidad de uso */
   --mg-warn: #e6ad52;
@@ -408,9 +409,9 @@ body {
   }
 }
 
-/* Isla de la interfaz: una superficie de primer nivel del workbench. Solo el radio; el recorte del
-   contenido NO se fuerza aqui porque hay islas (la barra de estado) que sacan popovers por encima de
-   su propio borde y `overflow: hidden` se los comeria. La isla que pinte fondos hasta el borde
+/* Zona de la cascara: una superficie de primer nivel del workbench. Solo el radio (hoy 0); el recorte
+   del contenido NO se fuerza aqui porque hay zonas (la barra de estado) que sacan popovers por encima
+   de su propio borde y `overflow: hidden` se los comeria. La zona que pinte fondos hasta el borde
    (una barra de pestañas, por ejemplo) anade ademas `overflow-hidden` en su className. */
 .mg-island {
   border-radius: var(--mg-radius-island);

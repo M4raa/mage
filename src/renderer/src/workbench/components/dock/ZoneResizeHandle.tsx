@@ -137,12 +137,11 @@ export function ZoneResizeHandle({ anchor, sizePx, paneRef, onCommit, ariaLabel,
       onPointerDown={onPointerDown}
       onKeyDown={onKeyDown}
       style={orientation === 'vertical' ? { width: RESIZE_HANDLE_THICKNESS_PX } : { height: RESIZE_HANDLE_THICKNESS_PX }}
-      // INVISIBLE en reposo (2026-09-21, feedback del usuario: "es visible todo el rato y encima es muy
-      // grueso"). El grosor NO baja: 3 px es ya el minimo razonable para agarrarlo con el raton, y
-      // adelgazar la zona sensible para que se vea menos seria cambiar un defecto visual por uno de
-      // uso. Lo que se quita es el RELLENO: en reposo deja pasar el fondo del shell, o sea se lee como
-      // el mismo hueco de 3 px que separa las islas entre si, y solo se pinta cuando el puntero o el
-      // foco estan encima — que es cuando la linea significa algo. Es lo que hacen VS Code y JetBrains.
+      // INVISIBLE en reposo (feedback del usuario: "es visible todo el rato y encima es muy grueso").
+      // El grosor NO baja: 3 px es ya el minimo razonable para agarrarlo con el raton, y adelgazar la
+      // zona sensible para que se vea menos seria cambiar un defecto visual por uno de uso. Lo que se
+      // quita es el RELLENO: en reposo deja pasar el fondo del shell y solo se pinta cuando el puntero
+      // o el foco estan encima — que es cuando la linea significa algo. Es lo que hacen VS Code y JetBrains.
       className={`shrink-0 bg-transparent outline-none transition-colors duration-100 ease-out hover:bg-mg-focus focus-visible:bg-mg-focus ${
         orientation === 'vertical' ? 'cursor-col-resize' : 'cursor-row-resize'
       }`}
