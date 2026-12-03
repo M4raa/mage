@@ -1,8 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { AccountInfo } from '@shared/accounts';
 import { UserFacingError, localized } from '@shared/i18n/localizedText';
 import {
-  ARTIFACT_LIST_TTL_MS, ArtifactsService, artifactAccountIds, findArtifactByUrl, listPath, normalizeArtifactUrl, toArtifactPage, toArtifactSummary, toThumbnailRef,
+  ARTIFACT_LIST_TTL_MS, ArtifactsService, findArtifactByUrl, listPath, normalizeArtifactUrl, toArtifactPage, toArtifactSummary, toThumbnailRef,
 } from './artifactsService';
 
 const MINE = '/home/u/.claude';
@@ -22,13 +21,6 @@ function row(overrides: Record<string, unknown> = {}): Record<string, unknown> {
     thumbnail_url: 'https://x.frame.claudeusercontent.com/_f/1/_thumb.img?t=SECRET',
     view_count: 3,
     ...overrides,
-  };
-}
-
-function account(overrides: Partial<AccountInfo>): AccountInfo {
-  return {
-    configDir: MINE, name: '.claude', isMain: true, providerId: 'claude', authKind: 'subscription', email: null, org: null,
-    loginStatus: 'logged_in', expiresAt: null, defaultModel: null, ...overrides,
   };
 }
 
@@ -245,28 +237,6 @@ describe('findArtifactByUrl', () => {
   });
 });
 
-describe('artifactAccountIds', () => {
-  it('artifactAccountIds_onlyClaudeSubscriptionsWithSession', () => {
-    // Arrange
-    const accounts = [
-      account({ configDir: 'sub' }),
-      account({ configDir: 'expired', loginStatus: 'expired' }),
-      account({ configDir: 'api', authKind: 'api-key' }),
-      account({ configDir: 'out', loginStatus: 'logged_out' }),
-      account({ configDir: 'codex', providerId: 'codex' }),
-    ];
-
-    // Act
-    const ids = artifactAccountIds(accounts);
-
-    // Assert
-    expect(ids).toEqual(['sub', 'expired']);
-  });
-
-  it('artifactAccountIds_empty_isEmpty', () => {
-    expect(artifactAccountIds([])).toEqual([]);
-  });
-});
 
 describe('ArtifactsService', () => {
   function serviceWith(getJson: (accountId: string, path: string) => Promise<unknown>, clock = { now: 1_000 }): ArtifactsService {

@@ -2902,5 +2902,15 @@
   "usage.view.noApiBilling": "${amount} · no API billing",
   "usage.view.projectionDepleting": "At this rate it runs out in {duration}",
   "usage.view.projectionSafe": "At this rate it will not run out before the reset",
-  "usage.view.windowExhausted": "Window exhausted"
+  "usage.view.windowExhausted": "Window exhausted",
+  "voice.errors.connectFailed": "Could not connect to dictation (status {status})",
+  "voice.errors.connectTimeout": "Dictation took too long to connect",
+  "voice.errors.dropped": "The dictation connection was lost (code {code})",
+  "voice.errors.micDenied": "Mage has no permission to use the microphone: grant it in the system privacy settings",
+  "voice.errors.micUnavailable": "The microphone could not be used. Windows: Settings › Privacy & security › Microphone. macOS: System Settings › Privacy & Security › Microphone. Linux: the system sound settings",
+  "voice.errors.notAvailable": "Dictation only works on Claude subscription accounts that are signed in",
+  "voice.errors.policyDisabled": "Your organization has turned voice off",
+  "voice.errors.server": "The dictation service returned an error (code {code})",
+  "voice.errors.sessionExpired": "This account session has expired and could not be renewed: sign in again",
+  "voice.warnings.incomplete": "The connection dropped at the end: the transcript may be incomplete"
 }

@@ -1,5 +1,4 @@
 import { z } from 'zod';
-import type { AccountInfo } from '@shared/accounts';
 import type { AccountArtifacts, ArtifactKind, ArtifactPage, ArtifactPageResult, ArtifactRel, ArtifactSummary, ArtifactVisibility } from '@shared/artifactLibrary';
 import { foreignText, UserFacingError } from '@shared/i18n/localizedText';
 import type { FrameClient } from './frameClient';
@@ -73,14 +72,6 @@ export function listPath(rel: ArtifactRel, pageToken: string | null): string {
   const query = new URLSearchParams({ rel, kind: LIST_KINDS, sort: LIST_SORT, limit: String(ARTIFACT_LIST_LIMIT) });
   if (pageToken !== null) query.set('page_token', pageToken);
   return `/api/frame/artifacts?${query.toString()}`;
-}
-
-// Cuentas que tienen lista: las de Claude por suscripcion con sesion. Las de clave de API no tienen OAuth de
-// claude.ai: no salen (sin error).
-export function artifactAccountIds(accounts: readonly AccountInfo[]): readonly string[] {
-  return accounts
-    .filter((account) => account.providerId === 'claude' && account.authKind === 'subscription' && account.loginStatus !== 'logged_out')
-    .map((account) => account.configDir);
 }
 
 // Respuesta de la API -> pagina saneada. Filas `soft_deleted`, de otra clase o sin id valido se descartan, como el CLI.

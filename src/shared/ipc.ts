@@ -20,6 +20,7 @@ import type { MageEvent, PermissionDecision, SlashCommandInfo } from './events';
 import type { ArtifactRecord, ConversationPrefs } from './conversationIndex';
 import type { AccountArtifacts, ArtifactOpenResult, ArtifactPage, ArtifactsListParams, ArtifactsMoreParams, ArtifactsOpenParams, ArtifactsThumbnailParams, ArtifactsVisibilityParams, ArtifactsWebLoginParams, ArtifactsWebLogoutParams, ArtifactThumbnail, ArtifactVisibility } from './artifactLibrary';
 import type { MentionPreview, MentionPreviewParams, MentionResolution, MentionResolveParams, MentionSearchParams, MentionSearchResult } from './mentions';
+import type { VoiceChunkParams, VoiceEvent, VoiceStartParams, VoiceStartResult, VoiceStopParams } from './voice';
 import type { AnswerReceipt, CloseReceipt, ConversationId, ConversationSnapshot, QueuedMessage, SendMode, SendReceipt } from './coordination';
 import type { UsageInfo } from './usage';
 import type { StatusInfo } from './status';
@@ -218,6 +219,10 @@ export const IpcChannel = {
   MentionsSearch: 'mentions:search',
   MentionsResolve: 'mentions:resolve',
   MentionsPreview: 'mentions:preview',
+  // Dictado por voz: empezar (invoke), trozos de audio (send, sin respuesta) y parar (invoke). La vuelta es VOICE_EVENT_CHANNEL.
+  VoiceStart: 'voice:start',
+  VoiceChunk: 'voice:chunk',
+  VoiceStop: 'voice:stop',
   // Administracion de conversaciones (#2 de AJUSTES): borrar y mover entre secciones/cuentas.
   ConversationsDelete: 'conversations:delete',
   ConversationsMove: 'conversations:move',
@@ -952,6 +957,9 @@ export const SETTINGS_CHANGED_CHANNEL = 'settings:changed';
 // sin reiniciar.
 export const UI_LANGUAGE_CHANGED_CHANNEL = 'i18n:languageChanged';
 
+// main -> SOLO la ventana que empezó un dictado: transcripción parcial, texto final o error (`VoiceEvent`).
+export const VOICE_EVENT_CHANNEL = 'voice:event';
+
 // main -> UNA ventana: le llega una pestaña movida desde otra. La ventana de origen la quita de su
 // estado; esta la adopta.
 export const WINDOW_TAB_RECEIVED_CHANNEL = 'windows:tabReceived';
@@ -1249,6 +1257,12 @@ export interface MageApi {
   searchMentions(params: MentionSearchParams): Promise<MentionSearchResult>;
   resolveMentions(params: MentionResolveParams): Promise<MentionResolution>;
   previewMention(params: MentionPreviewParams): Promise<MentionPreview>;
+  // Dictado por voz (cuentas de Claude por suscripción). `voiceStart` lanza si la cuenta no tiene voz o falta el permiso del
+  // micrófono; `voiceChunk` no tiene respuesta (un trozo inválido se descarta en main); lo demás llega por `onVoiceEvent`.
+  voiceStart(params: VoiceStartParams): Promise<VoiceStartResult>;
+  voiceChunk(params: VoiceChunkParams): void;
+  voiceStop(params: VoiceStopParams): Promise<void>;
+  onVoiceEvent(listener: (event: VoiceEvent) => void): () => void;
   deleteConversation(params: DeleteConversationParams): Promise<void>;
   moveConversation(params: MoveConversationParams): Promise<MoveConversationResult>;
   // Sigue la MISMA conversación en una cuenta de otro proveedor (formato nativo del destino); la de origen se retira.

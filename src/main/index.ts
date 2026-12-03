@@ -59,6 +59,8 @@ import {
   safeStorage,
   screen,
   powerSaveBlocker,
+  systemPreferences,
+  webContents,
 } from 'electron';
 import {
   CLOSE_PROMPT_CHANNEL,
@@ -73,6 +75,7 @@ import {
   NOTIFICATION_CLICKED_CHANNEL,
   SETTINGS_CHANGED_CHANNEL,
   UI_LANGUAGE_CHANGED_CHANNEL,
+  VOICE_EVENT_CHANNEL,
   TRANSCRIPT_BATCH_CHANNEL,
   WIDGET_ENABLED_CHANGED_CHANNEL,
   WIDGET_FOCUS_TAB_CHANNEL,
@@ -244,7 +247,7 @@ import { TokenRefreshService } from './accounts/tokenRefreshService';
 import { parseStoredOauth } from './accounts/oauthFlow';
 import { defaultLinkDeps, LinkService } from './os/linkService';
 import { resolveClaudeBinary } from './os/claudeBinaryResolver';
-import { scrubAgentEnv, TEST_ANTHROPIC_BASE_URL_ENV } from './os/agentEnv';
+import { scrubAgentEnv, TEST_ANTHROPIC_BASE_URL_ENV, TEST_VOICE_URL_ENV } from './os/agentEnv';
 import { OpenWithService } from './os/openWithService';
 import { buildJumpListCategories, parseJumpListArgs } from './os/jumpList';
 import { UsageService } from './usage/usageService';
@@ -267,7 +270,8 @@ import { CommandCatalogStore } from './state/commandCatalogStore';
 import { closeArtifactWindowsOf, openArtifactWindow, partitionForAccount } from './artifacts/artifactWindow';
 import { forgetClaudeWebPartition, hardenClaudeWebContents, hardenClaudeWebSession, hasClaudeWebSession, onClaudeWebSessionChange } from './artifacts/claudeWeb';
 import { FrameClient } from './artifacts/frameClient';
-import { ArtifactsService, artifactAccountIds } from './artifacts/artifactsService';
+import { ArtifactsService } from './artifacts/artifactsService';
+import { claudeOauthAccountDirs } from './accounts/claudeOauthAccounts';
 import { registerArtifactsIpc } from './artifacts/artifactsIpc';
 import { ArtifactThumbnails } from './artifacts/artifactThumbnails';
 import { ArtifactViewer, type WebSession } from './artifacts/artifactViewer';
@@ -319,6 +323,11 @@ import type { VaultStatus } from './secrets/vaultGate';
 import { assessVaultForProcess } from './secrets/vaultBootstrap';
 import { isCommandOnPath, isExecutableFile } from './os/commandOnPath';
 import { installMediaPermissionHandlers } from './os/mediaPermissions';
+import { ensureMicrophoneAccess } from './os/microphoneAccess';
+import { decideVoiceEndpoint } from './voice/voiceEndpoint';
+import { registerVoiceIpc } from './voice/voiceIpc';
+import { VoiceService } from './voice/voiceService';
+import { createNodeVoiceSocket } from './voice/voiceWebSocket';
 import {
   migrateLegacyProviderKeys,
   parseApiKeySetParams,
@@ -1546,6 +1555,50 @@ const frameClient = new FrameClient({
 });
 const artifactsService = new ArtifactsService({ client: frameClient, now: () => Date.now() });
 const artifactThumbnails = new ArtifactThumbnails({ service: artifactsService, client: frameClient });
+// Dictado por voz de las cuentas de Claude por suscripción. El token solo sale de main, en las cabeceras hacia
+// api.anthropic.com. Con el HOME de prueba no hay red salvo el servidor falso de loopback (`MAGE_TEST_VOICE_URL`).
+const voiceEndpointDecision = decideVoiceEndpoint({
+  value: process.env[TEST_VOICE_URL_ENV],
+  isPackaged: app.isPackaged,
+  testHome: decideTestHome({ env: process.env, isPackaged: app.isPackaged }) ?? undefined,
+});
+if (voiceEndpointDecision.ignored !== undefined) {
+  mainLog('warn', 'Se ignora la URL de pruebas del dictado', { reason: voiceEndpointDecision.ignored });
+}
+function watchWebContents(senderId: number, release: () => void): void {
+  const contents = webContents.fromId(senderId);
+  if (contents === undefined || contents.isDestroyed()) return release();
+  // Destruirse y recargarse sueltan el flujo; el que no ocurra deja de escuchar para no acumular oyentes.
+  const once = (): void => {
+    contents.off('destroyed', once);
+    contents.off('did-start-loading', once);
+    release();
+  };
+  contents.on('destroyed', once);
+  contents.on('did-start-loading', once);
+}
+const voiceService = new VoiceService({
+  accountDirs: () => claudeOauthAccountDirs(listAllAccounts()),
+  readAccessToken: (configDir) => readAccessToken(configDir),
+  readOauthExpiry: (configDir) => readOauthBlock(configDir)?.expiresAt ?? null,
+  // Dev no añade otro renovador de Mage a los tokens de HOME compartidos con la instalada.
+  refreshSession: isDev ? undefined : (configDir) => tokenRefreshService.refresh(configDir),
+  cliVersion: () => resolveClaudeVersion(),
+  uiLanguage: () => getUiLanguageService().current().language,
+  ensureMicrophoneAccess: () => ensureMicrophoneAccess({ platform: process.platform, systemPreferences }),
+  endpoint: voiceEndpointDecision.endpoint,
+  fetch,
+  createSocket: createNodeVoiceSocket,
+  timers: { setTimeout: (fn, ms) => setTimeout(fn, ms), clearTimeout: (handle) => clearTimeout(handle as NodeJS.Timeout) },
+  now: () => Date.now(),
+  newStreamId: () => randomUUID(),
+  emit: (senderId, event) => {
+    const contents = webContents.fromId(senderId);
+    if (contents !== undefined && !contents.isDestroyed()) contents.send(VOICE_EVENT_CHANNEL, event);
+  },
+  watchSender: watchWebContents,
+  log: mainLog,
+});
 const apiUsageStore = new ApiUsageStore({
   read: () => {
     const path = join(app.getPath('userData'), 'api-usage.json');
@@ -3360,7 +3413,13 @@ function registerApplicationIpc(deps: IpcDependencies): void {
     service: artifactsService,
     viewer: artifactViewer,
     thumbnails: artifactThumbnails,
-    accountIds: () => artifactAccountIds(listAllAccounts()),
+    accountIds: () => claudeOauthAccountDirs(listAllAccounts()),
+  });
+  registerVoiceIpc({
+    handle: (channel, listener) => ipcMain.handle(channel, listener),
+    listen: (channel, listener) => ipcMain.on(channel, listener),
+    service: voiceService,
+    log: mainLog,
   });
   registerProjectIpc1(deps);
   registerSharedIpc1();
