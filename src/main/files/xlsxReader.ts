@@ -2,7 +2,7 @@ import { posix } from 'node:path';
 import { unzipSync } from 'fflate';
 import { localized, UserFacingError, wrapError } from '@shared/i18n/localizedText';
 import type { SheetRows, SheetView } from '@shared/ipc';
-import { MAX_SHEET_COLS, MAX_SHEET_ROWS } from '@shared/sheetLimits';
+import { MAX_SHEET_CELLS, MAX_SHEET_COLS, MAX_SHEET_ROWS, sheetRowFits } from '@shared/sheetLimits';
 import { attrReader, decodeXml, firstXmlElement, xmlElements, type XmlElement } from './xmlScan';
 
 // Lectura de una hoja de un libro `.xlsx`/`.xlsm` (un zip de XML) para el visor de solo lectura de Ficheros. Todo en
@@ -27,6 +27,7 @@ export interface XlsxLimits {
   readonly maxUnpackedBytes: number;
   readonly maxRows: number;
   readonly maxCols: number;
+  readonly maxCells: number;
 }
 
 export const XLSX_LIMITS: XlsxLimits = {
@@ -34,6 +35,7 @@ export const XLSX_LIMITS: XlsxLimits = {
   maxUnpackedBytes: 64 * MIB,
   maxRows: MAX_SHEET_ROWS,
   maxCols: MAX_SHEET_COLS,
+  maxCells: MAX_SHEET_CELLS,
 };
 
 const WORKBOOK = 'xl/workbook.xml';
@@ -177,6 +179,7 @@ function parseRow(body: string, shared: readonly string[], maxCols: number): Par
 // con contenido salen vacías. Se para en cuanto aparece contenido pasado el tope de filas, sin leer el resto de la hoja.
 function parseSheet(xml: string, shared: readonly string[], limits: XlsxLimits): SheetRows {
   const rows: string[][] = [];
+  let cells = 0;
   let truncatedRows = false;
   let truncatedCols = false;
   let rowIndex = -1;
@@ -185,12 +188,13 @@ function parseSheet(xml: string, shared: readonly string[], limits: XlsxLimits):
     const parsed = parseRow(row.body, shared, limits.maxCols);
     truncatedCols ||= parsed.truncatedCols;
     if (!parsed.cells.some((cell) => cell !== '')) continue;
-    if (rowIndex >= limits.maxRows) {
+    if (!sheetRowFits(rowIndex, cells, parsed.cells.length, limits)) {
       truncatedRows = true;
       break;
     }
     while (rows.length < rowIndex) rows.push([]);
     rows[rowIndex] = parsed.cells;
+    cells += parsed.cells.length;
   }
   return { rows, truncatedRows, truncatedCols };
 }

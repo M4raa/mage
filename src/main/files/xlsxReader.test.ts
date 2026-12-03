@@ -133,6 +133,33 @@ describe('readXlsx', () => {
     expect(view.truncatedRows).toBe(true);
   });
 
+  const gridRows = (rows: number, cols: number): string =>
+    Array.from({ length: rows }, (_, r) => `<row r="${r + 1}">${Array.from({ length: cols }, (_, c) => `<c r="${columnName(c)}${r + 1}" t="inlineStr"><is><t>${r}.${c}</t></is></c>`).join('')}</row>`).join('');
+  const columnName = (index: number): string => (index >= 26 ? columnName(Math.floor(index / 26) - 1) : '') + String.fromCharCode(65 + (index % 26));
+
+  it('readXlsx_thousandRowsTenCols_allRowsShown', () => {
+    const view = readXlsx(single(gridRows(1000, 10)), 0);
+
+    expect(view.rows).toHaveLength(1000);
+    expect(view.truncatedRows).toBe(false);
+  });
+
+  it('readXlsx_thousandRowsFullWidth_cutByCellBudget', () => {
+    const view = readXlsx(single(gridRows(1000, 200)), 0);
+
+    expect(view.rows).toHaveLength(100);
+    expect(view.truncatedRows).toBe(true);
+  });
+
+  it('readXlsx_fiveRowsThreeHundredCols_fiveRowsTwoHundredColsColsNotice', () => {
+    const view = readXlsx(single(gridRows(5, 300)), 0);
+
+    expect(view.rows).toHaveLength(5);
+    expect(view.rows.every((row) => row.length === 200)).toBe(true);
+    expect(view.truncatedCols).toBe(true);
+    expect(view.truncatedRows).toBe(false);
+  });
+
   it('readXlsx_emptyRowsBeyondRowCap_notTruncated', () => {
     const rows = '<row r="1"><c r="A1"><v>1</v></c></row><row r="4"><c r="A4" s="1"/></row><row r="1048576"/>';
 

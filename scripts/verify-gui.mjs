@@ -8589,7 +8589,8 @@ const CHECKS = [
     // MIDE lo que cuesta pintar una hoja llena (el tope de `sheetLimits.ts`, filas x columnas, sin virtualizar): desde que se
     // pulsa el fichero hasta que todas las celdas estan en el DOM y pintadas (dos fotogramas despues del layout). Incluye la
     // lectura por IPC y el parseo del CSV, asi que es una cota superior de lo que cuesta el pintado. Corre contra la app
-    // construida pero con CDP enganchado y el HOME de prueba. Presupuesto: 1 s. Con 1000 x 200 midio 3,9 s: de ahi el tope.
+    // construida pero con CDP enganchado y el HOME de prueba. Presupuesto: 1 s. Con 1000 x 200 celdas pintadas midio 3,9 s: de ahi
+    // el tope de celdas (el fichero de la prueba trae las filas y columnas maximas y se pintan las que caben en el tope).
     name: 'G9 Ficheros: una hoja llena (el tope de filas por columnas) se pinta en menos de 1 s',
     async run(page) {
       const previo = await page.evaluate(() => {
@@ -8606,7 +8607,10 @@ const CHECKS = [
       const limits = fs.readFileSync(path.join(repoRoot, 'src', 'shared', 'sheetLimits.ts'), 'utf-8');
       const ROWS = Number(/MAX_SHEET_ROWS = (\d+)/.exec(limits)?.[1]);
       const COLS = Number(/MAX_SHEET_COLS = (\d+)/.exec(limits)?.[1]);
-      if (!Number.isInteger(ROWS) || !Number.isInteger(COLS)) throw new Error('no se pudo leer MAX_SHEET_ROWS/MAX_SHEET_COLS de sheetLimits.ts');
+      const CELLS = Number(/MAX_SHEET_CELLS = ([\d_]+)/.exec(limits)?.[1]?.replaceAll('_', ''));
+      if (!Number.isInteger(ROWS) || !Number.isInteger(COLS) || !Number.isInteger(CELLS)) throw new Error('no se pudo leer MAX_SHEET_ROWS/COLS/CELLS de sheetLimits.ts');
+      // El peor caso: un fichero de las filas máximas y todas las columnas, del que se pintan las filas que caben en el tope de celdas.
+      const SHOWN_ROWS = Math.min(ROWS, Math.floor(CELLS / COLS));
       const text = Array.from({ length: ROWS }, (_, r) => Array.from({ length: COLS }, (_, c) => `${r}.${c}`).join(',')).join('\n');
       const file = path.join(cwd, 'llena.csv');
       fs.writeFileSync(file, text);
@@ -8622,7 +8626,7 @@ const CHECKS = [
         const row = page.locator('[data-files-panel="true"] [data-created-file$="llena.csv"]').first();
         await row.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
         // Se mide dentro de la pagina con `performance.now()`: sin el ruido del puente de CDP.
-        const medido = await page.evaluate(async ({ rows, cols, timeoutMs }) => {
+        const medido = await page.evaluate(async ({ expected, timeoutMs }) => {
           const frame = () => new Promise((resolve) => requestAnimationFrame(() => resolve()));
           const button = document.querySelector('[data-files-panel="true"] [data-created-file$="llena.csv"]');
           if (button === null) return { error: 'sin fila' };
@@ -8635,16 +8639,18 @@ const CHECKS = [
           let celdas = 0;
           while (performance.now() < deadline) {
             celdas = document.querySelectorAll('[data-files-panel="true"] [data-sheet-cell]').length;
-            if (celdas === rows * cols) break;
+            if (celdas === expected) break;
             await frame();
           }
           const tDom = performance.now();
           void document.body.offsetHeight;
           await frame();
           await frame();
-          return { celdas, domMs: Math.round(tDom - t0), pintadoMs: Math.round(performance.now() - t0) };
-        }, { rows: ROWS, cols: COLS, timeoutMs: 30000 });
-        const ok = medido.celdas === ROWS * COLS && medido.pintadoMs < 1000;
+          const aviso = document.querySelector('[data-files-panel="true"] [data-sheet-truncated]')?.textContent ?? '';
+          return { celdas, aviso, domMs: Math.round(tDom - t0), pintadoMs: Math.round(performance.now() - t0) };
+        }, { expected: SHOWN_ROWS * COLS, timeoutMs: 30000 });
+        // El aviso dice las filas que de verdad se enseñan, no el tope de filas.
+        const ok = medido.celdas === SHOWN_ROWS * COLS && medido.pintadoMs < 1000 && medido.aviso.includes(String(SHOWN_ROWS));
         return { ok, detail: JSON.stringify({ ...medido, presupuestoMs: 1000 }) };
       } finally {
         fs.rmSync(file, { force: true });

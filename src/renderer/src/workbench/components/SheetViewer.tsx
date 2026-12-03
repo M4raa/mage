@@ -1,5 +1,5 @@
 import { memo } from 'react';
-import { MAX_SHEET_COLS, MAX_SHEET_ROWS } from '@shared/sheetLimits';
+import { MAX_SHEET_COLS } from '@shared/sheetLimits';
 import { useT } from '../../i18n/uiLanguage';
 import { columnLabel, isNumericCell } from '../filesPanelView';
 
@@ -92,7 +92,7 @@ export function SheetViewer({ rows, truncatedRows, truncatedCols, tabs }: SheetV
       </div>
       {(truncatedRows || truncatedCols) && (
         <div role="status" data-sheet-truncated="true" className="shrink-0 border-t border-mg-border-subtle px-[10px] py-[4px] text-[10.5px] text-mg-muted">
-          {[truncatedRows ? t('chat.files.sheetTruncated', { rows: MAX_SHEET_ROWS }) : null, truncatedCols ? t('chat.files.sheetTruncatedCols', { cols: MAX_SHEET_COLS }) : null].filter((line) => line !== null).join(' · ')}
+          {[truncatedRows ? t('chat.files.sheetTruncated', { rows: rows.length }) : null, truncatedCols ? t('chat.files.sheetTruncatedCols', { cols: MAX_SHEET_COLS }) : null].filter((line) => line !== null).join(' · ')}
         </div>
       )}
       {tabs !== undefined && tabs.sheets.length > 0 && <SheetTabs {...tabs} />}

@@ -1,5 +1,5 @@
 import type { SheetRows } from '@shared/ipc';
-import { MAX_SHEET_COLS, MAX_SHEET_ROWS } from '@shared/sheetLimits';
+import { MAX_SHEET_COLS, sheetRowFits } from '@shared/sheetLimits';
 
 // Un CSV/TSV en filas de texto (RFC 4180) para la tabla de solo lectura de Ficheros. No interpreta nada: ni números ni
 // fechas ni fórmulas; cada celda es el texto tal cual, y lo que pasa de los topes se corta y se avisa.
@@ -12,6 +12,8 @@ interface ParseState {
   rows: string[][];
   row: string[];
   field: string;
+  cells: number;
+  full: boolean;
   truncatedRows: boolean;
   truncatedCols: boolean;
 }
@@ -24,10 +26,16 @@ function endField(state: ParseState): void {
 }
 
 // Cierra la fila en curso. Sigue leyendo aunque ya no quepan más: una fila en blanco de más no es el final del fichero.
+// Tras la primera que no cabe no se admite ninguna otra (aunque sea más estrecha): la tabla es un prefijo del fichero.
 function endRow(state: ParseState): void {
   endField(state);
-  if (state.rows.length < MAX_SHEET_ROWS) state.rows.push(state.row);
-  else if (state.row.some((cell) => cell !== '')) state.truncatedRows = true;
+  if (!state.full && sheetRowFits(state.rows.length, state.cells, state.row.length)) {
+    state.rows.push(state.row);
+    state.cells += state.row.length;
+  } else {
+    state.full = true;
+    if (state.row.some((cell) => cell !== '')) state.truncatedRows = true;
+  }
   state.row = [];
 }
 
@@ -49,7 +57,7 @@ function readQuoted(source: string, start: number): { readonly text: string; rea
 export function parseCsv(text: string, delimiter: string): SheetRows {
   if (delimiter.length !== 1) throw new Error(`Delimitador de CSV no válido: ${JSON.stringify(delimiter)}`);
   const source = text.charCodeAt(0) === BYTE_ORDER_MARK ? text.slice(1) : text;
-  const state: ParseState = { rows: [], row: [], field: '', truncatedRows: false, truncatedCols: false };
+  const state: ParseState = { rows: [], row: [], field: '', cells: 0, full: false, truncatedRows: false, truncatedCols: false };
   let index = 0;
   while (index < source.length) {
     const char = source.charAt(index);

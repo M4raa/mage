@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MAX_SHEET_COLS, MAX_SHEET_ROWS } from '@shared/sheetLimits';
+import { MAX_SHEET_CELLS, MAX_SHEET_COLS, MAX_SHEET_ROWS } from '@shared/sheetLimits';
 import { detectDelimiter, parseCsv } from './csvTable';
 
 describe('parseCsv', () => {
@@ -43,6 +43,44 @@ describe('parseCsv', () => {
     const parsed = parseCsv(text, ',');
 
     expect(parsed.rows).toHaveLength(MAX_SHEET_ROWS);
+    expect(parsed.truncatedRows).toBe(false);
+  });
+
+  const grid = (rows: number, cols: number): string =>
+    Array.from({ length: rows }, (_, r) => Array.from({ length: cols }, (_, c) => `${r}.${c}`).join(',')).join('\n');
+
+  it('parseCsv_thousandRowsTenCols_allRowsShown', () => {
+    const parsed = parseCsv(grid(1000, 10), ',');
+
+    expect(parsed.rows).toHaveLength(1000);
+    expect(parsed.truncatedRows).toBe(false);
+  });
+
+  it('parseCsv_thousandRowsFullWidth_cutByCellBudget', () => {
+    const parsed = parseCsv(grid(1000, MAX_SHEET_COLS), ',');
+
+    expect(parsed.rows).toHaveLength(MAX_SHEET_CELLS / MAX_SHEET_COLS);
+    expect(parsed.rows).toHaveLength(100);
+    expect(parsed.truncatedRows).toBe(true);
+  });
+
+  it('parseCsv_rowRejectedByBudget_laterNarrowRowNotAdmitted', () => {
+    const wide = Array.from({ length: MAX_SHEET_COLS }, () => 'x').join(',');
+    const text = [...Array.from({ length: 99 }, () => wide), grid(1, 150), grid(1, 100), 'solo'].join('\n');
+
+    const parsed = parseCsv(text, ',');
+
+    expect(parsed.rows).toHaveLength(100);
+    expect(parsed.rows.at(-1)).toHaveLength(150);
+    expect(parsed.truncatedRows).toBe(true);
+  });
+
+  it('parseCsv_fiveRowsThreeHundredCols_fiveRowsTwoHundredColsColsNotice', () => {
+    const parsed = parseCsv(grid(5, 300), ',');
+
+    expect(parsed.rows).toHaveLength(5);
+    expect(parsed.rows.every((row) => row.length === MAX_SHEET_COLS)).toBe(true);
+    expect(parsed.truncatedCols).toBe(true);
     expect(parsed.truncatedRows).toBe(false);
   });
 
