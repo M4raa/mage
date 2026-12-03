@@ -1,4 +1,4 @@
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { localized, localizedWithParts } from '@shared/i18n/localizedText';
 import { createGitService, findRepoRootWith, type GitRunner, type GitServiceDeps } from './gitService';
@@ -174,6 +174,34 @@ describe('createGitService.refs', () => {
     const refs = await createGitService(deps({ run: refsRunner(), statMtime: () => null })).refs('/r', '/acc');
 
     expect(refs.lastFetchAt).toBeNull();
+  });
+
+  // Runner cuyo `rev-parse` falla (o contesta) según el flag `--path-format`, como un git anterior a 2.31.
+  function revParseRunner(onRevParse: (args: readonly string[]) => string): ReturnType<typeof vi.fn<GitRunner>> {
+    const base = refsRunner();
+    return vi.fn<GitRunner>(async (bin, args, options) => (args.includes('rev-parse') ? onRevParse(args) : base(bin, args, options)));
+  }
+
+  it('fetchHeadPath_gitSinPathFormat_resuelveRelativaContraCwd', async () => {
+    const run = revParseRunner((args) => {
+      if (args.includes('--path-format=absolute')) throw new Error('unknown option: --path-format=absolute');
+      return '.git/FETCH_HEAD\n';
+    });
+    const statMtime = vi.fn(() => 1_700_000_000_000);
+
+    await createGitService(deps({ run, statMtime })).refs('/r', '/acc');
+
+    expect(statMtime).toHaveBeenCalledWith(resolve('/r', '.git/FETCH_HEAD'));
+    const retry = run.mock.calls.filter(([, args]) => args.includes('rev-parse')).map(([, args]) => args);
+    expect(retry.at(-1)).toEqual(['-c', 'core.fsmonitor=false', 'rev-parse', '--git-path', 'FETCH_HEAD']);
+  });
+
+  it('fetchHeadPath_lasDosFallan_propagaElError', async () => {
+    const run = revParseRunner((args) => {
+      throw new Error(args.includes('--path-format=absolute') ? 'primera' : 'segunda');
+    });
+
+    await expect(createGitService(deps({ run })).refs('/r', '/acc')).rejects.toThrow('segunda');
   });
 });
 

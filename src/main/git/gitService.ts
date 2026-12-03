@@ -1,4 +1,4 @@
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import type { GitCommit, GitRefs, GitRepoState, GitSnapshot } from '@shared/git';
 import { localized, localizedWithParts, UserFacingError } from '@shared/i18n/localizedText';
 import {
@@ -166,13 +166,23 @@ class CachedGitService implements GitService {
     return gateGit(this.gateDeps, cwd, accountDir);
   }
 
-  // `--path-format=absolute`: desde una subcarpeta, la ruta a secas saldria relativa a ella (medido).
+  // Dos vias: `--path-format=absolute` (git 2.31 o posterior; desde una subcarpeta, la ruta a secas saldria
+  // relativa a ella, medido) y, si git no la conoce, la ruta sin ese flag resuelta contra `cwd` (una ya
+  // absoluta queda igual). Si tambien falla la segunda, el error sale tal cual.
   private async fetchHeadPath(git: string, cwd: string): Promise<string> {
     const known = this.fetchHeadPaths.get(cwd);
     if (known !== undefined) return known;
-    const path = (await this.read(git, cwd, ['rev-parse', '--path-format=absolute', '--git-path', 'FETCH_HEAD'])).trim();
+    const path = await this.readFetchHeadPath(git, cwd);
     this.fetchHeadPaths.set(cwd, path);
     return path;
+  }
+
+  private async readFetchHeadPath(git: string, cwd: string): Promise<string> {
+    try {
+      return (await this.read(git, cwd, ['rev-parse', '--path-format=absolute', '--git-path', 'FETCH_HEAD'])).trim();
+    } catch {
+      return resolve(cwd, (await this.read(git, cwd, ['rev-parse', '--git-path', 'FETCH_HEAD'])).trim());
+    }
   }
 
   private read(git: string, cwd: string, args: readonly string[]): Promise<string> {
