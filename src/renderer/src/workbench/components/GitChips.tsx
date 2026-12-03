@@ -1,4 +1,4 @@
-import { useWorkbenchStore } from '../workbenchStore';
+import { isTurnLive, useWorkbenchStore } from '../workbenchStore';
 import { diffChip, gitChip } from '../chatInfoView';
 import { worktreeOfCwd } from '@shared/worktree';
 import { useT } from '../../i18n/uiLanguage';
@@ -57,8 +57,4 @@ function WorktreeToggle({ tabId, isWorktree, canBranch, chipClass }: { readonly 
       {t('chat.worktree.toggle')}
     </label>
   );
-}
-
-function isTurnLive(status: string | undefined): boolean {
-  return status === 'streaming' || status === 'needs_permission';
 }

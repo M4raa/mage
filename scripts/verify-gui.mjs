@@ -9985,6 +9985,121 @@ const CHECKS = [
     },
   },
   {
+    // G13, panel git: se abre desde el pie del selector de rama («Ver cambios y commits») y enseña la rama con su
+    // rama remota, los ficheros con su estado y +/− (el modificado +2 −0; el sin seguir, sin números), los últimos
+    // commits y las mismas acciones que el selector, con el mismo estado. Nueva rama desde el panel crea la rama de
+    // verdad (`git:action` real) y deja ver Publicar. Remoto bare local: nada de red y nunca Enter en el prompt.
+    name: 'G13 panel git: rama y upstream, ficheros con estado y +/−, últimos commits y acciones',
+    async run(page) {
+      const rig = createGitSelectorRig();
+      if (rig === null) return { ok: true, detail: 'saltada: no hay git en esta maquina' };
+      const previo = await capturePrState(page);
+      try {
+        commitFile(rig.work, 'dos.txt');
+        commitFile(rig.work, 'tres.txt');
+        runGit(rig.work, ['push', 'origin', 'main']);
+        fs.writeFileSync(path.join(rig.work, 'a.txt'), 'uno\ndos\ntres\n');
+        fs.writeFileSync(path.join(rig.work, 'sin-seguir.txt'), 'x\n');
+        await pointActiveTabAtTrustedRepo(page, rig.work);
+        await page.locator('[data-branch-trigger]').first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        await openBranchMenu(page);
+        const selector = await readBranchMenu(page);
+        await page.locator('[data-branch-menu] [data-git-open-panel]').click();
+        await page.locator('[data-git-panel]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        await page.locator('[data-git-panel] [data-git-commit]').nth(2).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const panel = await readGitPanel(page);
+        await page.screenshot({ path: path.join(CONFIG.outDir, 'g13-panel-git.png') });
+        await page.locator('[data-git-panel] [data-git-action="newBranch"]').click();
+        await page.locator('[data-git-panel] [data-git-new-branch] input').fill('vg-panel');
+        await page.locator('[data-git-panel] [data-git-create-branch]').click();
+        await waitForGitSnapshot(page, rig.work, 'branch', 'vg-panel');
+        await page.waitForFunction(() => document.querySelector('[data-git-panel] [data-git-action="publish"]') !== null, null, { timeout: CONFIG.actionTimeoutMs });
+        const conRama = await readGitPanel(page);
+        await openBranchMenu(page);
+        const selectorConRama = await readBranchMenu(page);
+        await closeBranchMenu(page);
+        const mismoEstado = (a, b) => a.actions.map((x) => `${x.mark}:${x.disabled}:${x.tip}`).join('|') === b.actions.map((x) => `${x.mark}:${x.disabled}:${x.tip}`).join('|');
+        const modificado = panel.files.find((f) => f.path === 'a.txt');
+        const sinSeguir = panel.files.find((f) => f.path === 'sin-seguir.txt');
+        const ok =
+          panel.branch === 'main' &&
+          panel.sync === ui('chat.git.sync', { ahead: 0, behind: 0, upstream: 'origin/main' }) &&
+          panel.files.length === 2 &&
+          modificado?.state === 'modified' && modificado.counts === '+2−0' &&
+          sinSeguir?.state === 'untracked' && sinSeguir.counts === '' &&
+          panel.commits.length === 3 && panel.commits.every((short) => short.length === 7) &&
+          panel.actions.map((a) => a.mark).join(',') === 'fetch,pull,newBranch' &&
+          mismoEstado(panel, selector) &&
+          conRama.branch === 'vg-panel' &&
+          conRama.actions.map((a) => a.mark).join(',') === 'fetch,pull,publish,newBranch' &&
+          mismoEstado(conRama, selectorConRama);
+        return { ok, detail: `panel=${JSON.stringify(panel)} selector=${JSON.stringify(selector.actions)} conRama=${JSON.stringify(conRama.actions)}` };
+      } finally {
+        await page.evaluate(() => window.__mageDev.panelStore.getState().hidePanel('git'));
+        await restorePrState(page, previo, rig.work);
+        fs.rmSync(rig.root, { recursive: true, force: true });
+      }
+    },
+  },
+  {
+    // G13, panel git: un fallo de acción (remoto roto: Fetch falla sin red) se ve UNA sola vez. Con el panel a la
+    // vista, lo pinta el panel (también si la acción salió del selector) y no sale aviso; con el panel escondido, sale
+    // el aviso y nada más.
+    name: 'G13 panel git: un fallo de acción se ve una sola vez, en el panel si está a la vista y como aviso si no',
+    async run(page) {
+      const rig = createGitSelectorRig();
+      if (rig === null) return { ok: true, detail: 'saltada: no hay git en esta maquina' };
+      const previo = await capturePrState(page);
+      try {
+        runGit(rig.work, ['remote', 'set-url', 'origin', path.join(rig.root, 'no-existe.git')]);
+        await pointActiveTabAtTrustedRepo(page, rig.work);
+        await page.locator('[data-branch-trigger]').first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        await page.evaluate(() => window.__mageDev.panelStore.getState().revealPanelById('git'));
+        await page.locator('[data-git-panel]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const consejo = ui('errors.git.remoteFailed', { detail: 'x' }).split('\n')[1];
+        const medir = async () => ({
+          alertas: await page.locator('[data-git-error]').filter({ hasText: consejo }).count(),
+          avisos: await toastsWith(page, consejo).count(),
+          apariciones: await page.evaluate((needle) => {
+            const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+            let count = 0;
+            for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+              if ((node.textContent ?? '').includes(needle)) count += 1;
+            }
+            return count;
+          }, consejo),
+        });
+        await page.locator('[data-git-panel] [data-git-action="fetch"]').click();
+        await page.locator('[data-git-error]').filter({ hasText: consejo }).first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const desdePanel = await medir();
+        await openBranchMenu(page);
+        await page.locator('[data-branch-menu] [data-git-action="fetch"]').click();
+        await page.waitForFunction((cwd) => {
+          const view = window.__mageDev.store.getState().gitByCwd[cwd];
+          return view?.busy === null && view.error !== null;
+        }, rig.work, { timeout: CONFIG.actionTimeoutMs });
+        await closeBranchMenu(page);
+        const desdeSelector = await medir();
+        await page.evaluate(() => window.__mageDev.panelStore.getState().hidePanel('git'));
+        await page.locator('[data-git-panel]').first().waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+        await openBranchMenu(page);
+        await page.locator('[data-branch-menu] [data-git-action="fetch"]').click();
+        await toastsWith(page, consejo).first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const sinPanel = await medir();
+        await closeBranchMenu(page);
+        const ok =
+          desdePanel.alertas === 1 && desdePanel.avisos === 0 && desdePanel.apariciones === 1 &&
+          desdeSelector.alertas === 1 && desdeSelector.avisos === 0 && desdeSelector.apariciones === 1 &&
+          sinPanel.alertas === 0 && sinPanel.avisos === 1 && sinPanel.apariciones === 1;
+        return { ok, detail: `desdePanel=${JSON.stringify(desdePanel)} desdeSelector=${JSON.stringify(desdeSelector)} sinPanel=${JSON.stringify(sinPanel)}` };
+      } finally {
+        await page.evaluate(() => window.__mageDev.panelStore.getState().hidePanel('git'));
+        await restorePrState(page, previo, rig.work);
+        fs.rmSync(rig.root, { recursive: true, force: true });
+      }
+    },
+  },
+  {
     // Grupo D (PR como Claude Desktop): con MAGE_GH_FAKE=1 main contesta con un `gh` FALSO en proceso
     // (src/main/gh/ghFakeRunner.ts), nunca el real. El repo temporal tiene un remoto de github.com y esta
     // en `main`, que en el falso no tiene PR: la barra no pinta nada (ya no hay «Crear PR»). Despues un
@@ -18973,6 +19088,26 @@ function readBranchMenu(page) {
       headers: [...menu.querySelectorAll('[role="presentation"]')].map((n) => n.textContent?.trim() ?? ''),
       rows: attr(menu.querySelectorAll('[data-branch-row]'), 'data-branch-row'),
       remotes: attr(menu.querySelectorAll('[data-remote-row]'), 'data-remote-row'),
+    };
+  });
+}
+
+// Lo que enseña el panel Git: cabecera, acciones (las mismas marcas que el menú), ficheros con su estado y +/−, y commits.
+function readGitPanel(page) {
+  return page.evaluate(() => {
+    const panel = document.querySelector('[data-git-panel]');
+    const text = (node) => node?.textContent?.trim() ?? '';
+    return {
+      branch: text(panel.querySelector('[data-git-branch]')),
+      sync: text(panel.querySelector('[data-git-sync]')),
+      actions: [...panel.querySelectorAll('[data-git-action]')].map((n) => ({
+        mark: n.getAttribute('data-git-action'),
+        disabled: n.getAttribute('aria-disabled') === 'true',
+        tip: n.getAttribute('data-tip') ?? '',
+        hint: n.querySelector('small')?.textContent?.trim() ?? '',
+      })),
+      files: [...panel.querySelectorAll('[data-git-file]')].map((n) => ({ path: n.getAttribute('data-git-file'), state: n.getAttribute('data-git-file-state'), counts: text(n.querySelector('[data-git-file-counts]')) })),
+      commits: [...panel.querySelectorAll('[data-git-commit]')].map((n) => n.getAttribute('data-git-commit')),
     };
   });
 }

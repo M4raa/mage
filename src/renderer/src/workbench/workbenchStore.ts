@@ -1385,7 +1385,7 @@ async function reloadGitAfterAction(get: () => WorkbenchState, tabId: string, cw
 export const COMMIT_PROMPT =
   'Haz commit de los cambios pendientes con un mensaje descriptivo. Revisa el diff antes y no incluyas ficheros que no deban ir.';
 
-function isTurnLive(status: string | undefined): boolean {
+export function isTurnLive(status: string | undefined): boolean {
   return status === 'streaming' || status === 'needs_permission';
 }
 
@@ -1861,7 +1861,10 @@ export function createWorkbenchStore(mage: MageClient) {
       if (target === null) return;
       // Revalida lo que la interfaz ya aplico (D26 y las reglas de las acciones): el modelo es el mismo.
       const refusal = gitRefusalOf(get(), target.cwd, action);
-      if (refusal !== null) throw new Error(refusal);
+      if (refusal !== null) {
+        set((s) => patchGitView(s, target.cwd, { error: refusal })); // el panel Git lo pinta; quien lanzó la acción no lo repite
+        throw new Error(refusal);
+      }
       set((s) => patchGitView(s, target.cwd, { busy: action.kind, error: null }));
       let error: string | null = null;
       try {

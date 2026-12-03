@@ -9,9 +9,9 @@ import { relativeTime } from '../conversationList';
 import { gitActionRefusal, gitActionsView, type GitActionState, type GitButtonKind } from '../gitActionsModel';
 import { useLocalPopover } from '../localPopovers';
 import { menuVariantsFor } from '../motionPresets';
-import { reportActionError } from '../notificationStore';
 import { useWorkbenchStore, type GitView } from '../workbenchStore';
 import { Icon, type IconName } from './Icon';
+import { useGitActionRunner } from './useGitActionRunner';
 
 // Selector de rama con acciones: buscador, Fetch / Pull / Publicar / Nueva rama, ramas locales y remotas, y
 // «Crear rama» con lo escrito. Cambiar de rama y crearla cierran el menú; Fetch, Pull y Publicar lo dejan
@@ -33,7 +33,8 @@ const PANEL_CLASS = 'flex flex-col overflow-hidden rounded-[8px] border border-m
 const ROW_CLASS = 'flex w-full items-center gap-[9px] px-[11px] py-[6px] text-left text-[11.5px] text-mg-body2';
 const NAV_SELECTOR = 'input, [role^="menuitem"]';
 
-const ACTION_ROWS = {
+// Icono, marca de verify y texto de cada acción con botón propio; el panel Git los reutiliza.
+export const ACTION_ROWS = {
   fetch: { icon: 'refresh', mark: 'fetch', label: 'chat.git.fetch' },
   pull: { icon: 'arrowDown', mark: 'pull', label: 'chat.git.pull' },
   publish: { icon: 'arrowUp', mark: 'publish', label: 'chat.git.publish' },
@@ -53,13 +54,12 @@ interface MenuController {
 
 // Estado del menú: abierto, texto buscado y cómo se lanza una acción (que cierra el menú o lo deja abierto).
 function useMenuController(tabId: string): MenuController {
-  const t = useT();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   useLocalPopover(open);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
-  const runGitAction = useWorkbenchStore((s) => s.runGitAction);
+  const runGitAction = useGitActionRunner(tabId);
   const loadGitRefs = useWorkbenchStore((s) => s.loadGitRefs);
   useLayoutEffect(() => {
     if (open) searchRef.current?.focus();
@@ -75,13 +75,12 @@ function useMenuController(tabId: string): MenuController {
     setOpen(true);
     void loadGitRefs(tabId);
   };
-  // El fallo de la acción sale UNA vez, como aviso: el store ya lo guardó en la vista y lo vuelve a lanzar.
+  // El fallo de la acción sale UNA vez (lo gestiona `useGitActionRunner`).
   const run = (action: GitAction, closes: boolean): void => {
     // Si el menú sigue abierto, el foco vuelve al buscador: la fila pulsada puede desaparecer (Publicar) y con ella el teclado.
     if (closes) close();
     else searchRef.current?.focus();
-    const failed = action.kind === 'switch' || action.kind === 'trackRemote' ? 'chat.git.switchBranchFailed' : 'chat.git.actionFailed';
-    void runGitAction(tabId, action).catch((err: unknown) => reportActionError(t(failed), err, 'git'));
+    runGitAction(action);
   };
   return { open, query, setQuery, triggerRef, searchRef, close, toggle, run };
 }
@@ -97,6 +96,11 @@ export function BranchMenu({ tabId, view, snapshot, label, title, turnActive, wo
     view,
     onRun: menu.run,
     onNewBranch: () => menu.searchRef.current?.focus(),
+    onOpenPanel: () => {
+      menu.close();
+      // Import dinámico: `panelLayoutStore` importa el registro de paneles, y este el panel Git, que importa este módulo.
+      void import('../panelLayoutStore').then((m) => m.usePanelLayoutStore.getState().revealPanelById('git'));
+    },
   };
   return (
     <>
@@ -207,9 +211,10 @@ interface ListProps {
   readonly view: GitView;
   readonly onRun: (action: GitAction, closes: boolean) => void;
   readonly onNewBranch: () => void;
+  readonly onOpenPanel: () => void;
 }
 
-function BranchMenuList({ model, actions, snapshot, view, onRun, onNewBranch }: ListProps): React.JSX.Element {
+function BranchMenuList({ model, actions, snapshot, view, onRun, onNewBranch, onOpenPanel }: ListProps): React.JSX.Element {
   const t = useT();
   const createState = actions.find((state) => state.kind === 'createBranch');
   return (
@@ -231,6 +236,9 @@ function BranchMenuList({ model, actions, snapshot, view, onRun, onNewBranch }: 
       {model.remotes.map((row) => (
         <MenuRow key={row.ref} icon="branch" label={row.ref} reason={row.reason} marks={{ 'data-remote-row': row.ref }} onPick={() => onRun({ kind: 'trackRemote', ref: row.ref }, true)} />
       ))}
+      <div className="mt-[4px] border-t border-mg-border-subtle pt-[4px]">
+        <MenuRow icon="panelGit" label={t('chat.git.openPanel')} reason={null} marks={{ 'data-git-open-panel': 'true' }} onPick={onOpenPanel} />
+      </div>
     </div>
   );
 }

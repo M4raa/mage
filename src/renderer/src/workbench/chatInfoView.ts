@@ -1,4 +1,4 @@
-import type { GitSnapshot } from '@shared/git';
+import type { GitRepoState, GitSnapshot } from '@shared/git';
 import type { GhPullRequest, GhSnapshot } from '@shared/gh';
 import type { IconName } from './components/Icon';
 import { t } from '../i18n/uiLanguage';
@@ -52,15 +52,20 @@ export function folderChip(cwd: string, scratchDir: string | readonly string[] |
   };
 }
 
+// Cómo va la rama frente a su rama remota: sin ella, con una que ya no existe, o los commits por delante y por
+// detrás. La usan el tooltip de la rama y la cabecera del panel Git.
+export function gitSyncText(snapshot: GitRepoState): string {
+  if (snapshot.upstream === null) return t('chat.git.noUpstream');
+  if (snapshot.upstreamGone) return t('chat.git.syncGone', { upstream: snapshot.upstream });
+  return t('chat.git.sync', { ahead: snapshot.ahead, behind: snapshot.behind, upstream: snapshot.upstream });
+}
+
 // Etiqueta de la rama (P-026 3.5). Sin repo, sin git o sin confianza, no hay etiqueta. Con la HEAD
 // suelta se enseña el commit, que es lo unico que la identifica.
 export function gitChip(snapshot: GitSnapshot | undefined): ChatChip | null {
   if (snapshot?.kind !== 'repo') return null;
   const label = snapshot.branch ?? snapshot.headShort ?? 'HEAD';
-  const sync =
-    snapshot.upstream === null
-      ? t('chat.git.noUpstream')
-      : t('chat.git.sync', { ahead: snapshot.ahead, behind: snapshot.behind, upstream: snapshot.upstream });
+  const sync = gitSyncText(snapshot);
   const title = snapshot.detached ? t('chat.git.detachedTitle', { branch: label, sync }) : t('chat.git.branchTitle', { branch: label, sync });
   return { icon: 'branch', label, title };
 }
