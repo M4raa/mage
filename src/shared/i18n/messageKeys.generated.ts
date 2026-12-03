@@ -721,6 +721,8 @@ export interface MessageValues {
   readonly "chat.logs.lineTitle": { readonly "kind": string | number; readonly "line": string | number };
   readonly "chat.logs.noConversation": never;
   readonly "chat.logs.rawJson": never;
+  readonly "chat.media.open": { readonly "name": string | number };
+  readonly "chat.media.pages": { readonly "count": number };
   readonly "chat.memory.back": never;
   readonly "chat.memory.backTip": never;
   readonly "chat.memory.empty": never;

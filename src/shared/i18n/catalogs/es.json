@@ -719,6 +719,8 @@
   "chat.logs.lineTitle": "Línea {line} · {kind}",
   "chat.logs.noConversation": "Abre una conversación para ver sus registros.",
   "chat.logs.rawJson": "JSON crudo",
+  "chat.media.open": "Abrir {name} en Ficheros",
+  "chat.media.pages": "{count, plural, one {# pág.} other {# págs.}}",
   "chat.memory.back": "◂ Volver",
   "chat.memory.backTip": "Volver a la lista de memoria",
   "chat.memory.empty": "Este proyecto no tiene memoria todavía.",

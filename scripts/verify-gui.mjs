@@ -8894,6 +8894,65 @@ const CHECKS = [
     },
   },
   {
+    // Bajo un mensaje del agente que cita una imagen y un PDF de la carpeta salen sus miniaturas: la imagen en un <img>
+    // perezoso ya cargado, el PDF como ficha con su numero de paginas (3 objetos `/Type /Page`). Un tercer nombre citado que
+    // no existe no se pinta. Pulsar cada una abre Ficheros en esa fila. Sin Enter ni CLI.
+    name: 'G9 Chat: miniatura de la imagen y ficha del PDF que cita el agente; pulsarlas abre Ficheros',
+    async run(page) {
+      const previo = await page.evaluate(() => {
+        const s = window.__mageDev.store.getState();
+        return { tabs: s.tabs, activeTabId: s.activeTabId, splitLayout: s.splitLayout };
+      });
+      await openTemporaryConversation(page);
+      const cwd = await page.evaluate(() => {
+        const s = window.__mageDev.store.getState();
+        return s.tabs.find((t) => t.id === s.activeTabId)?.cwd ?? null;
+      });
+      if (cwd === null) throw new Error('la conversacion temporal no tiene cwd');
+      const page3 = '%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R 4 0 R 5 0 R]/Count 3>>endobj\n'
+        + '3 0 obj<</Type/Page/Parent 2 0 R>>endobj\n4 0 obj<</Type/Page/Parent 2 0 R>>endobj\n5 0 obj<</Type/Page/Parent 2 0 R>>endobj\ntrailer<</Root 1 0 R/Size 6>>\n%%EOF\n';
+      const files = { 'banner.png': Buffer.from(TINY_PNG_BASE64, 'base64'), 'ventas.pdf': page3 };
+      const tile = (name) => page.locator(`[data-chat-media$="${name}"]`).first();
+      try {
+        for (const [name, content] of Object.entries(files)) fs.writeFileSync(path.join(cwd, name), content);
+        await hydrateBlocks(page, [{ kind: 'agent', id: 'vg-media', runs: [{ code: false, text: 'He dejado el banner en `banner.png`, el informe en ventas.pdf y la prueba en fantasma.png.' }], streaming: false }]);
+        await page.waitForSelector('[data-chat-media-strip="true"] [data-chat-media-kind="pdf"]', { timeout: CONFIG.actionTimeoutMs });
+        await page.waitForFunction(() => { const img = document.querySelector('[data-chat-media$="banner.png"] img'); return img !== null && img.complete && img.naturalWidth > 0; }, undefined, { timeout: CONFIG.actionTimeoutMs }).catch(() => undefined);
+        const medido = await page.evaluate(() => {
+          const img = document.querySelector('[data-chat-media$="banner.png"] img');
+          const pdf = document.querySelector('[data-chat-media$="ventas.pdf"]');
+          return {
+            tiles: document.querySelectorAll('[data-chat-media]').length,
+            fantasma: document.querySelectorAll('[data-chat-media$="fantasma.png"]').length,
+            imagen: { cargada: img !== null && img.complete && img.naturalWidth > 0, perezosa: img?.getAttribute('loading') ?? null, esquema: img?.getAttribute('src')?.split(':')[0] ?? null },
+            paginas: pdf?.querySelector('[data-chat-media-pages]')?.getAttribute('data-chat-media-pages') ?? null,
+            textoPdf: pdf?.textContent ?? '',
+          };
+        });
+        await page.locator('[data-chat-media-strip="true"]').first().screenshot({ path: path.join(CONFIG.outDir, 'g9-chat-miniaturas.png') });
+        const abre = async (name) => {
+          await tile(name).click();
+          return page.locator(`[data-files-panel="true"] [data-created-file$="${name}"][aria-pressed="true"]`).first()
+            .waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs }).then(() => true, () => false);
+        };
+        const abreImagen = await abre('banner.png');
+        const abrePdf = await abre('ventas.pdf');
+        const hechos = {
+          dosTilesSinFantasma: medido.tiles === 2 && medido.fantasma === 0,
+          imagen: medido.imagen.cargada && medido.imagen.perezosa === 'lazy' && medido.imagen.esquema === 'mage-file',
+          pdf: medido.paginas === '3' && medido.textoPdf.includes('3') && medido.textoPdf.includes('ventas.pdf'),
+          abreImagen,
+          abrePdf,
+        };
+        return { ok: Object.values(hechos).every(Boolean), detail: JSON.stringify({ hechos, medido }) };
+      } finally {
+        for (const name of Object.keys(files)) fs.rmSync(path.join(cwd, name), { force: true });
+        await page.evaluate((estado) => window.__mageDev.store.setState(estado), previo);
+        await page.waitForTimeout(CONFIG.settleMs);
+      }
+    },
+  },
+  {
     // P-028 grupo C (puntos 3, 35 y `/clear`): la salida de un comando local se VE en el chat. Se
     // inyecta por `handleEvent` lo que normalize.ts saca de los payloads medidos en 2.1.284 (un
     // `assistant` sintetico con `local_command_run`, y `conversation_reset`). Ningun turno: el sessionId
