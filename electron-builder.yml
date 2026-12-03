@@ -134,6 +134,9 @@ mac:
   category: public.app-category.developer-tools
   # Sin .icns en el repo: electron-builder lo deriva del PNG de 1024 al construir en macOS.
   icon: resources/brand/icon-1024.png
+  # El dictado del prompt usa el micrófono: macOS exige decir para qué en el diálogo de permiso.
+  extendInfo:
+    NSMicrophoneUsageDescription: Mage usa el micrófono solo mientras dictas en el prompt.
   artifactName: mage-${version}-${arch}.${ext}
 
 linux:

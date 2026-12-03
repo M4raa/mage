@@ -1702,6 +1702,7 @@ export interface MessageValues {
   readonly "menu.action.permissionCycleMode": never;
   readonly "menu.action.permissionDeny": never;
   readonly "menu.action.promptCyclePermissionMode": never;
+  readonly "menu.action.promptDictate": never;
   readonly "menu.action.promptIndent": never;
   readonly "menu.action.promptOutdent": never;
   readonly "menu.action.promptSend": never;
@@ -1882,6 +1883,15 @@ export interface MessageValues {
   readonly "prompt.costAdvice.effortPlain": { readonly "level": string | number };
   readonly "prompt.costAdvice.heavierModel": { readonly "from": string | number; readonly "to": string | number };
   readonly "prompt.costAdvice.modelChanged": { readonly "model": string | number };
+  readonly "prompt.dictate.cancel": never;
+  readonly "prompt.dictate.listening": never;
+  readonly "prompt.dictate.previewLabel": never;
+  readonly "prompt.dictate.start": never;
+  readonly "prompt.dictate.starting": never;
+  readonly "prompt.dictate.stop": never;
+  readonly "prompt.dictate.stopping": never;
+  readonly "prompt.dictate.tipStart": { readonly "keys": string | number };
+  readonly "prompt.dictate.tipStop": { readonly "keys": string | number };
   readonly "prompt.documents.remove": { readonly "name": string | number };
   readonly "prompt.editor.ariaLabel": never;
   readonly "prompt.effort.ariaLabel": never;
@@ -2937,6 +2947,16 @@ export interface MessageValues {
   readonly "usage.view.projectionDepleting": { readonly "duration": string | number };
   readonly "usage.view.projectionSafe": never;
   readonly "usage.view.windowExhausted": never;
+  readonly "voice.errors.connectFailed": { readonly "status": string | number };
+  readonly "voice.errors.connectTimeout": never;
+  readonly "voice.errors.dropped": { readonly "code": string | number };
+  readonly "voice.errors.micDenied": never;
+  readonly "voice.errors.micUnavailable": never;
+  readonly "voice.errors.notAvailable": never;
+  readonly "voice.errors.policyDisabled": never;
+  readonly "voice.errors.server": { readonly "code": string | number };
+  readonly "voice.errors.sessionExpired": never;
+  readonly "voice.warnings.incomplete": never;
 }
 
 export type MessageKey = keyof MessageValues;

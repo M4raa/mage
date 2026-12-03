@@ -1,5 +1,5 @@
 // Frontera IPC de la lista de artifacts: valida con Zod lo que manda el renderer y delega. Solo atiende a cuentas
-// que main ya considera de la lista (`artifactAccountIds`): un configDir arbitrario haria que main leyera las
+// que main ya considera de la lista (`claudeOauthAccountDirs`): un configDir arbitrario haria que main leyera las
 // credenciales de CUALQUIER ruta y usara ese token (mismo motivo que la guarda de `UsageGet`).
 import { z } from 'zod';
 import { IpcChannel } from '@shared/ipc';

@@ -81,9 +81,10 @@ principal de Mage hace estas peticiones:
 | Para qué | A dónde | Qué envía | Cuándo |
 |---|---|---|---|
 | Panel de uso de las cuentas de Claude por suscripción | `GET https://api.anthropic.com/api/oauth/usage` | El token de acceso de esa cuenta, leído de su `.credentials.json`; `anthropic-beta: oauth-2025-04-20`; `User-Agent: claude-code/<versión>` | Al consultar el uso; como mucho una vez cada 3 minutos por cuenta |
-| Renovar la sesión de esa cuenta | `POST https://platform.claude.com/v1/oauth/token` | El *refresh token* de la cuenta y el identificador de cliente público de Claude Code | Solo si la consulta de uso o la de artifacts responde 401. El token nuevo se escribe en el `.credentials.json` de esa cuenta |
+| Renovar la sesión de esa cuenta | `POST https://platform.claude.com/v1/oauth/token` | El *refresh token* de la cuenta y el identificador de cliente público de Claude Code | Solo si la consulta de uso o la de artifacts responde 401, o si el dictado va a empezar con un token que caduca en menos de un minuto o que el servidor rechaza. El token nuevo se escribe en el `.credentials.json` de esa cuenta |
 | Lista de artifacts de las cuentas de Claude por suscripción | `GET https://api.anthropic.com/api/frame/artifacts` | El token de acceso de esa cuenta, leído de su `.credentials.json`; `anthropic-beta: oauth-2025-04-20`; `User-Agent: claude-code/<versión>`; cabeceras `X-Frame-*` del CLI | Al abrir la pantalla o el panel de artifacts |
 | Miniaturas de la pantalla de artifacts | `GET https://<id>.frame.claudeusercontent.com/_f/<versión>/_thumb.img` | Solo el token de lectura de esa miniatura que trae la lista de artifacts, en la query; sin el token de la cuenta ni cookies; `User-Agent: claude-code/<versión>` | Al enseñar las tarjetas; una vez por artifact, versión y tema mientras Mage sigue abierto |
+| Dictado por voz en el prompt (cuentas de Claude por suscripción) | `wss://api.anthropic.com/api/ws/speech_to_text/voice_stream` y, solo si no abre, un `GET` a la misma URL para saber por qué | El audio del micrófono (PCM 16 kHz) mientras dictas; el token de acceso de esa cuenta, leído de su `.credentials.json`; `User-Agent: claude-code/<versión>`; el idioma de la interfaz y el nombre de la carpeta de la conversación como término de ayuda | Solo entre que pulsas el micrófono y lo vuelves a pulsar |
 | Estado del servicio de Claude | `GET https://status.claude.com/api/v2/summary.json` | Nada tuyo | Cuando la interfaz enseña el estado |
 | Buscar e importar temas | `https://open-vsx.org` | El texto que buscas | Solo al buscar o importar un tema |
 | Actualizaciones | Releases de GitHub de `M4raa/mage` | Nada tuyo | Al arrancar y al pedirlo en Configuración |
@@ -98,6 +99,12 @@ una integración oficial: Anthropic puede cambiar esos endpoints, y entonces el 
 El token OAuth de la cuenta se usa también para listar sus artifacts, siempre desde el proceso principal; el token de
 lectura de una miniatura (el que trae la lista) no sale de ese proceso ni va a un log. Mage no guarda copia local del
 contenido de los artifacts.
+
+El dictado captura el micrófono solo mientras dictas y manda el audio desde el proceso principal; el token no llega a la
+interfaz. El texto transcrito no se guarda ni va a un log (el log solo anota tipos de mensaje y longitudes). Solo el
+documento principal de las ventanas de trabajo de Mage, con la propia página de Mage (no un marco incrustado, ni otra
+página, ni el widget o la ventana de depuración), puede dictar y pedir el micrófono, y solo audio;
+la cámara y el resto de permisos del navegador se deniegan, salvo escribir en el portapapeles.
 
 El visor de artifacts abre `https://claude.ai/artifact/…` en el navegador integrado de Mage, con la sesión de claude.ai
 que **tú** inicias para esa cuenta dentro del propio visor. Esa sesión vive en una partición persistente propia de la

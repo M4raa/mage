@@ -42,7 +42,7 @@ export interface KeybindingAction {
 }
 
 // Definicion de una accion tal como se escribe aqui: etiqueta y categoria como CLAVES del catalogo de textos.
-type ActionLabelKey = 'menu.action.promptSend' | 'menu.action.promptSendNow' | 'menu.action.promptIndent' | 'menu.action.promptOutdent' | 'menu.action.promptCyclePermissionMode' | 'menu.action.conversationNew' | 'menu.action.windowNew' | 'menu.action.tabClose' | 'menu.action.tabReopenClosed' | 'menu.action.tabNext' | 'menu.action.tabPrevious' | 'menu.action.sessionInterrupt' | 'menu.action.sessionCompact' | 'menu.action.appOpenSettings' | 'menu.action.appToggleSidebar' | 'menu.action.appToggleInspector' | 'menu.action.permissionAllow' | 'i3.menu.action.permissionAllowSession' |'menu.action.permissionAllowAlways' | 'menu.action.permissionDeny' | 'menu.action.permissionCycleMode' | 'menu.action.sidebarFocusSearch' | 'menu.action.conversationNextNeeding';
+type ActionLabelKey = 'menu.action.promptSend' | 'menu.action.promptSendNow' | 'menu.action.promptDictate' | 'menu.action.promptIndent' | 'menu.action.promptOutdent' | 'menu.action.promptCyclePermissionMode' | 'menu.action.conversationNew' | 'menu.action.windowNew' | 'menu.action.tabClose' | 'menu.action.tabReopenClosed' | 'menu.action.tabNext' | 'menu.action.tabPrevious' | 'menu.action.sessionInterrupt' | 'menu.action.sessionCompact' | 'menu.action.appOpenSettings' | 'menu.action.appToggleSidebar' | 'menu.action.appToggleInspector' | 'menu.action.permissionAllow' | 'i3.menu.action.permissionAllowSession' |'menu.action.permissionAllowAlways' | 'menu.action.permissionDeny' | 'menu.action.permissionCycleMode' | 'menu.action.sidebarFocusSearch' | 'menu.action.conversationNextNeeding';
 type ActionCategoryKey = 'menu.category.prompt' | 'menu.category.app' | 'menu.category.session' | 'menu.category.permission' | 'menu.category.panels';
 interface ActionDefinition extends Omit<KeybindingAction, 'label' | 'category'> {
   readonly labelKey: ActionLabelKey;
@@ -88,6 +88,8 @@ const ACTION_DEFINITIONS: readonly ActionDefinition[] = [
     // hoy, ahora expresado como prioridad de guard en vez de un if anidado en el componente.
     guard: (ctx) => ctx.promptTextEmpty,
   },
+  // Id NUEVO al final de su bloque. Dictar no envía nunca: el texto entra en el cursor, igual que con el botón del micrófono.
+  { id: 'prompt.dictate', labelKey: 'menu.action.promptDictate', categoryKey: 'menu.category.prompt', scope: 'prompt', defaultKeys: 'CmdOrCtrl+Shift+M', rebindable: true },
   // prompt.continueList (Shift+Enter) NO entra en el catalogo a proposito (§2.2): es la convencion
   // universal de "salto de linea" de cualquier editor; permitir rebindarla confunde mas de lo que ahorra.
 

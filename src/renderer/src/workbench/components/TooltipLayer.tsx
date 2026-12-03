@@ -36,9 +36,29 @@ export function TooltipLayer(): React.JSX.Element | null {
         timer = null;
       }
     };
+    // Mientras la burbuja esta abierta sigue el `data-tip` de su control: si el texto cambia (un boton que pasa de «Dictar» a
+    // «Terminar») la burbuja lo refleja en vez de quedarse con el que tenia al entrar el raton.
+    let watcher: MutationObserver | null = null;
+    const unwatch = (): void => {
+      watcher?.disconnect();
+      watcher = null;
+    };
     const hide = (): void => {
       clear();
+      unwatch();
       setTip(null);
+    };
+    const follow = (el: HTMLElement): void => {
+      unwatch();
+      watcher = new MutationObserver(() => {
+        const next = el.dataset.tip ?? '';
+        if (next.trim().length === 0) {
+          hide();
+          return;
+        }
+        setTip((current) => (current === null || current.text === next ? current : { ...current, text: next }));
+      });
+      watcher.observe(el, { attributes: true, attributeFilter: ['data-tip'] });
     };
     // Programa mostrar la burbuja para el control con data-tip mas cercano al target.
     const schedule = (target: EventTarget | null): void => {
@@ -49,6 +69,7 @@ export function TooltipLayer(): React.JSX.Element | null {
       timer = setTimeout(() => {
         const elRect = el.getBoundingClientRect();
         setTip({ text, x: elRect.left + elRect.width / 2, top: elRect.top, bottom: elRect.bottom });
+        follow(el);
       }, SHOW_DELAY_MS);
     };
 
@@ -71,6 +92,7 @@ export function TooltipLayer(): React.JSX.Element | null {
 
     return () => {
       clear();
+      unwatch();
       document.removeEventListener('pointerover', onOver);
       document.removeEventListener('pointerout', hide);
       document.removeEventListener('pointerdown', hide);

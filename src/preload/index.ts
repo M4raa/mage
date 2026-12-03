@@ -2,6 +2,7 @@ import { BROWSER_STATE_CHANNEL, type BrowserEntryState } from '@shared/browser';
 import type { ConversationLockParams, ConversationLockRef } from '@shared/conversationLock';
 import type { ArtifactsListParams, ArtifactsMoreParams, ArtifactsOpenParams, ArtifactsThumbnailParams, ArtifactsVisibilityParams, ArtifactsWebLoginParams, ArtifactsWebLogoutParams } from '@shared/artifactLibrary';
 import type { MentionPreviewParams, MentionResolveParams, MentionSearchParams } from '@shared/mentions';
+import type { VoiceChunkParams, VoiceEvent, VoiceStartParams, VoiceStopParams } from '@shared/voice';
 import { contextBridge, ipcRenderer, webFrame, webUtils } from 'electron';
 import {
   EVENT_CHANNEL,
@@ -18,6 +19,7 @@ import {
   WIDGET_PREFS_CHANNEL,
   SETTINGS_CHANGED_CHANNEL,
   UI_LANGUAGE_CHANGED_CHANNEL,
+  VOICE_EVENT_CHANNEL,
   MODEL_CATALOG_CHANGED_CHANNEL,
   COMMAND_CATALOG_CHANGED_CHANNEL,
   GH_PR_UPDATE_CHANNEL,
@@ -246,6 +248,14 @@ const api: MageApi = {
   searchMentions: (params: MentionSearchParams) => ipcRenderer.invoke(IpcChannel.MentionsSearch, params),
   resolveMentions: (params: MentionResolveParams) => ipcRenderer.invoke(IpcChannel.MentionsResolve, params),
   previewMention: (params: MentionPreviewParams) => ipcRenderer.invoke(IpcChannel.MentionsPreview, params),
+  voiceStart: (params: VoiceStartParams) => ipcRenderer.invoke(IpcChannel.VoiceStart, params),
+  voiceChunk: (params: VoiceChunkParams) => ipcRenderer.send(IpcChannel.VoiceChunk, params),
+  voiceStop: (params: VoiceStopParams) => ipcRenderer.invoke(IpcChannel.VoiceStop, params),
+  onVoiceEvent: (listener: (event: VoiceEvent) => void) => {
+    const handler = (_: unknown, event: VoiceEvent) => listener(event);
+    ipcRenderer.on(VOICE_EVENT_CHANNEL, handler);
+    return () => ipcRenderer.removeListener(VOICE_EVENT_CHANNEL, handler);
+  },
   deleteConversation: (params: DeleteConversationParams) => ipcRenderer.invoke(IpcChannel.ConversationsDelete, params),
   moveConversation: (params: MoveConversationParams) => ipcRenderer.invoke(IpcChannel.ConversationsMove, params),
   migrateConversation: (params: MigrateConversationParams) => ipcRenderer.invoke(IpcChannel.ConversationsMigrate, params),

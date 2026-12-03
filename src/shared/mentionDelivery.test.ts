@@ -32,6 +32,20 @@ describe('planFileAttach', () => {
     expect(planFileAttach(documentKindOfBytes('notas.txt', textBytes('hola')), 'claude')).toBe('document');
     expect(planFileAttach(documentKindOfBytes('notas.txt', textBytes('hola')), 'codex')).toBe('document');
   });
+  it('planFileAttach_textoGrandeDeFuera_dejaLaRutaConAviso', () => {
+    // Pasa del tope en línea: no hay ficha ni error, cae a la ruta (y quien llama pone el aviso «no se puede adjuntar»).
+    expect(planFileAttach('text', 'claude', MENTION_INLINE_MAX_BYTES + 1)).toBe('path');
+    expect(planFileAttach('text', 'codex', MENTION_INLINE_MAX_BYTES + 1)).toBe('path');
+  });
+  it('planFileAttach_textoEnElTope_document', () => {
+    expect(planFileAttach('text', 'claude', MENTION_INLINE_MAX_BYTES)).toBe('document');
+    expect(planFileAttach('text', 'claude', 0)).toBe('document');
+  });
+  it('planFileAttach_pdfYOfficeGrandes_siguenSiendoFicha', () => {
+    // Su tope no cambia: sigue rechazándolos `documentSizeProblem` con su nombre.
+    expect(planFileAttach('pdf', 'claude', MENTION_INLINE_MAX_BYTES + 1)).toBe('document');
+    expect(planFileAttach('office', 'claude', MENTION_INLINE_MAX_BYTES + 1)).toBe('document');
+  });
   it('planFileAttach_exe_pathConAviso', () => {
     expect(planFileAttach(documentKindOfBytes('programa.exe', Uint8Array.of(0x4d, 0x5a, 0, 0)), 'claude')).toBe('path');
   });
