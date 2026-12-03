@@ -18,6 +18,8 @@ const FETCH_TIMEOUT_MS = 15_000;
 // global de Node, igual que en UsageService/StatusService.
 export interface ThemeMarketDeps {
   readonly fetch: typeof globalThis.fetch;
+  // Registro de avisos (una variante saltada). Por defecto, la consola de main.
+  readonly warn?: (message: string) => void;
 }
 
 // Servicio de temas Open VSX: busca temas y resuelve un tema concreto (manifest + fichero del tema)
@@ -62,7 +64,7 @@ export class ThemeMarketService {
       throw new Error(`${NOT_A_COLOR_THEME}: la extension ${params.namespace}.${params.name} no contribuye ningun tema de color (Open VSX clasifica los icon themes en la misma categoria)`);
     }
     const vsix = await this.fetchBuffer(downloadUrl);
-    return contributions.map((contribution) => readVariant(contribution, vsix));
+    return readValidVariants(contributions, vsix, this.deps.warn ?? console.warn);
   }
 
   private async fetchJson(url: string): Promise<unknown> {
@@ -171,6 +173,29 @@ function pickThemeContributions(manifest: unknown): readonly ThemeContribution[]
     });
   }
   return out;
+}
+
+// Lee todas las variantes y SALTA las que no se dejan leer (fichero ausente, ilegible o JSON roto): se
+// registra su ruta dentro del paquete y se ofrecen las demas. Si ninguna es valida, falla con el error
+// de la primera, como cuando solo habia una variante.
+function readValidVariants(
+  contributions: readonly ThemeContribution[],
+  vsix: Buffer,
+  warn: (message: string) => void,
+): readonly FetchedVscodeTheme[] {
+  const valid: FetchedVscodeTheme[] = [];
+  let firstError: Error | null = null;
+  for (const contribution of contributions) {
+    try {
+      valid.push(readVariant(contribution, vsix));
+    } catch (error) {
+      const failure = error instanceof Error ? error : new Error(String(error));
+      firstError ??= failure;
+      warn(`[themes] variante omitida (${contribution.path}): ${failure.message}`);
+    }
+  }
+  if (firstError !== null && valid.length === 0) throw firstError;
+  return valid;
 }
 
 // Lee del `.vsix` el fichero de UNA contribucion y lo resuelve contra su `include`.

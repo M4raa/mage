@@ -1617,7 +1617,7 @@ function recordUsageWindows(accountId: string, info: UsageInfo | null): void {
 
 // Mercado de temas Open VSX (M3): busca/trae temas de color de VS Code. Solo lee datos de tema
 // (colores); nunca ejecuta codigo de la extension. La red va en main (CSP del renderer 'self').
-const themeMarketService = new ThemeMarketService({ fetch });
+const themeMarketService = new ThemeMarketService({ fetch, warn: (message) => console.warn(message) });
 
 // Servicio de transcripciones (M2.2.1): lee ~/.claude*/projects/**/*.jsonl en streaming. No
 // conoce IPC ni cancelacion por transcriptId: eso lo orquesta registerIpcHandlers con un

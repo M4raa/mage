@@ -88,7 +88,7 @@ const DOWNLOAD_URL = 'https://cdn.test/theme-defaults.vsix';
 const FETCH_PARAMS = { namespace: 'vscode', name: 'theme-defaults', version: '1.0.0' };
 
 // Open VSX falso: la ficha, el manifest y el `.vsix` (un ZIP en memoria). Cuenta cuántas veces se baja el `.vsix`.
-function fakeOpenVsx(manifest: unknown, vsixFiles: Parameters<typeof buildZip>[0]) {
+function fakeOpenVsx(manifest: unknown, vsixFiles: Parameters<typeof buildZip>[0], warn: (message: string) => void = () => undefined) {
   const downloads: string[] = [];
   const fetchMock = vi.fn(async (url: string) => {
     if (url === META_URL) return new Response(JSON.stringify({ files: { manifest: MANIFEST_URL, download: DOWNLOAD_URL } }));
@@ -99,7 +99,7 @@ function fakeOpenVsx(manifest: unknown, vsixFiles: Parameters<typeof buildZip>[0
     }
     return new Response('no existe', { status: 404 });
   });
-  const service = new ThemeMarketService({ fetch: fetchMock as unknown as typeof globalThis.fetch });
+  const service = new ThemeMarketService({ fetch: fetchMock as unknown as typeof globalThis.fetch, warn });
   return { service, downloads };
 }
 
@@ -153,6 +153,28 @@ describe('ThemeMarketService.fetchThemes', () => {
 
     await expect(service.fetchThemes(FETCH_PARAMS)).rejects.toThrow(NOT_A_COLOR_THEME);
     expect(downloads).toHaveLength(0);
+  });
+
+  it('fetchThemes_varianteRota_seSaltaYQuedanLasDemas', async () => {
+    // Arrange: la variante clara no está en el paquete
+    const warn = vi.fn();
+    const { service } = fakeOpenVsx(TWO_THEMES, [DARK_FILE], warn);
+
+    // Act
+    const themes = await service.fetchThemes(FETCH_PARAMS);
+
+    // Assert
+    expect(themes.map((theme) => theme.label)).toEqual(['Dark Modern']);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(String(warn.mock.calls[0]?.[0])).toContain('./themes/light.json');
+  });
+
+  it('fetchThemes_todasRotas_falla', async () => {
+    const warn = vi.fn();
+    const { service } = fakeOpenVsx(TWO_THEMES, [], warn);
+
+    await expect(service.fetchThemes(FETCH_PARAMS)).rejects.toThrow(/themes\/dark\.json/);
+    expect(warn).toHaveBeenCalledTimes(2);
   });
 
   it('fetchThemes_bajaElVsixUnaSolaVez', async () => {
