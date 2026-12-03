@@ -58,6 +58,7 @@ import { connectVerified } from './mage-cli/hostLink.mjs';
 import { runWhilePending } from './lib/pendingCall.mjs';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
+import { strToU8, zipSync } from 'fflate';
 import { FAKE_SCENARIOS, startFakeOpenAiServer } from './fake-openai-server.mjs';
 import { listenLoopback } from './lib/loopbackListen.mjs';
 import { decideTurnTarget, parseTurnAnswer, spentPercent } from './lib/usageGuard.mjs';
@@ -7964,7 +7965,7 @@ const CHECKS = [
 
       const trasCrear = await page.evaluate(() => {
         const fila = document.querySelector('[data-created-file]');
-        const panel = fila?.closest('div')?.parentElement ?? null;
+        const panel = document.querySelector('[data-files-panel="true"]');
         const icono = [...document.querySelectorAll('button[data-stripe-btn="true"]')].find((b) => b.getAttribute('aria-label') === window.__mageDev.t('menu.panel.files'));
         return {
           // El panel se ABRE solo al crearse el fichero (es lo que se pidio: "que aparezca a la derecha").
@@ -7984,8 +7985,10 @@ const CHECKS = [
       // devuelve en la medida en vez de tumbar la comprobacion sin decir que se habia visto.
       const pasos = {};
       const planName = { name: 'plan.md' };
-      const editPlan = () => page.getByRole('button', { name: ui('chat.files.editFile', planName) });
-      const savePlan = () => page.getByRole('button', { name: ui('chat.files.saveFile', planName) });
+      // El editor vive en la zona del visor (la de abajo); la lista no tiene botones de editar.
+      const viewerZone = () => page.locator('[data-files-panel="true"] [data-files-viewer-zone="true"]');
+      const editPlan = () => viewerZone().getByRole('button', { name: ui('chat.files.editFile', planName) });
+      const savePlan = () => viewerZone().getByRole('button', { name: ui('chat.files.saveFile', planName) });
       const planContentLabel = ui('chat.files.contentOf', planName);
       try {
         await editPlan().click();
@@ -8032,12 +8035,11 @@ const CHECKS = [
             });
           }, planPath);
           await page.waitForTimeout(CONFIG.settleMs * 2);
-          // El visor es un DESPLEGABLE desde el 2026-09-21: pulsar el fichero que YA esta abierto lo
-          // cierra. Un `click()` a ciegas abria o cerraba segun cual estuviera elegido por defecto —y
-          // el plan recien inyectado puede serlo—, asi que se consulta `aria-expanded` y solo se pulsa
-          // si hace falta: medir el estado antes de actuar, en vez de suponerlo.
+          // El visor conmuta: pulsar el fichero que YA esta abierto lo cierra. Un `click()` a ciegas abria o
+          // cerraba segun cual estuviera elegido por defecto —y el plan recien inyectado puede serlo—, asi que se
+          // consulta `aria-pressed` y solo se pulsa si hace falta: medir el estado antes de actuar, en vez de suponerlo.
           const filaDelPlan = page.locator(`[data-created-file="${planPath.replace(/\\/g, '\\\\')}"]`);
-          if ((await filaDelPlan.getAttribute('aria-expanded')) !== 'true') await filaDelPlan.click();
+          if ((await filaDelPlan.getAttribute('aria-pressed')) !== 'true') await filaDelPlan.click();
           await page.waitForTimeout(CONFIG.settleMs * 4);
           plan.medido = await page.evaluate(() => {
             // Avisos DE ESTE PANEL, no de todo el documento: el prompt y el hilo tienen los suyos y
@@ -8046,21 +8048,20 @@ const CHECKS = [
             const alerta = [...(panel?.querySelectorAll('[role="alert"]') ?? [])].map((n) => n.textContent ?? '');
             return { errores: alerta, renderizado: panel?.querySelector('.mg-md')?.textContent?.includes('Plan del CLI') ?? false };
           });
-          // El DESPLIEGUE conmuta (2026-09-21, peticion del usuario: "al volver a hacer clic sobre un
-          // archivo abierto, este no se cierra"). Se mide el ciclo entero sobre la fila que ya esta
-          // abierta: cerrar y volver a abrir. Se espera al DESMONTAJE, no a un tiempo fijo — el visor
-          // sale con una animacion de 120 ms y contarlo antes daria una medida distinta cada tanda.
+          // El visor conmuta (2026-09-21, peticion del usuario: "al volver a hacer clic sobre un archivo abierto,
+          // este no se cierra"). Se mide el ciclo entero sobre la fila que ya esta abierta: cerrar y volver a
+          // abrir. Se espera al DESMONTAJE, no a un tiempo fijo.
           const visorDelPlan = page.locator(`[data-files-panel="true"] .mg-md`).first();
           await filaDelPlan.click();
           await visorDelPlan.waitFor({ state: "detached", timeout: CONFIG.actionTimeoutMs }).catch(() => {});
           plan.toggle = {
-            cerrado: (await filaDelPlan.getAttribute('aria-expanded')) === 'false',
+            cerrado: (await filaDelPlan.getAttribute('aria-pressed')) === 'false',
             visorFuera: (await page.locator(`[data-files-panel="true"] .mg-md`).count()) === 0,
           };
           // Se deja ABIERTO como estaba: el contrato del arnes es devolver el estado que se encontro.
           await filaDelPlan.click();
           await visorDelPlan.waitFor({ state: "visible", timeout: CONFIG.actionTimeoutMs }).catch(() => {});
-          plan.toggle.reabre = (await filaDelPlan.getAttribute('aria-expanded')) === 'true';
+          plan.toggle.reabre = (await filaDelPlan.getAttribute('aria-pressed')) === 'true';
         } catch (error) {
           plan.fallo = error.message;
         } finally {
@@ -8098,10 +8099,12 @@ const CHECKS = [
     },
   },
   {
-    // I3 (0.1.4), punto 5: el panel de Ficheros agrupa en Creados / Editados / Leídos / Mencionados con herramientas de
-    // Claude, el apply_patch de Codex y las de agy, cada fichero en una sola sección (la más fuerte) y el más reciente
-    // primero. Los eventos entran por `handleEvent`, como el stream, en una conversación temporal. Ningún CLI ni Enter.
-    name: 'I3: el panel de Ficheros agrupa creados, editados, leídos y mencionados sin duplicar',
+    // Ficheros sin grupos: una lista con el estado de cada fichero en un icono y un color (creado, editado, leído,
+    // citado), solo el nombre en cada fila y, en lo editado, las líneas +/− que git sabe. Mismas herramientas que la
+    // comprobación de I3 (Claude, el apply_patch de Codex y las de agy), cada fichero en un solo estado (el más fuerte) y
+    // el más reciente primero. Los eventos entran por `handleEvent`, como el stream, en una conversación temporal; el
+    // estado de git se siembra en el store. Ningún CLI ni Enter.
+    name: 'G9 Ficheros: una lista sin grupos con estado por icono y color, solo el nombre y +/− de git',
     async run(page) {
       const previo = await page.evaluate(() => {
         const s = window.__mageDev.store.getState();
@@ -8136,15 +8139,33 @@ const CHECKS = [
           tool('i3-v', 'view_file', { AbsolutePath: rutas['agy-leido.txt'] });
           tool('i3-a', 'write_to_file', { TargetFile: rutas['agy-creado.txt'] });
         }, r);
-        await page.locator('[data-files-panel="true"] [data-files-section]').first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-        const medido = await page.evaluate(() => {
+        await page.locator('[data-files-panel="true"] [data-created-file]').first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        // Git de la carpeta: un repo con `editado.txt` cambiado (+3 −1). La carpeta temporal cuelga del propio repo de
+        // Mage, asi que la app refresca git por su cuenta (foco, fin de turno) y pisaria lo sembrado: se vuelve a sembrar
+        // en cada sondeo y la medida se toma en el MISMO ciclo en que la fila pinta el +3, sin hueco para otro refresco.
+        const medida = await page.waitForFunction((carpeta) => {
+          const dev = window.__mageDev;
+          const snapshot = { kind: 'repo', repoRoot: carpeta, fileStats: { 'editado.txt': { added: 3, removed: 1 } }, branch: 'main', detached: false, headShort: 'abc1234', upstream: null, ahead: 0, behind: 0, dirty: true, added: 3, removed: 1, changedFiles: 1, untracked: 0 };
+          const actual = dev.store.getState().gitByCwd[carpeta]?.snapshot;
+          if (actual?.repoRoot !== carpeta || actual.fileStats?.['editado.txt']?.added !== 3) dev.store.setState((st) => ({ gitByCwd: { ...st.gitByCwd, [carpeta]: { snapshot, branches: ['main'], error: null } } }));
           const panel = document.querySelector('[data-files-panel="true"]');
-          const secciones = [...panel.querySelectorAll('[data-files-section]')].map((e) => e.getAttribute('data-files-section'));
-          const filas = [...panel.querySelectorAll('[data-created-file]')].map((b) => `${b.getAttribute('data-file-section')}:${(b.getAttribute('data-created-file') ?? '').split(/[\\/]/).pop()}`);
-          return { secciones, filas };
-        });
-        const esperado = ['created:agy-creado.txt', 'created:parche.txt', 'created:creado.txt', 'edited:parche-editado.txt', 'edited:editado.txt', 'read:agy-leido.txt', 'read:leido.txt', 'mentioned:notas.md'];
-        const ok = JSON.stringify(medido.secciones) === JSON.stringify(['created', 'edited', 'read', 'mentioned']) && JSON.stringify(medido.filas) === JSON.stringify(esperado);
+          const nombreDe = (b) => (b.getAttribute('data-created-file') ?? '').split(/[\\/]/).pop();
+          const botones = [...(panel?.querySelectorAll('[data-created-file]') ?? [])];
+          const deltaEditado = botones.find((b) => nombreDe(b) === 'editado.txt')?.textContent ?? '';
+          if (!deltaEditado.includes('+3')) return false;
+          return {
+            secciones: panel.querySelectorAll('[data-files-section]').length,
+            filas: botones.map((b) => `${b.getAttribute('data-file-state')}:${nombreDe(b)}`),
+            soloElNombre: botones.filter((b) => b.getAttribute('data-file-state') !== 'edited').every((b) => (b.textContent ?? '').trim() === nombreDe(b)),
+            conDelta: botones.filter((b) => /[+−]\d/.test(b.textContent ?? '')).map(nombreDe),
+            deltaEditado,
+            conRecargar: [...panel.querySelectorAll('button')].filter((b) => (b.textContent ?? '').includes('⟳')).length,
+          };
+        }, cwd, { polling: 100, timeout: CONFIG.actionTimeoutMs }).then((handle) => handle.jsonValue(), (error) => ({ fallo: error.message }));
+        const medido = medida;
+        const esperado = ['created:agy-creado.txt', 'created:parche.txt', 'created:creado.txt', 'edited:parche-editado.txt', 'edited:editado.txt', 'read:agy-leido.txt', 'read:leido.txt', 'cited:notas.md'];
+        const ok = medido.secciones === 0 && JSON.stringify(medido.filas) === JSON.stringify(esperado) && medido.soloElNombre
+          && JSON.stringify(medido.conDelta) === JSON.stringify(['editado.txt']) && medido.deltaEditado === 'editado.txt+3−1' && medido.conRecargar === 0;
         return { ok, detail: JSON.stringify(medido) };
       } finally {
         await page.evaluate((estado) => window.__mageDev.store.setState({ tabs: estado.tabs, activeTabId: estado.activeTabId, splitLayout: estado.splitLayout, sessionIdByChat: estado.sessionIdByChat }), previo);
@@ -8229,7 +8250,7 @@ const CHECKS = [
               .catch(() => null);
             const medido = await page.evaluate(() => {
               const panel = document.querySelector('[data-files-panel="true"]');
-              const abierto = [...(panel?.querySelectorAll('[data-created-file]') ?? [])].find((n) => n.getAttribute('aria-expanded') === 'true');
+              const abierto = [...(panel?.querySelectorAll('[data-created-file]') ?? [])].find((n) => n.getAttribute('aria-pressed') === 'true');
               return { panel: panel !== null, abierto: abierto?.getAttribute('data-created-file') ?? null };
             });
             const ok = medido.panel === true && (medido.abierto ?? '').endsWith('plan.md') && (resaltado ?? '').startsWith('F0.4');
@@ -8316,7 +8337,8 @@ const CHECKS = [
         await page.evaluate(() => window.__mageDev.panelStore.getState().revealPanelById('files'));
         const fila = page.locator('[data-files-panel="true"] [data-created-file$="nota.md"]').first();
         await fila.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-        await fila.click();
+        // El unico fichero de la lista se abre solo: pulsarlo abierto lo CERRARIA, asi que solo se pulsa si no lo esta.
+        if ((await fila.getAttribute('aria-pressed')) !== 'true') await fila.click();
         await page.waitForFunction(() => (document.querySelector('[data-files-panel="true"]')?.textContent ?? '').includes('Nota de fuera'), undefined, { timeout: CONFIG.actionTimeoutMs }).catch(() => undefined);
         const tocado = await measureOutsideFile('Nota de fuera');
 
@@ -8328,7 +8350,8 @@ const CHECKS = [
         await page.evaluate(() => window.__mageDev.panelStore.getState().revealPanelById('files'));
         const filaAdjunto = page.locator('[data-files-panel="true"] [data-created-file$="adjunto.md"]').first();
         await filaAdjunto.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-        await filaAdjunto.click();
+        // Tampoco se pulsa: el unico fichero se abre solo, SIN preguntar (la pregunta es de lo que elige el usuario, y su
+        // dialogo nativo no se puede contestar por CDP). La fila tiene que estar ya abierta, con su aviso.
         await page.waitForSelector('[data-files-panel="true"] [data-outside-cwd="true"]', { timeout: CONFIG.actionTimeoutMs }).catch(() => undefined);
         const adjunto = await measureOutsideFile('Contenido del adjunto g9');
 
@@ -8426,6 +8449,91 @@ const CHECKS = [
         await page.evaluate(() => document.querySelectorAll('[data-g9-media]').forEach((n) => n.remove()));
         for (const name of Object.keys(written)) fs.rmSync(path.join(cwd, name), { force: true });
         await page.evaluate((p) => window.__mageDev.store.setState(p), previo);
+        await page.waitForTimeout(CONFIG.settleMs);
+      }
+    },
+  },
+  {
+    // Cada tipo de fichero con su visor y NUNCA como texto: la imagen en un <img> y el PDF en un <iframe> (ambos del esquema
+    // `mage-file:`), el CSV y el XLSX en una tabla de solo lectura, el XLSX con una pestaña por hoja. El lapiz solo sale en lo
+    // editable (el CSV, no la imagen). El harness escribe los ficheros en la carpeta de la conversacion y los inyecta como
+    // `Write`, sin Enter ni CLI.
+    name: 'G9 Ficheros: imagen, PDF, CSV y XLSX se ven con su visor y nunca como texto',
+    async run(page) {
+      const previo = await page.evaluate(() => {
+        const s = window.__mageDev.store.getState();
+        return { tabs: s.tabs, activeTabId: s.activeTabId, splitLayout: s.splitLayout, sessionIdByChat: s.sessionIdByChat };
+      });
+      await openTemporaryConversation(page);
+      const cwd = await page.evaluate(() => {
+        const s = window.__mageDev.store.getState();
+        return s.tabs.find((t) => t.id === s.activeTabId)?.cwd ?? null;
+      });
+      if (cwd === null) throw new Error('la conversacion temporal no tiene cwd');
+      const pdf = '%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n'
+        + '3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]>>endobj\ntrailer<</Root 1 0 R/Size 4>>\n%%EOF\n';
+      const written = { 'img.png': Buffer.from(TINY_PNG_BASE64, 'base64'), 'doc.pdf': pdf, 't.csv': 'a;b\n1;2\n', 'h.xlsx': Buffer.from(buildVerifyWorkbook()) };
+      for (const [name, content] of Object.entries(written)) fs.writeFileSync(path.join(cwd, name), content);
+      const panel = page.locator('[data-files-panel="true"]');
+      const open = async (name) => {
+        const row = panel.locator(`[data-created-file$="${name}"]`);
+        if ((await row.getAttribute('aria-pressed')) !== 'true') await row.click();
+      };
+      const header = () => page.evaluate(() => (document.querySelector('[data-files-panel="true"] [data-file-viewer-path]')?.textContent ?? '').replace(/‎/g, ''));
+      const pencil = (name) => panel.getByRole('button', { name: ui('chat.files.editFile', { name }), exact: true }).count();
+      const sheetRows = () => page.evaluate(() => [...document.querySelectorAll('[data-files-panel="true"] [data-sheet-table] tbody tr')].map((tr) => [...tr.querySelectorAll('[data-sheet-cell]')].map((td) => td.textContent ?? '')));
+      try {
+        await page.evaluate((files) => {
+          const dev = window.__mageDev;
+          const tabId = dev.store.getState().activeTabId;
+          const sessionId = 'verify-g9-viewers';
+          dev.store.setState((state) => ({ sessionIdByChat: { ...state.sessionIdByChat, [tabId]: sessionId } }));
+          const handle = (event) => dev.store.getState().handleEvent(sessionId, event);
+          files.forEach((ruta, i) => {
+            handle({ kind: 'tool_use', tool: { toolUseId: `tu-g9v-${i}`, toolName: 'Write', input: { file_path: ruta, content: '' } } });
+            handle({ kind: 'tool_result', result: { toolUseId: `tu-g9v-${i}`, isError: false, output: 'File created successfully', durationMs: 1, file: { path: ruta, content: '' } } });
+          });
+        }, Object.keys(written).map((name) => path.join(cwd, name)));
+        await panel.locator('[data-created-file]').first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+
+        await open('img.png');
+        await page.waitForFunction(() => { const img = document.querySelector('[data-files-panel="true"] [data-image-viewer] img'); return img !== null && img.complete && img.naturalWidth > 0; }, undefined, { timeout: CONFIG.actionTimeoutMs }).catch(() => undefined);
+        const imagen = await page.evaluate(() => {
+          const img = document.querySelector('[data-files-panel="true"] [data-image-viewer] img');
+          return { src: img?.getAttribute('src')?.split(':')[0] ?? null, naturalWidth: img?.naturalWidth ?? 0, pre: document.querySelectorAll('[data-files-panel="true"] pre').length, zoom: document.querySelector('[data-files-panel="true"] [data-image-zoom]')?.getAttribute('data-image-zoom') ?? null };
+        });
+        imagen.cabecera = await header();
+        imagen.lapiz = await pencil('img.png');
+        await panel.screenshot({ path: path.join(CONFIG.outDir, 'g9-ficheros-imagen.png') });
+
+        await open('doc.pdf');
+        await page.waitForSelector('[data-files-panel="true"] iframe[data-pdf-loaded="true"]', { timeout: CONFIG.actionTimeoutMs }).catch(() => undefined);
+        const pdfMedido = await page.evaluate(() => {
+          const frame = document.querySelector('[data-files-panel="true"] iframe');
+          return { src: frame?.getAttribute('src')?.split(':')[0] ?? null, cargado: frame?.getAttribute('data-pdf-loaded') ?? null, pre: document.querySelectorAll('[data-files-panel="true"] pre').length };
+        });
+
+        await open('t.csv');
+        await page.waitForSelector('[data-files-panel="true"] [data-sheet-table]', { timeout: CONFIG.actionTimeoutMs }).catch(() => undefined);
+        const csv = { filas: await sheetRows(), pre: await page.locator('[data-files-panel="true"] pre').count(), lapiz: await pencil('t.csv') };
+
+        await open('h.xlsx');
+        await panel.locator('[data-sheet-tab]').first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs }).catch(() => undefined);
+        const xlsx = { pestanas: await panel.locator('[data-sheet-tab]').allTextContents(), primera: await sheetRows(), lapiz: await pencil('h.xlsx') };
+        await panel.screenshot({ path: path.join(CONFIG.outDir, 'g9-ficheros-xlsx.png') });
+        await panel.locator('[data-sheet-tab="1"]').click();
+        await page.waitForFunction(() => document.querySelectorAll('[data-files-panel="true"] [data-sheet-table] tbody tr').length === 3, undefined, { timeout: CONFIG.actionTimeoutMs }).catch(() => undefined);
+        xlsx.segunda = await sheetRows();
+
+        const ok = imagen.src === 'mage-file' && imagen.naturalWidth === 1 && imagen.pre === 0 && imagen.zoom === '100' && imagen.cabecera === 'img.png' && imagen.lapiz === 0
+          && pdfMedido.src === 'mage-file' && pdfMedido.cargado === 'true' && pdfMedido.pre === 0
+          && JSON.stringify(csv.filas) === JSON.stringify([['a', 'b'], ['1', '2']]) && csv.pre === 0 && csv.lapiz === 1
+          && JSON.stringify(xlsx.pestanas) === JSON.stringify(['Ventas', 'Costes']) && JSON.stringify(xlsx.primera) === JSON.stringify([['a', 'b'], ['1', '2']]) && xlsx.lapiz === 0
+          && JSON.stringify(xlsx.segunda) === JSON.stringify([['x'], ['9'], ['8']]);
+        return { ok, detail: JSON.stringify({ imagen, pdf: pdfMedido, csv, xlsx }) };
+      } finally {
+        for (const name of Object.keys(written)) fs.rmSync(path.join(cwd, name), { force: true });
+        await page.evaluate((estado) => window.__mageDev.store.setState(estado), previo);
         await page.waitForTimeout(CONFIG.settleMs);
       }
     },
@@ -17598,6 +17706,21 @@ async function openTemporaryConversation(page) {
     .locator(`[role="tablist"][aria-label^="${cssAttr(ui('tabs.bar.listLabel'))}"] [role="tab"]`)
     .nth(antes)
     .waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+}
+
+// Un libro .xlsx mínimo de dos hojas («Ventas» con 2 filas y «Costes» con 3), con celdas de texto en línea, para los
+// visores de Ficheros. Solo las partes que lee Mage: libro, relaciones y una parte por hoja.
+function buildVerifyWorkbook() {
+  const sheets = [{ name: 'Ventas', rows: [['a', 'b'], ['1', '2']] }, { name: 'Costes', rows: [['x'], ['9'], ['8']] }];
+  const cell = (value, row, column) => `<c r="${String.fromCharCode(65 + column)}${row + 1}" t="inlineStr"><is><t>${value}</t></is></c>`;
+  const sheetXml = (rows) => `<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>${rows.map((values, row) => `<row r="${row + 1}">${values.map((value, column) => cell(value, row, column)).join('')}</row>`).join('')}</sheetData></worksheet>`;
+  const files = {
+    '[Content_Types].xml': strToU8('<Types/>'),
+    'xl/workbook.xml': strToU8(`<workbook xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>${sheets.map((sheet, i) => `<sheet name="${sheet.name}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('')}</sheets></workbook>`),
+    'xl/_rels/workbook.xml.rels': strToU8(`<Relationships>${sheets.map((_, i) => `<Relationship Id="rId${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join('')}</Relationships>`),
+  };
+  sheets.forEach((sheet, i) => { files[`xl/worksheets/sheet${i + 1}.xml`] = strToU8(sheetXml(sheet.rows)); });
+  return zipSync(files);
 }
 
 // El camino SECUNDARIO: el formulario completo, al que se llega con clic derecho sobre el ＋ de la

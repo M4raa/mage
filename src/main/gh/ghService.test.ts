@@ -8,7 +8,7 @@ const PR_LIST = readFileSync(new URL('./__fixtures__/pr-list-head.json', import.
 const RUN_LIST = readFileSync(new URL('./__fixtures__/run-list.json', import.meta.url), 'utf8');
 const PR_VIEW = JSON.stringify(JSON.parse(PR_LIST)[0]);
 
-const REPO: GitSnapshot = { kind: 'repo', branch: 'prueba/gh-medicion', detached: false, headShort: 'abc1234', upstream: null, ahead: 0, behind: 0, dirty: false, added: 0, removed: 0, changedFiles: 0, untracked: 0 };
+const REPO: GitSnapshot = { kind: 'repo', repoRoot: '/r', fileStats: {}, branch: 'prueba/gh-medicion', detached: false, headShort: 'abc1234', upstream: null, ahead: 0, behind: 0, dirty: false, added: 0, removed: 0, changedFiles: 0, untracked: 0 };
 
 // Runner falso: contesta por subcomando (`pr list`, `run list`…), con salida 0 salvo que se diga otra.
 function fakeGh(replies: Readonly<Record<string, { code?: number; stdout?: string }>>): ReturnType<typeof vi.fn<GhRunner>> {

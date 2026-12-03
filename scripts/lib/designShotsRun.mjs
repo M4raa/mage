@@ -174,8 +174,8 @@ async function shotFiles(c) {
   await entry.waitFor({ state: 'visible', timeout: WAIT_MS });
   // El visor puede abrirse solo con el primer fichero: solo se pulsa si no está ya, o se cerraría.
   await settle(c.page);
-  if ((await entry.getAttribute('aria-expanded')) !== 'true') await entry.click();
-  await c.page.locator('[data-files-panel] [data-created-file][aria-expanded="true"]').first().waitFor({ state: 'visible', timeout: WAIT_MS });
+  if ((await entry.getAttribute('aria-pressed')) !== 'true') await entry.click();
+  await c.page.locator('[data-files-panel] [data-created-file][aria-pressed="true"]').first().waitFor({ state: 'visible', timeout: WAIT_MS });
   await settle(c.page, 1500);
   return {};
 }

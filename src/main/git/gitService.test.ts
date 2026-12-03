@@ -57,6 +57,21 @@ describe('createGitService.status', () => {
     expect(snapshot).toMatchObject({ kind: 'repo', branch: 'main', headShort: '1a2b3c4', dirty: true, added: 5, removed: 2, changedFiles: 1, untracked: 1 });
   });
 
+  it('status_repo_fillsRepoRootAndFileStats', async () => {
+    const run = fakeRunner({ status: DIRTY_STATUS, diff: ['5\t2\tsrc/a.ts', '-\t-\tlogo.png', ''].join(Z) });
+
+    const snapshot = await createGitService(deps({ run, findRepoRoot: () => '/raiz' })).status('/raiz/sub', '/acc');
+
+    expect(snapshot).toMatchObject({ kind: 'repo', repoRoot: '/raiz', fileStats: { 'src/a.ts': { added: 5, removed: 2 } } });
+    expect(Object.keys((snapshot as { fileStats: object }).fileStats)).toEqual(['src/a.ts']);
+  });
+
+  it('status_repoSinCommits_fileStatsVacio', async () => {
+    const run = fakeRunner({ status: ['# branch.oid (initial)', '# branch.head main', '? a.txt', ''].join(Z) });
+
+    expect(await createGitService(deps({ run })).status('/r', '/acc')).toMatchObject({ fileStats: {} });
+  });
+
   it('status_lecturas_desactivanFsmonitorYVanEnArraySinShell', async () => {
     const run = fakeRunner({ status: DIRTY_STATUS, diff: '' });
 

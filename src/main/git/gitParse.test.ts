@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { foreignText, localized, renderForLog } from '@shared/i18n/localizedText';
-import { parseBranches, parseNumstat, parseRemoteUrl, parseStatusV2, parseWorktreeList, pickRemoteUrl, switchTargetError, worktreeSlug } from './gitParse';
+import { parseBranches, parseNumstat, parseNumstatFiles, parseRemoteUrl, parseStatusV2, parseWorktreeList, pickRemoteUrl, switchTargetError, worktreeSlug } from './gitParse';
 
 const Z = '\u0000';
 const OID = '1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d';
@@ -66,6 +66,37 @@ describe('parseNumstat', () => {
 
   it('parseNumstat_vacia_ceros', () => {
     expect(parseNumstat('')).toEqual({ added: 0, removed: 0, files: 0, binaryFiles: 0 });
+  });
+
+  it('parseNumstat_sumsFromFiles_sameTotalsAsBefore', () => {
+    const out = ['12\t3\tsrc/a.ts', '-\t-\tlogo.png', '4\t2\t', 'viejo.ts', 'nuevo.ts', ''].join(Z);
+    const files = parseNumstatFiles(out);
+    const summed = [...files.values()].reduce((sum, delta) => ({ added: sum.added + delta.added, removed: sum.removed + delta.removed }), { added: 0, removed: 0 });
+
+    expect(parseNumstat(out)).toEqual({ ...summed, files: 3, binaryFiles: 1 });
+  });
+});
+
+describe('parseNumstatFiles', () => {
+  it('parseNumstatFiles_twoFiles_mapByPath', () => {
+    const out = ['12\t3\tsrc/a.ts', '0\t7\tsrc/con\ttab.ts', ''].join(Z);
+
+    expect(parseNumstatFiles(out)).toEqual(new Map([['src/a.ts', { added: 12, removed: 3 }], ['src/con\ttab.ts', { added: 0, removed: 7 }]]));
+  });
+
+  it('parseNumstatFiles_rename_keyedByNewPath', () => {
+    const out = ['4\t2\t', 'viejo.ts', 'nuevo.ts', '1\t0\totro.ts', ''].join(Z);
+
+    expect([...parseNumstatFiles(out).keys()]).toEqual(['nuevo.ts', 'otro.ts']);
+    expect(parseNumstatFiles(out).get('nuevo.ts')).toEqual({ added: 4, removed: 2 });
+  });
+
+  it('parseNumstatFiles_binary_skipped', () => {
+    expect([...parseNumstatFiles(['-\t-\tlogo.png', '1\t1\ta.ts', ''].join(Z)).keys()]).toEqual(['a.ts']);
+  });
+
+  it('parseNumstatFiles_empty_emptyMap', () => {
+    expect(parseNumstatFiles('').size).toBe(0);
   });
 });
 

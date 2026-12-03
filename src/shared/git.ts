@@ -1,8 +1,18 @@
 // Estado de git de la carpeta de una conversacion (P-026 3.5, fase A). Cruza el IPC: solo datos, nada
 // de rutas del binario ni salidas crudas.
 
+// Líneas añadidas y borradas de un fichero respecto a HEAD.
+export interface LineDelta {
+  readonly added: number;
+  readonly removed: number;
+}
+
 export interface GitRepoState {
   readonly kind: 'repo';
+  readonly repoRoot: string; // raíz del repo (con las barras del SO); las rutas de `fileStats` cuelgan de ella
+  // Líneas por fichero seguido y con cambios, de `diff --numstat HEAD`: clave = ruta relativa a `repoRoot` con `/`
+  // (la ruta nueva en un renombrado; los binarios no entran).
+  readonly fileStats: Readonly<Record<string, LineDelta>>;
   readonly branch: string | null; // null con la HEAD suelta
   readonly detached: boolean;
   readonly headShort: string | null; // 7 caracteres del commit; null en un repo sin commits

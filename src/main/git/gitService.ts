@@ -1,7 +1,7 @@
 import { dirname, join } from 'node:path';
 import type { GitRepoState, GitSnapshot } from '@shared/git';
 import { localized, localizedWithParts, UserFacingError } from '@shared/i18n/localizedText';
-import { parseBranches, parseNumstat, parseRemoteUrl, parseStatusV2, pickRemoteUrl, switchTargetError, type GitRemoteRef } from './gitParse';
+import { parseBranches, parseNumstat, parseNumstatFiles, parseRemoteUrl, parseStatusV2, pickRemoteUrl, switchTargetError, type GitRemoteRef } from './gitParse';
 
 // Git de la carpeta de una conversacion (P-026 3.5, fase A): estado, ramas y cambio de rama. Todo
 // inyectado (binario, runner, confianza, deteccion del repo) para poder testear sin procesos.
@@ -37,7 +37,7 @@ const HEAD_SHORT_CHARS = 7;
 // MISMA promesa (en vuelo o recien resuelta). El refresco va por eventos, asi que no hace falta mas.
 const STATUS_FRESH_MS = 1_500;
 
-type Gate = { readonly git: string } | Exclude<GitSnapshot, GitRepoState>;
+type Gate = { readonly git: string; readonly repoRoot: string } | Exclude<GitSnapshot, GitRepoState>;
 
 export function createGitService(deps: GitServiceDeps): GitService {
   return new CachedGitService(deps);
@@ -103,7 +103,7 @@ class CachedGitService implements GitService {
     const repoRoot = this.deps.findRepoRoot(cwd);
     if (repoRoot === null) return { kind: 'no-repo' };
     if (!this.deps.isTrusted(cwd, accountDir)) return { kind: 'untrusted', repoRoot };
-    return { git: this.bin };
+    return { git: this.bin, repoRoot };
   }
 
   private read(git: string, cwd: string, args: readonly string[]): Promise<string> {
@@ -119,9 +119,12 @@ class CachedGitService implements GitService {
     if (!('git' in gated)) return gated;
     const status = parseStatusV2(await this.read(gated.git, cwd, ['status', '--porcelain=v2', '--branch', '-z']));
     // Sin commits no hay HEAD contra la que comparar: solo cuentan los ficheros.
-    const diff = status.oid === null ? null : parseNumstat(await this.read(gated.git, cwd, ['diff', '--numstat', '-z', '--no-textconv', '--no-ext-diff', 'HEAD']));
+    const numstat = status.oid === null ? '' : await this.read(gated.git, cwd, ['diff', '--numstat', '-z', '--no-textconv', '--no-ext-diff', 'HEAD']);
+    const diff = parseNumstat(numstat);
     return {
       kind: 'repo',
+      repoRoot: gated.repoRoot,
+      fileStats: Object.fromEntries(parseNumstatFiles(numstat)),
       branch: status.branch,
       detached: status.detached,
       headShort: status.oid === null ? null : status.oid.slice(0, HEAD_SHORT_CHARS),
@@ -129,8 +132,8 @@ class CachedGitService implements GitService {
       ahead: status.ahead,
       behind: status.behind,
       dirty: status.changed + status.untracked > 0,
-      added: diff?.added ?? 0,
-      removed: diff?.removed ?? 0,
+      added: diff.added,
+      removed: diff.removed,
       changedFiles: status.changed,
       untracked: status.untracked,
     };

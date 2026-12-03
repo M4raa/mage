@@ -147,14 +147,26 @@ export function fileDocId(path: string, cwd: string): string {
   return resolveInside(path, cwd) ?? path;
 }
 
-function resolveInside(rawPath: string, cwd: string): string | null {
+// La carpeta y la ruta, ya sin `.`/`..`, si la ruta cae dentro de la carpeta; null si no.
+function insideParts(rawPath: string, cwd: string): { readonly root: string; readonly body: string } | null {
   const root = normalizeSegments(cwd);
   const body = normalizeSegments(isAbsolutePath(rawPath) ? rawPath : `${cwd}/${rawPath}`);
   const caseless = DRIVE_PREFIX_RE.test(cwd);
   const [rootCmp, bodyCmp] = caseless ? [root.toLowerCase(), body.toLowerCase()] : [root, body];
-  if (!bodyCmp.startsWith(`${rootCmp}/`)) return null;
+  return bodyCmp.startsWith(`${rootCmp}/`) ? { root, body } : null;
+}
+
+// Ruta de un fichero relativa a `cwd` (con `/`), o null si cae fuera de la carpeta.
+export function relativeDocumentPath(rawPath: string, cwd: string): string | null {
+  const parts = insideParts(rawPath, cwd);
+  return parts === null ? null : parts.body.slice(parts.root.length + 1);
+}
+
+function resolveInside(rawPath: string, cwd: string): string | null {
+  const parts = insideParts(rawPath, cwd);
+  if (parts === null) return null;
   const prefix = cwd.startsWith('/') ? '/' : '';
-  return `${prefix}${body}`;
+  return `${prefix}${parts.body}`;
 }
 
 function citedMarkdownPaths(text: string): readonly string[] {

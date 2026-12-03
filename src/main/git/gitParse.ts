@@ -2,6 +2,7 @@
 // una ruta con espacios, tabuladores o saltos de linea no rompe nada. Tolerante a lo que no entiende
 // (una linea desconocida se salta), estricto con los numeros (un contador que no es entero lanza).
 
+import type { LineDelta } from '@shared/git';
 import { foreignText, localized, type LocalizedText } from '@shared/i18n/localizedText';
 
 export interface GitStatusSummary {
@@ -66,24 +67,49 @@ function parseAheadBehind(value: string): [number, number] {
 // `git diff --numstat -z HEAD`: `añadidas\tborradas\truta` por fichero; un binario trae `-\t-`; un
 // renombrado deja la ruta VACIA y la mandan los dos campos siguientes (origen y destino).
 export function parseNumstat(stdout: string): GitDiffSummary {
-  const fields = stdout.split(NUL);
   let added = 0;
   let removed = 0;
-  let files = 0;
   let binaryFiles = 0;
+  const entries = scanNumstat(stdout);
+  for (const entry of entries) {
+    if (entry.delta === null) binaryFiles += 1;
+    else {
+      added += entry.delta.added;
+      removed += entry.delta.removed;
+    }
+  }
+  return { added, removed, files: entries.length, binaryFiles };
+}
+
+// Lo mismo, por fichero: la clave es la ruta (la NUEVA en un renombrado) y los binarios no entran.
+export function parseNumstatFiles(stdout: string): ReadonlyMap<string, LineDelta> {
+  const byPath = new Map<string, LineDelta>();
+  for (const entry of scanNumstat(stdout)) {
+    if (entry.delta !== null) byPath.set(entry.path, entry.delta);
+  }
+  return byPath;
+}
+
+interface NumstatEntry {
+  readonly path: string;
+  readonly delta: LineDelta | null; // null en un binario
+}
+
+function scanNumstat(stdout: string): readonly NumstatEntry[] {
+  const fields = stdout.split(NUL);
+  const entries: NumstatEntry[] = [];
   for (let i = 0; i < fields.length; i += 1) {
     const match = /^(\d+|-)\t(\d+|-)\t(.*)$/s.exec(fields[i] ?? '');
     if (match === null) continue;
-    files += 1;
-    if (match[3] === '') i += 2;
-    if (match[1] === '-' || match[2] === '-') {
-      binaryFiles += 1;
-      continue;
+    let path = match[3] ?? '';
+    if (path === '') {
+      path = fields[i + 2] ?? '';
+      i += 2;
     }
-    added += Number(match[1]);
-    removed += Number(match[2]);
+    const binary = match[1] === '-' || match[2] === '-';
+    entries.push({ path, delta: binary ? null : { added: Number(match[1]), removed: Number(match[2]) } });
   }
-  return { added, removed, files, binaryFiles };
+  return entries;
 }
 
 // `git for-each-ref --format=%(refname:short) refs/heads`: una rama por linea.

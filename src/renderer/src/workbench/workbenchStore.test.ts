@@ -3225,7 +3225,7 @@ describe('PR de la pestaña (grupo D)', () => {
 
 // Grupo D, bloque 3: el worktree se crea al arrancar la primera sesion y se archiva al cerrar.
 describe('worktree de la pestaña (grupo D)', () => {
-  const REPO_SNAPSHOT = { kind: 'repo' as const, branch: 'main', detached: false, headShort: 'abc1234', upstream: null, ahead: 0, behind: 0, dirty: false, added: 0, removed: 0, changedFiles: 0, untracked: 0 };
+  const REPO_SNAPSHOT = { kind: 'repo' as const, repoRoot: '/r', fileStats: {}, branch: 'main', detached: false, headShort: 'abc1234', upstream: null, ahead: 0, behind: 0, dirty: false, added: 0, removed: 0, changedFiles: 0, untracked: 0 };
   const WT = 'C:/proyecto/.claude/worktrees/arreglar-el-login';
 
   function sessionMage(over: Partial<MageApi> = {}) {
