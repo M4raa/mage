@@ -48,9 +48,12 @@ export function documentMaxBytes(kind: DocumentKind): number {
 export type FileAttachPlan = 'document' | 'path';
 
 // Un fichero de FUERA de la carpeta: ficha de documento o su ruta. PDF como ficha solo en Claude (Codex y agy lo leen por
-// ruta, el runtime propio no lo admite); Office y texto, en todos, porque main manda su texto; el resto, la ruta.
-export function planFileAttach(kind: DocumentKind | null, provider: string): FileAttachPlan {
+// ruta, el runtime propio no lo admite); Office y texto, en todos, porque main manda su texto; el resto, la ruta. Un texto
+// que pasa del tope en línea tampoco es un error: cae a su ruta (el aviso de «no se puede adjuntar» lo pone quien llama).
+// `bytes` 0 = tamaño desconocido, no se le cuenta. El tope de PDF y Office no cambia: ese sí se rechaza con su nombre.
+export function planFileAttach(kind: DocumentKind | null, provider: string, bytes = 0): FileAttachPlan {
   if (kind === null) return 'path';
   if (kind === 'pdf') return provider === CLAUDE_PROVIDER_ID ? 'document' : 'path';
+  if (kind === 'text' && bytes > MENTION_INLINE_MAX_BYTES) return 'path';
   return 'document';
 }

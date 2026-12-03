@@ -761,7 +761,7 @@ export function PromptBar({ fileDropRef }: PromptBarProps = {}): React.JSX.Eleme
       return;
     }
     if (outcome.kind === 'path') {
-      if (kind !== null && planFileAttach(kind, providerId) === 'document') {
+      if (kind !== null && planFileAttach(kind, providerId, file.size) === 'document') {
         attachAsDocument(tabId, outcome.absPath, file, kind);
         return;
       }
