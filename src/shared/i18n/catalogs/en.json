@@ -2646,6 +2646,7 @@
   "settings.themeMarket.thumbnail.loading": "loading…",
   "settings.themeMarket.thumbnail.none": "no preview",
   "settings.themeMarket.useAria": "Use the theme {theme}",
+  "settings.themeMarket.variants": "Theme variants",
   "settings.trustedFolders.addLabel": "Authorize a folder",
   "settings.trustedFolders.alreadyTrusted": "That folder was already authorized: {folder}",
   "settings.trustedFolders.choose": "Choose a folder.",

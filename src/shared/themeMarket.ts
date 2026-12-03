@@ -13,7 +13,7 @@ export interface ThemeSearchItem {
   readonly iconUrl: string | null; // preview (puede faltar)
 }
 
-// Parametros para traer un tema concreto (identifican la version en Open VSX).
+// Parametros para traer los temas de una extension (identifican la version en Open VSX).
 export interface FetchThemeParams {
   readonly namespace: string;
   readonly name: string;
@@ -35,7 +35,8 @@ export interface VscodeTokenColor {
 // Tema de VS Code ya resuelto (manifest + fichero del tema), con los colores CRUDOS de VS Code. El
 // mapeo a los tokens de Mage (--color-mg-*) se hace en el renderer (modulo puro vscodeTheme.ts).
 export interface FetchedVscodeTheme {
-  readonly label: string; // nombre de la contribucion de tema elegida
+  readonly label: string; // nombre de la contribucion de tema
+  readonly path: string; // ruta del fichero del tema dentro del .vsix, tal cual la declara el manifest: identifica la variante
   readonly uiTheme: string; // 'vs' | 'vs-dark' | 'hc-black' | 'hc-light'
   readonly type: string | null; // 'light' | 'dark' si el fichero del tema lo declara; si no, null
   readonly colors: Readonly<Record<string, string>>; // claves de VS Code -> color (#RRGGBB[AA])

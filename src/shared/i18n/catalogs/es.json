@@ -2646,6 +2646,7 @@
   "settings.themeMarket.thumbnail.loading": "cargando…",
   "settings.themeMarket.thumbnail.none": "sin vista previa",
   "settings.themeMarket.useAria": "Usar el tema {theme}",
+  "settings.themeMarket.variants": "Variantes del tema",
   "settings.trustedFolders.addLabel": "Autorizar una carpeta",
   "settings.trustedFolders.alreadyTrusted": "Esa carpeta ya estaba autorizada: {folder}",
   "settings.trustedFolders.choose": "Elige una carpeta.",

@@ -1,7 +1,20 @@
 import { dirname, join } from 'node:path';
-import type { GitRepoState, GitSnapshot } from '@shared/git';
+import type { GitCommit, GitRefs, GitRepoState, GitSnapshot } from '@shared/git';
 import { localized, localizedWithParts, UserFacingError } from '@shared/i18n/localizedText';
-import { parseBranches, parseNumstat, parseRemoteUrl, parseStatusV2, pickRemoteUrl, switchTargetError, type GitRemoteRef } from './gitParse';
+import {
+  MAX_CHANGED_FILES,
+  parseBranches,
+  parseLocalBranches,
+  parseLog,
+  parseNumstat,
+  parseRemoteBranches,
+  parseRemoteUrl,
+  parseStatusEntries,
+  parseStatusV2,
+  pickRemoteUrl,
+  switchTargetError,
+  type GitRemoteRef,
+} from './gitParse';
 
 // Git de la carpeta de una conversacion (P-026 3.5, fase A): estado, ramas y cambio de rama. Todo
 // inyectado (binario, runner, confianza, deteccion del repo) para poder testear sin procesos.
@@ -20,11 +33,19 @@ export interface GitServiceDeps {
   readonly findRepoRoot: (cwd: string) => string | null;
   readonly baseEnv: NodeJS.ProcessEnv;
   readonly now: () => number;
+  // Hora de modificacion (ms UTC) de un fichero, o null si no existe.
+  readonly statMtime: (path: string) => number | null;
 }
 
 export interface GitService {
   status(cwd: string, accountDir: string): Promise<GitSnapshot>;
-  branches(cwd: string, accountDir: string): Promise<readonly string[]>;
+  // Ramas locales (con adelanto y retraso), remotas y remotos, y la hora del ultimo fetch. Vacio sin git,
+  // sin repo o sin confianza.
+  refs(cwd: string, accountDir: string): Promise<GitRefs>;
+  // Ultimos commits de la rama actual. Vacio sin git, sin repo, sin confianza o en un repo sin commits.
+  log(cwd: string, accountDir: string): Promise<readonly GitCommit[]>;
+  // Olvida el estado en cache (lo llaman las escrituras: el siguiente `status` vuelve a leer).
+  invalidate(): void;
   switchBranch(cwd: string, accountDir: string, name: string): Promise<void>;
   // Remoto de la rama actual (o `origin`), ya sin credenciales. null sin git, sin repo, sin confianza,
   // con la HEAD suelta o sin un remoto reconocible.
@@ -37,19 +58,43 @@ const HEAD_SHORT_CHARS = 7;
 // MISMA promesa (en vuelo o recien resuelta). El refresco va por eventos, asi que no hace falta mas.
 const STATUS_FRESH_MS = 1_500;
 
-type Gate = { readonly git: string } | Exclude<GitSnapshot, GitRepoState>;
+export type Gate = { readonly git: string } | Exclude<GitSnapshot, GitRepoState>;
+
+// Precondiciones comunes de todo lo que ejecuta git: hay git, hay repo y la carpeta es de confianza. Si
+// falta algo, el motivo (sin confianza no se ejecuta nada, D28).
+export function gateGit(deps: Pick<GitServiceDeps, 'findBin' | 'findRepoRoot' | 'isTrusted'>, cwd: string, accountDir: string): Gate {
+  const git = deps.findBin();
+  if (git === null) return { kind: 'unavailable' };
+  const repoRoot = deps.findRepoRoot(cwd);
+  if (repoRoot === null) return { kind: 'no-repo' };
+  if (!deps.isTrusted(cwd, accountDir)) return { kind: 'untrusted', repoRoot };
+  return { git };
+}
 
 export function createGitService(deps: GitServiceDeps): GitService {
   return new CachedGitService(deps);
 }
 
+// El binario se busca la primera vez y se recuerda (tambien la ausencia).
+function memoizeBin(findBin: () => string | null): () => string | null {
+  let bin: string | null | undefined;
+  return () => (bin === undefined ? (bin = findBin()) : bin);
+}
+
+const LOG_LIMIT = 20;
+const LOG_FORMAT = '--format=%H%x1f%h%x1f%an%x1f%at%x1f%s';
+const REFS_FORMAT = '--format=%(refname)%00%(upstream:short)%00%(upstream:track,nobracket)%00%(symref)';
+
 class CachedGitService implements GitService {
   private readonly cache = new Map<string, { readonly at: number; readonly promise: Promise<GitSnapshot> }>();
+  // Ruta absoluta de FETCH_HEAD por carpeta: no cambia, asi que se pregunta a git una sola vez.
+  private readonly fetchHeadPaths = new Map<string, string>();
   private readonly env: NodeJS.ProcessEnv;
-  private bin: string | null | undefined;
+  private readonly gateDeps: Pick<GitServiceDeps, 'findBin' | 'findRepoRoot' | 'isTrusted'>;
 
   constructor(private readonly deps: GitServiceDeps) {
     this.env = { ...deps.baseEnv, GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0' };
+    this.gateDeps = { findBin: memoizeBin(deps.findBin), findRepoRoot: deps.findRepoRoot, isTrusted: deps.isTrusted };
   }
 
   status(cwd: string, accountDir: string): Promise<GitSnapshot> {
@@ -67,9 +112,30 @@ class CachedGitService implements GitService {
     return promise;
   }
 
-  async branches(cwd: string, accountDir: string): Promise<readonly string[]> {
+  async refs(cwd: string, accountDir: string): Promise<GitRefs> {
     const gated = this.gate(cwd, accountDir);
-    return 'git' in gated ? this.listBranches(gated.git, cwd) : [];
+    if (!('git' in gated)) return { local: [], remote: [], remotes: [], lastFetchAt: null };
+    // Una sola lectura de ramas (locales y remotas) y una de remotos; se leen a la vez.
+    const [listing, remotes, fetchHead] = await Promise.all([
+      this.read(gated.git, cwd, ['for-each-ref', REFS_FORMAT, 'refs/heads', 'refs/remotes']),
+      this.read(gated.git, cwd, ['remote']),
+      this.fetchHeadPath(gated.git, cwd),
+    ]);
+    return { local: parseLocalBranches(listing), remote: parseRemoteBranches(listing), remotes: parseBranches(remotes), lastFetchAt: this.deps.statMtime(fetchHead) };
+  }
+
+  async log(cwd: string, accountDir: string): Promise<readonly GitCommit[]> {
+    // Sin commits `git log` sale con 128: el estado (en cache) ya dice si hay HEAD.
+    const status = await this.status(cwd, accountDir);
+    const gated = this.gate(cwd, accountDir);
+    if (status.kind !== 'repo' || status.headShort === null || !('git' in gated)) return [];
+    // `log.showSignature` lanzaria gpg por cada commit.
+    const out = await this.read(gated.git, cwd, ['-c', 'log.showSignature=false', 'log', '-n', String(LOG_LIMIT), '-z', '--no-color', LOG_FORMAT]);
+    return parseLog(out);
+  }
+
+  invalidate(): void {
+    this.cache.clear();
   }
 
   async switchBranch(cwd: string, accountDir: string, name: string): Promise<void> {
@@ -96,14 +162,17 @@ class CachedGitService implements GitService {
     return url === null ? null : parseRemoteUrl(url);
   }
 
-  // Precondiciones comunes: hay git, hay repo y la carpeta es de confianza. Si falta algo, el motivo.
   private gate(cwd: string, accountDir: string): Gate {
-    if (this.bin === undefined) this.bin = this.deps.findBin();
-    if (this.bin === null) return { kind: 'unavailable' };
-    const repoRoot = this.deps.findRepoRoot(cwd);
-    if (repoRoot === null) return { kind: 'no-repo' };
-    if (!this.deps.isTrusted(cwd, accountDir)) return { kind: 'untrusted', repoRoot };
-    return { git: this.bin };
+    return gateGit(this.gateDeps, cwd, accountDir);
+  }
+
+  // `--path-format=absolute`: desde una subcarpeta, la ruta a secas saldria relativa a ella (medido).
+  private async fetchHeadPath(git: string, cwd: string): Promise<string> {
+    const known = this.fetchHeadPaths.get(cwd);
+    if (known !== undefined) return known;
+    const path = (await this.read(git, cwd, ['rev-parse', '--path-format=absolute', '--git-path', 'FETCH_HEAD'])).trim();
+    this.fetchHeadPaths.set(cwd, path);
+    return path;
   }
 
   private read(git: string, cwd: string, args: readonly string[]): Promise<string> {
@@ -117,7 +186,9 @@ class CachedGitService implements GitService {
   private async readStatus(cwd: string, accountDir: string): Promise<GitSnapshot> {
     const gated = this.gate(cwd, accountDir);
     if (!('git' in gated)) return gated;
-    const status = parseStatusV2(await this.read(gated.git, cwd, ['status', '--porcelain=v2', '--branch', '-z']));
+    const statusOut = await this.read(gated.git, cwd, ['status', '--porcelain=v2', '--branch', '-z']);
+    const status = parseStatusV2(statusOut);
+    const entries = parseStatusEntries(statusOut, MAX_CHANGED_FILES);
     // Sin commits no hay HEAD contra la que comparar: solo cuentan los ficheros.
     const diff = status.oid === null ? null : parseNumstat(await this.read(gated.git, cwd, ['diff', '--numstat', '-z', '--no-textconv', '--no-ext-diff', 'HEAD']));
     return {
@@ -126,6 +197,7 @@ class CachedGitService implements GitService {
       detached: status.detached,
       headShort: status.oid === null ? null : status.oid.slice(0, HEAD_SHORT_CHARS),
       upstream: status.upstream,
+      upstreamGone: status.upstreamGone,
       ahead: status.ahead,
       behind: status.behind,
       dirty: status.changed + status.untracked > 0,
@@ -133,6 +205,8 @@ class CachedGitService implements GitService {
       removed: diff?.removed ?? 0,
       changedFiles: status.changed,
       untracked: status.untracked,
+      files: entries.files,
+      filesTruncated: entries.truncated,
     };
   }
 }

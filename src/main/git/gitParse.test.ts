@@ -1,8 +1,23 @@
 import { describe, expect, it } from 'vitest';
 import { foreignText, localized, renderForLog } from '@shared/i18n/localizedText';
-import { parseBranches, parseNumstat, parseRemoteUrl, parseStatusV2, parseWorktreeList, pickRemoteUrl, switchTargetError, worktreeSlug } from './gitParse';
+import {
+  changeKindOf,
+  parseBranches,
+  parseLocalBranches,
+  parseLog,
+  parseNumstat,
+  parseRemoteBranches,
+  parseRemoteUrl,
+  parseStatusEntries,
+  parseStatusV2,
+  parseWorktreeList,
+  pickRemoteUrl,
+  switchTargetError,
+  worktreeSlug,
+} from './gitParse';
 
 const Z = '\u0000';
+const US = '\u001f';
 const OID = '1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d';
 const ENTRY_1 = `1 .M N... 100644 100644 100644 ${OID} ${OID} src/a b.ts`;
 const ENTRY_2 = `2 R. N... 100644 100644 100644 ${OID} ${OID} R100 nuevo.ts`;
@@ -11,7 +26,20 @@ describe('parseStatusV2', () => {
   it('parseStatusV2_ramaNormalConUpstream_leeTodo', () => {
     const out = [`# branch.oid ${OID}`, '# branch.head main', '# branch.upstream origin/main', '# branch.ab +3 -1', ENTRY_1, '? nuevo.txt', ''].join(Z);
 
-    expect(parseStatusV2(out)).toEqual({ branch: 'main', detached: false, oid: OID, upstream: 'origin/main', ahead: 3, behind: 1, changed: 1, untracked: 1 });
+    expect(parseStatusV2(out)).toEqual({ branch: 'main', detached: false, oid: OID, upstream: 'origin/main', upstreamGone: false, ahead: 3, behind: 1, changed: 1, untracked: 1 });
+  });
+
+  it('parseStatusV2_upstreamWithoutAb_upstreamGoneTrue', () => {
+    // Medido: tras `fetch --prune`, el upstream borrado en el remoto sale SIN `branch.ab`.
+    const out = [`# branch.oid ${OID}`, '# branch.head sin-upstream', '# branch.upstream origin/sin-upstream', ''].join(Z);
+
+    expect(parseStatusV2(out)).toMatchObject({ upstream: 'origin/sin-upstream', upstreamGone: true, ahead: 0, behind: 0 });
+  });
+
+  it('parseStatusV2_noUpstream_upstreamGoneFalse', () => {
+    const out = [`# branch.oid ${OID}`, '# branch.head sin-upstream', ''].join(Z);
+
+    expect(parseStatusV2(out)).toMatchObject({ upstream: null, upstreamGone: false });
   });
 
   it('parseStatusV2_detached_sinRama', () => {
@@ -38,11 +66,157 @@ describe('parseStatusV2', () => {
   });
 
   it('parseStatusV2_vacia_todoACero', () => {
-    expect(parseStatusV2('')).toEqual({ branch: null, detached: false, oid: null, upstream: null, ahead: 0, behind: 0, changed: 0, untracked: 0 });
+    expect(parseStatusV2('')).toEqual({ branch: null, detached: false, oid: null, upstream: null, upstreamGone: false, ahead: 0, behind: 0, changed: 0, untracked: 0 });
   });
 
   it('parseStatusV2_abMalFormado_lanzaConElValor', () => {
     expect(() => parseStatusV2(['# branch.ab tres', ''].join(Z))).toThrow('"tres"');
+  });
+});
+
+// Salida medida de `status --porcelain=v2 --branch -z` con espacios, no ASCII, un binario añadido, un
+// renombrado y dos sin seguir (una carpeta entera y un fichero).
+const MEASURED_DIRTY = [
+  `# branch.oid ${OID}`,
+  '# branch.head main',
+  '# branch.upstream origin/main',
+  '# branch.ab +1 -0',
+  `1 .M N... 100644 100644 100644 ${OID} ${OID} a.txt`,
+  `1 A. N... 000000 100644 100644 ${'0'.repeat(40)} ${OID} bin.dat`,
+  `2 R. N... 100644 100644 100644 ${OID} ${OID} R100 renombrado con espacio.txt`,
+  'con espacio.txt',
+  `1 .M N... 100644 100644 100644 ${OID} ${OID} ñandú 日本.md`,
+  '? dir nueva/',
+  '? suelto ñ.txt',
+  '',
+].join(Z);
+
+describe('parseStatusEntries', () => {
+  it('parseStatusEntries_measuredDirty_sixEntriesWithKinds', () => {
+    const { files, truncated } = parseStatusEntries(MEASURED_DIRTY, 500);
+
+    expect(truncated).toBe(false);
+    expect(files).toEqual([
+      { path: 'a.txt', origPath: null, kind: 'modified' },
+      { path: 'bin.dat', origPath: null, kind: 'added' },
+      { path: 'renombrado con espacio.txt', origPath: 'con espacio.txt', kind: 'renamed' },
+      { path: 'ñandú 日本.md', origPath: null, kind: 'modified' },
+      { path: 'dir nueva/', origPath: null, kind: 'untracked' },
+      { path: 'suelto ñ.txt', origPath: null, kind: 'untracked' },
+    ]);
+  });
+
+  it('parseStatusEntries_renameEntry_origPathAndSkipsField', () => {
+    // El origen `? raro.txt` imita una entrada: si no se saltara, saldría como un fichero más.
+    const out = ['# branch.head main', ENTRY_2, '? raro.txt', '? otro.txt', ''].join(Z);
+
+    const { files } = parseStatusEntries(out, 500);
+
+    expect(files.map((f) => f.path)).toEqual(['nuevo.ts', 'otro.txt']);
+    expect(files[0]).toMatchObject({ origPath: '? raro.txt', kind: 'renamed' });
+  });
+
+  it('parseStatusEntries_unmergedEntry_conflict', () => {
+    const out = [`u UU N... 100644 100644 100644 100644 ${OID} ${OID} ${OID} choque.ts`, ''].join(Z);
+
+    expect(parseStatusEntries(out, 500).files).toEqual([{ path: 'choque.ts', origPath: null, kind: 'conflict' }]);
+  });
+
+  it('parseStatusEntries_overCap_truncatedTrue', () => {
+    const out = ['? a', '? b', '? c', ''].join(Z);
+
+    expect(parseStatusEntries(out, 2)).toEqual({ files: [{ path: 'a', origPath: null, kind: 'untracked' }, { path: 'b', origPath: null, kind: 'untracked' }], truncated: true });
+    expect(parseStatusEntries(out, 3).truncated).toBe(false);
+  });
+
+  it('parseStatusEntries_empty_noFiles', () => {
+    expect(parseStatusEntries('', 500)).toEqual({ files: [], truncated: false });
+    expect(parseStatusEntries(['# branch.head main', ''].join(Z), 500)).toEqual({ files: [], truncated: false });
+  });
+});
+
+describe('changeKindOf', () => {
+  it('changeKindOf_worktreeLetterWinsOverIndex_modified', () => {
+    expect(changeKindOf({ tag: '1', xy: 'AM' })).toBe('modified');
+    expect(changeKindOf({ tag: '1', xy: 'MD' })).toBe('deleted');
+    expect(changeKindOf({ tag: '1', xy: 'A.' })).toBe('added');
+    expect(changeKindOf({ tag: '2', xy: 'C.' })).toBe('renamed');
+    expect(changeKindOf({ tag: '1', xy: 'T.' })).toBe('modified');
+  });
+});
+
+// `for-each-ref --format=%(refname)%00%(upstream:short)%00%(upstream:track,nobracket)%00%(symref)` sobre
+// `refs/heads` y `refs/remotes` (una línea por ref).
+const REFS_OUT = [
+  ['refs/heads/ahead-and-behind', 'origin/ahead-and-behind', 'ahead 1, behind 1', ''],
+  ['refs/heads/ahead-only', 'origin/ahead-only', 'ahead 3', ''],
+  ['refs/heads/behind-only', 'origin/behind-only', 'behind 2', ''],
+  ['refs/heads/gone', 'origin/gone', 'gone', ''],
+  ['refs/heads/ñandú/日本', '', '', ''],
+  ['refs/heads/synced', 'origin/synced', '', ''],
+  ['refs/remotes/origin/HEAD', '', '', 'refs/remotes/origin/synced'],
+  ['refs/remotes/origin/synced', '', '', ''],
+  ['refs/remotes/origin/release/2.4', '', '', ''],
+]
+  .map((fields) => fields.join(Z))
+  .join('\n');
+
+describe('parseLocalBranches', () => {
+  it('parseLocalBranches_trackVariants_aheadBehindGone', () => {
+    expect(parseLocalBranches(REFS_OUT)).toEqual([
+      { name: 'ahead-and-behind', upstream: 'origin/ahead-and-behind', ahead: 1, behind: 1, gone: false },
+      { name: 'ahead-only', upstream: 'origin/ahead-only', ahead: 3, behind: 0, gone: false },
+      { name: 'behind-only', upstream: 'origin/behind-only', ahead: 0, behind: 2, gone: false },
+      { name: 'gone', upstream: 'origin/gone', ahead: 0, behind: 0, gone: true },
+      { name: 'ñandú/日本', upstream: null, ahead: 0, behind: 0, gone: false },
+      { name: 'synced', upstream: 'origin/synced', ahead: 0, behind: 0, gone: false },
+    ]);
+  });
+
+  it('parseLocalBranches_unknownTrack_throwsWithValue', () => {
+    expect(() => parseLocalBranches(['refs/heads/x', 'origin/x', 'ahead uno', ''].join(Z))).toThrow('"ahead uno"');
+  });
+});
+
+describe('parseRemoteBranches', () => {
+  it('parseRemoteBranches_symrefOriginHead_skipped', () => {
+    expect(parseRemoteBranches(REFS_OUT)).toEqual(['origin/synced', 'origin/release/2.4']);
+  });
+});
+
+const HASH_A = 'a'.repeat(40);
+const HASH_B = `${'0'.repeat(7)}${'b'.repeat(33)}`;
+
+function logRecord(fields: readonly string[]): string {
+  return `${fields.join(US)}${Z}`;
+}
+
+describe('parseLog', () => {
+  it('parseLog_measuredTwoCommits_fieldsAndMs', () => {
+    const out = logRecord([HASH_A, 'aaaaaaa', 'Peña Ñandú', '1795944218', 'segundo: nombres raros']) + logRecord([HASH_B, '0000000', 'Peña Ñandú', '1795944217', 'primero: añade a.txt']);
+
+    expect(parseLog(out)).toEqual([
+      { hash: HASH_A, short: 'aaaaaaa', author: 'Peña Ñandú', at: 1_795_944_218_000, subject: 'segundo: nombres raros' },
+      { hash: HASH_B, short: '0000000', author: 'Peña Ñandú', at: 1_795_944_217_000, subject: 'primero: añade a.txt' },
+    ]);
+  });
+
+  it('parseLog_sha256Hash_accepted', () => {
+    const hash = 'c'.repeat(64);
+
+    expect(parseLog(logRecord([hash, 'ccccccc', 'a', '1', 's']))[0]?.hash).toBe(hash);
+  });
+
+  it('parseLog_empty_noCommits', () => {
+    expect(parseLog('')).toEqual([]);
+  });
+
+  it('parseLog_nonIntegerTimestamp_throwsWithValue', () => {
+    expect(() => parseLog(logRecord([HASH_A, 'aaaaaaa', 'a', '17.5', 's']))).toThrow('"17.5"');
+  });
+
+  it('parseLog_badHash_throwsWithValue', () => {
+    expect(() => parseLog(logRecord(['xyz', 'xyz', 'a', '1', 's']))).toThrow('"xyz"');
   });
 });
 

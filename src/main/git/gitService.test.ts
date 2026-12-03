@@ -26,6 +26,7 @@ function deps(over: Partial<GitServiceDeps> = {}): GitServiceDeps {
     findRepoRoot: (cwd) => cwd,
     baseEnv: { PATH: '/bin' },
     now: () => 0,
+    statMtime: () => null,
     ...over,
   };
 }
@@ -95,6 +96,104 @@ describe('createGitService.status', () => {
     await service.status('/r', '/acc');
 
     expect(run).toHaveBeenCalledTimes(4);
+  });
+});
+
+describe('createGitService.status (ficheros)', () => {
+  it('status_repo_fillsFilesAndUpstreamGone', async () => {
+    const out = [`# branch.oid ${OID}`, '# branch.head main', '# branch.upstream origin/main', `1 .M N... 100644 100644 100644 ${OID} ${OID} a.ts`, '? b.txt', ''].join(Z);
+    const run = fakeRunner({ status: out, diff: '' });
+
+    const snapshot = await createGitService(deps({ run })).status('/r', '/acc');
+
+    expect(snapshot).toMatchObject({
+      kind: 'repo',
+      upstreamGone: true,
+      filesTruncated: false,
+      files: [
+        { path: 'a.ts', origPath: null, kind: 'modified' },
+        { path: 'b.txt', origPath: null, kind: 'untracked' },
+      ],
+    });
+  });
+});
+
+const REFS_REPLY = [
+  ['refs/heads/main', 'origin/main', 'behind 1', ''],
+  ['refs/remotes/origin/HEAD', '', '', 'refs/remotes/origin/main'],
+  ['refs/remotes/origin/main', '', '', ''],
+]
+  .map((fields) => fields.join(Z))
+  .join('\n');
+
+function refsRunner(): ReturnType<typeof vi.fn<GitRunner>> {
+  return fakeRunner({ 'for-each-ref': REFS_REPLY, remote: 'origin\nfork\n', 'rev-parse': '/r/.git/FETCH_HEAD\n' });
+}
+
+describe('createGitService.refs', () => {
+  it('refs_untrusted_runsNothing', async () => {
+    const run = refsRunner();
+
+    const refs = await createGitService(deps({ run, isTrusted: () => false })).refs('/r', '/acc');
+
+    expect(refs).toEqual({ local: [], remote: [], remotes: [], lastFetchAt: null });
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it('refs_headsRemotesAndRemoteNames_combined', async () => {
+    const run = refsRunner();
+    const statMtime = vi.fn(() => 1_700_000_000_000);
+
+    const refs = await createGitService(deps({ run, statMtime })).refs('/r', '/acc');
+
+    expect(refs).toEqual({
+      local: [{ name: 'main', upstream: 'origin/main', ahead: 0, behind: 1, gone: false }],
+      remote: ['origin/main'],
+      remotes: ['origin', 'fork'],
+      lastFetchAt: 1_700_000_000_000,
+    });
+    const listing = run.mock.calls.find(([, args]) => args.includes('for-each-ref'))?.[1] ?? [];
+    expect(listing.slice(-2)).toEqual(['refs/heads', 'refs/remotes']);
+    expect(statMtime).toHaveBeenCalledWith('/r/.git/FETCH_HEAD');
+  });
+
+  it('refs_fetchHeadPath_resolvedOncePerCwd', async () => {
+    const run = refsRunner();
+    const service = createGitService(deps({ run }));
+
+    await service.refs('/r', '/acc');
+    await service.refs('/r', '/acc');
+    await service.refs('/otro', '/acc');
+
+    const resolved = run.mock.calls.filter(([, args]) => args.includes('rev-parse'));
+    expect(resolved.map(([, , options]) => options.cwd)).toEqual(['/r', '/otro']);
+    expect(resolved[0]?.[1]).toEqual(['-c', 'core.fsmonitor=false', 'rev-parse', '--path-format=absolute', '--git-path', 'FETCH_HEAD']);
+  });
+
+  it('refs_noFetchHead_lastFetchNull', async () => {
+    const refs = await createGitService(deps({ run: refsRunner(), statMtime: () => null })).refs('/r', '/acc');
+
+    expect(refs.lastFetchAt).toBeNull();
+  });
+});
+
+describe('createGitService.log', () => {
+  it('log_unbornRepo_emptyWithoutRunning', async () => {
+    const run = fakeRunner({ status: ['# branch.oid (initial)', '# branch.head main', ''].join(Z) });
+
+    expect(await createGitService(deps({ run })).log('/r', '/acc')).toEqual([]);
+    expect(run.mock.calls.some(([, args]) => args.includes('log'))).toBe(false);
+  });
+
+  it('log_args_showSignatureOffAndFsmonitorOff', async () => {
+    const hash = 'd'.repeat(40);
+    const run = fakeRunner({ status: CLEAN_STATUS, diff: '', log: `${[hash, 'ddddddd', 'Ana', '1700000000', 'asunto'].join('\u001f')}${Z}` });
+
+    const commits = await createGitService(deps({ run })).log('/r', '/acc');
+
+    const args = run.mock.calls.find(([, a]) => a.includes('log'))?.[1] ?? [];
+    expect(args).toEqual(['-c', 'core.fsmonitor=false', '-c', 'log.showSignature=false', 'log', '-n', '20', '-z', '--no-color', '--format=%H%x1f%h%x1f%an%x1f%at%x1f%s']);
+    expect(commits).toEqual([{ hash, short: 'ddddddd', author: 'Ana', at: 1_700_000_000_000, subject: 'asunto' }]);
   });
 });
 

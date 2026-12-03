@@ -3317,7 +3317,7 @@ describe('PR de la pestaña (grupo D)', () => {
 
 // Grupo D, bloque 3: el worktree se crea al arrancar la primera sesion y se archiva al cerrar.
 describe('worktree de la pestaña (grupo D)', () => {
-  const REPO_SNAPSHOT = { kind: 'repo' as const, branch: 'main', detached: false, headShort: 'abc1234', upstream: null, ahead: 0, behind: 0, dirty: false, added: 0, removed: 0, changedFiles: 0, untracked: 0 };
+  const REPO_SNAPSHOT = { kind: 'repo' as const, branch: 'main', detached: false, headShort: 'abc1234', upstream: null, upstreamGone: false, ahead: 0, behind: 0, dirty: false, added: 0, removed: 0, changedFiles: 0, untracked: 0, files: [], filesTruncated: false };
   const WT = 'C:/proyecto/.claude/worktrees/arreglar-el-login';
 
   function sessionMage(over: Partial<MageApi> = {}) {
@@ -3338,11 +3338,51 @@ describe('worktree de la pestaña (grupo D)', () => {
       tabs: [tab('a', { cwd: 'C:/proyecto', ...over })],
       activeTabId: 'a',
       splitLayout: singleLeaf('a'),
-      gitByCwd: { 'C:/proyecto': { snapshot: REPO_SNAPSHOT, branches: ['main'], error: null } },
+      gitByCwd: { 'C:/proyecto': { snapshot: REPO_SNAPSHOT, refs: null, log: null, error: null } },
       blocksByChat: { a: [{ kind: 'user', id: 'b1', text: 'Arreglar el login', time: '10:00', attachments: [], nativeId: null }] },
     });
     return store;
   }
+
+  const REFS = { local: [{ name: 'main', upstream: null, ahead: 0, behind: 0, gone: false }], remote: [], remotes: [], lastFetchAt: null };
+
+  it('refreshGit_onlyStatus_noRefsCall', async () => {
+    const gitStatus = vi.fn().mockResolvedValue(REPO_SNAPSHOT);
+    const store = withRepo(sessionMage({ gitStatus }));
+
+    await store.getState().refreshGit('a');
+
+    expect(gitStatus).toHaveBeenCalledTimes(1);
+    expect(store.getState().gitByCwd['C:/proyecto']).toMatchObject({ snapshot: REPO_SNAPSHOT, refs: null, log: null, error: null });
+  });
+
+  it('loadGitRefs_repo_storesRefs', async () => {
+    const gitRefs = vi.fn().mockResolvedValue(REFS);
+    const store = withRepo(sessionMage({ gitRefs }));
+
+    await store.getState().loadGitRefs('a');
+
+    expect(gitRefs).toHaveBeenCalledWith({ cwd: 'C:/proyecto', accountDir: 'C:\\Users\\u\\.claude' });
+    expect(store.getState().gitByCwd['C:/proyecto']?.refs).toEqual(REFS);
+  });
+
+  it('refreshGit_afterRefsLoaded_keepsRefs', async () => {
+    const store = withRepo(sessionMage({ gitStatus: vi.fn().mockResolvedValue(REPO_SNAPSHOT), gitRefs: vi.fn().mockResolvedValue(REFS) }));
+    await store.getState().loadGitRefs('a');
+
+    await store.getState().refreshGit('a');
+
+    expect(store.getState().gitByCwd['C:/proyecto']?.refs).toEqual(REFS);
+  });
+
+  it('loadGitLog_repo_storesCommits', async () => {
+    const commit = { hash: 'a'.repeat(40), short: 'aaaaaaa', author: 'Ana', at: 1, subject: 'asunto' };
+    const store = withRepo(sessionMage({ gitLog: vi.fn().mockResolvedValue([commit]) }));
+
+    await store.getState().loadGitLog('a');
+
+    expect(store.getState().gitByCwd['C:/proyecto']?.log).toEqual([commit]);
+  });
 
   it('ensureSession_conversacionNuevaEnUnRepo_creaElWorktreeYArrancaAlli', async () => {
     const mage = sessionMage();

@@ -2648,6 +2648,7 @@ export interface MessageValues {
   readonly "settings.themeMarket.thumbnail.loading": never;
   readonly "settings.themeMarket.thumbnail.none": never;
   readonly "settings.themeMarket.useAria": { readonly "theme": string | number };
+  readonly "settings.themeMarket.variants": never;
   readonly "settings.trustedFolders.addLabel": never;
   readonly "settings.trustedFolders.alreadyTrusted": { readonly "folder": string | number };
   readonly "settings.trustedFolders.choose": never;

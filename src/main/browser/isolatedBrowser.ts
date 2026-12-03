@@ -1,6 +1,6 @@
 import type { Session, WebContents, WebContentsView } from 'electron';
 import type { RawCapture } from './annotatedCapture';
-import { hardenContents, hardenSession, type ExternalLinkHandler, type ServeFile } from './browserHardening';
+import { hardenContents, hardenSession, type ServeFile } from './browserHardening';
 import { deriveDeviceScale } from './deviceScale';
 import { buildDomReadScript } from './domReadScript';
 import { parseDomSnapshot, resolveReadDomOptions, type ReadDomOptions } from './domSnapshot';
@@ -67,8 +67,6 @@ export interface ClaudeWebOptions {
 export interface IsolatedBrowserOptions {
   /** Carpeta de trabajo de la conversación; sus .html se pueden abrir. null: ningún fichero. Con `claudeWeb` no se usa. */
   readonly fileRoot: string | null;
-  /** Los enlaces http(s) de la página salen por ahí en vez de navegar aquí. No rige con `claudeWeb`, que usa su propio endurecimiento (`claudeWeb.ts`). */
-  readonly onExternalLink?: ExternalLinkHandler;
   /**
    * Perfil `claudeWeb`: partición persistente `persist:mage-artifact-…`, sin `file:`, solo https y sin vaciar al cerrar.
    * Sin él, todo igual que siempre: partición en memoria, única por instancia.
@@ -116,7 +114,7 @@ export class IsolatedBrowser {
     assertSessionKind(this.session, partition, web !== undefined);
     if (web === undefined) hardenSession(this.session, this.files, deps.serveFile);
     this.view = deps.createView(this.session);
-    if (web === undefined) hardenContents(this.view.webContents, this.files, options.onExternalLink);
+    if (web === undefined) hardenContents(this.view.webContents, this.files);
     else web.harden(this.session, this.view.webContents);
     for (const event of STATE_EVENTS) {
       this.view.webContents.on(event as 'did-navigate', () => this.notifyStateChange());

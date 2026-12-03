@@ -59,6 +59,7 @@ export function Dropdown({
   bare = false,
   leading,
   triggerData,
+  onOpen,
 }: {
   readonly value: string;
   readonly options: readonly DropdownOption[];
@@ -72,6 +73,8 @@ export function Dropdown({
   readonly leading?: React.ReactNode;
   // Atributos `data-*` del disparador (los usa la verificación de la interfaz para localizarlo).
   readonly triggerData?: Readonly<Record<`data-${string}`, string>>;
+  // Se llama al abrir la lista (no al cerrarla): permite cargar las opciones bajo demanda.
+  readonly onOpen?: () => void;
 }): React.JSX.Element {
   const [open, setOpen] = useState(false);
   useLocalPopover(open);
@@ -117,7 +120,10 @@ export function Dropdown({
       <button
         ref={triggerRef}
         type="button"
-        onClick={() => setOpen((v) => !v)}
+        onClick={() => {
+          setOpen(!open);
+          if (!open) onOpen?.();
+        }}
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-label={ariaLabel}

@@ -2,7 +2,8 @@ import { Icon } from './Icon';
 import { useWorkbenchStore } from '../workbenchStore';
 import { diffChip, gitChip } from '../chatInfoView';
 import { canSwitchBranch } from '../canSwitchBranch';
-import { Dropdown } from './Dropdown';
+import { Dropdown, type DropdownOption } from './Dropdown';
+import type { GitRefs } from '@shared/git';
 import { worktreeOfCwd } from '@shared/worktree';
 import { reportActionError } from '../notificationStore';
 import { useT } from '../../i18n/uiLanguage';
@@ -18,6 +19,7 @@ export function GitChips({ tabId, cwd, bare = false }: { readonly tabId: string;
   const view = useWorkbenchStore((s) => s.gitByCwd[cwd]);
   const turnActive = useWorkbenchStore((s) => s.tabs.some((t) => t.cwd === cwd && isTurnLive(s.statusByChat[t.id])));
   const switchGitBranch = useWorkbenchStore((s) => s.switchGitBranch);
+  const loadGitRefs = useWorkbenchStore((s) => s.loadGitRefs);
   const t = useT();
   const snapshot = view?.snapshot;
   const branch = gitChip(snapshot);
@@ -34,7 +36,8 @@ export function GitChips({ tabId, cwd, bare = false }: { readonly tabId: string;
       {verdict.allowed ? (
         <Dropdown
           value={snapshot.branch ?? ''}
-          options={view.branches.map((name) => ({ value: name, label: name }))}
+          options={branchOptions(view.refs, snapshot.branch)}
+          onOpen={() => void loadGitRefs(tabId)}
           onChange={onSwitch}
           ariaLabel={t('chat.git.switchBranchAria')}
           tip={branch.title}
@@ -87,6 +90,12 @@ function WorktreeToggle({ tabId, isWorktree, canBranch, chipClass }: { readonly 
       {t('chat.worktree.toggle')}
     </label>
   );
+}
+
+// Las ramas locales leidas al abrir la lista. Hasta que llegan (o si fallo la lectura) queda al menos la actual.
+function branchOptions(refs: GitRefs | null, current: string | null): readonly DropdownOption[] {
+  if (refs !== null) return refs.local.map((branch) => ({ value: branch.name, label: branch.name }));
+  return current === null ? [] : [{ value: current, label: current }];
 }
 
 function isTurnLive(status: string | undefined): boolean {

@@ -8,7 +8,7 @@ import type { BrowserBounds, BrowserEntryState, BrowserFreezeFrame, BrowserPenCa
 import type { ConversationLockParams, ConversationLockRef, ConversationLockStatus } from './conversationLock';
 import type { ResolvedUiLanguage } from './i18n/language';
 import type { LocalizedText } from './i18n/localizedText';
-import type { GitParams, GitSnapshot, GitSwitchParams } from './git';
+import type { GitCommit, GitParams, GitRefs, GitSnapshot, GitSwitchParams } from './git';
 import type { WorktreeCreateParams, WorktreeMergeBaseParams, WorktreeRemoveResult } from './worktree';
 import type { PrCatalogEntry, PrCatalogLinkParams, PrCatalogUnlinkParams, PrDetail, PrListParams, PrListResult, PrMigrateParams, PrReadParams, PrWriteParams, PrWriteResult } from './pr';
 import type { GhAutoMergeParams, GhPrUpdate, GhRunActionParams, GhRunsParams, GhRunsSnapshot, GhSnapshot, GhWatchParams } from './gh';
@@ -231,9 +231,10 @@ export const IpcChannel = {
   SettingsSave: 'settings:save',
   // Confianza por carpeta: solo CONSULTA. Conceder se hace guardando `trustedFolders` por SettingsSave.
   TrustIsFolderTrusted: 'trust:isFolderTrusted',
-  // Git de la carpeta de una conversacion (P-026 3.5): estado, ramas y cambio de rama.
+  // Git de la carpeta de una conversacion: estado, ramas y remotos, ultimos commits y cambio de rama.
   GitStatus: 'git:status',
-  GitBranches: 'git:branches',
+  GitRefs: 'git:refs',
+  GitLog: 'git:log',
   GitSwitch: 'git:switch',
   // PR y CI de la rama con el GitHub CLI (grupo D de la 0.1.2). Lectura, vigilancia y tres acciones que
   // escriben en GitHub (relanzar, cancelar y el auto-merge nativo), siempre con confirmacion en la UI.
@@ -1191,7 +1192,8 @@ export interface MageApi {
   isFolderTrusted(params: { cwd: string; accountDir: string }): Promise<boolean>;
   // Git (P-026 3.5). Sin git, sin repo o sin confianza, el estado lo dice y no se ejecuta nada.
   gitStatus(params: GitParams): Promise<GitSnapshot>;
-  gitBranches(params: GitParams): Promise<readonly string[]>;
+  gitRefs(params: GitParams): Promise<GitRefs>;
+  gitLog(params: GitParams): Promise<readonly GitCommit[]>;
   gitSwitch(params: GitSwitchParams): Promise<void>;
   // PR/CI (grupo D). Sin gh, sin sesion, sin repo de GitHub o sin confianza, el estado lo dice.
   ghBranchPr(params: GitParams): Promise<GhSnapshot>;
@@ -1358,8 +1360,9 @@ export interface MageApi {
   // `offset` salta las N primeras coincidencias: es lo que deja EXPLORAR mas alla de la primera
   // pagina en vez de quedarse siempre en los mas descargados.
   searchThemes(query: string, offset?: number): Promise<readonly ThemeSearchItem[]>;
-  // Resuelve un tema concreto (manifest + fichero del tema) con los colores CRUDOS de VS Code.
-  fetchTheme(params: FetchThemeParams): Promise<FetchedVscodeTheme>;
+  // Resuelve TODOS los temas de color de una extension (uno por contribucion, en el orden del manifest, con una sola
+  // bajada del .vsix) con los colores CRUDOS de VS Code. Lanza NOT_A_COLOR_THEME si no contribuye ninguno.
+  fetchThemes(params: FetchThemeParams): Promise<readonly FetchedVscodeTheme[]>;
 
   // --- Config compartida entre cuentas (D1 Fase 2) --------------------------------------------
   // Snapshot actual de mcp-common.json/settings-common.json (texto crudo + avisos + nombres de

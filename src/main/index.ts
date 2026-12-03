@@ -332,7 +332,7 @@ import { findGitBinary } from './os/gitBinaryResolver';
 import { resolveShell } from './os/shellResolver';
 import { execCapturingStdout } from './os/execCapture';
 import { createGitService, findRepoRootWith, type GitService } from './git/gitService';
-import type { GitParams, GitSnapshot, GitSwitchParams } from '@shared/git';
+import type { GitCommit, GitParams, GitRefs, GitSnapshot, GitSwitchParams } from '@shared/git';
 import type { GhAutoMergeParams, GhRunActionParams, GhRunsParams, GhRunsSnapshot, GhSnapshot, GhWatchParams } from '@shared/gh';
 import { findGhBinary } from './os/ghBinaryResolver';
 import { createGhService, type GhRunner, type GhService } from './gh/ghService';
@@ -1618,7 +1618,7 @@ function recordUsageWindows(accountId: string, info: UsageInfo | null): void {
 
 // Mercado de temas Open VSX (M3): busca/trae temas de color de VS Code. Solo lee datos de tema
 // (colores); nunca ejecuta codigo de la extension. La red va en main (CSP del renderer 'self').
-const themeMarketService = new ThemeMarketService({ fetch });
+const themeMarketService = new ThemeMarketService({ fetch, warn: (message) => console.warn(message) });
 
 // Servicio de transcripciones (M2.2.1): lee ~/.claude*/projects/**/*.jsonl en streaming. No
 // conoce IPC ni cancelacion por transcriptId: eso lo orquesta registerIpcHandlers con un
@@ -2017,6 +2017,7 @@ function getGitService(): GitService {
     findRepoRoot: (cwd) => findRepoRootWith(cwd, existsSync),
     baseEnv: process.env,
     now: Date.now,
+    statMtime: (path) => (existsSync(path) ? statSync(path).mtimeMs : null),
   });
   return gitServiceSingleton;
 }
@@ -2036,9 +2037,13 @@ function registerGitHandlers(): void {
     assertGitParams(params);
     return getGitService().status(params.cwd, params.accountDir);
   });
-  ipcMain.handle(IpcChannel.GitBranches, (_e, params: GitParams): Promise<readonly string[]> => {
+  ipcMain.handle(IpcChannel.GitRefs, (_e, params: GitParams): Promise<GitRefs> => {
     assertGitParams(params);
-    return getGitService().branches(params.cwd, params.accountDir);
+    return getGitService().refs(params.cwd, params.accountDir);
+  });
+  ipcMain.handle(IpcChannel.GitLog, (_e, params: GitParams): Promise<readonly GitCommit[]> => {
+    assertGitParams(params);
+    return getGitService().log(params.cwd, params.accountDir);
   });
   ipcMain.handle(IpcChannel.GitSwitch, (_e, params: GitSwitchParams): Promise<void> => {
     assertGitParams(params);
@@ -4664,7 +4669,7 @@ function registerThemeIpc1(): void {
   // Mercado de temas Open VSX (M3): buscar y traer un tema de color de VS Code (colores crudos; el
   // mapeo a los tokens de Mage lo hace el renderer).
   ipcMain.handle(IpcChannel.ThemeMarketSearch, (_e, query: string, offset?: number) => themeMarketService.search(query, offset ?? 0));
-  ipcMain.handle(IpcChannel.ThemeMarketFetch, (_e, params: FetchThemeParams) => themeMarketService.fetchTheme(params));
+  ipcMain.handle(IpcChannel.ThemeMarketFetch, (_e, params: FetchThemeParams) => themeMarketService.fetchThemes(params));
   // Renderer principal -> LogBus: reenvio de su consola/errores (source 'renderer').
   ipcMain.on(DebugChannel.RendererLog, (_e, input: RendererLogInput) => {
     logBus.publish('renderer', input.level, input.message, input.data);

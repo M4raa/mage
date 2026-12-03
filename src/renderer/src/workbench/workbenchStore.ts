@@ -165,7 +165,7 @@ import type { ConversationPrefs } from '@shared/conversationIndex';
 import type { MageApi } from '@shared/ipc';
 import type { AccountProviderId } from '@shared/accounts';
 import type { ElicitationAnswer, ElicitationRequest } from '@shared/elicitation';
-import type { GitSnapshot } from '@shared/git';
+import type { GitCommit, GitParams, GitRefs, GitSnapshot } from '@shared/git';
 import { canSwitchBranch } from './canSwitchBranch';
 import { recentProjects, RECENT_PROJECTS_LIMIT } from './recentProjects';
 import { projectForRow } from './chatProjects';
@@ -324,6 +324,9 @@ export interface WorkbenchState extends PrState, PrActions, PrPanelStoreState, P
   // mismo. Se refresca por eventos (activar, acabar un turno, volver el foco, cambiar de rama).
   readonly gitByCwd: Readonly<Record<string, GitView>>;
   refreshGit: (tabId: string) => Promise<void>;
+  // Ramas y remotos / ultimos commits de la carpeta de la pestaña, bajo demanda. Sin estado de git leido, no hacen nada.
+  loadGitRefs: (tabId: string) => Promise<void>;
+  loadGitLog: (tabId: string) => Promise<void>;
   switchGitBranch: (tabId: string, name: string) => Promise<void>;
   // D27: deja en el input el prompt de commit, SIN enviarlo.
   insertCommitPrompt: (tabId: string) => void;
@@ -1334,8 +1337,28 @@ const prCreateToolUses = new Set<string>();
 
 export interface GitView {
   readonly snapshot: GitSnapshot;
-  readonly branches: readonly string[];
+  // Ramas y commits se leen bajo demanda (al abrir el selector o el panel), no con cada refresco del estado.
+  readonly refs: GitRefs | null;
+  readonly log: readonly GitCommit[] | null;
   readonly error: string | null; // el ultimo cambio de rama que fallo, con el mensaje de main
+}
+
+// Vista nueva tras releer el estado: ramas y commits ya leidos se conservan mientras siga habiendo repo.
+function keepLoadedGit(previous: GitView | undefined, snapshot: GitSnapshot): GitView {
+  const kept = snapshot.kind === 'repo' ? previous : undefined;
+  return { snapshot, refs: kept?.refs ?? null, log: kept?.log ?? null, error: null };
+}
+
+// Carpeta y parametros de git de una pestaña cuyo estado ya se leyo y es un repo; null en otro caso.
+function gitTargetOf(state: WorkbenchState, tabId: string): { readonly cwd: string; readonly params: GitParams } | null {
+  const tab = state.tabs.find((t) => t.id === tabId);
+  if (tab === undefined || tab.cwd.length === 0 || state.gitByCwd[tab.cwd]?.snapshot.kind !== 'repo') return null;
+  return { cwd: tab.cwd, params: { cwd: tab.cwd, accountDir: tab.accountId } };
+}
+
+function patchGitView(state: WorkbenchState, cwd: string, patch: Partial<GitView>): Partial<WorkbenchState> {
+  const view = state.gitByCwd[cwd];
+  return view === undefined ? {} : { gitByCwd: { ...state.gitByCwd, [cwd]: { ...view, ...patch } } };
 }
 
 // D27, tal cual lo fija el plan.
@@ -1777,8 +1800,8 @@ export function createWorkbenchStore(mage: MageClient) {
       const params = { cwd: tab.cwd, accountDir: tab.accountId };
       try {
         const snapshot = await mage.gitStatus(params);
-        const branches = snapshot.kind === 'repo' ? await mage.gitBranches(params) : [];
-        set((s) => ({ gitByCwd: { ...s.gitByCwd, [tab.cwd]: { snapshot, branches, error: null } } }));
+        // Solo el estado: lo ya leido de ramas y commits se conserva mientras siga habiendo repo.
+        set((s) => ({ gitByCwd: { ...s.gitByCwd, [tab.cwd]: keepLoadedGit(s.gitByCwd[tab.cwd], snapshot) } }));
         // D28: repo en una carpeta sin confianza → se pregunta UNA vez con el dialogo de siempre.
         if (snapshot.kind === 'untrusted' && !gitTrustAsked.has(tab.cwd)) {
           gitTrustAsked.add(tab.cwd);
@@ -1787,6 +1810,29 @@ export function createWorkbenchStore(mage: MageClient) {
       } catch (err) {
         // Sin estado nuevo la fila se queda como estaba (o sin chips): peor, pero no roto.
         console.warn('No se pudo leer el estado de git:', describeError(err));
+      }
+    },
+
+    loadGitRefs: async (tabId) => {
+      const target = gitTargetOf(get(), tabId);
+      if (target === null) return;
+      try {
+        const refs = await mage.gitRefs(target.params);
+        set((s) => patchGitView(s, target.cwd, { refs }));
+      } catch (err) {
+        // Sin ramas nuevas el selector se queda con la rama actual: peor, pero no roto.
+        console.warn('No se pudieron leer las ramas de git:', describeError(err));
+      }
+    },
+
+    loadGitLog: async (tabId) => {
+      const target = gitTargetOf(get(), tabId);
+      if (target === null) return;
+      try {
+        const log = await mage.gitLog(target.params);
+        set((s) => patchGitView(s, target.cwd, { log }));
+      } catch (err) {
+        console.warn('No se pudieron leer los commits de git:', describeError(err));
       }
     },
 
