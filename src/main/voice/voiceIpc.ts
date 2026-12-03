@@ -11,9 +11,14 @@ import type { VoiceLog } from './voiceSession';
 
 export type IpcListen = (channel: string, listener: (event: IpcMainEvent, arg: unknown) => void) => void;
 
+// Lo que se mira del evento: quién manda y desde qué marco (el `IpcMainEvent` y el `IpcMainInvokeEvent` lo traen).
+type VoiceSenderEvent = Pick<IpcMainEvent, 'sender' | 'senderFrame'>;
+
 export interface VoiceIpcDeps {
   readonly handle: IpcRegister;
   readonly listen: IpcListen;
+  // Si el `webContents` es de una ventana del workbench (la misma regla que la política de permisos del micrófono).
+  readonly isWorkbench: (sender: VoiceSenderEvent['sender']) => boolean;
   readonly service: Pick<VoiceService, 'start' | 'chunk' | 'stop' | 'owns'>;
   readonly log: VoiceLog;
 }
@@ -71,8 +76,28 @@ export function stopVoice(deps: VoiceIpcDeps, senderId: number, raw: unknown): P
   });
 }
 
+// El widget, la ventana de depuración y la del navegador cargan el mismo preload que el workbench, pero solo el documento
+// principal de una ventana del workbench puede dictar (es quien tiene el micrófono).
+function isWorkbenchMainFrame(deps: VoiceIpcDeps, event: VoiceSenderEvent): boolean {
+  return deps.isWorkbench(event.sender) && event.senderFrame === event.sender.mainFrame;
+}
+
+function requireWorkbench(deps: VoiceIpcDeps, event: VoiceSenderEvent, channel: string): void {
+  if (!isWorkbenchMainFrame(deps, event)) throw new Error(`${channel}: solo lo puede usar el marco principal de una ventana del workbench`);
+}
+
 export function registerVoiceIpc(deps: VoiceIpcDeps): void {
-  deps.handle(IpcChannel.VoiceStart, (event, arg) => startVoice(deps, event.sender.id, arg));
-  deps.handle(IpcChannel.VoiceStop, (event, arg) => stopVoice(deps, event.sender.id, arg));
-  deps.listen(IpcChannel.VoiceChunk, (event, arg) => receiveVoiceChunk(deps, event.sender.id, arg));
+  deps.handle(IpcChannel.VoiceStart, async (event, arg) => {
+    requireWorkbench(deps, event, IpcChannel.VoiceStart);
+    return startVoice(deps, event.sender.id, arg);
+  });
+  deps.handle(IpcChannel.VoiceStop, async (event, arg) => {
+    requireWorkbench(deps, event, IpcChannel.VoiceStop);
+    return stopVoice(deps, event.sender.id, arg);
+  });
+  // Un trozo no tiene respuesta: lanzar desde un `on` tiraría un error sin dueño en main, así que se descarta con aviso.
+  deps.listen(IpcChannel.VoiceChunk, (event, arg) => {
+    if (!isWorkbenchMainFrame(deps, event)) return deps.log('warn', 'voz: trozo de audio de un emisor que no es el workbench, descartado', { channel: IpcChannel.VoiceChunk });
+    receiveVoiceChunk(deps, event.sender.id, arg);
+  });
 }

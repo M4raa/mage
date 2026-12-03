@@ -95,7 +95,8 @@ contenido de los artifacts.
 
 El dictado captura el micrófono solo mientras dictas y manda el audio desde el proceso principal; el token no llega a la
 interfaz. El texto transcrito no se guarda ni va a un log (el log solo anota tipos de mensaje y longitudes). Solo el
-documento principal de las ventanas de trabajo de Mage (no un marco incrustado) puede pedir el micrófono, y solo audio;
+documento principal de las ventanas de trabajo de Mage, con la propia página de Mage (no un marco incrustado, ni otra
+página, ni el widget o la ventana de depuración), puede dictar y pedir el micrófono, y solo audio;
 la cámara y el resto de permisos del navegador se deniegan, salvo escribir en el portapapeles.
 
 El visor de artifacts abre `https://claude.ai/artifact/…` en el navegador integrado de Mage, con la sesión de claude.ai

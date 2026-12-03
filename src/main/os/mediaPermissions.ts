@@ -8,10 +8,10 @@ const AUDIO_MEDIA_TYPE = 'audio';
 // Lo usan los botones de copiar (`navigator.clipboard.writeText`); denegarlo los rompería.
 const CLIPBOARD_WRITE_PERMISSION = 'clipboard-sanitized-write';
 
-// Quién pide el permiso: el marco principal de una ventana del workbench (todas llevan prompt), un subframe de esa
-// ventana, otra ventana de Mage (widget, depuración, ventana propia del navegador) o nadie (Electron puede consultar un
-// permiso sin `webContents`).
-export type PermissionRequester = 'workbench' | 'workbench-subframe' | 'other' | 'none';
+// Quién pide el permiso: el marco principal de una ventana del workbench con la página del renderer de Mage (todas llevan
+// prompt), ese mismo marco con una página que no es la del renderer, un subframe de esa ventana, otra ventana de Mage
+// (widget, depuración, ventana propia del navegador) o nadie (Electron puede consultar un permiso sin `webContents`).
+export type PermissionRequester = 'workbench' | 'workbench-foreign-origin' | 'workbench-subframe' | 'other' | 'none';
 
 export interface PermissionQuery {
   readonly permission: string;
@@ -20,8 +20,9 @@ export interface PermissionQuery {
   readonly requester: PermissionRequester;
 }
 
-// Concede: el micrófono (solo audio) al marco principal de una ventana del workbench y escribir en el portapapeles. Todo
-// lo demás, no: la cámara, el audio pedido por otra ventana o por un subframe, las notificaciones, la geolocalización…
+// Concede: el micrófono (solo audio) al marco principal de una ventana del workbench con la página del renderer, y escribir
+// en el portapapeles. Todo lo demás, no: la cámara, el audio pedido por otra ventana, por un subframe o por una página
+// ajena al renderer, las notificaciones, la geolocalización…
 export function decidePermission(query: PermissionQuery): boolean {
   if (query.requester === 'none') return false;
   if (query.permission === CLIPBOARD_WRITE_PERMISSION) return true;
@@ -50,9 +51,16 @@ function mediaTypesOfCheck(details: object): readonly string[] {
   return typeof type === 'string' ? [type] : [];
 }
 
-// Tanto la petición como la consulta traen `isMainFrame`; si falta, no se sabe de qué marco viene y cuenta como subframe.
-function isMainFrameOf(details: object): boolean {
-  return (details as { isMainFrame?: unknown }).isMainFrame === true;
+// De qué marco viene la petición. Tanto la petición como la consulta traen `isMainFrame` (si falta, no se sabe de qué marco
+// viene y cuenta como subframe) y `requestingUrl`, la última URL que cargó ese marco (si falta, `''`, que no es del renderer).
+interface FrameOfRequest {
+  readonly isMainFrame: boolean;
+  readonly url: string;
+}
+
+function frameOf(details: object): FrameOfRequest {
+  const { isMainFrame, requestingUrl } = details as { isMainFrame?: unknown; requestingUrl?: unknown };
+  return { isMainFrame: isMainFrame === true, url: typeof requestingUrl === 'string' ? requestingUrl : '' };
 }
 
 // Una clave por permiso y, en `media`, por lo que se pidió: «media:video» y «media:audio» son roturas distintas.
@@ -62,15 +70,21 @@ function denialKeyOf(permission: string, mediaTypes: readonly string[]): string 
 
 // Instala los dos handlers (petición y consulta) en la sesión. `isWorkbench` dice si un `webContents` es de una ventana del
 // workbench. En el log va solo el tipo del permiso: ni origen ni rutas.
-export function installMediaPermissionHandlers(session: PermissionSession, isWorkbench: (contents: WebContents) => boolean, log: PermissionLog): void {
+export function installMediaPermissionHandlers(
+  session: PermissionSession,
+  isWorkbench: (contents: WebContents) => boolean,
+  isRendererUrl: (url: string) => boolean,
+  log: PermissionLog,
+): void {
   const warned = new Set<string>();
-  const requesterOf = (contents: WebContents | null, isMainFrame: boolean): PermissionRequester => {
+  const requesterOf = (contents: WebContents | null, frame: FrameOfRequest): PermissionRequester => {
     if (contents === null) return 'none';
     if (!isWorkbench(contents)) return 'other';
-    return isMainFrame ? 'workbench' : 'workbench-subframe';
+    if (!frame.isMainFrame) return 'workbench-subframe';
+    return isRendererUrl(frame.url) ? 'workbench' : 'workbench-foreign-origin';
   };
-  const decide = (contents: WebContents | null, permission: string, mediaTypes: readonly string[], isMainFrame: boolean): boolean => {
-    const granted = decidePermission({ permission, mediaTypes, requester: requesterOf(contents, isMainFrame) });
+  const decide = (contents: WebContents | null, permission: string, mediaTypes: readonly string[], frame: FrameOfRequest): boolean => {
+    const granted = decidePermission({ permission, mediaTypes, requester: requesterOf(contents, frame) });
     const key = denialKeyOf(permission, mediaTypes);
     if (!granted && !warned.has(key)) {
       warned.add(key);
@@ -79,10 +93,10 @@ export function installMediaPermissionHandlers(session: PermissionSession, isWor
     return granted;
   };
   session.setPermissionRequestHandler((contents, permission, callback, details) =>
-    callback(decide(contents, permission, mediaTypesOfRequest(details), isMainFrameOf(details))),
+    callback(decide(contents, permission, mediaTypesOfRequest(details), frameOf(details))),
   );
   // En la consulta, `media` trae UN tipo (`audio`, `video` o `unknown`) en vez de una lista.
   session.setPermissionCheckHandler((contents, permission, _origin, details) =>
-    decide(contents, permission, mediaTypesOfCheck(details), isMainFrameOf(details)),
+    decide(contents, permission, mediaTypesOfCheck(details), frameOf(details)),
   );
 }

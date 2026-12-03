@@ -13,7 +13,7 @@ function setup() {
     owns: vi.fn((senderId: number, streamId: string) => senderId === SENDER && streamId === 's1'),
   };
   const log = vi.fn();
-  const deps: VoiceIpcDeps = { handle: vi.fn(), listen: vi.fn(), service, log };
+  const deps: VoiceIpcDeps = { handle: vi.fn(), listen: vi.fn(), service, log, isWorkbench: () => true };
   return { deps, service, log };
 }
 
@@ -142,12 +142,24 @@ describe('stopVoice', () => {
 });
 
 describe('registerVoiceIpc', () => {
-  it('voiceIpc_registro_usaElIdDelEmisorDelEvento', async () => {
-    const { deps, service } = setup();
-    registerVoiceIpc(deps);
-    const handlers = new Map((deps.handle as ReturnType<typeof vi.fn>).mock.calls.map(([channel, listener]) => [channel, listener]));
-    const listeners = new Map((deps.listen as ReturnType<typeof vi.fn>).mock.calls.map(([channel, listener]) => [channel, listener]));
-    const event = { sender: { id: SENDER } };
+  const MAIN_FRAME = { name: 'marco principal' };
+  const SUBFRAME = { name: 'subframe' };
+  const sender = (id: number) => ({ id, mainFrame: MAIN_FRAME });
+  const WORKBENCH = sender(SENDER);
+  const WIDGET = sender(999);
+  const eventOf = (from: { id: number; mainFrame: object }, frame: object = MAIN_FRAME) => ({ sender: from, senderFrame: frame });
+
+  function registered() {
+    const ctx = setup();
+    registerVoiceIpc({ ...ctx.deps, isWorkbench: (candidate) => (candidate as unknown) === WORKBENCH });
+    const handlers = new Map((ctx.deps.handle as ReturnType<typeof vi.fn>).mock.calls.map(([channel, listener]) => [channel, listener]));
+    const listeners = new Map((ctx.deps.listen as ReturnType<typeof vi.fn>).mock.calls.map(([channel, listener]) => [channel, listener]));
+    return { ...ctx, handlers, listeners };
+  }
+
+  it('voiceIpc_registro_marcoPrincipalDelWorkbench_usaElIdDelEmisorDelEvento', async () => {
+    const { service, handlers, listeners } = registered();
+    const event = eventOf(WORKBENCH);
 
     await handlers.get(IpcChannel.VoiceStart)(event, { accountDir: '/a', cwd: '/b' });
     listeners.get(IpcChannel.VoiceChunk)(event, { streamId: 's1', pcm: new Uint8Array(4) });
@@ -156,5 +168,30 @@ describe('registerVoiceIpc', () => {
     expect(service.start).toHaveBeenCalledWith({ senderId: SENDER, accountDir: '/a', cwd: '/b' });
     expect(service.chunk).toHaveBeenCalledTimes(1);
     expect(service.stop).toHaveBeenCalledWith(SENDER, 's1', false);
+  });
+
+  it.each([
+    ['widget, depuración o ventana del navegador', eventOf(WIDGET)],
+    ['subframe del workbench', eventOf(WORKBENCH, SUBFRAME)],
+    ['marco desconocido', eventOf(WORKBENCH, null as never)],
+  ])('voiceIpc_registro_emisorNoPermitido_rechazaSinLlamarAlServicio (%s)', async (_name, event) => {
+    const { service, log, handlers, listeners } = registered();
+
+    await expect(handlers.get(IpcChannel.VoiceStart)(event, { accountDir: '/a', cwd: '/b' })).rejects.toThrow(IpcChannel.VoiceStart);
+    await expect(handlers.get(IpcChannel.VoiceStop)(event, { streamId: 's1', discard: false })).rejects.toThrow(IpcChannel.VoiceStop);
+    expect(() => listeners.get(IpcChannel.VoiceChunk)(event, { streamId: 's1', pcm: new Uint8Array(4) })).not.toThrow();
+
+    expect(service.start).not.toHaveBeenCalled();
+    expect(service.stop).not.toHaveBeenCalled();
+    expect(service.chunk).not.toHaveBeenCalled();
+    expect(log).toHaveBeenCalledWith('warn', expect.any(String), { channel: IpcChannel.VoiceChunk });
+  });
+
+  it('voiceIpc_registro_emisorNoPermitido_elErrorNoLlevaDatos', async () => {
+    const { handlers } = registered();
+
+    const error = await handlers.get(IpcChannel.VoiceStart)(eventOf(WIDGET), { accountDir: '/cuenta-FAKE', cwd: '/b' }).catch((caught: Error) => caught);
+
+    expect((error as Error).message).not.toContain('cuenta-FAKE');
   });
 });

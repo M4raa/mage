@@ -102,11 +102,13 @@ export class VoiceService {
     const { senderId, accountDir, cwd } = request;
     const generation = (this.generations.get(senderId) ?? 0) + 1;
     this.generations.set(senderId, generation);
+    // Antes de cualquier espera: una recarga o un cierre durante el permiso del micrófono o la renovación tiene que llegar
+    // a este inicio (su generación desaparece) en vez de dejar un socket para una página que ya no lo conoce.
+    this.watch(senderId);
     this.cancelFor(senderId);
     if (!this.deps.accountDirs().includes(accountDir) || this.baseUrl === null) throw unavailable();
     if (!(await this.deps.ensureMicrophoneAccess())) throw new UserFacingError(localized('voice.errors.micDenied'));
     const token = await this.freshToken(accountDir);
-    this.watch(senderId);
     if (this.generations.get(senderId) !== generation) {
       throw new Error(`VoiceService.start: inicio sustituido por otro de la ventana ${senderId} antes de abrir`);
     }

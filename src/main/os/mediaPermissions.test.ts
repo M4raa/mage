@@ -4,6 +4,7 @@ import { decidePermission, installMediaPermissionHandlers, type PermissionSessio
 
 const WORKBENCH = {} as WebContents;
 const OTHER_WINDOW = {} as WebContents;
+const RENDERER_URL = 'file:///app/renderer/index.html';
 
 type RequestHandler = Parameters<PermissionSession['setPermissionRequestHandler']>[0];
 type CheckHandler = Parameters<PermissionSession['setPermissionCheckHandler']>[0];
@@ -20,15 +21,36 @@ function install() {
     },
   };
   const log = vi.fn();
-  installMediaPermissionHandlers(session, (contents) => contents === WORKBENCH, log);
-  // `isMainFrame`: por defecto el marco principal; 'unknown' = Electron no dice de qué marco viene.
-  const ask = (contents: WebContents, permission: string, mediaTypes?: readonly string[], isMainFrame: boolean | 'unknown' = true): boolean => {
+  installMediaPermissionHandlers(session, (contents) => contents === WORKBENCH, (url) => url === RENDERER_URL, log);
+  // `isMainFrame`: por defecto el marco principal; 'unknown' = Electron no dice de qué marco viene. `requestingUrl`: por
+  // defecto la del renderer de Mage; `null` = Electron no la manda.
+  const ask = (
+    contents: WebContents,
+    permission: string,
+    mediaTypes?: readonly string[],
+    isMainFrame: boolean | 'unknown' = true,
+    requestingUrl: string | null = RENDERER_URL,
+  ): boolean => {
     const callback = vi.fn();
-    request?.(contents, permission, callback, { ...(mediaTypes !== undefined && { mediaTypes }), ...(isMainFrame !== 'unknown' && { isMainFrame }) });
+    request?.(contents, permission, callback, {
+      ...(mediaTypes !== undefined && { mediaTypes }),
+      ...(isMainFrame !== 'unknown' && { isMainFrame }),
+      ...(requestingUrl !== null && { requestingUrl }),
+    });
     return callback.mock.calls[0]?.[0] as boolean;
   };
-  const query = (contents: WebContents | null, permission: string, mediaType?: string, isMainFrame: boolean | 'unknown' = true): boolean =>
-    check?.(contents, permission, 'file://', { ...(mediaType !== undefined && { mediaType }), ...(isMainFrame !== 'unknown' && { isMainFrame }) }) ?? false;
+  const query = (
+    contents: WebContents | null,
+    permission: string,
+    mediaType?: string,
+    isMainFrame: boolean | 'unknown' = true,
+    requestingUrl: string | null = RENDERER_URL,
+  ): boolean =>
+    check?.(contents, permission, 'file://', {
+      ...(mediaType !== undefined && { mediaType }),
+      ...(isMainFrame !== 'unknown' && { isMainFrame }),
+      ...(requestingUrl !== null && { requestingUrl }),
+    }) ?? false;
   return { ask, query, log };
 }
 
@@ -55,6 +77,10 @@ describe('decidePermission', () => {
 
   it('decidePermission_portapapelesDesdeSubframeDelWorkbench_concede', () => {
     expect(decidePermission({ permission: 'clipboard-sanitized-write', mediaTypes: [], requester: 'workbench-subframe' })).toBe(true);
+  });
+
+  it('decidePermission_audioDeUnMarcoPrincipalConOrigenAjeno_deniega', () => {
+    expect(decidePermission({ permission: 'media', mediaTypes: ['audio'], requester: 'workbench-foreign-origin' })).toBe(false);
   });
 
   it('decidePermission_mediaSinTipos_deniega', () => {
@@ -95,6 +121,23 @@ describe('installMediaPermissionHandlers', () => {
 
     expect(log).toHaveBeenCalledTimes(1);
     expect(log).toHaveBeenCalledWith('warn', expect.any(String), { permission: 'media:audio' });
+  });
+
+  it.each(['https://evil.example/', 'file:///x', 'about:blank', '', null])(
+    'installMediaPermissionHandlers_marcoPrincipalConOrigenAjeno_deniegaElAudio (%j)',
+    (requestingUrl) => {
+      const { ask, query, log } = install();
+
+      expect(ask(WORKBENCH, 'media', ['audio'], true, requestingUrl)).toBe(false);
+      expect(query(WORKBENCH, 'media', 'audio', true, requestingUrl)).toBe(false);
+      expect(log).toHaveBeenCalledWith('warn', expect.any(String), { permission: 'media:audio' });
+    },
+  );
+
+  it('installMediaPermissionHandlers_origenAjeno_noQuitaElPortapapeles', () => {
+    const { ask } = install();
+
+    expect(ask(WORKBENCH, 'clipboard-sanitized-write', undefined, true, 'https://evil.example/')).toBe(true);
   });
 
   it('installMediaPermissionHandlers_audioSinSaberElMarco_deniega', () => {

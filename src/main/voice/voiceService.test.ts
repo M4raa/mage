@@ -212,6 +212,37 @@ describe('VoiceService.start con un token que no se puede enviar', () => {
   });
 });
 
+describe('VoiceService.start con la ventana recargada durante una espera', () => {
+  it('voiceService_recargaMientrasEsperaElMicrofono_noAbreElFlujo', async () => {
+    let grant: (granted: boolean) => void = () => undefined;
+    const ctx = setup({ ensureMicrophoneAccess: () => new Promise<boolean>((resolve) => (grant = resolve)) });
+
+    const pending = ctx.start();
+    const outcome = pending.catch((caught: unknown) => caught as Error);
+    ctx.gone.get(1)?.();
+    grant(true);
+
+    expect(((await outcome) as Error).message).toContain('sustituido');
+    expect(ctx.sockets).toHaveLength(0);
+    expect(ctx.service.owns(1, 'stream-1')).toBe(false);
+  });
+
+  it('voiceService_recargaMientrasRenuevaElToken_noAbreElFlujo', async () => {
+    let renewed: (token: string | null) => void = () => undefined;
+    const refreshSession = () => new Promise<string | null>((resolve) => (renewed = resolve));
+    const ctx = setup({ readOauthExpiry: () => NOW + 30_000, refreshSession });
+
+    const outcome = ctx.start().catch((caught: unknown) => caught as Error);
+    await vi.waitFor(() => expect(ctx.gone.has(1)).toBe(true));
+    ctx.gone.get(1)?.();
+    renewed('tok-2');
+
+    expect(((await outcome) as Error).message).toContain('sustituido');
+    expect(ctx.sockets).toHaveLength(0);
+    expect(ctx.service.owns(1, 'stream-1')).toBe(false);
+  });
+});
+
 describe('VoiceService con el flujo abierto', () => {
   it('voiceService_webContentsDestruido_cancela', async () => {
     const ctx = setup();

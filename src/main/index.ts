@@ -3420,6 +3420,7 @@ function registerApplicationIpc(deps: IpcDependencies): void {
     listen: (channel, listener) => ipcMain.on(channel, listener),
     service: voiceService,
     log: mainLog,
+    isWorkbench: (sender) => workbenchContents.has(sender),
   });
   registerProjectIpc1(deps);
   registerSharedIpc1();
@@ -5137,7 +5138,12 @@ app.whenReady().then(async () => {
 
   if (process.platform === 'win32') app.setAppUserModelId(app.isPackaged ? WINDOWS_APP_USER_MODEL_ID : process.execPath);
   applyContentSecurityPolicy();
-  installMediaPermissionHandlers(session.defaultSession, (contents) => workbenchContents.has(contents), mainLog);
+  installMediaPermissionHandlers(
+    session.defaultSession,
+    (contents) => workbenchContents.has(contents),
+    (url) => isRendererUrl(url, { devUrl: process.env['ELECTRON_RENDERER_URL'], rendererDir }),
+    mainLog,
+  );
   // TODAS las ventanas (workbench, widget, debug y las que vengan): un enlace `target="_blank"` va al
   // navegador del sistema y nunca crea otra ventana. El artifact pone despues su propio `deny` y manda.
   app.on('web-contents-created', (_event, contents) => installExternalLinkHandler(contents, externalLinkDeps));
