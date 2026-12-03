@@ -114,6 +114,15 @@ describe('isOutsideLoad', () => {
     expect(isOutsideLoad({ kind: 'media', media: { kind: 'outside' } })).toBe(true);
   });
 
+  it('isOutsideLoad_sheetOutside_true', () => {
+    expect(isOutsideLoad({ kind: 'sheet', sheet: { kind: 'outside' } })).toBe(true);
+  });
+
+  it('isOutsideLoad_sheetOk_false', () => {
+    const view = { sheets: ['A'], sheetIndex: 0, rows: [], truncatedRows: false, truncatedCols: false };
+    expect(isOutsideLoad({ kind: 'sheet', sheet: { kind: 'ok', view } })).toBe(false);
+  });
+
   it('isOutsideLoad_insideOrNotLoaded_false', () => {
     expect(isOutsideLoad(textLoad({}))).toBe(false);
     expect(isOutsideLoad({ kind: 'media', media: { kind: 'ok', url: 'mage-file://v/x', bytes: 1, mtimeMs: 1 } })).toBe(false);

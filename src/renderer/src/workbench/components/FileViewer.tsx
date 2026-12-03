@@ -175,7 +175,8 @@ function FileBody({ file, kind, loaded, error, draft, sheetIndex, onDraftChange,
   if (loaded === null) return <Hint text={t('chat.files.loading')} />;
   if (loaded.kind === 'text') return <TextBody file={file} kind={kind} loaded={loaded} onApproveOutside={onApproveOutside} />;
   if (loaded.kind === 'media') return <MediaBody file={file} kind={kind} media={loaded.media} onApproveOutside={onApproveOutside} />;
-  const { rows, truncatedRows, truncatedCols, sheets } = loaded.view;
+  if (loaded.sheet.kind === 'outside') return <OutsideCwdHint path={file.path} onApprove={onApproveOutside} />;
+  const { rows, truncatedRows, truncatedCols, sheets } = loaded.sheet.view;
   return <SheetViewer rows={rows} truncatedRows={truncatedRows} truncatedCols={truncatedCols} tabs={{ sheets, sheetIndex, onSelect: onSelectSheet }} />;
 }
 

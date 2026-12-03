@@ -255,7 +255,7 @@ describe('ProjectFileService.sheet', () => {
 
     const view = svc.sheet({ cwd: CWD, path: 'libro.xlsx', sheetIndex: 0 });
 
-    expect(view).toEqual({ sheets: ['Datos'], sheetIndex: 0, rows: [['42']], truncatedRows: false, truncatedCols: false });
+    expect(view).toEqual({ kind: 'ok', view: { sheets: ['Datos'], sheetIndex: 0, rows: [['42']], truncatedRows: false, truncatedCols: false } });
     expect(readBytes).toHaveBeenCalledWith(BOOK);
   });
 
@@ -263,7 +263,7 @@ describe('ProjectFileService.sheet', () => {
     const upper = process.platform === 'win32' ? 'C:\\proj\\MACROS.XLSM' : '/proj/MACROS.XLSM';
     const { svc } = service({ [upper]: { content: 'zip', mtimeMs: 5 } }, { readBytes: tinyWorkbook });
 
-    expect(svc.sheet({ cwd: CWD, path: 'MACROS.XLSM', sheetIndex: 0 }).rows).toEqual([['42']]);
+    expect(svc.sheet({ cwd: CWD, path: 'MACROS.XLSM', sheetIndex: 0 })).toMatchObject({ kind: 'ok', view: { rows: [['42']] } });
   });
 
   it('sheet_csvExtension_throwsWithPath', () => {
@@ -283,20 +283,34 @@ describe('ProjectFileService.sheet', () => {
     expect(readBytes).not.toHaveBeenCalled();
   });
 
-  it('sheet_outsideNotTouched_throwsWithPathAndReadsNothing', () => {
+  it('sheet_outsideNotApproved_asksForApprovalAndReadsNothing', () => {
     const outside = process.platform === 'win32' ? 'C:\\otro\\libro.xlsx' : '/otro/libro.xlsx';
     const readBytes = vi.fn(() => tinyWorkbook());
     const { svc } = service({ [outside]: { content: 'zip', mtimeMs: 5 } }, { readBytes });
 
-    expect(() => svc.sheet({ cwd: CWD, path: outside, sheetIndex: 0 })).toThrow(/libro\.xlsx/);
+    expect(svc.sheet({ cwd: CWD, path: outside, sheetIndex: 0 })).toEqual({ kind: 'outside' });
     expect(readBytes).not.toHaveBeenCalled();
+  });
+
+  it('sheet_outsideApproved_readsTheSheet', () => {
+    const outside = process.platform === 'win32' ? 'C:\\otro\\libro.xlsx' : '/otro/libro.xlsx';
+    const { svc } = service({ [outside]: { content: 'zip', mtimeMs: 5 } }, { readBytes: tinyWorkbook, isApprovedOutside: (p) => p === outside });
+
+    expect(svc.sheet({ cwd: CWD, path: outside, sheetIndex: 0 })).toMatchObject({ kind: 'ok', view: { rows: [['42']] } });
+  });
+
+  it('sheet_outsideNotWorkbook_throwsWithPath', () => {
+    const outside = process.platform === 'win32' ? 'C:\\otro\\t.csv' : '/otro/t.csv';
+    const { svc } = service({ [outside]: { content: 'a;b', mtimeMs: 1 } });
+
+    expect(() => svc.sheet({ cwd: CWD, path: outside, sheetIndex: 0 })).toThrow(/t\.csv/);
   });
 
   it('sheet_outsideButTouched_reads', () => {
     const outside = process.platform === 'win32' ? 'C:\\otro\\libro.xlsx' : '/otro/libro.xlsx';
     const { svc } = service({ [outside]: { content: 'zip', mtimeMs: 5 } }, { readBytes: tinyWorkbook, isTouchedByConversation: (p) => p === outside });
 
-    expect(svc.sheet({ cwd: CWD, path: outside, sheetIndex: 0 }).rows).toEqual([['42']]);
+    expect(svc.sheet({ cwd: CWD, path: outside, sheetIndex: 0 })).toMatchObject({ kind: 'ok', view: { rows: [['42']] } });
   });
 
   it('sheet_missingFile_throwsWithPath', () => {

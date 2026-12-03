@@ -893,6 +893,10 @@ export interface SheetView extends SheetRows {
   readonly sheetIndex: number;
 }
 
+// La respuesta de `projectFile:sheet`: la hoja, o `outside` si el libro está fuera de la carpeta y sin aprobar (la misma
+// pregunta pendiente que `outsideCwd` y `ProjectFileMedia`: el visor ofrece el diálogo de aprobación).
+export type ProjectFileSheet = { readonly kind: 'ok'; readonly view: SheetView } | { readonly kind: 'outside' };
+
 export interface ReadProjectFileParams {
   // Carpeta de la conversacion. El fichero tiene que estar DENTRO; main lo valida y lanza si no.
   readonly cwd: string;
@@ -1334,7 +1338,7 @@ export interface MageApi {
   projectFileMediaUrl(params: ReadProjectFileParams): Promise<ProjectFileMedia>;
   // Una hoja de un libro .xlsx/.xlsm, de solo lectura. Lanza si el fichero no es un libro, si el panel no puede leerlo,
   // si pasa del tope de tamaño o si `sheetIndex` no existe.
-  projectFileSheet(params: ReadProjectSheetParams): Promise<SheetView>;
+  projectFileSheet(params: ReadProjectSheetParams): Promise<ProjectFileSheet>;
   // Abre fuera de Mage un fichero que el panel ya puede leer: con la aplicación del SO solo si es un documento de una
   // lista blanca (imágenes, PDF, texto y datos, ofimática, multimedia); lo demás se muestra en su carpeta sin abrirlo
   // ('revealed'). Lanza si el panel no puede leer ese fichero.

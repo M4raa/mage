@@ -8539,6 +8539,121 @@ const CHECKS = [
     },
   },
   {
+    // Un XLSX de fuera de la carpeta (un adjunto que main no vio tocar) sigue el mismo camino que el texto, la imagen y el
+    // PDF: sin aprobar no se lee y el visor ofrece «Abrir de todos modos…», sin error. Esta comprobacion NO pulsa ese boton:
+    // su dialogo nativo no se puede contestar por CDP (aprobado -> se lee la hoja lo cubre el test de `sheet`).
+    name: 'G9 Ficheros: un XLSX de fuera de la carpeta pide aprobación como el texto y no se lee sin ella',
+    async run(page) {
+      const previo = await page.evaluate(() => {
+        const s = window.__mageDev.store.getState();
+        return { tabs: s.tabs, activeTabId: s.activeTabId, splitLayout: s.splitLayout, sessionIdByChat: s.sessionIdByChat, blocksByChat: s.blocksByChat };
+      });
+      await openTemporaryConversation(page);
+      const cwd = await page.evaluate(() => {
+        const s = window.__mageDev.store.getState();
+        return s.tabs.find((t) => t.id === s.activeTabId)?.cwd ?? null;
+      });
+      if (cwd === null) throw new Error('la conversacion temporal no tiene cwd');
+      const outsideDir = path.join(path.dirname(cwd), `mage-verify-xlsx-fuera-${Date.now()}`);
+      const book = path.join(outsideDir, 'libro.xlsx');
+      fs.mkdirSync(outsideDir, { recursive: true });
+      fs.writeFileSync(book, Buffer.from(buildVerifyWorkbook()));
+      try {
+        await hydrateBlocks(page, [
+          { kind: 'user', id: 'vg-g9-x', text: `mira esto\n\n[Fichero mencionado: ${book}. Léelo con tus herramientas si lo necesitas.]`, time: '10:00', attachments: [], nativeId: null },
+        ]);
+        await page.evaluate(() => window.__mageDev.panelStore.getState().revealPanelById('files'));
+        await page.locator('[data-files-panel="true"] [data-created-file$="libro.xlsx"]').first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        // El unico fichero se abre solo y sin preguntar (la pregunta es de lo que elige el usuario): ya trae su aviso.
+        await page.waitForSelector('[data-files-panel="true"] [data-outside-cwd="true"]', { timeout: CONFIG.actionTimeoutMs }).catch(() => undefined);
+        const medido = await page.evaluate(() => {
+          const panel = document.querySelector('[data-files-panel="true"]');
+          const aviso = panel?.querySelector('[data-outside-cwd="true"]') ?? null;
+          return {
+            aviso: aviso !== null,
+            botonDeTodosModos: [...(aviso?.querySelectorAll('button') ?? [])].some((b) => (b.textContent ?? '').includes(window.__mageDev.t('chat.files.openAnyway'))),
+            errores: [...(panel?.querySelectorAll('[role="alert"]') ?? [])].map((n) => n.textContent ?? ''),
+            tabla: panel?.querySelector('[data-sheet-table]') !== null,
+          };
+        });
+        const ok = medido.aviso === true && medido.botonDeTodosModos === true && medido.errores.length === 0 && medido.tabla === false;
+        return { ok, detail: JSON.stringify(medido) };
+      } finally {
+        fs.rmSync(outsideDir, { recursive: true, force: true });
+        await page.evaluate((estado) => window.__mageDev.store.setState(estado), previo);
+        await page.waitForTimeout(CONFIG.settleMs);
+      }
+    },
+  },
+  {
+    // MIDE lo que cuesta pintar una hoja llena (el tope de `sheetLimits.ts`, filas x columnas, sin virtualizar): desde que se
+    // pulsa el fichero hasta que todas las celdas estan en el DOM y pintadas (dos fotogramas despues del layout). Incluye la
+    // lectura por IPC y el parseo del CSV, asi que es una cota superior de lo que cuesta el pintado. Corre contra la app
+    // construida pero con CDP enganchado y el HOME de prueba. Presupuesto: 1 s. Con 1000 x 200 midio 3,9 s: de ahi el tope.
+    name: 'G9 Ficheros: una hoja llena (el tope de filas por columnas) se pinta en menos de 1 s',
+    async run(page) {
+      const previo = await page.evaluate(() => {
+        const s = window.__mageDev.store.getState();
+        return { tabs: s.tabs, activeTabId: s.activeTabId, splitLayout: s.splitLayout, sessionIdByChat: s.sessionIdByChat };
+      });
+      await openTemporaryConversation(page);
+      const cwd = await page.evaluate(() => {
+        const s = window.__mageDev.store.getState();
+        return s.tabs.find((t) => t.id === s.activeTabId)?.cwd ?? null;
+      });
+      if (cwd === null) throw new Error('la conversacion temporal no tiene cwd');
+      // El tope real, leido de su unica fuente: la hoja llena es la del peor caso que la app deja pintar.
+      const limits = fs.readFileSync(path.join(repoRoot, 'src', 'shared', 'sheetLimits.ts'), 'utf-8');
+      const ROWS = Number(/MAX_SHEET_ROWS = (\d+)/.exec(limits)?.[1]);
+      const COLS = Number(/MAX_SHEET_COLS = (\d+)/.exec(limits)?.[1]);
+      if (!Number.isInteger(ROWS) || !Number.isInteger(COLS)) throw new Error('no se pudo leer MAX_SHEET_ROWS/MAX_SHEET_COLS de sheetLimits.ts');
+      const text = Array.from({ length: ROWS }, (_, r) => Array.from({ length: COLS }, (_, c) => `${r}.${c}`).join(',')).join('\n');
+      const file = path.join(cwd, 'llena.csv');
+      fs.writeFileSync(file, text);
+      try {
+        await page.evaluate((ruta) => {
+          const dev = window.__mageDev;
+          const tabId = dev.store.getState().activeTabId;
+          const sessionId = 'verify-g9-sheet-cost';
+          dev.store.setState((state) => ({ sessionIdByChat: { ...state.sessionIdByChat, [tabId]: sessionId } }));
+          dev.store.getState().handleEvent(sessionId, { kind: 'tool_use', tool: { toolUseId: 'tu-g9-cost', toolName: 'Write', input: { file_path: ruta, content: '' } } });
+          dev.store.getState().handleEvent(sessionId, { kind: 'tool_result', result: { toolUseId: 'tu-g9-cost', isError: false, output: 'File created successfully', durationMs: 1, file: { path: ruta, content: '' } } });
+        }, file);
+        const row = page.locator('[data-files-panel="true"] [data-created-file$="llena.csv"]').first();
+        await row.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        // Se mide dentro de la pagina con `performance.now()`: sin el ruido del puente de CDP.
+        const medido = await page.evaluate(async ({ rows, cols, timeoutMs }) => {
+          const frame = () => new Promise((resolve) => requestAnimationFrame(() => resolve()));
+          const button = document.querySelector('[data-files-panel="true"] [data-created-file$="llena.csv"]');
+          if (button === null) return { error: 'sin fila' };
+          const abierta = button.getAttribute('aria-pressed') === 'true';
+          const t0 = performance.now();
+          if (abierta) button.click();
+          if (abierta) await frame();
+          button.click();
+          const deadline = t0 + timeoutMs;
+          let celdas = 0;
+          while (performance.now() < deadline) {
+            celdas = document.querySelectorAll('[data-files-panel="true"] [data-sheet-cell]').length;
+            if (celdas === rows * cols) break;
+            await frame();
+          }
+          const tDom = performance.now();
+          void document.body.offsetHeight;
+          await frame();
+          await frame();
+          return { celdas, domMs: Math.round(tDom - t0), pintadoMs: Math.round(performance.now() - t0) };
+        }, { rows: ROWS, cols: COLS, timeoutMs: 30000 });
+        const ok = medido.celdas === ROWS * COLS && medido.pintadoMs < 1000;
+        return { ok, detail: JSON.stringify({ ...medido, presupuestoMs: 1000 }) };
+      } finally {
+        fs.rmSync(file, { force: true });
+        await page.evaluate((estado) => window.__mageDev.store.setState(estado), previo);
+        await page.waitForTimeout(CONFIG.settleMs);
+      }
+    },
+  },
+  {
     // P-028 grupo C (puntos 3, 35 y `/clear`): la salida de un comando local se VE en el chat. Se
     // inyecta por `handleEvent` lo que normalize.ts saca de los payloads medidos en 2.1.284 (un
     // `assistant` sintetico con `local_command_run`, y `conversation_reset`). Ningun turno: el sessionId

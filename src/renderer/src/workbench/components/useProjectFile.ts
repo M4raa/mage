@@ -12,7 +12,7 @@ export interface FileLoadTarget {
 
 function fetchFile({ cwd, path, kind, sheetIndex }: FileLoadTarget): Promise<FileLoad> {
   if (kind === 'image' || kind === 'pdf') return window.mage.projectFileMediaUrl({ cwd, path }).then((media) => ({ kind: 'media', media }));
-  if (kind === 'xlsx') return window.mage.projectFileSheet({ cwd, path, sheetIndex }).then((view) => ({ kind: 'sheet', view }));
+  if (kind === 'xlsx') return window.mage.projectFileSheet({ cwd, path, sheetIndex }).then((sheet) => ({ kind: 'sheet', sheet }));
   return window.mage.readProjectFile({ cwd, path }).then((content) => ({ kind: 'text', content }));
 }
 

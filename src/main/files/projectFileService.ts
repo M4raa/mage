@@ -1,5 +1,5 @@
 import { basename, isAbsolute, relative, resolve } from 'node:path';
-import type { ProjectFileContent, ProjectFileMedia, SheetView } from '@shared/ipc';
+import type { ProjectFileContent, ProjectFileMedia, ProjectFileSheet } from '@shared/ipc';
 import { localized, UserFacingError } from '@shared/i18n/localizedText';
 import { resolvedPath } from '../os/resolvedPath';
 import { MAX_MEDIA_BYTES, mediaMimeOf } from './mediaProtocol';
@@ -121,20 +121,21 @@ export class ProjectFileService {
     return pages === null ? { kind: 'ok', url, bytes, mtimeMs } : { kind: 'ok', url, bytes, mtimeMs, pages };
   }
 
-  // Una hoja de un libro .xlsx/.xlsm para la tabla de solo lectura. Mismas fronteras que `read`; además solo libros, un
+  // Una hoja de un libro .xlsx/.xlsm para la tabla de solo lectura. Mismas fronteras que `read`: fuera de las raíces y sin
+  // aprobar no es un error sino una PREGUNTA pendiente (`outside`, como el texto y los medios); además solo libros, un
   // índice entero >= 0 y un tope de tamaño que se dice (`UserFacingError`), no se trunca. Lo que no se puede mostrar
-  // lanza con el valor recibido: el visor consulta antes `read` (fuera, no existe, binario) y solo pide la hoja si procede.
-  sheet(target: ProjectFileTarget & { readonly sheetIndex: number }): SheetView {
+  // lanza con el valor recibido.
+  sheet(target: ProjectFileTarget & { readonly sheetIndex: number }): ProjectFileSheet {
     assertSheetIndex(target.sheetIndex);
     const { realPath, allowed } = this.classify(target);
-    if (!allowed) throw new Error(`No se puede leer un libro que Ficheros no puede abrir: ${realPath}`);
     if (!isWorkbookName(realPath)) throw new Error(`Solo se leen como hoja los libros .xlsx y .xlsm, no: ${realPath}`);
+    if (!allowed) return { kind: 'outside' };
     if (!this.deps.isRegularFile(realPath)) throw new Error(`No existe el libro: ${realPath}`);
     const bytes = this.deps.byteLength(realPath);
     if (bytes > MAX_XLSX_BYTES) {
       throw new UserFacingError(localized('errors.files.xlsxTooLarge', { bytes: String(bytes), max: String(MAX_XLSX_BYTES) }));
     }
-    return readXlsx(this.deps.readBytes(realPath), target.sheetIndex);
+    return { kind: 'ok', view: readXlsx(this.deps.readBytes(realPath), target.sheetIndex) };
   }
 
   // La ruta real de un fichero que Ficheros ya puede leer, para abrirlo fuera de Mage. Lo que no puede leer no se abre.

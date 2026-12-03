@@ -1,5 +1,5 @@
 import type { GitSnapshot, LineDelta } from '@shared/git';
-import type { ProjectFileContent, ProjectFileMedia, SheetView } from '@shared/ipc';
+import type { ProjectFileContent, ProjectFileMedia, ProjectFileSheet } from '@shared/ipc';
 import { fileDocId, relativeDocumentPath, touchesOf, type PanelEntry } from './planReferences';
 import type { Block } from './types';
 
@@ -13,7 +13,7 @@ export type ViewerKind = 'image' | 'pdf' | 'csv' | 'xlsx' | 'markdown' | 'text';
 export type FileLoad =
   | { readonly kind: 'text'; readonly content: ProjectFileContent }
   | { readonly kind: 'media'; readonly media: ProjectFileMedia }
-  | { readonly kind: 'sheet'; readonly view: SheetView };
+  | { readonly kind: 'sheet'; readonly sheet: ProjectFileSheet };
 
 // Texto que se puede enseñar o editar: lo leído como texto, con contenido y dentro de lo que el panel puede abrir.
 export function readableText(loaded: FileLoad | null): string | null {
@@ -26,7 +26,8 @@ export function readableText(loaded: FileLoad | null): string | null {
 export function isOutsideLoad(loaded: FileLoad | null): boolean {
   if (loaded === null) return false;
   if (loaded.kind === 'text') return loaded.content.outsideCwd === true;
-  return loaded.kind === 'media' && loaded.media.kind === 'outside';
+  if (loaded.kind === 'media') return loaded.media.kind === 'outside';
+  return loaded.sheet.kind === 'outside';
 }
 
 const IMAGE_EXTENSIONS: ReadonlySet<string> = new Set(['png', 'jpg', 'jpeg', 'webp', 'gif', 'svg']);
