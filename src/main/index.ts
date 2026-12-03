@@ -2593,12 +2593,16 @@ function resolveWindowBackground(): string {
   return resolveThemeBackgroundColor();
 }
 
+// `--color-mg-window` de cada tema base (index.css del renderer): el fondo de la ventana antes de que cargue la UI.
+const THEME_WINDOW_DARK = '#161412';
+const THEME_WINDOW_LIGHT = '#f5f1e9';
+
 // Solo el color de fondo neutro por tema (sin fijar themeSource): lo usa la ventana del widget, que
 // debe adoptar el fondo del tema actual pero no re-configurar la UI nativa (ya lo hace la principal).
 function resolveThemeBackgroundColor(): string {
   const pref = getSettingsStore().load().theme;
   const dark = pref === 'system' ? nativeTheme.shouldUseDarkColors : pref === 'dark';
-  return dark ? '#141414' : '#f4f4f5';
+  return dark ? THEME_WINDOW_DARK : THEME_WINDOW_LIGHT;
 }
 
 // Alto de la cabecera propia, compartido con TitleBar.tsx (la franja de botones del SO debe medir lo
@@ -2608,10 +2612,10 @@ const TITLE_BAR_HEIGHT_PX = 32;
 // Colores de arranque de la franja de botones. Solo conoce los dos temas base: en cuanto el renderer
 // aplica el tema real (incluido uno importado) manda los suyos por IPC y estos se sustituyen.
 function titleBarOverlayFromTheme(): { color: string; symbolColor: string; height: number } {
-  const dark = resolveThemeBackgroundColor() === '#141414';
+  const dark = resolveThemeBackgroundColor() === THEME_WINDOW_DARK;
   return {
-    color: dark ? '#131313' : '#ececed', // --color-mg-rail de cada tema base
-    symbolColor: dark ? '#9a9a9a' : '#6b6b73', // --color-mg-sec
+    color: dark ? '#1a1815' : '#eee8dd', // --color-mg-rail de cada tema base
+    symbolColor: dark ? '#9a9082' : '#71675a', // --color-mg-sec
     height: TITLE_BAR_HEIGHT_PX,
   };
 }

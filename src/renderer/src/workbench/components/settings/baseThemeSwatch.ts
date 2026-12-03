@@ -9,8 +9,8 @@ export interface Swatch {
   readonly line: string;
 }
 
-const LIGHT: Swatch = { window: '#f4f4f5', side: '#ececed', line: '#bdbdc4' };
-const DARK: Swatch = { window: '#141414', side: '#1a1a1a', line: '#3a3a3a' };
+const LIGHT: Swatch = { window: '#f5f1e9', side: '#eee8dd', line: '#d3c9b9' };
+const DARK: Swatch = { window: '#161412', side: '#1a1815', line: '#3b352e' };
 // «Sistema» enseña las dos mitades: la clara a la izquierda y la oscura a la derecha; lo demás, en gris neutro.
 const SYSTEM: Swatch = {
   window: `linear-gradient(90deg, ${LIGHT.window} 50%, ${DARK.window} 50%)`,

@@ -89,7 +89,7 @@ export function langFromPath(path: string | null): string | null {
 // --- Temas -------------------------------------------------------------------------------------
 
 // Temas de serie de shiki para los dos temas base de Mage. Neutros y de contraste alto, que es lo que
-// pega con la paleta gris de Mage (--color-mg-code #141414 en oscuro / #f0f0f2 en claro).
+// pega con la paleta de Mage (--color-mg-code #211e1a en oscuro / #fffdf9 en claro).
 export const SHIKI_THEME_DARK = 'github-dark-default';
 export const SHIKI_THEME_LIGHT = 'github-light-default';
 

@@ -55,6 +55,8 @@ const TOKEN_MAP: readonly (readonly [string, readonly string[]])[] = [
   ['--color-mg-danger-emph', ['inputValidation.errorBorder', 'errorForeground', 'editorError.foreground']],
   // «Tu turno»: el azul informativo del tema.
   ['--color-mg-wait', ['editorInfo.foreground', 'notificationsInfoIcon.foreground']],
+  // «Correcto»: el verde del tema. Sin él cae al verde de la paleta de serie de su tipo.
+  ['--color-mg-ok', ['testing.iconPassed', 'gitDecoration.addedResourceForeground', 'terminal.ansiGreen', 'charts.green']],
 ];
 
 // Tokens que pinta la vista previa de la tienda de temas (ThemePreviewMock). Si no se resuelven los dos
@@ -93,8 +95,8 @@ export function mapVscodeTheme(theme: FetchedVscodeTheme): MappedTheme {
 }
 
 // Variables CSS de los tokens estructurales. El foco va también al anillo de :focus-visible. La marca
-// de selección solo se emite cuando la selección se confunde con el hover; si no, queda el
-// `transparent` por defecto de index.css.
+// de selección solo se emite cuando la selección se confunde con el hover; si no, queda el acento de
+// la paleta de serie de su tipo, definido en index.css.
 function structuralTokenVars(structural: StructuralTokens): Record<string, string> {
   const vars: Record<string, string> = {
     '--color-mg-border-subtle': structural.separatorWeak.value,
@@ -104,6 +106,7 @@ function structuralTokenVars(structural: StructuralTokens): Record<string, strin
     '--color-mg-focus': structural.focusRing.value,
     '--color-mg-focus-ring': structural.focusRing.value,
     '--color-mg-sel-ink': structural.selectionInk.value,
+    '--color-mg-accent-text': structural.accentText.value,
   };
   if (structural.selectionMark.needed) vars['--color-mg-sel-mark'] = structural.focusRing.value;
   return vars;

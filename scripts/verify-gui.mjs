@@ -921,6 +921,35 @@ const CHECKS = [
     },
   },
   {
+    // Paleta Hoja: los tokens de serie llegan al DOM en los dos temas. Se fija el tema por la acción del store (el contrato
+    // real) y se lee el valor CALCULADO de cuatro variables en <html>; al acabar se restaura el tema que hubiera.
+    name: 'Tema Hoja: los tokens de serie se aplican en oscuro y en claro',
+    async run(page, { runDir }) {
+      const esperado = {
+        dark: { '--color-mg-window': '#161412', '--color-mg-panel': '#1a1815', '--color-mg-primary': '#ef7f45', '--color-mg-accent-text': '#f39563' },
+        light: { '--color-mg-window': '#f5f1e9', '--color-mg-panel': '#eee8dd', '--color-mg-primary': '#c4511a', '--color-mg-accent-text': '#b5470f' },
+      };
+      const previo = await page.evaluate(() => window.__mageDev.store.getState().settings.theme);
+      const medir = async (tema) => {
+        await page.evaluate((t) => window.__mageDev.store.getState().setTheme(t), tema);
+        await page.waitForFunction((t) => document.documentElement.dataset.theme === t, tema, { timeout: CONFIG.actionTimeoutMs });
+        await page.waitForTimeout(CONFIG.settleMs);
+        await page.screenshot({ path: path.join(runDir, `tema-hoja-${tema}.png`) });
+        return page.evaluate((nombres) => {
+          const estilos = getComputedStyle(document.documentElement);
+          return Object.fromEntries(nombres.map((n) => [n, estilos.getPropertyValue(n).trim().toLowerCase()]));
+        }, Object.keys(esperado[tema]));
+      };
+      try {
+        const medido = { dark: await medir('dark'), light: await medir('light') };
+        const ok = JSON.stringify(medido) === JSON.stringify(esperado);
+        return { ok, detail: JSON.stringify(medido) };
+      } finally {
+        await page.evaluate((t) => window.__mageDev.store.getState().setTheme(t), previo);
+      }
+    },
+  },
+  {
     // F3.1: elegir «English» repinta la interfaz SIN recargar (una marca en `window` sobrevive), se guarda en disco y
     // sigue en inglés tras recargar el renderer. Al final se deja el ajuste como estaba (ausente o el que hubiera).
     name: 'F3.1: cambiar el idioma repinta sin reiniciar y persiste tras recargar',

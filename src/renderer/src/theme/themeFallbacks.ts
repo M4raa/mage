@@ -3,8 +3,9 @@
 // del mismo color que el borde). Para cada token se busca, en orden, el primer color del AUTOR que alcance
 // su umbral de contraste WCAG 2.x frente al panel; solo si ninguno llega se deriva mezclando el primer
 // plano sobre el panel. Nunca pisa un valor del autor que ya se distingue, y la selección nunca se
-// recolorea por parecerse al hover: se pide una marca. Valores medidos con Nord 0.19.0, One Dark Pro
-// 3.20.6, Solarized Light 1.95.3 y Dark Modern 1.95.3 (Open VSX, 2026-10-31).
+// recolorea por parecerse al hover: se pide una marca. El texto de acento sigue la misma regla con
+// 4,5:1. Valores medidos con Nord 0.19.0, One Dark Pro 3.20.6, Solarized Light 1.95.3 y Dark Modern
+// 1.95.3 (Open VSX, 2026-10-31).
 
 export interface DerivedColor {
   readonly value: string; // #rrggbb opaco
@@ -27,6 +28,8 @@ export interface StructuralTokens {
   // Texto sobre la selección: su `ratio` es frente a la selección, no frente al panel.
   readonly selectionInk: DerivedColor;
   readonly selectionMark: SelectionMark;
+  // Texto de acento (enlaces, cifras destacadas): su `ratio` es frente al panel.
+  readonly accentText: DerivedColor;
 }
 
 interface Rgba {
@@ -41,7 +44,7 @@ interface ContrastRule {
   readonly minRatio: number;
 }
 
-type PanelToken = 'separatorWeak' | 'controlBorder' | 'hover' | 'selection' | 'focusRing';
+type PanelToken = 'separatorWeak' | 'controlBorder' | 'hover' | 'selection' | 'focusRing' | 'accentText';
 
 const SELECTION_MARK_WIDTH_PX = 2;
 // Por debajo de esta razón entre selección y hover, la fila seleccionada no se distingue de la que
@@ -78,6 +81,11 @@ const PANEL_RULES: Readonly<Record<PanelToken, ContrastRule>> = {
     candidates: ['focusBorder', 'button.background', 'textLink.foreground', 'activityBarBadge.background', 'progressBar.background'],
     minRatio: 3,
   },
+  // WCAG 1.4.3: texto normal a 4,5:1 sobre el panel. No mira `activityBarBadge` ni `progressBar` (rellenos, no texto).
+  accentText: {
+    candidates: ['textLink.foreground', 'textLink.activeForeground', 'button.background', 'focusBorder'],
+    minRatio: 4.5,
+  },
 };
 
 // WCAG 1.4.3: texto normal a 4,5:1 frente a la selección. Los dos últimos son colores literales: entre
@@ -111,6 +119,7 @@ export function deriveStructuralTokens(colors: Readonly<Record<string, string>>)
     focusRing: pick('focusRing'),
     selectionInk: pickSelectionInk(colors, selection),
     selectionMark: { needed: contrastHex(selection.value, hover.value) < MIN_SELECTION_VS_HOVER, widthPx: SELECTION_MARK_WIDTH_PX },
+    accentText: pick('accentText'),
   };
 }
 

@@ -57,6 +57,26 @@ describe('mapVscodeTheme', () => {
     expect(result.tokens['--color-mg-wait']).toBe('#3794ff');
   });
 
+  it('mapVscodeTheme_testingIconPassed_mapsOk', () => {
+    const result = mapVscodeTheme(theme({ colors: { 'editor.background': '#101114', 'testing.iconPassed': '#73c991' } }));
+    expect(result.tokens['--color-mg-ok']).toBe('#73c991');
+  });
+
+  it('mapVscodeTheme_noGreenKeys_noEmiteOk', () => {
+    const result = mapVscodeTheme(theme({ colors: { 'editor.background': '#101114' } }));
+    expect(result.tokens['--color-mg-ok']).toBeUndefined();
+  });
+
+  it('mapVscodeTheme_panelAndForeground_emitsAccentText', () => {
+    const result = mapVscodeTheme(theme({ colors: { 'sideBar.background': '#2e3440', foreground: '#d8dee9', 'textLink.foreground': '#88c0d0' } }));
+    expect(result.tokens['--color-mg-accent-text']).toBe('#88c0d0');
+  });
+
+  it('mapVscodeTheme_sinPanelNiPrimerPlano_noEmiteAccentText', () => {
+    const result = mapVscodeTheme(theme({ colors: { 'textLink.foreground': '#88c0d0' } }));
+    expect(result.tokens['--color-mg-accent-text']).toBeUndefined();
+  });
+
   it('mapVscodeTheme_sinAzulInformativo_noEmiteWait', () => {
     const result = mapVscodeTheme(theme({ colors: { 'editor.background': '#101114' } }));
     expect(result.tokens['--color-mg-wait']).toBeUndefined();

@@ -128,6 +128,42 @@ describe('deriveStructuralTokens casos límite', () => {
   });
 });
 
+// Texto de acento: el primer enlace o acento del autor que llega a 4,5:1 sobre el panel; si ninguno, mezcla del primer plano.
+describe('deriveStructuralTokens y el texto de acento', () => {
+  const NORD_BASE = { 'sideBar.background': '#2e3440', foreground: '#d8dee9' };
+
+  it('deriveStructuralTokens_linkReadable_usesAuthorAccentText', () => {
+    const tokens = deriveStructuralTokens({ ...NORD_BASE, 'textLink.foreground': '#88c0d0' });
+
+    expect({ value: tokens.accentText.value, source: tokens.accentText.source, derived: tokens.accentText.derived }).toEqual({
+      value: '#88c0d0',
+      source: 'textLink.foreground',
+      derived: false,
+    });
+  });
+
+  it('deriveStructuralTokens_linkUnreadable_derivesAccentTextAt4coma5', () => {
+    // El enlace casi no se distingue del panel: no llega a 4,5:1 y se deriva del primer plano.
+    const tokens = deriveStructuralTokens({ ...NORD_BASE, 'textLink.foreground': '#343b49' });
+
+    expect(tokens.accentText.derived).toBe(true);
+    expect(tokens.accentText.ratio).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it('deriveStructuralTokens_firstLinkUnreadableSecondReadable_usesTheSecond', () => {
+    const tokens = deriveStructuralTokens({ ...NORD_BASE, 'textLink.foreground': '#343b49', 'textLink.activeForeground': '#81a1c1' });
+
+    expect({ value: tokens.accentText.value, source: tokens.accentText.source }).toEqual({ value: '#81a1c1', source: 'textLink.activeForeground' });
+  });
+
+  it('deriveStructuralTokens_noLinkKeys_derivesAccentText', () => {
+    const tokens = deriveStructuralTokens(NORD_BASE);
+
+    expect(tokens.accentText.derived).toBe(true);
+    expect(tokens.accentText.ratio).toBeGreaterThanOrEqual(4.5);
+  });
+});
+
 describe('canDerive', () => {
   it('canDerive_sinColores_false', () => {
     expect(canDerive({})).toBe(false);

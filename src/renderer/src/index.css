@@ -1,6 +1,7 @@
 @import 'tailwindcss';
 
-/* Sistema de diseno de Mage — Workbench. Base neutra en gris; tema conmutable claro/oscuro (M3).
+/* Sistema de diseno de Mage — Workbench. Paleta «Hoja»: papel calido con tinta marron y un unico acento
+   naranja; tema conmutable claro/oscuro (M3).
    Los tokens `mg-*` viven como variables CSS: el bloque @theme son los valores OSCUROS por defecto
    (Tailwind v4 genera las utilidades `bg-mg-*`/`text-mg-*`/... que resuelven var(--color-mg-*) en
    runtime). El tema claro SOLO sobrescribe esas variables bajo `:root:where([data-theme='light'])`, sin tocar
@@ -9,86 +10,94 @@
    los valores y romperia el override por variable). */
 @theme {
   /* Fondos */
-  --color-mg-window: #141414;
-  --color-mg-rail: #131313;
-  --color-mg-panel: #1a1a1a;
-  --color-mg-block: #1c1c1c;
-  --color-mg-tool: #191919;
-  --color-mg-code: #141414;
-  --color-mg-popover: #222222;
-  --color-mg-sel: #2a2a2a;
+  --color-mg-window: #161412;
+  --color-mg-rail: #1a1815;
+  --color-mg-panel: #1a1815;
+  --color-mg-block: #211e1a;
+  --color-mg-tool: #211e1a;
+  --color-mg-code: #211e1a;
+  --color-mg-popover: #211e1a;
+  --color-mg-sel: #2a2620;
 
   /* Bordes */
-  --color-mg-border: #242424;
-  --color-mg-border-subtle: #222222;
-  --color-mg-border-ctrl: #2e2e2e;
-  --color-mg-border-emph: #333333;
-  --color-mg-border-pop: #3a3a3a;
+  --color-mg-border: #2b2722;
+  --color-mg-border-subtle: #2b2722;
+  --color-mg-border-ctrl: #3b352e;
+  --color-mg-border-emph: #3b352e;
+  --color-mg-border-pop: #3b352e;
 
   /* Texto */
-  --color-mg-text: #f0f0f0;
-  --color-mg-body: #dcdcdc;
-  --color-mg-body2: #cfcfcf;
-  --color-mg-sec: #9a9a9a;
-  --color-mg-sec2: #bdbdbd;
-  --color-mg-ter: #8a8a8a;
-  --color-mg-muted: #6e6e6e;
-  --color-mg-disabled: #5f5f5f;
+  --color-mg-text: #efe9df;
+  --color-mg-body: #cdc5b8;
+  --color-mg-body2: #cdc5b8;
+  --color-mg-sec: #9a9082;
+  --color-mg-sec2: #cdc5b8;
+  --color-mg-ter: #9a9082;
+  --color-mg-muted: #9a9082;
+  --color-mg-disabled: #6b6358;
 
-  /* Neutros funcionales */
-  --color-mg-activity: #bdbdbd;
-  --color-mg-idle: #4a4a4a;
-  --color-mg-focus: #d8d8d8;
-  /* Anillo de foco (a11y): tono sutil, NO el acento casi-blanco de --color-mg-focus (rectangulo feo). */
-  --color-mg-focus-ring: #5a6072;
+  /* Neutros funcionales y acento: el naranja de la Hoja es el acento, el foco, la marca de selección y la actividad. */
+  --color-mg-activity: #ef7f45;
+  --color-mg-idle: #6b6358;
+  --color-mg-focus: #ef7f45;
+  --color-mg-focus-ring: #ef7f45;
   /* Texto sobre la selección y marca de 2 px de la fila seleccionada. Un tema importado los fija desde
-     themeFallbacks; la marca, solo cuando su selección se confunde con el hover. */
-  --color-mg-sel-ink: #dcdcdc;
-  --color-mg-sel-mark: transparent;
-  --color-mg-track: #2c2c2c;
-  --color-mg-fill: #8f8f8f;
-  --color-mg-primary: #e6e6e6;
-  --color-mg-primary-ink: #161616;
+     themeFallbacks; la marca, solo cuando su selección se confunde con el hover (si no, queda el acento). */
+  --color-mg-sel-ink: #efe9df;
+  --color-mg-sel-mark: #ef7f45;
+  --color-mg-track: #3b352e;
+  --color-mg-fill: #9a9082;
+  --color-mg-primary: #ef7f45;
+  --color-mg-primary-ink: #1b0f08;
+  /* Texto de acento: solo sobre window, block, popover y sel. Sobre el lateral (rail/panel) el texto va en `text`. */
+  --color-mg-accent-text: #f39563;
 
   /* Semanticos de UI (M3, antes literales dispersos) */
-  --color-mg-hover: #202020; /* fondo de hover en superficies */
-  --color-mg-icon: #7a7a7a; /* iconos/glifos muted */
-  --color-mg-tooltip: #222222; /* fondo de tooltip (texto claro en ambos temas) */
-  /* Tinta del tooltip. Existe porque su fondo es OSCURO EN LOS DOS TEMAS a proposito, asi que el texto
-     no puede salir de `--color-mg-body`: en el tema claro `body` es casi negro y la burbuja quedaba
-     negro sobre negro, ilegible (reportado el 2026-09-21 con capturas). Es clara en los dos bloques. */
-  --color-mg-tooltip-ink: #ededed;
-  --color-mg-scrim: rgba(0, 0, 0, 0.5); /* velo de los modales */
+  --color-mg-hover: #24201c; /* fondo de hover en superficies */
+  --color-mg-icon: #9a9082; /* iconos/glifos muted */
+  /* Tooltip INVERTIDO: la burbuja lleva el color del texto y la tinta el del fondo de la ventana, asi que
+     se distingue del panel en los dos temas (15,2:1 en oscuro, 14,5:1 en claro). */
+  --color-mg-tooltip: #efe9df;
+  --color-mg-tooltip-ink: #161412;
+  --color-mg-scrim: rgba(22, 20, 18, 0.55); /* velo de los modales */
 
   /* Semanticos de error/peligro (cluster reutilizado) */
-  --color-mg-danger: #e0a0a0; /* texto de error */
-  --color-mg-danger-emph: #c0504d; /* borde de campo invalido */
-  --color-mg-danger-border: #5a3030; /* borde de caja de error */
-  --color-mg-danger-bg: #241a1a; /* fondo de caja de error */
-  --color-mg-danger-ink: #f0c0c0; /* texto de error enfatizado */
+  --color-mg-danger: #f06a5e; /* texto de error */
+  --color-mg-danger-emph: #f06a5e; /* borde de campo invalido */
+  --color-mg-danger-border: #743c35; /* borde de caja de error */
+  --color-mg-danger-bg: #3c2823; /* fondo de caja de error */
+  --color-mg-danger-ink: #f06a5e; /* texto de error enfatizado */
 
-  /* Peligro "fuerte" (boton destructivo) */
-  --color-mg-danger-strong: #5a3030;
-  --color-mg-danger-strong-hover: #6a3838;
+  /* Peligro "fuerte" (boton destructivo): de contorno, sobre la superficie, como el boton de peligro de la Hoja. */
+  --color-mg-danger-strong: #211e1a;
+  --color-mg-danger-strong-hover: #2a2620;
 
   /* Aviso ambar (skin de contexto medio) */
   /* El color de aviso «a secas» (punto, borde y texto de una etiqueta de aviso). Faltaba: ocho sitios usaban
-     `text-mg-warn`/`border-mg-warn`/`bg-mg-warn` y se pintaban sin color (P-038; p. ej. la etiqueta «Factura API»). */
-  --color-mg-warn: #e0c98a;
-  --color-mg-warn-text: #e0c98a;
-  --color-mg-warn-border: #5a5030;
-  --color-mg-warn-bg: #242017;
+     `text-mg-warn`/`border-mg-warn`/`bg-mg-warn` y se pintaban sin color (p. ej. la etiqueta «Factura API»). */
+  --color-mg-warn: #e6ad52;
+  --color-mg-warn-text: #e6ad52;
+  --color-mg-warn-border: #7a5e33;
+  --color-mg-warn-bg: #3d3222;
+  /* Tinta sobre un relleno de aviso (insignias). */
+  --color-mg-warn-ink: #1a1205;
 
   /* «Tu turno»: una conversación acabó y espera tu respuesta (azul informativo, distinto del ámbar de permiso). */
   --color-mg-wait: #7fb6e8;
 
+  /* «Correcto»: el verde de la paleta (también el de las líneas añadidas del diff). */
+  --color-mg-ok: #8cc07a;
+
+  /* Tinta de la letra del monograma de cuenta, sobre `--mg-accent-N-solid`. */
+  --color-mg-monogram-ink: #16120e;
+
   /* Diff: texto + FONDO de linea (2026-09-18). El fondo es lo que hace que una insercion y un
      borrado se distingan de un vistazo sin leer el signo, como en Claude Code. Muy desaturados: el
      diff lleva encima resaltado de sintaxis y un fondo fuerte se lo comeria. */
-  --color-mg-diff-add: #7cc79c;
-  --color-mg-diff-del: #e0a0a0;
-  --color-mg-diff-add-bg: #14301f;
-  --color-mg-diff-del-bg: #351b1b;
+  --color-mg-diff-add: #8cc07a;
+  --color-mg-diff-del: #f06a5e;
+  --color-mg-diff-add-bg: #303527;
+  --color-mg-diff-del-bg: #3c2823;
 }
 
 /* Variables consumidas SOLO via var() en JS/SVG (graficas, estado, sombras). Van en :root (no en
@@ -106,8 +115,8 @@
   --mg-ease-exit: cubic-bezier(.4, 0, 1, 1);
 
   /* Sombras */
-  --mg-shadow-modal: 0 18px 50px rgba(0, 0, 0, 0.6);
-  --mg-shadow-pop: 0 10px 30px rgba(0, 0, 0, 0.5);
+  --mg-shadow-modal: 0 16px 36px rgba(0, 0, 0, 0.42);
+  --mg-shadow-pop: 0 16px 36px rgba(0, 0, 0, 0.42);
 
   /* Radio de las ISLAS (paneles de los bordes, dock de abajo, barra de estado, el centro). UN solo
      numero para todas: si cada isla elige el suyo, el conjunto se ve descuadrado. Es un redondeo
@@ -116,10 +125,10 @@
   --mg-radius-island: 7px;
 
   /* Estado del servicio / severidad de uso */
-  --mg-warn: #e0a458;
-  --mg-major: #e0763f;
-  --mg-crit: #e06c6c;
-  --mg-info: #6b9fe8;
+  --mg-warn: #e6ad52;
+  --mg-major: #ef7f45;
+  --mg-crit: #f06a5e;
+  --mg-info: #7fb6e8;
 
   /* Series y estructura de las graficas */
   --mg-chart-1: #3987e5;
@@ -127,10 +136,10 @@
   --mg-chart-3: #d55181;
   --mg-chart-4: #c98500;
   --mg-chart-event: #ec835a;
-  --mg-chart-grid: #2c2c2a;
-  --mg-chart-baseline: #383835;
-  --mg-chart-axis: #898781;
-  --mg-chart-surface: #1a1a1a;
+  --mg-chart-grid: #2b2722;
+  --mg-chart-baseline: #3b352e;
+  --mg-chart-axis: #9a9082;
+  --mg-chart-surface: #211e1a;
   --mg-chart-series-fill: rgba(57, 135, 229, 0.12);
 
   /* Series de «Cuentas y consumo», medidas con el validador de dataviz: 1-3 pasan con todos los
@@ -142,13 +151,47 @@
   --mg-series-other: #898781;
 
   /* Acentos POR CUENTA (asignados por indice en accountView). Como variables -> conmutan con el tema
-     sin recolorear en JS. 6 acentos x {base, tint, bg-active, border-inactive}. Valores OSCUROS. */
-  --mg-accent-0-base: #e08256; --mg-accent-0-tint: #e8a37f; --mg-accent-0-bg-active: #241b16; --mg-accent-0-border-inactive: #e08256; /* naranja */
-  --mg-accent-1-base: #6b9fe8; --mg-accent-1-tint: #8db1ea; --mg-accent-1-bg-active: #161c26; --mg-accent-1-border-inactive: #3d5f94; /* azul */
-  --mg-accent-2-base: #57b07a; --mg-accent-2-tint: #7cc79c; --mg-accent-2-bg-active: #14201a; --mg-accent-2-border-inactive: #34694a; /* verde */
-  --mg-accent-3-base: #a884e0; --mg-accent-3-tint: #c0a6ea; --mg-accent-3-bg-active: #1e1826; --mg-accent-3-border-inactive: #6a4f94; /* morado */
-  --mg-accent-4-base: #e0768f; --mg-accent-4-tint: #eaa0b0; --mg-accent-4-bg-active: #26161b; --mg-accent-4-border-inactive: #94465a; /* rosa */
-  --mg-accent-5-base: #56b8b0; --mg-accent-5-tint: #7cccc6; --mg-accent-5-bg-active: #14201f; --mg-accent-5-border-inactive: #34696a; /* turquesa */
+     sin recolorear en JS. 6 colores base (ninguno se confunde con el acento de la app ni con un estado);
+     `solid`, `tint`, `bg-active` y `border-inactive` se derivan de ellos en el bloque de debajo. Valores OSCUROS. */
+  --mg-accent-0-base: #5fbfa6; /* menta */
+  --mg-accent-1-base: #b993e6; /* violeta */
+  --mg-accent-2-base: #e889a8; /* rosa */
+  --mg-accent-3-base: #9ea6f4; /* índigo */
+  --mg-accent-4-base: #a9b7c6; /* pizarra */
+  --mg-accent-5-base: #d0b48c; /* arena */
+}
+
+/* Derivados de los colores de cuenta con los tokens del tema ACTIVO: un tema importado los adapta solo a su panel.
+   El bloque claro de debajo cambia los colores base y redefine `solid`; como va después y tiene la misma
+   especificidad, gana por orden. */
+:root {
+  --mg-accent-0-solid: var(--mg-accent-0-base);
+  --mg-accent-1-solid: var(--mg-accent-1-base);
+  --mg-accent-2-solid: var(--mg-accent-2-base);
+  --mg-accent-3-solid: var(--mg-accent-3-base);
+  --mg-accent-4-solid: var(--mg-accent-4-base);
+  --mg-accent-5-solid: var(--mg-accent-5-base);
+
+  --mg-accent-0-tint: color-mix(in srgb, var(--mg-accent-0-base) 85%, var(--color-mg-text));
+  --mg-accent-1-tint: color-mix(in srgb, var(--mg-accent-1-base) 85%, var(--color-mg-text));
+  --mg-accent-2-tint: color-mix(in srgb, var(--mg-accent-2-base) 85%, var(--color-mg-text));
+  --mg-accent-3-tint: color-mix(in srgb, var(--mg-accent-3-base) 85%, var(--color-mg-text));
+  --mg-accent-4-tint: color-mix(in srgb, var(--mg-accent-4-base) 85%, var(--color-mg-text));
+  --mg-accent-5-tint: color-mix(in srgb, var(--mg-accent-5-base) 85%, var(--color-mg-text));
+
+  --mg-accent-0-bg-active: color-mix(in srgb, var(--mg-accent-0-base) 12%, var(--color-mg-panel));
+  --mg-accent-1-bg-active: color-mix(in srgb, var(--mg-accent-1-base) 12%, var(--color-mg-panel));
+  --mg-accent-2-bg-active: color-mix(in srgb, var(--mg-accent-2-base) 12%, var(--color-mg-panel));
+  --mg-accent-3-bg-active: color-mix(in srgb, var(--mg-accent-3-base) 12%, var(--color-mg-panel));
+  --mg-accent-4-bg-active: color-mix(in srgb, var(--mg-accent-4-base) 12%, var(--color-mg-panel));
+  --mg-accent-5-bg-active: color-mix(in srgb, var(--mg-accent-5-base) 12%, var(--color-mg-panel));
+
+  --mg-accent-0-border-inactive: color-mix(in srgb, var(--mg-accent-0-base) 50%, var(--color-mg-border-ctrl));
+  --mg-accent-1-border-inactive: color-mix(in srgb, var(--mg-accent-1-base) 50%, var(--color-mg-border-ctrl));
+  --mg-accent-2-border-inactive: color-mix(in srgb, var(--mg-accent-2-base) 50%, var(--color-mg-border-ctrl));
+  --mg-accent-3-border-inactive: color-mix(in srgb, var(--mg-accent-3-base) 50%, var(--color-mg-border-ctrl));
+  --mg-accent-4-border-inactive: color-mix(in srgb, var(--mg-accent-4-base) 50%, var(--color-mg-border-ctrl));
+  --mg-accent-5-border-inactive: color-mix(in srgb, var(--mg-accent-5-base) 50%, var(--color-mg-border-ctrl));
 }
 
 /* --- Tema CLARO: override de todas las variables (mg-* de @theme + las --mg-* de JS) ------------- */
@@ -160,84 +203,89 @@
   color-scheme: light;
 
   /* Fondos */
-  --color-mg-window: #f4f4f5;
-  --color-mg-rail: #ececed;
-  --color-mg-panel: #ffffff;
-  --color-mg-block: #fafafb;
-  --color-mg-tool: #f2f2f4;
-  --color-mg-code: #f0f0f2;
-  --color-mg-popover: #ffffff;
-  --color-mg-sel: #e4e4e8;
+  --color-mg-window: #f5f1e9;
+  --color-mg-rail: #eee8dd;
+  --color-mg-panel: #eee8dd;
+  --color-mg-block: #fffdf9;
+  --color-mg-tool: #fffdf9;
+  --color-mg-code: #fffdf9;
+  --color-mg-popover: #fffdf9;
+  --color-mg-sel: #f6f1e8;
 
   /* Bordes */
-  --color-mg-border: #e3e3e7;
-  --color-mg-border-subtle: #ececef;
-  --color-mg-border-ctrl: #d7d7dc;
-  --color-mg-border-emph: #cacace;
-  --color-mg-border-pop: #bdbdc4;
+  --color-mg-border: #e4dccf;
+  --color-mg-border-subtle: #e4dccf;
+  --color-mg-border-ctrl: #d3c9b9;
+  --color-mg-border-emph: #d3c9b9;
+  --color-mg-border-pop: #d3c9b9;
 
-  /* Texto (oscuro sobre claro; contraste AA) */
-  --color-mg-text: #18181b;
-  --color-mg-body: #27272a;
-  --color-mg-body2: #3f3f46;
-  --color-mg-sec: #6b6b73;
-  --color-mg-sec2: #52525b;
-  --color-mg-ter: #78787f;
-  --color-mg-muted: #9797a0;
-  --color-mg-disabled: #b1b1b8;
+  /* Texto (oscuro sobre claro; contraste AA). `sec`/`ter`/`muted` llegan a 4,5:1 sobre el lateral. */
+  --color-mg-text: #231f1a;
+  --color-mg-body: #4a443b;
+  --color-mg-body2: #4a443b;
+  --color-mg-sec: #71675a;
+  --color-mg-sec2: #4a443b;
+  --color-mg-ter: #71675a;
+  --color-mg-muted: #71675a;
+  --color-mg-disabled: #a39a8c;
 
-  /* Neutros funcionales (invertidos) */
-  --color-mg-activity: #52525b;
-  --color-mg-idle: #c6c6cb;
-  --color-mg-focus: #27272a;
-  --color-mg-focus-ring: #9aa0b4;
-  --color-mg-sel-ink: #27272a;
-  --color-mg-track: #e3e3e7;
-  --color-mg-fill: #71717a;
-  --color-mg-primary: #18181b;
-  --color-mg-primary-ink: #f7f7f8;
+  /* Neutros funcionales y acento (el naranja oscurecido de la Hoja clara) */
+  --color-mg-activity: #c4511a;
+  --color-mg-idle: #a39a8c;
+  --color-mg-focus: #c4511a;
+  --color-mg-focus-ring: #c4511a;
+  --color-mg-sel-ink: #231f1a;
+  --color-mg-sel-mark: #c4511a;
+  --color-mg-track: #d3c9b9;
+  --color-mg-fill: #71675a;
+  --color-mg-primary: #c4511a;
+  --color-mg-primary-ink: #ffffff;
+  --color-mg-accent-text: #b5470f;
 
   /* Semanticos de UI */
-  --color-mg-hover: #e9e9ee;
-  --color-mg-icon: #86868e;
-  --color-mg-tooltip: #27272a;
-  /* CLARA tambien aqui: el fondo de la burbuja sigue siendo oscuro en tema claro (ver arriba). */
-  --color-mg-tooltip-ink: #f4f4f5;
-  --color-mg-scrim: rgba(0, 0, 0, 0.35);
+  --color-mg-hover: #f3ede4;
+  --color-mg-icon: #71675a;
+  /* Tooltip invertido tambien en claro: burbuja oscura con tinta del color de la ventana. */
+  --color-mg-tooltip: #231f1a;
+  --color-mg-tooltip-ink: #f5f1e9;
+  --color-mg-scrim: rgba(245, 241, 233, 0.55);
 
   /* Error/peligro (rojos legibles sobre claro) */
-  --color-mg-danger: #b42318;
-  --color-mg-danger-emph: #d92d20;
-  --color-mg-danger-border: #f4bcbc;
-  --color-mg-danger-bg: #fef3f2;
-  --color-mg-danger-ink: #7a271a;
+  --color-mg-danger: #ad3127;
+  --color-mg-danger-emph: #ad3127;
+  --color-mg-danger-border: #deaba5;
+  --color-mg-danger-bg: #f4e2de;
+  --color-mg-danger-ink: #ad3127;
 
-  /* Peligro fuerte */
-  --color-mg-danger-strong: #d92d20;
-  --color-mg-danger-strong-hover: #b42318;
+  /* Peligro fuerte: de contorno, sobre la superficie */
+  --color-mg-danger-strong: #fffdf9;
+  --color-mg-danger-strong-hover: #f6f1e8;
 
   /* Aviso ambar */
-  --color-mg-warn: #92610a;
-  --color-mg-warn-text: #92610a;
-  --color-mg-warn-border: #f0d9a0;
-  --color-mg-warn-bg: #fef8ec;
+  --color-mg-warn: #8a5608;
+  --color-mg-warn-text: #8a5608;
+  --color-mg-warn-border: #cab28d;
+  --color-mg-warn-bg: #efe6d7;
+  --color-mg-warn-ink: #ffffff;
   --color-mg-wait: #26619c;
+  --color-mg-ok: #3d7230;
+  --color-mg-monogram-ink: #ffffff;
 
   /* Diff */
-  --color-mg-diff-add: #067647;
-  --color-mg-diff-del: #b42318;
-  --color-mg-diff-add-bg: #e7f6ec;
-  --color-mg-diff-del-bg: #fdeceb;
+  --color-mg-diff-add: #3d7230;
+  --color-mg-diff-del: #ad3127;
+  --color-mg-diff-add-bg: #e4eadd;
+  --color-mg-diff-del-bg: #f4e2de;
 
   /* Sombras (mas suaves en claro) */
-  --mg-shadow-modal: 0 18px 50px rgba(0, 0, 0, 0.18);
-  --mg-shadow-pop: 0 10px 30px rgba(0, 0, 0, 0.15);
+  --mg-shadow-modal: 0 16px 36px rgba(60, 40, 20, 0.14);
+  --mg-shadow-pop: 0 16px 36px rgba(60, 40, 20, 0.14);
 
   /* Estado / severidad */
-  --mg-warn: #b25e09;
-  --mg-major: #c2410c;
-  --mg-crit: #d92d20;
-  --mg-info: #2563eb;
+  --mg-warn: #8a5608;
+  --mg-major: #c4511a;
+  --mg-crit: #ad3127;
+  --mg-info: #26619c;
 
   /* Graficas */
   --mg-chart-1: #2563eb;
@@ -245,10 +293,10 @@
   --mg-chart-3: #be1858;
   --mg-chart-4: #b25e09;
   --mg-chart-event: #d9631f;
-  --mg-chart-grid: #e3e3e7;
-  --mg-chart-baseline: #cacace;
-  --mg-chart-axis: #6b6b73;
-  --mg-chart-surface: #ffffff;
+  --mg-chart-grid: #e4dccf;
+  --mg-chart-baseline: #d3c9b9;
+  --mg-chart-axis: #71675a;
+  --mg-chart-surface: #fffdf9;
   --mg-chart-series-fill: rgba(37, 99, 235, 0.1);
 
   /* Series de «Cuentas y consumo», variante clara: la 3 y la 4 bajan de 3:1 contra el blanco; cada serie lleva su cifra a la vista y hay tabla. */
@@ -258,14 +306,21 @@
   --mg-series-4: #eda100;
   --mg-series-other: #6b6b73;
 
-  /* Acentos por cuenta — variante CLARA: base/tint mas saturados-oscuros (legibles sobre blanco),
-     bg-active como tinte palido, border-inactive tono medio. */
-  --mg-accent-0-base: #c2410c; --mg-accent-0-tint: #9a3412; --mg-accent-0-bg-active: #fdf0e8; --mg-accent-0-border-inactive: #f0b088; /* naranja */
-  --mg-accent-1-base: #2563eb; --mg-accent-1-tint: #1e40af; --mg-accent-1-bg-active: #eef4fe; --mg-accent-1-border-inactive: #a9c5f0; /* azul */
-  --mg-accent-2-base: #067647; --mg-accent-2-tint: #065f38; --mg-accent-2-bg-active: #eafaf1; --mg-accent-2-border-inactive: #94ccae; /* verde */
-  --mg-accent-3-base: #7c3aed; --mg-accent-3-tint: #5b21b6; --mg-accent-3-bg-active: #f4eefe; --mg-accent-3-border-inactive: #c6adec; /* morado */
-  --mg-accent-4-base: #be1858; --mg-accent-4-tint: #9d174d; --mg-accent-4-bg-active: #fdeef3; --mg-accent-4-border-inactive: #eaa6b8; /* rosa */
-  --mg-accent-5-base: #0e7490; --mg-accent-5-tint: #155e63; --mg-accent-5-bg-active: #e9f9f7; --mg-accent-5-border-inactive: #92cfca; /* turquesa */
+  /* Acentos por cuenta — variante CLARA: colores base mas oscuros (legibles sobre el papel); el resto se
+     deriva en el bloque `:root` de debajo. */
+  --mg-accent-0-base: #1f8a72; /* menta */
+  --mg-accent-1-base: #8457c0; /* violeta */
+  --mg-accent-2-base: #ac3c63; /* rosa */
+  --mg-accent-3-base: #4b55c2; /* índigo */
+  --mg-accent-4-base: #52667d; /* pizarra */
+  --mg-accent-5-base: #86683a; /* arena */
+  /* Fondo del monograma: baja un 12 % hacia el negro para que su letra blanca llegue a 4,5:1. */
+  --mg-accent-0-solid: color-mix(in srgb, var(--mg-accent-0-base) 88%, #000);
+  --mg-accent-1-solid: color-mix(in srgb, var(--mg-accent-1-base) 88%, #000);
+  --mg-accent-2-solid: color-mix(in srgb, var(--mg-accent-2-base) 88%, #000);
+  --mg-accent-3-solid: color-mix(in srgb, var(--mg-accent-3-base) 88%, #000);
+  --mg-accent-4-solid: color-mix(in srgb, var(--mg-accent-4-base) 88%, #000);
+  --mg-accent-5-solid: color-mix(in srgb, var(--mg-accent-5-base) 88%, #000);
 }
 
 html,
