@@ -279,8 +279,8 @@ async function shotLightTheme(c) {
 }
 
 async function shotWidget(c) {
-  await shotWithSettings(c, 'widget');
-  const toggle = c.page.getByRole('checkbox').first();
+  await shotWithSettings(c, 'window');
+  const toggle = c.page.getByRole('switch').first();
   await toggle.check();
   const deadline = Date.now() + WAIT_MS;
   let widget;
