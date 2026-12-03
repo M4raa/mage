@@ -13,6 +13,7 @@ export const MAX_DICTATION_MS = 600_000;
 const NORMAL_CLOSE_CODES: readonly number[] = [1000, 1005];
 const CLIENT_CLOSE_CODE = 1000;
 const UNKNOWN_CODE = '—';
+const INCOMPLETE_WARNING: VoiceWarningKey = 'voice.warnings.incomplete';
 
 export interface VoiceSocketListeners {
   onOpen(): void;
@@ -143,13 +144,24 @@ export class VoiceSession {
     this.clear(this.keepAliveTimer);
     this.clear(this.maxTimer);
     this.socket?.send(CLOSE_STREAM_MESSAGE);
-    this.stopTimer = this.deps.timers.setTimeout(() => this.finishDone(), STOP_TIMEOUT_MS);
+    this.stopTimer = this.deps.timers.setTimeout(() => this.finishDone(this.warningIfDictated()), STOP_TIMEOUT_MS);
+  }
+
+  // Sin la confirmación del servidor, lo dictado puede estar incompleto: con texto se entrega avisando de ello.
+  private warningIfDictated(): VoiceWarningKey | undefined {
+    return finalTextOf(this.transcript) === '' ? undefined : INCOMPLETE_WARNING;
+  }
+
+  // Lo dictado nunca se tira: con texto se entrega con el aviso; sin texto no hay nada que entregar y es un fallo.
+  private finishIncompleteOrFail(key: VoiceErrorKey, params: Record<string, string | number>): void {
+    if (this.warningIfDictated() === undefined) return this.fail(key, params);
+    this.finishDone(INCOMPLETE_WARNING);
   }
 
   private handleMessage(raw: string): void {
     if (this.current !== 'open' && this.current !== 'stopping') return;
     const message = parseVoiceMessage(raw);
-    if (message.type === 'TranscriptError') return this.fail('voice.errors.server', { code: message.errorCode ?? UNKNOWN_CODE });
+    if (message.type === 'TranscriptError') return this.onServerError(message.errorCode ?? UNKNOWN_CODE);
     if (message.type === 'unknown') return this.deps.log('debug', 'voz: mensaje desconocido', { type: message.rawType, chars: raw.length });
     this.transcript = mergeTranscript(this.transcript, message);
     this.report(message);
@@ -164,12 +176,22 @@ export class VoiceSession {
     this.deps.emit({ kind: 'transcript', text: textOf(this.transcript), interim: this.transcript.interim });
   }
 
+  private onServerError(code: string): void {
+    const params = { code };
+    // Tras pedir el cierre, un error del servidor no tira lo ya dictado.
+    if (this.current === 'stopping') return this.finishIncompleteOrFail('voice.errors.server', params);
+    this.fail('voice.errors.server', params);
+  }
+
   private handleClose(code: number): void {
     if (this.current === 'idle' || this.current === 'closed' || this.current === 'failed') return;
     // Cerrar antes de abrir nunca es normal: no hubo conversación que terminar.
-    if (this.current !== 'connecting' && NORMAL_CLOSE_CODES.includes(code)) return this.finishDone();
-    // Un corte durante `stopping` no tira lo dictado: se entrega lo acumulado, avisando de que puede estar incompleto.
-    if (this.current === 'stopping' && finalTextOf(this.transcript) !== '') return this.finishDone('voice.warnings.incomplete');
+    if (this.current === 'connecting') return this.fail('voice.errors.dropped', { code });
+    const normal = NORMAL_CLOSE_CODES.includes(code);
+    // Tras `stopping` el cierre normal es el final esperado; el resto (un corte, o un cierre normal con el usuario aún
+    // dictando) entrega lo acumulado con el aviso, o falla si no hay nada.
+    if (this.current === 'stopping' && normal) return this.finishDone();
+    if (this.current === 'stopping' || normal) return this.finishIncompleteOrFail('voice.errors.dropped', { code });
     this.fail('voice.errors.dropped', { code });
   }
 

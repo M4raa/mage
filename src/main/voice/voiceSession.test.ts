@@ -153,15 +153,22 @@ describe('VoiceSession', () => {
     expect(ctx.session.state).toBe('closed');
   });
 
-  it('voiceSession_stopSinRespuesta_doneA8s', () => {
+  it('voiceSession_stopSinRespuestaConTexto_doneA8sConAvisoDeIncompleto', () => {
     const ctx = opened();
     message(ctx, { type: 'TranscriptInterim', data: 'Hola pendiente' });
     ctx.session.stop();
     ctx.timers.advance(STOP_TIMEOUT_MS - 1);
     expect(ctx.events.some((e) => e.kind === 'done')).toBe(false);
     ctx.timers.advance(1);
-    expect(ctx.events.at(-1)).toEqual({ kind: 'done', text: 'Hola pendiente' });
+    expect(ctx.events.at(-1)).toEqual({ kind: 'done', text: 'Hola pendiente', warning: 'voice.warnings.incomplete' });
     expect(ctx.socket().closedWith).toEqual([1000]);
+  });
+
+  it('voiceSession_stopSinRespuestaSinTexto_doneA8sSinAviso', () => {
+    const ctx = opened();
+    ctx.session.stop();
+    ctx.timers.advance(STOP_TIMEOUT_MS);
+    expect(ctx.events).toEqual([{ kind: 'done', text: '' }]);
   });
 
   it('voiceSession_stopAntesDeAbrir_envíaElAudioYLuegoCloseStream', () => {
@@ -209,11 +216,22 @@ describe('VoiceSession', () => {
     expect(ctx.session.state).toBe('failed');
   });
 
-  it('voiceSession_cierreNormalDelServidor_emiteDone', () => {
+  it('voiceSession_cierreNormalAbiertaConTexto_doneConAvisoDeIncompleto', () => {
     const ctx = opened();
     message(ctx, { type: 'TranscriptText', data: 'Hola' });
     ctx.socket().listeners.onClose(1005);
-    expect(ctx.events.at(-1)).toEqual({ kind: 'done', text: 'Hola' });
+    expect(ctx.events).toEqual([
+      { kind: 'transcript', text: 'Hola', interim: '' },
+      { kind: 'done', text: 'Hola', warning: 'voice.warnings.incomplete' },
+    ]);
+    expect(ctx.session.state).toBe('closed');
+  });
+
+  it('voiceSession_cierreNormalAbiertaSinTexto_errorDropped', () => {
+    const ctx = opened();
+    ctx.socket().listeners.onClose(1000);
+    expect(ctx.events).toEqual([{ kind: 'error', key: 'voice.errors.dropped', params: { code: 1000 }, beforeOpen: false }]);
+    expect(ctx.session.state).toBe('failed');
   });
 
   it('voiceSession_cierre1000TrasStop_emiteDoneSinEsperarElPlazo', () => {
@@ -262,6 +280,31 @@ describe('VoiceSession', () => {
     expect(ctx.events).toEqual([{ kind: 'error', key: 'voice.errors.server', params: { code: 'rate_limited' }, beforeOpen: false }]);
     expect(ctx.socket().closedWith).toEqual([1000]);
     expect(ctx.session.state).toBe('failed');
+  });
+
+  it('voiceSession_transcriptErrorTrasStopConTexto_doneConAvisoDeIncompleto', () => {
+    const ctx = opened();
+    message(ctx, { type: 'TranscriptText', data: 'frase dicha' });
+    ctx.session.stop();
+    message(ctx, { type: 'TranscriptError', error_code: 'x' });
+    expect(ctx.events.at(-1)).toEqual({ kind: 'done', text: 'frase dicha', warning: 'voice.warnings.incomplete' });
+    expect(ctx.events.filter((e) => e.kind === 'error')).toEqual([]);
+    expect(ctx.session.state).toBe('closed');
+  });
+
+  it('voiceSession_transcriptErrorTrasStopSinTexto_errorServer', () => {
+    const ctx = opened();
+    ctx.session.stop();
+    message(ctx, { type: 'TranscriptError', error_code: 'x' });
+    expect(ctx.events).toEqual([{ kind: 'error', key: 'voice.errors.server', params: { code: 'x' }, beforeOpen: false }]);
+    expect(ctx.session.state).toBe('failed');
+  });
+
+  it('voiceSession_transcriptErrorAbiertaConTexto_errorServer', () => {
+    const ctx = opened();
+    message(ctx, { type: 'TranscriptText', data: 'frase' });
+    message(ctx, { type: 'TranscriptError', error_code: 'x' });
+    expect(ctx.events.at(-1)).toEqual({ kind: 'error', key: 'voice.errors.server', params: { code: 'x' }, beforeOpen: false });
   });
 
   it('voiceSession_10min_paraSola', () => {
