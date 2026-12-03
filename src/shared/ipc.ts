@@ -8,7 +8,7 @@ import type { BrowserBounds, BrowserEntryState, BrowserFreezeFrame, BrowserPenCa
 import type { ConversationLockParams, ConversationLockRef, ConversationLockStatus } from './conversationLock';
 import type { ResolvedUiLanguage } from './i18n/language';
 import type { LocalizedText } from './i18n/localizedText';
-import type { GitCommit, GitParams, GitRefs, GitSnapshot, GitSwitchParams } from './git';
+import type { GitCommit, GitFileDiff, GitFileDiffParams, GitParams, GitRefs, GitSnapshot, GitSwitchParams } from './git';
 import type { WorktreeCreateParams, WorktreeMergeBaseParams, WorktreeRemoveResult } from './worktree';
 import type { PrCatalogEntry, PrCatalogLinkParams, PrCatalogUnlinkParams, PrDetail, PrListParams, PrListResult, PrMigrateParams, PrReadParams, PrWriteParams, PrWriteResult } from './pr';
 import type { GhAutoMergeParams, GhPrUpdate, GhRunActionParams, GhRunsParams, GhRunsSnapshot, GhSnapshot, GhWatchParams } from './gh';
@@ -155,6 +155,8 @@ export const IpcChannel = {
   FileReveal: 'file:reveal',
   FileSaveAs: 'file:saveAs',
   OpenPath: 'openWith:path',
+  // Abre fuera de Mage un fichero que el panel «Ficheros» ya puede leer; un programa (.bat, .sh…) se muestra, no se ejecuta.
+  OpenFileOutside: 'openWith:fileOutside',
   OpenExternal: 'openWith:external',
   // Ventana sin marco nativa (Ronda 3, item 9): recolorear los botones de sistema en caliente.
   TitleBarOverlay: 'window:titleBarOverlay',
@@ -212,6 +214,9 @@ export const IpcChannel = {
   ProjectFileRead: 'projectFile:read',
   ProjectFileWrite: 'projectFile:write',
   ProjectFileApproveOutside: 'projectFile:approveOutside',
+  // URL de un medio (imagen o PDF) del panel «Ficheros»: la emite main, para el esquema `mage-file:`.
+  ProjectFileMediaUrl: 'projectFile:mediaUrl',
+  ProjectFileSheet: 'projectFile:sheet',
   // Historial de conversaciones en disco de una cuenta (M2.6, sidebar = historial).
   ConversationsList: 'conversations:list',
   // Menciones @ de ficheros de la carpeta (Q05): buscar, resolver al enviar y vista previa; todo en main.
@@ -236,6 +241,8 @@ export const IpcChannel = {
   GitRefs: 'git:refs',
   GitLog: 'git:log',
   GitSwitch: 'git:switch',
+  // El diff de un fichero contra HEAD, para marcar sus líneas cambiadas en Ficheros.
+  GitFileDiff: 'git:fileDiff',
   // PR y CI de la rama con el GitHub CLI (grupo D de la 0.1.2). Lectura, vigilancia y tres acciones que
   // escriben en GitHub (relanzar, cancelar y el auto-merge nativo), siempre con confirmacion en la UI.
   GhBranchPr: 'gh:branchPr',
@@ -867,12 +874,57 @@ export interface ProjectFileContent {
   // Fuera de la carpeta de la conversacion y sin aprobar (P-028, 15): `content` es null y el panel
   // ofrece abrirlo con `approveProjectFileOutside`. Ausente = dentro o ya aprobado.
   readonly outsideCwd?: boolean;
+  // Es un binario (hay un NUL en sus primeros bytes): `content` es null y el panel dice «ábrelo fuera» en vez de
+  // enseñar basura como texto. Ausente = es texto.
+  readonly binary?: true;
 }
+
+// Un medio (imagen o PDF) que el panel pinta con su visor, sin pasar sus bytes por IPC:
+//   - `ok`       -> `url` es del esquema `mage-file:` (la emite main solo para ficheros que ya puede leer).
+//                   `pages` solo en un PDF cuyas páginas se pudieron contar.
+//   - `outside`  -> fuera de la carpeta y sin aprobar (como `outsideCwd` de `ProjectFileContent`).
+//   - `missing`  -> no existe o no es un fichero regular (una carpeta, un FIFO…); el agente pudo crearlo y borrarlo, o la
+//                   conversación se reabrió en otra máquina.
+//   - `tooLarge` -> pasa del tope que se sirve; no se pinta.
+export type ProjectFileMedia =
+  | { readonly kind: 'ok'; readonly url: string; readonly bytes: number; readonly mtimeMs: number; readonly pages?: number }
+  | { readonly kind: 'outside' }
+  | { readonly kind: 'missing' }
+  | { readonly kind: 'tooLarge'; readonly bytes: number };
+
+// Qué hizo «Abrir fuera»: `opened` lo abrió con la aplicación del sistema; `revealed` lo mostró en su carpeta sin abrirlo
+// (no es un documento de la lista blanca) y la interfaz lo dice.
+export type OpenOutsideResult = 'opened' | 'revealed';
+
+// Las filas de una hoja como texto, ya recortadas a los topes de `sheetLimits`. Las filas pueden tener distinta longitud
+// (una celda vacía al final no se guarda): quien las pinta rellena hasta la más ancha.
+//   - `truncatedRows` / `truncatedCols` -> había más filas o columnas CON contenido que las que se enseñan.
+export interface SheetRows {
+  readonly rows: readonly (readonly string[])[];
+  readonly truncatedRows: boolean;
+  readonly truncatedCols: boolean;
+}
+
+// Una hoja de un libro XLSX leída en main: solo el valor que Excel guardó, nunca fórmulas ni macros.
+//   - `sheets` -> los nombres de todas las hojas, en el orden de las pestañas; `sheetIndex` es la que trae `rows`.
+export interface SheetView extends SheetRows {
+  readonly sheets: readonly string[];
+  readonly sheetIndex: number;
+}
+
+// La respuesta de `projectFile:sheet`: la hoja, o `outside` si el libro está fuera de la carpeta y sin aprobar (la misma
+// pregunta pendiente que `outsideCwd` y `ProjectFileMedia`: el visor ofrece el diálogo de aprobación).
+export type ProjectFileSheet = { readonly kind: 'ok'; readonly view: SheetView } | { readonly kind: 'outside' };
 
 export interface ReadProjectFileParams {
   // Carpeta de la conversacion. El fichero tiene que estar DENTRO; main lo valida y lanza si no.
   readonly cwd: string;
   readonly path: string;
+}
+
+export interface ReadProjectSheetParams extends ReadProjectFileParams {
+  // Hoja a leer, entero >= 0 en el orden de las pestañas; main lanza con el valor recibido si no lo es.
+  readonly sheetIndex: number;
 }
 
 export interface WriteProjectFileParams extends ReadProjectFileParams {
@@ -1195,6 +1247,7 @@ export interface MageApi {
   gitRefs(params: GitParams): Promise<GitRefs>;
   gitLog(params: GitParams): Promise<readonly GitCommit[]>;
   gitSwitch(params: GitSwitchParams): Promise<void>;
+  gitFileDiff(params: GitFileDiffParams): Promise<GitFileDiff>;
   // PR/CI (grupo D). Sin gh, sin sesion, sin repo de GitHub o sin confianza, el estado lo dice.
   ghBranchPr(params: GitParams): Promise<GhSnapshot>;
   ghWatch(params: GhWatchParams): Promise<void>;
@@ -1309,6 +1362,16 @@ export interface MageApi {
   // Pregunta con un dialogo nativo si abrir un fichero de fuera de la carpeta de la conversacion (la
   // ruta la resuelve y la ensena main). true = aprobado para leer y editar hasta cerrar Mage.
   approveProjectFileOutside(params: ReadProjectFileParams): Promise<boolean>;
+  // URL con la que pintar una imagen o un PDF del panel (esquema `mage-file:`, solo lectura). Lanza si no es una imagen
+  // ni un PDF o si es un fichero de credenciales.
+  projectFileMediaUrl(params: ReadProjectFileParams): Promise<ProjectFileMedia>;
+  // Una hoja de un libro .xlsx/.xlsm, de solo lectura. Lanza si el fichero no es un libro, si el panel no puede leerlo,
+  // si pasa del tope de tamaño o si `sheetIndex` no existe.
+  projectFileSheet(params: ReadProjectSheetParams): Promise<ProjectFileSheet>;
+  // Abre fuera de Mage un fichero que el panel ya puede leer: con la aplicación del SO solo si es un documento de una
+  // lista blanca (imágenes, PDF, texto y datos, ofimática, multimedia); lo demás se muestra en su carpeta sin abrirlo
+  // ('revealed'). Lanza si el panel no puede leer ese fichero.
+  openFileOutside(params: ReadProjectFileParams): Promise<OpenOutsideResult>;
   // Texto de los bloques de pensamiento de una conversacion, EN ORDEN. El CLI persiste sus bloques
   // `thinking` vacios, asi que este es el unico sitio donde existe el cuerpo al reanudar. Vacio para
   // una conversacion anterior a esto o sin pensamiento ninguno.

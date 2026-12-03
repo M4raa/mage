@@ -1,6 +1,8 @@
 import { basename } from 'node:path';
 import { localized, UserFacingError } from '@shared/i18n/localizedText';
 import { parseLoopbackHttpUrl } from './agentEnv';
+import type { OpenOutsideResult } from '@shared/ipc';
+import { isOpenableDocument } from './openableExtensions';
 import { buildPrivateBrowserCommand, privateBrowserCandidates } from './openTargets';
 
 // Dependencias inyectables (SO/FS) -> testable sin tocar electron ni el disco.
@@ -51,6 +53,19 @@ export class OpenWithService {
     if (path.trim().length === 0) throw new Error(`Ruta vacia para abrir: ${JSON.stringify(path)}`);
     const error = await this.deps.openPath(path);
     if (error.length > 0) throw new Error(`No se pudo abrir la ruta "${path}": ${error}`);
+  }
+
+  // Abre un fichero que escribió un agente (Ficheros → «Abrir fuera»). Solo los documentos de la lista blanca van a la
+  // aplicación asociada del SO; todo lo demás (programas, accesos directos, código, tipos desconocidos) NO se abre,
+  // porque abrirlo podría ejecutarlo: se muestra en su carpeta y el usuario decide. Dice qué se hizo para que la
+  // interfaz pueda avisar.
+  async openOutside(path: string): Promise<OpenOutsideResult> {
+    if (!isOpenableDocument(path)) {
+      this.reveal(path);
+      return 'revealed';
+    }
+    await this.openPath(path);
+    return 'opened';
   }
 
   // Abre una URL en el navegador del usuario (Ronda 3, item 20: el badge de estado de Claude lleva a

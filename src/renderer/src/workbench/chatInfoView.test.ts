@@ -95,6 +95,8 @@ describe('folderChip', () => {
 
 const REPO: GitRepoState = {
   kind: 'repo',
+  repoRoot: '/r',
+  fileStats: {},
   branch: 'feature/x',
   detached: false,
   headShort: '1a2b3c4',

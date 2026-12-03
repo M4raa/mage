@@ -58,6 +58,7 @@ import { connectVerified } from './mage-cli/hostLink.mjs';
 import { runWhilePending } from './lib/pendingCall.mjs';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
+import { strToU8, zipSync } from 'fflate';
 import { FAKE_SCENARIOS, startFakeOpenAiServer } from './fake-openai-server.mjs';
 import { listenLoopback } from './lib/loopbackListen.mjs';
 import { decideTurnTarget, parseTurnAnswer, spentPercent } from './lib/usageGuard.mjs';
@@ -65,7 +66,7 @@ import { withGuiState } from './lib/guiState.mjs';
 import { closeCheckOverlays, runGuiCheck } from './lib/guiCheckState.mjs';
 import { runPerfBaseline } from './lib/perfBaseline.mjs';
 import { runPerfReview, seedPerfConversationIndex, seedPerfHistory } from './lib/perfReview.mjs';
-import { writeLongTranscript } from './lib/longTranscriptFixture.mjs';
+import { encodeProjectFolderName, writeLongTranscript } from './lib/longTranscriptFixture.mjs';
 import { runMageBench } from './lib/benchMage.mjs';
 import { appendDomText } from './lib/domTextDump.mjs';
 import { classifyTextFit, collectTextFit } from './lib/textFit.mjs';
@@ -5834,7 +5835,7 @@ const CHECKS = [
           { kind: 'user', id: 'vg-att-u', text: 'mira esto' + '\n\n```\n// notas.md\n# Hola\n```', time: '10:00', attachments: [], nativeId: null },
           {
             kind: 'tool', id: 'vg-att-t', toolUseId: 'u-vg-att-t', tool: 'Write', toolClass: 'edit', command: 'informe.md', meta: 'ok', isError: false,
-            output: [], filePath: 'informe.md', diff: null, writtenContent: null, artifact: null, artifactDraft: null, parentToolUseId: null,
+            output: [], filePath: 'informe.md', diff: null, writtenContent: ['# Informe', 'texto'], artifact: null, artifactDraft: null, parentToolUseId: null,
           },
         ]);
         const adjunto = page.locator('[data-sent-attachment$="notas.md"]').first();
@@ -5846,10 +5847,17 @@ const CHECKS = [
           return { burbujaSinContenido: !(burbuja?.textContent ?? '').includes('// notas.md'), texto: el.textContent ?? '' };
         });
         const conTamano = /\d+(?:[.,]\d+)? (?:B|kB|MB)/.test(medido.texto);
-        await adjunto.click();
+        // La ficha creada se despliega con lo escrito y su botón abre Ficheros; el adjunto sigue abriéndolo al pulsarlo.
+        await ficha.click();
+        await page.waitForSelector('[data-file-card$="informe.md"][aria-expanded="true"]', { timeout: CONFIG.actionTimeoutMs });
+        const fichaDesplegada = await ficha.evaluate((boton) => boton.parentElement?.querySelectorAll('[data-diff="lines"] > div').length ?? 0);
+        await ficha.locator('xpath=..').locator('[data-file-card-open]').click();
         const panel = page.locator('[data-files-panel="true"]').first();
-        const abierto = await panel.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs }).then(() => true, () => false);
-        const hechos = { burbujaSinContenido: medido.burbujaSinContenido, adjuntoConTamano: conTamano, fichaCreado: true, ficheros: abierto };
+        const abiertoPorLaFicha = await panel.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs }).then(() => true, () => false);
+        // El panel ya está abierto: lo que prueba el adjunto es que su fila queda seleccionada.
+        await adjunto.click();
+        const abierto = await panel.locator('[data-created-file$="notas.md"][aria-pressed="true"]').first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs }).then(() => true, () => false);
+        const hechos = { burbujaSinContenido: medido.burbujaSinContenido, adjuntoConTamano: conTamano, fichaDesplegada: fichaDesplegada === 2, fichaAbreFicheros: abiertoPorLaFicha, ficheros: abierto };
         return { ok: Object.values(hechos).every(Boolean), detail: `${JSON.stringify(hechos)} adjunto="${medido.texto}"` };
       } finally {
         await page.evaluate((estado) => window.__mageDev.store.setState(estado), previo);
@@ -8010,7 +8018,7 @@ const CHECKS = [
 
       const trasCrear = await page.evaluate(() => {
         const fila = document.querySelector('[data-created-file]');
-        const panel = fila?.closest('div')?.parentElement ?? null;
+        const panel = document.querySelector('[data-files-panel="true"]');
         const icono = [...document.querySelectorAll('button[data-stripe-btn="true"]')].find((b) => b.getAttribute('aria-label') === window.__mageDev.t('menu.panel.files'));
         return {
           // El panel se ABRE solo al crearse el fichero (es lo que se pidio: "que aparezca a la derecha").
@@ -8030,8 +8038,10 @@ const CHECKS = [
       // devuelve en la medida en vez de tumbar la comprobacion sin decir que se habia visto.
       const pasos = {};
       const planName = { name: 'plan.md' };
-      const editPlan = () => page.getByRole('button', { name: ui('chat.files.editFile', planName) });
-      const savePlan = () => page.getByRole('button', { name: ui('chat.files.saveFile', planName) });
+      // El editor vive en la zona del visor (la de abajo); la lista no tiene botones de editar.
+      const viewerZone = () => page.locator('[data-files-panel="true"] [data-files-viewer-zone="true"]');
+      const editPlan = () => viewerZone().getByRole('button', { name: ui('chat.files.editFile', planName) });
+      const savePlan = () => viewerZone().getByRole('button', { name: ui('chat.files.saveFile', planName) });
       const planContentLabel = ui('chat.files.contentOf', planName);
       try {
         await editPlan().click();
@@ -8078,12 +8088,11 @@ const CHECKS = [
             });
           }, planPath);
           await page.waitForTimeout(CONFIG.settleMs * 2);
-          // El visor es un DESPLEGABLE desde el 2026-09-21: pulsar el fichero que YA esta abierto lo
-          // cierra. Un `click()` a ciegas abria o cerraba segun cual estuviera elegido por defecto —y
-          // el plan recien inyectado puede serlo—, asi que se consulta `aria-expanded` y solo se pulsa
-          // si hace falta: medir el estado antes de actuar, en vez de suponerlo.
+          // El visor conmuta: pulsar el fichero que YA esta abierto lo cierra. Un `click()` a ciegas abria o
+          // cerraba segun cual estuviera elegido por defecto —y el plan recien inyectado puede serlo—, asi que se
+          // consulta `aria-pressed` y solo se pulsa si hace falta: medir el estado antes de actuar, en vez de suponerlo.
           const filaDelPlan = page.locator(`[data-created-file="${planPath.replace(/\\/g, '\\\\')}"]`);
-          if ((await filaDelPlan.getAttribute('aria-expanded')) !== 'true') await filaDelPlan.click();
+          if ((await filaDelPlan.getAttribute('aria-pressed')) !== 'true') await filaDelPlan.click();
           await page.waitForTimeout(CONFIG.settleMs * 4);
           plan.medido = await page.evaluate(() => {
             // Avisos DE ESTE PANEL, no de todo el documento: el prompt y el hilo tienen los suyos y
@@ -8092,21 +8101,20 @@ const CHECKS = [
             const alerta = [...(panel?.querySelectorAll('[role="alert"]') ?? [])].map((n) => n.textContent ?? '');
             return { errores: alerta, renderizado: panel?.querySelector('.mg-md')?.textContent?.includes('Plan del CLI') ?? false };
           });
-          // El DESPLIEGUE conmuta (2026-09-21, peticion del usuario: "al volver a hacer clic sobre un
-          // archivo abierto, este no se cierra"). Se mide el ciclo entero sobre la fila que ya esta
-          // abierta: cerrar y volver a abrir. Se espera al DESMONTAJE, no a un tiempo fijo — el visor
-          // sale con una animacion de 120 ms y contarlo antes daria una medida distinta cada tanda.
+          // El visor conmuta (2026-09-21, peticion del usuario: "al volver a hacer clic sobre un archivo abierto,
+          // este no se cierra"). Se mide el ciclo entero sobre la fila que ya esta abierta: cerrar y volver a
+          // abrir. Se espera al DESMONTAJE, no a un tiempo fijo.
           const visorDelPlan = page.locator(`[data-files-panel="true"] .mg-md`).first();
           await filaDelPlan.click();
           await visorDelPlan.waitFor({ state: "detached", timeout: CONFIG.actionTimeoutMs }).catch(() => {});
           plan.toggle = {
-            cerrado: (await filaDelPlan.getAttribute('aria-expanded')) === 'false',
+            cerrado: (await filaDelPlan.getAttribute('aria-pressed')) === 'false',
             visorFuera: (await page.locator(`[data-files-panel="true"] .mg-md`).count()) === 0,
           };
           // Se deja ABIERTO como estaba: el contrato del arnes es devolver el estado que se encontro.
           await filaDelPlan.click();
           await visorDelPlan.waitFor({ state: "visible", timeout: CONFIG.actionTimeoutMs }).catch(() => {});
-          plan.toggle.reabre = (await filaDelPlan.getAttribute('aria-expanded')) === 'true';
+          plan.toggle.reabre = (await filaDelPlan.getAttribute('aria-pressed')) === 'true';
         } catch (error) {
           plan.fallo = error.message;
         } finally {
@@ -8144,10 +8152,12 @@ const CHECKS = [
     },
   },
   {
-    // I3 (0.1.4), punto 5: el panel de Ficheros agrupa en Creados / Editados / Leídos / Mencionados con herramientas de
-    // Claude, el apply_patch de Codex y las de agy, cada fichero en una sola sección (la más fuerte) y el más reciente
-    // primero. Los eventos entran por `handleEvent`, como el stream, en una conversación temporal. Ningún CLI ni Enter.
-    name: 'I3: el panel de Ficheros agrupa creados, editados, leídos y mencionados sin duplicar',
+    // Ficheros sin grupos: una lista con el estado de cada fichero en un icono y un color (creado, editado, leído,
+    // citado), solo el nombre en cada fila y, en lo editado, las líneas +/− que git sabe. Mismas herramientas que la
+    // comprobación de I3 (Claude, el apply_patch de Codex y las de agy), cada fichero en un solo estado (el más fuerte) y
+    // el más reciente primero. Los eventos entran por `handleEvent`, como el stream, en una conversación temporal; el
+    // estado de git se siembra en el store. Ningún CLI ni Enter.
+    name: 'G9 Ficheros: una lista sin grupos con estado por icono y color, solo el nombre y +/− de git',
     async run(page) {
       const previo = await page.evaluate(() => {
         const s = window.__mageDev.store.getState();
@@ -8182,15 +8192,33 @@ const CHECKS = [
           tool('i3-v', 'view_file', { AbsolutePath: rutas['agy-leido.txt'] });
           tool('i3-a', 'write_to_file', { TargetFile: rutas['agy-creado.txt'] });
         }, r);
-        await page.locator('[data-files-panel="true"] [data-files-section]').first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-        const medido = await page.evaluate(() => {
+        await page.locator('[data-files-panel="true"] [data-created-file]').first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        // Git de la carpeta: un repo con `editado.txt` cambiado (+3 −1). La carpeta temporal cuelga del propio repo de
+        // Mage, asi que la app refresca git por su cuenta (foco, fin de turno) y pisaria lo sembrado: se vuelve a sembrar
+        // en cada sondeo y la medida se toma en el MISMO ciclo en que la fila pinta el +3, sin hueco para otro refresco.
+        const medida = await page.waitForFunction((carpeta) => {
+          const dev = window.__mageDev;
+          const snapshot = { kind: 'repo', repoRoot: carpeta, fileStats: { 'editado.txt': { added: 3, removed: 1 } }, branch: 'main', detached: false, headShort: 'abc1234', upstream: null, ahead: 0, behind: 0, dirty: true, added: 3, removed: 1, changedFiles: 1, untracked: 0 };
+          const actual = dev.store.getState().gitByCwd[carpeta]?.snapshot;
+          if (actual?.repoRoot !== carpeta || actual.fileStats?.['editado.txt']?.added !== 3) dev.store.setState((st) => ({ gitByCwd: { ...st.gitByCwd, [carpeta]: { snapshot, branches: ['main'], error: null } } }));
           const panel = document.querySelector('[data-files-panel="true"]');
-          const secciones = [...panel.querySelectorAll('[data-files-section]')].map((e) => e.getAttribute('data-files-section'));
-          const filas = [...panel.querySelectorAll('[data-created-file]')].map((b) => `${b.getAttribute('data-file-section')}:${(b.getAttribute('data-created-file') ?? '').split(/[\\/]/).pop()}`);
-          return { secciones, filas };
-        });
-        const esperado = ['created:agy-creado.txt', 'created:parche.txt', 'created:creado.txt', 'edited:parche-editado.txt', 'edited:editado.txt', 'read:agy-leido.txt', 'read:leido.txt', 'mentioned:notas.md'];
-        const ok = JSON.stringify(medido.secciones) === JSON.stringify(['created', 'edited', 'read', 'mentioned']) && JSON.stringify(medido.filas) === JSON.stringify(esperado);
+          const nombreDe = (b) => (b.getAttribute('data-created-file') ?? '').split(/[\\/]/).pop();
+          const botones = [...(panel?.querySelectorAll('[data-created-file]') ?? [])];
+          const deltaEditado = botones.find((b) => nombreDe(b) === 'editado.txt')?.textContent ?? '';
+          if (!deltaEditado.includes('+3')) return false;
+          return {
+            secciones: panel.querySelectorAll('[data-files-section]').length,
+            filas: botones.map((b) => `${b.getAttribute('data-file-state')}:${nombreDe(b)}`),
+            soloElNombre: botones.filter((b) => b.getAttribute('data-file-state') !== 'edited').every((b) => (b.textContent ?? '').trim() === nombreDe(b)),
+            conDelta: botones.filter((b) => /[+−]\d/.test(b.textContent ?? '')).map(nombreDe),
+            deltaEditado,
+            conRecargar: [...panel.querySelectorAll('button')].filter((b) => (b.textContent ?? '').includes('⟳')).length,
+          };
+        }, cwd, { polling: 100, timeout: CONFIG.actionTimeoutMs }).then((handle) => handle.jsonValue(), (error) => ({ fallo: error.message }));
+        const medido = medida;
+        const esperado = ['created:agy-creado.txt', 'created:parche.txt', 'created:creado.txt', 'edited:parche-editado.txt', 'edited:editado.txt', 'read:agy-leido.txt', 'read:leido.txt', 'cited:notas.md'];
+        const ok = medido.secciones === 0 && JSON.stringify(medido.filas) === JSON.stringify(esperado) && medido.soloElNombre
+          && JSON.stringify(medido.conDelta) === JSON.stringify(['editado.txt']) && medido.deltaEditado === 'editado.txt+3−1' && medido.conRecargar === 0;
         return { ok, detail: JSON.stringify(medido) };
       } finally {
         await page.evaluate((estado) => window.__mageDev.store.setState({ tabs: estado.tabs, activeTabId: estado.activeTabId, splitLayout: estado.splitLayout, sessionIdByChat: estado.sessionIdByChat }), previo);
@@ -8275,7 +8303,7 @@ const CHECKS = [
               .catch(() => null);
             const medido = await page.evaluate(() => {
               const panel = document.querySelector('[data-files-panel="true"]');
-              const abierto = [...(panel?.querySelectorAll('[data-created-file]') ?? [])].find((n) => n.getAttribute('aria-expanded') === 'true');
+              const abierto = [...(panel?.querySelectorAll('[data-created-file]') ?? [])].find((n) => n.getAttribute('aria-pressed') === 'true');
               return { panel: panel !== null, abierto: abierto?.getAttribute('data-created-file') ?? null };
             });
             const ok = medido.panel === true && (medido.abierto ?? '').endsWith('plan.md') && (resaltado ?? '').startsWith('F0.4');
@@ -8308,14 +8336,100 @@ const CHECKS = [
     ];
   })(),
   {
-    // P-028, punto 15: un fichero que el agente escribio FUERA de la carpeta de la conversacion ya no
-    // da un error: el panel lo lista y ofrece «Abrir de todos modos…» (la pregunta la hace main con un
-    // dialogo NATIVO). Esta comprobacion NO pulsa nada: el dialogo nativo no se puede contestar por CDP
-    // y bloquearia el arnes. Se mide solo el aviso del fichero que el panel abre por defecto (ese no
-    // pregunta solo: el dialogo sale unicamente cuando el usuario elige el fichero).
-    name: 'P-028 15: un fichero fuera de la carpeta se ofrece abrir en vez de dar error',
+    // Lo que la conversacion TOCO fuera de su carpeta se abre sin aviso: main lo sabe porque lo lee de la transcripcion
+    // (aqui, una de verdad en la cuenta de prueba), nunca por un dato del renderer. Un adjunto de fuera, que el usuario
+    // eligio y main no ve, sigue preguntando («Abrir de todos modos…»). Esta comprobacion NO pulsa ese boton: el dialogo
+    // nativo no se puede contestar por CDP y bloquearia el arnes.
+    name: 'G9: lo que la conversación tocó fuera de la carpeta se abre sin aviso; un adjunto de fuera sigue preguntando',
     async run(page) {
-      const previoStore = await page.evaluate(() => {
+      const previo = await page.evaluate(() => {
+        const s = window.__mageDev.store.getState();
+        return {
+          store: { tabs: s.tabs, activeTabId: s.activeTabId, splitLayout: s.splitLayout, sessionIdByChat: s.sessionIdByChat },
+          layout: JSON.parse(JSON.stringify(window.__mageDev.panelStore.getState().layout)),
+        };
+      });
+      await openTemporaryConversation(page);
+      const tab = await page.evaluate(() => {
+        const s = window.__mageDev.store.getState();
+        const active = s.tabs.find((t) => t.id === s.activeTabId);
+        return { id: active?.id ?? null, cwd: active?.cwd ?? null, accountDir: active?.resolvedConfigDir ?? active?.accountId ?? null };
+      });
+      if (tab.cwd === null || tab.accountDir === null || tab.accountDir.length === 0) throw new Error(`la conversacion temporal no tiene cwd o cuenta: ${JSON.stringify(tab)}`);
+      // Hermana del cwd: fuera de el y fuera de las tres raices sin pregunta (planes, memoria, scratchpad).
+      const outsideDir = path.join(path.dirname(tab.cwd), `mage-verify-fuera-${Date.now()}`);
+      const touchedPath = path.join(outsideDir, 'nota.md');
+      const attachedPath = path.join(outsideDir, 'adjunto.md');
+      fs.mkdirSync(outsideDir, { recursive: true });
+      fs.writeFileSync(touchedPath, '# Nota de fuera\n', 'utf-8');
+      fs.writeFileSync(attachedPath, '# Contenido del adjunto g9\n', 'utf-8');
+      const sessionId = randomUUID();
+      const transcriptDir = path.join(tab.accountDir, 'projects', encodeProjectFolderName(tab.cwd));
+      const measureOutsideFile = (fileName) => page.evaluate((name) => {
+        const panel = document.querySelector('[data-files-panel="true"]');
+        const aviso = panel?.querySelector('[data-outside-cwd="true"]') ?? null;
+        return {
+          avisoFuera: aviso !== null,
+          botonDeTodosModos: [...(aviso?.querySelectorAll('button') ?? [])].some((b) => (b.textContent ?? '').includes(window.__mageDev.t('chat.files.openAnyway'))),
+          errores: [...(panel?.querySelectorAll('[role="alert"]') ?? [])].map((n) => n.textContent ?? ''),
+          contenidoVisible: (panel?.textContent ?? '').includes(name),
+        };
+      }, fileName);
+      try {
+        // 1. Tocado: una transcripcion de Claude con un Write de la ruta de fuera, reabierta por su id.
+        fs.mkdirSync(transcriptDir, { recursive: true });
+        const line = {
+          type: 'assistant', uuid: randomUUID(), parentUuid: null, isSidechain: false, timestamp: new Date().toISOString(), sessionId,
+          message: { role: 'assistant', content: [{ type: 'tool_use', id: 'tu-g9', name: 'Write', input: { file_path: touchedPath } }] },
+        };
+        fs.writeFileSync(path.join(transcriptDir, `${sessionId}.jsonl`), `${JSON.stringify(line)}\n`, 'utf-8');
+        await page.evaluate((id) => window.__mageDev.store.setState((s) => ({
+          tabs: s.tabs.map((t) => (t.id === s.activeTabId ? { ...t, resumeSessionId: id } : t)),
+          sessionIdByChat: Object.fromEntries(Object.entries(s.sessionIdByChat).filter(([key]) => key !== s.activeTabId)),
+        })), sessionId);
+        await page.evaluate(() => window.__mageDev.panelStore.getState().revealPanelById('files'));
+        const fila = page.locator('[data-files-panel="true"] [data-created-file$="nota.md"]').first();
+        await fila.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        // El unico fichero de la lista se abre solo: pulsarlo abierto lo CERRARIA, asi que solo se pulsa si no lo esta.
+        if ((await fila.getAttribute('aria-pressed')) !== 'true') await fila.click();
+        await page.waitForFunction(() => (document.querySelector('[data-files-panel="true"]')?.textContent ?? '').includes('Nota de fuera'), undefined, { timeout: CONFIG.actionTimeoutMs }).catch(() => undefined);
+        const tocado = await measureOutsideFile('Nota de fuera');
+
+        // 2. Adjunto: un mensaje del usuario que menciona otro fichero de fuera; main no lo ha visto tocar.
+        await openTemporaryConversation(page);
+        await hydrateBlocks(page, [
+          { kind: 'user', id: 'vg-g9-u', text: `mira esto\n\n[Fichero mencionado: ${attachedPath}. Léelo con tus herramientas si lo necesitas.]`, time: '10:00', attachments: [], nativeId: null },
+        ]);
+        await page.evaluate(() => window.__mageDev.panelStore.getState().revealPanelById('files'));
+        const filaAdjunto = page.locator('[data-files-panel="true"] [data-created-file$="adjunto.md"]').first();
+        await filaAdjunto.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        // Tampoco se pulsa: el unico fichero se abre solo, SIN preguntar (la pregunta es de lo que elige el usuario, y su
+        // dialogo nativo no se puede contestar por CDP). La fila tiene que estar ya abierta, con su aviso.
+        await page.waitForSelector('[data-files-panel="true"] [data-outside-cwd="true"]', { timeout: CONFIG.actionTimeoutMs }).catch(() => undefined);
+        const adjunto = await measureOutsideFile('Contenido del adjunto g9');
+
+        const ok = tocado.avisoFuera === false && tocado.contenidoVisible === true && tocado.errores.length === 0
+          && adjunto.avisoFuera === true && adjunto.botonDeTodosModos === true && adjunto.contenidoVisible === false;
+        return { ok, detail: JSON.stringify({ tocado, adjunto }) };
+      } finally {
+        fs.rmSync(outsideDir, { recursive: true, force: true });
+        fs.rmSync(transcriptDir, { recursive: true, force: true });
+        await page.evaluate((p) => {
+          window.__mageDev.store.setState(p.store);
+          window.__mageDev.panelStore.setState({ layout: p.layout });
+        }, previo);
+        await page.waitForTimeout(CONFIG.settleMs);
+      }
+    },
+  },
+  {
+    // El esquema `mage-file:` con el que Ficheros pintara imagenes y PDF, medido en la app real (la CSP la pone main):
+    // una imagen aprobada carga; un token que main no emitio, no; el PDF monta el visor de Chromium en un iframe; un
+    // .html y un fichero de credenciales no se sirven; y un binario se lee como «binario», no como texto. No pulsa nada
+    // ni lanza el CLI: llama a los canales de main y mide el DOM.
+    name: 'G9: el esquema de ficheros sirve una imagen y un PDF aprobados, y nada más',
+    async run(page) {
+      const previo = await page.evaluate(() => {
         const s = window.__mageDev.store.getState();
         return { tabs: s.tabs, activeTabId: s.activeTabId, splitLayout: s.splitLayout, sessionIdByChat: s.sessionIdByChat };
       });
@@ -8325,43 +8439,563 @@ const CHECKS = [
         return s.tabs.find((t) => t.id === s.activeTabId)?.cwd ?? null;
       });
       if (cwd === null) throw new Error('la conversacion temporal no tiene cwd');
-      // Hermana del cwd: fuera de el y fuera de las tres raices sin pregunta (planes, memoria, scratchpad).
-      const outsideDir = path.join(path.dirname(cwd), `mage-verify-fuera-${Date.now()}`);
-      const outsidePath = path.join(outsideDir, 'nota.md');
-      fs.mkdirSync(outsideDir, { recursive: true });
-      fs.writeFileSync(outsidePath, '# Nota de fuera\n', 'utf-8');
-      let medido = null;
+      const pdf = '%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n'
+        + '3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]>>endobj\ntrailer<</Root 1 0 R/Size 4>>\n%%EOF\n';
+      const written = {
+        'img.png': Buffer.from(TINY_PNG_BASE64, 'base64'),
+        'doc.pdf': pdf,
+        'datos.bin': Buffer.from([0x50, 0x4b, 0x00, 0x01, 0x02]),
+        'pagina.html': '<b>hola</b>',
+        '.credentials.json': '{}',
+      };
+      for (const [name, content] of Object.entries(written)) fs.writeFileSync(path.join(cwd, name), content);
       try {
-        await page.evaluate((ruta) => {
+        const medido = await page.evaluate(async (carpeta) => {
+          const ask = (name) => window.mage.projectFileMediaUrl({ cwd: carpeta, path: name });
+          const rejection = (promise) => promise.then(() => null, (error) => String(error?.message ?? error));
+          const load = (tag, url) => new Promise((resolve) => {
+            const el = document.createElement(tag);
+            el.setAttribute('data-g9-media', tag);
+            if (tag === 'iframe') el.style.cssText = 'position:fixed;left:0;top:0;width:600px;height:400px;z-index:2147483647';
+            const finish = (loaded) => resolve({ loaded, width: el.naturalWidth ?? 0 });
+            el.addEventListener('load', () => finish(true));
+            el.addEventListener('error', () => finish(false));
+            setTimeout(() => finish(false), 8000);
+            el.src = url;
+            document.body.appendChild(el);
+          });
+          const png = await ask('img.png');
+          const doc = await ask('doc.pdf');
+          const image = png.kind === 'ok' ? await load('img', png.url) : null;
+          const unknownToken = await load('img', 'mage-file://v/no-existe');
+          const frame = doc.kind === 'ok' ? await load('iframe', doc.url) : null;
+          const binary = await window.mage.readProjectFile({ cwd: carpeta, path: 'datos.bin' });
+          return {
+            png: { kind: png.kind, scheme: png.url?.split(':')[0] ?? null, bytes: png.bytes ?? null },
+            doc: { kind: doc.kind, pages: doc.pages ?? null },
+            image, unknownToken, frame,
+            html: await rejection(ask('pagina.html')),
+            credentials: await rejection(ask('.credentials.json')),
+            binary: { content: binary.content, binary: binary.binary ?? false },
+          };
+        }, cwd);
+        // El visor de PDF vive en otro proceso (una extension de Chromium): se mide su frame, que monte su elemento.
+        const viewerMounted = await (async () => {
+          const deadline = Date.now() + CONFIG.actionTimeoutMs;
+          while (Date.now() < deadline) {
+            const viewerFrame = page.frames().find((f) => f.url().startsWith('chrome-extension://'));
+            const mounted = viewerFrame === undefined ? false : await viewerFrame
+              .evaluate(() => customElements.get('pdf-viewer') !== undefined && document.querySelector('pdf-viewer')?.shadowRoot != null)
+              .catch(() => false);
+            if (mounted) return true;
+            await page.waitForTimeout(CONFIG.settleMs);
+          }
+          return false;
+        })();
+        const ok = medido.png.kind === 'ok' && medido.png.scheme === 'mage-file' && medido.image?.loaded === true && medido.image.width > 0
+          && medido.unknownToken.loaded === false
+          && medido.doc.kind === 'ok' && medido.doc.pages === 1 && medido.frame?.loaded === true && viewerMounted
+          && (medido.html ?? '').includes('pagina.html') && (medido.credentials ?? '').includes('.credentials.json')
+          && medido.binary.binary === true && medido.binary.content === null;
+        return { ok, detail: JSON.stringify({ ...medido, viewerMounted }) };
+      } finally {
+        await page.evaluate(() => document.querySelectorAll('[data-g9-media]').forEach((n) => n.remove()));
+        for (const name of Object.keys(written)) fs.rmSync(path.join(cwd, name), { force: true });
+        await page.evaluate((p) => window.__mageDev.store.setState(p), previo);
+        await page.waitForTimeout(CONFIG.settleMs);
+      }
+    },
+  },
+  {
+    // Cada tipo de fichero con su visor y NUNCA como texto: la imagen en un <img> y el PDF en un <iframe> (ambos del esquema
+    // `mage-file:`), el CSV y el XLSX en una tabla de solo lectura, el XLSX con una pestaña por hoja. El lapiz solo sale en lo
+    // editable (el CSV, no la imagen). El harness escribe los ficheros en la carpeta de la conversacion y los inyecta como
+    // `Write`, sin Enter ni CLI.
+    name: 'G9 Ficheros: imagen, PDF, CSV y XLSX se ven con su visor y nunca como texto',
+    async run(page) {
+      const previo = await page.evaluate(() => {
+        const s = window.__mageDev.store.getState();
+        return { tabs: s.tabs, activeTabId: s.activeTabId, splitLayout: s.splitLayout, sessionIdByChat: s.sessionIdByChat };
+      });
+      await openTemporaryConversation(page);
+      const cwd = await page.evaluate(() => {
+        const s = window.__mageDev.store.getState();
+        return s.tabs.find((t) => t.id === s.activeTabId)?.cwd ?? null;
+      });
+      if (cwd === null) throw new Error('la conversacion temporal no tiene cwd');
+      const pdf = '%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n'
+        + '3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]>>endobj\ntrailer<</Root 1 0 R/Size 4>>\n%%EOF\n';
+      const written = { 'img.png': Buffer.from(TINY_PNG_BASE64, 'base64'), 'doc.pdf': pdf, 't.csv': 'a;b\n1;2\n', 'h.xlsx': Buffer.from(buildVerifyWorkbook()) };
+      for (const [name, content] of Object.entries(written)) fs.writeFileSync(path.join(cwd, name), content);
+      const panel = page.locator('[data-files-panel="true"]');
+      const open = async (name) => {
+        const row = panel.locator(`[data-created-file$="${name}"]`);
+        if ((await row.getAttribute('aria-pressed')) !== 'true') await row.click();
+      };
+      const header = () => page.evaluate(() => (document.querySelector('[data-files-panel="true"] [data-file-viewer-path]')?.textContent ?? '').replace(/‎/g, ''));
+      const pencil = (name) => panel.getByRole('button', { name: ui('chat.files.editFile', { name }), exact: true }).count();
+      const sheetRows = () => page.evaluate(() => [...document.querySelectorAll('[data-files-panel="true"] [data-sheet-table] tbody tr')].map((tr) => [...tr.querySelectorAll('[data-sheet-cell]')].map((td) => td.textContent ?? '')));
+      try {
+        await page.evaluate((files) => {
           const dev = window.__mageDev;
           const tabId = dev.store.getState().activeTabId;
-          const sessionId = 'verify-outside-session';
+          const sessionId = 'verify-g9-viewers';
           dev.store.setState((state) => ({ sessionIdByChat: { ...state.sessionIdByChat, [tabId]: sessionId } }));
           const handle = (event) => dev.store.getState().handleEvent(sessionId, event);
-          handle({ kind: 'tool_use', tool: { toolUseId: 'tu-write-fuera', toolName: 'Write', input: { file_path: ruta } } });
-          handle({
-            kind: 'tool_result',
-            result: { toolUseId: 'tu-write-fuera', isError: false, output: 'File created successfully', durationMs: 3, file: { path: ruta, content: '# Nota' } },
+          files.forEach((ruta, i) => {
+            handle({ kind: 'tool_use', tool: { toolUseId: `tu-g9v-${i}`, toolName: 'Write', input: { file_path: ruta, content: '' } } });
+            handle({ kind: 'tool_result', result: { toolUseId: `tu-g9v-${i}`, isError: false, output: 'File created successfully', durationMs: 1, file: { path: ruta, content: '' } } });
           });
-        }, outsidePath);
-        await page.waitForTimeout(CONFIG.settleMs * 5);
-        medido = await page.evaluate(() => {
+        }, Object.keys(written).map((name) => path.join(cwd, name)));
+        await panel.locator('[data-created-file]').first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+
+        await open('img.png');
+        await page.waitForFunction(() => { const img = document.querySelector('[data-files-panel="true"] [data-image-viewer] img'); return img !== null && img.complete && img.naturalWidth > 0; }, undefined, { timeout: CONFIG.actionTimeoutMs }).catch(() => undefined);
+        const imagen = await page.evaluate(() => {
+          const img = document.querySelector('[data-files-panel="true"] [data-image-viewer] img');
+          return { src: img?.getAttribute('src')?.split(':')[0] ?? null, naturalWidth: img?.naturalWidth ?? 0, pre: document.querySelectorAll('[data-files-panel="true"] pre').length, zoom: document.querySelector('[data-files-panel="true"] [data-image-zoom]')?.getAttribute('data-image-zoom') ?? null };
+        });
+        imagen.cabecera = await header();
+        imagen.lapiz = await pencil('img.png');
+        await panel.screenshot({ path: path.join(CONFIG.outDir, 'g9-ficheros-imagen.png') });
+
+        await open('doc.pdf');
+        await page.waitForSelector('[data-files-panel="true"] iframe[data-pdf-loaded="true"]', { timeout: CONFIG.actionTimeoutMs }).catch(() => undefined);
+        const pdfMedido = await page.evaluate(() => {
+          const frame = document.querySelector('[data-files-panel="true"] iframe');
+          return { src: frame?.getAttribute('src')?.split(':')[0] ?? null, cargado: frame?.getAttribute('data-pdf-loaded') ?? null, pre: document.querySelectorAll('[data-files-panel="true"] pre').length };
+        });
+
+        await open('t.csv');
+        await page.waitForSelector('[data-files-panel="true"] [data-sheet-table]', { timeout: CONFIG.actionTimeoutMs }).catch(() => undefined);
+        const csv = { filas: await sheetRows(), pre: await page.locator('[data-files-panel="true"] pre').count(), lapiz: await pencil('t.csv') };
+
+        await open('h.xlsx');
+        await panel.locator('[data-sheet-tab]').first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs }).catch(() => undefined);
+        const xlsx = { pestanas: await panel.locator('[data-sheet-tab]').allTextContents(), primera: await sheetRows(), lapiz: await pencil('h.xlsx') };
+        await panel.screenshot({ path: path.join(CONFIG.outDir, 'g9-ficheros-xlsx.png') });
+        await panel.locator('[data-sheet-tab="1"]').click();
+        await page.waitForFunction(() => document.querySelectorAll('[data-files-panel="true"] [data-sheet-table] tbody tr').length === 3, undefined, { timeout: CONFIG.actionTimeoutMs }).catch(() => undefined);
+        xlsx.segunda = await sheetRows();
+
+        const ok = imagen.src === 'mage-file' && imagen.naturalWidth === 1 && imagen.pre === 0 && imagen.zoom === '100' && imagen.cabecera === 'img.png' && imagen.lapiz === 0
+          && pdfMedido.src === 'mage-file' && pdfMedido.cargado === 'true' && pdfMedido.pre === 0
+          && JSON.stringify(csv.filas) === JSON.stringify([['a', 'b'], ['1', '2']]) && csv.pre === 0 && csv.lapiz === 1
+          && JSON.stringify(xlsx.pestanas) === JSON.stringify(['Ventas', 'Costes']) && JSON.stringify(xlsx.primera) === JSON.stringify([['a', 'b'], ['1', '2']]) && xlsx.lapiz === 0
+          && JSON.stringify(xlsx.segunda) === JSON.stringify([['x'], ['9'], ['8']]);
+        return { ok, detail: JSON.stringify({ imagen, pdf: pdfMedido, csv, xlsx }) };
+      } finally {
+        for (const name of Object.keys(written)) fs.rmSync(path.join(cwd, name), { force: true });
+        await page.evaluate((estado) => window.__mageDev.store.setState(estado), previo);
+        await page.waitForTimeout(CONFIG.settleMs);
+      }
+    },
+  },
+  {
+    // Un XLSX de fuera de la carpeta (un adjunto que main no vio tocar) sigue el mismo camino que el texto, la imagen y el
+    // PDF: sin aprobar no se lee y el visor ofrece «Abrir de todos modos…», sin error. Esta comprobacion NO pulsa ese boton:
+    // su dialogo nativo no se puede contestar por CDP (aprobado -> se lee la hoja lo cubre el test de `sheet`).
+    name: 'G9 Ficheros: un XLSX de fuera de la carpeta pide aprobación como el texto y no se lee sin ella',
+    async run(page) {
+      const previo = await page.evaluate(() => {
+        const s = window.__mageDev.store.getState();
+        return { tabs: s.tabs, activeTabId: s.activeTabId, splitLayout: s.splitLayout, sessionIdByChat: s.sessionIdByChat, blocksByChat: s.blocksByChat };
+      });
+      await openTemporaryConversation(page);
+      const cwd = await page.evaluate(() => {
+        const s = window.__mageDev.store.getState();
+        return s.tabs.find((t) => t.id === s.activeTabId)?.cwd ?? null;
+      });
+      if (cwd === null) throw new Error('la conversacion temporal no tiene cwd');
+      const outsideDir = path.join(path.dirname(cwd), `mage-verify-xlsx-fuera-${Date.now()}`);
+      const book = path.join(outsideDir, 'libro.xlsx');
+      fs.mkdirSync(outsideDir, { recursive: true });
+      fs.writeFileSync(book, Buffer.from(buildVerifyWorkbook()));
+      try {
+        await hydrateBlocks(page, [
+          { kind: 'user', id: 'vg-g9-x', text: `mira esto\n\n[Fichero mencionado: ${book}. Léelo con tus herramientas si lo necesitas.]`, time: '10:00', attachments: [], nativeId: null },
+        ]);
+        await page.evaluate(() => window.__mageDev.panelStore.getState().revealPanelById('files'));
+        await page.locator('[data-files-panel="true"] [data-created-file$="libro.xlsx"]').first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        // El unico fichero se abre solo y sin preguntar (la pregunta es de lo que elige el usuario): ya trae su aviso.
+        await page.waitForSelector('[data-files-panel="true"] [data-outside-cwd="true"]', { timeout: CONFIG.actionTimeoutMs }).catch(() => undefined);
+        const medido = await page.evaluate(() => {
           const panel = document.querySelector('[data-files-panel="true"]');
           const aviso = panel?.querySelector('[data-outside-cwd="true"]') ?? null;
           return {
             aviso: aviso !== null,
-            boton: [...(aviso?.querySelectorAll('button') ?? [])].some((b) => (b.textContent ?? '').includes(window.__mageDev.t('chat.files.openAnyway'))),
+            botonDeTodosModos: [...(aviso?.querySelectorAll('button') ?? [])].some((b) => (b.textContent ?? '').includes(window.__mageDev.t('chat.files.openAnyway'))),
             errores: [...(panel?.querySelectorAll('[role="alert"]') ?? [])].map((n) => n.textContent ?? ''),
-            contenidoFiltrado: (panel?.textContent ?? '').includes('Nota de fuera'),
+            tabla: panel?.querySelector('[data-sheet-table]') !== null,
           };
         });
+        const ok = medido.aviso === true && medido.botonDeTodosModos === true && medido.errores.length === 0 && medido.tabla === false;
+        return { ok, detail: JSON.stringify(medido) };
       } finally {
         fs.rmSync(outsideDir, { recursive: true, force: true });
-        await page.evaluate((estado) => window.__mageDev.store.setState(estado), previoStore);
+        await page.evaluate((estado) => window.__mageDev.store.setState(estado), previo);
         await page.waitForTimeout(CONFIG.settleMs);
       }
-      const ok = medido?.aviso === true && medido.boton === true && medido.errores.length === 0 && medido.contenidoFiltrado === false;
-      return { ok, detail: JSON.stringify(medido) };
+    },
+  },
+  {
+    // MIDE lo que cuesta pintar una hoja llena (el tope de `sheetLimits.ts`, filas x columnas, sin virtualizar): desde que se
+    // pulsa el fichero hasta que todas las celdas estan en el DOM y pintadas (dos fotogramas despues del layout). Incluye la
+    // lectura por IPC y el parseo del CSV, asi que es una cota superior de lo que cuesta el pintado. Corre contra la app
+    // construida pero con CDP enganchado y el HOME de prueba. Presupuesto: 1 s. Con 1000 x 200 celdas pintadas midio 3,9 s: de ahi
+    // el tope de celdas (el fichero de la prueba trae las filas y columnas maximas y se pintan las que caben en el tope).
+    name: 'G9 Ficheros: una hoja llena (el tope de filas por columnas) se pinta en menos de 1 s',
+    async run(page) {
+      const previo = await page.evaluate(() => {
+        const s = window.__mageDev.store.getState();
+        return { tabs: s.tabs, activeTabId: s.activeTabId, splitLayout: s.splitLayout, sessionIdByChat: s.sessionIdByChat };
+      });
+      await openTemporaryConversation(page);
+      const cwd = await page.evaluate(() => {
+        const s = window.__mageDev.store.getState();
+        return s.tabs.find((t) => t.id === s.activeTabId)?.cwd ?? null;
+      });
+      if (cwd === null) throw new Error('la conversacion temporal no tiene cwd');
+      // El tope real, leido de su unica fuente: la hoja llena es la del peor caso que la app deja pintar.
+      const limits = fs.readFileSync(path.join(repoRoot, 'src', 'shared', 'sheetLimits.ts'), 'utf-8');
+      const ROWS = Number(/MAX_SHEET_ROWS = (\d+)/.exec(limits)?.[1]);
+      const COLS = Number(/MAX_SHEET_COLS = (\d+)/.exec(limits)?.[1]);
+      const CELLS = Number(/MAX_SHEET_CELLS = ([\d_]+)/.exec(limits)?.[1]?.replaceAll('_', ''));
+      if (!Number.isInteger(ROWS) || !Number.isInteger(COLS) || !Number.isInteger(CELLS)) throw new Error('no se pudo leer MAX_SHEET_ROWS/COLS/CELLS de sheetLimits.ts');
+      // El peor caso: un fichero de las filas máximas y todas las columnas, del que se pintan las filas que caben en el tope de celdas.
+      const SHOWN_ROWS = Math.min(ROWS, Math.floor(CELLS / COLS));
+      const text = Array.from({ length: ROWS }, (_, r) => Array.from({ length: COLS }, (_, c) => `${r}.${c}`).join(',')).join('\n');
+      const file = path.join(cwd, 'llena.csv');
+      fs.writeFileSync(file, text);
+      try {
+        await page.evaluate((ruta) => {
+          const dev = window.__mageDev;
+          const tabId = dev.store.getState().activeTabId;
+          const sessionId = 'verify-g9-sheet-cost';
+          dev.store.setState((state) => ({ sessionIdByChat: { ...state.sessionIdByChat, [tabId]: sessionId } }));
+          dev.store.getState().handleEvent(sessionId, { kind: 'tool_use', tool: { toolUseId: 'tu-g9-cost', toolName: 'Write', input: { file_path: ruta, content: '' } } });
+          dev.store.getState().handleEvent(sessionId, { kind: 'tool_result', result: { toolUseId: 'tu-g9-cost', isError: false, output: 'File created successfully', durationMs: 1, file: { path: ruta, content: '' } } });
+        }, file);
+        const row = page.locator('[data-files-panel="true"] [data-created-file$="llena.csv"]').first();
+        await row.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        // Se mide dentro de la pagina con `performance.now()`: sin el ruido del puente de CDP.
+        const medido = await page.evaluate(async ({ expected, timeoutMs }) => {
+          const frame = () => new Promise((resolve) => requestAnimationFrame(() => resolve()));
+          const button = document.querySelector('[data-files-panel="true"] [data-created-file$="llena.csv"]');
+          if (button === null) return { error: 'sin fila' };
+          const abierta = button.getAttribute('aria-pressed') === 'true';
+          const t0 = performance.now();
+          if (abierta) button.click();
+          if (abierta) await frame();
+          button.click();
+          const deadline = t0 + timeoutMs;
+          let celdas = 0;
+          while (performance.now() < deadline) {
+            celdas = document.querySelectorAll('[data-files-panel="true"] [data-sheet-cell]').length;
+            if (celdas === expected) break;
+            await frame();
+          }
+          const tDom = performance.now();
+          void document.body.offsetHeight;
+          await frame();
+          await frame();
+          const aviso = document.querySelector('[data-files-panel="true"] [data-sheet-truncated]')?.textContent ?? '';
+          return { celdas, aviso, domMs: Math.round(tDom - t0), pintadoMs: Math.round(performance.now() - t0) };
+        }, { expected: SHOWN_ROWS * COLS, timeoutMs: 30000 });
+        // El aviso dice las filas que de verdad se enseñan, no el tope de filas.
+        const ok = medido.celdas === SHOWN_ROWS * COLS && medido.pintadoMs < 1000 && medido.aviso.includes(String(SHOWN_ROWS));
+        return { ok, detail: JSON.stringify({ ...medido, presupuestoMs: 1000 }) };
+      } finally {
+        fs.rmSync(file, { force: true });
+        await page.evaluate((estado) => window.__mageDev.store.setState(estado), previo);
+        await page.waitForTimeout(CONFIG.settleMs);
+      }
+    },
+  },
+  {
+    // Sin git no se marcan los cambios: un fichero EDITADO en una carpeta que no es repo se ve normal y una linea dice por
+    // que no hay marcas. La carpeta de la conversacion temporal cuelga del repo de Mage (git la resuelve como repo), asi que
+    // la pestaña se apunta a una carpeta nueva del temporal del sistema, que no lo es. Sin Enter ni CLI.
+    name: 'G9 Ficheros: sin git, el visor enseña el fichero y dice que no marca cambios',
+    async run(page) {
+      const previo = await page.evaluate(() => {
+        const s = window.__mageDev.store.getState();
+        return { tabs: s.tabs, activeTabId: s.activeTabId, splitLayout: s.splitLayout, sessionIdByChat: s.sessionIdByChat };
+      });
+      await openTemporaryConversation(page);
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mage-verify-sin-git-'));
+      const file = path.join(dir, 'nota.txt');
+      fs.writeFileSync(file, 'uno\ndos\n', 'utf-8');
+      try {
+        const git = await page.evaluate(async ({ carpeta, ruta }) => {
+          const dev = window.__mageDev;
+          const tabId = dev.store.getState().activeTabId;
+          const sessionId = 'verify-g9-sin-git';
+          dev.store.setState((s) => ({ tabs: s.tabs.map((t) => (t.id === tabId ? { ...t, cwd: carpeta } : t)), sessionIdByChat: { ...s.sessionIdByChat, [tabId]: sessionId } }));
+          dev.store.getState().handleEvent(sessionId, { kind: 'tool_use', tool: { toolUseId: 'tu-g9-ng', toolName: 'Edit', input: { file_path: ruta, old_string: 'x', new_string: 'uno' } } });
+          dev.store.getState().handleEvent(sessionId, { kind: 'tool_result', result: { toolUseId: 'tu-g9-ng', isError: false, output: 'ok', durationMs: 1 } });
+          await dev.store.getState().refreshGit(tabId);
+          return dev.store.getState().gitByCwd[carpeta]?.snapshot?.kind ?? null;
+        }, { carpeta: dir, ruta: file });
+        await page.evaluate(() => window.__mageDev.panelStore.getState().revealPanelById('files'));
+        await page.locator('[data-files-panel="true"] [data-created-file$="nota.txt"]').first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        await page.waitForSelector('[data-files-panel="true"] [data-file-marks="none"]', { timeout: CONFIG.actionTimeoutMs }).catch(() => undefined);
+        const medido = await page.evaluate(() => {
+          const panel = document.querySelector('[data-files-panel="true"]');
+          const linea = panel?.querySelector('[data-file-marks="none"]') ?? null;
+          return {
+            linea: linea?.textContent ?? null,
+            texto: (panel?.querySelector('[data-file-viewer]')?.textContent ?? '').includes('dos'),
+            diffs: panel?.querySelectorAll('[data-diff]').length ?? -1,
+            conMarcas: panel?.querySelectorAll('[data-file-marks="changes"]').length ?? -1,
+            errores: [...(panel?.querySelectorAll('[role="alert"]') ?? [])].map((n) => n.textContent ?? ''),
+          };
+        });
+        const ok = git === 'no-repo' && medido.linea === ui('chat.files.marksNoGit') && medido.texto === true && medido.diffs === 0 && medido.conMarcas === 0 && medido.errores.length === 0;
+        return { ok, detail: JSON.stringify({ git, ...medido }) };
+      } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+        await page.evaluate((estado) => window.__mageDev.store.setState(estado), previo);
+        await page.waitForTimeout(CONFIG.settleMs);
+      }
+    },
+  },
+  {
+    // Con git de verdad: un repo creado EN la carpeta de la conversacion temporal (que es de confianza, asi que no sale el
+    // dialogo), un fichero de codigo y un .md commiteados y luego cambiados, e inyectados como `Edit`. El visor enseña el
+    // fichero ENTERO con las lineas + en verde y - en rojo, y los +/- salen en su fila; el .md se alterna entre «Cambios» y
+    // «Documento» (renderizado, con encabezados); y tras un commit desde fuera y volver a leer git, las marcas se van.
+    name: 'G9 Ficheros: un fichero editado en un repo se enseña entero con las líneas cambiadas marcadas',
+    async run(page) {
+      const previo = await page.evaluate(() => {
+        const s = window.__mageDev.store.getState();
+        return { tabs: s.tabs, activeTabId: s.activeTabId, splitLayout: s.splitLayout, sessionIdByChat: s.sessionIdByChat };
+      });
+      await openTemporaryConversation(page);
+      const cwd = await page.evaluate(() => {
+        const s = window.__mageDev.store.getState();
+        return s.tabs.find((t) => t.id === s.activeTabId)?.cwd ?? null;
+      });
+      if (cwd === null) throw new Error('la conversacion temporal no tiene cwd');
+      const git = (...args) => {
+        const result = spawnSync('git', args, { cwd, encoding: 'utf-8' });
+        if (result.status !== 0) throw new Error(`git ${args.join(' ')} fallo: ${result.stderr}`);
+      };
+      const write = (name, content) => fs.writeFileSync(path.join(cwd, name), content, 'utf-8');
+      const panel = page.locator('[data-files-panel="true"]');
+      // Git cachea el estado de la carpeta ~1,5 s: se vuelve a leer hasta que `app.ts` tiene (o ya no tiene) sus +/−.
+      const refreshGit = async (conStats) => {
+        const deadline = Date.now() + CONFIG.actionTimeoutMs;
+        for (;;) {
+          const hay = await page.evaluate(async () => {
+            const s = window.__mageDev.store.getState();
+            await s.refreshGit(s.activeTabId);
+            const tab = window.__mageDev.store.getState().tabs.find((t) => t.id === window.__mageDev.store.getState().activeTabId);
+            const snapshot = window.__mageDev.store.getState().gitByCwd[tab.cwd]?.snapshot;
+            return snapshot?.kind === 'repo' && snapshot.fileStats?.['app.ts'] !== undefined;
+          });
+          if (hay === conStats || Date.now() > deadline) return;
+          await page.waitForTimeout(CONFIG.settleMs);
+        }
+      };
+      const marcas = () => page.evaluate(() => {
+        const diff = document.querySelector('[data-files-panel="true"] [data-file-marks="changes"] [data-diff="lines"]');
+        const rows = [...(diff?.children ?? [])];
+        const has = (row, cls) => String(row.className).includes(cls);
+        return {
+          filas: rows.length,
+          anadidas: rows.filter((r) => has(r, 'bg-mg-diff-add-bg')).length,
+          borradas: rows.filter((r) => has(r, 'bg-mg-diff-del-bg')).length,
+          texto: rows.map((r) => r.textContent ?? '').join('|'),
+        };
+      });
+      try {
+        git('init', '-q', '.');
+        git('config', 'user.email', 'verify@example.com');
+        git('config', 'user.name', 'verify');
+        git('config', 'core.autocrlf', 'false');
+        write('app.ts', 'const a = 1;\nconst b = 2;\nconst c = 3;\n');
+        write('plan.md', '# Plan\n\nTexto viejo\n');
+        git('add', '.');
+        git('commit', '-qm', 'base');
+        write('app.ts', 'const a = 1;\nconst b = 20;\nconst c = 3;\nconst d = 4;\n');
+        write('plan.md', '# Plan\n\nTexto nuevo\n');
+        await page.evaluate((carpeta) => {
+          const dev = window.__mageDev;
+          const tabId = dev.store.getState().activeTabId;
+          const sessionId = 'verify-g9-marcas';
+          dev.store.setState((s) => ({ sessionIdByChat: { ...s.sessionIdByChat, [tabId]: sessionId } }));
+          ['app.ts', 'plan.md'].forEach((name, i) => {
+            dev.store.getState().handleEvent(sessionId, { kind: 'tool_use', tool: { toolUseId: `tu-g9-m${i}`, toolName: 'Edit', input: { file_path: `${carpeta}/${name}`, old_string: 'x', new_string: 'y' } } });
+            dev.store.getState().handleEvent(sessionId, { kind: 'tool_result', result: { toolUseId: `tu-g9-m${i}`, isError: false, output: 'ok', durationMs: 1 } });
+          });
+        }, cwd.replace(/\\/g, '/'));
+        await refreshGit(true);
+        await page.evaluate(() => window.__mageDev.panelStore.getState().revealPanelById('files'));
+        const abrir = async (name) => {
+          const row = panel.locator(`[data-created-file$="${name}"]`);
+          await row.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+          if ((await row.getAttribute('aria-pressed')) !== 'true') await row.click();
+        };
+
+        await abrir('app.ts');
+        await page.waitForSelector('[data-files-panel="true"] [data-file-marks="changes"]', { timeout: CONFIG.actionTimeoutMs }).catch(() => undefined);
+        const codigo = await marcas();
+        codigo.fila = await panel.locator('[data-created-file$="app.ts"]').first().textContent();
+        await panel.screenshot({ path: path.join(CONFIG.outDir, 'g9-ficheros-marcas.png') });
+
+        await abrir('plan.md');
+        await page.waitForSelector('[data-files-panel="true"] [data-marks-toggle]', { timeout: CONFIG.actionTimeoutMs }).catch(() => undefined);
+        const md = { cambios: await marcas(), pulsado: await panel.locator('[data-marks-mode="changes"]').getAttribute('aria-pressed').catch(() => null) };
+        await panel.locator('[data-marks-mode="document"]').click();
+        await page.waitForSelector('[data-files-panel="true"] [data-md-heading]', { timeout: CONFIG.actionTimeoutMs }).catch(() => undefined);
+        md.documento = { encabezado: await panel.locator('[data-md-heading]').count(), marcas: await panel.locator('[data-file-marks="changes"]').count() };
+        await panel.locator('[data-marks-mode="changes"]').click();
+        md.vuelta = await marcas();
+
+        // Commit desde fuera y volver a leer git (lo que hace el foco de la ventana): las marcas y los +/- se van.
+        git('commit', '-qam', 'hecho');
+        await refreshGit(false);
+        await page.waitForFunction(() => document.querySelector('[data-files-panel="true"] [data-marks-toggle]') === null, undefined, { timeout: CONFIG.actionTimeoutMs }).catch(() => undefined);
+        const tras = await page.evaluate(() => {
+          const rows = [...document.querySelectorAll('[data-files-panel="true"] [data-created-file]')];
+          return { marcas: document.querySelectorAll('[data-files-panel="true"] [data-file-marks]').length, filaConDelta: rows.filter((r) => /[+−]\d/.test(r.textContent ?? '')).length };
+        });
+
+        const ok = codigo.filas === 5 && codigo.anadidas === 2 && codigo.borradas === 1 && codigo.texto.includes('const b = 20;') && codigo.texto.includes('const d = 4;') && /\+2/.test(codigo.fila ?? '') && /−1/.test(codigo.fila ?? '')
+          && md.pulsado === 'true' && md.cambios.anadidas === 1 && md.cambios.borradas === 1 && md.documento.encabezado > 0 && md.documento.marcas === 0 && md.vuelta.anadidas === 1
+          && tras.marcas === 0 && tras.filaConDelta === 0;
+        return { ok, detail: JSON.stringify({ codigo, md, tras }) };
+      } finally {
+        fs.rmSync(path.join(cwd, '.git'), { recursive: true, force: true });
+        for (const name of ['app.ts', 'plan.md']) fs.rmSync(path.join(cwd, name), { force: true });
+        await page.evaluate((estado) => window.__mageDev.store.setState(estado), previo);
+        await page.waitForTimeout(CONFIG.settleMs);
+      }
+    },
+  },
+  {
+    // La ficha del hilo se despliega: un `Edit` con su diff (1 − y 2 +) y un `Write` con su contenido salen plegados, sin
+    // diff; al pulsar se ve el diff con las lineas + en verde y − en rojo y un pie con la ruta; «Abrir en Ficheros» abre ese
+    // fichero. Un `Write` sin contenido no se despliega (sin `aria-expanded`) y su ficha abre Ficheros. Sin Enter ni CLI.
+    name: 'G9 Ficha: pulsar despliega el diff con + verde y − rojo, y «Abrir en Ficheros» abre ese fichero',
+    async run(page) {
+      const previo = await page.evaluate(() => {
+        const s = window.__mageDev.store.getState();
+        return { tabs: s.tabs, activeTabId: s.activeTabId, splitLayout: s.splitLayout };
+      });
+      await openTemporaryConversation(page);
+      const tool = (id, name, kind, over) => ({
+        kind: 'tool', id: `vg-fc-${id}`, toolUseId: `u-vg-fc-${id}`, tool: kind, toolClass: 'edit', command: name, meta: 'ok', isError: false,
+        output: [], filePath: name, diff: null, writtenContent: null, artifact: null, artifactDraft: null, parentToolUseId: null, ...over,
+      });
+      const line = (sign, text, oldLine, newLine) => ({ sign, text, oldLine, newLine });
+      const ficha = (name) => page.locator(`[data-file-card$="${name}"]`).first();
+      const medir = (name) => ficha(name).evaluate((boton) => {
+        const raiz = boton.parentElement;
+        const diff = raiz?.querySelector('[data-diff="lines"]') ?? null;
+        const filas = [...(diff?.children ?? [])];
+        const tiene = (fila, clase) => String(fila.className).includes(clase);
+        return {
+          expandida: boton.getAttribute('aria-expanded'),
+          diffs: raiz?.querySelectorAll('[data-diff]').length ?? -1,
+          anadidas: filas.filter((f) => tiene(f, 'bg-mg-diff-add-bg')).length,
+          borradas: filas.filter((f) => tiene(f, 'bg-mg-diff-del-bg')).length,
+          texto: filas.map((f) => f.textContent ?? '').join('|'),
+          pie: raiz?.querySelector('[data-file-card-path]')?.textContent ?? null,
+          cabecera: boton.textContent ?? '',
+        };
+      });
+      try {
+        await hydrateBlocks(page, [
+          tool('e', 'editado.txt', 'Edit', { diff: [line(' ', 'uno', 1, 1), line('-', 'dos', 2, null), line('+', 'DOS', null, 2), line('+', 'tres', null, 3)] }),
+          tool('w', 'nuevo.md', 'Write', { writtenContent: ['# Nuevo', 'a', 'b'] }),
+          tool('v', 'vacio.md', 'Write', {}),
+        ]);
+        await ficha('editado.txt').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const plegada = await medir('editado.txt');
+        await ficha('editado.txt').click();
+        await page.waitForSelector('[data-file-card$="editado.txt"][aria-expanded="true"]', { timeout: CONFIG.actionTimeoutMs });
+        const edit = await medir('editado.txt');
+        await ficha('nuevo.md').click();
+        await page.waitForSelector('[data-file-card$="nuevo.md"][aria-expanded="true"]', { timeout: CONFIG.actionTimeoutMs });
+        const write = await medir('nuevo.md');
+        const vacia = await medir('vacio.md');
+        await ficha('editado.txt').locator('xpath=../../..').screenshot({ path: path.join(CONFIG.outDir, 'g9-ficha-desplegada.png') });
+        await page.locator('[data-file-card$="editado.txt"]').first().locator('xpath=..').locator('[data-file-card-open]').click();
+        const fila = page.locator('[data-files-panel="true"] [data-created-file$="editado.txt"][aria-pressed="true"]');
+        const abre = await fila.first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs }).then(() => true, () => false);
+        const hechos = {
+          plegada: plegada.expandida === 'false' && plegada.diffs === 0 && plegada.cabecera.includes('+2') && plegada.cabecera.includes('−1'),
+          edit: edit.expandida === 'true' && edit.anadidas === 2 && edit.borradas === 1 && edit.texto.includes('DOS') && (edit.pie ?? '').includes('editado.txt'),
+          write: write.anadidas === 3 && write.borradas === 0 && write.texto.includes('# Nuevo'),
+          sinContenidoNoSeDespliega: vacia.expandida === null && vacia.diffs === 0,
+          abreFicheros: abre,
+        };
+        return { ok: Object.values(hechos).every(Boolean), detail: JSON.stringify({ hechos, plegada, edit, write, vacia }) };
+      } finally {
+        await page.evaluate((estado) => window.__mageDev.store.setState(estado), previo);
+        await page.waitForTimeout(CONFIG.settleMs);
+      }
+    },
+  },
+  {
+    // Bajo un mensaje del agente que cita una imagen y un PDF de la carpeta salen sus miniaturas: la imagen en un <img>
+    // perezoso ya cargado, el PDF como ficha con su numero de paginas (3 objetos `/Type /Page`). Un tercer nombre citado que
+    // no existe no se pinta. Pulsar cada una abre Ficheros en esa fila. Sin Enter ni CLI.
+    name: 'G9 Chat: miniatura de la imagen y ficha del PDF que cita el agente; pulsarlas abre Ficheros',
+    async run(page) {
+      const previo = await page.evaluate(() => {
+        const s = window.__mageDev.store.getState();
+        return { tabs: s.tabs, activeTabId: s.activeTabId, splitLayout: s.splitLayout };
+      });
+      await openTemporaryConversation(page);
+      const cwd = await page.evaluate(() => {
+        const s = window.__mageDev.store.getState();
+        return s.tabs.find((t) => t.id === s.activeTabId)?.cwd ?? null;
+      });
+      if (cwd === null) throw new Error('la conversacion temporal no tiene cwd');
+      const page3 = '%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R 4 0 R 5 0 R]/Count 3>>endobj\n'
+        + '3 0 obj<</Type/Page/Parent 2 0 R>>endobj\n4 0 obj<</Type/Page/Parent 2 0 R>>endobj\n5 0 obj<</Type/Page/Parent 2 0 R>>endobj\ntrailer<</Root 1 0 R/Size 6>>\n%%EOF\n';
+      const files = { 'banner.png': Buffer.from(TINY_PNG_BASE64, 'base64'), 'ventas.pdf': page3 };
+      const tile = (name) => page.locator(`[data-chat-media$="${name}"]`).first();
+      try {
+        for (const [name, content] of Object.entries(files)) fs.writeFileSync(path.join(cwd, name), content);
+        await hydrateBlocks(page, [{ kind: 'agent', id: 'vg-media', runs: [{ code: false, text: 'He dejado el banner en `banner.png`, el informe en ventas.pdf y la prueba en fantasma.png.' }], streaming: false }]);
+        await page.waitForSelector('[data-chat-media-strip="true"] [data-chat-media-kind="pdf"]', { timeout: CONFIG.actionTimeoutMs });
+        await page.waitForFunction(() => { const img = document.querySelector('[data-chat-media$="banner.png"] img'); return img !== null && img.complete && img.naturalWidth > 0; }, undefined, { timeout: CONFIG.actionTimeoutMs }).catch(() => undefined);
+        const medido = await page.evaluate(() => {
+          const img = document.querySelector('[data-chat-media$="banner.png"] img');
+          const pdf = document.querySelector('[data-chat-media$="ventas.pdf"]');
+          return {
+            tiles: document.querySelectorAll('[data-chat-media]').length,
+            fantasma: document.querySelectorAll('[data-chat-media$="fantasma.png"]').length,
+            imagen: { cargada: img !== null && img.complete && img.naturalWidth > 0, perezosa: img?.getAttribute('loading') ?? null, esquema: img?.getAttribute('src')?.split(':')[0] ?? null },
+            paginas: pdf?.querySelector('[data-chat-media-pages]')?.getAttribute('data-chat-media-pages') ?? null,
+            textoPdf: pdf?.textContent ?? '',
+          };
+        });
+        await page.locator('[data-chat-media-strip="true"]').first().screenshot({ path: path.join(CONFIG.outDir, 'g9-chat-miniaturas.png') });
+        const abre = async (name) => {
+          await tile(name).click();
+          return page.locator(`[data-files-panel="true"] [data-created-file$="${name}"][aria-pressed="true"]`).first()
+            .waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs }).then(() => true, () => false);
+        };
+        const abreImagen = await abre('banner.png');
+        const abrePdf = await abre('ventas.pdf');
+        const hechos = {
+          dosTilesSinFantasma: medido.tiles === 2 && medido.fantasma === 0,
+          imagen: medido.imagen.cargada && medido.imagen.perezosa === 'lazy' && medido.imagen.esquema === 'mage-file',
+          pdf: medido.paginas === '3' && medido.textoPdf.includes('3') && medido.textoPdf.includes('ventas.pdf'),
+          abreImagen,
+          abrePdf,
+        };
+        return { ok: Object.values(hechos).every(Boolean), detail: JSON.stringify({ hechos, medido }) };
+      } finally {
+        for (const name of Object.keys(files)) fs.rmSync(path.join(cwd, name), { force: true });
+        await page.evaluate((estado) => window.__mageDev.store.setState(estado), previo);
+        await page.waitForTimeout(CONFIG.settleMs);
+      }
     },
   },
   {
@@ -17614,6 +18248,21 @@ async function openTemporaryConversation(page) {
     .locator(`[role="tablist"][aria-label^="${cssAttr(ui('tabs.bar.listLabel'))}"] [role="tab"]`)
     .nth(antes)
     .waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+}
+
+// Un libro .xlsx mínimo de dos hojas («Ventas» con 2 filas y «Costes» con 3), con celdas de texto en línea, para los
+// visores de Ficheros. Solo las partes que lee Mage: libro, relaciones y una parte por hoja.
+function buildVerifyWorkbook() {
+  const sheets = [{ name: 'Ventas', rows: [['a', 'b'], ['1', '2']] }, { name: 'Costes', rows: [['x'], ['9'], ['8']] }];
+  const cell = (value, row, column) => `<c r="${String.fromCharCode(65 + column)}${row + 1}" t="inlineStr"><is><t>${value}</t></is></c>`;
+  const sheetXml = (rows) => `<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>${rows.map((values, row) => `<row r="${row + 1}">${values.map((value, column) => cell(value, row, column)).join('')}</row>`).join('')}</sheetData></worksheet>`;
+  const files = {
+    '[Content_Types].xml': strToU8('<Types/>'),
+    'xl/workbook.xml': strToU8(`<workbook xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>${sheets.map((sheet, i) => `<sheet name="${sheet.name}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('')}</sheets></workbook>`),
+    'xl/_rels/workbook.xml.rels': strToU8(`<Relationships>${sheets.map((_, i) => `<Relationship Id="rId${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join('')}</Relationships>`),
+  };
+  sheets.forEach((sheet, i) => { files[`xl/worksheets/sheet${i + 1}.xml`] = strToU8(sheetXml(sheet.rows)); });
+  return zipSync(files);
 }
 
 // El camino SECUNDARIO: el formulario completo, al que se llega con clic derecho sobre el ＋ de la

@@ -725,6 +725,17 @@ describe('subagentes y pensamiento (2.5)', () => {
   });
 });
 
+describe('appendToolUse y los ficheros que toca', () => {
+  it('appendToolUse_applyPatch_guardaSusToques', () => {
+    const input = { changes: [{ path: '/p/n.ts', kind: { type: 'add' }, diff: '' }] };
+
+    const blocks = appendToolUse([], { toolUseId: 't1', toolName: 'apply_patch', input }, 'b1');
+
+    const block = blocks[0];
+    expect(block?.kind === 'tool' ? block.fileTouches : null).toEqual([{ path: '/p/n.ts', action: 'created' }]);
+  });
+});
+
 describe('tarjeta de permiso en el chat (2.3b)', () => {
   const carta = { id: 'b1', requestId: 'r1', toolName: 'Write', prompt: 'El agente quiere escribir en el proyecto:', target: 'Write a.ts', summary: '+2 −0' };
 

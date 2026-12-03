@@ -19,7 +19,9 @@ import type { DiffLine } from '../diffLines';
 // (o con una extension sin gramatica) el diff se pinta igual, solo que en texto plano.
 const MAX_HEIGHT_PX = 260;
 
-export function DiffView({ lines, path = null }: { readonly lines: readonly DiffLine[]; readonly path?: string | null }): React.JSX.Element {
+// `fill`: sin tope de alto, ocupa el espacio que le deje quien lo contiene (el visor de Ficheros enseña el fichero entero
+// con sus cambios marcados y es esa zona la que desplaza).
+export function DiffView({ lines, path = null, fill = false }: { readonly lines: readonly DiffLine[]; readonly path?: string | null; readonly fill?: boolean }): React.JSX.Element {
   // Si NINGUNA linea trae numero (un diff derivado del input de la tool, o hunks sin `oldStart`), las
   // columnas no se pintan: mejor sin numeros que con numeros inventados.
   const numbered = lines.some((line) => line.oldLine !== null || line.newLine !== null);
@@ -29,8 +31,8 @@ export function DiffView({ lines, path = null }: { readonly lines: readonly Diff
       // `data-diff` es el ancla del harness: sin ella, medir "la fila del borrado" acaba casando con el
       // contenedor entero, que tambien contiene ese texto.
       data-diff="lines"
-      style={{ maxHeight: MAX_HEIGHT_PX }}
-      className="overflow-auto border-t border-mg-border-subtle bg-mg-code p-[8px_0] font-mono text-[11px] leading-[1.6]"
+      style={fill ? undefined : { maxHeight: MAX_HEIGHT_PX }}
+      className={`overflow-auto bg-mg-code p-[8px_0] font-mono text-[11px] leading-[1.6] ${fill ? 'min-h-0 flex-1' : 'border-t border-mg-border-subtle'}`}
     >
       {lines.map((line, index) => (
         <div key={index} className={`flex ${lineClass(line.sign)}`}>

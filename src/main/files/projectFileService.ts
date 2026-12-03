@@ -1,7 +1,11 @@
-import { isAbsolute, relative, resolve } from 'node:path';
-import type { ProjectFileContent } from '@shared/ipc';
+import { basename, isAbsolute, relative, resolve } from 'node:path';
+import type { ProjectFileContent, ProjectFileMedia, ProjectFileSheet } from '@shared/ipc';
 import { localized, UserFacingError } from '@shared/i18n/localizedText';
 import { resolvedPath } from '../os/resolvedPath';
+import { MAX_MEDIA_BYTES, mediaMimeOf } from './mediaProtocol';
+import { assertSheetIndex, isWorkbookName, MAX_XLSX_BYTES, readXlsx } from './xlsxReader';
+
+const PDF_MIME = 'application/pdf';
 
 // Lectura y escritura de un fichero que el agente ha creado DENTRO de la carpeta de la conversacion
 // (2.10, panel "Ficheros"). Es la primera vez que el renderer puede escribir un fichero cualquiera del
@@ -28,7 +32,8 @@ import { resolvedPath } from '../os/resolvedPath';
 export const MAX_PROJECT_FILE_BYTES = 2 * 1024 * 1024;
 
 export interface ProjectFileDeps {
-  readonly exists: (path: string) => boolean;
+  // ¿Existe y es un fichero regular? Una carpeta, un FIFO, un socket o un dispositivo cuentan como «no existe».
+  readonly isRegularFile: (path: string) => boolean;
   readonly readFile: (path: string) => string;
   readonly writeFile: (path: string, content: string) => void;
   // mtime en ms, o null si el fichero no existe. Es el testigo del compare-and-swap.
@@ -40,7 +45,23 @@ export interface ProjectFileDeps {
   // Rutas de fuera que el usuario APROBO en esta ejecucion (P-028, 15): la pregunta la hace main con
   // un dialogo nativo sobre la ruta que resolvio el mismo, nunca un flag que mande el renderer.
   readonly isApprovedOutside: (path: string) => boolean;
+  // Rutas de fuera que una conversación de esta ejecución vio, creó o editó con una herramienta: las decide main con lo que
+  // sale del CLI, y abrirlas no pregunta (el usuario ya vio al agente tocarlas). Nunca valen las de `NEVER_SERVED_FILE_NAMES`.
+  readonly isTouchedByConversation: (path: string) => boolean;
+  // ¿Hay un NUL en los primeros bytes del fichero? Entonces no es texto: no se lee como UTF-8 ni se enseña como tal.
+  readonly isBinary: (path: string) => boolean;
+  // Emite la URL con la que la interfaz pide un medio (imagen o PDF) al esquema propio; solo para rutas ya aprobadas.
+  readonly issueMediaUrl: (realPath: string, mtimeMs: number) => string;
+  // Páginas de un PDF, o null si no se pueden contar.
+  readonly countPages: (path: string) => number | null;
+  // Los bytes de un fichero, para el libro XLSX (zip): no se pueden leer como texto.
+  readonly readBytes: (path: string) => Uint8Array;
 }
+
+// Nombres que nunca se sirven ni se aprueban, se pregunte lo que se pregunte: son las credenciales y el estado
+// (`oauthAccount`, `userID`) de una cuenta del CLI. Un clic de más en el diálogo, o que el agente los haya leído, no
+// puede sacarlos.
+export const NEVER_SERVED_FILE_NAMES: ReadonlySet<string> = new Set(['.credentials.json', '.claude.json']);
 
 export interface ProjectFileTarget {
   readonly cwd: string;
@@ -69,17 +90,66 @@ export class ProjectFileService {
     // Fuera de las raices y sin aprobar: no es un error, es una PREGUNTA pendiente. El panel la ve por
     // `outsideCwd` y ofrece abrirlo (dialogo en main); el contenido no sale hasta entonces.
     if (!allowed) return { path, content: null, mtimeMs: null, tooLarge: false, outsideCwd: true };
-    if (!this.deps.exists(path)) {
+    if (!this.deps.isRegularFile(path)) {
       // No es un caso raro: el agente pudo crear el fichero y borrarlo despues, o la conversacion se
       // reabrio en otra maquina. Se dice claro en vez de devolver un contenido vacio que se veria como
       // un fichero de verdad.
       return { path, content: null, mtimeMs: null, tooLarge: false };
     }
+    // Antes que el tamaño: un binario grande se dice «binario» (ábrelo fuera), no «demasiado grande».
+    if (this.deps.isBinary(path)) return { path, content: null, mtimeMs: this.deps.mtimeMs(path), tooLarge: false, binary: true };
     const bytes = this.deps.byteLength(path);
     if (bytes > MAX_PROJECT_FILE_BYTES) {
       return { path, content: null, mtimeMs: this.deps.mtimeMs(path), tooLarge: true };
     }
     return { path, content: this.deps.readFile(path), mtimeMs: this.deps.mtimeMs(path), tooLarge: false };
+  }
+
+  // URL para pintar una imagen o un PDF (nunca como texto). Mismas fronteras que `read`; además solo los tipos de
+  // `mediaMimeOf` y nunca los ficheros de credenciales, aunque estén dentro de la carpeta.
+  media(target: ProjectFileTarget): ProjectFileMedia {
+    const { realPath, allowed } = this.classify(target);
+    this.assertServableMedia(realPath);
+    if (!allowed) return { kind: 'outside' };
+    if (!this.deps.isRegularFile(realPath)) return { kind: 'missing' };
+    const mtimeMs = this.deps.mtimeMs(realPath);
+    if (mtimeMs === null) return { kind: 'missing' };
+    const bytes = this.deps.byteLength(realPath);
+    if (bytes > MAX_MEDIA_BYTES) return { kind: 'tooLarge', bytes };
+    const url = this.deps.issueMediaUrl(realPath, mtimeMs);
+    const pages = mediaMimeOf(realPath) === PDF_MIME ? this.deps.countPages(realPath) : null;
+    return pages === null ? { kind: 'ok', url, bytes, mtimeMs } : { kind: 'ok', url, bytes, mtimeMs, pages };
+  }
+
+  // Una hoja de un libro .xlsx/.xlsm para la tabla de solo lectura. Mismas fronteras que `read`: fuera de las raíces y sin
+  // aprobar no es un error sino una PREGUNTA pendiente (`outside`, como el texto y los medios); además solo libros, un
+  // índice entero >= 0 y un tope de tamaño que se dice (`UserFacingError`), no se trunca. Lo que no se puede mostrar
+  // lanza con el valor recibido.
+  sheet(target: ProjectFileTarget & { readonly sheetIndex: number }): ProjectFileSheet {
+    assertSheetIndex(target.sheetIndex);
+    const { realPath, allowed } = this.classify(target);
+    if (!isWorkbookName(realPath)) throw new Error(`Solo se leen como hoja los libros .xlsx y .xlsm, no: ${realPath}`);
+    if (!allowed) return { kind: 'outside' };
+    if (!this.deps.isRegularFile(realPath)) throw new Error(`No existe el libro: ${realPath}`);
+    const bytes = this.deps.byteLength(realPath);
+    if (bytes > MAX_XLSX_BYTES) {
+      throw new UserFacingError(localized('errors.files.xlsxTooLarge', { bytes: String(bytes), max: String(MAX_XLSX_BYTES) }));
+    }
+    return { kind: 'ok', view: readXlsx(this.deps.readBytes(realPath), target.sheetIndex) };
+  }
+
+  // La ruta real de un fichero que Ficheros ya puede leer, para abrirlo fuera de Mage. Lo que no puede leer no se abre.
+  openablePath(target: ProjectFileTarget): string {
+    const { realPath, allowed } = this.classify(target);
+    if (!allowed) throw new Error(`No se puede abrir fuera un fichero que Ficheros no puede leer: ${realPath}`);
+    return realPath;
+  }
+
+  private assertServableMedia(realPath: string): void {
+    if (NEVER_SERVED_FILE_NAMES.has(basename(realPath).toLowerCase())) {
+      throw new Error(`Los ficheros de credenciales no se sirven como medio: ${realPath}`);
+    }
+    if (mediaMimeOf(realPath) === null) throw new Error(`Solo se sirven imágenes y PDF como medio, no: ${realPath}`);
   }
 
   // `expectedMtimeMs` es el mtime que el panel leyo (null = "no existia cuando lo lei"). Devuelve el
@@ -100,13 +170,18 @@ export class ProjectFileService {
   }
 
   // Precondicion compartida por las dos operaciones: ruta dentro del cwd de la conversacion, en una de
-  // las raices permitidas de fuera (planes, memoria y scratchpad del CLI) o aprobada por el usuario.
-  private classify(target: ProjectFileTarget): { readonly path: string; readonly allowed: boolean } {
+  // las raices permitidas de fuera (planes, memoria y scratchpad del CLI), aprobada por el usuario o
+  // tocada por una conversacion (salvo las credenciales).
+  private classify(target: ProjectFileTarget): { readonly path: string; readonly realPath: string; readonly allowed: boolean } {
     if (target.cwd.trim().length === 0) throw new Error('Carpeta de la conversación vacía al abrir un fichero');
     if (target.path.trim().length === 0) throw new Error('Ruta de fichero vacía');
     const path = resolveProjectFilePath(target);
     const realPath = resolvedPath(path);
-    const allowed = isInside(resolvedPath(target.cwd), realPath) || this.deps.isAllowedOutsideCwd(realPath) || this.deps.isApprovedOutside(realPath);
-    return { path, allowed };
+    const allowed = isInside(resolvedPath(target.cwd), realPath) || this.deps.isAllowedOutsideCwd(realPath) || this.deps.isApprovedOutside(realPath) || this.isTouched(realPath);
+    return { path, realPath, allowed };
+  }
+
+  private isTouched(realPath: string): boolean {
+    return !NEVER_SERVED_FILE_NAMES.has(basename(realPath).toLowerCase()) && this.deps.isTouchedByConversation(realPath);
   }
 }

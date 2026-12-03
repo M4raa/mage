@@ -59,6 +59,8 @@ import {
   safeStorage,
   screen,
   powerSaveBlocker,
+  protocol,
+  net,
 } from 'electron';
 import {
   CLOSE_PROMPT_CHANNEL,
@@ -116,7 +118,7 @@ import { localized, localizedFromError, localizedWithParts, renderForLog, UserFa
 import type { KeepAliveStats, LibraryTarget, McpRegistrationResult, ProviderProbeParams } from '@shared/ipc';
 import { loadDocuments } from './attachments/documentLoader';
 import { validateAttachments } from './attachments/ipcAttachments';
-import type { EffectiveSettings, InstructionsFile, ProjectFileContent, ReadProjectFileParams, WriteProjectFileParams } from '@shared/ipc';
+import type { EffectiveSettings, InstructionsFile, OpenOutsideResult, ProjectFileContent, ProjectFileMedia, ProjectFileSheet, ReadProjectFileParams, ReadProjectSheetParams, WriteProjectFileParams } from '@shared/ipc';
 import type { ConversationSummary, DeleteConversationParams, MigrateConversationResult, MoveConversationParams, MoveConversationResult } from '@shared/conversations';
 import type { PersistedWorkspace } from '@shared/state';
 import type { AppSettings } from '@shared/settings';
@@ -305,7 +307,12 @@ import { SessionCoordinator } from './coordination/sessionCoordinator';
 import { ResumeOnReset } from './coordination/resumeOnReset';
 import { SessionTitles } from './coordination/sessionTitles';
 import { DelegatedCloser } from './mcpServer/delegatedCloser';
-import { ProjectFileService, resolveProjectFilePath } from './files/projectFileService';
+import { NEVER_SERVED_FILE_NAMES, ProjectFileService, resolveProjectFilePath } from './files/projectFileService';
+import { TouchedPathRegistry } from './files/touchedPaths';
+import { countPdfFilePages, isBinaryFile, isRegularFile } from './files/fileProbes';
+import { openRegularFile } from './files/openRegularFile';
+import { createMediaHandler, MEDIA_SCHEME, MediaTokenRegistry } from './files/mediaProtocol';
+import { appliesContentSecurityPolicy, contentSecurityPolicy } from './windows/contentSecurityPolicy';
 import { resolvedPath } from './os/resolvedPath';
 import { readSnapshot, writeAtomic, type AtomicWriteDeps } from './os/atomicFile';
 import { HOST_CLIENTS_FILE, HostClientStore, parseClientId } from './host/hostClients';
@@ -332,7 +339,7 @@ import { findGitBinary } from './os/gitBinaryResolver';
 import { resolveShell } from './os/shellResolver';
 import { execCapturingStdout } from './os/execCapture';
 import { createGitService, findRepoRootWith, type GitService } from './git/gitService';
-import type { GitCommit, GitParams, GitRefs, GitSnapshot, GitSwitchParams } from '@shared/git';
+import type { GitCommit, GitFileDiff, GitFileDiffParams, GitParams, GitRefs, GitSnapshot, GitSwitchParams } from '@shared/git';
 import type { GhAutoMergeParams, GhRunActionParams, GhRunsParams, GhRunsSnapshot, GhSnapshot, GhWatchParams } from '@shared/gh';
 import { findGhBinary } from './os/ghBinaryResolver';
 import { createGhService, type GhRunner, type GhService } from './gh/ghService';
@@ -1695,13 +1702,32 @@ function segmentsInsideManagedConfigDir(targetPath: string): readonly string[] |
 // sin mayusculas), la misma que se consulta al leer.
 const approvedOutsidePaths = new Set<string>();
 
-// Nombres que nunca se aprueban, se pregunte lo que se pregunte: son las credenciales y el estado
-// (`oauthAccount`, `userID`) de una cuenta del CLI. Un clic de mas en el dialogo no puede sacarlos.
-const NEVER_APPROVED_FILE_NAMES: ReadonlySet<string> = new Set(['.credentials.json', '.claude.json']);
-
 function approvalKey(targetPath: string): string {
   const canonical = canonicalPath(targetPath);
   return process.platform === 'win32' ? canonical.toLowerCase() : canonical;
+}
+
+// Ficheros que las conversaciones de esta ejecucion han tocado con una herramienta (Ficheros los abre sin preguntar).
+// Se alimenta de los eventos en vivo y de las transcripciones que main ya lee, antes de que lleguen al renderer.
+const touchedPaths = new TouchedPathRegistry({ canonicalKey: approvalKey });
+
+// Esquema de solo lectura con el que Ficheros pinta imágenes y PDF (ver files/mediaProtocol.ts). El registro de
+// privilegios tiene que ir ANTES de `ready`; el manejador se instala después, en la sesión por defecto.
+const mediaTokens = new MediaTokenRegistry();
+protocol.registerSchemesAsPrivileged([
+  { scheme: MEDIA_SCHEME, privileges: { standard: true, secure: true, stream: true, supportFetchAPI: true } },
+]);
+
+function installMediaProtocol(): void {
+  session.defaultSession.protocol.handle(
+    MEDIA_SCHEME,
+    createMediaHandler({
+      registry: mediaTokens,
+      realPathOf: resolvedPath,
+      // Streaming desde el descriptor del fichero ya resuelto: lo que se comprueba y lo que se sirve es el mismo fichero.
+      open: (path) => openRegularFile(path),
+    }),
+  );
 }
 
 function isApprovedOutside(targetPath: string): boolean {
@@ -1715,7 +1741,7 @@ async function approveOutsideFile(event: Electron.IpcMainInvokeEvent, params: Re
     throw new Error(`Carpeta o ruta vacia al aprobar un fichero: ${JSON.stringify(params)}`);
   }
   const path = resolvedPath(resolveProjectFilePath(params));
-  if (NEVER_APPROVED_FILE_NAMES.has(basename(path).toLowerCase())) {
+  if (NEVER_SERVED_FILE_NAMES.has(basename(path).toLowerCase())) {
     throw new UserFacingError(localized('errors.app.credentialFileBlocked', { path }));
   }
   if (isApprovedOutside(path)) return true;
@@ -2018,6 +2044,7 @@ function getGitService(): GitService {
     baseEnv: process.env,
     now: Date.now,
     statMtime: (path) => (existsSync(path) ? statSync(path).mtimeMs : null),
+    byteLength: (path) => statSync(path).size,
   });
   return gitServiceSingleton;
 }
@@ -2049,6 +2076,11 @@ function registerGitHandlers(): void {
     assertGitParams(params);
     if (typeof params.name !== 'string') throw new Error(`Rama no valida: ${String(params.name)}`);
     return getGitService().switchBranch(params.cwd, params.accountDir, params.name);
+  });
+  ipcMain.handle(IpcChannel.GitFileDiff, (_e, params: GitFileDiffParams): Promise<GitFileDiff> => {
+    assertGitParams(params);
+    if (typeof params.path !== 'string') throw new Error(`Ruta no valida para el diff: ${String(params.path)}`);
+    return getGitService().fileDiff(params.cwd, params.accountDir, params.path);
   });
 }
 
@@ -2938,6 +2970,8 @@ function stopSessionsWhenDestroyed(sender: Electron.WebContents): void {
 function relaySessionEvent(payload: { readonly sessionId: string; readonly event: MageEvent },
   { sender, configDir, accountDir, cwd }: { sender: Electron.WebContents | null; configDir: string; accountDir: string; cwd: string }): void {
   sessionSettings.observe(payload.sessionId, payload.event);
+      // Antes del `send`: el renderer nunca tiene un bloque con un fichero que main aun no conoce.
+      touchedPaths.recordEvent(cwd, payload.event);
       // Cache del catalogo "/" (2.2): la sesion es la UNICA fuente del catalogo real, y una
       // conversacion recien abierta no tiene sesion. Se escribe con el config dir de la sesion: si no,
       // la cache de una cuenta acabaria con el catalogo de otra.
@@ -3321,7 +3355,7 @@ function createIpcEffectiveSettingsService() {
 
 function createIpcProjectFileService() {
   return new ProjectFileService({
-    exists: existsSync,
+    isRegularFile,
     readFile: (path) => readFileSync(path, 'utf8'),
     writeFile: (path, content) => writeFileSync(path, content, 'utf8'),
     mtimeMs: (path) => (existsSync(path) ? statSync(path).mtimeMs : null),
@@ -3331,6 +3365,11 @@ function createIpcProjectFileService() {
     // solo con aprobacion del usuario (dialogo nativo de `approveOutsideFile`).
     isAllowedOutsideCwd: (path: string) => isUnderManagedPlans(path) || isUnderManagedMemory(path) || isUnderCliScratchpad(path),
     isApprovedOutside,
+    isTouchedByConversation: (path: string) => touchedPaths.has(path),
+    isBinary: isBinaryFile,
+    issueMediaUrl: (realPath, mtimeMs) => mediaTokens.issue(realPath, mtimeMs),
+    countPages: countPdfFilePages,
+    readBytes: (path) => readFileSync(path),
   });
 }
 
@@ -3805,6 +3844,7 @@ function streamTranscript(sender: Electron.WebContents, transcriptId: string, pa
       else batches = transcriptService.openStream(source.filePath, controller.signal, params.resumeFrom, source.adapt);
       for await (const batch of batches) {
         if (sender.isDestroyed()) break;
+        touchedPaths.recordBatch(params.cwd, batch);
         sender.send(TRANSCRIPT_BATCH_CHANNEL, { transcriptId, batch });
       }
     } catch (err) {
@@ -3850,6 +3890,7 @@ function openAgyTranscript(sender: Electron.WebContents, transcriptId: string, p
   }
   try {
     const batch = staticTranscriptBatch(agyHistory.readLines(dbPath));
+    touchedPaths.recordBatch(params.cwd, batch);
     if (!sender.isDestroyed()) sender.send(TRANSCRIPT_BATCH_CHANNEL, { transcriptId, batch });
   } catch (err) {
     const error = localizedFromError(err);
@@ -4233,6 +4274,17 @@ function registerProjectIpc1(deps: IpcDependencies): void {
   );
   ipcMain.handle(IpcChannel.ProjectFileApproveOutside, (event, params: ReadProjectFileParams): Promise<boolean> =>
     approveOutsideFile(event, params),
+  );
+  ipcMain.handle(IpcChannel.ProjectFileMediaUrl, (_e, params: ReadProjectFileParams): ProjectFileMedia =>
+    projectFileService.media(params),
+  );
+  ipcMain.handle(IpcChannel.ProjectFileSheet, (_e, params: ReadProjectSheetParams): ProjectFileSheet =>
+    projectFileService.sheet(params),
+  );
+  // Abre fuera de Mage SOLO lo que Ficheros ya puede leer, y solo un documento de la lista blanca; lo demás se muestra
+  // en su carpeta, no se abre.
+  ipcMain.handle(IpcChannel.OpenFileOutside, (_e, params: ReadProjectFileParams): Promise<OpenOutsideResult> =>
+    openWithService.openOutside(projectFileService.openablePath(params)),
   );
   // Layout de paneles acoplables (F6 Fase 2): userData/panels-layout.json, global (§5.3). El
   // renderer manda su catalogo real (sin `render`) en cada `load`; ver cabecera de panelLayoutStore.ts.
@@ -4677,21 +4729,19 @@ function registerThemeIpc1(): void {
 }
 
 
-// CSP como cabecera de respuesta (recomendacion de seguridad de Electron). En dev se relaja para
-// permitir el WebSocket de HMR y el refresh de React; en produccion queda estricta.
+// CSP como cabecera de respuesta (recomendacion de seguridad de Electron); la politica y a que respuestas no se
+// les pone estan en windows/contentSecurityPolicy.ts.
 // Desde la Fase 9.2 Mage ya NO aloja ninguna pagina de login: el alta la hace el CLI y la pagina de
 // Anthropic se abre en el navegador del usuario, fuera de la app. Asi que aqui no hay excepcion que
 // hacer — la CSP de `session.defaultSession` cubre todo lo que Mage renderiza.
 function applyContentSecurityPolicy(): void {
-  const devPolicy =
-    "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; " +
-    "style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' ws: http: https:;";
-  const prodPolicy =
-    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; " +
-    "img-src 'self' data:; connect-src 'self';";
-  const policy = isDev ? devPolicy : prodPolicy;
+  const policy = contentSecurityPolicy(isDev);
 
   session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
+    if (!appliesContentSecurityPolicy(details.url)) {
+      callback({});
+      return;
+    }
     callback({
       responseHeaders: { ...details.responseHeaders, 'Content-Security-Policy': [policy] },
     });
@@ -5078,6 +5128,7 @@ app.whenReady().then(async () => {
 
   if (process.platform === 'win32') app.setAppUserModelId(app.isPackaged ? WINDOWS_APP_USER_MODEL_ID : process.execPath);
   applyContentSecurityPolicy();
+  installMediaProtocol();
   // TODAS las ventanas (workbench, widget, debug y las que vengan): un enlace `target="_blank"` va al
   // navegador del sistema y nunca crea otra ventana. El artifact pone despues su propio `deny` y manda.
   app.on('web-contents-created', (_event, contents) => installExternalLinkHandler(contents, externalLinkDeps));

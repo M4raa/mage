@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { localized } from '@shared/i18n/localizedText';
+import { isOpenableDocument, OPENABLE_DOCUMENT_EXTENSIONS } from './openableExtensions';
 import { isHttpsUrl, OpenWithService, type OpenWithDeps } from './openWithService';
 
 function deps(overrides: Partial<OpenWithDeps> = {}): OpenWithDeps {
@@ -144,6 +145,121 @@ describe('OpenWithService', () => {
     await expect(new OpenWithService(d).openPath('/no/existe')).rejects.toThrow(/no such directory/);
   });
 
+});
+
+describe('isOpenableDocument', () => {
+  const FAMILIES: Readonly<Record<string, readonly string[]>> = {
+    imagenes: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'tif', 'tiff', 'ico', 'heic', 'avif'],
+    pdf: ['pdf'],
+    textoYDatos: ['txt', 'md', 'markdown', 'csv', 'tsv', 'json', 'log', 'xml', 'yaml', 'yml'],
+    ofimatica: ['doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'odt', 'ods', 'odp', 'rtf'],
+    multimedia: ['mp3', 'wav', 'ogg', 'flac', 'm4a', 'mp4', 'mov', 'webm', 'mkv', 'avi'],
+  };
+
+  it.each(Object.entries(FAMILIES))('isOpenableDocument_familia_%s_todasTrue', (_family, extensions) => {
+    expect(extensions.filter((extension) => !isOpenableDocument(`/proj/informe.${extension}`))).toEqual([]);
+  });
+
+  it('isOpenableDocument_listaBlanca_noTieneNadaMasQueLasFamilias', () => {
+    expect([...OPENABLE_DOCUMENT_EXTENSIONS].sort()).toEqual(Object.values(FAMILIES).flat().sort());
+  });
+
+  // Lo que NO está en la lista: ejecutables, accesos directos y atajos (un `.url` ejecuta su destino), scripts, código
+  // fuente, páginas que ejecutan script en el navegador y cualquier tipo desconocido.
+  it.each(['a.url', 'a.URL', 'a.appref-ms', 'a.py', 'a.html', 'a.htm', 'a.svg', 'a.exe', 'a.bat', 'a.ps1', 'a.sh', 'a.lnk', 'a.jar', 'a.webloc', 'a.terminal', 'a.ts', 'a.desconocido'])(
+    'isOpenableDocument_%s_false',
+    (name) => {
+      expect(isOpenableDocument(`/proj/${name}`)).toBe(false);
+    },
+  );
+
+  it('isOpenableDocument_sinExtension_false', () => {
+    // En macOS un script con bit de ejecución y sin extensión lo abre Terminal y lo ejecuta.
+    expect(isOpenableDocument('/proj/informe')).toBe(false);
+    expect(isOpenableDocument('/proj/Makefile')).toBe(false);
+  });
+
+  it('isOpenableDocument_dobleExtension_mandaLaUltima', () => {
+    expect(isOpenableDocument('/proj/informe.pdf.url')).toBe(false);
+    expect(isOpenableDocument('/proj/script.bat.pdf')).toBe(true);
+  });
+
+  it('isOpenable_flujoAlternativoNtfs_noSeAbre', () => {
+    expect(isOpenableDocument('C:\\a\\b.url:x.pdf')).toBe(false);
+    expect(isOpenableDocument('b.url:x.pdf')).toBe(false);
+    expect(isOpenableDocument('C:\\a\\b.pdf:Zone.Identifier')).toBe(false);
+    expect(isOpenableDocument('C:\\a\\b.pdf')).toBe(true);
+  });
+
+  it('isOpenableDocument_mayusculas_true', () => {
+    expect(isOpenableDocument('/proj/a.PDF')).toBe(true);
+    expect(isOpenableDocument('C:\\proj\\Foto.JPG')).toBe(true);
+  });
+
+  it('isOpenableDocument_puntosYEspaciosFinales_seIgnoranComoWindows', () => {
+    // Windows ignora los puntos y espacios del final: «a.pdf.» es «a.pdf» y «a.url.» es «a.url».
+    expect(isOpenableDocument('C:\\proj\\a.pdf.')).toBe(true);
+    expect(isOpenableDocument('C:\\proj\\a.pdf ')).toBe(true);
+    expect(isOpenableDocument('C:\\proj\\a.url.')).toBe(false);
+    expect(isOpenableDocument('C:\\proj\\a.url  ')).toBe(false);
+  });
+
+  it('isOpenableDocument_ficheroOcultoNombradoComoExtension_false', () => {
+    // «.pdf» a secas es un fichero oculto sin extensión: no es un PDF.
+    expect(isOpenableDocument('/proj/.pdf')).toBe(false);
+  });
+
+  it('isOpenableDocument_rutaVacia_false', () => {
+    expect(isOpenableDocument('')).toBe(false);
+  });
+});
+
+describe('OpenWithService.openOutside', () => {
+  it('openOutside_batFile_revealsWithoutOpening', async () => {
+    const d = deps();
+
+    const result = await new OpenWithService(d).openOutside('/proj/run.bat');
+
+    expect(result).toBe('revealed');
+    expect(d.reveal).toHaveBeenCalledWith('/proj/run.bat');
+    expect(d.openPath).not.toHaveBeenCalled();
+  });
+
+  it.each(['informe.pdf.url', 'acceso.URL', 'app.appref-ms', 'tool.py', 'pagina.html', 'logo.svg', 'informe'])(
+    'openOutside_%s_revealsWithoutOpening',
+    async (name) => {
+      const d = deps();
+
+      const result = await new OpenWithService(d).openOutside(`/proj/${name}`);
+
+      expect(result).toBe('revealed');
+      expect(d.reveal).toHaveBeenCalledWith(`/proj/${name}`);
+      expect(d.openPath).not.toHaveBeenCalled();
+    },
+  );
+
+  it('openOutside_pdfFile_opensWithSystem', async () => {
+    const d = deps();
+
+    const result = await new OpenWithService(d).openOutside('/proj/informe.pdf');
+
+    expect(result).toBe('opened');
+    expect(d.openPath).toHaveBeenCalledWith('/proj/informe.pdf');
+    expect(d.reveal).not.toHaveBeenCalled();
+  });
+
+  it('openOutside_missingProgramFile_throwsWithPathInsteadOfSilentlyDoingNothing', async () => {
+    const d = deps({ fileExists: () => false });
+
+    await expect(new OpenWithService(d).openOutside('/proj/run.sh')).rejects.toThrow(/\/proj\/run\.sh/);
+    expect(d.openPath).not.toHaveBeenCalled();
+  });
+
+  it('openOutside_osError_throwsWithMessage', async () => {
+    const d = deps({ openPath: vi.fn(async () => 'sin aplicación asociada') });
+
+    await expect(new OpenWithService(d).openOutside('/proj/a.png')).rejects.toThrow(/sin aplicación asociada/);
+  });
 });
 
 // Fase 9.2: el alta de cuenta abre el login en ventana PRIVADA. Si no la hay, se abre igual en el
