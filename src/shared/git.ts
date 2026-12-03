@@ -99,9 +99,14 @@ export interface GitDiffHunk {
   readonly lines: readonly string[];
 }
 
+// `full`: el fichero ENTERO como contexto (salvo que sea grande); `hunks`: solo 3 líneas de contexto alrededor de cada cambio.
+export type GitFileDiffMode = 'full' | 'hunks';
+
 export interface GitFileDiffParams extends GitParams {
   // Ruta del fichero, absoluta o relativa a `cwd`; main exige que caiga dentro del repo y lanza con ella si no.
   readonly path: string;
+  // Ausente = `full`.
+  readonly mode?: GitFileDiffMode;
 }
 
 // El diff de UN fichero contra HEAD, para marcar sus líneas cambiadas en Ficheros:
@@ -109,7 +114,8 @@ export interface GitFileDiffParams extends GitParams {
 //   - `untracked` -> git no lo sigue (creado): no hay contra qué comparar.
 //   - `clean`     -> sin cambios respecto a HEAD (o ignorado).
 //   - `binary`    -> git lo trata como binario.
-//   - `changes`   -> los hunks; `full` = con el fichero ENTERO como contexto, o solo con 3 líneas de contexto si es grande.
+//   - `changes`   -> los hunks; `full` = con el fichero ENTERO como contexto, o solo con 3 líneas de contexto si es grande
+//                    o si se pidió el modo `hunks`.
 export type GitFileDiff =
   | { readonly kind: 'unavailable' | 'no-repo' | 'untrusted' | 'untracked' | 'clean' | 'binary' }
   | { readonly kind: 'changes'; readonly hunks: readonly GitDiffHunk[]; readonly full: boolean };

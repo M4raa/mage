@@ -9,6 +9,7 @@ import {
   parseLocalBranches,
   parseLog,
   parseNumstat,
+  parseFileDiffMode,
   parseNumstatFiles,
   parseRemoteBranches,
   parseRemoteUrl,
@@ -531,5 +532,22 @@ describe('parseUnifiedDiff', () => {
     const out = ['@@ -1,2 +0,0 @@', '-a', '-b', ''].join('\n');
 
     expect(parseUnifiedDiff(out)).toEqual([{ oldStart: 1, oldLines: 2, newStart: 0, newLines: 0, lines: ['-a', '-b'] }]);
+  });
+});
+
+describe('parseFileDiffMode', () => {
+  it('parseFileDiffMode_absent_full', () => {
+    expect(parseFileDiffMode(undefined)).toBe('full');
+  });
+
+  it('parseFileDiffMode_knownModes_sameMode', () => {
+    expect(parseFileDiffMode('full')).toBe('full');
+    expect(parseFileDiffMode('hunks')).toBe('hunks');
+  });
+
+  it('parseFileDiffMode_unknownValue_throwsWithValue', () => {
+    expect(() => parseFileDiffMode('-U0')).toThrow('-U0');
+    expect(() => parseFileDiffMode(3)).toThrow('3');
+    expect(() => parseFileDiffMode(null)).toThrow('null');
   });
 });

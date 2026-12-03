@@ -60,6 +60,21 @@ describe('createGitService.fileDiff (git real)', () => {
     expect(result).toMatchObject({ kind: 'changes', hunks: [{ lines: [' a', '-b', '+B'] }] });
   }, GIT_REAL_TIMEOUT_MS);
 
+  it('fileDiff_hunksModeFromSubfolder_threeLinesOfContextAroundTheChange', async () => {
+    const lines = Array.from({ length: 40 }, (_, i) => `linea ${i + 1}`);
+    write('largo.txt', `${lines.join('\n')}\n`);
+    git('add', 'largo.txt');
+    git('commit', '-qm', 'largo');
+    write('largo.txt', `${lines.map((line, i) => (i === 19 ? 'CAMBIADA' : line)).join('\n')}\n`);
+
+    const result = await service().fileDiff(join(root, 'sub'), '/acc', join(root, 'largo.txt'), 'hunks');
+
+    expect(result).toMatchObject({ kind: 'changes', full: false });
+    const hunks = result.kind === 'changes' ? result.hunks : [];
+    expect(hunks).toHaveLength(1);
+    expect(hunks[0]?.lines).toEqual([' linea 17', ' linea 18', ' linea 19', '-linea 20', '+CAMBIADA', ' linea 21', ' linea 22', ' linea 23']);
+  }, GIT_REAL_TIMEOUT_MS);
+
   it('fileDiff_unchangedFile_clean', async () => {
     expect(await service().fileDiff(root, '/acc', 'bin.dat')).toEqual({ kind: 'clean' });
   }, GIT_REAL_TIMEOUT_MS);

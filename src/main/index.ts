@@ -340,6 +340,7 @@ import { resolveShell } from './os/shellResolver';
 import { execCapturingStdout } from './os/execCapture';
 import { createGitService, findRepoRootWith, type GitRunner, type GitService } from './git/gitService';
 import { createGitActions, parseGitAction, type GitActions } from './git/gitActions';
+import { parseFileDiffMode } from './git/gitParse';
 import type { GitActionParams, GitCommit, GitFileDiff, GitFileDiffParams, GitParams, GitRefs, GitSnapshot } from '@shared/git';
 import type { GhAutoMergeParams, GhRunActionParams, GhRunsParams, GhRunsSnapshot, GhSnapshot, GhWatchParams } from '@shared/gh';
 import { findGhBinary } from './os/ghBinaryResolver';
@@ -2099,7 +2100,7 @@ function registerGitHandlers(): void {
   ipcMain.handle(IpcChannel.GitFileDiff, (_e, params: GitFileDiffParams): Promise<GitFileDiff> => {
     assertGitParams(params);
     if (typeof params.path !== 'string') throw new Error(`Ruta no valida para el diff: ${String(params.path)}`);
-    return getGitService().fileDiff(params.cwd, params.accountDir, params.path);
+    return getGitService().fileDiff(params.cwd, params.accountDir, params.path, parseFileDiffMode(params.mode));
   });
 }
 

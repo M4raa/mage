@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import type { GitChangedFile, GitCommit, GitRepoState } from '@shared/git';
+import type { GitChangedFile, GitCommit, GitFileDiff, GitRepoState } from '@shared/git';
 import { t } from '../i18n/uiLanguage';
-import { gitPanelView, type GitPanelView } from './gitPanelModel';
+import { gitFileDiffView, gitPanelView, toggleExpandedFile, type GitPanelView } from './gitPanelModel';
 
 const NOW = 1_700_000_000_000;
 const MINUTE_MS = 60_000;
@@ -113,6 +113,67 @@ describe('gitPanelView commits', () => {
 
   it('gitPanel_commits_notLoadedYet_null', () => {
     expect(repoView({}, null).commits).toBeNull();
+  });
+});
+
+describe('toggleExpandedFile', () => {
+  it('gitPanel_toggleFile_noneExpanded_opensIt', () => {
+    expect(toggleExpandedFile(null, 'a.txt')).toBe('a.txt');
+  });
+
+  it('gitPanel_toggleFile_onlyOneExpanded', () => {
+    expect(toggleExpandedFile('a.txt', 'b.txt')).toBe('b.txt');
+  });
+
+  it('gitPanel_toggleFile_sameFile_collapses', () => {
+    expect(toggleExpandedFile('a.txt', 'a.txt')).toBeNull();
+  });
+});
+
+describe('gitFileDiffView', () => {
+  const CHANGES: GitFileDiff = { kind: 'changes', full: false, hunks: [{ oldStart: 3, oldLines: 2, newStart: 3, newLines: 2, lines: [' uno', '-dos', '+DOS'] }] };
+
+  it('gitFileDiffView_notLoadedYet_loading', () => {
+    expect(gitFileDiffView(null, 'modified')).toEqual({ kind: 'loading' });
+  });
+
+  it('gitFileDiffView_untrackedRow_noteWithoutNeedingTheDiff', () => {
+    expect(gitFileDiffView(null, 'untracked')).toEqual({ kind: 'note', reason: 'untracked', text: t('chat.git.panel.diffUntracked') });
+  });
+
+  it('gitFileDiffView_untrackedAnswer_untrackedNote', () => {
+    expect(gitFileDiffView({ kind: 'untracked' }, 'modified')).toMatchObject({ kind: 'note', reason: 'untracked' });
+  });
+
+  it('gitFileDiffView_binary_binaryNote', () => {
+    expect(gitFileDiffView({ kind: 'binary' }, 'modified')).toEqual({ kind: 'note', reason: 'binary', text: t('chat.git.panel.diffBinary') });
+  });
+
+  it('gitFileDiffView_clean_cleanNote', () => {
+    expect(gitFileDiffView({ kind: 'clean' }, 'modified')).toEqual({ kind: 'note', reason: 'clean', text: t('chat.git.panel.diffClean') });
+  });
+
+  it('gitFileDiffView_changes_numberedLines', () => {
+    const view = gitFileDiffView(CHANGES, 'modified');
+
+    expect(view).toEqual({
+      kind: 'lines',
+      lines: [
+        { sign: ' ', text: 'uno', oldLine: 3, newLine: 3 },
+        { sign: '-', text: 'dos', oldLine: 4, newLine: null },
+        { sign: '+', text: 'DOS', oldLine: null, newLine: 4 },
+      ],
+    });
+  });
+
+  it('gitFileDiffView_changesWithoutHunks_cleanNote', () => {
+    expect(gitFileDiffView({ kind: 'changes', full: false, hunks: [] }, 'modified')).toMatchObject({ kind: 'note', reason: 'clean' });
+  });
+
+  it('gitFileDiffView_noGitAnswers_sameHintsAsThePanel', () => {
+    expect(gitFileDiffView({ kind: 'untrusted' }, 'modified')).toEqual({ kind: 'note', reason: 'untrusted', text: t('chat.git.panel.untrusted') });
+    expect(gitFileDiffView({ kind: 'no-repo' }, 'modified')).toEqual({ kind: 'note', reason: 'noRepo', text: t('chat.git.panel.noRepo') });
+    expect(gitFileDiffView({ kind: 'unavailable' }, 'modified')).toEqual({ kind: 'note', reason: 'unavailable', text: t('chat.git.panel.unavailable') });
   });
 });
 

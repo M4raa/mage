@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { GitFileDiff } from '@shared/git';
+import type { GitFileDiff, GitFileDiffMode } from '@shared/git';
 import { useT } from '../../i18n/uiLanguage';
 import { usePaneTabId } from '../paneContext';
 import { useWorkbenchStore } from '../workbenchStore';
@@ -24,11 +24,13 @@ export interface FileDiffParams {
   // Cambia cuando el fichero se vuelve a leer (una herramienta lo tocó, git cambió o se guardó): hay que volver a preguntar.
   readonly refreshKey: unknown;
   readonly setError: (message: string | null) => void;
+  // Ausente = el fichero entero como contexto (el visor de Ficheros); `hunks` = solo el contexto de cada cambio (panel Git).
+  readonly mode?: GitFileDiffMode;
 }
 
 // El diff del fichero según main. `null` mientras no se ha pedido o no ha llegado; una respuesta más vieja que otra ya
 // pedida se descarta, y al volver a preguntar se conserva la anterior hasta que llegue la nueva (sin parpadeo).
-export function useFileDiff({ docId, cwd, path, enabled, refreshKey, setError }: FileDiffParams): GitFileDiff | null {
+export function useFileDiff({ docId, cwd, path, enabled, refreshKey, setError, mode }: FileDiffParams): GitFileDiff | null {
   const tabId = usePaneTabId();
   const accountDir = useWorkbenchStore((s) => s.tabs.find((tab) => tab.id === tabId)?.accountId ?? null);
   const git = useWorkbenchStore((s) => s.gitByCwd[cwd]?.snapshot);
@@ -42,7 +44,7 @@ export function useFileDiff({ docId, cwd, path, enabled, refreshKey, setError }:
       setDiff(null);
       return;
     }
-    void window.mage.gitFileDiff({ cwd, accountDir, path }).then(
+    void window.mage.gitFileDiff({ cwd, accountDir, path, mode }).then(
       (next) => {
         if (request === requestRef.current) setDiff(next);
       },
@@ -50,7 +52,7 @@ export function useFileDiff({ docId, cwd, path, enabled, refreshKey, setError }:
         if (request === requestRef.current) setError(messageOf(err));
       },
     );
-  }, [ask, accountDir, cwd, path, refreshKey, setError]);
+  }, [ask, accountDir, cwd, path, mode, refreshKey, setError]);
   return diff;
 }
 

@@ -2,7 +2,7 @@
 // una ruta con espacios, tabuladores o saltos de linea no rompe nada. Tolerante a lo que no entiende
 // (una linea desconocida se salta), estricto con los numeros (un contador que no es entero lanza).
 
-import type { GitChangeKind, GitChangedFile, GitCommit, GitDiffHunk, GitLocalBranch, LineDelta } from '@shared/git';
+import type { GitChangeKind, GitChangedFile, GitCommit, GitDiffHunk, GitFileDiffMode, GitLocalBranch, LineDelta } from '@shared/git';
 import { foreignText, localized, type LocalizedText } from '@shared/i18n/localizedText';
 
 export interface GitStatusSummary {
@@ -279,6 +279,13 @@ const COMMIT_FIELDS = 5;
 const MS_PER_SECOND = 1000;
 // SHA-1 (40) o SHA-256 (64).
 const COMMIT_HASH_PATTERN = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
+
+// El modo de `git:fileDiff` que llega por IPC: ausente = `full`; cualquier otro valor lanza con el recibido.
+export function parseFileDiffMode(value: unknown): GitFileDiffMode {
+  if (value === undefined || value === 'full') return 'full';
+  if (value === 'hunks') return 'hunks';
+  throw new Error(`Modo de diff no válido: ${String(value)}`);
+}
 
 // `git log -z --format=%H%x1f%h%x1f%an%x1f%at%x1f%s`: un registro por commit, terminado en NUL.
 export function parseLog(stdout: string): readonly GitCommit[] {

@@ -1,5 +1,5 @@
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
-import type { GitCommit, GitFileDiff, GitRefs, GitRepoState, GitSnapshot } from '@shared/git';
+import type { GitCommit, GitFileDiff, GitFileDiffMode, GitRefs, GitRepoState, GitSnapshot } from '@shared/git';
 import {
   MAX_CHANGED_FILES,
   parseBranches,
@@ -59,9 +59,10 @@ export interface GitService {
   // Remoto de la rama actual (o `origin`), ya sin credenciales. null sin git, sin repo, sin confianza,
   // con la HEAD suelta o sin un remoto reconocible.
   remote(cwd: string, accountDir: string): Promise<GitRemoteRef | null>;
-  // El diff de un fichero contra HEAD (con el fichero entero como contexto si no es grande). Lanza con la ruta si cae
-  // fuera del repo; sin git, sin repo o sin confianza lo dice en `kind` y no ejecuta nada.
-  fileDiff(cwd: string, accountDir: string, path: string): Promise<GitFileDiff>;
+  // El diff de un fichero contra HEAD: con el fichero entero como contexto si no es grande (`full`, lo de siempre) o
+  // solo con 3 líneas alrededor de cada cambio (`hunks`). Lanza con la ruta si cae fuera del repo; sin git, sin repo o
+  // sin confianza lo dice en `kind` y no ejecuta nada.
+  fileDiff(cwd: string, accountDir: string, path: string, mode?: GitFileDiffMode): Promise<GitFileDiff>;
 }
 
 const READ_FLAGS = ['-c', 'core.fsmonitor=false'] as const;
@@ -155,7 +156,7 @@ class CachedGitService implements GitService {
     this.cache.clear();
   }
 
-  async fileDiff(cwd: string, accountDir: string, path: string): Promise<GitFileDiff> {
+  async fileDiff(cwd: string, accountDir: string, path: string, mode: GitFileDiffMode = 'full'): Promise<GitFileDiff> {
     if (path.trim().length === 0) throw new Error(`Ruta de fichero vacía al pedir su diff: ${JSON.stringify(path)}`);
     const gated = this.gate(cwd, accountDir);
     if (!('git' in gated)) return { kind: gated.kind };
@@ -165,7 +166,7 @@ class CachedGitService implements GitService {
     if (status.untracked > 0) return { kind: 'untracked' };
     // Sin commits no hay HEAD contra la que comparar.
     if (status.oid === null) return { kind: 'clean' };
-    const full = this.deps.byteLength(absolute) <= FULL_DIFF_MAX_BYTES;
+    const full = mode === 'full' && this.deps.byteLength(absolute) <= FULL_DIFF_MAX_BYTES;
     const context = full ? FULL_CONTEXT_FLAG : SHORT_CONTEXT_FLAG;
     const stdout = await this.read(gated.git, cwd, ['diff', '--no-color', '--no-textconv', '--no-ext-diff', context, 'HEAD', '--', pathspec]);
     const hunks = parseUnifiedDiff(stdout);

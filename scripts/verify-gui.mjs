@@ -10009,6 +10009,29 @@ const CHECKS = [
         await page.locator('[data-git-panel] [data-git-commit]').nth(2).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
         const panel = await readGitPanel(page);
         await page.screenshot({ path: path.join(CONFIG.outDir, 'g13-panel-git.png') });
+        // Pulsar una fila despliega su diff (una a la vez): el modificado enseña sus dos adiciones; el sin seguir, su línea.
+        const toggleOf = (file) => page.locator(`[data-git-panel] [data-git-file="${file}"] [data-git-file-toggle]`);
+        await toggleOf('a.txt').click();
+        await page.locator('[data-git-panel] [data-git-file="a.txt"] [data-diff]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const diffModificado = await page.evaluate(() => {
+          const row = document.querySelector('[data-git-panel] [data-git-file="a.txt"]');
+          const diff = row?.querySelector('[data-diff]');
+          return {
+            expanded: row?.querySelector('[data-git-file-toggle]')?.getAttribute('aria-expanded'),
+            additions: diff === null || diff === undefined ? -1 : [...diff.children].filter((n) => n.className.includes('bg-mg-diff-add-bg')).length,
+            deletions: diff === null || diff === undefined ? -1 : [...diff.children].filter((n) => n.className.includes('bg-mg-diff-del-bg')).length,
+          };
+        });
+        await page.screenshot({ path: path.join(CONFIG.outDir, 'g13-panel-git-diff.png') });
+        await toggleOf('sin-seguir.txt').click();
+        await page.locator('[data-git-panel] [data-git-file="sin-seguir.txt"] [data-git-diff-note="untracked"]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const diffSinSeguir = await page.evaluate(() => ({
+          modificado: document.querySelector('[data-git-panel] [data-git-file="a.txt"] [data-git-file-toggle]')?.getAttribute('aria-expanded'),
+          sinSeguir: document.querySelector('[data-git-panel] [data-git-file="sin-seguir.txt"] [data-git-file-toggle]')?.getAttribute('aria-expanded'),
+          diffsEnElPanel: document.querySelectorAll('[data-git-panel] [data-diff]').length,
+        }));
+        await toggleOf('sin-seguir.txt').click();
+        await page.locator('[data-git-panel] [data-git-file-diff]').waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
         await page.locator('[data-git-panel] [data-git-action="newBranch"]').click();
         await page.locator('[data-git-panel] [data-git-new-branch] input').fill('vg-panel');
         await page.locator('[data-git-panel] [data-git-create-branch]').click();
@@ -10030,10 +10053,12 @@ const CHECKS = [
           panel.commits.length === 3 && panel.commits.every((short) => short.length === 7) &&
           panel.actions.map((a) => a.mark).join(',') === 'fetch,pull,newBranch' &&
           mismoEstado(panel, selector) &&
+          diffModificado.expanded === 'true' && diffModificado.additions === 2 && diffModificado.deletions === 0 &&
+          diffSinSeguir.modificado === 'false' && diffSinSeguir.sinSeguir === 'true' && diffSinSeguir.diffsEnElPanel === 0 &&
           conRama.branch === 'vg-panel' &&
           conRama.actions.map((a) => a.mark).join(',') === 'fetch,pull,publish,newBranch' &&
           mismoEstado(conRama, selectorConRama);
-        return { ok, detail: `panel=${JSON.stringify(panel)} selector=${JSON.stringify(selector.actions)} conRama=${JSON.stringify(conRama.actions)}` };
+        return { ok, detail: `panel=${JSON.stringify(panel)} diffModificado=${JSON.stringify(diffModificado)} diffSinSeguir=${JSON.stringify(diffSinSeguir)} selector=${JSON.stringify(selector.actions)} conRama=${JSON.stringify(conRama.actions)}` };
       } finally {
         await page.evaluate(() => window.__mageDev.panelStore.getState().hidePanel('git'));
         await restorePrState(page, previo, rig.work);

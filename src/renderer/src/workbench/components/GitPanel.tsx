@@ -4,12 +4,15 @@ import type { GitChangeKind, GitRepoState } from '@shared/git';
 import type { MessageKey } from '@shared/i18n/messageKeys.generated';
 import { useT } from '../../i18n/uiLanguage';
 import { gitActionsView, type GitActionState } from '../gitActionsModel';
-import { gitPanelView, type GitPanelCommitRow, type GitPanelFileRow } from '../gitPanelModel';
+import { gitFileDiffView, gitPanelView, toggleExpandedFile, type GitPanelCommitRow, type GitPanelFileRow } from '../gitPanelModel';
 import { markGitPanelMounted } from '../gitPanelPresence';
 import { usePaneTabId } from '../paneContext';
+import { fileDocId } from '../planReferences';
 import { isTurnLive, useWorkbenchStore, type GitView } from '../workbenchStore';
 import { ACTION_ROWS } from './BranchMenu';
+import { DiffView } from './DiffView';
 import { Icon } from './Icon';
+import { useFileDiff } from './MarkedViewer';
 import { BUTTON, SECTION_TITLE } from './pr/PrPieces';
 import { Hint } from './TranscriptHint';
 import { useGitActionRunner } from './useGitActionRunner';
@@ -57,7 +60,7 @@ export function GitPanel(): React.JSX.Element | null {
       <Header tabId={tabId} branch={model.branch} sync={model.sync} />
       <ActionsBar tabId={tabId} cwd={cwd} view={view} snapshot={snapshot} />
       {view.error !== null && <ErrorLine tabId={tabId} text={view.error} />}
-      <ChangesSection title={model.changesTitle} files={model.files} truncatedNote={model.truncatedNote} />
+      <ChangesSection cwd={cwd} repoRoot={snapshot.repoRoot} headShort={snapshot.headShort} title={model.changesTitle} files={model.files} truncatedNote={model.truncatedNote} />
       <CommitsSection commits={model.commits} />
     </div>
   );
@@ -202,20 +205,29 @@ function NewBranchForm({ onCreate, onCancel }: { readonly onCreate: (name: strin
 }
 
 interface ChangesProps {
+  readonly cwd: string;
+  readonly repoRoot: string;
+  readonly headShort: string | null;
   readonly title: string;
   readonly files: readonly GitPanelFileRow[];
   readonly truncatedNote: string | null;
 }
 
-function ChangesSection({ title, files, truncatedNote }: ChangesProps): React.JSX.Element {
+// Una fila desplegada a la vez (pulsar la abierta la cierra). Si el fichero deja de estar en la lista (un commit, un
+// descarte), su despliegue deja de verse.
+function ChangesSection({ cwd, repoRoot, headShort, title, files, truncatedNote }: ChangesProps): React.JSX.Element {
   const t = useT();
+  const [expanded, setExpanded] = useState<string | null>(null);
+  const open = files.some((row) => row.path === expanded) ? expanded : null;
   return (
     <section data-git-section="changes">
       <h3 className={SECTION_TITLE}>{title}</h3>
       {files.length === 0 && <p className="px-[10px] py-[4px] text-[11px] text-mg-muted">{t('chat.git.panel.noChanges')}</p>}
       <ul className="flex flex-col">
         {files.map((row) => (
-          <FileRow key={`${row.kind}:${row.path}`} row={row} />
+          <FileRow key={`${row.kind}:${row.path}`} row={row} expanded={open === row.path} onToggle={() => setExpanded(toggleExpandedFile(open, row.path))}>
+            <FileDiff cwd={cwd} repoRoot={repoRoot} headShort={headShort} row={row} />
+          </FileRow>
         ))}
       </ul>
       {truncatedNote !== null && <p data-git-truncated className="px-[10px] py-[4px] text-[10px] text-mg-ter">{truncatedNote}</p>}
@@ -223,23 +235,60 @@ function ChangesSection({ title, files, truncatedNote }: ChangesProps): React.JS
   );
 }
 
-function FileRow({ row }: { readonly row: GitPanelFileRow }): React.JSX.Element {
+interface FileRowProps {
+  readonly row: GitPanelFileRow;
+  readonly expanded: boolean;
+  readonly onToggle: () => void;
+  readonly children: React.ReactNode; // el diff, que solo se monta con la fila abierta
+}
+
+function FileRow({ row, expanded, onToggle, children }: FileRowProps): React.JSX.Element {
   const t = useT();
   const kindLabel = t(KIND_LABELS[row.kind]);
   const name = row.origin === null ? row.path : `${row.origin} → ${row.path}`;
   return (
-    <li data-git-file={row.path} data-git-file-state={row.kind} className={ROW_CLASS}>
-      <span aria-label={kindLabel} data-tip={kindLabel} className={`w-[10px] shrink-0 text-center font-mono ${KIND_TONES[row.kind]}`}>
-        {row.letter}
-      </span>
-      <span data-tip={name} className="min-w-0 flex-1 truncate font-mono text-mg-body">{name}</span>
-      {row.counts !== null && (
-        <span data-git-file-counts className="inline-flex shrink-0 gap-[5px] font-mono text-[10px]">
-          <span className="text-mg-diff-add">{`+${row.counts.added}`}</span>
-          <span className="text-mg-diff-del">{`−${row.counts.removed}`}</span>
+    <li data-git-file={row.path} data-git-file-state={row.kind} className="flex flex-col">
+      <button type="button" data-git-file-toggle aria-expanded={expanded} onClick={onToggle} className={`${ROW_CLASS} w-full text-left hover:bg-mg-hover`}>
+        <Icon name="chevron" size={9} className={`shrink-0 text-mg-muted transition-transform ${expanded ? 'rotate-90' : ''}`} />
+        <span aria-label={kindLabel} data-tip={kindLabel} className={`w-[10px] shrink-0 text-center font-mono ${KIND_TONES[row.kind]}`}>
+          {row.letter}
         </span>
-      )}
+        <span data-tip={name} className="min-w-0 flex-1 truncate font-mono text-mg-body">{name}</span>
+        {row.counts !== null && (
+          <span data-git-file-counts className="inline-flex shrink-0 gap-[5px] font-mono text-[10px]">
+            <span className="text-mg-diff-add">{`+${row.counts.added}`}</span>
+            <span className="text-mg-diff-del">{`−${row.counts.removed}`}</span>
+          </span>
+        )}
+      </button>
+      {expanded && children}
     </li>
+  );
+}
+
+interface FileDiffProps {
+  readonly cwd: string;
+  readonly repoRoot: string;
+  readonly headShort: string | null;
+  readonly row: GitPanelFileRow;
+}
+
+// El diff de un fichero (con 3 líneas de contexto) en el visor común. Se vuelve a pedir cuando cambia el commit de
+// HEAD o lo que git cuenta del fichero. Un fichero sin seguir no pregunta a main: la fila ya dice por qué no hay diff.
+function FileDiff({ cwd, repoRoot, headShort, row }: FileDiffProps): React.JSX.Element {
+  const t = useT();
+  const [error, setError] = useState<string | null>(null);
+  const docId = fileDocId(row.path, repoRoot);
+  const refreshKey = `${headShort ?? ''}|${row.kind}|${row.counts?.added ?? ''}|${row.counts?.removed ?? ''}`;
+  const diff = useFileDiff({ docId, cwd, path: docId, enabled: row.kind !== 'untracked', refreshKey, setError, mode: 'hunks' });
+  const view = gitFileDiffView(diff, row.kind);
+  return (
+    <div data-git-file-diff className="border-y border-mg-border-subtle">
+      {error !== null && <p role="alert" data-git-diff-note="error" className="px-[10px] py-[4px] text-[10.5px] text-mg-danger">{error}</p>}
+      {error === null && view.kind === 'loading' && <p data-git-diff-note="loading" className="px-[10px] py-[4px] text-[10.5px] text-mg-muted">{t('chat.git.panel.diffLoading')}</p>}
+      {error === null && view.kind === 'note' && <p data-git-diff-note={view.reason} className="px-[10px] py-[4px] text-[10.5px] text-mg-muted">{view.text}</p>}
+      {error === null && view.kind === 'lines' && <DiffView lines={view.lines} path={row.path} />}
+    </div>
   );
 }
 

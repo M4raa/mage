@@ -291,6 +291,27 @@ describe('createGitService.fileDiff', () => {
     expect(diffArgs).not.toContain(FULL_CONTEXT_FLAG);
   });
 
+  it('fileDiff_hunksMode_usesU3WithoutMeasuringTheFile', async () => {
+    const run = fakeRunner({ status: TRACKED_STATUS, diff: FILE_DIFF });
+    const byteLength = vi.fn(() => 10);
+
+    const result = await createGitService(deps({ run, byteLength })).fileDiff('/r', '/acc', 'a.txt', 'hunks');
+
+    expect(result).toMatchObject({ kind: 'changes', full: false });
+    const diffArgs = run.mock.calls.map((call) => call[1]).find((args) => args.includes('diff'));
+    expect(diffArgs).toEqual(['-c', 'core.fsmonitor=false', 'diff', '--no-color', '--no-textconv', '--no-ext-diff', '-U3', 'HEAD', '--', ':(top,literal)a.txt']);
+    expect(byteLength).not.toHaveBeenCalled();
+  });
+
+  it('fileDiff_explicitFullMode_sameAsDefault', async () => {
+    const run = fakeRunner({ status: TRACKED_STATUS, diff: FILE_DIFF });
+
+    const result = await createGitService(deps({ run })).fileDiff('/r', '/acc', 'a.txt', 'full');
+
+    expect(result).toMatchObject({ kind: 'changes', full: true });
+    expect(run.mock.calls.map((call) => call[1]).find((args) => args.includes('diff'))).toContain(FULL_CONTEXT_FLAG);
+  });
+
   it('fileDiff_atFullBytesLimit_stillFull', async () => {
     const run = fakeRunner({ status: TRACKED_STATUS, diff: FILE_DIFF });
 

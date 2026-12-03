@@ -1,7 +1,8 @@
-import type { GitChangedFile, GitChangeKind, GitCommit, GitRepoState, GitSnapshot, LineDelta } from '@shared/git';
+import type { GitChangedFile, GitChangeKind, GitCommit, GitFileDiff, GitRepoState, GitSnapshot, LineDelta } from '@shared/git';
 import { t } from '../i18n/uiLanguage';
 import { gitChip, gitSyncText } from './chatInfoView';
 import { relativeTime } from './conversationList';
+import { parseStructuredPatch, type DiffLine } from './diffLines';
 
 // Lo que pinta el panel Git: la cabecera de la rama, los ficheros con cambios (estado y +/−) y los últimos commits,
 // o el aviso de por qué no hay nada que enseñar. PURO: datos del estado de git -> filas.
@@ -70,6 +71,53 @@ const NOT_A_REPO_REASONS: Readonly<Record<Exclude<GitSnapshot['kind'], 'repo'>, 
   'no-repo': 'noRepo',
   untrusted: 'untrusted',
 };
+
+// El fichero desplegado tras pulsar la fila de `path`: una sola a la vez; pulsar la ya abierta la cierra.
+export function toggleExpandedFile(current: string | null, path: string): string | null {
+  return current === path ? null : path;
+}
+
+export type GitFileDiffNoteReason = 'untracked' | 'binary' | 'clean' | GitPanelHintReason;
+
+// Lo que se ve bajo la fila de un fichero desplegado: esperando a main, una línea que dice por qué no hay diff, o las
+// líneas del diff para el visor común.
+export type GitFileDiffView =
+  | { readonly kind: 'loading' }
+  | { readonly kind: 'note'; readonly reason: GitFileDiffNoteReason; readonly text: string }
+  | { readonly kind: 'lines'; readonly lines: readonly DiffLine[] };
+
+// `diff` es lo que contestó main (null: aún no ha llegado o no se pidió). Un fichero sin seguir no tiene contra qué
+// comparar: la fila basta para decirlo, sin preguntar a main.
+export function gitFileDiffView(diff: GitFileDiff | null, fileKind: GitChangeKind): GitFileDiffView {
+  if (fileKind === 'untracked') return diffNote('untracked');
+  if (diff === null) return { kind: 'loading' };
+  if (diff.kind === 'changes') {
+    const lines = parseStructuredPatch(diff.hunks);
+    return lines === null ? diffNote('clean') : { kind: 'lines', lines };
+  }
+  return diffNote(NOTE_OF_ANSWER[diff.kind]);
+}
+
+// Lo que dice la línea según la respuesta de main (sin git, sin repo o sin confianza dicen lo mismo que el panel).
+const NOTE_OF_ANSWER: Readonly<Record<Exclude<GitFileDiff['kind'], 'changes'>, GitFileDiffNoteReason>> = {
+  untracked: 'untracked',
+  binary: 'binary',
+  clean: 'clean',
+  unavailable: 'unavailable',
+  'no-repo': 'noRepo',
+  untrusted: 'untrusted',
+};
+
+const DIFF_NOTE_TEXTS = {
+  untracked: () => t('chat.git.panel.diffUntracked'),
+  binary: () => t('chat.git.panel.diffBinary'),
+  clean: () => t('chat.git.panel.diffClean'),
+  ...HINT_TEXTS,
+} as const satisfies Readonly<Record<GitFileDiffNoteReason, () => string>>;
+
+function diffNote(reason: GitFileDiffNoteReason): GitFileDiffView {
+  return { kind: 'note', reason, text: DIFF_NOTE_TEXTS[reason]() };
+}
 
 function fileRow(file: GitChangedFile, stats: GitRepoState['fileStats']): GitPanelFileRow {
   // Lo sin seguir no tiene contra qué contar y los binarios no entran en `fileStats`.
