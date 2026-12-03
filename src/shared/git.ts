@@ -10,8 +10,18 @@ export interface GitChangedFile {
   readonly kind: GitChangeKind;
 }
 
+// Líneas añadidas y borradas de un fichero respecto a HEAD.
+export interface LineDelta {
+  readonly added: number;
+  readonly removed: number;
+}
+
 export interface GitRepoState {
   readonly kind: 'repo';
+  readonly repoRoot: string; // raíz del repo (con las barras del SO); las rutas de `fileStats` cuelgan de ella
+  // Líneas por fichero seguido y con cambios, de `diff --numstat HEAD`: clave = ruta relativa a `repoRoot` con `/`
+  // (la ruta nueva en un renombrado; los binarios no entran).
+  readonly fileStats: Readonly<Record<string, LineDelta>>;
   readonly branch: string | null; // null con la HEAD suelta
   readonly detached: boolean;
   readonly headShort: string | null; // 7 caracteres del commit; null en un repo sin commits
@@ -78,3 +88,28 @@ export type GitActionKind = GitAction['kind'];
 export interface GitActionParams extends GitParams {
   readonly action: GitAction;
 }
+
+// Un hunk del diff de un fichero, con la forma que ya entiende `parseStructuredPatch`: `lines` van prefijadas con
+// `+`, `-` o un espacio (el contexto).
+export interface GitDiffHunk {
+  readonly oldStart: number;
+  readonly oldLines: number;
+  readonly newStart: number;
+  readonly newLines: number;
+  readonly lines: readonly string[];
+}
+
+export interface GitFileDiffParams extends GitParams {
+  // Ruta del fichero, absoluta o relativa a `cwd`; main exige que caiga dentro del repo y lanza con ella si no.
+  readonly path: string;
+}
+
+// El diff de UN fichero contra HEAD, para marcar sus líneas cambiadas en Ficheros:
+//   - `unavailable` / `no-repo` / `untrusted` -> sin git, sin repo o sin confianza (no se ejecuta nada).
+//   - `untracked` -> git no lo sigue (creado): no hay contra qué comparar.
+//   - `clean`     -> sin cambios respecto a HEAD (o ignorado).
+//   - `binary`    -> git lo trata como binario.
+//   - `changes`   -> los hunks; `full` = con el fichero ENTERO como contexto, o solo con 3 líneas de contexto si es grande.
+export type GitFileDiff =
+  | { readonly kind: 'unavailable' | 'no-repo' | 'untrusted' | 'untracked' | 'clean' | 'binary' }
+  | { readonly kind: 'changes'; readonly hunks: readonly GitDiffHunk[]; readonly full: boolean };

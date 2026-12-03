@@ -5,6 +5,8 @@ import { gitActionRefusal, gitActionsView, type GitActionsContext, type GitActio
 
 const SNAPSHOT: GitRepoState = {
   kind: 'repo',
+  repoRoot: '/r',
+  fileStats: {},
   branch: 'main',
   detached: false,
   headShort: 'abc1234',

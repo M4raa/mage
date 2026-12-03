@@ -4,6 +4,8 @@ import { aheadBehindBadge, branchMenuModel, branchMenuPlacement, MENU_MAX_HEIGHT
 
 const SNAPSHOT: GitRepoState = {
   kind: 'repo',
+  repoRoot: '/r',
+  fileStats: {},
   branch: 'main',
   detached: false,
   headShort: 'abc1234',

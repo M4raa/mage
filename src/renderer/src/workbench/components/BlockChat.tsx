@@ -32,6 +32,7 @@ import { artifactCardFrom } from '../artifactView';
 import { delegationCardFrom } from '../delegationView';
 import { DelegationCard } from './DelegationCard';
 import { fileCardFrom } from '../fileCardView';
+import { ChatMedia } from './ChatMedia';
 import { FileCard } from './FileCard';
 import { SentAttachmentCards } from './SentAttachmentCards';
 import { splitSentAttachments } from '../sentAttachments';
@@ -1393,6 +1394,7 @@ function AgentBlock({
           {block.streaming && (
             <span className="mg-blink ml-[3px] inline-block h-[14px] w-[8px] translate-y-[2px] bg-mg-focus" />
           )}
+          {!block.streaming && <ChatMedia text={text} />}
         </div>
       </div>
     </div>

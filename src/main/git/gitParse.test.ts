@@ -9,10 +9,12 @@ import {
   parseLocalBranches,
   parseLog,
   parseNumstat,
+  parseNumstatFiles,
   parseRemoteBranches,
   parseRemoteUrl,
   parseStatusEntries,
   parseStatusV2,
+  parseUnifiedDiff,
   parseWorktreeList,
   pickRemoteUrl,
   publishRemote,
@@ -245,6 +247,37 @@ describe('parseNumstat', () => {
   it('parseNumstat_vacia_ceros', () => {
     expect(parseNumstat('')).toEqual({ added: 0, removed: 0, files: 0, binaryFiles: 0 });
   });
+
+  it('parseNumstat_sumsFromFiles_sameTotalsAsBefore', () => {
+    const out = ['12\t3\tsrc/a.ts', '-\t-\tlogo.png', '4\t2\t', 'viejo.ts', 'nuevo.ts', ''].join(Z);
+    const files = parseNumstatFiles(out);
+    const summed = [...files.values()].reduce((sum, delta) => ({ added: sum.added + delta.added, removed: sum.removed + delta.removed }), { added: 0, removed: 0 });
+
+    expect(parseNumstat(out)).toEqual({ ...summed, files: 3, binaryFiles: 1 });
+  });
+});
+
+describe('parseNumstatFiles', () => {
+  it('parseNumstatFiles_twoFiles_mapByPath', () => {
+    const out = ['12\t3\tsrc/a.ts', '0\t7\tsrc/con\ttab.ts', ''].join(Z);
+
+    expect(parseNumstatFiles(out)).toEqual(new Map([['src/a.ts', { added: 12, removed: 3 }], ['src/con\ttab.ts', { added: 0, removed: 7 }]]));
+  });
+
+  it('parseNumstatFiles_rename_keyedByNewPath', () => {
+    const out = ['4\t2\t', 'viejo.ts', 'nuevo.ts', '1\t0\totro.ts', ''].join(Z);
+
+    expect([...parseNumstatFiles(out).keys()]).toEqual(['nuevo.ts', 'otro.ts']);
+    expect(parseNumstatFiles(out).get('nuevo.ts')).toEqual({ added: 4, removed: 2 });
+  });
+
+  it('parseNumstatFiles_binary_skipped', () => {
+    expect([...parseNumstatFiles(['-\t-\tlogo.png', '1\t1\ta.ts', ''].join(Z)).keys()]).toEqual(['a.ts']);
+  });
+
+  it('parseNumstatFiles_empty_emptyMap', () => {
+    expect(parseNumstatFiles('').size).toBe(0);
+  });
 });
 
 describe('parseBranches', () => {
@@ -428,5 +461,75 @@ describe('worktreeSlug', () => {
 
   it('worktreeSlug_palabraLarguisima_seRecorta', () => {
     expect(worktreeSlug('a'.repeat(100)).length).toBe(40);
+  });
+});
+
+// Salida real de `git diff --no-color -U1000000 HEAD -- <ruta>` (git 2.55).
+const FULL_DIFF = [
+  'diff --git a/a.txt b/a.txt',
+  'index 8c85792..a976e5c 100644',
+  '--- a/a.txt',
+  '+++ b/a.txt',
+  '@@ -1,4 +1,5 @@',
+  ' uno',
+  '-dos',
+  '+DOS',
+  ' tres',
+  ' cuatro',
+  '+cinco',
+  '\\ No newline at end of file',
+  '',
+].join('\n');
+
+describe('parseUnifiedDiff', () => {
+  it('parseUnifiedDiff_fullContextSingleHunk_linesWithSigns', () => {
+    expect(parseUnifiedDiff(FULL_DIFF)).toEqual([
+      { oldStart: 1, oldLines: 4, newStart: 1, newLines: 5, lines: [' uno', '-dos', '+DOS', ' tres', ' cuatro', '+cinco'] },
+    ]);
+  });
+
+  it('parseUnifiedDiff_twoHunks_both', () => {
+    const out = ['diff --git a/x b/x', '--- a/x', '+++ b/x', '@@ -1,2 +1,2 @@ function f()', ' a', '-b', '+B', '@@ -10,2 +10,3 @@', ' j', '+k', ' l', ''].join('\n');
+
+    const hunks = parseUnifiedDiff(out);
+
+    expect(hunks).toHaveLength(2);
+    expect(hunks[0]).toMatchObject({ oldStart: 1, newStart: 1, lines: [' a', '-b', '+B'] });
+    expect(hunks[1]).toMatchObject({ oldStart: 10, oldLines: 2, newStart: 10, newLines: 3, lines: [' j', '+k', ' l'] });
+  });
+
+  it('parseUnifiedDiff_headerWithoutCounts_countsOne', () => {
+    const out = ['--- a/x', '+++ b/x', '@@ -5 +5 @@', '-viejo', '+nuevo', ''].join('\n');
+
+    expect(parseUnifiedDiff(out)).toEqual([{ oldStart: 5, oldLines: 1, newStart: 5, newLines: 1, lines: ['-viejo', '+nuevo'] }]);
+  });
+
+  it('parseUnifiedDiff_noNewlineMarker_notALine', () => {
+    const hunks = parseUnifiedDiff(FULL_DIFF);
+
+    expect(hunks[0]?.lines.some((line) => line.startsWith('\\'))).toBe(false);
+  });
+
+  it('parseUnifiedDiff_empty_noHunks', () => {
+    expect(parseUnifiedDiff('')).toEqual([]);
+    expect(parseUnifiedDiff('diff --git a/x b/x\nold mode 100644\nnew mode 100755\n')).toEqual([]);
+  });
+
+  it('parseUnifiedDiff_removedLineStartingWithDashes_keptAsLine', () => {
+    const out = ['--- a/x', '+++ b/x', '@@ -1,2 +1,1 @@', '--- viejo', ' queda', ''].join('\n');
+
+    expect(parseUnifiedDiff(out)[0]?.lines).toEqual(['--- viejo', ' queda']);
+  });
+
+  it('parseUnifiedDiff_crlfLines_carriageReturnStripped', () => {
+    const out = ['@@ -1,2 +1,2 @@', ' a\r', '-b\r', '+c\r', ''].join('\n');
+
+    expect(parseUnifiedDiff(out)[0]?.lines).toEqual([' a', '-b', '+c']);
+  });
+
+  it('parseUnifiedDiff_deletionAtStartOfFile_zeroStart', () => {
+    const out = ['@@ -1,2 +0,0 @@', '-a', '-b', ''].join('\n');
+
+    expect(parseUnifiedDiff(out)).toEqual([{ oldStart: 1, oldLines: 2, newStart: 0, newLines: 0, lines: ['-a', '-b'] }]);
   });
 });

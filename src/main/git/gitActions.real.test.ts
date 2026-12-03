@@ -31,6 +31,7 @@ function realActions() {
     baseEnv: process.env,
     now: Date.now,
     statMtime: (path) => (existsSync(path) ? statSync(path).mtimeMs : null),
+    byteLength: (path) => statSync(path).size,
   });
   const actions = createGitActions({
     findBin: () => 'git',

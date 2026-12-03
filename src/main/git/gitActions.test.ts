@@ -9,6 +9,8 @@ const LOCAL_MS = 10_000;
 
 const REPO: GitRepoState = {
   kind: 'repo',
+  repoRoot: '/r',
+  fileStats: {},
   branch: 'main',
   detached: false,
   headShort: 'abc1234',
