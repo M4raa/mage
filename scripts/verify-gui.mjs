@@ -2765,7 +2765,7 @@ const CHECKS = [
       const section = page.locator('[data-agy-usage="true"]');
       await section.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
       const medido = await section.evaluate((node) => ({
-        titulo: /ANTIGRAVITY/.test(node.textContent ?? ''),
+        titulo: /Antigravity/.test(node.textContent ?? ''),
         barras: (node.textContent ?? '').match(/\d+% ·/g)?.length ?? 0,
         grupos: ['Gemini Models', 'Claude and GPT models'].filter((g) => (node.textContent ?? '').includes(g)).length,
       }));
@@ -11081,7 +11081,7 @@ const CHECKS = [
         // Ninguno puede negar que hay conversacion...
         !textos.some((t) => t.includes(ui('chat.memory.noConversation'))) &&
         // ...Contexto y Logs tienen que enseñar CONTENIDO de la transcripcion cargada...
-        medido.paneles[contextName].includes('TOKENS') &&
+        medido.paneles[contextName].includes(ui('chat.context.consumedTitle').split(' ')[0]) &&
         medido.paneles.Logs.length > 20 &&
         // ...y MCP, que de verdad no puede saberlo sin sesion, tiene que decir POR QUE en vez de
         // afirmar en falso que esta conversacion no cargo ninguno.
