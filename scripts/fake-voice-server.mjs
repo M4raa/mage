@@ -16,7 +16,8 @@
 // valor), `userAgent`, `keyterms`, bytes de audio, número de `KeepAlive` y si llegó `CloseStream`.
 //
 // Uso a mano: node scripts/fake-voice-server.mjs [--scenario ok]
-//             y MAGE_TEST_VOICE_URL con la URL que imprime, con la app sin empaquetar.
+//             y MAGE_TEST_VOICE_URL con la URL que imprime y MAGE_TEST_HOME con una ruta absoluta de prueba, con la app sin
+//             empaquetar (sin el HOME de prueba la URL se ignora y el dictado iría al servidor real).
 
 import crypto from 'node:crypto';
 import http from 'node:http';
