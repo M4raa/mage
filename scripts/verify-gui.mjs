@@ -13698,9 +13698,8 @@ const CHECKS = [
     async run(page, { userDataDir }) {
       const T = 2;
       const medir = (w) => w.evaluate(async () => {
-        // Todas las pantallas si el navegador las da (Window Management); si no, solo la principal.
-        const details = typeof window.getScreenDetails === 'function' ? await window.getScreenDetails().catch(() => null) : null;
-        const pantallas = (details?.screens ?? [screen]).map((s) => ({ l: s.left ?? s.availLeft, t: s.top ?? s.availTop, w: s.width, h: s.height }));
+        // Se mide solo la pantalla principal para no pedir el permiso de gestión de ventanas, que la sesión por defecto deniega.
+        const pantallas = [{ l: screen.availLeft, t: screen.availTop, w: screen.width, h: screen.height }];
         return { x: window.screenX + Math.round((window.outerWidth - window.innerWidth) / 2), y: window.screenY, w: window.innerWidth, h: window.innerHeight, ax: screen.availLeft, ay: screen.availTop, aw: screen.availWidth, zoom: window.devicePixelRatio, pantallas };
       });
       const dentroDeAlgunaPantalla = (m) => m.pantallas.some((p) => m.x < p.l + p.w && m.x + m.w > p.l && m.y < p.t + p.h && m.y + m.h > p.t);
