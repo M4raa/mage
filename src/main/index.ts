@@ -318,6 +318,7 @@ import { SecretStore } from './secrets/secretStore';
 import type { VaultStatus } from './secrets/vaultGate';
 import { assessVaultForProcess } from './secrets/vaultBootstrap';
 import { isCommandOnPath, isExecutableFile } from './os/commandOnPath';
+import { installMediaPermissionHandlers } from './os/mediaPermissions';
 import {
   migrateLegacyProviderKeys,
   parseApiKeySetParams,
@@ -2505,6 +2506,9 @@ function titleBarOverlayFromTheme(): { color: string; symbolColor: string; heigh
   };
 }
 
+// Los `webContents` de las ventanas del workbench: la política de permisos de la sesión por defecto solo da el micrófono a estos.
+const workbenchContents = new WeakSet<Electron.WebContents>();
+
 // Crea UNA ventana del workbench con el aislamiento de seguridad obligatorio: contextIsolation
 // activado y sin nodeIntegration -> el renderer no toca Node/procesos. Es la UNICA fabrica de
 // ventanas del workbench: la principal y las secundarias salen de aqui, asi que comparten
@@ -2548,6 +2552,7 @@ function createWorkbenchWindow(windowId: string, placement?: WindowPlacement): B
       sandbox: true,
     },
   });
+  workbenchContents.add(window.webContents);
   // La ventana solo carga el renderer de Mage: soltar un enlace o un .html no la lleva a otra página con el preload.
   installNavigationGuard(window.webContents, (url) => isRendererUrl(url, { devUrl: process.env['ELECTRON_RENDERER_URL'], rendererDir }), logBlockedNavigation);
 
@@ -5073,6 +5078,7 @@ app.whenReady().then(async () => {
 
   if (process.platform === 'win32') app.setAppUserModelId(app.isPackaged ? WINDOWS_APP_USER_MODEL_ID : process.execPath);
   applyContentSecurityPolicy();
+  installMediaPermissionHandlers(session.defaultSession, (contents) => workbenchContents.has(contents), mainLog);
   // TODAS las ventanas (workbench, widget, debug y las que vengan): un enlace `target="_blank"` va al
   // navegador del sistema y nunca crea otra ventana. El artifact pone despues su propio `deny` y manda.
   app.on('web-contents-created', (_event, contents) => installExternalLinkHandler(contents, externalLinkDeps));

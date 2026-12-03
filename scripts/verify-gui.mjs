@@ -5241,6 +5241,45 @@ const CHECKS = [
     },
   },
   {
+    // Permisos de la sesion por defecto: Mage solo concede el microfono (audio) y escribir en el portapapeles. Medido:
+    // `getUserMedia({video:true})` NO distingue (en una maquina sin camara da `NotFoundError` con o sin handler, porque
+    // Chromium mira los dispositivos antes de pedir permiso), asi que lo que muerde es la CONSULTA de permisos
+    // (`navigator.permissions.query`, que pasa por el handler): sin el, camara, microfono y notificaciones salen
+    // `granted`. Con el, solo el microfono. Y copiar con el boton de la burbuja sigue funcionando con el portapapeles REAL:
+    // el boton solo dice «Copiado» si `writeText` resolvio. No se pide audio ni se pulsa Enter.
+    name: 'Medios: la ventana de Mage no puede pedir la camara y copiar sigue funcionando',
+    state: { tabs: 1 },
+    async run(page) {
+      const previo = await page.evaluate(() => window.__mageDev.store.getState().blocksByChat);
+      const camara = await page.evaluate(async () => {
+        try {
+          const stream = await navigator.mediaDevices.getUserMedia({ video: true });
+          stream.getTracks().forEach((track) => track.stop());
+          return 'concedida';
+        } catch (err) {
+          return err instanceof Error ? err.name : String(err);
+        }
+      });
+      await hydrateBlocks(page, [{ kind: 'user', id: 'vg-md-u', text: 'texto para copiar', time: '12:00', attachments: [] }]);
+      const boton = page.locator(`button[data-copy-button="true"][aria-label="${cssAttr(ui('chat.copy.userMessage'))}"]`);
+      await boton.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+      await boton.click();
+      const copiado = await page
+        .getByRole('button', { name: ui('chat.copy.copied'), exact: true })
+        .waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs })
+        .then(() => true, () => false);
+      await page.evaluate((estado) => window.__mageDev.store.setState({ blocksByChat: estado }), previo);
+      const consultas = await page.evaluate(async () => {
+        const estado = async (name) => navigator.permissions.query({ name }).then((s) => s.state, (err) => String(err));
+        return { camera: await estado('camera'), microphone: await estado('microphone'), notifications: await estado('notifications') };
+      });
+      // La camara nunca se abre: o la deniega el handler o no hay dispositivo; lo que no puede dar es un stream.
+      const camaraCerrada = camara === 'NotAllowedError' || camara === 'NotFoundError';
+      const consultasOk = consultas.camera === 'denied' && consultas.microphone === 'granted' && consultas.notifications === 'denied';
+      return { ok: camaraCerrada && consultasOk && copiado, detail: `getUserMedia({video:true})=${camara} copiado=${copiado} consultas=${JSON.stringify(consultas)}` };
+    },
+  },
+  {
     // P-028, 25 (+13): un mensaje nuevo del usuario lleva al final aunque el chat estuviera arriba del
     // todo. Se anade el bloque por el store (lo mismo que hace `sendActiveMessage`); NUNCA Enter.
     name: 'P-028 25: un mensaje nuevo del usuario aterriza al fondo aunque se hubiera subido',
@@ -7244,8 +7283,9 @@ const CHECKS = [
       const trasAtajos = await promptText(page);
       const eventos = await page.evaluate(() => window.__mgClip);
       // Si el SO no dejo copiar, se comprueba la parte de Mage con un pegado equivalente: el editor
-      // tiene que insertar en el cursor lo que venga en el evento.
-      if (portapapeles !== 'mage') {
+      // tiene que insertar en el cursor lo que venga en el evento. Se decide por lo que PEGO `Ctrl+V` y no por lo que
+      // lee la pagina: desde que la sesion por defecto solo concede escribir en el portapapeles, `readText` se rechaza.
+      if (trasAtajos !== 'magemage') {
         await page.evaluate(() => {
           const dt = new DataTransfer();
           dt.setData('text/plain', 'mage');
@@ -9584,9 +9624,13 @@ const CHECKS = [
       // es un recurso EXCLUSIVO del SO y cualquier proceso que lo toque entre medias gana la carrera
       // (mismo motivo documentado en la comprobacion de copiar del hilo). Una lectura unica convertia
       // eso en un fallo rojo que no era de la app.
+      // Desde que la sesion por defecto solo concede ESCRIBIR en el portapapeles, la ventana de Mage ya no puede leerlo
+      // (`readText` se rechaza): se cuenta como «no disponible» y no se reintenta. La copia la sigue probando «Copiado».
       let portapapeles = '';
       for (let i = 0; i < 20; i += 1) {
-        portapapeles = await page.evaluate(() => navigator.clipboard.readText().catch(() => '(sin permiso)'));
+        const leido = await page.evaluate(() => navigator.clipboard.readText().catch(() => null));
+        if (leido === null) break;
+        portapapeles = leido;
         if (portapapeles.length > 0) break;
         await page.waitForTimeout(50);
       }
