@@ -713,6 +713,7 @@
   "chat.git.panel.commits": "Últimos commits",
   "chat.git.panel.commitsLoading": "Leyendo los commits…",
   "chat.git.panel.createBranch": "Crear",
+  "chat.git.panel.dismissError": "Cerrar el aviso",
   "chat.git.panel.kind.added": "Añadido al índice",
   "chat.git.panel.kind.conflict": "En conflicto",
   "chat.git.panel.kind.deleted": "Borrado",

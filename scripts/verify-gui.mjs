@@ -10080,6 +10080,14 @@ const CHECKS = [
         }, rig.work, { timeout: CONFIG.actionTimeoutMs });
         await closeBranchMenu(page);
         const desdeSelector = await medir();
+        // Un refresco del estado no borra el fallo; el botón de cerrar sí.
+        await page.evaluate(() => {
+          const state = window.__mageDev.store.getState();
+          return state.refreshGit(state.activeTabId);
+        });
+        const trasRefresco = await medir();
+        await page.locator('[data-git-error] [data-git-error-dismiss]').click();
+        await page.locator('[data-git-error]').waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
         await page.evaluate(() => window.__mageDev.panelStore.getState().hidePanel('git'));
         await page.locator('[data-git-panel]').first().waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
         await openBranchMenu(page);
@@ -10090,8 +10098,9 @@ const CHECKS = [
         const ok =
           desdePanel.alertas === 1 && desdePanel.avisos === 0 && desdePanel.apariciones === 1 &&
           desdeSelector.alertas === 1 && desdeSelector.avisos === 0 && desdeSelector.apariciones === 1 &&
+          trasRefresco.alertas === 1 && trasRefresco.avisos === 0 &&
           sinPanel.alertas === 0 && sinPanel.avisos === 1 && sinPanel.apariciones === 1;
-        return { ok, detail: `desdePanel=${JSON.stringify(desdePanel)} desdeSelector=${JSON.stringify(desdeSelector)} sinPanel=${JSON.stringify(sinPanel)}` };
+        return { ok, detail: `desdePanel=${JSON.stringify(desdePanel)} desdeSelector=${JSON.stringify(desdeSelector)} trasRefresco=${JSON.stringify(trasRefresco)} sinPanel=${JSON.stringify(sinPanel)}` };
       } finally {
         await page.evaluate(() => window.__mageDev.panelStore.getState().hidePanel('git'));
         await restorePrState(page, previo, rig.work);

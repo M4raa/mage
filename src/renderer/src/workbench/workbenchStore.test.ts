@@ -3415,6 +3415,48 @@ describe('worktree de la pestaña (grupo D)', () => {
     expect(store.getState().gitByCwd['C:/proyecto']).toMatchObject({ busy: null, error: 'git se negó' });
   });
 
+  it('runGitAction_failureThenRefresh_errorSurvives', async () => {
+    const gitAction = vi.fn().mockRejectedValue(new Error('git se negó'));
+    const store = withRepo(sessionMage({ gitAction, gitStatus: vi.fn().mockResolvedValue(REPO_SNAPSHOT) }));
+    await expect(store.getState().runGitAction('a', { kind: 'fetch' })).rejects.toThrow('git se negó');
+
+    await store.getState().refreshGit('a');
+
+    expect(store.getState().gitByCwd['C:/proyecto']?.error).toBe('git se negó');
+  });
+
+  it('runGitAction_nextActionStarts_clearsPreviousError', async () => {
+    const gitAction = vi.fn().mockRejectedValueOnce(new Error('git se negó')).mockResolvedValue(undefined);
+    const store = withRepo(sessionMage({ gitAction, gitStatus: vi.fn().mockResolvedValue(REPO_SNAPSHOT) }));
+    await expect(store.getState().runGitAction('a', { kind: 'fetch' })).rejects.toThrow('git se negó');
+
+    await store.getState().runGitAction('a', { kind: 'fetch' });
+
+    expect(store.getState().gitByCwd['C:/proyecto']?.error).toBeNull();
+  });
+
+  it('refreshGit_folderNoLongerRepo_dropsError', async () => {
+    const gitAction = vi.fn().mockRejectedValue(new Error('git se negó'));
+    const gitStatus = vi.fn().mockResolvedValue(REPO_SNAPSHOT);
+    const store = withRepo(sessionMage({ gitAction, gitStatus }));
+    await expect(store.getState().runGitAction('a', { kind: 'fetch' })).rejects.toThrow('git se negó');
+    gitStatus.mockResolvedValue({ kind: 'no-repo' });
+
+    await store.getState().refreshGit('a');
+
+    expect(store.getState().gitByCwd['C:/proyecto']?.error).toBeNull();
+  });
+
+  it('dismissGitError_withError_clearsIt', async () => {
+    const gitAction = vi.fn().mockRejectedValue(new Error('git se negó'));
+    const store = withRepo(sessionMage({ gitAction, gitStatus: vi.fn().mockResolvedValue(REPO_SNAPSHOT) }));
+    await expect(store.getState().runGitAction('a', { kind: 'fetch' })).rejects.toThrow('git se negó');
+
+    store.getState().dismissGitError('a');
+
+    expect(store.getState().gitByCwd['C:/proyecto']?.error).toBeNull();
+  });
+
   it('runGitAction_success_refreshesStatusAndLoadedRefs', async () => {
     const gitAction = vi.fn().mockResolvedValue(undefined);
     const gitStatus = vi.fn().mockResolvedValue(REPO_SNAPSHOT);

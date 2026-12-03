@@ -330,6 +330,9 @@ export interface WorkbenchState extends PrState, PrActions, PrPanelStoreState, P
   // Fetch, pull, publicar, nueva rama, cambiar de rama o seguir una remota. Revalida con el modelo (no se fia de la
   // interfaz): si no procede lanza el motivo SIN llamar a main; si main falla, guarda el error en la vista y lo lanza.
   runGitAction: (tabId: string, action: GitAction) => Promise<void>;
+  // El fallo de la última acción se queda en la vista hasta que empiece la siguiente acción de esa carpeta o el
+  // usuario lo cierre; un refresco del estado no lo borra.
+  dismissGitError: (tabId: string) => void;
   // D27: deja en el input el prompt de commit, SIN enviarlo.
   insertCommitPrompt: (tabId: string) => void;
   // Worktrees (grupo D): la casilla de antes del primer mensaje y «Traer la base» (merge, nunca rebase).
@@ -1346,10 +1349,11 @@ export interface GitView {
   readonly error: string | null; // la ultima accion que fallo, con el mensaje de main
 }
 
-// Vista nueva tras releer el estado: ramas, commits y la accion en curso se conservan mientras siga habiendo repo.
+// Vista nueva tras releer el estado: ramas, commits, la accion en curso y el fallo de la ultima accion se
+// conservan mientras siga habiendo repo (el fallo solo lo borra la siguiente accion o cerrarlo).
 function keepLoadedGit(previous: GitView | undefined, snapshot: GitSnapshot): GitView {
   const kept = snapshot.kind === 'repo' ? previous : undefined;
-  return { snapshot, refs: kept?.refs ?? null, log: kept?.log ?? null, busy: kept?.busy ?? null, error: null };
+  return { snapshot, refs: kept?.refs ?? null, log: kept?.log ?? null, busy: kept?.busy ?? null, error: kept?.error ?? null };
 }
 
 // Carpeta y parametros de git de una pestaña cuyo estado ya se leyo y es un repo; null en otro caso.
@@ -1878,6 +1882,11 @@ export function createWorkbenchStore(mage: MageClient) {
       const failed = error;
       set((s) => patchGitView(s, target.cwd, { error: failed }));
       throw new Error(failed);
+    },
+
+    dismissGitError: (tabId) => {
+      const cwd = get().tabs.find((t) => t.id === tabId)?.cwd ?? '';
+      set((s) => patchGitView(s, cwd, { error: null }));
     },
 
     insertCommitPrompt: (tabId) => insertPromptIntoDraft(get, tabId, COMMIT_PROMPT),

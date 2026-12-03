@@ -656,6 +656,7 @@
   "chat.git.panel.commits": { "description": "Título de la sección de commits recientes del panel Git (los últimos 20 de la rama).", "usage": "src/renderer/src/workbench/components/GitPanel.tsx", "maxLength": 24 },
   "chat.git.panel.commitsLoading": { "description": "Texto de la sección de commits del panel Git mientras se leen.", "usage": "src/renderer/src/workbench/components/GitPanel.tsx" },
   "chat.git.panel.createBranch": { "description": "Botón del panel Git que crea la rama con el nombre escrito en el campo de rama nueva.", "usage": "src/renderer/src/workbench/components/GitPanel.tsx", "maxLength": 14 },
+  "chat.git.panel.dismissError": { "description": "Nombre accesible y tooltip del botón que cierra el fallo de la última acción de git en el panel Git.", "usage": "src/renderer/src/workbench/components/GitPanel.tsx", "maxLength": 24 },
   "chat.git.panel.kind.added": { "description": "Nombre accesible de la letra «A» de un fichero añadido (nuevo en el índice) en el panel Git.", "usage": "src/renderer/src/workbench/components/GitPanel.tsx", "maxLength": 16 },
   "chat.git.panel.kind.conflict": { "description": "Nombre accesible de la letra «U» de un fichero con conflicto de fusión en el panel Git.", "usage": "src/renderer/src/workbench/components/GitPanel.tsx", "maxLength": 16 },
   "chat.git.panel.kind.deleted": { "description": "Nombre accesible de la letra «D» de un fichero borrado en el panel Git.", "usage": "src/renderer/src/workbench/components/GitPanel.tsx", "maxLength": 16 },

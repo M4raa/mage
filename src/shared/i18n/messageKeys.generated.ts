@@ -715,6 +715,7 @@ export interface MessageValues {
   readonly "chat.git.panel.commits": never;
   readonly "chat.git.panel.commitsLoading": never;
   readonly "chat.git.panel.createBranch": never;
+  readonly "chat.git.panel.dismissError": never;
   readonly "chat.git.panel.kind.added": never;
   readonly "chat.git.panel.kind.conflict": never;
   readonly "chat.git.panel.kind.deleted": never;

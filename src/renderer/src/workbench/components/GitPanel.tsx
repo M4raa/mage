@@ -56,11 +56,7 @@ export function GitPanel(): React.JSX.Element | null {
     <div data-git-panel="true" className="flex min-h-0 flex-1 flex-col overflow-y-auto">
       <Header tabId={tabId} branch={model.branch} sync={model.sync} />
       <ActionsBar tabId={tabId} cwd={cwd} view={view} snapshot={snapshot} />
-      {view.error !== null && (
-        <div data-git-error role="alert" className="px-[10px] py-[6px] text-[10.5px] text-mg-danger">
-          {view.error}
-        </div>
-      )}
+      {view.error !== null && <ErrorLine tabId={tabId} text={view.error} />}
       <ChangesSection title={model.changesTitle} files={model.files} truncatedNote={model.truncatedNote} />
       <CommitsSection commits={model.commits} />
     </div>
@@ -104,6 +100,27 @@ function Header({ tabId, branch, sync }: { readonly tabId: string; readonly bran
       <span data-git-sync className="min-w-0 flex-1 truncate text-mg-ter">{sync}</span>
       <button aria-label={t('chat.git.panel.reload')} data-tip={t('chat.git.panel.reload')} onClick={reload} className="text-mg-muted hover:text-mg-body">
         <Icon name="refresh" size={12} />
+      </button>
+    </div>
+  );
+}
+
+// El fallo de la última acción se queda hasta que empiece otra o se cierre aquí.
+function ErrorLine({ tabId, text }: { readonly tabId: string; readonly text: string }): React.JSX.Element {
+  const t = useT();
+  const dismissGitError = useWorkbenchStore((s) => s.dismissGitError);
+  return (
+    <div data-git-error role="alert" className="flex items-start gap-[6px] px-[10px] py-[6px] text-[10.5px] text-mg-danger">
+      <span className="min-w-0 flex-1">{text}</span>
+      <button
+        type="button"
+        data-git-error-dismiss
+        aria-label={t('chat.git.panel.dismissError')}
+        data-tip={t('chat.git.panel.dismissError')}
+        onClick={() => dismissGitError(tabId)}
+        className="shrink-0 text-mg-muted hover:text-mg-body"
+      >
+        <Icon name="close" size={11} />
       </button>
     </div>
   );
