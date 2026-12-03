@@ -143,4 +143,5 @@ async function main() {
   await runPlainGet(token, version);
 }
 
-main().catch((e) => { console.error(`sonda: ${e.message}`); process.exitCode = 1; });
+// Solo el nombre (y el código): el mensaje de undici cita el valor de la cabecera, o sea el token.
+main().catch((e) => { console.error(`sonda: ${e.name}${e.code === undefined ? '' : ` ${e.code}`}`); process.exitCode = 1; });

@@ -177,6 +177,41 @@ describe('VoiceService.start', () => {
   });
 });
 
+describe('VoiceService.start con un token que no se puede enviar', () => {
+  const MARKER = 'tok-FAKE-secreto';
+  const CONNECT_FAILED_MESSAGE = renderForLog(localized('voice.errors.connectFailed', { status: '—' }));
+
+  it('voiceService_tokenConSaltoDeLinea_rechazaSinElValorYNoDejaFlujo', async () => {
+    const log = vi.fn();
+    const ctx = setup({ readAccessToken: () => `${MARKER}\nX`, log });
+
+    const error = await ctx.start().catch((caught: unknown) => caught as Error);
+
+    expect(error).toBeInstanceOf(Error);
+    expect((error as Error).message).toContain(CONNECT_FAILED_MESSAGE);
+    expect((error as Error).message).not.toContain(MARKER);
+    expect(JSON.stringify(log.mock.calls)).not.toContain(MARKER);
+    expect(ctx.sockets).toHaveLength(0);
+    expect(ctx.service.owns(1, 'stream-1')).toBe(false);
+  });
+
+  it('voiceService_socketQueLanzaConElTokenEnElMensaje_rechazaSinElValorYNoDejaFlujo', async () => {
+    const log = vi.fn();
+    const createSocket = (): never => {
+      throw new TypeError(`Headers.append: "Bearer ${MARKER}" is an invalid header value.`);
+    };
+    const ctx = setup({ createSocket, log });
+
+    const error = await ctx.start().catch((caught: unknown) => caught as Error);
+
+    expect(error).toBeInstanceOf(Error);
+    expect((error as Error).message).toContain(CONNECT_FAILED_MESSAGE);
+    expect((error as Error).message).not.toContain(MARKER);
+    expect(JSON.stringify(log.mock.calls)).not.toContain(MARKER);
+    expect(ctx.service.owns(1, 'stream-1')).toBe(false);
+  });
+});
+
 describe('VoiceService con el flujo abierto', () => {
   it('voiceService_webContentsDestruido_cancela', async () => {
     const ctx = setup();

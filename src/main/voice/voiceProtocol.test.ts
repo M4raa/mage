@@ -55,6 +55,23 @@ describe('voiceHeaders', () => {
   it('voiceHeaders_tokenVacio_lanzaSinElToken', () => {
     expect(() => voiceHeaders({ token: '', cliVersion: '1.0.0', keyterms: '' })).toThrow(/token/);
   });
+
+  it.each(['tok-FAKE\nX', 'tok-FAKE\rX', 'tok-FAKE\0X', 'tok-FAKE X', 'tok-FAKE\x7fX', 'tok-FAKEñ'])(
+    'voiceHeaders_tokenConCaracterNoVisible_lanzaSinElValor (%j)',
+    (token) => {
+      const error = (() => {
+        try {
+          return voiceHeaders({ token, cliVersion: '1.0.0', keyterms: '' });
+        } catch (caught) {
+          return caught;
+        }
+      })();
+
+      expect(error).toBeInstanceOf(Error);
+      expect((error as Error).message).toMatch(/token/);
+      expect((error as Error).message).not.toContain('tok-FAKE');
+    },
+  );
 });
 
 describe('parseVoiceMessage', () => {

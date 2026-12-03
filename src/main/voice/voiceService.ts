@@ -110,10 +110,21 @@ export class VoiceService {
     if (this.generations.get(senderId) !== generation) {
       throw new Error(`VoiceService.start: inicio sustituido por otro de la ventana ${senderId} antes de abrir`);
     }
-    const stream = this.openStream(senderId, accountDir, cwd, token);
-    this.streams.set(senderId, stream);
-    stream.session.start();
-    return { streamId: stream.streamId };
+    return { streamId: this.openAndStart(senderId, accountDir, cwd, token).streamId };
+  }
+
+  // El flujo solo queda registrado si su socket arrancó. Lo que lance al montar la cabecera o al abrir el socket puede
+  // llevar el token en su mensaje (undici lo cita): al log va solo el nombre y al renderer el error de conexión.
+  private openAndStart(senderId: number, accountDir: string, cwd: string, token: string): ActiveStream {
+    try {
+      const stream = this.openStream(senderId, accountDir, cwd, token);
+      stream.session.start();
+      this.streams.set(senderId, stream);
+      return stream;
+    } catch (error) {
+      this.deps.log('warn', 'voz: no se pudo abrir el socket del dictado', { error: error instanceof Error ? error.name : 'desconocido' });
+      throw new UserFacingError(localized('voice.errors.connectFailed', { status: UNKNOWN_STATUS }));
+    }
   }
 
   // Un trozo de audio de la ventana. Quien llama ya validó la forma y que el flujo es suyo.

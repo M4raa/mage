@@ -9,7 +9,7 @@ export type VoiceEndpoint =
   // HOME de prueba sin servidor falso: el dictado no sale a la red.
   | { readonly kind: 'closed' };
 
-export type VoiceEndpointIgnored = 'packaged' | 'not_loopback';
+export type VoiceEndpointIgnored = 'packaged' | 'not_loopback' | 'not_test_home';
 
 export interface VoiceEndpointDecision {
   readonly endpoint: VoiceEndpoint;
@@ -31,22 +31,28 @@ function isLoopbackWebSocketUrl(raw: string): boolean {
   return url.protocol === 'ws:' && LOOPBACK_HOSTNAMES.includes(url.hostname);
 }
 
+function hasTestHome(testHome: string | undefined): boolean {
+  return (testHome?.trim() ?? '') !== '';
+}
+
 // Qué hacer con la URL de pruebas: `null` si no viene, y si viene, usarla o ignorarla (con el motivo).
-function testUrlOutcome(value: string | undefined, isPackaged: boolean): { use: string } | { ignored: VoiceEndpointIgnored } | null {
-  const raw = value?.trim() ?? '';
+function testUrlOutcome(input: VoiceEndpointInput): { use: string } | { ignored: VoiceEndpointIgnored } | null {
+  const raw = input.value?.trim() ?? '';
   if (raw === '') return null;
-  if (isPackaged) return { ignored: 'packaged' };
+  if (input.isPackaged) return { ignored: 'packaged' };
   if (!isLoopbackWebSocketUrl(raw)) return { ignored: 'not_loopback' };
+  if (!hasTestHome(input.testHome)) return { ignored: 'not_test_home' };
   return { use: new URL(raw).origin };
 }
 
-// Las guardas van en este orden a propósito: empaquetada o fuera de loopback, la URL de pruebas se ignora y el token de
-// una cuenta nunca puede salir hacia un servidor ajeno. Con el HOME de prueba y sin URL válida no se sale a la red.
+// Las guardas van en este orden a propósito: empaquetada, fuera de loopback o sin el HOME de prueba, la URL de pruebas se
+// ignora y el token de una cuenta real nunca puede salir hacia un servidor ajeno. Con el HOME de prueba y sin URL válida
+// no se sale a la red.
 export function decideVoiceEndpoint(input: VoiceEndpointInput): VoiceEndpointDecision {
-  const outcome = testUrlOutcome(input.value, input.isPackaged);
+  const outcome = testUrlOutcome(input);
   if (outcome !== null && 'use' in outcome) return { endpoint: { kind: 'test', url: outcome.use } };
   const ignored = outcome === null ? {} : { ignored: outcome.ignored };
-  const inTestHome = (input.testHome?.trim() ?? '') !== '';
+  const inTestHome = hasTestHome(input.testHome);
   const endpoint: VoiceEndpoint = inTestHome ? { kind: 'closed' } : { kind: 'real', url: REAL_VOICE_BASE_URL };
   return { endpoint, ...ignored };
 }

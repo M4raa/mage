@@ -11,6 +11,8 @@ export const MAX_KEYTERMS_CHARS = 1024;
 
 const PRINTABLE_ASCII_ONLY = /[^\x20-\x7E]/g;
 const WHITESPACE_RUN = /\s+/g;
+// Un token válido es ASCII visible (0x21–0x7E): lo demás (saltos de línea, NUL, espacios) rompería la cabecera.
+const VISIBLE_ASCII_TOKEN = /^[\x21-\x7E]+$/;
 const WEBSOCKET_PROTOCOLS: readonly string[] = ['ws:', 'wss:'];
 
 // Query en el orden del CLI. `forward_interims=typed` hace que los parciales lleguen como `TranscriptInterim` y que
@@ -48,7 +50,8 @@ export interface VoiceHeadersInput {
 // Solo `Authorization` y el `User-Agent` con el mismo esquema que el resto de llamadas de Mage a la API. `x-app` y
 // `anthropic-client-platform` sobran (medido). El token nunca se registra: lo manda quien llama y va solo en la cabecera.
 export function voiceHeaders(input: VoiceHeadersInput): Record<string, string> {
-  if (input.token === '') throw new Error('voiceHeaders: el token está vacío');
+  // Mensaje fijo sin el valor (excepción a la norma de incluirlo): es un secreto y el error acaba en el IPC o en el log.
+  if (!VISIBLE_ASCII_TOKEN.test(input.token)) throw new Error('voiceHeaders: el token está vacío o lleva caracteres que no son ASCII visible');
   const headers: Record<string, string> = {
     Authorization: `Bearer ${input.token}`,
     'User-Agent': `claude-code/${input.cliVersion}`,

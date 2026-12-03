@@ -3,16 +3,29 @@ import { BLOCKED_AGENT_ENV_VARS, TEST_VOICE_URL_ENV, scrubAgentEnv } from '../os
 import { REAL_VOICE_BASE_URL, decideVoiceEndpoint } from './voiceEndpoint';
 
 const unpackaged = { isPackaged: false, testHome: undefined } as const;
+const inTestHome = { isPackaged: false, testHome: 'C:\\home-de-prueba' } as const;
 
 describe('decideVoiceEndpoint', () => {
-  it('decideVoiceEndpoint_testLoopbackSinEmpaquetar_test', () => {
-    const decision = decideVoiceEndpoint({ ...unpackaged, value: 'ws://127.0.0.1:4321' });
+  it('decideVoiceEndpoint_testLoopbackSinEmpaquetarConHomeDePrueba_test', () => {
+    const decision = decideVoiceEndpoint({ ...inTestHome, value: 'ws://127.0.0.1:4321' });
     expect(decision).toEqual({ endpoint: { kind: 'test', url: 'ws://127.0.0.1:4321' } });
   });
 
+  it('decideVoiceEndpoint_urlDePruebasSinHomeDePrueba_realEIgnorada', () => {
+    const decision = decideVoiceEndpoint({ ...unpackaged, value: 'ws://127.0.0.1:4321' });
+    expect(decision.endpoint).toEqual({ kind: 'real', url: REAL_VOICE_BASE_URL });
+    expect(decision.ignored).toBe('not_test_home');
+  });
+
+  it('decideVoiceEndpoint_urlDePruebasConHomeVacio_realEIgnorada', () => {
+    const decision = decideVoiceEndpoint({ isPackaged: false, testHome: '  ', value: 'ws://127.0.0.1:4321' });
+    expect(decision.endpoint).toEqual({ kind: 'real', url: REAL_VOICE_BASE_URL });
+    expect(decision.ignored).toBe('not_test_home');
+  });
+
   it('decideVoiceEndpoint_localhostYIpv6_tambienSonLoopback', () => {
-    expect(decideVoiceEndpoint({ ...unpackaged, value: 'ws://localhost:1234' }).endpoint.kind).toBe('test');
-    expect(decideVoiceEndpoint({ ...unpackaged, value: 'ws://[::1]:1234' }).endpoint.kind).toBe('test');
+    expect(decideVoiceEndpoint({ ...inTestHome, value: 'ws://localhost:1234' }).endpoint.kind).toBe('test');
+    expect(decideVoiceEndpoint({ ...inTestHome, value: 'ws://[::1]:1234' }).endpoint.kind).toBe('test');
   });
 
   it('decideVoiceEndpoint_empaquetada_ignoraYAvisa', () => {
