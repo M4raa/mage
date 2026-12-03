@@ -9119,16 +9119,22 @@ const CHECKS = [
         await dialogo.click();
         await page.locator('[data-git-diff]').first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
         const sucio = await page.evaluate(() => {
-          const rama = document.querySelector(`[aria-label^="${window.__mageDev.t('chat.git.switchBranchAria').replace(/["\\]/g, '\\$&')}"]`);
+          const rama = document.querySelector('[data-branch-trigger]');
           return {
             rama: rama?.textContent?.trim() ?? null,
-            bloqueada: rama?.getAttribute('aria-disabled') === 'true',
-            motivo: rama?.getAttribute('aria-label') ?? '',
             cambios: document.querySelector('[data-git-diff]')?.textContent?.trim() ?? null,
             // «Pedir commit al agente» vive en el menú «+»: el botón suelto ya no existe en la página.
             botonSuelto: document.querySelectorAll('[data-git-commit]').length,
           };
         });
+        // Sucio, el menú SE ABRE (sus acciones pueden ir) y es cada fila de rama la que se bloquea, con su motivo.
+        await page.locator('[data-branch-trigger]').first().click();
+        await page.locator('[data-branch-row="otra"]').first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const filaSucia = await page.evaluate(() => {
+          const fila = document.querySelector('[data-branch-row="otra"]');
+          return { bloqueada: fila?.getAttribute('aria-disabled') === 'true', motivo: fila?.getAttribute('data-tip') ?? '' };
+        });
+        await closeBranchMenu(page);
         await page.locator('[data-prompt-actions] button[aria-haspopup="menu"]').first().click();
         const entradasCommit = await page.locator('[data-prompt-actions] [data-action="git-commit"]').count();
         await page.screenshot({ path: path.join(CONFIG.outDir, 'b1-menu-mas-commit.png') });
@@ -9147,17 +9153,17 @@ const CHECKS = [
         cleanTempGitRepo(repo);
         await page.waitForTimeout(GIT_STATUS_FRESH_MS);
         await page.evaluate(() => window.__mageDev.store.getState().refreshGit(window.__mageDev.store.getState().activeTabId));
-        await page.locator(`button[aria-label="${cssAttr(ui('chat.git.switchBranchAria'))}"]`).first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-        await page.locator(`button[aria-label="${cssAttr(ui('chat.git.switchBranchAria'))}"]`).first().click();
-        // Las ramas se leen al ABRIR la lista: esperar a que lleguen las dos antes de leerlas.
-        await page.waitForFunction((aria) => document.querySelectorAll(`[role="listbox"][aria-label="${aria.replace(/["\\]/g, '\\$&')}"] [role="option"]`).length >= 2, ui('chat.git.switchBranchAria'), { timeout: CONFIG.actionTimeoutMs });
-        const ramas = await page.evaluate(() => [...document.querySelectorAll(`[role="listbox"][aria-label="${window.__mageDev.t('chat.git.switchBranchAria').replace(/["\\]/g, '\\$&')}"] [role="option"]`)].map((n) => n.textContent?.trim() ?? ''));
-        await page.keyboard.press('Escape');
+        await page.locator('[data-branch-trigger]').first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        await page.locator('[data-branch-trigger]').first().click();
+        // Las ramas se leen al ABRIR el menú: esperar a que lleguen las dos antes de leerlas.
+        await page.waitForFunction(() => document.querySelectorAll('[data-branch-row]').length >= 2, null, { timeout: CONFIG.actionTimeoutMs });
+        const ramas = await page.evaluate(() => [...document.querySelectorAll('[data-branch-row]')].map((n) => n.getAttribute('data-branch-row') ?? ''));
+        await closeBranchMenu(page);
         const ok =
           chipsAntesDeConfiar === 0 &&
           (sucio.rama ?? '').includes('main') &&
-          sucio.bloqueada &&
-          sucio.motivo.includes(ui('history.branchSwitch.dirty')) &&
+          filaSucia.bloqueada &&
+          filaSucia.motivo.includes(ui('history.branchSwitch.dirty')) &&
           sucio.cambios === '+2−0' &&
           sucio.botonSuelto === 0 &&
           entradasCommit === 1 &&
@@ -9166,12 +9172,181 @@ const CHECKS = [
           trasConfirmar.estado === 'idle' &&
           trasConfirmar.mensajes === 0 &&
           ramas.join(',') === 'main,otra';
-        return { ok, detail: `antes=${chipsAntesDeConfiar} sucio=${JSON.stringify(sucio)} entradasCommit=${entradasCommit} confirmar=${JSON.stringify({ ...trasConfirmar, enElEditor: trasConfirmar.enElEditor.slice(0, 30) })} ramas=${JSON.stringify(ramas)}` };
+        return { ok, detail: `antes=${chipsAntesDeConfiar} sucio=${JSON.stringify({ ...sucio, ...filaSucia })} entradasCommit=${entradasCommit} confirmar=${JSON.stringify({ ...trasConfirmar, enElEditor: trasConfirmar.enElEditor.slice(0, 30) })} ramas=${JSON.stringify(ramas)}` };
       } finally {
         await page.evaluate((cwd) => window.__mageDev.store.getState().revokeTrustedFolder(cwd), repo);
         await page.evaluate((state) => window.__mageDev.store.setState(state), previo);
         await page.waitForTimeout(CONFIG.settleMs);
         fs.rmSync(repo, { recursive: true, force: true });
+      }
+    },
+  },
+  {
+    // G13, selector de rama con acciones, de punta a punta por `git:action` REAL (main ejecuta git de verdad).
+    // El SCRIPT monta un remoto bare local, el clon de trabajo con upstream y otro clon que empuja un commit y
+    // una rama; la pestaña mira el de trabajo. Nada de red y nunca Enter en el prompt: la rama nueva se escribe
+    // en el buscador del menú y se pulsa la fila «Crear rama».
+    name: 'G13 selector: Fetch trae ↓1, Pull avanza, Nueva rama cambia a ella y Publicar le pone upstream',
+    async run(page) {
+      const rig = createGitSelectorRig();
+      if (rig === null) return { ok: true, detail: 'saltada: no hay git en esta maquina' };
+      const previo = await capturePrState(page);
+      try {
+        await pointActiveTabAtTrustedRepo(page, rig.work);
+        await page.locator('[data-branch-trigger]').first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        runGit(rig.other, ['switch', '-c', 'vg-remota']);
+        commitFile(rig.other, 'de-la-rama.txt');
+        runGit(rig.other, ['switch', 'main']);
+        commitFile(rig.other, 'de-otro.txt');
+        runGit(rig.other, ['push', 'origin', 'main', 'vg-remota']);
+        await openBranchMenu(page);
+        const inicio = await readBranchMenu(page);
+        await page.locator('[data-branch-menu] [data-git-action="fetch"]').click();
+        await page.waitForFunction(() => document.querySelector('[data-branch-menu] [data-git-action="pull"] small')?.textContent?.trim() === '↓1', null, { timeout: CONFIG.actionTimeoutMs });
+        await page.locator('[data-branch-menu] [data-remote-row="origin/vg-remota"]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const trasFetch = await readBranchMenu(page);
+        await page.locator('[data-branch-menu] [data-git-action="pull"]').click();
+        await waitForGitSnapshot(page, rig.work, 'behind', 0);
+        const traido = fs.existsSync(path.join(rig.work, 'de-otro.txt'));
+        await page.locator('[data-branch-menu] input').fill('vg-nueva');
+        await page.locator('[data-branch-menu] [data-branch-create="vg-nueva"]').click();
+        await page.locator('[data-branch-menu]').first().waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+        await waitForGitSnapshot(page, rig.work, 'branch', 'vg-nueva');
+        const disparador = await page.locator('[data-branch-trigger]').first().textContent();
+        await openBranchMenu(page);
+        const nueva = await readBranchMenu(page);
+        await page.screenshot({ path: path.join(CONFIG.outDir, 'g13-selector-menu.png') });
+        await page.locator('[data-branch-menu] [data-git-action="publish"]').click();
+        await waitForGitSnapshot(page, rig.work, 'upstream', 'origin/vg-nueva');
+        const enElRemoto = readGit(rig.remote, ['branch', '--list', 'vg-nueva']);
+        await closeBranchMenu(page);
+        const accion = (menu, mark) => menu.actions.find((a) => a.mark === mark);
+        const ok =
+          inicio.headers.join('|') === [ui('chat.git.actions'), ui('chat.git.locals')].join('|') &&
+          inicio.actions.map((a) => a.mark).join(',') === 'fetch,pull,newBranch' &&
+          inicio.rows.join(',') === 'main' &&
+          accion(inicio, 'fetch').hint === ui('chat.git.neverFetched') &&
+          accion(trasFetch, 'pull').hint === '↓1' &&
+          accion(trasFetch, 'fetch').hint !== '' &&
+          accion(trasFetch, 'fetch').hint !== ui('chat.git.neverFetched') &&
+          trasFetch.headers.includes(ui('chat.git.remotes')) &&
+          traido &&
+          (disparador ?? '').includes('vg-nueva') &&
+          nueva.actions.map((a) => a.mark).join(',') === 'fetch,pull,publish,newBranch' &&
+          accion(nueva, 'publish').disabled === false &&
+          enElRemoto.includes('vg-nueva');
+        return { ok, detail: `inicio=${JSON.stringify(inicio)} trasFetch=${JSON.stringify(trasFetch)} traido=${traido} disparador=${JSON.stringify(disparador?.trim())} nueva=${JSON.stringify(nueva.actions)} remoto=${JSON.stringify(enElRemoto)}` };
+      } finally {
+        await restorePrState(page, previo, rig.work);
+        fs.rmSync(rig.root, { recursive: true, force: true });
+      }
+    },
+  },
+  {
+    // G13: con el agente trabajando, todas las acciones del menú se deshabilitan con el motivo del turno; una
+    // divergencia y un remoto roto se explican (consejo de credenciales incluido) sin tocar nada. Un remoto
+    // que no existe falla sin red (código 128).
+    name: 'G13 selector: con turno en marcha todo se deshabilita con su motivo; divergencia y remoto roto se explican sin tocar nada',
+    async run(page) {
+      const rig = createGitSelectorRig();
+      if (rig === null) return { ok: true, detail: 'saltada: no hay git en esta maquina' };
+      const previo = await capturePrState(page);
+      const remotoRoto = path.join(rig.root, 'no-existe.git');
+      try {
+        runGit(rig.work, ['switch', '-c', 'vg-sin-upstream']);
+        await pointActiveTabAtTrustedRepo(page, rig.work);
+        await page.locator('[data-branch-trigger]').first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        await openBranchMenu(page);
+        const setTurn = (status) =>
+          page.evaluate((next) => {
+            const dev = window.__mageDev;
+            const tabId = dev.store.getState().activeTabId;
+            dev.store.setState((s) => ({ statusByChat: { ...s.statusByChat, [tabId]: next } }));
+          }, status);
+        await setTurn('streaming');
+        await page.waitForFunction(() => [...document.querySelectorAll('[data-branch-menu] [data-git-action]')].every((n) => n.getAttribute('aria-disabled') === 'true'), null, { timeout: CONFIG.actionTimeoutMs });
+        const conTurno = await readBranchMenu(page);
+        await setTurn('idle');
+        await page.waitForFunction(() => document.querySelector('[data-branch-menu] [data-git-action="fetch"]')?.getAttribute('aria-disabled') !== 'true', null, { timeout: CONFIG.actionTimeoutMs });
+        await closeBranchMenu(page);
+
+        // Divergencia: un commit local y otro ajeno ya empujado; Pull trae lo ajeno, no puede avanzar y no toca la rama.
+        runGit(rig.work, ['switch', 'main']);
+        commitFile(rig.work, 'local.txt');
+        commitFile(rig.other, 'ajeno.txt');
+        runGit(rig.other, ['push', 'origin', 'main']);
+        await page.waitForTimeout(GIT_STATUS_FRESH_MS);
+        await page.evaluate(() => window.__mageDev.store.getState().refreshGit(window.__mageDev.store.getState().activeTabId));
+        await waitForGitSnapshot(page, rig.work, 'branch', 'main');
+        const headAntes = readGit(rig.work, ['rev-parse', 'HEAD']);
+        await openBranchMenu(page);
+        await page.locator('[data-branch-menu] [data-git-action="pull"]').click();
+        const divergida = ui('errors.git.pullDiverged', { upstream: 'origin/main', ahead: 1, behind: 1 });
+        await toastsWith(page, divergida).first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const avisosDivergencia = await toastsWith(page, divergida).count();
+        const headDespues = readGit(rig.work, ['rev-parse', 'HEAD']);
+        await closeBranchMenu(page);
+
+        // Remoto roto: Fetch falla sin red y el aviso lleva el consejo de credenciales.
+        runGit(rig.work, ['remote', 'set-url', 'origin', remotoRoto]);
+        await openBranchMenu(page);
+        await page.locator('[data-branch-menu] [data-git-action="fetch"]').click();
+        const consejo = ui('errors.git.remoteFailed', { detail: 'x' }).split('\n')[1];
+        await toastsWith(page, consejo).first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const avisosRemoto = await toastsWith(page, consejo).count();
+        await closeBranchMenu(page);
+        runGit(rig.work, ['remote', 'set-url', 'origin', rig.remote]);
+        const ok =
+          conTurno.actions.map((a) => a.mark).join(',') === 'fetch,pull,publish,newBranch' &&
+          conTurno.actions.every((a) => a.disabled && a.tip === ui('history.branchSwitch.turnActive')) &&
+          avisosDivergencia === 1 &&
+          headDespues === headAntes &&
+          avisosRemoto === 1;
+        return { ok, detail: `conTurno=${JSON.stringify(conTurno.actions)} avisosDivergencia=${avisosDivergencia} head=${headAntes === headDespues ? 'igual' : `${headAntes}→${headDespues}`} avisosRemoto=${avisosRemoto}` };
+      } finally {
+        await page.evaluate(() => {
+          const dev = window.__mageDev;
+          const tabId = dev.store.getState().activeTabId;
+          dev.store.setState((s) => ({ statusByChat: { ...s.statusByChat, [tabId]: 'idle' } }));
+        });
+        await restorePrState(page, previo, rig.work);
+        fs.rmSync(rig.root, { recursive: true, force: true });
+      }
+    },
+  },
+  {
+    // G13: un cambio de rama que main rechaza (la rama se borró tras abrir el menú) se ve UNA sola vez, como
+    // aviso: ya no hay chip rojo duplicado junto a la rama. El fallo pasa por `git:action` real.
+    name: 'G13 selector: un cambio de rama que falla se ve una sola vez',
+    async run(page) {
+      const rig = createGitSelectorRig();
+      if (rig === null) return { ok: true, detail: 'saltada: no hay git en esta maquina' };
+      const previo = await capturePrState(page);
+      try {
+        runGit(rig.work, ['branch', 'vg-fantasma']);
+        await pointActiveTabAtTrustedRepo(page, rig.work);
+        await page.locator('[data-branch-trigger]').first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        await openBranchMenu(page);
+        await page.locator('[data-branch-menu] [data-branch-row="vg-fantasma"]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        runGit(rig.work, ['branch', '-D', 'vg-fantasma']);
+        await page.locator('[data-branch-menu] [data-branch-row="vg-fantasma"]').click();
+        await toastsWith(page, 'vg-fantasma').first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        await page.locator('[data-branch-menu]').first().waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+        // Cuántas veces sale el nombre en TODA la página (menú ya cerrado): el aviso, y nada más.
+        const apariciones = await page.evaluate(() => {
+          const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+          let count = 0;
+          for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+            if ((node.textContent ?? '').includes('vg-fantasma')) count += 1;
+          }
+          return { count, alertas: [...document.querySelectorAll('[role="alert"]')].filter((n) => (n.textContent ?? '').includes('vg-fantasma')).length };
+        });
+        const ramaIntacta = readGit(rig.work, ['branch', '--show-current']);
+        const ok = apariciones.count === 1 && ramaIntacta === 'main';
+        return { ok, detail: `apariciones=${JSON.stringify(apariciones)} rama=${ramaIntacta}` };
+      } finally {
+        await restorePrState(page, previo, rig.work);
+        fs.rmSync(rig.root, { recursive: true, force: true });
       }
     },
   },
@@ -9462,10 +9637,14 @@ const CHECKS = [
           dev.store.setState((s) => ({ tabs: s.tabs.map((t) => (t.id === tabId ? { ...t, cwd } : t)) }));
         }, limpio.path);
         await page.locator('[data-worktree-chip]').first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        // Dentro de un worktree el menú se abre, pero cada fila de otra rama va bloqueada con el motivo del worktree.
+        await page.locator('[data-branch-trigger]').first().click();
+        await page.locator('[data-branch-row="main"]').first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
         const rama = await page.evaluate(() => {
-          const el = document.querySelector(`[aria-label^="${window.__mageDev.t('chat.git.switchBranchAria').replace(/["\\]/g, '\\$&')}"]`);
-          return { texto: el?.textContent?.trim() ?? '', bloqueada: el?.getAttribute('aria-disabled') === 'true', motivo: el?.getAttribute('aria-label') ?? '' };
+          const fila = document.querySelector('[data-branch-row="main"]');
+          return { texto: document.querySelector('[data-branch-trigger]')?.textContent?.trim() ?? '', bloqueada: fila?.getAttribute('aria-disabled') === 'true', motivo: fila?.getAttribute('data-tip') ?? '' };
         });
+        await closeBranchMenu(page);
         const sucio = await crear('Arreglar el login');
         fs.writeFileSync(path.join(sucio.path, 'a.txt'), 'cambiado\n');
         const archivar = (cwd) =>
@@ -18084,6 +18263,84 @@ function cleanTempGitRepo(repo) {
   runGit(repo, ['checkout', '--', 'a.txt']);
   fs.rmSync(path.join(repo, 'b.txt'), { force: true });
 }
+
+const GIT_IDENTITY_ARGS = ['-c', 'user.name=verify', '-c', 'user.email=verify@example.invalid', '-c', 'commit.gpgsign=false'];
+
+function readGit(cwd, args) {
+  const result = spawnSync('git', args, { cwd, windowsHide: true, encoding: 'utf8' });
+  if (result.status !== 0) throw new Error(`git ${args.join(' ')} fallo en ${cwd}: ${result.stderr}`);
+  return result.stdout.trim();
+}
+
+// Selector de rama (G13): un remoto bare LOCAL (nada de red), un clon de trabajo en `main` con upstream (el que
+// mira la pestaña) y otro clon desde el que se empuja lo «ajeno». null si no hay git.
+function createGitSelectorRig() {
+  if (spawnSync('git', ['--version'], { windowsHide: true }).status !== 0) return null;
+  // Ruta LARGA: en Windows `os.tmpdir()` puede venir en 8.3 y la confianza compara la cadena guardada.
+  const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'mage-verify-git-sel-')));
+  const rig = { root, remote: path.join(root, 'remote.git'), work: path.join(root, 'work'), other: path.join(root, 'other') };
+  fs.mkdirSync(rig.work);
+  runGit(root, ['-c', 'init.defaultBranch=main', 'init', '--bare', rig.remote]);
+  runGit(rig.work, ['-c', 'init.defaultBranch=main', 'init']);
+  fs.writeFileSync(path.join(rig.work, 'a.txt'), 'uno\n');
+  runGit(rig.work, ['add', 'a.txt']);
+  runGit(rig.work, [...GIT_IDENTITY_ARGS, 'commit', '-m', 'primero']);
+  runGit(rig.work, ['remote', 'add', 'origin', rig.remote]);
+  runGit(rig.work, ['push', '--set-upstream', 'origin', 'main']);
+  runGit(root, ['clone', rig.remote, rig.other]);
+  return rig;
+}
+
+// Un commit con un fichero nuevo en el clon indicado (`work` u `other`).
+function commitFile(repo, file) {
+  fs.writeFileSync(path.join(repo, file), `${file}\n`);
+  runGit(repo, ['add', file]);
+  runGit(repo, [...GIT_IDENTITY_ARGS, 'commit', '-m', `añade ${file}`]);
+}
+
+// Abre el menú de la rama (lee las ramas al abrir) y espera a que la fila de Fetch ya sepa su «hace N min».
+async function openBranchMenu(page) {
+  await page.locator('[data-branch-trigger]').first().click();
+  await page.locator('[data-branch-menu] [data-git-action="fetch"] small').first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+}
+
+async function closeBranchMenu(page) {
+  await page.keyboard.press('Escape');
+  await page.locator('[data-branch-menu]').first().waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+}
+
+// Lo que enseña el menú abierto: las acciones (marca, deshabilitada, motivo, texto pequeño), las cabeceras y las filas.
+function readBranchMenu(page) {
+  return page.evaluate(() => {
+    const menu = document.querySelector('[data-branch-menu]');
+    const attr = (nodes, name) => [...nodes].map((n) => n.getAttribute(name) ?? '');
+    return {
+      actions: [...menu.querySelectorAll('[data-git-action]')].map((n) => ({
+        mark: n.getAttribute('data-git-action'),
+        disabled: n.getAttribute('aria-disabled') === 'true',
+        tip: n.getAttribute('data-tip') ?? '',
+        hint: n.querySelector('small')?.textContent?.trim() ?? '',
+      })),
+      headers: [...menu.querySelectorAll('[role="presentation"]')].map((n) => n.textContent?.trim() ?? ''),
+      rows: attr(menu.querySelectorAll('[data-branch-row]'), 'data-branch-row'),
+      remotes: attr(menu.querySelectorAll('[data-remote-row]'), 'data-remote-row'),
+    };
+  });
+}
+
+// Espera a que un campo del estado de git de la carpeta (`branch`, `behind`, `upstream`…) valga `value`.
+function waitForGitSnapshot(page, cwd, field, value) {
+  return page.waitForFunction(
+    ({ folder, name, expected }) => {
+      const snapshot = window.__mageDev.store.getState().gitByCwd[folder]?.snapshot;
+      return snapshot?.kind === 'repo' && snapshot[name] === expected;
+    },
+    { folder: cwd, name: field, expected: value },
+    { timeout: CONFIG.actionTimeoutMs },
+  );
+}
+
+const toastsWith = (page, text) => page.locator('[data-notification-toasts="true"] [data-notification-level]').filter({ hasText: text });
 
 // Repo temporal de grupo D: el de 3.5, limpio, con un remoto de github.com (el `gh` falso no lo toca) y en
 // la rama pedida. null si no hay git.
