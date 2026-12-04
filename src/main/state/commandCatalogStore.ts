@@ -3,26 +3,19 @@ import type { SlashCommandInfo } from '@shared/events';
 import type { ProviderModel } from '@shared/providers';
 import { writeAtomic, type AtomicWriteDeps } from '../os/atomicFile';
 
-// Cache en disco del catalogo de comandos "/" POR CUENTA (2.2), en userData/command-catalog.json.
-//
-// Existe porque `ensureSession` es PEREZOSO: en una conversacion recien abierta no hay sesion viva, y
-// sin esto el popover ofrece los 12 comandos curados en vez de los ~159 del usuario — que es
-// exactamente el sintoma que motivo el punto. Se REESCRIBE entera cada vez que una sesion reporta su
-// catalogo (nunca se fusiona: un plugin desinstalado tiene que desaparecer).
-//
-// Es CACHE, no ajuste: por eso no vive en `app-settings.json` (que edita el usuario) ni en el indice de
-// conversaciones (que se escribe poco y guarda dato bueno). Mismo patron que WorkspaceStore: DI del FS,
-// lectura tolerante (fichero ausente/corrupto -> vacio, que es el comportamiento de antes de la cache)
-// y escritura atomica.
+// Cache en disco del catalogo de comandos «/» por cuenta, en userData/command-catalog.json. Existe porque en una
+// conversacion recien abierta no hay sesion viva y sin ella el popover ofreceria los 12 comandos curados en vez de los
+// ~159 del usuario. Se reescribe entera cada vez que una sesion reporta su catalogo (nunca se fusiona: un plugin
+// desinstalado tiene que desaparecer). Es cache, no ajuste: no vive en `app-settings.json` ni en el indice de
+// conversaciones. Como WorkspaceStore: FS inyectado, lectura tolerante (ausente o corrupto da vacio) y escritura atomica.
 export const COMMAND_CATALOG_VERSION = 1;
 
 export interface CommandCatalogEntry {
   readonly measuredAtMs: number;
   readonly commands: readonly SlashCommandInfo[];
-  // Catalogo de modelos de la cuenta (P-026 2.4), del MISMO `initialize` que los comandos. Opcional: un
-  // fichero de antes no lo trae y sigue valiendo (misma version).
+  // Catalogo de modelos de la cuenta, del mismo `initialize` que los comandos. Opcional: un fichero sin el sigue valiendo.
   readonly models?: readonly ProviderModel[];
-  // Carpeta de la sesión que midió el catálogo: de ahí salen las skills «(project)». Opcional: un fichero de antes no la trae.
+  // Carpeta de la sesión que midió el catálogo: de ahí salen las skills «(project)». Opcional.
   readonly cwd?: string;
 }
 
@@ -62,16 +55,14 @@ const EMPTY_MODELS: readonly ProviderModel[] = [];
 export class CommandCatalogStore {
   constructor(private readonly deps: CommandCatalogStoreDeps) {}
 
-  // Catalogo cacheado de UNA cuenta. Vacio si no hay fichero, esta corrupto, es de otra version o esa
-  // cuenta no tiene entrada: en todos esos casos el comportamiento correcto es el de siempre (los
-  // comandos curados), nunca un error.
+  // Catalogo cacheado de una cuenta. Vacio si no hay fichero, esta corrupto, es de otra version o esa cuenta no tiene
+  // entrada: se usan los comandos curados, nunca un error.
   load(accountDir: string): readonly SlashCommandInfo[] {
     const file = this.readFileOrNull();
     return file?.byAccount[accountDir]?.commands ?? EMPTY_COMMANDS;
   }
 
-  // Reescribe el catalogo de UNA cuenta conservando el de las demas. `measuredAtMs` lo pasa el llamante
-  // (main tiene el reloj; este modulo no lo inventa) para que el fichero diga cuando se midio.
+  // Reescribe el catalogo de una cuenta conservando el de las demas. `measuredAtMs` lo pasa el llamante (main tiene el reloj).
   save(accountDir: string, commands: readonly SlashCommandInfo[], measuredAtMs: number, cwd: string | null = null): void {
     // Los modelos de la entrada se conservan: los comandos y los modelos se cachean por separado.
     this.writeEntry(accountDir, measuredAtMs, (entry) => {
@@ -80,8 +71,8 @@ export class CommandCatalogStore {
     });
   }
 
-  // Quita UN comando del catalogo de una cuenta (una skill desinstalada): el catalogo solo se reescribe cuando una sesion
-  // lo reporta, y hasta entonces la skill seguiria saliendo en la lista. Sin esa cuenta o sin ese nombre, no escribe nada.
+  // Quita un comando del catalogo de una cuenta (una skill desinstalada): el catalogo solo se reescribe cuando una sesion
+  // lo reporta y hasta entonces la skill seguiria en la lista. Sin esa cuenta o nombre, no escribe nada.
   removeCommand(accountDir: string, name: string): void {
     if (name.length === 0) throw new Error(`Nombre de comando vacio al quitarlo del catalogo: ${JSON.stringify(name)}`);
     const entry = this.readFileOrNull()?.byAccount[accountDir];
@@ -89,9 +80,9 @@ export class CommandCatalogStore {
     this.writeEntry(accountDir, entry.measuredAtMs, (previous) => ({ ...previous, commands: previous.commands.filter((command) => command.name !== name) }));
   }
 
-  // Añade (o sustituye, por nombre) UNA skill instalada desde Mage al catálogo de una cuenta: el CLI no la ve hasta
-  // reiniciarse (spike/claude-skills-reload-spike.mjs) y, sin esto, el «/» de una pestaña sin sesión no la ofrecería. Sin
-  // entrada de esa cuenta no crea nada: un catálogo con una sola skill taparía los comandos curados.
+  // Añade (o sustituye, por nombre) una skill instalada desde Mage al catálogo de una cuenta: el CLI no la ve hasta
+  // reiniciarse (spike/claude-skills-reload-spike.mjs) y el «/» de una pestaña sin sesión no la ofreceria. Sin entrada de
+  // esa cuenta no crea nada: un catálogo con una sola skill taparía los comandos curados.
   addSkill(accountDir: string, command: SlashCommandInfo): void {
     if (command.name.length === 0) throw new Error(`Nombre de skill vacio al añadirla al catalogo: ${JSON.stringify(command.name)}`);
     const entry = this.readFileOrNull()?.byAccount[accountDir];
@@ -101,8 +92,8 @@ export class CommandCatalogStore {
   }
 
   // Quita la skill de la carpeta `folder`: por nombre o por alias (el CLI pone la carpeta de alias cuando el frontmatter le
-  // da otro nombre, medido). Devuelve los nombres quitados; sin entrada o sin coincidencias no escribe.
-  // ponytail: un comando del CLI con ese alias también saldría; con el origen en la caché si alguna vez choca.
+  // da otro nombre, medido). Devuelve los nombres quitados; sin entrada o sin coincidencias no escribe. Un comando del
+  // CLI con ese alias tambien saldria: habria que guardar el origen en la cache.
   removeSkill(accountDir: string, folder: string): readonly string[] {
     const entry = this.readFileOrNull()?.byAccount[accountDir];
     if (entry === undefined) return [];
@@ -113,13 +104,12 @@ export class CommandCatalogStore {
     return removed;
   }
 
-  // Modelos cacheados de UNA cuenta. Vacio en los mismos casos que `load`: entonces el selector usa la
-  // lista de reserva, que es lo de antes de la cache.
+  // Modelos cacheados de una cuenta. Vacio en los mismos casos que `load`: el selector usa la lista de reserva.
   loadModels(accountDir: string): readonly ProviderModel[] {
     return this.readFileOrNull()?.byAccount[accountDir]?.models ?? EMPTY_MODELS;
   }
 
-  // Carpeta de la última sesión que midió el catálogo de UNA cuenta, o null.
+  // Carpeta de la última sesión que midió el catálogo de una cuenta, o null.
   loadCwd(accountDir: string): string | null {
     return this.readFileOrNull()?.byAccount[accountDir]?.cwd ?? null;
   }
@@ -128,7 +118,7 @@ export class CommandCatalogStore {
     this.writeEntry(accountDir, measuredAtMs, (entry) => ({ ...entry, models }));
   }
 
-  // Olvida las entradas de una cuenta borrada: la suya y la de su perfil privado (P-028, punto 30).
+  // Olvida las entradas de una cuenta borrada.
   // Sin fichero o sin entradas de esa cuenta, no escribe nada.
   forgetAccount(configDir: string, isOwnedBy: (key: string) => boolean): void {
     if (configDir.length === 0) throw new Error(`Config dir vacio al olvidar el catalogo: ${JSON.stringify(configDir)}`);
@@ -163,14 +153,12 @@ export class CommandCatalogStore {
     try {
       parsed = JSON.parse(this.deps.readFile(this.deps.filePath));
     } catch (err) {
-      // B9, la misma leccion que en los otros cuatro stores: un JSON corrupto SI justifica descartar
-      // (es cache y se regenera), pero un EACCES/EBUSY —antivirus reteniendo el fichero en Windows—
-      // no. Tragandolo, el `save()` siguiente reconstruia el fichero con SOLO la cuenta actual y las
-      // demas perdian su catalogo hasta correr un turno.
+      // Un JSON corrupto justifica descartar (es cache y se regenera), pero un EACCES o EBUSY (antivirus reteniendo el
+      // fichero en Windows) no: el siguiente `save()` dejaria el fichero con solo la cuenta actual.
       if (!(err instanceof SyntaxError)) {
         throw new Error(`No se pudo leer ${this.deps.filePath}: ${err instanceof Error ? err.message : String(err)}`);
       }
-      return null; // JSON corrupto: es cache, se regenera al primer turno
+      return null; // JSON corrupto: es cache y se regenera
     }
     const result = CATALOG_FILE_SCHEMA.safeParse(parsed);
     if (!result.success) return null;

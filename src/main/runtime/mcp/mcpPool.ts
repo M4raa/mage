@@ -4,7 +4,7 @@ import type { ResolvedMcpServer } from '../../config/mcpResolved';
 import type { RuntimeTool } from '../tools/types';
 import { mcpRuntimeTool, type McpCallResult, type McpToolInfo } from './mcpTools';
 
-// Los servidores MCP de UNA sesion del runtime propio (P-032 R8): la misma configuracion comun que
+// Los servidores MCP de una sesion del runtime propio: la misma configuracion comun que
 // reciben los CLI (`mcp-common.json` y extensiones, ya filtrada por «Solo en…» y sin los desactivados),
 // conectada con el SDK oficial. Cada servidor se conecta por su cuenta y en paralelo: uno que falla o
 // tarda no tumba a los demas ni a la sesion. Un servidor remoto que pide OAuth sigue en segundo plano
@@ -40,7 +40,7 @@ export interface McpPoolDeps {
   readonly connect: McpConnector;
   // Avisos para el hilo de la conversacion (un servidor que pide login, uno que falla).
   readonly notify: (text: LocalizedText) => void;
-  // Un remoto pide iniciar sesion: la sesion lo dice con un aviso que lleva el boton (D3 de P-033).
+  // Un remoto pide iniciar sesion: la sesion lo dice con un aviso que lleva el boton.
   readonly loginRequired: (server: string, loginId: string) => void;
   // Se llama cuando cambian las herramientas o el estado (para volver a anunciar `session_init`).
   readonly onChange: () => void;
@@ -101,7 +101,7 @@ export class McpPool {
     } catch (err) {
       if (err instanceof McpNeedsAuth && !this.closed) return this.awaitAuth(server, entry, err);
       entry.status = 'failed';
-      // M1: si venció el tope (o falló `listTools`), el cliente que llegue se cierra: si no, su proceso
+      // Si venció el tope (o falló `listTools`), el cliente que llegue se cierra: si no, su proceso
       // vivía hasta salir de Mage. Si `connect` fue lo que falló, no hay cliente y ya se ha avisado.
       void connecting.then((late) => this.closeClient(late), () => undefined);
       if (this.closed) return;

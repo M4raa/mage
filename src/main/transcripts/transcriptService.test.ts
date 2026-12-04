@@ -11,7 +11,7 @@ const currentDir = dirname(fileURLToPath(import.meta.url));
 const fixture = (name: string): string => join(currentDir, 'fixtures', name);
 
 // `delay` instantaneo: el sondeo de aparicion del fichero corre sin timers reales (tests rapidos).
-// `sizeOf` real (statSync): las pruebas de reanudacion (I5) contra fixtures reales necesitan un
+// `sizeOf` real (statSync): las pruebas de reanudacion contra fixtures reales necesitan un
 // tamano de verdad, no un valor fijo que pasaria por alto el guard de "posicion ya invalida".
 function buildService(
   exists: (p: string) => boolean = () => true,
@@ -144,7 +144,7 @@ describe('TranscriptService.openStream', () => {
   });
 });
 
-// I5: lectura incremental (tail). Fichero en memoria (string mutable) en vez de fixtures en disco —
+// Lectura incremental (tail). Fichero en memoria (string mutable) en vez de fixtures en disco —
 // deja simular "el CLI anadio lineas nuevas entre dos refrescos" sin FS real ni temporales.
 function fakeFileDeps(getContent: () => string): TranscriptDeps {
   return {

@@ -48,7 +48,7 @@ import {
 } from './mcpInventory';
 import type { SharedConfigService } from './sharedConfigService';
 
-// Canales IPC de «MCP y conectores» (P-028 puntos 5 y 34; 0.1.2 grupo C). Aqui solo hay cableado y
+// Canales IPC de «MCP y conectores». Aqui solo hay cableado y
 // validacion de la frontera: la logica vive en los modulos puros y el FS/Electron llegan inyectados.
 
 export interface McpIpcDeps {
@@ -77,7 +77,7 @@ export interface McpIpcDeps {
 }
 
 // La boveda donde van los valores de los comunes. `usable` es lo que se decidio al arrancar: sin boveda,
-// los valores se quedan en claro en mcp-common.json (como antes) y la seccion lo avisa.
+// los valores se quedan en claro en mcp-common.json y la seccion lo avisa.
 export interface McpCommonSecretsDeps {
   readonly vault: CommonSecretVault;
   readonly usable: () => boolean;
@@ -105,7 +105,7 @@ function sourceLocations(deps: McpIpcDeps, projectDirs: readonly string[], withL
     desktopDirs: deps.desktopDirs(),
     agyConfigPath: deps.agyConfigPath(),
     agyExported: deps.agySync.state().exported,
-    // Codex: lo rellena su adapter (grupo E) con `codex mcp list --json` por cuenta.
+    // Codex: lo rellena su adapter con `codex mcp list --json` por cuenta.
     codex: [],
   };
 }

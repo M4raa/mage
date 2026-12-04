@@ -1,7 +1,7 @@
 import { localized, localizedWithParts, type LocalizedText } from '@shared/i18n/localizedText';
 import type { StartupWarning } from '@shared/ipc';
 
-// Cómo arranca el proceso propietario (F2.6, §3.4 del plan). Puro: recibe plataforma, argumentos y entorno, así
+// Cómo arranca el proceso propietario. Puro: recibe plataforma, argumentos y entorno, así
 // se prueba sin Electron.
 
 // Pedir el modo sin pantalla a mano (pruebas, scripts): en Linux sin DISPLAY ni WAYLAND_DISPLAY es automático.
@@ -21,13 +21,13 @@ export function isHeadlessHost({ platform, argv, env }: StartupEnvironment): boo
   return platform === 'linux' && !hasDisplay;
 }
 
-// Lo que se contesta a quien pide la interfaz gráfica de un host sin pantalla (§3.4): nunca se crea una
+// Lo que se contesta a quien pide la interfaz gráfica de un host sin pantalla: nunca se crea una
 // ventana, ni se reinicia, ni se mata una sesión por esa petición.
 export const HEADLESS_GUI_UNAVAILABLE =
   'La interfaz gráfica no está disponible en este host iniciado sin pantalla. Para usarla, cierra y vuelve a abrir Mage con pantalla cuando decidas terminar las sesiones activas';
 
 // Lo que dice por stderr la instancia que pierde el lock del perfil. Si la que lo tiene es un host sin pantalla,
-// se dice la verdad (§3.4) y NO se promete enfocar una ventana que no existe.
+// se dice la verdad y no se promete enfocar una ventana que no existe.
 export const ANOTHER_INSTANCE_MESSAGE =
   '[mage] Ya hay otra instancia de Mage con este perfil: esta se cierra y se enfoca la existente. ' +
   'Si esperabas ver tus cambios, cierra la otra (incluido el icono del tray) o arranca con ' +
@@ -45,7 +45,7 @@ export const NO_SANDBOX_WARNING: StartupWarning = {
 
 export const HOST_UNAVAILABLE_WARNING_ID = 'host-unavailable';
 
-// El host local no arrancó (H1 de la devolución 16): la interfaz sigue, pero ningún cliente local podrá conectarse.
+// El host local no arrancó: la interfaz sigue, pero ningún cliente local podrá conectarse.
 export function hostUnavailableWarning(reason: LocalizedText): StartupWarning {
   return {
     id: HOST_UNAVAILABLE_WARNING_ID,

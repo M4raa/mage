@@ -15,8 +15,8 @@ import type { McpElicitationResult } from './elicitationBroker';
 import type { Translate } from '@shared/i18n/translator';
 import { localized, UserFacingError } from '@shared/i18n/localizedText';
 
-// Conector real del runtime propio con el SDK oficial de MCP (ficha D10): stdio, streamable HTTP y SSE,
-// y OAuth para los remotos (§8.1 D10, C3-l) con los tokens en la BOVEDA de main, nunca en un fichero.
+// Conector real del runtime propio con el SDK oficial de MCP: stdio, streamable HTTP y SSE, y OAuth para los remotos
+// con los tokens en la boveda de main, nunca en un fichero.
 
 export const MCP_OAUTH_TIMEOUT_MS = 5 * 60_000;
 const CLIENT_INFO = { name: 'mage', version: '0.1.2' };
@@ -30,13 +30,13 @@ export interface McpVault {
 
 export interface McpSdkDeps {
   readonly vault: McpVault;
-  // Logins pendientes a nivel de app (D3 de P-033): el navegador lo abre el usuario desde el aviso.
+  // Logins pendientes a nivel de app: el navegador lo abre el usuario desde el aviso.
   readonly logins: McpLogins;
   // Entorno base de los servidores stdio, YA saneado con `scrubAgentEnv`.
   readonly baseEnv: () => Readonly<Record<string, string | undefined>>;
   readonly cwd: string;
   readonly elicit: (server: string, params: unknown, signal?: AbortSignal) => Promise<McpElicitationResult>;
-  // Traductor del idioma de la interfaz: la página que el navegador enseña al volver del login (F3.3b).
+  // Traductor del idioma de la interfaz: la página que el navegador enseña al volver del login.
   readonly translate: Translate;
 }
 
@@ -109,7 +109,7 @@ async function connectRemote(server: ResolvedRemoteServer, deps: McpSdkDeps): Pr
 // `clientId`/secreto que declare el comun) y los tokens, por servidor y destino (`mcpOAuthTokenId`).
 export class VaultOAuthProvider implements OAuthClientProvider {
   private verifier = '';
-  // La URL de autorizacion que pidio el SDK. Mage NO la abre: la abre el usuario desde el aviso (M2).
+  // La URL de autorizacion que pidio el SDK. Mage no la abre: la abre el usuario desde el aviso.
   authorizationUrl: string | null = null;
 
   constructor(
@@ -200,7 +200,7 @@ function readJson<T>(text: string | null): T | undefined {
 
 // Servidor local del redirect de OAuth (RFC 8252: loopback por IP). Escucha en el puerto que declare el
 // servidor (`oauth.callbackPort`) o en uno libre. Solo cuenta el golpe con el `state` de ESTE login:
-// cualquier web puede pedir `http://127.0.0.1:<puerto>/callback`, y antes eso abortaba el login (M2).
+// cualquier web puede pedir `http://127.0.0.1:<puerto>/callback` y eso no debe abortar el login.
 export class LoopbackCallback {
   private resolveCode: ((query: URLSearchParams) => void) | null = null;
   private readonly received: Promise<URLSearchParams>;
@@ -227,7 +227,7 @@ export class LoopbackCallback {
     });
   }
 
-  // A13: un puerto efímero puede caer en la lista de puertos bloqueados del navegador (en Windows el rango
+  // Un puerto efímero puede caer en la lista de puertos bloqueados del navegador (en Windows el rango
   // dinámico empieza en 1024, medido por dirección) y el redirect fallaría con «bad port». Se suelta y se
   // pide otro, con intentos acotados. Un `callbackPort` explícito nunca se sustituye: error claro.
   static async listen(port: number | null, expectedState: string, translate: Translate, listen: LoopbackListen = listenLoopback): Promise<LoopbackCallback> {

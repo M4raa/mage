@@ -1,20 +1,12 @@
 import type { MageEvent } from '@shared/events';
 
-// Texto del PENSAMIENTO del agente, que Mage guarda porque el CLI no lo guarda.
-//
-// MEDIDO: el CLI persiste los bloques `thinking` de su transcripcion con `"thinking": ""` — solo la
-// firma, sin cuerpo. En vivo el texto SI llega (`thinking_delta`), asi que al reanudar una conversacion
-// quedaba el "▸ Pensó" sin nada debajo. Peticion del usuario, literal: «eso ya lo sé, pero es que es
-// Mage quien debería guardar lo que no guarda el CLI».
-//
-// Fichero POR SESION (`<dir>/<sessionId>.jsonl`, una linea = un bloque de pensamiento, en orden) y no
-// una clave mas del indice de conversaciones: esto se escribe en CADA turno y puede pesar, mientras que
-// `conversation-index.json` esta pensado para lo que se escribe poco y se lee al abrir. Es la misma
-// razon por la que el catalogo de comandos tampoco vive alli.
-//
-// El orden ES la identidad, contado POR LA COLA: el ultimo texto guardado es el del ultimo bloque `thinking` de la rama
-// activa (`@shared/thinkingBlocks`). Al rebobinar se quitan del final los de la rama descartada (`dropLast`), asi que la
-// cola sigue casando sin inventar un id que el CLI no da.
+// Texto del pensamiento del agente, que Mage guarda porque el CLI no lo hace: persiste los bloques `thinking` con
+// `"thinking": ""` (solo la firma, medido) aunque en vivo el texto llega (`thinking_delta`), asi que al reanudar
+// quedaba «▸ Pensó» sin nada debajo.
+// Un fichero por sesion (`<dir>/<sessionId>.jsonl`, una linea por bloque, en orden) y no una clave del indice: se
+// escribe en cada turno y puede pesar. El orden es la identidad, contado por la cola: el ultimo texto guardado es el del
+// ultimo bloque `thinking` de la rama activa (`@shared/thinkingBlocks`); al rebobinar se quitan del final los de la
+// rama descartada (`dropLast`), asi que la cola sigue casando sin inventar un id que el CLI no da.
 
 export interface ThinkingStoreDeps {
   readonly dir: string;
@@ -24,22 +16,18 @@ export interface ThinkingStoreDeps {
   readonly appendFile: (path: string, data: string) => void;
   readonly readFile: (path: string) => string;
   readonly removeFile: (path: string) => void;
-  // Reescritura COMPLETA del fichero, para la compactacion. Se inyecta atomica (tmp+rename) porque un
-  // corte a mitad de reescribir se llevaria el historial entero de esa conversacion.
+  // Reescritura completa del fichero, para la compactacion. Se inyecta atomica (tmp y rename): un corte a mitad se
+  // llevaria todo el pensamiento de la conversacion.
   readonly writeFile: (path: string, data: string) => void;
 }
 
-// Tope por bloque. Un pensamiento largo de verdad ronda unos pocos kB; 64 kB es holgado y a la vez
-// impide que un turno degenerado deje un fichero de megabytes que luego hay que leer entero al abrir.
+// Tope por bloque: un pensamiento largo ronda unos pocos kB y un turno degenerado no debe dejar megabytes que haya que leer al abrir.
 export const MAX_THINKING_CHARS = 64 * 1024;
-// Tope por conversacion. Al pasarse se dejan los MAS RECIENTES: al reanudar interesa lo ultimo que
-// penso el agente, no lo que penso hace doscientos turnos.
+// Tope por conversacion: al pasarse se dejan los mas recientes (al reanudar interesa lo ultimo que penso el agente).
 export const MAX_THINKING_BLOCKS = 400;
-// Cuantos bloques se dejan acumular ANTES de compactar. La histeresis es lo que hace que el recorte
-// salga barato: compactar en cuanto se pasa de 400 reescribiria el fichero en CADA turno a partir de
-// ahi; con 500 se reescribe una vez cada 100. Antes el tope era solo de PRESENTACION -se aplicaba en
-// `read()`, sobre el fichero ya leido entero- y el .jsonl crecia sin limite: una conversacion reanudada
-// durante semanas dejaba decenas de MB que se leian y parseaban en el main al abrirla (auditoria B.4.1).
+// Cuantos bloques se dejan acumular antes de compactar. La histeresis abarata el recorte: compactar en cuanto se pasa de
+// 400 reescribiria el fichero en cada turno; con 500 se reescribe una vez cada 100. El tope solo en `read()` dejaba
+// crecer el .jsonl sin limite (decenas de MB leidos y parseados en main al abrir).
 export const COMPACT_AT_BLOCKS = 500;
 
 export class ThinkingStore {
@@ -48,8 +36,7 @@ export class ThinkingStore {
 
   constructor(private readonly deps: ThinkingStoreDeps) {}
 
-  // Guarda un bloque de pensamiento ya completo. Ignora el vacio: un bloque sin texto no aporta nada y
-  // ademas descuadraria la correspondencia por orden con la transcripcion.
+  // Guarda un bloque de pensamiento completo. Ignora el vacio: un bloque sin texto descuadraria la correspondencia por orden con la transcripcion.
   append(sessionId: string, text: string): void {
     if (sessionId.length === 0) throw new Error(`sessionId vacio al guardar un pensamiento: ${JSON.stringify(sessionId)}`);
     const trimmed = text.trim();
@@ -58,11 +45,9 @@ export class ThinkingStore {
     const capped = trimmed.length > MAX_THINKING_CHARS ? `${trimmed.slice(0, MAX_THINKING_CHARS)}…` : trimmed;
     const path = this.pathFor(sessionId);
     this.deps.appendFile(path, `${JSON.stringify(capped)}\n`);
-    // La cuenta se lleva en memoria para no tocar disco en cada turno. La PRIMERA vez de cada sesion no
-    // se sabe (el proceso puede acabar de arrancar sobre un fichero ya crecido), asi que se cuenta
-    // leyendo: pasa una vez por sesion y por proceso, y deja el fichero compactado para siempre.
-    // Ojo al orden: la linea YA esta escrita, asi que contar leyendo da el total FINAL y no hay que
-    // sumarle uno; solo se suma cuando la cuenta venia de memoria.
+    // La cuenta se lleva en memoria para no tocar disco en cada turno. La primera vez de cada sesion se cuenta leyendo
+    // (el proceso puede arrancar sobre un fichero ya crecido). La linea ya esta escrita: contar leyendo da el total final
+    // y solo se suma uno cuando la cuenta venia de memoria.
     const known = this.counts.get(sessionId);
     const count = known === undefined ? this.readAll(path).length : known + 1;
     if (count <= COMPACT_AT_BLOCKS) {
@@ -74,13 +59,10 @@ export class ThinkingStore {
     this.counts.set(sessionId, kept.length);
   }
 
-  // Los pensamientos de una conversacion, en orden. Vacio si no hay fichero (conversaciones anteriores
-  // a esto, o sin pensamiento ninguno), que es lo que deja el "▸ Pensó" como estaba.
+  // Los pensamientos de una conversacion, en orden. Vacio si no hay fichero (sin pensamiento o anterior a este almacen).
   read(sessionId: string): readonly string[] {
     const texts = this.readAll(this.pathFor(sessionId));
-    // El recorte se sigue aplicando AQUI ademas de al escribir: un fichero que ya venia crecido de antes
-    // de la compactacion no se cura hasta su siguiente turno, y no hay que servirle 20.000 bloques al
-    // panel mientras tanto.
+    // El recorte tambien se aplica aqui: un fichero ya crecido no se compacta hasta su siguiente turno y no hay que servir miles de bloques al panel.
     return texts.length > MAX_THINKING_BLOCKS ? texts.slice(texts.length - MAX_THINKING_BLOCKS) : texts;
   }
 
@@ -90,8 +72,7 @@ export class ThinkingStore {
     const texts: string[] = [];
     for (const line of this.deps.readFile(path).split('\n')) {
       if (line.trim().length === 0) continue;
-      // Una linea rota no puede tumbar la lectura entera: se descarta esa y siguen las demas. Escribir
-      // es append + salto de linea, asi que la unica linea que puede quedar a medias es la ultima.
+      // Una linea rota no tumba la lectura: se descarta (escribir es append, solo la ultima puede quedar a medias).
       try {
         const parsed: unknown = JSON.parse(line);
         if (typeof parsed === 'string') texts.push(parsed);
@@ -120,29 +101,24 @@ export class ThinkingStore {
   }
 
   private pathFor(sessionId: string): string {
-    // El sessionId del CLI es un UUID, pero viene de fuera: se sanea igual antes de meterlo en una
-    // ruta. Sin esto, un id con `..` o barras escribiria donde no debe.
+    // El sessionId viene de fuera: se sanea antes de meterlo en una ruta (un `..` o barras escribirian donde no deben).
     const safe = sessionId.replace(/[^A-Za-z0-9_-]/g, '_');
     return this.deps.join(this.deps.dir, `${safe}.jsonl`);
   }
 }
 
-// Acumulador de los `thinking_delta` de UNA sesion. El CLI no marca el final de un bloque de
-// pensamiento, asi que el cierre se deduce: llega un evento que NO es un delta de pensamiento.
-//
-// PURO en su decision (estado -> que hacer), para poder probar el cierre sin disco ni procesos.
+// Acumulador de los `thinking_delta` de una sesion. El CLI no marca el final de un bloque: se deduce al llegar un
+// evento que no es un delta de pensamiento. La decision es pura (estado a accion), sin disco ni procesos.
 export class ThinkingBuffer {
   private buffer = '';
 
-  // Devuelve el texto COMPLETO del bloque si este evento lo cierra, o null si no hay nada que cerrar.
-  // El llamante decide que hacer con el (guardarlo); aqui no se toca disco.
+  // Devuelve el texto completo del bloque si este evento lo cierra, o null si no hay nada que cerrar.
   accept(event: MageEvent): string | null {
     if (event.kind === 'thinking_delta') {
       this.buffer += event.text;
       return null;
     }
-    // Todo lo demas cierra el bloque en curso: el siguiente trozo de respuesta, una herramienta, el
-    // fin de turno. Si no habia nada acumulado, no hay bloque que cerrar.
+    // Todo lo demas (texto de respuesta, herramienta, fin de turno) cierra el bloque en curso, si lo hay.
     if (this.buffer.length === 0) return null;
     const text = this.buffer;
     this.buffer = '';

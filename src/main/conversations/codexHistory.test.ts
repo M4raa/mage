@@ -198,7 +198,7 @@ describe('CodexHistoryService.findRollout', () => {
   });
 });
 
-// H4 (devolución 18): Codex no actualiza el mtime de sus rollouts (medido en los de la cuenta real: mtime =
+// Codex no actualiza el mtime de sus rollouts (medido en los de la cuenta real: mtime =
 // creación y la última línea, horas después). El instante de la conversación es el mayor de los dos.
 describe('CodexHistoryService.list — fecha de la conversación', () => {
   const MTIME_VIEJO = Date.parse('2026-10-05T07:00:00.000Z');

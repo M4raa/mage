@@ -11,7 +11,7 @@ import { ClaudeAdapter } from './claudeAdapter';
 
 // Test de integracion contra el CLI real (consume suscripcion). No corre en `pnpm test` normal;
 // solo con MAGE_E2E=1. Verifica el motor de produccion (adapter + session) end-to-end: streaming,
-// round-trip de permisos y result, replicando lo que probo el spike M1.0 pero por las clases reales.
+// round-trip de permisos y result, replicando lo que prueba el spike, pero por las clases reales.
 const RUN = process.env.MAGE_E2E === '1';
 
 describe('AgentSession (integracion, CLI real)', () => {
@@ -65,7 +65,7 @@ describe('AgentSession (integracion, CLI real)', () => {
     120_000,
   );
 
-  // Protocolo de control (D2 hooks + D3 contexto) por las clases REALES de produccion, no con una
+  // Protocolo de control (hooks y contexto) por las clases REALES de produccion, no con una
   // sonda ad-hoc: comprueba que el `initialize` que manda AgentSession registra los hooks, que el
   // hook_callback del CLI se traduce y se contesta (si no se contestara, el turno se bloquearia hasta
   // el timeout), y que al cerrar el turno llega el desglose de contexto.

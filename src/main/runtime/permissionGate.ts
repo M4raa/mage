@@ -6,7 +6,7 @@ import { expandShellWord, shellWords, type ShellWord } from './shellPaths';
 
 // Que hace el runtime propio con una llamada antes de ejecutarla: permitir, preguntar o denegar.
 // La realpath llega en scope; los comodines se enumeran de forma acotada en shellPaths.
-// Tabla de P-032 §4.6 con los cinco modos (§8.1 D9):
+// Los cinco modos:
 //
 // | modo              | read  | edit  | exec                                              |
 // | plan              | allow | deny  | deny                                              |
@@ -15,20 +15,18 @@ import { expandShellWord, shellWords, type ShellWord } from './shellPaths';
 // | auto              | allow | allow | allow solo si esta en la lista blanca, si no ask   |
 // | bypassPermissions | allow | allow | allow                                             |
 //
-// Encima de la tabla: una ruta que se VE fuera del cwd (y de los directorios añadidos) pregunta en todos
-// los modos, tambien en bypassPermissions; en `Bash`, los comandos que NOMBRAN rutas de fuera, HOME o una
-// unidad (D4 de P-033). Es una heuristica sobre el TEXTO, no una frontera: un comando puede salir del
-// proyecto sin nombrarlo (un script del proyecto, una variable propia, un programa que escribe donde
-// quiere), y en bypassPermissions eso se ejecuta sin preguntar. Por eso el aviso al activar «Omitir
-// permisos» no promete nada fuera del proyecto. Una peticion de fuera o de red va MARCADA (`outside`)
-// para que el renderer nunca la recuerde con «Permitir siempre» (D2 de P-033).
+// Encima de la tabla: una ruta que se ve fuera del cwd (y de los directorios añadidos) pregunta en todos los modos,
+// tambien en bypassPermissions; en `Bash`, los comandos que nombran rutas de fuera, HOME o una unidad. Es una
+// heuristica sobre el texto, no una frontera: un comando puede salir del proyecto sin nombrarlo (un script del
+// proyecto, una variable propia) y en bypassPermissions se ejecuta sin preguntar; por eso el aviso al activar «Omitir
+// permisos» no promete nada fuera del proyecto. Una peticion de fuera o de red va marcada (`outside`) para que el
+// renderer nunca la recuerde con «Permitir siempre».
 //
-// `auto` (D1 de P-033): el runtime no tiene sandbox, asi que en vez de adivinar que es peligroso solo
-// ejecuta sin preguntar lo que esta en una lista blanca corta (lectura, git sin red, test y build del
-// proyecto) y sin nada dinamico (variables, subcomandos, codigo en linea). El resto pregunta.
-// ponytail: lista blanca de texto, no sandbox. `pnpm test` o `make` ejecutan codigo del proyecto, que el
-// propio modelo puede haber escrito en Auto: lo dice el aviso al entrar en el modo. Se sube con un
-// sandbox real (AppContainer en Windows, seatbelt/landlock en macOS/Linux).
+// `auto`: el runtime no tiene sandbox, asi que solo ejecuta sin preguntar lo de una lista blanca corta (lectura, git
+// sin red, test y build del proyecto) y sin nada dinamico (variables, subcomandos, codigo en linea); el resto pregunta.
+// Es una lista blanca de texto, no un sandbox: `pnpm test` o `make` ejecutan codigo del proyecto, que el modelo pudo
+// escribir en Auto (lo dice el aviso al entrar en el modo). Haria falta un sandbox real (AppContainer, seatbelt, landlock).
+// ver docs/arquitectura/runtime.md
 
 export interface GateInput {
   readonly mode: RuntimePermissionMode;
@@ -72,7 +70,7 @@ const NETWORK_COMMAND = new RegExp(
 // subexpresiones, bloques, codigo codificado o evaluado.
 const DYNAMIC_CODE = /[$`(){}]|%[^%\s]+%|-enc(odedcommand)?\b|-ec\b|\biex\b|invoke-expression/i;
 // Variables que apuntan fuera del proyecto (HOME y carpetas del sistema), en bash, PowerShell y cmd.
-// ponytail: lista de las conocidas; una variable propia que apunte fuera (`$X`) pasa en bypass.
+// Solo las conocidas: una variable propia que apunte fuera (`$X`) pasa en bypass.
 const OUTSIDE_VARIABLE =
   /\$\{?(HOME|USERPROFILE|HOMEDRIVE|HOMEPATH|TMPDIR|TEMP|TMP|OLDPWD|APPDATA|LOCALAPPDATA|PROGRAMDATA|SYSTEMROOT|WINDIR|XDG_\w+)\b|\$env:|%[A-Za-z_][\w()]*%/i;
 // `C:` o `C:algo`: relativo a la unidad (su directorio actual, no el cwd). `C:\…` se resuelve normal.
@@ -80,7 +78,7 @@ const DRIVE_RELATIVE = /^[a-z]:([^\\/]|$)/i;
 const URL_TOKEN = /^[a-z][a-z0-9+.-]*:\/\//i;
 const FD_REDIRECT = /\d*>&\d+/g;
 
-// Lista blanca de Auto (D1 de P-033). En minusculas: PowerShell no distingue.
+// Lista blanca de Auto. En minusculas: PowerShell no distingue.
 const READ_PROGRAMS = new Set([
   'ls', 'dir', 'cat', 'type', 'head', 'tail', 'wc', 'pwd', 'echo', 'grep', 'rg', 'tree', 'which', 'where',
   'sort', 'uniq', 'diff', 'file', 'stat', 'du', 'find',
@@ -128,7 +126,7 @@ export function outsideReason(input: GateInput): string | null {
   return null;
 }
 
-// Un comando de red pregunta marcado: «Permitir siempre Bash» nunca cubre la red.
+// Un comando de red pregunta marcado (`outside`): nunca se recuerda.
 function askVerdict(command: string | null): GateVerdict {
   return command !== null && NETWORK_COMMAND.test(command) ? { verdict: 'ask', outside: `Red: ${command}` } : { verdict: 'ask' };
 }
@@ -203,7 +201,7 @@ export function createRuntimeGate(scope: PathScope): (call: PreparedCall, mode: 
 
 function targetsOf(call: PreparedCall): string[] {
   const fields = [call.input.file_path ?? call.input.path];
-  // C2: el patron de Glob y el filtro de Grep tambien pueden salir del proyecto (`../**`, absolutos).
+  // El patron de Glob y el filtro de Grep tambien pueden salir del proyecto (`../**`, absolutos).
   if (call.name === 'Glob') fields.push(call.input.pattern);
   if (call.name === 'Grep') fields.push(call.input.glob);
   return fields.filter((value): value is string => typeof value === 'string' && value.trim().length > 0);

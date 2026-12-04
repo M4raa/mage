@@ -1,10 +1,10 @@
-// Llamadas a herramientas que un modelo ESCRIBE en su texto en vez de hacerlas por la API (§8.1 D7 de
-// P-032: Mage las interpreta en la 0.1.2). Formatos medidos o documentados:
+// Llamadas a herramientas que un modelo escribe en su texto en vez de hacerlas por la API (Mage las interpreta).
+// Formatos medidos o documentados:
 //   - `<tool_call>{"name": …, "arguments": {…}}</tool_call>`  (plantillas de Qwen/Hermes; el spike lo mide)
 //   - `[TOOL_REQUEST]{…}[END_TOOL_REQUEST]`                    (LM Studio cuando no sabe parsearla)
 //   - un bloque ```json con `{"name": …, "arguments"|"parameters": {…}}` (modelos sin plantilla)
 // PURO. Solo se interpretan con un modelo SIN herramientas nativas y solo con nombres de herramientas
-// registradas (A1 de la revision): un ```json con `name` (un package.json citado, un README envenenado)
+// registradas: un ```json con `name` (un package.json citado, un README envenenado)
 // no es una llamada.
 
 export interface TextToolCall {

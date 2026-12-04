@@ -1,12 +1,8 @@
 import type { NotificationTarget, NotifyParams } from '@shared/ipc';
 
-// Notificaciones del SO con clic (P-028 40). Sin Electron dentro: las dependencias entran por el
-// constructor para poder probarlo con un `Notification` falso.
-//
-// Dos cosas que hacian que el clic no llegara nunca:
-//   1. La `Notification` se creaba y se soltaba: sin referencia viva, el recolector se la lleva y su
-//      evento `click` no se emite. Aqui se guarda hasta `click` o `close`.
-//   2. Solo se miraba el foco de la ventana PRINCIPAL. Ahora el de la ventana que la pidio.
+// Notificaciones del SO con clic. Las dependencias entran por el constructor. La `Notification` se guarda hasta
+// `click` o `close`: sin referencia viva el recolector se la lleva y el clic no llega. El foco que cuenta es el de
+// la ventana que la pidio.
 
 export interface ShownNotification {
   on(event: 'click' | 'close', listener: () => void): void;
@@ -46,8 +42,7 @@ export class NotificationCenter {
   private onClick(notification: ShownNotification, target: NotificationTarget | undefined, windowId: string): void {
     this.live.delete(notification);
     const focused = this.deps.focusWindow(windowId);
-    // ponytail: si la ventana hubo que RECREARLA, su renderer aun no escucha y el destino se pierde
-    // (queda solo el foco); un buffer por ventana lo arreglaria si llega a importar.
+    // Si hubo que recrear la ventana, su renderer aun no escucha y el destino se pierde (queda solo el foco).
     if (target !== undefined) this.deps.sendClicked(focused, target);
   }
 }

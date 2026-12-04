@@ -11,7 +11,6 @@ const AmountsSchema = z.object({
 const SnapshotSchema = z.object({ turns: z.number().int().nonnegative(), totals: AmountsSchema,
   lastTurn: AmountsSchema, updatedAtMs: z.number().int().nonnegative() });
 const FileSchema = z.object({ version: z.literal(1), byAccount: z.record(z.string(), SnapshotSchema),
-  // ponytail: una entrada por conversación de Claude con clave de API, sin poda (decenas de bytes cada una); podar por fecha si el fichero crece.
   cumulativeByConversation: z.record(z.string(), z.number().int().nonnegative()).optional() });
 type ApiUsageFile = z.infer<typeof FileSchema>;
 

@@ -110,7 +110,7 @@ describe('writeAtomic', () => {
     expect(fs.removed).toEqual(['/data/a.json.suf.tmp']);
   });
 
-  // H3 de la devolución 19: con el disco lleno la escritura del temporal falla y dejaba un `.tmp` de 0 bytes.
+  // Con el disco lleno la escritura del temporal falla y no debe dejar un `.tmp` de 0 bytes.
   it('writeAtomic_escrituraDelTemporalFalla_loBorraYPropagaElError', () => {
     const fs = fakeFs({ '/data/a.json': 'viejo' });
     const writeFile = vi.fn((path: string) => {
@@ -136,8 +136,7 @@ describe('writeAtomic', () => {
   });
 });
 
-// H1 de la devolución 17: en Windows el rename falla con EPERM mientras otro proceso lee el destino (el CLI leyendo
-// sus ajustes, otra instancia leyendo el índice). Se reintenta unas pocas veces antes de rendirse.
+// En Windows el rename falla con EPERM mientras otro proceso lee el destino: se reintenta unas pocas veces.
 describe('writeAtomic ante el bloqueo transitorio de Windows', () => {
   const eperm = () => Object.assign(new Error('EPERM: operation not permitted, rename'), { code: 'EPERM' });
 

@@ -455,8 +455,8 @@ describe('CodexAdapter: turno', () => {
     expect(events[3]).toMatchObject({ result: { usage: { inputTokens: 10, outputTokens: 2, thinkingTokens: 1, cacheReadTokens: 4 } } });
   });
 
-  // F2.1 (respuesta 5 de la devolución 13): el uso del TURNO es lo que crece el total del hilo durante el
-  // turno. `last` es solo la última llamada al modelo: un turno con herramientas hace varias.
+  // El uso del turno es lo que crece el total del hilo durante el turno. `last` es solo la última llamada al modelo:
+  // un turno con herramientas hace varias.
   describe('uso de tokens por turno', () => {
     const usage = (last: [number, number, number], total: [number, number, number]) => notification('thread/tokenUsage/updated', {
       threadId: 't', turnId: 'u',
@@ -701,7 +701,7 @@ describe('CodexAdapter: aprobaciones (forma del esquema)', () => {
   });
 });
 
-// Puente de instrucciones (grupo H), medido con `spike/codex-spike.mjs --instructions`.
+// Puente de instrucciones, medido con `spike/codex-spike.mjs --instructions`.
 describe('CodexAdapter: puente de instrucciones', () => {
   const PROJECT = { scope: 'project', path: 'C:\\proyecto\\CLAUDE.md', content: '# Proyecto' } as const;
   const USER = { scope: 'user', path: 'C:\\Users\\u\\.claude\\CLAUDE.md', content: '# Global' } as const;

@@ -179,7 +179,7 @@ describe('AgyAdapter: lanzamiento por ACP (agy 1.5.19)', () => {
     });
   });
 
-  // Fase 2 del grupo E: la suscripcion tambien corre con perfil propio de Mage, sin clave.
+  // La suscripcion tambien corre con perfil propio de Mage, sin clave.
   it('buildSpawnPlan_suscripcionConPerfilDeMage_suPerfilSinClaveYHomeReal', () => {
     const prepareProfile = vi.fn();
     const subscribed = new AgyAdapter({
@@ -289,7 +289,7 @@ describe('AgyAdapter: handshake y sesion', () => {
     expect(byMethod(settings, 'session/set_mode')?.params).toEqual({ sessionId: 'sess-1', modeId: 'accept-edits' });
   });
 
-  // T5: sin modo elegido la pestaña arranca en el modo que pregunta.
+  // Sin modo elegido la pestaña arranca en el modo que pregunta.
   it('normalize_sessionNewSinModo_aplicaModoDefault', () => {
     const local = new AgyAdapter(deps);
     const open = initialized(local);
@@ -312,7 +312,7 @@ describe('AgyAdapter: handshake y sesion', () => {
     expect(byMethod(sent(local), 'session/prompt')?.params).toEqual({ sessionId: 'sess-1', prompt: [{ type: 'text', text: 'pronto' }] });
   });
 
-  // T8: `session/load` reemite el historial antes de responder; la pestaña ya lo tiene.
+  // `session/load` reemite el historial antes de responder; la pestaña ya lo tiene.
   it('normalize_updatesDuringLoad_areSwallowed', () => {
     const local = new AgyAdapter(deps);
     const open = initialized(local, { ...launch, conversationId: 'conv-9' });
@@ -463,7 +463,7 @@ describe('AgyAdapter: handshake y sesion', () => {
 });
 
 describe('AgyAdapter: mensajes y turnos', () => {
-  // T11: un solo `session/prompt` en vuelo; el siguiente espera al `result` del anterior.
+  // Un solo `session/prompt` en vuelo; el siguiente espera al `result` del anterior.
   it('encodeUserMessage_turnInFlight_queuesUntilResult', () => {
     const local = readyAdapter();
     const first = promptOf(local, 'uno');
@@ -570,7 +570,7 @@ describe('AgyAdapter: permisos', () => {
     expect(response).toEqual({ jsonrpc: '2.0', id: '1', result: { outcome: { outcome: 'selected', optionId: 'deny' } } });
   });
 
-  // T4: «Esta sesión» la recuerda el adapter por el comando EXACTO; un comando distinto vuelve a preguntar.
+  // «Esta sesión» la recuerda el adapter por el comando EXACTO; un comando distinto vuelve a preguntar.
   it('encodePermissionResponse_sessionScope_nextSameCommandAutoAllowedWithoutEvent', () => {
     const local = readyAdapter();
     const { request } = withPendingPermission(local);
@@ -696,7 +696,7 @@ describe('AgyAdapter: interrumpir', () => {
     expect(local.encodeInterrupt()).toEqual({ jsonrpc: '2.0', method: 'session/cancel', params: { sessionId: 'sess-1' } });
   });
 
-  // T12: se contesta `cancelled` a lo pendiente y la tarjeta se cierra justo antes del `result`.
+  // Se contesta `cancelled` a lo pendiente y la tarjeta se cierra justo antes del `result`.
   it('encodeInterrupt_withPendingPermission_sendsCancelAndCancelledThenEmitsPermissionCancelledBeforeResult', () => {
     const local = readyAdapter();
     const { event, promptId } = pendingTurn(local, '4');
@@ -785,7 +785,7 @@ describe('AgyAdapter: ajustes en caliente', () => {
   });
 });
 
-// Puente de instrucciones (grupo H), medido con `node spike/agy-spike.mjs --instructions` en agy 1.2.16.
+// Puente de instrucciones, medido con `node spike/agy-spike.mjs --instructions` en agy 1.2.16.
 describe('AgyAdapter: puente de instrucciones', () => {
   const PROFILE = 'C:\\mage\\agy-profile';
   const profiled = (bridge: AgyAdapterDeps['bridgeInstructions']): AgyAdapter =>

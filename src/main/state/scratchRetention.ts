@@ -1,16 +1,10 @@
 import type { ScratchRetention } from '@shared/settings';
 
-// Que carpetas de scratchpad toca borrar, segun la politica del usuario (auditoria B.4.2).
-//
-// PURO a proposito: aqui solo se DECIDE (entradas + politica + ahora -> nombres a borrar) y quien toca
-// el disco es main. Es la unica forma de probar una funcion que borra ficheros sin borrar ninguno.
-//
-// Contexto medido, por si alguien quiere "alinearlo" con el CLI: Claude Code NO barre su temp nunca.
-// Lo que purga con `cleanupPeriodDays` (30 por defecto) vive en `~/.claude` —mensajes, logs MCP,
-// pastes, cache de imagenes, worktrees huerfanos y las TRANSCRIPCIONES de `projects/`—, y su scratchpad
-// (`<temp>/claude-<uid>/<cwd>/<sessionId>/scratchpad`) se queda donde esta. Asi que las dos limpiezas
-// son disjuntas: a los 30 dias el CLI se lleva el `.jsonl` de una conversacion aunque Mage conserve su
-// carpeta de trabajo.
+// Que carpetas de scratchpad toca borrar segun la politica del usuario. Puro: solo decide (entradas, politica y ahora a
+// nombres a borrar) y main toca el disco; asi se prueba una funcion que borra ficheros sin borrar ninguno.
+// Claude Code no barre su temp nunca: lo que purga con `cleanupPeriodDays` (30 por defecto) vive en `~/.claude`
+// (mensajes, logs MCP, transcripciones de `projects/`…) y su scratchpad se queda donde esta. Las dos limpiezas son
+// disjuntas: a los 30 dias el CLI se lleva el `.jsonl` aunque Mage conserve la carpeta de trabajo.
 
 export interface ScratchEntry {
   readonly name: string;
@@ -25,8 +19,8 @@ const MAX_AGE_MS: Readonly<Record<ScratchRetention, number | null>> = {
   '30d': 30 * DAY_MS,
 };
 
-// Nombres a borrar. Vacio con 'never'. Una entrada con `mtimeMs` no finito (un stat que fallo, un
-// reloj raro) se CONSERVA: sin fecha fiable, no se borra.
+// Nombres a borrar. Vacio con 'never'. Una entrada con `mtimeMs` no finito (un stat que fallo, un reloj raro) se
+// conserva: sin fecha fiable, no se borra.
 export function expiredScratchDirs(
   entries: readonly ScratchEntry[],
   retention: ScratchRetention,
@@ -38,6 +32,5 @@ export function expiredScratchDirs(
   return entries.filter((entry) => Number.isFinite(entry.mtimeMs) && entry.mtimeMs <= cutoff).map((entry) => entry.name);
 }
 
-// Cada cuanto se repite el barrido mientras la app sigue abierta. Mismo criterio que Claude Code, que
-// reprograma su limpieza cada 24 h para las sesiones que duran dias.
+// Cada cuanto se repite el barrido mientras la app sigue abierta (24 h: las sesiones pueden durar dias).
 export const SWEEP_INTERVAL_MS = DAY_MS;

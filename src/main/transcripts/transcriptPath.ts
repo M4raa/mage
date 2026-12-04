@@ -48,7 +48,7 @@ export function resolveTranscriptPath(accountDir: string, cwd: string, sessionId
   return join(accountDir, 'projects', folder, `${sessionId}.jsonl`);
 }
 
-// Ruta absoluta del transcript de un SUBAGENTE (drill-down, M2.2.3b). Vive en un fichero aparte bajo
+// Ruta absoluta del transcript de un subagente. Vive en un fichero aparte bajo
 // la carpeta de la sesion: <accountDir>/projects/<cwd-encoded>/<sessionId>/subagents/agent-<id>.jsonl
 // El formato de linea es identico al transcript principal (se reutiliza el mismo parser). sessionId y
 // agentId se validan como segmentos seguros: aqui pasan a ser CARPETA y NOMBRE de fichero (no solo

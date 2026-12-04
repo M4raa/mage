@@ -10,9 +10,9 @@ export interface SystemPromptInput {
   readonly shellName: string | null;
   readonly nowIso: string; // fecha en UTC
   readonly toolNames: readonly string[];
-  // Sin herramientas nativas (modo solo chat): como escribirlas para que Mage las ejecute (R9). null = nada.
+  // Sin herramientas nativas (modo solo chat): como escribirlas para que Mage las ejecute. null = nada.
   readonly textToolGuide?: string | null;
-  // Primer `AGENTS.md`/`CLAUDE.md` del cwd, ya recortado (ficha D16). null = no hay.
+  // Primer `AGENTS.md`/`CLAUDE.md` del cwd, ya recortado. null = no hay.
   readonly projectNotes: { readonly file: string; readonly text: string } | null;
   readonly projectInstructions?: string;
 }
@@ -46,7 +46,7 @@ function toolsLine(input: SystemPromptInput): string {
   return input.textToolGuide ?? 'You have no tools in this conversation: answer with text only.';
 }
 
-// Recorta las notas del proyecto a un tope de caracteres, marcando el corte. ponytail: corta por
+// Recorta las notas del proyecto a un tope de caracteres, marcando el corte. Corta por
 // caracteres, no por tokens (chars/4 basta para no reventar una ventana de 4k).
 export function trimProjectNotes(text: string, maxChars: number): string {
   if (maxChars <= 0) throw new Error(`Tope de notas del proyecto invalido: ${maxChars}`);

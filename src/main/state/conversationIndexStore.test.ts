@@ -59,7 +59,7 @@ describe('ConversationIndexStore — preferencias (2.1)', () => {
   });
 
   it('savePrefs_provider_seGuardaYSeConservaEnLosParciales', () => {
-    // P-032 R4: el proveedor decide con que runtime se reabre la conversacion.
+    // El proveedor decide con que runtime se reabre la conversacion.
     const store = memoryStore();
     store.savePrefs(SESSION, { model: 'qwen', provider: 'custom:ollama' });
 
@@ -184,9 +184,8 @@ describe('ConversationIndexStore — artifacts (2.4)', () => {
   });
 
   it('recordArtifact_mismaUrlOtraCuenta_NO_cambiaDeDueno', () => {
-    // EL invariante de producto de 2.4: un artifact pertenece a QUIEN LO PUBLICO. Abrir la conversacion
-    // con otra cuenta no lo hereda — si lo hiciera, se abriria con la sesion equivocada, que es justo el
-    // fallo que este punto viene a arreglar. El registro solo lo escribe quien VE la publicacion.
+    // Un artifact pertenece a quien lo publico. Abrir la conversacion con otra cuenta no lo hereda: se abriria con la
+    // sesion equivocada. El registro solo lo escribe quien ve la publicacion.
     const store = memoryStore();
     store.recordArtifact('https://claude.ai/a/1', { ...artifact(1_000), accountDir: 'C:\\Users\\u\\.claude' });
 
@@ -208,7 +207,7 @@ describe('ConversationIndexStore — artifacts (2.4)', () => {
   });
 });
 
-// F2.1: identidades separadas en el índice v2. Disco en memoria con varios ficheros (el índice y su
+// Identidades separadas en el índice v2. Disco en memoria con varios ficheros (el índice y su
 // respaldo), para comprobar la migración desde v1.
 function memoryDisk(initial: Record<string, string> = {}) {
   const files = new Map(Object.entries(initial));
@@ -501,8 +500,8 @@ describe('ConversationIndexStore — sesiones del host', () => {
   });
 });
 
-// P-038 (lag): el historial del lateral pregunta por cientos de conversaciones en cada refresco; antes cada pregunta
-// releía y revalidaba el fichero entero en el hilo de main.
+// El historial del lateral pregunta por cientos de conversaciones en cada refresco: cada pregunta no debe releer ni
+// revalidar el fichero entero en el hilo de main.
 describe('ConversationIndexStore — lectura una sola vez', () => {
   it('loadPrefs_muchasConsultas_leeElDiscoUnaVez', () => {
     let content = '';

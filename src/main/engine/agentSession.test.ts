@@ -83,7 +83,7 @@ describe('AgentSession stdin del CLI', () => {
 describe('AgentSession protocolo de control (D2/D3)', () => {
   it('start_registraLosHooksAlArrancarYPideElContexto', () => {
     // El CLI no emite su init hasta recibir algo por stdin: el initialize es lo primero que se manda.
-    // Detras, el desglose de contexto (P-028, punto 7): el CLI 2.1.284 lo contesta sin turno.
+    // Detras, el desglose de contexto: el CLI 2.1.284 lo contesta sin turno.
     const h = harness();
     h.session.start();
 

@@ -2,15 +2,12 @@ import { z } from 'zod';
 import { isUuid } from '@shared/sessionInput';
 import { writeAtomic, type AtomicWriteDeps } from '../os/atomicFile';
 
-// Estado propio del rewind: `userData/rewind-state.json` (decision D-K3).
-//
-// El plan lo situaba en el indice v2 de conversaciones, pero `conversationIndexStore.ts` queda fuera de lo que
-// puede tocar este carril; un fichero aparte tampoco arrastra a ese indice un esquema que no es suyo. Guarda
-// tres cosas que Mage debe recordar entre arranques:
+// Estado propio del rewind: `userData/rewind-state.json`, aparte del indice de conversaciones para no arrastrarle un
+// esquema que no es suyo. Guarda cuatro cosas que Mage debe recordar entre arranques:
 //   - `pendingCuts`: el corte de un rewind de Claude que aun no tiene mensaje nuevo (sessionId -> uuid objetivo);
 //   - `forks`: de que conversacion nacio cada hijo (id nativo del hijo -> padre);
 //   - `copies`: las copias de hilos de Codex y su origen;
-//   - `keepAlive`: cuantos keep-alive de la cache se hicieron por conversacion de Claude y cuanto costaron (F4.6, D-K7).
+//   - `keepAlive`: cuantos keep-alive de la cache se hicieron por conversacion de Claude y cuanto costaron.
 // El esquema es tolerante (`.catch`) en cada mapa; un fichero ilegible o de otra version empieza vacio y no se
 // sobrescribe hasta la primera escritura.
 

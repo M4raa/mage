@@ -1,7 +1,7 @@
 import { TRANSCRIPT_TAIL_START, type TranscriptEntry } from '@shared/transcripts';
 import type { BranchReadOptions, TranscriptService } from './transcriptService';
 
-// Lectura COMPLETA de la rama activa en memoria. Es la misma lectura que ve el renderer (`openBranchStream`, A8+),
+// Lectura COMPLETA de la rama activa en memoria. Es la misma lectura que ve el renderer (`openBranchStream`),
 // para que main resuelva los puntos de rewind con exactamente la rama que se pinta.
 
 export interface ActiveBranchRead {

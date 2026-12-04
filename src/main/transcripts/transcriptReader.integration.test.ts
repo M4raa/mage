@@ -77,7 +77,7 @@ describe('readTranscriptBatches (integracion, fixtures reales en disco)', () => 
     expect(attachmentEntry?.summary.length).toBeLessThan(160);
   });
 
-  // M2.2.2: la lectura+normalizacion extrae message.usage a `tokenUsage` en las lineas assistant
+  // La lectura y normalizacion extrae message.usage a `tokenUsage` en las lineas assistant
   // (la agregacion/deteccion de compactacion se prueba sobre este mismo patron real en
   // renderer/src/workbench/contextView.test.ts, dominio del renderer).
   it('usageWithCompaction_extraeTokenUsageSoloEnLineasAssistant', async () => {

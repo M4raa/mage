@@ -3,7 +3,7 @@ import type { LoopTools, PreparedInput, ToolOutcome } from '../agentLoop';
 import type { ChatToolSpec } from '../chatClient';
 import type { ToolRegistry } from './registry';
 
-// El registro de la sesion visto por el modelo que la usa AHORA (§8.1 D10): las herramientas que su
+// El registro de la sesion visto por el modelo que la usa ahora: las herramientas que su
 // regla de acceso no permite no se anuncian y, si el modelo las llama igual, se le dice por que.
 // Las reglas y el modelo se leen en cada uso: cambiar de modelo o editar Ajustes aplica al siguiente turno.
 export class AccessFilteredTools implements LoopTools {

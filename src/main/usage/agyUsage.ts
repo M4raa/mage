@@ -1,9 +1,9 @@
 import { z } from 'zod';
 import type { AgyUsageBucket, AgyUsageGroup, AgyUsageSnapshot } from '@shared/usage';
 
-// Uso de la suscripcion de agy para el panel de Uso (M9). MEDIDO en agy 1.2.14 (`spike/agy-spike.mjs
-// --persistent`, sonda 5): `agy --output-format json --print /usage` es GRATIS (`num_turns: 0`, uso a
-// cero, el `remaining_fraction` no cambia entre dos llamadas) y trae `command.data.groups[]`:
+// Uso de la suscripcion de agy para el panel de Uso. Medido en agy 1.2.14 (`spike/agy-spike.mjs --persistent`):
+// `agy --output-format json --print /usage` es gratis (`num_turns: 0`, uso a cero, el `remaining_fraction` no cambia
+// entre dos llamadas) y trae `command.data.groups[]`:
 //   {name, description, buckets: [{id, name, window: "weekly"|"5h", remaining_fraction: 0..1, reset_time}]}
 // Dos grupos: Gemini y «Claude y GPT». El texto redondea; el JSON no.
 

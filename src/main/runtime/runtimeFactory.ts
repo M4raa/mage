@@ -43,13 +43,13 @@ export interface RuntimeEnv {
   readonly realpath: (path: string) => string | null;
   readonly fs: ReadToolsFs;
   readonly editFs: EditToolsFs;
-  // Shell de `Bash` segun el ajuste del usuario (ficha D4); se resuelve al crear la sesion.
+  // Shell de `Bash` segun el ajuste del usuario; se resuelve al crear la sesion.
   readonly shell: () => ResolvedShell;
   readonly spawn: (command: string, args: readonly string[], options: SpawnOptions) => ChildProcess;
   // Entorno de los comandos, YA saneado con `scrubAgentEnv`.
   readonly commandEnv: () => NodeJS.ProcessEnv;
   readonly killTree: (child: KillableChild) => KillOutcome;
-  // Raiz de las transcripciones del runtime (`userData/runtime`, ficha D3) y su E/S sincrona: una linea
+  // Raiz de las transcripciones del runtime (`userData/runtime`) y su E/S sincrona: una linea
   // por evento, en orden.
   readonly transcriptRoot: string;
   readonly appendLine: (path: string, line: string) => void;
@@ -58,13 +58,13 @@ export interface RuntimeEnv {
   readonly readText: (path: string) => string | null;
   // Ventana y herramientas de cada modelo (compartido entre sesiones: tiene cache).
   readonly catalog: ModelCatalog;
-  // Conector MCP real (SDK, boveda, navegador) para los servidores de una sesion con este cwd (R8).
+  // Conector MCP real (SDK, boveda, navegador) para los servidores de una sesion con este cwd.
   readonly mcpConnector: (cwd: string, broker: ElicitationBroker) => McpConnector;
-  // Reglas de acceso a herramientas por modelo de un proveedor (§8.1 D10), leidas en cada turno.
+  // Reglas de acceso a herramientas por modelo de un proveedor, leidas en cada turno.
   readonly toolAccess: (providerId: string) => readonly ToolAccessRule[];
 }
 
-// Notas del proyecto en el prompt de sistema (ficha D16): el PRIMERO que exista, recortado.
+// Notas del proyecto en el prompt de sistema: el primero que exista, recortado.
 const PROJECT_NOTES_FILES = ['AGENTS.md', 'CLAUDE.md'];
 export const PROJECT_NOTES_MAX_TOKENS = 1_000;
 
@@ -170,7 +170,7 @@ function buildSystemPromptFn({ base, env }: SessionBuild, shell: ResolvedShell, 
     });
 }
 
-// Reanudar: los mensajes de la transcripcion propia (P-032 R4). Sin fichero, la conversacion empieza
+// Reanudar: los mensajes de la transcripcion propia. Sin fichero, la conversacion empieza
 // vacia con un aviso en el log (no hay de donde sacar el contexto).
 function resumeHistory(params: SessionBase['params'], env: RuntimeEnv, base: SessionBase): ResumedTranscript | null {
   const path = resolveTranscriptPath(env.transcriptRoot, params.cwd, params.sessionId);

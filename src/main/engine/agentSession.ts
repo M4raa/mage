@@ -12,18 +12,17 @@ import { defaultKillTreeDeps, killProcessTree, type KillTreeDeps } from '../os/p
 // Única decisión que emite error: `none` sale antes y `restart` reprograma.
 type GiveUpDecision = Extract<RestartDecision, { action: 'give_up' }>;
 
-// Funcion de spawn inyectable (default: la de Node) -> testable con un proceso falso.
+// Funcion de spawn inyectable (por defecto la de Node), para probar con un proceso falso.
 export type SpawnFn = (
   command: string,
   args: readonly string[],
   options: { env: NodeJS.ProcessEnv; cwd: string; stdio: 'pipe'[]; windowsHide: boolean },
 ) => ChildProcessWithoutNullStreams;
 
-// Logger inyectable hacia el LogBus (opcional; en tests/prod puede omitirse -> no-op).
+// Logger inyectable hacia el LogBus (opcional).
 export type SessionLogFn = (level: LogLevel, message: string, data?: unknown) => void;
 
-// Temporizador inyectable (default: el de Node) -> los tests de reinicio no esperan en tiempo real.
-// El handle se trata como opaco a proposito: en Node es un Timeout, en el DOM un number.
+// Temporizador inyectable (por defecto el de Node) para que los tests de reinicio no esperen en tiempo real. El handle es opaco: en Node es un Timeout, en el DOM un number.
 export type TimerHandle = unknown;
 export type SetTimerFn = (callback: () => void, delayMs: number) => TimerHandle;
 export type ClearTimerFn = (handle: TimerHandle) => void;
@@ -35,65 +34,56 @@ export interface AgentSessionDeps {
   readonly spawn?: SpawnFn;
   readonly prepareCwd?: (cwd: string) => LocalizedText | null;
   readonly log?: SessionLogFn; // stream de debug (dev); nunca recibe credenciales
-  // Reinicio automatico (C1). Inyectables para poder testear sin esperas reales ni reloj del sistema.
+  // Reinicio automatico, inyectable para probar sin esperas ni reloj del sistema.
   readonly restartPolicy?: RestartPolicy;
   readonly setTimer?: SetTimerFn;
   readonly clearTimer?: ClearTimerFn;
   readonly now?: () => number;
-  // Terminacion del arbol de procesos. Inyectable para testear sin lanzar `taskkill` de verdad.
+  // Terminacion del arbol de procesos, inyectable para no lanzar `taskkill` de verdad en los tests.
   readonly killTree?: KillTreeDeps;
 }
 
-// Orquesta el proceso de agente de UNA conversacion. La especificidad del proveedor vive en el
-// adapter; aqui solo hay ciclo de vida, escritura NDJSON a stdin, parseo de stdout linea a linea y el
-// puente de permisos (requestId -> toolUseId).
-//
-// La sesion se mantiene VIVA entre turnos (no cerramos stdin) para conservar contexto y maximizar
-// cache_read. Todos los CLI son persistentes: `codex app-server` y `agy acp` hablan JSON-RPC por stdio.
+// Orquesta el proceso de agente de una conversacion: ciclo de vida, escritura NDJSON a stdin, parseo de stdout y
+// puente de permisos (requestId -> toolUseId); lo especifico del proveedor vive en el adapter. La sesion sigue viva
+// entre turnos (stdin abierto) para conservar contexto y cache. ver docs/arquitectura/motor.md#cómo-funciona
 export class AgentSession {
   private child: ChildProcessWithoutNullStreams | null = null;
   private stdoutBuffer = '';
   private lastStderr = '';
   private stopping = false;
-  // Permisos abiertos: request_id -> tool_use_id (para construir el control_response).
+  // Permisos abiertos: request_id -> tool_use_id.
   private readonly pendingPermissions = new Map<string, string>();
   private readonly pendingElicitations = new Map<string, ElicitationRequest>();
-  // Peticiones al motor (`engineRequest`) sin respuesta: si el proceso muere, se contestan con error.
+  // Peticiones al motor sin respuesta: si el proceso muere, se contestan con error.
   private readonly pendingEngineRequests = new Set<string>();
-  // Inicio de cada tool en curso: tool_use_id -> epoch ms (para medir la duracion en tool_result).
+  // Inicio de cada tool en curso (tool_use_id -> epoch ms), para medir su duracion.
   private readonly toolStartTimes = new Map<string, number>();
   private readonly spawnFn: SpawnFn;
-  // Reinicio automatico (C1): racha de reinicios seguidos, momento del ultimo arranque y el timer del
-  // reinicio programado (para poder cancelarlo si el usuario para la sesion mientras espera).
+  // Reinicio automatico: racha de reinicios seguidos, momento del ultimo arranque y timer del reinicio programado
+  // (cancelable si el usuario para la sesion mientras espera).
   private restartStreak = 0;
   private launchErrorCode: string | undefined;
   private startedAtMs = 0;
   private pendingRestart: TimerHandle | null = null;
-  // ¿Llego a haber handshake (system/init) alguna vez? Decide si el relanzado puede usar `--resume`:
-  // si el proceso murio ANTES del init no hay transcripcion que reanudar y `--resume <id>` fallaria
-  // con "No conversation found", encadenando reintentos condenados.
+  // ¿Hubo handshake (system/init) alguna vez? Decide si el relanzado puede usar `--resume`: antes del init no hay
+  // transcripcion y `--resume` fallaria con «No conversation found».
   private handshaked = false;
-  // request_id de los control_request que manda MAGE por su cuenta (registrar hooks, pedir el desglose
-  // de contexto). Sirve para no ensuciar la conversacion del usuario si el CLI los rechaza. Acotado:
-  // solo interesa lo reciente, y las respuestas de exito no traen el id con el que borrarlo.
+  // request_id de los control_request que manda Mage por su cuenta (hooks, desglose de contexto), para no ensuciar la
+  // conversacion si el CLI los rechaza. Acotado: solo interesa lo reciente y las respuestas de exito no traen el id.
   private readonly ownControlRequests = new Set<string>();
   private readonly policy: RestartPolicy;
   private readonly setTimer: SetTimerFn;
   private readonly clearTimer: ClearTimerFn;
   private readonly now: () => number;
   private readonly killTree: KillTreeDeps;
-  // Id de conversacion del PROVEEDOR, capturado de su primer `session_init` (en Claude coincide con el
-  // de Mage; en agy y codex es otro). Es lo que un relanzado le devuelve para no empezar de cero.
+  // Id de conversacion del proveedor, capturado de su primer `session_init` (en Claude coincide con el de Mage; en
+  // agy y codex es otro): lo que un relanzado le devuelve para no empezar de cero.
   private providerConversationId: string | null = null;
-  // Mensajes (normales o directos) escritos al CLI que aun no han pasado su hook `UserPromptSubmit`. MEDIDO en 2.1.319
-  // (`spike/resume-hook-spike.mjs`): un `initialize` que llega con ese hook pendiente lo cancela y el CLI descarta el
-  // prompt («The SDK host reconnected before its prompt hook answered…»). No solo pasaba con un directo: al reanudar
-  // un chat con una tarea de fondo que murio, el CLI emite un `result` ADELANTADO (el de su notificacion) antes del
-  // hook del mensaje del usuario, y el refresco del catalogo de ese `result` se lo llevaba por delante. Con alguno
-  // pendiente, el refresco espera a un `result` sin ninguno.
+  // Mensajes escritos al CLI que aun no han pasado su hook `UserPromptSubmit`. Un `initialize` con ese hook pendiente
+  // lo cancela y el CLI descarta el prompt (medido en 2.1.319, `spike/resume-hook-spike.mjs`); con alguno pendiente, el
+  // refresco del catalogo espera a un `result` sin ninguno. ver docs/arquitectura/motor.md#ciclo-de-vida-reinicio-y-cierre
   private promptsAwaitingHook = 0;
-  // Id de la conversacion del CLI tras un `/clear` (P-028): el relanzado reanuda ESA y no la de antes
-  // del clear. null = la del arranque (`params.sessionId`).
+  // Id de la conversacion del CLI tras un `/clear`: el relanzado reanuda esa y no la anterior. null = la del arranque.
   private resetConversationId: string | null = null;
 
   constructor(private readonly deps: AgentSessionDeps) {
@@ -105,7 +95,7 @@ export class AgentSession {
     this.now = deps.now ?? (() => Date.now());
   }
 
-  // Log hacia el LogBus (no-op si no se inyecto). El env NO se loguea (contiene credenciales).
+  // Log hacia el LogBus (no hace nada si no se inyecto). El entorno nunca se loguea: lleva credenciales.
   private log(level: LogLevel, message: string, data?: unknown): void {
     this.deps.log?.(level, message, data);
   }
@@ -113,8 +103,7 @@ export class AgentSession {
   // Arranca el proceso. Precondicion: no arrancado aun.
   start(): void {
     if (this.child !== null) throw new Error(`Sesion ${this.deps.params.sessionId} ya arrancada`);
-    // Repone el flag por si la instancia se reutiliza tras un stop(): si se quedara en true, el reinicio
-    // automatico se daria por desactivado para siempre en esa sesion.
+    // Repone el flag por si la instancia se reutiliza tras un stop(): en true, el reinicio quedaria desactivado.
     this.stopping = false;
     this.launch(this.deps.params);
   }
@@ -122,10 +111,8 @@ export class AgentSession {
   private launch(params: LaunchParams): void {
     const warning = this.deps.prepareCwd?.(params.cwd);
     if (warning) this.deps.emit({ kind: 'notice', localized: warning });
-    // Buffers del proceso ANTERIOR fuera. Si murio a mitad de una linea NDJSON, ese fragmento se
-    // concatenaria con la primera linea del proceso nuevo y daria un JSON invalido -> un evento 'error'
-    // espurio en la conversacion justo despues de reanudarla. Y el stderr viejo no debe atribuirse al
-    // proceso nuevo si este muere sin decir nada.
+    // Buffers del proceso anterior fuera: un fragmento NDJSON a medias se concatenaria con la primera linea del nuevo
+    // (JSON invalido y un `error` espurio al reanudar) y su stderr se atribuiria al proceso nuevo.
     this.stdoutBuffer = '';
     this.launchErrorCode = undefined;
     this.lastStderr = '';
@@ -150,26 +137,24 @@ export class AgentSession {
       this.lastStderr = chunk;
       this.log('warn', 'stderr del CLI', { sessionId: this.deps.params.sessionId, chunk });
     });
-    // Node emite `error` y `close` ante un spawn fallido (binario inexistente, PATH roto), pero NO
-    // `exit`: sin esta llamada el handler de abajo no corria nunca y la sesion se quedaba con un
-    // `child` que apunta a un proceso muerto y `writeLine` escribia al stdin de un fantasma EN SILENCIO
-    // (medido: no lanza). Se reusa el cierre comun para cancelar permisos, limpiar y aplicar C1.
+    // Un spawn fallido (binario inexistente, PATH roto) emite `error` y `close` pero no `exit`: sin esta llamada
+    // `child` apuntaria a un proceso muerto y `writeLine` escribiria en su stdin sin lanzar (medido). Se reusa el
+    // cierre comun para cancelar permisos, limpiar y decidir el reinicio.
     child.on('error', (err) => {
       this.launchErrorCode = (err as NodeJS.ErrnoException).code;
       this.deps.emit({ kind: 'error', localized: describeSpawnError(err) });
       if (this.child === child) this.onExit(null, null);
     });
-    // Un EPIPE al escribir justo cuando el hijo muere es una excepcion no capturada si nadie escucha el
-    // `error` del stdin. Solo se anota: el cierre del proceso ya lo gestionan sus handlers de `exit`/`error`.
+    // Un EPIPE al escribir justo cuando el hijo muere es una excepcion no capturada si nadie escucha el `error` del
+    // stdin: solo se anota, el cierre lo gestionan los handlers de `exit` y `error`.
     child.stdin.on('error', (err) => {
       this.log('warn', 'Escritura en el stdin del CLI fallida (el proceso ya terminó)', {
         sessionId: this.deps.params.sessionId,
         code: (err as NodeJS.ErrnoException).code,
       });
     });
-    // Solo se atiende el exit del hijo VIGENTE (B4): si el viejo muere mientras el nuevo ya arranco,
-    // su `exit` tardio pondria `this.child = null` (dejando huerfano al nuevo, que `stop()` ya no
-    // mata), emitiria "el proceso termino inesperadamente" sobre un turno que iba bien y cancelaria sus permisos.
+    // Solo se atiende el exit del hijo vigente: el `exit` tardio de uno viejo pondria `child = null` (dejando huerfano
+    // al nuevo, que `stop()` ya no mataria), anunciaria una muerte inesperada y cancelaria sus permisos.
     child.on('exit', (code, signal) => {
       if (this.child !== child) return;
       this.onExit(code, signal);
@@ -177,17 +162,15 @@ export class AgentSession {
     this.child = child;
     this.startedAtMs = this.now();
     this.sendInitialize();
-    // El desglose de contexto tambien ANTES del primer turno (P-028, punto 7): medido en 2.1.284, el CLI
-    // lo contesta sin turno, y sin esto el panel de Contexto solo tenia una estimacion hasta el primero.
+    // El desglose de contexto tambien antes del primer turno: el CLI lo contesta sin turno (medido en 2.1.284).
     this.requestContextUsage();
     // Lo que el adapter encolo al construir el plan (el `initialize` de JSON-RPC de codex).
     this.flushOutgoing();
   }
 
-  // Registra los hooks de la sesion (D2). Se manda nada mas arrancar: el CLI no emite su `init` hasta
-  // recibir algo por stdin, asi que esto es tambien lo que arranca el handshake. Best-effort: si el
-  // proveedor no lo soporta (agy, codex) no se manda nada, y un fallo al escribir se registra
-  // pero NO tumba la sesion (los hooks son seguimiento, no funcionalidad critica).
+  // Registra los hooks de la sesion nada mas arrancar: el CLI no emite su `init` hasta recibir algo por stdin, asi que
+  // esto tambien arranca el handshake. Si el proveedor no lo soporta no se manda nada y un fallo al escribir se
+  // registra sin tumbar la sesion (los hooks son seguimiento).
   private sendInitialize(): void {
     const encode = this.deps.adapter.encodeInitialize;
     if (encode === undefined) return;
@@ -201,8 +184,8 @@ export class AgentSession {
     }
   }
 
-  // Contesta a un hook_callback. OBLIGATORIO: el CLI bloquea la sesion esperando esta respuesta hasta
-  // el timeout que se declaro al registrar el hook, asi que se responde siempre y cuanto antes.
+  // Contesta a un hook_callback: el CLI espera la respuesta hasta el timeout declarado al registrar el hook, asi que
+  // se responde siempre y cuanto antes.
   private answerHook(requestId: string): void {
     const encode = this.deps.adapter.encodeHookResponse;
     if (encode === undefined || this.child === null) return;
@@ -219,15 +202,15 @@ export class AgentSession {
 
   // Envia un mensaje de usuario. Precondicion: proceso vivo o reinicio pendiente.
   sendUserMessage(text: string, attachments: readonly ImageAttachment[] = [], messageId?: string): void {
-    // Sin proceso ni reinicio pendiente (se rindio o se paro) nadie leera el mensaje. Un adapter que encola en vez de
-    // escribir (agy, codex) lo perderia en silencio: el error de siempre. Durante la espera del reinicio, el adapter decide.
+    // Sin proceso ni reinicio pendiente nadie leera el mensaje: un adapter que encola (agy, codex) lo perderia en
+    // silencio. Durante la espera del reinicio decide el adapter.
     if (this.child === null && this.pendingRestart === null) throw this.sessionNotActive();
     this.promptsAwaitingHook += 1;
     this.writePayload(this.deps.adapter.encodeUserMessage(text, attachments, messageId));
   }
 
-  // Directo en el turno en marcha (F4.1). Sin proceso no hay turno al que entrar: se resuelve aqui como
-  // `no_active_turn` y quien lo pidio lo manda como mensaje normal (que relanza si hace falta).
+  // Directo en el turno en marcha. Sin proceso no hay turno al que entrar: se resuelve como `no_active_turn` y quien
+  // lo pidio lo manda como mensaje normal (que relanza si hace falta).
   steerUserMessage(messageId: string, text: string, attachments: readonly ImageAttachment[] = []): void {
     const encode = this.deps.adapter.encodeSteer;
     if (encode === undefined) throw new Error(`El proveedor de la sesion ${this.deps.params.sessionId} no admite mensajes directos (messageId=${messageId})`);
@@ -240,8 +223,8 @@ export class AgentSession {
     this.writePayload(encoding.payload);
   }
 
-  // Peticion de Mage al motor con respuesta (F4.4/F4.5): llega como `engine_response` con este `requestId`.
-  // Sin proceso se contesta aqui mismo con error, para que quien espera no se quede colgado.
+  // Peticion de Mage al motor con respuesta: llega como `engine_response` con este `requestId`. Sin proceso se
+  // contesta aqui con error, para que quien espera no se quede colgado.
   engineRequest(requestId: string, request: EngineRequest): void {
     const encode = this.deps.adapter.encodeEngineRequest;
     if (encode === undefined) throw new Error(`El proveedor de la sesion ${this.deps.params.sessionId} no admite peticiones al motor (kind=${request.kind})`);
@@ -262,13 +245,12 @@ export class AgentSession {
     this.pendingEngineRequests.clear();
   }
 
-  // Params de un relanzado que REANUDA: el id de Mage (o el del ultimo `/clear`) con `resume`, y el id
-  // de conversacion del proveedor si ya lo emitio. Si nunca hubo handshake no hay nada que reanudar y se
-  // relanza con los params originales (arranque fresco con el mismo id).
+  // Params de un relanzado que reanuda: el id de Mage (o el del ultimo `/clear`) con `resume` y el id de conversacion
+  // del proveedor si ya lo emitio. Sin handshake no hay nada que reanudar y se relanza con los params originales.
   private resumeParams(): LaunchParams {
     if (!this.handshaked) return this.deps.params;
-    // Tras el `init` del fork la conversacion nueva ya existe y se reanuda por su id; repetir el fork crearia otra.
-    // Y el nombre de arranque ya esta escrito: `-n` con `--resume` lo reescribiria y desharia un renombrado posterior.
+    // Tras el `init` del fork la conversacion nueva ya existe: repetir el fork crearia otra. Y el nombre de arranque
+    // ya esta escrito: `-n` con `--resume` lo reescribiria y desharia un renombrado posterior.
     const { forkFrom: _alreadyForked, title: _alreadyNamed, ...params } = this.deps.params;
     return {
       ...params,
@@ -309,7 +291,7 @@ export class AgentSession {
     this.writePayload(this.deps.adapter.encodeInterrupt());
   }
 
-  // Cambia el modelo de la sesion en caliente (M2.4). El CLI lo aplica al SIGUIENTE turno.
+  // Cambia el modelo de la sesion en caliente; el CLI lo aplica al siguiente turno.
   setModel(model: string): void {
     if (model.trim().length === 0) throw new Error(`Modelo vacio para set_model: ${JSON.stringify(model)}`);
     this.log('info', 'Cambio de modelo en caliente', { sessionId: this.deps.params.sessionId, model });
@@ -321,15 +303,15 @@ export class AgentSession {
     this.writePayload(this.deps.adapter.encodeSetEffort(effort));
   }
 
-  // Cambia el modo de permiso de la sesion en caliente (M2.6). El CLI responde y emite system/status.
+  // Cambia el modo de permiso de la sesion en caliente; el CLI responde y emite system/status.
   setPermissionMode(mode: string): void {
     if (mode.trim().length === 0) throw new Error(`Modo de permiso vacio para set_permission_mode: ${JSON.stringify(mode)}`);
     this.log('info', 'Cambio de modo de permiso', { sessionId: this.deps.params.sessionId, mode });
     this.writePayload(this.deps.adapter.encodeSetPermissionMode(mode));
   }
 
-  // Para UN subagente en segundo plano (0.1.1 R2, punto 29). Sin `encodeStopTask` el proveedor no puede
-  // (la UI solo lo ofrece en Claude). Un error del CLI (tarea que ya acabo) llega como `control_error`.
+  // Para un subagente en segundo plano. Sin `encodeStopTask` el proveedor no puede (la UI solo lo ofrece en Claude).
+  // Un error del CLI (tarea que ya acabo) llega como `control_error`.
   stopTask(taskId: string): void {
     const encode = this.deps.adapter.encodeStopTask;
     if (encode === undefined) throw new Error(`El proveedor de la sesion ${this.deps.params.sessionId} no puede parar un subagente (task_id=${JSON.stringify(taskId)})`);
@@ -337,9 +319,8 @@ export class AgentSession {
     this.writeLine(encode.call(this.deps.adapter, taskId));
   }
 
-  // Detiene el proceso de forma intencionada (no se reporta como crash). Marca `stopping` ANTES de
-  // matar al hijo para que su 'exit' no dispare el reinicio automatico, y cancela un reinicio ya
-  // programado (si el usuario cierra la pestana mientras esperabamos el backoff, no hay que relanzar).
+  // Detiene el proceso de forma intencionada (no es un crash). Marca `stopping` antes de matar al hijo para que su
+  // `exit` no dispare el reinicio, y cancela un reinicio ya programado.
   stop(): void {
     this.stopping = true;
     this.cancelPendingRestart();
@@ -348,15 +329,13 @@ export class AgentSession {
     }
     if (this.child === null) return;
     const child = this.child;
-    // Cerrar stdin es lo que le pide al CLI que termine por las buenas. Tolerante a que el stream ya
-    // este destruido (proceso muerto entre el ultimo evento y este stop): no es un error.
+    // Cerrar stdin le pide al CLI que termine por las buenas; el stream puede estar ya destruido (no es un error).
     try {
       child.stdin.end();
     } catch {
-      // Ya cerrado: seguimos con la terminacion igualmente.
+      // Ya cerrado: se sigue con la terminacion.
     }
-    // Y con TODOS sus descendientes: el CLI spawnea servidores MCP, procesos de `Bash` y hooks, y en
-    // Windows `kill()` no recorre el arbol -> quedarian huerfanos. Ver os/processTree.ts.
+    // Y con todos sus descendientes (servidores MCP, `Bash`, hooks): en Windows `kill()` no recorre el arbol.
     const outcome = killProcessTree(child, this.killTree);
     this.log('info', 'Terminacion del arbol de procesos del agente', {
       sessionId: this.deps.params.sessionId,
@@ -370,12 +349,10 @@ export class AgentSession {
     this.toolStartTimes.clear();
   }
 
-  // --- Interno -------------------------------------------------------------------------------
+  // --- Interno ---
 
-  // Pide al CLI el desglose REAL de la ventana de contexto (D3). Es una peticion local: no llama a la
-  // API ni gasta suscripcion. Best-effort a proposito: es telemetria para el Inspector, asi que si el
-  // proveedor no lo soporta o el proceso acaba de morir NO se convierte en un error de la conversacion
-  // (el fallo se registra en el log, que para eso esta).
+  // Pide al CLI el desglose real de la ventana de contexto: peticion local, sin gastar suscripcion. Es telemetria:
+  // si el proveedor no lo soporta o el proceso acaba de morir se registra en el log y no es un error de la conversacion.
   private requestContextUsage(): void {
     const encode = this.deps.adapter.encodeGetContextUsage;
     if (encode === undefined || this.child === null) return;
@@ -389,10 +366,8 @@ export class AgentSession {
     }
   }
 
-  // Re-pide el catalogo de comandos al cerrar turno (2.2). MISMA forma best-effort que
-  // requestContextUsage: sin `encodeInitialize` (agy, codex) o sin proceso no hace nada, y un
-  // fallo al escribir se loguea pero NUNCA tumba la sesion — es un refresco de conveniencia, no algo
-  // que el usuario haya pedido.
+  // Re-pide el catalogo de comandos al cerrar turno, como requestContextUsage: sin `encodeInitialize` (agy, codex) o sin
+  // proceso no hace nada y un fallo al escribir se loguea sin tumbar la sesion (es un refresco, no algo pedido).
   private requestCommandCatalog(): void {
     const encode = this.deps.adapter.encodeInitialize;
     if (encode === undefined || this.child === null) return;
@@ -406,13 +381,12 @@ export class AgentSession {
     }
   }
 
-  // Escribe un control_request PROPIO (no pedido por el usuario) anotando su request_id, para poder
-  // distinguir despues si un rechazo del CLI le importa al usuario o no. El id se lee del propio payload
-  // (los control_request del protocolo lo llevan en la raiz); si no lo trae, simplemente no se anota.
+  // Escribe un control_request propio (no pedido por el usuario) anotando su request_id, para distinguir si un rechazo
+  // del CLI le importa al usuario. El id se lee del payload; si no lo trae, no se anota.
   private writeOwnControlRequest(payload: unknown): void {
     const requestId = readControlRequestId(payload);
     if (requestId !== null) {
-      // Cola acotada: al pasarse del tope se olvida el mas antiguo (Set conserva el orden de insercion).
+      // Cola acotada: al pasar el tope se olvida el mas antiguo (un Set conserva el orden de insercion).
       if (this.ownControlRequests.size >= MAX_TRACKED_CONTROL_REQUESTS) {
         const oldest = this.ownControlRequests.values().next().value;
         if (oldest !== undefined) this.ownControlRequests.delete(oldest);
@@ -431,16 +405,15 @@ export class AgentSession {
     return new UserFacingError(localized('errors.engine.sessionNotActive', { sessionId: this.deps.params.sessionId }));
   }
 
-  // Lo que devuelve un `encode*`: null = el adapter no tiene nada que mandar ahora (lo aplica despues o
-  // lo encola, p.ej. codex hasta tener hilo). Despues, lo que el adapter tenga en cola.
+  // Lo que devuelve un `encode*`: null = nada que mandar ahora (el adapter lo aplica despues o lo encola). Despues,
+  // lo que el adapter tenga en cola.
   private writePayload(payload: unknown): void {
     if (payload !== null) this.writeLine(payload);
     this.flushOutgoing();
   }
 
-  // Mensajes que el ADAPTER manda por su cuenta (JSON-RPC de codex: el `initialized` tras el
-  // `initialize`, abrir el hilo, contestar a una peticion que Mage no implementa...). Sin proceso no se
-  // drenan: se quedan en la cola del adapter para el siguiente.
+  // Mensajes que el adapter manda por su cuenta (JSON-RPC: `initialized`, abrir el hilo, contestar una peticion que
+  // Mage no implementa). Sin proceso no se drenan: se quedan en la cola del adapter para el siguiente.
   private flushOutgoing(): void {
     const take = this.deps.adapter.takeOutgoing;
     if (take === undefined || this.child === null) return;
@@ -458,7 +431,7 @@ export class AgentSession {
     }
   }
 
-  // Parsea + normaliza una linea; los errores se convierten en evento 'error' (no matan el flujo).
+  // Parsea y normaliza una linea; un error se convierte en evento 'error' sin matar el flujo.
   private processLine(line: string): void {
     let events: MageEvent[];
     try {
@@ -471,12 +444,11 @@ export class AgentSession {
     this.flushOutgoing();
   }
 
-  // Mantiene coherentes los mapas de correlacion (permisos, timing de tools) y enriquece el evento
-  // antes de emitir hacia la UI.
+  // Mantiene coherentes los mapas de correlacion (permisos, duracion de tools) y enriquece el evento antes de emitirlo.
   private trackAndEmit(rawEvent: MageEvent): void {
     const event = this.correlate(rawEvent);
-    if (event === null) return; // evento consumido aqui: no le concierne al consumidor
-    // El evento normalizado al stream de debug (nivel error para el kind 'error', debug el resto).
+    if (event === null) return; // consumido aqui
+    // Al stream de debug: nivel error para 'error', debug el resto.
     this.log(event.kind === 'error' ? 'error' : 'debug', `Evento ${event.kind}`, {
       sessionId: this.deps.params.sessionId,
       event,
@@ -484,26 +456,24 @@ export class AgentSession {
     this.deps.emit(event);
   }
 
-  // Correlacion cross-linea: mapa de permisos y medicion de duracion de tools (tool_use ->
-  // tool_result por tool_use_id). Devuelve el evento posiblemente enriquecido con `durationMs`, o null
-  // si se consume aqui y no debe llegar al consumidor.
+  // Correlacion entre lineas: permisos y duracion de tools (tool_use -> tool_result por tool_use_id). Devuelve el
+  // evento, quiza con `durationMs`, o null si se consume aqui.
   private correlate(event: MageEvent): MageEvent | null {
     if (event.kind === 'session_init') {
-      this.handshaked = true; // ya hay transcripcion: un relanzado puede reanudarla
+      this.handshaked = true;
       this.captureProviderConversationId(event.sessionId);
     } else if (event.kind === 'result') {
-      this.requestContextUsage(); // fin de turno: es cuando el desglose de contexto cambia (D3)
-      // Refresco del catalogo de comandos "/" (2.2): un `/reload-plugins` o un plugin instalado a
-      // mitad de sesion aparece SIN reiniciar nada. Medido: un segundo `initialize` responde con los
-      // 159 comandos y NO duplica los hooks (un turno de prueba recibio un solo hook_callback de Stop).
-      // Salvo con un mensaje aun antes de su hook (ver `promptsAwaitingHook`): se deja para un `result` posterior.
+      this.requestContextUsage();
+      // Refresco del catalogo «/»: un plugin instalado a mitad de sesion aparece sin reiniciar. Un segundo `initialize`
+      // devuelve el catalogo y no duplica los hooks (medido). Con un mensaje aun antes de su hook (ver
+      // `promptsAwaitingHook`) se deja para un `result` posterior.
       if (this.promptsAwaitingHook === 0) this.requestCommandCatalog();
     } else if (event.kind === 'engine_response') {
       this.pendingEngineRequests.delete(event.requestId);
     } else if (event.kind === 'conversation_reset') {
       this.resetConversationId = event.newSessionId;
     } else if (event.kind === 'hook_fired') {
-      this.answerHook(event.requestId); // el CLI espera respuesta: contestar antes de seguir (D2)
+      this.answerHook(event.requestId);
       if (event.event === USER_PROMPT_SUBMIT && this.promptsAwaitingHook > 0) this.promptsAwaitingHook -= 1;
     } else if (event.kind === 'control_error') {
       return this.classifyControlError(event);
@@ -520,7 +490,7 @@ export class AgentSession {
       // El CLI cancela con el mismo `control_cancel_request` una elicitation que un permiso.
       if (this.pendingElicitations.delete(event.requestId)) this.deps.emit({ kind: 'elicitation_cancelled', requestId: event.requestId });
     } else if (event.kind === 'steer_result' && event.inferred === true) {
-      // Salvaguarda del adapter: se dio por turno propio sin la señal del CLI. Si pasa, el protocolo cambio.
+      // Salvaguarda del adapter: se dio por turno propio sin la señal del CLI; si pasa, el protocolo cambio.
       this.log('warn', 'Directo resuelto sin command_lifecycle started', { sessionId: this.deps.params.sessionId, messageId: event.messageId });
     } else if (event.kind === 'tool_use') {
       this.toolStartTimes.set(event.tool.toolUseId, this.now());
@@ -530,11 +500,9 @@ export class AgentSession {
     return event;
   }
 
-  // El `session_init` del proveedor trae SU id de conversacion (en Claude, el que puso Mage). Se guarda
-  // el PRIMERO y no se vuelve a tocar: es el hilo de la pestana, y un id nuevo a mitad significaria que
-  // el CLI arranco otra conversacion — cambiarlo dejaria la anterior huerfana en silencio, asi que se
-  // registra y se mantiene el original. En Claude un `/clear` cambia de conversacion a proposito: ese
-  // caso va por `conversation_reset`, no por aqui.
+  // El `session_init` del proveedor trae su id de conversacion. Se guarda el primero y no se toca: un id nuevo a
+  // mitad significa otra conversacion y cambiarlo dejaria la anterior huerfana; solo se avisa. El `/clear` de Claude
+  // va por `conversation_reset`.
   private captureProviderConversationId(conversationId: string): void {
     if (conversationId.length === 0) return;
     if (this.providerConversationId === null) {
@@ -550,11 +518,8 @@ export class AgentSession {
     }
   }
 
-  // Un control_request rechazado solo es un error DE LA CONVERSACION si lo pidio el usuario (cambiar de
-  // modelo, interrumpir, responder un permiso). Si era telemetria nuestra (registrar hooks, pedir el
-  // desglose de contexto) se queda en el log: un CLI que no soporte esos subtypes los rechazaria en CADA
-  // arranque de sesion, y el usuario acabaria con un error rojo por conversacion por algo que no pidio
-  // y que no le afecta.
+  // Un control_request rechazado solo es un error de la conversacion si lo pidio el usuario. Si era telemetria de
+  // Mage (hooks, desglose de contexto) se queda en el log: un CLI sin esos subtypes los rechazaria en cada arranque.
   private classifyControlError(event: Extract<MageEvent, { kind: 'control_error' }>): MageEvent | null {
     if (this.ownControlRequests.delete(event.requestId)) {
       this.log('warn', 'El CLI rechazo una peticion de control propia de Mage', {
@@ -569,7 +534,7 @@ export class AgentSession {
 
   private enrichToolResult(event: Extract<MageEvent, { kind: 'tool_result' }>): MageEvent {
     const start = this.toolStartTimes.get(event.result.toolUseId);
-    if (start === undefined) return event; // sin inicio conocido: durationMs se queda en null
+    if (start === undefined) return event; // sin inicio conocido, `durationMs` queda en null
     this.toolStartTimes.delete(event.result.toolUseId);
     return { ...event, result: { ...event.result, durationMs: this.now() - start } };
   }
@@ -577,8 +542,7 @@ export class AgentSession {
   private onExit(code: number | null, signal: NodeJS.Signals | null): void {
     const uptimeMs = Math.max(0, this.now() - this.startedAtMs);
     this.child = null;
-    // Los permisos que estaban en el aire mueren con el proceso: se cancelan EXPLICITAMENTE para que
-    // la UI no se quede con un dialogo esperando una respuesta que ya nadie va a leer.
+    // Los permisos abiertos mueren con el proceso: se cancelan explicitamente para que la UI no deje un dialogo esperando.
     for (const requestId of this.pendingPermissions.keys()) {
       this.deps.emit({ kind: 'permission_cancelled', requestId });
     }
@@ -598,7 +562,7 @@ export class AgentSession {
       { attempt: this.restartStreak, uptimeMs, exitCode: code, signal, intentional: this.stopping, launchErrorCode: this.launchErrorCode },
       this.policy,
     );
-    if (decision.action === 'none') return; // salida intencionada
+    if (decision.action === 'none') return;
     if (decision.action === 'give_up') {
       this.emitUnexpectedExit(code, signal, decision);
       return;
@@ -611,9 +575,8 @@ export class AgentSession {
     this.pendingElicitations.clear();
   }
 
-  // Programa el relanzado. No se reenvia el mensaje que estuviera en curso: el CLI pudo haberlo
-  // procesado a medias y repetirlo duplicaria trabajo (y coste). Se reanuda la conversacion y el
-  // usuario decide si repite.
+  // Programa el relanzado. No se reenvia el mensaje en curso: el CLI pudo procesarlo a medias y repetirlo duplicaria
+  // trabajo y coste; el usuario decide si repite.
   private scheduleRestart(attempt: number, delayMs: number, streakReset: boolean): void {
     this.restartStreak = attempt;
     this.log('warn', 'Reinicio automatico del agente programado', {
@@ -629,17 +592,14 @@ export class AgentSession {
     }, delayMs);
   }
 
-  // Relanza reanudando la conversacion (`resumeParams`), asi que la pestana conserva su hilo. Los
-  // otros adapters reanudan IGUAL: debajo
-  // corre el mismo CLI, y relanzar con `--session-id` de un id ya usado hace que el CLI salga con
-  // "Session ID ... is already in use" — o sea, los cinco reintentos de C1 fallando en cadena.
+  // Relanza reanudando la conversacion (`resumeParams`): relanzar con `--session-id` de un id ya usado hace que el CLI
+  // salga con «Session ID … is already in use» y los reintentos fallarian en cadena.
   private restartNow(): void {
-    if (this.stopping || this.child !== null) return; // pararon la sesion (o ya revivio) mientras esperabamos
+    if (this.stopping || this.child !== null) return; // pararon la sesion o ya revivio durante la espera
     try {
       this.launch(this.resumeParams());
     } catch (err) {
-      // Si ni siquiera se puede construir el plan o lanzar el proceso, se reporta y se deja de
-      // insistir: no hay nada que un reintento inmediato vaya a mejorar.
+      // Si ni siquiera se puede construir el plan o lanzar el proceso, se reporta y se deja de insistir.
       this.deps.emit({ kind: 'error', localized: localized('events.agent.resumeFailed', { detail: describeError(err) }) });
     }
   }
@@ -657,16 +617,13 @@ export class AgentSession {
   }
 }
 
-// Tope de control_request propios recordados para correlacionar su respuesta. Solo interesa lo reciente
-// (las respuestas llegan en el mismo turno), y las de exito no traen el id con el que borrar la entrada.
-// Desde 2.2 son DOS por fin de turno (contexto + catalogo de comandos) mas el `initialize` del arranque:
-// con 16 sigue sobrado, pero el numero ya no es "uno por turno".
+// Tope de control_request propios recordados para correlacionar su respuesta: solo interesa lo reciente y las de
+// exito no traen el id con el que borrar la entrada. Son dos por fin de turno (contexto y catalogo) mas el `initialize`.
 const MAX_TRACKED_CONTROL_REQUESTS = 16;
-// El hook que el CLI dispara al aceptar cada prompt (nombre medido: `hook_event_name` del hook_callback).
+// El hook que el CLI dispara al aceptar cada prompt (`hook_event_name` del hook_callback).
 const USER_PROMPT_SUBMIT = 'UserPromptSubmit';
 
-// Lee el request_id de un control_request ya serializable. Los del protocolo lo llevan en la raiz; si el
-// payload tiene otra forma, se devuelve null y simplemente no se correlaciona.
+// Lee el request_id (en la raiz) de un control_request; con otra forma devuelve null y no se correlaciona.
 function readControlRequestId(payload: unknown): string | null {
   if (typeof payload !== 'object' || payload === null) return null;
   const value = (payload as { request_id?: unknown }).request_id;

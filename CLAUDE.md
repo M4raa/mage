@@ -95,6 +95,11 @@ Idioma: **identificadores en inglés, comentarios en castellano.** Tres pilares:
   `catch { return default }` silencioso; validar precondiciones en funciones públicas.
 - **`===`/`!==`.** DRY, sin magic numbers (constantes/config). Generalizar con genéricos.
 - **Legibilidad:** arrow simples inline, extraer las complejas; nombres por intención con verbos.
+- **Comentarios:** solo el porqué no obvio y los contratos que el tipo no expresa. Nada de historial
+  ni de referencias a documentos privados, planes o números internos. La explicación larga va a
+  `docs/arquitectura/` y el código la cita (`ver docs/arquitectura/<fichero>.md#<sección>`). Las
+  directivas (`eslint-disable`, `@ts-expect-error`, `/// <reference …>`) no se tocan. Ejemplo bueno:
+  `// El id acaba en un nombre de fichero: uno que no se reconoce cae a la principal.`
 - **Testing (Vitest):** lógica de negocio (parser, cálculo de uso/tokens, `AccountService`,
   `ProviderAdapter`) en módulos **puros**; patrón **AAA**; nombres
   `metodo_condicion_resultadoEsperado`; cubrir happy path + límites (0, negativo, vacío, `null`)

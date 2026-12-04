@@ -2,7 +2,7 @@
 // `diffLines.ts`): hunks `{oldStart, oldLines, newStart, newLines, lines}` con lineas ' ', '-', '+' y 3
 // de contexto.
 //
-// ponytail: Myers O(N·D) sobre las lineas entre el prefijo y el sufijo comunes, sin heuristicas. Basta
+// Myers O(N·D) sobre las lineas entre el prefijo y el sufijo comunes, sin heuristicas. Basta
 // para ficheros de codigo; si un fichero grande lo hace notar, sustituir por la dependencia `diff`.
 
 export interface PatchHunk {
@@ -14,7 +14,7 @@ export interface PatchHunk {
 }
 
 const CONTEXT_LINES = 3;
-// Por encima de este D (lineas distintas) no se calcula el diff fino: un unico hunk de borrar/añadir.
+// Si la suma de lineas de la zona central supera el doble de este tope no se calcula el diff fino: un unico hunk de borrar y añadir.
 const MAX_EDIT_DISTANCE = 4_000;
 
 type Op = { readonly sign: ' ' | '-' | '+'; readonly text: string };

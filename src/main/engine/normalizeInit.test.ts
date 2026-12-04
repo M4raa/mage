@@ -1,10 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { normalizeRawEvent } from './normalize';
 
-// Fase 7.12: `normalize.test.ts` era un solo `describe` de 560 lineas sin estructura. Se parte por
-// AREA del protocolo, que es como se lee y como se amplia: arranque/control, turno, y resultados de
-// herramienta. Ni un test cambia de contenido.
-//
+// Los tests de `normalize` se parten por area del protocolo: arranque y control, turno y resultados de herramienta.
 // Aqui: el `system/init`, las respuestas a `control_request` (contexto, hooks, initialize) y los
 // catalogos que el CLI manda al arrancar (comandos y subagentes).
 describe('normalizeRawEvent: arranque y protocolo de control', () => {
@@ -244,7 +241,7 @@ describe('normalizeRawEvent: arranque y protocolo de control', () => {
     expect(normalizeRawEvent(raw).map((e) => e.kind)).toEqual(['commands_available']);
   });
 
-  // P-026 2.3: el modo real de la sesion llega en la respuesta al `initialize` (medido en 2.1.283) y en
+  // El modo real de la sesion llega en la respuesta al `initialize` (medido en 2.1.283) y en
   // el `system/init`. La pestaña lo adopta: una conversacion nueva se lanza sin `--permission-mode`.
   it('normalize_initializeConCurrentPermissionMode_emitePermissionMode', () => {
     const raw = {
@@ -271,7 +268,7 @@ describe('normalizeRawEvent: arranque y protocolo de control', () => {
     expect(normalizeRawEvent(raw)[1]).toEqual({ kind: 'permission_mode', mode: 'bypassPermissions' });
   });
 
-  // P-026 2.4: el catalogo de modelos llega en la misma respuesta (medido en 2.1.283).
+  // El catalogo de modelos llega en la misma respuesta (medido en 2.1.283).
   it('normalize_initializeConModels_emiteModelsAvailable', () => {
     const raw = {
       type: 'control_response',
@@ -296,7 +293,7 @@ describe('normalizeRawEvent: arranque y protocolo de control', () => {
     expect(normalizeRawEvent(raw).map((e) => e.kind)).toEqual(['commands_available']);
   });
 
-  // P-026 2.6: skills y plugins cargados, con la forma MEDIDA en 2.1.283 (via `/rename`, sin coste).
+  // Skills y plugins cargados, con la forma MEDIDA en 2.1.283 (via `/rename`, sin coste).
   it('normalize_systemInitConSkillsYPlugins_losExpone', () => {
     const raw = {
       type: 'system',

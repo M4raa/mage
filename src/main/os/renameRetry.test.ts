@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { foreignText, UserFacingError } from '@shared/i18n/localizedText';
 import { RENAME_ATTEMPTS, RENAME_RETRY_DELAY_MS, renameWithRetry, sleepSync } from './renameRetry';
 
-// Windows rechaza el rename sobre un fichero que otro proceso tiene abierto para leerlo (EPERM/EBUSY, medido por
-// dirección en la devolución 17): unos pocos reintentos cortos y, si se agotan, un error con la ruta.
+// Windows rechaza el rename sobre un fichero que otro proceso tiene abierto para leerlo (EPERM/EBUSY): unos pocos
+// reintentos cortos y, si se agotan, un error con la ruta.
 function renameFailing(times: number, code: string) {
   const calls: Array<[string, string]> = [];
   const sleeps: number[] = [];

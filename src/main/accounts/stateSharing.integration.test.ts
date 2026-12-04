@@ -1,9 +1,7 @@
-// Tests de INTEGRACION del grupo G (integridad de la compartición de estado): observan el MECANISMO
-// sobre el FS real, no con mocks. Son la excepcion justificada a "FS mockeado" de los estandares: el
-// fallo que corrigen era precisamente del FS real (tmp+rename destruyendo enlaces, junctions
-// convertidos en directorios), y con mocks se puede demostrar cualquier cosa.
-// Montan un HOME de mentira bajo el temp del SO (mkdtemp, se borra en cada afterEach), fuerzan la
-// divergencia a mano en cada direccion y comprueban EN DISCO con que token queda cada lado.
+// Tests de integracion de la compartición de estado entre cuentas: observan el mecanismo sobre el FS real, no con
+// mocks. Es la excepcion justificada a «FS mockeado»: el fallo que cubren es del FS real (tmp+rename destruyendo
+// enlaces, junctions convertidos en directorios) y con mocks se puede demostrar cualquier cosa. Montan un HOME de
+// mentira bajo el temp del SO (mkdtemp, se borra en cada afterEach) y comprueban en disco.
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -62,7 +60,7 @@ afterEach(() => {
   rmSync(home, { recursive: true, force: true });
 });
 
-// Punto 30 (P-028): borrar una cuenta con enlaces REALES (junction en Windows, symlink en POSIX).
+// Borrar una cuenta con enlaces reales (junction en Windows, symlink en POSIX).
 describe('deleteAccount sobre FS real', () => {
   function accountWithSharedData(): { service: AccountService; account: string; commonFile: string } {
     const service = new AccountService(realDeps());

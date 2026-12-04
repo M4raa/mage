@@ -13,13 +13,10 @@ import { loopToMageEvents } from './loopToMageEvents';
 import { ContextOverflowError } from './contextBudget';
 import { compactedHistory, KEEP_RECENT_RATIO, splitForCompaction, summaryRequest } from './compaction';
 
-// Una sesion del runtime propio (P-032): implementa `ManagedSession`, asi que el `SessionManager` y la
-// UI la tratan igual que a un CLI. Guarda el historial, encola los mensajes que llegan con un turno en
-// curso, lleva el `AbortController` del turno y los permisos pendientes.
-//
-// ponytail: corre en el hilo de `main` (todo es E/S asincrona; los comandos son procesos hijo). Si alguna
-// vez se mide un bloqueo (Glob/Grep sobre un arbol enorme), se mueve `runTurn` a un `utilityProcess` sin
-// cambiar estos contratos.
+// Una sesion del runtime propio: implementa `ManagedSession`, asi que el `SessionManager` y la UI la tratan como a un
+// CLI. Guarda el historial, encola los mensajes que llegan con un turno en curso, lleva el `AbortController` del turno
+// y los permisos pendientes. Corre en el hilo de `main` (toda la E/S es asincrona y los comandos son procesos hijo);
+// si se midiera un bloqueo (Glob o Grep sobre un arbol enorme), `runTurn` podria pasar a un `utilityProcess`.
 
 export { RUNTIME_PERMISSION_MODES, type RuntimePermissionMode };
 
@@ -33,7 +30,7 @@ export type GateVerdict =
   | { readonly verdict: 'ask'; readonly outside?: string; readonly outsideTarget?: string }
   | { readonly verdict: 'deny'; readonly reason: string };
 
-// Lo que el runtime registra de un turno para la transcripcion (R4). Opcional: sin el, nada se escribe.
+// Lo que el runtime registra de un turno para la transcripcion. Opcional: sin el, nada se escribe.
 export interface TurnRecorder {
   user(text: string): void;
   loop(event: LoopEvent): void;
@@ -41,7 +38,7 @@ export interface TurnRecorder {
   turnEnd(added: readonly ChatMessage[], outcome: TurnOutcome): void;
   reset(newSessionId: string): void;
   rename(title: string): void;
-  // Compactacion por resumen (R9): lo que queda del historial es `compactedHistory(summary, tail)`.
+  // Compactacion por resumen: lo que queda del historial es `compactedHistory(summary, tail)`.
   compact(summary: string, tail: readonly ChatMessage[], trigger: 'auto' | 'manual'): void;
 }
 
@@ -59,12 +56,12 @@ export interface RuntimeSessionDeps {
   readonly now: () => number;
   readonly newId: () => string;
   readonly toolsEnabled: boolean;
-  readonly history?: readonly ChatMessage[]; // al reanudar (R4)
+  readonly history?: readonly ChatMessage[]; // al reanudar
   readonly recorder?: TurnRecorder;
   // Lo que se sabe del modelo (ventana, herramientas), preguntado ANTES del primer turno y al cambiar de
-  // modelo (R5). Ausente = sin presupuesto de contexto (tests, servidores sin catalogo).
+  // modelo. Ausente = sin presupuesto de contexto (tests, servidores sin catalogo).
   readonly prepareModel?: (model: string) => Promise<PreparedModel>;
-  // Servidores MCP de la sesion (R8): el primer turno espera a que conecten; su estado va al `session_init`.
+  // Servidores MCP de la sesion: el primer turno espera a que conecten; su estado va al `session_init`.
   readonly mcp?: SessionMcp;
   readonly elicitation?: ElicitationBroker;
   readonly log?: SessionLogFn;
@@ -107,11 +104,11 @@ export interface PreparedModel {
   readonly warning: LocalizedText | null;
 }
 
-// D1 de P-033: Auto en el runtime es una lista blanca, no el sandbox de Codex. Se dice al entrar.
+// Auto en el runtime es una lista blanca, no el sandbox de Codex. Se dice al entrar.
 export const AUTO_MODE_NOTICE: LocalizedText = localized('prompt.providers.runtimeAutoModeNote');
+// Una llamada escrita en el texto final del modelo. Sin herramientas nativas el bucle ejecuta las que entiende; con
+// ellas nunca se ejecuta una escrita, y el aviso sale con la que se quedo sin ejecutar.
 const TOOL_CALL_AS_TEXT = /<tool_call>|\[TOOL_REQUEST\]|^\s*```(?:json)?\s*\{\s*"(?:name|tool)"/m;
-// Sin herramientas nativas, las que se entienden las ejecuta el bucle (R9); con ellas, una llamada
-// escrita nunca se ejecuta (A1 de la revision). Su aviso sale con la que se quedo sin ejecutar.
 
 interface PendingPermission {
   readonly toolUseId: string;
@@ -274,9 +271,8 @@ export class RuntimeSession implements ManagedSession {
     const controller = new AbortController();
     this.turn = controller;
     this.deps.emit({ kind: 'session_state', state: 'running' });
-    // B4: lo añadido se cuenta desde el mensaje del usuario por IDENTIDAD, no por posicion: una
-    // compactacion a mitad de turno reescribe el principio del historial, pero la cola (que siempre
-    // empieza en o antes de este mensaje) conserva los mismos objetos.
+    // Lo añadido se cuenta desde el mensaje del usuario por identidad, no por posicion: una compactacion a mitad de
+    // turno reescribe el principio del historial, pero la cola (que empieza en o antes de este mensaje) conserva los mismos objetos.
     const userMessage: ChatMessage = { role: 'user', content: text };
     try {
       await this.prepare(controller.signal);
@@ -343,7 +339,7 @@ export class RuntimeSession implements ManagedSession {
     this.emitContextUsage();
   }
 
-  // Lo que cabe; si no cabe, se RESUME lo antiguo con el propio modelo (§8.1 D8) y se reintenta. Si ni
+  // Lo que cabe; si no cabe, se resume lo antiguo con el propio modelo y se reintenta. Si ni
   // asi cabe, el error explicado de `ContextBudget`.
   private async fit(messages: readonly ChatMessage[]): Promise<readonly ChatMessage[]> {
     const budget = this.budget;
@@ -393,7 +389,7 @@ export class RuntimeSession implements ManagedSession {
     }
   }
 
-  // Sin `usage` del servidor (Ollama sin trozo de uso), una estimacion marcada como tal (ficha D14).
+  // Sin `usage` del servidor (Ollama sin trozo de uso), una estimacion marcada como tal.
   private estimatedUsage(added: readonly ChatMessage[]): TurnUsage | null {
     if (this.budget === null) return null;
     const outputs: readonly ChatMessage[] = added.filter((message) => message.role === 'assistant');

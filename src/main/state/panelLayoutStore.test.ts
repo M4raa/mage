@@ -4,10 +4,8 @@ import { findDiscardedPanelIds, PanelLayoutStore, type PanelLayoutStoreDeps } fr
 
 const FILE = 'C:\\userData\\panels-layout.json';
 
-// Catalogo de fixture modelado sobre §4.1 del plan (las cinco pestañas de hoy del Inspector + mcp,
-// todas en right/a) sin depender del registro REAL del renderer (panelRegistry.ts, con `render` de
-// React): estos tests de PanelLayoutStore viven en main y no pueden importar nada bajo src/renderer/
-// (medido con tsc -p tsconfig.node.json, ver cabecera de panelLayoutStore.ts).
+// Catalogo de fixture (las pestañas del Inspector y mcp, todas en right/a) sin depender del registro real del renderer
+// (panelRegistry.ts, con `render` de React): estos tests viven en main y no pueden importar nada bajo src/renderer/.
 const CATALOG_V1: readonly PanelPlacement[] = [
   { id: 'conversations', defaultAnchor: 'left', defaultZone: 'a' },
   { id: 'permissions', defaultAnchor: 'right', defaultZone: 'a' },
@@ -108,7 +106,7 @@ describe('PanelLayoutStore.load', () => {
     const result = store.load(CATALOG_V1);
 
     expect(result.stripes.right.a.panelIds).toEqual(['permissions', 'context', 'logs', 'memory', 'mcp']);
-    expect(result.stripes.right.a.activePanelId).toBe('permissions'); // no roba el foco (§3.3)
+    expect(result.stripes.right.a.activePanelId).toBe('permissions'); // no roba el foco
   });
 
   it('load_conPanelEscondido_loRespetaYNoLoRepone', () => {
@@ -171,9 +169,8 @@ describe('PanelLayoutStore.save', () => {
   });
 
   it('save_conSplitPx_loEscribeEnElFichero', () => {
-    // Hasta la Fase A se perdia AQUI: el esquema estricto de escritura no declaraba `splitPx`, asi que
-    // Zod lo borraba y el reparto entre las dos zonas de un lado volvia al default en cada guardado
-    // (la LECTURA si lo respetaba, lo que hacia el sintoma desconcertante).
+    // `splitPx` debe sobrevivir al guardado: si el esquema estricto de escritura no lo declara, Zod lo borra y el reparto
+    // entre las dos zonas de un lado vuelve al valor por defecto (la lectura si lo respetaba).
     let written = '';
     const store = new PanelLayoutStore(buildDeps({ writeFile: (_path, content) => { written = content; } }));
     const custom: PanelLayoutState = { ...validState, stripes: { ...validState.stripes, right: { ...validState.stripes.right, splitPx: 377 } } };

@@ -1,12 +1,12 @@
 import { resolveUiLanguageWithFormat, type ResolvedUiLanguage, type UiLanguagePreference } from '@shared/i18n/language';
 import { createTranslator, type Translate } from '@shared/i18n/translator';
 
-// Idioma de la interfaz en main (F3.1): lo resuelve UNA vez, lo da a quien lo pida (renderer por IPC; en F3.3 la
-// bandeja, los diálogos y los avisos con `translate`) y avisa a todas las ventanas cuando cambia, sin reiniciar.
+// Idioma de la interfaz en main: lo resuelve una vez, lo da a quien lo pida (renderer por IPC; bandeja, diálogos y
+// avisos con `translate`) y avisa a todas las ventanas cuando cambia, sin reiniciar.
 export interface UiLanguageDeps {
   // Lo guardado en ajustes; undefined = el usuario no ha elegido nada.
   readonly savedPreference: () => UiLanguagePreference | undefined;
-  // Preferencia inicial para cuando no hay nada guardado: la elegida en el instalador de Windows (U3), que deja en userData `installerLanguage.ts`.
+  // Preferencia inicial para cuando no hay nada guardado: la elegida en el instalador de Windows (`installerLanguage.ts`).
   // Sin ella se sigue al sistema.
   readonly initialPreference: () => UiLanguagePreference | undefined;
   // `app.getPreferredSystemLanguages()` (respeta LANGUAGE en Linux, medido).

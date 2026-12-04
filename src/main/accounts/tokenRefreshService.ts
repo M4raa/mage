@@ -9,10 +9,9 @@ import { buildRefreshBody, toRefreshedOauth, tokenResponseSchema, TOKEN_URL, typ
 // SEGURIDAD: ni el accessToken ni el refreshToken se loguean ni cruzan el IPC. El resultado que sale de
 // aqui es el accessToken nuevo, que solo consume UsageService para su header Authorization.
 //
-// PRECIO CONOCIDO: esto es un grant de OAuth ejecutado por Mage y una reescritura de credenciales. Es lo
-// mismo que el login delega en el CLI, y se hace aqui a peticion explicita (decision del 2026-09-14,
-// registrada en la auditoria). El CLI no ofrece ningun comando barato que fuerce el refresco:
-// `claude auth status` NO lo hace (medido el 2026-09-14).
+// Es un grant de OAuth ejecutado por Mage y una reescritura de credenciales, lo mismo que el login delega en el CLI.
+// Se hace aqui porque el CLI no ofrece ningun comando barato que fuerce el refresco: `claude auth status` no lo
+// hace (medido).
 
 const HTTP_TIMEOUT_MS = 15_000;
 

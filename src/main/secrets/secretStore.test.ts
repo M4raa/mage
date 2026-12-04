@@ -201,7 +201,7 @@ it('A12_backendSeguroSinDisponibilidad_rechazaEscrituraYLectura', () => {
   expect(files.get(FILE)).toBe(before);
 });
 
-// D1 (F2.7): sin bóveda usable, todo lo que cifra o descifra lanza el mensaje decidido al arrancar, sin tocar el cifrado.
+// Sin bóveda usable, todo lo que cifra o descifra lanza el mensaje decidido al arrancar, sin tocar el cifrado.
 describe('SecretStore con la bóveda no usable', () => {
   const D1 = 'No se puede crear ni usar esta cuenta de API: el llavero seguro de Linux está bloqueado.';
   const unusable = (): VaultStatus => ({ usable: false, reason: foreignText(D1) });

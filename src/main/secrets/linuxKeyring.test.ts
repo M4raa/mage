@@ -3,7 +3,7 @@ import { foreignText, localized } from '@shared/i18n/localizedText';
 import { esText } from '@testing/localizedText';
 import { DBUS_QUERY_TIMEOUT_MS, KEYRING_CHECK_BUDGET_MS, detectLinuxKeyring, hasSessionBus, type BusCall, type KeyringDetectorDeps } from './linuxKeyring';
 
-// Respuestas literales de `dbus-send --print-reply` (las de la sonda de F0.5c).
+// Respuestas literales de `dbus-send --print-reply`.
 const OWNER_TRUE = 'method return time=1 sender=org.freedesktop.DBus -> destination=:1.2 serial=3 reply_serial=2\n   boolean true\n';
 const OWNER_FALSE = 'method return time=1 sender=org.freedesktop.DBus -> destination=:1.2 serial=3 reply_serial=2\n   boolean false\n';
 const ALIAS_LOGIN = 'method return time=1 sender=:1.1 -> destination=:1.2 serial=4 reply_serial=2\n   object path "/org/freedesktop/secrets/collection/login"\n';

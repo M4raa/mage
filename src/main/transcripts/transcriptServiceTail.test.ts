@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { TranscriptService } from './transcriptService';
 import { TRANSCRIPT_TAIL_START } from '@shared/transcripts';
 
-// B15: el offset de reanudacion solo puede avanzar hasta el ULTIMO salto de linea leido. Si cuenta
+// El offset de reanudacion solo puede avanzar hasta el ULTIMO salto de linea leido. Si cuenta
 // tambien una linea a medias —el CLI la esta escribiendo justo entonces—, el siguiente `refresh`
 // empieza a mitad de una linea YA completa: sale un segundo "JSON invalido" y esa entrada se pierde
 // para siempre. Es el escenario de abrir el panel Logs mientras el agente escribe un tool_result grande.

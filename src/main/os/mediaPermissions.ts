@@ -8,9 +8,8 @@ const AUDIO_MEDIA_TYPE = 'audio';
 // Lo usan los botones de copiar (`navigator.clipboard.writeText`); denegarlo los rompería.
 const CLIPBOARD_WRITE_PERMISSION = 'clipboard-sanitized-write';
 
-// Quién pide el permiso: el marco principal de una ventana del workbench con la página del renderer de Mage (todas llevan
-// prompt), ese mismo marco con una página que no es la del renderer, un subframe de esa ventana, otra ventana de Mage
-// (widget, depuración, ventana propia del navegador) o nadie (Electron puede consultar un permiso sin `webContents`).
+// Quién pide el permiso: el marco principal de una ventana del workbench (con la página del renderer o con otra), un
+// subframe, otra ventana de Mage (widget, depuración, navegador) o nadie (Electron puede consultar sin `webContents`).
 export type PermissionRequester = 'workbench' | 'workbench-foreign-origin' | 'workbench-subframe' | 'other' | 'none';
 
 export interface PermissionQuery {

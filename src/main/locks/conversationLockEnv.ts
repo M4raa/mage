@@ -4,20 +4,19 @@ import type { ConversationLockRef } from '@shared/conversationLock';
 import { renameWithRetry, sleepSync } from '../os/renameRetry';
 import type { LockFs } from './conversationLocks';
 
-// Lo que ata los locks de conversación (#55) al sistema: dónde viven, cómo se llama cada uno, si un pid vive y el
+// Lo que ata los locks de conversación al sistema: dónde viven, cómo se llama cada uno, si un pid vive y el
 // sistema de ficheros real. Separado del núcleo (`conversationLocks.ts`) para probar este sin disco.
 
 export const LOCKS_DIR_NAME = 'locks';
 
 // `<raíz local de Mage>/locks`: compartido por todos los perfiles (la instalada, la de desarrollo, otros) y fuera de
-// todos ellos y de cualquier config dir de cuenta (H4 de la devolución 13).
+// todos ellos y de cualquier config dir de cuenta.
 export function conversationLocksDir(localMageRoot: string): string {
   return join(localMageRoot, LOCKS_DIR_NAME);
 }
 
-// Solo para el harness (H3 de la devolución 17): `verify:gui` fija con esta variable una carpeta de locks propia de la
-// tanda, para no escribir en la real del usuario, que comparte con su Mage instalado. La app empaquetada la ignora
-// siempre: el producto usa la raíz compartida.
+// Solo para el harness: `verify:gui` fija con esta variable una carpeta de locks propia para no escribir en la real,
+// que comparte con el Mage instalado. La app empaquetada la ignora siempre.
 export const TEST_LOCKS_DIR_ENV = 'MAGE_TEST_CONVERSATION_LOCKS_DIR';
 
 export interface LocksDirSource {
@@ -80,8 +79,7 @@ export function nodeLockFs(fs: NodeLockFs, tempSuffix: () => string, sleep: (ms:
       }
     },
     read: (path) => ifExists(() => fs.readFileSync(path, 'utf8')),
-    // En Windows el rename falla mientras la otra instancia lee el lock (H1 de la devolución 17): se reintenta, y si se
-    // agota no queda el temporal.
+    // En Windows el rename falla mientras la otra instancia lee el lock: se reintenta, y si se agota no queda el temporal.
     replace: (path, content) => {
       const temp = `${path}.${tempSuffix()}.tmp`;
       fs.writeFileSync(temp, content, { encoding: 'utf8' });

@@ -47,7 +47,7 @@ const FIVE_HOURS_MIN = 300;
 const SEVEN_DAYS_MIN = 10_080;
 const MS_PER_SECOND = 1_000;
 
-// Se reexporta para no tocar a los llamadores: vive en `jsonRpc.ts`, comun con agy.
+// Se reexporta desde `jsonRpc.ts`, comun con agy.
 export { isRecord };
 
 // --- Notificaciones (servidor -> cliente, sin id) --------------------------------------------------
@@ -95,7 +95,7 @@ function itemCompleted(item: ThreadItem): MageEvent[] {
   return [{ kind: 'tool_result', result: { toolUseId: item.id, isError, output: liveItemOutput(item), durationMs: null } }];
 }
 
-// El texto en castellano se queda (decisión F-0293 de 0.1.3): lo lee el modelo, como el de agy.
+// El texto en castellano se queda: lo lee el modelo, como el de agy.
 const MCP_FAILED_TEXT = 'La llamada MCP de Codex falló.';
 
 function liveItemOutput(item: ThreadItem): string {
@@ -123,11 +123,10 @@ function errorNotification(params: Record<string, unknown>): MageEvent[] {
   return [{ kind: 'error', localized: localized('events.codex.error', { detail: `${String(message)}${detail}` }) }];
 }
 
-// Uso de tokens de Codex (F2.1). `thread/tokenUsage/updated` trae `last` (la ULTIMA llamada al modelo) y
-// `total` (acumulado del HILO). El uso del TURNO —el que lleva su `result` y suma el panel de Uso— es lo
-// que crece `total` durante el turno, actualizacion a actualizacion: una notificacion repetida suma 0, y
-// en el primer dato del proceso (un hilo reanudado arrastra en `total` todo lo anterior) cuenta `last`.
-// Antes se tomaba `last` como uso del turno: un turno con herramientas solo contaba su ultima llamada.
+// Uso de tokens de Codex. `thread/tokenUsage/updated` trae `last` (la ultima llamada al modelo) y `total` (acumulado
+// del hilo). El uso del turno, el que lleva su `result` y suma el panel de Uso, es lo que crece `total` durante el
+// turno: una notificacion repetida suma 0 y en el primer dato del proceso (un hilo reanudado arrastra todo lo anterior
+// en `total`) cuenta `last`. Tomar `last` como uso del turno contaria solo la ultima llamada de un turno con herramientas.
 type TokenBreakdown = Pick<z.infer<typeof TokenBreakdownSchema>, 'inputTokens' | 'cachedInputTokens' | 'outputTokens' | 'reasoningOutputTokens' | 'totalTokens'>;
 
 export interface CodexUsageTracker {

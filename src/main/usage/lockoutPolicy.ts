@@ -1,10 +1,6 @@
-// Modulo PURO de lockout temporal por clave (I9, patron de OmniRoute). Un
-// "lockout" es: tras un fallo de la clase que se decida bloquear (429, circuito abierto...), no
-// reintentar esa clave hasta que pase un cooldown. Generaliza a un modulo reutilizable el
-// `Map<string, number>` que `usageService.ts` (I8) manejaba a mano; cualquier otro sitio con el mismo
-// problema (el gateway multi-proveedor, un futuro cliente de Open VSX...) puede usar este en vez de
-// reinventarlo. Estado INMUTABLE (igual que el resto de modulos puros del proyecto): cada funcion
-// devuelve un `LockoutState` nuevo, nunca muta el que recibe.
+// Lockout temporal por clave: tras un fallo de la clase que se decida bloquear (429, circuito abierto...), no
+// reintentar esa clave hasta que pase un cooldown. Estado inmutable: cada funcion devuelve un `LockoutState` nuevo y
+// nunca muta el que recibe.
 
 export interface LockoutState {
   readonly lockedUntilByKey: Readonly<Record<string, number>>;

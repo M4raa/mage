@@ -316,8 +316,8 @@ describe('UsageService.getUsage', () => {
   });
 });
 
-// Fase 9.3: el stream del CLI regala la foto de consumo en cada turno. Complementa al endpoint, no lo
-// sustituye — y sobre todo, NUNCA debe empeorar lo que el endpoint ya sabia.
+// El stream del CLI regala la foto de consumo en cada turno: complementa al endpoint, no lo sustituye, y nunca debe
+// empeorar lo que el endpoint ya sabia.
 describe('UsageService.recordStreamUsage (uso por stream, 9.3)', () => {
   const DIR = '/home/u/.claude';
   const W = (utilization: number, resetsAt: number | null = null): { utilization: number; resetsAt: number | null } => ({

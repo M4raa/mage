@@ -1,7 +1,7 @@
 import type { McpLiveStatus } from '@shared/mcp';
 import type { ProbeProcess } from '../engine/modelProbe';
 
-// Estado de los servidores MCP de una cuenta SIN gastar un turno (P-028 punto 5). MEDIDO en 2.1.284
+// Estado de los servidores MCP de una cuenta sin gastar un turno. Medido en 2.1.284
 // (`node spike/init-spike.mjs --mcp`): tras `initialize`, `mcp_status` contesta en ~2,3 s con
 // `{mcpServers: [{name, status, scope, config, ...}]}`, incluidos los plugins (`plugin:<p>:<s>`,
 // scope `dynamic`) y los conectores de claude.ai (`claude.ai <X>`, scope `claudeai`). Los recien

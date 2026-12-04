@@ -1,4 +1,4 @@
-// Servidor MCP FALSO por stdio (JSON-RPC por lineas) para los tests del runtime propio (P-032 R8).
+// Servidor MCP FALSO por stdio (JSON-RPC por lineas) para los tests del runtime propio.
 // Una herramienta `eco` que devuelve lo que recibe. Con `--morir` sale al recibir `initialize`.
 import { createInterface } from 'node:readline';
 

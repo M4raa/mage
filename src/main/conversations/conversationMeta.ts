@@ -4,18 +4,17 @@ import { classifySystemWrapper } from '@shared/systemWrappers';
 // su COLA (dos trozos acotados del fichero). Sin FS ni IPC -> testable. Toda linea ilegible se ignora
 // (contrato tolerante en la frontera de lectura; la primera linea de la cola suele venir partida).
 //
-// Preferencia de titulo (P-026, 1.6): ULTIMO `custom-title` > ULTIMO `ai-title` > primer mensaje REAL
-// del usuario. Medido sobre 267 transcripciones: en 60 el `custom-title` estaba mas alla de los
-// primeros 64 KB (de ahi la cola) y 88 tenian varios, de los que vale el ultimo (el CLI los re-añade).
-// El `ai-title` va antes que el mensaje porque es el nombre que el propio Claude Code le pone: es el
-// que el usuario ve en el CLI. Un mensaje «real» no es `isMeta` ni un envoltorio de sistema.
+// Preferencia de titulo: ultimo `custom-title`, luego ultimo `ai-title`, luego el primer mensaje real del usuario.
+// Medido sobre 267 transcripciones: en 60 el `custom-title` estaba mas alla de los primeros 64 KB (de ahi la cola) y 88
+// tenian varios, de los que vale el ultimo (el CLI los re-añade). El `ai-title` va antes que el mensaje porque es el
+// nombre que ve el usuario en el CLI. Un mensaje «real» no es `isMeta` ni un envoltorio de sistema.
 
 export interface ConversationMeta {
   readonly cwd: string; // '' si ninguna linea trae cwd en lo leido
   readonly title: string; // '' si no se pudo derivar (el llamador aplica su fallback)
-  // ¿Hay al menos un mensaje real del usuario? Sin ninguno, la conversacion no sale en el historial (D4).
+  // ¿Hay al menos un mensaje real del usuario? Sin ninguno, la conversacion no sale en el historial.
   readonly hasUserMessage: boolean;
-  // El primer mensaje real es una tarea programada (D20: insignia en el historial).
+  // El primer mensaje real es una tarea programada (insignia en el historial).
   readonly isScheduled: boolean;
 }
 

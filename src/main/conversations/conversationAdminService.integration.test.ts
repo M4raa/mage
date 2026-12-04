@@ -1,7 +1,6 @@
-// Test de INTEGRACION (P-026 2.7): el fallo era del FS real. `projects/` es un junction a la MISMA
-// carpeta en todas las cuentas, asi que «mover» una conversacion compartida de A a B encontraba el
-// destino ya ocupado —por el propio fichero— y `assertFreeDestination` lanzaba «El destino ya existe».
-// Con mocks eso no se ve: aqui se monta un HOME de mentira con junctions de verdad.
+// Test de integracion con FS real: `projects/` es un junction a la misma carpeta en todas las cuentas, asi que «mover»
+// una conversacion compartida de A a B encontraria el destino ocupado por el propio fichero y `assertFreeDestination`
+// lanzaria «El destino ya existe». Con mocks no se ve: aqui se monta un HOME de mentira con junctions de verdad.
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';

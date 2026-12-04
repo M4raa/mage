@@ -313,7 +313,7 @@ describe('CliLoginService.submitCode', () => {
   });
 
   it('submitCode_cliDiceInvalidCode_devuelveErrorSinMatarYAdmiteOtroCode', async () => {
-    // Medido (S2 de P-026): con un code sin `#` el CLI avisa y vuelve a esperar, sin salir.
+    // Medido: con un code sin `#` el CLI avisa y vuelve a esperar, sin salir.
     const { service, child } = await started({}, null);
 
     const first = service.submitCode('123456');

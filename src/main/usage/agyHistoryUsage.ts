@@ -3,10 +3,10 @@ import { messageAt, parseProtobuf, textAt, type WireField } from '../conversatio
 import type { AgyStep } from '../conversations/agyHistory';
 import type { LocalTime } from './usageHistory';
 
-// Consumo de agy a partir de sus conversaciones (SQLite, un paso por fila en protobuf sin esquema publicado; P-039 F3).
-// PURO: recibe los pasos ya leídos.
+// Consumo de agy a partir de sus conversaciones (SQLite, un paso por fila en protobuf sin esquema publicado). Puro:
+// recibe los pasos ya leídos.
 //
-// MEDIDO (P-039 M1, `spike/agy-tokens-spike.mjs`, agy 1.3.x): las respuestas del modelo (paso 15) y los pasos 23
+// Medido (`spike/agy-tokens-spike.mjs`, agy 1.3.x): las respuestas del modelo (paso 15) y los pasos 23
 // (auxiliares) traen el uso en `5.9`: `2` entrada, `3` salida total (pensamiento `9` + respuesta `10`), `5` tokens en
 // caché (cuando hay) y `1` el modelo como ENUMERADO interno (1084, 1050…), que no se puede traducir a un nombre: la
 // clave es `agy:<n>` y no tiene precio. El instante va en `5.1.1` (segundos) y las herramientas, en `5.4.2`.

@@ -49,7 +49,7 @@ describe('WorkspaceStore.load', () => {
   });
 
   it('load_pestanaGuardadaComoPrivada_seLeeComoCualquierOtra', () => {
-    // T-B3c: las conversaciones privadas se retiraron; el campo de un estado antiguo se ignora y la pestaña sale.
+    // El campo de conversacion privada de un estado antiguo se ignora y la pestaña sale.
     const antigua = { ...validState, tabs: [{ ...validState.tabs[0]!, privacy: 'private' }] };
     const store = new WorkspaceStore(buildDeps({ readFile: () => JSON.stringify(antigua) }));
 
@@ -60,7 +60,7 @@ describe('WorkspaceStore.load', () => {
   });
 
   it('load_pestanaEnModoAuto_parsea', () => {
-    // P-026 2.3: un modo nuevo del ciclo guardado por esta version se restaura tal cual.
+    // Un modo nuevo del ciclo guardado por esta version se restaura tal cual.
     const conAuto = { ...validState, tabs: [{ ...validState.tabs[0]!, permissionMode: 'auto' }] };
     const store = new WorkspaceStore(buildDeps({ readFile: () => JSON.stringify(conAuto) }));
 
@@ -132,10 +132,8 @@ describe('WorkspaceStore.save', () => {
   });
 });
 
-// El grupo que FALTABA, y que habria cazado el defecto: los cuatro campos de la Ronda 3 estaban en el
-// tipo pero no en el esquema, y Zod borra las claves desconocidas al cargar Y al guardar — asi que
-// anclar una pestaña, darle color o dividir el workspace no sobrevivia a un reinicio. Se mide el CICLO
-// completo (guardar -> leer lo escrito), no solo una de las dos mitades: el defecto se caia en las dos.
+// Ciclo completo (guardar y leer lo escrito): Zod borra las claves desconocidas al cargar y al guardar, asi que un campo
+// del tipo que falte en el esquema (anclar una pestaña, darle color, dividir el workspace) no sobrevive a un reinicio.
 describe('WorkspaceStore — ciclo completo save/load (Ronda 3, items 12 y 13)', () => {
   // Guarda `state`, captura lo que se escribio de verdad en disco y lo vuelve a leer con el store.
   function saveAndLoad(state: PersistedWorkspace): PersistedWorkspace | null {
@@ -162,8 +160,7 @@ describe('WorkspaceStore — ciclo completo save/load (Ronda 3, items 12 y 13)',
   });
 
   it('load_estadoSinEsosCampos_cargaIgual', () => {
-    // Compatibilidad con un `workspace-state.json` anterior: los cuatro son `.optional()`, asi que no
-    // hace falta subir WORKSPACE_STATE_VERSION.
+    // Compatibilidad con un `workspace-state.json` anterior: los cuatro son `.optional()`.
     const store = new WorkspaceStore(buildDeps({ readFile: () => JSON.stringify(validState) }));
 
     const loaded = store.load();

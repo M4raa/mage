@@ -51,8 +51,7 @@ describe('EffectiveSettingsService.read', () => {
 
   it('read_losTresEfectos_seEtiquetanEnElOrdenEnQueElCliLosAplica', () => {
     // `deny` primero, `ask` despues y `allow` al final: es el orden de precedencia del CLI, y la lista
-    // se lee de arriba abajo. `ask` estuvo sin leer (2.3b): una conversacion con solo reglas `ask` se
-    // veia como una conversacion sin ninguna regla.
+    // se lee de arriba abajo. Una conversacion con solo reglas `ask` no puede verse como una sin reglas.
     const result = service({
       [ACCOUNT_FILE]: JSON.stringify({ permissions: { allow: ['Read(*)'], deny: ['Bash(rm -rf *)'], ask: ['Write(*)'] } }),
     }).read({ cwd: CWD, accountDir: ACCOUNT });

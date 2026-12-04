@@ -6,11 +6,9 @@ const STATUS_ENDPOINT = 'https://status.claude.com/api/v2/summary.json';
 // TTL de cache por defecto: el estado cambia poco; 60 s evita golpear el endpoint en cada refresco.
 const DEFAULT_CACHE_TTL_MS = 60_000;
 
-// Plazo maximo de una consulta HTTP. Sin el, una conexion colgada deja el panel girando PARA
-// SIEMPRE, sin error y sin forma de reintentar. Mismo patron que ya usaba themeMarketService.
+// Plazo maximo de una consulta HTTP: sin el, una conexion colgada deja el panel girando para siempre.
 const FETCH_TIMEOUT_MS = 15_000;
 
-// Dependencias inyectables -> testeable sin red/reloj reales.
 export interface StatusDeps {
   readonly fetch: typeof fetch;
   readonly now: () => number;

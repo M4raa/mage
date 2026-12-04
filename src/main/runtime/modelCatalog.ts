@@ -4,7 +4,7 @@ import { LMSTUDIO_MODELS_SCHEMA, MODELS_LIST_SCHEMA, OLLAMA_SHOW_SCHEMA } from '
 import { urlPart } from './chatClient';
 
 // Lo que Mage sabe de un modelo de un endpoint OpenAI-compatible: su ventana de contexto y si admite
-// herramientas. Fuentes por prioridad (P-032 §4.7):
+// herramientas. Fuentes por prioridad:
 //   1. lo que el usuario puso en su proveedor (`contextWindow`/`supportsTools`);
 //   2. LM Studio `GET /api/v1/models`: el contexto CARGADO (`loaded_instances[].config.context_length`)
 //      o el maximo, y `capabilities.trained_for_tool_use`;

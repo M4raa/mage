@@ -68,8 +68,8 @@ describe('AgentSession directo (F4.1)', () => {
     expect(initsAfterSecond).toBe(initsBefore + 1);
   });
 
-  // P-038, MEDIDO en 2.1.319 (`spike/resume-hook-spike.mjs --mage-refresh`): al reanudar un chat con una tarea de fondo
-  // muerta, el CLI emite un `result` ADELANTADO antes del hook del mensaje del usuario; refrescar ahí lo descartaba.
+  // Medido en 2.1.319 (`spike/resume-hook-spike.mjs --mage-refresh`): al reanudar un chat con una tarea de fondo muerta,
+  // el CLI emite un `result` adelantado antes del hook del mensaje del usuario; refrescar ahí lo descartaba.
   it('result_adelantadoConMensajeAntesDeSuHook_noReenviaInitialize', () => {
     // Arrange
     const h = harness();

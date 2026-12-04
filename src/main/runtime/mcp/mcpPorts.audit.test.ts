@@ -5,7 +5,7 @@ import { LoopbackCallback } from './mcpSdk';
 
 const translate = createTranslator('es');
 
-// A13: el puerto efímero que da el SO puede ser uno que el navegador bloquea («bad port»). `listen` se
+// El puerto efímero que da el SO puede ser uno que el navegador bloquea («bad port»). `listen` se
 // inyecta: escucha de verdad en un puerto libre, pero `address()` informa del puerto que pide el caso.
 const servers: Server[] = [];
 

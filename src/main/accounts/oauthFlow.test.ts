@@ -1,12 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { CLIENT_ID, SCOPES, buildRefreshBody, parseStoredOauth, toRefreshedOauth, tokenResponseSchema } from './oauthFlow';
 
-// Tras la Fase 9.2 este modulo ya NO tiene flujo de authorization code: el login lo hace el CLI y Mage
-// nunca ve un token nuevo. Los tests de PKCE, authorize URL, parseo del callback, intercambio del
-// code, perfil y roles se fueron con el codigo que probaban.
-//
-// Lo que se queda es la RENOVACION (decision D7), y aqui gana cobertura DIRECTA: hasta ahora sus tres
-// funciones puras solo se ejercitaban de refilon, a traves de TokenRefreshService.
+// Cobertura directa de la renovacion de sesion: el login lo hace el CLI y Mage nunca ve un token nuevo, asi que este
+// modulo solo tiene el refresh grant (tambien se ejercita a traves de TokenRefreshService).
 
 const TOKEN_OK = { access_token: 'at-nuevo', refresh_token: 'rt-nuevo', expires_in: 3600 };
 const PREVIO = {
@@ -42,8 +38,7 @@ describe('tokenResponseSchema (frontera laxa)', () => {
   });
 
   it('tokenResponseSchema_sinRefreshTokenOSinExpiresIn_lanza', () => {
-    // B8: eran opcionales y se rellenaban con "" y 0 — un refreshToken vacio hacia que la convergencia
-    // pisara el login recien hecho. Si el servidor deja de mandarlos hay que enterarse en el momento.
+    // Rellenarlos con "" y 0 marcaria la cuenta sin tokens o caducada: si el servidor deja de mandarlos hay que enterarse al momento.
     expect(() => tokenResponseSchema.parse({ access_token: 'at', expires_in: 10 })).toThrow();
     expect(() => tokenResponseSchema.parse({ access_token: 'at', refresh_token: 'rt' })).toThrow();
   });
@@ -94,7 +89,7 @@ describe('parseStoredOauth', () => {
   });
 
   it('parseStoredOauth_ficheroVaciadoPorElCli_devuelveNull', () => {
-    // Caso REAL del grupo G: al fallar un refresh, el CLI deja un .credentials.json con tokens vacios.
+    // Caso real: al fallar un refresh, el CLI deja un .credentials.json con tokens vacios.
     expect(parseStoredOauth({ claudeAiOauth: { accessToken: '', refreshToken: '', expiresAt: 0 } })).toBeNull();
   });
 

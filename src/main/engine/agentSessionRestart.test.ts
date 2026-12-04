@@ -41,7 +41,7 @@ describe('AgentSession reinicio automatico (C1)', () => {
   });
 
   it('onExit_trasConversationReset_reanudaLaConversacionDeDespuesDelClear', () => {
-    // P-028: tras `/clear` el CLI escribe en OTRO .jsonl; reanudar el id del arranque volveria a antes.
+    // Tras `/clear` el CLI escribe en otro .jsonl; reanudar el id del arranque volveria a antes.
     const h = harness();
     h.session.start();
     emitLine(h.children[0]!, [{ kind: 'session_init', sessionId: 's1', model: 'sonnet', tools: [], mcpServers: [], slashCommands: [], skills: [], plugins: [], pluginErrors: [] }]);
@@ -167,9 +167,8 @@ describe('AgentSession reinicio automatico (C1)', () => {
     expect(h.events.at(-1)).toEqual({ kind: 'assistant_text', text: 'reanudado' });
   });
 
-  // Fase 7.7: el HAPPY PATH del puente de permisos. Hasta aqui solo se probaba que `answerPermission`
-  // LANZA tras un crash — nadie aseguraba que un `allow` llegue al CLI, ni que llegue con la tool
-  // correcta. Es el camino que recorre cada permiso que el usuario aprueba en la UI.
+  // Camino nominal del puente de permisos: un `allow` llega al CLI y con la tool correcta (lo recorre cada permiso que
+  // el usuario aprueba en la UI).
   it('answerPermission_allow_escribeLaRespuestaConElToolUseIdDeEsePermiso', () => {
     const h = harness();
     h.session.start();

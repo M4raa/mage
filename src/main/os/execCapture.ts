@@ -1,9 +1,8 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 
-// Ejecuta un binario y devuelve su stdout. `execFile` y no `exec`: SIN shell, los argumentos viajan en
-// array y ninguno se interpreta. Lanza (con el mensaje del propio proceso) si falla o si pasa de
-// `timeoutMs`. Salio de `providerProbe.ts` para que git (P-026 3.5) use exactamente lo mismo.
+// Ejecuta un binario y devuelve su stdout. `execFile` y no `exec`: sin shell, los argumentos viajan en
+// array y ninguno se interpreta. Lanza (con el mensaje del propio proceso) si falla o pasa de `timeoutMs`.
 
 const execFileAsync = promisify(execFile);
 

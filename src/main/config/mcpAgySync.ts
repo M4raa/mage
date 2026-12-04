@@ -7,8 +7,8 @@ import { writeAtomicIfUnchanged, type AtomicWriteDeps } from '../os/atomicFile';
 import type { ResolvedMcpServer } from './mcpResolved';
 import { hasVaultSecrets, toAgyEntry } from './mcpProviderTranslate';
 
-// «Sincronizar con agy» (decision C3-j). agy no tiene flag de sesion para MCP (medido en 1.2.14: ni
-// `--mcp-config` ni `--settings`), asi que lo que Mage comparte con agy se EXPORTA a su
+// «Sincronizar con agy». agy no tiene flag de sesion para MCP (medido en 1.2.14: ni
+// `--mcp-config` ni `--settings`), asi que lo que Mage comparte con agy se exporta a su
 // `~/.gemini/config/mcp_config.json`. Reglas:
 //  - Mage solo toca SUS entradas: las que exporto la ultima vez (la lista vive en el estado de Mage, no
 //    en el fichero de agy). Una entrada con el mismo nombre que no exporto Mage se deja y se avisa;
@@ -17,7 +17,7 @@ import { hasVaultSecrets, toAgyEntry } from './mcpProviderTranslate';
 //  - si el usuario desactivo en agy una entrada exportada (`agy mcp disable`), se respeta.
 // Los valores de `env`/cabeceras quedan en claro en el fichero de agy, igual que con `agy mcp add`.
 
-// agy-sync.json de la 0.1.2 guardaba la frase en castellano: se enseña tal cual (texto ajeno, sin traducir).
+// Un `agy-sync.json` antiguo guarda la frase en castellano: se enseña tal cual (texto ajeno, sin traducir).
 function readStoredError(value: unknown): LocalizedText | null {
   if (value === null || value === undefined) return null;
   if (typeof value === 'string') return foreignText(value);

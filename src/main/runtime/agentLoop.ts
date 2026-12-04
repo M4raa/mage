@@ -6,8 +6,7 @@ import { parseTextToolCalls } from './textToolCalls';
 
 // El bucle de UN turno del runtime propio: peticion -> stream -> llamadas -> validar -> permiso ->
 // ejecutar -> siguiente vuelta, hasta que el modelo para, se pasa de vueltas o se aborta. No conoce
-// `MageEvent` ni la sesion: emite `LoopEvent` y deja el historial al dia. Exportado aparte de la sesion
-// a proposito: un «turno sin sesion» (prompt, sin herramientas) es la pieza de P-031.
+// `MageEvent` ni la sesion: emite `LoopEvent` y deja el historial al dia.
 
 // Tope de vueltas de herramientas por turno. Un modelo pequeño puede entrar en bucle llamando lo mismo.
 export const MAX_TOOL_ROUNDS = 25;
@@ -56,7 +55,7 @@ export type LoopEvent =
   | { readonly kind: 'notice'; readonly localized: LocalizedText }
   // Una vuelta terminada: lo que el modelo devolvio, para la transcripcion y el presupuesto de contexto.
   // `textual` = las llamadas de la vuelta las escribio el modelo en su texto (sin herramientas nativas):
-  // quien reanude tiene que rehacer el historial igual que en memoria (M3 de la revision).
+  // quien reanude tiene que rehacer el historial igual que en memoria.
   | { readonly kind: 'round_done'; readonly usage: RoundUsage | null; readonly requestMessages: number; readonly textual?: boolean };
 
 export interface RoundUsage {
@@ -68,7 +67,7 @@ export interface LoopDeps {
   readonly client: ChatClient;
   readonly tools: LoopTools;
   readonly authorize: (call: PreparedCall, signal: AbortSignal) => Promise<Authorization>;
-  // Ajusta los mensajes a la ventana del modelo antes de cada peticion (R5; R9 puede resumir, por eso
+  // Ajusta los mensajes a la ventana del modelo antes de cada peticion (puede resumir, por eso
   // puede ser asincrono). Lanza si no caben.
   readonly fit: (messages: readonly ChatMessage[]) => readonly ChatMessage[] | Promise<readonly ChatMessage[]>;
   readonly emit: (event: LoopEvent) => void;
@@ -175,8 +174,8 @@ async function streamRound(input: TurnInput, deps: LoopDeps, state: { toolsEnabl
   return round;
 }
 
-// Las llamadas de una vuelta: las nativas o, SOLO si el modelo no tiene herramientas nativas (§8.1 D7),
-// las que escribio en el texto y nombran una herramienta registrada (A1 de la revision). `textual` =
+// Las llamadas de una vuelta: las nativas o, solo si el modelo no tiene herramientas nativas, las que escribio en el
+// texto y nombran una herramienta registrada. `textual` =
 // sus resultados vuelven como un mensaje de usuario, que es lo unico que su plantilla sabe leer.
 function callsOf(round: RoundResult, deps: LoopDeps, toolsEnabled: boolean): { calls: readonly AssembledToolCall[]; textual: boolean } {
   if (round.reason === 'tool_calls') return { calls: round.calls, textual: false };
@@ -186,7 +185,7 @@ function callsOf(round: RoundResult, deps: LoopDeps, toolsEnabled: boolean): { c
   return { calls: written, textual: written.length > 0 };
 }
 
-// Ejecuta las llamadas EN ORDEN; las lecturas seguidas van en paralelo (D9b). Devuelve cuantas
+// Ejecuta las llamadas en orden; las lecturas seguidas van en paralelo. Devuelve cuantas
 // terminaron: menos que `calls.length` = se aborto a mitad.
 async function runCalls(prepared: readonly CallPlan[], input: TurnInput, deps: LoopDeps, textual: boolean): Promise<number> {
   let done = 0;
@@ -212,7 +211,7 @@ async function runCalls(prepared: readonly CallPlan[], input: TurnInput, deps: L
   return done;
 }
 
-// El resultado de una llamada ESCRITA, como lo lee un modelo sin herramientas nativas (desviacion R9).
+// El resultado de una llamada escrita, como lo lee un modelo sin herramientas nativas.
 // Lo comparten el bucle y la reanudacion (`transcriptToMessages`).
 export function textualToolResult(name: string, output: string): string {
   return `<tool_result name="${name}">\n${output}\n</tool_result>`;

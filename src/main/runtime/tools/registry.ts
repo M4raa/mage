@@ -4,7 +4,7 @@ import { fail, toJsonSchema, type RuntimeTool, type ToolContext } from './types'
 
 // Catalogo de herramientas de una sesion: genera los `tools` de la peticion, valida los argumentos que
 // manda el modelo (los errores vuelven AL MODELO para que se corrija, no rompen el turno) y ejecuta.
-// Inyectable: una herramienta nueva (MCP, `Delegate` de P-031) se registra sin tocar el bucle.
+// Inyectable: una herramienta nueva (MCP) se registra sin tocar el bucle.
 
 const RAW_ARGS_IN_ERROR_MAX = 200;
 

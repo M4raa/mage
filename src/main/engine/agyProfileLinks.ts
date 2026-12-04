@@ -2,7 +2,7 @@ import { dirname, join } from 'node:path';
 import { z } from 'zod';
 import type { LinkService } from '../os/linkService';
 
-// Carpetas de la casa del usuario enlazadas en el perfil de agy de Mage (grupo E, fase 2): por defecto
+// Carpetas de la casa del usuario enlazadas en el perfil de agy de Mage: por defecto
 // `.gemini/config` (skills, plugins, MCP, proyectos) y `.ssh`, mas las que el usuario añada en Ajustes.
 // Solo CARPETAS y con enlace de directorio (junction en Windows, via LinkService): un enlace de FICHERO no
 // sobrevive a que su dueño lo reescriba con tmp+rename.

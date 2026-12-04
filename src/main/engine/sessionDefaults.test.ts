@@ -141,7 +141,7 @@ describe('resolveLaunchParams', () => {
   });
 
   it('resolve_permissionModeDefaultElegido_sePropaga', () => {
-    // P-026 2.3: un Manual elegido a mano viaja, para que el `defaultMode` de la cuenta no lo cambie.
+    // Un Manual elegido a mano viaja, para que el `defaultMode` de la cuenta no lo cambie.
     expect(resolveLaunchParams('s1', { ...params, permissionMode: 'default' }, deps({})).permissionMode).toBe('default');
   });
 

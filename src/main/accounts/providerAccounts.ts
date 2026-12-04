@@ -6,9 +6,8 @@ import { writeAtomic, type AtomicWriteDeps } from '../os/atomicFile';
 import { pathEquals } from '../os/pathUtils';
 import { ACCOUNT_NAME_PATTERN } from './accountService';
 
-// Cuentas que NO son la suscripcion de Claude (grupo E, la matriz fabricante × forma de pago): Claude
-// por clave de API, Codex (suscripcion de ChatGPT o clave) y agy por clave. Cada una tiene SU carpeta de
-// estado y Mage no comparte credenciales entre ellas:
+// Cuentas que no son la suscripcion de Claude (la matriz fabricante × forma de pago): Claude por clave de API, Codex
+// (suscripcion de ChatGPT o clave) y agy. Cada una tiene su carpeta de estado y Mage no comparte credenciales entre ellas:
 //   - Claude · API: un config dir `~/.claude-<nombre>` como cualquier otro (lo crea AccountService, con
 //     las carpetas compartidas), en el que NUNCA se inicia sesion. Solo esta cuenta recibe su clave.
 //   - Codex: un `CODEX_HOME` propio, `~/.codex-<nombre>`. La de suscripcion guarda alli su `auth.json`
@@ -29,7 +28,7 @@ export interface ProviderAccountEntry {
 
 // Lo minimo de la boveda que hace falta (DI: los tests pasan un mapa en memoria).
 export interface AccountKeyVault {
-  // Lanza (D1) si la bóveda no se puede usar en este proceso; se llama antes de crear nada de una cuenta de API.
+  // Lanza si la bóveda no se puede usar en este proceso; se llama antes de crear nada de una cuenta de API.
   readonly assertUsable: () => void;
   readonly set: (id: string, value: string) => void;
   readonly get: (id: string) => string | null;

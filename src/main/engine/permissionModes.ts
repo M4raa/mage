@@ -2,8 +2,8 @@ import { PERMISSION_MODES, type PermissionModesByProviderView } from '@shared/ip
 import { AGY_PERMISSION_MODES, AGY_PROVIDER_ID, RUNTIME_PERMISSION_MODES, runsOnMageRuntime } from '@shared/providers';
 import { parseCodexPermissionPreset } from '@shared/codexPermissions';
 
-// Modos de permiso LEIDOS DEL CLI (respuesta 18 del usuario: si mañana un CLI añade un modo, Mage lo
-// refleja). Medido el 2026-10-01 (`node spike/permission-modes-spike.mjs`, gratis, sin turno):
+// Modos de permiso leidos del CLI (si un CLI añade un modo, Mage lo refleja). Medido el 2026-10-01
+// (`node spike/permission-modes-spike.mjs`, sin turno):
 //   - claude 2.1.286: un valor invalido en `--permission-mode` hace que el CLI liste los suyos y salga
 //     ANTES de arrancar: «Allowed choices are acceptEdits, auto, bypassPermissions, manual, dontAsk,
 //     plan.». `manual` es el nombre nuevo de `default` (el CLI sigue aceptando `default`, y con `manual`
@@ -55,7 +55,7 @@ export function isKnownPermissionModeFor(provider: string, mode: string, probed:
     return preset !== null && (probed?.codex?.includes(preset.profile) ?? CODEX_PROFILE_PATTERN.test(preset.profile));
   }
   if (provider === AGY_PROVIDER_ID) return AGY_PERMISSION_MODES.includes(mode);
-  // El runtime propio (P-032) no tiene CLI que sondear: sus modos son los de Mage.
+  // El runtime propio no tiene CLI que sondear: sus modos son los de Mage.
   if (runsOnMageRuntime(provider)) return (RUNTIME_PERMISSION_MODES as readonly string[]).includes(mode);
   return false;
 }

@@ -24,10 +24,10 @@ import {
 import { classifyRpcMessage, describeRpcError, isRecord, redactEventSecrets, redactSecrets, redactSecretsDeep, type RpcId, type RpcMessage } from './jsonRpc';
 import type { AuthModel, LaunchParams, PermissionRef, ProviderAdapter, SpawnPlan } from './providerAdapter';
 
-// Adapter del CLI de Antigravity (`agy`) como motor NATIVO (E3), por ACP: `agy acp` habla JSON-RPC 2.0 por stdio, una
+// Adapter del CLI de Antigravity (`agy`) como motor nativo, por ACP: `agy acp` habla JSON-RPC 2.0 por stdio, una
 // linea por mensaje, con un proceso PERSISTENTE por pestaña. Medido en agy 1.5.19 (`spike/agy-acp-spike.mjs`). La
 // traduccion pura vive en acpProtocol.ts; aqui solo el estado: ids, fase, cola de mensajes y permisos pendientes.
-// Por defecto consume la SUSCRIPCION de Google con el login propio de `agy`; una cuenta POR CLAVE (grupo E) lleva su
+// Por defecto consume la SUSCRIPCION de Google con el login propio de `agy`; una cuenta por clave lleva su
 // `GEMINI_API_KEY`. Las dos corren con un perfil (`USERPROFILE`) propio de Mage (ver agyProfile.ts).
 //
 // Ciclo de un proceso: `initialize` -> `session/new` (o `session/load` en un relanzado, con el id que dio agy) ->
@@ -98,7 +98,7 @@ export interface AgyAdapterDeps {
   // Prepara el perfil ANTES de lanzar (enlaces y settings.json con las reglas). Lo escribe main: el
   // adapter no toca el disco.
   readonly prepareProfile?: (profileDir: string, mode: AgyProfileMode) => void;
-  // Puente de instrucciones (grupo H): deja en una carpeta de Mage, fuera del repo, el GEMINI.md con los
+  // Puente de instrucciones: deja en una carpeta de Mage, fuera del repo, el GEMINI.md con los
   // CLAUDE.md que agy no tiene como suyos, y devuelve esa carpeta (null = no hay nada que puentear).
   readonly bridgeInstructions?: (sessionId: string, cwd: string, profileDir: string, projectInstructions?: string) => string | null;
 }
@@ -200,9 +200,8 @@ export class AgyAdapter implements ProviderAdapter {
   // SU perfil: agy resuelve su casa SOLO por `USERPROFILE` (medido), y `HOME` se fija al real para que
   // git siga encontrando su `.gitconfig` (lo resuelve por HOME o HOMEDRIVE+HOMEPATH, medido). Una cuenta
   // por clave lleva ademas SU clave: con perfil propio + `modelProvider: "gemini"` + clave, agy NO cae a
-  // la suscripcion (medido con una clave falsa: 400 API_KEY_INVALID).
-  // ponytail: solo medido en Windows (la 0.1.2 es solo Windows). En POSIX agy resolvera su casa por HOME,
-  // que aqui va al real; se sube midiendolo y fijando HOME al perfil alli.
+  // la suscripcion (medido con una clave falsa: 400 API_KEY_INVALID). Solo medido en Windows: en POSIX agy resolveria su
+  // casa por HOME (aqui el real); falta medirlo y fijar HOME al perfil alli.
   private childLaunch(params: LaunchParams): ChildLaunch {
     const env = scrubAgentEnv(process.env);
     const account = this.deps.resolveApiAccount?.(params.accountDir) ?? null;
@@ -524,8 +523,8 @@ export class AgyAdapter implements ProviderAdapter {
   }
 }
 
-// Imagenes delante y el texto detras, como en la medicion. Contrato (Q05): agy solo recibe imagenes; la resolucion de
-// menciones nunca le manda un PDF. Se valida todo antes de encolar nada.
+// Imagenes delante y el texto detras, como en la medicion. Agy solo recibe imagenes (la resolucion de menciones nunca
+// le manda un PDF); se valida todo antes de encolar nada.
 function promptBlocks(text: string, attachments: readonly ImageAttachment[]): PromptBlock[] {
   const images = attachments.map((attachment): PromptBlock => {
     if (!ALLOWED_IMAGE_TYPES.has(attachment.mediaType)) throw new Error(`agy solo admite imagenes como adjunto, llego ${JSON.stringify(attachment.mediaType)}`);

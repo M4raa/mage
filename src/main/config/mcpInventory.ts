@@ -19,8 +19,8 @@ import {
 import { foreignText, localized, localizedWithParts, UserFacingError, wrapError, type LocalizedText } from '@shared/i18n/localizedText';
 import type { CodexMcpServer } from './codexMcp';
 
-// Inventario de TODAS las fuentes de servidores MCP que conoce la maquina (P-028, punto 5) y la
-// importacion bajo demanda a mcp-common.json (punto 34). Modulo PURO: el FS llega inyectado.
+// Inventario de todas las fuentes de servidores MCP que conoce la maquina y la importacion bajo demanda a
+// mcp-common.json. Modulo puro: el FS llega inyectado.
 //
 // Seguridad: de un `.claude.json` se lee SOLO `mcpServers` (raiz y `projects[*]`): `oauthAccount`,
 // `userID` y demas no salen de aqui. Las declaraciones crudas (con los valores de `env`/`headers`) se
@@ -80,8 +80,7 @@ export interface McpSourceRead {
 // `--mcp-config` acepta una clave de nivel superior desconocida y carga el resto sin quejarse.
 export const DISABLED_SERVERS_KEY = 'mageDisabledServers';
 // Clave propia de Mage con el «Solo en…» de cada comun (`{<nombre>: ["claude", "codex|<cuenta>"…]}`).
-// Mismo mecanismo que la anterior; ademas Claude ya no recibe este fichero tal cual, sino uno generado
-// por destino.
+// Mismo mecanismo que la anterior; Claude recibe un fichero generado por destino, no este tal cual.
 export const ONLY_IN_SERVERS_KEY = 'mageOnlyIn';
 
 const UTF8_BOM = /^﻿/;
@@ -123,7 +122,7 @@ function desktopDirCandidates(ctx: DesktopDirContext): readonly string[] {
 
 // Lee todas las fuentes. El comun va PRIMERO (manda en las filas y en «gana lo que existe»), luego las
 // cuentas en su orden (la principal delante), los proyectos, el legado, Claude Desktop, agy y codex.
-// Las extensiones de Claude Desktop ya no son filas: se importan COPIANDOLAS (pestaña Extensiones).
+// Las extensiones de Claude Desktop no son filas: se importan copiandolas (pestaña Extensiones).
 export function readMcpSources(deps: McpInventoryDeps, locations: McpSourceLocations): McpSourceRead {
   const reader = new SourceReader(deps);
   reader.readCommon(locations.commonPath);
@@ -351,7 +350,7 @@ function commonViewOf(config: Readonly<Record<string, unknown>>): McpCommonView 
   };
 }
 
-// Aviso del punto 34: MCP de ambito usuario de una cuenta que no estan en los comunes.
+// Aviso: MCP de ambito usuario de una cuenta que no estan en los comunes.
 export function findUnsharedAccountServers(entries: readonly McpSourceEntry[]): readonly McpUnsharedAccount[] {
   const common = new Set(entries.filter((e) => e.origin.kind === 'common').map((e) => e.name));
   const byAccount = new Map<string, string[]>();
@@ -383,7 +382,7 @@ export function mcpCommonVersion(baseline: string | null): string | null {
   return baseline === null ? null : createHash('sha256').update(baseline).digest('hex');
 }
 
-// --- Importacion (punto 34) ---------------------------------------------------------------------
+// --- Importacion ---------------------------------------------------------------------
 
 // Candidatos a importar: todo lo que no es comun. Estado contra los comunes actuales (activos o no).
 // Por defecto se marcan solo los nuevos que se pueden importar y que no son de ambito local de un

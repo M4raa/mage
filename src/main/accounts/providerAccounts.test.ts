@@ -24,7 +24,7 @@ function claudeAccount(configDir: string): AccountInfo {
 function setup(vaultError: string | null = null): { service: ProviderAccountService; files: Map<string, string>; secrets: Map<string, string>; deps: ProviderAccountDeps } {
   const files = new Map<string, string>();
   const secrets = new Map<string, string>();
-  // Bóveda no usable (D1): todo lo que cifra o descifra lanza su mensaje; has/delete no lo necesitan.
+  // Bóveda no usable: todo lo que cifra o descifra lanza su mensaje; has/delete no lo necesitan.
   const requireUsable = (): void => {
     if (vaultError !== null) throw new Error(vaultError);
   };

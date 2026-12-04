@@ -1,15 +1,10 @@
 import { join } from 'node:path';
 
-// Migración de las conversaciones privadas (retiradas de Mage el 2026-11-12).
-//
-// T-B3a: las conversaciones «normales» viven en `<cuenta>/projects`. Al arrancar, lo que haya en
-// `<cuenta>/mage-private/projects/<enc>/<entrada>` (transcripciones `.jsonl`, carpetas de subagentes,
-// `memory`…) se MUEVE a `<cuenta>/projects/<enc>/<entrada>`, entrada a entrada y sin pisar NUNCA nada:
-// si el destino existe, la entrada se queda donde está y se anota. Es idempotente: con el origen ya
-// vacío no hace nada.
-//
-// T-B3b: las carpetas `mage-private` NO se borran nunca (no se barren: tienen credenciales propias).
-// Mage solo deja de crearlas y de usarlas.
+// Migración de las conversaciones privadas, que Mage ya no ofrece. Las conversaciones normales viven en
+// `<cuenta>/projects`: al arrancar, lo que haya en `<cuenta>/mage-private/projects/<enc>/<entrada>` (transcripciones,
+// carpetas de subagentes, `memory`…) se mueve a `<cuenta>/projects/<enc>/<entrada>`, entrada a entrada y sin pisar nada:
+// si el destino existe, la entrada se queda donde está y se anota. Es idempotente. Las carpetas `mage-private` no se
+// borran nunca (tienen credenciales propias): Mage solo deja de crearlas y usarlas.
 
 const PRIVATE_PROFILE_DIR = 'mage-private';
 const PROJECTS_DIR = 'projects';
