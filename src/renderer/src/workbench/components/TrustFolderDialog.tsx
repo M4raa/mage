@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import { useWorkbenchStore } from '../workbenchStore';
 import { MODAL_PANEL_VARIANTS, MODAL_SCRIM_VARIANTS } from '../motionPresets';
 import { useT } from '../../i18n/uiLanguage';
+import { DIALOG_PANEL_CLASS, DIALOG_SCRIM_CLASS, DIALOG_TITLE_CLASS } from './dialogSkin';
 
 // "¿Confías en los archivos de esta carpeta?" — la pregunta que el CLI hace en su TUI y que en modo
 // headless (el unico que usa Mage) no llega a hacer nunca.
@@ -35,16 +36,16 @@ export function TrustFolderDialog(): React.JSX.Element {
           initial="initial"
           animate="animate"
           exit="exit"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-mg-scrim"
+          className={`${DIALOG_SCRIM_CLASS} z-50 flex items-center justify-center`}
         >
           <motion.div
             variants={MODAL_PANEL_VARIANTS}
             role="dialog"
             aria-modal="true"
             aria-labelledby="trust-title"
-            className="flex w-[460px] flex-col gap-[14px] rounded-mg-card border border-mg-border-pop bg-mg-panel p-[18px] text-ui-base mg-shadow-modal"
+            className={`flex w-[460px] flex-col gap-[14px] p-[18px] ${DIALOG_PANEL_CLASS}`}
           >
-            <div id="trust-title" className="text-ui-xl font-bold text-mg-text">
+            <div id="trust-title" className={DIALOG_TITLE_CLASS}>
               {t('dialogs.trustFolder.title')}
             </div>
 

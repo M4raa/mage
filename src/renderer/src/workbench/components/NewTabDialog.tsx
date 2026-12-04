@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Icon } from './Icon';
+import { DIALOG_PANEL_CLASS, DIALOG_SCRIM_CLASS, DIALOG_TITLE_CLASS } from './dialogSkin';
 import { AnimatePresence, motion } from 'motion/react';
 import { EFFORT_LEVELS } from '@shared/ipc';
 import { AGY_PROVIDER_ID, isUnverifiedProvider, runsOnMageRuntime } from '@shared/providers';
@@ -202,7 +203,7 @@ function DialogBody({
       initial="initial"
       animate="animate"
       exit="exit"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-mg-scrim"
+      className={`${DIALOG_SCRIM_CLASS} z-50 flex items-center justify-center`}
       onClick={cancelAll}
     >
       <motion.div
@@ -212,9 +213,9 @@ function DialogBody({
         aria-modal="true"
         aria-labelledby="newtab-title"
         onClick={(e) => e.stopPropagation()}
-        className="flex w-[420px] flex-col gap-[14px] rounded-mg-card border border-mg-border-pop bg-mg-panel p-[18px] text-ui-base mg-shadow-modal"
+        className={`flex w-[420px] flex-col gap-[14px] p-[18px] ${DIALOG_PANEL_CLASS}`}
       >
-        <div id="newtab-title" className="text-ui-xl font-bold text-mg-text">{t('dialogs.newTab.title')}</div>
+        <div id="newtab-title" className={DIALOG_TITLE_CLASS}>{t('dialogs.newTab.title')}</div>
 
         {!onRuntime && (
           <Field label={t('dialogs.newTab.accountLabel')}>

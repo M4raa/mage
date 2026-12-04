@@ -33,7 +33,7 @@ export function NotificationBell(): React.JSX.Element {
       >
         <AnimatedIcon name="bell" size={12} animation="swing" trigger={ring} />
         {unread > 0 && (
-          <span className="rounded-full bg-mg-activity px-[4px] font-mono text-ui-3xs leading-[13px] text-mg-window" data-notification-unread="true">
+          <span className="rounded-full bg-mg-warn px-[4px] font-mono text-ui-3xs leading-[13px] text-mg-warn-ink" data-notification-unread="true">
             {unread}
           </span>
         )}
@@ -80,7 +80,7 @@ function CenterPanel({ onClose }: { readonly onClose: () => void }): React.JSX.E
         </button>
       </div>
       {history.length === 0 ? (
-        <p className="p-[14px_10px] text-center text-mg-ter">{t('notifications.center.empty')}</p>
+        <p className="p-[16px] text-center text-ui-lg text-mg-ter">{t('notifications.center.empty')}</p>
       ) : (
         <ul className="flex flex-col overflow-y-auto">
           {history.map((n) => (

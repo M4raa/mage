@@ -16,6 +16,7 @@ import { openTaskConversation, realStartTaskDeps } from './taskActions';
 import { duplicateDraftOf, describeSchedule, filterTasks, lastRunKind, taskRunsOf } from './scheduledTasksModel';
 import { useTaskStore } from './taskStore';
 import { taskDisplayName, taskOfTab, taskPhase } from './taskView';
+import { DIALOG_PANEL_CLASS, DIALOG_SCRIM_CLASS } from '../components/dialogSkin';
 
 type Tab = 'mine' | 'desktop';
 const TAB_CLASS = 'rounded-mg-ctl px-[10px] py-[4px] text-ui-lg aria-selected:bg-mg-hover aria-selected:font-semibold aria-selected:text-mg-text text-mg-sec hover:bg-mg-hover';
@@ -46,7 +47,7 @@ function ScheduledTasksScreen({ onEdit }: { readonly onEdit: (editing: TaskRecor
   const [tab, setTab] = useState<Tab>('mine');
   const [query, setQuery] = useState('');
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-mg-scrim" onClick={close}>
+    <div className={`${DIALOG_SCRIM_CLASS} z-50 flex items-center justify-center`} onClick={close}>
       <div
         ref={dialogRef}
         role="dialog"
@@ -54,7 +55,7 @@ function ScheduledTasksScreen({ onEdit }: { readonly onEdit: (editing: TaskRecor
         aria-labelledby="scheduled-tasks-title"
         data-scheduled-tasks="true"
         onClick={(e) => e.stopPropagation()}
-        className="flex h-[min(90vh,900px)] w-[min(96vw,1240px)] flex-col overflow-hidden rounded-mg-card border border-mg-border-pop bg-mg-panel text-ui-base mg-shadow-modal"
+        className={`flex h-[min(90vh,900px)] w-[min(96vw,1240px)] flex-col overflow-hidden ${DIALOG_PANEL_CLASS}`}
       >
         <header className="flex items-center gap-[10px] border-b border-mg-border-subtle p-[12px_18px]">
           <h2 id="scheduled-tasks-title" className="flex-1 text-ui-2xl font-semibold text-mg-text">{t('scheduledTasks.title')}</h2>

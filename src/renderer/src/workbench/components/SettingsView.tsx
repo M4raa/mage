@@ -23,6 +23,7 @@ import { ReleaseNotesSection } from './settings/VersionsSection';
 import { useDialogA11y } from '../a11y/useDialogA11y';
 import { isArrowNavKey, nextIndexForArrow } from '../a11y/keyboardNav';
 import { useT } from '../../i18n/uiLanguage';
+import { DIALOG_PANEL_CLASS, DIALOG_SCRIM_CLASS } from './dialogSkin';
 
 // Contadores de problemas de la navegación (Cuentas, Proveedores y MCP). Los calcula `useSettingsProblems`; hoy
 // cuentan Cuentas y Proveedores, y cada sección que tenga con qué contarlos se suma a ese hook.
@@ -140,7 +141,7 @@ function SettingsDialog(): React.JSX.Element {
   // una rendija de dos columnas con miniaturas de 74 px. Crece con la ventana y se detiene donde una
   // linea de texto deja de ser comoda de leer.
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-mg-scrim" onClick={closeSettings}>
+    <div className={`${DIALOG_SCRIM_CLASS} z-50 flex items-center justify-center`} onClick={closeSettings}>
       <div
         ref={dialogRef}
         role="dialog"
@@ -148,7 +149,7 @@ function SettingsDialog(): React.JSX.Element {
         aria-labelledby="settings-title"
         onClick={(e) => e.stopPropagation()}
         onKeyDown={onDialogKeyDown}
-        className="flex h-[min(88vh,880px)] w-[min(94vw,1180px)] overflow-hidden rounded-mg-card border border-mg-border-pop bg-mg-panel text-ui-base mg-shadow-modal"
+        className={`flex h-[min(88vh,880px)] w-[min(94vw,1180px)] overflow-hidden ${DIALOG_PANEL_CLASS}`}
       >
         <nav className="flex w-[196px] shrink-0 flex-col border-r border-mg-border bg-mg-rail">
           <div className="p-[12px_12px_0]">

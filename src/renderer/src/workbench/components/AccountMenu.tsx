@@ -6,6 +6,7 @@ import { useWorkbenchStore } from '../workbenchStore';
 import { useDialogA11y } from '../a11y/useDialogA11y';
 import { MODAL_PANEL_VARIANTS, MODAL_SCRIM_VARIANTS, menuDirectionFor, menuVariantsFor } from '../motionPresets';
 import { MENU_PANEL_CLASS } from './menuSkin';
+import { DIALOG_BUTTON_BASE_CLASS, DIALOG_DANGER_TONE_CLASS, DIALOG_PANEL_CLASS, DIALOG_SCRIM_CLASS, DIALOG_TITLE_CLASS } from './dialogSkin';
 import type { Account } from '../types';
 import { MenuItem } from './TabContextMenu';
 import { useT } from '../../i18n/uiLanguage';
@@ -106,7 +107,7 @@ export function DeleteAccountDialog({
       initial="initial"
       animate="animate"
       exit="exit"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-mg-scrim"
+      className={`${DIALOG_SCRIM_CLASS} z-50 flex items-center justify-center`}
       onClick={onClose}
     >
       <motion.div
@@ -117,9 +118,9 @@ export function DeleteAccountDialog({
         aria-labelledby="delete-account-title"
         data-delete-account-dialog="true"
         onClick={(e) => e.stopPropagation()}
-        className="flex w-[440px] flex-col gap-[12px] rounded-mg-card border border-mg-border-pop bg-mg-panel p-[18px] text-ui-base mg-shadow-modal"
+        className={`flex w-[440px] flex-col gap-[12px] p-[18px] ${DIALOG_PANEL_CLASS}`}
       >
-        <div id="delete-account-title" className="text-ui-xl font-bold text-mg-text">
+        <div id="delete-account-title" className={DIALOG_TITLE_CLASS}>
           {t('accounts.delete.title', { alias: account.alias })}
         </div>
         <div className="leading-[1.5] text-mg-body2">
@@ -138,14 +139,14 @@ export function DeleteAccountDialog({
           <button
             onClick={onClose}
             disabled={busy}
-            className="rounded-mg-ctl border border-mg-border-emph px-[12px] py-[6px] text-mg-body2 hover:bg-mg-hover disabled:opacity-50"
+            className={`${DIALOG_BUTTON_BASE_CLASS} border border-mg-border-emph text-mg-body2 hover:bg-mg-hover disabled:opacity-50`}
           >
             {t('accounts.delete.cancel')}
           </button>
           <button
             onClick={confirm}
             disabled={busy}
-            className="rounded-mg-ctl bg-mg-danger-strong px-[12px] py-[6px] font-semibold text-mg-danger-ink hover:bg-mg-danger-strong-hover disabled:opacity-50"
+            className={`${DIALOG_BUTTON_BASE_CLASS} ${DIALOG_DANGER_TONE_CLASS} font-semibold disabled:opacity-50`}
           >
             {busy ? t('accounts.delete.deleting') : t('accounts.delete.confirm')}
           </button>

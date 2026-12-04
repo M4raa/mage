@@ -6,6 +6,7 @@ import { useDialogA11y } from '../a11y/useDialogA11y';
 import { MODAL_PANEL_VARIANTS, MODAL_SCRIM_VARIANTS } from '../motionPresets';
 import { countWorkingConversations } from '../backgroundWork';
 import { useT } from '../../i18n/uiLanguage';
+import { DIALOG_BUTTON_BASE_CLASS, DIALOG_PANEL_CLASS, DIALOG_SCRIM_CLASS, DIALOG_TITLE_CLASS } from './dialogSkin';
 
 // «¿Cerrar Mage?» (grupo B). Lo pide main al pulsar la X de la ultima ventana con «Preguntar» en
 // Configuración › Almacenamiento; main sigue decidiendo (ocultar, salir, recordar) con lo que se
@@ -42,7 +43,7 @@ function CloseMageBody(): React.JSX.Element {
       exit="exit"
       // Por encima de Configuración (z-50) y del asistente de primer arranque (z-[60]): la X se puede
       // pulsar con cualquiera de los dos abierto.
-      className="fixed inset-0 z-[70] flex items-center justify-center bg-mg-scrim"
+      className={`${DIALOG_SCRIM_CLASS} z-[70] flex items-center justify-center`}
       onClick={cancel}
     >
       <motion.div
@@ -54,9 +55,9 @@ function CloseMageBody(): React.JSX.Element {
         aria-describedby="close-mage-body"
         data-close-mage-dialog="true"
         onClick={(e) => e.stopPropagation()}
-        className="flex w-[440px] flex-col gap-[12px] rounded-mg-card border border-mg-border-pop bg-mg-panel p-[18px] text-ui-base mg-shadow-modal"
+        className={`flex w-[440px] flex-col gap-[12px] p-[18px] ${DIALOG_PANEL_CLASS}`}
       >
-        <div id="close-mage-title" className="text-ui-xl font-bold text-mg-text">
+        <div id="close-mage-title" className={DIALOG_TITLE_CLASS}>
           {t('dialogs.closeMage.title')}
         </div>
         <div id="close-mage-body" className="flex flex-col gap-[6px] leading-[1.55] text-mg-body2">
@@ -109,14 +110,16 @@ export function DialogButton({
   readonly onClick: () => void;
   readonly children: React.ReactNode;
 }): React.JSX.Element {
-  const tone = primary ? 'bg-mg-sel font-bold text-mg-sel-ink' : 'text-mg-body';
+  const tone = primary
+    ? 'bg-mg-primary font-semibold text-mg-primary-ink hover:brightness-[1.06]'
+    : 'border border-mg-border-emph text-mg-body hover:bg-mg-hover';
   return (
     <button
       ref={buttonRef}
       data-close-tab-action={closeTabAction}
       data-dialog-action={dialogAction}
       onClick={onClick}
-      className={`rounded-mg-ctl border border-mg-border-emph px-[12px] py-[6px] transition-colors duration-90 ease-out hover:bg-mg-hover ${tone}`}
+      className={`${DIALOG_BUTTON_BASE_CLASS} ${tone}`}
     >
       {children}
     </button>

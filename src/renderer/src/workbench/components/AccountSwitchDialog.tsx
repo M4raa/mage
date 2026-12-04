@@ -7,6 +7,7 @@ import type { AccountSwitchPrompt } from '../types';
 import { useT } from '../../i18n/uiLanguage';
 import { displayTitle } from '../conversationTitle';
 import { describeError } from '../describeError';
+import { DIALOG_PANEL_CLASS, DIALOG_SCRIM_CLASS, DIALOG_TITLE_CLASS } from './dialogSkin';
 
 // «¿Migrar la conversacion?» al pulsar otra cuenta con una conversacion PARADA abierta (P-026 2.7, D5).
 // Sin «recordar mi eleccion» (D6): se pregunta cada vez. `Esc` cancela: ni se cambia de cuenta.
@@ -63,7 +64,7 @@ function AccountSwitchBody({ prompt }: { readonly prompt: AccountSwitchPrompt })
       initial="initial"
       animate="animate"
       exit="exit"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-mg-scrim"
+      className={`${DIALOG_SCRIM_CLASS} z-50 flex items-center justify-center`}
       onClick={close}
     >
       <motion.div
@@ -74,9 +75,9 @@ function AccountSwitchBody({ prompt }: { readonly prompt: AccountSwitchPrompt })
         aria-labelledby="account-switch-title"
         data-account-switch-dialog="true"
         onClick={(e) => e.stopPropagation()}
-        className="flex w-[420px] flex-col gap-[12px] rounded-mg-card border border-mg-border-pop bg-mg-panel p-[18px] text-ui-base mg-shadow-modal"
+        className={`flex w-[420px] flex-col gap-[12px] p-[18px] ${DIALOG_PANEL_CLASS}`}
       >
-        <div id="account-switch-title" className="text-ui-xl font-bold text-mg-text">
+        <div id="account-switch-title" className={DIALOG_TITLE_CLASS}>
           {t('accounts.switch.title', { alias })}
         </div>
         <p className="leading-[1.5] text-mg-body2">

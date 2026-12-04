@@ -23,6 +23,7 @@ import { useWorkbenchStore } from '../workbenchStore';
 import { ArtifactsFilters, ArtifactsGrid, ListFailureLine, LoadMoreButton } from './ArtifactsGallery';
 import { ViewerPane, type ViewerErrorKind, type ViewerRequest } from './ArtifactsViewerPane';
 import { Icon } from './Icon';
+import { DIALOG_PANEL_CLASS, DIALOG_SCRIM_CLASS } from './dialogSkin';
 
 // Pantalla «Artifacts»: todos los artifacts de todas las cuentas de Claude por suscripción (los creados y los
 // compartidos con cada una) en una galería de tarjetas con filtros, y el visor en un cajón a la derecha. El visor es el
@@ -154,8 +155,8 @@ function ArtifactsLibraryDialog(): React.JSX.Element {
   useEffect(() => () => void window.mage.browserClose(ARTIFACT_VIEWER_SESSION_ID).catch(warnClose), []);
   const current = viewer.request?.item ?? null;
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-mg-scrim" onClick={closeLibrary}>
-      <div ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="artifacts-library-title" data-artifacts-library="true" onClick={(e) => e.stopPropagation()} className="flex h-[min(90vh,900px)] w-[min(96vw,1400px)] flex-col overflow-hidden rounded-mg-card border border-mg-border-pop bg-mg-panel text-ui-base mg-shadow-modal">
+    <div className={`${DIALOG_SCRIM_CLASS} z-50 flex items-center justify-center`} onClick={closeLibrary}>
+      <div ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="artifacts-library-title" data-artifacts-library="true" onClick={(e) => e.stopPropagation()} className={`flex h-[min(90vh,900px)] w-[min(96vw,1400px)] flex-col overflow-hidden ${DIALOG_PANEL_CLASS}`}>
         <LibraryHeader count={lists.load.kind === 'ready' ? { shown: data.shown.length, total: data.total } : null} onRefresh={lists.refresh} onClose={closeLibrary} />
         <div className="flex min-h-0 flex-1">
           <GalleryPane lists={lists} data={data} selectedKey={current === null ? null : itemKey(current)} onFilters={setFilters} onOpen={viewer.open} />

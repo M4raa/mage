@@ -11,6 +11,7 @@ import { useT } from '../../i18n/uiLanguage';
 import type { MessageKey } from '@shared/i18n/messageKeys.generated';
 import { describeError } from '../describeError';
 import { foreignText } from '@shared/i18n/localizedText';
+import { DIALOG_PANEL_CLASS, DIALOG_SCRIM_CLASS } from './dialogSkin';
 
 // Asistente de PRIMER ARRANQUE. Lo que resuelve, y por lo que existe: Mage no instala el motor —es el
 // CLI real de Claude Code— asi que una instalacion limpia puede quedarse en una pantalla que no
@@ -58,13 +59,13 @@ export function OnboardingWizard(): React.JSX.Element | null {
   const previous = stepBefore(step);
 
   return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-mg-scrim" data-onboarding="overlay">
+    <div className={`${DIALOG_SCRIM_CLASS} z-[60] flex items-center justify-center`} data-onboarding="overlay">
       <div
         ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby="onboarding-title"
-        className="flex h-[min(80vh,560px)] w-[min(92vw,620px)] flex-col overflow-hidden rounded-mg-card border border-mg-border-pop bg-mg-panel text-ui-base mg-shadow-modal"
+        className={`flex h-[min(80vh,560px)] w-[min(92vw,620px)] flex-col overflow-hidden ${DIALOG_PANEL_CLASS}`}
       >
         <div className="flex items-center gap-[9px] border-b border-mg-border p-[13px_16px]">
           <Icon name="sparkles" size={15} className="text-mg-focus" />

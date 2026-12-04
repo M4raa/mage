@@ -13,6 +13,7 @@ import { useWorkbenchStore } from '../workbenchStore';
 import { useDialogA11y } from '../a11y/useDialogA11y';
 import { MODAL_PANEL_VARIANTS, MODAL_SCRIM_VARIANTS } from '../motionPresets';
 import { DialogButton } from './CloseMageDialog';
+import { DIALOG_PANEL_CLASS, DIALOG_SCRIM_CLASS, DIALOG_TITLE_CLASS } from './dialogSkin';
 import { Dropdown } from './Dropdown';
 import { Icon } from './Icon';
 import { useT } from '../../i18n/uiLanguage';
@@ -45,7 +46,7 @@ export function AgyCommandsDialog({ onClose }: { readonly onClose: () => void })
   const { commands, mcpTools } = splitRules(rules, t);
 
   return (
-    <motion.div variants={MODAL_SCRIM_VARIANTS} initial="initial" animate="animate" exit="exit" className="fixed inset-0 z-50 flex items-center justify-center bg-mg-scrim" onClick={onClose}>
+    <motion.div variants={MODAL_SCRIM_VARIANTS} initial="initial" animate="animate" exit="exit" className={`${DIALOG_SCRIM_CLASS} z-50 flex items-center justify-center`} onClick={onClose}>
       <motion.div
         variants={MODAL_PANEL_VARIANTS}
         ref={dialogRef}
@@ -54,9 +55,9 @@ export function AgyCommandsDialog({ onClose }: { readonly onClose: () => void })
         aria-labelledby="agy-commands-title"
         data-agy-commands-dialog="true"
         onClick={(e) => e.stopPropagation()}
-        className="flex max-h-[calc(100vh-32px)] w-[480px] max-w-[calc(100vw-32px)] flex-col gap-[12px] overflow-y-auto rounded-mg-card border border-mg-border-pop bg-mg-panel p-[18px] text-ui-base mg-shadow-modal"
+        className={`flex max-h-[calc(100vh-32px)] w-[480px] max-w-[calc(100vw-32px)] flex-col gap-[12px] overflow-y-auto p-[18px] ${DIALOG_PANEL_CLASS}`}
       >
-        <div id="agy-commands-title" className="text-ui-xl font-bold text-mg-text">
+        <div id="agy-commands-title" className={DIALOG_TITLE_CLASS}>
           {t('settings.agyCommands.title')}
         </div>
         <p className="leading-[1.55] text-mg-body2">

@@ -141,7 +141,7 @@ function BrowserHost({ sessionId, state, enabled }: { readonly sessionId: string
   const frozen = useFrozenFrame(sessionId, enabled, hostRef);
   useBrowserBounds(sessionId, enabled && frozen === null, hostRef);
   if (state === null) {
-    return <div className="flex min-h-0 flex-1 items-center justify-center p-[14px] text-center text-ui-md text-mg-muted">{t('chat.browser.closedHint')}</div>;
+    return <div className="flex min-h-0 flex-1 items-center justify-center p-[16px] text-center text-ui-lg text-mg-ter">{t('chat.browser.closedHint')}</div>;
   }
   const border = state.control === 'agent' ? 'border-mg-warn-text' : 'border-transparent';
   return (

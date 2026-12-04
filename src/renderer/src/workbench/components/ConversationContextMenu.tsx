@@ -13,6 +13,7 @@ import { useWorkbenchStore } from '../workbenchStore';
 import { conversationIdOfTab } from '../conversationId';
 import { describeError } from '../describeError';
 import { notify, reportActionError } from '../notificationStore';
+import { DIALOG_DANGER_TONE_CLASS } from './dialogSkin';
 
 // Descriptor de la conversacion sobre la que se abrio el menu (clic derecho). sessionId puede faltar
 // si la pestana aun no ha arrancado sesion (no hay nada en disco -> eliminar/mover deshabilitados).
@@ -202,7 +203,7 @@ export function ConversationContextMenu({
               </button>
               <button
                 onClick={onDelete}
-                className="rounded-[5px] bg-mg-danger-strong px-[8px] py-[3px] text-ui-sm font-semibold text-mg-danger-ink hover:bg-mg-danger-strong-hover"
+                className={`rounded-[5px] px-[8px] py-[3px] text-ui-sm font-semibold ${DIALOG_DANGER_TONE_CLASS}`}
               >
                 {t('sidebar.contextMenu.deleteAccept')}
               </button>

@@ -21,6 +21,7 @@ import { RowBranch } from './sidebar/RowBranch';
 import { SidebarRowItem, type RowFold } from './sidebar/SidebarRowItem';
 import { ArchivedSection, FlatGroup, LooseCard, NeedsTray, PROJECTS_COLLAPSED_LIMIT, ProjectEndDropZone, ProjectGroupView, RowList, SectionLabel } from './sidebar/SidebarGroups';
 import { useSidebarModel } from './sidebar/useSidebarModel';
+import { DIALOG_DANGER_TONE_CLASS } from './dialogSkin';
 
 // Estado del menu contextual abierto (posicion + conversacion objetivo).
 interface MenuState {
@@ -158,7 +159,7 @@ export function ChatSidebar(): React.JSX.Element {
       <div data-sidebar-list="true" className="flex flex-1 flex-col gap-[6px] overflow-y-auto p-[2px_6px_8px] text-ui-base">
         {!view.filterActive && view.tray.length > 0 && <NeedsTray rows={view.tray} renderRow={renderTrayRow} shortcut={trayShortcut} />}
         {isEmpty && projects.length === 0 && (
-          <div data-volatile-text="true" className="p-[8px_9px] text-ui-md text-mg-muted">{view.filterActive ? t('sidebar.search.noMatches') : t('sidebar.shared.empty')}</div>
+          <div data-volatile-text="true" className="p-[16px] text-ui-lg text-mg-ter">{view.filterActive ? t('sidebar.search.noMatches') : t('sidebar.shared.empty')}</div>
         )}
         {groups.pinned.length > 0 && <FlatGroup title={t('sidebar.pinned.title')} rows={groups.pinned} renderRow={renderRow} unlimited />}
         <div className="flex flex-col gap-[6px]">
@@ -431,7 +432,7 @@ function DeleteAccountConfirm({
         </button>
         <button
           onClick={() => void onDelete(account.id)}
-          className="rounded-mg-ctl bg-mg-danger-strong px-[8px] py-[3px] font-semibold text-mg-danger-ink hover:bg-mg-danger-strong-hover"
+          className={`rounded-mg-ctl px-[8px] py-[3px] font-semibold ${DIALOG_DANGER_TONE_CLASS}`}
         >
           {t('sidebar.deleteAccount.confirm')}
         </button>

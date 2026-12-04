@@ -6,6 +6,7 @@ import { MODAL_PANEL_VARIANTS, MODAL_SCRIM_VARIANTS } from '../motionPresets';
 import { countWorkingConversations } from '../backgroundWork';
 import { useT } from '../../i18n/uiLanguage';
 import { DialogButton } from './CloseMageDialog';
+import { DIALOG_PANEL_CLASS, DIALOG_SCRIM_CLASS, DIALOG_TITLE_CLASS } from './dialogSkin';
 import { Markdown } from './Markdown';
 
 // «Mage X está lista para instalarse» (grupo B). Lo pide main a la ventana enfocada cuando la descarga
@@ -43,7 +44,7 @@ function UpdateReadyBody({ version, releaseNotes }: { readonly version: string; 
       initial="initial"
       animate="animate"
       exit="exit"
-      className="fixed inset-0 z-[70] flex items-center justify-center bg-mg-scrim"
+      className={`${DIALOG_SCRIM_CLASS} z-[70] flex items-center justify-center`}
       onClick={dismiss}
     >
       <motion.div
@@ -54,10 +55,10 @@ function UpdateReadyBody({ version, releaseNotes }: { readonly version: string; 
         aria-labelledby="update-ready-title"
         data-update-ready-dialog="true"
         onClick={(e) => e.stopPropagation()}
-        className="flex max-h-[80vh] w-[520px] flex-col gap-[12px] rounded-mg-card border border-mg-border-pop bg-mg-panel p-[18px] text-ui-base mg-shadow-modal"
+        className={`flex max-h-[80vh] w-[520px] flex-col gap-[12px] p-[18px] ${DIALOG_PANEL_CLASS}`}
       >
         <div>
-          <div id="update-ready-title" className="text-ui-xl font-bold text-mg-text">
+          <div id="update-ready-title" className={DIALOG_TITLE_CLASS}>
             {t('dialogs.updateReady.title', { version })}
           </div>
           <p className="mt-[4px] leading-[1.55] text-mg-body2">

@@ -18,6 +18,7 @@ import { formatTokensShort } from '../contextView';
 import { apiBilledLabel } from '../accountView';
 import { useT } from '../../i18n/uiLanguage';
 import { activeFormatLocale, formatInteger } from '../../i18n/format';
+import { DIALOG_PANEL_CLASS, DIALOG_SCRIM_CLASS } from './dialogSkin';
 
 // «Cuentas y consumo» (P-038 V11; rediseño P-039 F6): a la izquierda las cuentas con sus cifras y «Añadir cuenta»; a la
 // derecha el detalle de la elegida (o de todas). Se abre al pulsar el resumen de uso de la barra de estado.
@@ -86,7 +87,7 @@ function AccountsUsageDialog(): React.JSX.Element {
 
   const selected = accounts.find((account) => account.id === accountId) ?? null;
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-mg-scrim" onClick={close}>
+    <div className={`${DIALOG_SCRIM_CLASS} z-50 flex items-center justify-center`} onClick={close}>
       <div
         ref={dialogRef}
         role="dialog"
@@ -94,7 +95,7 @@ function AccountsUsageDialog(): React.JSX.Element {
         aria-labelledby="accounts-usage-title"
         data-accounts-usage="true"
         onClick={(e) => e.stopPropagation()}
-        className="flex h-[min(90vh,900px)] w-[min(96vw,1240px)] flex-col overflow-hidden rounded-mg-card border border-mg-border-pop bg-mg-panel text-ui-base mg-shadow-modal"
+        className={`flex h-[min(90vh,900px)] w-[min(96vw,1240px)] flex-col overflow-hidden ${DIALOG_PANEL_CLASS}`}
       >
         <header className="flex items-center gap-[10px] border-b border-mg-border-subtle p-[12px_18px]">
           <h2 id="accounts-usage-title" className="flex-1 text-ui-2xl font-semibold text-mg-text">{t('accountsUsage.title')}</h2>

@@ -175,7 +175,7 @@ function useToastClock(notification: AppNotification, paused: boolean): React.Re
       const progress = progressRef.current;
       if (progress === null) return;
       progress.style.transform = `scaleX(${fraction})`;
-      progress.style.backgroundColor = `color-mix(in srgb, var(--color-mg-diff-add) ${fraction * 100}%, var(--color-mg-danger-emph))`;
+      progress.style.backgroundColor = `color-mix(in srgb, var(--color-mg-ok) ${fraction * 100}%, var(--color-mg-danger-emph))`;
     };
     paint(0);
     if (paused) return;

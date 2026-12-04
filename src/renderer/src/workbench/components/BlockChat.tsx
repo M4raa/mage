@@ -48,6 +48,7 @@ import { RecentProjects } from './RecentProjects';
 import { reportActionError } from '../notificationStore';
 import { conversationIdOfTab } from '../conversationId';
 import { useT } from '../../i18n/uiLanguage';
+import { DIALOG_BUTTON_BASE_CLASS } from './dialogSkin';
 import type { Translate } from '@shared/i18n/translator';
 
 // Referencia ESTABLE para el caso "todavia no hay pensamientos de esta sesion": un `[]` nuevo en cada
@@ -567,9 +568,9 @@ function EmptyConversation(): React.JSX.Element {
     <div className={EMPTY_STATE_CLASS}>
       <BrandConstellation />
       <div className="flex flex-col items-center gap-[12px]">
-        <div className="text-ui-xl font-medium text-mg-text">{t('chat.empty.title')}</div>
+        <div className="text-ui-xl font-semibold text-mg-text">{t('chat.empty.title')}</div>
         <WorkingFolder />
-        <div className="flex items-center gap-[7px] text-ui-sm text-mg-muted">
+        <div className="flex items-center gap-[7px] text-ui-lg text-mg-ter">
           <Kbd>/</Kbd>
           <span>{t('chat.empty.hintCommands')}</span>
           <span className="opacity-50">·</span>
@@ -593,7 +594,7 @@ function AgyCommandsEntry(): React.JSX.Element {
       <button
         onClick={() => setOpen(true)}
         data-agy-commands-open="true"
-        className="rounded-mg-ctl border border-mg-border-emph px-[8px] py-[2px] text-ui-sm text-mg-body2 hover:bg-mg-hover"
+        className={`${DIALOG_BUTTON_BASE_CLASS} border border-mg-border-emph text-mg-body2 hover:bg-mg-hover`}
       >
         {t('chat.agyNotice.allowedCommands', { count })}
       </button>
@@ -697,13 +698,13 @@ function NoConversationState(): React.JSX.Element {
     <div data-no-conversation="true" className={EMPTY_STATE_CLASS}>
       <BrandConstellation />
       <div className="flex w-full flex-col items-center gap-[12px]">
-        <div className="text-ui-xl font-medium text-mg-text">{t('chat.noConversation.title')}</div>
+        <div className="text-ui-xl font-semibold text-mg-text">{t('chat.noConversation.title')}</div>
         <ProjectPicker allowed={hasAccount} reason={t('chat.noConversation.noAccount')} onPick={(cwd) => void createConversation({ cwd })} />
         <div className="flex gap-[10px]">
           <button
             onClick={() => void createConversation({ scratch: true })}
             disabled={!hasAccount}
-            className="rounded-mg-card border border-mg-border-emph px-[16px] py-[9px] text-ui-base text-mg-body2 hover:bg-mg-hover disabled:opacity-40"
+            className={`${DIALOG_BUTTON_BASE_CLASS} border border-mg-border-emph text-mg-body2 hover:bg-mg-hover disabled:opacity-40`}
           >
             {t('chat.noConversation.newChat')}
           </button>

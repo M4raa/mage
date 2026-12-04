@@ -14,6 +14,7 @@ import { notify } from '../notificationStore';
 import { unavailableText } from '../rewindActions';
 import { useT } from '../../i18n/uiLanguage';
 import { DialogButton } from './CloseMageDialog';
+import { DIALOG_PANEL_CLASS, DIALOG_SCRIM_CLASS, DIALOG_TITLE_CLASS } from './dialogSkin';
 
 // Diálogo de Rebobinar, Reintentar y Divergir (K07). Pide el plan a main por el store (`getRewindPlan`, nunca a
 // `mage` directamente: verify:gui lo sustituye por uno sintético) y pinta solo lo que ese plan dice que se
@@ -83,7 +84,7 @@ export function RewindDialog({ tabId, blockId, action, onClose }: {
   };
 
   return createPortal(
-    <motion.div variants={MODAL_SCRIM_VARIANTS} initial="initial" animate="animate" exit="exit" className="fixed inset-0 z-[70] flex items-center justify-center bg-mg-scrim" onClick={(e) => { e.stopPropagation(); onClose(); }}>
+    <motion.div variants={MODAL_SCRIM_VARIANTS} initial="initial" animate="animate" exit="exit" className={`${DIALOG_SCRIM_CLASS} z-[70] flex items-center justify-center`} onClick={(e) => { e.stopPropagation(); onClose(); }}>
       <motion.div
         variants={MODAL_PANEL_VARIANTS}
         ref={dialogRef}
@@ -99,9 +100,9 @@ export function RewindDialog({ tabId, blockId, action, onClose }: {
           e.stopPropagation();
           onClose();
         }}
-        className="flex w-[460px] max-w-[92vw] flex-col gap-[12px] rounded-mg-card border border-mg-border-pop bg-mg-panel p-[18px] text-ui-base mg-shadow-modal"
+        className={`flex w-[460px] max-w-[92vw] flex-col gap-[12px] p-[18px] ${DIALOG_PANEL_CLASS}`}
       >
-        <div id="rewind-dialog-title" className="text-ui-xl font-bold text-mg-text">{t(TITLE_KEY[action])}</div>
+        <div id="rewind-dialog-title" className={DIALOG_TITLE_CLASS}>{t(TITLE_KEY[action])}</div>
         <div className="flex flex-col gap-[8px] leading-[1.55] text-mg-body2">
           <PlanBody
             plan={plan} loadError={loadError} action={action}

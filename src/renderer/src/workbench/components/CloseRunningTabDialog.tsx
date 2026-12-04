@@ -6,6 +6,7 @@ import { MODAL_PANEL_VARIANTS, MODAL_SCRIM_VARIANTS } from '../motionPresets';
 import { displayTitle } from '../conversationTitle';
 import { useT } from '../../i18n/uiLanguage';
 import { DialogButton } from './CloseMageDialog';
+import { DIALOG_PANEL_CLASS, DIALOG_SCRIM_CLASS, DIALOG_TITLE_CLASS } from './dialogSkin';
 
 type CloseTabAction = 'cancel' | 'background' | 'stop';
 
@@ -35,7 +36,7 @@ function CloseRunningTabBody({ tabId }: { readonly tabId: string }): React.JSX.E
       initial="initial"
       animate="animate"
       exit="exit"
-      className="fixed inset-0 z-[70] flex items-center justify-center bg-mg-scrim"
+      className={`${DIALOG_SCRIM_CLASS} z-[70] flex items-center justify-center`}
       onClick={cancel}
     >
       <motion.div
@@ -47,9 +48,9 @@ function CloseRunningTabBody({ tabId }: { readonly tabId: string }): React.JSX.E
         aria-describedby="close-tab-body"
         data-close-tab-dialog="true"
         onClick={(e) => e.stopPropagation()}
-        className="flex w-[440px] flex-col gap-[12px] rounded-mg-card border border-mg-border-pop bg-mg-panel p-[18px] text-ui-base mg-shadow-modal"
+        className={`flex w-[440px] flex-col gap-[12px] p-[18px] ${DIALOG_PANEL_CLASS}`}
       >
-        <div id="close-tab-title" className="text-ui-xl font-bold text-mg-text">
+        <div id="close-tab-title" className={DIALOG_TITLE_CLASS}>
           {t('dialogs.closeTab.title')}
         </div>
         <div id="close-tab-body" className="flex flex-col gap-[6px] leading-[1.55] text-mg-body2">

@@ -6,6 +6,7 @@ import { useT, useUiLanguageStore } from '../../i18n/uiLanguage';
 import { useDialogA11y } from '../a11y/useDialogA11y';
 import { describeError } from '../describeError';
 import { MODAL_PANEL_VARIANTS, MODAL_SCRIM_VARIANTS } from '../motionPresets';
+import { DIALOG_PANEL_CLASS, DIALOG_SCRIM_CLASS, DIALOG_TITLE_CLASS } from '../components/dialogSkin';
 import { useWorkbenchStore } from '../workbenchStore';
 import type { Account } from '../types';
 import { ScheduleFields } from './ScheduleFields';
@@ -117,13 +118,13 @@ export function NewTaskDialog({ onClose, editing }: NewTaskDialogProps): React.J
   const valid = canStartTask({ name: form.name, goal: form.goal, accountDir: form.accountDir, folders: form.folders, scheduleValid: form.scheduleValid });
 
   return (
-    <motion.div variants={MODAL_SCRIM_VARIANTS} initial="initial" animate="animate" className="fixed inset-0 z-[60] flex items-center justify-center bg-mg-scrim" onClick={onClose}>
+    <motion.div variants={MODAL_SCRIM_VARIANTS} initial="initial" animate="animate" className={`${DIALOG_SCRIM_CLASS} z-[60] flex items-center justify-center`} onClick={onClose}>
       <motion.div
         variants={MODAL_PANEL_VARIANTS} ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="newtask-title"
         onClick={(e) => e.stopPropagation()}
-        className="flex max-h-[85vh] w-[480px] flex-col gap-[14px] overflow-y-auto rounded-mg-card border border-mg-border-pop bg-mg-panel p-[18px] text-ui-base mg-shadow-modal"
+        className={`flex max-h-[85vh] w-[480px] flex-col gap-[14px] overflow-y-auto p-[18px] ${DIALOG_PANEL_CLASS}`}
       >
-        <div id="newtask-title" className="text-ui-xl font-bold text-mg-text">{editing === null ? t('tasks.dialog.title') : t('tasks.dialog.editTitle')}</div>
+        <div id="newtask-title" className={DIALOG_TITLE_CLASS}>{editing === null ? t('tasks.dialog.title') : t('tasks.dialog.editTitle')}</div>
         <Field label={t('tasks.dialog.name')}>
           <input data-task-name="true" autoFocus maxLength={TASK_LIMITS.nameMaxChars} value={form.name} onChange={(e) => form.setName(e.target.value)} placeholder={t('tasks.dialog.namePlaceholder')} className={FIELD_CLASS} />
         </Field>

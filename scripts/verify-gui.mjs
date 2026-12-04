@@ -950,6 +950,35 @@ const CHECKS = [
     },
   },
   {
+    // Una sola piel de diálogo: el de nueva pestaña (se abre y no se crea nada) y Ajustes (Ctrl+,) miden radio de 16 px,
+    // fondo de superficie (`--color-mg-popover`, resuelto con una sonda) y sombra, y su velo desenfoca lo de detrás.
+    name: 'Diálogos: comparten la piel (radio 16, fondo de superficie y sombra)',
+    async run(page) {
+      const medirPiel = () => page.locator(MODAL).first().evaluate((panel) => {
+        const sonda = document.createElement('span');
+        sonda.style.backgroundColor = 'var(--color-mg-popover)';
+        document.body.append(sonda);
+        const superficie = getComputedStyle(sonda).backgroundColor;
+        sonda.remove();
+        const estilo = getComputedStyle(panel);
+        return {
+          radio: estilo.borderRadius,
+          fondoEsSuperficie: estilo.backgroundColor === superficie,
+          sombra: estilo.boxShadow !== 'none',
+          velo: getComputedStyle(panel.parentElement).backdropFilter,
+        };
+      });
+      const medidas = {};
+      await withNewTabDialog(page, async () => { medidas.nuevaPestana = await medirPiel(); });
+      await page.keyboard.press('Control+Comma');
+      await page.locator(MODAL).first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+      medidas.ajustes = await medirPiel();
+      const quedan = await closeDialog(page);
+      const ok = quedan === 0 && Object.values(medidas).every((m) => m.radio === '16px' && m.fondoEsSuperficie && m.sombra && m.velo.includes('blur(1.5px)'));
+      return { ok, detail: `quedan=${quedan} ${JSON.stringify(medidas)}` };
+    },
+  },
+  {
     // Tipografía empaquetada: Figtree (interfaz) y JetBrains Mono (código) vienen con la app. Se mide en el renderer que
     // las fuentes se cargan de verdad (`document.fonts.load` devuelve caras, no basta `check`, que da true sin caras),
     // que `body` y una sonda `font-mono` las llevan por delante y que ninguna `@font-face` apunta fuera del origen de la
