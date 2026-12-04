@@ -188,6 +188,7 @@
   "accountsUsage.login": "Sign in",
   "accountsUsage.models.noPrice": "no price",
   "accountsUsage.models.title": "By model",
+  "accountsUsage.openAria": "Open Accounts and usage",
   "accountsUsage.pace.ahead": "You've used {used}% with {elapsed}% of the time gone: ahead of pace.",
   "accountsUsage.pace.exhausted": "Used up. It resets {when}, in {in}.",
   "accountsUsage.pace.exhaustedUnknown": "Used up.",

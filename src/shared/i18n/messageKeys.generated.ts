@@ -190,6 +190,7 @@ export interface MessageValues {
   readonly "accountsUsage.login": never;
   readonly "accountsUsage.models.noPrice": never;
   readonly "accountsUsage.models.title": never;
+  readonly "accountsUsage.openAria": never;
   readonly "accountsUsage.pace.ahead": { readonly "elapsed": string | number; readonly "used": string | number };
   readonly "accountsUsage.pace.exhausted": { readonly "in": string | number; readonly "when": string | number };
   readonly "accountsUsage.pace.exhaustedUnknown": never;

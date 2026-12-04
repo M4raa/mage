@@ -12679,6 +12679,20 @@ const CHECKS = [
         };
       });
       await page.mouse.move(0, 0);
+      // Con la cuenta activa por clave de API el indicador no enseña ventanas, y su nombre accesible es lo único que dice a dónde lleva.
+      const previo = await page.evaluate(() => ({ accounts: window.__mageDev.store.getState().accounts }));
+      let apiAriaLabel = null;
+      try {
+        await page.evaluate(() => {
+          const store = window.__mageDev.store;
+          const activeId = store.getState().activeAccountId;
+          store.setState((s) => ({ accounts: s.accounts.map((a) => (a.id === activeId ? { ...a, apiBilled: true } : a)) }));
+        });
+        await page.waitForTimeout(CONFIG.settleMs);
+        apiAriaLabel = await page.evaluate(() => document.querySelector('[data-usage-summary]')?.getAttribute('aria-label') ?? null);
+      } finally {
+        await page.evaluate((estado) => window.__mageDev.store.setState(estado), previo);
+      }
       const ok = previas === 0 && medido.tooltips === 0 && medido.dataTip === null && medido.emergenteVisible
         && (medido.apiBilled || (medido.ariaLabel ?? '').length > 0);
       return { ok, detail: JSON.stringify({ previas, ...medido }) };

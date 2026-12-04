@@ -188,6 +188,7 @@
   "accountsUsage.login": "Iniciar sesión",
   "accountsUsage.models.noPrice": "sin precio",
   "accountsUsage.models.title": "Por modelo",
+  "accountsUsage.openAria": "Abrir Cuentas y consumo",
   "accountsUsage.pace.ahead": "Llevas el {used} % gastado con el {elapsed} % del tiempo: vas por encima del ritmo.",
   "accountsUsage.pace.exhausted": "Agotada. Se restablece {when}, dentro de {in}.",
   "accountsUsage.pace.exhaustedUnknown": "Agotada.",
