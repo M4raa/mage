@@ -33,10 +33,10 @@ else app.whenReady().then(async () => {
       const win = new BrowserWindow({ show: false, width: 240, height: 120, webPreferences: { sandbox: true } });
       console.log(JSON.stringify({ phase: 'after-window-constructor' }));
       win.webContents.on('render-process-gone', (_event, details) => console.log(JSON.stringify({ phase: 'renderer-gone', reason: details.reason, exitCode: details.exitCode })));
-      await win.loadURL('data:text/html,<title>F0.5b fixture</title><p>synthetic</p>');
+      await win.loadURL('data:text/html,<title>sandbox fixture</title><p>synthetic</p>');
       win.show();
       console.log(JSON.stringify({ phase: 'window', count: BrowserWindow.getAllWindows().length,
-        logicalVisible: win.isVisible(), titleMatches: win.getTitle() === 'F0.5b fixture', display: Boolean(process.env.DISPLAY),
+        logicalVisible: win.isVisible(), titleMatches: win.getTitle() === 'sandbox fixture', display: Boolean(process.env.DISPLAY),
         note: 'logicalVisible no demuestra una superficie visible en un escritorio' }));
       win.destroy();
       // El control de ventana termina aquí; no dejar un hijo arrancando mientras se retira la copia.
