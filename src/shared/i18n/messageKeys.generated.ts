@@ -774,10 +774,12 @@ export interface MessageValues {
   readonly "chat.instructions.bridgeOwnFile": { readonly "cli": string | number };
   readonly "chat.instructions.bridgeUsed": { readonly "cli": string | number; readonly "target": string | number };
   readonly "chat.instructions.emptyFile": never;
+  readonly "chat.instructions.globalAdded": never;
   readonly "chat.instructions.loading": never;
   readonly "chat.instructions.noConversation": never;
   readonly "chat.instructions.noFile": never;
   readonly "chat.instructions.open": never;
+  readonly "chat.instructions.scopeGlobal": never;
   readonly "chat.instructions.scopeProject": never;
   readonly "chat.instructions.scopeUser": never;
   readonly "chat.jumpToEnd": never;

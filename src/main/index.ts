@@ -288,7 +288,8 @@ import { ArtifactThumbnails } from './artifacts/artifactThumbnails';
 import { ArtifactViewer, type WebSession } from './artifacts/artifactViewer';
 import { ARTIFACT_VIEWER_SESSION_ID } from '@shared/artifactLibrary';
 import { InstructionsService } from './instructions/instructionsService';
-import { agyBridgeSpec, bridgeDocument, codexBridgeSpec, resolveBridge, type BridgeFs, type BridgeSpec } from './instructions/instructionsBridge';
+import { agyBridgeSpec, bridgeDocument, claudeGlobalInstructions, codexBridgeSpec, resolveBridge, type BridgeFs, type BridgeSpec } from './instructions/instructionsBridge';
+import type { ImportFs } from './instructions/claudeImports';
 import { EffectiveSettingsService } from './config/effectiveSettingsService';
 import { ConversationIndexStore } from './state/conversationIndexStore';
 import { registerSessionIpc } from './coordination/sessionIpc';
@@ -942,6 +943,7 @@ function buildAdapter(provider: string): ProviderAdapter {
     return new ClaudeAdapter({
       writeMcpConfig,
       resolveApiKey: claudeApiKeyFor,
+      resolveGlobalInstructions: claudeGlobalInstructionsFor,
       testBaseUrl: () => process.env[TEST_ANTHROPIC_BASE_URL_ENV],
       isPackaged: () => app.isPackaged,
       log: mainLog,
@@ -994,6 +996,13 @@ function agyProfileLinksDeps(): AgyProfileLinksDeps {
 // --- Puente de instrucciones ---
 
 const instructionsFs: BridgeFs = { exists: existsSync, readFile: (path) => readFileSync(path, 'utf8') };
+const claudeImportFs: ImportFs = { ...instructionsFs, isFile: (path) => existsSync(path) && statSync(path).isFile() };
+const CASE_INSENSITIVE_PATHS = process.platform === 'win32' || process.platform === 'darwin';
+
+// El CLAUDE.md global de la cuenta principal para una conversacion de Claude con otra cuenta (null = nada que anadir).
+function claudeGlobalInstructionsFor(accountDir: string): string | null {
+  return claudeGlobalInstructions(claudeImportFs, { accountDir, claudeUserDir: claudeUserDir(), caseInsensitive: CASE_INSENSITIVE_PATHS, homeDir: accountsHome() });
+}
 // El CLAUDE.md global que se puentea: el de la cuenta de Claude principal (siempre `~/.claude`; con solo cuentas
 // alternativas habria que resolver la cuenta por defecto como `sessionDefaults.ts`).
 const claudeUserDir = (): string => join(accountsHome(), '.claude');
@@ -3291,7 +3300,7 @@ function createIpcSettingsStore() {
 }
 
 function createIpcInstructionsService() {
-  return new InstructionsService({ ...instructionsFs, bridgeSpecFor, claudeUserDir: claudeUserDir() });
+  return new InstructionsService({ ...instructionsFs, bridgeSpecFor, claudeUserDir: claudeUserDir(), caseInsensitivePaths: CASE_INSENSITIVE_PATHS });
 }
 
 function createIpcEffectiveSettingsService() {

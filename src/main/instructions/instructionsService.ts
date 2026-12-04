@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import type { InstructionsFile } from '@shared/ipc';
-import { inspectBridge, type BridgeSpec } from './instructionsBridge';
+import { CLAUDE_PROVIDER_ID } from '@shared/providers';
+import { claudeGlobalSource, inspectBridge, type BridgeSpec } from './instructionsBridge';
 
 // Lectura de las INSTRUCCIONES que el CLI aplica a una conversacion (2.9.b): el `CLAUDE.md` del
 // PROYECTO (`<cwd>/CLAUDE.md`) y el del USUARIO (`<configDir>/CLAUDE.md`).
@@ -20,6 +21,8 @@ export interface InstructionsDeps {
   readonly bridgeSpecFor?: (provider: string, accountDir: string) => BridgeSpec | null;
   // Carpeta del CLAUDE.md global que se puentea (la de la cuenta de Claude por defecto).
   readonly claudeUserDir?: string;
+  // El sistema no distingue mayúsculas en las rutas (Windows y macOS): para saber si una cuenta es la principal.
+  readonly caseInsensitivePaths?: boolean;
 }
 
 export class InstructionsService {
@@ -34,7 +37,17 @@ export class InstructionsService {
     return [
       this.readOne('project', join(params.cwd, 'CLAUDE.md')),
       this.readOne('user', join(params.accountDir, 'CLAUDE.md')),
+      ...this.readGlobalOfMainAccount(params),
     ];
+  }
+
+  // Claude con una cuenta alternativa: Mage le añade ademas el CLAUDE.md global de la principal (el mismo calculo que
+  // el lanzamiento, instructionsBridge.ts). Otros proveedores no pasan por aqui.
+  private readGlobalOfMainAccount(params: { readonly accountDir: string; readonly provider?: string }): readonly InstructionsFile[] {
+    const { claudeUserDir, caseInsensitivePaths = false } = this.deps;
+    if (claudeUserDir === undefined || (params.provider !== undefined && params.provider !== CLAUDE_PROVIDER_ID)) return [];
+    const source = claudeGlobalSource(this.deps, { accountDir: params.accountDir, claudeUserDir, caseInsensitive: caseInsensitivePaths });
+    return source === null ? [] : [{ scope: 'global', path: source.path, content: source.content }];
   }
 
   // Codex y agy no leen CLAUDE.md: se enseñan los que Mage les PUENTEA, con el mismo calculo que el

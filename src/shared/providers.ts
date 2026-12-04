@@ -196,6 +196,18 @@ export const PROVIDER_TEMPLATES: readonly ProviderTemplate[] = [
   { label: 'LM Studio', baseUrl: 'http://localhost:1234/v1', modelIds: ['local-model'] },
 ];
 
+export const MAX_MODEL_ID_CHARS = 128;
+
+const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
+
+// El id de un modelo es una cadena OPACA que da el proveedor (`kev`, `llama3:8b`, `org/modelo-v2`): se acepta cualquiera
+// no vacío, de largo razonable y sin caracteres de control. Ninguna lista de ids ni patrón de fabricante (`claude-…`,
+// `gpt-…`): el catálogo de un endpoint propio lo decide su dueño, no Mage. Los de control se rechazan porque el id acaba
+// como argumento `--model` de un CLI o en el cuerpo de una petición.
+export function isAcceptableModelId(id: string): boolean {
+  return id.trim().length > 0 && id.length <= MAX_MODEL_ID_CHARS && !CONTROL_CHARS.test(id);
+}
+
 // Prefijo de los ids generados para proveedores del usuario: garantiza que jamas colisionen con un id
 // de serie (que no lo lleva) sin tener que validar contra la lista.
 export const CUSTOM_PROVIDER_ID_PREFIX = 'custom:';

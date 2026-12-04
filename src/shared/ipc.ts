@@ -864,7 +864,8 @@ export interface WriteProjectFileParams extends ReadProjectFileParams {
 }
 
 export interface InstructionsFile {
-  readonly scope: 'project' | 'user';
+  // `global`: el CLAUDE.md global de la cuenta principal que Mage añade a las conversaciones de Claude con otra cuenta.
+  readonly scope: 'project' | 'user' | 'global';
   readonly path: string;
   readonly content: string | null; // null = el fichero no existe (no es un error)
   // Solo en pestañas de codex o agy: cómo se lo pasa Mage (`target`) o, si el CLI tiene su propio fichero en

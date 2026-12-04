@@ -25,8 +25,9 @@ Biblioteca y paquetes (`src/main/capabilities/`):
 - `memoryCapabilityFs.ts` — sistema de ficheros en memoria, solo para tests.
 
 Instrucciones, memoria y menciones:
-- `src/main/instructions/instructionsService.ts` — lee el `CLAUDE.md` de proyecto y de usuario para el Inspector.
-- `src/main/instructions/instructionsBridge.ts` — decide qué `CLAUDE.md` se «puentea» a Codex (AGENTS.md) y agy (GEMINI.md).
+- `src/main/instructions/instructionsService.ts` — lee el `CLAUDE.md` de proyecto y de usuario para el Inspector (y, en una cuenta alternativa de Claude, el global de la principal).
+- `src/main/instructions/instructionsBridge.ts` — decide qué `CLAUDE.md` se «puentea» a Codex (AGENTS.md) y agy (GEMINI.md), y qué global se añade a Claude con una cuenta alternativa.
+- `src/main/instructions/claudeImports.ts` — resuelve los `@imports` de ese `CLAUDE.md` global como los resuelve el CLI.
 - `src/main/memory/memoryService.ts` — lee los `.md` de la memoria de un proyecto.
 - `src/main/mentions/fileIndex.ts`, `walkFiles.ts` — índice de ficheros para el popover `@`.
 - `src/main/mentions/mentionGuard.ts`, `mentionKind.ts`, `mentionResolver.ts`, `mentionDelivery.ts`, `mentionPreview.ts`, `mentionsIpc.ts` — resolución de menciones al enviar y vista previa.
@@ -64,6 +65,13 @@ cálculo que usa el lanzamiento, para que el Inspector diga lo que el agente rec
 lanzamiento, `src/main/index.ts` (`bridgeAgyInstructions`) escribe un `GEMINI.md` por sesión en una carpeta del
 temporal que se pasa a agy con `--add-dir`, y `codexAdapter` mete el `CLAUDE.md` global en
 `developerInstructions` y el de proyecto por el fallback de nombres de Codex. Ver [motor.md](motor.md).
+
+**Instrucciones globales en las cuentas alternativas de Claude.** El CLI lee el `CLAUDE.md` de SU carpeta de
+cuenta (`CLAUDE_CONFIG_DIR`): en una cuenta alternativa, el global de la principal (`~/.claude/CLAUDE.md`) no
+llega. `instructionsBridge` › `claudeGlobalInstructions` lo calcula (principal → nada; alternativa, con o sin
+`CLAUDE.md` propio → el global; sin global o vacío → nada) y `claudeAdapter` lo antepone al
+`--append-system-prompt`. El Inspector lo enseña como tercer fichero (`scope: 'global'`) con la misma decisión
+(`claudeGlobalSource`). Mage no escribe en ninguna carpeta de cuenta.
 
 **Menciones.** `fileIndex` › `search` lista los ficheros de la carpeta (git, o recorrido si no hay repo), los
 ordena con `rankPaths` y mide clase y tamaño solo de los pocos resultados. Al enviar, `mentionResolver` ›
@@ -238,6 +246,14 @@ documento cargado por main, texto en línea o solo la ruta). El resultado de cad
   suyo en ese ámbito; si lo tiene, manda el suyo y no se añade nada. Es deliberadamente corto: solo
   `<cwd>/CLAUDE.md`, sin subir por carpetas padre y sin resolver `@imports` (con la convención recomendada el
   `AGENTS.md` ya existe y no hay puente). Nunca se escribe en el repo ni en la config real.
+- `instructionsBridge` › `claudeGlobalInstructions` y `claudeImports` › `resolveImports` (medido con
+  `spike/claude-instructions-spike.mjs`, claude 2.1.333): el CLAUDE.md de la cuenta va en el primer mensaje de usuario
+  y lo que Mage añade, en el prompt de sistema. El CLI resuelve los `@imports` relativos, absolutos, `~/…` y en
+  cadena; no los de código en línea o en bloque ni una arroba pegada a una palabra; uno inexistente queda como
+  texto. Por eso, y solo aquí, Mage los resuelve: el global de la principal debe llegar como lo recibiría ella. El
+  tope de cinco saltos es el documentado del CLI, no medido; cada fichero se lee una vez (un ciclo se corta). El
+  texto se recorta a `MAX_CLAUDE_GLOBAL_CHARS` (16 000) con un aviso dentro: la línea de comandos de Windows admite
+  ~32 000 caracteres y las demás instrucciones viajan en el mismo argumento.
 - `instructionsService` (cabecera): también es deliberadamente corto. Reimplementar la recursión por
   directorios, los globs y los `@imports` del CLI enseñaría algo que no coincide con lo que el agente recibe.
 - `instructionsService` › `read` y `instructionsBridge` › `candidate`: sin `catch`; un fallo de lectura que no

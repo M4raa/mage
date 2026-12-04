@@ -5,6 +5,7 @@ import { renderLocalized, type LocalizedText } from '@shared/i18n/localizedText'
 import type { Translate } from '@shared/i18n/translator';
 import { ELICITATION_ANSWER_SCHEMA } from '@shared/elicitation';
 import { PERMISSION_MODES } from '@shared/ipc';
+import { isAcceptableModelId } from '@shared/providers';
 import { REWIND_POINT_SCHEMA } from '../coordination/rewindInput';
 import { ANSWER_PERMISSION_SCHEMA, SEND_MESSAGE_SCHEMA, SESSION_ID_SCHEMA, MAX_ID_CHARS, MAX_MESSAGE_CHARS, MAX_MODE_CHARS } from '@shared/sessionInput';
 import { CHALLENGE_NONCE_BYTES } from './hostToken';
@@ -113,7 +114,7 @@ const SESSION_CREATE_SCHEMA = z.object({
   provider: z.enum(HOST_SESSION_PROVIDERS),
   accountId: z.string().min(1).max(MAX_PATH_CHARS),
   cwd: z.string().min(1).max(MAX_PATH_CHARS),
-  model: z.string().min(1).max(MAX_MODE_CHARS).optional(),
+  model: z.string().refine(isAcceptableModelId, { message: 'id de modelo no valido' }).optional(),
   effort: z.string().max(MAX_MODE_CHARS).optional(),
   permissionMode: z.enum(PERMISSION_MODES).optional(),
   // Solo dice que el cliente enseñó el aviso de confianza: NO autoriza nada (decide main).
@@ -123,7 +124,8 @@ export type HostCreateRequest = z.infer<typeof SESSION_CREATE_SCHEMA>;
 const SESSION_RESUME_SCHEMA = z.object({ conversationId: hostId }).strict();
 // El esfuerzo vacío es «el del modelo»; modelo y modo de permiso no pueden ir vacíos (igual que el IPC).
 const SET_OPTION_SCHEMA = z.object({ sessionId: SESSION_ID_SCHEMA, key: z.enum(HOST_OPTION_KEYS), value: z.string().max(MAX_MODE_CHARS) }).strict()
-  .refine((option) => option.key === 'effort' || option.value.length > 0, { message: 'el valor solo puede ir vacío en «effort»', path: ['value'] });
+  .refine((option) => option.key === 'effort' || option.value.length > 0, { message: 'el valor solo puede ir vacío en «effort»', path: ['value'] })
+  .refine((option) => option.key !== 'model' || isAcceptableModelId(option.value), { message: 'id de modelo no valido', path: ['value'] });
 const REWIND_ACTION_SCHEMA = z.enum(['rewind', 'retry']);
 const REWIND_POINTS_SCHEMA = z.object({ sessionId: SESSION_ID_SCHEMA }).strict();
 const REWIND_PLAN_SCHEMA = z.object({ sessionId: SESSION_ID_SCHEMA, point: REWIND_POINT_SCHEMA, action: REWIND_ACTION_SCHEMA }).strict();

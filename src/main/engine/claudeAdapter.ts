@@ -59,6 +59,9 @@ export interface ClaudeAdapterDeps {
   // Clave de API de la cuenta solo si es una cuenta de Claude por API; null para las de suscripcion. La lee main de su
   // boveda, nunca viene del renderer.
   readonly resolveApiKey?: (accountDir: string) => string | null; // por defecto () => null
+  // Instrucciones globales que el CLI no lee en esta cuenta (el CLAUDE.md global de la principal, en una cuenta
+  // alternativa); null = nada que añadir. Por defecto () => null.
+  readonly resolveGlobalInstructions?: (accountDir: string) => string | null;
   // Valor crudo de MAGE_TEST_ANTHROPIC_BASE_URL y si la app esta empaquetada. Por defecto sin variable y empaquetada:
   // lo seguro, nunca redirige.
   readonly testBaseUrl?: () => string | undefined;
@@ -86,6 +89,7 @@ export class ClaudeAdapter implements ProviderAdapter {
   private readonly resolveBinary: () => string;
   private readonly writeMcpConfig: ClaudeMcpConfigWriter;
   private readonly resolveApiKey: (accountDir: string) => string | null;
+  private readonly resolveGlobalInstructions: (accountDir: string) => string | null;
   private readonly testBaseUrl: () => string | undefined;
   private readonly isPackaged: () => boolean;
   private readonly log: ClaudeAdapterDeps['log'];
@@ -94,6 +98,7 @@ export class ClaudeAdapter implements ProviderAdapter {
     this.resolveBinary = deps.resolveBinary ?? resolveClaudeBinary;
     this.writeMcpConfig = deps.writeMcpConfig ?? refuseClaudeMcpConfig;
     this.resolveApiKey = deps.resolveApiKey ?? (() => null);
+    this.resolveGlobalInstructions = deps.resolveGlobalInstructions ?? (() => null);
     this.testBaseUrl = deps.testBaseUrl ?? (() => undefined);
     this.isPackaged = deps.isPackaged ?? (() => true);
     this.log = deps.log;
@@ -121,8 +126,9 @@ export class ClaudeAdapter implements ProviderAdapter {
     if (params.permissionMode !== undefined && params.permissionMode.length > 0) {
       args.push('--permission-mode', params.permissionMode);
     }
-    // Un solo `--append-system-prompt`: las instrucciones del proyecto y el aviso de Mage, juntos.
-    const appended = [params.projectInstructions ?? '', params.shared?.systemNotice ?? ''].filter((text) => text.length > 0).join('\n\n');
+    // Un solo `--append-system-prompt`: las instrucciones globales que el CLI no lee en esta cuenta, las del proyecto y
+    // el aviso de Mage, juntos y de lo general a lo particular.
+    const appended = [this.resolveGlobalInstructions(params.accountDir) ?? '', params.projectInstructions ?? '', params.shared?.systemNotice ?? ''].filter((text) => text.length > 0).join('\n\n');
     if (appended.length > 0) args.push('--append-system-prompt', appended);
     // Lo comun (MCP compartidos y extensiones, hooks y permisos) traducido a flags de Claude.
     // Ultracode (medido en 2.1.319: `--settings {"ultracode":true}` hace que el CLI inyecte `ultra_effort_enter`).

@@ -3268,6 +3268,112 @@ const CHECKS = [
     },
   },
   {
+    // Inspector › Instrucciones: en una conversación de Claude con una cuenta alternativa enseña, además del suyo, el
+    // CLAUDE.md global de la principal con su nota; en la principal no lo repite. Sin mensaje: no se lanza ningún CLI.
+    name: 'Instrucciones: una cuenta alternativa de Claude enseña también el CLAUDE.md global de la principal',
+    async run(page) {
+      if (HARNESS_HOME === os.homedir()) return { ok: false, notRunnable: true, detail: 'HOME real: no se escribe en él' };
+      const global = path.join(HARNESS_HOME, '.claude', 'CLAUDE.md');
+      const original = fs.existsSync(global) ? fs.readFileSync(global, 'utf-8') : null;
+      const previo = await captureTurnState(page);
+      const layout = await page.evaluate(() => window.__mageDev.panelStore.getState().layout);
+      await openTemporaryConversation(page);
+      const medido = {};
+      try {
+        fs.writeFileSync(global, '# Global de prueba de verify:gui\n');
+        await page.evaluate(() => window.__mageDev.panelStore.getState().revealPanelById('instructions'));
+        const ponerCuenta = (accountDir) =>
+          page.evaluate((dir) => {
+            const dev = window.__mageDev;
+            const id = dev.store.getState().activeTabId;
+            dev.store.setState((s) => ({ tabs: s.tabs.map((t) => (t.id === id ? { ...t, provider: 'claude', accountId: dir, resolvedConfigDir: dir } : t)) }));
+          }, accountDir);
+        const globalScope = page.locator('[data-instructions-scope="global"]');
+        await ponerCuenta(path.join(HARNESS_HOME, TEST_ACCOUNT_DIRS[1]));
+        await globalScope.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        medido.nota = (await globalScope.locator('[data-instructions-global-added]').textContent())?.trim() ?? '';
+        medido.contenido = (await globalScope.textContent())?.includes('Global de prueba de verify:gui') ?? false;
+        medido.ruta = (await globalScope.locator('header span[title]').getAttribute('title')) ?? '';
+        await ponerCuenta(path.join(HARNESS_HOME, '.claude'));
+        await page.locator('[data-instructions-scope="user"]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        await globalScope.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+        medido.enLaPrincipal = await globalScope.count();
+      } finally {
+        await page.evaluate((l) => window.__mageDev.panelStore.setState({ layout: l }), layout);
+        await restoreTurnState(page, previo);
+        if (original === null) fs.rmSync(global, { force: true });
+        else fs.writeFileSync(global, original, 'utf-8');
+      }
+      const ok = medido.nota === ui('chat.instructions.globalAdded') && medido.contenido === true
+        && path.resolve(medido.ruta).toLowerCase() === path.resolve(global).toLowerCase() && medido.enLaPrincipal === 0;
+      return { ok, detail: JSON.stringify(medido) };
+    },
+  },
+  {
+    // Un proveedor del usuario cuyos modelos no se parecen a ninguno de fabricante (`kev`, `jev`, ids de modelos de
+    // decisión): «Probar conexión» los trae, «Añadir» los guarda, «Nuevo chat» los ofrece, la conversación manda al
+    // proveedor el elegido y se puede cambiar en caliente del uno al otro. Servidor falso, sin CLI y sin Enter; cierra su
+    // pestaña, su proveedor y el servidor.
+    name: 'Proveedores: los modelos kev y jev que anuncia el proveedor se ofrecen, se eligen y se usan tal cual',
+    async run(page, { userDataDir }) {
+      const modelIds = ['kev', 'jev'];
+      const label = 'VG decisiones';
+      const providerId = 'custom:vg-decisiones'; // el id que Mage deriva de la etiqueta
+      const fake = await startFakeOpenAiServer({ models: modelIds });
+      const medido = {};
+      let tabId = null;
+      try {
+        await openSettingsDialog(page);
+        await openSection(page, uiRegExp('settings.sections.providers.nav'));
+        await providerRowIds(page);
+        await page.getByRole('button', { name: addProviderButtonName() }).click();
+        await page.getByRole('textbox', { name: ui('settings.providers.form.nameAria') }).fill(label);
+        await page.getByRole('textbox', { name: ui('settings.providers.form.urlAria') }).fill(fake.baseUrl);
+        await page.locator('[data-runtime-probe="true"]').click();
+        await page.locator('[data-runtime-probe-status="true"]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        medido.sondeo = (await readProviderForm(page)).models;
+        await page.getByRole('button', { name: ui('settings.providers.add'), exact: true }).click();
+        await page.locator(`[data-provider-card="${cssAttr(providerId)}"]`).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        medido.guardado = (await readProviderForm(page)).models;
+        await closeDialog(page);
+        medido.nuevoChat = await withNewTabDialog(page, async () => {
+          await newTabSelect(page, NEW_TAB_FIELD.provider).selectOption(providerId);
+          return selectOptionsOf(page, NEW_TAB_FIELD.model);
+        });
+        ({ tabId } = await page.evaluate(async ({ providerId, label }) => {
+          const state = window.__mageDev.store.getState();
+          const cwd = await window.mage.getScratchDir();
+          await state.newTab({ accountId: state.activeAccountId, cwd, model: 'jev', provider: providerId, title: label, privacy: 'shared' });
+          return { tabId: window.__mageDev.store.getState().activeTabId };
+        }, { providerId, label }));
+        const sessionId = await page.evaluate((id) => window.__mageDev.store.getState().ensureSession(id), tabId);
+        const turno = async (texto) => {
+          const antes = fake.stats.requests.length;
+          await page.evaluate(({ sessionId, texto }) => window.mage.sendMessage({ sessionId, text: texto }), { sessionId, texto });
+          await waitUntil(() => fake.stats.requests.length > antes, CONFIG.actionTimeoutMs, () => `el servidor falso no recibió el turno «${texto}»`);
+          return fake.stats.requests.at(-1).model;
+        };
+        medido.turnoConJev = await turno('hola');
+        // El chip del modelo abre su menú también en una pestaña del runtime propio: se elige `kev` con el ratón.
+        const chip = page.locator('[data-model-menu]').first();
+        medido.chipEsBoton = await chip.evaluate((node) => node.tagName === 'BUTTON');
+        await chip.click();
+        await page.getByRole('menuitemradio', { name: 'kev', exact: true }).click();
+        medido.modeloDeLaPestana = await page.evaluate((id) => window.__mageDev.store.getState().tabs.find((tab) => tab.id === id)?.model ?? null, tabId);
+        medido.turnoTrasCambiar = await turno('otra vez');
+      } finally {
+        if (tabId !== null) await page.evaluate((id) => window.__mageDev.store.getState().closeTab(id), tabId);
+        await page.evaluate((id) => window.__mageDev.store.getState().removeCustomProvider(id), providerId);
+        await fake.close();
+      }
+      const ofrecidos = (medido.nuevoChat ?? []).map((option) => option.split('|')[0]);
+      const ok = medido.sondeo === modelIds.join(', ') && medido.guardado === modelIds.join(', ')
+        && modelIds.every((id) => ofrecidos.includes(id)) && medido.turnoConJev === 'jev'
+        && medido.chipEsBoton === true && medido.modeloDeLaPestana === 'kev' && medido.turnoTrasCambiar === 'kev';
+      return { ok, detail: JSON.stringify(medido) };
+    },
+  },
+  {
     name: 'I: Uso API de Claude enseña tokens y coste sin ventanas de suscripción',
     state: { tabs: 1, panel: 'usage' },
     async run(page) {

@@ -103,6 +103,16 @@ describe('host 1.2 — capacidades y esquemas', () => {
     expect(schema.safeParse({ sessionId: 's1', key: 'permissionMode', value: '' }).success).toBe(false);
   });
 
+  it.each(['kev', 'jev'])('modeloDeDecisiones_%s_pasaEnCreateYEnSetOption', (model) => {
+    expect(HOST_METHOD_SCHEMAS['session.create'].safeParse({ ...CREATE, model }).success).toBe(true);
+    expect(HOST_METHOD_SCHEMAS['session.setOption'].safeParse({ sessionId: 's1', key: 'model', value: model }).success).toBe(true);
+  });
+
+  it('modeloConCaracteresDeControl_fallaEnCreateYEnSetOption', () => {
+    expect(HOST_METHOD_SCHEMAS['session.create'].safeParse({ ...CREATE, model: 'kev\njev' }).success).toBe(false);
+    expect(HOST_METHOD_SCHEMAS['session.setOption'].safeParse({ sessionId: 's1', key: 'model', value: 'kev\u0000' }).success).toBe(false);
+  });
+
   it('updateQueued_textoVacio_falla', () => {
     expect(HOST_METHOD_SCHEMAS['session.updateQueued'].safeParse({ sessionId: 's1', queuedId: 'q1', text: '' }).success).toBe(false);
   });

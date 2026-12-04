@@ -1051,14 +1051,13 @@ export function PromptBar({ fileDropRef }: PromptBarProps = {}): React.JSX.Eleme
           )}
           {activeModel.length > 0 && (
             // Modelo y esfuerzo en un chip: el menú trae los modelos más nuevos, «Esfuerzo» y «Más modelos». El
-            // esfuerzo es un flag de arranque del CLI (no hay cambio en caliente): su nota lo aclara. El runtime propio
-            // no cambia de modelo en caliente: el chip se pinta sin menú. Es el único sitio del modelo: lo que resolvió
-            // la sesión (el alias apunta a la última versión de su familia) vive en su tip.
+            // esfuerzo es un flag de arranque del CLI (no hay cambio en caliente): su nota lo aclara. El modelo sí se
+            // cambia en caliente en todos los proveedores, también en el runtime propio. Es el único sitio del modelo:
+            // lo que resolvió la sesión (el alias apunta a la última versión de su familia) vive en su tip.
             <ModelMenu
               models={modelOptions}
               value={displayModelId(activeModel, modelOptions)}
               onModel={changeModel}
-              interactive={isClaude || isCodex || isAgy}
               ariaLabel={t('prompt.model.ariaLabel')}
               tip={resolvedModel === null ? t('prompt.model.tip') : t('prompt.model.tipResolved', { model: resolvedModel })}
               effort={
