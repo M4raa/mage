@@ -4200,10 +4200,10 @@ const CHECKS = [
   {
     // Una subsesión del MCP no abre pestaña. Se siembra la entrada de segundo plano
     // con su sesión del host (como la deja `adoptLiveSession`) y se mide que cuelga de su creadora con su aviso, que
-    // sube a la creadora plegada y a la carpeta, y que pulsarla (fila o tarjeta) pide abrirla con
+    // sube a la creadora plegada y a su proyecto, y que pulsarla (fila o tarjeta) pide abrirla con
     // `openDelegatedSession`, sustituida por un registro. No spawnea ningún CLI, no pulsa Enter y no llama a
     // `attachSession`.
-    name: 'Subsesiones sin pestaña: fila anidada con su aviso, sube a la creadora plegada y a la carpeta, y se abre al pulsarla',
+    name: 'Subsesiones sin pestaña: fila anidada con su aviso, sube a la creadora plegada y a su proyecto, y se abre al pulsarla',
     state: { tabs: 1 },
     async run(page, { runDir }) {
       const carpeta = path.join(runDir, 'vg92-proyecto');
@@ -4233,6 +4233,7 @@ const CHECKS = [
             allConversationHistory: [],
             openDelegatedSession: async (id) => { window.__vg92Abiertas = [...(window.__vg92Abiertas ?? []), id]; return true; },
             tabs: s.tabs.map((t) => (t.id === s.activeTabId ? { ...t, resumeSessionId: 'vg92-madre', cwd } : t)),
+            settings: { ...s.settings, chatProjects: [...s.settings.chatProjects, { id: 'vg92-proyecto', name: 'vg92-proyecto', instructions: '', cwd, sessionIds: ['vg92-madre'] }] },
             blocksByChat: { ...s.blocksByChat, [s.activeTabId]: [herramienta] },
             backgroundSessions: {
               ...s.backgroundSessions,
@@ -4251,7 +4252,7 @@ const CHECKS = [
         const filaHija = page.locator('[data-sidebar-row]', { has: page.locator('[data-history-session="vg92-hija"]') });
         medido.hijaAtencion = await filaHija.locator('[data-row-indicator="attention"]').count();
         medido.pestanas = await page.evaluate(() => window.__mageDev.store.getState().tabs.length);
-        const proyecto = page.locator('[data-sidebar-group="project"]', { has: page.locator('[data-project-key$="/vg92-proyecto"]') });
+        const proyecto = page.locator('[data-sidebar-group="project"]', { has: page.locator('[data-project-key="p:vg92-proyecto"]') });
         medido.filasCarpeta = await proyecto.locator('[data-project-count]').first().getAttribute('data-project-count');
         await page.screenshot({ path: path.join(runDir, 'subsesion-sin-pestana.png') });
         // Con la tarjeta plegada su cabecera resume lo que esconde (la hija pide acción) y el contador no cambia.
@@ -5251,12 +5252,12 @@ const CHECKS = [
       const previo = await seedSidebar(page);
       const tabPrevia = await page.evaluate(() => {
         const s = window.__mageDev.store.getState();
-        return { tabId: s.activeTabId, cwd: s.tabs.find((candidate) => candidate.id === s.activeTabId)?.cwd ?? '' };
+        return { tabId: s.activeTabId, projectId: s.tabs.find((candidate) => candidate.id === s.activeTabId)?.projectId };
       });
-      const ponerCarpeta = (cwd) => page.evaluate(({ tabId, folder }) => window.__mageDev.store.setState((s) => ({ tabs: s.tabs.map((tab) => (tab.id === tabId ? { ...tab, cwd: folder } : tab)) })), { tabId: tabPrevia.tabId, folder: cwd });
+      const ponerProyecto = (projectId) => page.evaluate(({ tabId, id }) => window.__mageDev.store.setState((s) => ({ tabs: s.tabs.map((tab) => (tab.id === tabId ? { ...tab, projectId: id } : tab)) })), { tabId: tabPrevia.tabId, id: projectId });
       try {
-        // Una carpeta propia: en la temporal la conversación cae en «Sin proyecto», que no se pliega.
-        await ponerCarpeta('C:\\vg\\proyecto-loc');
+        // La pestaña se crea en un proyecto: la conversación sale en su tarjeta, que se puede plegar («Sin proyecto» no se pliega).
+        await ponerProyecto('vg-loc');
         const sembrado = await page.evaluate(() => {
           const store = window.__mageDev.store;
           const s = store.getState();
@@ -5264,10 +5265,11 @@ const CHECKS = [
           const base = { configDir: '', title: 'fila', sizeBytes: 1000, isScheduled: false, cwd: 'C:\\vg\\fijadas' };
           const fijadas = Array.from({ length: 30 }, (_, i) => ({ accountId: s.activeAccountId, item: { ...base, sessionId: `vg-loc-pin-${i}`, title: `Fijada ${i}`, updatedAtMs: Date.now() + i } }));
           const delProyecto = Array.from({ length: 12 }, (_, i) => ({ accountId: s.activeAccountId, item: { ...base, cwd: tab.cwd, sessionId: `vg-loc-r-${i}`, title: `Reciente ${i}`, updatedAtMs: Date.now() + 1000 + i } }));
+          const proyecto = { id: 'vg-loc', name: 'proyecto-loc', instructions: '', cwd: null, sessionIds: delProyecto.map((row) => row.item.sessionId) };
           store.setState({
             loadConversationHistory: async () => undefined,
             allConversationHistory: [...fijadas, ...delProyecto],
-            settings: { ...s.settings, pinnedConversations: fijadas.map((row) => row.item.sessionId), archivedConversations: [], collapsedProjects: [], collapsedBranches: [] },
+            settings: { ...s.settings, chatProjects: [...s.settings.chatProjects, proyecto], pinnedConversations: fijadas.map((row) => row.item.sessionId), archivedConversations: [], collapsedProjects: [], collapsedBranches: [] },
           });
           return { tabId: tab.id };
         });
@@ -5307,7 +5309,7 @@ const CHECKS = [
           despues.desplegado === 'true' && despues.enVista && despues.marcada && despues.resaltada && despues.scroll > 0;
         return { ok, detail: `antes=${JSON.stringify(antes)} etiqueta=${JSON.stringify(etiqueta)} despues=${JSON.stringify(despues)}` };
       } finally {
-        await ponerCarpeta(tabPrevia.cwd);
+        await ponerProyecto(tabPrevia.projectId);
         await restoreSidebar(page, previo);
       }
     },
@@ -12748,10 +12750,8 @@ const CHECKS = [
             ],
           });
         });
-        // Los grupos del lateral nacen desplegados; si no lo estuviera, se despliega el de la carpeta de las filas.
-        await page.locator('[data-project-key$="/vg-cuenta"]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-        if ((await page.locator('[data-history-session="vg-cuenta-desconocida"]').count()) === 0) await page.locator('[data-project-key$="/vg-cuenta"]').click();
-        await page.locator('[data-history-session="vg-cuenta-desconocida"]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        // Sin proyecto, las dos filas van a «Sin proyecto», que no se pliega.
+        await page.locator('[data-sidebar-group="unassigned"] [data-history-session="vg-cuenta-desconocida"]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
         const medido = await page.evaluate(() => {
           const s = window.__mageDev.store.getState();
           const alias = s.accounts.find((a) => a.id === s.activeAccountId)?.alias ?? '';
@@ -13363,7 +13363,9 @@ const CHECKS = [
     },
   },
   {
-    name: 'Lateral: el lateral enseña 10 proyectos y «Mostrar más»; el scratch de otro perfil no es proyecto',
+    // Solo son proyectos los que crea el usuario: doce proyectos (diez y «Mostrar más») y dos conversaciones sin proyecto,
+    // una en una carpeta normal y otra en el scratch de otro perfil, que van a «Sin proyecto».
+    name: 'Lateral: el lateral enseña 10 proyectos y «Mostrar más»; una conversación sin proyecto va suelta aunque tenga carpeta',
     async run(page) {
       const previo = await page.evaluate(() => {
         const s = window.__mageDev.store.getState();
@@ -13380,16 +13382,19 @@ const CHECKS = [
           // La raíz local entera (`%LOCALAPPDATA%\mage`): un chat sin carpeta de OTRO perfil cuelga de `<hash>\mage-scratch`.
           const raiz = s.scratchRoots[1] ?? '';
           filas.push({ accountId: s.activeAccountId, item: { configDir: '', title: 'vg38 scratch ajeno', privacy: 'shared', sizeBytes: 1, isScheduled: false, sessionId: 'vg38-ajeno', cwd: `${raiz}\\0123456789abcdef\\mage-scratch\\4f1c2d3e-0000-4000-8000-000000000038`, updatedAtMs: Date.now() } });
-          store.setState({ loadConversationHistory: async () => undefined, allConversationHistory: filas, settings: { ...s.settings, chatProjects: [] } });
+          filas.push({ accountId: s.activeAccountId, item: { configDir: '', title: 'vg38 carpeta suelta', privacy: 'shared', sizeBytes: 1, isScheduled: false, sessionId: 'vg38-suelta', cwd: 'C:\\vg38\\proyecto-00', updatedAtMs: Date.now() - 500 } });
+          const proyectos = Array.from({ length: 12 }, (_, i) => ({ id: `vg38-${i}`, name: `vg38 proyecto ${i}`, instructions: '', cwd: `C:\\vg38\\proyecto-${String(i).padStart(2, '0')}`, sessionIds: [`vg38-p${i}`] }));
+          store.setState({ loadConversationHistory: async () => undefined, allConversationHistory: filas, settings: { ...s.settings, chatProjects: proyectos } });
           return raiz;
         });
         await page.waitForTimeout(CONFIG.settleMs * 2);
         const medido = await page.evaluate(() => {
           const claves = [...document.querySelectorAll('[data-project-key]')].map((n) => n.getAttribute('data-project-key'));
-          return { proyectos: claves.filter((k) => k.includes('vg38')).length, ajenoComoProyecto: claves.some((k) => k.includes('4f1c2d3e')), sinProyecto: document.querySelector('[data-sidebar-group="unassigned"]')?.textContent?.includes('vg38 scratch ajeno') ?? false };
+          const sueltas = document.querySelector('[data-sidebar-group="unassigned"]')?.textContent ?? '';
+          return { proyectos: claves.filter((k) => k.includes('vg38')).length, soloDelUsuario: claves.every((k) => k.startsWith('p:')), ajenoSuelto: sueltas.includes('vg38 scratch ajeno'), carpetaSuelta: sueltas.includes('vg38 carpeta suelta') };
         });
         const masProyectos = await page.locator('[data-chat-sidebar] button', { hasText: ui('sidebar.section.showMore', { count: 2 }) }).count();
-        const ok = raizLocal.length > 0 && medido.proyectos === 10 && !medido.ajenoComoProyecto && medido.sinProyecto && masProyectos >= 1;
+        const ok = raizLocal.length > 0 && medido.proyectos === 10 && medido.soloDelUsuario && medido.ajenoSuelto && medido.carpetaSuelta && masProyectos >= 1;
         return { ok, detail: JSON.stringify({ raizLocal, ...medido, masProyectos }) };
       } finally {
         await page.evaluate((estado) => window.__mageDev.store.setState(estado), previo);
@@ -13397,10 +13402,10 @@ const CHECKS = [
     },
   },
   {
-    // Las carpetas solo cambian de orden si las mueve el usuario. Tres carpetas A > B > C por recencia;
+    // Los proyectos solo cambian de orden si los mueve el usuario. Tres proyectos A > B > C por recencia de su conversación;
     // al hacer a C la más reciente el orden NO cambia; Alt+↑ sube C una posición y el orden queda en disco. El arrastre
     // con el ratón NO se simula por CDP: es manual.
-    name: 'Lateral: las carpetas no se reordenan solas y se mueven arrastrando o con Alt+↑/↓',
+    name: 'Lateral: los proyectos no se reordenan solos y se mueven arrastrando o con Alt+↑/↓',
     async run(page) {
       const previo = await page.evaluate(() => {
         const s = window.__mageDev.store.getState();
@@ -13432,7 +13437,8 @@ const CHECKS = [
         const ahora = Date.now();
         await page.evaluate(() => {
           const store = window.__mageDev.store;
-          store.setState({ loadConversationHistory: async () => undefined, settings: { ...store.getState().settings, projectOrder: [] } });
+          const proyectos = ['a', 'b', 'c'].map((letra) => ({ id: `vg-ord-${letra}`, name: `vg ord ${letra}`, instructions: '', cwd: null, sessionIds: [`vg-ord-${letra}`] }));
+          store.setState({ loadConversationHistory: async () => undefined, settings: { ...store.getState().settings, chatProjects: proyectos, projectOrder: [] } });
         });
         await sembrar({ a: ahora - 1000, b: ahora - 2000, c: ahora - 3000 });
         await page.waitForFunction(() => ['a', 'b', 'c'].every((l) => window.__mageDev.store.getState().settings.projectOrder.some((k) => k.endsWith(`vg-ord-${l}`))), undefined, { timeout: CONFIG.actionTimeoutMs });
@@ -13441,12 +13447,12 @@ const CHECKS = [
         await sembrar({ a: ahora - 1000, b: ahora - 2000, c: ahora + 60_000 });
         await page.waitForTimeout(CONFIG.settleMs * 2);
         const trasRecencia = await ordenVg();
-        await page.locator('[data-project-key$="/vg-ord-c"]').focus();
+        await page.locator('[data-project-key="p:vg-ord-c"]').focus();
         await page.keyboard.press('Alt+ArrowUp');
         await page.waitForTimeout(CONFIG.settleMs * 2);
         const trasAlt = await ordenVg();
         // Captura ANTES de restaurar: la automática del caso sale ya con el lateral vacío.
-        await page.screenshot({ path: path.join(CONFIG.outDir, 'lateral-carpetas-desplegadas.png') });
+        await page.screenshot({ path: path.join(CONFIG.outDir, 'lateral-proyectos-desplegados.png') });
         let enDisco = '';
         for (let intento = 0; intento < 10 && enDisco !== 'acb'; intento += 1) {
           enDisco = await ordenEnDisco();
@@ -14413,11 +14419,8 @@ const CHECKS = [
         const item = { sessionId: 'verify-project-chat', configDir: '.claude', cwd: 'C:/proyecto/python', title: 'Chat Python de prueba', privacy: 'shared', updatedAtMs: Date.now(), sizeBytes: 100, isScheduled: false };
         window.__mageDev.store.setState((s) => ({ conversationHistory: [item], allConversationHistory: [{ accountId: s.activeAccountId, item }] }));
       });
-      // El lateral agrupa por carpeta y los grupos nacen desplegados: se despliega el de la carpeta de la fila solo si no lo está.
-      const carpetaPython = page.locator('[data-project-key$="/proyecto/python"]');
-      await carpetaPython.waitFor({ state: 'visible' });
-      if ((await carpetaPython.getAttribute('aria-expanded')) !== 'true') await carpetaPython.click();
-      const history = page.locator('[data-history-session="verify-project-chat"]');
+      // Sin proyecto, la fila va a «Sin proyecto» aunque tenga carpeta (no hay grupos por carpeta).
+      const history = page.locator('[data-sidebar-group="unassigned"] [data-history-session="verify-project-chat"]');
       await history.waitFor({ state: 'visible' });
       await waitForStillBox(page, '[data-history-session="verify-project-chat"]');
       await history.click({ button: 'right' });
@@ -14437,6 +14440,50 @@ const CHECKS = [
       return { ok, detail: JSON.stringify({ id, saved, assigned, tabProject }) };
     },
   },
+  {
+    // Un proyecto es el que crea el usuario y una conversación es del proyecto donde se creó: la carpeta no decide. Con un
+    // proyecto con carpeta: dentro, una conversación con OTRA carpeta y una scratchpad (salen bajo el proyecto); fuera, una en
+    // la carpeta del proyecto (sale en «Sin proyecto»). Abre pestañas sin sesión: no pulsa Enter ni lanza ningún CLI.
+    name: 'Conversaciones: una conversación es del proyecto donde se creó, no de su carpeta',
+    async run(page, { runDir }) {
+      const carpetaProyecto = path.join(runDir, 'vg-proyecto-nexus');
+      const otraCarpeta = path.join(runDir, 'vg-proyecto-otra');
+      for (const carpeta of [carpetaProyecto, otraCarpeta]) fs.mkdirSync(carpeta, { recursive: true });
+      try {
+        const pestanas = await page.evaluate(async ({ proyectoCwd, otraCwd }) => {
+          const store = window.__mageDev.store;
+          store.setState({ loadConversationHistory: async () => undefined, allConversationHistory: [] });
+          await store.getState().saveChatProject({ id: 'vg-proyecto-manual', name: 'VG proyecto manual', instructions: '', cwd: proyectoCwd, sessionIds: [] });
+          const crear = async (folder) => { await store.getState().createConversation(folder); return store.getState().activeTabId; };
+          return {
+            dentroOtra: await crear({ projectId: 'vg-proyecto-manual', cwd: otraCwd }),
+            dentroScratch: await crear({ projectId: 'vg-proyecto-manual', scratch: true }),
+            fueraEnSuCarpeta: await crear({ cwd: proyectoCwd }),
+          };
+        }, { proyectoCwd: carpetaProyecto, otraCwd: otraCarpeta });
+        // Una carpeta nueva puede pedir confianza al montarse: se descarta del estado SIN contestarla (contestar escribiría en
+        // los ajustes de main) para que su diálogo no tape el lateral.
+        await page.waitForTimeout(CONFIG.settleMs);
+        await page.evaluate((carpetas) => window.__mageDev.store.setState((s) => ({ trustRequests: s.trustRequests.filter((f) => !carpetas.includes(f)) })), [carpetaProyecto, otraCarpeta]);
+        const proyecto = page.locator('[data-chat-project="vg-proyecto-manual"]');
+        await proyecto.locator(`[data-sidebar-tab="${pestanas.dentroOtra}"]`).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const enGrupo = (grupo, tabId) => page.locator(`${grupo} [data-sidebar-tab="${tabId}"]`).count();
+        const medido = {};
+        for (const [nombre, tabId] of Object.entries(pestanas)) {
+          medido[nombre] = { proyecto: await enGrupo('[data-chat-project="vg-proyecto-manual"]', tabId), sueltas: await enGrupo('[data-sidebar-group="unassigned"]', tabId) };
+        }
+        medido.cwdDentro = await page.evaluate((id) => window.__mageDev.store.getState().tabs.find((t) => t.id === id)?.cwd ?? null, pestanas.dentroOtra);
+        await page.locator('[data-chat-sidebar]').screenshot({ path: path.join(runDir, 'lateral-proyecto-donde-se-creo.png') });
+        const ok = medido.dentroOtra.proyecto === 1 && medido.dentroOtra.sueltas === 0 &&
+          medido.dentroScratch.proyecto === 1 && medido.dentroScratch.sueltas === 0 &&
+          medido.fueraEnSuCarpeta.proyecto === 0 && medido.fueraEnSuCarpeta.sueltas === 1 &&
+          medido.cwdDentro === otraCarpeta;
+        return { ok, detail: JSON.stringify(medido) };
+      } finally {
+        for (const carpeta of [carpetaProyecto, otraCarpeta]) fs.rmSync(carpeta, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
+      }
+    },
+  },
   // --- El lateral de todas las cuentas ----------------------------------------------------------------
   // Sin turno ni CLI: el historial se inyecta en `allConversationHistory` por el puente `__mageDev` (dos
   // cuentas, una real y una ficticia) y el estado previo se restaura. Mientras se mide, la recarga del
@@ -14446,7 +14493,7 @@ const CHECKS = [
     async run(page) {
       const previo = await seedSidebar(page);
       try {
-        // Una fijada más DENTRO de la carpeta de proyecto-a: sale en Fijadas y no entra en el contador de su tarjeta.
+        // Una fijada más DENTRO del proyecto proyecto-a: sale en Fijadas y no entra en el contador de su tarjeta.
         await page.evaluate(() => {
           const store = window.__mageDev.store;
           const s = store.getState();
@@ -14458,14 +14505,14 @@ const CHECKS = [
         });
         await page.locator('[data-sidebar-group="pinned"] [data-history-session="vg-q02-pin-a"]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
         // Las tarjetas nacen desplegadas: solo se despliega la de proyecto-a si algo la dejó plegada.
-        const cabecera = page.locator('[data-project-key$="/proyecto-a"]');
+        const cabecera = page.locator(SIDEBAR_PROJECT_HEADER);
         await cabecera.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
         if ((await cabecera.getAttribute('aria-expanded')) !== 'true') await cabecera.click();
-        const medido = await page.evaluate(() => {
+        const medido = await page.evaluate((selector) => {
           // Sin la bandeja «Te necesitan»: lo que se mide es el orden de los grupos de la lista.
           const grupos = [...document.querySelectorAll('[data-sidebar-group]')].map((n) => n.getAttribute('data-sidebar-group')).filter((g) => g !== 'needs');
           const sinRepetir = grupos.filter((g, i) => g !== grupos[i - 1]);
-          const tarjeta = document.querySelector('[data-project-key$="/proyecto-a"]')?.closest('[data-sidebar-group="project"]') ?? null;
+          const tarjeta = document.querySelector(selector)?.closest('[data-sidebar-group="project"]') ?? null;
           const filas = [...document.querySelectorAll('[data-sidebar-row]')].map((n) => n.textContent ?? '');
           return {
             orden: sinRepetir,
@@ -14475,7 +14522,7 @@ const CHECKS = [
             filasConPeso: filas.filter((t) => /\b(MB|kB)\b/.test(t)).length,
             filas: filas.length,
           };
-        });
+        }, SIDEBAR_PROJECT_HEADER);
         const ok =
           medido.orden.join(',') === 'pinned,project,unassigned,archived' &&
           !medido.archivadaPresente &&
@@ -14495,7 +14542,7 @@ const CHECKS = [
     name: 'Lateral: un proyecto plegado queda guardado y su «＋» se ve sin pasar el ratón',
     async run(page, { runDir }) {
       const previo = await seedSidebar(page);
-      const claveEnDisco = () => page.evaluate(async () => (await window.mage.loadSettings()).collapsedProjects.includes('d:c:/vg/proyecto-a'));
+      const claveEnDisco = () => page.evaluate(async (key) => (await window.mage.loadSettings()).collapsedProjects.includes(key), SIDEBAR_PROJECT.key);
       const esperarDisco = async (esperada) => {
         for (let intento = 0; intento < 10; intento += 1) {
           if ((await claveEnDisco()) === esperada) return esperada;
@@ -14504,7 +14551,7 @@ const CHECKS = [
         return claveEnDisco();
       };
       try {
-        const cabecera = page.locator('[data-project-key$="/proyecto-a"]');
+        const cabecera = page.locator(SIDEBAR_PROJECT_HEADER);
         await cabecera.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
         if ((await cabecera.getAttribute('aria-expanded')) !== 'true') await cabecera.click();
         await page.mouse.move(0, 0);
@@ -14962,16 +15009,16 @@ const CHECKS = [
     async run(page) {
       const previo = await seedSidebar(page);
       try {
-        const cabecera = page.locator('[data-project-key$="/proyecto-a"]');
+        const cabecera = page.locator(SIDEBAR_PROJECT_HEADER);
         await cabecera.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
         // Los grupos nacen DESPLEGADOS (90°): se pliega (0°) y se vuelve a desplegar (90°).
         const angulo = () =>
-          page.evaluate(() => {
-            const chevron = document.querySelector('[data-project-key$="/proyecto-a"] [aria-hidden="true"] > span');
+          page.evaluate((selector) => {
+            const chevron = document.querySelector(`${selector} [aria-hidden="true"] > span`);
             if (chevron === null) return null;
             const m = new DOMMatrix(getComputedStyle(chevron).transform);
             return Math.round((Math.atan2(m.b, m.a) * 180) / Math.PI);
-          });
+          }, SIDEBAR_PROJECT_HEADER);
         const inicial = await angulo();
         await cabecera.click();
         await page.waitForTimeout(300);
@@ -19007,7 +19054,7 @@ async function refreshAccountsUntil(page, home) {
 async function measureProviderHistory(page, { home, sessionId, title, provider }) {
   await refreshAccountsUntil(page, home);
   await page.evaluate((id) => window.__mageDev.store.getState().setActiveAccount(id), home);
-  // Los grupos por carpeta nacen plegados; con el buscador activo se despliegan todos, así que se busca primero.
+  // La fila puede quedar plegada o tras el tope de su sección; con el buscador activo se enseña todo, así que se busca primero.
   const search = page.getByRole('textbox', { name: ui('menu.action.sidebarFocusSearch'), exact: true });
   await search.fill(title);
   await page.locator(`[data-history-session="${sessionId}"]`).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
@@ -19806,7 +19853,7 @@ async function waitForStillBox(page, selector) {
 }
 
 // Siembra el lateral con 6 conversaciones sintéticas de dos cuentas (una real y una ficticia): 1 fijada, 2
-// en C:\vg\proyecto-a, 1 de Codex dentro de la carpeta temporal (Sin proyecto), 1 privada y 1 archivada. Devuelve el
+// del proyecto proyecto-a, 1 de Codex dentro de la carpeta temporal (Sin proyecto), 1 privada y 1 archivada. Devuelve el
 // estado previo para `restoreSidebar`.
 // Inyecta `n` bloques (usuario/agente alternados) en la pestaña activa.
 async function injectQ10Blocks(page, n) {
@@ -19843,12 +19890,17 @@ async function appendQ10LiveBlock(page) {
   });
 }
 
+// Proyecto que siembra `seedSidebar`: lo crea «el usuario» y contiene las dos filas de proyecto-a (y la fijada que añade
+// la comprobación del contador). Una conversación es del proyecto donde se creó, no de su carpeta.
+const SIDEBAR_PROJECT = { id: 'vg-q02-proyecto-a', key: 'p:vg-q02-proyecto-a' };
+const SIDEBAR_PROJECT_HEADER = `[data-project-key="${SIDEBAR_PROJECT.key}"]`;
+
 async function seedSidebar(page) {
   const previo = await page.evaluate(() => {
     const s = window.__mageDev.store.getState();
     return { allConversationHistory: s.allConversationHistory, settings: s.settings, loadConversationHistory: s.loadConversationHistory };
   });
-  await page.evaluate(() => {
+  await page.evaluate((projectId) => {
     const store = window.__mageDev.store;
     const s = store.getState();
     const real = s.activeAccountId;
@@ -19864,9 +19916,14 @@ async function seedSidebar(page) {
         row('vg-q02-cuenta-b', { sessionId: 'vg-q02-un', title: window.__mageDev.t('sidebar.unassigned.title'), cwd: `${scratch}/vg-q02`, providerId: 'codex', updatedAtMs: Date.now() - 4000 }),
         row(real, { sessionId: 'vg-q02-arch', title: 'Archivada', cwd: 'C:\\vg\\arch', updatedAtMs: Date.now() - 6000 }),
       ],
-      settings: { ...s.settings, pinnedConversations: ['vg-q02-pin'], archivedConversations: ['vg-q02-arch'] },
+      settings: {
+        ...s.settings,
+        pinnedConversations: ['vg-q02-pin'],
+        archivedConversations: ['vg-q02-arch'],
+        chatProjects: [...s.settings.chatProjects, { id: projectId, name: 'proyecto-a', instructions: '', cwd: 'C:\\vg\\proyecto-a', sessionIds: ['vg-q02-p1', 'vg-q02-p2', 'vg-q02-pin-a'] }],
+      },
     });
-  });
+  }, SIDEBAR_PROJECT.id);
   await page.waitForTimeout(CONFIG.settleMs * 2);
   return previo;
 }

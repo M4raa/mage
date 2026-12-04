@@ -58,10 +58,6 @@ export function providerOfRow(row: SidebarRow): string {
   return row.kind === 'tab' ? row.tab.provider : (row.item.providerId ?? DEFAULT_PROVIDER);
 }
 
-function cwdOfRow(row: SidebarRow): string {
-  return row.kind === 'tab' ? row.tab.cwd : row.item.cwd;
-}
-
 // Pestañas abiertas + historial de todas las cuentas, por recencia. Una conversación abierta se enseña con su
 // estado vivo y su entrada de historial se descarta.
 export function buildSidebarRows(
@@ -228,9 +224,8 @@ export function nestDelegatedRows(rows: readonly SidebarRow[], sessionIdByChat: 
 export interface GroupContext {
   readonly projects: readonly ChatProject[];
   readonly pinnedIds: ReadonlySet<string>;
-  readonly scratchRoots: readonly string[];
   readonly sessionIdByChat: Readonly<Record<string, string>>;
-  // Orden manual de las carpetas (claves de grupo).
+  // Orden manual de los proyectos (claves de grupo).
   readonly projectOrder: readonly string[];
 }
 
@@ -240,21 +235,15 @@ function isPinnedRow(row: SidebarRow, ctx: GroupContext): boolean {
   return id !== undefined && ctx.pinnedIds.has(id);
 }
 
-function isScratchRow(row: SidebarRow, scratchRoots: readonly string[]): boolean {
-  const cwd = cwdOfRow(row);
-  return cwd.trim().length === 0 || scratchRoots.some((root) => root.length > 0 && isInside(cwd, root));
-}
-
-// Grupo de proyecto de una fila compartida, o null si va a «Sin proyecto».
+// Grupo de proyecto de una fila compartida, o null si va a «Sin proyecto». Solo hay grupos de los proyectos que creó
+// el usuario: una conversación sin proyecto va suelta, sea cual sea su carpeta.
 function projectGroupFor(row: SidebarRow, ctx: GroupContext): Omit<ProjectGroup, 'rows'> | null {
   const project = projectForRow(row, ctx.projects, ctx.sessionIdByChat);
-  if (project !== undefined) return { key: `p:${project.id}`, name: project.name, cwd: project.cwd, projectId: project.id };
-  if (isScratchRow(row, ctx.scratchRoots)) return null;
-  const cwd = cwdOfRow(row);
-  return { key: `d:${normalizeFolderKey(cwd)}`, name: folderProjectName(cwd), cwd, projectId: null };
+  if (project === undefined) return null;
+  return { key: `p:${project.id}`, name: project.name, cwd: project.cwd, projectId: project.id };
 }
 
-// Nombre del proyecto al que iría una fila (el del usuario o el de su carpeta), o null si va a «Sin proyecto».
+// Nombre del proyecto de una fila, o null si va a «Sin proyecto».
 export function projectNameOfRow(row: SidebarRow, ctx: GroupContext): string | null {
   return projectGroupFor(row, ctx)?.name ?? null;
 }
@@ -263,9 +252,18 @@ function groupRecency(group: ProjectGroup): number {
   return Math.max(0, ...group.rows.map(rowRecency));
 }
 
-// Orden de las carpetas: solo lo cambia el usuario al arrastrar. Los grupos cuya clave aún no está en `order`
-// (carpetas nuevas, hasta que se guardan) van PRIMERO, por recencia descendente; después los guardados, en el
-// orden de `order`. Los proyectos vacíos del usuario siguen la misma regla.
+// Las claves `d:<carpeta>` son de cuando cada carpeta con conversaciones salía como proyecto: no casan con ningún
+// grupo (se ignoran al leer) y se quitan al escribir. Sin ninguna devuelve la MISMA referencia.
+const LEGACY_FOLDER_KEY_PREFIX = 'd:';
+
+export function withoutLegacyFolderKeys(keys: readonly string[]): readonly string[] {
+  if (!keys.some((key) => key.startsWith(LEGACY_FOLDER_KEY_PREFIX))) return keys;
+  return keys.filter((key) => !key.startsWith(LEGACY_FOLDER_KEY_PREFIX));
+}
+
+// Orden de los proyectos: solo lo cambia el usuario al arrastrar. Los grupos cuya clave aún no está en `order`
+// (proyectos nuevos, hasta que se guardan) van PRIMERO, por recencia descendente; después los guardados, en el
+// orden de `order`.
 export function orderProjectGroups(groups: readonly ProjectGroup[], order: readonly string[]): ProjectGroup[] {
   const position = new Map(order.map((key, index) => [key, index]));
   const fresh = groups.filter((group) => !position.has(group.key)).sort((a, b) => groupRecency(b) - groupRecency(a));
@@ -273,18 +271,20 @@ export function orderProjectGroups(groups: readonly ProjectGroup[], order: reado
   return [...fresh, ...saved];
 }
 
-// `order` con las claves de `keys` que le faltan AÑADIDAS AL PRINCIPIO, en el orden en que llegan. Sin ninguna
-// que falte devuelve la MISMA referencia (para no guardar en bucle).
+// `order` sin claves heredadas y con las de `keys` que le faltan AÑADIDAS AL PRINCIPIO, en el orden en que llegan. Sin
+// nada que cambiar devuelve la MISMA referencia (para no guardar en bucle).
 export function withNewProjectKeys(order: readonly string[], keys: readonly string[]): readonly string[] {
-  const known = new Set(order);
+  const current = withoutLegacyFolderKeys(order);
+  const known = new Set(current);
   const missing = [...new Set(keys)].filter((key) => !known.has(key));
-  return missing.length === 0 ? order : [...missing, ...order];
+  return missing.length === 0 ? current : [...missing, ...current];
 }
 
-// Pone `key` justo antes de `beforeKey` (null = al final). Si `key` no está o ya es `beforeKey`, devuelve `order`.
+// Pone `key` justo antes de `beforeKey` (null = al final), sin claves heredadas. Si `key` no está o ya es
+// `beforeKey`, devuelve `order`.
 export function moveProjectKey(order: readonly string[], key: string, beforeKey: string | null): readonly string[] {
   if (key === beforeKey || !order.includes(key)) return order;
-  const rest = order.filter((candidate) => candidate !== key);
+  const rest = withoutLegacyFolderKeys(order).filter((candidate) => candidate !== key);
   const at = beforeKey === null ? -1 : rest.indexOf(beforeKey);
   return at < 0 ? [...rest, key] : [...rest.slice(0, at), key, ...rest.slice(at)];
 }

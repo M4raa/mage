@@ -87,7 +87,6 @@ export function useSidebarModel(filter: SidebarFilter): SidebarView {
   const sessionIdByChat = useWorkbenchStore((s) => s.sessionIdByChat);
   const history = useWorkbenchStore((s) => s.allConversationHistory);
   const settings = useWorkbenchStore((s) => s.settings);
-  const scratchRoots = useWorkbenchStore((s) => s.scratchRoots);
   const backgroundSessions = useWorkbenchStore((s) => s.backgroundSessions);
   const statusKey = useWorkbenchStore(liveStatusKey);
   const lockKey = useWorkbenchStore(readOnlyKey);
@@ -109,7 +108,7 @@ export function useSidebarModel(filter: SidebarFilter): SidebarView {
     const rowNeedsYou = (row: SidebarRow): boolean => needsYou(glyphOf(row));
     const filterCtx = { isOpen, needsYou: rowNeedsYou, archivedIds: new Set(settings.archivedConversations), sessionIdByChat };
     const filtered = applySidebarFilter(rows, filter, filterCtx);
-    const groupCtx = { projects: settings.chatProjects, pinnedIds: new Set(settings.pinnedConversations), scratchRoots, sessionIdByChat, projectOrder: settings.projectOrder };
+    const groupCtx = { projects: settings.chatProjects, pinnedIds: new Set(settings.pinnedConversations), sessionIdByChat, projectOrder: settings.projectOrder };
     const groups = groupSidebarRows(filtered.rows, groupCtx);
     const descendantGlyphsOf = (row: SidebarRow): readonly RowGlyph[] => descendantRows(row, groups.childrenOf, sessionIdByChat).map(glyphOf);
     const unfiltered = applySidebarFilter(rows, EMPTY_SIDEBAR_FILTER, filterCtx).rows;
@@ -131,5 +130,5 @@ export function useSidebarModel(filter: SidebarFilter): SidebarView {
       descendantGlyphsOf,
       backgroundOf,
     };
-  }, [rows, filter, statuses, readOnlyIds, unseenIds, visibleIds, settings, scratchRoots, sessionIdByChat, backgroundSessions]);
+  }, [rows, filter, statuses, readOnlyIds, unseenIds, visibleIds, settings, sessionIdByChat, backgroundSessions]);
 }

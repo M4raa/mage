@@ -4555,6 +4555,27 @@ describe('openConversation — dueña del host', () => {
     expect(store.getState().tabs).toHaveLength(1);
     expect(store.getState().tabs[0]).toMatchObject({ id: 't1', accountId: 'acc-owner', accountPinned: true });
   });
+
+  // La carpeta no decide el proyecto: solo haberse creado en él (su id en `sessionIds`).
+  it('openConversation_enLaCarpetaDeUnProyectoCreadaFuera_quedaSinProyecto', async () => {
+    const { store } = hostStore(null);
+    const project = { id: 'p1', name: 'P', instructions: '', cwd: item().cwd, sessionIds: [] };
+    store.setState({ settings: { ...store.getState().settings, chatProjects: [project] } });
+
+    await store.getState().openConversation(item(), 'acc-active');
+
+    expect(store.getState().tabs.find((t) => t.resumeSessionId === 'n-1')?.projectId).toBeUndefined();
+  });
+
+  it('openConversation_creadaEnElProyecto_conservaElProyecto', async () => {
+    const { store } = hostStore(null);
+    const project = { id: 'p1', name: 'P', instructions: '', cwd: 'C:\\otra', sessionIds: ['n-1'] };
+    store.setState({ settings: { ...store.getState().settings, chatProjects: [project] } });
+
+    await store.getState().openConversation(item(), 'acc-active');
+
+    expect(store.getState().tabs.find((t) => t.resumeSessionId === 'n-1')?.projectId).toBe('p1');
+  });
 });
 
 // El alta de cuenta vive dentro de Ajustes › Cuentas: abrirla es abrir Ajustes con esa intención.

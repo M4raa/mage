@@ -2597,7 +2597,7 @@ export function createWorkbenchStore(mage: MageClient) {
         : (get().settings.defaultModelByProvider[item.providerId] ?? providerFallbackModel(item.providerId, get().settings.customProviders));
       const reopened = tabFromConversation({ id: nextTabId(), item, accountId, accountAlias: account?.alias ?? aliasFromConfigDir(accountId),
         prefs: providerModel === null ? prefs : { ...prefs, model: providerModel } });
-      const project = get().settings.chatProjects.find((p) => p.sessionIds.includes(item.sessionId) || (p.cwd !== null && p.cwd === item.cwd));
+      const project = projectForRow({ kind: 'history', item }, get().settings.chatProjects, get().sessionIdByChat);
       const tab = project === undefined ? reopened : { ...reopened, projectId: project.id };
       const pinned = pinOpenedTab(tab, { owner, explicit });
       // Sin la cuenta dueña la pestaña se abre de solo lectura y la cuenta activa no cambia (no existe esa cuenta).

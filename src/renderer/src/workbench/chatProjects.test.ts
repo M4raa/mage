@@ -11,15 +11,23 @@ const row = (cwd: string, sessionId: string): ConversationRow => ({
 });
 
 describe('projectForRow', () => {
-  it('agrupaLosChatsDeUnaAplicacionYNoLosDeUnaRutaConElMismoPrefijo', () => {
+  it('projectForRow_conversacionEnLaCarpetaDelProyectoCreadaFuera_quedaSuelta', () => {
     const projects = [project({ cwd: 'C:/apps/Python' })];
-    expect(projectForRow(row('C:/apps/Python/src', 's1'), projects, {})?.id).toBe('p1');
-    expect(projectForRow(row('C:/apps/PythonViejo', 's2'), projects, {})).toBeUndefined();
+
+    expect(projectForRow(row('C:/apps/Python', 's1'), projects, {})).toBeUndefined();
+    expect(projectForRow(row('C:/apps/Python/src', 's2'), projects, {})).toBeUndefined();
   });
 
-  it('laAsignacionExplicitaMandaSobreLaCarpeta', () => {
-    const projects = [project({ cwd: 'C:/apps/Python' }), project({ id: 'p2', sessionIds: ['s1'] })];
-    expect(projectForRow(row('C:/apps/Python', 's1'), projects, {})?.id).toBe('p2');
+  it('projectForRow_conversacionCreadaEnElProyectoConOtraCarpeta_esDelProyecto', () => {
+    const projects = [project({ cwd: 'C:/apps/Python', sessionIds: ['s1'] })];
+
+    expect(projectForRow(row('C:/otra/nexus', 's1'), projects, {})?.id).toBe('p1');
+  });
+
+  it('projectForRow_scratchpadCreadaEnElProyecto_esDelProyecto', () => {
+    const projects = [project({ cwd: 'C:/apps/Python', sessionIds: ['s1'] })];
+
+    expect(projectForRow(row('C:/tmp/mage-scratch/1', 's1'), projects, {})?.id).toBe('p1');
   });
 
   // El proyecto se asigna por la conversación (el hilo), no por el UUID de la sesión de Mage.

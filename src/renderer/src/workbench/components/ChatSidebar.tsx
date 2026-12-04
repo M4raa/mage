@@ -75,7 +75,7 @@ export function ChatSidebar(): React.JSX.Element {
   const holdsLocatedGroup = useCallback((group: { readonly rows: readonly SidebarRow[] }): boolean => group.rows.some(holdsLocated), [holdsLocated]);
   const [menu, setMenu] = useState<MenuState | null>(null);
   const [editingProject, setEditingProject] = useState<ChatProject | 'new' | null>(null);
-  // Una carpeta nueva queda guardada arriba al aparecer; en un perfil sin `projectOrder` se guarda una vez el
+  // Un proyecto nuevo queda guardado arriba al aparecer; en un perfil sin `projectOrder` se guarda una vez el
   // orden de hoy (por recencia) y ya no se mueve solo. Sin claves nuevas, `ensureProjectOrder` no hace nada.
   const projectKeys = view.groups.projects.map((group) => group.key).join('\n');
   const { ensureProjectOrder, toggleProjectCollapsed, toggleBranchCollapsed } = actions;
