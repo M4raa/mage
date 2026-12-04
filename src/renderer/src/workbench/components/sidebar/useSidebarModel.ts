@@ -118,7 +118,13 @@ export function useSidebarModel(filter: SidebarFilter): SidebarView {
     const rowNeedsYou = (row: SidebarRow): boolean => needsYou(glyphOf(row));
     const filterCtx = { isOpen, needsYou: rowNeedsYou, archivedIds: new Set(settings.archivedConversations), sessionIdByChat, contentMatchIds: content.matchIds };
     const filtered = applySidebarFilter(rows, filter, filterCtx);
-    const groupCtx = { projects: settings.chatProjects, pinnedIds: new Set(settings.pinnedConversations), sessionIdByChat, projectOrder: settings.projectOrder };
+    const groupCtx = {
+      projects: settings.chatProjects,
+      pinnedIds: new Set(settings.pinnedConversations),
+      sessionIdByChat,
+      projectOrder: settings.projectOrder,
+      pinnedProjectIds: new Set(settings.pinnedProjects),
+    };
     const groups = groupSidebarRows(filtered.rows, groupCtx);
     const descendantGlyphsOf = (row: SidebarRow): readonly RowGlyph[] => descendantRows(row, groups.childrenOf, sessionIdByChat).map(glyphOf);
     const unfiltered = applySidebarFilter(rows, EMPTY_SIDEBAR_FILTER, filterCtx).rows;

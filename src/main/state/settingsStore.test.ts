@@ -8,6 +8,7 @@ const VALID: AppSettings = {
   notificationRules: [{ id: 'r1', label: 'Deploy', pattern: 'deploy (ok|listo)', enabled: true }],
   chatProjects: [],
   pinnedConversations: [],
+  pinnedProjects: [],
   projectOrder: [],
   collapsedProjects: [],
   collapsedBranches: [],
@@ -235,6 +236,26 @@ describe('SettingsStore.load', () => {
     const store = new SettingsStore(deps({ readFile: () => JSON.stringify({ ...VALID, pinnedConversations: 'x', archivedConversations: ['ok', ''] }) }));
     expect(store.load().pinnedConversations).toEqual([]);
     expect(store.load().archivedConversations).toEqual([]);
+  });
+
+  it('load_proyectosFijados_sePersistenYLosInvalidosCaenAVacio', () => {
+    const valid = new SettingsStore(deps({ readFile: () => JSON.stringify({ ...VALID, pinnedProjects: ['p1', 'p2'] }) }));
+    const invalid = new SettingsStore(deps({ readFile: () => JSON.stringify({ ...VALID, pinnedProjects: ['p1', ''] }) }));
+    const withoutField = Object.fromEntries(Object.entries(VALID).filter(([key]) => key !== 'pinnedProjects'));
+    const missing = new SettingsStore(deps({ readFile: () => JSON.stringify(withoutField) }));
+
+    expect(valid.load().pinnedProjects).toEqual(['p1', 'p2']);
+    expect(invalid.load().pinnedProjects).toEqual([]);
+    expect(missing.load().pinnedProjects).toEqual([]);
+  });
+
+  it('save_proyectosFijados_seEscribenYSeLeenDeVuelta', () => {
+    let disk = '';
+    const store = new SettingsStore(deps({ readFile: () => disk, writeFile: (_path, text) => { disk = text; } }));
+
+    store.save({ ...store.load(), pinnedProjects: ['p9'] });
+
+    expect(new SettingsStore(deps({ readFile: () => disk })).load().pinnedProjects).toEqual(['p9']);
   });
 
   it('load_projectOrderValidoEInvalido_conservaOCaeAVacio', () => {

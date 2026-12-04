@@ -118,6 +118,8 @@ const APP_SETTINGS_SCHEMA = z.object({
   chatProjects: z.array(CHAT_PROJECT_SCHEMA).catch([]),
   // Ids de conversación fijadas/archivadas: un valor que no sea array de cadenas no vacías cae a [].
   pinnedConversations: z.array(z.string().min(1)).catch([]),
+  // Ids de los proyectos fijados: mismo trato tolerante (un fichero anterior no lo trae).
+  pinnedProjects: z.array(z.string().min(1)).catch([]),
   // Orden manual de las carpetas del lateral (claves de grupo): mismo trato tolerante.
   projectOrder: z.array(z.string().min(1)).catch([]),
   // Tarjetas de proyecto plegadas (claves de grupo): mismo trato tolerante.

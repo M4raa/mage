@@ -14855,6 +14855,73 @@ const CHECKS = [
     },
   },
   {
+    // Fijar con el clic derecho: una conversación (el menú de siempre; pasa a «Fijadas» y vuelve a su proyecto al quitarla) y
+    // un proyecto (clic derecho en su cabecera; sale arriba de los proyectos con su chincheta y vuelve a su sitio). Lo fijado
+    // se guarda en los ajustes del disco. Termina sin nada fijado. Historial sintético por el puente: no abre pestañas.
+    name: 'Conversaciones: fijar una conversación o un proyecto con el clic derecho',
+    async run(page) {
+      const previo = await seedSidebar(page);
+      const otroProyecto = { id: 'vg-pin-b', key: 'p:vg-pin-b' };
+      const enDisco = (clave) => page.evaluate(async (c) => (await window.mage.loadSettings())[c], clave);
+      const esperarDisco = async (clave, id, esperada) => {
+        for (let intento = 0; intento < 10; intento += 1) {
+          if ((await enDisco(clave)).includes(id) === esperada) return esperada;
+          await page.waitForTimeout(CONFIG.settleMs);
+        }
+        return (await enDisco(clave)).includes(id);
+      };
+      const ordenProyectos = () => page.evaluate(() => [...document.querySelectorAll('[data-sidebar-group="project"]')].map((n) => n.getAttribute('data-chat-project')));
+      try {
+        await page.evaluate((proyecto) => {
+          const store = window.__mageDev.store;
+          store.setState((s) => ({ settings: { ...s.settings, pinnedConversations: [], pinnedProjects: [], projectOrder: [], chatProjects: [...s.settings.chatProjects, { id: proyecto.id, name: 'proyecto-b', instructions: '', cwd: null, sessionIds: [] }] } }));
+        }, otroProyecto);
+        const cabeceraA = page.locator(SIDEBAR_PROJECT_HEADER);
+        await cabeceraA.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        if ((await cabeceraA.getAttribute('aria-expanded')) !== 'true') await cabeceraA.click();
+        const cabeceraB = page.locator(`[data-project-key="${otroProyecto.key}"]`);
+        await cabeceraB.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const antes = await ordenProyectos();
+
+        // Conversación: clic derecho → «Fijar» → sale en «Fijadas»; clic derecho → «Quitar de fijadas» → vuelve a su proyecto.
+        const fila = page.locator('[data-history-session="vg-q02-p1"]');
+        await fila.click({ button: 'right' });
+        await page.getByRole('menuitem', { name: ui('sidebar.contextMenu.pin') }).click();
+        await page.locator('[data-sidebar-group="pinned"] [data-history-session="vg-q02-p1"]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const conversacionEnDisco = await esperarDisco('pinnedConversations', 'vg-q02-p1', true);
+        await page.locator('[data-history-session="vg-q02-p1"]').click({ button: 'right' });
+        await page.getByRole('menuitem', { name: ui('sidebar.contextMenu.unpin') }).click();
+        await page.locator('[data-sidebar-group="project"] [data-history-session="vg-q02-p1"]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const conversacionDesfijadaEnDisco = !(await esperarDisco('pinnedConversations', 'vg-q02-p1', false));
+
+        // Proyecto: clic derecho en su cabecera → «Fijar» → sube arriba y lleva su chincheta; «Quitar de fijadas» lo devuelve.
+        await cabeceraB.click({ button: 'right' });
+        await page.locator('[data-project-menu="pin"]').click();
+        await page.waitForFunction((id) => document.querySelector('[data-sidebar-group="project"]')?.getAttribute('data-chat-project') === id, otroProyecto.id, { timeout: CONFIG.actionTimeoutMs });
+        const fijado = await ordenProyectos();
+        const chincheta = await page.locator(`[data-chat-project="${otroProyecto.id}"] [data-project-pinned]`).count();
+        const proyectoEnDisco = await esperarDisco('pinnedProjects', otroProyecto.id, true);
+        await cabeceraB.click({ button: 'right' });
+        const textoDesfijar = (await page.locator('[data-project-menu="pin"]').innerText()).trim();
+        await page.locator('[data-project-menu="pin"]').click();
+        await page.waitForFunction((id) => document.querySelector('[data-sidebar-group="project"]')?.getAttribute('data-chat-project') !== id, otroProyecto.id, { timeout: CONFIG.actionTimeoutMs });
+        const desfijado = await ordenProyectos();
+        const sinChincheta = await page.locator('[data-project-pinned]').count();
+        const proyectoDesfijadoEnDisco = !(await esperarDisco('pinnedProjects', otroProyecto.id, false));
+
+        const ok =
+          antes[0] === SIDEBAR_PROJECT.id && antes.includes(otroProyecto.id) &&
+          conversacionEnDisco && conversacionDesfijadaEnDisco &&
+          fijado[0] === otroProyecto.id && chincheta === 1 && proyectoEnDisco &&
+          textoDesfijar === ui('sidebar.contextMenu.unpin') &&
+          desfijado.join(',') === antes.join(',') && sinChincheta === 0 && proyectoDesfijadoEnDisco;
+        return { ok, detail: JSON.stringify({ antes, fijado, desfijado, chincheta, sinChincheta, conversacionEnDisco, conversacionDesfijadaEnDisco, proyectoEnDisco, proyectoDesfijadoEnDisco, textoDesfijar }) };
+      } finally {
+        await restoreSidebar(page, previo);
+      }
+    },
+  },
+  {
     // El «＋» de cada tarjeta se ve sin pasar el ratón (el «⋯» sigue oculto hasta entonces) y lo que el usuario pliega
     // queda en los ajustes del disco y sobrevive a recargar el historial. No pulsa el «＋»: abriría una pestaña.
     name: 'Lateral: un proyecto plegado queda guardado y su «＋» se ve sin pasar el ratón',

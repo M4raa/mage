@@ -2850,6 +2850,7 @@
   "sidebar.orphan.message": "Cuenta sin login válido.",
   "sidebar.orphan.refreshFailed": "No se pudieron actualizar las cuentas",
   "sidebar.pinned.title": "Fijadas",
+  "sidebar.project.pinned": "Proyecto fijado",
   "sidebar.project.reorderHint": "Arrastra o usa Alt+↑/↓ para moverla",
   "sidebar.projectEditor.cancel": "Cancelar",
   "sidebar.projectEditor.linkApp": "Vincular aplicación…",

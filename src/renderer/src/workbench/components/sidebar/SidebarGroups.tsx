@@ -177,6 +177,9 @@ export interface ProjectGroupViewProps {
   readonly onCreate: () => void;
   readonly onEdit: () => void;
   readonly onRemove: () => void;
+  // Fijado: sale arriba de los proyectos. «Fijar» / «Quitar de fijadas» está en su menú (clic derecho en la cabecera o «⋯»).
+  readonly pinned: boolean;
+  readonly onTogglePinned: () => void;
   // Reordena: `key` se coloca justo ANTES de `beforeKey` (null = al final).
   readonly onMove: (key: string, beforeKey: string | null) => void;
   // Vecinos en la lista visible, para mover con Alt+↑/↓ (null = no hay).
@@ -305,9 +308,14 @@ function ProjectCardHeader(props: ProjectGroupViewProps & {
 }): React.JSX.Element {
   const { group, open, summary } = props;
   const t = useT();
+  const [menuOpen, setMenuOpen] = useState(false);
   return (
     <div
       draggable={props.draggable}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        setMenuOpen(true);
+      }}
       onDragStart={(e) => {
         e.dataTransfer.setData(PROJECT_DRAG_TYPE, group.key);
         e.dataTransfer.effectAllowed = 'move';
@@ -325,19 +333,22 @@ function ProjectCardHeader(props: ProjectGroupViewProps & {
         <span aria-hidden="true" className="text-mg-icon"><RotatingChevron open={open} size={12} /></span>
         <Icon name="folder" size={12} />
         <span className="truncate" title={group.project.name}>{group.project.name}</span>
+        {props.pinned && <span data-project-pinned="true" title={t('sidebar.project.pinned')} className="flex-none text-mg-sec"><Icon name="pin" size={11} /></span>}
       </button>
       <span className="flex flex-none items-center gap-[6px] text-ui-sm font-normal text-mg-muted">
         {summary !== null && <ProjectSummaryBadges summary={summary} />}
         <span data-project-count={props.count}>{props.count}</span>
       </span>
-      <ProjectActions group={group} onCreate={props.onCreate} onEdit={props.onEdit} onRemove={props.onRemove} />
+      <ProjectActions {...props} menuOpen={menuOpen} setMenuOpen={setMenuOpen} />
     </div>
   );
 }
 
-function ProjectActions({ group, onCreate, onEdit, onRemove }: Pick<ProjectGroupViewProps, 'group' | 'onCreate' | 'onEdit' | 'onRemove'>): React.JSX.Element {
+function ProjectActions({ group, onCreate, onEdit, onRemove, pinned, onTogglePinned, menuOpen, setMenuOpen }: Pick<ProjectGroupViewProps, 'group' | 'onCreate' | 'onEdit' | 'onRemove' | 'pinned' | 'onTogglePinned'> & {
+  readonly menuOpen: boolean;
+  readonly setMenuOpen: (open: boolean) => void;
+}): React.JSX.Element {
   const t = useT();
-  const [menuOpen, setMenuOpen] = useState(false);
   useLocalPopover(menuOpen);
   const reveal = 'opacity-0 transition-opacity duration-100 ease-out group-hover/proj:opacity-100 group-focus-within/proj:opacity-100 focus-visible:opacity-100';
   const btn = `${CARD_ICON_BUTTON_CLASS} ${reveal}`;
@@ -345,13 +356,16 @@ function ProjectActions({ group, onCreate, onEdit, onRemove }: Pick<ProjectGroup
   return (
     <span className="relative flex flex-none items-center" onKeyDown={(e) => e.key === 'Escape' && menuOpen && setMenuOpen(false)}>
       <NewInButton label={t('sidebar.projects.newIn', { name })} onClick={onCreate} />
-      <button onClick={() => setMenuOpen((v) => !v)} aria-haspopup="menu" aria-expanded={menuOpen} aria-label={t('sidebar.projects.moreActions', { name })} className={btn}>
+      <button onClick={() => setMenuOpen(!menuOpen)} aria-haspopup="menu" aria-expanded={menuOpen} aria-label={t('sidebar.projects.moreActions', { name })} className={btn}>
         <Icon name="ellipsis" size={14} />
       </button>
       {menuOpen && (
         <>
           <div className="fixed inset-0 z-[40]" onClick={() => setMenuOpen(false)} />
-          <div role="menu" className="absolute right-0 top-[22px] z-[41] w-[130px] overflow-hidden rounded-mg-card border border-mg-border-pop bg-mg-popover py-[4px] text-ui-lg text-mg-body mg-shadow-pop">
+          <div role="menu" className="absolute right-0 top-[22px] z-[41] w-[150px] overflow-hidden rounded-mg-card border border-mg-border-pop bg-mg-popover py-[4px] text-ui-lg text-mg-body mg-shadow-pop">
+            <button role="menuitem" data-project-menu="pin" onClick={() => { setMenuOpen(false); onTogglePinned(); }} className="block w-full px-[10px] py-[5px] text-left hover:bg-mg-hover">
+              {pinned ? t('sidebar.contextMenu.unpin') : t('sidebar.contextMenu.pin')}
+            </button>
             <button role="menuitem" onClick={() => { setMenuOpen(false); onEdit(); }} aria-label={t('sidebar.projects.editAria', { name })} className="block w-full px-[10px] py-[5px] text-left hover:bg-mg-hover">{t('sidebar.projects.edit')}</button>
             <button role="menuitem" onClick={() => { setMenuOpen(false); onRemove(); }} aria-label={t('sidebar.projects.removeAria', { name })} className="block w-full px-[10px] py-[5px] text-left text-mg-danger hover:bg-mg-danger-bg">{t('sidebar.projects.remove')}</button>
           </div>

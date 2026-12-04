@@ -227,12 +227,20 @@ export interface GroupContext {
   readonly sessionIdByChat: Readonly<Record<string, string>>;
   // Orden manual de los proyectos (claves de grupo).
   readonly projectOrder: readonly string[];
+  // Ids de los proyectos fijados (ausente = ninguno).
+  readonly pinnedProjectIds?: ReadonlySet<string>;
 }
 
 function isPinnedRow(row: SidebarRow, ctx: GroupContext): boolean {
   if (row.kind === 'tab' && row.tab.pinned === true) return true;
   const id = sidebarRowId(row, ctx.sessionIdByChat);
   return id !== undefined && ctx.pinnedIds.has(id);
+}
+
+// Los proyectos fijados primero, cada grupo en el orden que ya tenía (el manual).
+export function pinProjectsFirst(groups: readonly ProjectGroup[], pinnedProjectIds: ReadonlySet<string> | undefined): ProjectGroup[] {
+  if (pinnedProjectIds === undefined || pinnedProjectIds.size === 0) return [...groups];
+  return [...groups.filter((group) => pinnedProjectIds.has(group.project.id)), ...groups.filter((group) => !pinnedProjectIds.has(group.project.id))];
 }
 
 // Grupo de proyecto de una fila compartida, o null si va a «Sin proyecto». Solo hay grupos de los proyectos que creó
@@ -315,7 +323,8 @@ export function groupSidebarRows(rows: readonly SidebarRow[], ctx: GroupContext)
     if (target === null) unassigned.push(row);
     else addToProjectGroup(groups, target, row);
   }
-  return { pinned, projects: orderProjectGroups([...groups.values()], ctx.projectOrder), unassigned, childrenOf };
+  const projects = pinProjectsFirst(orderProjectGroups([...groups.values()], ctx.projectOrder), ctx.pinnedProjectIds);
+  return { pinned, projects, unassigned, childrenOf };
 }
 
 // Conversaciones de cada proyecto por clave de grupo: las filas del grupo más sus subsesiones a cualquier profundidad.

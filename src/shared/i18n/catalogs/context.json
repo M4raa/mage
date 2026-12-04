@@ -2514,6 +2514,7 @@
   "sidebar.orphan.login": { "description": "Botón del aviso de cuenta sin login que vuelve a iniciar sesión con el CLI.", "usage": "src/renderer/src/workbench/components/ChatSidebar.tsx:333", "maxLength": 16 },
   "sidebar.orphan.message": { "description": "Aviso rojo bajo la cabecera de la barra lateral: la cuenta activa no tiene sesión válida.", "usage": "src/renderer/src/workbench/components/ChatSidebar.tsx:325" },
   "sidebar.orphan.refreshFailed": { "description": "Título de la notificación de error al releer las cuentas tras volver a iniciar sesión.", "usage": "src/renderer/src/workbench/components/ChatSidebar.tsx:316" },
+  "sidebar.project.pinned": { "description": "Pista (tooltip) de la chincheta que lleva la cabecera de un proyecto fijado del lateral.", "usage": "src/renderer/src/workbench/components/sidebar/SidebarGroups.tsx:317", "maxLength": 30 },
   "sidebar.project.reorderHint": { "description": "Pista (tooltip) de la cabecera de una carpeta de proyecto del lateral: se reordena arrastrándola o con Alt+flecha arriba/abajo.", "usage": "src/renderer/src/workbench/components/sidebar/SidebarGroups.tsx:120", "maxLength": 50 },
   "sidebar.projectEditor.cancel": { "description": "Botón que cierra el editor de proyecto sin guardar.", "usage": "src/renderer/src/workbench/components/ChatSidebar.tsx:295", "maxLength": 12 },
   "sidebar.projectEditor.linkApp": { "description": "Botón del editor de proyecto que elige la carpeta de la aplicación del proyecto.", "usage": "src/renderer/src/workbench/components/ChatSidebar.tsx:290", "maxLength": 24 },

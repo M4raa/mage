@@ -2850,6 +2850,7 @@
   "sidebar.orphan.message": "Account without a valid login.",
   "sidebar.orphan.refreshFailed": "Could not refresh the accounts",
   "sidebar.pinned.title": "Pinned",
+  "sidebar.project.pinned": "Pinned project",
   "sidebar.project.reorderHint": "Drag or use Alt+↑/↓ to move it",
   "sidebar.projectEditor.cancel": "Cancel",
   "sidebar.projectEditor.linkApp": "Link application…",

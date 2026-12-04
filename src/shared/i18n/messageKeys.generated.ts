@@ -2852,6 +2852,7 @@ export interface MessageValues {
   readonly "sidebar.orphan.message": never;
   readonly "sidebar.orphan.refreshFailed": never;
   readonly "sidebar.pinned.title": never;
+  readonly "sidebar.project.pinned": never;
   readonly "sidebar.project.reorderHint": never;
   readonly "sidebar.projectEditor.cancel": never;
   readonly "sidebar.projectEditor.linkApp": never;

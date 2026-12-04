@@ -30,6 +30,7 @@ import {
   nestDelegatedRows,
   normalizeFolderKey,
   orderProjectGroups,
+  pinProjectsFirst,
   withNewProjectKeys,
   type ProjectGroup,
   type SidebarGroups,
@@ -303,6 +304,39 @@ describe('groupSidebarRows', () => {
 
     expect(groups.pinned).toEqual([row]);
     expect(groups.projects).toEqual([]);
+  });
+
+  it('groupSidebarRows_pinnedProject_goesFirstAmongProjectsKeepingTheManualOrderInside', () => {
+    const projects = [project({ id: 'p1', name: 'Uno' }), project({ id: 'p2', name: 'Dos' }), project({ id: 'p3', name: 'Tres' })];
+    const order = ['p:p1', 'p:p2', 'p:p3'];
+
+    const groups = groupSidebarRows([], groupCtx({ projects, projectOrder: order, pinnedProjectIds: new Set(['p3', 'p2']) }));
+
+    expect(groups.projects.map((group) => group.key)).toEqual(['p:p2', 'p:p3', 'p:p1']);
+  });
+
+  it('groupSidebarRows_noPinnedProjects_keepsTheManualOrder', () => {
+    const projects = [project({ id: 'p1' }), project({ id: 'p2' })];
+
+    const groups = groupSidebarRows([], groupCtx({ projects, projectOrder: ['p:p2', 'p:p1'] }));
+
+    expect(groups.projects.map((group) => group.key)).toEqual(['p:p2', 'p:p1']);
+  });
+
+  it('groupSidebarRows_pinnedProjectWithoutRows_staysFirstAndCountsZero', () => {
+    const projects = [project({ id: 'p1' }), project({ id: 'p2' })];
+
+    const groups = groupSidebarRows([], groupCtx({ projects, projectOrder: ['p:p1', 'p:p2'], pinnedProjectIds: new Set(['p2']) }));
+
+    expect(groups.projects.map((group) => group.key)).toEqual(['p:p2', 'p:p1']);
+    expect(projectCounts(groups, {}).get('p:p2')).toBe(0);
+  });
+
+  it('pinProjectsFirst_noneOrEmptySet_returnsSameOrder', () => {
+    const groups = [{ key: 'p:a', project: project({ id: 'a' }), rows: [] }, { key: 'p:b', project: project({ id: 'b' }), rows: [] }];
+
+    expect(pinProjectsFirst(groups, undefined).map((group) => group.key)).toEqual(['p:a', 'p:b']);
+    expect(pinProjectsFirst(groups, new Set()).map((group) => group.key)).toEqual(['p:a', 'p:b']);
   });
 
   it('groupSidebarRows_conversacionEnLaCarpetaDelProyectoCreadaFuera_vaSuelta', () => {
