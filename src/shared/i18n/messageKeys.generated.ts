@@ -943,6 +943,12 @@ export interface MessageValues {
   readonly "chat.scheduledTask.label": never;
   readonly "chat.scheduledTask.note": never;
   readonly "chat.scheduledTask.unnamed": never;
+  readonly "chat.search.close": never;
+  readonly "chat.search.counter": { readonly "current": string | number; readonly "total": string | number };
+  readonly "chat.search.label": never;
+  readonly "chat.search.next": never;
+  readonly "chat.search.none": never;
+  readonly "chat.search.previous": never;
   readonly "chat.sessionResult.label": never;
   readonly "chat.sessionResult.open": never;
   readonly "chat.sessionResult.status.closed": never;
@@ -1782,6 +1788,7 @@ export interface MessageValues {
   readonly "menu.action.appOpenSettings": never;
   readonly "menu.action.appToggleInspector": never;
   readonly "menu.action.appToggleSidebar": never;
+  readonly "menu.action.chatFind": never;
   readonly "menu.action.conversationNew": never;
   readonly "menu.action.conversationNextNeeding": never;
   readonly "menu.action.openWindowError": never;

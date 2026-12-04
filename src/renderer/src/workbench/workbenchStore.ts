@@ -2889,7 +2889,9 @@ export function createWorkbenchStore(mage: MageClient) {
         if (tab !== undefined && tab.resumeSessionId === undefined) return {};
         const yaHidratado = vivos[0] !== undefined && blocks[0] !== undefined && vivos[0].id === blocks[0].id;
         if (yaHidratado) return {};
-        return { blocksByChat: { ...s.blocksByChat, [tabId]: [...blocks, ...vivos] } };
+        // Una conversación grande se hidrata primero con su cola y después con todo: lo hidratado antes se sustituye.
+        const enVivo = vivos.filter((b) => !b.id.startsWith(TRANSCRIPT_BLOCK_ID_PREFIX));
+        return { blocksByChat: { ...s.blocksByChat, [tabId]: [...blocks, ...enVivo] } };
       });
     },
 

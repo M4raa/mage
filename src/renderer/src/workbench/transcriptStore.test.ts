@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { foreignText, localized, USER_FACING_MARK, UserFacingError } from '@shared/i18n/localizedText';
 import type { TranscriptBatch, TranscriptEntry } from '@shared/transcripts';
-import { applyTranscriptBatch, disposeTranscriptStore, transcriptStoreForTab, type TranscriptStoreState } from './transcriptStore';
+import type { TranscriptBatchPayload } from '@shared/ipc';
+import { applyTranscriptBatch, createTranscriptBatchHub, disposeTranscriptStore, transcriptStoreForTab, type TranscriptStoreState } from './transcriptStore';
 import { makeEntry } from '@testing/transcriptEntry';
 
 // Estado minimo que necesita el acumulador (el resto del store no interviene).
@@ -44,6 +45,30 @@ describe('applyTranscriptBatch', () => {
 
     expect(second.entries?.map((e) => e.index)).toEqual([0, 1]);
     expect(second.isFinal).toBe(true);
+  });
+
+  it('applyTranscriptBatch_loteCola_tieneElFinalSinDarLaLecturaPorCompleta', () => {
+    const previo: Accumulated = { ...EMPTY, entries: [entry(9)] };
+
+    const patch = applyTranscriptBatch(previo, { transcriptId: 'lectura-1', batch: batch([entry(5), entry(6)], false, { tail: true, reset: true }) });
+
+    expect(patch.entries?.map((e) => e.index)).toEqual([5, 6]);
+    expect({ tailOnly: patch.tailOnly, isFinal: patch.isFinal }).toEqual({ tailOnly: true, isFinal: false });
+  });
+
+  it('applyTranscriptBatch_ramaEnteraTrasLaCola_laSustituyeYCompleta', () => {
+    const cola: Accumulated = { ...EMPTY, entries: [entry(5), entry(6)] };
+
+    const patch = applyTranscriptBatch(cola, { transcriptId: 'lectura-1', batch: batch([entry(0), entry(1), entry(5), entry(6)], true, { reset: true }) });
+
+    expect(patch.entries?.map((e) => e.index)).toEqual([0, 1, 5, 6]);
+    expect({ tailOnly: patch.tailOnly, isFinal: patch.isFinal }).toEqual({ tailOnly: false, isFinal: true });
+  });
+
+  it('applyTranscriptBatch_loteIntermedioDesdeElPrincipio_aunSinElFinal', () => {
+    const patch = applyTranscriptBatch(EMPTY, { transcriptId: 'lectura-1', batch: batch([entry(0)]) });
+
+    expect({ tailOnly: patch.tailOnly, isFinal: patch.isFinal }).toEqual({ tailOnly: false, isFinal: false });
   });
 
   it('applyTranscriptBatch_error_cierraLaCargaConElMensaje', () => {
@@ -134,6 +159,40 @@ describe('reemplazo de historial truncado', () => {
     expect(patch.errors).toEqual([]);
     expect(patch.totalLinesSoFar).toBe(0);
     expect(patch.tailPosition).toEqual({ bytesRead: 0, rawLineNumber: 0, totalLinesSoFar: 0 });
+  });
+});
+
+describe('createTranscriptBatchHub', () => {
+  it('hub_variosOyentes_unaSolaSuscripcionAlCanalYCadaUnoRecibeElLote', () => {
+    let channel: ((payload: TranscriptBatchPayload) => void) | null = null;
+    const subscribe = vi.fn((listener: (payload: TranscriptBatchPayload) => void) => { channel = listener; return () => {}; });
+    const hub = createTranscriptBatchHub(subscribe);
+    const a = vi.fn();
+    const b = vi.fn();
+
+    hub.add(a);
+    hub.add(b);
+    channel!({ transcriptId: 'x' });
+
+    expect(subscribe).toHaveBeenCalledTimes(1);
+    expect(a).toHaveBeenCalledWith({ transcriptId: 'x' });
+    expect(b).toHaveBeenCalledWith({ transcriptId: 'x' });
+  });
+
+  it('hub_ultimoOyenteFuera_cancelaLaSuscripcionYLaRehaceAlVolver', () => {
+    const unsubscribe = vi.fn();
+    const subscribe = vi.fn(() => unsubscribe);
+    const hub = createTranscriptBatchHub(subscribe);
+    const removeA = hub.add(vi.fn());
+    const removeB = hub.add(vi.fn());
+
+    removeA();
+    expect(unsubscribe).not.toHaveBeenCalled();
+    removeB();
+    hub.add(vi.fn());
+
+    expect(unsubscribe).toHaveBeenCalledTimes(1);
+    expect(subscribe).toHaveBeenCalledTimes(2);
   });
 });
 

@@ -14,6 +14,7 @@ import { resolveKeyEvent } from './resolver';
 import type { KeyEventLike } from './keyParser';
 import { isMacPlatform } from './platform';
 import { focusSidebarSearch, revealSidebarPanel } from '../sidebarFocus';
+import { requestChatFind } from '../useChatSearch';
 import { hasPendingQuestion } from '../engineBlocks';
 import { hasOpenLocalPopover } from '../localPopovers';
 import { notify, reportActionError } from '../notificationStore';
@@ -111,6 +112,9 @@ function runGlobalAction(actionId: string): void {
       focusSidebarSearch();
       return;
     }
+    case 'chat.find':
+      requestChatFind(store.activeTabId);
+      return;
     case 'permission.allow':
       store.answerActivePermission({ behavior: 'allow' });
       return;

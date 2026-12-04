@@ -1,4 +1,4 @@
-import { createContext, forwardRef, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createContext, forwardRef, memo, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Virtuoso, type Components, type ScrollerProps, type VirtuosoHandle } from 'react-virtuoso';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
@@ -48,6 +48,10 @@ import type { Block, BlockDocument, ImageAttachment } from '../types';
 import { DOCUMENT_KIND_ICON } from './DocumentChips';
 import { classifySystemWrapper } from '@shared/systemWrappers';
 import { firstVisibleRow, restoreLocation, type ChatScrollSpot, type RestoreLocation } from '../chatScrollMemory';
+import { anchorAt, anchorIncludingRow, anchorOneTramoUp, chatWindowStart, type ChatWindowAnchor } from '../chatWindow';
+import { useChatSearch, type ChatSearch } from '../useChatSearch';
+import { clearChatSearchHighlights, highlightChatSearch, revealRange } from '../chatSearchHighlight';
+import { ChatSearchBar } from './ChatSearchBar';
 import { AT_BOTTOM_PX, INITIAL_ANCHOR, appendedTailKeys, nextListAnchor, resetAway, settleAtBottom, watchChatBottom, type AwayState, type FrameApi, type ListAnchor } from '../chatListAnchor';
 import { DISCLOSURE_VARIANTS, MOTION_S } from '../motionPresets';
 import { RecentProjects } from './RecentProjects';
@@ -72,6 +76,7 @@ export function BlockChat(): React.JSX.Element {
   const useTranscript = usePaneTranscriptStore();
   const transcriptFinal = useTranscript((s) => s.isFinal);
   const transcriptError = useTranscript((s) => s.errorMessage);
+  const continueEarlier = useTranscript((s) => s.continueEarlier);
   const missingProvider = useWorkbenchStore((s) => s.missingConversationByChat[activeTabId]);
   const allBlocks = useWorkbenchStore((s) => s.blocksByChat[activeTabId] ?? EMPTY);
   useHydrateFromTranscript();
@@ -88,7 +93,9 @@ export function BlockChat(): React.JSX.Element {
   // La línea de estado se ve todo el turno: con las herramientas fuera del hilo, es lo único que dice que el
   // agente sigue trabajando.
   const turnLive = status === 'streaming' || status === 'needs_permission';
-  const rows = useMemo(() => chatRows(blocks, turnLive), [blocks, turnLive]);
+  const allRows = useMemo(() => chatRows(blocks, turnLive), [blocks, turnLive]);
+  const chatWindow = useChatWindow(activeTabId, allRows);
+  const { rows, loadEarlier } = chatWindow;
   const liveThinking = useMemo(() => currentThinkingTurn(allBlocks), [allBlocks]);
   const turnSummary = useMemo(() => currentTurnSummary(allBlocks), [allBlocks]);
   // Tool en curso: el indicador dice QUE esta haciendo ("Ejecutando Write…") en vez de un generico.
@@ -104,13 +111,25 @@ export function BlockChat(): React.JSX.Element {
   const enteringKeys = useEnteringRowKeys(mountKey, rows);
   const expandedRows = useExpandedRowsStore(activeTabId);
   const restore = useRestoreLocation(mountKey, activeTabId, rows);
-  const { virtuosoRef, onScrollerRef, followOutput, away, jumpToEnd } = useChatAutoScroll({
+  const { virtuosoRef, onScrollerRef, followOutput, away, jumpToEnd, scroller, revealRow } = useChatAutoScroll({
     tabId: activeTabId,
     restoring: restore !== null,
     tailSize,
     turnLive,
     resetKey: stickResetKey(activeTabId, blocks),
   });
+  const { search, refreshHighlights } = useThreadSearch(activeTabId, allRows, chatWindow, { scroller, revealRow });
+  const focusPrompt = useWorkbenchStore((s) => s.focusPrompt);
+  const closeSearch = useCallback(() => {
+    search.close();
+    focusPrompt();
+  }, [search, focusPrompt]);
+  const onItemsRendered = useCallback((items: readonly unknown[]) => {
+    if (items.length === 0) return;
+    // Con las primeras filas de la cola montadas, lo anterior de una conversación grande ya puede cruzar el IPC.
+    continueEarlier();
+    refreshHighlights();
+  }, [continueEarlier, refreshHighlights]);
   const lastRow = rows[rows.length - 1];
   const lastRowKey = lastRow === undefined ? null : rowKey(lastRow);
   const footerContext = useMemo<ChatListContext>(
@@ -127,7 +146,8 @@ export function BlockChat(): React.JSX.Element {
   }
 
   return (
-    <div className="relative flex min-h-0 flex-1 flex-col">
+    // `data-chat-rows`: filas de la ventana pintada; el harness lo lee para ver que subir carga un tramo más.
+    <div className="relative flex min-h-0 flex-1 flex-col" data-chat-rows={rows.length}>
       {/* Región viva (solo lectores): anuncia el cambio de estado del turno, no cada delta. Va fuera del
           scroller de la lista virtual. */}
       <div className="sr-only" role="status" aria-live="polite">
@@ -148,6 +168,8 @@ export function BlockChat(): React.JSX.Element {
           // se mantenía ahí al crecer la lista aunque `followOutput` dijera que no. El margen de 80 px lo lleva `watchChatBottom`.
           atBottomThreshold={AT_BOTTOM_PX}
           followOutput={followOutput}
+          startReached={loadEarlier}
+          itemsRendered={onItemsRendered}
           scrollerRef={onScrollerRef}
           components={CHAT_LIST_COMPONENTS}
           context={footerContext}
@@ -156,6 +178,9 @@ export function BlockChat(): React.JSX.Element {
       </ExpandedRowsContext.Provider>
       {/* Subido a leer, un botón en el centro, justo encima del input, lleva al final y vuelve a seguirlo. */}
       {away && <JumpToEndButton onClick={jumpToEnd} />}
+      {search.open && (
+        <ChatSearchBar query={search.query} current={search.current} total={search.total} focusToken={search.focusToken} onQueryChange={search.setQuery} onStep={search.step} onClose={closeSearch} />
+      )}
       </ReferenceContext.Provider>
     </div>
   );
@@ -227,6 +252,106 @@ function ChatFooter({ context }: { readonly context: ChatListContext }): React.J
   );
 }
 
+// Primera fila pintada de cada pestaña, por clave (ver `chatWindow.ts`). Solo en memoria, como `scrollSpotByTab`: al
+// volver a una pestaña en la que se subió, la ventana sigue abierta hasta donde se dejó.
+const windowAnchorByTab = new Map<string, ChatWindowAnchor>();
+
+interface ChatWindow {
+  readonly rows: readonly ChatRow[];
+  // Índice en `allRows` de la primera fila pintada.
+  readonly start: number;
+  readonly loadEarlier: () => void;
+  // Abre la ventana hasta la fila `index` de `allRows` (saltar a una coincidencia de la búsqueda).
+  readonly includeRow: (index: number) => void;
+}
+
+// Las filas que se pintan: el último tramo y, cada vez que la lista llega arriba, uno más.
+function useChatWindow(tabId: string, allRows: readonly ChatRow[]): ChatWindow {
+  const [, setWidened] = useState(0);
+  const keys = useMemo(() => allRows.map(rowKey), [allRows]);
+  const start = chatWindowStart(keys, windowAnchorByTab.get(tabId) ?? null);
+  // Se fija el ancla: lo que llegue después (detrás o delante) no mueve la ventana.
+  const anchor = anchorAt(keys, start);
+  if (anchor !== null) windowAnchorByTab.set(tabId, anchor);
+  const rows = useMemo(() => (start === 0 ? allRows : allRows.slice(start)), [allRows, start]);
+  const widenTo = useCallback((anchor: ChatWindowAnchor | null) => {
+    if (anchor === null || anchor.key === keys[start]) return;
+    windowAnchorByTab.set(tabId, anchor);
+    setWidened((n) => n + 1);
+  }, [keys, start, tabId]);
+  const loadEarlier = useCallback(() => widenTo(anchorOneTramoUp(keys, start)), [widenTo, keys, start]);
+  const includeRow = useCallback((index: number) => widenTo(anchorIncludingRow(keys, start, index)), [widenTo, keys, start]);
+  return { rows, start, loadEarlier, includeRow };
+}
+
+// Fotogramas que se espera a que la fila de una coincidencia aparezca tras saltar a ella.
+const REVEAL_RETRY_FRAMES = 30;
+
+// La búsqueda (Ctrl+F) conectada al hilo: saltar a una coincidencia abre primero la ventana hasta su fila y, con ella
+// pintada, la lleva a la vista; el resaltado se recalcula sobre lo pintado (también al desplazarse, vía `itemsRendered`).
+function useThreadSearch(
+  tabId: string,
+  allRows: readonly ChatRow[],
+  chatWindow: ChatWindow,
+  scroll: { readonly scroller: HTMLElement | null; readonly revealRow: (index: number) => void },
+): { readonly search: ChatSearch; readonly refreshHighlights: () => void } {
+  const search = useChatSearch(tabId, allRows, rowKey);
+  const owner = useId();
+  const pendingRevealRef = useRef(false);
+  const [pendingRow, setPendingRow] = useState<number | null>(null);
+  const { open, query, hit, revealToken } = search;
+  const { start, includeRow } = chatWindow;
+  const { scroller, revealRow } = scroll;
+  // Solo al pedir un salto (escribir, Intro, Mayús+Intro), no cada vez que el turno en vivo cambia las filas.
+  useEffect(() => {
+    if (open && hit !== null) setPendingRow(hit.rowIndex);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `revealToken` es el disparador; `hit` es el de ese mismo render
+  }, [revealToken]);
+  useEffect(() => {
+    if (pendingRow === null) return undefined;
+    if (pendingRow < start) {
+      includeRow(pendingRow);
+      return undefined;
+    }
+    pendingRevealRef.current = true;
+    // Un fotograma después: si la ventana acaba de abrirse, Virtuoso aún no ha aplicado sus filas nuevas.
+    const frame = requestAnimationFrame(() => {
+      setPendingRow(null);
+      revealRow(pendingRow - start);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [pendingRow, start, includeRow, revealRow]);
+  const refreshHighlights = useCallback((): boolean => {
+    if (!open || scroller === null) {
+      clearChatSearchHighlights(owner);
+      return false;
+    }
+    const range = highlightChatSearch(owner, scroller, query, hit === null ? null : { rowKey: hit.rowKey, occurrence: hit.occurrence });
+    if (range === null || !pendingRevealRef.current) return range !== null;
+    pendingRevealRef.current = false;
+    revealRange(scroller, range);
+    return true;
+  }, [open, scroller, query, hit, owner]);
+  useEffect(() => {
+    refreshHighlights();
+  }, [refreshHighlights]);
+  // Tras un salto, hasta que la fila de la coincidencia está montada (Virtuoso la pinta en los fotogramas siguientes y
+  // `itemsRendered` no avisa si las filas montadas no cambian), se reintenta por fotograma, con tope.
+  useEffect(() => {
+    if (!open || hit === null) return undefined;
+    let frames = REVEAL_RETRY_FRAMES;
+    let frame = 0;
+    const retry = (): void => {
+      if (!pendingRevealRef.current || refreshHighlights() || --frames <= 0) return;
+      frame = requestAnimationFrame(retry);
+    };
+    frame = requestAnimationFrame(retry);
+    return () => cancelAnimationFrame(frame);
+  }, [open, hit, revealToken, refreshHighlights]);
+  useEffect(() => () => clearChatSearchHighlights(owner), [owner]);
+  return { search, refreshHighlights };
+}
+
 // Ancla de la lista: sube `firstItemIndex` al anteponer historial y cuenta una «generacion» cuando el
 // contenido se sustituye (la lista se remonta). Cambiar de pestaña la reinicia.
 function useListAnchor(activeTabId: string, rows: readonly ChatRow[]): ListAnchor {
@@ -288,6 +413,9 @@ function useChatAutoScroll({ tabId, restoring, tailSize, turnLive, resetKey }: {
   // El usuario subió a propósito (rueda, teclas, barra): se enseña «ir al final».
   readonly away: boolean;
   readonly jumpToEnd: () => void;
+  readonly scroller: HTMLElement | null;
+  // Lleva la fila `index` (de las pintadas) al centro y deja de seguir el final, como si el usuario hubiera subido.
+  readonly revealRow: (index: number) => void;
 } {
   const virtuosoRef = useRef<VirtuosoHandle>(null);
   const stuckRef = useRef(true);
@@ -343,7 +471,14 @@ function useChatAutoScroll({ tabId, restoring, tailSize, turnLive, resetKey }: {
     scrollToLastRow(virtuosoRef.current);
     if (scroller !== null) settleAtBottom(scroller, stuckRef, BROWSER_FRAMES);
   }, [scroller]);
-  return { virtuosoRef, onScrollerRef, followOutput, away, jumpToEnd };
+  const revealRow = useCallback((index: number): void => {
+    stuckRef.current = false;
+    awayRef.current.away = true;
+    awayRef.current.downIntent = false;
+    setAway(true);
+    virtuosoRef.current?.scrollToIndex({ index, align: 'center', behavior: 'auto' });
+  }, []);
+  return { virtuosoRef, onScrollerRef, followOutput, away, jumpToEnd, scroller, revealRow };
 }
 
 // Dónde estaba el hilo de cada pestaña al irse. Solo en memoria (no se persiste ni va al store); no se borra al
@@ -466,7 +601,7 @@ function statusAnnouncement(t: Translate, status: string): string {
 }
 
 // Reconstruye los bloques de una conversación reanudada desde su transcripción, reutilizando la que ya carga el
-// transcriptStore. Solo hidrata cuando la lectura ha terminado (`isFinal`) y trae entradas, y la transcripción
+// transcriptStore. Solo hidrata cuando ya se tiene el final de la lectura (completa o solo su cola) y trae entradas, y la transcripción
 // cargada es la de esa sesión (no la de un subagente ni una apertura vieja). `hydrateBlocks` es idempotente:
 // un envío del usuario a mitad no se pisa.
 function useHydrateFromTranscript(): void {
@@ -480,7 +615,8 @@ function useHydrateFromTranscript(): void {
   // `lastParams.sessionId` del enfocado, nunca coincidía con el suyo y no hidrataba.
   const useTranscriptStore = usePaneTranscriptStore();
   const entries = useTranscriptStore((s) => s.entries);
-  const isFinal = useTranscriptStore((s) => s.isFinal);
+  // Con el final ya leído se pinta: una conversación grande llega primero por su cola y después entera.
+  const endLoaded = useTranscriptStore((s) => s.isFinal || s.tailOnly);
   const loadedSessionId = useTranscriptStore((s) => s.lastParams?.sessionId);
   const loadedAgentId = useTranscriptStore((s) => s.lastParams?.agentId);
   // Los pensamientos que guarda Mage (el CLI los persiste vacios). Si aun no han llegado, la
@@ -490,12 +626,12 @@ function useHydrateFromTranscript(): void {
   useEffect(() => {
     // No se exige que el chat esté vacío: si el usuario se adelantó a escribir, el historial se antepone a su
     // mensaje en vez de perderse. Volver a entrar aquí no duplica nada.
-    if (!isFinal || entries.length === 0) return;
+    if (!endLoaded || entries.length === 0) return;
     if (activeTabId.length === 0 || sessionId === undefined) return;
     // La transcripcion cargada debe ser la de la sesion de la pestana activa (y no la de un subagente).
     if (loadedAgentId !== undefined || loadedSessionId !== sessionId) return;
     hydrateBlocks(activeTabId, transcriptToBlocks(entries, thinkingTexts));
-  }, [isFinal, entries, thinkingTexts, activeTabId, sessionId, loadedSessionId, loadedAgentId, hydrateBlocks]);
+  }, [endLoaded, entries, thinkingTexts, activeTabId, sessionId, loadedSessionId, loadedAgentId, hydrateBlocks]);
 }
 
 // Estrella de cuatro puntas de la marca, parametrizada por centro y radio. La «cintura» sale medida del arte de
@@ -546,7 +682,9 @@ function ConversationLoadState({ text, loading = false }: { readonly text: strin
   return (
     <div role="status" className="flex flex-1 items-center justify-center gap-2 p-[16px_22px] text-center text-mg-muted">
       {loading && (
-        <span aria-hidden="true" className="animate-spin motion-reduce:animate-none">
+        // Caja cuadrada del tamaño del icono: con la altura de línea medía 16×19 y el giro, alrededor de su centro, lo
+        // desplazaba.
+        <span aria-hidden="true" className="flex size-[16px] shrink-0 items-center justify-center animate-spin motion-reduce:animate-none">
           <Icon name="refresh" size={16} />
         </span>
       )}

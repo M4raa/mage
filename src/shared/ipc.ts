@@ -177,6 +177,7 @@ export const IpcChannel = {
   WindowOpacitySet: 'window:opacity',
   TranscriptOpen: 'transcript:open',
   TranscriptCancel: 'transcript:cancel',
+  TranscriptContinue: 'transcript:continue',
   MemoryRead: 'memory:read',
   // Lectura y escritura con la ruta validada contra el cwd en main: es la única vía por la que el
   // renderer puede escribir un fichero del proyecto.
@@ -1196,6 +1197,9 @@ export interface MageApi {
   // conozca el id y se descarte. No espera a terminar de leer: los lotes y errores llegan por onTranscriptBatch.
   openTranscript(transcriptId: string, params: OpenTranscriptParams): Promise<void>;
   cancelTranscript(transcriptId: string): Promise<void>;
+  // Tras recibir y pintar la COLA de una lectura entera (lote `tail`), pide lo anterior: main no lo envía antes para que
+  // ese lote grande no se procese en el renderer antes del primer pintado.
+  continueTranscript(transcriptId: string): Promise<void>;
   onTranscriptBatch(listener: (payload: TranscriptBatchPayload) => void): () => void;
   // Ficheros .md crudos (el parseo va en el renderer); [] si el proyecto no tiene memoria.
   readMemory(params: ReadMemoryParams): Promise<readonly MemoryFile[]>;

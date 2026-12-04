@@ -64,6 +64,9 @@ export const TRANSCRIPT_TAIL_START: TranscriptTailPosition = { bytesRead: 0, raw
 export interface TranscriptBatch {
   // Primer lote tras detectar truncado: sustituye la lectura anterior, incluidos sus errores.
   readonly reset?: boolean;
+  // Las ÚLTIMAS entradas de una lectura entera, entregadas antes que nada para pintar pronto el final de una conversación
+  // grande (con `reset` y sin ser final); la rama entera llega después, también con `reset`.
+  readonly tail?: boolean;
   readonly entries: readonly TranscriptEntry[];
   readonly errors: readonly TranscriptParseError[];
   readonly isFinal: boolean; // true en el ultimo lote (fin de archivo)

@@ -805,3 +805,13 @@ select:focus-visible,
     animation: none;
   }
 }
+
+/* Coincidencias de la búsqueda dentro de la conversación (Ctrl+F): resaltado por la API de resaltados de CSS, sin tocar
+   el Markdown pintado. La actual, con el color de aviso entero. */
+::highlight(mg-chat-search) {
+  background-color: var(--color-mg-warn-bg);
+}
+::highlight(mg-chat-search-current) {
+  background-color: var(--color-mg-warn);
+  color: var(--color-mg-warn-ink);
+}
