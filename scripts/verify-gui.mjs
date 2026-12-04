@@ -2544,6 +2544,109 @@ const CHECKS = [
     },
   },
   {
+    // La pantalla de «Nuevo chat» reparte sus tarjetas en dos columnas con su título y su scroll: PROYECTOS (los creados a
+    // mano) y CARPETAS (las recientes). Pulsar un proyecto mete la conversación en él (con su carpeta, o en scratchpad si no
+    // la tiene); pulsar una carpeta fija la carpeta SIN asignar proyecto y suelta el que hubiera. Con el panel estrecho las
+    // columnas se apilan. Se siembran proyectos e historial (nunca los reales) y no se envía nada ni se arranca ninguna sesión.
+    name: 'Nuevo chat: proyectos y carpetas en dos columnas',
+    state: { tabs: 1 },
+    async run(page) {
+      await page.evaluate(() => window.__mageDev.store.getState().loadConversationHistory());
+      const previo = await page.evaluate(() => {
+        const s = window.__mageDev.store.getState();
+        return { conversationHistory: s.conversationHistory, allConversationHistory: s.allConversationHistory, tabs: s.tabs, settings: s.settings, loadConversationHistory: s.loadConversationHistory };
+      });
+      const viewportInicial = await page.evaluate(() => ({ width: window.innerWidth, height: window.innerHeight }));
+      const carpetaProyecto = fs.mkdtempSync(path.join(os.tmpdir(), 'mage-verify-dos-col-proyecto-'));
+      const carpetaA = fs.mkdtempSync(path.join(os.tmpdir(), 'mage-verify-dos-col-a-'));
+      const carpetaB = fs.mkdtempSync(path.join(os.tmpdir(), 'mage-verify-dos-col-b-'));
+      const cssPath = (ruta) => ruta.replace(/\\/g, '\\\\');
+      const leer = () => page.evaluate(() => {
+        const s = window.__mageDev.store.getState();
+        const tab = s.tabs.find((t) => t.id === s.activeTabId);
+        const normal = (value) => value.toLowerCase().replace(/\\/g, '/');
+        return {
+          cwd: tab?.cwd ?? null,
+          projectId: tab?.projectId ?? null,
+          enScratch: tab !== undefined && s.scratchRoots.some((root) => normal(tab.cwd).startsWith(`${normal(root)}/`)),
+          sesiones: s.settings.chatProjects.map((p) => p.sessionIds.length),
+        };
+      });
+      const columnas = () => page.evaluate(() => {
+        const caja = (selector) => {
+          const el = document.querySelector(selector);
+          if (el === null) return null;
+          const rect = el.getBoundingClientRect();
+          return { left: Math.round(rect.left), top: Math.round(rect.top), width: Math.round(rect.width), scroll: getComputedStyle(el.querySelector('[data-recent-scroll]') ?? el).overflowY, titulo: el.querySelector('[data-recent-title]')?.textContent ?? null };
+        };
+        return {
+          proyectos: caja('[data-recent-column="projects"]'),
+          carpetas: caja('[data-recent-column="folders"]'),
+          tarjetasProyecto: document.querySelectorAll('[data-recent-column="projects"] [data-new-chat-project]').length,
+          tarjetasCarpeta: document.querySelectorAll('[data-recent-column="folders"] [data-recent-project]').length,
+          carpetasEnProyectos: document.querySelectorAll('[data-recent-column="projects"] [data-recent-project]').length,
+        };
+      });
+      let medido = null;
+      try {
+        await page.evaluate(({ proyecto, a, b }) => {
+          const s = window.__mageDev.store.getState();
+          const base = { configDir: '', title: 't', privacy: 'shared', sizeBytes: 1, isScheduled: false };
+          const items = [{ ...base, sessionId: 'v-dc-a', cwd: a, updatedAtMs: 3 }, { ...base, sessionId: 'v-dc-b', cwd: b, updatedAtMs: 2 }];
+          window.__mageDev.store.setState({
+            loadConversationHistory: async () => undefined,
+            conversationHistory: items,
+            allConversationHistory: items.map((item) => ({ item, accountId: s.activeAccountId })),
+            settings: { ...s.settings, chatProjects: [
+              { id: 'vg-dc-con-carpeta', name: 'Con carpeta', instructions: '', cwd: proyecto, sessionIds: [] },
+              { id: 'vg-dc-sin-carpeta', name: 'Sin carpeta', instructions: '', cwd: null, sessionIds: [] },
+            ] },
+          });
+        }, { proyecto: carpetaProyecto, a: carpetaA, b: carpetaB });
+        await page.locator('[data-recent-project]').first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs }).catch(() => undefined);
+        // Con la ventana de la tanda van una junto a la otra; en la ventana mínima el panel mide menos de 560 px y se apilan
+        // (la segunda debajo de la primera).
+        const anchas = await columnas();
+        await page.setViewportSize({ width: 900, height: viewportInicial.height });
+        await page.waitForTimeout(CONFIG.settleMs * 2);
+        const estrecha = await columnas();
+        await page.setViewportSize(viewportInicial);
+        await page.waitForTimeout(CONFIG.settleMs * 2);
+        const inicial = await leer();
+        await page.locator(`[data-recent-column="folders"] [data-recent-project="${cssPath(carpetaA)}"]`).click({ timeout: 2000 }).catch(() => undefined);
+        await page.waitForTimeout(CONFIG.settleMs);
+        const trasCarpeta = await leer();
+        await page.locator('[data-new-chat-project="vg-dc-con-carpeta"]').click({ timeout: 2000 }).catch(() => undefined);
+        await page.waitForTimeout(CONFIG.settleMs);
+        const trasProyectoConCarpeta = await leer();
+        await page.locator(`[data-recent-column="folders"] [data-recent-project="${cssPath(carpetaB)}"]`).click({ timeout: 2000 }).catch(() => undefined);
+        await page.waitForTimeout(CONFIG.settleMs);
+        const trasCarpetaOtraVez = await leer();
+        await page.locator('[data-new-chat-project="vg-dc-sin-carpeta"]').click({ timeout: 2000 }).catch(() => undefined);
+        await page.waitForTimeout(CONFIG.settleMs);
+        const trasProyectoSinCarpeta = await leer();
+        medido = { anchas, estrecha, inicial, trasCarpeta, trasProyectoConCarpeta, trasCarpetaOtraVez, trasProyectoSinCarpeta };
+      } finally {
+        await page.setViewportSize(viewportInicial);
+        await page.evaluate((estado) => window.__mageDev.store.setState(estado), previo);
+        for (const dir of [carpetaProyecto, carpetaA, carpetaB]) fs.rmSync(dir, { recursive: true, force: true });
+        await page.waitForTimeout(CONFIG.settleMs);
+      }
+      const { anchas, estrecha } = medido;
+      const dosColumnas = anchas.proyectos !== null && anchas.carpetas !== null &&
+        anchas.proyectos.titulo === ui('history.recentProjects.projects') && anchas.carpetas.titulo === ui('history.recentProjects.folders') &&
+        anchas.proyectos.scroll === 'auto' && anchas.carpetas.scroll === 'auto' &&
+        anchas.proyectos.top === anchas.carpetas.top && anchas.proyectos.left < anchas.carpetas.left &&
+        anchas.tarjetasProyecto === 2 && anchas.tarjetasCarpeta === 2 && anchas.carpetasEnProyectos === 0;
+      const apiladas = estrecha.proyectos !== null && estrecha.carpetas !== null && estrecha.carpetas.top > estrecha.proyectos.top && estrecha.carpetas.left === estrecha.proyectos.left;
+      const carpeta = medido.trasCarpeta.cwd === carpetaA && medido.trasCarpeta.projectId === null && medido.trasCarpeta.sesiones.every((n) => n === 0);
+      const proyectoConCarpeta = medido.trasProyectoConCarpeta.projectId === 'vg-dc-con-carpeta' && medido.trasProyectoConCarpeta.cwd === carpetaProyecto;
+      const carpetaSueltaElProyecto = medido.trasCarpetaOtraVez.cwd === carpetaB && medido.trasCarpetaOtraVez.projectId === null;
+      const proyectoSinCarpeta = medido.trasProyectoSinCarpeta.projectId === 'vg-dc-sin-carpeta' && medido.trasProyectoSinCarpeta.enScratch;
+      return { ok: dosColumnas && apiladas && carpeta && proyectoConCarpeta && carpetaSueltaElProyecto && proyectoSinCarpeta, detail: JSON.stringify(medido) };
+    },
+  },
+  {
     // Tras elegir una carpeta en un chat nuevo, un botón junto a su ruta la quita y devuelve la conversación a una carpeta
     // temporal (scratchpad): en ella nace la sesión. La carpeta se elige por una tarjeta de reciente (el diálogo del SO no se
     // puede contestar por CDP); el historial se siembra, nunca el real. No se envía nada ni se arranca ninguna sesión.
@@ -14406,7 +14509,7 @@ const CHECKS = [
   {
     name: 'I: Historial agrupa chats en proyectos con reglas y aplicación',
     async run(page) {
-      await page.locator(`[data-chat-sidebar] [aria-label="${cssAttr(ui('sidebar.projects.create'))}"]`).click();
+      await page.locator('[data-chat-sidebar] [data-sidebar-new-project]').click();
       const editor = page.locator('[data-chat-project-editor]');
       await editor.getByLabel(ui('sidebar.projectEditor.name')).fill('Python');
       await editor.getByLabel(ui('sidebar.projectEditor.rules')).fill('Eres experto en Python');
@@ -14753,6 +14856,73 @@ const CHECKS = [
     },
   },
   {
+    // «Nuevo chat» y «Nuevo proyecto» van fijos arriba, con el buscador y los filtros; los proyectos y las conversaciones
+    // de debajo son la única zona con scroll. Con 40 fijadas la lista desborda: al desplazarla hasta el final los dos
+    // botones siguen en el mismo sitio. Se mide la caja, no se mira. Sin Enter ni CLI; el estado se siembra y se restaura.
+    name: 'Conversaciones: nuevo chat y nuevo proyecto fijos arriba, la lista con su scroll debajo',
+    state: { tabs: 1 },
+    async run(page) {
+      const previo = await seedSidebar(page);
+      try {
+        await page.evaluate(() => {
+          const store = window.__mageDev.store;
+          const s = store.getState();
+          const base = { configDir: '', title: 'fila', sizeBytes: 1000, isScheduled: false, cwd: 'C:\\vg\\fijadas' };
+          const fijadas = Array.from({ length: 40 }, (_, i) => ({ accountId: s.activeAccountId, item: { ...base, sessionId: `vg-fix-pin-${i}`, title: `Fijada ${i}`, updatedAtMs: Date.now() + i } }));
+          store.setState({
+            loadConversationHistory: async () => undefined,
+            allConversationHistory: fijadas,
+            settings: { ...s.settings, pinnedConversations: fijadas.map((row) => row.item.sessionId), archivedConversations: [], collapsedProjects: [], collapsedBranches: [] },
+          });
+        });
+        await page.waitForTimeout(CONFIG.settleMs * 2);
+        const medir = () => page.evaluate(() => {
+          const caja = (selector) => {
+            const rect = document.querySelector(selector)?.getBoundingClientRect() ?? null;
+            return rect === null ? null : { top: Math.round(rect.top), bottom: Math.round(rect.bottom), height: Math.round(rect.height) };
+          };
+          const lista = document.querySelector('[data-sidebar-list]');
+          const fuera = (selector) => { const el = document.querySelector(selector); return el !== null && lista !== null && !lista.contains(el); };
+          return {
+            chat: caja('[data-sidebar-new-chat]'),
+            proyecto: caja('[data-sidebar-new-project]'),
+            lista: caja('[data-sidebar-list]'),
+            chatFueraDeLaLista: fuera('[data-sidebar-new-chat]'),
+            proyectoFueraDeLaLista: fuera('[data-sidebar-new-project]'),
+            buscadorFueraDeLaLista: fuera('[data-sidebar-search]'),
+            desborda: lista !== null && lista.scrollHeight > lista.clientHeight + 1,
+            scroll: Math.round(lista?.scrollTop ?? 0),
+          };
+        });
+        const antes = await medir();
+        await page.evaluate(() => { const lista = document.querySelector('[data-sidebar-list]'); if (lista !== null) lista.scrollTop = lista.scrollHeight; });
+        await page.waitForTimeout(CONFIG.settleMs);
+        const despues = await medir();
+        const fijos = antes.chat !== null && antes.proyecto !== null && antes.lista !== null && despues.chat !== null && despues.proyecto !== null &&
+          antes.chatFueraDeLaLista && antes.proyectoFueraDeLaLista && antes.buscadorFueraDeLaLista &&
+          antes.chat.bottom <= antes.lista.top && antes.proyecto.bottom <= antes.lista.top &&
+          antes.chat.top === despues.chat.top && antes.proyecto.top === despues.proyecto.top &&
+          antes.chat.height > 0 && antes.proyecto.height > 0;
+        // Con la lista desplazada, «Nuevo proyecto» abre su editor y el editor queda a la vista.
+        await page.locator('[data-sidebar-new-project]').click({ timeout: CONFIG.actionTimeoutMs }).catch(() => undefined);
+        await page.waitForTimeout(CONFIG.settleMs);
+        const editor = await page.evaluate(() => {
+          const el = document.querySelector('[data-chat-project-editor]');
+          const lista = document.querySelector('[data-sidebar-list]');
+          if (el === null || lista === null) return { abierto: false, enVista: false };
+          const rect = el.getBoundingClientRect();
+          const box = lista.getBoundingClientRect();
+          return { abierto: true, enVista: rect.top >= box.top - 1 && rect.top < box.bottom };
+        });
+        await page.locator('[data-chat-project-editor] button[type="button"]').last().click({ timeout: 1000 }).catch(() => undefined);
+        const ok = fijos && antes.desborda && despues.scroll > 0 && editor.abierto && editor.enVista;
+        return { ok, detail: JSON.stringify({ antes, despues, editor }) };
+      } finally {
+        await restoreSidebar(page, previo);
+      }
+    },
+  },
+  {
     name: 'Lateral: Ctrl+K enfoca el buscador del lateral',
     async run(page) {
       await page.evaluate(() => window.__mageDev.store.getState().focusPrompt());
@@ -15083,12 +15253,13 @@ const CHECKS = [
         await page.locator('[data-recent-project]').first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
         const medido = await page.evaluate(() => ({
           tarjetas: document.querySelectorAll('[data-recent-project]').length,
-          lista: document.querySelectorAll('[data-recent-projects-list] [data-recent-folder]').length,
-          alto: document.querySelector('[data-recent-projects-list]')?.clientHeight ?? 0,
-          conScroll: (() => { const el = document.querySelector('[data-recent-projects-list]'); return el !== null && el.scrollHeight > el.clientHeight + 1 && getComputedStyle(el).overflowY === 'auto'; })(),
+          lista: document.querySelectorAll('[data-recent-column="folders"] [data-recent-folder]').length,
+          alto: document.querySelector('[data-recent-column="folders"] [data-recent-scroll]')?.clientHeight ?? 0,
+          conScroll: (() => { const el = document.querySelector('[data-recent-column="folders"] [data-recent-scroll]'); return el !== null && el.scrollHeight > el.clientHeight + 1 && getComputedStyle(el).overflowY === 'auto'; })(),
         }));
-        // La lista no pasa de unas cinco filas; con más, scroll.
-        const ok = medido.tarjetas > 0 && medido.tarjetas <= 8 && medido.lista === Math.min(10, 18 - medido.tarjetas) && medido.alto <= 130 && (medido.lista <= 5 || medido.conScroll);
+        // Las comprobadas van delante (8 como mucho) y las del historial detrás, todas en la columna de carpetas: con más de
+        // las que caben, scroll en la columna y no una pantalla más larga.
+        const ok = medido.tarjetas > 0 && medido.tarjetas <= 8 && medido.lista === Math.min(10, 18 - medido.tarjetas) && medido.alto <= 262 && medido.conScroll;
         return { ok, detail: JSON.stringify(medido) };
       } finally {
         await page.evaluate((estado) => window.__mageDev.store.setState(estado), previo);

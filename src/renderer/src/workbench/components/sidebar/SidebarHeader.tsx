@@ -7,23 +7,48 @@ export interface SidebarHeaderProps {
   readonly filter: SidebarFilter;
   readonly onFilter: (filter: SidebarFilter) => void;
   readonly onNewConversation: () => void;
-  // Clic derecho en «＋»: el diálogo de cuenta, carpeta, proveedor y modelo.
+  // Clic derecho en «Nuevo chat»: el diálogo de cuenta, carpeta, proveedor y modelo.
   readonly onNewWithOptions: () => void;
+  readonly onNewProject: () => void;
   // Contadores del selector («Todas» no lleva).
   readonly openCount: number;
   readonly needCount: number;
   readonly hiddenCount: number;
 }
 
-// Cabecera del lateral: buscador (Ctrl/Cmd+K) + «＋», el selector Todas / Abiertas / Te necesitan y, si algo se
-// oculta, el aviso.
+const NEW_BUTTON_CLASS = 'flex h-[28px] min-w-0 flex-1 items-center justify-center gap-[6px] rounded-mg-ctl px-[8px] text-ui-md';
+
+// Cabecera fija del lateral (no se desplaza con la lista): «Nuevo chat» y «Nuevo proyecto», el buscador (Ctrl/Cmd+K),
+// el selector Todas / Abiertas / Te necesitan y, si algo se oculta, el aviso.
 export function SidebarHeader(props: SidebarHeaderProps): React.JSX.Element {
   const t = useT();
   const { filter, onFilter, hiddenCount } = props;
   const shortcut = isMacPlatform() ? '⌘K' : 'Ctrl K';
   const setQuery = (query: string): void => onFilter({ ...filter, query });
   return (
-    <div className="flex flex-col gap-[8px] border-b border-mg-border-subtle p-[10px_10px_8px]">
+    <div className="flex flex-none flex-col gap-[8px] border-b border-mg-border-subtle p-[10px_10px_8px]">
+      <div className="flex gap-[6px]">
+        <button
+          data-sidebar-new-chat="true"
+          onClick={props.onNewConversation}
+          onContextMenu={(e) => {
+            e.preventDefault();
+            props.onNewWithOptions();
+          }}
+          className={`${NEW_BUTTON_CLASS} bg-mg-sel text-mg-sel-ink hover:bg-mg-hover`}
+        >
+          <Icon name="plus" size={14} />
+          <span className="truncate">{t('sidebar.newConversation')}</span>
+        </button>
+        <button
+          data-sidebar-new-project="true"
+          onClick={props.onNewProject}
+          className={`${NEW_BUTTON_CLASS} border border-mg-border-ctrl text-mg-body hover:bg-mg-hover`}
+        >
+          <Icon name="folder" size={14} />
+          <span className="truncate">{t('sidebar.projects.create')}</span>
+        </button>
+      </div>
       <div className="flex gap-[6px]">
         <div className="flex h-[28px] min-w-0 flex-1 items-center gap-[6px] rounded-mg-ctl border border-mg-border-ctrl bg-mg-window px-[8px] focus-within:border-mg-border-pop">
           <span aria-hidden="true" className="text-ui-md text-mg-muted">⌕</span>
@@ -41,18 +66,6 @@ export function SidebarHeader(props: SidebarHeaderProps): React.JSX.Element {
             <kbd aria-hidden="true" className="flex-none whitespace-nowrap font-mono text-ui-xs text-mg-muted">{shortcut}</kbd>
           )}
         </div>
-        <button
-          onClick={props.onNewConversation}
-          onContextMenu={(e) => {
-            e.preventDefault();
-            props.onNewWithOptions();
-          }}
-          aria-label={t('sidebar.newConversation')}
-          data-tip={t('sidebar.newConversation')}
-          className="grid h-[28px] w-[28px] flex-none place-items-center rounded-mg-ctl bg-mg-sel text-mg-sel-ink hover:bg-mg-hover"
-        >
-          <Icon name="plus" size={14} />
-        </button>
       </div>
       <ScopeSwitch {...props} />
       {hiddenCount > 0 && (
