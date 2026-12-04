@@ -13,9 +13,9 @@ import { attrReader, decodeXml, firstXmlElement, xmlElements, type XmlElement } 
 // así que una entrada que mienta no crece más), y solo se extraen las partes que hacen falta. Los nombres de las
 // entradas no se usan como ruta de disco: solo se comparan con las partes pedidas, así que no hay zip-slip.
 //
-// ponytail: las fechas salen como número de serie (45992) y los números tal como se guardaron, sin el formato de celda:
-// darles formato exige leer `styles.xml` y sus `numFmt`. Se añade si el usuario lo pide. Las celdas combinadas salen en
-// su primera celda. Es síncrono en main (hasta MAX_XLSX_BYTES): si se nota en libros enormes, pasa a un worker.
+// Las fechas salen como número de serie (45992) y los números tal como se guardaron, sin el formato de celda
+// (darles formato exige leer `styles.xml` y sus `numFmt`). Las celdas combinadas salen en su primera celda. Es
+// síncrono en main (hasta MAX_XLSX_BYTES).
 
 const MIB = 1024 * 1024;
 

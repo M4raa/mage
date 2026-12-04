@@ -42,7 +42,7 @@ export interface ProjectFileDeps {
   // Rutas de FUERA del cwd que aun asi se abren (hoy: los planes del CLI en `<configDir>/plans`). Se
   // inyecta porque el whitelisting por patron vive en main, junto al resto de fronteras de IPC.
   readonly isAllowedOutsideCwd: (path: string) => boolean;
-  // Rutas de fuera que el usuario APROBO en esta ejecucion (P-028, 15): la pregunta la hace main con
+  // Rutas de fuera que el usuario APROBÓ en esta ejecución: la pregunta la hace main con
   // un dialogo nativo sobre la ruta que resolvio el mismo, nunca un flag que mande el renderer.
   readonly isApprovedOutside: (path: string) => boolean;
   // Rutas de fuera que una conversación de esta ejecución vio, creó o editó con una herramienta: las decide main con lo que
