@@ -19,7 +19,7 @@ describe('resolveDefaultModel', () => {
   });
 
   it('configuradoPorProveedor_ganaSobreTodoLoDemas', () => {
-    // F3: es una eleccion explicita del usuario PARA ese proveedor; si no ganara, configurar
+    // Es una elección explícita del usuario PARA ese proveedor; si no ganara, configurar
     // "gemini-2.5-pro" no serviria de nada en cuanto se hubiera tocado otro modelo.
     expect(
       resolveDefaultModel({

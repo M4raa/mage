@@ -15,10 +15,8 @@ import type { AccountInfo } from '@shared/accounts';
 import { CODEX_PROVIDER_ID } from '@shared/providers';
 import { makeEntry } from '@testing/transcriptEntry';
 
-// El store alcanzaba `window.mage` directamente en 18 sitios, asi que estas 850 lineas de orquestacion
-// no tenian una sola red — y ahi vivia el bug de `closeTab`. Con el cliente inyectado (decision A1) se
-// puede montar con un doble y probar el CABLEADO, que es justo lo que los tests de logica pura NO ven:
-// I11 dejo `verify:gui` en 35/67 con 1.826 unitarios en verde.
+// Con el cliente IPC inyectado, el store se monta con un doble y se prueba el CABLEADO, que es justo lo que los tests
+// de lógica pura no ven.
 
 function tab(id: string, over: Partial<Tab> = {}): Tab {
   return {
@@ -46,8 +44,8 @@ function fakeMage(over: Partial<MageApi> = {}): MageApi {
   });
 }
 
-// Borradores por pestaña (auditoria B.1.2): antes vivian como estado local del `PromptBar`, que no se
-// remonta al cambiar de pestaña, asi que el texto de A se enviaba a B.
+// Borradores por pestaña: si vivieran como estado local del `PromptBar`, que no se remonta al cambiar de pestaña, el
+// texto de A se enviaría a B.
 describe('setDraft', () => {
   it('refreshAccounts_confirmacionTardia_actualizaLoginSinRetrasarLista', async () => {
     const info: AccountInfo = { configDir: '/codex-test', name: 'test', providerId: 'codex', authKind: 'subscription',
@@ -326,7 +324,7 @@ describe('restartSessionForSkills', () => {
 
 describe('closeTab', () => {
   it('closeTab_pestanaConEstadoDeMotor_limpiaTodosSusMapas', async () => {
-    // B12: se limpiaban diez mapas y faltaban `turnStartByChat` y `lastActivityByChat`.
+    // Hay que limpiar todos los mapas por pestaña, también `turnStartByChat` y `lastActivityByChat`.
     const store = createWorkbenchStore(fakeMage({ closeSession: vi.fn().mockResolvedValue({ background: false }), saveWorkspace: vi.fn().mockResolvedValue(undefined), listConversations: vi.fn().mockResolvedValue([]) }));
     store.setState({
       tabs: [tab('a'), tab('b')],
@@ -353,7 +351,7 @@ describe('closeTab', () => {
   });
 
   it('closeTab_conSesionViva_esperaAQueElCliPareAntesDeResolver', async () => {
-    // B17: se hacia `void stop()`. Desde F2.4 el cierre lo decide main, y se sigue esperando, asi que borrar la conversacion corria contra un fichero aun abierto.
+    // El cierre lo decide main y se ESPERA a que pare: con `void stop()`, borrar la conversación correría contra un fichero aún abierto.
     let paradoCon: string | null = null;
     let resolverStop: (() => void) | undefined;
     const closeSession = vi.fn().mockImplementation((sessionId: string) => {
@@ -381,7 +379,7 @@ describe('closeTab', () => {
   });
 
   it('closeTab_mainDiceSesionInexistente_noAvisaPorqueEsUnaAusenciaIdempotente', async () => {
-    // F3.3b-2: el error ya es un UserFacingError y se pinta en el idioma de la interfaz; se reconoce por su castellano base, no por lo pintado.
+    // El error es un UserFacingError y se pinta en el idioma de la interfaz; se reconoce por su castellano base, no por lo pintado.
     const missing = new UserFacingError(localized('errors.engine.sessionMissing', { sessionId: 's-a' }));
     const closeSession = vi.fn().mockRejectedValue(new Error(`Error invoking remote method 'session:close': Error: ${missing.message}`));
     const store = createWorkbenchStore(fakeMage({ closeSession, saveWorkspace: vi.fn().mockResolvedValue(undefined), listConversations: vi.fn().mockResolvedValue([]) }));
@@ -582,7 +580,7 @@ describe('sesiones en segundo plano', () => {
   });
 
   it('handleEvent_sessionInitDeCodex_reenviaLasPreferenciasParaLigarlasALaConversacion', () => {
-    // F2.1: lo elegido antes del arranque se guardó con el id de sesión de Mage; al llegar el hilo, main ya
+    // Lo elegido antes del arranque se guardó con el id de sesión de Mage; al llegar el hilo, main ya
     // conoce la conversación y el reenvío lo deja donde se leerá al reabrir.
     const saveConversationPrefs = vi.fn().mockResolvedValue(undefined);
     const store = createWorkbenchStore(fakeMage({ saveConversationPrefs, saveWorkspace: vi.fn().mockResolvedValue(undefined) }));
@@ -590,7 +588,7 @@ describe('sesiones en segundo plano', () => {
 
     store.getState().handleEvent('s-a', { kind: 'session_init', sessionId: 'thread-1', model: 'gpt-6-luna', tools: [], mcpServers: [], slashCommands: [], skills: [], plugins: [], pluginErrors: [] });
 
-    // Devolución 19: se guardan bajo la conversación (el hilo), no bajo el UUID de la sesión de Mage.
+    // Se guardan bajo la conversación (el hilo), no bajo el UUID de la sesión de Mage.
     expect(saveConversationPrefs).toHaveBeenCalledWith({ sessionId: 'thread-1', prefs: expect.objectContaining({ model: 'gpt-6-luna', effort: 'low' }) as unknown });
   });
 
@@ -797,7 +795,7 @@ describe('sesiones en segundo plano', () => {
   });
 
   it('handleEvent_segundoPlanoCaducadoEnMain_quitaLaFilaSinPararDeNuevo', async () => {
-    // F2.4: la caducidad la lleva main, que para la sesion tras avisar.
+    // La caducidad la lleva main, que para la sesión tras avisar.
     const stop = vi.fn();
     const store = createWorkbenchStore(fakeMage({ stop, closeSession: vi.fn().mockResolvedValue({ background: true }), saveWorkspace: vi.fn().mockResolvedValue(undefined), listConversations: vi.fn().mockResolvedValue([]) }));
     store.setState({ tabs: [tab('a')], activeTabId: 'a', splitLayout: singleLeaf('a'), sessionIdByChat: { a: 's-a' }, statusByChat: { a: 'streaming' } });
@@ -830,7 +828,7 @@ describe('sesiones en segundo plano', () => {
     expect(store.getState().backgroundSessions).toEqual({});
   });
 
-  // H3 (devolución 18): el historial habla con el id de la CONVERSACIÓN y el segundo plano iba por la sesión viva.
+  // El historial habla con el id de la CONVERSACIÓN y el segundo plano va por la sesión viva.
   // En Codex y agy no coinciden (hilo frente a UUID de Mage), así que ni se bloqueaba el mover ni se paraba el CLI.
   const backgroundStore = async (provider: Tab['provider'], over: Partial<MageApi> = {}) => {
     const store = createWorkbenchStore(fakeMage({
@@ -888,7 +886,7 @@ describe('sesiones en segundo plano', () => {
 
 describe('setActiveTab', () => {
   it('setActiveTab_pestanaYaVisibleEnOtroPanel_soloCambiaElFocoYNoReordena', () => {
-    // B5: se intercambiaban los dos paneles, asi que cada clic de foco los barajaba bajo el cursor.
+    // Si se intercambiaran los dos paneles, cada clic de foco los barajaría bajo el cursor.
     const store = createWorkbenchStore(fakeMage({ saveWorkspace: vi.fn().mockResolvedValue(undefined) }));
     // Arbol literal: dos paneles hermanos. Se construye a mano y no con un helper para que el test
     // fije la FORMA que espera, no la que devuelva la implementacion de turno.
@@ -929,8 +927,8 @@ describe('ensureSession', () => {
   const sesionCreada = { sessionId: 's-1', configDir: 'C:\\Users\\u\\.claude' };
 
   it('ensureSession_dosLlamadasSolapadas_creaUNASolaSesion', async () => {
-    // B16: entre mirar el mapa y que responda `createSession` hay un round-trip de IPC entero, y la
-    // segunda llamada veia `undefined` tambien -> DOS procesos `claude` para una sola pestaña.
+    // Entre mirar el mapa y que responda `createSession` hay un viaje de IPC entero, y la segunda llamada vería
+    // `undefined` también: DOS procesos `claude` para una sola pestaña.
     let resolverCreate: ((value: typeof sesionCreada) => void) | undefined;
     const createSession = vi.fn().mockImplementation(
       () =>
@@ -990,8 +988,8 @@ describe('ensureSession', () => {
   });
 
   it('ensureSession_pestanaCerradaMientrasArrancaba_paraLaSesionYLanza', async () => {
-    // B16, segunda mitad: sin la guarda se resucitaba el mapa de una pestaña muerta y el proceso del
-    // CLI se quedaba sin nadie que lo parase, porque `closeTab` ya habia pasado por ahi.
+    // Sin la guarda se resucitaría el mapa de una pestaña muerta y el proceso del CLI se quedaría sin nadie que lo
+    // parase, porque `closeTab` ya habría pasado por ahí.
     const stop = vi.fn().mockResolvedValue(undefined);
     let resolverCreate: ((value: typeof sesionCreada) => void) | undefined;
     const createSession = vi.fn().mockImplementation(
@@ -1075,10 +1073,10 @@ describe('hydrateBlocks', () => {
   });
 
   it('hydrateBlocks_conUnMensajeYaEscrito_anteponeElHistorialEnVezDeDescartarlo', () => {
-    // B6: el bloque optimista del usuario hacia que la hidratacion se rindiera PARA SIEMPRE, y el
-    // historial no volvia hasta cerrar y reabrir la pestaña.
+    // El bloque optimista del usuario no debe hacer que la hidratación se rinda PARA SIEMPRE: el historial no volvería
+    // hasta cerrar y reabrir la pestaña.
     const store = createWorkbenchStore(fakeMage());
-    // Pestaña REABIERTA del historial, que es el escenario de B6: hay historial en disco que rescatar.
+    // Pestaña REABIERTA del historial: hay historial en disco que rescatar.
     store.setState({ tabs: [tab('a', { resumeSessionId: 's-vieja' })], blocksByChat: { a: [bloque('mio')] } });
 
     store.getState().hydrateBlocks('a', [bloque('h1'), bloque('h2')]);
@@ -1106,7 +1104,7 @@ describe('hydrateBlocks', () => {
     expect(store.getState().blocksByChat.a?.map((b) => b.id)).toEqual(['h1', 'h2']);
   });
 
-  // REPRODUCCION de la auditoria B.1.4, que pedia medirlo antes de tocar B6. Conversacion NUEVA (sin
+  // Conversación NUEVA (sin
   // `resumeSessionId`): el primer `open()` no encuentra .jsonl, asi que el chat arranca sin hidratar y
   // sus bloques llevan ids del STREAM (`blk<n>`). Al acabar el turno llega la transcripcion con ids de
   // TRANSCRIPCION (`tb-<i>-<slot>`), que no coinciden con ninguno: la guarda de idempotencia no casa y
@@ -1190,7 +1188,7 @@ describe('persistencia con debounce', () => {
   });
 });
 
-// P-028, 36: mover una pestaña a una ventana NUEVA por el transporte "pull", y lo que no se mueve.
+// Mover una pestaña a una ventana NUEVA por el transporte «pull», y lo que no se mueve.
 describe('pestaña a otra ventana', () => {
   const ACCOUNT = 'C:\\Users\\u\\.claude';
   const account = { id: ACCOUNT, alias: 'principal' } as Account;
@@ -1298,9 +1296,9 @@ describe('pestaña a otra ventana', () => {
   });
 });
 
-// El `＋` de una barra ya NO abre el formulario de "Nueva conversacion" (peticion del usuario): crea la
-// pestaña directamente, en carpeta temporal y con los valores por defecto. El dialogo sigue existiendo
-// como accion secundaria (`openNewTabDialog`), que es lo unico que debe encender `newTabOpen`.
+// El `＋` de una barra NO abre el formulario de «Nueva conversación»: crea la pestaña directamente, en carpeta
+// temporal y con los valores por defecto. El diálogo es la acción secundaria (`openNewTabDialog`), que es lo único que
+// debe encender `newTabOpen`.
 describe('pestaña nueva sin formulario', () => {
   function accountsState(): Account[] {
     return [
@@ -1346,7 +1344,7 @@ describe('pestaña nueva sin formulario', () => {
     expect(findLeafPath(state.splitLayout, state.activeTabId)).toEqual(['b']);
   });
 
-  // A6 de la revision de P-032: quien solo tiene un proveedor local (sin cuentas) puede conversar.
+  // Quien solo tiene un proveedor local (sin cuentas) puede conversar.
   it('createConversation_sinCuentasConProveedorLocal_abrePestanaDelRuntimeSinCuenta', async () => {
     const store = createWorkbenchStore(fakeMage({ getScratchDir: vi.fn().mockResolvedValue('C:\\tmp\\scratch'), saveWorkspace: vi.fn().mockResolvedValue(undefined) }));
     const ollama = { id: 'custom:ollama', label: 'Ollama', baseUrl: 'http://127.0.0.1:11434/v1', hasApiKey: false, models: [{ id: 'qwen3', label: 'qwen3' }] };
@@ -1372,7 +1370,7 @@ describe('pestaña nueva sin formulario', () => {
     await expect(store.getState().newTab({ accountId: '', cwd: 'C:\\p', model: 'sonnet', provider: 'claude' })).rejects.toThrow(/cuenta=""/);
   });
 
-  // P-028 16: «Nuevo chat» con el ajuste 'lastProject' nace en la carpeta del proyecto mas reciente.
+  // «Nuevo chat» con el ajuste 'lastProject' nace en la carpeta del proyecto mas reciente.
   function historyItem(cwd: string, updatedAtMs: number): ConversationSummary {
     return { sessionId: `s-${updatedAtMs}`, configDir: 'C:\\Users\\u\\.claude', cwd, title: 't', updatedAtMs, sizeBytes: 1, isScheduled: false };
   }
@@ -1391,7 +1389,7 @@ describe('pestaña nueva sin formulario', () => {
     return store.getState().tabs.at(-1)?.cwd;
   }
 
-  // Grupo A (0.1.2): la pantalla sin pestañas crea en el proyecto elegido, y su «＋ Nuevo chat», siempre
+  // La pantalla sin pestañas crea en el proyecto elegido, y su «＋ Nuevo chat», siempre
   // en la temporal, diga lo que diga el ajuste.
   it('createConversation_conCwd_usaEsaCarpetaSinMirarElAjuste', async () => {
     const existsDirs = vi.fn().mockResolvedValue([true, true, true]);
@@ -1676,7 +1674,7 @@ describe('renameConversation', () => {
     expect(store.getState().tabs[0]?.title).toBe('Conversacion a');
   });
 
-  // P-028, punto 3: la salida del `/rename` renombra la pestaña al llegar, sin esperar a releer.
+  // La salida del `/rename` renombra la pestaña al llegar, sin esperar a releer.
   const renameOutput = (args: string, text: string) => ({ kind: 'local_command_output' as const, command: 'rename', args, text });
 
   it('handleEvent_localRenameConArgs_renombraPestaña', () => {
@@ -1831,7 +1829,7 @@ describe('permisos en cola', () => {
     expect(store.getState().pendingByChat['a']?.map((p) => p.requestId)).toEqual(['r2']);
   });
 
-  // Respuesta 1 de la devolución 17: si el motor lanzó al contestar, main cancela la petición (H4 de la 014). Aunque el
+  // Si el motor lanzó al contestar, main cancela la petición. Aunque el
   // fallo llegue ANTES que su `permission_cancelled` y la tarjeta haya vuelto a pendiente, el cancelado la cierra.
   it('answerPermissionFor_laLlamadaLanzaYDespuesLlegaPermissionCancelled_laTarjetaNoQuedaPendiente', async () => {
     const { store, answerPermission } = withTwoPending();
@@ -1917,9 +1915,9 @@ describe('permisos en cola', () => {
   });
 });
 
-// P-026, 1.8: con «Permitir siempre aqui» concedido, la peticion se contesta sola y NO se avisa de un
-// «Permiso requerido» que el usuario ya dio. En las dos rutas: pestaña abierta y segundo plano.
-describe('login de MCP del runtime (D3 de P-033)', () => {
+// Con «Permitir siempre aquí» concedido, la petición se contesta sola y NO se avisa de un «Permiso requerido» que el
+// usuario ya dio. En las dos rutas: pestaña abierta y segundo plano.
+describe('login de MCP del runtime', () => {
   it('handleEvent_mcpLoginRequired_avisoConBotonQueAbreElLogin', async () => {
     const openMcpLogin = vi.fn().mockResolvedValue(undefined);
     const store = createWorkbenchStore(fakeMage({ openMcpLogin }));
@@ -1944,7 +1942,7 @@ describe('permiso auto-permitido', () => {
     }) as const;
 
   it('handleEvent_permisoContestadoPorMainConRegla_niTarjetaNiAvisoNiRespuesta', () => {
-    // F2.4: la regla la aplica main; el permiso no llega como petición, solo su respuesta automática.
+    // La regla la aplica main; el permiso no llega como petición, solo su respuesta automática.
     const answerPermission = vi.fn();
     const notify = vi.fn().mockResolvedValue(undefined);
     const store = createWorkbenchStore(fakeMage({ answerPermission, notify }));
@@ -1959,7 +1957,7 @@ describe('permiso auto-permitido', () => {
   });
 
   it('handleEvent_permisoFueraDelProyectoConRegla_noContesta', () => {
-    // D2 de P-033: «Permitir siempre Bash» vale dentro del proyecto; lo de fuera siempre pregunta.
+    // «Permitir siempre Bash» vale dentro del proyecto; lo de fuera siempre pregunta.
     const answerPermission = vi.fn().mockResolvedValue(undefined);
     const store = createWorkbenchStore(fakeMage({ answerPermission, notify: vi.fn().mockResolvedValue(undefined) }));
     store.setState({ tabs: [tab('a', { alwaysAllowTools: ['Bash'] })], activeTabId: 'a', splitLayout: singleLeaf('a'), sessionIdByChat: { a: 's-a' } });
@@ -2022,7 +2020,7 @@ describe('permiso auto-permitido', () => {
   });
 });
 
-// P-026 2.3 (D8): cinco modos en el ciclo, en este orden, y un modo desconocido vuelve al primero.
+// Cinco modos en el ciclo, en este orden, y un modo desconocido vuelve al primero.
 describe('cyclePermissionMode', () => {
   function mounted(permissionMode?: string) {
     const store = createWorkbenchStore(
@@ -2053,7 +2051,7 @@ describe('cyclePermissionMode', () => {
   });
 });
 
-// P-026 2.7 (D5): cambiar de cuenta con una conversacion abierta.
+// Cambiar de cuenta con una conversación abierta.
 describe('requestAccountSwitch y continueInAccount', () => {
   const B = 'C:/Users/u/.claude-p';
   const accounts = [
@@ -2228,7 +2226,7 @@ describe('requestAccountSwitch y continueInAccount', () => {
     expect(store.getState().tabs.some((t) => t.id === 'a')).toBe(false);
   });
 
-  // Devolución 19: se migra la conversación (el hilo), no el UUID de la sesión viva de Mage.
+  // Se migra la conversación (el hilo), no el UUID de la sesión viva de Mage.
   it('continueInAccount_codexConSesionViva_migraElHiloYNoElUuidDeMage', async () => {
     const migrateConversation = vi.fn().mockRejectedValue(new Error('parada tras medir'));
     const store = mounted({ migrateConversation, closeSession: vi.fn().mockResolvedValue({ background: false }), releaseConversationLock: vi.fn().mockResolvedValue(undefined) });
@@ -2512,7 +2510,7 @@ describe('requestAccountSwitch y continueInAccount', () => {
   });
 });
 
-// P-028 6: modo de permiso por defecto de las conversaciones nuevas.
+// Modo de permiso por defecto de las conversaciones nuevas.
 describe('createConversation y el modo de permiso por defecto', () => {
   const account = { id: tab('x').accountId, alias: 'principal', providerId: 'claude', loginStatus: 'logged_in' } as unknown as Account;
 
@@ -2582,7 +2580,7 @@ describe('createConversation y el modo de permiso por defecto', () => {
   });
 });
 
-// 0.1.1 R2, punto 29: parar UN subagente manda `stopTask` con la sesion de SU pestaña.
+// Parar UN subagente manda `stopTask` con la sesion de SU pestaña.
 describe('stopSubagent', () => {
   it('stopSubagent_conSesion_mandaStopTaskConSuSesion', () => {
     const stopTask = vi.fn().mockResolvedValue(undefined);
@@ -2606,7 +2604,7 @@ describe('stopSubagent', () => {
   });
 });
 
-// K07: Rebobinar, Reintentar y Divergir desde la burbuja del usuario.
+// Rebobinar, reintentar y divergir desde la burbuja del usuario.
 describe('rebobinar, reintentar y divergir', () => {
   const userBlock = (id: string, text: string, nativeId: string | null) => ({ kind: 'user', id, text, time: '', attachments: [], nativeId }) as const;
   const entry = (index: number, text: string) =>
@@ -2747,8 +2745,7 @@ describe('rebobinar, reintentar y divergir', () => {
   });
 });
 
-// 0.1.1 R2, punto 30: con un turno en marcha la cola es de Mage. Nada va al stdin hasta que acaba.
-// F2.2: la cola es de main. El renderer envía siempre (con su commandId), adelanta lo que se ve, pinta la
+// Con un turno en marcha la cola es de Mage: nada va al stdin hasta que acaba. La cola es de main. El renderer envía siempre (con su commandId), adelanta lo que se ve, pinta la
 // cola que llega en `queue_changed` y reacciona a lo que main saca de ella.
 describe('cola de mensajes', () => {
   const IMG = { mediaType: 'image/png', data: 'AAAA' } as const;
@@ -2889,7 +2886,7 @@ describe('cola de mensajes', () => {
     expect(removeQueuedMessage).toHaveBeenCalledWith({ sessionId: 's-a', messageId: 'q1' });
   });
 
-  // F4.1: «Enviar ahora». Helpers de lectura de los bloques del hilo.
+  // «Enviar ahora». Ayudantes de lectura de los bloques del hilo.
   const blocksOfKind = (store: ReturnType<typeof createWorkbenchStore>, kind: 'system' | 'error') =>
     (store.getState().blocksByChat.a ?? []).filter((b) => b.kind === kind);
   const lastSystemText = (store: ReturnType<typeof createWorkbenchStore>) => {
@@ -3457,7 +3454,7 @@ describe('dialogos de cierre y actualizacion', () => {
 });
 
 // Grupo D: PR vinculado, vigilancia y auto-fix.
-describe('PR de la pestaña (grupo D)', () => {
+describe('PR de la pestaña', () => {
   const PR = {
     number: 7, title: 'Arregla x', url: 'https://github.com/acme/demo/pull/7', state: 'open' as const, isDraft: false, headRefName: 'f', headSha: 'sha1',
     baseRefName: 'main', mergeable: 'mergeable' as const, mergeStateStatus: 'UNSTABLE', reviewDecision: null, autoMerge: false,
@@ -3500,7 +3497,7 @@ describe('PR de la pestaña (grupo D)', () => {
   });
 
   it('handleEvent_permisoContestadoPorUnaReglaEnMain_noPintaNadaNiTarjeta', () => {
-    // F2.4: main lo permitió por una regla y avisa; el renderer no responde ni deja rastro.
+    // main lo permitió por una regla y avisa; el renderer no responde ni deja rastro.
     const answerPermission = vi.fn();
     const { store } = prStore({ answerPermission });
 
@@ -3523,7 +3520,7 @@ describe('PR de la pestaña (grupo D)', () => {
   });
 
   it('applyGhPrUpdate_ciTerminadoYAutoFix_avisaYEncolaElEventoUnaVez', async () => {
-    // Con el turno en marcha el evento va a main, que lo deja en su cola (F2.2): se envía UNA vez.
+    // Con el turno en marcha el evento va a main, que lo deja en su cola: se envía UNA vez.
     const notify = vi.fn().mockResolvedValue(undefined);
     const sendMessage = vi.fn().mockResolvedValue({ status: 'queued', commandId: 'x' });
     const { store } = prStore({ notify, sendMessage });
@@ -3571,7 +3568,7 @@ describe('PR de la pestaña (grupo D)', () => {
 });
 
 // Grupo D, bloque 3: el worktree se crea al arrancar la primera sesion y se archiva al cerrar.
-describe('worktree de la pestaña (grupo D)', () => {
+describe('worktree de la pestaña', () => {
   const REPO_SNAPSHOT = { kind: 'repo' as const, repoRoot: '/r', fileStats: {}, branch: 'main', detached: false, headShort: 'abc1234', upstream: null, upstreamGone: false, ahead: 0, behind: 0, dirty: false, added: 0, removed: 0, changedFiles: 0, untracked: 0, files: [], filesTruncated: false };
   const WT = 'C:/proyecto/.claude/worktrees/arreglar-el-login';
 
@@ -3973,7 +3970,7 @@ it('R32_avisoDeCarpetaRecreada_seMuestraEnLaConversacion', async () => {
  expect(store.getState().blocksByChat.a).toEqual(expect.arrayContaining([expect.objectContaining({ kind: 'system', text: 'Carpeta recreada; archivos anteriores perdidos' })]));
 });
 
-describe('R52 — worktree desactivado por defecto', () => {
+describe('worktree desactivado por defecto', () => {
   afterEach(() => vi.useRealTimers());
 
   it('newTab_sinEleccion_worktreeDesactivado', async () => {
@@ -3997,7 +3994,7 @@ describe('R52 — worktree desactivado por defecto', () => {
   });
 });
 
-describe('saveCustomProvider — A14', () => {
+describe('saveCustomProvider', () => {
   it('saveCustomProvider_alResolver_mainYaTieneElProveedorGuardado', async () => {
     const saved: unknown[] = [];
     const saveSettings = vi.fn(async (settings: { customProviders: readonly { id: string }[] }) => { saved.push(settings.customProviders.map((p) => p.id)); });
@@ -4015,7 +4012,7 @@ describe('saveCustomProvider — A14', () => {
   });
 });
 
-describe('assignAccountAccents — #46 H3', () => {
+describe('assignAccountAccents', () => {
   const account = (n: number): AccountInfo => ({ configDir: `/fixture/.claude-${n}`, name: `.claude-${n}`, providerId: 'claude', authKind: 'subscription',
     isMain: n === 0, email: null, org: null, loginStatus: 'logged_in', expiresAt: null, defaultModel: null });
 
@@ -4049,7 +4046,7 @@ describe('assignAccountAccents — #46 H3', () => {
     expect(new Set(Object.values(after)).size).toBe(3);
   });
 
-  // H2 de la devolución 13: el fallo se ve (aviso del store), no solo en la consola.
+  // El fallo se ve (aviso del store), no solo en la consola.
   it('init_noSePuedenCargarLosAjustes_avisaDeQueNoSeAsignanColores', async () => {
     const permissive = new Proxy({ loadSettings: () => Promise.reject(new Error('ajustes ilegibles')), loadWorkspace: async () => null } as unknown as MageApi, {
       get: (target, prop: string) => {
@@ -4095,7 +4092,7 @@ describe('guardado de ajustes con debounce', () => {
   });
 });
 
-// #55 (F2.8): una conversación que tiene otra instancia de Mage se ve en solo lectura.
+// Una conversación que tiene otra instancia de Mage se ve en solo lectura.
 describe('bloqueo entre instancias', () => {
   function locked(status: { owner: false; profile: LocalizedText }) {
     const sendMessage = vi.fn().mockResolvedValue({ status: 'accepted', commandId: 'k' });
@@ -4122,8 +4119,8 @@ describe('bloqueo entre instancias', () => {
   });
 });
 
-// U17: una sesión viva creada por el host entra como pestaña en segundo plano; un rewind de fuera la relee.
-describe('adoptLiveSession (U17)', () => {
+// Una sesión viva creada por el host entra como pestaña en segundo plano; un rewind de fuera la relee.
+describe('adoptLiveSession', () => {
   const hostAccount = { id: tab('x').accountId, alias: 'principal', providerId: 'claude', loginStatus: 'logged_in' } as unknown as Account;
   const hostSession = (over: Partial<AdoptableSession> = {}): AdoptableSession => ({
     sessionId: 's-host', conversationId: 'c1', nativeId: 'n1', provider: 'claude', accountId: hostAccount.id, configDir: hostAccount.id,
@@ -4588,7 +4585,7 @@ describe('openAddAccount y settingsIntent', () => {
   });
 });
 
-// P-039: precio del plan y modo admin, en los ajustes.
+// Precio del plan y modo admin, en los ajustes.
 describe('setPlanPrice y setAdminMode', () => {
   const fresh = () => createWorkbenchStore(fakeMage({ saveSettings: vi.fn().mockResolvedValue(undefined) }));
 

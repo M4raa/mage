@@ -142,7 +142,7 @@ describe('stepFraction', () => {
   });
 });
 
-describe('modos leidos del CLI (respuesta 18)', () => {
+describe('modos leídos del CLI', () => {
   // Lista de claude 2.1.286 ya normalizada en main (manual -> default, sin dontAsk).
   const CLAUDE = ['acceptEdits', 'auto', 'bypassPermissions', 'default', 'plan'];
 

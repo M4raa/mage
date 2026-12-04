@@ -4,7 +4,7 @@ import type { Tab } from './types';
 import { conversationIdOfTab } from './conversationId';
 import { t } from '../i18n/uiLanguage';
 
-// Bloqueo de conversación entre instancias (#55, F2.8), lado del renderer: cada pestaña con conversación (reanudada o
+// Bloqueo de conversación entre instancias, lado del renderer: cada pestaña con conversación (reanudada o
 // ya ligada a su id nativo) la pide a main; al cerrarse o cambiar de conversación, la suelta. Una sola suscripción al
 // store cubre todos los caminos (abrir, restaurar, `session_init`, reasignar cuenta, cerrar), en vez de una llamada en
 // cada uno. El resultado (dueña o solo lectura) queda en `lockByChat`.
@@ -25,7 +25,7 @@ export interface LockSyncState {
   readonly sessionIdByChat: Readonly<Record<string, string>>;
   readonly lockByChat: Readonly<Record<string, ConversationLockStatus>>;
   // Pestañas que acaban de pasar de solo lectura a dueñas porque la otra instancia soltó la conversación: la pestaña lo
-  // dice un momento («Ya puedes continuar aquí»). Respuesta 4 de la devolución 17.
+  // dice un momento («Ya puedes continuar aquí»).
   readonly lockReclaimedByChat: Readonly<Record<string, true>>;
 }
 

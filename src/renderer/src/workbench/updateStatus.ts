@@ -2,7 +2,7 @@ import { renderLocalized } from '@shared/i18n/localizedText';
 import type { UpdateState } from '@shared/update';
 import { t } from '../i18n/uiLanguage';
 
-// Texto del estado de la actualizacion en Configuración (F1.3, #15). La barra de estado solo enseña
+// Texto del estado de la actualización en Ajustes. La barra de estado solo enseña
 // `ready`; aqui se ve cada paso de «Buscar actualizaciones». Sin IPC; el texto sale del catalogo del idioma activo
 // en el momento de pintar.
 export function updateStatusText(state: UpdateState): string {

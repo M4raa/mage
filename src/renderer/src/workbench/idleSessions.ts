@@ -3,7 +3,7 @@ import { visibleTabIds } from './splitLayout';
 import { conversationIdOfTab } from './conversationId';
 import { isSubagentRunning } from './engineBlocks';
 
-// Punto 23 de P-043 (D2): si se suelta el PROCESO de una pestaña inactiva (nunca la pestaña). PURO: el barrido lo ejecuta.
+// Si se suelta el PROCESO de una pestaña inactiva (nunca la pestaña). PURO: el barrido lo ejecuta.
 export const IDLE_SWEEP_INTERVAL_MS = 60_000;
 const MS_PER_MINUTE = 60_000;
 

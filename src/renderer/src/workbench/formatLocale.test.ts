@@ -6,7 +6,7 @@ import { formatSize, relativeTime } from './conversationList';
 import { formatTokensShort } from './contextView';
 import { formatResetAbsolute } from './usageView';
 
-// F3.4: con la interfaz en inglés los formatos siguen el locale activo (en-US); en castellano no cambia nada y eso
+// Con la interfaz en inglés los formatos siguen el locale activo (en-US); en castellano no cambia nada y eso
 // lo cubren los tests existentes de cada módulo.
 const SPANISH = { language: 'es', systemLanguage: 'es', formatLocale: 'es-ES' } as const;
 const ENGLISH = { language: 'en', systemLanguage: 'en', formatLocale: 'en-US' } as const;
@@ -39,7 +39,7 @@ describe('formatos con la interfaz en inglés', () => {
   it('relativeTime_enUS_usaElCatalogoIngles', () => {
     const now = Date.now();
 
-    // F3.5: en.json trae format.time.*, así que en inglés ya no cae al castellano.
+    // en.json trae format.time.*, así que en inglés ya no cae al castellano.
     expect(relativeTime(now - 5 * 60_000, now)).toBe('5 min ago');
   });
 });

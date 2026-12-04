@@ -1,15 +1,13 @@
 import type { Block } from './types';
 
-// Modelo de vista del panel "Ficheros" (2.10): los ficheros que ESTA conversacion ha CREADO.
+// Modelo de vista del panel «Ficheros»: los ficheros que ESTA conversación ha CREADO.
 //
-// Mismo criterio que `artifactView` y por el mismo motivo: la fuente son los BLOQUES del chat y no un
-// registro aparte. Los bloques se hidratan desde la transcripcion al reabrir una conversacion, asi que
-// la lista sale igual de completa en una conversacion viva que en una de hace un mes, y no hay nada
-// nuevo que persistir ni que se pueda desincronizar del hilo.
+// Mismo criterio que `artifactView`: la fuente son los BLOQUES del chat y no un registro aparte. Los bloques se
+// hidratan desde la transcripción al reabrir una conversación, así que la lista sale igual de completa en una
+// conversación viva que en una de hace un mes, y no hay nada que persistir ni que se pueda desincronizar del hilo.
 //
-// Solo `Write`, que es "crear fichero" (decision del usuario: "solo ficheros nuevos"). `Edit` modifica
-// algo que ya existia y su diff ya se ve en el hilo; meterlo aqui convertiria el panel en un listado de
-// todo lo que el agente ha tocado, que es otra cosa.
+// Solo `Write`, que es «crear fichero». `Edit` modifica algo que ya existía y su diff ya se ve en el hilo; meterlo
+// aquí convertiría el panel en un listado de todo lo que el agente ha tocado, que es otra cosa.
 
 export interface CreatedFile {
   readonly path: string;

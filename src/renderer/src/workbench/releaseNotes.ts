@@ -1,9 +1,9 @@
 // Logica PURA de las notas de version: leer CHANGELOG.md, comparar versiones y decidir si al arrancar se
 // abre la pestaña de novedades. Sin DOM ni IPC: se prueba en Vitest y la pestaña solo pinta lo que sale.
 
-// Id reservado de la pseudo-pestaña de novedades. Vive en el arbol de paneles (`splitLayout`) pero NO
-// en `tabs`: no es una conversacion, no tiene cuenta ni sesion, y por eso tampoco se persiste
-// (`restoreTabs` poda del arbol cualquier id sin pestaña, asi que no sobrevive a un reinicio).
+// Id reservado de la pseudo-pestaña de novedades. Vive en el árbol de paneles (`splitLayout`) pero NO en `tabs`: no es
+// una conversación, no tiene cuenta ni sesión, y por eso tampoco se persiste (`restoreTabs` poda del árbol cualquier
+// id sin pestaña, así que no sobrevive a un reinicio).
 export const RELEASE_NOTES_TAB_ID = 'mage:novedades';
 
 export interface ChangelogEntry {

@@ -2,7 +2,7 @@ import type { ImageAttachment } from '@shared/ipc';
 import { isDocument } from '@shared/imageRefs';
 import { t } from '../i18n/uiLanguage';
 
-// Copiar un mensaje del usuario con imágenes (0.1.4): el texto y la PRIMERA imagen, en un solo elemento del portapapeles.
+// Copiar un mensaje del usuario con imágenes: el texto y la PRIMERA imagen, en un solo elemento del portapapeles.
 // El portapapeles de Chromium solo admite `image/png` como imagen al escribir: otro formato se redibuja a PNG.
 
 export interface ClipboardDeps {

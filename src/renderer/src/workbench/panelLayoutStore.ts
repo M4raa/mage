@@ -20,10 +20,9 @@ import {
 } from './panels/panelLayoutOps';
 import { describeError } from './describeError';
 
-// Forma minima (id/defaultAnchor/defaultZone) del registro real, para el UNICO parametro que cruza a
-// main por IPC (loadPanelLayout). Imprescindible: `PANEL_REGISTRY` trae `render` (una funcion) en cada
-// entrada, y el algoritmo de structured clone que usa Electron para IPC NO PUEDE serializar funciones
-// — mandar el registro completo tal cual lanzaria un DataCloneError en cuanto se abriera la app.
+// Forma mínima (id, defaultAnchor, defaultZone) del registro real: es lo único que cruza a main por IPC
+// (`loadPanelLayout`). `PANEL_REGISTRY` trae `render` (una función) en cada entrada y el *structured clone* de
+// Electron no serializa funciones: mandarlo entero lanzaría un `DataCloneError` al abrir la app.
 const PANEL_PLACEMENT_REGISTRY: readonly PanelPlacement[] = PANEL_REGISTRY.map(({ id, defaultAnchor, defaultZone, defaultHidden }) => ({
   id,
   defaultAnchor,
@@ -31,13 +30,9 @@ const PANEL_PLACEMENT_REGISTRY: readonly PanelPlacement[] = PANEL_REGISTRY.map((
   ...(defaultHidden === true ? { defaultHidden } : {}),
 }));
 
-// Store DEDICADO (F6 Fase 4, PLAN-F6-PANELES.md §3/§6/§7) para el layout de paneles EN VIVO: a
-// diferencia de Fase 3 (que cableo LeftDock/RightDock contra los booleanos preexistentes
-// `sidebarVisible`/`inspectorVisible` del workbenchStore, un atajo que reproducia el layout de hoy
-// pero no admitia mover un panel a otra zona), este store es la fuente de verdad real del `ZoneState`
-// por zona — necesaria para que "mover un panel a cualquier borde/zona" (§6) tenga un sitio donde vivir.
-// Store SEPARADO de workbenchStore (no una seccion mas de un store ya grande): misma razon de fondo que
-// transcriptStore/memoryStore, un dominio con su propio ciclo de vida (hidratacion async por IPC).
+// Store DEDICADO para el layout de paneles EN VIVO: la fuente de verdad del `ZoneState` por zona, necesaria para
+// mover un panel a cualquier borde o zona. Está SEPARADO de workbenchStore por la misma razón que transcriptStore y
+// memoryStore: es un dominio con su propio ciclo de vida (hidratación asíncrona por IPC).
 export interface PanelLayoutStoreState {
   readonly layout: PanelLayoutState;
   readonly hydrated: boolean;
@@ -49,8 +44,8 @@ export interface PanelLayoutStoreState {
 
   init: () => void;
   togglePanel: (anchor: Anchor, zone: ZoneKey, panelId: PanelId) => void;
-  // Alterna un panel por id SIN que el caller conozca su zona actual (D5 llama `toggleSidebar`/
-  // `toggleInspector`, que delegan aqui vía workbenchStore; StatusBar tambien la usa directamente).
+  // Alterna un panel por id SIN que el llamador conozca su zona actual (`toggleSidebar` y `toggleInspector` delegan
+  // aquí vía workbenchStore; StatusBar también la usa directamente).
   togglePanelById: (panelId: PanelId) => void;
   // Asegura que un panel esta VISIBLE (no lo alterna). Lo piden la tarjeta de permiso del chat ("Más
   // información") y el aviso de fichero nuevo: con `togglePanelById`, si el panel ya estaba abierto el
@@ -63,11 +58,11 @@ export interface PanelLayoutStoreState {
   stepPanel: (panelId: PanelId, direction: -1 | 1) => void;
   // Si `panelId` puede subir/bajar dentro de su zona (para deshabilitar «Subir/Bajar» en los extremos).
   stepOptions: (panelId: PanelId) => { readonly up: boolean; readonly down: boolean };
-  // Saca el icono de `panelId` de la barra sin ponerlo en ningun otro sitio (Ronda 3, item 11). No
-  // destruye nada: reaparece en el menu "Añadir panel" de cualquier borde.
+  // Saca el icono de `panelId` de la barra sin ponerlo en ningún otro sitio. No destruye nada: reaparece en el menú
+  // «Añadir panel» de cualquier borde.
   hidePanel: (panelId: PanelId) => void;
-  // Tamaño del borde contra el centro. Es POR BORDE, no por zona (Ronda 3, items 14b+15): las dos
-  // zonas de un mismo lado comparten ancho/alto, si no la mas estrecha deja un hueco transparente.
+  // Tamaño del borde contra el centro. Es POR BORDE, no por zona: las dos zonas de un mismo lado comparten ancho o
+  // alto, si no la más estrecha deja un hueco transparente.
   resizeZone: (anchor: Anchor, sizePx: number) => void;
   // Reparto entre 'a' y 'b' de una stripe cuando ambas estan abiertas (divisor de split, distinto del
   // divisor de resizeZone — ese resizea la zona contra el centro, este el reparto ENTRE las dos).

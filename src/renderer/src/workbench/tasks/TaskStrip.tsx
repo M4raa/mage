@@ -14,7 +14,7 @@ import type { Block } from '../types';
 const NO_BLOCKS: readonly Block[] = [];
 const BUTTON_CLASS = 'rounded-[5px] border border-mg-border-ctrl px-[7px] py-[2px] text-ui-sm text-mg-body2 hover:bg-mg-hover';
 
-// Franja de la tarea bajo la sublínea de su pestaña (U30): objetivo, plan, progreso, permisos y entregables.
+// Franja de la tarea bajo la sublínea de su pestaña: objetivo, plan, progreso, permisos y entregables.
 export function TaskStrip(): React.JSX.Element | null {
   const tabId = usePaneTabId();
   const tab = useWorkbenchStore((s) => s.tabs.find((candidate) => candidate.id === tabId));

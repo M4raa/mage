@@ -11,7 +11,7 @@ const STICK_TO_BOTTOM_PX = 80;
 // pintado, asi no se ve el salto. Devuelve la ref del contenedor scrollable y, para el boton de «ir al
 // ultimo», si el usuario esta alejado del final y como volver (vuelve a pegar).
 // `resetKey`: al cambiar, se vuelve a pegar al fondo (salto instantaneo) aunque el usuario hubiera
-// subido: volver a una pestana o enviar un mensaje aterriza siempre abajo (puntos 13 y 25).
+// subido: volver a una pestaña o enviar un mensaje aterriza siempre abajo.
 export function useStickToBottom(deps: readonly unknown[], resetKey?: string): {
   readonly ref: React.RefObject<HTMLDivElement | null>;
   readonly onScroll: () => void;

@@ -22,10 +22,9 @@ import { applyBackgroundOpacity, applyThemeFromSettings, systemPrefersDark } fro
 import type { WorkbenchState } from './workbenchStore';
 import { describeError } from './describeError';
 
-// Ajustes de la app (F2.5, division del store por dominio): las acciones que solo cambian `settings` (y su
-// reflejo inmediato en el DOM, la ventana o los colores de las cuentas) y lo persisten. Viven fuera de
-// `workbenchStore.ts` como las de PR; el store las mezcla tal cual, asi que el contrato no cambia. Este modulo
-// es el UNICO que escribe `settings` tras la carga inicial (que hace `init`).
+// Ajustes de la app: las acciones que solo cambian `settings` (y su reflejo inmediato en el DOM, la ventana o los
+// colores de las cuentas) y lo persisten. Viven fuera de `workbenchStore.ts`, que las mezcla tal cual. Este módulo es
+// el ÚNICO que escribe `settings` tras la carga inicial (que hace `init`).
 
 export type SettingsActionName =
   | 'saveNotificationRules'
@@ -79,7 +78,7 @@ export interface SettingsDeps {
   readonly mage: MageApi;
   readonly get: () => WorkbenchState;
   readonly set: (fn: (s: WorkbenchState) => Partial<WorkbenchState>) => void;
-  // Guardado con debounce, inmediato (lo que main lee al lanzar un CLI) y confirmado por main (A14).
+  // Guardado con debounce, inmediato (lo que main lee al lanzar un CLI) y confirmado por main.
   readonly persistSettings: () => void;
   readonly persistSettingsNow: () => void;
   readonly saveSettingsConfirmed: () => Promise<void>;
@@ -122,13 +121,13 @@ export function createSettingsActions(deps: SettingsDeps): SettingsActions {
       deps.persistSettings();
     },
 
-    // Dónde van los avatares de cuenta (U1). Solo cambia el DOM de la cabecera/rail: basta persistir con debounce.
+    // Dónde van los avatares de cuenta. Solo cambia el DOM de la cabecera y el raíl: basta persistir con debounce.
     setAccountAvatarsPlacement: (placement) => {
       set((s) => ({ settings: { ...s.settings, accountAvatarsPlacement: placement } }));
       deps.persistSettings();
     },
 
-    // Contraste de separaciones (U7): se guarda y se reaplica el tema, que es quien fija (o quita) las tres propiedades.
+    // Contraste de separaciones: se guarda y se reaplica el tema, que es quien fija (o quita) las tres propiedades.
     setSeparatorContrast: (level) => {
       set((s) => ({ settings: { ...s.settings, separatorContrast: level } }));
       applyThemeFromSettings(get().settings, systemPrefersDark());
@@ -150,14 +149,14 @@ export function createSettingsActions(deps: SettingsDeps): SettingsActions {
       deps.persistSettings();
     },
 
-    // Idioma de la interfaz (F3.1). Se guarda YA, sin debounce: main resuelve el idioma al guardar y avisa a todas
+    // Idioma de la interfaz. Se guarda YA, sin debounce: main resuelve el idioma al guardar y avisa a todas
     // las ventanas, que se repintan sin reiniciar. Elegir «Sistema» se guarda explícito (deja de heredar nada).
     setUiLanguage: (preference) => {
       set((s) => ({ settings: { ...s.settings, uiLanguage: preference } }));
       deps.persistSettingsNow();
     },
 
-    // PERS-3 (P-028, 2): color de una cuenta. `undefined` vuelve al de su posicion.
+    // Color de una cuenta. `undefined` vuelve al de su posición.
     setAccountAccent: (accountId, colorIndex) => {
       set((s) => {
         const { [accountId]: _previo, ...rest } = s.settings.accentByAccount;
@@ -199,7 +198,7 @@ export function createSettingsActions(deps: SettingsDeps): SettingsActions {
       deps.persistSettings();
     },
 
-    // Precio mensual del plan de una cuenta (P-039 D6), en micro-USD; null lo quita.
+    // Precio mensual del plan de una cuenta, en micro-USD; null lo quita.
     setPlanPrice: (accountId, microUsd) => {
       if (microUsd !== null && (!Number.isInteger(microUsd) || microUsd < 0 || microUsd > PLAN_PRICE_MAX_MICRO_USD)) {
         throw new Error(`Precio del plan no valido para ${accountId}: ${microUsd}`);
@@ -223,7 +222,7 @@ export function createSettingsActions(deps: SettingsDeps): SettingsActions {
       deps.persistSettings();
     },
 
-    // Modo admin (P-039 D5): se guarda ya, para que sobreviva a un cierre inmediato.
+    // Modo admin: se guarda ya, para que sobreviva a un cierre inmediato.
     setAdminMode: (enabled) => {
       set((s) => ({ settings: { ...s.settings, adminMode: enabled } }));
       deps.persistSettingsNow();
@@ -407,9 +406,9 @@ export function createSettingsActions(deps: SettingsDeps): SettingsActions {
       if (enabled) deps.pushWidgetSnapshot();
     },
 
-    // Fija (o borra) el modelo por defecto de un proveedor (F3). Guard clauses: sin proveedor no se hace
-    // nada; con modelo vacio se QUITA la clave en vez de guardar '' (una cadena vacia en el mapa seria un
-    // "configurado" que no configura nada, y obligaria a todos los consumidores a tratarla aparte).
+    // Fija (o borra) el modelo por defecto de un proveedor. Con modelo vacío se QUITA la clave en vez de guardar '':
+    // una cadena vacía en el mapa sería un «configurado» que no configura nada y obligaría a todos los consumidores a
+    // tratarla aparte.
     setDefaultModelForProvider: (providerId, model) => {
       const provider = providerId.trim();
       if (provider.length === 0) return;
@@ -423,8 +422,8 @@ export function createSettingsActions(deps: SettingsDeps): SettingsActions {
       deps.persistSettings();
     },
 
-    // Fija/borra el override de un atajo (D5). Una accion tiene como mucho un override: se sustituye el
-    // anterior en vez de acumular. `keys === null` borra el override (vuelve al default del catalogo).
+    // Fija o borra el override de un atajo. Una acción tiene como mucho un override: se sustituye el anterior en vez
+    // de acumular. `keys === null` borra el override (vuelve al valor del catálogo).
     setKeybindingOverride: (actionId, keys) => {
       set((s) => {
         const withoutExisting = s.settings.keybindingOverrides.filter((o) => o.actionId !== actionId);
@@ -439,8 +438,8 @@ export function createSettingsActions(deps: SettingsDeps): SettingsActions {
       deps.persistSettings();
     },
 
-    // Anade o actualiza un proveedor del usuario (E2). Upsert por id EN SU SITIO (map en vez de
-    // filter+push) para que editar uno no lo mande al final de la lista de Configuracion.
+    // Añade o actualiza un proveedor del usuario. Upsert por id EN SU SITIO (`map` en vez de filtrar y añadir) para
+    // que editar uno no lo mande al final de la lista de Ajustes.
     saveCustomProvider: async (provider, apiKeyUpdate = { kind: 'keep' }) => {
       if (apiKeyUpdate.kind === 'set') await mage.setProviderApiKey({ providerId: provider.id, apiKey: apiKeyUpdate.value });
       if (apiKeyUpdate.kind === 'delete') await mage.deleteProviderApiKey(provider.id);
@@ -454,8 +453,8 @@ export function createSettingsActions(deps: SettingsDeps): SettingsActions {
       await deps.saveSettingsConfirmed();
     },
 
-    // Elimina un proveedor y, con el, su modelo por defecto (F3): dejar la clave huerfana en
-    // defaultModelByProvider haria que volver a crear un proveedor con el mismo id heredara ese modelo.
+    // Elimina un proveedor y, con él, su modelo por defecto: dejar la clave huérfana en `defaultModelByProvider` haría
+    // que volver a crear un proveedor con el mismo id heredara ese modelo.
     removeCustomProvider: (id) => {
       // Y su clave, de la boveda de main: un proveedor recreado con el mismo id no hereda la del viejo.
       if (get().settings.customProviders.find((p) => p.id === id)?.hasApiKey === true) {

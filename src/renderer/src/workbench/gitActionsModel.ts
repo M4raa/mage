@@ -2,9 +2,9 @@ import type { GitAction, GitActionKind, GitRefs, GitRepoState } from '@shared/gi
 import { t } from '../i18n/uiLanguage';
 import { canSwitchBranch } from './canSwitchBranch';
 
-// Que acciones de git se ofrecen en la carpeta de una conversacion, cuales se pueden pulsar ahora y por que
-// no. PURO y compartido entre la interfaz (deshabilita con el motivo en el tooltip) y el store (no se fia
-// de la interfaz). Main vuelve a comprobarlo todo contra git antes de ejecutar nada.
+// Qué acciones de git se ofrecen en la carpeta de una conversación, cuáles se pueden pulsar ahora y por qué no. PURO
+// y compartido entre la interfaz (deshabilita con el motivo en el tooltip) y el store (no se fía de la interfaz).
+// Main vuelve a comprobarlo todo contra git antes de ejecutar nada.
 
 // Las que tienen boton propio; cambiar de rama y seguir una remota van en las filas de rama.
 export type GitButtonKind = Extract<GitActionKind, 'fetch' | 'pull' | 'publish' | 'createBranch'>;

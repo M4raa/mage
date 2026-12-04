@@ -8,8 +8,8 @@ import { conversationIdOfTab } from './conversationId';
 
 // Fixture de test (splitPane ya no existe: la produccion solo crea splits por arrastre, ver
 // splitLayout.test.ts). Aqui solo hace falta CONSTRUIR arboles para probar persistencia/migracion.
-// Una pestaña tal y como la guarda el workspace: por el MISMO mapeo que en produccion (desde P-026 2.3
-// la `Tab` admite modos que el fichero no, asi que ya no vale el spread directo).
+// Una pestaña tal y como la guarda el espacio de trabajo: por el MISMO mapeo que en producción (la `Tab` admite modos
+// que el fichero no, así que no vale el spread directo).
 function asPersisted(t: Tab): PersistedWorkspace['tabs'][number] {
   const persisted = toPersistedWorkspace([t], t.id, {}, singleLeaf(t.id)).tabs[0];
   if (persisted === undefined) throw new Error(`toPersistedWorkspace no devolvio la pestaña ${t.id}`);
@@ -51,7 +51,7 @@ describe('toPersistedWorkspace', () => {
     expect(ws.tabs[0]?.sessionId).toBe('old-999'); // no se pierde la posibilidad de reanudar
   });
 
-  // Devolución 19, H1: en Codex y agy la sesión viva de Mage es un UUID propio; lo que se reanuda es el hilo.
+  // En Codex y agy la sesión viva de Mage es un UUID propio; lo que se reanuda es el hilo.
   it('toPersistedWorkspace_pestañaCodexConSesionViva_guardaElIdDelHilo', () => {
     const codex = tab({ provider: 'codex', accountId: '.codex-a', resumeSessionId: 'thread-7' });
 
@@ -135,7 +135,7 @@ describe('toPersistedWorkspace', () => {
   });
 });
 
-describe('toPersistedWorkspace + restoreTabs — division del centro (item 13 / I11)', () => {
+describe('toPersistedWorkspace + restoreTabs — división del centro', () => {
   const twoTabs = [tab({ id: 'tab1' }), tab({ id: 'tab2' })];
   const threeTabs = [tab({ id: 'tab1' }), tab({ id: 'tab2' }), tab({ id: 'tab3' })];
 
@@ -193,7 +193,7 @@ describe('toPersistedWorkspace + restoreTabs — division del centro (item 13 / 
   });
 
   it('estadoDeUnaVersionAnterior_conSplitTabIdYSplitDirection_seMigraAUnArbolDeUnNivel', () => {
-    // Forma VIEJA (Ronda 3, antes de I11): la escribia una version de Mage anterior a este cambio.
+    // Forma VIEJA: la escribía una versión de Mage anterior.
     const ws: PersistedWorkspace = {
       version: 1,
       activeTabId: 'tab1',
@@ -223,7 +223,7 @@ describe('restoreTabs', () => {
   });
 
   it('restoreTabs_proveedorRetiradoDelGateway_reabreConClaudeYConservaLaSesion', () => {
-    // P-032 R6: `openai`/`gemini` ya no tienen runtime; su transcripcion es del CLI de Claude.
+    // `openai` y `gemini` ya no tienen runtime; su transcripción es del CLI de Claude.
     const ws = persisted({ tabs: [{ id: 'tab1', accountId: '.claude', accountAlias: 'main', cwd: '/p', model: 'gpt-4o', provider: 'openai', title: 'p', sessionId: 's1' }] });
 
     const [restored] = restoreTabs(ws, new Set(['.claude'])).tabs;
@@ -299,7 +299,7 @@ describe('restoreTabs', () => {
   });
 });
 
-describe('toPersistedWorkspace + restoreTabs — PR vinculado (grupo D)', () => {
+describe('toPersistedWorkspace + restoreTabs — PR vinculado', () => {
   it('prVinculado_idaYVuelta_conservaNumeroDescarteYAutoFix', () => {
     const tab = { id: 't1', accountId: '.claude', accountAlias: 'a', cwd: '/r', model: 'm', provider: 'claude', title: 'x', prNumber: 7, prDismissed: 3, prAutoFix: true };
 

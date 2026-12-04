@@ -8,7 +8,7 @@ import { prBarView } from './chatInfoView';
 import { t as translate } from '../i18n/uiLanguage';
 import { displayTitle } from './conversationTitle';
 
-// PR y CI de una pestaña (grupo D, como Claude Desktop). Las acciones del store que hablan con `gh` por
+// PR y CI de una pestaña. Las acciones del store que hablan con `gh` por
 // main, fuera de `workbenchStore.ts` para no engordarlo; el store las mezcla tal cual.
 
 export interface PrState {
@@ -41,8 +41,8 @@ export interface PrDeps {
   readonly archiveTab: (tabId: string) => Promise<void>;
 }
 
-// Checks rotos y conflictos ya mandados al agente, por pestaña: `${sha}:${check}`. Solo en memoria.
-// ponytail: tras reiniciar, un PR que sigue roto vuelve a mandarse una vez (el auto-fix sigue encendido).
+// Checks rotos y conflictos ya mandados al agente, por pestaña: `${sha}:${check}`. Solo en memoria: tras reiniciar,
+// un PR que sigue roto vuelve a mandarse una vez (el auto-fix sigue encendido).
 const autoFixSent = new Map<string, Set<string>>();
 
 export function resetPrActionsState(): void {

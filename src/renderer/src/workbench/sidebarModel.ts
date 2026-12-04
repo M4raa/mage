@@ -1,4 +1,4 @@
-// Modelo PURO del lateral de conversaciones de TODAS las cuentas (D6): fusión de los historiales,
+// Modelo PURO del lateral de conversaciones de TODAS las cuentas: fusión de los historiales,
 // agrupación (Fijadas, Proyectos y Sin proyecto), filtros y glifos de estado de fila. Sin store
 // ni IPC: el componente solo pinta lo que sale de aquí.
 import type { ConversationSummary } from '@shared/conversations';

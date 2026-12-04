@@ -1,20 +1,18 @@
-// Decoraciones WYSIWYG del prompt (2.7), como funcion PURA: texto -> rangos. Sin CodeMirror aqui
-// dentro, para poder probar exhaustivamente lo unico que puede romper el input en runtime.
+// Decoraciones WYSIWYG del prompt, como función PURA: texto → rangos. Sin CodeMirror dentro, para poder probar
+// exhaustivamente lo único que puede romper el input en ejecución.
 //
-// Alcance cerrado con el usuario: listas, enfasis (`**`/`_`), codigo inline, vallas y encabezados.
-// Enlaces, tablas, citas y `---` se quedan en TEXTO PLANO — se envian igual, solo no se pintan.
+// Alcance: listas, énfasis (`**`/`_`), código en línea, vallas y encabezados. Enlaces, tablas, citas y `---` se
+// quedan en TEXTO PLANO (se envían igual, solo no se pintan).
 //
-// Comportamiento "Obsidian": en la LINEA DEL CURSOR los marcadores NO se ocultan, para poder editarlos.
-// En las demas, las `##` se ocultan y la viñeta `-` se pinta como `•`; el numero de una lista se ve
-// siempre (D12 de P-026).
+// Comportamiento «Obsidian»: en la LÍNEA DEL CURSOR los marcadores NO se ocultan, para poder editarlos. En las demás,
+// las `##` se ocultan y la viñeta `-` se pinta como `•`; el número de una lista se ve siempre.
 //
-// DOS INVARIANTES que hay que respetar si o si, porque CodeMirror LANZA con cualquiera de las dos roto
-// y al caerse el plugin el input se queda SIN formato (medido en el .exe empaquetado):
+// DOS INVARIANTES, porque CodeMirror LANZA con cualquiera de las dos roto y al caerse el plugin el input se queda SIN
+// formato (medido en el .exe empaquetado):
 //   1. los rangos no se solapan;
-//   2. ningun rango esta VACIO (`from === to`) — "Mark decorations may not be empty".
-// Los dos casos vacios alcanzables son un encabezado sin texto aun (`"## "` mientras se teclea) y una
-// linea en blanco dentro de una valla. Se filtran en el ULTIMO paso, no en cada `push`: un solo sitio
-// donde puede estar mal.
+//   2. ningún rango está VACÍO (`from === to`): «Mark decorations may not be empty».
+// Los dos casos vacíos alcanzables son un encabezado sin texto aún (`"## "` mientras se teclea) y una línea en blanco
+// dentro de una valla. Se filtran en el ÚLTIMO paso, no en cada `push`: un solo sitio donde puede estar mal.
 
 export type DecorationKind =
   | 'bullet-painted'
@@ -91,9 +89,8 @@ function appendLineRanges(ranges: DecorationRange[], line: string, offset: numbe
     const markerFrom = offset + indent.length;
     const markerTo = markerFrom + marker.length + space.length;
     if (indent.length > 0) ranges.push({ from: offset, to: markerFrom, kind: 'list-indent' });
-    // El NUMERO de una lista se ve siempre: ocultarlo fuera del cursor dejaba un «6.» suelto en el
-    // parrafo activo y ninguno en los demas (P-026, 1.5). La viñeta `-`/`*`/`+` se pinta como `•` en
-    // TODAS las lineas, tambien en la del cursor (#54: ahi mostraba el «-» crudo).
+    // El NÚMERO de una lista se ve siempre: ocultarlo fuera del cursor dejaría un «6.» suelto en el párrafo activo y
+    // ninguno en los demás. La viñeta `-`/`*`/`+` se pinta como `•` en TODAS las líneas, también en la del cursor.
     ranges.push({ from: markerFrom, to: markerTo, kind: list[2] === undefined ? 'ordinal' : 'bullet-painted' });
     appendInlineRanges(ranges, line.slice(markerTo - offset), markerTo);
     return;

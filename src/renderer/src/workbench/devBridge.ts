@@ -17,14 +17,14 @@ import { artifactsSource } from './artifactsSource';
 import { launchCardIpc } from './launchCards';
 import { SEARCH_ENTRIES } from './components/settings/settingsSearch';
 
-// Asidero SOLO de desarrollo para `pnpm verify:gui`: deja medir el DOM del chat sin gastar un turno
-// real ni spawnear el CLI. Sin el, el harness no puede hidratar una conversacion (el store de Zustand
-// es de ambito de modulo, el preload solo expone suscripciones que dispara `main`, y las
-// transcripciones se resuelven desde `homedir()`, no desde el perfil aislado del harness).
+// Asidero SOLO de desarrollo para `pnpm verify:gui`: deja medir el DOM del chat sin gastar un turno real ni lanzar el
+// CLI. Sin él la comprobación no puede hidratar una conversación (el store de Zustand es de ámbito de módulo, el
+// preload solo expone suscripciones que dispara `main`, y las transcripciones se resuelven desde `homedir()`, no
+// desde el perfil aislado).
 //
-// NO entra en el bundle de produccion: `App.tsx` lo carga con un import DINAMICO bajo
-// `import.meta.env.DEV`, que Vite reemplaza por `false` al construir, asi que Rollup elimina la rama y
-// el modulo entero. Comprobado en el "hecho" de la Fase A con `grep __mageDev out/renderer/assets`.
+// NO entra en el bundle de producción: `App.tsx` lo carga con un import DINÁMICO bajo `import.meta.env.DEV`, que Vite
+// reemplaza por `false` al construir y Rollup elimina la rama y el módulo entero (se comprueba con
+// `grep __mageDev out/renderer/assets`).
 export interface MageDevBridge {
   readonly codexAppsStore: typeof useCodexAppsStore;
   // El harness pone en él el estado de un servidor MCP (p. ej. uno que falla) sin arrancar ningún CLI, y lo devuelve al acabar.
@@ -42,9 +42,9 @@ export interface MageDevBridge {
   // `window.mage` no se puede sustituir, así que el harness restaura un workspace inventado por el mapeo real.
   readonly restoreTabs: typeof restoreTabs;
   readonly transcriptToBlocks: typeof transcriptToBlocks;
-  // El reducer REAL de eventos del motor. Con el, el harness puede inyectar un evento (p.ej. un
-  // `permission_request` de AskUserQuestion) sin sesion viva: `handleEvent` no vale, porque resuelve la
-  // pestaña por `sessionId` y una conversacion recien abierta todavia no tiene ninguno.
+  // El reductor REAL de eventos del motor. Con él la comprobación puede inyectar un evento (p. ej. un
+  // `permission_request` de AskUserQuestion) sin sesión viva: `handleEvent` no vale, porque resuelve la pestaña por
+  // `sessionId` y una conversación recién abierta todavía no tiene ninguno.
   readonly reduceEvent: typeof reduceEvent;
   // Layout de paneles + catalogo. Con los dos, el harness puede montar el estado que reporta un
   // usuario ("nueve iconos apilados en una columna") en vez de esperar a toparselo por casualidad.
@@ -54,13 +54,13 @@ export interface MageDevBridge {
   // al acabar cada comprobacion.
   readonly notify: typeof notify;
   readonly notifications: typeof useNotificationStore;
-  // Tareas (F8): el harness enlaza una tarea a una pestaña ficticia para medir su franja sin lanzar nada.
+  // Tareas: la comprobación enlaza una tarea a una pestaña ficticia para medir su franja sin lanzar nada.
   readonly taskStore: typeof useTaskStore;
   // verify:gui: textos en el idioma activo desde las funciones que corren en el renderer (Z06).
   readonly t: typeof t;
   // El harness siembra el historial de «Cuentas y consumo» sustituyendo `load` (y lo devuelve al acabar).
   readonly usageHistorySource: typeof usageHistorySource;
-  // Punto 23: el harness barre unas pestañas concretas con un reloj adelantado.
+  // La comprobación barre unas pestañas concretas con un reloj adelantado.
   readonly sweepIdleSessions: typeof sweepIdleSessions;
   // El harness espía cómo se abre fuera un enlace del chat (y así no abre el navegador del sistema).
   readonly linkOpener: typeof linkOpener;

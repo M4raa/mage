@@ -70,7 +70,7 @@ describe('planOpenConversation', () => {
     expect(planOpenConversation({ ...CTX, tabs: [], sessionIdByChat: {} })).toEqual({ action: 'create' });
   });
 
-  // Devolución 19: antes no la encontraba (casaba el UUID de Mage) y abría OTRA pestaña con el mismo hilo.
+  // Si casara el UUID de Mage no la encontraría y abriría OTRA pestaña con el mismo hilo.
   it('planOpenConversation_codexConSesionViva_activaLaPestaña', () => {
     const tabs = [tab({ id: 'tA', accountId: '.claude-p', provider: 'codex', resumeSessionId: 's1' })];
 
@@ -130,7 +130,7 @@ describe('planOpenConversation', () => {
   });
 });
 
-// U-A2: el orden es por la ultima interaccion (mensaje del usuario o respuesta del agente).
+// El orden es por la última interacción (mensaje del usuario o respuesta del agente).
 describe('rowRecency — pestaña', () => {
   const rowOf = (t: Partial<Tab>, h?: Partial<ConversationSummary>): ConversationRow =>
     h === undefined ? { kind: 'tab', tab: tab(t) } : { kind: 'tab', tab: tab(t), history: hist(h) };

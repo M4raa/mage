@@ -8,12 +8,12 @@ import type { Tab } from './types';
 import { conversationIdOfTab } from './conversationId';
 import { activateTab, findLeafPath, fromLegacySplit, singleLeaf, pruneSplitLayout } from './splitLayout';
 
-// Mapeo PURO entre el estado del workbench y el workspace persistido (M2.5). Sin IPC ni store: el
-// store llama a estas funciones y delega el I/O en window.mage.{load,save}Workspace.
+// Mapeo PURO entre el estado del workbench y el espacio de trabajo persistido. Sin IPC ni store: el store llama a
+// estas funciones y delega la E/S en window.mage.{load,save}Workspace.
 
-// Construye el snapshot a persistir. El sessionId de cada pestana es el id de su CONVERSACIÓN
-// (`conversationIdOfTab`): en Claude y el runtime propio, el de su sesion viva o el `resumeSessionId`
-// heredado de un arranque anterior; en Codex y agy, el del hilo, nunca el UUID de la sesion de Mage.
+// Construye el snapshot a persistir. El sessionId de cada pestaña es el id de su CONVERSACIÓN (`conversationIdOfTab`):
+// en Claude y el runtime propio, el de su sesión viva o el `resumeSessionId` heredado de un arranque anterior; en
+// Codex y agy, el del hilo, nunca el UUID de la sesión de Mage.
 export function toPersistedWorkspace(
   tabs: readonly Tab[],
   activeTabId: string,
@@ -53,8 +53,7 @@ export function toPersistedWorkspace(
     version: WORKSPACE_STATE_VERSION,
     activeTabId,
     tabs: persistedTabs,
-    // Un panel unico no significa nada distinto de "sin campo": no se guarda para no meter ruido en
-    // el fichero (mismo criterio que el `splitTabId: null` de antes de I11).
+    // Un panel único no significa nada distinto de «sin campo»: no se guarda para no meter ruido en el fichero.
     ...(splitLayout.kind === 'leaf' && splitLayout.tabIds.length === 1 && splitLayout.tabIds[0] === activeTabId
       ? {}
       : { splitLayout }),
@@ -64,14 +63,14 @@ export function toPersistedWorkspace(
 export interface RestoredTabs {
   readonly tabs: readonly Tab[];
   readonly activeTabId: string;
-  // Arbol de division restaurado, ya podado contra las pestañas supervivientes (I11).
+  // Árbol de división restaurado, ya podado contra las pestañas supervivientes.
   readonly splitLayout: SplitLayout;
 }
 
-// Reconstruye las pestanas desde el workspace persistido, descartando las de cuentas que ya no
-// existen (cuenta borrada entre arranques) para no dejar pestanas huerfanas sin cuenta valida. El
-// sessionId persistido pasa a `resumeSessionId` (la sesion NO se arranca aqui: resume perezoso). La
-// pestana activa se conserva si sigue presente; si no, la primera; si no hay ninguna, "".
+// Reconstruye las pestañas desde el espacio de trabajo persistido, descartando las de cuentas que ya no existen
+// (cuenta borrada entre arranques) para no dejar pestañas huérfanas. El sessionId persistido pasa a `resumeSessionId`
+// (la sesión NO se arranca aquí). La pestaña activa se conserva si sigue presente; si no, la primera; si no hay
+// ninguna, "".
 const RETIRED_PROVIDER_FALLBACK_MODEL = 'sonnet';
 
 export function restoreTabs(
@@ -86,8 +85,8 @@ export function restoreTabs(
       accountAlias: t.accountAlias,
       ...(t.worktreeOff === undefined ? {} : { worktreeOff: t.worktreeOff }),
       cwd: t.cwd,
-      // Un proveedor retirado (P-032 R6: `openai`/`gemini`, que iban por el gateway) reabre con Claude y su
-      // modelo por defecto. Su transcripcion la escribio el CLI de Claude, asi que se reanuda igual.
+      // Un proveedor retirado (`openai`/`gemini`, que iban por el gateway) reabre con Claude y su modelo por defecto.
+      // Su transcripción la escribió el CLI de Claude, así que se reanuda igual.
       model: RETIRED_PROVIDER_IDS.includes(t.provider) ? RETIRED_PROVIDER_FALLBACK_MODEL : t.model,
       provider: RETIRED_PROVIDER_IDS.includes(t.provider) ? 'claude' : t.provider,
       title: isPlaceholderTitle(t.title) ? '' : t.title,
@@ -112,9 +111,9 @@ export function restoreTabs(
     ? persisted.activeTabId
     : (tabs[0]?.id ?? '');
   const survivingIds = new Set(tabs.map((t) => t.id));
-  // I11: `splitLayout` es la forma nueva y manda si esta presente; si no, se migra la forma vieja
-  // (`splitTabId`/`splitDirection`, como mucho un segundo panel) a un arbol de un solo nivel. Podado
-  // contra las pestañas supervivientes por si una cuenta borrada se llevo alguna hoja por delante.
+  // `splitLayout` manda si está presente; si no, se migra la forma vieja (`splitTabId`/`splitDirection`, como mucho
+  // un segundo panel) a un árbol de un solo nivel. Podado contra las pestañas supervivientes por si una cuenta
+  // borrada se llevó alguna hoja por delante.
   const rawLayout: SplitLayout =
     persisted.splitLayout ?? fromLegacySplit(activeTabId, persisted.splitTabId ?? null, persisted.splitDirection === 'col' ? 'col' : 'row');
   const pruned = activeTabId.length === 0 ? null : pruneSplitLayout(rawLayout, survivingIds);
@@ -124,7 +123,7 @@ export function restoreTabs(
   return { tabs, activeTabId, splitLayout };
 }
 
-// Los tres campos del PR vinculado (grupo D) viajan igual en las dos direcciones; ausentes no se escriben.
+// Los tres campos del PR vinculado viajan igual en las dos direcciones; ausentes no se escriben.
 function prFields(tab: Pick<Tab, 'prNumber' | 'prDismissed' | 'prAutoFix'>): Pick<Tab, 'prNumber' | 'prDismissed' | 'prAutoFix'> {
   return {
     ...(tab.prNumber === undefined ? {} : { prNumber: tab.prNumber }),

@@ -7,7 +7,7 @@ import { parseChangelog, type ChangelogEntry } from './releaseNotes';
 // en el arranque.
 const SPANISH_ENTRIES = parseChangelog(changelogText);
 const ENGLISH_BY_VERSION = new Map(parseChangelog(changelogEnText).map((entry) => [entry.version, entry]));
-// Respaldo (U4 de F3): la version sin traducir sale en castellano, con el orden de CHANGELOG.md.
+// Respaldo: la versión sin traducir sale en castellano, con el orden de CHANGELOG.md.
 const ENGLISH_ENTRIES: readonly ChangelogEntry[] = SPANISH_ENTRIES.map((entry) => ENGLISH_BY_VERSION.get(entry.version) ?? entry);
 
 export function changelogEntriesFor(language: 'es' | 'en'): readonly ChangelogEntry[] {

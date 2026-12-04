@@ -76,7 +76,7 @@ describe('prompt.dictate', () => {
   });
 });
 
-describe('prompt.sendNow (G-U1)', () => {
+describe('prompt.sendNow', () => {
   it('catalogo_sendNow_esCmdOrCtrlEnterEnElScopePrompt', () => {
     const action = KEYBINDING_ACTIONS.find((a) => a.id === 'prompt.sendNow');
 

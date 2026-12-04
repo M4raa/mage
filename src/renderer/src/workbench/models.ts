@@ -1,7 +1,6 @@
-// Catalogo de proveedores y modelos para los selectores de la UI. La verdad de los proveedores de serie
-// vive en `@shared/providers` (la comparte main); aqui
-// se FUSIONA con los proveedores que el usuario haya anadido en Configuracion (E2) y se valida el
-// formulario de esa seccion. Todo son funciones puras: el estado lo trae el store.
+// Catálogo de proveedores y modelos para los selectores de la UI. La verdad de los proveedores de serie vive en
+// `@shared/providers` (la comparte main); aquí se FUSIONA con los proveedores que el usuario haya añadido en Ajustes y
+// se valida el formulario de esa sección. Todo son funciones puras: el estado lo trae el store.
 import type { CustomProvider, ProviderModel } from '@shared/providers';
 import { AGY_EFFORT_LEVELS, AGY_PROVIDER_ID, BUILT_IN_PROVIDERS, CODEX_PROVIDER_ID, CUSTOM_PROVIDER_ID_PREFIX, chatCompletionsUrl } from '@shared/providers';
 import { EFFORT_LEVELS, type RuntimeProbeResult } from '@shared/ipc';
@@ -18,12 +17,11 @@ export interface ProviderOption {
 
 const FALLBACK_PROVIDER_ID = 'claude';
 
-// Proveedores a ofrecer: los de serie + los del usuario. Se descarta un proveedor del usuario si su id
-// colisiona (con uno de serie o con otro suyo: gana el primero) o si no declara NINGUN modelo — ofrecer
-// un proveedor con el selector de modelo vacio no permitiria abrir una conversacion. La seccion de
-// Configuracion si los lista todos, para poder arreglarlos.
+// Proveedores a ofrecer: los de serie y los del usuario. Se descarta un proveedor del usuario si su id colisiona (con
+// uno de serie o con otro suyo: gana el primero) o si no declara NINGÚN modelo: con el selector de modelo vacío no se
+// podría abrir una conversación. La sección de Ajustes sí los lista todos, para poder arreglarlos.
 export function providerOptions(customProviders: readonly CustomProvider[]): readonly ProviderOption[] {
-  // Todos los de serie tienen adapter desde la 0.1.2 (Codex sobre `codex app-server`, sin verificar).
+  // Todos los de serie tienen adapter (Codex sobre `codex app-server`, sin verificar).
   const options: ProviderOption[] = BUILT_IN_PROVIDERS.map((provider) => ({
     id: provider.id,
     label: renderLocalized(t, provider.label),
@@ -53,19 +51,18 @@ export function providerModels(providerId: string, customProviders: readonly Cus
   return own.models;
 }
 
-// Primer modelo del proveedor: el fallback de F3 (`providerFallbackModel` de resolveDefaultModel).
+// Primer modelo del proveedor: el de reserva (`providerFallbackModel` de resolveDefaultModel).
 export function providerFallbackModel(providerId: string, customProviders: readonly CustomProvider[]): string | null {
   return providerModels(providerId, customProviders)?.[0]?.id ?? null;
 }
 
-// Modelos a ofrecer para un proveedor, garantizando que el modelo ACTUAL siempre esta en la lista: si
-// no lo esta (un modelo persistido de otra version, o uno escrito a mano), se anade al principio en vez
-// de desaparecer del selector — que se leeria como "se me ha cambiado el modelo solo".
-// Un proveedor desconocido (borrado de Configuracion, o de una version anterior) cae a los modelos de
-// Claude, el unico con soporte completo.
+// Modelos a ofrecer para un proveedor, garantizando que el modelo ACTUAL siempre está en la lista: si no lo está (un
+// modelo persistido de otra versión, o uno escrito a mano), se añade al principio en vez de desaparecer del
+// selector, que se leería como «se me ha cambiado el modelo solo». Un proveedor desconocido (borrado de Ajustes, o de
+// una versión anterior) cae a los modelos de Claude, el único con soporte completo.
 //
-// `claudeCatalog` (P-026 2.4): los modelos que el CLI publico para la cuenta (sesion viva o cache del
-// sondeo). Si trae algo, manda sobre la lista fija de Claude, que queda de RESERVA.
+// `claudeCatalog`: los modelos que el CLI publicó para la cuenta (sesión viva o caché del sondeo). Si trae algo,
+// manda sobre la lista fija de Claude, que queda de RESERVA.
 export function modelOptionsForProvider(
   providerId: string,
   modelId: string,
@@ -105,20 +102,19 @@ export function claudeModelOptions(catalog: readonly ModelOption[]): readonly Mo
   return catalog.filter((model) => model.id !== CLI_DEFAULT_MODEL_ID);
 }
 
-// --- Formulario de "Proveedores" en Configuracion (E2) ---
+// --- Formulario de «Proveedores» en Ajustes ---
 
-// Lo que el usuario teclea. Los modelos van como texto (ids separados por comas o saltos de linea):
-// ponytail: sin descubrimiento automatico de modelos y sin etiqueta propia por modelo (label = id).
-// Techo: hay que teclear los ids que expone el runtime. Se sube consultando /v1/models del proveedor.
-// `apiKey` es una clave NUEVA ('' = no tocar la guardada): la guardada nunca vuelve al renderer, asi
-// que el formulario no puede precargarla. `forgetApiKey` borra la guardada.
+// Lo que el usuario teclea. Los modelos van como texto (ids separados por comas o saltos de línea), sin descubrimiento
+// automático de modelos y sin etiqueta propia por modelo (label = id): hay que teclear los ids que expone el runtime
+// (consultar `/v1/models` del proveedor lo evitaría). `apiKey` es una clave NUEVA ('' = no tocar la guardada): la
+// guardada nunca vuelve al renderer, así que el formulario no puede precargarla. `forgetApiKey` borra la guardada.
 export interface CustomProviderDraft {
   readonly label: string;
   readonly baseUrl: string;
   readonly apiKey: string;
   readonly forgetApiKey: boolean;
   readonly models: string;
-  // Ventana de contexto en tokens ('' = la pregunta el runtime al servidor) y herramientas (P-032 R7).
+  // Ventana de contexto en tokens ('' = la pregunta el runtime al servidor) y herramientas.
   readonly contextWindow: string;
   readonly supportsTools: ToolsChoice;
 }
@@ -219,8 +215,8 @@ export function validateCustomProviderDraft(
     return { ok: false, message: t('prompt.models.contextWindowInvalid', { min: MIN_CONTEXT_WINDOW - 1 }) };
   }
 
-  // Ids ya cogidos (de serie + del usuario) para generar uno nuevo que no colisione. Al editar, el id
-  // propio no cuenta: se conserva tal cual para no romper las pestanas y ajustes que ya lo referencian.
+  // Ids ya cogidos (de serie y del usuario) para generar uno nuevo que no colisione. Al editar, el id propio no
+  // cuenta: se conserva tal cual para no romper las pestañas y ajustes que ya lo referencian.
   const taken = [...BUILT_IN_PROVIDERS.map((provider) => provider.id), ...existing.map((provider) => provider.id)].filter(
     (id) => id !== editingId,
   );
@@ -291,11 +287,11 @@ export function modelsToDraftText(models: readonly ModelOption[]): string {
   return models.map((model) => model.id).join(', ');
 }
 
-// --- Seccion unificada "Proveedores y modelos" (D2) ---
+// --- Sección unificada «Proveedores y modelos» ---
 
-// Un proveedor tal y como lo lista Configuracion: TODOS, los de serie y los del usuario, con lo que la
-// seccion necesita para pintar su ficha. `kind` dice a que apunta: 'cli' = un ejecutable local (su ruta
-// la detecta main), 'http' = un endpoint OpenAI-compatible.
+// Un proveedor tal y como lo lista Ajustes: TODOS, los de serie y los del usuario, con lo que la sección necesita
+// para pintar su ficha. `kind` dice a qué apunta: 'cli' = un ejecutable local (su ruta la detecta main), 'http' = un
+// endpoint compatible con OpenAI.
 export interface ProviderEntry {
   readonly id: string;
   readonly label: string;
@@ -318,7 +314,7 @@ export function effortLevelsForProvider(providerId: string): readonly string[] {
 }
 
 
-// Niveles de esfuerzo que ofrece la ficha de Ajustes (P-038). Claude y agy, los fijos de su CLI. Codex los mide POR
+// Niveles de esfuerzo que ofrece la ficha de Ajustes. Claude y agy, los fijos de su CLI. Codex los mide POR
 // MODELO (`supportedEfforts`): los del modelo por defecto y, en «Automático», los de todos sus modelos, en su orden.
 export function settingsEffortLevels(fixed: readonly string[], models: readonly ModelOption[], defaultModel: string): readonly string[] {
   if (fixed.length > 0) return fixed;
@@ -327,9 +323,9 @@ export function settingsEffortLevels(fixed: readonly string[], models: readonly 
   return [...new Set(models.flatMap((model) => model.supportedEfforts ?? []))];
 }
 
-// Todos los proveedores configurables, de serie primero. A diferencia de `providerOptions` (que alimenta
-// los selectores de conversacion) aqui NO se descarta ninguno: un proveedor del usuario sin modelos es
-// precisamente el que hay que poder arreglar.
+// Todos los proveedores configurables, de serie primero. A diferencia de `providerOptions` (que alimenta los
+// selectores de conversación) aquí NO se descarta ninguno: un proveedor del usuario sin modelos es precisamente el
+// que hay que poder arreglar.
 export function providerEntries(customProviders: readonly CustomProvider[]): readonly ProviderEntry[] {
   const builtIn: ProviderEntry[] = BUILT_IN_PROVIDERS.map((provider) => ({
     id: provider.id,
@@ -352,19 +348,18 @@ export function providerEntries(customProviders: readonly CustomProvider[]): rea
   return [...builtIn, ...own];
 }
 
-// Clave con la que se guarda el ESFUERZO por defecto de un proveedor.
-// ponytail: viaja en el mismo `defaultModelByProvider` (un Record<string,string> ya persistido y
-// tolerante) bajo una clave con sufijo, en vez de anadir un campo nuevo a AppSettings. Ningun id de
-// proveedor puede contener '#' (los de serie son literales y los del usuario llevan el prefijo
-// `custom:` con slug [a-z0-9-]), asi que no colisiona. Techo: la clave sobrevive al borrar el
-// proveedor; se sube moviendola a un `defaultEffortByProvider` propio en AppSettings.
+// Clave con la que se guarda el ESFUERZO por defecto de un proveedor. Viaja en el mismo `defaultModelByProvider` (un
+// Record<string,string> ya persistido y tolerante) bajo una clave con sufijo, en vez de añadir un campo a
+// AppSettings. Ningún id de proveedor puede contener '#' (los de serie son literales y los del usuario llevan el
+// prefijo `custom:` con slug [a-z0-9-]), así que no colisiona. La clave sobrevive al borrar el proveedor; un
+// `defaultEffortByProvider` propio en AppSettings lo evitaría.
 const EFFORT_KEY_SUFFIX = '#effort';
 
 export function effortSettingKey(providerId: string): string {
   return `${providerId}${EFFORT_KEY_SUFFIX}`;
 }
 
-// Modo de permiso por defecto de Codex y agy (P-038), con el mismo truco que el esfuerzo. Claude tiene el suyo
+// Modo de permiso por defecto de Codex y agy, con el mismo truco que el esfuerzo. Claude tiene el suyo
 // (`defaultPermissionMode`, con «De la cuenta»), que no se mueve.
 const PERMISSION_KEY_SUFFIX = '#permission';
 

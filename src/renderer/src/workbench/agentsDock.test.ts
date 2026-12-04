@@ -76,7 +76,7 @@ describe('agentsDockRows', () => {
   });
 
   it('agentsDockRows_asyncLaunched_running', () => {
-    // P-028 37a: lanzado en segundo plano no es «terminado».
+    // Lanzado en segundo plano no es «terminado».
     const rows = agentsDockRows([user('u'), subagent('s', SUBAGENT_STATUS.background)]);
 
     expect(rows[0]).toMatchObject({ state: 'running', currentStep: 'Pensando…', elapsedMs: null });
@@ -106,7 +106,7 @@ describe('agentsDockRows', () => {
   });
 });
 
-describe('linea agregada y lista del panel (P-028 38)', () => {
+describe('línea agregada y lista del panel', () => {
   it('summarizeAgentsDock_nueveEnMarchaDosParados_cuentaCadaUno', () => {
     const blocks = [user('u'), ...Array.from({ length: 9 }, (_, i) => subagent(`r${i}`, SUBAGENT_STATUS.background)), subagent('a', SUBAGENT_STATUS.completed), subagent('b', SUBAGENT_STATUS.stopped)];
 

@@ -1,7 +1,7 @@
 import type { ConversationSummary } from '@shared/conversations';
 import { isInside, lastPathSegment } from './chatInfoView';
 
-// Proyectos recientes (P-028, punto 16): las carpetas en las que se ha trabajado ultimamente, para
+// Proyectos recientes: las carpetas en las que se ha trabajado ultimamente, para
 // ofrecerlas como tarjetas en el estado vacio de una conversacion nueva y como «último proyecto» del
 // ajuste `newConversationFolder`. PURO: sale del historial que el store ya tiene cargado (incluye lo
 // abierto desde la terminal), sin un registro nuevo que mantener.

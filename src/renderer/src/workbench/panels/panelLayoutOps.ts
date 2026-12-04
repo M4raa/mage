@@ -1,8 +1,7 @@
-// Mutaciones PURAS del layout de paneles en vivo (F6 Fase 4, PLAN-F6-PANELES.md §6/§7): a diferencia
-// de reconcileLayoutWithRegistry (shared/panelLayout.ts, arranque/migracion), estas funciones operan
-// sobre un `PanelLayoutState` YA reconciliado, en respuesta a una interaccion del usuario (abrir/
-// cerrar una zona, mover un panel a otra zona, confirmar un resize). Sin FS, sin DOM, sin React: el
-// store (panelLayoutStore.ts) es el unico caller, y es quien persiste el resultado via IPC.
+// Mutaciones PURAS del layout de paneles en vivo: a diferencia de reconcileLayoutWithRegistry (shared/panelLayout.ts,
+// arranque y migración), estas funciones operan sobre un `PanelLayoutState` YA reconciliado, en respuesta a una
+// interacción del usuario (abrir o cerrar una zona, mover un panel a otra zona, confirmar un redimensionado). Sin
+// FS, sin DOM, sin React: el store (panelLayoutStore.ts) es el único llamador y quien persiste el resultado por IPC.
 
 import {
   ANCHORS,
@@ -27,9 +26,9 @@ function withZone(layout: PanelLayoutState, anchor: Anchor, zone: ZoneKey, next:
   return { ...layout, stripes: { ...layout.stripes, [anchor]: { ...layout.stripes[anchor], [zone]: next } } };
 }
 
-// Donde vive HOY un panel dentro del layout (a diferencia de su defaultAnchor/defaultZone del
-// registro, que solo importa para reconciliar en frio). `undefined` si el id no aparece en ninguna
-// zona — no deberia pasar tras reconciliar, pero la funcion no lo asume (nunca lanza).
+// Dónde vive HOY un panel dentro del layout (a diferencia de su defaultAnchor/defaultZone del registro, que solo
+// importa para reconciliar en frío). `undefined` si el id no aparece en ninguna zona: no debería pasar tras
+// reconciliar, pero la función no lo asume (nunca lanza).
 export function locatePanel(layout: PanelLayoutState, panelId: PanelId): ZoneLocation | undefined {
   for (const anchor of ANCHORS) {
     for (const zone of ZONE_KEYS) {
@@ -39,10 +38,9 @@ export function locatePanel(layout: PanelLayoutState, panelId: PanelId): ZoneLoc
   return undefined;
 }
 
-// Todos los paneles asignados a ALGUNA zona, mirando el layout COMPLETO (Ronda 3, item 19: cada dock
-// calculaba su propio conjunto con solo las zonas de SU lado, asi que el menu "Añadir panel" del borde
-// derecho seguia ofreciendo un panel ya abierto en el izquierdo — y pulsarlo lo hacia desaparecer de
-// donde estaba, sin aviso). Mismo recorrido anchors x zonas que locatePanel.
+// Todos los paneles asignados a ALGUNA zona, mirando el layout COMPLETO: si cada dock calculara el suyo con solo las
+// zonas de SU lado, el menú «Añadir panel» del borde derecho ofrecería un panel ya abierto en el izquierdo y
+// pulsarlo lo haría desaparecer de donde estaba. Mismo recorrido anchors × zonas que `locatePanel`.
 export function allAssignedPanelIds(layout: PanelLayoutState): ReadonlySet<PanelId> {
   const assigned = new Set<PanelId>();
   for (const anchor of ANCHORS) {
@@ -53,10 +51,9 @@ export function allAssignedPanelIds(layout: PanelLayoutState): ReadonlySet<Panel
   return assigned;
 }
 
-// Alterna la visibilidad de `panelId` dentro de SU zona (§6: "Enter/Espacio sobre su icono en la
-// stripe alterna la zona"): si ya es el activo, la cierra (null); si no lo es (incluida una zona
-// cerrada o mostrando otro panel de la misma zona), lo abre/activa. `panelId` DEBE pertenecer a esa
-// zona (precondicion de funcion publica, CLAUDE.md): lanza con el id recibido si no.
+// Alterna la visibilidad de `panelId` dentro de SU zona (Enter o Espacio sobre su icono): si ya es el activo, la
+// cierra (null); si no lo es (incluida una zona cerrada o mostrando otro panel de la misma zona), lo abre y activa.
+// `panelId` DEBE pertenecer a esa zona: lanza con el id recibido si no.
 export function toggleZonePanel(layout: PanelLayoutState, anchor: Anchor, zone: ZoneKey, panelId: PanelId): PanelLayoutState {
   const current = layout.stripes[anchor][zone];
   if (!current.panelIds.includes(panelId)) {
@@ -124,8 +121,8 @@ export function resolveDropBeforeId(ids: readonly PanelId[], targetId: PanelId, 
 }
 
 // Cambia el ORDEN de `panelId` dentro de su misma zona, justo antes de `beforeId` (al final si es null).
-// No abre nada ni cambia el panel activo ni los tamaños: es solo reordenar iconos (punto 21). Si el panel
-// no esta en {anchor, zone} lanza con los valores recibidos; soltarlo donde ya esta es un no-op.
+// No abre nada ni cambia el panel activo ni los tamaños: es solo reordenar iconos. Si el panel no está en
+// {anchor, zone} lanza con los valores recibidos; soltarlo donde ya está no hace nada.
 export function reorderPanelInZone(
   layout: PanelLayoutState,
   panelId: PanelId,
@@ -157,13 +154,11 @@ export function stepPanelInZone(layout: PanelLayoutState, panelId: PanelId, dire
   return reorderPanelInZone(layout, panelId, at, beforeId);
 }
 
-// Coloca en {toAnchor, toZone} un panel que HOY no esta en ninguna zona: es la mitad "entrar" de
-// `movePanelToZone`, y el caso del menu "Añadir panel" — que solo ofrece paneles escondidos, o sea
-// justo los que `movePanelToZone` rechaza por no estar en ningun sitio.
+// Coloca en {toAnchor, toZone} un panel que HOY no está en ninguna zona: la mitad «entrar» de `movePanelToZone` y el
+// caso del menú «Añadir panel», que solo ofrece paneles escondidos (justo los que `movePanelToZone` rechaza).
 //
-// Es funcion aparte y no una guarda dentro de `movePanelToZone` a proposito: alli, un panel sin zona ES
-// un error (significa que el layout y el registro no casan), y tragarselo esconderia el fallo. Aqui es
-// la precondicion normal, y por eso se exige al reves.
+// Es función aparte y no una guarda dentro de `movePanelToZone` a propósito: allí un panel sin zona ES un error
+// (el layout y el registro no casan) y tragárselo escondería el fallo; aquí es la precondición normal.
 export function placePanelInZone(layout: PanelLayoutState, panelId: PanelId, toAnchor: Anchor, toZone: ZoneKey): PanelLayoutState {
   if (locatePanel(layout, panelId) !== undefined) {
     throw new Error(`placePanelInZone: el panel "${panelId}" ya esta en una zona; usa movePanelToZone`);
@@ -174,11 +169,10 @@ export function placePanelInZone(layout: PanelLayoutState, panelId: PanelId, toA
   return { ...shown, hiddenPanelIds: shown.hiddenPanelIds.filter((id) => id !== panelId) };
 }
 
-// Quita `panelId` de su zona SIN ponerlo en ninguna otra (Ronda 3, item 11, "Esconder icono"): hasta
-// ahora solo se podia MOVER entre zonas, nunca sacar el icono de la barra. Es la mitad "salir" de
-// movePanelToZone; el panel no se pierde (vuelve a estar disponible en el menu "Añadir panel" de
-// cualquier borde, porque allAssignedPanelIds deja de contarlo). Idempotente: un panel que ya no esta
-// en ninguna zona devuelve el layout tal cual, no lanza.
+// Quita `panelId` de su zona SIN ponerlo en ninguna otra («Esconder icono»): la mitad «salir» de `movePanelToZone`.
+// El panel no se pierde: vuelve a estar disponible en el menú «Añadir panel» de cualquier borde, porque
+// `allAssignedPanelIds` deja de contarlo. Idempotente: un panel que ya no está en ninguna zona devuelve el layout
+// tal cual, no lanza.
 export function removePanelFromLayout(layout: PanelLayoutState, panelId: PanelId): PanelLayoutState {
   const from = locatePanel(layout, panelId);
   if (from === undefined) return layout;
@@ -198,11 +192,9 @@ export function resizeZone(layout: PanelLayoutState, anchor: Anchor, zone: ZoneK
   return withZone(layout, anchor, zone, { ...current, sizePx: Math.max(sizePx, MIN_ZONE_SIZE_PX) });
 }
 
-// Fija el reparto entre 'a' y 'b' de UNA stripe cuando ambas estan abiertas (feedback del usuario,
-// 2026-08-06: "los paneles divididos no se pueden agrandar o hacer mas pequeños"). Mismo clamp
-// defensivo al minimo que resizeZone; el caller (el divisor de split) solo lo llama con ambas zonas
-// abiertas, pero esta funcion no lo asume — fijar el reparto de una stripe con una sola zona abierta
-// no rompe nada, simplemente no se ve hasta que se abra la segunda.
+// Fija el reparto entre 'a' y 'b' de UNA tira cuando ambas están abiertas. Mismo acotado al mínimo que `resizeZone`;
+// el divisor solo la llama con ambas zonas abiertas, pero la función no lo asume: fijar el reparto con una sola
+// zona abierta no rompe nada, simplemente no se ve hasta que se abra la segunda.
 export function resizeSplit(layout: PanelLayoutState, anchor: Anchor, splitPx: number): PanelLayoutState {
   return { ...layout, stripes: { ...layout.stripes, [anchor]: { ...layout.stripes[anchor], splitPx: Math.max(splitPx, MIN_ZONE_SIZE_PX) } } };
 }

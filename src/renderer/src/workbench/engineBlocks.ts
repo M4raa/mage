@@ -26,8 +26,8 @@ export interface DeltaResult {
   readonly streamingId: string | null;
 }
 
-// Acumula un delta de streaming en el bloque `agent` en curso (lo crea si no existe). En Fase B el
-// texto se acumula plano (sin parsear code inline); ya es streaming real.
+// Acumula un delta de streaming en el bloque `agent` en curso (lo crea si no existe). El texto se acumula plano, sin
+// parsear código en línea.
 export function appendDelta(
   blocks: readonly Block[],
   streamingId: string | null,
@@ -46,8 +46,8 @@ export function appendDelta(
     );
     return { blocks: next, streamingId };
   }
-  // Un delta VACIO no abre bloque: el CLI emite alguno al empezar el turno y abrirlo dejaba un bloque
-  // de agente sin texto que, al cerrarse, se veia como una raya suelta en el chat (A5).
+  // Un delta VACÍO no abre bloque: el CLI emite alguno al empezar el turno y abrirlo dejaría un bloque de agente sin
+  // texto que, al cerrarse, se vería como una raya suelta en el chat.
   if (text.length === 0) return { blocks, streamingId: null };
   const agent: Block = { kind: 'agent', id: newId, runs: [{ code: false, text }], streaming: true };
   return { blocks: [...blocks, agent], streamingId: newId };
@@ -66,8 +66,7 @@ export interface NewUserBlock {
   readonly id: string;
   readonly text: string;
   readonly time: string;
-  // Imagenes del mensaje. La ruta VIVA todavia manda siempre [] (enviar imagenes es de la Fase E);
-  // existe aqui para que el bloque optimista y el reconstruido desde la transcripcion sean el mismo.
+  // Imágenes del mensaje. Existe aquí para que el bloque optimista y el reconstruido desde la transcripción sean el mismo.
   readonly attachments: readonly ImageAttachment[];
   // Ruta de cada adjunto, alineada con `attachments` (ver `Block`); ausente si el mensaje no viene del borrador.
   readonly attachmentPaths?: readonly (string | null)[];
@@ -83,9 +82,9 @@ export function appendUserBlock(blocks: readonly Block[], user: NewUserBlock): r
   return [...blocks, { kind: 'user', ...user }];
 }
 
-// ¿La peticion pendiente es una PREGUNTA (AskUserQuestion) aun sin contestar? Es el mismo can_use_tool
-// que un permiso, pero no se contesta con Permitir/Denegar: ni el panel ni los atajos 1/2/3 pueden
-// responderla (contestarla vacia la dejaba viva y al agente sin respuestas, P-026 1.4).
+// ¿La petición pendiente es una PREGUNTA (AskUserQuestion) aún sin contestar? Es el mismo can_use_tool que un
+// permiso, pero no se contesta con Permitir/Denegar: ni el panel ni los atajos 1/2/3 pueden responderla (contestarla
+// vacía la dejaría viva y al agente sin respuestas).
 export function hasPendingQuestion(
   pending: { readonly requestId: string } | null | undefined,
   blocks: readonly Block[],
@@ -131,12 +130,11 @@ export function cancelQuestionBlock(blocks: readonly Block[], requestId: string)
   return blocks.map((block) => (matches(block) ? { ...block, state: 'cancelled' } : block));
 }
 
-// --- Tarjeta de PERMISO en el chat (2.3b) -----------------------------------------------------
+// --- Tarjeta de PERMISO en el chat ---------------------------------------------------------
 //
-// Misma familia que la tarjeta de pregunta: el permiso es parte del relato de la conversacion, asi que
-// se pinta EN EL HILO y ahi se contesta. La tarjeta se queda despues como registro de lo que se pidio
-// y de lo que se decidio (permitido/denegado/cancelado), que es lo que hace legible una conversacion
-// releida un mes despues.
+// Misma familia que la tarjeta de pregunta: el permiso es parte del relato de la conversación, así que se pinta EN
+// EL HILO y ahí se contesta. La tarjeta queda después como registro de lo que se pidió y de lo que se decidió
+// (permitido, denegado o cancelado).
 
 export function appendPermissionBlock(
   blocks: readonly Block[],
@@ -374,12 +372,12 @@ export function appendErrorBlock(blocks: readonly Block[], message: string, id: 
   return [...blocks, { kind: 'error', id, message }];
 }
 
-// Marcador de sistema (M2.4): p.ej. "🗜 Contexto compactado (manual)".
+// Marcador de sistema: p. ej. «🗜 Contexto compactado (manual)».
 export function appendSystemBlock(blocks: readonly Block[], text: string, id: string): readonly Block[] {
   return [...blocks, { kind: 'system', id, text }];
 }
 
-// Salida de un comando local (P-028, grupo C). Una salida vacia (`/clear`) no deja bloque.
+// Salida de un comando local. Una salida vacía (`/clear`) no deja bloque.
 export function appendCommandOutputBlock(
   blocks: readonly Block[],
   output: { readonly command: string | null; readonly text: string },
@@ -390,9 +388,9 @@ export function appendCommandOutputBlock(
   return [...blocks, { kind: 'command-output', id, command: output.command, text }];
 }
 
-// Como se pinta una salida de comando (P-028): una linea va como la linea centrada de sistema; con
-// forma de markdown (`/context` trae tablas `|---|`, medido en 2.1.284) se renderiza; el resto
-// (`/usage`, `/skill-doctor`: columnas alineadas con espacios) va en `<pre>` para no perder la alineacion.
+// Cómo se pinta una salida de comando: una línea va como la línea centrada de sistema; con forma de markdown
+// (`/context` trae tablas `|---|`, medido en el CLI 2.1.284) se renderiza; el resto (`/usage`, `/skill-doctor`:
+// columnas alineadas con espacios) va en `<pre>` para no perder la alineación.
 export type CommandOutputLayout = 'line' | 'markdown' | 'pre';
 
 const MARKDOWN_SIGNS: readonly RegExp[] = [/^\s*\|?\s*:?-{3,}:?\s*\|/m, /^#{1,6}\s/m, /^```/m];
@@ -403,9 +401,9 @@ export function commandOutputLayout(text: string): CommandOutputLayout {
   return MARKDOWN_SIGNS.some((sign) => sign.test(trimmed)) ? 'markdown' : 'pre';
 }
 
-// ¿El bloque tiene algo que ENSEÑAR? Guard de presentacion (feedback GUI A5): un bloque sin contenido
-// se renderizaba como una raya suelta y la conversacion aparecia "cortada" por lineas fantasma. Un
-// bloque de agente EN STREAMING si se pinta aunque este vacio (es el hueco donde va a caer el texto).
+// ¿El bloque tiene algo que ENSEÑAR? Guarda de presentación: un bloque sin contenido se pintaría como una raya
+// suelta y la conversación parecería «cortada» por líneas fantasma. Un bloque de agente EN STREAMING sí se pinta
+// aunque esté vacío (es el hueco donde va a caer el texto).
 export function hasVisibleContent(block: Block): boolean {
   switch (block.kind) {
     case 'user':
@@ -431,8 +429,8 @@ export function hasVisibleContent(block: Block): boolean {
     case 'subagent':
       return true;
     case 'thinking':
-      // El "▸ Pensó" SIN texto tambien se pinta: en una conversacion reanudada el CLI persiste los
-      // bloques de pensamiento vacios (medido), y esconderlo borraria del hilo que el agente penso.
+      // El «▸ Pensó» SIN texto también se pinta: en una conversación reanudada el CLI persiste los bloques de
+      // pensamiento vacíos (medido), y esconderlo borraría del hilo que el agente pensó.
       return true;
   }
 }
@@ -479,10 +477,10 @@ function capabilityOfTool(tool: string, command: string): TurnCapability | null 
   return { kind: 'mcp', server: rest.slice(0, cut), tool: rest.slice(cut + MCP_SEPARATOR.length) };
 }
 
-// Texto del marcador de uso de un turno (E3). Solo los proveedores que reportan uso en su terminador
-// lo traen (hoy `agy`), y es la UNICA forma de ver lo que gasta esa pestana: el panel de Uso lee el
-// historial de la cuenta de Claude, que no sabe nada de `agy`. Los contadores que el proveedor no
-// reporta se OMITEN (nunca se pintan como 0: no es lo mismo). Devuelve null si no hay ninguno.
+// Texto del marcador de uso de un turno. Solo los proveedores que reportan uso en su terminador lo traen (hoy `agy`),
+// y es la ÚNICA forma de ver lo que gasta esa pestaña: el panel de Uso lee el historial de la cuenta de Claude, que
+// no sabe nada de `agy`. Los contadores que el proveedor no reporta se OMITEN (nunca se pintan como 0: no es lo
+// mismo). Devuelve null si no hay ninguno.
 export function turnUsageText(usage: TurnUsage): string | null {
   const counters = turnUsageCounters(usage);
   if (counters === null) return null;
@@ -528,9 +526,9 @@ function pushCounter(parts: string[], value: number | null, label: string): void
   parts.push(`${formatInteger(value)} ${label}`);
 }
 
-// Texto del marcador de reinicio automatico (C1). El proceso del agente se cayo y Mage lo esta
-// relanzando reanudando la conversacion: hay que decirlo, o la pestana parece congelada sin motivo.
-// La espera se redondea a decimas de segundo (un "1.5 s" es mas legible que 1500 ms), con el separador del idioma (U16).
+// Texto del marcador de reinicio automático. El proceso del agente se cayó y Mage lo está relanzando reanudando la
+// conversación: hay que decirlo, o la pestaña parece congelada sin motivo. La espera se redondea a décimas de segundo
+// («1,5 s» es más legible que 1500 ms), con el separador del idioma.
 export function restartingText(attempt: number, delayMs: number): string {
   if (!Number.isInteger(attempt) || attempt < 1) {
     throw new Error(`Numero de intento invalido para el aviso de reinicio: ${attempt}`);

@@ -1,4 +1,4 @@
-// Colores de respaldo de los tokens ESTRUCTURALES de un tema importado de VS Code (F5.2). PURO.
+// Colores de respaldo de los tokens ESTRUCTURALES de un tema importado de VS Code. PURO.
 // Muchos temas de Open VSX traen bordes, hover o foco que no se distinguen del panel (Nord pinta el foco
 // del mismo color que el borde). Para cada token se busca, en orden, el primer color del AUTOR que alcance
 // su umbral de contraste WCAG 2.x frente al panel; solo si ninguno llega se deriva mezclando el primer
@@ -234,8 +234,8 @@ export interface SeparatorColors {
   readonly control: string;
 }
 
-// Umbrales base de las tres fuerzas de separación frente al panel (los de 041 §4; el del separador intermedio es
-// el punto medio entre el débil y el de control) y el factor de «Suave» y «Marcado» (U7).
+// Umbrales base de las tres fuerzas de separación frente al panel (el del separador intermedio es el punto medio
+// entre el débil y el de control) y el factor de «Suave» y «Marcado».
 const SEPARATOR_THRESHOLDS: Readonly<Record<keyof SeparatorColors, number>> = { weak: 1.15, separator: 1.3, control: 1.45 };
 const SOFT_FACTOR = 0.9;
 const STRONG_FACTOR = 1.25;

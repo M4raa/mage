@@ -4,7 +4,7 @@ import { isPlaceholderTitle } from '@shared/conversationTitle';
 import { CLAUDE_PROVIDER_ID, CODEX_PROVIDER_ID } from '@shared/providers';
 import type { Block } from './types';
 
-// Lógica pura de las acciones de la burbuja del usuario (Rebobinar, Reintentar, Divergir; K07). Vive aparte
+// Lógica pura de las acciones de la burbuja del usuario (Rebobinar, Reintentar, Divergir). Vive aparte
 // del componente y del store para poder probarla sin React ni IPC.
 
 // Referencia al mensaje que el usuario pulsó: su posición entre los bloques `user` (empezando en 0), su texto
@@ -29,14 +29,14 @@ export interface RewindOfferInput {
 
 // ¿Ofrece la burbuja las tres acciones? Solo Claude y Codex, con sesión viva, escribible y sin envoltorio. En
 // Claude el punto se identifica por el uuid, así que sin él no hay punto; en Codex bastan el índice y el
-// texto (D-K2).
+// texto.
 export function canOfferRewind(input: RewindOfferInput): boolean {
   if (input.provider !== CLAUDE_PROVIDER_ID && input.provider !== CODEX_PROVIDER_ID) return false;
   if (!input.hasLiveSession || input.readOnly || input.isWrapper) return false;
   return input.provider === CODEX_PROVIDER_ID || input.nativeIdKnown;
 }
 
-// Texto de por qué no se puede aplicar la acción (claves `errors.rewind.*` de K05).
+// Texto de por qué no se puede aplicar la acción (claves `errors.rewind.*`).
 export function unavailableText(t: Translate, reason: RewindUnavailableReason, providerName: string): string {
   switch (reason) {
     case 'unsupported': return t('errors.rewind.unsupported', { provider: providerName });
@@ -48,7 +48,7 @@ export function unavailableText(t: Translate, reason: RewindUnavailableReason, p
   }
 }
 
-// Título de la pestaña que abre «Divergir» (K-U4): «Rama de <título>», o la versión sin título.
+// Título de la pestaña que abre «Divergir»: «Rama de <título>», o la versión sin título.
 export function divergeTitle(title: string, t: Translate): string {
   if (isPlaceholderTitle(title)) return t('chat.diverge.tabTitleUntitled');
   return t('chat.diverge.tabTitle', { title });

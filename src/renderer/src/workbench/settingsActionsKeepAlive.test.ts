@@ -3,7 +3,7 @@ import { DEFAULT_APP_SETTINGS, KEEP_ALIVE_MAX_PAUSE_MAX, KEEP_ALIVE_MIN_CONTEXT_
 import { createSettingsActions, type SettingsDeps } from './settingsActions';
 import type { WorkbenchState } from './workbenchStore';
 
-// setKeepAlive (U11, U15): valida el parche, lo fusiona con los ajustes y persiste.
+// setKeepAlive: valida el parche, lo fusiona con los ajustes y persiste.
 
 function setup() {
   let state = { settings: DEFAULT_APP_SETTINGS } as unknown as WorkbenchState;

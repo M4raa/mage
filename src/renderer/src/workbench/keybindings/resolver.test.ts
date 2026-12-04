@@ -269,7 +269,7 @@ describe('shortcutText', () => {
   });
 });
 
-describe('resolveKeyEvent con el prompt (G-U1)', () => {
+describe('resolveKeyEvent con el prompt', () => {
   it('resolveKeyEvent_ctrlEnterEnElPrompt_esSendNowYEnterSigueSiendoSend', () => {
     const inPrompt = (event: KeyEventLike) => resolveKeyEvent(baseParams({ event, activeScopes: ['prompt'], focusInEditableText: true }));
 

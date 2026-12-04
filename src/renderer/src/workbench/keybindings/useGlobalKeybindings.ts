@@ -1,7 +1,7 @@
-// Escucha GLOBAL de los atajos de scope 'global' (D5, PLAN-D5-KEYBINDINGS.md §2.3/§3.2). Se monta UNA
-// vez en la raiz (App.tsx): funciona sin importar donde este el foco, salvo que haya un dialogo modal
-// abierto. Los atajos de scope 'prompt' NO viven aqui: se resuelven donde ya esta el `onKeyDown` del
-// textarea (PromptBar.tsx), que es quien tiene el estado local (texto, seleccion) que necesitan.
+// Escucha GLOBAL de los atajos de scope 'global'. Se monta UNA vez en la raíz (App.tsx): funciona sin importar dónde
+// esté el foco, salvo que haya un diálogo modal abierto. Los atajos de scope 'prompt' NO viven aquí: se resuelven
+// donde ya está el `onKeyDown` del campo (PromptBar.tsx), que es quien tiene el estado local (texto, selección) que
+// necesitan.
 import { useEffect } from 'react';
 import { headPermission, selectAccount, useWorkbenchStore } from '../workbenchStore';
 import type { WorkbenchState } from '../workbenchStore';
@@ -127,7 +127,7 @@ function runGlobalAction(actionId: string): void {
       store.answerActivePermission({ behavior: 'deny', message: 'Denegado por el usuario' });
       return;
     case 'permission.cycleMode':
-      // cyclePermissionMode ya se apaga sola si la pestana activa no es Claude (workbenchStore.ts).
+      // cyclePermissionMode ya se apaga sola si la pestaña activa no es Claude (workbenchStore.ts).
       store.cyclePermissionMode();
       return;
   }

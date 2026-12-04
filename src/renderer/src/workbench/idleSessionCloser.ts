@@ -1,7 +1,7 @@
 import { useWorkbenchStore } from './workbenchStore';
 import { decideIdleClose, idleFactsOf, IDLE_SWEEP_INTERVAL_MS } from './idleSessions';
 
-// Punto 23 de P-043 (D2): barrido de las pestañas con proceso vivo de ESTA ventana. Vive en el renderer porque la
+// Barrido de las pestañas con proceso vivo de ESTA ventana. Vive en el renderer porque la
 // visibilidad (hojas y pestaña activa) solo la conoce el store de cada ventana, y soltar el proceso dejando la pestaña
 // (y reanudar al escribir, con `--resume`) ya son flujos de aquí. Main solo dice lo que solo sabe él (`getSessionIdleState`).
 const firstSeenBySession = new Map<string, number>();

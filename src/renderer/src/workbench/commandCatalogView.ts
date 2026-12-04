@@ -1,11 +1,10 @@
 import type { SlashCommandInfo } from '@shared/events';
 
-// Agrupacion del catalogo de comandos "/" por ORIGEN (2.9.b), para el panel "Comandos y skills".
-// PURO: datos -> datos.
+// Agrupación del catálogo de comandos «/» por ORIGEN, para el panel «Comandos y skills». PURO: datos → datos.
 //
-// La regla la fija el propio nombre: un comando namespaced (`mis-skills:utilidades`) viene del plugin o
-// la skill que hay antes del PRIMER `:`; uno sin prefijo es propio de la sesion. No hay otra fuente —
-// el CLI no dice de que plugin viene cada comando— asi que se deriva del unico dato que hay, y se dice.
+// La regla la fija el propio nombre: un comando namespaced (`mis-skills:utilidades`) viene del plugin o la skill que
+// hay antes del PRIMER `:`; uno sin prefijo es propio de la sesión. El CLI no dice de qué plugin viene cada comando,
+// así que se deriva del único dato que hay.
 
 // Grupo de los comandos sin prefijo. Va SIEMPRE el primero: son los del propio Claude Code.
 export const SESSION_GROUP = 'Sesión';

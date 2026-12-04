@@ -2,15 +2,14 @@ import { isSlashCommandText } from './conversationTitle';
 import type { Account, ChatStatus } from './types';
 import { canBeSelected } from './components/settings/accountsSectionModel';
 
-// Que hacer al pulsar otra cuenta en la cabecera con una conversacion abierta (P-026 2.7, D5/D6).
-// Antes solo cambiaba la cuenta activa y la conversacion se quedaba donde estaba, sin decir nada.
-//   - 'switch': solo cambiar de cuenta (no hay conversacion que llevarse, o no se puede).
-//   - 'switch-and-new-chat': la conversacion tiene un turno EN MARCHA (D5: «activo» = eso). Sigue
-//     trabajando en su cuenta, y en la destino se abre un chat nuevo.
-//   - 'ask': conversacion parada con algo que migrar: se pregunta si llevarsela (sin «recordar», D6).
+// Qué hacer al pulsar otra cuenta en la cabecera con una conversación abierta.
+//   - 'switch': solo cambiar de cuenta (no hay conversación que llevarse, o no se puede).
+//   - 'switch-and-new-chat': la conversación tiene un turno EN MARCHA («activo» = eso). Sigue trabajando en su
+//     cuenta, y en la destino se abre un chat nuevo.
+//   - 'ask': conversación parada con algo que migrar: se pregunta si llevársela (sin «recordar»).
 //   - 'reassign': chat SIN conversación (sin `resumeSessionId` ni bloques de conversación): la pestaña se pasa a la
-//     cuenta destino sin preguntar (P-028, punto 31). Si tenía sesión viva sin turnos, se para antes (0.1.4): antes
-//     caía en 'switch-and-new-chat', la barra cambiaba de cuenta y la pestaña seguía en la vieja (riesgo de facturación).
+//     cuenta destino sin preguntar. Si tenía sesión viva sin turnos, se para antes: de lo contrario la barra cambiaría
+//     de cuenta y la pestaña seguiría en la vieja (riesgo de facturación).
 export type AccountSwitchPlan = 'switch' | 'switch-and-new-chat' | 'ask' | 'reassign';
 
 export interface AccountSwitchContext {
@@ -44,9 +43,8 @@ export function planAccountSwitch(ctx: AccountSwitchContext): AccountSwitchPlan 
   return 'switch';
 }
 
-// Modelo de un chat nuevo que cambia de cuenta (punto 31): se conserva si la cuenta destino lo ofrece
-// —o si aun no se conoce su catalogo, porque el selector conserva siempre el modelo actual— y si no se
-// re-resuelve para ella.
+// Modelo de un chat nuevo que cambia de cuenta: se conserva si la cuenta destino lo ofrece (o si aún no se conoce su
+// catálogo, porque el selector conserva siempre el modelo actual) y si no se re-resuelve para ella.
 export function modelForReassignedTab(
   currentModel: string,
   destCatalogIds: readonly string[] | undefined,

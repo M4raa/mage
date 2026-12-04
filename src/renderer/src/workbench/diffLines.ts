@@ -1,11 +1,7 @@
-// El UNICO modelo de linea de diff de Mage (2.12.2). Antes habia tres declaraciones de `DiffLine`
-// (toolView, engineBlocks/types y ToolCallDetail) y dos visores con dos paletas distintas.
-//
-// La novedad: NUMEROS DE LINEA. MEDIDO sobre una transcripcion real (1946 lineas): los hunks de
-// `structuredPatch` traen `oldStart`/`oldLines`/`newStart`/`newLines` — 141 veces cada uno — asi que
-// los numeros son derivables del propio hunk. Tambien se midio que hay 15 `structuredPatch` SIN hunks
-// (un `Write` que crea fichero): de ahi la guard clause, porque inventar un `1` seria peor que no
-// numerar.
+// El ÚNICO modelo de línea de diff de Mage, con NÚMEROS DE LINEA. Medido sobre una transcripción real: los hunks de
+// `structuredPatch` traen `oldStart`, `oldLines`, `newStart` y `newLines`, así que los números son derivables del
+// propio hunk. También hay `structuredPatch` SIN hunks (un `Write` que crea fichero): de ahí la guarda, porque
+// inventar un `1` sería peor que no numerar.
 
 export type DiffSign = '+' | '-' | ' ';
 

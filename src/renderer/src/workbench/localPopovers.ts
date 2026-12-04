@@ -1,12 +1,11 @@
 import { useLayoutEffect } from 'react';
 
-// Cuantos menus, desplegables o popovers con estado ABIERTO LOCAL (un `useState` propio) hay abiertos ahora.
+// Cuántos menús, desplegables o popovers con estado ABIERTO LOCAL (un `useState` propio) hay abiertos ahora.
 //
-// El atajo global vive en `window` y no ve ese estado: con «A la cola ▾» abierto, Escape cerraba el menu Y
-// disparaba `session.interrupt`, cortando el turno (0.1.3). El guard de esa accion mira
-// `dialogOrPopoverOpen`; este contador es lo que lo alimenta para los menus que no estan en el store. Un
-// contador y no un booleano: pueden coincidir dos abiertos (un menu dentro de otro) y cerrar uno no puede
-// dar por cerrado el otro.
+// El atajo global vive en `window` y no ve ese estado: con «A la cola ▾» abierto, Escape cerraría el menú Y
+// dispararía `session.interrupt`, cortando el turno. La guarda de esa acción mira `dialogOrPopoverOpen`; este
+// contador la alimenta para los menús que no están en el store. Un contador y no un booleano: pueden coincidir dos
+// abiertos (un menú dentro de otro) y cerrar uno no puede dar por cerrado el otro.
 let openCount = 0;
 
 export function openLocalPopover(): void {

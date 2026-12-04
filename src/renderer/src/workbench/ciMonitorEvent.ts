@@ -1,6 +1,6 @@
 import type { GhCheck, GhPullRequest } from '@shared/gh';
 
-// Auto-fix del PR (grupo D, como Claude Desktop): con el interruptor encendido, un check roto o un
+// Auto-fix del PR: con el interruptor encendido, un check roto o un
 // conflicto de fusion abre un turno en la pestaña con un `<ci-monitor-event>`. PURO: PR -> que mandar.
 //
 // El evento lo construye SOLO Mage. Lo que llega de GitHub (nombres de checks, enlaces) es texto de

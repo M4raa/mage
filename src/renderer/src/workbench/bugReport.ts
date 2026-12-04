@@ -1,11 +1,10 @@
-// Boton de bug de la cabecera: construye la URL del formulario de fallo de GitHub con lo que Mage ya
-// sabe de si mismo. Modulo PURO a proposito (la logica fuera del componente), asi que se prueba sin
-// DOM, sin IPC y sin red.
+// Botón de fallo de la cabecera: construye la URL del formulario de fallo de GitHub con lo que Mage ya sabe de sí
+// mismo. Módulo PURO a propósito (la lógica fuera del componente): se prueba sin DOM, sin IPC y sin red.
 //
-// Como funciona el prerelleno: `.github/ISSUE_TEMPLATE/fallo.yml` es un *issue form*, y GitHub admite
-// valores iniciales por query string donde cada parametro casa con el `id` de un campo. En un
-// `dropdown` el valor es la ETIQUETA literal de la opcion, no su indice. Lo que no se manda sale
-// vacio, que es justo lo que se quiere en «qué pasa» y «cómo reproducirlo»: los escribe la persona.
+// Cómo funciona el prerrelleno: `.github/ISSUE_TEMPLATE/fallo.yml` es un *issue form*, y GitHub admite valores
+// iniciales por query string donde cada parámetro casa con el `id` de un campo. En un `dropdown` el valor es la
+// ETIQUETA literal de la opción, no su índice. Lo que no se manda sale vacío, que es lo que se quiere en «qué pasa» y
+// «cómo reproducirlo»: los escribe la persona.
 
 // Repositorio publico de Mage. Al renombrarlo hay que tocar tambien `electron-builder.yml`
 // (`publish.repo`), `scripts/install.sh` (`REPO=`) y `.github/ISSUE_TEMPLATE/config.yml`: son YAML y

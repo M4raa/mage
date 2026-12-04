@@ -1,16 +1,14 @@
-// Reglas "Permitir siempre <tool> aqui" de UNA conversacion (2.3b). PURO: datos -> datos.
+// Reglas «Permitir siempre <tool> aquí» de UNA conversación. PURO: datos → datos.
 //
-// Alcance, dicho en voz alta porque es una decision de seguridad: la regla es POR CONVERSACION y POR
-// NOMBRE DE TOOL. Lo primero, porque "aqui" es esta conversacion — una regla que se filtrara a otras
-// conversaciones de la misma carpeta seria una sorpresa desagradable. Lo segundo es el TECHO conocido:
-// `Permitir siempre Bash aqui` autoriza CUALQUIER comando en esta conversacion, no solo el que estaba
-// en pantalla. Es exactamente lo que promete el boton, se ve listado en el panel de Permisos y se
-// revoca desde ahi. La via de mejora, si algun dia hace falta, es un patron por tool (`Bash(git log:*)`
-// como hace el propio CLI) en vez de solo el nombre — el resto de la maquinaria no cambiaria.
+// Alcance, por ser una decisión de seguridad: la regla es POR CONVERSACIÓN y POR NOMBRE DE TOOL. Lo primero, porque
+// «aquí» es esta conversación: una regla que se filtrara a otras de la misma carpeta sería una sorpresa
+// desagradable. Lo segundo es el techo conocido: `Permitir siempre Bash aquí` autoriza CUALQUIER comando en esta
+// conversación, no solo el que estaba en pantalla; es lo que promete el botón, se ve listado en el panel de Permisos
+// y se revoca desde ahí. Una mejora posible es un patrón por tool (`Bash(git log:*)`, como hace el propio CLI).
 //
-// Nunca se crea una regla sola: solo la crea el usuario pulsando el boton de la tarjeta.
+// Nunca se crea una regla sola: solo la crea el usuario pulsando el botón de la tarjeta.
 
-// ¿Esta tool tiene permiso permanente en esta conversacion?
+// ¿Esta tool tiene permiso permanente en esta conversación?
 export function isAlwaysAllowed(rules: readonly string[], toolName: string): boolean {
   const wanted = toolName.trim();
   if (wanted.length === 0) return false;

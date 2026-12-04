@@ -5,9 +5,9 @@ import { initUiLanguage } from '../i18n/uiLanguage';
 import { applyResolvedTheme, readStartupTheme } from '../workbench/theme';
 import './widget.css';
 
-// Entry de la ventana del WIDGET FLOTANTE (M3). Aplica el tema de arranque (hint de localStorage,
-// compartido con la app principal) ANTES de montar React para evitar el parpadeo; luego cada snapshot
-// trae el tema resuelto y lo re-aplica (ver WidgetApp). Fallback 'dark' (default de la app).
+// Entrada de la ventana del WIDGET FLOTANTE. Aplica el tema de arranque (*hint* de localStorage, compartido con la app
+// principal) ANTES de montar React para evitar el parpadeo; luego cada snapshot trae el tema resuelto y lo re-aplica
+// (ver WidgetApp). Respaldo: 'dark' (el de la app).
 applyResolvedTheme(readStartupTheme() ?? 'dark');
 
 const container = document.getElementById('widget-root');

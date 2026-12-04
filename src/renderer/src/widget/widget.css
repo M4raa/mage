@@ -1,6 +1,6 @@
-/* Estilos de la ventana del WIDGET FLOTANTE (M3). Reutiliza el sistema de diseno de la app
-   (tokens mg-* + utilidades de Tailwind + tema claro/oscuro por [data-theme]) importando index.css,
-   asi el widget conmuta de tema exactamente igual que la ventana principal. */
+/* Estilos de la ventana del WIDGET FLOTANTE. Reutiliza el sistema de diseño de la app (tokens mg-*, utilidades de
+   Tailwind y tema claro u oscuro por [data-theme]) importando index.css, así el widget conmuta de tema igual que la
+   ventana principal. */
 @import '../index.css';
 
 html,

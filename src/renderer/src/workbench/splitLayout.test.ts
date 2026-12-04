@@ -397,7 +397,7 @@ describe('fromLegacySplit', () => {
   });
 });
 
-// Migracion de la forma PERSISTIDA vieja de la hoja (I11: una hoja = una pestaña) -> grupo de una.
+// Migración de la forma PERSISTIDA vieja de la hoja (una hoja = una pestaña) a grupo de una.
 describe('SPLIT_LAYOUT_SCHEMA', () => {
   it('hojaVieja_seMigraAGrupoDeUna', () => {
     expect(SPLIT_LAYOUT_SCHEMA.parse({ kind: 'leaf', tabId: 't1' })).toEqual(singleLeaf('t1'));
@@ -501,7 +501,7 @@ describe('pruneSplitLayout', () => {
   });
 });
 
-// --- I11-drag: arrastrar una pestaña a un panel (estilo VS Code/IntelliJ) -----------------------
+// --- Arrastrar una pestaña a un panel (estilo VS Code/IntelliJ) -----------------------
 
 describe('zoneFromPoint', () => {
   const rect = { left: 0, top: 0, width: 100, height: 100 };

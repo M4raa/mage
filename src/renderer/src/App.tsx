@@ -12,9 +12,9 @@ import { BottomDock } from './workbench/components/BottomDock';
 import { StatusBar } from './workbench/components/StatusBar';
 import { NotificationToasts } from './workbench/components/NotificationToasts';
 import { TooltipLayer } from './workbench/components/TooltipLayer';
-// El de confianza NO va perezoso, al reves que los demas dialogos: es lo que se interpone entre abrir
-// una carpeta y ejecutar su codigo, y bloquea el arranque de la sesion. Cargarlo bajo demanda pondria
-// una descarga de chunk en el camino critico de una frontera de seguridad.
+// El de confianza NO va perezoso, al revés que los demás diálogos: es lo que se interpone entre abrir una carpeta y
+// ejecutar su código, y bloquea el arranque de la sesión. Cargarlo bajo demanda pondría una descarga de chunk en el
+// camino crítico de una frontera de seguridad.
 import { TrustFolderDialog } from './workbench/components/TrustFolderDialog';
 // El de cierre tampoco: main espera su respuesta para cerrar, y un chunk que no cargara dejaria la X
 // sin efecto hasta recargar.
@@ -77,10 +77,8 @@ const HISTORY_POLL_MS = 30_000;
 // Nombre de la marca de arranque. Lo lee `scripts/verify-gui.mjs`; si cambia aqui, cambia alli.
 export const WORKBENCH_MOUNTED_MARK = 'mage:workbench-mounted';
 
-// Centro del workbench: uno o N paneles de conversacion (Ronda 3 item 13, generalizado a un arbol de
-// divisiones binarias en I11). La barra de pestañas es una sola y comun a todos (la pestaña activa de
-// la barra es la del panel ENFOCADO); lo que se divide es el area de chat+prompt, que es donde el
-// usuario queria ver varias conversaciones a la vez.
+// Centro del workbench: uno o N paneles de conversación (un árbol de divisiones binarias). Cada panel lleva su propia
+// barra de pestañas; la pestaña activa de la ventana es la del panel ENFOCADO.
 function SplitCenter(): React.JSX.Element {
   const splitLayout = useWorkbenchStore((s) => s.splitLayout);
   const activeTabId = useWorkbenchStore((s) => s.activeTabId);
@@ -111,20 +109,16 @@ function ViewPane({ tabId, focused, split }: ViewPaneProps & { readonly tabId: s
   );
 }
 
-// Minimo de un panel EN EL EJE DE LA DIVISION, impuesto por el LAYOUT y no solo por el arrastre.
-// `clampRatioForSize` (splitLayout.ts) solo entra al mover el divisor; al encoger la VENTANA nadie
-// re-acotaba nada y los paneles llevaban `min-w-0`, que es literalmente "puedes encogerte a cero".
-//
-// El `min()` de CSS es lo que evita el otro extremo: exigir 320 px siempre haria que dos paneles
-// pidieran 640 px en una ventana de 500 y el contenedor desbordaria (scroll horizontal de TODA la app,
-// que es peor que lo que se venia a arreglar). Con `min(320px, 25%)` el minimo absoluto manda mientras
-// quepa —a partir de un contenedor de 1280 px— y por debajo cede al mismo suelo PROPORCIONAL que usa
-// `clampRatioForSize` (`MIN_PANE_FRACTION`), que nunca puede desbordar (dos paneles = 50%).
+// Mínimo de un panel EN EL EJE DE LA DIVISIÓN, impuesto por el LAYOUT y no solo por el arrastre: `clampRatioForSize`
+// (splitLayout.ts) solo entra al mover el divisor, y al encoger la VENTANA nadie re-acotaría nada (`min-w-0` permite
+// encogerse a cero). Con `min(320px, 25%)` el mínimo absoluto manda mientras quepa y por debajo cede al mismo suelo
+// PROPORCIONAL que `clampRatioForSize` (`MIN_PANE_FRACTION`), que nunca desborda; un 320 fijo desbordaría el
+// contenedor (scroll horizontal de toda la app). Ver docs/arquitectura/interfaz.md#invariantes-y-trampas.
 const PANE_MIN_CSS = `min(${MIN_PANE_PX}px, ${MIN_PANE_FRACTION * 100}%)`;
 
-// Un nodo del arbol: una hoja es un `ChatPane`; una division renderiza sus dos lados con el reparto
-// (`ratio`) actual y un divisor arrastrable entre medias. `path` es el camino desde la raiz — lo que
-// `resizeSplitAt`/las acciones del store necesitan para tocar SOLO este nodo (I11).
+// Un nodo del árbol: una hoja es un `ChatPane`; una división renderiza sus dos lados con el reparto (`ratio`) actual
+// y un divisor arrastrable entre medias. `path` es el camino desde la raíz: lo que `resizeSplitAt` y las acciones del
+// store necesitan para tocar SOLO este nodo.
 function SplitLayoutView({
   layout,
   path,
@@ -208,10 +202,9 @@ export function App(): React.JSX.Element {
   const init = useWorkbenchStore((s) => s.init);
   const initPanelLayout = usePanelLayoutStore((s) => s.init);
   const themePref = useWorkbenchStore((s) => s.settings.theme);
-  // Marca de arranque para `pnpm verify:gui` (fase 0.2 de la auditoria): deja medir cuanto tarda el
-  // workbench en montar sin instrumentar el harness por fuera. `performance.mark` es API estandar del
-  // navegador y cuesta microsegundos, asi que se deja tambien en produccion: sin ella, una regresion
-  // de arranque solo se nota a ojo. Se compara contra `navigationStart` (entrada de tipo navigation).
+  // Marca de arranque para `pnpm verify:gui`: deja medir cuánto tarda el workbench en montar sin instrumentar la
+  // comprobación por fuera. `performance.mark` es API estándar y cuesta microsegundos, así que se deja también en
+  // producción: sin ella, una regresión de arranque solo se nota a ojo. Se compara contra `navigationStart`.
   useEffect(() => {
     performance.mark(WORKBENCH_MOUNTED_MARK);
   }, []);
@@ -225,14 +218,14 @@ export function App(): React.JSX.Element {
   // Tareas programadas: con el espacio de trabajo ya restaurado, recoge y lanza las que main marca como pendientes.
   const workspaceReady = useWorkbenchStore((s) => s.workspaceReady);
   useEffect(() => (workspaceReady ? startScheduledRuns(realScheduledRunsDeps()) : undefined), [workspaceReady]);
-  // Punto 23 (D2): suelta el proceso de las pestañas inactivas fuera de la vista de ESTA ventana.
+  // Suelta el proceso de las pestañas inactivas fuera de la vista de ESTA ventana.
   useEffect(() => (workspaceReady ? startIdleSessionCloser() : undefined), [workspaceReady]);
-  // Layout de paneles acoplables (F6 Fase 4): carga async por IPC: NUNCA roba el foco al hidratar
-  // (§6) — el store ya pinta con los defaults sincronos del registro hasta que esto resuelva.
+  // Layout de paneles acoplables: carga asíncrona por IPC. NUNCA roba el foco al hidratar: el store ya pinta con los
+  // valores por defecto síncronos del registro hasta que esto resuelva.
   useEffect(() => initPanelLayout(), [initPanelLayout]);
   // Defaults del dock (el derecho nace cerrado): una vez por perfil, cuando ajustes y layout ya están cargados.
   useDockDefaults();
-  // Atajos de teclado de scope 'global' (D5): funcionan sin importar donde este el foco.
+  // Atajos de teclado de scope 'global': funcionan sin importar dónde esté el foco.
   useGlobalKeybindings();
   // Con preferencia 'system', seguir al SO en caliente: al cambiar prefers-color-scheme, re-resolver y
   // re-aplicar via setTheme('system'). Solo se suscribe mientras la preferencia sea 'system'.
@@ -243,11 +236,11 @@ export function App(): React.JSX.Element {
     media.addEventListener('change', onChange);
     return () => media.removeEventListener('change', onChange);
   }, [themePref]);
-  // Avisos de inicio de main (F2.6): hoy, Linux arrancado sin el sandbox de Chromium. Una vez por ventana.
+  // Avisos de inicio de main: hoy, Linux arrancado sin el sandbox de Chromium. Una vez por ventana.
   useEffect(() => {
     void showStartupWarnings({ fetchWarnings: () => window.mage.getStartupWarnings(), notify, reportError: reportActionError });
   }, []);
-  // Bloqueo entre instancias (#55, F2.8): cada pestaña con conversación la pide a main; la que tiene otra instancia
+  // Bloqueo entre instancias: cada pestaña con conversación la pide a main; la que tiene otra instancia
   // de Mage queda en solo lectura.
   useEffect(() => startConversationLockSync({ store: useWorkbenchStore, mage: window.mage, reportError: (title, err) => reportActionError(title, err, 'conversation-lock') }), []);
   // Al recuperar el foco (p.ej. tras el login en la terminal externa), re-descubre las cuentas para

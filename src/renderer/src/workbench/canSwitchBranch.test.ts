@@ -25,7 +25,7 @@ describe('canSwitchBranch', () => {
   });
 });
 
-describe('canSwitchBranch (worktree, grupo D)', () => {
+describe('canSwitchBranch (worktree)', () => {
   it('canSwitchBranch_enUnWorktree_bloqueaAunqueEsteLimpio', () => {
     const verdict = canSwitchBranch({ turnActive: false, dirty: false, detached: false, worktree: true });
 

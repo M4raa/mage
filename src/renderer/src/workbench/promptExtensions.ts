@@ -4,17 +4,13 @@ import { findImageTokens } from '@shared/imageRefs';
 import { decorationRangesFor, type DecorationKind } from './promptDecorations';
 import { isFileDrag } from './tabActions';
 
-// Todo lo especifico de CodeMirror 6 vive AQUI y en `PromptEditor.tsx`, en ningun otro sitio: la logica
-// (que decorar, que hace Enter, que adjuntos valen) esta en modulos puros y testeados.
+// Todo lo específico de CodeMirror 6 vive AQUÍ y en `PromptEditor.tsx`, en ningún otro sitio: la lógica (qué decorar,
+// qué hace Enter, qué adjuntos valen) está en módulos puros y probados.
 //
-// Que NO se instala, y por que (medido en §0.2 del plan):
-//   - `@codemirror/lang-markdown`: +345 kB para arrastrar los parsers de HTML/JS/CSS que Mage no usa, y
-//     lo unico que justificaba el coste —un "Enter continua la lista" de regalo— ni siquiera se llama
-//     como se supone (`insertNewlineContinueMarkup`), y Mage YA lo tiene escrito con 23 tests.
-//   - `@codemirror/autocomplete`: el popover de "/" de Mage ya existe, esta verificado por el harness y
-//     mira TODO el texto (no el token bajo el cursor). Cambiarlo seria un rediseño, no un port.
-//   - `defaultKeymap` entero: colisiona con las cuatro teclas que Mage ya define (Enter, Tab,
-//     Shift+Tab, Escape). Se instalan solo `standardKeymap` e `historyKeymap`.
+// Qué NO se instala: `@codemirror/lang-markdown` (+345 kB de parsers que Mage no usa), `@codemirror/autocomplete` (el
+// popover de «/» de Mage ya existe y mira TODO el texto, no el token bajo el cursor) y el `defaultKeymap` entero
+// (colisiona con Enter, Tab, Shift+Tab y Escape): solo `standardKeymap` e `historyKeymap`. Ver
+// docs/arquitectura/interfaz-chat.md#invariantes-y-trampas.
 
 // Clase CSS por tipo de decoracion. El estilo vive en `index.css` con los tokens del tema, para que
 // conmute en claro/oscuro y en un tema importado como todo lo demas.
@@ -35,14 +31,14 @@ const CLASS_BY_KIND: Readonly<Record<DecorationKind, string>> = {
   'heading-6': 'cm-mg-h6',
 };
 
-// Anchos fijos de lo que va delante del texto de una línea de lista (P-038). La fuente del prompt es proporcional: con
+// Anchos fijos de lo que va delante del texto de una línea de lista. La fuente del prompt es proporcional: con
 // anchos fijos, la sangría francesa (las líneas envueltas empiezan donde el texto, no en el borde) se calcula sin medir.
 const LIST_SPACE_EM = 0.5; // cada espacio de la sangría
 const LIST_ORDINAL_CHAR_EM = 0.55; // cada carácter de «12. »
 const LIST_BULLET_EM = 1.2; // la viñeta con su hueco
 const toEm = (value: number): string => `${Number(value.toFixed(2))}em`;
 
-// La viñeta como WIDGET que sustituye al `- ` (0.1.4). Con la marca `font-size: 0` + `::before` el `•` se perdía
+// La viñeta como WIDGET que sustituye al `- `. Con la marca `font-size: 0` + `::before` el `•` se perdía
 // con el cursor justo delante o detrás. El rango es atómico, como `[Imagen N]`: el cursor lo salta y
 // Backspace/Supr lo borran entero. El documento conserva el `- ` literal: lo enviado sigue siendo markdown.
 class BulletWidget extends WidgetType {
@@ -132,8 +128,8 @@ const decorationsPlugin = ViewPlugin.fromClass(
   },
 );
 
-// `[Imagen N]` como BLOQUE (P-028 19b): una marca `cm-mg-imgref` y rango atomico, para que el cursor lo
-// salte y Backspace/Supr lo borren entero. Quitar ademas el adjunto lo hace la barra al ver un borrado.
+// `[Imagen N]` como BLOQUE: una marca `cm-mg-imgref` y rango atómico, para que el cursor lo salte y Backspace o Supr
+// lo borren entero. Quitar además el adjunto lo hace la barra al ver un borrado.
 const imageRefMark = Decoration.mark({ class: 'cm-mg-imgref' });
 
 function buildImageRefDecorations(view: EditorView): DecorationSet {

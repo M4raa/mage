@@ -19,9 +19,9 @@ interface SharedConfigStoreState {
 const NOT_SAVING: Readonly<Record<SharedConfigFile, boolean>> = { 'settings-common': false };
 const NO_SAVE_ERRORS: Readonly<Record<SharedConfigFile, string | null>> = { 'settings-common': null };
 
-// Store dedicado a la config compartida entre cuentas (D1 Fase 2: settings-common.json, y
-// los avisos/nombres de mcp-common.json). Dominio propio (no engorda workbenchStore), mismo patron que memoryStore:
-// sin streaming, los ficheros son pequenos y se leen/escriben de una vez por invoke.
+// Store dedicado a la config compartida entre cuentas (settings-common.json, y los avisos y nombres de
+// mcp-common.json). Dominio propio (no engorda workbenchStore), mismo patrón que memoryStore: sin streaming, los
+// ficheros son pequeños y se leen y escriben de una vez por invoke.
 export const useSharedConfigStore = create<SharedConfigStoreState>((set, get) => ({
   snapshot: null,
   isLoading: false,

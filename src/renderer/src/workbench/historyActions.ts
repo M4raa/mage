@@ -7,9 +7,9 @@ import { mergeAccountHistories, moveProjectKey, withNewProjectKeys, type Account
 import type { ConversationSummary } from '@shared/conversations';
 import { MAX_COLLAPSED_BRANCHES, type AppSettings } from '@shared/settings';
 
-// Historial de conversaciones y proyectos de chat (F2.5, division del store por dominio): cargar la lista de la
-// cuenta activa y organizar las conversaciones en proyectos. Fuera de `workbenchStore.ts` como las de PR y
-// ajustes; el store las mezcla tal cual. Este modulo es el UNICO que escribe `conversationHistory`.
+// Historial de conversaciones y proyectos de chat: cargar la lista de la cuenta activa y organizar las conversaciones
+// en proyectos. Fuera de `workbenchStore.ts`, que las mezcla tal cual. Este módulo es el ÚNICO que escribe
+// `conversationHistory`.
 
 // Proveedores cuyo historial en disco sabe leer Mage (un lector por CLI: el de Claude y el rollout de Codex).
 const HISTORY_PROVIDERS: readonly string[] = ['claude', CODEX_PROVIDER_ID, AGY_PROVIDER_ID];

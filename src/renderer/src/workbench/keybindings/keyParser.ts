@@ -1,8 +1,7 @@
-// Parseo/formato/matching de combinaciones de teclado (D5, PLAN-D5-KEYBINDINGS.md §5). Modulo PURO: sin
-// DOM. El matching real usa `event.code` (posicion fisica): portable entre distribuciones de teclado
-// (en un teclado espanol, la tecla que hace "[" en US no produce "[" con `key` sin AltGr). La etiqueta
-// que se guarda/muestra viene de una tabla estatica code -> etiqueta (asuncion de distribucion US, igual
-// que VS Code/Electron): es solo para que un humano lea el fichero, nunca decide si un atajo dispara.
+// Parseo, formato y matching de combinaciones de teclado. Módulo PURO: sin DOM. El matching real usa `event.code`
+// (posición física): portable entre distribuciones de teclado (en un teclado español, la tecla que hace «[» en US no
+// produce «[» con `key` sin AltGr). La etiqueta que se guarda y muestra viene de una tabla estática code → etiqueta
+// (distribución US, como VS Code y Electron): es solo para que un humano lea el fichero, nunca decide si un atajo dispara.
 
 export interface ParsedKeyCombo {
   readonly cmdOrCtrl: boolean;

@@ -125,7 +125,7 @@ describe('reduceEvent — permisos', () => {
   });
 
   it('reduceEvent_permissionAutoAnsweredPorRegla_niTarjetaNiEstadoDePermiso', () => {
-    // F2.4: «Permitir siempre Write aqui» lo aplica main; aqui solo llega su respuesta, que no deja rastro.
+    // «Permitir siempre Write aquí» lo aplica main; aquí solo llega su respuesta, que no deja rastro.
     const current = state({ tabs: [tab({ alwaysAllowTools: ['Write'] })] });
 
     const patch = reduceEvent(current, TAB, { kind: 'permission_auto_answered', requestId: 'r9', toolName: 'Write', behavior: 'allow' });
@@ -155,7 +155,7 @@ describe('reduceEvent — permisos', () => {
     expect(blocksOf(patch)).toMatchObject([{ kind: 'permission', state: 'cancelled' }]);
   });
 
-  // F2.3: main anuncia la respuesta que aceptó, también si la dio otro cliente.
+  // main anuncia la respuesta que aceptó, también si la dio otro cliente.
   it('reduceEvent_permissionResolvedPorOtroCliente_cierraLaTarjetaYQuitaElPendiente', () => {
     const conTarjeta = reduceEvent(state(), TAB, { kind: 'permission_request', request: request('r1') });
     const current = state({ blocksByChat: { [TAB]: blocksOf(conTarjeta) }, pendingByChat: conTarjeta.pendingByChat ?? {}, statusByChat: { [TAB]: 'needs_permission' } });
@@ -318,7 +318,7 @@ describe('reduceEvent — AskUserQuestion (2.3)', () => {
   });
 });
 
-describe('reduceEvent — tareas en segundo plano (P-038 V2)', () => {
+describe('reduceEvent — tareas en segundo plano', () => {
   const bash = { taskId: 'b1', type: 'local_bash', description: 'Sleep 8 seconds' };
 
   it('reduceEvent_backgroundTasks_guardaLaListaDeLaPestana', () => {
@@ -344,7 +344,7 @@ describe('reduceEvent — tareas en segundo plano (P-038 V2)', () => {
   });
 });
 
-describe('reduceEvent — reinicio automatico (C1)', () => {
+describe('reduceEvent — reinicio automático', () => {
   it('reduceEvent_sessionRestarting_avisaEnLaConversacionYVuelveAIdle', () => {
     const patch = reduceEvent(state(), TAB, { kind: 'session_restarting', attempt: 2, delayMs: 2_000 });
 
@@ -371,7 +371,7 @@ describe('reduceEvent — reinicio automatico (C1)', () => {
   });
 });
 
-describe('reduceEvent — protocolo de control (D2/D3/D4)', () => {
+describe('reduceEvent — protocolo de control', () => {
   it('reduceEvent_sessionInit_guardaLosComandosSinDescripcion', () => {
     const patch = reduceEvent(state(), TAB, {
       kind: 'session_init',
@@ -448,7 +448,7 @@ describe('reduceEvent — estado de sesion y compactacion', () => {
   });
 
   it('reduceEvent_permissionModeDesconocido_seEnsenaSinCoaccionar', () => {
-    // P-026 2.3: la pestaña dice el modo en el que ESTA el CLI, aunque Mage no lo ofrezca en el ciclo.
+    // La pestaña dice el modo en el que ESTÁ el CLI, aunque Mage no lo ofrezca en el ciclo.
     const current = state({ tabs: [{ id: TAB, permissionMode: 'plan' }] } as unknown as Partial<WorkbenchState>);
 
     const patch = reduceEvent(current, TAB, { kind: 'permission_mode', mode: 'dontAsk' });
@@ -481,8 +481,8 @@ describe('reduceEvent — estado de sesion y compactacion', () => {
   });
 });
 
-// Uso real en el terminador del turno (E3, `agy`): se deja como marcador de sistema en la conversacion.
-describe('reduceEvent — uso del turno (E3)', () => {
+// Uso real en el terminador del turno (`agy`): se deja como marcador de sistema en la conversación.
+describe('reduceEvent — uso del turno', () => {
   const RESULT_BASE = { isError: false, subtype: 'success', numTurns: 1 };
 
   it('reduceEvent_resultConUsage_guardaElUsoPorPestanaYNoDejaBloqueEnElHilo', () => {
@@ -523,9 +523,9 @@ describe('reduceEvent — uso del turno (E3)', () => {
   });
 });
 
-// H4: el limite de uso no puede quedarse en una linea tenue del hilo. Ademas de contarlo, MARCA la
-// pestana, y esa marca es lo que enciende la oferta de continuar en otra cuenta.
-describe('reduceEvent — limite de uso (H4)', () => {
+// El límite de uso no puede quedarse en una línea tenue del hilo: además de contarlo, MARCA la pestaña, y esa marca
+// es lo que enciende la oferta de continuar en otra cuenta.
+describe('reduceEvent — límite de uso', () => {
   it('reduceEvent_rateLimit_marcaLaPestanaYAdemasLoCuentaEnElHilo', () => {
     const patch = reduceEvent(state(), TAB, { kind: 'rate_limit', summary: "You've hit your limit", resetsAtMs: null });
 
@@ -543,7 +543,7 @@ describe('reduceEvent — limite de uso (H4)', () => {
 
   it('reduceEvent_dosRateLimitMismoTurno_unaSolaLinea', () => {
     // Arrange: el `rate_limit_event` rechazado (hora, sin texto) y luego el `assistant` con error
-    // (texto, sin hora) del MISMO limite (P-028, 20).
+    // (texto, sin hora) del MISMO límite.
     const resetsAtMs = new Date(2026, 8, 29, 15, 0).getTime();
     const first = reduceEvent(state(), TAB, { kind: 'rate_limit', summary: '', resetsAtMs });
     const between = state({ rateLimitByChat: first.rateLimitByChat, blocksByChat: first.blocksByChat });
@@ -568,7 +568,7 @@ describe('reduceEvent — limite de uso (H4)', () => {
   });
 });
 
-// P-026 2.4: el catalogo de la sesion viva se guarda por config dir y manda sobre la cache.
+// El catálogo de la sesión viva se guarda por config dir y manda sobre la caché.
 describe('reduceEvent — catalogo de modelos', () => {
   const MODELS = [{ id: 'opus', label: 'Opus 5.5' }];
 
@@ -589,7 +589,7 @@ describe('reduceEvent — catalogo de modelos', () => {
   });
 });
 
-describe('reduceEvent — subagentes en segundo plano (P-028 37a/37c)', () => {
+describe('reduceEvent — subagentes en segundo plano', () => {
   const sub: Block = { kind: 'subagent', id: 's', toolUseId: 'tu1', agentType: 'general-purpose', description: 'A', agentId: 'ab25', status: SUBAGENT_STATUS.completed, elapsedMs: 10, tokens: 5, toolUses: 0, model: null };
 
   it('reduceEvent_subagentUpdate_actualizaElBloque', () => {
@@ -627,7 +627,7 @@ describe('reduceEvent — subagentes en segundo plano (P-028 37a/37c)', () => {
   });
 });
 
-// P-028 (grupo C): comandos locales y `/clear`.
+// Comandos locales y `/clear`.
 describe('reduceEvent — comandos locales', () => {
   it('reduceEvent_localCommandOutput_añadeBloque', () => {
     const patch = reduceEvent(state(), TAB, { kind: 'local_command_output', command: 'context', args: '', text: '| a |\n|---|' });

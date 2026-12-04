@@ -6,7 +6,7 @@ import { t } from '../../i18n/uiLanguage';
 import { applyResolution, failedMentions, type OutgoingMessage } from '../mentionDraft';
 import { taskDisplayName } from './taskView';
 
-// Arranque de una tarea (R3): crea el registro, abre la conversación en la carpeta de trabajo, pasa a main el id
+// Arranque de una tarea: crea el registro, abre la conversación en la carpeta de trabajo, pasa a main el id
 // de la tarea con la sesión y manda el objetivo con los documentos autorizados como menciones.
 export interface StartTaskDeps {
   readonly createTask: (draft: TaskDraft) => Promise<TaskRecord>;
