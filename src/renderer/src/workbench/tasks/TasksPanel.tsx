@@ -46,6 +46,7 @@ function statusText(row: TaskPanelRow, translate: ReturnType<typeof useT>): stri
 function TaskRow({ row, onOpen }: { readonly row: TaskPanelRow; readonly onOpen: () => void }): React.JSX.Element {
   const t = useT();
   const dot = row.state === 'scheduled' ? 'bg-mg-activity' : 'bg-mg-muted';
+  const status = statusText(row, t);
   return (
     <li>
       <button
@@ -53,13 +54,12 @@ function TaskRow({ row, onOpen }: { readonly row: TaskPanelRow; readonly onOpen:
         data-task-state={row.state}
         aria-label={t('tasksPanel.open', { name: row.name })}
         onClick={onOpen}
-        className="flex w-full items-center gap-[8px] rounded-mg-ctl p-[4px_8px] text-left hover:bg-mg-hover"
+        title={`${row.name} · ${status}`}
+        className="flex h-[28px] w-full items-center gap-[9px] rounded-mg-ctl px-[8px] text-left hover:bg-mg-hover"
       >
         <span aria-hidden="true" className={`h-[7px] w-[7px] shrink-0 rounded-full ${dot}`} />
-        <span className="flex min-w-0 flex-1 flex-col">
-          <span className="truncate text-ui-base text-mg-body" title={row.name}>{row.name}</span>
-          <span className="truncate text-ui-sm text-mg-muted">{statusText(row, t)}</span>
-        </span>
+        <span className="min-w-0 flex-1 truncate text-ui-lg text-mg-body">{row.name}</span>
+        <span className="max-w-[50%] shrink-0 truncate text-ui-sm text-mg-ter">{status}</span>
       </button>
     </li>
   );

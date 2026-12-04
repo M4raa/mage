@@ -58,7 +58,7 @@ function AddressInput({ sessionId, state, run }: { readonly sessionId: string; r
       onChange={(e) => setTyped(e.target.value)}
       onKeyDown={(e) => onEnter(e, typed, submit)}
       spellCheck={false}
-      className="min-w-[120px] flex-1 basis-[160px] rounded-mg-ctl border border-mg-border-ctrl bg-transparent px-[8px] py-[3px] font-mono text-ui-sm text-mg-body"
+      className="h-[28px] min-w-[120px] flex-1 basis-[160px] rounded-full border border-mg-border bg-mg-popover px-[12px] font-mono text-ui-md text-mg-body"
     />
   );
 }
@@ -119,7 +119,7 @@ export function BrowserToolbar({ sessionId, state, onError, onPen, onPopOut }: B
   };
   return (
     // `flex-wrap`: en un panel estrecho los botones de la derecha bajan a otra fila en vez de aplastar la dirección.
-    <div data-browser-toolbar onKeyDown={onKeyDown} className="flex shrink-0 flex-wrap items-center gap-[4px] border-b border-mg-border-subtle px-[8px] py-[5px]">
+    <div data-browser-toolbar onKeyDown={onKeyDown} className="flex min-h-[40px] shrink-0 flex-wrap items-center gap-[4px] border-b border-mg-border-subtle px-[8px] py-[5px]">
       <ToolButton icon="chevron" flip label={t('chat.browser.back')} disabled={state?.canGoBack !== true} dataAttr={{ 'data-browser-back': '' }} onClick={() => run(window.mage.browserBack(sessionId))} />
       <ToolButton icon="chevron" label={t('chat.browser.forward')} disabled={state?.canGoForward !== true} dataAttr={{ 'data-browser-forward': '' }} onClick={() => run(window.mage.browserForward(sessionId))} />
       <ToolButton icon="refresh" label={t('chat.browser.reload')} disabled={state === null} onClick={() => run(window.mage.browserReload(sessionId))} />

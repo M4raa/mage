@@ -21,13 +21,14 @@ export function ContextBreakdown({
   const categories = usage === undefined ? [] : occupiedCategories(usage);
   return (
     <div data-context-breakdown={estimated ? 'estimado' : 'cli'} className="flex flex-col gap-2">
-      <div className="flex justify-between text-mg-body2">
+      <div className="flex items-baseline justify-between gap-[8px] text-mg-body2">
         <span>
           {t('chat.context.used')}
           {estimated && <span className="pl-[6px] text-mg-muted">{t('chat.context.estimatedTag')}</span>}
         </span>
-        <span className="text-mg-body" style={{ fontVariantNumeric: 'tabular-nums' }}>
-          {context.usedTokens} / {context.maxTokens} · {context.usedPct}%
+        <span className="text-mg-ter" style={{ fontVariantNumeric: 'tabular-nums' }}>
+          <span data-context-figure className="text-ui-hero font-semibold leading-none tracking-[-.02em] text-mg-text">{context.usedTokens}</span>
+          {` / ${context.maxTokens} · ${context.usedPct}%`}
         </span>
       </div>
       <div className="h-[3px] rounded-[2px] bg-mg-track">

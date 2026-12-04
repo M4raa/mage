@@ -260,7 +260,7 @@ function ViewerHeader(props: HeaderProps): React.JSX.Element {
   const t = useT();
   const { file, cwd, editing, saving } = props;
   return (
-    <div className="flex shrink-0 items-center gap-[4px] border-b border-mg-border-subtle px-[10px] py-[4px]">
+    <div className="flex h-[36px] shrink-0 items-center gap-[4px] border-b border-mg-border-subtle px-[10px]">
       <span data-file-viewer-path="true" className="min-w-0 flex-1 truncate text-left font-mono text-ui-sm text-mg-sec" style={{ direction: 'rtl' }} title={file.path}>
         {LEFT_TO_RIGHT_MARK}
         {displayPath(file.path, cwd)}

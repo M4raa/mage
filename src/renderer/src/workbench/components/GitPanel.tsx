@@ -25,7 +25,7 @@ const KIND_TONES: Readonly<Record<GitChangeKind, string>> = {
   added: 'text-mg-diff-add',
   untracked: 'text-mg-diff-add',
   deleted: 'text-mg-diff-del',
-  renamed: 'text-mg-primary',
+  renamed: 'text-mg-text',
   conflict: 'text-mg-danger',
 };
 
@@ -38,7 +38,7 @@ const KIND_LABELS = {
   conflict: 'chat.git.panel.kind.conflict',
 } as const satisfies Readonly<Record<GitChangeKind, MessageKey>>;
 
-const ROW_CLASS = 'flex items-center gap-[8px] px-[10px] py-[3px] text-ui-md';
+const ROW_CLASS = 'flex min-h-[28px] items-center gap-[8px] px-[10px] text-ui-md';
 
 export function GitPanel(): React.JSX.Element | null {
   const tabId = usePaneTabId();

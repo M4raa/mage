@@ -50,7 +50,7 @@ export function ArtifactsCompactList(): React.JSX.Element {
       {items.length > 0 && (
         <ul className="flex min-h-0 flex-col gap-px overflow-y-auto p-[4px_6px]">
           {items.map((item) => (
-            <li key={`${item.accountId}:${item.id}`} data-artifacts-compact-row={item.id} className="flex items-baseline gap-[8px] p-[4px_8px] text-ui-base text-mg-body">
+            <li key={`${item.accountId}:${item.id}`} data-artifacts-compact-row={item.id} className="flex h-[28px] items-center gap-[9px] rounded-mg-ctl px-[8px] text-ui-lg text-mg-body hover:bg-mg-hover">
               <span className="min-w-0 flex-1 truncate" title={item.title}>{item.title.length > 0 ? item.title : t('artifactsLibrary.untitled')}</span>
               {item.sortTime !== null && <span className="shrink-0 text-ui-sm text-mg-muted">{relativeTime(item.sortTime)}</span>}
             </li>

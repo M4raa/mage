@@ -6807,6 +6807,11 @@ const CHECKS = [
         // Punto 18: el turno en curso y SU paso sin resultado (el Read) se marcan; solo una fila.
         cabecerasVivas: document.querySelectorAll('[data-panel="activity"] [data-activity-turn][data-activity-live]').length,
         filasVivas: [...document.querySelectorAll('[data-panel="activity"] [data-activity-row][data-activity-live]')].map((n) => n.textContent?.slice(0, 12) ?? ''),
+        // El paso en curso se marca con `data-step-current` y un fondo propio (no transparente), sin filete lateral.
+        pasoActual: [...document.querySelectorAll('[data-panel="activity"] [data-step-current]')].map((n) => {
+          const estilo = getComputedStyle(n);
+          return { fondo: estilo.backgroundColor, filete: estilo.borderLeftWidth, alto: Math.round(n.getBoundingClientRect().height) };
+        }),
       }));
       await page.locator('[data-panel="activity"] [data-activity-row="tool"]').first().click();
       await page.waitForTimeout(CONFIG.settleMs);
@@ -6826,6 +6831,10 @@ const CHECKS = [
         panel.cabecerasVivas === 1 &&
         panel.filasVivas.length === 1 &&
         panel.filasVivas[0].includes('Read') &&
+        panel.pasoActual.length === 1 &&
+        panel.pasoActual[0].fondo !== 'rgba(0, 0, 0, 0)' &&
+        panel.pasoActual[0].filete === '0px' &&
+        panel.pasoActual[0].alto === 28 &&
         detalle.includes('salida de v34-t1');
       return { ok, detail: `chat=${JSON.stringify(chat)} panel=${JSON.stringify(panel)} detalle=${JSON.stringify(detalle.slice(0, 80))}` };
     },

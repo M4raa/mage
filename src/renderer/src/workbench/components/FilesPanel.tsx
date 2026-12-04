@@ -118,6 +118,12 @@ function entryName(entry: PanelEntry, planNumber: number | null, t: Translate): 
 // Un fichero que solo se leyo o se cito no es trabajo del agente: su nombre va atenuado.
 const MUTED_NAME_STATES: ReadonlySet<FileState> = new Set<FileState>(['read', 'cited']);
 
+// La fila elegida va en tinta plena aunque el fichero solo se haya leído.
+function nameToneClass(state: FileState, selected: boolean): string {
+  if (selected) return 'text-mg-text';
+  return MUTED_NAME_STATES.has(state) ? 'text-mg-muted' : 'text-mg-body';
+}
+
 function stateLabel(state: FileState, t: Translate): string {
   switch (state) {
     case 'created':
@@ -159,14 +165,12 @@ function FileRow({ entry, planNumber, selected, git, onToggle }: FileRowProps): 
         aria-pressed={selected}
         title={t('chat.files.stateTip', { state: stateLabel(state, t), path })}
         {...(entry.kind === 'file' ? { 'data-created-file': entry.file.path } : { 'data-plan-doc': entry.docId })}
-        className={`relative flex h-[28px] w-full items-center gap-[8px] rounded-mg-ctl px-[8px] text-left ${
-          selected ? 'bg-mg-sel text-mg-sel-ink before:pointer-events-none before:absolute before:inset-y-0 before:left-0 before:w-[2px] before:bg-mg-sel-mark' : 'hover:bg-mg-hover'
-        }`}
+        className={`flex h-[28px] w-full items-center gap-[8px] rounded-mg-ctl px-[8px] text-left ${selected ? 'bg-mg-primary/13 text-mg-text' : 'hover:bg-mg-hover'}`}
       >
         <span className={`flex size-[18px] shrink-0 items-center justify-center rounded-[4px] ${skin.className}`}>
           <Icon name={skin.icon} size={12} />
         </span>
-        <span className={`min-w-0 flex-1 truncate text-ui-lg ${MUTED_NAME_STATES.has(state) ? 'text-mg-muted' : 'text-mg-body'}`}>{entryName(entry, planNumber, t)}</span>
+        <span className={`min-w-0 flex-1 truncate text-ui-lg ${nameToneClass(state, selected)}`}>{entryName(entry, planNumber, t)}</span>
         {failed && (
           <span className="shrink-0 text-ui-xs text-mg-danger" title={t('chat.files.writeFailedTip')}>
             {t('chat.files.writeFailed')}

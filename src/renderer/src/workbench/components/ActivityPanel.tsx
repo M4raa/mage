@@ -30,10 +30,18 @@ type SubagentBlock = Extract<Block, { kind: 'subagent' }>;
 
 const EMPTY: readonly Block[] = [];
 
-// Fondo del paso en marcha: el acento de la cuenta muy diluido (la unica familia cromatica permitida) sobre
-// el panel, de modo que sirve igual en tema claro y oscuro.
-const LIVE_ROW_BG_PERCENT = 14;
 const LIVE_ICON_BOX_PX = 16;
+// El paso en marcha lleva el acento de la app muy diluido, que sirve igual en tema claro y oscuro; el elegido, la selección.
+const STEP_ROW_BASE = 'flex h-[28px] w-full items-center gap-[8px] px-[10px] text-left text-ui-lg';
+const STEP_ROW_RUNNING = 'bg-mg-primary/13';
+const STEP_ROW_SELECTED = 'relative bg-mg-sel text-mg-sel-ink before:pointer-events-none before:absolute before:inset-y-0 before:left-0 before:w-[2px] before:bg-mg-sel-mark';
+const STEP_ROW_IDLE = 'hover:bg-mg-hover';
+
+function stepToneClass(running: boolean, selected: boolean): string {
+  if (selected) return STEP_ROW_SELECTED;
+  if (running) return STEP_ROW_RUNNING;
+  return STEP_ROW_IDLE;
+}
 // Columna del número de paso: ancho para tres cifras tabulares (pasos 1–999 de un turno).
 const STEP_NUMBER_BOX_PX = 22;
 
@@ -206,7 +214,7 @@ function TurnSection({
         type="button"
         onClick={onToggle}
         aria-expanded={open}
-        className={`sticky top-0 z-10 flex w-full items-center gap-[5px] bg-mg-panel px-[10px] py-[3px] text-left text-ui-2xs font-medium hover:bg-mg-hover ${live ? '' : 'text-mg-ter'}`}
+        className={`sticky top-0 z-10 flex h-[34px] w-full items-center gap-[5px] bg-mg-panel px-[10px] text-left text-ui-lg font-medium hover:bg-mg-hover ${live ? '' : 'text-mg-ter'}`}
         style={live ? { color: accent } : undefined}
         data-activity-turn
         data-activity-live={live ? 'true' : undefined}
@@ -219,7 +227,7 @@ function TurnSection({
       </button>
       <TurnSteps open={open}>
         {turn.steps.map((step, index) => (
-          <StepRow key={step.id} block={step} number={numbers[index] ?? null} selected={step.id === selectedId} onSelect={onSelect} running={step.id === runningId} accent={accent} />
+          <StepRow key={step.id} block={step} number={numbers[index] ?? null} selected={step.id === selectedId} onSelect={onSelect} running={step.id === runningId} />
         ))}
       </TurnSteps>
     </div>
@@ -268,7 +276,6 @@ function StepRow({
   selected,
   onSelect,
   running,
-  accent,
 }: {
   readonly block: Block;
   // Posicion del paso dentro de su turno; null en lo que cuelga de un subagente (la columna se deja vacia).
@@ -276,7 +283,6 @@ function StepRow({
   readonly selected: boolean;
   readonly onSelect: (id: string) => void;
   readonly running: boolean;
-  readonly accent: string;
 }): React.JSX.Element {
   const label = activityStepLabel(block);
   return (
@@ -285,11 +291,11 @@ function StepRow({
       data-activity-row={block.kind}
       data-activity-error={label.isError ? 'true' : undefined}
       data-activity-live={running ? 'true' : undefined}
+      data-step-current={running ? 'true' : undefined}
       aria-pressed={selected}
-      style={running ? { borderLeft: `2px solid ${accent}`, backgroundColor: `color-mix(in srgb, ${accent} ${LIVE_ROW_BG_PERCENT}%, transparent)` } : undefined}
-      className={`flex h-[24px] w-full items-center gap-[7px] px-[10px] text-left font-mono text-ui-sm ${running || selected ? (selected ? 'bg-mg-sel text-mg-sel-ink relative before:pointer-events-none before:absolute before:inset-y-0 before:left-0 before:w-[2px] before:bg-mg-sel-mark' : '') : 'hover:bg-mg-hover'} ${label.nested ? 'pl-[24px]' : ''}`}
+      className={`${STEP_ROW_BASE} ${stepToneClass(running, selected)} ${label.nested ? 'pl-[24px]' : ''}`}
     >
-      <span data-activity-step-number className="flex-none text-right text-ui-2xs tabular-nums text-mg-muted" style={{ width: STEP_NUMBER_BOX_PX }}>
+      <span data-activity-step-number className="flex-none text-right font-mono text-ui-2xs tabular-nums text-mg-ter" style={{ width: STEP_NUMBER_BOX_PX }}>
         {number}
       </span>
       <span
@@ -299,9 +305,9 @@ function StepRow({
       >
         <Icon name={label.icon} />
       </span>
-      <span className="flex-none text-mg-body2">{label.name}</span>
-      <span className="min-w-0 flex-1 truncate text-mg-sec" title={label.detail}>{label.detail}</span>
-      <span className={`flex flex-none items-center gap-[3px] text-ui-2xs ${label.isError ? 'font-semibold text-mg-danger' : 'text-mg-muted'}`}>
+      <span className="flex-none font-medium text-mg-text">{label.name}</span>
+      <span className="min-w-0 flex-1 truncate font-mono text-ui-sm text-mg-body2" title={label.detail}>{label.detail}</span>
+      <span className={`flex flex-none items-center gap-[3px] font-mono text-ui-2xs ${label.isError ? 'font-semibold text-mg-danger' : 'text-mg-ter'}`}>
         {label.isError && <Icon name="warning" size={10} />}
         {label.meta}
       </span>

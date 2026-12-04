@@ -10,6 +10,13 @@ import { Icon } from '../Icon';
 import { PANEL_ICON_PX } from './Stripe';
 import { StackedPanels } from './StackedPanels';
 
+// Cabecera de una zona con varios paneles: 42 px con el título en grande. Abajo mide 36 px y el título va como
+// la pestaña activa (sin pestañas propias: el icono de la barra lateral sigue siendo el selector).
+const ZONE_HEADER_CLASS = 'h-[42px]';
+const ZONE_TITLE_CLASS = 'truncate text-ui-xl font-semibold text-mg-text';
+const BOTTOM_HEADER_CLASS = 'h-[36px]';
+const BOTTOM_TITLE_CLASS = 'truncate rounded-mg-ctl bg-mg-sel px-[10px] py-[3px] text-ui-lg font-medium text-mg-text';
+
 export interface ZonePaneProps {
   readonly zoneRef: React.RefObject<HTMLDivElement | null>;
   readonly anchor: Anchor;
@@ -70,9 +77,9 @@ export function ZonePane({ zoneRef, anchor, zone, panels, activePanelId, sizePx,
       {/* Solo con mas de un panel compartiendo zona: para uno solo, el propio contenido (p.ej. la
           cabecera de ChatSidebar con la cuenta) ya dice de que va — una cabecera aqui seria redundante. */}
       {!stacked && panels.length > 1 && activeDef !== undefined && (
-        <div className="flex shrink-0 items-center gap-[6px] border-b border-mg-border px-[10px] py-[7px] text-ui-sm font-medium text-mg-ter">
-          <Icon name={activeDef.icon} size={PANEL_ICON_PX} />
-          {activeDef.title}
+        <div className={`flex shrink-0 items-center gap-[8px] border-b border-mg-border px-[14px] ${anchor === 'bottom' ? BOTTOM_HEADER_CLASS : ZONE_HEADER_CLASS}`}>
+          <Icon name={activeDef.icon} size={PANEL_ICON_PX} className="text-mg-ter" />
+          <span className={anchor === 'bottom' ? BOTTOM_TITLE_CLASS : ZONE_TITLE_CLASS}>{activeDef.title}</span>
         </div>
       )}
       {/* El ANCHO/ALTO de la zona (fijado arriba via DOCK_ZONE_SIZE_VAR) NO se anima aqui: toca la
