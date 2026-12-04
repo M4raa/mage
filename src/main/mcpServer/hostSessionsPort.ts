@@ -88,8 +88,8 @@ export class HostSessionsPort implements MageSessionsPort {
   }
 
   // Una subsesión es del proyecto de su creadora, no del de su carpeta. La creadora está en un proyecto si este guarda
-  // su conversación o su sesión viva (en Codex, lo que se guarda al arrancar es la sesión de Mage); si es a su vez una
-  // subsesión, se queda con el que heredó, mientras ese proyecto exista.
+  // su conversación (en Codex y agy, el id del hilo) o su sesión viva, por si el proyecto aún guarda ese id; si es a su
+  // vez una subsesión, se queda con el que heredó, mientras ese proyecto exista.
   private creatorProjectId(): string {
     const { caller, log } = this.deps;
     const projects = this.deps.projects();

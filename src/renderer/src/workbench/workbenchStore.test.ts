@@ -8,6 +8,8 @@ import { foreignText, localized, UserFacingError, type LocalizedText } from '@sh
 import { createWorkbenchStore, type ConversationFolderChoice } from './workbenchStore';
 import { t } from '../i18n/uiLanguage';
 import { findLeafPath, singleLeaf } from './splitLayout';
+import { projectForRow } from './chatProjects';
+import type { ConversationRow } from './conversationList';
 import { useNotificationStore } from './notificationStore';
 import { EMPTY_NOTIFICATIONS } from './notifications';
 import type { Account, Block, Tab } from './types';
@@ -4805,4 +4807,41 @@ describe('eventos del arranque de la sesión que llegan tras la respuesta de cre
 
     expect(store.getState().statusByChat.a).toBe('idle');
   });
+});
+
+// La pertenencia a un proyecto se guarda con el id que el historial usa para la conversación: en Codex y agy es el del
+// hilo que da `session_init`, no el UUID de la sesión de Mage. Con la pestaña cerrada solo queda ese id.
+describe('pertenencia al proyecto de una conversación creada dentro de él', () => {
+  const PROJECT = { id: 'p1', name: 'P', instructions: '', cwd: null, sessionIds: [] as string[] };
+  const INIT = { model: 'm', tools: [], mcpServers: [], slashCommands: [], skills: [], plugins: [], pluginErrors: [] };
+
+  async function createdInProject(provider: string, nativeId: string) {
+    const createSession = vi.fn().mockResolvedValue({ sessionId: 'mage-live', configDir: '/cfg', startSeq: 0 });
+    const store = createWorkbenchStore(fakeMage({
+      createSession, sendMessage: vi.fn().mockResolvedValue({ status: 'accepted', commandId: 'x' }), isFolderTrusted: vi.fn().mockResolvedValue(true),
+      saveWorkspace: vi.fn().mockResolvedValue(undefined), saveConversationPrefs: vi.fn().mockResolvedValue(undefined),
+    }));
+    store.setState({
+      settings: { ...store.getState().settings, chatProjects: [PROJECT] },
+      tabs: [tab('a', { provider, worktreeOff: true, projectId: 'p1' })], activeTabId: 'a', splitLayout: singleLeaf('a'),
+    });
+    await store.getState().sendMessageToTab('a', 'hola');
+    store.getState().handleEvent('mage-live', { kind: 'session_init', sessionId: nativeId, ...INIT });
+    return store;
+  }
+
+  // Lo que ve el historial al cerrar la pestaña: solo la conversación, con su id nativo, y ninguna pestaña.
+  function projectOfClosedConversation(store: Awaited<ReturnType<typeof createdInProject>>, nativeId: string) {
+    const row: ConversationRow = { kind: 'history', item: { sessionId: nativeId } as ConversationSummary };
+    return projectForRow(row, store.getState().settings.chatProjects, {});
+  }
+
+  it.each([['codex', 'thread-1'], ['agy', 'cascade-1'], ['claude', 'mage-live']])(
+    'sendMessageToTab_conversacionNuevaEnUnProyecto_%s_sigueEnElProyectoAlCerrarLaPestana',
+    async (provider, nativeId) => {
+      const store = await createdInProject(provider, nativeId);
+
+      expect(projectOfClosedConversation(store, nativeId)?.id).toBe('p1');
+    },
+  );
 });
