@@ -3,7 +3,7 @@ import { initSummary, requestsOf } from '../../spike/bench/transcript.mjs';
 
 const assistant = (id, usage, text = 'x') => JSON.stringify({ type: 'assistant', message: { id, usage, content: [{ type: 'text', text }] } });
 
-describe('peticiones de una transcripción de Claude (H3)', () => {
+describe('peticiones de una transcripción de Claude', () => {
   it('requestsOf_variasEntradasDelMismoId_unaPeticionPorId', () => {
     const usage = { input_tokens: 4, cache_read_input_tokens: 100, cache_creation_input_tokens: 20, output_tokens: 7 };
     const jsonl = [

@@ -416,7 +416,7 @@ const CHECKS = [
     // La cabecera lleva la marca (MageMark, monocroma via `currentColor`). Un "hay un svg" a secas pasaria
     // en verde con el logo INVISIBLE, asi que se mide su relleno calculado (debe heredar un token del
     // tema, no quedarse en negro puro), su ancho real y que existe un nombre accesible para la app.
-    name: '2.9.a: la cabecera pinta el logo y no el texto MAGE',
+    name: 'Cabecera: la cabecera pinta el logo y no el texto MAGE',
     async run(page) {
       const measured = await page.evaluate(() => {
         // ANCLADO al boton de ajustes, no a la cabecera entera: contar los svg de toda la barra haria que
@@ -555,7 +555,7 @@ const CHECKS = [
   },
   {
     // Modelo por defecto por proveedor.
-    name: 'Proveedores y modelos: un selector de modelo por proveedor (F3)',
+    name: 'Proveedores y modelos: un selector de modelo por proveedor',
     state: { settingsSection: ui('settings.sections.providers.nav') },
     async run(page) {
       // Cada proveedor es un registro de la lista: se abre cada fila y se cuenta su selector de modelo por defecto.
@@ -631,7 +631,7 @@ const CHECKS = [
   {
     // «Omitir permisos» como modo por defecto, con su linea fija en el detalle de Claude y resumida en su fila
     // («· sin preguntar»). Se elige por la accion del store (no abre ninguna conversacion) y se restaura el que habia.
-    name: 'Proveedores y modelos: «Omitir permisos» por defecto enseña su aviso fijo (R2 6)',
+    name: 'Proveedores y modelos: «Omitir permisos» por defecto enseña su aviso fijo',
     state: { settingsSection: ui('settings.sections.providers.nav') },
     async run(page) {
       await openSection(page, uiRegExp('settings.sections.providers.nav'));
@@ -660,7 +660,7 @@ const CHECKS = [
   {
     // La ficha de agy deja añadir y quitar carpetas extra para su perfil, valida la ruta y lo guarda en
     // app-settings.json (main las enlaza al lanzar agy; aqui no se lanza nada).
-    name: 'E fase 2: Ajustes › agy añade, valida y quita carpetas extra de su perfil',
+    name: 'Ajustes › agy añade, valida y quita carpetas extra de su perfil',
     async run(page, { userDataDir }) {
       // Autosuficiente con `--only`: en la tanda completa Configuracion ya llega abierta (y se deja abierta).
       const propio = (await page.locator(MODAL).count()) === 0;
@@ -766,7 +766,7 @@ const CHECKS = [
   },
   {
     // La seccion existe, lista atajos y el buscador FILTRA de verdad (no solo pinta la caja).
-    name: 'Seccion Atajos: lista y el buscador filtra (D5)',
+    name: 'Seccion Atajos: lista y el buscador filtra',
     state: { settingsSection: ui('settings.sections.keybindings.nav') },
     async run(page) {
       await openSection(page, uiRegExp('settings.sections.keybindings.nav'));
@@ -968,7 +968,7 @@ const CHECKS = [
   {
     // Elegir «English» repinta la interfaz SIN recargar (una marca en `window` sobrevive), se guarda en disco y
     // sigue en inglés tras recargar el renderer. Al final se deja el ajuste como estaba (ausente o el que hubiera).
-    name: 'F3.1: cambiar el idioma repinta sin reiniciar y persiste tras recargar',
+    name: 'Idioma: cambiar el idioma repinta sin reiniciar y persiste tras recargar',
     state: { settingsSection: ui('settings.sections.appearance.nav') },
     async run(page, { userDataDir }) {
       await openSection(page, uiRegExp('settings.sections.appearance.nav'));
@@ -1014,7 +1014,7 @@ const CHECKS = [
     // Con la interfaz en inglés, ni el hilo (avisos y errores de main, que llegan con clave) ni la barra lateral
     // ni Configuración pintan una clave del catálogo en crudo. Lo que no tiene traducción cae al castellano
     // (fallbackLocales de Lingui). Al final deja el idioma como estaba.
-    name: 'F3.3: en inglés no se pinta ningún identificador de clave en crudo',
+    name: 'Idioma: en inglés no se pinta ningún identificador de clave en crudo',
     async run(page) {
       const setLanguage = (pref) =>
         page.evaluate(async (value) => {
@@ -1236,7 +1236,7 @@ const CHECKS = [
     // la secuencia visible: boton → «Autenticando…» → mensaje de conectado y el boton de esa cuenta fuera. El boton y el
     // mensaje viven en el campo «Autenticación» del DETALLE del registro; la fila solo dice «Falta autenticar en…».
     // Nunca hay OAuth real ni se spawnea el CLI. Configuracion se deja abierta, como llego.
-    name: '18: «Autenticar» un MCP que pide OAuth pasa por «Autenticando…» y acaba conectado (CLI falso)',
+    name: 'MCP: «Autenticar» un MCP que pide OAuth pasa por «Autenticando…» y acaba conectado (CLI falso)',
     state: { settingsSection: ui('mcp.section.tabsAria') },
     async run(page) {
       const seccion = page.locator('[data-mcp-section]');
@@ -1987,7 +1987,7 @@ const CHECKS = [
     // tamaño REAL que la zona acaba de guardar), no la posicion del raton: un arrastre simulado mide el
     // gesto, este numero mide el efecto. Se devuelve el valor a su sitio con la flecha contraria, porque
     // el tamaño se persiste en panels-layout.json y no queremos arrastrar estado entre comprobaciones.
-    name: 'F6: el separador del dock se redimensiona con el teclado',
+    name: 'Dock: el separador del dock se redimensiona con el teclado',
     async run(page) {
       const separators = page.locator('[role="separator"][aria-valuenow]');
       const total = await separators.count();
@@ -2104,7 +2104,7 @@ const CHECKS = [
     // Mage no asume que el usuario tenga ninguna IA local: de serie no hay endpoints propios y Ollama/LM
     // Studio son solo plantillas del registro nuevo. Se mide el numero de endpoints guardados (0) y que las dos
     // plantillas existen al abrir el alta; "hay algo en la seccion" no distinguiria una lista vacia de una precargada.
-    name: 'E2: la seccion Proveedores carga y arranca sin proveedores',
+    name: 'Proveedores: la seccion carga y arranca sin proveedores',
     async run(page) {
       await openSettingsDialog(page);
       await openSection(page, uiRegExp('settings.sections.providers.nav'));
@@ -2131,7 +2131,7 @@ const CHECKS = [
     // sin ningun modelo (un proveedor sin modelos no puede abrir conversacion). El motivo sale en gris en el pie del
     // detalle y «Añadir» queda apagado. Se mide el texto exacto del motivo Y que la lista sigue con 0 endpoints: un
     // formulario que avisa pero guarda seria peor.
-    name: 'E2: el formulario rechaza nombre vacio, URL sin esquema y sin modelos',
+    name: 'Proveedores: el formulario rechaza nombre vacio, URL sin esquema y sin modelos',
     async run(page) {
       await openSettingsDialog(page);
       await openSection(page, uiRegExp('settings.sections.providers.nav'));
@@ -2171,7 +2171,7 @@ const CHECKS = [
     // modelos, que es lo que prueba que se guardo el proveedor entero y no solo su nombre) y que aparece un selector
     // NUEVO de modelo por defecto — comparando la lista de antes con la de despues, no un conteo fijo: los
     // proveedores de serie pueden cambiar sin que eso rompa esta comprobacion.
-    name: 'E2: la plantilla de Ollama anade el proveedor y sale en Modelos',
+    name: 'Proveedores: la plantilla de Ollama anade el proveedor y sale en Modelos',
     async run(page) {
       await openSettingsDialog(page);
       const modelsBefore = await modelSelectorLabels(page);
@@ -2208,7 +2208,7 @@ const CHECKS = [
   {
     // Tercer sitio donde tiene que aparecer: el selector de proveedor de "Nueva conversacion". Se abre y
     // se CIERRA con Escape (no crea ninguna pestaña, no spawnea nada).
-    name: 'E2: el proveedor anadido aparece en el selector de Nueva conversacion',
+    name: 'Proveedores: el proveedor anadido aparece en el selector de Nueva conversacion',
     state: { provider: 'ollama' },
     async run(page) {
       const options = await withNewTabDialog(page, (dialogPage) => selectOptionsOf(dialogPage, NEW_TAB_FIELD.provider));
@@ -2220,7 +2220,7 @@ const CHECKS = [
     // Y el ciclo completo: borrarlo lo quita de los TRES sitios. Quitar pide confirmacion en la linea. Antes de
     // clicar se comprueba que hay exactamente 1 fila de ese proveedor y 1 boton de quitar (regla de la skill: si
     // esperas 1 y hay otra cosa, no se clica).
-    name: 'E2: borrar el proveedor lo quita de la lista, de Modelos y de Nueva conversacion',
+    name: 'Proveedores: borrar el proveedor lo quita de la lista, de Modelos y de Nueva conversacion',
     state: { provider: 'ollama' },
     async run(page) {
       await openSettingsDialog(page);
@@ -2294,7 +2294,7 @@ const CHECKS = [
     // en `app-settings.json`. Se mide con un centinela en los cuatro sitios, que al editar el campo sale
     // vacio con el aviso de «clave guardada», y que borrar el proveedor borra tambien su secreto.
     // Autosuficiente: añade su proveedor y lo borra; llega y se va sin dialogo abierto.
-    name: 'Grupo 0: la clave del proveedor se cifra en main y no vuelve al renderer',
+    name: 'Proveedores: la clave del proveedor se cifra en main y no vuelve al renderer',
     async run(page, { userDataDir }) {
       await openSettingsDialog(page);
       await openSection(page, uiRegExp('settings.sections.providers.nav'));
@@ -2360,7 +2360,7 @@ const CHECKS = [
     // Su «＋ Nuevo chat» crea SIEMPRE en carpeta temporal, aunque el ajuste diga «ultimo proyecto» (se
     // siembra asi para que la medida distinga). Y el placeholder del prompt deja de decir «Abre una
     // pestaña…» en cuanto la hay. Nada se envia: la sesion es perezosa. Deja el estado como lo encontro.
-    name: 'Grupo A: sin pestañas sale la pantalla de nuevo chat y elegir proyecto crea la conversacion',
+    name: 'Nuevo chat: sin pestañas sale la pantalla de nuevo chat y elegir proyecto crea la conversacion',
     async run(page) {
       const previo = await page.evaluate(() => {
         const s = window.__mageDev.store.getState();
@@ -2472,7 +2472,7 @@ const CHECKS = [
   {
     // La conversacion vacia dice EN QUE carpeta va a trabajar el agente y deja cambiarla: el boton es el
     // primario «Elegir proyecto…» y la ruta va debajo, con su ancla.
-    name: 'F2: la conversacion vacia muestra la carpeta y deja cambiarla',
+    name: 'Nuevo chat: la conversacion vacia muestra la carpeta y deja cambiarla',
     state: { tabs: 1 },
     async run(page) {
       const change = page.getByRole('button', { name: ui('chat.project.pickAria') });
@@ -2491,7 +2491,7 @@ const CHECKS = [
     // filtrando las carpetas que ya no existen (IPC `existsDirs`). Se SIEMBRA el historial en el store
     // (nunca el real): dos carpetas que existen, una borrada y una del scratch. Pulsar una tarjeta solo
     // cambia la carpeta de la pestaña: no se envia nada ni se arranca ninguna sesion.
-    name: 'P-028 16: el estado vacio ofrece los proyectos recientes y fija la carpeta al pulsar',
+    name: 'Nuevo chat: el estado vacio ofrece los proyectos recientes y fija la carpeta al pulsar',
     state: { tabs: 1 },
     async run(page) {
       // La carga inicial del historial REAL (disco de la cuenta) puede aterrizar después de sembrar el del caso
@@ -2547,7 +2547,7 @@ const CHECKS = [
   {
     // La otra mitad de la mudanza: el widget se MOVIO, no se duplico. "Dos sitios que hacen lo mismo" es
     // un error que este proyecto ya ha corregido dos veces (el resumen de uso vivia en tres).
-    name: '2.8: el pie del dock derecho ya no existe',
+    name: 'Dock: el pie del dock derecho no existe',
     async run(page) {
       const measured = await page.evaluate(() => {
         const nodes = [...document.querySelectorAll('span, div')].filter((node) => node.textContent?.trim() === 'Contexto usado');
@@ -2587,7 +2587,7 @@ const CHECKS = [
     // Y se comprueba la seccion de "usar la sesion de...": UN boton por cuenta con login y ninguno si no hay
     // ninguna. Se compara contra el estado REAL del store, no contra un numero fijo: el harness aisla el
     // `userData` de Electron, NO el HOME, asi que las cuentas que se descubren son las de la maquina.
-    name: '9.2: el alta de cuenta pide nombre y email, y ya no ofrece ventana embebida',
+    name: 'Cuentas: el alta de cuenta pide nombre y email, y no ofrece ventana embebida',
     async run(page) {
       await page.getByRole('button', { name: ui('accounts.add.title') }).first().click();
       await page.locator(ADD_ACCOUNT_FLOW).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
@@ -2635,7 +2635,7 @@ const CHECKS = [
     // de dos campos, por API pide nombre y una clave en un campo de contraseña, OpenAI lleva el
     // aviso «sin verificar», la suscripcion de agy no pide nada y Local reutiliza el formulario de
     // proveedor con la plantilla de Ollama.
-    name: '41/E: el alta de cuenta es la matriz fabricante × forma de pago (sin crear nada)',
+    name: 'Cuentas: el alta de cuenta es la matriz fabricante × forma de pago (sin crear nada)',
     async run(page) {
       await page.getByRole('button', { name: ui('accounts.add.title') }).first().click();
       const dialog = page.locator(ADD_ACCOUNT_FLOW);
@@ -2814,7 +2814,7 @@ const CHECKS = [
     // robar el foco, y un permiso se contesta UNA vez desde cualquiera de los dos lados: lo que se contesta en uno se
     // cierra en el otro. Otra instancia con perfil propio y SOLO el app-server falso de Codex (MAGE_CODEX_BIN con el
     // escenario `approval`): sin CLI real, sin Enter en el prompt y sin turnos reales.
-    name: 'U17: host-tab: una sesión creada por el host entra como pestaña y un permiso contestado en un lado se cierra en el otro',
+    name: 'Host: una sesión creada por el host entra como pestaña y un permiso contestado en un lado se cierra en el otro',
     async run(page, { runDir }) {
       if (!fs.existsSync(path.join(repoRoot, 'out', 'main', 'index.js'))) return { ok: false, detail: 'falta out/main: la otra instancia arranca del main construido' };
       const rendererUrl = page.url().split('#')[0];
@@ -2882,7 +2882,7 @@ const CHECKS = [
     // en otra cuenta»): la conversación nueva ocupa la MISMA posición en su barra, conserva el título de la pestaña y el
     // borrador del prompt, y la vieja desaparece. Migración real de ficheros en la carpeta aislada; ningún CLI se lanza
     // (las pestañas no arrancan sesión) y no se pulsa Enter.
-    name: 'I3: migrar una conversación a otra cuenta la deja en su sitio con su título y su borrador',
+    name: 'Migrar: una conversación a otra cuenta la deja en su sitio con su título y su borrador',
     async run(page, { userDataDir }) {
       const fx = seedProviderHistory({ userDataDir, repoRoot });
       const previo = await page.evaluate(() => {
@@ -3150,7 +3150,7 @@ const CHECKS = [
     // un clic la pasa a `:workspace`. Se crea por `newTab`, el camino de todas las pestañas, con una cuenta de Codex
     // ficticia y SIN sondeo de perfiles (verify:gui no lanza ningún CLI): la pastilla tiene que salir igual. No se
     // envía nada, así que no hay sesión ni CLI.
-    name: 'D16: una pestaña nueva de Codex enseña «Solo lectura» y un clic la pasa a :workspace',
+    name: 'Codex: una pestaña nueva de Codex enseña «Solo lectura» y un clic la pasa a :workspace',
     state: { tabs: 1 },
     async run(page) {
       const creada = await page.evaluate(async () => {
@@ -3327,7 +3327,7 @@ const CHECKS = [
     // segunda POR SU PID: el lock queda huérfano y, en la revisión periódica (30 s), esta lo toma sola: el editor pasa a
     // ser editable y sale el aviso de «recuperada», sin ningún botón de «Tomar el control». Al cerrar la pestaña, el
     // fichero del lock desaparece.
-    name: 'F2.8: una conversación abierta en otra instancia se ve en solo lectura y, muerta esa, pasa sola a esta',
+    name: 'Instancias: una conversación abierta en otra instancia se ve en solo lectura y, muerta esa, pasa sola a esta',
     state: { tabs: 1 },
     async run(page) {
       if (!fs.existsSync(path.join(repoRoot, 'out', 'main', 'index.js'))) return { ok: false, detail: 'falta out/ (pnpm build): la segunda instancia arranca del build' };
@@ -3390,7 +3390,7 @@ const CHECKS = [
     // Si la otra instancia SOLTÓ la conversación (no murió), esta pasa a ser la dueña
     // sin botón y la pestaña lo dice un momento («Ya puedes continuar aquí»). La revisión se hace también al recuperar
     // el foco, así que se mide que llega MUY por debajo de la revisión periódica de 30 s.
-    name: 'D17: la otra instancia suelta la conversación y, al enfocar, esta pasa a ser la dueña con un aviso',
+    name: 'Instancias: la otra instancia suelta la conversación y, al enfocar, esta pasa a ser la dueña con un aviso',
     state: { tabs: 1 },
     async run(page) {
       if (!fs.existsSync(path.join(repoRoot, 'out', 'main', 'index.js'))) return { ok: false, detail: 'falta out/ (pnpm build): la segunda instancia arranca del build' };
@@ -3442,7 +3442,7 @@ const CHECKS = [
     // historial una conversación de Codex (rollout sintético), se le pone una sesión viva sintética, se fuerza el guardado
     // del workspace, se cierra Mage y se vuelve a abrir sobre el MISMO perfil: la pestaña guarda el hilo y se hidrata
     // con sus mensajes. Otra instancia con su perfil propio (el renderer es el de la tanda); sin CLI.
-    name: 'D19: una pestaña de Codex con sesión viva guarda su hilo y, tras reiniciar Mage, se reabre con sus mensajes',
+    name: 'Codex: una pestaña de Codex con sesión viva guarda su hilo y, tras reiniciar Mage, se reabre con sus mensajes',
     async run(page, { runDir }) {
       if (!fs.existsSync(path.join(repoRoot, 'out', 'main', 'index.js'))) return { ok: false, detail: 'falta out/main: la otra instancia arranca del main construido' };
       const rendererUrl = page.url().split('#')[0];
@@ -3482,7 +3482,7 @@ const CHECKS = [
     // Un workspace que guardó el UUID de Mage, que no es de ninguna conversación de la cuenta.
     // La pestaña lo dice, deja de reanudar ese id (el primer turno abre un hilo nuevo), el workspace deja de guardarlo y el
     // editor sigue usable. Nada de emparejar con un rollout por heurística.
-    name: 'D19: una pestaña de Codex restaurada con el UUID de Mage avisa de que no encuentra la conversación y lo olvida',
+    name: 'Codex: una pestaña de Codex restaurada con el UUID de Mage avisa de que no encuentra la conversación y lo olvida',
     async run(page, { runDir }) {
       if (!fs.existsSync(path.join(repoRoot, 'out', 'main', 'index.js'))) return { ok: false, detail: 'falta out/main: la otra instancia arranca del main construido' };
       const rendererUrl = page.url().split('#')[0];
@@ -3516,7 +3516,7 @@ const CHECKS = [
   {
     // `app.requestSingleInstanceLock()`. Se lanza un SEGUNDO Electron contra el MISMO perfil: debe rendirse
     // enseguida y no abrir otra ventana; la primera instancia recibe 'second-instance' y se enfoca.
-    name: 'G5: una segunda instancia no abre otra ventana',
+    name: 'Instancias: una segunda instancia no abre otra ventana',
     async run(page, ctx) {
       const before = countMainPages(page);
       const electronPath = requireFromHere('electron');
@@ -3623,7 +3623,7 @@ const CHECKS = [
   {
     // Un enlace soltado SOBRE EL PROMPT inserta su URL; en el resto de la ventana sigue bloqueado
     // (documentDropGuard.ts). Arrastre sintético con un DataTransfer propio: no navega ni envía nada.
-    name: 'D9: un enlace soltado sobre el prompt inserta la URL; fuera sigue bloqueado',
+    name: 'Prompt: un enlace soltado sobre el prompt inserta la URL; fuera sigue bloqueado',
     state: { tabs: 1 },
     async run(page) {
       const prompt = page.getByRole('textbox', { name: ui('prompt.editor.ariaLabel') });
@@ -4315,7 +4315,7 @@ const CHECKS = [
     // (gramatica que no carga, tema importado sin reglas, shiki que lanza), `useHighlightedCode`
     // devuelve null y el bloque cae a texto plano: 0 spans y un solo color heredado. Contar "spans > 0"
     // o "hay un <pre>" pasaria en verde con la funcionalidad muerta.
-    name: 'F4: un bloque ```ts se tokeniza con varios colores en el chat',
+    name: 'Resaltado: un bloque ```ts se tokeniza con varios colores en el chat',
     state: { tabs: 1 },
     async run(page) {
       // La vista previa del prompt ya no existe (el input YA es WYSIWYG), asi que el resaltado
@@ -4333,7 +4333,7 @@ const CHECKS = [
     // Contraparte: un lenguaje que NO esta en HIGHLIGHT_LANGS cae a texto plano. Lo que hay que medir es
     // que el codigo SIGUE AHI (0 spans pero texto intacto): un fallo que se comiera el contenido
     // dejaria el bloque en blanco.
-    name: 'F4: un lenguaje no registrado (rust) queda en texto plano y no en blanco',
+    name: 'Resaltado: un lenguaje no registrado (rust) queda en texto plano y no en blanco',
     state: { tabs: 1 },
     async run(page) {
       await hydrateBlocks(page, [{ kind: 'agent', id: 'hl-rs', runs: [{ code: false, text: RUST_FENCE }], streaming: false }]);
@@ -4463,7 +4463,7 @@ const CHECKS = [
     },
   },
   {
-    name: 'E3: elegir `agy` en Nueva conversacion no avisa de sin permisos y ofrece su primer modelo',
+    name: 'agy: elegir `agy` en Nueva conversacion no avisa de sin permisos y ofrece su primer modelo',
     async run(page) {
       await seedAgyAccount(page);
       return withNewTabDialog(page, async () => {
@@ -4494,7 +4494,7 @@ const CHECKS = [
     // ediciones y auto) y arranca en el que pregunta.
     // Si `agy` NO estuviera instalado, el contrato es otro y se mide ese: boton de crear DESHABILITADO y
     // el motivo a la vista.
-    name: 'E3: la pestaña de `agy` no avisa de «sin permisos» y lleva los selectores de modelo, esfuerzo y modo de 4 pasos',
+    name: 'agy: la pestaña de `agy` no avisa de «sin permisos» y lleva los selectores de modelo, esfuerzo y modo de 4 pasos',
     async run(page) {
       await seedAgyAccount(page);
       await page.locator(`button[aria-label="${cssAttr(ui('tabs.bar.newLabel'))}"]`).first().click({ button: 'right' });
@@ -4560,7 +4560,7 @@ const CHECKS = [
     // Los comandos de agy se conceden al EMPEZAR la conversacion (el estado vacio de su
     // pestaña) por linea exacta, sin regex. Autosuficiente: pestaña temporal marcada como agy en el store
     // (no se lanza nada).
-    name: 'E fase 2: comandos de agy al empezar la conversación',
+    name: 'agy: comandos de agy al empezar la conversación',
     async run(page, { userDataDir }) {
       const previo = await page.evaluate(() => (({ tabs, activeTabId, splitLayout, blocksByChat }) => ({ tabs, activeTabId, splitLayout, blocksByChat }))(window.__mageDev.store.getState()));
       const ajustes = path.join(userDataDir, 'app-settings.json');
@@ -4606,7 +4606,7 @@ const CHECKS = [
     // El mismo dialogo concede herramientas MCP (`mcp(<servidor>/<tool>)`, medido con
     // `agy-spike --mcp-rules`), eligiendo el servidor entre los que carga agy (su mcp_config.json, aqui el
     // falso sembrado), con `*` para todas.
-    name: 'E fase 3: herramientas MCP de agy en el dialogo de comandos',
+    name: 'agy: herramientas MCP de agy en el dialogo de comandos',
     async run(page, { userDataDir }) {
       const previo = await page.evaluate(() => (({ tabs, activeTabId, splitLayout, blocksByChat }) => ({ tabs, activeTabId, splitLayout, blocksByChat }))(window.__mageDev.store.getState()));
       const ajustes = path.join(userDataDir, 'app-settings.json');
@@ -4663,7 +4663,7 @@ const CHECKS = [
     // una constelacion— y que la animacion este de verdad corriendo, no solo declarada: el fallo real
     // que esto caza es que el CSS no llegue y las cinco queden estaticas con animationName="none".
     // Se cuenta POR constelacion, no en total: con el workspace dividido hay un estado vacio por panel.
-    name: "I1: el estado vacio son cinco chispas de la marca, titilando desfasadas",
+    name: "Estado vacio: son cinco chispas de la marca, titilando desfasadas",
     state: { tabs: 1 },
     async run(page) {
       const measured = await page.evaluate(() => {
@@ -4976,7 +4976,7 @@ const CHECKS = [
     // prompt (1 -> 2) y que el panel nuevo muestra la pestaña arrastrada (por `data-pane-tab-id`, no por
     // texto). Usa DOS PESTAÑAS PROPIAS y restaura el estado previo por `window.__mageDev`. Va la ultima antes
     // de las que hidratan el chat: con dos paneles montados, los localizadores de prompt dejarian de ser unicos.
-    name: 'Dividir workspace: arrastrar una pestaña a un panel lo divide (I11-drag)',
+    name: 'Dividir workspace: arrastrar una pestaña a un panel lo divide',
     async run(page) {
       const before0 = await promptAreas(page).count();
       const originalState = await page.evaluate(() => {
@@ -5211,7 +5211,7 @@ const CHECKS = [
     // navegador lo encogia a 2 px (cajas de herramienta convertidas en rayas, img_8/img_10). Por eso se
     // hidratan ~60 bloques y no cuatro: sin desbordamiento el sintoma no aparece — se comprueba que
     // desborda de verdad, o la medida no estaria midiendo nada.
-    name: '2.6: ningun bloque del chat mide menos de 8 px',
+    name: 'Chat: ningun bloque del chat mide menos de 8 px',
     async run(page) {
       await openTemporaryConversation(page);
       const hydrated = await page.evaluate((total) => {
@@ -5260,7 +5260,7 @@ const CHECKS = [
   {
     // El hilo es una lista virtual (react-virtuoso). Con 3000 bloques solo hay un puñado montados,
     // abre por el final y la ultima fila esta en el DOM. El mismo patron de inyeccion que `measureLongConversation`.
-    name: 'Q01: el chat largo está virtualizado y abre por el final',
+    name: 'Chat largo: el chat está virtualizado y abre por el final',
     state: { tabs: 1 },
     async run(page) {
       const previo = await page.evaluate(() => window.__mageDev.store.getState().blocksByChat);
@@ -5296,7 +5296,7 @@ const CHECKS = [
     // entrada 5 es UN solo mensaje con [texto, imagen]; las 12 y 61 son `isMeta` (el aviso del
     // image-cache de img_6 y el `<system-reminder>` de img_10) y no deben pintar nada.
     // `naturalWidth > 0` es lo que distingue "pinta la imagen" de "pinta un `data:` roto".
-    name: '2.12.1/2.12.3: isMeta invisible y la imagen en la misma burbuja',
+    name: 'Chat: isMeta invisible y la imagen en la misma burbuja',
     state: { tabs: 1 },
     async run(page) {
       const blocks = await hydrateFromEntries(page, REAL_TRANSCRIPT_ENTRIES);
@@ -5332,7 +5332,7 @@ const CHECKS = [
     // «Copiar» en el bloque de codigo (con y sin `lang`), en la burbuja del agente y en la del usuario.
     // `writeText` va MOCKEADO: el portapapeles real del SO falla en silencio (ver docs/arquitectura/verificacion.md).
     // Cada boton copia el markdown CRUDO (el texto exacto del bloque, no el renderizado).
-    name: 'P-028 8/12: los botones Copiar entregan el markdown crudo de su bloque',
+    name: 'Copiar: los botones Copiar entregan el markdown crudo de su bloque',
     state: { tabs: 1 },
     async run(page) {
       const previo = await page.evaluate(() => window.__mageDev.store.getState().blocksByChat);
@@ -5607,7 +5607,7 @@ const CHECKS = [
   {
     // Un mensaje nuevo del usuario lleva al final aunque el chat estuviera arriba del
     // todo. Se anade el bloque por el store (lo mismo que hace `sendActiveMessage`); NUNCA Enter.
-    name: 'P-028 25: un mensaje nuevo del usuario aterriza al fondo aunque se hubiera subido',
+    name: 'Chat: un mensaje nuevo del usuario aterriza al fondo aunque se hubiera subido',
     state: { tabs: 1 },
     async run(page) {
       const previo = await page.evaluate(() => window.__mageDev.store.getState().blocksByChat);
@@ -5639,7 +5639,7 @@ const CHECKS = [
   },
   {
     // La tarjeta de tarea programada dice quien la lanza.
-    name: 'P-028 28: la tarea programada avisa de que la lanza la app de escritorio de Claude',
+    name: 'Chat: la tarea programada avisa de que la lanza la app de escritorio de Claude',
     state: { tabs: 1 },
     async run(page) {
       const previo = await page.evaluate(() => window.__mageDev.store.getState().blocksByChat);
@@ -5814,7 +5814,7 @@ const CHECKS = [
     // La caja del input es «+» · editor · enviar, con los dos botones pegados al FONDO (el
     // texto crece hacia arriba sin moverlos) y el editor sin pasar por encima de enviar. Los selectores (modelo, esfuerzo,
     // modo) van DEBAJO de la caja. Borrador fijado por el store (no se envía).
-    name: 'Prompt: «+» y enviar al fondo de la caja, nada encima de enviar y los selectores debajo (P-038)',
+    name: 'Prompt: «+» y enviar al fondo de la caja, nada encima de enviar y los selectores debajo',
     async run(page) {
       const previo = await page.evaluate(() => {
         const s = window.__mageDev.store.getState();
@@ -5883,7 +5883,7 @@ const CHECKS = [
     // Cada pestaña lleva el MONOGRAMA de su cuenta y, si no es de Claude, una marca
     // corta del proveedor; la barra de estado dice el proveedor de la pestaña ENFOCADA. Se simula una
     // pestaña de agy cambiando solo su `provider` en el store (no se lanza nada) y se restaura.
-    name: '2: la pestaña lleva el monograma del PROVEEDOR (Q03) y la barra de estado no nombra cuenta ni proveedor',
+    name: 'Pestañas: la pestaña lleva el monograma del PROVEEDOR y la barra de estado no nombra cuenta ni proveedor',
     async run(page) {
       const previo = await page.evaluate(() => {
         const s = window.__mageDev.store.getState();
@@ -5960,7 +5960,7 @@ const CHECKS = [
     // El popover de uso se titula «Uso general» y pone arriba la cuenta en uso: o bien dice «sin dato» o bien trae sus DOS
     // medidores con su reset (5 h y 7 d, el semanal con la raya del tope) y, debajo, las demás cuentas en una línea cada una
     // y el pie que lleva a «Cuentas y consumo». Nunca un 0 % de relleno.
-    name: '22: popover «Uso general» con la cuenta en uso con 5 h y 7 d y su reset, y las demás en una línea',
+    name: 'Uso: popover «Uso general» con la cuenta en uso con 5 h y 7 d y su reset, y las demás en una línea',
     async run(page) {
       const disparador = page.locator('[data-usage-summary]').first();
       if ((await disparador.count()) === 0) return { ok: false, detail: 'sin indicador de uso en la barra' };
@@ -5986,7 +5986,7 @@ const CHECKS = [
   {
     // Con un chat NUEVO (sin mensajes ni sesion), pulsar otra cuenta se lo lleva sin
     // preguntar. No se envia nada: solo se mira el `accountId` de la pestaña. Se restaura al final.
-    name: '31: un chat nuevo sigue a la cuenta pulsada sin diálogo',
+    name: 'Cuentas: un chat nuevo sigue a la cuenta pulsada sin diálogo',
     async run(page) {
       const previo = await page.evaluate(() => {
         const s = window.__mageDev.store.getState();
@@ -6018,7 +6018,7 @@ const CHECKS = [
     // Una pestaña nueva CON sesión viva (sin turnos) y un aviso de sistema también sigue a la
     // cuenta pulsada: cambia su cuenta y su monograma en la barra de pestañas, y su sesión vieja se suelta. La sesión es
     // sintética (`i3-live`): main contesta «Sesion inexistente» y el renderer lo trata como ausencia. No se envía nada.
-    name: 'I3: pestaña nueva con sesión viva cambia de cuenta y de monograma al pulsar otra cuenta',
+    name: 'Cuentas: pestaña nueva con sesión viva cambia de cuenta y de monograma al pulsar otra cuenta',
     async run(page) {
       const previo = await page.evaluate(() => {
         const s = window.__mageDev.store.getState();
@@ -6668,7 +6668,7 @@ const CHECKS = [
     // ANTES del primer mensaje (`ensureSession` es perezoso, asi que una conversacion recien abierta no
     // tiene sesion de la que sacarlos). Se siembra en `main()`, antes de arrancar la app.
     // Se escribe con `type`, NUNCA se pulsa Enter.
-    name: '2.2: con el catalogo cacheado, "/" ofrece comandos namespaced antes del primer mensaje',
+    name: 'Comandos: con el catalogo cacheado, "/" ofrece comandos namespaced antes del primer mensaje',
     state: { tabs: 1 },
     async run(page) {
       const prompt = promptAreas(page).first();
@@ -6696,7 +6696,7 @@ const CHECKS = [
     // El permiso se inyecta por `__mageDev` con el input MEDIDO: no hay sesion, asi que no se pulsa
     // "Responder" (sin sesion viva `answerActivePermission` sale por su guard y se mediria el guard).
     // La tarjeta va ANCLADA encima del input (`[data-question-dock]`), no en el hilo.
-    name: '2.3: un can_use_tool de AskUserQuestion se pinta como tarjeta y no como permiso',
+    name: 'Preguntas: un can_use_tool de AskUserQuestion se pinta como tarjeta y no como permiso',
     state: { tabs: 1, panel: 'permissions' },
     async run(page) {
       await injectPermissionRequest(page, ASK_USER_QUESTION_INPUT, 'vg-ask-1');
@@ -6729,7 +6729,7 @@ const CHECKS = [
   },
   {
     // La mitad barata que distingue dos comportamientos que un solo check confundiria.
-    name: '2.3: multiSelect pinta casillas y no radios',
+    name: 'Preguntas: multiSelect pinta casillas y no radios',
     state: { tabs: 1 },
     async run(page) {
       const multi = {
@@ -6760,7 +6760,7 @@ const CHECKS = [
     // Sin cabecera "Tú" y menu de pestaña sin titulo ni subtitulos van juntas: las dos
     // necesitan el mismo estado (una conversacion con una burbuja de usuario) y la segunda deja el menu
     // cerrado, como lo encontro.
-    name: '2.10 / 2.11: sin cabecera «Tú» y menu de pestaña sin subtitulos',
+    name: 'Chat: sin cabecera «Tú» y menu de pestaña sin subtitulos',
     state: { tabs: 1 },
     async run(page) {
       // Autosuficiente: no depende de la burbuja que deje una comprobacion anterior en el chat activo. Se
@@ -6803,7 +6803,7 @@ const CHECKS = [
     // El chat se queda con lo que se DICE y lo que se HACE va al panel de Actividad. Todo entra por el
     // reducer REAL (thinking, tool_use, tool_result, texto): se mide lo que la app hace con los eventos del
     // CLI, no lo que el harness sabe construir.
-    name: '3.4: el chat se queda con lo que se dice y los pasos van al panel de Actividad',
+    name: 'Actividad: el chat se queda con lo que se dice y los pasos van al panel de Actividad',
     async run(page) {
       const previo = await captureTurnState(page);
       await openTemporaryConversation(page);
@@ -6924,7 +6924,7 @@ const CHECKS = [
   {
     // El diff de un Edit, en el DETALLE del panel: numerado con el hunk real (la primera fila del
     // borrado empieza por su linea antigua, 14), fondo distinto por insercion/borrado y codigo resaltado.
-    name: '3.4: el detalle de un Edit en Actividad pinta el diff numerado, con fondos y resaltado',
+    name: 'Actividad: el detalle de un Edit en Actividad pinta el diff numerado, con fondos y resaltado',
     async run(page) {
       const previo = await captureTurnState(page);
       await openTemporaryConversation(page);
@@ -7053,7 +7053,7 @@ const CHECKS = [
   {
     // Los subagentes dejan UNA linea en el chat, se anclan encima del input mientras dura el turno
     // y un clic en su fila filtra el panel a sus pasos (que llegan con `parentToolUseId`, medido).
-    name: '3.4: subagentes: una linea en el chat, el dock encima del input y su clic filtra Actividad',
+    name: 'Actividad: subagentes: una linea en el chat, el dock encima del input y su clic filtra Actividad',
     async run(page) {
       const previo = await captureTurnState(page);
       await openTemporaryConversation(page);
@@ -7115,7 +7115,7 @@ const CHECKS = [
     // `tool_use_result`, luego `task_notification`) sigue en marcha con la pestaña parada, la linea dice
     // «N en ejecución», «Ver más» abre el panel de agentes con la lista en vivo, la notificacion lo cierra
     // y su X lo quita solo del dock.
-    name: 'P-028 37-38: subagentes en segundo plano: en marcha hasta la notificacion, linea agregada y panel en vivo',
+    name: 'Subagentes: en segundo plano: en marcha hasta la notificacion, linea agregada y panel en vivo',
     async run(page) {
       const previo = await captureTurnState(page);
       const layout = await page.evaluate(() => window.__mageDev.panelStore.getState().layout);
@@ -7210,7 +7210,7 @@ const CHECKS = [
     // La cola es de main y el renderer la PINTA. Aqui solo la interfaz: la cola llega como la manda main
     // (`queue_changed`) a una sesion de mentira, sin turno ni proceso. Quitar, editar y que salga de uno en
     // uno se miden de punta a punta en «la cola vive en main».
-    name: 'R2 30: cola de Mage: «En cola» encima del input, sin burbuja ni reloj nuevo, y desaparece al vaciarse',
+    name: 'Cola: cola de Mage: «En cola» encima del input, sin burbuja ni reloj nuevo, y desaparece al vaciarse',
     async run(page) {
       const previo = await captureTurnState(page);
       await openTemporaryConversation(page);
@@ -7261,7 +7261,7 @@ const CHECKS = [
     // ahora» se desactiva con su motivo (borrador vacío, agy, turno de revisión) y sin turno vuelve el ⏎. Solo
     // interfaz, con una sesión de mentira: no envía nada ni pulsa Enter. El atajo Ctrl/Cmd+Enter lo prueban los tests
     // del resolver (resolver.test.ts); aquí se mide que el menú enseña el atajo efectivo.
-    name: 'G F4.1: botón dividido «A la cola ▾ Enviar ahora» con turno en marcha, desactivado con su motivo, y ⏎ sin turno',
+    name: 'Cola: botón dividido «A la cola ▾ Enviar ahora» con turno en marcha, desactivado con su motivo, y ⏎ sin turno',
     async run(page) {
       const previo = await captureTurnState(page);
       let abierto = null;
@@ -7345,7 +7345,7 @@ const CHECKS = [
     // La tarjeta de permiso pendiente lleva UNA acción primaria, «Permitir siempre» como secundaria y «Denegar»
     // como texto sin borde ni fondo; la tecla que pinta cada botón es la REAL de su atajo (la del catálogo o
     // la reasignada, `aria-keyshortcuts`), no un «1/2/3» fijo. No contesta el permiso: lo cancela como el CLI.
-    name: 'Q04: la tarjeta de permiso tiene una primaria, Denegar como texto y la tecla real',
+    name: 'Permisos: la tarjeta de permiso tiene una primaria, Denegar como texto y la tecla real',
     state: { tabs: 1 },
     async run(page) {
       const requestId = 'vg-q04-perm';
@@ -7390,7 +7390,7 @@ const CHECKS = [
   },
   {
     // Tres errores IGUALES seguidos se pintan UNA vez con «×3» y la tarjeta lleva «Ver en Logs», que abre el panel de Logs.
-    name: 'Q04: un fallo repetido se pinta una vez con ×N y lleva Ver en Logs',
+    name: 'Errores: un fallo repetido se pinta una vez con ×N y lleva Ver en Logs',
     state: { tabs: 1 },
     async run(page) {
       const error = (id) => ({ kind: 'error', id, message: 'verify: el motor falló igual' });
@@ -7408,7 +7408,7 @@ const CHECKS = [
     // (sesión de mentira en `streaming`): si Escape llegara al atajo global, `session.interrupt` fallaría contra la sesión inexistente y
     // la pestaña dejaría de estar en `streaming`. Mide el desplegable de modelo del prompt y el «⋯» de una fila del lateral.
     // No pulsa Enter en el prompt ni lanza un CLI.
-    name: 'Q04: Escape en un desplegable o en el «⋯» del lateral no interrumpe el turno',
+    name: 'Escape: Escape en un desplegable o en el «⋯» del lateral no interrumpe el turno',
     state: { tabs: 1 },
     async run(page) {
       const previo = await captureTurnState(page);
@@ -7448,7 +7448,7 @@ const CHECKS = [
   {
     // Una tabla del agente ofrece «Copiar Markdown» y «Copiar TSV» al pasar el ratón; el TSV de `| a | b |` / `| 1 | 2 |`
     // es `a<TAB>b<LF>1<TAB>2`. `writeText` va MOCKEADO (el portapapeles real del SO falla en silencio).
-    name: 'Q04: tablas con copiar Markdown y TSV',
+    name: 'Tablas: tablas con copiar Markdown y TSV',
     state: { tabs: 1 },
     async run(page) {
       const tabla = '| a | b |\n| --- | --- |\n| 1 | 2 |';
@@ -7485,7 +7485,7 @@ const CHECKS = [
   {
     // El uso del turno no es un bloque de sistema del hilo: lo pinta el panel Contexto («Tokens del último turno»).
     // Pestaña de Codex: su panel de Contexto no necesita sesión. El evento entra por el reducer real.
-    name: 'Q04: tokens del último turno en Contexto y no en el hilo',
+    name: 'Contexto: tokens del último turno en Contexto y no en el hilo',
     state: { tabs: 1, panel: 'context' },
     async run(page) {
       const previo = await captureTurnState(page);
@@ -7517,7 +7517,7 @@ const CHECKS = [
   {
     // Al abrir un subagente, su transcripcion se pinta SOLA en el panel (la lista no queda debajo) y la capa
     // no se sale del panel. Sin fichero en disco el cuerpo es el aviso de error: lo que se mide es la caja.
-    name: 'P-028 39: abrir un subagente en el panel pinta solo su transcripcion, dentro del panel',
+    name: 'Subagentes: abrir un subagente en el panel pinta solo su transcripcion, dentro del panel',
     async run(page) {
       const previo = await captureTurnState(page);
       const layout = await page.evaluate(() => window.__mageDev.panelStore.getState().layout);
@@ -7557,7 +7557,7 @@ const CHECKS = [
     // pestaña (y a Actividad si es «Subagente terminado»); una conversacion que ya no tiene pestaña solo
     // resalta su fila. El clic real en el SO no se puede provocar desde aqui: se entra por la accion que
     // llama el canal `notification:clicked`.
-    name: 'P-028 40: el destino de una notificacion activa su pestaña, abre Actividad y resalta el historial',
+    name: 'Notificaciones: el destino de una notificacion activa su pestaña, abre Actividad y resalta el historial',
     async run(page) {
       const previo = await captureTurnState(page);
       const layout = await page.evaluate(() => window.__mageDev.panelStore.getState().layout);
@@ -7584,7 +7584,7 @@ const CHECKS = [
     // enseñaba la ruta del scratchpad como encabezado (`summarizeToolInput` prefiere `file_path`), que
     // no le dice nada a nadie. Y NUNCA entra en una racha: un artifact escondido en "Leídos 2 ficheros"
     // seria el peor resultado posible.
-    name: '2.4: una publicacion de artifact se pinta como tarjeta y no como caja de tool',
+    name: 'Artifacts: una publicacion de artifact se pinta como tarjeta y no como caja de tool',
     state: { tabs: 1 },
     async run(page) {
       await hydrateBlocks(page, [toolBlock('r1', 'read'), toolBlock('r2', 'read'), artifactBlock()]);
@@ -7701,7 +7701,7 @@ const CHECKS = [
   {
     // Sin cuenta publicadora conocida (el indice del perfil aislado esta vacio), NO puede haber un
     // "Abrir" que abriria con una cuenta arbitraria: solo "Abrir con…", que lo elige el usuario.
-    name: '2.4: sin cuenta publicadora conocida, el boton ofrece "abrir con…"',
+    name: 'Artifacts: sin cuenta publicadora conocida, el boton ofrece "abrir con…"',
     state: { tabs: 1 },
     async run(page) {
       await hydrateBlocks(page, [artifactBlock('a2')]);
@@ -7720,7 +7720,7 @@ const CHECKS = [
     // LA comprobacion que justifica la decision de quitar el menu nativo: en Windows/Linux, Chromium
     // maneja Ctrl+C/V dentro de campos editables sin acelerador de menu. "Deberia" no es suficiente.
     // No se pulsa Enter en ningun momento.
-    name: '2.9.b: copiar y pegar siguen funcionando en el prompt sin el menu nativo',
+    name: 'Prompt: copiar y pegar siguen funcionando en el prompt sin el menu nativo',
     state: { tabs: 1 },
     async run(page) {
       // Lo que hay que medir es que, sin menu nativo, los atajos LLEGAN al editor y el editor los
@@ -7773,7 +7773,7 @@ const CHECKS = [
   {
     // Los tres paneles aparecen en la stripe derecha y NINGUNO se abre solo: es el contrato de
     // `reconcileLayoutWithRegistry` y lo que evita el "residuo de maquina" de otras tandas.
-    name: '2.9.b: las tres vistas nuevas montan y no roban el panel activo',
+    name: 'Dock: las tres vistas montan y no roban el panel activo',
     async run(page) {
       // Van escondidos por defecto: se colocan los tres (sin dejar ninguno abierto) y se mide como antes.
       await revealHiddenPanels(page, ['instructions', 'commands', 'agents']);
@@ -7801,7 +7801,7 @@ const CHECKS = [
   {
     // La seccion de Configuracion de las tres vistas. Contrato de orden: ABRE el dialogo y lo DEJA ABIERTO
     // solo si es la ultima; como no lo es, lo cierra ella misma con Escape.
-    name: '2.9.b: la seccion Hooks y permisos carga',
+    name: 'Ajustes: la seccion Hooks y permisos carga',
     state: { tabs: 1 },
     async run(page) {
       await page.keyboard.press('Control+Comma');
@@ -7949,7 +7949,7 @@ const CHECKS = [
   {
     // Lo que se ENVIA es markdown, no lo pintado. La medida que distingue "decorado" de
     // "transformado" es que el documento conserve el `- ` literal.
-    name: '2.7: "- " produce una viñeta de verdad en el input y el documento conserva el markdown',
+    name: 'Editor: "- " produce una viñeta de verdad en el input y el documento conserva el markdown',
     state: { tabs: 1 },
     async run(page) {
       await clearPrompt(page);
@@ -8015,7 +8015,7 @@ const CHECKS = [
   {
     // El popover de "/" contra el editor. Si el puente de teclado esta mal, esta es la que
     // lo caza (las flechas tienen que llegar al popover, no a CodeMirror).
-    name: '2.7: el popover de "/" sigue navegable con flechas en el editor nuevo',
+    name: 'Editor: el popover de "/" sigue navegable con flechas en el editor',
     state: { tabs: 1 },
     async run(page) {
       await clearPrompt(page);
@@ -8041,7 +8041,7 @@ const CHECKS = [
   {
     // Tab/Shift+Tab indentan en el editor. El puente delega en el MISMO resolver, asi que esto mide que la
     // delegacion funciona (y con ella los overrides de atajos).
-    name: '2.7: Tab indenta y Shift+Tab desindenta en el editor nuevo',
+    name: 'Editor: Tab indenta y Shift+Tab desindenta en el editor',
     state: { tabs: 1 },
     async run(page) {
       await clearPrompt(page);
@@ -8060,7 +8060,7 @@ const CHECKS = [
   {
     // Deshacer. Un <textarea> lo daba GRATIS; un contenteditable no, y sin `history()` se pierde
     // en silencio (el usuario lo descubre perdiendo un parrafo).
-    name: '2.7: deshacer funciona en el editor nuevo',
+    name: 'Editor: deshacer funciona en el editor',
     state: { tabs: 1 },
     async run(page) {
       await clearPrompt(page);
@@ -8079,7 +8079,7 @@ const CHECKS = [
     // `permission.cycleMode` (guard `!focusInEditableText`) no se dispare al escribir. Antes funcionaba
     // porque `isEditableTarget` miraba HTMLTextAreaElement; con CM6 pasa a depender de la rama de
     // `isContentEditable`, asi que se MIDE en vez de suponerse.
-    name: '2.7: el editor es editable a ojos del resolver global',
+    name: 'Editor: el editor es editable a ojos del resolver global',
     state: { tabs: 1 },
     async run(page) {
       await promptAreas(page).first().click();
@@ -8102,7 +8102,7 @@ const CHECKS = [
     // CodeMirror lanzaba "Mark decorations may not be empty" y el plugin se caia dejando el input SIN
     // formato para el resto de la sesion. Se mide el estilo CALCULADO, no la clase: si el plugin muere,
     // los contadores se van a 0.
-    name: '2.7: teclear un encabezado con enfasis y codigo decora sin tumbar el plugin',
+    name: 'Editor: teclear un encabezado con enfasis y codigo decora sin tumbar el plugin',
     state: { tabs: 1 },
     async run(page) {
       await clearPrompt(page);
@@ -8142,7 +8142,7 @@ const CHECKS = [
   {
     // No hay vista previa (el input YA es WYSIWYG). Sin esta medida el boton se quedaria
     // huerfano y nadie lo notaria.
-    name: '2.7: ya no hay boton de vista previa del markdown',
+    name: 'Editor: no hay boton de vista previa del markdown',
     state: { tabs: 1 },
     async run(page) {
       const measured = await page.evaluate(() => {
@@ -8159,7 +8159,7 @@ const CHECKS = [
     // 2.12.1: adjuntar. El camino FELIZ (un PNG real) deja 1 miniatura con `naturalWidth > 0`, y
     // lo que no es imagen y no tiene ruta en disco (un .svg y un .pdf pegados) da el error de fichero sin ruta con su
     // nombre y no adjunta nada. No se envia.
-    name: '2.12.1: pegar una imagen válida deja miniatura; pegar algo que no es imagen y no tiene ruta da error con su nombre, nunca «tipo de imagen no admitido»',
+    name: 'Prompt: pegar una imagen válida deja miniatura; pegar algo que no es imagen y no tiene ruta da error con su nombre, nunca «tipo de imagen no admitido»',
     async run(page, ctx) {
       // Con dos pestañas PROPIAS: el error de adjuntar no debe vivir en estado local de la barra (no se
       // remonta) y quedarse pintado en la pestaña siguiente.
@@ -8244,7 +8244,7 @@ const CHECKS = [
     // numero del atajo), asi que era imposible anclarlo desde fuera y varias tandas de prueba con turnos
     // REALES se quedaron colgadas creyendo que el boton no existia. Ahora los cuatro botones llevan
     // `aria-label` estable y `aria-keyshortcuts`, y esto lo fija.
-    name: '2.3: un permiso de Write pinta la tarjeta en el chat y los botones del panel',
+    name: 'Permisos: un permiso de Write pinta la tarjeta en el chat y los botones del panel',
     async run(page) {
       // Con pestana REAL: las reglas "Permitir siempre aqui" y la seccion de permisos configurados del
       // panel viven en la `Tab`, y el harness arranca sin ninguna pestana persistida (a proposito, para
@@ -8360,7 +8360,7 @@ const CHECKS = [
     // «segundo plano en main» con una sesion real);
     // aqui se comprueba la parte del renderer: la regla sembrada se ve en el panel, una peticion que si llega
     // (main decidio preguntar) lleva su tarjeta, y revocar la quita.
-    name: '2.3b: una regla «Permitir siempre … aquí» ya guardada se ve en el panel y se puede revocar',
+    name: 'Permisos: una regla «Permitir siempre … aquí» ya guardada se ve en el panel y se puede revocar',
     async run(page) {
       const previoStore = await page.evaluate(() => {
         const s = window.__mageDev.store.getState();
@@ -8431,7 +8431,7 @@ const CHECKS = [
     // «Permitir siempre» no contesta: abre un aviso de peligro con la regla y la cuenta de la pestaña,
     // y «Cancelar» lo cierra sin responder. Petición inyectada por el reducer real; ninguna respuesta llega a main (la
     // pestaña no tiene sesión) y no se pulsa Enter.
-    name: 'I3: «Permitir siempre» avisa con la regla y la cuenta antes de confirmar, y Cancelar no contesta',
+    name: 'Permisos: «Permitir siempre» avisa con la regla y la cuenta antes de confirmar, y Cancelar no contesta',
     async run(page) {
       const previoStore = await page.evaluate(() => {
         const s = window.__mageDev.store.getState();
@@ -8472,7 +8472,7 @@ const CHECKS = [
     // stream) sobre un fichero de verdad dentro de la carpeta temporal de la conversacion, asi que lo
     // que se mide es la cadena completa: bloque -> lista -> IPC de lectura -> render -> IPC de escritura
     // -> disco. Incluido el compare-and-swap: se toca el fichero por detras y el guardado debe negarse.
-    name: '2.10: el panel de Ficheros ensena lo que el agente creo y deja editarlo',
+    name: 'Ficheros: el panel de Ficheros ensena lo que el agente creo y deja editarlo',
     async run(page) {
       const previoStore = await page.evaluate(() => {
         const s = window.__mageDev.store.getState();
@@ -8654,7 +8654,7 @@ const CHECKS = [
     // comprobación de herramientas (Claude, el apply_patch de Codex y las de agy), cada fichero en un solo estado (el más fuerte) y
     // el más reciente primero. Los eventos entran por `handleEvent`, como el stream, en una conversación temporal; el
     // estado de git se siembra en el store. Ningún CLI ni Enter.
-    name: 'G9 Ficheros: una lista sin grupos con estado por icono y color, solo el nombre y +/− de git',
+    name: 'Ficheros: una lista sin grupos con estado por icono y color, solo el nombre y +/− de git',
     async run(page) {
       const previo = await page.evaluate(() => {
         const s = window.__mageDev.store.getState();
@@ -8765,7 +8765,7 @@ const CHECKS = [
     };
     return [
       {
-        name: 'Q09: solo se enlazan las referencias unicas y fuera de codigo',
+        name: 'Referencias: solo se enlazan las referencias unicas y fuera de codigo',
         async run(page) {
           const montado = await montarQ09(page);
           try {
@@ -8784,7 +8784,7 @@ const CHECKS = [
         },
       },
       {
-        name: 'Q09: pulsar abre Ficheros en el punto y lo resalta',
+        name: 'Referencias: pulsar abre Ficheros en el punto y lo resalta',
         async run(page) {
           const montado = await montarQ09(page);
           try {
@@ -8811,7 +8811,7 @@ const CHECKS = [
         },
       },
       {
-        name: 'Q09: si el punto desaparece, se dice',
+        name: 'Referencias: si el punto desaparece, se dice',
         async run(page) {
           const montado = await montarQ09(page);
           try {
@@ -8837,7 +8837,7 @@ const CHECKS = [
     // (aqui, una de verdad en la cuenta de prueba), nunca por un dato del renderer. Un adjunto de fuera, que el usuario
     // eligio y main no ve, sigue preguntando («Abrir de todos modos…»). Esta comprobacion NO pulsa ese boton: el dialogo
     // nativo no se puede contestar por CDP y bloquearia el arnes.
-    name: 'G9: lo que la conversación tocó fuera de la carpeta se abre sin aviso; un adjunto de fuera sigue preguntando',
+    name: 'Ficheros: lo que la conversación tocó fuera de la carpeta se abre sin aviso; un adjunto de fuera sigue preguntando',
     async run(page) {
       const previo = await page.evaluate(() => {
         const s = window.__mageDev.store.getState();
@@ -8924,7 +8924,7 @@ const CHECKS = [
     // una imagen aprobada carga; un token que main no emitio, no; el PDF monta el visor de Chromium en un iframe; un
     // .html y un fichero de credenciales no se sirven; y un binario se lee como «binario», no como texto. No pulsa nada
     // ni lanza el CLI: llama a los canales de main y mide el DOM.
-    name: 'G9: el esquema de ficheros sirve una imagen y un PDF aprobados, y nada más',
+    name: 'Ficheros: el esquema de ficheros sirve una imagen y un PDF aprobados, y nada más',
     async run(page) {
       const previo = await page.evaluate(() => {
         const s = window.__mageDev.store.getState();
@@ -9008,7 +9008,7 @@ const CHECKS = [
     // `mage-file:`), el CSV y el XLSX en una tabla de solo lectura, el XLSX con una pestaña por hoja. El lapiz solo sale en lo
     // editable (el CSV, no la imagen). El harness escribe los ficheros en la carpeta de la conversacion y los inyecta como
     // `Write`, sin Enter ni CLI.
-    name: 'G9 Ficheros: imagen, PDF, CSV y XLSX se ven con su visor y nunca como texto',
+    name: 'Ficheros: imagen, PDF, CSV y XLSX se ven con su visor y nunca como texto',
     async run(page) {
       const previo = await page.evaluate(() => {
         const s = window.__mageDev.store.getState();
@@ -9092,7 +9092,7 @@ const CHECKS = [
     // Un XLSX de fuera de la carpeta (un adjunto que main no vio tocar) sigue el mismo camino que el texto, la imagen y el
     // PDF: sin aprobar no se lee y el visor ofrece «Abrir de todos modos…», sin error. Esta comprobacion NO pulsa ese boton:
     // su dialogo nativo no se puede contestar por CDP (aprobado -> se lee la hoja lo cubre el test de `sheet`).
-    name: 'G9 Ficheros: un XLSX de fuera de la carpeta pide aprobación como el texto y no se lee sin ella',
+    name: 'Ficheros: un XLSX de fuera de la carpeta pide aprobación como el texto y no se lee sin ella',
     async run(page) {
       const previo = await page.evaluate(() => {
         const s = window.__mageDev.store.getState();
@@ -9141,7 +9141,7 @@ const CHECKS = [
     // lectura por IPC y el parseo del CSV, asi que es una cota superior de lo que cuesta el pintado. Corre contra la app
     // construida pero con CDP enganchado y el HOME de prueba. Presupuesto: 1 s. Con 1000 x 200 celdas pintadas midio 3,9 s: de ahi
     // el tope de celdas (el fichero de la prueba trae las filas y columnas maximas y se pintan las que caben en el tope).
-    name: 'G9 Ficheros: una hoja llena (el tope de filas por columnas) se pinta en menos de 1 s',
+    name: 'Ficheros: una hoja llena (el tope de filas por columnas) se pinta en menos de 1 s',
     async run(page) {
       const previo = await page.evaluate(() => {
         const s = window.__mageDev.store.getState();
@@ -9213,7 +9213,7 @@ const CHECKS = [
     // Sin git no se marcan los cambios: un fichero EDITADO en una carpeta que no es repo se ve normal y una linea dice por
     // que no hay marcas. La carpeta de la conversacion temporal cuelga del repo de Mage (git la resuelve como repo), asi que
     // la pestaña se apunta a una carpeta nueva del temporal del sistema, que no lo es. Sin Enter ni CLI.
-    name: 'G9 Ficheros: sin git, el visor enseña el fichero y dice que no marca cambios',
+    name: 'Ficheros: sin git, el visor enseña el fichero y dice que no marca cambios',
     async run(page) {
       const previo = await page.evaluate(() => {
         const s = window.__mageDev.store.getState();
@@ -9262,7 +9262,7 @@ const CHECKS = [
     // dialogo), un fichero de codigo y un .md commiteados y luego cambiados, e inyectados como `Edit`. El visor enseña el
     // fichero ENTERO con las lineas + en verde y - en rojo, y los +/- salen en su fila; el .md se alterna entre «Cambios» y
     // «Documento» (renderizado, con encabezados); y tras un commit desde fuera y volver a leer git, las marcas se van.
-    name: 'G9 Ficheros: un fichero editado en un repo se enseña entero con las líneas cambiadas marcadas',
+    name: 'Ficheros: un fichero editado en un repo se enseña entero con las líneas cambiadas marcadas',
     async run(page) {
       const previo = await page.evaluate(() => {
         const s = window.__mageDev.store.getState();
@@ -9375,7 +9375,7 @@ const CHECKS = [
     // La ficha del hilo se despliega: un `Edit` con su diff (1 − y 2 +) y un `Write` con su contenido salen plegados, sin
     // diff; al pulsar se ve el diff con las lineas + en verde y − en rojo y un pie con la ruta; «Abrir en Ficheros» abre ese
     // fichero. Un `Write` sin contenido no se despliega (sin `aria-expanded`) y su ficha abre Ficheros. Sin Enter ni CLI.
-    name: 'G9 Ficha: pulsar despliega el diff con + verde y − rojo, y «Abrir en Ficheros» abre ese fichero',
+    name: 'Ficha: pulsar despliega el diff con + verde y − rojo, y «Abrir en Ficheros» abre ese fichero',
     async run(page) {
       const previo = await page.evaluate(() => {
         const s = window.__mageDev.store.getState();
@@ -9440,7 +9440,7 @@ const CHECKS = [
     // Bajo un mensaje del agente que cita una imagen y un PDF de la carpeta salen sus miniaturas: la imagen en un <img>
     // perezoso ya cargado, el PDF como ficha con su numero de paginas (3 objetos `/Type /Page`). Un tercer nombre citado que
     // no existe no se pinta. Pulsar cada una abre Ficheros en esa fila. Sin Enter ni CLI.
-    name: 'G9 Chat: miniatura de la imagen y ficha del PDF que cita el agente; pulsarlas abre Ficheros',
+    name: 'Chat: miniatura de la imagen y ficha del PDF que cita el agente; pulsarlas abre Ficheros',
     async run(page) {
       const previo = await page.evaluate(() => {
         const s = window.__mageDev.store.getState();
@@ -9500,7 +9500,7 @@ const CHECKS = [
     // inyecta por `handleEvent` lo que normalize.ts saca de los payloads medidos en 2.1.284 (un
     // `assistant` sintetico con `local_command_run`, y `conversation_reset`). Ningun turno: el sessionId
     // es inventado y ningun evento de estos llama al CLI.
-    name: 'P-028 C: comandos locales en el chat (rename, context, usage, clear)',
+    name: 'Chat: comandos locales en el chat (rename, context, usage, clear)',
     async run(page) {
       const previoStore = await page.evaluate(() => {
         const s = window.__mageDev.store.getState();
@@ -9567,7 +9567,7 @@ const CHECKS = [
     // El panel «Contexto» enseña la OCUPACION de la ventana (el desglose del CLI, el
     // mismo de la barra de estado) y no solo lo facturado. Se inyecta un `context_usage` con la forma de
     // `get_context_usage` medida en 2.1.284; ningun IPC.
-    name: 'P-028 C: el panel Contexto enseña la ventana de contexto del CLI',
+    name: 'Contexto: el panel Contexto enseña la ventana de contexto del CLI',
     async run(page) {
       const previo = await page.evaluate(() => ({
         store: (({ tabs, activeTabId, splitLayout, contextUsageByChat }) => ({ tabs, activeTabId, splitLayout, contextUsageByChat }))(window.__mageDev.store.getState()),
@@ -9649,7 +9649,7 @@ const CHECKS = [
     // (`__mageDev.reduceEvent`), con un frame entre medias, como haria el stream de verdad. Mide el coste por
     // delta y las tareas largas (>50 ms), que son las que se notan como tiron: sin `memo`, cada delta
     // repinta los 60 bloques del hilo.
-    name: '0.1: una rafaga de deltas no supera el presupuesto de frame',
+    name: 'Rendimiento: una rafaga de deltas no supera el presupuesto de frame',
     async run(page) {
       // El estado se captura ANTES de abrir nada: restaurarlo al final se lleva por delante la pestaña y los
       // bloques de golpe. SELECTIVO: `getState()` entero cruza el puente de CDP serializado y un `Set` vuelve
@@ -9742,7 +9742,7 @@ const CHECKS = [
     // o un empaquetado mide la reoptimizacion de dependencias de Vite, no el arranque de Mage (28.434 ms en
     // frio y 1.258 ms en la pasada siguiente). Si falla sola, re-ejecuta antes de investigar; por eso el
     // presupuesto es de 6 s y no de 2.
-    name: '0.2: el workbench monta dentro del presupuesto de arranque',
+    name: 'Rendimiento: el workbench monta dentro del presupuesto de arranque',
     async run(page) {
       const medido = await page.evaluate((markName) => {
         const marca = performance.getEntriesByName(markName)[0];
@@ -9769,7 +9769,7 @@ const CHECKS = [
     // main este atascado; lo que se congela es todo lo que necesita a main. `loadConversationPrefs` es el
     // handler mas barato y sin efectos que hay. Se reguarda el MISMO estado que ya habia (`loadWorkspace` ->
     // `saveWorkspace`): no cambia nada en disco, y aun asi dispara el `refreshJumpList` que escanea el disco entero.
-    name: '0.3: guardar el estado del workspace no bloquea el proceso main',
+    name: 'Rendimiento: guardar el estado del workspace no bloquea el proceso main',
     async run(page) {
       const medido = await page.evaluate(async (ventanaMs) => {
         const actual = await window.mage.loadWorkspace();
@@ -10135,7 +10135,7 @@ const CHECKS = [
     // la carpeta es la unica pulsable y que su etiqueta dice algo (una conversacion temporal vive en un
     // subdirectorio con nombre de UUID, y ahi el ultimo segmento no informa de nada).
     // NO se pulsa la carpeta: abriria el explorador de ficheros del sistema.
-    name: 'Chat: la carpeta va en la fila de debajo del input (P-038) y es accionable, con la privacidad al lado (V3)',
+    name: 'Chat: la carpeta va en la fila de debajo del input y es accionable, con la privacidad al lado',
     async run(page) {
       const previo = await page.evaluate(() => {
         const s = window.__mageDev.store.getState();
@@ -10206,7 +10206,7 @@ const CHECKS = [
     // un fichero cambiado y otro sin seguir; la pestaña apunta ahi. La carpeta no es de confianza en el
     // perfil aislado, asi que primero tiene que salir el dialogo de confianza y solo al confiar aparecen los
     // chips. Nunca se envia nada y nunca se cambia de rama de verdad.
-    name: '3.5: git: la rama y +N −M salen al confiar, el cambio de rama se bloquea sucio y «Pedir commit al agente» no envía',
+    name: 'Git: la rama y +N −M salen al confiar, el cambio de rama se bloquea sucio y «Pedir commit al agente» no envía',
     async run(page) {
       const repo = createTempGitRepo();
       if (repo === null) return { ok: true, detail: 'saltada: no hay git en esta maquina' };
@@ -10294,7 +10294,7 @@ const CHECKS = [
     // El SCRIPT monta un remoto bare local, el clon de trabajo con upstream y otro clon que empuja un commit y
     // una rama; la pestaña mira el de trabajo. Nada de red y nunca Enter en el prompt: la rama nueva se escribe
     // en el buscador del menú y se pulsa la fila «Crear rama».
-    name: 'G13 selector: Fetch trae ↓1, Pull avanza, Nueva rama cambia a ella y Publicar le pone upstream',
+    name: 'Git selector: Fetch trae ↓1, Pull avanza, Nueva rama cambia a ella y Publicar le pone upstream',
     async run(page) {
       const rig = createGitSelectorRig();
       if (rig === null) return { ok: true, detail: 'saltada: no hay git en esta maquina' };
@@ -10354,7 +10354,7 @@ const CHECKS = [
     // Con el agente trabajando, todas las acciones del menú se deshabilitan con el motivo del turno; una
     // divergencia y un remoto roto se explican (consejo de credenciales incluido) sin tocar nada. Un remoto
     // que no existe falla sin red (código 128).
-    name: 'G13 selector: con turno en marcha todo se deshabilita con su motivo; divergencia y remoto roto se explican sin tocar nada',
+    name: 'Git selector: con turno en marcha todo se deshabilita con su motivo; divergencia y remoto roto se explican sin tocar nada',
     async run(page) {
       const rig = createGitSelectorRig();
       if (rig === null) return { ok: true, detail: 'saltada: no hay git en esta maquina' };
@@ -10425,7 +10425,7 @@ const CHECKS = [
   {
     // Un cambio de rama que main rechaza (la rama se borró tras abrir el menú) se ve UNA sola vez, como
     // aviso, sin chip rojo duplicado junto a la rama. El fallo pasa por `git:action` real.
-    name: 'G13 selector: un cambio de rama que falla se ve una sola vez',
+    name: 'Git selector: un cambio de rama que falla se ve una sola vez',
     async run(page) {
       const rig = createGitSelectorRig();
       if (rig === null) return { ok: true, detail: 'saltada: no hay git en esta maquina' };
@@ -10463,7 +10463,7 @@ const CHECKS = [
     // rama remota, los ficheros con su estado y +/− (el modificado +2 −0; el sin seguir, sin números), los últimos
     // commits y las mismas acciones que el selector, con el mismo estado. Nueva rama desde el panel crea la rama de
     // verdad (`git:action` real) y deja ver Publicar. Remoto bare local: nada de red y nunca Enter en el prompt.
-    name: 'G13 panel git: rama y upstream, ficheros con estado y +/−, últimos commits y acciones',
+    name: 'Panel git: rama y upstream, ficheros con estado y +/−, últimos commits y acciones',
     async run(page) {
       const rig = createGitSelectorRig();
       if (rig === null) return { ok: true, detail: 'saltada: no hay git en esta maquina' };
@@ -10544,7 +10544,7 @@ const CHECKS = [
     // Panel git: un fichero renombrado (con git add) cambiando una línea de 20 enseña en su diff esa línea (−1 +1),
     // no el fichero entero como añadido; el +/− de la fila dice lo mismo. El diff pasa por `git:fileDiff` real con la
     // ruta de origen que trae el estado.
-    name: 'G13 panel git: un fichero renombrado enseña sus cambios reales, no el fichero entero',
+    name: 'Panel git: un fichero renombrado enseña sus cambios reales, no el fichero entero',
     async run(page) {
       const rig = createGitSelectorRig();
       if (rig === null) return { ok: true, detail: 'saltada: no hay git en esta maquina' };
@@ -10589,7 +10589,7 @@ const CHECKS = [
     // Panel git: un fallo de acción (remoto roto: Fetch falla sin red) se ve UNA sola vez. Con el panel a la
     // vista, lo pinta el panel (también si la acción salió del selector) y no sale aviso; con el panel escondido, sale
     // el aviso y nada más.
-    name: 'G13 panel git: un fallo de acción se ve una sola vez, en el panel si está a la vista y como aviso si no',
+    name: 'Panel git: un fallo de acción se ve una sola vez, en el panel si está a la vista y como aviso si no',
     async run(page) {
       const rig = createGitSelectorRig();
       if (rig === null) return { ok: true, detail: 'saltada: no hay git en esta maquina' };
@@ -10658,7 +10658,7 @@ const CHECKS = [
     // en `main`, que en el falso no tiene PR: la barra no pinta nada (no hay «Crear PR»). Despues un
     // `gh pr create` falso con la URL en su resultado vincula el PR #7 a la pestaña, la ✕ lo quita, y en
     // una rama sin sesion de gh sale el aviso, que se descarta para siempre.
-    name: 'Grupo D: la URL de gh pr create vincula el PR y el aviso de gh se descarta',
+    name: 'PR: la URL de gh pr create vincula el PR y el aviso de gh se descarta',
     async run(page) {
       const repo = createTempGhRepo('main');
       if (repo === null) return { ok: true, detail: 'saltada: no hay git en esta maquina' };
@@ -10716,7 +10716,7 @@ const CHECKS = [
     // En una rama con PR abierto (el #7 del `gh` falso: borrador, un check roto y otro en
     // marcha) la pestaña lo vincula sola, la barra enseña sus cuentas, y relanzar, cancelar y el
     // auto-merge piden confirmacion antes de llegar al runner falso (que cambia de estado al recibirlos).
-    name: 'Grupo D: la barra del PR enseña sus checks y relanzar, cancelar y el auto-merge piden confirmación',
+    name: 'PR: la barra del PR enseña sus checks y relanzar, cancelar y el auto-merge piden confirmación',
     async run(page) {
       const repo = createTempGhRepo('vg-pr');
       if (repo === null) return { ok: true, detail: 'saltada: no hay git en esta maquina' };
@@ -10766,7 +10766,7 @@ const CHECKS = [
     // Panel de PR, con el montaje de la comprobacion anterior (repo temporal con remoto github.com/acme/demo y el
     // `gh` FALSO de MAGE_GH_FAKE=1): el repo de la pestaña lista su PR #7 (borrador; «Abiertas» incluye borradores) y
     // al elegirla abre su detalle.
-    name: 'Q08: el panel lista la PR #7 del repo y abre su detalle',
+    name: 'Panel de PR: el panel lista la PR #7 del repo y abre su detalle',
     async run(page) {
       return withQ08Panel(page, async () => {
         await page.locator(`[data-pr-row="${Q08_DEMO}"]`).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
@@ -10806,7 +10806,7 @@ const CHECKS = [
   {
     // Dos PR #7 de repos distintos (acme/demo y acme/otro) se vinculan a la misma conversacion y no se
     // pisan: cada una con su titulo, su detalle y sus comentarios.
-    name: 'Q08: dos PR #7 de repos distintos no se pisan',
+    name: 'Panel de PR: dos PR #7 de repos distintos no se pisan',
     async run(page) {
       return withQ08Panel(page, async () => {
         await page.evaluate((key) => {
@@ -10839,7 +10839,7 @@ const CHECKS = [
     // Una accion con el head cambiado no escribe nada y lo dice. El head «visto» se falsea en la store (el
     // del detalle cargado) y la accion de la store lo manda como `expectedHeadSha`: main lo compara con el del `gh`
     // falso y contesta `conflict`.
-    name: 'Q08: una acción con el head cambiado no escribe y lo dice',
+    name: 'Panel de PR: una acción con el head cambiado no escribe y lo dice',
     async run(page) {
       return withQ08Panel(page, async () => {
         await page.locator(`[data-pr-conv-row="${Q08_DEMO}"] button`).first().click();
@@ -10871,7 +10871,7 @@ const CHECKS = [
     // Fusionar. En acme/otro el rebase no esta permitido (lo dice el `gh` falso): «Fusionar ▾» ofrece solo
     // squash y merge, pide confirmacion en linea y, al confirmar, la PR sale fusionada tras recargar. El cierre del
     // montaje la reabre en el falso para no dejarlo fusionado.
-    name: 'Q08: fusionar solo ofrece las estrategias del repo y pide confirmación',
+    name: 'Panel de PR: fusionar solo ofrece las estrategias del repo y pide confirmación',
     async run(page) {
       return withQ08Panel(page, async () => {
         await page.evaluate((key) => {
@@ -10897,7 +10897,7 @@ const CHECKS = [
   },
   {
     // «Abrir en el panel» de la barra compacta abre el panel de PR con el detalle de la PR de la barra.
-    name: 'Q08: Abrir en el panel desde la barra',
+    name: 'Panel de PR: Abrir en el panel desde la barra',
     async run(page) {
       return withQ08Panel(page, async () => {
         await page.evaluate(() => window.__mageDev.panelStore.getState().togglePanelById('pullRequests'));
@@ -10916,7 +10916,7 @@ const CHECKS = [
     // nada: en una conversacion nueva en la raiz del repo la casilla «Worktree» sale marcada; el worktree
     // se crea por el mismo IPC que usa el arranque de la sesion; dentro, la fila enseña el chip y bloquea
     // el cambio de rama; y archivar (cerrar la pestaña) lo borra limpio y lo conserva con cambios.
-    name: 'Grupo D: worktree: casilla desmarcada por defecto, chip y rama bloqueada dentro, y archivar borra el limpio y conserva el sucio',
+    name: 'Worktree: casilla desmarcada por defecto, chip y rama bloqueada dentro, y archivar borra el limpio y conserva el sucio',
     async run(page) {
       const repo = createTempGhRepo('main');
       if (repo === null) return { ok: true, detail: 'saltada: no hay git en esta maquina' };
@@ -11507,7 +11507,7 @@ const CHECKS = [
     // El aviso de «Omitir permisos» es de la ACTIVACION, no de la visita. Se activa en A, se
     // pasa a B y se vuelve a A, y se abre una C que ya venia en ese modo (como al restaurar o reabrir):
     // solo la activacion avisa. Desactivar y reactivar es una activacion nueva.
-    name: 'F1.1 #1: omitir permisos avisa al activarlo, no al volver al chat ni al abrir uno que ya lo tenía',
+    name: 'Permisos: omitir permisos avisa al activarlo, no al volver al chat ni al abrir uno que ya lo tenía',
     async run(page) {
       const AVISO = ui('prompt.bypass.advice');
       await openTemporaryConversation(page);
@@ -11534,7 +11534,7 @@ const CHECKS = [
   {
     // Un aviso de sistema largo (ruta de 300 caracteres sin espacios y un parrafo) no puede
     // desbordar el chat: ni scroll horizontal ni texto por fuera, en ventana estrecha y con zoom.
-    name: 'F1.2 #14: los avisos largos no desbordan el chat estrecho ni con zoom',
+    name: 'Avisos: los avisos largos no desbordan el chat estrecho ni con zoom',
     async run(page) {
       const previo = page.viewportSize();
       const ESTRECHO = { width: 760, height: 800 };
@@ -11585,7 +11585,7 @@ const CHECKS = [
     // «Buscar actualizaciones» cruza el IPC hasta main y el estado vuelve por la difusion a
     // las ventanas. En dev main contesta con su motivo (no hay updater); una version lista se abre en el
     // dialogo de siempre. Abre Configuración y la deja cerrada (la cierra «Ver y reiniciar»).
-    name: 'F1.3 #15: Buscar actualizaciones responde con su estado y una versión lista abre su diálogo',
+    name: 'Actualizaciones: Buscar actualizaciones responde con su estado y una versión lista abre su diálogo',
     async run(page, { runDir }) {
       await openSettingsDialog(page);
       await openSection(page, uiRegExp('settings.sections.releaseNotes.nav'));
@@ -11611,7 +11611,7 @@ const CHECKS = [
   {
     // Una cuenta de Claude sin login válido, la principal incluida, ofrece iniciar sesión
     // otra vez desde el sidebar. NO se pulsa: lanzaria el login real del CLI y abriria el navegador.
-    name: 'F1.4 #18: una cuenta de Claude caducada ofrece iniciar sesión sin recrearla',
+    name: 'Cuentas: una cuenta de Claude caducada ofrece iniciar sesión sin recrearla',
     async run(page) {
       const previo = await page.evaluate(() => window.__mageDev.store.getState().accounts);
       const medir = () => page.evaluate(() => {
@@ -11645,7 +11645,7 @@ const CHECKS = [
     // Arrastres REALES sobre la barra de pestañas. Soltar C sobre la mitad
     // izquierda de A la pone delante en la misma barra. Dividir y luego soltar la pestaña del panel
     // nuevo sobre la barra del otro la reúne: vuelve a haber un solo panel, sin duplicados y con ella activa.
-    name: 'F1.5 #47 #22: la barra de pestañas reordena y reúne paneles al soltar una pestaña',
+    name: 'Pestañas: la barra de pestañas reordena y reúne paneles al soltar una pestaña',
     async run(page) {
       const previo = await page.evaluate(() => { const s = window.__mageDev.store.getState(); return { tabs: s.tabs, activeTabId: s.activeTabId, splitLayout: s.splitLayout }; });
       const ids = [];
@@ -11678,7 +11678,7 @@ const CHECKS = [
   {
     // El ⏎ del prompt es un botón que envía con la misma acción que Enter. El envío se
     // sustituye por un espía (ninguna comprobación salvo la última lanza un turno) y se restaura.
-    name: 'F1.6 #24: el botón de enviar envía una vez, y vacío no se puede pulsar',
+    name: 'Prompt: el botón de enviar envía una vez, y vacío no se puede pulsar',
     async run(page) {
       await openTemporaryConversation(page);
       const send = page.getByRole('button', { name: ui('menu.action.promptSend'), exact: true });
@@ -11710,7 +11710,7 @@ const CHECKS = [
     // Actividad nunca es una superficie muda. En vivo, con el panel a la DERECHA y ABAJO, se
     // ven sus filas con altura real; con una conversación reabierta que aún lee su transcripción dice
     // «cargando», y si la lectura falla, el motivo (no «sin actividad»). El panel vuelve a su sitio.
-    name: 'F1.7 #26: Actividad muestra datos a la derecha y abajo, y carga o error en una conversación reabierta',
+    name: 'Actividad: Actividad muestra datos a la derecha y abajo, y carga o error en una conversación reabierta',
     async run(page) {
       const sitio = await page.evaluate(() => { const l = window.__mageDev.panelStore.getState().layout; for (const anchor of ['left', 'right', 'bottom']) for (const zone of ['a', 'b']) if (l.stripes[anchor][zone].panelIds.includes('activity')) return { anchor, zone }; return null; });
       const previo = await captureTurnState(page);
@@ -11877,7 +11877,7 @@ const CHECKS = [
     },
   },
   {
-    name: 'F1.11 R48: una conversación pendiente de cargar muestra indicador y, si falla, el error',
+    name: 'Chat: una conversación pendiente de cargar muestra indicador y, si falla, el error',
     async run(page) {
       await openTemporaryConversation(page);
       await page.evaluate(() => { const dev = window.__mageDev; const id = dev.store.getState().activeTabId; dev.store.setState(s => ({ tabs: s.tabs.map(t => t.id === id ? { ...t, resumeSessionId: 'vg-carga-pendiente' } : t), blocksByChat: { ...s.blocksByChat, [id]: [] } })); dev.transcriptStoreFor(id).setState({ isFinal: false }); });
@@ -11889,7 +11889,7 @@ const CHECKS = [
     },
   },
   {
-    name: 'F1.11 R58: pregunta en otro split no roba el foco',
+    name: 'Preguntas: pregunta en otro split no roba el foco',
     async run(page) {
       await openTemporaryConversation(page);
       await page.evaluate(() => { const store = window.__mageDev.store; const base = store.getState().tabs.find(t => t.id === store.getState().activeTabId); store.setState({ tabs: [{ ...base, id: 'vg-focus-a' }, { ...base, id: 'vg-focus-b' }], activeTabId: 'vg-focus-a', splitLayout: { kind: 'split', direction: 'row', ratio: 0.5, a: { kind: 'leaf', tabIds: ['vg-focus-a'], activeTabId: 'vg-focus-a' }, b: { kind: 'leaf', tabIds: ['vg-focus-b'], activeTabId: 'vg-focus-b' } } }); });
@@ -11902,7 +11902,7 @@ const CHECKS = [
     },
   },
   {
-    name: 'F1.11 R59: la pregunta conserva visible el final seguido del chat',
+    name: 'Preguntas: la pregunta conserva visible el final seguido del chat',
     async run(page) {
       await openTemporaryConversation(page);
       await page.evaluate(() => { const store = window.__mageDev.store; const id = store.getState().activeTabId; store.setState(s => ({ blocksByChat: { ...s.blocksByChat, [id]: Array.from({ length: 32 }, (_, i) => ({ kind: 'user', id: 'vg-tail-' + i, text: 'Fila ' + i + '\n' + 'Contenido largo de prueba. '.repeat(20), time: '12:00', attachments: [] })) } })); });
@@ -11926,7 +11926,7 @@ const CHECKS = [
     },
   },
   {
-    name: 'F1.11 R60: Otra cosa participa en la navegación con flechas',
+    name: 'Preguntas: Otra cosa participa en la navegación con flechas',
     async run(page) {
       await openTemporaryConversation(page);
       await injectPermissionRequest(page, ASK_USER_QUESTION_INPUT, 'vg-other-keyboard');
@@ -11942,7 +11942,7 @@ const CHECKS = [
   },
   // --- Ajustes finos del chat y del input --------------------------------------------------------------------
   {
-    name: 'P-038 V5: preguntas con pasos clicables, «Otra cosa» como fila y nada resaltado al abrir',
+    name: 'Preguntas: preguntas con pasos clicables, «Otra cosa» como fila y nada resaltado al abrir',
     async run(page) {
       await openTemporaryConversation(page);
       const base = ASK_USER_QUESTION_INPUT.questions[0];
@@ -11981,7 +11981,7 @@ const CHECKS = [
     },
   },
   {
-    name: 'P-038 V2: el dock de tareas en segundo plano aparece con la lista del CLI y se va al vaciarse',
+    name: 'Dock: el dock de tareas en segundo plano aparece con la lista del CLI y se va al vaciarse',
     async run(page) {
       await openTemporaryConversation(page);
       const enviar = (tasks) => page.evaluate((list) => {
@@ -12079,7 +12079,7 @@ const CHECKS = [
     },
   },
   {
-    name: 'P-038 V4: la ✕ de una pestaña inactiva sale al pasar el ratón; la de la activa, siempre',
+    name: 'Pestañas: la ✕ de una pestaña inactiva sale al pasar el ratón; la de la activa, siempre',
     async run(page) {
       await openTemporaryConversation(page);
       await openTemporaryConversation(page);
@@ -12130,7 +12130,7 @@ const CHECKS = [
     },
   },
   {
-    name: 'P-038: hay aire entre los mensajes del hilo',
+    name: 'Chat: hay aire entre los mensajes del hilo',
     async run(page) {
       await openTemporaryConversation(page);
       await hydrateBlocks(page, [
@@ -12156,7 +12156,7 @@ const CHECKS = [
     },
   },
   {
-    name: 'P-038: la rueda hacia arriba suelta el final aunque siga llegando texto',
+    name: 'Chat: la rueda hacia arriba suelta el final aunque siga llegando texto',
     async run(page) {
       await openTemporaryConversation(page);
       await hydrateBlocks(page, Array.from({ length: 30 }, (_, i) => ({ kind: 'user', id: `vg-iman-${i}`, text: `Fila ${i}\n${'Contenido largo de prueba. '.repeat(20)}`, time: '12:00', attachments: [] })));
@@ -12198,7 +12198,7 @@ const CHECKS = [
     // Al volver a un chat largo tiene que quedarse en el final, no por medio. Al
     // remontar la lista, Virtuoso corrige el scroll al medir filas de alturas muy distintas, y ese scroll SIN gesto
     // despegaba el final. Se va y se vuelve cinco veces (es intermitente) y se mide pasado el asentamiento.
-    name: 'P-038: al volver a un chat largo se queda en el final, no por medio',
+    name: 'Chat: al volver a un chat largo se queda en el final, no por medio',
     async run(page) {
       const previo = await page.evaluate(() => {
         const s = window.__mageDev.store.getState();
@@ -12291,7 +12291,7 @@ const CHECKS = [
   },
   {
     // Al subir en el hilo sale, centrado justo encima del input, un botón que lleva al final y vuelve a seguirlo.
-    name: 'P-038: subir en el hilo enseña «Ir al final» centrado sobre el input y pulsarlo lleva al final',
+    name: 'Chat: subir en el hilo enseña «Ir al final» centrado sobre el input y pulsarlo lleva al final',
     async run(page) {
       await openTemporaryConversation(page);
       await hydrateBlocks(page, Array.from({ length: 30 }, (_, i) => ({ kind: 'user', id: `vg-salto-${i}`, text: `Fila ${i}\n${'Contenido largo de prueba. '.repeat(20)}`, time: '12:00', attachments: [] })));
@@ -12321,7 +12321,7 @@ const CHECKS = [
   },
   {
     // Con 5h al 43 % y 7d al 80 %, el aviso va con SU ventana y todo centrado en la misma línea de la barra.
-    name: 'P-038: barra de estado: el aviso va con su ventana y el consumo, alineado con el resto',
+    name: 'Barra de estado: el aviso va con su ventana y el consumo, alineado con el resto',
     async run(page) {
       const previo = await page.evaluate(() => window.__mageDev.store.getState().accounts);
       try {
@@ -12406,7 +12406,7 @@ const CHECKS = [
     },
   },
   {
-    name: 'P-038: el popover de uso con muchas cuentas cabe, tiene scroll y se puede entrar en él',
+    name: 'Uso: el popover de uso con muchas cuentas cabe, tiene scroll y se puede entrar en él',
     async run(page) {
       const previo = await page.evaluate(() => ({ accounts: window.__mageDev.store.getState().accounts }));
       try {
@@ -12446,7 +12446,7 @@ const CHECKS = [
     },
   },
   {
-    name: 'P-038: los popovers de / y @ salen encima de su carácter, no en el borde de la fila',
+    name: 'Popovers: los popovers de / y @ salen encima de su carácter, no en el borde de la fila',
     async run(page) {
       await openTemporaryConversation(page);
       const prompt = page.getByRole('textbox', { name: ui('prompt.editor.ariaLabel'), exact: true });
@@ -12476,7 +12476,7 @@ const CHECKS = [
     },
   },
   {
-    name: 'P-038: las respuestas a medias de una pregunta sobreviven a cambiar de chat',
+    name: 'Preguntas: las respuestas a medias de una pregunta sobreviven a cambiar de chat',
     async run(page) {
       await openTemporaryConversation(page);
       const conPregunta = await page.evaluate(() => window.__mageDev.store.getState().activeTabId);
@@ -12948,7 +12948,7 @@ const CHECKS = [
     },
   },
   {
-    name: 'P-038 V6: el lateral enseña 10 proyectos y «Mostrar más»; el scratch de otro perfil no es proyecto',
+    name: 'Lateral: el lateral enseña 10 proyectos y «Mostrar más»; el scratch de otro perfil no es proyecto',
     async run(page) {
       const previo = await page.evaluate(() => {
         const s = window.__mageDev.store.getState();
@@ -13047,7 +13047,7 @@ const CHECKS = [
     },
   },
   ...(process.argv.some(arg => arg.startsWith('--trust-stage=')) ? [{
-    name: 'F1.10: confianza persistida entre reinicios completos',
+    name: 'Confianza: confianza persistida entre reinicios completos',
     persistSettings: true,
     async run(page, { userDataDir }) {
       const stage = process.argv.find(arg => arg.startsWith('--trust-stage=')).split('=')[1];
@@ -13066,7 +13066,7 @@ const CHECKS = [
     },
   }] : []),
   {
-    name: 'F1.10: el aviso de carpeta recreada permanece visible en el chat',
+    name: 'Confianza: el aviso de carpeta recreada permanece visible en el chat',
     async run(page) {
       await openTemporaryConversation(page);
       const tabId = await page.evaluate(() => window.__mageDev.store.getState().activeTabId);
@@ -13343,7 +13343,7 @@ const CHECKS = [
     // mensaje del agente. Se mide en el DOM: los elementos que el Markdown produce EXISTEN y los delimitadores literales
     // NO estan. Un solo `includes('**')` no bastaria — el texto plano tambien pasaria si hubiera
     // <strong> por otro motivo.
-    name: 'H2: el mensaje del usuario renderiza Markdown en la burbuja',
+    name: 'Chat: el mensaje del usuario renderiza Markdown en la burbuja',
     state: { tabs: 1 },
     async run(page) {
       const bloques = await hydrateFromEntries(page, [
@@ -13397,7 +13397,7 @@ const CHECKS = [
     // DOS conversaciones reanudadas (con `resumeSessionId` y sin sesion viva) en dos paneles, cada una con
     // SU transcripcion en SU store; ambos paneles tienen que pintar bloques. Va la ULTIMA: con dos paneles
     // montados, los localizadores de prompt de otras comprobaciones dejarian de ser unicos.
-    name: '4.3: en un split, los DOS paneles hidratan su conversacion reanudada',
+    name: 'Split: en un split, los DOS paneles hidratan su conversacion reanudada',
     state: { tabs: 1 },
     async run(page) {
       const previo = await page.evaluate(() => {
@@ -13534,7 +13534,7 @@ const CHECKS = [
     // Configuracion › Versiones abre la pseudo-pestaña de novedades en la version instalada, sin prompt, con
     // el menu lateral de versiones; elegir otra la cambia, y al cerrarla se DESMONTA. Llega y se va sin
     // dialogo ni pestaña de mas.
-    name: 'Grupo F: Ajustes › Versiones abre la pestaña de novedades sin prompt',
+    name: 'Versiones: Ajustes › Versiones abre la pestaña de novedades sin prompt',
     async run(page) {
       await openSettingsDialog(page);
       await openSection(page, uiRegExp('settings.sections.releaseNotes.nav'));
@@ -13615,7 +13615,7 @@ const CHECKS = [
     // guardando esa version como la ultima vista y recargando el renderer (el arranque vuelve a decidir).
     // Se exige que la pestaña este abierta al montar, sin prompt, en la version instalada, y que EN DISCO
     // (no en la UI) ya diga la version actual. La cierra al acabar.
-    name: 'Grupo F: tras actualizar desde 0.1.0 se abren solas las novedades y se guarda la versión',
+    name: 'Versiones: tras actualizar desde 0.1.0 se abren solas las novedades y se guarda la versión',
     async run(page, { userDataDir }) {
       await page.evaluate(async () => {
         const { settings } = window.__mageDev.store.getState();
@@ -13650,7 +13650,7 @@ const CHECKS = [
     // clica un enlace `http://` a un puerto cerrado: main solo abre https en el navegador, asi que la
     // medida es limpia (no abre nada fuera) y lo que se afirma es que NO nace otra ventana. El camino
     // https -> navegador lo cubre el test de `externalLinks`. Autosuficiente: abre su pestaña y la cierra.
-    name: 'Grupo F: clic en un enlace externo no abre otra ventana de Mage',
+    name: 'Enlaces: clic en un enlace externo no abre otra ventana de Mage',
     async run(page) {
       await openTemporaryConversation(page);
       const bloques = await hydrateFromEntries(page, [
@@ -13692,7 +13692,7 @@ const CHECKS = [
     // Escape, y tras RECARGAR el renderer con el dialogo abierto —la trampa: si main no
     // libera la pregunta pendiente, la X queda muerta para siempre—. Sin dos ventanas: con otra visible,
     // `closeWindow()` cerraria de verdad esta.
-    name: 'Grupo B: la X pregunta con el diálogo propio, cuenta las que trabajan y sobrevive a una recarga',
+    name: 'Cierre: la X pregunta con el diálogo propio, cuenta las que trabajan y sobrevive a una recarga',
     async run(page) {
       const previo = await page.evaluate(() => window.__mageDev.store.getState().settings.closeBehavior);
       const ventanas = countMainPages(page);
@@ -13747,7 +13747,7 @@ const CHECKS = [
     // SE QUEDA, y pulsarlo lo reabre. Se comprueba ademas la guarda de main: sin actualizacion descargada,
     // `installUpdate` rechaza (en dev el estado de main es idle) — no reinicia nada. Nunca se pulsa
     // «Reiniciar ahora». El camino real (servidor `generic` local) lo documenta scripts/update-test.mjs.
-    name: 'Grupo B: actualización lista: diálogo con sus notas, «Más tarde» y el indicador se queda',
+    name: 'Actualización: actualización lista: diálogo con sus notas, «Más tarde» y el indicador se queda',
     async run(page) {
       const principal = await page.evaluate(() => window.mage.getUpdateState());
       const guarda = await page.evaluate(() =>
@@ -14291,7 +14291,7 @@ const CHECKS = [
     },
   },
   {
-    name: 'Q02: Ctrl+K enfoca el buscador del lateral',
+    name: 'Lateral: Ctrl+K enfoca el buscador del lateral',
     async run(page) {
       await page.evaluate(() => window.__mageDev.store.getState().focusPrompt());
       await page.waitForTimeout(CONFIG.settleMs);
@@ -14304,7 +14304,7 @@ const CHECKS = [
     },
   },
   {
-    name: 'Q02: el tamaño de la conversación va a la barra de estado',
+    name: 'Lateral: el tamaño de la conversación va a la barra de estado',
     async run(page) {
       const previo = await page.evaluate(() => {
         const s = window.__mageDev.store.getState();
@@ -14335,7 +14335,7 @@ const CHECKS = [
     },
   },
   {
-    name: 'Q03: avatares en el lateral',
+    name: 'Lateral: avatares',
     async run(page) {
       const previo = await page.evaluate(() => window.__mageDev.store.getState().settings.accountAvatarsPlacement);
       const medir = () => page.evaluate(() => {
@@ -14364,7 +14364,7 @@ const CHECKS = [
     },
   },
   {
-    name: 'Q03: la pestaña lleva el monograma del proveedor y reserva el ✕',
+    name: 'Pestañas: la pestaña lleva el monograma del proveedor y reserva el ✕',
     state: { tabs: 2 },
     async run(page) {
       const previo = await page.evaluate(() => {
@@ -14407,7 +14407,7 @@ const CHECKS = [
     },
   },
   {
-    name: 'Q03: la sublínea dice cuenta · carpeta · rama, sin «Compartido», y el input ya no repite carpeta',
+    name: 'Lateral: la sublínea dice cuenta · carpeta · rama, sin «Compartido», y el input ya no repite carpeta',
     state: { tabs: 1 },
     async run(page) {
       const medido = await page.evaluate(() => {
@@ -14429,7 +14429,7 @@ const CHECKS = [
     },
   },
   {
-    name: 'Q03: indicador de segundo plano',
+    name: 'Lateral: indicador de segundo plano',
     state: { tabs: 1 },
     async run(page) {
       const previo = await page.evaluate(() => {
@@ -14457,7 +14457,7 @@ const CHECKS = [
     },
   },
   {
-    name: 'Q03: aviso de permiso en el icono del dock',
+    name: 'Dock: aviso de permiso en el icono del dock',
     state: { tabs: 1 },
     async run(page) {
       await revealHiddenPanels(page, ['permissions']);
@@ -14482,7 +14482,7 @@ const CHECKS = [
   // --- El movimiento y los iconos animados -----------------------------------------------------------
   // Sin turno ni CLI: los bloques y el estado se inyectan por el puente `__mageDev` y se restauran.
   {
-    name: 'Q10: los tokens de duración existen y valen 90/140/200 ms',
+    name: 'Movimiento: los tokens de duración existen y valen 90/140/200 ms',
     async run(page) {
       const medido = await page.evaluate(() => {
         const css = getComputedStyle(document.documentElement);
@@ -14492,7 +14492,7 @@ const CHECKS = [
     },
   },
   {
-    name: 'Q10: un bloque añadido en vivo entra con mg-enter y uno montado por scroll no',
+    name: 'Movimiento: un bloque añadido en vivo entra con mg-enter y uno montado por scroll no',
     state: { tabs: 1 },
     async run(page) {
       const previo = await page.evaluate(() => window.__mageDev.store.getState().blocksByChat);
@@ -14515,7 +14515,7 @@ const CHECKS = [
     },
   },
   {
-    name: 'Q10: con movimiento reducido no hay entrada ni pulso rápido',
+    name: 'Movimiento: con movimiento reducido no hay entrada ni pulso rápido',
     state: { tabs: 1 },
     async run(page) {
       const previo = await page.evaluate(() => window.__mageDev.store.getState().blocksByChat);
@@ -14543,7 +14543,7 @@ const CHECKS = [
     },
   },
   {
-    name: 'Q10: el chevron de un proyecto rota al desplegar',
+    name: 'Movimiento: el chevron de un proyecto rota al desplegar',
     async run(page) {
       const previo = await seedSidebar(page);
       try {
@@ -14572,7 +14572,7 @@ const CHECKS = [
     },
   },
   {
-    name: 'Q10: el icono de Permisos late con un permiso pendiente',
+    name: 'Movimiento: el icono de Permisos late con un permiso pendiente',
     state: { tabs: 1 },
     async run(page) {
       await revealHiddenPanels(page, ['permissions']);
@@ -14597,7 +14597,7 @@ const CHECKS = [
     },
   },
   {
-    name: 'Q03: vacío con 8 tarjetas como mucho y lista debajo',
+    name: 'Estado vacio: 8 tarjetas como mucho y lista debajo',
     state: { tabs: 1 },
     async run(page) {
       const carpetas = [];
@@ -14636,7 +14636,7 @@ const CHECKS = [
     },
   },
   {
-    name: 'Q03: texto sobre la selección legible',
+    name: 'Tema: texto sobre la selección legible',
     state: { tabs: 1 },
     async run(page) {
       const previo = await applySyntheticNord(page);
@@ -14660,7 +14660,7 @@ const CHECKS = [
     },
   },
   {
-    name: 'Q03: contraste de separaciones Marcado sube el borde',
+    name: 'Tema: contraste de separaciones Marcado sube el borde',
     async run(page) {
       const previo = await applySyntheticNord(page);
       const nivelPrevio = await page.evaluate(() => window.__mageDev.store.getState().settings.separatorContrast);
@@ -14749,7 +14749,7 @@ const CHECKS = [
     // agy) puede conversar. Se simula el perfil sin cuentas vaciandolas EN EL STORE (el perfil aislado
     // ve las del usuario), se pide «Nuevo chat» y se arranca la sesion del runtime. Sin Enter: no envia
     // nada. Al terminar cierra la pestaña, borra el proveedor y vuelve a leer las cuentas.
-    name: 'Runtime propio: sin ninguna cuenta, «Nuevo chat» abre y arranca una pestaña del proveedor del usuario (A6)',
+    name: 'Runtime propio: sin ninguna cuenta, «Nuevo chat» abre y arranca una pestaña del proveedor del usuario',
     async run(page) {
       const previo = await page.evaluate(() => window.__mageDev.store.getState().activeTabId);
       const provider = { id: 'custom:vg-sin-cuenta', label: 'VG sin cuenta' };
@@ -14828,7 +14828,7 @@ const CHECKS = [
   {
     // Escribir `@` ofrece los ficheros de la carpeta de la conversación (índice de main), elegir uno con Enter deja
     // `@ruta ` en el texto y su ficha en el borrador. Pestaña del runtime propio contra el servidor falso; no envía nada.
-    name: 'Q06: @ sugiere ficheros de la carpeta y elegir deja token y ficha',
+    name: 'Menciones @: @ sugiere ficheros de la carpeta y elegir deja token y ficha',
     async run(page, { userDataDir }) {
       return withMentionTab(page, userDataDir, async () => {
         await clearPrompt(page);
@@ -14847,7 +14847,7 @@ const CHECKS = [
   },
   {
     // La ficha vive mientras su `@ruta` esté en el texto; al borrar el texto desaparece sola.
-    name: 'Q06: borrar el token quita la ficha',
+    name: 'Menciones @: borrar el token quita la ficha',
     async run(page, { userDataDir }) {
       return withMentionTab(page, userDataDir, async () => {
         await mentionFile(page, 'not', 'notas.md');
@@ -14861,7 +14861,7 @@ const CHECKS = [
   {
     // Al enviar, main resuelve el fichero y el texto mencionado viaja en el mensaje (bloque `// ruta` + contenido).
     // Es la prueba de punta a punta de `resolveMentions`: lo que ve el servidor falso es lo que recibiría el modelo.
-    name: 'Q06: el texto mencionado llega al modelo',
+    name: 'Menciones @: el texto mencionado llega al modelo',
     async run(page, { userDataDir }) {
       return withMentionTab(page, userDataDir, async ({ fake, tabId }) => {
         await mentionFile(page, 'not', 'notas.md');
@@ -14875,7 +14875,7 @@ const CHECKS = [
   {
     // El runtime propio no acepta imágenes, así que la PNG viaja solo como ruta: la ficha lo dice («solo ruta») y la
     // petición lleva la nota «[Fichero mencionado: …]» y ninguna parte de imagen.
-    name: 'Q06: la imagen en el runtime propio va como solo ruta',
+    name: 'Menciones @: la imagen en el runtime propio va como solo ruta',
     async run(page, { userDataDir }) {
       return withMentionTab(page, userDataDir, async ({ fake, tabId }) => {
         await mentionFile(page, 'pix', 'pixel.png');
@@ -14890,7 +14890,7 @@ const CHECKS = [
   {
     // Un fichero borrado del disco entre elegirlo y enviar no se envía: la ficha se marca `missing` (borde rojo + aviso),
     // el borrador se queda y el servidor falso no recibe nada.
-    name: 'Q06: un fichero borrado antes de enviar no se envía',
+    name: 'Menciones @: un fichero borrado antes de enviar no se envía',
     async run(page, { userDataDir }) {
       return withMentionTab(page, userDataDir, async ({ fake, cwd }) => {
         await mentionFile(page, 'util', 'src/util.ts');
@@ -14910,7 +14910,7 @@ const CHECKS = [
     // Escape con el popover de `@` abierto lo cierra y NO llega al atajo global (que interrumpiría el turno). Mismo montaje
     // de turno largo que «Enviar ahora» (sesión de mentira en `streaming`): si Escape llegara al atajo, `session.interrupt` fallaría contra la
     // sesión inexistente y la pestaña dejaría de estar en `streaming`. No pulsa Enter con el turno en marcha.
-    name: 'Q06: Escape en el popover de @ no interrumpe el turno',
+    name: 'Menciones @: Escape en el popover de @ no interrumpe el turno',
     async run(page, { userDataDir }) {
       return withMentionTab(page, userDataDir, async ({ tabId }) => {
         const setTurn = (running) => page.evaluate(({ id, running: on }) => window.__mageDev.store.setState((st) => {
@@ -15124,7 +15124,7 @@ const CHECKS = [
     // El renderer corre en el sandbox de Chromium (`sandbox: true`, preload CommonJS de un solo fichero). Se
     // mide en el propio renderer: el preload lee `process.sandboxed` y el mundo de la página no ve `require` ni
     // `process`. Todo el resto de esta tanda corre con el sandbox puesto: si algo lo necesitara, fallaría.
-    name: 'F2.6: el renderer corre en el sandbox de Chromium y sigue sin ver Node',
+    name: 'Sandbox: el renderer corre en el sandbox de Chromium y sigue sin ver Node',
     async run(page) {
       const medido = await page.evaluate(() => ({ sandboxed: window.mage.sandboxed, require: typeof require, process: typeof process, montado: window.__mageDev !== undefined }));
       return { ok: medido.sandboxed === true && medido.require === 'undefined' && medido.process === 'undefined' && medido.montado, detail: JSON.stringify(medido) };
@@ -15136,7 +15136,7 @@ const CHECKS = [
     // `<userData>/run`, se presenta con `hello`, lee la instantánea y se suscribe a la sesión. Tiene que recibir la
     // MISMA secuencia (seq y tipo de evento) que el renderer desde la instantánea hasta el `result`, sin huecos. Un
     // hello con otro token se rechaza. Va antes de la comprobación de permisos en main y del turno mínimo por la transcripción que deja.
-    name: 'F2.6: host local: un cliente externo recibe la misma secuencia que el renderer y un token malo se rechaza',
+    name: 'Host: host local: un cliente externo recibe la misma secuencia que el renderer y un token malo se rechaza',
     async run(page, { userDataDir }) {
       const fake = await startFakeOpenAiServer();
       let client = null;
@@ -15216,7 +15216,7 @@ const CHECKS = [
     // una en el índice, la petición de ahora se contesta «esta vez», se cierra la pestaña
     // con el turno en marcha (segundo plano en main) y el segundo `mkdir` lo contesta la regla.
     // Va antes del turno mínimo por la transcripción que deja en el perfil.
-    name: 'F2.4: segundo plano en main: con la pestaña cerrada, la regla guardada permite sin preguntar',
+    name: 'Segundo plano en main: con la pestaña cerrada, la regla guardada permite sin preguntar',
     async run(page, { userDataDir }) {
       const fake = await startFakeOpenAiServer();
       let sessionId = null;
@@ -15276,7 +15276,7 @@ const CHECKS = [
     // por el IPC (como dos clientes): main acepta la primera y rechaza la segunda sin llegar al motor; la
     // tarjeta queda con la decision ganadora y el fichero se escribe una vez. Va antes del turno minimo por
     // la transcripcion que deja en el perfil.
-    name: 'F2.3: un permiso se contesta una vez: dos respuestas a la vez, un solo efecto',
+    name: 'Permisos: un permiso se contesta una vez: dos respuestas a la vez, un solo efecto',
     async run(page, { userDataDir }) {
       const fake = await startFakeOpenAiServer();
       try {
@@ -15325,7 +15325,7 @@ const CHECKS = [
     // plano, fuera de las pantallas),
     // se expande creciendo hacia la izquierda y hacia abajo sin moverse del borde derecho, y recuerda la vista
     // en widget-prefs.json. Margen de ±2 px. Sin servidor falso ni turno.
-    name: 'F9: el widget abre plegado en la esquina, se expande sin moverse del borde derecho y recuerda la vista',
+    name: 'Widget: el widget abre plegado en la esquina, se expande sin moverse del borde derecho y recuerda la vista',
     async run(page, { userDataDir }) {
       const T = 2;
       const medir = (w) => w.evaluate(async () => {
@@ -15374,7 +15374,7 @@ const CHECKS = [
     // Un permiso del runtime propio llega al widget (expandido sin clic, sin quitar el foco), se contesta
     // desde el widget UNA vez y la pestaña lo refleja; una respuesta tardia desde el widget se rechaza. Envia con la
     // accion del store (nunca Enter en el prompt), como la comprobacion de respuesta unica.
-    name: 'F9: un permiso llega al widget sin quitar el foco, se contesta desde él una vez y la pestaña lo refleja; la respuesta tardía se rechaza',
+    name: 'Widget: un permiso llega al widget sin quitar el foco, se contesta desde él una vez y la pestaña lo refleja; la respuesta tardía se rechaza',
     async run(page, { userDataDir }) {
       const fake = await startFakeOpenAiServer();
       let tabId = null;
@@ -15435,7 +15435,7 @@ const CHECKS = [
   {
     // Con No molestar el widget sigue plegado (la píldora cuenta 1 y no hay filas); el permiso se contesta
     // en la PESTAÑA (la principal), desaparece del widget y la respuesta tardia desde el widget se rechaza.
-    name: 'F9: con No molestar el widget sigue plegado; un permiso contestado en la pestaña desaparece del widget y su respuesta tardía se rechaza',
+    name: 'Widget: con No molestar el widget sigue plegado; un permiso contestado en la pestaña desaparece del widget y su respuesta tardía se rechaza',
     async run(page, { userDataDir }) {
       const fake = await startFakeOpenAiServer();
       let tabId = null;
@@ -15496,7 +15496,7 @@ const CHECKS = [
     // Escape con el popover de «/» ABIERTO lo cierra y el turno SIGUE; un segundo Escape, ya sin popover, interrumpe.
     // Turno de verdad del runtime propio contra el servidor falso (escenario `cola`, ~4 s, sin CLI ni cuota), enviado
     // por la acción del store (nunca Enter en el prompt). Cierra su pestaña y borra su proveedor; va justo antes de la de la cola.
-    name: 'V14: Escape con el popover de / abierto lo cierra sin interrumpir; el segundo Escape interrumpe',
+    name: 'Escape: Escape con el popover de / abierto lo cierra sin interrumpir; el segundo Escape interrumpe',
     async run(page, { userDataDir }) {
       const fake = await startFakeOpenAiServer();
       let tabId = null;
@@ -15547,7 +15547,7 @@ const CHECKS = [
     // sin CLI ni cuota) y, con el en marcha, tres envios por la accion del store (nunca Enter en el prompt): esperan en
     // main, quitar y editar (en la fila) van a main, y al acabar sale UNO como turno propio. Cierra su pestaña y borra su
     // proveedor; va justo antes del turno minimo porque deja una transcripcion del runtime en el perfil.
-    name: 'F2.2: la cola vive en main: espera con el turno en marcha, quitar y editar en la fila van a main, y sale de uno en uno',
+    name: 'La cola vive en main: espera con el turno en marcha, quitar y editar en la fila van a main, y sale de uno en uno',
     async run(page, { userDataDir }) {
       const fake = await startFakeOpenAiServer();
       try {
@@ -15614,7 +15614,7 @@ const CHECKS = [
     // Reintentar, Divergir y Rebobinar hasta aquí son acciones de la burbuja del usuario en Claude y Codex, y no
     // aparecen en agy ni en un mensaje de Claude sin id nativo (sin uuid no hay punto). Solo interfaz, con una sesión de mentira: no envía
     // nada ni pulsa Enter ni lanza ningún CLI.
-    name: 'K F4.4: la burbuja ofrece Reintentar, Divergir y Rebobinar hasta aquí en Claude y Codex, y no en agy',
+    name: 'Rebobinar: la burbuja ofrece Reintentar, Divergir y Rebobinar hasta aquí en Claude y Codex, y no en agy',
     async run(page) {
       const previo = await captureTurnState(page);
       let abierto = null;
@@ -15651,7 +15651,7 @@ const CHECKS = [
   {
     // El diálogo de Rebobinar de Claude pinta el plan que le da el store (aquí uno sintético: ni main ni el CLI), con la
     // casilla de ficheros apagada, el aviso de Bash, el turno en marcha y la cola; «Cancelar» no aplica nada.
-    name: 'K F4.4: el diálogo de Claude pinta el plan sintético, con ficheros apagados, y Cancelar no aplica nada',
+    name: 'Rebobinar: el diálogo de Claude pinta el plan sintético, con ficheros apagados, y Cancelar no aplica nada',
     async run(page) {
       const previo = await captureTurnState(page);
       let abierto = null;
@@ -15696,7 +15696,7 @@ const CHECKS = [
   {
     // El diálogo de Codex avisa de que no restaura ficheros y ofrece «Guardar una copia antes» apagada; un hilo legacy
     // enseña su motivo y «Actualizar esta conversación», que aquí NO se pulsa (copiaría ficheros y lanzaría `codex migrate-rollouts`).
-    name: 'K F4.4: el diálogo de Codex avisa de los ficheros, guarda copia apagada y legacy ofrece Actualizar',
+    name: 'Rebobinar: el diálogo de Codex avisa de los ficheros, guarda copia apagada y legacy ofrece Actualizar',
     async run(page) {
       const previo = await captureTurnState(page);
       let abierto = null;
@@ -15747,7 +15747,7 @@ const CHECKS = [
     // Ajustes › Conversaciones enseña «Mantener la caché de Claude» con sus valores por defecto: suscripción sí, clave de
     // API no, 100 000 tokens y 8 horas. Los dos interruptores son `role=switch` y los dos números `input[type=number]`. Solo lee (el perfil es
     // aislado, pero no escribe ajustes); abre Configuración y la cierra.
-    name: 'K F4.6: Ajustes › Mantener la caché de Claude enseña los valores por defecto (suscripción sí, API no, 100000, 8)',
+    name: 'Ajustes › Mantener la caché de Claude enseña los valores por defecto (suscripción sí, API no, 100000, 8)',
     async run(page) {
       await openSettingsDialog(page);
       try {
@@ -16073,7 +16073,7 @@ const CHECKS = [
     // de direcciones; la pluma dibuja una caja y adjunta la captura al borrador (una sola por turno); la barra de control se
     // mide simulando al agente en el estado del renderer y comprobando que Detener y Devolver llegan a main y vuelven con
     // el estado real; y Cerrar deja la sesión sin navegador. Autosuficiente con `--only=Navegador`; cierra pestaña, proveedor y servidores.
-    name: 'F11b: navegador: panel, barra de control (Detener) y pluma con una sesión del runtime propio',
+    name: 'Navegador: panel, barra de control (Detener) y pluma con una sesión del runtime propio',
     async run(page, { userDataDir, runDir }) {
       const pageServer = await startBrowserPageServer();
       const fake = await startFakeOpenAiServer();
@@ -16100,7 +16100,7 @@ const CHECKS = [
     // Escribir https://google.com/ en el navegador pinta la página. Es una vista NATIVA (no sale en
     // la captura del DOM): se mide el estado que informa main y la captura de la propia vista que usa la pluma.
     // Necesita red: sin ella, el detalle lo dice y no se da por fallo de Mage.
-    name: 'P-038: el navegador abre una web externa y la vista pinta',
+    name: 'Navegador: el navegador abre una web externa y la vista pinta',
     async run(page, { userDataDir }) {
       const fake = await startFakeOpenAiServer();
       let tabId = null;
@@ -16680,7 +16680,7 @@ const CHECKS = [
   {
     // El selector de modelo se lee sin pasar el ratón: la opción elegida (par selección/tinta) y el botón,
     // en el tema oscuro, el claro y uno importado (Nord sintético).
-    name: 'I2: el selector de modelo se lee sin hover (oscuro, claro y Nord)',
+    name: 'Prompt: el selector de modelo se lee sin hover (oscuro, claro y Nord)',
     state: { tabs: 1 },
     async run(page) {
       const trigger = page.getByRole('button', { name: ui('prompt.model.ariaLabel') });
@@ -16709,7 +16709,7 @@ const CHECKS = [
   {
     // La viñeta es un widget `•` y el número de lista es texto real: los dos se ven con el cursor en cualquier sitio
     // de la línea (con la viñeta antigua, `font-size: 0` + `::before`, desaparecía con el cursor delante o detrás).
-    name: 'I2: la viñeta y el número se ven con el cursor delante, detrás y dentro',
+    name: 'Prompt: la viñeta y el número se ven con el cursor delante, detrás y dentro',
     state: { tabs: 1 },
     async run(page) {
       try {
@@ -16739,7 +16739,7 @@ const CHECKS = [
     // Los divisores se pegan a los imanes que CABEN (25, 33, 50, 67 y 75 %; el tercio solo si respeta el mínimo de los
     // dos lados, medido con la ventana tal cual y con el contenedor a ~800 px) y Alt (o Mayús) los desactiva. La vista
     // previa del arrastre es lo que se guarda al soltar. El de grupos contra su contenedor y el del dock contra la ventana.
-    name: 'I2/I4: los divisores se pegan a los imanes que caben, la vista previa es lo guardado y con Alt no',
+    name: 'Divisores: los divisores se pegan a los imanes que caben, la vista previa es lo guardado y con Alt no',
     async run(page) {
       const grupos = await measureGroupMagnets(page);
       const dock = await measureDockMagnets(page);
@@ -16748,7 +16748,7 @@ const CHECKS = [
   },
   {
     // «Selection deleted» se anuncia (accesible) y la región en vivo del prompt se vacía después.
-    name: 'I4: la región en vivo del prompt anuncia el borrado y luego se vacía',
+    name: 'Prompt: la región en vivo del prompt anuncia el borrado y luego se vacía',
     state: { tabs: 1 },
     async run(page) {
       const leerRegion = () => page.evaluate(() => document.querySelector('[data-prompt-editor="true"] .cm-announced')?.textContent ?? null);
@@ -16771,7 +16771,7 @@ const CHECKS = [
     // La `/` a mitad de frase ofrece skills (sirven como texto) y no los comandos internos del CLI (a mitad de
     // frase le llegarían como texto y no se ejecutarían). `a/b` y una URL no abren el popover. Se escribe con
     // `type`, NUNCA se pulsa Enter (Tab completa con el popover abierto).
-    name: 'I2: "/" a mitad de frase sugiere skills y no comandos internos; "a/b" no sugiere nada',
+    name: 'Prompt: "/" a mitad de frase sugiere skills y no comandos internos; "a/b" no sugiere nada',
     state: { tabs: 1 },
     async run(page) {
       const listbox = page.getByRole('listbox', { name: ui('prompt.slash.listLabel') });
@@ -16811,7 +16811,7 @@ const CHECKS = [
     // El botón «Adjuntar imagen» y soltar ficheros en el chat reutilizan `addFiles` del pegado: mismas
     // validaciones y mismo error. Sin abrir el diálogo nativo (`setInputFiles`) y sin pulsar Enter.
     // Un .exe sintético no tiene ruta en el disco: da error por eso.
-    name: 'I2: el botón y soltar adjuntan una imagen; un fichero sin ruta y una de más de 5 MiB dan error',
+    name: 'Prompt: el botón y soltar adjuntan una imagen; un fichero sin ruta y una de más de 5 MiB dan error',
     async run(page) {
       const previo = await page.evaluate(() => {
         const st = window.__mageDev.store.getState();
@@ -16873,7 +16873,7 @@ const CHECKS = [
     // borrador por el store con las rutas del borrador, como hace `submit`. El runtime aún no admite imágenes, así que main
     // rechaza el envío; la burbuja optimista se queda y es la que se copia. El portapapeles va MOCKEADO (el del SO falla en
     // silencio): se lee el `text/plain` del ClipboardItem que se escribió.
-    name: 'U51: copiar un mensaje lleva la ruta de la imagen del botón y no la de la pegada',
+    name: 'Copiar: copiar un mensaje lleva la ruta de la imagen del botón y no la de la pegada',
     async run(page, { userDataDir }) {
       const fake = await startFakeOpenAiServer();
       const carpeta = fs.mkdtempSync(path.join(os.tmpdir(), 'mage-verify-ruta-'));
@@ -16921,7 +16921,7 @@ const CHECKS = [
     // Soltar un enlace o un .html fuera del chat (barra lateral, de pestañas o cabecera) no puede llevar la ventana a otra
     // página: esa página recibiría el preload entero. Arrastres reales de Chromium por CDP (un DragEvent sintético no
     // navega nunca); el enlace apunta a un servidor local de la comprobación para que una navegación, si ocurre, se complete.
-    name: 'S2: soltar un enlace o un .html fuera del chat no navega la ventana',
+    name: 'Enlaces: soltar un enlace o un .html fuera del chat no navega la ventana',
     state: { tabs: 1 },
     async run(page) {
       const original = page.url();
@@ -16962,7 +16962,7 @@ const CHECKS = [
   // Miden desbordes, cortes sin elipsis y solapes (`scripts/lib/textFit.mjs`). Ninguna pulsa Enter en el prompt ni
   // lanza un CLI. Van antes del turno mínimo, que sigue siendo la última de la lista.
   {
-    name: 'F3.6 (en): pestañas, split y prompt con textos largos',
+    name: 'Textos largos (en): pestañas, split y prompt con textos largos',
     state: { tabs: 1 },
     async run(page) {
       return withEnglish(page, async () => {
@@ -16988,7 +16988,7 @@ const CHECKS = [
   },
   {
     // La tabla tiene su propio scroll horizontal: un desborde recortado por su contenedor no cuenta (`clippedByAncestor`).
-    name: 'F3.6 (en): tabla ancha con celdas largas',
+    name: 'Textos largos (en): tabla ancha con celdas largas',
     state: { tabs: 1 },
     async run(page) {
       return withEnglish(page, async () => {
@@ -17000,7 +17000,7 @@ const CHECKS = [
     },
   },
   {
-    name: 'F3.6 (en): avisos con título y cuerpo largos',
+    name: 'Textos largos (en): avisos con título y cuerpo largos',
     async run(page) {
       return withEnglish(page, async () => {
         await clearNotifications(page);
@@ -17016,7 +17016,7 @@ const CHECKS = [
     },
   },
   {
-    name: 'F3.6 (en): lateral con proyecto, conversación y tarea de nombre largo, y su franja',
+    name: 'Textos largos (en): lateral con proyecto, conversación y tarea de nombre largo, y su franja',
     async run(page, { runDir }) {
       const cuenta = await page.evaluate(() => {
         const state = window.__mageDev.store.getState();
@@ -17083,7 +17083,7 @@ const CHECKS = [
   },
   {
     // La página de prueba solo sirve `/`: una ruta larga da 404, que es justo la dirección larga que se quiere medir.
-    name: 'F3.6 (en): navegador con un título y una dirección largos',
+    name: 'Textos largos (en): navegador con un título y una dirección largos',
     async run(page, { userDataDir }) {
       const pageServer = await startBrowserPageServer();
       const fake = await startFakeOpenAiServer();
@@ -17106,7 +17106,7 @@ const CHECKS = [
     },
   },
   {
-    name: 'F3.6 (en): widget con una conversación de título largo',
+    name: 'Textos largos (en): widget con una conversación de título largo',
     state: { tabs: 1 },
     async run(page) {
       try {
@@ -17212,7 +17212,7 @@ const CHECKS = [
     // Antes de pulsar Enter se AFIRMA el proveedor y el modelo de la pestaña activa: si no son los
     // esperados, no se envia nada. La ULTIMA de la lista a proposito: deja un proceso y una transcripcion
     // que no deben medir las demas; cierra su pestaña y, en local, borra su proveedor.
-    name: 'Grupo 0: turno mínimo de verdad (Claude, o servidor falso si la guarda de uso lo pide)',
+    name: 'Turno mínimo de verdad (Claude, o servidor falso si la guarda de uso lo pide)',
     async run(page, { userDataDir }) {
       const decision = await chooseTurnTarget(page);
       const fake = decision.target === 'local' ? await startFakeOpenAiServer() : null;

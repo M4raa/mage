@@ -4,7 +4,7 @@ import { judge, judgeTask } from '../../spike/bench/criteria.mjs';
 const row = (over) => ({ route: 'R3', provider: 'claude', task: 'T1', ok: true, ttfeMs: 3000, totalMs: 6000, tokens: { input: 0, output: 0, cacheRead: 70_000, cacheCreate: 0 }, ...over });
 const REF = [row({ totalMs: 5000 }), row({ totalMs: 6000 }), row({ totalMs: 7000 })];
 
-describe('criterio H5 del benchmark de F2', () => {
+describe('criterio de aceptación del benchmark', () => {
   it('judgeTask_igualQueLaReferencia_ok', () => {
     expect(judgeTask(REF, REF, { provider: 'claude' })).toEqual({ verdict: 'ok', reasons: [] });
   });
