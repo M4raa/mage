@@ -12694,8 +12694,9 @@ const CHECKS = [
         await page.evaluate((estado) => window.__mageDev.store.setState(estado), previo);
       }
       const ok = previas === 0 && medido.tooltips === 0 && medido.dataTip === null && medido.emergenteVisible
-        && (medido.apiBilled || (medido.ariaLabel ?? '').length > 0);
-      return { ok, detail: JSON.stringify({ previas, ...medido }) };
+        && (medido.apiBilled || (medido.ariaLabel ?? '').length > 0)
+        && apiAriaLabel === ui('accountsUsage.openAria');
+      return { ok, detail: JSON.stringify({ previas, ...medido, apiAriaLabel }) };
     },
   },
   {
