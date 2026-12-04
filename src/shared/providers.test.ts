@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { AGY_PROVIDER_ID, agyModelFixesEffort, BUILT_IN_PROVIDERS, chatCompletionsUrl, CODEX_PROVIDER_ID, supportsSteer } from './providers';
+import { AGY_PROVIDER_ID, agyModelFixesEffort, BUILT_IN_PROVIDERS, chatCompletionsUrl, CODEX_PROVIDER_ID, isAcceptableModelId, MAX_MODEL_ID_CHARS, supportsSteer } from './providers';
 import { renderForLog, UserFacingError } from './i18n/localizedText';
 import measuredModels from './__fixtures__/codex-models-0160.json';
 
@@ -13,6 +13,27 @@ describe('Codex fallback catalog', () => {
 
     // Comprobar: incluye los límites por modelo; Luna no admite ultra.
     expect(models).toEqual(measuredModels);
+  });
+});
+
+describe('isAcceptableModelId', () => {
+  it.each(['kev', 'jev', 'llama3:8b', 'org/modelo-v2.1', 'fake:eco', 'claude-sonnet-5[1m]', 'Modelo de decisiones 7', 'x'.repeat(MAX_MODEL_ID_CHARS)])(
+    'isAcceptableModelId_%s_seAcepta',
+    (id) => {
+      expect(isAcceptableModelId(id)).toBe(true);
+    },
+  );
+
+  it.each([
+    ['vacío', ''],
+    ['solo espacios', '   '],
+    ['con salto de línea', 'kev\njev'],
+    ['con tabulador', 'kev\tjev'],
+    ['con carácter nulo', 'kev\u0000'],
+    ['con DEL', 'kev\u007f'],
+    ['más largo que el tope', 'x'.repeat(MAX_MODEL_ID_CHARS + 1)],
+  ])('isAcceptableModelId_%s_seRechaza', (_caso, id) => {
+    expect(isAcceptableModelId(id)).toBe(false);
   });
 });
 

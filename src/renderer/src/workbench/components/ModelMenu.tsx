@@ -30,8 +30,6 @@ export interface ModelMenuProps {
   readonly onModel: (id: string) => void;
   // null = el proveedor o el modelo no tienen esfuerzo (sin fila «Esfuerzo»).
   readonly effort: ModelMenuEffort | null;
-  // false = el proveedor no cambia de modelo en caliente (runtime propio): el chip se pinta, sin menú.
-  readonly interactive: boolean;
   readonly tip?: string;
   readonly ariaLabel: string;
 }
@@ -52,7 +50,7 @@ interface SubPlacement {
   readonly top: number;
 }
 
-export function ModelMenu({ models, value, onModel, effort, interactive, tip, ariaLabel }: ModelMenuProps): React.JSX.Element {
+export function ModelMenu({ models, value, onModel, effort, tip, ariaLabel }: ModelMenuProps): React.JSX.Element {
   const t = useT();
   const label = menuLabelOf(models, value);
   const chipText = (
@@ -62,13 +60,10 @@ export function ModelMenu({ models, value, onModel, effort, interactive, tip, ar
       {effort?.ultracode?.value === true && <span className="text-mg-muted"> · {t('prompt.ultracode.label')}</span>}
     </>
   );
-  if (!interactive) {
-    return <span data-model-menu="true" data-tip={tip} className={`${TRIGGER_CLASS} cursor-default`}>{chipText}</span>;
-  }
   return <ModelMenuPopover models={models} value={value} onModel={onModel} effort={effort} ariaLabel={ariaLabel} tip={tip} chipText={chipText} />;
 }
 
-function ModelMenuPopover({ models, value, onModel, effort, ariaLabel, tip, chipText }: Omit<ModelMenuProps, 'interactive'> & { readonly chipText: React.ReactNode }): React.JSX.Element {
+function ModelMenuPopover({ models, value, onModel, effort, ariaLabel, tip, chipText }: ModelMenuProps & { readonly chipText: React.ReactNode }): React.JSX.Element {
   const t = useT();
   const [open, setOpen] = useState(false);
   const [sub, setSub] = useState<SubMenuName | null>(null);

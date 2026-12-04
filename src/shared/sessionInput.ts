@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { MAX_ATTACHMENTS } from './attachments';
 import type { ImageAttachment } from './ipc';
+import { isAcceptableModelId } from './providers';
 
 // Esquemas de entrada de las sesiones. Los comparten el IPC del renderer y el host local: toda entrada se
 // valida AQUÍ, antes de llegar al coordinador (sin esto, `decision.updatedInput` llegaría tal cual al CLI).
@@ -67,7 +68,7 @@ const RENDERER_PERMISSION_DECISION_SCHEMA = z.discriminatedUnion('behavior', [
 export const RENDERER_ANSWER_PERMISSION_SCHEMA = z.object({ sessionId: id, requestId: id, decision: RENDERER_PERMISSION_DECISION_SCHEMA }).strict();
 export const UPDATE_QUEUED_SCHEMA = z.object({ sessionId: id, messageId: id, text: z.string().max(MAX_MESSAGE_CHARS) }).strict();
 export const SET_PERMISSION_MODE_SCHEMA = z.object({ sessionId: id, mode: label }).strict();
-export const SET_MODEL_SCHEMA = z.object({ sessionId: id, model: label }).strict();
+export const SET_MODEL_SCHEMA = z.object({ sessionId: id, model: z.string().refine(isAcceptableModelId, { message: 'id de modelo no valido' }) }).strict();
 // El esfuerzo vacío es «el del modelo por defecto»: único campo de modo que admite cadena vacía.
 export const SET_EFFORT_SCHEMA = z.object({ sessionId: id, effort: z.string().max(MAX_MODE_CHARS) }).strict();
 export const SET_RESUME_ON_RESET_SCHEMA = z.object({ sessionId: id, enabled: z.boolean() }).strict();

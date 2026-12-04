@@ -155,7 +155,7 @@ import { DEFAULT_APP_SETTINGS, type KeepAliveSettings, type RuntimeShell } from 
 import type { UiLanguagePreference } from '@shared/i18n/language';
 import type { ToolAccessRule } from '@shared/toolAccess';
 import type { AgyCommandVerdict } from '@shared/agyRules';
-import { AGY_PROVIDER_ID, CLAUDE_PROVIDER_ID, CODEX_PROVIDER_ID, ownsConversation, runsOnMageRuntime, writesClaudeTranscript, type CustomProvider, type ProviderModel } from '@shared/providers';
+import { AGY_PROVIDER_ID, CLAUDE_PROVIDER_ID, CODEX_PROVIDER_ID, isAcceptableModelId, ownsConversation, runsOnMageRuntime, writesClaudeTranscript, type CustomProvider, type ProviderModel } from '@shared/providers';
 import { applyThemeFromSettings, findActiveImportedTheme, resolveTheme, systemPrefersDark } from './theme';
 import { toWidgetSnapshot } from './widgetView';
 import { deriveTitleFromPrompt, displayTitle, isSlashCommandText, renamedTitleFrom, typedRenameTitle } from './conversationTitle';
@@ -3024,7 +3024,7 @@ export function createWorkbenchStore(mage: MageClient) {
       const trimmed = model.trim();
       const tabId = get().activeTabId;
       const tab = get().tabs.find((t) => t.id === tabId);
-      if (trimmed.length === 0 || tab === undefined || !['claude', CODEX_PROVIDER_ID, AGY_PROVIDER_ID].includes(tab.provider) || tab.model === trimmed) return;
+      if (!isAcceptableModelId(trimmed) || tab === undefined || tab.model === trimmed) return;
       const supported = (get().modelCatalogByAccount[tab.accountId] ?? providerModels(CODEX_PROVIDER_ID, []) ?? [])
         .find((option) => option.id === trimmed)?.supportedEfforts;
       const effort = tab.provider === CODEX_PROVIDER_ID && supported !== undefined && tab.effort !== undefined && !supported.includes(tab.effort)

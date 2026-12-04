@@ -162,13 +162,14 @@ function scenarioFor(model, fallback) {
   return scenario;
 }
 
-// `options.scenario`: el escenario por defecto. Devuelve { port, baseUrl, stats, close }.
+// `options.scenario`: el escenario por defecto. `options.models`: los ids que anuncia `GET /models` (por defecto, el
+// modelo falso y un `fake:<escenario>` por escenario). Devuelve { port, baseUrl, stats, close }.
 export function startFakeOpenAiServer(options = {}) {
   const fallback = options.scenario ?? 'eco';
   scenarioFor(null, fallback); // falla pronto con un escenario mal escrito
   const stats = { models: 0, completions: 0, streamed: 0, requests: [] };
   const server = http.createServer((req, res) => {
-    route(req, res, stats, fallback).catch((err) => sendJson(res, 500, { error: { message: String(err?.message ?? err) } }));
+    route(req, res, stats, { fallback, modelIds: options.models }).catch((err) => sendJson(res, 500, { error: { message: String(err?.message ?? err) } }));
   });
   const served = (port) => ({ port, baseUrl: `http://127.0.0.1:${port}/v1`, stats, close: () => new Promise((done) => server.close(done)) });
   // Sin puerto dado (o 0, el del CLI sin `--port`), uno efímero que `fetch` no bloquee («bad port»); un puerto
@@ -180,13 +181,13 @@ export function startFakeOpenAiServer(options = {}) {
   });
 }
 
-async function route(req, res, stats, fallback) {
+async function route(req, res, stats, { fallback, modelIds }) {
   const path = (req.url ?? '').split('?')[0];
   if (req.method === 'GET' && path === '/__stats') return sendJson(res, 200, { ...stats, requests: stats.requests.length });
   if (req.method === 'GET' && path.endsWith('/api/v1/models')) return sendJson(res, 200, lmStudioCatalog());
   if (req.method === 'GET' && path.endsWith('/models')) {
     stats.models += 1;
-    const data = [FAKE_OPENAI_MODEL, ...FAKE_SCENARIOS.map((name) => `${SCENARIO_MODEL_PREFIX}${name}`)].map((id) => ({ id, object: 'model' }));
+    const data = (modelIds ?? [FAKE_OPENAI_MODEL, ...FAKE_SCENARIOS.map((name) => `${SCENARIO_MODEL_PREFIX}${name}`)]).map((id) => ({ id, object: 'model' }));
     return sendJson(res, 200, { object: 'list', data });
   }
   if (req.method === 'POST' && path.endsWith('/chat/completions')) {

@@ -68,6 +68,16 @@ describe('resolveLaunchParams', () => {
     expect(act).toThrow('El modelo no puede estar vacio (proveedor claude): ""');
   });
 
+  it.each(['kev', 'jev'])('resolveLaunchParams_runtimePropioConModelo_%s_loConserva', (model) => {
+    const result = resolveLaunchParams('s1', { ...params, provider: 'custom:decisiones', model }, deps({}));
+
+    expect(result.model).toBe(model);
+  });
+
+  it('resolveLaunchParams_modeloConSaltoDeLinea_lanzaConElValor', () => {
+    expect(() => resolveLaunchParams('s1', { ...params, provider: 'custom:decisiones', model: 'kev\njev' }, deps({}))).toThrow('"kev\\njev"');
+  });
+
   it('resolveLaunchParams_otroProveedorSinModelo_lanzaErrorConElProveedor', () => {
     expect(() => resolveLaunchParams('s1', { ...params, provider: 'agy', model: ' ' }, deps({}))).toThrow('proveedor agy');
   });

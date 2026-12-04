@@ -7,9 +7,20 @@ import {
   isUuid,
   RENDERER_SEND_MESSAGE_SCHEMA,
   SEND_MESSAGE_SCHEMA,
+  SET_MODEL_SCHEMA,
   UPDATE_QUEUED_SCHEMA,
   SESSION_ID_SCHEMA,
 } from './sessionInput';
+
+describe('SET_MODEL_SCHEMA', () => {
+  it.each(['kev', 'jev'])('parse_modeloDeDecisiones_%s_seAcepta', (model) => {
+    expect(SET_MODEL_SCHEMA.parse({ sessionId: 's1', model })).toEqual({ sessionId: 's1', model });
+  });
+
+  it.each(['', 'kev\njev', 'kev\u0000'])('parse_idSinSentido_%j_seRechaza', (model) => {
+    expect(SET_MODEL_SCHEMA.safeParse({ sessionId: 's1', model }).success).toBe(false);
+  });
+});
 
 describe('PERMISSION_DECISION_SCHEMA', () => {
   it('parse_allowConUpdatedInput_loConserva', () => {

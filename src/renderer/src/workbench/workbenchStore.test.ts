@@ -730,6 +730,37 @@ describe('sesiones en segundo plano', () => {
     });
   });
 
+  it('setActiveModel_runtimePropioConSesionViva_cambiaElModeloYHablaConLaSesion', () => {
+    const setModel = vi.fn().mockResolvedValue(undefined);
+    const store = createWorkbenchStore(fakeMage({ setModel, saveConversationPrefs: vi.fn().mockResolvedValue(undefined), saveWorkspace: vi.fn().mockResolvedValue(undefined) }));
+    store.setState({ tabs: [{ ...tab('a'), provider: 'custom:decisiones', model: 'kev' }], activeTabId: 'a', splitLayout: singleLeaf('a'), sessionIdByChat: { a: 's-a' } });
+
+    store.getState().setActiveModel('jev');
+
+    expect(store.getState().tabs[0]?.model).toBe('jev');
+    expect(setModel).toHaveBeenCalledWith({ sessionId: 's-a', model: 'jev' });
+  });
+
+  it('setActiveModel_runtimePropioSinSesion_cambiaElModeloDeLaPestaña', () => {
+    const store = createWorkbenchStore(fakeMage({ saveConversationPrefs: vi.fn().mockResolvedValue(undefined), saveWorkspace: vi.fn().mockResolvedValue(undefined) }));
+    store.setState({ tabs: [{ ...tab('a'), provider: 'custom:decisiones', model: 'kev' }], activeTabId: 'a', splitLayout: singleLeaf('a') });
+
+    store.getState().setActiveModel('jev');
+
+    expect(store.getState().tabs[0]?.model).toBe('jev');
+  });
+
+  it('setActiveModel_idConSaltoDeLinea_noCambiaNada', () => {
+    const setModel = vi.fn().mockResolvedValue(undefined);
+    const store = createWorkbenchStore(fakeMage({ setModel, saveWorkspace: vi.fn().mockResolvedValue(undefined) }));
+    store.setState({ tabs: [{ ...tab('a'), provider: 'custom:decisiones', model: 'kev' }], activeTabId: 'a', splitLayout: singleLeaf('a'), sessionIdByChat: { a: 's-a' } });
+
+    store.getState().setActiveModel('jev\nkev');
+
+    expect(store.getState().tabs[0]?.model).toBe('kev');
+    expect(setModel).not.toHaveBeenCalled();
+  });
+
   it('setActiveModel_codexSinHilo_noGuardaPreferenciasBajoElUuidDeMage', () => {
     const saveConversationPrefs = vi.fn().mockResolvedValue(undefined);
     const store = createWorkbenchStore(fakeMage({ saveConversationPrefs, setModel: vi.fn().mockResolvedValue(undefined), saveWorkspace: vi.fn().mockResolvedValue(undefined) }));
