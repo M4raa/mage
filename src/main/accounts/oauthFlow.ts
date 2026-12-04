@@ -4,15 +4,9 @@ import { z } from 'zod';
 // Todo lo aqui contenido es determinista (dado el mismo input) y testable en aislamiento.
 // SEGURIDAD: este modulo compone cuerpos y mapea respuestas; nunca loguea ni emite el token.
 //
-// HISTORIA, para que nadie lo "recupere" por error: hasta la Fase 9.2 este fichero tenia tambien el
-// flujo de *authorization code* completo (PKCE, URL de authorize, parseo del callback, intercambio del
-// code, perfil y roles). Todo eso se BORRO cuando el login paso a hacerlo el CLI: Mage ya no ve un
-// token nuevo nunca, asi que no tiene con que canjear un code ni a quien preguntarle el perfil.
-//
-// Lo que SI se queda, y es una decision explicita del usuario (D7 del plan): **el refresh grant**.
-// El panel de Uso consulta un endpoint con el token de la cuenta, y la cuenta que quieres consultar es
-// justo la que llevas tiempo sin usar — es decir, la que tiene el token caducado. Sin renovar, esa
-// cuenta sale siempre en blanco.
+// Solo el refresh grant: el login lo hace el CLI y Mage nunca ve un token nuevo, asi que no hay authorization code que
+// canjear. El panel de Uso consulta un endpoint con el token de la cuenta y la que mas interesa es la que lleva tiempo
+// sin usarse, con el token caducado: sin renovar saldria siempre en blanco.
 
 // --- Constantes del protocolo (cliente publico + endpoint) --------------------------------------
 
@@ -61,11 +55,8 @@ const organizationObject = z
 export const tokenResponseSchema = z
   .object({
     access_token: z.string().min(1),
-    // OBLIGATORIOS (B8). Eran `.optional()` y luego se rellenaban con "" y 0, que es peor que
-    // fallar: un refreshToken vacio hace que `parseCredentialsSide` marque hasTokens:false, y en el
-    // siguiente arranque privado la convergencia PISA el login recien hecho con las credenciales
-    // viejas; y sin expires_in la cuenta sale `expired` nada mas renovarse. Si el servidor deja de
-    // mandarlos, hay que enterarse en el momento, no tres pantallas despues.
+    // Obligatorios: rellenarlos con "" y 0 seria peor que fallar (un refreshToken vacio marca `hasTokens: false` y sin
+    // expires_in la cuenta sale `expired` nada mas renovarse). Si el servidor deja de mandarlos hay que enterarse al momento.
     refresh_token: z.string().min(1),
     expires_in: z.number().int().positive(),
     scope: z.string().optional(),

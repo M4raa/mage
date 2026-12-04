@@ -4,7 +4,7 @@ import { detectLinuxKeyring, hasSessionBus } from './linuxKeyring';
 import type { SecretCipher } from './secretStore';
 import { assessVault, parseOsRelease, type VaultStatus } from './vaultGate';
 
-// El ensamblaje de la comprobación de la bóveda con lo que da el sistema (D1, F2.7). Lo usan `index.ts` al arrancar y
+// El ensamblaje de la comprobación de la bóveda con lo que da el sistema. Lo usan `index.ts` al arrancar y
 // la sonda `spike/vault-gate-probe.cjs`, para medir en cada plataforma EXACTAMENTE lo que hace la app.
 
 // Proveedores del Secret Service que se reconocen como instalados (para distinguir «ausente» de «sin arrancar»).
@@ -16,7 +16,7 @@ export interface VaultBootstrapDeps {
   readonly env: Readonly<Record<string, string | undefined>>;
   readonly cipher: SecretCipher;
   readonly execFile: ExecFileFn;
-  // ¿Existe y es ejecutable? Se busca en el PATH sin `which`, que Arch no trae (medido en F2.7).
+  // ¿Existe y es ejecutable? Se busca en el PATH sin `which`, que Arch no trae (medido).
   readonly isExecutableFile: (path: string) => boolean;
   // Contenido de un fichero de texto, o null si no existe.
   readonly readTextFile: (path: string) => string | null;

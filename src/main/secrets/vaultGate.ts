@@ -2,9 +2,9 @@ import { localized, localizedWithParts, wrapError, type LocalizedText } from '@s
 import type { KeyringDiagnosis, KeyringState } from './linuxKeyring';
 import type { SecretCipher } from './secretStore';
 
-// ¿Se puede usar la bóveda en este proceso? (D1, F2.7). Se decide UNA vez, al arrancar y antes de admitir sesiones,
+// ¿Se puede usar la bóveda en este proceso? Se decide una vez, al arrancar y antes de admitir sesiones,
 // y no cambia mientras el proceso viva: un Mage que arrancó sin bóveda no la inicializa en segundo plano; para
-// habilitarla hay que cerrarlo y volver a abrirlo (§3.4 del plan).
+// habilitarla hay que cerrarlo y volver a abrirlo.
 //
 // Orden en Linux: primero el diagnóstico D-Bus (barato y con plazo); solo si el llavero está desbloqueado se toca
 // `safeStorage` (síncrono, no se puede interrumpir). Después, en todas las plataformas, disponibilidad y un round trip
@@ -85,7 +85,7 @@ function unusable(deps: VaultGateDeps, state: LocalizedText): VaultStatus {
   return { usable: false, reason: deps.platform === 'linux' ? linuxKeyringMessage(state, deps.osRelease()) : systemCipherMessage(state) };
 }
 
-// El mensaje D1, literal del plan, con los comandos de la distribución y el enlace a la guía.
+// El mensaje al usuario con los comandos de la distribución y el enlace a la guía.
 export function linuxKeyringMessage(state: LocalizedText, os: OsRelease | null): LocalizedText {
   return localizedWithParts('errors.vault.linuxUnavailable', { guideUrl: LINUX_KEYRING_GUIDE_URL }, { state, instructions: distroInstructions(os) });
 }

@@ -7,10 +7,7 @@ import { logStdinErrors } from '../os/childStdin';
 // Inicio de sesion de una cuenta de Codex (suscripcion de ChatGPT) por su propio CLI: Mage lanza
 // `codex app-server` con el CODEX_HOME de la cuenta, pide `account/login/start {type:"chatgpt"}`, abre
 // la `authUrl` en el navegador y espera `account/login/completed`. El token lo escribe codex en su
-// `auth.json`; Mage nunca lo ve.
-//
-// Login oficial completado con codex-cli 0.160.0 en CODEX_HOME temporal: authUrl de auth.openai.com,
-// account/login/completed success=true y account/read tipo chatgpt. Mage no lee auth.json.
+// `auth.json`; Mage no lo lee (medido con codex-cli 0.160.0).
 
 export interface CodexLoginDeps {
   readonly spawnAppServer: (codexHome: string) => ChildProcessWithoutNullStreams;

@@ -109,12 +109,7 @@ describe('AccountService.readLoginStatus («Reintentar»)', () => {
   });
 });
 
-// Lo que 9.1 vino a arreglar: AccountService ya no conoce ningun nombre de proveedor. Estos tests usan
-// un layout INVENTADO a proposito — si alguien vuelve a cablear `.claude` dentro del servicio, fallan.
-// Fase 9.2: quien ya usa Claude Code tiene ~/.claude logueado; su primera cuenta extra en Mage no
-// deberia obligarle a iniciar sesion otra vez.
-// Fase 7.8: que pasa cuando el SISTEMA falla, no el usuario. Los dos caminos que faltaban por probar
-// son justo los que existen por un fallo real medido en Windows.
+// Que pasa cuando el sistema falla, no el usuario: los dos caminos que existen por un fallo real medido en Windows.
 describe('AccountService: fallos del sistema (7.8)', () => {
   it('createAccount_siFallaUnEnlaceCompartido_propagaElFalloYNoDevuelveUnaCuentaAMedias', () => {
     // Un enlace que no se puede crear deja la cuenta SIN datos comunes (projects, sessions, skills...).
@@ -206,7 +201,7 @@ describe('AccountService.adoptLogin (9.2)', () => {
   });
 
   it('adoptLogin_origenVaciadoPorElCli_lanzaEnVezDeCopiarUnLoginQueNoVale', () => {
-    // Caso REAL del grupo G: al fallar un refresh, el CLI deja tokens vacios y expiresAt 0. Copiarlo
+    // Caso real: al fallar un refresh, el CLI deja tokens vacios y expiresAt 0. Copiarlo
     // dejaria la cuenta nueva con un login que PARECE existir y no sirve — peor que no tener ninguno.
     const vacio = { claudeAiOauth: { accessToken: '', refreshToken: '', expiresAt: 0 } };
     const { service: svc, copy } = service({ readJson: jsonFrom({ [join(SOURCE, '.credentials.json')]: vacio }) });
@@ -455,7 +450,7 @@ describe('AccountService.createAccount', () => {
     const info = service.createAccount('work');
 
     expect(mkdir).toHaveBeenCalledWith(join(HOME, '.claude-work'));
-    expect(createDirLink).toHaveBeenCalledTimes(8); // 8 carpetas compartidas (commands y agents desde P-026 2.6)
+    expect(createDirLink).toHaveBeenCalledTimes(8); // 8 carpetas compartidas
     expect(createDirLink).toHaveBeenCalledWith(
       join(HOME, '.claude', 'projects'),
       join(HOME, '.claude-work', 'projects'),
@@ -482,7 +477,7 @@ describe('AccountService.createAccount', () => {
   });
 });
 
-// P-026 2.6 (D11): la semilla hereda de la principal lo que hace que las skills de plugin carguen.
+// La semilla hereda de la principal lo que hace que las skills de plugin carguen.
 describe('AccountService — semilla heredada', () => {
   const MAIN_SETTINGS = join(HOME, '.claude', 'settings.json');
   const MAIN = {
@@ -558,7 +553,7 @@ describe('AccountService.deleteAccount', () => {
 
     service.deleteAccount(dir);
 
-    // 8 compartidas de la cuenta + 7 del perfil privado (mage-private, sin projects) = 15.
+    // 8 compartidas de la cuenta + 7 del antiguo perfil privado (mage-private, sin projects) = 15.
     expect(removeDirLink).toHaveBeenCalledTimes(15);
     expect(removeDirLink).toHaveBeenCalledWith(join(dir, 'projects'));
     expect(removeDirLink).toHaveBeenCalledWith(join(dir, 'mage-private', 'sessions'));
