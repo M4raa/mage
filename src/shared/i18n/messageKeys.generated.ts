@@ -901,6 +901,7 @@ export interface MessageValues {
   readonly "chat.project.pickFailed": never;
   readonly "chat.project.pickTip": never;
   readonly "chat.rateLimit.autoContinue": never;
+  readonly "chat.rateLimit.continueFailed": never;
   readonly "chat.rateLimit.continueIn": never;
   readonly "chat.rateLimit.fiveHourOnly": never;
   readonly "chat.rateLimit.line": never;

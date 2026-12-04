@@ -2589,7 +2589,8 @@ export function createWorkbenchStore(mage: MageClient) {
           // cuenta activa NO se toca: es ella la que manda al abrir del historial.
           ...(plan.action === 'follow' ? { activeAccountId: plan.accountId } : {}),
           // 'reassign': la pestaña estaba abierta en otra cuenta pero sin sesión viva: pasa a la cuenta activa (con su
-          // alias y su config dir efectivo), que es lo que se espera de una conversación compartida.
+          // alias y su config dir efectivo), que es lo que se espera de una conversación compartida. El aviso de límite
+          // era de la cuenta vieja: dejarlo ofrecería volver a ella como si no se hubiera continuado en ninguna parte.
           ...(plan.action === 'reassign'
             ? {
                 tabs: s.tabs.map((t) =>
@@ -2597,6 +2598,7 @@ export function createWorkbenchStore(mage: MageClient) {
                     ? pinOpenedTab({ ...t, accountId, accountAlias: account?.alias ?? aliasFromConfigDir(accountId), resolvedConfigDir: item.configDir }, { owner, explicit })
                     : t,
                 ),
+                rateLimitByChat: without(s.rateLimitByChat, plan.tabId),
               }
             : {}),
         }));

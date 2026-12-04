@@ -899,6 +899,7 @@
   "chat.project.pickFailed": "No se pudo abrir el selector de carpeta",
   "chat.project.pickTip": "Elegir la carpeta de trabajo",
   "chat.rateLimit.autoContinue": "Continuar al restablecerse",
+  "chat.rateLimit.continueFailed": "No se pudo continuar en la otra cuenta",
   "chat.rateLimit.continueIn": "Continuar en:",
   "chat.rateLimit.fiveHourOnly": "Solo para el límite de 5 horas.",
   "chat.rateLimit.line": "Límite de uso alcanzado",

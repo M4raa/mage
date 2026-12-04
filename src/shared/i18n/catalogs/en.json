@@ -899,6 +899,7 @@
   "chat.project.pickFailed": "Could not open the folder picker",
   "chat.project.pickTip": "Pick the working folder",
   "chat.rateLimit.autoContinue": "Continue when it resets",
+  "chat.rateLimit.continueFailed": "Could not continue in the other account",
   "chat.rateLimit.continueIn": "Continue in:",
   "chat.rateLimit.fiveHourOnly": "Only for the 5-hour limit.",
   "chat.rateLimit.line": "Usage limit reached",

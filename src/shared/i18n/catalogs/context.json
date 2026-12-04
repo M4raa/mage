@@ -808,6 +808,7 @@
   "chat.project.pickFailed": { "description": "Título de la notificación de error al abrir el diálogo de carpeta del sistema.", "usage": "src/renderer/src/workbench/components/BlockChat.tsx:330" },
   "chat.project.pickTip": { "description": "Tooltip del botón «Elegir carpeta…».", "usage": "src/renderer/src/workbench/components/BlockChat.tsx:339" },
   "chat.rateLimit.autoContinue": { "description": "Casilla del aviso de límite de uso: reanudar sola cuando se restablezca el límite.", "usage": "src/renderer/src/workbench/components/RateLimitBanner.tsx:51", "maxLength": 32 },
+  "chat.rateLimit.continueFailed": { "description": "Título del aviso de error cuando falla «Continuar en» otra cuenta desde el aviso de límite de uso; el cuerpo es el motivo.", "usage": "src/renderer/src/workbench/components/RateLimitBanner.tsx:83" },
   "chat.rateLimit.continueIn": { "description": "Aviso de límite de uso: le siguen botones con las otras cuentas.", "usage": "src/renderer/src/workbench/components/RateLimitBanner.tsx:58", "maxLength": 20 },
   "chat.rateLimit.fiveHourOnly": { "description": "Tooltip de la casilla «Continuar al restablecerse» desactivada: el límite es el semanal.", "usage": "src/renderer/src/workbench/rateLimit.ts:52" },
   "chat.rateLimit.line": { "description": "Línea de sistema del hilo y texto del aviso cuando se agota el uso. chat.rateLimit.lineWithReset tiene que empezar por este mismo texto (el código la busca por ese prefijo).", "usage": "src/renderer/src/workbench/rateLimit.ts:12" },

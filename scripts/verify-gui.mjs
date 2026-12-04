@@ -10426,6 +10426,44 @@ const CHECKS = [
     },
   },
   {
+    // «Continuar en» del aviso de límite PULSADO de verdad: IPC y ficheros reales del HOME de prueba, con el límite
+    // simulado por el reductor real (el mismo evento que manda el CLI). Una conversación de Claude pasa a la otra cuenta
+    // de Claude y de ahí a una de Codex; en cada paso se mide la pestaña, su historia y el aviso. Sin CLI y sin Enter.
+    name: 'Chat: Continuar en del aviso de límite lleva la conversación a la cuenta elegida, con su historia',
+    async run(page, { userDataDir }) {
+      if (HARNESS_HOME === os.homedir()) return { ok: false, notRunnable: true, detail: 'HOME real: no se mueven sus conversaciones' };
+      const previo = await page.evaluate(() => {
+        const s = window.__mageDev.store.getState();
+        return { tabs: s.tabs, activeTabId: s.activeTabId, splitLayout: s.splitLayout, activeAccountId: s.activeAccountId, rateLimitByChat: s.rateLimitByChat, blocksByChat: s.blocksByChat };
+      });
+      const fx = seedProviderHistory({ userDataDir, repoRoot });
+      const transcriptDirs = [];
+      const errores = [];
+      const onConsole = (msg) => { if (msg.type() === 'error') errores.push(msg.text().slice(0, 300)); };
+      page.on('console', onConsole);
+      try {
+        await refreshAccountsUntil(page, fx.codexHome2);
+        await page.evaluate((home) => window.__mageDev.store.setState((st) => ({ accounts: st.accounts.map((a) => (a.id === home ? { ...a, loginStatus: 'logged_in' } : a)) })), fx.codexHome2);
+        const conv = await openSeededClaudeConversation(page, transcriptDirs);
+        const claude = await clickContinueIn(page, { sessionId: conv.sessionId, target: conv.destino, provider: 'claude' });
+        const codex = await clickContinueIn(page, { sessionId: conv.sessionId, target: fx.codexHome2, provider: 'codex' });
+        const medido = { claude, codex, errores };
+        const pasoOk = (paso, cuenta) => paso.cuenta === cuenta && paso.conHistoria && !paso.aviso && paso.pestanas === 1;
+        const ok = pasoOk(claude, conv.destino) && pasoOk(codex, fx.codexHome2) && codex.proveedor === 'codex' && errores.length === 0;
+        return { ok, detail: JSON.stringify(medido) };
+      } finally {
+        page.off('console', onConsole);
+        await page.evaluate((estado) => {
+          window.__mageDev.store.getState().setActiveAccount(estado.activeAccountId);
+          window.__mageDev.store.setState(estado);
+        }, previo);
+        await page.waitForTimeout(CONFIG.settleMs);
+        for (const dir of transcriptDirs) fs.rmSync(dir, { recursive: true, force: true });
+        fx.cleanup();
+      }
+    },
+  },
+  {
     // Tres reportes del usuario sobre las barras de iconos, medidos juntos porque comparten estado:
     //  - "la de la izquierda es mas gorda, iguala el ancho a la de la derecha";
     //  - "se pueden duplicar iconos de herramientas, solo puede haber uno";
@@ -19334,6 +19372,76 @@ function readAuthLogEvidence(userDataDir, tokenSembrado) {
 async function refreshAccountsUntil(page, home) {
   await page.evaluate(() => window.__mageDev.store.getState().refreshAccounts());
   await page.waitForFunction((id) => window.__mageDev.store.getState().accounts.some((a) => a.id === id), home, { timeout: CONFIG.actionTimeoutMs });
+}
+
+const CONTINUE_IN_QUESTION = 'Pregunta vg-continuar';
+const CONTINUE_IN_ANSWER = 'Respuesta vg-continuar';
+
+// Una conversación de Claude de dos mensajes escrita en la cuenta de una pestaña temporal y reabierta del historial. Apunta
+// en `dirs` las carpetas de transcripción de las dos cuentas de Claude (moverla la lleva a la otra) para borrarlas.
+async function openSeededClaudeConversation(page, dirs) {
+  await openTemporaryConversation(page);
+  const tab = await page.evaluate(() => {
+    const s = window.__mageDev.store.getState();
+    const active = s.tabs.find((t) => t.id === s.activeTabId);
+    const destino = s.accounts.find((a) => a.providerId === 'claude' && a.id !== active?.accountId && a.loginStatus === 'logged_in')?.id ?? null;
+    return { cwd: active?.cwd ?? '', accountDir: active?.resolvedConfigDir ?? active?.accountId ?? '', destino };
+  });
+  if (tab.cwd.length === 0 || tab.accountDir.length === 0 || tab.destino === null) throw new Error(`sin conversación temporal o sin segunda cuenta de Claude: ${JSON.stringify(tab)}`);
+  const sessionId = randomUUID();
+  const folder = encodeProjectFolderName(tab.cwd);
+  dirs.push(path.join(tab.accountDir, 'projects', folder), path.join(tab.destino, 'projects', folder));
+  const entry = (type, parentUuid, message) => ({ type, uuid: randomUUID(), parentUuid, isSidechain: false, timestamp: new Date().toISOString(), sessionId, cwd: tab.cwd, message });
+  const user = entry('user', null, { role: 'user', content: CONTINUE_IN_QUESTION });
+  const assistant = entry('assistant', user.uuid, { role: 'assistant', model: 'claude-haiku-4-5', content: [{ type: 'text', text: CONTINUE_IN_ANSWER }] });
+  fs.mkdirSync(dirs[dirs.length - 2], { recursive: true });
+  fs.writeFileSync(path.join(dirs[dirs.length - 2], `${sessionId}.jsonl`), `${JSON.stringify(user)}\n${JSON.stringify(assistant)}\n`, 'utf-8');
+  await page.evaluate(async (id) => {
+    const store = window.__mageDev.store;
+    await store.getState().loadConversationHistory();
+    const item = store.getState().conversationHistory.find((c) => c.sessionId === id);
+    if (item === undefined) throw new Error(`la conversación sembrada no aparece en el historial: ${id}`);
+    await store.getState().openConversation(item);
+  }, sessionId);
+  await page.waitForFunction(({ id, answer }) => {
+    const s = window.__mageDev.store.getState();
+    const t = s.tabs.find((x) => x.resumeSessionId === id);
+    return t !== undefined && JSON.stringify(s.blocksByChat[t.id] ?? []).includes(answer);
+  }, { id: sessionId, answer: CONTINUE_IN_ANSWER }, { timeout: CONFIG.actionTimeoutMs });
+  return { sessionId, destino: tab.destino };
+}
+
+// Simula el límite en la pestaña activa (reductor real), pulsa el destino del aviso y mide adónde fue la conversación.
+// La de Claude conserva su id; la migrada a otro proveedor cambia de id, así que se busca la pestaña activa.
+async function clickContinueIn(page, { sessionId, target, provider }) {
+  await page.evaluate(() => {
+    const dev = window.__mageDev;
+    const tabId = dev.store.getState().activeTabId;
+    dev.store.setState((s) => dev.reduceEvent(s, tabId, { kind: 'rate_limit', summary: '', resetsAtMs: Date.now() + 60 * 60 * 1000 }));
+  });
+  const button = page.locator(`[data-rate-limit-target="${cssAttr(target)}"]`);
+  await button.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+  const botones = await button.count();
+  if (botones !== 1) return { botones };
+  await button.click();
+  await page.waitForFunction(({ dest, kind }) => {
+    const s = window.__mageDev.store.getState();
+    const t = s.tabs.find((x) => x.id === s.activeTabId);
+    return t?.accountId === dest && t.provider === kind;
+  }, { dest: target, kind: provider }, { timeout: CONFIG.actionTimeoutMs }).catch(() => undefined);
+  await page.waitForTimeout(CONFIG.settleMs);
+  return page.evaluate(({ id, answer }) => {
+    const s = window.__mageDev.store.getState();
+    const t = s.tabs.find((x) => x.id === s.activeTabId);
+    return {
+      cuenta: t?.accountId ?? null,
+      proveedor: t?.provider ?? null,
+      conHistoria: t !== undefined && JSON.stringify(s.blocksByChat[t.id] ?? []).includes(answer),
+      aviso: document.querySelectorAll('[data-rate-limit-target]').length > 0,
+      marca: t !== undefined && s.rateLimitByChat[t.id] !== undefined,
+      pestanas: s.tabs.filter((x) => x.resumeSessionId === id || x.id === s.activeTabId).length,
+    };
+  }, { id: sessionId, answer: CONTINUE_IN_ANSWER });
 }
 
 // Cuenta de otro proveedor → su historial en la barra lateral → reabrir una conversación → su transcripción hidratada.

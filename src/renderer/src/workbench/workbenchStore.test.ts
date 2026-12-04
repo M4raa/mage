@@ -2276,6 +2276,29 @@ describe('requestAccountSwitch y continueInAccount', () => {
     expect(s.activeAccountId).toBe(B);
   });
 
+  it('continueInAccount_claudeAClaudeConAvisoDeLimite_retiraElAvisoDeLaCuentaVieja', async () => {
+    // Arrange: la cuenta de la pestaña agotó su uso (aviso puesto) y se continúa en B.
+    const listConversations = vi.fn().mockResolvedValue([{ sessionId: 's-old', configDir: B, cwd: '/p', title: 't', updatedAtMs: 1, sizeBytes: 1, isScheduled: false }]);
+    const store = mounted({ moveConversation: vi.fn().mockResolvedValue({ configDir: B }), listConversations, loadConversationPrefs: vi.fn().mockResolvedValue(null) });
+    store.setState({ rateLimitByChat: { a: { summary: '', resetsAtMs: null } } });
+
+    // Act
+    await store.getState().continueInAccount('a', B);
+
+    // Assert: la misma pestaña pasa a B y el aviso de la cuenta vieja ya no se ofrece.
+    expect(store.getState().tabs.find((t) => t.id === 'a')?.accountId).toBe(B);
+    expect(store.getState().rateLimitByChat.a).toBeUndefined();
+  });
+
+  it('continueInAccount_claudeAClaudeElMovimientoFalla_conservaElAvisoParaReintentar', async () => {
+    const store = mounted({ moveConversation: vi.fn().mockRejectedValue(new Error('destino ya existe')) });
+    store.setState({ rateLimitByChat: { a: { summary: '', resetsAtMs: null } } });
+
+    await expect(store.getState().continueInAccount('a', B)).rejects.toThrow(/destino ya existe/);
+
+    expect(store.getState().rateLimitByChat.a).toEqual({ summary: '', resetsAtMs: null });
+  });
+
   it('requestAccountSwitch_subsesionFijadaParada_pregunta', () => {
     const store = mounted();
     store.setState({ tabs: [tab('a', { resumeSessionId: 's-old', accountPinned: true })] });
