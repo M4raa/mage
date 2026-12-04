@@ -10539,6 +10539,53 @@ const CHECKS = [
     },
   },
   {
+    // Buscar, fijar y migrar encadenados sobre la MISMA conversación de Claude (fichero e IPC reales del HOME de prueba): el
+    // buscador del lateral la encuentra por su contenido y pulsarla la abre con Ctrl+F en la coincidencia; su proyecto se
+    // fija con el clic derecho y sube arriba con su chincheta, guardado en disco; migrarla a Codex deja el icono de Claude en
+    // la respuesta vieja y el de Codex en una nueva (un delta del reductor real). Mide también, sin exigirlo, en qué grupo
+    // del lateral queda la conversación migrada. Sin CLI ni Enter; devuelve el estado y los ajustes del disco.
+    name: 'Conversaciones: buscar por contenido, fijar su proyecto y migrarla, en una sola pasada',
+    async run(page, { userDataDir }) {
+      if (HARNESS_HOME === os.homedir()) return { ok: false, notRunnable: true, detail: 'HOME real: no se migran sus conversaciones' };
+      const previo = await page.evaluate(() => {
+        const s = window.__mageDev.store.getState();
+        return { tabs: s.tabs, activeTabId: s.activeTabId, splitLayout: s.splitLayout, activeAccountId: s.activeAccountId, blocksByChat: s.blocksByChat, streamingIdByChat: s.streamingIdByChat, statusByChat: s.statusByChat, settings: s.settings };
+      });
+      const fx = seedProviderHistory({ userDataDir, repoRoot });
+      const transcriptDirs = [];
+      const proyecto = { id: 'vg-pasada-a', otro: 'vg-pasada-b' };
+      try {
+        await refreshAccountsUntil(page, fx.codexHome2);
+        await page.evaluate((home) => window.__mageDev.store.setState((st) => ({ accounts: st.accounts.map((a) => (a.id === home ? { ...a, loginStatus: 'logged_in' } : a)) })), fx.codexHome2);
+        const { sessionId } = await seedClaudeConversation(page, transcriptDirs);
+        await page.evaluate(async ({ proyecto, sessionId }) => {
+          const store = window.__mageDev.store;
+          await store.getState().saveChatProject({ id: proyecto.otro, name: 'VG pasada B', instructions: '', cwd: null, sessionIds: [] });
+          await store.getState().saveChatProject({ id: proyecto.id, name: 'VG pasada A', instructions: '', cwd: null, sessionIds: [sessionId] });
+          const delante = [`p:${proyecto.otro}`, `p:${proyecto.id}`];
+          store.setState((s) => ({ settings: { ...s.settings, pinnedProjects: [], projectOrder: [...delante, ...s.settings.projectOrder.filter((key) => !delante.includes(key))] } }));
+        }, { proyecto, sessionId });
+        const busqueda = await openContentResultAtMatch(page, { sessionId, termino: CONTENT_PASS_TERM, total: 1 });
+        await page.locator('[data-chat-sidebar] [data-sidebar-search]').fill('');
+        const fijar = await pinProjectFromSidebar(page, proyecto.id);
+        const migrar = await migrateActiveToCodexWithGlyphs(page, fx.codexHome2);
+        const ok = busqueda.ok && fijar.ok && migrar.ok;
+        return { ok, detail: JSON.stringify({ busqueda, fijar, migrar }) };
+      } finally {
+        await page.locator('[data-chat-sidebar] [data-sidebar-search]').fill('');
+        await page.evaluate(async (estado) => {
+          const store = window.__mageDev.store;
+          store.getState().setActiveAccount(estado.activeAccountId);
+          store.setState(estado);
+          await window.mage.saveSettings(estado.settings);
+        }, previo);
+        await page.waitForTimeout(CONFIG.settleMs);
+        for (const dir of transcriptDirs) fs.rmSync(dir, { recursive: true, force: true });
+        fx.cleanup();
+      }
+    },
+  },
+  {
     // Tres reportes del usuario sobre las barras de iconos, medidos juntos porque comparten estado:
     //  - "la de la izquierda es mas gorda, iguala el ancho a la de la derecha";
     //  - "se pueden duplicar iconos de herramientas, solo puede haber uno";
@@ -19643,6 +19690,25 @@ const CONTINUE_IN_ANSWER = 'Respuesta vg-continuar';
 // Una conversación de Claude de dos mensajes escrita en la cuenta de una pestaña temporal y reabierta del historial. Apunta
 // en `dirs` las carpetas de transcripción de las dos cuentas de Claude (moverla la lleva a la otra) para borrarlas.
 async function openSeededClaudeConversation(page, dirs) {
+  const seeded = await seedClaudeConversation(page, dirs);
+  await page.evaluate(async (id) => {
+    const store = window.__mageDev.store;
+    const item = store.getState().conversationHistory.find((c) => c.sessionId === id);
+    if (item === undefined) throw new Error(`la conversación sembrada no aparece en el historial: ${id}`);
+    await store.getState().openConversation(item);
+  }, seeded.sessionId);
+  await page.waitForFunction(({ id, answer }) => {
+    const s = window.__mageDev.store.getState();
+    const t = s.tabs.find((x) => x.resumeSessionId === id);
+    return t !== undefined && JSON.stringify(s.blocksByChat[t.id] ?? []).includes(answer);
+  }, { id: seeded.sessionId, answer: CONTINUE_IN_ANSWER }, { timeout: CONFIG.actionTimeoutMs });
+  return seeded;
+}
+
+// Una conversación de Claude de dos mensajes (`CONTINUE_IN_QUESTION` y `CONTINUE_IN_ANSWER`) escrita en la cuenta de una
+// pestaña temporal del HOME de prueba y ya en el historial, SIN abrirla. Apunta en `dirs` su carpeta y la de la segunda
+// cuenta de Claude (`destino`) para borrarlas al acabar.
+async function seedClaudeConversation(page, dirs) {
   await openTemporaryConversation(page);
   const tab = await page.evaluate(() => {
     const s = window.__mageDev.store.getState();
@@ -19662,15 +19728,8 @@ async function openSeededClaudeConversation(page, dirs) {
   await page.evaluate(async (id) => {
     const store = window.__mageDev.store;
     await store.getState().loadConversationHistory();
-    const item = store.getState().conversationHistory.find((c) => c.sessionId === id);
-    if (item === undefined) throw new Error(`la conversación sembrada no aparece en el historial: ${id}`);
-    await store.getState().openConversation(item);
+    if (!store.getState().conversationHistory.some((c) => c.sessionId === id)) throw new Error(`la conversación sembrada no aparece en el historial: ${id}`);
   }, sessionId);
-  await page.waitForFunction(({ id, answer }) => {
-    const s = window.__mageDev.store.getState();
-    const t = s.tabs.find((x) => x.resumeSessionId === id);
-    return t !== undefined && JSON.stringify(s.blocksByChat[t.id] ?? []).includes(answer);
-  }, { id: sessionId, answer: CONTINUE_IN_ANSWER }, { timeout: CONFIG.actionTimeoutMs });
   return { sessionId, destino: tab.destino };
 }
 
@@ -20462,6 +20521,59 @@ async function openContentResultAtMatch(page, { sessionId, termino, total }) {
   await campo.press('Escape');
   await page.locator(`[data-pane-tab-id="${tabId}"] [data-chat-search]`).waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
   medido.ok = medido.termino === termino && medido.pestana.activa && medido.pestana.conversacion === sessionId && medido.contador === contador && medido.actualVisible === true;
+  return medido;
+}
+
+// Lo que solo dice la respuesta de la conversación sembrada (`CONTINUE_IN_ANSWER`), no su título.
+const CONTENT_PASS_TERM = 'respuesta vg-continuar';
+
+// Fija el proyecto `projectId` con el clic derecho en su cabecera y mide: antes no era el primero; después es el primero,
+// lleva la chincheta y está en los ajustes del disco.
+async function pinProjectFromSidebar(page, projectId) {
+  const primero = () => page.evaluate(() => document.querySelector('[data-sidebar-group="project"]')?.getAttribute('data-chat-project') ?? null);
+  const enDisco = async () => (await page.evaluate(async () => (await window.mage.loadSettings()).pinnedProjects)).includes(projectId);
+  const cabecera = page.locator(`[data-project-key="p:${projectId}"]`);
+  await cabecera.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+  const medido = { antes: await primero() };
+  await cabecera.click({ button: 'right' });
+  await page.locator('[data-project-menu="pin"]').click();
+  await page.waitForFunction((id) => document.querySelector('[data-sidebar-group="project"]')?.getAttribute('data-chat-project') === id, projectId, { timeout: CONFIG.actionTimeoutMs });
+  medido.despues = await primero();
+  medido.chincheta = await page.locator(`[data-chat-project="${projectId}"] [data-project-pinned]`).count();
+  medido.enDisco = await enDisco();
+  for (let intento = 0; intento < 10 && !medido.enDisco; intento += 1) {
+    await page.waitForTimeout(CONFIG.settleMs);
+    medido.enDisco = await enDisco();
+  }
+  medido.ok = medido.antes !== projectId && medido.despues === projectId && medido.chincheta === 1 && medido.enDisco;
+  return medido;
+}
+
+// Migra la conversación de Claude de la pestaña activa a la cuenta de Codex `codexHome`, mete una respuesta nueva por el
+// reductor real y mide el icono de cada respuesta (Claude la vieja, Codex la nueva) y el grupo del lateral de la pestaña.
+async function migrateActiveToCodexWithGlyphs(page, codexHome) {
+  await page.evaluate(async (dest) => { const s = window.__mageDev.store.getState(); await s.continueInAccount(s.activeTabId, dest); }, codexHome);
+  await page.waitForFunction((answer) => {
+    const s = window.__mageDev.store.getState();
+    const t = s.tabs.find((x) => x.id === s.activeTabId);
+    return t?.provider === 'codex' && JSON.stringify(s.blocksByChat[t.id] ?? []).includes(answer);
+  }, CONTINUE_IN_ANSWER, { timeout: CONFIG.actionTimeoutMs });
+  const tabId = await page.evaluate(() => {
+    const dev = window.__mageDev;
+    const id = dev.store.getState().activeTabId;
+    dev.store.setState((s) => dev.reduceEvent(s, id, { kind: 'stream_delta', text: 'Respuesta de Codex tras migrar' }));
+    return id;
+  });
+  await page.waitForFunction(() => document.querySelectorAll('[data-chat-scroller] [data-provider-glyph]').length >= 2, undefined, { timeout: CONFIG.actionTimeoutMs }).catch(() => undefined);
+  const medido = await page.evaluate((tabId) => {
+    const fila = document.querySelector(`[data-chat-sidebar] [data-sidebar-tab="${tabId}"]`);
+    const grupo = fila?.closest('[data-sidebar-group]') ?? null;
+    return {
+      iconos: [...document.querySelectorAll('[data-chat-scroller] [data-provider-glyph]')].map((n) => n.getAttribute('data-provider-glyph')),
+      grupoTrasMigrar: grupo === null ? null : `${grupo.getAttribute('data-sidebar-group')}${grupo.getAttribute('data-chat-project') === null ? '' : `:${grupo.getAttribute('data-chat-project')}`}`,
+    };
+  }, tabId);
+  medido.ok = medido.iconos.length === 2 && medido.iconos[0] === 'claude' && medido.iconos[1] === 'codex';
   return medido;
 }
 
