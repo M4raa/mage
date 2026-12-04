@@ -14,7 +14,7 @@ export function hardenSession(session: Session, files: FileAccess | null, serveF
   session.setPermissionCheckHandler(() => false);
   // Cancela toda descarga.
   session.on('will-download', (event) => event.preventDefault());
-  // P-040: TODA petición `file:` de esta partición (página, css, js, imágenes, fetch) pasa por aquí (medido en
+  // TODA petición `file:` de esta partición (página, css, js, imágenes, fetch) pasa por aquí (medido en
   // spike/browser-file-spike.cjs con Electron 44.4.5). Lo de fuera de la carpeta, por ruta real, se deniega.
   session.protocol.handle('file', async (request) => {
     const real = files?.resolve(request.url) ?? null;

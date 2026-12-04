@@ -1,4 +1,4 @@
-// Lo que hace el agente de UNA sesión con SU navegador (I3). La sesión la fija main al crear el puerto: el agente
+// Lo que hace el agente de UNA sesión con SU navegador. La sesión la fija main al crear el puerto: el agente
 // no puede elegir otra.
 import type { BrowserToolsPort } from '../mcpServer/browserTools';
 import { composeCapture, type ImageDeps } from './annotatedCapture';

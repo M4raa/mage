@@ -49,7 +49,7 @@ export interface BrowserPageState {
   readonly zoomPercent: number;
 }
 
-// La de la medición I1.
+// La medida.
 const CDP_PROTOCOL_VERSION = '1.3';
 
 // Un screencast mínimo mantiene pintando la vista con Mage minimizado o tapado (medido, Z): sin ack ni espera.
@@ -87,8 +87,8 @@ function assertSessionKind(session: Session, partition: string, claudeWeb: boole
 }
 
 /**
- * Núcleo de F11b.1, sin consumidores todavía: F11b.2 (herramientas MCP `mage_browser_*`) y F11b.3 (interfaz)
- * lo conectarán. Colocar `view` en una ventana es cosa del consumidor.
+ * Navegador aislado de una sesión: lo usan `BrowserRegistry`, `browserAgent`, el panel y el visor de artifacts.
+ * Colocar `view` en una ventana es cosa del consumidor.
  */
 export class IsolatedBrowser {
   readonly view: WebContentsView;
@@ -166,7 +166,7 @@ export class IsolatedBrowser {
   /** Captura cruda (imagen de Electron + tamaño en DIP), sin reducir ni anotar: `composeCapture` lo hace. */
   async captureRaw(): Promise<RawCapture> {
     this.assertOpen();
-    // D-S3: también con la vista oculta; sin medir, cp/S-01.
+    // También con la vista oculta; sin medir.
     const image = await this.contents.capturePage(undefined, { stayHidden: true });
     if (image.isEmpty()) {
       throw new Error(`La captura salió vacía (${this.contents.getURL()}): ¿la vista está colocada en una ventana?`);
@@ -200,7 +200,7 @@ export class IsolatedBrowser {
     return !this.closed && !this.contents.isDestroyed();
   }
 
-  /** D-S2: Detener suelta el CDP; el siguiente comando del agente lo vuelve a adjuntar si el control lo permite. */
+  /** Detener suelta el CDP; el siguiente comando del agente lo vuelve a adjuntar si el control lo permite. */
   releaseControl(): void {
     if (this.closed) return;
     if (this.contents.debugger.isAttached()) this.contents.debugger.detach();

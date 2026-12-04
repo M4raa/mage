@@ -191,7 +191,7 @@ export interface PageRequest {
 
 export class ArtifactsService {
   private readonly cache = new Map<string, CacheEntry>();
-  // ponytail: sin tope ni limpieza; son las filas de las paginas pedidas (decenas). Si la lista crece a miles, acotar.
+  // Sin tope ni limpieza: son las filas de las páginas pedidas (decenas).
   private readonly thumbnailRefs = new Map<string, ThumbnailRef>();
 
   constructor(private readonly deps: ArtifactsServiceDeps) {}
@@ -211,9 +211,8 @@ export class ArtifactsService {
 
   // Visibilidad de un artifact publicado por esta cuenta, de su lista `mine` (la primera pagina, con su cache).
   // null si no esta en ella: la tarjeta sale entonces como siempre, sin visibilidad.
-  // ponytail: solo la primera pagina y sin saltar la cache; un artifact recien publicado dentro de los 60 s de una
-  // lista ya pedida no sale hasta que caduca. Pedir de nuevo al no encontrarlo lo arreglaria a costa de una peticion
-  // por cada tarjeta vieja.
+  // Solo la primera página y sin saltar la caché: un artifact recién publicado dentro de los 60 s de una lista ya
+  // pedida no sale hasta que caduca (pedir de nuevo al no encontrarlo costaría una petición por cada tarjeta vieja).
   async visibilityOf(accountId: string, url: string): Promise<ArtifactVisibility | null> {
     const page = await this.page(accountId, 'mine', { pageToken: null, refresh: false });
     const found = findArtifactByUrl(page.items, url);
