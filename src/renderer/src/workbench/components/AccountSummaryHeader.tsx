@@ -9,13 +9,14 @@ import { BUTTON_CLASS } from './settings/SettingsKit';
 // Cabecera mínima de la cuenta elegida en «Cuentas y consumo»: quién es, cómo factura y su sesión, con dos atajos. Aquí
 // no se gestiona nada: nombre, color, ocultar, eliminar, precio y sesión viven en Ajustes › Cuentas.
 
-export function AccountSummaryHeader({ account }: { readonly account: Account }): React.JSX.Element {
+// `note`: una frase al final de las etiquetas (en Codex, cuánto hace que se vieron sus ventanas).
+export function AccountSummaryHeader({ account, note }: { readonly account: Account; readonly note?: string }): React.JSX.Element {
   const t = useT();
   const hidden = useWorkbenchStore((s) => s.settings.hiddenAccounts.includes(account.id));
   return (
     <section data-account-card={account.id} className="flex flex-col gap-[10px] rounded-mg-card border border-mg-border-subtle p-[12px_14px]">
       <div className="flex items-center gap-[10px]">
-        <span aria-hidden="true" className="grid h-[30px] w-[30px] flex-none place-items-center rounded-mg-ctl text-ui-xl font-bold text-mg-window" style={{ background: account.accent.base }}>{account.monogram}</span>
+        <span aria-hidden="true" className="grid h-[38px] w-[38px] flex-none place-items-center rounded-mg-ctl text-ui-2xl font-bold text-mg-window" style={{ background: account.accent.base }}>{account.monogram}</span>
         <div className="flex min-w-0 flex-1 flex-col">
           <span className="truncate text-ui-2xl font-semibold text-mg-text">{account.provider} · {account.alias}</span>
           <span className="truncate text-ui-sm text-mg-muted">{account.email ?? account.id}</span>
@@ -27,6 +28,7 @@ export function AccountSummaryHeader({ account }: { readonly account: Account })
         <Chip warn={account.apiBilled}>{account.apiBilled ? apiBilledLabel() : t('accountsUsage.subscription')}</Chip>
         {!account.apiBilled && <Chip warn={account.loginStatus !== 'logged_in'}>{loginLabel(account)}</Chip>}
         {hidden && <Chip>{t('accountsUsage.hiddenChip')}</Chip>}
+        {note !== undefined && <span data-account-note="true" className="px-[4px] text-mg-muted">{note}</span>}
       </div>
     </section>
   );

@@ -6,9 +6,11 @@ import {
   OTHER_SERIES,
   accountPoints,
   barHeightPx,
+  capLineY,
   dayLabel,
   modelPoints,
   niceCeil,
+  peakPolyline,
   stackDaily,
   type ChartMeasure,
   type SeriesBy,
@@ -25,9 +27,22 @@ const CHART_PX = 140;
 const SERIES_COLORS = ['var(--mg-series-1)', 'var(--mg-series-2)', 'var(--mg-series-3)'] as const;
 const OTHER_COLOR = 'var(--mg-series-other)';
 const DIMMED_OPACITY = 0.45;
+const PEAK_VIEW_WIDTH = 100;
+const PEAK_AXIS_PX = 40;
+const PEAK_DOT_PX = 5;
+const PEAK_STROKE_PX = 1.5;
+const FULL_PCT = 100;
 
 type ColorOf = (id: string, index: number) => string;
 type ChartViewProps = { readonly chart: StackedDaily; readonly label: (id: string) => string; readonly format: (value: number) => string; readonly color: ColorOf };
+
+// Lo que se dibuja encima de las columnas de una cuenta de suscripción: el pico diario de la ventana semanal (eje derecho, en %),
+// la raya del tope y una ▲ en los días en que se llegó a un tope. Todo opcional: sin nada, el gráfico es el de siempre.
+interface ChartOverlay {
+  readonly peaks?: readonly (number | null)[];
+  readonly capPct?: number;
+  readonly limitDays?: ReadonlySet<DayKey>;
+}
 
 function colorOf(id: string, index: number): string {
   return id === OTHER_SERIES ? OTHER_COLOR : (SERIES_COLORS[index] ?? OTHER_COLOR);
@@ -37,7 +52,7 @@ function formatMeasure(measure: ChartMeasure, value: number): string {
   return measure === 'cost' ? formatMicroUsd(value, activeFormatLocale()) : formatTokensShort(value);
 }
 
-interface TrendSectionProps {
+interface TrendSectionProps extends ChartOverlay {
   readonly detail: readonly DailyDetail[];
   readonly accounts: readonly AccountUsageHistory[] | null;
   readonly period: readonly DayKey[];
@@ -46,7 +61,7 @@ interface TrendSectionProps {
   readonly accentOf?: (accountId: string) => string | undefined;
 }
 
-export function TrendSection({ detail, accounts, period, labelOf, accentOf }: TrendSectionProps): React.JSX.Element {
+export function TrendSection({ detail, accounts, period, labelOf, accentOf, peaks, capPct, limitDays }: TrendSectionProps): React.JSX.Element {
   const t = useT();
   const [by, setBy] = useState<SeriesBy>('model');
   const [measure, setMeasure] = useState<ChartMeasure>('cost');
@@ -58,6 +73,7 @@ export function TrendSection({ detail, accounts, period, labelOf, accentOf }: Tr
   const label = (id: string): string => (id === OTHER_SERIES ? t('accountsUsage.trend.other') : labelOf(id));
   const format = (value: number): string => formatMeasure(measure, value);
   const color: ColorOf = (id, index) => (groupBy === 'account' ? accentOf?.(id) : undefined) ?? colorOf(id, index);
+  const overlay: ChartOverlay = { peaks, capPct, limitDays };
   return (
     <div className="flex flex-col gap-[8px]">
       <div className="flex flex-wrap items-center gap-[10px]">
@@ -67,9 +83,27 @@ export function TrendSection({ detail, accounts, period, labelOf, accentOf }: Tr
         <Segmented data="measure" value={measure} onChange={setMeasure} label={t('accountsUsage.trend.measureAria')} options={[['cost', t('accountsUsage.trend.cost')], ['tokens', t('accountsUsage.trend.tokens')]]} />
       </div>
       <Legend chart={chart} label={label} format={format} color={color} />
-      <StackedColumns chart={chart} label={label} format={format} color={color} measure={measure} />
-      <DailyTable chart={chart} label={label} format={format} color={color} />
+      <OverlayLegend overlay={overlay} />
+      <StackedColumns chart={chart} label={label} format={format} color={color} measure={measure} overlay={overlay} />
+      <DailyTable chart={chart} label={label} format={format} color={color} peaks={peaks} />
     </div>
+  );
+}
+
+function OverlayLegend({ overlay }: { readonly overlay: ChartOverlay }): React.JSX.Element | null {
+  const t = useT();
+  const hasLimits = (overlay.limitDays?.size ?? 0) > 0;
+  if (overlay.peaks === undefined && !hasLimits) return null;
+  return (
+    <ul data-usage-legend-overlay="true" className="flex flex-wrap gap-x-[14px] gap-y-[4px] text-ui-sm text-mg-body2">
+      {overlay.peaks !== undefined && (
+        <li className="flex items-center gap-[6px]"><i aria-hidden="true" className="h-[2px] w-[14px] flex-none bg-mg-text" />{t('accountsUsage.history.peak')}</li>
+      )}
+      {overlay.peaks !== undefined && overlay.capPct !== undefined && (
+        <li className="flex items-center gap-[6px]"><i aria-hidden="true" className="h-0 w-[14px] flex-none border-t-2 border-dashed" style={{ borderColor: 'var(--mg-warn)' }} />{t('accountsUsage.history.cap', { pct: overlay.capPct })}</li>
+      )}
+      {hasLimits && <li className="flex items-center gap-[6px]"><span aria-hidden="true" className="text-mg-danger">▲</span>{t('accountsUsage.history.limitDay')}</li>}
+    </ul>
   );
 }
 
@@ -100,26 +134,57 @@ function Legend({ chart, label, format, color }: ChartViewProps): React.JSX.Elem
   );
 }
 
-function StackedColumns({ chart, label, format, color, measure }: ChartViewProps & { readonly measure: ChartMeasure }): React.JSX.Element {
+function StackedColumns({ chart, label, format, color, measure, overlay }: ChartViewProps & { readonly measure: ChartMeasure; readonly overlay: ChartOverlay }): React.JSX.Element {
   const t = useT();
   const [hover, setHover] = useState<number | null>(null);
   const axisMax = niceCeil(chart.max);
   const hovered = hover === null ? undefined : chart.days[hover];
+  const aria = t('accountsUsage.chartAria') + (overlay.peaks === undefined || overlay.capPct === undefined ? '' : `. ${t('accountsUsage.history.peaksAria', { pct: overlay.capPct })}`);
   return (
     <figure data-accounts-usage-chart="true" data-measure={measure} className="flex flex-col gap-[4px]">
       <div className="flex gap-[6px]">
         <Axis max={axisMax} format={format} />
-        <div className="relative flex flex-1 items-end gap-[2px]" style={{ height: CHART_PX }} onMouseLeave={() => setHover(null)} role="img" aria-label={t('accountsUsage.chartAria')}>
+        <div className="relative flex flex-1 items-end gap-[2px]" style={{ height: CHART_PX }} onMouseLeave={() => setHover(null)} role="img" aria-label={aria}>
           <Gridlines />
           {chart.days.map((day, index) => (
-            <Column key={day.day} day={day} series={chart.series} axisMax={axisMax} color={color} dimmed={hover !== null && hover !== index} onHover={() => setHover(index)} />
+            <Column key={day.day} day={day} series={chart.series} axisMax={axisMax} color={color} dimmed={hover !== null && hover !== index} limit={overlay.limitDays?.has(day.day) === true} onHover={() => setHover(index)} />
           ))}
+          {overlay.peaks !== undefined && <PeaksOverlay peaks={overlay.peaks} capPct={overlay.capPct} />}
           {hovered !== undefined && <DayTooltip day={hovered} series={chart.series} label={label} format={format} color={color} />}
         </div>
+        {overlay.peaks !== undefined && <PeakAxis capPct={overlay.capPct} />}
       </div>
       <XLabels days={chart.days} />
       {chart.max === 0 && <p className="text-ui-sm text-mg-muted">{t('accountsUsage.trend.empty')}</p>}
     </figure>
+  );
+}
+
+// La línea de picos y la raya del tope sobre las columnas; los días en que el pico alcanza el tope llevan un punto.
+function PeaksOverlay({ peaks, capPct }: { readonly peaks: readonly (number | null)[]; readonly capPct: number | undefined }): React.JSX.Element {
+  const capY = capPct === undefined ? null : capLineY(capPct, CHART_PX);
+  return (
+    <>
+      <svg aria-hidden="true" data-peaks-overlay="true" viewBox={`0 0 ${PEAK_VIEW_WIDTH} ${CHART_PX}`} preserveAspectRatio="none" className="pointer-events-none absolute inset-0 h-full w-full overflow-visible">
+        {capY !== null && <line data-cap-pct={capPct} x1={0} x2={PEAK_VIEW_WIDTH} y1={capY} y2={capY} stroke="var(--mg-warn)" strokeWidth={PEAK_STROKE_PX} strokeDasharray="4 3" vectorEffect="non-scaling-stroke" />}
+        <polyline data-peaks-line="true" points={peakPolyline(peaks, PEAK_VIEW_WIDTH, CHART_PX)} fill="none" stroke="var(--color-mg-text)" strokeWidth={PEAK_STROKE_PX} vectorEffect="non-scaling-stroke" />
+      </svg>
+      {capPct !== undefined && peaks.map((peak, index) => (peak !== null && peak >= capPct ? <PeakDot key={index} left={((index + 0.5) * FULL_PCT) / peaks.length} top={capLineY(peak, CHART_PX)} /> : null))}
+    </>
+  );
+}
+
+function PeakDot({ left, top }: { readonly left: number; readonly top: number }): React.JSX.Element {
+  return <span aria-hidden="true" data-peak-over="true" className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 rounded-full" style={{ left: `${left}%`, top, width: PEAK_DOT_PX, height: PEAK_DOT_PX, background: 'var(--mg-warn)' }} />;
+}
+
+// Eje derecho de los picos: el 100 % arriba y el tope donde cae su raya.
+function PeakAxis({ capPct }: { readonly capPct: number | undefined }): React.JSX.Element {
+  return (
+    <div aria-hidden="true" className="relative flex-none text-ui-2xs tabular-nums text-mg-muted" style={{ width: PEAK_AXIS_PX, height: CHART_PX }}>
+      <span className="absolute left-0 top-0 -translate-y-1/2">{FULL_PCT} %</span>
+      {capPct !== undefined && <span className="absolute left-0 -translate-y-1/2 text-mg-warn-text" style={{ top: capLineY(capPct, CHART_PX) }}>{capPct} %</span>}
+    </div>
   );
 }
 
@@ -143,7 +208,18 @@ function Gridlines(): React.JSX.Element {
   );
 }
 
-function Column({ day, series, axisMax, color, dimmed, onHover }: { readonly day: SeriesDay; readonly series: readonly string[]; readonly axisMax: number; readonly color: ColorOf; readonly dimmed: boolean; readonly onHover: () => void }): React.JSX.Element {
+interface ColumnProps {
+  readonly day: SeriesDay;
+  readonly series: readonly string[];
+  readonly axisMax: number;
+  readonly color: ColorOf;
+  readonly dimmed: boolean;
+  // Ese día se llegó a un tope: una ▲ encima de la columna.
+  readonly limit: boolean;
+  readonly onHover: () => void;
+}
+
+function Column({ day, series, axisMax, color, dimmed, limit, onHover }: ColumnProps): React.JSX.Element {
   const segments = series.map((id, index) => ({ id, index, value: day.values[index] ?? 0 })).filter((segment) => segment.value > 0);
   return (
     <div data-day={day.day} data-total={day.total} onMouseEnter={onHover} className="flex h-full min-w-0 flex-1 flex-col-reverse items-center gap-[2px]" style={{ opacity: dimmed ? DIMMED_OPACITY : 1 }}>
@@ -155,6 +231,7 @@ function Column({ day, series, axisMax, color, dimmed, onHover }: { readonly day
           style={{ height: barHeightPx(segment.value, axisMax, CHART_PX), background: color(segment.id, segment.index) }}
         />
       ))}
+      {limit && <span aria-hidden="true" data-limit-mark="true" className="text-ui-3xs leading-[10px] text-mg-danger">▲</span>}
     </div>
   );
 }
@@ -188,7 +265,9 @@ function XLabels({ days }: { readonly days: readonly SeriesDay[] }): React.JSX.E
   );
 }
 
-function DailyTable({ chart, label, format }: ChartViewProps): React.JSX.Element {
+const peakText = (peak: number | null | undefined): string => (peak === null || peak === undefined ? '—' : `${peak} %`);
+
+function DailyTable({ chart, label, format, peaks }: ChartViewProps & { readonly peaks: readonly (number | null)[] | undefined }): React.JSX.Element {
   const t = useT();
   const locale = activeFormatLocale();
   return (
@@ -200,14 +279,16 @@ function DailyTable({ chart, label, format }: ChartViewProps): React.JSX.Element
             <th className="text-left font-normal">{t('accountsUsage.trend.day')}</th>
             {chart.series.map((id) => <th key={id} className="text-right font-normal">{label(id)}</th>)}
             <th className="text-right font-normal">{t('accountsUsage.trend.total')}</th>
+            {peaks !== undefined && <th className="text-right font-normal">{t('accountsUsage.history.peakColumn')}</th>}
           </tr>
         </thead>
         <tbody>
-          {chart.days.map((day) => (
+          {chart.days.map((day, dayIndex) => (
             <tr key={day.day} data-table-day={day.day} className="border-t border-mg-border-subtle">
               <td className="py-[2px] text-mg-body2">{dayLabel(day.day, locale)}</td>
               {chart.series.map((id, index) => <td key={id} className="text-right text-mg-body2">{format(day.values[index] ?? 0)}</td>)}
               <td className="text-right text-mg-body">{format(day.total)}</td>
+              {peaks !== undefined && <td className="text-right text-mg-body2">{peakText(peaks[dayIndex])}</td>}
             </tr>
           ))}
         </tbody>

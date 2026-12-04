@@ -12755,6 +12755,114 @@ const CHECKS = [
     },
   },
   {
+    // La página de una cuenta pinta sus dos ventanas como línea de tiempo (la semanal con la raya de su tope y las dos con la raya
+    // «ahora»), el gráfico de historia con la línea de picos de la semana, el tope y una ▲ en el día que llegó a un tope, y
+    // conserva lo que «Todas» ya no enseña (cuánto queda, tokens, cuándo se trabaja más y las cifras). Siembra el historial y las
+    // ventanas (por el puente, sin transcripciones ni CLI) y dos cuentas de prueba más, una de clave de API y una de Codex, para
+    // mirar también sus páginas. No pulsa «Usar para lo nuevo» ni gestiona nada; restaura cuentas, ventanas e historial.
+    name: 'Cuentas y consumo: la página de una cuenta pinta sus dos ventanas como línea de tiempo, el tope y los picos de la semana',
+    async run(page, { runDir }) {
+      const siembra = await page.evaluate(() => {
+        const s = window.__mageDev.store.getState();
+        const cuenta = s.accounts.find((a) => a.providerId === 'claude' && !a.apiBilled);
+        if (cuenta === undefined) return { cuenta: null };
+        window.__vgPaginaPrevio = { refreshUsage: s.refreshUsage, usageByAccount: s.usageByAccount, accounts: s.accounts, load: window.__mageDev.usageHistorySource.load, admin: s.settings.adminMode };
+        const ahora = new Date();
+        const hoy = new Date(ahora.getTime() - ahora.getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
+        const dia = (atras) => new Date(Date.parse(`${hoy}T00:00:00Z`) - atras * 86_400_000).toISOString().slice(0, 10);
+        const uso = (turns) => ({ inputTokens: 1000 * turns, outputTokens: 500 * turns, cacheReadTokens: 2000 * turns, cacheWrite5mTokens: 0, cacheWrite1hTokens: 0, turns });
+        const detalle = (atras, turns, topes) => ({ day: dia(atras), byModel: { 'claude-opus-5-5': uso(turns) }, limits: { fiveHour: topes, weekly: 0, other: 0 }, hours: new Array(24).fill(0).map((_, h) => (h === 10 ? turns : 0)), tools: { Read: 1 }, sessions: [`vg-p12-${atras}`], projects: { '/vg-p12/alfa': 1000 * turns } });
+        const totales = (d) => ({ day: d.day, inputTokens: 1000, outputTokens: 500, cacheReadTokens: 2000, cacheCreationTokens: 0, turns: 1 });
+        const picos = [[6, 20], [5, 35], [4, 55], [3, 72], [2, 78], [1, 40], [0, 85]];
+        const detail = picos.map(([atras], i) => detalle(atras, i + 1, atras === 2 ? 1 : 0));
+        const windows = picos.map(([atras, pico]) => ({ day: dia(atras), fiveHourMax: pico - 10, sevenDayMax: pico }));
+        const historia = { generatedAt: Date.now(), fromDay: dia(29), unattributed: [], accounts: [{ accountId: cuenta.id, days: detail.map(totales), detail, windows }] };
+        window.__mageDev.usageHistorySource.load = async () => historia;
+        const ventana = (utilization, horas) => ({ utilization, resetsAt: Date.now() + horas * 3_600_000 });
+        const base = { limits: [], apiCreditsMinor: null, fetchedAt: Date.now() };
+        const turno = (coste, tokens) => ({ inputTokens: tokens, outputTokens: 0, cacheReadTokens: 0, cacheCreationTokens: 0, totalTokens: tokens, costMicroUsd: coste });
+        const sintetica = (id, extra) => ({ ...s.accounts[0], id, isMain: false, ...extra });
+        s.setAdminMode(false);
+        window.__mageDev.store.setState({
+          refreshUsage: async () => undefined,
+          accounts: [...s.accounts, sintetica('vg-p12-api', { providerId: 'claude', provider: 'Claude', alias: 'api de prueba', apiBilled: true }), sintetica('vg-p12-codex', { providerId: 'codex', provider: 'Codex', alias: 'codex de prueba', apiBilled: false, loginStatus: 'logged_in' })],
+          usageByAccount: { ...s.usageByAccount,
+            [cuenta.id]: { ...base, fiveHour: ventana(30, 2), sevenDay: ventana(85, 72) },
+            'vg-p12-api': { ...base, fiveHour: ventana(0, 5), sevenDay: ventana(0, 100), apiUsage: { turns: 3, totals: turno(42_000, 3900), lastTurn: turno(14_000, 1300), updatedAtMs: Date.now() } },
+            'vg-p12-codex': { ...base, fiveHour: ventana(20, 3), sevenDay: ventana(55, 100), fetchedAt: Date.now() - 5 * 60_000 } },
+        });
+        return { cuenta: cuenta.id, picosConTope: picos.filter(([, p]) => p >= 70).length, diasConPico: picos.length };
+      });
+      if (siembra.cuenta === null) return { ok: false, detail: 'Hace falta una suscripción de Claude de prueba' };
+      const medido = {};
+      try {
+        await page.locator('[data-usage-summary]').first().click();
+        const vista = page.locator('[data-workspace="pane"] [data-accounts-usage]');
+        await vista.locator(`[data-accounts-tab="${cssAttr(siembra.cuenta)}"]`).click();
+        const semanal = vista.locator('[data-window-timeline="weekly"]');
+        await semanal.waitFor({ state: 'visible', timeout: 60_000 });
+        const cinco = vista.locator('[data-window-timeline="fiveHour"]');
+        const ahoraPct = (caja) => caja.locator('[data-now-pct]').getAttribute('data-now-pct').then(Number);
+        medido.topeSemanal = await semanal.locator('[data-cap-pct]').getAttribute('data-cap-pct');
+        medido.topeEnLaDeCinco = await cinco.locator('[data-cap-pct]').count();
+        medido.ahoraCinco = await ahoraPct(cinco);
+        medido.ahoraSemanal = await ahoraPct(semanal);
+        medido.textoSemanal = await semanal.locator('[role="meter"]').getAttribute('aria-valuetext');
+        const tendencia = vista.locator('[data-usage-question="trend"]');
+        medido.lineaDePicos = await tendencia.locator('[data-peaks-line]').count();
+        medido.puntosDePicos = (await tendencia.locator('[data-peaks-line]').getAttribute('points')).trim().split(/\s+/).length;
+        medido.topeEnElGrafico = await tendencia.locator('[data-peaks-overlay] [data-cap-pct="70"]').count();
+        medido.puntosSobreElTope = await tendencia.locator('[data-peak-over]').count();
+        medido.marcasDeTope = await tendencia.locator('[data-limit-mark]').count();
+        medido.preguntas = await vista.locator('[data-usage-question]').evaluateAll((n) => n.map((x) => x.getAttribute('data-usage-question')));
+        medido.cifras = await vista.locator('[data-kpi]').evaluateAll((n) => n.map((x) => x.getAttribute('data-kpi')));
+        medido.columnas = await page.evaluate(() => {
+          const caja = (selector) => document.querySelector(selector)?.getBoundingClientRect();
+          const izquierda = caja('[data-account-page] > div');
+          const derecha = caja('[data-account-page] > aside');
+          return izquierda === undefined || derecha === undefined ? null : { izquierdaDerecha: Math.round(izquierda.right), derechaIzquierda: Math.round(derecha.left) };
+        });
+        await vista.screenshot({ path: path.join(runDir, 'cuentas-cuenta.png') });
+        await tendencia.scrollIntoViewIfNeeded();
+        await vista.screenshot({ path: path.join(runDir, 'cuentas-cuenta-historia.png') });
+        await vista.locator('[data-accounts-tab="vg-p12-api"]').click();
+        await vista.locator('[data-api-measured]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        medido.api = {
+          presupuesto: await vista.locator('[data-meter="budget"]').count(),
+          ventanas: await vista.locator('[data-window-timeline]').count(),
+          medidoPorMage: await vista.locator('[data-api-measured] [data-kpi]').evaluateAll((n) => n.map((x) => x.getAttribute('data-kpi'))),
+          picos: await vista.locator('[data-peaks-line]').count(),
+        };
+        await vista.locator('[data-accounts-tab="vg-p12-codex"]').click();
+        await vista.locator('[data-window-timeline="weekly"]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        medido.codex = { ventanas: await vista.locator('[data-window-timeline]').count(), nota: (await vista.locator('[data-account-note]').textContent())?.trim() };
+        const notaCodex = ui('accountsUsage.codex.seen', { ago: ui('format.time.minutesAgo', { count: '5' }) });
+        const aProximadamente = (valor, esperado) => Math.abs(valor - esperado) <= 2;
+        const ok = medido.topeSemanal === '70' && medido.topeEnLaDeCinco === 0 && aProximadamente(medido.ahoraCinco, 60) && aProximadamente(medido.ahoraSemanal, 57)
+          && medido.textoSemanal.includes(ui('accountsUsage.timeline.ariaCap', { pct: 70 }))
+          && medido.lineaDePicos === 1 && medido.puntosDePicos === siembra.diasConPico && medido.topeEnElGrafico === 1
+          && medido.puntosSobreElTope === siembra.picosConTope && medido.marcasDeTope === 1
+          && ['remaining', 'trend', 'tokens', 'top', 'when'].every((id) => medido.preguntas.includes(id))
+          && ['cost', 'tokens', 'turns', 'limits'].every((k) => medido.cifras.includes(k))
+          && medido.api.presupuesto === 1 && medido.api.ventanas === 0 && medido.api.picos === 0 && JSON.stringify(medido.api.medidoPorMage) === JSON.stringify(['apiLastTurn', 'apiTotal'])
+          && medido.codex.ventanas === 2 && medido.codex.nota === notaCodex;
+        return { ok, detail: JSON.stringify(medido) };
+      } finally {
+        await page.evaluate(async () => {
+          const store = window.__mageDev.store;
+          await store.getState().closeTab('mage:consumo');
+          const p = window.__vgPaginaPrevio;
+          if (p === undefined) return;
+          window.__mageDev.usageHistorySource.load = p.load;
+          store.setState({ refreshUsage: p.refreshUsage, usageByAccount: p.usageByAccount, accounts: p.accounts });
+          store.getState().setAdminMode(p.admin);
+          delete window.__vgPaginaPrevio;
+        });
+        await page.locator('[data-accounts-usage]').waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+      }
+    },
+  },
+  {
     // Historial SEMBRADO (no lee transcripciones) y ventanas sembradas. Mide columnas, totales, series, filas
     // ordenadas, reparto de tokens, acierto de caché, mapa de horas y medidores contra la siembra. Capturas en oscuro y en
     // claro. No spawnea ningún CLI ni pulsa Enter.
@@ -12832,12 +12940,12 @@ const CHECKS = [
         // El reparto de tokens y el mapa de horas viven en la página de una cuenta: los de la primera (la de dos días y hoy).
         await dialogo.locator(`[data-accounts-tab="${cssAttr(siembra.cuentas[0])}"]`).click();
         const queda = dialogo.locator('[data-usage-question="remaining"]');
-        await queda.locator('[data-meter="fiveHour"]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        await queda.locator('[data-window-timeline="fiveHour"]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
         medido.partes = await dialogo.locator('[data-token-part]').evaluateAll((n) => Object.fromEntries(n.map((x) => [x.getAttribute('data-token-part'), x.getAttribute('data-tokens')])));
         medido.acierto = await dialogo.locator('[data-cache-hit]').getAttribute('data-cache-hit');
         medido.celdas = await dialogo.locator('[data-heat-cell]').evaluateAll((n) => n.map((x) => Number(x.getAttribute('data-turns'))));
         medido.horaPunta = await dialogo.locator('[data-heat-peak]').getAttribute('data-heat-peak');
-        medido.quedan = await queda.locator('[data-meter]').evaluateAll((n) => n.map((x) => [x.getAttribute('data-meter'), x.getAttribute('data-remaining'), x.getAttribute('data-severity')]));
+        medido.quedan = await queda.locator('[data-window-timeline]').evaluateAll((n) => n.map((x) => [x.getAttribute('data-window-timeline'), x.getAttribute('data-remaining'), x.getAttribute('data-severity')]));
         medido.toggleEnUnaCuenta = await dialogo.locator('[data-usage-toggle="by"]').count();
         medido.seriesCuentaA = (await series()).length;
         const celdas = medido.celdas;
@@ -12850,7 +12958,7 @@ const CHECKS = [
           && igual(medido.proyectos, [['/vg95/alfa', '12200'], ['/vg95/beta', '4000']])
           && igual(medido.partes, { input: '4500', output: '3500', cacheRead: '7000', cacheWrite: '1000' }) && medido.acierto === '56'
           && celdas.length === 168 && celdas.reduce((x, y) => x + y, 0) === 7 && Math.max(...celdas) === 6 && medido.horaPunta === '10'
-          && igual(medido.quedan, [['fiveHour', '60', 'ok'], ['sevenDay', '15', 'warn']])
+          && igual(medido.quedan, [['fiveHour', '60', 'ok'], ['weekly', '15', 'warn']])
           && medido.toggleEnUnaCuenta === 0 && medido.seriesCuentaA === 3;
         return { ok, detail: JSON.stringify(medido) };
       } finally {

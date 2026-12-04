@@ -8,7 +8,7 @@ import { buildAccountRows, type AccountRow } from '../accountRows';
 import { describeError } from '../describeError';
 import { usageHistorySource } from '../usageHistorySource';
 import { Icon } from './Icon';
-import { AccountDetailPage } from './AccountDetailPage';
+import { AccountUsagePage } from './AccountUsagePage';
 import { AccountTabs } from './AccountTabs';
 import { AllAccountsPage } from './AllAccountsPage';
 import { useT } from '../../i18n/uiLanguage';
@@ -77,7 +77,7 @@ export function AccountsUsagePane({ focused, split }: { readonly focused: boolea
     if (!focused) setActiveTab(ACCOUNTS_USAGE_TAB_ID);
   };
 
-  const selected = accounts.find((account) => account.id === accountId) ?? null;
+  const selected = rows.find((row) => row.account.id === accountId) ?? null;
   return (
     <section
       aria-labelledby="accounts-usage-title"
@@ -96,14 +96,14 @@ export function AccountsUsagePane({ focused, split }: { readonly focused: boolea
           {t('accountsUsage.refresh')}
         </button>
       </header>
-      <AccountTabs rows={rows} selectedId={selected?.id ?? null} onSelect={setAccountId} />
-      <main className="min-h-0 flex-1 overflow-y-auto" data-accounts-usage-detail={selected?.id ?? 'all'}>
+      <AccountTabs rows={rows} selectedId={selected?.account.id ?? null} onSelect={setAccountId} />
+      <main className="min-h-0 flex-1 overflow-y-auto" data-accounts-usage-detail={selected?.account.id ?? 'all'}>
         {load.kind === 'loading' && <p className="p-[18px_24px] text-ui-md text-mg-muted">{t('accountsUsage.loading')}</p>}
         {load.kind === 'error' && <p role="alert" className="p-[18px_24px] text-ui-md text-mg-danger">{t('accountsUsage.loadError', { error: load.message })}</p>}
         {history !== null && selected === null && (
           <AllAccountsPage history={history} rows={rows} period={period} periodDays={periodDays} activeAccountId={activeAccountId} onOpen={setAccountId} />
         )}
-        {history !== null && selected !== null && <AccountDetailPage history={history} account={selected} period={period} />}
+        {history !== null && selected !== null && <AccountUsagePage history={history} row={selected} period={period} />}
       </main>
     </section>
   );

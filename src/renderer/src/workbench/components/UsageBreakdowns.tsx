@@ -6,15 +6,14 @@ import { computeAccountMetrics, type AccountMetrics, type AccountShare } from '.
 import type { Translate } from '@shared/i18n/translator';
 import { formatTokensShort } from '../contextView';
 import type { Account } from '../types';
-import { weeklyThresholds, weeklyWarnPctOf } from '../usageAccountModel';
-import { formatResetAbsolute, type UsageSeverity } from '../usageView';
-import { TOKEN_PARTS, budgetMeter, projectLabel, rankedRows, windowMeter, type Meter, type RankedRow, type TokenPart, type TokenSplit } from '../usageCharts';
+import type { UsageSeverity } from '../usageView';
+import { TOKEN_PARTS, budgetMeter, projectLabel, rankedRows, type RankedRow, type TokenPart, type TokenSplit } from '../usageCharts';
 import { Icon } from './Icon';
 import { useT } from '../../i18n/uiLanguage';
 import { activeFormatLocale } from '../../i18n/format';
 
-// Secciones de «Cuentas y consumo»: cuánto queda (ventanas o presupuesto), qué consume más y en qué se
-// van los tokens. Solo pintan: los números salen de usageCharts.ts y accountMetrics.ts.
+// Secciones de «Cuentas y consumo»: el presupuesto de una cuenta de API, qué consume más y en qué se
+// van los tokens (las ventanas del plan van en WindowTimeline). Solo pintan: los números salen de usageCharts.ts y accountMetrics.ts.
 
 const money = (microUsd: number): string => formatMicroUsd(microUsd, activeFormatLocale());
 
@@ -28,7 +27,7 @@ export interface AccountsBreakdown {
 }
 
 const FULL_PCT = 100;
-const SEVERITY_COLOR: Readonly<Record<UsageSeverity, string>> = { ok: 'var(--mg-series-1)', warn: 'var(--mg-warn)', critical: 'var(--mg-crit)' };
+export const SEVERITY_COLOR: Readonly<Record<UsageSeverity, string>> = { ok: 'var(--mg-series-1)', warn: 'var(--mg-warn)', critical: 'var(--mg-crit)' };
 const PART_COLOR: Readonly<Record<TokenPart, string>> = { input: 'var(--mg-series-1)', output: 'var(--mg-series-2)', cacheRead: 'var(--mg-series-3)', cacheWrite: 'var(--mg-series-4)' };
 const PART_LABEL_KEY = {
   input: 'accountsUsage.tokens.input',
@@ -36,56 +35,6 @@ const PART_LABEL_KEY = {
   cacheRead: 'accountsUsage.tokens.cacheRead',
   cacheWrite: 'accountsUsage.tokens.cacheWrite',
 } as const;
-
-export function RemainingSection({ accounts, history, period, showName }: { readonly accounts: readonly Account[]; readonly history: UsageHistory; readonly period: readonly DayKey[]; readonly showName: boolean }): React.JSX.Element {
-  return (
-    <div className="flex flex-col gap-[12px]">
-      {accounts.map((account) => (
-        <AccountRemaining key={account.id} account={account} history={history} period={period} showName={showName} />
-      ))}
-    </div>
-  );
-}
-
-function AccountRemaining({ account, history, period, showName }: { readonly account: Account; readonly history: UsageHistory; readonly period: readonly DayKey[]; readonly showName: boolean }): React.JSX.Element {
-  return (
-    <div data-remaining-account={account.id} className="flex flex-col gap-[5px]">
-      {showName && <span className="truncate text-ui-md font-semibold text-mg-body">{account.provider} · {account.alias}</span>}
-      {account.apiBilled ? <BudgetRow account={account} history={history} period={period} /> : <WindowMeters accountId={account.id} />}
-    </div>
-  );
-}
-
-function WindowMeters({ accountId }: { readonly accountId: string }): React.JSX.Element {
-  const t = useT();
-  const info = useWorkbenchStore((s) => s.usageByAccount[accountId] ?? null);
-  const weeklyCap = useWorkbenchStore((s) => weeklyWarnPctOf(s.settings.weeklyWarnPctByAccount, accountId));
-  if (info === null) return <p className="text-ui-sm text-mg-muted">{t('accountsUsage.windowsNoData')}</p>;
-  const now = Date.now();
-  return (
-    <div className="grid grid-cols-2 gap-[14px]">
-      <MeterRow data="fiveHour" label={t('accountsUsage.fiveHour')} meter={windowMeter(info.fiveHour)} reset={formatResetAbsolute(info.fiveHour.resetsAt, now, false)} />
-      <MeterRow data="sevenDay" label={t('accountsUsage.sevenDay')} meter={windowMeter(info.sevenDay, weeklyThresholds(weeklyCap))} reset={formatResetAbsolute(info.sevenDay.resetsAt, now, true)} />
-    </div>
-  );
-}
-
-function MeterRow({ data, label, meter, reset }: { readonly data: string; readonly label: string; readonly meter: Meter; readonly reset: string }): React.JSX.Element {
-  const t = useT();
-  return (
-    <div data-meter={data} data-remaining={meter.remainingPct} data-severity={meter.severity} className="flex min-w-0 flex-col gap-[3px] text-ui-sm">
-      <div className="flex items-baseline justify-between gap-[8px]">
-        <span className="text-mg-sec">{label}</span>
-        <span className="text-ui-title font-semibold tabular-nums text-mg-text">{t('accountsUsage.remaining.left', { pct: meter.remainingPct })}</span>
-      </div>
-      <MeterBar label={label} usedPct={meter.usedPct} severity={meter.severity} />
-      <div className="flex justify-between text-mg-muted">
-        <SeverityNote severity={meter.severity} />
-        <span>{t('accountsUsage.resets', { when: reset })}</span>
-      </div>
-    </div>
-  );
-}
 
 function MeterBar({ label, usedPct, severity }: { readonly label: string; readonly usedPct: number; readonly severity: UsageSeverity }): React.JSX.Element {
   const t = useT();
@@ -98,7 +47,7 @@ function MeterBar({ label, usedPct, severity }: { readonly label: string; readon
 }
 
 // El color de estado nunca va solo: lleva icono y texto.
-function SeverityNote({ severity }: { readonly severity: UsageSeverity }): React.JSX.Element {
+export function SeverityNote({ severity }: { readonly severity: UsageSeverity }): React.JSX.Element {
   const t = useT();
   if (severity === 'ok') return <span />;
   const critical = severity === 'critical';
@@ -110,7 +59,8 @@ function SeverityNote({ severity }: { readonly severity: UsageSeverity }): React
   );
 }
 
-function BudgetRow({ account, history, period }: { readonly account: Account; readonly history: UsageHistory; readonly period: readonly DayKey[] }): React.JSX.Element {
+// El gasto de una cuenta de clave de API frente a su presupuesto (o el gasto solo, si no tiene precio indicado).
+export function BudgetRow({ account, history, period }: { readonly account: Account; readonly history: UsageHistory; readonly period: readonly DayKey[] }): React.JSX.Element {
   const t = useT();
   const monthly = useWorkbenchStore((s) => s.settings.planPriceMicroUsdByAccount[account.id] ?? null);
   const spent = useMemo(
@@ -132,17 +82,23 @@ function BudgetRow({ account, history, period }: { readonly account: Account; re
   );
 }
 
-export function TopSection({ metrics, accounts }: { readonly metrics: AccountMetrics; readonly accounts: AccountsBreakdown | null }): React.JSX.Element {
+// `stacked`: modelo y proyecto uno bajo el otro (la columna estrecha de la página de una cuenta) en vez de en columnas.
+export function TopSection({ metrics, accounts, stacked = false }: { readonly metrics: AccountMetrics; readonly accounts: AccountsBreakdown | null; readonly stacked?: boolean }): React.JSX.Element {
   const t = useT();
   const cost = new Map(metrics.models.map((row) => [row.model, row.costMicroUsd]));
   const costText = (id: string): string => priceText(t, cost.get(id));
   return (
-    <div className={`grid gap-[18px] ${accounts === null ? 'grid-cols-2' : 'grid-cols-3'}`}>
+    <div className={`grid gap-[18px] ${topColumns(stacked, accounts !== null)}`}>
       {accounts !== null && <AccountsBars accounts={accounts} total={metrics.tokens} />}
       <RankedBars title={t('accountsUsage.models.title')} data="models" rows={rankedRows(metrics.models.map((row) => [row.model, row.tokens]), metrics.tokens)} labelOf={(id) => id} extraOf={costText} />
       <RankedBars title={t('accountsUsage.admin.projects')} data="projects" rows={rankedRows(metrics.projects, metrics.tokens)} labelOf={projectLabel} />
     </div>
   );
+}
+
+function topColumns(stacked: boolean, withAccounts: boolean): string {
+  if (stacked) return 'grid-cols-1';
+  return withAccounts ? 'grid-cols-3' : 'grid-cols-2';
 }
 
 function AccountsBars({ accounts, total }: { readonly accounts: AccountsBreakdown; readonly total: number }): React.JSX.Element {

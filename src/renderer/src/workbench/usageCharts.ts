@@ -1,6 +1,6 @@
 import { costMicroUsd, modelOfKey } from '@shared/modelPricing';
 import type { UsageWindowInfo } from '@shared/usage';
-import { addModelUsage, EMPTY_MODEL_USAGE, modelUsageTokens, type AccountUsageHistory, type DailyDetail, type DayKey, type ModelUsage } from '@shared/usageHistory';
+import { addModelUsage, EMPTY_MODEL_USAGE, modelUsageTokens, type AccountUsageHistory, type DailyDetail, type DailyWindows, type DayKey, type ModelUsage } from '@shared/usageHistory';
 import { planValueOf } from './accountMetrics';
 import { severityForPct, type UsageSeverity, type UsageThresholds } from './usageView';
 
@@ -217,6 +217,41 @@ export function budgetMeter(spentMicroUsd: number, monthlyBudgetMicroUsd: number
   if (value === null || value.planCostMicroUsd === 0) return null;
   const usedPct = Math.floor((spentMicroUsd * PERCENT) / value.planCostMicroUsd);
   return { spentMicroUsd, budgetMicroUsd: value.planCostMicroUsd, usedPct, severity: severityForPct(usedPct) };
+}
+
+function assertCanvas(width: number, height: number): void {
+  if (!Number.isFinite(width) || width <= 0) throw new Error(`Ancho de lienzo no valido: ${width}`);
+  if (!Number.isFinite(height) || height <= 0) throw new Error(`Alto de lienzo no valido: ${height}`);
+}
+
+// Altura (px, medida desde arriba) de un % en un lienzo de `height` px: el 0 % es la base y el 100 %, el borde de arriba.
+// Sirve para la raya del tope y para los picos. Fuera de 0..100 se recorta.
+export function capLineY(capPct: number, height: number): number {
+  if (!Number.isFinite(capPct)) throw new Error(`Porcentaje no valido: ${capPct}`);
+  assertCanvas(1, height);
+  return height - (height * Math.min(PERCENT, Math.max(0, capPct))) / PERCENT;
+}
+
+// Puntos `x,y` de la línea de picos: uno por día en el centro de su columna. Un día sin lectura (`null`) no pone punto.
+export function peakPolyline(peaks: readonly (number | null)[], width: number, height: number): string {
+  assertCanvas(width, height);
+  const step = width / peaks.length;
+  return peaks.flatMap((peak, index) => (peak === null ? [] : [`${((index + 0.5) * step).toFixed(1)},${capLineY(peak, height).toFixed(1)}`])).join(' ');
+}
+
+// El pico de la ventana semanal de cada día del periodo (`null` = sin lectura ese día); `null` entero si ningún día la trae:
+// sin picos no se dibuja la línea.
+export function weeklyPeaksOf(windows: readonly DailyWindows[], period: readonly DayKey[]): readonly (number | null)[] | null {
+  const peakByDay = new Map(windows.map((window) => [window.day, window.sevenDayMax]));
+  const peaks = period.map((day) => peakByDay.get(day) ?? null);
+  return peaks.some((peak) => peak !== null) ? peaks : null;
+}
+
+// Los días del periodo en que la cuenta llegó a algún tope (de 5 h, semanal u otro).
+export function limitDaysOf(detail: readonly DailyDetail[], period: readonly DayKey[]): ReadonlySet<DayKey> {
+  const inPeriod = new Set(period);
+  const hit = (day: DailyDetail): boolean => inPeriod.has(day.day) && day.limits.fiveHour + day.limits.weekly + day.limits.other > 0;
+  return new Set(detail.filter(hit).map((day) => day.day));
 }
 
 // Día corto para ejes, tooltips y tablas («lun, 9 nov»). Se formatea la FECHA en UTC: no se corre con la zona.

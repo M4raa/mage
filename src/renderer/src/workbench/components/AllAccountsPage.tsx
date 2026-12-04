@@ -7,7 +7,7 @@ import { useWorkbenchStore } from '../workbenchStore';
 import { useT } from '../../i18n/uiLanguage';
 import { formatInteger } from '../../i18n/format';
 import { detailOf, useMetrics } from './accountsUsageData';
-import { Question } from './AccountDetailPage';
+import { Question } from './AccountUsagePage';
 import { AccountsLedger } from './AccountsLedger';
 import { TopList } from './AccountUsageSections';
 import { RecommendationStrip } from './RecommendationStrip';
