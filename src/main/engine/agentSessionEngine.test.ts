@@ -14,7 +14,7 @@ function withEngine(encode: ((requestId: string, request: EngineRequest) => unkn
 
 const engineResponses = (events: ReadonlyArray<{ kind: string }>) => events.filter((event) => event.kind === 'engine_response');
 
-describe('AgentSession: id propio del mensaje (F4.4)', () => {
+describe('AgentSession: id propio del mensaje', () => {
   it('sendUserMessage_withMessageId_passesItToAdapter', () => {
     const base = fakeAdapter();
     const encodeUserMessage = vi.fn((text: string) => ({ text }));
@@ -28,7 +28,7 @@ describe('AgentSession: id propio del mensaje (F4.4)', () => {
   });
 });
 
-describe('AgentSession: peticiones al motor (F4.4/F4.5)', () => {
+describe('AgentSession: peticiones al motor', () => {
   it('engineRequest_withoutProcess_emitsProcessNotRunning', () => {
     const h = withEngine();
 

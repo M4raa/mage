@@ -76,7 +76,7 @@ describe('invariante de claves de API', () => {
 });
 
 // La unica redireccion de endpoint permitida, solo de pruebas (agentEnv.ts, decideTestAnthropicBaseUrl).
-describe('invariante de claves de API: T6', () => {
+describe('invariante de claves de API', () => {
   const TEST_URL = 'http://127.0.0.1:4567';
   let previousTestUrl: string | undefined;
   beforeEach(() => {

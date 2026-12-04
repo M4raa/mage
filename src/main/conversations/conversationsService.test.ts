@@ -210,7 +210,7 @@ describe('ConversationsService.listConversations', () => {
   });
 });
 
-describe('ConversationsService con el runtime propio (P-032 R4)', () => {
+describe('ConversationsService con el runtime propio', () => {
   it('listConversations_runtime_salenConLaCuentaQueLista', () => {
     const runtime = join('/datos', 'runtime', 'projects');
     const folder = join(runtime, 'C--proj');

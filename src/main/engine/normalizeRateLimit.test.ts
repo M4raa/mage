@@ -103,7 +103,7 @@ const PAYLOAD_MEDIDO = {
   },
 };
 
-describe('normalizeRawEvent - rate_limit_event medido (Fase 9, S3)', () => {
+describe('normalizeRawEvent - rate_limit_event medido', () => {
   const evento = (extra: Record<string, unknown>): Record<string, unknown> => ({ type: 'rate_limit_event', ...extra });
 
   it('rateLimitEvent_payloadMedido_emiteUsageLimitsYNoAvisoDeLimite', () => {

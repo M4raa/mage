@@ -7,7 +7,7 @@ function withEncode(encodeSteer: ProviderAdapter['encodeSteer']) {
   return harness({ plans: base.plans, adapter: { ...base.adapter, encodeSteer } });
 }
 
-describe('AgentSession directo (F4.1)', () => {
+describe('AgentSession directo', () => {
   it('steerUserMessage_adapterSinEncodeSteer_lanzaConElMessageId', () => {
     const h = harness();
     h.session.start();

@@ -228,7 +228,7 @@ describe('OAuth del runtime', () => {
   });
 });
 
-describe('McpLoginRegistry (D3)', () => {
+describe('McpLoginRegistry', () => {
   it('register_sameServerTwice_joinsTheFirst', () => {
     const registry = new McpLoginRegistry({ openUrl: async () => undefined, newId: () => 'l1' });
 

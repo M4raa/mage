@@ -108,7 +108,7 @@ describe('ProviderAccountService', () => {
     expect(() => setup().service.create(params)).toThrow(error);
   });
 
-  it.each(['claude', 'codex', 'agy'] as const)('create_%sPorApiConBovedaNoUsable_lanzaElMensajeD1SinCrearCarpetaNiEntrada', (providerId) => {
+  it.each(['claude', 'codex', 'agy'] as const)('create_%sPorApiConBovedaNoUsable_lanzaElMensajeDeLaBovedaSinCrearCarpetaNiEntrada', (providerId) => {
     const { service, files, deps } = setup('No se puede crear ni usar esta cuenta de API: el llavero seguro de Linux está bloqueado.');
     const createClaudeDir = vi.fn(deps.createClaudeDir);
     const strict = new ProviderAccountService({ ...deps, createClaudeDir });

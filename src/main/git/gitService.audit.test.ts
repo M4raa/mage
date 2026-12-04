@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { createGitService } from './gitService';
 
-describe('A08 — autorización ante caché de estado git', () => {
-  it('A08_status_cacheDeCuentaAutorizada_noAutorizaOtraCuenta', async () => {
+describe('autorización ante caché de estado git', () => {
+  it('status_cacheDeCuentaAutorizada_noAutorizaOtraCuenta', async () => {
     const service = createGitService({
       findBin: () => 'git', findRepoRoot: (cwd) => cwd, baseEnv: {}, now: () => 0, statMtime: () => null, byteLength: () => 0,
       isTrusted: (_cwd, account) => account === 'trusted',
@@ -14,7 +14,7 @@ describe('A08 — autorización ante caché de estado git', () => {
 });
 
 
-it('A08_revocarConfianza_noReutilizaCacheYSuConcesionEsInmediata', async () => {
+it('revocarConfianza_noReutilizaCacheYSuConcesionEsInmediata', async () => {
   let trusted = true;
   let commands = 0;
   const service = createGitService({ findBin: () => 'git', findRepoRoot: cwd => cwd, baseEnv: {}, now: () => 0, statMtime: () => null, byteLength: () => 0,
@@ -28,7 +28,7 @@ it('A08_revocarConfianza_noReutilizaCacheYSuConcesionEsInmediata', async () => {
   expect(commands).toBe(1);
 });
 
-it('A08_lecturaEnVuelo_noEntregaLaPromesaAOtraCuentaSinConfianza', async () => {
+it('lecturaEnVuelo_noEntregaLaPromesaAOtraCuentaSinConfianza', async () => {
   let release!: (value: string) => void;
   const pending = new Promise<string>(resolve => { release = resolve; });
   let commands = 0;

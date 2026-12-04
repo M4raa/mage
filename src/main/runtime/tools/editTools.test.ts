@@ -34,7 +34,7 @@ describe('Write', () => {
   });
 });
 
-describe('Write con lo leido (B10, D5)', () => {
+describe('Write con lo leido', () => {
   const withLedger = (): EditToolsDeps => ({ ...deps, ledger: new ReadLedger(process.platform) });
 
   it('write_existingFileNotRead_failsAndKeepsContent', async () => {

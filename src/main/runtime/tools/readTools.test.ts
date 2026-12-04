@@ -130,7 +130,7 @@ describe('Grep', () => {
 });
 
 // Aunque la puerta fallara, un patron que sale de la carpeta de busqueda no devuelve nada de fuera.
-describe('Glob y Grep fuera del proyecto (C2)', () => {
+describe('Glob y Grep fuera del proyecto', () => {
   const insideCtx = (): ToolContext => ({ cwd: join(dir, 'proj'), extraDirs: [], signal: new AbortController().signal });
 
   beforeEach(() => {

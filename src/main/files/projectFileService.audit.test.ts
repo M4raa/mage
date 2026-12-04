@@ -29,8 +29,8 @@ function linkedFixture() {
   symlinkSync(outside, join(cwd, 'linked'), process.platform === 'win32' ? 'junction' : 'dir');
   return { cwd, outside };
 }
-describe('A04 — frontera del panel de archivos', () => {
-  it('A04_panelDeArchivos_junctionExterno_exigeAprobacion', () => {
+describe('frontera del panel de archivos', () => {
+  it('panelDeArchivos_junctionExterno_exigeAprobacion', () => {
     const { cwd, outside } = linkedFixture();
     const service = new ProjectFileService({
       isRegularFile,
@@ -58,7 +58,7 @@ function diskService(approved: (path: string) => boolean = () => false) {
     writeFile: (p, content) => writeFileSync(p, content), mtimeMs: (p) => existsSync(p) ? statSync(p).mtimeMs : null,
     byteLength: (p) => statSync(p).size, isAllowedOutsideCwd: () => false, isApprovedOutside: approved, isTouchedByConversation: () => false, ...mediaDeps });
 }
-describe('A04 — regresiones con sistema de archivos real', () => {
+describe('regresiones con sistema de archivos real', () => {
   it('enlaceInterno_conservaLecturaYCompareAndSwap', () => {
     const { cwd } = linkedFixture();
     mkdirSync(join(cwd, 'inside')); writeFileSync(join(cwd, 'inside', 'note.txt'), 'interno');

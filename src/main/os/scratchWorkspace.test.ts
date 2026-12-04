@@ -6,7 +6,7 @@ import { localized } from '@shared/i18n/localizedText';
 import { join, resolve } from 'node:path';
 import { ensureWorkingDirectory, localScratchRoot, scratchWorkspacePaths, workspaceTrusted } from './scratchWorkspace';
 
-describe('R32 / D4', () => {
+describe('scratchWorkspace', () => {
  it('nuevosBorradores_salenDelTemporalYDelPerfilItinerante', () => {
    const root = localScratchRoot({ platform: 'win32', home: 'C:/Users/u', userData: 'C:/Roaming/mage', temp: 'C:/Temp', env: { LOCALAPPDATA: 'C:/Local' } });
    expect(root.replaceAll('\\', '/')).toMatch(/^C:\/Local\//);
@@ -30,7 +30,7 @@ describe('R32 / D4', () => {
 });
 
 
-it('R30_alias8_3_usaLaRutaRealYNoLaClaveLexica', () => {
+it('alias8_3_usaLaRutaRealYNoLaClaveLexica', () => {
  const original = mkdtempSync(join(tmpdir(), 'mage-trust-012-'));
  const canonical = realpathSync.native(original);
  try {

@@ -584,7 +584,7 @@ describe('SettingsStore — ajuste de Artifact retirado', () => {
   });
 });
 
-describe('SettingsStore — permisos desde la terminal (D3)', () => {
+describe('SettingsStore — permisos desde la terminal', () => {
   it('load_sinCampoHostPermissionAnswers_apagado', () => {
     const { hostPermissionAnswers: _omitted, ...withoutField } = VALID;
     const store = new SettingsStore(deps({ readFile: () => JSON.stringify(withoutField) }));

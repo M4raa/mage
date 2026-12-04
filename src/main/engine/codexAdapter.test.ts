@@ -206,7 +206,7 @@ describe('CodexAdapter: arranque (codex app-server, sin verificar)', () => {
     });
   });
 
-  describe('mageCaller (D-M6)', () => {
+  describe('mageCaller', () => {
     const credential = 'd'.repeat(64);
     const withCaller = (forwardToCodexMcp: boolean): LaunchParams => ({
       ...launch,
@@ -910,7 +910,7 @@ describe('CodexAdapter: directo (turn/steer)', () => {
   });
 });
 
-describe('CodexAdapter: id propio del mensaje (F4.4)', () => {
+describe('CodexAdapter: id propio del mensaje', () => {
   function withThread(): { adapter: CodexAdapter; requests: Rpc[] } {
     const adapter = codex();
     const requests = handshake(adapter);
@@ -958,7 +958,7 @@ describe('CodexAdapter: id propio del mensaje (F4.4)', () => {
   });
 });
 
-describe('CodexAdapter: peticiones al motor (F4.4/F4.5)', () => {
+describe('CodexAdapter: peticiones al motor', () => {
   function withThread(): CodexAdapter {
     const adapter = codex();
     answer(adapter, handshake(adapter), 'thread/start', fixture('thread-start'));

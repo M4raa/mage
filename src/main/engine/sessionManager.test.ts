@@ -397,7 +397,7 @@ describe('SessionManager tras conversation_reset', () => {
   });
 });
 
-describe('SessionManager: directo (F4.1)', () => {
+describe('SessionManager: directo', () => {
   it('steerMessage_sesionSinSteer_lanzaConElSessionId', () => {
     const h = harness();
     const id = h.manager.create(params(), h.sink);

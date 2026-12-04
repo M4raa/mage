@@ -446,7 +446,7 @@ describe('ProjectFileService — planes del CLI (fuera del cwd)', () => {
   });
 });
 
-describe('ProjectFileService — fuera del cwd aprobado por el usuario (P-028, 15)', () => {
+describe('ProjectFileService — fuera del cwd aprobado por el usuario', () => {
   const aprobado = { isApprovedOutside: (p: string) => p === OUTSIDE };
 
   it('read_fueraAprobado_devuelveElContenido', () => {

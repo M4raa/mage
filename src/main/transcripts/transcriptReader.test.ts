@@ -87,7 +87,7 @@ describe('groupIntoBatches', () => {
     expect(batches.at(-1)?.rawLineNumber).toBe(6);
   });
 
-  it('reanudacion_I5_siguenLosRecuentosDesdeLaPosicionDada_noReinicianA0', async () => {
+  it('reanudacion_siguenLosRecuentosDesdeLaPosicionDada_noReinicianA0', async () => {
     // Simula un refresco (tail) que empieza donde la lectura anterior se quedo: 1000 lineas ya
     // contadas, la ultima siendo la linea fisica 1000, y esta pasada solo trae 2 lineas nuevas.
     const lines = [okEntry(1000), okEntry(1001)]; // lineas fisicas 1001 y 1002
@@ -99,7 +99,7 @@ describe('groupIntoBatches', () => {
     expect(last?.rawLineNumber).toBe(1002);
   });
 
-  it('reanudacion_I5_sinLineasNuevas_conservaLaPosicionDeReanudacion', async () => {
+  it('reanudacion_sinLineasNuevas_conservaLaPosicionDeReanudacion', async () => {
     // El fichero no cambio desde el ultimo refresco: 0 lineas nuevas, la posicion no debe caer a 0.
     const batches = await collectBatches([], 10, 1000, 1000);
 
