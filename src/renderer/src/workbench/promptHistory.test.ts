@@ -22,14 +22,19 @@ describe('sentPrompts', () => {
 });
 
 describe('historyUp', () => {
-  it('historyUp_borradorVacio_traeElUltimoConCursorAlPrincipio', () => {
+  it('historyUp_borradorVacio_traeElUltimoConCursorAlFinal', () => {
     const move = historyUp(['b', 'a'], IDLE_PROMPT_HISTORY, caretEnd(''));
-    expect(move).toEqual({ state: { index: 0, savedDraft: '' }, text: caretStart('b') });
+    expect(move).toEqual({ state: { index: 0, savedDraft: '' }, text: caretEnd('b') });
   });
 
-  it('historyUp_mostrandoUno_traeElAnterior', () => {
+  it('historyUp_mostrandoUno_traeElAnteriorConCursorAlFinal', () => {
     const move = historyUp(['b', 'a'], browsingAt(0, 'borrador'), caretStart('b'));
-    expect(move).toEqual({ state: { index: 1, savedDraft: 'borrador' }, text: caretStart('a') });
+    expect(move).toEqual({ state: { index: 1, savedDraft: 'borrador' }, text: caretEnd('a') });
+  });
+
+  it('historyUp_mensajeMultilinea_dejaElCursorAlFinalDelTextoEntero', () => {
+    const move = historyUp(['uno\ndos\ntres'], IDLE_PROMPT_HISTORY, caretEnd(''));
+    expect(move?.text).toEqual(caretEnd('uno\ndos\ntres'));
   });
 
   it('historyUp_enElMasAntiguo_null', () => {

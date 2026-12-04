@@ -14957,7 +14957,18 @@ const CHECKS = [
           pasos.push(await borrador());
         }
         const ok = JSON.stringify(pasos) === JSON.stringify(['segundo', 'primero', 'primero', 'segundo', '']);
-        return { ok, detail: JSON.stringify(pasos) };
+        // El cursor queda al final de lo recuperado, también en un mensaje de varias líneas: lo que se teclea va detrás.
+        await page.evaluate((id) => {
+          const st = window.__mageDev.store;
+          const multilinea = { kind: 'user', id: 'vg-hist-3', text: 'uno\ndos', time: '10:00', attachments: [], nativeId: null };
+          st.setState({ blocksByChat: { ...st.getState().blocksByChat, [id]: [multilinea] } });
+        }, tabId);
+        await page.keyboard.press('ArrowUp');
+        await page.waitForTimeout(CONFIG.settleMs);
+        await page.keyboard.type('X');
+        await page.waitForTimeout(CONFIG.settleMs);
+        const conCursor = await borrador();
+        return { ok: ok && conCursor === 'uno\ndosX', detail: JSON.stringify({ pasos, conCursor }) };
       } finally {
         await page.evaluate((id) => window.__mageDev.store.getState().closeTab(id), tabId);
       }
