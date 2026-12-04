@@ -12460,6 +12460,38 @@ const CHECKS = [
     },
   },
   {
+    // Al pasar el ratón por el indicador de uso sale el emergente y NADA más: el tooltip («Abrir Cuentas y consumo») se
+    // taparía con él. Ausencia medida con la espera de TooltipLayer (350 ms) holgadamente cumplida y con la precondición de
+    // que no hubiera ya otra burbuja; el nombre accesible del indicador se conserva.
+    name: 'Uso: al pasar el ratón sale el emergente sin tooltip encima',
+    async run(page) {
+      const disparador = page.locator('[data-usage-summary]').first();
+      if ((await disparador.count()) === 0) return { ok: false, detail: 'sin indicador de uso en la barra' };
+      await page.mouse.move(0, 0);
+      await page.evaluate(() => document.dispatchEvent(new PointerEvent('pointerout', { bubbles: true })));
+      await page.waitForTimeout(CONFIG.settleMs);
+      const previas = await page.locator('[role="tooltip"]').count();
+      await disparador.hover();
+      await page.locator('[data-usage-popover="true"]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+      await page.waitForTimeout(1000);
+      const medido = await page.evaluate(() => {
+        const trigger = document.querySelector('[data-usage-summary]');
+        const popover = document.querySelector('[data-usage-popover="true"]');
+        return {
+          tooltips: document.querySelectorAll('[role="tooltip"]').length,
+          dataTip: trigger?.getAttribute('data-tip') ?? null,
+          ariaLabel: trigger?.getAttribute('aria-label') ?? null,
+          apiBilled: trigger?.getAttribute('aria-label') === null,
+          emergenteVisible: popover !== null && popover.parentElement !== null && getComputedStyle(popover.parentElement).opacity === '1',
+        };
+      });
+      await page.mouse.move(0, 0);
+      const ok = previas === 0 && medido.tooltips === 0 && medido.dataTip === null && medido.emergenteVisible
+        && (medido.apiBilled || (medido.ariaLabel ?? '').length > 0);
+      return { ok, detail: JSON.stringify({ previas, ...medido }) };
+    },
+  },
+  {
     name: 'Popovers: los popovers de / y @ salen encima de su carácter, no en el borde de la fila',
     async run(page) {
       await openTemporaryConversation(page);
