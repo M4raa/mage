@@ -1,4 +1,4 @@
-// Spike de F4.6 (carril K, punto de control K10): keep-alive de la caché de Claude con el coordinador REAL de Mage (spike/keepalive-claude-entry.ts,
+// Spike: keep-alive de la caché de Claude con el coordinador REAL de Mage (spike/keepalive-claude-entry.ts,
 // empaquetado aquí con esbuild) y Claude REAL, sin servidor falso.
 //   node spike/keepalive-claude.mjs --build-only                       solo empaqueta la entrada (comprueba que compila; sin CLI)
 //   node spike/keepalive-claude.mjs [--long] [--big-chars <n>] [--out <fichero>]

@@ -1,4 +1,4 @@
-// Spike del punto de control cp/M-04 (carril M): el REGISTRO del servidor MCP de Mage en los CLI de verdad.
+// Spike: el REGISTRO del servidor MCP de Mage en los CLI de verdad.
 // Con el código REAL de `src/main/mcpServer/registration.ts` (empaquetado aquí con esbuild) construye los argumentos de
 // `claude mcp add` y `codex mcp add` y los ejecuta contra un CLAUDE_CONFIG_DIR y un CODEX_HOME temporales y VACÍOS, con un
 // Mage construido (`out/main/index.js`) sin ventanas como destino del servidor. Turnos REALES: 0 (no se envía ningún prompt; sin

@@ -1,4 +1,4 @@
-// Benchmark F0-B (H3 de la devolución 13): peticiones al modelo de una sesión de Claude, leídas de la
+// Benchmark: peticiones al modelo de una sesión de Claude, leídas de la
 // transcripción que escribe el propio CLI en su config dir (igual en R2 y R3). Cada petición a la API es
 // un `message.id` del asistente; el CLI escribe una entrada por bloque de contenido con el mismo id y el
 // mismo `usage`, así que se agrupan por id. Así se separa el contexto fijo (la PRIMERA petición) del

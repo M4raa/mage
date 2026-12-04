@@ -1,4 +1,4 @@
-// Spike: ¿de donde se leen los MODOS DE PERMISO de cada CLI? (respuesta 18 del usuario: los modos
+// Spike: ¿de donde se leen los MODOS DE PERMISO de cada CLI? (los modos
 // tienen que salir del CLI, no de una lista fija de Mage). Es la medicion en la que se apoya
 // `src/main/engine/permissionModes.ts`. Medido el 2026-10-01 contra claude 2.1.286, agy 1.2.14 y
 // codex-cli 0.144.4 (sin cuenta).

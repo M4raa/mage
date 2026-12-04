@@ -1,4 +1,4 @@
-// Mage — Spike S1 del plan P-026.
+// Mage — Spike del `init` del CLI de Claude.
 // Objetivo: medir lo que el CLI contesta a `initialize` SIN mandar ningun turno (coste cero):
 //   1. `models` en headless (entradas y campos).
 //   2. `current_permission_mode` sin `--permission-mode`.
@@ -8,18 +8,18 @@
 //   6. Con CLAUDE_CONFIG_DIR=~/.claude/mage-private: si faltan las skills de plugin en `commands`.
 //   7. Cuanto tarda del spawn al `control_response`.
 //
-// Modo `--mcp` (P-028 fase 2, grupo F): mide sin turno
+// Modo `--mcp`: mide sin turno
 //   M1. si `mcp_status` contesta antes del primer turno y con que campos (solo NOMBRES de clave de
 //       `config`: sus valores llevan `env`/`headers` y no se imprimen nunca);
 //   M2. si aparecen los conectores de claude.ai y con que nombre/estado/scope;
 //   M3. si `mcp_toggle`/`mcp_reconnect` contestan (con un nombre que no existe: no cambia nada real);
 //   M4. si el CLI acepta un `--mcp-config` con una clave de nivel superior propia de Mage.
 //
-// Modo `--bypass` (0.1.1 R2, punto 6): si el CLI ARRANCA en `bypassPermissions` con
+// Modo `--bypass`: si el CLI ARRANCA en `bypassPermissions` con
 // `--allow-dangerously-skip-permissions --permission-mode bypassPermissions` (lo que haria Mage con ese
 // modo por defecto en Ajustes) y que modo reporta `initialize`.
 //
-// Modo `--mcp-auth <servidor> [--config-dir <dir>] [--wait <s>]` (0.1.1 R2, punto 18): pide
+// Modo `--mcp-auth <servidor> [--config-dir <dir>] [--wait <s>]`: pide
 // `mcp_authenticate` para ese servidor y registra la forma de la respuesta (de `authUrl` solo origen,
 // ruta y NOMBRES de parametro), si el puerto de callback local escucha y el `mcp_status` del servidor
 // cada 5 s hasta `--wait` (60 s por defecto). NO abre el navegador ni completa el OAuth: sin callback

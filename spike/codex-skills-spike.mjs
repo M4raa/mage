@@ -1,4 +1,4 @@
-// Punto de control (b), C2 (carril P): ¿dónde lee Codex 0.164.0 las skills SUELTAS? Pone una skill de sonda en cada sitio candidato
+// ¿Dónde lee Codex 0.164.0 las skills SUELTAS? Pone una skill de sonda en cada sitio candidato
 // (CODEX_HOME/skills, ~/.agents/skills, ~/.codex/skills, <repo>/.agents/skills y <repo>/.codex/skills) y pregunta a `codex app-server`
 // con `skills/list` cuáles ve y con qué `scope`. Es una MEDICIÓN, no una afirmación: ninguna sonda visible no es un fallo.
 // Sin turnos de modelo y sin cuenta (`skills/list` no habla con ningún modelo; si exigiera sesión, lo dice y para). Todo vive bajo

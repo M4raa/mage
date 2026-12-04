@@ -1,4 +1,4 @@
-// Spike de F4.4/F4.5/U13 (carril K, punto de control K10): rewind, copia, divergir, borrar con copias y actualizar un hilo
+// Spike: rewind, copia, divergir, borrar con copias y actualizar un hilo
 // legacy de Codex con el código REAL de Mage (CodexAdapter, SessionCoordinator, RewindCoordinator, codexThreadTurnsList,
 // CodexHistoryService, deleteCodexConversation, updateLegacyCodexThread) contra el CLI REAL. Lo empaqueta y lo lanza
 // `rewind-codex.mjs`. Reutiliza el montaje de `rewind-claude-entry.ts` (mismo coordinador, distinto adapter).
@@ -216,7 +216,7 @@ async function divergeAndFork(rig: Rig, live: Live, f1: Rec): Promise<void> {
   f1.forkThreadId = diverged.ok && diverged.value.kind === 'codex' ? diverged.value.threadId : null;
 }
 
-// El fork reanudado contesta lo mismo que T3; el original no se deja borrar con copias (X-3); al final se borran los dos.
+// El fork reanudado contesta lo mismo que T3; el original no se deja borrar con copias; al final se borran los dos.
 async function forkQuestionAndDeletes(rig: Rig, home: string, cwd: string, threadId: string, history: CodexHistoryService, f1: Rec): Promise<void> {
   const forkId = typeof f1.forkThreadId === 'string' ? f1.forkThreadId : null;
   if (forkId === null) return;

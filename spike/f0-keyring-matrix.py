@@ -1,4 +1,4 @@
-"""F0.5c: bus privado, llavero desechable y watchdog FUERA del hilo Electron."""
+"""Bus privado, llavero desechable y watchdog FUERA del hilo Electron."""
 import json
 import os
 from pathlib import Path

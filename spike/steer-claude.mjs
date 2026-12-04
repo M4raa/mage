@@ -1,4 +1,4 @@
-// Spike de F4.1 (carril G): el directo de Claude con el código REAL de Mage (ClaudeAdapter) contra el CLI real y un servidor Anthropic FALSO: sin cuota. Tres casos: absorbido en el turno, turno propio y con un permiso pendiente.
+// Spike: el directo de Claude con el código REAL de Mage (ClaudeAdapter) contra el CLI real y un servidor Anthropic FALSO: sin cuota. Tres casos: absorbido en el turno, turno propio y con un permiso pendiente.
 //   node spike/steer-claude.mjs --build-only   solo empaqueta la entrada (comprueba que compila; sin CLI)
 //   node spike/steer-claude.mjs                lanza `claude` tres veces contra el servidor falso (clave falsa, carpetas temporales)
 // Sale con 1 si algo no da lo esperado.

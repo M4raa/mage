@@ -1,9 +1,9 @@
-// Punto de control (a) de la biblioteca de capacidades (carril P). Recorre el ciclo instalar, desactivar, activar, actualizar y
+// Spike de la biblioteca de capacidades. Recorre el ciclo instalar, desactivar, activar, actualizar y
 // quitar con el CÓDIGO DE PRODUCCIÓN de `LibraryService` (spike/library-entry.ts, empaquetado aquí con esbuild) contra los CLI
 // REALES de Claude Code y Codex, con un config dir y un CODEX_HOME DESECHABLES bajo `os.tmpdir()`. Mide por primera vez, de
 // punta a punta: M1 `claude plugin marketplace add <url>#v2.2.3` fija la versión; M2 `codex plugin marketplace add --ref`;
 // M3 `claude plugin install ecc@ecc` y `codex plugin add ecc@ecc`; M4 `claude mcp add` con un nombre ocupado falla y no lo
-// sobrescribe (D-P6); M5 `cmd /c npx …` como servidor MCP en Windows; M6 lo instalado se ve en la sesión SIGUIENTE (D-P7).
+// sobrescribe; M5 `cmd /c npx …` como servidor MCP en Windows; M6 lo instalado se ve en la sesión SIGUIENTE.
 // Uso:  node spike/library-spike.mjs [claude|codex ...] [--turn]     (sin motores, los dos; --turn gasta UN turno por motor)
 //       node spike/library-spike.mjs --build-only                    (compila e importa la entrada; no toca ningún CLI)
 // Turnos (solo con --turn): Claude (haiku) necesita `MAGE_SPIKE_ANTHROPIC_API_KEY` (una clave de API DESECHABLE; se pone como

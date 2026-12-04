@@ -1,4 +1,4 @@
-// Benchmark F0-B, ruta R2: el protocolo headless DIRECTO de Claude, sin Mage, con los mismos BASE_ARGS que
+// Benchmark, ruta R2: el protocolo headless DIRECTO de Claude, sin Mage, con los mismos BASE_ARGS que
 // claudeAdapter (stream-json). Mismo modelo y esfuerzo que R3 (haiku/low), permisos concedidos por el
 // conductor igual que los concede el harness en R3, y perfil desechable sin credenciales del usuario.
 import { spawn } from 'node:child_process';

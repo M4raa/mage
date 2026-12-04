@@ -1,4 +1,4 @@
-// Spike de F4.1: el directo de Claude con el código REAL de Mage (ClaudeAdapter) contra el CLI real y un servidor Anthropic
+// Spike: el directo de Claude con el código REAL de Mage (ClaudeAdapter) contra el CLI real y un servidor Anthropic
 // FALSO (sin cuota, clave falsa). Lo empaqueta y lo lanza `steer-claude.mjs`. La salida solo lleva outcomes y recuentos.
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';

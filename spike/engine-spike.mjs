@@ -181,7 +181,7 @@ function handleEvent(child, event, resolveTurn) {
     }
     return;
   }
-  // S3 de la Fase 9: la forma REAL de `rate_limit_event`. El fuente (spec) dice que se emite en CADA
+  // La forma REAL de `rate_limit_event`. El fuente (spec) dice que se emite en CADA
   // cambio de estado, incluido `status: 'allowed'`, asi que un turno normal deberia traerlo sin
   // necesidad de agotar la suscripcion. Se guarda el primero ENTERO: hasta hoy normalize.ts lo
   // reconocia y tiraba el payload (`resetsAtMs: null`).
@@ -313,7 +313,7 @@ function printVerdict({ before, after, apiKeyAbsent, exitCode }) {
   // informativo: es un entero grueso con lag, no se mueve con una llamada pequena de haiku.
   // Se compara el DELTA, no el valor absoluto: una cuenta con gasto historico de Console (o con
   // creditos ya consumidos) tiene un `amount_minor` > 0 que no dice nada de ESTE turno. Con el
-  // absoluto, el criterio daba FAIL en una cuenta sana y el invariante nº1 parecia roto (2026-09-14).
+  // absoluto, el criterio daba FAIL en una cuenta sana y el invariante de facturación parecia roto (medido el 2026-09-14).
   const noApiCredits = before.apiCreditsMinor === after.apiCreditsMinor;
   const oauthReachable = typeof after.fiveHourUtil === 'number';
   const subscription = apiKeyAbsent && oauthReachable && noApiCredits;
@@ -343,7 +343,7 @@ function describeRateLimit() {
   return `${seen.rateLimitEvents} eventos | campos: ${presentes.join(', ')} | ${JSON.stringify(info)}`;
 }
 
-// --- S3 de P-026: imagenes intercaladas con el texto (un turno de haiku) ----------------------
+// --- Imagenes intercaladas con el texto (un turno de haiku) ----------------------
 // Uso: node spike/engine-spike.mjs --images   (cuenta ~/.claude salvo MAGE_ACCOUNT_DIR)
 // Mide si el CLI respeta el orden [texto, img, texto, img, texto] de un mensaje de usuario: se le
 // pregunta por la segunda imagen y se lee el .jsonl para ver en que orden la guardo. El transcript es
@@ -444,7 +444,7 @@ async function imageOrderSpike() {
   console.log(`[S3] transcript de prueba borrado: ${!fs.existsSync(file)}`);
 }
 
-// --- P-026 1.6: que emite `/rename` en headless (sin turno) ------------------------------------
+// --- Que emite `/rename` en headless (sin turno) ------------------------------------
 // Uso: node spike/engine-spike.mjs --rename. Manda SOLO "/rename <titulo>" a una sesion nueva e
 // imprime el tipo de cada evento de stdout, y luego que dejo en el .jsonl. Borra el transcript.
 async function renameSpike() {
@@ -463,7 +463,7 @@ async function renameSpike() {
       const content = event.message?.content;
       const text = typeof content === 'string' ? content : Array.isArray(content) ? content.map((b) => b.text ?? b.type).join('|') : '';
       events.push(`${event.type}/${event.subtype ?? ''}${text ? ` ${JSON.stringify(text.slice(0, 120))}` : ''}${event.type === 'result' ? ` cost=${event.total_cost_usd} turns=${event.num_turns} usage=${JSON.stringify(event.usage ?? null).slice(0, 80)}` : ''}`);
-      // P-026 2.6: la FORMA de `skills`, `plugins` y `plugin_errors` del init (llega sin coste con `/rename`).
+      // La FORMA de `skills`, `plugins` y `plugin_errors` del init (llega sin coste con `/rename`).
       if (event.type === 'system' && event.subtype === 'init') {
         const shape = (value) => (Array.isArray(value) ? `array(${value.length}) ${JSON.stringify(value.slice(0, 2)).slice(0, 200)}` : typeof value);
         console.log(`[init] claves=${JSON.stringify(Object.keys(event))}`);
@@ -487,7 +487,7 @@ async function renameSpike() {
   fs.rmSync(file);
 }
 
-// --- P-026 3.4: los pasos de un SUBAGENTE en el stream (un turno de haiku) -----------------------
+// --- Los pasos de un SUBAGENTE en el stream (un turno de haiku) -----------------------
 // Uso: node spike/engine-spike.mjs --subagent. Pide al agente que lance UN subagente que haga una sola
 // herramienta, auto-permite y cuenta, por evento, su `parent_tool_use_id`: es lo que permitiria atribuir
 // cada paso a su subagente. Borra el transcript al acabar.
@@ -536,7 +536,7 @@ async function subagentSpike() {
   if (fs.existsSync(sub)) fs.rmSync(sub, { recursive: true, force: true });
 }
 
-// --- P-028 37a/37d: subagentes EN SEGUNDO PLANO (un turno de haiku) -------------------------------
+// --- Subagentes EN SEGUNDO PLANO (un turno de haiku) -------------------------------
 // Uso: node spike/engine-spike.mjs --subagent-bg [--stop-task]. Lanza DOS subagentes con `run_in_background: true`:
 // A contesta al momento y B hace `sleep` antes de contestar. Mide, con el proceso vivo tras el primer
 // `result`: (1) que llega por stdout cuando acaba cada uno (¿`system/task_*`? ¿un `user` de
@@ -545,7 +545,7 @@ async function subagentSpike() {
 // notificacion de A mata a B. Corre en un directorio temporal; stdout completo a `<tmp>/stdout.ndjson`
 // (no trae credenciales: el `init` no las lleva), y borra el transcript al acabar.
 const BG_SPIKE = { maxMs: 300_000, afterInterruptMs: 90_000, sleepSeconds: 25, stopDelayMs: 3_000, afterStopMs: 60_000 };
-// 0.1.1 R2, punto 29: con `--stop-task` no se encola nada ni se interrumpe; a los `stopDelayMs` del
+// Con `--stop-task` no se encola nada ni se interrumpe; a los `stopDelayMs` del
 // `task_started` de B se manda `stop_task {task_id}` (lo que Mage mandaria desde el boton «Parar»). Mide
 // si solo muere B: A sigue y termina, y el turno principal no se corta.
 const STOP_TASK_MODE = process.argv.includes('--stop-task');
@@ -664,7 +664,7 @@ async function backgroundSubagentSpike() {
 }
 
 
-// --- P-028 (grupo C): que emite `/clear` en headless (sin turno) --------------------------------
+// --- Que emite `/clear` en headless (sin turno) --------------------------------
 // Uso: node spike/engine-spike.mjs --clear. En un directorio TEMPORAL manda tres comandos locales en
 // el mismo proceso —`/rename antes`, `/clear`, `/rename despues`— y registra cada evento de stdout
 // (claves y campos de sesion, nunca la cuenta) y que .jsonl quedan en la carpeta del proyecto. Ninguno

@@ -1,4 +1,4 @@
-// F1.10: node spike/f1-handoff.mjs --real. Consultar uso antes (<70%).
+// Uso: node spike/f1-handoff.mjs --real. Consultar uso antes (<70%).
 // Dos turnos haiku/low: semilla sintética y handoff sin persistencia; nunca imprime IDs ni auth.
 import fs from 'node:fs';import os from 'node:os';import path from 'node:path';import {execFileSync} from 'node:child_process';
 import {cleanupProfile,credentialDigest} from './f0-profile-cleanup.mjs';

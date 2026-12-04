@@ -1,4 +1,4 @@
-// F1.11: dos investigaciones acotadas, CLI real, uso antes de cada turno y perfil desechable.
+// Dos investigaciones acotadas, CLI real, uso antes de cada turno y perfil desechable.
 import fs from 'node:fs';import path from 'node:path';import os from 'node:os';import {execFileSync} from 'node:child_process';import {cleanupProfile,credentialDigest} from './f0-profile-cleanup.mjs';
 if(!process.argv.includes('--real'))throw new Error('--real obligatorio');
 const root=fs.mkdtempSync(path.join(os.tmpdir(),'mage-f0-adjustments-013-'));const profile=path.join(root,'profile');const credential=path.join(profile,'.credentials.json');let initial;let turns=0;

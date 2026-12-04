@@ -1,9 +1,9 @@
-// F0.4: primitivas reales de Electron; no crea BrowserWindow ni carga perfiles reales.
+// Primitivas reales de Electron; no crea BrowserWindow ni carga perfiles reales.
 const { app, BrowserWindow, safeStorage } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
-// F0.5: variante del flag de CLI, aplicada ANTES de ready y heredada por la segunda instancia.
+// Variante del flag de CLI, aplicada ANTES de ready y heredada por la segunda instancia.
 if (process.env.MAGE_F0_OZONE_METHOD === 'append') app.commandLine.appendSwitch('ozone-platform', 'headless');
 const profile = process.env.MAGE_F0_PROFILE;
 if (!profile) throw new Error('MAGE_F0_PROFILE aislado obligatorio');

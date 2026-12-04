@@ -1,4 +1,4 @@
-// F0.5b: primitivas Electron, sin cuentas/proveedor; ejecutar mediante host-matrix.sh (evidencias006).
+// Primitivas Electron, sin cuentas/proveedor.
 // Perfiles y copia ejecutable fuera del repo. El hijo hereda EXACTAMENTE la política de sandbox.
 const { app, BrowserWindow, safeStorage } = require('electron');
 const fs = require('node:fs');

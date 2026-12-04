@@ -1,4 +1,4 @@
-// Spike de F4.6 (carril K, punto de control K10): keep-alive de la caché de Claude con el coordinador REAL de Mage y Claude REAL
+// Spike: keep-alive de la caché de Claude con el coordinador REAL de Mage y Claude REAL
 // (haiku/low, la cuenta de ~/.claude con su suscripción). Reutiliza el montaje de `rewind-claude-entry.ts` (mismo coordinador,
 // RewindStateStore y adapter) sin servidor falso: gasta cuota. Lo empaqueta y lo lanza `keepalive-claude.mjs`.
 // No copia credenciales a ningún sitio: el config dir de la cuenta ES ~/.claude. La salida solo lleva recuentos, ratios y booleanos.

@@ -1,4 +1,4 @@
-// Spike de F4.1: el directo de Codex con el código REAL de Mage (CodexAdapter) contra el CLI real. CODEX_HOME desechable con
+// Spike: el directo de Codex con el código REAL de Mage (CodexAdapter) contra el CLI real. CODEX_HOME desechable con
 // sesión iniciada (lo prepara quien verifica; nunca el del usuario) y carpeta temporal con un repositorio git.
 // Gasta 5 turnos de modelo (gpt-6-luna/low). Lo empaqueta y lo lanza `steer-codex.mjs`. La salida solo lleva outcomes,
 // códigos, tipos y recuentos, nunca texto.

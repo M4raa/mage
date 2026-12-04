@@ -1,12 +1,12 @@
-// Mage - Spike del login por CLI (fase 9.0 de la auditoria: S1, S2 y S4).
+// Mage - Spike del login por CLI (tres mediciones: S1, S2 y S4).
 //
-// Por que existe: la Fase 9 quiere que el alta de cuenta la haga el CLI real y que Mage NUNCA vea el
-// token. Antes de picar `cliLoginService.ts` hay que MEDIR tres cosas contra el binario real, no
+// Por que existe: el alta de cuenta la hace el CLI real y Mage NUNCA ve el token. Antes de
+// `cliLoginService.ts` hay que MEDIR tres cosas contra el binario real, no
 // deducirlas (el `--help` de un CLI ya mintio por omision una vez, ver spike/agy-spike.mjs):
 //
 //   S1  El *code* entregado por stdin cierra el ciclo, el CLI escribe `.credentials.json` Y escribe
 //       `oauthAccount` en `.claude.json` (de ahi saca AccountService el email y la org: si el CLI no
-//       lo escribe, la ficha de cuenta se queda muda y 9.2 no puede borrar `mergeOauthAccount`).
+//       lo escribe, la ficha de cuenta se queda muda).
 //   S2  Callback por localhost o pegado manual. Si cierra solo, el alta es un indicador de progreso
 //       y el usuario no pega nada.
 //   S4  `BROWSER` apuntando a un ejecutable inexistente suprime la apertura del navegador. Medido en
@@ -18,7 +18,7 @@
 // Uso:
 //   node spike/cli-login-spike.mjs          # sondas GRATIS: no autentica, no toca ~/.claude
 //   node spike/cli-login-spike.mjs --live   # ademas, un login REAL en un config dir temporal
-//   node spike/cli-login-spike.mjs --bad-code  # solo: dos codes falsos (S2 de P-026), gratis
+//   node spike/cli-login-spike.mjs --bad-code  # solo: dos codes falsos (S2), gratis
 //
 // El modo --live abre una sesion OAuth mas de tu cuenta contra un CLAUDE_CONFIG_DIR temporal que se
 // borra al final. No modifica ninguna cuenta existente.
@@ -509,7 +509,7 @@ function reportAccountFiles(configDir) {
   }
 }
 
-// --- S2 de P-026: que hace el CLI con un code INVALIDO (gratis, no autentica) -------------------
+// --- S2: que hace el CLI con un code INVALIDO (gratis, no autentica) -------------------
 
 // Mide lo que necesita el arreglo del bucle de login (1.1 del plan de retoques de la alpha): tras
 // escribir el code, ¿el CLI sale solo? ¿con que codigo y en cuanto? ¿que frases imprime? Dos pasadas

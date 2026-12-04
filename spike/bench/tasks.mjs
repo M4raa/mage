@@ -1,4 +1,4 @@
-// Benchmark F0-B (#16): las tareas del manifiesto, compartidas por la ruta headless directa (R2,
+// Benchmark: las tareas del manifiesto, compartidas por la ruta headless directa (R2,
 // spike/bench-headless.mjs) y por Mage (R3, `verify:gui --bench`). Cada tarea prepara su espacio de
 // trabajo desechable y comprueba el éxito de forma DETERMINISTA (texto, herramientas o tests), nunca
 // con el juicio de un modelo. Commit de entrada fijo para todas: ENTRY_COMMIT.
@@ -65,7 +65,7 @@ export const TASKS = [
     title: 'Corregir un fallo reintroducido (#38)',
     turns: 1,
     prompts: ['En src/renderer/src/workbench/splitLayout.ts, la función closeTab activa la PRIMERA pestaña al cerrar la activa, y los tests de src/renderer/src/workbench/splitLayout.test.ts esperan la siguiente (o la anterior si era la última). Corrige closeTab usando la función neighborOf que ya existe en ese fichero. No toques los tests.'],
-    // Fixture: el fallo #38 reintroducido en la hoja (`kept[0]`), con los tests que lo detectan.
+    // Fixture: un fallo conocido reintroducido en la hoja (`kept[0]`), con los tests que lo detectan.
     prepare: (dir) => {
       const file = path.join(dir, 'src', 'renderer', 'src', 'workbench', 'splitLayout.ts');
       const source = fs.readFileSync(file, 'utf8');
@@ -87,7 +87,7 @@ export const TASKS = [
     id: 'T3',
     title: 'Test nuevo',
     turns: 1,
-    // Un caso que NO existe en el fichero (el de 140 ya lo cubre F1.5: Codex lo detectó en el piloto).
+    // Un caso que NO existe en el fichero (el de 140 ya lo cubre una comprobación de verify:gui: Codex lo detectó en el piloto).
     prompts: ['Añade a src/renderer/src/workbench/tabActions.test.ts un test nuevo para tabDropSide: con un ancho NaN (left 100, width NaN, clientX 120) tiene que lanzar un error. Sigue el estilo de los tests de ese fichero y no cambies tabActions.ts.'],
     prepare: (dir) => ({ itsBefore: countIts(dir, 'src/renderer/src/workbench/tabActions.test.ts') }),
     check: (dir, _run, prepared) => {
@@ -135,7 +135,7 @@ export const TASKS = [
     },
   },
   {
-    // Sonda (H3 de la devolución 13): una petición sin herramientas para medir el contexto fijo de cada
+    // Sonda: una petición sin herramientas para medir el contexto fijo de cada
     // ruta y lo que ve el modelo en el `init`. Solo bajo demanda (`--tasks=T0`): no es tarea del baseline.
     id: 'T0',
     title: 'Contexto fijo',

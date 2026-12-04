@@ -1,4 +1,4 @@
-// F2.7, paso previo (devolución 16): compatibilidad de bóvedas existentes. Empaqueta el `SecretStore` de una
+// Compatibilidad de bóvedas existentes. Empaqueta el `SecretStore` de una
 // versión publicada (por defecto v0.1.2) y el del árbol actual, y en Windows mide en procesos separados:
 //   viejo escribe → nuevo lee (lo que pasa al actualizar), y los controles viejo→viejo y nuevo→nuevo.
 // Sin red, sin turnos, con texto sintético y perfiles desechables en el temporal. `--build-only <dir>` deja los
