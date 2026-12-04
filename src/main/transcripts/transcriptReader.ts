@@ -1,4 +1,6 @@
 import { createInterface } from 'node:readline';
+import { Transform } from 'node:stream';
+import { StringDecoder } from 'node:string_decoder';
 import type { TranscriptBatch, TranscriptEntry, TranscriptParseError } from '@shared/transcripts';
 import { parseTranscriptLine, type ParsedLineResult } from './normalize';
 
@@ -15,6 +17,31 @@ export const BATCH_FLUSH_MS = 16;
 // Cede el control al event loop entre lotes, para que un archivo con muchas lineas cortas no sature main antes del siguiente flush.
 function yieldToEventLoop(): Promise<void> {
   return new Promise((resolve) => setImmediate(resolve));
+}
+
+// readline corta también en U+2028 y U+2029, y el CLI los escribe sin escapar dentro de las cadenas JSON: la línea
+// salía partida en dos trozos ilegibles y la cuenta de líneas dejaba de casar con la de LF. Fuera de una cadena no son
+// JSON válido, así que cambiarlos por su secuencia de escape da el mismo valor al parsear.
+const LINE_SEPARATOR = String.fromCharCode(0x2028);
+const PARAGRAPH_SEPARATOR = String.fromCharCode(0x2029);
+const UNICODE_LINE_SEPARATORS = new RegExp(`[${LINE_SEPARATOR}${PARAGRAPH_SEPARATOR}]`, 'g');
+const escapeSeparator = (char: string): string => (char === LINE_SEPARATOR ? '\\u2028' : '\\u2029');
+
+function escapingUnicodeLineSeparators(input: NodeJS.ReadableStream): NodeJS.ReadableStream {
+  const decoder = new StringDecoder('utf8');
+  const escape = new Transform({
+    decodeStrings: false,
+    transform(chunk: Buffer | string, _encoding, done) {
+      const text = typeof chunk === 'string' ? chunk : decoder.write(chunk);
+      done(null, text.replace(UNICODE_LINE_SEPARATORS, escapeSeparator));
+    },
+    flush(done) {
+      done(null, decoder.end().replace(UNICODE_LINE_SEPARATORS, escapeSeparator));
+    },
+  });
+  // `pipe` no reenvía errores: sin esto readline esperaría para siempre a un fichero que ya falló.
+  input.once('error', (err: Error) => escape.destroy(err));
+  return input.pipe(escape);
 }
 
 // Numero de linea fisica (desde 1) de un resultado parseado: directo en los que fallaron, derivado de `index` en los demas.
@@ -71,7 +98,7 @@ export async function* readTranscriptLines(
   adapt: LineAdapter = IDENTITY_ADAPTER,
   onPhysicalLine?: () => boolean | void | Promise<boolean | void>,
 ): AsyncGenerator<ParsedLineResult> {
-  const rl = createInterface({ input: readStream, crlfDelay: Infinity });
+  const rl = createInterface({ input: escapingUnicodeLineSeparators(readStream), crlfDelay: Infinity });
   const onAbort = (): void => rl.close();
   signal?.addEventListener('abort', onAbort);
   try {
