@@ -7503,6 +7503,57 @@ const CHECKS = [
     },
   },
   {
+    // La respuesta de una subsesión que espera en la cola de pendientes (la creadora está en un turno: esperar es lo
+    // correcto) se enseña como su ficha pequeña —proveedor, título y primera línea—, no como el texto crudo con
+    // etiquetas, y no se edita. Se siembra la cola como la manda main (`queue_changed`) sobre una sesión de mentira.
+    name: 'Subsesiones: la respuesta que espera en la cola se ve como su ficha pequeña, sin el texto crudo',
+    async run(page, { runDir }) {
+      const previo = await captureTurnState(page);
+      const hijaId = 'vg-respuesta-hija';
+      await openTemporaryConversation(page);
+      await page.evaluate(({ hijaId }) => {
+        const dev = window.__mageDev;
+        const s = dev.store.getState();
+        const id = s.activeTabId;
+        dev.store.setState({
+          sessionIdByChat: { ...s.sessionIdByChat, [id]: 'verify-respuesta-session' },
+          statusByChat: { ...s.statusByChat, [id]: 'streaming' },
+          allConversationHistory: [...s.allConversationHistory, { accountId: s.activeAccountId, item: { configDir: '', title: 'Revisar A > B', sizeBytes: 1, isScheduled: false, sessionId: hijaId, cwd: '', updatedAtMs: Date.now(), providerId: 'codex' } }],
+        });
+        dev.store.getState().handleEvent('verify-respuesta-session', { kind: 'queue_changed', queue: [
+          { id: 'vq-respuesta-a', text: `<mage-session-result name="Revisar A > B" id="${hijaId}">\n\nhecho en la cola\nsegunda línea\n</mage-session-result>`, attachments: [] },
+          { id: 'vq-respuesta-b', text: 'un mensaje normal', attachments: [] },
+        ] });
+      }, { hijaId });
+      await page.locator('[data-queued-messages]').first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+      await waitForDockReady(page, '[data-queued-messages]');
+      const cola = await page.evaluate(() => {
+        const dock = document.querySelector('[data-queued-messages]');
+        const fila = dock?.querySelector('[data-queued-message="vq-respuesta-a"]') ?? null;
+        const normal = dock?.querySelector('[data-queued-message="vq-respuesta-b"]') ?? null;
+        return {
+          texto: dock?.textContent ?? '',
+          ficha: fila?.querySelector('[data-queued-session-result]')?.getAttribute('data-queued-session-result') ?? null,
+          proveedor: fila?.querySelector('[data-provider-glyph]')?.getAttribute('data-provider-glyph') ?? null,
+          filaTexto: fila?.textContent?.trim() ?? '',
+          editaLaFicha: fila?.querySelector('[data-queued-edit]') !== null,
+          quitaLaFicha: fila?.querySelector('[data-queued-remove]') !== null,
+          editaLaNormal: normal?.querySelector('[data-queued-edit]') !== null,
+          altoFila: Math.round(fila?.getBoundingClientRect().height ?? 0),
+        };
+      });
+      await page.screenshot({ path: path.join(runDir, 'subsesiones-ficha-en-la-cola.png') });
+      await page.evaluate(() => window.__mageDev.store.getState().handleEvent('verify-respuesta-session', { kind: 'queue_changed', queue: [] }));
+      await page.locator('[data-queued-messages]').first().waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+      await restoreTurnState(page, previo);
+      const ok =
+        cola.ficha === hijaId && cola.proveedor === 'codex' && !cola.texto.includes('<mage-session-result') && !cola.texto.includes('<system') &&
+        cola.filaTexto.includes('Revisar A > B') && cola.filaTexto.includes('hecho en la cola') && !cola.filaTexto.includes('segunda línea') &&
+        !cola.editaLaFicha && cola.quitaLaFicha && cola.editaLaNormal && cola.altoFila === 26;
+      return { ok, detail: `cola=${JSON.stringify(cola)}` };
+    },
+  },
+  {
     // Con un turno en marcha, «Parar» y el botón dividido «A la cola ▾ Enviar ahora»; «Enviar
     // ahora» se desactiva con su motivo (borrador vacío, agy, turno de revisión) y sin turno vuelve el ⏎. Solo
     // interfaz, con una sesión de mentira: no envía nada ni pulsa Enter. El atajo Ctrl/Cmd+Enter lo prueban los tests
