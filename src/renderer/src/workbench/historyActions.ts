@@ -3,7 +3,7 @@ import type { WorkbenchState } from './workbenchStore';
 import { AGY_PROVIDER_ID, CODEX_PROVIDER_ID } from '@shared/providers';
 import { describeError } from './describeError';
 import { conversationIdOfTab } from './conversationId';
-import { mergeAccountHistories, moveProjectKey, withNewProjectKeys, type AccountHistory } from './sidebarModel';
+import { mergeAccountHistories, moveProjectKey, withNewProjectKeys, withoutLegacyFolderKeys, type AccountHistory } from './sidebarModel';
 import type { ConversationSummary } from '@shared/conversations';
 import { MAX_COLLAPSED_BRANCHES, type AppSettings } from '@shared/settings';
 
@@ -91,7 +91,7 @@ export function createHistoryActions(deps: HistoryDeps): HistoryActions {
       deps.persistTabs();
     },
 
-    // Guarda arriba las carpetas que aún no tenían sitio en el orden manual. Sin claves nuevas no hace nada
+    // Guarda arriba los proyectos que aún no tenían sitio en el orden manual. Sin nada que cambiar no hace nada
     // (ni `set` ni guardado): se llama desde un efecto y no debe entrar en bucle.
     ensureProjectOrder: (keys) => {
       const current = get().settings.projectOrder;
@@ -101,7 +101,7 @@ export function createHistoryActions(deps: HistoryDeps): HistoryActions {
       deps.persistSettings();
     },
 
-    // El usuario movió una carpeta: va justo antes de `beforeKey` (null = al final).
+    // El usuario movió un proyecto: va justo antes de `beforeKey` (null = al final).
     moveProject: (key, beforeKey) => {
       const current = get().settings.projectOrder;
       const next = moveProjectKey(current, key, beforeKey);
@@ -113,7 +113,7 @@ export function createHistoryActions(deps: HistoryDeps): HistoryActions {
     // Pliega o despliega la tarjeta de un proyecto; lo plegado se guarda y sobrevive al reinicio.
     toggleProjectCollapsed: (key) => {
       const current = get().settings.collapsedProjects;
-      const next = withIdPresence(current, key, !current.includes(key));
+      const next = withIdPresence(withoutLegacyFolderKeys(current), key, !current.includes(key));
       set((s) => ({ settings: { ...s.settings, collapsedProjects: next } }));
       deps.persistSettings();
     },

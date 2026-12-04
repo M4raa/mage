@@ -1406,7 +1406,9 @@ async function createSessionFor(
     schedulePersist(mage, get); // ya hay sesión viva: se persiste su id para poder reanudar
     // Una conversación NUEVA estrena aquí su `sessionId`: antes no había a qué asociar sus preferencias.
     persistConversationPrefs(mage, get(), tabId);
-    if (projectId !== undefined) get().assignChatProject(sessionId, tabId, projectId);
+    // El proyecto guarda el id de la CONVERSACIÓN, que es el que usa el historial. En Codex y agy aún no existe: lo
+    // guarda `handleEvent` cuando llega el hilo.
+    if (projectId !== undefined) get().assignChatProject(conversationIdOfTab(tab, sessionId), tabId, projectId);
   return sessionId;
 }
 
@@ -2615,7 +2617,7 @@ export function createWorkbenchStore(mage: MageClient) {
         : (get().settings.defaultModelByProvider[item.providerId] ?? providerFallbackModel(item.providerId, get().settings.customProviders));
       const reopened = tabFromConversation({ id: nextTabId(), item, accountId, accountAlias: account?.alias ?? aliasFromConfigDir(accountId),
         prefs: providerModel === null ? prefs : { ...prefs, model: providerModel } });
-      const project = get().settings.chatProjects.find((p) => p.sessionIds.includes(item.sessionId) || (p.cwd !== null && p.cwd === item.cwd));
+      const project = projectForRow({ kind: 'history', item }, get().settings.chatProjects, get().sessionIdByChat);
       const tab = project === undefined ? reopened : { ...reopened, projectId: project.id };
       const pinned = pinOpenedTab(tab, { owner, explicit });
       // Sin la cuenta dueña la pestaña se abre de solo lectura y la cuenta activa no cambia (no existe esa cuenta).
@@ -3279,6 +3281,9 @@ export function createWorkbenchStore(mage: MageClient) {
       if (event.kind === 'session_init' && tab !== undefined && ownsConversation(tab.provider)) {
         schedulePersist(mage, get);
         persistConversationPrefs(mage, get(), tab.id);
+        // Con el hilo ya conocido, el proyecto de la pestaña pasa a guardar ese id: cerrada la pestaña, es lo único que
+        // el historial puede casar.
+        if (tab.projectId !== undefined) get().assignChatProject(tab.resumeSessionId, tab.id, tab.projectId);
       }
       // El título que generó el CLI tras el primer turno (Claude): la pestaña lo toma como su nombre.
       if (event.kind === 'session_title') get().renameTab(tabId, event.title);

@@ -26,14 +26,22 @@ function harness(settings: Partial<AppSettings> = {}): {
 
 describe('toggleProjectCollapsed', () => {
   it('toggleProjectCollapsed_twice_restoresList', () => {
-    const { actions, state } = harness({ collapsedProjects: ['d:c:/otra'] });
+    const { actions, state } = harness({ collapsedProjects: ['p:otro'] });
 
     actions.toggleProjectCollapsed('p:uno');
     const folded = state().settings.collapsedProjects;
     actions.toggleProjectCollapsed('p:uno');
 
-    expect(folded).toEqual(['d:c:/otra', 'p:uno']);
-    expect(state().settings.collapsedProjects).toEqual(['d:c:/otra']);
+    expect(folded).toEqual(['p:otro', 'p:uno']);
+    expect(state().settings.collapsedProjects).toEqual(['p:otro']);
+  });
+
+  it('toggleProjectCollapsed_clavesDeCarpetaHeredadas_seQuitan', () => {
+    const { actions, state } = harness({ collapsedProjects: ['d:c:/otra', 'p:otro'] });
+
+    actions.toggleProjectCollapsed('p:uno');
+
+    expect(state().settings.collapsedProjects).toEqual(['p:otro', 'p:uno']);
   });
 
   it('toggleProjectCollapsed_persistsSettings', () => {
@@ -88,11 +96,11 @@ describe('deleteChatProject', () => {
   it('deleteChatProject_collapsed_prunesKey', () => {
     const { actions, state } = harness({
       chatProjects: [{ id: 'uno', name: 'Uno', instructions: '', cwd: null, sessionIds: [] }],
-      collapsedProjects: ['p:uno', 'd:c:/otra'],
+      collapsedProjects: ['p:uno', 'p:otro'],
     });
 
     actions.deleteChatProject('uno');
 
-    expect(state().settings.collapsedProjects).toEqual(['d:c:/otra']);
+    expect(state().settings.collapsedProjects).toEqual(['p:otro']);
   });
 });

@@ -50,6 +50,8 @@ import { firstVisibleRow, restoreLocation, type ChatScrollSpot, type RestoreLoca
 import { AT_BOTTOM_PX, INITIAL_ANCHOR, appendedTailKeys, nextListAnchor, resetAway, settleAtBottom, watchChatBottom, type AwayState, type FrameApi, type ListAnchor } from '../chatListAnchor';
 import { DISCLOSURE_VARIANTS, MOTION_S } from '../motionPresets';
 import { RecentProjects } from './RecentProjects';
+import { newConversationInProject } from '../chatProjects';
+import type { ChatProject } from '@shared/settings';
 import { reportActionError } from '../notificationStore';
 import { conversationIdOfTab } from '../conversationId';
 import { useT } from '../../i18n/uiLanguage';
@@ -561,7 +563,7 @@ function EmptyConversation(): React.JSX.Element {
   return (
     <div className={EMPTY_STATE_CLASS}>
       <BrandConstellation />
-      <div className="flex flex-col items-center gap-[12px]">
+      <div className="flex w-full flex-col items-center gap-[12px]">
         <div className="text-ui-xl font-semibold text-mg-text">{t('chat.empty.title')}</div>
         <WorkingFolder />
         <div className="flex items-center gap-[7px] text-ui-lg text-mg-ter">
@@ -598,7 +600,7 @@ function AgyCommandsEntry(): React.JSX.Element {
   );
 }
 
-// Carpeta de trabajo de la conversación: el botón primario «Elegir proyecto…», con la ruta debajo y, mientras la
+// Carpeta de trabajo de la conversación: el botón primario «Elegir carpeta…», con la ruta debajo y, mientras la
 // carpeta se pueda cambiar, las tarjetas de proyectos recientes. Se deshabilita (con el motivo en el tooltip)
 // cuando cambiarla ya no es seguro: la regla es `canChangeCwd`, el mismo módulo puro que guarda la acción del
 // store. Actúa sobre la pestaña de este panel (con el workspace dividido no es por fuerza la activa).
@@ -607,6 +609,7 @@ function WorkingFolder(): React.JSX.Element | null {
   const tab = useWorkbenchStore((s) => s.tabs.find((t) => t.id === activeTabId));
   const hasLiveSession = useWorkbenchStore((s) => s.sessionIdByChat[activeTabId] !== undefined);
   const setActiveCwd = useWorkbenchStore((s) => s.setActiveCwd);
+  const assignChatProject = useWorkbenchStore((s) => s.assignChatProject);
   const resetActiveCwdToScratch = useWorkbenchStore((s) => s.resetActiveCwdToScratch);
   const scratchRoots = useWorkbenchStore((s) => s.scratchRoots);
   const ensureScratchDir = useWorkbenchStore((s) => s.ensureScratchDir);
@@ -620,12 +623,25 @@ function WorkingFolder(): React.JSX.Element | null {
   const backToScratch = (): void => {
     void resetActiveCwdToScratch(activeTabId).catch((err: unknown) => reportActionError(t('chat.project.backToScratchFailed'), err, 'chat'));
   };
+  // Una carpeta no mete la conversación en ningún proyecto: suelta el que tuviera.
+  const pickFolder = (cwd: string): void => {
+    if (tab.projectId !== undefined) assignChatProject(undefined, activeTabId, null);
+    setActiveCwd(cwd, activeTabId);
+  };
+  // Un proyecto: la conversación pasa a ser suya, en su carpeta si la tiene y, si no, en el scratchpad.
+  const pickProject = (project: ChatProject): void => {
+    assignChatProject(undefined, activeTabId, project.id);
+    if (project.cwd !== null) setActiveCwd(project.cwd, activeTabId);
+    else backToScratch();
+  };
   return (
     <ProjectPicker
       cwd={tab.cwd}
+      projectId={tab.projectId}
       allowed={verdict.allowed}
       reason={verdict.allowed ? undefined : verdict.reason}
-      onPick={(cwd) => setActiveCwd(cwd, activeTabId)}
+      onPick={pickFolder}
+      onPickProject={pickProject}
       onClear={chosenFolder && verdict.allowed ? backToScratch : undefined}
     />
   );
@@ -635,15 +651,21 @@ function WorkingFolder(): React.JSX.Element | null {
 // su cwd; la pantalla sin pestañas crea una conversación en ella.
 function ProjectPicker({
   cwd,
+  projectId,
   allowed,
   reason,
   onPick,
+  onPickProject,
   onClear,
 }: {
   readonly cwd?: string;
+  readonly projectId?: string | undefined;
   readonly allowed: boolean;
   readonly reason?: string;
+  // Una carpeta (reciente o elegida en el diálogo del SO): fija la carpeta sin meter la conversación en ningún proyecto.
   readonly onPick: (cwd: string) => void;
+  // Un proyecto de los creados a mano: la conversación pasa a ser suya.
+  readonly onPickProject: (project: ChatProject) => void;
   // Quita la carpeta elegida y vuelve al scratchpad; sin él (la carpeta ya es temporal) no hay botón.
   readonly onClear?: () => void;
 }): React.JSX.Element {
@@ -691,7 +713,7 @@ function ProjectPicker({
           </span>
         )}
       </div>
-      {allowed && <RecentProjects currentCwd={cwd ?? ''} onPick={onPick} />}
+      {allowed && <RecentProjects currentCwd={cwd ?? ''} currentProjectId={projectId} onPick={onPick} onPickProject={onPickProject} />}
     </div>
   );
 }
@@ -716,7 +738,12 @@ function NoConversationState(): React.JSX.Element {
       <BrandConstellation />
       <div className="flex w-full flex-col items-center gap-[12px]">
         <div className="text-ui-xl font-semibold text-mg-text">{t('chat.noConversation.title')}</div>
-        <ProjectPicker allowed={hasAccount} reason={t('chat.noConversation.noAccount')} onPick={(cwd) => void createConversation({ cwd })} />
+        <ProjectPicker
+          allowed={hasAccount}
+          reason={t('chat.noConversation.noAccount')}
+          onPick={(cwd) => void createConversation({ cwd })}
+          onPickProject={(project) => void createConversation(newConversationInProject(project))}
+        />
         <div className="flex gap-[10px]">
           <button
             onClick={() => void createConversation({ scratch: true })}

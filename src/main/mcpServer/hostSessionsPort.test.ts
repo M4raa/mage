@@ -51,6 +51,7 @@ function setup(options: {
   views?: DelegationView[]; snapshot?: ConversationSnapshot; launch?: HostSessionsPortDeps['launch']; accounts?: HostSessionsPortDeps['accounts'];
   log?: Partial<HostSessionsPortDeps['log']>; creator?: SessionSettings | null; catalog?: readonly ProviderModel[];
   facts?: CreatorFacts | null; pending?: PendingLaunches; index?: ReturnType<typeof fakeIndex>; ownerAlive?: boolean; usage?: HostSessionsPortDeps['usage'];
+  projects?: readonly { id: string; cwd: string | null; sessionIds: readonly string[] }[];
 } = {}) {
   const views = options.views ?? [view()];
   const listeners: SessionListener[] = [];
@@ -77,7 +78,7 @@ function setup(options: {
       announce: vi.fn((sessionId: string, event: MageEvent) => { announced.push({ sessionId, event }); }),
     },
     accounts: options.accounts ?? (() => [{ id: 'acc1', provider: 'claude' }, { id: 'acc2', provider: 'codex' }, { id: 'acc3', provider: 'codex' }]),
-    projects: () => [{ id: 'p1', cwd: CWD }, { id: 'p2', cwd: null }],
+    projects: () => options.projects ?? [{ id: 'p1', cwd: CWD, sessionIds: [] }, { id: 'p2', cwd: null, sessionIds: [] }],
     launch: options.launch ?? vi.fn(() => 'child-s'),
     setTimer: vi.fn((fn: () => void, ms: number) => { timers.push({ fn, ms }); return cancelTimer; }),
     creatorSettings: vi.fn(() => options.creator ?? null),
@@ -204,11 +205,42 @@ describe('HostSessionsPort.resolveCreationTarget', () => {
     const { port } = setup({ accounts: () => [{ id: 'acc1', provider: 'claude' }] });
     await expect(port.resolveCreationTarget({ provider: 'codex', cwd: CWD })).rejects.toThrow('no_account: codex');
   });
-  it('resolveCreationTarget_cwdOfProject_projectId', async () => {
-    expect(await setup().port.resolveCreationTarget({ provider: 'claude', cwd: CWD })).toMatchObject({ projectId: 'p1' });
+  it('resolveCreationTarget_creadoraEnUnProyectoYOtraCarpeta_heredaSuProyecto', async () => {
+    const { port } = setup({ projects: [{ id: 'p1', cwd: CWD, sessionIds: [] }, { id: 'p2', cwd: null, sessionIds: ['caller-c'] }] });
+
+    const target = await port.resolveCreationTarget({ provider: 'claude', cwd: resolve('/elsewhere') });
+
+    expect(target.projectId).toBe('p2');
   });
-  it('resolveCreationTarget_otherCwd_none', async () => {
-    expect(await setup().port.resolveCreationTarget({ provider: 'claude', cwd: resolve('/elsewhere') })).toMatchObject({ projectId: NO_PROJECT_ID });
+  it('resolveCreationTarget_creadoraConSuSesionVivaEnElProyecto_heredaSuProyecto', async () => {
+    const { port } = setup({ projects: [{ id: 'p2', cwd: null, sessionIds: ['caller-s'] }] });
+
+    const target = await port.resolveCreationTarget({ provider: 'codex', cwd: CWD });
+
+    expect(target.projectId).toBe('p2');
+  });
+  it('resolveCreationTarget_creadoraSinProyectoEnLaCarpetaDeUno_sinProyecto', async () => {
+    const { port } = setup({ projects: [{ id: 'p1', cwd: CWD, sessionIds: ['otra-c'] }] });
+
+    const target = await port.resolveCreationTarget({ provider: 'claude', cwd: CWD });
+
+    expect(target.projectId).toBe(NO_PROJECT_ID);
+  });
+  it('resolveCreationTarget_creadoraEsSubsesionDeUnProyecto_heredaElQueHeredoElla', async () => {
+    const creator = view({ child: child({ conversationId: 'caller-c', projectId: 'p2' }) });
+    const { port } = setup({ views: [creator], projects: [{ id: 'p2', cwd: null, sessionIds: [] }] });
+
+    const target = await port.resolveCreationTarget({ provider: 'claude', cwd: CWD });
+
+    expect(target.projectId).toBe('p2');
+  });
+  it('resolveCreationTarget_creadoraEsSubsesionDeUnProyectoBorrado_sinProyecto', async () => {
+    const creator = view({ child: child({ conversationId: 'caller-c', projectId: 'borrado' }) });
+    const { port } = setup({ views: [creator], projects: [] });
+
+    const target = await port.resolveCreationTarget({ provider: 'claude', cwd: CWD });
+
+    expect(target.projectId).toBe(NO_PROJECT_ID);
   });
 });
 

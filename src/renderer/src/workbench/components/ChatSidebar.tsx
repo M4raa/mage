@@ -8,6 +8,7 @@ import { ConversationContextMenu, type ConversationTarget } from './Conversation
 import { reportActionError } from '../notificationStore';
 import type { ChatProject } from '@shared/settings';
 import { conversationIdOfTab } from '../conversationId';
+import { newConversationInProject } from '../chatProjects';
 import { accountRecovery } from '../accountRecovery';
 import { CliLoginPanel, useCliLogin } from './CliLoginPanel';
 import { t as translate, useT } from '../../i18n/uiLanguage';
@@ -46,7 +47,7 @@ function rowKey(row: SidebarRow): string {
 }
 
 // Lateral de conversaciones de TODAS las cuentas con historial: bandeja «Te necesitan» → Fijadas → Proyectos (tarjetas,
-// por carpeta y los del usuario) → Sin proyecto → Archivadas; el selector Todas / Abiertas / Te necesitan y la búsqueda
+// los que crea el usuario) → Sin proyecto → Archivadas; el selector Todas / Abiertas / Te necesitan y la búsqueda
 // filtran. Una pestaña = una conversación real. El modelo (fusión, grupos, filtros) vive en `sidebarModel.ts` y `useSidebarModel`; esto solo pinta.
 export function ChatSidebar(): React.JSX.Element {
   const t = useT();
@@ -75,7 +76,7 @@ export function ChatSidebar(): React.JSX.Element {
   const holdsLocatedGroup = useCallback((group: { readonly rows: readonly SidebarRow[] }): boolean => group.rows.some(holdsLocated), [holdsLocated]);
   const [menu, setMenu] = useState<MenuState | null>(null);
   const [editingProject, setEditingProject] = useState<ChatProject | 'new' | null>(null);
-  // Una carpeta nueva queda guardada arriba al aparecer; en un perfil sin `projectOrder` se guarda una vez el
+  // Un proyecto nuevo queda guardado arriba al aparecer; en un perfil sin `projectOrder` se guarda una vez el
   // orden de hoy (por recencia) y ya no se mueve solo. Sin claves nuevas, `ensureProjectOrder` no hace nada.
   const projectKeys = view.groups.projects.map((group) => group.key).join('\n');
   const { ensureProjectOrder, toggleProjectCollapsed, toggleBranchCollapsed } = actions;
@@ -154,6 +155,11 @@ export function ChatSidebar(): React.JSX.Element {
   const { groups } = view;
   const shownProjects = groups.projects;
   const isEmpty = groups.pinned.length + groups.unassigned.length === 0 && groups.projects.every((group) => group.rows.length === 0);
+  // El editor de proyecto: el de uno nuevo va arriba de la zona con scroll (se enfoca y se trae a la vista aunque la
+  // lista esté desplazada) y el de uno existente, en su sitio dentro de Proyectos.
+  const renderProjectEditor = (project: ChatProject | null): React.ReactNode => (
+    <ProjectEditor project={project} onSave={async (saved) => { await actions.saveChatProject(saved); setEditingProject(null); }} onCancel={() => setEditingProject(null)} />
+  );
   const menuSessionId = menu?.target.sessionId ?? '';
   const trayShortcut = nextNeedingShortcut(keybindingOverrides, isMacPlatform());
 
@@ -167,6 +173,7 @@ export function ChatSidebar(): React.JSX.Element {
         onFilter={setFilter}
         onNewConversation={() => void actions.createConversation()}
         onNewWithOptions={actions.openNewTabDialog}
+        onNewProject={() => setEditingProject('new')}
         openCount={view.openCount}
         needCount={view.needCount}
         hiddenCount={view.hiddenCount}
@@ -175,7 +182,9 @@ export function ChatSidebar(): React.JSX.Element {
       {/* Cuenta sin login válido: iniciar sesión otra vez (Claude) y, si no es la principal, eliminarla. */}
       <OrphanBanner key={account.id} account={account} onDelete={actions.deleteAccount} />
 
-      <div data-sidebar-list="true" className="flex flex-1 flex-col gap-[6px] overflow-y-auto p-[2px_6px_8px] text-ui-base">
+      {/* La única zona con scroll: la cabecera de arriba (botones, buscador y filtros) queda fija. */}
+      <div data-sidebar-list="true" className="flex min-h-0 flex-1 flex-col gap-[6px] overflow-y-auto p-[2px_6px_8px] text-ui-base">
+        {editingProject === 'new' && renderProjectEditor(null)}
         {!view.filterActive && view.tray.length > 0 && <NeedsTray rows={view.tray} renderRow={renderTrayRow} shortcut={trayShortcut} />}
         {isEmpty && projects.length === 0 && (
           <div data-volatile-text="true" className="p-[16px] text-ui-lg text-mg-ter">{view.filterActive ? t('sidebar.search.noMatches') : t('sidebar.shared.empty')}</div>
@@ -183,10 +192,9 @@ export function ChatSidebar(): React.JSX.Element {
         {groups.pinned.length > 0 && <FlatGroup title={t('sidebar.pinned.title')} rows={groups.pinned} renderRow={renderRow} unlimited />}
         <div className="flex flex-col gap-[6px]">
           {groups.projects.length > 0 && <SectionLabel text={t('sidebar.projects.title')} hint={`${groups.projects.length}`} />}
-          {editingProject !== null && <ProjectEditor project={editingProject === 'new' ? null : editingProject}
-            onSave={async (project) => { await actions.saveChatProject(project); setEditingProject(null); }} onCancel={() => setEditingProject(null)} />}
+          {editingProject !== null && editingProject !== 'new' && renderProjectEditor(editingProject)}
           <RowList rows={shownProjects} unlimited={view.filterActive} collapsed={PROJECTS_COLLAPSED_LIMIT} holdsTarget={holdsLocatedGroup} renderRow={(group) => {
-            const userProject = group.projectId === null ? undefined : projects.find((p) => p.id === group.projectId);
+            const { project } = group;
             const at = shownProjects.indexOf(group);
             return (
               <ProjectGroupView
@@ -204,18 +212,13 @@ export function ChatSidebar(): React.JSX.Element {
                 count={view.projectCounts.get(group.key) ?? 0}
                 emptyHint={t('sidebar.projects.empty')}
                 onMove={actions.moveProject}
-                onCreate={() => void actions.createConversation(userProject === undefined
-                  ? (group.cwd === null ? {} : { cwd: group.cwd })
-                  : { projectId: userProject.id, ...(userProject.cwd === null ? { scratch: true } : { cwd: userProject.cwd }) })}
-                onEdit={userProject === undefined ? null : () => setEditingProject(userProject)}
-                onRemove={userProject === undefined ? null : () => actions.deleteChatProject(userProject.id)}
+                onCreate={() => void actions.createConversation(newConversationInProject(project))}
+                onEdit={() => setEditingProject(project)}
+                onRemove={() => actions.deleteChatProject(project.id)}
               />
             );
           }} />
           {!view.filterActive && shownProjects.length > 0 && <ProjectEndDropZone onMove={actions.moveProject} />}
-          <button onClick={() => setEditingProject('new')} aria-label={t('sidebar.projects.create')} className="mx-[2px] mt-[2px] rounded-mg-ctl p-[4px_9px] text-left text-ui-md text-mg-icon hover:bg-mg-hover hover:text-mg-body">
-            ＋ {t('sidebar.projects.create')}
-          </button>
         </div>
         {groups.unassigned.length > 0 && (
           <LooseCard

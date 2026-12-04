@@ -1,3 +1,4 @@
+import { classifySystemWrapper } from '@shared/systemWrappers';
 import type { Block } from './types';
 import type { TextState } from './promptEditing';
 
@@ -10,12 +11,14 @@ export interface PromptHistoryState {
 export const IDLE_PROMPT_HISTORY: PromptHistoryState = { index: null, savedDraft: '' };
 export interface PromptHistoryMove { readonly state: PromptHistoryState; readonly text: TextState }
 
-// Mensajes del usuario, del más reciente al más antiguo, sin vacíos ni repetidos seguidos.
+// Mensajes del usuario, del más reciente al más antiguo, sin vacíos ni repetidos seguidos. La respuesta de una subsesión
+// llega como mensaje de usuario, pero la escribe Mage: no se ofrece.
 export function sentPrompts(blocks: readonly Block[]): readonly string[] {
   const entries: string[] = [];
   for (let i = blocks.length - 1; i >= 0; i -= 1) {
     const block = blocks[i];
     if (block === undefined || block.kind !== 'user' || block.text.trim().length === 0) continue;
+    if (classifySystemWrapper(block.text).kind === 'mage-session-result') continue;
     if (entries.at(-1) !== block.text) entries.push(block.text);
   }
   return entries;

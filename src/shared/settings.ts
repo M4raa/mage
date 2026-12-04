@@ -21,8 +21,8 @@ export interface NotificationRule {
   readonly enabled: boolean;
 }
 
-// Carpetas lógicas del historial. `cwd` vincula opcionalmente el proyecto a una aplicación en disco;
-// `sessionIds` permite incluir chats de otras carpetas sin mover sus transcripciones.
+// Proyecto que crea el usuario a mano. `cwd` es la carpeta por defecto de las conversaciones nuevas que se crean dentro
+// (null = scratchpad); `sessionIds` son las conversaciones que se crearon en él o se movieron a él, sea cual sea su carpeta.
 export interface ChatProject {
   readonly id: string;
   readonly name: string;
@@ -125,11 +125,12 @@ export interface AppSettings {
   readonly chatProjects: readonly ChatProject[];
   // Ids de conversación fijadas en el lateral (grupo «Fijadas»). Una pestaña fijada y su conversación van a la par.
   readonly pinnedConversations: readonly string[];
-  // Orden de las carpetas de proyecto del lateral, por clave de grupo (`p:<projectId>` o `d:<carpeta>`). Solo lo
-  // cambia el usuario al arrastrar una carpeta; una carpeta nueva entra arriba del todo. Solo lo lee el renderer.
+  // Orden de los proyectos del lateral, por clave de grupo (`p:<projectId>`). Solo lo cambia el usuario al arrastrar
+  // uno; uno nuevo entra arriba del todo. Las claves `d:<carpeta>` de perfiles viejos se ignoran y se quitan al
+  // escribir. Solo lo lee el renderer.
   readonly projectOrder: readonly string[];
-  // Tarjetas de proyecto PLEGADAS en el lateral, por clave de grupo (`p:<projectId>` o `d:<carpeta>`). Se guarda lo
-  // plegado: lo desplegado es lo de por defecto, así que una carpeta nueva nace desplegada. Solo lo lee el renderer.
+  // Tarjetas de proyecto PLEGADAS en el lateral, por clave de grupo (`p:<projectId>`, mismas reglas que
+  // `projectOrder`). Se guarda lo plegado: un proyecto nuevo nace desplegado. Solo lo lee el renderer.
   readonly collapsedProjects: readonly string[];
   // Ids de las conversaciones creadoras con sus subsesiones PLEGADAS en el lateral. Se guarda lo plegado (una
   // conversación nueva nace desplegada) y lleva tope `MAX_COLLAPSED_BRANCHES`: al pasarlo se descartan las más viejas.
