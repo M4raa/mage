@@ -178,7 +178,7 @@ const RUST_FENCE = '```rust\nfn main() { println!("hola"); }\n```';
 // Holgados a proposito: uno apretado, con la app en DEV, CDP enganchado y la CPU compartida, seria un
 // intermitente (ver docs/arquitectura/verificacion.md#invariantes-y-trampas). Se bajan cuando una mejora mueve el numero.
 //
-// Cuantos deltas tiene la rafaga de 0.1: 60 es alrededor de un segundo de streaming real.
+// Cuantos deltas tiene la rafaga de la comprobacion de deltas: 60 es alrededor de un segundo de streaming real.
 // Cuentas falsas que se inyectan para estresar la columna izquierda: el numero hace que el contenido NO
 // quepa (con 12 pasaba por los pelos) y lo que se mide es que la columna scrollee por dentro en vez de
 // empujar la pagina entera.
@@ -192,7 +192,7 @@ const DELTA_BURST_SIZE = 60;
 const DELTA_BUDGET_MS = 45;
 // Tarea larga: el umbral de 50 ms es el estandar de la Long Tasks API. Se tolera una punta hasta aqui.
 const LONG_TASK_BUDGET_MS = 180;
-// Arranque hasta que monta el workbench (0.2). En DEV incluye la transformacion de Vite modulo a modulo.
+// Arranque hasta que monta el workbench. En DEV incluye la transformacion de Vite modulo a modulo.
 const BOOT_BUDGET_MS = 6000;
 // Ventana de sondeo de la sonda de IPC y tope de ida y vuelta: un bloqueo de unos 300 ms en main lo ve una de las sondas entero.
 const IPC_PROBE_WINDOW_MS = 2500;
@@ -4318,7 +4318,7 @@ const CHECKS = [
     name: 'F4: un bloque ```ts se tokeniza con varios colores en el chat',
     state: { tabs: 1 },
     async run(page) {
-      // La vista previa del prompt desaparecio con 2.7 (el input YA es WYSIWYG), asi que el resaltado
+      // La vista previa del prompt ya no existe (el input YA es WYSIWYG), asi que el resaltado
       // se mide donde de verdad importa: en el hilo. Mismo componente (`Markdown`) y mismo resaltador.
       await hydrateBlocks(page, [{ kind: 'agent', id: 'hl-ts', runs: [{ code: false, text: TS_FENCE }], streaming: false }]);
       const measured = await waitForChatCode(page, (m) => m.colors.length > 1);
@@ -5206,7 +5206,7 @@ const CHECKS = [
   // que no existe en el bundle de produccion. La PRIMERA abre su propia conversacion con "Carpeta
   // temporal" y las otras dos la reutilizan (cada una reemplaza los bloques de la anterior).
   {
-    // 2.6, el bug medido: el contenedor del chat es `flex-col` y `ToolBlock` lleva `overflow-hidden`, asi
+    // El bug medido: el contenedor del chat es `flex-col` y `ToolBlock` lleva `overflow-hidden`, asi
     // que recibia minimo automatico 0 y en cuanto la conversacion DESBORDABA el alto disponible el
     // navegador lo encogia a 2 px (cajas de herramienta convertidas en rayas, img_8/img_10). Por eso se
     // hidratan ~60 bloques y no cuatro: sin desbordamiento el sintoma no aparece — se comprueba que
@@ -6664,7 +6664,7 @@ const CHECKS = [
     },
   },
   {
-    // 2.2: la cache en disco es lo que hace que el popover ofrezca los comandos REALES del usuario
+    // La cache en disco es lo que hace que el popover ofrezca los comandos REALES del usuario
     // ANTES del primer mensaje (`ensureSession` es perezoso, asi que una conversacion recien abierta no
     // tiene sesion de la que sacarlos). Se siembra en `main()`, antes de arrancar la app.
     // Se escribe con `type`, NUNCA se pulsa Enter.
@@ -6757,7 +6757,7 @@ const CHECKS = [
     },
   },
   {
-    // 2.10 (fuera la cabecera "Tú") y 2.11 (menu de pestaña sin titulo ni subtitulos) van juntas: las dos
+    // Sin cabecera "Tú" y menu de pestaña sin titulo ni subtitulos van juntas: las dos
     // necesitan el mismo estado (una conversacion con una burbuja de usuario) y la segunda deja el menu
     // cerrado, como lo encontro.
     name: '2.10 / 2.11: sin cabecera «Tú» y menu de pestaña sin subtitulos',
@@ -6797,7 +6797,7 @@ const CHECKS = [
       return { ok, detail: `burbujas=${JSON.stringify(burbuja)} menu=${JSON.stringify(menu)} clamp=${JSON.stringify(clamp)}` };
     },
   },
-  // --- Fase D: van DESPUES de 2.10/2.11 a proposito. Hidratan el chat con bloques sinteticos, o sea que
+  // --- Van DESPUES de las de cabecera y menu de pestaña a proposito. Hidratan el chat con bloques sinteticos, o sea que
   // REEMPLAZAN lo que hubiera: cualquier comprobacion que mida burbujas reales tiene que ir antes.
   {
     // El chat se queda con lo que se DICE y lo que se HACE va al panel de Actividad. Todo entra por el
@@ -7580,7 +7580,7 @@ const CHECKS = [
     },
   },
   {
-    // 2.4: una publicacion de artifact se pinta como TARJETA. El sintoma que arregla: la caja de tool
+    // Una publicacion de artifact se pinta como TARJETA. El sintoma que arregla: la caja de tool
     // enseñaba la ruta del scratchpad como encabezado (`summarizeToolInput` prefiere `file_path`), que
     // no le dice nada a nadie. Y NUNCA entra en una racha: un artifact escondido en "Leídos 2 ficheros"
     // seria el peor resultado posible.
@@ -7699,7 +7699,7 @@ const CHECKS = [
     },
   },
   {
-    // 2.4: sin cuenta publicadora conocida (el indice del perfil aislado esta vacio), NO puede haber un
+    // Sin cuenta publicadora conocida (el indice del perfil aislado esta vacio), NO puede haber un
     // "Abrir" que abriria con una cuenta arbitraria: solo "Abrir con…", que lo elige el usuario.
     name: '2.4: sin cuenta publicadora conocida, el boton ofrece "abrir con…"',
     state: { tabs: 1 },
@@ -7799,7 +7799,7 @@ const CHECKS = [
     },
   },
   {
-    // 2.9.b: la seccion nueva de Configuracion. Contrato de orden: ABRE el dialogo y lo DEJA ABIERTO
+    // La seccion de Configuracion de las tres vistas. Contrato de orden: ABRE el dialogo y lo DEJA ABIERTO
     // solo si es la ultima; como no lo es, lo cierra ella misma con Escape.
     name: '2.9.b: la seccion Hooks y permisos carga',
     state: { tabs: 1 },
@@ -7947,7 +7947,7 @@ const CHECKS = [
   // mal eso dispara un TURNO REAL. Esa decision vive en `enterAction`, con 12 tests, y la confirma el
   // ojo humano. Un intermitente que gasta suscripcion es peor que una comprobacion de menos.
   {
-    // 2.7: lo que se ENVIA es markdown, no lo pintado. La medida que distingue "decorado" de
+    // Lo que se ENVIA es markdown, no lo pintado. La medida que distingue "decorado" de
     // "transformado" es que el documento conserve el `- ` literal.
     name: '2.7: "- " produce una viñeta de verdad en el input y el documento conserva el markdown',
     state: { tabs: 1 },
@@ -8013,7 +8013,7 @@ const CHECKS = [
     },
   },
   {
-    // 2.7: el popover de "/" contra el editor NUEVO. Si el puente de teclado esta mal, esta es la que
+    // El popover de "/" contra el editor. Si el puente de teclado esta mal, esta es la que
     // lo caza (las flechas tienen que llegar al popover, no a CodeMirror).
     name: '2.7: el popover de "/" sigue navegable con flechas en el editor nuevo',
     state: { tabs: 1 },
@@ -8058,7 +8058,7 @@ const CHECKS = [
     },
   },
   {
-    // 2.7: deshacer. Un <textarea> lo daba GRATIS; un contenteditable no, y sin `history()` se pierde
+    // Deshacer. Un <textarea> lo daba GRATIS; un contenteditable no, y sin `history()` se pierde
     // en silencio (el usuario lo descubre perdiendo un parrafo).
     name: '2.7: deshacer funciona en el editor nuevo',
     state: { tabs: 1 },
@@ -8075,7 +8075,7 @@ const CHECKS = [
     },
   },
   {
-    // 2.7: el editor tiene que ser EDITABLE a ojos del resolver global. De eso depende que
+    // El editor tiene que ser EDITABLE a ojos del resolver global. De eso depende que
     // `permission.cycleMode` (guard `!focusInEditableText`) no se dispare al escribir. Antes funcionaba
     // porque `isEditableTarget` miraba HTMLTextAreaElement; con CM6 pasa a depender de la rama de
     // `isContentEditable`, asi que se MIDE en vez de suponerse.
@@ -8097,7 +8097,7 @@ const CHECKS = [
     },
   },
   {
-    // 2.7: encabezado + enfasis + codigo inline TECLEADOS letra a letra. Esta comprobacion nace de un
+    // Encabezado + enfasis + codigo inline TECLEADOS letra a letra. Esta comprobacion nace de un
     // bug real que solo aparecio al escribir en el .exe: al teclear "## " se emitia una decoracion VACIA,
     // CodeMirror lanzaba "Mark decorations may not be empty" y el plugin se caia dejando el input SIN
     // formato para el resto de la sesion. Se mide el estilo CALCULADO, no la clase: si el plugin muere,
@@ -8140,7 +8140,7 @@ const CHECKS = [
     },
   },
   {
-    // 2.7: la vista previa se va (el input YA es WYSIWYG). Sin esta medida el boton se quedaria
+    // No hay vista previa (el input YA es WYSIWYG). Sin esta medida el boton se quedaria
     // huerfano y nadie lo notaria.
     name: '2.7: ya no hay boton de vista previa del markdown',
     state: { tabs: 1 },
@@ -8239,7 +8239,7 @@ const CHECKS = [
     },
   },
   {
-    // 2.3 (la otra mitad): el panel de permisos NORMAL — el que sale con Write/Bash y NO es una pregunta.
+    // El panel de permisos NORMAL — el que sale con Write/Bash y NO es una pregunta.
     // Nace de un fallo de verificacion real: el nombre accesible del boton era "Permitir1" (se colaba el
     // numero del atajo), asi que era imposible anclarlo desde fuera y varias tandas de prueba con turnos
     // REALES se quedaron colgadas creyendo que el boton no existia. Ahora los cuatro botones llevan
@@ -8271,7 +8271,7 @@ const CHECKS = [
       );
       const measured = await page.evaluate(({ siempre }) => {
         // Los botones se miden POR AMBITO (tarjeta del chat / panel del dock) y no con un
-        // `querySelector` global: desde 2.3b los dos sitios ofrecen la misma decision con el mismo
+        // `querySelector` global: los dos sitios ofrecen la misma decision con el mismo
         // nombre accesible, y el selector global devolvia el primero del DOM — el de la tarjeta.
         const boton = (raiz, label) => {
           const node = raiz?.querySelector(`button[aria-label="${label}"]`) ?? null;
@@ -8310,7 +8310,7 @@ const CHECKS = [
             return label.startsWith(allow) && /^\d/.test(label.slice(allow.length));
           }),
           avisoDeEscritura: document.body.innerText.includes(window.__mageDev.t('chat.permission.prompt.write')),
-          // 2.3b: el aviso "Claude necesita tu atención" ya NO va al hilo (lo sustituye la tarjeta).
+          // El aviso "Claude necesita tu atención" NO va al hilo (lo sustituye la tarjeta).
           avisoDeAtencion: document.body.innerText.includes(window.__mageDev.t('notifications.event.needsAttention')),
         };
       }, { siempre: uiPrefix('chat.permissions.alwaysAllowed.title') });
@@ -8467,7 +8467,7 @@ const CHECKS = [
     },
   },
   {
-    // 2.10 — Panel "Ficheros": lo que el agente CREA aparece a la derecha, se lee de DISCO y se puede
+    // Panel "Ficheros": lo que el agente CREA aparece a la derecha, se lee de DISCO y se puede
     // editar y guardar. Se inyecta un `Write` por el reducer REAL (tool_use + tool_result, como el
     // stream) sobre un fichero de verdad dentro de la carpeta temporal de la conversacion, asi que lo
     // que se mide es la cadena completa: bloque -> lista -> IPC de lectura -> render -> IPC de escritura
@@ -10290,7 +10290,7 @@ const CHECKS = [
     },
   },
   {
-    // G13, selector de rama con acciones, de punta a punta por `git:action` REAL (main ejecuta git de verdad).
+    // Selector de rama con acciones, de punta a punta por `git:action` REAL (main ejecuta git de verdad).
     // El SCRIPT monta un remoto bare local, el clon de trabajo con upstream y otro clon que empuja un commit y
     // una rama; la pestaña mira el de trabajo. Nada de red y nunca Enter en el prompt: la rama nueva se escribe
     // en el buscador del menú y se pulsa la fila «Crear rama».
@@ -10351,7 +10351,7 @@ const CHECKS = [
     },
   },
   {
-    // G13: con el agente trabajando, todas las acciones del menú se deshabilitan con el motivo del turno; una
+    // Con el agente trabajando, todas las acciones del menú se deshabilitan con el motivo del turno; una
     // divergencia y un remoto roto se explican (consejo de credenciales incluido) sin tocar nada. Un remoto
     // que no existe falla sin red (código 128).
     name: 'G13 selector: con turno en marcha todo se deshabilita con su motivo; divergencia y remoto roto se explican sin tocar nada',
@@ -10459,7 +10459,7 @@ const CHECKS = [
     },
   },
   {
-    // G13, panel git: se abre desde el pie del selector de rama («Ver cambios y commits») y enseña la rama con su
+    // Panel git: se abre desde el pie del selector de rama («Ver cambios y commits») y enseña la rama con su
     // rama remota, los ficheros con su estado y +/− (el modificado +2 −0; el sin seguir, sin números), los últimos
     // commits y las mismas acciones que el selector, con el mismo estado. Nueva rama desde el panel crea la rama de
     // verdad (`git:action` real) y deja ver Publicar. Remoto bare local: nada de red y nunca Enter en el prompt.
@@ -10541,7 +10541,7 @@ const CHECKS = [
     },
   },
   {
-    // G13, panel git: un fichero renombrado (con git add) cambiando una línea de 20 enseña en su diff esa línea (−1 +1),
+    // Panel git: un fichero renombrado (con git add) cambiando una línea de 20 enseña en su diff esa línea (−1 +1),
     // no el fichero entero como añadido; el +/− de la fila dice lo mismo. El diff pasa por `git:fileDiff` real con la
     // ruta de origen que trae el estado.
     name: 'G13 panel git: un fichero renombrado enseña sus cambios reales, no el fichero entero',
@@ -10586,7 +10586,7 @@ const CHECKS = [
     },
   },
   {
-    // G13, panel git: un fallo de acción (remoto roto: Fetch falla sin red) se ve UNA sola vez. Con el panel a la
+    // Panel git: un fallo de acción (remoto roto: Fetch falla sin red) se ve UNA sola vez. Con el panel a la
     // vista, lo pinta el panel (también si la acción salió del selector) y no sale aviso; con el panel escondido, sale
     // el aviso y nada más.
     name: 'G13 panel git: un fallo de acción se ve una sola vez, en el panel si está a la vista y como aviso si no',
@@ -14757,7 +14757,7 @@ const CHECKS = [
         const medido = await page.evaluate(async ({ provider }) => {
           const store = window.__mageDev.store;
           await store.getState().saveCustomProvider({ id: provider.id, label: provider.label, baseUrl: 'http://127.0.0.1:9/v1', hasApiKey: false, models: [{ id: 'fake:eco', label: 'fake:eco' }] });
-          // A14: `saveCustomProvider` resuelve cuando main YA tiene el proveedor; aquí no se espera nada más.
+          // `saveCustomProvider` resuelve cuando main YA tiene el proveedor; aquí no se espera nada más.
           store.setState({ accounts: [], activeAccountId: '' });
           const antes = store.getState().tabs.length;
           await store.getState().createConversation('shared', { scratch: true });
@@ -15175,7 +15175,7 @@ const CHECKS = [
     },
   },
   {
-    // Emparejamiento del host (1.8). Un cliente de prueba por el endpoint del perfil aislado, sin CLI ni Enter: con el
+    // Emparejamiento del host. Un cliente de prueba por el endpoint del perfil aislado, sin CLI ni Enter: con el
     // token de arranque lee y no escribe; `host.pair` saca el diálogo en la ventana y «Autorizar» (un clic) le da un
     // token; con él, la escritura de menos efecto (cambiar el modelo de una sesión que no existe) llega al coordinador y
     // responde «sesión inexistente»; «Revocar» en Configuración corta la conexión y, con el mismo token, vuelve «no
@@ -15922,8 +15922,8 @@ const CHECKS = [
   {
     // Skills con su ORIGEN (skills sembradas en el disco) y Organización con las políticas FALSAS del HOME de prueba
     // (policy-limits, remote-settings, managed-settings y un drop-in): la frase de cabecera cuenta lo sembrado. Mide que
-    // ningún valor secreto sembrado llega al DOM. No lanza ningún CLI ni pulsa Enter. Abre Configuración y la cierra
-    // ; autosuficiente con --only="Skills y Organización". Siembra y deshace lo suyo.
+    // ningún valor secreto sembrado llega al DOM. No lanza ningún CLI ni pulsa Enter. Abre Configuración y la cierra;
+    // autosuficiente con --only="Skills y Organización". Siembra y deshace lo suyo.
     name: 'Skills y Organización: origen y políticas sembradas, sin secretos en el DOM',
     async run(page, { userDataDir, runDir }) {
       if (HARNESS_HOME === os.homedir()) return { ok: false, notRunnable: true, detail: 'HOME real: no se escribe en él' };
@@ -17450,7 +17450,7 @@ async function widgetPageOf(page) {
   throw new Error('No apareció la ventana del widget (widget.html)');
 }
 
-// Areas de prompt montadas ahora mismo: 1 normalmente, 2 con el workspace dividido. Desde 2.7 el
+// Areas de prompt montadas ahora mismo: 1 normalmente, 2 con el workspace dividido. El
 // prompt es un editor de CodeMirror (contenteditable), no un <textarea>: el ancla sigue siendo el
 // nombre accesible, pero el texto se lee/escribe distinto (ver `promptText`/`typeInPrompt`).
 function promptAreas(page) {
@@ -18242,7 +18242,7 @@ async function openSettingsDialog(page) {
 }
 
 // Cierra con Escape el dialogo abierto y devuelve cuantos quedan (0 esperado). Espera al DESMONTAJE, no
-// a un tiempo fijo: la animacion de salida tarda lo que tarde el hilo de render (con 2.7 el panel monta
+// a un tiempo fijo: la animacion de salida tarda lo que tarde el hilo de render (el panel monta
 // un editor de CodeMirror, y un `waitForTimeout` empezo a quedarse corto).
 async function closeDialog(page) {
   await page.keyboard.press('Escape');
@@ -18987,7 +18987,7 @@ async function measureOrganizationPage(page, { cuenta, runDir }) {
   return { ok, control, desconocida, canales, extra, frase, fraseEsperada, gestionado: gestionado.slice(0, 300), admin };
 }
 
-// --- Fase A: hidratacion del chat por el puente de desarrollo -------------------------------------
+// --- Hidratacion del chat por el puente de desarrollo -------------------------------------
 
 // Cuantos bloques hidrata la comprobacion de 2.6. El colapso a 2 px SOLO aparece con desbordamiento:
 // con pocos bloques la medida seria verde con el bug puesto.
@@ -18996,7 +18996,7 @@ const HYDRATED_BLOCK_COUNT = 60;
 const LONG_TRANSCRIPT_BLOCKS = 3000;
 const VIRTUAL_DOM_MAX_BLOCKS = 200;
 
-// Las dos conversaciones reanudadas de la comprobacion de 4.3. Los ids son inventados a proposito (no
+// Las dos conversaciones reanudadas de la comprobacion del split. Los ids son inventados a proposito (no
 // hay fichero en disco: la transcripcion se inyecta), y los textos son DISTINTOS porque la mitad de la
 // medida es que cada panel pinte lo suyo y no dos veces el mismo hilo.
 const SPLIT_HYDRATION_SESSIONS = {
@@ -19006,7 +19006,7 @@ const SPLIT_HYDRATION_SESSIONS = {
   textoB: 'Conversacion del panel derecho',
 };
 
-// PNG REAL de 1x1 (el mismo del fixture de la Fase A): lo escribe el harness en SU directorio de
+// PNG REAL de 1x1 (el mismo del fixture de hidratacion): lo escribe el harness en SU directorio de
 // salida para probar el adjuntado sin depender de ningun fichero del usuario.
 const TINY_PNG_BASE64 =
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
@@ -19735,7 +19735,7 @@ function measurePermissionPanel(page) {
   });
 }
 
-// Publicacion de artifact LITERAL medida en una transcripcion real del usuario (2.4).
+// Publicacion de artifact LITERAL medida en una transcripcion real.
 const REAL_ARTIFACT = {
   input: {
     file_path: 'C:\\tmp\\scratchpad\\packaging-informe.html',
@@ -20090,7 +20090,7 @@ function readGit(cwd, args) {
   return result.stdout.trim();
 }
 
-// Selector de rama (G13): un remoto bare LOCAL (nada de red), un clon de trabajo en `main` con upstream (el que
+// Selector de rama: un remoto bare LOCAL (nada de red), un clon de trabajo en `main` con upstream (el que
 // mira la pestaña) y otro clon desde el que se empuja lo «ajeno». null si no hay git.
 function createGitSelectorRig() {
   if (spawnSync('git', ['--version'], { windowsHide: true }).status !== 0) return null;
@@ -20593,7 +20593,7 @@ async function measureThinkingBody(page, selector) {
   }, selector);
 }
 
-// Caja de tool sintetica, con la forma del modelo de la Fase D.
+// Caja de tool sintetica, con la forma del modelo del chat.
 function toolBlock(id, toolClass, over = {}) {
   return {
     kind: 'tool',
@@ -21379,7 +21379,7 @@ function hostPairingPassed(m) {
 }
 
 // Cliente del host con el enlace verificado de la terminal (`hostLink.mjs`): reto HMAC, `hello` como `terminal`,
-// emparejado con un clic en la ventana (host 1.8) y los eventos del host recogidos en `events`. Nunca guarda ni imprime
+// emparejado con un clic en la ventana y los eventos del host recogidos en `events`. Nunca guarda ni imprime
 // el token.
 async function connectHostTabClient(page, userDataDir) {
   const { rpc } = await connectVerified({ userDataDir, clientVersion: 'verify-host-tab', deps: hostLinkDeps() });
