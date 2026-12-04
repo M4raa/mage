@@ -37,7 +37,7 @@ detalle de motor, cuentas o IPC está en [motor.md](motor.md), [cuentas.md](cuen
 - `src/main/update/updatePolicy.ts` (decisiones puras) y `src/main/update/autoUpdate.ts` (Electron, red y temporizadores).
 - `src/main/i18n/uiLanguageService.ts` e `src/main/i18n/installerLanguage.ts`.
 - `src/main/notifications/notificationCenter.ts` y `src/main/notifications/notifyParams.ts`.
-- `src/main/status/statusService.ts`, `src/main/status/schemas.ts`, `src/main/status/degradation.ts`.
+- `src/main/status/statusService.ts`, `src/main/status/schemas.ts`.
 - `src/main/startupMode.ts` — modo sin pantalla, mensajes de instancia duplicada y avisos de inicio.
 - `src/main/index.ts` — composición: instancia los servicios, registra los IPC y decide el orden de arranque.
 
@@ -370,8 +370,6 @@ arranque y cada 6 h; `nextUpdateState` calcula el estado que se difunde a todas 
 - **Estado de Claude:** una sola entrada en caché de 60 s (es global, no por cuenta) y un plazo de 15 s por consulta (sin él, una
   conexión colgada deja el panel girando para siempre). La respuesta se valida laxamente y cualquier indicador desconocido se
   normaliza a `none`.
-- **`degradation.ts`** es un registro puro y todavía sin consumidor (solo lo usan sus tests): queda listo para un panel que explique
-  «por qué falta este dato».
 - **Sin pantalla:** `--headless`, o Linux sin `DISPLAY`/`WAYLAND_DISPLAY`. En Linux sin pantalla se pide `--password-store=gnome-libsecret`
   antes de `ready` porque, sin él, Chromium elige `basic_text` aunque haya llavero desbloqueado (medido) y la bóveda no se podría
   usar nunca; con pantalla no se fuerza, porque dejaría ilegibles las bóvedas ya existentes (kwallet en KDE). La instancia que

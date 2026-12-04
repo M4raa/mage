@@ -33,7 +33,6 @@ El motor (`src/main/engine/`) es la parte de `main` que arranca y gobierna los a
 - `src/main/engine/permissionModes.ts` — modos de permiso leídos de cada CLI y validación del modo en la frontera.
 - `src/main/engine/modelProbe.ts` — sondeo del catálogo de modelos de Claude sin gastar un turno; define también `ProbeProcess`, que reutilizan otros sondeos.
 - `src/main/engine/providerProbe.ts` — sondeo de un proveedor para Ajustes (binario, versión, modelos).
-- `src/main/engine/fallbackPolicy.ts` — cadena de reserva entre proveedores; hoy sin consumidor (ver trampas).
 - `src/main/engine/__fixtures__/acp/` y `src/main/engine/__fixtures__/codex/` — proyecciones anonimizadas de mensajes reales, usadas por los tests de los protocolos.
 
 ## Cómo funciona
@@ -192,7 +191,7 @@ Todos los `encode*` devuelven el mensaje a escribir o `null` (el adapter lo apli
 - El catálogo de modelos de Claude sale del `initialize` del propio CLI, no de una llamada de Mage a la API de modelos con el token OAuth de la cuenta. El CLI sí pide ese endpoint (medido sobre su bundle), pero Mage no lo hace: sería llevar el Bearer fuera del camino del CLI. Que no exista un **subcomando** que liste modelos es cosa distinta de que no se puedan descubrir.
 - `probeProvider` nunca lanza por un fallo del proveedor (binario ausente, endpoint caído, JSON raro): eso viaja en `error` hacia la UI. Solo lanza si la petición es inválida. `agy models` se consulta en vivo porque la lista fija estaba desfasada; el sondeo de Codex no lanza el app-server (su catálogo llega con la primera conversación). Un `GET <base>/models` con la clave sacada de la bóveda (nunca viaja por IPC) y una respuesta que no encaja lanza con lo recibido, en vez de colar una lista vacía como si el proveedor no tuviera modelos. Un estado distinto de 2xx lanza con el código: un 401 y un 404 se arreglan de formas distintas.
 - `findInstalledClaudeBinary` comprueba que el resolutor devuelva una ruta que existe: su último recurso es confiar en el PATH y nunca devuelve `null`, y la UI necesita poder decir «no lo encuentro».
-- `fallbackPolicy.ts` (cadena de reserva por prioridad entre proveedores) no tiene hoy ningún consumidor: Mage no reintenta con otro proveedor cuando uno falla, lo elige el usuario a mano.
+- Mage no reintenta con otro proveedor cuando uno falla: lo elige el usuario a mano.
 
 ## Cómo se prueba
 
@@ -201,6 +200,6 @@ Todos los `encode*` devuelven el mensaje a escribir o `null` (el adapter lo apli
 - **agy**: `agyAdapter.test.ts`, `agyProfile.test.ts`, `agyProfileLinks.test.ts`, `acpProtocol.test.ts` (con `__fixtures__/acp/`) y `agyAcpSession.integration.test.ts`, que corre `AgentSession` + `AgyAdapter` con procesos de verdad contra el servidor ACP falso `scripts/fake-agy-acp-server.mjs` (siempre, en `pnpm test`), y `agySession.integration.test.ts`, el mismo recorrido contra el agy real (consume suscripción; solo con `MAGE_E2E_AGY=1`).
 - **Codex**: `codexAdapter.test.ts`, `codexElicitation.test.ts`, `codexContextUsage.test.ts`, `codexProtocol.test.ts` (con `__fixtures__/codex/` y `scripts/fake-codex-app-server.mjs`).
 - **Invariantes transversales**: `apiKeyInvariant.test.ts` (las claves solo llegan al hijo de su cuenta) y `ownConversationReset.test.ts` (Codex y agy no emiten `conversation_reset`).
-- **Sondeos y modos**: `modelProbe.test.ts`, `providerProbe.test.ts`, `permissionModes.test.ts`, `fallbackPolicy.test.ts`.
+- **Sondeos y modos**: `modelProbe.test.ts`, `providerProbe.test.ts`, `permissionModes.test.ts`.
 - **Contra el CLI real** (consume suscripción, no corre en `pnpm test`): `agentSession.integration.test.ts`, solo con `MAGE_E2E=1`. Las mediciones reproducibles que respaldan los «medido» están en `spike/` (`engine-spike.mjs`, `init-spike.mjs`, `agy-acp-spike.mjs`, `agy-spike.mjs`, `codex-spike.mjs`, `permission-modes-spike.mjs`, `permission-suggestions-spike.mjs`, `permission-ask-rules-spike.mjs`, `resume-hook-spike.mjs`, `claude-elicitation-spike.mjs`, `cli-login-spike.mjs`, `agy-login-spike.mjs`).
 - **`pnpm verify:gui`** (`scripts/verify-gui.mjs`, buscar por texto): «agy ACP: tarjeta de permiso del servidor falso con Permitir y Esta sesión, sin Siempre»; «un can_use_tool de AskUserQuestion se pinta como tarjeta»; «un permiso de Write pinta la tarjeta»; «el permiso de edición enseña el fichero y su contenido medido» (Codex); «botón dividido «A la cola ▾ Enviar ahora»» (directos); «Shift+Tab con el input vacio cicla el modo de permiso»; «una pestaña de Codex con sesión viva guarda su hilo»; «Elicitation: el formulario MCP»; «el panel Contexto enseña la ventana de contexto del CLI»; y las de selectores de modelo, esfuerzo y modo de agy y Codex («E3: la pestaña de `agy`…», «Codex muestra sus controles de modelo y esfuerzo»).

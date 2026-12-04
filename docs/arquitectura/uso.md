@@ -59,8 +59,7 @@ Histórico             ── UsageHistoryService.history ─► transcripciones
 - En desarrollo no se inyecta renovador (`isDev`): no se quiere un segundo renovador de Mage sobre los tokens del HOME compartido con la instalación real.
 - Un 429 abre un cooldown con `Retry-After` del servidor si es numérico y positivo, y 60 s si no. El tope es de 5 min: un `Retry-After` de 24 h bloqueaba el panel, y como el cooldown solo se limpia con una consulta correcta —que el propio cooldown impide— no se recuperaba hasta reiniciar Mage. Un valor mal formado se ignora sin lanzar: es un dato de cortesía.
 - El mensaje de error lleva el estado HTTP y la cuenta, nunca el token. El servicio lee el token solo para la cabecera `Authorization`.
-- `lockoutPolicy` es puro e inmutable (devuelve estado nuevo) y `lockOut` rechaza duraciones ≤ 0, que esconderían una llamada mal construida. `src/main/status/degradation.ts` lo reutiliza.
-
+- `lockoutPolicy` es puro e inmutable (devuelve estado nuevo) y `lockOut` rechaza duraciones ≤ 0, que esconderían una llamada mal construida.
 **Foto del stream**
 - Se guarda aparte de la caché del endpoint a propósito: el stream trae solo las dos ventanas, y mezclarlas en la misma entrada borraría `limits` y `apiCreditsMinor`, que solo sabe el endpoint.
 - Una foto con las dos ventanas a `null` no se guarda: `null` es «no se sabe», y guardarlo con fecha nueva taparía un dato bueno más antiguo.
