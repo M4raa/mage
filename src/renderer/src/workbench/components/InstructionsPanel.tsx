@@ -11,11 +11,13 @@ import { describeError } from '../describeError';
 // El `CLAUDE.md` del proyecto y el del usuario, que son las instrucciones que el CLI aplica a esta conversación. Es
 // un panel y no una sección de Ajustes porque es por proyecto y por cuenta (cambia con la pestaña); una sección de
 // Ajustes es global y modal. El `CLAUDE.md` lo lee el CLI, no Mage. En una pestaña de codex o agy son los que Mage
-// le puentea como su `AGENTS.md` o `GEMINI.md`, y cada uno dice si se le pasa o si el CLI usa el suyo.
+// le puentea como su `AGENTS.md` o `GEMINI.md`, y cada uno dice si se le pasa o si el CLI usa el suyo. En una de
+// Claude con una cuenta alternativa se suma el global de la cuenta principal, que Mage añade al prompt de sistema.
 // Etiqueta de cada ámbito: guarda la CLAVE y se traduce al pintar.
 const SCOPE_LABEL_KEY = {
   project: 'chat.instructions.scopeProject',
   user: 'chat.instructions.scopeUser',
+  global: 'chat.instructions.scopeGlobal',
 } as const satisfies Readonly<Record<InstructionsFile['scope'], string>>;
 
 export function InstructionsPanel(): React.JSX.Element {
@@ -75,6 +77,7 @@ export function InstructionsPanel(): React.JSX.Element {
             )}
           </header>
           {file.bridge !== undefined && file.content !== null && <BridgeNote bridge={file.bridge} provider={provider ?? ''} />}
+          {file.scope === 'global' && <div data-instructions-global-added className="text-ui-sm text-mg-sec">{t('chat.instructions.globalAdded')}</div>}
           {file.content === null ? (
             // Ausente NO es un error: la mayoria de los proyectos no tienen CLAUDE.md.
             <div className="text-ui-md text-mg-muted">{t('chat.instructions.noFile')}</div>

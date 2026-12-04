@@ -68,6 +68,52 @@ describe('InstructionsService.read', () => {
   });
 });
 
+describe('InstructionsService.read con una cuenta alternativa de Claude', () => {
+  const ALT = resolve('fixture-user', '.claude-premium');
+  const ALT_FILE = join(ALT, 'CLAUDE.md');
+  const global = (files: Readonly<Record<string, string>>): InstructionsService => service(files, { claudeUserDir: ACCOUNT, caseInsensitivePaths: false });
+
+  it('read_alternativaConSuPropioClaudeMd_añadeElGlobalDeLaPrincipalComoTercerFichero', () => {
+    const result = global({ [USER_FILE]: '# Global', [ALT_FILE]: '# Propio' }).read({ cwd: CWD, accountDir: ALT, provider: 'claude' });
+
+    expect(result).toEqual([
+      { scope: 'project', path: PROJECT_FILE, content: null },
+      { scope: 'user', path: ALT_FILE, content: '# Propio' },
+      { scope: 'global', path: USER_FILE, content: '# Global' },
+    ]);
+  });
+
+  it('read_alternativaSinSuClaudeMd_tambienAñadeElGlobal', () => {
+    const result = global({ [USER_FILE]: '# Global' }).read({ cwd: CWD, accountDir: ALT, provider: 'claude' });
+
+    expect(result.map((file) => file.scope)).toEqual(['project', 'user', 'global']);
+  });
+
+  it('read_cuentaPrincipal_noRepiteElGlobal', () => {
+    const result = global({ [USER_FILE]: '# Global' }).read({ cwd: CWD, accountDir: ACCOUNT, provider: 'claude' });
+
+    expect(result.map((file) => file.scope)).toEqual(['project', 'user']);
+  });
+
+  it('read_alternativaSinGlobalEnLaPrincipal_noAñadeNada', () => {
+    const result = global({ [ALT_FILE]: '# Propio' }).read({ cwd: CWD, accountDir: ALT, provider: 'claude' });
+
+    expect(result.map((file) => file.scope)).toEqual(['project', 'user']);
+  });
+
+  it('read_alternativaSinProveedor_secuentaComoClaude', () => {
+    const result = global({ [USER_FILE]: '# Global' }).read({ cwd: CWD, accountDir: ALT });
+
+    expect(result.map((file) => file.scope)).toEqual(['project', 'user', 'global']);
+  });
+
+  it('read_alternativaDeOtroProveedor_noAñadeElGlobalDeClaude', () => {
+    const result = global({ [USER_FILE]: '# Global' }).read({ cwd: CWD, accountDir: ALT, provider: 'custom:ollama' });
+
+    expect(result.map((file) => file.scope)).toEqual(['project', 'user']);
+  });
+});
+
 describe('InstructionsService.read con puente (grupo H)', () => {
   const OWN_PROJECT = join(CWD, 'AGENTS.md');
   const spec = { target: 'AGENTS.md', projectOwnFiles: ['AGENTS.md'], userOwnPaths: [resolve('fixture-user', '.codex', 'AGENTS.md')] } as const;

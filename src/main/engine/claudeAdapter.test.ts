@@ -29,6 +29,37 @@ describe('ClaudeAdapter', () => {
     expect(adapter.buildSpawnPlan(launch).args).not.toContain('--append-system-prompt');
   });
 
+  describe('instrucciones globales de la cuenta principal', () => {
+    const withGlobal = (text: string | null, seen: string[] = []): ClaudeAdapter =>
+      new ClaudeAdapter({ resolveBinary: () => 'claude', resolveGlobalInstructions: (accountDir) => { seen.push(accountDir); return text; } });
+    const appendedOf = (args: readonly string[]): string => args[args.indexOf('--append-system-prompt') + 1] ?? '';
+
+    it('buildSpawnPlan_conGlobal_vaAntesDeLasDelProyectoYDelAvisoEnUnSoloFlag', () => {
+      const shared = { mcpServers: [], settingsFragment: null, claudeAiConnectors: true, systemNotice: 'AVISO' };
+
+      const { args } = withGlobal('GLOBAL').buildSpawnPlan({ ...launch, projectInstructions: 'PROYECTO', shared });
+
+      expect(args.filter((arg) => arg === '--append-system-prompt')).toHaveLength(1);
+      expect(appendedOf(args)).toBe('GLOBAL\n\nPROYECTO\n\nAVISO');
+    });
+
+    it('buildSpawnPlan_soloGlobal_loAñadeSinMasTexto', () => {
+      expect(appendedOf(withGlobal('GLOBAL').buildSpawnPlan(launch).args)).toBe('GLOBAL');
+    });
+
+    it('buildSpawnPlan_globalNull_sinAppendSystemPrompt', () => {
+      expect(withGlobal(null).buildSpawnPlan(launch).args).not.toContain('--append-system-prompt');
+    });
+
+    it('buildSpawnPlan_pideElGlobalDeLaCuentaDeLaSesion', () => {
+      const seen: string[] = [];
+
+      withGlobal('GLOBAL', seen).buildSpawnPlan(launch);
+
+      expect(seen).toEqual([launch.accountDir]);
+    });
+  });
+
   it('encodeUserMessage_text_returnsMinimalUserEnvelope', () => {
     expect(adapter.encodeUserMessage('hola')).toEqual({
       type: 'user',

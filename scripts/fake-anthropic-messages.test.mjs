@@ -60,4 +60,24 @@ describe('fake-anthropic-messages', () => {
 
     expect(res.status).toBe(404);
   });
+
+  it('startFakeAnthropic_captureBodies_guardaElCuerpoEntero', async () => {
+    fake = await startFakeAnthropic({ cwd: process.cwd(), captureBodies: true });
+
+    await fetch(`${fake.url}/v1/messages`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ stream: false, system: 'SISTEMA', messages: [{ role: 'user', content: 'ECO hola' }] }),
+    });
+
+    expect(fake.requests[0].body.system).toBe('SISTEMA');
+  });
+
+  it('startFakeAnthropic_sinCaptureBodies_noGuardaElCuerpo', async () => {
+    fake = await startFakeAnthropic({ cwd: process.cwd() });
+
+    await postMessage(fake.url, 'ECO hola');
+
+    expect('body' in fake.requests[0]).toBe(false);
+  });
 });

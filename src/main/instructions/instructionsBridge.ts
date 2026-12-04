@@ -1,4 +1,6 @@
 import { join } from 'node:path';
+import { sameAccountDir } from '../capabilities/library/libraryState';
+import { resolveImports, type ImportedFile, type ImportFs } from './claudeImports';
 
 // Puente de instrucciones entre proveedores: si el proyecto solo tiene
 // `CLAUDE.md` (y el usuario su `~/.claude/CLAUDE.md`), Mage se lo da a Codex como su AGENTS.md y a agy
@@ -17,7 +19,8 @@ import { join } from 'node:path';
 //
 // DELIBERADAMENTE CORTO, como instructionsService.ts: solo `<cwd>/CLAUDE.md`, sin subir por carpetas
 // padre y sin resolver `@imports` (un `@AGENTS.md` llega como texto; con la convencion recomendada el
-// AGENTS.md ya existe y no hay puente).
+// AGENTS.md ya existe y no hay puente). Solo el global que se añade a Claude con una cuenta alternativa los
+// resuelve (claudeImports.ts): ahi el CLI de la principal SI los resuelve y la conversacion debe recibir lo mismo.
 
 export const CLAUDE_INSTRUCTIONS_FILE = 'CLAUDE.md';
 
@@ -100,6 +103,57 @@ const SCOPE_TITLE: Readonly<Record<BridgeScope, string>> = {
   project: 'Instrucciones del proyecto',
   user: 'Instrucciones globales del usuario',
 };
+
+// Claude con una cuenta alternativa. El CLI lee el CLAUDE.md de SU carpeta de cuenta (CLAUDE_CONFIG_DIR), así que
+// el global de la principal no le llega (medido en 2.1.333): Mage lo añade al `--append-system-prompt`, con sus
+// `@imports` resueltos y sin escribir en ninguna carpeta de cuenta. En la principal no se añade: el CLI ya lo lee.
+export interface ClaudeGlobalAccount {
+  readonly accountDir: string; // la cuenta de la conversación
+  readonly claudeUserDir: string; // la cuenta principal
+  readonly caseInsensitive: boolean; // el sistema no distingue mayúsculas en las rutas
+}
+
+export interface ClaudeGlobalInput extends ClaudeGlobalAccount {
+  readonly homeDir: string; // contra qué se resuelve `~/` en un import
+}
+
+export interface ClaudeGlobalSource {
+  readonly path: string;
+  readonly content: string;
+}
+
+// Tope del texto añadido. La línea de comandos de Windows admite ~32 000 caracteres y el resto de instrucciones
+// de la conversación viajan en el mismo argumento; pasarse haría fallar el arranque de la sesión.
+export const MAX_CLAUDE_GLOBAL_CHARS = 16_000;
+
+// El CLAUDE.md global de la principal si esta conversación tiene que recibirlo; null = nada que añadir (es la
+// principal, no existe o está vacío). Con o sin CLAUDE.md propio en la cuenta alternativa: se suma al suyo.
+export function claudeGlobalSource(fs: BridgeFs, input: ClaudeGlobalAccount): ClaudeGlobalSource | null {
+  if (input.accountDir.trim().length === 0) throw new Error(`Carpeta de cuenta vacia para las instrucciones globales de Claude: ${JSON.stringify(input.accountDir)}`);
+  if (sameAccountDir(input.accountDir, input.claudeUserDir, input.caseInsensitive)) return null;
+  const path = join(input.claudeUserDir, CLAUDE_INSTRUCTIONS_FILE);
+  if (!fs.exists(path)) return null;
+  const content = fs.readFile(path);
+  return content.trim().length === 0 ? null : { path, content };
+}
+
+// Lo que se añade al prompt de sistema de Claude; null = nada.
+export function claudeGlobalInstructions(fs: ImportFs, input: ClaudeGlobalInput): string | null {
+  const source = claudeGlobalSource(fs, input);
+  if (source === null) return null;
+  const document = claudeGlobalDocument(source, resolveImports(fs, source, input.homeDir));
+  if (document.length <= MAX_CLAUDE_GLOBAL_CHARS) return document;
+  return `${document.slice(0, MAX_CLAUDE_GLOBAL_CHARS)}\n\n[Texto recortado por Mage: las instrucciones globales superan los ${MAX_CLAUDE_GLOBAL_CHARS} caracteres.]`;
+}
+
+function claudeGlobalDocument(source: ClaudeGlobalSource, imports: readonly ImportedFile[]): string {
+  const header = '# Instrucciones globales del usuario\n\nMage te pasa las instrucciones globales (CLAUDE.md) de la cuenta principal del usuario, que esta conversación no lee porque usa otra cuenta. Aplícalas igual, además de las de la cuenta y las del proyecto.';
+  const sections = [
+    `## ${source.path}\n\n${source.content.trim()}`,
+    ...imports.map((file) => `## ${file.path} (importado desde ${file.importedFrom})\n\n${file.content.trim()}`),
+  ];
+  return `${header}\n\n${sections.join('\n\n')}\n`;
+}
 
 // Texto que recibe el CLI (GEMINI.md de agy, `developerInstructions` de codex). Lo lee el modelo.
 export function bridgeDocument(files: readonly BridgedFile[]): string {

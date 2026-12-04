@@ -3238,6 +3238,48 @@ const CHECKS = [
     },
   },
   {
+    // Inspector › Instrucciones: en una conversación de Claude con una cuenta alternativa enseña, además del suyo, el
+    // CLAUDE.md global de la principal con su nota; en la principal no lo repite. Sin mensaje: no se lanza ningún CLI.
+    name: 'Instrucciones: una cuenta alternativa de Claude enseña también el CLAUDE.md global de la principal',
+    async run(page) {
+      if (HARNESS_HOME === os.homedir()) return { ok: false, notRunnable: true, detail: 'HOME real: no se escribe en él' };
+      const global = path.join(HARNESS_HOME, '.claude', 'CLAUDE.md');
+      const original = fs.existsSync(global) ? fs.readFileSync(global, 'utf-8') : null;
+      const previo = await captureTurnState(page);
+      const layout = await page.evaluate(() => window.__mageDev.panelStore.getState().layout);
+      await openTemporaryConversation(page);
+      const medido = {};
+      try {
+        fs.writeFileSync(global, '# Global de prueba de verify:gui\n');
+        await page.evaluate(() => window.__mageDev.panelStore.getState().revealPanelById('instructions'));
+        const ponerCuenta = (accountDir) =>
+          page.evaluate((dir) => {
+            const dev = window.__mageDev;
+            const id = dev.store.getState().activeTabId;
+            dev.store.setState((s) => ({ tabs: s.tabs.map((t) => (t.id === id ? { ...t, provider: 'claude', accountId: dir, resolvedConfigDir: dir } : t)) }));
+          }, accountDir);
+        const globalScope = page.locator('[data-instructions-scope="global"]');
+        await ponerCuenta(path.join(HARNESS_HOME, TEST_ACCOUNT_DIRS[1]));
+        await globalScope.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        medido.nota = (await globalScope.locator('[data-instructions-global-added]').textContent())?.trim() ?? '';
+        medido.contenido = (await globalScope.textContent())?.includes('Global de prueba de verify:gui') ?? false;
+        medido.ruta = (await globalScope.locator('header span[title]').getAttribute('title')) ?? '';
+        await ponerCuenta(path.join(HARNESS_HOME, '.claude'));
+        await page.locator('[data-instructions-scope="user"]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        await globalScope.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+        medido.enLaPrincipal = await globalScope.count();
+      } finally {
+        await page.evaluate((l) => window.__mageDev.panelStore.setState({ layout: l }), layout);
+        await restoreTurnState(page, previo);
+        if (original === null) fs.rmSync(global, { force: true });
+        else fs.writeFileSync(global, original, 'utf-8');
+      }
+      const ok = medido.nota === ui('chat.instructions.globalAdded') && medido.contenido === true
+        && path.resolve(medido.ruta).toLowerCase() === path.resolve(global).toLowerCase() && medido.enLaPrincipal === 0;
+      return { ok, detail: JSON.stringify(medido) };
+    },
+  },
+  {
     name: 'I: Uso API de Claude enseña tokens y coste sin ventanas de suscripción',
     state: { tabs: 1, panel: 'usage' },
     async run(page) {

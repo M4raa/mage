@@ -13,7 +13,9 @@ import { listenLoopback } from './lib/loopbackListen.mjs';
 
 const CACHE_TOKENS = 10;
 
-export function startFakeAnthropic({ cwd, cacheTtl = '1h' }) {
+// `captureBodies` guarda en cada registro el cuerpo entero de la petición (`body`): el system prompt y los
+// mensajes tal como los manda el CLI. Apagado por defecto, porque `requests` crece con cada turno.
+export function startFakeAnthropic({ cwd, cacheTtl = '1h', captureBodies = false }) {
   const requests = [];
   const usage = usageOf(cacheTtl);
   let n = 0;
@@ -24,7 +26,7 @@ export function startFakeAnthropic({ cwd, cacheTtl = '1h' }) {
     if (req.url.includes('count_tokens')) { res.writeHead(200, { 'content-type': 'application/json' }).end('{"input_tokens":10}'); return; }
     const json = JSON.parse(body);
     const msgs = json.messages ?? [];
-    const record = { i: ++n, at: Date.now(), stream: json.stream === true, messages: msgs.map(summ), rawTail: JSON.stringify(msgs.slice(-3)).slice(0, 4000) };
+    const record = { i: ++n, at: Date.now(), stream: json.stream === true, messages: msgs.map(summ), rawTail: JSON.stringify(msgs.slice(-3)).slice(0, 4000), ...(captureBodies ? { body: json } : {}) };
     requests.push(record);
     const plan = decide(msgs, cwd);
     record.reply = plan.kind === 'text' ? `text:${plan.text}` : `tool:${plan.name}`;
