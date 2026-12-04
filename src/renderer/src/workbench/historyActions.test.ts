@@ -24,6 +24,38 @@ function harness(settings: Partial<AppSettings> = {}): {
   return { actions, state: () => current, persistSettings };
 }
 
+describe('togglePinnedProject', () => {
+  it('togglePinnedProject_twice_pinsAndUnpins', () => {
+    const { actions, state } = harness({ pinnedProjects: ['otro'] });
+
+    actions.togglePinnedProject('p1');
+    const pinned = state().settings.pinnedProjects;
+    actions.togglePinnedProject('p1');
+
+    expect(pinned).toEqual(['otro', 'p1']);
+    expect(state().settings.pinnedProjects).toEqual(['otro']);
+  });
+
+  it('togglePinnedProject_persistsSettingsEachTime', () => {
+    const { actions, persistSettings } = harness();
+
+    actions.togglePinnedProject('p1');
+    actions.togglePinnedProject('p1');
+
+    expect(persistSettings).toHaveBeenCalledTimes(2);
+  });
+
+  it('deleteChatProject_pinnedProject_isUnpinned', () => {
+    const project = { id: 'p1', name: 'Uno', instructions: '', cwd: null, sessionIds: [] };
+    const { actions, state } = harness({ chatProjects: [project], pinnedProjects: ['p1', 'p2'], projectOrder: ['p:p1'] });
+
+    actions.deleteChatProject('p1');
+
+    expect(state().settings.pinnedProjects).toEqual(['p2']);
+    expect(state().settings.chatProjects).toEqual([]);
+  });
+});
+
 describe('toggleProjectCollapsed', () => {
   it('toggleProjectCollapsed_twice_restoresList', () => {
     const { actions, state } = harness({ collapsedProjects: ['p:otro'] });

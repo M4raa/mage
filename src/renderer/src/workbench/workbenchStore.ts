@@ -636,6 +636,8 @@ export interface WorkbenchState extends PrState, PrActions, PrPanelStoreState, P
   setSidebarFilter: (filter: SidebarFilter) => void;
   // Fija o desfija una conversación del lateral (y su pestaña abierta, si la hay).
   togglePinnedConversation: (sessionId: string) => void;
+  // Fija o desfija un proyecto del lateral (sale arriba de los proyectos).
+  togglePinnedProject: (projectId: string) => void;
   // Orden manual de las carpetas del lateral: `ensureProjectOrder` guarda arriba las claves que aún no estaban y
   // `moveProject` pone `key` justo antes de `beforeKey` (null = al final).
   ensureProjectOrder: (keys: readonly string[]) => void;

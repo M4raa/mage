@@ -13,6 +13,11 @@ Historial (listar lo que hay en disco):
 - `src/main/conversations/rolloutFile.ts` — único punto de lectura de rollouts de Codex, incluidos los `.jsonl.zst`.
 - `src/main/conversations/agyHistory.ts`, `src/main/conversations/agySqliteStore.ts` y `src/main/conversations/protobufWire.ts` — historial de agy: bases SQLite en solo lectura, pasos en protobuf sin esquema publicado y su traducción a líneas con forma de transcripción de Claude.
 
+Búsqueda por contenido (`src/main/conversations/` y `src/shared/conversationSearch.ts`):
+- `conversationContentIndex.ts` — `ConversationContentIndex`: índice en memoria del texto de cada conversación, búsqueda y trozo con la coincidencia.
+- `conversationContentSource.ts` — de dónde sale el texto de cada CLI (Claude por flujo de líneas, rollouts de Codex, SQLite de agy).
+- `contentSearchService.ts` y `contentSearchParams.ts` — la búsqueda en marcha (una a la vez, cancelable) y la frontera del IPC.
+
 Administración y migración:
 - `src/main/conversations/conversationAdminService.ts` — borrar y mover transcripciones de Claude.
 - `src/main/conversations/conversationMigration.ts`, `src/main/conversations/migrationEndpoints.ts`, `src/main/conversations/migrationParams.ts` — migración entre cuentas y proveedores: orquestación, extremos por CLI y esquema del IPC.
@@ -41,6 +46,14 @@ Estado propio (`src/main/state/`):
 ## Cómo funciona
 
 **Listar el historial.** El lateral pide las conversaciones de una cuenta; `src/main/index.ts` elige el servicio por proveedor (`ConversationsService` para Claude, `CodexHistoryService`, `AgyHistoryService`) y después enriquece con los `with…` del índice. Cada servicio lee un prefijo (y una cola) de cada fichero, deriva título y carpeta y cachea por `ruta + mtime + tamaño`; un fichero que no cambió cuesta un `stat`. Se devuelven las 300 más recientes.
+
+**Búsqueda por contenido.** El buscador del lateral busca también en lo que se dijo. El renderer manda las conversaciones que tiene en pantalla (cuenta, id, carpeta y una huella `fecha:tamaño` del historial; nunca una ruta) y `main` contesta por eventos (`conversations:contentSearchEvent`): el primero sale en cuanto hay una coincidencia y el resto, agrupados cada ~100 ms; `done` cierra la búsqueda y cuenta las conversaciones que no se pudieron leer (están en el log). Una búsqueda nueva cancela la anterior, y cancelar solo corta **entre** conversaciones: una lectura empezada termina, para no dejar una entrada a medias.
+
+- **Qué se indexa:** los mensajes del usuario y del modelo, con las mismas líneas que ya usa la migración (`neutralFromLines`): ni herramientas, ni pensamiento, ni `isMeta`, ni subagentes, ni los envoltorios del sistema. Claude se lee línea a línea con un flujo propio (`fileLines`, por lotes de 200 líneas: `readline` no propaga los errores del disco); Codex lee su rollout (también el `.zst`) y agy su base. Una línea a medias (el CLI estaba escribiendo) se salta.
+- **Índice:** una entrada por conversación, con el texto original y su versión plegada (`foldForSearch`: sin mayúsculas ni tildes y de la **misma longitud**, para que una posición del plegado sea la del original y el trozo se pinte tal como se escribió). Se reutiliza mientras la huella coincida y se vuelve a leer si cambia; dos búsquedas sobre la misma conversación comparten la lectura. Tope de 40 M de caracteres de original (en memoria, el doble) con expulsión de la menos usada; una conversación que por sí sola lo pasa se busca y no se guarda.
+- **Sin bloquear `main`:** entre una conversación y la siguiente se cede el turno al bucle de eventos (`setImmediate`).
+- **Límites conocidos:** la huella llega con el sondeo del historial (hasta ~30 s de retraso en una conversación que se está escribiendo); Claude se lee entero, así que una rama descartada por un rebobinado también coincide; un hilo de Codex con `revert` se busca en su rollout original, que conserva el turno descartado; el resultado no salta a la coincidencia dentro de la conversación, solo la abre.
+- **Coste medido** (conversaciones sintéticas de ≈650 KB en una carpeta temporal, `main` solo, ficheros en caché del SO): 400 conversaciones (262 MB), la primera coincidencia a los 22 ms y la búsqueda completa en 0,8 s con el índice vacío; 800 (524 MB), 24 ms y 1,6 s; con el índice caliente, 5–11 ms. El mayor hueco del bucle de eventos fue de 6–7 ms y el montón de `main` creció a ~120 MB con 800 conversaciones.
 
 **Abrir una transcripción.** `streamTranscript` (`src/main/index.ts`) resuelve la fuente y empuja lotes al renderer:
 
@@ -173,6 +186,7 @@ abrir (resumeFrom = 0) ─► readTranscriptTail ─► lote tail (300 entradas)
 ## Cómo se prueba
 
 - Historial: `src/main/conversations/conversationsService.test.ts`, `conversationMeta.test.ts`, `codexHistory.test.ts`, `agyHistory.test.ts`, `agySqliteStore.test.ts`, `rolloutFile.test.ts`.
+- Búsqueda por contenido: `conversationContentIndex.test.ts` (índice, plegado, trozo, huella, expulsión, cancelación), `conversationContentSource.test.ts` (qué texto sale de cada CLI y la lectura por líneas) y `contentSearchService.test.ts`; en `verify:gui`, «Conversaciones: el buscador del lateral encuentra por el contenido con el trozo resaltado».
 - Borrar, mover y migrar: `conversationAdminService.test.ts` y `conversationAdminService.integration.test.ts`, `conversationMigration.test.ts`, `migrationEndpoints.test.ts`, `nativeWriters.test.ts`, `deletedConversation.test.ts`, `privateConversationsMigration.test.ts`, `codexDeletion.test.ts`, `codexLegacyUpdate.test.ts`, `codexRpc.test.ts`, `codexTurnsTranscript.test.ts`, `rewindStateStore.test.ts` (todos en `src/main/conversations/`).
 - Transcripciones (`src/main/transcripts/`): `transcriptService.test.ts`, `transcriptServiceBranch.test.ts`, `transcriptServiceTail.test.ts`, `transcriptService.audit.test.ts`, `transcriptIncremental.audit.test.ts`, `transcriptReader.test.ts` y `transcriptReader.integration.test.ts`, `normalize.test.ts`, `schemas.test.ts`, `activeBranch.test.ts`, `activeBranchReader.test.ts`, `transcriptPath.test.ts`, `staticBatch.test.ts`, `transcriptDelivery.test.ts`; los casos reales (línea truncada, adjunto enorme, rama rebobinada, uso con compactación) están en `src/main/transcripts/fixtures/`.
 - Estado (`src/main/state/`): `conversationIndexStore.test.ts`, `settingsStore.test.ts`, `workspaceStore.test.ts`, `panelLayoutStore.test.ts`, `commandCatalogStore.test.ts`, `thinkingStore.test.ts`, `scratchRetention.test.ts`.

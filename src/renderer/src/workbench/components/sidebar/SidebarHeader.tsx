@@ -14,6 +14,9 @@ export interface SidebarHeaderProps {
   readonly openCount: number;
   readonly needCount: number;
   readonly hiddenCount: number;
+  // La búsqueda por contenido: main aún lee conversaciones / cuántas no pudo leer al acabar.
+  readonly contentSearching: boolean;
+  readonly contentUnreadable: number;
 }
 
 const NEW_BUTTON_CLASS = 'flex h-[28px] min-w-0 flex-1 items-center justify-center gap-[6px] rounded-mg-ctl px-[8px] text-ui-md';
@@ -68,6 +71,14 @@ export function SidebarHeader(props: SidebarHeaderProps): React.JSX.Element {
         </div>
       </div>
       <ScopeSwitch {...props} />
+      {props.contentSearching && (
+        <div role="status" data-content-search="searching" className="px-[2px] text-ui-md text-mg-sec">{t('sidebar.search.searchingContent')}</div>
+      )}
+      {props.contentUnreadable > 0 && (
+        <div role="status" data-content-search="unreadable" data-content-unreadable={props.contentUnreadable} className="px-[2px] text-ui-md text-mg-warn-text">
+          {t('sidebar.search.unreadable', { count: props.contentUnreadable })}
+        </div>
+      )}
       {hiddenCount > 0 && (
         <div data-filter-hidden={hiddenCount} data-volatile-text="true" className="flex items-center gap-[6px] rounded-mg-ctl border border-dashed border-mg-border-subtle p-[5px_8px] text-ui-md text-mg-sec">
           <span>{t('sidebar.filters.hidden', { count: hiddenCount })}</span>

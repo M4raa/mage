@@ -1873,6 +1873,36 @@ const CHECKS = [
     },
   },
   {
+    // Búsqueda de Ajustes por lo que acompaña a la etiqueta: un trozo de la descripción de un ajuste, la pista de una opción
+    // (en otra sección) y un valor que no se traduce («PowerShell») llevan cada uno a su sección y resaltan su ajuste, sin
+    // mayúsculas ni tildes. Llega con Ajustes abierto y lo deja abierto; solo teclea en el buscador.
+    name: 'Ajustes: el buscador encuentra por la descripción y por los valores de un ajuste',
+    state: { settingsSection: ui('settings.sections.about.nav') },
+    async run(page) {
+      const buscador = page.locator('[data-settings-search="input"]');
+      const marca = 'mg-setting-found';
+      const casos = [
+        { consulta: ui('settings.storage.retention.cliHint').slice(0, 40).toUpperCase(), etiqueta: 'settings.storage.retention.label', seccion: 'settings-tab-conversations' },
+        { consulta: ui('settings.storage.closeBehavior.quitHint'), etiqueta: 'settings.storage.closeBehavior.label', seccion: 'settings-tab-window' },
+        { consulta: 'powershell', etiqueta: 'settings.providers.shell.field', seccion: 'settings-tab-providers' },
+      ];
+      const medidos = [];
+      for (const caso of casos) {
+        await buscador.fill(caso.consulta);
+        const resultado = page.locator(`[data-search-result="${caso.etiqueta}"]`);
+        await resultado.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        await resultado.click();
+        const selector = `[data-setting-label="${caso.etiqueta}"]`;
+        await page.waitForFunction(({ selector, marca }) => document.querySelector(selector)?.classList.contains(marca) === true, { selector, marca }, { timeout: CONFIG.actionTimeoutMs });
+        const seccion = await page.evaluate(() => document.querySelector('#settings-title')?.closest('nav')?.querySelector('[aria-selected="true"]')?.id ?? null);
+        medidos.push({ etiqueta: caso.etiqueta, seccion, esperada: caso.seccion });
+      }
+      const dialogos = await page.locator(MODAL).count();
+      const ok = medidos.every((m) => m.seccion === m.esperada) && dialogos === 1;
+      return { ok, detail: `casos=${JSON.stringify(medidos)} dialogos=${dialogos}` };
+    },
+  },
+  {
     // El índice de la búsqueda de Ajustes es una lista a mano: esto avisa del ajuste que nadie añadió. Recorre las
     // secciones en el orden de la navegación y, en cada una, toda etiqueta de ajuste VISIBLE (`data-setting-label`) tiene
     // que estar en el índice de esa sección, y cada entrada del índice tiene que existir en ella. Lo de dentro del detalle
@@ -14619,6 +14649,85 @@ const CHECKS = [
     },
   },
   {
+    // El buscador del lateral busca también en el CONTENIDO de las conversaciones (mensajes del usuario y del modelo; no
+    // herramientas ni pensamiento), leído por main de transcripciones reales del runtime propio sembradas en el perfil
+    // aislado. La conversación cuyo título coincide sale sin trozo y las que coinciden por contenido, con el trozo y la
+    // palabra resaltada, sin distinguir mayúsculas ni tildes; la que solo la lleva en una herramienta no sale. No abre
+    // ninguna conversación ni lanza ningún CLI: sustituye el historial del store y lo devuelve al acabar.
+    name: 'Conversaciones: el buscador del lateral encuentra por el contenido con el trozo resaltado',
+    async run(page, { userDataDir, runDir }) {
+      const palabra = 'pimpinela';
+      const cwd = path.join(runDir, 'vg-contenido');
+      const carpeta = path.join(userDataDir, 'runtime', 'projects', encodeProjectFolderName(cwd));
+      const linea = (tipo, uuid, contenido) => JSON.stringify({ type: tipo, uuid, parentUuid: null, isSidechain: false, timestamp: new Date().toISOString(), message: { role: tipo, content: contenido } });
+      const conversaciones = {
+        vgcontenta: { titulo: 'Revisión de facturas', lineas: [linea('user', 'a1', 'Revisa la factura'), linea('assistant', 'a2', [{ type: 'text', text: `La ${palabra} aparece en la línea tres del informe` }])] },
+        vgcontentu: { titulo: 'Plan de migración', lineas: [linea('user', 'u1', `Prepara la ${palabra.toUpperCase()} para mañana`), linea('assistant', 'u2', [{ type: 'text', text: 'Hecho' }])] },
+        vgcontentt: {
+          titulo: 'Notas varias',
+          lineas: [
+            linea('user', 't1', 'Lista el directorio'),
+            linea('assistant', 't2', [{ type: 'thinking', thinking: `pensando en la ${palabra}` }, { type: 'tool_use', id: 'tool1', name: 'Bash', input: { command: `grep ${palabra}` } }]),
+            linea('user', 't3', [{ type: 'tool_result', tool_use_id: 'tool1', content: `resultado con ${palabra}` }]),
+          ],
+        },
+      };
+      fs.mkdirSync(carpeta, { recursive: true });
+      for (const [id, { lineas }] of Object.entries(conversaciones)) fs.writeFileSync(path.join(carpeta, `${id}.jsonl`), `${lineas.join('\n')}\n`, 'utf8');
+      await page.evaluate(({ conversaciones, palabra, cwd }) => {
+        const store = window.__mageDev.store;
+        const antes = { conversationHistory: store.getState().conversationHistory, allConversationHistory: store.getState().allConversationHistory, loadConversationHistory: store.getState().loadConversationHistory };
+        const cuenta = store.getState().activeAccountId;
+        const items = [
+          ...Object.entries(conversaciones).map(([sessionId, { titulo }]) => ({ sessionId, configDir: cuenta, cwd, title: titulo, updatedAtMs: Date.now(), sizeBytes: 500, isScheduled: false })),
+          { sessionId: 'vgcontentn', configDir: cuenta, cwd, title: `Receta de ${palabra}`, updatedAtMs: Date.now(), sizeBytes: 500, isScheduled: false },
+        ];
+        store.setState({ loadConversationHistory: async () => undefined, conversationHistory: items, allConversationHistory: items.map((item) => ({ accountId: cuenta, item })) });
+        window.__vgContenidoAntes = antes;
+      }, { conversaciones, palabra, cwd });
+      try {
+        const buscador = page.locator('[data-chat-sidebar] [data-sidebar-search]');
+        const trozo = (id) => page.locator(`[data-history-session="${id}"] [data-content-snippet]`);
+        const inicio = Date.now();
+        await buscador.fill(palabra);
+        await trozo('vgcontenta').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        await trozo('vgcontentu').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const primerResultadoMs = Date.now() - inicio;
+        await page.locator('[data-content-search="searching"]').waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+        await page.screenshot({ path: path.join(runDir, 'conversaciones-busqueda-contenido.png') });
+        const medido = await page.evaluate((palabra) => {
+          const texto = (id) => document.querySelector(`[data-history-session="${id}"]`)?.closest('[data-sidebar-row]') ?? null;
+          const detalle = (id) => {
+            const row = texto(id);
+            const snippet = row?.querySelector('[data-content-snippet]') ?? null;
+            return { fila: row !== null, rol: snippet?.getAttribute('data-content-snippet') ?? null, marca: snippet?.querySelector('mark')?.textContent ?? null, texto: snippet?.textContent ?? null };
+          };
+          return { asistente: detalle('vgcontenta'), usuario: detalle('vgcontentu'), herramientas: detalle('vgcontentt'), titulo: detalle('vgcontentn'), palabra };
+        }, palabra);
+        const total = await page.locator('[data-chat-sidebar] [data-history-session]').count();
+        // Mayúsculas y tildes no importan: la misma búsqueda, escrita distinta, da las mismas dos conversaciones.
+        await buscador.fill('PÍMPINELA');
+        await page.waitForFunction(() => document.querySelectorAll('[data-chat-sidebar] [data-content-snippet]').length === 2, undefined, { timeout: CONFIG.actionTimeoutMs });
+        const acentos = await page.locator('[data-chat-sidebar] [data-content-snippet]').count();
+        await buscador.fill('');
+        const sinFiltro = await page.locator('[data-chat-sidebar] [data-content-snippet]').count();
+        const ok =
+          medido.asistente.fila && medido.asistente.rol === 'assistant' && medido.asistente.marca?.toLowerCase() === palabra && medido.asistente.texto.includes('línea tres') &&
+          medido.usuario.fila && medido.usuario.rol === 'user' && medido.usuario.marca === palabra.toUpperCase() &&
+          !medido.herramientas.fila && medido.titulo.fila && medido.titulo.rol === null &&
+          total === 3 && acentos === 2 && sinFiltro === 0;
+        return { ok, detail: `primerResultadoMs=${primerResultadoMs} total=${total} acentos=${acentos} sinFiltro=${sinFiltro} medido=${JSON.stringify(medido)}` };
+      } finally {
+        await page.evaluate(() => {
+          const antes = window.__vgContenidoAntes;
+          window.__mageDev.store.setState({ ...antes });
+          delete window.__vgContenidoAntes;
+        });
+        fs.rmSync(carpeta, { recursive: true, force: true });
+      }
+    },
+  },
+  {
     name: 'I: Historial agrupa chats en proyectos con reglas y aplicación',
     async run(page) {
       await page.locator('[data-chat-sidebar] [data-sidebar-new-project]').click();
@@ -14852,6 +14961,73 @@ const CHECKS = [
           medido.filasConPeso === 0 &&
           medido.filas >= 4;
         return { ok, detail: JSON.stringify(medido) };
+      } finally {
+        await restoreSidebar(page, previo);
+      }
+    },
+  },
+  {
+    // Fijar con el clic derecho: una conversación (el menú de siempre; pasa a «Fijadas» y vuelve a su proyecto al quitarla) y
+    // un proyecto (clic derecho en su cabecera; sale arriba de los proyectos con su chincheta y vuelve a su sitio). Lo fijado
+    // se guarda en los ajustes del disco. Termina sin nada fijado. Historial sintético por el puente: no abre pestañas.
+    name: 'Conversaciones: fijar una conversación o un proyecto con el clic derecho',
+    async run(page) {
+      const previo = await seedSidebar(page);
+      const otroProyecto = { id: 'vg-pin-b', key: 'p:vg-pin-b' };
+      const enDisco = (clave) => page.evaluate(async (c) => (await window.mage.loadSettings())[c], clave);
+      const esperarDisco = async (clave, id, esperada) => {
+        for (let intento = 0; intento < 10; intento += 1) {
+          if ((await enDisco(clave)).includes(id) === esperada) return esperada;
+          await page.waitForTimeout(CONFIG.settleMs);
+        }
+        return (await enDisco(clave)).includes(id);
+      };
+      const ordenProyectos = () => page.evaluate(() => [...document.querySelectorAll('[data-sidebar-group="project"]')].map((n) => n.getAttribute('data-chat-project')));
+      try {
+        await page.evaluate((proyecto) => {
+          const store = window.__mageDev.store;
+          store.setState((s) => ({ settings: { ...s.settings, pinnedConversations: [], pinnedProjects: [], projectOrder: [], chatProjects: [...s.settings.chatProjects, { id: proyecto.id, name: 'proyecto-b', instructions: '', cwd: null, sessionIds: [] }] } }));
+        }, otroProyecto);
+        const cabeceraA = page.locator(SIDEBAR_PROJECT_HEADER);
+        await cabeceraA.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        if ((await cabeceraA.getAttribute('aria-expanded')) !== 'true') await cabeceraA.click();
+        const cabeceraB = page.locator(`[data-project-key="${otroProyecto.key}"]`);
+        await cabeceraB.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const antes = await ordenProyectos();
+
+        // Conversación: clic derecho → «Fijar» → sale en «Fijadas»; clic derecho → «Quitar de fijadas» → vuelve a su proyecto.
+        const fila = page.locator('[data-history-session="vg-q02-p1"]');
+        await fila.click({ button: 'right' });
+        await page.getByRole('menuitem', { name: ui('sidebar.contextMenu.pin') }).click();
+        await page.locator('[data-sidebar-group="pinned"] [data-history-session="vg-q02-p1"]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const conversacionEnDisco = await esperarDisco('pinnedConversations', 'vg-q02-p1', true);
+        await page.locator('[data-history-session="vg-q02-p1"]').click({ button: 'right' });
+        await page.getByRole('menuitem', { name: ui('sidebar.contextMenu.unpin') }).click();
+        await page.locator('[data-sidebar-group="project"] [data-history-session="vg-q02-p1"]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const conversacionDesfijadaEnDisco = !(await esperarDisco('pinnedConversations', 'vg-q02-p1', false));
+
+        // Proyecto: clic derecho en su cabecera → «Fijar» → sube arriba y lleva su chincheta; «Quitar de fijadas» lo devuelve.
+        await cabeceraB.click({ button: 'right' });
+        await page.locator('[data-project-menu="pin"]').click();
+        await page.waitForFunction((id) => document.querySelector('[data-sidebar-group="project"]')?.getAttribute('data-chat-project') === id, otroProyecto.id, { timeout: CONFIG.actionTimeoutMs });
+        const fijado = await ordenProyectos();
+        const chincheta = await page.locator(`[data-chat-project="${otroProyecto.id}"] [data-project-pinned]`).count();
+        const proyectoEnDisco = await esperarDisco('pinnedProjects', otroProyecto.id, true);
+        await cabeceraB.click({ button: 'right' });
+        const textoDesfijar = (await page.locator('[data-project-menu="pin"]').innerText()).trim();
+        await page.locator('[data-project-menu="pin"]').click();
+        await page.waitForFunction((id) => document.querySelector('[data-sidebar-group="project"]')?.getAttribute('data-chat-project') !== id, otroProyecto.id, { timeout: CONFIG.actionTimeoutMs });
+        const desfijado = await ordenProyectos();
+        const sinChincheta = await page.locator('[data-project-pinned]').count();
+        const proyectoDesfijadoEnDisco = !(await esperarDisco('pinnedProjects', otroProyecto.id, false));
+
+        const ok =
+          antes[0] === SIDEBAR_PROJECT.id && antes.includes(otroProyecto.id) &&
+          conversacionEnDisco && conversacionDesfijadaEnDisco &&
+          fijado[0] === otroProyecto.id && chincheta === 1 && proyectoEnDisco &&
+          textoDesfijar === ui('sidebar.contextMenu.unpin') &&
+          desfijado.join(',') === antes.join(',') && sinChincheta === 0 && proyectoDesfijadoEnDisco;
+        return { ok, detail: JSON.stringify({ antes, fijado, desfijado, chincheta, sinChincheta, conversacionEnDisco, conversacionDesfijadaEnDisco, proyectoEnDisco, proyectoDesfijadoEnDisco, textoDesfijar }) };
       } finally {
         await restoreSidebar(page, previo);
       }

@@ -33,7 +33,7 @@ export function settingsWithoutConversation(settings: AppSettings, conversationI
   };
 }
 
-export type HistoryActions = Pick<WorkbenchState, 'saveChatProject' | 'deleteChatProject' | 'assignChatProject' | 'loadConversationHistory' | 'togglePinnedConversation' | 'setConversationArchived' | 'ensureProjectOrder' | 'moveProject' | 'toggleProjectCollapsed' | 'toggleBranchCollapsed'>;
+export type HistoryActions = Pick<WorkbenchState, 'saveChatProject' | 'deleteChatProject' | 'assignChatProject' | 'loadConversationHistory' | 'togglePinnedConversation' | 'togglePinnedProject' | 'setConversationArchived' | 'ensureProjectOrder' | 'moveProject' | 'toggleProjectCollapsed' | 'toggleBranchCollapsed'>;
 
 export interface HistoryDeps {
   readonly mage: MageApi;
@@ -57,6 +57,7 @@ export function createHistoryActions(deps: HistoryDeps): HistoryActions {
         settings: {
           ...s.settings,
           chatProjects: s.settings.chatProjects.filter((p) => p.id !== projectId),
+          pinnedProjects: withIdPresence(s.settings.pinnedProjects, projectId, false),
           projectOrder: s.settings.projectOrder.filter((key) => key !== `p:${projectId}`),
           collapsedProjects: s.settings.collapsedProjects.filter((key) => key !== `p:${projectId}`),
         },
@@ -89,6 +90,13 @@ export function createHistoryActions(deps: HistoryDeps): HistoryActions {
       }));
       deps.persistSettings();
       deps.persistTabs();
+    },
+
+    // Fija o desfija un proyecto: sale arriba de los proyectos (el orden manual se conserva dentro de los fijados).
+    togglePinnedProject: (projectId) => {
+      const pin = !get().settings.pinnedProjects.includes(projectId);
+      set((s) => ({ settings: { ...s.settings, pinnedProjects: withIdPresence(s.settings.pinnedProjects, projectId, pin) } }));
+      deps.persistSettings();
     },
 
     // Guarda arriba los proyectos que aún no tenían sitio en el orden manual. Sin nada que cambiar no hace nada

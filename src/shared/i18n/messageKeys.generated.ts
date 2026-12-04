@@ -2861,6 +2861,7 @@ export interface MessageValues {
   readonly "sidebar.orphan.message": never;
   readonly "sidebar.orphan.refreshFailed": never;
   readonly "sidebar.pinned.title": never;
+  readonly "sidebar.project.pinned": never;
   readonly "sidebar.project.reorderHint": never;
   readonly "sidebar.projectEditor.cancel": never;
   readonly "sidebar.projectEditor.linkApp": never;
@@ -2890,9 +2891,12 @@ export interface MessageValues {
   readonly "sidebar.scope.need": never;
   readonly "sidebar.scope.open": never;
   readonly "sidebar.search.clear": never;
+  readonly "sidebar.search.contentFailed": never;
   readonly "sidebar.search.label": never;
   readonly "sidebar.search.noMatches": never;
   readonly "sidebar.search.placeholder": never;
+  readonly "sidebar.search.searchingContent": never;
+  readonly "sidebar.search.unreadable": { readonly "count": number };
   readonly "sidebar.section.new": never;
   readonly "sidebar.section.newAria": never;
   readonly "sidebar.section.newTip": never;

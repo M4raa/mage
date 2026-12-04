@@ -56,6 +56,7 @@ export function ChatSidebar(): React.JSX.Element {
   const accounts = useWorkbenchStore((s) => s.accounts);
   const projects = useWorkbenchStore((s) => s.settings.chatProjects);
   const pinnedIds = useWorkbenchStore((s) => s.settings.pinnedConversations);
+  const pinnedProjectIds = useWorkbenchStore((s) => s.settings.pinnedProjects);
   const collapsedProjects = useWorkbenchStore((s) => s.settings.collapsedProjects);
   const collapsedKeys = useMemo(() => new Set(collapsedProjects), [collapsedProjects]);
   const collapsedBranches = useWorkbenchStore((s) => s.settings.collapsedBranches);
@@ -135,12 +136,15 @@ export function ChatSidebar(): React.JSX.Element {
   });
   // Una fila de la bandeja: sin plegado y con el nombre de su proyecto en vez de la pastilla.
   const renderTrayRow = (row: SidebarRow): React.ReactNode => renderRowItem(row, undefined, view.projectNameOf(row) ?? t('sidebar.tray.noProject'));
-  const renderRowItem = (row: SidebarRow, fold?: RowFold, trayProject?: string): React.ReactNode => (
+  const renderRowItem = (row: SidebarRow, fold?: RowFold, trayProject?: string): React.ReactNode => {
+    const contentSnippet = view.contentSnippetOf(row);
+    return (
     <SidebarRowItem
       key={rowKey(row)}
       row={row}
       {...(fold === undefined ? {} : { fold })}
       {...(trayProject === undefined ? {} : { trayProject })}
+      {...(contentSnippet === undefined ? {} : { contentSnippet })}
       status={view.statusOf(row)}
       glyph={fold?.open === false ? foldedGlyph(view.glyphOf(row), view.descendantGlyphsOf(row)) : view.glyphOf(row)}
       background={view.backgroundOf(row)}
@@ -151,7 +155,8 @@ export function ChatSidebar(): React.JSX.Element {
       }}
       onMenu={openMenu}
     />
-  );
+    );
+  };
   const { groups } = view;
   const shownProjects = groups.projects;
   const isEmpty = groups.pinned.length + groups.unassigned.length === 0 && groups.projects.every((group) => group.rows.length === 0);
@@ -177,6 +182,8 @@ export function ChatSidebar(): React.JSX.Element {
         openCount={view.openCount}
         needCount={view.needCount}
         hiddenCount={view.hiddenCount}
+        contentSearching={view.contentSearching}
+        contentUnreadable={view.contentUnreadable}
       />
 
       {/* Cuenta sin login válido: iniciar sesión otra vez (Claude) y, si no es la principal, eliminarla. */}
@@ -186,7 +193,7 @@ export function ChatSidebar(): React.JSX.Element {
       <div data-sidebar-list="true" className="flex min-h-0 flex-1 flex-col gap-[6px] overflow-y-auto p-[2px_6px_8px] text-ui-base">
         {editingProject === 'new' && renderProjectEditor(null)}
         {!view.filterActive && view.tray.length > 0 && <NeedsTray rows={view.tray} renderRow={renderTrayRow} shortcut={trayShortcut} />}
-        {isEmpty && projects.length === 0 && (
+        {isEmpty && projects.length === 0 && !view.contentSearching && (
           <div data-volatile-text="true" className="p-[16px] text-ui-lg text-mg-ter">{view.filterActive ? t('sidebar.search.noMatches') : t('sidebar.shared.empty')}</div>
         )}
         {groups.pinned.length > 0 && <FlatGroup title={t('sidebar.pinned.title')} rows={groups.pinned} renderRow={renderRow} unlimited />}
@@ -215,6 +222,8 @@ export function ChatSidebar(): React.JSX.Element {
                 onCreate={() => void actions.createConversation(newConversationInProject(project))}
                 onEdit={() => setEditingProject(project)}
                 onRemove={() => actions.deleteChatProject(project.id)}
+                pinned={pinnedProjectIds.includes(project.id)}
+                onTogglePinned={() => actions.togglePinnedProject(project.id)}
               />
             );
           }} />
@@ -311,6 +320,7 @@ function useSidebarActions(): {
   readonly openConversationInNewWindow: ReturnType<typeof useWorkbenchStore.getState>['openConversationInNewWindow'];
   readonly dropConversationOutside: ReturnType<typeof useWorkbenchStore.getState>['dropConversationOutside'];
   readonly togglePinnedConversation: (sessionId: string) => void;
+  readonly togglePinnedProject: (projectId: string) => void;
   readonly setConversationArchived: (sessionId: string, archived: boolean) => void;
   readonly ensureProjectOrder: (keys: readonly string[]) => void;
   readonly moveProject: (key: string, beforeKey: string | null) => void;
@@ -332,6 +342,7 @@ function useSidebarActions(): {
     openConversationInNewWindow: useWorkbenchStore((s) => s.openConversationInNewWindow),
     dropConversationOutside: useWorkbenchStore((s) => s.dropConversationOutside),
     togglePinnedConversation: useWorkbenchStore((s) => s.togglePinnedConversation),
+    togglePinnedProject: useWorkbenchStore((s) => s.togglePinnedProject),
     setConversationArchived: useWorkbenchStore((s) => s.setConversationArchived),
     ensureProjectOrder: useWorkbenchStore((s) => s.ensureProjectOrder),
     moveProject: useWorkbenchStore((s) => s.moveProject),
