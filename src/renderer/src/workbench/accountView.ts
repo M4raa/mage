@@ -4,9 +4,9 @@ import { CUSTOM_PROVIDER_ID_PREFIX } from '@shared/providers';
 import type { Accent, Account, UsageWindow } from './types';
 import { t } from '../i18n/uiLanguage';
 
-// Nº de acentos disponibles. Los VALORES viven en index.css como variables (--mg-accent-<i>-*), asi el
-// acento conmuta con el tema (claro/oscuro) sin recolorear en JS. Por defecto sale del identificador de la
-// cuenta (#46: por posicion cambiaba al añadir otra); desde PERS-3 el usuario puede fijar el suyo (`accentByAccount`).
+// Nº de acentos disponibles. Los VALORES viven en index.css como variables (--mg-accent-<i>-*): así el acento conmuta
+// con el tema (claro u oscuro) sin recolorear en JS. Por defecto sale del identificador de la cuenta (por posición
+// cambiaría al añadir otra); el usuario puede fijar el suyo (`accentByAccount`).
 const ACCENT_COUNT = ACCOUNT_ACCENT_COUNT;
 
 // Uso de reserva mientras no hay datos reales (UsageService). Mantiene la forma que consumen StatusBar, UsagePopover
@@ -77,7 +77,7 @@ export function visibleAccounts(accounts: readonly Account[], hidden: readonly s
   return accounts.filter((account) => account.id === activeAccountId || !hiddenSet.has(account.id));
 }
 
-// Reaplica los colores elegidos por el usuario (PERS-3) sobre cuentas ya construidas; sin eleccion, el estable.
+// Reaplica los colores elegidos por el usuario sobre cuentas ya construidas; sin elección, el estable.
 export function applyAccentOverrides(accounts: readonly Account[], overrides: Readonly<Record<string, number>>): Account[] {
   return accounts.map((account) => ({ ...account, accent: accentForIndex(overrides[account.id] ?? stableAccent(account.id)) }));
 }
