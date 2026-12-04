@@ -25,8 +25,8 @@ import { isArrowNavKey, nextIndexForArrow } from '../a11y/keyboardNav';
 import { useT } from '../../i18n/uiLanguage';
 import { DIALOG_PANEL_CLASS, DIALOG_SCRIM_CLASS } from './dialogSkin';
 
-// Contadores de problemas de la navegación (Cuentas, Proveedores y MCP). Los calcula `useSettingsProblems`; hoy
-// cuentan Cuentas y Proveedores, y cada sección que tenga con qué contarlos se suma a ese hook.
+// Contadores de problemas de la navegación: los calcula `useSettingsProblems`; cada sección que tenga con qué
+// contarlos se suma a ese hook.
 const NAV_BADGE_TONE_CLASS: Readonly<Record<NavBadgeTone, string>> = {
   err: 'border-mg-danger-border bg-mg-danger-bg text-mg-danger',
   warn: 'border-mg-warn-border bg-mg-warn-bg text-mg-warn-text',
@@ -92,8 +92,8 @@ function SectionTabs({ section, onSection, badges, tablistRef }: SectionTabsProp
   );
 }
 
-// Pantalla de Configuracion de la app (M2.3+). Puerta: solo monta el dialogo cuando esta abierto (asi
-// el hook de accesibilidad —foco/Escape/trap— se inicializa en cada apertura).
+// Puerta: solo monta el diálogo cuando está abierto, así el hook de accesibilidad (foco, Escape, trampa de Tab) se
+// inicializa en cada apertura.
 export function SettingsView(): React.JSX.Element | null {
   const open = useWorkbenchStore((s) => s.settingsOpen);
   if (!open) return null;
@@ -137,9 +137,8 @@ function SettingsDialog(): React.JSX.Element {
   };
 
   const current = sectionByKey(section);
-  // El dialogo es ELASTICO, no de tamaño fijo: los 720x70vh de antes dejaban la tienda de temas en
-  // una rendija de dos columnas con miniaturas de 74 px. Crece con la ventana y se detiene donde una
-  // linea de texto deja de ser comoda de leer.
+  // El diálogo es elástico, no de tamaño fijo: uno fijo dejaba la tienda de temas en una rendija de dos columnas
+  // con miniaturas diminutas. Crece con la ventana y se detiene donde una línea de texto deja de ser cómoda de leer.
   return (
     <div className={`${DIALOG_SCRIM_CLASS} z-50 flex items-center justify-center`} onClick={closeSettings}>
       <div

@@ -10,16 +10,16 @@ import { CliLoginPanel, useCliLogin } from './CliLoginPanel';
 import { ProviderForm } from './settings/ProviderForm';
 import { describeError } from '../describeError';
 
-// Flujo de alta de cuenta (grupo E), que Ajustes › Cuentas pinta en su panel de detalle: cualquier celda de la matriz
-// FABRICANTE × FORMA DE PAGO.
-//   - Claude · suscripcion: crea el dir + enlaces y lanza el login **por el CLI** (Fase 9.2): Mage
-//     spawnea `claude auth login`, abre su URL en una ventana privada y relaya el codigo. Nunca ve el
-//     token. Crear siempre implica intentar login -> no quedan cuentas "a medias".
-//   - Claude, Codex o agy · clave de API: nombre y clave. La clave sube UNA vez a main, que la cifra en
-//     su boveda; no vuelve nunca y solo la recibe el hijo de esa cuenta.
-//   - Codex · suscripcion: crea su CODEX_HOME y abre el login de ChatGPT de su CLI (sin verificar).
-//   - agy · suscripcion: perfil propio por cuenta; Mage lanza agy (URL de Google), el usuario pega el codigo que da su web.
-//   - Local: el formulario de proveedor de Ajustes, reutilizado aqui (IP:puerto).
+// Flujo de alta de cuenta, que Ajustes › Cuentas pinta en su panel de detalle: cualquier celda de la matriz
+// fabricante × forma de pago.
+//   - Claude · suscripción: crea el dir y los enlaces y lanza el login por el CLI: Mage spawnea `claude auth login`,
+//     abre su URL en una ventana privada y relaya el código. Nunca ve el token. Crear siempre implica intentar
+//     login, así que no quedan cuentas «a medias».
+//   - Claude, Codex o agy · clave de API: nombre y clave. La clave sube una vez a main, que la cifra en su bóveda;
+//     no vuelve nunca y solo la recibe el hijo de esa cuenta.
+//   - Codex · suscripción: crea su CODEX_HOME y abre el login de ChatGPT de su CLI (sin verificar).
+//   - agy · suscripción: perfil propio por cuenta; Mage lanza agy (URL de Google), el usuario pega el código que da su web.
+//   - Local: el formulario de proveedor de Ajustes, reutilizado aquí (IP:puerto).
 export function AddAccountFlow({ onClose }: { readonly onClose: () => void }): React.JSX.Element {
   const refreshAccounts = useWorkbenchStore((s) => s.refreshAccounts);
   const deleteAccount = useWorkbenchStore((s) => s.deleteAccount);
@@ -113,7 +113,6 @@ function KindBody({
   }
 }
 
-// --- Claude · suscripcion (el flujo de la 9.2) ------------------------------------------------------
 
 function ClaudeSubscriptionBody({
   onClose,
@@ -199,7 +198,6 @@ function ClaudeSubscriptionBody({
   );
 }
 
-// --- Clave de API (Claude, Codex, agy) -----------------------------------------------------------
 
 function ApiKeyBody({ kind, onRefresh, onClose }: { readonly kind: AccountKindOption; readonly onRefresh: () => Promise<void>; readonly onClose: () => void }): React.JSX.Element {
   const [name, setName] = useState('');
@@ -248,7 +246,6 @@ function ApiKeyBody({ kind, onRefresh, onClose }: { readonly kind: AccountKindOp
   );
 }
 
-// --- Codex · suscripcion de ChatGPT (sin verificar) ----------------------------------------------
 
 function CodexLoginBody({
   kind,
@@ -321,7 +318,6 @@ function CodexLoginBody({
   );
 }
 
-// --- agy · suscripcion ----------------------------------------------------------------------------
 // Dos pasos (medido en agy 1.3.1): Mage lanza agy en el perfil de la cuenta, que imprime una URL de Google; la abre en
 // el navegador y el usuario pega aqui el codigo que le da la web. agy solo espera 60 s por el codigo.
 
@@ -425,8 +421,7 @@ function AgyLoginBody({
       .catch((err: unknown) => setError(describe(err)))
       .finally(() => setBusy(false));
   };
-  // Espera a que agy salga (cancelAgyLogin) ANTES de borrar su perfil, y si no se puede borrar lo dice: antes el
-  // diálogo se cerraba igual y la cuenta se quedaba sin aviso.
+  // Espera a que agy salga (cancelAgyLogin) antes de borrar su perfil, y si no se puede borrar lo dice.
   const discard = (): void => {
     setBusy(true);
     setError(null);
@@ -503,7 +498,6 @@ function useAgyInstalled(): boolean | null {
   return installed;
 }
 
-// --- Local (IP:puerto): el formulario de proveedor de Ajustes ------------------------------------
 
 const OLLAMA = PROVIDER_TEMPLATES[0];
 
@@ -544,10 +538,9 @@ function LocalEndpointBody({ onClose }: { readonly onClose: () => void }): React
   );
 }
 
-// --- Piezas ----------------------------------------------------------------------------------------
 
-// Botones y no radios a proposito: el formulario de Claude sigue teniendo exactamente sus dos campos
-// de texto (lo mide la comprobacion 9.2 de verify:gui).
+// Botones y no radios a propósito: el formulario de Claude tiene exactamente sus dos campos de texto (lo mide
+// verify:gui).
 function ChoiceGroup({
   label,
   ariaLabel,

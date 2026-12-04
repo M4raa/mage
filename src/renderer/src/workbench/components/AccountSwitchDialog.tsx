@@ -10,8 +10,8 @@ import { describeError } from '../describeError';
 import { DialogButton } from './CloseMageDialog';
 import { DIALOG_PANEL_CLASS, DIALOG_SCRIM_CLASS, DIALOG_TITLE_CLASS } from './dialogSkin';
 
-// «¿Migrar la conversacion?» al pulsar otra cuenta con una conversacion PARADA abierta (P-026 2.7, D5).
-// Sin «recordar mi eleccion» (D6): se pregunta cada vez. `Esc` cancela: ni se cambia de cuenta.
+// «¿Migrar la conversación?» al pulsar otra cuenta con una conversación parada abierta. Sin «recordar mi
+// elección»: se pregunta cada vez. `Esc` cancela: ni se cambia de cuenta.
 export function AccountSwitchDialog(): React.JSX.Element {
   const prompt = useWorkbenchStore((s) => s.accountSwitchPrompt);
   return <AnimatePresence>{prompt !== null && <AccountSwitchBody key="account-switch" prompt={prompt} />}</AnimatePresence>;
@@ -35,8 +35,8 @@ function AccountSwitchBody({ prompt }: { readonly prompt: AccountSwitchPrompt })
   const dialogRef = useDialogA11y({ onClose: close });
   const alias = dest?.alias ?? prompt.destAccountId;
 
-  // Antes era «Solo cambiar de cuenta», pero desde que la cuenta activa sigue a la pestaña enfocada
-  // (P-028, 26) ese cambio se deshacia al siguiente clic. Lo coherente es un chat nuevo en la destino.
+  // La cuenta activa sigue a la pestaña enfocada, así que «solo cambiar de cuenta» se desharía al siguiente clic:
+  // lo coherente es un chat nuevo en la cuenta destino.
   const newChatInDest = (): void => {
     close();
     setActiveAccount(prompt.destAccountId);
@@ -84,7 +84,7 @@ function AccountSwitchBody({ prompt }: { readonly prompt: AccountSwitchPrompt })
         <p className="leading-[1.5] text-mg-body2">
           {t('accounts.switch.question.start', { title })}{' '}<strong>{alias}</strong>{' '}{t('accounts.switch.question.end')}
         </p>
-        {/* P-028, 27: migrar no es lo mismo segun donde viva la conversacion. */}
+        {/* Migrar no es lo mismo según dónde viva la conversación. */}
         <p className="text-ui-md leading-[1.5] text-mg-muted" data-account-switch-note={crossProvider ? 'history' : 'move'}>
           {crossProvider
             ? t('accounts.switch.note.crossProvider', { alias, toolsAsText: dest?.providerId === 'agy' ? 'yes' : 'no' })
