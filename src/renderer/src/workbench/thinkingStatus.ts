@@ -1,7 +1,6 @@
-// Estado del indicador de "pensando" (M2.6): palabra cambiante + tiempo transcurrido + deteccion de
-// inactividad (posible cuelgue). Modulo PURO (sin reloj ni DOM): el componente le pasa los ms ya
-// calculados y lo re-renderiza cada segundo. Da feedback de que el turno sigue vivo (antes solo habia
-// un "pensando…" fijo que parecia colgado).
+// Estado del indicador de «pensando»: palabra cambiante, tiempo transcurrido y detección de inactividad (posible
+// cuelgue). Módulo PURO (sin reloj ni DOM): el componente le pasa los ms ya calculados y lo re-renderiza cada
+// segundo. Da feedback de que el turno sigue vivo.
 
 import { CLI_SPINNER_VERBS } from './spinnerVerbs.generated';
 

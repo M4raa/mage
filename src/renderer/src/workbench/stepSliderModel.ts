@@ -3,9 +3,8 @@ import { AGY_PERMISSION_MODES, AGY_PROVIDER_ID, RUNTIME_PERMISSION_MODES, runsOn
 import { codexPermissionPreset } from '@shared/codexPermissions';
 import { t } from '../i18n/uiLanguage';
 
-// Datos PUROS de los selectores de pasos (P-028 32/33): modo de permiso y esfuerzo se eligen con un
-// deslizador de pasos (`StepSlider`); aqui viven sus pasos, etiquetas y el mapeo posicion <-> valor, sin
-// nada de React, para probarlos aparte.
+// Datos PUROS de los selectores de pasos: modo de permiso y esfuerzo se eligen con un deslizador de pasos
+// (`StepSlider`); aquí viven sus pasos, etiquetas y el mapeo posición ↔ valor, sin nada de React.
 
 export interface SliderStep {
   readonly value: string;
@@ -129,8 +128,8 @@ export function defaultModeOf(_providerId: string): string {
 }
 
 // Codex sin modo elegido: Mage no le manda `permissions` y el hilo arranca en `:read-only` (medido en
-// `spike/codex-sandbox-spike.mjs`, codex-cli 0.164.0). Respuesta 1 de la devolución 16: se queda así por defecto,
-// como Claude, que también pregunta antes de editar, y la pestaña lo enseña con un clic para pasar a `:workspace`.
+// `spike/codex-sandbox-spike.mjs`, codex-cli 0.164.0). Se queda así por defecto, como Claude, que también pregunta
+// antes de editar, y la pestaña lo enseña con un clic para pasar a `:workspace`.
 export const CODEX_DEFAULT_PROFILE = ':read-only';
 export const CODEX_WRITE_PROFILE = ':workspace';
 
@@ -148,7 +147,7 @@ const CODEX_PROFILE_LABEL_KEY: Readonly<Record<string, 'prompt.permission.codex.
   ':danger-full-access': 'prompt.permission.codex.dangerFullAccess',
 };
 
-// Los tres perfiles de serie de Codex: los de Ajustes antes de que Codex se haya sondeado (P-038).
+// Los tres perfiles de serie de Codex: los de Ajustes antes de que Codex se haya sondeado.
 export const CODEX_BUILTIN_PROFILES: readonly string[] = Object.keys(CODEX_PROFILE_LABEL_KEY);
 
 // Pasos del deslizador con los modos QUE EXPONE el CLI: los conocidos en su escala de siempre y los

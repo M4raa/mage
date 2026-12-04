@@ -3,7 +3,7 @@ import type { MentionPreview } from '@shared/mentions';
 import { describeError } from './describeError';
 import type { MentionTabContext } from './useMentionSuggestions';
 
-// Vista previa de las fichas (Q06), con cache por `absPath` en un `Map` del componente: cada fichero se
+// Vista previa de las fichas, con caché por `absPath` en un `Map` del componente: cada fichero se
 // pide una sola vez (la miniatura al aparecer la ficha, la cabecera de un texto al pasar el raton).
 
 const NO_PREVIEW: MentionPreview = { kind: 'none' };

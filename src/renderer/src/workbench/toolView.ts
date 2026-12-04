@@ -28,7 +28,7 @@ export interface ToolResultView {
   // Id del subagente que lanzo esta llamada (`Task`/`Agent`): con el se abre su transcripcion. null
   // cuando el resultado no lo trae — entonces el bloque se queda sin boton, nunca con uno roto.
   readonly agentId: string | null;
-  // Lo que el `toolUseResult` cuenta de un subagente (P-028 37a); null en el resto de tools.
+  // Lo que el `toolUseResult` cuenta de un subagente; null en el resto de tools.
   readonly subagent: SubagentRunInfo | null;
 }
 

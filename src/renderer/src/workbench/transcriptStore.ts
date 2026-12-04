@@ -15,22 +15,22 @@ export interface TranscriptStoreState {
   readonly errors: readonly TranscriptParseError[];
   readonly isFinal: boolean;
   readonly totalLinesSoFar: number;
-  // I5: posicion de reanudacion tras el ultimo lote recibido. `refresh()` la manda de vuelta a main
-  // en vez de releer el fichero entero desde el principio en cada turno.
+  // Posición de reanudación tras el último lote recibido. `refresh()` la manda de vuelta a main en vez de releer el
+  // fichero entero desde el principio en cada turno.
   readonly tailPosition: TranscriptTailPosition;
   readonly errorMessage: string | null;
   // El error es que la conversacion no existe en la cuenta (Codex o agy), no un fallo de lectura.
   readonly missing: boolean;
   // Ultimos params abiertos: permiten reintentar (refresh) sin que el panel tenga que conocerlos.
   readonly lastParams: OpenTranscriptParams | null;
-  // Abre la transcripcion de una sesion DESDE EL PRINCIPIO; cancela cualquier lectura anterior en
-  // curso. Usar para una sesion NUEVA (cambio de pestana) — para releer la misma, usar `refresh()`.
+  // Abre la transcripción de una sesión DESDE EL PRINCIPIO; cancela cualquier lectura anterior en curso. Para una
+  // sesión NUEVA (cambio de pestaña); para releer la misma, `refresh()`.
   open: (params: OpenTranscriptParams) => Promise<void>;
-  // Continua la ULTIMA transcripcion abierta desde donde se dejo (I5: tail, no relee desde el
-  // principio) — util cuando el fichero aun no existia al primer intento (posicion 0, equivalente a
-  // abrir), o para ver el contenido mas reciente de una sesion en vivo. No-op si no se abrio ninguna.
+  // Continúa la ÚLTIMA transcripción abierta desde donde se dejó (no relee desde el principio): útil cuando el
+  // fichero aún no existía al primer intento (posición 0, equivalente a abrir) o para ver lo más reciente de una
+  // sesión en vivo. No hace nada si no se abrió ninguna.
   refresh: () => void;
-  // Cancela la lectura en curso (p.ej. al cambiar de pestana o cerrar el panel de logs).
+  // Cancela la lectura en curso (p. ej. al cambiar de pestaña o cerrar el panel de logs).
   cancel: () => void;
 }
 
@@ -53,23 +53,18 @@ export function applyTranscriptBatch(
     errors: batch.reset ? [...batch.errors] : [...current.errors, ...batch.errors],
     isFinal: batch.isFinal,
     totalLinesSoFar: batch.totalLinesSoFar,
-    // I5: posicion tras ESTE lote (ya acumulada desde main si esta lectura era una reanudacion) —
-    // guardarla en cada lote, no solo en el final, no cuesta nada y deja el estado siempre consistente.
+    // Posición tras ESTE lote (ya acumulada desde main si esta lectura era una reanudación): guardarla en cada lote,
+    // no solo al final, deja el estado siempre consistente.
     tailPosition: { bytesRead: batch.bytesReadSoFar, rawLineNumber: batch.rawLineNumber, totalLinesSoFar: batch.totalLinesSoFar },
   };
 }
 
-// Factoria de stores de transcripcion: cada instancia mantiene UNA lectura activa y se suscribe al
-// canal de lotes filtrando por SU propio transcriptId (UUID). Asi conviven varias instancias sin
-// colisionar: la principal (pestanas Logs/Contexto) y la del drill-down de subagentes (M2.2.3b)
-// ignoran mutuamente los lotes de la otra. Sin factoria habria que multiplexar a mano el unico
-// store; con ella, cada dominio es independiente y el arreglo de la carrera (id fijado en el
-// renderer antes del invoke) se conserva por instancia.
-// Lo ya leido de cada sesion, POR INSTANCIA de store (P11). Volver a una pestaña vuelve a llamar a
-// `open()`, que reseteaba `tailPosition` y releia el .jsonl DESDE EL BYTE CERO — y en este disco hay
-// 420 MB en 539 transcripciones, la mayor de 18,5 MB. Con la cache, `open()` de una sesion ya leida
-// reanuda igual que `refresh()`: mismo IPC, misma lectura incremental que ya existia para I5.
-// Se guarda por sessionId y no por pestaña: es la SESION la que tiene un fichero y un offset.
+// Factoría de stores de transcripción: cada instancia mantiene UNA lectura activa y se suscribe al canal de lotes
+// filtrando por SU propio transcriptId (UUID), así que conviven varias (la principal y la del detalle de subagentes)
+// ignorando mutuamente los lotes de la otra.
+// Lo ya leído de cada sesión, POR INSTANCIA de store: con la caché, `open()` de una sesión ya leída reanuda igual que
+// `refresh()` (misma lectura incremental) en vez de releer el .jsonl desde el byte cero. Se guarda por sessionId y no
+// por pestaña: es la SESIÓN la que tiene un fichero y un offset. Ver docs/arquitectura/interfaz-chat.md#invariantes-y-trampas.
 interface CachedTranscript {
   readonly entries: TranscriptStoreState['entries'];
   readonly errors: TranscriptStoreState['errors'];
@@ -104,8 +99,7 @@ function createTranscriptStore(): TranscriptStoreHandle {
       // Id generado AQUI y fijado de forma sincrona antes del invoke: cierra la carrera por la que un
       // error/lote temprano llegaba antes de conocer el id y se descartaba (colgaba en "Cargando…").
       const transcriptId = crypto.randomUUID();
-      // Si ya se leyo esta sesion en esta instancia, se retoman sus entradas y su offset en vez de
-      // empezar de cero: es la misma lectura incremental de I5, aplicada tambien al cambio de pestaña.
+      // Si ya se leyó esta sesión en esta instancia, se retoman sus entradas y su offset en vez de empezar de cero.
       const cached = readSoFar.get(params.sessionId);
       set({
         transcriptId,
@@ -127,9 +121,9 @@ function createTranscriptStore(): TranscriptStoreHandle {
       }
     },
 
-    // I5: NO reinicia `entries`/`errors`/`tailPosition` — continua desde la posicion del ultimo lote
-    // recibido (lectura incremental). Con `tailPosition` en cero (nunca se leyo nada todavia, o el
-    // primer intento fallo por fichero inexistente) equivale a `open()`: mismo IPC, mismo resultado.
+    // NO reinicia `entries`, `errors` ni `tailPosition`: continúa desde la posición del último lote recibido (lectura
+    // incremental). Con `tailPosition` en cero (nunca se leyó nada, o el primer intento falló por fichero
+    // inexistente) equivale a `open()`.
     refresh: () => {
       const { lastParams, tailPosition } = get();
       if (lastParams === null) return;
@@ -149,12 +143,10 @@ function createTranscriptStore(): TranscriptStoreHandle {
     },
   }));
 
-  // Suscripcion UNICA a nivel de instancia (no por componente): acumula lotes del transcriptId activo
-  // e ignora los que lleguen para OTRO transcriptId (otra instancia, o una apertura ya reemplazada).
-  // Guard de entorno (F6 Fase 3): este modulo ahora lo importa panelRegistry.ts (registro puro, sin
-  // DOM), que a su vez lo cargan los tests de logica de negocio en Node (vitest.config.ts, sin
-  // `window`) — sin este guard, crear el store con `window` ausente rompe `pnpm test` aunque nadie
-  // llegue a invocar `render()`. En Electron (renderer real) `window.mage` siempre existe.
+  // Suscripción ÚNICA a nivel de instancia (no por componente): acumula lotes del transcriptId activo e ignora los
+  // que lleguen para OTRO transcriptId (otra instancia, o una apertura ya reemplazada). Guarda de entorno: el
+  // registro de paneles importa este módulo y los tests de lógica corren en Node sin `window`; sin la guarda,
+  // crear el store rompería `pnpm test` aunque nadie invoque `render()`. En Electron `window.mage` siempre existe.
   let unsubscribe: (() => void) | null = null;
   if (typeof window !== 'undefined') {
     // Actualizador FUNCIONAL: leer el estado con getState() antes de setState hacia que dos lotes del
@@ -182,15 +174,13 @@ function createTranscriptStore(): TranscriptStoreHandle {
   };
 }
 
-// 4.1: UNA instancia por pestaña, no una global. Antes habia un solo store siguiendo a `activeTabId`,
-// asi que en un workspace dividido el panel NO enfocado leia la transcripcion del enfocado: su
-// hidratacion comparaba `lastParams.sessionId` con la suya, no coincidia nunca y se quedaba con el
-// chat vacio teniendo historial en disco (4.3).
+// UNA instancia por pestaña, no una global: con un solo store siguiendo a `activeTabId`, en un espacio dividido el
+// panel NO enfocado leería la transcripción del enfocado, su hidratación nunca coincidiría y se quedaría con el chat
+// vacío teniendo historial en disco.
 //
-// Quien pide el store decide QUE pestaña le toca a traves de `usePaneTabId()`
-// (`usePaneTranscriptStore` en paneContext.ts): dentro de un `ChatPane`, la suya; fuera —los paneles
-// del dock, Logs y Contexto, y la StatusBar— la ACTIVA (decision del usuario, 2026-09-09), que por
-// invariante es la del panel enfocado.
+// Quien pide el store decide QUÉ pestaña le toca a través de `usePaneTabId()` (`usePaneTranscriptStore` en
+// paneContext.ts): dentro de un `ChatPane`, la suya; fuera (paneles del dock, Logs, Contexto y la StatusBar), la
+// ACTIVA, que por invariante es la del panel enfocado.
 const storesByTab = new Map<string, TranscriptStoreHandle>();
 
 export function transcriptStoreForTab(tabId: string): UseBoundStore<StoreApi<TranscriptStoreState>> {
@@ -201,9 +191,8 @@ export function transcriptStoreForTab(tabId: string): UseBoundStore<StoreApi<Tra
   return created.use;
 }
 
-// La llama `closeTab`, con el mismo motivo que los `without(...)` de sus mapas por pestaña: sin esto
-// el store de cada pestaña cerrada se queda con sus entradas en memoria y con su listener del canal
-// corriendo en cada lote (B12 fue exactamente esta fuga con otros dos mapas).
+// La llama `closeTab`, con el mismo motivo que los `without(...)` de sus mapas por pestaña: sin esto el store de cada
+// pestaña cerrada se queda con sus entradas en memoria y con su oyente del canal corriendo en cada lote.
 export function disposeTranscriptStore(tabId: string): void {
   const handle = storesByTab.get(tabId);
   if (handle === undefined) return;
@@ -211,7 +200,7 @@ export function disposeTranscriptStore(tabId: string): void {
   handle.dispose();
 }
 
-// Store dedicado al drill-down de subagentes (M2.2.3b): abrir un subagente no pisa el transcript
-// principal, asi el usuario vuelve a el al cerrar el overlay sin recargar. Sigue siendo UNO para toda
-// la app porque el overlay tambien lo es: solo se puede estar viendo un subagente a la vez.
+// Store dedicado al detalle de subagentes: abrir un subagente no pisa la transcripción principal, así que el usuario
+// vuelve a ella al cerrar el overlay sin recargar. Es UNO para toda la app porque el overlay también lo es: solo se
+// puede ver un subagente a la vez.
 export const useSubagentTranscriptStore = createTranscriptStore().use;

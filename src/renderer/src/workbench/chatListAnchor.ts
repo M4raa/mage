@@ -83,7 +83,7 @@ export function distanceToBottom(scroller: Pick<WatchedScroller<unknown>, 'scrol
   return scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight;
 }
 
-// Al final REAL del DOM, no al que calcula Virtuoso con alturas que puede no haber medido aún (V7, R59).
+// Al final REAL del DOM, no al que calcula Virtuoso con alturas que puede no haber medido aún.
 export function pinToBottom(scroller: Pick<WatchedScroller<unknown>, 'scrollTop' | 'scrollHeight' | 'clientHeight'>): void {
   scroller.scrollTop = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
 }
@@ -92,16 +92,15 @@ export function pinToBottom(scroller: Pick<WatchedScroller<unknown>, 'scrollTop'
 // contenido no despega. Mientras está pegado, cualquier cambio de tamaño del scroller o de los hijos de su viewport
 // (cabecera, lista y pie de Virtuoso) vuelve a pegarlo. Devuelve la función que lo desmonta.
 //
-// P-038: la rueda hacia arriba (o ↑/RePág/Inicio) despega EN EL ACTO y solo vuelve a pegar al llegar al final real
-// TRAS UN GESTO DEL USUARIO hacia abajo (rueda abajo, ↓/AvPág/Fin/espacio, arrastrar la barra). Antes, con el margen de
-// 80 px, un golpe de rueda corto quedaba dentro del margen y el texto en streaming lo devolvía abajo; y MEDIDO después
-// (verify:gui, instrumentado): Virtuoso, al medir el texto que llega, emite un scroll con distancia 0 que el usuario no
-// ha hecho, y «llegar al final» con cualquier scroll lo reenganchaba igual.
+// La rueda hacia arriba (o ↑/RePág/Inicio) despega EN EL ACTO y solo vuelve a pegar al llegar al final real TRAS UN
+// GESTO DEL USUARIO hacia abajo (rueda abajo, ↓/AvPág/Fin/espacio, arrastrar la barra). Con un margen de 80 px, un
+// golpe de rueda corto quedaría dentro del margen y el texto en streaming lo devolvería abajo; y medido: Virtuoso, al
+// medir el texto que llega, emite un scroll con distancia 0 que el usuario no ha hecho, y «llegar al final» con
+// cualquier scroll lo reenganchaba igual.
 //
-// Y al revés (informe del usuario, 10-11: «al volver a un chat a veces se queda por medio»): un scroll SIN gesto
-// tampoco despega. Al remontar la lista, Virtuoso corrige `scrollTop` mientras mide las filas; si esa corrección caía a
-// más de 80 px del final, despegaba y ya nadie volvía a bajar. Ahora solo despegan la rueda, las teclas y arrastrar la
-// barra.
+// Y al revés: un scroll SIN gesto tampoco despega. Al remontar la lista, Virtuoso corrige `scrollTop` mientras mide
+// las filas; si esa corrección cayera a más de 80 px del final, despegaría y ya nadie volvería a bajar. Solo
+// despegan la rueda, las teclas y arrastrar la barra.
 export function watchChatBottom<T>(
   scroller: WatchedScroller<T>,
   stuck: { current: boolean },

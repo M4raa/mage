@@ -1,13 +1,13 @@
 import { buildAnswers, type AskQuestion } from '@shared/askUserQuestion';
 
-// Recorrido de una pregunta del agente (AskUserQuestion) en el dock de encima del input (P-026 3.3,
-// D14–D16; rehecho en P-038 V5). PURO: el componente solo pinta y traduce eventos. El CLI manda TODAS las
-// preguntas en una sola peticion y hay que contestarlas juntas, asi que las respuestas se acumulan paso a paso.
+// Recorrido de una pregunta del agente (AskUserQuestion) en el dock de encima del input. PURO: el componente solo
+// pinta y traduce eventos. El CLI manda TODAS las preguntas en una sola petición y hay que contestarlas juntas, así
+// que las respuestas se acumulan paso a paso.
 //
-// P-038 V5: se puede ir a cualquier pregunta sin contestar las anteriores, y «Responder» va siempre: lo que
-// quede sin contestar sale como omitido (la tool necesita una respuesta por pregunta).
+// Se puede ir a cualquier pregunta sin contestar las anteriores, y «Responder» va siempre: lo que quede sin
+// contestar sale como omitido (la tool necesita una respuesta por pregunta).
 
-// D14: «Omitir» contesta este texto fijo (la tool necesita una respuesta por pregunta).
+// «Omitir» contesta este texto fijo (la tool necesita una respuesta por pregunta).
 export const SKIPPED_ANSWER = 'El usuario omitió esta pregunta';
 
 // Cursor sin resaltar: hasta que el usuario usa las flechas no se marca ninguna opción (antes la primera
@@ -78,7 +78,7 @@ export function prev(state: QuestionFlowState): QuestionFlowState {
   return goTo(state, state.step - 1);
 }
 
-// D14: la pregunta actual queda contestada con el texto fijo y se pasa a la siguiente.
+// La pregunta actual queda contestada con el texto fijo y se pasa a la siguiente.
 export function skip(state: QuestionFlowState): QuestionFlowState {
   const answered: QuestionFlowState = {
     ...state,

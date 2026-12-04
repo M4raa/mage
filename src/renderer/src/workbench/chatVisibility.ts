@@ -11,11 +11,10 @@ import { hasThinkingText, thinkingTurnId, type ThinkingBlock } from './threadThi
 import type { Block } from './types';
 import { t } from '../i18n/uiLanguage';
 
-// Que va al CHAT y que al panel de ACTIVIDAD (P-026 3.4, D21–D24). El chat es el orquestador: lo que se
-// dice (usuario, agente —tambien su texto intermedio, D21b—, errores, avisos), un permiso que espera
-// respuesta y los artifacts publicados. Lo que se HACE —herramientas, pensamiento, subagentes, permisos
-// ya resueltos (D23) y preguntas ya contestadas (D16)— va al panel, paso a paso. PURO: una pasada.
-// El pensamiento va ADEMÁS al hilo, plegado por turno (`threadThinking.ts`): Actividad no cambia.
+// Qué va al CHAT y qué al panel de ACTIVIDAD. El chat es el orquestador: lo que se dice (usuario, agente —también su
+// texto intermedio—, errores, avisos), un permiso que espera respuesta y los artifacts publicados. Lo que se HACE
+// (herramientas, pensamiento, subagentes, permisos ya resueltos y preguntas ya contestadas) va al panel, paso a paso.
+// PURO: una pasada. El pensamiento va ADEMÁS al hilo, plegado por turno (`threadThinking.ts`): Actividad no cambia.
 
 type ToolBlock = Extract<Block, { kind: 'tool' }>;
 type SubagentBlock = Extract<Block, { kind: 'subagent' }>;
@@ -42,8 +41,8 @@ function hasChatCard(block: Block): boolean {
   return artifactCardFrom(block) !== null || delegationCardFrom(block) !== null || fileCardFrom(block) !== null;
 }
 
-// Una herramienta del agente PRINCIPAL que fallo deja una linea en el chat (D22); las de un subagente
-// no, su fallo lo cuenta el resumen de sus subagentes.
+// Una herramienta del agente PRINCIPAL que falló deja una línea en el chat; las de un subagente no: su fallo lo
+// cuenta el resumen de sus subagentes.
 export function isFailedMainTool(block: Block): block is ToolBlock {
   return block.kind === 'tool' && block.isError && block.parentToolUseId === null && !hasChatCard(block);
 }
@@ -52,7 +51,7 @@ export type ChatRow =
   // `repeat`: cuantos fallos IDENTICOS seguidos se funden en esta fila (ausente = 1).
   | { readonly kind: 'block'; readonly block: Block; readonly repeat?: number }
   | { readonly kind: 'tool-failed'; readonly block: ToolBlock }
-  // Los subagentes que lanzo el orquestador en un turno, en UNA linea (D21), donde salio el primero.
+  // Los subagentes que lanzó el orquestador en un turno, en UNA línea, donde salió el primero.
   | { readonly kind: 'subagents'; readonly id: string; readonly blocks: readonly SubagentBlock[] }
   // Las respuestas de subsesión recibidas SEGUIDAS, en una línea plegada «Recibió N mensajes».
   | { readonly kind: 'session-results'; readonly id: string; readonly blocks: readonly Extract<Block, { kind: 'user' }>[] }
@@ -223,8 +222,8 @@ function isStepRunning(block: Block): boolean {
     case 'thinking':
       return block.elapsedMs === null;
     case 'subagent':
-      // Sin resultado, o lanzado en segundo plano y sin notificacion (W-J, P-028 37a: el bloque guarda
-      // 'background', no el `async_launched` crudo del CLI).
+      // Sin resultado, o lanzado en segundo plano y sin notificación (el bloque guarda 'background', no el
+      // `async_launched` crudo del CLI).
       return isSubagentRunning(block);
     default:
       return false;
@@ -246,8 +245,8 @@ export function runsText(runs: readonly { readonly text: string }[]): string {
   return runs.map((r) => r.text).join('');
 }
 
-// Clave de reinicio del pegado al fondo (puntos 13 y 25): cambia al cambiar de pestana, al pasar de
-// chat vacio a con contenido (hidratacion tras reanudar) y al llegar un mensaje nuevo del usuario.
+// Clave de reinicio del pegado al fondo: cambia al cambiar de pestaña, al pasar de chat vacío a con contenido
+// (hidratación tras reanudar) y al llegar un mensaje nuevo del usuario.
 export function stickResetKey(tabId: string, blocks: readonly Block[]): string {
   const lastUser = blocks.findLast((block) => block.kind === 'user');
   return `${tabId}:${blocks.length > 0}:${lastUser?.id ?? ''}`;

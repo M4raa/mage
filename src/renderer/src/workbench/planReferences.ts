@@ -3,10 +3,10 @@ import type { FileTouch, FileTouchAction } from '@shared/fileTouches';
 import { splitSentAttachments } from './sentAttachments';
 import type { Block } from './types';
 
-// Referencias del chat al plan (F5.6, #31): modulo PURO. Una referencia del texto de un mensaje
-// (`§3.4`, `#20`, `F0.4`) se enlaza solo si resuelve a UN unico encabezado o elemento de lista de los
-// documentos asociados de la conversacion. Aqui vive todo lo que no necesita React ni disco:
-// tokenizar un texto, indexar las anclas de un documento, resolver y decidir que documentos cuentan.
+// Referencias del chat a un documento: módulo PURO. Una referencia del texto de un mensaje (`§3.4`, `#20`, `F0.4`)
+// se enlaza solo si resuelve a UN único encabezado o elemento de lista de los documentos asociados de la
+// conversación. Aquí vive todo lo que no necesita React ni disco: tokenizar un texto, indexar las anclas de un
+// documento, resolver y decidir qué documentos cuentan.
 
 export interface ReferenceToken {
   readonly start: number;

@@ -6,7 +6,7 @@ import { describeError } from './describeError';
 import { conversationMatches, mentionQueryAt, mentionRows, type MentionRow } from './mentionDraft';
 import { useWorkbenchStore } from './workbenchStore';
 
-// Sugerencias de ficheros al escribir `@` (Q06). El hook solo orquesta: la logica pura vive en
+// Sugerencias de ficheros al escribir `@`. El hook solo orquesta: la logica pura vive en
 // `mentionDraft` y la busqueda en main (`searchMentions`).
 
 const SEARCH_DEBOUNCE_MS = 120;

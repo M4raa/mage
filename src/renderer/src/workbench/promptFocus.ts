@@ -1,4 +1,4 @@
-// Clic en una zona «muerta» del panel de chat -> el foco vuelve al input (P-028 23). La decision es PURA
+// Clic en una zona «muerta» del panel de chat: el foco vuelve al input. La decisión es PURA
 // (recibe el evento ya reducido a datos) para poder probarla sin DOM; `ChatPane` la llama en `onClick`.
 
 // Lo que se pide de un elemento: solo `closest` y `contains`, para poder simularlo en un test.

@@ -1,17 +1,15 @@
-// Autocompletado de comandos "/" del PromptBar (M2.6 + D4). Los comandos se pasan tal cual como
-// mensaje de usuario y el CLI los interpreta. Modulo PURO -> testable.
+// Autocompletado de comandos «/» del PromptBar. Los comandos se pasan tal cual como mensaje de usuario y el CLI los
+// interpreta. Módulo PURO.
 //
-// DESCUBRIMIENTO DINAMICO (D4): la fuente de verdad es la SESION, no una lista escrita a mano. El
-// evento `system/init` del CLI trae `slash_commands` con los comandos reales, incluidos los del
-// proyecto, plugins y skills (60 en la maquina del usuario, con nombres namespaced tipo
-// `mis-skills:utilidades`). La lista curada de abajo se queda SOLO como fuente de descripciones legibles
-// y como fallback mientras la sesion no ha arrancado.
+// DESCUBRIMIENTO DINÁMICO: la fuente de verdad es la SESIÓN, no una lista escrita a mano. El evento `system/init` del
+// CLI trae `slash_commands` con los comandos reales, incluidos los del proyecto, plugins y skills (con nombres
+// namespaced tipo `mis-skills:utilidades`). La lista curada de abajo se queda SOLO como fuente de descripciones
+// legibles y como respaldo mientras la sesión no ha arrancado.
 //
-// Por que manda la sesion: al comparar la lista curada con la real se vio que 6 de los 18 curados
-// (`cost`, `help`, `hooks`, `memory`, `permissions`, `status`) NO existian en el CLI headless — son de
-// la TUI. Ofrecerlos era enganar al usuario: al enviarlos, el CLI los trata como texto normal y el
-// modelo responde a un prompt que dice "/status". Revisado contra 2.1.284 (P-028, grupo C): `cost` ya
-// existe, como alias de `usage`; `review` ya no existe y `agents` solo contesta «wizard removed».
+// Por qué manda la sesión: al comparar la lista curada con la real, varios curados (`help`, `hooks`, `memory`,
+// `permissions`, `status`) NO existen en el CLI headless: son de la TUI. Ofrecerlos engañaría al usuario: al
+// enviarlos, el CLI los trata como texto normal y el modelo responde a un prompt que dice «/status». Medido contra
+// el CLI 2.1.284: `cost` existe como alias de `usage`; `review` no existe y `agents` solo contesta «wizard removed».
 
 import { t } from '../i18n/uiLanguage';
 
@@ -77,12 +75,11 @@ export const SLASH_COMMANDS: readonly SlashCommand[] = [
   curated('usage', 'prompt.slash.desc.usage', ['cost', 'stats']),
 ];
 
-// Los que D4 midio que NO existen en el CLI headless (son de la TUI). FUERA de `SLASH_COMMANDS` a
-// proposito, porque esa lista es la que se OFRECE cuando la sesion aun no ha reportado los suyos — y
-// como `ensureSession` es perezoso, ese es justo el estado de cualquier conversacion recien abierta:
-// ofrecerlos ahi era engañar exactamente igual que ofrecerlos con la sesion viva (`pnpm verify:gui` lo
-// encontro el 2026-08-12). Sus descripciones se conservan por si una version futura del CLI headless
-// los declara: entonces vendran de la sesion, que es quien manda, y el texto en castellano seguira ahi.
+// Los que se midió que NO existen en el CLI headless (son de la TUI). FUERA de `SLASH_COMMANDS` a propósito: esa
+// lista es la que se OFRECE cuando la sesión aún no ha reportado los suyos, que es el estado de cualquier
+// conversación recién abierta (`ensureSession` es perezoso); ofrecerlos ahí engañaría igual que con la sesión viva.
+// Sus descripciones se conservan por si una versión futura del CLI headless los declara: entonces vendrán de la
+// sesión, que es quien manda.
 const TUI_ONLY_DESCRIPTIONS: readonly SlashCommand[] = [
   curated('help', 'prompt.slash.desc.help'),
   curated('hooks', 'prompt.slash.desc.hooks'),

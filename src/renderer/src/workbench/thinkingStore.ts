@@ -1,14 +1,12 @@
 import { create } from 'zustand';
 
-// Pensamientos que Mage guarda de una conversacion, porque el CLI los persiste VACIOS (medido: sus
-// bloques `thinking` llevan solo la firma). Store propio y no un campo del de transcripcion porque no
-// vienen del mismo sitio ni del mismo fichero: la transcripcion la escribe el CLI, esto lo escribe
-// Mage.
+// Pensamientos que Mage guarda de una conversación, porque el CLI los persiste VACÍOS (medido: sus bloques
+// `thinking` llevan solo la firma). Store propio y no un campo del de transcripción: no vienen del mismo fichero (la
+// transcripción la escribe el CLI, esto lo escribe Mage).
 //
-// Indexado POR SESION, no de una en una (4.1): con el workspace dividido hay varios paneles
-// hidratando a la vez, y con un solo hueco el ultimo `load` borraba los pensamientos del panel
-// anterior — que se quedaba hidratando sin ellos. De paso desaparece la carrera de la respuesta
-// tardia: cada una escribe en SU clave, asi que ninguna puede pisar a otra.
+// Indexado POR SESIÓN, no de una en una: con el espacio dividido hay varios paneles hidratando a la vez y con un solo
+// hueco el último `load` borraría los pensamientos del panel anterior. Cada respuesta tardía escribe en SU clave y
+// ninguna puede pisar a otra.
 export interface ThinkingStoreState {
   readonly textsBySession: Readonly<Record<string, readonly string[]>>;
   load: (sessionId: string) => Promise<void>;

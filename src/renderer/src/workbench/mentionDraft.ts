@@ -4,7 +4,7 @@ import { planDelivery, type DeliveryPlan } from '@shared/mentionDelivery';
 import { rankPaths } from '@shared/rankPaths';
 import type { CreatedFile } from './createdFilesView';
 
-// Menciones @ en el borrador (Q06). Todo puro: la caja de texto y el popover solo llaman aqui.
+// Menciones @ en el borrador. Todo puro: la caja de texto y el popover solo llaman aqui.
 
 const WHITESPACE = /\s/;
 const WINDOWS_DRIVE = /^[a-zA-Z]:/;
