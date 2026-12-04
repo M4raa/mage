@@ -1,4 +1,4 @@
-// Comprobación de entregables de una tarea (F8): Mage no se fía de que el modelo diga «hecho»; mira que cada
+// Comprobación de entregables de una tarea: Mage no se fía de que el modelo diga «hecho»; mira que cada
 // fichero anunciado existe, es un fichero, se puede leer y cae dentro de las carpetas autorizadas.
 // Puro: el sistema de ficheros llega inyectado.
 import { extname, isAbsolute, resolve, sep } from 'node:path';

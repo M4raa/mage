@@ -1,4 +1,4 @@
-// Consumo por días y cuentas para «Cuentas y consumo» (P-038 V11). Cruza IPC: solo agregados, ningún texto.
+// Consumo por días y cuentas para «Cuentas y consumo». Cruza IPC: solo agregados, ningún texto.
 
 // Día LOCAL del usuario, `YYYY-MM-DD`.
 export type DayKey = string;
@@ -22,7 +22,7 @@ export interface DailyWindows {
   readonly sevenDayMax: number | null;
 }
 
-// --- Detalle por día (P-039) -----------------------------------------------------------------------------------------
+// --- Detalle por día -------------------------------------------------------------------------------------------------
 
 // Tokens de UN modelo (clave de precio de `modelPricing`: modelo, tramo y modo rápido) en un día.
 export interface ModelUsage {

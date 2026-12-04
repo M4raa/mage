@@ -57,7 +57,7 @@ export function formatMicroUsd(amount: number, locale: string): string {
   return `$${localizeDecimalPoint(`${whole}.${fraction}`, locale)}`;
 }
 
-// Uso de la suscripcion de agy (M9), de su `/usage` (gratis). `usedPercent` = 100 - lo que queda.
+// Uso de la suscripción de agy, de su `/usage` (gratis). `usedPercent` = 100 - lo que queda.
 export interface AgyUsageBucket {
   readonly id: string;
   readonly name: string;

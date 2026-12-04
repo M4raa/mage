@@ -11,7 +11,7 @@ const DELIMITER = '---';
 // Separa el frontmatter (bloque entre `---` al inicio) del cuerpo. Aplana un nivel de anidamiento
 // (p.ej. `metadata:` seguido de `  type: project` guarda `type`) usando la clave hoja tras el trim.
 // Sin frontmatter válido -> atributos vacíos y todo el contenido como cuerpo (nunca lanza).
-// ponytail: los valores multilínea de YAML (`description: >`) no se pliegan; con un parser YAML si hicieran falta.
+// Los valores multilínea de YAML (`description: >`) no se pliegan.
 export function parseFrontmatter(content: string): Frontmatter {
   const lines = content.split(/\r?\n/);
   if ((lines[0] ?? '').trim() !== DELIMITER) return { attributes: {}, body: content };

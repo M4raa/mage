@@ -1,6 +1,5 @@
 // Cuentas de PRUEBA (una de Claude y una de Codex) para verify:gui: el harness aísla el userData pero no el HOME, y la
-// biblioteca no puede escribir en las cuentas reales de la máquina. Solo sin empaquetar y solo DENTRO del userData (como
-// T6). Instalar una skill en la de Codex copia ficheros bajo su CODEX_HOME: no lanza ningún CLI.
+// biblioteca no puede escribir en las cuentas reales de la máquina. Solo sin empaquetar y solo DENTRO del userData. Instalar una skill en la de Codex copia ficheros bajo su CODEX_HOME: no lanza ningún CLI.
 import { isAbsolute, relative, resolve } from 'node:path';
 import type { LibraryAccount } from './libraryService';
 

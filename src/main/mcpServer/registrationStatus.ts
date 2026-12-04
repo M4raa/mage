@@ -3,7 +3,7 @@ export const MAGE_MCP_SERVER_NAME = 'mage';
 
 const CODEX_MAGE_TABLES: readonly string[] = [`[mcp_servers.${MAGE_MCP_SERVER_NAME}]`, `[mcp_servers."${MAGE_MCP_SERVER_NAME}"]`];
 
-// Es la tabla que escribe `codex mcp add mage` (H4). Una linea comentada no cuenta.
+// Es la tabla que escribe `codex mcp add mage`. Una línea comentada no cuenta.
 export function codexConfigHasMageServer(configToml: string): boolean {
   return configToml.split(/\r?\n/).some((line) => CODEX_MAGE_TABLES.includes(line.trim()));
 }

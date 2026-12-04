@@ -40,7 +40,7 @@ export function isUnder(root: string, path: string): boolean {
   return rel.length > 0 && !rel.startsWith('..') && !isAbsolute(rel);
 }
 
-// ponytail: con varias copias sincronizadas de la misma skill gana la primera por ruta; por fecha si alguna vez difieren.
+// Con varias copias sincronizadas de la misma skill gana la primera por ruta; por fecha si alguna vez difieren.
 function syncedCandidates(fs: OverviewFs, accountDir: string, base: string): string[] {
   const root = join(accountDir, 'skills', 'synced');
   return fs
@@ -74,7 +74,7 @@ export function skillFileCandidates(deps: SkillFileDeps, params: SkillFileParams
 export function readSkillFile(deps: SkillFileDeps, params: SkillFileParams): SkillFileView {
   const path = skillFileCandidates(deps, params).find((candidate) => deps.fs.exists(candidate));
   if (path === undefined) return { state: 'missing' };
-  // ponytail: se lee entero antes de mirar el tope; con un stat si aparecieran SKILL.md enormes.
+  // Se lee entero antes de mirar el tope.
   const bytes = deps.fs.readFile(path);
   if (bytes.length > SKILL_MAX_BYTES) return { state: 'too_large', path, sizeBytes: bytes.length };
   return { state: 'ok', path, content: bytes.toString('utf8') };

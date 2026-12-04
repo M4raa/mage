@@ -34,7 +34,7 @@ import { assertBody, buildPrWriteArgs } from './prWriteArgs';
 // git) para testear sin procesos.
 //
 // Invariantes: argumentos en array y sin shell (lo garantiza el runner); `gh` solo corre donde git ya
-// puede correr (repo, git y confianza: `gh` ejecuta git por dentro, mismo riesgo de hooks, D28) y solo con
+// puede correr (repo, git y confianza: `gh` ejecuta git por dentro, mismo riesgo de hooks) y solo con
 // un remoto de github.com (el host lo decide Mage, no el stderr de `gh`); NUNCA `gh auth token` ni
 // `--show-token`; stderr no se lee ni se registra. «Sin sesion» y los fallos no se cachean: al iniciar
 // sesion o volver la red se ve en el siguiente evento.
@@ -66,7 +66,7 @@ export interface GhService {
   runs(cwd: string, accountDir: string, branch: string): Promise<GhRunsSnapshot>;
   runAction(cwd: string, accountDir: string, runId: number, action: 'rerun' | 'cancel'): Promise<void>;
   setAutoMerge(cwd: string, accountDir: string, number: number, enabled: boolean): Promise<void>;
-  // Panel de PR (F5.5): por `PrKey`, siempre con `-R host/owner/repo`.
+  // Panel de PR: por `PrKey`, siempre con `-R host/owner/repo`.
   listPrs(params: PrListParams): Promise<PrListResult>;
   prDetail(cwd: string, accountDir: string, key: PrKey): Promise<PrDetail>;
   prDiff(cwd: string, accountDir: string, key: PrKey): Promise<{ readonly patch: string; readonly truncated: boolean }>;

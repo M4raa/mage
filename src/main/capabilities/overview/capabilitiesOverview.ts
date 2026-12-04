@@ -90,7 +90,7 @@ function withComponents(fs: OverviewFs, plugin: InstalledPluginView, root: strin
 
 export const MARKETPLACE_MANIFEST = join('.claude-plugin', 'marketplace.json');
 
-// «Descubrir» de Plugins (D-3 de la 094): un catálogo por marketplace que la cuenta YA conoce. El directorio web
+// «Descubrir» de Plugins: un catálogo por marketplace que la cuenta YA conoce. El directorio web
 // (plugin-directory-cache-v2.json) no se lee.
 export function readPluginCatalog(deps: OverviewDeps, accountDir: string): PluginCatalogView {
   const read = (...parts: string[]): string | null => readTextOrNull(deps.fs, join(accountDir, ...parts));

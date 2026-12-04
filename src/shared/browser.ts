@@ -1,4 +1,4 @@
-// Contrato del navegador de Mage entre main y el panel (F11b.3). La página navegada no ve nada de esto: no tiene preload.
+// Contrato del navegador de Mage entre main y el panel. La página navegada no ve nada de esto: no tiene preload.
 import type { ImageAttachment } from './ipc';
 
 export type BrowserControl = 'idle' | 'agent' | 'user';

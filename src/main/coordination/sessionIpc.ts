@@ -23,15 +23,13 @@ import { parseDiverge, parseRewindApply, parseRewindPlan } from './rewindInput';
 import type { RewindCoordinator } from './rewindCoordinator';
 import type { SessionCoordinator } from './sessionCoordinator';
 
-// Registro IPC del dominio de sesiones (F2, H7 de la devolución 13): sale de `index.ts` con sus
-// dependencias inyectadas para poder probarlo sin Electron. Solo enruta: crear una sesión (con su frontera
-// de confianza) lo decide quien inyecta `createSession`; enviar, interrumpir, la cola, contestar, parar y la
-// instantánea pasan por la coordinación (dueña de la cola desde F2.2 y de las peticiones pendientes desde
-// F2.3), y el resto va al gestor de sesiones tal cual.
+// Registro IPC del dominio de sesiones, con sus dependencias inyectadas para poder probarlo sin Electron. Solo
+// enruta: crear una sesión (con su frontera de confianza) lo decide quien inyecta `createSession`; enviar,
+// interrumpir, la cola, contestar, parar y la instantánea pasan por la coordinación (dueña de la cola y de las
+// peticiones pendientes), y el resto va al gestor de sesiones tal cual.
 //
-// FRONTERA DE ENTRADA (F2.6, H3 de la devolución 14): toda entrada se valida con su esquema Zod ANTES de llegar
-// al coordinador (antes era un cast sin más: `decision.updatedInput` llegaba al CLI), y toda orden sobre una
-// sesión comprueba que quien la manda es su dueño —la ventana que la creó— o la ventana principal.
+// FRONTERA DE ENTRADA: toda entrada se valida con su esquema Zod ANTES de llegar al coordinador (sin eso,
+// `decision.updatedInput` llegaría al CLI), y toda orden sobre una sesión comprueba que quien la manda es su dueño —la ventana que la creó— o la ventana principal.
 
 // `ipcMain.handle` o un doble de pruebas. Cada canal recibe UN argumento, que es lo que usa el preload.
 export type IpcRegister = (channel: string, listener: (event: IpcMainInvokeEvent, arg: unknown) => unknown) => void;
@@ -49,7 +47,7 @@ export interface SessionIpcDeps {
   readonly sessions: SessionCommands;
   readonly coordinator: Pick<SessionCoordinator,
     'send' | 'interrupt' | 'removeQueued' | 'updateQueued' | 'takeQueue' | 'answerPermission' | 'answerElicitation' | 'stop' | 'snapshot' | 'idleState'>;
-  // Rewind, Reintentar y Divergir (F4.4/F4.5): planifica y aplica el orquestador de main.
+  // Rewind, Reintentar y Divergir: planifica y aplica el orquestador de main.
   readonly rewind: Pick<RewindCoordinator, 'plan' | 'apply' | 'diverge'>;
   readonly createSession: (event: IpcMainInvokeEvent, params: CreateSessionParams) => CreateSessionResult;
   readonly validateAttachments: (attachments: readonly ImageAttachment[] | undefined) => readonly ImageAttachment[];
@@ -62,7 +60,7 @@ export interface SessionIpcDeps {
   // que la coordinación no sigue se deja pasar: el coordinador contesta «Sesion inexistente», que es la
   // ausencia idempotente que ya esperan los clientes.
   readonly canControl: (senderId: number, sessionId: string) => boolean;
-  // U17: sesiones del host que la ventana puede adoptar, adoptar una y cerrar su pestaña sin cortar a otros clientes.
+  // Sesiones del host que la ventana puede adoptar, adoptar una y cerrar su pestaña sin cortar a otros clientes.
   readonly listAdoptable: () => readonly AdoptableSession[];
   readonly attachWindow: (event: IpcMainInvokeEvent, sessionId: string) => ConversationSnapshot;
   readonly closeFromWindow: (event: IpcMainInvokeEvent, sessionId: string) => CloseReceipt;

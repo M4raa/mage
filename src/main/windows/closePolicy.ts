@@ -1,4 +1,4 @@
-// Que hacer cuando el usuario cierra una ventana del workbench (P-028, punto 17). Puro: la decision no
+// Qué hacer cuando el usuario cierra una ventana del workbench. Puro: la decision no
 // toca Electron, la ejecuta `index.ts`. Asi se prueba lo que no se puede romper —que la salida de la
 // app, la del autoupdater incluida, nunca se quede bloqueada por el dialogo— sin arrancar nada.
 

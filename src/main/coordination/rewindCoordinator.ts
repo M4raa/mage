@@ -17,9 +17,9 @@ import {
 } from './rewindPoints';
 import type { EngineResponse, RewindContext, SessionCoordinator } from './sessionCoordinator';
 
-// Orquestador del rewind, de Reintentar y de Divergir (F4.4/F4.5): planifica lo que se descartaria y
+// Orquestador del rewind, de Reintentar y de Divergir: planifica lo que se descartaria y
 // lo aplica con las operaciones NATIVAS de cada CLI, en un orden que no deja nada a medias. Nunca toca git, copia
-// ficheros ni borra burbujas, y no hay camino para volver a una rama abandonada (A7).
+// ficheros ni borra burbujas, y no hay camino para volver a una rama abandonada.
 
 export const REWIND_IDLE_TIMEOUT_MS = 10_000; // si el turno no para en este plazo, no se aplica nada
 export const ENGINE_REQUEST_TIMEOUT_MS = 15_000;
@@ -365,7 +365,7 @@ export class RewindCoordinator {
     return localized('errors.rewind.conversationFailed', { detail: error ?? 'sin detalle' });
   }
 
-  // «Guardar una copia antes» (U3): `thread/fork` del hilo entero. Si falla, no se rebobina.
+  // «Guardar una copia antes»: `thread/fork` del hilo entero. Si falla, no se rebobina.
   private async saveCodexCopy(sessionId: string, target: CodexTarget): Promise<string> {
     const last = target.turns.at(-1);
     if (last === undefined) throw new UserFacingError(localized('errors.rewind.copyFailed', { detail: 'el hilo no tiene turnos' }));

@@ -1,4 +1,4 @@
-// Parseo PURO de la salida de git (P-026 3.5). Todo con `-z`: los campos van separados por NUL, asi que
+// Parseo PURO de la salida de git. Todo con `-z`: los campos van separados por NUL, asi que
 // una ruta con espacios, tabuladores o saltos de linea no rompe nada. Tolerante a lo que no entiende
 // (una linea desconocida se salta), estricto con los numeros (un contador que no es entero lanza).
 

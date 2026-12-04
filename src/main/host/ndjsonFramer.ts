@@ -1,4 +1,4 @@
-// Troceado de un flujo de bytes en líneas NDJSON, con tope de tamaño por línea (F2.6, frontera del host).
+// Troceado de un flujo de bytes en líneas NDJSON, con tope de tamaño por línea (frontera del host).
 // Un cliente que manda una línea sin fin no puede hacer crecer la memoria de main: al pasar el límite el
 // troceador avisa (`overflow`) y quien lo usa cierra la conexión. Puro y sin E/S: se prueba con cadenas.
 
@@ -24,7 +24,7 @@ export class NdjsonFramer {
   // Devuelve las líneas completas que cierra `chunk` y, si alguna (o el resto sin cerrar) pasa el tope, un
   // `overflow` y nada más: tras un desbordamiento el flujo ya no es de fiar.
   push(chunk: Buffer): readonly FrameEvent[] {
-    // ponytail: concatena todo lo pendiente en cada push; con trozos muy pequeños hasta el tope (1 MiB) el coste
+    // Concatena todo lo pendiente en cada push; con trozos muy pequeños hasta el tope (1 MiB) el coste
     // es cuadrático, acotado por MAX_LINE_BYTES. Si un cliente real lo nota, lista de trozos y unir al cerrar línea.
     this.pending = Buffer.concat([this.pending, chunk]);
     const events: FrameEvent[] = [];

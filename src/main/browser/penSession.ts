@@ -1,5 +1,5 @@
-// La pluma (D-S6): captura LIMPIA + lectura del DOM para que el usuario dibuje, y composición de la imagen anotada (I2)
-// con sus trazos. Una captura por sesión y de un solo uso.
+// La pluma: captura LIMPIA + lectura del DOM para que el usuario dibuje, y composición de la imagen anotada con
+// sus trazos. Una captura por sesión y de un solo uso.
 import type { BrowserPenCapture, BrowserPenResult } from '@shared/browser';
 import { composeCapture, type ImageDeps, type RawCapture } from './annotatedCapture';
 import { BrowserControlError, type BrowserRegistry } from './browserRegistry';

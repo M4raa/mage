@@ -24,9 +24,9 @@ export const electronImageDeps: ImageDeps = {
   fromBitmap: (data, size) => nativeImage.createFromBitmap(data, size),
 };
 
-// Ventana de aparcamiento (Z01, medido en Windows con Electron 44.4.5): EN pantalla para que Chromium pinte la vista,
+// Ventana de aparcamiento (medido en Windows con Electron 44.4.5): EN pantalla para que Chromium pinte la vista,
 // invisible (opacidad 0), sin ratón, sin barra de tareas, no enfocable y mostrada sin activar. En Linux `setOpacity`
-// no hace nada, así que va fuera de pantalla (SIN MEDIR: se mide en el punto de control).
+// no hace nada, así que va fuera de pantalla (sin medir).
 const PARKING_SIZE = { width: HIDDEN_DEFAULT_BOUNDS.width, height: HIDDEN_DEFAULT_BOUNDS.height };
 const LINUX_OFFSCREEN = -32000;
 export function createParkingWindow(): PlacementWindow {

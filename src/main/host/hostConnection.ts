@@ -44,7 +44,7 @@ import {
 } from './hostProtocol';
 import { challengeProof, tokenMatches } from './hostToken';
 
-// Una conexión del host local (F2.6). Sin E/S propia: habla con un `HostTransport` (el socket, en producción) y
+// Una conexión del host local. Sin E/S propia: habla con un `HostTransport` (el socket, en producción) y
 // con `HostSessions` (el coordinador), los dos inyectados, así que se prueba entera con dobles.
 
 // Lo que necesita del socket.
@@ -73,7 +73,7 @@ export interface HostSessions {
   answerElicitation(answer: ElicitationAnswer): AnswerReceipt;
 }
 
-// El túnel MCP de una conexión `mcp` (1.5, D-M5): lo que llega por `mcp.message` entra por `receive`; lo que el
+// El túnel MCP de una conexión `mcp` (protocolo 1.5): lo que llega por `mcp.message` entra por `receive`; lo que el
 // servidor MCP responde sale por `send`.
 export interface McpTunnelHandle {
   receive(message: Record<string, unknown>): void;
@@ -125,14 +125,14 @@ type Phase = 'handshake' | 'ready' | 'closed';
 export class HostConnection {
   private phase: Phase = 'handshake';
   private challenged = false;
-  // Credencial MCP_CALLER del `hello` (D-M6): es un secreto, no se loguea ni se devuelve.
+  // Credencial MCP_CALLER del `hello`: es un secreto, no se loguea ni se devuelve.
   private caller: string | null = null;
   // Lo que deja hacer la credencial con la que se presentó (`hostAccess.ts`); se decide en el `hello`.
   private access: HostAccess = 'read';
   // Deja de escuchar la revocación del cliente emparejado de esta conexión.
   private stopWatchingRevocation: (() => void) | null = null;
   private tunnel: McpTunnelHandle | null = null;
-  // Idioma que pidió el cliente para los errores (1.6); null = castellano, como antes de 1.6.
+  // Idioma que pidió el cliente para los errores (protocolo 1.6); null = castellano.
   private errorTranslate: Translate | null = null;
   private readonly framer: NdjsonFramer;
   private readonly subscriptions = new Map<string, () => void>();
@@ -194,7 +194,7 @@ export class HostConnection {
     return parsed.data;
   }
 
-  // Para la M06: la credencial con la que se presento el cliente, o null.
+  // La credencial con la que se presentó el cliente, o null.
   get callerCredential(): string | null {
     return this.caller;
   }
@@ -267,7 +267,7 @@ export class HostConnection {
     this.tunnel = this.deps.mcp.open({ callerCredential: this.caller, send: (message) => this.sendTunnel(message) });
   }
 
-  // Reto del cliente (F7.1): solo antes de `hello` y una vez por conexión. La fase no cambia: después hay que
+  // Reto del cliente: solo antes de `hello` y una vez por conexión. La fase no cambia: después hay que
   // presentarse igual, dentro del mismo plazo.
   private handleChallenge(id: RequestId | undefined, params: unknown): void {
     if (id === undefined) {
@@ -358,7 +358,7 @@ export class HostConnection {
     return {};
   }
 
-  // Métodos del host 1.2 (F7.2): los que no pasan solo por el coordinador.
+  // Métodos del host 1.2: los que no pasan solo por el coordinador.
   private runV12(method: HostMethod, params: unknown): unknown {
     const { sessions, control } = this.deps;
     switch (method) {
@@ -408,7 +408,7 @@ export class HostConnection {
     return live;
   }
 
-  // `mage stop` (U18, tabla D4): la decisión es pura; aquí solo se pide la salida si toca.
+  // `mage stop`: la decisión es pura; aquí solo se pide la salida si toca.
   private stop(force: boolean): HostStopResult {
     const result = decideStop({ mode: this.deps.mode, force, sessions: this.deps.sessions.listSessions() });
     if (result.outcome === 'stopping') this.deps.control.requestQuit();

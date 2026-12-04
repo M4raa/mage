@@ -1,4 +1,4 @@
-// Instrucciones técnicas de una tarea (F8.2). Van en inglés por el canal que ya existe para ello
+// Instrucciones técnicas de una tarea. Van en inglés por el canal que ya existe para ello
 // (`projectInstructions`: Claude `--append-system-prompt`, Codex `developerInstructions`).
 import { TASK_DELIVERABLES_FENCE, TASK_PLAN_FENCE, type TaskLanguage, type TaskRecord } from '@shared/tasks';
 

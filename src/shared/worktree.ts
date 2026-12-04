@@ -1,7 +1,6 @@
 import type { GitParams } from './git';
 
-// Worktrees de Mage (grupo D, como Claude Desktop): una conversacion en un repo git trabaja en una copia
-// aparte, `<repo>/.claude/worktrees/<nombre>`, en la rama `claude/<nombre>`. La carpeta y la rama salen
+// Worktrees de Mage: una conversación en un repo git trabaja en una copia aparte, `<repo>/.claude/worktrees/<nombre>`, en la rama `claude/<nombre>`. La carpeta y la rama salen
 // del mismo nombre A PROPOSITO: asi un cwd basta para saber si es un worktree de Mage, de que repo y de que
 // rama, sin guardar nada mas (reabrir la conversacion del historial lo recrea desde ahi). PURO.
 

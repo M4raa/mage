@@ -226,7 +226,7 @@ function readColors(themeJson: unknown): Record<string, string> {
 }
 
 // Extrae `tokenColors` saneado: solo entradas con `settings` objeto y algun campo de estilo string.
-// Es la FRONTERA con JSON externo (F4): lo que salga de aqui viaja por IPC, se persiste y se le pasa a
+// Es la FRONTERA con JSON externo: lo que salga de aqui viaja por IPC, se persiste y se le pasa a
 // shiki, asi que una entrada rara se descarta en vez de propagarse.
 function readTokenColors(themeJson: unknown): readonly VscodeTokenColor[] {
   const raw = (themeJson as { tokenColors?: unknown })?.tokenColors;

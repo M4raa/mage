@@ -1,6 +1,6 @@
 // Lectura PURA de lo que el CLI cuenta de un subagente (`Agent`/`Task`), compartida por el stream en
-// vivo (main) y la hidratacion desde disco (renderer). MEDIDO contra el CLI 2.1.284 (P-028 37a,
-// `spike/engine-spike.mjs --subagent-bg` y la sesion 206a3694 lanzada desde Mage):
+// vivo (main) y la hidratación desde disco (renderer). Medido contra el CLI 2.1.284
+// (`spike/engine-spike.mjs --subagent-bg`):
 //   - `tool_use_result` de un Agent en SEGUNDO PLANO: `{isAsync: true, status: "async_launched",
 //     agentId, description, resolvedModel, prompt, outputFile, canReadOutputFile}`. Llega enseguida y
 //     solo dice «lanzado»: el subagente sigue trabajando.

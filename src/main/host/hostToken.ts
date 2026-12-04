@@ -1,6 +1,6 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 
-// Token del host local (F2.6): 32 bytes aleatorios, rotado en cada arranque, en un fichero que solo lee el
+// Token del host local: 32 bytes aleatorios, rotado en cada arranque, en un fichero que solo lee el
 // usuario. NUNCA viaja por variable de entorno (así `scrubAgentEnv` y cualquier hijo no lo ven), ni al renderer,
 // ni a un log. Este módulo no lo imprime en ningún mensaje de error.
 
@@ -29,7 +29,7 @@ export function tokenMatches(expected: string, received: string): boolean {
   return timingSafeEqual(left, right);
 }
 
-// Reto del cliente (F7.1): el cliente manda un nonce aleatorio y el host responde con el HMAC-SHA256 del token
+// Reto del cliente: el cliente manda un nonce aleatorio y el host responde con el HMAC-SHA256 del token
 // sobre ese nonce, así demuestra que tiene el token SIN que el cliente lo envíe. Cubre un impostor que ocupó el
 // nombre del pipe antes de que arrancara el host y un token que quedó en disco tras una caída. El prefijo de
 // contexto impide que esta prueba sirva para cualquier otro uso del mismo HMAC.

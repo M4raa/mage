@@ -3,8 +3,7 @@ import type { SessionSettings } from './delegatedSettings';
 
 // Lo que main sabe del modelo, el esfuerzo y el modo de cada sesión viva: lo hereda una delegada. Se anota al lanzar y se
 // actualiza con los cambios de la ventana y del host y con el `permission_mode` del CLI (el modo real, venga de donde venga).
-// ponytail: las entradas no se borran al cerrar la sesión (unas decenas de bytes por sesión y arranque de Mage); borrar al
-// cerrar si algún día hiciera falta.
+// Las entradas no se borran al cerrar la sesión (unas decenas de bytes por sesión y arranque de Mage).
 export type SettingKey = 'model' | 'effort' | 'permissionMode';
 
 export class SessionSettingsRegistry {

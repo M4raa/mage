@@ -1,4 +1,4 @@
-// Servicio de tareas (F8): crea, reclama, enlaza con la sesión y verifica. Todo llega inyectado.
+// Servicio de tareas: crea, reclama, enlaza con la sesión y verifica. Todo llega inyectado.
 //
 // Cómo sabe main que una sesión es una tarea: el renderer manda `taskId` al crear la PRIMERA sesión de la tarea
 // (`startTask`). Al reanudar, el `resumeSessionId` es el `conversationId` guardado.

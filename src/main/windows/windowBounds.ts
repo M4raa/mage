@@ -1,6 +1,4 @@
-// Tamaño, posicion y maximizado de cada ventana del workbench (P-028, punto 29 bug 3). Antes la
-// ventana nacia SIEMPRE con 1200x800 centrada: ni el tamaño ni la pantalla elegida sobrevivian a un
-// reinicio. Se guarda POR VENTANA (id estable: main, w2, ...) en un solo fichero de userData.
+// Tamaño, posicion y maximizado de cada ventana del workbench, para que sobrevivan a un reinicio. Se guarda POR VENTANA (id estable: main, w2, ...) en un solo fichero de userData.
 //
 // Sin `electron`: la validacion contra las pantallas y el fichero van con dependencias inyectadas, asi
 // que se prueban sin arrancar nada. `index.ts` pasa `screen.getAllDisplays()` y el FS real.

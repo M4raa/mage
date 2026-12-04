@@ -288,7 +288,7 @@ describe('HostSessionsPort.createSession', () => {
 
     expect(vi.mocked(deps.launch).mock.calls[0]?.[0]).not.toHaveProperty('model');
   });
-  // Hasta 0.1.4 `resolveLaunchParams` rechazaba el modelo vacío y la hija nunca nacía (`launch_failed`). Cadena real:
+  // El modelo vacío no impide que la hija nazca (no acaba en `launch_failed`). Cadena real:
   // puerto MCP -> resolveHostLaunchParams -> SessionManager -> CodexAdapter -> app-server falso.
   it('createSession_codexSinModeloContraElAppServerFalso_laHijaNaceSinModelo', async () => {
     // Arrange

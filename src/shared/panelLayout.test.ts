@@ -15,7 +15,7 @@ import {
   type ZoneState,
 } from './panelLayout';
 
-// Fixtures minimas de test: paneles de mentira, ajenos al catalogo real (§4.1) para que estos tests
+// Fixtures minimas de test: paneles de mentira, ajenos al catálogo real, para que estos tests
 // de logica pura no se acoplen a como evolucione el catalogo de producto. Solo se necesitan los tres
 // campos que reconcileLayoutWithRegistry realmente mira (id/defaultAnchor/defaultZone) — el registro
 // real del renderer (PanelDefinition, con title/icon/render) es un superset estructural de esto.
@@ -279,7 +279,7 @@ describe('reconcileLayoutWithRegistry — Tareas y Artifacts bajo Conversaciones
     panel('context', 'right', 'a'),
   ];
 
-  // Un perfil de la versión 2 como lo dejó la 0.1.7: sin Tareas y con Artifacts escondido (era `defaultHidden`).
+  // Un perfil de la versión 2: sin Tareas y con Artifacts escondido (era `defaultHidden`).
   const savedV2 = (over: { readonly hidden?: readonly string[]; readonly rightIds?: readonly string[] } = {}): PanelLayoutState => {
     const base = reconcileLayoutWithRegistry(null, []);
     const left = { ...base.stripes.left, a: { panelIds: ['conversations'], activePanelId: 'conversations', sizePx: 252 } };
@@ -489,7 +489,7 @@ describe('reconcileLayoutWithRegistry — un icono, un sitio', () => {
   });
 
   it('reconcile_panelMovidoAZonaPosterior_noSeRepone', () => {
-    // Bug 1 del punto 29: `alfa` (right/a por defecto) movido a bottom/b, una zona POSTERIOR en el
+    // `alfa` (right/a por defecto) movido a bottom/b, una zona POSTERIOR en el
     // recorrido. Con una sola pasada, right/a lo reponia antes de que bottom/b lo reclamara.
     const guardado = buildLayout({ bottom: { b: ['alfa'] } });
 

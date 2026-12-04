@@ -1,5 +1,5 @@
-// Estado de git de la carpeta de una conversacion (P-026 3.5, fase A). Cruza el IPC: solo datos, nada
-// de rutas del binario ni salidas crudas.
+// Estado de git de la carpeta de una conversación. Cruza el IPC: solo datos, nada de rutas del binario ni
+// salidas crudas.
 
 // Estado de un fichero para la interfaz: una sola letra y color por fila.
 export type GitChangeKind = 'modified' | 'added' | 'deleted' | 'renamed' | 'conflict' | 'untracked';
@@ -64,8 +64,8 @@ export interface GitCommit {
 export type GitSnapshot =
   | { readonly kind: 'unavailable' } // no hay binario de git
   | { readonly kind: 'no-repo' }
-  // Hay repo, pero la carpeta no es de confianza: sus hooks y su fsmonitor pueden ejecutar codigo, asi
-  // que no se lanza git (D28).
+  // Hay repo, pero la carpeta no es de confianza: sus hooks y su fsmonitor pueden ejecutar código, así
+  // que no se lanza git.
   | { readonly kind: 'untrusted'; readonly repoRoot: string }
   | GitRepoState;
 

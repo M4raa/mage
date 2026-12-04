@@ -1,15 +1,14 @@
-// Catalogo de proveedores (E2). Hay dos clases, y la diferencia es de DATOS, no de codigo:
-//   - de serie (`BUILT_IN_PROVIDERS`): los de motor NATIVO, cada uno con su CLI —`claude` (habla directo
-//     con Anthropic), `agy` (Antigravity, que es EL CLI DE GOOGLE: Gemini no tiene uno propio, E3) y
-//     `codex` (el de OpenAI, sobre `codex app-server`, sin verificar). Suscripcion o clave de API es cosa
-//     de la CUENTA, no del proveedor (grupo E).
+// Catálogo de proveedores. Hay dos clases, y la diferencia es de DATOS, no de código:
+//   - de serie (`BUILT_IN_PROVIDERS`): los de motor NATIVO, cada uno con su CLI: `claude` (habla directo con
+//     Anthropic), `agy` (Antigravity, el CLI de Google) y `codex` (el de OpenAI, sobre `codex app-server`).
+//     Suscripción o clave de API es cosa de la CUENTA, no del proveedor.
 //   - del usuario (`AppSettings.customProviders`): CUALQUIER endpoint compatible con la API de OpenAI
 //     —runtime local (Ollama, LM Studio) o remoto— con su URL base, sus modelos y una api key opcional.
-//     Los ejecuta el runtime propio de Mage (P-032): anadir uno NO requiere codigo nuevo.
+//     Los ejecuta el runtime propio de Mage: añadir uno NO requiere código nuevo.
 //
-// `PROVIDER_TEMPLATES` son solo valores PREFIJADOS para el formulario de "anadir proveedor": Mage no
-// asume que el usuario tenga ninguna IA local instalada, asi que de serie no existe ninguna entrada
-// local (decision del usuario, ROADMAP E2). Cambiar host/puerto es editar su proveedor, no el codigo.
+// `PROVIDER_TEMPLATES` son solo valores PREFIJADOS para el formulario de «añadir proveedor»: Mage no asume que
+// el usuario tenga ninguna IA local instalada, así que de serie no existe ninguna entrada local. Cambiar
+// host/puerto es editar su proveedor, no el código.
 
 import { foreignText, localized, UserFacingError, type LocalizedText } from './i18n/localizedText';
 
@@ -21,9 +20,9 @@ export interface ProviderModel {
 
 // Proveedor configurado por el usuario. `id` lo genera Mage (prefijo CUSTOM_PROVIDER_ID_PREFIX) para
 // que nunca colisione con uno de serie; el usuario no lo escribe.
-// Su api key NO vive aqui: esta cifrada en la boveda de main (`SecretStore`) y el renderer solo sabe si
-// existe (`hasApiKey`). Sin clave = sin autenticacion (lo normal en runtimes locales): no se manda
-// cabecera Authorization.
+// Su api key NO vive aquí: está cifrada en la bóveda de main (`SecretStore`) y el renderer solo sabe si
+// existe (`hasApiKey`). Sin clave = sin autenticación (lo normal en runtimes locales): no se manda cabecera
+// Authorization.
 export interface CustomProvider {
   readonly id: string;
   readonly label: string;
@@ -31,7 +30,7 @@ export interface CustomProvider {
   readonly hasApiKey: boolean;
   readonly models: readonly ProviderModel[];
   // Ventana de contexto del modelo y si admite herramientas, si el usuario los fija (o los rellena
-  // «Probar conexión»). Ausentes = los pregunta el runtime al servidor (P-032 §4.7).
+  // «Probar conexión»). Ausentes = los pregunta el runtime al servidor.
   readonly contextWindow?: number;
   readonly supportsTools?: boolean;
 }
@@ -43,24 +42,22 @@ export interface BuiltInProvider {
   readonly models: readonly ProviderModel[];
 }
 
-// Proveedores de serie que se RETIRARON con el gateway (P-032 R6): `openai` y `gemini` por clave de
-// API iban por el CLI de Claude detras de un proxy. Sus cuentas son ahora de codex y de agy (grupo E).
-// Una pestaña guardada con uno de ellos se reabre con Claude (`restoreTabs`).
+// Proveedores de serie retirados: `openai` y `gemini` por clave de API iban por el CLI de Claude detrás de
+// un proxy; sus cuentas son ahora de codex y de agy. Una pestaña guardada con uno de ellos se reabre con Claude (`restoreTabs`).
 export const RETIRED_PROVIDER_IDS: readonly string[] = ['openai', 'gemini'];
 
-// Id del proveedor `agy` (E3). Constante porque lo miran main (fabrica de adapters), el renderer (el
-// aviso de permisos) y los tests: un literal repetido en cinco sitios es la forma de que un dia solo
-// se cambien cuatro.
+// Id del proveedor `agy`. Constante porque lo miran main (fábrica de adapters), el renderer (el aviso de
+// permisos) y los tests.
 export const AGY_PROVIDER_ID = 'agy';
 
 // Id del proveedor `codex` (CLI de OpenAI). Mismo motivo que el de `agy`: lo miran el sondeo, el
 // catalogo y los tests.
 export const CODEX_PROVIDER_ID = 'codex';
 
-// Id del proveedor Claude (F4.1): lo mira `supportsSteer`.
+// Id del proveedor Claude: lo mira `supportsSteer`.
 export const CLAUDE_PROVIDER_ID = 'claude';
 
-// Proveedores con mensaje directo en el turno en marcha (F4.1): Claude (`uuid` + command_lifecycle) y codex
+// Proveedores con mensaje directo en el turno en marcha: Claude (`uuid` + command_lifecycle) y codex
 // (`turn/steer`). agy y el runtime propio no: su «Enviar ahora» se desactiva con su motivo.
 export function supportsSteer(providerId: string): boolean {
   return providerId === CLAUDE_PROVIDER_ID || providerId === CODEX_PROVIDER_ID;
@@ -77,7 +74,7 @@ export function isUnverifiedProvider(providerId: string): boolean {
   return UNVERIFIED_PROVIDER_IDS.includes(providerId);
 }
 
-// Auto en el runtime propio (D1 de P-033, M5): una lista blanca, no el sandbox de Codex. Lo dicen el
+// Auto en el runtime propio: una lista blanca, no el sandbox de Codex. Lo dicen el
 // aviso al entrar en el modo (main) y la nota del deslizador (renderer): clave
 // `prompt.providers.runtimeAutoModeNote`.
 
@@ -96,32 +93,29 @@ export function agyModelFixesEffort(modelId: string): boolean {
 // Mage y de menos a mas permiso. `bypassPermissions` no existe en ACP («Unknown mode»).
 export const AGY_PERMISSION_MODES: readonly string[] = ['plan', 'default', 'acceptEdits', 'auto'];
 
-// ¿Corre este proveedor en el runtime propio de Mage (P-032)? Los del usuario (endpoints
+// ¿Corre este proveedor en el runtime propio de Mage? Los del usuario (endpoints
 // OpenAI-compatibles, locales o remotos): no tienen CLI. Los de serie con CLI nunca.
 export function runsOnMageRuntime(providerId: string): boolean {
   return providerId.startsWith(CUSTOM_PROVIDER_ID_PREFIX);
 }
 
-// Modos de permiso del runtime propio (§8.1 D9 de P-032): los cinco, con un Auto propio como el preset de
+// Modos de permiso del runtime propio: los cinco, con un Auto propio como el preset de
 // Codex (escribir y ejecutar dentro del workspace sin preguntar; preguntar fuera y para red).
 export const RUNTIME_PERMISSION_MODES = ['default', 'acceptEdits', 'plan', 'auto', 'bypassPermissions'] as const;
 export type RuntimePermissionMode = (typeof RUNTIME_PERMISSION_MODES)[number];
 
 // ¿Deja este proveedor una transcripcion en el formato del CLI de Claude Code, que Mage sabe releer?
-// La escribe ese CLI (`claude`) y, en el mismo formato, el runtime propio (los del usuario, P-032 R4,
-// en `userData/runtime`). `agy` y `codex` no: llevan su propio historial en su carpeta, en formato
-// propio. Sin esta pregunta, el Inspector intentaria leer un fichero que no existe y pintaria un error
-// falso en cada pestana de `agy`.
-// ponytail: v1 se limita a NO pedirla. Techo: esas pestanas no tienen panel de logs ni reconstruccion
-// del hilo al reabrirlas; se sube leyendo ~/.gemini/antigravity-cli/conversations (hay un .db/.pb por
-// conversacion) y traduciendolo al modelo de transcripcion de Mage.
+// La escribe ese CLI (`claude`) y, en el mismo formato, el runtime propio (los del usuario, en
+// `userData/runtime`). `agy` y `codex` no: llevan su propio historial en su carpeta, en formato propio. Sin
+// esta pregunta, el Inspector intentaría leer un fichero que no existe y pintaría un error falso en cada
+// pestaña de `agy`, que no tiene panel de logs ni reconstrucción del hilo al reabrirla.
 export function writesClaudeTranscript(providerId: string): boolean {
   return providerId !== AGY_PROVIDER_ID && providerId !== CODEX_PROVIDER_ID;
 }
 
 // ¿Es el proveedor el dueño de su conversación? Lo es quien no escribe la transcripción de Claude (Codex y agy):
 // su id de conversación lo da el CLI en el `session_init` (`threadId`, `cascadeId`) y la sesión de Mage lleva otro,
-// un UUID propio. Única fuente de la regla para main y el renderer (devolución 19).
+// un UUID propio. Única fuente de la regla para main y el renderer.
 export function ownsConversation(providerId: string): boolean {
   return !writesClaudeTranscript(providerId);
 }
@@ -130,19 +124,16 @@ export const BUILT_IN_PROVIDERS: readonly BuiltInProvider[] = [
   {
     id: 'claude',
     label: foreignText('Claude (Anthropic)'),
-    // Los ids son ALIAS del CLI (`sonnet`, `opus`, `haiku`): apuntan siempre a la ultima version de esa
-    // familia, y por eso no se ponen ids con version — quedarian clavados en un modelo viejo. La
-    // VERSION si va en la etiqueta, que era lo unico que faltaba (reporte del usuario: "la lista de
-    // modelos no muestra la version"): el resto de proveedores ya la llevaban y solo Claude no.
+    // Los ids son ALIAS del CLI (`sonnet`, `opus`, `haiku`): apuntan siempre a la última versión de esa
+    // familia, y por eso no se ponen ids con versión (quedarían clavados en un modelo viejo). La VERSIÓN va
+    // en la etiqueta.
     //
-    // Esta lista es la RESERVA (P-026 2.4). Era falso que el CLI no publicara su catalogo: lo manda en la
-    // respuesta a `initialize` (medido en 2.1.283, 11 modelos por cuenta), y Mage lo sondea al arrancar
-    // y lo cachea por cuenta. Esto solo se ve antes del primer sondeo, o si el CLI no contesta. Sin
-    // variantes `[1m]`: el 1M es ya el contexto de todos (usuario, 2026-09-26).
+    // Esta lista es la RESERVA: el CLI publica su catálogo en la respuesta a `initialize` (medido en 2.1.283,
+    // 11 modelos por cuenta), y Mage lo sondea al arrancar y lo cachea por cuenta. Esto solo se ve antes del
+    // primer sondeo, o si el CLI no contesta. Sin variantes `[1m]`: el 1M es ya el contexto de todos.
     //
-    // No hace falta que este todo: `modelOptionsForProvider` conserva SIEMPRE el modelo actual de la
-    // pestaña aunque no figure, asi que un id escrito a mano o arrastrado de otra version sigue
-    // funcionando y no desaparece del selector.
+    // No hace falta que esté todo: `modelOptionsForProvider` conserva SIEMPRE el modelo actual de la pestaña
+    // aunque no figure, así que un id escrito a mano o arrastrado de otra versión sigue funcionando.
     models: [
       { id: 'sonnet', label: 'Sonnet 5' },
       { id: 'opus', label: 'Opus 5.5' },
@@ -152,14 +143,11 @@ export const BUILT_IN_PROVIDERS: readonly BuiltInProvider[] = [
     ],
   },
   {
-    // Motor NATIVO nº 2 (E3): el CLI `agy` de Antigravity por ACP (`agy acp`), que consume la SUSCRIPCION
-    // de Google con su propio login OAuth (nada de GEMINI_API_KEY, que facturaria la API, salvo en una
-    // cuenta por clave). Es un CLI nativo.
-    // Modelos MEDIDOS con `agy models` contra la cuenta real (2026-09-18), en su mismo orden. Esta lista
-    // es solo el RESPALDO de la seccion "Proveedores y modelos", que sondea el CLI en vivo: cuando se
-    // pudo preguntar manda lo que responda `agy models`, no esto. Aun asi se mantiene al dia porque es
-    // lo que se ofrece sin `agy` instalado o sin conexion (y estuvo un mes desfasada: la cuenta ya
-    // ofrecia Gemini 3.8 y 3.7 cuando aqui seguian el 3.6 y un 3.5 que ya no existe; el 3.6 salió de esta lista el 13-11).
+    // El CLI `agy` de Antigravity por ACP (`agy acp`), que consume la SUSCRIPCIÓN de Google con su propio login
+    // OAuth (nada de GEMINI_API_KEY, que facturaría la API, salvo en una cuenta por clave).
+    // Modelos medidos con `agy models` contra la cuenta real (2026-09-18), en su mismo orden. Esta lista es solo
+    // el RESPALDO de «Proveedores y modelos», que sondea el CLI en vivo: cuando se pudo preguntar manda lo que
+    // responda `agy models`. Se mantiene al día porque es lo que se ofrece sin `agy` instalado o sin conexión.
     id: AGY_PROVIDER_ID,
     label: localized('prompt.providers.agyLabel'),
     models: [
@@ -177,7 +165,7 @@ export const BUILT_IN_PROVIDERS: readonly BuiltInProvider[] = [
     ],
   },
   {
-    // Motor NATIVO nº 3: Codex sobre app-server. Reserva medida con cuenta ChatGPT el 2026-10-06
+    // Codex sobre app-server. Reserva medida con cuenta ChatGPT el 2026-10-06
     // contra codex-cli 0.160.0 (spike/codex-spike.mjs --catalog): model/list paginado, en su orden,
     // sin ocultos, con etiquetas y esfuerzos por modelo. Sin cuenta también aparece GPT-5.5;
     // no pertenece al catálogo de esta cuenta. El sondeo vivo manda sobre esta reserva.
@@ -195,8 +183,8 @@ export const BUILT_IN_PROVIDERS: readonly BuiltInProvider[] = [
   },
 ];
 
-// Plantilla del formulario de "anadir proveedor": los runtimes locales habituales con su puerto por
-// defecto y unos modelos de ejemplo. Todo editable antes de guardar (host remoto, otro puerto, etc.).
+// Plantilla del formulario de «añadir proveedor»: los runtimes locales habituales con su puerto por defecto
+// y unos modelos de ejemplo. Todo editable antes de guardar (host remoto, otro puerto, etc.).
 export interface ProviderTemplate {
   readonly label: string;
   readonly baseUrl: string;
@@ -249,10 +237,10 @@ function endpointUrl(baseUrl: string, path: string): string {
   return url.toString();
 }
 
-// ponytail: si la URL base no trae ruta se asume `/v1` (convencion OpenAI, cubre "host:puerto" a
-// secas); una ruta explicita se respeta tal cual, asi el `/v1beta/openai` de Gemini no se rompe. Si el
-// usuario pego la URL ENTERA hasta /chat/completions se recorta, para poder colgar tambien /models de
-// la misma raiz. Techo: un endpoint con ruta de version rara Y sin indicarla falla.
+// Si la URL base no trae ruta se asume `/v1` (convención OpenAI, cubre «host:puerto» a secas); una ruta
+// explícita se respeta tal cual, así el `/v1beta/openai` de Gemini no se rompe. Si el usuario pegó la URL
+// ENTERA hasta /chat/completions se recorta, para poder colgar también /models de la misma raíz. Un endpoint
+// con ruta de versión rara y sin indicarla falla.
 function versionPath(pathname: string): string {
   const path = pathname.replace(/\/+$/, '');
   if (path.endsWith(CHAT_COMPLETIONS_PATH)) return path.slice(0, -CHAT_COMPLETIONS_PATH.length);

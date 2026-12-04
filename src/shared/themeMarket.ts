@@ -22,7 +22,7 @@ export interface FetchThemeParams {
 
 // Regla de color de TOKEN de un tema de VS Code (`tokenColors`): asocia scopes TextMate a un estilo.
 // Se transporta CASI tal cual (solo saneada a strings) porque shiki consume esta misma forma: es lo que
-// permite resaltar el codigo del chat con los colores REALES del tema importado (F4).
+// permite resaltar el código del chat con los colores REALES del tema importado.
 export interface VscodeTokenColor {
   readonly scope?: string | readonly string[]; // ausente = regla global (fg/bg por defecto)
   readonly settings: {

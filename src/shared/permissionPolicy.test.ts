@@ -14,7 +14,7 @@ describe('touchesPrTurnCommand', () => {
   });
 });
 
-// Orden fijo (H1 de la devolución 14): fuera del proyecto > regla > preguntar.
+// Orden fijo: fuera del proyecto > regla > preguntar.
 describe('automaticAnswer', () => {
   const bash = (command: string, outsideProject?: boolean) => ({ toolName: 'Bash', input: { command }, ...(outsideProject === undefined ? {} : { outsideProject }) });
 

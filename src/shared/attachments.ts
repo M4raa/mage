@@ -5,19 +5,17 @@ import { localized, UserFacingError } from './i18n/localizedText';
 // Locale de las cifras cuando quien valida no conoce el de la interfaz (validación de defensa en main: el renderer ya validó antes).
 export const ERROR_FORMAT_LOCALE = 'es-ES';
 
-// Validacion de los adjuntos del prompt (2.12.1), EN LA FRONTERA. Adjuntar es una funcion de ENVIO: un
-// adjunto que se cae en silencio es peor que un error, porque el usuario cree que mando algo que no
-// mando. Por eso todo lanza `Error` (`UserFacingError`) con el valor recibido en el mensaje y no hay ningun default.
+// Validación de los adjuntos del prompt, EN LA FRONTERA. Adjuntar es una función de ENVÍO: un adjunto que se
+// cae en silencio es peor que un error, porque el usuario cree que mandó algo que no mandó. Por eso todo lanza
+// `UserFacingError` con el valor recibido en el mensaje y no hay ningún valor por defecto.
 //
-// PURO y COMPARTIDO (vive en `shared` justamente por esto): lo usa el renderer para dar el error bonito
-// y `main` porque es la frontera de verdad — el renderer valida por cortesia, main valida porque es lo
-// que le llega por IPC.
+// Compartido: el renderer valida por cortesía (error legible) y `main` porque es lo que le llega por IPC.
 
 // Los mismos cuatro que Mage sabe PINTAR (`SUPPORTED_IMAGE_MEDIA_TYPES`): aceptar en el envio algo que
 // luego no se puede mostrar seria incoherente.
 export const ALLOWED_IMAGE_TYPES: ReadonlySet<string> = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif']);
 
-// Documentos que viajan como adjunto (menciones @, Q05): solo PDF, y solo hacia Claude (bloque `document`).
+// Documentos que viajan como adjunto (menciones @): solo PDF, y solo hacia Claude (bloque `document`).
 export const ALLOWED_DOCUMENT_TYPES: ReadonlySet<string> = new Set(['application/pdf']);
 
 // Topes. La imagen viaja en base64 por IPC, asi que 5 MiB de fichero son ~6,7 MB de string: pasarse de
@@ -105,7 +103,7 @@ export function validateAttachmentSet(
   return all;
 }
 
-// El pegado del prompt solo adjunta imágenes: el PDF entra por mención (Q05), que decide por motor si viaja.
+// El pegado del prompt solo adjunta imágenes: el PDF entra por mención, que decide por motor si viaja.
 export function assertPastedImages(candidates: readonly AttachmentCandidate[]): void {
   const rejected = candidates.find((candidate) => !ALLOWED_IMAGE_TYPES.has(candidate.mediaType.trim().toLowerCase()));
   if (rejected === undefined) return;
@@ -124,7 +122,7 @@ export function base64ByteLength(data: string): number {
 // De dónde viene una imagen del borrador: del disco (botón o soltar, con ruta) o pegada (sin fichero, sin ruta).
 export type ImageSource = 'disk' | 'pasted';
 
-// Ruta del fichero para copiar el mensaje (U51): solo las del disco; '' (el File no viene del disco) es sin ruta.
+// Ruta del fichero para copiar el mensaje: solo las del disco; '' (el File no viene del disco) es sin ruta.
 // `pathForFile` se llama solo para las del disco.
 export function sourcePathOf(source: ImageSource, pathForFile: () => string): string | null {
   if (source === 'pasted') return null;

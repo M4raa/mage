@@ -2,7 +2,7 @@ import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
 import { JSONRPCMessageSchema } from '@modelcontextprotocol/sdk/types.js';
 import type { JSONRPCMessage } from '@modelcontextprotocol/sdk/types.js';
 
-// Transporte MCP sobre el túnel `mcp.message` del host (1.5, D-M5): lo que el servidor envía sale por `write` y
+// Transporte MCP sobre el túnel `mcp.message` del host: lo que el servidor envía sale por `write` y
 // lo que el cliente manda entra por `receive`. Un mensaje inválido se avisa SIN su contenido (puede traer secretos).
 export class TunnelTransport implements Transport {
   onclose?: () => void;

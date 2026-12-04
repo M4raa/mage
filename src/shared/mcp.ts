@@ -1,6 +1,6 @@
-// Modelo COMPARTIDO (main + renderer) de los servidores MCP que ve Mage (P-028, puntos 5 y 34).
+// Modelo COMPARTIDO (main + renderer) de los servidores MCP que ve Mage.
 //
-// Regla de seguridad que da forma a todo el fichero (§0.9 del plan): los VALORES de `env` y `headers`
+// Regla de seguridad que da forma a todo el fichero: los VALORES de `env` y `headers`
 // de un servidor MCP (tokens, claves) nunca cruzan el IPC hacia el renderer. Viajan sus NOMBRES de
 // clave. Por eso el borrador del editor representa un valor guardado como `null` («se conserva el que
 // hay»), y es main quien lo resuelve al guardar. En un comun de Mage ese valor ni siquiera esta en
@@ -70,7 +70,7 @@ export interface McpInventoryRow {
   readonly missingValues: readonly string[];
 }
 
-// Cuentas con MCP de ambito usuario que no estan en los comunes (aviso de Ajustes, punto 34).
+// Cuentas con MCP de ámbito usuario que no están en los comunes (aviso de Ajustes).
 export interface McpUnsharedAccount {
   readonly accountDir: string;
   readonly names: readonly string[];
@@ -91,7 +91,7 @@ export interface McpInventoryParams {
   readonly projectDirs: readonly string[];
 }
 
-// --- Importacion (punto 34) ----------------------------------------------------------------------
+// --- Importación ---------------------------------------------------------------------------------
 
 export type McpImportGroup = 'desktop' | 'cli';
 export type McpImportStatus = 'new' | 'same' | 'different';
@@ -187,7 +187,7 @@ export interface McpLiveStatus {
 // configDir de la cuenta -> lo que contesto su CLI. Una cuenta que no contesto no aparece.
 export type McpStatusByAccount = Readonly<Record<string, readonly McpLiveStatus[]>>;
 
-// --- «Autenticar» un MCP que pide OAuth (0.1.1 R2, punto 18; medido en 2.1.285) ------------------
+// --- «Autenticar» un MCP que pide OAuth (medido en 2.1.285) --------------------------------------
 
 export interface McpAuthParams {
   readonly accountDir: string; // configDir de la cuenta: el token se guarda en SU .credentials.json

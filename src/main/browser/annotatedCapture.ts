@@ -1,4 +1,4 @@
-// Composición de la captura anotada (I2): reduce la imagen, dibuja encima y la devuelve como PNG. Sin Electron:
+// Composición de la captura anotada: reduce la imagen, dibuja encima y la devuelve como PNG. Sin Electron:
 // la imagen entra por interfaz (`CaptureImage`, que el `NativeImage` de Electron cumple estructuralmente).
 import { annotateBitmap, fitWithin, type Stroke } from './captureAnnotation';
 import { deriveDeviceScale } from './deviceScale';
@@ -29,7 +29,7 @@ export interface Annotation {
   readonly strokes: readonly Stroke[];
 }
 
-// Formato I2. `deviceScale` = px de la imagen ENTREGADA por DIP.
+// Formato de la captura entregada. `deviceScale` = px de la imagen ENTREGADA por DIP.
 export interface AnnotatedCapture {
   readonly image: {
     readonly mime: 'image/png';
@@ -58,7 +58,7 @@ function drawOnImage(image: CaptureImage, raw: RawCapture, annotation: Annotatio
   return deps.fromBitmap(bitmap.data, size);
 }
 
-/** Pasa una captura de Electron al formato I2: ≤ 1568 px de lado mayor y, si hay algo que dibujar, anotada. */
+/** Pasa una captura de Electron al formato entregado: ≤ 1568 px de lado mayor y, si hay algo que dibujar, anotada. */
 export function composeCapture(raw: RawCapture, annotation: Annotation, deps: ImageDeps): AnnotatedCapture {
   if (raw.image.isEmpty()) throw new Error(`La captura salió vacía (${raw.url})`);
   let image = fitImage(raw.image);

@@ -8,7 +8,7 @@ import { grantsFullAccess } from '../mcpServer/delegatedSettings';
 import { BypassPermissionsBlockedError, PermissionAnswersDisabledError, TrustRequiredError, UnknownAccountError } from './hostErrors';
 import type { HostAccountCreateRequest, HostCreateRequest, HostOptionKey } from './hostProtocol';
 
-// Lo que el host 1.2 (F7.2) hace fuera del coordinador: crear una sesión con la frontera de confianza de main,
+// Lo que el host 1.2 hace fuera del coordinador: crear una sesión con la frontera de confianza de main,
 // cambiar sus opciones y listar proyectos y cuentas. Toda la E/S llega inyectada desde index.ts; aquí no se lanza
 // nada directamente.
 
@@ -49,7 +49,7 @@ export interface HostControlDeps {
   readonly createAccount: (params: AccountCreateParams) => AccountInfo;
   // Cierra main un poco después de contestar (`HOST_STOP_DELAY_MS`).
   readonly requestQuit: () => void;
-  // D3: `AppSettings.hostPermissionAnswers`, leído en cada llamada.
+  // `AppSettings.hostPermissionAnswers`, leído en cada llamada.
   readonly permissionAnswersAllowed: () => boolean;
 }
 
@@ -107,7 +107,7 @@ export function resolveHostLaunchParams(deps: HostControlDeps, request: HostCrea
   if (account === undefined) throw new UnknownAccountError(request.accountId, request.provider);
   const defaults = deps.defaultModels();
   const requested = request.model ?? nonEmpty(defaults[request.provider]) ?? nonEmpty(account.defaultModel ?? undefined);
-  // La terminal tiene que indicar modelo; el MCP no: una delegada sin modelo conocido usa el del CLI (como antes de S2).
+  // La terminal tiene que indicar modelo; el MCP no: una delegada sin modelo conocido usa el del CLI.
   if (requested === undefined && options.cliDefaultModel !== true) throw new UserFacingError(localized('errors.host.noDefaultModel', { provider: request.provider }));
   const model = requested ?? '';
   const effort = request.effort ?? nonEmpty(defaults[`${request.provider}${EFFORT_KEY_SUFFIX}`]);

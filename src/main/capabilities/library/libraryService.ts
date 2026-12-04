@@ -1,5 +1,5 @@
 // Servicio de la biblioteca de capacidades: el ciclo instalar, activar/desactivar, actualizar y quitar, por CUENTA y
-// motor, con el estado en `library.json` (D-P1..D-P7). Todo llega inyectado (FS, ejecutor, cuentas, binarios): se
+// motor, con el estado en `library.json`. Todo llega inyectado (FS, ejecutor, cuentas, binarios): se
 // prueba entero en memoria. Los comandos de los CLI van con el entorno saneado (`runNativeCommand`, sin ninguna clave).
 import { basename } from 'node:path';
 import { localized, UserFacingError } from '@shared/i18n/localizedText';
@@ -122,7 +122,7 @@ export class LibraryService {
 
   apply(action: LibraryAction, target: LibraryTarget, secrets?: Secrets): Promise<LibraryActionResult> {
     // El `catch` de la cola NO silencia nada: el error sigue en `run`, que es lo que recibe quien llama. Solo evita
-    // que una acción fallida deje rechazada la cola y bloquee las siguientes (D-P5).
+    // que una acción fallida deje rechazada la cola y bloquee las siguientes.
     return this.enqueue(() => this.applyNow(action, target, secrets));
   }
 
@@ -153,7 +153,7 @@ export class LibraryService {
         localized('errors.capabilities.unknownAccount', { accountDir: target.accountDir, engine: target.engine }),
       );
     }
-    // Desde aquí manda el configDir de la LISTA de main, nunca el que mandó el renderer (D-P1).
+    // Desde aquí manda el configDir de la LISTA de main, nunca el que mandó el renderer.
     const key = { packageId: target.packageId, engine: target.engine, accountDir: account.configDir };
     const entry = this.byId.get(target.packageId) ?? null;
     if (needsEntry && entry === null) {
@@ -319,7 +319,7 @@ export class LibraryService {
       await this.installPackage(record.package, key, null);
     } catch (oldError) {
       const oldDetail = oldError instanceof Error ? oldError.message : String(oldError);
-      // ponytail: el estado dice instalada una versión que no lo está; se arregla quitándola y volviendo a instalar.
+      // El estado dice instalada una versión que no lo está; se arregla quitándola y volviendo a instalar.
       throw new Error(
         `No se pudo actualizar ${key.packageId} ni restaurar la versión ${record.version}: ${detail}; ${oldDetail}`,
         { cause: oldError },
@@ -378,7 +378,7 @@ export class LibraryService {
     return DONE;
   }
 
-  // D-P6: `codex mcp add` con un nombre ocupado puede sobrescribirlo. A `install` y `enable` solo se llega sin un
+  // `codex mcp add` con un nombre ocupado puede sobrescribirlo. A `install` y `enable` solo se llega sin un
   // registro activo de Mage para esa clave, así que un nombre que ya exista es ajeno.
   private async foreignCodexServer(ctx: NativeRunContext, native: NonNullable<CapabilityPackage['native']>): Promise<string | null> {
     if (ctx.engine !== 'codex' || native.type !== 'mcpStdio') return null;

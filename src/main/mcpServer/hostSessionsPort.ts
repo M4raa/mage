@@ -28,7 +28,7 @@ import type { AskCreatorInput, AskCreatorOutput, CancelInput, CancelOutput, Clos
 import type { CreateSessionCommand, CreationRequest, CreationTarget, MageSessionsPort, SessionMetadata } from './sessionsPort';
 
 // El puerto REAL del MCP en main: UNO por conexión, con la sesión que llama ya resuelta. Solo ve a sus
-// descendientes (D-M8, M-U3): lo que otra conversación creó, o lo que creó un descendiente, es `not_found`.
+// descendientes: lo que otra conversación creó, o lo que creó un descendiente, es `not_found`.
 
 export const CONVERSATION_ID_TIMEOUT_MS = 15_000;
 export const NO_PROJECT_ID = 'none';
@@ -39,7 +39,7 @@ export interface HostSessionsPortDeps {
   readonly log: Pick<DelegationLog, 'watch' | 'get' | 'list' | 'messagesAfter' | 'readMessages' | 'recordInstruction' | 'recordQuestion' | 'settleQuestion' | 'reopen'>;
   readonly index: Pick<ConversationIndexStore, 'recordDelegation' | 'delegationOf' | 'nativeRefOf' | 'loadPrefs' | 'savePrefs'>;
   readonly coordinator: Pick<SessionCoordinator, 'subscribe' | 'snapshot' | 'send' | 'interrupt' | 'answerPermission' | 'announce' | 'ownerOf'>;
-  // Cuentas de Claude y Codex de Mage (M-U4: también las de API).
+  // Cuentas de Claude y Codex de Mage (también las de API).
   readonly accounts: () => readonly { readonly id: string; readonly provider: string }[];
   readonly projects: () => readonly { readonly id: string; readonly cwd: string | null }[];
   // Lanza por la frontera del host (`resolveHostLaunchParams` + `launchHostSession(…, 'mcp', createdBy)`); devuelve el sessionId.
@@ -84,7 +84,7 @@ export class HostSessionsPort implements MageSessionsPort {
     const { provider, accountId, cwd } = input;
     if (!isAbsolute(cwd)) throw new MagePolicyError(`invalid_cwd: ${cwd}`);
     const target = path(cwd);
-    // ponytail: igualdad exacta de ruta, sin mayúsculas/minúsculas de Windows ni enlaces; afinar si hace falta.
+    // Igualdad exacta de ruta, sin mayúsculas/minúsculas de Windows ni enlaces.
     const project = this.deps.projects().find((candidate) => candidate.cwd !== null && path(candidate.cwd) === target);
     return { projectId: project?.id ?? NO_PROJECT_ID, accountId: this.pickAccount(provider, accountId), provider, cwd };
   }
@@ -134,7 +134,7 @@ export class HostSessionsPort implements MageSessionsPort {
     const pending = this.deps.coordinator.snapshot(sessionId).pending;
     const question = pending.find(isQuestionPermission);
     if (question !== undefined) return this.answerQuestion(view, question, input);
-    // Una pregunta de coordinación no da a la creadora poder para aprobar lo que es del usuario (F11).
+    // Una pregunta de coordinación no da a la creadora poder para aprobar lo que es del usuario.
     if (pending.some((item) => item.kind === 'elicitation')) return { receipt: 'rejected', reason: 'elicitation_requires_user' };
     if (pending.length > 0) return { receipt: 'rejected', reason: 'permission_requires_user' };
     return this.deliver(view, input);
@@ -158,7 +158,7 @@ export class HostSessionsPort implements MageSessionsPort {
     return { closed: true };
   }
 
-  // U26: solo una delegada (está en el registro) pregunta a su creadora; cualquier otra sesión, `not_delegated`.
+  // Solo una delegada (está en el registro) pregunta a su creadora; cualquier otra sesión, `not_delegated`.
   async askCreator(input: AskCreatorInput): Promise<AskCreatorOutput> {
     const { caller, log } = this.deps;
     const view = log.get(caller.conversationId);
@@ -296,8 +296,8 @@ export class HostSessionsPort implements MageSessionsPort {
     return { conversationId: id, state: 'awaiting_launch' };
   }
 
-  // ponytail: la entrada del índice de una pendiente ya lanzada se queda (unos cien bytes); tras reiniciar contesta
-  // `interrupted`, que es lo que es. Borrarla al lanzar si algún día pesa.
+  // La entrada del índice de una pendiente ya lanzada se queda (unos cien bytes); tras reiniciar contesta
+  // `interrupted`, que es lo que es.
   private async launchPending(id: string, cmd: Delegation, choice: LaunchChoice): Promise<void> {
     const settings = this.settingsFor(cmd, choice);
     const conversationId = await this.start(cmd, settings, id);
@@ -418,7 +418,7 @@ export class HostSessionsPort implements MageSessionsPort {
     this.deps.coordinator.announce(sessionId, event);
   }
 
-  // M-U3: solo las descendientes de la llamante; para las demás, la misma respuesta que si no existieran.
+  // Solo las descendientes de la llamante; para las demás, la misma respuesta que si no existieran.
   private descendant(conversationId: string): DelegationView {
     const view = this.deps.log.get(conversationId);
     if (view === null || !this.isDescendant(view)) throw new MagePolicyError(`not_found: ${conversationId}`);
@@ -430,7 +430,7 @@ export class HostSessionsPort implements MageSessionsPort {
   }
 }
 
-// M-U2: un cliente que no es una sesión lanzada por Mage no tiene herramientas de Mage.
+// Un cliente que no es una sesión lanzada por Mage no tiene herramientas de Mage.
 export class ExternalSessionsPort implements MageSessionsPort {
   listSessions(): Promise<never> { return reject(); }
   resolveCreationTarget(): Promise<never> { return reject(); }

@@ -19,8 +19,8 @@ export interface McpRegistrationDeps {
 type Account = ReturnType<McpRegistrationDeps['accounts']>[number];
 type Failure = McpRegistrationResult['failures'][number];
 
-// H4: registra `mage` en cada cuenta con el propio CLI. El estado se lee del fichero que escribe el CLI (D-M10)
-// y Codex lo relee en cada arranque (`forwardToCodexMcp`, M05).
+// Registra `mage` en cada cuenta con el propio CLI. El estado se lee del fichero que escribe el CLI y Codex lo
+// relee en cada arranque (`forwardToCodexMcp`).
 export class McpRegistrationService {
   constructor(private readonly deps: McpRegistrationDeps) {}
 

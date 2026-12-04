@@ -1,4 +1,4 @@
-// Filtro de URLs del navegador aislado: http, https, localhost y (P-040) los .html/.htm de la carpeta de la
+// Filtro de URLs del navegador aislado: http, https, localhost y los .html/.htm de la carpeta de la
 // conversación. Todo lo demás (otros file:, chrome:, devtools:, javascript:, data:, about:…) se deniega.
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';

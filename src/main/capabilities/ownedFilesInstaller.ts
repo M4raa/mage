@@ -75,7 +75,7 @@ function pathKey(ctx: OwnedFilesContext, p: string): string {
   return ctx.caseInsensitivePaths ? resolved.toLowerCase() : resolved;
 }
 
-// Una entrada es de esta instalación solo si su fichero cuelga de la raíz de ESTA cuenta (H1 de la P01): la misma
+// Una entrada es de esta instalación solo si su fichero cuelga de la raíz de ESTA cuenta: la misma
 // skill instalada en dos cuentas comparte packageId, engine y scope.
 function isInsideRoot(ctx: OwnedFilesContext, root: string, absPath: string): boolean {
   const rootKey = pathKey(ctx, root);
@@ -200,9 +200,8 @@ function prepareStage(ctx: OwnedFilesContext, paths: StagingPaths, target: Owned
   }
 }
 
-// ponytail: en una instalación NUEVA, una caída del proceso entre publicar y guardar el registro deja ficheros sin
-// registrar, que la siguiente instalación verá como `foreignFile`; se mejora guardando un marcador en el stage si llega
-// a pasar.
+// En una instalación NUEVA, una caída del proceso entre publicar y guardar el registro deja ficheros sin
+// registrar, que la siguiente instalación verá como `foreignFile`.
 function publish(ctx: OwnedFilesContext, target: OwnedFilesTarget, paths: StagingPaths): void {
   if (ctx.fs.exists(target.targetRoot)) rename(ctx, target.targetRoot, paths.previous);
   rename(ctx, paths.stage, target.targetRoot);

@@ -1,6 +1,6 @@
-// Contrato compartido del stream de logs de desarrollo (Tarea 1b).
-// Un unico modelo de entrada de log recorre toda la app: main, motor y renderer se unifican aqui
-// y se empujan a la ventana de debug. La redaccion de credenciales vive en main (defensa en
+// Contrato compartido del stream de logs de desarrollo.
+// Un único modelo de entrada de log recorre toda la app: main, motor y renderer se unifican aquí
+// y se empujan a la ventana de debug. La redacción de credenciales vive en main (defensa en
 // profundidad) antes de que nada salga del LogBus.
 
 export type LogLevel = 'debug' | 'info' | 'warn' | 'error';

@@ -7,27 +7,21 @@ import { assertSheetIndex, isWorkbookName, MAX_XLSX_BYTES, readXlsx } from './xl
 
 const PDF_MIME = 'application/pdf';
 
-// Lectura y escritura de un fichero que el agente ha creado DENTRO de la carpeta de la conversacion
-// (2.10, panel "Ficheros"). Es la primera vez que el renderer puede escribir un fichero cualquiera del
-// proyecto, asi que la frontera es lo importante de este modulo:
+// Lectura y escritura de un fichero que el agente ha creado DENTRO de la carpeta de la conversación (panel
+// «Ficheros»). El renderer puede escribir un fichero cualquiera del proyecto, así que la frontera es lo
+// importante de este módulo (ver docs/arquitectura/ficheros-y-adjuntos.md):
 //
-//  1. La ruta se valida contra la carpeta de la conversacion (`cwd`) y solo se acepta si esta DENTRO,
-//     o si `isAllowedOutsideCwd` la reconoce (los PLANES: el CLI los escribe en `<configDir>/plans`,
-//     que no esta bajo el cwd de nadie — reporte del usuario, "¿como es que sale fuera del sitio?").
-//     ALCANCE REAL de esa guarda (auditoria B.5): protege contra un `file_path` raro venido del CLI,
-//     que es de donde sale la ruta en el panel. NO protege contra un renderer comprometido: el `cwd`
-//     viaja en el MISMO payload IPC que el `path`, asi que quien pueda falsear uno falsea el otro y la
-//     comparacion le sale a favor. Cerrar tambien esa mitad exige cruzar el `cwd` en el handler contra
-//     `isFolderTrusted` —y eso pide un `accountDir` que hoy no viaja en los parametros—.
-//     Se compara con `relative()` sobre rutas RESUELTAS, no con un
-//     `startsWith` de cadenas: "C:\proj-otro" empieza por "C:\proj" y no esta dentro de el.
-//     Quien decide esa segunda raiz es MAIN (con su whitelisting por patron), nunca un parametro que
-//     venga del renderer: si la raiz viajara por IPC, el limite lo pondria justo quien debe respetarlo.
-//  2. La escritura es un COMPARE-AND-SWAP por mtime, igual que la config compartida: si el fichero
-//     cambio en disco desde que el panel lo leyo (lo reescribio el agente, o el usuario en su editor),
-//     se rechaza en vez de pisarlo. Perder el trabajo del otro en silencio es el peor final posible.
-//  3. Se limita el TAMANO de lectura: el panel es para planes y notas, y cargar un volcado de 200 MB
-//     en el renderer lo congela. Un fichero mas grande se dice, no se trunca a medias en silencio.
+//  1. La ruta se valida contra la carpeta de la conversación (`cwd`) y solo se acepta si está DENTRO, o si
+//     `isAllowedOutsideCwd` la reconoce (los PLANES: el CLI los escribe en `<configDir>/plans`, que no está bajo
+//     el cwd de nadie). Alcance real de la guarda: protege contra un `file_path` raro venido del CLI. NO
+//     protege contra un renderer comprometido: el `cwd` viaja en el MISMO payload IPC que el `path`, así que
+//     quien falsee uno falsea el otro. Se compara con `relative()` sobre rutas RESUELTAS, no con un `startsWith`
+//     de cadenas: "C:\proj-otro" empieza por "C:\proj" y no está dentro. Quien decide esa segunda raíz es MAIN,
+//     nunca un parámetro del renderer.
+//  2. La escritura es un COMPARE-AND-SWAP por mtime, como la config compartida: si el fichero cambió en disco
+//     desde que el panel lo leyó, se rechaza en vez de pisarlo.
+//  3. Se limita el TAMAÑO de lectura: cargar un volcado de 200 MB en el renderer lo congela. Un fichero más
+//     grande se dice, no se trunca a medias en silencio.
 
 export const MAX_PROJECT_FILE_BYTES = 2 * 1024 * 1024;
 
@@ -42,7 +36,7 @@ export interface ProjectFileDeps {
   // Rutas de FUERA del cwd que aun asi se abren (hoy: los planes del CLI en `<configDir>/plans`). Se
   // inyecta porque el whitelisting por patron vive en main, junto al resto de fronteras de IPC.
   readonly isAllowedOutsideCwd: (path: string) => boolean;
-  // Rutas de fuera que el usuario APROBO en esta ejecucion (P-028, 15): la pregunta la hace main con
+  // Rutas de fuera que el usuario APROBÓ en esta ejecución: la pregunta la hace main con
   // un dialogo nativo sobre la ruta que resolvio el mismo, nunca un flag que mande el renderer.
   readonly isApprovedOutside: (path: string) => boolean;
   // Rutas de fuera que una conversación de esta ejecución vio, creó o editó con una herramienta: las decide main con lo que

@@ -1,4 +1,4 @@
-// Esquemas de las herramientas `mage_browser_*` (I3). Todos estrictos, como los de `schemas.ts`.
+// Esquemas de las herramientas `mage_browser_*`. Todos estrictos, como los de `schemas.ts`.
 import { z } from 'zod';
 
 export const MAX_BROWSER_URL_CHARS = 2048;

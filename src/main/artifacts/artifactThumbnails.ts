@@ -5,7 +5,7 @@ import type { ArtifactsService, ThumbnailRef } from './artifactsService';
 // Miniaturas de las tarjetas de artifacts. La URL de cada una lleva un token de lectura de ese artifact (~50 min) y
 // no cruza al renderer: este modulo la descarga en main, sin OAuth ni cookies, y entrega la imagen como `data:` (la
 // CSP del renderer solo admite `'self' data:`). Solo memoria: el contenido del usuario no se escribe en un sitio nuevo.
-// ponytail: sin cache de disco; añadirla si se mide que reabrir la pantalla tarda por las descargas.
+// Sin caché de disco.
 
 export const MAX_THUMBNAIL_BYTES = 1024 * 1024;
 export const THUMBNAIL_CACHE_LIMIT = 120;

@@ -8,7 +8,7 @@ import type { GhRunner } from './ghService';
 // Por rama: `main` no tiene PR, `vg-sin-sesion` sale como si gh no tuviera sesion (4) y
 // cualquier otra tiene el PR #7 en borrador, con un check roto, otro en marcha y otro que pasa.
 //
-// Panel de PR (F5.5): con `-R host/owner/repo` hay DOS repos, `acme/demo` y `acme/otro`, cada uno con su PR
+// Panel de PR: con `-R host/owner/repo` hay DOS repos, `acme/demo` y `acme/otro`, cada uno con su PR
 // #7 (titulo y head distintos) y su propio estado: comentar, revisar, cerrar, reabrir y fusionar se ven en la
 // siguiente lectura. Fusionar con `--match-head-commit` distinto del head sale con 1, como GitHub. Un `--admin`
 // NUNCA debe llegar aqui: lanza.

@@ -1,4 +1,4 @@
-// Dónde vive la WebContentsView de cada navegador (D-S3): en la ventana cuyo panel la enseña, en el hueco del panel;
+// Dónde vive la WebContentsView de cada navegador: en la ventana cuyo panel la enseña, en el hueco del panel;
 // aparcada en una ventana propia si no se ve. Sin Electron: la ventana entra por interfaz.
 import type { BrowserBounds } from '@shared/browser';
 import type { BrowserHandle } from './browserRegistry';
@@ -14,7 +14,7 @@ export type PlacementHandle = Pick<BrowserHandle, 'view' | 'setBounds' | 'setVis
 // Tamaño de una vista que el agente abre sin panel: aparcada, pero con el de una ventana normal para que la página maquete.
 export const HIDDEN_DEFAULT_BOUNDS: BrowserBounds = { x: 0, y: 0, width: 1280, height: 800 };
 
-// Ventana de aparcamiento de las vistas sin panel (Z01): una sola, perezosa; si alguien la destruye, la siguiente llamada crea otra.
+// Ventana de aparcamiento de las vistas sin panel: una sola, perezosa; si alguien la destruye, la siguiente llamada crea otra.
 export function createParkingHost(createWindow: () => PlacementWindow): () => PlacementWindow {
   let current: PlacementWindow | null = null;
   return () => {
