@@ -121,6 +121,7 @@ Desde una burbuja del usuario (`rewindActions`, `RewindDialog`): **Rebobinar** d
 - `useDictation`: ante un fallo de arranque o parada, descartar es lo mejor que se puede hacer (si `main` ya no conoce el flujo, no hay nada que perder). El renderer nunca decide cuenta ni carpeta del dictado.
 - `messageQueue`: Shift+Enter hace un salto de línea al editar un mensaje de la cola. La cola es de `main`: quitar un mensaje lo descarta allí y el texto vuelve al borrador, delante de lo que ya se hubiera escrito, sin pisarlo.
 - `messageTime`: la hora de cada mensaje sale de `atMs` (epoch UTC): la de la transcripción o, en directo, la de la llegada del usuario o del primer delta del modelo (el CLI no manda marca por mensaje). Hoy `HH:mm`; otro día, la fecha corta delante. Un bloque sin `atMs` no pinta hora.
+- Icono del proveedor en el mensaje del modelo: `ProviderGlyph` (`providerMark`) pinta solo el trazado del logo, sin caja ni color de marca, en el color de `PROVIDER_GLYPH_COLOR_CLASS` (`BlockChat.tsx`, un solo sitio); un proveedor del usuario lleva su inicial. El proveedor es el de la pestaña.
 - `sendNow`: el directo que el CLI no llegó a enviar no es una línea de aviso sino un bloque de error (lo pinta el store) y el texto vuelve al borrador; un turno nuevo ya cerrado no arranca nada.
 
 **Subsesiones y rebobinado**

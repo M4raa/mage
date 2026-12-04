@@ -5341,6 +5341,50 @@ const CHECKS = [
     },
   },
   {
+    // El mensaje del modelo lleva el icono de su proveedor (monocromo, del color terciario de la piel y del tamaño del punto
+    // que sustituyó), no un punto de color. Se mide con el proveedor de la pestaña cambiado en el store: los de serie pintan su
+    // logo (un <svg>) y uno del usuario su inicial.
+    name: 'Chat: el mensaje del modelo lleva el icono de su proveedor',
+    state: { tabs: 1 },
+    async run(page) {
+      const previo = await page.evaluate(() => {
+        const state = window.__mageDev.store.getState();
+        return { tabId: state.activeTabId, provider: state.tabs.find((tab) => tab.id === state.activeTabId)?.provider ?? null };
+      });
+      const medir = async (provider) => {
+        await page.evaluate(({ tabId, id }) => window.__mageDev.store.setState((s) => ({ tabs: s.tabs.map((tab) => (tab.id === tabId ? { ...tab, provider: id } : tab)) })), { tabId: previo.tabId, id: provider });
+        await hydrateBlocks(page, [{ kind: 'agent', id: 'vg-pv-a', runs: [{ code: false, text: 'respuesta' }], streaming: false, atMs: Date.now() }]);
+        await page.locator('[data-block="agent"] [data-provider-glyph]').waitFor({ state: 'attached', timeout: CONFIG.actionTimeoutMs }).catch(() => undefined);
+        return page.evaluate(() => {
+          const agent = document.querySelector('[data-block="agent"]');
+          const mark = agent?.querySelector('[data-provider-glyph]') ?? null;
+          const time = agent?.querySelector('[data-message-time]') ?? null;
+          const box = mark?.getBoundingClientRect() ?? null;
+          return {
+            provider: mark?.getAttribute('data-provider-glyph') ?? null,
+            svg: mark?.querySelector('svg') !== null && mark !== null,
+            width: box === null ? null : Math.round(box.width),
+            height: box === null ? null : Math.round(box.height),
+            color: mark === null ? null : getComputedStyle(mark).color,
+            timeColor: time === null ? null : getComputedStyle(time).color,
+            dots: [...(agent?.querySelectorAll('span.rounded-full') ?? [])].length,
+          };
+        });
+      };
+      const resultados = {};
+      for (const provider of ['claude', 'codex', 'agy', 'custom:vg-ollama']) resultados[provider] = await medir(provider);
+      await page.evaluate(({ tabId, id }) => window.__mageDev.store.setState((s) => ({ tabs: s.tabs.map((tab) => (tab.id === tabId ? { ...tab, provider: id } : tab)) })), { tabId: previo.tabId, id: previo.provider });
+      const logos = ['claude', 'codex', 'agy'].every((id) => resultados[id].provider === id && resultados[id].svg);
+      const inicial = resultados['custom:vg-ollama'].provider === 'custom:vg-ollama' && !resultados['custom:vg-ollama'].svg;
+      const todos = Object.values(resultados);
+      const ok =
+        logos &&
+        inicial &&
+        todos.every((r) => r.width === 8 && r.height === 8 && r.dots === 0 && r.color !== null && r.color === r.timeColor);
+      return { ok, detail: JSON.stringify(resultados) };
+    },
+  },
+  {
     // El Markdown no trata «\ + cualquier caracter» como escape (una ruta de Windows saldria como `C:Usersx`):
     // CommonMark solo escapa puntuacion ASCII.
     name: 'Markdown: una ruta de Windows conserva sus barras invertidas en la burbuja',

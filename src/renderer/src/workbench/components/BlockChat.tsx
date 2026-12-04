@@ -22,6 +22,8 @@ import { computeThinkingStatus, formatElapsed } from '../thinkingStatus';
 import { commandOutputLayout, currentTurnCapability, hasVisibleContent, isSubagentRunning, pendingToolName, type TurnCapability } from '../engineBlocks';
 import { isSlashCommandText } from '../conversationTitle';
 import { formatMessageTime } from '../messageTime';
+import { providerLabel } from '../accountView';
+import { ProviderGlyph } from './ProviderLogo';
 import { canChangeCwd, shortenPath } from '../cwdChange';
 import { Markdown, ReferenceContext, type ReferenceLinks } from './Markdown';
 import { useReferenceIndex } from '../useReferenceIndex';
@@ -194,7 +196,7 @@ function renderChatItem(_index: number, row: ChatRow, context: ChatListContext):
     // La clase no va pegada a `${`: el escáner de Tailwind leía `pb-[14px]${…` como un solo candidato y no
     // generaba `pb-[14px]` (el hilo se quedaba sin aire entre mensajes).
     <div data-chat-row="true" data-row-key={key} {...(key === context.lastRowKey ? { 'data-last-row': 'true' } : {})} className={`${CHAT_COLUMN} pb-[14px] ${context.enteringKeys.has(key) ? 'mg-enter' : ''}`}>
-      <ChatRowView row={row} accent={context.accent} />
+      <ChatRowView row={row} />
     </div>
   );
 }
@@ -852,8 +854,8 @@ function rowKey(row: ChatRow): string {
 
 // Una fila del hilo: un bloque, la línea de una herramienta que falló o la de los subagentes de un turno. Las
 // dos líneas llevan al panel de Actividad.
-function ChatRowView({ row, accent }: { readonly row: ChatRow; readonly accent: string }): React.JSX.Element {
-  if (row.kind === 'block') return <BlockView block={row.block} accent={accent} repeat={row.repeat ?? 1} />;
+function ChatRowView({ row }: { readonly row: ChatRow }): React.JSX.Element {
+  if (row.kind === 'block') return <BlockView block={row.block} repeat={row.repeat ?? 1} />;
   if (row.kind === 'tool-failed') return <ToolFailedLine block={row.block} />;
   if (row.kind === 'session-results') return <SessionResultsGroup id={row.id} blocks={row.blocks} />;
   if (row.kind === 'thinking') return <ThoughtLine id={row.id} blocks={row.blocks} />;
@@ -908,23 +910,23 @@ function subagentsLineText(t: Translate, line: { readonly running: boolean; read
 
 // `memo` es la optimización del streaming: cada delta produce un array `blocks` nuevo, pero `appendDelta`
 // conserva la identidad de los bloques que no toca; sin memo, un delta repinta el hilo entero (con 60 bloques y
-// ~30 deltas/s son miles de renders por segundo). `accent` es un string: la comparación por defecto basta.
+// ~30 deltas/s son miles de renders por segundo).
 // Envoltorio de cada bloque del hilo. `shrink-0` evita un fallo medido: el contenedor es `flex-col` y un item
 // con `overflow-hidden` (`ToolBlock`) recibe mínimo automático 0, así que al desbordar el alto disponible el
 // navegador lo encogía hasta 2 px. Va aquí y no en `ToolBlock` para que otro bloque con `overflow-hidden` no lo
 // reproduzca. `data-block` es el ancla de `pnpm verify:gui`: sin él, medir los hijos del contenedor scrollable
 // incluye la región aria-live de 1 px y da un falso negativo.
-const BlockView = memo(function BlockView({ block, accent, repeat = 1 }: { readonly block: Block; readonly accent: string; readonly repeat?: number }): React.JSX.Element {
+const BlockView = memo(function BlockView({ block, repeat = 1 }: { readonly block: Block; readonly repeat?: number }): React.JSX.Element {
   return (
     <div className="shrink-0" data-block={block.kind}>
-      <BlockBody block={block} accent={accent} repeat={repeat} />
+      <BlockBody block={block} repeat={repeat} />
     </div>
   );
 });
 
-function BlockBody({ block, accent, repeat }: { readonly block: Block; readonly accent: string; readonly repeat: number }): React.JSX.Element | null {
+function BlockBody({ block, repeat }: { readonly block: Block; readonly repeat: number }): React.JSX.Element | null {
   if (block.kind === 'user') return <UserBlock block={block} />;
-  if (block.kind === 'agent') return <AgentBlock block={block} accent={accent} />;
+  if (block.kind === 'agent') return <AgentBlock block={block} />;
   if (block.kind === 'tool') return <ToolBlock block={block} />;
   if (block.kind === 'error') return <ErrorBlock block={block} repeat={repeat} />;
   if (block.kind === 'system') return <SystemBlock block={block} />;
@@ -1344,19 +1346,27 @@ function ToolBlock({ block }: { readonly block: Extract<Block, { kind: 'tool' }>
   return null;
 }
 
-function AgentBlock({
-  block,
-  accent,
-}: {
-  readonly block: Extract<Block, { kind: 'agent' }>;
-  readonly accent: string;
-}): React.JSX.Element {
+// Tamaño (px) y color del icono del proveedor que abre cada mensaje del modelo: el color sale de UN solo sitio.
+const PROVIDER_GLYPH_SIZE_PX = 8;
+const PROVIDER_GLYPH_COLOR_CLASS = 'text-mg-ter';
+
+// Proveedor de la conversación y su nombre (el del usuario, si lo es), para el icono del mensaje del modelo.
+function useTabProvider(): { readonly id: string; readonly label: string } {
+  const tabId = usePaneTabId();
+  const provider = useWorkbenchStore((s) => s.tabs.find((tab) => tab.id === tabId)?.provider ?? '');
+  const customProviders = useWorkbenchStore((s) => s.settings.customProviders);
+  const label = customProviders.find((custom) => custom.id === provider)?.label ?? providerLabel(provider);
+  return { id: provider, label };
+}
+
+function AgentBlock({ block }: { readonly block: Extract<Block, { kind: 'agent' }> }): React.JSX.Element {
   // El texto del agente es Markdown: se une el run unico (siempre es uno, code=false) y se renderiza
   // con el parser propio. El cursor de streaming va al final del ultimo bloque.
   const text = block.runs.map((run) => run.text).join('');
   const t = useT();
+  const provider = useTabProvider();
   // Mensaje del AGENTE: SIN caja, texto directo sobre el fondo del hilo (la burbuja con fondo es solo del
-  // usuario). El punto lleva el color de la cuenta y late mientras hay streaming.
+  // usuario). Lo abre el icono de su proveedor, que late mientras hay streaming.
   return (
     <div className="flex justify-start">
       <div className="group relative flex w-full min-w-0 gap-[10px] text-chat leading-[1.6]">
@@ -1367,10 +1377,9 @@ function AgentBlock({
           // línea) y solo recibe el ratón con el bloque señalado, para no tapar los controles de una tabla.
           className="pointer-events-none absolute right-[4px] top-[-16px] z-[1] border border-mg-border-subtle bg-mg-popover opacity-0 focus-visible:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100"
         />
-        <span
-          className={`mt-[5px] h-[8px] w-[8px] flex-none rounded-full ${block.streaming ? 'mg-pulse' : ''}`}
-          style={{ background: accent }}
-        />
+        <span className={`mt-[5px] flex flex-none ${PROVIDER_GLYPH_COLOR_CLASS} ${block.streaming ? 'mg-pulse' : ''}`}>
+          <ProviderGlyph providerId={provider.id} label={provider.label} size={PROVIDER_GLYPH_SIZE_PX} />
+        </span>
         <div className="min-w-0 flex-1 text-mg-body">
           <Markdown text={text} streaming={block.streaming} />
           {block.streaming && (
