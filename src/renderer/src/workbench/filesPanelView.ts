@@ -9,7 +9,7 @@ import type { Block } from './types';
 export type FileState = 'created' | 'edited' | 'read' | 'cited' | 'attached' | 'plan';
 export type ViewerKind = 'image' | 'pdf' | 'csv' | 'xlsx' | 'markdown' | 'text';
 
-// Icono y color de cada estado: lo que antes decian los titulos de grupo. Los comparten la lista de Ficheros y la ficha del chat.
+// Icono y color de cada estado. Los comparten la lista de Ficheros y la ficha del chat.
 export const STATE_ICON: Readonly<Record<FileState, { readonly icon: IconName; readonly className: string }>> = {
   created: { icon: 'plus', className: 'bg-mg-diff-add-bg text-mg-diff-add' },
   edited: { icon: 'pencil', className: 'text-mg-wait' },

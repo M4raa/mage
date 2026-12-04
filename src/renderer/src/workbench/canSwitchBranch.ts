@@ -1,6 +1,6 @@
-// ¿Se puede cambiar de rama desde la fila del chat? (P-026 3.5, D26). PURO y compartido entre la UI
-// (deshabilita el menu con el motivo en el tooltip) y el store (no se fia de la UI). Main vuelve a
-// comprobar el arbol sucio y el nombre de la rama antes de ejecutar nada.
+// ¿Se puede cambiar de rama desde la fila del chat? PURO y compartido entre la UI (deshabilita el menú con el motivo
+// en el tooltip) y el store (no se fía de la UI). Main vuelve a comprobar el árbol sucio y el nombre de la rama antes
+// de ejecutar nada.
 
 import { t } from '../i18n/uiLanguage';
 
@@ -8,7 +8,7 @@ export interface BranchSwitchContext {
   readonly turnActive: boolean; // el agente esta trabajando en esa carpeta
   readonly dirty: boolean;
   readonly detached: boolean;
-  // La pestaña trabaja en un worktree de Mage: su rama ES la del worktree (grupo D).
+  // La pestaña trabaja en un worktree de Mage: su rama ES la del worktree.
   readonly worktree?: boolean;
 }
 

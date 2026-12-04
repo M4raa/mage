@@ -12,8 +12,8 @@ import { severityForPct, type UsageSeverity, type UsageThresholds } from './usag
 import { t } from '../i18n/uiLanguage';
 import { displayTitle } from './conversationTitle';
 
-// Mapeo PURO del estado del workbench al snapshot compacto del WIDGET FLOTANTE (M3). Sin efectos ni
-// dependencia del reloj (los labels de uso ya vienen formateados en account.usage). Se testea aparte.
+// Mapeo PURO del estado del workbench al snapshot compacto del WIDGET FLOTANTE. Sin efectos ni dependencia del reloj
+// (las etiquetas de uso ya vienen formateadas en account.usage).
 
 // Entrada minima que necesita el snapshot (subconjunto de WorkbenchState): asi la funcion es pura y
 // testable sin construir el store entero ni sus acciones.

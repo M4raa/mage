@@ -15,7 +15,7 @@ import {
   type ModelUsage,
 } from '@shared/usageHistory';
 
-// Métricas de «Cuentas y consumo» (P-039 F4). PURO: entra el detalle diario de una cuenta (o de varias juntas), sus
+// Métricas de «Cuentas y consumo». PURO: entra el detalle diario de una cuenta (o de varias juntas), sus
 // ventanas y el periodo; sale lo que pinta la pantalla. El dinero va en micro-USD enteros; los cocientes (valor,
 // aprovechamiento) son números para enseñar, no dinero.
 
@@ -131,7 +131,7 @@ function modelRows(detail: readonly DailyDetail[]): ModelRow[] {
   return [...byModel.entries()].map(([model, row]) => ({ model, tokens: row.tokens, turns: row.turns, costMicroUsd: row.cost })).sort((a, b) => b.tokens - a.tokens);
 }
 
-// Aprovechamiento (P-039 D1): el periodo en bloques de 7 días contados desde hoy hacia atrás; por bloque, el pico de la
+// Aprovechamiento: el periodo en bloques de 7 días contados desde hoy hacia atrás; por bloque, el pico de la
 // ventana semanal; la media de los bloques con dato.
 export function utilizationOf(windows: readonly DailyWindows[], period: readonly DayKey[]): Utilization {
   const peakByDay = new Map(windows.map((window) => [window.day, window.sevenDayMax]));
@@ -146,7 +146,7 @@ export function utilizationOf(windows: readonly DailyWindows[], period: readonly
   return { avgPct, weeksWithData: peaks.length, weeks };
 }
 
-// Valor (P-039 D1): lo que costaría el consumo a precio de API frente a lo pagado por el plan en el periodo.
+// Valor: lo que costaría el consumo a precio de API frente a lo pagado por el plan en el periodo.
 export function planValueOf(costMicroUsd: number, planPriceMicroUsd: number | null, days: number): PlanValue | null {
   if (planPriceMicroUsd === null) return null;
   if (!Number.isInteger(planPriceMicroUsd) || planPriceMicroUsd < 0) throw new Error(`Precio del plan no valido: ${planPriceMicroUsd}`);

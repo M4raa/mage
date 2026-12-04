@@ -5,23 +5,23 @@ import type { NotifyLevel } from './notifications';
 import { renderLocalized } from '@shared/i18n/localizedText';
 import { t } from '../i18n/uiLanguage';
 
-// Contenido de una notificacion del SO derivado de un evento del motor (M2.3). PURO y testeable: la
-// decision de MOSTRARLA (solo si la ventana no tiene el foco) vive en main; aqui solo el "que decir".
+// Contenido de una notificación del SO derivado de un evento del motor. PURO: la decisión de MOSTRARLA (solo si la
+// ventana no tiene el foco) vive en main; aquí solo el «qué decir».
 export interface NotificationContent {
   readonly title: string;
   readonly body: string;
-  // «Subagente terminado»: el clic abre ademas el panel de Actividad (P-028 40).
+  // «Subagente terminado»: el clic abre además el panel de Actividad.
   readonly opensActivity?: boolean;
 }
 
-// Lo que viaja a main: el contenido y a donde lleva el clic (la conversacion que la disparo).
+// Lo que viaja a main: el contenido y adónde lleva el clic (la conversación que la disparó).
 export function toNotifyParams(content: NotificationContent, target: Omit<NotificationTarget, 'opensActivity'>): NotifyParams {
   return { title: content.title, body: content.body, target: { ...target, ...(content.opensActivity === true ? { opensActivity: true } : {}) } };
 }
 
-// Aviso DENTRO de Mage de lo que pasa en una conversacion que no esta a la vista (otra pestaña, segundo
-// plano) con la ventana enfocada: con foco, main no enseña la del SO. Lo mismo que la del SO, mas el
-// limite de uso (que al SO no va: su banner ya lo dice en la pestaña) y un nivel para el toast.
+// Aviso DENTRO de Mage de lo que pasa en una conversación que no está a la vista (otra pestaña, segundo plano) con la
+// ventana enfocada: con foco, main no enseña la del SO. Lo mismo que la del SO, más el límite de uso (que al SO no va:
+// su banner ya lo dice en la pestaña) y un nivel para el aviso.
 export interface InAppConversationNotice {
   readonly level: NotifyLevel;
   readonly content: NotificationContent;
@@ -51,10 +51,10 @@ const MATCH_EXCERPT_MAX_CHARS = 120;
 
 const SUBAGENT_STOP_HOOK = 'SubagentStop';
 
-// Hooks del CLI que merecen avisar al usuario, con el titulo de su notificacion (D2). Fuente FIABLE:
-// el CLI dice cuando necesita atencion, en vez de deducirlo de su texto con una regex.
-// Deliberadamente FUERA: `Stop` (ya se avisa con el evento `result`; notificar los dos seria spam),
-// `UserPromptSubmit` (lo acaba de hacer el usuario) y `PreCompact`/`SessionEnd` (ruido).
+// Hooks del CLI que merecen avisar al usuario, con el título de su notificación. Fuente FIABLE: el CLI dice cuándo
+// necesita atención, en vez de deducirlo de su texto con una regex. Deliberadamente FUERA: `Stop` (ya se avisa con el
+// evento `result`; notificar los dos sería spam), `UserPromptSubmit` (lo acaba de hacer el usuario) y
+// `PreCompact`/`SessionEnd` (ruido).
 // El valor es la CLAVE del título: se traduce al avisar, no al importar.
 type HookTitleKey = 'notifications.event.needsAttention' | 'notifications.event.subagentDone';
 const NOTIFIABLE_HOOKS: ReadonlyMap<string, HookTitleKey> = new Map<string, HookTitleKey>([
@@ -74,11 +74,11 @@ export function notificationForEvent(event: MageEvent, context: NotificationCont
   const { tabTitle, rules = [] } = context;
   switch (event.kind) {
     case 'result':
-      // Un turno que abrio el CLI solo al terminar un subagente en segundo plano (P-028 37a): con nueve
-      // agentes serian nueve «Turno completado» que el usuario no pidio. Ya avisa `SubagentStop`.
+      // Un turno que abrió el CLI solo al terminar un subagente en segundo plano: con nueve agentes serían nueve
+      // «Turno completado» que el usuario no pidió. Ya avisa `SubagentStop`.
       return event.result.origin === TASK_NOTIFICATION_ORIGIN ? null : { title: t('notifications.event.turnComplete'), body: tabTitle };
     case 'permission_request':
-      // Lo que contesta main sola (una regla, F2.4) no llega como peticion: esta SI pide al usuario.
+      // Lo que contesta main sola (una regla) no llega como petición: ésta SÍ pide al usuario.
       return { title: t('notifications.event.permissionRequired'), body: `${tabTitle}: ${event.request.toolName}` };
     case 'elicitation_request':
       return { title: t('notifications.event.mcpFormPending'), body: `${tabTitle}: ${event.request.server}` };
@@ -93,8 +93,8 @@ export function notificationForEvent(event: MageEvent, context: NotificationCont
   }
 }
 
-// Notificacion de un hook del CLI. El cuerpo usa el `detail` cuando lo hay (el mensaje que manda el
-// propio CLI en Notification); si no, el titulo de la pestana basta para saber de donde viene.
+// Notificación de un hook del CLI. El cuerpo usa el `detail` cuando lo hay (el mensaje que manda el propio CLI en
+// Notification); si no, el título de la pestaña basta para saber de dónde viene.
 function notificationForHook(hookEvent: string, detail: string | null, tabTitle: string): NotificationContent | null {
   const titleKey = NOTIFIABLE_HOOKS.get(hookEvent);
   if (titleKey === undefined) return null;
@@ -119,9 +119,8 @@ function matchAgainstRules(
   return null;
 }
 
-// Compila un patron de usuario; null si es una regex invalida (frontera segura, nunca lanza).
-// Exportada para que la pantalla de Configuracion pruebe un patron con el MISMO compilador que el
-// matcher real (Ronda 3, item 4: el usuario no sabia si su regex casaba hasta que llegaba el turno).
+// Compila un patrón de usuario; null si es una regex inválida (frontera segura, nunca lanza). Exportada para que la
+// pantalla de Ajustes pruebe un patrón con el MISMO compilador que el matcher real.
 export function compileSafely(pattern: string): RegExp | null {
   try {
     return new RegExp(pattern);

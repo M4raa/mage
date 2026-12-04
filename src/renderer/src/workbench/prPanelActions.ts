@@ -8,7 +8,7 @@ import { describeError } from './describeError';
 import { reportActionError } from './notificationStore';
 import { t as translate } from '../i18n/uiLanguage';
 
-// Estado y acciones del panel de PR (F5.5): listas por filtro, detalle, diff, catalogo de la conversacion y
+// Estado y acciones del panel de PR: listas por filtro, detalle, diff, catalogo de la conversacion y
 // escrituras con el head esperado. Fuera de `workbenchStore.ts`, como `prActions.ts`; el store las mezcla tal cual.
 // Las acciones de `prActions.ts` (la barra compacta) no cambian.
 

@@ -16,7 +16,7 @@ import { useSharedConfigStore } from './sharedConfigStore';
 import { mcpAuthKey, mcpAuthMessage, type McpAuthMessage } from './mcpView';
 import { describeError } from './describeError';
 
-// Store de «MCP y conectores» (P-028 puntos 5 y 34). Dominio propio, como sharedConfigStore. Lo que
+// Store de «MCP y conectores». Dominio propio, como sharedConfigStore. Lo que
 // guarda nunca lleva valores de env/headers: el inventario trae nombres de clave, y los valores que
 // devuelve «mostrar» se quedan en el estado local del editor, no aqui.
 interface McpStoreState {
@@ -48,7 +48,7 @@ interface McpStoreState {
   previewAgy: (secretsConfirmed?: readonly string[]) => Promise<McpAgySyncPreview>;
   applyAgy: (expected: string | null, secretsConfirmed: readonly string[]) => Promise<McpAgySyncResult>;
   setAgyAuto: (auto: boolean) => Promise<void>;
-  // «Autenticar» (punto 18): uno a la vez (el CLI de esa cuenta queda vivo esperando el navegador).
+  // «Autenticar»: uno a la vez (el CLI de esa cuenta queda vivo esperando el navegador).
   // Clave `mcpAuthKey(cuenta, servidor)`.
   readonly authenticating: string | null;
   readonly authMessages: Readonly<Record<string, McpAuthMessage>>;

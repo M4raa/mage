@@ -1,4 +1,4 @@
-// Lógica pura del menú de modelo (B1): qué modelos van en la lista principal y cuáles en «Más modelos».
+// Lógica pura del menú de modelo: qué modelos van en la lista principal y cuáles en «Más modelos».
 import type { ModelOption } from './models';
 
 // «Familia X.Y»: «Opus 5.5», «Fable 5.2», «Haiku 4.5», «Sonnet 5».

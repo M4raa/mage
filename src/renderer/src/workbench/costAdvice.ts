@@ -1,6 +1,6 @@
-// Avisos de COSTE al cambiar de modelo o de nivel de esfuerzo en caliente (M2.4, feedback GUI B1).
-// Modulo PURO (datos -> datos): la UI solo pinta el mensaje que devuelve. No hay precios aqui —
-// Mage consume SUSCRIPCION, no API: lo que importa es cuanto muerde cada opcion de la bolsa de uso.
+// Avisos de COSTE al cambiar de modelo o de nivel de esfuerzo en caliente. Módulo PURO (datos → datos): la UI solo
+// pinta el mensaje que devuelve. No hay precios aquí: Mage consume SUSCRIPCIÓN, no API, y lo que importa es cuánto
+// muerde cada opción de la bolsa de uso.
 
 import { EFFORT_LEVELS } from '@shared/ipc';
 import { t } from '../i18n/uiLanguage';

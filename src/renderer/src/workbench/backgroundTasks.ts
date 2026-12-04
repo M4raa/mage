@@ -2,7 +2,7 @@ import type { BackgroundTaskInfo } from '@shared/events';
 import type { Translate } from '@shared/i18n/translator';
 import { t } from '../i18n/uiLanguage';
 
-// Tareas en segundo plano del CLI que NO son subagentes (Bash con `run_in_background`, monitores…), P-038 V2. Su
+// Tareas en segundo plano del CLI que NO son subagentes (Bash con `run_in_background`, monitores…). Su
 // dock va encima del input para que un chat sin turno pero con trabajo vivo no parezca colgado. PURO.
 
 export interface BackgroundTaskRow extends BackgroundTaskInfo {

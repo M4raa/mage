@@ -5,7 +5,7 @@ import { useWorkbenchStore } from '../workbenchStore';
 import { useTaskStore } from './taskStore';
 import { declaredDeliverablesOf, shouldVerify, taskOfTab } from './taskView';
 
-// Vigilante de tareas (R3): al acabar un turno de una pestaña de tarea con un manifiesto nuevo, pide a main que
+// Vigilante de tareas: al acabar un turno de una pestaña de tarea con un manifiesto nuevo, pide a main que
 // compruebe los entregables; y recarga la lista cuando una pestaña de tarea queda quieta (Codex recibe ahí el
 // `conversationId` de su hilo). La decisión vive en `taskView.ts`; esto solo la enchufa.
 let started = false;

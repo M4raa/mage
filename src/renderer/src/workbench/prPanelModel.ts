@@ -1,6 +1,6 @@
 import { parsePrKey, type MergeStrategy, type PrCatalogEntry, type PrKey, type PrListState, type PrSnapshot, type PrWriteAction, type RepoMergeOptions } from '@shared/pr';
 
-// Reglas puras del panel de PR (F5.5): paginacion, estrategias de fusion, que PR son «de esta conversacion»
+// Reglas puras del panel de PR: paginación, estrategias de fusion, que PR son «de esta conversacion»
 // y que acciones admite cada estado. El componente y la store solo llaman aqui.
 
 export const PR_PAGE_SIZE = 30;

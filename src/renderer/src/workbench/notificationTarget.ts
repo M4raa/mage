@@ -1,11 +1,11 @@
 import type { NotificationTarget } from '@shared/ipc';
 import { conversationIdOfTab } from './conversationId';
 
-// A donde lleva el clic en una notificacion del SO (P-028 40). PURO: recibe lo que sabe el store.
-//   1. La pestaña que la pidio, si sigue abierta en esta ventana (por id o por la sesion que corre).
-//   2. Si no, la conversacion en el historial: solo se RESALTA su fila. Reabrirla con `openConversation`
-//      cortaria la sesion viva en segundo plano (decision a de 40).
-//   3. Nada: la ventana ya se ha enfocado y no hay a donde ir.
+// Adónde lleva el clic en una notificación del SO. PURO: recibe lo que sabe el store.
+//   1. La pestaña que la pidió, si sigue abierta en esta ventana (por id o por la sesión que corre).
+//   2. Si no, la conversación en el historial: solo se RESALTA su fila. Reabrirla con `openConversation` cortaría la
+//      sesión viva en segundo plano.
+//   3. Nada: la ventana ya se ha enfocado y no hay adónde ir.
 export type NotificationDestination =
   | { readonly kind: 'tab'; readonly tabId: string; readonly accountId: string }
   | { readonly kind: 'history'; readonly sessionId: string; readonly accountId: string | null }

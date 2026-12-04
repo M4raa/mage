@@ -7,10 +7,9 @@ import { applyCodexConfirmation, confirmCodexAccounts } from './codexAccountConf
 import { toUsageWindows } from './usageView';
 import { describeError } from './describeError';
 
-// Cuentas (F2.5, division del store por dominio): descubrirlas, su catalogo de modelos, su uso y sus colores, y
-// el estado del servicio. Fuera de `workbenchStore.ts` como las de PR, ajustes e historial; el store las mezcla
-// tal cual. Este modulo es el UNICO que escribe `accounts`, `usageByAccount`, `modelCatalogByAccount` y `status`
-// (borrar una cuenta, que cierra sus pestañas, sigue en el store).
+// Cuentas: descubrirlas, su catálogo de modelos, su uso y sus colores, y el estado del servicio. Fuera de
+// `workbenchStore.ts`, que las mezcla tal cual. Este módulo es el ÚNICO que escribe `accounts`, `usageByAccount`,
+// `modelCatalogByAccount` y `status` (borrar una cuenta, que cierra sus pestañas, sigue en el store).
 
 export type AccountsActions = Pick<WorkbenchState, 'loadModelCatalog' | 'refreshAccounts' | 'refreshLogin' | 'reloadLogin' | 'assignAccountAccents' | 'refreshUsage' | 'refreshActiveUsage' | 'refreshStatus'>;
 
@@ -35,7 +34,7 @@ export function createAccountsActions(deps: AccountsDeps): AccountsActions {
       set((s) => ({ modelCatalogByAccount: { ...s.modelCatalogByAccount, [configDir]: models } }));
     },
 
-    // «Refrescar sesión» (P-038): el CLI de la cuenta renueva su token y se relee su estado y su uso.
+    // «Refrescar sesión»: el CLI de la cuenta renueva su token y se relee su estado y su uso.
     refreshLogin: async (accountId) => {
       await mage.refreshLogin(accountId);
       await get().refreshAccounts();
@@ -53,7 +52,7 @@ export function createAccountsActions(deps: AccountsDeps): AccountsActions {
 
     refreshAccounts: async () => {
       const infos = await mage.listAccounts();
-      // Catalogo de modelos de cada cuenta (P-026 2.4): en segundo plano, no retrasa la lista.
+      // Catálogo de modelos de cada cuenta: en segundo plano, no retrasa la lista.
       for (const info of infos) {
         void get()
           .loadModelCatalog(info.configDir)
@@ -138,7 +137,7 @@ export function createAccountsActions(deps: AccountsDeps): AccountsActions {
 
 // Cuenta activa por defecto: la primera SUSCRIPCION de Claude con login; si no, cualquiera con login;
 // si no, la primera disponible; si no, "". Una cuenta que factura la API nunca es la de por defecto
-// (grupo E): usarla tiene que ser una eleccion.
+// usarla tiene que ser una elección.
 function pickDefaultAccountId(accounts: readonly Account[]): string {
   const subscription = accounts.find((a) => a.loginStatus === 'logged_in' && a.providerId === 'claude' && !a.apiBilled);
   const loggedIn = accounts.find((a) => a.loginStatus === 'logged_in' && !a.apiBilled);
