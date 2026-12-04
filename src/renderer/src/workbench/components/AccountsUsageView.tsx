@@ -2,14 +2,14 @@ import { useEffect, useMemo, useState } from 'react';
 import type { DailyDetail, UsageHistory } from '@shared/usageHistory';
 import { formatMicroUsd } from '@shared/usage';
 import { useWorkbenchStore } from '../workbenchStore';
-import { useDialogA11y } from '../a11y/useDialogA11y';
+import { ACCOUNTS_USAGE_TAB_ID } from '../viewTabs';
 import { lastDays, localDay, PERIODS, type PeriodDays } from '../accountsUsageView';
 import { accountSharesOf, combineDetail, computeAccountMetrics, type AccountMetrics } from '../accountMetrics';
 import { describeError } from '../describeError';
 import { usageHistorySource } from '../usageHistorySource';
 import type { Account } from '../types';
 import { Icon } from './Icon';
-import { AccountDetailHeader } from './AccountUsageActions';
+import { AccountSummaryHeader } from './AccountSummaryHeader';
 import { ActivitySection, Kpi, TopList, WindowPeaksSection } from './AccountUsageSections';
 import { TrendSection } from './UsageDailyChart';
 import { RemainingSection, TokenSplitSection, TopSection } from './UsageBreakdowns';
@@ -18,15 +18,10 @@ import { formatTokensShort } from '../contextView';
 import { apiBilledLabel } from '../accountView';
 import { useT } from '../../i18n/uiLanguage';
 import { activeFormatLocale, formatInteger } from '../../i18n/format';
-import { DIALOG_PANEL_CLASS, DIALOG_SCRIM_CLASS } from './dialogSkin';
 
-// «Cuentas y consumo» (P-038 V11; rediseño P-039 F6): a la izquierda las cuentas con sus cifras y «Añadir cuenta»; a la
-// derecha el detalle de la elegida (o de todas). Se abre al pulsar el resumen de uso de la barra de estado.
-
-export function AccountsUsageView(): React.JSX.Element | null {
-  const open = useWorkbenchStore((s) => s.accountsUsageOpen);
-  return open ? <AccountsUsageDialog /> : null;
-}
+// «Cuentas y consumo»: una vista del centro (pestaña `mage:consumo`). A la izquierda las cuentas con sus cifras; a la
+// derecha el detalle de la elegida (o de todas). Se abre al pulsar el resumen de uso de la barra de estado y se cierra con
+// la ✕ de su pestaña. No gestiona cuentas: eso vive en Ajustes › Cuentas.
 
 type Load = { readonly kind: 'loading' } | { readonly kind: 'ready'; readonly history: UsageHistory } | { readonly kind: 'error'; readonly message: string };
 
@@ -66,12 +61,11 @@ function useMetrics(history: UsageHistory | null, accountId: string | null, peri
   }, [history, accountId, period, plan]);
 }
 
-function AccountsUsageDialog(): React.JSX.Element {
+export function AccountsUsagePane({ focused, split }: { readonly focused: boolean; readonly split: boolean }): React.JSX.Element {
   const t = useT();
-  const close = useWorkbenchStore((s) => s.closeAccountsUsage);
+  const setActiveTab = useWorkbenchStore((s) => s.setActiveTab);
   const accounts = useWorkbenchStore((s) => s.accounts);
   const refreshUsage = useWorkbenchStore((s) => s.refreshUsage);
-  const dialogRef = useDialogA11y({ onClose: close });
   const { load, reload } = useUsageHistory();
   const [periodDays, setPeriodDays] = useState<PeriodDays>(30);
   const [accountId, setAccountId] = useState<string | null>(null);
@@ -85,41 +79,41 @@ function AccountsUsageDialog(): React.JSX.Element {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- solo al abrir
   }, []);
 
+  // Mismo contrato que `ChatPane`: interactuar con el panel lo enfoca, y el panel enfocado es `activeTabId`.
+  const take = (): void => {
+    if (!focused) setActiveTab(ACCOUNTS_USAGE_TAB_ID);
+  };
+
   const selected = accounts.find((account) => account.id === accountId) ?? null;
   return (
-    <div className={`${DIALOG_SCRIM_CLASS} z-50 flex items-center justify-center`} onClick={close}>
-      <div
-        ref={dialogRef}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="accounts-usage-title"
-        data-accounts-usage="true"
-        onClick={(e) => e.stopPropagation()}
-        className={`flex h-[min(90vh,900px)] w-[min(96vw,1240px)] flex-col overflow-hidden ${DIALOG_PANEL_CLASS}`}
-      >
-        <header className="flex items-center gap-[10px] border-b border-mg-border-subtle p-[12px_18px]">
-          <h2 id="accounts-usage-title" className="flex-1 text-ui-2xl font-semibold text-mg-text">{t('accountsUsage.title')}</h2>
-          <PeriodPicker value={periodDays} onChange={setPeriodDays} />
-          <button onClick={reload} className="flex items-center gap-[5px] rounded-mg-ctl border border-mg-border-emph px-[9px] py-[3px] text-ui-sm text-mg-body2 hover:bg-mg-hover">
-            <Icon name="refresh" size={12} />
-            {t('accountsUsage.refresh')}
-          </button>
-          <button onClick={close} aria-label={t('accountsUsage.close')} className="grid h-[24px] w-[24px] place-items-center rounded-mg-ctl text-mg-muted hover:bg-mg-hover hover:text-mg-body">
-            <Icon name="close" size={13} />
-          </button>
-        </header>
-        <div className="flex min-h-0 flex-1">
-          <AccountList accounts={accounts} history={history} period={period} selectedId={accountId} onSelect={setAccountId} />
-          <main className="flex min-w-0 flex-1 flex-col gap-[16px] overflow-y-auto p-[16px_20px]" data-accounts-usage-detail={accountId ?? 'all'}>
-            {selected !== null && <AccountDetailHeader account={selected} />}
-            {selected === null && <h3 className="text-ui-xl font-semibold text-mg-text">{t('accountsUsage.allAccounts')}</h3>}
-            {load.kind === 'loading' && <p className="text-ui-md text-mg-muted">{t('accountsUsage.loading')}</p>}
-            {load.kind === 'error' && <p role="alert" className="text-ui-md text-mg-danger">{t('accountsUsage.loadError', { error: load.message })}</p>}
-            {history !== null && <Detail history={history} accountId={accountId} account={selected} period={period} />}
-          </main>
-        </div>
+    <section
+      aria-labelledby="accounts-usage-title"
+      data-accounts-usage="true"
+      onMouseDownCapture={take}
+      onFocusCapture={take}
+      className={`relative flex min-h-0 min-w-0 flex-1 flex-col bg-mg-window ${
+        split ? (focused ? 'outline outline-1 -outline-offset-1 outline-mg-border-emph' : 'opacity-80') : ''
+      }`}
+    >
+      <header className="flex items-center gap-[10px] border-b border-mg-border-subtle p-[12px_18px]">
+        <h2 id="accounts-usage-title" className="flex-1 text-ui-hero font-semibold text-mg-text">{t('accountsUsage.title')}</h2>
+        <PeriodPicker value={periodDays} onChange={setPeriodDays} />
+        <button onClick={reload} className="flex items-center gap-[5px] rounded-mg-ctl border border-mg-border-emph px-[9px] py-[3px] text-ui-sm text-mg-body2 hover:bg-mg-hover">
+          <Icon name="refresh" size={12} />
+          {t('accountsUsage.refresh')}
+        </button>
+      </header>
+      <div className="flex min-h-0 flex-1">
+        <AccountList accounts={accounts} history={history} period={period} selectedId={accountId} onSelect={setAccountId} />
+        <main className="flex min-w-0 flex-1 flex-col gap-[16px] overflow-y-auto p-[16px_20px]" data-accounts-usage-detail={accountId ?? 'all'}>
+          {selected !== null && <AccountSummaryHeader account={selected} />}
+          {selected === null && <h3 className="text-ui-xl font-semibold text-mg-text">{t('accountsUsage.allAccounts')}</h3>}
+          {load.kind === 'loading' && <p className="text-ui-md text-mg-muted">{t('accountsUsage.loading')}</p>}
+          {load.kind === 'error' && <p role="alert" className="text-ui-md text-mg-danger">{t('accountsUsage.loadError', { error: load.message })}</p>}
+          {history !== null && <Detail history={history} accountId={accountId} account={selected} period={period} />}
+        </main>
       </div>
-    </div>
+    </section>
   );
 }
 
@@ -144,8 +138,6 @@ function AccountList(props: {
   readonly onSelect: (accountId: string | null) => void;
 }): React.JSX.Element {
   const t = useT();
-  const closeAccountsUsage = useWorkbenchStore((s) => s.closeAccountsUsage);
-  const openAddAccount = useWorkbenchStore((s) => s.openAddAccount);
   return (
     <nav aria-label={t('accountsUsage.accountsAria')} className="flex w-[290px] flex-none flex-col border-r border-mg-border-subtle">
       <div className="flex min-h-0 flex-1 flex-col gap-[3px] overflow-y-auto p-[10px]">
@@ -157,18 +149,6 @@ function AccountList(props: {
           <AccountListRow key={account.id} account={account} history={props.history} period={props.period} selected={props.selectedId === account.id} onSelect={() => props.onSelect(account.id)} />
         ))}
       </div>
-      {/* Este diálogo comparte capa con el de añadir cuenta: se cierra antes para no taparlo. */}
-      <button
-        data-accounts-usage-add="true"
-        onClick={() => {
-          closeAccountsUsage();
-          openAddAccount();
-        }}
-        className="m-[10px] flex items-center justify-center gap-[6px] rounded-mg-ctl border border-dashed border-mg-border-emph py-[6px] text-ui-lg text-mg-body2 hover:bg-mg-hover"
-      >
-        <Icon name="plus" size={12} />
-        {t('accountsUsage.addAccount')}
-      </button>
     </nav>
   );
 }

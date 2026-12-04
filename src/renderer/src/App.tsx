@@ -33,7 +33,7 @@ const AccountSwitchDialog = lazy(() => import('./workbench/components/AccountSwi
 import { OnboardingWizard } from './workbench/components/OnboardingWizard';
 
 const SettingsView = lazy(() => import('./workbench/components/SettingsView').then((m) => ({ default: m.SettingsView })));
-const AccountsUsageView = lazy(() => import('./workbench/components/AccountsUsageView').then((m) => ({ default: m.AccountsUsageView })));
+const AccountsUsagePane = lazy(() => import('./workbench/components/AccountsUsageView').then((m) => ({ default: m.AccountsUsagePane })));
 const ArtifactsLibraryView = lazy(() => import('./workbench/components/ArtifactsLibraryView').then((m) => ({ default: m.ArtifactsLibraryView })));
 const ScheduledTasksView = lazy(() => import('./workbench/tasks/ScheduledTasksView').then((m) => ({ default: m.ScheduledTasksView })));
 // Novedades, tambien en diferido: arrastra el changelog entero y casi nunca se abre.
@@ -45,7 +45,7 @@ import { useWorkbenchStore } from './workbench/workbenchStore';
 import { notify, reportActionError } from './workbench/notificationStore';
 import { showStartupWarnings } from './workbench/startupWarnings';
 import { startConversationLockSync } from './workbench/conversationLockSync';
-import { RELEASE_NOTES_TAB_ID } from './workbench/releaseNotes';
+import { ACCOUNTS_USAGE_TAB_ID, isViewTab } from './workbench/viewTabs';
 import { usePanelLayoutStore } from './workbench/panelLayoutStore';
 import { useDockDefaults } from './workbench/dockDefaults';
 import { useGlobalKeybindings } from './workbench/keybindings/useGlobalKeybindings';
@@ -84,6 +84,16 @@ function SplitCenter(): React.JSX.Element {
   const splitLayout = useWorkbenchStore((s) => s.splitLayout);
   const activeTabId = useWorkbenchStore((s) => s.activeTabId);
   return <SplitLayoutView layout={splitLayout} path={[]} activeTabId={activeTabId} hasSplit={splitLayout.kind !== 'leaf'} />;
+}
+
+// El panel de una vista del centro. Cada una va en diferido: arrastra su contenido (el changelog, las metricas) y
+// casi nunca esta abierta, asi que no viaja en el arranque.
+function ViewPane({ tabId, focused, split }: { readonly tabId: string; readonly focused: boolean; readonly split: boolean }): React.JSX.Element {
+  return (
+    <Suspense fallback={null}>
+      {tabId === ACCOUNTS_USAGE_TAB_ID ? <AccountsUsagePane focused={focused} split={split} /> : <ReleaseNotesPane focused={focused} split={split} />}
+    </Suspense>
+  );
 }
 
 // Minimo de un panel EN EL EJE DE LA DIVISION, impuesto por el LAYOUT y no solo por el arrastre.
@@ -131,11 +141,9 @@ function SplitLayoutView({
         className="mg-island flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-mg-window"
       >
         <TabBar tabIds={layout.tabIds} paneActiveTabId={layout.activeTabId} path={path} />
-        {/* La pseudo-pestaña de novedades no es una conversacion: su panel no lleva chat ni prompt. */}
-        {layout.activeTabId === RELEASE_NOTES_TAB_ID ? (
-          <Suspense fallback={null}>
-            <ReleaseNotesPane focused={layout.activeTabId === activeTabId} split={hasSplit} />
-          </Suspense>
+        {/* Las vistas (novedades, cuentas y consumo) no son una conversacion: su panel no lleva chat ni prompt. */}
+        {isViewTab(layout.activeTabId) ? (
+          <ViewPane tabId={layout.activeTabId} focused={layout.activeTabId === activeTabId} split={hasSplit} />
         ) : (
           <ChatPane tabId={layout.activeTabId} focused={layout.activeTabId === activeTabId} split={hasSplit} path={path} />
         )}
@@ -298,7 +306,6 @@ export function App(): React.JSX.Element {
         <NewTabDialog />
         <AccountSwitchDialog />
         <SettingsView />
-        <AccountsUsageView />
         <ArtifactsLibraryView />
         <ScheduledTasksView />
         <UpdateReadyDialog />

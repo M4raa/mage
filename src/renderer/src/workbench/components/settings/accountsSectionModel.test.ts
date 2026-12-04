@@ -9,6 +9,7 @@ import {
   canDelete,
   groupOfAccount,
   initialOpenFor,
+  isMeterHot,
   toAccountDraft,
   type AccountDraftActions,
 } from './accountsSectionModel';
@@ -244,5 +245,35 @@ describe('agyMeters', () => {
     const snapshot = { status: 'ok' as const, fetchedAt: 1, groups: [{ name: 'Gemini', buckets: [bucket('g5', '5h', 0)] }] };
 
     expect(agyMeters(snapshot)).toEqual({ fiveHour: 0, weekly: null });
+  });
+});
+
+describe('isMeterHot', () => {
+  it('isMeterHot_weeklyAtTheAccountCap_true', () => {
+    expect(isMeterHot(60, 'weekly', 60)).toBe(true);
+  });
+
+  it('isMeterHot_weeklyJustBelowTheAccountCap_false', () => {
+    expect(isMeterHot(59, 'weekly', 60)).toBe(false);
+  });
+
+  it('isMeterHot_weeklyWithTheDefaultCap_warnsAt70', () => {
+    expect(isMeterHot(70, 'weekly', 70)).toBe(true);
+    expect(isMeterHot(69, 'weekly', 70)).toBe(false);
+  });
+
+  it('isMeterHot_weeklyWithCapAbove80_warnsAt80', () => {
+    expect(isMeterHot(80, 'weekly', 100)).toBe(true);
+    expect(isMeterHot(79, 'weekly', 100)).toBe(false);
+  });
+
+  it('isMeterHot_fiveHour_ignoresTheWeeklyCap', () => {
+    expect(isMeterHot(75, 'fiveHour', 50)).toBe(false);
+    expect(isMeterHot(80, 'fiveHour', 50)).toBe(true);
+    expect(isMeterHot(79, 'fiveHour', 50)).toBe(false);
+  });
+
+  it('isMeterHot_weeklyWithInvalidCap_throwsWithTheValue', () => {
+    expect(() => isMeterHot(50, 'weekly', Number.NaN)).toThrow('NaN');
   });
 });

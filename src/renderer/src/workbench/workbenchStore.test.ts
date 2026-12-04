@@ -3144,6 +3144,89 @@ describe('closeTab (novedades)', () => {
   });
 });
 
+describe('«Cuentas y consumo» como pestaña del centro', () => {
+  const closingMage = () => fakeMage({ saveWorkspace: vi.fn().mockResolvedValue(undefined), listConversations: vi.fn().mockResolvedValue([]) });
+
+  it('openAccountsUsage_addsViewTabToFocusedLeaf', () => {
+    // Arrange
+    const store = createWorkbenchStore(closingMage());
+    store.setState({ tabs: [tab('a')], activeTabId: 'a', splitLayout: singleLeaf('a') });
+
+    // Act
+    store.getState().openAccountsUsage();
+
+    // Assert
+    const s = store.getState();
+    expect(s.activeTabId).toBe('mage:consumo');
+    expect(s.splitLayout).toEqual({ kind: 'leaf', tabIds: ['a', 'mage:consumo'], activeTabId: 'mage:consumo' });
+    expect(s.tabs.map((t) => t.id)).toEqual(['a']);
+  });
+
+  it('openAccountsUsage_twice_doesNotDuplicateTheTab', () => {
+    // Arrange
+    const store = createWorkbenchStore(closingMage());
+    store.setState({ tabs: [tab('a')], activeTabId: 'a', splitLayout: singleLeaf('a') });
+
+    // Act
+    store.getState().openAccountsUsage();
+    store.getState().openAccountsUsage();
+
+    // Assert
+    expect(store.getState().splitLayout).toEqual({ kind: 'leaf', tabIds: ['a', 'mage:consumo'], activeTabId: 'mage:consumo' });
+  });
+
+  it('closeAllTabs_withAccountsView_closesIt', async () => {
+    // Arrange
+    const store = createWorkbenchStore(closingMage());
+    store.setState({ tabs: [tab('a')], activeTabId: 'mage:consumo', splitLayout: { kind: 'leaf', tabIds: ['a', 'mage:consumo'], activeTabId: 'mage:consumo' } });
+
+    // Act
+    store.getState().closeAllTabs();
+
+    // Assert
+    await vi.waitFor(() => expect(findLeafPath(store.getState().splitLayout, 'mage:consumo')).toBeNull());
+    expect(store.getState().tabs).toEqual([]);
+  });
+
+  it('closeTab_lastChatWithAccountsView_activatesView', async () => {
+    // Arrange
+    const store = createWorkbenchStore(closingMage());
+    store.setState({ tabs: [tab('a')], activeTabId: 'a', splitLayout: { kind: 'leaf', tabIds: ['a', 'mage:consumo'], activeTabId: 'a' } });
+
+    // Act
+    await store.getState().closeTab('a');
+
+    // Assert
+    expect(store.getState().activeTabId).toBe('mage:consumo');
+    expect(store.getState().splitLayout).toEqual(singleLeaf('mage:consumo'));
+  });
+
+  it('closeTab_accountsViewActive_returnsFocusToTheChat', async () => {
+    // Arrange
+    const store = createWorkbenchStore(closingMage());
+    store.setState({ tabs: [tab('a')], activeTabId: 'mage:consumo', splitLayout: { kind: 'leaf', tabIds: ['a', 'mage:consumo'], activeTabId: 'mage:consumo' } });
+
+    // Act
+    await store.getState().closeTab('mage:consumo');
+
+    // Assert
+    expect(store.getState().activeTabId).toBe('a');
+    expect(store.getState().splitLayout).toEqual(singleLeaf('a'));
+  });
+
+  it('closeTab_lastChatWithBothViews_activatesTheFirstView', async () => {
+    // Arrange
+    const store = createWorkbenchStore(closingMage());
+    store.setState({ tabs: [tab('a')], activeTabId: 'a', splitLayout: { kind: 'leaf', tabIds: ['a', 'mage:novedades', 'mage:consumo'], activeTabId: 'a' } });
+
+    // Act
+    await store.getState().closeTab('a');
+
+    // Assert
+    expect(store.getState().activeTabId).toBe('mage:novedades');
+  });
+});
+
 // Grupo B: los dialogos propios de cierre y de actualizacion. Main decide; el store solo contesta.
 describe('dialogos de cierre y actualizacion', () => {
   const READY = { kind: 'ready', version: '0.1.3', releaseNotes: null } as const;

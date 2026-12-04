@@ -3056,8 +3056,9 @@ const CHECKS = [
     // tokens falsos, como si otra instalación lo hubiera renovado; después, uno caducado y de nuevo uno vigente. No pulsa
     // «Iniciar sesión» ni «Refrescar sesión» ni spawnea ningún CLI. Con la cuenta caducada, «Volver a comprobar» sin nada
     // nuevo en el disco dice que sigue caducada. Restaura el fichero. Al final mira el auth.log del perfil aislado: recoge
-    // los cambios de estado y no lleva el token sembrado.
+    // los cambios de estado y no lleva el token sembrado. La sesión se gestiona en el detalle de Ajustes › Cuentas.
     name: 'Cuentas: una cuenta sin sesión o caducada ofrece Volver a comprobar y recoge una sesión escrita después',
+    state: { settingsSection: ui('settings.sections.accounts.nav') },
     async run(page, { userDataDir }) {
       if (HARNESS_HOME === os.homedir()) return { ok: false, notRunnable: true, detail: 'HOME real: no se escribe en él' };
       const cuenta = path.join(HARNESS_HOME, TEST_ACCOUNT_DIRS[1]);
@@ -3071,13 +3072,10 @@ const CHECKS = [
         escribir({ accessToken: '', refreshToken: '', expiresAt: 0 });
         await page.evaluate(() => window.__mageDev.store.getState().refreshAccounts());
         medido.antes = await loginDe();
-        await page.locator('[data-usage-summary]').first().click();
-        const dialogo = page.locator('[data-accounts-usage]');
-        await dialogo.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-        await dialogo.locator(`[data-account-row="${cssAttr(cuenta)}"]`).click();
-        const ficha = dialogo.locator(`[data-account-card="${cssAttr(cuenta)}"]`);
-        await ficha.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const ficha = page.locator('[data-record-list="accounts"]');
+        await ficha.locator(`[data-settings-account="${cssAttr(cuenta)}"] button[aria-expanded]`).click();
         const reintentar = ficha.locator(`[data-retry-login="${cssAttr(cuenta)}"]`);
+        await reintentar.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
         medido.iniciar = await ficha.getByRole('button', { name: ui('accountsUsage.login'), exact: true }).count();
         medido.reintentar = await reintentar.count();
         // Sin nada nuevo en el disco: sigue sin sesión y lo dice bajo los botones.
@@ -3094,11 +3092,7 @@ const CHECKS = [
         Object.assign(medido, await recheckExpiredLogin({ page, ficha, cuenta, escribir, loginDe, tokenSembrado }));
       } finally {
         fs.writeFileSync(fichero, original, 'utf-8');
-        await page.evaluate(async () => {
-          const store = window.__mageDev.store.getState();
-          store.closeAccountsUsage();
-          await store.refreshAccounts();
-        });
+        await page.evaluate(() => window.__mageDev.store.getState().refreshAccounts());
       }
       medido.authLog = readAuthLogEvidence(userDataDir, tokenSembrado);
       const ok = medido.antes === 'logged_out' && medido.iniciar === 1 && medido.reintentar === 1 && medido.aviso === true
@@ -6273,6 +6267,46 @@ const CHECKS = [
       }
       const esperado = { tope: 60, precio: 20_000_000 };
       const ok = medido.guardarConPrecioMalo === true && medido.topeEnPantalla === '60' && JSON.stringify(medido.enStore) === JSON.stringify(esperado) && JSON.stringify(medido.enDisco) === JSON.stringify(esperado);
+      return { ok, detail: JSON.stringify(medido) };
+    },
+  },
+  {
+    // Ajustes › Cuentas: el medidor pequeño de la lista avisa en la semanal al tope de aviso de SU cuenta (no al 80 % fijo),
+    // y el de 5 h sigue en el 80 %. Siembra el 65 % en las dos ventanas de la primera cuenta de suscripción de Claude: con
+    // el tope de serie (70) ninguno avisa; con el tope en 60, solo el semanal. Restaura el uso y el tope. Llega con Ajustes
+    // abierto y lo deja abierto.
+    name: 'Ajustes › Cuentas: el medidor de la lista avisa en la semanal al tope de aviso de su cuenta',
+    state: { settingsSection: ui('settings.sections.accounts.nav') },
+    async run(page) {
+      const cuenta = await page.evaluate(() => window.__mageDev.store.getState().accounts.find((a) => !a.apiBilled && a.providerId === 'claude')?.id ?? null);
+      if (cuenta === null) return { ok: false, detail: 'el perfil de prueba no tiene una cuenta de suscripción de Claude: falló la siembra' };
+      const previo = await page.evaluate((id) => {
+        const s = window.__mageDev.store.getState();
+        return { tope: s.settings.weeklyWarnPctByAccount[id] ?? null, uso: s.accounts.find((a) => a.id === id).usage };
+      }, cuenta);
+      const fila = page.locator(`[data-record-list="accounts"] [data-settings-account="${cssAttr(cuenta)}"]`);
+      const medir = () => fila.locator('[data-account-meter]').evaluateAll((nodos) => Object.fromEntries(nodos.map((n) => [n.getAttribute('data-account-meter'), n.getAttribute('data-hot')])));
+      const medido = {};
+      try {
+        await page.evaluate((id) => {
+          const store = window.__mageDev.store;
+          store.setState((s) => ({ accounts: s.accounts.map((a) => (a.id === id ? { ...a, usage: { fiveHour: { ...a.usage.fiveHour, pct: 65 }, weekly: { ...a.usage.weekly, pct: 65 } } } : a)) }));
+          store.getState().setWeeklyWarnPct(id, null);
+        }, cuenta);
+        await fila.locator('[data-account-meter="weekly"]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        medido.conTopeDeSerie = await medir();
+        await page.evaluate((id) => window.__mageDev.store.getState().setWeeklyWarnPct(id, 60), cuenta);
+        await fila.locator('[data-account-meter="weekly"][data-hot="true"]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        medido.conTope60 = await medir();
+      } finally {
+        await page.evaluate(({ id, antes }) => {
+          const store = window.__mageDev.store;
+          store.setState((s) => ({ accounts: s.accounts.map((a) => (a.id === id ? { ...a, usage: antes.uso } : a)) }));
+          store.getState().setWeeklyWarnPct(id, antes.tope);
+        }, { id: cuenta, antes: previo });
+      }
+      const ok = JSON.stringify(medido.conTopeDeSerie) === JSON.stringify({ fiveHour: 'false', weekly: 'false' })
+        && JSON.stringify(medido.conTope60) === JSON.stringify({ fiveHour: 'false', weekly: 'true' });
       return { ok, detail: JSON.stringify(medido) };
     },
   },
@@ -12588,88 +12622,61 @@ const CHECKS = [
     },
   },
   {
-    // P-038 V11/V16, rediseño P-039 F6: lista + detalle. Gráfico por días (30 y 7), una fila por cuenta más «Todas», cifras clave, renombrar y
-    // color en POPOVER (la cabecera no cambia de alto), precio del plan, ocultar, y las secciones admin solo con
-    // Ctrl+Shift+F12 (la versión lo dice). No se pulsa «Añadir cuenta»: solo se mide que está.
-    name: 'P-039 F6: «Cuentas y consumo» lista + detalle, popovers sin agrandar, precio del plan y modo admin',
+    // «Cuentas y consumo» es una pestaña del centro: se abre al pulsar el resumen de uso de la barra de estado, vive dentro
+    // del panel del espacio de trabajo (sin velo ni diálogo) y se cierra con la ✕ de su pestaña. Gráfico por días (30 y 7),
+    // una fila por cuenta más «Todas», cifras clave y las secciones admin solo con Ctrl+Shift+F12 (la versión lo dice).
+    // No gestiona cuentas: ni «Añadir cuenta», ni menú ⋯, ni precio del plan; la cabecera de una cuenta lleva a Ajustes ›
+    // Cuentas. «Usar para lo nuevo» solo se mide que está: no se pulsa. Llega sin diálogos y no deja nada abierto.
+    name: 'Cuentas y consumo: se abre como pestaña desde la barra de estado, sin acciones de gestión, y el modo admin sigue',
     async run(page, { runDir }) {
       const previo = await page.evaluate(() => {
         const s = window.__mageDev.store.getState();
-        return { aliasByAccount: s.settings.aliasByAccount, hiddenAccounts: s.settings.hiddenAccounts, plan: s.settings.planPriceMicroUsdByAccount, admin: s.settings.adminMode, cuentas: s.accounts.map((a) => a.id), activa: s.activeAccountId };
+        return { admin: s.settings.adminMode, cuentas: s.accounts.map((a) => ({ id: a.id, apiBilled: a.apiBilled })), activa: s.activeAccountId };
       });
       const medido = {};
       try {
         await page.evaluate(() => window.__mageDev.store.getState().setAdminMode(false));
         await page.locator('[data-usage-summary]').first().click();
-        const dialogo = page.locator('[data-accounts-usage]');
-        await dialogo.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-        await dialogo.locator('[data-accounts-usage-chart]').waitFor({ state: 'visible', timeout: 60_000 });
-        medido.barras30 = await dialogo.locator('[data-accounts-usage-chart] [data-day]').count();
-        await dialogo.getByRole('radio', { name: ui('accountsUsage.period', { days: 7 }) }).click();
-        medido.barras7 = await dialogo.locator('[data-accounts-usage-chart] [data-day]').count();
-        medido.filas = await dialogo.locator('[data-account-row]').count();
-        medido.anadir = await dialogo.locator('[data-accounts-usage-add]').count();
-        medido.adminAntes = await dialogo.locator('[data-accounts-usage-admin]').count();
+        const pestana = page.locator('[data-tab-id="mage:consumo"]');
+        await pestana.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        medido.pestanaActiva = (await pestana.getAttribute('aria-selected')) === 'true';
+        const vista = page.locator('[data-workspace="pane"] [data-accounts-usage]');
+        await vista.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        medido.enElPanel = await page.locator('[data-accounts-usage]').count();
+        medido.comoDialogo = await page.locator('[data-accounts-usage][role="dialog"], [data-accounts-usage][aria-modal]').count();
+        await vista.locator('[data-accounts-usage-chart]').waitFor({ state: 'visible', timeout: 60_000 });
+        medido.barras30 = await vista.locator('[data-accounts-usage-chart] [data-day]').count();
+        await vista.getByRole('radio', { name: ui('accountsUsage.period', { days: 7 }) }).click();
+        medido.barras7 = await vista.locator('[data-accounts-usage-chart] [data-day]').count();
+        medido.filas = await vista.locator('[data-account-row]').count();
+        medido.gestion = await vista.locator('[data-accounts-usage-add], [data-account-menu], [data-plan-price]').count();
+        medido.adminAntes = await vista.locator('[data-accounts-usage-admin]').count();
         await page.keyboard.press('Control+Shift+F12');
-        await dialogo.locator('[data-accounts-usage-admin]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        await vista.locator('[data-accounts-usage-admin]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
         medido.version = await page.locator('[data-app-version]').getAttribute('data-app-version');
-        // Captura con las secciones admin a la vista: la del final se toma con el diálogo ya cerrado.
+        // Captura con las secciones admin a la vista: la del final se toma con la pestaña ya cerrada.
         await page.screenshot({ path: path.join(runDir, 'cuentas-y-consumo-admin.png') });
         await page.keyboard.press('Control+Shift+F12');
-        await dialogo.locator('[data-accounts-usage-admin]').waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
-        const otra = previo.cuentas.find((id) => id !== previo.activa) ?? null;
-        if (otra !== null) {
-          await dialogo.locator(`[data-account-row="${cssAttr(otra)}"]`).click();
-          const cabecera = dialogo.locator(`[data-account-card="${cssAttr(otra)}"]`);
-          await cabecera.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-          medido.kpis = await dialogo.locator('[data-kpi]').evaluateAll((nodes) => nodes.map((n) => n.getAttribute('data-kpi')));
-          const alto0 = (await cabecera.boundingBox()).height;
-          const menu = dialogo.locator(`[data-account-menu="${cssAttr(otra)}"]`);
-          await menu.click();
-          await dialogo.locator('[role="menu"]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-          await page.keyboard.press('Escape');
-          await dialogo.locator('[role="menu"]').waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
-          medido.pantallaTrasEscape = await page.locator('[data-accounts-usage]').count();
-          await menu.click();
-          await page.getByRole('menuitem', { name: ui('accountsUsage.rename') }).click();
-          const campo = dialogo.locator(`[data-account-rename="${cssAttr(otra)}"] input`);
-          await campo.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-          medido.altoConRenombrar = Math.round((await cabecera.boundingBox()).height - alto0);
-          await campo.fill('VG renombrada');
-          await campo.press('Enter');
-          medido.renombrada = await page.evaluate((id) => window.__mageDev.store.getState().accounts.find((a) => a.id === id)?.alias ?? null, otra);
-          await menu.click();
-          await page.getByRole('menuitem', { name: ui('accountsUsage.color') }).click();
-          await dialogo.locator(`[data-account-color="${cssAttr(otra)}"]`).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-          medido.altoConColor = Math.round((await cabecera.boundingBox()).height - alto0);
-          await menu.click({ force: true });
-          const precio = dialogo.locator(`[data-plan-price="${cssAttr(otra)}"]`);
-          if ((await precio.count()) > 0) {
-            await precio.fill('19,99');
-            await precio.press('Enter');
-            medido.precio = await page.evaluate((id) => window.__mageDev.store.getState().settings.planPriceMicroUsdByAccount[id] ?? null, otra);
-          }
-          await menu.click();
-          await page.getByRole('menuitem', { name: ui('accountsUsage.hide') }).click();
-          medido.oculta = await page.evaluate((id) => window.__mageDev.store.getState().settings.hiddenAccounts.includes(id), otra);
-        }
+        await vista.locator('[data-accounts-usage-admin]').waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+        const otra = previo.cuentas.find((cuenta) => cuenta.id !== previo.activa) ?? null;
+        if (otra !== null) Object.assign(medido, await medirCabeceraDeCuenta(page, vista, otra));
+        await pestana.getByRole('button', { name: ui('tabs.accountsUsage.closeLabel'), exact: true }).click();
+        await vista.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+        await pestana.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+        medido.trasCerrar = await page.locator('[data-accounts-usage]').count();
         const kpisBase = ['cost', 'tokens', 'turns', 'limits'];
-        const ok = medido.barras30 === 30 && medido.barras7 === 7 && medido.filas === previo.cuentas.length + 1 && medido.anadir === 1
-          && medido.adminAntes === 0 && medido.version === 'admin'
-          && (otra === null || (kpisBase.every((k) => medido.kpis.includes(k)) && medido.pantallaTrasEscape === 1 && medido.altoConRenombrar === 0 && medido.altoConColor === 0
-            && medido.renombrada === 'VG renombrada' && (medido.precio === undefined || medido.precio === 19_990_000) && medido.oculta === true));
+        const ok = medido.pestanaActiva === true && medido.enElPanel === 1 && medido.comoDialogo === 0
+          && medido.barras30 === 30 && medido.barras7 === 7 && medido.filas === previo.cuentas.length + 1 && medido.gestion === 0
+          && medido.adminAntes === 0 && medido.version === 'admin' && medido.trasCerrar === 0
+          && (otra === null || (kpisBase.every((k) => medido.kpis.includes(k)) && medido.cabeceraAjustes === true && medido.ajustesAbiertosEnLaCuenta === 1
+            && medido.botonUsar === (otra.apiBilled ? 0 : 1) && medido.ajustesCerrados === 0));
         return { ok, detail: JSON.stringify(medido) };
       } finally {
-        await page.evaluate((estado) => {
-          const store = window.__mageDev.store;
-          for (const id of store.getState().settings.hiddenAccounts) if (!estado.hiddenAccounts.includes(id)) store.getState().setAccountHidden(id, false);
-          for (const id of estado.cuentas) {
-            store.getState().renameAccount(id, estado.aliasByAccount[id] ?? null);
-            store.getState().setPlanPrice(id, estado.plan[id] ?? null);
-          }
-          store.getState().setAdminMode(estado.admin);
-          store.getState().closeAccountsUsage();
-        }, previo);
+        await page.evaluate(async (admin) => {
+          const store = window.__mageDev.store.getState();
+          store.setAdminMode(admin);
+          if (JSON.stringify(store.splitLayout).includes('"mage:consumo"')) await store.closeTab('mage:consumo');
+        }, previo.admin);
       }
     },
   },
@@ -12772,9 +12779,9 @@ const CHECKS = [
           && medido.toggleEnUnaCuenta === 0 && medido.seriesCuentaA === 3;
         return { ok, detail: JSON.stringify(medido) };
       } finally {
-        await page.evaluate(() => {
+        await page.evaluate(async () => {
           const store = window.__mageDev.store;
-          store.getState().closeAccountsUsage();
+          await store.getState().closeTab('mage:consumo');
           const p = window.__vg95Previo;
           if (p === undefined) return;
           window.__mageDev.usageHistorySource.load = p.load;
@@ -12823,9 +12830,9 @@ const CHECKS = [
         const ok = JSON.stringify(medido) === JSON.stringify([[siembra.claude, '10000'], ['vg-cuentas-codex', '4000'], ['vg-cuentas-agy', '2000']]);
         return { ok, detail: JSON.stringify(medido) };
       } finally {
-        await page.evaluate(() => {
+        await page.evaluate(async () => {
           const store = window.__mageDev.store;
-          store.getState().closeAccountsUsage();
+          await store.getState().closeTab('mage:consumo');
           const p = window.__vgCuentasPrevio;
           if (p === undefined) return;
           window.__mageDev.usageHistorySource.load = p.load;
@@ -18081,6 +18088,26 @@ async function selectOptionsOf(page, fieldLabel) {
 async function seedAgyAccount(page) {
   await page.evaluate(() => window.__mageDev.store.setState((s) => ({ accounts: [...s.accounts,
     { ...s.accounts[0], id: 'vg-agy-account', providerId: 'agy', alias: 'agy de prueba', isMain: false, apiBilled: false }] })));
+}
+
+// La cabecera de una cuenta en «Cuentas y consumo»: sus cifras, «Usar para lo nuevo» (sin pulsarlo) y «Ajustes de la cuenta»,
+// que abre Ajustes › Cuentas con esa cuenta desplegada. Quien abre Ajustes lo cierra.
+async function medirCabeceraDeCuenta(page, vista, cuenta) {
+  const id = cssAttr(cuenta.id);
+  await vista.locator(`[data-account-row="${id}"]`).click();
+  const cabecera = vista.locator(`[data-account-card="${id}"]`);
+  await cabecera.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+  const medido = {
+    cabeceraAjustes: (await cabecera.locator(`[data-account-settings="${id}"]`).count()) === 1,
+    botonUsar: await cabecera.locator(`[data-usage-account-use="${id}"]`).count(),
+    kpis: await vista.locator('[data-kpi]').evaluateAll((nodes) => nodes.map((n) => n.getAttribute('data-kpi'))),
+  };
+  await cabecera.locator(`[data-account-settings="${id}"]`).click();
+  const fila = page.locator(`[data-record-list="accounts"] [data-settings-account="${id}"]`);
+  await fila.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+  medido.ajustesAbiertosEnLaCuenta = await fila.locator('button[aria-expanded="true"]').count();
+  medido.ajustesCerrados = await closeDialog(page);
+  return medido;
 }
 
 // Sesión caducada en el disco → la ficha ofrece «Volver a comprobar» junto a «Refrescar sesión»; otra instalación deja

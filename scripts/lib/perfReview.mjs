@@ -349,7 +349,7 @@ async function measureHistoryList(page, ctx) {
 async function closeUsage(page) {
   const view = page.locator(USAGE_VIEW);
   if ((await view.count()) === 0) return;
-  await view.getByRole('button', { name: ui('accountsUsage.close'), exact: true }).click();
+  await page.locator('[data-tab-id="mage:consumo"]').getByRole('button', { name: ui('tabs.accountsUsage.closeLabel'), exact: true }).click();
   await view.waitFor({ state: 'detached', timeout: CLOSE_TIMEOUT_MS });
 }
 

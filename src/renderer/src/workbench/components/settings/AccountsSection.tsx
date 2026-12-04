@@ -15,9 +15,11 @@ import {
   canDelete,
   groupOfAccount,
   initialOpenFor,
+  isMeterHot,
   toAccountDraft,
   type AccountDraft,
   type AccountDraftActions,
+  type MeterWindow,
 } from './accountsSectionModel';
 import { RecordList, type RecordListSpec, type RecordRowView } from './RecordList';
 import { SettingsPage } from './SettingsKit';
@@ -28,8 +30,6 @@ import { accountNeedsAttention } from './settingsSections';
 // alta es el flujo de siempre (fabricante × forma de pago), pintado en el panel de detalle.
 
 const EMPTY_ACCOUNT_DRAFT: AccountDraft = { name: '', accent: null, hidden: false, planPrice: '', weeklyWarnPct: WEEKLY_WARN_DEFAULT_PCT };
-// Por encima de este porcentaje el medidor de uso se pinta en ámbar.
-const METER_HOT_PCT = 80;
 
 interface AccountListDeps {
   readonly accounts: readonly Account[];
@@ -52,16 +52,25 @@ function AccountAvatar({ account }: { readonly account: Account }): React.JSX.El
   );
 }
 
-function Meter({ label, usage }: { readonly label: string; readonly usage: Pick<UsageWindow, 'pct'> & { readonly label?: string } }): React.JSX.Element {
+interface MeterProps {
+  readonly label: string;
+  readonly usage: Pick<UsageWindow, 'pct'> & { readonly label?: string };
+  readonly kind: MeterWindow;
+  // Tope de aviso semanal de la cuenta: solo lo usa el medidor de la semana.
+  readonly weeklyCap: number;
+}
+
+function Meter({ label, usage, kind, weeklyCap }: MeterProps): React.JSX.Element {
   const pct = Number.isFinite(usage.pct) ? Math.min(100, Math.max(0, Math.round(usage.pct))) : 0;
+  const hot = isMeterHot(pct, kind, weeklyCap);
   return (
-    <span className="inline-flex flex-col gap-[2px]" title={usage.label}>
+    <span data-account-meter={kind} data-hot={hot} className="inline-flex flex-col gap-[2px]" title={usage.label}>
       <span className="flex justify-between gap-[6px] text-ui-xs">
         <span>{label}</span>
         <span className="font-mono tabular-nums">{pct} %</span>
       </span>
       <span className="block h-[3px] w-[52px] overflow-hidden rounded-full bg-mg-track">
-        <span className={`block h-full rounded-full ${pct > METER_HOT_PCT ? 'bg-mg-warn' : 'bg-mg-fill'}`} style={{ width: `${pct}%` }} />
+        <span className={`block h-full rounded-full ${hot ? 'bg-mg-warn' : 'bg-mg-fill'}`} style={{ width: `${pct}%` }} />
       </span>
     </span>
   );
@@ -72,23 +81,24 @@ function Meter({ label, usage }: { readonly label: string; readonly usage: Pick<
 function AccountMeters({ account }: { readonly account: Account }): React.JSX.Element | null {
   const t = useT();
   const agy = useWorkbenchStore((s) => (account.providerId === 'agy' ? (s.agyUsageByAccount[account.id] ?? null) : null));
+  const weeklyCap = useWorkbenchStore((s) => weeklyWarnPctOf(s.settings.weeklyWarnPctByAccount, account.id));
   if (account.apiBilled) return <span className="text-mg-warn-text">{apiBilledLabel()}</span>;
-  if (account.providerId === 'agy') return <AgyMeters meters={agyMeters(agy)} />;
+  if (account.providerId === 'agy') return <AgyMeters meters={agyMeters(agy)} weeklyCap={weeklyCap} />;
   return (
     <span className="flex items-center gap-[12px]">
-      <Meter label={t('settings.accounts.meter.fiveHour')} usage={account.usage.fiveHour} />
-      <Meter label={t('settings.accounts.meter.weekly')} usage={account.usage.weekly} />
+      <Meter label={t('settings.accounts.meter.fiveHour')} usage={account.usage.fiveHour} kind="fiveHour" weeklyCap={weeklyCap} />
+      <Meter label={t('settings.accounts.meter.weekly')} usage={account.usage.weekly} kind="weekly" weeklyCap={weeklyCap} />
     </span>
   );
 }
 
-function AgyMeters({ meters }: { readonly meters: ReturnType<typeof agyMeters> }): React.JSX.Element | null {
+function AgyMeters({ meters, weeklyCap }: { readonly meters: ReturnType<typeof agyMeters>; readonly weeklyCap: number }): React.JSX.Element | null {
   const t = useT();
   if (meters === null) return null;
   return (
     <span data-agy-meters="true" className="flex items-center gap-[12px]">
-      {meters.fiveHour !== null && <Meter label={t('settings.accounts.meter.fiveHour')} usage={{ pct: meters.fiveHour }} />}
-      {meters.weekly !== null && <Meter label={t('settings.accounts.meter.weekly')} usage={{ pct: meters.weekly }} />}
+      {meters.fiveHour !== null && <Meter label={t('settings.accounts.meter.fiveHour')} usage={{ pct: meters.fiveHour }} kind="fiveHour" weeklyCap={weeklyCap} />}
+      {meters.weekly !== null && <Meter label={t('settings.accounts.meter.weekly')} usage={{ pct: meters.weekly }} kind="weekly" weeklyCap={weeklyCap} />}
     </span>
   );
 }

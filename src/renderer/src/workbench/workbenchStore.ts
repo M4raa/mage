@@ -13,6 +13,7 @@ import { defaultModeOf, hasPermissionModes, permissionCycleForProvider } from '.
 import { IDLE_UPDATE_STATE, type UpdateState } from '@shared/update';
 import { isPermissionMode, MAIN_WINDOW_ID, PERMISSION_MODES } from '@shared/ipc';
 import { RELEASE_NOTES_TAB_ID, releaseNotesDecision } from './releaseNotes';
+import { ACCOUNTS_USAGE_TAB_ID, remainingViewTab, VIEW_TAB_IDS } from './viewTabs';
 import type { AgyUsageSnapshot, UsageInfo } from '@shared/usage';
 import type { StatusInfo } from '@shared/status';
 import { aliasFromConfigDir, applyAccountOverrides } from './accountView';
@@ -214,7 +215,6 @@ export interface WorkbenchState extends PrState, PrActions, PrPanelStoreState, P
   readonly context: ContextInfo;
   newTabOpen: boolean; // dialogo de nueva pestana (selector cuenta/proyecto/modelo) abierto
   settingsOpen: boolean; // pantalla de Configuracion de la app (M2.3) abierta
-  accountsUsageOpen: boolean; // pantalla «Cuentas y consumo» (P-038 V11) abierta
   scheduledTasksOpen: boolean; // pantalla «Tareas programadas» abierta
   // Con qué se abrió la pantalla desde el panel de tareas: nueva tarea o el detalle de una. null = sin intención.
   scheduledTasksIntent: ScheduledTasksIntent | null;
@@ -524,8 +524,8 @@ export interface WorkbenchState extends PrState, PrActions, PrPanelStoreState, P
   // El alta de cuenta vive en Ajustes › Cuentas: abrirla es abrir Ajustes allí con el alta abierta.
   openAddAccount: () => void;
   openSettings: (section?: string, intent?: SettingsIntent) => void;
+  // «Cuentas y consumo» es una vista del centro: abrirla es activar su pestaña, y se cierra con `closeTab`.
   openAccountsUsage: () => void;
-  closeAccountsUsage: () => void;
   openScheduledTasks: (intent?: ScheduledTasksIntent) => void;
   closeScheduledTasks: () => void;
   openArtifactsLibrary: () => void;
@@ -1703,7 +1703,6 @@ export function createWorkbenchStore(mage: MageClient) {
     newTabOpen: false,
     accountSwitchPrompt: null,
     settingsOpen: false,
-    accountsUsageOpen: false,
     scheduledTasksOpen: false,
     scheduledTasksIntent: null,
     artifactsLibraryOpen: false,
@@ -2096,8 +2095,10 @@ export function createWorkbenchStore(mage: MageClient) {
 
     closeAllTabs: () => {
       for (const tab of tabsToCloseAll(get().tabs)) void get().closeTab(tab.id);
-      // La de novedades no esta en `tabs`: «cerrar todas» tambien se la lleva.
-      if (findLeafPath(get().splitLayout, RELEASE_NOTES_TAB_ID) !== null) void get().closeTab(RELEASE_NOTES_TAB_ID);
+      // Las vistas (novedades, cuentas y consumo) no estan en `tabs`: «cerrar todas» tambien se las lleva.
+      for (const viewId of VIEW_TAB_IDS) {
+        if (findLeafPath(get().splitLayout, viewId) !== null) void get().closeTab(viewId);
+      }
     },
 
     closeInactiveTabs: () => {
@@ -2896,8 +2897,7 @@ export function createWorkbenchStore(mage: MageClient) {
     openAddAccount: () => set({ settingsOpen: true, settingsSection: 'accounts', settingsIntent: { kind: 'addAccount' } }),
     openSettings: (section, intent) => set({ settingsOpen: true, settingsSection: section ?? null, settingsIntent: intent ?? null }),
     closeSettings: () => set({ settingsOpen: false, settingsIntent: null }),
-    openAccountsUsage: () => set({ accountsUsageOpen: true }),
-    closeAccountsUsage: () => set({ accountsUsageOpen: false }),
+    openAccountsUsage: () => get().setActiveTab(ACCOUNTS_USAGE_TAB_ID),
     openScheduledTasks: (intent) => set({ scheduledTasksOpen: true, scheduledTasksIntent: intent ?? null }),
     closeScheduledTasks: () => set({ scheduledTasksOpen: false, scheduledTasksIntent: null }),
     openArtifactsLibrary: () => set({ artifactsLibraryOpen: true }),
@@ -4517,9 +4517,9 @@ export function selectAccount(state: WorkbenchState, accountId: string): Account
 // Panel (camino) donde debe aterrizar una pestaña nueva: el que la pidio por su ancla, y si esa
 // pestaña ya no existe —se cerro con el dialogo abierto—, el panel enfocado. Nunca lanza: 'firstLeafPath'
 // siempre devuelve una hoja porque el arbol nunca esta vacio.
-// A quien pasa el foco al cerrar la pestaña ACTIVA: la primera conversacion; sin ninguna, la de
-// novedades si sigue abierta en algun panel (si no, el panel mostraria la pantalla vacia con la pestaña
-// de novedades al lado sin seleccionar); y si no, nadie.
+// A quien pasa el foco al cerrar la pestaña ACTIVA: la primera conversacion; sin ninguna, la primera
+// vista (novedades, cuentas y consumo) que siga abierta en algun panel (si no, el panel mostraria la
+// pantalla vacia con la pestaña de la vista al lado sin seleccionar); y si no, nadie.
 // #38: hereda el foco la vecina en el orden que se VE en su barra (fijadas primero): la siguiente y, si
 // no hay, la anterior. Si su panel se queda vacio, la activa del panel que ocupa su sitio. `tabs` son las
 // de ANTES de cerrar.
@@ -4533,8 +4533,7 @@ function nextActiveAfterClose(tabs: readonly Tab[], layout: SplitLayout, closedT
   }
   const first = tabs.find((tab) => tab.id !== closedTabId)?.id;
   if (first !== undefined) return first;
-  const notesStayOpen = closedTabId !== RELEASE_NOTES_TAB_ID && findLeafPath(layout, RELEASE_NOTES_TAB_ID) !== null;
-  return notesStayOpen ? RELEASE_NOTES_TAB_ID : '';
+  return remainingViewTab(layout, closedTabId) ?? '';
 }
 
 // En dev la regla de novedades dice «no abrir» (el dev comparte `userData` con la instalada). El harness

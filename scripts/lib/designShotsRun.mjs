@@ -123,9 +123,11 @@ async function prepareDesign(page, { home, projects }) {
 
 // Deja la ventana sin pantallas ni diálogos abiertos antes de cada captura.
 async function resetScreens(page) {
-  await evalIn(page, () => {
+  await evalIn(page, async () => {
     const s = window.__mageDev.store.getState();
-    s.closeSettings(); s.closeAccountsUsage(); s.closeScheduledTasks(); s.closeArtifactsLibrary();
+    s.closeSettings(); s.closeScheduledTasks(); s.closeArtifactsLibrary();
+    // «Cuentas y consumo» es una pestaña del centro: se cierra solo si está abierta.
+    if (JSON.stringify(s.splitLayout).includes('"mage:consumo"')) await s.closeTab('mage:consumo');
   });
   await page.keyboard.press('Escape');
   await page.locator(MODAL).first().waitFor({ state: 'detached', timeout: WAIT_MS }).catch(() => undefined);

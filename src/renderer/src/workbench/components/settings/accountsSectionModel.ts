@@ -2,6 +2,8 @@ import { WEEKLY_WARN_DEFAULT_PCT } from '@shared/settings';
 import type { AgyUsageSnapshot } from '@shared/usage';
 import { formatPlanPriceUsd, parsePlanPriceUsd } from '../../planPrice';
 import type { Account } from '../../types';
+import { weeklyThresholds } from '../../usageAccountModel';
+import { severityForPct } from '../../usageView';
 import type { SettingsIntent } from '../../workbenchStore';
 import type { PlainKey } from './SettingsKit';
 
@@ -35,6 +37,15 @@ export function agyMeters(snapshot: AgyUsageSnapshot | null): AgyMeters | null {
     return used.length === 0 ? null : Math.max(...used);
   };
   return { fiveHour: most(true), weekly: most(false) };
+}
+
+export type MeterWindow = 'fiveHour' | 'weekly';
+
+// ¿Se pinta en ámbar el medidor pequeño de la lista? Las mismas reglas que el resto de la app: la de 5 h avisa al 80 % y la
+// semanal al tope de aviso de su cuenta (o al 80 %, lo que llegue antes).
+export function isMeterHot(pct: number, kind: MeterWindow, weeklyCap: number): boolean {
+  const thresholds = kind === 'weekly' ? weeklyThresholds(weeklyCap) : undefined;
+  return severityForPct(pct, thresholds) !== 'ok';
 }
 
 // El grupo de una cuenta. Un proveedor que la lista no conoce cae en su propio nombre, así que sigue saliendo.

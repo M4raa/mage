@@ -2,7 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { t, useT } from '../../i18n/uiLanguage';
 import { displayTitle } from '../conversationTitle';
 import type { SplitPath, TabDropSide } from '../splitLayout';
-import { Icon } from './Icon';
+import { Icon, type IconName } from './Icon';
+import type { PlainKey } from './settings/SettingsKit';
 import { AnimatePresence, motion } from 'motion/react';
 import { useWorkbenchStore } from '../workbenchStore';
 import { isArrowNavKey, nextIndexForArrow } from '../a11y/keyboardNav';
@@ -14,6 +15,7 @@ import { apiBilledLabel, providerLabel } from '../accountView';
 import { providerMonogram } from '../sidebarModel';
 import type { Tab as TabModel } from '../types';
 import { RELEASE_NOTES_TAB_ID } from '../releaseNotes';
+import { ACCOUNTS_USAGE_TAB_ID, isViewTab } from '../viewTabs';
 import { reportActionError } from '../notificationStore';
 
 // Id compartido del indicador de pestaña activa (Type 4 del catalogo de motion: shared-element). Solo
@@ -168,14 +170,16 @@ export function TabBar({
             }}
           />
         ))}
-        {tabIds.includes(RELEASE_NOTES_TAB_ID) && (
-          <ReleaseNotesTab
-            active={paneActiveTabId === RELEASE_NOTES_TAB_ID}
-            unfocusedPane={paneActiveTabId === RELEASE_NOTES_TAB_ID && activeTabId !== RELEASE_NOTES_TAB_ID}
-            onSelect={() => setActiveTab(RELEASE_NOTES_TAB_ID)}
-            onClose={() => void closeTab(RELEASE_NOTES_TAB_ID)}
+        {tabIds.filter(isViewTab).map((viewId) => (
+          <ViewTabButton
+            key={viewId}
+            viewId={viewId}
+            active={paneActiveTabId === viewId}
+            unfocusedPane={paneActiveTabId === viewId && activeTabId !== viewId}
+            onSelect={() => setActiveTab(viewId)}
+            onClose={() => void closeTab(viewId)}
           />
-        )}
+        ))}
       </div>
       <button
         onClick={() => void addTabToPane(path)}
@@ -233,26 +237,42 @@ function reportMoveError(err: unknown): void {
   reportActionError(t('tabs.bar.moveError'), err, 'window');
 }
 
-// La pseudo-pestaña de novedades (no es una conversacion, no esta en `tabs`). Va siempre al final de su
-// barra y es mas simple que `Tab`: sin cuenta, sin menu contextual y sin arrastre (moverla a otra
-// ventana necesitaria una `PersistedTab`, y no la tiene).
-function ReleaseNotesTab({
+interface ViewTabMeta {
+  readonly titleKey: PlainKey;
+  readonly closeLabelKey: PlainKey;
+  readonly icon: IconName;
+}
+
+// Lo que cada vista pone en su pestaña: su titulo, el nombre accesible del ✕ y su icono.
+const VIEW_TAB_META: Readonly<Record<string, ViewTabMeta>> = {
+  [RELEASE_NOTES_TAB_ID]: { titleKey: 'tabs.releaseNotes.title', closeLabelKey: 'tabs.releaseNotes.closeLabel', icon: 'sparkles' },
+  [ACCOUNTS_USAGE_TAB_ID]: { titleKey: 'tabs.accountsUsage.title', closeLabelKey: 'tabs.accountsUsage.closeLabel', icon: 'panelUsage' },
+};
+
+// La pseudo-pestaña de una vista (novedades, cuentas y consumo: no son una conversacion, no estan en `tabs`). Van
+// siempre al final de su barra y son mas simples que `Tab`: sin cuenta, sin menu contextual y sin arrastre (moverlas a otra
+// ventana necesitaria una `PersistedTab`, y no la tienen).
+function ViewTabButton({
+  viewId,
   active,
   unfocusedPane,
   onSelect,
   onClose,
 }: {
+  readonly viewId: string;
   readonly active: boolean;
   readonly unfocusedPane: boolean;
   readonly onSelect: () => void;
   readonly onClose: () => void;
 }): React.JSX.Element {
   const translate = useT();
+  const meta = VIEW_TAB_META[viewId];
+  if (meta === undefined) throw new Error(`Vista sin metadatos de pestaña: ${JSON.stringify(viewId)}`);
   return (
     <div
       role="tab"
       aria-selected={active}
-      data-tab-id={RELEASE_NOTES_TAB_ID}
+      data-tab-id={viewId}
       tabIndex={active ? 0 : -1}
       onClick={onSelect}
       onKeyDown={(e) => {
@@ -274,8 +294,8 @@ function ReleaseNotesTab({
           className="absolute inset-x-0 bottom-0 h-[2px] bg-mg-focus"
         />
       )}
-      <Icon name="sparkles" size={12} className="flex-none text-mg-focus" />
-      <span className="max-w-[220px] truncate">{translate('tabs.releaseNotes.title')}</span>
+      <Icon name={meta.icon} size={12} className="flex-none text-mg-focus" />
+      <span className="max-w-[220px] truncate">{translate(meta.titleKey)}</span>
       {active && (
         <button
           onClick={(e) => {
@@ -284,7 +304,7 @@ function ReleaseNotesTab({
           }}
           className="text-mg-muted transition-colors duration-90 ease-out hover:text-mg-body"
           data-tip={translate('tabs.close.tip')}
-          aria-label={translate('tabs.releaseNotes.closeLabel')}
+          aria-label={translate(meta.closeLabelKey)}
         >
           ✕
         </button>
