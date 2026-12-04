@@ -96,7 +96,8 @@ async function codexCase() {
   const threadId = randomUUID();
   const rel = w.codexRolloutRelativePath(threadId, clock.baseMs);
   mkdirSync(dirname(join(home, ...rel)), { recursive: true });
-  writeFileSync(join(home, ...rel), w.codexRolloutText(conversation, { threadId, clock }));
+  // Codex reanuda con el proveedor del hilo: el rollout declara el falso, como la migración declara el de la cuenta.
+  writeFileSync(join(home, ...rel), w.codexRolloutText(conversation, { threadId, modelProvider: 'mage-fake', clock }));
   const bodies = [];
   const server = createServer((req, res) => {
     let raw = '';
@@ -105,9 +106,12 @@ async function codexCase() {
   });
   await new Promise((done) => server.listen(0, '127.0.0.1', done));
   const port = server.address().port;
+  // El `openai` integrado también al falso (`OPENAI_BASE_URL` no basta en 0.164.0: hace falta `openai_base_url`) y sin
+  // plugins, que al arrancar sincronizan desde github.com.
   const env = { ...process.env, CODEX_HOME: home, MAGE_FAKE_KEY: 'k' };
   for (const name of ['OPENAI_API_KEY', 'CODEX_API_KEY']) delete env[name];
-  const child = spawn('codex', ['app-server', '-c', `model_providers.mage-fake={name="Fake",base_url="http://127.0.0.1:${port}/v1",env_key="MAGE_FAKE_KEY",wire_api="responses"}`, '-c', 'model_provider="mage-fake"'], { env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+  const offline = ['-c', `openai_base_url="http://127.0.0.1:${port}/v1"`, ...['plugins', 'remote_plugin', 'plugin_sharing', 'apps', 'in_app_updates', 'skill_mcp_dependency_install'].flatMap((name) => ['-c', `features.${name}=false`])];
+  const child = spawn('codex', ['app-server', '-c', `model_providers.mage-fake={name="Fake",base_url="http://127.0.0.1:${port}/v1",env_key="MAGE_FAKE_KEY",wire_api="responses"}`, '-c', 'model_provider="mage-fake"', ...offline], { env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
   const replies = new Map();
   let buffer = '';
   child.stdout.setEncoding('utf8');

@@ -33,7 +33,23 @@ export function settingsWithoutConversation(settings: AppSettings, conversationI
   };
 }
 
-export type HistoryActions = Pick<WorkbenchState, 'saveChatProject' | 'deleteChatProject' | 'assignChatProject' | 'loadConversationHistory' | 'togglePinnedConversation' | 'setConversationArchived' | 'ensureProjectOrder' | 'moveProject' | 'toggleProjectCollapsed' | 'toggleBranchCollapsed'>;
+// Los ajustes con la conversación `fromId` renombrada a `toId` en su proyecto y en las fijadas, en el mismo sitio.
+// Devuelve los mismos ajustes si no cambia nada.
+export function settingsWithRenamedConversation(settings: AppSettings, ids: { readonly fromId: string; readonly toId: string }): AppSettings {
+  const touched = settings.pinnedConversations.includes(ids.fromId) || settings.chatProjects.some((p) => p.sessionIds.includes(ids.fromId));
+  if (ids.fromId === ids.toId || !touched) return settings;
+  return {
+    ...settings,
+    chatProjects: settings.chatProjects.map((p) => (p.sessionIds.includes(ids.fromId) ? { ...p, sessionIds: withIdRenamed(p.sessionIds, ids) } : p)),
+    pinnedConversations: withIdRenamed(settings.pinnedConversations, ids),
+  };
+}
+
+function withIdRenamed(list: readonly string[], ids: { readonly fromId: string; readonly toId: string }): readonly string[] {
+  return [...new Set(list.map((id) => (id === ids.fromId ? ids.toId : id)))];
+}
+
+export type HistoryActions = Pick<WorkbenchState, 'saveChatProject' | 'deleteChatProject' | 'assignChatProject' | 'loadConversationHistory' | 'togglePinnedConversation' | 'togglePinnedProject' | 'setConversationArchived' | 'ensureProjectOrder' | 'moveProject' | 'toggleProjectCollapsed' | 'toggleBranchCollapsed'>;
 
 export interface HistoryDeps {
   readonly mage: MageApi;
@@ -57,6 +73,7 @@ export function createHistoryActions(deps: HistoryDeps): HistoryActions {
         settings: {
           ...s.settings,
           chatProjects: s.settings.chatProjects.filter((p) => p.id !== projectId),
+          pinnedProjects: withIdPresence(s.settings.pinnedProjects, projectId, false),
           projectOrder: s.settings.projectOrder.filter((key) => key !== `p:${projectId}`),
           collapsedProjects: s.settings.collapsedProjects.filter((key) => key !== `p:${projectId}`),
         },
@@ -89,6 +106,13 @@ export function createHistoryActions(deps: HistoryDeps): HistoryActions {
       }));
       deps.persistSettings();
       deps.persistTabs();
+    },
+
+    // Fija o desfija un proyecto: sale arriba de los proyectos (el orden manual se conserva dentro de los fijados).
+    togglePinnedProject: (projectId) => {
+      const pin = !get().settings.pinnedProjects.includes(projectId);
+      set((s) => ({ settings: { ...s.settings, pinnedProjects: withIdPresence(s.settings.pinnedProjects, projectId, pin) } }));
+      deps.persistSettings();
     },
 
     // Guarda arriba los proyectos que aún no tenían sitio en el orden manual. Sin nada que cambiar no hace nada

@@ -10,10 +10,11 @@ export interface OpenRowDeps {
   readonly active: { readonly id: string; readonly providerId: string } | undefined;
 }
 
-export function openSidebarRow(row: SidebarRow, deps: OpenRowDeps): void {
+// Termina con la conversación ya abierta y activa: quien abre puede seguir sobre su pestaña (abrir su búsqueda).
+export async function openSidebarRow(row: SidebarRow, deps: OpenRowDeps): Promise<void> {
   if (row.kind === 'tab') {
     deps.setActiveTab(row.tab.id);
     return;
   }
-  void deps.openConversation(row.item, accountToOpenWith(row, deps.active));
+  await deps.openConversation(row.item, accountToOpenWith(row, deps.active));
 }

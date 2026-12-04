@@ -13,6 +13,14 @@ describe('resolveReopenedTabPrefs', () => {
     expect(prefs).toEqual({ model: 'opus', effort: 'high', permissionMode: 'plan' });
   });
 
+  it('resolveReopenedTabPrefs_migradaConTramos_losPasaSaneados', () => {
+    const answeredBy = [{ provider: 'claude', untilMs: 100 }, { provider: '', untilMs: 5 }];
+
+    const prefs = resolveReopenedTabPrefs({ ...BASE, indexPrefs: { model: 'gpt', answeredBy } });
+
+    expect(prefs.answeredBy).toEqual([{ provider: 'claude', untilMs: 100 }]);
+  });
+
   it('resolveReopenedTabPrefs_indiceSinEffort_noPoneEffort', () => {
     const prefs = resolveReopenedTabPrefs({ ...BASE, indexPrefs: { model: 'opus' } });
 

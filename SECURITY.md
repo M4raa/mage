@@ -75,8 +75,10 @@ por parte del proyecto. Las peticiones que hace Mage por su cuenta están todas 
 
 ## Conexiones que hace Mage por su cuenta
 
-Los CLI que lanza Mage hablan con su fabricante como lo harían en tu terminal. Aparte de eso, el proceso
-principal de Mage hace estas peticiones:
+Los CLI que lanza Mage hablan con su fabricante como lo harían en tu terminal. Codex continúa una conversación con el
+proveedor que lleva escrito el propio hilo, no con el de la cuenta: por eso lo que Mage lleva a una cuenta de Codex se
+escribe con el proveedor de esa cuenta, y Mage no reanuda en una cuenta un hilo escrito para otro proveedor (lo avisa
+sin mandar nada). Aparte de eso, el proceso principal de Mage hace estas peticiones:
 
 | Para qué | A dónde | Qué envía | Cuándo |
 |---|---|---|---|

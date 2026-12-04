@@ -30,6 +30,7 @@ import {
   nestDelegatedRows,
   normalizeFolderKey,
   orderProjectGroups,
+  pinProjectsFirst,
   withNewProjectKeys,
   type ProjectGroup,
   type SidebarGroups,
@@ -305,6 +306,39 @@ describe('groupSidebarRows', () => {
     expect(groups.projects).toEqual([]);
   });
 
+  it('groupSidebarRows_pinnedProject_goesFirstAmongProjectsKeepingTheManualOrderInside', () => {
+    const projects = [project({ id: 'p1', name: 'Uno' }), project({ id: 'p2', name: 'Dos' }), project({ id: 'p3', name: 'Tres' })];
+    const order = ['p:p1', 'p:p2', 'p:p3'];
+
+    const groups = groupSidebarRows([], groupCtx({ projects, projectOrder: order, pinnedProjectIds: new Set(['p3', 'p2']) }));
+
+    expect(groups.projects.map((group) => group.key)).toEqual(['p:p2', 'p:p3', 'p:p1']);
+  });
+
+  it('groupSidebarRows_noPinnedProjects_keepsTheManualOrder', () => {
+    const projects = [project({ id: 'p1' }), project({ id: 'p2' })];
+
+    const groups = groupSidebarRows([], groupCtx({ projects, projectOrder: ['p:p2', 'p:p1'] }));
+
+    expect(groups.projects.map((group) => group.key)).toEqual(['p:p2', 'p:p1']);
+  });
+
+  it('groupSidebarRows_pinnedProjectWithoutRows_staysFirstAndCountsZero', () => {
+    const projects = [project({ id: 'p1' }), project({ id: 'p2' })];
+
+    const groups = groupSidebarRows([], groupCtx({ projects, projectOrder: ['p:p1', 'p:p2'], pinnedProjectIds: new Set(['p2']) }));
+
+    expect(groups.projects.map((group) => group.key)).toEqual(['p:p2', 'p:p1']);
+    expect(projectCounts(groups, {}).get('p:p2')).toBe(0);
+  });
+
+  it('pinProjectsFirst_noneOrEmptySet_returnsSameOrder', () => {
+    const groups = [{ key: 'p:a', project: project({ id: 'a' }), rows: [] }, { key: 'p:b', project: project({ id: 'b' }), rows: [] }];
+
+    expect(pinProjectsFirst(groups, undefined).map((group) => group.key)).toEqual(['p:a', 'p:b']);
+    expect(pinProjectsFirst(groups, new Set()).map((group) => group.key)).toEqual(['p:a', 'p:b']);
+  });
+
   it('groupSidebarRows_conversacionEnLaCarpetaDelProyectoCreadaFuera_vaSuelta', () => {
     const user = project({ cwd: 'C:\\vg\\proyecto-a' });
     const row = historyRow();
@@ -504,6 +538,51 @@ describe('applySidebarFilter', () => {
 
     expect(idsOf(result.rows)).toEqual(['a']);
     expect(idsOf(result.archived)).toEqual(['b']);
+  });
+
+  it('applySidebarFilter_contentMatch_keepsRowWhoseTitleDoesNotMatch', () => {
+    const rows = [
+      historyRow({ sessionId: 'a', title: 'Arreglar login' }),
+      historyRow({ sessionId: 'b', title: 'Otra cosa' }),
+      historyRow({ sessionId: 'c', title: 'Una más' }),
+    ];
+
+    const result = applySidebarFilter(rows, { ...EMPTY_SIDEBAR_FILTER, query: 'login' }, fctx({ contentMatchIds: new Set(['c']) }));
+
+    expect(idsOf(result.rows)).toEqual(['a', 'c']);
+  });
+
+  it('applySidebarFilter_contentMatchOnTab_usesTheConversationIdOfTheTab', () => {
+    const rows = [tabRow('t1', 'Sin relación'), tabRow('t2', 'Tampoco')];
+
+    const result = applySidebarFilter(rows, { ...EMPTY_SIDEBAR_FILTER, query: 'login' }, fctx({ contentMatchIds: new Set(['sess-1']), sessionIdByChat: { t1: 'sess-1' } }));
+
+    expect(idsOf(result.rows)).toEqual(['t1']);
+  });
+
+  it('applySidebarFilter_contentMatchOnArchived_goesToArchived', () => {
+    const rows = [historyRow({ sessionId: 'a', title: 'Otra cosa' })];
+
+    const result = applySidebarFilter(rows, { ...EMPTY_SIDEBAR_FILTER, query: 'login' }, fctx({ archivedIds: new Set(['a']), contentMatchIds: new Set(['a']) }));
+
+    expect(idsOf(result.rows)).toEqual([]);
+    expect(idsOf(result.archived)).toEqual(['a']);
+  });
+
+  it('applySidebarFilter_contentMatchesWithEmptyQuery_areIgnored', () => {
+    const rows = [historyRow({ sessionId: 'a', title: 'Una' }), historyRow({ sessionId: 'b', title: 'Otra' })];
+
+    const result = applySidebarFilter(rows, EMPTY_SIDEBAR_FILTER, fctx({ contentMatchIds: new Set(['a']) }));
+
+    expect(idsOf(result.rows)).toEqual(['a', 'b']);
+  });
+
+  it('applySidebarFilter_titleWithAccentAndQueryWithout_matches', () => {
+    const rows = [historyRow({ sessionId: 'a', title: 'Configuración del módulo' }), historyRow({ sessionId: 'b', title: 'Otra' })];
+
+    const result = applySidebarFilter(rows, { ...EMPTY_SIDEBAR_FILTER, query: 'CONFIGURACION' }, fctx());
+
+    expect(idsOf(result.rows)).toEqual(['a']);
   });
 
   it('applySidebarFilter_hiddenCount_countsScopeAndQueryButNotArchived', () => {

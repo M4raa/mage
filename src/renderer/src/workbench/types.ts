@@ -3,6 +3,7 @@
 // tipos en la frontera (accountView.ts / engineBlocks.ts).
 
 import type { AskQuestion } from '@shared/askUserQuestion';
+import type { ProviderSegment } from '@shared/conversationIndex';
 import type { PermissionScope, SessionPlugin } from '@shared/events';
 import type { ArtifactDraft, ArtifactPublication } from '@shared/artifacts';
 import type { DelegationCard, DelegationDraft } from '@shared/delegationCards';
@@ -115,6 +116,9 @@ export interface Tab {
   readonly prNumber?: number;
   readonly prDismissed?: number;
   readonly prAutoFix?: boolean;
+  // Conversación migrada de proveedor: hasta cuándo respondió cada proveedor anterior (lo escribe main al migrar). El
+  // icono de cada mensaje del modelo sale de aquí; ausente, todos llevan el de la pestaña.
+  readonly answeredBy?: readonly ProviderSegment[];
   // Casilla «Worktree» desmarcada antes del primer mensaje (marcada por defecto en un repo git). No se persiste: solo
   // decide al arrancar la primera sesión.
   readonly worktreeOff?: boolean;

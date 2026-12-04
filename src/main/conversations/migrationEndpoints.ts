@@ -2,8 +2,10 @@ import { join } from 'node:path';
 import type { AccountProviderId } from '@shared/accounts';
 import { adaptCodexLine, codexTurnsToLines, type CodexTurn } from '@shared/codexTranscript';
 import type { NeutralConversation } from '@shared/neutralConversation';
+import type { TranscriptEntry } from '@shared/transcripts';
 import { localized, UserFacingError } from '@shared/i18n/localizedText';
 import { resolveTranscriptPath } from '../transcripts/transcriptPath';
+import { isRecord } from '../engine/jsonRpc';
 import type { AgyHistoryService } from './agyHistory';
 import { agyStepsToLines } from './agyHistory';
 import type { AgyDbContent } from './nativeWriters';
@@ -18,6 +20,7 @@ import type { ConversationRef, ConversationSink, ConversationSource, MigrationEn
 // formato nativo y cómo retirarla. Todo el acceso a disco, a SQLite y al CLI de Codex llega inyectado.
 
 export interface MigrationEndpointDeps {
+  readonly exists: (path: string) => boolean;
   readonly readText: (path: string) => string;
   readonly writeText: (path: string, text: string) => void; // crea las carpetas que falten
   readonly copyFile: (from: string, to: string) => void; // crea las carpetas que falten
@@ -25,10 +28,16 @@ export interface MigrationEndpointDeps {
   readonly nowMs: () => number;
   readonly newId: () => string;
   readonly claude: {
+    // La rama activa de la transcripción, la que ve el usuario: tras un rebobinado el .jsonl conserva la descartada.
+    readonly readActiveBranch: (path: string, pendingCutUuid: string | null) => Promise<readonly TranscriptEntry[]>;
+    // Rebobinado aún sin mensaje nuevo: el corte que guarda main para esa conversación, o null.
+    readonly pendingCutOf: (sessionId: string) => string | null;
     readonly deleteConversation: (ref: ConversationRef) => void;
   };
   readonly codex: {
     readonly homeOf: (accountDir: string) => string;
+    // El proveedor con el que Mage lanza esa cuenta (`codexModelProviderFor`).
+    readonly providerOf: (accountDir: string) => string;
     readonly history: Pick<CodexHistoryService, 'findRollout' | 'hasSegments'>;
     readonly listTurns: (home: string, threadId: string) => Promise<readonly CodexTurn[]>;
     readonly deleteThread: (home: string, threadId: string) => Promise<void>;
@@ -55,14 +64,35 @@ function missing(what: string, id: string): never {
   throw new UserFacingError(localized('errors.conversations.sourceMissing', { provider: what, id }));
 }
 
+// Líneas JSON de un fichero que su CLI puede estar escribiendo todavía: una última línea sin salto final que no se lee
+// es una escritura a medias (la sesión se acaba de parar para migrar) y se deja fuera, como al pintarla. Cualquier
+// otra línea dañada es corrupción y se dice cuál.
+function parseJsonLines(text: string, provider: string): unknown[] {
+  const lines = text.split('\n');
+  const parsed: unknown[] = [];
+  lines.forEach((line, index) => {
+    if (line.trim().length === 0) return;
+    try {
+      parsed.push(JSON.parse(line));
+    } catch {
+      if (index === lines.length - 1) return;
+      throw new UserFacingError(localized('errors.conversations.sourceLineCorrupt', { provider, line: String(index + 1) }));
+    }
+  });
+  return parsed;
+}
+
 // --- Claude ---------------------------------------------------------------------------------------------------------
 
 function claudeEndpoints(deps: MigrationEndpointDeps): MigrationEndpoints {
   const pathOf = (ref: ConversationRef): string => resolveTranscriptPath(ref.accountDir, ref.cwd, ref.sessionId);
   const source: ConversationSource = {
+    // Se lee como al pintarla: la rama activa, con el corte de un rebobinado pendiente y sin la última línea a medias.
     read: async (ref) => {
-      const lines = deps.readText(pathOf(ref)).split('\n').filter((line) => line.trim().length > 0).map((line) => JSON.parse(line) as unknown);
-      return neutralFromLines(lines, { cwd: ref.cwd, title: '' });
+      const path = pathOf(ref);
+      if (!deps.exists(path)) missing('Claude', ref.sessionId);
+      const entries = await deps.claude.readActiveBranch(path, deps.claude.pendingCutOf(ref.sessionId));
+      return neutralFromLines(entries.map((entry) => entry.raw), { cwd: ref.cwd, title: '' });
     },
     remove: async (ref) => deps.claude.deleteConversation(ref),
   };
@@ -82,8 +112,7 @@ function claudeEndpoints(deps: MigrationEndpointDeps): MigrationEndpoints {
 
 function codexEndpoints(deps: MigrationEndpointDeps): MigrationEndpoints {
   const rolloutOf = (ref: ConversationRef): string => deps.codex.history.findRollout(deps.codex.homeOf(ref.accountDir), ref.sessionId) ?? missing('Codex', ref.sessionId);
-  const rolloutLines = (path: string): unknown[] =>
-    deps.readText(path).split('\n').filter((line) => line.trim().length > 0).map((line) => adaptCodexLine(JSON.parse(line)));
+  const rolloutLines = (path: string): unknown[] => parseJsonLines(deps.readText(path), 'Codex').map(adaptCodexLine);
   const source: ConversationSource = {
     // Lo mismo que al reabrirla (`codexTranscriptSource`): con revert, los turnos vigentes; sin él, el rollout.
     read: async (ref) => {
@@ -100,7 +129,8 @@ function codexEndpoints(deps: MigrationEndpointDeps): MigrationEndpoints {
       const threadId = deps.newId();
       const home = deps.codex.homeOf(dest.accountDir);
       const now = deps.nowMs();
-      deps.writeText(rolloutPath(home, threadId, now), codexRolloutText(conversation, { threadId, clock: { baseMs: now } }));
+      const modelProvider = deps.codex.providerOf(dest.accountDir);
+      deps.writeText(rolloutPath(home, threadId, now), codexRolloutText(conversation, { threadId, modelProvider, clock: { baseMs: now } }));
       return { sessionId: threadId, configDir: dest.accountDir };
     },
     // Entre cuentas de Codex el rollout se copia tal cual (medido: otro CODEX_HOME vacío lo reanuda), sin pérdida. Con revert no: el original guarda el turno descartado; null → se migra con los turnos vigentes.
@@ -109,6 +139,8 @@ function codexEndpoints(deps: MigrationEndpointDeps): MigrationEndpoints {
       const from = rolloutOf(ref);
       // Un rollout comprimido (.zst) no se copia tal cual (no medido que otro CODEX_HOME lo reanude): se migra leyéndolo.
       if (isCompressedRollout(from)) return null;
+      // Codex reanuda con el proveedor del hilo: uno que no es el de la cuenta destino se reescribe con el suyo.
+      if (rolloutProvider(deps.readText(from)) !== deps.codex.providerOf(dest.accountDir)) return null;
       const home = deps.codex.homeOf(dest.accountDir);
       if (deps.codex.history.findRollout(home, ref.sessionId) !== null) throw new UserFacingError(localized('errors.conversations.destinationHasConversation', { sessionId: ref.sessionId }));
       deps.copyFile(from, join(home, ...relativeToSessions(from, ref.sessionId)));
@@ -117,6 +149,16 @@ function codexEndpoints(deps: MigrationEndpointDeps): MigrationEndpoints {
     discard: async (ref) => deps.removeFile(rolloutOf(ref)),
   };
   return { source, sink };
+}
+
+// El `model_provider` del `session_meta` (primera línea) de un rollout, o null si no lo declara. Una primera línea
+// dañada lanza, como al leerlo.
+function rolloutProvider(text: string): string | null {
+  const end = text.indexOf('\n');
+  const [first] = parseJsonLines(end === -1 ? text : text.slice(0, end + 1), 'Codex');
+  if (!isRecord(first) || first.type !== 'session_meta' || !isRecord(first.payload)) return null;
+  const provider = first.payload.model_provider;
+  return typeof provider === 'string' ? provider : null;
 }
 
 // `sessions/AAAA/MM/DD/<fichero>` de un rollout, a partir de su ruta absoluta (la misma carpeta de fecha en el destino).

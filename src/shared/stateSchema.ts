@@ -54,6 +54,8 @@ export const PERSISTED_TAB_SCHEMA = z.object({
   prNumber: z.number().int().positive().optional().catch(undefined),
   prDismissed: z.number().int().positive().optional().catch(undefined),
   prAutoFix: z.boolean().optional().catch(undefined),
+  // Tramos de una conversación migrada de proveedor (ver `ConversationPrefs.answeredBy`). Raros: se pierden, no la pestaña.
+  answeredBy: z.array(z.object({ provider: z.string().min(1), untilMs: z.number().int().nonnegative() })).optional().catch(undefined),
 });
 
 // Árbol de división del centro: N paneles anidando divisiones binarias (generaliza `splitTabId`/`splitDirection`,

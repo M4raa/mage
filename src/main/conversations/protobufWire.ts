@@ -61,15 +61,22 @@ export function parseProtobuf(buffer: Uint8Array): readonly WireField[] | null {
 
 const decoder = new TextDecoder('utf-8', { fatal: true });
 
-// Texto UTF-8 imprimible, o null si los bytes son otra cosa (un mensaje anidado, binario).
-export function asText(bytes: Uint8Array): string | null {
+// Texto UTF-8 válido, o null si no lo es o está vacío.
+function utf8Text(bytes: Uint8Array): string | null {
   if (bytes.length === 0) return null;
   try {
-    const text = decoder.decode(bytes);
-    return /[\u0000-\u0008\u000e-\u001f]/.test(text) ? null : text;
+    return decoder.decode(bytes);
   } catch {
     return null;
   }
+}
+
+// Texto UTF-8 imprimible, o null si los bytes son otra cosa (un mensaje anidado, binario). Es la heurística para un
+// campo de tipo desconocido; un campo que se sabe de texto se lee con `textAt`, que acepta caracteres de control (un
+// NUL o los colores ANSI de la salida de un comando son texto).
+export function asText(bytes: Uint8Array): string | null {
+  const text = utf8Text(bytes);
+  return text === null || /[\u0000-\u0008\u000e-\u001f]/.test(text) ? null : text;
 }
 
 // Primer campo `number` de tipo bytes de un mensaje.
@@ -93,7 +100,7 @@ export function textAt(fields: readonly WireField[], path: readonly number[]): s
   const parentPath = path.slice(0, -1);
   const parent = parentPath.length === 0 ? fields : messageAt(fields, parentPath);
   const bytes = parent === null ? null : bytesField(parent, path[path.length - 1]!);
-  return bytes === null ? null : asText(bytes);
+  return bytes === null ? null : utf8Text(bytes);
 }
 
 // Todos los textos legibles de un mensaje, en profundidad (para el resultado de una herramienta, cuyo

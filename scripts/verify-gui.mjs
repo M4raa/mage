@@ -1873,6 +1873,36 @@ const CHECKS = [
     },
   },
   {
+    // Búsqueda de Ajustes por lo que acompaña a la etiqueta: un trozo de la descripción de un ajuste, la pista de una opción
+    // (en otra sección) y un valor que no se traduce («PowerShell») llevan cada uno a su sección y resaltan su ajuste, sin
+    // mayúsculas ni tildes. Llega con Ajustes abierto y lo deja abierto; solo teclea en el buscador.
+    name: 'Ajustes: el buscador encuentra por la descripción y por los valores de un ajuste',
+    state: { settingsSection: ui('settings.sections.about.nav') },
+    async run(page) {
+      const buscador = page.locator('[data-settings-search="input"]');
+      const marca = 'mg-setting-found';
+      const casos = [
+        { consulta: ui('settings.storage.retention.cliHint').slice(0, 40).toUpperCase(), etiqueta: 'settings.storage.retention.label', seccion: 'settings-tab-conversations' },
+        { consulta: ui('settings.storage.closeBehavior.quitHint'), etiqueta: 'settings.storage.closeBehavior.label', seccion: 'settings-tab-window' },
+        { consulta: 'powershell', etiqueta: 'settings.providers.shell.field', seccion: 'settings-tab-providers' },
+      ];
+      const medidos = [];
+      for (const caso of casos) {
+        await buscador.fill(caso.consulta);
+        const resultado = page.locator(`[data-search-result="${caso.etiqueta}"]`);
+        await resultado.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        await resultado.click();
+        const selector = `[data-setting-label="${caso.etiqueta}"]`;
+        await page.waitForFunction(({ selector, marca }) => document.querySelector(selector)?.classList.contains(marca) === true, { selector, marca }, { timeout: CONFIG.actionTimeoutMs });
+        const seccion = await page.evaluate(() => document.querySelector('#settings-title')?.closest('nav')?.querySelector('[aria-selected="true"]')?.id ?? null);
+        medidos.push({ etiqueta: caso.etiqueta, seccion, esperada: caso.seccion });
+      }
+      const dialogos = await page.locator(MODAL).count();
+      const ok = medidos.every((m) => m.seccion === m.esperada) && dialogos === 1;
+      return { ok, detail: `casos=${JSON.stringify(medidos)} dialogos=${dialogos}` };
+    },
+  },
+  {
     // El índice de la búsqueda de Ajustes es una lista a mano: esto avisa del ajuste que nadie añadió. Recorre las
     // secciones en el orden de la navegación y, en cada una, toda etiqueta de ajuste VISIBLE (`data-setting-label`) tiene
     // que estar en el índice de esa sección, y cada entrada del índice tiene que existir en ella. Lo de dentro del detalle
@@ -10426,6 +10456,138 @@ const CHECKS = [
     },
   },
   {
+    // «Continuar en» del aviso de límite PULSADO de verdad: IPC y ficheros reales del HOME de prueba, con el límite
+    // simulado por el reductor real (el mismo evento que manda el CLI). Una conversación de Claude pasa a la otra cuenta
+    // de Claude y de ahí a una de Codex; en cada paso se mide la pestaña, su historia y el aviso. Sin CLI y sin Enter.
+    name: 'Chat: Continuar en del aviso de límite lleva la conversación a la cuenta elegida, con su historia',
+    async run(page, { userDataDir }) {
+      if (HARNESS_HOME === os.homedir()) return { ok: false, notRunnable: true, detail: 'HOME real: no se mueven sus conversaciones' };
+      const previo = await page.evaluate(() => {
+        const s = window.__mageDev.store.getState();
+        return { tabs: s.tabs, activeTabId: s.activeTabId, splitLayout: s.splitLayout, activeAccountId: s.activeAccountId, rateLimitByChat: s.rateLimitByChat, blocksByChat: s.blocksByChat };
+      });
+      const fx = seedProviderHistory({ userDataDir, repoRoot });
+      const transcriptDirs = [];
+      const errores = [];
+      const onConsole = (msg) => { if (msg.type() === 'error') errores.push(msg.text().slice(0, 300)); };
+      page.on('console', onConsole);
+      try {
+        await refreshAccountsUntil(page, fx.codexHome2);
+        await page.evaluate((home) => window.__mageDev.store.setState((st) => ({ accounts: st.accounts.map((a) => (a.id === home ? { ...a, loginStatus: 'logged_in' } : a)) })), fx.codexHome2);
+        const conv = await openSeededClaudeConversation(page, transcriptDirs);
+        const claude = await clickContinueIn(page, { sessionId: conv.sessionId, target: conv.destino, provider: 'claude' });
+        const codex = await clickContinueIn(page, { sessionId: conv.sessionId, target: fx.codexHome2, provider: 'codex' });
+        const medido = { claude, codex, errores };
+        const pasoOk = (paso, cuenta) => paso.cuenta === cuenta && paso.conHistoria && !paso.aviso && paso.pestanas === 1;
+        const ok = pasoOk(claude, conv.destino) && pasoOk(codex, fx.codexHome2) && codex.proveedor === 'codex' && errores.length === 0;
+        return { ok, detail: JSON.stringify(medido) };
+      } finally {
+        page.off('console', onConsole);
+        await page.evaluate((estado) => {
+          window.__mageDev.store.getState().setActiveAccount(estado.activeAccountId);
+          window.__mageDev.store.setState(estado);
+        }, previo);
+        await page.waitForTimeout(CONFIG.settleMs);
+        for (const dir of transcriptDirs) fs.rmSync(dir, { recursive: true, force: true });
+        fx.cleanup();
+      }
+    },
+  },
+  {
+    // Tras migrar una conversación de Claude a Codex (IPC y ficheros reales del HOME de prueba), la respuesta vieja
+    // lleva el icono de Claude y una nueva, el de Codex: el tramo lo guarda main al migrar. La respuesta nueva entra por
+    // el reductor real (un delta como el del CLI): sin CLI y sin Enter.
+    name: 'Chat: tras migrar, cada mensaje enseña el icono del proveedor que lo respondió',
+    async run(page, { userDataDir }) {
+      if (HARNESS_HOME === os.homedir()) return { ok: false, notRunnable: true, detail: 'HOME real: no se migran sus conversaciones' };
+      const previo = await page.evaluate(() => {
+        const s = window.__mageDev.store.getState();
+        return { tabs: s.tabs, activeTabId: s.activeTabId, splitLayout: s.splitLayout, activeAccountId: s.activeAccountId, blocksByChat: s.blocksByChat, streamingIdByChat: s.streamingIdByChat, statusByChat: s.statusByChat };
+      });
+      const fx = seedProviderHistory({ userDataDir, repoRoot });
+      const transcriptDirs = [];
+      try {
+        await refreshAccountsUntil(page, fx.codexHome2);
+        await page.evaluate((home) => window.__mageDev.store.setState((st) => ({ accounts: st.accounts.map((a) => (a.id === home ? { ...a, loginStatus: 'logged_in' } : a)) })), fx.codexHome2);
+        await openSeededClaudeConversation(page, transcriptDirs);
+        await page.evaluate(async (dest) => { const s = window.__mageDev.store.getState(); await s.continueInAccount(s.activeTabId, dest); }, fx.codexHome2);
+        await page.waitForFunction((answer) => {
+          const s = window.__mageDev.store.getState();
+          const t = s.tabs.find((x) => x.id === s.activeTabId);
+          return t?.provider === 'codex' && JSON.stringify(s.blocksByChat[t.id] ?? []).includes(answer);
+        }, CONTINUE_IN_ANSWER, { timeout: CONFIG.actionTimeoutMs });
+        const tramos = await page.evaluate(() => {
+          const dev = window.__mageDev;
+          const tabId = dev.store.getState().activeTabId;
+          dev.store.setState((s) => dev.reduceEvent(s, tabId, { kind: 'stream_delta', text: 'Respuesta de Codex tras migrar' }));
+          const s = dev.store.getState();
+          return { answeredBy: s.tabs.find((t) => t.id === tabId)?.answeredBy ?? null, horas: (s.blocksByChat[tabId] ?? []).filter((b) => b.kind === 'agent').map((b) => b.atMs ?? null) };
+        });
+        await page.waitForFunction(() => document.querySelectorAll('[data-chat-scroller] [data-provider-glyph]').length >= 2, undefined, { timeout: CONFIG.actionTimeoutMs }).catch(() => undefined);
+        const iconos = await page.evaluate(() => [...document.querySelectorAll('[data-chat-scroller] [data-provider-glyph]')].map((n) => n.getAttribute('data-provider-glyph')));
+        const ok = iconos.length === 2 && iconos[0] === 'claude' && iconos[1] === 'codex' && tramos.answeredBy?.[0]?.provider === 'claude';
+        return { ok, detail: JSON.stringify({ iconos, tramos }) };
+      } finally {
+        await page.evaluate((estado) => {
+          window.__mageDev.store.getState().setActiveAccount(estado.activeAccountId);
+          window.__mageDev.store.setState(estado);
+        }, previo);
+        await page.waitForTimeout(CONFIG.settleMs);
+        for (const dir of transcriptDirs) fs.rmSync(dir, { recursive: true, force: true });
+        fx.cleanup();
+      }
+    },
+  },
+  {
+    // Buscar, fijar y migrar encadenados sobre la MISMA conversación de Claude (fichero e IPC reales del HOME de prueba): el
+    // buscador del lateral la encuentra por su contenido y pulsarla la abre con Ctrl+F en la coincidencia; su proyecto se
+    // fija con el clic derecho y sube arriba con su chincheta, guardado en disco; fijada también ella, migrarla a Codex deja
+    // el icono de Claude en la respuesta vieja y el de Codex en una nueva (un delta del reductor real), y la migrada sigue
+    // fijada y en su proyecto (lateral y disco). Sin CLI ni Enter; devuelve el estado y los ajustes del disco.
+    name: 'Conversaciones: buscar por contenido, fijar su proyecto y migrarla, en una sola pasada',
+    async run(page, { userDataDir }) {
+      if (HARNESS_HOME === os.homedir()) return { ok: false, notRunnable: true, detail: 'HOME real: no se migran sus conversaciones' };
+      const previo = await page.evaluate(() => {
+        const s = window.__mageDev.store.getState();
+        return { tabs: s.tabs, activeTabId: s.activeTabId, splitLayout: s.splitLayout, activeAccountId: s.activeAccountId, blocksByChat: s.blocksByChat, streamingIdByChat: s.streamingIdByChat, statusByChat: s.statusByChat, settings: s.settings };
+      });
+      const fx = seedProviderHistory({ userDataDir, repoRoot });
+      const transcriptDirs = [];
+      const proyecto = { id: 'vg-pasada-a', otro: 'vg-pasada-b' };
+      try {
+        await refreshAccountsUntil(page, fx.codexHome2);
+        await page.evaluate((home) => window.__mageDev.store.setState((st) => ({ accounts: st.accounts.map((a) => (a.id === home ? { ...a, loginStatus: 'logged_in' } : a)) })), fx.codexHome2);
+        const { sessionId } = await seedClaudeConversation(page, transcriptDirs);
+        await page.evaluate(async ({ proyecto, sessionId }) => {
+          const store = window.__mageDev.store;
+          await store.getState().saveChatProject({ id: proyecto.otro, name: 'VG pasada B', instructions: '', cwd: null, sessionIds: [] });
+          await store.getState().saveChatProject({ id: proyecto.id, name: 'VG pasada A', instructions: '', cwd: null, sessionIds: [sessionId] });
+          const delante = [`p:${proyecto.otro}`, `p:${proyecto.id}`];
+          store.setState((s) => ({ settings: { ...s.settings, pinnedProjects: [], projectOrder: [...delante, ...s.settings.projectOrder.filter((key) => !delante.includes(key))] } }));
+        }, { proyecto, sessionId });
+        const busqueda = await openContentResultAtMatch(page, { sessionId, termino: CONTENT_PASS_TERM, total: 1 });
+        await page.locator('[data-chat-sidebar] [data-sidebar-search]').fill('');
+        const fijar = await pinProjectFromSidebar(page, proyecto.id);
+        await page.evaluate((id) => window.__mageDev.store.getState().togglePinnedConversation(id), sessionId);
+        const migrar = await migrateActiveToCodexWithGlyphs(page, fx.codexHome2);
+        const conserva = await measureMigratedKeepsProjectAndPin(page, { origen: sessionId, projectId: proyecto.id });
+        const ok = busqueda.ok && fijar.ok && migrar.ok && conserva.ok;
+        return { ok, detail: JSON.stringify({ busqueda, fijar, migrar, conserva }) };
+      } finally {
+        await page.locator('[data-chat-sidebar] [data-sidebar-search]').fill('');
+        await page.evaluate(async (estado) => {
+          const store = window.__mageDev.store;
+          store.getState().setActiveAccount(estado.activeAccountId);
+          store.setState(estado);
+          await window.mage.saveSettings(estado.settings);
+        }, previo);
+        await page.waitForTimeout(CONFIG.settleMs);
+        for (const dir of transcriptDirs) fs.rmSync(dir, { recursive: true, force: true });
+        fx.cleanup();
+      }
+    },
+  },
+  {
     // Tres reportes del usuario sobre las barras de iconos, medidos juntos porque comparten estado:
     //  - "la de la izquierda es mas gorda, iguala el ancho a la de la derecha";
     //  - "se pueden duplicar iconos de herramientas, solo puede haber uno";
@@ -14536,6 +14698,98 @@ const CHECKS = [
     },
   },
   {
+    // El buscador del lateral busca también en el CONTENIDO de las conversaciones (mensajes del usuario y del modelo; no
+    // herramientas ni pensamiento), leído por main de transcripciones reales del runtime propio sembradas en el perfil
+    // aislado. La conversación cuyo título coincide sale sin trozo y las que coinciden por contenido, con el trozo y la
+    // palabra resaltada, sin distinguir mayúsculas ni tildes; la que solo la lleva en una herramienta no sale. No abre
+    // ninguna conversación ni lanza ningún CLI: sustituye el historial del store y lo devuelve al acabar.
+    name: 'Conversaciones: el buscador del lateral encuentra por el contenido con el trozo resaltado',
+    async run(page, { userDataDir, runDir }) {
+      const palabra = 'pimpinela';
+      const cwd = path.join(runDir, 'vg-contenido');
+      const carpeta = path.join(userDataDir, 'runtime', 'projects', encodeProjectFolderName(cwd));
+      const linea = (tipo, uuid, contenido) => JSON.stringify({ type: tipo, uuid, parentUuid: null, isSidechain: false, timestamp: new Date().toISOString(), message: { role: tipo, content: contenido } });
+      const conversaciones = {
+        vgcontenta: { titulo: 'Revisión de facturas', lineas: [linea('user', 'a1', 'Revisa la factura'), linea('assistant', 'a2', [{ type: 'text', text: `La ${palabra} aparece en la línea tres del informe` }])] },
+        vgcontentu: { titulo: 'Plan de migración', lineas: [linea('user', 'u1', `Prepara la ${palabra.toUpperCase()} para mañana`), linea('assistant', 'u2', [{ type: 'text', text: 'Hecho' }])] },
+        vgcontentt: {
+          titulo: 'Notas varias',
+          lineas: [
+            linea('user', 't1', 'Lista el directorio'),
+            linea('assistant', 't2', [{ type: 'thinking', thinking: `pensando en la ${palabra}` }, { type: 'tool_use', id: 'tool1', name: 'Bash', input: { command: `grep ${palabra}` } }]),
+            linea('user', 't3', [{ type: 'tool_result', tool_use_id: 'tool1', content: `resultado con ${palabra}` }]),
+          ],
+        },
+      };
+      fs.mkdirSync(carpeta, { recursive: true });
+      for (const [id, { lineas }] of Object.entries(conversaciones)) fs.writeFileSync(path.join(carpeta, `${id}.jsonl`), `${lineas.join('\n')}\n`, 'utf8');
+      await page.evaluate(({ conversaciones, palabra, cwd }) => {
+        const store = window.__mageDev.store;
+        const antes = { conversationHistory: store.getState().conversationHistory, allConversationHistory: store.getState().allConversationHistory, loadConversationHistory: store.getState().loadConversationHistory };
+        const cuenta = store.getState().activeAccountId;
+        const items = [
+          ...Object.entries(conversaciones).map(([sessionId, { titulo }]) => ({ sessionId, configDir: cuenta, cwd, title: titulo, updatedAtMs: Date.now(), sizeBytes: 500, isScheduled: false })),
+          { sessionId: 'vgcontentn', configDir: cuenta, cwd, title: `Receta de ${palabra}`, updatedAtMs: Date.now(), sizeBytes: 500, isScheduled: false },
+        ];
+        store.setState({ loadConversationHistory: async () => undefined, conversationHistory: items, allConversationHistory: items.map((item) => ({ accountId: cuenta, item })) });
+        window.__vgContenidoAntes = antes;
+      }, { conversaciones, palabra, cwd });
+      try {
+        const buscador = page.locator('[data-chat-sidebar] [data-sidebar-search]');
+        const trozo = (id) => page.locator(`[data-history-session="${id}"] [data-content-snippet]`);
+        const inicio = Date.now();
+        await buscador.fill(palabra);
+        await trozo('vgcontenta').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        await trozo('vgcontentu').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const primerResultadoMs = Date.now() - inicio;
+        await page.locator('[data-content-search="searching"]').waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+        await page.screenshot({ path: path.join(runDir, 'conversaciones-busqueda-contenido.png') });
+        const medido = await page.evaluate((palabra) => {
+          const texto = (id) => document.querySelector(`[data-history-session="${id}"]`)?.closest('[data-sidebar-row]') ?? null;
+          const detalle = (id) => {
+            const row = texto(id);
+            const snippet = row?.querySelector('[data-content-snippet]') ?? null;
+            return { fila: row !== null, rol: snippet?.getAttribute('data-content-snippet') ?? null, marca: snippet?.querySelector('mark')?.textContent ?? null, texto: snippet?.textContent ?? null };
+          };
+          return { asistente: detalle('vgcontenta'), usuario: detalle('vgcontentu'), herramientas: detalle('vgcontentt'), titulo: detalle('vgcontentn'), palabra };
+        }, palabra);
+        const total = await page.locator('[data-chat-sidebar] [data-history-session]').count();
+        // Mayúsculas y tildes no importan: la misma búsqueda, escrita distinta, da las mismas dos conversaciones.
+        await buscador.fill('PÍMPINELA');
+        await page.waitForFunction(() => document.querySelectorAll('[data-chat-sidebar] [data-content-snippet]').length === 2, undefined, { timeout: CONFIG.actionTimeoutMs });
+        const acentos = await page.locator('[data-chat-sidebar] [data-content-snippet]').count();
+        await buscador.fill('');
+        const sinFiltro = await page.locator('[data-chat-sidebar] [data-content-snippet]').count();
+        const ok =
+          medido.asistente.fila && medido.asistente.rol === 'assistant' && medido.asistente.marca?.toLowerCase() === palabra && medido.asistente.texto.includes('línea tres') &&
+          medido.usuario.fila && medido.usuario.rol === 'user' && medido.usuario.marca === palabra.toUpperCase() &&
+          !medido.herramientas.fila && medido.titulo.fila && medido.titulo.rol === null &&
+          total === 3 && acentos === 2 && sinFiltro === 0;
+        return { ok, detail: `primerResultadoMs=${primerResultadoMs} total=${total} acentos=${acentos} sinFiltro=${sinFiltro} medido=${JSON.stringify(medido)}` };
+      } finally {
+        await page.evaluate(() => {
+          const antes = window.__vgContenidoAntes;
+          window.__mageDev.store.setState({ ...antes });
+          delete window.__vgContenidoAntes;
+        });
+        fs.rmSync(carpeta, { recursive: true, force: true });
+      }
+    },
+  },
+  {
+    // Pulsar un resultado del buscador del lateral que entró por el CONTENIDO abre la conversación con su Ctrl+F puesto en el
+    // término y en la primera coincidencia, resaltada y a la vista. La coincidencia es una pregunta muy anterior a la cola de
+    // la conversación grande sintética, que se pinta antes: hace falta la conversación entera y abrir el tramo que la contiene.
+    // Sin CLI ni envío (la pestaña reabierta no tiene sesión viva); cierra lo que abre y restaura el historial.
+    name: 'Conversaciones: un resultado por contenido abre la conversación en la coincidencia',
+    async run(page) {
+      return withLargeConversationInSidebar(page, async ({ sessionId }) => {
+        const medido = await openContentResultAtMatch(page, { sessionId, termino: LARGE_CONVERSATION_EARLY_QUESTION, total: 1 });
+        return { ok: medido.ok, detail: JSON.stringify(medido) };
+      });
+    },
+  },
+  {
     name: 'I: Historial agrupa chats en proyectos con reglas y aplicación',
     async run(page) {
       await page.locator('[data-chat-sidebar] [data-sidebar-new-project]').click();
@@ -14769,6 +15023,73 @@ const CHECKS = [
           medido.filasConPeso === 0 &&
           medido.filas >= 4;
         return { ok, detail: JSON.stringify(medido) };
+      } finally {
+        await restoreSidebar(page, previo);
+      }
+    },
+  },
+  {
+    // Fijar con el clic derecho: una conversación (el menú de siempre; pasa a «Fijadas» y vuelve a su proyecto al quitarla) y
+    // un proyecto (clic derecho en su cabecera; sale arriba de los proyectos con su chincheta y vuelve a su sitio). Lo fijado
+    // se guarda en los ajustes del disco. Termina sin nada fijado. Historial sintético por el puente: no abre pestañas.
+    name: 'Conversaciones: fijar una conversación o un proyecto con el clic derecho',
+    async run(page) {
+      const previo = await seedSidebar(page);
+      const otroProyecto = { id: 'vg-pin-b', key: 'p:vg-pin-b' };
+      const enDisco = (clave) => page.evaluate(async (c) => (await window.mage.loadSettings())[c], clave);
+      const esperarDisco = async (clave, id, esperada) => {
+        for (let intento = 0; intento < 10; intento += 1) {
+          if ((await enDisco(clave)).includes(id) === esperada) return esperada;
+          await page.waitForTimeout(CONFIG.settleMs);
+        }
+        return (await enDisco(clave)).includes(id);
+      };
+      const ordenProyectos = () => page.evaluate(() => [...document.querySelectorAll('[data-sidebar-group="project"]')].map((n) => n.getAttribute('data-chat-project')));
+      try {
+        await page.evaluate((proyecto) => {
+          const store = window.__mageDev.store;
+          store.setState((s) => ({ settings: { ...s.settings, pinnedConversations: [], pinnedProjects: [], projectOrder: [], chatProjects: [...s.settings.chatProjects, { id: proyecto.id, name: 'proyecto-b', instructions: '', cwd: null, sessionIds: [] }] } }));
+        }, otroProyecto);
+        const cabeceraA = page.locator(SIDEBAR_PROJECT_HEADER);
+        await cabeceraA.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        if ((await cabeceraA.getAttribute('aria-expanded')) !== 'true') await cabeceraA.click();
+        const cabeceraB = page.locator(`[data-project-key="${otroProyecto.key}"]`);
+        await cabeceraB.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const antes = await ordenProyectos();
+
+        // Conversación: clic derecho → «Fijar» → sale en «Fijadas»; clic derecho → «Quitar de fijadas» → vuelve a su proyecto.
+        const fila = page.locator('[data-history-session="vg-q02-p1"]');
+        await fila.click({ button: 'right' });
+        await page.getByRole('menuitem', { name: ui('sidebar.contextMenu.pin') }).click();
+        await page.locator('[data-sidebar-group="pinned"] [data-history-session="vg-q02-p1"]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const conversacionEnDisco = await esperarDisco('pinnedConversations', 'vg-q02-p1', true);
+        await page.locator('[data-history-session="vg-q02-p1"]').click({ button: 'right' });
+        await page.getByRole('menuitem', { name: ui('sidebar.contextMenu.unpin') }).click();
+        await page.locator('[data-sidebar-group="project"] [data-history-session="vg-q02-p1"]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const conversacionDesfijadaEnDisco = !(await esperarDisco('pinnedConversations', 'vg-q02-p1', false));
+
+        // Proyecto: clic derecho en su cabecera → «Fijar» → sube arriba y lleva su chincheta; «Quitar de fijadas» lo devuelve.
+        await cabeceraB.click({ button: 'right' });
+        await page.locator('[data-project-menu="pin"]').click();
+        await page.waitForFunction((id) => document.querySelector('[data-sidebar-group="project"]')?.getAttribute('data-chat-project') === id, otroProyecto.id, { timeout: CONFIG.actionTimeoutMs });
+        const fijado = await ordenProyectos();
+        const chincheta = await page.locator(`[data-chat-project="${otroProyecto.id}"] [data-project-pinned]`).count();
+        const proyectoEnDisco = await esperarDisco('pinnedProjects', otroProyecto.id, true);
+        await cabeceraB.click({ button: 'right' });
+        const textoDesfijar = (await page.locator('[data-project-menu="pin"]').innerText()).trim();
+        await page.locator('[data-project-menu="pin"]').click();
+        await page.waitForFunction((id) => document.querySelector('[data-sidebar-group="project"]')?.getAttribute('data-chat-project') !== id, otroProyecto.id, { timeout: CONFIG.actionTimeoutMs });
+        const desfijado = await ordenProyectos();
+        const sinChincheta = await page.locator('[data-project-pinned]').count();
+        const proyectoDesfijadoEnDisco = !(await esperarDisco('pinnedProjects', otroProyecto.id, false));
+
+        const ok =
+          antes[0] === SIDEBAR_PROJECT.id && antes.includes(otroProyecto.id) &&
+          conversacionEnDisco && conversacionDesfijadaEnDisco &&
+          fijado[0] === otroProyecto.id && chincheta === 1 && proyectoEnDisco &&
+          textoDesfijar === ui('sidebar.contextMenu.unpin') &&
+          desfijado.join(',') === antes.join(',') && sinChincheta === 0 && proyectoDesfijadoEnDisco;
+        return { ok, detail: JSON.stringify({ antes, fijado, desfijado, chincheta, sinChincheta, conversacionEnDisco, conversacionDesfijadaEnDisco, proyectoEnDisco, proyectoDesfijadoEnDisco, textoDesfijar }) };
       } finally {
         await restoreSidebar(page, previo);
       }
@@ -19365,6 +19686,88 @@ async function refreshAccountsUntil(page, home) {
   await page.waitForFunction((id) => window.__mageDev.store.getState().accounts.some((a) => a.id === id), home, { timeout: CONFIG.actionTimeoutMs });
 }
 
+const CONTINUE_IN_QUESTION = 'Pregunta vg-continuar';
+const CONTINUE_IN_ANSWER = 'Respuesta vg-continuar';
+
+// Una conversación de Claude de dos mensajes escrita en la cuenta de una pestaña temporal y reabierta del historial. Apunta
+// en `dirs` las carpetas de transcripción de las dos cuentas de Claude (moverla la lleva a la otra) para borrarlas.
+async function openSeededClaudeConversation(page, dirs) {
+  const seeded = await seedClaudeConversation(page, dirs);
+  await page.evaluate(async (id) => {
+    const store = window.__mageDev.store;
+    const item = store.getState().conversationHistory.find((c) => c.sessionId === id);
+    if (item === undefined) throw new Error(`la conversación sembrada no aparece en el historial: ${id}`);
+    await store.getState().openConversation(item);
+  }, seeded.sessionId);
+  await page.waitForFunction(({ id, answer }) => {
+    const s = window.__mageDev.store.getState();
+    const t = s.tabs.find((x) => x.resumeSessionId === id);
+    return t !== undefined && JSON.stringify(s.blocksByChat[t.id] ?? []).includes(answer);
+  }, { id: seeded.sessionId, answer: CONTINUE_IN_ANSWER }, { timeout: CONFIG.actionTimeoutMs });
+  return seeded;
+}
+
+// Una conversación de Claude de dos mensajes (`CONTINUE_IN_QUESTION` y `CONTINUE_IN_ANSWER`) escrita en la cuenta de una
+// pestaña temporal del HOME de prueba y ya en el historial, SIN abrirla. Apunta en `dirs` su carpeta y la de la segunda
+// cuenta de Claude (`destino`) para borrarlas al acabar.
+async function seedClaudeConversation(page, dirs) {
+  await openTemporaryConversation(page);
+  const tab = await page.evaluate(() => {
+    const s = window.__mageDev.store.getState();
+    const active = s.tabs.find((t) => t.id === s.activeTabId);
+    const destino = s.accounts.find((a) => a.providerId === 'claude' && a.id !== active?.accountId && a.loginStatus === 'logged_in')?.id ?? null;
+    return { cwd: active?.cwd ?? '', accountDir: active?.resolvedConfigDir ?? active?.accountId ?? '', destino };
+  });
+  if (tab.cwd.length === 0 || tab.accountDir.length === 0 || tab.destino === null) throw new Error(`sin conversación temporal o sin segunda cuenta de Claude: ${JSON.stringify(tab)}`);
+  const sessionId = randomUUID();
+  const folder = encodeProjectFolderName(tab.cwd);
+  dirs.push(path.join(tab.accountDir, 'projects', folder), path.join(tab.destino, 'projects', folder));
+  const entry = (type, parentUuid, message) => ({ type, uuid: randomUUID(), parentUuid, isSidechain: false, timestamp: new Date().toISOString(), sessionId, cwd: tab.cwd, message });
+  const user = entry('user', null, { role: 'user', content: CONTINUE_IN_QUESTION });
+  const assistant = entry('assistant', user.uuid, { role: 'assistant', model: 'claude-haiku-4-5', content: [{ type: 'text', text: CONTINUE_IN_ANSWER }] });
+  fs.mkdirSync(dirs[dirs.length - 2], { recursive: true });
+  fs.writeFileSync(path.join(dirs[dirs.length - 2], `${sessionId}.jsonl`), `${JSON.stringify(user)}\n${JSON.stringify(assistant)}\n`, 'utf-8');
+  await page.evaluate(async (id) => {
+    const store = window.__mageDev.store;
+    await store.getState().loadConversationHistory();
+    if (!store.getState().conversationHistory.some((c) => c.sessionId === id)) throw new Error(`la conversación sembrada no aparece en el historial: ${id}`);
+  }, sessionId);
+  return { sessionId, destino: tab.destino };
+}
+
+// Simula el límite en la pestaña activa (reductor real), pulsa el destino del aviso y mide adónde fue la conversación.
+// La de Claude conserva su id; la migrada a otro proveedor cambia de id, así que se busca la pestaña activa.
+async function clickContinueIn(page, { sessionId, target, provider }) {
+  await page.evaluate(() => {
+    const dev = window.__mageDev;
+    const tabId = dev.store.getState().activeTabId;
+    dev.store.setState((s) => dev.reduceEvent(s, tabId, { kind: 'rate_limit', summary: '', resetsAtMs: Date.now() + 60 * 60 * 1000 }));
+  });
+  const button = page.locator(`[data-rate-limit-target="${cssAttr(target)}"]`);
+  await button.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+  const botones = await button.count();
+  if (botones !== 1) return { botones };
+  await button.click();
+  await page.waitForFunction(({ dest, kind }) => {
+    const s = window.__mageDev.store.getState();
+    const t = s.tabs.find((x) => x.id === s.activeTabId);
+    return t?.accountId === dest && t.provider === kind;
+  }, { dest: target, kind: provider }, { timeout: CONFIG.actionTimeoutMs }).catch(() => undefined);
+  await page.waitForTimeout(CONFIG.settleMs);
+  return page.evaluate(({ id, answer }) => {
+    const s = window.__mageDev.store.getState();
+    const t = s.tabs.find((x) => x.id === s.activeTabId);
+    return {
+      cuenta: t?.accountId ?? null,
+      proveedor: t?.provider ?? null,
+      conHistoria: t !== undefined && JSON.stringify(s.blocksByChat[t.id] ?? []).includes(answer),
+      aviso: document.querySelectorAll('[data-rate-limit-target]').length > 0,
+      marca: t !== undefined && s.rateLimitByChat[t.id] !== undefined,
+      pestanas: s.tabs.filter((x) => x.resumeSessionId === id || x.id === s.activeTabId).length,
+    };
+  }, { id: sessionId, answer: CONTINUE_IN_ANSWER });
+}
+
 // Cuenta de otro proveedor → su historial en la barra lateral → reabrir una conversación → su transcripción hidratada.
 async function measureProviderHistory(page, { home, sessionId, title, provider }) {
   await refreshAccountsUntil(page, home);
@@ -20002,33 +20405,14 @@ async function measureChatFind(page, tabId) {
   const campo = pane.locator('[data-chat-search] input');
   const contador = pane.locator('[data-chat-search-counter]');
   const leer = async () => (await contador.textContent())?.trim() ?? null;
-  const esperarContador = async (texto) => {
-    await page.waitForFunction(({ tabId, texto }) => document.querySelector(`[data-pane-tab-id="${tabId}"] [data-chat-search-counter]`)?.textContent?.trim() === texto, { tabId, texto }, { timeout: CONFIG.actionTimeoutMs });
-  };
-  // La coincidencia actual, resaltada, dentro de la vista del hilo.
-  const actualVisible = () => page.waitForFunction((tabId) => {
-    const ranges = [...(CSS.highlights.get('mg-chat-search-current') ?? [])];
-    const scroller = document.querySelector(`[data-pane-tab-id="${tabId}"] [data-chat-scroller]`);
-    if (ranges.length !== 1 || scroller === null) return false;
-    const r = ranges[0].getBoundingClientRect();
-    const s = scroller.getBoundingClientRect();
-    return r.height > 0 && r.top >= s.top && r.bottom <= s.bottom;
-  }, tabId, { timeout: CONFIG.actionTimeoutMs }).then(() => true, () => page.evaluate((tabId) => {
-    // Sin la actual a la vista: qué hay, para el informe.
-    const scroller = document.querySelector(`[data-pane-tab-id="${tabId}"] [data-chat-scroller]`);
-    const ranges = [...(CSS.highlights.get('mg-chat-search-current') ?? [])];
-    const s = scroller?.getBoundingClientRect();
-    const r = ranges[0]?.getBoundingClientRect();
-    const filas = [...(scroller?.querySelectorAll('[data-chat-row]') ?? [])].map((el) => el.dataset.rowKey);
-    return { rangos: ranges.length, rango: r === undefined ? null : [Math.round(r.top), Math.round(r.bottom)], vista: s === undefined ? null : [Math.round(s.top), Math.round(s.bottom)],
-      scrollTop: scroller?.scrollTop, alto: scroller?.scrollHeight, ventana: scroller?.closest('[data-chat-rows]')?.dataset.chatRows, primera: filas[0], ultima: filas.at(-1) };
-  }, tabId));
+  const esperarContador = (texto) => waitChatSearchCounter(page, tabId, texto);
+  const actualVisible = () => waitCurrentSearchHitVisible(page, tabId);
   const medido = {};
   await page.keyboard.press('ControlOrMeta+KeyF');
   await campo.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
   medido.enfocado = await campo.evaluate((el) => el === document.activeElement);
   // Una pregunta muy anterior a lo pintado (la vuelta 7 de 3 000).
-  await campo.fill('pregunta 7:');
+  await campo.fill(LARGE_CONVERSATION_EARLY_QUESTION);
   await esperarContador(ui('chat.search.counter', { current: 1, total: 1 }));
   medido.anteriorVisible = await actualVisible();
   const total = LARGE_CONVERSATION_PARAGRAPH_MESSAGES;
@@ -20049,6 +20433,185 @@ async function measureChatFind(page, tabId) {
   await pane.locator('[data-chat-search]').waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
   medido.resaltadosTrasCerrar = await page.evaluate(() => (CSS.highlights.get('mg-chat-search')?.size ?? 0) + (CSS.highlights.get('mg-chat-search-current')?.size ?? 0));
   medido.ok = medido.enfocado && medido.anteriorVisible === true && medido.resaltadas > 0 && medido.ultimaVisible === true && medido.resaltadosTrasCerrar === 0;
+  return medido;
+}
+
+// Una pregunta muy anterior a lo pintado de la conversación grande (la vuelta 7 de 3 000): una sola coincidencia.
+const LARGE_CONVERSATION_EARLY_QUESTION = 'pregunta 7:';
+
+async function waitChatSearchCounter(page, tabId, texto) {
+  await page.waitForFunction(({ tabId, texto }) => document.querySelector(`[data-pane-tab-id="${tabId}"] [data-chat-search-counter]`)?.textContent?.trim() === texto, { tabId, texto }, { timeout: CONFIG.actionTimeoutMs });
+}
+
+// La coincidencia actual de Ctrl+F, resaltada, dentro de la vista del hilo de `tabId`: `true`, o qué hay para el informe.
+function waitCurrentSearchHitVisible(page, tabId) {
+  return page.waitForFunction((tabId) => {
+    const ranges = [...(CSS.highlights.get('mg-chat-search-current') ?? [])];
+    const scroller = document.querySelector(`[data-pane-tab-id="${tabId}"] [data-chat-scroller]`);
+    if (ranges.length !== 1 || scroller === null) return false;
+    const r = ranges[0].getBoundingClientRect();
+    const s = scroller.getBoundingClientRect();
+    return r.height > 0 && r.top >= s.top && r.bottom <= s.bottom;
+  }, tabId, { timeout: CONFIG.actionTimeoutMs }).then(() => true, () => page.evaluate((tabId) => {
+    // Sin la actual a la vista: qué hay, para el informe.
+    const scroller = document.querySelector(`[data-pane-tab-id="${tabId}"] [data-chat-scroller]`);
+    const ranges = [...(CSS.highlights.get('mg-chat-search-current') ?? [])];
+    const s = scroller?.getBoundingClientRect();
+    const r = ranges[0]?.getBoundingClientRect();
+    const filas = [...(scroller?.querySelectorAll('[data-chat-row]') ?? [])].map((el) => el.dataset.rowKey);
+    return { rangos: ranges.length, rango: r === undefined ? null : [Math.round(r.top), Math.round(r.bottom)], vista: s === undefined ? null : [Math.round(s.top), Math.round(s.bottom)],
+      scrollTop: scroller?.scrollTop, alto: scroller?.scrollHeight, ventana: scroller?.closest('[data-chat-rows]')?.dataset.chatRows, primera: filas[0], ultima: filas.at(-1) };
+  }, tabId));
+}
+
+// La conversación grande sintética escrita en la cuenta del HOME de prueba y sembrada como única fila del historial del
+// lateral, SIN abrirla; `fn` recibe su id. Al acabar: vacía el buscador, cierra las pestañas que se abrieron, devuelve el
+// historial y borra el fichero.
+async function withLargeConversationInSidebar(page, fn) {
+  if (HARNESS_HOME === os.homedir()) return { ok: false, notRunnable: true, detail: 'HOME real: no se escribe en él' };
+  await openTemporaryConversation(page);
+  const pestana = await page.evaluate(() => {
+    const s = window.__mageDev.store.getState();
+    const tab = s.tabs.find((t) => t.id === s.activeTabId);
+    return { cwd: tab.cwd, dir: tab.resolvedConfigDir ?? tab.accountId };
+  });
+  if (!path.resolve(pestana.dir).toLowerCase().startsWith(path.resolve(HARNESS_HOME).toLowerCase())) return { ok: false, detail: `la cuenta de la pestaña no es del HOME de prueba: ${pestana.dir}` };
+  const sessionId = randomUUID();
+  const file = writeToolTranscript(pestana.dir, { sessionId, cwd: pestana.cwd, turns: LARGE_CONVERSATION_TURNS });
+  await page.evaluate(({ sessionId, pestana }) => {
+    const store = window.__mageDev.store;
+    const s = store.getState();
+    window.__vgLateralAntes = { conversationHistory: s.conversationHistory, allConversationHistory: s.allConversationHistory, loadConversationHistory: s.loadConversationHistory, tabIds: s.tabs.map((t) => t.id) };
+    const item = { sessionId, configDir: pestana.dir, cwd: pestana.cwd, title: 'VG conversación grande', updatedAtMs: Date.now(), sizeBytes: 1, isScheduled: false };
+    store.setState({ loadConversationHistory: async () => undefined, conversationHistory: [item], allConversationHistory: [{ accountId: s.activeAccountId, item }] });
+  }, { sessionId, pestana });
+  try {
+    return await fn({ sessionId });
+  } finally {
+    await page.locator('[data-chat-sidebar] [data-sidebar-search]').fill('');
+    await page.evaluate(async () => {
+      const store = window.__mageDev.store;
+      const { tabIds, ...antes } = window.__vgLateralAntes;
+      for (const tab of store.getState().tabs) if (!tabIds.includes(tab.id)) await store.getState().closeTab(tab.id);
+      store.setState(antes);
+      delete window.__vgLateralAntes;
+    });
+    fs.rmSync(file, { force: true });
+  }
+}
+
+// Busca `termino` en el lateral, pulsa la fila de `sessionId` (que entra por el contenido, con su trozo) y mide: la pestaña
+// de la conversación queda activa con su Ctrl+F abierto en el término, en la primera de `total` coincidencias, resaltada y a
+// la vista. Cierra la búsqueda al acabar.
+async function openContentResultAtMatch(page, { sessionId, termino, total }) {
+  const fila = page.locator(`[data-chat-sidebar] [data-history-session="${sessionId}"]`);
+  await page.locator('[data-chat-sidebar] [data-sidebar-search]').fill(termino);
+  await fila.locator('[data-content-snippet]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+  await fila.click();
+  const campo = page.locator('[data-pane-tab-id] [data-chat-search] input');
+  const abierto = await campo.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs }).then(() => true, () => false);
+  if (!abierto) return { ok: false, motivo: 'pulsar el resultado no abrió la búsqueda de la conversación' };
+  const tabId = await campo.evaluate((el) => el.closest('[data-pane-tab-id]').getAttribute('data-pane-tab-id'));
+  const medido = { termino: await campo.inputValue() };
+  medido.pestana = await page.evaluate((tabId) => {
+    const s = window.__mageDev.store.getState();
+    return { activa: s.activeTabId === tabId, conversacion: s.tabs.find((t) => t.id === tabId)?.resumeSessionId ?? null };
+  }, tabId);
+  const contador = ui('chat.search.counter', { current: 1, total });
+  medido.contador = await waitChatSearchCounter(page, tabId, contador).then(() => contador, () => page.locator(`[data-pane-tab-id="${tabId}"] [data-chat-search-counter]`).textContent());
+  medido.actualVisible = await waitCurrentSearchHitVisible(page, tabId);
+  await campo.press('Escape');
+  await page.locator(`[data-pane-tab-id="${tabId}"] [data-chat-search]`).waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+  medido.ok = medido.termino === termino && medido.pestana.activa && medido.pestana.conversacion === sessionId && medido.contador === contador && medido.actualVisible === true;
+  return medido;
+}
+
+// Lo que solo dice la respuesta de la conversación sembrada (`CONTINUE_IN_ANSWER`), no su título.
+const CONTENT_PASS_TERM = 'respuesta vg-continuar';
+
+// Fija el proyecto `projectId` con el clic derecho en su cabecera y mide: antes no era el primero; después es el primero,
+// lleva la chincheta y está en los ajustes del disco.
+async function pinProjectFromSidebar(page, projectId) {
+  const primero = () => page.evaluate(() => document.querySelector('[data-sidebar-group="project"]')?.getAttribute('data-chat-project') ?? null);
+  const enDisco = async () => (await page.evaluate(async () => (await window.mage.loadSettings()).pinnedProjects)).includes(projectId);
+  const cabecera = page.locator(`[data-project-key="p:${projectId}"]`);
+  await cabecera.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+  const medido = { antes: await primero() };
+  await cabecera.click({ button: 'right' });
+  await page.locator('[data-project-menu="pin"]').click();
+  await page.waitForFunction((id) => document.querySelector('[data-sidebar-group="project"]')?.getAttribute('data-chat-project') === id, projectId, { timeout: CONFIG.actionTimeoutMs });
+  medido.despues = await primero();
+  medido.chincheta = await page.locator(`[data-chat-project="${projectId}"] [data-project-pinned]`).count();
+  medido.enDisco = await enDisco();
+  for (let intento = 0; intento < 10 && !medido.enDisco; intento += 1) {
+    await page.waitForTimeout(CONFIG.settleMs);
+    medido.enDisco = await enDisco();
+  }
+  medido.ok = medido.antes !== projectId && medido.despues === projectId && medido.chincheta === 1 && medido.enDisco;
+  return medido;
+}
+
+// Migra la conversación de Claude de la pestaña activa a la cuenta de Codex `codexHome`, mete una respuesta nueva por el
+// reductor real y mide el icono de cada respuesta (Claude la vieja, Codex la nueva) y el grupo del lateral de la pestaña.
+async function migrateActiveToCodexWithGlyphs(page, codexHome) {
+  await page.evaluate(async (dest) => { const s = window.__mageDev.store.getState(); await s.continueInAccount(s.activeTabId, dest); }, codexHome);
+  await page.waitForFunction((answer) => {
+    const s = window.__mageDev.store.getState();
+    const t = s.tabs.find((x) => x.id === s.activeTabId);
+    return t?.provider === 'codex' && JSON.stringify(s.blocksByChat[t.id] ?? []).includes(answer);
+  }, CONTINUE_IN_ANSWER, { timeout: CONFIG.actionTimeoutMs });
+  const tabId = await page.evaluate(() => {
+    const dev = window.__mageDev;
+    const id = dev.store.getState().activeTabId;
+    dev.store.setState((s) => dev.reduceEvent(s, id, { kind: 'stream_delta', text: 'Respuesta de Codex tras migrar' }));
+    return id;
+  });
+  await page.waitForFunction(() => document.querySelectorAll('[data-chat-scroller] [data-provider-glyph]').length >= 2, undefined, { timeout: CONFIG.actionTimeoutMs }).catch(() => undefined);
+  const medido = await page.evaluate((tabId) => {
+    const fila = document.querySelector(`[data-chat-sidebar] [data-sidebar-tab="${tabId}"]`);
+    const grupo = fila?.closest('[data-sidebar-group]') ?? null;
+    return {
+      iconos: [...document.querySelectorAll('[data-chat-scroller] [data-provider-glyph]')].map((n) => n.getAttribute('data-provider-glyph')),
+      grupoTrasMigrar: grupo === null ? null : `${grupo.getAttribute('data-sidebar-group')}${grupo.getAttribute('data-chat-project') === null ? '' : `:${grupo.getAttribute('data-chat-project')}`}`,
+    };
+  }, tabId);
+  medido.ok = medido.iconos.length === 2 && medido.iconos[0] === 'claude' && medido.iconos[1] === 'codex';
+  return medido;
+}
+
+// Tras migrar la conversación `origen` (fijada y del proyecto `projectId`), mide que la migrada sigue fijada (grupo
+// «Fijadas» del lateral) y, al quitarle la chincheta, cae en su proyecto; y que en el disco el id nuevo sustituyó al viejo
+// en las fijadas y en el proyecto.
+async function measureMigratedKeepsProjectAndPin(page, { origen, projectId }) {
+  const leerLateral = () => page.evaluate(() => {
+    const s = window.__mageDev.store.getState();
+    const grupo = document.querySelector(`[data-chat-sidebar] [data-sidebar-tab="${s.activeTabId}"]`)?.closest('[data-sidebar-group]') ?? null;
+    return {
+      nuevo: s.tabs.find((t) => t.id === s.activeTabId)?.resumeSessionId ?? null,
+      grupo: grupo === null ? null : `${grupo.getAttribute('data-sidebar-group')}${grupo.getAttribute('data-chat-project') === null ? '' : `:${grupo.getAttribute('data-chat-project')}`}`,
+    };
+  });
+  const leerDisco = (nuevo) => page.evaluate(async ({ nuevo, origen, projectId }) => {
+    const ajustes = await window.mage.loadSettings();
+    const ids = ajustes.chatProjects.find((p) => p.id === projectId)?.sessionIds ?? [];
+    return { fijada: ajustes.pinnedConversations.includes(nuevo) && !ajustes.pinnedConversations.includes(origen), enProyecto: ids.includes(nuevo) && !ids.includes(origen) };
+  }, { nuevo, origen, projectId });
+  const medido = { fijadaTrasMigrar: await leerLateral() };
+  const nuevo = medido.fijadaTrasMigrar.nuevo;
+  medido.disco = await leerDisco(nuevo);
+  for (let intento = 0; intento < 10 && !(medido.disco.fijada && medido.disco.enProyecto); intento += 1) {
+    await page.waitForTimeout(CONFIG.settleMs);
+    medido.disco = await leerDisco(nuevo);
+  }
+  await page.evaluate((id) => window.__mageDev.store.getState().togglePinnedConversation(id), nuevo);
+  const proyecto = `project:${projectId}`;
+  await page.waitForFunction((esperado) => {
+    const id = window.__mageDev.store.getState().activeTabId;
+    const grupo = document.querySelector(`[data-chat-sidebar] [data-sidebar-tab="${id}"]`)?.closest('[data-sidebar-group]');
+    return `${grupo?.getAttribute('data-sidebar-group')}:${grupo?.getAttribute('data-chat-project')}` === esperado;
+  }, proyecto, { timeout: CONFIG.actionTimeoutMs }).catch(() => undefined);
+  medido.grupoSinFijar = (await leerLateral()).grupo;
+  medido.ok = nuevo !== null && nuevo !== origen && medido.fijadaTrasMigrar.grupo === 'pinned' && medido.disco.fijada && medido.disco.enProyecto && medido.grupoSinFijar === proyecto;
   return medido;
 }
 

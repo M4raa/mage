@@ -6,6 +6,7 @@ import { useWorkbenchStore } from '../workbenchStore';
 import { usePaneTabId } from '../paneContext';
 import { autoContinueBlockedReason, effectiveResetMs, rateLimitLineText } from '../rateLimit';
 import { useT } from '../../i18n/uiLanguage';
+import { reportActionError } from '../notificationStore';
 
 // Salida cuando se agota el uso: continuar el chat en otra cuenta. Va entre el hilo y el prompt, y no dentro del
 // hilo, a propósito: el hilo es el relato (ahí ya está la línea «⏳ Límite de uso alcanzado» que pone `cliNotices`)
@@ -73,11 +74,13 @@ function RateLimitBannerBody(): React.JSX.Element | null {
           {targets.map((account) => (
             <button
               key={account.id}
+              data-rate-limit-target={account.id}
               disabled={moving}
               onClick={() => {
                 setMoving(true);
+                // El fallo se le dice al usuario: en la consola nada más, el botón parecía no hacer nada.
                 continueInAccount(tabId, account.id)
-                  .catch((err: unknown) => console.error('No se pudo continuar en la otra cuenta:', err instanceof Error ? err.message : String(err)))
+                  .catch((err: unknown) => reportActionError(t('chat.rateLimit.continueFailed'), err, 'chat'))
                   .finally(() => setMoving(false));
               }}
               className="inline-flex items-center gap-[6px] rounded-mg-ctl border border-mg-border-emph px-[8px] py-[3px] text-mg-body transition-colors duration-90 ease-out hover:bg-mg-hover disabled:opacity-50"

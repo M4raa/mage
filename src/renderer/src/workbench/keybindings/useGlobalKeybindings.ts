@@ -52,7 +52,7 @@ function jumpToNextNeeding(): void {
     return;
   }
   const account = selectAccount(state, state.activeAccountId);
-  openSidebarRow(next, {
+  void openSidebarRow(next, {
     setActiveTab: state.setActiveTab,
     openConversation: state.openConversation,
     active: account === undefined ? undefined : { id: account.id, providerId: account.providerId },

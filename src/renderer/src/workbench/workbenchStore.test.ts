@@ -2240,6 +2240,31 @@ describe('requestAccountSwitch y continueInAccount', () => {
     expect(store.getState().tabs.some((t) => t.id === 'a')).toBe(false);
   });
 
+  it('continueInAccount_haciaOtroProveedor_laMigradaSigueEnSuProyectoYFijada', async () => {
+    // Arrange: 's-old' es del proyecto p1 y está fijada; su pestaña lo lleva también.
+    const saveSettings = vi.fn().mockResolvedValue(undefined);
+    const migrateConversation = vi.fn().mockResolvedValue({ sessionId: 'hilo-nuevo', configDir: 'C:/Users/u/.codex-x', provider: 'codex' });
+    const listConversations = vi.fn().mockResolvedValue([
+      { sessionId: 'hilo-nuevo', configDir: 'C:/Users/u/.codex-x', cwd: '/p', title: 't', updatedAtMs: 1, sizeBytes: 1, isScheduled: false, providerId: 'codex' },
+    ]);
+    const store = mounted({ migrateConversation, listConversations, saveSettings });
+    const project = { id: 'p1', name: 'Proyecto', instructions: '', cwd: null, sessionIds: ['otra', 's-old'] };
+    store.setState((s) => ({
+      tabs: [tab('a', { resumeSessionId: 's-old', projectId: 'p1', pinned: true })],
+      settings: { ...s.settings, chatProjects: [project], pinnedConversations: ['s-old', 'z'] },
+    }));
+
+    // Act
+    await store.getState().continueInAccount('a', 'C:/Users/u/.codex-x');
+
+    // Assert
+    const s = store.getState();
+    expect(s.settings.chatProjects[0]?.sessionIds).toEqual(['otra', 'hilo-nuevo']);
+    expect(s.settings.pinnedConversations).toEqual(['hilo-nuevo', 'z']);
+    expect(s.tabs.find((t) => t.resumeSessionId === 'hilo-nuevo')).toMatchObject({ projectId: 'p1', pinned: true });
+    expect(saveSettings).toHaveBeenLastCalledWith(expect.objectContaining({ pinnedConversations: ['hilo-nuevo', 'z'] }));
+  });
+
   // Se migra la conversación (el hilo), no el UUID de la sesión viva de Mage.
   it('continueInAccount_codexConSesionViva_migraElHiloYNoElUuidDeMage', async () => {
     const migrateConversation = vi.fn().mockRejectedValue(new Error('parada tras medir'));
@@ -2285,6 +2310,29 @@ describe('requestAccountSwitch y continueInAccount', () => {
     expect(s.tabs.find((t) => t.id === 'a')).toMatchObject({ accountId: B, title: 'Mi título', resumeSessionId: 's-old' });
     expect(s.draftByChat.a?.text).toBe('borrador');
     expect(s.activeAccountId).toBe(B);
+  });
+
+  it('continueInAccount_claudeAClaudeConAvisoDeLimite_retiraElAvisoDeLaCuentaVieja', async () => {
+    // Arrange: la cuenta de la pestaña agotó su uso (aviso puesto) y se continúa en B.
+    const listConversations = vi.fn().mockResolvedValue([{ sessionId: 's-old', configDir: B, cwd: '/p', title: 't', updatedAtMs: 1, sizeBytes: 1, isScheduled: false }]);
+    const store = mounted({ moveConversation: vi.fn().mockResolvedValue({ configDir: B }), listConversations, loadConversationPrefs: vi.fn().mockResolvedValue(null) });
+    store.setState({ rateLimitByChat: { a: { summary: '', resetsAtMs: null } } });
+
+    // Act
+    await store.getState().continueInAccount('a', B);
+
+    // Assert: la misma pestaña pasa a B y el aviso de la cuenta vieja ya no se ofrece.
+    expect(store.getState().tabs.find((t) => t.id === 'a')?.accountId).toBe(B);
+    expect(store.getState().rateLimitByChat.a).toBeUndefined();
+  });
+
+  it('continueInAccount_claudeAClaudeElMovimientoFalla_conservaElAvisoParaReintentar', async () => {
+    const store = mounted({ moveConversation: vi.fn().mockRejectedValue(new Error('destino ya existe')) });
+    store.setState({ rateLimitByChat: { a: { summary: '', resetsAtMs: null } } });
+
+    await expect(store.getState().continueInAccount('a', B)).rejects.toThrow(/destino ya existe/);
+
+    expect(store.getState().rateLimitByChat.a).toEqual({ summary: '', resetsAtMs: null });
   });
 
   it('requestAccountSwitch_subsesionFijadaParada_pregunta', () => {

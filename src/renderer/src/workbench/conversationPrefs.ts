@@ -1,5 +1,6 @@
 import { sanitizeAlwaysAllow } from './permissionRules';
-import type { ConversationPrefs } from '@shared/conversationIndex';
+import type { ConversationPrefs, ProviderSegment } from '@shared/conversationIndex';
+import { sanitizeAnsweredBy } from './answeredBy';
 import type { PermissionMode } from '@shared/ipc';
 import { isPermissionMode, PERMISSION_MODES } from '@shared/ipc';
 import { resolveDefaultModel } from './modelDefaults';
@@ -28,6 +29,8 @@ export interface ReopenedTabPrefs {
   readonly alwaysAllowTools?: readonly string[];
   // Proveedor con el que se abrió. Ausente = Claude.
   readonly provider?: string;
+  // Tramos de una conversación migrada de proveedor (de main, solo lectura).
+  readonly answeredBy?: readonly ProviderSegment[];
 }
 
 export function resolveReopenedTabPrefs(ctx: ReopenedTabPrefsContext): ReopenedTabPrefs {
@@ -42,6 +45,7 @@ export function resolveReopenedTabPrefs(ctx: ReopenedTabPrefsContext): ReopenedT
   const permissionMode = toPermissionMode(saved?.permissionMode);
   const alwaysAllowTools = sanitizeAlwaysAllow(saved?.alwaysAllowTools);
   const provider = firstNonEmpty(saved?.provider);
+  const answeredBy = sanitizeAnsweredBy(saved?.answeredBy);
   return {
     model,
     // Las claves ausentes NO se ponen a undefined: `Tab` las declara opcionales y un `effort:
@@ -51,6 +55,7 @@ export function resolveReopenedTabPrefs(ctx: ReopenedTabPrefsContext): ReopenedT
     ...(permissionMode === undefined ? {} : { permissionMode }),
     ...(alwaysAllowTools.length === 0 ? {} : { alwaysAllowTools }),
     ...(provider === undefined ? {} : { provider }),
+    ...(answeredBy === undefined ? {} : { answeredBy }),
   };
 }
 

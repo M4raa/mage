@@ -901,6 +901,7 @@ export interface MessageValues {
   readonly "chat.project.pickFailed": never;
   readonly "chat.project.pickTip": never;
   readonly "chat.rateLimit.autoContinue": never;
+  readonly "chat.rateLimit.continueFailed": never;
   readonly "chat.rateLimit.continueIn": never;
   readonly "chat.rateLimit.fiveHourOnly": never;
   readonly "chat.rateLimit.line": never;
@@ -1222,6 +1223,7 @@ export interface MessageValues {
   readonly "errors.conversations.migrationVerifyFailed": { readonly "detail": string | number };
   readonly "errors.conversations.migrationVerifyShort": { readonly "expected": string | number; readonly "found": string | number };
   readonly "errors.conversations.moveDestinationExists": { readonly "destination": string | number; readonly "source": string | number };
+  readonly "errors.conversations.sourceLineCorrupt": { readonly "line": string | number; readonly "provider": string | number };
   readonly "errors.conversations.sourceMissing": { readonly "id": string | number; readonly "provider": string | number };
   readonly "errors.conversations.transcriptToMoveMissing": { readonly "path": string | number };
   readonly "errors.documents.missing": { readonly "name": string | number };
@@ -1419,6 +1421,7 @@ export interface MessageValues {
   readonly "events.cli.unparseableEvent": { readonly "detail": string | number };
   readonly "events.codex.error": { readonly "detail": string | number };
   readonly "events.codex.requestRejected": { readonly "detail": string | number; readonly "kind": string | number };
+  readonly "events.codex.resumeProviderMismatch": { readonly "account": string | number; readonly "thread": string | number };
   readonly "events.codex.threadWithoutId": never;
   readonly "events.codex.turnFailed": { readonly "detail": string | number };
   readonly "events.detailOnly": { readonly "detail": string | number };
@@ -2859,6 +2862,7 @@ export interface MessageValues {
   readonly "sidebar.orphan.message": never;
   readonly "sidebar.orphan.refreshFailed": never;
   readonly "sidebar.pinned.title": never;
+  readonly "sidebar.project.pinned": never;
   readonly "sidebar.project.reorderHint": never;
   readonly "sidebar.projectEditor.cancel": never;
   readonly "sidebar.projectEditor.linkApp": never;
@@ -2888,9 +2892,12 @@ export interface MessageValues {
   readonly "sidebar.scope.need": never;
   readonly "sidebar.scope.open": never;
   readonly "sidebar.search.clear": never;
+  readonly "sidebar.search.contentFailed": never;
   readonly "sidebar.search.label": never;
   readonly "sidebar.search.noMatches": never;
   readonly "sidebar.search.placeholder": never;
+  readonly "sidebar.search.searchingContent": never;
+  readonly "sidebar.search.unreadable": { readonly "count": number };
   readonly "sidebar.section.new": never;
   readonly "sidebar.section.newAria": never;
   readonly "sidebar.section.newTip": never;

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { PersistedWorkspace } from '@shared/state';
+import { PERSISTED_TAB_SCHEMA } from '@shared/stateSchema';
 import type { Tab } from './types';
 import { restoreTabs, toPersistedWorkspace } from './workspaceView';
 import { singleLeaf } from './splitLayout';
@@ -32,6 +33,15 @@ const tab = (over: Partial<Tab> = {}): Tab => ({
 });
 
 describe('toPersistedWorkspace', () => {
+  it('tramosDeUnaMigradaSobrevivenAlReinicioYElFicheroLosValida', () => {
+    const answeredBy = [{ provider: 'claude', untilMs: 100 }];
+
+    const persisted = toPersistedWorkspace([tab({ provider: 'codex', answeredBy })], 'tab1', {});
+    const parsed = PERSISTED_TAB_SCHEMA.parse(persisted.tabs[0]);
+
+    expect(restoreTabs({ ...persisted, tabs: [parsed] }, new Set(['.claude'])).tabs[0]?.answeredBy).toEqual(answeredBy);
+  });
+
   it('proyectoDePestanaSobreviveAlReinicio', () => {
     const persisted = toPersistedWorkspace([tab({ projectId: 'python' })], 'tab1', {});
     expect(persisted.tabs[0]?.projectId).toBe('python');

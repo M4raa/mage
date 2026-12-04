@@ -49,7 +49,7 @@ import {
 } from './engineBlocks';
 import { removeAlwaysAllow } from './permissionRules';
 import { createSettingsActions } from './settingsActions';
-import { createHistoryActions, settingsWithoutConversation, withIdPresence } from './historyActions';
+import { createHistoryActions, settingsWithRenamedConversation, settingsWithoutConversation, withIdPresence } from './historyActions';
 import { EMPTY_SIDEBAR_FILTER, type AccountConversation, type SidebarFilter } from './sidebarModel';
 import { clearUnseenTurn, markTurnEnded, type UnseenTurns } from './unseenTurn';
 import { createAccountsActions } from './accountsActions';
@@ -636,6 +636,8 @@ export interface WorkbenchState extends PrState, PrActions, PrPanelStoreState, P
   setSidebarFilter: (filter: SidebarFilter) => void;
   // Fija o desfija una conversación del lateral (y su pestaña abierta, si la hay).
   togglePinnedConversation: (sessionId: string) => void;
+  // Fija o desfija un proyecto del lateral (sale arriba de los proyectos).
+  togglePinnedProject: (projectId: string) => void;
   // Orden manual de las carpetas del lateral: `ensureProjectOrder` guarda arriba las claves que aún no estaban y
   // `moveProject` pone `key` justo antes de `beforeKey` (null = al final).
   ensureProjectOrder: (keys: readonly string[]) => void;
@@ -2589,7 +2591,8 @@ export function createWorkbenchStore(mage: MageClient) {
           // cuenta activa NO se toca: es ella la que manda al abrir del historial.
           ...(plan.action === 'follow' ? { activeAccountId: plan.accountId } : {}),
           // 'reassign': la pestaña estaba abierta en otra cuenta pero sin sesión viva: pasa a la cuenta activa (con su
-          // alias y su config dir efectivo), que es lo que se espera de una conversación compartida.
+          // alias y su config dir efectivo), que es lo que se espera de una conversación compartida. El aviso de límite
+          // era de la cuenta vieja: dejarlo ofrecería volver a ella como si no se hubiera continuado en ninguna parte.
           ...(plan.action === 'reassign'
             ? {
                 tabs: s.tabs.map((t) =>
@@ -2597,6 +2600,7 @@ export function createWorkbenchStore(mage: MageClient) {
                     ? pinOpenedTab({ ...t, accountId, accountAlias: account?.alias ?? aliasFromConfigDir(accountId), resolvedConfigDir: item.configDir }, { owner, explicit })
                     : t,
                 ),
+                rateLimitByChat: without(s.rateLimitByChat, plan.tabId),
               }
             : {}),
         }));
@@ -3504,9 +3508,14 @@ async function releaseIdleTabSession(mage: MageClient, get: () => WorkbenchState
   await closeSessionInMain(mage, live);
 }
 
-// La pestaña de la conversación migrada ocupa el sitio exacto de la vieja, con su título y su borrador; después la vieja
-// se cierra como «movida» (sin sesión y fuera del árbol: no colapsa ningún panel ni archiva el worktree).
-async function placeMigratedTab(get: () => WorkbenchState, set: SetFn, target: { readonly oldTabId: string; readonly newTabId: string }): Promise<void> {
+// La pestaña de la conversación migrada ocupa el sitio exacto de la vieja, con su título, su borrador, su proyecto y su
+// chincheta; después la vieja se cierra como «movida» (sin sesión y fuera del árbol: no colapsa ningún panel ni archiva
+// el worktree). La migrada tiene otro id, y el proyecto y las fijadas van por id: el nuevo sustituye al viejo.
+async function placeMigratedTab(
+  get: () => WorkbenchState,
+  set: SetFn,
+  target: { readonly oldTabId: string; readonly newTabId: string; readonly fromId: string; readonly toId: string },
+): Promise<void> {
   const { oldTabId, newTabId } = target;
   const old = get().tabs.find((t) => t.id === oldTabId);
   if (old === undefined) throw new Error(`Pestaña migrada inexistente: ${oldTabId}`);
@@ -3514,10 +3523,20 @@ async function placeMigratedTab(get: () => WorkbenchState, set: SetFn, target: {
   set((s) => ({
     splitLayout: replaceTabInPlace(s.splitLayout, oldTabId, newTabId),
     activeTabId: newTabId,
-    tabs: s.tabs.map((t) => (t.id === newTabId && !isPlaceholderTitle(old.title) ? { ...t, title: old.title } : t)),
+    tabs: s.tabs.map((t) => (t.id === newTabId ? migratedTabFrom(t, old) : t)),
     draftByChat: draft === undefined ? s.draftByChat : { ...s.draftByChat, [newTabId]: draft },
+    settings: settingsWithRenamedConversation(s.settings, target),
   }));
   await get().closeTab(oldTabId, { moved: true });
+}
+
+function migratedTabFrom(created: Tab, old: Tab): Tab {
+  return {
+    ...created,
+    ...(isPlaceholderTitle(old.title) ? {} : { title: old.title }),
+    ...(old.projectId === undefined ? {} : { projectId: old.projectId }),
+    ...(old.pinned === undefined ? {} : { pinned: old.pinned }),
+  };
 }
 
 // Migra la conversación de una pestaña a una cuenta de otro proveedor (o de otra cuenta de Codex/agy). La pestaña no se
@@ -3548,7 +3567,9 @@ async function migrateToOtherProvider(
   await get().openConversation(migrated);
   const created = get().tabs.find((t) => t.id !== ctx.tabId && t.resumeSessionId === result.sessionId);
   if (created === undefined) throw new Error(`La conversación migrada no se abrió: ${result.sessionId}`);
-  await placeMigratedTab(get, set, { oldTabId: ctx.tabId, newTabId: created.id });
+  const settingsBefore = get().settings;
+  await placeMigratedTab(get, set, { oldTabId: ctx.tabId, newTabId: created.id, fromId: ctx.sessionId, toId: result.sessionId });
+  if (get().settings !== settingsBefore) persistSettingsNow(mage, get);
 }
 
 function asAccountProvider(id: string): AccountProviderId {

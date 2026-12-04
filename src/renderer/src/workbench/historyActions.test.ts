@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { MageApi } from '@shared/ipc';
 import { DEFAULT_APP_SETTINGS, MAX_COLLAPSED_BRANCHES, type AppSettings } from '@shared/settings';
-import { createHistoryActions, settingsWithoutConversation } from './historyActions';
+import { createHistoryActions, settingsWithRenamedConversation, settingsWithoutConversation } from './historyActions';
 import type { WorkbenchState } from './workbenchStore';
 
 // Estado mínimo con los ajustes de partida: las acciones solo leen y escriben `settings` y `tabs`.
@@ -23,6 +23,38 @@ function harness(settings: Partial<AppSettings> = {}): {
   });
   return { actions, state: () => current, persistSettings };
 }
+
+describe('togglePinnedProject', () => {
+  it('togglePinnedProject_twice_pinsAndUnpins', () => {
+    const { actions, state } = harness({ pinnedProjects: ['otro'] });
+
+    actions.togglePinnedProject('p1');
+    const pinned = state().settings.pinnedProjects;
+    actions.togglePinnedProject('p1');
+
+    expect(pinned).toEqual(['otro', 'p1']);
+    expect(state().settings.pinnedProjects).toEqual(['otro']);
+  });
+
+  it('togglePinnedProject_persistsSettingsEachTime', () => {
+    const { actions, persistSettings } = harness();
+
+    actions.togglePinnedProject('p1');
+    actions.togglePinnedProject('p1');
+
+    expect(persistSettings).toHaveBeenCalledTimes(2);
+  });
+
+  it('deleteChatProject_pinnedProject_isUnpinned', () => {
+    const project = { id: 'p1', name: 'Uno', instructions: '', cwd: null, sessionIds: [] };
+    const { actions, state } = harness({ chatProjects: [project], pinnedProjects: ['p1', 'p2'], projectOrder: ['p:p1'] });
+
+    actions.deleteChatProject('p1');
+
+    expect(state().settings.pinnedProjects).toEqual(['p2']);
+    expect(state().settings.chatProjects).toEqual([]);
+  });
+});
 
 describe('toggleProjectCollapsed', () => {
   it('toggleProjectCollapsed_twice_restoresList', () => {
@@ -89,6 +121,40 @@ describe('settingsWithoutConversation', () => {
     expect(pruned.collapsedBranches).toEqual(['otra']);
     expect(pruned.pinnedConversations).toEqual(['x']);
     expect(pruned.archivedConversations).toEqual([]);
+  });
+});
+
+describe('settingsWithRenamedConversation', () => {
+  const project = (id: string, sessionIds: string[]) => ({ id, name: id, instructions: '', cwd: null, sessionIds });
+
+  it('settingsWithRenamedConversation_enProyectoYFijada_sustituyeElIdEnSuSitio', () => {
+    const settings = { ...DEFAULT_APP_SETTINGS, chatProjects: [project('p1', ['a', 'viejo', 'b']), project('p2', ['c'])], pinnedConversations: ['x', 'viejo', 'y'] };
+
+    const renamed = settingsWithRenamedConversation(settings, { fromId: 'viejo', toId: 'nuevo' });
+
+    expect(renamed.chatProjects.map((p) => p.sessionIds)).toEqual([['a', 'nuevo', 'b'], ['c']]);
+    expect(renamed.pinnedConversations).toEqual(['x', 'nuevo', 'y']);
+  });
+
+  it('settingsWithRenamedConversation_nuevoYaPresente_noLoDuplica', () => {
+    const settings = { ...DEFAULT_APP_SETTINGS, chatProjects: [project('p1', ['viejo', 'nuevo'])], pinnedConversations: ['nuevo', 'viejo'] };
+
+    const renamed = settingsWithRenamedConversation(settings, { fromId: 'viejo', toId: 'nuevo' });
+
+    expect(renamed.chatProjects[0]?.sessionIds).toEqual(['nuevo']);
+    expect(renamed.pinnedConversations).toEqual(['nuevo']);
+  });
+
+  it('settingsWithRenamedConversation_sinProyectoNiFijada_devuelveLosMismosAjustes', () => {
+    const settings = { ...DEFAULT_APP_SETTINGS, chatProjects: [project('p1', ['a'])], pinnedConversations: ['x'] };
+
+    expect(settingsWithRenamedConversation(settings, { fromId: 'viejo', toId: 'nuevo' })).toBe(settings);
+  });
+
+  it('settingsWithRenamedConversation_mismoId_devuelveLosMismosAjustes', () => {
+    const settings = { ...DEFAULT_APP_SETTINGS, chatProjects: [project('p1', ['a'])], pinnedConversations: ['a'] };
+
+    expect(settingsWithRenamedConversation(settings, { fromId: 'a', toId: 'a' })).toBe(settings);
   });
 });
 

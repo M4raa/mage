@@ -125,6 +125,8 @@ export interface AppSettings {
   readonly chatProjects: readonly ChatProject[];
   // Ids de conversación fijadas en el lateral (grupo «Fijadas»). Una pestaña fijada y su conversación van a la par.
   readonly pinnedConversations: readonly string[];
+  // Ids de los proyectos fijados (salen arriba de los proyectos, en su orden manual). Se guardan entre arranques.
+  readonly pinnedProjects: readonly string[];
   // Orden de los proyectos del lateral, por clave de grupo (`p:<projectId>`). Solo lo cambia el usuario al arrastrar
   // uno; uno nuevo entra arriba del todo. Las claves `d:<carpeta>` de perfiles viejos se ignoran y se quitan al
   // escribir. Solo lo lee el renderer.
@@ -333,6 +335,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   notificationRules: [],
   chatProjects: [],
   pinnedConversations: [],
+  pinnedProjects: [],
   projectOrder: [],
   collapsedProjects: [],
   collapsedBranches: [],

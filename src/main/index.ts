@@ -176,7 +176,7 @@ import { authenticateMcp } from './config/mcpAuthFlow';
 import { FAKE_AUTH_URL, spawnFakeMcpCli } from './config/mcpFakeCli';
 import type { ProviderModel } from '@shared/providers';
 import { AgyAdapter } from './engine/agyAdapter';
-import { CodexAdapter } from './engine/codexAdapter';
+import { CodexAdapter, codexModelProviderFor, type CodexAccount } from './engine/codexAdapter';
 import { agyProfileSettings, writeAgyProfileSettings, type AgyProfileMode } from './engine/agyProfile';
 import { linkAgyProfile, type AgyProfileLinksDeps } from './engine/agyProfileLinks';
 import { agyLinkedPaths, toAgyPermissionRules } from '@shared/agyRules';
@@ -237,8 +237,13 @@ import { codexTranscriptSource, codexTurnsBatches } from './conversations/codexT
 import type { TranscriptSource } from './transcripts/transcriptSource';
 import type { TranscriptBatch } from '@shared/transcripts';
 import { MIGRATE_CONVERSATION_SCHEMA } from './conversations/migrationParams';
+import { CONTENT_SEARCH_CHANNEL } from '@shared/conversationSearch';
+import { CONTENT_SEARCH_PARAMS_SCHEMA } from './conversations/contentSearchParams';
+import { ContentSearchService } from './conversations/contentSearchService';
+import { ConversationContentIndex } from './conversations/conversationContentIndex';
+import { createContentSource, fileLines } from './conversations/conversationContentSource';
 import { AGY_CONVERSATIONS_DIR, AgyHistoryService } from './conversations/agyHistory';
-import { createAgySqliteStore, writeAgyConversationDb } from './conversations/agySqliteStore';
+import { createAgySqliteStore, repairUnmarkedMageAgyDbs, writeAgyConversationDb } from './conversations/agySqliteStore';
 import { AGY_TOKEN_PARTS } from './accounts/providerAccounts';
 import { AgyLoginService } from './accounts/agyLoginService';
 import { sendToConsole } from './accounts/agyConsoleInput';
@@ -1042,15 +1047,18 @@ function buildAgyAdapter(): AgyAdapter {
   });
 }
 
+// La cuenta de Codex con la que se lanza `dir`; también decide el proveedor que escribe la migración hacia ella.
+function resolveCodexAccount(dir: string): CodexAccount | null {
+  const entry = getProviderAccounts().find('codex', dir);
+  if (entry === null) return null;
+  mkdirSync(entry.home, { recursive: true }); // codex se niega a arrancar si CODEX_HOME no existe (medido)
+  return { home: entry.home, apiKey: getProviderAccounts().apiKeyFor('codex', dir) };
+}
+
 function buildCodexAdapter(): CodexAdapter {
   return new CodexAdapter({
     spawnCommand: codexSpawn,
-    resolveAccount: (dir) => {
-      const entry = getProviderAccounts().find('codex', dir);
-      if (entry === null) return null;
-      mkdirSync(entry.home, { recursive: true }); // codex se niega a arrancar si CODEX_HOME no existe (medido)
-      return { home: entry.home, apiKey: getProviderAccounts().apiKeyFor('codex', dir) };
-    },
+    resolveAccount: resolveCodexAccount,
     resolveInstructions: (cwd, codexHome) =>
       resolveBridge(instructionsFs, { cwd, claudeUserDir: claudeUserDir(), spec: codexBridgeSpec(codexHome ?? join(accountsHome(), '.codex')) }),
     codexConfig: {
@@ -3331,6 +3339,7 @@ function registerApplicationIpc(deps: IpcDependencies): void {
   registerTranscriptIpc2(deps);
   registerConversationsIpc1(deps);
   registerConversationMigrationIpc();
+  registerContentSearchIpc();
   registerCodexLegacyIpc(deps.requireSafeConversation);
   registerSettingsIpc1(deps);
   registerThinkingIpc1();
@@ -4069,10 +4078,62 @@ function registerConversationMigrationIpc(): void {
     for (const [dir, provider] of [[params.sourceAccountDir, params.sourceProvider], [params.destAccountDir, params.destProvider]] as const) {
       if (accountProviderOf(dir) !== provider) throw new Error(`La cuenta ${dir} no es de ${provider}`);
     }
-    const result = await conversationMigration().migrate(params);
+    const { sourceSegment, ...result } = await conversationMigration().migrate(params);
+    // Los tramos se heredan del origen: se apuntan ANTES de olvidarlo.
+    getConversationIndexStore().recordMigration(params.sessionId, result.sessionId, sourceSegment);
     forgetMigratedSource({ index: getConversationIndexStore(), prCatalog: getPrCatalogStore(), thinking: getThinkingStore(), rewindState: getRewindState() }, params.sessionId, result.sessionId);
     return result;
   });
+}
+
+// Búsqueda por el contenido de las conversaciones: empuja los resultados por CONTENT_SEARCH_CHANNEL a medida que los
+// encuentra. El renderer solo manda cuenta, id y huella; la ruta de cada conversación la resuelve main (y falla con ella si
+// la cuenta no es del proveedor que dice o la ruta cae fuera de lo permitido).
+function registerContentSearchIpc(): void {
+  ipcMain.handle(IpcChannel.ConversationsContentSearch, (event, input: unknown): void => {
+    const params = CONTENT_SEARCH_PARAMS_SCHEMA.parse(input);
+    contentSearch().start(params, (payload) => {
+      if (event.sender.isDestroyed()) return false;
+      event.sender.send(CONTENT_SEARCH_CHANNEL, payload);
+      return true;
+    });
+  });
+  ipcMain.handle(IpcChannel.ConversationsContentSearchCancel, (_e, searchId: unknown): void => {
+    if (typeof searchId === 'string') contentSearch().cancel(searchId);
+  });
+}
+
+let contentSearchService: ContentSearchService | null = null;
+function contentSearch(): ContentSearchService {
+  contentSearchService ??= new ContentSearchService(
+    new ConversationContentIndex({
+      source: createContentSource({
+        claudeFile: (target) => {
+          const path = conversationTranscriptPath(target.accountDir, target.cwd, target.sessionId);
+          if (!isUnderManagedProjects(path)) throw new Error(`Ruta de transcripcion no permitida (debe caer bajo ~/.claude*/projects): ${path}`);
+          return existsSync(path) ? path : null;
+        },
+        codexRollout: (target) => {
+          const account = getProviderAccounts().find('codex', target.accountDir);
+          if (account === null) throw new Error(`Cuenta de Codex no valida para buscar en una conversacion: ${target.accountDir}`);
+          return codexHistory.findRollout(account.home, target.sessionId);
+        },
+        agyDb: (target) => {
+          const profile = agyProfileOfAccount(target.accountDir);
+          if (profile === null) throw new Error(`Cuenta de agy no valida para buscar en una conversacion: ${target.accountDir}`);
+          return agyHistory.findDb(profile, target.sessionId, agyExternalProfileOf(target.accountDir));
+        },
+        openLines: fileLines,
+        readRolloutText,
+        readAgyLines: (dbPath) => agyHistory.readLines(dbPath),
+      }),
+      yieldToLoop: () => new Promise((resolveYield) => { setImmediate(resolveYield); }),
+      nowMs: Date.now,
+      log: mainLog,
+    }),
+    mainLog,
+  );
+  return contentSearchService;
 }
 
 // Proveedor al que pertenece un directorio de cuenta, o null si no es una cuenta de Mage.
@@ -4085,6 +4146,7 @@ function accountProviderOf(dir: string): AccountProviderId | null {
 let conversationMigrationService: ConversationMigrationService | null = null;
 function conversationMigration(): ConversationMigrationService {
   conversationMigrationService ??= new ConversationMigrationService(createMigrationEndpoints({
+    exists: existsSync,
     // Lee también los rollouts de Codex comprimidos (.zst); escribir en uno nunca: lanza con la ruta.
     readText: readRolloutText,
     writeText: (path, text) => { assertNotCompressedRollout(path); mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, text, 'utf8'); },
@@ -4093,10 +4155,16 @@ function conversationMigration(): ConversationMigrationService {
     nowMs: Date.now,
     newId: randomUUID,
     claude: {
+      readActiveBranch: (path, pendingCutUuid) => readActiveBranchEntries(transcriptService, path, {
+        ...(pendingCutUuid === null ? {} : { pendingCutUuid }),
+        onMissingParent: (uuid) => mainLog('warn', 'Transcripcion con un padre inexistente al migrar', { uuid }),
+      }),
+      pendingCutOf: (sessionId) => (isUuid(sessionId) ? getRewindState().pendingCut(sessionId) : null),
       deleteConversation: (ref) => createIpcConversationAdminService().deleteConversation({ accountDir: ref.accountDir, sessionId: ref.sessionId, cwd: ref.cwd }),
     },
     codex: {
       homeOf: (accountDir) => getProviderAccounts().find('codex', accountDir)?.home ?? failMigration(`Cuenta de Codex no valida: ${accountDir}`),
+      providerOf: (accountDir) => codexModelProviderFor(resolveCodexAccount(accountDir)),
       history: codexHistory,
       deleteThread: (home, threadId) => codexThreadDelete({ spawnProbe: codexAccountProbeDeps().spawnProbe, timeoutMs: CLI_PROBE_TIMEOUT_MS }, home, threadId),
       listTurns: (home, threadId) => codexThreadTurnsList({ spawnProbe: codexAccountProbeDeps().spawnProbe, timeoutMs: CLI_PROBE_TIMEOUT_MS }, home, threadId),
@@ -5048,10 +5116,30 @@ function migrateMcpCommonSecretsOnce(): void {
   }
 }
 
+// Las conversaciones que la migración de Mage escribió para agy sin versión de esquema (agy 1.5.24 no las abre) se marcan,
+// en segundo plano y solo en los perfiles de agy de Mage: nunca en el perfil real del usuario.
+function repairMigratedAgyDbsInBackground(): void {
+  setImmediate(() => {
+    Promise.resolve()
+      .then(() => repairUnmarkedMageAgyDbs(mageAgyConversationDirs(), (message, data) => mainLog('warn', message, data)))
+      .then((result) => { if (result.repaired > 0 || result.failed > 0) mainLog('info', 'Conversaciones de agy migradas marcadas con su versión de esquema', { ...result }); })
+      .catch((err: unknown) => mainLog('error', 'Falló la revisión de las conversaciones de agy migradas', { error: renderForLog(localizedFromError(err)) }));
+  });
+}
+
+// Las carpetas de conversaciones de los perfiles de agy de Mage (el de cada cuenta y el común antiguo).
+function mageAgyConversationDirs(): string[] {
+  const profiles = listAllAccounts().filter((account) => account.providerId === AGY_PROVIDER_ID).map((account) => agyProfileOfAccount(account.configDir));
+  return [...new Set([...profiles, join(app.getPath('userData'), AGY_SUBSCRIPTION_PROFILE)])]
+    .filter((profile): profile is string => profile !== null && profile !== homedir())
+    .map((profile) => join(profile, ...AGY_CONVERSATIONS_DIR));
+}
+
 // Lo que las sesiones necesitan con ventana y sin ella antes de la primera: el latido de los bloqueos, las claves de
 // proveedor antiguas en la bóveda, la caché antigua de artifacts fuera y los MCP compartidos importados.
 function prepareSessionServices(): void {
   movePrivateConversationsOnce();
+  repairMigratedAgyDbsInBackground();
   startConversationLockHeartbeat();
   migrateLegacyProviderKeysOnce();
   removeLegacyArtifactCache();
