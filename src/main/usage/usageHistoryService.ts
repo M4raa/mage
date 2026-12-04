@@ -4,10 +4,11 @@ import { parseAgySteps } from './agyHistoryUsage';
 import type { AgyStep } from '../conversations/agyHistory';
 import { aggregateHistory, INITIAL_PARSE_STATE, localDayKey, localTimeOf, mergeDayMaps, parseUsageLines, pruneWindowPeaks, recordWindowPeak, type FileUsage, type ParseState, type WindowPeaks } from './usageHistory';
 
-// Servicio de «Cuentas y consumo» (P-038 V11): consumo por días leyendo las transcripciones de Claude y foto diaria de
-// las ventanas de la suscripción. MEDIDO en la máquina del usuario: 615 transcripciones y 850 MB solo del último mes,
-// así que nada de releer: las transcripciones solo CRECEN por el final, y por fichero se guarda hasta qué byte se leyó
-// y lo que sumaba. Al abrir la pantalla solo se lee lo nuevo. La primera pasada es la única cara.
+// Servicio de «Cuentas y consumo»: consumo por días leyendo las transcripciones de Claude, los registros de Codex y
+// las conversaciones de agy, y foto diaria de las ventanas de la suscripción. Medido en una máquina real: 615
+// transcripciones y 850 MB solo del último mes, así que nada de releer: las transcripciones solo crecen por el final, y
+// por fichero se guarda hasta qué byte se leyó y lo que sumaba. Al abrir la pantalla solo se lee lo nuevo; la primera
+// pasada es la única cara.
 
 export const HISTORY_DAYS = 30;
 // Lo que se guarda en la caché: un poco más que lo que se enseña, para no releer al cambiar de día.
@@ -17,12 +18,12 @@ const CHUNK_BYTES = 8 * 1024 * 1024;
 const MS_PER_DAY = 86_400_000;
 const NEWLINE = 0x0a;
 
-// Formato de los registros de una raíz: las transcripciones de Claude o los registros de Codex (P-039 F2).
+// Formato de los registros de una raíz: las transcripciones de Claude, los registros de Codex o las conversaciones de agy.
 export type TranscriptFormat = 'claude' | 'codex' | 'agy';
 
 export interface TranscriptRoot {
   readonly dir: string; // un `projects/` de Claude o un `sessions/` de Codex
-  readonly ownerAccountId?: string; // perfil privado o cuenta de Codex: sus registros son de esa cuenta
+  readonly ownerAccountId?: string; // cuenta de Codex o de agy: sus registros son de esa cuenta
   readonly format?: TranscriptFormat; // sin él, Claude
 }
 
@@ -42,7 +43,7 @@ export interface CachedFile {
   readonly days: Readonly<Record<DayKey, DayDetail>>;
 }
 
-// Versión 2 (P-039): el día guarda el detalle por modelo, topes, horas y herramientas. Una caché v1 no casa con el
+// Versión 2: el día guarda el detalle por modelo, topes, horas y herramientas. Una caché v1 no casa con el
 // esquema y se reconstruye releyendo las transcripciones (una vez).
 export const USAGE_HISTORY_CACHE_VERSION = 2;
 
@@ -57,7 +58,7 @@ export const EMPTY_CACHE: UsageHistoryCache = { version: USAGE_HISTORY_CACHE_VER
 export interface UsageHistoryDeps {
   readonly roots: () => readonly TranscriptRoot[];
   readonly listTranscripts: (root: string, format: TranscriptFormat) => Promise<readonly TranscriptFile[]>;
-  // Pasos de una conversación de agy (SQLite en solo lectura, P-039 F3).
+  // Pasos de una conversación de agy (SQLite en solo lectura).
   readonly readAgySteps: (path: string) => readonly AgyStep[];
   // Bytes [start, end) del fichero.
   readonly readRange: (path: string, start: number, end: number) => Promise<Buffer>;

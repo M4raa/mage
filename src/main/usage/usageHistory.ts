@@ -17,13 +17,13 @@ import {
 } from '@shared/usageHistory';
 import { pricingKey } from '@shared/modelPricing';
 
-// Consumo por días a partir de las transcripciones de Claude (P-038 V11; detalle de P-039). PURO: el servicio lee el
-// disco y guarda la caché; aquí solo se parsean líneas y se agregan números.
+// Consumo por días a partir de las transcripciones de Claude. Puro: el servicio lee el disco y guarda la caché; aquí
+// solo se parsean líneas y se agregan números.
 //
-// MEDIDO sobre las transcripciones del usuario (2.1.319): cada respuesta del modelo es una línea `assistant` POR
-// BLOQUE de contenido (pensamiento, texto, cada tool_use), todas con el MISMO `message.id` y el MISMO `usage`. Contar
-// cada línea multiplicaría el consumo: el uso se cuenta UNA vez por `message.id`; las herramientas, una por bloque.
-// Los topes (P-039 M2) son líneas `assistant` con `isApiErrorMessage` y `error: "rate_limit"`, de modelo `<synthetic>`
+// Medido sobre transcripciones reales (2.1.319): cada respuesta del modelo es una línea `assistant` por bloque de
+// contenido (pensamiento, texto, cada tool_use), todas con el mismo `message.id` y el mismo `usage`. Contar cada línea
+// multiplicaría el consumo: el uso se cuenta una vez por `message.id`; las herramientas, una por bloque.
+// Los topes son líneas `assistant` con `isApiErrorMessage` y `error: "rate_limit"`, de modelo `<synthetic>`
 // y uso a cero: cuentan como tope, no como turno.
 
 const MS_PER_MINUTE = 60_000;
@@ -31,7 +31,7 @@ const MS_PER_MINUTE = 60_000;
 const RECENT_IDS = 16;
 const SYNTHETIC_MODEL = '<synthetic>';
 const RATE_LIMIT_ERROR = 'rate_limit';
-// Textos de tope MEDIDOS (P-039 M2): «You've hit your session limit» / «your 5-hour limit» y «your weekly limit».
+// Textos de tope medidos:«You've hit your session limit» / «your 5-hour limit» y «your weekly limit».
 const FIVE_HOUR_LIMIT = /session limit|\d+-hour limit/i;
 const WEEKLY_LIMIT = /weekly limit/i;
 
@@ -188,7 +188,7 @@ export function mergeDayMaps(a: Readonly<Record<DayKey, DayDetail>>, b: Readonly
 
 export interface FileUsage {
   readonly sessionId: string;
-  // Dueña fija (un perfil privado es de su cuenta); undefined = la dice el índice por la conversación.
+  // Dueña fija (un registro de Codex o de agy es de su cuenta); undefined = la dice el índice por la conversación.
   readonly ownerAccountId?: string;
   readonly cwd?: string;
   readonly days: Readonly<Record<DayKey, DayDetail>>;
@@ -258,7 +258,7 @@ export function aggregateHistory(input: HistoryInput): UsageHistory {
 }
 
 
-// --- Foto diaria de las ventanas de la suscripción (desde la 0.1.5) ------------------------------------------------
+// --- Foto diaria de las ventanas de la suscripción ---
 
 export interface WindowPeaks {
   readonly fiveHourMax: number | null;

@@ -3,36 +3,33 @@ import type { UsageInfo, UsageWindowInfo } from '@shared/usage';
 import { toUsageInfo, UsageResponseSchema } from './schemas';
 import { clearLockout, EMPTY_LOCKOUT_STATE, isLockedOut, lockOut, remainingLockoutMs, type LockoutState } from './lockoutPolicy';
 
-// Endpoint de uso (por cuenta). Consume la SUSCRIPCION via el token OAuth de la cuenta.
+// Endpoint de uso (por cuenta). Consume la suscripcion via el token OAuth de la cuenta.
 const USAGE_ENDPOINT = 'https://api.anthropic.com/api/oauth/usage';
 // Header beta imprescindible del endpoint OAuth.
 const OAUTH_BETA = 'oauth-2025-04-20';
-// TTL de cache por defecto: >=180 s. El endpoint devuelve un entero grueso con lag, asi que pedir
-// mas a menudo no aporta datos frescos y solo gastaria red.
+// TTL de cache por defecto: >=180 s. El endpoint devuelve un entero grueso con lag, asi que pedir mas a menudo no
+// aporta datos frescos y solo gastaria red.
 const DEFAULT_CACHE_TTL_MS = 180_000;
-// Plazo maximo de una consulta HTTP. Sin el, una conexion colgada deja el panel girando PARA
-// SIEMPRE, sin error y sin forma de reintentar. Mismo patron que ya usaba themeMarketService.
+// Plazo maximo de una consulta HTTP: sin el, una conexion colgada deja el panel girando para siempre, sin error y sin
+// forma de reintentar.
 const FETCH_TIMEOUT_MS = 15_000;
 
-// 401 del endpoint = el accessToken del fichero ha caducado. No se recupera solo ni reintentando:
-// solo lo renueva el CLI la proxima vez que corra un turno sobre esa cuenta. Sin cooldown, cada
-// refresco del panel volveria a preguntar con el mismo token muerto.
+// 401 del endpoint = el accessToken del fichero ha caducado. No se recupera solo ni reintentando: lo renueva el
+// refresh grant o el CLI en su proximo turno. Sin cooldown, cada refresco del panel volveria a preguntar con el mismo
+// token muerto.
 const UNAUTHORIZED_COOLDOWN_MS = 5 * 60_000;
 const HTTP_UNAUTHORIZED = 401;
 
-// Cooldown tras un 429 (I8, patron TTL+cooldown APILADOS de OmniRoute): el TTL
-// de arriba evita pedir mas a menudo de lo normal, pero un 429 real dice que el endpoint YA esta
-// saturado — sin esto, la siguiente consulta (otra cuenta refrescando el panel de Uso, o el propio
-// polling) repetiria la misma pregunta contra un endpoint que acaba de decir que no. Fallback cuando
-// la respuesta no trae `Retry-After`: se prefiere siempre el valor real del servidor si esta presente.
+// Cooldown tras un 429, apilado sobre el TTL: un 429 real dice que el endpoint ya esta saturado, y sin esto la
+// siguiente consulta (otra cuenta refrescando el panel, o el propio polling) repetiria la misma pregunta. Es el
+// fallback cuando la respuesta no trae `Retry-After`: se prefiere siempre el valor real del servidor.
 const DEFAULT_RATE_LIMIT_COOLDOWN_MS = 60_000;
-// Tope del cooldown (B13d). El `Retry-After` lo pone el servidor y no se valida contra nada: un
-// 86400 dejaba el panel de Uso muerto 24 h, y el lockout SOLO se limpia con un fetch correcto, que
-// el propio lockout impide — o sea que no se recuperaba hasta reiniciar Mage. Cinco minutos es de
-// sobra para un rate limit y deja la puerta abierta a reintentar.
+// Tope del cooldown. El `Retry-After` lo pone el servidor y no se valida contra nada: un 86400 dejaria el panel de
+// Uso muerto 24 h, porque el lockout solo se limpia con un fetch correcto, que el propio lockout impide, y no se
+// recuperaria hasta reiniciar Mage. Cinco minutos sobran para un rate limit y dejan la puerta abierta a reintentar.
 const MAX_RATE_LIMIT_COOLDOWN_MS = 5 * 60_000;
 
-// Dependencias inyectables -> modulo testeable sin tocar red/FS/reloj reales.
+// Dependencias inyectables (red, token, reloj y traza).
 export interface UsageDeps {
   // fetch inyectado (el global de Node 22 en produccion; un mock en tests).
   readonly fetch: typeof fetch;
@@ -62,9 +59,8 @@ interface CacheEntry {
   readonly data: UsageInfo;
 }
 
-// Foto de consumo que el CLI regala en su stream (Fase 9.3, medida en S3). Se guarda APARTE de la
-// cache del endpoint a proposito: el stream trae las dos ventanas y nada mas, asi que mezclarlo en
-// la misma entrada borraria `limits` y `apiCreditsMinor`, que solo sabe el endpoint.
+// Foto de consumo que el CLI regala en su stream. Se guarda aparte de la cache del endpoint: el stream trae las dos
+// ventanas y nada mas, asi que mezclarlo en la misma entrada borraria `limits` y `apiCreditsMinor`, que solo sabe el endpoint.
 export interface StreamUsageWindows {
   readonly fiveHour: UsageWindowInfo | null;
   readonly sevenDay: UsageWindowInfo | null;
@@ -78,10 +74,10 @@ interface StreamEntry extends StreamUsageWindows {
 // loguea/emite. Al renderer solo cruza UsageInfo (agregado, sin token). Cachea por configDir >=180 s.
 export class UsageService {
   private readonly cache = new Map<string, CacheEntry>();
-  // Ultima foto del stream por configDir (Fase 9.3). No caduca por si sola: la sustituye la
-  // siguiente del mismo turno, y al servir se compara su marca con la del endpoint.
+  // Ultima foto del stream por configDir. No caduca por si sola: la sustituye la siguiente, y al servir se compara su
+  // marca con la del endpoint.
   private readonly streamCache = new Map<string, StreamEntry>();
-  // Por configDir: cooldown tras un 429 (I9: modulo puro compartido en vez del Map casero de I8).
+  // Por configDir: cooldown tras un 429.
   private lockouts: LockoutState = EMPTY_LOCKOUT_STATE;
   private readonly ttlMs: number;
 
@@ -89,11 +85,9 @@ export class UsageService {
     this.ttlMs = deps.cacheTtlMs ?? DEFAULT_CACHE_TTL_MS;
   }
 
-  // Registra la foto que el CLI emitio en el stream de un turno de esta cuenta. Es GRATIS (no gasta
-  // red) y llega en cada turno, asi que es la fuente mas fresca que hay de las dos ventanas.
-  //
-  // Una foto con las DOS ventanas a null no se guarda: null significa "no se sabe", y guardar un
-  // "no se sabe" con fecha nueva solo serviria para tapar un dato bueno mas antiguo.
+  // Registra la foto que el CLI emitio en el stream de un turno de esta cuenta. Es gratis (no gasta red) y llega en
+  // cada turno, asi que es la fuente mas fresca de las dos ventanas. Una foto con las dos a null no se guarda: null
+  // significa "no se sabe", y guardarlo con fecha nueva solo taparia un dato bueno mas antiguo.
   recordStreamUsage(configDir: string, windows: StreamUsageWindows): void {
     if (typeof configDir !== 'string' || configDir.trim().length === 0) {
       throw new Error(`configDir invalido al registrar el uso del stream: "${configDir}"`);
@@ -102,11 +96,8 @@ export class UsageService {
     this.streamCache.set(configDir, { ...windows, at: this.deps.now() });
   }
 
-  // Devuelve el uso de una cuenta. Sirve de cache si la entrada es reciente (< ttl); si no, relee el
-  // token, consulta el endpoint, valida y cachea. Lanza Error (con status, nunca el token) en fallo.
-  // Uso de una cuenta SIN endpoint de Mage (Codex, grupo E): solo lo que trajo su sesion
-  // (`account/rateLimits`, sin verificar). Sin foto todavia devuelve null: no es un error, el panel dice
-  // que los datos llegan con el primer turno.
+  // Uso de una cuenta sin endpoint de Mage (Codex): solo lo que trajo su sesion (`account/rateLimits`, sin verificar).
+  // Sin foto todavia devuelve null: no es un error, el panel dice que los datos llegan con el primer turno.
   getStreamUsage(configDir: string): UsageInfo | null {
     const stream = this.streamCache.get(configDir);
     if (stream === undefined) return null;
@@ -119,6 +110,8 @@ export class UsageService {
     };
   }
 
+  // Devuelve el uso de una cuenta. Sirve de cache si la entrada es reciente (< ttl); si no, relee el token, consulta el
+  // endpoint, valida y cachea. Lanza Error (con status, nunca el token) en fallo.
   async getUsage(configDir: string): Promise<UsageInfo> {
     if (typeof configDir !== 'string' || configDir.trim().length === 0) {
       throw new Error(`configDir invalido para consultar uso: "${configDir}"`);
@@ -184,10 +177,9 @@ export class UsageService {
     return this.staleOrThrow(configDir, localized('errors.usage.sessionExpired', { configDir }));
   }
 
-  // Ultimo valor conocido cuando no se puede preguntar (cooldown o sesion caducada). Desde 9.3 hay
-  // DOS fuentes de "ultimo valor": la del endpoint y la del stream, que no gasta red y por tanto
-  // sigue llegando aunque el endpoint este caido o la sesion del panel de uso no valga. Sin ninguna
-  // de las dos no hay nada que degradar: se lanza con el motivo, nunca un default silencioso.
+  // Ultimo valor conocido cuando no se puede preguntar (cooldown o sesion caducada). Hay dos fuentes: la del endpoint
+  // y la del stream, que no gasta red y sigue llegando aunque el endpoint este caido o la sesion no valga. Sin
+  // ninguna de las dos no hay nada que degradar: se lanza con el motivo, nunca un default silencioso.
   private staleOrThrow(configDir: string, reason: LocalizedText): UsageInfo {
     const stale = this.cache.get(configDir);
     if (stale !== undefined) return this.withStreamWindows(configDir, stale.data);

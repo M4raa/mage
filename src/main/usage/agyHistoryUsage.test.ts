@@ -6,7 +6,7 @@ import { localTimeOf } from './usageHistory';
 const UTC = (ms: number) => localTimeOf(ms, 0);
 const SECONDS = Date.parse('2026-11-09T10:00:00.000Z') / 1000;
 
-// Paso con la forma MEDIDA (P-039 M1): `5.1.1` segundos, `5.9` uso, `5.4.2` herramienta.
+// Paso con la forma medida:`5.1.1` segundos, `5.9` uso, `5.4.2` herramienta.
 function step(index: number, stepType: number, inner: Uint8Array) {
   const time = bytesFieldOf(1, varintField(1, SECONDS));
   return { index, stepType, payload: concatBytes(varintField(1, stepType), bytesFieldOf(5, concatBytes(time, inner))) };

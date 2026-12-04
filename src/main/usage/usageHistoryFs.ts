@@ -5,7 +5,7 @@ import { HOURS_PER_DAY } from '@shared/usageHistory';
 import { isCompressedRollout, readRolloutRange, rolloutSizeBytes } from '../conversations/rolloutFile';
 import { EMPTY_CACHE, USAGE_HISTORY_CACHE_VERSION, type TranscriptFile, type TranscriptFormat, type UsageHistoryCache } from './usageHistoryService';
 
-// El disco de «Cuentas y consumo» (P-038 V11): listar transcripciones, leer un rango de bytes y validar la caché. Todo
+// El disco de «Cuentas y consumo»: listar transcripciones, leer un rango de bytes y validar la caché. Todo
 // asíncrono: la primera pasada lee cientos de MB y no puede parar el hilo de main.
 
 const JSONL = '.jsonl';
@@ -20,7 +20,7 @@ export function listTranscriptsOf(dir: string, format: TranscriptFormat, onUnrea
 const AGY_DB = '.db';
 const WAL_SUFFIX = '-wal';
 
-// `<perfil>/.gemini/antigravity-cli/conversations/<id>.db` (P-039 F3). Tamaño y fecha juntan la base y su -wal: agy
+// `<perfil>/.gemini/antigravity-cli/conversations/<id>.db`. Tamaño y fecha juntan la base y su -wal: agy
 // escribe en modo WAL y la base no cambia hasta el checkpoint.
 export async function listAgyConversations(dir: string): Promise<readonly TranscriptFile[]> {
   const result: TranscriptFile[] = [];

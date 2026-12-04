@@ -1,10 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { parseEpochMs, toUsageInfo, UsageResponseSchema } from './schemas';
 
-// `parseEpochMs` no tenia test directo y tiene DOS consumidores: el panel de Uso y el timestamp de
-// CADA linea de transcripcion (transcripts/normalize.ts). Es parseo en la frontera: lo que entra viene
-// de un endpoint que no controlamos, y un fallo silencioso aqui hace desaparecer el reloj de reset sin
-// que nadie se entere de por que.
+// `parseEpochMs` tiene dos consumidores: el panel de Uso y el timestamp de cada linea de transcripcion
+// (transcripts/normalize.ts). Es parseo en la frontera: lo que entra viene de un endpoint que no controlamos, y un
+// fallo silencioso aqui hace desaparecer el reloj de reset sin que nadie se entere de por que.
 
 describe('parseEpochMs', () => {
   it('parseEpochMs_iso_devuelveEpochMs', () => {
@@ -21,10 +20,8 @@ describe('parseEpochMs', () => {
   });
 
   it('parseEpochMs_stringNumerico_devuelveNull', () => {
-    // CASO REAL del informe: si el endpoint manda "1760000000" como CADENA, `Date.parse` no lo entiende
-    // y el reloj de reset desaparece EN SILENCIO. Queda documentado: hoy devuelve null a proposito
-    // (mejor sin dato que con uno inventado), pero si el endpoint cambiara a esta forma, este test es
-    // el que lo cuenta.
+    // Si el endpoint manda "1760000000" como cadena, `Date.parse` no lo entiende y el reloj de reset desaparece en
+    // silencio: hoy devuelve null a proposito (mejor sin dato que con uno inventado) y este test avisa si la forma cambia.
     expect(parseEpochMs('1760000000')).toBeNull();
   });
 
