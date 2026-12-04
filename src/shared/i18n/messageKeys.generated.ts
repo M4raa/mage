@@ -901,6 +901,8 @@ export interface MessageValues {
   readonly "chat.pr.state.merged": never;
   readonly "chat.pr.state.open": never;
   readonly "chat.pr.title": { readonly "checks": string | number; readonly "prNumber": string | number; readonly "title": string | number };
+  readonly "chat.project.backToScratch": never;
+  readonly "chat.project.backToScratchFailed": never;
   readonly "chat.project.pick": never;
   readonly "chat.project.pickAria": never;
   readonly "chat.project.pickFailed": never;

@@ -22,6 +22,8 @@ import { computeThinkingStatus, formatElapsed } from '../thinkingStatus';
 import { commandOutputLayout, currentTurnCapability, hasVisibleContent, isSubagentRunning, pendingToolName, type TurnCapability } from '../engineBlocks';
 import { isSlashCommandText } from '../conversationTitle';
 import { canChangeCwd, shortenPath } from '../cwdChange';
+import { isInside } from '../chatInfoView';
+import { isWindowsPlatform } from '../keybindings/platform';
 import { Markdown, ReferenceContext, type ReferenceLinks } from './Markdown';
 import { useReferenceIndex } from '../useReferenceIndex';
 import { resolveReference } from '../planReferences';
@@ -603,11 +605,27 @@ function WorkingFolder(): React.JSX.Element | null {
   const tab = useWorkbenchStore((s) => s.tabs.find((t) => t.id === activeTabId));
   const hasLiveSession = useWorkbenchStore((s) => s.sessionIdByChat[activeTabId] !== undefined);
   const setActiveCwd = useWorkbenchStore((s) => s.setActiveCwd);
+  const resetActiveCwdToScratch = useWorkbenchStore((s) => s.resetActiveCwdToScratch);
+  const scratchRoots = useWorkbenchStore((s) => s.scratchRoots);
+  const ensureScratchDir = useWorkbenchStore((s) => s.ensureScratchDir);
+  const t = useT();
+  // Sin las raíces del scratchpad no se sabe si la carpeta es temporal: el botón de volver espera a tenerlas.
+  useEffect(() => void ensureScratchDir(), [ensureScratchDir]);
 
   if (activeTabId.length === 0 || tab === undefined) return null;
   const verdict = canChangeCwd({ hasLiveSession, hasResumeTarget: tab.resumeSessionId !== undefined });
+  const chosenFolder = scratchRoots.length > 0 && !scratchRoots.some((root) => isInside(tab.cwd, root, isWindowsPlatform()));
+  const backToScratch = (): void => {
+    void resetActiveCwdToScratch(activeTabId).catch((err: unknown) => reportActionError(t('chat.project.backToScratchFailed'), err, 'chat'));
+  };
   return (
-    <ProjectPicker cwd={tab.cwd} allowed={verdict.allowed} reason={verdict.allowed ? undefined : verdict.reason} onPick={(cwd) => setActiveCwd(cwd, activeTabId)} />
+    <ProjectPicker
+      cwd={tab.cwd}
+      allowed={verdict.allowed}
+      reason={verdict.allowed ? undefined : verdict.reason}
+      onPick={(cwd) => setActiveCwd(cwd, activeTabId)}
+      onClear={chosenFolder && verdict.allowed ? backToScratch : undefined}
+    />
   );
 }
 
@@ -618,11 +636,14 @@ function ProjectPicker({
   allowed,
   reason,
   onPick,
+  onClear,
 }: {
   readonly cwd?: string;
   readonly allowed: boolean;
   readonly reason?: string;
   readonly onPick: (cwd: string) => void;
+  // Quita la carpeta elegida y vuelve al scratchpad; sin él (la carpeta ya es temporal) no hay botón.
+  readonly onClear?: () => void;
 }): React.JSX.Element {
   const t = useT();
   const pickFolder = (): void => {
@@ -653,6 +674,18 @@ function ProjectPicker({
           <span data-working-folder="true" className="flex max-w-full items-center gap-[6px] text-ui-sm text-mg-muted" title={cwd}>
             <Icon name="folder" />
             <span className="truncate font-mono text-mg-sec">{shortenPath(cwd)}</span>
+            {onClear !== undefined && (
+              <button
+                type="button"
+                onClick={onClear}
+                data-clear-working-folder="true"
+                data-tip={t('chat.project.backToScratch')}
+                aria-label={t('chat.project.backToScratch')}
+                className="flex h-[18px] w-[18px] flex-none items-center justify-center rounded-mg-ctl text-mg-muted hover:bg-mg-hover hover:text-mg-body"
+              >
+                <Icon name="close" size={10} />
+              </button>
+            )}
           </span>
         )}
       </div>

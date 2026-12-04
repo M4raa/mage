@@ -899,6 +899,8 @@
   "chat.pr.state.merged": "Fusionado",
   "chat.pr.state.open": "Abierto",
   "chat.pr.title": "PR #{prNumber}: {title} · {checks}",
+  "chat.project.backToScratch": "Volver al scratchpad",
+  "chat.project.backToScratchFailed": "No se pudo volver al scratchpad",
   "chat.project.pick": "Elegir proyecto…",
   "chat.project.pickAria": "Elegir proyecto",
   "chat.project.pickFailed": "No se pudo abrir el selector de carpeta",

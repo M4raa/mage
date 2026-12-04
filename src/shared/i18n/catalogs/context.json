@@ -809,6 +809,8 @@
   "chat.pr.state.merged": { "description": "Estado de un PR en la barra de PR.", "usage": "src/renderer/src/workbench/chatInfoView.ts:102", "maxLength": 16 },
   "chat.pr.state.open": { "description": "Estado de un PR en la barra de PR.", "usage": "src/renderer/src/workbench/chatInfoView.ts:102", "maxLength": 16 },
   "chat.pr.title": { "description": "Tooltip de la barra de PR. {title} es el título del PR; {checks} es chat.pr.checks.", "usage": "src/renderer/src/workbench/chatInfoView.ts:125", "variables": {"prNumber":"number","title":"string","checks":"string"} },
+  "chat.project.backToScratch": { "description": "Tooltip y nombre accesible del botón junto a la carpeta elegida en una conversación vacía: quita la carpeta y devuelve la conversación a una carpeta temporal (scratchpad).", "usage": "src/renderer/src/workbench/components/BlockChat.tsx:650", "maxLength": 30 },
+  "chat.project.backToScratchFailed": { "description": "Título de la notificación de error al no poder devolver la conversación a una carpeta temporal (scratchpad).", "usage": "src/renderer/src/workbench/components/BlockChat.tsx:609" },
   "chat.project.pick": { "description": "Botón principal de la pantalla vacía: abre el diálogo de carpeta.", "usage": "src/renderer/src/workbench/components/BlockChat.tsx:344", "maxLength": 24 },
   "chat.project.pickAria": { "description": "Nombre accesible del botón «Elegir proyecto…».", "usage": "src/renderer/src/workbench/components/BlockChat.tsx:340" },
   "chat.project.pickFailed": { "description": "Título de la notificación de error al abrir el diálogo de carpeta del sistema.", "usage": "src/renderer/src/workbench/components/BlockChat.tsx:330" },

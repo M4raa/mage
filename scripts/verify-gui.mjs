@@ -2545,6 +2545,55 @@ const CHECKS = [
     },
   },
   {
+    // Tras elegir una carpeta en un chat nuevo, un botón junto a su ruta la quita y devuelve la conversación a una carpeta
+    // temporal (scratchpad): en ella nace la sesión. La carpeta se elige por una tarjeta de reciente (el diálogo del SO no se
+    // puede contestar por CDP); el historial se siembra, nunca el real. No se envía nada ni se arranca ninguna sesión.
+    name: 'Nuevo chat: se puede volver a scratchpad tras elegir carpeta',
+    state: { tabs: 1 },
+    async run(page) {
+      await page.evaluate(() => window.__mageDev.store.getState().loadConversationHistory());
+      const previo = await page.evaluate(() => {
+        const s = window.__mageDev.store.getState();
+        return { conversationHistory: s.conversationHistory, tabs: s.tabs };
+      });
+      const proyecto = fs.mkdtempSync(path.join(os.tmpdir(), 'mage-verify-proyecto-scratch-'));
+      const leer = () => page.evaluate(() => {
+        const s = window.__mageDev.store.getState();
+        const tab = s.tabs.find((t) => t.id === s.activeTabId);
+        const normal = (value) => value.toLowerCase().replace(/\\/g, '/');
+        return {
+          cwd: tab?.cwd ?? null,
+          title: tab?.title ?? null,
+          enScratch: tab !== undefined && s.scratchRoots.some((root) => normal(tab.cwd).startsWith(`${normal(root)}/`)),
+          carpetaPintada: document.querySelector('[data-working-folder="true"]')?.getAttribute('title') ?? null,
+          botones: document.querySelectorAll('[data-clear-working-folder]').length,
+        };
+      });
+      try {
+        await page.evaluate((cwd) => {
+          const base = { configDir: '', title: 't', privacy: 'shared', sizeBytes: 1, isScheduled: false };
+          window.__mageDev.store.setState({ conversationHistory: [{ ...base, sessionId: 'v-scratch-back', cwd, updatedAtMs: 3 }] });
+        }, proyecto);
+        const inicial = await leer();
+        await page.locator(`[data-recent-project="${proyecto.replace(/\\/g, '\\\\')}"]`).click();
+        const boton = page.locator('[data-clear-working-folder]');
+        await boton.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const elegida = await leer();
+        await boton.click();
+        await boton.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+        const devuelta = await leer();
+        const ok = inicial.enScratch && inicial.botones === 0
+          && elegida.cwd === proyecto && elegida.carpetaPintada === proyecto && elegida.botones === 1
+          && devuelta.enScratch && devuelta.cwd !== inicial.cwd && devuelta.carpetaPintada === devuelta.cwd && devuelta.title === '' && devuelta.botones === 0;
+        return { ok, detail: JSON.stringify({ inicial, elegida, devuelta }) };
+      } finally {
+        await page.evaluate((estado) => window.__mageDev.store.setState(estado), previo);
+        fs.rmSync(proyecto, { recursive: true, force: true });
+        await page.waitForTimeout(CONFIG.settleMs);
+      }
+    },
+  },
+  {
     // La otra mitad de la mudanza: el widget se MOVIO, no se duplico. "Dos sitios que hacen lo mismo" es
     // un error que este proyecto ya ha corregido dos veces (el resumen de uso vivia en tres).
     name: 'Dock: el pie del dock derecho no existe',
