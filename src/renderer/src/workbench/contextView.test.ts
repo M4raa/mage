@@ -324,7 +324,7 @@ describe('currentContextTokens', () => {
   });
 });
 
-// P-028, punto 7: lo que enseña el panel de Contexto.
+// Lo que enseña el panel de Contexto.
 describe('resolveContext', () => {
   const usage: ContextUsage = { totalTokens: 140_000, maxTokens: 1_000_000, percentage: 14, categories: [] };
 

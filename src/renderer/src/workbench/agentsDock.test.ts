@@ -76,7 +76,7 @@ describe('agentsDockRows', () => {
   });
 
   it('agentsDockRows_asyncLaunched_running', () => {
-    // P-028 37a: lanzado en segundo plano no es «terminado».
+    // Lanzado en segundo plano no es «terminado».
     const rows = agentsDockRows([user('u'), subagent('s', SUBAGENT_STATUS.background)]);
 
     expect(rows[0]).toMatchObject({ state: 'running', currentStep: 'Pensando…', elapsedMs: null });

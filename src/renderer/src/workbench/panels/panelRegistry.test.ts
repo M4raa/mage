@@ -7,9 +7,8 @@ import { findPanelDefinition, PANEL_REGISTRY } from './panelRegistry';
 // catalogo, no el contenido visual de cada panel.
 describe('PANEL_REGISTRY', () => {
   it('panelRegistry_tieneExactamenteDieciochoPaneles', () => {
-    // 7 + los tres de 2.9.b (instrucciones, comandos, subagentes) + "Herramientas" + "Artifacts" +
-    // "Ficheros" (2.10) + "Actividad" + "Pull requests" (Q08) + "Git" + "Navegador" (F11b.3) +
-    // "Tareas programadas" (bajo Conversaciones).
+    // 7 + instrucciones, comandos y subagentes + «Herramientas» + «Artifacts» + «Ficheros» + «Actividad» +
+    // «Pull requests» + «Git» + «Navegador» + «Tareas programadas» (bajo Conversaciones).
     expect(PANEL_REGISTRY).toHaveLength(18);
   });
 

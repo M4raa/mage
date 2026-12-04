@@ -8,7 +8,7 @@ import {
   providerEntries,
 } from './models';
 
-// Seccion unificada "Proveedores y modelos" (D2): los helpers puros que la alimentan.
+// Sección unificada «Proveedores y modelos»: los helpers puros que la alimentan.
 
 const OLLAMA: CustomProvider = {
   id: 'custom:ollama',

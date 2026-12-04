@@ -22,7 +22,7 @@ describe('projectForRow', () => {
     expect(projectForRow(row('C:/apps/Python', 's1'), projects, {})?.id).toBe('p2');
   });
 
-  // Devolución 19: el proyecto se asigna por la conversación (el hilo), no por el UUID de la sesión de Mage.
+  // El proyecto se asigna por la conversación (el hilo), no por el UUID de la sesión de Mage.
   it('projectForRow_pestañaCodexConSesionViva_loBuscaPorElHilo', () => {
     const projects = [project({ sessionIds: ['thread-7'] })];
     const open: ConversationRow = { kind: 'tab', tab: { id: 't1', accountId: '.codex-a', accountAlias: 'Codex', cwd: 'C:/x', model: 'gpt', provider: 'codex', title: 'Chat', resumeSessionId: 'thread-7' } };

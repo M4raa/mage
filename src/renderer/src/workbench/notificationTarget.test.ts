@@ -24,7 +24,7 @@ describe('resolveNotificationTarget', () => {
     expect(resolveNotificationTarget({ tabId: 'tab9', sessionId: 's-reabierta' }, context())).toEqual({ kind: 'tab', tabId: 'tab2', accountId: 'acc-b' });
   });
 
-  // Devolución 19: en Codex la sesión viva (eventos) y la conversación (CI, otra ventana) son ids distintos.
+  // En Codex la sesión viva (eventos) y la conversación (CI, otra ventana) son ids distintos.
   it('resolveNotificationTarget_codexPorSesionViva_vaASuPestaña', () => {
     expect(resolveNotificationTarget({ tabId: 'tab9', sessionId: 'mage-uuid-3' }, context())).toEqual({ kind: 'tab', tabId: 'tab3', accountId: 'acc-x' });
   });

@@ -166,13 +166,10 @@ describe('buildImportedShikiTheme', () => {
 // Unico test que habla con shiki DE VERDAD (mismo motor y misma llamada que highlighter.ts). Sin el, un
 // cambio en la forma que shiki espera para un tema pasaria los tests puros y romperia la app.
 describe('buildImportedShikiTheme + shiki real', () => {
-  // I2: este es el UNICO test de los ~1790 de la suite con imports dinamicos + construccion de un
-  // motor real (shiki/core + la gramatica de TypeScript), en vez de una funcion pura sincrona. El
-  // timeout POR DEFECTO de Vitest (5 s) le sobra en solitario (~350 ms medidos) pero es justo el que
-  // se ha visto fallar solo al lanzar la suite COMPLETA (miles de workers de test compitiendo por CPU
-  // a la vez que la propia transformacion de este fichero) — el sintoma exacto de un timeout ajustado
-  // a tests sincronos aplicado a la unica prueba con E/S real. No es una carrera de datos: la
-  // tokenizacion es deterministica para una entrada fija. Margen explicito, no una cifra a ciegas.
+  // Es el ÚNICO test de la suite con imports dinámicos y construcción de un motor real (shiki/core y la gramática de
+  // TypeScript), en vez de una función pura síncrona. El timeout por defecto de Vitest (5 s) le sobra en solitario
+  // (~350 ms medidos) pero se vio fallar al lanzar la suite COMPLETA, con los workers compitiendo por CPU. No es una
+  // carrera de datos: la tokenización es determinista para una entrada fija. Margen explícito.
   it('buildImportedShikiTheme_temaAceptadoPorShiki_resaltaConSusColores', async () => {
     const { createHighlighterCore } = await import('shiki/core');
     const { createJavaScriptRegexEngine } = await import('shiki/engine/javascript');

@@ -3,7 +3,7 @@ import { DEFAULT_APP_SETTINGS } from '@shared/settings';
 import { createSettingsActions, type SettingsDeps } from './settingsActions';
 import type { WorkbenchState } from './workbenchStore';
 
-// setIdleCloseMinutes (punto 23): valida el entero y su rango, lo guarda y persiste.
+// setIdleCloseMinutes: valida el entero y su rango, lo guarda y persiste.
 
 function setup() {
   let state = { settings: DEFAULT_APP_SETTINGS } as unknown as WorkbenchState;

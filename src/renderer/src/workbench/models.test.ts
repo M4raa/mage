@@ -100,7 +100,7 @@ describe('modelOptionsForProvider', () => {
 });
 
 describe('providerOptions', () => {
-  // Desde la 0.1.2 todos los de serie tienen adapter (Codex sobre `codex app-server`, sin verificar).
+  // Todos los de serie tienen adapter (Codex sobre `codex app-server`, sin verificar).
   it('providerOptions_agy_pintaLaEtiquetaEnCastellano', () => {
     expect(providerOptions([]).find((p) => p.id === AGY_PROVIDER_ID)?.label).toBe('Antigravity · el CLI de Google (agy)');
   });
@@ -314,12 +314,12 @@ describe('catalogo de proveedores de serie', () => {
     expect(new Set(ids).size).toBe(ids.length);
   });
 
-  // P-032 R6: de serie solo quedan los tres CLI; `openai`/`gemini` se retiraron con el gateway.
+  // De serie solo quedan los tres CLI; `openai`/`gemini` se retiraron con el gateway.
   it('deSerie_soloLosTresCli', () => {
     expect(BUILT_IN_PROVIDERS.map((provider) => provider.id)).toEqual(['claude', AGY_PROVIDER_ID, CODEX_PROVIDER_ID]);
   });
 
-  // El runtime propio escribe la suya en el mismo formato (P-032 R4); agy y codex no. Si esto se
+  // El runtime propio escribe la suya en el mismo formato; agy y codex no. Si esto se
   // invirtiera, el Inspector pediria un fichero inexistente en cada pestana suya.
   it('writesClaudeTranscript_agyYCodexNo', () => {
     expect(writesClaudeTranscript(AGY_PROVIDER_ID)).toBe(false);
@@ -329,7 +329,7 @@ describe('catalogo de proveedores de serie', () => {
   });
 });
 
-// P-026 2.4 (D7): el catalogo que publica el CLI manda sobre la lista fija, que queda de reserva.
+// El catálogo que publica el CLI manda sobre la lista fija, que queda de reserva.
 describe('modelOptionsForProvider — catalogo del CLI', () => {
   // Forma REAL (recortada) del catalogo de 2.1.283 ya normalizado.
   const CATALOG = [
@@ -405,7 +405,7 @@ describe('displayModelId', () => {
   });
 });
 
-// P-032 R7: ventana y herramientas en el formulario del proveedor, y lo que rellena «Probar conexión».
+// Ventana y herramientas en el formulario del proveedor, y lo que rellena «Probar conexión».
 describe('borrador de proveedor del runtime', () => {
   it('validate_ventanaYHerramientas_pasanAlProveedor', () => {
     const result = validateCustomProviderDraft(draft({ contextWindow: ' 8192 ', supportsTools: 'no' }), [], null);

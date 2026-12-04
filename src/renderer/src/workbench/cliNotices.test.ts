@@ -25,7 +25,7 @@ describe('noticeTextFor', () => {
   });
 
   it('noticeTextFor_rateLimit_textoDeMageSinElDelCli', () => {
-    // P-028, 20: el texto del CLI (en ingles) va al tooltip, no a la linea.
+    // El texto del CLI (en inglés) va al tooltip, no a la linea.
     const summary = "You've hit your session limit · resets 3pm (Europe/Madrid)";
 
     expect(noticeTextFor({ kind: 'rate_limit', summary, resetsAtMs: null })).toBe('Límite de uso alcanzado');

@@ -77,7 +77,6 @@ describe('latestCliTitle', () => {
   });
 });
 
-// P-028 (grupo C).
 describe('isSlashCommandText', () => {
   it('isSlashCommandText_comandoConYSinArgs_true', () => {
     expect(isSlashCommandText('/context')).toBe(true);

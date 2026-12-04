@@ -3,17 +3,12 @@ import { dirname, join, relative, resolve, sep } from 'node:path';
 import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 
-// Protege una regla que hasta ahora solo estaba escrita: NADA de lo que importa `panelRegistry.ts`
-// (ni, transitivamente, lo que importan esos ficheros) puede importar `keybindings/resolver.ts` ni
-// `keybindings/actionCatalog.ts`.
+// Protege la regla de imports del registro de paneles: NADA de lo que importa `panelRegistry.ts` (ni, transitivamente,
+// lo que importan esos ficheros) puede importar `keybindings/resolver.ts` ni `keybindings/actionCatalog.ts`: el ciclo
+// dejaría `PANEL_REGISTRY` sin definir a mitad de evaluar su módulo (ver docs/arquitectura/interfaz.md#invariantes-y-trampas).
 //
-// Por qué: `actionCatalog.ts` importa `PANEL_REGISTRY` de `panelRegistry.ts` para generar los atajos de
-// «abrir panel X». Si algún panel (o algo que importe) llegase a `resolver.ts` —que importa el catálogo— o
-// al propio catálogo, el ciclo dejaría `PANEL_REGISTRY` sin definir a mitad de evaluar su módulo.
-//
-// El recorrido lee los ficheros y resuelve los especificadores igual que el `tsconfig.web.json` del
-// renderer (rutas relativas + alias `paths`); lo que no es un `.ts`/`.tsx` del repo (paquetes, css,
-// imágenes) no se recorre. Solo cuentan los imports que existen en ejecución: los `import type` se borran.
+// El recorrido resuelve los especificadores igual que el `tsconfig.web.json` del renderer (rutas relativas y alias
+// `paths`); lo que no es un `.ts`/`.tsx` del repo no se recorre. Los `import type` no cuentan: se borran al compilar.
 
 const REPO_ROOT = process.cwd();
 const REGISTRY_FILE = join(REPO_ROOT, 'src/renderer/src/workbench/panels/panelRegistry.ts');

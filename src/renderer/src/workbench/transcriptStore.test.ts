@@ -34,7 +34,7 @@ describe('applyTranscriptBatch', () => {
   });
 
   it('applyTranscriptBatch_dosLotesSeguidos_noPierdeElPrimero', () => {
-    // La carrera del hallazgo 8: con `getState()` antes de `setState`, dos lotes del mismo tick
+    // La carrera: con `getState()` antes de `setState`, dos lotes del mismo tick
     // escribian sobre la MISMA instantanea y el segundo se llevaba por delante las entradas del
     // primero. Encadenar los parches es exactamente lo que hace el actualizador funcional.
     const first = applyTranscriptBatch(EMPTY, { transcriptId: 'lectura-1', batch: batch([entry(0)]) });
@@ -78,10 +78,9 @@ describe('applyTranscriptBatch', () => {
   });
 });
 
-// 4.1: el registro por pestaña. Lo que hay que garantizar es que dos paneles NO comparten lectura (es
-// lo que hacia que el panel no enfocado de un split no hidratase, 4.3) y que cerrar la pestaña suelta
-// su store (misma fuga que B12). En Node no hay `window`, asi que el store se crea sin suscripcion al
-// canal — justo el camino que el guard de entorno del modulo protege.
+// El registro por pestaña. Hay que garantizar que dos paneles NO comparten lectura (si no, el panel no enfocado de una
+// división no hidrataría) y que cerrar la pestaña suelta su store. En Node no hay `window`, así que el store se crea
+// sin suscripción al canal: justo el camino que la guarda de entorno del módulo protege.
 describe('transcriptStoreForTab', () => {
   it('transcriptStoreForTab_mismaPestana_devuelveLaMismaInstancia', () => {
     expect(transcriptStoreForTab('tab-1')).toBe(transcriptStoreForTab('tab-1'));

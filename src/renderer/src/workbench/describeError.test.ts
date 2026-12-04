@@ -4,7 +4,7 @@ import { describeError } from './describeError';
 import { EMPTY_NOTIFICATIONS } from './notifications';
 import { reportActionError, useNotificationStore } from './notificationStore';
 
-// Respuesta 3 de la devolución 17: lo que lanza un handler de main llega al renderer envuelto por Electron. El usuario
+// Lo que lanza un manejador de main llega al renderer envuelto por Electron. El usuario
 // ve el mensaje de main, sin ese prefijo y sin tocar nada más.
 const D1 = 'No se puede crear ni usar esta cuenta de API: el llavero seguro de Linux está bloqueado.';
 

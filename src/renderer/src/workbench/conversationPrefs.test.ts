@@ -52,7 +52,7 @@ describe('resolveReopenedTabPrefs', () => {
   });
 
   it('resolveReopenedTabPrefs_autoYBypassEnDisco_seRespetan', () => {
-    // P-026 2.3: los dos modos nuevos del ciclo sobreviven al cierre de la pestaña.
+    // Los dos modos nuevos del ciclo sobreviven al cierre de la pestaña.
     expect(resolveReopenedTabPrefs({ ...BASE, indexPrefs: { model: 'opus', permissionMode: 'auto' } }).permissionMode).toBe('auto');
     expect(resolveReopenedTabPrefs({ ...BASE, indexPrefs: { model: 'opus', permissionMode: 'bypassPermissions' } }).permissionMode).toBe(
       'bypassPermissions',
