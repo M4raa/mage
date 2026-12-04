@@ -243,7 +243,7 @@ import { ContentSearchService } from './conversations/contentSearchService';
 import { ConversationContentIndex } from './conversations/conversationContentIndex';
 import { createContentSource, fileLines } from './conversations/conversationContentSource';
 import { AGY_CONVERSATIONS_DIR, AgyHistoryService } from './conversations/agyHistory';
-import { createAgySqliteStore, writeAgyConversationDb } from './conversations/agySqliteStore';
+import { createAgySqliteStore, repairUnmarkedMageAgyDbs, writeAgyConversationDb } from './conversations/agySqliteStore';
 import { AGY_TOKEN_PARTS } from './accounts/providerAccounts';
 import { AgyLoginService } from './accounts/agyLoginService';
 import { sendToConsole } from './accounts/agyConsoleInput';
@@ -5112,10 +5112,30 @@ function migrateMcpCommonSecretsOnce(): void {
   }
 }
 
+// Las conversaciones que la migración de Mage escribió para agy sin versión de esquema (agy 1.5.24 no las abre) se marcan,
+// en segundo plano y solo en los perfiles de agy de Mage: nunca en el perfil real del usuario.
+function repairMigratedAgyDbsInBackground(): void {
+  setImmediate(() => {
+    Promise.resolve()
+      .then(() => repairUnmarkedMageAgyDbs(mageAgyConversationDirs(), (message, data) => mainLog('warn', message, data)))
+      .then((result) => { if (result.repaired > 0 || result.failed > 0) mainLog('info', 'Conversaciones de agy migradas marcadas con su versión de esquema', { ...result }); })
+      .catch((err: unknown) => mainLog('error', 'Falló la revisión de las conversaciones de agy migradas', { error: renderForLog(localizedFromError(err)) }));
+  });
+}
+
+// Las carpetas de conversaciones de los perfiles de agy de Mage (el de cada cuenta y el común antiguo).
+function mageAgyConversationDirs(): string[] {
+  const profiles = listAllAccounts().filter((account) => account.providerId === AGY_PROVIDER_ID).map((account) => agyProfileOfAccount(account.configDir));
+  return [...new Set([...profiles, join(app.getPath('userData'), AGY_SUBSCRIPTION_PROFILE)])]
+    .filter((profile): profile is string => profile !== null && profile !== homedir())
+    .map((profile) => join(profile, ...AGY_CONVERSATIONS_DIR));
+}
+
 // Lo que las sesiones necesitan con ventana y sin ella antes de la primera: el latido de los bloqueos, las claves de
 // proveedor antiguas en la bóveda, la caché antigua de artifacts fuera y los MCP compartidos importados.
 function prepareSessionServices(): void {
   movePrivateConversationsOnce();
+  repairMigratedAgyDbsInBackground();
   startConversationLockHeartbeat();
   migrateLegacyProviderKeysOnce();
   removeLegacyArtifactCache();
