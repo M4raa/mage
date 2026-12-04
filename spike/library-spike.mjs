@@ -10,7 +10,8 @@
 // ANTHROPIC_API_KEY solo en el entorno de ese hijo y nunca se imprime); Codex (gpt-6-luna, esfuerzo low) necesita
 // `MAGE_SPIKE_CODEX_HOME` (un CODEX_HOME desechable con `codex login` hecho, bajo `os.tmpdir()`; el ciclo de Codex se hace en ESE
 // home y la sesión que lo prepara es quien lo borra). Sin esas variables, el turno de ese motor sale como SKIP y el resto corre.
-// El plugin ECC se descarga de GitHub y context7 se instala con npx: hace falta red.
+// SALE A INTERNET A PROPÓSITO, sin guarda de red: el plugin ECC se descarga de GitHub y context7 se instala con npx (hace
+// falta red), y con `--turn` se mandan turnos REALES.
 // Escrito contra Claude Code 2.1.314 y Codex 0.164.0. Líneas: PASS|FAIL <motor> <id>[: detalle], INFO, SKIP y RESUMEN.
 // Salida: 0 si no hay ningún FAIL, 1 si lo hay, 2 si la guarda de carpetas rechaza el montaje.
 import { spawn } from 'node:child_process';

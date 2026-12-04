@@ -1,6 +1,7 @@
 // Spike: el directo de Codex con el código REAL de Mage (CodexAdapter) contra el CLI real: 5 turnos de gpt-6-luna/low en un CODEX_HOME DESECHABLE con sesión iniciada (nunca ~/.codex). Revisión y compactación se abren a mano (Mage no las abre) para volver a medir su rechazo.
 //   node spike/steer-codex.mjs --build-only        solo empaqueta la entrada (comprueba que compila; sin CLI)
 //   node spike/steer-codex.mjs --codex-home <dir>  5 turnos de gpt-6-luna/low en ese CODEX_HOME
+// SALE A INTERNET A PROPÓSITO: manda esos turnos REALES a OpenAI; no lleva guarda de red.
 // <dir> es un CODEX_HOME DESECHABLE con sesión iniciada (`CODEX_HOME=<dir> codex login`); nunca ~/.codex. El hilo de prueba
 // se borra al final (`thread/delete`); la carpeta temporal, al terminar. Sale con 1 si algo no da lo esperado.
 import fs from 'node:fs';

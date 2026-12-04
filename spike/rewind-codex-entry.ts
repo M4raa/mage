@@ -2,7 +2,8 @@
 // legacy de Codex con el código REAL de Mage (CodexAdapter, SessionCoordinator, RewindCoordinator, codexThreadTurnsList,
 // CodexHistoryService, deleteCodexConversation, updateLegacyCodexThread) contra el CLI REAL. Lo empaqueta y lo lanza
 // `rewind-codex.mjs`. Reutiliza el montaje de `rewind-claude-entry.ts` (mismo coordinador, distinto adapter).
-// Gasta 5 turnos de gpt-6-luna/low en un CODEX_HOME desechable con sesión (nunca el del usuario). La salida solo lleva
+// Gasta 5 turnos de gpt-6-luna/low en un CODEX_HOME desechable con sesión (nunca el del usuario).
+// SALE A INTERNET A PROPÓSITO, sin guarda de red. La salida solo lleva
 // booleanos, recuentos y nombres de fichero: nunca credenciales ni textos del usuario.
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs';

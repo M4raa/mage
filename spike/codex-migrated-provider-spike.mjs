@@ -14,17 +14,19 @@
 // escribía la migración antes: `model_provider: "openai"`).
 // La salida solo lleva versiones, proveedores, rutas del servidor falso, recuentos y códigos de error. Sin credenciales:
 // las claves son de mentira y el entorno se sanea como en Mage.
+// La guarda de salida es la común de `scripts/lib/codexNetGuard.mjs`; aquí corta la prueba (no el proceso) para limpiar.
 // Uso: node spike/codex-migrated-provider-spike.mjs
-import { spawn, spawnSync, execFile } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { homedir, tmpdir } from 'node:os';
+import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { randomUUID } from 'node:crypto';
 import { linguiCatalogPlugin } from '../scripts/lib/linguiEsbuildPlugin.mjs';
+import { OFFLINE_FEATURES, codexBinary, startEgressGuard } from '../scripts/lib/codexNetGuard.mjs';
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const esbuild = createRequire(createRequire(join(repo, 'package.json')).resolve('vite/package.json'))('esbuild');
@@ -38,59 +40,20 @@ await esbuild.build({
 });
 const mage = await import(pathToFileURL(bundle).href);
 
-const LOCAL_APP_DATA = process.env.LOCALAPPDATA ?? join(homedir(), 'AppData', 'Local');
-const CODEX = process.env.MAGE_SPIKE_CODEX ?? (process.platform === 'win32' ? join(LOCAL_APP_DATA, 'Programs', 'OpenAI', 'Codex', 'bin', 'codex.exe') : 'codex');
+const CODEX = codexBinary();
 const MAGE_OPENAI_INTERNET_URL = 'https://api.openai.com/v1';
 const TURN_TIMEOUT_MS = 60_000;
 const POLL_MS = 100;
 const REFUSED_GRACE_MS = 3000;
-const NETSTAT_EVERY_MS = 250;
 const OTHER_PROVIDER = 'mage-other';
 const OTHER_KEY_ENV = 'MAGE_SPIKE_OTHER_KEY';
 const QUESTION = 'MGPRQ pregunta tras migrar';
-const LOOPBACK_HOSTS = new Set(['127.0.0.1', '[::1]', '0.0.0.0', '[::]', '*']);
 
 // --- Guarda de salida -------------------------------------------------------------------------------------------------
 
-const egress = [];
 let abortTurn = null;
-let stage = 'arranque';
-function egressAttempt(what) {
-  egress.push(`${stage}: ${what}`);
-  abortTurn?.(new Error(`intento de salida fuera de loopback: ${what}`));
-}
-
-// Proxy que nunca reenvía: registra el destino (solo host y puerto) y contesta 403.
-async function refusingProxy() {
-  const server = createServer((req, res) => { egressAttempt(`HTTP ${req.method} ${hostOf(req.url)}`); res.writeHead(403); res.end(); });
-  server.on('connect', (req, socket) => { egressAttempt(`CONNECT ${req.url}`); socket.end('HTTP/1.1 403 Forbidden\r\n\r\n'); });
-  server.on('upgrade', (req, socket) => { egressAttempt(`UPGRADE ${hostOf(req.url)}`); socket.destroy(); });
-  await new Promise((done) => server.listen(0, '127.0.0.1', done));
-  return { port: server.address().port, close: () => { server.closeAllConnections(); server.close(); } };
-}
-
-function hostOf(url) {
-  try { return new URL(url).host; } catch { return '(sin host)'; }
-}
-
-// Conexiones TCP del PID con una dirección remota que no es de loopback (Windows: `netstat -ano -p TCP`).
-function watchConnections(pid) {
-  let stopped = false;
-  const tick = () => {
-    if (stopped) return;
-    execFile('netstat', ['-ano', '-p', 'TCP'], { windowsHide: true, maxBuffer: 16 * 1024 * 1024 }, (error, stdout) => {
-      if (!stopped && error === null) for (const line of stdout.split('\n')) {
-        const cols = line.trim().split(/\s+/);
-        if (cols.length < 5 || cols[0] !== 'TCP' || cols[4] !== String(pid)) continue;
-        const host = cols[2].slice(0, cols[2].lastIndexOf(':'));
-        if (!LOOPBACK_HOSTS.has(host) && !host.startsWith('127.')) egressAttempt(`TCP ${cols[2]} ${cols[3]}`);
-      }
-      if (!stopped) setTimeout(tick, NETSTAT_EVERY_MS);
-    });
-  };
-  tick();
-  return () => { stopped = true; };
-}
+const guard = await startEgressGuard({ onAttempt: (what) => abortTurn?.(new Error(`intento de salida fuera de loopback: ${what}`)) });
+const egress = guard.attempts;
 
 // --- Servidor Responses falso: el prefijo de la ruta dice qué proveedor llamó ---------------------------------------
 
@@ -125,7 +88,7 @@ async function fakeProviders() {
 function accountConfig(kind, fake) {
   // Medido en 0.164.0: con los plugins activos el arranque sincroniza su catálogo desde github.com (la guarda lo cortó).
   // En el CODEX_HOME de prueba se apaga todo lo que puede buscar fuera; nada de esto toca el proveedor ni el resume.
-  const offline = ['plugins', 'remote_plugin', 'plugin_sharing', 'apps', 'in_app_updates', 'skill_mcp_dependency_install'].map((name) => `${name} = false`);
+  const offline = OFFLINE_FEATURES.map((name) => `${name} = false`);
   // `OPENAI_BASE_URL` no basta en 0.164.0 (medido: la guarda cortó el `openai` integrado camino de api.openai.com);
   // la clave `openai_base_url` del config.toml es la que lo desvía.
   const common = [`openai_base_url = "${fake.url('openai')}"`, `chatgpt_base_url = "${fake.base}/chatgpt/"`, 'check_for_update_on_startup = false', '[analytics]', 'enabled = false', '[features]', ...offline, ''];
@@ -143,17 +106,15 @@ const ACCOUNTS = [
 // --- Sesión de Mage sobre el CLI real ---------------------------------------------------------------------------------
 
 // El app-server como lo lanza Mage (plan del adapter), con el entorno de la guarda y los proveedores en loopback.
-function launch(account, home, cwd, guard, fake, conversationId) {
+function launch(account, home, cwd, fake, conversationId) {
   const adapter = new mage.CodexAdapter({ resolveBinary: () => CODEX, resolveAccount: () => ({ home, apiKey: account.apiKey }) });
   const plan = adapter.buildSpawnPlan({ sessionId: `provider-spike-${account.kind}`, accountDir: home, model: '', cwd, ...(conversationId === undefined ? {} : { conversationId }) });
   if (plan.args.some((arg) => arg.includes('api.openai.com') && !arg.includes(MAGE_OPENAI_INTERNET_URL))) throw new Error('el plan apunta a api.openai.com de una forma que el spike no sabe redirigir');
   const args = plan.args.map((arg) => arg.replace(MAGE_OPENAI_INTERNET_URL, fake.url('mage-openai')));
   if (args.some((arg) => /https?:\/\/(?!127\.0\.0\.1)/.test(arg))) throw new Error('queda un argumento con una URL fuera de loopback');
-  const proxy = `http://127.0.0.1:${guard.port}`;
-  const env = { ...plan.env, OPENAI_BASE_URL: fake.url('openai'), [OTHER_KEY_ENV]: 'mage-spike-other-fake',
-    HTTP_PROXY: proxy, HTTPS_PROXY: proxy, ALL_PROXY: proxy, http_proxy: proxy, https_proxy: proxy, all_proxy: proxy, NO_PROXY: '127.0.0.1,localhost,::1', no_proxy: '127.0.0.1,localhost,::1' };
+  const env = guard.env({ ...plan.env, OPENAI_BASE_URL: fake.url('openai'), [OTHER_KEY_ENV]: 'mage-spike-other-fake' });
   const child = spawn(plan.command, args, { cwd, env, stdio: 'pipe', windowsHide: true });
-  const stopWatching = watchConnections(child.pid);
+  guard.watch(child);
   const raws = [];
   const events = [];
   const write = (message) => { if (message !== null && message !== undefined) child.stdin.write(`${JSON.stringify(message)}\n`); };
@@ -169,7 +130,7 @@ function launch(account, home, cwd, guard, fake, conversationId) {
     flush();
   });
   flush();
-  const close = () => { stopWatching(); spawnSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore' }); };
+  const close = () => { guard.unwatch(child); spawnSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore' }); };
   return { adapter, raws, events, write, flush, close };
 }
 
@@ -243,8 +204,8 @@ function legacyOpenaiThread(account, home, cwd) {
   return threadId;
 }
 
-async function nativeThread(account, home, cwd, guard, fake) {
-  const session = launch(account, home, cwd, guard, fake);
+async function nativeThread(account, home, cwd, fake) {
+  const session = launch(account, home, cwd, fake);
   try {
     const turn = await sendTurn(session, fake);
     const threadId = session.events.find((e) => e.kind === 'session_init')?.sessionId ?? null;
@@ -254,9 +215,9 @@ async function nativeThread(account, home, cwd, guard, fake) {
   }
 }
 
-async function resumeCase(account, home, cwd, guard, fake, threadId) {
+async function resumeCase(account, home, cwd, fake, threadId) {
   const before = fake.requests.length;
-  const session = launch(account, home, cwd, guard, fake, threadId);
+  const session = launch(account, home, cwd, fake, threadId);
   try {
     const turn = await sendTurn(session, fake);
     // Cualquier petición (también `/models` o un WebSocket) a un proveedor que no es el de la cuenta.
@@ -269,19 +230,19 @@ async function resumeCase(account, home, cwd, guard, fake, threadId) {
   }
 }
 
-async function measureAccount(account, guard, fake) {
+async function measureAccount(account, fake) {
   const home = mkdtempSync(join(tmpdir(), `mage-codex-provider-${account.kind}-`));
   const cwd = mkdtempSync(join(tmpdir(), 'mage-codex-provider-cwd-'));
   cleanups.push(home, cwd);
   writeFileSync(join(home, 'config.toml'), accountConfig(account.kind, fake));
-  stage = `${account.kind}/inicio-nativo`;
-  const native = await nativeThread(account, home, cwd, guard, fake);
-  stage = `${account.kind}/nativo`;
-  const nativo = native.threadId === null ? { error: native.started.error } : await resumeCase(account, home, cwd, guard, fake, native.threadId);
-  stage = `${account.kind}/migrado`;
-  const migrado = await resumeCase(account, home, cwd, guard, fake, migratedThread(account, home, cwd));
-  stage = `${account.kind}/openai`;
-  const openai = await resumeCase(account, home, cwd, guard, fake, legacyOpenaiThread(account, home, cwd));
+  guard.stage = `${account.kind}/inicio-nativo`;
+  const native = await nativeThread(account, home, cwd, fake);
+  guard.stage = `${account.kind}/nativo`;
+  const nativo = native.threadId === null ? { error: native.started.error } : await resumeCase(account, home, cwd, fake, native.threadId);
+  guard.stage = `${account.kind}/migrado`;
+  const migrado = await resumeCase(account, home, cwd, fake, migratedThread(account, home, cwd));
+  guard.stage = `${account.kind}/openai`;
+  const openai = await resumeCase(account, home, cwd, fake, legacyOpenaiThread(account, home, cwd));
   return { expected: account.expected, nativeStartWentTo: native.started.provider, nativo, migrado, openai };
 }
 
@@ -294,11 +255,10 @@ function caseOk(result, expected) {
 }
 
 const version = spawnSync(CODEX, ['--version'], { encoding: 'utf8', timeout: 30_000, windowsHide: true }).stdout?.trim();
-const guard = await refusingProxy();
 const fake = await fakeProviders();
 const results = {};
 try {
-  for (const account of ACCOUNTS) results[account.kind] = await measureAccount(account, guard, fake);
+  for (const account of ACCOUNTS) results[account.kind] = await measureAccount(account, fake);
 } catch (error) {
   results.parado = String(error.message);
 } finally {

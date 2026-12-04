@@ -2,20 +2,19 @@
 // SIN turnos: solo el handshake y `thread/start`, que no llama al modelo. Compara los parámetros de R2
 // (spike/bench/headless.mjs: `sandbox: 'workspace-write'`) con los de Mage (codexAdapter.afterInitialize: sin
 // `sandbox`, con `permissions` solo si el modo de la pestaña es un perfil) en una carpeta SIN confianza.
+// NADA sale de la máquina (guarda de `scripts/lib/codexNetGuard.mjs`): cualquier intento de salida PARA la prueba con código 2.
 // Uso: node spike/codex-sandbox-spike.mjs   (CODEX_HOME desechable, sin credenciales; se borra al acabar)
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawn, execFileSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
+import { codexBinary, codexOfflineArgs, startEgressGuard, startRefusingServer } from '../scripts/lib/codexNetGuard.mjs';
 
 const RPC_TIMEOUT_MS = 30_000;
 const MODEL = 'gpt-6-luna';
-
-function codexBinary() {
-  const lookup = process.platform === 'win32' ? 'where' : 'which';
-  return execFileSync(lookup, ['codex'], { encoding: 'utf8' }).split(/\r?\n/)[0].trim();
-}
+const guard = await startEgressGuard();
+const sink = await startRefusingServer();
 
 function client(child) {
   const pending = new Map();
@@ -69,7 +68,9 @@ async function measure(scenario, trusted) {
   if (trusted) fs.writeFileSync(path.join(home, 'config.toml'), `[projects.${JSON.stringify(cwd)}]
 trust_level = "trusted"
 `);
-  const child = spawn(codexBinary(), ['app-server'], { cwd, env: { ...process.env, CODEX_HOME: home }, windowsHide: true, stdio: 'pipe' });
+  guard.cleanOnTrip(home, cwd);
+  const child = spawn(codexBinary(), ['app-server', ...codexOfflineArgs({ openaiBaseUrl: sink.url })], { cwd, env: guard.env({ ...process.env, CODEX_HOME: home }), windowsHide: true, stdio: 'pipe' });
+  guard.watch(child);
   try {
     const c = client(child);
     const init = await c.rpc('initialize', { clientInfo: { name: 'mage-h2', version: '0.1.3' }, capabilities: { experimentalApi: true } });
@@ -81,11 +82,19 @@ trust_level = "trusted"
       console.log(name.padEnd(44), r.error ? `ERROR ${r.error.message}` : JSON.stringify(pick(r.result)));
     }
   } finally {
+    guard.unwatch(child);
     child.kill();
     await new Promise((resolve) => (child.exitCode !== null ? resolve() : child.once('exit', resolve)));
     for (const dir of [home, cwd]) await removeDir(dir);
   }
 }
 
-await measure('carpeta SIN confianza', false);
-await measure('carpeta CON confianza en config.toml', true);
+try {
+  await measure('carpeta SIN confianza', false);
+  await measure('carpeta CON confianza en config.toml', true);
+} finally {
+  guard.close();
+  sink.close();
+}
+console.log('intentos de salida fuera de loopback:', guard.attempts.length);
+guard.assertClean();
