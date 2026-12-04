@@ -4,8 +4,8 @@ import { isPlaceholderTitle } from '@shared/conversationTitle';
 import { classifySystemWrapper } from '@shared/systemWrappers';
 import { t } from '../i18n/uiLanguage';
 
-// Titulo de una conversacion (M2.6): las pestanas nuevas arrancan SIN titulo elegido ('') y
-// se auto-titulan con el primer prompt del usuario. Modulo PURO (sin DOM ni store) -> testable.
+// Título de una conversación: las pestañas nuevas arrancan SIN título elegido ('') y se auto-titulan con el primer
+// prompt del usuario. Módulo PURO (sin DOM ni store).
 
 // Longitud maxima del titulo derivado; mas largo se recorta con puntos suspensivos.
 const MAX_TITLE_LENGTH = 60;
@@ -27,17 +27,17 @@ export function displayTitle(title: string, translate: Translate = t): string {
   return isPlaceholderTitle(title) ? translate('tabs.untitled') : title;
 }
 
-// ¿Es un comando "/" tecleado (`/rename x`, `/context`)? P-028: no titula la pestaña y se pinta como
-// chip. El nombre no admite otra `/`, asi que una ruta (`/src/app.ts falla`) sigue siendo un prompt.
+// ¿Es un comando «/» tecleado (`/rename x`, `/context`)? No titula la pestaña y se pinta como chip. El nombre no
+// admite otra `/`, así que una ruta (`/src/app.ts falla`) sigue siendo un prompt.
 const SLASH_COMMAND_TEXT = /^\/[A-Za-z][\w:.-]*(?:\s|$)/;
 
 export function isSlashCommandText(text: string): boolean {
   return SLASH_COMMAND_TEXT.test(text.trim());
 }
 
-// Nombre que dejo un `/rename` (P-028). Manda su salida, medida en 2.1.284 («Session renamed to: X»),
-// porque es lo que el CLI aplico de verdad (y lo unico que hay sin argumentos, cuando lo genera el).
-// Los argumentos solo cuentan si no hubo salida: una salida que no es esa (un error) no renombra.
+// Nombre que dejó un `/rename`. Manda su salida, medida en el CLI 2.1.284 («Session renamed to: X»), porque es lo que
+// el CLI aplicó de verdad (y lo único que hay sin argumentos, cuando lo genera él). Los argumentos solo cuentan si no
+// hubo salida: una salida que no es esa (un error) no renombra.
 const RENAMED_TO = /^Session renamed to: (.+)$/m;
 
 export function renamedTitleFrom(output: { readonly args: string; readonly text: string }): string | null {

@@ -2,7 +2,7 @@ import { localized, type LocalizedText } from '@shared/i18n/localizedText';
 import type { MessageDelivery } from '@shared/coordination';
 import { supportsSteer } from '@shared/providers';
 
-// «Enviar ahora» (F4.1, G-U1/G-U3), como funciones PURAS: si se puede con un turno en marcha y qué avisos deja el
+// «Enviar ahora», como funciones PURAS: si se puede con un turno en marcha y qué avisos deja el
 // destino real de un directo. En reposo no aplica: enviar ya sale al instante.
 
 export type SendNowAvailability = { readonly enabled: true } | { readonly enabled: false; readonly reason: LocalizedText };

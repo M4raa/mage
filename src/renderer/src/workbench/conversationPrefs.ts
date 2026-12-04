@@ -4,19 +4,17 @@ import type { PermissionMode } from '@shared/ipc';
 import { isPermissionMode, PERMISSION_MODES } from '@shared/ipc';
 import { resolveDefaultModel } from './modelDefaults';
 
-// Decision PURA de con que modelo, esfuerzo y modo de permiso se abre una conversacion del historial
-// (2.1). Vive fuera de `openConversation` a proposito: esa es una accion del store con `set`/`get` y no
-// se testea bien; esto son datos -> datos.
+// Decisión PURA de con qué modelo, esfuerzo y modo de permiso se abre una conversación del historial. Vive fuera de
+// `openConversation` porque esa es una acción del store con `set`/`get`; esto son datos → datos.
 //
-// El indice de Mage MANDA sobre los defaults: si el usuario dejo esa conversacion en `high` + `plan`,
-// reabrirla tiene que devolverla ahi. Lo que el indice no tenga cae a la cadena de siempre.
+// El índice de Mage MANDA sobre los valores por defecto: si el usuario dejó esa conversación en `high` + `plan`,
+// reabrirla tiene que devolverla ahí. Lo que el índice no tenga cae a la cadena de siempre.
 
 export interface ReopenedTabPrefsContext {
   // Lo guardado para ESA conversacion (null si nunca se guardo nada).
   readonly indexPrefs: ConversationPrefs | null;
   readonly accountDefaultModel: string | null;
-  // Modelo configurado para el proveedor en Ajustes -> Modelos (F3). HALLAZGO 3: `openConversation` no
-  // lo pasaba —solo `createConversation` lo hacia—, asi que reabrir del historial se saltaba ese ajuste.
+  // Modelo configurado para el proveedor en Ajustes › Modelos: reabrir del historial lo respeta igual que crear.
   readonly providerDefaultModel: string | null;
 }
 
@@ -26,9 +24,9 @@ export interface ReopenedTabPrefs {
   // Ultracode (solo Claude); ausente = apagado.
   readonly ultracode?: boolean;
   readonly permissionMode?: PermissionMode;
-  // Reglas "Permitir siempre <tool> aqui" con las que se dejo la conversacion (2.3b).
+  // Reglas «Permitir siempre <tool> aquí» con las que se dejó la conversación.
   readonly alwaysAllowTools?: readonly string[];
-  // Proveedor con el que se abrio (P-032 R4). Ausente = Claude.
+  // Proveedor con el que se abrió. Ausente = Claude.
   readonly provider?: string;
 }
 
@@ -56,9 +54,9 @@ export function resolveReopenedTabPrefs(ctx: ReopenedTabPrefsContext): ReopenedT
   };
 }
 
-// Modo de permiso guardado -> modo valido. Un valor que ya no existe en el catalogo (fichero editado a
-// mano, version anterior de Mage) cae a `undefined`, que significa "el default del CLI": nunca se
-// arranca una sesion con un modo que el CLI no conoce.
+// Modo de permiso guardado → modo válido. Un valor que ya no existe en el catálogo (fichero editado a mano, versión
+// anterior de Mage) cae a `undefined`, que significa «el del CLI»: nunca se arranca una sesión con un modo que el CLI
+// no conoce.
 function toPermissionMode(value: string | undefined): PermissionMode | undefined {
   if (value === undefined) return undefined;
   return PERMISSION_MODES.find((mode) => mode === value);
@@ -69,12 +67,12 @@ function firstNonEmpty(value: string | undefined): string | undefined {
   return trimmed !== undefined && trimmed.length > 0 ? trimmed : undefined;
 }
 
-// Lo que hay que GUARDAR en el indice de una pestaña. Se llama al crear la sesion y en cada cambio de
-// modelo/esfuerzo/modo: los tres viven en la `Tab`, y el indice es su copia duradera.
+// Lo que hay que GUARDAR en el índice de una pestaña. Se llama al crear la sesión y en cada cambio de modelo,
+// esfuerzo o modo: los tres viven en la `Tab` y el índice es su copia duradera.
 //
-// `effort` vacio viaja como cadena vacia (no como ausente) A PROPOSITO: el store trata '' como "sin
-// esfuerzo", y el indice lo interpreta como BORRAR el campo. Con `undefined` se conservaria el valor
-// viejo y la conversacion seguiria reabriendose con el esfuerzo que el usuario acaba de quitar.
+// `effort` vacío viaja como cadena vacía (no como ausente) A PROPÓSITO: el store trata '' como «sin esfuerzo» y el
+// índice lo interpreta como BORRAR el campo. Con `undefined` se conservaría el valor viejo y la conversación seguiría
+// reabriéndose con el esfuerzo que el usuario acaba de quitar.
 export function toConversationPrefs(tab: {
   readonly model: string;
   readonly effort?: string;
@@ -91,9 +89,8 @@ export function toConversationPrefs(tab: {
     // Como `effort`, siempre viaja: `false` es BORRAR el campo del índice (si no, quitarlo no se recordaría).
     ultracode: tab.ultracode === true,
     ...(isPermissionMode(tab.permissionMode) ? { permissionMode: tab.permissionMode } : {}),
-    // Se manda SIEMPRE que la pestana tenga el campo, aunque este vacio: la lista es el estado completo
-    // de las reglas, y vacia significa "revocadas todas" — omitirla dejaria en el indice las que el
-    // usuario acaba de quitar.
+    // Se manda SIEMPRE que la pestaña tenga el campo, aunque esté vacío: la lista es el estado completo de las
+    // reglas y vacía significa «revocadas todas»; omitirla dejaría en el índice las que el usuario acaba de quitar.
     ...(tab.alwaysAllowTools === undefined ? {} : { alwaysAllowTools: tab.alwaysAllowTools }),
     // Solo lo que no es Claude: el resto de conversaciones ya reabre con Claude por defecto.
     ...(tab.provider === undefined || tab.provider === 'claude' ? {} : { provider: tab.provider }),

@@ -4,11 +4,9 @@ import type { RunningTabCloseBehavior } from '@shared/settings';
 import type { ChatStatus } from './types';
 import { t } from '../i18n/uiLanguage';
 
-// Cerrar una conversacion con trabajo en vuelo NO la corta (decision del usuario, 2026-09-15): la
-// sesion del CLI sigue viva "en segundo plano" y la conversacion reaparece en el panel de
-// Conversaciones marcada como pendiente. Aqui viven las decisiones PURAS de ese estado —sin store ni
-// IPC— para poder probarlas; el cableado (parar sesiones, notificar, temporizadores) vive en
-// workbenchStore.
+// Cerrar una conversación con trabajo en vuelo NO la corta: la sesión del CLI sigue viva «en segundo plano» y la
+// conversación reaparece en el panel de Conversaciones marcada como pendiente. Aquí viven las decisiones PURAS de ese
+// estado (sin store ni IPC); el cableado (parar sesiones, notificar, temporizadores) vive en workbenchStore.
 export type BackgroundState =
   | 'working' // el agente sigue trabajando sin pestaña a la vista
   | 'needs_action' // pidio un permiso y nadie puede contestarle: hay que reabrirla
@@ -22,16 +20,16 @@ export interface BackgroundSession {
   readonly title: string; // el de la pestaña al cerrarla (la fila del historial puede tardar en refrescarse)
   readonly accountId: string;
   readonly state: BackgroundState;
-  readonly sinceMs: number; // cuando se mando a segundo plano (la caducidad la lleva main, F2.4)
+  readonly sinceMs: number; // cuándo se mandó a segundo plano (la caducidad la lleva main)
   // Solo una subsesión del MCP que aún no tiene pestaña (decisión 13-11): con ella se abre su pestaña
   // enganchada a la sesión viva. Ausente = una pestaña que se cerró trabajando.
   readonly hostSession?: AdoptableSession;
-  // U26: la subsesión espera la respuesta de su creadora (`mage_ask_creator`); pasa a la pestaña al abrirla.
+  // La subsesión espera la respuesta de su creadora (`mage_ask_creator`); pasa a la pestaña al abrirla.
   readonly awaitingCreator?: boolean;
 }
 
-// Solo se manda a segundo plano lo que TIENE trabajo vivo. Una conversacion parada se cierra como
-// siempre (su proceso se para): dejarla viva seria pagar un CLI por cada pestaña que se cierra.
+// Solo se manda a segundo plano lo que TIENE trabajo vivo. Una conversación parada se cierra como siempre (su proceso
+// se para): dejarla viva sería pagar un CLI por cada pestaña que se cierra.
 export function shouldBackgroundOnClose(status: ChatStatus | undefined): boolean {
   return status === 'streaming' || status === 'needs_permission';
 }
@@ -44,9 +42,9 @@ export function tabCloseDecision(status: ChatStatus | undefined, hasSession: boo
   return behavior;
 }
 
-// Motivo por el que una pestaña NO se puede mover a otra ventana (ni arrastrar fuera), o null si se
-// puede (P-028, 36, D36-2a). Con un turno en marcha, moverla es cerrarla aqui —la mandaria a segundo
-// plano con el CLI vivo— y la otra ventana no podria reanudarla. No hay traspaso en vivo de la sesion.
+// Motivo por el que una pestaña NO se puede mover a otra ventana (ni arrastrar fuera), o null si se puede. Con un
+// turno en marcha, moverla es cerrarla aquí (la mandaría a segundo plano con el CLI vivo) y la otra ventana no podría
+// reanudarla: no hay traspaso en vivo de la sesión.
 export function tabMoveBlockedReason(status: ChatStatus | undefined): string | null {
   if (!shouldBackgroundOnClose(status)) return null;
   return t('history.background.tabMoveBlocked');
@@ -93,7 +91,7 @@ export function nextBackgroundState(current: BackgroundState, event: MageEvent):
 }
 
 // Cambio de una entrada que no es de estado: el hilo que dan Codex y agy al arrancar, o la espera de una subsesión a
-// su creadora (U26). null = el evento no la toca.
+// su creadora. null = el evento no la toca.
 export function backgroundMetaPatch(entry: BackgroundSession, event: MageEvent): BackgroundSession | null {
   if (event.kind === 'session_init' && entry.conversationId === undefined) return { ...entry, conversationId: event.sessionId };
   if (event.kind === 'delegation_waiting') return { ...entry, awaitingCreator: event.waiting };
