@@ -30,10 +30,12 @@ const ROLLOUT = join(__dirname, '..', '..', 'shared', 'fixtures', 'codex-rollout
 const THREAD = '11111111-2222-3333-4444-555555555555';
 const CWD = 'C:\\proyecto';
 
-function world(listTurns: (home: string, threadId: string) => Promise<readonly CodexTurn[]> = async () => []) {
+// `codexProviders`: el proveedor con el que Mage lanza cada cuenta de Codex (por defecto, `openai`).
+function world(listTurns: (home: string, threadId: string) => Promise<readonly CodexTurn[]> = async () => [], codexProviders: { readonly codexA?: string; readonly codexB?: string } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'mage-migrate-'));
   roots.push(root);
   const dirs = { claudeA: join(root, '.claude-a'), claudeB: join(root, '.claude-b'), codexA: join(root, '.codex-a'), codexB: join(root, '.codex-b'), agyA: join(root, 'agy-a'), agyB: join(root, 'agy-b'), agyReal: join(root, 'agy-real') };
+  const codexProviderByDir = new Map([[dirs.codexA, codexProviders.codexA], [dirs.codexB, codexProviders.codexB]]);
   let counter = 0;
   const fsDeps = {
     exists: existsSync,
@@ -60,16 +62,29 @@ function world(listTurns: (home: string, threadId: string) => Promise<readonly C
       readActiveBranch: (path, pendingCutUuid) => readActiveBranchEntries(transcripts, path, { ...(pendingCutUuid === null ? {} : { pendingCutUuid }), onMissingParent: vi.fn() }),
       pendingCutOf: (sessionId) => pendingCuts.get(sessionId) ?? null,
       deleteConversation: (ref) => { deleted.push(ref.sessionId); rmSync(resolveTranscriptPath(ref.accountDir, ref.cwd, ref.sessionId), { force: true }); } },
-    codex: { homeOf: (dir) => dir, history: codexHistory, listTurns, deleteThread: async (home, id) => { deleted.push(id); const path = codexHistory.findRollout(home, id); if (path !== null) rmSync(path); } },
+    codex: { homeOf: (dir) => dir, providerOf: (dir) => codexProviderByDir.get(dir) ?? 'openai', history: codexHistory, listTurns, deleteThread: async (home, id) => { deleted.push(id); const path = codexHistory.findRollout(home, id); if (path !== null) rmSync(path); } },
     agy: { profileOf: (dir) => dir, externalOf: (dir) => (dir === dirs.agyA ? [dirs.agyReal] : []), history: agyHistory, writeDb: writeAgyConversationDb },
   });
   return { dirs, service: new ConversationMigrationService(endpoints), codexHistory, agyHistory, deleted, endpoints, listTurns, pendingCuts };
 }
 
-function seedCodex(home: string): void {
+// El rollout de ejemplo con el proveedor que Codex escribe en el `session_meta` de sus hilos.
+function rolloutWithProvider(provider: string): string {
+  const [meta, ...rest] = readFileSync(ROLLOUT, 'utf8').split('\n');
+  const parsed = JSON.parse(meta!) as { payload: Record<string, unknown> };
+  return [JSON.stringify({ ...parsed, payload: { ...parsed.payload, model_provider: provider } }), ...rest].join('\n');
+}
+
+function seedCodex(home: string, provider = 'openai'): string {
   const day = join(home, 'sessions', '2026', '10', '05');
   mkdirSync(day, { recursive: true });
-  copyFileSync(ROLLOUT, join(day, `rollout-2026-10-05T08-00-00-${THREAD}.jsonl`));
+  const text = rolloutWithProvider(provider);
+  writeFileSync(join(day, `rollout-2026-10-05T08-00-00-${THREAD}.jsonl`), text);
+  return text;
+}
+
+function sessionMetaProvider(path: string): unknown {
+  return (JSON.parse(readFileSync(path, 'utf8').split('\n')[0]!) as { payload: { model_provider?: unknown } }).payload.model_provider;
 }
 
 // Un segmento junto al rollout original: lo que deja un `thread/revert` en la cuenta.
@@ -131,14 +146,42 @@ describe('migración de punta a punta', () => {
 
   it('codexACodex_copiaElRolloutSinPerdidaConElMismoIdYRetiraElOrigen', async () => {
     const w = world();
-    seedCodex(w.dirs.codexA);
+    const seeded = seedCodex(w.dirs.codexA);
 
     const result = await w.service.migrate({ sourceAccountDir: w.dirs.codexA, sourceProvider: 'codex', sessionId: THREAD, cwd: CWD, destAccountDir: w.dirs.codexB, destProvider: 'codex' });
 
     expect(result.sessionId).toBe(THREAD);
     const copied = w.codexHistory.findRollout(w.dirs.codexB, THREAD);
     expect(copied).not.toBeNull();
-    expect(readFileSync(copied!, 'utf8')).toBe(readFileSync(ROLLOUT, 'utf8'));
+    expect(readFileSync(copied!, 'utf8')).toBe(seeded);
+    expect(w.codexHistory.findRollout(w.dirs.codexA, THREAD)).toBeNull();
+  });
+
+  it.each([
+    ['suscripcion', 'openai'],
+    ['cuenta por clave de OpenAI', 'mage-openai'],
+    ['cuenta con otro proveedor', 'mage-otro'],
+  ])('agyACodex_%s_elRolloutDeclaraElProveedorDeLaCuentaDestino', async (_kind, provider) => {
+    const w = world(async () => [], { codexB: provider });
+    w.endpoints.agy.sink.write({ cwd: CWD, title: 't', items: [{ kind: 'user', text: 'pregunta', atMs: null }, { kind: 'assistant', text: 'respuesta', atMs: null }] }, { accountDir: w.dirs.agyA });
+    const [created] = w.agyHistory.list(w.dirs.agyA, w.dirs.agyA);
+
+    const result = await w.service.migrate({ sourceAccountDir: w.dirs.agyA, sourceProvider: 'agy', sessionId: created!.sessionId, cwd: CWD, destAccountDir: w.dirs.codexB, destProvider: 'codex' });
+
+    expect(sessionMetaProvider(w.codexHistory.findRollout(w.dirs.codexB, result.sessionId)!)).toBe(provider);
+  });
+
+  it.each([
+    ['cuenta por clave de OpenAI', 'mage-openai'],
+    ['cuenta con otro proveedor', 'mage-otro'],
+  ])('codexACodex_%s_noCopiaElRolloutYLoEscribeConElProveedorDelDestino', async (_kind, provider) => {
+    const w = world(async () => [], { codexB: provider });
+    seedCodex(w.dirs.codexA, 'openai');
+
+    const result = await w.service.migrate({ sourceAccountDir: w.dirs.codexA, sourceProvider: 'codex', sessionId: THREAD, cwd: CWD, destAccountDir: w.dirs.codexB, destProvider: 'codex' });
+
+    expect(result.sessionId).not.toBe(THREAD);
+    expect(sessionMetaProvider(w.codexHistory.findRollout(w.dirs.codexB, result.sessionId)!)).toBe(provider);
     expect(w.codexHistory.findRollout(w.dirs.codexA, THREAD)).toBeNull();
   });
 

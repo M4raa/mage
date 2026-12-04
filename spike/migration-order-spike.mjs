@@ -204,7 +204,7 @@ async function codexCase() {
   cleanups.push(home);
   const threadId = randomUUID();
   const rel = writers.codexRolloutRelativePath(threadId, clock.baseMs);
-  const text = writers.codexRolloutText(conversation, { threadId, clock });
+  const text = writers.codexRolloutText(conversation, { threadId, modelProvider: 'mage-order', clock });
   mkdirSync(dirname(join(home, ...rel)), { recursive: true });
   writeFileSync(join(home, ...rel), text);
   // Las horas de los elementos: el `event_msg` de cada mensaje repite la del suyo.
@@ -213,7 +213,9 @@ async function codexCase() {
   const env = { ...process.env, CODEX_HOME: home, MAGE_ORDER_FAKE_KEY: 'k' };
   for (const name of ['OPENAI_API_KEY', 'CODEX_API_KEY']) delete env[name];
   const provider = `model_providers.mage-order={name="Fake",base_url="http://127.0.0.1:${fake.port}/v1",env_key="MAGE_ORDER_FAKE_KEY",wire_api="responses"}`;
-  const child = spawn(BINARIES.codex, ['app-server', '-c', provider, '-c', 'model_provider="mage-order"'], { cwd, env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+  // Sin plugins: al arrancar sincronizan desde github.com (0.164.0).
+  const offline = ['plugins', 'remote_plugin', 'plugin_sharing', 'apps', 'in_app_updates', 'skill_mcp_dependency_install'].flatMap((name) => ['-c', `features.${name}=false`]);
+  const child = spawn(BINARIES.codex, ['app-server', '-c', provider, '-c', 'model_provider="mage-order"', ...offline], { cwd, env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
   child.stderr.resume();
   const rpc = rpcClient(child);
   try {

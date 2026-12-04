@@ -69,12 +69,29 @@ const UNREADABLE_USER_EXCLUDE = 'No se entiende el shell_environment_policy.excl
 // Asi la clave de una cuenta de API va por el entorno y nunca a su `auth.json`. La variable lleva KEY en
 // el nombre: la politica de entorno por defecto de codex no la pasa a los comandos (sin verificar).
 export const CODEX_API_KEY_ENV = 'MAGE_CODEX_API_KEY';
+const CODEX_API_PROVIDER = 'mage-openai';
+// El que usa Codex sin `model_provider` en su configuración (medido: sus hilos lo declaran así).
+const CODEX_DEFAULT_PROVIDER = 'openai';
 const API_PROVIDER_ARGS: readonly string[] = [
   '-c',
-  `model_providers.mage-openai={name="OpenAI",base_url="https://api.openai.com/v1",env_key="${CODEX_API_KEY_ENV}",wire_api="responses"}`,
+  `model_providers.${CODEX_API_PROVIDER}={name="OpenAI",base_url="https://api.openai.com/v1",env_key="${CODEX_API_KEY_ENV}",wire_api="responses"}`,
   '-c',
-  'model_provider="mage-openai"',
+  `model_provider="${CODEX_API_PROVIDER}"`,
 ];
+
+// Proveedor con el que Mage lanza la cuenta y el que la migración declara en lo que escribe para ella: Codex reanuda
+// con el del hilo, no con el configurado (ver docs/arquitectura/conversaciones.md#invariantes-y-trampas). La
+// suscripción no lleva proveedor de Mage: si su config.toml declara otro, el resume lo detecta y no sigue.
+export function codexModelProviderFor(account: CodexAccount | null): string {
+  return account === null || account.apiKey === null ? CODEX_DEFAULT_PROVIDER : CODEX_API_PROVIDER;
+}
+
+// El `model_provider` efectivo de la cuenta según `config/read`; sin él, el de Codex por defecto.
+function configuredProvider(result: unknown): string {
+  const config = isRecord(result) && isRecord(result.config) ? result.config : null;
+  const provider = config?.model_provider;
+  return typeof provider === 'string' && provider.length > 0 ? provider : CODEX_DEFAULT_PROVIDER;
+}
 
 // Puente de instrucciones, MEDIDO sin cuenta contra un servidor Responses falso (codex-cli 0.144.4,
 // `spike/codex-spike.mjs --instructions`):
@@ -98,7 +115,7 @@ const JSONRPC_METHOD_NOT_FOUND = -32601;
 const JSONRPC_INVALID_REQUEST = -32600;
 const STALE_STEER_MESSAGES: readonly string[] = ['no active turn to steer', 'expected active turn id'];
 // Ids de las peticiones propias de Mage, para reconocer su respuesta.
-type OwnRequest = 'initialize' | 'thread' | 'turn' | 'models' | 'rateLimits' | 'steer' | 'engine' | 'other';
+type OwnRequest = 'initialize' | 'config' | 'threadMeta' | 'thread' | 'turn' | 'models' | 'rateLimits' | 'steer' | 'engine' | 'other';
 
 interface PendingApproval {
   readonly rawId: unknown;
@@ -125,6 +142,8 @@ export class CodexAdapter implements ProviderAdapter {
   private readonly elicitations = new Map<string, { readonly rawId: unknown; readonly request: ElicitationRequest }>();
   private readonly fileChanges = new Map<string, readonly unknown[]>();
   private threadId: string | null = null;
+  // Con un `thread/resume` en curso, el proveedor configurado de la cuenta que debe traer su respuesta.
+  private resumeProvider: string | null = null;
   private turnId: string | null = null;
   // `turn/start` mandado y sin respuesta todavia: un directo espera a tener el id del turno.
   private turnStarting = false;
@@ -221,6 +240,7 @@ export class CodexAdapter implements ProviderAdapter {
     this.elicitations.clear();
     this.fileChanges.clear();
     this.threadId = null;
+    this.resumeProvider = null;
     this.turnId = null;
     this.turnStarting = false;
     this.heldSteers = [];
@@ -385,6 +405,10 @@ export class CodexAdapter implements ProviderAdapter {
     switch (kind) {
       case 'initialize':
         return this.afterInitialize();
+      case 'config':
+        return this.afterConfig(raw.result);
+      case 'threadMeta':
+        return this.afterThreadMeta(raw.result);
       case 'thread':
         return this.afterThread(raw.result);
       case 'models':
@@ -414,16 +438,51 @@ export class CodexAdapter implements ProviderAdapter {
   private afterInitialize(): MageEvent[] {
     const params = this.requireParams();
     this.outgoing.push({ jsonrpc: '2.0', method: 'initialized' });
-    const common = { cwd: params.cwd, ...this.modelField(), approvalPolicy: this.approvalPolicy(), ...this.permissionsField() };
     const resume = params.conversationId !== undefined && params.conversationId.length > 0;
-    if (resume) this.request('thread/resume', { ...common, threadId: params.conversationId }, 'thread');
-    else this.request('thread/start', { ...common, ...this.instructionsField() }, 'thread');
+    // Codex reanuda con el proveedor del hilo, no con el configurado, y nada más reanudar ya se conecta a él: antes de
+    // `thread/resume` se comparan el configurado (`config/read`) y el del hilo (`thread/read`, sin reanudarlo).
+    if (resume) this.request('config/read', { cwd: params.cwd }, 'config');
+    else this.request('thread/start', { ...this.threadCommon(), ...this.instructionsField() }, 'thread');
     this.request('model/list', {}, 'models');
     this.request('account/rateLimits/read', undefined, 'rateLimits');
     return [];
   }
 
+  private afterConfig(result: unknown): MageEvent[] {
+    this.resumeProvider = configuredProvider(result);
+    this.request('thread/read', { threadId: this.requireParams().conversationId, includeTurns: false }, 'threadMeta');
+    return [];
+  }
+
+  private afterThreadMeta(result: unknown): MageEvent[] {
+    const thread = isRecord(result) && isRecord(result.thread) ? result.thread : null;
+    const mismatch = this.providerMismatch(thread?.modelProvider);
+    if (mismatch !== null) {
+      this.resumeProvider = null;
+      return [mismatch];
+    }
+    this.request('thread/resume', { ...this.threadCommon(), threadId: this.requireParams().conversationId }, 'thread');
+    return [];
+  }
+
+  private threadCommon(): Record<string, unknown> {
+    return { cwd: this.requireParams().cwd, ...this.modelField(), approvalPolicy: this.approvalPolicy(), ...this.permissionsField() };
+  }
+
+  // El aviso si el proveedor del hilo no es el configurado de la cuenta; null si coinciden o no hay resume en curso.
+  // Un hilo así se queda sin `threadId`: no sale ni lo que esperaba en cola ni lo que llegue después.
+  private providerMismatch(threadProvider: unknown): MageEvent | null {
+    const expected = this.resumeProvider;
+    if (expected === null || threadProvider === expected) return null;
+    const thread = typeof threadProvider === 'string' ? threadProvider : '?';
+    return { kind: 'error', localized: localized('events.codex.resumeProviderMismatch', { thread, account: expected }) };
+  }
+
   private afterThread(result: unknown): MageEvent[] {
+    // Lo comprobado con `thread/read` se vuelve a mirar en la respuesta del resume: es la que dice con cuál sigue.
+    const mismatch = this.providerMismatch(isRecord(result) ? result.modelProvider : undefined);
+    this.resumeProvider = null;
+    if (mismatch !== null) return [mismatch];
     const thread = isRecord(result) && isRecord(result.thread) ? result.thread : null;
     if (thread === null || typeof thread.id !== 'string') return [{ kind: 'error', localized: localized('events.codex.threadWithoutId') }];
     this.threadId = thread.id;

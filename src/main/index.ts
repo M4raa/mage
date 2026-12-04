@@ -176,7 +176,7 @@ import { authenticateMcp } from './config/mcpAuthFlow';
 import { FAKE_AUTH_URL, spawnFakeMcpCli } from './config/mcpFakeCli';
 import type { ProviderModel } from '@shared/providers';
 import { AgyAdapter } from './engine/agyAdapter';
-import { CodexAdapter } from './engine/codexAdapter';
+import { CodexAdapter, codexModelProviderFor, type CodexAccount } from './engine/codexAdapter';
 import { agyProfileSettings, writeAgyProfileSettings, type AgyProfileMode } from './engine/agyProfile';
 import { linkAgyProfile, type AgyProfileLinksDeps } from './engine/agyProfileLinks';
 import { agyLinkedPaths, toAgyPermissionRules } from '@shared/agyRules';
@@ -1047,15 +1047,18 @@ function buildAgyAdapter(): AgyAdapter {
   });
 }
 
+// La cuenta de Codex con la que se lanza `dir`; también decide el proveedor que escribe la migración hacia ella.
+function resolveCodexAccount(dir: string): CodexAccount | null {
+  const entry = getProviderAccounts().find('codex', dir);
+  if (entry === null) return null;
+  mkdirSync(entry.home, { recursive: true }); // codex se niega a arrancar si CODEX_HOME no existe (medido)
+  return { home: entry.home, apiKey: getProviderAccounts().apiKeyFor('codex', dir) };
+}
+
 function buildCodexAdapter(): CodexAdapter {
   return new CodexAdapter({
     spawnCommand: codexSpawn,
-    resolveAccount: (dir) => {
-      const entry = getProviderAccounts().find('codex', dir);
-      if (entry === null) return null;
-      mkdirSync(entry.home, { recursive: true }); // codex se niega a arrancar si CODEX_HOME no existe (medido)
-      return { home: entry.home, apiKey: getProviderAccounts().apiKeyFor('codex', dir) };
-    },
+    resolveAccount: resolveCodexAccount,
     resolveInstructions: (cwd, codexHome) =>
       resolveBridge(instructionsFs, { cwd, claudeUserDir: claudeUserDir(), spec: codexBridgeSpec(codexHome ?? join(accountsHome(), '.codex')) }),
     codexConfig: {
@@ -4161,6 +4164,7 @@ function conversationMigration(): ConversationMigrationService {
     },
     codex: {
       homeOf: (accountDir) => getProviderAccounts().find('codex', accountDir)?.home ?? failMigration(`Cuenta de Codex no valida: ${accountDir}`),
+      providerOf: (accountDir) => codexModelProviderFor(resolveCodexAccount(accountDir)),
       history: codexHistory,
       deleteThread: (home, threadId) => codexThreadDelete({ spawnProbe: codexAccountProbeDeps().spawnProbe, timeoutMs: CLI_PROBE_TIMEOUT_MS }, home, threadId),
       listTurns: (home, threadId) => codexThreadTurnsList({ spawnProbe: codexAccountProbeDeps().spawnProbe, timeoutMs: CLI_PROBE_TIMEOUT_MS }, home, threadId),

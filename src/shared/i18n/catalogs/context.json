@@ -1252,6 +1252,7 @@
   "events.cli.unparseableEvent": { "description": "Error. Línea en el hilo de la conversación.", "usage": "src/main/engine/agentSession.ts:481", "variables": {"detail":"string"} },
   "events.codex.error": { "description": "Error. Línea en el hilo de la conversación.", "usage": "src/main/engine/codexProtocol.ts:151", "variables": {"detail":"string"} },
   "events.codex.requestRejected": { "description": "Error. Línea en el hilo de la conversación.", "usage": "src/main/engine/codexAdapter.ts:276", "variables": {"detail":"string","kind":"string"} },
+  "events.codex.resumeProviderMismatch": { "description": "Error. Línea en el hilo de la conversación: Codex reanudaría el hilo con otro proveedor que el de la cuenta y Mage no lo reanuda.", "usage": "src/main/engine/codexAdapter.ts", "variables": {"account":"string","thread":"string"} },
   "events.codex.threadWithoutId": { "description": "Error. Línea en el hilo de la conversación.", "usage": "src/main/engine/codexAdapter.ts:293" },
   "events.codex.turnFailed": { "description": "Error. Línea en el hilo de la conversación.", "usage": "src/main/engine/codexProtocol.ts:137", "variables": {"detail":"string"} },
   "events.detailOnly": { "description": "Texto ajeno (del CLI, de una API o del sistema) que Mage enseña tal cual, sin frase propia. No se traduce: el mensaje es solo la variable.", "usage": "src/shared/i18n/localizedText.ts", "variables": {"detail":"string"} },

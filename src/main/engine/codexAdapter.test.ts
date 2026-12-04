@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { UserFacingError } from '@shared/i18n/localizedText';
 import { resolveServerConfig } from '../config/mcpResolved';
-import { CODEX_API_KEY_ENV, CodexAdapter } from './codexAdapter';
+import { CODEX_API_KEY_ENV, CodexAdapter, codexModelProviderFor } from './codexAdapter';
 import type { LaunchParams } from './providerAdapter';
 
 // Fixtures generados por `node spike/codex-spike.mjs --app-server` (codex-cli 0.144.4, sin cuenta,
@@ -256,10 +256,13 @@ describe('CodexAdapter: arranque (codex app-server, sin verificar)', () => {
     expect(requests[1]?.params).toMatchObject({ cwd: 'C:\\proyecto', model: 'gpt-5.6-sol', approvalPolicy: 'on-request' });
   });
 
-  it('normalize_relanzadoConConversationId_pideThreadResume', () => {
-    const requests = handshake(codex(), { ...launch, resume: true, conversationId: 'thread-9' });
+  it('normalize_relanzadoConConversationId_pideThreadResumeTrasLaConfiguracion', () => {
+    const adapter = codex();
+    const requests = handshake(adapter, { ...launch, resume: true, conversationId: 'thread-9' });
+    answer(adapter, requests, 'config/read', { jsonrpc: '2.0', result: { config: { model_provider: null } } });
+    answer(adapter, adapter.takeOutgoing() as Rpc[], 'thread/read', { jsonrpc: '2.0', result: { thread: { id: 'thread-9', modelProvider: 'openai' } } });
 
-    expect(requests.find((r) => r.method === 'thread/resume')?.params).toMatchObject({ threadId: 'thread-9' });
+    expect((adapter.takeOutgoing() as Rpc[]).find((r) => r.method === 'thread/resume')?.params).toMatchObject({ threadId: 'thread-9' });
   });
 
   it('encodeUserMessage_antesDelHilo_esperaYSaleComoTurnStartConElHilo', () => {
@@ -745,8 +748,12 @@ describe('CodexAdapter: puente de instrucciones', () => {
     const adapter = new CodexAdapter({ resolveBinary: () => 'codex', resolveInstructions: () => [USER] });
 
     const requests = handshake(adapter, { ...launch, resume: true, conversationId: 'thread-9' });
+    answer(adapter, requests, 'config/read', { jsonrpc: '2.0', result: { config: { model_provider: null } } });
+    answer(adapter, adapter.takeOutgoing() as Rpc[], 'thread/read', { jsonrpc: '2.0', result: { thread: { id: 'thread-9', modelProvider: 'openai' } } });
 
-    expect(requests.find((r) => r.method === 'thread/resume')?.params?.developerInstructions).toBeUndefined();
+    const resume = (adapter.takeOutgoing() as Rpc[]).find((r) => r.method === 'thread/resume');
+    expect(resume).toBeDefined();
+    expect(resume?.params?.developerInstructions).toBeUndefined();
   });
 
   it('buildSpawnPlan_conYSinCuentaPropia_resuelveConSuCodexHomeONull', () => {
@@ -1040,6 +1047,115 @@ describe('CodexAdapter: peticiones al motor', () => {
     const events = answer(adapter, requests, 'thread/start', response);
 
     expect(events).toContainEqual({ kind: 'thread_history', mode: null });
+  });
+});
+
+// Medido con codex-cli 0.164.0 (`spike/codex-migrated-provider-spike.mjs`): `thread/resume` usa el `model_provider` del
+// `session_meta` del hilo, no el configurado, y nada más reanudar abre un WebSocket a ese proveedor. `thread/read`
+// (solo metadatos) da ese proveedor sin reanudar; `config/read`, el configurado de la cuenta.
+describe('CodexAdapter — proveedor al reanudar', () => {
+  const RESUME: LaunchParams = { ...launch, resume: true, conversationId: 'thread-9' };
+  const withAccount = (apiKey: string | null): CodexAdapter => new CodexAdapter({ resolveBinary: () => 'codex', resolveAccount: () => ({ home: 'h', apiKey }) });
+  const configRead = (provider: string | null): Record<string, unknown> => ({ jsonrpc: '2.0', result: { config: { model_provider: provider }, layers: null, origins: {} } });
+  const withProvider = (provider: unknown): Record<string, unknown> => (provider === undefined ? {} : { modelProvider: provider });
+  const threadRead = (provider: unknown): Record<string, unknown> => ({ jsonrpc: '2.0', result: { thread: { id: 'thread-9', ...withProvider(provider) } } });
+  const resumed = (provider: unknown): Record<string, unknown> => ({ jsonrpc: '2.0', result: { thread: { id: 'thread-9' }, model: 'gpt-5.6-sol', ...withProvider(provider) } });
+  const mismatch = (thread: string, account: string): unknown => [{ kind: 'error', localized: { key: 'events.codex.resumeProviderMismatch', values: { thread, account } } }];
+
+  // Arranca un relanzado con un mensaje en cola y contesta a `config/read`; devuelve lo que se pidió después.
+  function resumeWithConfig(adapter: CodexAdapter, configured: string | null): Rpc[] {
+    const requests = handshake(adapter, RESUME);
+    adapter.encodeUserMessage('hola');
+    answer(adapter, requests, 'config/read', configRead(configured));
+    return adapter.takeOutgoing() as Rpc[];
+  }
+
+  it('normalize_relanzado_leeLaConfiguracionYElHiloAntesDeReanudar', () => {
+    const adapter = codex();
+
+    const requests = handshake(adapter, RESUME);
+
+    expect(requests.map((r) => r.method)).toEqual(['initialized', 'config/read', 'model/list', 'account/rateLimits/read']);
+    expect(requests[1]?.params).toEqual({ cwd: 'C:\\proyecto' });
+    answer(adapter, requests, 'config/read', configRead(null));
+    const afterConfig = adapter.takeOutgoing() as Rpc[];
+    expect(afterConfig).toEqual([expect.objectContaining({ method: 'thread/read', params: { threadId: 'thread-9', includeTurns: false } })]);
+    answer(adapter, afterConfig, 'thread/read', threadRead('openai'));
+    expect(adapter.takeOutgoing()).toEqual([expect.objectContaining({ method: 'thread/resume', params: expect.objectContaining({ threadId: 'thread-9', cwd: 'C:\\proyecto' }) })]);
+  });
+
+  it.each([
+    ['suscripcion', null, null, 'openai'],
+    ['clave de OpenAI', 'sk-cuenta', 'mage-openai', 'mage-openai'],
+    ['otro proveedor en su config.toml', null, 'mage-otro', 'mage-otro'],
+  ])('normalize_hiloConElProveedorDeLaCuenta_%s_reanudaYMandaElMensajeEncolado', (_kind, apiKey, configured, provider) => {
+    const adapter = withAccount(apiKey);
+    answer(adapter, resumeWithConfig(adapter, configured), 'thread/read', threadRead(provider));
+
+    const events = answer(adapter, adapter.takeOutgoing() as Rpc[], 'thread/resume', resumed(provider));
+
+    expect(events[0]).toMatchObject({ kind: 'session_init', sessionId: 'thread-9' });
+    expect((adapter.takeOutgoing() as Rpc[]).map((r) => r.method)).toEqual(['turn/start']);
+  });
+
+  it.each([
+    ['suscripcion', null, null, 'mage-openai', 'openai'],
+    ['clave de OpenAI', 'sk-cuenta', 'mage-openai', 'openai', 'mage-openai'],
+    ['otro proveedor en su config.toml', null, 'mage-otro', 'openai', 'mage-otro'],
+  ])('normalize_hiloConOtroProveedorQueElDeLaCuenta_%s_avisaYNoLoReanuda', (_kind, apiKey, configured, thread, account) => {
+    const adapter = withAccount(apiKey);
+    const afterConfig = resumeWithConfig(adapter, configured);
+
+    const events = answer(adapter, afterConfig, 'thread/read', threadRead(thread));
+
+    expect(events).toEqual(mismatch(thread, account));
+    adapter.encodeUserMessage('otro mensaje');
+    expect(adapter.takeOutgoing()).toEqual([]);
+  });
+
+  it('normalize_hiloSinModelProvider_avisaYNoLoReanuda', () => {
+    const adapter = codex();
+
+    const events = answer(adapter, resumeWithConfig(adapter, null), 'thread/read', threadRead(undefined));
+
+    expect(events).toEqual(mismatch('?', 'openai'));
+    expect(adapter.takeOutgoing()).toEqual([]);
+  });
+
+  it('normalize_resumeConOtroProveedorQueElLeido_avisaYNoMandaElMensaje', () => {
+    const adapter = withAccount('sk-cuenta');
+    answer(adapter, resumeWithConfig(adapter, 'mage-openai'), 'thread/read', threadRead('mage-openai'));
+
+    const events = answer(adapter, adapter.takeOutgoing() as Rpc[], 'thread/resume', resumed('openai'));
+
+    expect(events).toEqual(mismatch('openai', 'mage-openai'));
+    expect(adapter.takeOutgoing()).toEqual([]);
+  });
+
+  it.each([
+    ['config/read', 'config'],
+    ['thread/read', 'threadMeta'],
+  ])('normalize_%sRechazado_avisaYNoReanuda', (method, kind) => {
+    const adapter = codex();
+    const requests = method === 'config/read' ? handshake(adapter, RESUME) : resumeWithConfig(adapter, null);
+    adapter.encodeUserMessage('hola');
+
+    const events = answer(adapter, requests, method, { jsonrpc: '2.0', error: { code: -32603, message: 'sin datos' } });
+
+    expect(events[0]).toMatchObject({ kind: 'error', localized: { key: 'events.codex.requestRejected', values: { kind } } });
+    expect(adapter.takeOutgoing()).toEqual([]);
+  });
+
+  it('codexModelProviderFor_porTipoDeCuenta_suscripcionOpenaiYClaveElDeMage', () => {
+    expect(codexModelProviderFor(null)).toBe('openai');
+    expect(codexModelProviderFor({ home: 'h', apiKey: null })).toBe('openai');
+    expect(codexModelProviderFor({ home: 'h', apiKey: 'sk-cuenta' })).toBe('mage-openai');
+  });
+
+  it('buildSpawnPlan_cuentaDeClave_lanzaConElProveedorQueEscribeLaMigracion', () => {
+    const args = withAccount('sk-cuenta').buildSpawnPlan(launch).args;
+
+    expect(args).toContain(`model_provider="${codexModelProviderFor({ home: 'h', apiKey: 'sk-cuenta' })}"`);
   });
 });
 

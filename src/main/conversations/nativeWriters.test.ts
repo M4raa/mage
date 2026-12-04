@@ -67,10 +67,15 @@ describe('claudeTranscriptText', () => {
 });
 
 describe('codexRolloutText', () => {
-  const lines = codexRolloutText(CONVERSATION, { threadId: 'hilo-1', clock: CLOCK }).trim().split('\n').map((l) => JSON.parse(l) as Record<string, unknown>);
+  const lines = codexRolloutText(CONVERSATION, { threadId: 'hilo-1', modelProvider: 'mage-openai', clock: CLOCK }).trim().split('\n').map((l) => JSON.parse(l) as Record<string, unknown>);
 
   it('codexRolloutText_conversacion_abreConSessionMetaConElIdYElCwd', () => {
     expect(lines[0]).toMatchObject({ type: 'session_meta', payload: { id: 'hilo-1', cwd: 'C:\\proyecto' } });
+  });
+
+  // Codex reanuda con el proveedor del hilo, no con el configurado (medido en 0.164.0).
+  it('codexRolloutText_sessionMeta_declaraElProveedorDeLaCuentaDestino', () => {
+    expect(lines[0]).toMatchObject({ type: 'session_meta', payload: { model_provider: 'mage-openai' } });
   });
 
   it('codexRolloutText_idaYVuelta_recuperaLaConversacionSalvoElMarcadoDeError', () => {

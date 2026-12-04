@@ -67,6 +67,8 @@ export function claudeTranscriptText(conversation: NeutralConversation, context:
 
 export interface CodexWriteContext {
   readonly threadId: string;
+  // El de la cuenta destino, el mismo con el que Mage la lanza: Codex reanuda con el del hilo, no con el configurado.
+  readonly modelProvider: string;
   readonly clock: WriterClock;
 }
 
@@ -85,7 +87,7 @@ export function codexRolloutText(conversation: NeutralConversation, context: Cod
   let ordinal = 0;
   const line = (type: string, payload: unknown, at: number): string => JSON.stringify({ timestamp: new Date(at).toISOString(), ordinal: ordinal++, type, payload });
   const lines = [line('session_meta', { id: context.threadId, session_id: context.threadId, timestamp: new Date(context.clock.baseMs).toISOString(), cwd: conversation.cwd,
-    originator: 'mage', cli_version: '0.160.0', source: 'cli', model_provider: 'openai' }, context.clock.baseMs)];
+    originator: 'mage', cli_version: '0.160.0', source: 'cli', model_provider: context.modelProvider }, context.clock.baseMs)];
   conversation.items.forEach((item, index) => {
     const at = stamps[index]!;
     if (item.kind === 'tool') {

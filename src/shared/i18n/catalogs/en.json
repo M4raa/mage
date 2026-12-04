@@ -1419,6 +1419,7 @@
   "events.cli.unparseableEvent": "Unparseable event from the CLI: {detail}",
   "events.codex.error": "codex: {detail}",
   "events.codex.requestRejected": "codex rejected the request ({kind}): {detail}",
+  "events.codex.resumeProviderMismatch": "This conversation is written for the “{thread}” provider and this Codex account uses “{account}”. Mage won't resume it so it isn't sent to another provider: nothing has been sent.",
   "events.codex.threadWithoutId": "codex opened the thread without an id",
   "events.codex.turnFailed": "codex ended the turn with an error: {detail}",
   "events.detailOnly": "{detail}",

@@ -38,6 +38,9 @@ const THREAD_ID = '0193d1c2-5a6b-7c8d-9e0f-1a2b3c4d5e6f';
 const QUESTION = 'MGEVQ pregunta tras migrar';
 const ANSWER = 'MGEVA respuesta del servidor falso';
 const MARKERS = ['MGEV01', 'MGEV02', 'MGEV03', 'MGEV04', 'MGEV05'];
+const FAKE_PROVIDER = 'mage-events';
+// Lo que en 0.164.0 busca fuera al arrancar (los plugins, en github.com; medido en `codex-migrated-provider-spike.mjs`).
+const CODEX_OFFLINE_ARGS = ['plugins', 'remote_plugin', 'plugin_sharing', 'apps', 'in_app_updates', 'skill_mcp_dependency_install'].flatMap((name) => ['-c', `features.${name}=false`]);
 
 const cwd = mkdtempSync(join(tmpdir(), 'mage-codex-events-cwd-'));
 const cleanups = [workdir, cwd];
@@ -112,12 +115,14 @@ function rpcClient(child) {
 // Un app-server sobre `home` con el servidor falso como proveedor; `fn` recibe el cliente y el servidor.
 async function withAppServer(home, fn) {
   const fake = await fakeResponses();
-  // El rollout migrado declara `model_provider: "openai"` y al reanudar manda el del hilo: sin OPENAI_BASE_URL, la
-  // petición salía hacia api.openai.com (401 sin credenciales). Todo apunta al servidor falso.
-  const env = { ...process.env, CODEX_HOME: home, MAGE_EVENTS_FAKE_KEY: 'k', OPENAI_BASE_URL: `http://127.0.0.1:${fake.port}/v1` };
+  // Codex reanuda con el proveedor del hilo: el rollout declara el falso. El `openai` integrado también apunta aquí
+  // (`OPENAI_BASE_URL` no basta en 0.164.0: hace falta `openai_base_url`), y los plugins, que sincronizan desde
+  // github.com al arrancar, van apagados.
+  const env = { ...process.env, CODEX_HOME: home, MAGE_EVENTS_FAKE_KEY: 'k' };
   for (const name of ['OPENAI_API_KEY', 'CODEX_API_KEY']) delete env[name];
-  const provider = `model_providers.mage-events={name="Fake",base_url="http://127.0.0.1:${fake.port}/v1",env_key="MAGE_EVENTS_FAKE_KEY",wire_api="responses"}`;
-  const child = spawn(CODEX, ['app-server', '-c', provider, '-c', 'model_provider="mage-events"'], { cwd, env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+  const provider = `model_providers.${FAKE_PROVIDER}={name="Fake",base_url="http://127.0.0.1:${fake.port}/v1",env_key="MAGE_EVENTS_FAKE_KEY",wire_api="responses"}`;
+  const offline = ['-c', `openai_base_url="http://127.0.0.1:${fake.port}/v1"`, ...CODEX_OFFLINE_ARGS];
+  const child = spawn(CODEX, ['app-server', '-c', provider, '-c', `model_provider="${FAKE_PROVIDER}"`, ...offline], { cwd, env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
   child.stderr.resume();
   const rpc = rpcClient(child);
   try {
@@ -194,12 +199,12 @@ async function migratedCase(withEvents) {
   const home = mkdtempSync(join(tmpdir(), `mage-codex-events-${withEvents ? 'con' : 'sin'}-`));
   cleanups.push(home);
   const rel = writers.codexRolloutRelativePath(THREAD_ID, BASE_MS);
-  const written = writers.codexRolloutText(conversation, { threadId: THREAD_ID, clock: { baseMs: BASE_MS } });
+  const written = writers.codexRolloutText(conversation, { threadId: THREAD_ID, modelProvider: FAKE_PROVIDER, clock: { baseMs: BASE_MS } });
   mkdirSync(dirname(join(home, ...rel)), { recursive: true });
   writeFileSync(join(home, ...rel), withEvents ? written : withoutEvents(written));
   return withAppServer(home, async (rpc, fake) => {
     const read = await rpc.call('thread/read', { threadId: THREAD_ID, includeTurns: true });
-    const resumed = await rpc.call('thread/resume', { threadId: THREAD_ID, cwd, modelProvider: 'mage-events' });
+    const resumed = await rpc.call('thread/resume', { threadId: THREAD_ID, cwd, modelProvider: FAKE_PROVIDER });
     if (resumed.error !== undefined) throw new Error(`thread/resume: ${JSON.stringify(resumed.error)}`);
     // Los mismos parámetros que usa Mage (`codexRpc.ts`).
     const turnsParams = { threadId: THREAD_ID, itemsView: 'full', sortDirection: 'asc' };

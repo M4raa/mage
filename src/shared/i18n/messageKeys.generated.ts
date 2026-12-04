@@ -1421,6 +1421,7 @@ export interface MessageValues {
   readonly "events.cli.unparseableEvent": { readonly "detail": string | number };
   readonly "events.codex.error": { readonly "detail": string | number };
   readonly "events.codex.requestRejected": { readonly "detail": string | number; readonly "kind": string | number };
+  readonly "events.codex.resumeProviderMismatch": { readonly "account": string | number; readonly "thread": string | number };
   readonly "events.codex.threadWithoutId": never;
   readonly "events.codex.turnFailed": { readonly "detail": string | number };
   readonly "events.detailOnly": { readonly "detail": string | number };

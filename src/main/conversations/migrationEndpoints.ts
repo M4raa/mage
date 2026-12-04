@@ -5,6 +5,7 @@ import type { NeutralConversation } from '@shared/neutralConversation';
 import type { TranscriptEntry } from '@shared/transcripts';
 import { localized, UserFacingError } from '@shared/i18n/localizedText';
 import { resolveTranscriptPath } from '../transcripts/transcriptPath';
+import { isRecord } from '../engine/jsonRpc';
 import type { AgyHistoryService } from './agyHistory';
 import { agyStepsToLines } from './agyHistory';
 import type { AgyDbContent } from './nativeWriters';
@@ -35,6 +36,8 @@ export interface MigrationEndpointDeps {
   };
   readonly codex: {
     readonly homeOf: (accountDir: string) => string;
+    // El proveedor con el que Mage lanza esa cuenta (`codexModelProviderFor`).
+    readonly providerOf: (accountDir: string) => string;
     readonly history: Pick<CodexHistoryService, 'findRollout' | 'hasSegments'>;
     readonly listTurns: (home: string, threadId: string) => Promise<readonly CodexTurn[]>;
     readonly deleteThread: (home: string, threadId: string) => Promise<void>;
@@ -126,7 +129,8 @@ function codexEndpoints(deps: MigrationEndpointDeps): MigrationEndpoints {
       const threadId = deps.newId();
       const home = deps.codex.homeOf(dest.accountDir);
       const now = deps.nowMs();
-      deps.writeText(rolloutPath(home, threadId, now), codexRolloutText(conversation, { threadId, clock: { baseMs: now } }));
+      const modelProvider = deps.codex.providerOf(dest.accountDir);
+      deps.writeText(rolloutPath(home, threadId, now), codexRolloutText(conversation, { threadId, modelProvider, clock: { baseMs: now } }));
       return { sessionId: threadId, configDir: dest.accountDir };
     },
     // Entre cuentas de Codex el rollout se copia tal cual (medido: otro CODEX_HOME vacío lo reanuda), sin pérdida. Con revert no: el original guarda el turno descartado; null → se migra con los turnos vigentes.
@@ -135,6 +139,8 @@ function codexEndpoints(deps: MigrationEndpointDeps): MigrationEndpoints {
       const from = rolloutOf(ref);
       // Un rollout comprimido (.zst) no se copia tal cual (no medido que otro CODEX_HOME lo reanude): se migra leyéndolo.
       if (isCompressedRollout(from)) return null;
+      // Codex reanuda con el proveedor del hilo: uno que no es el de la cuenta destino se reescribe con el suyo.
+      if (rolloutProvider(deps.readText(from)) !== deps.codex.providerOf(dest.accountDir)) return null;
       const home = deps.codex.homeOf(dest.accountDir);
       if (deps.codex.history.findRollout(home, ref.sessionId) !== null) throw new UserFacingError(localized('errors.conversations.destinationHasConversation', { sessionId: ref.sessionId }));
       deps.copyFile(from, join(home, ...relativeToSessions(from, ref.sessionId)));
@@ -143,6 +149,16 @@ function codexEndpoints(deps: MigrationEndpointDeps): MigrationEndpoints {
     discard: async (ref) => deps.removeFile(rolloutOf(ref)),
   };
   return { source, sink };
+}
+
+// El `model_provider` del `session_meta` (primera línea) de un rollout, o null si no lo declara. Una primera línea
+// dañada lanza, como al leerlo.
+function rolloutProvider(text: string): string | null {
+  const end = text.indexOf('\n');
+  const [first] = parseJsonLines(end === -1 ? text : text.slice(0, end + 1), 'Codex');
+  if (!isRecord(first) || first.type !== 'session_meta' || !isRecord(first.payload)) return null;
+  const provider = first.payload.model_provider;
+  return typeof provider === 'string' ? provider : null;
 }
 
 // `sessions/AAAA/MM/DD/<fichero>` de un rollout, a partir de su ruta absoluta (la misma carpeta de fecha en el destino).
