@@ -3,6 +3,7 @@ import { foreignText, localized, UserFacingError } from '@shared/i18n/localizedT
 import { z } from 'zod';
 import { MAX_TOOL_ROUNDS, runTurn, type LoopDeps, type LoopEvent } from './agentLoop';
 import { ChatHttpError, type ChatClient, type ChatMessage, type ChatRequest } from './chatClient';
+import { compactedHistory, splitForCompaction } from './compaction';
 import type { StreamPart } from './openAiStream';
 import { ToolRegistry } from './tools/registry';
 import type { RuntimeTool } from './tools/types';
@@ -185,5 +186,48 @@ describe('runTurn con herramientas', () => {
     expect(outcome.status).toBe('interrupted');
     const tools = turn.history.filter((m) => m.role === 'tool');
     expect(tools.map((m) => (m.role === 'tool' ? m.tool_call_id : ''))).toEqual(['a', 'b']);
+  });
+});
+
+describe('runTurn con compactación a mitad de turno', () => {
+  // Como `RuntimeSession.compact`: reescribe EN SITIO el historial, que queda más corto que cuando empezó el turno.
+  function compactInPlace(history: ChatMessage[]): void {
+    const split = splitForCompaction(history, 40, (messages) => messages.length * 10);
+    if (split === null) throw new Error('el historial de la prueba no se puede compactar');
+    history.splice(0, history.length, ...compactedHistory('resumen', split.tail));
+  }
+
+  const openCalls = (history: readonly ChatMessage[]): string[] => {
+    const answered = new Set(history.flatMap((m) => (m.role === 'tool' ? [m.tool_call_id] : [])));
+    return history.flatMap((m) => (m.role === 'assistant' ? (m.tool_calls ?? []).map((c) => c.id) : [])).filter((id) => !answered.has(id));
+  };
+
+  it('run_compactsMidTurnThenPermissionFails_everyToolCallGetsItsToolReply', async () => {
+    const old = Array.from({ length: 30 }, (_, i): ChatMessage[] => [{ role: 'user', content: `pregunta ${i}` }, { role: 'assistant', content: `respuesta ${i}` }]).flat();
+    const history: ChatMessage[] = [...old, { role: 'user', content: 'lee y edita' }];
+    const chat = client((_r, n) => {
+      if (n === 1) return [call('r1', 'Read', '{"file_path":"x"}'), finish('tool_calls')];
+      return [call('a', 'Edit', '{}'), call('b', 'Edit', '{}'), finish('tool_calls')];
+    });
+    const edit: RuntimeTool = { ...readTool([]), name: 'Edit', kind: 'edit', fields: {}, input: z.object({}) };
+    let fits = 0;
+    const base = deps(chat, [readTool([]), edit]);
+    const failing: LoopDeps = {
+      ...base,
+      fit: (messages) => {
+        if (++fits === 2) compactInPlace(history);
+        return messages;
+      },
+      authorize: async (prepared) => {
+        if (prepared.id === 'a') throw new Error('permiso roto');
+        return { behavior: 'allow' };
+      },
+    };
+
+    const outcome = await runTurn({ ...input(history) }, failing);
+
+    expect(outcome.status).toBe('error');
+    expect(history.length).toBeLessThan(old.length);
+    expect(openCalls(history)).toEqual([]);
   });
 });
