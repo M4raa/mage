@@ -108,7 +108,7 @@ function Column({ kind, title, emptyHint, children }: {
 }): React.JSX.Element {
   return (
     <section data-recent-column={kind} className="flex min-w-0 flex-col gap-[8px]">
-      <div data-recent-title="true" className="text-ui-2xs font-medium uppercase tracking-wide text-mg-ter">{title}</div>
+      <div data-recent-title="true" className="text-ui-2xs font-medium text-mg-ter">{title}</div>
       <div data-recent-scroll="true" className="flex max-h-[260px] flex-col gap-[6px] overflow-y-auto">
         {emptyHint === null ? children : <div data-volatile-text="true" className="p-[8px_2px] text-ui-md text-mg-muted">{emptyHint}</div>}
       </div>
