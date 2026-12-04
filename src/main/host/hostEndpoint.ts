@@ -16,7 +16,7 @@ export const TOKEN_FILE_NAME = 'host-token';
 // Dónde escucha el host, para que un cliente local lo encuentre sin recalcular el hash (no es secreto).
 export const ENDPOINT_FILE_NAME = 'host-endpoint';
 // Con qué modo arrancó el host (`gui` o `headless`): lo lee la segunda instancia que pierde el lock para decir la
-// verdad a quien pidió la interfaz gráfica (§3.4). Tampoco es secreto.
+// verdad a quien pidió la interfaz gráfica. Tampoco es secreto.
 export const MODE_FILE_NAME = 'host-mode';
 
 export interface HostEndpoint {
