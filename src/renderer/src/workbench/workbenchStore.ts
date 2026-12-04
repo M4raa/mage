@@ -57,7 +57,6 @@ import { createPrActions, resetPrActionsState, type PrActions, type PrState } fr
 import { createPrPanelActions, resetPrPanelState, type PrPanelActions, type PrPanelStoreState } from './prPanelActions';
 import { isPrCreateCommand, prNumberFromCreatedTag, prNumberFromUrl } from './prBinding';
 import { worktreeOfCwd } from '@shared/worktree';
-import { createdFileFrom } from './createdFilesView';
 import type { DocAnchor } from './planReferences';
 
 // Destino pedido por una referencia del chat. `at` distingue dos pulsaciones seguidas en la misma.
@@ -170,6 +169,7 @@ import type { ElicitationAnswer, ElicitationRequest } from '@shared/elicitation'
 import type { GitAction, GitActionKind, GitCommit, GitParams, GitRefs, GitSnapshot } from '@shared/git';
 import { gitActionRefusal } from './gitActionsModel';
 import { recentProjects, RECENT_PROJECTS_LIMIT } from './recentProjects';
+import { isInside } from './chatInfoView';
 import { projectForRow } from './chatProjects';
 import { isWindowsPlatform } from './keybindings/platform';
 import { describeError } from './describeError';
@@ -715,6 +715,9 @@ export interface WorkbenchState extends PrState, PrActions, PrPanelStoreState, P
   // `canChangeCwd` (módulo puro), que comparten la UI y esta acción.
   // `tabId` = la pestaña del panel que lo pide (con el espacio dividido no tiene por qué ser la activa); sin él, la activa.
   setActiveCwd: (cwd: string, tabId?: string) => void;
+  // Devuelve la pestaña a una carpeta temporal nueva (scratchpad) tras haber elegido un proyecto. Misma regla que `setActiveCwd`;
+  // si la pestaña ya está en el scratchpad no hace nada (no se acuña otra carpeta).
+  resetActiveCwdToScratch: (tabId?: string) => Promise<void>;
   // Interrumpe el turno en curso de la pestaña activa (botón «Parar»): control_request interrupt.
   interruptActiveSession: () => void;
   // Para UN subagente en segundo plano: `taskId` es su `agentId`. El «Detenido» llega con el `task_notification stopped`
@@ -874,17 +877,6 @@ function recordPublishedArtifacts(
   }
 }
 
-// Cuando el agente CREA un fichero, el panel Ficheros aparece a la derecha. Solo REVELA (nunca cierra nada) y solo
-// para la conversación ENFOCADA. El import es dinámico: `panelLayoutStore` importa este módulo (ver
-// docs/arquitectura/interfaz.md#invariantes-y-trampas).
-function revealFilesPanelIfCreated(state: WorkbenchState, tabId: string, before: readonly Block[], after: readonly Block[]): void {
-  if (tabId !== state.activeTabId) return;
-  // Se compara por ids de bloque y no por longitud: un `Write` que REESCRIBE un fichero ya listado no cambia el número.
-  const antes = new Set(before.filter((b) => createdFileFrom(b) !== null).map((b) => b.id));
-  if (!after.some((b) => createdFileFrom(b) !== null && !antes.has(b.id))) return;
-  void import('./panelLayoutStore').then((m) => m.usePanelLayoutStore.getState().revealPanelById('files'));
-}
-
 // Lee el índice de preferencias sin dejar que un fallo impida abrir la conversación: sin ellas se abre con los valores por defecto.
 async function loadConversationPrefsSafely(mage: MageClient, sessionId: string): Promise<ConversationPrefs | null> {
   try {
@@ -954,6 +946,22 @@ export interface ConversationFolderChoice {
   readonly scratch?: boolean;
   readonly projectId?: string;
   readonly importedContext?: string;
+}
+
+// La pestaña cuyo cwd se va a cambiar; lanza si no existe o si cambiarlo ya no es seguro. No se confía en que la UI haya
+// deshabilitado el botón: entre el clic y el diálogo del SO puede haber arrancado una sesión, y mover el cwd entonces
+// partiría la conversación en dos carpetas.
+function tabWithChangeableCwd(state: WorkbenchState, tabId: string): Tab {
+  const tab = state.tabs.find((t) => t.id === tabId);
+  if (tab === undefined) throw new Error(`No hay pestana activa al cambiar la carpeta (id=${JSON.stringify(tabId)})`);
+  const verdict = canChangeCwd({ hasLiveSession: state.sessionIdByChat[tabId] !== undefined, hasResumeTarget: tab.resumeSessionId !== undefined });
+  if (!verdict.allowed) throw new Error(`No se puede cambiar la carpeta: ${verdict.reason}`);
+  return tab;
+}
+
+function isInsideScratch(state: WorkbenchState, cwd: string): boolean {
+  const roots = state.scratchDir === null ? state.scratchRoots : [...state.scratchRoots, state.scratchDir];
+  return roots.some((root) => root.length > 0 && isInside(cwd, root, isWindowsPlatform()));
 }
 
 function resolveNewConversationCwd(mage: MageClient, state: WorkbenchState, folder: ConversationFolderChoice): Promise<string> {
@@ -2973,22 +2981,25 @@ export function createWorkbenchStore(mage: MageClient) {
       const trimmed = cwd.trim();
       if (trimmed.length === 0) throw new Error(`cwd vacio al cambiar la carpeta: ${JSON.stringify(cwd)}`);
       const tabId = targetTabId ?? get().activeTabId;
-      const tab = get().tabs.find((t) => t.id === tabId);
-      if (tab === undefined) throw new Error(`No hay pestana activa al cambiar la carpeta (id=${JSON.stringify(tabId)})`);
-      // No se confía en que la UI haya deshabilitado el botón: entre el clic y el diálogo del SO puede haber arrancado
-      // una sesión, y mover el cwd entonces partiría la conversación en dos carpetas.
-      const verdict = canChangeCwd({
-        hasLiveSession: get().sessionIdByChat[tabId] !== undefined,
-        hasResumeTarget: tab.resumeSessionId !== undefined,
-      });
-      if (!verdict.allowed) throw new Error(`No se puede cambiar la carpeta: ${verdict.reason}`);
+      const tab = tabWithChangeableCwd(get(), tabId);
       if (tab.cwd === trimmed) return;
       // El título se deriva del último segmento del cwd (como al crear la pestaña), pero solo si el usuario no le
-      // había puesto uno propio: no se pisa un título escrito a mano.
+      // había puesto uno propio: no se pisa un título escrito a mano. Una carpeta temporal no da título: su último
+      // segmento es un UUID, y una conversación nueva en el scratchpad nace sin él.
       const keepsDerivedTitle = tab.title === deriveTitle(tab.cwd) || isPlaceholderTitle(tab.title);
-      const title = keepsDerivedTitle ? deriveTitle(trimmed) : tab.title;
+      const derivedTitle = isInsideScratch(get(), trimmed) ? '' : deriveTitle(trimmed);
+      const title = keepsDerivedTitle ? derivedTitle : tab.title;
       set((s) => ({ tabs: s.tabs.map((t) => (t.id === tabId ? { ...t, cwd: trimmed, title } : t)) }));
       schedulePersist(mage, get);
+    },
+
+    resetActiveCwdToScratch: async (targetTabId) => {
+      const tabId = targetTabId ?? get().activeTabId;
+      // Primero las comprobaciones: acuñar la carpeta temporal la crea en disco, y no debe quedar una huérfana.
+      const tab = tabWithChangeableCwd(get(), tabId);
+      await get().ensureScratchDir();
+      if (isInsideScratch(get(), tab.cwd)) return;
+      get().setActiveCwd(await mage.getScratchDir(), tabId);
     },
 
     setActiveModel: (model) => {
@@ -3225,11 +3236,10 @@ export function createWorkbenchStore(mage: MageClient) {
       // El registro de artifacts vive AQUÍ y no dentro de `reduceEvent`: el reductor es PURO y llamar al IPC desde
       // dentro lo haría mentir (y reventaría en Vitest, donde no hay `window`). Solo en `tool_result`, el único evento
       // en el que una escritura puede haber TERMINADO o `applyToolResult` puede completar la publicación de un
-      // artifact: así estos dos barridos de bloques no se pagan en cada delta de texto (miles por turno).
+      // artifact: así este barrido de bloques no se paga en cada delta de texto (miles por turno).
       if (event.kind === 'tool_result') {
         const blocksAfter = get().blocksByChat[tabId] ?? EMPTY_BLOCKS;
         recordPublishedArtifacts(mage, get(), tabId, blocksBefore, blocksAfter);
-        revealFilesPanelIfCreated(get(), tabId, blocksBefore, blocksAfter);
       }
       // Se deja `find` a propósito: `tabs` son unidades, no miles, y un índice por id habría que mantenerlo
       // sincronizado en cada alta, baja y reorden de pestañas.

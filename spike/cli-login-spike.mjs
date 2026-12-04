@@ -549,7 +549,7 @@ async function badCodeOnce(code) {
 }
 
 async function probeBadCode() {
-  console.log('\n=== S2 (P-026) - login con un code invalido (gratis, no autentica) ===');
+  console.log('\n=== S2 - login con un code invalido (gratis, no autentica) ===');
   for (const code of BAD_CODES) await badCodeOnce(code);
 }
 
