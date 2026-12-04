@@ -268,6 +268,8 @@ export interface WorkbenchState extends PrState, PrActions, PrPanelStoreState, P
   // transcurrido y detecta inactividad (posible cuelgue).
   readonly turnStartByChat: Readonly<Record<string, number>>;
   readonly lastActivityByChat: Readonly<Record<string, number>>;
+  // Pestañas donde se pidió parar antes de que existiera la sesión del CLI: la parada se manda en cuanto sale el mensaje.
+  readonly stoppingByChat: Readonly<Record<string, true>>;
   // «Tu turno»: pestañas que acabaron un turno fuera de la vista y no se han mirado desde entonces. No se persiste.
   readonly unseenTurnByChat: UnseenTurns;
   // Comandos «/» REALES que la sesión declaró en su arranque, por pestaña: los nombres del `session_init`, enriquecidos
@@ -1638,6 +1640,7 @@ export function createWorkbenchStore(mage: MageClient) {
     missingConversationByChat: {},
     turnStartByChat: {},
     lastActivityByChat: {},
+    stoppingByChat: {},
     unseenTurnByChat: {},
     slashCommandsByChat: {},
     modelCatalogByAccount: {},
@@ -1920,6 +1923,7 @@ export function createWorkbenchStore(mage: MageClient) {
           resolvedModelByChat: without(s.resolvedModelByChat, tabId),
           turnStartByChat: without(s.turnStartByChat, tabId),
           lastActivityByChat: without(s.lastActivityByChat, tabId),
+          stoppingByChat: without(s.stoppingByChat, tabId),
           unseenTurnByChat: clearUnseenTurn(s.unseenTurnByChat, tabId),
           prByTab: without(s.prByTab, tabId),
           ghRunsByTab: without(s.ghRunsByTab, tabId),
@@ -2946,7 +2950,10 @@ export function createWorkbenchStore(mage: MageClient) {
           ...(mode === 'steer' ? { mode } : {}),
         });
         reconcileReceipt(mage, get, set, { tabId, receipt, optimisticBlockId, text: trimmed, attachments, commandId, sentDocuments, ...paths });
+        // Interrumpir antes de que el mensaje llegue al motor no pararía nada: el CLI aún no tendría turno.
+        if (takeStopRequest(set, get, tabId)) interruptSession(mage, get, set, { tabId, sessionId });
       } catch (err) {
+        takeStopRequest(set, get, tabId);
         failChat(set, tabId, describeError(err));
         restoreDraftAfterFailedSend(set, tabId, { text: trimmed, attachments, documents, ...paths });
       }
@@ -3108,11 +3115,11 @@ export function createWorkbenchStore(mage: MageClient) {
       // Un Stop no envía la cola: main la vacía ANTES de interrumpir (su `result` ya no encuentra nada que mandar) y
       // devuelve sus mensajes, que vuelven al input para que el usuario decida.
       const sessionId = get().sessionIdByChat[tabId];
-      if (sessionId === undefined) return;
-      void mage
-        .interrupt(sessionId)
-        .then((taken) => returnMessagesToDraft(get, tabId, taken))
-        .catch((err: unknown) => failChat(set, tabId, describeError(err)));
+      if (sessionId === undefined) {
+        requestStopBeforeSession(get, set, tabId);
+        return;
+      }
+      interruptSession(mage, get, set, { tabId, sessionId });
     },
 
     stopSubagent: (tabId, taskId) => {
@@ -4125,6 +4132,30 @@ function patchBlocks(set: SetFn, tabId: string, fn: (blocks: readonly Block[]) =
 
 function setStatus(set: SetFn, tabId: string, status: ChatStatus): void {
   set((s) => ({ statusByChat: { ...s.statusByChat, [tabId]: status } }));
+}
+
+// Interrumpe el turno de una sesión viva. Main vacía la cola ANTES y devuelve sus mensajes, que vuelven al input.
+function interruptSession(mage: MageClient, get: () => WorkbenchState, set: SetFn, target: { readonly tabId: string; readonly sessionId: string }): void {
+  const { tabId, sessionId } = target;
+  void mage
+    .interrupt(sessionId)
+    .then((taken) => returnMessagesToDraft(get, tabId, taken))
+    .catch((err: unknown) => failChat(set, tabId, describeError(err)));
+}
+
+// Parar con el turno en marcha pero la sesión aún sin crear (confianza de carpeta, worktree, arranque del CLI): se
+// recuerda y `sendMessageToTab` la manda en cuanto el mensaje ha salido. Sin turno o sin creación en curso no hay nada
+// que recordar, y una parada vieja no puede matar el turno siguiente.
+function requestStopBeforeSession(get: () => WorkbenchState, set: SetFn, tabId: string): void {
+  if (!isTurnRunning(get().statusByChat[tabId]) || !sessionCreationInFlight.has(tabId)) return;
+  set((s) => ({ stoppingByChat: { ...s.stoppingByChat, [tabId]: true } }));
+}
+
+// Consume la parada recordada de la pestaña: true si había una.
+function takeStopRequest(set: SetFn, get: () => WorkbenchState, tabId: string): boolean {
+  if (get().stoppingByChat[tabId] !== true) return false;
+  set((s) => ({ stoppingByChat: without(s.stoppingByChat, tabId) }));
+  return true;
 }
 
 function failChat(set: SetFn, tabId: string, message: string): void {

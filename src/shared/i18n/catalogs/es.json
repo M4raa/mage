@@ -2115,6 +2115,7 @@
   "prompt.slash.restartText": "Esta skill se añadió con la conversación abierta: se carga al reiniciarla, sin perder el historial.",
   "prompt.stop.ariaLabel": "Parar la acción en curso",
   "prompt.stop.button": "Parar",
+  "prompt.stop.stopping": "Parando…",
   "prompt.stop.tip": "Parar la acción en curso (interrumpe el turno)",
   "prompt.ultracode.changed": "Ultracode {state, select, on {activado} other {desactivado}}: se aplica al arrancar o reanudar la conversación.",
   "prompt.ultracode.label": "Ultracode",

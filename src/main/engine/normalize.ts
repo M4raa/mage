@@ -449,9 +449,17 @@ function cacheTtlSeconds(creation: { ephemeral_1h_input_tokens?: number; ephemer
   return null;
 }
 
+// Una parada pedida por el usuario llega como `error_during_execution` con `is_error: true` y `terminal_reason`
+// `aborted_*`, pero no es un fallo: se lee igual que en el resto de motores (`interrupted`, sin error).
+const ABORTED_TERMINAL_REASON_PREFIX = 'aborted';
+export const INTERRUPTED_SUBTYPE = 'interrupted';
+export const EXECUTION_ERROR_SUBTYPE = 'error_during_execution';
+
 function normalizeResult(raw: Record<string, unknown>): MageEvent[] {
   const parsed = ResultSchema.parse(raw);
-  const isError = parsed.is_error ?? parsed.subtype !== 'success';
+  const aborted = parsed.terminal_reason?.startsWith(ABORTED_TERMINAL_REASON_PREFIX) === true;
+  const isError = !aborted && (parsed.is_error ?? parsed.subtype !== 'success');
+  const subtype = aborted ? INTERRUPTED_SUBTYPE : parsed.subtype;
   const origin = isRecord(raw.origin) && typeof raw.origin.kind === 'string' ? raw.origin.kind : undefined;
   const usage = parsed.usage;
   const costMicroUsd = parseMicroUsd(parsed.total_cost_usd);
@@ -460,7 +468,7 @@ function normalizeResult(raw: Record<string, unknown>): MageEvent[] {
       kind: 'result',
       result: {
         isError,
-        subtype: parsed.subtype,
+        subtype,
         numTurns: parsed.num_turns ?? null,
         ...(usage === undefined ? {} : { usage: {
           inputTokens: usage.input_tokens,

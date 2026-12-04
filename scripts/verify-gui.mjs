@@ -28,6 +28,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
 import { strToU8, zipSync } from 'fflate';
 import { FAKE_SCENARIOS, startFakeOpenAiServer } from './fake-openai-server.mjs';
+import { startFakeAnthropic } from './fake-anthropic-messages.mjs';
 import { FAKE_VOICE_PHRASE, startFakeVoiceServer } from './fake-voice-server.mjs';
 import { listenLoopback } from './lib/loopbackListen.mjs';
 import { decideTurnTarget, parseTurnAnswer, spentPercent } from './lib/usageGuard.mjs';
@@ -15543,6 +15544,150 @@ const CHECKS = [
     },
   },
   {
+    // Parar vale desde el instante de enviar, con la sesión aún sin crear. Dos rondas con el runtime propio contra el
+    // servidor falso (escenario `cola`, ~4 s, sin CLI ni cuota) y envío por la acción del store (nunca Enter): Escape en
+    // el mismo tick del envío, y el botón «Parar» con la sesión retenida por el diálogo de confianza de una carpeta nueva.
+    // Cierra sus pestañas, retira la confianza y borra su proveedor; va justo antes de la de la cola.
+    name: 'Parar: Escape y el botón interrumpen desde el instante de enviar, con la sesión aún sin crear',
+    async run(page, { userDataDir }) {
+      const fake = await startFakeOpenAiServer();
+      const stopButton = `button[aria-label="${cssAttr(ui('prompt.stop.ariaLabel'))}"]`;
+      const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'mage-vg-parar-'));
+      const tabs = [];
+      const readTurn = (id) => page.evaluate((tabId) => {
+        const s = window.__mageDev.store.getState();
+        return {
+          estado: s.statusByChat[tabId],
+          sesion: s.sessionIdByChat[tabId] ?? null,
+          parando: s.stoppingByChat[tabId] === true,
+          respuesta: (s.blocksByChat[tabId] ?? []).filter((b) => b.kind === 'agent').map((b) => b.runs.map((r) => r.text).join('')).join(''),
+        };
+      }, id);
+      const waitForStop = (id) => page.waitForFunction((tabId) => window.__mageDev.store.getState().statusByChat[tabId] !== 'streaming', id, { timeout: CONFIG.actionTimeoutMs });
+      try {
+        const escape = await openRuntimeTab(page, { fake, userDataDir, provider: STOP_TURN_PROVIDER, model: QUEUE_TURN_MODEL });
+        tabs.push(escape.tabId);
+        const rondaEscape = await page.evaluate((id) => {
+          const state = window.__mageDev.store.getState();
+          window.__vgSendEscape = state.sendMessageToTab(id, 'hola');
+          const sesionAlPulsar = window.__mageDev.store.getState().sessionIdByChat[id] ?? null;
+          const inicio = performance.now();
+          window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true }));
+          return { sesionAlPulsar, parandoTrasPulsar: window.__mageDev.store.getState().stoppingByChat[id] === true, inicio };
+        }, escape.tabId);
+        await waitForStop(escape.tabId);
+        const trasEscape = await readTurn(escape.tabId);
+        await page.evaluate(() => window.__vgSendEscape);
+
+        const boton = await openRuntimeTab(page, { fake, userDataDir, provider: STOP_TURN_PROVIDER, model: QUEUE_TURN_MODEL });
+        tabs.push(boton.tabId);
+        await page.evaluate(({ id, cwd }) => window.__mageDev.store.getState().setActiveCwd(cwd, id), { id: boton.tabId, cwd: folder });
+        await page.evaluate((id) => { window.__vgSendButton = window.__mageDev.store.getState().sendMessageToTab(id, 'hola'); }, boton.tabId);
+        await page.locator(TRUST_DIALOG).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const antesDelBoton = { ...(await readTurn(boton.tabId)), botonVisible: (await page.locator(stopButton).count()) === 1 };
+        await page.locator(stopButton).evaluate((node) => node.click());
+        const trasElBoton = await page.evaluate((selector) => {
+          const node = document.querySelector(selector);
+          return { texto: node?.textContent?.trim() ?? null, deshabilitado: node?.disabled ?? null, marca: node?.getAttribute('data-stopping') ?? null };
+        }, stopButton);
+        await page.getByRole('button', { name: ui('dialogs.trustFolder.trust') }).click();
+        await waitForStop(boton.tabId);
+        const trasBoton = await readTurn(boton.tabId);
+        await page.evaluate(() => window.__vgSendButton);
+
+        const MAX_STOP_MS = 5000;
+        const msHastaParar = Math.round(await page.evaluate((inicio) => performance.now() - inicio, rondaEscape.inicio));
+        const cortado = (turno) => !turno.respuesta.includes('diez') && turno.estado === 'idle' && !turno.parando;
+        const ok =
+          rondaEscape.sesionAlPulsar === null && rondaEscape.parandoTrasPulsar && cortado(trasEscape) && msHastaParar < MAX_STOP_MS &&
+          antesDelBoton.sesion === null && antesDelBoton.estado === 'streaming' && antesDelBoton.botonVisible &&
+          trasElBoton.texto === ui('prompt.stop.stopping') && trasElBoton.deshabilitado === true && trasElBoton.marca === 'true' && cortado(trasBoton);
+        return { ok, detail: JSON.stringify({ rondaEscape, trasEscape, msHastaParar, antesDelBoton, trasElBoton, trasBoton, peticionesAlFalso: fake.stats.completions }) };
+      } finally {
+        await page.evaluate(async ({ ids, cwd }) => {
+          const state = window.__mageDev.store.getState();
+          for (const id of ids) { state.setDraft(id, null); await state.closeTab(id); }
+          await state.revokeTrustedFolder(cwd);
+        }, { ids: tabs, cwd: folder });
+        await page.evaluate((id) => window.__mageDev.store.getState().removeCustomProvider(id), STOP_TURN_PROVIDER.id);
+        await fake.close();
+        // Windows no suelta la carpeta hasta que el proceso que la tenía de cwd acaba de cerrarse.
+        fs.rmSync(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 });
+      }
+    },
+  },
+  {
+    // Un turno de Claude que el usuario PARA acaba en el CLI como `error_during_execution`, pero no es un fallo: sin bloque de
+    // error, sin aviso en rojo y la sesión en reposo. CLI real de Claude contra el servidor Anthropic falso (`SLOW`, ~4 s, sin
+    // cuota) con una cuenta de API de prueba. La conversación se manda a segundo plano antes de parar, que es cuando Mage la
+    // avisa dentro de la app. Envío por la acción del store (nunca Enter). Cierra su pestaña, su cuenta y su carpeta.
+    name: 'Parar: un turno de Claude parado por el usuario no se pinta como error',
+    async run(page) {
+      if (FAKE_ANTHROPIC === null) return ANTHROPIC_NOT_RUNNABLE;
+      const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'mage-vg-parada-claude-'));
+      const fullText = 'LENTO '.repeat(20).trim();
+      let accountDir = null;
+      let tabId = null;
+      try {
+        const opened = await page.evaluate(async ({ cwd, name }) => {
+          const state = () => window.__mageDev.store.getState();
+          const hiddenTabId = state().activeTabId;
+          const info = await window.mage.createProviderAccount({ providerId: 'claude', authKind: 'api-key', name, apiKey: 'sk-ant-vg-parada' });
+          await state().refreshAccounts();
+          await state().newTab({ accountId: info.configDir, cwd, model: 'haiku', provider: 'claude', title: 'VG parada Claude', privacy: 'shared' });
+          const id = state().activeTabId;
+          window.__vgSendStopClaude = state().sendMessageToTab(id, 'SLOW');
+          return { accountDir: info.configDir, tabId: id, hiddenTabId };
+        }, { cwd: folder, name: 'vgparada' });
+        accountDir = opened.accountDir;
+        tabId = opened.tabId;
+        const readTurn = () => page.evaluate((id) => {
+          const s = window.__mageDev.store.getState();
+          const blocks = s.blocksByChat[id] ?? [];
+          return {
+            estado: s.statusByChat[id],
+            sesion: s.sessionIdByChat[id] ?? null,
+            respuesta: blocks.filter((b) => b.kind === 'agent').map((b) => b.runs.map((r) => r.text).join('')).join(''),
+            errores: blocks.filter((b) => b.kind === 'error').map((b) => b.message),
+          };
+        }, tabId);
+        // El diálogo de confianza de la carpeta nueva se contesta; el turno arranca y el texto lento empieza a llegar.
+        const deadline = Date.now() + CONFIG.actionTimeoutMs * 3;
+        let antes = await readTurn();
+        while (!antes.respuesta.includes('LENTO') && Date.now() < deadline) {
+          if (await page.locator(TRUST_DIALOG).count() === 1) await page.getByRole('button', { name: ui('dialogs.trustFolder.trust') }).click();
+          await page.waitForTimeout(CONFIG.pollIntervalMs);
+          antes = await readTurn();
+        }
+        const arrancado = antes.respuesta.includes('LENTO') && antes.sesion !== null && antes.estado === 'streaming';
+        if (!arrancado) return { ok: false, detail: JSON.stringify({ motivo: 'el turno no llegó a generar texto', antes }) };
+
+        await page.evaluate((hidden) => window.__mageDev.store.getState().setActiveTab(hidden), opened.hiddenTabId);
+        await clearNotifications(page);
+        await page.evaluate((sessionId) => window.mage.interrupt(sessionId), antes.sesion);
+        await page.waitForFunction((id) => window.__mageDev.store.getState().statusByChat[id] !== 'streaming', tabId, { timeout: CONFIG.actionTimeoutMs });
+        await page.waitForTimeout(CONFIG.settleMs);
+        const despues = await readTurn();
+        const avisos = await page.evaluate(() => {
+          const { toasts, history } = window.__mageDev.notifications.getState();
+          return [...toasts, ...history].map((n) => ({ nivel: n.level, titulo: n.title ?? null }));
+        });
+        const snapshot = await page.evaluate((sessionId) => window.mage.getSessionSnapshot(sessionId).then((s) => ({ estado: s.state })), antes.sesion);
+        const parado = !despues.respuesta.includes(fullText);
+        const ok = parado && despues.estado === 'idle' && despues.errores.length === 0 && !avisos.some((n) => n.nivel === 'error') && snapshot.estado === 'idle';
+        return { ok, detail: JSON.stringify({ antes: antes.respuesta.length, despues, avisos, snapshot, peticionesAlFalso: FAKE_ANTHROPIC.requests.length }) };
+      } finally {
+        await page.evaluate(async ({ id, dir, cwd }) => {
+          const state = window.__mageDev.store.getState();
+          if (id !== null) { state.setDraft(id, null); await state.closeTab(id); }
+          await state.revokeTrustedFolder(cwd);
+          if (dir !== null) { await window.mage.deleteAccount(dir); await window.__mageDev.store.getState().refreshAccounts(); }
+        }, { id: tabId, dir: accountDir, cwd: folder });
+        fs.rmSync(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 });
+      }
+    },
+  },
+  {
     // La cola vive en main. Un turno del runtime propio contra el servidor falso (escenario `cola`, ~4 s,
     // sin CLI ni cuota) y, con el en marcha, tres envios por la accion del store (nunca Enter en el prompt): esperan en
     // main, quitar y editar (en la fila) van a main, y al acabar sale UNO como turno propio. Cierra su pestaña y borra su
@@ -17488,6 +17633,9 @@ async function promptDocument(page) {
 // Servidor de voz falso de la tanda. Solo existe con el HOME de prueba: sin él, main ignora MAGE_TEST_VOICE_URL y el
 // dictado iría al servicio real.
 let FAKE_VOICE = null;
+// Servidor Anthropic falso de la tanda; null con `--turn=real` (sin HOME de prueba el hijo iría a la API real).
+let FAKE_ANTHROPIC = null;
+const ANTHROPIC_NOT_RUNNABLE = { ok: false, notRunnable: true, detail: 'HOME real: sin el servidor Anthropic falso un turno de Claude iría a la API real, no se ejecuta' };
 const VOICE_WAIT_MS = 15_000;
 const SYNTHETIC_TONE_HZ = 440;
 const VOICE_NOT_RUNNABLE = { ok: false, notRunnable: true, detail: 'HOME real: el dictado iría al servicio real, no se ejecuta' };
@@ -20680,6 +20828,7 @@ async function measureTabContextMenuClamp(page) {
 const QUEUE_TURN_PROVIDER = { id: 'custom:vg-cola', label: 'VG cola' };
 const QUEUE_TURN_MODEL = 'fake:cola';
 const ESCAPE_TURN_PROVIDER = { id: 'custom:vg-escape', label: 'VG escape' };
+const STOP_TURN_PROVIDER = { id: 'custom:vg-parar', label: 'VG parar' };
 
 // Proveedor del usuario hacia el servidor falso y pestaña nueva en un borrador (confianza automatica).
 // El runtime lee los proveedores del DISCO: se espera a que el guardado llegue.
@@ -22071,6 +22220,9 @@ async function main() {
     // El dictado de la app va a este servidor falso de loopback (solo vale sin empaquetar y con el HOME de prueba).
     FAKE_VOICE = await startFakeVoiceServer();
     process.env.MAGE_TEST_VOICE_URL = FAKE_VOICE.url;
+    // El CLI de Claude de una cuenta de API de prueba habla con este servidor de loopback, sin cuota (solo sin empaquetar).
+    FAKE_ANTHROPIC = await startFakeAnthropic({ cwd: os.tmpdir() });
+    process.env.MAGE_TEST_ANTHROPIC_BASE_URL = FAKE_ANTHROPIC.url;
   }
   prunePreviousProfiles(userDataDir);
   if (DESIGN_SHOTS === null) seedCommandCatalog(userDataDir);
@@ -22196,6 +22348,7 @@ async function main() {
     if (!keepOpen) killTree(child);
     else console.log('[verify:gui] --keep: la app sigue abierta; ciérrala tú.');
     await FAKE_VOICE?.close();
+    await FAKE_ANTHROPIC?.close();
   }
 
   const notRunnable = results.filter((result) => result.notRunnable === true);

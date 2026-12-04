@@ -4628,3 +4628,100 @@ describe('setPlanPrice y setAdminMode', () => {
     expect(saveSettings).toHaveBeenCalled();
   });
 });
+
+// Parar tiene que funcionar desde el instante en que se envía: la sesión del CLI aún puede estar arrancándose
+// (carpeta de confianza, worktree, proceso) y el botón y Esc no pueden quedarse muertos hasta que exista.
+describe('parar desde el momento de enviar', () => {
+  const accepted = { status: 'accepted', commandId: 'x' } as const;
+
+  function sending(over: Partial<MageApi> = {}) {
+    let finishCreation: (created: { sessionId: string; configDir: string }) => void = () => undefined;
+    let failCreation: (error: Error) => void = () => undefined;
+    const createSession = vi.fn().mockReturnValue(new Promise((resolve, reject) => { finishCreation = resolve; failCreation = reject; }));
+    const sendMessage = vi.fn().mockResolvedValue(accepted);
+    const interrupt = vi.fn().mockResolvedValue([]);
+    const store = createWorkbenchStore(fakeMage({
+      createSession, sendMessage, interrupt, isFolderTrusted: vi.fn().mockResolvedValue(true),
+      saveWorkspace: vi.fn().mockResolvedValue(undefined), saveConversationPrefs: vi.fn().mockResolvedValue(undefined), ...over,
+    }));
+    store.setState({ tabs: [tab('a', { worktreeOff: true })], activeTabId: 'a', splitLayout: singleLeaf('a') });
+    return { store, createSession, sendMessage, interrupt, finishCreation: (id = 's-new') => finishCreation({ sessionId: id, configDir: '/cfg' }), failCreation: (e: Error) => failCreation(e) };
+  }
+
+  it('interruptActiveSession_laSesionAunSeCrea_recuerdaLaParadaYDiceParando', async () => {
+    const { store, createSession, interrupt, finishCreation } = sending();
+    const sent = store.getState().sendMessageToTab('a', 'hola');
+    await vi.waitFor(() => expect(createSession).toHaveBeenCalled());
+
+    store.getState().interruptActiveSession();
+
+    expect(interrupt).not.toHaveBeenCalled();
+    expect(store.getState().stoppingByChat.a).toBe(true);
+    finishCreation();
+    await sent;
+  });
+
+  it('interruptActiveSession_laSesionAunSeCrea_interrumpeCuandoYaSalioElMensaje', async () => {
+    const { store, createSession, sendMessage, interrupt, finishCreation } = sending();
+    const sent = store.getState().sendMessageToTab('a', 'hola');
+    await vi.waitFor(() => expect(createSession).toHaveBeenCalled());
+    store.getState().interruptActiveSession();
+
+    finishCreation('s-new');
+    await sent;
+
+    expect(interrupt).toHaveBeenCalledTimes(1);
+    expect(interrupt).toHaveBeenCalledWith('s-new');
+    expect(sendMessage.mock.invocationCallOrder[0]).toBeLessThan(interrupt.mock.invocationCallOrder[0]!);
+    expect(store.getState().stoppingByChat.a).toBeUndefined();
+  });
+
+  it('interruptActiveSession_variasPulsacionesMientrasSeCrea_mandaUnaSolaInterrupcion', async () => {
+    const { store, createSession, interrupt, finishCreation } = sending();
+    const sent = store.getState().sendMessageToTab('a', 'hola');
+    await vi.waitFor(() => expect(createSession).toHaveBeenCalled());
+
+    store.getState().interruptActiveSession();
+    store.getState().interruptActiveSession();
+    finishCreation();
+    await sent;
+
+    expect(interrupt).toHaveBeenCalledTimes(1);
+  });
+
+  it('interruptActiveSession_laCreacionFalla_olvidaLaParadaYNoInterrumpeNada', async () => {
+    const { store, createSession, interrupt, failCreation } = sending();
+    const sent = store.getState().sendMessageToTab('a', 'hola');
+    await vi.waitFor(() => expect(createSession).toHaveBeenCalled());
+    store.getState().interruptActiveSession();
+
+    failCreation(new Error('sin binario'));
+    await sent;
+
+    expect(interrupt).not.toHaveBeenCalled();
+    expect(store.getState().stoppingByChat.a).toBeUndefined();
+  });
+
+  it('interruptActiveSession_sinTurnoNiSesion_noRecuerdaNadaYElSiguienteEnvioNoSeParaSolo', async () => {
+    const { store, createSession, interrupt, finishCreation } = sending();
+
+    store.getState().interruptActiveSession();
+    const sent = store.getState().sendMessageToTab('a', 'hola');
+    await vi.waitFor(() => expect(createSession).toHaveBeenCalled());
+    finishCreation();
+    await sent;
+
+    expect(store.getState().stoppingByChat.a).toBeUndefined();
+    expect(interrupt).not.toHaveBeenCalled();
+  });
+
+  it('interruptActiveSession_laSesionYaExiste_interrumpeAlMomentoSinRecordarNada', () => {
+    const { store, interrupt } = sending();
+    store.setState({ sessionIdByChat: { a: 's-vivo' }, statusByChat: { a: 'streaming' } });
+
+    store.getState().interruptActiveSession();
+
+    expect(interrupt).toHaveBeenCalledWith('s-vivo');
+    expect(store.getState().stoppingByChat.a).toBeUndefined();
+  });
+});
