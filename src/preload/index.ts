@@ -95,8 +95,8 @@ import type { AppSettings } from '@shared/settings';
 import type { PanelLayoutState } from '@shared/panelLayout';
 import type { DeleteConversationParams, MigrateConversationParams, MoveConversationParams } from '@shared/conversations';
 
-// Puente unico entre renderer y main. El renderer solo ve esta API tipada (window.mage);
-// no tiene acceso a Node, FS ni procesos. Cada metodo reenvia por un canal del contrato IPC.
+// Puente único entre renderer y main. El renderer solo ve esta API tipada (window.mage); no tiene acceso a
+// Node, FS ni procesos. Cada método reenvía por un canal del contrato IPC.
 const api: MageApi = {
   sandboxed: process.sandboxed === true,
   isDevelopment: process.argv.includes('--mage-development'),
@@ -424,7 +424,6 @@ const api: MageApi = {
   capabilitiesPluginAction: (params) => ipcRenderer.invoke(IpcChannel.CapabilitiesPluginAction, params),
   capabilitiesSkillFile: (params) => ipcRenderer.invoke(IpcChannel.CapabilitiesSkillFile, params),
   capabilitiesUninstallSkill: (params) => ipcRenderer.invoke(IpcChannel.CapabilitiesUninstallSkill, params),
-  // Navegador de Mage (F11b.3).
   browserList: () => ipcRenderer.invoke(IpcChannel.BrowserList),
   browserOpen: (sessionId) => ipcRenderer.invoke(IpcChannel.BrowserOpen, sessionId),
   browserNavigate: (params) => ipcRenderer.invoke(IpcChannel.BrowserNavigate, params),
@@ -472,7 +471,7 @@ const api: MageApi = {
 
 contextBridge.exposeInMainWorld('mage', api);
 
-// API del stream de debug (Tarea 1b). Presente en ambas ventanas; en produccion el main no
+// API del stream de debug. Presente en ambas ventanas; en producción el main no
 // crea la ventana de debug ni empuja entradas, pero exponer la API es inocuo (no filtra Node).
 const debugApi: MageDebugApi = {
   reportRendererLog: (input: RendererLogInput) => ipcRenderer.send(DebugChannel.RendererLog, input),

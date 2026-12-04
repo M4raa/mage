@@ -1,5 +1,5 @@
-// Idioma de la interfaz (F3). Funciones PURAS: main las usa con lo que dice
-// el sistema y los tests con las combinaciones medidas en Electron real (Windows y WSL Ubuntu).
+// Idioma de la interfaz. Funciones PURAS: main las usa con lo que dice el sistema y los tests con las
+// combinaciones medidas en Electron real (Windows y WSL Ubuntu).
 // El idioma de la interfaz NUNCA cambia lo que se envía al modelo ni la salida de los CLI.
 
 export const UI_LANGUAGES = ['es', 'en'] as const;
@@ -9,7 +9,7 @@ export type UiLanguage = (typeof UI_LANGUAGES)[number];
 export const UI_LANGUAGE_PREFERENCES = ['system', 'es', 'en'] as const;
 export type UiLanguagePreference = (typeof UI_LANGUAGE_PREFERENCES)[number];
 
-// U1: el respaldo cuando el sistema no está ni en castellano ni en inglés.
+// El respaldo cuando el sistema no está ni en castellano ni en inglés.
 export const FALLBACK_UI_LANGUAGE: UiLanguage = 'en';
 
 // Locale de formato por defecto de cada idioma, cuando el sistema no da una región del mismo idioma.

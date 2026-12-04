@@ -1,8 +1,8 @@
 import type { DocumentRef, ImageAttachment } from './ipc';
 
-// Menciones @ de ficheros de la carpeta de la conversacion (Q05). Contrato main<->renderer: el renderer
-// manda rutas y main las resuelve en el MOMENTO DE ENVIAR (clase, tamano y contenido se miden en main
-// leyendo el disco; nunca se fia de lo que diga el renderer).
+// Menciones @ de ficheros de la carpeta de la conversación. Contrato main<->renderer: el renderer manda rutas y
+// main las resuelve en el MOMENTO DE ENVIAR (clase, tamaño y contenido se miden en main leyendo el disco; nunca
+// se fía de lo que diga el renderer).
 
 // `office` son los tres formatos de Office modernos (de los que main extrae el texto); `doc`, `xls`, `ppt` y OpenDocument son `binary`.
 export type MentionKind = 'image' | 'pdf' | 'office' | 'text' | 'binary';

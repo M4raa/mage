@@ -1,4 +1,4 @@
-// Precios de lista por modelo para el coste equivalente de «Cuentas y consumo» (P-039). NO es lo que se paga con una
+// Precios de lista por modelo para el coste equivalente de «Cuentas y consumo». NO es lo que se paga con una
 // suscripción: es lo que costaría ese consumo por la API, para compararlo con el precio del plan.
 //
 // Fuentes, consultadas el 2026-11-10 (actualizar a mano cuando cambien, con la fecha):

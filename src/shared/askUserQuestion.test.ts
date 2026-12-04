@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { UserFacingError } from './i18n/localizedText';
 import { buildAnswers, buildUpdatedInput, parseAskUserQuestion } from './askUserQuestion';
 
-// El input LITERAL medido en el control_request del CLI (PLAN-NO-TOCAR.md §2.3). Un fixture inventado
-// no probaria el contrato: probaria lo que uno cree que manda el CLI.
+// El input LITERAL medido en el control_request del CLI. Un fixture inventado no probaría el contrato: probaría
+// lo que uno cree que manda el CLI.
 const MEASURED_INPUT: Readonly<Record<string, unknown>> = {
   questions: [
     {

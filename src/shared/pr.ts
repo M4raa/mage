@@ -1,7 +1,7 @@
 import type { GhOffReason, GhPullRequest } from './gh';
 
-// Panel de PR (F5.5): una PR se identifica por `PrKey` (host, dueño, repo y numero), no por el numero
-// suelto que guardan las pestañas: dos repos distintos pueden tener cada uno su #7. Cruza el IPC.
+// Panel de PR: una PR se identifica por `PrKey` (host, dueño, repo y número), no por el número suelto que
+// guardan las pestañas: dos repos distintos pueden tener cada uno su #7. Cruza el IPC.
 
 export interface PrKey {
   readonly host: string;

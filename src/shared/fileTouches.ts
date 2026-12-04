@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-// Qué ficheros toca una herramienta y cómo (panel de Ficheros, 0.1.4). Se calcula UNA vez, al crear el bloque, a partir
+// Qué ficheros toca una herramienta y cómo (panel de Ficheros). Se calcula UNA vez, al crear el bloque, a partir
 // del nombre y la entrada de la herramienta: así el panel no vuelve a mirar entradas en cada render. Bash, Glob y Grep
 // no cuentan: sus rutas no son fiables.
 

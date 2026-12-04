@@ -1,19 +1,19 @@
 import { localized, renderForLog, type LocalizedText } from './i18n/localizedText';
 
-// Reglas de comandos de agy y carpetas que Mage enlaza en su perfil (grupo E, fase 2). Puro: lo usan
-// el renderer (dialogo de comandos, Ajustes) y main (settings.json del perfil, enlaces).
+// Reglas de comandos de agy y carpetas que Mage enlaza en su perfil. Puro: lo usan el renderer (diálogo de
+// comandos, Ajustes) y main (settings.json del perfil, enlaces).
 //
-// Medido en agy 1.2.14 (`node spike/agy-spike.mjs --permissions` y `--profile`):
-//   - `command(<linea>)` casa la linea EXACTA, redirecciones incluidas; no es un prefijo;
-//   - `command(regex:<re>)` casa por expresion: la UI NO ofrece regex, asi que un comando que empiece
-//     por `regex:` se rechaza (escrito tal cual se leeria como expresion);
-//   - `deny` gana a `allow`; agy lee las reglas SOLO al lanzar (cambiarlas a mitad no afecta a la sesion).
-//   - fase 3 (`--mcp-rules`): una tool MCP pide `mcp(<servidor>/<tool>)`; `mcp(<servidor>/*)` vale para
-//     todas las del servidor, y un deny exacto gana a ese comodin.
+// Medido en agy 1.2.14 (`node spike/agy-spike.mjs --permissions`, `--profile` y `--mcp-rules`):
+//   - `command(<línea>)` casa la línea EXACTA, redirecciones incluidas; no es un prefijo;
+//   - `command(regex:<re>)` casa por expresión: la UI NO ofrece regex, así que un comando que empiece
+//     por `regex:` se rechaza (escrito tal cual se leería como expresión);
+//   - `deny` gana a `allow`; agy lee las reglas SOLO al lanzar (cambiarlas a mitad no afecta a la sesión);
+//   - una tool MCP pide `mcp(<servidor>/<tool>)`; `mcp(<servidor>/*)` vale para todas las del servidor, y un
+//     deny exacto gana a ese comodín.
 
-// Reglas tal como las guarda Mage: un comando exacto (sin el envoltorio `command(…)`) o una regla MCP
-// ya en su forma de agy, `mcp(<servidor>/<tool>)`. Comparten lista para que el aviso de denegado y el
-// guardado no distingan: un comando nunca empieza por `mcp(` (se rechaza al validarlo).
+// Un comando exacto (sin el envoltorio `command(…)`) o una regla MCP ya en su forma de agy,
+// `mcp(<servidor>/<tool>)`. Comparten lista para que el aviso de denegado y el guardado no distingan: un
+// comando nunca empieza por `mcp(` (se rechaza al validarlo).
 export interface AgyCommandRules {
   readonly allow: readonly string[];
   readonly deny: readonly string[];

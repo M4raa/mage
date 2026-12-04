@@ -1,6 +1,6 @@
 import type { Messages } from '@lingui/core';
 
-// Pseudolocale de DESARROLLO `en-XA` (F3.1, F3.6): el texto con acentos y un 40 % más largo, para ver en `pnpm dev`
+// Pseudolocale de DESARROLLO `en-XA`: el texto con acentos y un 40 % más largo, para ver en `pnpm dev`
 // lo que no pasa por el catálogo y lo que se rompe con textos largos. Solo lo importa el renderer bajo
 // `import.meta.env.DEV` (import dinámico): Rollup elimina la rama y el build no lo lleva (lo comprueba
 // `scripts/noPseudoLocalePlugin.ts`, que falla el build si aparece la marca).

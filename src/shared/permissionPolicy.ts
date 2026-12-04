@@ -1,5 +1,4 @@
-// Politica de respuesta automatica a los permisos. PURO, en shared: la aplica main antes de anunciar el permiso a los
-// clientes (F2.4).
+// Política de respuesta automática a los permisos. La aplica main antes de anunciar el permiso a los clientes.
 
 import type { PermissionDecision, PermissionRequest } from './events';
 import { parseAskUserQuestion } from './askUserQuestion';

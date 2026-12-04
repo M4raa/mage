@@ -5,8 +5,7 @@ import { familiesInScope, isInMcpScope, mcpFamilyOf, mcpTargetFor, toServerDraft
 
 const es = (text: LocalizedText | null): string | null => (text === null ? null : renderLocalized(createTranslator('es'), text));
 
-// P-028 punto 5, bug HTTP/SSE: el editor antiguo exigia `command` a todos y lo escribia siempre, asi
-// que un servidor remoto no se podia guardar. Y `env` viajaba en claro al renderer.
+// Un servidor remoto (HTTP/SSE) no lleva `command`, y `env` no viaja en claro al renderer.
 const LOCAL = { type: 'stdio', command: 'npx', args: ['-y', 'srv'], env: { API_TOKEN: 'secreto-local' }, cwd: '/tmp/x' };
 const REMOTE = { type: 'http', url: 'https://mcp.example.com/mcp', headers: { Authorization: 'Bearer secreto-remoto' } };
 
