@@ -93,6 +93,21 @@ describe('agyDbContent', () => {
     expect(back.items[2]).toMatchObject({ text: expect.stringContaining('(con error)') });
   });
 
+  // La salida de un comando con colores (ESC) o de un binario (NUL) es texto: el lector no puede tirar el mensaje.
+  it('agyDbContent_textosConCaracteresDeControl_elLectorLosConserva', () => {
+    const control: NeutralConversation = { ...CONVERSATION, items: [
+      { kind: 'user', text: 'mira a\u0000b', atMs: null },
+      { kind: 'tool', id: 'call_1', name: 'shell', input: {}, output: '\u001b[32mverde\u001b[0m', isError: false, atMs: null },
+    ] };
+    const written = agyDbContent(control, { conversationId: 'conv-1', trajectoryId: 'traj-1', newId: ids(), clock: CLOCK });
+
+    const back = neutralFromLines(agyStepsToLines(written.steps.map((s) => ({ index: s.idx, stepType: s.stepType, payload: s.payload }))), meta);
+
+    expect(back.items).toHaveLength(2);
+    expect(back.items[0]).toMatchObject({ text: 'mira a\u0000b' });
+    expect(back.items[1]).toMatchObject({ text: expect.stringContaining('\u001b[32mverde') });
+  });
+
   it('agyDbContent_ids_usaLosDeLaConversacionEnMetadatosYBlob', () => {
     const asText = (bytes: Uint8Array): string => Buffer.from(bytes).toString('latin1');
 
