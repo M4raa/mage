@@ -93,7 +93,7 @@ Un diálogo elástico con navegación por grupos y secciones (`settingsSections`
 
 ## Cómo se prueba
 
-- **Lateral:** `sidebarModel.test.ts`, `sidebarOpen.test.ts`, `sidebarSnapshot.test.ts`, `conversationList.test.ts`, `chatProjects.test.ts`, `historyActions.test.ts`.
+- **Lateral:** `sidebarModel.test.ts`, `sidebarOpen.test.ts`, `sidebarSnapshot.test.ts`, `conversationList.test.ts`, `chatProjects.test.ts`, `historyActions.test.ts`. En `verify:gui`, el modelo de proyectos y las pantallas juntos: «Conversaciones y Nuevo chat: proyecto creado a mano, pertenencia por creación y botones fijos» (crea el proyecto con «Nuevo proyecto»; dentro con otra carpeta va al proyecto y fuera en su carpeta va suelta; en «Nuevo chat», la carpeta deja la conversación sin proyecto y el proyecto la asigna sin abrir otra pestaña; los dos botones no se mueven al desplazar la lista).
 - **Actividad, contexto, ficheros:** `activityTurnFolding.test.ts`, `agentRows.test.ts`, `composerChips.test.ts`, `contextView.test.ts`, `conversationContext.test.ts`, `filesPanelView.test.ts`, `createdFilesView.test.ts`, `fileCardView.test.ts`.
 - **Git y PR:** `gitPanelModel.test.ts`, `gitActionsModel.test.ts`, `gitPanelPresence.test.ts`, `canSwitchBranch.test.ts`, `branchMenuModel.test.ts`, `discardedBranch.test.ts`, `prPanelModel.test.ts`, `prPanelActions.test.ts`, `prBinding.test.ts`, `ciMonitorEvent.test.ts`.
 - **Navegador:** `browser/browserPanelModel.test.ts`, `browser/browserPen.test.ts`, `browser/browserStore.test.ts`, `browser/penStrokes.test.ts`.

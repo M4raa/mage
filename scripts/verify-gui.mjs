@@ -14587,6 +14587,112 @@ const CHECKS = [
       }
     },
   },
+  {
+    // Proyectos a mano, «Nuevo chat» y el lateral, juntos. Se crea un proyecto con «Nuevo proyecto» (la carpeta se le pone
+    // por el store: el diálogo del SO no se contesta por CDP). Dentro, una conversación con OTRA carpeta sale bajo el
+    // proyecto; fuera, una en la carpeta del proyecto sale en «Sin proyecto». En una conversación vacía abierta con
+    // «Nuevo chat», pulsar la carpeta del proyecto la deja sin proyecto y pulsar el proyecto la asigna sin abrir otra
+    // pestaña. Con la lista desbordada, los dos botones de arriba no se mueven al desplazarla. Sin Enter ni CLI.
+    name: 'Conversaciones y Nuevo chat: proyecto creado a mano, pertenencia por creación y botones fijos',
+    async run(page, { runDir }) {
+      const carpetaProyecto = path.join(runDir, 'vg-junto-proyecto');
+      const otraCarpeta = path.join(runDir, 'vg-junto-otra');
+      for (const carpeta of [carpetaProyecto, otraCarpeta]) fs.mkdirSync(carpeta, { recursive: true });
+      const previo = await page.evaluate(() => {
+        const s = window.__mageDev.store.getState();
+        return { conversationHistory: s.conversationHistory, allConversationHistory: s.allConversationHistory, loadConversationHistory: s.loadConversationHistory };
+      });
+      const nombre = 'VG proyecto junto';
+      const enGrupo = (grupo, tabId) => page.locator(`${grupo} [data-sidebar-tab="${tabId}"]`).count();
+      const sinConfianzaPendiente = () => page.evaluate((carpetas) => window.__mageDev.store.setState((s) => ({ trustRequests: s.trustRequests.filter((f) => !carpetas.includes(f)) })), [carpetaProyecto, otraCarpeta]);
+      try {
+        await page.evaluate(({ cwd }) => {
+          const base = { configDir: '', title: 'reciente', privacy: 'shared', sizeBytes: 1, isScheduled: false, sessionId: 'vg-junto-reciente', cwd, updatedAtMs: 1 };
+          window.__mageDev.store.setState((s) => ({ loadConversationHistory: async () => undefined, conversationHistory: [base], allConversationHistory: [{ accountId: s.activeAccountId, item: base }] }));
+        }, { cwd: carpetaProyecto });
+        await page.locator('[data-chat-sidebar] [data-sidebar-new-project]').click({ timeout: CONFIG.actionTimeoutMs });
+        const editor = page.locator('[data-chat-project-editor]');
+        await editor.getByLabel(ui('sidebar.projectEditor.name')).fill(nombre);
+        await editor.locator('button[type="submit"]').click();
+        await editor.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+        const pestanas = await page.evaluate(async ({ name, proyectoCwd, otraCwd }) => {
+          const store = window.__mageDev.store;
+          const creado = store.getState().settings.chatProjects.find((p) => p.name === name);
+          if (creado === undefined) return null;
+          await store.getState().saveChatProject({ ...creado, cwd: proyectoCwd });
+          const crear = async (folder) => { await store.getState().createConversation(folder); return store.getState().activeTabId; };
+          return {
+            projectId: creado.id,
+            dentroOtra: await crear({ projectId: creado.id, cwd: otraCwd }),
+            fueraEnSuCarpeta: await crear({ cwd: proyectoCwd }),
+          };
+        }, { name: nombre, proyectoCwd: carpetaProyecto, otraCwd: otraCarpeta });
+        if (pestanas === null) return { ok: false, detail: `«Nuevo proyecto» no guardó ${JSON.stringify(nombre)}` };
+        const proyecto = `[data-chat-project="${pestanas.projectId}"]`;
+        await page.waitForTimeout(CONFIG.settleMs);
+        await sinConfianzaPendiente();
+        await page.locator(`${proyecto} [data-sidebar-tab="${pestanas.dentroOtra}"]`).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const medido = {};
+        for (const nombreFila of ['dentroOtra', 'fueraEnSuCarpeta']) {
+          const tabId = pestanas[nombreFila];
+          medido[nombreFila] = { proyecto: await enGrupo(proyecto, tabId), sueltas: await enGrupo('[data-sidebar-group="unassigned"]', tabId) };
+        }
+        // «Nuevo chat» de la cabecera abre una conversación vacía: su pantalla ofrece el proyecto y la carpeta reciente.
+        const pestanasAntes = await page.evaluate(() => window.__mageDev.store.getState().tabs.length);
+        await page.locator('[data-sidebar-new-chat]').click({ timeout: CONFIG.actionTimeoutMs });
+        await page.waitForFunction((n) => window.__mageDev.store.getState().tabs.length > n, pestanasAntes, { timeout: CONFIG.actionTimeoutMs });
+        const leer = () => page.evaluate(() => {
+          const s = window.__mageDev.store.getState();
+          const tab = s.tabs.find((t) => t.id === s.activeTabId);
+          return { tabId: tab?.id ?? null, cwd: tab?.cwd ?? null, projectId: tab?.projectId ?? null, pestanas: s.tabs.length };
+        });
+        const vacia = await leer();
+        const tarjetaCarpeta = page.locator(`[data-recent-column="folders"] [data-recent-project="${carpetaProyecto.replace(/\\/g, '\\\\')}"]`);
+        await tarjetaCarpeta.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        await tarjetaCarpeta.click();
+        await page.waitForTimeout(CONFIG.settleMs);
+        await sinConfianzaPendiente();
+        const trasCarpeta = await leer();
+        trasCarpeta.lateral = { proyecto: await enGrupo(proyecto, vacia.tabId), sueltas: await enGrupo('[data-sidebar-group="unassigned"]', vacia.tabId) };
+        await page.locator(`[data-new-chat-project="${pestanas.projectId}"]`).click({ timeout: CONFIG.actionTimeoutMs });
+        await page.locator(`${proyecto} [data-sidebar-tab="${vacia.tabId}"]`).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs }).catch(() => undefined);
+        const trasProyecto = await leer();
+        trasProyecto.lateral = { proyecto: await enGrupo(proyecto, vacia.tabId), sueltas: await enGrupo('[data-sidebar-group="unassigned"]', vacia.tabId) };
+        await page.locator('[data-chat-sidebar]').screenshot({ path: path.join(runDir, 'lateral-proyecto-y-nuevo-chat.png') });
+        // 40 fijadas desbordan la lista: los dos botones de arriba se miden antes y después de desplazarla hasta el final.
+        await page.evaluate(() => {
+          const store = window.__mageDev.store;
+          const s = store.getState();
+          const base = { configDir: '', title: 'fila', sizeBytes: 1000, isScheduled: false, cwd: 'C:\\vg\\fijadas' };
+          const fijadas = Array.from({ length: 40 }, (_, i) => ({ accountId: s.activeAccountId, item: { ...base, sessionId: `vg-junto-pin-${i}`, title: `Fijada ${i}`, updatedAtMs: Date.now() + i } }));
+          store.setState({ allConversationHistory: [...s.allConversationHistory, ...fijadas], settings: { ...s.settings, pinnedConversations: fijadas.map((row) => row.item.sessionId) } });
+        });
+        await page.waitForTimeout(CONFIG.settleMs * 2);
+        const botones = () => page.evaluate(() => {
+          const top = (selector) => { const rect = document.querySelector(selector)?.getBoundingClientRect(); return rect === undefined ? null : Math.round(rect.top); };
+          const lista = document.querySelector('[data-sidebar-list]');
+          return { chat: top('[data-sidebar-new-chat]'), proyecto: top('[data-sidebar-new-project]'), desborda: lista !== null && lista.scrollHeight > lista.clientHeight + 1, scroll: Math.round(lista?.scrollTop ?? 0) };
+        });
+        const antes = await botones();
+        await page.evaluate(() => { const lista = document.querySelector('[data-sidebar-list]'); if (lista !== null) lista.scrollTop = lista.scrollHeight; });
+        await page.waitForTimeout(CONFIG.settleMs);
+        const despues = await botones();
+        Object.assign(medido, { vacia, trasCarpeta, trasProyecto, antes, despues });
+        const pertenencia = medido.dentroOtra.proyecto === 1 && medido.dentroOtra.sueltas === 0 &&
+          medido.fueraEnSuCarpeta.proyecto === 0 && medido.fueraEnSuCarpeta.sueltas === 1;
+        const carpetaSinProyecto = trasCarpeta.tabId === vacia.tabId && trasCarpeta.cwd === carpetaProyecto && trasCarpeta.projectId === null &&
+          trasCarpeta.lateral.proyecto === 0 && trasCarpeta.lateral.sueltas === 1;
+        const proyectoAsigna = trasProyecto.tabId === vacia.tabId && trasProyecto.pestanas === vacia.pestanas && trasProyecto.projectId === pestanas.projectId &&
+          trasProyecto.lateral.proyecto === 1 && trasProyecto.lateral.sueltas === 0;
+        const fijos = antes.chat !== null && antes.proyecto !== null && antes.desborda && despues.scroll > 0 &&
+          antes.chat === despues.chat && antes.proyecto === despues.proyecto;
+        return { ok: pertenencia && carpetaSinProyecto && proyectoAsigna && fijos, detail: JSON.stringify(medido) };
+      } finally {
+        await page.evaluate((estado) => window.__mageDev.store.setState(estado), previo);
+        for (const carpeta of [carpetaProyecto, otraCarpeta]) fs.rmSync(carpeta, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
+      }
+    },
+  },
   // --- El lateral de todas las cuentas ----------------------------------------------------------------
   // Sin turno ni CLI: el historial se inyecta en `allConversationHistory` por el puente `__mageDev` (dos
   // cuentas, una real y una ficticia) y el estado previo se restaura. Mientras se mide, la recarga del
