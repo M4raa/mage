@@ -38,6 +38,25 @@ describe('openSidebarRow', () => {
     expect(d.setActiveTab).not.toHaveBeenCalled();
   });
 
+  it('openSidebarRow_history_terminaCuandoLaConversacionYaEstaAbierta', async () => {
+    // Arrange: la apertura del historial es asíncrona (lee el índice antes de crear la pestaña).
+    let abrir: () => void = () => undefined;
+    const d = { ...deps(), openConversation: vi.fn(() => new Promise<void>((resolve) => { abrir = resolve; })) };
+    const row: SidebarRow = { kind: 'history', item, accountId: 'acc-b' };
+    let terminado = false;
+
+    // Act
+    const abierta = openSidebarRow(row, d).then(() => { terminado = true; });
+    await Promise.resolve();
+    const antesDeAbrir = terminado;
+    abrir();
+    await abierta;
+
+    // Assert
+    expect(antesDeAbrir).toBe(false);
+    expect(terminado).toBe(true);
+  });
+
   it('openSidebarRow_codexHistory_opensWithItsOwnAccount', () => {
     const d = deps();
     const row: SidebarRow = { kind: 'history', item: { ...item, providerId: 'codex' }, accountId: 'cx-b' };

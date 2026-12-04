@@ -15,6 +15,7 @@ import { t as translate, useT } from '../../i18n/uiLanguage';
 import { displayTitle } from '../conversationTitle';
 import { EMPTY_SIDEBAR_FILTER, foldedGlyph, planLocate, rowHoldsTab, sidebarRowId, type SidebarRow } from '../sidebarModel';
 import { openSidebarRow } from '../sidebarOpen';
+import { requestChatFind } from '../useChatSearch';
 import { nextNeedingShortcut } from '../keybindings/nextNeedingShortcut';
 import { isMacPlatform } from '../keybindings/platform';
 import { SidebarHeader } from './sidebar/SidebarHeader';
@@ -129,11 +130,17 @@ export function ChatSidebar(): React.JSX.Element {
     const open = view.filterActive || !collapsedBranchIds.has(id);
     return <RowBranch key={rowKey(row)} head={(fold) => renderRowItem(row, fold)} kids={kids.map(renderRow)} open={open} onToggle={() => actions.toggleBranchCollapsed(id)} />;
   };
-  const openRow = (row: SidebarRow): void => openSidebarRow(row, {
-    setActiveTab: actions.setActiveTab,
-    openConversation: actions.openConversation,
-    active: { id: account.id, providerId: account.providerId },
-  });
+  // Un resultado que entró por el contenido abre su conversación con la búsqueda de dentro puesta en el término.
+  const openRow = (row: SidebarRow): void => {
+    const contentQuery = view.contentSnippetOf(row) === undefined ? '' : filter.query.trim();
+    void openSidebarRow(row, {
+      setActiveTab: actions.setActiveTab,
+      openConversation: actions.openConversation,
+      active: { id: account.id, providerId: account.providerId },
+    }).then(() => {
+      if (contentQuery.length > 0) requestChatFind(useWorkbenchStore.getState().activeTabId, contentQuery);
+    });
+  };
   // Una fila de la bandeja: sin plegado y con el nombre de su proyecto en vez de la pastilla.
   const renderTrayRow = (row: SidebarRow): React.ReactNode => renderRowItem(row, undefined, view.projectNameOf(row) ?? t('sidebar.tray.noProject'));
   const renderRowItem = (row: SidebarRow, fold?: RowFold, trayProject?: string): React.ReactNode => {

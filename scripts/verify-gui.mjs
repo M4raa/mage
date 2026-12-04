@@ -14728,6 +14728,19 @@ const CHECKS = [
     },
   },
   {
+    // Pulsar un resultado del buscador del lateral que entró por el CONTENIDO abre la conversación con su Ctrl+F puesto en el
+    // término y en la primera coincidencia, resaltada y a la vista. La coincidencia es una pregunta muy anterior a la cola de
+    // la conversación grande sintética, que se pinta antes: hace falta la conversación entera y abrir el tramo que la contiene.
+    // Sin CLI ni envío (la pestaña reabierta no tiene sesión viva); cierra lo que abre y restaura el historial.
+    name: 'Conversaciones: un resultado por contenido abre la conversación en la coincidencia',
+    async run(page) {
+      return withLargeConversationInSidebar(page, async ({ sessionId }) => {
+        const medido = await openContentResultAtMatch(page, { sessionId, termino: LARGE_CONVERSATION_EARLY_QUESTION, total: 1 });
+        return { ok: medido.ok, detail: JSON.stringify(medido) };
+      });
+    },
+  },
+  {
     name: 'I: Historial agrupa chats en proyectos con reglas y aplicación',
     async run(page) {
       await page.locator('[data-chat-sidebar] [data-sidebar-new-project]').click();
@@ -20331,33 +20344,14 @@ async function measureChatFind(page, tabId) {
   const campo = pane.locator('[data-chat-search] input');
   const contador = pane.locator('[data-chat-search-counter]');
   const leer = async () => (await contador.textContent())?.trim() ?? null;
-  const esperarContador = async (texto) => {
-    await page.waitForFunction(({ tabId, texto }) => document.querySelector(`[data-pane-tab-id="${tabId}"] [data-chat-search-counter]`)?.textContent?.trim() === texto, { tabId, texto }, { timeout: CONFIG.actionTimeoutMs });
-  };
-  // La coincidencia actual, resaltada, dentro de la vista del hilo.
-  const actualVisible = () => page.waitForFunction((tabId) => {
-    const ranges = [...(CSS.highlights.get('mg-chat-search-current') ?? [])];
-    const scroller = document.querySelector(`[data-pane-tab-id="${tabId}"] [data-chat-scroller]`);
-    if (ranges.length !== 1 || scroller === null) return false;
-    const r = ranges[0].getBoundingClientRect();
-    const s = scroller.getBoundingClientRect();
-    return r.height > 0 && r.top >= s.top && r.bottom <= s.bottom;
-  }, tabId, { timeout: CONFIG.actionTimeoutMs }).then(() => true, () => page.evaluate((tabId) => {
-    // Sin la actual a la vista: qué hay, para el informe.
-    const scroller = document.querySelector(`[data-pane-tab-id="${tabId}"] [data-chat-scroller]`);
-    const ranges = [...(CSS.highlights.get('mg-chat-search-current') ?? [])];
-    const s = scroller?.getBoundingClientRect();
-    const r = ranges[0]?.getBoundingClientRect();
-    const filas = [...(scroller?.querySelectorAll('[data-chat-row]') ?? [])].map((el) => el.dataset.rowKey);
-    return { rangos: ranges.length, rango: r === undefined ? null : [Math.round(r.top), Math.round(r.bottom)], vista: s === undefined ? null : [Math.round(s.top), Math.round(s.bottom)],
-      scrollTop: scroller?.scrollTop, alto: scroller?.scrollHeight, ventana: scroller?.closest('[data-chat-rows]')?.dataset.chatRows, primera: filas[0], ultima: filas.at(-1) };
-  }, tabId));
+  const esperarContador = (texto) => waitChatSearchCounter(page, tabId, texto);
+  const actualVisible = () => waitCurrentSearchHitVisible(page, tabId);
   const medido = {};
   await page.keyboard.press('ControlOrMeta+KeyF');
   await campo.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
   medido.enfocado = await campo.evaluate((el) => el === document.activeElement);
   // Una pregunta muy anterior a lo pintado (la vuelta 7 de 3 000).
-  await campo.fill('pregunta 7:');
+  await campo.fill(LARGE_CONVERSATION_EARLY_QUESTION);
   await esperarContador(ui('chat.search.counter', { current: 1, total: 1 }));
   medido.anteriorVisible = await actualVisible();
   const total = LARGE_CONVERSATION_PARAGRAPH_MESSAGES;
@@ -20378,6 +20372,96 @@ async function measureChatFind(page, tabId) {
   await pane.locator('[data-chat-search]').waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
   medido.resaltadosTrasCerrar = await page.evaluate(() => (CSS.highlights.get('mg-chat-search')?.size ?? 0) + (CSS.highlights.get('mg-chat-search-current')?.size ?? 0));
   medido.ok = medido.enfocado && medido.anteriorVisible === true && medido.resaltadas > 0 && medido.ultimaVisible === true && medido.resaltadosTrasCerrar === 0;
+  return medido;
+}
+
+// Una pregunta muy anterior a lo pintado de la conversación grande (la vuelta 7 de 3 000): una sola coincidencia.
+const LARGE_CONVERSATION_EARLY_QUESTION = 'pregunta 7:';
+
+async function waitChatSearchCounter(page, tabId, texto) {
+  await page.waitForFunction(({ tabId, texto }) => document.querySelector(`[data-pane-tab-id="${tabId}"] [data-chat-search-counter]`)?.textContent?.trim() === texto, { tabId, texto }, { timeout: CONFIG.actionTimeoutMs });
+}
+
+// La coincidencia actual de Ctrl+F, resaltada, dentro de la vista del hilo de `tabId`: `true`, o qué hay para el informe.
+function waitCurrentSearchHitVisible(page, tabId) {
+  return page.waitForFunction((tabId) => {
+    const ranges = [...(CSS.highlights.get('mg-chat-search-current') ?? [])];
+    const scroller = document.querySelector(`[data-pane-tab-id="${tabId}"] [data-chat-scroller]`);
+    if (ranges.length !== 1 || scroller === null) return false;
+    const r = ranges[0].getBoundingClientRect();
+    const s = scroller.getBoundingClientRect();
+    return r.height > 0 && r.top >= s.top && r.bottom <= s.bottom;
+  }, tabId, { timeout: CONFIG.actionTimeoutMs }).then(() => true, () => page.evaluate((tabId) => {
+    // Sin la actual a la vista: qué hay, para el informe.
+    const scroller = document.querySelector(`[data-pane-tab-id="${tabId}"] [data-chat-scroller]`);
+    const ranges = [...(CSS.highlights.get('mg-chat-search-current') ?? [])];
+    const s = scroller?.getBoundingClientRect();
+    const r = ranges[0]?.getBoundingClientRect();
+    const filas = [...(scroller?.querySelectorAll('[data-chat-row]') ?? [])].map((el) => el.dataset.rowKey);
+    return { rangos: ranges.length, rango: r === undefined ? null : [Math.round(r.top), Math.round(r.bottom)], vista: s === undefined ? null : [Math.round(s.top), Math.round(s.bottom)],
+      scrollTop: scroller?.scrollTop, alto: scroller?.scrollHeight, ventana: scroller?.closest('[data-chat-rows]')?.dataset.chatRows, primera: filas[0], ultima: filas.at(-1) };
+  }, tabId));
+}
+
+// La conversación grande sintética escrita en la cuenta del HOME de prueba y sembrada como única fila del historial del
+// lateral, SIN abrirla; `fn` recibe su id. Al acabar: vacía el buscador, cierra las pestañas que se abrieron, devuelve el
+// historial y borra el fichero.
+async function withLargeConversationInSidebar(page, fn) {
+  if (HARNESS_HOME === os.homedir()) return { ok: false, notRunnable: true, detail: 'HOME real: no se escribe en él' };
+  await openTemporaryConversation(page);
+  const pestana = await page.evaluate(() => {
+    const s = window.__mageDev.store.getState();
+    const tab = s.tabs.find((t) => t.id === s.activeTabId);
+    return { cwd: tab.cwd, dir: tab.resolvedConfigDir ?? tab.accountId };
+  });
+  if (!path.resolve(pestana.dir).toLowerCase().startsWith(path.resolve(HARNESS_HOME).toLowerCase())) return { ok: false, detail: `la cuenta de la pestaña no es del HOME de prueba: ${pestana.dir}` };
+  const sessionId = randomUUID();
+  const file = writeToolTranscript(pestana.dir, { sessionId, cwd: pestana.cwd, turns: LARGE_CONVERSATION_TURNS });
+  await page.evaluate(({ sessionId, pestana }) => {
+    const store = window.__mageDev.store;
+    const s = store.getState();
+    window.__vgLateralAntes = { conversationHistory: s.conversationHistory, allConversationHistory: s.allConversationHistory, loadConversationHistory: s.loadConversationHistory, tabIds: s.tabs.map((t) => t.id) };
+    const item = { sessionId, configDir: pestana.dir, cwd: pestana.cwd, title: 'VG conversación grande', updatedAtMs: Date.now(), sizeBytes: 1, isScheduled: false };
+    store.setState({ loadConversationHistory: async () => undefined, conversationHistory: [item], allConversationHistory: [{ accountId: s.activeAccountId, item }] });
+  }, { sessionId, pestana });
+  try {
+    return await fn({ sessionId });
+  } finally {
+    await page.locator('[data-chat-sidebar] [data-sidebar-search]').fill('');
+    await page.evaluate(async () => {
+      const store = window.__mageDev.store;
+      const { tabIds, ...antes } = window.__vgLateralAntes;
+      for (const tab of store.getState().tabs) if (!tabIds.includes(tab.id)) await store.getState().closeTab(tab.id);
+      store.setState(antes);
+      delete window.__vgLateralAntes;
+    });
+    fs.rmSync(file, { force: true });
+  }
+}
+
+// Busca `termino` en el lateral, pulsa la fila de `sessionId` (que entra por el contenido, con su trozo) y mide: la pestaña
+// de la conversación queda activa con su Ctrl+F abierto en el término, en la primera de `total` coincidencias, resaltada y a
+// la vista. Cierra la búsqueda al acabar.
+async function openContentResultAtMatch(page, { sessionId, termino, total }) {
+  const fila = page.locator(`[data-chat-sidebar] [data-history-session="${sessionId}"]`);
+  await page.locator('[data-chat-sidebar] [data-sidebar-search]').fill(termino);
+  await fila.locator('[data-content-snippet]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+  await fila.click();
+  const campo = page.locator('[data-pane-tab-id] [data-chat-search] input');
+  const abierto = await campo.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs }).then(() => true, () => false);
+  if (!abierto) return { ok: false, motivo: 'pulsar el resultado no abrió la búsqueda de la conversación' };
+  const tabId = await campo.evaluate((el) => el.closest('[data-pane-tab-id]').getAttribute('data-pane-tab-id'));
+  const medido = { termino: await campo.inputValue() };
+  medido.pestana = await page.evaluate((tabId) => {
+    const s = window.__mageDev.store.getState();
+    return { activa: s.activeTabId === tabId, conversacion: s.tabs.find((t) => t.id === tabId)?.resumeSessionId ?? null };
+  }, tabId);
+  const contador = ui('chat.search.counter', { current: 1, total });
+  medido.contador = await waitChatSearchCounter(page, tabId, contador).then(() => contador, () => page.locator(`[data-pane-tab-id="${tabId}"] [data-chat-search-counter]`).textContent());
+  medido.actualVisible = await waitCurrentSearchHitVisible(page, tabId);
+  await campo.press('Escape');
+  await page.locator(`[data-pane-tab-id="${tabId}"] [data-chat-search]`).waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+  medido.ok = medido.termino === termino && medido.pestana.activa && medido.pestana.conversacion === sessionId && medido.contador === contador && medido.actualVisible === true;
   return medido;
 }
 

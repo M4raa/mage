@@ -87,6 +87,22 @@ export function nextMatchIndex(current: number, total: number, direction: 1 | -1
   return (current + direction + total) % total;
 }
 
+export interface ThreadLoadState {
+  readonly isFinal: boolean;
+  readonly tailOnly: boolean;
+  // Hay una lectura de la transcripción de esta pestaña (abierta o hecha).
+  readonly reading: boolean;
+  readonly rows: number;
+}
+
+// ¿Está en el hilo la conversación entera, para saltar a su PRIMERA coincidencia? Con solo la cola de una conversación
+// grande, no: lo anterior llega después. Sin lectura (una pestaña viva de Codex o agy no relee su historial), lo pintado
+// es todo lo que hay; una pestaña recién creada aún no ha abierto la suya y no tiene filas.
+export function wholeConversationLoaded(state: ThreadLoadState): boolean {
+  if (!state.reading) return state.rows > 0;
+  return state.isFinal && !state.tailOnly;
+}
+
 // Lo que se busca de cada fila: el texto de los mensajes. Las líneas plegadas (pensamiento, subagentes, una herramienta
 // que falló) no tienen texto propio en el hilo.
 export function chatRowSearchText(row: ChatRow): string {

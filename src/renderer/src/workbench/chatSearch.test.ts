@@ -1,6 +1,32 @@
 import { describe, expect, it } from 'vitest';
-import { chatRowSearchText, findMatches, foldedRowSearchText, foldSearchText, nextMatchIndex, searchTexts } from './chatSearch';
+import { chatRowSearchText, findMatches, foldedRowSearchText, foldSearchText, nextMatchIndex, searchTexts, wholeConversationLoaded } from './chatSearch';
 import type { ChatRow } from './chatVisibility';
+
+describe('wholeConversationLoaded', () => {
+  const leida = { isFinal: true, tailOnly: false, reading: true, rows: 10 };
+
+  it('wholeConversationLoaded_lecturaTerminada_si', () => {
+    expect(wholeConversationLoaded(leida)).toBe(true);
+  });
+
+  it('wholeConversationLoaded_soloLaColaDeUnaConversacionGrande_no', () => {
+    expect(wholeConversationLoaded({ ...leida, isFinal: false, tailOnly: true })).toBe(false);
+  });
+
+  it('wholeConversationLoaded_lecturaEnCurso_no', () => {
+    expect(wholeConversationLoaded({ ...leida, isFinal: false, rows: 0 })).toBe(false);
+  });
+
+  it('wholeConversationLoaded_sinLecturaYConFilas_si', () => {
+    // Una pestaña viva de Codex o agy no relee su historial: lo que pinta es lo que hay.
+    expect(wholeConversationLoaded({ isFinal: false, tailOnly: false, reading: false, rows: 3 })).toBe(true);
+  });
+
+  it('wholeConversationLoaded_sinLecturaNiFilas_no', () => {
+    // Una pestaña recién creada antes de abrir su lectura.
+    expect(wholeConversationLoaded({ isFinal: false, tailOnly: false, reading: false, rows: 0 })).toBe(false);
+  });
+});
 
 describe('chatSearch', () => {
   it('findMatches_sinMayusculasNiTildes_encuentraConLasPosicionesOriginales', () => {

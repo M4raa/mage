@@ -51,6 +51,7 @@ import { firstVisibleRow, restoreLocation, type ChatScrollSpot, type RestoreLoca
 import { anchorAt, anchorIncludingRow, anchorOneTramoUp, chatWindowStart, type ChatWindowAnchor } from '../chatWindow';
 import { useChatSearch, type ChatSearch } from '../useChatSearch';
 import { clearChatSearchHighlights, highlightChatSearch, revealRange } from '../chatSearchHighlight';
+import { wholeConversationLoaded } from '../chatSearch';
 import { ChatSearchBar } from './ChatSearchBar';
 import { AT_BOTTOM_PX, INITIAL_ANCHOR, appendedTailKeys, nextListAnchor, resetAway, settleAtBottom, watchChatBottom, type AwayState, type FrameApi, type ListAnchor } from '../chatListAnchor';
 import { DISCLOSURE_VARIANTS, MOTION_S } from '../motionPresets';
@@ -118,7 +119,8 @@ export function BlockChat(): React.JSX.Element {
     turnLive,
     resetKey: stickResetKey(activeTabId, blocks),
   });
-  const { search, refreshHighlights } = useThreadSearch(activeTabId, allRows, chatWindow, { scroller, revealRow });
+  const wholeLoaded = useTranscript((s) => wholeConversationLoaded({ isFinal: s.isFinal, tailOnly: s.tailOnly, reading: s.lastParams !== null, rows: allRows.length }));
+  const { search, refreshHighlights } = useThreadSearch({ tabId: activeTabId, allRows, wholeLoaded }, chatWindow, { scroller, revealRow });
   const focusPrompt = useWorkbenchStore((s) => s.focusPrompt);
   const closeSearch = useCallback(() => {
     search.close();
@@ -290,14 +292,16 @@ const REVEAL_RETRY_FRAMES = 30;
 // La búsqueda (Ctrl+F) conectada al hilo: saltar a una coincidencia abre primero la ventana hasta su fila y, con ella
 // pintada, la lleva a la vista; el resaltado se recalcula sobre lo pintado (también al desplazarse, vía `itemsRendered`).
 function useThreadSearch(
-  tabId: string,
-  allRows: readonly ChatRow[],
+  thread: { readonly tabId: string; readonly allRows: readonly ChatRow[]; readonly wholeLoaded: boolean },
   chatWindow: ChatWindow,
   scroll: { readonly scroller: HTMLElement | null; readonly revealRow: (index: number) => void },
 ): { readonly search: ChatSearch; readonly refreshHighlights: () => void } {
-  const search = useChatSearch(tabId, allRows, rowKey);
+  const search = useChatSearch(thread.tabId, thread.allRows, rowKey, thread.wholeLoaded);
   const owner = useId();
-  const pendingRevealRef = useRef(false);
+  // Fila (de `allRows`) del salto en curso, hasta que su coincidencia sale resaltada; y el inicio actual de la ventana.
+  const revealTargetRef = useRef<number | null>(null);
+  const startRef = useRef(chatWindow.start);
+  startRef.current = chatWindow.start;
   const [pendingRow, setPendingRow] = useState<number | null>(null);
   const { open, query, hit, revealToken } = search;
   const { start, includeRow } = chatWindow;
@@ -313,7 +317,7 @@ function useThreadSearch(
       includeRow(pendingRow);
       return undefined;
     }
-    pendingRevealRef.current = true;
+    revealTargetRef.current = pendingRow;
     // Un fotograma después: si la ventana acaba de abrirse, Virtuoso aún no ha aplicado sus filas nuevas.
     const frame = requestAnimationFrame(() => {
       setPendingRow(null);
@@ -327,27 +331,31 @@ function useThreadSearch(
       return false;
     }
     const range = highlightChatSearch(owner, scroller, query, hit === null ? null : { rowKey: hit.rowKey, occurrence: hit.occurrence });
-    if (range === null || !pendingRevealRef.current) return range !== null;
-    pendingRevealRef.current = false;
+    if (range === null || revealTargetRef.current === null) return range !== null;
+    revealTargetRef.current = null;
     revealRange(scroller, range);
     return true;
   }, [open, scroller, query, hit, owner]);
   useEffect(() => {
     refreshHighlights();
   }, [refreshHighlights]);
-  // Tras un salto, hasta que la fila de la coincidencia está montada (Virtuoso la pinta en los fotogramas siguientes y
-  // `itemsRendered` no avisa si las filas montadas no cambian), se reintenta por fotograma, con tope.
+  // Tras un salto, hasta que la fila de la coincidencia está montada, se reintenta por fotograma, con tope: el resaltado
+  // (Virtuoso la pinta en los fotogramas siguientes e `itemsRendered` no avisa si las filas montadas no cambian) y el salto
+  // mismo (una lista recién remontada, como al llegar la rama entera de una conversación grande, aplica su posición inicial
+  // al final unos fotogramas después y lo pisa).
   useEffect(() => {
     if (!open || hit === null) return undefined;
     let frames = REVEAL_RETRY_FRAMES;
     let frame = 0;
     const retry = (): void => {
-      if (!pendingRevealRef.current || refreshHighlights() || --frames <= 0) return;
+      const target = revealTargetRef.current;
+      if (target === null || refreshHighlights() || --frames <= 0) return;
+      if (target >= startRef.current) revealRow(target - startRef.current);
       frame = requestAnimationFrame(retry);
     };
     frame = requestAnimationFrame(retry);
     return () => cancelAnimationFrame(frame);
-  }, [open, hit, revealToken, refreshHighlights]);
+  }, [open, hit, revealToken, refreshHighlights, revealRow]);
   useEffect(() => () => clearChatSearchHighlights(owner), [owner]);
   return { search, refreshHighlights };
 }
