@@ -1,47 +1,15 @@
-// Mage — Verificacion GUI contra la app REAL, por CDP.
-//
-// Por que existe: cada ronda de verificacion se escribia un driver desechable (`_cdp_*.mjs`) en la
-// raiz del repo, porque `playwright-core` no resuelve modulos desde el scratchpad. Esto lo deja fijo,
-// versionado y repetible, con tres cosas que los drivers de usar y tirar no tenian:
-//
-//   1. `--user-data-dir` AISLADO: la verificacion no toca el %APPDATA%/Mage real del usuario. De paso
-//      arranca sin pestañas persistidas, asi que ninguna comprobacion spawnea el CLI salvo la ULTIMA (el
-//      turno minimo de verdad, con su guarda de uso), y no
-//      hereda el "residuo de maquina" (panels-layout.json viejo) que ya disfrazo un bug dos veces. Los locks de
-//      conversacion (#55) tampoco van a la carpeta real compartida (`%LOCALAPPDATA%/mage/locks`): cada tanda fija la
-//      suya con MAGE_TEST_CONVERSATION_LOCKS_DIR, que solo lee una app sin empaquetar.
-//   2. Un ARTEFACTO revisable por ejecucion (`session.md` + capturas), en vez de un parrafo de ROADMAP
-//      que nadie puede volver a comprobar. Idea tomada de playwright-core/src/tools/backend/sessionLog.
-//   3. Terminacion del ARBOL de procesos al acabar (electron-vite -> electron -> renderers/GPU): con
-//      un kill del hijo directo quedaban procesos vivos, que es justo el bug que se corrigio en
-//      AgentSession (ver src/main/os/processTree.ts).
+// Mage — verificación de la interfaz contra la app real, por CDP: perfil aislado, informe por
+// ejecución (`session.md` + capturas) y cierre del árbol de procesos. Mide el DOM; no juzga si se ve
+// bien. Cómo funciona y sus trampas: docs/arquitectura/verificacion.md.
 //
 // Uso:
-//   pnpm verify:gui             # arranca, comprueba y limpia
-//   pnpm verify:gui --lang=en       # la tanda con la interfaz en inglés (siembra uiLanguage en el perfil)
-//   pnpm verify:gui --keep      # deja la app abierta al terminar (para mirar a ojo)
-//   pnpm verify:gui --foreground # la ventana a la vista y con foco (por defecto va fuera de pantalla y sin foco)
-//   pnpm verify:gui --only=texto # solo las comprobaciones cuyo nombre contenga `texto`
-//   pnpm verify:gui --turn=local # el turno minimo contra el servidor falso, sin gastar cuota
-//   pnpm verify:gui --turn=real  # el turno minimo contra Claude aunque la guarda de uso avise
-//   pnpm verify:gui --slow-frames --only=Preguntas: # estresa Motion con frames de un segundo
-//   pnpm verify:gui --trace-layout # guarda geometria/animaciones antes y despues de cada caso
-//   pnpm verify:gui --perf-review [--prod] # SOLO mide: arranque, bloqueo de main, frames, memoria e IPC (perf-review.json)
-//   pnpm verify:gui --inspect-running # lee el estado de la tanda en curso, sin otra instancia
-//   pnpm verify:gui --initial-close-prompt --only=2.7: # prueba el aislamiento con la pregunta de cierre
-//   pnpm verify:gui --dump-dom-text=f.jsonl # SOLO F3 (T4): texto del DOM al final de cada caso, para compare-dom-text
-//   pnpm verify:gui --design-shots[=03,05] # SOLO capturas: 20 pantallas a 1440×900 con datos inventados, en .verify-out/design-shots/NN-<nombre>.png
-//   MAGE_VERIFY_CDP_PORT=9231 pnpm verify:gui # puerto de depuración (por defecto 9222; la segunda instancia usa el siguiente): una tanda por puerto, separados al menos por 2
-//
-// `--design-shots` no corre las comprobaciones ni envía turnos: usa el perfil aislado con un HOME de prueba (dos cuentas de
-// Claude con correos de example.com, tres carpetas de proyecto y una conversación por cada una), sin tocar nada del usuario.
-//
-// UN TURNO REAL POR EJECUCION: la ultima comprobacion envia un mensaje minimo a Claude (modelo y
-// esfuerzo mas bajos). Antes mira el uso de la cuenta; con mas del 70 % gastado avisa y deja elegir
-// real o local (servidor falso), y sin terminal interactiva elige local y lo dice en el informe.
-//
-// LIMITE, dicho en voz alta: esto MIDE el DOM real; no juzga si el resultado se ve bien. El vistazo
-// humano sigue siendo del usuario (ver .claude/skills/verificacion-gui).
+//   pnpm verify:gui [--lang=en] [--only=texto] [--turn=local|real] [--keep] [--foreground]
+//   pnpm verify:gui --slow-frames --only=Preguntas:   # estresa Motion con frames de un segundo
+//   pnpm verify:gui --trace-layout | --inspect-running | --initial-close-prompt
+//   pnpm verify:gui --perf-review [--prod]            # solo mide: arranque, bloqueo de main, frames, memoria e IPC
+//   pnpm verify:gui --dump-dom-text=f.jsonl           # texto del DOM al final de cada caso, para compare-dom-text
+//   pnpm verify:gui --design-shots[=03,05]            # solo capturas a 1440×900 con datos inventados
+//   MAGE_VERIFY_CDP_PORT=9231 pnpm verify:gui         # puerto de depuración; la segunda instancia usa el siguiente
 
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -89,8 +57,8 @@ const relativeTimeRegExp = () => new RegExp(`(?:${['daysAgo', 'hoursAgo', 'minut
 const uiAnyOf = (texts, anchored = false) => new RegExp(`${anchored ? '^' : ''}(?:${texts.map(escapeRegExp).join('|')})`);
 // Regex de «empieza por el tramo fijo inicial del mensaje» (p. ej. `Desinstalar {name}` -> /^Desinstalar(\s|$)/).
 const uiStartsWith = (key) => new RegExp(`^${escapeRegExp(uiPrefix(key))}(?:\\s|$)`);
-// Entradas que el menú ⋯ del prompt ya NO tiene. «Adjuntar» no está en el catálogo (se quitó con la entrada): se
-// busca en los dos idiomas a mano; «Abrir carpeta» es la clave de otro aviso con el mismo texto.
+// Entradas que el menú ⋯ del prompt no debe tener. «Adjuntar» no está en el catálogo: se busca en los dos idiomas a
+// mano; «Abrir carpeta» es la clave de otro aviso con el mismo texto.
 const removedPromptMenuItems = () => uiAnyOf([ui('notifications.worktree.openFolder')]);
 // Botón de abrir pestaña del diálogo de Nueva conversación, con su texto de «Abriendo…».
 const openTabButtonName = () => uiAnyOf([ui('dialogs.newTab.open'), ui('dialogs.newTab.opening')]);
@@ -107,8 +75,8 @@ const requireFromHere = createRequire(import.meta.url);
 // solo vale para medir (--perf-baseline), nunca para las comprobaciones.
 const PROD_BUILD = process.argv.includes('--prod');
 // Por defecto la app de prueba corre en SEGUNDO PLANO: fuera de la pantalla, sin robar el foco y con el foco simulado
-// por CDP (MAGE_TEST_BACKGROUND, ver src/main/windows/backgroundTestWindow.ts). `--foreground` la deja a la vista,
-// como antes; la línea base de rendimiento también, porque mide la cadencia real de frames.
+// por CDP (MAGE_TEST_BACKGROUND, ver src/main/windows/backgroundTestWindow.ts). `--foreground` la deja a la vista;
+// la línea base de rendimiento también, porque mide la cadencia real de frames.
 // `--perf-review`: la revisión de rendimiento de scripts/lib/perfReview.mjs. Como la línea base, a la vista y también
 // con `--prod`. Abre el inspector de main en 127.0.0.1:MAIN_INSPECT_PORT (solo esta app sin empaquetar).
 const PERF_REVIEW = process.argv.includes('--perf-review');
@@ -120,14 +88,14 @@ if (DESIGN_SHOTS !== null && process.argv.includes('--turn=real')) throw new Err
 const FOREGROUND = process.argv.includes('--foreground') || PERF_MODE || process.argv.includes('--keep');
 if (PROD_BUILD && !PERF_MODE) throw new Error('--prod solo se admite con --perf-baseline o --perf-review');
 
-// H3 de la devolución 17: la carpeta de locks de conversación (#55) de las instancias que lanza esta tanda. La real del
-// usuario la comparte con su Mage instalado y el harness no la toca. Se borra al salir.
+// Carpeta de bloqueos de conversación de las instancias que lanza esta tanda. La real del usuario la comparte con su
+// Mage instalado y el harness no la toca. Se borra al salir.
 const HARNESS_LOCKS_ENV = 'MAGE_TEST_CONVERSATION_LOCKS_DIR';
 const HARNESS_LOCKS_DIR = path.join(os.tmpdir(), `mage-verify-locks-${process.pid}`);
-// En el entorno del propio harness, para que la herede CUALQUIER instancia que lance (G5, bench, segunda instancia…).
+// En el entorno del propio harness, para que la herede CUALQUIER instancia que lance (bench, segunda instancia…).
 process.env[HARNESS_LOCKS_ENV] = HARNESS_LOCKS_DIR;
 process.on('exit', () => fs.rmSync(HARNESS_LOCKS_DIR, { recursive: true, force: true }));
-// HOME que ven la app y el harness: el de prueba de la tanda salvo con `--turn=real` (V6: el lateral D6 enseñaba las cuentas reales).
+// HOME que ven la app y el harness: el de prueba de la tanda salvo con `--turn=real` (sin él, el lateral enseñaba las cuentas reales).
 let HARNESS_HOME = os.homedir();
 
 const DEFAULT_CDP_PORT = 9222;
@@ -161,9 +129,9 @@ const CONFIG = {
 // fichero es un .mjs que corre en node, sin el pipeline de TS: si alguien cambia el catalogo, el aviso o
 // una etiqueta y no toca esto, la comprobacion lo canta en su medida en vez de pasar en verde.
 const MODAL = '[role="dialog"][aria-modal="true"]';
-// El flujo de alta de cuenta, que Ajustes › Cuentas pinta en su panel de detalle (ya no es un diálogo propio).
+// El flujo de alta de cuenta, que Ajustes › Cuentas pinta en su panel de detalle.
 const ADD_ACCOUNT_FLOW = '[data-account-add-flow]';
-// F3.6: textos largos de prueba (inglés, como la interfaz): una frase larga y un «token» sin espacios (una ruta).
+// Textos largos de prueba (inglés, como la interfaz): una frase larga y un «token» sin espacios (una ruta).
 const F36_LONG_TEXT = 'Quarterly reconciliation of the international subsidiaries general ledger, including every supporting document and the follow-up notes from the external auditors';
 const F36_LONG_TOKEN = 'C:\\Projects\\InternationalSubsidiaries\\QuarterlyReconciliation\\SupportingDocumentation\\AuditorsFollowUp\\final-report-v12-reviewed-and-approved.md';
 const NEW_TAB_DIALOG = '[role="dialog"][aria-labelledby="newtab-title"]';
@@ -186,15 +154,15 @@ const OLLAMA_TEMPLATE = {
   models: 'llama3, mistral, qwen2.5-coder',
   modelCount: 3,
 };
-// Primeras palabras del aviso de `agy` sin instalar (E3).
+// Primeras palabras del aviso de `agy` sin instalar.
 const AGY_MISSING_HEAD = ui('dialogs.newTab.agyMissingEmphasis');
 const AGY_PROVIDER_ID = 'agy';
 // Pasos del selector de modo de agy por ACP: plan, preguntar, aceptar ediciones y auto.
 const AGY_MODE_STEPS = 4;
-// Grupo E, fase 2: comando y carpeta de prueba (nunca se lanza agy con ellos).
+// Comando y carpeta de prueba de agy (nunca se lanza agy con ellos).
 const AGY_VG_COMMAND = 'vg-comando --exacto > vg.txt';
 const AGY_VG_LINK = '.vg-carpeta';
-// Vallas de codigo para medir el resaltado (F4): `ts` esta en HIGHLIGHT_LANGS (debe tokenizar) y `rust`
+// Vallas de codigo para medir el resaltado: `ts` esta en HIGHLIGHT_LANGS (debe tokenizar) y `rust`
 // no lo esta (debe caer a texto plano, que NO es lo mismo que quedarse en blanco).
 // Bloque de código largo: el resaltado llega DESPUÉS de montar la fila y cambia su alto (lo que descoloca el scroll).
 const CODE_FENCE_LONG = ['```ts', ...Array.from({ length: 40 }, (_, i) => `export const valor${i}: number = ${i} * 2; // línea larga para que envuelva en ventanas estrechas del hilo`), '```'].join('\n');
@@ -206,17 +174,14 @@ const RUST_FENCE = '```rust\nfn main() { println!("hola"); }\n```';
 // Cada una devuelve { ok, detail }. `detail` SIEMPRE lleva el valor medido, tambien cuando pasa: un
 // "ok" sin dato no es verificacion, es fe.
 
-// --- Fase 0: presupuestos de rendimiento ----------------------------------------------------------
-// Holgados a proposito. Un presupuesto apretado en un harness que corre en DEV, con CDP enganchado y
-// compitiendo por CPU con lo que tenga la maquina, seria un intermitente — y un intermitente en el
-// harness es peor que una comprobacion de menos (regla del repo, ver .claude/skills/verificacion-gui).
-// Se ajustan a la baja cuando las fases 1 y 5 muevan el numero, no antes.
+// --- Presupuestos de rendimiento --------------------------------------------------------------------
+// Holgados a proposito: uno apretado, con la app en DEV, CDP enganchado y la CPU compartida, seria un
+// intermitente (ver docs/arquitectura/verificacion.md#invariantes-y-trampas). Se bajan cuando una mejora mueve el numero.
 //
 // Cuantos deltas tiene la rafaga de 0.1: 60 es alrededor de un segundo de streaming real.
-// Cuentas falsas que se inyectan para estresar la columna izquierda. El numero esta elegido para que
-// el contenido NO quepa: con 12 medía 742 px en una ventana de 800 y pasaba por los pelos, que es
-// justo el falso verde que hay que evitar. Lo que se mide no es "caben N", es que la columna se las
-// arregle sola —scrolleando por dentro— en vez de empujar la pagina entera.
+// Cuentas falsas que se inyectan para estresar la columna izquierda: el numero hace que el contenido NO
+// quepa (con 12 pasaba por los pelos) y lo que se mide es que la columna scrollee por dentro en vez de
+// empujar la pagina entera.
 const RAIL_STRESS_ACCOUNTS = 30;
 // Inyeccion diagnostica de la cadencia medida en segundo plano, fuera del camino normal.
 const STRESS_FRAME_INTERVAL_MS = 1000;
@@ -229,22 +194,20 @@ const DELTA_BUDGET_MS = 45;
 const LONG_TASK_BUDGET_MS = 180;
 // Arranque hasta que monta el workbench (0.2). En DEV incluye la transformacion de Vite modulo a modulo.
 const BOOT_BUDGET_MS = 6000;
-// Ventana de sondeo de 0.3 y tope de ida y vuelta de IPC. Con P1 sin arreglar, refreshJumpList mete
-// unos 300 ms de bloqueo en main y una de las sondas se lo come entero.
+// Ventana de sondeo de la sonda de IPC y tope de ida y vuelta: un bloqueo de unos 300 ms en main lo ve una de las sondas entero.
 const IPC_PROBE_WINDOW_MS = 2500;
 const IPC_BLOCK_BUDGET_MS = 120;
 // Nombre de la marca de arranque que pone src/renderer/src/App.tsx. Se repite aqui, como el resto de
 // anclas de este fichero, porque este .mjs corre en node sin el pipeline de TS: si alguien la renombra
-// alli y no aqui, 0.2 lo canta en vez de pasar en verde midiendo otra cosa.
+// alli y no aqui, la comprobacion lo canta en vez de pasar en verde midiendo otra cosa.
 const WORKBENCH_MOUNTED_MARK = "mage:workbench-mounted";
 // Alto maximo de la fila del prompt con el editor VACIO (una linea de 12,5 px a 1.55 + 20 px de relleno
 // + el chip mas alto de los controles). Con el editor estirado a su `max-height` la fila medía 223 px.
 // Presupuesto de la fila del prompt VACIA, en la ventana minima: como fraccion del alto del panel de
-// conversacion (el reporte era justo ese, "se come media pantalla") y ancho minimo del editor, que es lo
-// que de verdad se rompio — con los controles a `shrink-0` y el editor a basis 0, el editor se quedaba en
-// 0 px y el placeholder envolvia letra a letra hasta el `max-height`.
-// 0.3 (era 0.25): los chips de modo y esfuerzo reservan el ancho de su etiqueta mas larga (0.1.1, punto 5)
-// y en el panel minimo (260 px) envuelven una linea mas: 131 px de 486. Con el editor estirado serian ~223.
+// conversacion ("que no se coma media pantalla") y ancho minimo del editor: con los controles a `shrink-0`
+// y el editor a basis 0, el editor se quedaba en 0 px y el placeholder envolvia letra a letra hasta el `max-height`.
+// Los chips de modo y esfuerzo reservan el ancho de su etiqueta mas larga y en el panel minimo (260 px)
+// envuelven una linea mas: 131 px de 486. Con el editor estirado serian ~223.
 const PROMPT_ROW_MAX_SHARE = 0.3;
 const PROMPT_EDITOR_MIN_PX = 120;
 // Tamano de "modo ventana" que se mide. Es EL SUELO REAL de la ventana (`WINDOW.minWidth/minHeight` en
@@ -253,7 +216,7 @@ const PROMPT_EDITOR_MIN_PX = 120;
 // alto a las columnas de iconos y el ancho a los paneles del dock, que es quien estruja al centro.
 const VENTANAS_PEQUENAS = [{ etiqueta: 'minima', width: 900, height: 600 }];
 
-// Biblioteca (carril P): la cuenta de prueba vive en `library-fixture` dentro del perfil aislado.
+// Biblioteca: la cuenta de prueba vive en `library-fixture` dentro del perfil aislado.
 const LIBRARY_FIXTURE_ACCOUNT_SUFFIX = '.claude-vglib';
 const LIBRARY_CODEX_FIXTURE_ACCOUNT_SUFFIX = '.codex-vglib';
 const LIBRARY_SKILL_ID = 'ecc-tdd-workflow';
@@ -413,9 +376,8 @@ const CHECKS = [
     },
   },
   {
-    // Ronda 3, item 9: la barra de titulo NATIVA no se puede tematizar. Se mide que la app pinta la
-    // suya (arrastrable, sin barra de menus) y que hereda los tokens del tema en vez de un color fijo
-    // del SO.
+    // La barra de titulo NATIVA no se puede tematizar: se mide que la app pinta la suya (arrastrable, sin
+    // barra de menus) y que hereda los tokens del tema en vez de un color fijo del SO.
     name: 'Cabecera propia: existe, es arrastrable y hereda el tema',
     async run(page, { runDir }) {
       // Ancla: el icono de la app, que es quien abre los ajustes.
@@ -431,7 +393,7 @@ const CHECKS = [
           appRegion: styles.getPropertyValue('-webkit-app-region').trim(),
           background: styles.backgroundColor,
           rail: getComputedStyle(document.documentElement).getPropertyValue('--color-mg-rail').trim(),
-          // La cabecera ya no tiene barra de menus ni botón de tres puntos: se mide que no hay ninguno.
+          // La cabecera no tiene barra de menus ni botón de tres puntos: se mide que no hay ninguno.
           menuDeTresPuntos: document.querySelectorAll('[data-app-menu-toggle], [role="menubar"]').length,
           development: window.mage.isDevelopment,
           marcaDevVisible: [...bar.querySelectorAll('span')].some((node) =>
@@ -451,17 +413,14 @@ const CHECKS = [
     },
   },
   {
-    // 2.9.a: la cabecera pintaba el texto "MAGE"; ahora va la marca (MageMark, monocroma via
-    // `currentColor`). Un "hay un svg" a secas pasaria en verde con el logo INVISIBLE, asi que se mide
-    // tambien su `stroke` calculado (debe heredar un token del tema, no quedarse en negro puro), su
-    // ancho real, y que sigue existiendo un nombre accesible para la app en la ventana — ese texto era
-    // el unico que habia.
+    // La cabecera lleva la marca (MageMark, monocroma via `currentColor`). Un "hay un svg" a secas pasaria
+    // en verde con el logo INVISIBLE, asi que se mide su relleno calculado (debe heredar un token del
+    // tema, no quedarse en negro puro), su ancho real y que existe un nombre accesible para la app.
     name: '2.9.a: la cabecera pinta el logo y no el texto MAGE',
     async run(page) {
       const measured = await page.evaluate(() => {
-        // ANCLADO al boton de ajustes, no a la cabecera entera: contar los svg de toda la barra hacia
-        // que cualquier icono nuevo a su derecha (el de informar de un fallo, 2026-09-21) tumbara esta
-        // comprobacion, que no habla de ellos. Lo que aqui se afirma es que ESTE control pinta el logo.
+        // ANCLADO al boton de ajustes, no a la cabecera entera: contar los svg de toda la barra haria que
+        // cualquier icono nuevo a su derecha tumbara esta comprobacion. Se afirma que ESTE control pinta el logo.
         const boton = document.querySelector(`button[aria-label^="${window.__mageDev.t('app.titleBar.settingsLabel').replace(/["\\]/g, '\\$&')}"]`);
         const bar = boton?.parentElement;
         if (!bar || !boton) return null;
@@ -471,21 +430,17 @@ const CHECKS = [
         return {
           texto: bar.textContent ?? '',
           svgs: svgs.length,
-          // La marca pasa de TRAZO a RELLENO con la ilustracion nueva (brandbook 2026-09-06): un solo
-          // contorno con `fill-rule="evenodd"` y los calados como agujeros de verdad. Se mide el relleno
-          // resuelto —que tiene que heredar del contenedor, no ser negro ni transparente— y que la regla
-          // de relleno sea evenodd, que es de lo que depende que el sombrero no salga macizo.
+          // La marca es un solo contorno con `fill-rule="evenodd"` y los calados como agujeros de verdad: se
+          // mide el relleno resuelto (hereda del contenedor, ni negro ni transparente) y la regla evenodd,
+          // de la que depende que el sombrero no salga macizo.
           fill: path === null ? null : getComputedStyle(path).fill,
           fillRule: path === null ? null : getComputedStyle(path).fillRule,
           ancho: logo === null ? 0 : Math.round(logo.getBoundingClientRect().width),
         };
       });
-      // El nombre de la app ya no lo lleva el <svg> sino el BOTON que lo envuelve (que ademas abre los
-      // ajustes). Lo que importa no cambia: que "Mage" siga siendo alcanzable por nombre accesible —
-      // era el unico sitio de la ventana donde aparece desde que el texto se sustituyo por el logo.
-      // ANCLADO al control concreto, no a cualquier boton que contenga la palabra: 'Mage (común)' es
-      // una etiqueta de ORIGEN de permisos que tambien se pinta como boton, y hacia que esto contara 2
-      // segun que pantalla dejara abierta la comprobacion anterior.
+      // El nombre de la app lo lleva el BOTON que envuelve al <svg> (y abre los ajustes): "Mage" tiene que
+      // ser alcanzable por nombre accesible. ANCLADO al control concreto, no a cualquier boton con la
+      // palabra: 'Mage (común)' es una etiqueta de ORIGEN de permisos que tambien se pinta como boton.
       const nombreAccesible = await page.getByRole('button', { name: ui('app.titleBar.settingsLabel'), exact: true }).count();
       const ok =
         measured !== null &&
@@ -501,14 +456,10 @@ const CHECKS = [
     },
   },
   {
-    // Boton de informar de un fallo (2026-09-21, peticion del usuario: "un icono de bug junto al
-    // minimizar/maximizar/cerrar"). No puede ir ENTRE ellos —esa franja la pinta el SO y el DOM solo
-    // reserva su ancho—, asi que lo que se mide es que queda pegado a su izquierda y que no se cuela
-    // por debajo: si `right` del boton pasa del borde util de la cabecera, el clic no llegaria nunca.
-    //
-    // NO se pulsa: abriria el navegador del sistema a mitad de la tanda. La URL se comprueba en
-    // `bugReport.test.ts`, que es donde vive esa logica; aqui solo se verifica que el control existe,
-    // esta donde toca y dice a donde va.
+    // Boton de informar de un fallo. No puede ir ENTRE los de minimizar/maximizar/cerrar (esa franja la
+    // pinta el SO y el DOM solo reserva su ancho): se mide que queda pegado a su izquierda y que no se cuela
+    // por debajo (si `right` pasa del borde util de la cabecera, el clic no llegaria nunca).
+    // NO se pulsa: abriria el navegador del sistema; la URL la prueba `bugReport.test.ts`.
     name: 'Cabecera: el boton de informar de un fallo va pegado a los botones del SO y es alcanzable',
     async run(page) {
       const measured = await page.evaluate(() => {
@@ -547,13 +498,9 @@ const CHECKS = [
     },
   },
   {
-    // Boton de aportar una idea (2026-09-23, peticion del usuario: "junto al de reportar bug"). Se
-    // mide ORDENADO respecto al de fallo, porque es lo unico que distingue "hay dos botones" de "hay
-    // dos botones puestos donde toca": la idea a la izquierda, el fallo pegado a la franja del SO.
-    //
-    // Y se mide que NO abren el mismo formulario. No se pulsa ninguno -abriria el navegador a mitad
-    // de la tanda-, asi que el destino se compara por la etiqueta accesible, que es lo unico que el
-    // DOM expone de a donde va cada uno. Las URL en si las cubre `bugReport.test.ts`.
+    // Boton de aportar una idea. Se mide ORDENADO respecto al de fallo (la idea a la izquierda, el fallo
+    // pegado a la franja del SO) y que NO abren el mismo formulario. No se pulsa ninguno: el destino se
+    // compara por la etiqueta accesible, lo unico que el DOM expone. Las URL las cubre `bugReport.test.ts`.
     name: 'Cabecera: los dos botones de GitHub (idea y fallo) estan, en orden y sin solaparse',
     async run(page) {
       const measured = await page.evaluate(() => {
@@ -607,7 +554,7 @@ const CHECKS = [
     },
   },
   {
-    // B5 / F3 del backlog: "Modelo por defecto por proveedor", pendiente de verificacion GUI.
+    // Modelo por defecto por proveedor.
     name: 'Proveedores y modelos: un selector de modelo por proveedor (F3)',
     state: { settingsSection: ui('settings.sections.providers.nav') },
     async run(page) {
@@ -617,9 +564,8 @@ const CHECKS = [
     },
   },
   {
-    // Ronda 3, item 1: era el ULTIMO `<select>` nativo de la app (su popup lo pinta el SO, con el
-    // resaltado azul imposible de tematizar). Se mide que no queda ninguno y que el control es el
-    // Dropdown propio (boton con aria-haspopup="listbox").
+    // Un `<select>` nativo pinta su popup el SO, con un resaltado azul imposible de tematizar: se mide que
+    // no queda ninguno y que el control es el Dropdown propio (boton con aria-haspopup="listbox").
     name: 'Proveedores y modelos: el selector es el Dropdown propio, no un <select> nativo',
     state: { settingsSection: ui('settings.sections.providers.nav') },
     async run(page) {
@@ -683,9 +629,8 @@ const CHECKS = [
     },
   },
   {
-    // 0.1.1 R2, punto 6: «Omitir permisos» como modo por defecto, con su linea fija en el detalle de Claude y resumida
-    // en su fila («· sin preguntar»). Se elige por la accion del store (no abre ninguna conversacion) y se restaura el
-    // que habia.
+    // «Omitir permisos» como modo por defecto, con su linea fija en el detalle de Claude y resumida en su fila
+    // («· sin preguntar»). Se elige por la accion del store (no abre ninguna conversacion) y se restaura el que habia.
     name: 'Proveedores y modelos: «Omitir permisos» por defecto enseña su aviso fijo (R2 6)',
     state: { settingsSection: ui('settings.sections.providers.nav') },
     async run(page) {
@@ -713,8 +658,8 @@ const CHECKS = [
     },
   },
   {
-    // Grupo E, fase 2: la ficha de agy deja añadir y quitar carpetas extra para su perfil, valida la ruta
-    // y lo guarda en app-settings.json (main las enlaza al lanzar agy; aqui no se lanza nada).
+    // La ficha de agy deja añadir y quitar carpetas extra para su perfil, valida la ruta y lo guarda en
+    // app-settings.json (main las enlaza al lanzar agy; aqui no se lanza nada).
     name: 'E fase 2: Ajustes › agy añade, valida y quita carpetas extra de su perfil',
     async run(page, { userDataDir }) {
       // Autosuficiente con `--only`: en la tanda completa Configuracion ya llega abierta (y se deja abierta).
@@ -820,7 +765,7 @@ const CHECKS = [
     },
   },
   {
-    // D5: la seccion existe, lista atajos y el buscador FILTRA de verdad (no solo pinta la caja).
+    // La seccion existe, lista atajos y el buscador FILTRA de verdad (no solo pinta la caja).
     name: 'Seccion Atajos: lista y el buscador filtra (D5)',
     state: { settingsSection: ui('settings.sections.keybindings.nav') },
     async run(page) {
@@ -904,7 +849,7 @@ const CHECKS = [
     },
   },
   {
-    // M3: tema claro/oscuro. Se mide el efecto REAL en el DOM (data-theme en <html>), no el clic.
+    // Tema claro/oscuro. Se mide el efecto REAL en el DOM (data-theme en <html>), no el clic.
     name: 'Apariencia: cambiar de tema aplica data-theme',
     state: { settingsSection: ui('settings.sections.appearance.nav') },
     async run(page) {
@@ -1021,7 +966,7 @@ const CHECKS = [
     },
   },
   {
-    // F3.1: elegir «English» repinta la interfaz SIN recargar (una marca en `window` sobrevive), se guarda en disco y
+    // Elegir «English» repinta la interfaz SIN recargar (una marca en `window` sobrevive), se guarda en disco y
     // sigue en inglés tras recargar el renderer. Al final se deja el ajuste como estaba (ausente o el que hubiera).
     name: 'F3.1: cambiar el idioma repinta sin reiniciar y persiste tras recargar',
     state: { settingsSection: ui('settings.sections.appearance.nav') },
@@ -1066,9 +1011,9 @@ const CHECKS = [
     },
   },
   {
-    // F3.3/F3.4 (carril A): con la interfaz en inglés, ni el hilo (avisos y errores de main, que llegan con clave) ni la
-    // barra lateral ni Configuración pintan una clave del catálogo en crudo. Lo que aún no tiene traducción cae al
-    // castellano (fallbackLocales de Lingui) hasta F3.5. Al final deja el idioma como estaba.
+    // Con la interfaz en inglés, ni el hilo (avisos y errores de main, que llegan con clave) ni la barra lateral
+    // ni Configuración pintan una clave del catálogo en crudo. Lo que no tiene traducción cae al castellano
+    // (fallbackLocales de Lingui). Al final deja el idioma como estaba.
     name: 'F3.3: en inglés no se pinta ningún identificador de clave en crudo',
     async run(page) {
       const setLanguage = (pref) =>
@@ -1130,15 +1075,11 @@ const CHECKS = [
     },
   },
   {
-    // El fondo del tooltip es OSCURO EN LOS DOS TEMAS a proposito (`--color-mg-tooltip`), asi que su
-    // texto no puede salir de un token que SI conmuta. Salia de `--color-mg-body`, y en tema claro eso
-    // es casi negro: la burbuja se veia como un rectangulo negro macizo, sin texto (reportado el
-    // 2026-09-21 con tres capturas). Un check de clases no lo habria cazado —las clases estaban bien
-    // puestas—, asi que se mide el CONTRASTE REAL calculado, en los DOS temas.
-    //
+    // El fondo del tooltip es OSCURO EN LOS DOS TEMAS a proposito (`--color-mg-tooltip`): su texto no puede
+    // salir de un token que conmuta (en tema claro daria una burbuja negra sin texto). Un check de clases no
+    // lo cazaria, asi que se mide el CONTRASTE REAL calculado, en los DOS temas.
     // No se mueve el raton: se dispara `pointerover` sobre el control, que es como TooltipLayer escucha
-    // (delegacion en document). Asi la burbuja sale aunque el control este tapado por el dialogo que la
-    // comprobacion anterior deja abierto, y el puntero se queda donde estaba para la siguiente.
+    // (delegacion en document); asi la burbuja sale aunque lo tape un dialogo abierto.
     name: 'Tooltips: el texto contrasta con su burbuja en los dos temas',
     async run(page) {
       const temaInicial = await page.evaluate(() => document.documentElement.dataset.theme ?? 'dark');
@@ -1184,17 +1125,16 @@ const CHECKS = [
       await page.evaluate((t) => {
         document.documentElement.dataset.theme = t;
       }, temaInicial);
-      // 4.5:1 es el minimo de la WCAG para texto normal. El fallo reportado medía ~1.1:1.
+      // 4.5:1 es el minimo de la WCAG para texto normal.
       const ok = ['dark', 'light'].every((t) => medidas[t].conTexto === true && medidas[t].ratio >= 4.5);
       return { ok, detail: `tooltip=${JSON.stringify(medidas)} restaurado=${temaInicial}` };
     },
   },
   {
-    // P-028 punto 5: «Config. compartida» pasa a «MCP y conectores», un inventario de TODAS las fuentes.
-    // Las fuentes son FALSAS (sembradas en `main()`: mcp-common.json del perfil aislado y, por
-    // MAGE_MCP_FAKE_SOURCES, un .claude.json de la cuenta principal y un claude_desktop_config.json):
-    // una verificacion no enseña nunca lo real de la maquina. Se mide que salen las cuatro filas, que
-    // ningun valor de env/headers llega al DOM y que el editor de hooks ya no esta aqui.
+    // «MCP y conectores» es un inventario de TODAS las fuentes. Las fuentes son FALSAS (sembradas en `main()`:
+    // mcp-common.json del perfil aislado y, por MAGE_MCP_FAKE_SOURCES, un .claude.json de la cuenta principal y
+    // un claude_desktop_config.json): una verificacion no enseña nunca lo real de la maquina. Se mide que salen
+    // las cuatro filas, que ningun valor de env/headers llega al DOM y que no hay editor de hooks.
     name: 'MCP y conectores: inventario de las fuentes sembradas sin valores de env en el DOM',
     state: { settingsSection: ui('mcp.section.tabsAria') },
     async run(page) {
@@ -1221,8 +1161,8 @@ const CHECKS = [
     },
   },
   {
-    // Bug HTTP/SSE: el editor antiguo no podia guardar un remoto (exigia `command`). Se abre el registro del HTTP
-    // sembrado (el detalle es el formulario: ya no hay dialogo de edicion), se comprueba que la cabecera sale
+    // Un remoto HTTP/SSE se guarda sin `command`. Se abre el registro del HTTP sembrado (el detalle es el
+    // formulario), se comprueba que la cabecera sale
     // ENMASCARADA («••••» con «Cambiar»), que Cancelar devuelve el formulario a lo guardado y que «Guardar» con la URL
     // cambiada deja en DISCO el remoto con su URL nueva, sin `command` y con la cabecera conservada. La cabecera se sembró
     // EN CLARO: main la movió a la bóveda al arrancar, así que en el fichero solo queda su referencia y la bóveda del
@@ -1268,7 +1208,7 @@ const CHECKS = [
     },
   },
   {
-    // P-028 punto 34: «Importar…» con vista previa. Se abre, se comprueba que ofrece las dos fuentes
+    // «Importar…» con vista previa. Se abre, se comprueba que ofrece las dos fuentes
     // falsas (la cuenta y Claude Desktop) sin valores en el DOM, y se CANCELA: la comprobacion no
     // cambia mcp-common.json para las que vienen detras. Configuracion se deja abierta, como llego.
     name: 'MCP y conectores: Importar… enseña la vista previa de las fuentes y se cancela sin escribir',
@@ -1290,7 +1230,7 @@ const CHECKS = [
     },
   },
   {
-    // 0.1.1 R2, punto 18: «Autenticar» en un MCP que pide OAuth. Con MAGE_MCP_FAKE_CLI=1 main contesta con
+    // «Autenticar» en un MCP que pide OAuth. Con MAGE_MCP_FAKE_CLI=1 main contesta con
     // un CLI FALSO en proceso (config/mcpFakeCli.ts): `vg-auth` sale en `needs-auth` en cada cuenta con
     // login, `mcp_authenticate` da una URL falsa que NO se abre y el «callback» llega a los 1,5 s. Se mide
     // la secuencia visible: boton → «Autenticando…» → mensaje de conectado y el boton de esa cuenta fuera. El boton y el
@@ -1368,11 +1308,10 @@ const CHECKS = [
     },
   },
   {
-    // 0.1.2 grupo C: «MCP y conectores» con tres pestañas, como Claude Desktop, cada una con su recuento. En Servidores, el
-    // resumen de la fila dice quién carga un comun local (Claude, Codex y locales; a agy solo si se sincroniza), el campo
-    // «Dónde se carga» de su detalle lista los destinos (apagados mientras vale «todos») y lo propio de agy dice «Solo agy»
-    // en su detalle (mcp_config.json FALSO de MAGE_MCP_FAKE_SOURCES). Los conectores de claude.ai ya no salen aqui. Se
-    // deja en Servidores, como llego.
+    // «MCP y conectores» con tres pestañas, cada una con su recuento. En Servidores, el resumen de la fila dice
+    // quién carga un comun local (Claude, Codex y locales; a agy solo si se sincroniza), el campo «Dónde se carga»
+    // de su detalle lista los destinos (apagados mientras vale «todos») y lo propio de agy dice «Solo agy»
+    // (mcp_config.json FALSO de MAGE_MCP_FAKE_SOURCES). Los conectores de claude.ai no salen aqui. Se deja en Servidores.
     name: 'MCP y conectores: tres pestañas, «Dónde se carga» y «Solo agy» en Servidores',
     state: { settingsSection: ui('mcp.section.tabsAria') },
     async run(page) {
@@ -1476,7 +1415,7 @@ const CHECKS = [
     },
   },
   {
-    // C3-e…h: Conectores por cuenta con el ULTIMO estado guardado (lo dejo la comprobacion anterior de
+    // Conectores por cuenta con el ULTIMO estado guardado (lo deja la comprobacion de
     // «Autenticar» con el CLI falso) y su fecha, «Conectar» en el que pide autorizacion, «Claude in
     // Chrome» como solo de Desktop, Codex «sin verificar» y el interruptor de claude.ai, que se guarda
     // en los ajustes del perfil aislado y se repone. Se deja en Servidores.
@@ -1507,7 +1446,7 @@ const CHECKS = [
     },
   },
   {
-    // C3-a…d: la extension sembrada pide configurar; en su detalle, el valor sensible sube UNA vez a la boveda (cifrado)
+    // La extension sembrada pide configurar; en su detalle, el valor sensible sube UNA vez a la boveda (cifrado)
     // con Guardar y no vuelve al DOM ni queda en extensions-settings/; Cancelar descarta lo escrito; «Importar de
     // Claude Desktop» COPIA la de la carpeta falsa a la de Mage, y se desinstala (con su confirmacion en la linea) para
     // dejarlo como estaba. Se deja en Servidores.
@@ -1556,7 +1495,7 @@ const CHECKS = [
     },
   },
   {
-    // C3-j: «Sincronizar con agy» enseña el cambio ANTES de escribir, y al aplicar escribe en el
+    // «Sincronizar con agy» enseña el cambio ANTES de escribir, y al aplicar escribe en el
     // mcp_config.json FALSO solo lo de Mage (lo del usuario se queda), con copia previa en la carpeta de
     // Mage. Despues, el resumen de los comunes dice «agy (copia)». Va la ultima de las de MCP:
     // deja el fichero falso de agy sincronizado.
@@ -1592,7 +1531,7 @@ const CHECKS = [
     },
   },
   {
-    // M2.3 / Ronda 3 item 4: las reglas de notificacion son regex del usuario, o sea una FRONTERA. Se mide
+    // Las reglas de notificacion son regex del usuario, o sea una FRONTERA. Se mide
     // que una regex rota se rechaza con motivo (y no revienta la pantalla), que Guardar se queda apagado mientras no
     // compile y que el banco de pruebas, que vive en el detalle del aviso nuevo, usa el mismo compilador que el matcher
     // real: mismo patron, un texto que casa y otro que no. Nada de esto se guarda: Cancelar descarta el aviso.
@@ -1719,9 +1658,8 @@ const CHECKS = [
     },
   },
   {
-    // Accesibilidad (M3): el nav de secciones declara role="tablist", asi que DEBE moverse con flechas.
-    // La comprobacion exige que el foco CAMBIE: una version anterior solo miraba que hubiera foco, y
-    // pasaba en falso mientras las flechas no hacian nada.
+    // Accesibilidad: el nav de secciones declara role="tablist", asi que DEBE moverse con flechas.
+    // Se exige que el foco CAMBIE: mirar solo que haya foco pasaria en falso con flechas inertes.
     name: 'Accesibilidad: el tablist de Configuracion responde a flechas',
     state: { settingsSection: ui('settings.sections.providers.nav') },
     async run(page) {
@@ -1743,7 +1681,7 @@ const CHECKS = [
     },
   },
   {
-    // Accesibilidad (M3): "que el foco sea siempre visible" seguia siendo manual. La regla de index.css
+    // Accesibilidad: el foco es siempre visible. La regla de index.css
     // repone el anillo SOLO con :focus-visible (no con el raton), asi que la medida correcta es
     // `matches(':focus-visible')` MAS el outline calculado: comprobar solo el outline pasaria en verde con
     // un outline heredado, y comprobar solo el pseudo-selector pasaria si la regla CSS desapareciera.
@@ -1777,7 +1715,7 @@ const CHECKS = [
   },
   {
     // Marco de Ajustes: la navegación pinta los seis grupos del diseño en su orden (en minúscula de frase), con
-    // Conversaciones y Ventana y widget dentro de «General», y ya no existen Almacenamiento ni Widget flotante.
+    // Conversaciones y Ventana y widget dentro de «General», y sin Almacenamiento ni Widget flotante.
     // Cada página lleva su título y su entradilla. Solo lee.
     name: 'Ajustes: seis grupos en su orden, con Conversaciones y Ventana y widget y sin Almacenamiento ni Widget flotante',
     state: { settingsSection: ui('settings.sections.conversations.nav') },
@@ -1936,7 +1874,7 @@ const CHECKS = [
     },
   },
   {
-    // El índice de la búsqueda de Ajustes es una lista a mano: esto avisa del ajuste nuevo que nadie añadió. Recorre las
+    // El índice de la búsqueda de Ajustes es una lista a mano: esto avisa del ajuste que nadie añadió. Recorre las
     // secciones en el orden de la navegación y, en cada una, toda etiqueta de ajuste VISIBLE (`data-setting-label`) tiene
     // que estar en el índice de esa sección, y cada entrada del índice tiene que existir en ella. Lo de dentro del detalle
     // de un registro no se busca (`data-record-detail`) y no cuenta. Llega con Ajustes abierto, lo deja abierto (la
@@ -2017,8 +1955,8 @@ const CHECKS = [
     },
   },
   {
-    // A3 de la checklist: "Widget flotante: activarlo en Configuracion". Se mide que aparece una
-    // VENTANA nueva (widget.html), no solo que el interruptor queda encendido. El interruptor es `role=switch`.
+    // Widget flotante: activarlo en Configuracion. Se mide que aparece una VENTANA nueva (widget.html),
+    // no solo que el interruptor queda encendido. El interruptor es `role=switch`.
     name: 'Widget flotante: activarlo abre su ventana y desactivarlo la cierra',
     state: { settingsSection: ui('settings.sections.window.nav') },
     async run(page) {
@@ -2045,7 +1983,7 @@ const CHECKS = [
     },
   },
   {
-    // F6 Fase 4: el resize de una zona del dock tambien va por teclado. Se mide `aria-valuenow` (el
+    // El resize de una zona del dock tambien va por teclado. Se mide `aria-valuenow` (el
     // tamaño REAL que la zona acaba de guardar), no la posicion del raton: un arrastre simulado mide el
     // gesto, este numero mide el efecto. Se devuelve el valor a su sitio con la flecha contraria, porque
     // el tamaño se persiste en panels-layout.json y no queremos arrastrar estado entre comprobaciones.
@@ -2073,12 +2011,11 @@ const CHECKS = [
       };
     },
   },
-  // --- E2: proveedores arbitrarios configurables --------------------------------------------------
-  //
+  // --- Proveedores configurables por el usuario ---------------------------------------------------
   // Estas cuatro llegan con el DOM SIN dialogos (justo despues de "Escape cierra el dialogo") y cada una
   // abre y cierra lo que necesita, para poder leerse (y reordenarse) por separado.
   {
-    // Asistente de primer arranque (2026-09-20). Se mide el CICLO COMPLETO: reabrirlo, recorrer los
+    // Asistente de primer arranque. Se mide el CICLO COMPLETO: reabrirlo, recorrer los
     // tres pasos, comprobar que el paso del aspecto APLICA de verdad (la escala cambia el zoom del
     // frame, que es lo unico que demuestra que el deslizador no es decorativo) y que al terminar no
     // vuelve a salir. Un check de "aparece el modal" pasaria con un asistente que no hace nada.
@@ -2315,7 +2252,7 @@ const CHECKS = [
     },
   },
   {
-    // P-032 R7: «Probar conexión» del formulario de proveedor pregunta al servidor (aqui, el falso) y
+    // «Probar conexión» del formulario de proveedor pregunta al servidor (aqui, el falso) y
     // rellena los modelos, la ventana y las herramientas sin tocar JSON. No guarda nada: cancela y
     // cierra Configuracion, como llego.
     name: 'Runtime propio: «Probar conexión» rellena los modelos, la ventana y las herramientas',
@@ -2352,7 +2289,7 @@ const CHECKS = [
     },
   },
   {
-    // Grupo 0 (0.1.2): la api key de un proveedor del usuario sube UNA vez a main, se cifra en la boveda
+    // La api key de un proveedor del usuario sube UNA vez a main, se cifra en la boveda
     // (`secrets.json`, safeStorage) y no vuelve: ni en el estado del renderer, ni en `SettingsLoad`, ni
     // en `app-settings.json`. Se mide con un centinela en los cuatro sitios, que al editar el campo sale
     // vacio con el aviso de «clave guardada», y que borrar el proveedor borra tambien su secreto.
@@ -2418,7 +2355,7 @@ const CHECKS = [
     },
   },
   {
-    // Grupo A (0.1.2, punto 1): sin pestañas sale la MISMA pantalla que la de un chat nuevo (constelacion y
+    // Sin pestañas sale la MISMA pantalla que la de un chat nuevo (constelacion y
     // selector de proyecto con sus recientes), y elegir un proyecto CREA la conversacion en esa carpeta.
     // Su «＋ Nuevo chat» crea SIEMPRE en carpeta temporal, aunque el ajuste diga «ultimo proyecto» (se
     // siembra asi para que la medida distinga). Y el placeholder del prompt deja de decir «Abre una
@@ -2510,11 +2447,9 @@ const CHECKS = [
     // A partir de aqui hace falta una CONVERSACION abierta. Se usa "Carpeta temporal" (no el dialogo
     // del SO, que un driver no puede pilotar) y NO se envia ningun mensaje: `ensureSession` es
     // perezoso, asi que abrir la pestaña no spawnea el CLI y la comprobacion no gasta suscripcion.
-    // CAMBIO DEL 2026-09-18 (peticion del usuario): Ctrl+N ya NO abre un formulario. Abre la
-    // conversacion directamente, en carpeta temporal y con los valores por defecto. Lo que esta
-    // comprobacion mide pasa a ser justo eso: que aparece una pestaña, que NO aparece ningun modal, y
-    // que la carpeta es la temporal — porque "sin formulario" sin "carpeta temporal" seria una
-    // conversacion sin sitio donde trabajar.
+    // Ctrl+N no abre un formulario: abre la conversacion directamente, en carpeta temporal y con los
+    // valores por defecto. Se mide que aparece una pestaña, que NO aparece ningun modal y que la carpeta
+    // es la temporal (sin ella, la conversacion no tendria sitio donde trabajar).
     name: 'Ctrl+N abre la conversacion directamente, sin formulario y en carpeta temporal',
     async run(page) {
       const antes = await page.locator(`[role="tablist"][aria-label^="${cssAttr(ui('tabs.bar.listLabel'))}"] [role="tab"]`).count();
@@ -2535,8 +2470,8 @@ const CHECKS = [
     },
   },
   {
-    // F2: la conversacion vacia dice EN QUE carpeta va a trabajar el agente y deja cambiarla.
-    // P-028 16: el boton es ahora el primario «Elegir proyecto…» y la ruta va debajo, con su ancla.
+    // La conversacion vacia dice EN QUE carpeta va a trabajar el agente y deja cambiarla: el boton es el
+    // primario «Elegir proyecto…» y la ruta va debajo, con su ancla.
     name: 'F2: la conversacion vacia muestra la carpeta y deja cambiarla',
     state: { tabs: 1 },
     async run(page) {
@@ -2552,7 +2487,7 @@ const CHECKS = [
     },
   },
   {
-    // P-028 16: el estado vacio ofrece los proyectos recientes como tarjetas, derivadas del historial y
+    // El estado vacio ofrece los proyectos recientes como tarjetas, derivadas del historial y
     // filtrando las carpetas que ya no existen (IPC `existsDirs`). Se SIEMBRA el historial en el store
     // (nunca el real): dos carpetas que existen, una borrada y una del scratch. Pulsar una tarjeta solo
     // cambia la carpeta de la pestaña: no se envia nada ni se arranca ninguna sesion.
@@ -2560,8 +2495,8 @@ const CHECKS = [
     state: { tabs: 1 },
     async run(page) {
       // La carga inicial del historial REAL (disco de la cuenta) puede aterrizar después de sembrar el del caso
-      // y pisarlo: con un historial grande ocurría siempre y la tarjeta se desmontaba bajo el clic (medido
-      // 2026-10-26, también en 5e22826). Se espera a que esa carga acabe ANTES de sembrar.
+      // y pisarlo: con un historial grande ocurría siempre y la tarjeta se desmontaba bajo el clic. Se espera
+      // a que esa carga acabe ANTES de sembrar.
       await page.evaluate(() => window.__mageDev.store.getState().loadConversationHistory());
       const previo = await page.evaluate(() => {
         const s = window.__mageDev.store.getState();
@@ -2646,17 +2581,12 @@ const CHECKS = [
     },
   },
   {
-    // Fase 9.2: el alta de cuenta ya NO aloja la pagina de login de Anthropic en una ventana de Mage.
-    // Ahora el login lo hace el CLI y la pagina se abre en el navegador, en ventana privada.
-    //
-    // Se mide el FORMULARIO, que es lo que cambia de forma visible: aparece el campo de email (el
-    // `login_hint`) y desaparece la casilla de "sesion limpia dentro de Mage", que solo tenia sentido
-    // con la ventana embebida. NO se pulsa el boton: enviarlo crearia una cuenta de verdad en disco.
-    //
-    // Y se comprueba la seccion de "usar la sesion de...": debe haber UN boton por cuenta con login y
-    // ninguno si no hay ninguna (un boton que no puede hacer nada es peor que su ausencia). Se compara
-    // contra el estado REAL del store, no contra un numero fijo: el harness aisla el `userData` de
-    // Electron, NO el HOME, asi que las cuentas que se descubren son las de la maquina.
+    // El login lo hace el CLI y la pagina de Anthropic se abre en el navegador, en ventana privada, no en una
+    // ventana de Mage. Se mide el FORMULARIO: hay campo de email (el `login_hint`) y no hay casilla de
+    // "sesion limpia dentro de Mage". NO se pulsa el boton: enviarlo crearia una cuenta de verdad en disco.
+    // Y se comprueba la seccion de "usar la sesion de...": UN boton por cuenta con login y ninguno si no hay
+    // ninguna. Se compara contra el estado REAL del store, no contra un numero fijo: el harness aisla el
+    // `userData` de Electron, NO el HOME, asi que las cuentas que se descubren son las de la maquina.
     name: '9.2: el alta de cuenta pide nombre y email, y ya no ofrece ventana embebida',
     async run(page) {
       await page.getByRole('button', { name: ui('accounts.add.title') }).first().click();
@@ -2700,9 +2630,9 @@ const CHECKS = [
     },
   },
   {
-    // Grupo E (respuestas 3 y 6): «Añadir cuenta» es la matriz FABRICANTE × FORMA DE PAGO. Se recorre
+    // «Añadir cuenta» es la matriz FABRICANTE × FORMA DE PAGO. Se recorre
     // entera SIN crear nada (ningun boton de crear se pulsa): Anthropic por suscripcion es el formulario
-    // de la 9.2 (dos campos), por API pide nombre y una clave en un campo de contraseña, OpenAI lleva el
+    // de dos campos, por API pide nombre y una clave en un campo de contraseña, OpenAI lleva el
     // aviso «sin verificar», la suscripcion de agy no pide nada y Local reutiliza el formulario de
     // proveedor con la plantilla de Ollama.
     name: '41/E: el alta de cuenta es la matriz fabricante × forma de pago (sin crear nada)',
@@ -2743,7 +2673,7 @@ const CHECKS = [
     },
   },
   {
-    // Grupo E: la pestaña de una cuenta que factura la API lo dice con TEXTO fijo («Factura API»), y la de
+    // La pestaña de una cuenta que factura la API lo dice con TEXTO fijo («Factura API»), y la de
     // una suscripcion no. Se abre una conversacion temporal (sin mensaje: no se lanza nada), se la pasa en
     // el store a una cuenta de API sembrada y se deshace todo al terminar.
     name: 'E: la pestaña de una cuenta por API lleva «Factura API»',
@@ -2779,7 +2709,7 @@ const CHECKS = [
     },
   },
   {
-    // Grupo E (M9): el panel de Uso enseña la suscripcion de agy. main lee `agy /usage` (gratis); aqui,
+    // El panel de Uso enseña la suscripcion de agy. main lee `agy /usage` (gratis); aqui,
     // el fichero FALSO de MAGE_AGY_USAGE_FAKE (la salida medida de agy 1.2.14), sin lanzar agy.
     name: 'E: el panel de Uso enseña el uso de agy (su /usage, falso) solo en la cuenta de agy',
     async run(page) {
@@ -2845,7 +2775,7 @@ const CHECKS = [
     },
   },
   {
-    // F4.3: una conversación de Codex con revert (rollout original con el turno descartado y un segmento) se reabre con los
+    // Una conversación de Codex con revert (rollout original con el turno descartado y un segmento) se reabre con los
     // turnos VIGENTES de `thread/turns/list`, servidos por el app-server falso (MAGE_CODEX_BIN, solo sin empaquetar), y
     // migrarla a otra cuenta de Codex no se lleva el turno descartado. Otra instancia con perfil propio; sin CLI real.
     name: 'Historial: una conversación de Codex con revert reabre y migra solo sus turnos vigentes (app-server falso)',
@@ -2880,7 +2810,7 @@ const CHECKS = [
     },
   },
   {
-    // U17 (host-tab): una sesión de Codex que crea un cliente del host (terminal) entra en la ventana como pestaña, sin
+    // Una sesión de Codex que crea un cliente del host (terminal) entra en la ventana como pestaña, sin
     // robar el foco, y un permiso se contesta UNA vez desde cualquiera de los dos lados: lo que se contesta en uno se
     // cierra en el otro. Otra instancia con perfil propio y SOLO el app-server falso de Codex (MAGE_CODEX_BIN con el
     // escenario `approval`): sin CLI real, sin Enter en el prompt y sin turnos reales.
@@ -2948,7 +2878,7 @@ const CHECKS = [
     },
   },
   {
-    // I3 (0.1.4), punto 2: migrar una pestaña de agy a una cuenta de Codex desde el store (el mismo camino que «Continuar
+    // Migrar una pestaña de agy a una cuenta de Codex desde el store (el mismo camino que «Continuar
     // en otra cuenta»): la conversación nueva ocupa la MISMA posición en su barra, conserva el título de la pestaña y el
     // borrador del prompt, y la vieja desaparece. Migración real de ficheros en la carpeta aislada; ningún CLI se lanza
     // (las pestañas no arrancan sesión) y no se pulsa Enter.
@@ -3108,7 +3038,7 @@ const CHECKS = [
     },
   },
   {
-    // Grupo H (respuesta 38): en una pestaña de Codex o agy, Inspector › Instrucciones dice que el CLAUDE.md
+    // En una pestaña de Codex o agy, Inspector › Instrucciones dice que el CLAUDE.md
     // del proyecto se le pasa como AGENTS.md / GEMINI.md, y deja de decirlo cuando el proyecto tiene el suyo.
     // Conversacion temporal SIN mensaje (no se lanza ningun CLI); el CLAUDE.md va en su carpeta temporal.
     name: 'H: Instrucciones dice que Codex y agy reciben el CLAUDE.md del proyecto',
@@ -3175,7 +3105,7 @@ const CHECKS = [
       const measured = await page.locator('[data-active-panel="usage"]').evaluate((panel) => ({
         api: panel.querySelectorAll('[data-api-usage="true"]').length,
         tokens: panel.textContent?.includes('Tokens: 11') ?? false,
-        // U16: en castellano el decimal es coma
+        // En castellano el decimal es coma
         cost: /\$0[.,]000019/.test(panel.textContent ?? ''),
         // Sin ventanas de suscripción: ni una línea de tiempo de 5 h o semanal.
         windows: panel.querySelectorAll('[data-window-timeline]').length,
@@ -3216,7 +3146,7 @@ const CHECKS = [
     },
   },
   {
-    // Respuesta 1 de la devolución 16: una pestaña NUEVA de Codex (sin modo elegido) corre en `:read-only` y lo dice;
+    // Una pestaña NUEVA de Codex (sin modo elegido) corre en `:read-only` y lo dice;
     // un clic la pasa a `:workspace`. Se crea por `newTab`, el camino de todas las pestañas, con una cuenta de Codex
     // ficticia y SIN sondeo de perfiles (verify:gui no lanza ningún CLI): la pastilla tiene que salir igual. No se
     // envía nada, así que no hay sesión ni CLI.
@@ -3292,7 +3222,7 @@ const CHECKS = [
     },
   },
   {
-    // Codex 0.160.0 ya se midio con cuenta: se ofrece sin el aviso anterior.
+    // Codex 0.160.0 ya se midio con cuenta: se ofrece sin el aviso de «sin verificar».
     name: 'E: elegir Codex en Nueva conversacion ya no muestra sin verificar',
     async run(page) {
       return withNewTabDialog(page, async () => {
@@ -3391,7 +3321,7 @@ const CHECKS = [
     },
   },
   {
-    // #55 (F2.8): dos perfiles AISLADOS de Mage sobre la MISMA conversación, del runtime propio (sin CLI ni cuota). La
+    // Dos perfiles AISLADOS de Mage sobre la MISMA conversación, del runtime propio (sin CLI ni cuota). La
     // segunda instancia (otro perfil, arrancada del build en `out/`) la abre primero por su IPC real; esta la abre
     // después en una pestaña y tiene que quedar en solo lectura (aviso, editor no editable, envío rechazado). Se mata la
     // segunda POR SU PID: el lock queda huérfano y, en la revisión periódica (30 s), esta lo toma sola: el editor pasa a
@@ -3457,7 +3387,7 @@ const CHECKS = [
     },
   },
   {
-    // Respuesta 4 de la devolución 17: si la otra instancia SOLTÓ la conversación (no murió), esta pasa a ser la dueña
+    // Si la otra instancia SOLTÓ la conversación (no murió), esta pasa a ser la dueña
     // sin botón y la pestaña lo dice un momento («Ya puedes continuar aquí»). La revisión se hace también al recuperar
     // el foco, así que se mide que llega MUY por debajo de la revisión periódica de 30 s.
     name: 'D17: la otra instancia suelta la conversación y, al enfocar, esta pasa a ser la dueña con un aviso',
@@ -3508,7 +3438,7 @@ const CHECKS = [
     },
   },
   {
-    // Devolución 19 (H1): en Codex la sesión viva de Mage es un UUID propio y lo que se reanuda es el hilo. Se abre del
+    // En Codex la sesión viva de Mage es un UUID propio y lo que se reanuda es el hilo. Se abre del
     // historial una conversación de Codex (rollout sintético), se le pone una sesión viva sintética, se fuerza el guardado
     // del workspace, se cierra Mage y se vuelve a abrir sobre el MISMO perfil: la pestaña guarda el hilo y se hidrata
     // con sus mensajes. Otra instancia con su perfil propio (el renderer es el de la tanda); sin CLI.
@@ -3549,7 +3479,7 @@ const CHECKS = [
     },
   },
   {
-    // Devolución 19 (H1.4): un workspace de 0.1.2 guardó el UUID de Mage, que no es de ninguna conversación de la cuenta.
+    // Un workspace que guardó el UUID de Mage, que no es de ninguna conversación de la cuenta.
     // La pestaña lo dice, deja de reanudar ese id (el primer turno abre un hilo nuevo), el workspace deja de guardarlo y el
     // editor sigue usable. Nada de emparejar con un rollout por heurística.
     name: 'D19: una pestaña de Codex restaurada con el UUID de Mage avisa de que no encuentra la conversación y lo olvida',
@@ -3584,9 +3514,8 @@ const CHECKS = [
     },
   },
   {
-    // G5: `app.requestSingleInstanceLock()`. Estaba como "⚠ pendiente de verificacion GUI" desde que se
-    // implemento. Se lanza un SEGUNDO Electron contra el MISMO perfil: debe rendirse enseguida y no
-    // abrir otra ventana; la primera instancia recibe 'second-instance' y se enfoca.
+    // `app.requestSingleInstanceLock()`. Se lanza un SEGUNDO Electron contra el MISMO perfil: debe rendirse
+    // enseguida y no abrir otra ventana; la primera instancia recibe 'second-instance' y se enfoca.
     name: 'G5: una segunda instancia no abre otra ventana',
     async run(page, ctx) {
       const before = countMainPages(page);
@@ -3606,12 +3535,11 @@ const CHECKS = [
     },
   },
   {
-    // P-028, punto 36: «Mover a una ventana nueva» perdia la pestaña en las DOS ventanas (se le
-    // empujaba a la nueva antes de que su renderer escuchara). Ahora va por el transporte "pull": main
-    // la guarda y el renderer nuevo la recoge al acabar de restaurar. Se mide en la ventana NUEVA por
-    // CDP que la pestaña esta alli con su titulo, y en la de origen que ya no. No se envia nada ni se
-    // arranca ninguna sesion; la ventana nueva se cierra al final (una secundaria no pregunta).
-    // Espera al montaje de la ventana nueva y sondea el origen (P-043, 43).
+    // «Mover a una ventana nueva»: va por el transporte "pull" (main guarda la pestaña y el renderer nuevo la
+    // recoge al acabar de restaurar; empujarla antes de que escuche la perdia en las DOS ventanas). Se mide en
+    // la ventana NUEVA por CDP que la pestaña esta alli con su titulo, y en la de origen que ya no. No se
+    // envia nada ni se arranca ninguna sesion; la ventana nueva se cierra al final (una secundaria no
+    // pregunta). Espera al montaje de la ventana nueva y sondea el origen.
     name: 'Ventanas: mover una pestaña a una ventana nueva la entrega allí y la quita de aquí; devolverla cierra la ventana que se queda vacía',
     async run(page) {
       const before = countMainPages(page);
@@ -3674,7 +3602,7 @@ const CHECKS = [
     },
   },
   {
-    // Input rico (M3): Tab indenta y Shift+Tab desindenta. NUNCA se pulsa Enter: dispararia un turno
+    // Input rico: Tab indenta y Shift+Tab desindenta. NUNCA se pulsa Enter: dispararia un turno
     // real del agente, que gasta suscripcion y escribe en una transcripcion de verdad.
     name: 'Input rico: Tab indenta y Shift+Tab desindenta',
     state: { tabs: 1 },
@@ -3693,8 +3621,8 @@ const CHECKS = [
     },
   },
   {
-    // D9 (13-11): un enlace soltado SOBRE EL PROMPT inserta su URL; en el resto de la ventana sigue bloqueado
-    // (documentDropGuard.ts, H2). Arrastre sintético con un DataTransfer propio: no navega ni envía nada.
+    // Un enlace soltado SOBRE EL PROMPT inserta su URL; en el resto de la ventana sigue bloqueado
+    // (documentDropGuard.ts). Arrastre sintético con un DataTransfer propio: no navega ni envía nada.
     name: 'D9: un enlace soltado sobre el prompt inserta la URL; fuera sigue bloqueado',
     state: { tabs: 1 },
     async run(page) {
@@ -3734,7 +3662,7 @@ const CHECKS = [
     },
   },
   {
-    // Input rico (M3), la otra mitad que seguia siendo manual: Shift+Enter continua la lista con el
+    // Input rico: Shift+Enter continua la lista con el
     // marcador siguiente, y en un item VACIO sale de la lista. Shift+Enter NO envia (el envio es Enter a
     // secas), asi que aqui no se dispara ningun turno.
     name: 'Input rico: Shift+Enter continua la lista y la cierra en un item vacio',
@@ -3761,8 +3689,8 @@ const CHECKS = [
     },
   },
   {
-    // U-A6 (punto 13): Retroceso justo tras el marcador de una lista lo borra entero (el guion ya era atómico; el
-    // número no). Enter en una lista con contenido solo continúa la lista, no envía: ningún turno.
+    // Retroceso justo tras el marcador de una lista lo borra entero (guion y número). Enter en una lista con
+    // contenido solo continúa la lista, no envía: ningún turno.
     name: 'Input rico: Retroceso tras el número borra el marcador entero',
     state: { tabs: 1 },
     async run(page) {
@@ -3785,7 +3713,7 @@ const CHECKS = [
     },
   },
   {
-    // M2.6 + D5: con el input VACIO, Shift+Tab cicla el modo de permiso en vez de desindentar (el guard
+    // Con el input VACIO, Shift+Tab cicla el modo de permiso en vez de desindentar (el guard
     // `promptTextEmpty` del resolver). Se mide el CICLO COMPLETO y la vuelta al punto de partida: medir un
     // solo paso no distingue "cicla" de "se queda pegado en el segundo". Sin sesion viva no se manda
     // ningun `set_permission_mode` al CLI, solo cambia el estado de la pestaña.
@@ -3802,10 +3730,9 @@ const CHECKS = [
       await chip.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
       const prompt = page.getByRole('textbox', { name: ui('prompt.editor.ariaLabel') });
       await clearPrompt(page);
-      // P-026 2.3 (D8/D9): CINCO modos. P-028 14: «Omitir permisos» ya no lleva franja fija: sale un aviso
-      // TEMPORAL y la señal permanente es solo el chip en rojo. Grupo G: el aviso es un toast `warning` de
-      // la pestaña (su reloj y su pausa los mide la comprobacion de notificaciones); aqui, que sale y que
-      // su ✕ lo quita.
+      // CINCO modos. «Omitir permisos» no lleva franja fija: sale un aviso TEMPORAL (un toast `warning` de la
+      // pestaña, cuyo reloj y pausa mide la comprobacion de notificaciones) y la señal permanente es solo el
+      // chip en rojo; aqui, que sale y que su ✕ lo quita.
       const MODES = 5;
       const AVISO = ui('prompt.bypass.advice');
       await clearNotifications(page);
@@ -3849,11 +3776,10 @@ const CHECKS = [
     },
   },
   {
-    // D4 / B3 de la checklist: el popover de comandos "/". Sin sesion viva la lista es la CURADA (los
-    // reales llegan en la respuesta al `initialize`), asi que lo verificable aqui es la mecanica: filtra
-    // por lo tecleado y Escape lo cierra. Se mide tambien que los seis comandos de la TUI que D4 quito
-    // (`cost`, `help`…) NO vuelven a ofrecerse: ofrecerlos era engañar, porque el modelo los recibe como
-    // texto. NUNCA se pulsa Enter ni Tab con el popover abierto (completarian y dejarian texto).
+    // El popover de comandos "/". Sin sesion viva la lista es la CURADA (los reales llegan en la respuesta al
+    // `initialize`), asi que lo verificable aqui es la mecanica: filtra por lo tecleado y Escape lo cierra.
+    // Los seis comandos de la TUI (`cost`, `help`…) NO se ofrecen: el modelo los recibe como texto. NUNCA se
+    // pulsa Enter ni Tab con el popover abierto (completarian y dejarian texto).
     name: 'Comandos /: el popover filtra, Escape lo cierra y no ofrece los de la TUI',
     state: { tabs: 1 },
     async run(page) {
@@ -3894,10 +3820,8 @@ const CHECKS = [
     },
   },
   {
-    // Ronda 2, B1: "cambiar de modelo no avisa de que sera mas costoso". Estaba verificado por CDP una
-    // vez, a mano, sobre la app REAL del usuario (y hubo que reponer el modelo despues). Aqui pasa a ser
-    // repetible y sobre el perfil aislado. El cambio no gasta nada: sin sesion viva no se manda
-    // `set_model`, solo se actualiza la pestaña — y al acabar se repone el modelo de partida.
+    // Cambiar de modelo avisa de que sera mas costoso. El cambio no gasta nada: sin sesion viva no se manda
+    // `set_model`, solo se actualiza la pestaña, y al acabar se repone el modelo de partida.
     name: 'Cambiar a Opus avisa del coste y el aviso se puede descartar',
     async run(page) {
       const trigger = page.getByRole('button', { name: ui('prompt.model.ariaLabel') });
@@ -3927,7 +3851,7 @@ const CHECKS = [
       const avisosSinCambio = await page.locator('[data-notification-toasts="true"] [data-notification-level]').count();
       const opus = await pickModelOption(page, /opus/i);
       if (opus === null) return { ok: false, detail: `no hay ninguna opcion de Opus en el selector (modelo actual=${JSON.stringify(initial)})` };
-      // Grupo G: el aviso es un toast de la pestaña (`warning` si encarece), con su ✕.
+      // El aviso es un toast de la pestaña (`warning` si encarece), con su ✕.
       const toast = page.locator('[data-notification-toasts="true"] [data-notification-level]');
       await toast.first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs }).catch(() => undefined);
       const warned = await toast.count();
@@ -3953,10 +3877,9 @@ const CHECKS = [
     },
   },
   {
-    // I11-drag: el boton ⫿ se quito (feedback del usuario: dividir debe ser arrastrar una pestaña,
-    // como VS Code/IntelliJ, no un boton que solo sabe partir en dos). Con UNA sola pestaña, "Dividir
-    // a..." del menu contextual (la alternativa SIN raton) tiene que estar deshabilitado: no hay OTRA
-    // pestaña con la que dividir el panel enfocado, y esta pestaña ya es esa misma.
+    // Dividir es arrastrar una pestaña, como en VS Code/IntelliJ. Con UNA sola pestaña, "Dividir a..." del
+    // menu contextual (la alternativa SIN raton) tiene que estar deshabilitado: no hay OTRA pestaña con la
+    // que dividir el panel enfocado, y esta pestaña ya es esa misma.
     name: 'Dividir workspace: con una sola pestaña, "Dividir a..." esta deshabilitado en el menu',
     state: { tabs: 1 },
     async run(page) {
@@ -3977,9 +3900,8 @@ const CHECKS = [
     },
   },
   {
-    // B1 (0.1.6): el modelo y el esfuerzo son UN chip. Antes el popover del deslizador de esfuerzo «nacía
-    // desde arriba de la pantalla, no del botón» (Ronda 3, item 5): se sigue midiendo la separación REAL
-    // entre el menú y su chip, ahora con el menú del modelo, sus modelos más nuevos y los dos submenús.
+    // El modelo y el esfuerzo son UN chip. Los popovers deben nacer de su botón y no de arriba de la pantalla:
+    // se mide la separación REAL entre el menú y su chip, con el menú del modelo y los dos submenús.
     // El nivel de esfuerzo se cambia de verdad en la pestaña y se REPONE por el mismo camino al acabar.
     name: 'Modelo: el menú se abre pegado a su chip, con los modelos más nuevos, Esfuerzo y Más modelos',
     async run(page) {
@@ -4070,7 +3992,7 @@ const CHECKS = [
     },
   },
   {
-    // Ultracode (0.1.6): interruptor al final del submenú «Esfuerzo», solo en pestañas de Claude. Se enciende de
+    // Ultracode: interruptor al final del submenú «Esfuerzo», solo en pestañas de Claude. Se enciende de
     // verdad (estado de la pestaña) y se deja APAGADO al acabar; en Codex la fila no existe. No manda ningún turno.
     name: 'Modelo: Ultracode en el submenú de esfuerzo, solo en Claude',
     async run(page) {
@@ -4132,7 +4054,7 @@ const CHECKS = [
     },
   },
   {
-    // 0.1.6, grupo C: una creadora con dos subsesiones («Hola 1», «Hola 2»). El lateral las anida bajo ella (línea con
+    // Una creadora con dos subsesiones («Hola 1», «Hola 2»). El lateral las anida bajo ella (línea con
     // codo en «L» hacia cada hija + chevron que las pliega, y el plegado queda guardado), el chat lleva una tarjeta por `mage_create_session` y las dos respuestas
     // recibidas seguidas son UNA línea «Recibió 2 mensajes» que, desplegada, enseña las dos. Todo sembrado en el
     // estado (historial y bloques): no spawnea ningún CLI ni manda ningún turno.
@@ -4234,7 +4156,7 @@ const CHECKS = [
     },
   },
   {
-    // Decisión 13-11 (devolución 92): una subsesión del MCP no abre pestaña. Se siembra la entrada de segundo plano
+    // Una subsesión del MCP no abre pestaña. Se siembra la entrada de segundo plano
     // con su sesión del host (como la deja `adoptLiveSession`) y se mide que cuelga de su creadora con su aviso, que
     // sube a la creadora plegada y a la carpeta, y que pulsarla (fila o tarjeta) pide abrirla con
     // `openDelegatedSession`, sustituida por un registro. No spawnea ningún CLI, no pulsa Enter y no llama a
@@ -4424,7 +4346,7 @@ const CHECKS = [
     },
   },
   {
-    // Extra de la ronda 2 (0.1.1): el usuario veia «fondos de color» junto a los bloques del chat. Se
+    // Sin «fondos de color» junto a los bloques del chat. Se
     // recorren los ANTEPASADOS de un bloque y los hermanos del hilo mirando fondo, degradado, sombra,
     // filtro y pseudo-elementos, y se lista todo lo que pinte algo distinto de transparente. Con la
     // Hoja continua la respuesta del agente va SIN caja (ni fondo, ni borde, ni radio, ni sombra) y solo
@@ -4566,7 +4488,7 @@ const CHECKS = [
     },
   },
   {
-    // La mas delicada del lote. Con `agy` instalado se abre su pestaña y se mide lo que la UI DEBE tener: los
+    // Con `agy` instalado se abre su pestaña y se mide lo que la UI DEBE tener: los
     // selectores de modelo, esfuerzo y modo (se cambian en caliente por ACP) y NINGUN aviso de «sin permisos»,
     // porque sus permisos pasan por los dialogos de Mage. El modo ofrece cuatro pasos (plan, preguntar, aceptar
     // ediciones y auto) y arranca en el que pregunta.
@@ -4586,7 +4508,7 @@ const CHECKS = [
       }
       await provider.selectOption(AGY_PROVIDER_ID);
       await page.waitForTimeout(CONFIG.settleMs);
-      // Con agy instalado el dialogo no tiene ningun aviso (el de «sin permisos» ya no existe); solo queda el de «sin CLI».
+      // Con agy instalado el dialogo no tiene ningun aviso de «sin permisos»; solo puede quedar el de «sin CLI».
       const notices = page.locator(`${NEW_TAB_DIALOG} [role="status"]`);
       const warning = (await notices.count()) === 0 ? '' : (await notices.last().innerText()).trim();
       const open = page.getByRole('button', { name: openTabButtonName() });
@@ -4620,7 +4542,7 @@ const CHECKS = [
       await page.keyboard.press('Escape');
       await page.locator('[data-model-menu][aria-expanded="true"]').waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
       const modeSteps = await openPermissionSteps(page);
-      // Un modelo de agy con sufijo de esfuerzo lo fija y oculta el control (I2, `agyModelFixesEffort`).
+      // Un modelo de agy con sufijo de esfuerzo lo fija y oculta el control (`agyModelFixesEffort`).
       const esfuerzoFijado = typeof measured.modelo === 'string' && AGY_EFFORT_LEVELS_FUENTE.some((nivel) => measured.modelo.endsWith(`-${nivel}`));
       const esfuerzoEsperado = esfuerzoFijado ? 0 : 1;
       const ok =
@@ -4635,7 +4557,7 @@ const CHECKS = [
     },
   },
   {
-    // Grupo E, fase 2: los comandos de agy se conceden al EMPEZAR la conversacion (el estado vacio de su
+    // Los comandos de agy se conceden al EMPEZAR la conversacion (el estado vacio de su
     // pestaña) por linea exacta, sin regex. Autosuficiente: pestaña temporal marcada como agy en el store
     // (no se lanza nada).
     name: 'E fase 2: comandos de agy al empezar la conversación',
@@ -4658,7 +4580,7 @@ const CHECKS = [
         const dialogo = page.locator('[data-agy-commands-dialog="true"]');
         await dialogo.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
         const campo = dialogo.getByRole('textbox', { name: ui('settings.agyCommands.commandAria') });
-        // Fase 3: el dialogo trae otra lista (MCP) con sus propios Permitir/Denegar.
+        // El dialogo trae otra lista (MCP) con sus propios Permitir/Denegar.
         const comandos = dialogo.locator('[data-agy-command-rules="true"]');
         await campo.fill('regex:.*');
         await comandos.getByRole('button', { name: ui('app.widget.allow'), exact: true }).click();
@@ -4681,7 +4603,7 @@ const CHECKS = [
     },
   },
   {
-    // Grupo E, fase 3: el mismo dialogo concede herramientas MCP (`mcp(<servidor>/<tool>)`, medido con
+    // El mismo dialogo concede herramientas MCP (`mcp(<servidor>/<tool>)`, medido con
     // `agy-spike --mcp-rules`), eligiendo el servidor entre los que carga agy (su mcp_config.json, aqui el
     // falso sembrado), con `*` para todas.
     name: 'E fase 3: herramientas MCP de agy en el dialogo de comandos',
@@ -4770,8 +4692,7 @@ const CHECKS = [
   },
   // --- Navegacion y grupos: sus conversaciones se preparan por caso ---------------------------------
   {
-    // Accesibilidad (M3): el TabBar declara role="tablist", y en el se aprendio la leccion. Hasta ahora
-    // solo estaba cubierto el tablist de Configuracion; este es el otro. Aqui las flechas mueven foco Y
+    // Accesibilidad: el TabBar declara role="tablist". Aqui las flechas mueven foco Y
     // seleccion (a diferencia del roving puro de Configuracion), asi que se miden las dos cosas — y se
     // vuelve con la flecha contraria para dejar activa la pestaña de partida.
     name: 'Accesibilidad: el tablist de conversaciones responde a flechas',
@@ -4807,13 +4728,9 @@ const CHECKS = [
     },
   },
   {
-    // GRUPOS DE PESTAÑAS (2026-09-17): al dividir, cada panel tiene SU barra con SUS pestañas. Antes la
-    // barra era una sola y comun, asi que los dos paneles obedecian a la misma lista. Esto lo mide
-    // sobre el DOM real porque el cambio es estructural: los tests de `splitLayout` prueban el arbol,
-    // no que se pinten dos barras ni que cada una liste lo suyo.
-    //
-    // CONTRATO DE ESTADO: abre dos conversaciones temporales y divide; al terminar restaura el estado
-    // que habia (mismo mecanismo que la comprobacion de arrastre).
+    // GRUPOS DE PESTAÑAS: al dividir, cada panel tiene SU barra con SUS pestañas. Se mide sobre el DOM real:
+    // los tests de `splitLayout` prueban el arbol, no que se pinten dos barras ni que cada una liste lo suyo.
+    // Abre dos conversaciones temporales y divide; al terminar restaura el estado que habia.
     name: 'Grupos: al dividir, cada panel trae su propia barra de pestañas',
     async run(page) {
       const original = await page.evaluate(() => {
@@ -5054,15 +4971,11 @@ const CHECKS = [
     },
   },
   {
-    // I11-drag: arrastrar una pestaña sobre el panel de OTRA la divide, estilo VS Code/IntelliJ —
-    // soltar cerca del borde izquierdo crea un panel nuevo a la izquierda con la arrastrada. La medida
-    // real es el numero de areas de prompt (1 -> 2) y que el panel nuevo muestra la pestaña arrastrada
-    // (por su ancla `data-pane-tab-id`, no por texto). Usa DOS PESTAÑAS PROPIAS (creadas y cerradas
-    // aqui mismo) para no depender de que otra comprobacion haya dejado exactamente 2 pestañas
-    // abiertas; el estado previo se restaura por `window.__mageDev` al terminar (mismo mecanismo que
-    // ya usa el grupo de hidratacion), asi que las comprobaciones de despues no ven ninguna pestaña
-    // de mas. Va la ultima antes del grupo de hidratacion: con dos paneles montados a mitad de la
-    // prueba, los localizadores de prompt de cualquier comprobacion CONCURRENTE dejarian de ser unicos.
+    // Arrastrar una pestaña sobre el panel de OTRA la divide, estilo VS Code/IntelliJ: soltar cerca del
+    // borde izquierdo crea un panel nuevo a la izquierda con la arrastrada. Se mide el numero de areas de
+    // prompt (1 -> 2) y que el panel nuevo muestra la pestaña arrastrada (por `data-pane-tab-id`, no por
+    // texto). Usa DOS PESTAÑAS PROPIAS y restaura el estado previo por `window.__mageDev`. Va la ultima antes
+    // de las que hidratan el chat: con dos paneles montados, los localizadores de prompt dejarian de ser unicos.
     name: 'Dividir workspace: arrastrar una pestaña a un panel lo divide (I11-drag)',
     async run(page) {
       const before0 = await promptAreas(page).count();
@@ -5099,11 +5012,9 @@ const CHECKS = [
       const draggedIsLeft = draggedBox !== null && targetBox !== null && draggedBox.x < targetBox.x;
       const activeAfterDrop = await page.evaluate(() => window.__mageDev.store.getState().activeTabId);
       const draggedBecameActive = activeAfterDrop === tabAId;
-      // Con la division montada, se mide de paso la ZONA DE AGARRE de su divisoria (feedback del
-      // 2026-09-15: "no se ve y cuesta cogerla"). No se mide el ancho de la caja —la linea sigue siendo
-      // de 1 px a proposito— sino a quien le llega el raton 3 px a cada lado: el `::after` invisible
-      // hace que esos puntos sean del propio separador. Si alguien quita el pseudo-elemento, aqui caen
-      // los paneles vecinos y la comprobacion falla.
+      // Con la division montada, se mide la ZONA DE AGARRE de su divisoria. No el ancho de la caja (la linea es
+      // de 1 px a proposito) sino a quien le llega el raton 3 px a cada lado: el `::after` invisible hace que
+      // esos puntos sean del propio separador. Si alguien lo quita, aqui caen los paneles vecinos y falla.
       const grabbable = await page.evaluate(() => {
         const handle = document.querySelector(`[role="separator"][aria-label="${window.__mageDev.t('app.splitLayout.resizeHandleLabel').replace(/["\\]/g, '\\$&')}"]`);
         if (handle === null) return null;
@@ -5158,10 +5069,9 @@ const CHECKS = [
     },
   },
   {
-    // Decision del usuario (2026-09-15): "Cerrar todas" ya NO pide confirmacion. Se mide el efecto (las
-    // pestañas se cierran con UN clic) y la ausencia de la confirmacion que habia dentro del menu (su
-    // boton "Cancelar"). Abre y cierra sus propias pestañas y restaura el estado previo, como la
-    // comprobacion de I11-drag.
+    // "Cerrar todas" no pide confirmacion. Se mide el efecto (las pestañas se cierran con UN clic) y la
+    // ausencia de confirmacion dentro del menu (su boton "Cancelar"). Abre y cierra sus propias pestañas y
+    // restaura el estado previo.
     name: 'Cerrar todas: un solo clic cierra, sin confirmacion dentro del menu',
     async run(page) {
       const originalState = await page.evaluate(() => {
@@ -5206,10 +5116,10 @@ const CHECKS = [
     },
   },
   {
-    // Decision del usuario (2026-09-15): cerrar una conversacion con trabajo en vuelo NO lo corta — se
-    // va a segundo plano y su fila del panel de Conversaciones lo dice. Desde F2.4 quien decide si se va a
-    // segundo plano es MAIN (`closeSession`), y eso lo mide de punta a punta «F2.4: segundo plano en main» con
-    // una sesion real del runtime propio. Aqui queda la parte del renderer: con la sesion apuntada en segundo
+    // Cerrar una conversacion con trabajo en vuelo NO lo corta: se va a segundo plano y su fila del panel de
+    // Conversaciones lo dice. Quien decide si se va a segundo plano es MAIN (`closeSession`), y eso lo mide de
+    // punta a punta la comprobacion «segundo plano en main» con una sesion real del runtime propio. Aqui queda
+    // la parte del renderer: con la sesion apuntada en segundo
     // plano (como la deja `closeTab` cuando main dice `background`), la pestaña se ha ido y la fila del
     // historial pinta la pastilla «Tu turno» al terminar. La sesion es FALSA (un id inventado, nunca se spawnea
     // el CLI) y el estado previo se restaura.
@@ -5256,7 +5166,7 @@ const CHECKS = [
         const entry = store.getState().backgroundSessions['vg-fondo'];
         store.setState({
           backgroundSessions: { ...store.getState().backgroundSessions, 'vg-fondo': { ...entry, state: 'done' } },
-          // El lateral lee el historial de TODAS las cuentas (`allConversationHistory`, Q02).
+          // El lateral lee el historial de TODAS las cuentas (`allConversationHistory`).
           allConversationHistory: [
             { accountId: store.getState().activeAccountId, item: { sessionId: 'vg-fondo', title: info.title, cwd: info.cwd, privacy: info.privacy, updatedAtMs: Date.now(), configDir: '', sizeBytes: 0, isScheduled: false } },
           ],
@@ -5270,7 +5180,7 @@ const CHECKS = [
           pastillas: document.querySelectorAll('[data-background-badge]').length,
           estado: badge?.getAttribute('data-background-badge') ?? null,
           texto: (row?.textContent ?? '').trim(),
-          // U-A2: la fila ya no escribe el estado en una segunda línea; lo dice la pastilla y el nombre accesible.
+          // La fila no escribe el estado en una segunda línea; lo dice la pastilla y el nombre accesible.
           nombreAccesible: row?.querySelector('button[data-history-session]')?.getAttribute('aria-label') ?? '',
         };
       });
@@ -5289,10 +5199,9 @@ const CHECKS = [
       };
     },
   },
-  // --- GRUPO NUEVO (Fase A): las que HIDRATAN el chat ------------------------------------------------
-  //
+  // --- Las que HIDRATAN el chat ------------------------------------------------------------------------
   // Van las ultimas y en bloque, por contrato de orden: un chat con contenido cambia el DOM que miden
-  // las anteriores (y la #38 ya deja el workspace dividido y vuelto a juntar). Ninguna pulsa `Enter`,
+  // las anteriores (y una anterior deja el workspace dividido y vuelto a juntar). Ninguna pulsa `Enter`,
   // ninguna spawnea el CLI: los bloques se inyectan por el `__mageDev` de desarrollo (devBridge.ts),
   // que no existe en el bundle de produccion. La PRIMERA abre su propia conversacion con "Carpeta
   // temporal" y las otras dos la reutilizan (cada una reemplaza los bloques de la anterior).
@@ -5325,8 +5234,8 @@ const CHECKS = [
               output: [{ code: false, text: `salida de la herramienta ${i}` }],
               filePath: null,
               previewLines: null,
-              // Desde P-026 3.4 una herramienta solo deja rastro en el chat si FALLA (la linea de D22):
-              // con error, siguen siendo items del hilo que el bug de 2.6 podia aplastar.
+              // Una herramienta solo deja rastro en el chat si FALLA: con error, siguen siendo items del hilo
+              // que no deben aplastarse.
               isError: true,
               parentToolUseId: null,
             });
@@ -5349,7 +5258,7 @@ const CHECKS = [
     },
   },
   {
-    // Q01 (U23): el hilo es una lista virtual (react-virtuoso). Con 3000 bloques solo hay un puñado montados,
+    // El hilo es una lista virtual (react-virtuoso). Con 3000 bloques solo hay un puñado montados,
     // abre por el final y la ultima fila esta en el DOM. El mismo patron de inyeccion que `measureLongConversation`.
     name: 'Q01: el chat largo está virtualizado y abre por el final',
     state: { tabs: 1 },
@@ -5404,8 +5313,8 @@ const CHECKS = [
     },
   },
   {
-    // P-026, 1.3: el Markdown trataba «\ + cualquier caracter» como escape, y una ruta de Windows salia
-    // como `C:Usersx` en todos los mensajes. CommonMark solo escapa puntuacion ASCII.
+    // El Markdown no trata «\ + cualquier caracter» como escape (una ruta de Windows saldria como `C:Usersx`):
+    // CommonMark solo escapa puntuacion ASCII.
     name: 'Markdown: una ruta de Windows conserva sus barras invertidas en la burbuja',
     state: { tabs: 1 },
     async run(page) {
@@ -5420,8 +5329,8 @@ const CHECKS = [
     },
   },
   {
-    // P-028, 8 + 12: «Copiar» en el bloque de codigo (con y sin `lang`), en la burbuja del agente y en la
-    // del usuario. `writeText` va MOCKEADO: el portapapeles real del SO falla en silencio (ver 2.9.b).
+    // «Copiar» en el bloque de codigo (con y sin `lang`), en la burbuja del agente y en la del usuario.
+    // `writeText` va MOCKEADO: el portapapeles real del SO falla en silencio (ver docs/arquitectura/verificacion.md).
     // Cada boton copia el markdown CRUDO (el texto exacto del bloque, no el renderizado).
     name: 'P-028 8/12: los botones Copiar entregan el markdown crudo de su bloque',
     state: { tabs: 1 },
@@ -5696,7 +5605,7 @@ const CHECKS = [
     },
   },
   {
-    // P-028, 25 (+13): un mensaje nuevo del usuario lleva al final aunque el chat estuviera arriba del
+    // Un mensaje nuevo del usuario lleva al final aunque el chat estuviera arriba del
     // todo. Se anade el bloque por el store (lo mismo que hace `sendActiveMessage`); NUNCA Enter.
     name: 'P-028 25: un mensaje nuevo del usuario aterriza al fondo aunque se hubiera subido',
     state: { tabs: 1 },
@@ -5729,7 +5638,7 @@ const CHECKS = [
     },
   },
   {
-    // P-028, 28: la tarjeta de tarea programada dice quien la lanza.
+    // La tarjeta de tarea programada dice quien la lanza.
     name: 'P-028 28: la tarea programada avisa de que la lanza la app de escritorio de Claude',
     state: { tabs: 1 },
     async run(page) {
@@ -5750,7 +5659,7 @@ const CHECKS = [
     },
   },
   {
-    // P-026, 3.3 (D14-D16): una pregunta de TRES pasos queda anclada encima del input, fuera del hilo, y se
+    // Una pregunta de TRES pasos queda anclada encima del input, fuera del hilo, y se
     // maneja con el teclado sin tocar el input. Se inyecta por el reducer real y se cancela al final por
     // el mismo camino que el CLI. Nunca se pulsa Enter (contestaria).
     name: 'Preguntas: el dock va encima del input, fuera del hilo, y se maneja con el teclado',
@@ -5864,7 +5773,7 @@ const CHECKS = [
     },
   },
   {
-    // P-026, 3.2 (D13): pegar imagenes deja un token `[Imagen N]` en el cursor por cada una, y quitar una
+    // Pegar imagenes deja un token `[Imagen N]` en el cursor por cada una, y quitar una
     // miniatura quita su token y renumera. Pegado sintetico; el borrador se limpia al final.
     name: 'Prompt: pegar dos imagenes deja [Imagen 1] y [Imagen 2], y quitar la primera renumera',
     async run(page) {
@@ -5902,7 +5811,7 @@ const CHECKS = [
     },
   },
   {
-    // P-038 (rediseño del 10-11): la caja del input es «+» · editor · enviar, con los dos botones pegados al FONDO (el
+    // La caja del input es «+» · editor · enviar, con los dos botones pegados al FONDO (el
     // texto crece hacia arriba sin moverlos) y el editor sin pasar por encima de enviar. Los selectores (modelo, esfuerzo,
     // modo) van DEBAJO de la caja. Borrador fijado por el store (no se envía).
     name: 'Prompt: «+» y enviar al fondo de la caja, nada encima de enviar y los selectores debajo (P-038)',
@@ -5936,7 +5845,7 @@ const CHECKS = [
         await page.waitForTimeout(CONFIG.settleMs * 3);
         const largo = await medir();
         // Con el texto largo el editor crece hacia arriba: enviar se queda abajo y por encima de él no hay texto.
-        // U-A1: con UNA línea, su centro coincide (±1,5 px) con el de enviar y el de «+».
+        // Con UNA línea, su centro coincide (±1,5 px) con el de enviar y el de «+».
         const centrado =
           vacio !== null &&
           vacio.centroLinea !== null &&
@@ -5952,9 +5861,9 @@ const CHECKS = [
     },
   },
   {
-    // P-026, 2.7 (D5): pulsar otra cuenta con una conversacion PARADA de la activa pregunta si migrarla.
+    // Pulsar otra cuenta con una conversacion PARADA de la activa pregunta si migrarla.
     // La pestaña lleva un `resumeSessionId` FALSO (nada se reanuda) y solo se pulsa «Abrir un chat nuevo
-    // en <B>» (P-028, 26: sustituye a «Solo cambiar de cuenta»), que no mueve nada: la pestaña tiene que
+    // en <B>», que no mueve nada: la pestaña tiene que
     // seguir ahi, en su cuenta, y la activa pasa a B con un chat nuevo. Se restaura todo al final. Si
     // El destino autenticado es controlado: no depende del login de las cuentas descubiertas.
     name: 'Cambiar de cuenta con una conversación parada pregunta si migrarla',
@@ -5971,7 +5880,7 @@ const CHECKS = [
     },
   },
   {
-    // P-028, punto 2: cada pestaña lleva el MONOGRAMA de su cuenta y, si no es de Claude, una marca
+    // Cada pestaña lleva el MONOGRAMA de su cuenta y, si no es de Claude, una marca
     // corta del proveedor; la barra de estado dice el proveedor de la pestaña ENFOCADA. Se simula una
     // pestaña de agy cambiando solo su `provider` en el store (no se lanza nada) y se restaura.
     name: '2: la pestaña lleva el monograma del PROVEEDOR (Q03) y la barra de estado no nombra cuenta ni proveedor',
@@ -5998,7 +5907,7 @@ const CHECKS = [
           tipClaude,
           marcaProveedorViejaAntes,
           monogramaAgy: marca()?.textContent ?? null,
-          // U-A3: la barra de estado ya no nombra cuenta ni proveedor.
+          // La barra de estado no nombra cuenta ni proveedor.
           barraConProveedor: document.querySelector('[data-status-bar] [data-status-provider]') !== null,
         };
       });
@@ -6075,7 +5984,7 @@ const CHECKS = [
     },
   },
   {
-    // P-028, punto 31: con un chat NUEVO (sin mensajes ni sesion), pulsar otra cuenta se lo lleva sin
+    // Con un chat NUEVO (sin mensajes ni sesion), pulsar otra cuenta se lo lleva sin
     // preguntar. No se envia nada: solo se mira el `accountId` de la pestaña. Se restaura al final.
     name: '31: un chat nuevo sigue a la cuenta pulsada sin diálogo',
     async run(page) {
@@ -6106,7 +6015,7 @@ const CHECKS = [
     },
   },
   {
-    // I3 (0.1.4), punto 1: una pestaña nueva CON sesión viva (sin turnos) y un aviso de sistema también sigue a la
+    // Una pestaña nueva CON sesión viva (sin turnos) y un aviso de sistema también sigue a la
     // cuenta pulsada: cambia su cuenta y su monograma en la barra de pestañas, y su sesión vieja se suelta. La sesión es
     // sintética (`i3-live`): main contesta «Sesion inexistente» y el renderer lo trata como ausencia. No se envía nada.
     name: 'I3: pestaña nueva con sesión viva cambia de cuenta y de monograma al pulsar otra cuenta',
@@ -6319,8 +6228,8 @@ const CHECKS = [
     },
   },
   {
-    // P-026, 2.2 (D18): el modelo salia en tres sitios (selector del input, insignia de encima y barra
-    // de estado). Se cuenta cuantos elementos VISIBLES dicen la etiqueta del selector: uno.
+    // El modelo sale en un solo sitio (el selector del input, no la insignia ni la barra de estado): se
+    // cuenta cuantos elementos VISIBLES dicen la etiqueta del selector: uno.
     name: 'Modelo: su etiqueta solo se ve una vez, en el selector del input',
     async run(page) {
       const previo = await page.evaluate(() => {
@@ -6345,7 +6254,7 @@ const CHECKS = [
     },
   },
   {
-    // B1 (0.1.6, U-B2): debajo del input, a la derecha, primero PERMISOS y después MODELO (el esfuerzo vive
+    // Debajo del input, a la derecha, primero PERMISOS y después MODELO (el esfuerzo vive
     // dentro del menú del modelo). Se mide por posición, en la fila de información del chat.
     name: 'Prompt: debajo del input, permisos antes que modelo',
     async run(page) {
@@ -6536,8 +6445,8 @@ const CHECKS = [
     },
   },
   {
-    // P-038: el «+» de abajo a la izquierda de la caja agrupa «Adjuntar imagen» (antes un clip suelto) y las acciones
-    // del antiguo «⋯». Solo quedan adjuntar, Compactar, «Continuar al restablecerse» y «Pedir commit»: ni «Abrir carpeta»,
+    // El «+» de abajo a la izquierda de la caja agrupa «Adjuntar imagen» y las demás acciones.
+    // Solo quedan adjuntar, Compactar, «Continuar al restablecerse» y «Pedir commit»: ni «Abrir carpeta»,
     // ni terminal, editor, mejora o handoff. Se abre y se cierra con Escape.
     name: 'Menú «+» del prompt: solo adjuntar, compactar, continuar al restablecerse y pedir commit',
     async run(page) {
@@ -6658,7 +6567,7 @@ const CHECKS = [
     },
   },
   {
-    // P-026, 1.7 (D19): la fila de una pestaña ABIERTA dice lo mismo que la de una cerrada —cuando y
+    // La fila de una pestaña ABIERTA dice lo mismo que la de una cerrada —cuando y
     // cuanto pesa—, no `claude · opus[1m]`. Pestaña propia con un `resumeSessionId` falso y su fila de
     // historial inyectada; nada se spawnea.
     name: 'Historial lateral: la fila de un chat dice solo su nombre',
@@ -6684,7 +6593,7 @@ const CHECKS = [
         const aguanta = await page.evaluate(() => window.__mageDev.store.getState().allConversationHistory.some((c) => c.item.sessionId === 'vg-fila'));
         if (aguanta) break;
       }
-      // U-A2: la fila activa es UNA línea con el título: sin segunda línea, sin monograma, sin cuenta ni tiempo.
+      // La fila activa es UNA línea con el título: sin segunda línea, sin monograma, sin cuenta ni tiempo.
       const fila = await page.evaluate(() => {
         const boton = document.querySelector('button[aria-current="true"]');
         if (!boton) return null;
@@ -6701,8 +6610,8 @@ const CHECKS = [
     },
   },
   {
-    // P-026, 1.6 (D20): los envoltorios de sistema que el CLI guarda como mensaje del usuario ya no se
-    // pintan como una burbuja con el XML crudo. Formas REALES del CLI 2.1.283.
+    // Los envoltorios de sistema que el CLI guarda como mensaje del usuario no se pintan como una burbuja
+    // con el XML crudo. Formas REALES del CLI 2.1.283.
     name: 'Envoltorios de sistema: /rename es un chip, la tarea programada una tarjeta y el historial la marca',
     state: { tabs: 1 },
     async run(page) {
@@ -6781,12 +6690,12 @@ const CHECKS = [
     },
   },
   {
-    // 2.3: un can_use_tool de AskUserQuestion se pinta como TARJETA en el chat, y el panel de permiso
+    // Un can_use_tool de AskUserQuestion se pinta como TARJETA en el chat, y el panel de permiso
     // deja de ofrecer Permitir/Denegar para esa peticion — que es lo que hace estructuralmente
     // imposible contestarla dos veces (contestar dos veces hace que main lance y la pestaña muera).
     // El permiso se inyecta por `__mageDev` con el input MEDIDO: no hay sesion, asi que no se pulsa
     // "Responder" (sin sesion viva `answerActivePermission` sale por su guard y se mediria el guard).
-    // P-026 3.3: la tarjeta ya no va en el hilo sino ANCLADA encima del input (`[data-question-dock]`).
+    // La tarjeta va ANCLADA encima del input (`[data-question-dock]`), no en el hilo.
     name: '2.3: un can_use_tool de AskUserQuestion se pinta como tarjeta y no como permiso',
     state: { tabs: 1, panel: 'permissions' },
     async run(page) {
@@ -6854,9 +6763,8 @@ const CHECKS = [
     name: '2.10 / 2.11: sin cabecera «Tú» y menu de pestaña sin subtitulos',
     state: { tabs: 1 },
     async run(page) {
-      // Autosuficiente: antes medía la burbuja que dejara en el chat activo alguna comprobacion anterior,
-      // y desde que W-E añadio comprobaciones que abren chats nuevos delante, el chat activo llegaba
-      // vacio (burbujas=0). Se hidrata una burbuja propia CON hora, para exigir que no se pinte.
+      // Autosuficiente: no depende de la burbuja que deje una comprobacion anterior en el chat activo. Se
+      // hidrata una burbuja propia CON hora, para exigir que no se pinte.
       const previo = await page.evaluate(() => window.__mageDev.store.getState().blocksByChat);
       await hydrateBlocks(page, [{ kind: 'user', id: 'vg-210', text: 'Hola desde verify', time: '12:00', attachments: [] }]);
       const burbuja = await page.evaluate(() => {
@@ -6864,9 +6772,9 @@ const CHECKS = [
         const texts = bubbles.map((node) => (node.textContent ?? '').trim());
         return {
           burbujas: bubbles.length,
-          // La cabecera que ya no debe haber era la palabra «Tú»: se toma del catálogo (`artifactsLibrary.you`).
+          // No debe haber cabecera con la palabra «Tú»: se toma del catálogo (`artifactsLibrary.you`).
           empiezanPorTu: texts.filter((text) => text.startsWith(window.__mageDev.t('artifactsLibrary.you'))).length,
-          // Ya NO debe haber hora en la burbuja (buzon, punto 1): se cuenta para exigir CERO.
+          // NO debe haber hora en la burbuja: se cuenta para exigir CERO.
           conHora: texts.filter((text) => /\d{2}:\d{2}/.test(text)).length,
         };
       });
@@ -6892,10 +6800,9 @@ const CHECKS = [
   // --- Fase D: van DESPUES de 2.10/2.11 a proposito. Hidratan el chat con bloques sinteticos, o sea que
   // REEMPLAZAN lo que hubiera: cualquier comprobacion que mida burbujas reales tiene que ir antes.
   {
-    // P-026 3.4 (D21–D24): el chat se queda con lo que se DICE y lo que se HACE va al panel de Actividad.
-    // Todo entra por el reducer REAL (thinking, tool_use, tool_result, texto): se mide lo que la app hace
-    // con los eventos del CLI, no lo que el harness sabe construir. Sustituye a las comprobaciones de
-    // cajas colapsadas y rachas de la Fase D, que median un chat que ya no existe.
+    // El chat se queda con lo que se DICE y lo que se HACE va al panel de Actividad. Todo entra por el
+    // reducer REAL (thinking, tool_use, tool_result, texto): se mide lo que la app hace con los eventos del
+    // CLI, no lo que el harness sabe construir.
     name: '3.4: el chat se queda con lo que se dice y los pasos van al panel de Actividad',
     async run(page) {
       const previo = await captureTurnState(page);
@@ -6916,7 +6823,7 @@ const CHECKS = [
         fallidas: document.querySelectorAll('[data-block="tool-failed"]').length,
         estado: document.querySelector('[data-turn-status]')?.textContent?.trim() ?? null,
       }));
-      // La línea de «trabajando» ya no abre Actividad (despliega el pensamiento): para eso está su botón de icono.
+      // La línea de «trabajando» no abre Actividad (despliega el pensamiento): para eso está su botón de icono.
       await page.locator('[data-turn-activity]').first().click();
       await page.locator('[data-panel="activity"]').first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
       const panel = await page.evaluate(() => ({
@@ -6925,7 +6832,7 @@ const CHECKS = [
         turnos: [...document.querySelectorAll('[data-panel="activity"] [data-activity-turn]')].map((n) => n.textContent?.trim() ?? ''),
         // Se muda aqui la mitad de glifos de «Iconos: …»: `›_` son dos caracteres y descuadraba la fila.
         anchosDeGlifo: [...new Set([...document.querySelectorAll('[data-panel="activity"] [data-tool-glyph]')].map((n) => Math.round(n.getBoundingClientRect().width)))],
-        // Punto 18: el turno en curso y SU paso sin resultado (el Read) se marcan; solo una fila.
+        // El turno en curso y SU paso sin resultado (el Read) se marcan; solo una fila.
         cabecerasVivas: document.querySelectorAll('[data-panel="activity"] [data-activity-turn][data-activity-live]').length,
         filasVivas: [...document.querySelectorAll('[data-panel="activity"] [data-activity-row][data-activity-live]')].map((n) => n.textContent?.slice(0, 12) ?? ''),
         // El paso en curso se marca con `data-step-current` y un fondo propio (no transparente), sin filete lateral.
@@ -7015,9 +6922,8 @@ const CHECKS = [
     },
   },
   {
-    // El diff de un Edit, ahora en el DETALLE del panel: numerado con el hunk real (la primera fila del
-    // borrado empieza por su linea antigua, 14), fondo distinto por insercion/borrado y codigo
-    // resaltado. Junta las dos comprobaciones de diff de la Fase D, que lo median en la caja del chat.
+    // El diff de un Edit, en el DETALLE del panel: numerado con el hunk real (la primera fila del
+    // borrado empieza por su linea antigua, 14), fondo distinto por insercion/borrado y codigo resaltado.
     name: '3.4: el detalle de un Edit en Actividad pinta el diff numerado, con fondos y resaltado',
     async run(page) {
       const previo = await captureTurnState(page);
@@ -7051,7 +6957,7 @@ const CHECKS = [
     },
   },
   {
-    // Punto 14 de P-043: tras rebobinar, Actividad sigue enseñando lo descartado, atenuado y bajo «Rama descartada». Se monta el
+    // Tras rebobinar, Actividad sigue enseñando lo descartado, atenuado y bajo «Rama descartada». Se monta el
     // estado que deja `applyRewind` (rama guardada y bloques sustituidos); la captura la cubre discardedBranch.test.ts.
     name: 'Punto 14: Actividad enseña la rama descartada atenuada y con su etiqueta',
     async run(page) {
@@ -7145,7 +7051,7 @@ const CHECKS = [
     },
   },
   {
-    // D21: los subagentes dejan UNA linea en el chat, se anclan encima del input mientras dura el turno
+    // Los subagentes dejan UNA linea en el chat, se anclan encima del input mientras dura el turno
     // y un clic en su fila filtra el panel a sus pasos (que llegan con `parentToolUseId`, medido).
     name: '3.4: subagentes: una linea en el chat, el dock encima del input y su clic filtra Actividad',
     async run(page) {
@@ -7157,7 +7063,7 @@ const CHECKS = [
         { kind: 'tool_use', tool: { toolUseId: 'v34-g1', toolName: 'Grep', input: { pattern: 'foo' }, parentToolUseId: 'v34-s1' } },
         { kind: 'tool_result', result: { toolUseId: 'v34-s2', isError: false, output: '{"agentId":"abc123"}', durationMs: 5000 } },
       ]);
-      // P-028 38: el dock es UNA linea agregada; las filas se ven al desplegarla.
+      // El dock es UNA linea agregada; las filas se ven al desplegarla.
       const resumen = await page.evaluate(() => document.querySelector('[data-agents-dock-summary]')?.textContent?.trim() ?? '');
       await page.locator('[data-agents-dock-summary]').first().click();
       await waitForDockReady(page, '[data-agents-dock]');
@@ -7205,7 +7111,7 @@ const CHECKS = [
     },
   },
   {
-    // P-028 37a/37c/38: un Agent en SEGUNDO PLANO (forma medida en 2.1.284: `async_launched` en el
+    // Un Agent en SEGUNDO PLANO (forma medida en 2.1.284: `async_launched` en el
     // `tool_use_result`, luego `task_notification`) sigue en marcha con la pestaña parada, la linea dice
     // «N en ejecución», «Ver más» abre el panel de agentes con la lista en vivo, la notificacion lo cierra
     // y su X lo quita solo del dock.
@@ -7248,7 +7154,7 @@ const CHECKS = [
         filas: [...document.querySelectorAll('[data-agents-dock-row]')].map((n) => n.getAttribute('data-agents-dock-row')),
         equis: document.querySelectorAll('[data-agents-dock-dismiss]').length,
         panelA: document.querySelector('[data-active-panel="agents"] [data-agents-panel-row="done"]')?.textContent?.trim() ?? null,
-        // 0.1.1 R2, punto 29: «Parar» solo en el que sigue en marcha, en el dock y en el panel.
+        // «Parar» solo en el que sigue en marcha, en el dock y en el panel.
         pararDock: document.querySelectorAll('[data-agents-dock] [data-agents-stop]').length,
         pararPanel: document.querySelectorAll('[data-active-panel="agents"] [data-agents-stop]').length,
       }));
@@ -7301,9 +7207,9 @@ const CHECKS = [
     },
   },
   {
-    // 0.1.1 R2, punto 30 (F2.2: la cola es de main y el renderer la PINTA). Aqui solo la interfaz: la cola
-    // llega como la manda main (`queue_changed`) a una sesion de mentira, sin turno ni proceso. Quitar,
-    // editar y que salga de uno en uno se miden de punta a punta en «F2.2: la cola vive en main».
+    // La cola es de main y el renderer la PINTA. Aqui solo la interfaz: la cola llega como la manda main
+    // (`queue_changed`) a una sesion de mentira, sin turno ni proceso. Quitar, editar y que salga de uno en
+    // uno se miden de punta a punta en «la cola vive en main».
     name: 'R2 30: cola de Mage: «En cola» encima del input, sin burbuja ni reloj nuevo, y desaparece al vaciarse',
     async run(page) {
       const previo = await captureTurnState(page);
@@ -7351,7 +7257,7 @@ const CHECKS = [
     },
   },
   {
-    // Carril G (F4.1, G-U1): con un turno en marcha, «Parar» y el botón dividido «A la cola ▾ Enviar ahora»; «Enviar
+    // Con un turno en marcha, «Parar» y el botón dividido «A la cola ▾ Enviar ahora»; «Enviar
     // ahora» se desactiva con su motivo (borrador vacío, agy, turno de revisión) y sin turno vuelve el ⏎. Solo
     // interfaz, con una sesión de mentira: no envía nada ni pulsa Enter. El atajo Ctrl/Cmd+Enter lo prueban los tests
     // del resolver (resolver.test.ts); aquí se mide que el menú enseña el atajo efectivo.
@@ -7436,10 +7342,9 @@ const CHECKS = [
     },
   },
   {
-    // Carril Q (Q04, Q-U3): la tarjeta de permiso pendiente lleva UNA acción primaria, «Permitir siempre» como
-    // secundaria y «Denegar» como texto sin borde ni fondo; la tecla que pinta cada botón es la REAL de su acción
-    // (la del catálogo o la reasignada), no un «1/2/3» fijo: la tecla que pinta cada botón es la de su atajo
-    // (`aria-keyshortcuts`), sin fijar números. No contesta el permiso: lo cancela como el CLI.
+    // La tarjeta de permiso pendiente lleva UNA acción primaria, «Permitir siempre» como secundaria y «Denegar»
+    // como texto sin borde ni fondo; la tecla que pinta cada botón es la REAL de su atajo (la del catálogo o
+    // la reasignada, `aria-keyshortcuts`), no un «1/2/3» fijo. No contesta el permiso: lo cancela como el CLI.
     name: 'Q04: la tarjeta de permiso tiene una primaria, Denegar como texto y la tecla real',
     state: { tabs: 1 },
     async run(page) {
@@ -7484,7 +7389,7 @@ const CHECKS = [
     },
   },
   {
-    // Carril Q (Q04, Q-U3): tres errores IGUALES seguidos se pintan UNA vez con «×3» y la tarjeta lleva «Ver en Logs», que abre el panel de Logs.
+    // Tres errores IGUALES seguidos se pintan UNA vez con «×3» y la tarjeta lleva «Ver en Logs», que abre el panel de Logs.
     name: 'Q04: un fallo repetido se pinta una vez con ×N y lleva Ver en Logs',
     state: { tabs: 1 },
     async run(page) {
@@ -7499,7 +7404,7 @@ const CHECKS = [
     },
   },
   {
-    // Carril Q (Q04): Escape con un menú de ESTADO LOCAL abierto lo cierra y no interrumpe el turno. Mismo montaje de turno largo que «G F4.1»
+    // Escape con un menú de ESTADO LOCAL abierto lo cierra y no interrumpe el turno. Mismo montaje de turno largo que «Enviar ahora»
     // (sesión de mentira en `streaming`): si Escape llegara al atajo global, `session.interrupt` fallaría contra la sesión inexistente y
     // la pestaña dejaría de estar en `streaming`. Mide el desplegable de modelo del prompt y el «⋯» de una fila del lateral.
     // No pulsa Enter en el prompt ni lanza un CLI.
@@ -7541,8 +7446,8 @@ const CHECKS = [
     },
   },
   {
-    // Carril Q (Q04, #44): una tabla del agente ofrece «Copiar Markdown» y «Copiar TSV» al pasar el ratón; el TSV de `| a | b |` / `| 1 | 2 |`
-    // es `a<TAB>b<LF>1<TAB>2`. `writeText` va MOCKEADO (el portapapeles real del SO falla en silencio, ver «P-028 8/12»).
+    // Una tabla del agente ofrece «Copiar Markdown» y «Copiar TSV» al pasar el ratón; el TSV de `| a | b |` / `| 1 | 2 |`
+    // es `a<TAB>b<LF>1<TAB>2`. `writeText` va MOCKEADO (el portapapeles real del SO falla en silencio).
     name: 'Q04: tablas con copiar Markdown y TSV',
     state: { tabs: 1 },
     async run(page) {
@@ -7552,7 +7457,7 @@ const CHECKS = [
       const botones = page.locator('[data-table-copy]');
       await botones.nth(1).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
       const tipos = await botones.evaluateAll((nodes) => nodes.map((n) => n.getAttribute('data-table-copy')));
-      // La barra vive fuera de la tabla (V7): su borde inferior no baja del borde superior de la tabla.
+      // La barra vive fuera de la tabla: su borde inferior no baja del borde superior de la tabla.
       const solape = await page.evaluate(() => {
         const barra = document.querySelector('[data-table-copy]')?.parentElement?.getBoundingClientRect() ?? null;
         const tabla = document.querySelector('[data-block="agent"] table')?.getBoundingClientRect() ?? null;
@@ -7578,7 +7483,7 @@ const CHECKS = [
     },
   },
   {
-    // Carril Q (Q04, #39): el uso del turno ya no es un bloque de sistema del hilo; lo pinta el panel Contexto («Tokens del último turno»).
+    // El uso del turno no es un bloque de sistema del hilo: lo pinta el panel Contexto («Tokens del último turno»).
     // Pestaña de Codex: su panel de Contexto no necesita sesión. El evento entra por el reducer real.
     name: 'Q04: tokens del último turno en Contexto y no en el hilo',
     state: { tabs: 1, panel: 'context' },
@@ -7610,9 +7515,8 @@ const CHECKS = [
     },
   },
   {
-    // P-028 39: al abrir un subagente, su transcripcion se pinta SOLA en el panel (la lista no queda
-    // debajo) y la capa no se sale del panel. Sin fichero en disco el cuerpo es el aviso de error: lo que
-    // se mide es la caja, que era lo roto.
+    // Al abrir un subagente, su transcripcion se pinta SOLA en el panel (la lista no queda debajo) y la capa
+    // no se sale del panel. Sin fichero en disco el cuerpo es el aviso de error: lo que se mide es la caja.
     name: 'P-028 39: abrir un subagente en el panel pinta solo su transcripcion, dentro del panel',
     async run(page) {
       const previo = await captureTurnState(page);
@@ -7649,7 +7553,7 @@ const CHECKS = [
     },
   },
   {
-    // P-028 40: el clic en una notificacion llega al renderer como `NotificationTarget` y lleva a SU
+    // El clic en una notificacion llega al renderer como `NotificationTarget` y lleva a SU
     // pestaña (y a Actividad si es «Subagente terminado»); una conversacion que ya no tiene pestaña solo
     // resalta su fila. El clic real en el SO no se puede provocar desde aqui: se entra por la accion que
     // llama el canal `notification:clicked`.
@@ -7846,7 +7750,7 @@ const CHECKS = [
       const eventos = await page.evaluate(() => window.__mgClip);
       // Si el SO no dejo copiar, se comprueba la parte de Mage con un pegado equivalente: el editor
       // tiene que insertar en el cursor lo que venga en el evento. Se decide por lo que PEGO `Ctrl+V` y no por lo que
-      // lee la pagina: desde que la sesion por defecto solo concede escribir en el portapapeles, `readText` se rechaza.
+      // lee la pagina: la sesion por defecto solo concede escribir en el portapapeles y `readText` se rechaza.
       if (trasAtajos !== 'magemage') {
         await page.evaluate(() => {
           const dt = new DataTransfer();
@@ -7867,8 +7771,8 @@ const CHECKS = [
     },
   },
   {
-    // 2.9.b: los tres paneles nuevos aparecen en la stripe derecha y NINGUNO se abre solo — que es el
-    // contrato de `reconcileLayoutWithRegistry` y lo que evita el "residuo de maquina" de otras rondas.
+    // Los tres paneles aparecen en la stripe derecha y NINGUNO se abre solo: es el contrato de
+    // `reconcileLayoutWithRegistry` y lo que evita el "residuo de maquina" de otras tandas.
     name: '2.9.b: las tres vistas nuevas montan y no roban el panel activo',
     async run(page) {
       // Van escondidos por defecto: se colocan los tres (sin dejar ninguno abierto) y se mide como antes.
@@ -7919,7 +7823,7 @@ const CHECKS = [
       await page.locator('[data-record-list="permission-hooks"]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
       await page.locator('[data-hook-row], [data-record-empty]').first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
       measured.hooksFilasOVacio = await page.locator('[data-hook-row], [data-record-empty]').count();
-      // D3 (13-11): «Contestar permisos desde la terminal» sale APAGADO y cambia el ajuste.
+      // «Contestar permisos desde la terminal» sale APAGADO y cambia el ajuste.
       await page.locator('[data-permissions-tab="clients"]').click();
       const casilla = page.locator('[data-host-permission-answers="true"]');
       await casilla.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
@@ -8051,12 +7955,12 @@ const CHECKS = [
       await clearPrompt(page);
       await typeInPrompt(page, '- uno');
       const enLaLineaDelCursor = await page.evaluate(() => ({
-        // #54 (F1.11): tambien en la linea del CURSOR la viñeta se pinta como `•` (antes, el «-» crudo).
+        // Tambien en la linea del CURSOR la viñeta se pinta como `•`, no como el «-» crudo.
         pintadaEnElCursor: document.querySelectorAll('[data-prompt-editor="true"] .cm-mg-bullet-painted').length,
         ocultos: document.querySelectorAll('[data-prompt-editor="true"] .cm-mg-marker-hidden').length,
       }));
       // Se baja de linea con Shift+Enter (NO Enter: eso enviaria) para que la primera deje de ser la
-      // del cursor y su `- ` se sustituya por la viñeta pintada (P-026, 1.5: un widget `•` que sustituye al `- `).
+      // del cursor y su `- ` se sustituya por la viñeta pintada (un widget `•` que sustituye al `- `).
       await page.keyboard.press('Shift+Enter');
       await page.waitForTimeout(CONFIG.settleMs);
       const trasBajar = await page.evaluate(() => {
@@ -8081,8 +7985,8 @@ const CHECKS = [
     },
   },
   {
-    // P-026, 1.5: los numeros de una lista se ven en TODAS las lineas, no solo en la del cursor (la
-    // alpha ocultaba el resto con `font-size: 0` y solo quedaba el «6.» del parrafo activo). El borrador
+    // Los numeros de una lista se ven en TODAS las lineas, no solo en la del cursor (ocultar el resto con
+    // `font-size: 0` dejaba solo el «6.» del parrafo activo). El borrador
     // se fija por el store: teclear tres lineas exigiria Shift+Enter y la continuacion de lista.
     name: 'Prompt: una lista numerada ensena los tres numeros, no solo el de la linea del cursor',
     async run(page) {
@@ -8135,8 +8039,8 @@ const CHECKS = [
     },
   },
   {
-    // 2.7: Tab/Shift+Tab siguen indentando en el editor nuevo. El puente delega en el MISMO resolver,
-    // asi que esto mide que la delegacion funciona (y con ella los overrides de D5).
+    // Tab/Shift+Tab indentan en el editor. El puente delega en el MISMO resolver, asi que esto mide que la
+    // delegacion funciona (y con ella los overrides de atajos).
     name: '2.7: Tab indenta y Shift+Tab desindenta en el editor nuevo',
     state: { tabs: 1 },
     async run(page) {
@@ -8257,16 +8161,16 @@ const CHECKS = [
     // nombre y no adjunta nada. No se envia.
     name: '2.12.1: pegar una imagen válida deja miniatura; pegar algo que no es imagen y no tiene ruta da error con su nombre, nunca «tipo de imagen no admitido»',
     async run(page, ctx) {
-      // Con dos pestañas PROPIAS (P-026, 1.2): el error de adjuntar vivia en estado local de la barra,
-      // que no se remonta, y se quedaba pintado en la pestaña siguiente para siempre.
+      // Con dos pestañas PROPIAS: el error de adjuntar no debe vivir en estado local de la barra (no se
+      // remonta) y quedarse pintado en la pestaña siguiente.
       const previoStore = await page.evaluate(() => {
         const s = window.__mageDev.store.getState();
         return { tabs: s.tabs, activeTabId: s.activeTabId, splitLayout: s.splitLayout };
       });
       await openTemporaryConversation(page);
       const tabConError = await page.evaluate(() => window.__mageDev.store.getState().activeTabId);
-      // Por PEGADO sintetico (P-026, 2.1): el `<input type=file>` y su item del menu ya no existen, y el
-      // pegado es la unica via. PNG REAL de 1x1 (el del fixture de la Fase A): `naturalWidth` puede ser > 0.
+      // Por PEGADO sintetico: no hay `<input type=file>` y el pegado es la unica via. PNG REAL de 1x1 (el del
+      // fixture): `naturalWidth` puede ser > 0.
       await pasteFiles(page, [{ name: 'adjunto-valido.png', type: 'image/png', base64: TINY_PNG_BASE64 }]);
       await page.waitForTimeout(CONFIG.settleMs);
       const valido = await page.evaluate(() => {
@@ -8443,7 +8347,7 @@ const CHECKS = [
         measured.numeroEnElNombre === false &&
         measured.avisoDeEscritura &&
         measured.avisoDeAtencion === false &&
-        // Cancelado: nadie ofrece contestar, y desde P-026 3.4 (D23) el permiso ya resuelto sale del hilo:
+        // Cancelado: nadie ofrece contestar, y el permiso ya resuelto sale del hilo:
         // su relato vive en el panel de Actividad (la fila solo se mide si el panel esta montado).
         trasCancelar.botones === 0 &&
         trasCancelar.tarjeta === null;
@@ -8451,9 +8355,9 @@ const CHECKS = [
     },
   },
   {
-    // 2.3b: una regla «Permitir siempre … aqui» ya guardada se ve en el panel y se puede revocar. Ya no se crean
-    // reglas por conversación, así que se siembra una como la que dejó una versión anterior. Desde F2.4 la regla
-    // la APLICA main antes de anunciar el permiso (lo mide «F2.4: segundo plano en main» con una sesion real);
+    // Una regla «Permitir siempre … aqui» ya guardada se ve en el panel y se puede revocar. No se crean reglas
+    // por conversación, así que se siembra una. La regla la APLICA main antes de anunciar el permiso (lo mide
+    // «segundo plano en main» con una sesion real);
     // aqui se comprueba la parte del renderer: la regla sembrada se ve en el panel, una peticion que si llega
     // (main decidio preguntar) lleva su tarjeta, y revocar la quita.
     name: '2.3b: una regla «Permitir siempre … aquí» ya guardada se ve en el panel y se puede revocar',
@@ -8471,7 +8375,7 @@ const CHECKS = [
         await page.waitForTimeout(CONFIG.settleMs);
       }
       await injectPermissionRequest(page, { file_path: 'C:/proj/a.ts', content: 'a' }, 'verify-always-1', 'Write');
-      // Ya no se crean reglas por conversación (0.1.4): se siembra una como la que dejó una versión anterior.
+      // No se crean reglas por conversación: se siembra una.
       await page.evaluate(() => {
         const dev = window.__mageDev;
         const s = dev.store.getState();
@@ -8524,7 +8428,7 @@ const CHECKS = [
     },
   },
   {
-    // I3 (0.1.4), punto 6: «Permitir siempre» no contesta: abre un aviso de peligro con la regla y la cuenta de la pestaña,
+    // «Permitir siempre» no contesta: abre un aviso de peligro con la regla y la cuenta de la pestaña,
     // y «Cancelar» lo cierra sin responder. Petición inyectada por el reducer real; ninguna respuesta llega a main (la
     // pestaña no tiene sesión) y no se pulsa Enter.
     name: 'I3: «Permitir siempre» avisa con la regla y la cuenta antes de confirmar, y Cancelar no contesta',
@@ -8695,9 +8599,8 @@ const CHECKS = [
             const alerta = [...(panel?.querySelectorAll('[role="alert"]') ?? [])].map((n) => n.textContent ?? '');
             return { errores: alerta, renderizado: panel?.querySelector('.mg-md')?.textContent?.includes('Plan del CLI') ?? false };
           });
-          // El visor conmuta (2026-09-21, peticion del usuario: "al volver a hacer clic sobre un archivo abierto,
-          // este no se cierra"). Se mide el ciclo entero sobre la fila que ya esta abierta: cerrar y volver a
-          // abrir. Se espera al DESMONTAJE, no a un tiempo fijo.
+          // El visor conmuta: un segundo clic sobre un archivo abierto lo cierra. Se mide el ciclo entero sobre la
+          // fila que ya esta abierta: cerrar y volver a abrir. Se espera al DESMONTAJE, no a un tiempo fijo.
           const visorDelPlan = page.locator(`[data-files-panel="true"] .mg-md`).first();
           await filaDelPlan.click();
           await visorDelPlan.waitFor({ state: "detached", timeout: CONFIG.actionTimeoutMs }).catch(() => {});
@@ -8748,7 +8651,7 @@ const CHECKS = [
   {
     // Ficheros sin grupos: una lista con el estado de cada fichero en un icono y un color (creado, editado, leído,
     // citado), solo el nombre en cada fila y, en lo editado, las líneas +/− que git sabe. Mismas herramientas que la
-    // comprobación de I3 (Claude, el apply_patch de Codex y las de agy), cada fichero en un solo estado (el más fuerte) y
+    // comprobación de herramientas (Claude, el apply_patch de Codex y las de agy), cada fichero en un solo estado (el más fuerte) y
     // el más reciente primero. Los eventos entran por `handleEvent`, como el stream, en una conversación temporal; el
     // estado de git se siembra en el store. Ningún CLI ni Enter.
     name: 'G9 Ficheros: una lista sin grupos con estado por icono y color, solo el nombre y +/− de git',
@@ -8820,10 +8723,10 @@ const CHECKS = [
       }
     },
   },
-  // Q09 (#31, F5.6): las referencias del chat (F0.4, §3.4…) se enlazan a encabezados UNICOS de los documentos asociados. Cada comprobación monta SU conversación temporal con dos .md escritos por el harness y un mensaje del agente con las referencias: runGuiCheck restaura los stores al acabar cada caso, así que nada se comparte entre ellas (V7). Se inyecta por `handleEvent` y `setState`: ningún turno, ningún CLI.
+  // Las referencias del chat (F0.4, §3.4…) se enlazan a encabezados UNICOS de los documentos asociados. Cada comprobación monta SU conversación temporal con dos .md escritos por el harness y un mensaje del agente con las referencias: runGuiCheck restaura los stores al acabar cada caso, así que nada se comparte entre ellas. Se inyecta por `handleEvent` y `setState`: ningún turno, ningún CLI.
   ...(() => {
     const REFERENCIA = '[data-plan-ref="F0.4"]';
-    // Monta la conversación de Q09 y espera a que la referencia sea un enlace. Devuelve las rutas para borrarlas al final.
+    // Monta la conversación de referencias y espera a que la referencia sea un enlace. Devuelve las rutas para borrarlas al final.
     const montarQ09 = async (page) => {
       await openTemporaryConversation(page);
       const cwd = await page.evaluate(() => {
@@ -8846,7 +8749,7 @@ const CHECKS = [
             handle({ kind: 'tool_use', tool: { toolUseId: id, toolName: 'Write', input: { file_path: ruta } } });
             handle({ kind: 'tool_result', result: { toolUseId: id, isError: false, output: 'File created successfully', durationMs: 3, file: { path: ruta, content: '' } } });
           });
-          // Un turno real acaba con `result`: sin él la pestaña sigue en `streaming` y el índice de referencias no se construye (V6).
+          // Un turno real acaba con `result`: sin él la pestaña sigue en `streaming` y el índice de referencias no se construye.
           handle({ kind: 'result', result: { isError: false, subtype: 'success', numTurns: 1 } });
           const agente = { kind: 'agent', id: 'q09-agent', runs: [{ code: false, text: 'Mira F0.4, §3.4, H2 y `F0.4`.' }], streaming: false };
           dev.store.setState((state) => ({ blocksByChat: { ...state.blocksByChat, [tabId]: [...(state.blocksByChat[tabId] ?? []), agente] } }));
@@ -9593,7 +9496,7 @@ const CHECKS = [
     },
   },
   {
-    // P-028 grupo C (puntos 3, 35 y `/clear`): la salida de un comando local se VE en el chat. Se
+    // La salida de un comando local (y `/clear`) se VE en el chat. Se
     // inyecta por `handleEvent` lo que normalize.ts saca de los payloads medidos en 2.1.284 (un
     // `assistant` sintetico con `local_command_run`, y `conversation_reset`). Ningun turno: el sessionId
     // es inventado y ningun evento de estos llama al CLI.
@@ -9661,7 +9564,7 @@ const CHECKS = [
     },
   },
   {
-    // P-028 C, punto 7: el panel «Contexto» enseña la OCUPACION de la ventana (el desglose del CLI, el
+    // El panel «Contexto» enseña la OCUPACION de la ventana (el desglose del CLI, el
     // mismo de la barra de estado) y no solo lo facturado. Se inyecta un `context_usage` con la forma de
     // `get_context_usage` medida en 2.1.284; ningun IPC.
     name: 'P-028 C: el panel Contexto enseña la ventana de contexto del CLI',
@@ -9708,7 +9611,7 @@ const CHECKS = [
               origen: ventana?.querySelector('[data-context-breakdown]')?.getAttribute('data-context-breakdown') ?? null,
               categorias: [...(ventana?.querySelectorAll('[data-context-category]') ?? [])].map((n) => n.getAttribute('data-context-category')),
               pctPanel: /· (\d+)%/.exec(ventana?.textContent ?? '')?.[1] ?? null,
-              // El dato del store (lo que reporta el CLI), no otro elemento de la UI: la barra de estado ya no lo pinta.
+              // El dato del store (lo que reporta el CLI), no otro elemento de la UI: la barra de estado no lo pinta.
               pctStore: String(window.__mageDev.store.getState().contextUsageByChat[window.__mageDev.store.getState().activeTabId]?.percentage ?? ''),
               acumulado: (pane?.textContent ?? '').includes(window.__mageDev.t('chat.context.consumedTitle')),
             };
@@ -9736,28 +9639,22 @@ const CHECKS = [
       return { ok, detail: JSON.stringify(medido) };
     },
   },
-  // --- Fase 0 de la auditoria: MEDIR, no solo comprobar -------------------------------------------
-  // Las tres de abajo no miran si el DOM es correcto: miran cuanto CUESTA. Existen porque el resto del
-  // plan cambia rendimiento y, sin un numero previo, "mejorado" no seria mas que una impresion. Los
-  // presupuestos son deliberadamente HOLGADOS: son redes contra regresiones groseras, no benchmarks.
-  // Ojo al leerlos: esto corre en DEV (Vite sin minificar, con sourcemaps y con CDP enganchado), asi
-  // que los valores absolutos NO son los de la app empaquetada. Lo que vale es la comparacion consigo
-  // misma antes y despues de cada fase.
+  // --- MEDIR, no solo comprobar ---------------------------------------------------------------------
+  // Las tres de abajo no miran si el DOM es correcto: miran cuanto CUESTA. Los presupuestos son
+  // deliberadamente HOLGADOS: redes contra regresiones groseras, no benchmarks. Corren en DEV (Vite sin
+  // minificar, con sourcemaps y con CDP enganchado): los valores absolutos NO son los de la app empaquetada;
+  // lo que vale es la comparacion consigo misma antes y despues de un cambio.
   {
-    // 0.1 — Coste de una rafaga de deltas. Se hidrata un hilo largo y se le inyectan deltas por el
-    // reducer REAL (`__mageDev.reduceEvent`), con un frame entre medias, como haria el stream de
-    // verdad. Mide el coste por delta y las tareas largas (>50 ms), que son las que se notan como tiron.
-    // Pone numero a P2/P4/P5: sin `memo`, cada delta repinta los 60 bloques del hilo.
+    // Coste de una rafaga de deltas. Se hidrata un hilo largo y se le inyectan deltas por el reducer REAL
+    // (`__mageDev.reduceEvent`), con un frame entre medias, como haria el stream de verdad. Mide el coste por
+    // delta y las tareas largas (>50 ms), que son las que se notan como tiron: sin `memo`, cada delta
+    // repinta los 60 bloques del hilo.
     name: '0.1: una rafaga de deltas no supera el presupuesto de frame',
     async run(page) {
-      // El estado se captura ANTES de abrir nada: restaurarlo al final se lleva por delante la pestaña
-      // y los bloques de golpe, sin dejar residuo para las comprobaciones siguientes.
-      //
-      // SELECTIVO, y esto no es un detalle: `getState()` entero cruzando el puente de CDP se serializa,
-      // y un `Set` del store vuelve como objeto plano (paso con `expandedRuns`, ya retirado: el primer
-      // `.has(...)` reventaba -> el ErrorBoundary se comia la app y TODO lo que corriera despues medía
-      // una pantalla de error). Se copia el mismo criterio que ya usaba la comprobacion de arrastre: solo
-      // las claves que esta prueba toca, y ninguna es un Set.
+      // El estado se captura ANTES de abrir nada: restaurarlo al final se lleva por delante la pestaña y los
+      // bloques de golpe. SELECTIVO: `getState()` entero cruza el puente de CDP serializado y un `Set` vuelve
+      // como objeto plano (su `.has(...)` revienta y el ErrorBoundary se come la app: ver
+      // docs/arquitectura/verificacion.md#invariantes-y-trampas). Solo las claves que se tocan, y ninguna es un Set.
       const previo = await page.evaluate(() => {
         const s = window.__mageDev.store.getState();
         return { tabs: s.tabs, activeTabId: s.activeTabId, splitLayout: s.splitLayout, sessionIdByChat: s.sessionIdByChat, blocksByChat: s.blocksByChat };
@@ -9840,13 +9737,11 @@ const CHECKS = [
     },
   },
   {
-    // 0.2 — Arranque hasta que el workbench monta. Lee la marca que pone App.tsx
-    // (WORKBENCH_MOUNTED_MARK) y la resta del inicio de la navegacion. No hace falta instrumentar el
-    // harness: el dato ya esta en la linea de tiempo de la pagina desde que arranco.
-    // AVISO al leer un rojo aqui: la PRIMERA pasada tras un `pnpm build` o un empaquetado mide la
-    // reoptimizacion de dependencias de Vite, no el arranque de Mage. Medido el 2026-09-03: 28.434 ms
-    // en frio y 1.258 ms en la pasada siguiente, sin tocar una linea. Si esta falla sola, re-ejecuta
-    // antes de investigar nada — y por eso el presupuesto es de 6 s y no de 2.
+    // Arranque hasta que el workbench monta. Lee la marca que pone App.tsx (WORKBENCH_MOUNTED_MARK) y la
+    // resta del inicio de la navegacion. AVISO al leer un rojo aqui: la PRIMERA pasada tras un `pnpm build`
+    // o un empaquetado mide la reoptimizacion de dependencias de Vite, no el arranque de Mage (28.434 ms en
+    // frio y 1.258 ms en la pasada siguiente). Si falla sola, re-ejecuta antes de investigar; por eso el
+    // presupuesto es de 6 s y no de 2.
     name: '0.2: el workbench monta dentro del presupuesto de arranque',
     async run(page) {
       const medido = await page.evaluate((markName) => {
@@ -9867,19 +9762,13 @@ const CHECKS = [
     },
   },
   {
-    // 0.3 — Guardar el estado del workspace no puede bloquear el proceso MAIN. Es la medida de P1, y va
-    // directa al canal en vez de por la UI: un cambio de pestaña acaba SIEMPRE en `StateSave`
-    // (`setActiveTab` -> `schedulePersist` -> `saveWorkspace`), asi que llamarlo mide exactamente el
-    // mismo camino sin depender de que haya dos pestañas ni de abrir un dialogo. Antes intentaba lo
-    // segundo y se rompia con el residuo de la comprobacion anterior: medir la causa es mas estable
-    // que reproducir el sintoma.
-    //
-    // Se mide con ida y vuelta de IPC y no con frames, y la razon importa: el renderer es OTRO proceso
-    // y sigue pintando aunque main este atascado; lo que se congela es todo lo que necesita a main.
-    // `loadConversationPrefs` es el handler mas barato y sin efectos que hay.
-    //
-    // Se reguarda el MISMO estado que ya habia (`loadWorkspace` -> `saveWorkspace`): no cambia nada en
-    // disco, y aun asi dispara el `refreshJumpList` que escanea el disco entero.
+    // Guardar el estado del workspace no puede bloquear el proceso MAIN. Va directa al canal en vez de por la
+    // UI: un cambio de pestaña acaba SIEMPRE en `StateSave` (`setActiveTab` -> `schedulePersist` ->
+    // `saveWorkspace`), asi que llamarlo mide el mismo camino sin depender de dos pestañas ni de un dialogo.
+    // Se mide con ida y vuelta de IPC y no con frames: el renderer es OTRO proceso y sigue pintando aunque
+    // main este atascado; lo que se congela es todo lo que necesita a main. `loadConversationPrefs` es el
+    // handler mas barato y sin efectos que hay. Se reguarda el MISMO estado que ya habia (`loadWorkspace` ->
+    // `saveWorkspace`): no cambia nada en disco, y aun asi dispara el `refreshJumpList` que escanea el disco entero.
     name: '0.3: guardar el estado del workspace no bloquea el proceso main',
     async run(page) {
       const medido = await page.evaluate(async (ventanaMs) => {
@@ -9910,17 +9799,12 @@ const CHECKS = [
     },
   },
   {
-    // La ventana de Mage NO puede tener scroll vertical de PAGINA: es una app de escritorio con
-    // paneles que scrollean por dentro, no un documento. Si el `<body>` desborda, la barra de estado y
-    // el prompt se van fuera de la vista.
-    //
-    // El sospechoso es la columna izquierda (`AccountRail`): su contenido crece con el USO —una entrada
-    // por cuenta— mientras el alto de la ventana no. El perfil aislado del harness no tiene NINGUNA
-    // cuenta, asi que el caso no aparece solo: se fuerza inyectandolas por el puente de desarrollo. Sin
-    // esto, la comprobacion pasaria en verde con el bug puesto.
-    //
-    // Se mide ANTES y DESPUES: si el rail desaparece al inyectar, el fallo es de render (lo comeria el
-    // ErrorBoundary) y no de layout — y conviene distinguirlo en vez de leer un `false` a secas.
+    // La ventana de Mage NO puede tener scroll vertical de PAGINA: es una app de escritorio con paneles que
+    // scrollean por dentro. Si el `<body>` desborda, la barra de estado y el prompt se van fuera de la vista.
+    // El sospechoso es la columna izquierda (`AccountRail`), que crece con una entrada por cuenta; el perfil
+    // aislado no tiene NINGUNA, asi que se fuerza inyectandolas por el puente de desarrollo (sin esto pasaria
+    // en verde con el bug puesto). Se mide ANTES y DESPUES: si el rail desaparece al inyectar, el fallo es de
+    // render (lo comeria el ErrorBoundary) y no de layout.
     name: 'Cascara: con muchas cuentas, el rail se las arregla solo y la pagina no scrollea',
     async run(page) {
       const RAIL = `[aria-label="${cssAttr(ui('accounts.rail.zoneTop'))}"]`;
@@ -9997,7 +9881,7 @@ const CHECKS = [
     },
   },
   {
-    // H4 — Al agotarse el uso, el chat tiene que OFRECER continuar en otra cuenta, no solo contar que
+    // Al agotarse el uso, el chat tiene que OFRECER continuar en otra cuenta, no solo contar que
     // se acabo. Se dispara por el reducer REAL (`__mageDev.reduceEvent`) con el mismo evento que manda
     // el CLI, y se comprueba las dos mitades: que aparece con un boton por cuenta destino con login, y
     // que se va al limpiar la marca. Lo segundo importa tanto como lo primero: un banner que se queda
@@ -10032,7 +9916,7 @@ const CHECKS = [
         await new Promise((resolve) => requestAnimationFrame(resolve));
         const antes = document.querySelectorAll('[role="status"]').length;
 
-        // P-028, 20: el CLI manda DOS avisos del mismo limite (el rechazado con hora y el `assistant` con
+        // El CLI manda DOS avisos del mismo limite (el rechazado con hora y el `assistant` con
         // texto). Tienen que quedar en UNA linea, en castellano, con el texto del CLI en el tooltip.
         const LINEA = window.__mageDev.t('chat.rateLimit.line');
         dev.store.setState((s) => dev.reduceEvent(s, tabId, { kind: 'rate_limit', summary: '', resetsAtMs: Date.now() + 60 * 60 * 1000 }));
@@ -10246,14 +10130,10 @@ const CHECKS = [
     },
   },
   {
-    // Peticion del usuario: etiquetas de informacion del chat encima del input, con el DIRECTORIO
-    // clicable "para ver los archivos que genera o acceder al scratchpad".
-    //
-    // Se comprueba lo que hace que sirvan: que estan ENCIMA del input (no dentro, donde competirian con
-    // los controles del mensaje), que la carpeta es la unica pulsable, y que su etiqueta dice algo
-    // — una conversacion sin friccion vive en un subdirectorio con nombre de UUID, y ahi el ultimo
-    // segmento no informa de nada.
-    //
+    // Etiquetas de informacion del chat con el DIRECTORIO clicable (para ver los archivos que genera o
+    // acceder al scratchpad). Se mide que estan junto al input sin competir con los controles del mensaje, que
+    // la carpeta es la unica pulsable y que su etiqueta dice algo (una conversacion temporal vive en un
+    // subdirectorio con nombre de UUID, y ahi el ultimo segmento no informa de nada).
     // NO se pulsa la carpeta: abriria el explorador de ficheros del sistema.
     name: 'Chat: la carpeta va en la fila de debajo del input (P-038) y es accionable, con la privacidad al lado (V3)',
     async run(page) {
@@ -10279,7 +10159,7 @@ const CHECKS = [
           cwd,
           hayFila: fila !== null,
           esSublinea: fila?.getAttribute('data-tab-subline') === 'true',
-          // La fila va DEBAJO de la caja del input (P-038), medido en pixeles y no por el orden del DOM.
+          // La fila va DEBAJO de la caja del input, medido en pixeles y no por el orden del DOM.
           debajoDelInput: fila !== null && editor !== null ? fila.getBoundingClientRect().top >= editor.parentElement.getBoundingClientRect().bottom - 1 : null,
           etiquetas,
           pulsables: etiquetas.filter((e) => e.pulsable).length,
@@ -10310,7 +10190,7 @@ const CHECKS = [
         todo.esSublinea &&
         todo.debajoDelInput === true &&
         // Cuenta + carpeta (el scratchpad no es un repositorio: sin rama; sin dato aún no hay % de contexto). Ni el
-        // modelo (D18) ni la privacidad, que se retiró.
+        // modelo ni la privacidad.
         todo.etiquetas.length === 2 &&
         // Solo la carpeta hace algo: un boton que no lleva a ningun sitio es una promesa rota.
         todo.pulsables === 1 &&
@@ -10322,10 +10202,10 @@ const CHECKS = [
     },
   },
   {
-    // P-026 3.5 (D25–D28): git en la fila del chat. El SCRIPT (no la app) monta un repo temporal con un
-    // commit, una segunda rama, un fichero cambiado y otro sin seguir; la pestaña apunta ahi. La carpeta
-    // no es de confianza en el perfil aislado, asi que primero tiene que salir el dialogo de siempre
-    // (D28) y solo al confiar aparecen los chips. Nunca se envia nada y nunca se cambia de rama de verdad.
+    // Git en la fila del chat. El SCRIPT (no la app) monta un repo temporal con un commit, una segunda rama,
+    // un fichero cambiado y otro sin seguir; la pestaña apunta ahi. La carpeta no es de confianza en el
+    // perfil aislado, asi que primero tiene que salir el dialogo de confianza y solo al confiar aparecen los
+    // chips. Nunca se envia nada y nunca se cambia de rama de verdad.
     name: '3.5: git: la rama y +N −M salen al confiar, el cambio de rama se bloquea sucio y «Pedir commit al agente» no envía',
     async run(page) {
       const repo = createTempGitRepo();
@@ -10351,7 +10231,7 @@ const CHECKS = [
           return {
             rama: rama?.textContent?.trim() ?? null,
             cambios: document.querySelector('[data-git-diff]')?.textContent?.trim() ?? null,
-            // «Pedir commit al agente» vive en el menú «+»: el botón suelto ya no existe en la página.
+            // «Pedir commit al agente» vive en el menú «+»: no hay botón suelto en la página.
             botonSuelto: document.querySelectorAll('[data-git-commit]').length,
           };
         });
@@ -10543,8 +10423,8 @@ const CHECKS = [
     },
   },
   {
-    // G13: un cambio de rama que main rechaza (la rama se borró tras abrir el menú) se ve UNA sola vez, como
-    // aviso: ya no hay chip rojo duplicado junto a la rama. El fallo pasa por `git:action` real.
+    // Un cambio de rama que main rechaza (la rama se borró tras abrir el menú) se ve UNA sola vez, como
+    // aviso, sin chip rojo duplicado junto a la rama. El fallo pasa por `git:action` real.
     name: 'G13 selector: un cambio de rama que falla se ve una sola vez',
     async run(page) {
       const rig = createGitSelectorRig();
@@ -10773,9 +10653,9 @@ const CHECKS = [
     },
   },
   {
-    // Grupo D (PR como Claude Desktop): con MAGE_GH_FAKE=1 main contesta con un `gh` FALSO en proceso
+    // PR como Claude Desktop: con MAGE_GH_FAKE=1 main contesta con un `gh` FALSO en proceso
     // (src/main/gh/ghFakeRunner.ts), nunca el real. El repo temporal tiene un remoto de github.com y esta
-    // en `main`, que en el falso no tiene PR: la barra no pinta nada (ya no hay «Crear PR»). Despues un
+    // en `main`, que en el falso no tiene PR: la barra no pinta nada (no hay «Crear PR»). Despues un
     // `gh pr create` falso con la URL en su resultado vincula el PR #7 a la pestaña, la ✕ lo quita, y en
     // una rama sin sesion de gh sale el aviso, que se descarta para siempre.
     name: 'Grupo D: la URL de gh pr create vincula el PR y el aviso de gh se descarta',
@@ -10833,7 +10713,7 @@ const CHECKS = [
     },
   },
   {
-    // Grupo D: en una rama con PR abierto (el #7 del `gh` falso: borrador, un check roto y otro en
+    // En una rama con PR abierto (el #7 del `gh` falso: borrador, un check roto y otro en
     // marcha) la pestaña lo vincula sola, la barra enseña sus cuentas, y relanzar, cancelar y el
     // auto-merge piden confirmacion antes de llegar al runner falso (que cambia de estado al recibirlos).
     name: 'Grupo D: la barra del PR enseña sus checks y relanzar, cancelar y el auto-merge piden confirmación',
@@ -10883,7 +10763,7 @@ const CHECKS = [
     },
   },
   {
-    // Q08 (panel de PR, F5.5), con el montaje de «Grupo D» (repo temporal con remoto github.com/acme/demo y el
+    // Panel de PR, con el montaje de la comprobacion anterior (repo temporal con remoto github.com/acme/demo y el
     // `gh` FALSO de MAGE_GH_FAKE=1): el repo de la pestaña lista su PR #7 (borrador; «Abiertas» incluye borradores) y
     // al elegirla abre su detalle.
     name: 'Q08: el panel lista la PR #7 del repo y abre su detalle',
@@ -10924,7 +10804,7 @@ const CHECKS = [
     },
   },
   {
-    // Q08: dos PR #7 de repos distintos (acme/demo y acme/otro) se vinculan a la misma conversacion y no se
+    // Dos PR #7 de repos distintos (acme/demo y acme/otro) se vinculan a la misma conversacion y no se
     // pisan: cada una con su titulo, su detalle y sus comentarios.
     name: 'Q08: dos PR #7 de repos distintos no se pisan',
     async run(page) {
@@ -10956,7 +10836,7 @@ const CHECKS = [
     },
   },
   {
-    // Q08: una accion con el head cambiado no escribe nada y lo dice. El head «visto» se falsea en la store (el
+    // Una accion con el head cambiado no escribe nada y lo dice. El head «visto» se falsea en la store (el
     // del detalle cargado) y la accion de la store lo manda como `expectedHeadSha`: main lo compara con el del `gh`
     // falso y contesta `conflict`.
     name: 'Q08: una acción con el head cambiado no escribe y lo dice',
@@ -10988,7 +10868,7 @@ const CHECKS = [
     },
   },
   {
-    // Q08: fusionar. En acme/otro el rebase no esta permitido (lo dice el `gh` falso): «Fusionar ▾» ofrece solo
+    // Fusionar. En acme/otro el rebase no esta permitido (lo dice el `gh` falso): «Fusionar ▾» ofrece solo
     // squash y merge, pide confirmacion en linea y, al confirmar, la PR sale fusionada tras recargar. El cierre del
     // montaje la reabre en el falso para no dejarlo fusionado.
     name: 'Q08: fusionar solo ofrece las estrategias del repo y pide confirmación',
@@ -11016,7 +10896,7 @@ const CHECKS = [
     },
   },
   {
-    // Q08: «Abrir en el panel» de la barra compacta abre el panel de PR con el detalle de la PR de la barra.
+    // «Abrir en el panel» de la barra compacta abre el panel de PR con el detalle de la PR de la barra.
     name: 'Q08: Abrir en el panel desde la barra',
     async run(page) {
       return withQ08Panel(page, async () => {
@@ -11032,7 +10912,7 @@ const CHECKS = [
     },
   },
   {
-    // Grupo D, bloque 3 (worktrees como Claude Desktop), con el git REAL en un repo temporal y sin enviar
+    // Worktrees como Claude Desktop, con el git REAL en un repo temporal y sin enviar
     // nada: en una conversacion nueva en la raiz del repo la casilla «Worktree» sale marcada; el worktree
     // se crea por el mismo IPC que usa el arranque de la sesion; dentro, la fila enseña el chip y bloquea
     // el cambio de rama; y archivar (cerrar la pestaña) lo borra limpio y lo conserva con cambios.
@@ -11096,14 +10976,11 @@ const CHECKS = [
     },
   },
   {
-    // Peticion del usuario: "tests para generar todos los tipos de artifacts que puede generar Claude y
-    // probar como se ven y como se interactua con ellos". Las FORMAS se cubren en los tests puros
-    // (artifactView.test.ts); aqui se comprueba lo que aquellos no pueden: que la tarjeta las PINTA
-    // bien y que sus controles responden.
-    //
-    // Se inyecta una galeria con las siete formas de golpe, en el hilo y en el panel nuevo. NO se pulsa
-    // "Abrir": abriria una ventana de verdad contra claude.ai con la sesion de una cuenta real. Si se
-    // pulsa lo que no sale de la app: "Copiar enlace" y el desplegable de elegir cuenta.
+    // Todos los tipos de artifact que puede generar Claude. Las FORMAS se cubren en los tests puros
+    // (artifactView.test.ts); aqui, que la tarjeta las PINTA bien y que sus controles responden. Se inyecta
+    // una galeria con las siete formas, en el hilo y en el panel. NO se pulsa "Abrir": abriria una ventana
+    // contra claude.ai con la sesion de una cuenta real. Si se pulsa lo que no sale de la app: "Copiar
+    // enlace" y el desplegable de elegir cuenta.
     name: 'Artifacts: la tarjeta cubre todas las formas y sus controles responden',
     async run(page) {
       const previo = await page.evaluate(() => {
@@ -11182,13 +11059,10 @@ const CHECKS = [
         if (trasCopiar.length > 0) break;
         await page.waitForTimeout(50);
       }
-      // Se SONDEA el portapapeles en vez de leerlo una vez. `writeText` ya resolvio —la app solo pinta
-      // "Copiado" en el `.then()`, nunca antes—, pero la lectura posterior salia vacia: el portapapeles
-      // es un recurso EXCLUSIVO del SO y cualquier proceso que lo toque entre medias gana la carrera
-      // (mismo motivo documentado en la comprobacion de copiar del hilo). Una lectura unica convertia
-      // eso en un fallo rojo que no era de la app.
-      // Desde que la sesion por defecto solo concede ESCRIBIR en el portapapeles, la ventana de Mage ya no puede leerlo
-      // (`readText` se rechaza): se cuenta como «no disponible» y no se reintenta. La copia la sigue probando «Copiado».
+      // Se SONDEA el portapapeles en vez de leerlo una vez: el del SO es un recurso EXCLUSIVO y cualquier
+      // proceso que lo toque entre medias gana la carrera (una lectura unica seria un rojo que no es de la
+      // app). La sesion por defecto solo concede ESCRIBIR en el portapapeles: `readText` se rechaza y se
+      // cuenta como «no disponible» sin reintentar. La copia la sigue probando «Copiado».
       let portapapeles = '';
       for (let i = 0; i < 20; i += 1) {
         const leido = await page.evaluate(() => navigator.clipboard.readText().catch(() => null));
@@ -11262,12 +11136,9 @@ const CHECKS = [
         enElHilo.conFicheroLocal === 6 &&
         enElHilo.copiar === 7 &&
         trasCopiar.includes(ui('chat.copy.copied')) &&
-        // El portapapeles del SO NO puede ser el criterio, por lo mismo que ya documenta 2.9.b: en
-        // Windows es un recurso EXCLUSIVO y cualquier proceso que lo tenga abierto hace que la
-        // escritura no aterrice, en silencio. Medido el 2026-09-21: las DOS comprobaciones de
-        // portapapeles leyeron '' en la misma tanda, y el portapapeles del SO estaba vacio tambien
-        // desde fuera de la app.
-        //
+        // El portapapeles del SO NO puede ser el criterio: en Windows es un recurso EXCLUSIVO y cualquier
+        // proceso que lo tenga abierto hace que la escritura no aterrice, en silencio (se midieron las DOS
+        // comprobaciones de portapapeles leyendo '' en la misma tanda, con el del SO vacio tambien desde fuera).
         // Lo que SI prueba que la copia funciona es que el boton pase a "Copiado": `ArtifactCard.tsx`
         // solo lo pinta dentro del `.then()` de `writeText`, nunca antes. Asi que si el SO deja leer,
         // se exige que sea la URL del artifact; si devuelve vacio, se anota en el detalle y no se
@@ -11281,14 +11152,10 @@ const CHECKS = [
     },
   },
   {
-    // Reporte del usuario: "cuando abro una conversacion que tiene bastante, las pestañas de contexto,
-    // MCP y logs me salen vacias". La causa: esos paneles miraban `sessionIdByChat` —sesiones VIVAS— y
-    // en Mage la sesion arranca perezosa, asi que una conversacion recien abierta del historial tiene
-    // el .jsonl entero leido y ninguna sesion viva. Contestaban "Sin conversacion activa" encima de una
-    // conversacion abierta y llena.
-    //
-    // Se monta justo ese estado: pestaña con `resumeSessionId` y SIN entrada en `sessionIdByChat`, con
-    // la transcripcion ya cargada en su store. Es el unico estado donde el bug se ve.
+    // Los paneles de contexto, MCP y logs de una conversacion recien abierta del historial no salen vacios:
+    // la sesion arranca perezosa, asi que hay transcripcion leida y ninguna sesion viva, y esos paneles no
+    // pueden depender de `sessionIdByChat`. Se monta ese estado: pestaña con `resumeSessionId` y SIN entrada
+    // en `sessionIdByChat`, con la transcripcion ya cargada en su store.
     name: 'Inspector: una conversacion reabierta sin sesion viva no dice que no hay conversacion',
     async run(page) {
       const previo = await page.evaluate(() => {
@@ -11371,14 +11238,10 @@ const CHECKS = [
     },
   },
   {
-    // Reporte del usuario: "el drawer izquierdo saca scroll vertical, SOLO en modo ventana". La
-    // comprobacion que ya habia media con la ventana como la deja el harness (grande), asi que el caso
-    // no aparecia. Aqui se ENCOGE el viewport a tamanos de ventana reales y pequenos, que es la
-    // condicion exacta del reporte, y ademas se dice QUE elemento desborda — un `true/false` manda a
-    // buscar el bug a ciegas.
-    //
-    // Dos tamanos, porque los dos reportes lo fueron: una ventana BAJA (el alto es lo que aprieta a las
-    // columnas de iconos) y una ESTRECHA (el ancho es lo que aprieta a los paneles del dock).
+    // El drawer izquierdo no saca scroll vertical en modo ventana. El harness deja la ventana grande, asi que
+    // aqui se ENCOGE el viewport a tamanos de ventana reales y pequenos y se dice QUE elemento desborda (un
+    // `true/false` manda a buscar el bug a ciegas). Dos tamanos: una ventana BAJA (el alto aprieta a las
+    // columnas de iconos) y una ESTRECHA (el ancho aprieta a los paneles del dock).
     name: 'Cascara: en ventana pequena la pagina no saca scroll',
     async run(page) {
       const previo = page.viewportSize();
@@ -11431,15 +11294,11 @@ const CHECKS = [
     },
   },
   {
-    // El reporte que reaparecio DOS veces despues de "arreglado": «el drawer izquierdo es mas grande a
-    // lo vertical, haciendo que aparezca un scroll de toda la app». Las dos veces se midio lo que NO
-    // era: las columnas de iconos. El culpable es otro y esta comprobacion es su reproduccion exacta —
-    // las DOS zonas del borde izquierdo abiertas y un `splitPx` guardado con la ventana GRANDE, que es
-    // lo que pasa en cuanto alguien ajusta el reparto maximizado y luego restaura la ventana.
-    //
-    // Con la zona 'a' declarada `flex: 0 0 <splitPx>`, ese envoltorio se quedaba clavado a 700 px en un
-    // borde de 500: la caja del borde si encogia, pero su CONTENIDO desbordaba, y un desborde visible
-    // amplia el area scrollable del DOCUMENTO. De ahi la barra en la pagina entera.
+    // Scroll de toda la app por el drawer izquierdo: no son las columnas de iconos. Reproduccion exacta: las
+    // DOS zonas del borde izquierdo abiertas y un `splitPx` guardado con la ventana GRANDE (lo que pasa al
+    // ajustar el reparto maximizado y restaurar la ventana). Con la zona 'a' declarada `flex: 0 0 <splitPx>`
+    // el envoltorio se quedaba clavado a 700 px en un borde de 500: la caja encogia pero su CONTENIDO
+    // desbordaba, y un desborde visible amplia el area scrollable del DOCUMENTO.
     name: 'Cascara: el drawer izquierdo con un reparto heredado de una ventana grande no desborda',
     async run(page) {
       const previo = page.viewportSize();
@@ -11566,8 +11425,7 @@ const CHECKS = [
     },
   },
   {
-    // Panel "Herramientas": el CLI manda la lista completa en el `session_init` y hasta ahora Mage se
-    // quedaba solo con el numero — que ademas no leia nadie. Se inyecta por el reducer REAL con el
+    // Panel "Herramientas": el CLI manda la lista completa en el `session_init`. Se inyecta por el reducer REAL con el
     // mismo evento que manda el CLI y se comprueba lo que hace el panel: agrupar por origen (nativas
     // primero, luego un grupo por servidor MCP) y filtrar por el nombre COMPLETO.
     name: 'Inspector: el panel de Herramientas agrupa por origen y filtra',
@@ -11590,7 +11448,7 @@ const CHECKS = [
             tools: ['Read', 'Bash', 'mcp__database__run_query', 'mcp__playwright__browser_click'],
             mcpServers: [],
             slashCommands: [],
-            // P-026 2.6: lo que cargo la sesion, con la forma medida en 2.1.283.
+            // Lo que cargo la sesion, con la forma medida en 2.1.283.
             skills: ['obsidian:obsidian-cli', 'caveman'],
             plugins: [{ name: 'obsidian', source: 'obsidian@obsidian-skills' }],
             pluginErrors: [],
@@ -11600,7 +11458,7 @@ const CHECKS = [
       await page.waitForTimeout(CONFIG.settleMs);
 
       // Los paneles del dock son BOTONES con `aria-label`, no `role="tab"` — mismo selector que usa la
-      // comprobacion de 2.9.b para los tres iconos de aquella ronda.
+      // comprobacion de las tres vistas del dock.
       const boton = page.getByRole('button', { name: ui('menu.panel.tools'), exact: true }).first();
       const enElInspector = await boton.isVisible().catch(() => false);
       // Contrato de `reconcileLayoutWithRegistry`: un id nuevo aparece pero NO se abre solo. Si esto
@@ -11620,7 +11478,7 @@ const CHECKS = [
           // Las cabeceras de grupo, en el ORDEN en que se pintan: nativas primero y los servidores
           // en alfabetico. Es lo unico que distingue "agrupa" de "lista todo junto".
           grupos: texto.split('\n').filter((line) => /^[A-Za-z-]+ \(\d+\)$/.test(line.trim()) && !/^(plugins|skills) /i.test(line.trim())).map((line) => line.trim()),
-          // P-026 2.6: skills y plugins de la sesion, plegados con su recuento.
+          // Skills y plugins de la sesion, plegados con su recuento.
           extensiones: [...(panel?.querySelectorAll('[data-session-extensions] summary') ?? [])].map((n) => (n.textContent ?? '').trim()),
           // El nombre completo tiene que seguir estando (es el que se copia para una regla de permisos),
           // aunque dentro de su grupo se pinte el corto.
@@ -11646,7 +11504,7 @@ const CHECKS = [
     },
   },
   {
-    // F1.1 (#1): el aviso de «Omitir permisos» es de la ACTIVACION, no de la visita. Se activa en A, se
+    // El aviso de «Omitir permisos» es de la ACTIVACION, no de la visita. Se activa en A, se
     // pasa a B y se vuelve a A, y se abre una C que ya venia en ese modo (como al restaurar o reabrir):
     // solo la activacion avisa. Desactivar y reactivar es una activacion nueva.
     name: 'F1.1 #1: omitir permisos avisa al activarlo, no al volver al chat ni al abrir uno que ya lo tenía',
@@ -11674,7 +11532,7 @@ const CHECKS = [
     },
   },
   {
-    // F1.2 (#14): un aviso de sistema largo (ruta de 300 caracteres sin espacios y un parrafo) no puede
+    // Un aviso de sistema largo (ruta de 300 caracteres sin espacios y un parrafo) no puede
     // desbordar el chat: ni scroll horizontal ni texto por fuera, en ventana estrecha y con zoom.
     name: 'F1.2 #14: los avisos largos no desbordan el chat estrecho ni con zoom',
     async run(page) {
@@ -11694,7 +11552,7 @@ const CHECKS = [
       const measureOne = async (text, edge) => {
         await page.evaluate((where) => {
           const scroller = document.querySelector('[data-pane-tab-id] .overflow-y-auto');
-          // Subir como un usuario (rueda): un scroll por programa ya no suelta el final y el hilo volvería abajo al cambiar el tamaño.
+          // Subir como un usuario (rueda): un scroll por programa no suelta el final y el hilo volvería abajo al cambiar el tamaño.
           if (where === 'top') scroller.dispatchEvent(new WheelEvent('wheel', { deltaY: -100 }));
           scroller.scrollTop = where === 'top' ? 0 : scroller.scrollHeight;
         }, edge);
@@ -11724,7 +11582,7 @@ const CHECKS = [
     },
   },
   {
-    // F1.3 (#15): «Buscar actualizaciones» cruza el IPC hasta main y el estado vuelve por la difusion a
+    // «Buscar actualizaciones» cruza el IPC hasta main y el estado vuelve por la difusion a
     // las ventanas. En dev main contesta con su motivo (no hay updater); una version lista se abre en el
     // dialogo de siempre. Abre Configuración y la deja cerrada (la cierra «Ver y reiniciar»).
     name: 'F1.3 #15: Buscar actualizaciones responde con su estado y una versión lista abre su diálogo',
@@ -11751,7 +11609,7 @@ const CHECKS = [
     },
   },
   {
-    // F1.4 (#18): una cuenta de Claude sin login válido, la principal incluida, ofrece iniciar sesión
+    // Una cuenta de Claude sin login válido, la principal incluida, ofrece iniciar sesión
     // otra vez desde el sidebar. NO se pulsa: lanzaria el login real del CLI y abriria el navegador.
     name: 'F1.4 #18: una cuenta de Claude caducada ofrece iniciar sesión sin recrearla',
     async run(page) {
@@ -11784,8 +11642,8 @@ const CHECKS = [
     },
   },
   {
-    // F1.5 (#47 y #22): arrastres REALES sobre la barra de pestañas. #47: soltar C sobre la mitad
-    // izquierda de A la pone delante en la misma barra. #22: dividir y luego soltar la pestaña del panel
+    // Arrastres REALES sobre la barra de pestañas. Soltar C sobre la mitad
+    // izquierda de A la pone delante en la misma barra. Dividir y luego soltar la pestaña del panel
     // nuevo sobre la barra del otro la reúne: vuelve a haber un solo panel, sin duplicados y con ella activa.
     name: 'F1.5 #47 #22: la barra de pestañas reordena y reúne paneles al soltar una pestaña',
     async run(page) {
@@ -11818,7 +11676,7 @@ const CHECKS = [
     },
   },
   {
-    // F1.6 (#24): el ⏎ del prompt es un botón que envía con la misma acción que Enter. El envío se
+    // El ⏎ del prompt es un botón que envía con la misma acción que Enter. El envío se
     // sustituye por un espía (ninguna comprobación salvo la última lanza un turno) y se restaura.
     name: 'F1.6 #24: el botón de enviar envía una vez, y vacío no se puede pulsar',
     async run(page) {
@@ -11849,7 +11707,7 @@ const CHECKS = [
     },
   },
   {
-    // F1.7 (#26): Actividad nunca es una superficie muda. En vivo, con el panel a la DERECHA y ABAJO, se
+    // Actividad nunca es una superficie muda. En vivo, con el panel a la DERECHA y ABAJO, se
     // ven sus filas con altura real; con una conversación reabierta que aún lee su transcripción dice
     // «cargando», y si la lectura falla, el motivo (no «sin actividad»). El panel vuelve a su sitio.
     name: 'F1.7 #26: Actividad muestra datos a la derecha y abajo, y carga o error en una conversación reabierta',
@@ -12052,7 +11910,7 @@ const CHECKS = [
       await page.evaluate(() => { const element = document.querySelector('[data-pane-tab-id] [data-chat-scroller]'); element.scrollTop = element.scrollHeight; element.dispatchEvent(new Event('scroll')); });
       await injectPermissionRequest(page, ASK_USER_QUESTION_INPUT, 'vg-tail-question');
       await waitForDockReady(page, '[data-question-dock="true"]');
-      // Espera por condición (V7): el re-anclaje sigue al dock y al pie mientras animan; se da por perdido al agotar el plazo.
+      // Espera por condición: el re-anclaje sigue al dock y al pie mientras animan; se da por perdido al agotar el plazo.
       const alFondo = await page
         .waitForFunction(() => { const element = document.querySelector('[data-pane-tab-id] [data-chat-scroller]'); return element !== null && element.scrollHeight - element.scrollTop - element.clientHeight <= 3; }, null, { timeout: CONFIG.actionTimeoutMs })
         .then(() => true, () => false);
@@ -12074,7 +11932,7 @@ const CHECKS = [
       await injectPermissionRequest(page, ASK_USER_QUESTION_INPUT, 'vg-other-keyboard');
       await waitForDockReady(page, '[data-question-dock="true"]');
       const dock = page.locator('[data-question-dock="true"]'); await dock.focus();
-      // P-038 V5: sin resaltado al abrir; la primera ↓ marca la opción 1, así que «Otra cosa» está a options.length + 1.
+      // Sin resaltado al abrir; la primera ↓ marca la opción 1, así que «Otra cosa» está a options.length + 1.
       for (let i = 0; i <= ASK_USER_QUESTION_INPUT.questions[0].options.length; i++) await page.keyboard.press('ArrowDown');
       const other = await dock.getByRole('textbox', { name: ui('prompt.question.other') }).evaluate(element => element === document.activeElement);
       await page.keyboard.press('ArrowUp');
@@ -12082,7 +11940,7 @@ const CHECKS = [
       return { ok: other && back, detail: JSON.stringify({ otherFocused: other, backToOptions: back }) };
     },
   },
-  // --- P-038: parches de la 0.1.5 (lista del usuario del 2026-11-09) ---------------------------------------------
+  // --- Ajustes finos del chat y del input --------------------------------------------------------------------
   {
     name: 'P-038 V5: preguntas con pasos clicables, «Otra cosa» como fila y nada resaltado al abrir',
     async run(page) {
@@ -12337,7 +12195,7 @@ const CHECKS = [
     },
   },
   {
-    // Informe del usuario (10-11): «al volver a un chat no siempre vuelve al final, a veces se queda por medio». Al
+    // Al volver a un chat largo tiene que quedarse en el final, no por medio. Al
     // remontar la lista, Virtuoso corrige el scroll al medir filas de alturas muy distintas, y ese scroll SIN gesto
     // despegaba el final. Se va y se vuelve cinco veces (es intermitente) y se mide pasado el asentamiento.
     name: 'P-038: al volver a un chat largo se queda en el final, no por medio',
@@ -12432,7 +12290,7 @@ const CHECKS = [
     },
   },
   {
-    // P-038: al subir en el hilo sale, centrado justo encima del input, un botón que lleva al final y vuelve a seguirlo.
+    // Al subir en el hilo sale, centrado justo encima del input, un botón que lleva al final y vuelve a seguirlo.
     name: 'P-038: subir en el hilo enseña «Ir al final» centrado sobre el input y pulsarlo lleva al final',
     async run(page) {
       await openTemporaryConversation(page);
@@ -12462,8 +12320,7 @@ const CHECKS = [
     },
   },
   {
-    // P-038 (captura del usuario, 10-11): con 5h al 43 % y 7d al 80 %, el aviso iba delante de la de 5h y el texto del
-    // consumo quedaba más alto que el resto de la barra. El aviso va con SU ventana y todo centrado en la misma línea.
+    // Con 5h al 43 % y 7d al 80 %, el aviso va con SU ventana y todo centrado en la misma línea de la barra.
     name: 'P-038: barra de estado: el aviso va con su ventana y el consumo, alineado con el resto',
     async run(page) {
       const previo = await page.evaluate(() => window.__mageDev.store.getState().accounts);
@@ -12523,7 +12380,7 @@ const CHECKS = [
             ],
           });
         });
-        // Los grupos del lateral nacen desplegados (U-A4); si no lo estuviera, se despliega el de la carpeta de las filas.
+        // Los grupos del lateral nacen desplegados; si no lo estuviera, se despliega el de la carpeta de las filas.
         await page.locator('[data-project-key$="/vg-cuenta"]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
         if ((await page.locator('[data-history-session="vg-cuenta-desconocida"]').count()) === 0) await page.locator('[data-project-key$="/vg-cuenta"]').click();
         await page.locator('[data-history-session="vg-cuenta-desconocida"]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
@@ -13125,9 +12982,9 @@ const CHECKS = [
     },
   },
   {
-    // U-A5 (punto 9): las carpetas solo cambian de orden si las mueve el usuario. Tres carpetas A > B > C por recencia;
+    // Las carpetas solo cambian de orden si las mueve el usuario. Tres carpetas A > B > C por recencia;
     // al hacer a C la más reciente el orden NO cambia; Alt+↑ sube C una posición y el orden queda en disco. El arrastre
-    // con el ratón NO se simula por CDP: va a la lista manual del informe.
+    // con el ratón NO se simula por CDP: es manual.
     name: 'Lateral: las carpetas no se reordenan solas y se mueven arrastrando o con Alt+↑/↓',
     async run(page) {
       const previo = await page.evaluate(() => {
@@ -13218,7 +13075,7 @@ const CHECKS = [
         const store = window.__mageDev.store;
         store.setState({ blocksByChat: { ...store.getState().blocksByChat, [tabId]: [{ kind: 'system', id: 'vg-recreated', text: notice }] } });
       }, { tabId, notice });
-      // Con la lista virtual la fila se monta un fotograma después: se espera por condición (V6).
+      // Con la lista virtual la fila se monta un fotograma después: se espera por condición.
       const visible = await page.getByText(notice, { exact: true }).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs }).then(() => true, () => false);
       await page.evaluate(id => window.__mageDev.store.getState().closeTab(id), tabId);
       return { ok: visible, detail: 'Aviso sintético visible; recuperación y cableado cubiertos con fixtures main/store.' };
@@ -13322,8 +13179,8 @@ const CHECKS = [
     },
   },
   {
-    // Punto 21: reordenar iconos dentro de su propia zona. Antes soltar un icono en su propio grupo lanzaba
-    // una excepcion (`ya esta en ...`). Con `DragEvent` sintetico se suelta el ultimo icono de una zona
+    // Reordenar iconos dentro de su propia zona no lanza excepcion (`ya esta en ...`). Con `DragEvent`
+    // sintetico se suelta el ultimo icono de una zona
     // sobre la mitad de arriba del primero: el orden cambia, no hay error de pagina, y se vuelve a soltar
     // al final para dejar el layout como estaba. El gesto real con el raton sigue siendo manual.
     name: 'Stripe: soltar un icono sobre otro de su zona lo reordena sin error',
@@ -13368,7 +13225,7 @@ const CHECKS = [
     },
   },
   {
-    // Cursor de mano sobre lo clicable (revision 0.1.1, punto 4): Tailwind v4 quito `cursor: pointer` del
+    // Cursor de mano sobre lo clicable: Tailwind v4 quito `cursor: pointer` del
     // preflight y la regla global vive en `@layer base`. Se mide el cursor CALCULADO: un boton habilitado
     // y un icono de la stripe dicen `pointer`; uno deshabilitado NO; y una utilidad `cursor-not-allowed`
     // sigue mandando sobre la regla global (si la regla estuviera fuera de capa, la aplastaria).
@@ -13398,16 +13255,12 @@ const CHECKS = [
     },
   },
   {
-    // Iconografia: NINGUN emoji de color en la interfaz. El repo ya declaraba la regla por escrito en
-    // `panelRegistry.ts` y en `toolClassify.ts` ("MONOCROMO a proposito… un emoji de color se sale de
-    // la paleta del tema y no conmuta con el"), y estaba incumplida en ~70 sitios del renderer.
-    //
-    // Se mide sobre el DOM REAL y no con un grep del codigo a proposito: un emoji puede llegar a la
-    // pantalla desde una plantilla, una constante compartida o un texto del propio CLI, y lo que
-    // importa es lo que ve el usuario. Se recorren los nodos de TEXTO —no `innerText` del body, que
-    // duplicaria cada nodo por cada ancestro— y se ignoran a conciencia las dos fuentes legitimas:
-    // el contenido que llega del agente (transcripcion, mensajes) y los favicon de artifact, que son
-    // datos del artifact publicado y no iconografia de Mage.
+    // Iconografia: NINGUN emoji de color en la interfaz (la regla esta en `panelRegistry.ts` y en
+    // `toolClassify.ts`: se salen de la paleta del tema y no conmutan con el). Se mide sobre el DOM REAL y
+    // no con un grep: un emoji puede llegar desde una plantilla, una constante compartida o un texto del
+    // CLI. Se recorren los nodos de TEXTO (no `innerText` del body, que duplicaria cada nodo por cada
+    // ancestro) y se ignoran las dos fuentes legitimas: el contenido que llega del agente y los favicon de
+    // artifact, que son datos del artifact publicado.
     name: 'Iconos: la interfaz no usa ni un emoji de color',
     async run(page) {
       const medido = await page.evaluate(() => {
@@ -13486,10 +13339,8 @@ const CHECKS = [
     },
   },
   {
-    // H2: la burbuja del usuario se pintaba en PLANO (`whitespace-pre-wrap`), asi que un `**negrita**`
-    // o un bloque de codigo enviados se veian en crudo (reporte del usuario). Decision del usuario
-    // (2026-09-09): tiene que renderizar Markdown, igual que el mensaje del agente.
-    // Se mide en el DOM: los elementos que el Markdown produce EXISTEN y los delimitadores literales
+    // La burbuja del usuario renderiza Markdown (no va en PLANO con `whitespace-pre-wrap`), igual que el
+    // mensaje del agente. Se mide en el DOM: los elementos que el Markdown produce EXISTEN y los delimitadores literales
     // NO estan. Un solo `includes('**')` no bastaria — el texto plano tambien pasaria si hubiera
     // <strong> por otro motivo.
     name: 'H2: el mensaje del usuario renderiza Markdown en la burbuja',
@@ -13540,17 +13391,12 @@ const CHECKS = [
     },
   },
   {
-    // 4.3 de la auditoria: con el workspace dividido, el panel NO enfocado se quedaba con el chat
-    // VACIO aunque su conversacion tuviera historial en disco. La causa era 4.1: habia UN solo store de
-    // transcripcion siguiendo a `activeTabId`, asi que la hidratacion del panel no enfocado comparaba
-    // `lastParams.sessionId` (la del panel enfocado) con la suya, no coincidian nunca y salia por su
-    // guard. Ahora hay un store por pestaña.
-    //
-    // Se monta el unico estado donde el bug se ve: DOS conversaciones reanudadas (con `resumeSessionId`
-    // y sin sesion viva) en dos paneles, cada una con SU transcripcion cargada en SU store. La medida es
-    // que los dos paneles pintan bloques — con el store global, el no enfocado marcaba 0.
-    // Va la ULTIMA: deja dos paneles montados a mitad de la prueba, y con dos paneles los localizadores
-    // de prompt de cualquier otra comprobacion dejarian de ser unicos.
+    // Con el workspace dividido, el panel NO enfocado pinta su chat aunque no tenga sesion viva: hay un
+    // store de transcripcion por pestaña (con uno global que siguiera a `activeTabId`, la hidratacion del
+    // panel no enfocado comparaba el `sessionId` del enfocado con el suyo y salia por su guard). Se montan
+    // DOS conversaciones reanudadas (con `resumeSessionId` y sin sesion viva) en dos paneles, cada una con
+    // SU transcripcion en SU store; ambos paneles tienen que pintar bloques. Va la ULTIMA: con dos paneles
+    // montados, los localizadores de prompt de otras comprobaciones dejarian de ser unicos.
     name: '4.3: en un split, los DOS paneles hidratan su conversacion reanudada',
     state: { tabs: 1 },
     async run(page) {
@@ -13571,7 +13417,7 @@ const CHECKS = [
       const tabB = await page.evaluate(() => window.__mageDev.store.getState().activeTabId);
 
       // Las dos como conversaciones REABIERTAS del historial: `resumeSessionId` puesto y ninguna
-      // sesion viva. Y se dividen por la accion del store (el arrastre real ya lo cubre la #38).
+      // sesion viva. Y se dividen por la accion del store (el arrastre real lo cubre otra comprobacion).
       await page.evaluate((p) => {
         const dev = window.__mageDev;
         dev.store.setState((s) => ({
@@ -13685,9 +13531,9 @@ const CHECKS = [
     },
   },
   {
-    // Grupo F (0.1.2, respuesta 19): Configuracion › Versiones abre la pseudo-pestaña de novedades
-    // en la version instalada, sin prompt, con el menu lateral de versiones; elegir otra la cambia, y al
-    // cerrarla se DESMONTA (error n.º 6 de la skill). Llega y se va sin dialogo ni pestaña de mas.
+    // Configuracion › Versiones abre la pseudo-pestaña de novedades en la version instalada, sin prompt, con
+    // el menu lateral de versiones; elegir otra la cambia, y al cerrarla se DESMONTA. Llega y se va sin
+    // dialogo ni pestaña de mas.
     name: 'Grupo F: Ajustes › Versiones abre la pestaña de novedades sin prompt',
     async run(page) {
       await openSettingsDialog(page);
@@ -13731,9 +13577,9 @@ const CHECKS = [
     },
   },
   {
-    // Notas de version (0.1.4): la seccion 0.1.4 sale en el idioma de la interfaz. En «en» lleva
+    // Notas de version: la seccion 0.1.4 sale en el idioma de la interfaz. En «en» lleva
     // el subtitulo «Added» y la primera viñeta inglesa; en «es», «Añadido» y la castellana. Cierra la
-    // pestaña al acabar (error n.º 6 de la skill).
+    // pestaña al acabar.
     name: 'Versiones: la sección 0.1.4 sale en el idioma de la interfaz',
     async run(page) {
       const english = getUiLanguage() === 'en';
@@ -13765,7 +13611,7 @@ const CHECKS = [
     },
   },
   {
-    // Grupo F: la apertura AUTOMATICA, que es el camino real. Se simula una actualizacion desde la 0.1.0
+    // La apertura AUTOMATICA de las novedades, que es el camino real. Se simula una actualizacion desde la 0.1.0
     // guardando esa version como la ultima vista y recargando el renderer (el arranque vuelve a decidir).
     // Se exige que la pestaña este abierta al montar, sin prompt, en la version instalada, y que EN DISCO
     // (no en la UI) ya diga la version actual. La cierra al acabar.
@@ -13799,7 +13645,7 @@ const CHECKS = [
     },
   },
   {
-    // Grupo F (0.1.2): un enlace del chat (o de las notas de version) tiene `target="_blank"`, y sin
+    // Un enlace del chat (o de las notas de version) tiene `target="_blank"`, y sin
     // `setWindowOpenHandler` Electron abria con el una BrowserWindow propia en vez del navegador. Se
     // clica un enlace `http://` a un puerto cerrado: main solo abre https en el navegador, asi que la
     // medida es limpia (no abre nada fuera) y lo que se afirma es que NO nace otra ventana. El camino
@@ -13839,11 +13685,11 @@ const CHECKS = [
     },
   },
   {
-    // Grupo B (0.1.2, respuesta 21): la X de la ultima ventana, con «Preguntar», pinta el dialogo PROPIO
+    // La X de la ultima ventana, con «Preguntar», pinta el dialogo PROPIO
     // (no el de Windows) y dice cuantas conversaciones trabajan. Se provoca con `window.mage.closeWindow()` (entra
     // por el mismo `close` que la X) y se contesta SIEMPRE Cancelar o Escape: «Cerrar Mage» mataria la
     // instancia medida. Tres rondas: con una conversacion marcada como trabajando (cuenta 1 mas), con
-    // Escape, y tras RECARGAR el renderer con el dialogo abierto —la trampa del informe: si main no
+    // Escape, y tras RECARGAR el renderer con el dialogo abierto —la trampa: si main no
     // libera la pregunta pendiente, la X queda muerta para siempre—. Sin dos ventanas: con otra visible,
     // `closeWindow()` cerraria de verdad esta.
     name: 'Grupo B: la X pregunta con el diálogo propio, cuenta las que trabajan y sobrevive a una recarga',
@@ -13895,7 +13741,7 @@ const CHECKS = [
     },
   },
   {
-    // Grupo B: actualizacion lista. En dev no hay updater (no esta empaquetada), asi que se inyecta en el
+    // Actualizacion lista. En dev no hay updater (no esta empaquetada), asi que se inyecta en el
     // store el estado que difundiria main y se mide lo que ve el usuario: dialogo con las notas de la
     // version que llega, indicador en la barra de estado, «Más tarde» cierra el dialogo y el indicador
     // SE QUEDA, y pulsarlo lo reabre. Se comprueba ademas la guarda de main: sin actualizacion descargada,
@@ -13937,7 +13783,7 @@ const CHECKS = [
       await page.evaluate(() => window.__mageDev.store.setState({ updateState: { kind: 'idle' }, updatePromptVersion: null }));
       const alLimpiar = await indicador.count();
       const ok =
-        // F1.3: en dev main puede estar en `error` (lo deja «Buscar actualizaciones»); lo que importa es
+        // En dev main puede estar en `error` (lo deja «Buscar actualizaciones»); lo que importa es
         // que no hay nada listo y la guarda rechaza instalar.
         principal.kind !== 'ready' &&
         /No hay ninguna actualizacion lista/.test(guarda) &&
@@ -13952,7 +13798,7 @@ const CHECKS = [
     },
   },
   {
-    // Grupo G: cerrar la pestaña de un worktree con cambios lo conserva y lo avisa con un toast `warning`
+    // Cerrar la pestaña de un worktree con cambios lo conserva y lo avisa con un toast `warning`
     // de 10 s con «Abrir carpeta» y «Copiar ruta». Se inyecta el MISMO aviso que emite `closeTab` (el
     // cableado lo cubre el test del store). NUNCA se pulsa «Abrir carpeta» (abriria el explorador del SO
     // de verdad; el objeto del contextBridge no se puede sustituir) ni «Copiar ruta» (el portapapeles del
@@ -14014,7 +13860,7 @@ const CHECKS = [
     },
   },
   {
-    // Grupo G: tres toasts a la vista y el resto en cola; una clave repetida suma «×2» en vez de apilar. La
+    // Tres toasts a la vista y el resto en cola; una clave repetida suma «×2» en vez de apilar. La
     // campana de la barra de estado lleva la cuenta de sin leer y abre el centro (marcar leidas, limpiar);
     // Escape lo cierra y devuelve el foco a la campana. Todo persistente (`timeoutMs: null`): aqui no se
     // mide el reloj.
@@ -14067,7 +13913,7 @@ const CHECKS = [
     },
   },
   {
-    // Grupo G: el reloj solo corre con la ventana enfocada y sin el raton encima; un toast no roba el foco;
+    // El reloj solo corre con la ventana enfocada y sin el raton encima; un toast no roba el foco;
     // el error va a la region `alert` y el resto a `status`; Escape con el foco dentro lo descarta; queda
     // por debajo de los modales (z-50); con movimiento reducido entra sin desplazamiento. El foco del SO
     // se EMULA por CDP (con el usuario usando el escritorio la ventana del harness no lo tiene) y se
@@ -14152,7 +13998,7 @@ const CHECKS = [
         const item = { sessionId: 'verify-project-chat', configDir: '.claude', cwd: 'C:/proyecto/python', title: 'Chat Python de prueba', privacy: 'shared', updatedAtMs: Date.now(), sizeBytes: 100, isScheduled: false };
         window.__mageDev.store.setState((s) => ({ conversationHistory: [item], allConversationHistory: [{ accountId: s.activeAccountId, item }] }));
       });
-      // Q02: el lateral agrupa por carpeta y los grupos nacen desplegados (U-A4): se despliega el de la carpeta de la fila solo si no lo está.
+      // El lateral agrupa por carpeta y los grupos nacen desplegados: se despliega el de la carpeta de la fila solo si no lo está.
       const carpetaPython = page.locator('[data-project-key$="/proyecto/python"]');
       await carpetaPython.waitFor({ state: 'visible' });
       if ((await carpetaPython.getAttribute('aria-expanded')) !== 'true') await carpetaPython.click();
@@ -14176,8 +14022,7 @@ const CHECKS = [
       return { ok, detail: JSON.stringify({ id, saved, assigned, tabProject }) };
     },
   },
-  // --- Q02: el lateral de todas las cuentas (D6) ------------------------------------------------------
-  //
+  // --- El lateral de todas las cuentas ----------------------------------------------------------------
   // Sin turno ni CLI: el historial se inyecta en `allConversationHistory` por el puente `__mageDev` (dos
   // cuentas, una real y una ficticia) y el estado previo se restaura. Mientras se mide, la recarga del
   // historial por IPC se apaga (pisaría las filas sintéticas); el restaurado la repone.
@@ -14634,8 +14479,7 @@ const CHECKS = [
       }
     },
   },
-  // --- Q10: el movimiento (#40, 041 §5) y los iconos animados (Q-U4) --------------------------------------
-  //
+  // --- El movimiento y los iconos animados -----------------------------------------------------------
   // Sin turno ni CLI: los bloques y el estado se inyectan por el puente `__mageDev` y se restauran.
   {
     name: 'Q10: los tokens de duración existen y valen 90/140/200 ms',
@@ -14705,7 +14549,7 @@ const CHECKS = [
       try {
         const cabecera = page.locator('[data-project-key$="/proyecto-a"]');
         await cabecera.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-        // U-A4: los grupos nacen DESPLEGADOS (90°): se pliega (0°) y se vuelve a desplegar (90°).
+        // Los grupos nacen DESPLEGADOS (90°): se pliega (0°) y se vuelve a desplegar (90°).
         const angulo = () =>
           page.evaluate(() => {
             const chevron = document.querySelector('[data-project-key$="/proyecto-a"] [aria-hidden="true"] > span');
@@ -14757,7 +14601,7 @@ const CHECKS = [
     state: { tabs: 1 },
     async run(page) {
       const carpetas = [];
-      // 18: ocho tarjetas y diez en la lista (su tope), que ya no caben sin scroll (P-038).
+      // Ocho tarjetas y diez en la lista (su tope), que no caben sin scroll.
       for (let i = 0; i < 18; i += 1) carpetas.push(fs.mkdtempSync(path.join(os.tmpdir(), 'mage-verify-q03-')));
       const previo = await page.evaluate(() => {
         const s = window.__mageDev.store.getState();
@@ -14781,7 +14625,7 @@ const CHECKS = [
           alto: document.querySelector('[data-recent-projects-list]')?.clientHeight ?? 0,
           conScroll: (() => { const el = document.querySelector('[data-recent-projects-list]'); return el !== null && el.scrollHeight > el.clientHeight + 1 && getComputedStyle(el).overflowY === 'auto'; })(),
         }));
-        // P-038: la lista no pasa de unas cinco filas; con más, scroll.
+        // La lista no pasa de unas cinco filas; con más, scroll.
         const ok = medido.tarjetas > 0 && medido.tarjetas <= 8 && medido.lista === Math.min(10, 18 - medido.tarjetas) && medido.alto <= 130 && (medido.lista <= 5 || medido.conScroll);
         return { ok, detail: JSON.stringify(medido) };
       } finally {
@@ -14901,7 +14745,7 @@ const CHECKS = [
     },
   },
   {
-    // A6 de la revision de P-032: quien solo da de alta un servidor local (sin cuentas de Claude, Codex ni
+    // Quien solo da de alta un servidor local (sin cuentas de Claude, Codex ni
     // agy) puede conversar. Se simula el perfil sin cuentas vaciandolas EN EL STORE (el perfil aislado
     // ve las del usuario), se pide «Nuevo chat» y se arranca la sesion del runtime. Sin Enter: no envia
     // nada. Al terminar cierra la pestaña, borra el proveedor y vuelve a leer las cuentas.
@@ -14919,7 +14763,7 @@ const CHECKS = [
           await store.getState().createConversation('shared', { scratch: true });
           const tab = store.getState().tabs.at(-1);
           if (tab === undefined || store.getState().tabs.length === antes) return { abierta: false };
-          // D4 (F1.10): la carpeta de borrador es raiz de Mage y es de confianza sin preguntar, tambien sin
+          // La carpeta de borrador es raiz de Mage y es de confianza sin preguntar, tambien sin
           // cuenta. El resultado queda en `__vgSinCuenta`.
           window.__vgSinCuenta = null;
           store
@@ -14943,7 +14787,7 @@ const CHECKS = [
     },
   },
   {
-    // P-032 R3: una pestaña de un proveedor del usuario va por el RUNTIME PROPIO, que ofrece los cinco
+    // Una pestaña de un proveedor del usuario va por el RUNTIME PROPIO, que ofrece los cinco
     // modos de Mage (con su Auto a lo Codex) y los rota con Shift+Tab. Sin Enter: no envia nada (el unico
     // turno de la ejecucion es la ultima comprobacion). Abre su pestaña y la cierra, y borra su proveedor.
     name: 'Runtime propio: una pestaña de un proveedor del usuario ofrece los 5 modos y Shift+Tab los rota',
@@ -14982,7 +14826,7 @@ const CHECKS = [
     },
   },
   {
-    // Carril Q (Q06): escribir `@` ofrece los ficheros de la carpeta de la conversación (índice de main), elegir uno con Enter deja
+    // Escribir `@` ofrece los ficheros de la carpeta de la conversación (índice de main), elegir uno con Enter deja
     // `@ruta ` en el texto y su ficha en el borrador. Pestaña del runtime propio contra el servidor falso; no envía nada.
     name: 'Q06: @ sugiere ficheros de la carpeta y elegir deja token y ficha',
     async run(page, { userDataDir }) {
@@ -15002,7 +14846,7 @@ const CHECKS = [
     },
   },
   {
-    // Carril Q (Q06): la ficha vive mientras su `@ruta` esté en el texto; al borrar el texto desaparece sola.
+    // La ficha vive mientras su `@ruta` esté en el texto; al borrar el texto desaparece sola.
     name: 'Q06: borrar el token quita la ficha',
     async run(page, { userDataDir }) {
       return withMentionTab(page, userDataDir, async () => {
@@ -15015,7 +14859,7 @@ const CHECKS = [
     },
   },
   {
-    // Carril Q (Q06): al enviar, main resuelve el fichero y el texto mencionado viaja en el mensaje (bloque `// ruta` + contenido).
+    // Al enviar, main resuelve el fichero y el texto mencionado viaja en el mensaje (bloque `// ruta` + contenido).
     // Es la prueba de punta a punta de `resolveMentions`: lo que ve el servidor falso es lo que recibiría el modelo.
     name: 'Q06: el texto mencionado llega al modelo',
     async run(page, { userDataDir }) {
@@ -15029,7 +14873,7 @@ const CHECKS = [
     },
   },
   {
-    // Carril Q (Q06): el runtime propio no acepta imágenes, así que la PNG viaja solo como ruta: la ficha lo dice («solo ruta») y la
+    // El runtime propio no acepta imágenes, así que la PNG viaja solo como ruta: la ficha lo dice («solo ruta») y la
     // petición lleva la nota «[Fichero mencionado: …]» y ninguna parte de imagen.
     name: 'Q06: la imagen en el runtime propio va como solo ruta',
     async run(page, { userDataDir }) {
@@ -15044,7 +14888,7 @@ const CHECKS = [
     },
   },
   {
-    // Carril Q (Q06): un fichero borrado del disco entre elegirlo y enviar no se envía: la ficha se marca `missing` (borde rojo + aviso),
+    // Un fichero borrado del disco entre elegirlo y enviar no se envía: la ficha se marca `missing` (borde rojo + aviso),
     // el borrador se queda y el servidor falso no recibe nada.
     name: 'Q06: un fichero borrado antes de enviar no se envía',
     async run(page, { userDataDir }) {
@@ -15063,8 +14907,8 @@ const CHECKS = [
     },
   },
   {
-    // Carril Q (Q06): Escape con el popover de `@` abierto lo cierra y NO llega al atajo global (que interrumpiría el turno). Mismo montaje
-    // de turno largo que «G F4.1» (sesión de mentira en `streaming`): si Escape llegara al atajo, `session.interrupt` fallaría contra la
+    // Escape con el popover de `@` abierto lo cierra y NO llega al atajo global (que interrumpiría el turno). Mismo montaje
+    // de turno largo que «Enviar ahora» (sesión de mentira en `streaming`): si Escape llegara al atajo, `session.interrupt` fallaría contra la
     // sesión inexistente y la pestaña dejaría de estar en `streaming`. No pulsa Enter con el turno en marcha.
     name: 'Q06: Escape en el popover de @ no interrumpe el turno',
     async run(page, { userDataDir }) {
@@ -15120,7 +14964,7 @@ const CHECKS = [
     },
   },
   {
-    // Punto 23 de P-043 (D2): una pestaña con proceso vivo, sin actividad y fuera de la vista suelta el proceso; la pestaña se
+    // Una pestaña con proceso vivo, sin actividad y fuera de la vista suelta el proceso; la pestaña se
     // queda con su conversación y vuelve a tener sesión al pedirla. Con 0 minutos no se suelta. Reloj adelantado por el puente.
     name: 'Punto 23: una pestaña inactiva fuera de la vista suelta su proceso y se reanuda; con 0 no',
     async run(page, { userDataDir }) {
@@ -15162,7 +15006,7 @@ const CHECKS = [
     },
   },
   {
-    // Punto 15: «Adjuntar archivo» con ficheros REALES (`DOM.setFileInputFiles`, así tienen ruta). Dentro de la
+    // «Adjuntar archivo» con ficheros REALES (`DOM.setFileInputFiles`, así tienen ruta). Dentro de la
     // carpeta entra como mención `@ruta` con su ficha; fuera, un fichero que no se puede adjuntar (bytes 0) deja su ruta entre
     // comillas invertidas (uno de texto o un PDF de fuera es ficha: lo miden las comprobaciones «Adjuntos:»). No envía nada.
     name: 'Punto 15: adjuntar un fichero que no es imagen lo menciona; fuera de la carpeta, un fichero no adjuntable deja su ruta',
@@ -15229,7 +15073,7 @@ const CHECKS = [
     },
   },
   {
-    // Punto 38: «Usar la ruta» cambia la ficha de un PDF por su ruta en el texto; un texto de fuera queda como ficha; un fichero que
+    // «Usar la ruta» cambia la ficha de un PDF por su ruta en el texto; un texto de fuera queda como ficha; un fichero que
     // no se puede adjuntar (un ejecutable) deja su ruta y lo avisa con su nombre. Ficheros REALES, sin enviar nada.
     name: 'Adjuntos: «Usar la ruta» cambia la ficha por su ruta y un fichero que no se puede adjuntar deja su ruta con aviso',
     async run(page, { runDir }) {
@@ -15277,7 +15121,7 @@ const CHECKS = [
     },
   },
   {
-    // F2.6: el renderer corre en el sandbox de Chromium (`sandbox: true`, preload CommonJS de un solo fichero). Se
+    // El renderer corre en el sandbox de Chromium (`sandbox: true`, preload CommonJS de un solo fichero). Se
     // mide en el propio renderer: el preload lee `process.sandboxed` y el mundo de la página no ve `require` ni
     // `process`. Todo el resto de esta tanda corre con el sandbox puesto: si algo lo necesitara, fallaría.
     name: 'F2.6: el renderer corre en el sandbox de Chromium y sigue sin ver Node',
@@ -15287,11 +15131,11 @@ const CHECKS = [
     },
   },
   {
-    // F2.6: el host local. Un turno del runtime propio contra el servidor falso (escenario `cola`, ~4 s, sin CLI ni
+    // El host local. Un turno del runtime propio contra el servidor falso (escenario `cola`, ~4 s, sin CLI ni
     // cuota) y un cliente EXTERNO (`scripts/host-client.mjs`, otro proceso) que lee el token y la dirección de
     // `<userData>/run`, se presenta con `hello`, lee la instantánea y se suscribe a la sesión. Tiene que recibir la
     // MISMA secuencia (seq y tipo de evento) que el renderer desde la instantánea hasta el `result`, sin huecos. Un
-    // hello con otro token se rechaza. Va antes de la comprobación F2.4 y del turno mínimo por la transcripción que deja.
+    // hello con otro token se rechaza. Va antes de la comprobación de permisos en main y del turno mínimo por la transcripción que deja.
     name: 'F2.6: host local: un cliente externo recibe la misma secuencia que el renderer y un token malo se rechaza',
     async run(page, { userDataDir }) {
       const fake = await startFakeOpenAiServer();
@@ -15314,7 +15158,7 @@ const CHECKS = [
         const hello = client.lines.find((line) => line.kind === 'hello');
         const list = client.lines.find((line) => line.kind === 'list');
         const ok =
-          // 1.x: el host sube de versión menor de forma aditiva (1.1 en F3.3, 1.2 en F7); un cliente 1.0 sigue valiendo
+          // 1.x: el host sube de versión menor de forma aditiva; un cliente 1.0 sigue valiendo
           code === 0 && /^1\.\d+$/.test(hello?.protocol ?? '') && list.sessions.some((entry) => entry.sessionId === sessionId) &&
           // El cliente sale al ver `result`: los eventos que llegan en el mismo trozo (el `session_state` de después) también se imprimen.
           external.length > 0 && JSON.stringify(external) === JSON.stringify(expected.slice(0, external.length)) && contiguous &&
@@ -15367,9 +15211,9 @@ const CHECKS = [
     },
   },
   {
-    // F2.4: con la pestaña CERRADA, main sigue decidiendo los permisos. Turno del runtime propio contra el servidor
-    // falso (escenario `regla-en-main`, modo Manual), sin CLI ni cuota: el agente pide un `mkdir` que SÍ pregunta. Ya no se crean reglas por conversación desde la interfaz (0.1.4), pero main sigue respetando las guardadas: se siembra
-    // una en el índice (como la dejó una versión anterior), la petición de ahora se contesta «esta vez», se cierra la pestaña
+    // Con la pestaña CERRADA, main sigue decidiendo los permisos. Turno del runtime propio contra el servidor
+    // falso (escenario `regla-en-main`, modo Manual), sin CLI ni cuota: el agente pide un `mkdir` que SÍ pregunta. La interfaz no crea reglas por conversación, pero main respeta las guardadas: se siembra
+    // una en el índice, la petición de ahora se contesta «esta vez», se cierra la pestaña
     // con el turno en marcha (segundo plano en main) y el segundo `mkdir` lo contesta la regla.
     // Va antes del turno mínimo por la transcripción que deja en el perfil.
     name: 'F2.4: segundo plano en main: con la pestaña cerrada, la regla guardada permite sin preguntar',
@@ -15427,7 +15271,7 @@ const CHECKS = [
     },
   },
   {
-    // F2.3: un permiso se contesta UNA vez, gane quien gane. Turno del runtime propio contra el servidor falso
+    // Un permiso se contesta UNA vez, gane quien gane. Turno del runtime propio contra el servidor falso
     // (escenario `write`, modo Manual: pide permiso para un Write), sin CLI ni cuota. Dos respuestas a la vez
     // por el IPC (como dos clientes): main acepta la primera y rechaza la segunda sin llegar al motor; la
     // tarjeta queda con la decision ganadora y el fichero se escribe una vez. Va antes del turno minimo por
@@ -15477,10 +15321,10 @@ const CHECKS = [
     },
   },
   {
-    // F9 (a): geometria del widget. Abre plegado en la esquina superior derecha del area de trabajo (margen 24; en segundo
+    // Geometria del widget. Abre plegado en la esquina superior derecha del area de trabajo (margen 24; en segundo
     // plano, fuera de las pantallas),
     // se expande creciendo hacia la izquierda y hacia abajo sin moverse del borde derecho, y recuerda la vista
-    // en widget-prefs.json. Margen de ±2 px (T). Sin servidor falso ni turno.
+    // en widget-prefs.json. Margen de ±2 px. Sin servidor falso ni turno.
     name: 'F9: el widget abre plegado en la esquina, se expande sin moverse del borde derecho y recuerda la vista',
     async run(page, { userDataDir }) {
       const T = 2;
@@ -15527,9 +15371,9 @@ const CHECKS = [
     },
   },
   {
-    // F9 (b): un permiso del runtime propio llega al widget (expandido sin clic, sin quitar el foco), se contesta
+    // Un permiso del runtime propio llega al widget (expandido sin clic, sin quitar el foco), se contesta
     // desde el widget UNA vez y la pestaña lo refleja; una respuesta tardia desde el widget se rechaza. Envia con la
-    // accion del store (nunca Enter en el prompt), como F2.3.
+    // accion del store (nunca Enter en el prompt), como la comprobacion de respuesta unica.
     name: 'F9: un permiso llega al widget sin quitar el foco, se contesta desde él una vez y la pestaña lo refleja; la respuesta tardía se rechaza',
     async run(page, { userDataDir }) {
       const fake = await startFakeOpenAiServer();
@@ -15589,7 +15433,7 @@ const CHECKS = [
     },
   },
   {
-    // F9 (c): con No molestar el widget sigue plegado (la píldora cuenta 1 y no hay filas); el permiso se contesta
+    // Con No molestar el widget sigue plegado (la píldora cuenta 1 y no hay filas); el permiso se contesta
     // en la PESTAÑA (la principal), desaparece del widget y la respuesta tardia desde el widget se rechaza.
     name: 'F9: con No molestar el widget sigue plegado; un permiso contestado en la pestaña desaparece del widget y su respuesta tardía se rechaza',
     async run(page, { userDataDir }) {
@@ -15649,9 +15493,9 @@ const CHECKS = [
     },
   },
   {
-    // V14: Escape con el popover de «/» ABIERTO lo cierra y el turno SIGUE; un segundo Escape, ya sin popover, interrumpe.
+    // Escape con el popover de «/» ABIERTO lo cierra y el turno SIGUE; un segundo Escape, ya sin popover, interrumpe.
     // Turno de verdad del runtime propio contra el servidor falso (escenario `cola`, ~4 s, sin CLI ni cuota), enviado
-    // por la acción del store (nunca Enter en el prompt). Cierra su pestaña y borra su proveedor; va justo antes de F2.2.
+    // por la acción del store (nunca Enter en el prompt). Cierra su pestaña y borra su proveedor; va justo antes de la de la cola.
     name: 'V14: Escape con el popover de / abierto lo cierra sin interrumpir; el segundo Escape interrumpe',
     async run(page, { userDataDir }) {
       const fake = await startFakeOpenAiServer();
@@ -15699,7 +15543,7 @@ const CHECKS = [
     },
   },
   {
-    // F2.2: la cola vive en main. Un turno del runtime propio contra el servidor falso (escenario `cola`, ~4 s,
+    // La cola vive en main. Un turno del runtime propio contra el servidor falso (escenario `cola`, ~4 s,
     // sin CLI ni cuota) y, con el en marcha, tres envios por la accion del store (nunca Enter en el prompt): esperan en
     // main, quitar y editar (en la fila) van a main, y al acabar sale UNO como turno propio. Cierra su pestaña y borra su
     // proveedor; va justo antes del turno minimo porque deja una transcripcion del runtime en el perfil.
@@ -15737,7 +15581,7 @@ const CHECKS = [
           const users = (s.blocksByChat[id] ?? []).filter((b) => b.kind === 'user').length;
           return users === 3 && s.statusByChat[id] === 'idle' && (s.queuedByChat[id]?.length ?? 0) === 0;
         }, tabId, { timeout: 45_000 });
-        // El renderer ya está en idle, pero main puede seguir un instante en running: se espera también a main (V6).
+        // El renderer ya está en idle, pero main puede seguir un instante en running: se espera también a main.
         await page.evaluate(async ({ sessionId, plazo }) => {
           const fin = Date.now() + plazo;
           while ((await window.mage.getSessionSnapshot(sessionId)).state !== 'idle' && Date.now() < fin) await new Promise((r) => setTimeout(r, 100));
@@ -15767,7 +15611,7 @@ const CHECKS = [
     },
   },
   {
-    // Carril K (F4.4, K-U1): Reintentar, Divergir y Rebobinar hasta aquí son acciones de la burbuja del usuario en Claude y Codex, y no
+    // Reintentar, Divergir y Rebobinar hasta aquí son acciones de la burbuja del usuario en Claude y Codex, y no
     // aparecen en agy ni en un mensaje de Claude sin id nativo (sin uuid no hay punto). Solo interfaz, con una sesión de mentira: no envía
     // nada ni pulsa Enter ni lanza ningún CLI.
     name: 'K F4.4: la burbuja ofrece Reintentar, Divergir y Rebobinar hasta aquí en Claude y Codex, y no en agy',
@@ -15805,8 +15649,8 @@ const CHECKS = [
     },
   },
   {
-    // Carril K (F4.4): el diálogo de Rebobinar de Claude pinta el plan que le da el store (aquí uno sintético: ni main ni el CLI), con la
-    // casilla de ficheros apagada (K-U2), el aviso de Bash, el turno en marcha y la cola; «Cancelar» no aplica nada.
+    // El diálogo de Rebobinar de Claude pinta el plan que le da el store (aquí uno sintético: ni main ni el CLI), con la
+    // casilla de ficheros apagada, el aviso de Bash, el turno en marcha y la cola; «Cancelar» no aplica nada.
     name: 'K F4.4: el diálogo de Claude pinta el plan sintético, con ficheros apagados, y Cancelar no aplica nada',
     async run(page) {
       const previo = await captureTurnState(page);
@@ -15850,7 +15694,7 @@ const CHECKS = [
     },
   },
   {
-    // Carril K (F4.4, U3, U13): el diálogo de Codex avisa de que no restaura ficheros y ofrece «Guardar una copia antes» apagada; un hilo legacy
+    // El diálogo de Codex avisa de que no restaura ficheros y ofrece «Guardar una copia antes» apagada; un hilo legacy
     // enseña su motivo y «Actualizar esta conversación», que aquí NO se pulsa (copiaría ficheros y lanzaría `codex migrate-rollouts`).
     name: 'K F4.4: el diálogo de Codex avisa de los ficheros, guarda copia apagada y legacy ofrece Actualizar',
     async run(page) {
@@ -15900,7 +15744,7 @@ const CHECKS = [
     },
   },
   {
-    // Carril K (F4.6, U11, U15): Ajustes › Conversaciones enseña «Mantener la caché de Claude» con sus valores por defecto: suscripción sí, clave de
+    // Ajustes › Conversaciones enseña «Mantener la caché de Claude» con sus valores por defecto: suscripción sí, clave de
     // API no, 100 000 tokens y 8 horas. Los dos interruptores son `role=switch` y los dos números `input[type=number]`. Solo lee (el perfil es
     // aislado, pero no escribe ajustes); abre Configuración y la cierra.
     name: 'K F4.6: Ajustes › Mantener la caché de Claude enseña los valores por defecto (suscripción sí, API no, 100000, 8)',
@@ -15927,11 +15771,11 @@ const CHECKS = [
     },
   },
   {
-    // Carril P (P03): «Añadir desde el catálogo» de Skills, contra una cuenta de Claude de PRUEBA dentro del perfil aislado
+    // «Añadir desde el catálogo» de Skills, contra una cuenta de Claude de PRUEBA dentro del perfil aislado
     // (MAGE_TEST_LIBRARY_CLAUDE_DIR). Mide las fichas, que la vista previa no escribe nada, y que instalar y quitar una skill
     // deja en disco lo esperado y lo borra. Lo de las fichas de MCP y plugins (Exa con clave, ECC que ejecuta código) se
     // lee de la vista de la biblioteca, que es la misma que pinta sus catálogos. No lanza ningún CLI ni pulsa Enter. Abre
-    // Configuración y la cierra (error 5 de la skill); autosuficiente con --only=Skills (error 8).
+    // Configuración y la cierra; autosuficiente con --only=Skills.
     name: 'Skills: «Añadir desde el catálogo» enseña la vista previa sin efectos, instala y quita en una cuenta de Claude de prueba',
     async run(page, { userDataDir, runDir }) {
       const fixtureRoot = path.join(userDataDir, 'library-fixture');
@@ -15988,9 +15832,9 @@ const CHECKS = [
     },
   },
   {
-    // Skills de Codex (decisión de la 0.1.8): el catálogo instala una skill en una cuenta de Codex de PRUEBA, bajo su
+    // Skills de Codex: el catálogo instala una skill en una cuenta de Codex de PRUEBA, bajo su
     // CODEX_HOME\skills (MAGE_TEST_LIBRARY_CODEX_DIR, dentro del perfil aislado), y la quita. Es la misma ruta de ficheros que
-    // Claude: no lanza ningún CLI ni pulsa Enter. Abre Configuración y la cierra (error 5); autosuficiente con --only=Skills (error 8).
+    // Claude: no lanza ningún CLI ni pulsa Enter. Abre Configuración y la cierra; autosuficiente con --only=Skills.
     name: 'Skills: el catálogo instala una skill en una cuenta de Codex de prueba bajo CODEX_HOME\\skills y la quita',
     async run(page, { userDataDir }) {
       const fixtureRoot = path.join(userDataDir, 'library-fixture');
@@ -16079,7 +15923,7 @@ const CHECKS = [
     // Skills con su ORIGEN (skills sembradas en el disco) y Organización con las políticas FALSAS del HOME de prueba
     // (policy-limits, remote-settings, managed-settings y un drop-in): la frase de cabecera cuenta lo sembrado. Mide que
     // ningún valor secreto sembrado llega al DOM. No lanza ningún CLI ni pulsa Enter. Abre Configuración y la cierra
-    // (error 5); autosuficiente con --only="Skills y Organización" (error 8). Siembra y deshace lo suyo.
+    // ; autosuficiente con --only="Skills y Organización". Siembra y deshace lo suyo.
     name: 'Skills y Organización: origen y políticas sembradas, sin secretos en el DOM',
     async run(page, { userDataDir, runDir }) {
       if (HARNESS_HOME === os.homedir()) return { ok: false, notRunnable: true, detail: 'HOME real: no se escribe en él' };
@@ -16100,8 +15944,8 @@ const CHECKS = [
   },
   {
     // Detalle de una skill: sin fichero (borrado tras listarla), «Contenido» lo dice; con fichero, «Resumen» trae su ruta y su origen y «Contenido» su
-    // cabecera en tabla y su cuerpo. Ofrece copiar el nombre y abrir la carpeta, y ya no ofrece «Probar en chat» (se quitó:
-    // abría una conversación nueva). Siembra y deshace lo suyo; no toca pestañas ni la cuenta activa.
+    // cabecera en tabla y su cuerpo. Ofrece copiar el nombre y abrir la carpeta, y no ofrece «Probar en chat».
+    // Siembra y deshace lo suyo; no toca pestañas ni la cuenta activa.
     name: 'Skills: el detalle enseña su SKILL.md, su origen y no ofrece «Probar en chat»',
     async run(page, { userDataDir, runDir }) {
       if (HARNESS_HOME === os.homedir()) return { ok: false, notRunnable: true, detail: 'HOME real: no se escribe en él' };
@@ -16150,8 +15994,8 @@ const CHECKS = [
     // pestaña NUEVA de esa cuenta (main la añade a la caché del catálogo). Su nombre no es el de su carpeta: el detalle enseña
     // su SKILL.md y se desinstala desde Ajustes (no desde el catálogo); eso la saca de los dos, con la pestaña ya
     // abierta (main avisa y el «/» relee la caché). Cuenta de Claude del HOME de prueba; siembra y deshace lo suyo. Sin CLI
-    // ni Enter: la pestaña no tiene sesión. Abre Configuración y la cierra (error 5); deja una pestaña de más, que la
-    // restauración retira (error 8).
+    // ni Enter: la pestaña no tiene sesión. Abre Configuración y la cierra; deja una pestaña de más, que la
+    // restauración retira.
     name: 'Skills: una skill añadida desde el catálogo sale en Ajustes y en el menú «/» sin reiniciar',
     state: { tabs: 1 },
     async run(page, { userDataDir }) {
@@ -16204,8 +16048,8 @@ const CHECKS = [
   {
     // Plugins (los instalados con su detalle y Descubrir de un marketplace FALSO del HOME de prueba, ordenado por instalaciones, más
     // el catálogo de plugins de Mage) y «MCP y conectores» con los conectores por cuenta y el catálogo de MCP. NO pulsa Instalar,
-    // el interruptor ni confirmar Desinstalar: lanzarían el CLI. Sin Enter. Abre Configuración y la cierra (error 5);
-    // autosuficiente con --only=Plugins y MCP (error 8). Siembra y deshace lo suyo.
+    // el interruptor ni confirmar Desinstalar: lanzarían el CLI. Sin Enter. Abre Configuración y la cierra;
+    // autosuficiente con --only=Plugins y MCP. Siembra y deshace lo suyo.
     name: 'Plugins y MCP: instalados, descubrir y catálogo, sin instalar nada',
     async run(page, { runDir }) {
       if (HARNESS_HOME === os.homedir()) return { ok: false, notRunnable: true, detail: 'HOME real: no se escribe en él' };
@@ -16224,11 +16068,11 @@ const CHECKS = [
     },
   },
   {
-    // F11b (carril S, S05): el panel «Navegador» con una sesión del RUNTIME PROPIO (servidor falso, sin CLI, sin cuota y sin
+    // El panel «Navegador» con una sesión del RUNTIME PROPIO (servidor falso, sin CLI, sin cuota y sin
     // pulsar Enter en el prompt). Una página de prueba local (`spike/__fixtures__/browser-test-page.html`) se abre por la barra
     // de direcciones; la pluma dibuja una caja y adjunta la captura al borrador (una sola por turno); la barra de control se
     // mide simulando al agente en el estado del renderer y comprobando que Detener y Devolver llegan a main y vuelven con
-    // el estado real; y Cerrar deja la sesión sin navegador. Autosuficiente con `--only=F11b`; cierra pestaña, proveedor y servidores.
+    // el estado real; y Cerrar deja la sesión sin navegador. Autosuficiente con `--only=Navegador`; cierra pestaña, proveedor y servidores.
     name: 'F11b: navegador: panel, barra de control (Detener) y pluma con una sesión del runtime propio',
     async run(page, { userDataDir, runDir }) {
       const pageServer = await startBrowserPageServer();
@@ -16253,7 +16097,7 @@ const CHECKS = [
     },
   },
   {
-    // P-038: «escribo https://google.com/ en el navegador y no pinta nada». La página es una vista NATIVA (no sale en
+    // Escribir https://google.com/ en el navegador pinta la página. Es una vista NATIVA (no sale en
     // la captura del DOM): se mide el estado que informa main y la captura de la propia vista que usa la pluma.
     // Necesita red: sin ella, el detalle lo dice y no se da por fallo de Mage.
     name: 'P-038: el navegador abre una web externa y la vista pinta',
@@ -16338,7 +16182,7 @@ const CHECKS = [
     // hueco, el panel la congela en una captura (`img[data-browser-frozen]`), aparca la vista y, al destaparse, la devuelve.
     // Mismo montaje que la vecina (servidor local de páginas, pestaña del runtime propio, sin Enter en el prompt). Mide con un
     // `div` fijo encima del hueco y con Configuración, anota cuánto tarda la captura y deja todo como estaba: el diálogo que
-    // abre lo cierra (error 5) y el `div` se quita aunque la medida se corte.
+    // abre lo cierra y el `div` se quita aunque la medida se corte.
     name: 'Navegador: con un menú o un diálogo encima, la página se congela en una captura y vuelve al cerrarlo',
     async run(page, { userDataDir }) {
       const pages = await startCountingPageServer();
@@ -16398,8 +16242,8 @@ const CHECKS = [
     },
   },
   {
-    // Paneles (0.1.8): Tareas programadas y Artifacts son paneles visibles por defecto, apilados en secciones plegables bajo
-    // Conversaciones (zona de abajo del borde izquierdo); la lista de Conversaciones ya no tiene la entrada «Tareas».
+    // Paneles: Tareas programadas y Artifacts son paneles visibles por defecto, apilados en secciones plegables bajo
+    // Conversaciones (zona de abajo del borde izquierdo); la lista de Conversaciones no tiene entrada «Tareas».
     // Mide por `data-*` y `getBoundingClientRect` que los dos están montados A LA VEZ debajo del de Conversaciones y que
     // «Ver todas» y «Ver todos» abren sus vistas del centro. Siembra la lista de artifacts (sin red) y deja todo como estaba:
     // cierra lo que abre. No pulsa Enter ni lanza ningún CLI.
@@ -16557,9 +16401,9 @@ const CHECKS = [
     },
   },
   {
-    // Carril R (R04): la entrada del lateral abre la pantalla «Tareas programadas»; «Nueva tarea» abre el diálogo modal; sin
+    // La entrada del lateral abre la pantalla «Tareas programadas»; «Nueva tarea» abre el diálogo modal; sin
     // carpeta no deja guardar (el selector nativo no se puede pulsar desde CDP) y Escape cierra SOLO el diálogo. Quien abre
-    // un diálogo lo cierra (error 5) y se espera a su desmontaje (error 6).
+    // un diálogo lo cierra y se espera a su desmontaje.
     name: 'R: Tareas programadas: Nueva tarea no deja guardar sin carpeta y Escape solo cierra el diálogo',
     state: { panel: 'tasks' },
     async run(page) {
@@ -16596,7 +16440,7 @@ const CHECKS = [
     },
   },
   {
-    // Carril R (R04): una tarea sembrada por IPC se lista, su comprobación distingue ok / ausente / fuera de alcance y se
+    // Una tarea sembrada por IPC se lista, su comprobación distingue ok / ausente / fuera de alcance y se
     // quita. No pulsa Enter ni lanza ningún CLI: `createTask` solo escribe el registro. El store de tareas no está en
     // `__mageDev`, así que la lista del renderer se recarga con `page.reload()`.
     name: 'R: una tarea sembrada se lista, su comprobación distingue ok, ausente y fuera de alcance, y se quita',
@@ -16650,7 +16494,7 @@ const CHECKS = [
     },
   },
   {
-    // Carril R (R04): la pantalla «Tareas programadas» entera, con tareas sembradas por IPC. No pulsa «Ejecutar ahora», no
+    // La pantalla «Tareas programadas» entera, con tareas sembradas por IPC. No pulsa «Ejecutar ahora», no
     // pulsa Enter y no lanza ningún CLI. El menú ⋯ se cierra con Escape y la pantalla sigue abierta (decisión 13-11: el
     // Escape es del menú mientras esté abierto, `useDialogA11y`). Escribe un SKILL.md en el HOME de PRUEBA: nunca contra el HOME real.
     name: 'Tareas programadas: pantalla, programar, activar, buscar, duplicar, eliminar, Mantener activo y De Claude Desktop',
@@ -16779,7 +16623,7 @@ const CHECKS = [
     },
   },
   {
-    // Carril R (R04): un MCP con clave se instala con la clave en la bóveda de main y esa clave no queda escrita en ningún
+    // Un MCP con clave se instala con la clave en la bóveda de main y esa clave no queda escrita en ningún
     // fichero del perfil aislado (ni de la cuenta de prueba ni de la carpeta de la tanda). Usa la MISMA cuenta de prueba
     // que la comprobación de la Biblioteca (`.claude-vglib`, MAGE_TEST_LIBRARY_CLAUDE_DIR). No lanza ningún CLI ni pulsa
     // Enter. El log de main no llega a las comprobaciones (vive en `main()`), así que se miran los ficheros de log del perfil.
@@ -16832,7 +16676,7 @@ const CHECKS = [
       }
     },
   },
-  // --- I2 (0.1.4): retoques pequeños. Ninguna pulsa Enter. ---
+  // --- Retoques pequeños. Ninguna pulsa Enter. ---
   {
     // El selector de modelo se lee sin pasar el ratón: la opción elegida (par selección/tinta) y el botón,
     // en el tema oscuro, el claro y uno importado (Nord sintético).
@@ -16903,7 +16747,7 @@ const CHECKS = [
     },
   },
   {
-    // I4 (punto 5): «Selection deleted» se anuncia (accesible) y la región en vivo del prompt se vacía después.
+    // «Selection deleted» se anuncia (accesible) y la región en vivo del prompt se vacía después.
     name: 'I4: la región en vivo del prompt anuncia el borrado y luego se vacía',
     state: { tabs: 1 },
     async run(page) {
@@ -16966,7 +16810,7 @@ const CHECKS = [
   {
     // El botón «Adjuntar imagen» y soltar ficheros en el chat reutilizan `addFiles` del pegado: mismas
     // validaciones y mismo error. Sin abrir el diálogo nativo (`setInputFiles`) y sin pulsar Enter.
-    // Un .exe sintético no tiene ruta en el disco: da error por eso (punto 15).
+    // Un .exe sintético no tiene ruta en el disco: da error por eso.
     name: 'I2: el botón y soltar adjuntan una imagen; un fichero sin ruta y una de más de 5 MiB dan error',
     async run(page) {
       const previo = await page.evaluate(() => {
@@ -17023,12 +16867,12 @@ const CHECKS = [
     },
   },
   {
-    // U51 (0.1.4): al copiar un mensaje, cada `[Imagen N]` añadida con el botón lleva su ruta y la pegada no. Pestaña del
+    // Al copiar un mensaje, cada `[Imagen N]` añadida con el botón lleva su ruta y la pegada no. Pestaña del
     // runtime propio contra el servidor falso (sin CLI ni cuota). La imagen del botón entra por `DOM.setFileInputFiles` de
     // CDP con un fichero REAL (así `webUtils.getPathForFile` da su ruta); la segunda se pega. No se pulsa Enter: se envía el
     // borrador por el store con las rutas del borrador, como hace `submit`. El runtime aún no admite imágenes, así que main
     // rechaza el envío; la burbuja optimista se queda y es la que se copia. El portapapeles va MOCKEADO (el del SO falla en
-    // silencio, ver 2.9.b): se lee el `text/plain` del ClipboardItem que se escribió.
+    // silencio): se lee el `text/plain` del ClipboardItem que se escribió.
     name: 'U51: copiar un mensaje lleva la ruta de la imagen del botón y no la de la pegada',
     async run(page, { userDataDir }) {
       const fake = await startFakeOpenAiServer();
@@ -17072,7 +16916,7 @@ const CHECKS = [
       }
     },
   },
-  // --- S2 (0.1.4): la ventana no navega fuera de Mage. Ninguna pulsa Enter. ---
+  // --- La ventana no navega fuera de Mage. Ninguna pulsa Enter. ---
   {
     // Soltar un enlace o un .html fuera del chat (barra lateral, de pestañas o cabecera) no puede llevar la ventana a otra
     // página: esa página recibiría el preload entero. Arrastres reales de Chromium por CDP (un DragEvent sintético no
@@ -17114,8 +16958,7 @@ const CHECKS = [
       return { ok, detail: JSON.stringify(medidas) };
     },
   },
-  // --- F3.6: textos largos con la interfaz en inglés (carril Y) ------------------------------------------
-  //
+  // --- Textos largos con la interfaz en inglés -------------------------------------------------------
   // Miden desbordes, cortes sin elipsis y solapes (`scripts/lib/textFit.mjs`). Ninguna pulsa Enter en el prompt ni
   // lanza un CLI. Van antes del turno mínimo, que sigue siendo la última de la lista.
   {
@@ -17362,7 +17205,7 @@ const CHECKS = [
     },
   },
   {
-    // Grupo 0 (0.1.2, ficha D11 de P-032): UN turno minimo de verdad, de punta a punta — teclear, Enter,
+    // UN turno minimo de verdad, de punta a punta — teclear, Enter,
     // proceso del CLI, respuesta pintada. Es la unica comprobacion que envia: todas las demas miden sin
     // gastar. Contra Claude con el modelo y el esfuerzo mas bajos; si la cuenta lleva gastado mas del
     // 70 %, la guarda de uso pregunta (o, sin terminal, elige el servidor falso y lo dice aqui).
@@ -17377,14 +17220,14 @@ const CHECKS = [
         const expected = await openTurnTab(page, { target: decision.target, fake, userDataDir });
         await recordSequencedEvents(page);
         const outcome = await sendMinimalTurn(page, expected);
-        // F2.1: los eventos del turno llegan con secuencia contigua y su conversacion, y la instantanea
+        // Los eventos del turno llegan con secuencia contigua y su conversacion, y la instantanea
         // de main coincide. Antes de cerrar la pestaña: despues la sesion ya no existe.
         const secuencia = outcome.tab === null ? null : await readSequencedEvents(page, outcome.tab.id);
         const secuenciaOk = secuencia !== null && secuencia.ok;
         if (outcome.tab !== null) await page.evaluate((tabId) => window.__mageDev.store.getState().closeTab(tabId), outcome.tab.id);
         const viaFake =
           fake === null || (fake.stats.completions === 2 && outcome.tools.includes('Read') && outcome.agentText.includes(FAKE_TURN_FINAL_TEXT));
-        // P-032 R4: la conversacion del runtime se reabre desde el historial con su Read y su texto (sin
+        // La conversacion del runtime se reabre desde el historial con su Read y su texto (sin
         // enviar nada: la hidratacion sale de la transcripcion de userData/runtime).
         const reabierta = fake !== null && outcome.sent ? await reopenTurnFromHistory(page, outcome.tab) : null;
         const reabiertaOk = reabierta === null || (reabierta.tools.includes('Read') && reabierta.agentText.includes(FAKE_TURN_FINAL_TEXT));
@@ -17427,7 +17270,7 @@ function countMainPages(page) {
     }).length;
 }
 
-// --- Grupo B: dialogos propios de cierre y de actualizacion ----------------------------------------
+// --- Dialogos propios de cierre y de actualizacion --------------------------------------------------
 
 // Anclas `data-*` de CloseMageDialog.tsx, UpdateReadyDialog.tsx y StatusBar.tsx.
 const CLOSE_DIALOG = '[data-close-mage-dialog="true"]';
@@ -17439,7 +17282,7 @@ const MODAL_ENTER_MS = 300;
 const UPDATE_PROBE_NOTES = '### Añadido\n- Nota de prueba de verify:gui\n- Otra nota';
 
 // Provoca el cierre de la ventana (el mismo `close` que la X), mide el dialogo propio y lo contesta con
-// `how` ('Cancelar' o 'Escape': nunca «Cerrar Mage»). Espera al DESMONTAJE (error n.º 6 de la skill).
+// `how` ('Cancelar' o 'Escape': nunca «Cerrar Mage»). Espera al DESMONTAJE.
 async function askCloseAndAnswer(page, how) {
   await page.evaluate(() => window.mage.closeWindow());
   const dialogo = page.locator(CLOSE_DIALOG);
@@ -17558,13 +17401,13 @@ async function realFocusOf(widget) {
 }
 
 // La página de la ventana del widget (la abre MAIN tras el IPC): espera a que exista y la devuelve, o lanza con el motivo.
-// F3.6: mide una zona y devuelve sus problemas de texto (vacío = bien). `scope` es la página o el widget.
+// Mide una zona y devuelve sus problemas de texto (vacío = bien). `scope` es la página o el widget.
 async function textFitProblems(scope, rootSelector) {
   return classifyTextFit(await scope.evaluate(collectTextFit, rootSelector));
 }
 
-// F3.6: pone la interfaz en inglés, ejecuta `fn` y la deja como estaba. Copia el `setLanguage` y el `previo` de
-// 'F3.3' (que los lleva dentro de su `run`, no reutilizables sin tocarla).
+// Pone la interfaz en inglés, ejecuta `fn` y la deja como estaba. Copia el `setLanguage` y el `previo` de la
+// comprobación de claves en inglés (que los lleva dentro de su `run`, no reutilizables sin tocarla).
 async function withEnglish(page, fn) {
   const setLanguage = (pref) =>
     page.evaluate(async (value) => {
@@ -17588,7 +17431,7 @@ async function withEnglish(page, fn) {
   }
 }
 
-// F3.6: el resultado común de una comprobación de textos largos.
+// El resultado común de una comprobación de textos largos.
 function textFitOutcome(zonas) {
   const sinProblemas = Object.values(zonas).every((problemas) => problemas.length === 0);
   return { ok: sinProblemas, detail: JSON.stringify({ zonas }) };
@@ -17724,11 +17567,9 @@ const VOICE_BUTTON_PROVIDER = { id: 'custom:vg-microfono', label: 'VG micrófono
 // Escribe en el editor sin pulsar Enter jamas. `click` para enfocar y `type` para que pase por el
 // mismo camino de teclado que usaria una persona (que es justo lo que hay que medir del puente).
 // Retardo entre teclas al escribir en el prompt. NO es cosmetico: el input es un `contenteditable`
-// controlado por React, y con el 0 ms que pone Playwright por defecto las teclas entran mas rapido de
-// lo que el componente confirma su estado — el cursor salta y el texto sale entremezclado ("holao",
-// "ie- unnoe"). Con eso las dos comprobaciones del input rico salian verdes o rojas segun la pasada, y
-// un intermitente en el harness es peor que una comprobacion de menos (error #6 de la skill). Nadie
-// teclea a 0 ms: esto acerca la medida a un humano, no la maquilla.
+// controlado por React, y con los 0 ms de Playwright las teclas entran mas rapido de lo que el componente
+// confirma su estado (el cursor salta y el texto sale entremezclado), con resultados distintos segun la
+// pasada. Nadie teclea a 0 ms: esto acerca la medida a un humano, no la maquilla.
 const PROMPT_TYPE_DELAY_MS = 25;
 
 async function typeInPrompt(page, text) {
@@ -17855,7 +17696,7 @@ async function soltarYMedir(page, cdp, { caja, data, original }) {
   return ahora;
 }
 
-// --- I2 (0.1.4): selector legible, viñeta con el cursor e imanes de los divisores -----------------------
+// --- Selector legible, viñeta con el cursor e imanes de los divisores ------------------------------------
 
 // A cuántos px de un imán se suelta el divisor (dentro de la tolerancia de 8 px de `snapToMagnets`).
 const IMANES_DESPLAZAMIENTO_PX = 5;
@@ -18178,7 +18019,7 @@ async function focusedTabLabel(page) {
 }
 
 // Abre una seccion de Configuracion por su etiqueta. Extraido porque lo usan cuatro comprobaciones.
-// Grupo E, fase 2: el editor de carpetas extra del perfil de agy (Ajustes › Proveedores y modelos).
+// El editor de carpetas extra del perfil de agy (Ajustes › Proveedores y modelos).
 async function measureAgyProfileLinks(page, userDataDir) {
   await openSection(page, uiRegExp('settings.sections.providers.nav'));
   // Las carpetas viven en el detalle del registro de agy: se abre su fila (si agy no esta instalado, no hay fila).
@@ -18416,9 +18257,9 @@ async function waitForModalsGone(page) {
   return modals.count();
 }
 
-// --- E2: seccion "Proveedores" -------------------------------------------------------------------
+// --- Seccion "Proveedores" -------------------------------------------------------------------------
 
-// Proveedor de la comprobacion de la boveda (grupo 0). La clave es un CENTINELA: si aparece en el
+// Proveedor de la comprobacion de la boveda. La clave es un CENTINELA: si aparece en el
 // renderer o en claro en disco, la comprobacion lo canta. La URL no se consulta de verdad (el sondeo
 // falla y la ficha lo dice, que aqui da igual). El texto del aviso repite SAVED_API_KEY_PLACEHOLDER de
 // ProvidersSection.tsx, como el resto de anclas de este fichero.
@@ -18593,7 +18434,7 @@ async function refreshAccountsUntil(page, home) {
 async function measureProviderHistory(page, { home, sessionId, title, provider }) {
   await refreshAccountsUntil(page, home);
   await page.evaluate((id) => window.__mageDev.store.getState().setActiveAccount(id), home);
-  // Q02: los grupos por carpeta nacen plegados; con el buscador activo se despliegan todos, así que se busca primero.
+  // Los grupos por carpeta nacen plegados; con el buscador activo se despliegan todos, así que se busca primero.
   const search = page.getByRole('textbox', { name: ui('menu.action.sidebarFocusSearch'), exact: true });
   await search.fill(title);
   await page.locator(`[data-history-session="${sessionId}"]`).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
@@ -18665,7 +18506,7 @@ async function waitForDiffPaint(page) {
   return last;
 }
 
-// --- F4: bloque de codigo resaltado DENTRO DEL CHAT -----------------------------------------------
+// --- Bloque de codigo resaltado DENTRO DEL CHAT ---------------------------------------------------------
 
 // Bloque de codigo del hilo: lenguaje declarado, texto y los colores DISTINTOS de sus spans de token.
 function readChatCode(page) {
@@ -18674,7 +18515,7 @@ function readChatCode(page) {
     if (pre === null) return null;
     const spans = [...pre.querySelectorAll('span[style]')];
     const colors = [...new Set(spans.map((span) => span.style.color).filter((color) => color.length > 0))];
-    // La cabecera del bloque lleva la etiqueta del lenguaje Y el boton Copiar (W-B, punto 8): se lee
+    // La cabecera del bloque lleva la etiqueta del lenguaje Y el boton Copiar: se lee
     // solo su primer hijo, que es la etiqueta; el texto entero de la cabecera saldria `tsCopiar`.
     return { lang: pre.previousElementSibling?.firstElementChild?.textContent?.trim() ?? null, text: pre.textContent ?? '', spans: spans.length, colors };
   });
@@ -18693,14 +18534,10 @@ async function waitForChatCode(page, predicate) {
   return last;
 }
 
-// --- F4 (historico): vista previa del markdown del prompt, eliminada en 2.7 -----------------------
-
-// Bloque de codigo de la vista previa: lenguaje declarado, texto, y los colores DISTINTOS de sus spans de
-
-// --- Fase B: cache del catalogo de comandos sembrada ANTES de arrancar ----------------------------
+// --- Cache del catalogo de comandos sembrada ANTES de arrancar --------------------------------------
 
 // Comando namespaced y comando con pista de argumento que se siembran en la cache. Son los dos rasgos
-// que 2.2 anade al popover, y ninguno existe en la lista curada de Mage: si aparecen, vienen de la
+// que añade el catalogo al popover, y ninguno existe en la lista curada de Mage: si aparecen, vienen de la
 // cache.
 const SEEDED_NAMESPACED_COMMAND = 'mis-skills:verify-gui';
 const SEEDED_HINT = '[carpeta]';
@@ -18716,9 +18553,9 @@ function seedOnboardingDone(userDataDir, trustedFolders = []) {
   const file = path.join(userDataDir, 'app-settings.json');
   // El resto de ajustes se quedan en sus defaults: main los completa al leer (esquema tolerante).
   // La comprobacion del asistente no depende de esto — lo reabre llamando al store.
-  // Grupo F: las notas de version, dadas por vistas en la version actual. Sin esto, con el asistente
-  // completado y el campo vacio, la app lo tomaria por una actualizacion desde la 0.1.1 y abriria la
-  // pestaña de novedades en cada tanda (el harness levanta la condicion de dev, ver `launchApp`).
+  // Las notas de version, dadas por vistas en la version actual. Sin esto, con el asistente completado y el
+  // campo vacio, la app lo tomaria por una actualizacion y abriria la pestaña de novedades en cada tanda
+  // (el harness levanta la condicion de dev, ver `launchApp`).
   fs.writeFileSync(
     file,
     JSON.stringify(seededAppSettings({ appVersion: APP_VERSION, trustedFolders, uiLanguage: parseUiLangArg(process.argv) ?? undefined }), null, 2),
@@ -18726,12 +18563,12 @@ function seedOnboardingDone(userDataDir, trustedFolders = []) {
   );
 }
 
-// P-026 2.5: sin `mcp-common.json`, main lo IMPORTA al arrancar desde el `~/.claude/mcp-shared.json` y
-// los `.claude.json` REALES del usuario —con los `env` de sus servidores— y lo escribiria en este
-// perfil. Se siembra uno falso: la importacion no corre y la seccion tiene algo conocido que enseñar.
-// P-028: un local con `env` y un HTTP con cabecera, los dos con un valor centinela que NO puede llegar
-// al DOM; mas fuentes falsas de cuenta y de Claude Desktop (MAGE_MCP_FAKE_SOURCES, ver main). Se siembran
-// en claro, como los dejaba una version anterior: main los mueve a la boveda de ESTE perfil al arrancar.
+// Sin `mcp-common.json`, main lo IMPORTA al arrancar desde el `~/.claude/mcp-shared.json` y los `.claude.json`
+// REALES del usuario —con los `env` de sus servidores— y lo escribiria en este perfil. Se siembra uno falso:
+// la importacion no corre y la seccion tiene algo conocido que enseñar: un local con `env` y un HTTP con
+// cabecera, los dos con un valor centinela que NO puede llegar al DOM; mas fuentes falsas de cuenta y de
+// Claude Desktop (MAGE_MCP_FAKE_SOURCES, ver main). Se siembran en claro: main los mueve a la boveda de ESTE
+// perfil al arrancar.
 const SEEDED_MCP_LOCAL = 'vg-comun-local';
 const SEEDED_MCP_HTTP = 'vg-comun-http';
 const SEEDED_MCP_SERVERS = [SEEDED_MCP_LOCAL, SEEDED_MCP_HTTP];
@@ -18743,7 +18580,7 @@ const FAKE_MCP_AUTH_SERVER = 'vg-auth';
 // Y su conector de claude.ai (nombre del CLI y como se enseña en Conectores, sin el prefijo).
 const FAKE_MCP_CONNECTOR = 'claude.ai VG Conector';
 const FAKE_MCP_CONNECTOR_NAME = 'VG Conector';
-// 0.1.2 grupo C: lo propio de agy (su mcp_config.json falso), una extension de Mage con un user_config
+// Lo propio de agy (su mcp_config.json falso), una extension de Mage con un user_config
 // sensible y una extension de Claude Desktop para importar.
 const SEEDED_AGY_SERVER = 'vg-agy-suyo';
 const SEEDED_EXTENSION = 'vg-ext';
@@ -18794,7 +18631,7 @@ function seedMcpCommon(userDataDir) {
   seedMcpExtensions(userDataDir, fake);
 }
 
-// Grupo C: el mcp_config.json de agy (falso), una extension .mcpb de Mage ya descomprimida y otra de
+// El mcp_config.json de agy (falso), una extension .mcpb de Mage ya descomprimida y otra de
 // Claude Desktop. Ninguna se lanza: la verificacion no abre conversaciones con ellas.
 function seedMcpExtensions(userDataDir, fake) {
   fs.mkdirSync(path.join(fake, 'agy'), { recursive: true });
@@ -19155,7 +18992,7 @@ async function measureOrganizationPage(page, { cuenta, runDir }) {
 // Cuantos bloques hidrata la comprobacion de 2.6. El colapso a 2 px SOLO aparece con desbordamiento:
 // con pocos bloques la medida seria verde con el bug puesto.
 const HYDRATED_BLOCK_COUNT = 60;
-// Q01: bloques de la conversacion larga (T3) y tope de los que la lista virtual puede tener montados.
+// Bloques de la conversacion larga y tope de los que la lista virtual puede tener montados.
 const LONG_TRANSCRIPT_BLOCKS = 3000;
 const VIRTUAL_DOM_MAX_BLOCKS = 200;
 
@@ -19299,7 +19136,7 @@ function waitForNoExitingToasts(page) {
   );
 }
 
-// Catálogo sembrado para medir el menú del modelo (B1): varias versiones por familia. Los ids de las cuatro
+// Catálogo sembrado para medir el menú del modelo: varias versiones por familia. Los ids de las cuatro
 // primeras coinciden con los del catálogo de reserva, para que el modelo de la pestaña siga siendo uno de ellos.
 const MODEL_MENU_CATALOG = [
   { id: 'opus', label: 'Opus 5.5' },
@@ -19395,10 +19232,10 @@ async function waitForStillBox(page, selector) {
   );
 }
 
-// Siembra el lateral de Q02 con 6 conversaciones sintéticas de dos cuentas (una real y una ficticia): 1 fijada, 2
+// Siembra el lateral con 6 conversaciones sintéticas de dos cuentas (una real y una ficticia): 1 fijada, 2
 // en C:\vg\proyecto-a, 1 de Codex dentro de la carpeta temporal (Sin proyecto), 1 privada y 1 archivada. Devuelve el
 // estado previo para `restoreSidebar`.
-// Q10: inyecta `n` bloques (usuario/agente alternados) en la pestaña activa.
+// Inyecta `n` bloques (usuario/agente alternados) en la pestaña activa.
 async function injectQ10Blocks(page, n) {
   await page.evaluate((count) => {
     const store = window.__mageDev.store;
@@ -19410,7 +19247,7 @@ async function injectQ10Blocks(page, n) {
   }, n);
 }
 
-// Q10: añade un bloque al final «en vivo» y dice si su fila llegó a llevar `mg-enter` (la clase dura ~180 ms,
+// Añade un bloque al final «en vivo» y dice si su fila llegó a llevar `mg-enter` (la clase dura ~180 ms,
 // así que se observa con un MutationObserver instalado ANTES de añadirlo).
 async function appendQ10LiveBlock(page) {
   return page.evaluate(async () => {
@@ -19461,7 +19298,7 @@ async function seedSidebar(page) {
   return previo;
 }
 
-// Q03: tema importado sintético con los tokens de Nord que midió J (CHECKPOINTS-J, paso 3). Nunca llega a Open VSX.
+// Tema importado sintético con los tokens de Nord. Nunca llega a Open VSX.
 const SYNTHETIC_NORD_ID = 'ovsx:vg.q03-nord';
 const SYNTHETIC_NORD = {
   id: SYNTHETIC_NORD_ID,
@@ -19717,13 +19554,11 @@ function editorTextOf(page, tabId) {
 }
 
 async function openTemporaryConversation(page) {
-  // CAMBIO DEL 2026-09-18: `Ctrl+N` ya NO abre el formulario de "Nueva conversacion" — abre la
-  // conversacion directamente, en carpeta temporal y con los valores por defecto, que es lo que el
-  // usuario pidio. El dialogo sigue existiendo para elegir carpeta/proveedor/modelo, pero como camino
-  // SECUNDARIO (clic derecho sobre el ＋); lo cubre `openTemporaryConversationConDialogo`.
-  //
-  // Este helper lo usan ~40 comprobaciones para montarse su estado, asi que se queda con el camino por
-  // DEFECTO: es el que de verdad recorre un usuario, y ademas es mas rapido y menos fragil.
+  // `Ctrl+N` abre la conversacion directamente, en carpeta temporal y con los valores por defecto. El
+  // dialogo de "Nueva conversacion" (carpeta/proveedor/modelo) es el camino SECUNDARIO (clic derecho sobre
+  // el ＋); lo cubre `openTemporaryConversationConDialogo`. Este helper lo usan ~40 comprobaciones para
+  // montarse su estado, asi que usa el camino por DEFECTO: es el que recorre un usuario, y es mas rapido y
+  // menos fragil.
   const antes = await page.locator(`[role="tablist"][aria-label^="${cssAttr(ui('tabs.bar.listLabel'))}"] [role="tab"]`).count();
   await page.keyboard.press('Control+KeyN');
   // Se espera a que la pestaña EXISTA, no a un tiempo fijo: la creacion pasa por el main (carpeta
@@ -19827,7 +19662,7 @@ async function waitForUserBubbles(page, predicate) {
 }
 
 // Texto del CLI para el limite de uso. Literal del que se ve de verdad ("You've hit your session limit
-// · resets 3pm"). Desde P-028 (20) va al tooltip de la linea, no al texto visible.
+// · resets 3pm"). Va al tooltip de la linea, no al texto visible.
 const RATE_LIMIT_SUMMARY = "You've hit your session limit · resets 3pm";
 
 
@@ -20159,7 +19994,7 @@ function artifactBlock(id = 'a1') {
   };
 }
 
-// Hunk LITERAL medido en una transcripcion real (M2): con el se comprueba que el diff sale NUMERADO.
+// Hunk LITERAL medido en una transcripcion real: con el se comprueba que el diff sale NUMERADO.
 const REAL_HUNK = {
   oldStart: 13,
   oldLines: 7,
@@ -20215,7 +20050,7 @@ async function copyUserBubble(page, tabId) {
   }, selector);
 }
 
-// --- Git (P-026 3.5): repo temporal que monta el SCRIPT, nunca la app ------------------------------
+// --- Git: repo temporal que monta el SCRIPT, nunca la app -------------------------------------------
 
 // Lo que main guarda un estado de git leido (`STATUS_FRESH_MS` de gitService.ts), mas un margen.
 const GIT_STATUS_FRESH_MS = 1_700;
@@ -20345,7 +20180,7 @@ function waitForGitSnapshot(page, cwd, field, value) {
 
 const toastsWith = (page, text) => page.locator('[data-notification-toasts="true"] [data-notification-level]').filter({ hasText: text });
 
-// Repo temporal de grupo D: el de 3.5, limpio, con un remoto de github.com (el `gh` falso no lo toca) y en
+// Repo temporal de las comprobaciones de PR: el de git, limpio, con un remoto de github.com (el `gh` falso no lo toca) y en
 // la rama pedida. null si no hay git.
 function createTempGhRepo(branch) {
   const repo = createTempGitRepo();
@@ -20375,7 +20210,7 @@ async function capturePrState(page) {
   });
 }
 
-// Pestaña temporal apuntando al repo, con la confianza concedida en el dialogo de siempre (D28).
+// Pestaña temporal apuntando al repo, con la confianza concedida en el dialogo de confianza.
 async function pointActiveTabAtTrustedRepo(page, repo) {
   await openTemporaryConversation(page);
   await page.evaluate((cwd) => {
@@ -20401,13 +20236,13 @@ async function restorePrState(page, previo, repo) {
   fs.rmSync(repo, { recursive: true, force: true });
 }
 
-// Q08 (panel de PR): las dos PR #7 del `gh` falso, la de acme/demo (la de la rama de la pestaña) y la de acme/otro.
+// Panel de PR: las dos PR #7 del `gh` falso, la de acme/demo (la de la rama de la pestaña) y la de acme/otro.
 const Q08_DEMO = 'github.com/acme/demo#7';
 const Q08_OTHER = 'github.com/acme/otro#7';
 const Q08_DEMO_KEY = { host: 'github.com', owner: 'acme', repo: 'demo', number: 7 };
 const Q08_OTHER_KEY = { host: 'github.com', owner: 'acme', repo: 'otro', number: 7 };
 
-// Montaje comun de las comprobaciones «Q08»: repo temporal en la rama `vg-pr` (la pestaña vincula sola la #7 de
+// Montaje comun de las comprobaciones del panel de PR: repo temporal en la rama `vg-pr` (la pestaña vincula sola la #7 de
 // acme/demo), conversacion con id propio (el panel migra ese numero al catalogo) y el panel abierto. Al acabar
 // deja el `gh` falso como estaba (la #7 de acme/otro vuelve a abierta), quita los vinculos del catalogo y repone
 // el estado. `body` devuelve el `{ ok, detail }` de la comprobacion.
@@ -20444,7 +20279,7 @@ async function restoreQ08(page, previo, repo, conversationId) {
   await restorePrState(page, previo, repo);
 }
 
-// Claves del store que tocan las comprobaciones de un turno inyectado (P-026 3.4). Selectivo, como el
+// Claves del store que tocan las comprobaciones de un turno inyectado. Selectivo, como el
 // resto: ninguna es un Set, que no sobreviviria al viaje por CDP.
 async function captureTurnState(page) {
   return page.evaluate(() => {
@@ -20581,7 +20416,7 @@ async function restoreTurnState(page, previo) {
   await page.waitForTimeout(CONFIG.settleMs);
 }
 
-// --- Carril K (F4.4): la burbuja y el diálogo de Rebobinar con una sesión de mentira ----------------
+// --- La burbuja y el diálogo de Rebobinar con una sesión de mentira ------------------------------------
 
 // uuid con el que la burbuja de mentira identifica su mensaje ante el CLI (el `nativeId` del bloque).
 const K_REWIND_NATIVE_ID = '11111111-2222-4333-8444-555555555555';
@@ -20622,7 +20457,7 @@ function stubRewindActions(page, plan) {
 
 // Pasa el ratón por la burbuja, pulsa «Rebobinar hasta aquí» y espera a que el diálogo pinte el plan (`anchor`: lo que lo identifica).
 async function openRewindDialog(page, anchor = '[data-rewind-discarded]') {
-  // La lista virtual monta la burbuja después de sembrarla: se espera a que exista antes de contarla (V6).
+  // La lista virtual monta la burbuja después de sembrarla: se espera a que exista antes de contarla.
   await page.locator('[data-block="user"]').first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
   if ((await page.locator('[data-bubble-rewind]').count()) !== 1) throw new Error('Se esperaba exactamente una burbuja con «Rebobinar hasta aquí»');
   await page.locator('[data-block="user"] div.group').first().hover();
@@ -20840,13 +20675,13 @@ async function measureTabContextMenuClamp(page) {
   return measured;
 }
 
-// --- F2.2: la cola de main, de punta a punta (runtime propio + servidor falso) ----------------------------
+// --- La cola de main, de punta a punta (runtime propio + servidor falso) -----------------------------------
 
 const QUEUE_TURN_PROVIDER = { id: 'custom:vg-cola', label: 'VG cola' };
 const QUEUE_TURN_MODEL = 'fake:cola';
 const ESCAPE_TURN_PROVIDER = { id: 'custom:vg-escape', label: 'VG escape' };
 
-// Proveedor del usuario hacia el servidor falso y pestaña nueva en un borrador (confianza automatica, D4).
+// Proveedor del usuario hacia el servidor falso y pestaña nueva en un borrador (confianza automatica).
 // El runtime lee los proveedores del DISCO: se espera a que el guardado llegue.
 async function openRuntimeTab(page, { fake, userDataDir, provider, model, permissionMode }) {
   const opened = await page.evaluate(async ({ provider, baseUrl, model, permissionMode }) => {
@@ -20868,7 +20703,7 @@ const PERMISSION_TURN_PROVIDER = { id: 'custom:vg-permiso', label: 'VG permiso' 
 const RULE_IN_MAIN_PROVIDER = { id: 'custom:vg-regla-main', label: 'VG regla en main' };
 const HOST_TURN_PROVIDER = { id: 'custom:vg-host', label: 'VG host' };
 
-// --- F11b: el panel del navegador (carril S) ------------------------------------------------------------
+// --- El panel del navegador ------------------------------------------------------------------------------
 
 const BROWSER_TURN_PROVIDER = { id: 'custom:vg-navegador', label: 'VG navegador' };
 const BROWSER_STATE_WAIT_MS = 15_000;
@@ -21162,7 +20997,7 @@ async function measureBrowserClose(page, sessionId) {
   return browserStateReached(page, sessionId, null, null);
 }
 
-// --- Q06: menciones @ con el runtime propio contra el servidor falso --------------------------------------------
+// --- Menciones @ con el runtime propio contra el servidor falso --------------------------------------------
 
 const MENTION_PROVIDER = { id: 'custom:vg-menciones', label: 'VG menciones' };
 const IDLE_PROVIDER = { id: 'custom:vg-inactividad', label: 'VG inactividad' };
@@ -21195,7 +21030,7 @@ function writeDocumentFixtures() {
   return { dir, pdf, docx, txt, exe };
 }
 
-// «+» con ficheros reales: se elige en el `<input type=file>` de la pestaña, como «Punto 15».
+// «+» con ficheros reales: se elige en el `<input type=file>` de la pestaña, como en «Adjuntar archivo».
 async function attachFilesTo(cdp, tabId, files) {
   const { root } = await cdp.send('DOM.getDocument', { depth: 0 });
   const { nodeId } = await cdp.send('DOM.querySelector', { nodeId: root.nodeId, selector: `[data-pane-tab-id="${tabId}"] input[data-attach-input="image"]` });
@@ -21298,7 +21133,7 @@ async function sendMentionDraft(page, fake, tabId) {
   await page.waitForFunction((id) => window.__mageDev.store.getState().statusByChat[id] === 'idle', tabId, { timeout: 45_000 });
 }
 
-// F2.6: el cliente mínimo del host (`scripts/host-client.mjs`) como proceso hijo PROPIO: sus líneas JSON se acumulan y
+// El cliente mínimo del host (`scripts/host-client.mjs`) como proceso hijo PROPIO: sus líneas JSON se acumulan y
 // se para por su PID (nunca por nombre).
 function startHostClient(userDataDir, sessionId) {
   const child = spawn(process.execPath, [path.join(repoRoot, 'scripts', 'host-client.mjs'), '--user-data-dir', userDataDir, '--session', sessionId, '--until', 'result', '--timeout', '60000'], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -21339,7 +21174,7 @@ function helloWithWrongToken(userDataDir) {
   });
 }
 
-// --- U17 host-tab: un cliente del host (terminal) y la ventana contestan permisos del app-server falso de Codex ---
+// --- Pestaña del host: un cliente del host (terminal) y la ventana contestan permisos del app-server falso de Codex ---
 
 const HOST_TAB_MODEL = 'gpt-6-luna';
 
@@ -21364,7 +21199,7 @@ function connectProbeClient(userDataDir, clientToken) {
   return connectVerified({ userDataDir, clientVersion: 'verify-pair', deps: hostLinkDeps(), clientToken });
 }
 
-// Host 1.8: escribir exige estar emparejado. Pide `host.pair` y pulsa «Autorizar» en el diálogo de la ventana (un clic);
+// Escribir en el host exige estar emparejado. Pide `host.pair` y pulsa «Autorizar» en el diálogo de la ventana (un clic);
 // la misma conexión pasa a emparejada. Espera al desmontaje del diálogo (no a un tiempo fijo).
 // `host.pair` se escucha desde que nace (`runWhilePending`): si el host lo rechaza mientras se espera al clic, la
 // comprobación se pone roja y la tanda sigue, en vez de abortar con una promesa rechazada sin capturar.
@@ -21615,8 +21450,7 @@ async function measureHostTab(instance, { profile, codexHome, runDir, setClient 
   };
 }
 
-// I4 (punto 6): la pestaña adoptada, activa y con el turno acabado, no repite su respuesta al hidratarse. Hasta aquí
-// estaba en segundo plano y nunca se hidrataba. Cuenta las firmas (tipo + texto) de user y agent que salen más de una vez.
+// La pestaña adoptada, activa y con el turno acabado, no repite su respuesta al hidratarse. Cuenta las firmas (tipo + texto) de user y agent que salen más de una vez.
 async function measureAdoptedDuplicates(page, tabId) {
   await page.evaluate((id) => window.__mageDev.store.getState().setActiveTab(id), tabId);
   const idle = await page.waitForFunction((id) => window.__mageDev.store.getState().statusByChat[id] === 'idle', tabId, { timeout: CONFIG.actionTimeoutMs * 3 })
@@ -21635,7 +21469,7 @@ async function measureAdoptedDuplicates(page, tabId) {
   return { idle, ...duplicados };
 }
 
-// D3 (13-11): contestar permisos desde la terminal sale APAGADO y main lo lee en cada llamada. La prueba lo enciende en
+// Contestar permisos desde la terminal sale APAGADO y main lo lee en cada llamada. La prueba lo enciende en
 // la instancia que contesta y lo devuelve a su valor al acabar, haya fallado o no.
 async function withHostPermissionAnswers(page, run) {
   const previo = await page.evaluate(() => window.__mageDev.store.getState().settings.hostPermissionAnswers);
@@ -21758,9 +21592,9 @@ function agyAcpPermissionPassed(m) {
     && m.tarjetas.length === 1 && m.tarjetas[0] === 'allowed' && m.errores === 0 && m.salida;
 }
 
-// --- Grupo 0: el turno minimo de verdad -----------------------------------------------------------
+// --- El turno minimo de verdad ---------------------------------------------------------------------
 
-// F2.1: escucha en la pagina los eventos de sesion tal cual llegan por el IPC (con `seq` y `conversationId`).
+// Escucha en la pagina los eventos de sesion tal cual llegan por el IPC (con `seq` y `conversationId`).
 async function recordSequencedEvents(page) {
   await page.evaluate(() => {
     window.__vgSequenced = [];
@@ -21795,7 +21629,7 @@ const MINIMAL_TURN = {
 };
 // Proveedor del usuario que apunta al servidor falso (modo local). Id con el prefijo de los del usuario.
 const FAKE_TURN_PROVIDER = { id: 'custom:vg-servidor-falso', label: 'VG servidor falso' };
-// El turno local va por el RUNTIME PROPIO (P-032 R3) con el escenario que llama a Read y Glob en
+// El turno local va por el RUNTIME PROPIO con el escenario que llama a Read y Glob en
 // paralelo: dos peticiones al falso, un bloque Read en el hilo y el texto final.
 const FAKE_TURN_MODEL = 'fake:openai-troceado';
 const FAKE_TURN_FINAL_TEXT = 'Leído: el fichero dice hola.';
@@ -21935,9 +21769,9 @@ function readTurnState(page, tab) {
   }, tab);
 }
 
-// --- Segunda instancia (F2.8) -------------------------------------------------------------------------
+// --- Segunda instancia ------------------------------------------------------------------------------------
 
-// La revisión periódica de una pestaña en solo lectura (`READ_ONLY_RECHECK_MS` del renderer): D17 mide que al enfocar
+// La revisión periódica de una pestaña en solo lectura (`READ_ONLY_RECHECK_MS` del renderer): se mide que al enfocar
 // no hace falta esperarla.
 const READ_ONLY_RECHECK_MS_FOR_CHECK = 30_000;
 
@@ -21960,7 +21794,7 @@ function userConversationLocksDir() {
 
 // Otra instancia de Mage con un perfil AISLADO propio, del build en `out/` (el dev server ya es de la primera) y con su
 // propio puerto de depuración. Sin CLI: el sondeo de modelos, MCP y gh, falsos o apagados, como la primera.
-// `profile` reutiliza un perfil ya sembrado (D19: reiniciar sobre el MISMO); `rendererUrl`, el renderer del servidor de
+// `profile` reutiliza un perfil ya sembrado (reiniciar sobre el MISMO); `rendererUrl`, el renderer del servidor de
 // desarrollo de la tanda, que trae `__mageDev` (el del build no lo tiene). `extraEnv`, variables solo para esa instancia
 // (el app-server falso de Codex).
 async function startSecondInstance({ profile = fs.mkdtempSync(path.join(os.tmpdir(), 'mage-verify-segunda-')), rendererUrl, extraEnv = {} } = {}) {
@@ -21987,10 +21821,10 @@ async function startSecondInstance({ profile = fs.mkdtempSync(path.join(os.tmpdi
   return { child, browser, page: secondPage, profile, profileName: path.basename(profile) };
 }
 
-// --- D19: pestañas de Codex tras reiniciar Mage ---------------------------------------------------
+// --- Pestañas de Codex tras reiniciar Mage ---------------------------------------------------------
 // Id sintético de la sesión VIVA de Mage (un UUID propio, distinto del hilo de Codex). Ninguna sesión de main lo tiene.
 const D19_MAGE_SESSION_ID = 'd19d19d1-9999-4999-8999-d19d19d19d19';
-// Lo que guardó 0.1.2 en el workspace: un UUID de Mage que no es de ninguna conversación de la cuenta.
+// Lo que guardó un workspace antiguo: un UUID de Mage que no es de ninguna conversación de la cuenta.
 const D19_ORPHAN_ID = 'd19aaaaa-0000-4000-8000-0000000000d1';
 const d19MissingNotice = () => ui('chat.load.missing', { provider: 'Codex' });
 
@@ -22061,7 +21895,7 @@ function launchApp(userDataDir, extraEnv = {}) {
   ];
   const child = spawn(process.execPath, args, {
     cwd: repoRoot,
-    // Sin el sondeo de modelos del arranque (P-026 2.4): lanzaria el CLI real por cada cuenta con
+    // Sin el sondeo de modelos del arranque: lanzaria el CLI real por cada cuenta con
     // sesion, y aqui el CLI solo lo lanza el turno minimo, a proposito.
     // MAGE_MCP_FAKE_SOURCES: el inventario de MCP lee las fuentes falsas sembradas, nunca las reales.
     // MAGE_MCP_FAKE_CLI: «Comprobar estado» y «Autenticar» hablan con un CLI falso en proceso, nunca el real.
@@ -22082,7 +21916,7 @@ function launchApp(userDataDir, extraEnv = {}) {
       // MAGE_AGY_USAGE_FAKE: el uso de agy del panel sale de su salida medida; nunca se lanza agy.
       MAGE_AGY_USAGE_FAKE: path.join(repoRoot, 'src', 'main', 'usage', '__fixtures__', 'agy-usage.json'),
       VITE_MAGE_RELEASE_NOTES_IN_DEV: '1',
-      // Los locks de conversación (#55) van a la carpeta de la tanda, nunca a la real del usuario (H3 de la devolución 17).
+      // Los bloqueos de conversación van a la carpeta de la tanda, nunca a la real del usuario.
       [HARNESS_LOCKS_ENV]: HARNESS_LOCKS_DIR,
       ...(FOREGROUND ? {} : { MAGE_TEST_BACKGROUND: '1' }),
       // --bench: la casa temporal, sin credenciales del usuario.
@@ -22228,7 +22062,7 @@ async function main() {
   fs.mkdirSync(runDir, { recursive: true });
   fs.mkdirSync(userDataDir, { recursive: true });
   if (forcedTurnTarget() !== 'real') {
-    // HOME de prueba dentro del perfil de la tanda (V6): la app descubre ahí dos cuentas de Claude de PRUEBA con login (V7). Su token no sale a la red: main la cierra con MAGE_TEST_HOME.
+    // HOME de prueba dentro del perfil de la tanda: la app descubre ahí dos cuentas de Claude de PRUEBA con login. Su token no sale a la red: main la cierra con MAGE_TEST_HOME.
     HARNESS_HOME = path.join(userDataDir, 'vg-home');
     fs.mkdirSync(path.join(HARNESS_HOME, '.claude', 'plans'), { recursive: true });
     if (DESIGN_SHOTS === null) seedTestAccounts(HARNESS_HOME);
@@ -22244,8 +22078,8 @@ async function main() {
   // --design-shots: tres carpetas de proyecto de verdad dentro del perfil, de confianza (sin ella el diálogo tapa la captura).
   const designProjects = DESIGN_SHOTS === null ? null : seedDesignProjects(path.join(userDataDir, 'design-projects'));
   if (designProjects !== null) initDesignRepos(designProjects, runGitForDesign);
-  // Q01: la conversacion larga del runtime propio que `--perf-baseline` abre desde el historial (en produccion no hay puente).
-  // Su carpeta se siembra de confianza en ESTE perfil: sin eso, TrustFolderDialog tapa la medicion en `--prod` (V7).
+  // La conversacion larga del runtime propio que `--perf-baseline` abre desde el historial (en produccion no hay puente).
+  // Su carpeta se siembra de confianza en ESTE perfil: sin eso, TrustFolderDialog tapa la medicion en `--prod`.
   const perfCwd = process.argv.includes('--perf-baseline') ? path.join(userDataDir, 'vg-t3-cwd') : null;
   if (reuseProfile === undefined || !fs.existsSync(path.join(userDataDir, 'app-settings.json'))) seedOnboardingDone(userDataDir, [...(perfCwd === null ? [] : [perfCwd]), ...Object.values(designProjects ?? {})]);
   if (DESIGN_SHOTS === null) seedMcpCommon(userDataDir);
@@ -22288,7 +22122,7 @@ async function main() {
     });
     page.on('pageerror', (error) => consoleErrors.push(String(error)));
 
-    // #40 (baseline de interfaz, SOLO medicion): en vez de las comprobaciones, mide y deja el JSON.
+    // Baseline de interfaz (SOLO medicion): en vez de las comprobaciones, mide y deja el JSON.
     if (process.argv.includes('--perf-baseline')) {
       let medido;
       try {
@@ -22371,7 +22205,7 @@ async function main() {
   process.exit(failed.length === 0 ? 0 : 1);
 }
 
-// Solo durante F3 y con la opción explícita: tras el `run` de cada caso, ANTES de restaurar, se
+// Solo con la opción explícita `--dump-dom-text`: tras el `run` de cada caso, ANTES de restaurar, se
 // guarda el texto del DOM. Sin la opción, el caso queda tal cual.
 const DOM_TEXT_DUMP = process.argv.find((arg) => arg.startsWith('--dump-dom-text='))?.slice('--dump-dom-text='.length);
 function withDomTextDump(check) {
@@ -22383,7 +22217,7 @@ function withDomTextDump(check) {
   } };
 }
 
-// Benchmark F0-B, ruta R3 (`--bench --provider=claude --rep=<n> --out=<fichero> [--tasks=T1,..]`): Mage con perfil aislado
+// Benchmark (`--bench --provider=claude --rep=<n> --out=<fichero> [--tasks=T1,..]`): Mage con perfil aislado
 // y una CASA temporal (USERPROFILE/HOME) SIN credenciales del usuario. La cuenta es de Claude por clave de API DESECHABLE
 // (MAGE_BENCH_ANTHROPIC_API_KEY), dada de alta por el IPC del producto: la clave va a la bóveda del perfil temporal y se
 // borra con él. Al acabar se comprueba que las credenciales del usuario no cambiaron ni se copiaron. Gasta turnos reales.
