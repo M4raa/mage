@@ -175,9 +175,8 @@ export interface ProjectGroupViewProps {
   readonly count: number;
   readonly emptyHint: string;
   readonly onCreate: () => void;
-  // Solo en los proyectos del usuario.
-  readonly onEdit: (() => void) | null;
-  readonly onRemove: (() => void) | null;
+  readonly onEdit: () => void;
+  readonly onRemove: () => void;
   // Reordena: `key` se coloca justo ANTES de `beforeKey` (null = al final).
   readonly onMove: (key: string, beforeKey: string | null) => void;
   // Vecinos en la lista visible, para mover con Alt+↑/↓ (null = no hay).
@@ -192,13 +191,13 @@ export interface ProjectNeighbors {
   readonly afterNext: string | null;
 }
 
-// Tipo propio del arrastre de una carpeta: las filas de historial llevan `application/x-mage-conversation` y
+// Tipo propio del arrastre de un proyecto: las filas de historial llevan `application/x-mage-conversation` y
 // ninguna de las dos cosas acepta a la otra.
 const PROJECT_DRAG_TYPE = 'application/x-mage-project';
 
 const isProjectDrag = (e: React.DragEvent): boolean => e.dataTransfer.types.includes(PROJECT_DRAG_TYPE);
 
-// Alt+↑/↓ sobre la cabecera: sube o baja la carpeta una posición. Mover reordena los nodos y el navegador
+// Alt+↑/↓ sobre la cabecera: sube o baja el proyecto una posición. Mover reordena los nodos y el navegador
 // suelta el foco: se devuelve a la cabecera para poder seguir pulsando.
 function moveByKey(e: React.KeyboardEvent<HTMLElement>, key: string, { prev, next, afterNext }: ProjectNeighbors, onMove: ProjectGroupViewProps['onMove']): void {
   if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
@@ -210,7 +209,7 @@ function moveByKey(e: React.KeyboardEvent<HTMLElement>, key: string, { prev, nex
   requestAnimationFrame(() => header.focus());
 }
 
-// Zona de 8 px tras la última carpeta: soltar aquí la deja la última.
+// Zona de 8 px tras el último proyecto: soltar aquí la deja la última.
 export function ProjectEndDropZone({ onMove }: { readonly onMove: ProjectGroupViewProps['onMove'] }): React.JSX.Element {
   return (
     <div
@@ -226,7 +225,7 @@ export function ProjectEndDropZone({ onMove }: { readonly onMove: ProjectGroupVi
   );
 }
 
-// Destino de un arrastre de carpeta sobre una tarjeta: `active` pinta una línea de 2 px arriba (no mueve el contenido).
+// Destino de un arrastre de proyecto sobre una tarjeta: `active` pinta una línea de 2 px arriba (no mueve el contenido).
 function useProjectDropTarget(key: string, onMove: ProjectGroupViewProps['onMove']): {
   readonly active: boolean;
   readonly handlers: Pick<React.HTMLAttributes<HTMLElement>, 'onDragOver' | 'onDragLeave' | 'onDrop'>;
@@ -266,7 +265,7 @@ export function ProjectGroupView(props: ProjectGroupViewProps): React.JSX.Elemen
   return (
     <section
       data-sidebar-group="project"
-      {...(group.projectId === null ? {} : { 'data-chat-project': group.projectId })}
+      data-chat-project={group.project.id}
       className={`${CARD_CLASS} relative${drop.active ? DROP_LINE_CLASS : ''}`}
       {...drop.handlers}
     >
@@ -325,7 +324,7 @@ function ProjectCardHeader(props: ProjectGroupViewProps & {
       >
         <span aria-hidden="true" className="text-mg-icon"><RotatingChevron open={open} size={12} /></span>
         <Icon name="folder" size={12} />
-        <span className="truncate" title={group.name}>{group.name}</span>
+        <span className="truncate" title={group.project.name}>{group.project.name}</span>
       </button>
       <span className="flex flex-none items-center gap-[6px] text-ui-sm font-normal text-mg-muted">
         {summary !== null && <ProjectSummaryBadges summary={summary} />}
@@ -342,23 +341,20 @@ function ProjectActions({ group, onCreate, onEdit, onRemove }: Pick<ProjectGroup
   useLocalPopover(menuOpen);
   const reveal = 'opacity-0 transition-opacity duration-100 ease-out group-hover/proj:opacity-100 group-focus-within/proj:opacity-100 focus-visible:opacity-100';
   const btn = `${CARD_ICON_BUTTON_CLASS} ${reveal}`;
+  const { name } = group.project;
   return (
     <span className="relative flex flex-none items-center" onKeyDown={(e) => e.key === 'Escape' && menuOpen && setMenuOpen(false)}>
-      <NewInButton label={t('sidebar.projects.newIn', { name: group.name })} onClick={onCreate} />
-      {onEdit !== null && onRemove !== null && (
+      <NewInButton label={t('sidebar.projects.newIn', { name })} onClick={onCreate} />
+      <button onClick={() => setMenuOpen((v) => !v)} aria-haspopup="menu" aria-expanded={menuOpen} aria-label={t('sidebar.projects.moreActions', { name })} className={btn}>
+        <Icon name="ellipsis" size={14} />
+      </button>
+      {menuOpen && (
         <>
-          <button onClick={() => setMenuOpen((v) => !v)} aria-haspopup="menu" aria-expanded={menuOpen} aria-label={t('sidebar.projects.moreActions', { name: group.name })} className={btn}>
-            <Icon name="ellipsis" size={14} />
-          </button>
-          {menuOpen && (
-            <>
-              <div className="fixed inset-0 z-[40]" onClick={() => setMenuOpen(false)} />
-              <div role="menu" className="absolute right-0 top-[22px] z-[41] w-[130px] overflow-hidden rounded-mg-card border border-mg-border-pop bg-mg-popover py-[4px] text-ui-lg text-mg-body mg-shadow-pop">
-                <button role="menuitem" onClick={() => { setMenuOpen(false); onEdit(); }} aria-label={t('sidebar.projects.editAria', { name: group.name })} className="block w-full px-[10px] py-[5px] text-left hover:bg-mg-hover">{t('sidebar.projects.edit')}</button>
-                <button role="menuitem" onClick={() => { setMenuOpen(false); onRemove(); }} aria-label={t('sidebar.projects.removeAria', { name: group.name })} className="block w-full px-[10px] py-[5px] text-left text-mg-danger hover:bg-mg-danger-bg">{t('sidebar.projects.remove')}</button>
-              </div>
-            </>
-          )}
+          <div className="fixed inset-0 z-[40]" onClick={() => setMenuOpen(false)} />
+          <div role="menu" className="absolute right-0 top-[22px] z-[41] w-[130px] overflow-hidden rounded-mg-card border border-mg-border-pop bg-mg-popover py-[4px] text-ui-lg text-mg-body mg-shadow-pop">
+            <button role="menuitem" onClick={() => { setMenuOpen(false); onEdit(); }} aria-label={t('sidebar.projects.editAria', { name })} className="block w-full px-[10px] py-[5px] text-left hover:bg-mg-hover">{t('sidebar.projects.edit')}</button>
+            <button role="menuitem" onClick={() => { setMenuOpen(false); onRemove(); }} aria-label={t('sidebar.projects.removeAria', { name })} className="block w-full px-[10px] py-[5px] text-left text-mg-danger hover:bg-mg-danger-bg">{t('sidebar.projects.remove')}</button>
+          </div>
         </>
       )}
     </span>

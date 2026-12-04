@@ -47,7 +47,7 @@ function rowKey(row: SidebarRow): string {
 }
 
 // Lateral de conversaciones de TODAS las cuentas con historial: bandeja «Te necesitan» → Fijadas → Proyectos (tarjetas,
-// por carpeta y los del usuario) → Sin proyecto → Archivadas; el selector Todas / Abiertas / Te necesitan y la búsqueda
+// los que crea el usuario) → Sin proyecto → Archivadas; el selector Todas / Abiertas / Te necesitan y la búsqueda
 // filtran. Una pestaña = una conversación real. El modelo (fusión, grupos, filtros) vive en `sidebarModel.ts` y `useSidebarModel`; esto solo pinta.
 export function ChatSidebar(): React.JSX.Element {
   const t = useT();
@@ -194,7 +194,7 @@ export function ChatSidebar(): React.JSX.Element {
           {groups.projects.length > 0 && <SectionLabel text={t('sidebar.projects.title')} hint={`${groups.projects.length}`} />}
           {editingProject !== null && editingProject !== 'new' && renderProjectEditor(editingProject)}
           <RowList rows={shownProjects} unlimited={view.filterActive} collapsed={PROJECTS_COLLAPSED_LIMIT} holdsTarget={holdsLocatedGroup} renderRow={(group) => {
-            const userProject = group.projectId === null ? undefined : projects.find((p) => p.id === group.projectId);
+            const { project } = group;
             const at = shownProjects.indexOf(group);
             return (
               <ProjectGroupView
@@ -212,11 +212,9 @@ export function ChatSidebar(): React.JSX.Element {
                 count={view.projectCounts.get(group.key) ?? 0}
                 emptyHint={t('sidebar.projects.empty')}
                 onMove={actions.moveProject}
-                onCreate={() => void actions.createConversation(userProject === undefined
-                  ? (group.cwd === null ? {} : { cwd: group.cwd })
-                  : newConversationInProject(userProject))}
-                onEdit={userProject === undefined ? null : () => setEditingProject(userProject)}
-                onRemove={userProject === undefined ? null : () => actions.deleteChatProject(userProject.id)}
+                onCreate={() => void actions.createConversation(newConversationInProject(project))}
+                onEdit={() => setEditingProject(project)}
+                onRemove={() => actions.deleteChatProject(project.id)}
               />
             );
           }} />

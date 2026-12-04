@@ -323,7 +323,8 @@ describe('groupSidebarRows', () => {
     const groups = groupSidebarRows([row], groupCtx({ projects: [user] }));
 
     expect(groups.projects).toHaveLength(1);
-    expect(groups.projects[0]).toMatchObject({ key: 'p:p1', name: 'Mi proyecto', projectId: 'p1' });
+    expect(groups.projects[0]?.key).toBe('p:p1');
+    expect(groups.projects[0]?.project).toBe(user);
     expect(groups.projects[0]?.rows).toEqual([row]);
     expect(groups.unassigned).toEqual([]);
   });
@@ -361,9 +362,7 @@ describe('groupSidebarRows', () => {
 // Un grupo con una sola fila de la recencia dada (0 = grupo vacío).
 const groupAt = (key: string, recency: number): ProjectGroup => ({
   key,
-  name: key,
-  cwd: null,
-  projectId: null,
+  project: project({ id: key, name: key }),
   rows: recency === 0 ? [] : [historyRow({ sessionId: key, updatedAtMs: recency })],
 });
 const keysOf = (groups: readonly ProjectGroup[]): string[] => groups.map((group) => group.key);

@@ -169,11 +169,10 @@ export function recentFolderProjects(
     .map(({ cwd, name, count }) => ({ cwd, name, count }));
 }
 
+// Un grupo es siempre un proyecto creado a mano: las conversaciones sin proyecto van a `unassigned`.
 export interface ProjectGroup {
   readonly key: string;
-  readonly name: string;
-  readonly cwd: string | null;
-  readonly projectId: string | null;
+  readonly project: ChatProject;
   readonly rows: SidebarRow[];
 }
 
@@ -240,12 +239,12 @@ function isPinnedRow(row: SidebarRow, ctx: GroupContext): boolean {
 function projectGroupFor(row: SidebarRow, ctx: GroupContext): Omit<ProjectGroup, 'rows'> | null {
   const project = projectForRow(row, ctx.projects, ctx.sessionIdByChat);
   if (project === undefined) return null;
-  return { key: `p:${project.id}`, name: project.name, cwd: project.cwd, projectId: project.id };
+  return { key: `p:${project.id}`, project };
 }
 
 // Nombre del proyecto de una fila, o null si va a «Sin proyecto».
 export function projectNameOfRow(row: SidebarRow, ctx: GroupContext): string | null {
-  return projectGroupFor(row, ctx)?.name ?? null;
+  return projectGroupFor(row, ctx)?.project.name ?? null;
 }
 
 function groupRecency(group: ProjectGroup): number {
@@ -302,10 +301,7 @@ export function groupSidebarRows(rows: readonly SidebarRow[], ctx: GroupContext)
   const pinned: SidebarRow[] = [];
   const unassigned: SidebarRow[] = [];
   const groups = new Map<string, ProjectGroup>(
-    ctx.projects.map((project) => [
-      `p:${project.id}`,
-      { key: `p:${project.id}`, name: project.name, cwd: project.cwd, projectId: project.id, rows: [] },
-    ]),
+    ctx.projects.map((project) => [`p:${project.id}`, { key: `p:${project.id}`, project, rows: [] }]),
   );
   // Solo las de primer nivel se reparten por grupos: una subsesión sale siempre bajo su creadora, sea cual sea su carpeta.
   const { top, childrenOf } = nestDelegatedRows(rows, ctx.sessionIdByChat);
