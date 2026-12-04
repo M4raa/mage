@@ -4,7 +4,7 @@ import { peakSlot } from '../usageCharts';
 import { useT } from '../../i18n/uiLanguage';
 import { activeFormatLocale } from '../../i18n/format';
 
-// Secciones del detalle de «Cuentas y consumo» (P-039 F6): cifras, mapa de horas y, en modo admin, herramientas y picos
+// Secciones del detalle de «Cuentas y consumo»: cifras, mapa de horas y, en modo admin, herramientas y picos
 // de ventana. Solo pintan: las cuentas salen de `accountMetrics`. El gráfico por día y las barras viven en
 // UsageDailyChart.tsx y UsageBreakdowns.tsx.
 

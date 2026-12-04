@@ -9,19 +9,12 @@ import { ArtifactsCompactList } from './ArtifactsCompactList';
 import { Hint } from './TranscriptHint';
 import type { Block } from '../types';
 
-// Panel "Artifacts": todo lo que esta conversacion ha publicado, sin tener que buscarlo scrolleando el
-// hilo (peticion del usuario).
-//
-// La fuente son los BLOQUES del chat y no un registro aparte. Es a proposito: los bloques se hidratan
-// desde la transcripcion al reabrir una conversacion, asi que la lista sale igual de completa en una
-// conversacion viva que en una de hace un mes, y no hay nada nuevo que persistir ni que se pueda
-// desincronizar del hilo.
-//
-// Se reutiliza la MISMA tarjeta del chat, no una version reducida: lo que hace util a un artifact es
-// poder abrirlo con la cuenta que lo publico, y esa logica no se duplica.
-//
-// «Todos los artifacts» abre la pantalla con los de todas las cuentas (creados y compartidos), tambien sin
-// conversacion: por eso el boton va en la cabecera, que se pinta siempre.
+// Todo lo que esta conversación ha publicado. La fuente son los bloques del chat y no un registro aparte, a
+// propósito: se hidratan desde la transcripción al reabrir, así que la lista sale igual de completa en una
+// conversación viva que en una de hace un mes y no hay nada que persistir ni que se desincronice del hilo. Se
+// reutiliza la misma tarjeta del chat: lo útil de un artifact es abrirlo con la cuenta que lo publicó. «Todos los
+// artifacts» abre la pantalla con los de todas las cuentas (creados y compartidos), también sin conversación: por
+// eso el botón va en la cabecera, que se pinta siempre.
 const EMPTY_BLOCKS: readonly Block[] = [];
 
 // En la zona apilada del borde izquierdo (donde vive por defecto) enseña la lista compacta de los más recientes de todas las

@@ -8,17 +8,10 @@ import type { InstructionsFile } from '@shared/ipc';
 import { AGY_PROVIDER_ID } from '@shared/providers';
 import { describeError } from '../describeError';
 
-// Panel "Instrucciones" (2.9.b): el `CLAUDE.md` del PROYECTO y el del USUARIO, que son las
-// instrucciones que el CLI aplica de verdad a esta conversacion.
-//
-// Es un PANEL y no una seccion de Configuracion porque es **por proyecto y por cuenta** (cambia al
-// cambiar de pestaña), igual que Memoria y MCP; una seccion de Configuracion es global y modal.
-//
-// Ojo con una afirmacion que circulaba: Mage NO leia `CLAUDE.md` en ningun sitio — lo lee el CLI. Esta
-// vista es fontaneria nueva (servicio + IPC + panel), no exponer algo que ya existiera.
-//
-// En una pestaña de codex o agy (grupo H) son los CLAUDE.md que Mage le PUENTEA como su AGENTS.md o
-// GEMINI.md, y cada uno dice si se le pasa o si el CLI usa el suyo.
+// El `CLAUDE.md` del proyecto y el del usuario, que son las instrucciones que el CLI aplica a esta conversación. Es
+// un panel y no una sección de Ajustes porque es por proyecto y por cuenta (cambia con la pestaña); una sección de
+// Ajustes es global y modal. El `CLAUDE.md` lo lee el CLI, no Mage. En una pestaña de codex o agy son los que Mage
+// le puentea como su `AGENTS.md` o `GEMINI.md`, y cada uno dice si se le pasa o si el CLI usa el suyo.
 // Etiqueta de cada ámbito: guarda la CLAVE y se traduce al pintar.
 const SCOPE_LABEL_KEY = {
   project: 'chat.instructions.scopeProject',

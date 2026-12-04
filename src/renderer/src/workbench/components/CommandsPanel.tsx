@@ -8,12 +8,9 @@ import { Hint } from './TranscriptHint';
 import type { SlashCommandInfo } from '@shared/events';
 import { ExpandableDescriptionRow, toggleInSet } from './ExpandableDescriptionRow';
 
-// Panel "Comandos y skills" (2.9.b): el catalogo REAL de comandos "/" de la cuenta, agrupado por el
-// plugin o la skill de origen, con su descripcion, su pista de argumento y sus alias.
-//
-// La fuente es la de siempre: la SESION si ya reporto su catalogo, y si no la cache en disco por cuenta
-// (2.2) — que es lo que hace que esta vista tenga contenido en una conversacion recien abierta, donde
-// `ensureSession` aun no ha arrancado nada.
+// El catálogo real de comandos «/» de la cuenta, agrupado por el plugin o la skill de origen. La fuente es la
+// sesión si ya reportó su catálogo y, si no, la caché en disco por cuenta: así la vista tiene contenido en una
+// conversación recién abierta, donde `ensureSession` aún no ha arrancado nada.
 const EMPTY: readonly SlashCommandInfo[] = [];
 
 export function CommandsPanel(): React.JSX.Element {

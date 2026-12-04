@@ -9,16 +9,12 @@ import type { PermissionView } from '../types';
 import { useT } from '../../i18n/uiLanguage';
 import { describeError } from '../describeError';
 
-// Panel "Permiso" del inspector. Tiene DOS trabajos, y el segundo es nuevo (2.3b):
-//
-//  1. El DETALLE de la peticion pendiente: el diff completo de lo que se va a escribir. Es lo que abre
-//     el enlace "Más información" de la tarjeta del chat — la tarjeta decide, el panel explica.
-//  2. Los permisos CONFIGURADOS de esta conversacion (peticion del usuario): el modo de permiso, las
-//     reglas "Permitir siempre aqui" que Mage guarda por conversacion (con su boton de revocar) y las
-//     reglas del propio CLI, etiquetadas con el fichero del que salen.
-//
-// Los botones de decidir viven en `PermissionDecisionButtons`, compartidos con la tarjeta del chat: son
-// la misma decision sobre el mismo can_use_tool y ya habian divergido una vez.
+// Tiene dos trabajos: (1) el detalle de la petición pendiente, el diff completo de lo que se va a escribir, que abre
+// «Más información» de la tarjeta del chat (la tarjeta decide, el panel explica); (2) los permisos configurados de
+// esta conversación: el modo, las reglas «Permitir siempre aquí» que Mage guarda por conversación (con su botón de
+// revocar) y las reglas del propio CLI, etiquetadas con el fichero del que salen. Los botones de decidir viven en
+// `PermissionDecisionButtons`, compartidos con la tarjeta del chat: son la misma decisión sobre el mismo
+// can_use_tool y ya divergieron una vez.
 
 // Las tres tablas guardan la CLAVE del catálogo: se traduce al pintar.
 const ORIGIN_LABEL = {
@@ -57,10 +53,10 @@ export function PermissionPanel(): React.JSX.Element {
   const permission = useWorkbenchStore((s) => headPermission(s, tabId)?.view ?? null);
   const revoke = useWorkbenchStore((s) => s.revokeAlwaysAllow);
   const focusChat = useWorkbenchStore((s) => s.focusPrompt);
-  // ¿La peticion pendiente es una PREGUNTA (2.3)? Entonces se contesta en su tarjeta del chat, y este
-  // panel NO puede ofrecer Permitir/Denegar: es el MISMO can_use_tool y contestarlo dos veces hace que
-  // `AgentSession.answerPermission` lance ("Permiso desconocido o ya resuelto") y la pestaña se vaya a
-  // error. Esto es lo que hace ESTRUCTURALMENTE imposible la doble respuesta, no una convencion.
+  // ¿La petición pendiente es una pregunta? Entonces se contesta en su tarjeta del chat y este panel no puede
+  // ofrecer Permitir/Denegar: es el mismo can_use_tool y contestarlo dos veces hace que
+  // `AgentSession.answerPermission` lance («Permiso desconocido o ya resuelto») y la pestaña se vaya a error. Así la
+  // doble respuesta es imposible por estructura, no por convención.
   const pendingQuestion = useWorkbenchStore((s) => hasPendingQuestion(headPermission(s, tabId), s.blocksByChat[tabId] ?? []));
   const t = useT();
 

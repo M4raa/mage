@@ -7,13 +7,12 @@ import { isWindowsPlatform } from '../keybindings/platform';
 import { shortenPath } from '../cwdChange';
 import { useT } from '../../i18n/uiLanguage';
 
-// Nº de tarjetas (2 filas de 4) y de filas de la lista compacta de debajo (U5, Q-U5).
+// Número de tarjetas (2 filas de 4) y de filas de la lista compacta de debajo.
 const RECENT_CARDS_LIMIT = 8;
 const RECENT_LIST_LIMIT = 10;
 
-// Tarjetas de proyectos recientes en el estado vacio de una conversacion nueva (P-028, punto 16;
-// referencia visual: el selector de conexiones de HuginnDB). Pulsar una fija la carpeta de trabajo
-// de ESA pestaña; la confianza en la carpeta se pregunta al primer envio, como siempre.
+// Tarjetas de proyectos recientes en el estado vacío de una conversación nueva. Pulsar una fija la carpeta de
+// trabajo de esa pestaña; la confianza en la carpeta se pregunta al primer envío.
 
 // Recientes que siguen existiendo en disco. Las carpetas borradas se filtran con una sola consulta a
 // main (`existsDirs`); mientras llega la respuesta no se pinta nada, para no enseñar una tarjeta que
@@ -89,7 +88,7 @@ export function RecentProjects({
         ))}
       </div>
       {folders.length > 0 && (
-        // P-038: unas cinco filas a la vista y el resto con scroll; antes alargaba la pantalla de nuevo chat.
+        // Unas cinco filas a la vista y el resto con scroll: si no, alarga la pantalla de nuevo chat.
         <div data-recent-projects-list="true" className="flex max-h-[128px] flex-col overflow-y-auto">
           {folders.map((folder) => (
             <button

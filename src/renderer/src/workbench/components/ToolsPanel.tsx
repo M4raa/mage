@@ -6,13 +6,10 @@ import { BUILTIN_GROUP, filterTools, groupToolsByOrigin } from '../toolsView';
 import { Hint } from './TranscriptHint';
 import type { SessionExtensions } from '../types';
 
-// Panel "Herramientas": lo que la sesion REALMENTE puede usar, agrupado por origen (nativas y luego un
-// grupo por servidor MCP).
-//
-// El dato ya llegaba: el CLI manda la lista completa en el `session_init` y Mage se quedaba solo con el
-// numero — que ademas no leia nadie. Es la misma clase de dato que el panel de MCP y el de comandos:
-// la sesion es la unica fuente fiable de lo que se cargo de verdad, porque ni el modelo ni la
-// configuracion en disco saben lo que acabo entrando.
+// Lo que la sesión realmente puede usar, agrupado por origen (nativas y luego un grupo por servidor MCP). El CLI
+// manda la lista completa en el `session_init`; como en el panel de MCP y el de comandos, la sesión es la única
+// fuente fiable de lo que se cargó de verdad, porque ni el modelo ni la configuración en disco saben lo que acabó
+// entrando.
 const EMPTY: readonly string[] = [];
 
 export function ToolsPanel(): React.JSX.Element {
@@ -68,9 +65,9 @@ export function ToolsPanel(): React.JSX.Element {
   );
 }
 
-// Plugins y skills que cargo ESTA sesion (P-026 2.6). Mismo motivo que las herramientas: la sesion es la
-// unica fuente fiable, y es lo que permite ver que una conversacion privada no traia las skills de los
-// plugins de la cuenta. Plegados: son listas largas (155 skills en la cuenta del usuario, medido).
+// Plugins y skills que cargó esta sesión. Mismo motivo que las herramientas: la sesión es la única fuente fiable, y
+// permite ver que una conversación privada no traía las skills de los plugins de la cuenta. Plegados: son listas
+// largas (155 skills en una cuenta real, medido).
 function ExtensionsSection({ extensions }: { readonly extensions: SessionExtensions }): React.JSX.Element {
   const t = useT();
   return (

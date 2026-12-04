@@ -12,7 +12,7 @@ import { formatInteger, localizeDecimalPoint } from '../../i18n/format';
 //   en color de ESTADO "serious", nunca color de serie -> identidad nunca por color solo.
 // - Ejes/grid recesivos (hairline). Capa de hover con crosshair + tooltip (por defecto en lineas).
 
-// Colores `dataviz` como variables CSS del tema (M3): conmutan claro/oscuro sin recolorear en JS. El
+// Colores `dataviz` como variables CSS del tema: conmutan claro/oscuro sin recolorear en JS. El
 // SVG acepta var() en fill/stroke. Definidas en index.css (--mg-chart-*).
 const SERIES = 'var(--mg-chart-1)'; // categorical slot 1 (blue)
 const SERIES_FILL = 'var(--mg-chart-series-fill)'; // wash bajo la linea
@@ -167,7 +167,7 @@ function clampTooltipLeft(x: number, width: number): number {
   return Math.max(0, Math.min(x - TOOLTIP_W / 2, width - TOOLTIP_W));
 }
 
-// Formato compacto de tokens (12.9K / 1.2M; coma en castellano, U16). Enteros; nunca decimales para <1000.
+// Formato compacto de tokens (12.9K / 1.2M; coma en castellano). Enteros; nunca decimales para <1000.
 function formatCompact(n: number): string {
   if (n < 1000) return `${n} tok`;
   if (n < 1_000_000) return `${localizeDecimalPoint((n / 1000).toFixed(1))}K tok`;

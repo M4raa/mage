@@ -14,13 +14,10 @@ import { conversationIdOfTab } from '../conversationId';
 import { formatInteger } from '../../i18n/format';
 import { ExpandableDescriptionRow, toggleInSet } from './ExpandableDescriptionRow';
 
-// Panel "Subagentes" (2.9.b), con las dos mitades que el usuario pidio:
-//   - ARRIBA: los subagentes que el CLI DECLARA en su `initialize` (los abrio la Fase B; antes se
-//     tiraban enteros).
-//   - ABAJO: las INVOCACIONES de esta conversacion, con su drill-down a la transcripcion del subagente.
-//     P-028 38: sale de los bloques EN VIVO (antes, de la transcripcion en disco, que no sabia de
-//     segundo plano y pintaba «async_launched»), con estado, tipo, tarea, tiempo, tokens, herramientas
-//     y modelo. Al reabrir, la hidratacion da los mismos bloques.
+// Dos mitades: arriba, los subagentes que el CLI declara en su `initialize`; abajo, las invocaciones de esta
+// conversación, con su drill-down a la transcripción del subagente. Salen de los bloques en vivo (la transcripción
+// en disco no sabe de segundo plano y pintaría «async_launched»), con estado, tipo, tarea, tiempo, tokens,
+// herramientas y modelo. Al reabrir, la hidratación da los mismos bloques.
 const NO_AGENTS: readonly SubagentInfo[] = [];
 const NO_BLOCKS: readonly Block[] = [];
 const MISSING = '—';
@@ -42,7 +39,7 @@ export function AgentsPanel(): React.JSX.Element {
     const found = s.tabs.find((t) => t.id === tabId);
     return found === undefined ? undefined : conversationIdOfTab(found, s.sessionIdByChat[tabId]);
   });
-  // 4.1: los paneles globales siguen a la pestaña ACTIVA (`usePaneTabId` devuelve la activa fuera del centro).
+  // Los paneles globales siguen a la pestaña activa (`usePaneTabId` devuelve la activa fuera del centro).
   const blocks = useWorkbenchStore((s) => s.blocksByChat[tabId] ?? NO_BLOCKS);
   const invocations = useMemo(() => conversationAgentRows(blocks, t), [blocks, t]);
   const elapsedOf = useAgentElapsed(invocations);
@@ -53,7 +50,7 @@ export function AgentsPanel(): React.JSX.Element {
   const accountDir = tab.resolvedConfigDir ?? tab.accountId;
 
   // Con un subagente abierto se pinta SOLO su transcripcion, en una caja `relative h-full`: la capa es
-  // `absolute inset-0` y, dentro del scroller de la lista, se desplazaba con el contenido (punto 39).
+  // `absolute inset-0` y, dentro del scroller de la lista, se desplazaba con el contenido.
   if (drilled !== null && sessionId !== undefined) {
     return (
       <div className="relative h-full min-h-0">
@@ -105,7 +102,7 @@ export function AgentsPanel(): React.JSX.Element {
 }
 
 // Una invocacion. Con `agentId` es clicable (hay fichero que abrir); sin el, se ve pero no se abre: su
-// transcripcion puede no existir todavia. Tokens «—» hasta que el CLI los cuente (38c).
+// transcripcion puede no existir todavia. Tokens «—» hasta que el CLI los cuente.
 function SubagentRow({
   tabId,
   row,
@@ -139,7 +136,7 @@ function SubagentRow({
     return <li data-agents-panel-row={row.state} className="flex flex-col gap-[1px] rounded-[4px] p-[3px_4px] opacity-70">{content}</li>;
   }
   const invocation: SubagentInvocation = { toolUseId: row.toolUseId, entryIndex: -1, agentType: row.name, description: row.description, agentId, status: row.state };
-  // En marcha, «Parar» a la derecha (0.1.1 R2, punto 29): hermano del boton de la fila, no dentro.
+  // En marcha, «Parar» a la derecha: hermano del botón de la fila, no dentro.
   return (
     <li data-agents-panel-row={row.state} className="flex items-start gap-[2px]">
       <button

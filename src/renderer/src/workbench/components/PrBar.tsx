@@ -11,9 +11,9 @@ import { describeError } from '../describeError';
 import { prKeyFromUrl } from '../prPanelModel';
 import { usePanelLayoutStore } from '../panelLayoutStore';
 
-// Barra de PR/CI de la sesion (grupo D, como Claude Desktop): el PR vinculado con sus checks, y al
-// desplegarla los que fallan, los runs (relanzar/cancelar), el auto-merge y el auto-fix. Sin PR en la
-// rama no pinta nada. Sin gh o sin sesion, un aviso descartable para siempre (DA-3).
+// Barra de PR/CI de la sesión: el PR vinculado con sus checks y, al desplegarla, los que fallan, los runs
+// (relanzar o cancelar), el auto-merge y el auto-fix. Sin PR en la rama no pinta nada. Sin gh o sin sesión, un
+// aviso descartable para siempre.
 //
 // Va en la fila de informacion del chat; el detalle se abre debajo, a lo ancho de la fila.
 
@@ -140,7 +140,7 @@ function PrDetails({ tabId, pr, autoFix, details, inWorktree }: DetailsProps): R
   );
 }
 
-// «Traer la base» (como Desktop): fetch de la rama base y merge en la del worktree, nunca rebase. Con
+// «Traer la base»: fetch de la rama base y merge en la del worktree, nunca rebase. Con
 // cambios sin confirmar main se niega; los conflictos se quedan para el agente.
 function MergeBaseButton({ tabId, base, onError }: { readonly tabId: string; readonly base: string; readonly onError: (error: string | null) => void }): React.JSX.Element {
   const t = useT();

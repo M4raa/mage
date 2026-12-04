@@ -20,12 +20,10 @@ import { SubagentTranscriptView } from './SubagentTranscriptView';
 import type { Block } from '../types';
 import { conversationIdOfTab } from '../conversationId';
 
-// Panel «Actividad» (P-026 3.4, D21–D24): lo que el agente HACE, paso a paso y por turnos, mientras el
-// chat se queda con lo que se dice. Sigue a la pestaña activa, como el resto de paneles globales. Lee
-// `blocksByChat` (en vivo, con el texto del pensamiento; las `entries` del disco lo traen vacio).
-//
-// Lista de filas FIJAS y detalle debajo, como Logs: filas desplegables en una lista ya se solaparon una
-// vez. Sin virtualizar. ponytail: DOM plano; react-window si una conversacion pasa de miles de pasos.
+// Lo que el agente hace, paso a paso y por turnos, mientras el chat se queda con lo que se dice. Sigue a la pestaña
+// activa, como el resto de paneles globales. Lee `blocksByChat` (en vivo, con el texto del pensamiento; las
+// `entries` del disco lo traen vacío). Lista de filas fijas y detalle debajo, como Logs: las filas desplegables en
+// una lista ya se solaparon. No virtualiza (DOM plano; techo: miles de pasos).
 type SubagentBlock = Extract<Block, { kind: 'subagent' }>;
 
 const EMPTY: readonly Block[] = [];
@@ -80,7 +78,7 @@ export function ActivityPanel(): React.JSX.Element {
   const status = useWorkbenchStore((s) => s.statusByChat[tabId] ?? 'idle');
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const turnLive = status === 'streaming' || status === 'needs_permission';
-  // #26: una conversación reabierta saca sus pasos de la transcripción: mientras se lee, o si falla, el
+  // Una conversación reabierta saca sus pasos de la transcripción: mientras se lee, o si falla, el
   // panel lo dice en vez de «sin actividad».
   const useTranscript = usePaneTranscriptStore();
   const transcriptFinal = useTranscript((s) => s.isFinal);
@@ -135,7 +133,7 @@ export function ActivityPanel(): React.JSX.Element {
   );
 }
 
-// Lo que dice Actividad sin pasos que enseñar (#26): nunca «sin actividad» mientras carga o tras un error.
+// Lo que dice Actividad sin pasos que enseñar: nunca «sin actividad» mientras carga o tras un error.
 function emptyActivityText(
   t: Translate,
   state: {
@@ -251,7 +249,7 @@ function TurnSteps({ open, children }: { readonly open: boolean; readonly childr
   );
 }
 
-// Punto 14 de P-043: lo que vino después del punto rebobinado. No se borra: va atenuado y bajo su etiqueta.
+// Lo que vino después del punto rebobinado. No se borra: va atenuado y bajo su etiqueta.
 function DiscardedBranch({ turns, selectedId, onSelect, accent, folding }: { readonly turns: readonly ActivityTurn[]; readonly selectedId: string | null; readonly onSelect: (id: string) => void; readonly accent: string; readonly folding: TurnFolding }): React.JSX.Element {
   const t = useT();
   const count = turns.reduce((n, turn) => n + turn.steps.length, 0);

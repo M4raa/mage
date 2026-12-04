@@ -25,8 +25,8 @@ import { providerUsageCategoryTotals } from '../providerUsage';
 import { formatInteger } from '../../i18n/format';
 import { turnUsageCounters } from '../engineBlocks';
 
-// Color fijo por categoria (orden fijo, nunca por rango). Tokens `dataviz` slots 1-4 como variables
-// CSS del tema (M3, conmutan claro/oscuro): cada barra ademas lleva su etiqueta -> identidad nunca solo por color.
+// Color fijo por categoría (orden fijo, nunca por rango). Tokens `dataviz` slots 1-4 como variables CSS del tema
+// (conmutan claro/oscuro): cada barra además lleva su etiqueta, así que la identidad nunca es solo el color.
 const CATEGORY_COLOR: Readonly<Record<TokenCategoryKey, string>> = {
   input: 'var(--mg-chart-1)', // slot 1 blue
   output: 'var(--mg-chart-2)', // slot 2 green
@@ -34,31 +34,29 @@ const CATEGORY_COLOR: Readonly<Record<TokenCategoryKey, string>> = {
   cacheRead: 'var(--mg-chart-4)', // slot 4 yellow
 };
 
-// Pestana "Contexto" del Inspector: sobre los `entries` YA cargados por el transcriptStore (la
-// apertura/cancelacion vive en Inspector.tsx), muestra (a) atribucion de tokens por categoria y
-// (b) evolucion del tamano de contexto con marca de compactacion. PRESENTACION PURA: no dispara
-// ninguna lectura (igual que UsagePanel no dispara su propio fetch).
+// Sobre los `entries` ya cargados por el transcriptStore muestra la atribución de tokens por categoría y la
+// evolución del tamaño de contexto con marca de compactación. Presentación pura: no dispara ninguna lectura.
 export function TranscriptContextPanel(): React.JSX.Element {
   const t = useT();
-  // La sesion a MOSTRAR, no la viva: al abrir una conversacion del historial no hay proceso del CLI
-  // todavia (arranca perezoso al primer mensaje) y este panel contestaba "Sin conversacion activa"
-  // encima de una conversacion llena. Ver `useActiveTranscript.ts`.
+  // La sesión a mostrar, no la viva: al abrir una conversación del historial no hay proceso del CLI todavía
+  // (arranca perezoso al primer mensaje) y el panel diría «Sin conversación activa» sobre una conversación llena.
+  // Ver `useActiveTranscript.ts`.
   const shownSessionId = useActiveTranscriptSessionId();
   const hasSession = shownSessionId !== undefined;
   // Compactar SI necesita sesion viva: es una accion sobre el proceso, no sobre el fichero.
   const hasLiveSession = useWorkbenchStore((s) => s.sessionIdByChat[s.activeTabId] !== undefined);
   const isClaude = useWorkbenchStore((s) => s.tabs.find((t) => t.id === s.activeTabId)?.provider === 'claude');
   const compactActiveSession = useWorkbenchStore((s) => s.compactActiveSession);
-  // 4.1: el store de la pestaña ACTIVA (este panel vive fuera del centro, asi que `usePaneTabId`
-  // devuelve la activa). Decision del usuario: los paneles globales siguen a la pestaña activa.
+  // El store de la pestaña activa: este panel vive fuera del centro, así que `usePaneTabId` devuelve la activa
+  // (los paneles globales siguen a la pestaña activa).
   const useTranscriptStore = usePaneTranscriptStore();
   const entries = useTranscriptStore((s) => s.entries);
   const errorMessage = useTranscriptStore((s) => s.errorMessage);
   const isFinal = useTranscriptStore((s) => s.isFinal);
   const refresh = useTranscriptStore((s) => s.refresh);
 
-  // La OCUPACION de la ventana (P-028, punto 7): el desglose que reporta el CLI, el mismo de la barra de
-  // estado; sin sesion viva, la estimacion de la transcripcion marcada como tal.
+  // La ocupación de la ventana: el desglose que reporta el CLI, el mismo de la barra de estado; sin sesión viva, la
+  // estimación de la transcripción marcada como tal.
   const usage = useWorkbenchStore((s) => s.contextUsageByChat[s.activeTabId]);
   const model = useWorkbenchStore((s) => s.tabs.find((t) => t.id === s.activeTabId)?.model ?? '');
   const totals = useMemo(() => aggregateTokenUsage(entries), [entries]);
@@ -81,9 +79,8 @@ export function TranscriptContextPanel(): React.JSX.Element {
       {context.advice.level !== 'ok' && (
         <ContextAdvisor
           advice={context.advice}
-          // Compactar actua sobre el PROCESO del CLI, no sobre el fichero: sin sesion viva no hay a
-          // quien mandarselo. Antes daba igual porque el panel entero se escondia sin sesion; ahora que
-          // se muestra con la transcripcion en disco, el boton se va solo.
+          // Compactar actúa sobre el proceso del CLI, no sobre el fichero: sin sesión viva no hay a quién
+          // mandárselo y el botón se va.
           canCompact={isClaude && hasLiveSession}
           onCompact={() => void compactActiveSession()}
         />
@@ -108,7 +105,7 @@ export function TranscriptContextPanel(): React.JSX.Element {
   );
 }
 
-// «Tokens del ultimo turno» (#39): lo que antes era un bloque de sistema en el hilo. Sin dato del proveedor, no se pinta.
+// «Tokens del último turno». Sin dato del proveedor, no se pinta.
 function LastTurnUsageRow(): React.JSX.Element | null {
   const t = useT();
   const usage = useWorkbenchStore((s) => s.lastTurnUsageByChat[s.activeTabId]);
@@ -166,8 +163,7 @@ function ProviderContextPanel({ provider }: { readonly provider: string }): Reac
   );
 }
 
-// Lo FACTURADO en toda la conversacion, que no es la ocupacion (P-028): antes era lo unico del panel, con
-// el rotulo «TOKENS POR CATEGORÍA». Sus estados de lectura ya no ocultan la ventana de arriba.
+// Lo facturado en toda la conversación, que no es la ocupación. Sus estados de lectura no ocultan la ventana de arriba.
 function ConsumedTokens({
   entries,
   isFinal,
@@ -220,7 +216,7 @@ function consumedTokensHint(
   return null;
 }
 
-// Aviso de ocupacion de la ventana de contexto (M2.4). No invasivo: informa del % y ofrece
+// Aviso de ocupación de la ventana de contexto. No invasivo: informa del % y ofrece
 // compactar la sesion (/compact). warn = ambar, high = rojo.
 function ContextAdvisor({
   advice,

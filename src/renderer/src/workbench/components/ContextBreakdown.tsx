@@ -3,8 +3,8 @@ import { useT } from '../../i18n/uiLanguage';
 import type { ContextUsage } from '@shared/events';
 import type { ContextInfo } from '../types';
 
-// Uso / ventana, barra y categorias ocupadas (P-028, punto 7): lo pinta el panel de Contexto (antes solo enseñaba lo
-// facturado y no la ocupacion). Nombres de categoria TAL CUAL los da el CLI, sin traducir: coinciden con `/context`.
+// Uso / ventana, barra y categorías ocupadas: lo pinta el panel de Contexto. Los nombres de categoría son tal cual
+// los da el CLI, sin traducir: coinciden con `/context`.
 export function ContextBreakdown({
   usage,
   context,

@@ -10,20 +10,16 @@ import { ToolCallDetail, toolDetailFor } from './ToolCallDetail';
 
 const ROW_HEIGHT_PX = 28;
 
-// Panel "Logs" del Inspector: renderiza en una lista virtualizada (react-window) la transcripcion
-// persistida ya cargada por el transcriptStore. PRESENTACION PURA: el ciclo de vida de la lectura vive
-// en `useTranscriptLifecycle` (Fase C), no aqui.
-//
-// Ya NO lista los subagentes: esa mitad se movio al panel "Subagentes" (2.9.b), que es donde el usuario
-// los busca — aqui estaban escondidos dentro del panel de Logs.
+// Renderiza en una lista virtualizada (react-window) la transcripción persistida ya cargada por el transcriptStore.
+// Presentación pura: el ciclo de vida de la lectura vive en `useTranscriptLifecycle`.
 export function TranscriptLogPanel(): React.JSX.Element {
   const t = useT();
   const tab = useWorkbenchStore((s) => s.tabs.find((t) => t.id === s.activeTabId));
   // La sesion a MOSTRAR, no la viva (ver `useActiveTranscript.ts`): una conversacion abierta del
   // historial tiene su .jsonl entero en disco y ninguna sesion viva hasta el primer mensaje.
   const sessionId = useActiveTranscriptSessionId();
-  // 4.1: el store de la pestaña ACTIVA (este panel vive fuera del centro, asi que `usePaneTabId`
-  // devuelve la activa). Decision del usuario: los paneles globales siguen a la pestaña activa.
+  // El store de la pestaña activa: este panel vive fuera del centro, así que `usePaneTabId` devuelve la activa
+  // (los paneles globales siguen a la pestaña activa).
   const useTranscriptStore = usePaneTranscriptStore();
   const entries = useTranscriptStore((s) => s.entries);
   const errorMessage = useTranscriptStore((s) => s.errorMessage);
@@ -66,10 +62,9 @@ export function TranscriptLogPanel(): React.JSX.Element {
       </div>
 
       {selected !== undefined && (
-        // Detalle de la linea seleccionada, en su PROPIA seccion bajo la lista. Aqui y no dentro de la
-        // fila porque las filas de react-window son hermanas absolutas de altura fija: un desplegable
-        // dentro de una de ellas se entremezcla con el texto de las siguientes en vez de taparlas, que
-        // es justo lo que reporto el usuario con dos capturas.
+        // Detalle de la línea seleccionada, en su propia sección bajo la lista y no dentro de la fila: las filas de
+        // react-window son hermanas absolutas de altura fija y un desplegable dentro de una se entremezcla con el
+        // texto de las siguientes en vez de taparlas.
         <div className="flex min-h-0 shrink-0 basis-1/2 flex-col border-t border-mg-border bg-mg-code">
           <div className="flex shrink-0 items-center justify-between gap-[8px] border-b border-mg-border-subtle px-[10px] py-[5px] text-ui-xs text-mg-ter">
             <span className="truncate font-mono">

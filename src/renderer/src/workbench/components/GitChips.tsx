@@ -5,8 +5,8 @@ import { useT } from '../../i18n/uiLanguage';
 import { BranchMenu } from './BranchMenu';
 import { CHIP_ACTION_CLASS, CHIP_CLASS } from './chipSkin';
 
-// Rama y cambios (P-026 3.5, D25–D27). «Pedir commit al agente» vive ahora en el menú «+» del prompt
-// (PromptBar). Sin repo, sin git o sin confianza, nada.
+// Rama y cambios. «Pedir commit al agente» vive en el menú «+» del prompt (PromptBar). Sin repo, sin git o sin
+// confianza, nada.
 export function GitChips({ tabId, cwd }: { readonly tabId: string; readonly cwd: string }): React.JSX.Element | null {
   const view = useWorkbenchStore((s) => s.gitByCwd[cwd]);
   const turnActive = useWorkbenchStore((s) => s.tabs.some((t) => t.cwd === cwd && isTurnLive(s.statusByChat[t.id])));
@@ -30,8 +30,8 @@ export function GitChips({ tabId, cwd }: { readonly tabId: string; readonly cwd:
   );
 }
 
-// Casilla «Worktree» (DN-6: marcada por defecto) mientras la conversacion no ha empezado; despues, si
-// trabaja en uno, un chip que lo dice. Al archivar (cerrar la pestaña) el worktree se borra si esta limpio.
+// Casilla «Worktree» (marcada por defecto) mientras la conversación no ha empezado; después, si trabaja en uno,
+// un chip que lo dice. Al archivar (cerrar la pestaña) el worktree se borra si está limpio.
 function WorktreeToggle({ tabId, isWorktree, canBranch }: { readonly tabId: string; readonly isWorktree: boolean; readonly canBranch: boolean }): React.JSX.Element | null {
   const tab = useWorkbenchStore((s) => s.tabs.find((t) => t.id === tabId));
   const started = useWorkbenchStore((s) => s.sessionIdByChat[tabId] !== undefined || (s.blocksByChat[tabId]?.length ?? 0) > 0);

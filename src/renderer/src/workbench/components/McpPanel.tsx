@@ -9,18 +9,15 @@ import { Hint } from './TranscriptHint';
 import { AGY_PROVIDER_ID } from '@shared/providers';
 import { useT } from '../../i18n/uiLanguage';
 
-// Referencia ESTABLE para el fallback del selector: un array NUEVO en cada render (`?? []`) rompe la
-// igualdad referencial que espera Zustand y provoca un bucle infinito de renders (mismo patron que
-// EMPTY_COMMANDS en PromptBar.tsx / el bug historico de selectVisibleChats, ver BITACORA 2026-07-12).
+// Referencia estable para el fallback del selector: un array nuevo en cada render (`?? []`) rompe la igualdad
+// referencial que espera Zustand y provoca un bucle infinito de renders (mismo patrón que EMPTY_COMMANDS en PromptBar).
 const EMPTY_MCP_SERVERS: readonly McpServerStatus[] = [];
 
-// Pestaña "MCP" del Inspector (D1 Fase 2): servidores MCP que la sesión activa cargó DE VERDAD
-// (mcp_servers del evento init), con la misma insignia que «MCP y conectores» (P-028): «Mage» si viene
-// de mcp-common.json, «claude.ai» o «Plugin X» por su prefijo medido y «Cuenta o proyecto» el resto; el
-// estado va traducido. El origen se calcula por NOMBRE (mcpView.ts, puro): si el mismo nombre
-// existiera en los dos sitios con configuración distinta, gana el común (verificado en vivo, D1
-// Fase 1) — esta vista solo reporta lo que la sesión efectivamente cargó, no puede distinguir esa
-// colisión por sí sola.
+// Servidores MCP que la sesión activa cargó de verdad (`mcp_servers` del evento init), con la misma insignia que
+// «MCP y conectores»: «Mage» si viene de mcp-common.json, «claude.ai» o «Plugin X» por su prefijo medido y «Cuenta o
+// proyecto» el resto. El origen se calcula por nombre (mcpView.ts, puro): si el mismo nombre existiera en los dos
+// sitios con configuración distinta, gana el común (verificado en vivo); esta vista solo reporta lo que la sesión
+// cargó y no puede distinguir esa colisión por sí sola.
 export function McpPanel(): React.JSX.Element {
   const mcpServers = useWorkbenchStore((s) => s.mcpServersByChat[s.activeTabId] ?? EMPTY_MCP_SERVERS);
   const hasLiveSession = useWorkbenchStore((s) => s.sessionIdByChat[s.activeTabId] !== undefined);

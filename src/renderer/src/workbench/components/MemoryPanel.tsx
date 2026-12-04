@@ -14,12 +14,11 @@ const TYPE_LABEL_KEY = {
   other: 'chat.memory.typeOther',
 } as const satisfies Readonly<Record<MemoryType, string>>;
 
-// Pestana "Memoria" del Inspector (M2.2.4): muestra los recuerdos del proyecto (frontmatter +
-// cuerpo + wikilinks). La memoria es por PROYECTO (cwd), no por sesion, asi que se recarga al
-// cambiar de proyecto. PRESENTACION: el parseo vive en el modulo puro memoryView.ts.
+// Los recuerdos del proyecto (frontmatter, cuerpo y wikilinks). La memoria es por proyecto (cwd), no por sesión, así
+// que se recarga al cambiar de proyecto. El parseo vive en el módulo puro memoryView.ts.
 export function MemoryPanel(): React.JSX.Element {
   const t = useT();
-  // Config dir efectivo (perfil privado o cuenta) de la pestana activa, para localizar su memoria (M2.6).
+  // Config dir efectivo (perfil privado o cuenta) de la pestaña activa, para localizar su memoria.
   const configDir = useWorkbenchStore((s) => {
     const t = s.tabs.find((t) => t.id === s.activeTabId);
     return t === undefined ? undefined : (t.resolvedConfigDir ?? t.accountId);
@@ -56,7 +55,6 @@ export function MemoryPanel(): React.JSX.Element {
   return <MemoryList notes={view.notes} onOpen={setSelected} onRefresh={refresh} />;
 }
 
-// --- Vista de lista (agrupada por tipo) ------------------------------------------------------
 
 function MemoryList({
   notes,
@@ -103,7 +101,6 @@ function MemoryList({
   );
 }
 
-// --- Vista de detalle -------------------------------------------------------------------------
 
 function MemoryDetail({
   note,
