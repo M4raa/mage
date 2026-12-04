@@ -4994,6 +4994,7 @@ export function createHostSessionsPort(callerSessionId: string): HostSessionsPor
       { ...resolveHostLaunchParams(deps, request, { cliDefaultModel: true }), ...(resumeSessionId === undefined ? { title: title.replace(/\s*[\r\n]+\s*/g, ' ') } : { resumeSessionId }) }, 'mcp', createdBy, title),
     creatorSettings: () => sessionSettings.get(callerSessionId),
     modelCatalog: (accountDir) => getCommandCatalogStore().loadModels(accountDir),
+    logWarn: (message, data) => mainLog('warn', message, data),
     setPermissionMode: (sessionId, mode) => { sessionManager.setPermissionMode(sessionId, mode); sessionSettings.apply(sessionId, 'permissionMode', mode); },
     setTimer: (fn, ms) => {
       const timer = setTimeout(fn, ms);
