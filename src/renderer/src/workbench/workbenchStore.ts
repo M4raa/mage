@@ -747,7 +747,8 @@ export interface WorkbenchState extends PrState, PrActions, PrPanelStoreState, P
   // Contesta una tarjeta de pregunta del chat: construye el `updatedInput` con las respuestas y responde el MISMO
   // can_use_tool que tendría el panel de permiso.
   answerQuestion: (requestId: string, answers: Readonly<Record<string, string>>) => void;
-  handleEvent: (sessionId: string, event: MageEvent) => void;
+  // `seq` es la secuencia que main pone a cada evento; sin ella (instantáneas, pruebas) el evento se aplica siempre.
+  handleEvent: (sessionId: string, event: MageEvent, seq?: number) => void;
 }
 
 // Parámetros para abrir una pestaña. `title` opcional: si falta se deriva del último segmento del cwd.
@@ -1098,6 +1099,22 @@ export type MageClient = MageApi;
 // `set` tendría que arrastrarlo.
 const sessionCreationInFlight = new Map<string, Promise<string>>();
 
+// Secuencia del último evento de ARRANQUE de cada sesión recién creada (`CreateSessionResult.startSeq`). Electron no
+// ordena un evento respecto a la respuesta de `createSession`: los de arranque (`session_state: idle`) pueden llegar
+// con la pestaña ya ligada y el turno en marcha, y lo apagarían. Se descartan los de `seq <= startSeq`; en cuanto llega
+// uno posterior no puede venir ninguno más (los eventos van en orden) y la entrada se retira.
+const startSeqBySession = new Map<string, number>();
+
+function isStartupEvent(sessionId: string, seq: number | undefined): boolean {
+  const startSeq = startSeqBySession.get(sessionId);
+  if (startSeq === undefined || seq === undefined) return false;
+  if (seq > startSeq) {
+    startSeqBySession.delete(sessionId);
+    return false;
+  }
+  return true;
+}
+
 // `forkFrom` pendiente de la primera sesión de una pestaña abierta con «Divergir». Mismo motivo para vivir a nivel de
 // módulo. Se consume al crear la sesión con éxito, así que solo viaja en el PRIMER `createSession`; si éste falla, el
 // reintento lo vuelve a llevar.
@@ -1354,7 +1371,7 @@ async function createSessionFor(
     const taskId = taskIdByTab.get(tabId);
     // Claude: un nombre puesto sin sesión viva sale con el arranque (`-n`, que con `--resume` también lo escribe).
     const launchTitle = tab.provider === CLAUDE_PROVIDER_ID ? tab.pendingCliTitle : undefined;
-    const { sessionId, configDir, workspaceWarning } = await mage.createSession({
+    const { sessionId, configDir, workspaceWarning, startSeq } = await mage.createSession({
       accountDir: tab.accountId,
       model: tab.model,
       provider: tab.provider,
@@ -1371,6 +1388,7 @@ async function createSessionFor(
       ...(taskId === undefined ? {} : { taskId }),
       ...(launchTitle === undefined ? {} : { title: launchTitle }),
     });
+    startSeqBySession.set(sessionId, startSeq);
     forkFromByTab.delete(tabId);
     taskIdByTab.delete(tabId);
   // La pestaña puede haberse CERRADO mientras iba la creación de la sesión: sin esta guarda se resucitaba
@@ -2142,7 +2160,7 @@ export function createWorkbenchStore(mage: MageClient) {
       if (!engineSubscribed) {
         engineSubscribed = true;
         mage.onSessionEvent((payload: SessionEventPayload) =>
-          get().handleEvent(payload.sessionId, payload.event),
+          get().handleEvent(payload.sessionId, payload.event, payload.seq),
         );
       }
       // main solo anuncia las sesiones del host a la ventana principal.
@@ -3216,7 +3234,8 @@ export function createWorkbenchStore(mage: MageClient) {
     },
 
     // Enruta un evento del motor a la pestana correspondiente y aplica el reducer puro.
-    handleEvent: (sessionId, event) => {
+    handleEvent: (sessionId, event, seq) => {
+      if (isStartupEvent(sessionId, seq)) return;
       // Un MCP del runtime pide login: aviso con botón, uno por login aunque lo pidan varias pestañas (el login es de
       // la app). Vale igual con la pestaña cerrada.
       if (event.kind === 'mcp_login_required') {

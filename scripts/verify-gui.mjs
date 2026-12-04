@@ -15796,6 +15796,7 @@ const CHECKS = [
     // Parar vale desde el instante de enviar, con la sesión aún sin crear. Dos rondas con el runtime propio contra el
     // servidor falso (escenario `cola`, ~4 s, sin CLI ni cuota) y envío por la acción del store (nunca Enter): Escape en
     // el mismo tick del envío, y el botón «Parar» con la sesión retenida por el diálogo de confianza de una carpeta nueva.
+    // Además exige que el estado de la pestaña sea streaming → idle sin ningún idle de más entre medias.
     // Cierra sus pestañas, retira la confianza y borra su proveedor; va justo antes de la de la cola.
     name: 'Parar: Escape y el botón interrumpen desde el instante de enviar, con la sesión aún sin crear',
     async run(page, { userDataDir }) {
@@ -15818,15 +15819,23 @@ const CHECKS = [
         tabs.push(escape.tabId);
         const rondaEscape = await page.evaluate((id) => {
           const state = window.__mageDev.store.getState();
+          const inicio = performance.now();
+          window.__vgStatusLog = [];
+          window.__vgStatusStop = window.__mageDev.store.subscribe((s, prev) => {
+            if (s.statusByChat[id] !== prev.statusByChat[id]) window.__vgStatusLog.push({ estado: s.statusByChat[id], ms: Math.round(performance.now() - inicio) });
+          });
           window.__vgSendEscape = state.sendMessageToTab(id, 'hola');
           const sesionAlPulsar = window.__mageDev.store.getState().sessionIdByChat[id] ?? null;
-          const inicio = performance.now();
           window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true }));
           return { sesionAlPulsar, parandoTrasPulsar: window.__mageDev.store.getState().stoppingByChat[id] === true, inicio };
         }, escape.tabId);
         await waitForStop(escape.tabId);
+        const msHastaParar = Math.round(await page.evaluate((inicio) => performance.now() - inicio, rondaEscape.inicio));
         const trasEscape = await readTurn(escape.tabId);
         await page.evaluate(() => window.__vgSendEscape);
+        // Cada cambio de estado de la pestaña desde el envío: parar es streaming → idle UNA vez. Un idle de más antes de
+        // parar (un evento de arranque de la sesión que pisa el turno) lo ve esta lista aunque el sondeo no lo pille.
+        const transiciones = await page.evaluate(() => { window.__vgStatusStop(); return window.__vgStatusLog.map((t) => t.estado); });
 
         const boton = await openRuntimeTab(page, { fake, userDataDir, provider: STOP_TURN_PROVIDER, model: QUEUE_TURN_MODEL });
         tabs.push(boton.tabId);
@@ -15845,13 +15854,13 @@ const CHECKS = [
         await page.evaluate(() => window.__vgSendButton);
 
         const MAX_STOP_MS = 5000;
-        const msHastaParar = Math.round(await page.evaluate((inicio) => performance.now() - inicio, rondaEscape.inicio));
         const cortado = (turno) => !turno.respuesta.includes('diez') && turno.estado === 'idle' && !turno.parando;
+        const soloParo = transiciones.length === 2 && transiciones[0] === 'streaming' && transiciones[1] === 'idle';
         const ok =
-          rondaEscape.sesionAlPulsar === null && rondaEscape.parandoTrasPulsar && cortado(trasEscape) && msHastaParar < MAX_STOP_MS &&
+          rondaEscape.sesionAlPulsar === null && rondaEscape.parandoTrasPulsar && cortado(trasEscape) && soloParo && msHastaParar < MAX_STOP_MS &&
           antesDelBoton.sesion === null && antesDelBoton.estado === 'streaming' && antesDelBoton.botonVisible &&
           trasElBoton.texto === ui('prompt.stop.stopping') && trasElBoton.deshabilitado === true && trasElBoton.marca === 'true' && cortado(trasBoton);
-        return { ok, detail: JSON.stringify({ rondaEscape, trasEscape, msHastaParar, antesDelBoton, trasElBoton, trasBoton, peticionesAlFalso: fake.stats.completions }) };
+        return { ok, detail: JSON.stringify({ rondaEscape, trasEscape, transiciones, msHastaParar, antesDelBoton, trasElBoton, trasBoton, peticionesAlFalso: fake.stats.completions }) };
       } finally {
         await page.evaluate(async ({ ids, cwd }) => {
           const state = window.__mageDev.store.getState();
