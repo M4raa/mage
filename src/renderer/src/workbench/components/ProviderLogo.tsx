@@ -22,21 +22,50 @@ const LOGOS: Readonly<Record<string, LogoArt>> = {
   [AGY_PROVIDER_ID]: { path: GEMINI_PATH, color: '#8E75B2' },
 };
 
+// Qué marca lleva un proveedor: su logo si es de serie o, si no, su inicial. Sin id (pestañas antiguas) es Claude.
+export type ProviderMark =
+  | { readonly kind: 'logo'; readonly path: string; readonly color: string | null }
+  | { readonly kind: 'initial'; readonly letter: string };
+
+export function providerMark(providerId: string, label: string): ProviderMark {
+  const art = LOGOS[providerId.length === 0 ? 'claude' : providerId];
+  if (art !== undefined) return { kind: 'logo', path: art.path, color: art.color };
+  return { kind: 'initial', letter: (label.trim()[0] ?? '?').toUpperCase() };
+}
+
 export function ProviderLogo({ providerId, label, size = 28 }: { readonly providerId: string; readonly label: string; readonly size?: number }): React.JSX.Element {
-  const art = LOGOS[providerId];
+  const mark = providerMark(providerId, label);
   const box = { width: size, height: size };
-  if (art === undefined) {
+  if (mark.kind === 'initial') {
     return (
       <span aria-hidden="true" data-provider-logo="initial" style={box} className="flex flex-none items-center justify-center rounded-mg-ctl border border-mg-border-ctrl bg-mg-panel text-ui-base font-semibold text-mg-body2">
-        {(label.trim()[0] ?? '?').toUpperCase()}
+        {mark.letter}
       </span>
     );
   }
   return (
     <span aria-hidden="true" data-provider-logo={providerId} style={box} className="flex flex-none items-center justify-center rounded-mg-ctl border border-mg-border-ctrl bg-mg-panel text-mg-text">
-      <svg viewBox="0 0 24 24" width={size * 0.6} height={size * 0.6} fill={art.color ?? 'currentColor'}>
-        <path d={art.path} />
+      <svg viewBox="0 0 24 24" width={size * 0.6} height={size * 0.6} fill={mark.color ?? 'currentColor'}>
+        <path d={mark.path} />
       </svg>
+    </span>
+  );
+}
+
+// El mismo logo, solo el trazado y en el color del texto que lo rodea (sin caja ni color de marca): para ir en línea,
+// junto a un texto pequeño. Un proveedor sin logo lleva su inicial.
+export function ProviderGlyph({ providerId, label, size }: { readonly providerId: string; readonly label: string; readonly size: number }): React.JSX.Element {
+  const mark = providerMark(providerId, label);
+  const box = { width: size, height: size, fontSize: size };
+  return (
+    <span aria-hidden="true" data-provider-glyph={providerId} style={box} className="inline-flex flex-none items-center justify-center font-semibold leading-none">
+      {mark.kind === 'logo' ? (
+        <svg viewBox="0 0 24 24" width={size} height={size} fill="currentColor">
+          <path d={mark.path} />
+        </svg>
+      ) : (
+        mark.letter
+      )}
     </span>
   );
 }

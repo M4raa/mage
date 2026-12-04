@@ -486,6 +486,75 @@ export function descendantRows(
   return found;
 }
 
+// Dónde está una conversación abierta en el lateral y qué hay que desplegar para verla.
+export interface LocatePlan {
+  readonly area: 'pinned' | 'project' | 'unassigned' | 'archived' | 'missing';
+  // Clave de la tarjeta de proyecto que la contiene (solo con `area` = 'project').
+  readonly projectKey: string | null;
+  // Ids de las filas que la cubren, de la de primer nivel a su creadora directa: hay que desplegarlas.
+  readonly coveringIds: readonly string[];
+}
+
+// Filas que cubren a la conversación `tabId` desde `row` hacia abajo (`row` incluida, ella no): `[]` si `row` es ella,
+// null si no está bajo `row`. Termina aunque hubiera un ciclo.
+function coveringRowsOf(
+  row: SidebarRow,
+  tabId: string,
+  childrenOf: ReadonlyMap<string, readonly SidebarRow[]>,
+  sessionIdByChat: Readonly<Record<string, string>>,
+  seen: Set<string> = new Set(),
+): readonly SidebarRow[] | null {
+  if (row.kind === 'tab' && row.tab.id === tabId) return [];
+  const id = sidebarRowId(row, sessionIdByChat);
+  if (id === undefined || seen.has(id)) return null;
+  seen.add(id);
+  for (const child of childrenOf.get(id) ?? []) {
+    const below = coveringRowsOf(child, tabId, childrenOf, sessionIdByChat, seen);
+    if (below !== null) return [row, ...below];
+  }
+  return null;
+}
+
+export function rowHoldsTab(
+  row: SidebarRow,
+  tabId: string,
+  childrenOf: ReadonlyMap<string, readonly SidebarRow[]>,
+  sessionIdByChat: Readonly<Record<string, string>>,
+): boolean {
+  return coveringRowsOf(row, tabId, childrenOf, sessionIdByChat) !== null;
+}
+
+// Dónde está la pestaña `tabId` en el lateral y qué hay que desplegar para verla. Una pestaña sin fila (la lanzó una
+// tarea, o aún no se pintó) es `missing`.
+export function planLocate(
+  groups: SidebarGroups,
+  archived: readonly SidebarRow[],
+  tabId: string,
+  sessionIdByChat: Readonly<Record<string, string>>,
+): LocatePlan {
+  const coveringOf = (row: SidebarRow): readonly SidebarRow[] | null => coveringRowsOf(row, tabId, groups.childrenOf, sessionIdByChat);
+  const idsOf = (rows: readonly SidebarRow[]): readonly string[] => rows.flatMap((row) => sidebarRowId(row, sessionIdByChat) ?? []);
+  const holder = (rows: readonly SidebarRow[]): readonly SidebarRow[] | null => {
+    for (const row of rows) {
+      const covering = coveringOf(row);
+      if (covering !== null) return covering;
+    }
+    return null;
+  };
+  const planFor = (area: LocatePlan['area'], projectKey: string | null, covering: readonly SidebarRow[]): LocatePlan => ({ area, projectKey, coveringIds: idsOf(covering) });
+  const pinned = holder(groups.pinned);
+  if (pinned !== null) return planFor('pinned', null, pinned);
+  for (const group of groups.projects) {
+    const inGroup = holder(group.rows);
+    if (inGroup !== null) return planFor('project', group.key, inGroup);
+  }
+  const loose = holder(groups.unassigned);
+  if (loose !== null) return planFor('unassigned', null, loose);
+  const stored = holder(archived);
+  if (stored !== null) return planFor('archived', null, stored);
+  return { area: 'missing', projectKey: null, coveringIds: [] };
+}
+
 // Glifo de una creadora PLEGADA: el más fuerte entre el suyo y los de sus descendientes (permiso > error >
 // tu turno > trabajando); el candado, «visible», «abierta» y «cerrada» de una hija no suben.
 export function foldedGlyph(own: RowGlyph, descendants: readonly RowGlyph[]): RowGlyph {

@@ -83,7 +83,7 @@ function appendUserOrResult(entry: TranscriptEntry, blocks: Block[], toolIndexBy
   // desaparecia del hilo.
   if (text.length === 0 && attachments.length === 0) return;
   if (attachments.length === 0 && appendWrapperNotice(entry, text, blocks, toolIndexById)) return;
-  blocks.push({ kind: 'user', id: blockId(entry.index, 0), text, time: formatTime(entry.timestampMs), attachments, nativeId: nativeIdOf(entry.uuid) });
+  blocks.push({ kind: 'user', id: blockId(entry.index, 0), text, time: formatTime(entry.timestampMs), ...atMsOf(entry), attachments, nativeId: nativeIdOf(entry.uuid) });
 }
 
 const CODEX_UUID_PREFIX = 'codex-';
@@ -205,7 +205,7 @@ function appendAssistant(entry: TranscriptEntry, blocks: Block[], toolIndexById:
   }
   const text = assistantText(entry.raw);
   if (text.trim().length > 0) {
-    blocks.push({ kind: 'agent', id: blockId(entry.index, slot++), runs: [{ code: false, text }], streaming: false });
+    blocks.push({ kind: 'agent', id: blockId(entry.index, slot++), runs: [{ code: false, text }], streaming: false, ...atMsOf(entry) });
   }
   for (const use of extractToolUses(entry)) {
     // Un subagente NO es una tool mas: tiene su propio bloque, con su transcripcion aparte.
@@ -257,7 +257,7 @@ function appendSystemNotice(entry: TranscriptEntry, blocks: Block[]): void {
   // lineas `system/local_command`, con los MISMOS envoltorios que en una linea de usuario.
   if (raw.subtype === 'local_command' && typeof raw.content === 'string') {
     if (!appendWrapperNotice(entry, raw.content, blocks) && classifySystemWrapper(raw.content).kind === 'command') {
-      blocks.push({ kind: 'user', id: blockId(entry.index, 0), text: raw.content, time: formatTime(entry.timestampMs), attachments: [], nativeId: null });
+      blocks.push({ kind: 'user', id: blockId(entry.index, 0), text: raw.content, time: formatTime(entry.timestampMs), ...atMsOf(entry), attachments: [], nativeId: null });
     }
     return;
   }
@@ -333,6 +333,11 @@ export const TRANSCRIPT_BLOCK_ID_PREFIX = 'tb-';
 
 function blockId(entryIndex: number, slot: number): string {
   return `${TRANSCRIPT_BLOCK_ID_PREFIX}${entryIndex}-${slot}`;
+}
+
+// La marca de la entrada, solo si la trae: un bloque sin hora no pinta nada.
+function atMsOf(entry: TranscriptEntry): { readonly atMs?: number } {
+  return entry.timestampMs === null ? {} : { atMs: entry.timestampMs };
 }
 
 // Hora local HH:MM del bloque de usuario (presentacion). Vacio si la entrada no trae timestamp.

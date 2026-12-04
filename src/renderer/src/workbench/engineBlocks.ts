@@ -26,13 +26,19 @@ export interface DeltaResult {
   readonly streamingId: string | null;
 }
 
+// Bloque `agent` que abre un delta cuando no hay ninguno en curso: su id y la hora (epoch ms) a la que empezó.
+export interface OpenedAgentBlock {
+  readonly id: string;
+  readonly atMs?: number;
+}
+
 // Acumula un delta de streaming en el bloque `agent` en curso (lo crea si no existe). El texto se acumula plano, sin
 // parsear código en línea.
 export function appendDelta(
   blocks: readonly Block[],
   streamingId: string | null,
   text: string,
-  newId: string,
+  opened: OpenedAgentBlock,
 ): DeltaResult {
   if (streamingId !== null) {
   // Atajo para el caso normal: el bloque que crece es el ULTIMO. Sin esto se recorria y se
@@ -49,8 +55,8 @@ export function appendDelta(
   // Un delta VACÍO no abre bloque: el CLI emite alguno al empezar el turno y abrirlo dejaría un bloque de agente sin
   // texto que, al cerrarse, se vería como una raya suelta en el chat.
   if (text.length === 0) return { blocks, streamingId: null };
-  const agent: Block = { kind: 'agent', id: newId, runs: [{ code: false, text }], streaming: true };
-  return { blocks: [...blocks, agent], streamingId: newId };
+  const agent: Block = { kind: 'agent', id: opened.id, runs: [{ code: false, text }], streaming: true, ...(opened.atMs === undefined ? {} : { atMs: opened.atMs }) };
+  return { blocks: [...blocks, agent], streamingId: opened.id };
 }
 
 // Marca como cerrado (no streaming) el bloque de agente en curso; sin efecto si no existe.
@@ -66,6 +72,7 @@ export interface NewUserBlock {
   readonly id: string;
   readonly text: string;
   readonly time: string;
+  readonly atMs?: number;
   // Imágenes del mensaje. Existe aquí para que el bloque optimista y el reconstruido desde la transcripción sean el mismo.
   readonly attachments: readonly ImageAttachment[];
   // Ruta de cada adjunto, alineada con `attachments` (ver `Block`); ausente si el mensaje no viene del borrador.

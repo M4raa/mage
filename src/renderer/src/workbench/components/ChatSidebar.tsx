@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AnimatePresence } from 'motion/react';
 import { selectAccount, useWorkbenchStore } from '../workbenchStore';
 import type { Account } from '../types';
@@ -12,7 +12,7 @@ import { accountRecovery } from '../accountRecovery';
 import { CliLoginPanel, useCliLogin } from './CliLoginPanel';
 import { t as translate, useT } from '../../i18n/uiLanguage';
 import { displayTitle } from '../conversationTitle';
-import { foldedGlyph, sidebarRowId, type SidebarRow } from '../sidebarModel';
+import { EMPTY_SIDEBAR_FILTER, foldedGlyph, planLocate, rowHoldsTab, sidebarRowId, type SidebarRow } from '../sidebarModel';
 import { openSidebarRow } from '../sidebarOpen';
 import { nextNeedingShortcut } from '../keybindings/nextNeedingShortcut';
 import { isMacPlatform } from '../keybindings/platform';
@@ -67,15 +67,35 @@ export function ChatSidebar(): React.JSX.Element {
   const filter = useWorkbenchStore((s) => s.sidebarFilter);
   const setFilter = useWorkbenchStore((s) => s.setSidebarFilter);
   const view = useSidebarModel(filter);
+  const locatedTabId = useWorkbenchStore((s) => s.locatedTabId);
+  const holdsLocated = useCallback(
+    (row: SidebarRow): boolean => locatedTabId !== null && rowHoldsTab(row, locatedTabId, view.groups.childrenOf, sessionIdByChat),
+    [locatedTabId, view.groups.childrenOf, sessionIdByChat],
+  );
+  const holdsLocatedGroup = useCallback((group: { readonly rows: readonly SidebarRow[] }): boolean => group.rows.some(holdsLocated), [holdsLocated]);
   const [menu, setMenu] = useState<MenuState | null>(null);
   const [editingProject, setEditingProject] = useState<ChatProject | 'new' | null>(null);
   // Una carpeta nueva queda guardada arriba al aparecer; en un perfil sin `projectOrder` se guarda una vez el
   // orden de hoy (por recencia) y ya no se mueve solo. Sin claves nuevas, `ensureProjectOrder` no hace nada.
   const projectKeys = view.groups.projects.map((group) => group.key).join('\n');
-  const { ensureProjectOrder } = actions;
+  const { ensureProjectOrder, toggleProjectCollapsed, toggleBranchCollapsed } = actions;
   useEffect(() => {
     if (projectKeys.length > 0) ensureProjectOrder(projectKeys.split('\n'));
   }, [projectKeys, ensureProjectOrder]);
+  // «Localizar»: lo que esconde la conversación pedida (filtro, tarjeta plegada, subsesiones plegadas) se abre; el tope de
+  // filas y las archivadas lo abren sus listas, y la fila se trae a la vista ella misma. Sin fila, no hay nada que localizar.
+  const { groups: viewGroups, archived: viewArchived, filterActive } = view;
+  useEffect(() => {
+    if (locatedTabId === null) return;
+    const plan = planLocate(viewGroups, viewArchived, locatedTabId, sessionIdByChat);
+    if (plan.area === 'missing') {
+      if (filterActive) setFilter(EMPTY_SIDEBAR_FILTER);
+      else useWorkbenchStore.setState({ locatedTabId: null });
+      return;
+    }
+    if (plan.projectKey !== null && collapsedKeys.has(plan.projectKey)) toggleProjectCollapsed(plan.projectKey);
+    for (const id of plan.coveringIds) if (collapsedBranchIds.has(id)) toggleBranchCollapsed(id);
+  }, [locatedTabId, viewGroups, viewArchived, filterActive, sessionIdByChat, collapsedKeys, collapsedBranchIds, setFilter, toggleProjectCollapsed, toggleBranchCollapsed]);
 
   if (account === undefined) {
     return (
@@ -165,7 +185,7 @@ export function ChatSidebar(): React.JSX.Element {
           {groups.projects.length > 0 && <SectionLabel text={t('sidebar.projects.title')} hint={`${groups.projects.length}`} />}
           {editingProject !== null && <ProjectEditor project={editingProject === 'new' ? null : editingProject}
             onSave={async (project) => { await actions.saveChatProject(project); setEditingProject(null); }} onCancel={() => setEditingProject(null)} />}
-          <RowList rows={shownProjects} unlimited={view.filterActive} collapsed={PROJECTS_COLLAPSED_LIMIT} renderRow={(group) => {
+          <RowList rows={shownProjects} unlimited={view.filterActive} collapsed={PROJECTS_COLLAPSED_LIMIT} holdsTarget={holdsLocatedGroup} renderRow={(group) => {
             const userProject = group.projectId === null ? undefined : projects.find((p) => p.id === group.projectId);
             const at = shownProjects.indexOf(group);
             return (
@@ -174,6 +194,7 @@ export function ChatSidebar(): React.JSX.Element {
                 group={group}
                 neighbors={{ prev: shownProjects[at - 1]?.key ?? null, next: shownProjects[at + 1]?.key ?? null, afterNext: shownProjects[at + 2]?.key ?? null }}
                 renderRow={renderRow}
+                holdsTarget={holdsLocated}
                 glyphOf={view.glyphOf}
                 descendantGlyphsOf={view.descendantGlyphsOf}
                 unlimited={view.filterActive}
@@ -202,11 +223,12 @@ export function ChatSidebar(): React.JSX.Element {
             newLabel={t('sidebar.unassigned.newIn')}
             rows={groups.unassigned}
             renderRow={renderRow}
+            holdsTarget={holdsLocated}
             unlimited={view.filterActive}
             onCreate={() => void actions.createConversation({ scratch: true })}
           />
         )}
-        {view.archived.length > 0 && <ArchivedSection rows={view.archived} renderRow={renderRow} forceOpen={view.filterActive} />}
+        {view.archived.length > 0 && <ArchivedSection rows={view.archived} renderRow={renderRow} holdsTarget={holdsLocated} forceOpen={view.filterActive} />}
       </div>
 
       <AnimatePresence>

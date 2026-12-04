@@ -46,6 +46,12 @@ describe('reduceEvent — streaming y bloques', () => {
     expect(patch.streamingIdByChat?.[TAB]).not.toBeNull();
   });
 
+  it('reduceEvent_streamDelta_elBloqueNuevoLlevaLaHoraInyectada', () => {
+    const patch = reduceEvent(state(), TAB, { kind: 'stream_delta', text: 'hola' }, 1_700_000_000_000);
+
+    expect((blocksOf(patch)[0] as Extract<Block, { kind: 'agent' }>).atMs).toBe(1_700_000_000_000);
+  });
+
   it('reduceEvent_assistantText_noTocaLaConversacionParaNoDuplicarLosDeltas', () => {
     // El CLI manda los deltas Y LUEGO el mensaje completo. Mage lanza siempre con
     // --include-partial-messages, asi que el texto ya esta pintado por los deltas: anadir tambien el

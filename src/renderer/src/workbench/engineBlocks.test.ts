@@ -45,33 +45,47 @@ function permission(overrides: Partial<PermissionRequest> = {}): PermissionReque
 
 describe('appendDelta', () => {
   it('appendDelta_noStreaming_createsAgentBlock', () => {
-    const { blocks, streamingId } = appendDelta([], null, 'hola', 'a1');
+    const { blocks, streamingId } = appendDelta([], null, 'hola', { id: 'a1' });
 
     expect(streamingId).toBe('a1');
     expect(blocks).toEqual([{ kind: 'agent', id: 'a1', runs: [{ code: false, text: 'hola' }], streaming: true }]);
   });
 
   it('appendDelta_streaming_appendsToExistingRun', () => {
-    const first = appendDelta([], null, 'hola', 'a1');
+    const first = appendDelta([], null, 'hola', { id: 'a1' });
 
-    const second = appendDelta(first.blocks, first.streamingId, ' mundo', 'a2');
+    const second = appendDelta(first.blocks, first.streamingId, ' mundo', { id: 'a2' });
 
     expect(second.streamingId).toBe('a1'); // sigue el mismo bloque, no crea otro
     const agent = second.blocks[0] as Extract<Block, { kind: 'agent' }>;
     expect(agent.runs).toEqual([{ code: false, text: 'hola mundo' }]);
   });
 
+  it('appendDelta_bloqueNuevo_guardaLaHoraDeApertura', () => {
+    const { blocks } = appendDelta([], null, 'hola', { id: 'a1', atMs: 1_700_000_000_000 });
+
+    expect((blocks[0] as Extract<Block, { kind: 'agent' }>).atMs).toBe(1_700_000_000_000);
+  });
+
+  it('appendDelta_deltaSiguiente_conservaLaHoraDeApertura', () => {
+    const first = appendDelta([], null, 'hola', { id: 'a1', atMs: 1_700_000_000_000 });
+
+    const second = appendDelta(first.blocks, first.streamingId, ' mundo', { id: 'a2', atMs: 1_700_000_999_000 });
+
+    expect((second.blocks[0] as Extract<Block, { kind: 'agent' }>).atMs).toBe(1_700_000_000_000);
+  });
+
   it('appendDelta_deltaVacioSinStreaming_noCreaBloqueFantasma', () => {
-    const { blocks, streamingId } = appendDelta([], null, '', 'a1');
+    const { blocks, streamingId } = appendDelta([], null, '', { id: 'a1' });
 
     expect(blocks).toEqual([]);
     expect(streamingId).toBeNull();
   });
 
   it('appendDelta_deltaVacioConStreaming_noRompeElBloqueEnCurso', () => {
-    const first = appendDelta([], null, 'hola', 'a1');
+    const first = appendDelta([], null, 'hola', { id: 'a1' });
 
-    const second = appendDelta(first.blocks, first.streamingId, '', 'a2');
+    const second = appendDelta(first.blocks, first.streamingId, '', { id: 'a2' });
 
     expect(second.streamingId).toBe('a1');
     expect(second.blocks).toHaveLength(1);
@@ -80,7 +94,7 @@ describe('appendDelta', () => {
 
 describe('closeStreaming', () => {
   it('closeStreaming_marksNotStreaming', () => {
-    const { blocks, streamingId } = appendDelta([], null, 'x', 'a1');
+    const { blocks, streamingId } = appendDelta([], null, 'x', { id: 'a1' });
 
     const closed = closeStreaming(blocks, streamingId);
 

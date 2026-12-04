@@ -1,7 +1,8 @@
 import { useLocalPopover } from '../../localPopovers';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Icon } from '../Icon';
 import { RotatingChevron } from '../AnimatedIcon';
+import { useWorkbenchStore } from '../../workbenchStore';
 import { projectSummary, type ProjectGroup, type RowGlyph, type SidebarRow } from '../../sidebarModel';
 import { useT } from '../../../i18n/uiLanguage';
 
@@ -28,12 +29,20 @@ interface RowListProps<T = SidebarRow> {
   readonly unlimited: boolean;
   // Cuántas se ven plegada (5 conversaciones por grupo; 10 proyectos).
   readonly collapsed?: number;
+  // Con una conversación por localizar: ¿la contiene esta fila? Si queda fuera del tope, se amplía hasta mostrarla.
+  readonly holdsTarget?: (row: T) => boolean;
 }
 
 // Filas con el tope (5 por defecto) y «Mostrar N más» de 10 en 10. Sirve también para la lista de proyectos.
-export function RowList<T>({ rows, renderRow, unlimited, collapsed = COLLAPSED_LIMIT }: RowListProps<T>): React.JSX.Element {
+export function RowList<T>({ rows, renderRow, unlimited, collapsed = COLLAPSED_LIMIT, holdsTarget }: RowListProps<T>): React.JSX.Element {
   const t = useT();
   const [limit, setLimit] = useState(collapsed);
+  const located = useWorkbenchStore((s) => s.locatedTabId);
+  useEffect(() => {
+    if (located === null || holdsTarget === undefined) return;
+    const at = rows.findIndex(holdsTarget);
+    if (at >= limit) setLimit(at + 1);
+  }, [located, holdsTarget, rows, limit]);
   const visible = unlimited ? rows : rows.slice(0, limit);
   const hidden = rows.length - visible.length;
   const moreClass = 'mx-[2px] mt-[2px] rounded-mg-ctl p-[4px_9px] text-left text-ui-md text-mg-icon transition-colors duration-90 ease-out hover:bg-mg-hover hover:text-mg-body';
@@ -82,7 +91,7 @@ function NewInButton({ label, onClick }: { readonly label: string; readonly onCl
 
 // «Sin proyecto»: tarjeta discontinua tras los proyectos, no plegable. Su «＋» abre una conversación en una carpeta
 // temporal.
-export function LooseCard({ title, newLabel, rows, renderRow, unlimited, onCreate }: RowListProps & {
+export function LooseCard({ title, newLabel, rows, renderRow, unlimited, holdsTarget, onCreate }: RowListProps & {
   readonly title: string;
   readonly newLabel: string;
   readonly onCreate: () => void;
@@ -95,7 +104,7 @@ export function LooseCard({ title, newLabel, rows, renderRow, unlimited, onCreat
         <NewInButton label={newLabel} onClick={onCreate} />
       </div>
       <div className={CARD_BODY_CLASS}>
-        <RowList rows={rows} renderRow={renderRow} unlimited={unlimited} />
+        <RowList rows={rows} renderRow={renderRow} unlimited={unlimited} {...(holdsTarget === undefined ? {} : { holdsTarget })} />
       </div>
     </section>
   );
@@ -124,11 +133,15 @@ export function NeedsTray({ rows, renderRow, shortcut }: Pick<RowListProps, 'row
 
 // Archivadas: sección al final de la lista, plegada por defecto (el plegado no se guarda). Con una búsqueda activa
 // se abre sola: lo que encuentra no puede quedar escondido.
-export function ArchivedSection({ rows, renderRow, forceOpen }: Pick<RowListProps, 'rows' | 'renderRow'> & {
+export function ArchivedSection({ rows, renderRow, forceOpen, holdsTarget }: Pick<RowListProps, 'rows' | 'renderRow' | 'holdsTarget'> & {
   readonly forceOpen: boolean;
 }): React.JSX.Element {
   const t = useT();
   const [override, setOverride] = useState(false);
+  const located = useWorkbenchStore((s) => s.locatedTabId);
+  useEffect(() => {
+    if (located !== null && holdsTarget !== undefined && rows.some(holdsTarget)) setOverride(true);
+  }, [located, holdsTarget, rows]);
   const open = forceOpen || override;
   return (
     <section data-sidebar-group="archived" className="flex flex-col gap-px">
@@ -142,7 +155,7 @@ export function ArchivedSection({ rows, renderRow, forceOpen }: Pick<RowListProp
         {t('sidebar.archived.title')}
         <span className="ml-auto font-normal text-mg-muted">{rows.length}</span>
       </button>
-      {open && <RowList rows={rows} renderRow={renderRow} unlimited={forceOpen} />}
+      {open && <RowList rows={rows} renderRow={renderRow} unlimited={forceOpen} {...(holdsTarget === undefined ? {} : { holdsTarget })} />}
     </section>
   );
 }
@@ -169,6 +182,8 @@ export interface ProjectGroupViewProps {
   readonly onMove: (key: string, beforeKey: string | null) => void;
   // Vecinos en la lista visible, para mover con Alt+↑/↓ (null = no hay).
   readonly neighbors: ProjectNeighbors;
+  // Con una conversación por localizar: ¿la contiene esta fila (o sus subsesiones)?
+  readonly holdsTarget?: (row: SidebarRow) => boolean;
 }
 
 export interface ProjectNeighbors {
@@ -244,7 +259,7 @@ const DROP_LINE_CLASS = ' before:pointer-events-none before:absolute before:inse
 // ratón) es su primera fila y las conversaciones van dentro, sangradas. Desplegada por defecto; lo que pliega el usuario
 // se guarda en los ajustes. Con la tarjeta plegada, la cabecera resume lo urgente de lo que esconde.
 export function ProjectGroupView(props: ProjectGroupViewProps): React.JSX.Element {
-  const { group, renderRow, glyphOf, descendantGlyphsOf, unlimited, forceOpen, emptyHint } = props;
+  const { group, renderRow, glyphOf, descendantGlyphsOf, unlimited, forceOpen, emptyHint, holdsTarget } = props;
   const open = forceOpen || !props.collapsed;
   const summary = open ? null : projectSummary(group.rows.flatMap((row) => [glyphOf(row), ...descendantGlyphsOf(row)]));
   const drop = useProjectDropTarget(group.key, props.onMove);
@@ -259,7 +274,7 @@ export function ProjectGroupView(props: ProjectGroupViewProps): React.JSX.Elemen
       {open && (
         <div className={CARD_BODY_CLASS}>
           {group.rows.length === 0 && <div data-volatile-text="true" className="p-[4px_9px] text-ui-md text-mg-muted">{emptyHint}</div>}
-          <RowList rows={group.rows} renderRow={renderRow} unlimited={unlimited} />
+          <RowList rows={group.rows} renderRow={renderRow} unlimited={unlimited} {...(holdsTarget === undefined ? {} : { holdsTarget })} />
         </div>
       )}
     </section>

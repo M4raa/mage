@@ -224,6 +224,22 @@ describe('transcriptToBlocks', () => {
 
     expect(block.time).toMatch(/^\d{2}:\d{2}$/);
   });
+
+  it('timestamp_mensajesDeUsuarioYModelo_guardanLaMarcaDeLaEntrada', () => {
+    const at = 1_700_000_000_000;
+    const user = entry('user', { type: 'user', message: { role: 'user', content: 'hi' } }, 0, { timestampMs: at });
+    const reply = entry('assistant', { type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: 'hola' }] } }, 1, { timestampMs: at + 5_000 });
+
+    const blocks = transcriptToBlocks([user, reply]);
+
+    expect(blocks.map((b) => (b.kind === 'user' || b.kind === 'agent' ? b.atMs : null))).toEqual([at, at + 5_000]);
+  });
+
+  it('timestamp_entradaSinMarca_elBloqueNoLlevaHora', () => {
+    const blocks = transcriptToBlocks([assistantText('hola', 0)]);
+
+    expect((blocks[0] as Extract<Block, { kind: 'agent' }>).atMs).toBeUndefined();
+  });
 });
 
 // --- 2.12.3: las entradas que el CLI inyecta para su contabilidad no son conversacion ---------------

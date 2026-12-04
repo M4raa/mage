@@ -5249,6 +5249,77 @@ const CHECKS = [
       };
     },
   },
+  {
+    // El botón de la conversación localiza su fila en Conversaciones: abre la herramienta, despliega el proyecto que la
+    // contiene (plegado), revela la fila aunque el tope de cinco la esconda, la trae a la vista (hay 30 fijadas encima) y la deja
+    // marcada como seleccionada. Se siembra el historial; no se pulsa ningún Enter.
+    name: 'Conversaciones: un botón localiza y marca la conversación abierta',
+    state: { tabs: 1 },
+    async run(page) {
+      const previo = await seedSidebar(page);
+      const tabPrevia = await page.evaluate(() => {
+        const s = window.__mageDev.store.getState();
+        return { tabId: s.activeTabId, cwd: s.tabs.find((candidate) => candidate.id === s.activeTabId)?.cwd ?? '' };
+      });
+      const ponerCarpeta = (cwd) => page.evaluate(({ tabId, folder }) => window.__mageDev.store.setState((s) => ({ tabs: s.tabs.map((tab) => (tab.id === tabId ? { ...tab, cwd: folder } : tab)) })), { tabId: tabPrevia.tabId, folder: cwd });
+      try {
+        // Una carpeta propia: en la temporal la conversación cae en «Sin proyecto», que no se pliega.
+        await ponerCarpeta('C:\\vg\\proyecto-loc');
+        const sembrado = await page.evaluate(() => {
+          const store = window.__mageDev.store;
+          const s = store.getState();
+          const tab = s.tabs.find((candidate) => candidate.id === s.activeTabId);
+          const base = { configDir: '', title: 'fila', sizeBytes: 1000, isScheduled: false, cwd: 'C:\\vg\\fijadas' };
+          const fijadas = Array.from({ length: 30 }, (_, i) => ({ accountId: s.activeAccountId, item: { ...base, sessionId: `vg-loc-pin-${i}`, title: `Fijada ${i}`, updatedAtMs: Date.now() + i } }));
+          const delProyecto = Array.from({ length: 12 }, (_, i) => ({ accountId: s.activeAccountId, item: { ...base, cwd: tab.cwd, sessionId: `vg-loc-r-${i}`, title: `Reciente ${i}`, updatedAtMs: Date.now() + 1000 + i } }));
+          store.setState({
+            loadConversationHistory: async () => undefined,
+            allConversationHistory: [...fijadas, ...delProyecto],
+            settings: { ...s.settings, pinnedConversations: fijadas.map((row) => row.item.sessionId), archivedConversations: [], collapsedProjects: [], collapsedBranches: [] },
+          });
+          return { tabId: tab.id };
+        });
+        await page.waitForTimeout(CONFIG.settleMs * 2);
+        const claveProyecto = await page.locator('[data-sidebar-group="project"]', { has: page.locator('button[data-history-session="vg-loc-r-11"]') }).locator('[data-project-key]').getAttribute('data-project-key');
+        const cabecera = page.locator(`[data-project-key="${cssAttr(claveProyecto)}"]`);
+        await cabecera.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        await cabecera.click();
+        await page.waitForTimeout(CONFIG.settleMs);
+        const fila = page.locator(`[data-sidebar-tab="${sembrado.tabId}"]`);
+        const antes = { plegado: (await cabecera.getAttribute('aria-expanded')) === 'false', filas: await fila.count() };
+        // Al pulsar la cabecera la lista pudo desplazarse: se vuelve arriba para que el scroll lo ponga el botón.
+        await page.evaluate(() => { document.querySelector('[data-sidebar-list]').scrollTop = 0; });
+        const boton = page.locator('[data-locate-conversation]');
+        await boton.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const etiqueta = await boton.getAttribute('aria-label');
+        await boton.click();
+        await fila.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs }).catch(() => undefined);
+        await page.waitForTimeout(CONFIG.settleMs * 2);
+        const despues = await page.evaluate((tabId) => {
+          const row = document.querySelector(`[data-sidebar-tab="${tabId}"]`);
+          const list = document.querySelector('[data-sidebar-list]');
+          const rect = row?.getBoundingClientRect() ?? null;
+          const box = list?.getBoundingClientRect() ?? null;
+          const header = row?.closest('[data-sidebar-group="project"]')?.querySelector('[data-project-key]') ?? null;
+          return {
+            desplegado: header?.getAttribute('aria-expanded') ?? null,
+            enVista: rect !== null && box !== null && rect.top >= box.top - 1 && rect.bottom <= box.bottom + 1,
+            marcada: row?.querySelector('button[aria-current="true"]') !== null && row !== null,
+            resaltada: row?.hasAttribute('data-sidebar-located') ?? false,
+            scroll: Math.round(list?.scrollTop ?? 0),
+          };
+        }, sembrado.tabId);
+        const ok =
+          antes.plegado && antes.filas === 0 &&
+          etiqueta !== null && etiqueta.length > 0 &&
+          despues.desplegado === 'true' && despues.enVista && despues.marcada && despues.resaltada && despues.scroll > 0;
+        return { ok, detail: `antes=${JSON.stringify(antes)} etiqueta=${JSON.stringify(etiqueta)} despues=${JSON.stringify(despues)}` };
+      } finally {
+        await ponerCarpeta(tabPrevia.cwd);
+        await restoreSidebar(page, previo);
+      }
+    },
+  },
   // --- Las que HIDRATAN el chat ------------------------------------------------------------------------
   // Van las ultimas y en bloque, por contrato de orden: un chat con contenido cambia el DOM que miden
   // las anteriores (y una anterior deja el workspace dividido y vuelto a juntar). Ninguna pulsa `Enter`,
@@ -5360,6 +5431,78 @@ const CHECKS = [
         measured.conImagenYTexto === 1 &&
         measured.naturalWidth > 0;
       return { ok, detail: `entradas=${REAL_TRANSCRIPT_ENTRIES.length} bloques=${blocks} ${JSON.stringify(measured)}` };
+    },
+  },
+  {
+    // Cada mensaje del hilo (del usuario y del modelo) lleva su hora en pequeño: `HH:mm` si es de hoy y, si no, con la fecha
+    // corta delante. Un mensaje sin marca de tiempo no pinta nada. Solo se mide el DOM del hilo hidratado.
+    name: 'Chat: cada mensaje lleva su hora en pequeño',
+    state: { tabs: 1 },
+    async run(page) {
+      const DAY_MS = 24 * 60 * 60 * 1000;
+      const now = Date.now();
+      const agent = (id, atMs) => ({ kind: 'agent', id, runs: [{ code: false, text: `texto ${id}` }], streaming: false, ...(atMs === undefined ? {} : { atMs }) });
+      const user = (id, atMs) => ({ kind: 'user', id, text: `texto ${id}`, time: '', attachments: [], nativeId: null, ...(atMs === undefined ? {} : { atMs }) });
+      await hydrateBlocks(page, [user('vg-t-u-hoy', now), agent('vg-t-a-hoy', now), user('vg-t-u-viejo', now - 3 * DAY_MS), agent('vg-t-a-viejo', now - 3 * DAY_MS), agent('vg-t-a-sin')]);
+      const rows = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll('[data-chat-row][data-row-key^="vg-t-"]')].map((row) => {
+        const time = row.querySelector('[data-message-time]');
+        return [row.getAttribute('data-row-key'), time === null ? null : { text: time.textContent, font: parseFloat(getComputedStyle(time).fontSize), color: getComputedStyle(time).color }];
+      })));
+      const clock = /^\d{2}:\d{2}$/;
+      const dated = /^\d{2}\/\d{2} \d{2}:\d{2}$/;
+      const sameStyle = (a, b) => a !== null && b !== null && a.color === b.color;
+      const ok =
+        Object.keys(rows).length === 5 &&
+        ['vg-t-u-hoy', 'vg-t-a-hoy'].every((id) => rows[id] !== null && clock.test(rows[id].text)) &&
+        ['vg-t-u-viejo', 'vg-t-a-viejo'].every((id) => rows[id] !== null && dated.test(rows[id].text)) &&
+        rows['vg-t-a-sin'] === null &&
+        sameStyle(rows['vg-t-u-hoy'], rows['vg-t-a-hoy']) &&
+        rows['vg-t-a-hoy'].font <= 11.5;
+      return { ok, detail: JSON.stringify(rows) };
+    },
+  },
+  {
+    // El mensaje del modelo lleva el icono de su proveedor (monocromo, del color terciario de la piel y del tamaño del punto
+    // que sustituyó), no un punto de color. Se mide con el proveedor de la pestaña cambiado en el store: los de serie pintan su
+    // logo (un <svg>) y uno del usuario su inicial.
+    name: 'Chat: el mensaje del modelo lleva el icono de su proveedor',
+    state: { tabs: 1 },
+    async run(page) {
+      const previo = await page.evaluate(() => {
+        const state = window.__mageDev.store.getState();
+        return { tabId: state.activeTabId, provider: state.tabs.find((tab) => tab.id === state.activeTabId)?.provider ?? null };
+      });
+      const medir = async (provider) => {
+        await page.evaluate(({ tabId, id }) => window.__mageDev.store.setState((s) => ({ tabs: s.tabs.map((tab) => (tab.id === tabId ? { ...tab, provider: id } : tab)) })), { tabId: previo.tabId, id: provider });
+        await hydrateBlocks(page, [{ kind: 'agent', id: 'vg-pv-a', runs: [{ code: false, text: 'respuesta' }], streaming: false, atMs: Date.now() }]);
+        await page.locator('[data-block="agent"] [data-provider-glyph]').waitFor({ state: 'attached', timeout: CONFIG.actionTimeoutMs }).catch(() => undefined);
+        return page.evaluate(() => {
+          const agent = document.querySelector('[data-block="agent"]');
+          const mark = agent?.querySelector('[data-provider-glyph]') ?? null;
+          const time = agent?.querySelector('[data-message-time]') ?? null;
+          const box = mark?.getBoundingClientRect() ?? null;
+          return {
+            provider: mark?.getAttribute('data-provider-glyph') ?? null,
+            svg: mark?.querySelector('svg') !== null && mark !== null,
+            width: box === null ? null : Math.round(box.width),
+            height: box === null ? null : Math.round(box.height),
+            color: mark === null ? null : getComputedStyle(mark).color,
+            timeColor: time === null ? null : getComputedStyle(time).color,
+            dots: [...(agent?.querySelectorAll('span.rounded-full') ?? [])].length,
+          };
+        });
+      };
+      const resultados = {};
+      for (const provider of ['claude', 'codex', 'agy', 'custom:vg-ollama']) resultados[provider] = await medir(provider);
+      await page.evaluate(({ tabId, id }) => window.__mageDev.store.setState((s) => ({ tabs: s.tabs.map((tab) => (tab.id === tabId ? { ...tab, provider: id } : tab)) })), { tabId: previo.tabId, id: previo.provider });
+      const logos = ['claude', 'codex', 'agy'].every((id) => resultados[id].provider === id && resultados[id].svg);
+      const inicial = resultados['custom:vg-ollama'].provider === 'custom:vg-ollama' && !resultados['custom:vg-ollama'].svg;
+      const todos = Object.values(resultados);
+      const ok =
+        logos &&
+        inicial &&
+        todos.every((r) => r.width === 8 && r.height === 8 && r.dots === 0 && r.color !== null && r.color === r.timeColor);
+      return { ok, detail: JSON.stringify(resultados) };
     },
   },
   {
