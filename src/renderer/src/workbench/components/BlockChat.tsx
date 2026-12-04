@@ -600,7 +600,7 @@ function AgyCommandsEntry(): React.JSX.Element {
   );
 }
 
-// Carpeta de trabajo de la conversación: el botón primario «Elegir proyecto…», con la ruta debajo y, mientras la
+// Carpeta de trabajo de la conversación: el botón primario «Elegir carpeta…», con la ruta debajo y, mientras la
 // carpeta se pueda cambiar, las tarjetas de proyectos recientes. Se deshabilita (con el motivo en el tooltip)
 // cuando cambiarla ya no es seguro: la regla es `canChangeCwd`, el mismo módulo puro que guarda la acción del
 // store. Actúa sobre la pestaña de este panel (con el workspace dividido no es por fuerza la activa).

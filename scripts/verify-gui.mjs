@@ -2470,7 +2470,7 @@ const CHECKS = [
   },
   {
     // La conversacion vacia dice EN QUE carpeta va a trabajar el agente y deja cambiarla: el boton es el
-    // primario «Elegir proyecto…» y la ruta va debajo, con su ancla.
+    // primario «Elegir carpeta…» y la ruta va debajo, con su ancla.
     name: 'Nuevo chat: la conversacion vacia muestra la carpeta y deja cambiarla',
     state: { tabs: 1 },
     async run(page) {
