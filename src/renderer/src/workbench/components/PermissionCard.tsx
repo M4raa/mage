@@ -40,7 +40,7 @@ export function PermissionCard({ block }: { readonly block: Extract<Block, { kin
       data-permission-card={block.state}
       data-permission-pending={block.state === 'pending' ? 'true' : undefined}
       className={`rounded-mg-card border p-[11px_13px] ${
-        block.state === 'pending' ? 'border-mg-warn-border border-l-[3px] border-l-mg-warn bg-mg-warn-bg' : 'border-mg-border-subtle bg-mg-block'
+        block.state === 'pending' ? 'border-mg-warn/50 bg-mg-warn-bg' : 'border-mg-border bg-mg-block'
       }`}
     >
       <div className="mb-[7px] flex items-center gap-[7px] text-ui-xs font-medium text-mg-ter">

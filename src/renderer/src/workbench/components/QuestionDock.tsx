@@ -154,7 +154,7 @@ function QuestionDockBody({ block, tabId }: { readonly block: QuestionBlock; rea
           e.stopPropagation();
           run(action);
         }}
-        className={`flex flex-col rounded-mg-card border border-mg-border-emph bg-mg-panel outline-none focus-visible:border-mg-focus ${sending ? 'pointer-events-none opacity-60' : ''}`}
+        className={`flex flex-col rounded-mg-card border border-mg-wait/45 bg-mg-wait/13 outline-none focus-visible:border-mg-focus ${sending ? 'pointer-events-none opacity-60' : ''}`}
       >
         {block.questions.length > 1 && <DockSteps questions={block.questions} state={state} onGo={(step) => setState((current) => goTo(current, step))} />}
         <DockHeader question={question} onClose={() => run({ type: 'close' })} />

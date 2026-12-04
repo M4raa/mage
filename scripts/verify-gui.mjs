@@ -4400,8 +4400,10 @@ const CHECKS = [
   {
     // Extra de la ronda 2 (0.1.1): el usuario veia «fondos de color» junto a los bloques del chat. Se
     // recorren los ANTEPASADOS de un bloque y los hermanos del hilo mirando fondo, degradado, sombra,
-    // filtro y pseudo-elementos, y se lista todo lo que pinte algo distinto de transparente.
-    name: 'Extra: el hilo del chat no pinta fondos, sombras ni degradados fuera de sus burbujas',
+    // filtro y pseudo-elementos, y se lista todo lo que pinte algo distinto de transparente. Con la
+    // Hoja continua la respuesta del agente va SIN caja (ni fondo, ni borde, ni radio, ni sombra) y solo
+    // la burbuja del usuario pinta fondo propio.
+    name: 'Hilo: la respuesta no lleva caja y solo pintan fondo la burbuja del usuario y las tarjetas',
     async run(page) {
       const previo = await page.evaluate(() => (({ tabs, activeTabId, splitLayout, blocksByChat }) => ({ tabs, activeTabId, splitLayout, blocksByChat }))(window.__mageDev.store.getState()));
       await openTemporaryConversation(page);
@@ -4439,7 +4441,20 @@ const CHECKS = [
           bloque: b.dataset.block,
           nivel1: [...b.children].map((el) => ({ el: nombre(el), p: pintado(el), hijos: [...el.children].map((h) => ({ el: nombre(h), p: pintado(h) })).filter((x) => Object.keys(x.p).length > 0) })),
         }));
-        return { cadena, sueltos, burbujas };
+        // La respuesta: lo que cuelga directamente del bloque (lo que antes era la burbuja) no pinta nada.
+        const caja = (el) => {
+          const c = getComputedStyle(el);
+          return { el: nombre(el), bg: c.backgroundColor, borde: c.borderTopWidth, radio: c.borderTopLeftRadius, sombra: c.boxShadow };
+        };
+        const respuesta = document.querySelector('[data-block="agent"]');
+        const usuario = document.querySelector('[data-block="user"] .group');
+        return {
+          cadena,
+          sueltos,
+          burbujas,
+          respuesta: respuesta === null ? null : [...respuesta.children].flatMap((el) => [caja(el), ...[...el.children].filter((h) => h.className.includes('group')).map(caja)]),
+          usuario: usuario === null ? null : caja(usuario),
+        };
       });
       await page.evaluate((p) => window.__mageDev.store.setState(p), previo);
       await page.waitForTimeout(CONFIG.settleMs);
@@ -4447,8 +4462,56 @@ const CHECKS = [
       // burbujas), ninguno lleva degradado, sombra ni filtro, y el hilo no tiene hijos sueltos pintados.
       const fondos = new Set((medido.cadena ?? []).map((n) => n.p[0].bg));
       const decorado = (medido.cadena ?? []).some((n) => n.p.some((x) => x.img !== undefined || x.sombra !== undefined || x.filtro !== undefined || x.backdrop !== undefined));
-      const ok = medido.sinBloque !== true && fondos.size === 1 && !decorado && medido.sueltos.length === 0;
-      return { ok, detail: JSON.stringify({ fondos: [...fondos], decorado, sueltos: medido.sueltos }) };
+      const transparente = (c) => c.bg === 'rgba(0, 0, 0, 0)' && c.borde === '0px' && c.radio === '0px' && c.sombra === 'none';
+      const respuestaSinCaja = Array.isArray(medido.respuesta) && medido.respuesta.length === 2 && medido.respuesta.every(transparente);
+      // La burbuja del usuario SI pinta fondo y redondeo (si no, la comprobacion de arriba no distinguiria nada).
+      const usuarioConBurbuja = medido.usuario !== null && medido.usuario.bg !== 'rgba(0, 0, 0, 0)' && Number.parseFloat(medido.usuario.radio) > 0;
+      const ok = medido.sinBloque !== true && fondos.size === 1 && !decorado && medido.sueltos.length === 0 && respuestaSinCaja && usuarioConBurbuja;
+      return { ok, detail: JSON.stringify({ fondos: [...fondos], decorado, sueltos: medido.sueltos, respuesta: medido.respuesta, usuario: medido.usuario }) };
+    },
+  },
+  {
+    // Columna del hilo: con la ventana ancha cada fila mide como mucho `--mg-chat-max` (780 px, relleno
+    // incluido) y va CENTRADA en el hilo. Se ensancha la ventana hasta que el hilo es mas ancho que la
+    // columna (si no, el tope no actuaria y la comprobacion no mediria nada) y se devuelve al terminar.
+    name: 'Hilo: la columna mide 780 px como maximo y va centrada',
+    async run(page) {
+      const previoVentana = page.viewportSize();
+      const previo = await page.evaluate(() => (({ tabs, activeTabId, splitLayout, blocksByChat }) => ({ tabs, activeTabId, splitLayout, blocksByChat }))(window.__mageDev.store.getState()));
+      try {
+        await page.setViewportSize({ width: 2200, height: 900 });
+        await page.waitForTimeout(CONFIG.settleMs * 3);
+        await openTemporaryConversation(page);
+        await hydrateBlocks(page, [
+          { kind: 'user', id: 'col-u', text: 'hola', time: '10:00', attachments: [] },
+          { kind: 'agent', id: 'col-a', runs: [{ code: false, text: 'respuesta' }], streaming: false },
+        ]);
+        await page.locator('[data-chat-row]').first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const medido = await page.evaluate(() => {
+          const tope = Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--mg-chat-max'));
+          const hilo = document.querySelector('[data-chat-scroller]');
+          const hiloCaja = hilo.getBoundingClientRect();
+          const util = hilo.clientWidth;
+          return {
+            tope,
+            hilo: Math.round(util),
+            filas: [...document.querySelectorAll('[data-chat-row]')].map((fila) => {
+              const caja = fila.getBoundingClientRect();
+              return { ancho: Math.round(caja.width), izq: Math.round(caja.left - hiloCaja.left), der: Math.round(hiloCaja.left + util - caja.right) };
+            }),
+          };
+        });
+        const ok =
+          medido.tope === 780 &&
+          medido.hilo > medido.tope + 52 && // sin esto el tope no actua y no se mide nada
+          medido.filas.length >= 2 &&
+          medido.filas.every((f) => f.ancho <= medido.tope + 1 && Math.abs(f.izq - f.der) <= 1 && f.izq > 0);
+        return { ok, detail: JSON.stringify(medido) };
+      } finally {
+        await page.evaluate((p) => window.__mageDev.store.setState(p), previo);
+        if (previoVentana !== null) await page.setViewportSize(previoVentana);
+        await page.waitForTimeout(CONFIG.settleMs * 3);
+      }
     },
   },
   {
@@ -7232,7 +7295,8 @@ const CHECKS = [
           teclaDenegar: deny?.querySelector('[aria-hidden="true"]')?.textContent ?? null,
           atajoDenegar: deny?.getAttribute('aria-keyshortcuts') ?? null,
           denegarSinBorde: denyStyle !== null && denyStyle.borderTopWidth === '0px' && denyStyle.backgroundColor === 'rgba(0, 0, 0, 0)',
-          barraAmbar: card === null ? null : getComputedStyle(card).borderLeftWidth,
+          // Sin filete a la izquierda: el borde es el mismo de 1 px por los cuatro lados.
+          bordeIzquierdo: card === null ? null : getComputedStyle(card).borderLeftWidth,
         };
       });
       try {
@@ -7246,7 +7310,7 @@ const CHECKS = [
           porDefecto.hayTarjeta && porDefecto.primarias === 1 && porDefecto.denegarSinBorde &&
           porDefecto.teclaPermitir !== null && porDefecto.atajoPermitir === porDefecto.teclaPermitir &&
           porDefecto.teclaDenegar !== null && porDefecto.atajoDenegar === porDefecto.teclaDenegar &&
-          porDefecto.teclaDenegar !== porDefecto.teclaPermitir && porDefecto.barraAmbar === '3px' &&
+          porDefecto.teclaDenegar !== porDefecto.teclaPermitir && porDefecto.bordeIzquierdo === '1px' &&
           reasignada.teclaPermitir !== porDefecto.teclaPermitir && /(Shift|⇧)\+Y$/.test(reasignada.teclaPermitir ?? '') && reasignada.atajoPermitir === reasignada.teclaPermitir;
         return { ok, detail: JSON.stringify({ porDefecto, reasignada }) };
       } finally {

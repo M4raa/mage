@@ -98,7 +98,7 @@ export function ArtifactCard({ card }: { readonly card: ArtifactCardModel }): Re
 
   return (
     <div className="flex justify-start">
-      <div className="flex min-w-0 max-w-[92%] flex-col gap-[8px] rounded-mg-card border border-mg-border-emph bg-mg-block p-[11px_13px]">
+      <div className="flex min-w-0 max-w-[92%] flex-col gap-[8px] rounded-mg-card border border-mg-border bg-mg-block p-[11px_13px]">
         <div className="flex items-start gap-[9px]">
           <span data-artifact-favicon aria-hidden="true" className="text-ui-title leading-none">{card.favicon.length > 0 ? card.favicon : <Icon name="file" size={15} />}</span>
           <div className="flex min-w-0 flex-col gap-[2px]">

@@ -70,7 +70,7 @@ function ElicitationBody({ request, tabId }: { readonly request: ElicitationRequ
             send('accept');
           }
         }}
-        className="flex flex-col gap-[10px] rounded-mg-card border border-mg-border-emph bg-mg-panel p-[12px] outline-none focus-visible:border-mg-focus"
+        className="flex flex-col gap-[10px] rounded-mg-card border border-mg-wait/45 bg-mg-wait/13 p-[12px] outline-none focus-visible:border-mg-focus"
       >
         <div className="text-ui-md text-mg-sec">
           {t('prompt.elicitation.introStart')} <strong>{request.server}</strong> {t('prompt.elicitation.introEnd')}

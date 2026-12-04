@@ -168,6 +168,10 @@ function useChatReferenceLinks(tabId: string): ReferenceLinks {
 // Filas que Virtuoso mantiene montadas por encima y por debajo de lo visible.
 const VIEWPORT_OVERSCAN_PX = 600;
 
+// Columna del hilo: cada fila y el pie ocupan como mucho `--mg-chat-max` (relleno incluido), centrados.
+// Constante entera, no un fragmento: el escáner de Tailwind necesita ver las clases completas.
+const CHAT_COLUMN = 'mx-auto w-full max-w-[var(--mg-chat-max)] px-[26px]';
+
 // Contexto que Virtuoso pasa al pie y a cada fila (referencia estable mientras no cambien sus valores).
 interface ChatListContext {
   readonly accent: string;
@@ -190,7 +194,7 @@ function renderChatItem(_index: number, row: ChatRow, context: ChatListContext):
   return (
     // La clase NO va pegada a `${`: el escáner de Tailwind leía `pb-[14px]${…` como un solo candidato y no generaba
     // `pb-[14px]` (el hilo se quedó sin aire entre mensajes en la 0.1.4, P-038).
-    <div data-chat-row="true" data-row-key={key} {...(key === context.lastRowKey ? { 'data-last-row': 'true' } : {})} className={`px-[22px] pb-[14px] ${context.enteringKeys.has(key) ? 'mg-enter' : ''}`}>
+    <div data-chat-row="true" data-row-key={key} {...(key === context.lastRowKey ? { 'data-last-row': 'true' } : {})} className={`${CHAT_COLUMN} pb-[14px] ${context.enteringKeys.has(key) ? 'mg-enter' : ''}`}>
       <ChatRowView row={row} accent={context.accent} />
     </div>
   );
@@ -209,7 +213,7 @@ const CHAT_LIST_COMPONENTS: Components<ChatRow, ChatListContext> = {
 // Pie de la lista: la línea de «trabajando». Sus cambios de alto los sigue `watchChatBottom` (observa los hijos del viewport).
 function ChatFooter({ context }: { readonly context: ChatListContext }): React.JSX.Element {
   return (
-    <div data-chat-footer="true" className="px-[22px] pb-[16px]">
+    <div data-chat-footer="true" className={`${CHAT_COLUMN} pb-[16px]`}>
       {context.turnLive && (
         <ThinkingIndicator accent={context.accent} tool={context.runningTool} capability={context.capability} steps={context.steps} errors={context.errors} thinking={context.liveThinking} />
       )}
@@ -807,13 +811,15 @@ function TurnStatusSummary({
 // Los bloques de pensamiento de un turno, difuminados y en cursiva, que empujan al resto del hilo al desplegarse
 // (la altura se anima con el preset de desplegables; con movimiento reducido solo funde).
 function ThinkingBody({ id, blocks, open }: { readonly id: string; readonly blocks: readonly ThinkingBlock[]; readonly open: boolean }): React.JSX.Element {
+  const shown = blocks.filter((block) => block.runs.length > 0);
   return (
     <AnimatePresence initial={false}>
       {open && (
         <motion.div key={id} variants={DISCLOSURE_VARIANTS} initial="initial" animate="animate" exit="exit" className="overflow-hidden">
-          <div data-thinking-body={id} className="flex flex-col gap-[6px] px-[4px] pb-[6px] pt-[2px] text-ui-base italic leading-[1.55] text-mg-ter">
-            {blocks.filter((block) => block.runs.length > 0).map((block) => (
-              <p key={block.id} data-thinking-block="true" className="whitespace-pre-wrap break-words">{runsText(block.runs)}</p>
+          {/* Filete a la izquierda; los bloques viejos se atenúan (el último, el que se está escribiendo, no). */}
+          <div data-thinking-body={id} className="ml-[4px] flex flex-col gap-[6px] border-l-[1.5px] border-mg-border-ctrl pb-[6px] pl-[10px] pr-[4px] pt-[2px] text-ui-base italic leading-[1.55] text-mg-ter">
+            {shown.map((block, index) => (
+              <p key={block.id} data-thinking-block="true" className={`whitespace-pre-wrap break-words transition-[opacity,filter] duration-300 motion-reduce:transition-none ${index < shown.length - 1 ? 'opacity-60 blur-[0.35px]' : ''}`}>{runsText(block.runs)}</p>
             ))}
           </div>
         </motion.div>
@@ -1048,7 +1054,7 @@ function UserBlock({ block }: { readonly block: Extract<Block, { kind: 'user' }>
   const copiedImage = firstImageOf(block.attachments);
   return (
     <div className="flex justify-end">
-      <div className="group relative flex max-w-[80%] min-w-0 flex-col gap-[3px] rounded-mg-card rounded-br-[4px] border border-mg-border-emph bg-mg-sel p-[9px_13px] text-mg-sel-ink leading-[1.55]">
+      <div className="group relative flex max-w-[82%] min-w-0 flex-col gap-[3px] rounded-mg-card bg-mg-sel p-[9px_14px] leading-[1.55] text-mg-text ring-1 ring-mg-border">
         <div className="absolute right-[4px] top-[-10px] z-[1] flex items-center gap-[2px] opacity-0 focus-within:opacity-100 group-hover:opacity-100">
           <CopyButton text={withImagePaths(block.text, block.attachmentPaths ?? [])} image={copiedImage} label={t('chat.copy.userMessage')} className="border border-mg-border-subtle bg-mg-block" />
           {offersRewind && <BubbleActions onPick={setRewindAction} />}
@@ -1150,11 +1156,11 @@ function ScheduledTaskCard({ id, name, body }: { readonly id: string; readonly n
         data-scheduled-task="true"
         open={isExpanded(`${id}:task`)}
         onToggle={(event) => setExpanded(`${id}:task`, event.currentTarget.open)}
-        className="max-w-[80%] min-w-0 rounded-mg-card border border-mg-border-subtle bg-mg-block p-[6px_11px] text-ui-lg">
-        <summary className="cursor-pointer text-mg-sec">
+        className="max-w-[80%] min-w-0 rounded-mg-card border border-mg-border bg-mg-block px-[12px] pb-[8px] text-ui-lg">
+        <summary className="h-[36px] cursor-pointer leading-[36px] text-mg-sec">
           {t('chat.scheduledTask.label')} <span className="font-semibold text-mg-text">{name.length > 0 ? name : t('chat.scheduledTask.unnamed')}</span>
         </summary>
-        <p className="mt-[6px] text-mg-sec">
+        <p className="text-mg-sec">
           {t('chat.scheduledTask.note')}
         </p>
         <div className="mt-[6px] whitespace-pre-wrap break-words text-mg-muted">{body}</div>
@@ -1174,11 +1180,11 @@ function SessionResultCard({ id, name, body }: { readonly id: string; readonly n
         data-session-result="true"
         open={isExpanded(`${id}:result`)}
         onToggle={(event) => setExpanded(`${id}:result`, event.currentTarget.open)}
-        className="max-w-[80%] min-w-0 rounded-mg-card border border-mg-border-subtle bg-mg-block p-[6px_11px] text-ui-lg">
-        <summary className="cursor-pointer text-mg-sec">
+        className="max-w-[80%] min-w-0 rounded-mg-card border border-mg-border bg-mg-block px-[12px] pb-[8px] text-ui-lg">
+        <summary className="h-[36px] cursor-pointer leading-[36px] text-mg-sec">
           {t('chat.sessionResult.label')} <span className="font-semibold text-mg-text">{name.length > 0 ? name : t('chat.sessionResult.unnamed')}</span>
         </summary>
-        <div className="mt-[6px] whitespace-pre-wrap break-words text-mg-body2">{body}</div>
+        <div className="whitespace-pre-wrap break-words text-mg-body2">{body}</div>
       </details>
     </div>
   );
@@ -1374,16 +1380,15 @@ function AgentBlock({
   // con el parser propio. El cursor de streaming va al final del ultimo bloque.
   const text = block.runs.map((run) => run.text).join('');
   const t = useT();
-  // Mensaje del AGENTE: burbuja alineada a la IZQUIERDA, mas ancha que la del usuario y con fondo/borde
-  // propios (el punto lleva el color de la cuenta y late mientras hay streaming). El par
-  // izquierda/derecha + los dos fondos distintos es lo que separa visualmente los turnos.
+  // Mensaje del AGENTE: SIN caja, texto directo sobre el fondo del hilo (la burbuja con fondo es solo del
+  // usuario). El punto lleva el color de la cuenta y late mientras hay streaming.
   return (
     <div className="flex justify-start">
-      <div className="group relative flex min-w-0 max-w-[92%] gap-[10px] rounded-mg-card rounded-bl-[4px] border border-mg-sel bg-mg-block p-[10px_14px]">
+      <div className="group relative flex w-full min-w-0 gap-[10px] text-chat leading-[1.6]">
         <CopyButton
           text={text}
           label={t('chat.copy.agentReply')}
-          className="absolute right-[4px] top-[-10px] z-[1] border border-mg-border-subtle bg-mg-block opacity-0 focus-visible:opacity-100 group-hover:opacity-100"
+          className="absolute right-[4px] top-[-10px] z-[1] border border-mg-border-subtle bg-mg-popover opacity-0 focus-visible:opacity-100 group-hover:opacity-100"
         />
         <span
           className={`mt-[5px] h-[8px] w-[8px] flex-none rounded-full ${block.streaming ? 'mg-pulse' : ''}`}

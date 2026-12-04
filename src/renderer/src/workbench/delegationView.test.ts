@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { delegationCardFrom, findSubsession } from './delegationView';
+import type { BackgroundSession } from './backgroundWork';
+import { delegationCardFrom, findSubsession, isSubsessionClosed } from './delegationView';
 import { isChatBlock, isActivityStep } from './chatVisibility';
 import type { AccountConversation } from './sidebarModel';
 import type { Block, Tab } from './types';
@@ -29,6 +30,29 @@ describe('findSubsession', () => {
 
   it('findSubsession_enNingunSitio_missing', () => {
     expect(findSubsession('c-1', { tabs: [], sessionIdByChat: {}, history: [] })).toEqual({ kind: 'missing' });
+  });
+});
+
+describe('isSubsessionClosed', () => {
+  const live = { s1: { sessionId: 's1', conversationId: 'c-1', hostSession: { id: 's1' } } } as unknown as Record<string, BackgroundSession>;
+  const none = {} as Record<string, BackgroundSession>;
+
+  it('isSubsessionClosed_conPestana_noEstaCerrada', () => {
+    const state = { tabs: [tab({ id: 't9', resumeSessionId: 'c-1' })], sessionIdByChat: {}, history: [], backgroundSessions: none };
+
+    expect(isSubsessionClosed('c-1', state)).toBe(false);
+  });
+
+  it('isSubsessionClosed_vivaEnSegundoPlano_noEstaCerrada', () => {
+    expect(isSubsessionClosed('c-1', { tabs: [], sessionIdByChat: {}, history: [entry('c-1')], backgroundSessions: live })).toBe(false);
+  });
+
+  it('isSubsessionClosed_soloEnHistorial_estaCerrada', () => {
+    expect(isSubsessionClosed('c-1', { tabs: [], sessionIdByChat: {}, history: [entry('c-1')], backgroundSessions: none })).toBe(true);
+  });
+
+  it('isSubsessionClosed_enNingunSitio_estaCerrada', () => {
+    expect(isSubsessionClosed('c-1', { tabs: [], sessionIdByChat: {}, history: [], backgroundSessions: none })).toBe(true);
   });
 });
 

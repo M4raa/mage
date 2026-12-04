@@ -53,7 +53,7 @@ export function ReleaseNotesPane({ focused, split }: { readonly focused: boolean
         {entry === null ? (
           <p className="text-ui-base text-mg-sec">{t('settings.releaseNotes.empty')}</p>
         ) : (
-          <div className="max-w-[760px]">
+          <div className="mx-auto max-w-[var(--mg-chat-max)]">
             <h2 id="release-notes-title" className="text-ui-title font-semibold text-mg-text">
               Mage {entry.version}
             </h2>

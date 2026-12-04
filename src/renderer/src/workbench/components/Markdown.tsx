@@ -122,21 +122,21 @@ function DetailsNode({ block }: { readonly block: Extract<MdBlock, { type: 'deta
 
 // Encabezados: tamaño decreciente por nivel. h1/h2 con separador inferior sutil.
 function HeadingNode({ level, children }: { readonly level: number; readonly children: readonly MdInline[] }): React.JSX.Element {
-  const size = HEADING_SIZE[level] ?? 'text-ui-xl';
+  const size = HEADING_SIZE[level] ?? 'text-ui-base';
   const rule = level <= 2 ? 'border-b border-mg-border-subtle pb-[3px]' : '';
   return (
-    <div data-md-heading="true" className={`font-semibold text-mg-text ${size} ${rule} mt-[2px] break-words`}>
+    <div data-md-heading="true" className={`font-semibold tracking-[-.015em] text-mg-text ${size} ${rule} mt-[2px] break-words`}>
       <Inlines nodes={children} />
     </div>
   );
 }
 
 const HEADING_SIZE: Readonly<Record<number, string>> = {
-  1: 'text-ui-display',
-  2: 'text-ui-title',
-  3: 'text-ui-2xl',
-  4: 'text-ui-xl',
-  5: 'text-ui-xl',
+  1: 'text-ui-hero',
+  2: 'text-ui-display',
+  3: 'text-ui-title',
+  4: 'text-chat',
+  5: 'text-ui-base',
   6: 'text-ui-base',
 };
 
@@ -147,7 +147,7 @@ function CodeBlock({ lang, text }: { readonly lang: string | null; readonly text
   const lines = useHighlightedCode(text, lang);
   const t = useT();
   return (
-    <div className="group/code relative overflow-hidden rounded-mg-ctl border border-mg-border-subtle bg-mg-code">
+    <div className="group/code relative overflow-hidden rounded-mg-card border border-mg-border bg-mg-code">
       {/* Con `lang` el boton va en la cabecera; sin ella, flotante en hover/foco (punto 8). */}
       {lang === null ? (
         <CopyButton
@@ -156,7 +156,7 @@ function CodeBlock({ lang, text }: { readonly lang: string | null; readonly text
           className="absolute right-[6px] top-[6px] bg-mg-code opacity-0 focus-visible:opacity-100 group-hover/code:opacity-100"
         />
       ) : (
-        <div className="flex items-center justify-between border-b border-mg-border-subtle px-[10px] py-[3px] font-mono text-ui-xs text-mg-muted">
+        <div className="flex h-[32px] items-center justify-between border-b border-mg-border pl-[12px] pr-[6px] font-mono text-ui-sm text-mg-ter">
           <span>{lang}</span>
           <CopyButton text={text} label={t('chat.code.copy')} />
         </div>
@@ -274,7 +274,7 @@ function TableCopyButton({ kind, label, text }: { readonly kind: 'markdown' | 't
 
 function TableGrid({ block }: { readonly block: Extract<MdBlock, { type: 'table' }> }): React.JSX.Element {
   return (
-    <div className="overflow-x-auto rounded-mg-ctl border border-mg-border-subtle">
+    <div className="overflow-x-auto rounded-mg-card border border-mg-border">
       <table className="w-full border-collapse text-ui-lg">
         <thead>
           <tr className="bg-mg-tool">
