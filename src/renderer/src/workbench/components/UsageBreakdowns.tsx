@@ -137,10 +137,10 @@ export function TopSection({ metrics, accounts }: { readonly metrics: AccountMet
   const cost = new Map(metrics.models.map((row) => [row.model, row.costMicroUsd]));
   const costText = (id: string): string => priceText(t, cost.get(id));
   return (
-    <div className="grid grid-cols-2 gap-[18px]">
+    <div className={`grid gap-[18px] ${accounts === null ? 'grid-cols-2' : 'grid-cols-3'}`}>
+      {accounts !== null && <AccountsBars accounts={accounts} total={metrics.tokens} />}
       <RankedBars title={t('accountsUsage.models.title')} data="models" rows={rankedRows(metrics.models.map((row) => [row.model, row.tokens]), metrics.tokens)} labelOf={(id) => id} extraOf={costText} />
       <RankedBars title={t('accountsUsage.admin.projects')} data="projects" rows={rankedRows(metrics.projects, metrics.tokens)} labelOf={projectLabel} />
-      {accounts !== null && <AccountsBars accounts={accounts} total={metrics.tokens} />}
     </div>
   );
 }

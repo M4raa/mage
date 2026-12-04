@@ -26,7 +26,8 @@ const SERIES_COLORS = ['var(--mg-series-1)', 'var(--mg-series-2)', 'var(--mg-ser
 const OTHER_COLOR = 'var(--mg-series-other)';
 const DIMMED_OPACITY = 0.45;
 
-type ChartViewProps = { readonly chart: StackedDaily; readonly label: (id: string) => string; readonly format: (value: number) => string };
+type ColorOf = (id: string, index: number) => string;
+type ChartViewProps = { readonly chart: StackedDaily; readonly label: (id: string) => string; readonly format: (value: number) => string; readonly color: ColorOf };
 
 function colorOf(id: string, index: number): string {
   return id === OTHER_SERIES ? OTHER_COLOR : (SERIES_COLORS[index] ?? OTHER_COLOR);
@@ -36,7 +37,16 @@ function formatMeasure(measure: ChartMeasure, value: number): string {
   return measure === 'cost' ? formatMicroUsd(value, activeFormatLocale()) : formatTokensShort(value);
 }
 
-export function TrendSection({ detail, accounts, period, labelOf }: { readonly detail: readonly DailyDetail[]; readonly accounts: readonly AccountUsageHistory[] | null; readonly period: readonly DayKey[]; readonly labelOf: (id: string) => string }): React.JSX.Element {
+interface TrendSectionProps {
+  readonly detail: readonly DailyDetail[];
+  readonly accounts: readonly AccountUsageHistory[] | null;
+  readonly period: readonly DayKey[];
+  readonly labelOf: (id: string) => string;
+  // Color de una cuenta cuando el apilado es «Por cuenta»; sin él (o sin color para esa cuenta) van las series de siempre.
+  readonly accentOf?: (accountId: string) => string | undefined;
+}
+
+export function TrendSection({ detail, accounts, period, labelOf, accentOf }: TrendSectionProps): React.JSX.Element {
   const t = useT();
   const [by, setBy] = useState<SeriesBy>('model');
   const [measure, setMeasure] = useState<ChartMeasure>('cost');
@@ -47,6 +57,7 @@ export function TrendSection({ detail, accounts, period, labelOf }: { readonly d
   );
   const label = (id: string): string => (id === OTHER_SERIES ? t('accountsUsage.trend.other') : labelOf(id));
   const format = (value: number): string => formatMeasure(measure, value);
+  const color: ColorOf = (id, index) => (groupBy === 'account' ? accentOf?.(id) : undefined) ?? colorOf(id, index);
   return (
     <div className="flex flex-col gap-[8px]">
       <div className="flex flex-wrap items-center gap-[10px]">
@@ -55,9 +66,9 @@ export function TrendSection({ detail, accounts, period, labelOf }: { readonly d
         )}
         <Segmented data="measure" value={measure} onChange={setMeasure} label={t('accountsUsage.trend.measureAria')} options={[['cost', t('accountsUsage.trend.cost')], ['tokens', t('accountsUsage.trend.tokens')]]} />
       </div>
-      <Legend chart={chart} label={label} format={format} />
-      <StackedColumns chart={chart} label={label} format={format} measure={measure} />
-      <DailyTable chart={chart} label={label} format={format} />
+      <Legend chart={chart} label={label} format={format} color={color} />
+      <StackedColumns chart={chart} label={label} format={format} color={color} measure={measure} />
+      <DailyTable chart={chart} label={label} format={format} color={color} />
     </div>
   );
 }
@@ -74,13 +85,13 @@ function Segmented<T extends string>({ value, options, onChange, label, data }: 
   );
 }
 
-function Legend({ chart, label, format }: ChartViewProps): React.JSX.Element | null {
+function Legend({ chart, label, format, color }: ChartViewProps): React.JSX.Element | null {
   if (chart.series.length === 0) return null;
   return (
     <ul data-usage-legend="true" className="flex flex-wrap gap-x-[14px] gap-y-[4px] text-ui-sm">
       {chart.series.map((id, index) => (
         <li key={id} data-series={id} className="flex items-center gap-[6px]">
-          <span aria-hidden="true" className="h-[8px] w-[8px] flex-none rounded-[2px]" style={{ background: colorOf(id, index) }} />
+          <span aria-hidden="true" className="h-[8px] w-[8px] flex-none rounded-[2px]" style={{ background: color(id, index) }} />
           <span className="max-w-[200px] truncate text-mg-body2">{label(id)}</span>
           <span className="tabular-nums text-mg-sec">{format(chart.days.reduce((sum, day) => sum + (day.values[index] ?? 0), 0))}</span>
         </li>
@@ -89,7 +100,7 @@ function Legend({ chart, label, format }: ChartViewProps): React.JSX.Element | n
   );
 }
 
-function StackedColumns({ chart, label, format, measure }: ChartViewProps & { readonly measure: ChartMeasure }): React.JSX.Element {
+function StackedColumns({ chart, label, format, color, measure }: ChartViewProps & { readonly measure: ChartMeasure }): React.JSX.Element {
   const t = useT();
   const [hover, setHover] = useState<number | null>(null);
   const axisMax = niceCeil(chart.max);
@@ -101,9 +112,9 @@ function StackedColumns({ chart, label, format, measure }: ChartViewProps & { re
         <div className="relative flex flex-1 items-end gap-[2px]" style={{ height: CHART_PX }} onMouseLeave={() => setHover(null)} role="img" aria-label={t('accountsUsage.chartAria')}>
           <Gridlines />
           {chart.days.map((day, index) => (
-            <Column key={day.day} day={day} series={chart.series} axisMax={axisMax} dimmed={hover !== null && hover !== index} onHover={() => setHover(index)} />
+            <Column key={day.day} day={day} series={chart.series} axisMax={axisMax} color={color} dimmed={hover !== null && hover !== index} onHover={() => setHover(index)} />
           ))}
-          {hovered !== undefined && <DayTooltip day={hovered} series={chart.series} label={label} format={format} />}
+          {hovered !== undefined && <DayTooltip day={hovered} series={chart.series} label={label} format={format} color={color} />}
         </div>
       </div>
       <XLabels days={chart.days} />
@@ -132,7 +143,7 @@ function Gridlines(): React.JSX.Element {
   );
 }
 
-function Column({ day, series, axisMax, dimmed, onHover }: { readonly day: SeriesDay; readonly series: readonly string[]; readonly axisMax: number; readonly dimmed: boolean; readonly onHover: () => void }): React.JSX.Element {
+function Column({ day, series, axisMax, color, dimmed, onHover }: { readonly day: SeriesDay; readonly series: readonly string[]; readonly axisMax: number; readonly color: ColorOf; readonly dimmed: boolean; readonly onHover: () => void }): React.JSX.Element {
   const segments = series.map((id, index) => ({ id, index, value: day.values[index] ?? 0 })).filter((segment) => segment.value > 0);
   return (
     <div data-day={day.day} data-total={day.total} onMouseEnter={onHover} className="flex h-full min-w-0 flex-1 flex-col-reverse items-center gap-[2px]" style={{ opacity: dimmed ? DIMMED_OPACITY : 1 }}>
@@ -141,20 +152,20 @@ function Column({ day, series, axisMax, dimmed, onHover }: { readonly day: Serie
           key={segment.id}
           data-segment={segment.id}
           className={`w-full max-w-[24px] flex-none ${position === segments.length - 1 ? 'rounded-t-[4px]' : ''}`}
-          style={{ height: barHeightPx(segment.value, axisMax, CHART_PX), background: colorOf(segment.id, segment.index) }}
+          style={{ height: barHeightPx(segment.value, axisMax, CHART_PX), background: color(segment.id, segment.index) }}
         />
       ))}
     </div>
   );
 }
 
-function DayTooltip({ day, series, label, format }: { readonly day: SeriesDay; readonly series: readonly string[]; readonly label: (id: string) => string; readonly format: (value: number) => string }): React.JSX.Element {
+function DayTooltip({ day, series, label, format, color }: { readonly day: SeriesDay; readonly series: readonly string[]; readonly label: (id: string) => string; readonly format: (value: number) => string; readonly color: ColorOf }): React.JSX.Element {
   return (
     <div role="tooltip" className="pointer-events-none absolute left-1/2 top-0 z-10 flex -translate-x-1/2 flex-col gap-[2px] rounded-mg-ctl border border-mg-border-pop bg-mg-popover p-[6px_9px] text-ui-sm text-mg-body mg-shadow-pop">
       <span className="font-semibold">{dayLabel(day.day, activeFormatLocale())} · {format(day.total)}</span>
       {series.map((id, index) => ((day.values[index] ?? 0) > 0 ? (
         <span key={id} className="flex items-center gap-[5px]">
-          <span aria-hidden="true" className="h-[7px] w-[7px] flex-none rounded-[2px]" style={{ background: colorOf(id, index) }} />
+          <span aria-hidden="true" className="h-[7px] w-[7px] flex-none rounded-[2px]" style={{ background: color(id, index) }} />
           {label(id)}: {format(day.values[index] ?? 0)}
         </span>
       ) : null))}

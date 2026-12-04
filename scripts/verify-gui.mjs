@@ -12635,7 +12635,18 @@ const CHECKS = [
       });
       const medido = {};
       try {
-        await page.evaluate(() => window.__mageDev.store.getState().setAdminMode(false));
+        await page.evaluate(() => {
+          const s = window.__mageDev.store.getState();
+          s.setAdminMode(false);
+          // Con alguna ventana leída «Todas» enseña sus gráficos (sin nada leído ni consumido solo explica por qué no hay datos).
+          window.__vgConsumoPrevio = { refreshUsage: s.refreshUsage, usageByAccount: s.usageByAccount };
+          const cuenta = s.accounts.find((a) => !a.apiBilled && a.providerId !== 'agy');
+          const ventana = (utilization) => ({ utilization, resetsAt: Date.now() + 3_600_000 });
+          window.__mageDev.store.setState({
+            refreshUsage: async () => undefined,
+            usageByAccount: { ...s.usageByAccount, [cuenta.id]: { fiveHour: ventana(30), sevenDay: ventana(40), limits: [], apiCreditsMinor: null, fetchedAt: Date.now() } },
+          });
+        });
         await page.locator('[data-usage-summary]').first().click();
         const pestana = page.locator('[data-tab-id="mage:consumo"]');
         await pestana.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
@@ -12648,7 +12659,7 @@ const CHECKS = [
         medido.barras30 = await vista.locator('[data-accounts-usage-chart] [data-day]').count();
         await vista.getByRole('radio', { name: ui('accountsUsage.period', { days: 7 }) }).click();
         medido.barras7 = await vista.locator('[data-accounts-usage-chart] [data-day]').count();
-        medido.filas = await vista.locator('[data-account-row]').count();
+        medido.filas = await vista.locator('[data-accounts-tab]').count();
         medido.gestion = await vista.locator('[data-accounts-usage-add], [data-account-menu], [data-plan-price]').count();
         medido.adminAntes = await vista.locator('[data-accounts-usage-admin]').count();
         await page.keyboard.press('Control+Shift+F12');
@@ -12676,7 +12687,70 @@ const CHECKS = [
           const store = window.__mageDev.store.getState();
           store.setAdminMode(admin);
           if (JSON.stringify(store.splitLayout).includes('"mage:consumo"')) await store.closeTab('mage:consumo');
+          const p = window.__vgConsumoPrevio;
+          if (p === undefined) return;
+          window.__mageDev.store.setState({ refreshUsage: p.refreshUsage, usageByAccount: p.usageByAccount });
+          delete window.__vgConsumoPrevio;
         }, previo.admin);
+      }
+    },
+  },
+  {
+    // «Todas» pone la recomendación encima del libro y una fila por cuenta con la raya de su tope. Siembra las ventanas de las dos
+    // primeras suscripciones de Claude de prueba (A al 90 % de 5 h y 40 % de la semana, B al 10 % y 20 %), las deja con sesión
+    // y activa A: la franja debe proponer B. No pulsa «Usar B» ni gestiona nada; restaura cuentas, ventanas y cuenta activa.
+    name: 'Cuentas y consumo: «Todas» pone la recomendación encima y una fila por cuenta con la raya de su tope',
+    async run(page, { runDir }) {
+      const siembra = await page.evaluate(() => {
+        const s = window.__mageDev.store.getState();
+        const claude = s.accounts.filter((a) => a.providerId === 'claude' && !a.apiBilled).slice(0, 2);
+        if (claude.length < 2) return { cuentas: claude.map((a) => a.id) };
+        window.__vgTodasPrevio = { refreshUsage: s.refreshUsage, usageByAccount: s.usageByAccount, accounts: s.accounts, activeAccountId: s.activeAccountId };
+        const ventana = (utilization, horas) => ({ utilization, resetsAt: Date.now() + horas * 3_600_000 });
+        const uso = (cinco, semana) => ({ fiveHour: ventana(cinco, 2), sevenDay: ventana(semana, 72), limits: [], apiCreditsMinor: null, fetchedAt: Date.now() });
+        const [a, b] = claude;
+        window.__mageDev.store.setState({
+          refreshUsage: async () => undefined,
+          accounts: s.accounts.map((x) => (x.id === a.id || x.id === b.id ? { ...x, loginStatus: 'logged_in' } : x)),
+          activeAccountId: a.id,
+          usageByAccount: { ...s.usageByAccount, [a.id]: uso(90, 40), [b.id]: uso(10, 20) },
+        });
+        return { cuentas: [a.id, b.id], total: s.accounts.length };
+      });
+      if (siembra.cuentas.length < 2) return { ok: false, detail: `Hacen falta dos suscripciones de Claude de prueba: ${JSON.stringify(siembra.cuentas)}` };
+      const medido = {};
+      try {
+        await page.locator('[data-usage-summary]').first().click();
+        const vista = page.locator('[data-workspace="pane"] [data-accounts-usage]');
+        await vista.locator('[data-accounts-all]').waitFor({ state: 'visible', timeout: 60_000 });
+        const franja = vista.locator('[data-recommendation="switch"]');
+        await franja.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        medido.recomendada = await franja.getAttribute('data-recommended-account');
+        medido.franjaNombraB = (await franja.textContent())?.includes(await vista.locator(`[data-accounts-tab="${cssAttr(siembra.cuentas[1])}"] b`).textContent()) === true;
+        medido.botonUsar = await franja.locator('[data-recommendation-use]').count();
+        medido.franjaEncima = await page.evaluate(() => {
+          const franjaEl = document.querySelector('[data-accounts-usage] [data-recommendation]');
+          const libro = document.querySelector('[data-accounts-usage] [data-accounts-ledger]');
+          return franjaEl !== null && libro !== null && franjaEl.getBoundingClientRect().bottom <= libro.getBoundingClientRect().top;
+        });
+        medido.filas = await vista.locator('[data-ledger-row]').count();
+        medido.pestanas = await vista.locator('[data-accounts-tab]').count();
+        medido.rayasDeTope = await vista.locator('[data-weekly-cap="70"]').count();
+        medido.rayaEnFilaA = await vista.locator(`[data-ledger-row="${cssAttr(siembra.cuentas[0])}"] [data-weekly-cap="70"]`).count();
+        await vista.screenshot({ path: path.join(runDir, 'cuentas-todas.png') });
+        const ok = medido.recomendada === siembra.cuentas[1] && medido.franjaNombraB && medido.botonUsar === 1 && medido.franjaEncima
+          && medido.filas === siembra.total && medido.pestanas === siembra.total + 1 && medido.rayasDeTope >= 2 && medido.rayaEnFilaA === 1;
+        return { ok, detail: JSON.stringify(medido) };
+      } finally {
+        await page.evaluate(async () => {
+          const store = window.__mageDev.store;
+          await store.getState().closeTab('mage:consumo');
+          const p = window.__vgTodasPrevio;
+          if (p === undefined) return;
+          store.setState({ refreshUsage: p.refreshUsage, usageByAccount: p.usageByAccount, accounts: p.accounts, activeAccountId: p.activeAccountId });
+          delete window.__vgTodasPrevio;
+        });
+        await page.locator('[data-accounts-usage]').waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
       }
     },
   },
@@ -12729,7 +12803,7 @@ const CHECKS = [
         const dialogo = page.locator('[data-accounts-usage]');
         await dialogo.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
         await dialogo.getByRole('radio', { name: ui('accountsUsage.period', { days: 7 }) }).click();
-        await dialogo.locator('[data-account-row="all"]').click();
+        await dialogo.locator('[data-accounts-tab="all"]').click();
         await dialogo.locator('[data-usage-question="top"] [data-ranked-row]').first().waitFor({ state: 'visible', timeout: 60_000 });
         const tendencia = dialogo.locator('[data-usage-question="trend"]');
         const grafico = tendencia.locator('[data-accounts-usage-chart]');
@@ -12749,19 +12823,20 @@ const CHECKS = [
         const filas = (cual) => dialogo.locator(`[data-usage-ranked="${cual}"] [data-ranked-row]`).evaluateAll((n) => n.map((x) => [x.getAttribute('data-ranked-row'), x.getAttribute('data-value')]));
         medido.modelos = await filas('models');
         medido.proyectos = await filas('projects');
-        medido.partes = await dialogo.locator('[data-token-part]').evaluateAll((n) => Object.fromEntries(n.map((x) => [x.getAttribute('data-token-part'), x.getAttribute('data-tokens')])));
-        medido.acierto = await dialogo.locator('[data-cache-hit]').getAttribute('data-cache-hit');
-        medido.celdas = await dialogo.locator('[data-heat-cell]').evaluateAll((n) => n.map((x) => Number(x.getAttribute('data-turns'))));
-        medido.horaPunta = await dialogo.locator('[data-heat-peak]').getAttribute('data-heat-peak');
         await page.screenshot({ path: path.join(runDir, 'metricas-oscuro.png') });
         await page.evaluate(() => window.__mageDev.store.getState().setTheme('light'));
         await page.waitForFunction(() => document.documentElement.dataset.theme === 'light', null, { timeout: CONFIG.actionTimeoutMs });
         await page.screenshot({ path: path.join(runDir, 'metricas-claro.png') });
-        await dialogo.locator('[data-usage-question="tokens"]').scrollIntoViewIfNeeded();
+        await dialogo.locator('[data-usage-question="top"]').scrollIntoViewIfNeeded();
         await page.screenshot({ path: path.join(runDir, 'metricas-claro-abajo.png') });
-        await dialogo.locator(`[data-account-row="${cssAttr(siembra.cuentas[0])}"]`).click();
+        // El reparto de tokens y el mapa de horas viven en la página de una cuenta: los de la primera (la de dos días y hoy).
+        await dialogo.locator(`[data-accounts-tab="${cssAttr(siembra.cuentas[0])}"]`).click();
         const queda = dialogo.locator('[data-usage-question="remaining"]');
         await queda.locator('[data-meter="fiveHour"]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        medido.partes = await dialogo.locator('[data-token-part]').evaluateAll((n) => Object.fromEntries(n.map((x) => [x.getAttribute('data-token-part'), x.getAttribute('data-tokens')])));
+        medido.acierto = await dialogo.locator('[data-cache-hit]').getAttribute('data-cache-hit');
+        medido.celdas = await dialogo.locator('[data-heat-cell]').evaluateAll((n) => n.map((x) => Number(x.getAttribute('data-turns'))));
+        medido.horaPunta = await dialogo.locator('[data-heat-peak]').getAttribute('data-heat-peak');
         medido.quedan = await queda.locator('[data-meter]').evaluateAll((n) => n.map((x) => [x.getAttribute('data-meter'), x.getAttribute('data-remaining'), x.getAttribute('data-severity')]));
         medido.toggleEnUnaCuenta = await dialogo.locator('[data-usage-toggle="by"]').count();
         medido.seriesCuentaA = (await series()).length;
@@ -12773,8 +12848,8 @@ const CHECKS = [
           && igual(medido.seriesCuenta, siembra.cuentas) && medido.totalHoyPorCuenta === '12200' && medido.filasTabla === 7
           && igual(medido.modelos, [['claude-opus-5-5', '10000'], ['gpt-6.1-sol', '4000'], ['claude-haiku-5-5', '2000'], ['claude-sonnet-5-5', '200']])
           && igual(medido.proyectos, [['/vg95/alfa', '12200'], ['/vg95/beta', '4000']])
-          && igual(medido.partes, { input: '4600', output: '3600', cacheRead: '7000', cacheWrite: '1000' }) && medido.acierto === '56'
-          && celdas.length === 168 && celdas.reduce((x, y) => x + y, 0) === 8 && Math.max(...celdas) === 7 && medido.horaPunta === '10'
+          && igual(medido.partes, { input: '4500', output: '3500', cacheRead: '7000', cacheWrite: '1000' }) && medido.acierto === '56'
+          && celdas.length === 168 && celdas.reduce((x, y) => x + y, 0) === 7 && Math.max(...celdas) === 6 && medido.horaPunta === '10'
           && igual(medido.quedan, [['fiveHour', '60', 'ok'], ['sevenDay', '15', 'warn']])
           && medido.toggleEnUnaCuenta === 0 && medido.seriesCuentaA === 3;
         return { ok, detail: JSON.stringify(medido) };
@@ -12823,7 +12898,7 @@ const CHECKS = [
         await page.locator('[data-usage-summary]').first().click();
         const dialogo = page.locator('[data-accounts-usage]');
         await dialogo.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-        await dialogo.locator('[data-account-row="all"]').click();
+        await dialogo.locator('[data-accounts-tab="all"]').click();
         const filas = dialogo.locator('[data-usage-ranked="accounts"] [data-ranked-row]');
         await filas.first().waitFor({ state: 'visible', timeout: 60_000 });
         const medido = await filas.evaluateAll((n) => n.map((x) => [x.getAttribute('data-ranked-row'), x.getAttribute('data-value')]));
@@ -16284,17 +16359,23 @@ const CHECKS = [
 
         await page.evaluate(() => window.__mageDev.store.getState().openAccountsUsage());
         const periodos = page.locator('[data-accounts-usage] [role="radio"]');
+        const cuentaElegida = page.locator('[data-accounts-usage] [data-accounts-tab][aria-selected="true"]');
         await periodos.first().click();
+        const unaCuenta = await page.evaluate(() => window.__mageDev.store.getState().accounts[0].id);
+        await page.locator(`[data-accounts-usage] [data-accounts-tab="${cssAttr(unaCuenta)}"]`).click();
         await volver(() => window.__mageDev.store.getState().openAccountsUsage(), '[data-accounts-usage]');
         medido.periodoTrasVolver = await page.locator('[data-accounts-usage] [role="radio"]').first().getAttribute('aria-checked');
+        medido.cuentaTrasVolver = (await cuentaElegida.getAttribute('data-accounts-tab')) === unaCuenta;
         await cerrarVistaDelCentro(page, 'mage:consumo', '[data-accounts-usage]', 'tabs.accountsUsage.closeLabel');
         await page.evaluate(() => window.__mageDev.store.getState().openAccountsUsage());
         await page.locator('[data-accounts-usage]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
         medido.periodoTrasReabrir = await page.locator('[data-accounts-usage] [role="radio"]').first().getAttribute('aria-checked');
+        medido.cuentaTrasReabrir = await cuentaElegida.getAttribute('data-accounts-tab');
 
         const ok = medido.artifactsTrasVolver === 3 && medido.artifactsTrasReabrir === 5
           && medido.busquedaTrasVolver === 'vg-busqueda' && medido.busquedaTrasReabrir === ''
-          && medido.periodoTrasVolver === 'true' && medido.periodoTrasReabrir === 'false';
+          && medido.periodoTrasVolver === 'true' && medido.periodoTrasReabrir === 'false'
+          && medido.cuentaTrasVolver === true && medido.cuentaTrasReabrir === 'all';
         return { ok, detail: JSON.stringify(medido) };
       } finally {
         await restaurarArtifacts(page);
@@ -18181,7 +18262,7 @@ async function seedAgyAccount(page) {
 // que abre Ajustes › Cuentas con esa cuenta desplegada. Quien abre Ajustes lo cierra.
 async function medirCabeceraDeCuenta(page, vista, cuenta) {
   const id = cssAttr(cuenta.id);
-  await vista.locator(`[data-account-row="${id}"]`).click();
+  await vista.locator(`[data-accounts-tab="${id}"]`).click();
   const cabecera = vista.locator(`[data-account-card="${id}"]`);
   await cabecera.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
   const medido = {

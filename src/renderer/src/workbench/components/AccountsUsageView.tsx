@@ -1,28 +1,22 @@
 import { useEffect, useMemo, useState } from 'react';
-import type { DailyDetail, UsageHistory } from '@shared/usageHistory';
-import { formatMicroUsd } from '@shared/usage';
+import type { UsageHistory } from '@shared/usageHistory';
 import { useWorkbenchStore } from '../workbenchStore';
 import { ACCOUNTS_USAGE_TAB_ID } from '../viewTabs';
 import { useViewState } from '../useViewState';
 import { lastDays, localDay, PERIODS, type PeriodDays } from '../accountsUsageView';
-import { accountSharesOf, combineDetail, computeAccountMetrics, type AccountMetrics } from '../accountMetrics';
+import { buildAccountRows, type AccountRow } from '../accountRows';
 import { describeError } from '../describeError';
 import { usageHistorySource } from '../usageHistorySource';
-import type { Account } from '../types';
 import { Icon } from './Icon';
-import { AccountSummaryHeader } from './AccountSummaryHeader';
-import { ActivitySection, Kpi, TopList, WindowPeaksSection } from './AccountUsageSections';
-import { TrendSection } from './UsageDailyChart';
-import { RemainingSection, TokenSplitSection, TopSection } from './UsageBreakdowns';
-import { tokenSplitOf } from '../usageCharts';
-import { formatTokensShort } from '../contextView';
-import { apiBilledLabel } from '../accountView';
+import { AccountDetailPage } from './AccountDetailPage';
+import { AccountTabs } from './AccountTabs';
+import { AllAccountsPage } from './AllAccountsPage';
 import { useT } from '../../i18n/uiLanguage';
-import { activeFormatLocale, formatInteger } from '../../i18n/format';
 
-// «Cuentas y consumo»: una vista del centro (pestaña `mage:consumo`). A la izquierda las cuentas con sus cifras; a la
-// derecha el detalle de la elegida (o de todas). Se abre al pulsar el resumen de uso de la barra de estado y se cierra con
-// la ✕ de su pestaña. No gestiona cuentas: eso vive en Ajustes › Cuentas.
+// «Cuentas y consumo»: una vista del centro (pestaña `mage:consumo`). Arriba, las pestañas de cuenta («Todas» y una por
+// cuenta, con su uso en una línea); debajo, la página de «Todas» (recomendación, libro y gráficos) o la de la cuenta elegida.
+// Se abre al pulsar el resumen de uso de la barra de estado y se cierra con la ✕ de su pestaña. No gestiona cuentas: eso
+// vive en Ajustes › Cuentas.
 
 type Load = { readonly kind: 'loading' } | { readonly kind: 'ready'; readonly history: UsageHistory } | { readonly kind: 'error'; readonly message: string };
 
@@ -43,29 +37,25 @@ function useUsageHistory(): { readonly load: Load; readonly reload: () => void }
   return { load, reload: () => setRound((r) => r + 1) };
 }
 
-const money = (microUsd: number): string => formatMicroUsd(microUsd, activeFormatLocale());
-
-// Detalle diario de una cuenta, o de todas juntas con `accountId` null.
-function detailOf(history: UsageHistory, accountId: string | null): readonly DailyDetail[] {
-  if (accountId === null) return combineDetail(history.accounts);
-  return history.accounts.find((entry) => entry.accountId === accountId)?.detail ?? [];
-}
-
-// Métricas de una cuenta (o de todas, con `accountId` null) en el periodo.
-function useMetrics(history: UsageHistory | null, accountId: string | null, period: readonly string[]): AccountMetrics | null {
-  const plan = useWorkbenchStore((s) => (accountId === null ? undefined : s.settings.planPriceMicroUsdByAccount[accountId]));
-  return useMemo(() => {
-    if (history === null) return null;
-    const account = accountId === null ? undefined : history.accounts.find((entry) => entry.accountId === accountId);
-    const detail = detailOf(history, accountId);
-    return computeAccountMetrics({ detail, windows: account?.windows ?? [], period, planPriceMicroUsd: plan ?? null });
-  }, [history, accountId, period, plan]);
+// Las filas de las cuentas (ventanas, métricas y resumen), montadas una vez y repartidas a pestañas, libro y recomendación.
+function useAccountRows(history: UsageHistory | null, period: readonly string[]): readonly AccountRow[] {
+  const accounts = useWorkbenchStore((s) => s.accounts);
+  const usageByAccount = useWorkbenchStore((s) => s.usageByAccount);
+  const agyUsageByAccount = useWorkbenchStore((s) => s.agyUsageByAccount);
+  const hiddenIds = useWorkbenchStore((s) => s.settings.hiddenAccounts);
+  const weeklyWarnByAccount = useWorkbenchStore((s) => s.settings.weeklyWarnPctByAccount);
+  const planPriceByAccount = useWorkbenchStore((s) => s.settings.planPriceMicroUsdByAccount);
+  return useMemo(
+    () => buildAccountRows({ accounts, usageByAccount, agyUsageByAccount, hiddenIds, weeklyWarnByAccount, planPriceByAccount, history, period }),
+    [accounts, usageByAccount, agyUsageByAccount, hiddenIds, weeklyWarnByAccount, planPriceByAccount, history, period],
+  );
 }
 
 export function AccountsUsagePane({ focused, split }: { readonly focused: boolean; readonly split: boolean }): React.JSX.Element {
   const t = useT();
   const setActiveTab = useWorkbenchStore((s) => s.setActiveTab);
   const accounts = useWorkbenchStore((s) => s.accounts);
+  const activeAccountId = useWorkbenchStore((s) => s.activeAccountId);
   const refreshUsage = useWorkbenchStore((s) => s.refreshUsage);
   const { load, reload } = useUsageHistory();
   const [{ accountId, periodDays }, patchView] = useViewState(ACCOUNTS_USAGE_TAB_ID);
@@ -73,6 +63,7 @@ export function AccountsUsagePane({ focused, split }: { readonly focused: boolea
   const setAccountId = (id: string | null): void => patchView({ accountId: id });
   const period = useMemo(() => lastDays(localDay(new Date()), periodDays), [periodDays]);
   const history = load.kind === 'ready' ? load.history : null;
+  const rows = useAccountRows(history, period);
 
   // Ventanas frescas de cada cuenta al abrir (main cachea; las de API no consultan nada).
   useEffect(() => {
@@ -105,16 +96,15 @@ export function AccountsUsagePane({ focused, split }: { readonly focused: boolea
           {t('accountsUsage.refresh')}
         </button>
       </header>
-      <div className="flex min-h-0 flex-1">
-        <AccountList accounts={accounts} history={history} period={period} selectedId={accountId} onSelect={setAccountId} />
-        <main className="flex min-w-0 flex-1 flex-col gap-[16px] overflow-y-auto p-[16px_20px]" data-accounts-usage-detail={accountId ?? 'all'}>
-          {selected !== null && <AccountSummaryHeader account={selected} />}
-          {selected === null && <h3 className="text-ui-xl font-semibold text-mg-text">{t('accountsUsage.allAccounts')}</h3>}
-          {load.kind === 'loading' && <p className="text-ui-md text-mg-muted">{t('accountsUsage.loading')}</p>}
-          {load.kind === 'error' && <p role="alert" className="text-ui-md text-mg-danger">{t('accountsUsage.loadError', { error: load.message })}</p>}
-          {history !== null && <Detail history={history} accountId={accountId} account={selected} period={period} />}
-        </main>
-      </div>
+      <AccountTabs rows={rows} selectedId={selected?.id ?? null} onSelect={setAccountId} />
+      <main className="min-h-0 flex-1 overflow-y-auto" data-accounts-usage-detail={selected?.id ?? 'all'}>
+        {load.kind === 'loading' && <p className="p-[18px_24px] text-ui-md text-mg-muted">{t('accountsUsage.loading')}</p>}
+        {load.kind === 'error' && <p role="alert" className="p-[18px_24px] text-ui-md text-mg-danger">{t('accountsUsage.loadError', { error: load.message })}</p>}
+        {history !== null && selected === null && (
+          <AllAccountsPage history={history} rows={rows} period={period} periodDays={periodDays} activeAccountId={activeAccountId} onOpen={setAccountId} />
+        )}
+        {history !== null && selected !== null && <AccountDetailPage history={history} account={selected} period={period} />}
+      </main>
     </section>
   );
 }
@@ -132,137 +122,3 @@ function PeriodPicker({ value, onChange }: { readonly value: PeriodDays; readonl
   );
 }
 
-function AccountList(props: {
-  readonly accounts: readonly Account[];
-  readonly history: UsageHistory | null;
-  readonly period: readonly string[];
-  readonly selectedId: string | null;
-  readonly onSelect: (accountId: string | null) => void;
-}): React.JSX.Element {
-  const t = useT();
-  return (
-    <nav aria-label={t('accountsUsage.accountsAria')} className="flex w-[290px] flex-none flex-col border-r border-mg-border-subtle">
-      <div className="flex min-h-0 flex-1 flex-col gap-[3px] overflow-y-auto p-[10px]">
-        <ListRow selected={props.selectedId === null} onClick={() => props.onSelect(null)} data="all">
-          <span className="grid h-[24px] w-[24px] flex-none place-items-center rounded-mg-ctl border border-mg-border-ctrl text-mg-sec"><Icon name="user" size={13} /></span>
-          <span className="min-w-0 flex-1 truncate font-semibold text-mg-text">{t('accountsUsage.allAccounts')}</span>
-        </ListRow>
-        {props.accounts.map((account) => (
-          <AccountListRow key={account.id} account={account} history={props.history} period={props.period} selected={props.selectedId === account.id} onSelect={() => props.onSelect(account.id)} />
-        ))}
-      </div>
-    </nav>
-  );
-}
-
-function ListRow({ selected, onClick, data, children }: { readonly selected: boolean; readonly onClick: () => void; readonly data: string; readonly children: React.ReactNode }): React.JSX.Element {
-  return (
-    <button data-account-row={data} aria-current={selected} onClick={onClick} className={`flex w-full items-center gap-[9px] rounded-mg-card p-[7px_9px] text-left text-ui-lg transition-colors duration-90 ease-out ${selected ? 'bg-mg-sel' : 'hover:bg-mg-hover'}`}>
-      {children}
-    </button>
-  );
-}
-
-function AccountListRow({ account, history, period, selected, onSelect }: { readonly account: Account; readonly history: UsageHistory | null; readonly period: readonly string[]; readonly selected: boolean; readonly onSelect: () => void }): React.JSX.Element {
-  const t = useT();
-  const hidden = useWorkbenchStore((s) => s.settings.hiddenAccounts.includes(account.id));
-  const metrics = useMetrics(history, account.id, period);
-  const limits = metrics === null ? 0 : metrics.limits.fiveHour + metrics.limits.weekly + metrics.limits.other;
-  return (
-    <ListRow selected={selected} onClick={onSelect} data={account.id}>
-      <span aria-hidden="true" className="grid h-[24px] w-[24px] flex-none place-items-center rounded-mg-ctl text-ui-md font-bold text-mg-window" style={{ background: account.accent.base }}>{account.monogram}</span>
-      <span className="flex min-w-0 flex-1 flex-col">
-        <span className={`truncate font-semibold ${hidden ? 'text-mg-muted' : 'text-mg-text'}`}>{account.provider} · {account.alias}</span>
-        <span className="truncate text-ui-xs text-mg-muted">
-          {account.apiBilled ? apiBilledLabel() : t('accountsUsage.rowWindows', { fiveHour: account.usage.fiveHour.pct, weekly: account.usage.weekly.pct })}
-        </span>
-      </span>
-      <span className="flex flex-none flex-col items-end text-ui-xs tabular-nums">
-        <span className="text-mg-body2">{metrics === null ? '…' : money(metrics.costMicroUsd)}</span>
-        {limits > 0 && <span className="text-mg-warn-text">{t('accountsUsage.rowLimits', { count: limits })}</span>}
-      </span>
-    </ListRow>
-  );
-}
-
-function Detail({ history, accountId, account, period }: { readonly history: UsageHistory; readonly accountId: string | null; readonly account: Account | null; readonly period: readonly string[] }): React.JSX.Element {
-  const t = useT();
-  const adminMode = useWorkbenchStore((s) => s.settings.adminMode);
-  const accounts = useWorkbenchStore((s) => s.accounts);
-  const metrics = useMetrics(history, accountId, period);
-  const detail = useMemo(() => detailOf(history, accountId), [history, accountId]);
-  const split = useMemo(() => tokenSplitOf(detail, period), [detail, period]);
-  const shares = useMemo(() => (accountId === null ? accountSharesOf(history.accounts, period) : null), [history, accountId, period]);
-  if (metrics === null) return <></>;
-  const limitsByDay = new Map(history.accounts.find((entry) => entry.accountId === accountId)?.detail.map((day) => [day.day, day.limits.fiveHour + day.limits.weekly + day.limits.other]) ?? []);
-  const aliasOf = (id: string): string => accounts.find((entry) => entry.id === id)?.alias ?? id;
-  const accountLabelOf = (id: string): string => {
-    const found = accounts.find((entry) => entry.id === id);
-    return found === undefined ? id : `${found.provider} · ${found.alias}`;
-  };
-  return (
-    <>
-      <Kpis metrics={metrics} account={account} />
-      {metrics.unpriced && <p className="text-ui-sm text-mg-warn-text">{t('accountsUsage.unpriced')}</p>}
-      <Question id="remaining" title={t('accountsUsage.q.remaining')}>
-        <RemainingSection accounts={account === null ? accounts : [account]} history={history} period={period} showName={account === null} />
-      </Question>
-      <Question id="trend" title={t('accountsUsage.q.trend')}>
-        <TrendSection detail={detail} accounts={accountId === null ? history.accounts : null} period={period} labelOf={aliasOf} />
-      </Question>
-      <Question id="top" title={t('accountsUsage.q.top')}><TopSection metrics={metrics} accounts={shares === null ? null : { shares, labelOf: accountLabelOf }} /></Question>
-      <Question id="tokens" title={t('accountsUsage.q.tokens')}><TokenSplitSection split={split} /></Question>
-      <Question id="when" title={t('accountsUsage.q.when')}><ActivitySection metrics={metrics} /></Question>
-      {adminMode && (
-        <div data-accounts-usage-admin="true" className="flex flex-col gap-[16px] border-t border-mg-border-subtle pt-[14px]">
-          <TopList title={t('accountsUsage.admin.tools')} rows={metrics.tools} format={formatInteger} data="tools" />
-          {accountId !== null && <WindowPeaksSection windows={metrics.windows} limitsByDay={limitsByDay} period={period} />}
-        </div>
-      )}
-      <p className="text-ui-sm leading-[1.45] text-mg-muted">{t('accountsUsage.sourceNote')}</p>
-    </>
-  );
-}
-
-// Una pregunta de la pantalla: la pregunta es el título y el nombre accesible de la sección.
-function Question({ id, title, children }: { readonly id: string; readonly title: string; readonly children: React.ReactNode }): React.JSX.Element {
-  return (
-    <section data-usage-question={id} aria-label={title} className="flex flex-col gap-[8px] border-t border-mg-border-subtle pt-[12px]">
-      <h3 className="text-ui-xl font-semibold text-mg-text">{title}</h3>
-      {children}
-    </section>
-  );
-}
-
-function Kpis({ metrics, account }: { readonly metrics: AccountMetrics; readonly account: Account | null }): React.JSX.Element {
-  const t = useT();
-  const utilization = metrics.utilization;
-  const value = metrics.value;
-  const subscription = account !== null && !account.apiBilled;
-  return (
-    <div className="grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-[10px]" data-accounts-usage-kpis="true">
-      <Kpi data="cost" label={t('accountsUsage.kpi.cost')} value={money(metrics.costMicroUsd)} tip={t('accountsUsage.kpi.costTip')} />
-      <Kpi data="tokens" label={t('accountsUsage.kpi.tokens')} value={formatTokensShort(metrics.tokens)} />
-      <Kpi data="turns" label={t('accountsUsage.kpi.turns')} value={formatInteger(metrics.turns)} hint={t('accountsUsage.kpi.conversations', { count: metrics.conversations })} />
-      <Kpi data="limits" label={t('accountsUsage.kpi.limits')} value={formatInteger(metrics.limits.fiveHour + metrics.limits.weekly + metrics.limits.other)} hint={t('accountsUsage.kpi.limitsHint', { fiveHour: metrics.limits.fiveHour, weekly: metrics.limits.weekly })} />
-      {subscription && (
-        <Kpi
-          data="utilization"
-          label={t('accountsUsage.kpi.utilization')}
-          value={utilization.avgPct === null ? t('accountsUsage.kpi.noData') : `${utilization.avgPct} %`}
-          hint={t('accountsUsage.kpi.utilizationWeeks', { withData: utilization.weeksWithData, weeks: utilization.weeks })}
-          tip={t('accountsUsage.kpi.utilizationTip')}
-        />
-      )}
-      {subscription && (
-        <Kpi
-          data="value"
-          label={t('accountsUsage.kpi.value')}
-          value={value?.ratio === null || value?.ratio === undefined ? t('accountsUsage.kpi.noData') : t('accountsUsage.kpi.valueRatio', { ratio: value.ratio.toFixed(1) })}
-          hint={value === null ? t('accountsUsage.kpi.valueNoPlan') : t('accountsUsage.kpi.valuePaid', { paid: money(value.planCostMicroUsd) })}
-          tip={t('accountsUsage.kpi.valueTip')}
-        />
-      )}
-    </div>
-  );
-}
