@@ -30,6 +30,24 @@ export async function stopGuiSession(stop, sessionId) {
   }
 }
 
+// Campos de ajustes que no volvieron a lo capturado. `projectOrder` puede CRECER sin que el caso lo toque: el lateral
+// guarda arriba cada carpeta nueva que aparece (`ensureProjectOrder`), y el historial descubre la conversación de un
+// caso anterior cuando le toca sondear (medido: la carpeta temporal de «Parar», en mitad de la restauración de un caso de
+// Skills). Se aceptan esas claves nuevas; el orden capturado tiene que seguir igual. Autocontenida: viaja a la página
+// con `toString`.
+export function settingsMismatchFields(current, expected) {
+  const fields = [...new Set([...Object.keys(current ?? {}), ...Object.keys(expected ?? {})])];
+  return fields.filter((field) => {
+    const now = current?.[field];
+    const before = expected?.[field];
+    if (field === 'projectOrder' && Array.isArray(now) && Array.isArray(before)) {
+      const known = new Set(before);
+      return JSON.stringify(now.filter((key) => known.has(key))) !== JSON.stringify(before);
+    }
+    return JSON.stringify(now) !== JSON.stringify(before);
+  });
+}
+
 // Un efecto tardío del caso (un ajuste que vuelve por evento tras la respuesta de `saveSettings`) puede aterrizar
 // después de restaurar: se espera a que el estado coincida, con tope, y solo entonces se da por no restaurado.
 export async function waitForRestoredState(readMismatches, { timeoutMs = STATE_TIMEOUT_MS, pollMs = STATE_POLL_MS } = {}) {
@@ -133,14 +151,13 @@ async function readRestoreMismatches(page, data) {
     const expected = JSON.parse(data).states;
     const dev = window.__mageDev;
     const encode = ${encodeGuiState.toString()};
+    const settingsFields = ${settingsMismatchFields.toString()};
     const store = dev.store.getState();
-    const keys = ['tabs', 'activeTabId', 'activeAccountId', 'splitLayout', 'settings', 'closePromptOpen',
+    const keys = ['tabs', 'activeTabId', 'activeAccountId', 'splitLayout', 'closePromptOpen',
       ...Object.keys(expected.store).filter((key) => key.endsWith('ByChat'))];
-    const mismatches = keys.filter((key) => encode(store[key]) !== JSON.stringify(expected.store[key])).map((key) => {
-      if (key !== 'settings') return key;
-      const fields = [...new Set([...Object.keys(store.settings ?? {}), ...Object.keys(expected.store.settings ?? {})])];
-      return 'settings(' + fields.filter((field) => encode(store.settings?.[field]) !== JSON.stringify(expected.store.settings?.[field])).join(', ') + ')';
-    });
+    const mismatches = keys.filter((key) => encode(store[key]) !== JSON.stringify(expected.store[key]));
+    const settings = settingsFields(JSON.parse(encode(store.settings)), expected.store.settings);
+    if (settings.length > 0) mismatches.push('settings(' + settings.join(', ') + ')');
     if (encode(dev.panelStore.getState().layout) !== JSON.stringify(expected.panels.layout)) mismatches.push('panel.layout');
     for (const key of ['toasts', 'history']) {
       if (encode(dev.notifications.getState()[key]) !== JSON.stringify(expected.notifications[key])) mismatches.push('notifications.' + key);
