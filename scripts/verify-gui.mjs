@@ -16244,6 +16244,66 @@ const CHECKS = [
     },
   },
   {
+    // Las vistas del centro conservan lo que el usuario eligió al cambiar de pestaña (el panel se desmonta y se vuelve a montar):
+    // el filtro «Tuyos» de Artifacts, la búsqueda de Tareas y el periodo de Cuentas y consumo. Cerrar la vista con su ✕ lo
+    // olvida y al reabrirla vuelve al estado de serie. Siembra la lista de artifacts (sin red) y no deja nada abierto.
+    name: 'Las vistas del centro conservan sus filtros al cambiar de pestaña y los olvidan al cerrarse',
+    state: { tabs: 1 },
+    async run(page) {
+      await sembrarArtifacts(page);
+      const medido = {};
+      const pulsado = (valor) => page.locator(`[data-artifacts-library] [data-artifacts-filter="rel"][data-artifacts-filter-value="${valor}"][aria-pressed="true"]`);
+      const volver = async (abrir, selector) => {
+        const chat = await page.evaluate(() => window.__mageDev.store.getState().tabs[0].id);
+        await page.evaluate((id) => window.__mageDev.store.getState().setActiveTab(id), chat);
+        await page.locator(selector).first().waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+        await page.evaluate(abrir);
+        await page.locator(selector).first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+      };
+      try {
+        await page.evaluate(() => window.__mageDev.store.getState().openArtifactsLibrary());
+        await page.locator('[data-artifacts-library] [data-artifact-card]').first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        await page.locator('[data-artifacts-library] [data-artifacts-filter="rel"][data-artifacts-filter-value="mine"]').click();
+        await pulsado('mine').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        await volver(() => window.__mageDev.store.getState().openArtifactsLibrary(), '[data-artifacts-library]');
+        await pulsado('mine').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        medido.artifactsTrasVolver = await page.locator('[data-artifacts-library] [data-artifact-card]').count();
+        await cerrarVistaDelCentro(page, 'mage:artifacts', '[data-artifacts-library]', 'tabs.artifactsLibrary.closeLabel');
+        await page.evaluate(() => window.__mageDev.store.getState().openArtifactsLibrary());
+        await pulsado('all').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        medido.artifactsTrasReabrir = await page.locator('[data-artifacts-library] [data-artifact-card]').count();
+
+        await page.evaluate(() => window.__mageDev.store.getState().openScheduledTasks());
+        await page.locator('[data-scheduled-tasks] [data-scheduled-search]').fill('vg-busqueda');
+        await volver(() => window.__mageDev.store.getState().openScheduledTasks(), '[data-scheduled-tasks]');
+        medido.busquedaTrasVolver = await page.locator('[data-scheduled-search]').inputValue();
+        await cerrarVistaDelCentro(page, 'mage:tareas', '[data-scheduled-tasks]', 'tabs.scheduledTasks.closeLabel');
+        await page.evaluate(() => window.__mageDev.store.getState().openScheduledTasks());
+        await page.locator('[data-scheduled-tasks]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        medido.busquedaTrasReabrir = await page.locator('[data-scheduled-search]').inputValue();
+
+        await page.evaluate(() => window.__mageDev.store.getState().openAccountsUsage());
+        const periodos = page.locator('[data-accounts-usage] [role="radio"]');
+        await periodos.first().click();
+        await volver(() => window.__mageDev.store.getState().openAccountsUsage(), '[data-accounts-usage]');
+        medido.periodoTrasVolver = await page.locator('[data-accounts-usage] [role="radio"]').first().getAttribute('aria-checked');
+        await cerrarVistaDelCentro(page, 'mage:consumo', '[data-accounts-usage]', 'tabs.accountsUsage.closeLabel');
+        await page.evaluate(() => window.__mageDev.store.getState().openAccountsUsage());
+        await page.locator('[data-accounts-usage]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        medido.periodoTrasReabrir = await page.locator('[data-accounts-usage] [role="radio"]').first().getAttribute('aria-checked');
+
+        const ok = medido.artifactsTrasVolver === 3 && medido.artifactsTrasReabrir === 5
+          && medido.busquedaTrasVolver === 'vg-busqueda' && medido.busquedaTrasReabrir === ''
+          && medido.periodoTrasVolver === 'true' && medido.periodoTrasReabrir === 'false';
+        return { ok, detail: JSON.stringify(medido) };
+      } finally {
+        await restaurarArtifacts(page);
+        await cerrarVistaPorStore(page, 'mage:tareas');
+        await cerrarVistaPorStore(page, 'mage:consumo');
+      }
+    },
+  },
+  {
     // Carril R (R04): la entrada del lateral abre la pantalla «Tareas programadas»; «Nueva tarea» abre el diálogo modal; sin
     // carpeta no deja guardar (el selector nativo no se puede pulsar desde CDP) y Escape cierra SOLO el diálogo. Quien abre
     // un diálogo lo cierra (error 5) y se espera a su desmontaje (error 6).

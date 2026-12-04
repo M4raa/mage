@@ -3,6 +3,7 @@ import type { DailyDetail, UsageHistory } from '@shared/usageHistory';
 import { formatMicroUsd } from '@shared/usage';
 import { useWorkbenchStore } from '../workbenchStore';
 import { ACCOUNTS_USAGE_TAB_ID } from '../viewTabs';
+import { useViewState } from '../useViewState';
 import { lastDays, localDay, PERIODS, type PeriodDays } from '../accountsUsageView';
 import { accountSharesOf, combineDetail, computeAccountMetrics, type AccountMetrics } from '../accountMetrics';
 import { describeError } from '../describeError';
@@ -67,8 +68,9 @@ export function AccountsUsagePane({ focused, split }: { readonly focused: boolea
   const accounts = useWorkbenchStore((s) => s.accounts);
   const refreshUsage = useWorkbenchStore((s) => s.refreshUsage);
   const { load, reload } = useUsageHistory();
-  const [periodDays, setPeriodDays] = useState<PeriodDays>(30);
-  const [accountId, setAccountId] = useState<string | null>(null);
+  const [{ accountId, periodDays }, patchView] = useViewState(ACCOUNTS_USAGE_TAB_ID);
+  const setPeriodDays = (days: PeriodDays): void => patchView({ periodDays: days });
+  const setAccountId = (id: string | null): void => patchView({ accountId: id });
   const period = useMemo(() => lastDays(localDay(new Date()), periodDays), [periodDays]);
   const history = load.kind === 'ready' ? load.history : null;
 

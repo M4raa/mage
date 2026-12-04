@@ -14,6 +14,7 @@ import { IDLE_UPDATE_STATE, type UpdateState } from '@shared/update';
 import { isPermissionMode, MAIN_WINDOW_ID, PERMISSION_MODES } from '@shared/ipc';
 import { RELEASE_NOTES_TAB_ID, releaseNotesDecision } from './releaseNotes';
 import { ACCOUNTS_USAGE_TAB_ID, ARTIFACTS_LIBRARY_TAB_ID, remainingViewTab, SCHEDULED_TASKS_TAB_ID, VIEW_TAB_IDS } from './viewTabs';
+import { withoutViewState, withViewState, type ViewStateId, type ViewStateMap, type ViewStates } from './viewState';
 import type { AgyUsageSnapshot, UsageInfo } from '@shared/usage';
 import type { StatusInfo } from '@shared/status';
 import { aliasFromConfigDir, applyAccountOverrides } from './accountView';
@@ -217,6 +218,8 @@ export interface WorkbenchState extends PrState, PrActions, PrPanelStoreState, P
   settingsOpen: boolean; // pantalla de Configuracion de la app (M2.3) abierta
   // Con qué se abrió la vista de tareas desde el panel de tareas: nueva tarea o el detalle de una. null = sin intención.
   scheduledTasksIntent: ScheduledTasksIntent | null;
+  // Lo elegido en cada vista del centro, solo en memoria de la sesión; cerrar la pestaña de la vista lo olvida.
+  viewStates: ViewStateMap;
   // el espacio de trabajo terminó de restaurarse (bien o mal): a partir de aquí se pueden abrir conversaciones de tareas programadas
   workspaceReady: boolean;
   // Seccion con la que se abre Configuracion (P-028, 41: «Añadir cuenta» del gateway lleva a
@@ -527,6 +530,8 @@ export interface WorkbenchState extends PrState, PrActions, PrPanelStoreState, P
   // «Tareas programadas» y la biblioteca de Artifacts son vistas del centro como «Cuentas y consumo»: se cierran con `closeTab`.
   openScheduledTasks: (intent?: ScheduledTasksIntent) => void;
   openArtifactsLibrary: () => void;
+  // Cambia lo elegido en una vista del centro (cuenta, periodo, búsqueda, filtros); sobrevive al cambio de pestaña.
+  patchViewState: <K extends ViewStateId>(id: K, patch: Partial<ViewStates[K]>) => void;
   closeSettings: () => void;
   // Abre (o enfoca) la pseudo-pestaña de novedades en `version`, o en la instalada sin argumento.
   openReleaseNotes: (version?: string) => void;
@@ -1701,6 +1706,7 @@ export function createWorkbenchStore(mage: MageClient) {
     accountSwitchPrompt: null,
     settingsOpen: false,
     scheduledTasksIntent: null,
+    viewStates: {},
     workspaceReady: false,
     settingsSection: null,
     settingsIntent: null,
@@ -2025,6 +2031,8 @@ export function createWorkbenchStore(mage: MageClient) {
           unseenTurnByChat: clearUnseenTurn(s.unseenTurnByChat, tabId),
           prByTab: without(s.prByTab, tabId),
           ghRunsByTab: without(s.ghRunsByTab, tabId),
+          // Cerrar la vista con su ✕ olvida lo que el usuario había elegido en ella.
+          viewStates: withoutViewState(s.viewStates, tabId),
         };
       });
       // Archivar (grupo D): su worktree se borra si esta limpio; con cambios se queda y se reabre con la
@@ -2898,6 +2906,7 @@ export function createWorkbenchStore(mage: MageClient) {
       get().setActiveTab(SCHEDULED_TASKS_TAB_ID);
     },
     openArtifactsLibrary: () => get().setActiveTab(ARTIFACTS_LIBRARY_TAB_ID),
+    patchViewState: (id, patch) => set((s) => ({ viewStates: withViewState(s.viewStates, id, patch) })),
 
     openReleaseNotes: (version) => {
       set({ releaseNotesVersion: version ?? null });

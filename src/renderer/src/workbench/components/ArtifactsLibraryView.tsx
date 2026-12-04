@@ -9,7 +9,6 @@ import {
   listErrors,
   listKey,
   morePages,
-  NO_FILTERS,
   reconcileFilters,
   typeOptions,
   withMorePage,
@@ -19,6 +18,7 @@ import {
 } from '../artifactsLibraryModel';
 import { artifactsSource } from '../artifactsSource';
 import { ARTIFACTS_LIBRARY_TAB_ID } from '../viewTabs';
+import { useViewState } from '../useViewState';
 import { useWorkbenchStore } from '../workbenchStore';
 import { ArtifactsFilters, ArtifactsGrid, ListFailureLine, LoadMoreButton } from './ArtifactsGallery';
 import { ViewerPane, type ViewerErrorKind, type ViewerRequest } from './ArtifactsViewerPane';
@@ -143,7 +143,8 @@ export function ArtifactsLibraryPane({ focused, split }: { readonly focused: boo
   const setActiveTab = useWorkbenchStore((s) => s.setActiveTab);
   const lists = useArtifactLists();
   const viewer = useViewer();
-  const [filters, setFilters] = useState<ArtifactFilters>(NO_FILTERS);
+  const [{ filters }, patchView] = useViewState(ARTIFACTS_LIBRARY_TAB_ID);
+  const setFilters = (next: ArtifactFilters): void => patchView({ filters: next });
   const data = useGalleryData(lists.load, filters);
   // Cerrar la vista libera la vista del visor (y su partición).
   useEffect(() => () => void window.mage.browserClose(ARTIFACT_VIEWER_SESSION_ID).catch(warnClose), []);

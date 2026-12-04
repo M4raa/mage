@@ -16,8 +16,8 @@ import { duplicateDraftOf, describeSchedule, filterTasks, lastRunKind, taskRunsO
 import { useTaskStore } from './taskStore';
 import { taskDisplayName, taskOfTab, taskPhase } from './taskView';
 import { SCHEDULED_TASKS_TAB_ID } from '../viewTabs';
+import { useViewState } from '../useViewState';
 
-type Tab = 'mine' | 'desktop';
 const TAB_CLASS = 'rounded-mg-ctl px-[10px] py-[4px] text-ui-lg aria-selected:bg-mg-hover aria-selected:font-semibold aria-selected:text-mg-text text-mg-sec hover:bg-mg-hover';
 
 // «Tareas programadas»: una vista del centro (pestaña `mage:tareas`) con las tareas del usuario y, aparte, las de Claude
@@ -48,8 +48,7 @@ interface ScreenProps {
 function ScheduledTasksScreen({ focused, split, onEdit }: ScreenProps): React.JSX.Element {
   const t = useT();
   const setActiveTab = useWorkbenchStore((s) => s.setActiveTab);
-  const [tab, setTab] = useState<Tab>('mine');
-  const [query, setQuery] = useState('');
+  const [{ tab, query }, patchView] = useViewState(SCHEDULED_TASKS_TAB_ID);
   // Mismo contrato que `ChatPane`: interactuar con el panel lo enfoca, y el panel enfocado es `activeTabId`.
   const take = (): void => {
     if (!focused) setActiveTab(SCHEDULED_TASKS_TAB_ID);
@@ -74,11 +73,11 @@ function ScheduledTasksScreen({ focused, split, onEdit }: ScreenProps): React.JS
       <div className="flex items-center gap-[10px] border-b border-mg-border-subtle p-[8px_18px]">
         <div role="tablist" className="flex gap-[4px]">
           {(['mine', 'desktop'] as const).map((id) => (
-            <button key={id} role="tab" aria-selected={tab === id} data-scheduled-tab={id} onClick={() => setTab(id)} className={TAB_CLASS}>{t(`scheduledTasks.tabs.${id}`)}</button>
+            <button key={id} role="tab" aria-selected={tab === id} data-scheduled-tab={id} onClick={() => patchView({ tab: id })} className={TAB_CLASS}>{t(`scheduledTasks.tabs.${id}`)}</button>
           ))}
         </div>
         <input
-          data-scheduled-search="true" aria-label={t('scheduledTasks.search')} placeholder={t('scheduledTasks.search')} value={query} onChange={(e) => setQuery(e.target.value)}
+          data-scheduled-search="true" aria-label={t('scheduledTasks.search')} placeholder={t('scheduledTasks.search')} value={query} onChange={(e) => patchView({ query: e.target.value })}
           className="ml-auto w-[260px] rounded-mg-ctl border border-mg-border-ctrl bg-mg-window p-[5px_9px] text-mg-body outline-none"
         />
       </div>
