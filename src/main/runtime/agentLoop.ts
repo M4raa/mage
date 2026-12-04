@@ -107,7 +107,9 @@ interface RoundResult {
 }
 
 export async function runTurn(input: TurnInput, deps: LoopDeps): Promise<TurnOutcome> {
-  const historyStart = input.history.length;
+  // El inicio del turno se marca por IDENTIDAD, no por índice: una compactación a mitad de turno reescribe
+  // el principio del historial en sitio y un índice guardado dejaría de apuntar a este turno.
+  const turnAnchor = input.history.at(-1);
   const state = { rounds: 0, usage: null as RoundUsage | null, toolsEnabled: input.toolsEnabled };
   const finish = (status: TurnStatus, error: LocalizedText | null = null): TurnOutcome => ({
     status,
@@ -141,7 +143,7 @@ export async function runTurn(input: TurnInput, deps: LoopDeps): Promise<TurnOut
       }
     }
   } catch (err) {
-    closeFailedCalls(input.history, historyStart, deps, describeError(err));
+    closeFailedCalls(input.history, turnAnchor, deps, describeError(err));
     if (input.signal.aborted) return finish('interrupted');
     return finish('error', localizedFromError(err));
   }
@@ -257,8 +259,11 @@ async function executeAuthorizedCall(plan: CallPlan, signal: AbortSignal, deps: 
   return report(await deps.tools.run(plan.name, finalInput.input, signal));
 }
 
-// Cerrar solo las llamadas de ESTE turno aún sin respuesta, incluidas las que no llegaron a ejecutarse.
-function closeFailedCalls(history: ChatMessage[], start: number, deps: LoopDeps, message: string): void {
+// Cerrar las llamadas de ESTE turno aún sin respuesta, incluidas las que no llegaron a ejecutarse. El turno
+// empieza justo después de `anchor` (el último mensaje al entrar); si una compactación ya no lo conserva,
+// se mira todo el historial, que también es correcto: toda llamada abierta necesita su respuesta.
+function closeFailedCalls(history: ChatMessage[], anchor: ChatMessage | undefined, deps: LoopDeps, message: string): void {
+  const start = anchor === undefined ? 0 : history.lastIndexOf(anchor) + 1;
   const pending = new Set<string>();
   for (const entry of history.slice(start)) {
     if (entry.role === 'assistant') for (const call of entry.tool_calls ?? []) pending.add(call.id);
