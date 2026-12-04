@@ -3210,7 +3210,7 @@ export function createWorkbenchStore(mage: MageClient) {
       // Un turno que abre el CLI solo (sin mensaje del usuario) arranca su reloj aquí.
       const opensTurn = event.kind === 'request_started' && (get().statusByChat[tabId] ?? 'idle') === 'idle';
       set((s) => ({
-        ...reduceEvent(s, tabId, event),
+        ...reduceEvent(s, tabId, event, activeAt),
         lastActivityByChat: { ...s.lastActivityByChat, [tabId]: activeAt },
         ...(opensTurn ? { turnStartByChat: { ...s.turnStartByChat, [tabId]: activeAt } } : {}),
         ...unseenTurnPatch(s, tabId, event.kind === 'result', opensTurn),
@@ -3570,13 +3570,13 @@ export function headPermission(state: Pick<WorkbenchState, 'pendingByChat'>, tab
 // `window.mage`. No es API de los componentes: ellos usan `handleEvent`. Una PREGUNTA no se auto-permite ni habiendo
 // regla: no es una autorización, es un turno de palabra que hay que contestar con datos (y su regla no puede existir:
 // la tarjeta de permiso, la única que crea reglas, no se pinta para preguntas).
-export function reduceEvent(state: WorkbenchState, tabId: string, event: MageEvent): Partial<WorkbenchState> {
+export function reduceEvent(state: WorkbenchState, tabId: string, event: MageEvent, nowMs: number = Date.now()): Partial<WorkbenchState> {
   const blocks = blocksOf(state, tabId);
   const streamingId = state.streamingIdByChat[tabId] ?? null;
   switch (event.kind) {
     case 'stream_delta': {
       // Un delta de texto cierra el pensamiento en curso: el agente ha pasado de pensar a escribir.
-      const result = appendDelta(closeThinking(blocks, null), streamingId, event.text, nextBlockId());
+      const result = appendDelta(closeThinking(blocks, null), streamingId, event.text, { id: nextBlockId(), atMs: nowMs });
       // Solo se emiten las claves que CAMBIAN de verdad: un mapa nuevo en cada delta re-renderizaría `TabBar` y
       // `ChatSidebar` (se suscriben al mapa entero) aunque el estado ya fuese «streaming».
       const sameStreamingId = state.streamingIdByChat[tabId] === result.streamingId;
@@ -4034,7 +4034,7 @@ function beginTurnLocally(mage: MageClient, get: () => WorkbenchState, set: SetF
   if (tab !== undefined && shouldAutoTitle(tab, get().blocksByChat[tabId] ?? EMPTY_BLOCKS, text)) get().renameTab(tabId, deriveTitleFromPrompt(text));
   // El bloque optimista lleva ya los adjuntos, asi que la miniatura se ve al instante.
   const blockId = nextBlockId();
-  patchBlocks(set, tabId, (blocks) => appendUserBlock(blocks, { ...message, id: blockId, time: currentTime() }));
+  patchBlocks(set, tabId, (blocks) => appendUserBlock(blocks, { ...message, id: blockId, ...currentTimeStamp() }));
   startTurnClock(mage, get, set, tabId);
   return blockId;
 }
@@ -4095,7 +4095,7 @@ function acceptSteering(set: SetFn, context: ReceiptContext, awaitsAnswer: boole
   const { tabId, commandId } = context;
   const blockId = context.optimisticBlockId ?? nextBlockId();
   if (context.optimisticBlockId === null) {
-    patchBlocks(set, tabId, (blocks) => appendUserBlock(blocks, { ...ownUserMessage(context), id: blockId, time: currentTime() }));
+    patchBlocks(set, tabId, (blocks) => appendUserBlock(blocks, { ...ownUserMessage(context), id: blockId, ...currentTimeStamp() }));
   }
   set((s) => ({ steeringByChat: { ...s.steeringByChat, [tabId]: { ...(s.steeringByChat[tabId] ?? {}), [commandId]: blockId } } }));
   if (awaitsAnswer) patchBlocks(set, tabId, (blocks) => appendSystemBlock(blocks, t('chat.steer.awaitsAnswer'), nextBlockId()));
@@ -4330,9 +4330,10 @@ function deriveTitle(cwd: string): string {
   return segments[segments.length - 1] ?? cwd;
 }
 
-// Hora local HH:MM para el bloque de usuario (presentacion; el store no depende de esto para logica).
-function currentTime(): string {
-  return formatClockTime(Date.now());
+// Hora local HH:MM y epoch del bloque de usuario (presentacion; el store no depende de esto para logica).
+function currentTimeStamp(): { readonly time: string; readonly atMs: number } {
+  const atMs = Date.now();
+  return { time: formatClockTime(atMs), atMs };
 }
 
 const EMPTY_BLOCKS: readonly Block[] = [];

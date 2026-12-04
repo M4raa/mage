@@ -21,6 +21,7 @@ import { transcriptToBlocks } from '../transcriptToBlocks';
 import { computeThinkingStatus, formatElapsed } from '../thinkingStatus';
 import { commandOutputLayout, currentTurnCapability, hasVisibleContent, isSubagentRunning, pendingToolName, type TurnCapability } from '../engineBlocks';
 import { isSlashCommandText } from '../conversationTitle';
+import { formatMessageTime } from '../messageTime';
 import { canChangeCwd, shortenPath } from '../cwdChange';
 import { Markdown, ReferenceContext, type ReferenceLinks } from './Markdown';
 import { useReferenceIndex } from '../useReferenceIndex';
@@ -1006,6 +1007,17 @@ function ErrorBlock({ block, repeat }: { readonly block: Extract<Block, { kind: 
   );
 }
 
+// Hora del mensaje, en pequeño y con el color terciario de la piel. Sin marca de tiempo no pinta nada.
+function MessageTime({ atMs, className }: { readonly atMs: number | undefined; readonly className: string }): React.JSX.Element | null {
+  const label = formatMessageTime(atMs, Date.now());
+  if (label === null || atMs === undefined) return null;
+  return (
+    <time data-message-time dateTime={new Date(atMs).toISOString()} className={`block select-none text-ui-2xs leading-none text-mg-ter ${className}`}>
+      {label}
+    </time>
+  );
+}
+
 // Mensaje del usuario: burbuja a la derecha, más estrecha y con fondo propio; la asimetría frente a la del agente
 // (izquierda, sin caja) hace la conversación legible de un vistazo. Un prompt largo se pliega a una altura máxima
 // con un botón de desplegar: si no, un solo mensaje empuja la respuesta fuera de la pantalla.
@@ -1033,8 +1045,7 @@ function UserBlock({ block }: { readonly block: Extract<Block, { kind: 'user' }>
           {offersRewind && <BubbleActions onPick={setRewindAction} />}
         </div>
         {rewindAction !== null && <RewindDialog tabId={tabId} blockId={block.id} action={rewindAction} onClose={() => setRewindAction(null)} />}
-        {/* Sin cabecera «TU» ni hora: el lado, el ancho y el fondo ya dicen de quién es la burbuja. `block.time`
-            se conserva en el modelo. */}
+        {/* Sin cabecera «TU»: el lado, el ancho y el fondo ya dicen de quién es la burbuja. */}
         {/* El mensaje del usuario también es Markdown, con el mismo render que el del agente; `Markdown`
             conserva los saltos de línea dentro del párrafo. */}
         <Collapsible stateKey={block.id} maxHeightPx={USER_MESSAGE_MAX_HEIGHT_PX} expandLabel={t('chat.collapsible.showFullMessage')}>
@@ -1045,6 +1056,7 @@ function UserBlock({ block }: { readonly block: Extract<Block, { kind: 'user' }>
         {sent.files.length > 0 && <SentAttachmentCards files={sent.files} />}
         {block.attachments.length > 0 && <UserAttachments attachments={block.attachments} />}
         {block.documents !== undefined && block.documents.length > 0 && <UserDocuments documents={block.documents} />}
+        <MessageTime atMs={block.atMs} className="self-end" />
       </div>
     </div>
   );
@@ -1365,6 +1377,7 @@ function AgentBlock({
             <span className="mg-blink ml-[3px] inline-block h-[14px] w-[8px] translate-y-[2px] bg-mg-focus" />
           )}
           {!block.streaming && <ChatMedia text={text} />}
+          <MessageTime atMs={block.atMs} className="mt-[2px]" />
         </div>
       </div>
     </div>

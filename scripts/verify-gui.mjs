@@ -5313,6 +5313,34 @@ const CHECKS = [
     },
   },
   {
+    // Cada mensaje del hilo (del usuario y del modelo) lleva su hora en pequeño: `HH:mm` si es de hoy y, si no, con la fecha
+    // corta delante. Un mensaje sin marca de tiempo no pinta nada. Solo se mide el DOM del hilo hidratado.
+    name: 'Chat: cada mensaje lleva su hora en pequeño',
+    state: { tabs: 1 },
+    async run(page) {
+      const DAY_MS = 24 * 60 * 60 * 1000;
+      const now = Date.now();
+      const agent = (id, atMs) => ({ kind: 'agent', id, runs: [{ code: false, text: `texto ${id}` }], streaming: false, ...(atMs === undefined ? {} : { atMs }) });
+      const user = (id, atMs) => ({ kind: 'user', id, text: `texto ${id}`, time: '', attachments: [], nativeId: null, ...(atMs === undefined ? {} : { atMs }) });
+      await hydrateBlocks(page, [user('vg-t-u-hoy', now), agent('vg-t-a-hoy', now), user('vg-t-u-viejo', now - 3 * DAY_MS), agent('vg-t-a-viejo', now - 3 * DAY_MS), agent('vg-t-a-sin')]);
+      const rows = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll('[data-chat-row][data-row-key^="vg-t-"]')].map((row) => {
+        const time = row.querySelector('[data-message-time]');
+        return [row.getAttribute('data-row-key'), time === null ? null : { text: time.textContent, font: parseFloat(getComputedStyle(time).fontSize), color: getComputedStyle(time).color }];
+      })));
+      const clock = /^\d{2}:\d{2}$/;
+      const dated = /^\d{2}\/\d{2} \d{2}:\d{2}$/;
+      const sameStyle = (a, b) => a !== null && b !== null && a.color === b.color;
+      const ok =
+        Object.keys(rows).length === 5 &&
+        ['vg-t-u-hoy', 'vg-t-a-hoy'].every((id) => rows[id] !== null && clock.test(rows[id].text)) &&
+        ['vg-t-u-viejo', 'vg-t-a-viejo'].every((id) => rows[id] !== null && dated.test(rows[id].text)) &&
+        rows['vg-t-a-sin'] === null &&
+        sameStyle(rows['vg-t-u-hoy'], rows['vg-t-a-hoy']) &&
+        rows['vg-t-a-hoy'].font <= 11.5;
+      return { ok, detail: JSON.stringify(rows) };
+    },
+  },
+  {
     // El Markdown no trata «\ + cualquier caracter» como escape (una ruta de Windows saldria como `C:Usersx`):
     // CommonMark solo escapa puntuacion ASCII.
     name: 'Markdown: una ruta de Windows conserva sus barras invertidas en la burbuja',

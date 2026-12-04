@@ -164,6 +164,8 @@ export type Block =
       readonly id: string;
       readonly text: string;
       readonly time: string;
+      // Epoch UTC del mensaje (el de la transcripción, o el del envío); ausente si no se sabe. Es lo que se pinta.
+      readonly atMs?: number;
       // OBLIGATORIO y posiblemente vacío: los bloques no se persisten, así que no hay estado viejo que tolerar, y un
       // array obligatorio convierte en error de compilación cualquier constructor que se lo olvide.
       readonly attachments: readonly ImageAttachment[];
@@ -243,7 +245,9 @@ export type Block =
       readonly streaming: boolean;
       readonly elapsedMs: number | null;
     }
-  | { readonly kind: 'agent'; readonly id: string; readonly runs: readonly TextRun[]; readonly streaming: boolean }
+  // `atMs`: epoch UTC en el que empezó el mensaje (el de la transcripción, o el de la llegada del primer delta en
+  // directo); ausente si no se sabe, y entonces no se pinta hora.
+  | { readonly kind: 'agent'; readonly id: string; readonly runs: readonly TextRun[]; readonly streaming: boolean; readonly atMs?: number }
   // Pregunta del agente (AskUserQuestion). Es el MISMO can_use_tool que el panel de permiso: se contesta EXACTAMENTE
   // UNA VEZ, y por eso mientras `state === 'pending'` el panel de permiso no ofrece Permitir/Denegar para este
   // requestId (contestar dos veces hace que `AgentSession.answerPermission` lance y la pestaña pase a error).

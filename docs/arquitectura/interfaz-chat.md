@@ -120,6 +120,7 @@ Desde una burbuja del usuario (`rewindActions`, `RewindDialog`): **Rebobinar** d
 - `slashCommands`: la lista curada es la que se **ofrece** cuando la sesión aún no reportó los suyos, por eso no se filtra con lo que la sesión declare; las descripciones se traducen al leerlas (la lista se evalúa al importar, antes de saber el idioma). Si un comando coincide a la vez por prefijo y por contenido, sale una vez y en el grupo de prefijo. Un alias igual al nombre se descarta (el comando saldría dos veces).
 - `useDictation`: ante un fallo de arranque o parada, descartar es lo mejor que se puede hacer (si `main` ya no conoce el flujo, no hay nada que perder). El renderer nunca decide cuenta ni carpeta del dictado.
 - `messageQueue`: Shift+Enter hace un salto de línea al editar un mensaje de la cola. La cola es de `main`: quitar un mensaje lo descarta allí y el texto vuelve al borrador, delante de lo que ya se hubiera escrito, sin pisarlo.
+- `messageTime`: la hora de cada mensaje sale de `atMs` (epoch UTC): la de la transcripción o, en directo, la de la llegada del usuario o del primer delta del modelo (el CLI no manda marca por mensaje). Hoy `HH:mm`; otro día, la fecha corta delante. Un bloque sin `atMs` no pinta hora.
 - `sendNow`: el directo que el CLI no llegó a enviar no es una línea de aviso sino un bloque de error (lo pinta el store) y el texto vuelve al borrador; un turno nuevo ya cerrado no arranca nada.
 
 **Subsesiones y rebobinado**
@@ -129,7 +130,7 @@ Desde una burbuja del usuario (`rewindActions`, `RewindDialog`): **Rebobinar** d
 
 ## Cómo se prueba
 
-- **Bloques y transcripciones:** `engineBlocks.test.ts`, `transcriptToBlocks.test.ts`, `reduceEvent.test.ts`, `transcriptStore.test.ts`, `thinkingStatus.test.ts`, `threadThinking.test.ts`, `toolView.test.ts`, `toolSummary.test.ts`, `toolClassify.test.ts`, `toolIcons.test.ts`, `chatMediaView.test.ts`, `chatVisibility.test.ts`, `sessionResultGroups.test.ts`, `unseenTurn.test.ts`, `rateLimit.test.ts`, `textSummary.test.ts`.
+- **Bloques y transcripciones:** `engineBlocks.test.ts`, `transcriptToBlocks.test.ts`, `reduceEvent.test.ts`, `transcriptStore.test.ts`, `thinkingStatus.test.ts`, `threadThinking.test.ts`, `toolView.test.ts`, `toolSummary.test.ts`, `toolClassify.test.ts`, `toolIcons.test.ts`, `chatMediaView.test.ts`, `chatVisibility.test.ts`, `sessionResultGroups.test.ts`, `unseenTurn.test.ts`, `rateLimit.test.ts`, `textSummary.test.ts`, `messageTime.test.ts`.
 - **Markdown y código:** `markdown.test.ts`, `markdownHtml.test.ts`, `codeHighlight.test.ts`, `diffLines.test.ts`, `csvTable.test.ts`, `tableCopy.test.ts`, `clipboardContent.test.ts`, `useCopyToClipboard.test.ts`.
 - **Prompt:** `promptEnter.test.ts`, `promptEditing.test.ts`, `promptDecorations.test.ts`, `promptExtensions.test.ts`, `promptFocus.test.ts`, `promptHistory.test.ts`, `mentionDraft.test.ts`, `slashCommands.test.ts`, `fileAttach.test.ts`, `documentDraft.test.ts`, `sentAttachments.test.ts`, `messageQueue.test.ts`, `sendNow.test.ts`, `questionFlow.test.ts`, `elicitationForm.test.ts`, `components/PromptBar.test.ts`.
 - **Dictado:** `voice/dictationActions.test.ts`, `dictationAvailability.test.ts`, `dictationPrompt.test.ts`, `micCapture.test.ts`, `pcm.test.ts`, `useDictation.test.ts`.
