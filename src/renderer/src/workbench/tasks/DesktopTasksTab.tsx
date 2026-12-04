@@ -6,6 +6,7 @@ import { useT } from '../../i18n/uiLanguage';
 import { describeError } from '../describeError';
 import { useWorkbenchStore } from '../workbenchStore';
 import { desktopRunsOf, desktopTaskOf, filterDesktopTasks, type DesktopTaskView } from './scheduledTasksModel';
+import { closeScheduledTasksView } from './taskActions';
 
 type Load =
   | { readonly kind: 'loading' }
@@ -65,7 +66,6 @@ function DesktopCard({ view }: { readonly view: DesktopTaskView }): React.JSX.El
 function DesktopRuns({ runs }: { readonly runs: ReturnType<typeof desktopRunsOf> }): React.JSX.Element {
   const t = useT();
   const openConversation = useWorkbenchStore((s) => s.openConversation);
-  const closeScreen = useWorkbenchStore((s) => s.closeScheduledTasks);
   return (
     <div className="flex flex-col gap-[3px]">
       <span className="text-ui-sm font-medium text-mg-ter">{t('scheduledTasks.desktopRuns')}</span>
@@ -73,7 +73,7 @@ function DesktopRuns({ runs }: { readonly runs: ReturnType<typeof desktopRunsOf>
       {runs.map(({ item, accountId }) => (
         <button
           key={item.sessionId} data-desktop-run={item.sessionId}
-          onClick={() => { closeScreen(); openConversation(item, accountId); }}
+          onClick={() => { closeScheduledTasksView(); openConversation(item, accountId); }}
           className="flex items-center gap-[8px] rounded-mg-ctl p-[3px_6px] text-left text-ui-lg text-mg-body hover:bg-mg-hover"
         >
           <span className="min-w-0 flex-1 truncate">{item.title}</span>

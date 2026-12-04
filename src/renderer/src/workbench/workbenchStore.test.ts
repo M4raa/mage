@@ -3227,6 +3227,92 @@ describe('«Cuentas y consumo» como pestaña del centro', () => {
   });
 });
 
+describe('«Tareas» y la biblioteca de Artifacts como pestañas del centro', () => {
+  const closingMage = () => fakeMage({ saveWorkspace: vi.fn().mockResolvedValue(undefined), listConversations: vi.fn().mockResolvedValue([]) });
+
+  it('openScheduledTasks_addsViewTab', () => {
+    // Arrange
+    const store = createWorkbenchStore(closingMage());
+    store.setState({ tabs: [tab('a')], activeTabId: 'a', splitLayout: singleLeaf('a') });
+
+    // Act
+    store.getState().openScheduledTasks();
+
+    // Assert
+    const s = store.getState();
+    expect(s.activeTabId).toBe('mage:tareas');
+    expect(s.splitLayout).toEqual({ kind: 'leaf', tabIds: ['a', 'mage:tareas'], activeTabId: 'mage:tareas' });
+    expect(s.tabs.map((t) => t.id)).toEqual(['a']);
+  });
+
+  it('openScheduledTasks_withIntent_keepsTheIntentInTheState', () => {
+    // Arrange
+    const store = createWorkbenchStore(closingMage());
+    store.setState({ tabs: [tab('a')], activeTabId: 'a', splitLayout: singleLeaf('a') });
+
+    // Act
+    store.getState().openScheduledTasks({ kind: 'task', taskId: 't1' });
+
+    // Assert
+    expect(store.getState().scheduledTasksIntent).toEqual({ kind: 'task', taskId: 't1' });
+    expect(store.getState().activeTabId).toBe('mage:tareas');
+  });
+
+  it('openScheduledTasks_withoutIntent_clearsThePreviousOne', () => {
+    // Arrange
+    const store = createWorkbenchStore(closingMage());
+    store.setState({ tabs: [tab('a')], activeTabId: 'a', splitLayout: singleLeaf('a'), scheduledTasksIntent: { kind: 'new' } });
+
+    // Act
+    store.getState().openScheduledTasks();
+
+    // Assert
+    expect(store.getState().scheduledTasksIntent).toBeNull();
+  });
+
+  it('openArtifactsLibrary_addsViewTab', () => {
+    // Arrange
+    const store = createWorkbenchStore(closingMage());
+    store.setState({ tabs: [tab('a')], activeTabId: 'a', splitLayout: singleLeaf('a') });
+
+    // Act
+    store.getState().openArtifactsLibrary();
+    store.getState().openArtifactsLibrary();
+
+    // Assert
+    const s = store.getState();
+    expect(s.activeTabId).toBe('mage:artifacts');
+    expect(s.splitLayout).toEqual({ kind: 'leaf', tabIds: ['a', 'mage:artifacts'], activeTabId: 'mage:artifacts' });
+  });
+
+  it('closeAllTabs_withTasksAndLibrary_closesThem', async () => {
+    // Arrange
+    const store = createWorkbenchStore(closingMage());
+    store.setState({ tabs: [tab('a')], activeTabId: 'mage:tareas', splitLayout: { kind: 'leaf', tabIds: ['a', 'mage:tareas', 'mage:artifacts'], activeTabId: 'mage:tareas' } });
+
+    // Act
+    store.getState().closeAllTabs();
+
+    // Assert
+    await vi.waitFor(() => expect(findLeafPath(store.getState().splitLayout, 'mage:tareas')).toBeNull());
+    await vi.waitFor(() => expect(findLeafPath(store.getState().splitLayout, 'mage:artifacts')).toBeNull());
+    expect(store.getState().tabs).toEqual([]);
+  });
+
+  it('closeTab_tasksViewActive_returnsFocusToTheChat', async () => {
+    // Arrange
+    const store = createWorkbenchStore(closingMage());
+    store.setState({ tabs: [tab('a')], activeTabId: 'mage:tareas', splitLayout: { kind: 'leaf', tabIds: ['a', 'mage:tareas'], activeTabId: 'mage:tareas' } });
+
+    // Act
+    await store.getState().closeTab('mage:tareas');
+
+    // Assert
+    expect(store.getState().activeTabId).toBe('a');
+    expect(store.getState().splitLayout).toEqual(singleLeaf('a'));
+  });
+});
+
 // Grupo B: los dialogos propios de cierre y de actualizacion. Main decide; el store solo contesta.
 describe('dialogos de cierre y actualizacion', () => {
   const READY = { kind: 'ready', version: '0.1.3', releaseNotes: null } as const;

@@ -3,7 +3,6 @@ import type { TaskRecord } from '@shared/tasks';
 import { activeFormatLocale } from '../../i18n/format';
 import { formatDateTime } from '@shared/i18n/format';
 import { useT } from '../../i18n/uiLanguage';
-import { useDialogA11y } from '../a11y/useDialogA11y';
 import { describeError } from '../describeError';
 import { Icon } from '../components/Icon';
 import { useLocalPopover } from '../localPopovers';
@@ -12,77 +11,81 @@ import { useWorkbenchStore } from '../workbenchStore';
 import { DesktopTasksTab } from './DesktopTasksTab';
 import { NewTaskDialog } from './NewTaskDialog';
 import { launchTask } from './startTask';
-import { openTaskConversation, realStartTaskDeps } from './taskActions';
+import { closeScheduledTasksView, openTaskConversation, realStartTaskDeps } from './taskActions';
 import { duplicateDraftOf, describeSchedule, filterTasks, lastRunKind, taskRunsOf } from './scheduledTasksModel';
 import { useTaskStore } from './taskStore';
 import { taskDisplayName, taskOfTab, taskPhase } from './taskView';
-import { DIALOG_PANEL_CLASS, DIALOG_SCRIM_CLASS } from '../components/dialogSkin';
+import { SCHEDULED_TASKS_TAB_ID } from '../viewTabs';
 
 type Tab = 'mine' | 'desktop';
 const TAB_CLASS = 'rounded-mg-ctl px-[10px] py-[4px] text-ui-lg aria-selected:bg-mg-hover aria-selected:font-semibold aria-selected:text-mg-text text-mg-sec hover:bg-mg-hover';
 
-// «Tareas programadas»: pantalla completa con las tareas del usuario y, aparte, las de Claude Desktop (solo lectura).
-// El diálogo de tarea es HERMANO del panel: dentro de él, el Escape del diálogo cerraría también la pantalla.
-export function ScheduledTasksView(): React.JSX.Element | null {
-  const open = useWorkbenchStore((s) => s.scheduledTasksOpen);
-  return open ? <ScheduledTasksDialogs /> : null;
-}
-
-function ScheduledTasksDialogs(): React.JSX.Element {
+// «Tareas programadas»: una vista del centro (pestaña `mage:tareas`) con las tareas del usuario y, aparte, las de Claude
+// Desktop (solo lectura). Se cierra con la ✕ de su pestaña. El diálogo de tarea sí es un diálogo y va HERMANO del panel:
+// dentro de él, el Escape del diálogo no debe llegar al panel.
+export function ScheduledTasksPane({ focused, split }: { readonly focused: boolean; readonly split: boolean }): React.JSX.Element {
   // Abierta con «Nueva tarea» desde el panel de tareas: el diálogo de nueva tarea sale ya abierto.
   const startsNew = useWorkbenchStore((s) => s.scheduledTasksIntent?.kind === 'new');
   const [editor, setEditor] = useState<{ readonly editing: TaskRecord | null } | null>(startsNew ? { editing: null } : null);
+  // La intención de «nueva tarea» se consume al abrir: al volver a esta pestaña el diálogo no se reabre solo.
+  useEffect(() => {
+    if (startsNew) useWorkbenchStore.setState({ scheduledTasksIntent: null });
+  }, [startsNew]);
   return (
     <>
-      <ScheduledTasksScreen onEdit={(editing) => setEditor({ editing })} />
+      <ScheduledTasksScreen focused={focused} split={split} onEdit={(editing) => setEditor({ editing })} />
       {editor !== null && <NewTaskDialog editing={editor.editing} onClose={() => setEditor(null)} />}
     </>
   );
 }
 
-function ScheduledTasksScreen({ onEdit }: { readonly onEdit: (editing: TaskRecord | null) => void }): React.JSX.Element {
+interface ScreenProps {
+  readonly focused: boolean;
+  readonly split: boolean;
+  readonly onEdit: (editing: TaskRecord | null) => void;
+}
+
+function ScheduledTasksScreen({ focused, split, onEdit }: ScreenProps): React.JSX.Element {
   const t = useT();
-  const close = useWorkbenchStore((s) => s.closeScheduledTasks);
-  const dialogRef = useDialogA11y({ onClose: close });
+  const setActiveTab = useWorkbenchStore((s) => s.setActiveTab);
   const [tab, setTab] = useState<Tab>('mine');
   const [query, setQuery] = useState('');
+  // Mismo contrato que `ChatPane`: interactuar con el panel lo enfoca, y el panel enfocado es `activeTabId`.
+  const take = (): void => {
+    if (!focused) setActiveTab(SCHEDULED_TASKS_TAB_ID);
+  };
   return (
-    <div className={`${DIALOG_SCRIM_CLASS} z-50 flex items-center justify-center`} onClick={close}>
-      <div
-        ref={dialogRef}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="scheduled-tasks-title"
-        data-scheduled-tasks="true"
-        onClick={(e) => e.stopPropagation()}
-        className={`flex h-[min(90vh,900px)] w-[min(96vw,1240px)] flex-col overflow-hidden ${DIALOG_PANEL_CLASS}`}
-      >
-        <header className="flex items-center gap-[10px] border-b border-mg-border-subtle p-[12px_18px]">
-          <h2 id="scheduled-tasks-title" className="flex-1 text-ui-2xl font-semibold text-mg-text">{t('scheduledTasks.title')}</h2>
-          <button data-scheduled-new="true" onClick={() => onEdit(null)} className="flex items-center gap-[5px] rounded-mg-ctl bg-mg-primary px-[10px] py-[4px] text-ui-md font-semibold text-mg-primary-ink">
-            <Icon name="plus" size={12} />
-            {t('scheduledTasks.new')}
-          </button>
-          <button data-scheduled-close="true" onClick={close} aria-label={t('scheduledTasks.close')} className="grid h-[24px] w-[24px] place-items-center rounded-mg-ctl text-mg-muted hover:bg-mg-hover hover:text-mg-body">
-            <Icon name="close" size={13} />
-          </button>
-        </header>
-        <div className="flex items-center gap-[10px] border-b border-mg-border-subtle p-[8px_18px]">
-          <div role="tablist" className="flex gap-[4px]">
-            {(['mine', 'desktop'] as const).map((id) => (
-              <button key={id} role="tab" aria-selected={tab === id} data-scheduled-tab={id} onClick={() => setTab(id)} className={TAB_CLASS}>{t(`scheduledTasks.tabs.${id}`)}</button>
-            ))}
-          </div>
-          <input
-            data-scheduled-search="true" aria-label={t('scheduledTasks.search')} placeholder={t('scheduledTasks.search')} value={query} onChange={(e) => setQuery(e.target.value)}
-            className="ml-auto w-[260px] rounded-mg-ctl border border-mg-border-ctrl bg-mg-window p-[5px_9px] text-mg-body outline-none"
-          />
+    <section
+      aria-labelledby="scheduled-tasks-title"
+      data-scheduled-tasks="true"
+      onMouseDownCapture={take}
+      onFocusCapture={take}
+      className={`relative flex min-h-0 min-w-0 flex-1 flex-col bg-mg-window ${
+        split ? (focused ? 'outline outline-1 -outline-offset-1 outline-mg-border-emph' : 'opacity-80') : ''
+      }`}
+    >
+      <header className="flex items-center gap-[10px] border-b border-mg-border-subtle p-[12px_18px]">
+        <h2 id="scheduled-tasks-title" className="flex-1 text-ui-hero font-semibold text-mg-text">{t('scheduledTasks.title')}</h2>
+        <button data-scheduled-new="true" onClick={() => onEdit(null)} className="flex items-center gap-[5px] rounded-mg-ctl bg-mg-primary px-[10px] py-[4px] text-ui-md font-semibold text-mg-primary-ink">
+          <Icon name="plus" size={12} />
+          {t('scheduledTasks.new')}
+        </button>
+      </header>
+      <div className="flex items-center gap-[10px] border-b border-mg-border-subtle p-[8px_18px]">
+        <div role="tablist" className="flex gap-[4px]">
+          {(['mine', 'desktop'] as const).map((id) => (
+            <button key={id} role="tab" aria-selected={tab === id} data-scheduled-tab={id} onClick={() => setTab(id)} className={TAB_CLASS}>{t(`scheduledTasks.tabs.${id}`)}</button>
+          ))}
         </div>
-        <div className="min-h-0 flex-1 overflow-y-auto p-[14px_18px]">
-          {tab === 'mine' ? <MineTab query={query} onEdit={onEdit} /> : <DesktopTasksTab query={query} />}
-        </div>
+        <input
+          data-scheduled-search="true" aria-label={t('scheduledTasks.search')} placeholder={t('scheduledTasks.search')} value={query} onChange={(e) => setQuery(e.target.value)}
+          className="ml-auto w-[260px] rounded-mg-ctl border border-mg-border-ctrl bg-mg-window p-[5px_9px] text-mg-body outline-none"
+        />
       </div>
-    </div>
+      <div className="min-h-0 flex-1 overflow-y-auto p-[14px_18px]">
+        {tab === 'mine' ? <MineTab query={query} onEdit={onEdit} /> : <DesktopTasksTab query={query} />}
+      </div>
+    </section>
   );
 }
 
@@ -149,7 +152,7 @@ function TaskRuns({ task }: { readonly task: TaskRecord }): React.JSX.Element | 
       {runs.map(({ item, accountId }) => (
         <button
           key={item.sessionId} data-scheduled-run={item.sessionId}
-          onClick={() => { useWorkbenchStore.getState().closeScheduledTasks(); openConversation(item, accountId); }}
+          onClick={() => { closeScheduledTasksView(); openConversation(item, accountId); }}
           className="flex items-center gap-[8px] rounded-mg-ctl p-[3px_6px] text-left text-ui-lg text-mg-body hover:bg-mg-hover"
         >
           <span className="min-w-0 flex-1 truncate">{item.title}</span>
@@ -168,7 +171,7 @@ function TaskCard({ task, focused, onEdit }: { readonly task: TaskRecord; readon
   const next = task.nextRunAtMs === null ? t('scheduledTasks.noNextRun') : t('scheduledTasks.nextRun', { when: formatDateTime(task.nextRunAtMs, activeFormatLocale()) });
   const hasConversation = task.sessionId !== null || task.conversationId !== null;
   const openLast = (): void => {
-    useWorkbenchStore.getState().closeScheduledTasks();
+    closeScheduledTasksView();
     openTaskConversation(task, t);
   };
   const border = focused ? 'border-mg-border-pop' : 'border-mg-border-subtle';
@@ -210,9 +213,9 @@ function EnabledToggle({ task, name }: { readonly task: TaskRecord; readonly nam
   return <input type="checkbox" data-scheduled-toggle="true" aria-label={t('scheduledTasks.enabledAria', { name })} checked={task.enabled} onChange={(e) => toggle(e.target.checked)} />;
 }
 
-// «Ejecutar ahora»: la pantalla se cierra, main marca la ejecución y el renderer abre la conversación.
+// «Ejecutar ahora»: la pestaña se cierra, main marca la ejecución y el renderer abre la conversación.
 async function runTaskNow(task: TaskRecord, translate: ReturnType<typeof useT>): Promise<void> {
-  useWorkbenchStore.getState().closeScheduledTasks();
+  closeScheduledTasksView();
   try {
     const marked = await useTaskStore.getState().runNow(task.id);
     await launchTask(marked, realStartTaskDeps());

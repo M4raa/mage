@@ -125,9 +125,11 @@ async function prepareDesign(page, { home, projects }) {
 async function resetScreens(page) {
   await evalIn(page, async () => {
     const s = window.__mageDev.store.getState();
-    s.closeSettings(); s.closeScheduledTasks(); s.closeArtifactsLibrary();
-    // «Cuentas y consumo» es una pestaña del centro: se cierra solo si está abierta.
-    if (JSON.stringify(s.splitLayout).includes('"mage:consumo"')) await s.closeTab('mage:consumo');
+    s.closeSettings();
+    // «Cuentas y consumo», «Tareas» y «Artifacts» son pestañas del centro: se cierran solo si están abiertas.
+    for (const viewId of ['mage:consumo', 'mage:tareas', 'mage:artifacts']) {
+      if (JSON.stringify(window.__mageDev.store.getState().splitLayout).includes(`"${viewId}"`)) await window.__mageDev.store.getState().closeTab(viewId);
+    }
   });
   await page.keyboard.press('Escape');
   await page.locator(MODAL).first().waitFor({ state: 'detached', timeout: WAIT_MS }).catch(() => undefined);

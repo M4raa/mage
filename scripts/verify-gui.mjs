@@ -16154,7 +16154,7 @@ const CHECKS = [
     // Paneles (0.1.8): Tareas programadas y Artifacts son paneles visibles por defecto, apilados en secciones plegables bajo
     // Conversaciones (zona de abajo del borde izquierdo); la lista de Conversaciones ya no tiene la entrada «Tareas».
     // Mide por `data-*` y `getBoundingClientRect` que los dos están montados A LA VEZ debajo del de Conversaciones y que
-    // «Ver todas» y «Ver todos» abren sus pantallas. Siembra la lista de artifacts (sin red) y deja todo como estaba:
+    // «Ver todas» y «Ver todos» abren sus vistas del centro. Siembra la lista de artifacts (sin red) y deja todo como estaba:
     // cierra lo que abre. No pulsa Enter ni lanza ningún CLI.
     name: 'Paneles: Tareas y Artifacts se ven bajo Conversaciones en un perfil nuevo',
     state: { panel: 'tasks' },
@@ -16183,12 +16183,10 @@ const CHECKS = [
           && zonaApilada.top >= conversaciones.bottom - 1 && tareas.top >= conversaciones.bottom - 1
           && artifacts.top >= tareas.bottom - 1 && tareas.height > 0 && artifacts.height > 0
           && tareas.top >= zonaApilada.top - 1 && artifacts.bottom <= zonaApilada.bottom + 1;
-        // «Ver todas» abre la pantalla de Tareas; se cierra con su ✕ y se espera a su desmontaje.
+        // «Ver todas» abre la vista de Tareas como pestaña del centro; se cierra con la ✕ de su pestaña y se espera a su desmontaje.
         await page.locator('[data-tasks-panel] [data-tasks-panel-open-all]').click();
-        const pantallaTareas = page.locator('[data-scheduled-tasks]');
-        await pantallaTareas.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-        await page.locator('[data-scheduled-close]').click();
-        await pantallaTareas.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+        await esperarVistaDelCentro(page, 'mage:tareas', '[data-scheduled-tasks]');
+        await cerrarVistaDelCentro(page, 'mage:tareas', '[data-scheduled-tasks]', 'tabs.scheduledTasks.closeLabel');
         // La lista compacta de Artifacts se vuelve a montar (plegar y desplegar) y lee la lista sembrada.
         const alternar = page.locator('[data-stacked-toggle="artifacts"]');
         await alternar.click();
@@ -16197,18 +16195,51 @@ const CHECKS = [
         await page.locator('[data-artifacts-compact-row="vgCreadoA"]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
         const filaCompacta = (await page.locator('[data-artifacts-compact-row="vgCreadoA"]').textContent())?.includes('vg-artifact-a') === true;
         await page.screenshot({ path: path.join(runDir, 'paneles-tareas-artifacts.png') });
-        // «Ver todos» abre la pantalla de Artifacts.
+        // «Ver todos» abre la vista de Artifacts como pestaña del centro.
         await page.locator('[data-artifacts-compact] [data-artifacts-open-library]').click();
-        await page.locator('[data-artifacts-library]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        await esperarVistaDelCentro(page, 'mage:artifacts', '[data-artifacts-library]');
         const ok = colocados && medido.panelTareas === 1 && medido.entradasViejas === 0 && filaCompacta
           && JSON.stringify(medido.seccionesAbiertas) === '["tasks:true","artifacts:true"]';
         return { ok, detail: JSON.stringify({ ...medido, colocados, filaCompacta }) };
       } finally {
         await restaurarArtifacts(page);
-        if (await page.locator('[data-scheduled-tasks]').count() > 0) {
-          await page.evaluate(() => window.__mageDev.store.getState().closeScheduledTasks());
-          await page.locator('[data-scheduled-tasks]').waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
-        }
+        await cerrarVistaPorStore(page, 'mage:tareas');
+        await page.locator('[data-scheduled-tasks]').waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+      }
+    },
+  },
+  {
+    // Tareas y Artifacts son vistas del centro: se abren como pestañas (`mage:tareas`, `mage:artifacts`) al final de la barra
+    // del panel enfocado, con su contenido dentro de `[data-workspace="pane"]` y sin diálogo superpuesto, y se cierran con la ✕
+    // de su pestaña. Con las dos abiertas, cerrar la activa deja la otra y cerrar la última devuelve el foco a la conversación.
+    // Siembra la lista de artifacts (sin red) y no deja nada abierto. No pulsa Enter ni lanza ningún CLI.
+    name: 'Tareas y Artifacts se abren como pestañas del centro y se cierran con su ✕',
+    state: { tabs: 1 },
+    async run(page) {
+      await sembrarArtifacts(page);
+      const medido = {};
+      try {
+        const chat = await page.evaluate(() => window.__mageDev.store.getState().activeTabId);
+        await page.evaluate(() => window.__mageDev.store.getState().openScheduledTasks());
+        medido.tareas = await esperarVistaDelCentro(page, 'mage:tareas', '[data-scheduled-tasks]');
+        await page.evaluate(() => window.__mageDev.store.getState().openArtifactsLibrary());
+        medido.artifacts = await esperarVistaDelCentro(page, 'mage:artifacts', '[data-artifacts-library]');
+        medido.tareasTrasAbrirArtifacts = await page.locator('[data-scheduled-tasks]').count();
+        medido.pestanas = await page.locator('[data-workspace="pane"] [role="tab"]').evaluateAll((nodos) => nodos.map((n) => n.getAttribute('data-tab-id')));
+        await cerrarVistaDelCentro(page, 'mage:artifacts', '[data-artifacts-library]', 'tabs.artifactsLibrary.closeLabel');
+        medido.tareasActivaTrasCerrarArtifacts = (await page.locator('[data-tab-id="mage:tareas"]').getAttribute('aria-selected')) === 'true';
+        await cerrarVistaDelCentro(page, 'mage:tareas', '[data-scheduled-tasks]', 'tabs.scheduledTasks.closeLabel');
+        medido.activaTrasCerrar = await page.evaluate(() => window.__mageDev.store.getState().activeTabId);
+        medido.dialogosAlFinal = await page.locator(MODAL).count();
+        const ok = medido.tareas.activa && medido.tareas.enElPanel === 1 && medido.tareas.comoDialogo === 0
+          && medido.artifacts.activa && medido.artifacts.enElPanel === 1 && medido.artifacts.comoDialogo === 0
+          && medido.tareasTrasAbrirArtifacts === 0
+          && JSON.stringify(medido.pestanas.slice(-2)) === '["mage:tareas","mage:artifacts"]'
+          && medido.tareasActivaTrasCerrarArtifacts && medido.activaTrasCerrar === chat && medido.dialogosAlFinal === 0;
+        return { ok, detail: JSON.stringify(medido) };
+      } finally {
+        await restaurarArtifacts(page);
+        await cerrarVistaPorStore(page, 'mage:tareas');
       }
     },
   },
@@ -16237,8 +16268,7 @@ const CHECKS = [
         await page.keyboard.press('Escape');
         await page.locator('[data-task-goal]').first().waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
         const pantallaSigue = await pantalla.count();
-        await page.locator('[data-scheduled-close]').click();
-        await pantalla.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+        await cerrarVistaDelCentro(page, 'mage:tareas', '[data-scheduled-tasks]', 'tabs.scheduledTasks.closeLabel');
         const ok = deshabilitado && botones === 1 && textoBoton === ui('tasks.dialog.save') && pantallaSigue === 1;
         return { ok, detail: JSON.stringify({ empezarDeshabilitadoSinCarpeta: deshabilitado, botonesEmpezar: botones, textoBoton, pantallaSigueTrasEscape: pantallaSigue }) };
       } finally {
@@ -16247,10 +16277,8 @@ const CHECKS = [
           await page.keyboard.press('Escape');
           await page.locator('[data-task-goal]').first().waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
         }
-        if (await pantalla.count() > 0) {
-          await page.evaluate(() => window.__mageDev.store.getState().closeScheduledTasks());
-          await pantalla.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
-        }
+        await cerrarVistaPorStore(page, 'mage:tareas');
+        await pantalla.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
       }
     },
   },
@@ -16303,7 +16331,7 @@ const CHECKS = [
         return { ok, detail: JSON.stringify({ estados, fase, tareasAntes: antes.length, tareasConLaSembrada: listada.length, filasTrasQuitar, tareasDespues: despues.length }) };
       } finally {
         if (taskId !== null) await page.evaluate((id) => window.mage.removeTask(id), taskId);
-        await page.evaluate(() => window.__mageDev.store.getState().closeScheduledTasks());
+        await cerrarVistaPorStore(page, 'mage:tareas');
         fs.rmSync(raiz, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
       }
     },
@@ -16416,8 +16444,7 @@ const CHECKS = [
         const idsDespues = (await page.evaluate(() => window.mage.listTasks())).map((task) => task.id);
         const eliminarOk = JSON.stringify(idsDespues) === JSON.stringify(idsAntes);
         // Paso 8 — cerrar.
-        await page.locator('[data-scheduled-close]').click();
-        await page.locator('[data-scheduled-tasks]').waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+        await cerrarVistaDelCentro(page, 'mage:tareas', '[data-scheduled-tasks]', 'tabs.scheduledTasks.closeLabel');
         const desktopOk = medido.desktop.descripcion && medido.desktop.prompt && medido.desktop.gestionada === 1 && medido.desktop.interruptores === 0 && medido.desktop.avisos === 0;
         // La siembra del historial es informativa si no se sostiene ni con el reintento (no cuenta para `ok`).
         const corridaOk = medido.desktop.corridas === 1 || medido.historialNoSembrado === true;
@@ -16432,8 +16459,8 @@ const CHECKS = [
         await page.evaluate(() => {
           const state = window.__mageDev.store.getState();
           state.setScheduledTasksKeepAwake(false);
-          state.closeScheduledTasks();
         });
+        await cerrarVistaPorStore(page, 'mage:tareas');
         await page.evaluate(() => window.__mageDev.taskStore.getState().load());
       }
     },
@@ -16861,7 +16888,7 @@ const CHECKS = [
           await page.evaluate(() => window.__mageDev.store.getState().openScheduledTasks());
           await page.locator(`[data-scheduled-card="${taskId}"]`).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
           const tareas = await textFitProblems(page, '[data-scheduled-tasks]');
-          await page.evaluate(() => window.__mageDev.store.getState().closeScheduledTasks());
+          await cerrarVistaPorStore(page, 'mage:tareas');
           await page.locator('[data-scheduled-tasks]').waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
           projectCreated = true;
           await page.evaluate(async ({ id, name, title, cwd }) => {
@@ -19527,9 +19554,39 @@ async function restaurarArtifacts(page) {
     delete window.__vgArtifactsOriginal;
     delete window.__vgViewerCalls;
     delete window.__vgThumbCalls;
-    window.__mageDev.store.getState().closeArtifactsLibrary();
   });
+  await cerrarVistaPorStore(page, 'mage:artifacts');
   await page.locator('[data-artifacts-library]').waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+}
+
+// Tareas y Artifacts son vistas del centro: pestañas `mage:tareas` / `mage:artifacts` con su panel dentro del espacio de
+// trabajo. Espera la pestaña ACTIVA y su panel dentro de `[data-workspace="pane"]`; devuelve cuántos paneles hay y si
+// alguno es un diálogo (debe ser 0).
+async function esperarVistaDelCentro(page, tabId, panelSelector) {
+  const pestana = page.locator(`[data-tab-id="${tabId}"]`);
+  await pestana.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+  await page.locator(`[data-workspace="pane"] ${panelSelector}`).first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+  return {
+    activa: (await pestana.getAttribute('aria-selected')) === 'true',
+    enElPanel: await page.locator(`[data-workspace="pane"] ${panelSelector}`).count(),
+    comoDialogo: await page.locator(`${panelSelector}[role="dialog"], ${panelSelector}[aria-modal]`).count(),
+  };
+}
+
+// Cierra una vista del centro con la ✕ de su pestaña y espera a que se desmonten su panel y su pestaña.
+async function cerrarVistaDelCentro(page, tabId, panelSelector, closeLabelKey) {
+  const pestana = page.locator(`[data-tab-id="${tabId}"]`);
+  await pestana.getByRole('button', { name: ui(closeLabelKey), exact: true }).click();
+  await page.locator(panelSelector).first().waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+  await pestana.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+}
+
+// Para los `finally`: cierra por el store, y solo si la vista está abierta (cerrar una que no está no es un caso).
+async function cerrarVistaPorStore(page, tabId) {
+  await page.evaluate(async (id) => {
+    const store = window.__mageDev.store.getState();
+    if (JSON.stringify(store.splitLayout).includes(`"${id}"`)) await store.closeTab(id);
+  }, tabId);
 }
 
 // Registradores para el visor sin sesión: `open` dice que la cuenta no tiene sesión web (salvo que se fuerce) y las tres
@@ -19652,8 +19709,8 @@ function galeriaArtifactsCorrecta({ inicial, miniaturasPedidas, filtros, cerrada
   );
 }
 
-// Abre la pantalla, mide la galería sembrada (tarjetas, recuento, miniaturas) y cada filtro (Tuyos, Compartido contigo, una
-// cuenta y Design), la captura y la cierra con Escape (que la cierra de verdad: espera al desmontaje).
+// Abre la vista, mide la galería sembrada (tarjetas, recuento, miniaturas) y cada filtro (Tuyos, Compartido contigo, una
+// cuenta y Design), la captura y la cierra con la ✕ de su pestaña (espera al desmontaje).
 async function medirPantallaArtifacts(page, runDir) {
   await page.evaluate(() => window.__mageDev.store.getState().openArtifactsLibrary());
   await page.locator('[data-artifacts-library] [data-artifact-card]').nth(4).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
@@ -19668,8 +19725,7 @@ async function medirPantallaArtifacts(page, runDir) {
     cuenta: await medirFiltroArtifacts(page, 'account', 'vg-cuenta-a'),
     design: await medirFiltroArtifacts(page, 'type', 'Design'),
   };
-  await page.keyboard.press('Escape');
-  await page.locator('[data-artifacts-library]').waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+  await cerrarVistaDelCentro(page, 'mage:artifacts', '[data-artifacts-library]', 'tabs.artifactsLibrary.closeLabel');
   return { inicial, miniaturasPedidas, filtros, cerrada: true };
 }
 

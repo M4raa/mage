@@ -13,7 +13,7 @@ import { defaultModeOf, hasPermissionModes, permissionCycleForProvider } from '.
 import { IDLE_UPDATE_STATE, type UpdateState } from '@shared/update';
 import { isPermissionMode, MAIN_WINDOW_ID, PERMISSION_MODES } from '@shared/ipc';
 import { RELEASE_NOTES_TAB_ID, releaseNotesDecision } from './releaseNotes';
-import { ACCOUNTS_USAGE_TAB_ID, remainingViewTab, VIEW_TAB_IDS } from './viewTabs';
+import { ACCOUNTS_USAGE_TAB_ID, ARTIFACTS_LIBRARY_TAB_ID, remainingViewTab, SCHEDULED_TASKS_TAB_ID, VIEW_TAB_IDS } from './viewTabs';
 import type { AgyUsageSnapshot, UsageInfo } from '@shared/usage';
 import type { StatusInfo } from '@shared/status';
 import { aliasFromConfigDir, applyAccountOverrides } from './accountView';
@@ -215,10 +215,8 @@ export interface WorkbenchState extends PrState, PrActions, PrPanelStoreState, P
   readonly context: ContextInfo;
   newTabOpen: boolean; // dialogo de nueva pestana (selector cuenta/proyecto/modelo) abierto
   settingsOpen: boolean; // pantalla de Configuracion de la app (M2.3) abierta
-  scheduledTasksOpen: boolean; // pantalla «Tareas programadas» abierta
-  // Con qué se abrió la pantalla desde el panel de tareas: nueva tarea o el detalle de una. null = sin intención.
+  // Con qué se abrió la vista de tareas desde el panel de tareas: nueva tarea o el detalle de una. null = sin intención.
   scheduledTasksIntent: ScheduledTasksIntent | null;
-  artifactsLibraryOpen: boolean; // pantalla «Artifacts» (todos los de todas las cuentas) abierta
   // el espacio de trabajo terminó de restaurarse (bien o mal): a partir de aquí se pueden abrir conversaciones de tareas programadas
   workspaceReady: boolean;
   // Seccion con la que se abre Configuracion (P-028, 41: «Añadir cuenta» del gateway lleva a
@@ -526,10 +524,9 @@ export interface WorkbenchState extends PrState, PrActions, PrPanelStoreState, P
   openSettings: (section?: string, intent?: SettingsIntent) => void;
   // «Cuentas y consumo» es una vista del centro: abrirla es activar su pestaña, y se cierra con `closeTab`.
   openAccountsUsage: () => void;
+  // «Tareas programadas» y la biblioteca de Artifacts son vistas del centro como «Cuentas y consumo»: se cierran con `closeTab`.
   openScheduledTasks: (intent?: ScheduledTasksIntent) => void;
-  closeScheduledTasks: () => void;
   openArtifactsLibrary: () => void;
-  closeArtifactsLibrary: () => void;
   closeSettings: () => void;
   // Abre (o enfoca) la pseudo-pestaña de novedades en `version`, o en la instalada sin argumento.
   openReleaseNotes: (version?: string) => void;
@@ -1703,9 +1700,7 @@ export function createWorkbenchStore(mage: MageClient) {
     newTabOpen: false,
     accountSwitchPrompt: null,
     settingsOpen: false,
-    scheduledTasksOpen: false,
     scheduledTasksIntent: null,
-    artifactsLibraryOpen: false,
     workspaceReady: false,
     settingsSection: null,
     settingsIntent: null,
@@ -2095,7 +2090,7 @@ export function createWorkbenchStore(mage: MageClient) {
 
     closeAllTabs: () => {
       for (const tab of tabsToCloseAll(get().tabs)) void get().closeTab(tab.id);
-      // Las vistas (novedades, cuentas y consumo) no estan en `tabs`: «cerrar todas» tambien se las lleva.
+      // Las vistas (novedades, cuentas y consumo, tareas, artifacts) no estan en `tabs`: «cerrar todas» tambien se las lleva.
       for (const viewId of VIEW_TAB_IDS) {
         if (findLeafPath(get().splitLayout, viewId) !== null) void get().closeTab(viewId);
       }
@@ -2898,10 +2893,11 @@ export function createWorkbenchStore(mage: MageClient) {
     openSettings: (section, intent) => set({ settingsOpen: true, settingsSection: section ?? null, settingsIntent: intent ?? null }),
     closeSettings: () => set({ settingsOpen: false, settingsIntent: null }),
     openAccountsUsage: () => get().setActiveTab(ACCOUNTS_USAGE_TAB_ID),
-    openScheduledTasks: (intent) => set({ scheduledTasksOpen: true, scheduledTasksIntent: intent ?? null }),
-    closeScheduledTasks: () => set({ scheduledTasksOpen: false, scheduledTasksIntent: null }),
-    openArtifactsLibrary: () => set({ artifactsLibraryOpen: true }),
-    closeArtifactsLibrary: () => set({ artifactsLibraryOpen: false }),
+    openScheduledTasks: (intent) => {
+      set({ scheduledTasksIntent: intent ?? null });
+      get().setActiveTab(SCHEDULED_TASKS_TAB_ID);
+    },
+    openArtifactsLibrary: () => get().setActiveTab(ARTIFACTS_LIBRARY_TAB_ID),
 
     openReleaseNotes: (version) => {
       set({ releaseNotesVersion: version ?? null });

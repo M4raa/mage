@@ -11,7 +11,7 @@ import { useWorkbenchStore } from '../workbenchStore';
 import type { Account } from '../types';
 import { ScheduleFields } from './ScheduleFields';
 import { startTask } from './startTask';
-import { realStartTaskDeps } from './taskActions';
+import { closeScheduledTasksView, realStartTaskDeps } from './taskActions';
 import { defaultScheduleForm, formFromSchedule, scheduleFromForm, type ScheduleForm } from './taskScheduleForm';
 import { saveTaskForm } from './taskRunner';
 import { useTaskStore } from './taskStore';
@@ -87,7 +87,7 @@ function submitTaskForm(form: TaskFormState, provider: TaskProvider, editing: Ta
   return saveTaskForm({ editingId: editing?.id ?? null, draft }, {
     edit: (id, d) => tasks.edit(id, d), create: (d) => tasks.create(d), start: (d) => startTask(d, realStartTaskDeps()),
   }).then((outcome) => {
-    if (outcome === 'started') useWorkbenchStore.getState().closeScheduledTasks();
+    if (outcome === 'started') closeScheduledTasksView();
   });
 }
 

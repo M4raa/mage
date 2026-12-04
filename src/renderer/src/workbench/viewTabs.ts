@@ -8,7 +8,13 @@ import { findLeafPath } from './splitLayout';
 // Id reservado de «Cuentas y consumo».
 export const ACCOUNTS_USAGE_TAB_ID = 'mage:consumo';
 
-export const VIEW_TAB_IDS: readonly string[] = [RELEASE_NOTES_TAB_ID, ACCOUNTS_USAGE_TAB_ID];
+// Id reservado de «Tareas programadas».
+export const SCHEDULED_TASKS_TAB_ID = 'mage:tareas';
+
+// Id reservado de la biblioteca de Artifacts.
+export const ARTIFACTS_LIBRARY_TAB_ID = 'mage:artifacts';
+
+export const VIEW_TAB_IDS: readonly string[] = [RELEASE_NOTES_TAB_ID, ACCOUNTS_USAGE_TAB_ID, SCHEDULED_TASKS_TAB_ID, ARTIFACTS_LIBRARY_TAB_ID];
 
 export function isViewTab(id: string): boolean {
   return VIEW_TAB_IDS.includes(id);

@@ -309,7 +309,6 @@ export interface MessageValues {
   readonly "app.widget.weeklyBar": never;
   readonly "app.widget.weeklyWindow": never;
   readonly "artifactsLibrary.accountSession": { readonly "account": string | number };
-  readonly "artifactsLibrary.close": never;
   readonly "artifactsLibrary.closeViewer": never;
   readonly "artifactsLibrary.countOf": { readonly "shown": string | number; readonly "total": string | number };
   readonly "artifactsLibrary.emptyFiltered": never;
@@ -2072,7 +2071,6 @@ export interface MessageValues {
   readonly "prompt.usePath.label": never;
   readonly "prompt.usePath.tip": { readonly "name": string | number };
   readonly "scheduledTasks.banner": never;
-  readonly "scheduledTasks.close": never;
   readonly "scheduledTasks.copyName": { readonly "name": string | number };
   readonly "scheduledTasks.deleteHint": never;
   readonly "scheduledTasks.desktopEmpty": never;
@@ -2853,6 +2851,8 @@ export interface MessageValues {
   readonly "sidebar.unassigned.title": never;
   readonly "tabs.accountsUsage.closeLabel": never;
   readonly "tabs.accountsUsage.title": never;
+  readonly "tabs.artifactsLibrary.closeLabel": never;
+  readonly "tabs.artifactsLibrary.title": never;
   readonly "tabs.bar.listLabel": never;
   readonly "tabs.bar.listPaneLabel": { readonly "path": string | number };
   readonly "tabs.bar.moveError": never;
@@ -2880,6 +2880,8 @@ export interface MessageValues {
   readonly "tabs.monogram.tip": { readonly "account": string | number; readonly "provider": string | number };
   readonly "tabs.releaseNotes.closeLabel": never;
   readonly "tabs.releaseNotes.title": never;
+  readonly "tabs.scheduledTasks.closeLabel": never;
+  readonly "tabs.scheduledTasks.title": never;
   readonly "tabs.subline.context": { readonly "pct": string | number };
   readonly "tabs.subline.contextTip": never;
   readonly "tabs.untitled": never;

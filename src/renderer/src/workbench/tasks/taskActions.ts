@@ -8,6 +8,12 @@ import { launchTaskKeepingFocus, type StartTaskDeps } from './startTask';
 import { useTaskStore } from './taskStore';
 import type { ScheduledRunsDeps } from './taskRunner';
 import { taskOfTab } from './taskView';
+import { SCHEDULED_TASKS_TAB_ID } from '../viewTabs';
+
+// Cierra la pestaña de «Tareas programadas» antes de abrir una conversación desde ella. Solo se llama desde la propia vista.
+export function closeScheduledTasksView(): void {
+  void useWorkbenchStore.getState().closeTab(SCHEDULED_TASKS_TAB_ID);
+}
 
 // Dependencias reales de `startTask`: el store de tareas y el del workbench, leídos en cada llamada.
 export function realStartTaskDeps(): StartTaskDeps {

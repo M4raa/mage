@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ARTIFACT_VIEWER_SESSION_ID, type AccountArtifacts, type ArtifactRel, type ArtifactSummary } from '@shared/artifactLibrary';
 import { useT } from '../../i18n/uiLanguage';
-import { useDialogA11y } from '../a11y/useDialogA11y';
 import { describeError } from '../describeError';
 import {
   filterArtifacts,
@@ -19,21 +18,17 @@ import {
   type MoreRequest,
 } from '../artifactsLibraryModel';
 import { artifactsSource } from '../artifactsSource';
+import { ARTIFACTS_LIBRARY_TAB_ID } from '../viewTabs';
 import { useWorkbenchStore } from '../workbenchStore';
 import { ArtifactsFilters, ArtifactsGrid, ListFailureLine, LoadMoreButton } from './ArtifactsGallery';
 import { ViewerPane, type ViewerErrorKind, type ViewerRequest } from './ArtifactsViewerPane';
 import { Icon } from './Icon';
-import { DIALOG_PANEL_CLASS, DIALOG_SCRIM_CLASS } from './dialogSkin';
 
-// Pantalla «Artifacts»: todos los artifacts de todas las cuentas de Claude por suscripción (los creados y los
+// Vista «Artifacts» (pestaña `mage:artifacts` del centro): todos los artifacts de todas las cuentas de Claude por suscripción (los creados y los
 // compartidos con cada una) en una galería de tarjetas con filtros, y el visor en un cajón a la derecha. El visor es el
 // navegador de Mage (la misma barra y la misma vista aislada) con el id reservado del visor y la sesión web de claude.ai
-// de la cuenta: no necesita ninguna conversación. Se abre desde el panel «Artifacts» («Todos los artifacts»).
-
-export function ArtifactsLibraryView(): React.JSX.Element | null {
-  const open = useWorkbenchStore((s) => s.artifactsLibraryOpen);
-  return open ? <ArtifactsLibraryDialog /> : null;
-}
+// de la cuenta: no necesita ninguna conversación. Se abre desde el panel «Artifacts» («Todos los artifacts») y se cierra con
+// la ✕ de su pestaña.
 
 type Load = { readonly kind: 'loading' } | { readonly kind: 'ready'; readonly entries: readonly AccountArtifacts[] } | { readonly kind: 'error'; readonly message: string };
 
@@ -144,37 +139,46 @@ function useViewer() {
   return { request, open, login, logout, close, openOutside };
 }
 
-function ArtifactsLibraryDialog(): React.JSX.Element {
-  const closeLibrary = useWorkbenchStore((s) => s.closeArtifactsLibrary);
-  const dialogRef = useDialogA11y({ onClose: closeLibrary });
+export function ArtifactsLibraryPane({ focused, split }: { readonly focused: boolean; readonly split: boolean }): React.JSX.Element {
+  const setActiveTab = useWorkbenchStore((s) => s.setActiveTab);
   const lists = useArtifactLists();
   const viewer = useViewer();
   const [filters, setFilters] = useState<ArtifactFilters>(NO_FILTERS);
   const data = useGalleryData(lists.load, filters);
-  // Cerrar la pantalla libera la vista del visor (y su partición).
+  // Cerrar la vista libera la vista del visor (y su partición).
   useEffect(() => () => void window.mage.browserClose(ARTIFACT_VIEWER_SESSION_ID).catch(warnClose), []);
   const current = viewer.request?.item ?? null;
+  // Mismo contrato que `ChatPane`: interactuar con el panel lo enfoca, y el panel enfocado es `activeTabId`.
+  const take = (): void => {
+    if (!focused) setActiveTab(ARTIFACTS_LIBRARY_TAB_ID);
+  };
   return (
-    <div className={`${DIALOG_SCRIM_CLASS} z-50 flex items-center justify-center`} onClick={closeLibrary}>
-      <div ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="artifacts-library-title" data-artifacts-library="true" onClick={(e) => e.stopPropagation()} className={`flex h-[min(90vh,900px)] w-[min(96vw,1400px)] flex-col overflow-hidden ${DIALOG_PANEL_CLASS}`}>
-        <LibraryHeader count={lists.load.kind === 'ready' ? { shown: data.shown.length, total: data.total } : null} onRefresh={lists.refresh} onClose={closeLibrary} />
-        <div className="flex min-h-0 flex-1">
-          <GalleryPane lists={lists} data={data} selectedKey={current === null ? null : itemKey(current)} onFilters={setFilters} onOpen={viewer.open} />
-          {viewer.request !== null && (
-            <aside className="flex w-[540px] max-w-[60%] flex-none border-l border-mg-border-subtle">
-              <ViewerPane
-                request={viewer.request}
-                onLogin={() => current !== null && viewer.login(current)}
-                onOpenAnyway={() => current !== null && viewer.open(current, true)}
-                onOpenOutside={() => current !== null && viewer.openOutside(current)}
-                onLogout={() => current !== null && viewer.logout(current)}
-                onClose={viewer.close}
-              />
-            </aside>
-          )}
-        </div>
+    <section
+      aria-labelledby="artifacts-library-title"
+      data-artifacts-library="true"
+      onMouseDownCapture={take}
+      onFocusCapture={take}
+      className={`relative flex min-h-0 min-w-0 flex-1 flex-col bg-mg-window ${
+        split ? (focused ? 'outline outline-1 -outline-offset-1 outline-mg-border-emph' : 'opacity-80') : ''
+      }`}
+    >
+      <LibraryHeader count={lists.load.kind === 'ready' ? { shown: data.shown.length, total: data.total } : null} onRefresh={lists.refresh} />
+      <div className="flex min-h-0 flex-1">
+        <GalleryPane lists={lists} data={data} selectedKey={current === null ? null : itemKey(current)} onFilters={setFilters} onOpen={viewer.open} />
+        {viewer.request !== null && (
+          <aside className="flex w-[540px] max-w-[60%] flex-none border-l border-mg-border-subtle">
+            <ViewerPane
+              request={viewer.request}
+              onLogin={() => current !== null && viewer.login(current)}
+              onOpenAnyway={() => current !== null && viewer.open(current, true)}
+              onOpenOutside={() => current !== null && viewer.openOutside(current)}
+              onLogout={() => current !== null && viewer.logout(current)}
+              onClose={viewer.close}
+            />
+          </aside>
+        )}
       </div>
-    </div>
+    </section>
   );
 }
 
@@ -212,19 +216,16 @@ interface LibraryCount {
   readonly total: number;
 }
 
-function LibraryHeader({ count, onRefresh, onClose }: { readonly count: LibraryCount | null; readonly onRefresh: () => void; readonly onClose: () => void }): React.JSX.Element {
+function LibraryHeader({ count, onRefresh }: { readonly count: LibraryCount | null; readonly onRefresh: () => void }): React.JSX.Element {
   const t = useT();
   return (
     <header className="flex items-center gap-[10px] border-b border-mg-border-subtle p-[12px_18px]">
-      <h2 id="artifacts-library-title" className="text-ui-2xl font-semibold text-mg-text">{t('artifactsLibrary.title')}</h2>
+      <h2 id="artifacts-library-title" className="text-ui-hero font-semibold text-mg-text">{t('artifactsLibrary.title')}</h2>
       {count !== null && <span data-artifacts-count className="text-ui-md text-mg-muted">{t('artifactsLibrary.countOf', { shown: count.shown, total: count.total })}</span>}
       <span className="flex-1" />
       <button data-artifacts-refresh onClick={onRefresh} className="flex items-center gap-[5px] rounded-mg-ctl border border-mg-border-emph px-[9px] py-[3px] text-ui-sm text-mg-body2 hover:bg-mg-hover">
         <Icon name="refresh" size={12} />
         {t('artifactsLibrary.refresh')}
-      </button>
-      <button onClick={onClose} aria-label={t('artifactsLibrary.close')} className="grid h-[24px] w-[24px] place-items-center rounded-mg-ctl text-mg-muted hover:bg-mg-hover hover:text-mg-body">
-        <Icon name="close" size={13} />
       </button>
     </header>
   );
