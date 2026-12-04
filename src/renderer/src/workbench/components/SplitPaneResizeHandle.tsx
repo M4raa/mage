@@ -1,21 +1,18 @@
 import { useEffect, useRef } from 'react';
 import { dragRatio } from '../splitLayout';
 
-// Divisor de resize entre los dos lados de una division del workspace (I11 — generaliza el split fijo
-// de Ronda 3 item 13). A diferencia de `dock/ZoneResizeHandle.tsx` (F6), que resizea una zona en PIXELES
-// contra el borde de la ventana, aqui el reparto es una FRACCION (0..1) del contenedor flex inmediato:
-// el propio arbol de paneles puede anidarse a cualquier profundidad, asi que no hay un "viewport" fijo
-// contra el que medir.
+// Divisor entre los dos lados de una división del workspace. A diferencia de `dock/ZoneResizeHandle.tsx`, que
+// redimensiona una zona en píxeles contra el borde de la ventana, aquí el reparto es una fracción (0..1) del
+// contenedor flex inmediato: el árbol de paneles puede anidarse a cualquier profundidad y no hay un viewport fijo.
 const MIN_RATIO = 0.1;
 const MAX_RATIO = 0.9;
 const RESIZE_STEP = 0.03;
 
-// Reparto en vivo durante el arrastre, misma restriccion de rendimiento que `ZoneResizeHandle` (F6): el
-// `pointermove` muta estas variables CSS sobre el contenedor de la division y NO despacha al store —
-// escribir el ratio en cada movimiento re-renderizaba el arbol entero de `ChatPane` a ritmo de raton. El
-// store se toca solo al soltar (y de inmediato en teclado, que ya es un paso por pulsacion). Son DOS
-// variables (y no `calc(1 - a)`) porque `flex-grow` es un <number>: dos numeros ya resueltos en JS no
-// dependen de que el motor acepte calc() en esa propiedad.
+// Reparto en vivo durante el arrastre, con la misma restricción que `ZoneResizeHandle`: el `pointermove` muta estas
+// variables CSS sobre el contenedor de la división y no despacha al store (escribir el ratio en cada movimiento
+// re-renderizaría el árbol entero de `ChatPane`). El store se toca solo al soltar (y de inmediato con teclado). Son
+// dos variables y no `calc(1 - a)` porque `flex-grow` es un <number>: dos números ya resueltos en JS no dependen de
+// que el motor acepte `calc()` en esa propiedad.
 export const SPLIT_A_VAR = '--split-a';
 export const SPLIT_B_VAR = '--split-b';
 
@@ -36,11 +33,10 @@ export interface SplitPaneResizeHandleProps {
 
 export function SplitPaneResizeHandle({ direction, ratio, containerRef, onCommit, ariaLabel }: SplitPaneResizeHandleProps): React.JSX.Element {
   const dragStartRef = useRef<{ readonly pos: number; readonly size: number; readonly ratio: number } | null>(null);
-  // Como soltar los listeners de `window` desde FUERA del gesto (auditoria B.1.3). Sin esto solo los
-  // quitaba `pointerup`, y hay dos caminos por los que ese `pointerup` no llega: desmontar el panel a
-  // media divisoria, y un `pointercancel` —que con `setPointerCapture` SUSTITUYE al `pointerup` cuando
-  // el navegador aborta el gesto (lapiz, tactil)—. En los dos quedaba el `pointermove` enganchado y,
-  // como `dragStartRef` seguia no nulo, mover el raton SIN boton pulsado seguia redimensionando.
+  // Suelta los listeners de `window` desde fuera del gesto. Solo `pointerup` los quitaba, y hay dos caminos por los
+  // que no llega: desmontar el panel a media divisoria y un `pointercancel` (con `setPointerCapture` sustituye al
+  // `pointerup` cuando el navegador aborta el gesto: lápiz, táctil). En los dos quedaba el `pointermove` enganchado
+  // y, con `dragStartRef` no nulo, mover el ratón sin botón pulsado seguía redimensionando.
   const detachRef = useRef<(() => void) | null>(null);
   useEffect(() => () => detachRef.current?.(), []);
   const clientPos = (e: { readonly clientX: number; readonly clientY: number }): number => (direction === 'row' ? e.clientX : e.clientY);
@@ -77,9 +73,9 @@ export function SplitPaneResizeHandle({ direction, ratio, containerRef, onCommit
       detach();
       if (dragging) onCommit(next);
     };
-    // Gesto ABORTADO: no se confirma el reparto, y hay que devolver las variables en vivo al ratio
-    // comprometido — las escribe `onMove` como estilo INLINE, asi que sin restaurarlas la division se
-    // quedaria pintada donde iba el arrastre mientras el store dice otra cosa.
+    // Gesto abortado: no se confirma el reparto y hay que devolver las variables en vivo al ratio comprometido
+    // (`onMove` las escribe como estilo inline); si no, la división quedaría pintada donde iba el arrastre mientras
+    // el store dice otra cosa.
     const onCancel = (): void => {
       detach();
       container.style.setProperty(SPLIT_A_VAR, `${ratio}`);
@@ -99,11 +95,10 @@ export function SplitPaneResizeHandle({ direction, ratio, containerRef, onCommit
     onCommit(Math.min(MAX_RATIO, Math.max(MIN_RATIO, ratio + (grows ? RESIZE_STEP : -RESIZE_STEP))));
   };
 
-  // Patron de VS Code (feedback del usuario, 2026-09-15: "no se ve y cuesta cogerla"): la LINEA sigue
-  // midiendo 1 px —es una divisoria, no una barra— pero la zona de AGARRE se extiende 3 px a cada lado
-  // con un `::after` transparente, que el hit-testing atribuye a este mismo elemento sin ocupar sitio en
-  // el flex (de ahi el `z-10`: el area invisible monta sobre los paneles vecinos). En hover/foco el
-  // `shadow` pinta 1 px extra a cada lado: se ve la divisoria sin mover ni un pixel del layout.
+  // Como en VS Code: la línea mide 1 px (es una divisoria, no una barra) pero la zona de agarre se extiende 3 px a
+  // cada lado con un `::after` transparente, que el hit-testing atribuye a este elemento sin ocupar sitio en el flex
+  // (de ahí el `z-10`: el área invisible monta sobre los paneles vecinos). En hover o foco el `shadow` pinta 1 px
+  // extra a cada lado sin mover un píxel del layout.
   const grabArea = direction === 'row' ? 'after:inset-y-0 after:-left-[3px] after:-right-[3px]' : 'after:inset-x-0 after:-top-[3px] after:-bottom-[3px]';
   return (
     <div

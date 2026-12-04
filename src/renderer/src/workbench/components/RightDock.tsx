@@ -11,16 +11,14 @@ import { PanelMoveMenu } from './dock/PanelMoveMenu';
 import { AddPanelMenu } from './dock/AddPanelMenu';
 import type { Anchor, PanelId, ZoneKey } from '@shared/panelLayout';
 
-// Ver LeftDock.tsx: sin `border-t` en la zona 'b' — el divisor de split ya pinta esa linea (item 6).
+// Ver LeftDock.tsx: sin `border-t` en la zona 'b'; el divisor de split ya pinta esa línea.
 const BORDER = 'border-l border-mg-border';
 const RIGHT_ANCHOR: Anchor = 'right';
 const BOTTOM_ANCHOR: Anchor = 'bottom';
 
-// Los PANES del borde derecho, separados de su stripe de iconos (2026-09-21). Van aparte porque en el
-// marco continuo no viven en la misma caja: los panes van DENTRO del hueco de la cascara
-// (`--mg-shell-gap`), como el resto de zonas, mientras que la stripe es parte del marco y toca la barra de
-// titulo y la de estado. Separarlos
-// no cuesta estado: `SplitZones` lo lee todo del store, no de `RightDock`.
+// Los panes del borde derecho, separados de su stripe de iconos: en el marco continuo no viven en la misma caja.
+// Separarlos no cuesta estado: `SplitZones` lo lee todo del store, no de `RightDock`. Ver
+// docs/arquitectura/interfaz.md#invariantes-y-trampas
 export function RightDockPanes(): React.JSX.Element {
   const t = useT();
   const stripe = usePanelLayoutStore((s) => s.layout.stripes.right);
@@ -41,14 +39,10 @@ export function RightDockPanes(): React.JSX.Element {
   );
 }
 
-// Borde derecho (F6, PLAN-F6-PANELES.md §3.2/§6/§7, ajustado con el feedback del usuario tras verlo en
-// vivo): igual estructura que LeftDock/AccountRail (stripe VERTICAL + un pane por zona ABIERTA, sin
-// pestañas propias — ver ZonePane.tsx), mas dos piezas que no son de un panel concreto:
-// - El punto de "permiso pendiente": antes decoraba la pestaña `permissions` (ya eliminada); ahora es
-//   un badge sobre SU ICONO en la stripe, dondequiera que este.
-// - La posicion "abajo" (2026-08-06, tercer grupo de `Stripe`): icono en ESTE borde, panel en el
-//   COMPARTIDO de abajo (bottom/b) — no en un pane de este borde. `BottomDock.tsx` ya no pinta su
-//   propio stripe de iconos: viven aqui y en AccountRail.tsx (bottom/a), uno por lado.
+// Borde derecho: stripe vertical y un pane por zona abierta, sin pestañas propias (ver ZonePane.tsx), más dos piezas
+// que no son de un panel concreto: el punto de «permiso pendiente», una marca sobre el icono del panel, dondequiera
+// que esté; y la posición «abajo» (tercer grupo de `Stripe`): icono en este borde y panel en el compartido de abajo
+// (bottom/b). `BottomDock` no pinta stripe propia: sus iconos viven aquí y en AccountRail (bottom/a).
 export function RightDock(): React.JSX.Element {
   const t = useT();
   const layout = usePanelLayoutStore((s) => s.layout);

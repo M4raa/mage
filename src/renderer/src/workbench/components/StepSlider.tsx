@@ -13,9 +13,9 @@ import {
   type StepSliderPlacement,
 } from '../stepSliderModel';
 
-// Selector de pasos (P-028 32/33): un chip con la etiqueta actual que abre un popover con un deslizador
-// de pasos —titulo, extremos y un punto por paso—. UN componente para modo de permiso y esfuerzo (en el
-// chat y en Ajustes). Misma estructura de popover que `Dropdown`: portal a body, Escape/clic fuera.
+// Selector de pasos: un chip con la etiqueta actual que abre un popover con un deslizador de pasos (título,
+// extremos y un punto por paso). Un componente para modo de permiso y esfuerzo, en el chat y en Ajustes. Misma
+// estructura de popover que `Dropdown`: portal a body, Escape o clic fuera.
 
 export interface StepSliderProps {
   readonly steps: readonly SliderStep[];

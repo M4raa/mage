@@ -3,7 +3,7 @@ import { motion, useAnimate, useReducedMotion } from 'motion/react';
 import { Icon, type IconName } from './Icon';
 import { EASE_ENTER, MOTION_S } from '../motionPresets';
 
-// Iconos con vida (Q-U4): `motion` sobre nuestros SVG. Solo `transform`; con movimiento reducido no se
+// Iconos con vida: `motion` sobre nuestros SVG. Solo `transform`; con movimiento reducido no se
 // mueve nada (a diferencia de las señales de estado, que sí se ralentizan en CSS).
 export type IconAnimation = 'swing' | 'pulse' | 'lift';
 

@@ -3,11 +3,10 @@ import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import { TOOLTIP_VARIANTS } from '../motionPresets';
 
-// Capa unica de tooltips (#8 de AJUSTES): sustituye los tooltips nativos del SO (lentos y feos) por
-// una burbuja tematizada. Funciona por DELEGACION de eventos sobre cualquier elemento con `data-tip`
-// (no hay que envolver cada control) y se posiciona con `position: fixed` (portal a body), asi NO lo
-// recortan los contenedores con overflow (rail, tabbar, sidebar). Se muestra al pasar el raton o al
-// enfocar por teclado, con un pequeno retardo; se oculta al salir, hacer scroll, click o Escape.
+// Capa única de tooltips: sustituye los tooltips nativos del SO por una burbuja tematizada. Funciona por delegación
+// de eventos sobre cualquier elemento con `data-tip` (no hay que envolver cada control) y se posiciona con
+// `position: fixed` (portal a body), así no la recortan los contenedores con overflow. Se muestra al pasar el ratón
+// o al enfocar por teclado, con un pequeño retardo; se oculta al salir, hacer scroll, hacer clic o con Escape.
 
 const SHOW_DELAY_MS = 350;
 const GAP = 8; // separacion vertical entre el control y la burbuja
@@ -105,10 +104,8 @@ export function TooltipLayer(): React.JSX.Element | null {
     };
   }, []);
 
-  // Clampar solo el CENTRO (versión anterior) dejaba la mitad de la burbuja fuera de la ventana cuando
-  // el control disparador estaba pegado a un borde y el texto era largo — bug reportado ("tooltips que
-  // se cortan en los bordes"). Ahora se mide el ancho/alto REAL ya renderizado y se clampan los CUATRO
-  // bordes de la caja, no solo su centro.
+  // Se mide el ancho y alto reales de la burbuja ya renderizada y se acotan los cuatro bordes de la caja: acotar
+  // solo el centro deja media burbuja fuera de la ventana si el control está pegado a un borde y el texto es largo.
   useLayoutEffect(() => {
     if (tip === null) {
       setRect(null);

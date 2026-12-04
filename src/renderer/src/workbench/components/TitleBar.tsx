@@ -18,14 +18,10 @@ const MAC_TRAFFIC_LIGHTS_WIDTH_PX = 78;
 
 const isMac = navigator.platform.toLowerCase().includes('mac');
 
-// Cabecera propia de la ventana. La barra nativa vive fuera del DOM y ningun tema podia alcanzarla;
-// esta es HTML normal, asi que hereda los tokens del tema como el resto de la app — incluidos los
-// importados de Open VSX.
-//
-// Los tres botones de sistema NO son DOM: los pinta el SO (franja `titleBarOverlay`), recoloreada en
-// caliente desde theme.ts. Por eso aqui se reserva su ancho a la derecha.
-// No hay barra de menus en la cabecera: el menu nativo de main (en macOS, el que da Cmd+Q y los roles
-// de copiar/pegar) y los atajos globales cubren lo que hacia.
+// Cabecera propia de la ventana: HTML normal, así que hereda los tokens del tema (también los importados de
+// Open VSX). Los tres botones de sistema no son DOM: los pinta el SO (franja `titleBarOverlay`), recoloreada en
+// caliente desde theme.ts; por eso aquí se reserva su ancho a la derecha. No hay barra de menús: el menú nativo de
+// main (en macOS, el que da Cmd+Q y los roles de copiar y pegar) y los atajos globales cubren lo que hacía.
 export function TitleBar(): React.JSX.Element {
   const t = useT();
   const openSettings = useWorkbenchStore((s) => s.openSettings);
@@ -46,17 +42,14 @@ export function TitleBar(): React.JSX.Element {
       } as React.CSSProperties}
       className="flex shrink-0 items-center gap-[10px] border-b border-mg-border bg-mg-rail text-ui-md text-mg-sec"
     >
-      {/* 2.9.a: el logo en lugar del texto "MAGE". Y desde 2026-09-07 es tambien el ACCESO a los
-          ajustes (peticion del usuario), que es lo que hace el icono de la esquina en tantas apps: el
-          engranaje del rail izquierdo desaparecio y esta es su unica puerta junto al menu y Ctrl+,.
-          Por eso pasa de imagen decorativa a boton, con su nombre accesible y su atajo en el tooltip. */}
+      {/* El logo es también el acceso a los ajustes (la otra puerta son el menú y Ctrl+,): por eso es un botón,
+          con su nombre accesible y su atajo en el tooltip. */}
       <button
         onClick={() => openSettings()}
         style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
         data-tip={t('app.titleBar.settingsTip')}
-        // El nombre lleva "Mage" a proposito: este control es el UNICO sitio de la ventana donde
-        // aparece el nombre de la app desde que el texto "MAGE" se sustituyo por el logo, y al
-        // convertirlo en boton de ajustes se perdio — lo canto la comprobacion de GUI, no el ojo.
+        // El nombre lleva «Mage» a propósito: es el único sitio de la ventana donde aparece el nombre de la app
+        // (lo cazó la comprobación de GUI).
         aria-label={t('app.titleBar.settingsLabel')}
         className="flex shrink-0 items-center rounded-[5px] p-[3px] text-mg-sec transition-colors duration-90 ease-out hover:bg-mg-hover hover:text-mg-body"
       >
@@ -97,13 +90,9 @@ function BackgroundCount(): React.JSX.Element | null {
   );
 }
 
-// Los dos botones que llevan a GitHub -idea y fallo-, pegados a la IZQUIERDA de los botones del SO.
-// No pueden ir entre ellos: esa franja la pinta Windows y aqui solo se reserva su ancho (ver
-// WINDOWS_CONTROLS_WIDTH_PX), asi que cualquier cosa dibujada debajo seria inalcanzable. Este es el
-// sitio mas cercano que existe.
-//
-// El estilo se comparte, y no es una abstraccion "por si acaso": son dos controles pegados que tienen
-// que verse identicos, y tenerlo escrito dos veces es como se despegan.
+// Los dos botones que llevan a GitHub (idea y fallo), pegados a la izquierda de los botones del SO. No pueden ir
+// entre ellos: esa franja la pinta Windows y aquí solo se reserva su ancho (WINDOWS_CONTROLS_WIDTH_PX). El estilo
+// se comparte: son dos controles pegados que deben verse idénticos.
 function TitleBarIssueButton({
   icon,
   tip,
@@ -129,8 +118,8 @@ function TitleBarIssueButton({
   );
 }
 
-// Aportar una idea. A diferencia del informe de fallo NO pide la version: `idea.yml` no tiene ese
-// campo, asi que no hay nada que prerrellenar y se ahorra el viaje por IPC (ver `buildIdeaUrl`).
+// A diferencia del informe de fallo, la idea no pide la versión: `idea.yml` no tiene ese campo y se ahorra el
+// viaje por IPC (ver `buildIdeaUrl`).
 function IdeaButton(): React.JSX.Element {
   const t = useT();
   return (
@@ -147,9 +136,8 @@ function IdeaButton(): React.JSX.Element {
   );
 }
 
-// La version se pide AL PULSAR, no al montar: `getAbout()` trae ademas el texto ENTERO de
-// THIRD-PARTY-NOTICES.txt (85 dependencias), y cruzar eso por IPC en cada arranque de la ventana para
-// leer un numero de version seria pagar un fichero por un dato. Aqui se paga solo quien informa.
+// La versión se pide al pulsar y no al montar: `getAbout()` trae además el texto entero de THIRD-PARTY-NOTICES.txt,
+// y cruzar eso por IPC en cada arranque de la ventana sería pagar un fichero por un número.
 function BugReportButton(): React.JSX.Element {
   const t = useT();
   const openReport = (): void => {
