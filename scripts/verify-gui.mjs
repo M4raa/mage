@@ -10675,7 +10675,7 @@ const CHECKS = [
         await page.locator('[data-chat-sidebar] [data-sidebar-search]').fill('');
         const fijar = await pinProjectFromSidebar(page, proyecto.id);
         await page.evaluate((id) => window.__mageDev.store.getState().togglePinnedConversation(id), sessionId);
-        const migrar = await migrateActiveToCodexWithGlyphs(page, fx.codexHome2);
+        const migrar = await migrateActiveToCodexWithGlyphs(page, fx.codexHome2, 'pinned');
         const conserva = await measureMigratedKeepsProjectAndPin(page, { origen: sessionId, projectId: proyecto.id });
         const ok = busqueda.ok && fijar.ok && migrar.ok && conserva.ok;
         return { ok, detail: JSON.stringify({ busqueda, fijar, migrar, conserva }) };
@@ -20657,30 +20657,40 @@ async function pinProjectFromSidebar(page, projectId) {
   return medido;
 }
 
+// Grupo del lateral de la pestaña activa («pinned», «project:<id>»…), o null si su fila no está pintada. Se evalúa en la
+// página (sin cierres): sirve a la espera y a la lectura.
+function activeTabSidebarGroup() {
+  const id = window.__mageDev.store.getState().activeTabId;
+  const grupo = document.querySelector(`[data-chat-sidebar] [data-sidebar-tab="${id}"]`)?.closest('[data-sidebar-group]') ?? null;
+  return grupo === null ? null : `${grupo.getAttribute('data-sidebar-group')}${grupo.getAttribute('data-chat-project') === null ? '' : `:${grupo.getAttribute('data-chat-project')}`}`;
+}
+
+// Lee el grupo del lateral de la pestaña activa tras esperar (con el tope de las acciones) a que sea `esperado`: el store
+// va por delante del DOM y el lateral repinta unos cientos de ms después. Si no llega, devuelve lo que haya (null o el
+// grupo equivocado) para que la comprobación falle midiendo lo mismo.
+async function readActiveTabSidebarGroup(page, esperado) {
+  await page.waitForFunction(`(${activeTabSidebarGroup})() === ${JSON.stringify(esperado)}`, undefined, { timeout: CONFIG.actionTimeoutMs }).catch(() => undefined);
+  return page.evaluate(activeTabSidebarGroup);
+}
+
 // Migra la conversación de Claude de la pestaña activa a la cuenta de Codex `codexHome`, mete una respuesta nueva por el
-// reductor real y mide el icono de cada respuesta (Claude la vieja, Codex la nueva) y el grupo del lateral de la pestaña.
-async function migrateActiveToCodexWithGlyphs(page, codexHome) {
+// reductor real y mide el icono de cada respuesta (Claude la vieja, Codex la nueva) y el grupo del lateral de la pestaña,
+// que ha de acabar en `grupoEsperado`.
+async function migrateActiveToCodexWithGlyphs(page, codexHome, grupoEsperado) {
   await page.evaluate(async (dest) => { const s = window.__mageDev.store.getState(); await s.continueInAccount(s.activeTabId, dest); }, codexHome);
   await page.waitForFunction((answer) => {
     const s = window.__mageDev.store.getState();
     const t = s.tabs.find((x) => x.id === s.activeTabId);
     return t?.provider === 'codex' && JSON.stringify(s.blocksByChat[t.id] ?? []).includes(answer);
   }, CONTINUE_IN_ANSWER, { timeout: CONFIG.actionTimeoutMs });
-  const tabId = await page.evaluate(() => {
+  await page.evaluate(() => {
     const dev = window.__mageDev;
     const id = dev.store.getState().activeTabId;
     dev.store.setState((s) => dev.reduceEvent(s, id, { kind: 'stream_delta', text: 'Respuesta de Codex tras migrar' }));
-    return id;
   });
   await page.waitForFunction(() => document.querySelectorAll('[data-chat-scroller] [data-provider-glyph]').length >= 2, undefined, { timeout: CONFIG.actionTimeoutMs }).catch(() => undefined);
-  const medido = await page.evaluate((tabId) => {
-    const fila = document.querySelector(`[data-chat-sidebar] [data-sidebar-tab="${tabId}"]`);
-    const grupo = fila?.closest('[data-sidebar-group]') ?? null;
-    return {
-      iconos: [...document.querySelectorAll('[data-chat-scroller] [data-provider-glyph]')].map((n) => n.getAttribute('data-provider-glyph')),
-      grupoTrasMigrar: grupo === null ? null : `${grupo.getAttribute('data-sidebar-group')}${grupo.getAttribute('data-chat-project') === null ? '' : `:${grupo.getAttribute('data-chat-project')}`}`,
-    };
-  }, tabId);
+  const medido = { iconos: await page.evaluate(() => [...document.querySelectorAll('[data-chat-scroller] [data-provider-glyph]')].map((n) => n.getAttribute('data-provider-glyph'))) };
+  medido.grupoTrasMigrar = await readActiveTabSidebarGroup(page, grupoEsperado);
   medido.ok = medido.iconos.length === 2 && medido.iconos[0] === 'claude' && medido.iconos[1] === 'codex';
   return medido;
 }
@@ -20689,21 +20699,16 @@ async function migrateActiveToCodexWithGlyphs(page, codexHome) {
 // «Fijadas» del lateral) y, al quitarle la chincheta, cae en su proyecto; y que en el disco el id nuevo sustituyó al viejo
 // en las fijadas y en el proyecto.
 async function measureMigratedKeepsProjectAndPin(page, { origen, projectId }) {
-  const leerLateral = () => page.evaluate(() => {
-    const s = window.__mageDev.store.getState();
-    const grupo = document.querySelector(`[data-chat-sidebar] [data-sidebar-tab="${s.activeTabId}"]`)?.closest('[data-sidebar-group]') ?? null;
-    return {
-      nuevo: s.tabs.find((t) => t.id === s.activeTabId)?.resumeSessionId ?? null,
-      grupo: grupo === null ? null : `${grupo.getAttribute('data-sidebar-group')}${grupo.getAttribute('data-chat-project') === null ? '' : `:${grupo.getAttribute('data-chat-project')}`}`,
-    };
-  });
   const leerDisco = (nuevo) => page.evaluate(async ({ nuevo, origen, projectId }) => {
     const ajustes = await window.mage.loadSettings();
     const ids = ajustes.chatProjects.find((p) => p.id === projectId)?.sessionIds ?? [];
     return { fijada: ajustes.pinnedConversations.includes(nuevo) && !ajustes.pinnedConversations.includes(origen), enProyecto: ids.includes(nuevo) && !ids.includes(origen) };
   }, { nuevo, origen, projectId });
-  const medido = { fijadaTrasMigrar: await leerLateral() };
-  const nuevo = medido.fijadaTrasMigrar.nuevo;
+  const nuevo = await page.evaluate(() => {
+    const s = window.__mageDev.store.getState();
+    return s.tabs.find((t) => t.id === s.activeTabId)?.resumeSessionId ?? null;
+  });
+  const medido = { fijadaTrasMigrar: { nuevo, grupo: await readActiveTabSidebarGroup(page, 'pinned') } };
   medido.disco = await leerDisco(nuevo);
   for (let intento = 0; intento < 10 && !(medido.disco.fijada && medido.disco.enProyecto); intento += 1) {
     await page.waitForTimeout(CONFIG.settleMs);
@@ -20711,12 +20716,7 @@ async function measureMigratedKeepsProjectAndPin(page, { origen, projectId }) {
   }
   await page.evaluate((id) => window.__mageDev.store.getState().togglePinnedConversation(id), nuevo);
   const proyecto = `project:${projectId}`;
-  await page.waitForFunction((esperado) => {
-    const id = window.__mageDev.store.getState().activeTabId;
-    const grupo = document.querySelector(`[data-chat-sidebar] [data-sidebar-tab="${id}"]`)?.closest('[data-sidebar-group]');
-    return `${grupo?.getAttribute('data-sidebar-group')}:${grupo?.getAttribute('data-chat-project')}` === esperado;
-  }, proyecto, { timeout: CONFIG.actionTimeoutMs }).catch(() => undefined);
-  medido.grupoSinFijar = (await leerLateral()).grupo;
+  medido.grupoSinFijar = await readActiveTabSidebarGroup(page, proyecto);
   medido.ok = nuevo !== null && nuevo !== origen && medido.fijadaTrasMigrar.grupo === 'pinned' && medido.disco.fijada && medido.disco.enProyecto && medido.grupoSinFijar === proyecto;
   return medido;
 }
