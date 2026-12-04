@@ -1312,7 +1312,7 @@ describe('pestaña nueva sin formulario', () => {
         providerId: 'claude',
         apiBilled: false,
         defaultModel: 'sonnet',
-        accent: { base: '#888', tint: '#888', bgActive: '#888', borderInactive: '#888' },
+        accent: { base: '#888', tint: '#888', bgActive: '#888', borderInactive: '#888', solid: '#888' },
         activity: 'idle',
         usage: { fiveHour: { pct: 0, label: '' }, weekly: { pct: 0, label: '' } },
         email: null,
@@ -3173,6 +3173,33 @@ describe('«Cuentas y consumo» como pestaña del centro', () => {
 
     // Assert
     expect(store.getState().splitLayout).toEqual({ kind: 'leaf', tabIds: ['a', 'mage:consumo'], activeTabId: 'mage:consumo' });
+  });
+
+  it('openAccountsUsage_withAccountId_selectsItsPage', () => {
+    // Arrange
+    const store = createWorkbenchStore(closingMage());
+    store.setState({ tabs: [tab('a')], activeTabId: 'a', splitLayout: singleLeaf('a') });
+
+    // Act
+    store.getState().openAccountsUsage('C:/cuentas/.claude-p');
+
+    // Assert
+    const s = store.getState();
+    expect(s.activeTabId).toBe('mage:consumo');
+    expect(s.viewStates['mage:consumo']?.accountId).toBe('C:/cuentas/.claude-p');
+  });
+
+  it('openAccountsUsage_withoutAccountId_keepsTheChosenAccount', () => {
+    // Arrange
+    const store = createWorkbenchStore(closingMage());
+    store.setState({ tabs: [tab('a')], activeTabId: 'a', splitLayout: singleLeaf('a') });
+    store.getState().patchViewState('mage:consumo', { accountId: 'x' });
+
+    // Act
+    store.getState().openAccountsUsage();
+
+    // Assert
+    expect(store.getState().viewStates['mage:consumo']?.accountId).toBe('x');
   });
 
   it('closeAllTabs_withAccountsView_closesIt', async () => {

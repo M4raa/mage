@@ -97,6 +97,11 @@ export interface MessageValues {
   readonly "accounts.menu.colorLabel": never;
   readonly "accounts.menu.delete": never;
   readonly "accounts.menu.manage": never;
+  readonly "accounts.quick.aria": never;
+  readonly "accounts.quick.manage": never;
+  readonly "accounts.quick.manageHint": never;
+  readonly "accounts.quick.switchTo": never;
+  readonly "accounts.quick.viewUsage": never;
   readonly "accounts.rail.addPanel": never;
   readonly "accounts.rail.zoneBottom": never;
   readonly "accounts.rail.zoneMiddle": never;
@@ -3029,13 +3034,13 @@ export interface MessageValues {
   readonly "usage.panel.noDataYet": never;
   readonly "usage.panel.noEmail": never;
   readonly "usage.panel.notLoggedIn": never;
-  readonly "usage.panel.perModel": never;
+  readonly "usage.panel.openAccountsUsage": never;
+  readonly "usage.panel.others": never;
   readonly "usage.panel.refresh": never;
-  readonly "usage.panel.window5h": never;
-  readonly "usage.panel.windowWeekly": never;
   readonly "usage.popover.apiNoTurns": never;
   readonly "usage.popover.apiTotals": { readonly "cost": string | number; readonly "tokens": string | number };
   readonly "usage.popover.noData": never;
+  readonly "usage.popover.openAccountsUsage": never;
   readonly "usage.popover.title": never;
   readonly "usage.popover.windowLine": { readonly "percent": string | number; readonly "reset": string | number };
   readonly "usage.view.noApiBilling": { readonly "amount": string | number };

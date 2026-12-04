@@ -526,7 +526,8 @@ export interface WorkbenchState extends PrState, PrActions, PrPanelStoreState, P
   openAddAccount: () => void;
   openSettings: (section?: string, intent?: SettingsIntent) => void;
   // «Cuentas y consumo» es una vista del centro: abrirla es activar su pestaña, y se cierra con `closeTab`.
-  openAccountsUsage: () => void;
+  // Abre «Cuentas y consumo»; con una cuenta, en su página (sin ella se queda la que estaba elegida).
+  openAccountsUsage: (accountId?: string) => void;
   // «Tareas programadas» y la biblioteca de Artifacts son vistas del centro como «Cuentas y consumo»: se cierran con `closeTab`.
   openScheduledTasks: (intent?: ScheduledTasksIntent) => void;
   openArtifactsLibrary: () => void;
@@ -2900,7 +2901,10 @@ export function createWorkbenchStore(mage: MageClient) {
     openAddAccount: () => set({ settingsOpen: true, settingsSection: 'accounts', settingsIntent: { kind: 'addAccount' } }),
     openSettings: (section, intent) => set({ settingsOpen: true, settingsSection: section ?? null, settingsIntent: intent ?? null }),
     closeSettings: () => set({ settingsOpen: false, settingsIntent: null }),
-    openAccountsUsage: () => get().setActiveTab(ACCOUNTS_USAGE_TAB_ID),
+    openAccountsUsage: (accountId) => {
+      if (accountId !== undefined) get().patchViewState(ACCOUNTS_USAGE_TAB_ID, { accountId });
+      get().setActiveTab(ACCOUNTS_USAGE_TAB_ID);
+    },
     openScheduledTasks: (intent) => {
       set({ scheduledTasksIntent: intent ?? null });
       get().setActiveTab(SCHEDULED_TASKS_TAB_ID);

@@ -1,5 +1,6 @@
 import { isSlashCommandText } from './conversationTitle';
-import type { ChatStatus } from './types';
+import type { Account, ChatStatus } from './types';
+import { canBeSelected } from './components/settings/accountsSectionModel';
 
 // Que hacer al pulsar otra cuenta en la cabecera con una conversacion abierta (P-026 2.7, D5/D6).
 // Antes solo cambiaba la cuenta activa y la conversacion se quedaba donde estaba, sin decir nada.
@@ -75,4 +76,13 @@ function isConversationBlock(block: BlockLike): boolean {
 
 export function hasConversationBlocks(blocks: readonly BlockLike[]): boolean {
   return blocks.some(isConversationBlock);
+}
+
+// Las cuentas del menú del avatar: la que está en uso primero y, detrás, las que se pueden elegir para lo nuevo (las de clave de
+// API no) sin las ocultas. Si la activa no está en la lista (aún sin cuentas descubiertas), el menú no tiene a quién enseñar.
+export function quickMenuEntries<T extends Pick<Account, 'id' | 'apiBilled'>>(accounts: readonly T[], activeAccountId: string, hiddenIds: readonly string[]): readonly T[] {
+  const hidden = new Set(hiddenIds);
+  const active = accounts.find((account) => account.id === activeAccountId);
+  const others = accounts.filter((account) => account.id !== activeAccountId && !hidden.has(account.id) && canBeSelected(account));
+  return active === undefined ? others : [active, ...others];
 }

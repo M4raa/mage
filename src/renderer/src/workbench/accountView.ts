@@ -109,6 +109,7 @@ function accentForIndex(index: number): Accent {
     tint: `var(--mg-accent-${i}-tint)`,
     bgActive: `var(--mg-accent-${i}-bg-active)`,
     borderInactive: `var(--mg-accent-${i}-border-inactive)`,
+    solid: `var(--mg-accent-${i}-solid)`,
   };
 }
 

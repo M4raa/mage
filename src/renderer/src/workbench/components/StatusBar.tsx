@@ -171,7 +171,7 @@ function AccountStatus({ account }: { readonly account: Account }): React.JSX.El
           tabIndex={0}
           role="button"
           data-tip={t('accountsUsage.openAria')}
-          onClick={openAccountsUsage}
+          onClick={() => openAccountsUsage()}
           onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openAccountsUsage(); } }}
           aria-label={account.apiBilled ? undefined : t('app.statusBar.windows', { fiveHour: fiveHour.pct, weekly: weekly.pct, reset: fiveHour.label })}
           className="inline-flex cursor-pointer items-center gap-[10px] hover:text-mg-body"

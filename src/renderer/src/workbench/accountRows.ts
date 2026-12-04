@@ -1,8 +1,7 @@
 import type { AgyUsageSnapshot, UsageInfo } from '@shared/usage';
 import type { DayKey, UsageHistory } from '@shared/usageHistory';
 import { computeAccountMetrics, type AccountMetrics } from './accountMetrics';
-import { accountTabSummary, windowsReadingOf, type AccountSpend, type AccountTabSummary, type WindowsReading } from './accountsUsageView';
-import type { Account } from './types';
+import { accountTabSummary, windowsReadingOf, type AccountSpend, type AccountTabSummary, type WindowsReading } from './accountsUsageView';import type { Account } from './types';
 import { budgetMeter } from './usageCharts';
 import { weeklyWarnPctOf } from './usageAccountModel';
 
@@ -45,6 +44,24 @@ export function buildAccountRows(input: AccountRowsInput): readonly AccountRow[]
     const spend = metrics === null ? null : spendOf(metrics.costMicroUsd, planPriceMicroUsd, input.period.length);
     return { account, reading, cap, hidden: hiddenIds.has(account.id), metrics, spend, summary: accountTabSummary(account, reading, spend, cap) };
   });
+}
+
+// Las filas sin historial, para lo que no pasa por el periodo (panel Uso, emergente y menú del avatar). Una cuenta de clave de API
+// enseña lo que Mage midió en sus turnos (el total de su último reparto), no el gasto de un periodo, que pide el historial.
+export function buildLiveAccountRows(input: Omit<AccountRowsInput, 'history' | 'period' | 'planPriceByAccount'>): readonly AccountRow[] {
+  return buildAccountRows({ ...input, planPriceByAccount: {}, history: null, period: [] }).map((row) => withMeasuredSpend(row, input.usageByAccount[row.account.id] ?? null));
+}
+
+// La cuenta en uso y, aparte, las demás que se enseñan (sin las ocultas: se reactivan desde Ajustes › Cuentas).
+export function splitActiveRow(rows: readonly AccountRow[], activeAccountId: string): { readonly active: AccountRow | undefined; readonly others: readonly AccountRow[] } {
+  return { active: rows.find((row) => row.account.id === activeAccountId), others: rows.filter((row) => row.account.id !== activeAccountId && !row.hidden) };
+}
+
+function withMeasuredSpend(row: AccountRow, info: UsageInfo | null): AccountRow {
+  const totals = info?.apiUsage?.totals;
+  if (!row.account.apiBilled || totals === undefined) return row;
+  const spend: AccountSpend = { costMicroUsd: totals.costMicroUsd, budgetMicroUsd: null };
+  return { ...row, spend, summary: accountTabSummary(row.account, row.reading, spend, row.cap) };
 }
 
 // Lo gastado y su presupuesto del periodo (el precio mensual prorrateado por días), o null si no hay precio indicado.

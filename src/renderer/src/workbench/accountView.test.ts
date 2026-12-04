@@ -102,6 +102,10 @@ describe('accentos elegidos por el usuario (PERS-3) y marca de proveedor (P-028,
     expect(toAccountView(info({}), 4).accent.base).toBe('var(--mg-accent-4-base)');
   });
 
+  it('toAccountView_conOverride_acentoLlevaSuFondoMacizo', () => {
+    expect(toAccountView(info({}), 4).accent.solid).toBe('var(--mg-accent-4-solid)');
+  });
+
   it('applyAccentOverrides_soloCambiaLasCuentasConColorPropio', () => {
     const accounts = [toAccountView(info({ configDir: '/h/.claude' })), toAccountView(info({ configDir: '/h/.claude-p' }))];
 

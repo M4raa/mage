@@ -47,15 +47,16 @@ export function WindowTimeline({ kind, pct, resetsAt, now, accent, capPct }: Win
 function TimelineHeader({ label, cap, usedPct }: { readonly label: string; readonly cap: number | undefined; readonly usedPct: number }): React.JSX.Element {
   const t = useT();
   return (
-    <div className="mb-[12px] flex items-baseline gap-[8px]">
-      <span className="text-ui-md text-mg-sec">{label}</span>
+    // `flex-wrap` y textos sin partir: en el panel Uso (≈250 px) el porcentaje baja a su línea en vez de partir las palabras.
+    <div className="mb-[12px] flex flex-wrap items-baseline gap-x-[8px] gap-y-[2px]">
+      <span className="whitespace-nowrap text-ui-md text-mg-sec">{label}</span>
       {cap !== undefined && (
-        <span className="flex items-center gap-[5px] text-ui-sm text-mg-warn-text">
+        <span className="flex items-center gap-[5px] whitespace-nowrap text-ui-sm text-mg-warn-text">
           <i aria-hidden="true" className="h-[10px] w-0 border-l-2 border-dashed border-mg-text" />
           {t('accountsUsage.timeline.cap', { pct: cap })}
         </span>
       )}
-      <span className="ml-auto text-ui-title font-semibold tabular-nums text-mg-text">{t('accountsUsage.remaining.used', { pct: usedPct })}</span>
+      <span className="ml-auto whitespace-nowrap text-ui-title font-semibold tabular-nums text-mg-text">{t('accountsUsage.remaining.used', { pct: usedPct })}</span>
     </div>
   );
 }

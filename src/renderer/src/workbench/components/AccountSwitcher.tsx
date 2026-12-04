@@ -5,6 +5,8 @@ import { visibleAccounts } from '../accountView';
 import type { Account } from '../types';
 import { loginDot, loginLabel } from './accountBadge';
 import { AccountMenu } from './AccountMenu';
+import { AccountMonogram } from './AccountMonogram';
+import { AccountQuickMenu, type QuickMenuAnchor } from './AccountQuickMenu';
 import { useT } from '../../i18n/uiLanguage';
 
 // Selector de cuenta de la CABECERA (peticion del usuario). Antes vivia en la columna izquierda a
@@ -22,13 +24,15 @@ export function AccountSwitcher({ orientation }: { readonly orientation: 'horizo
   const allAccounts = useWorkbenchStore((s) => s.accounts);
   const activeAccountId = useWorkbenchStore((s) => s.activeAccountId);
   const hidden = useWorkbenchStore((s) => s.settings.hiddenAccounts);
-  // Las ocultas no salen aquí (P-038 V16); se reactivan desde «Cuentas y consumo».
+  // Las ocultas no salen aquí; se reactivan desde Ajustes › Cuentas.
   const accounts = useMemo(() => visibleAccounts(allAccounts, hidden, activeAccountId), [allAccounts, hidden, activeAccountId]);
   // Con una conversacion abierta de otra cuenta no basta con cambiar la activa (P-026 2.7).
   const requestAccountSwitch = useWorkbenchStore((s) => s.requestAccountSwitch);
   const openAddAccount = useWorkbenchStore((s) => s.openAddAccount);
   // Menu contextual del avatar: lleva a Ajustes › Cuentas.
   const [menu, setMenu] = useState<{ readonly account: Account; readonly x: number; readonly y: number } | null>(null);
+  // Menú del avatar (cuenta en uso, «Cambiar a», consumo y gestión), anclado a la píldora de la cabecera.
+  const [quick, setQuick] = useState<QuickMenuAnchor | null>(null);
   const t = useT();
 
   // Sin cuentas descubiertas todavia no se pinta nada: un grupo con solo "＋" en la cabecera es ruido
@@ -54,15 +58,12 @@ export function AccountSwitcher({ orientation }: { readonly orientation: 'horizo
       >
         ＋
       </button>
-      {accounts.map((account) => (
-        <CompactAccount
-          key={account.id}
-          account={account}
-          active={account.id === activeAccountId}
-          onClick={() => requestAccountSwitch(account.id)}
-          onContextMenu={(x, y) => setMenu({ account, x, y })}
-        />
-      ))}
+      {accounts.map((account) => {
+        const props = { account, onContextMenu: (x: number, y: number) => setMenu({ account, x, y }) };
+        // En la cabecera la cuenta en uso es una píldora con su nombre que abre el menú del avatar; en la tira, un monograma más.
+        if (orientation === 'horizontal' && account.id === activeAccountId) return <ActivePill key={account.id} {...props} menuOpen={quick !== null} onOpen={setQuick} />;
+        return <CompactAccount key={account.id} {...props} active={account.id === activeAccountId} onClick={() => requestAccountSwitch(account.id)} />;
+      })}
       <AnimatePresence>
         {menu !== null && (
           <AccountMenu
@@ -73,6 +74,7 @@ export function AccountSwitcher({ orientation }: { readonly orientation: 'horizo
             onClose={() => setMenu(null)}
           />
         )}
+        {quick !== null && <AccountQuickMenu key="account-quick-menu" anchor={quick} onClose={() => setQuick(null)} />}
       </AnimatePresence>
     </div>
   );
@@ -84,9 +86,29 @@ export function AccountSwitcher({ orientation }: { readonly orientation: 'horizo
 // alineada — dos alturas distintas en 32 px se ven como un error de maquetacion.
 const SIZE = 'h-[26px] w-[26px]';
 
-// Misma semantica visual que el avatar del rail (acento de la cuenta, punto de login) a escala de
-// cabecera. El borde de la activa se mantiene en 2 px: es lo unico que dice de un vistazo cual esta
-// seleccionada, y a 1 px es indistinguible del resto.
+// Atajo de teclado del menú contextual del avatar: Shift+F10 o la tecla de menú (contrato de pestañas e iconos del dock).
+function openContextMenuFromKey(e: React.KeyboardEvent<HTMLButtonElement>, onContextMenu: (x: number, y: number) => void): void {
+  if (e.key !== 'ContextMenu' && !(e.key === 'F10' && e.shiftKey)) return;
+  e.preventDefault();
+  const rect = e.currentTarget.getBoundingClientRect();
+  onContextMenu(rect.left, rect.bottom);
+}
+
+function LoginDot({ account }: { readonly account: Account }): React.JSX.Element {
+  const dot = loginDot(account);
+  return (
+    <span
+      aria-hidden="true"
+      className={`absolute -bottom-[2px] -right-[2px] h-[8px] w-[8px] rounded-full border-2 border-mg-rail ${dot.className}`}
+      style={dot.style}
+    />
+  );
+}
+
+// Misma semantica visual que el avatar del rail (monograma macizo del color de la cuenta, punto de login) a escala de
+// cabecera. La activa lleva un aro de 2 px: es lo unico que dice de un vistazo cual esta seleccionada, y a 1 px es
+// indistinguible del resto. El hover no puede ser `hover:bg-*` (el fondo lo fija el acento por `style`): va con el brillo
+// y la opacidad, que funcionan igual en la activa (a opacidad plena) y en las inactivas (al 70 %).
 function CompactAccount({
   account,
   active,
@@ -98,13 +120,8 @@ function CompactAccount({
   readonly onClick: () => void;
   readonly onContextMenu: (x: number, y: number) => void;
 }): React.JSX.Element {
-  const { accent } = account;
   const t = useT();
-  const style: React.CSSProperties = active
-    ? { border: `2px solid ${accent.base}`, background: accent.bgActive, color: accent.tint }
-    : { border: `1px solid ${accent.borderInactive}`, color: accent.tint, opacity: 0.85 };
-
-  const dot = loginDot(account);
+  const style: React.CSSProperties = { background: account.accent.solid, ...(active ? { outline: `2px solid ${account.accent.base}`, outlineOffset: 1 } : { opacity: 0.7 }) };
   return (
     <button
       onClick={onClick}
@@ -112,29 +129,56 @@ function CompactAccount({
         e.preventDefault();
         onContextMenu(e.clientX, e.clientY);
       }}
-      // Shift+F10 / tecla de menu: el mismo menu sin raton (contrato de pestañas e iconos del dock).
-      onKeyDown={(e) => {
-        if (e.key !== 'ContextMenu' && !(e.key === 'F10' && e.shiftKey)) return;
-        e.preventDefault();
-        const rect = e.currentTarget.getBoundingClientRect();
-        onContextMenu(rect.left, rect.bottom);
-      }}
+      onKeyDown={(e) => openContextMenuFromKey(e, onContextMenu)}
       style={style}
       aria-pressed={active}
-      // El hover faltaba (reporte del usuario). No puede ser `hover:bg-*`: el fondo lo fija el acento
-      // de la cuenta por `style`, y una utilidad de Tailwind no gana a un estilo en linea. Se resuelve
-      // con lo que SI queda libre — el brillo y la opacidad—, que ademas funciona igual en la activa
-      // (que ya va a opacidad plena) y en las inactivas (que van al 85 %).
-      className={`relative flex shrink-0 items-center justify-center rounded-mg-ctl text-ui-md font-bold transition-[filter,opacity] duration-150 ease-out hover:!opacity-100 hover:brightness-125 ${SIZE}`}
+      className={`relative flex shrink-0 items-center justify-center rounded-mg-ctl text-ui-md font-bold text-mg-monogram-ink transition-[filter,opacity] duration-150 ease-out hover:!opacity-100 hover:brightness-110 ${SIZE}`}
       data-tip={`${account.alias} · ${account.provider} · ${loginLabel(account)}`}
       aria-label={t('accounts.switcher.accountAria', { alias: account.alias, provider: account.provider, login: loginLabel(account) })}
     >
       {account.monogram}
-      <span
-        aria-hidden="true"
-        className={`absolute -bottom-[2px] -right-[2px] h-[8px] w-[8px] rounded-full border-2 border-mg-rail ${dot.className}`}
-        style={dot.style}
-      />
+      <LoginDot account={account} />
+    </button>
+  );
+}
+
+// La cuenta en uso en la cabecera: su monograma, su nombre y ▾. Abre el menú del avatar; el clic derecho sigue dando el menú
+// contextual de gestión como en las demás.
+function ActivePill({
+  account,
+  menuOpen,
+  onOpen,
+  onContextMenu,
+}: {
+  readonly account: Account;
+  readonly menuOpen: boolean;
+  readonly onOpen: (anchor: QuickMenuAnchor) => void;
+  readonly onContextMenu: (x: number, y: number) => void;
+}): React.JSX.Element {
+  const t = useT();
+  return (
+    <button
+      onClick={(e) => {
+        const rect = e.currentTarget.getBoundingClientRect();
+        onOpen({ left: rect.left, bottom: rect.bottom });
+      }}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        onContextMenu(e.clientX, e.clientY);
+      }}
+      onKeyDown={(e) => openContextMenuFromKey(e, onContextMenu)}
+      style={{ border: `2px solid ${account.accent.base}` }}
+      aria-pressed
+      aria-haspopup="menu"
+      aria-expanded={menuOpen}
+      className="relative flex h-[26px] shrink-0 items-center gap-[6px] rounded-mg-ctl bg-mg-sel pl-[4px] pr-[7px] text-ui-md font-medium text-mg-text transition-[filter] duration-150 ease-out hover:brightness-110"
+      data-tip={`${account.alias} · ${account.provider} · ${loginLabel(account)}`}
+      aria-label={t('accounts.switcher.accountAria', { alias: account.alias, provider: account.provider, login: loginLabel(account) })}
+    >
+      <AccountMonogram account={account} size="xs" />
+      <span className="max-w-[140px] truncate">{account.alias}</span>
+      <span aria-hidden="true" className="text-mg-muted">▾</span>
+      <LoginDot account={account} />
     </button>
   );
 }

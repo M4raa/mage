@@ -2803,7 +2803,8 @@ const CHECKS = [
     },
   },
   {
-    // El uso general (popover de la barra de abajo) lista TODAS las cuentas, y la de agy con su /usage.
+    // El uso general (popover de la barra de abajo) lista TODAS las cuentas, y la de agy con su /usage: sus dos ventanas
+    // (el grupo más gastado de cada una) en la línea de una cuenta que no está en uso.
     name: 'E: el uso general de la barra de abajo enseña el uso de la cuenta de agy',
     async run(page) {
       await seedAgyAccount(page);
@@ -2811,10 +2812,11 @@ const CHECKS = [
       await page.waitForTimeout(CONFIG.settleMs * 2);
       const medido = await page.evaluate(() => {
         const fila = document.querySelector('[data-usage-popover="true"] [data-usage-account="agy de prueba"]');
-        return { fila: fila !== null, ventanas: fila?.querySelectorAll('[data-usage-window]').length ?? 0,
-          sinDato: (fila?.textContent ?? '').includes(window.__mageDev.t('usage.popover.noData')) };
+        const linea = fila?.querySelector('[data-usage-line]') ?? null;
+        return { fila: fila !== null, linea: (linea?.textContent ?? '').trim(), estado: linea?.querySelector('[data-tab-state]')?.getAttribute('data-tab-state') ?? null };
       });
-      return { ok: medido.fila && medido.ventanas === 4 && !medido.sinDato, detail: JSON.stringify(medido) };
+      const dosVentanas = /\d+ %.*\d+ %/.test(medido.linea);
+      return { ok: medido.fila && dosVentanas && medido.estado !== 'noData', detail: JSON.stringify(medido) };
     },
   },
   {
@@ -3175,9 +3177,10 @@ const CHECKS = [
         tokens: panel.textContent?.includes('Tokens: 11') ?? false,
         // U16: en castellano el decimal es coma
         cost: /\$0[.,]000019/.test(panel.textContent ?? ''),
-        windows: panel.textContent?.includes(window.__mageDev.t('usage.panel.window5h')) ?? false,
+        // Sin ventanas de suscripción: ni una línea de tiempo de 5 h o semanal.
+        windows: panel.querySelectorAll('[data-window-timeline]').length,
       }));
-      return { ok: measured.api === 1 && measured.tokens && measured.cost && !measured.windows, detail: JSON.stringify(measured) };
+      return { ok: measured.api === 1 && measured.tokens && measured.cost && measured.windows === 0, detail: JSON.stringify(measured) };
     },
   },
   {
@@ -6045,9 +6048,10 @@ const CHECKS = [
     },
   },
   {
-    // P-028, punto 22: el popover de uso se titula «Uso general» y, por cuenta, o bien dice «sin dato»
-    // o bien trae las DOS ventanas con su reset (5 h y 7 d). Nunca un 0 % de relleno.
-    name: '22: popover «Uso general» con 5 h y 7 d y su reset por cuenta',
+    // El popover de uso se titula «Uso general» y pone arriba la cuenta en uso: o bien dice «sin dato» o bien trae sus DOS
+    // medidores con su reset (5 h y 7 d, el semanal con la raya del tope) y, debajo, las demás cuentas en una línea cada una
+    // y el pie que lleva a «Cuentas y consumo». Nunca un 0 % de relleno.
+    name: '22: popover «Uso general» con la cuenta en uso con 5 h y 7 d y su reset, y las demás en una línea',
     async run(page) {
       const disparador = page.locator('[data-usage-summary]').first();
       if ((await disparador.count()) === 0) return { ok: false, detail: 'sin indicador de uso en la barra' };
@@ -6056,14 +6060,18 @@ const CHECKS = [
       const medido = await page.evaluate(() => {
         const pop = document.querySelector('[data-usage-popover="true"]');
         const filas = [...(pop?.querySelectorAll('[data-usage-account]') ?? [])].map((f) => ({
-          sinDato: (f.textContent ?? '').includes(window.__mageDev.t('usage.popover.noData')),
+          activa: f.hasAttribute('data-usage-active'),
+          linea: f.querySelector('[data-usage-line]') !== null,
           ventanas: [...f.querySelectorAll('[data-usage-window]')].map((w) => (w.textContent ?? '').trim()),
         }));
-        return { titulo: (pop?.textContent ?? '').includes(window.__mageDev.t('usage.popover.title')), filas };
+        return { titulo: pop?.getAttribute('aria-label') === window.__mageDev.t('usage.popover.title'), filas, pie: pop?.querySelectorAll('footer button').length ?? 0 };
       });
       await page.mouse.move(0, 0);
-      const filasOk = medido.filas.every((f) => f.sinDato || ([2, 4].includes(f.ventanas.length) && f.ventanas.every((t) => t.includes(uiSegment('usage.popover.windowLine', 1)))));
-      return { ok: medido.titulo && medido.filas.length > 0 && filasOk, detail: JSON.stringify(medido) };
+      const [primera, ...resto] = medido.filas;
+      const activaOk = primera !== undefined && primera.activa && !primera.linea
+        && (primera.ventanas.length === 0 || (primera.ventanas.length === 2 && primera.ventanas.every((t) => t.includes(uiSegment('usage.popover.windowLine', 1)))));
+      const restoOk = resto.every((f) => !f.activa && f.linea && f.ventanas.length === 0);
+      return { ok: medido.titulo && medido.pie === 1 && activaOk && restoOk, detail: JSON.stringify(medido) };
     },
   },
   {
@@ -9933,7 +9941,7 @@ const CHECKS = [
           const dev = window.__mageDev;
           if (dev === undefined) throw new Error('window.__mageDev no existe (¿la app no esta en modo desarrollo?)');
           const ventana = { pct: 12, label: '1 h 24 m' };
-          const accent = { base: '#8a8a8a', tint: '#bdbdbd', bgActive: '#2a2a2a', borderInactive: '#3a3a3a' };
+          const accent = { base: '#8a8a8a', tint: '#bdbdbd', bgActive: '#2a2a2a', borderInactive: '#3a3a3a', solid: '#8a8a8a' };
           dev.store.setState({
             accounts: Array.from({ length: total }, (_, i) => ({
               id: `C:/fake/.claude-${i}`,
@@ -10009,7 +10017,7 @@ const CHECKS = [
         if (dev === undefined) throw new Error('window.__mageDev no existe (¿la app no esta en modo desarrollo?)');
         const tabId = dev.store.getState().activeTabId;
         const cuentaDelChat = dev.store.getState().tabs.find((t) => t.id === tabId)?.accountId ?? '';
-        const accent = { base: '#8a8a8a', tint: '#bdbdbd', bgActive: '#2a2a2a', borderInactive: '#3a3a3a' };
+        const accent = { base: '#8a8a8a', tint: '#bdbdbd', bgActive: '#2a2a2a', borderInactive: '#3a3a3a', solid: '#8a8a8a' };
         const ventana = { pct: 12, label: '1 h 24 m' };
         const cuenta = (id, alias, loginStatus) => ({
           id, alias, monogram: alias[0].toUpperCase(), provider: 'Claude', defaultModel: 'sonnet', accent,
@@ -12566,9 +12574,14 @@ const CHECKS = [
           desplazado: Math.round(node.scrollTop),
           visible: getComputedStyle(node.parentElement).opacity === '1',
           dentroDeLaVentana: node.getBoundingClientRect().top >= 0,
+          // La cuenta en uso va arriba y las demás (las 24 sembradas) en una línea cada una.
+          primeraActiva: node.querySelector('[data-usage-account]')?.hasAttribute('data-usage-active') ?? false,
+          enLinea: node.querySelectorAll('[data-usage-account]:not([data-usage-active]) [data-usage-line]').length,
+          conPie: node.querySelectorAll('footer button').length === 1,
         }));
         await page.mouse.move(0, 0);
-        const ok = medido.alto <= medido.ventana * 0.7 + 1 && medido.dentroDeLaVentana && medido.desplazado > 0 && medido.visible;
+        const ok = medido.alto <= medido.ventana * 0.7 + 1 && medido.dentroDeLaVentana && medido.desplazado > 0 && medido.visible
+          && medido.primeraActiva && medido.enLinea >= 24 && medido.conPie;
         return { ok, detail: JSON.stringify(medido) };
       } finally {
         await page.evaluate((estado) => window.__mageDev.store.setState(estado), previo);
@@ -12859,6 +12872,57 @@ const CHECKS = [
           delete window.__vgPaginaPrevio;
         });
         await page.locator('[data-accounts-usage]').waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+      }
+    },
+  },
+  {
+    // El menú del avatar: la píldora de la cuenta en uso (cabecera) abre un menú con esa cuenta y sus dos ventanas (la semanal
+    // con la raya del tope), «Cambiar a» con las demás suscripciones y su uso en una línea, «Ver el consumo» (activa la pestaña de
+    // «Cuentas y consumo») y «Gestionar cuentas…» (abre Ajustes › Cuentas). Mira además el panel Uso (las dos líneas de tiempo, las
+    // demás cuentas y el pie; pulsar una abre su página) y el emergente de la barra de estado. Siembra las ventanas de dos
+    // suscripciones de Claude de prueba y no pulsa «Cambiar a»: mover una conversación toca el disco de las cuentas. Restaura
+    // cuentas, ventanas, ubicación de los avatares, paneles y pestañas.
+    name: 'Avatar: el menú de la cuenta enseña el uso de cada una y lleva a Cuentas y consumo y a Ajustes › Cuentas',
+    async run(page, { runDir }) {
+      const siembra = await page.evaluate(() => {
+        const s = window.__mageDev.store.getState();
+        const claude = s.accounts.filter((a) => a.providerId === 'claude' && !a.apiBilled).slice(0, 2);
+        if (claude.length < 2) return { cuentas: claude.map((a) => a.id) };
+        window.__vgAvatarPrevio = { refreshUsage: s.refreshUsage, usageByAccount: s.usageByAccount, accounts: s.accounts, activeAccountId: s.activeAccountId, placement: s.settings.accountAvatarsPlacement };
+        const ventana = (utilization, horas) => ({ utilization, resetsAt: Date.now() + horas * 3_600_000 });
+        const uso = (cinco, semana) => ({ fiveHour: ventana(cinco, 2), sevenDay: ventana(semana, 72), limits: [], apiCreditsMinor: null, fetchedAt: Date.now() });
+        const [a, b] = claude;
+        window.__mageDev.store.setState({
+          refreshUsage: async () => undefined,
+          accounts: s.accounts.map((x) => (x.id === a.id || x.id === b.id ? { ...x, loginStatus: 'logged_in' } : x)),
+          activeAccountId: a.id,
+          usageByAccount: { ...s.usageByAccount, [a.id]: uso(90, 40), [b.id]: uso(10, 20) },
+        });
+        s.setAccountAvatarsPlacement('top');
+        return { cuentas: [a.id, b.id] };
+      });
+      if (siembra.cuentas.length < 2) return { ok: false, detail: `Hacen falta dos suscripciones de Claude de prueba: ${JSON.stringify(siembra.cuentas)}` };
+      const medido = {};
+      try {
+        Object.assign(medido, await measureAvatarMenu(page, runDir, siembra.cuentas));
+        Object.assign(medido, await measureUsageSurfaces(page, runDir, siembra.cuentas));
+        const ok = medido.pastillas === 1 && medido.tiraSolidos && medido.expandido === 'true' && medido.activaId === siembra.cuentas[0] && medido.ventanas === 2 && medido.topeSemanal
+          && medido.filas === medido.esperadas && medido.filas >= 1 && medido.lineas === medido.filas && /10.*20/.test(medido.lineaB) && medido.pestanaTrasConsumo === 'mage:consumo'
+          && medido.ajustesEnCuentas && medido.panelLineas === 2 && medido.panelOtras >= 1 && medido.panelPie === 1 && medido.panelAbreSuPagina.tab === 'mage:consumo' && medido.panelAbreSuPagina.cuenta === siembra.cuentas[1]
+          && medido.emergenteActiva && medido.emergenteLineas >= 1;
+        return { ok, detail: JSON.stringify(medido) };
+      } finally {
+        await page.evaluate(async () => {
+          const store = window.__mageDev.store;
+          store.getState().closeSettings();
+          await store.getState().closeTab('mage:consumo');
+          const p = window.__vgAvatarPrevio;
+          if (p === undefined) return;
+          store.setState({ refreshUsage: p.refreshUsage, usageByAccount: p.usageByAccount, accounts: p.accounts, activeAccountId: p.activeAccountId });
+          store.getState().setAccountAvatarsPlacement(p.placement);
+          delete window.__vgAvatarPrevio;
+        });
+        await page.locator(`${MODAL}[aria-labelledby="settings-title"]`).waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
       }
     },
   },
@@ -18164,6 +18228,101 @@ async function manageFromAvatar(page, lista) {
   await elegida.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
   const seccionAbierta = (await page.locator('#settings-tab-accounts').getAttribute('aria-selected')) === 'true';
   return { opcionesMenu, gruposDeColor, seccionAbierta, cuentaElegida: await elegida.count() };
+}
+
+// Abre el menú del avatar desde la píldora de la cabecera y mide: la cuenta en uso con sus dos ventanas y la raya del tope, las
+// filas de «Cambiar a» con su uso en una línea, «Ver el consumo» (activa su pestaña) y «Gestionar cuentas…» (Ajustes › Cuentas).
+// Deja Ajustes abierto: lo cierra quien llama. `ids` son las dos cuentas sembradas (la primera en uso).
+async function measureAvatarMenu(page, runDir, ids) {
+  const pastilla = page.locator('[data-account-switcher="horizontal"] button[aria-haspopup="menu"]');
+  const menu = page.locator('[data-account-quick-menu="true"]');
+  const medido = { pastillas: await pastilla.count() };
+  await page.locator('[data-titlebar]').screenshot({ path: path.join(runDir, 'avatar-cabecera.png') });
+  medido.tiraSolidos = await measureRailAvatars(page, runDir);
+  await pastilla.click();
+  await menu.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+  medido.expandido = await pastilla.getAttribute('aria-expanded');
+  Object.assign(medido, await page.evaluate((idB) => {
+    const s = window.__mageDev.store.getState();
+    const activa = document.querySelector('[data-account-quick-menu] [data-quick-active]');
+    const filas = [...document.querySelectorAll('[data-account-quick-menu] [data-quick-account]')];
+    return {
+      activaId: activa?.getAttribute('data-quick-active') ?? null,
+      ventanas: activa?.querySelectorAll('[data-usage-window]').length ?? 0,
+      topeSemanal: activa?.querySelector('[data-usage-window="7d"][data-weekly-cap="70"]') !== null,
+      esperadas: s.accounts.filter((a) => a.id !== s.activeAccountId && !s.settings.hiddenAccounts.includes(a.id) && !a.apiBilled).length,
+      filas: filas.length,
+      lineas: filas.filter((f) => f.querySelector('[data-tab-state]') !== null).length,
+      lineaB: (filas.find((f) => f.getAttribute('data-quick-account') === idB)?.textContent ?? '').replace(/\s+/g, ' '),
+    };
+  }, ids[1]));
+  await page.waitForTimeout(CONFIG.settleMs);
+  await menu.screenshot({ path: path.join(runDir, 'avatar-menu.png') });
+  await menu.locator('[data-quick-usage]').click();
+  await menu.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+  medido.pestanaTrasConsumo = await page.evaluate(() => window.__mageDev.store.getState().activeTabId);
+  await pastilla.click();
+  await menu.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+  await menu.locator('[data-quick-manage]').click();
+  await page.locator(`${MODAL}[aria-labelledby="settings-title"]`).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+  medido.ajustesEnCuentas = (await page.locator('#settings-tab-accounts').getAttribute('aria-selected')) === 'true';
+  return medido;
+}
+
+// Los avatares de la tira lateral son monogramas macizos del color de su cuenta (no la letra tintada de antes). Pone los avatares
+// en la tira, mide y los devuelve a la cabecera; `accountAvatarsPlacement` lo restaura quien llama si esto falla a medias.
+async function measureRailAvatars(page, runDir) {
+  await page.evaluate(() => window.__mageDev.store.getState().setAccountAvatarsPlacement('rail'));
+  const tira = page.locator('[data-account-switcher="vertical"]');
+  await tira.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+  const solidos = await page.evaluate(() => {
+    const botones = [...document.querySelectorAll('[data-account-switcher="vertical"] button[aria-pressed]')];
+    return botones.length > 0 && botones.every((b) => b.style.background.includes('-solid'));
+  });
+  await tira.screenshot({ path: path.join(runDir, 'avatar-tira.png') });
+  await page.evaluate(() => window.__mageDev.store.getState().setAccountAvatarsPlacement('top'));
+  await page.locator('[data-account-switcher="horizontal"]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+  return solidos;
+}
+
+// Mira el panel Uso y el emergente de la barra de estado con la cuenta en uso arriba y las demás en una línea. Cierra Ajustes y
+// la vista de consumo que dejó `measureAvatarMenu`, y restaura la disposición de paneles. Pulsar otra cuenta del panel abre su página.
+async function measureUsageSurfaces(page, runDir, ids) {
+  await page.evaluate(async () => {
+    window.__mageDev.store.getState().closeSettings();
+    await window.__mageDev.store.getState().closeTab('mage:consumo');
+  });
+  await page.locator(`${MODAL}[aria-labelledby="settings-title"]`).waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+  const medido = {};
+  await page.locator('[data-usage-summary]').first().hover();
+  await page.waitForTimeout(CONFIG.settleMs);
+  const emergente = page.locator('[data-usage-popover="true"]');
+  medido.emergenteActiva = (await emergente.locator('[data-usage-active] [data-usage-window]').count()) === 2;
+  medido.emergenteLineas = await emergente.locator('[data-usage-account]:not([data-usage-active]) [data-usage-line]').count();
+  await emergente.screenshot({ path: path.join(runDir, 'uso-emergente.png') });
+  await page.mouse.move(0, 0);
+  const layout = await page.evaluate(() => window.__mageDev.panelStore.getState().layout);
+  try {
+    await page.evaluate(() => window.__mageDev.panelStore.getState().revealPanelById('usage'));
+    const panel = page.locator('[data-active-panel="usage"]');
+    await panel.locator('[data-usage-open-accounts]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+    await page.waitForTimeout(CONFIG.settleMs * 2);
+    medido.panelLineas = await panel.locator('[data-window-timeline]').count();
+    medido.panelOtras = await panel.locator('[data-usage-other]').count();
+    medido.panelPie = await panel.locator('[data-usage-open-accounts]').count();
+    // La zona del panel es estrecha y corta: la captura enseña lo de abajo (límites, las demás cuentas y el pie).
+    await panel.locator('[data-usage-open-accounts]').scrollIntoViewIfNeeded();
+    await page.waitForTimeout(CONFIG.settleMs);
+    await panel.screenshot({ path: path.join(runDir, 'uso-panel.png') });
+    await panel.locator(`[data-usage-other="${cssAttr(ids[1])}"]`).click();
+    medido.panelAbreSuPagina = await page.evaluate(() => {
+      const s = window.__mageDev.store.getState();
+      return { tab: s.activeTabId, cuenta: s.viewStates['mage:consumo']?.accountId ?? null };
+    });
+  } finally {
+    await page.evaluate((l) => window.__mageDev.panelStore.setState({ layout: l }), layout);
+  }
+  return medido;
 }
 
 function captureSettingsPosition(page) {

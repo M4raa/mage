@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { UsageInfo } from '@shared/usage';
 import type { DailyDetail, UsageHistory } from '@shared/usageHistory';
-import { buildAccountRows, type AccountRowsInput } from './accountRows';
+import { buildAccountRows, buildLiveAccountRows, splitActiveRow, type AccountRowsInput } from './accountRows';
 import type { Account } from './types';
 
 const PERIOD = ['2026-12-01', '2026-12-02'];
@@ -45,6 +45,66 @@ function inputOf(over: Partial<AccountRowsInput>): AccountRowsInput {
 function historyOf(accountId: string): UsageHistory {
   return { generatedAt: 1, fromDay: PERIOD[0] as string, unattributed: [], accounts: [{ accountId, days: [], detail: [day('2026-12-02', 3)], windows: [] }] };
 }
+
+describe('buildLiveAccountRows', () => {
+  const live = (over: Partial<Parameters<typeof buildLiveAccountRows>[0]>) => buildLiveAccountRows({ accounts: [], usageByAccount: {}, agyUsageByAccount: {}, hiddenIds: [], weeklyWarnByAccount: {}, ...over });
+  const amounts = (costMicroUsd: number) => ({ inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheCreationTokens: 0, totalTokens: 2, costMicroUsd });
+
+  it('buildLiveAccountRows_apiAccountWithTurns_summaryIsTheMeasuredTotal', () => {
+    // Arrange
+    const api = account({ id: 'k', apiBilled: true });
+    const usage: UsageInfo = { ...info(0, 0), apiUsage: { turns: 2, totals: amounts(4_000_000), lastTurn: amounts(1_000_000), updatedAtMs: 1 } };
+
+    // Act
+    const [row] = live({ accounts: [api], usageByAccount: { k: usage } });
+
+    // Assert
+    expect(row?.summary).toEqual({ kind: 'budget', spentMicroUsd: 4_000_000, budgetMicroUsd: null });
+  });
+
+  it('buildLiveAccountRows_apiAccountWithoutTurns_noData', () => {
+    // Act
+    const [row] = live({ accounts: [account({ id: 'k', apiBilled: true })], usageByAccount: { k: info(0, 0) } });
+
+    // Assert
+    expect(row?.summary).toEqual({ kind: 'noData' });
+  });
+
+  it('buildLiveAccountRows_subscription_sameSummaryAsTheLedgerRow', () => {
+    // Act
+    const [row] = live({ accounts: [account({ id: 'a' })], usageByAccount: { a: info(30, 75) } });
+
+    // Assert
+    expect(row?.summary).toEqual({ kind: 'windows', fiveHourPct: 30, weeklyPct: 75, state: 'overCap' });
+    expect(row?.metrics).toBeNull();
+  });
+});
+
+describe('splitActiveRow', () => {
+  const rows = () => buildLiveAccountRows({ accounts: [account({ id: 'a' }), account({ id: 'b' }), account({ id: 'h' })], usageByAccount: {}, agyUsageByAccount: {}, hiddenIds: ['h'], weeklyWarnByAccount: {} });
+
+  it('splitActiveRow_hiddenOther_isLeftOut', () => {
+    // Act
+    const { active, others } = splitActiveRow(rows(), 'a');
+
+    // Assert
+    expect(active?.account.id).toBe('a');
+    expect(others.map((row) => row.account.id)).toEqual(['b']);
+  });
+
+  it('splitActiveRow_hiddenActive_stillActive', () => {
+    expect(splitActiveRow(rows(), 'h').active?.account.id).toBe('h');
+  });
+
+  it('splitActiveRow_unknownActive_noActiveAndAllShownOthers', () => {
+    // Act
+    const { active, others } = splitActiveRow(rows(), 'zzz');
+
+    // Assert
+    expect(active).toBeUndefined();
+    expect(others.map((row) => row.account.id)).toEqual(['a', 'b']);
+  });
+});
 
 describe('buildAccountRows', () => {
   it('buildAccountRows_subscriptionWithUsage_summaryWindowsAndCap', () => {

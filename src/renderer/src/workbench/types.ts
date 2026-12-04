@@ -22,6 +22,7 @@ export interface Accent {
   readonly tint: string; // texto tenido
   readonly bgActive: string; // fondo del avatar activo
   readonly borderInactive: string; // borde del avatar inactivo
+  readonly solid: string; // fondo macizo del monograma (con `text-mg-monogram-ink` por encima)
 }
 
 export type WorkerActivity = 'working' | 'idle';

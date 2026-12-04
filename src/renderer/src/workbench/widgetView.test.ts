@@ -32,6 +32,7 @@ function makeAccount(overrides: Partial<Account> = {}): Account {
       tint: 'var(--mg-accent-0-tint)',
       bgActive: 'var(--mg-accent-0-bg-active)',
       borderInactive: 'var(--mg-accent-0-border-inactive)',
+      solid: 'var(--mg-accent-0-solid)',
     },
     activity: 'idle',
     usage: { fiveHour: { pct: 10, label: '1 h' }, weekly: { pct: 20, label: '2 d' } },
