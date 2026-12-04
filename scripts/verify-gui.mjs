@@ -14400,7 +14400,7 @@ const CHECKS = [
   {
     name: 'I: Historial agrupa chats en proyectos con reglas y aplicación',
     async run(page) {
-      await page.locator(`[data-chat-sidebar] [aria-label="${cssAttr(ui('sidebar.projects.create'))}"]`).click();
+      await page.locator('[data-chat-sidebar] [data-sidebar-new-project]').click();
       const editor = page.locator('[data-chat-project-editor]');
       await editor.getByLabel(ui('sidebar.projectEditor.name')).fill('Python');
       await editor.getByLabel(ui('sidebar.projectEditor.rules')).fill('Eres experto en Python');
@@ -14701,6 +14701,73 @@ const CHECKS = [
           window.__mageDev.store.getState().setActiveTab(estado.activeTabId);
           window.__mageDev.notifications.setState(estado.notifications, true);
         }, antes);
+        await restoreSidebar(page, previo);
+      }
+    },
+  },
+  {
+    // «Nuevo chat» y «Nuevo proyecto» van fijos arriba, con el buscador y los filtros; los proyectos y las conversaciones
+    // de debajo son la única zona con scroll. Con 40 fijadas la lista desborda: al desplazarla hasta el final los dos
+    // botones siguen en el mismo sitio. Se mide la caja, no se mira. Sin Enter ni CLI; el estado se siembra y se restaura.
+    name: 'Conversaciones: nuevo chat y nuevo proyecto fijos arriba, la lista con su scroll debajo',
+    state: { tabs: 1 },
+    async run(page) {
+      const previo = await seedSidebar(page);
+      try {
+        await page.evaluate(() => {
+          const store = window.__mageDev.store;
+          const s = store.getState();
+          const base = { configDir: '', title: 'fila', sizeBytes: 1000, isScheduled: false, cwd: 'C:\\vg\\fijadas' };
+          const fijadas = Array.from({ length: 40 }, (_, i) => ({ accountId: s.activeAccountId, item: { ...base, sessionId: `vg-fix-pin-${i}`, title: `Fijada ${i}`, updatedAtMs: Date.now() + i } }));
+          store.setState({
+            loadConversationHistory: async () => undefined,
+            allConversationHistory: fijadas,
+            settings: { ...s.settings, pinnedConversations: fijadas.map((row) => row.item.sessionId), archivedConversations: [], collapsedProjects: [], collapsedBranches: [] },
+          });
+        });
+        await page.waitForTimeout(CONFIG.settleMs * 2);
+        const medir = () => page.evaluate(() => {
+          const caja = (selector) => {
+            const rect = document.querySelector(selector)?.getBoundingClientRect() ?? null;
+            return rect === null ? null : { top: Math.round(rect.top), bottom: Math.round(rect.bottom), height: Math.round(rect.height) };
+          };
+          const lista = document.querySelector('[data-sidebar-list]');
+          const fuera = (selector) => { const el = document.querySelector(selector); return el !== null && lista !== null && !lista.contains(el); };
+          return {
+            chat: caja('[data-sidebar-new-chat]'),
+            proyecto: caja('[data-sidebar-new-project]'),
+            lista: caja('[data-sidebar-list]'),
+            chatFueraDeLaLista: fuera('[data-sidebar-new-chat]'),
+            proyectoFueraDeLaLista: fuera('[data-sidebar-new-project]'),
+            buscadorFueraDeLaLista: fuera('[data-sidebar-search]'),
+            desborda: lista !== null && lista.scrollHeight > lista.clientHeight + 1,
+            scroll: Math.round(lista?.scrollTop ?? 0),
+          };
+        });
+        const antes = await medir();
+        await page.evaluate(() => { const lista = document.querySelector('[data-sidebar-list]'); if (lista !== null) lista.scrollTop = lista.scrollHeight; });
+        await page.waitForTimeout(CONFIG.settleMs);
+        const despues = await medir();
+        const fijos = antes.chat !== null && antes.proyecto !== null && antes.lista !== null && despues.chat !== null && despues.proyecto !== null &&
+          antes.chatFueraDeLaLista && antes.proyectoFueraDeLaLista && antes.buscadorFueraDeLaLista &&
+          antes.chat.bottom <= antes.lista.top && antes.proyecto.bottom <= antes.lista.top &&
+          antes.chat.top === despues.chat.top && antes.proyecto.top === despues.proyecto.top &&
+          antes.chat.height > 0 && antes.proyecto.height > 0;
+        // Con la lista desplazada, «Nuevo proyecto» abre su editor y el editor queda a la vista.
+        await page.locator('[data-sidebar-new-project]').click({ timeout: CONFIG.actionTimeoutMs }).catch(() => undefined);
+        await page.waitForTimeout(CONFIG.settleMs);
+        const editor = await page.evaluate(() => {
+          const el = document.querySelector('[data-chat-project-editor]');
+          const lista = document.querySelector('[data-sidebar-list]');
+          if (el === null || lista === null) return { abierto: false, enVista: false };
+          const rect = el.getBoundingClientRect();
+          const box = lista.getBoundingClientRect();
+          return { abierto: true, enVista: rect.top >= box.top - 1 && rect.top < box.bottom };
+        });
+        await page.locator('[data-chat-project-editor] button[type="button"]').last().click({ timeout: 1000 }).catch(() => undefined);
+        const ok = fijos && antes.desborda && despues.scroll > 0 && editor.abierto && editor.enVista;
+        return { ok, detail: JSON.stringify({ antes, despues, editor }) };
+      } finally {
         await restoreSidebar(page, previo);
       }
     },

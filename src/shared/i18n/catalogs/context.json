@@ -2520,7 +2520,7 @@
   "sidebar.projectEditor.save": { "description": "Botón que guarda el proyecto de chats.", "usage": "src/renderer/src/workbench/components/ChatSidebar.tsx:296", "maxLength": 12 },
   "sidebar.projectEditor.saveFailed": { "description": "Título de la notificación de error al guardar un proyecto de chats.", "usage": "src/renderer/src/workbench/components/ChatSidebar.tsx:277" },
   "sidebar.projectEditor.unlinkApp": { "description": "Nombre accesible del botón ✕ que quita la carpeta vinculada al proyecto.", "usage": "src/renderer/src/workbench/components/ChatSidebar.tsx:291" },
-  "sidebar.projects.create": { "description": "Nombre accesible del botón ＋ que crea un proyecto de chats.", "usage": "src/renderer/src/workbench/components/ChatSidebar.tsx:146" },
+  "sidebar.projects.create": { "description": "Botón fijo de arriba del lateral que abre el editor de un proyecto de chats nuevo.", "usage": "src/renderer/src/workbench/components/sidebar/SidebarHeader.tsx", "maxLength": 20 },
   "sidebar.projects.edit": { "description": "Botón pequeño sobre un proyecto de chats que abre su editor.", "usage": "src/renderer/src/workbench/components/ChatSidebar.tsx:153", "maxLength": 10 },
   "sidebar.projects.editAria": { "description": "Nombre accesible del botón «Editar» de un proyecto de chats. {name} es el nombre del proyecto.", "usage": "src/renderer/src/workbench/components/ChatSidebar.tsx:153", "variables": {"name":"string"} },
   "sidebar.projects.empty": { "description": "Proyecto de chats sin ninguna conversación.", "usage": "src/renderer/src/workbench/components/ChatSidebar.tsx:165" },
