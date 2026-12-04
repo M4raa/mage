@@ -28,9 +28,28 @@ describe('ConversationMigrationService.migrate', () => {
 
     const result = await service(origin, target).migrate(PARAMS);
 
-    expect(result).toEqual({ sessionId: 'nuevo', configDir: 'B', provider: 'claude' });
+    expect(result).toEqual({ sessionId: 'nuevo', configDir: 'B', provider: 'claude', sourceSegment: null });
     expect(target.sink.write).toHaveBeenCalledWith(CONVERSATION, { accountDir: 'B' });
     expect(origin.source.remove).toHaveBeenCalledWith({ accountDir: 'A', sessionId: 's1', cwd: 'C:\\p' });
+  });
+
+  // El tramo del proveedor anterior llega hasta el último mensaje tal como lo lee el destino (lo que pintará).
+  it('migrate_entreProveedores_devuelveElTramoDelOrigenHastaElUltimoMensajeLeidoEnElDestino', async () => {
+    const written: NeutralConversation = { ...CONVERSATION, items: [{ kind: 'user', text: 'hola', atMs: 100 }, { kind: 'assistant', text: 'ok', atMs: 300 }, { kind: 'assistant', text: 'y', atMs: 200 }] };
+    const target = endpoints({ source: { read: async () => written } });
+
+    const result = await service(endpoints(), target).migrate(PARAMS);
+
+    expect(result.sourceSegment).toEqual({ provider: 'codex', untilMs: 300 });
+  });
+
+  it('migrate_mismoProveedor_sinTramo', async () => {
+    const timed: NeutralConversation = { ...CONVERSATION, items: [{ kind: 'user', text: 'hola', atMs: 100 }] };
+    const codex = endpoints({ source: { read: async () => timed } });
+
+    const result = await new ConversationMigrationService({ codex, claude: endpoints(), agy: endpoints() }).migrate({ ...PARAMS, destProvider: 'codex' });
+
+    expect(result.sourceSegment).toBeNull();
   });
 
   it('migrate_conTitulo_loEscribeEnLaConversacionDelDestino', async () => {
@@ -100,7 +119,7 @@ describe('ConversationMigrationService.migrate', () => {
 
     expect(copyFrom).toHaveBeenCalledTimes(1);
     expect(target.sink.write).toHaveBeenCalledWith(CONVERSATION, { accountDir: 'B' });
-    expect(result).toEqual({ sessionId: 'nuevo', configDir: 'B', provider: 'codex' });
+    expect(result).toEqual({ sessionId: 'nuevo', configDir: 'B', provider: 'codex', sourceSegment: null });
   });
 
   it('migrate_origenSinCwd_usaElDeLosParametrosAlEscribir', async () => {

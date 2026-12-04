@@ -1,4 +1,5 @@
 import type { AccountProviderId } from '@shared/accounts';
+import type { ProviderSegment } from '@shared/conversationIndex';
 import type { MigrateConversationParams, MigrateConversationResult } from '@shared/conversations';
 import type { NeutralConversation } from '@shared/neutralConversation';
 import { localized, localizedWithParts, UserFacingError, wrapError, type LocalizedText } from '@shared/i18n/localizedText';
@@ -34,10 +35,16 @@ export interface MigrationEndpoints {
   readonly sink: ConversationSink;
 }
 
+// El resultado del IPC más el tramo del proveedor anterior: hasta el último mensaje tal como lo lee el destino (lo que
+// pintará la pestaña). null si no cambia de proveedor o lo escrito no trae horas.
+export interface MigrationOutcome extends MigrateConversationResult {
+  readonly sourceSegment: ProviderSegment | null;
+}
+
 export class ConversationMigrationService {
   constructor(private readonly endpoints: Readonly<Record<AccountProviderId, MigrationEndpoints>>) {}
 
-  async migrate(params: MigrateConversationParams): Promise<MigrateConversationResult> {
+  async migrate(params: MigrateConversationParams): Promise<MigrationOutcome> {
     this.assertMigratable(params);
     const origin = this.endpoints[params.sourceProvider];
     const target = this.endpoints[params.destProvider];
@@ -49,9 +56,11 @@ export class ConversationMigrationService {
     const titled = params.title === undefined ? conversation : { ...conversation, title: params.title };
     const written = copied ?? target.sink.write({ ...titled, cwd: conversation.cwd || params.cwd }, dest);
     const writtenRef: ConversationRef = { accountDir: written.configDir, sessionId: written.sessionId, cwd: conversation.cwd || params.cwd };
-    await this.verifyOrDiscard(target, writtenRef, conversation.items.length);
+    const verified = await this.verifyOrDiscard(target, writtenRef, conversation.items.length);
     await origin.source.remove(ref);
-    return { sessionId: written.sessionId, configDir: written.configDir, provider: params.destProvider };
+    const untilMs = lastItemAtMs(verified);
+    const sourceSegment = params.sourceProvider === params.destProvider || untilMs === null ? null : { provider: params.sourceProvider, untilMs };
+    return { sessionId: written.sessionId, configDir: written.configDir, provider: params.destProvider, sourceSegment };
   }
 
   private assertMigratable(params: MigrateConversationParams): void {
@@ -65,18 +74,27 @@ export class ConversationMigrationService {
   }
 
   // Lo escrito se vuelve a leer con el lector del destino: si trae menos mensajes que el origen, se deshace.
-  private async verifyOrDiscard(target: MigrationEndpoints, written: ConversationRef, expectedItems: number): Promise<void> {
-    let found = 0;
+  private async verifyOrDiscard(target: MigrationEndpoints, written: ConversationRef, expectedItems: number): Promise<NeutralConversation> {
+    let read: NeutralConversation | null = null;
     let failure: unknown = null;
     try {
-      found = (await target.source.read(written)).items.length;
+      read = await target.source.read(written);
     } catch (err) {
       failure = err;
     }
-    if (failure === null && found >= expectedItems) return;
+    const found = read?.items.length ?? 0;
+    if (read !== null && found >= expectedItems) return read;
     await target.sink.discard(written);
     throw new UserFacingError(verifyFailure(failure, found, expectedItems));
   }
+}
+
+function lastItemAtMs(conversation: NeutralConversation): number | null {
+  let last: number | null = null;
+  for (const item of conversation.items) {
+    if (item.atMs !== null && (last === null || item.atMs > last)) last = item.atMs;
+  }
+  return last;
 }
 
 // El motivo es el error del lector (de Mage o ajeno) o, si no falló pero faltan mensajes, la cuenta de los que se leyeron.

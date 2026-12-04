@@ -23,6 +23,7 @@ import { isSlashCommandText } from '../conversationTitle';
 import { formatMessageTime } from '../messageTime';
 import { providerLabel } from '../accountView';
 import { ProviderGlyph } from './ProviderLogo';
+import { answeringProvider } from '../answeredBy';
 import { SessionResultHeader } from './SessionResultParts';
 import { canChangeCwd, shortenPath } from '../cwdChange';
 import { isInside } from '../chatInfoView';
@@ -1351,10 +1352,14 @@ function ToolBlock({ block }: { readonly block: Extract<Block, { kind: 'tool' }>
 const PROVIDER_GLYPH_SIZE_PX = 8;
 const PROVIDER_GLYPH_COLOR_CLASS = 'text-mg-ter';
 
-// Proveedor de la conversación y su nombre (el del usuario, si lo es), para el icono del mensaje del modelo.
-function useTabProvider(): { readonly id: string; readonly label: string } {
+// Proveedor que respondió el mensaje y su nombre (el del usuario, si lo es), para su icono: en una conversación migrada,
+// el de su tramo; si no, el de la pestaña.
+function useAnsweringProvider(atMs: number | undefined): { readonly id: string; readonly label: string } {
   const tabId = usePaneTabId();
-  const provider = useWorkbenchStore((s) => s.tabs.find((tab) => tab.id === tabId)?.provider ?? '');
+  const provider = useWorkbenchStore((s) => {
+    const tab = s.tabs.find((candidate) => candidate.id === tabId);
+    return tab === undefined ? '' : answeringProvider(tab.answeredBy, atMs, tab.provider);
+  });
   const customProviders = useWorkbenchStore((s) => s.settings.customProviders);
   const label = customProviders.find((custom) => custom.id === provider)?.label ?? providerLabel(provider);
   return { id: provider, label };
@@ -1365,7 +1370,7 @@ function AgentBlock({ block }: { readonly block: Extract<Block, { kind: 'agent' 
   // con el parser propio. El cursor de streaming va al final del ultimo bloque.
   const text = block.runs.map((run) => run.text).join('');
   const t = useT();
-  const provider = useTabProvider();
+  const provider = useAnsweringProvider(block.atMs);
   // Mensaje del AGENTE: SIN caja, texto directo sobre el fondo del hilo (la burbuja con fondo es solo del
   // usuario). Lo abre el icono de su proveedor, que late mientras hay streaming.
   return (

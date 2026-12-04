@@ -6,21 +6,23 @@ import { bytesFieldOf, concatBytes, textFieldOf, varintField } from './protobufW
 // `agy-resume-synth-spike.mjs`): se escribe lo MÍNIMO que cada CLI acepta, sin copiar nada de otra conversación.
 
 const SYNTHETIC_MODEL = 'mage-import';
-const STEP_SECONDS = 1;
+// Lo mínimo para que las horas sean estrictamente crecientes. Un paso mayor (era 1 s) dejaba lo migrado en el futuro
+// cuando varios mensajes comparten hora, y una respuesta nueva justo después de migrar quedaba antes que ellos.
+const STEP_MS = 1;
 const TOOL_ARGS_MAX_CHARS = 200;
 const TOOL_OUTPUT_MAX_CHARS = 600;
 
 export interface WriterClock {
-  // Instante de la primera línea cuando la conversación no trae marcas de tiempo; las siguientes avanzan 1 s.
+  // Instante de la primera línea cuando la conversación no trae marcas de tiempo; las siguientes avanzan `STEP_MS`.
   readonly baseMs: number;
 }
 
-// Marca de tiempo de cada elemento: la suya si la tiene y, si no, la anterior + 1 s (nunca retrocede).
+// Marca de tiempo de cada elemento: la suya si la tiene y es posterior a la anterior; si no, la anterior + `STEP_MS`.
 function timestamps(items: readonly NeutralItem[], clock: WriterClock): number[] {
   const out: number[] = [];
   let previous: number | null = null;
   for (const item of items) {
-    const next: number = item.atMs !== null && (previous === null || item.atMs > previous) ? item.atMs : (previous ?? clock.baseMs - STEP_SECONDS * 1000) + STEP_SECONDS * 1000;
+    const next: number = item.atMs !== null && (previous === null || item.atMs > previous) ? item.atMs : (previous ?? clock.baseMs - STEP_MS) + STEP_MS;
     out.push(next);
     previous = next;
   }

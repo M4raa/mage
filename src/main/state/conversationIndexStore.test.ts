@@ -163,6 +163,44 @@ describe('ConversationIndexStore — preferencias', () => {
   });
 });
 
+describe('ConversationIndexStore — tramos de una conversación migrada', () => {
+  it('recordMigration_conTramo_loAnadeTrasLosDelOrigen', () => {
+    const store = memoryStore();
+    store.recordMigration('origen-1', 'medio-1', { provider: 'claude', untilMs: 100 });
+
+    store.recordMigration('medio-1', 'destino-1', { provider: 'codex', untilMs: 200 });
+
+    expect(store.loadPrefs('destino-1')?.answeredBy).toEqual([{ provider: 'claude', untilMs: 100 }, { provider: 'codex', untilMs: 200 }]);
+  });
+
+  it('recordMigration_sinTramo_conservaLosDelOrigen', () => {
+    const store = memoryStore();
+    store.recordMigration('origen-1', 'medio-1', { provider: 'claude', untilMs: 100 });
+
+    store.recordMigration('medio-1', 'destino-1', null);
+
+    expect(store.loadPrefs('destino-1')?.answeredBy).toEqual([{ provider: 'claude', untilMs: 100 }]);
+  });
+
+  it('recordMigration_sinTramoNiTramosDelOrigen_noEscribeNada', () => {
+    const write = vi.fn();
+    const store = new ConversationIndexStore(buildDeps({ exists: () => false, writeFile: write }));
+
+    store.recordMigration('origen-1', 'destino-1', null);
+
+    expect(write).not.toHaveBeenCalled();
+  });
+
+  it('savePrefs_noTocaLosTramos', () => {
+    const store = memoryStore();
+    store.recordMigration('origen-1', 'destino-1', { provider: 'agy', untilMs: 5 });
+
+    store.savePrefs('destino-1', { model: 'gpt-5.2', answeredBy: [] });
+
+    expect(store.loadPrefs('destino-1')).toEqual({ model: 'gpt-5.2', answeredBy: [{ provider: 'agy', untilMs: 5 }] });
+  });
+});
+
 describe('ConversationIndexStore — artifacts', () => {
   it('recordArtifact_yLoadArtifact_sobrevivenAlCicloCompleto', () => {
     const store = memoryStore();

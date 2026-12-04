@@ -110,6 +110,7 @@ export function tabFromConversation(context: ConversationTabContext): Tab {
     // Ultracode solo existe en Claude: si el historial la abre con otro CLI, no se arrastra.
     ...(prefs.ultracode === true && (item.providerId ?? prefs.provider ?? 'claude') === 'claude' ? { ultracode: true } : {}),
     ...(prefs.permissionMode === undefined ? {} : { permissionMode: prefs.permissionMode }),
+    ...(prefs.answeredBy === undefined ? {} : { answeredBy: prefs.answeredBy }),
   };
 }
 

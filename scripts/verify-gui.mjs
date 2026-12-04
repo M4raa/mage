@@ -10464,6 +10464,51 @@ const CHECKS = [
     },
   },
   {
+    // Tras migrar una conversación de Claude a Codex (IPC y ficheros reales del HOME de prueba), la respuesta vieja
+    // lleva el icono de Claude y una nueva, el de Codex: el tramo lo guarda main al migrar. La respuesta nueva entra por
+    // el reductor real (un delta como el del CLI): sin CLI y sin Enter.
+    name: 'Chat: tras migrar, cada mensaje enseña el icono del proveedor que lo respondió',
+    async run(page, { userDataDir }) {
+      if (HARNESS_HOME === os.homedir()) return { ok: false, notRunnable: true, detail: 'HOME real: no se migran sus conversaciones' };
+      const previo = await page.evaluate(() => {
+        const s = window.__mageDev.store.getState();
+        return { tabs: s.tabs, activeTabId: s.activeTabId, splitLayout: s.splitLayout, activeAccountId: s.activeAccountId, blocksByChat: s.blocksByChat, streamingIdByChat: s.streamingIdByChat, statusByChat: s.statusByChat };
+      });
+      const fx = seedProviderHistory({ userDataDir, repoRoot });
+      const transcriptDirs = [];
+      try {
+        await refreshAccountsUntil(page, fx.codexHome2);
+        await page.evaluate((home) => window.__mageDev.store.setState((st) => ({ accounts: st.accounts.map((a) => (a.id === home ? { ...a, loginStatus: 'logged_in' } : a)) })), fx.codexHome2);
+        await openSeededClaudeConversation(page, transcriptDirs);
+        await page.evaluate(async (dest) => { const s = window.__mageDev.store.getState(); await s.continueInAccount(s.activeTabId, dest); }, fx.codexHome2);
+        await page.waitForFunction((answer) => {
+          const s = window.__mageDev.store.getState();
+          const t = s.tabs.find((x) => x.id === s.activeTabId);
+          return t?.provider === 'codex' && JSON.stringify(s.blocksByChat[t.id] ?? []).includes(answer);
+        }, CONTINUE_IN_ANSWER, { timeout: CONFIG.actionTimeoutMs });
+        const tramos = await page.evaluate(() => {
+          const dev = window.__mageDev;
+          const tabId = dev.store.getState().activeTabId;
+          dev.store.setState((s) => dev.reduceEvent(s, tabId, { kind: 'stream_delta', text: 'Respuesta de Codex tras migrar' }));
+          const s = dev.store.getState();
+          return { answeredBy: s.tabs.find((t) => t.id === tabId)?.answeredBy ?? null, horas: (s.blocksByChat[tabId] ?? []).filter((b) => b.kind === 'agent').map((b) => b.atMs ?? null) };
+        });
+        await page.waitForFunction(() => document.querySelectorAll('[data-chat-scroller] [data-provider-glyph]').length >= 2, undefined, { timeout: CONFIG.actionTimeoutMs }).catch(() => undefined);
+        const iconos = await page.evaluate(() => [...document.querySelectorAll('[data-chat-scroller] [data-provider-glyph]')].map((n) => n.getAttribute('data-provider-glyph')));
+        const ok = iconos.length === 2 && iconos[0] === 'claude' && iconos[1] === 'codex' && tramos.answeredBy?.[0]?.provider === 'claude';
+        return { ok, detail: JSON.stringify({ iconos, tramos }) };
+      } finally {
+        await page.evaluate((estado) => {
+          window.__mageDev.store.getState().setActiveAccount(estado.activeAccountId);
+          window.__mageDev.store.setState(estado);
+        }, previo);
+        await page.waitForTimeout(CONFIG.settleMs);
+        for (const dir of transcriptDirs) fs.rmSync(dir, { recursive: true, force: true });
+        fx.cleanup();
+      }
+    },
+  },
+  {
     // Tres reportes del usuario sobre las barras de iconos, medidos juntos porque comparten estado:
     //  - "la de la izquierda es mas gorda, iguala el ancho a la de la derecha";
     //  - "se pueden duplicar iconos de herramientas, solo puede haber uno";

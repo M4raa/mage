@@ -23,6 +23,15 @@ export interface ConversationPrefs {
   // (`recordHostSession`, y `transferHostOwner` cuando el usuario la migra a otra cuenta) y `savePrefs` la ignora: la
   // ventana la abre siempre con esta cuenta (facturación).
   readonly hostOwnerAccountId?: string;
+  // Tramos de una conversación migrada de proveedor: hasta qué instante (inclusive) respondió cada proveedor anterior,
+  // en orden; lo posterior al último es del proveedor actual. Solo lo escribe main al migrar (`recordMigration`) y
+  // `savePrefs` lo ignora. Ausente = toda la conversación es del proveedor actual (también las migradas antes).
+  readonly answeredBy?: readonly ProviderSegment[];
+}
+
+export interface ProviderSegment {
+  readonly provider: string;
+  readonly untilMs: number;
 }
 
 // Artifact publicado: pertenece a la cuenta que lo publicó y NO cambia de dueño al abrir la conversación con otra cuenta.

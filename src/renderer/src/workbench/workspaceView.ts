@@ -46,6 +46,7 @@ export function toPersistedWorkspace(
       ...(tab.pinned === undefined ? {} : { pinned: tab.pinned }),
       ...(tab.colorIndex === undefined ? {} : { colorIndex: tab.colorIndex }),
       ...(tab.pendingCliTitle === undefined ? {} : { pendingCliTitle: tab.pendingCliTitle }),
+      ...(tab.answeredBy === undefined ? {} : { answeredBy: [...tab.answeredBy] }),
       ...prFields(tab),
     };
   });
@@ -104,6 +105,7 @@ export function restoreTabs(
       ...(t.pinned === undefined ? {} : { pinned: t.pinned }),
       ...(t.colorIndex === undefined ? {} : { colorIndex: t.colorIndex }),
       ...(t.pendingCliTitle === undefined ? {} : { pendingCliTitle: t.pendingCliTitle }),
+      ...(t.answeredBy === undefined ? {} : { answeredBy: t.answeredBy }),
       ...prFields(t),
     }));
 

@@ -3981,7 +3981,9 @@ function registerConversationMigrationIpc(): void {
     for (const [dir, provider] of [[params.sourceAccountDir, params.sourceProvider], [params.destAccountDir, params.destProvider]] as const) {
       if (accountProviderOf(dir) !== provider) throw new Error(`La cuenta ${dir} no es de ${provider}`);
     }
-    const result = await conversationMigration().migrate(params);
+    const { sourceSegment, ...result } = await conversationMigration().migrate(params);
+    // Los tramos se heredan del origen: se apuntan ANTES de olvidarlo.
+    getConversationIndexStore().recordMigration(params.sessionId, result.sessionId, sourceSegment);
     forgetMigratedSource({ index: getConversationIndexStore(), prCatalog: getPrCatalogStore(), thinking: getThinkingStore(), rewindState: getRewindState() }, params.sessionId, result.sessionId);
     return result;
   });

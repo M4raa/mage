@@ -53,6 +53,17 @@ describe('claudeTranscriptText', () => {
     expect(lines[0]!.timestamp).toBe('2026-10-05T08:00:00.000Z');
     expect(Date.parse(String(lines[1]!.timestamp))).toBeGreaterThan(Date.parse(String(lines[0]!.timestamp)));
   });
+
+  // Lo migrado no puede quedar en el futuro: una respuesta nueva justo después de migrar tiene que ser posterior a todo
+  // lo escrito (de eso depende el icono del proveedor de cada mensaje). Las horas repetidas avanzan lo mínimo.
+  it('claudeTranscriptText_horasRepetidas_avanzanUnMilisegundo', () => {
+    const at = Date.parse('2026-10-05T08:00:00Z');
+    const same: NeutralConversation = { ...CONVERSATION, title: '', items: [{ kind: 'user', text: 'a', atMs: at }, { kind: 'assistant', text: 'b', atMs: at }, { kind: 'assistant', text: 'c', atMs: null }] };
+
+    const stamps = claudeTranscriptText(same, { sessionId: 's1', newId: ids(), clock: CLOCK }).trim().split('\n').map((l) => String((JSON.parse(l) as Record<string, unknown>).timestamp));
+
+    expect(stamps).toEqual(['2026-10-05T08:00:00.000Z', '2026-10-05T08:00:00.001Z', '2026-10-05T08:00:00.002Z']);
+  });
 });
 
 describe('codexRolloutText', () => {

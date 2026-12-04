@@ -6,6 +6,7 @@ import {
   type ArtifactRecord,
   type DelegationRecord,
   type ConversationPrefs,
+  type ProviderSegment,
 } from '@shared/conversationIndex';
 import type { ConversationId, NativeSessionRef } from '@shared/coordination';
 import type { PermissionMode } from '@shared/ipc';
@@ -48,7 +49,7 @@ const LEGACY_INDEX_VERSION = 1;
 // atras perderia las preferencias sin copia.
 const LEGACY_BACKUP_SUFFIX = '.v1.bak';
 
-const PREF_KEYS = ['model', 'effort', 'ultracode', 'permissionMode', 'provider', 'accountId', 'alwaysAllowTools', 'hostOwnerAccountId'] as const;
+const PREF_KEYS = ['model', 'effort', 'ultracode', 'permissionMode', 'provider', 'accountId', 'alwaysAllowTools', 'hostOwnerAccountId', 'answeredBy'] as const;
 
 const PREFS_SCHEMA = z.object({
   model: z.string().min(1).optional(),
@@ -62,6 +63,8 @@ const PREFS_SCHEMA = z.object({
   hostOwnerAccountId: z.string().min(1).optional().catch(undefined),
   // «Permitir siempre <tool> aquí».
   alwaysAllowTools: z.array(z.string().min(1)).optional(),
+  // Tramos de una conversación migrada de proveedor (los escribe solo `recordMigration`).
+  answeredBy: z.array(z.object({ provider: z.string().min(1), untilMs: z.number().int().nonnegative() })).optional().catch(undefined),
 });
 
 const NATIVE_REF_SCHEMA = z.object({ provider: z.string().min(1), accountDir: z.string().min(1), nativeId: z.string().min(1) });
@@ -154,6 +157,18 @@ export class ConversationIndexStore {
     };
     const merged: ConversationEntry = { ...mergePrefs(index.conversations[key], prefs), hostOwnerAccountId: record.accountId };
     this.write({ ...index, conversations: { ...index.conversations, [key]: merged } });
+  }
+
+  // Conversación migrada: la del destino hereda los tramos del origen y, si cambió de proveedor, suma el del anterior.
+  // Se llama ANTES de olvidar el origen. Solo escribe si hay algún tramo que guardar.
+  recordMigration(sourceId: string, destId: string, segment: ProviderSegment | null): void {
+    if (sourceId.length === 0 || destId.length === 0) throw new Error(`id vacio al guardar los tramos de una migracion: ${JSON.stringify({ sourceId, destId })}`);
+    const index = this.read();
+    const inherited = index.conversations[this.keyFor(index, sourceId)]?.answeredBy ?? [];
+    const answeredBy = segment === null ? inherited : [...inherited, segment];
+    if (answeredBy.length === 0) return;
+    const key = this.keyFor(index, destId);
+    this.write({ ...index, conversations: { ...index.conversations, [key]: { ...index.conversations[key], answeredBy } } });
   }
 
   // El usuario se lleva una conversación del host a otra cuenta: la destino pasa a ser su dueña (y su última cuenta), para

@@ -222,6 +222,14 @@ describe('tabFromConversation', () => {
     expect(tab.permissionMode).toBe('plan');
   });
 
+  it('tabFromConversation_migradaConTramos_losLleva', () => {
+    const answeredBy = [{ provider: 'claude', untilMs: 100 }];
+
+    const tab = tabFromConversation({ id: 't1', item: { ...item, providerId: 'codex' }, accountId: 'acc', accountAlias: 'a', prefs: { model: 'gpt', answeredBy } });
+
+    expect(tab.answeredBy).toEqual(answeredBy);
+  });
+
   it('tabFromConversation_conUltracodeGuardado_arrancaConUltracode', () => {
     const tab = tabFromConversation({ id: 't1', item, accountId: 'acc', accountAlias: 'a', prefs: { model: 'opus', ultracode: true } });
 
