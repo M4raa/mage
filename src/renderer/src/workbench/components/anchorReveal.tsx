@@ -4,7 +4,7 @@ import { useT } from '../../i18n/uiLanguage';
 import { usePaneTabId } from '../paneContext';
 import { anchorTextMatcher, indexDocumentAnchors } from '../planReferences';
 
-// Resaltado de la referencia (F5.6, #31): cuanto dura, cuanto se espera a que termine el despliegue del
+// Resaltado de la referencia: cuanto dura, cuanto se espera a que termine el despliegue del
 // visor (DISCLOSURE_VARIANTS, 0,18 s) antes de desplazar, cuanto vale un destino sin consumir y cuanto
 // se queda el aviso de «ya no esta».
 const ANCHOR_HIGHLIGHT_MS = 2000;

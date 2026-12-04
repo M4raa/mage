@@ -10,10 +10,9 @@ import type { Block } from '../types';
 import { Icon } from './Icon';
 import { RotatingChevron } from './AnimatedIcon';
 
-// Subagentes ANCLADOS encima del input (P-026 3.4, paso C, D21), con el estilo del dock de preguntas, que
-// va encima si hay una pendiente. P-028 38: UNA linea «N en ejecución · M terminados» que se despliega
-// en una fila por subagente (clic → Actividad filtrada a el) y «Ver más» → panel de agentes. Se recoge
-// cuando acaba el turno y no queda ninguno en marcha.
+// Subagentes anclados encima del input, con el estilo del dock de preguntas, que va encima si hay una pendiente.
+// Una línea «N en ejecución · M terminados» que se despliega en una fila por subagente (clic → Actividad
+// filtrada a él) y «Ver más» → panel de agentes. Se recoge cuando acaba el turno y no queda ninguno en marcha.
 const EMPTY: readonly Block[] = [];
 const NO_DISMISSED: readonly string[] = [];
 const TICK_MS = 1000;
@@ -32,7 +31,7 @@ export function AgentsDock(): React.JSX.Element {
   const status = useWorkbenchStore((s) => s.statusByChat[tabId] ?? 'idle');
   const dismissed = useWorkbenchStore((s) => s.dismissedSubagentsByChat[tabId] ?? NO_DISMISSED);
   const rows = useMemo(() => agentsDockRows(blocks, new Set(dismissed), t), [blocks, dismissed, t]);
-  // Con la pestaña `idle` sigue a la vista mientras quede alguno en marcha (segundo plano, P-028 37a).
+  // Con la pestaña `idle` sigue a la vista mientras quede alguno en marcha (segundo plano).
   const busy = status === 'streaming' || status === 'needs_permission';
   const visible = rows.length > 0 && (busy || rows.some((r) => r.state === 'running'));
   return <AnimatePresence initial={false}>{visible && <AgentsDockBody key="agents" tabId={tabId} rows={rows} />}</AnimatePresence>;
@@ -90,7 +89,7 @@ function AgentDockRowView({ tabId, row, elapsedMs }: { readonly tabId: string; r
     <div data-agents-dock-row={row.state} className="flex h-[26px] items-center border-t border-mg-border-subtle hover:bg-mg-hover">
       <button onClick={() => openActivity(tabId, row.toolUseId)} className="flex h-full min-w-0 flex-1 items-center gap-[8px] pl-[28px] pr-[4px] text-left text-ui-md">
         <span aria-hidden="true" className={`h-[7px] w-[7px] flex-none rounded-full ${AGENT_STATE_DOT[row.state]}`} />
-        {/* 37b: la TAREA en primer plano (nueve «general-purpose» iguales no dicen nada); el tipo, chip. */}
+        {/* La tarea en primer plano (nueve «general-purpose» iguales no dicen nada); el tipo, chip. */}
         <span className="min-w-0 truncate font-semibold text-mg-body2" title={row.description ?? undefined}>{row.description ?? row.name}</span>
         <span className="flex-none rounded-[4px] bg-mg-sel px-[5px] py-[1px] text-ui-3xs text-mg-sel-ink">{row.name}</span>
         <span className="min-w-0 flex-1 truncate text-mg-sec">{row.currentStep}</span>
@@ -98,7 +97,7 @@ function AgentDockRowView({ tabId, row, elapsedMs }: { readonly tabId: string; r
           {formatElapsed(elapsedMs)}
         </span>
       </button>
-      {/* 37c: quitar del dock (solo de aqui) uno que ya paro; uno en marcha no se quita, se PARA (R2 29). */}
+      {/* Quitar del dock (solo de aquí) uno que ya paró; uno en marcha no se quita, se para. */}
       {row.state === 'running' ? (
         <StopSubagentButton tabId={tabId} row={row} className="mr-[6px]" />
       ) : (
@@ -116,7 +115,7 @@ function AgentDockRowView({ tabId, row, elapsedMs }: { readonly tabId: string; r
   );
 }
 
-// «Parar» de UN subagente en marcha (0.1.1 R2, punto 29): `stop_task` con su `agentId`, que es el
+// «Parar» de un subagente en marcha: `stop_task` con su `agentId`, que es el
 // `task_id` del CLI (medido en 2.1.285). Sin `agentId` (aun no ha llegado el lanzamiento) no hay a quien
 // parar y se deja el hueco, para que la fila no baile.
 export function StopSubagentButton({ tabId, row, className }: { readonly tabId: string; readonly row: AgentDockRow; readonly className: string }): React.JSX.Element {
@@ -145,10 +144,9 @@ function revealAgentsPanel(): void {
   void import('../panelLayoutStore').then((m) => m.usePanelLayoutStore.getState().revealPanelById('agents'));
 }
 
-// Cuando se vio cada subagente por primera vez: el bloque no trae hora de inicio (solo la duracion al
-// acabar), y para el tiempo de uno en marcha basta con esta aproximacion de UI (decision b de 37a). Es
-// de MODULO para que el dock y el panel de agentes cuenten lo mismo.
-// ponytail: no se vacia nunca; un numero por subagente visto en la sesion de Mage.
+// Cuándo se vio cada subagente por primera vez: el bloque no trae hora de inicio (solo la duración al acabar) y
+// para el tiempo de uno en marcha basta esta aproximación. Es de módulo para que el dock y el panel de agentes
+// cuenten lo mismo; no se vacía nunca (un número por subagente visto en la sesión de Mage).
 const FIRST_SEEN_MS = new Map<string, number>();
 
 // Tiempo de cada fila: el del CLI si ya paro; si no, desde que Mage lo vio. Tic de un segundo solo

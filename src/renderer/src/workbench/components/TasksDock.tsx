@@ -10,9 +10,9 @@ import { Icon } from './Icon';
 import { RotatingChevron } from './AnimatedIcon';
 import { AGENT_STATE_DOT, useNow } from './AgentsDock';
 
-// Tareas en segundo plano ANCLADAS encima del input (P-038 V2): un Bash con `run_in_background`, un monitor…
-// Sin esto, con el turno acabado y el comando aún corriendo, el chat parecía colgado. Dock propio, aparte del de
-// agentes (decisión del usuario), con el mismo estilo: una línea de resumen que se despliega en una fila por tarea.
+// Tareas en segundo plano ancladas encima del input (un Bash con `run_in_background`, un monitor…): sin esto, con
+// el turno acabado y el comando aún corriendo, el chat parece colgado. Dock aparte del de agentes, con el mismo
+// estilo: una línea de resumen que se despliega en una fila por tarea.
 const NO_TASKS: readonly BackgroundTaskRow[] = [];
 
 export function TasksDock(): React.JSX.Element {

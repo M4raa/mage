@@ -3,10 +3,9 @@ import { DiffView } from './DiffView';
 import type { TranscriptEntry } from '@shared/transcripts';
 import { useT } from '../../i18n/uiLanguage';
 
-// Detalle expandido de una fila de transcripcion: si la entrada es una llamada a tool (assistant
-// con tool_use) o su resultado (user con tool_result), lo renderiza de forma legible (comando /
-// diff / salida) en vez del JSON crudo. Para el resto de entradas, `renderable` es false y la fila
-// cae al volcado JSON. Presentacion pura sobre los modulos toolView (derivan de `entry.raw`).
+// Una llamada a herramienta (assistant con tool_use) o su resultado (user con tool_result) se renderiza legible
+// (comando, diff o salida) en vez del JSON crudo; para el resto de entradas `renderable` es false y la fila cae al
+// volcado JSON. Presentación pura sobre `toolView` (deriva de `entry.raw`).
 
 const OUTPUT_MAX_CHARS = 4000; // acota salidas gigantes en el detalle (raw completo sigue en el toggle JSON)
 

@@ -7,10 +7,9 @@ import { langFromPath } from '../codeHighlight';
 import type { Block } from '../types';
 import { useT } from '../../i18n/uiLanguage';
 
-// Cuerpos de una herramienta ya ejecutada: salida, diff, contenido escrito y acciones sobre el fichero.
-// Salieron de `BlockChat` (P-026 3.4) para que los use el panel de Actividad, que es donde se ven ahora.
+// Cuerpos de una herramienta ya ejecutada: salida, diff, contenido escrito y acciones sobre el fichero. Los usa el
+// panel de Actividad.
 
-// Todo lo que una herramienta tiene que enseñar, en el orden de siempre.
 export function ToolBody({ block }: { readonly block: Extract<Block, { kind: 'tool' }> }): React.JSX.Element {
   return (
     <div className="flex flex-col gap-[6px]">
@@ -22,10 +21,9 @@ export function ToolBody({ block }: { readonly block: Extract<Block, { kind: 'to
   );
 }
 
-// Salida de una tool. Cuando lo que trae es el CONTENIDO DE UN FICHERO (una lectura con ruta conocida)
-// se resalta con el mismo shiki que el chat: leer 200 lineas de codigo en gris plano era lo que pedia
-// arreglar el usuario. Para todo lo demas —stdout de un Bash, confirmaciones— el texto plano es lo
-// correcto: no hay lenguaje que aplicar.
+// Salida de una herramienta. Si es el contenido de un fichero (una lectura con ruta conocida) se resalta con el
+// mismo shiki que el chat; para todo lo demás (stdout de un Bash, confirmaciones) no hay lenguaje que aplicar y va
+// en texto plano.
 export function ToolOutput({ block }: { readonly block: Extract<Block, { kind: 'tool' }> }): React.JSX.Element {
   const text = block.output.map((run) => run.text).join('');
   const lang = block.toolClass === 'read' ? langFromPath(block.filePath) : null;
@@ -37,9 +35,8 @@ export function ToolOutput({ block }: { readonly block: Extract<Block, { kind: '
   );
 }
 
-// Contenido completo de un fichero recien CREADO (un `Write`): no hay diff que enseñar porque no habia
-// nada antes, asi que se pinta el contenido sin signos ni numeros de linea antiguos — pero SI con
-// resaltado, que es lo que lo hace legible.
+// Contenido de un fichero recién creado (un `Write`): no hay diff que enseñar porque no había nada antes, así que
+// se pinta sin signos ni números de línea antiguos, pero con resaltado.
 export function WrittenContent({ lines, path }: { readonly lines: readonly string[]; readonly path: string | null }): React.JSX.Element {
   const text = useMemo(() => lines.join('\n'), [lines]);
   const highlighted = useHighlightedCode(text, langFromPath(path));

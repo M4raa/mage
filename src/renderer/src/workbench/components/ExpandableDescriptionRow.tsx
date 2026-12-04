@@ -1,6 +1,6 @@
 import { firstSentence } from '../textSummary';
 
-// Fila con cabecera y una descripcion de UNA frase (#34 subagentes declarados, #36 comandos). Si la
+// Fila con cabecera y una descripción de una frase (subagentes declarados, comandos). Si la
 // descripcion tiene mas que esa frase, la fila es un boton con `aria-expanded` que la despliega entera;
 // si no, hay poco que desplegar y no es pulsable. El estado (un Set de nombres) lo lleva el panel.
 export function ExpandableDescriptionRow({
