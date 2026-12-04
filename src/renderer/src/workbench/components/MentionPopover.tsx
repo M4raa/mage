@@ -1,4 +1,7 @@
+import { motion } from 'motion/react';
 import type { MentionKind } from '@shared/mentions';
+import { menuVariantsFor } from '../motionPresets';
+import { MENU_ITEM_CLASS, MENU_PANEL_CLASS } from './menuSkin';
 import { useT } from '../../i18n/uiLanguage';
 import type { MentionRow, MentionSection } from '../mentionDraft';
 import type { MentionSuggestions } from '../useMentionSuggestions';
@@ -32,7 +35,7 @@ function MentionOption({ row, selected, onPick, onHover }: { readonly row: Menti
       data-mention-option={row.relPath}
       onClick={onPick}
       onMouseEnter={onHover}
-      className={`flex w-full items-baseline gap-[8px] px-[11px] py-[6px] text-left ${selected ? 'bg-mg-hover' : ''}`}
+      className={`${MENU_ITEM_CLASS} ${selected ? 'bg-mg-sel text-mg-text' : ''}`}
     >
       <Icon name={row.candidate === null ? 'file' : MENTION_KIND_ICON[row.candidate.kind]} size={12} className="self-center text-mg-sec" />
       <span className="flex-none font-mono text-ui-lg text-mg-body">{name}</span>
@@ -47,12 +50,16 @@ export function MentionPopover({ suggestions, anchor }: { readonly suggestions: 
   const { rows, state, index } = suggestions;
   const untrusted = state.status === 'ready' && state.untrusted;
   return (
-    <div
+    <motion.div
+      variants={menuVariantsFor('up')}
+      initial="initial"
+      animate="animate"
+      exit="exit"
       role="listbox"
       data-mention-popover="true"
       aria-label={t('prompt.mentions.listLabel')}
       style={anchor}
-      className="absolute bottom-full left-0 mb-[6px] w-[340px] overflow-hidden rounded-mg-card border border-mg-border-pop bg-mg-panel py-[4px] mg-shadow-pop"
+      className={`absolute bottom-full left-0 mb-[6px] w-[340px] overflow-hidden ${MENU_PANEL_CLASS}`}
     >
       {untrusted && <div className="px-[11px] py-[6px] text-ui-sm text-mg-muted">{t('prompt.mentions.untrusted')}</div>}
       {state.status === 'error' && <div role="alert" className="px-[11px] py-[6px] text-ui-sm text-mg-danger">{state.message}</div>}
@@ -67,6 +74,6 @@ export function MentionPopover({ suggestions, anchor }: { readonly suggestions: 
       {rows.length === 0 && !untrusted && state.status === 'ready' && <div className="px-[11px] py-[6px] text-ui-sm text-mg-muted">{t('prompt.mentions.empty')}</div>}
       {rows.length === 0 && state.status === 'idle' && <div className="px-[11px] py-[6px] text-ui-sm text-mg-muted">{t('prompt.mentions.searching')}</div>}
       {state.status === 'ready' && state.truncated && <div className="px-[11px] py-[4px] text-ui-xs text-mg-ter">{t('prompt.mentions.truncated')}</div>}
-    </div>
+    </motion.div>
   );
 }

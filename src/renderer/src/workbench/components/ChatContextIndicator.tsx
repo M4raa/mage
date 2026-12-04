@@ -3,14 +3,14 @@ import { contextPctOf, ringDashFor, ringToneFor, type RingTone } from '../contex
 import { usePaneTabId } from '../paneContext';
 import { useWorkbenchStore } from '../workbenchStore';
 
-// Anillo de 14 px: radio y trazo en unidades del viewBox (el lado). El trazo cabe entero: RADIUS + STROKE / 2 = 7.
-const RING_SIZE = 14;
+// Anillo de 16 px: radio y trazo en unidades del viewBox (el lado). El trazo cabe entero: RADIUS + STROKE / 2 = 8.
+const RING_SIZE = 16;
 const RING_STROKE = 2;
-const RING_RADIUS = 6;
+const RING_RADIUS = 7;
 
-// Color de la parte llena por nivel; el hueco va siempre en el gris de los bordes.
+// Color de la parte llena por nivel; el hueco va siempre en el gris de los bordes de control.
 const TONE_STROKE: Record<RingTone, string> = {
-  normal: 'stroke-mg-sec',
+  normal: 'stroke-mg-body2',
   warn: 'stroke-mg-warn',
   danger: 'stroke-mg-danger',
 };
@@ -27,9 +27,9 @@ export function ChatContextIndicator(): React.JSX.Element | null {
   const label = t('tabs.subline.context', { pct });
   const ring = { cx: RING_SIZE / 2, cy: RING_SIZE / 2, r: RING_RADIUS, fill: 'none', strokeWidth: RING_STROKE };
   return (
-    <span data-chat-context={pct} role="img" aria-label={label} data-tip={`${label} — ${t('tabs.subline.contextTip')}`} className="inline-flex cursor-help items-center">
+    <span data-chat-context={pct} role="img" aria-label={label} data-tip={`${label} — ${t('tabs.subline.contextTip')}`} className="inline-flex h-[24px] w-[26px] cursor-help items-center justify-center rounded-mg-ctl transition-colors duration-90 ease-out hover:bg-mg-sel">
       <svg width={RING_SIZE} height={RING_SIZE} viewBox={`0 0 ${RING_SIZE} ${RING_SIZE}`} aria-hidden="true" className="-rotate-90">
-        <circle {...ring} className="stroke-mg-border-emph" />
+        <circle {...ring} className="stroke-mg-border-ctrl" />
         <circle {...ring} strokeDasharray={`${filled} ${circumference}`} className={TONE_STROKE[ringToneFor(pct)]} />
       </svg>
     </span>

@@ -54,6 +54,9 @@ import { addDocument, documentRefsOf, documentSizeProblem, removeDocument } from
 import { documentKindOfBytes, planFileAttach, type DocumentKind } from '@shared/mentionDelivery';
 import { useMentionSuggestions } from '../useMentionSuggestions';
 import { MentionPopover } from './MentionPopover';
+import { AnimatePresence, motion } from 'motion/react';
+import { menuVariantsFor } from '../motionPresets';
+import { MENU_ITEM_CLASS, MENU_ITEM_DISABLED_CLASS, MENU_PANEL_CLASS } from './menuSkin';
 import { SNIFF_BYTES, type MentionCandidate } from '@shared/mentions';
 import { MicButton } from '../voice/MicButton';
 import { DictationPreview } from '../voice/DictationPreview';
@@ -83,6 +86,11 @@ const PERMISSION_MODE_ICON: Readonly<Record<PermissionMode, IconName>> = {
   auto: 'sparkles',
   bypassPermissions: 'warning',
 };
+
+// Caja del input: con el panel enfocado el borde se mezcla con el color de la cuenta de la pestaña (`--acct`, que pone
+// ChatPane) y suma un halo de 3 px; sin foco queda el borde de control.
+const PROMPT_BOX_CLASS =
+  'rounded-mg-card border border-mg-border-ctrl bg-mg-popover transition-[border-color,box-shadow] duration-90 ease-out group-data-[pane-focused=true]/pane:border-[color-mix(in_srgb,var(--acct)_55%,var(--color-mg-border-ctrl))] group-data-[pane-focused=true]/pane:shadow-[0_0_0_3px_color-mix(in_srgb,var(--acct)_12%,transparent)]';
 
 // Neutro en Manual, ambar en los que relajan permisos y rojo en «Omitir permisos» (D9: mismo ciclo, con su aviso).
 function permissionChipSkin(mode: string): string {
@@ -839,7 +847,7 @@ export function PromptBar({ fileDropRef }: PromptBarProps = {}): React.JSX.Eleme
   };
 
   return (
-    <div className="border-t border-mg-border p-[12px_22px_5px]">
+    <div className="p-[12px_22px_5px]">
       {/* Una sola linea de error para toda la barra: cada origen (adjuntos, menciones…) pone su
           propio prefijo, para que el mensaje describa lo que de verdad ha fallado. */}
       {error !== null && (
@@ -918,15 +926,20 @@ export function PromptBar({ fileDropRef }: PromptBarProps = {}): React.JSX.Eleme
       {/* La caja del input: «+» (acciones y adjuntar) · editor · enviar. Los dos botones van pegados al FONDO
           (`items-end`): el texto crece hacia arriba sin moverlos, y encima de enviar no hay nada.
           Relleno de 5 px arriba y abajo: la caja vacía mide lo que el botón más su borde y poco más. */}
-      <div ref={rowRef} className="relative flex items-end gap-[8px] rounded-mg-card border border-mg-border-ctrl bg-mg-panel p-[5px_6px_5px_4px]">
-        {mentions.open && <MentionPopover suggestions={mentions} anchor={mentionAnchor} />}
+      <div ref={rowRef} data-prompt-box="true" className={`relative flex items-end gap-[8px] ${PROMPT_BOX_CLASS} p-[5px_6px_5px_4px]`}>
+        <AnimatePresence>{mentions.open && <MentionPopover suggestions={mentions} anchor={mentionAnchor} />}</AnimatePresence>
+        <AnimatePresence>
         {slashOpen && (
           // Popover de comandos "/" (M2.6): navegable con flechas/Enter/Tab; click completa.
-          <div
+          <motion.div
+            variants={menuVariantsFor('up')}
+            initial="initial"
+            animate="animate"
+            exit="exit"
             role="listbox"
             aria-label={t('prompt.slash.listLabel')}
             style={slashAnchor}
-            className="absolute bottom-full left-0 mb-[6px] w-[300px] overflow-hidden rounded-mg-card border border-mg-border-pop bg-mg-panel py-[4px] mg-shadow-pop"
+            className={`absolute bottom-full left-0 mb-[6px] w-[300px] overflow-hidden ${MENU_PANEL_CLASS}`}
           >
             {slashSuggestions.map((command, i) => (
               <button
@@ -935,7 +948,7 @@ export function PromptBar({ fileDropRef }: PromptBarProps = {}): React.JSX.Eleme
                 aria-selected={i === slashCursor}
                 onClick={() => completeSlash(command)}
                 onMouseEnter={() => setSlashIndex(i)}
-                className={`flex w-full items-baseline gap-[8px] px-[11px] py-[6px] text-left ${i === slashCursor ? 'bg-mg-hover' : ''}`}
+                className={`${MENU_ITEM_CLASS} ${i === slashCursor ? 'bg-mg-sel text-mg-text' : ''}`}
               >
                 <span className="font-mono text-ui-lg text-mg-body">/{command.name}</span>
                 {/* La pista del argumento (2.2) se PINTA, no se inserta: dice QUE espera el comando, no
@@ -952,8 +965,9 @@ export function PromptBar({ fileDropRef }: PromptBarProps = {}): React.JSX.Eleme
                 )}
               </button>
             ))}
-          </div>
+          </motion.div>
         )}
+        </AnimatePresence>
         {activeTab !== undefined && (
           <>
             <input ref={imageInputRef} type="file" multiple hidden data-attach-input="image" onChange={onPickFiles} />
@@ -1132,10 +1146,18 @@ function ActionsMenu({ items }: { readonly items: readonly ActionItem[] }): Reac
       <IconButton title={t('prompt.actions.menu')} onClick={() => setOpen((v) => !v)} ariaHasPopup="menu" ariaExpanded={open}>
         <Icon name="plus" size={14} />
       </IconButton>
+      <AnimatePresence>
       {open && (
         <>
           <div className="fixed inset-0 z-10" onClick={() => setOpen(false)} />
-          <div role="menu" className="absolute bottom-full left-0 z-20 mb-[6px] w-max min-w-[200px] max-w-[300px] overflow-hidden rounded-mg-card border border-mg-border-pop bg-mg-panel py-[4px] mg-shadow-pop">
+          <motion.div
+            variants={menuVariantsFor('up')}
+            initial="initial"
+            animate="animate"
+            exit="exit"
+            role="menu"
+            className={`absolute bottom-full left-0 z-20 mb-[6px] w-max min-w-[200px] max-w-[300px] overflow-hidden ${MENU_PANEL_CLASS}`}
+          >
             {visible.map((item) => (
               <button
                 key={item.label}
@@ -1145,16 +1167,17 @@ function ActionsMenu({ items }: { readonly items: readonly ActionItem[] }): Reac
                 onClick={() => run(item)}
                 disabled={item.disabled === true}
                 data-tip={item.title}
-                className="flex w-full items-center gap-[9px] px-[11px] py-[6px] text-left text-ui-lg text-mg-body2 hover:bg-mg-hover disabled:opacity-40 disabled:hover:bg-transparent"
+                className={`${MENU_ITEM_CLASS} ${MENU_ITEM_DISABLED_CLASS}`}
               >
                 <Icon name={item.icon} className="text-mg-ter" />
                 {item.label}
                 {item.checked === true && <Icon name="check" size={12} className="ml-auto text-mg-body2" />}
               </button>
             ))}
-          </div>
+          </motion.div>
         </>
       )}
+      </AnimatePresence>
     </div>
   );
 }

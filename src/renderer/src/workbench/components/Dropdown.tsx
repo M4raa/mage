@@ -4,6 +4,7 @@ import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import { isArrowNavKey, nextIndexForArrow } from '../a11y/keyboardNav';
 import { menuVariantsFor } from '../motionPresets';
+import { MENU_ITEM_CLASS, MENU_PANEL_CLASS } from './menuSkin';
 
 export interface DropdownOption {
   readonly value: string;
@@ -154,7 +155,7 @@ export function Dropdown({
                 aria-label={ariaLabel}
                 onKeyDown={onListKeyDown}
                 style={{ position: 'fixed', left, top, zIndex: 9999 }}
-                className="max-h-[70vh] w-[170px] overflow-y-auto rounded-mg-card border border-mg-border-pop bg-mg-popover py-[4px] text-ui-lg text-mg-body mg-shadow-pop"
+                className={`max-h-[70vh] w-[170px] overflow-y-auto ${MENU_PANEL_CLASS}`}
               >
                 {options.map((o) => (
                   <button
@@ -170,7 +171,7 @@ export function Dropdown({
                       close();
                     }}
                     // La elegida, con el par selección/tinta que el tema garantiza a 4,5:1 (F5.2); `text-mg-focus` era el color del anillo de foco y en algunos temas no se leía sin pasar el ratón.
-                    className={`block w-full px-[10px] py-[5px] text-left transition-colors duration-90 ease-out ${o.value === value ? 'bg-mg-sel font-bold text-mg-sel-ink' : 'hover:bg-mg-hover'}`}
+                    className={`${MENU_ITEM_CLASS} ${o.value === value ? 'bg-mg-sel font-bold text-mg-sel-ink' : ''}`}
                   >
                     {o.accent === undefined ? o.label : (
                       <span className="inline-flex items-center gap-[6px]">

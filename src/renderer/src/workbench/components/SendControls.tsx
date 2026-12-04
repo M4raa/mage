@@ -1,5 +1,8 @@
 import { useLocalPopover } from '../localPopovers';
 import { useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
+import { menuVariantsFor } from '../motionPresets';
+import { MENU_ITEM_CLASS, MENU_ITEM_DISABLED_CLASS, MENU_PANEL_CLASS } from './menuSkin';
 import type { SendNowAvailability } from '../sendNow';
 import { renderLocalized } from '@shared/i18n/localizedText';
 import { Icon } from './Icon';
@@ -111,7 +114,7 @@ function SplitSend(props: SendControlsProps): React.JSX.Element {
       >
         <Icon name="chevron" size={9} className="rotate-90" />
       </button>
-      {open && <SendNowMenu {...props} onClose={() => setOpen(false)} onPick={sendNow} />}
+      <AnimatePresence>{open && <SendNowMenu {...props} onClose={() => setOpen(false)} onPick={sendNow} />}</AnimatePresence>
     </div>
   );
 }
@@ -124,19 +127,26 @@ function SendNowMenu(props: SendControlsProps & { readonly onClose: () => void; 
   return (
     <>
       <div className="fixed inset-0 z-10" onClick={props.onClose} />
-      <div role="menu" className="absolute bottom-full right-0 z-20 mb-[6px] w-[190px] overflow-hidden rounded-mg-card border border-mg-border-pop bg-mg-panel py-[4px] mg-shadow-pop">
+      <motion.div
+        variants={menuVariantsFor('up')}
+        initial="initial"
+        animate="animate"
+        exit="exit"
+        role="menu"
+        className={`absolute bottom-full right-0 z-20 mb-[6px] w-[190px] overflow-hidden ${MENU_PANEL_CLASS}`}
+      >
         <button
           role="menuitem"
           data-send-now="true"
           onClick={props.onPick}
           disabled={!enabled}
           data-tip={tip}
-          className="flex w-full items-center gap-[9px] px-[11px] py-[6px] text-left text-ui-lg text-mg-body2 hover:bg-mg-hover disabled:opacity-40 disabled:hover:bg-transparent"
+          className={`${MENU_ITEM_CLASS} ${MENU_ITEM_DISABLED_CLASS}`}
         >
           {t('prompt.sendNow.label')}
           {props.sendNowKeys !== null && <span className="ml-auto text-ui-xs text-mg-muted">{props.sendNowKeys}</span>}
         </button>
-      </div>
+      </motion.div>
     </>
   );
 }

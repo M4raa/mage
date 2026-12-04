@@ -4,6 +4,7 @@ import { createPortal } from 'react-dom';
 import { useT } from '../../i18n/uiLanguage';
 import { motion } from 'motion/react';
 import { TAB_COLOR_SWATCH_TRANSITION, menuDirectionFor, menuVariantsFor } from '../motionPresets';
+import { MENU_ITEM_CLASS, MENU_ITEM_DANGER_CLASS, MENU_ITEM_DISABLED_CLASS, MENU_PANEL_CLASS } from './menuSkin';
 import { TAB_COLOR_COUNT } from '../tabActions';
 import type { DropZone } from '../splitLayout';
 
@@ -119,7 +120,7 @@ export function TabContextMenu({
         role="menu"
         aria-label={t('tabs.menu.actionsLabel', { title })}
         style={{ position: 'fixed', left, top, zIndex: 9999, width: MENU_WIDTH_PX }}
-        className="overflow-hidden rounded-mg-card border border-mg-border-pop bg-mg-popover py-[4px] text-ui-lg text-mg-body mg-shadow-pop"
+        className={`overflow-hidden ${MENU_PANEL_CLASS}`}
       >
         {/* 2.11: sin fila de titulo (el menu se abre SOBRE la pestaña, ya se ve cual es) y sin
             subtitulos explicativos bajo los items. El nombre de la pestaña sigue en el `aria-label`
@@ -244,9 +245,7 @@ export function MenuItem({
       disabled={disabled}
       onClick={onClick}
       data-tip={tip ?? undefined}
-      className={`block w-full px-[10px] py-[5px] text-left transition-colors duration-90 ease-out disabled:opacity-40 ${
-        danger ? 'text-mg-danger hover:bg-mg-danger-bg' : 'hover:bg-mg-hover'
-      }`}
+      className={`${danger ? MENU_ITEM_DANGER_CLASS : MENU_ITEM_CLASS} ${MENU_ITEM_DISABLED_CLASS}`}
     >
       {children}
     </button>

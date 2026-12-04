@@ -3,7 +3,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { useWorkbenchStore } from '../workbenchStore';
 import { creatorTabOf } from '../adoptSession';
 import { usePaneTabId } from '../paneContext';
-import { CHIP_CLASS } from './GitChips';
+import { CHIP_ACTION_CLASS, CHIP_CLASS } from './chipSkin';
 import { PrBar } from './PrBar';
 import { useT } from '../../i18n/uiLanguage';
 import { TabSubline } from './TabSubline';
@@ -46,7 +46,7 @@ export function ChatInfoBar({ children }: { readonly children?: ReactNode }): Re
   // Sin pestaña no hay nada que contar, y una fila vacia solo roba alto al hilo.
   if (tab === undefined) return null;
   return (
-    <div data-chat-info-bar="true" className="mt-[6px] flex flex-wrap items-center gap-x-[10px] gap-y-[4px] text-ui-sm text-mg-muted">
+    <div data-chat-info-bar="true" className="mt-[6px] flex flex-wrap items-center gap-x-[10px] gap-y-[4px] text-ui-md text-mg-ter">
       <div className="flex min-w-0 flex-1 flex-wrap items-center gap-[6px] whitespace-nowrap">
         <TabSubline />
         <CreatorChip tabId={tabId} />
@@ -69,7 +69,7 @@ function CreatorChip({ tabId }: { readonly tabId: string }): React.JSX.Element |
   if (tab?.createdBy === undefined) return null;
   if (creator === null) {
     const closed = t('chat.delegation.creatorClosed');
-    return <span data-creator-chip aria-label={closed} data-tip={closed} className={`${CHIP_CLASS} cursor-help border-mg-border-subtle`}>{closed}</span>;
+    return <span data-creator-chip aria-label={closed} data-tip={closed} className={`${CHIP_CLASS} cursor-help`}>{closed}</span>;
   }
   const label = t('chat.delegation.createdBy', { title: creator.title });
   const goToCreator = (): void => {
@@ -81,7 +81,7 @@ function CreatorChip({ tabId }: { readonly tabId: string }): React.JSX.Element |
     state.focusPrompt();
   };
   return (
-    <button onClick={goToCreator} data-creator-chip data-tip={label} aria-label={label} className={`${CHIP_CLASS} transition-colors duration-90 ease-out hover:bg-mg-hover hover:text-mg-body`}>
+    <button onClick={goToCreator} data-creator-chip data-tip={label} aria-label={label} className={CHIP_ACTION_CLASS}>
       <span className="truncate">{label}</span>
     </button>
   );
@@ -96,7 +96,7 @@ function AwaitingCreatorChip({ tabId }: { readonly tabId: string }): React.JSX.E
   const label = creator === null ? t('chat.delegation.awaitingCreatorClosed') : t('chat.delegation.awaitingCreator', { title: creator.title });
   const tip = t('chat.delegation.awaitingCreatorTip');
   return (
-    <span data-awaiting-creator-chip aria-label={label} data-tip={tip} className={`${CHIP_CLASS} cursor-help border-mg-border-subtle`}>
+    <span data-awaiting-creator-chip aria-label={label} data-tip={tip} className={`${CHIP_CLASS} cursor-help`}>
       <span className="truncate">{label}</span>
     </span>
   );

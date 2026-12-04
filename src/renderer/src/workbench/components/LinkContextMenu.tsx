@@ -3,14 +3,14 @@ import { createPortal } from 'react-dom';
 import { motion } from 'motion/react';
 import { useLocalPopover } from '../localPopovers';
 import { menuDirectionFor, menuVariantsFor } from '../motionPresets';
+import { MENU_ITEM_CLASS, MENU_ITEM_DISABLED_CLASS, MENU_PANEL_CLASS } from './menuSkin';
 import { useT } from '../../i18n/uiLanguage';
 import { reportActionError } from '../notificationStore';
 
 // Ancho del menú y alto aproximado (tres elementos), para no salirse de la ventana.
 const MENU_WIDTH = 220;
 const MENU_HEIGHT = 100;
-const ITEM_CLASS =
-  'block w-full px-[10px] py-[5px] text-left transition-colors duration-90 ease-out hover:bg-mg-hover disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent';
+const ITEM_CLASS = `${MENU_ITEM_CLASS} ${MENU_ITEM_DISABLED_CLASS}`;
 
 // Menú contextual de un enlace del chat. Mismo patrón que PanelMoveMenu.tsx (portal a body, capa que cierra, role="menu",
 // Escape cierra, foco al primer elemento): ofrece siempre los dos navegadores, sea cual sea el ajuste del clic normal.
@@ -70,7 +70,7 @@ export function LinkContextMenu({
         role="menu"
         aria-label={href}
         style={{ position: 'fixed', left, top, zIndex: 9999, width: MENU_WIDTH }}
-        className="overflow-hidden rounded-mg-card border border-mg-border-pop bg-mg-popover py-[4px] text-ui-lg text-mg-body mg-shadow-pop"
+        className={`overflow-hidden ${MENU_PANEL_CLASS}`}
       >
         <button role="menuitem" data-link-menu="internal" disabled={!canOpenInternal} onClick={() => run(onOpenInternal)} className={ITEM_CLASS}>
           {t('chat.link.openInternal')}

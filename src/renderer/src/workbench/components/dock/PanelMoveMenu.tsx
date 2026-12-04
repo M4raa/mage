@@ -5,6 +5,7 @@ import { motion } from 'motion/react';
 import type { MoveDestination } from '../../panels/panelLayoutOps';
 import { menuDirectionFor, menuVariantsFor } from '../../motionPresets';
 import { Icon } from '../Icon';
+import { MENU_ITEM_CLASS, MENU_ITEM_DISABLED_CLASS, MENU_PANEL_CLASS } from '../menuSkin';
 import { useT } from '../../../i18n/uiLanguage';
 
 const STEP_ITEMS = [
@@ -74,9 +75,9 @@ export function PanelMoveMenu({
         role="menu"
         aria-label={t('menu.dock.movePanelLabel', { title: panelTitle })}
         style={{ position: 'fixed', left, top, zIndex: 9999 }}
-        className="w-[190px] overflow-hidden rounded-mg-card border border-mg-border-pop bg-mg-popover py-[4px] text-ui-lg text-mg-body mg-shadow-pop"
+        className={`w-[190px] overflow-hidden ${MENU_PANEL_CLASS}`}
       >
-        <div className="truncate px-[10px] py-[5px] text-ui-xs text-mg-muted">{t('menu.dock.movePanelHeading', { title: panelTitle })}</div>
+        <div className="truncate px-[9px] py-[5px] text-ui-xs text-mg-muted">{t('menu.dock.movePanelHeading', { title: panelTitle })}</div>
         <div className="my-[3px] h-px bg-mg-border-subtle" />
         {STEP_ITEMS.map((item) => (
           <button
@@ -87,7 +88,7 @@ export function PanelMoveMenu({
               onStep(item.direction);
               onClose();
             }}
-            className="flex w-full items-center gap-[6px] px-[10px] py-[5px] text-left transition-colors duration-90 ease-out hover:bg-mg-hover disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent"
+            className={`${MENU_ITEM_CLASS} ${MENU_ITEM_DISABLED_CLASS}`}
           >
             <Icon name={item.icon} size={12} />
             {t(item.label)}
@@ -102,7 +103,7 @@ export function PanelMoveMenu({
               onSelect(d);
               onClose();
             }}
-            className="block w-full px-[10px] py-[5px] text-left transition-colors duration-90 ease-out hover:bg-mg-hover"
+            className={MENU_ITEM_CLASS}
           >
             {d.label}
           </button>
@@ -117,10 +118,12 @@ export function PanelMoveMenu({
             onHide();
             onClose();
           }}
-          className="block w-full px-[10px] py-[5px] text-left transition-colors duration-90 ease-out hover:bg-mg-hover"
+          className={MENU_ITEM_CLASS}
         >
-          {t('menu.dock.hideIcon')}
-          <span className="block text-ui-xs text-mg-muted">{t('menu.dock.hideIconHint')}</span>
+          <span>
+            {t('menu.dock.hideIcon')}
+            <span className="block text-ui-xs text-mg-muted">{t('menu.dock.hideIconHint')}</span>
+          </span>
         </button>
       </motion.div>
     </>,

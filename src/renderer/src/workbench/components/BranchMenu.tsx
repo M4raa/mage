@@ -9,6 +9,8 @@ import { relativeTime } from '../conversationList';
 import { gitActionRefusal, gitActionsView, type GitActionState, type GitButtonKind } from '../gitActionsModel';
 import { useLocalPopover } from '../localPopovers';
 import { menuVariantsFor } from '../motionPresets';
+import { MENU_ITEM_BASE_CLASS, MENU_ITEM_CLASS, MENU_PANEL_CLASS } from './menuSkin';
+import { CHIP_ACTION_CLASS } from './chipSkin';
 import { useWorkbenchStore, type GitView } from '../workbenchStore';
 import { Icon, type IconName } from './Icon';
 import { useGitActionRunner } from './useGitActionRunner';
@@ -25,12 +27,10 @@ export interface BranchMenuProps {
   readonly title: string; // tooltip del disparador
   readonly turnActive: boolean;
   readonly worktree: boolean;
-  readonly bare: boolean; // sin píldora, como texto en la sublínea de la pestaña
 }
 
-const TRIGGER_CLASS = 'shrink-0 cursor-pointer self-auto bg-transparent text-ui-sm text-mg-muted outline-none transition-colors duration-90 ease-out max-w-[280px]';
-const PANEL_CLASS = 'flex flex-col overflow-hidden rounded-mg-card border border-mg-border-pop bg-mg-panel mg-shadow-pop';
-const ROW_CLASS = 'flex w-full items-center gap-[9px] px-[11px] py-[6px] text-left text-ui-lg text-mg-body2';
+const TRIGGER_CLASS = 'shrink-0 cursor-pointer self-auto bg-transparent text-ui-md text-mg-ter outline-none transition-colors duration-90 ease-out max-w-[280px]';
+const PANEL_CLASS = `flex flex-col overflow-hidden ${MENU_PANEL_CLASS}`;
 const NAV_SELECTOR = 'input, [role^="menuitem"]';
 
 // Icono, marca de verify y texto de cada acción con botón propio; el panel Git los reutiliza.
@@ -85,7 +85,7 @@ function useMenuController(tabId: string): MenuController {
   return { open, query, setQuery, triggerRef, searchRef, close, toggle, run };
 }
 
-export function BranchMenu({ tabId, view, snapshot, label, title, turnActive, worktree, bare }: BranchMenuProps): React.JSX.Element {
+export function BranchMenu({ tabId, view, snapshot, label, title, turnActive, worktree }: BranchMenuProps): React.JSX.Element {
   const menu = useMenuController(tabId);
   const context = { snapshot, refs: view.refs, turnActive, busy: view.busy, worktree };
   const switchReason = gitActionRefusal({ kind: 'switch', name: '' }, context);
@@ -104,7 +104,7 @@ export function BranchMenu({ tabId, view, snapshot, label, title, turnActive, wo
   };
   return (
     <>
-      <BranchTrigger menu={menu} label={label} title={title} bare={bare} />
+      <BranchTrigger menu={menu} label={label} title={title} />
       {createPortal(
         // AnimatePresence VA DENTRO del portal (un createPortal no es un elemento válido para él; ver Dropdown).
         <AnimatePresence>
@@ -121,9 +121,8 @@ export function BranchMenu({ tabId, view, snapshot, label, title, turnActive, wo
   );
 }
 
-function BranchTrigger({ menu, label, title, bare }: { readonly menu: MenuController; readonly label: string; readonly title: string; readonly bare: boolean }): React.JSX.Element {
+function BranchTrigger({ menu, label, title }: { readonly menu: MenuController; readonly label: string; readonly title: string }): React.JSX.Element {
   const t = useT();
-  const pillClass = bare ? 'rounded-[4px] px-[3px]' : 'rounded-full border border-mg-border-ctrl px-[8px] py-[2px]';
   return (
     <button
       ref={menu.triggerRef}
@@ -134,7 +133,7 @@ function BranchTrigger({ menu, label, title, bare }: { readonly menu: MenuContro
       aria-label={t('chat.git.branchMenuAria')}
       data-tip={title}
       onClick={menu.toggle}
-      className={`${TRIGGER_CLASS} ${pillClass}`}
+      className={`${TRIGGER_CLASS} ${CHIP_ACTION_CLASS}`}
     >
       <span className="inline-flex items-center gap-[5px]">
         <Icon name="branch" size={12} />
@@ -311,7 +310,7 @@ function MenuRow({ icon, label, hint, reason, marks, onPick, role = 'menuitem', 
       tabIndex={-1}
       onClick={enabled ? onPick : undefined}
       {...marks}
-      className={`${ROW_CLASS} ${enabled ? 'cursor-pointer hover:bg-mg-hover' : 'cursor-not-allowed opacity-50'}`}
+      className={enabled ? `${MENU_ITEM_CLASS} cursor-pointer` : `${MENU_ITEM_BASE_CLASS} cursor-not-allowed opacity-50`}
     >
       <Icon name={icon} size={12} />
       <span className={`min-w-0 flex-1 truncate ${checked === true ? 'font-medium text-mg-text' : ''}`}>{label}</span>

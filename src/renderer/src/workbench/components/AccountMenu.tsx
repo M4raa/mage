@@ -5,6 +5,7 @@ import { motion } from 'motion/react';
 import { useWorkbenchStore } from '../workbenchStore';
 import { useDialogA11y } from '../a11y/useDialogA11y';
 import { MODAL_PANEL_VARIANTS, MODAL_SCRIM_VARIANTS, menuDirectionFor, menuVariantsFor } from '../motionPresets';
+import { MENU_PANEL_CLASS } from './menuSkin';
 import type { Account } from '../types';
 import { MenuItem } from './TabContextMenu';
 import { useT } from '../../i18n/uiLanguage';
@@ -62,7 +63,7 @@ export function AccountMenu({
         aria-label={t('accounts.menu.aria', { alias: account.alias })}
         data-account-menu="true"
         style={{ position: 'fixed', left, top, zIndex: 9999, width: MENU_WIDTH_PX }}
-        className="overflow-hidden rounded-mg-card border border-mg-border-pop bg-mg-popover py-[4px] text-ui-lg text-mg-body mg-shadow-pop"
+        className={`overflow-hidden ${MENU_PANEL_CLASS}`}
       >
         <MenuItem onClick={() => { openSettings('accounts', { kind: 'account', accountId: account.id }); onClose(); }}>
           {t('accounts.menu.manage')}

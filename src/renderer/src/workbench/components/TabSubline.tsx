@@ -1,6 +1,7 @@
 import { Fragment, useEffect } from 'react';
 import { Icon } from './Icon';
 import { GitChips } from './GitChips';
+import { CHIP_ACTION_CLASS } from './chipSkin';
 import { useWorkbenchStore } from '../workbenchStore';
 import { usePaneTabId } from '../paneContext';
 import { folderChip } from '../chatInfoView';
@@ -45,13 +46,13 @@ export function TabSubline(): React.JSX.Element | null {
             onClick={() => void window.mage.openPath(tab.cwd).catch(() => undefined)}
             data-tip={folder.title}
             aria-label={folder.title}
-            className="inline-flex min-w-0 max-w-[280px] items-center gap-[5px] rounded-[4px] px-[3px] transition-colors duration-90 ease-out hover:bg-mg-hover hover:text-mg-body"
+            className={`${CHIP_ACTION_CLASS} min-w-0`}
           >
             <Icon name={folder.icon} size={12} />
             <span className="truncate">{folder.label}</span>
           </button>,
         ]),
-    ...(inRepo ? [<GitChips key="git" tabId={tabId} cwd={tab.cwd} bare />] : []),
+    ...(inRepo ? [<GitChips key="git" tabId={tabId} cwd={tab.cwd} />] : []),
   ];
 
   return (

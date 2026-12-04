@@ -55,6 +55,11 @@ export function ChatPane({
   // `setActiveTab` ya intercambia los dos paneles si `tabId` es el del secundario (ver el store): no
   // hace falta una accion aparte para "enfocar panel".
   const setActiveTab = useWorkbenchStore((s) => s.setActiveTab);
+  // Color de la cuenta de la pestaña de ESTE panel: el prompt enfocado lo mezcla en su borde y su halo (`--acct`).
+  const accent = useWorkbenchStore((s) => {
+    const tab = s.tabs.find((t) => t.id === tabId);
+    return s.accounts.find((a) => a.id === tab?.accountId)?.accent.base ?? 'var(--color-mg-fill)';
+  });
   const movePaneTab = useWorkbenchStore((s) => s.movePaneTab);
   const take = (): void => {
     if (!focused) setActiveTab(tabId);
@@ -131,6 +136,8 @@ export function ChatPane({
         // Ancla ESTABLE para `pnpm verify:gui` (con N paneles, ningun selector de rol/texto identifica
         // a "el panel de esta pestaña en concreto"). No la usa ningun otro codigo de produccion.
         data-pane-tab-id={tabId}
+        data-pane-focused={focused}
+        style={{ '--acct': accent } as React.CSSProperties}
         // onMouseDownCapture/onFocusCapture (fase de captura): el foco debe cambiar ANTES de que el
         // control pulsado dispare su accion, o esa accion iria a la pestaña del otro panel.
         onMouseDownCapture={take}
@@ -139,7 +146,7 @@ export function ChatPane({
         onDragOver={onDragOver}
         onDragLeave={() => setDropZone(null)}
         onDrop={onDrop}
-        className={`relative flex min-h-0 min-w-0 flex-1 flex-col bg-mg-window ${
+        className={`group/pane relative flex min-h-0 min-w-0 flex-1 flex-col bg-mg-window ${
           split ? (focused ? 'outline outline-1 -outline-offset-1 outline-mg-border-emph' : 'opacity-80') : ''
         }`}
       >

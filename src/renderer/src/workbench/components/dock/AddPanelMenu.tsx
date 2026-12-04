@@ -6,6 +6,7 @@ import type { PanelDefinition } from '../../panels/panelRegistry';
 import type { PanelId } from '@shared/panelLayout';
 import { menuDirectionFor, menuVariantsFor } from '../../motionPresets';
 import { Icon } from '../Icon';
+import { MENU_ITEM_CLASS, MENU_PANEL_CLASS } from '../menuSkin';
 import { useT } from '../../../i18n/uiLanguage';
 import { PANEL_ICON_PX } from './Stripe';
 
@@ -55,9 +56,9 @@ export function AddPanelMenu({
         role="menu"
         aria-label={t('menu.dock.addPanelLabel')}
         style={{ position: 'fixed', left, top, zIndex: 9999 }}
-        className="w-[200px] overflow-hidden rounded-mg-card border border-mg-border-pop bg-mg-popover py-[4px] text-ui-lg text-mg-body mg-shadow-pop"
+        className={`w-[200px] overflow-hidden ${MENU_PANEL_CLASS}`}
       >
-        <div className="truncate px-[10px] py-[5px] text-ui-xs text-mg-muted">{t('menu.dock.addPanelHeading')}</div>
+        <div className="truncate px-[9px] py-[5px] text-ui-xs text-mg-muted">{t('menu.dock.addPanelHeading')}</div>
         <div className="my-[3px] h-px bg-mg-border-subtle" />
         {panels.map((p) => (
           <button
@@ -67,7 +68,7 @@ export function AddPanelMenu({
               onSelect(p.id);
               onClose();
             }}
-            className="flex w-full items-center gap-[8px] px-[10px] py-[5px] text-left transition-colors duration-90 ease-out hover:bg-mg-hover"
+            className={MENU_ITEM_CLASS}
           >
             <Icon name={p.icon} size={PANEL_ICON_PX} />
             {p.title}

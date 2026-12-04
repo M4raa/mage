@@ -9,6 +9,7 @@ import type { ModelOption } from '../models';
 import { effortStepLabel, type SliderStep } from '../stepSliderModel';
 import { useT } from '../../i18n/uiLanguage';
 import { Icon } from './Icon';
+import { MENU_ITEM_CLASS, MENU_PANEL_CLASS } from './menuSkin';
 
 // Selector de modelo con el esfuerzo DENTRO (B1, como en Claude Desktop): un chip «Opus 5.5 Alto» que abre
 // los modelos más nuevos de cada familia, y debajo, dos submenús: «Esfuerzo» y «Más modelos».
@@ -41,9 +42,9 @@ const MENU_WIDTH_PX = 260;
 const MENU_GAP_PX = 6;
 const SUBMENU_GAP_PX = 2;
 const VIEWPORT_MARGIN_PX = 8;
-const TRIGGER_CLASS = 'shrink-0 self-center rounded-full border border-mg-border-ctrl bg-transparent px-[8px] py-[2px] text-ui-sm text-mg-text outline-none transition-colors duration-90 ease-out';
-const PANEL_CLASS = 'max-h-[70vh] overflow-y-auto rounded-mg-card border border-mg-border-pop bg-mg-panel py-[4px] mg-shadow-pop';
-const ROW_CLASS = 'flex w-full items-center gap-[9px] px-[11px] py-[6px] text-left text-ui-lg text-mg-body2 hover:bg-mg-hover';
+const TRIGGER_CLASS = 'inline-flex h-[24px] shrink-0 items-center gap-[5px] self-center rounded-mg-ctl bg-transparent px-[7px] text-ui-md text-mg-body2 outline-none transition-colors duration-90 ease-out';
+const PANEL_CLASS = `max-h-[70vh] overflow-y-auto ${MENU_PANEL_CLASS}`;
+const ROW_CLASS = MENU_ITEM_CLASS;
 const ROW_SELECTOR = '[role^="menuitem"]';
 
 interface SubPlacement {
@@ -182,7 +183,7 @@ function ModelMenuPopover({ models, value, onModel, effort, ariaLabel, tip, chip
         aria-label={ariaLabel}
         data-tip={tip}
         onClick={() => (open ? closeAll() : setOpen(true))}
-        className={`${TRIGGER_CLASS} cursor-pointer hover:bg-mg-hover`}
+        className={`${TRIGGER_CLASS} cursor-pointer hover:bg-mg-sel hover:text-mg-text`}
       >
         {chipText}
       </button>

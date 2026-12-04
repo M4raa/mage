@@ -6309,9 +6309,9 @@ const CHECKS = [
         await clearPrompt(page);
         const medido = await page.evaluate((id) => {
           const pane = document.querySelector(`[data-pane-tab-id="${id}"]`);
-          const caja = pane?.querySelector('[data-prompt-editor="true"]')?.closest('.rounded-mg-card');
+          const caja = pane?.querySelector('[data-prompt-box="true"]');
           const barra = pane?.querySelector('[data-chat-info-bar]');
-          const contenedor = caja?.parentElement?.closest('.border-t');
+          const contenedor = caja?.parentElement;
           const enviar = caja?.querySelectorAll('button');
           if (!caja || !barra || !contenedor || !enviar || enviar.length === 0) return null;
           const [c, b, k, e] = [caja, barra, contenedor, enviar[enviar.length - 1]].map((n) => n.getBoundingClientRect());
@@ -6334,6 +6334,40 @@ const CHECKS = [
         await page.evaluate((estado) => window.__mageDev.store.setState(estado), previo);
         await page.waitForTimeout(CONFIG.settleMs);
       }
+    },
+  },
+  {
+    // Con el panel enfocado, la caja del prompt mezcla en su borde el color de la cuenta de la pestaña (`--acct`) y suma un
+    // halo; la del otro panel queda sin él. Se cambia el foco con el store y se mide que se intercambian. Sin Enter.
+    name: 'Prompt: con el foco, la caja toma el color de la cuenta de la pestaña',
+    state: { tabs: 1 },
+    async run(page) {
+      await openTemporaryConversation(page);
+      await page.evaluate(() => {
+        const store = window.__mageDev.store;
+        const base = store.getState().tabs.find((t) => t.id === store.getState().activeTabId);
+        const leaf = (id) => ({ kind: 'leaf', tabIds: [id], activeTabId: id });
+        store.setState({ tabs: [{ ...base, id: 'vg-pf-a' }, { ...base, id: 'vg-pf-b' }], activeTabId: 'vg-pf-a', splitLayout: { kind: 'split', direction: 'row', ratio: 0.5, a: leaf('vg-pf-a'), b: leaf('vg-pf-b') } });
+      });
+      const caja = (id) => `[data-pane-tab-id="${id}"] [data-prompt-box="true"]`;
+      await page.locator(caja('vg-pf-b')).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+      const medir = async () => {
+        await waitForFiniteAnimations(page);
+        return page.evaluate(() => Object.fromEntries(['vg-pf-a', 'vg-pf-b'].map((id) => {
+          const panel = document.querySelector(`[data-pane-tab-id="${id}"]`);
+          const estilo = getComputedStyle(panel.querySelector('[data-prompt-box="true"]'));
+          return [id, { foco: panel.getAttribute('data-pane-focused'), sombra: estilo.boxShadow, borde: estilo.borderTopColor, cuenta: panel.style.getPropertyValue('--acct') }];
+        })));
+      };
+      const conA = await medir();
+      await page.evaluate(() => window.__mageDev.store.getState().setActiveTab('vg-pf-b'));
+      await page.waitForFunction(() => document.querySelector('[data-pane-tab-id="vg-pf-b"]')?.getAttribute('data-pane-focused') === 'true', undefined, { timeout: CONFIG.actionTimeoutMs });
+      const conB = await medir();
+      const enfocada = (m) => m.foco === 'true' && m.sombra !== 'none' && m.sombra.includes('3px') && m.cuenta.length > 0;
+      const sinFoco = (m) => m.foco === 'false' && m.sombra === 'none';
+      const ok = enfocada(conA['vg-pf-a']) && sinFoco(conA['vg-pf-b']) && enfocada(conB['vg-pf-b']) && sinFoco(conB['vg-pf-a'])
+        && conA['vg-pf-a'].borde !== conA['vg-pf-b'].borde;
+      return { ok, detail: JSON.stringify({ conA, conB }) };
     },
   },
   {
@@ -12042,9 +12076,18 @@ const CHECKS = [
       const tabMenu = await terminal(TAB_MENU);
       await page.keyboard.press('Escape');
       await page.locator(TAB_MENU).waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
-      const ok = modelo !== null && tabMenu !== null && modelo.quieto && tabMenu.quieto
-        && Math.abs(modelo.origenY - modelo.alto) <= 1 && Math.abs(tabMenu.origenY) <= 1;
-      return { ok, detail: JSON.stringify({ modelo, tabMenu }) };
+      // El menú de «/»: se abre tecleando «/» (sin Enter) y se cierra borrando el texto.
+      const SLASH_MENU = `[role="listbox"][aria-label="${cssAttr(ui('prompt.slash.listLabel'))}"]`;
+      await clearPrompt(page);
+      await page.keyboard.type('/');
+      await page.locator(SLASH_MENU).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+      const barra = await terminal(SLASH_MENU);
+      await clearPrompt(page);
+      await page.locator(SLASH_MENU).waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+      const envio = await medirMenuDeEnvio(page, terminal);
+      const haciaArriba = (m) => m !== null && m.quieto && Math.abs(m.origenY - m.alto) <= 1;
+      const ok = haciaArriba(modelo) && tabMenu !== null && tabMenu.quieto && Math.abs(tabMenu.origenY) <= 1 && haciaArriba(barra) && haciaArriba(envio);
+      return { ok, detail: JSON.stringify({ modelo, tabMenu, barra, envio }) };
     },
   },
   {
@@ -14609,6 +14652,8 @@ const CHECKS = [
         await page.keyboard.press('Enter');
         await page.locator('[data-mention-chip="notas.md"]').first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
         const texto = (await promptText(page)).replaceAll(NBSP, ' ');
+        // El popover anima su salida (como el resto de menús): se espera a su desmontaje, no a un instante.
+        await page.locator('[data-mention-popover]').first().waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
         const popovers = await page.locator('[data-mention-popover]').count();
         return { ok: texto === '@notas.md ' && popovers === 0, detail: JSON.stringify({ texto, popovers }) };
       });
@@ -18744,10 +18789,10 @@ const STILL_FRAMES = 3;
 // animaciones finitas terminadas. Para lo que mueve motion con `layout` (FLIP por rAF, invisible para
 // `getAnimations()`): con un tiempo fijo, si los frames van lentos se mide a mitad del recorrido.
 // Anillo de contexto de la pestaña activa a ~40 / ~90 / ~97 %: cuánto del trazo va lleno y de qué color (texto
-// secundario; aviso desde el 80 %; peligro desde el 95 %). Deja una captura de la línea bajo el prompt a ~40 y a ~90 %.
+// de cuerpo; aviso desde el 80 %; peligro desde el 95 %) y que mide 16 px. Deja una captura de la línea bajo el prompt a ~40 y a ~90 %.
 async function medirColorDelAnillo(page) {
   const niveles = [
-    { pct: 42, token: '--color-mg-sec', foto: 'anillo-contexto-40.png' },
+    { pct: 42, token: '--color-mg-body2', foto: 'anillo-contexto-40.png' },
     { pct: 90, token: '--color-mg-warn', foto: 'anillo-contexto-90.png' },
     { pct: 97, token: '--color-mg-danger', foto: null },
   ];
@@ -18768,10 +18813,11 @@ async function medirColorDelAnillo(page) {
       const esperado = getComputedStyle(sonda).color;
       sonda.remove();
       const [lleno, total] = (arco.getAttribute('stroke-dasharray') ?? '').split(' ').map(Number);
-      return { color: getComputedStyle(arco).stroke, esperado, llenado: lleno / total };
+      const lado = document.querySelector(`${css} svg`)?.getBoundingClientRect().width ?? 0;
+      return { color: getComputedStyle(arco).stroke, esperado, llenado: lleno / total, lado };
     }, { css: anillo, token: nivel.token });
     if (nivel.foto !== null) await page.locator(anillo).locator('xpath=..').screenshot({ path: path.join(CONFIG.outDir, nivel.foto) });
-    detalle.push({ pct: nivel.pct, ...medida, ok: medida.color === medida.esperado && Math.abs(medida.llenado - nivel.pct / 100) < 0.01 });
+    detalle.push({ pct: nivel.pct, ...medida, ok: medida.color === medida.esperado && Math.abs(medida.llenado - nivel.pct / 100) < 0.01 && medida.lado === 16 });
   }
   return { ok: detalle.every((d) => d.ok), detalle };
 }
@@ -19920,6 +19966,33 @@ async function verifyPinnedMigrationOffer(page) {
       window.__mageDev.store.getState().setActiveAccount(state.activeAccountId);
       window.__mageDev.store.setState(state);
     }, previous);
+    await page.waitForTimeout(CONFIG.settleMs);
+  }
+}
+
+// Menú del botón dividido de envío («Enviar ahora»): solo existe con un turno en marcha, así que se siembra una sesión de
+// mentira en streaming (sin Enter ni CLI), se abre, se mide con `terminal` y se cierra con Escape. Devuelve la medida o null.
+async function medirMenuDeEnvio(page, terminal) {
+  const SEND_MENU = '[data-send-split] [role="menu"]';
+  const previo = await page.evaluate(() => {
+    const dev = window.__mageDev;
+    const s = dev.store.getState();
+    const tabId = s.activeTabId;
+    dev.store.setState((st) => ({
+      sessionIdByChat: { ...st.sessionIdByChat, [tabId]: 'verify-send-menu-session' },
+      statusByChat: { ...st.statusByChat, [tabId]: 'streaming' },
+    }));
+    return { tabId, sessionIdByChat: s.sessionIdByChat, statusByChat: s.statusByChat };
+  });
+  try {
+    await page.locator('[data-send-menu]').click();
+    await page.locator(SEND_MENU).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+    const medida = await terminal(SEND_MENU);
+    await page.keyboard.press('Escape');
+    await page.locator(SEND_MENU).waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+    return medida;
+  } finally {
+    await page.evaluate(({ sessionIdByChat, statusByChat }) => window.__mageDev.store.setState({ sessionIdByChat, statusByChat }), previo);
     await page.waitForTimeout(CONFIG.settleMs);
   }
 }

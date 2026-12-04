@@ -6,6 +6,7 @@ import { motion } from 'motion/react';
 import type { Account } from '../types';
 import type { ChatProject } from '@shared/settings';
 import { menuDirectionFor, menuVariantsFor } from '../motionPresets';
+import { MENU_ITEM_CLASS, MENU_ITEM_DANGER_CLASS, MENU_ITEM_DISABLED_CLASS, MENU_PANEL_CLASS } from './menuSkin';
 import { useT } from '../../i18n/uiLanguage';
 import { CODEX_PROVIDER_ID } from '@shared/providers';
 import { useWorkbenchStore } from '../workbenchStore';
@@ -102,7 +103,7 @@ export function ConversationContextMenu({
         exit="exit"
         role="menu"
         style={{ position: 'fixed', left, top, zIndex: 9999 }}
-        className="w-[210px] overflow-hidden rounded-mg-card border border-mg-border-pop bg-mg-popover py-[4px] text-ui-lg text-mg-body mg-shadow-pop"
+        className={`w-[210px] overflow-hidden ${MENU_PANEL_CLASS}`}
       >
         <div className="truncate px-[10px] py-[5px] text-ui-xs text-mg-muted">{target.title}</div>
         <div className="my-[3px] h-px bg-mg-border-subtle" />
@@ -263,9 +264,7 @@ function MenuItem({
       disabled={disabled}
       onClick={onClick}
       data-tip={tip ?? undefined}
-      className={`block w-full px-[10px] py-[5px] text-left transition-colors duration-90 ease-out disabled:opacity-40 ${
-        danger ? 'text-mg-danger hover:bg-mg-danger-bg' : 'hover:bg-mg-hover'
-      }`}
+      className={`${danger ? MENU_ITEM_DANGER_CLASS : MENU_ITEM_CLASS} ${MENU_ITEM_DISABLED_CLASS}`}
     >
       {children}
     </button>
