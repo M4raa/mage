@@ -1,6 +1,6 @@
 import type { RewindStateStore } from './rewindStateStore';
 
-// Lo que Mage guarda de una conversación borrada, sea del proveedor que sea: su entrada del índice (2.1; sin esto el
+// Lo que Mage guarda de una conversación borrada, sea del proveedor que sea: su entrada del índice (sin esto el
 // fichero crece para siempre), su catálogo de PR, sus pensamientos (si no, queda un `.jsonl` huérfano) y su estado del
 // rewind (corte pendiente, fork, copia y keep-alive).
 export interface DeletedConversationDeps {
@@ -17,7 +17,7 @@ export function forgetDeletedConversation(deps: DeletedConversationDeps, session
   deps.rewindState.forgetThread(sessionId);
 }
 
-// CIERRE-I: tras migrar, el origen ya no existe y se olvida lo que Mage guardaba de él. Salvo que la conversación
+// Tras migrar, el origen ya no existe y se olvida lo que Mage guardaba de él. Salvo que la conversación
 // conserve el id (una copia de Codex entre cuentas): entonces lo guardado sigue siendo suyo.
 export function forgetMigratedSource(deps: DeletedConversationDeps, sourceSessionId: string, writtenSessionId: string): void {
   if (writtenSessionId === sourceSessionId) return;

@@ -20,8 +20,8 @@ export function assertNotCompressedRollout(path: string): void {
 }
 
 // Lo último descomprimido, con la huella del fichero que lo produjo. Un `.zst` no cambia una vez escrito, y una sola
-// apertura lo pide varias veces (cabeza, cola, tamaño, trozos). ponytail: una sola entrada (hasta 64 MiB retenidos);
-// una caché por ruta si algún día se abren varios a la vez.
+// apertura lo pide varias veces (cabeza, cola, tamaño, trozos). Una sola entrada (hasta 64 MiB retenidos): con varios
+// abiertos a la vez haria falta una cache por ruta.
 let lastDecompressed: { readonly path: string; readonly mtimeMs: number; readonly sizeBytes: number; readonly bytes: Buffer } | null = null;
 
 function decompressRollout(path: string): Buffer {

@@ -130,7 +130,7 @@ describe('CommandCatalogStore.save', () => {
   });
 });
 
-// P-026 2.4: el catalogo de modelos va en la MISMA entrada por cuenta, y cada mitad se escribe sin pisar
+// El catalogo de modelos va en la misma entrada por cuenta, y cada mitad se escribe sin pisar
 // la otra (los comandos llegan en cada turno; los modelos, tambien del sondeo de arranque).
 describe('CommandCatalogStore — carpeta', () => {
   it('save_conCarpeta_loadCwdLaDevuelve', () => {

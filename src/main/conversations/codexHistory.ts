@@ -20,7 +20,7 @@ const SESSION_ID = /^[A-Za-z0-9-]+$/;
 // para llegar al primer mensaje del usuario.
 const HEAD_BYTES = 256 * 1024;
 const MAX_CONVERSATIONS = 300;
-// Cola que se lee para el instante de la última línea (H4, devolución 18). Si no cabe ninguna línea entera, se
+// Cola que se lee para el instante de la última línea. Si no cabe ninguna línea entera, se
 // amplía ×4 hasta el tope; más allá, el mtime. Las líneas de Codex son casi siempre de pocos KB.
 const TAIL_BYTES = 64 * 1024;
 const MAX_TAIL_BYTES = 4 * 1024 * 1024;
@@ -128,7 +128,7 @@ export class CodexHistoryService {
   constructor(
     private readonly deps: ConversationsDeps,
     private readonly log: LogFn,
-    // Así una copia de «Guardar una copia antes» (U3) sale como «Copia de …».
+    // Así una copia de «Guardar una copia antes» sale como «Copia de …».
     private readonly decorateTitle?: (threadId: string, title: string) => string,
   ) {}
 
@@ -308,7 +308,7 @@ export class CodexHistoryService {
       let sizeBytes = 0;
       for (const path of paths) {
         const stat = this.deps.statFile(path);
-        // Codex no mueve el mtime al escribir (H4, medido): manda la última línea si es posterior.
+        // Codex no mueve el mtime al escribir (medido): manda la última línea si es posterior.
         updatedAtMs = Math.max(updatedAtMs, stat.mtimeMs, this.read(path, stat).lastLineMs ?? stat.mtimeMs);
         sizeBytes += stat.sizeBytes;
       }

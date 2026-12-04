@@ -74,7 +74,7 @@ function deps(overrides: Partial<SettingsStoreDeps> = {}): SettingsStoreDeps {
 
 describe('SettingsStore.load', () => {
   it('load_sinCamposDeAgy_caeANingunaReglaYNingunaCarpeta', () => {
-    // Un fichero de antes de la fase 2 del grupo E no los trae: no se concede nada ni se enlaza nada extra.
+    // Un fichero sin ellos no concede nada ni enlaza nada extra.
     const { agyCommandRules: _reglas, agyLinkedPaths: _rutas, ...previo } = VALID;
 
     const loaded = new SettingsStore(deps({ readFile: () => JSON.stringify(previo) })).load();
@@ -84,7 +84,7 @@ describe('SettingsStore.load', () => {
   });
 
   it('load_runtimeShellAusenteOInvalido_caeAAuto', () => {
-    // Un fichero de antes de P-032 no lo trae; uno editado a mano puede traer cualquier cosa.
+    // Un fichero sin el campo no lo trae; uno editado a mano puede traer cualquier cosa.
     const { runtimeShell: _shell, ...previo } = VALID;
 
     const sinCampo = new SettingsStore(deps({ readFile: () => JSON.stringify(previo) })).load();
@@ -94,7 +94,7 @@ describe('SettingsStore.load', () => {
   });
 
   it('load_sinRunningTabClose_ask', () => {
-    // Un fichero anterior al ajuste no lo trae: se pregunta, que es lo seguro.
+    // Un fichero sin el ajuste: se pregunta, que es lo seguro.
     const { runningTabClose: _ausente, ...previo } = VALID;
 
     const loaded = new SettingsStore(deps({ readFile: () => JSON.stringify(previo) })).load();
@@ -113,7 +113,7 @@ describe('SettingsStore.load', () => {
   });
 
   it('load_accentByAccountFueraDeRango_caeAVacio', () => {
-    // PERS-3: un indice que no es un acento del tema no se pinta; la cuenta vuelve al de su posicion.
+    // Un indice que no es un acento del tema no se pinta; la cuenta vuelve al de su posicion.
     const file = JSON.stringify({ ...VALID, accentByAccount: { 'C:/Users/u/.claude-p': 9 } });
 
     expect(new SettingsStore(deps({ readFile: () => file })).load().accentByAccount).toEqual({});
@@ -137,7 +137,7 @@ describe('SettingsStore.load', () => {
   });
 
   it('load_sinLastSeenReleaseNotesVersion_caeAVacio', () => {
-    // Un fichero de la 0.1.0/0.1.1 no trae el campo: '' es «nunca se guardo».
+    // Un fichero sin el campo: '' es «nunca se guardo».
     const { lastSeenReleaseNotesVersion: _ausente, ...previo } = VALID;
 
     expect(new SettingsStore(deps({ readFile: () => JSON.stringify(previo) })).load().lastSeenReleaseNotesVersion).toBe('');
@@ -150,7 +150,7 @@ describe('SettingsStore.load', () => {
   });
 
   it('load_uiLanguage_ausenteOBasuraQuedaAusenteYElegidoSeConserva', () => {
-    // F3: ausente es «sin preferencia» (hereda la inicial o sigue al sistema); no se confunde con «Sistema» elegido.
+    // Ausente es «sin preferencia» (hereda la inicial o sigue al sistema); no se confunde con «Sistema» elegido.
     const leer = (extra: object) => new SettingsStore(deps({ readFile: () => JSON.stringify({ ...VALID, ...extra }) })).load().uiLanguage;
 
     expect([leer({}), leer({ uiLanguage: 'fr' }), leer({ uiLanguage: 'system' }), leer({ uiLanguage: 'en' })]).toEqual([undefined, undefined, 'system', 'en']);
@@ -455,7 +455,7 @@ describe('SettingsStore.load', () => {
   });
 
   it('load_sinKeybindingOverrides_caeAVacio', () => {
-    // Fichero de una version anterior a D5 (sin la clave): .catch rellena [] sin invalidar el resto.
+    // Fichero sin la clave: `.catch` rellena [] sin invalidar el resto.
     const store = new SettingsStore(deps({ readFile: () => JSON.stringify({ version: 1, notificationRules: [], theme: 'dark' }) }));
 
     expect(store.load().keybindingOverrides).toEqual([]);
@@ -493,8 +493,7 @@ describe('SettingsStore.load', () => {
   });
 
   it('load_sinCustomProviders_caeAVacio', () => {
-    // Fichero escrito antes de E2 (sin la clave): .catch rellena [] y el resto de la config sobrevive,
-    // asi que no hace falta subir APP_SETTINGS_VERSION.
+    // Fichero sin la clave: `.catch` rellena [] y el resto de la config sobrevive.
     const store = new SettingsStore(deps({ readFile: () => JSON.stringify({ version: 1, notificationRules: [], theme: 'dark' }) }));
 
     expect(store.load().customProviders).toEqual([]);
@@ -517,7 +516,7 @@ describe('SettingsStore.load', () => {
   });
 
   it('load_customProviderConVentanaYHerramientas_lasConservaYDescartaLasRaras', () => {
-    // P-032 R5: opcionales; un valor raro se descarta sin tirar el proveedor.
+    // Opcionales: un valor raro se descarta sin tirar el proveedor.
     const base = { id: 'custom:lm', label: 'LM', baseUrl: 'http://h:1/v1', hasApiKey: false, models: [] };
     const store = new SettingsStore(
       deps({
