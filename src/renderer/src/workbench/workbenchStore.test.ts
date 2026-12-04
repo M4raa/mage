@@ -13,6 +13,7 @@ import { EMPTY_NOTIFICATIONS } from './notifications';
 import type { Account, Block, Tab } from './types';
 import type { AccountInfo } from '@shared/accounts';
 import { CODEX_PROVIDER_ID } from '@shared/providers';
+import { sessionResultMessage } from '@shared/systemWrappers';
 import { makeEntry } from '@testing/transcriptEntry';
 
 // Con el cliente IPC inyectado, el store se monta con un doble y se prueba el CABLEADO, que es justo lo que los tests
@@ -2835,6 +2836,18 @@ describe('cola de mensajes', () => {
     expect(userTexts(store)).toEqual(['uno']);
     expect(store.getState().statusByChat.a).toBe('streaming');
     expect(store.getState().turnStartByChat.a).toBeGreaterThan(1000);
+    expect(sendMessage).not.toHaveBeenCalled();
+  });
+
+  it('injectedMessageSent_unaRespuestaDeSubsesion_seVeEnElHiloYArrancaElTurno', () => {
+    const { store, sendMessage } = mounted('idle');
+    const text = sessionResultMessage({ title: 'Hija', conversationId: 'c1', text: 'hecho' });
+
+    store.getState().handleEvent('s-a', { kind: 'injected_message_sent', text });
+
+    expect(userTexts(store)).toEqual([text]);
+    expect(store.getState().statusByChat.a).toBe('streaming');
+    expect(store.getState().draftByChat.a?.text ?? '').toBe('');
     expect(sendMessage).not.toHaveBeenCalled();
   });
 

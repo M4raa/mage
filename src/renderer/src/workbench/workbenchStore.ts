@@ -3282,6 +3282,9 @@ export function createWorkbenchStore(mage: MageClient) {
       // Main sacó de su cola el primero como turno propio: se pinta como si se acabara de enviar. Si no pudo
       // enviarlo, vuelve al input con el error.
       if (event.kind === 'queued_message_sent') beginTurnLocally(mage, get, set, tabId, { text: event.message.text, attachments: event.message.attachments, nativeId: event.message.id });
+      // Mage mandó un mensaje a la conversación libre (la respuesta de una subsesión): el CLI no lo reemite y la pestaña
+      // no lo escribió, así que se pinta igual que uno enviado desde aquí.
+      if (event.kind === 'injected_message_sent') beginTurnLocally(mage, get, set, tabId, { text: event.text, attachments: [], nativeId: null });
       if (event.kind === 'queued_message_failed') {
         failChat(set, tabId, renderLocalized(t, event.localized));
         restoreDraftAfterFailedSend(set, tabId, { text: event.message.text, attachments: event.message.attachments });
@@ -3823,6 +3826,7 @@ export function reduceEvent(state: WorkbenchState, tabId: string, event: MageEve
     case 'queue_changed':
       return { queuedByChat: event.queue.length === 0 ? without(state.queuedByChat, tabId) : { ...state.queuedByChat, [tabId]: event.queue } };
     case 'queued_message_sent':
+    case 'injected_message_sent':
     case 'queued_message_failed':
     case 'message_delivery':
     // «Continuar al restablecerse» cambiado desde main: lo aplica `handleEvent` a la pestaña, no toca el hilo.

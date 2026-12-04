@@ -4108,7 +4108,7 @@ const CHECKS = [
     // codo en «L» hacia cada hija + chevron que las pliega, y el plegado queda guardado), el chat lleva una tarjeta por `mage_create_session` y las dos respuestas
     // recibidas seguidas son UNA línea «Recibió 2 mensajes» que, desplegada, enseña las dos. Todo sembrado en el
     // estado (historial y bloques): no spawnea ningún CLI ni manda ningún turno.
-    name: 'Subsesiones: nombre, anidadas en el lateral, tarjeta en el chat y respuestas agrupadas',
+    name: 'Subsesiones: nombre, anidadas en el lateral, tarjeta en el chat y una ficha por respuesta',
     state: { tabs: 1 },
     async run(page, { runDir }) {
       const previo = await page.evaluate(() => {
@@ -4181,24 +4181,18 @@ const CHECKS = [
         const vuelto = await medir();
         const desplegadoEnDisco = await esperarDisco(false);
         const tarjetas = await page.evaluate(() => [...document.querySelectorAll('[data-delegation-card]')].map((n) => ({ id: n.getAttribute('data-delegation-card'), texto: n.textContent?.trim() })));
-        const grupo = page.locator('[data-session-results]');
-        const grupos = await grupo.count();
-        const resumen = ((await grupo.locator('summary').first().textContent()) ?? '').trim();
-        // `ui()` no formatea plurales: se pide el texto al traductor de la propia app.
-        const esperado = await page.evaluate(() => window.__mageDev.t('chat.sessionResult.received', { count: 2 }));
-        const abiertoAntes = await grupo.first().evaluate((n) => n.open);
-        await grupo.locator('summary').first().click();
-        await page.waitForTimeout(CONFIG.settleMs);
-        const respuestas = await grupo.first().locator('[data-session-result]').count();
-        await page.screenshot({ path: path.join(runDir, 'subsesiones-grupo-desplegado.png') });
+        // Cada respuesta es su propia ficha, siempre a la vista: no hay línea «Recibió N mensajes» que la esconda.
+        const fichas = await page.evaluate(() => [...document.querySelectorAll('[data-session-result]')].map((n) => n.querySelector('[data-session-result-open]')?.getAttribute('data-session-result-open') ?? null));
+        const agrupadas = await page.locator('[data-session-results]').count();
+        await page.screenshot({ path: path.join(runDir, 'subsesiones-fichas-de-respuesta.png') });
         const codoEnL = (codo) => codo.radio !== '0px' && codo.ancho !== '0px' && codo.abajo !== '0px';
         const ok = desplegado.ramas === 1 && desplegado.codos.length === 2 && desplegado.codos.every(codoEnL)
           && desplegado.hijas.join('|') === 'Hola 1|Hola 2' && desplegado.plegado === 'open'
           && !enDiscoInicial && plegadoEnDisco && !desplegadoEnDisco
           && plegado.hijas.length === 0 && plegado.plegado === 'closed' && vuelto.hijas.length === 2
           && tarjetas.map((c) => c.texto).join('|') === 'Hola 1|Hola 2' && tarjetas.map((c) => c.id).join('|') === 'vg58-h1|vg58-h2'
-          && grupos === 1 && resumen === esperado && abiertoAntes === false && respuestas === 2;
-        return { ok, detail: JSON.stringify({ desplegado, plegado, vuelto, enDisco: { enDiscoInicial, plegadoEnDisco, desplegadoEnDisco }, tarjetas, grupos, resumen, abiertoAntes, respuestas }) };
+          && agrupadas === 0 && fichas.join('|') === 'vg58-h1|vg58-h2';
+        return { ok, detail: JSON.stringify({ desplegado, plegado, vuelto, enDisco: { enDiscoInicial, plegadoEnDisco, desplegadoEnDisco }, tarjetas, agrupadas, fichas }) };
       } finally {
         await page.evaluate((estado) => window.__mageDev.store.setState(estado), previo);
         await page.evaluate((guardado) => window.mage.saveSettings(guardado), previo.settings);
@@ -7447,6 +7441,65 @@ const CHECKS = [
         encolado.reloj === 1234 &&
         encolado.encimaDelInput;
       return { ok, detail: `encolado=${JSON.stringify(encolado)} layoutEvidence=${JSON.stringify(layoutEvidence)}` };
+    },
+  },
+  {
+    // La respuesta de una subsesión llega a su creadora como mensaje y se ve SIEMPRE como su ficha: en directo (el aviso
+    // de main con la creadora libre, y con un título guardado con `>` que antes perdía el enlace). Se siembra por
+    // `handleEvent`, como lo manda main, sobre una sesión de mentira: ningún turno, ningún CLI, ningún Enter. Pulsar el
+    // título abriría la conversación del historial (y leería disco): se mide que el enlace existe, no se pulsa.
+    name: 'Subsesiones: la respuesta se ve como su ficha en el hilo (proveedor, estado, enlace, plegada si es larga)',
+    async run(page, { runDir }) {
+      const previo = await captureTurnState(page);
+      const hijaId = 'vg-respuesta-hija';
+      const envoltorio = (titulo, cuerpo) => `<mage-session-result name="${titulo}" id="${hijaId}">\n${cuerpo}\n</mage-session-result>`;
+      await openTemporaryConversation(page);
+      const tabId = await page.evaluate(({ hijaId, corta, larga }) => {
+        const dev = window.__mageDev;
+        const s = dev.store.getState();
+        const id = s.activeTabId;
+        dev.store.setState({
+          sessionIdByChat: { ...s.sessionIdByChat, [id]: 'verify-respuesta-session' },
+          allConversationHistory: [...s.allConversationHistory, { accountId: s.activeAccountId, item: { configDir: '', title: 'Revisar A > B', sizeBytes: 1, isScheduled: false, sessionId: hijaId, cwd: '', updatedAtMs: Date.now(), providerId: 'codex' } }],
+        });
+        dev.store.getState().handleEvent('verify-respuesta-session', { kind: 'injected_message_sent', text: corta });
+        dev.store.getState().handleEvent('verify-respuesta-session', { kind: 'injected_message_sent', text: larga });
+        return id;
+      }, {
+        hijaId,
+        corta: envoltorio('Revisar A > B', 'hecho'),
+        larga: envoltorio('Revisar A > B', Array.from({ length: 40 }, (_, i) => `línea ${i + 1} de la respuesta larga`).join('\n\n')),
+      });
+      await page.locator('[data-session-result]').nth(1).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+      await page.waitForTimeout(CONFIG.settleMs);
+      const hilo = await page.evaluate(() => {
+        const fichas = [...document.querySelectorAll('[data-session-result]')];
+        const medidaDe = (ficha) => ({
+          abre: ficha.querySelector('[data-session-result-open]')?.getAttribute('data-session-result-open') ?? null,
+          titulo: ficha.querySelector('[data-session-result-open]')?.textContent?.trim() ?? null,
+          proveedor: ficha.querySelector('[data-provider-glyph]')?.getAttribute('data-provider-glyph') ?? null,
+          estado: ficha.querySelector('[data-session-result-status]')?.getAttribute('data-session-result-status') ?? null,
+          alto: Math.round(ficha.getBoundingClientRect().height),
+          alineada: ficha.getBoundingClientRect().left < window.innerWidth / 2,
+          botones: [...ficha.querySelectorAll('button')].map((b) => b.textContent?.trim() ?? ''),
+        });
+        return {
+          fichas: fichas.map(medidaDe),
+          agrupadas: document.querySelectorAll('[data-session-results]').length,
+          crudo: (document.body.textContent ?? '').includes('<mage-session-result'),
+          bloquesDelUsuario: (window.__mageDev.store.getState().blocksByChat[window.__mageDev.store.getState().activeTabId] ?? []).filter((b) => b.kind === 'user').length,
+        };
+      });
+      const verMas = ui('chat.collapsible.showFullMessage');
+      await page.screenshot({ path: path.join(runDir, 'subsesiones-ficha-en-el-hilo.png') });
+      await restoreTurnState(page, previo);
+      const [corta, larga] = hilo.fichas;
+      const fichaOk = (f) => f !== undefined && f.abre === hijaId && f.titulo === 'Revisar A > B' && f.proveedor === 'codex' && f.estado === 'closed' && f.alineada;
+      const ok =
+        hilo.fichas.length === 2 && fichaOk(corta) && fichaOk(larga) &&
+        corta.botones.length === 1 && larga.botones.includes(verMas) && larga.alto > corta.alto &&
+        hilo.agrupadas === 0 && !hilo.crudo && hilo.bloquesDelUsuario === 2;
+      return { ok, detail: `hilo=${JSON.stringify(hilo)}` };
     },
   },
   {

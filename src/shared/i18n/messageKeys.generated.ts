@@ -951,7 +951,12 @@ export interface MessageValues {
   readonly "chat.scheduledTask.note": never;
   readonly "chat.scheduledTask.unnamed": never;
   readonly "chat.sessionResult.label": never;
-  readonly "chat.sessionResult.received": { readonly "count": number };
+  readonly "chat.sessionResult.open": never;
+  readonly "chat.sessionResult.status.closed": never;
+  readonly "chat.sessionResult.status.done": never;
+  readonly "chat.sessionResult.status.error": never;
+  readonly "chat.sessionResult.status.needsAction": never;
+  readonly "chat.sessionResult.status.working": never;
   readonly "chat.sessionResult.unnamed": never;
   readonly "chat.status.done": never;
   readonly "chat.status.error": never;

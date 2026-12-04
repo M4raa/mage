@@ -13,7 +13,7 @@ Del evento al bloque (`src/renderer/src/workbench/`):
 - `transcriptStore.ts`, `useTranscriptLifecycle.ts`, `useActiveTranscript.ts` — lectura de la transcripción de una pestaña (lectura incremental, un store por pestaña).
 - `thinkingStore.ts`, `threadThinking.ts`, `thinkingStatus.ts` — el pensamiento, que el CLI guarda vacío.
 - `toolClassify.ts`, `toolSummary.ts`, `toolView.ts`, `toolIcons.ts` — clasificar, resumir y presentar una herramienta (una sola fuente para el hilo y para Actividad).
-- `chatVisibility.ts` — qué bloques salen en el hilo y cómo se funden en filas (`ChatRow`); `sessionResultGroups.ts` — agrupa respuestas de subsesión.
+- `chatVisibility.ts` — qué bloques salen en el hilo y cómo se funden en filas (`ChatRow`); `sessionResultView.ts` — proveedor y estado de la subsesión de una respuesta, y el resumen de la cola.
 - `markdown.ts`, `markdownHtml.ts` — parser Markdown propio (tolera streaming); `highlighter.ts`, `codeHighlight.ts` — resaltado de código con Shiki; `diffLines.ts`, `csvTable.ts`, `tableCopy.ts`, `clipboardContent.ts`.
 
 Pintura (`src/renderer/src/workbench/components/`):
@@ -57,7 +57,8 @@ Pintura (`src/renderer/src/workbench/components/`):
 ### Subsesiones y delegación
 - Una subsesión creada con `mage_create_session` aparece en la conversación creadora como una tarjeta (`DelegationCard`, decidida al pintar a partir del bloque de la herramienta con `delegationView`, sin variante propia de `Block`). Se abre en su pestaña, o desde el historial si ya se cerró (`useOpenSubsession`); cerrada del todo (sin pestaña ni sesión viva) la tarjeta lleva borde discontinuo.
 - Si se pidió sin modelo o sin esfuerzo, la creadora enseña una tarjeta **«Lanzar»** (`launchCards`, `LaunchCard`): lo heredado ya puesto, «Lanzar» o «Cancelar»; contestada, queda en una línea.
-- Las respuestas que Mage entrega a la creadora como `<mage-session-result>` llegan seguidas y se pintan en una sola línea plegada «Recibió N mensajes» (`sessionResultGroups`).
+- La respuesta de una subsesión llega a la creadora como mensaje `<mage-session-result>` y se pinta SIEMPRE como su ficha «Respuesta de ‹título›» (`SessionResultCard`, a la izquierda: no es del usuario), una por respuesta, nunca agrupadas: icono del proveedor de la subsesión, su estado (trabajando, pendiente de acción, terminada, con error o cerrada), el título como enlace que la abre y el cuerpo en Markdown, plegado si es largo. El proveedor y el estado salen de dónde esté hoy la subsesión (pestaña, sesión viva sin pestaña o historial: `sessionResultView`). El clasificador (`systemWrappers`) lee los atributos en cualquier orden y con un `>` en el título, y `sessionResultMessage` neutraliza el `>` al escribirlo.
+- Con la creadora libre, el mensaje entra directo en el turno y el CLI no lo reemite: main lo anuncia con `injected_message_sent` (`SendMessageParams.announce`, que solo pone Mage) y el hilo en directo pinta el mismo bloque que al reabrir. Con la creadora en un turno el mensaje espera en la cola de main —eso es correcto— y la cola del prompt (`QueuedMessagesDock`) lo enseña como la misma ficha en pequeño (`SessionResultChip`: título y primera línea), sin editar.
 - Los subagentes del propio CLI (herramienta `Task`/`Agent`) son otra cosa: bloque `subagent` con su transcripción aparte (`SubagentTranscriptView`), dock de subagentes encima del input (`agentsDock`) y panel de agentes ([interfaz-paneles.md](interfaz-paneles.md)).
 
 ### Rebobinar, reintentar y divergir
@@ -132,7 +133,7 @@ Desde una burbuja del usuario (`rewindActions`, `RewindDialog`): **Rebobinar** d
 
 ## Cómo se prueba
 
-- **Bloques y transcripciones:** `engineBlocks.test.ts`, `transcriptToBlocks.test.ts`, `reduceEvent.test.ts`, `transcriptStore.test.ts`, `thinkingStatus.test.ts`, `threadThinking.test.ts`, `toolView.test.ts`, `toolSummary.test.ts`, `toolClassify.test.ts`, `toolIcons.test.ts`, `chatMediaView.test.ts`, `chatVisibility.test.ts`, `sessionResultGroups.test.ts`, `unseenTurn.test.ts`, `rateLimit.test.ts`, `textSummary.test.ts`, `messageTime.test.ts`.
+- **Bloques y transcripciones:** `engineBlocks.test.ts`, `transcriptToBlocks.test.ts`, `reduceEvent.test.ts`, `transcriptStore.test.ts`, `thinkingStatus.test.ts`, `threadThinking.test.ts`, `toolView.test.ts`, `toolSummary.test.ts`, `toolClassify.test.ts`, `toolIcons.test.ts`, `chatMediaView.test.ts`, `chatVisibility.test.ts`, `sessionResultView.test.ts`, `unseenTurn.test.ts`, `rateLimit.test.ts`, `textSummary.test.ts`, `messageTime.test.ts`.
 - **Markdown y código:** `markdown.test.ts`, `markdownHtml.test.ts`, `codeHighlight.test.ts`, `diffLines.test.ts`, `csvTable.test.ts`, `tableCopy.test.ts`, `clipboardContent.test.ts`, `useCopyToClipboard.test.ts`.
 - **Prompt:** `promptEnter.test.ts`, `promptEditing.test.ts`, `promptDecorations.test.ts`, `promptExtensions.test.ts`, `promptFocus.test.ts`, `promptHistory.test.ts`, `mentionDraft.test.ts`, `slashCommands.test.ts`, `fileAttach.test.ts`, `documentDraft.test.ts`, `sentAttachments.test.ts`, `messageQueue.test.ts`, `sendNow.test.ts`, `questionFlow.test.ts`, `elicitationForm.test.ts`, `components/PromptBar.test.ts`.
 - **Dictado:** `voice/dictationActions.test.ts`, `dictationAvailability.test.ts`, `dictationPrompt.test.ts`, `micCapture.test.ts`, `pcm.test.ts`, `useDictation.test.ts`.

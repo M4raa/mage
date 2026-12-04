@@ -686,7 +686,7 @@ describe('HostSessionsPort tarjeta Lanzar', () => {
     // Act
     pending.cancel('pend-1');
     // Assert
-    expect(deps.coordinator.send).toHaveBeenCalledWith({ sessionId: 'caller-s', text: sessionResultMessage({ title: 'Hija', conversationId: 'pend-1', text: NOT_LAUNCHED_TEXT }) });
+    expect(deps.coordinator.send).toHaveBeenCalledWith({ sessionId: 'caller-s', text: sessionResultMessage({ title: 'Hija', conversationId: 'pend-1', text: NOT_LAUNCHED_TEXT }), announce: true });
     expect(announced.map((entry) => entry.event)).toContainEqual({ kind: 'delegation_launch_settled', childId: 'pend-1', outcome: { launched: false } });
     expect(deps.launch).not.toHaveBeenCalled();
     expect((await port.getStatus('pend-1')).state).toBe('interrupted');
