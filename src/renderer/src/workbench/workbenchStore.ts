@@ -57,7 +57,6 @@ import { createPrActions, resetPrActionsState, type PrActions, type PrState } fr
 import { createPrPanelActions, resetPrPanelState, type PrPanelActions, type PrPanelStoreState } from './prPanelActions';
 import { isPrCreateCommand, prNumberFromCreatedTag, prNumberFromUrl } from './prBinding';
 import { worktreeOfCwd } from '@shared/worktree';
-import { createdFileFrom } from './createdFilesView';
 import type { DocAnchor } from './planReferences';
 
 // Destino pedido por una referencia del chat. `at` distingue dos pulsaciones seguidas en la misma.
@@ -870,17 +869,6 @@ function recordPublishedArtifacts(
       .recordArtifact({ url, record: { accountDir, title, favicon, publishedAtMs: Date.now() } })
       .catch((err: unknown) => console.warn('No se pudo registrar el artifact:', describeError(err)));
   }
-}
-
-// Cuando el agente CREA un fichero, el panel Ficheros aparece a la derecha. Solo REVELA (nunca cierra nada) y solo
-// para la conversación ENFOCADA. El import es dinámico: `panelLayoutStore` importa este módulo (ver
-// docs/arquitectura/interfaz.md#invariantes-y-trampas).
-function revealFilesPanelIfCreated(state: WorkbenchState, tabId: string, before: readonly Block[], after: readonly Block[]): void {
-  if (tabId !== state.activeTabId) return;
-  // Se compara por ids de bloque y no por longitud: un `Write` que REESCRIBE un fichero ya listado no cambia el número.
-  const antes = new Set(before.filter((b) => createdFileFrom(b) !== null).map((b) => b.id));
-  if (!after.some((b) => createdFileFrom(b) !== null && !antes.has(b.id))) return;
-  void import('./panelLayoutStore').then((m) => m.usePanelLayoutStore.getState().revealPanelById('files'));
 }
 
 // Lee el índice de preferencias sin dejar que un fallo impida abrir la conversación: sin ellas se abre con los valores por defecto.
@@ -3218,11 +3206,10 @@ export function createWorkbenchStore(mage: MageClient) {
       // El registro de artifacts vive AQUÍ y no dentro de `reduceEvent`: el reductor es PURO y llamar al IPC desde
       // dentro lo haría mentir (y reventaría en Vitest, donde no hay `window`). Solo en `tool_result`, el único evento
       // en el que una escritura puede haber TERMINADO o `applyToolResult` puede completar la publicación de un
-      // artifact: así estos dos barridos de bloques no se pagan en cada delta de texto (miles por turno).
+      // artifact: así este barrido de bloques no se paga en cada delta de texto (miles por turno).
       if (event.kind === 'tool_result') {
         const blocksAfter = get().blocksByChat[tabId] ?? EMPTY_BLOCKS;
         recordPublishedArtifacts(mage, get(), tabId, blocksBefore, blocksAfter);
-        revealFilesPanelIfCreated(get(), tabId, blocksBefore, blocksAfter);
       }
       // Se deja `find` a propósito: `tabs` son unidades, no miles, y un índice por id habría que mantenerlo
       // sincronizado en cada alta, baja y reorden de pestañas.

@@ -8487,13 +8487,16 @@ const CHECKS = [
       const filePath = path.join(cwd, 'plan.md');
       fs.writeFileSync(filePath, '# Plan\n\n- primero\n', 'utf-8');
 
-      // Se inyecta por `handleEvent` y NO por `reduceEvent` a pelo: la apertura automatica del panel
-      // vive ahi (es un efecto, no parte del reducer puro), asi que pasando por el reducer solo se
-      // medía media cadena. `handleEvent` enruta por sessionId, asi que se le da uno a la pestaña —
+      // Se inyecta por `handleEvent` y NO por `reduceEvent` a pelo: asi se recorre la misma cadena que
+      // un evento real, con sus efectos. `handleEvent` enruta por sessionId, asi que se le da uno a la pestaña —
       // ningun IPC se toca con eventos de tool.
+      //
+      // Con OTRO panel activo: crear un fichero no debe abrir el de Ficheros por su cuenta.
       //
       // El `Write` tal como llega del CLI: el tool_use NO trae ruta (la trae el RESULTADO, en `file`),
       // que es justo por lo que el panel solo puede listar ficheros ya escritos.
+      await page.evaluate(() => window.__mageDev.panelStore.getState().revealPanelById('context'));
+      await page.waitForTimeout(CONFIG.settleMs * 2);
       await page.evaluate((ruta) => {
         const dev = window.__mageDev;
         const tabId = dev.store.getState().activeTabId;
@@ -8513,13 +8516,20 @@ const CHECKS = [
         });
       }, filePath);
       await page.waitForTimeout(CONFIG.settleMs * 5);
+      const filesIconPressed = () => page.evaluate(() => {
+        const icono = [...document.querySelectorAll('button[data-stripe-btn="true"]')].find((b) => b.getAttribute('aria-label') === window.__mageDev.t('menu.panel.files'));
+        return icono?.getAttribute('aria-pressed') === 'true' || document.querySelector('[data-files-panel="true"]') !== null;
+      });
+      const abiertoSolo = await filesIconPressed();
 
+      // El usuario lo abre: el fichero ya esta en la lista.
+      await page.evaluate(() => window.__mageDev.panelStore.getState().revealPanelById('files'));
+      await page.locator('[data-created-file]').first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
       const trasCrear = await page.evaluate(() => {
         const fila = document.querySelector('[data-created-file]');
         const panel = document.querySelector('[data-files-panel="true"]');
         const icono = [...document.querySelectorAll('button[data-stripe-btn="true"]')].find((b) => b.getAttribute('aria-label') === window.__mageDev.t('menu.panel.files'));
         return {
-          // El panel se ABRE solo al crearse el fichero (es lo que se pidio: "que aparezca a la derecha").
           iconoActivo: icono?.getAttribute('aria-pressed') === 'true',
           ficherosListados: document.querySelectorAll('[data-created-file]').length,
           nombre: fila?.textContent?.includes('plan.md') ?? false,
@@ -8623,8 +8633,9 @@ const CHECKS = [
 
       await page.evaluate((estado) => window.__mageDev.store.setState(estado), previoStore);
       await page.waitForTimeout(CONFIG.settleMs);
-      const medido = { trasCrear, ...pasos, plan };
+      const medido = { abiertoSolo, trasCrear, ...pasos, plan };
       const ok =
+        abiertoSolo === false &&
         trasCrear.iconoActivo === true &&
         trasCrear.ficherosListados === 1 &&
         trasCrear.nombre === true &&
@@ -8689,6 +8700,7 @@ const CHECKS = [
           tool('i3-v', 'view_file', { AbsolutePath: rutas['agy-leido.txt'] });
           tool('i3-a', 'write_to_file', { TargetFile: rutas['agy-creado.txt'] });
         }, r);
+        await page.evaluate(() => window.__mageDev.panelStore.getState().revealPanelById('files'));
         await page.locator('[data-files-panel="true"] [data-created-file]').first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
         // Git de la carpeta: un repo con `editado.txt` cambiado (+3 −1). La carpeta temporal cuelga del propio repo de
         // Mage, asi que la app refresca git por su cuenta (foco, fin de turno) y pisaria lo sembrado: se vuelve a sembrar
@@ -9044,6 +9056,7 @@ const CHECKS = [
             handle({ kind: 'tool_result', result: { toolUseId: `tu-g9v-${i}`, isError: false, output: 'File created successfully', durationMs: 1, file: { path: ruta, content: '' } } });
           });
         }, Object.keys(written).map((name) => path.join(cwd, name)));
+        await page.evaluate(() => window.__mageDev.panelStore.getState().revealPanelById('files'));
         await panel.locator('[data-created-file]').first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
 
         await open('img.png');
@@ -9173,6 +9186,7 @@ const CHECKS = [
           dev.store.getState().handleEvent(sessionId, { kind: 'tool_use', tool: { toolUseId: 'tu-g9-cost', toolName: 'Write', input: { file_path: ruta, content: '' } } });
           dev.store.getState().handleEvent(sessionId, { kind: 'tool_result', result: { toolUseId: 'tu-g9-cost', isError: false, output: 'File created successfully', durationMs: 1, file: { path: ruta, content: '' } } });
         }, file);
+        await page.evaluate(() => window.__mageDev.panelStore.getState().revealPanelById('files'));
         const row = page.locator('[data-files-panel="true"] [data-created-file$="llena.csv"]').first();
         await row.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
         // Se mide dentro de la pagina con `performance.now()`: sin el ruido del puente de CDP.
