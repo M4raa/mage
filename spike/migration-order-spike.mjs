@@ -8,7 +8,7 @@
 //   servidor local que rechaza y cuenta toda petición.
 // - agy: `agy acp` con `session/load`, que reemite el historial antes de responder.
 // La salida solo lleva versiones, recuentos, el orden de las marcas sintéticas y booleanos.
-// Uso: node spike/migration-order-spike.mjs [claude|codex|agy ...] [--codex-events]   (sin nombres: los tres)
+// Uso: node spike/migration-order-spike.mjs [claude|codex|agy ...]   (sin nombres: los tres)
 import { createRequire } from 'node:module';
 import { spawn, spawnSync } from 'node:child_process';
 import { createServer } from 'node:http';
@@ -185,8 +185,8 @@ function rpcClient(child) {
 }
 
 // Codex arma los turnos de su API con las líneas `event_msg` del rollout, no con los `response_item` que recibe el modelo
-// (medido en 0.164.0 con `--codex-events`): para un rollout escrito por la migración, que solo lleva `response_item`,
-// `thread/read`, `thread/resume` y `thread/turns/list` devuelven 0 turnos, y `thread/items/list` «is not supported yet».
+// (medido en 0.164.0): sin ellas, `thread/read`, `thread/resume` y `thread/turns/list` devuelven 0 turnos, y
+// `thread/items/list` «is not supported yet». El escritor las escribe (`spike/codex-migrated-events-spike.mjs`).
 // Ninguna de estas llamadas lanza un turno.
 async function codexRead(rpc, threadId) {
   const read = await rpc.call('thread/read', { threadId, includeTurns: true });
@@ -199,28 +199,16 @@ async function codexRead(rpc, threadId) {
   return { method: `thread/read (${readTurns} turnos sin cargar) + thread/resume + thread/turns/list`, result: turns.result };
 }
 
-// Diagnóstico (`--codex-events`), NO es lo que escribe la migración: añade detrás de cada mensaje la línea `event_msg` que
-// escribe el propio CLI (`user_message` / `agent_message`), para ver si los turnos de su API salen de ahí.
-function withCodexEvents(rollout) {
-  return rollout.trim().split('\n').flatMap((raw) => {
-    const line = JSON.parse(raw);
-    if (line.type !== 'response_item' || line.payload?.type !== 'message') return [raw];
-    const kind = line.payload.role === 'user' ? 'user_message' : 'agent_message';
-    const event = { timestamp: line.timestamp, type: 'event_msg', payload: { type: kind, message: line.payload.content[0].text, ...(kind === 'user_message' ? { images: [] } : {}) } };
-    return [raw, JSON.stringify(event)];
-  }).join('\n') + '\n';
-}
-
 async function codexCase() {
   const home = mkdtempSync(join(tmpdir(), 'mage-order-codex-'));
   cleanups.push(home);
   const threadId = randomUUID();
   const rel = writers.codexRolloutRelativePath(threadId, clock.baseMs);
-  const written0 = writers.codexRolloutText(conversation, { threadId, clock });
-  const text = process.argv.includes('--codex-events') ? withCodexEvents(written0) : written0;
+  const text = writers.codexRolloutText(conversation, { threadId, clock });
   mkdirSync(dirname(join(home, ...rel)), { recursive: true });
   writeFileSync(join(home, ...rel), text);
-  const written = text.trim().split('\n').slice(1).map((line) => Date.parse(JSON.parse(line).timestamp));
+  // Las horas de los elementos: el `event_msg` de cada mensaje repite la del suyo.
+  const written = text.trim().split('\n').slice(1).map((line) => JSON.parse(line)).filter((line) => line.type !== 'event_msg').map((line) => Date.parse(line.timestamp));
   const fake = await countingServer(rejectAll);
   const env = { ...process.env, CODEX_HOME: home, MAGE_ORDER_FAKE_KEY: 'k' };
   for (const name of ['OPENAI_API_KEY', 'CODEX_API_KEY']) delete env[name];

@@ -86,13 +86,18 @@ export function codexRolloutText(conversation: NeutralConversation, context: Cod
   const line = (type: string, payload: unknown, at: number): string => JSON.stringify({ timestamp: new Date(at).toISOString(), ordinal: ordinal++, type, payload });
   const lines = [line('session_meta', { id: context.threadId, session_id: context.threadId, timestamp: new Date(context.clock.baseMs).toISOString(), cwd: conversation.cwd,
     originator: 'mage', cli_version: '0.160.0', source: 'cli', model_provider: 'openai' }, context.clock.baseMs)];
-  const message = (role: string, partType: string, text: string, at: number): string => line('response_item', { type: 'message', role, content: [{ type: partType, text }] }, at);
   conversation.items.forEach((item, index) => {
     const at = stamps[index]!;
     if (item.kind === 'tool') {
       lines.push(line('response_item', { type: 'function_call', call_id: item.id, name: item.name, arguments: JSON.stringify(item.input) }, at));
       lines.push(line('response_item', { type: 'function_call_output', call_id: item.id, output: item.isError ? `Error: ${item.output}` : item.output }, at));
-    } else lines.push(message(item.kind, item.kind === 'user' ? 'input_text' : 'output_text', item.text, at));
+      return;
+    }
+    // El modelo recibe los `response_item`; la API de turnos de Codex (`thread/read`, `thread/turns/list`) se arma con el
+    // `event_msg` de cada mensaje. Con ellos el modelo recibe lo mismo (ver docs/arquitectura/conversaciones.md#invariantes-y-trampas).
+    const user = item.kind === 'user';
+    lines.push(line('response_item', { type: 'message', role: item.kind, content: [{ type: user ? 'input_text' : 'output_text', text: item.text }] }, at));
+    lines.push(line('event_msg', user ? { type: 'user_message', message: item.text, images: [] } : { type: 'agent_message', message: item.text }, at));
   });
   return lines.join('\n') + '\n';
 }

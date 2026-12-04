@@ -81,6 +81,23 @@ describe('codexRolloutText', () => {
     expect(back.items[2]).toMatchObject({ output: 'Error: no existe' });
   });
 
+  // La API de turnos de Codex (`thread/read`, `thread/turns/list`) se arma con estas líneas, no con los `response_item`.
+  it('codexRolloutText_cadaMensaje_vaSeguidoDeSuEventoConElMismoTextoYHora', () => {
+    const events = lines.filter((l) => l.type === 'event_msg');
+    const messages = lines.filter((l) => l.type === 'response_item' && (l.payload as { type: string }).type === 'message');
+
+    expect(events.map((e) => e.payload)).toEqual([
+      { type: 'user_message', message: 'Recuerda CIRUELA y lista los ficheros', images: [] },
+      { type: 'agent_message', message: 'Hay dos ficheros.' },
+    ]);
+    messages.forEach((message, i) => {
+      const next = lines[lines.indexOf(message) + 1]!;
+      expect(next).toBe(events[i]);
+      expect(next.timestamp).toBe(message.timestamp);
+    });
+    expect(lines.map((l) => l.ordinal)).toEqual(lines.map((_, i) => i));
+  });
+
   it('codexRolloutRelativePath_fechaUtc_carpetasPorDiaYNombreConElId', () => {
     expect(codexRolloutRelativePath('abc', Date.parse('2026-10-07T09:05:03Z'))).toEqual(['sessions', '2026', '10', '07', 'rollout-2026-10-07T09-05-03-abc.jsonl']);
   });

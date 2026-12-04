@@ -105,7 +105,8 @@ async function codexCase() {
   });
   await new Promise((done) => server.listen(0, '127.0.0.1', done));
   const port = server.address().port;
-  const env = { ...process.env, CODEX_HOME: home, MAGE_FAKE_KEY: 'k' };
+  // El rollout migrado declara `model_provider: "openai"` y al reanudar manda el del hilo: también ese, al servidor falso.
+  const env = { ...process.env, CODEX_HOME: home, MAGE_FAKE_KEY: 'k', OPENAI_BASE_URL: `http://127.0.0.1:${port}/v1` };
   for (const name of ['OPENAI_API_KEY', 'CODEX_API_KEY']) delete env[name];
   const child = spawn('codex', ['app-server', '-c', `model_providers.mage-fake={name="Fake",base_url="http://127.0.0.1:${port}/v1",env_key="MAGE_FAKE_KEY",wire_api="responses"}`, '-c', 'model_provider="mage-fake"'], { env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
   const replies = new Map();
