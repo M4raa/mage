@@ -1215,6 +1215,7 @@
   "errors.conversations.migrationVerifyFailed": "La conversación migrada no se pudo comprobar en el destino ({detail}); el origen no se ha tocado",
   "errors.conversations.migrationVerifyShort": "solo se leyeron {found} de {expected} mensajes",
   "errors.conversations.moveDestinationExists": "El destino ya existe y no se sobrescribe: \"{destination}\" (origen: \"{source}\"). Borra o renombra el destino antes de mover la conversación.",
+  "errors.conversations.sourceLineCorrupt": "La conversación de {provider} tiene la línea {line} dañada; no se ha migrado nada",
   "errors.conversations.sourceMissing": "No existe la conversación de {provider}: {id}",
   "errors.conversations.transcriptToMoveMissing": "No existe la transcripción a mover: {path}",
   "errors.documents.missing": "«{name}» ya no existe o no es un fichero",

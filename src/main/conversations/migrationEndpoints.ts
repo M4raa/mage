@@ -2,6 +2,7 @@ import { join } from 'node:path';
 import type { AccountProviderId } from '@shared/accounts';
 import { adaptCodexLine, codexTurnsToLines, type CodexTurn } from '@shared/codexTranscript';
 import type { NeutralConversation } from '@shared/neutralConversation';
+import type { TranscriptEntry } from '@shared/transcripts';
 import { localized, UserFacingError } from '@shared/i18n/localizedText';
 import { resolveTranscriptPath } from '../transcripts/transcriptPath';
 import type { AgyHistoryService } from './agyHistory';
@@ -18,6 +19,7 @@ import type { ConversationRef, ConversationSink, ConversationSource, MigrationEn
 // formato nativo y cómo retirarla. Todo el acceso a disco, a SQLite y al CLI de Codex llega inyectado.
 
 export interface MigrationEndpointDeps {
+  readonly exists: (path: string) => boolean;
   readonly readText: (path: string) => string;
   readonly writeText: (path: string, text: string) => void; // crea las carpetas que falten
   readonly copyFile: (from: string, to: string) => void; // crea las carpetas que falten
@@ -25,6 +27,10 @@ export interface MigrationEndpointDeps {
   readonly nowMs: () => number;
   readonly newId: () => string;
   readonly claude: {
+    // La rama activa de la transcripción, la que ve el usuario: tras un rebobinado el .jsonl conserva la descartada.
+    readonly readActiveBranch: (path: string, pendingCutUuid: string | null) => Promise<readonly TranscriptEntry[]>;
+    // Rebobinado aún sin mensaje nuevo: el corte que guarda main para esa conversación, o null.
+    readonly pendingCutOf: (sessionId: string) => string | null;
     readonly deleteConversation: (ref: ConversationRef) => void;
   };
   readonly codex: {
@@ -55,14 +61,35 @@ function missing(what: string, id: string): never {
   throw new UserFacingError(localized('errors.conversations.sourceMissing', { provider: what, id }));
 }
 
+// Líneas JSON de un fichero que su CLI puede estar escribiendo todavía: una última línea sin salto final que no se lee
+// es una escritura a medias (la sesión se acaba de parar para migrar) y se deja fuera, como al pintarla. Cualquier
+// otra línea dañada es corrupción y se dice cuál.
+function parseJsonLines(text: string, provider: string): unknown[] {
+  const lines = text.split('\n');
+  const parsed: unknown[] = [];
+  lines.forEach((line, index) => {
+    if (line.trim().length === 0) return;
+    try {
+      parsed.push(JSON.parse(line));
+    } catch {
+      if (index === lines.length - 1) return;
+      throw new UserFacingError(localized('errors.conversations.sourceLineCorrupt', { provider, line: String(index + 1) }));
+    }
+  });
+  return parsed;
+}
+
 // --- Claude ---------------------------------------------------------------------------------------------------------
 
 function claudeEndpoints(deps: MigrationEndpointDeps): MigrationEndpoints {
   const pathOf = (ref: ConversationRef): string => resolveTranscriptPath(ref.accountDir, ref.cwd, ref.sessionId);
   const source: ConversationSource = {
+    // Se lee como al pintarla: la rama activa, con el corte de un rebobinado pendiente y sin la última línea a medias.
     read: async (ref) => {
-      const lines = deps.readText(pathOf(ref)).split('\n').filter((line) => line.trim().length > 0).map((line) => JSON.parse(line) as unknown);
-      return neutralFromLines(lines, { cwd: ref.cwd, title: '' });
+      const path = pathOf(ref);
+      if (!deps.exists(path)) missing('Claude', ref.sessionId);
+      const entries = await deps.claude.readActiveBranch(path, deps.claude.pendingCutOf(ref.sessionId));
+      return neutralFromLines(entries.map((entry) => entry.raw), { cwd: ref.cwd, title: '' });
     },
     remove: async (ref) => deps.claude.deleteConversation(ref),
   };
@@ -82,8 +109,7 @@ function claudeEndpoints(deps: MigrationEndpointDeps): MigrationEndpoints {
 
 function codexEndpoints(deps: MigrationEndpointDeps): MigrationEndpoints {
   const rolloutOf = (ref: ConversationRef): string => deps.codex.history.findRollout(deps.codex.homeOf(ref.accountDir), ref.sessionId) ?? missing('Codex', ref.sessionId);
-  const rolloutLines = (path: string): unknown[] =>
-    deps.readText(path).split('\n').filter((line) => line.trim().length > 0).map((line) => adaptCodexLine(JSON.parse(line)));
+  const rolloutLines = (path: string): unknown[] => parseJsonLines(deps.readText(path), 'Codex').map(adaptCodexLine);
   const source: ConversationSource = {
     // Lo mismo que al reabrirla (`codexTranscriptSource`): con revert, los turnos vigentes; sin él, el rollout.
     read: async (ref) => {

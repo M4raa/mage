@@ -1217,6 +1217,7 @@ export interface MessageValues {
   readonly "errors.conversations.migrationVerifyFailed": { readonly "detail": string | number };
   readonly "errors.conversations.migrationVerifyShort": { readonly "expected": string | number; readonly "found": string | number };
   readonly "errors.conversations.moveDestinationExists": { readonly "destination": string | number; readonly "source": string | number };
+  readonly "errors.conversations.sourceLineCorrupt": { readonly "line": string | number; readonly "provider": string | number };
   readonly "errors.conversations.sourceMissing": { readonly "id": string | number; readonly "provider": string | number };
   readonly "errors.conversations.transcriptToMoveMissing": { readonly "path": string | number };
   readonly "errors.documents.missing": { readonly "name": string | number };

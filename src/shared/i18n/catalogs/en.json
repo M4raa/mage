@@ -1215,6 +1215,7 @@
   "errors.conversations.migrationVerifyFailed": "The migrated conversation could not be verified at the destination ({detail}); the source was not touched",
   "errors.conversations.migrationVerifyShort": "only {found} of {expected} messages were read",
   "errors.conversations.moveDestinationExists": "The destination already exists and will not be overwritten: “{destination}” (source: “{source}”). Delete or rename the destination before moving the conversation.",
+  "errors.conversations.sourceLineCorrupt": "Line {line} of the {provider} conversation is damaged; nothing was migrated",
   "errors.conversations.sourceMissing": "The {provider} conversation does not exist: {id}",
   "errors.conversations.transcriptToMoveMissing": "The transcript to move does not exist: {path}",
   "errors.documents.missing": "\"{name}\" no longer exists or is not a file",

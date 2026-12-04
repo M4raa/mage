@@ -1,9 +1,13 @@
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { copyFileSync, createReadStream, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { zstdCompressSync } from 'node:zlib';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { AccountProviderId } from '@shared/accounts';
 import type { CodexTurn } from '@shared/codexTranscript';
+import type { NeutralConversation } from '@shared/neutralConversation';
+import { readActiveBranchEntries } from '../transcripts/activeBranchReader';
+import { TranscriptService } from '../transcripts/transcriptService';
 import { AgyHistoryService } from './agyHistory';
 import { createAgySqliteStore, writeAgyConversationDb } from './agySqliteStore';
 import { CodexHistoryService } from './codexHistory';
@@ -42,18 +46,24 @@ function world(listTurns: (home: string, threadId: string) => Promise<readonly C
   const codexHistory = new CodexHistoryService(fsDeps, vi.fn());
   const agyHistory = new AgyHistoryService(createAgySqliteStore(), vi.fn());
   const deleted: string[] = [];
+  const pendingCuts = new Map<string, string>();
+  const transcripts = new TranscriptService({ exists: existsSync, sizeOf: (path) => (existsSync(path) ? statSync(path).size : -1), createReadStream: (path, start) => createReadStream(path, { encoding: 'utf8', ...(start === undefined ? {} : { start }) }) });
   const endpoints = createMigrationEndpoints({
+    exists: existsSync,
     readText: readRolloutText,
     writeText: (path, text) => { mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, text); },
     copyFile: (from, to) => { mkdirSync(dirname(to), { recursive: true }); copyFileSync(from, to); },
     removeFile: (path) => rmSync(path, { force: true }),
     nowMs: () => Date.parse('2026-10-07T10:00:00Z'),
     newId: () => `00000000-0000-4000-8000-${String((counter += 1)).padStart(12, '0')}`,
-    claude: { deleteConversation: (ref) => { deleted.push(ref.sessionId); rmSync(resolveTranscriptPath(ref.accountDir, ref.cwd, ref.sessionId), { force: true }); } },
+    claude: {
+      readActiveBranch: (path, pendingCutUuid) => readActiveBranchEntries(transcripts, path, { ...(pendingCutUuid === null ? {} : { pendingCutUuid }), onMissingParent: vi.fn() }),
+      pendingCutOf: (sessionId) => pendingCuts.get(sessionId) ?? null,
+      deleteConversation: (ref) => { deleted.push(ref.sessionId); rmSync(resolveTranscriptPath(ref.accountDir, ref.cwd, ref.sessionId), { force: true }); } },
     codex: { homeOf: (dir) => dir, history: codexHistory, listTurns, deleteThread: async (home, id) => { deleted.push(id); const path = codexHistory.findRollout(home, id); if (path !== null) rmSync(path); } },
     agy: { profileOf: (dir) => dir, externalOf: (dir) => (dir === dirs.agyA ? [dirs.agyReal] : []), history: agyHistory, writeDb: writeAgyConversationDb },
   });
-  return { dirs, service: new ConversationMigrationService(endpoints), codexHistory, agyHistory, deleted, endpoints, listTurns };
+  return { dirs, service: new ConversationMigrationService(endpoints), codexHistory, agyHistory, deleted, endpoints, listTurns, pendingCuts };
 }
 
 function seedCodex(home: string): void {
@@ -224,6 +234,139 @@ describe('migración de punta a punta', () => {
     expect(existsSync(join(w.dirs.claudeB, 'projects'))).toBe(false);
     expect(w.codexHistory.findRollout(w.dirs.codexA, THREAD)).not.toBeNull();
     expect(w.deleted).toEqual([]);
+  });
+});
+
+// Una transcripción de Claude escrita a mano en la cuenta A: cada línea con su LF, como el CLI, y `tail` sin él.
+function seedClaudeLines(w: ReturnType<typeof world>, sessionId: string, lines: readonly string[], tail = ''): string {
+  const file = resolveTranscriptPath(w.dirs.claudeA, CWD, sessionId);
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, lines.map((line) => `${line}\n`).join('') + tail);
+  return file;
+}
+
+const claudeLine = (uuid: string, parentUuid: string | null, role: 'user' | 'assistant', text: string): string => JSON.stringify({
+  type: role, uuid, parentUuid, isSidechain: false, sessionId: 'claude-rama', timestamp: '2026-10-07T09:00:00.000Z',
+  message: role === 'user' ? { role, content: text } : { id: `msg-${uuid}`, role, content: [{ type: 'text', text }] },
+});
+
+describe('migración — transcripciones de Claude como las deja el CLI', () => {
+  it('claudeACodex_conRebobinado_migraSoloLaRamaActiva', async () => {
+    const w = world();
+    seedClaudeLines(w, 'claude-rama', [
+      claudeLine('u1', null, 'user', 'pregunta'), claudeLine('a1', 'u1', 'assistant', 'respuesta'),
+      claudeLine('u2', 'a1', 'user', 'turno descartado'), claudeLine('a2', 'u2', 'assistant', 'respuesta descartada'),
+      claudeLine('u3', 'a1', 'user', 'turno vigente'), claudeLine('a3', 'u3', 'assistant', 'respuesta vigente'),
+    ]);
+
+    const result = await w.service.migrate({ sourceAccountDir: w.dirs.claudeA, sourceProvider: 'claude', sessionId: 'claude-rama', cwd: CWD, destAccountDir: w.dirs.codexB, destProvider: 'codex' });
+
+    const back = await w.endpoints.codex.source.read({ accountDir: w.dirs.codexB, sessionId: result.sessionId, cwd: CWD });
+    expect(back.items.map((i) => (i.kind === 'tool' ? i.name : i.text))).toEqual(['pregunta', 'respuesta', 'turno vigente', 'respuesta vigente']);
+  });
+
+  it('claudeACodex_rebobinadoSinMensajeNuevo_respetaElCortePendiente', async () => {
+    const w = world();
+    w.pendingCuts.set('claude-rama', 'u2');
+    seedClaudeLines(w, 'claude-rama', [
+      claudeLine('u1', null, 'user', 'pregunta'), claudeLine('a1', 'u1', 'assistant', 'respuesta'),
+      claudeLine('u2', 'a1', 'user', 'turno rebobinado'), claudeLine('a2', 'u2', 'assistant', 'respuesta rebobinada'),
+    ]);
+
+    const result = await w.service.migrate({ sourceAccountDir: w.dirs.claudeA, sourceProvider: 'claude', sessionId: 'claude-rama', cwd: CWD, destAccountDir: w.dirs.codexB, destProvider: 'codex' });
+
+    const back = await w.endpoints.codex.source.read({ accountDir: w.dirs.codexB, sessionId: result.sessionId, cwd: CWD });
+    expect(back.items.map((i) => (i.kind === 'tool' ? i.name : i.text))).toEqual(['pregunta', 'respuesta']);
+  });
+
+  it('claudeACodex_ultimaLineaAMedioEscribir_migraLoQueYaEstaEscrito', async () => {
+    const w = world();
+    seedClaudeLines(w, 'claude-rama', [claudeLine('u1', null, 'user', 'pregunta'), claudeLine('a1', 'u1', 'assistant', 'respuesta')], '{"type":"assistant","uuid":"a2","mess');
+
+    const result = await w.service.migrate({ sourceAccountDir: w.dirs.claudeA, sourceProvider: 'claude', sessionId: 'claude-rama', cwd: CWD, destAccountDir: w.dirs.codexB, destProvider: 'codex' });
+
+    const back = await w.endpoints.codex.source.read({ accountDir: w.dirs.codexB, sessionId: result.sessionId, cwd: CWD });
+    expect(back.items.map((i) => (i.kind === 'tool' ? i.name : i.text))).toEqual(['pregunta', 'respuesta']);
+  });
+
+  it('claudeACodex_transcripcionInexistente_lanzaLaClaveConElProveedorYElId', async () => {
+    const w = world();
+
+    const err: unknown = await w.service
+      .migrate({ sourceAccountDir: w.dirs.claudeA, sourceProvider: 'claude', sessionId: 'claude-nada', cwd: CWD, destAccountDir: w.dirs.codexB, destProvider: 'codex' })
+      .catch((e: unknown) => e);
+
+    expect((err as UserFacingError).localized).toEqual({ key: 'errors.conversations.sourceMissing', values: { provider: 'Claude', id: 'claude-nada' } });
+  });
+
+  it('codexAClaude_ultimaLineaDelRolloutAMedioEscribir_migraLoQueYaEstaEscrito', async () => {
+    const w = world();
+    seedCodex(w.dirs.codexA);
+    const rollout = w.codexHistory.findRollout(w.dirs.codexA, THREAD)!;
+    writeFileSync(rollout, `${readFileSync(rollout, 'utf8')}{"timestamp":"2026-10-05T08:00:09.000Z","type":"response_item","payl`);
+
+    const result = await w.service.migrate({ sourceAccountDir: w.dirs.codexA, sourceProvider: 'codex', sessionId: THREAD, cwd: CWD, destAccountDir: w.dirs.claudeB, destProvider: 'claude' });
+
+    const back = await w.endpoints.claude.source.read({ accountDir: w.dirs.claudeB, sessionId: result.sessionId, cwd: CWD });
+    expect(back.items.map((i) => i.kind)).toEqual(['user', 'tool', 'tool', 'assistant']);
+  });
+
+  it('codexAClaude_lineaCorruptaEnMedio_lanzaConSuNumeroYNoTocaNada', async () => {
+    const w = world();
+    seedCodex(w.dirs.codexA);
+    const rollout = w.codexHistory.findRollout(w.dirs.codexA, THREAD)!;
+    const lines = readFileSync(rollout, 'utf8').split('\n');
+    writeFileSync(rollout, [lines[0], '{roto', ...lines.slice(1)].join('\n'));
+
+    await expect(w.service.migrate({ sourceAccountDir: w.dirs.codexA, sourceProvider: 'codex', sessionId: THREAD, cwd: CWD, destAccountDir: w.dirs.claudeB, destProvider: 'claude' }))
+      .rejects.toThrow(/línea 2/);
+
+    expect(existsSync(join(w.dirs.claudeB, 'projects'))).toBe(false);
+    expect(w.codexHistory.findRollout(w.dirs.codexA, THREAD)).not.toBeNull();
+  });
+});
+
+// Conversaciones sintéticas variadas por todos los pares de proveedores: lo que se lee en el destino es lo del origen.
+const RARE_TEXT = `Ünïcödé 🧪 «comillas» "dobles" \\barras\\ ${String.fromCharCode(0x2028)}sep\ttab\nvarias\r\nlíneas <tag> & {"json": 1} \u0000fin \u001b[32mcolor\u001b[0m`;
+const VARIED: NeutralConversation = { cwd: CWD, title: 'Variada', items: [
+  { kind: 'user', text: `primera ${RARE_TEXT}`, atMs: null },
+  { kind: 'assistant', text: 'miro', atMs: null },
+  { kind: 'tool', id: 'call_a', name: 'Bash', input: { command: 'ls' }, output: 'a.txt', isError: false, atMs: null },
+  { kind: 'tool', id: 'call_b', name: 'Read', input: { file_path: 'x' }, output: 'no existe', isError: true, atMs: null },
+  { kind: 'tool', id: 'call_c', name: 'Glob', input: {}, output: '', isError: false, atMs: null },
+  { kind: 'assistant', text: 'uno', atMs: null },
+  { kind: 'assistant', text: 'dos seguidas', atMs: null },
+  { kind: 'user', text: 'segunda', atMs: null },
+  { kind: 'assistant', text: RARE_TEXT, atMs: null },
+] };
+const LONG: NeutralConversation = { cwd: CWD, title: 'Larga', items: Array.from({ length: 400 }, (_, i) => ({ kind: i % 2 === 0 ? 'user' : 'assistant', text: `mensaje ${i}`, atMs: null }) as const) };
+const PAIRS = [['claude', 'codex'], ['claude', 'agy'], ['codex', 'claude'], ['codex', 'agy'], ['agy', 'claude'], ['agy', 'codex']] as const;
+const accountOf = (w: ReturnType<typeof world>, provider: AccountProviderId, side: 'A' | 'B'): string => w.dirs[`${provider}${side}`];
+const textsOf = (conversation: NeutralConversation, kind: 'user' | 'assistant'): string[] =>
+  conversation.items.flatMap((i) => (i.kind === kind ? [i.text] : []));
+
+describe('migración — conversaciones variadas por todos los pares', () => {
+  it.each(PAIRS)('%s → %s: la variada llega con sus mensajes y sus herramientas', async (from, to) => {
+    const w = world();
+    const seeded = w.endpoints[from].sink.write(VARIED, { accountDir: accountOf(w, from, 'A') });
+
+    const result = await w.service.migrate({ sourceAccountDir: accountOf(w, from, 'A'), sourceProvider: from, sessionId: seeded.sessionId, cwd: CWD, destAccountDir: accountOf(w, to, 'B'), destProvider: to });
+
+    const origin = await w.endpoints[from].source.read({ accountDir: accountOf(w, from, 'A'), sessionId: seeded.sessionId, cwd: CWD }).catch(() => null);
+    const back = await w.endpoints[to].source.read({ accountDir: accountOf(w, to, 'B'), sessionId: result.sessionId, cwd: CWD });
+    expect(origin).toBeNull();
+    expect(textsOf(back, 'user')).toEqual(textsOf(VARIED, 'user'));
+    expect(textsOf(back, 'assistant').filter((t) => !t.startsWith('[herramienta '))).toEqual(expect.arrayContaining(['miro', 'uno', 'dos seguidas', RARE_TEXT]));
+  });
+
+  it.each(PAIRS)('%s → %s: una larga llega entera', async (from, to) => {
+    const w = world();
+    const seeded = w.endpoints[from].sink.write(LONG, { accountDir: accountOf(w, from, 'A') });
+
+    const result = await w.service.migrate({ sourceAccountDir: accountOf(w, from, 'A'), sourceProvider: from, sessionId: seeded.sessionId, cwd: CWD, destAccountDir: accountOf(w, to, 'B'), destProvider: to });
+
+    const back = await w.endpoints[to].source.read({ accountDir: accountOf(w, to, 'B'), sessionId: result.sessionId, cwd: CWD });
+    expect(back.items).toHaveLength(LONG.items.length);
   });
 });
 

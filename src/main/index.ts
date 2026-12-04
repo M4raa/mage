@@ -3997,6 +3997,7 @@ function accountProviderOf(dir: string): AccountProviderId | null {
 let conversationMigrationService: ConversationMigrationService | null = null;
 function conversationMigration(): ConversationMigrationService {
   conversationMigrationService ??= new ConversationMigrationService(createMigrationEndpoints({
+    exists: existsSync,
     // Lee también los rollouts de Codex comprimidos (.zst); escribir en uno nunca: lanza con la ruta.
     readText: readRolloutText,
     writeText: (path, text) => { assertNotCompressedRollout(path); mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, text, 'utf8'); },
@@ -4005,6 +4006,11 @@ function conversationMigration(): ConversationMigrationService {
     nowMs: Date.now,
     newId: randomUUID,
     claude: {
+      readActiveBranch: (path, pendingCutUuid) => readActiveBranchEntries(transcriptService, path, {
+        ...(pendingCutUuid === null ? {} : { pendingCutUuid }),
+        onMissingParent: (uuid) => mainLog('warn', 'Transcripcion con un padre inexistente al migrar', { uuid }),
+      }),
+      pendingCutOf: (sessionId) => (isUuid(sessionId) ? getRewindState().pendingCut(sessionId) : null),
       deleteConversation: (ref) => createIpcConversationAdminService().deleteConversation({ accountDir: ref.accountDir, sessionId: ref.sessionId, cwd: ref.cwd }),
     },
     codex: {
