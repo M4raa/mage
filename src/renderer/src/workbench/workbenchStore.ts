@@ -301,10 +301,6 @@ export interface WorkbenchState extends PrState, PrActions, PrPanelStoreState, P
   readonly discardedBranchByChat: Readonly<Record<string, readonly Block[]>>;
   // Abre el panel de Actividad, filtrado a un subagente o sin filtro (null).
   openActivity: (tabId: string, subagentToolUseId: string | null) => void;
-  // Subagentes que el usuario quitó del dock, por su `tool_use_id`. Solo del DOCK: siguen en el panel y en Actividad.
-  // Sin persistir, y vuelven en cuanto el CLI cuenta algo nuevo de ellos (se pueden reanudar con SendMessage).
-  readonly dismissedSubagentsByChat: Readonly<Record<string, readonly string[]>>;
-  dismissSubagents: (tabId: string, toolUseIds: readonly string[]) => void;
   // Git de la carpeta de cada conversación, por CARPETA: dos pestañas del mismo repo ven lo mismo. Se refresca por
   // eventos (activar, acabar un turno, volver el foco, cambiar de rama).
   readonly gitByCwd: Readonly<Record<string, GitView>>;
@@ -1664,7 +1660,6 @@ export function createWorkbenchStore(mage: MageClient) {
     extensionsByChat: {},
     activitySubagentByChat: {},
     discardedBranchByChat: {},
-    dismissedSubagentsByChat: {},
     highlightedSessionId: null,
     locatedTabId: null,
     gitByCwd: {},
@@ -1721,14 +1716,6 @@ export function createWorkbenchStore(mage: MageClient) {
     },
 
     closeAccountSwitchPrompt: () => set({ accountSwitchPrompt: null }),
-
-    dismissSubagents: (tabId, toolUseIds) => {
-      if (toolUseIds.length === 0) return;
-      set((s) => {
-        const current = s.dismissedSubagentsByChat[tabId] ?? [];
-        return { dismissedSubagentsByChat: { ...s.dismissedSubagentsByChat, [tabId]: [...new Set([...current, ...toolUseIds])] } };
-      });
-    },
 
     openActivity: (tabId, subagentToolUseId) => {
       set((s) => ({
@@ -1928,7 +1915,6 @@ export function createWorkbenchStore(mage: MageClient) {
           extensionsByChat: without(s.extensionsByChat, tabId),
           activitySubagentByChat: without(s.activitySubagentByChat, tabId),
           discardedBranchByChat: without(s.discardedBranchByChat, tabId),
-          dismissedSubagentsByChat: without(s.dismissedSubagentsByChat, tabId),
           draftByChat: without(s.draftByChat, tabId),
           queuedByChat: without(s.queuedByChat, tabId),
           steeringByChat: without(s.steeringByChat, tabId),
@@ -3644,7 +3630,7 @@ export function reduceEvent(state: WorkbenchState, tabId: string, event: MageEve
     case 'subagent_update': {
       const next = applySubagentUpdate(blocks, event);
       if (next === blocks) return {};
-      return { ...withBlocks(state, tabId, next), ...undismissSubagent(state, tabId, event.toolUseId) };
+      return withBlocks(state, tabId, next);
     }
     // Pensamiento EN VIVO: solo existe mientras el turno corre; al reanudar, el CLI persiste los bloques `thinking`
     // vacíos (medido) y queda el «▸ Pensó» sin cuerpo.
@@ -3876,13 +3862,6 @@ function lastRateLimitLineIndex(blocks: readonly Block[]): number {
     if (block?.kind === 'system' && block.text.startsWith(line)) return i;
   }
   return -1;
-}
-
-// Un subagente oculto del dock vuelve en cuanto el CLI cuenta algo nuevo de él.
-function undismissSubagent(state: WorkbenchState, tabId: string, toolUseId: string): Partial<WorkbenchState> {
-  const dismissed = state.dismissedSubagentsByChat[tabId];
-  if (dismissed === undefined || !dismissed.includes(toolUseId)) return {};
-  return { dismissedSubagentsByChat: { ...state.dismissedSubagentsByChat, [tabId]: dismissed.filter((id) => id !== toolUseId) } };
 }
 
 function resolvedPermissionPatch(state: WorkbenchState, tabId: string, event: Extract<MageEvent, { kind: 'permission_resolved' }>): Partial<WorkbenchState> {
