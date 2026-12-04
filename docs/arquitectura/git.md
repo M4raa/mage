@@ -1,0 +1,99 @@
+# Git y GitHub (`gh`)
+
+`main` lee y escribe git en la carpeta de cada conversación, y habla con GitHub a través del CLI `gh`, para que la interfaz enseñe la rama, los cambios, los últimos commits, el pull request y su CI, y ofrezca las acciones habituales (traer, actualizar, publicar, crear o cambiar de rama, worktrees, gestionar un PR). Mage **no implementa git ni GitHub**: lanza los binarios del sistema, con los argumentos en array y sin shell, y no toca credenciales; git y `gh` usan las del usuario.
+
+El renderer nunca construye una línea de comandos. Manda una orden acotada (`GitAction`, una ruta, una clave de PR) y `main` la valida contra lo que **acaba de leer** del repositorio.
+
+## Piezas
+
+- `src/main/git/gitService.ts` — lecturas: estado, ramas, remotos, últimos commits, diff de un fichero, remoto de GitHub. Caché de estado de 1,5 s.
+- `src/main/git/gitActions.ts` — escrituras: `fetch`, `pull`, `publish`, `createBranch`, `switch`, `trackRemote`, con candado por repositorio.
+- `src/main/git/gitParse.ts` — parseo puro de la salida de git (`status --porcelain=v2 -z`, `numstat`, `diff`, `for-each-ref`, `log`, `worktree list`), validaciones de nombres de rama y limpieza de errores.
+- `src/main/git/worktreeService.ts` — worktrees de Mage (`.claude/worktrees/<nombre>`, rama `claude/<nombre>`): crear, reabrir, archivar y «traer la base».
+- `src/main/gh/ghService.ts` — PR, checks y runs de la rama; panel de PR y sus escrituras.
+- `src/main/gh/ghParse.ts` — parseo puro del JSON de `gh`; `prWriteArgs.ts` — argumentos de cada escritura.
+- `src/main/gh/prMonitor.ts` — vigilancia periódica de los PR vinculados; `prCatalogStore.ts` — qué conversaciones tienen vinculado cada PR; `prIpc.ts` — canales del panel con validación.
+- `src/main/gh/ghFakeRunner.ts` — `gh` falso en proceso para las comprobaciones de interfaz.
+- Cableado en `src/main/index.ts` (`getGitService`, `getGitActions`, `getGhService`, `registerGitHandlers`, `assertGitParams`); tipos compartidos en `src/shared/git.ts`, `src/shared/gh.ts` y `src/shared/pr.ts`.
+
+## Cómo funciona
+
+### Lecturas
+1. Cada canal (`git:status`, `git:refs`, `git:log`, `git:fileDiff`) pasa por `assertGitParams`: ruta absoluta y cuenta gestionada por Mage. La cuenta solo sirve para decidir la confianza, pero sin validarla cualquiera podría señalar un config dir ajeno que «autorizara» la carpeta.
+2. `gateGit` comprueba, en este orden, que hay binario de git, que la carpeta está en un repositorio (sube por los padres buscando `.git`, sin ejecutar nada) y que **la carpeta es de confianza** (la misma decisión que permite arrancar un agente). Si falla algo, el resultado dice por qué (`unavailable`, `no-repo`, `untrusted`) y **no se ejecuta ningún proceso**.
+3. `status` lee `git status --porcelain=v2 --branch -z` y, si hay commits, `git diff --numstat -z HEAD`. De ahí salen rama, upstream, adelanto y retraso, ficheros con su categoría única y `+N −M` por fichero (hasta 500 ficheros; después, `filesTruncated`).
+4. `refs` lee ramas locales y remotas de una sola llamada `for-each-ref` más `git remote`, y la hora del último fetch por la fecha de `FETCH_HEAD`. `log` devuelve los últimos 20 commits.
+5. `fileDiff` calcula el diff de un fichero contra `HEAD`: fichero entero como contexto si pesa ≤ 512 KiB (`full`) o solo 3 líneas alrededor de cada cambio (`hunks`). Responde `untracked`, `clean`, `binary` o `changes` con sus hunks. Un renombrado manda la ruta de origen y se piden las dos con `-M`.
+
+### Escrituras
+1. `parseGitAction` valida la acción con Zod (los nombres de rama con un máximo de 255 caracteres).
+2. `RepoGitActions.run` hace el mismo `gateGit`, toma el candado del repositorio y ejecuta; al acabar, **siempre**, suelta el candado e invalida la caché de estado.
+3. Antes de cada acción relee el estado fresco y la valida: `pull` exige rama, upstream existente; `publish` exige rama, algún commit y que no tenga ya upstream, y elige el remoto (`origin`, o el único que haya); `createBranch` valida el nombre con `check-ref-format`; `switch` y `trackRemote` exigen árbol limpio.
+4. Un fallo sale como `UserFacingError` con el texto de git limpio y, si hablaba con un remoto, con el consejo de configurar credenciales; un corte por tiempo dice cuántos segundos. Tiempos: 10 s para git local, 120 s para lo que habla con red.
+
+### GitHub (`gh`)
+1. `gate` pide primero a git el estado y el remoto: sin repo o sin rama, `no-repo`; con remoto que no es `github.com`, `not-github`; sin binario de `gh`, `no-gh`. Solo entonces se lanza `gh`.
+2. La barra de la conversación lee el PR de la rama con `gh pr list --head <rama>` y los runs con `gh run list`. El `PrMonitor` repite la lectura por pestaña: cada 60 s si hay checks en marcha, cada 5 min en reposo, y se para al fusionarse o cerrarse el PR. Avisa cuando todos los checks en marcha acaban.
+3. El panel de PR trabaja siempre con una clave `host/owner/repo#n` y `-R` explícito, así no depende de la carpeta desde la que se pida. Lista, detalle (con cuerpo, revisiones, comentarios y ficheros) y diff (cortado a 2 MiB).
+4. Escribir (comentar, revisar, cerrar, reabrir, fusionar, auto-merge) pasa por `writePr`: valida la clave, exige que main haya **leído** esa PR en esta ejecución, vuelve a leer su `headRefOid` y compara con el que vio el usuario. Si cambió responde `conflict` y no escribe nada. Fusionar y auto-merge comprueban además que el repo admite esa estrategia y mandan `--match-head-commit`.
+5. `PrCatalogStore` (`<userData>/pr-catalog.json`) guarda qué conversaciones tienen vinculada cada PR; una conversación tiene como mucho una PR principal.
+
+### Worktrees
+`create` solo actúa si la carpeta es la **raíz** de un repo: crea `.claude/worktrees/<nombre>` con la rama `claude/<nombre>` (nombre a partir de las primeras palabras del primer mensaje, calculado en local), copia lo que Claude Desktop también copia (`.worktreeinclude`, `.claude/`, `.mcp.json`, `CLAUDE.md`, `CLAUDE.local.md`) y excluye la carpeta en `.git/info/exclude`. `remove` (archivar) borra solo si está limpio; la rama se queda siempre. `restore` vuelve a sacar un worktree archivado. `mergeBase` hace `fetch` de la rama base y **merge** (nunca rebase).
+
+## Invariantes y trampas
+
+**Seguridad de lo que se ejecuta**
+- `gitService` › cabecera: las lecturas van con `-c core.fsmonitor=false` (el fsmonitor de un repo es un comando que git ejecutaría), sin textconv ni diff externo (`--no-textconv --no-ext-diff`) y con `log.showSignature=false` (lanzaría gpg por cada commit). En el entorno, `GIT_OPTIONAL_LOCKS=0` para no quitarle el `index.lock` al agente que trabaja en esa misma carpeta, y `GIT_TERMINAL_PROMPT=0` para que nada espere en un terminal. Las **escrituras** no llevan `GIT_OPTIONAL_LOCKS=0` (necesitan sus bloqueos) pero sí `GIT_TERMINAL_PROMPT=0`.
+- `gitService` › `gateGit`: sin confianza en la carpeta no se ejecuta nada, ni siquiera una lectura. La caché de estado **no** recuerda un resultado `untrusted` ni un fallo: «sin confianza» tiene que cambiar en cuanto el usuario la concede, y un fallo se reintenta en el siguiente evento. La caché comparte datos del repo, nunca una autorización de otra cuenta o ya revocada (la puerta se evalúa antes de mirar la caché).
+- `gitService` › `fileDiff` y `repoPathspec`: la ruta se pasa como pathspec **desde la raíz del repo y literal** (`:(top,literal)<ruta>`). Medido: desde una subcarpeta `git diff HEAD -- raiz.txt` sale vacío y con código 0 porque la pathspec es relativa al `cwd`; `literal` evita que un nombre con `*` o `:(` se lea como patrón. Una ruta que cae fuera del repo lanza con la ruta recibida.
+- `gitService` › `fileDiff`: con la ruta de origen de un renombrado van las **dos** rutas; sin la vieja, git no empareja el renombrado y el fichero sale entero como añadido. Sin commits no hay `HEAD` con la que comparar: el fichero sale `clean` o `untracked`.
+- `gitService` › `fetchHeadPath`: dos vías. `--path-format=absolute` (git 2.31 o posterior) porque desde una subcarpeta la ruta a secas saldría relativa a ella (medido); si git no lo conoce, la ruta sin ese flag resuelta contra el `cwd`. La ruta no cambia, así que se pregunta una sola vez por carpeta.
+- `gitService` › `status` (caché): dos pestañas en split sobre el mismo repo piden a la vez; dentro de 1,5 s se devuelve la **misma promesa**. El refresco va por eventos, no por sondeo.
+- `gitActions` › cabecera: una sola acción por repositorio; la segunda se **rechaza**, no se encola (haría algo que el usuario ya no ve). Dos carpetas del mismo repo comparten candado (raíz del repo; en Windows sin distinguir mayúsculas). Las lecturas no esperan.
+- `gitActions` › `pull`: es `fetch` (red) + `merge --ff-only @{upstream}` (local), **no** `pull --ff-only`. Medido: con `pull.rebase=true` este último intenta un rebase. Así, además, un fallo de red y uno local se distinguen sin leer el texto de git.
+- `gitActions` › `mergeFailure`: la divergencia se decide por los contadores adelanto/retraso, **no** por `stderr`, porque el texto de git sale en el idioma del usuario.
+- `gitActions` › `publish`: siempre `refs/heads/<rama>` (un nombre no puede colar un `+` inicial) y nunca `--force`. Con varios remotos y sin `origin` no se adivina: se rechaza (`publishRemote`).
+- `gitActions` › `assertBranchName` y `gitParse` › `branchNameError`: además de `check-ref-format`, el nombre que devuelve git debe ser **el mismo**. Medido: `@{-1}` sale con 0 y se expande a la rama anterior, y `@` pasa por git y `switch -c @` crearía una rama llamada `@`. Solo una salida con código es «nombre no válido»; un corte por tiempo o un git ausente son otro error.
+- `gitActions` › `switchTo` y `gitParse` › `switchTargetError`: solo se cambia a una rama que **está** en la lista que main acaba de leer, y nunca a algo que git pudiera leer como opción (que empiece por `-`). Se revalida todo en main: el renderer ya lo comprobó, pero main no se fía. `trackRemote` deduce la local quitando solo lo anterior al primer `/` (`origin/release/2.4` → `release/2.4`).
+- `gitActions` › `fetch`: medido, `git fetch` en un repo sin remotos sale con 0 sin hacer nada; se dice explícitamente.
+- `gitActions` › `run`: invalida la caché de estado también si la acción falla, porque el `fetch` de un pull pudo haber movido referencias.
+- `gitParse` › `gitFailureText` y `redactUserInfo`: el texto que ve el usuario sale sin líneas `hint:` (consejos de git sobre su propia configuración), sin credenciales de URL (`esquema://usuario:contraseña@host`: se quita hasta la **última** arroba de la autoridad, porque una contraseña con `@` sin codificar no deja resto; git 2.55 ya lo hace, versiones viejas no) y recortado a las últimas líneas. El rechazo de `push --porcelain` llega por `stdout`, por eso se unen ambos.
+- `gitParse` › parseo con `-z`: los campos van separados por NUL, así que una ruta con espacios, tabuladores o saltos de línea no rompe nada. Tolerante con lo que no entiende (una línea desconocida se salta), estricto con los números (un contador que no es entero lanza). En una entrada `2` (renombrado) la ruta de origen viene **detrás** y se salta; la ruta es el último campo y se salta un número fijo de campos antes (6 en `1`, 7 en `2`, 8 en `u`).
+- `gitParse` › `parseStatusV2`: medido, tras `fetch --prune` un upstream borrado en el remoto sale con `branch.upstream` y **sin** `branch.ab`; eso es `upstreamGone`.
+- `gitParse` › `parseUnifiedDiff`: un hunk dura lo que dicen sus contadores, no hasta el siguiente `---`: una línea borrada que empiece por `-- ` es una línea, no una cabecera. `\ No newline at end of file` no es una línea y un `\r` final (CRLF) se quita.
+- `gitParse` › `parseNumstat`: un binario trae `-\t-`; un renombrado deja la ruta vacía y la mandan los dos campos siguientes. Los binarios no entran en `fileStats`.
+- `gitParse` › `categoryOf`: una sola categoría por fichero para la interfaz: conflicto y «sin seguir» mandan; si no, la letra del árbol de trabajo gana a la del índice; un código desconocido se enseña como modificado.
+- `gitParse` › `parseRemoteUrl`: reduce el remoto a host (minúsculas, sin puerto), dueño y repo; **nunca** lleva las credenciales que una URL `https://usuario:token@host/…` pueda traer incrustadas. Admite https, `ssh://` y la forma scp (`git@host:dueño/repo.git`), y descarta rutas locales (`C:/repo` no es un remoto scp), `file://` y todo lo demás. Con el remoto de la rama y, sin él, `origin`; con varios remotos y ninguno de esos, `null`.
+- `gitParse` › `worktreeSlug`: el nombre del worktree sale del primer mensaje en local (ASCII en minúsculas, hasta 4 palabras), sin gastar un turno en que lo invente un modelo.
+- `index` › `GIT_NETWORK_TIMEOUT_MS`: 120 s para `fetch`/`pull`/`push` porque el gestor de credenciales del sistema puede abrir su ventana y hay que dar margen.
+
+**Worktrees**
+- `worktreeService` › cabecera (medido con git 2.55): `worktree add --no-checkout` seguido de `checkout <rama> -- .` con `core.hooksPath` apuntando a una carpeta que **no existe** y cada filtro del repo anulado (`safeFlags`): ni `post-checkout` ni un `smudge` del repo se ejecutan; sin esas banderas, sí. Es la regla «el checkout no ejecuta nada del repo» aplicada a crear el worktree. `config --list --name-only` sale con 0 aunque no haya filtros; `--get-regexp` saldría con 1.
+- `worktreeService` › `remove`: `worktree remove` sin `--force` se niega con cambios o ficheros sin seguir (128). Las copias que hizo Mage (`CLAUDE.md`, `.claude/`…) son ficheros sin seguir y **no cuentan** como cambios (`hasUserChanges`); si contaran, ningún worktree se borraría nunca. Se borran antes de `worktree remove`. Lo ignorado (`node_modules`, un `.env` copiado) sobrevive a `worktree remove`, así que se barre después con un borrado recursivo que **desenlaza un junction sin seguirlo** (lo de fuera sobrevive), solo dentro de `.claude/worktrees/`. Si git no sabe decir si está limpio, el worktree se queda en disco. Una copia que el agente editó se pierde al archivar (Claude Desktop las vuelve a copiar frescas igual).
+- `worktreeService` › `assertMageWorktree`: solo se toca un worktree que git conoce, en esa ruta y con la rama `claude/<nombre>`; nunca uno creado por otro (los del CLI llevan `worktree-<nombre>`) ni una carpeta suelta.
+- `worktreeService` › `excludeWorktrees`: el repo principal no debe ver `.claude/worktrees/` como «sin seguir» (el agente podría meterlo en un commit); va a `.git/info/exclude`, que no se versiona. Si `.git` es un fichero (el repo ya es un worktree) no se toca nada.
+- `worktreeService` › `copyFromRepo`: `.claude/` se copia entrada a entrada saltando su `worktrees/`, porque ahí vive el propio worktree (copiarlo sería infinito).
+- `worktreeService` › `mergeBase`: merge, nunca rebase; se niega con cambios sin confirmar; un conflicto se queda para que lo resuelva el agente.
+- `worktreeService` › `create`: devuelve `null` si la carpeta no es la raíz de un repo (el worktree replica el repo entero y una conversación en una subcarpeta sigue donde está).
+
+**GitHub**
+- `ghService` › cabecera: `gh` solo corre donde git ya puede correr (repo, git y confianza: `gh` ejecuta git por dentro, con el mismo riesgo de hooks) y solo con remoto de `github.com`; el host lo decide Mage, no el `stderr` de `gh`. La confianza se hereda al preguntar el estado a `GitService`, que no devuelve `repo` sin ella. **Nunca** `gh auth token` ni `--show-token`, y `stderr` no se lee ni se registra: el runner de `main` devuelve solo el código de salida.
+- `ghService` › `gate`: «sin sesión» y los fallos no se cachean; al iniciar sesión o volver la red se ve en el siguiente evento. El «no está `gh`» tampoco: quien lo instala con Mage abierta lo ve sin reiniciar. Se mira antes el repo y el remoto con git: «instala gh» solo tiene sentido en un repo de GitHub.
+- `ghParse` › `classifyGhExit`: medido, solo la falta de sesión tiene código propio (4). Todo lo demás (sin red, sin repo, remoto que no es de GitHub, sin PR con `pr view`) sale con 1 y distinguirlo exigiría leer `stderr`. Por eso la rama sin PR se lee con `pr list --head` (sale con 0 y `[]`) y no con `pr view`.
+- `ghParse` › `PR_FIELDS`: **nunca** se pide `commits` (trae correos) y `author` solo se lee por su `login`. Medido con `gh` 2.102.0. Parseo tolerante con campos nuevos o enums desconocidos, estricto con lo que identifica (sin `number` o `url` no hay PR); una entrada con forma rota se salta para que un PR raro no esconda al bueno.
+- `ghParse` › `completedAt`: un check sin terminar trae la fecha cero de Go (`0001-01-01T00:00:00Z`); se trata como sin fecha. Sin revisión obligatoria, `reviewDecision` llega `""`, no `null` (medido). `--head` no distingue forks: solo vale un PR cuya rama sea del dueño del remoto, y gana el más reciente.
+- `ghService` › `writePr`: toda escritura va atada al head que el usuario vio; si cambió, `conflict` y no se escribe nada. Escribir solo vale sobre una PR leída en esta ejecución; relanzar o cancelar un run solo vale con un id listado por carpeta.
+- `prWriteArgs`: **nunca** `--admin` (saltarse las reglas de una rama protegida no es una acción que Mage ofrezca); un test lo comprueba sobre todas las acciones. `-R` siempre explícito. El cuerpo de un comentario o revisión tiene entre 1 y 20 000 caracteres (en aprobar es opcional).
+- `ghService` › caché: 10 s por rama (dos pestañas o la barra y el sondeo a la vez reciben la misma promesa; el sondeo va a 60 s como poco, así que nunca se come una lectura suya) y 5 min para las opciones de fusión de cada repo. Una escritura olvida solo las lecturas de **esa** PR (y las que aún no se sabe de cuál son).
+- `ghService` › `runAction`/`setAutoMerge`: el auto-merge es el nativo de GitHub, en squash. Se usa el mismo mapa de `knownRuns`/`knownPrs` para que solo se pueda actuar sobre lo que main acaba de leer.
+- `prIpc` › `keyField`: la clave se reconstruye y se compara con lo recibido, para que un `/` dentro de un campo no cuele otra clave.
+- `prCatalogStore` › `read`: un fichero corrupto (JSON mal formado o forma inválida) es un catálogo vacío y se avisa; pero un fallo de E/S (`EACCES`, `EBUSY`) **lanza**: caer a vacío y escribir encima borraría el catálogo real (mismo criterio que el índice de conversaciones). Cerrar una pestaña no toca el vínculo; borrar la conversación sí.
+- `prMonitor`: un temporizador **por pestaña**, nunca uno global; si se dejó de vigilar mientras se leía, ni se emite ni se reprograma. Cada ventana vigila sus pestañas bajo la clave `<webContents>:<pestaña>` y las suelta al cerrarse o recargarse.
+- `ghFakeRunner`: contesta con la forma medida en `gh` 2.102.0 y guarda estado para que una acción se vea en la lectura siguiente. Se activa solo con `MAGE_GH_FAKE=1` y nunca habla con GitHub; un `--admin` que llegara aquí lanza.
+
+## Cómo se prueba
+
+- `src/main/git/*.test.ts`: servicio y acciones con un ejecutor doble (`gitService.test.ts`, `gitActions.test.ts`), parseo (`gitParse.test.ts`), worktrees, y pruebas `.real.test.ts` contra un `git` real en una carpeta temporal (`gitService.real`, `gitService.fileDiff.real`, `gitActions.real`), que cubren los comportamientos medidos (subcarpetas, renombrados, `@{-1}`, upstream borrado). Los `*.audit.test.ts` fijan los puntos de la revisión de seguridad (argumentos, confianza, hooks).
+- `src/main/gh/*.test.ts`: servicio con el ejecutor falso, parseo contra los JSON de `__fixtures__/`, catálogo, monitor y IPC.
+- `pnpm verify:gui` (`scripts/verify-gui.mjs`): «git: la rama y +N −M salen al confiar…», «selector: …» (traer, actualizar, nueva rama, publicar; deshabilitado con turno en marcha; un fallo se ve una sola vez), «panel git: …» (rama, ficheros, commits, renombrado y fallo de acción), la URL de `gh pr create`, la barra del PR con sus checks y el worktree, y «PR: el cuerpo con HTML seguro se pinta…» (panel de PR). Todas usan `MAGE_GH_FAKE=1`.
