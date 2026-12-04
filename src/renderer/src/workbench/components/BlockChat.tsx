@@ -1388,7 +1388,9 @@ function AgentBlock({
         <CopyButton
           text={text}
           label={t('chat.copy.agentReply')}
-          className="absolute right-[4px] top-[-10px] z-[1] border border-mg-border-subtle bg-mg-popover opacity-0 focus-visible:opacity-100 group-hover:opacity-100"
+          // Sin caja, el texto empieza en el borde del bloque: el botón va por ENCIMA de él (no sobre la primera
+          // línea) y solo recibe el ratón con el bloque señalado, para no tapar los controles de una tabla.
+          className="pointer-events-none absolute right-[4px] top-[-16px] z-[1] border border-mg-border-subtle bg-mg-popover opacity-0 focus-visible:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100"
         />
         <span
           className={`mt-[5px] h-[8px] w-[8px] flex-none rounded-full ${block.streaming ? 'mg-pulse' : ''}`}
