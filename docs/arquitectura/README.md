@@ -34,6 +34,9 @@ Integraciones y capas compartidas:
 - [ventanas.md](ventanas.md) — ventanas, widget y ciclo de vida de la aplicación.
 - [ipc-y-compartido.md](ipc-y-compartido.md) — el contrato IPC y el código de `src/shared` común a main y renderer.
 
-## Interfaz
+## Interfaz y verificación
 
-- [interfaz.md](interfaz.md) — el renderer (`src/renderer`): **pendiente**, aún no escrito.
+- [interfaz.md](interfaz.md) — estructura del renderer (`src/renderer`): arranque, `workbenchStore`, docks y zonas, el árbol de paneles del centro y sus pestañas, el registro de paneles, temas, idioma, accesibilidad, y las ventanas de depuración y widget.
+- [interfaz-chat.md](interfaz-chat.md) — el chat: de eventos y transcripciones a bloques, Markdown y código, herramientas, subsesiones, el prompt (menciones, adjuntos, dictado, cola), rebobinar y el desplazamiento del hilo.
+- [interfaz-paneles.md](interfaz-paneles.md) — paneles laterales y vistas: Conversaciones, Actividad, Contexto, Ficheros, Git y PR, navegador, Cuentas y consumo, Tareas, Artifacts, Novedades y Ajustes.
+- [verificacion.md](verificacion.md) — `scripts/verify-gui.mjs` y `scripts/lib/`: perfil aislado, servidores falsos, un solo turno por tanda, capturas de diseño, cómo se añade una comprobación y las trampas ya pagadas.
