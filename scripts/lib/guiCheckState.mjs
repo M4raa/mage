@@ -30,6 +30,18 @@ export async function stopGuiSession(stop, sessionId) {
   }
 }
 
+// Un efecto tardío del caso (un ajuste que vuelve por evento tras la respuesta de `saveSettings`) puede aterrizar
+// después de restaurar: se espera a que el estado coincida, con tope, y solo entonces se da por no restaurado.
+export async function waitForRestoredState(readMismatches, { timeoutMs = STATE_TIMEOUT_MS, pollMs = STATE_POLL_MS } = {}) {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const mismatches = await readMismatches();
+    if (mismatches.length === 0) return;
+    if (Date.now() >= deadline) throw new Error(`Estado GUI sin restaurar: ${mismatches.join(', ')}`);
+    await new Promise((resolve) => setTimeout(resolve, pollMs));
+  }
+}
+
 export async function runGuiCheck({ page, check, context, prepare, settle }) {
   return withGuiState({
     capture: () => captureCheckState(page),
@@ -112,25 +124,29 @@ async function restoreCheckState(page, previous, settle) {
     const state = dev.store.getState();
     return window.mage.saveWorkspace(dev.toPersistedWorkspace(state.tabs, state.activeTabId, state.sessionIdByChat, state.splitLayout));
   });
-  await assertRestoredState(page, previous.data);
+  await waitForRestoredState(() => readRestoreMismatches(page, previous.data));
 }
 
-async function assertRestoredState(page, data) {
-  const mismatches = await page.evaluate(`((data) => {
+// Claves que no coinciden con lo capturado; en `settings`, con los campos que difieren entre paréntesis.
+async function readRestoreMismatches(page, data) {
+  return page.evaluate(`((data) => {
     const expected = JSON.parse(data).states;
     const dev = window.__mageDev;
     const encode = ${encodeGuiState.toString()};
     const store = dev.store.getState();
     const keys = ['tabs', 'activeTabId', 'activeAccountId', 'splitLayout', 'settings', 'closePromptOpen',
       ...Object.keys(expected.store).filter((key) => key.endsWith('ByChat'))];
-    const mismatches = keys.filter((key) => encode(store[key]) !== JSON.stringify(expected.store[key]));
+    const mismatches = keys.filter((key) => encode(store[key]) !== JSON.stringify(expected.store[key])).map((key) => {
+      if (key !== 'settings') return key;
+      const fields = [...new Set([...Object.keys(store.settings ?? {}), ...Object.keys(expected.store.settings ?? {})])];
+      return 'settings(' + fields.filter((field) => encode(store.settings?.[field]) !== JSON.stringify(expected.store.settings?.[field])).join(', ') + ')';
+    });
     if (encode(dev.panelStore.getState().layout) !== JSON.stringify(expected.panels.layout)) mismatches.push('panel.layout');
     for (const key of ['toasts', 'history']) {
       if (encode(dev.notifications.getState()[key]) !== JSON.stringify(expected.notifications[key])) mismatches.push('notifications.' + key);
     }
     return mismatches;
   })(${JSON.stringify(data)})`);
-  if (mismatches.length > 0) throw new Error(`Estado GUI sin restaurar: ${mismatches.join(', ')}`);
 }
 
 async function disposeCheckResources(page, previous) {

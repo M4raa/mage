@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { decodeGuiState, encodeGuiState, stopGuiSession } from './guiCheckState.mjs';
+import { decodeGuiState, encodeGuiState, stopGuiSession, waitForRestoredState } from './guiCheckState.mjs';
 
 describe('guiCheckState', () => {
   it('stop_sesionFicticiaOYaCerrada_limpiezaIdempotente', async () => {
@@ -13,6 +13,20 @@ describe('guiCheckState', () => {
       const error = new Error(message);
       await expect(stopGuiSession(async () => { throw error; }, 'v39-session')).rejects.toBe(error);
     }
+  });
+
+  it('restauracion_ajustesQueLleganTarde_esperaALaCondicionSinFallar', async () => {
+    const lecturas = [['settings(uiScale)'], ['settings(uiScale)'], []];
+    let llamadas = 0;
+
+    await expect(waitForRestoredState(async () => lecturas[Math.min(llamadas++, lecturas.length - 1)], { timeoutMs: 1_000, pollMs: 1 })).resolves.toBeUndefined();
+
+    expect(llamadas).toBe(3);
+  });
+
+  it('restauracion_ajustesQueNoVuelven_lanzaConLasClavesTrasElTope', async () => {
+    await expect(waitForRestoredState(async () => ['settings(uiScale)'], { timeoutMs: 20, pollMs: 5 }))
+      .rejects.toThrow('Estado GUI sin restaurar: settings(uiScale)');
   });
 
   it('snapshot_estadoConSetsYMaps_conservaTiposYContenidoTrasCDP', () => {
