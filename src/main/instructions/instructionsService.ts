@@ -15,7 +15,7 @@ import { inspectBridge, type BridgeSpec } from './instructionsBridge';
 export interface InstructionsDeps {
   readonly exists: (path: string) => boolean;
   readonly readFile: (path: string) => string;
-  // Puente de instrucciones (grupo H): que cuenta como fichero propio del CLI de ese proveedor y cuenta;
+  // Puente de instrucciones: que cuenta como fichero propio del CLI de ese proveedor y cuenta;
   // null = el proveedor no lleva puente (Claude lee su CLAUDE.md). Ausente = nunca hay puente.
   readonly bridgeSpecFor?: (provider: string, accountDir: string) => BridgeSpec | null;
   // Carpeta del CLAUDE.md global que se puentea (la de la cuenta de Claude por defecto).

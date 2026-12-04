@@ -83,7 +83,7 @@ export function pluginInstallPaths(installedText: string | null, pluginName: str
 }
 
 // «Trae» de un plugin instalado, MEDIDO el 2026-11-29 en plugins reales de Claude Code 2.1.319: el manifiesto es
-// `.claude-plugin/plugin.json` (`hooks` puede ser una ruta, ponytail 4.8.4; `mcpServers`, una ruta o los servidores) y las
+// `.claude-plugin/plugin.json` (`hooks` puede ser una ruta; `mcpServers`, una ruta o los servidores) y las
 // carpetas por defecto son `skills/<n>/SKILL.md`, `commands/*.md`, `agents/*.md`, `hooks/hooks.json` y `.mcp.json`.
 // Los `.toml` de `commands/` son de otros clientes (Gemini) y no cuentan. Un JSON ilegible no aporta nada.
 export const PLUGIN_MANIFEST = ['.claude-plugin', 'plugin.json'] as const;

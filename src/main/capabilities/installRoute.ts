@@ -33,7 +33,7 @@ function mcpRoute(pkg: CapabilityPackage): InstallRoute {
   throw new Error(`Un MCP con clave solo se admite como stdio (${pkg.id})`);
 }
 
-// Claude (medido en C2): `<CLAUDE_CONFIG_DIR>/skills/<nombre>/SKILL.md`. Codex (medido en la 0.1.8): la misma forma bajo
+// Claude (medido): `<CLAUDE_CONFIG_DIR>/skills/<nombre>/SKILL.md`. Codex (medido): la misma forma bajo
 // `<CODEX_HOME>/skills/<nombre>/SKILL.md`, ámbito de usuario. Las dos son «ficheros propios»: ningún CLI se lanza.
 export function skillRoot(accountDir: string, packageId: string): string {
   if (accountDir.trim() === '' || !isAbsolute(accountDir)) {
