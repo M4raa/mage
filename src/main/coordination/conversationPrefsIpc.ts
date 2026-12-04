@@ -8,7 +8,7 @@ import type { SessionCoordinator } from './sessionCoordinator';
 // Preferencias por conversacion (modelo, esfuerzo, modo, reglas) por IPC. El renderer las pide con el id
 // que tenga a mano: el de la sesion viva (en Codex y agy, el de Mage, que no es el nativo) o el nativo de
 // la conversacion que reabre. Las dos llevan a la MISMA entrada: la sesion viva se traduce a su
-// ConversationId, y el indice encuentra la conversacion por su id nativo (F2.1).
+// ConversationId, y el indice encuentra la conversacion por su id nativo.
 export interface ConversationPrefsIpcDeps {
   readonly handle: IpcRegister;
   readonly index: () => Pick<ConversationIndexStore, 'loadPrefs' | 'savePrefs' | 'transferHostOwner'>;

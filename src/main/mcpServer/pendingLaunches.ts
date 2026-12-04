@@ -30,7 +30,7 @@ interface Entry {
   status: PendingStatus;
 }
 
-// ponytail: las canceladas se quedan (para contestar `interrupted`) hasta reiniciar; son unas pocas por sesión de trabajo.
+// Las canceladas se quedan (para contestar `interrupted`) hasta reiniciar; son unas pocas por sesión de trabajo.
 export class PendingLaunches {
   private readonly entries = new Map<string, Entry>();
 

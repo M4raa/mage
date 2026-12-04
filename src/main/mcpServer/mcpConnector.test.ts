@@ -100,8 +100,8 @@ describe('createMcpConnector', () => {
     expect(JSON.stringify(result)).toContain('delegation_depth_exceeded');
   });
 
-  // P-038: las `mage_browser_*` vuelven (en la 0.1.4 estaban apagadas: la vista aparcada no se pintaba y ni el clic, ni
-  // la escritura ni la captura llegaban; lo arregla `backgroundThrottling: false`, medido con spike/browser-agent-e2e.mjs).
+  // Las `mage_browser_*` están disponibles (la vista aparcada se pintaba sin clic, escritura ni captura; lo evita
+  // `backgroundThrottling: false`, medido con spike/browser-agent-e2e.mjs).
   it('open_knownCallerWithBrowser_sessionAndBrowserTools', async () => {
     const browserFor = vi.fn(() => ({}) as BrowserToolsPort);
     const client = await connect(makeDeps({ browserFor }), CREDENTIAL);

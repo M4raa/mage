@@ -1,7 +1,7 @@
 import type { ConversationSnapshot } from '@shared/coordination';
 import type { HostMode } from './hostServer';
 
-// `mage stop` (U18 y la tabla de señales D4): qué hace el host cuando un cliente le pide cerrarse. Puro.
+// `mage stop`: qué hace el host cuando un cliente le pide cerrarse. Puro.
 // - Con ventana: siempre rechaza, también con `force`. La terminal nunca cierra una ventana que se está usando.
 // - Sin ventana y con trabajo activo: rechaza y lista las sesiones, salvo `force`.
 // - Sin ventana y sin trabajo (o con `force`): se cierra.

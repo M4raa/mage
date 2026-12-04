@@ -1,6 +1,6 @@
 import { join } from 'node:path';
 
-// `Mage.AppImage --cli <argumentos>` (F7.4): el AppImage no deja un `mage` en el PATH, así que main releva los
+// `Mage.AppImage --cli <argumentos>`: el AppImage no deja un `mage` en el PATH, así que main releva los
 // argumentos al cliente de terminal empaquetado con el propio binario en modo Node y sale con su código. Puro.
 
 export const CLI_FLAG = '--cli';

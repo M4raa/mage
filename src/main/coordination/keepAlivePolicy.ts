@@ -1,6 +1,6 @@
 import type { KeepAliveSettings } from '@shared/settings';
 
-// Politica PURA del keep-alive de la cache de Claude (F4.6, D-K4): dice, con lo que se sabe de una sesion, si hay
+// Politica PURA del keep-alive de la cache de Claude: dice, con lo que se sabe de una sesion, si hay
 // que esperar, enviar ya o no hacer nada. Sin timers ni IO: el coordinador la consulta y ejecuta.
 
 export const KEEP_ALIVE_MARGIN_MS = 60_000; // medido: TTL - 60 s

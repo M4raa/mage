@@ -1,4 +1,4 @@
-// Quién puede dar órdenes a una sesión por el IPC (F2.6, H3 de la devolución 14): la ventana que la creó y la
+// Quién puede dar órdenes a una sesión por el IPC: la ventana que la creó y la
 // ventana principal. Cualquier otro webContents —una ventana secundaria que no es su dueña, o un contenido
 // web que llegara a hablar con el preload— recibe un error y la orden no llega al coordinador.
 

@@ -8,17 +8,17 @@ import type { BrowserToolsPort } from './browserTools';
 import type { MageSessionsPort } from './sessionsPort';
 import { TunnelTransport } from './tunnelTransport';
 
-// El servidor MCP de Mage de UNA conexión `mcp` del host (D-M5): con la sesión que la lanzó (credencial MCP_CALLER)
-// trabaja sobre sus delegadas; sin ella (M-U2), sus herramientas se rechazan.
+// El servidor MCP de Mage de UNA conexión `mcp` del host: con la sesión que la lanzó (credencial MCP_CALLER)
+// trabaja sobre sus delegadas; sin ella, sus herramientas se rechazan.
 export interface McpConnectorDeps {
   readonly resolveCaller: (credential: string | null) => string | null;
   readonly createPort: (callerSessionId: string) => { readonly port: MageSessionsPort; readonly conversationId: string } | null;
-  // El navegador de la sesión que llama (F11b.2); sin él, las `mage_browser_*` no se registran.
+  // El navegador de la sesión que llama; sin él, las `mage_browser_*` no se registran.
   readonly browserFor?: (callerSessionId: string) => BrowserToolsPort;
   readonly creatorChainOf: (conversationId: string) => readonly string[];
   readonly accountIds: () => readonly string[];
   readonly maxDepth: () => number;
-  // UNO de main (D-M11): la idempotencia vale entre conexiones.
+  // UNO de main: la idempotencia vale entre conexiones.
   readonly store: IdempotencyStore;
   readonly now: () => string;
   readonly log: (level: 'info' | 'warn', message: string, data?: unknown) => void;

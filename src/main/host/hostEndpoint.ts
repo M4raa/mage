@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { posix, win32 } from 'node:path';
 import { localized, UserFacingError } from '@shared/i18n/localizedText';
 
-// Dónde escucha el host local (F2.6, H6 de la devolución 13). Windows: named pipe. Linux y macOS: socket Unix en
+// Dónde escucha el host local. Windows: named pipe. Linux y macOS: socket Unix en
 // `$XDG_RUNTIME_DIR/mage/<hash>.sock` o, sin esa variable, en `<userData>/run/`. La ruta de un socket Unix tiene
 // un tope de ~104 bytes (macOS) a ~108 (Linux): se valida aquí con un error claro en vez de dejar que `listen`
 // falle con un `EINVAL` que no dice nada.

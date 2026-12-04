@@ -2,7 +2,7 @@ import { z } from 'zod';
 import type { RewindApplyParams, DivergeParams, RewindPlanParams } from '@shared/ipc';
 import { ATTACHMENT_SCHEMA, DOCUMENT_REFS_SCHEMA, MAX_ID_CHARS, parseSessionInput } from '@shared/sessionInput';
 
-// Esquemas de entrada de los tres canales del rewind (F4.4/F4.5). Frontera de verdad: todo `.strict()` y acotado.
+// Esquemas de entrada de los tres canales del rewind. Frontera de verdad: todo `.strict()` y acotado.
 
 const MAX_POINT_INDEX = 100_000;
 const MAX_POINT_TEXT_CHARS = 200_000;

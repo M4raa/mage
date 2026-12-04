@@ -2,7 +2,7 @@ import { scopeDenied } from './errors';
 import type { CreationTarget, SessionMetadata } from './sessionsPort';
 
 export interface ConnectionScope {
-  // D-M7: el alcance de una sesión de Mage es por delegación, no por proyecto; el puerto lo aplica.
+  // El alcance de una sesión de Mage es por delegación, no por proyecto; el puerto lo aplica.
   readonly projectIds?: readonly string[];
   readonly accountIds: readonly string[];
   readonly conversationIds?: readonly string[];
@@ -10,7 +10,7 @@ export interface ConnectionScope {
   readonly caller?: { readonly conversationId: string; readonly creatorChain: readonly string[] };
 }
 export interface ScopeSnapshot {
-  // null = cualquier proyecto (D-M7: el alcance es por delegación; el puerto lo aplica).
+  // null = cualquier proyecto (el alcance es por delegación; el puerto lo aplica).
   readonly projectIds: ReadonlySet<string> | null;
   readonly accountIds: ReadonlySet<string>;
   readonly conversationIds?: ReadonlySet<string>;

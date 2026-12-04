@@ -7,7 +7,7 @@ import { endpointFilePath, modeFilePath, resolveHostEndpoint, tokenFilePath, typ
 import { startHostServer, type HostFs, type HostMode, type HostServerHandle } from './hostServer';
 import { createHostToken } from './hostToken';
 
-// Arranque del host local (F2.6): junta dirección, token, ficheros y servidor con lo que da Electron. Lo usa
+// Arranque del host local: junta dirección, token, ficheros y servidor con lo que da Electron. Lo usa
 // `index.ts` en los dos modos (con pantalla y sin ella).
 
 export interface HostBootstrapDeps {

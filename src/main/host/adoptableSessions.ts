@@ -1,6 +1,6 @@
 import type { AdoptableSession } from '@shared/ipc';
 
-// Registro de las sesiones del host (terminal, MCP) que la ventana principal puede adoptar como pestaña (U17).
+// Registro de las sesiones del host (terminal, MCP) que la ventana principal puede adoptar como pestaña.
 // Guarda solo lo ESTÁTICO de cada una (cómo se lanzó); los ids de conversación y de transcripción cambian
 // durante la vida de la sesión, así que salen del coordinador cada vez que se lista. Sin E/S: quien lo usa
 // le inyecta esa consulta, y una sesión que el coordinador ya no sigue se borra al listar.

@@ -7,13 +7,13 @@ import { snapshotScope } from './scope';
 import type { ConnectionScope } from './scope';
 import * as schemas from './schemas';
 
-// Lo lee el modelo (U26): castellano, como el resto de lo que le llega de Mage.
+// Lo lee el modelo: castellano, como el resto de lo que le llega de Mage.
 export const ASK_CREATOR_DESCRIPTION = 'Pregunta a la sesión que te encargó este trabajo (tu creadora). Devuelve en el acto: no esperes la respuesta ni la consultes; termina tu turno ahora. La respuesta te llegará como tu siguiente mensaje. Solo funciona en una sesión creada con mage_create_session.';
 
 export const CREATE_SESSION_DESCRIPTION = 'Crea una sesión delegada que trabaja en paralelo y devuelve su conversationId. Por defecto hereda tu modelo, tu esfuerzo y tu modo de permisos. Si eliges otro proveedor (provider), usa el modelo y el esfuerzo por defecto de ese proveedor y el modo equivalente al tuyo o uno más restrictivo. Puedes indicar model, effort y permissionMode; el modo solo puede ser igual o más restrictivo que el tuyo (de más a menos permisivo: bypassPermissions, auto, acceptEdits, default, plan; en Codex :danger-full-access, :workspace, :read-only). Uno más permisivo se rechaza con permission_mode_exceeds_creator. Los permisos de la sesión delegada los aprueba el usuario, no tú. Pon en title un nombre corto y distinto para cada sesión (lo ve el usuario en la barra lateral). Si no pasas model y effort y trabajas con el usuario delante, la sesión no arranca todavía: devuelve state awaiting_launch y el usuario confirma modelo y esfuerzo en una tarjeta de tu conversación; al lanzarla te llegará su resultado como siempre, y si la descarta te llegará que no se lanzó. Con resumeOnReset: true (solo Claude por suscripción) la sesión sigue sola si choca con la ventana de 5 h: cuando se restablece le llega «continúa»; si el límite es el semanal, no se reanuda. Por defecto una sesión creada se cierra 5 minutos después de entregar su resultado; pasa onDone: "keepAlive" si vas a seguir trabajando con ella, y usa mage_close_session para cerrarla antes. Un mage_send posterior reabre una cerrada. Con detached: true abre en cambio una conversación normal e independiente, no una subsesión: el usuario la ve como una pestaña más, sin «Encargada por»; no te llega su resultado, no se cierra sola, no sale en mage_list_sessions y no la puedes leer, escribir ni cerrar después. Devuelve su conversationId y no admite onDone.';
 
-// P-038: lo que el modelo lee SIEMPRE (las «instrucciones del servidor» entran en el prompt aunque las herramientas MCP
-// vayan diferidas tras ToolSearch). MEDIDO con spike/mage-sessions-e2e.mjs: sin esto, «lanza dos sesiones nuevas» acababa
+// Lo que el modelo lee SIEMPRE (las «instrucciones del servidor» entran en el prompt aunque las herramientas MCP
+// vayan diferidas tras ToolSearch). Medido con spike/mage-sessions-e2e.mjs: sin esto, «lanza dos sesiones nuevas» acababa
 // en subagentes (Agent) o en `claude -p` desde la consola, aun con el MCP de Mage cargado.
 export const SESSIONS_INSTRUCTIONS = [
   'Esta conversación corre dentro de Mage.',
@@ -48,7 +48,7 @@ export async function startMageMcpServer(options: MageMcpServerOptions): Promise
   const server = new McpServer({ name: 'mage', version: String(schemas.MAGE_MCP_CONTRACT_VERSION) }, { instructions });
   const handlers = new MageToolHandlers({ ...context, scope: snapshotScope(options.scope) });
   registerTools(server, handlers);
-  // F11b.2: solo con una sesión de Mage detrás (D-S5); las siete de siempre no cambian.
+  // Solo con una sesión de Mage detrás; las demás herramientas no cambian.
   if (browser !== undefined) registerBrowserTools(server, browser);
   await server.connect(options.transport);
   return server;

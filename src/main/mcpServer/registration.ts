@@ -19,7 +19,7 @@ export interface MageMcpLaunchInput {
   readonly userDataDir: string;
 }
 
-// D-M10. Siempre `--user-data-dir`: así `mage mcp` habla con el host de este perfil (también en desarrollo).
+// Siempre `--user-data-dir`: así `mage mcp` habla con el host de este perfil (también en desarrollo).
 // AppImage: su ejecutable se monta en una ruta temporal distinta en cada arranque, así que se registra el
 // propio .AppImage (que atiende `--cli`) y no `process.execPath`.
 export function mageMcpLaunch(input: MageMcpLaunchInput): MageMcpLaunch {
@@ -49,7 +49,7 @@ export function codexAddArgs(launch: MageMcpLaunch): readonly string[] {
 export const CLAUDE_REMOVE_ARGS = ['mcp', 'remove', MAGE_MCP_SERVER_NAME, '--scope', 'user'] as const;
 export const CODEX_REMOVE_ARGS = ['mcp', 'remove', MAGE_MCP_SERVER_NAME] as const;
 
-// P-038 V7: con el MCP de Mage ACTIVADO, cada conversación de Claude o Codex lo recibe al lanzarse por el mismo
+// Con el MCP de Mage ACTIVADO, cada conversación de Claude o Codex lo recibe al lanzarse por el mismo
 // camino que los demás MCP comunes (`--mcp-config` en Claude, `-c mcp_servers.*` en Codex), también las privadas
 // y las de cuentas creadas después, sin tocar el `.claude.json` ni el `config.toml` de nadie. La credencial
 // de la sesión va en su `env`: los traductores la entregan por el entorno, nunca en un fichero ni en la línea
@@ -70,7 +70,7 @@ export function mageMcpServer(launch: MageMcpLaunch, credential: string): Resolv
   };
 }
 
-// P-038 (informe del usuario, 10-11): con el MCP de Mage APAGADO, el modelo no tiene sesiones ni navegador de Mage y,
+// Con el MCP de Mage APAGADO, el modelo no tiene sesiones ni navegador de Mage y,
 // sin saberlo, los sustituía en silencio por subagentes y Playwright. Lo lee el modelo (castellano, como el resto).
 export const MAGE_MCP_OFF_NOTICE = [
   'Esta conversación corre dentro de Mage, pero el MCP de Mage está DESACTIVADO: no tienes herramientas para crear sesiones de Mage (subsesiones o sesiones delegadas) ni el navegador integrado de Mage.',

@@ -1,4 +1,4 @@
-// La credencial que identifica a una sesion de Mage ante `mage mcp` (D-M6). Es un secreto: nunca se
+// La credencial que identifica a una sesion de Mage ante `mage mcp`. Es un secreto: nunca se
 // loguea ni se emite.
 export const MAGE_MCP_CALLER_ENV = 'MAGE_MCP_CALLER';
 export const MCP_CALLER_BYTES = 32;
@@ -26,7 +26,7 @@ export class McpCallers {
     return credential;
   }
 
-  // ponytail: las entradas de sesiones muertas se borran al consultarlas; una por sesion lanzada en esta
+  // Las entradas de sesiones muertas se borran al consultarlas; una por sesion lanzada en esta
   // ejecucion de main, sin mas tope.
   resolve(credential: string | undefined): string | null {
     if (credential === undefined || credential.length === 0) return null;

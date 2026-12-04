@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { MagePolicyError, MageValidationError } from './errors';
 
-// Cota de memoria por proceso de conexión, configurable; no sustituye persistencia de F7.
+// Cota de memoria por proceso de conexión, configurable; no es persistente.
 export const DEFAULT_IDEMPOTENCY_CAPACITY = 1024;
 export interface IdempotencyRequest { readonly namespace: string; readonly requestId: string; readonly fingerprint: string }
 export interface IdempotencyStore {
@@ -18,8 +18,8 @@ function canonicalValue(value: unknown): unknown {
   if (value === null || typeof value !== 'object') return value;
   return Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b)).map(([key, item]) => [key, canonicalValue(item)]));
 }
-// Horizonte acotado: expulsar una entrada elimina su garantía. F7 deberá inyectar un almacén
-// duradero compartido entre reconexiones; nunca se expulsa una operación todavía en vuelo.
+// Horizonte acotado: expulsar una entrada elimina su garantía (un almacén duradero compartido entre
+// reconexiones la mantendría); nunca se expulsa una operación todavía en vuelo.
 export class MemoryIdempotencyStore implements IdempotencyStore {
   private readonly entries = new Map<string, Entry>();
   constructor(private readonly capacity = DEFAULT_IDEMPOTENCY_CAPACITY) {

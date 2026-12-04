@@ -626,7 +626,7 @@ describe('SessionCoordinator — respuestas automáticas en main (F2.4, H1 de la
   });
 
   it('permissionRequest_reglaDeWritePeroLlegaBash_seAnunciaYNoSeContesta', () => {
-    // H1b de la devolución 15: la regla es POR HERRAMIENTA; otra herramienta sigue preguntando.
+    // La regla es POR HERRAMIENTA; otra herramienta sigue preguntando.
     const h = harness({ rules: { 'conv-s1': ['Write'] } });
     const id = h.create({ provider: 'codex', resumeSessionId: 's1' });
 
@@ -653,7 +653,7 @@ describe('SessionCoordinator — respuestas automáticas en main (F2.4, H1 de la
   });
 
   it('answerPermission_motorLanza_anunciaLaCancelacion', () => {
-    // H4: los demás clientes cierran su tarjeta aunque el motor rechace la respuesta.
+    // Los demás clientes cierran su tarjeta aunque el motor rechace la respuesta.
     const h = harness();
     const id = h.create();
     h.emit(id, request('r1', 'Write', {}));

@@ -100,7 +100,7 @@ describe('Mage MCP server', () => {
     expect(describedBy('mage_create_session')).toContain('awaiting_launch');
     expect(describedBy('mage_get_status')).toContain('awaiting_launch');
   });
-  // P-038: sin instrucciones, «lanza dos sesiones nuevas» acababa en subagentes aun con el MCP cargado.
+  // Sin instrucciones, «lanza dos sesiones nuevas» acababa en subagentes aun con el MCP cargado.
   it('initialize_sinNavegador_instruccionesDeSesionesSinLasDelNavegador', async () => {
     const { client } = await connect();
     const instructions = client.getInstructions() ?? '';
