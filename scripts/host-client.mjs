@@ -1,6 +1,6 @@
-// Cliente MÍNIMO del host local de Mage (F2.6). Sirve de prueba del protocolo (`pnpm verify:gui` lo lanza) y de
-// ejemplo para la terminal (F7) y el MCP (F11): lee el endpoint y el token que el host deja en
-// `<userData>/run/`, verifica al host con `host.challenge` (F7.1) y después se presenta con `hello`, lee la
+// Cliente MÍNIMO del host local de Mage. Sirve de prueba del protocolo (`pnpm verify:gui` lo lanza) y de
+// ejemplo para la terminal y el MCP: lee el endpoint y el token que el host deja en
+// `<userData>/run/`, verifica al host con `host.challenge` y después se presenta con `hello`, lee la
 // instantánea y se suscribe. Sin dependencias.
 //
 //   node scripts/host-client.mjs --user-data-dir <dir>                       # hello + lista de sesiones

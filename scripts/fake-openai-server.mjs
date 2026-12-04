@@ -1,4 +1,4 @@
-// Servidor FALSO compatible con la API de OpenAI, para verificar el runtime propio (P-032) de punta a
+// Servidor FALSO compatible con la API de OpenAI, para verificar el runtime propio de punta a
 // punta sin gastar cuota: lo usan `verify:gui` (turno «local»), los tests y la verificacion a mano.
 // Sale del servidor de `spike/runtime-spike.mjs`: cada ESCENARIO es un guion que, dada la conversacion
 // recibida, decide que trozos manda. Reproduce las formas documentadas por OpenAI, Ollama y LM Studio.
@@ -97,9 +97,9 @@ const SCENARIOS = {
   },
   // Trozos lentos para probar el abortar.
   abortar: { reply: () => round(text('uno dos tres cuatro cinco seis siete ocho nueve diez'), 'stop'), usage: false, delay: SLOW_CHUNK_DELAY_MS },
-  // Turno que dura ~4 s: da tiempo a encolar, quitar y editar mensajes con el turno en marcha (cola de F2.2).
+  // Turno que dura ~4 s: da tiempo a encolar, quitar y editar mensajes con el turno en marcha (cola de main).
   cola: { reply: () => round(text('uno dos tres cuatro cinco seis siete ocho nueve diez'), 'stop'), usage: false, delay: QUEUE_CHUNK_DELAY_MS },
-  // Turno en segundo plano (F2.4): un `mkdir` que pregunta (el usuario pulsa «Permitir siempre Bash» y se crea la
+  // Turno en segundo plano: un `mkdir` que pregunta (el usuario pulsa «Permitir siempre Bash» y se crea la
   // regla) y, con la pestaña ya cerrada tras un texto lento, un segundo `mkdir` que contesta la regla desde main.
   'regla-en-main': {
     reply: (body) => {
@@ -139,7 +139,7 @@ const SCENARIOS = {
     usage: true,
   },
   // Ventana pequeña que se llena: cuando el runtime pide un RESUMEN (su prompt de compactacion) contesta
-  // uno corto; si no, una respuesta larga (P-032 R9).
+  // uno corto; si no, una respuesta larga.
   resumen: {
     reply: (body) =>
       String(body.messages[0]?.content ?? '').startsWith('You compress')

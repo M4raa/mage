@@ -12,7 +12,7 @@ import { createMcpConnector } from '../src/main/runtime/mcp/mcpSdk';
 import { nodeRealpath } from '../src/main/runtime/tools/pathGuard';
 
 // Integracion del runtime propio con el servidor falso REAL (red de verdad en 127.0.0.1): la misma
-// sesion que monta main, sin GUI. Es la verificacion de punta a punta de cada fase de P-032.
+// sesion que monta main, sin GUI. Es la verificacion de punta a punta del runtime.
 let fake = null;
 let workDir = null;
 const transcriptRoot = mkdtempSync(join(tmpdir(), 'mage-rt-transcripts-'));

@@ -32,7 +32,7 @@ writePng('tray-16.png', 'tray.svg', 16); // bandeja Win/Linux @1x (16px nativo)
 writePng('tray-template.png', 'tray-template.svg', 16); // bandeja macOS (template, negro) @1x
 writePng('tray-template@2x.png', 'tray-template@2x.svg', 32); // bandeja macOS (template) @2x
 
-// Linux (F1.8, H4): un PNG por tamaño en `linux/<N>x<N>.png`. electron-builder copia esa carpeta a
+// Linux: un PNG por tamaño en `linux/<N>x<N>.png`. electron-builder copia esa carpeta a
 // `icons/hicolor/<N>x<N>/apps/` del deb y del AppImage. Mismo reparto que el .ico: pequeños con el glifo
 // simplificado, grandes con el icono completo. No entran en el asar (`files` solo mete brand/*.png).
 const LINUX_SMALL_SIZES = [16, 24, 32, 48];
@@ -54,7 +54,7 @@ const icoPngs = [
 writeFileSync(join(brandDir, 'icon.ico'), await pngToIco(icoPngs));
 console.log('✓ icon.ico (16,24,32,48,64,128,256)');
 
-// --- Instalador NSIS (grupo B de la 0.1.2) ---------------------------------------------------------
+// --- Instalador NSIS ---------------------------------------------------------
 // NSIS solo admite BMP: la barra lateral de las paginas de bienvenida y final (164x314) y la cabecera
 // del resto de paginas (150x57, a la derecha). electron-builder los recoge solos por su nombre en
 // `resources/brand/` (buildResources); no entran en el asar (`files` solo mete .png e .ico). Se

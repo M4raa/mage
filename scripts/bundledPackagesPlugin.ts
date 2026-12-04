@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { Plugin } from 'vite';
 
-// B7 de la revision del runtime (D6 de P-033): que paquetes entran DE VERDAD en cada bundle. El asar no
+// Que paquetes entran DE VERDAD en cada bundle. El asar no
 // lleva `node_modules` (`electron-builder.yml`), asi que lo que se distribuye es exactamente el codigo que
 // rollup deja en los bundles; `pnpm notices` avisa de esos y no de todo lo instalado (el SDK de MCP
 // arrastra express, hono… que nunca viajan). Se escribe en cada `pnpm build` en

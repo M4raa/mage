@@ -1,15 +1,10 @@
 // Genera los SVG de marca (resources/brand/*.svg) a partir del arte de origen que dibuja el usuario.
 //
-// ORIGEN (cambiado el 2026-09-22): `design/my-mage-icon.png`, obra propia del usuario. Sustituye a
-// `design/new_mage_icon.png`, que era el mago entero y del que solo se usaba el sombrero recortado a
-// la fuerza. El motivo NO es estetico: es de procedencia (B.5 de la revision de licencias de terceros) — la marca de un
-// proyecto que se publica en abierto tiene que ser de quien lo publica.
+// ORIGEN: `design/my-mage-icon.png`, obra propia del usuario: la marca de un proyecto que se publica en abierto
+// tiene que ser de quien lo publica.
 //
-// El arte nuevo trae ALFA DE VERDAD: 3.738.970 pixeles a alpha=0 y RGB negro en las 4.194.304
-// posiciones (medido). Asi que la figura NO se separa por color: se separa por ALFA. Eso borro de este
-// script, por innecesarias, tres cosas que el arte viejo obligaba a tener: el relleno desde el borde
-// que quitaba el damero horneado, la capa de "papel" (cara y barba del mago) y la morfologia que
-// recortaba el sombrero (ventana medida + componente conexa + apertura + cierre horizontal).
+// El arte trae ALFA DE VERDAD: 3.738.970 pixeles a alpha=0 y RGB negro en las 4.194.304 posiciones (medido).
+// Asi que la figura NO se separa por color: se separa por ALFA.
 //
 // Los huecos del dibujo -la estrella y los pliegues- son transparentes como el fondo, y el marching
 // squares los devuelve como bucles de sentido contrario: `fill-rule="evenodd"` los cala solo.
@@ -28,9 +23,8 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const SOURCE = join(root, 'design', 'my-mage-icon.png');
 const brandDir = join(root, 'resources', 'brand');
 
-// Paleta de marca: BLANCO SOBRE NEGRO y nada mas (decision del usuario, 2026-09-18, repetida). El
-// ambar y el crema que habia antes hacian un icono de TRES colores; la marca es de dos.
-const GROUND = '#141414';  // disco del icono: negro GRISACEO (peticion del usuario, 2026-09-18)
+// Paleta de marca: BLANCO SOBRE NEGRO y nada mas (la marca es de dos colores).
+const GROUND = '#141414';  // disco del icono: negro GRISACEO
 const FIGURE = '#ffffff';
 
 // Alfa a partir del cual un pixel es figura. El borde antialias son 6.441 pixeles (0,15 %): el umbral
