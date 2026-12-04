@@ -15,6 +15,8 @@ const MAX_TITLE_LENGTH = 60;
 export function deriveTitleFromPrompt(text: string): string {
   // Una ejecución de tarea programada empieza por `<scheduled-task name="…">`: su título es el nombre de la tarea.
   const wrapper = classifySystemWrapper(text);
+  // La respuesta de una subsesión no es un prompt: sin título, antes que la etiqueta del envoltorio.
+  if (wrapper.kind === 'mage-session-result') return '';
   const source = wrapper.kind === 'scheduled-task' && wrapper.name.length > 0 ? wrapper.name : text;
   const firstLine = source.split(/\r?\n/).map((line) => line.trim()).find((line) => line.length > 0) ?? '';
   if (firstLine.length === 0) return '';
