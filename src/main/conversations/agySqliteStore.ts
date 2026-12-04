@@ -57,6 +57,9 @@ export function createAgySqliteStore(): AgyStore {
 const AGY_TRAJECTORY_TYPE = 4;
 const AGY_SOURCE = 17;
 const AGY_STEP_DONE = 3;
+// Versión de esquema con la que agy marca sus bases (todas las medidas, desde julio de 2026). agy 1.3.1 abría una base
+// sin ella; agy 1.5.24 la rechaza al cargarla («trajectory db is not initialized», `spike/migration-order-spike.mjs`).
+const AGY_SCHEMA_VERSION = 1;
 
 export function writeAgyConversationDb(dbPath: string, content: AgyDbContent): void {
   mkdirSync(dirname(dbPath), { recursive: true });
@@ -64,6 +67,7 @@ export function writeAgyConversationDb(dbPath: string, content: AgyDbContent): v
   try {
     db.exec('BEGIN');
     for (const statement of AGY_DB_SCHEMA) db.exec(statement);
+    db.exec(`PRAGMA user_version = ${AGY_SCHEMA_VERSION}`);
     db.prepare('INSERT INTO trajectory_meta (trajectory_id, cascade_id, trajectory_type, source) VALUES (?, ?, ?, ?)').run(content.trajectoryId, content.conversationId, AGY_TRAJECTORY_TYPE, AGY_SOURCE);
     db.prepare('INSERT INTO trajectory_metadata_blob (id, data) VALUES (?, ?)').run('main', content.metadataBlob);
     const insert = db.prepare('INSERT INTO steps (idx, step_type, status, has_subtrajectory, metadata, step_payload, step_format) VALUES (?, ?, ?, 0, ?, ?, 0)');

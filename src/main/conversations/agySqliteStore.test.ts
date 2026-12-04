@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, describe, expect, it } from 'vitest';
-import { createAgySqliteStore } from './agySqliteStore';
+import { createAgySqliteStore, writeAgyConversationDb } from './agySqliteStore';
 
 // Base de resúmenes sintética con la forma medida en agy (`conversation_summaries`: `conversation_id`, `title`…).
 describe('createAgySqliteStore.readSummaryTitles', () => {
@@ -40,5 +40,31 @@ describe('createAgySqliteStore.readSummaryTitles', () => {
     const path = tempDb(['CREATE TABLE otra (x TEXT)']);
 
     expect(() => createAgySqliteStore().readSummaryTitles(path)).toThrow('conversation_summaries');
+  });
+});
+
+describe('writeAgyConversationDb', () => {
+  const dirs: string[] = [];
+  afterEach(() => {
+    for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('writeAgyConversationDb_baseNueva_quedaMarcadaComoInicializada', () => {
+    // Arrange
+    const dir = mkdtempSync(join(tmpdir(), 'mage-agy-write-'));
+    dirs.push(dir);
+    const path = join(dir, 'conversations', 'c-1.db');
+    const content = { steps: [], trajectoryId: 't-1', conversationId: 'c-1', metadataBlob: new Uint8Array() };
+
+    // Act
+    writeAgyConversationDb(path, content);
+
+    // Assert: sin la versión de esquema que pone agy, agy 1.5.24 no la abre («trajectory db is not initialized»).
+    const db = new DatabaseSync(path, { readOnly: true });
+    try {
+      expect(db.prepare('PRAGMA user_version').get()).toEqual({ user_version: 1 });
+    } finally {
+      db.close();
+    }
   });
 });
