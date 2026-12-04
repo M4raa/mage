@@ -1873,6 +1873,36 @@ const CHECKS = [
     },
   },
   {
+    // Búsqueda de Ajustes por lo que acompaña a la etiqueta: un trozo de la descripción de un ajuste, la pista de una opción
+    // (en otra sección) y un valor que no se traduce («PowerShell») llevan cada uno a su sección y resaltan su ajuste, sin
+    // mayúsculas ni tildes. Llega con Ajustes abierto y lo deja abierto; solo teclea en el buscador.
+    name: 'Ajustes: el buscador encuentra por la descripción y por los valores de un ajuste',
+    state: { settingsSection: ui('settings.sections.about.nav') },
+    async run(page) {
+      const buscador = page.locator('[data-settings-search="input"]');
+      const marca = 'mg-setting-found';
+      const casos = [
+        { consulta: ui('settings.storage.retention.cliHint').slice(0, 40).toUpperCase(), etiqueta: 'settings.storage.retention.label', seccion: 'settings-tab-conversations' },
+        { consulta: ui('settings.storage.closeBehavior.quitHint'), etiqueta: 'settings.storage.closeBehavior.label', seccion: 'settings-tab-window' },
+        { consulta: 'powershell', etiqueta: 'settings.providers.shell.field', seccion: 'settings-tab-providers' },
+      ];
+      const medidos = [];
+      for (const caso of casos) {
+        await buscador.fill(caso.consulta);
+        const resultado = page.locator(`[data-search-result="${caso.etiqueta}"]`);
+        await resultado.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        await resultado.click();
+        const selector = `[data-setting-label="${caso.etiqueta}"]`;
+        await page.waitForFunction(({ selector, marca }) => document.querySelector(selector)?.classList.contains(marca) === true, { selector, marca }, { timeout: CONFIG.actionTimeoutMs });
+        const seccion = await page.evaluate(() => document.querySelector('#settings-title')?.closest('nav')?.querySelector('[aria-selected="true"]')?.id ?? null);
+        medidos.push({ etiqueta: caso.etiqueta, seccion, esperada: caso.seccion });
+      }
+      const dialogos = await page.locator(MODAL).count();
+      const ok = medidos.every((m) => m.seccion === m.esperada) && dialogos === 1;
+      return { ok, detail: `casos=${JSON.stringify(medidos)} dialogos=${dialogos}` };
+    },
+  },
+  {
     // El índice de la búsqueda de Ajustes es una lista a mano: esto avisa del ajuste que nadie añadió. Recorre las
     // secciones en el orden de la navegación y, en cada una, toda etiqueta de ajuste VISIBLE (`data-setting-label`) tiene
     // que estar en el índice de esa sección, y cada entrada del índice tiene que existir en ella. Lo de dentro del detalle
