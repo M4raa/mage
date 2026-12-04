@@ -231,6 +231,7 @@ import { forgetDeletedConversation, forgetMigratedSource } from './conversations
 import { updateLegacyCodexThread } from './conversations/codexLegacyUpdate';
 import { ConversationMigrationService } from './conversations/conversationMigration';
 import { createMigrationEndpoints } from './conversations/migrationEndpoints';
+import { repairMigratedCodexRollouts, type CodexRepairTarget } from './conversations/codexRolloutRepair';
 import { assertNotCompressedRollout, createRolloutStream, isCompressedRollout, readHeadText, readRolloutText, readTailText, rolloutSizeBytes } from './conversations/rolloutFile';
 import { codexThreadDelete, codexThreadTurnsList } from './conversations/codexRpc';
 import { codexTranscriptSource, codexTurnsBatches } from './conversations/codexTurnsTranscript';
@@ -5144,11 +5145,39 @@ function mageAgyConversationDirs(): string[] {
     .map((profile) => join(profile, ...AGY_CONVERSATIONS_DIR));
 }
 
+// Lo que la migración hacia Codex escribió con el proveedor `openai` fijo (antes de declarar el de la cuenta destino) se
+// corrige, en segundo plano y solo en lo que escribió ella, para que Codex lo reanude con el proveedor de su cuenta.
+function repairMigratedCodexRolloutsInBackground(): void {
+  setImmediate(() => {
+    Promise.resolve()
+      .then(() => repairMigratedCodexRollouts(mageCodexRepairTargets(), (message, data) => mainLog('warn', message, data)))
+      .then((result) => { if (result.repaired > 0 || result.failed > 0) mainLog('info', 'Conversaciones de Codex migradas con el proveedor de su cuenta', { ...result }); })
+      .catch((err: unknown) => mainLog('error', 'Falló la revisión de las conversaciones de Codex migradas', { error: renderForLog(localizedFromError(err)) }));
+  });
+}
+
+// Las cuentas de Codex conocidas con el proveedor con el que Mage las lanza. Una cuenta de API sin su clave en la bóveda
+// no se repara (no se sabe a qué proveedor pertenece) y se avisa.
+function mageCodexRepairTargets(): CodexRepairTarget[] {
+  return listAllAccounts().filter((account) => account.providerId === CODEX_PROVIDER_ID).flatMap((account) => {
+    const entry = getProviderAccounts().find('codex', account.configDir);
+    if (entry === null) return [];
+    try {
+      const provider = codexModelProviderFor({ home: entry.home, apiKey: getProviderAccounts().apiKeyFor('codex', account.configDir) });
+      return [{ sessionsDir: join(entry.home, 'sessions'), provider }];
+    } catch (err) {
+      mainLog('warn', 'No se revisan las conversaciones de Codex migradas de una cuenta', { account: entry.name, error: renderForLog(localizedFromError(err)) });
+      return [];
+    }
+  });
+}
+
 // Lo que las sesiones necesitan con ventana y sin ella antes de la primera: el latido de los bloqueos, las claves de
 // proveedor antiguas en la bóveda, la caché antigua de artifacts fuera y los MCP compartidos importados.
 function prepareSessionServices(): void {
   movePrivateConversationsOnce();
   repairMigratedAgyDbsInBackground();
+  repairMigratedCodexRolloutsInBackground();
   startConversationLockHeartbeat();
   migrateLegacyProviderKeysOnce();
   removeLegacyArtifactCache();

@@ -72,6 +72,13 @@ export interface CodexWriteContext {
   readonly clock: WriterClock;
 }
 
+// La firma que lleva el `session_meta` de lo que escribe la migración: ningún hilo que crea Codex la tiene (el CLI pone su
+// propio originador, y el app-server, con el `clientInfo` de Mage, pone el origen `vscode` y la versión real). Es lo que
+// permite reconocer en `codexRolloutRepair.ts` un rollout escrito por Mage (medido en `spike/codex-session-meta-spike.mjs`).
+export const CODEX_WRITER_ORIGINATOR = 'mage';
+export const CODEX_WRITER_SOURCE = 'cli';
+export const CODEX_WRITER_CLI_VERSION = '0.160.0';
+
 const pad = (value: number): string => String(value).padStart(2, '0');
 
 // Ruta relativa al CODEX_HOME donde Codex busca el rollout de un hilo (fecha en UTC, como la del propio CLI).
@@ -87,7 +94,7 @@ export function codexRolloutText(conversation: NeutralConversation, context: Cod
   let ordinal = 0;
   const line = (type: string, payload: unknown, at: number): string => JSON.stringify({ timestamp: new Date(at).toISOString(), ordinal: ordinal++, type, payload });
   const lines = [line('session_meta', { id: context.threadId, session_id: context.threadId, timestamp: new Date(context.clock.baseMs).toISOString(), cwd: conversation.cwd,
-    originator: 'mage', cli_version: '0.160.0', source: 'cli', model_provider: context.modelProvider }, context.clock.baseMs)];
+    originator: CODEX_WRITER_ORIGINATOR, cli_version: CODEX_WRITER_CLI_VERSION, source: CODEX_WRITER_SOURCE, model_provider: context.modelProvider }, context.clock.baseMs)];
   conversation.items.forEach((item, index) => {
     const at = stamps[index]!;
     if (item.kind === 'tool') {
