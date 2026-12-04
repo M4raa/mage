@@ -33,6 +33,22 @@ export function settingsWithoutConversation(settings: AppSettings, conversationI
   };
 }
 
+// Los ajustes con la conversación `fromId` renombrada a `toId` en su proyecto y en las fijadas, en el mismo sitio.
+// Devuelve los mismos ajustes si no cambia nada.
+export function settingsWithRenamedConversation(settings: AppSettings, ids: { readonly fromId: string; readonly toId: string }): AppSettings {
+  const touched = settings.pinnedConversations.includes(ids.fromId) || settings.chatProjects.some((p) => p.sessionIds.includes(ids.fromId));
+  if (ids.fromId === ids.toId || !touched) return settings;
+  return {
+    ...settings,
+    chatProjects: settings.chatProjects.map((p) => (p.sessionIds.includes(ids.fromId) ? { ...p, sessionIds: withIdRenamed(p.sessionIds, ids) } : p)),
+    pinnedConversations: withIdRenamed(settings.pinnedConversations, ids),
+  };
+}
+
+function withIdRenamed(list: readonly string[], ids: { readonly fromId: string; readonly toId: string }): readonly string[] {
+  return [...new Set(list.map((id) => (id === ids.fromId ? ids.toId : id)))];
+}
+
 export type HistoryActions = Pick<WorkbenchState, 'saveChatProject' | 'deleteChatProject' | 'assignChatProject' | 'loadConversationHistory' | 'togglePinnedConversation' | 'togglePinnedProject' | 'setConversationArchived' | 'ensureProjectOrder' | 'moveProject' | 'toggleProjectCollapsed' | 'toggleBranchCollapsed'>;
 
 export interface HistoryDeps {

@@ -10541,9 +10541,9 @@ const CHECKS = [
   {
     // Buscar, fijar y migrar encadenados sobre la MISMA conversación de Claude (fichero e IPC reales del HOME de prueba): el
     // buscador del lateral la encuentra por su contenido y pulsarla la abre con Ctrl+F en la coincidencia; su proyecto se
-    // fija con el clic derecho y sube arriba con su chincheta, guardado en disco; migrarla a Codex deja el icono de Claude en
-    // la respuesta vieja y el de Codex en una nueva (un delta del reductor real). Mide también, sin exigirlo, en qué grupo
-    // del lateral queda la conversación migrada. Sin CLI ni Enter; devuelve el estado y los ajustes del disco.
+    // fija con el clic derecho y sube arriba con su chincheta, guardado en disco; fijada también ella, migrarla a Codex deja
+    // el icono de Claude en la respuesta vieja y el de Codex en una nueva (un delta del reductor real), y la migrada sigue
+    // fijada y en su proyecto (lateral y disco). Sin CLI ni Enter; devuelve el estado y los ajustes del disco.
     name: 'Conversaciones: buscar por contenido, fijar su proyecto y migrarla, en una sola pasada',
     async run(page, { userDataDir }) {
       if (HARNESS_HOME === os.homedir()) return { ok: false, notRunnable: true, detail: 'HOME real: no se migran sus conversaciones' };
@@ -10568,9 +10568,11 @@ const CHECKS = [
         const busqueda = await openContentResultAtMatch(page, { sessionId, termino: CONTENT_PASS_TERM, total: 1 });
         await page.locator('[data-chat-sidebar] [data-sidebar-search]').fill('');
         const fijar = await pinProjectFromSidebar(page, proyecto.id);
+        await page.evaluate((id) => window.__mageDev.store.getState().togglePinnedConversation(id), sessionId);
         const migrar = await migrateActiveToCodexWithGlyphs(page, fx.codexHome2);
-        const ok = busqueda.ok && fijar.ok && migrar.ok;
-        return { ok, detail: JSON.stringify({ busqueda, fijar, migrar }) };
+        const conserva = await measureMigratedKeepsProjectAndPin(page, { origen: sessionId, projectId: proyecto.id });
+        const ok = busqueda.ok && fijar.ok && migrar.ok && conserva.ok;
+        return { ok, detail: JSON.stringify({ busqueda, fijar, migrar, conserva }) };
       } finally {
         await page.locator('[data-chat-sidebar] [data-sidebar-search]').fill('');
         await page.evaluate(async (estado) => {
@@ -20574,6 +20576,42 @@ async function migrateActiveToCodexWithGlyphs(page, codexHome) {
     };
   }, tabId);
   medido.ok = medido.iconos.length === 2 && medido.iconos[0] === 'claude' && medido.iconos[1] === 'codex';
+  return medido;
+}
+
+// Tras migrar la conversación `origen` (fijada y del proyecto `projectId`), mide que la migrada sigue fijada (grupo
+// «Fijadas» del lateral) y, al quitarle la chincheta, cae en su proyecto; y que en el disco el id nuevo sustituyó al viejo
+// en las fijadas y en el proyecto.
+async function measureMigratedKeepsProjectAndPin(page, { origen, projectId }) {
+  const leerLateral = () => page.evaluate(() => {
+    const s = window.__mageDev.store.getState();
+    const grupo = document.querySelector(`[data-chat-sidebar] [data-sidebar-tab="${s.activeTabId}"]`)?.closest('[data-sidebar-group]') ?? null;
+    return {
+      nuevo: s.tabs.find((t) => t.id === s.activeTabId)?.resumeSessionId ?? null,
+      grupo: grupo === null ? null : `${grupo.getAttribute('data-sidebar-group')}${grupo.getAttribute('data-chat-project') === null ? '' : `:${grupo.getAttribute('data-chat-project')}`}`,
+    };
+  });
+  const leerDisco = (nuevo) => page.evaluate(async ({ nuevo, origen, projectId }) => {
+    const ajustes = await window.mage.loadSettings();
+    const ids = ajustes.chatProjects.find((p) => p.id === projectId)?.sessionIds ?? [];
+    return { fijada: ajustes.pinnedConversations.includes(nuevo) && !ajustes.pinnedConversations.includes(origen), enProyecto: ids.includes(nuevo) && !ids.includes(origen) };
+  }, { nuevo, origen, projectId });
+  const medido = { fijadaTrasMigrar: await leerLateral() };
+  const nuevo = medido.fijadaTrasMigrar.nuevo;
+  medido.disco = await leerDisco(nuevo);
+  for (let intento = 0; intento < 10 && !(medido.disco.fijada && medido.disco.enProyecto); intento += 1) {
+    await page.waitForTimeout(CONFIG.settleMs);
+    medido.disco = await leerDisco(nuevo);
+  }
+  await page.evaluate((id) => window.__mageDev.store.getState().togglePinnedConversation(id), nuevo);
+  const proyecto = `project:${projectId}`;
+  await page.waitForFunction((esperado) => {
+    const id = window.__mageDev.store.getState().activeTabId;
+    const grupo = document.querySelector(`[data-chat-sidebar] [data-sidebar-tab="${id}"]`)?.closest('[data-sidebar-group]');
+    return `${grupo?.getAttribute('data-sidebar-group')}:${grupo?.getAttribute('data-chat-project')}` === esperado;
+  }, proyecto, { timeout: CONFIG.actionTimeoutMs }).catch(() => undefined);
+  medido.grupoSinFijar = (await leerLateral()).grupo;
+  medido.ok = nuevo !== null && nuevo !== origen && medido.fijadaTrasMigrar.grupo === 'pinned' && medido.disco.fijada && medido.disco.enProyecto && medido.grupoSinFijar === proyecto;
   return medido;
 }
 
