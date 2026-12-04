@@ -1,4 +1,4 @@
-// Frontera IPC del modo de tareas (F8): valida lo que manda el renderer con Zod y delega en el servicio.
+// Frontera IPC del modo de tareas: valida lo que manda el renderer con Zod y delega en el servicio.
 // Los diálogos nativos y la copia llegan inyectados: la ruta la elige siempre main, nunca el renderer.
 import { basename } from 'node:path';
 import { z } from 'zod';

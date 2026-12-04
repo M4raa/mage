@@ -1,4 +1,4 @@
-// Persistencia de las tareas (F8) en `<userData>/tasks/tasks.json`. El FS llega inyectado.
+// Persistencia de las tareas en `<userData>/tasks/tasks.json`. El FS llega inyectado.
 import { dirname } from 'node:path';
 import { z } from 'zod';
 import { taskScheduleSchema } from '@shared/taskSchedule';
