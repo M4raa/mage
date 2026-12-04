@@ -19,7 +19,7 @@ Estado y layout (`src/renderer/src/workbench/`):
 - `panelLayoutStore.ts` — store aparte del layout de los docks (zonas, paneles, tamaños).
 - `panels/panelRegistry.ts` — catálogo de los 18 paneles acoplables; `panels/panelLayoutOps.ts` — mutaciones puras del layout; `panels/dragState.ts` — qué icono se arrastra.
 - `splitLayout.ts` — árbol de división del centro (módulo puro); `viewTabs.ts` y `viewState.ts` — vistas del centro.
-- `dockDefaults.ts` — defaults del dock una vez por perfil; `agentsDock.ts` — subagentes del turno para el dock de encima del input.
+- `dockDefaults.ts` — defaults del dock una vez por perfil; `agentRows.ts` — las invocaciones de subagentes de la conversación para el panel; `composerChips.ts` — los chips de encima del input.
 - `components/` — `LeftDock`, `RightDock`, `BottomDock` y `dock/*` (`DockZone`, `Stripe`, `ZonePane`, `ZoneResizeHandle`, `StackedPanels`), `TabBar`, `TabContextMenu`, `TitleBar`, `StatusBar`, `SplitPaneResizeHandle`, `TooltipLayer`.
 - `theme.ts`, `vscodeTheme.ts`, `theme/themeFallbacks.ts` — aplicación de temas, mapeo de los de VS Code y colores de respaldo.
 - `motionPresets.ts` — duraciones y variantes comunes de movimiento.
@@ -180,7 +180,7 @@ App ── TitleBar
 ## Cómo se prueba
 
 - **Store y reductor:** `workbench/workbenchStore.test.ts`, `reduceEvent.test.ts`, `settingsActionsDelegation.test.ts`, `settingsActionsIdleClose.test.ts`, `settingsActionsKeepAlive.test.ts`, `adoptSession.test.ts`, `conversationLockSync.test.ts`, `startupWarnings.test.ts`.
-- **Layout y centro:** `splitLayout.test.ts`, `viewTabs.test.ts`, `viewState.test.ts`, `tabActions.test.ts`, `closedTabsStack.test.ts`, `panels/panelLayoutOps.test.ts`, `panels/panelRegistry.test.ts`, `panelLayoutStore.test.ts`, `dockDefaults.test.ts`, `agentsDock.test.ts`.
+- **Layout y centro:** `splitLayout.test.ts`, `viewTabs.test.ts`, `viewState.test.ts`, `tabActions.test.ts`, `closedTabsStack.test.ts`, `panels/panelLayoutOps.test.ts`, `panels/panelRegistry.test.ts`, `panelLayoutStore.test.ts`, `dockDefaults.test.ts`, `agentRows.test.ts`, `composerChips.test.ts`.
 - **Temas e idioma:** `theme.test.ts`, `themeAlpha.test.ts`, `vscodeTheme.test.ts`, `theme/themeFallbacks.test.ts`, `theme/themeTokens.test.ts`, `theme/skinTokens.test.ts`, `theme/dropdownContrast.test.ts`, `motionPresets.test.ts`, `formatLocale.test.ts`.
 - **Accesibilidad y atajos:** `a11y/focusTrap.test.ts`, `a11y/keyboardNav.test.ts`, `localPopovers.test.ts`, `keybindings/*.test.ts`.
 - **Auxiliares:** `documentDropGuard.test.ts`, `rendererLogForwarding.test.ts`, `widget/widgetModel.test.ts`.

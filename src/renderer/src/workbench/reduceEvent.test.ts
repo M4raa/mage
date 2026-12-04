@@ -23,7 +23,6 @@ function state(overrides: Partial<WorkbenchState> = {}): WorkbenchState {
     // `tabs` hace falta desde 2.3b: el reducer consulta las reglas "Permitir siempre aqui" de la
     // conversacion para decidir si la peticion lleva tarjeta o se auto-aprueba.
     tabs: [],
-    dismissedSubagentsByChat: {},
     ...overrides,
   } as WorkbenchState;
 }
@@ -602,14 +601,6 @@ describe('reduceEvent — subagentes en segundo plano', () => {
     const patch = reduceEvent(state({ blocksByChat: { [TAB]: [sub] } }), TAB, { kind: 'subagent_update', toolUseId: 'tu1', status: 'running', tokens: 99, toolUses: 1, durationMs: 3 });
 
     expect(blocksOf(patch)[0]).toMatchObject({ status: SUBAGENT_STATUS.background, tokens: 99, toolUses: 1 });
-  });
-
-  it('reduceEvent_subagentOcultoQueSeReanuda_vuelveAlDock', () => {
-    const base = state({ blocksByChat: { [TAB]: [sub] }, dismissedSubagentsByChat: { [TAB]: ['tu1', 'otro'] } });
-
-    const patch = reduceEvent(base, TAB, { kind: 'subagent_update', toolUseId: 'tu1', status: 'running', tokens: null, toolUses: null, durationMs: null });
-
-    expect(patch.dismissedSubagentsByChat?.[TAB]).toEqual(['otro']);
   });
 
   it('reduceEvent_requestStartedConElTurnoEnMarcha_noCambiaNada', () => {

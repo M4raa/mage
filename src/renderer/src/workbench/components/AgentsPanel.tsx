@@ -3,10 +3,10 @@ import { useWorkbenchStore } from '../workbenchStore';
 import { useT } from '../../i18n/uiLanguage';
 import { usePaneTabId } from '../paneContext';
 import type { SubagentInvocation } from '../subagentView';
-import { conversationAgentRows, type AgentDockRow } from '../agentsDock';
+import { conversationAgentRows, type AgentRow } from '../agentRows';
 import { formatElapsed } from '../thinkingStatus';
 import { SubagentTranscriptView } from './SubagentTranscriptView';
-import { AGENT_STATE_DOT, StopSubagentButton, useAgentElapsed } from './AgentsDock';
+import { AGENT_STATE_DOT, StopSubagentButton, useAgentElapsed } from './AgentRunParts';
 import { Hint } from './TranscriptHint';
 import type { SubagentInfo } from '@shared/events';
 import type { Block } from '../types';
@@ -28,7 +28,7 @@ const STATE_LABEL_KEY = {
   done: 'chat.agents.stateDone',
   error: 'chat.agents.stateError',
   stopped: 'chat.agents.stateStopped',
-} as const satisfies Readonly<Record<AgentDockRow['state'], string>>;
+} as const satisfies Readonly<Record<AgentRow['state'], string>>;
 
 export function AgentsPanel(): React.JSX.Element {
   const t = useT();
@@ -110,7 +110,7 @@ function SubagentRow({
   onDrill,
 }: {
   readonly tabId: string;
-  readonly row: AgentDockRow;
+  readonly row: AgentRow;
   readonly elapsedMs: number;
   readonly onDrill: (subagent: SubagentInvocation) => void;
 }): React.JSX.Element {

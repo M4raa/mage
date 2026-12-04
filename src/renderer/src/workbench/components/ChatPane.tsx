@@ -11,9 +11,8 @@ import { PromptBar } from './PromptBar';
 import { RateLimitBanner } from './RateLimitBanner';
 import { TaskStrip } from '../tasks/TaskStrip';
 import { QuestionDock } from './QuestionDock';
-import { TasksDock } from './TasksDock';
 import { ElicitationDock } from './ElicitationDock';
-import { AgentsDock } from './AgentsDock';
+import { ComposerChips } from './ComposerChips';
 import { QueuedMessagesDock } from './QueuedMessagesDock';
 
 // Resalta la zona bajo el puntero al arrastrar una pestaña: la mitad del panel hacia ese borde o un recuadro
@@ -149,9 +148,8 @@ export function ChatPane({
         {/* La pregunta pendiente del agente, anclada encima del input. */}
         <QuestionDock />
         <ElicitationDock />
-        <AgentsDock />
-        {/* Comandos que el agente dejó corriendo: sin esto el chat parece colgado. */}
-        <TasksDock />
+        {/* Subagentes, subsesiones y comandos que el agente dejó corriendo: sin esto el chat parece colgado. */}
+        <ComposerChips />
         {/* Lo enviado con el turno en marcha espera aquí, no en el hilo. */}
         <QueuedMessagesDock />
         <PromptBar fileDropRef={fileDropRef} />

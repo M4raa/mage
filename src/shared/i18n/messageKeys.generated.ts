@@ -190,6 +190,7 @@ export interface MessageValues {
   readonly "accountsUsage.login": never;
   readonly "accountsUsage.models.noPrice": never;
   readonly "accountsUsage.models.title": never;
+  readonly "accountsUsage.openAria": never;
   readonly "accountsUsage.pace.ahead": { readonly "elapsed": string | number; readonly "used": string | number };
   readonly "accountsUsage.pace.exhausted": { readonly "in": string | number; readonly "when": string | number };
   readonly "accountsUsage.pace.exhaustedUnknown": never;
@@ -517,12 +518,6 @@ export interface MessageValues {
   readonly "chat.activity.turnHeader": { readonly "count": number; readonly "turn": string | number };
   readonly "chat.activity.waitingFirstStep": never;
   readonly "chat.agents.declaredTitle": { readonly "count": string | number };
-  readonly "chat.agents.dockClear": never;
-  readonly "chat.agents.dockClearTip": never;
-  readonly "chat.agents.dockDismissAria": { readonly "name": string | number };
-  readonly "chat.agents.dockDismissTip": never;
-  readonly "chat.agents.dockMore": never;
-  readonly "chat.agents.dockMoreTip": never;
   readonly "chat.agents.inConversationTitle": { readonly "count": string | number };
   readonly "chat.agents.noConversation": never;
   readonly "chat.agents.noDescription": never;
@@ -532,15 +527,8 @@ export interface MessageValues {
   readonly "chat.agents.stateError": never;
   readonly "chat.agents.stateRunning": never;
   readonly "chat.agents.stateStopped": never;
-  readonly "chat.agents.stepDone": never;
-  readonly "chat.agents.stepError": never;
-  readonly "chat.agents.stepRunningTool": { readonly "tool": string | number };
-  readonly "chat.agents.stepStopped": never;
-  readonly "chat.agents.stepThinking": never;
   readonly "chat.agents.stopAria": { readonly "name": string | number };
   readonly "chat.agents.stopTip": never;
-  readonly "chat.agents.summaryFinished": { readonly "count": number };
-  readonly "chat.agents.summaryRunning": { readonly "count": string | number };
   readonly "chat.agents.tokensCount": { readonly "count": string | number };
   readonly "chat.agents.toolsCount": { readonly "count": string | number };
   readonly "chat.agents.viewTranscript": never;
@@ -598,6 +586,10 @@ export interface MessageValues {
   readonly "chat.browser.zoomIn": never;
   readonly "chat.browser.zoomOut": never;
   readonly "chat.browser.zoomReset": { readonly "percent": string | number };
+  readonly "chat.chips.groupAria": never;
+  readonly "chat.chips.subagents": { readonly "count": number };
+  readonly "chat.chips.subsessions": { readonly "count": number };
+  readonly "chat.chips.subsessionsMenuAria": never;
   readonly "chat.code.copy": never;
   readonly "chat.collapsible.showFullMessage": never;
   readonly "chat.collapsible.showFullResult": never;

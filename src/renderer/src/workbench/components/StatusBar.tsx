@@ -158,7 +158,7 @@ function AccountStatus({ account }: { readonly account: Account }): React.JSX.El
           role="button"
           onClick={() => openAccountsUsage()}
           onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openAccountsUsage(); } }}
-          aria-label={account.apiBilled ? undefined : t('app.statusBar.windows', { fiveHour: fiveHour.pct, weekly: weekly.pct, reset: fiveHour.label })}
+          aria-label={account.apiBilled ? t('accountsUsage.openAria') : t('app.statusBar.windows', { fiveHour: fiveHour.pct, weekly: weekly.pct, reset: fiveHour.label })}
           className="inline-flex cursor-pointer items-center gap-[10px] hover:text-mg-body"
         >
           {account.apiBilled ? (apiUsage === undefined ? t('app.statusBar.apiNoTurns')
