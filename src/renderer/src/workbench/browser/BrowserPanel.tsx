@@ -42,7 +42,7 @@ function useBrowserBounds(sessionId: string, enabled: boolean, hostRef: React.Re
     const observer = new ResizeObserver(push);
     observer.observe(host);
     window.addEventListener('resize', push);
-    // ponytail: sondeo barato (un getBoundingClientRect y `sameBounds`) para los movimientos sin cambio de tamaño; un observador del layout del dock lo haría sin sondear.
+    // Sondeo barato (un getBoundingClientRect y `sameBounds`) para los movimientos sin cambio de tamaño; un observador del layout del dock lo haría sin sondear.
     const timer = window.setInterval(push, BOUNDS_POLL_MS);
     return () => {
       window.clearInterval(timer);
@@ -122,7 +122,7 @@ function useFrozenFrame(sessionId: string, enabled: boolean, hostRef: React.RefO
     const soon = (): void => void window.requestAnimationFrame(check);
     document.addEventListener('pointerdown', soon, true);
     document.addEventListener('keydown', soon, true);
-    // ponytail: rejilla barata en cada sondeo; un menú de menos de COVER_STEP_PX entre dos puntos no se detecta.
+    // Rejilla barata en cada sondeo: un menú de menos de COVER_STEP_PX entre dos puntos no se detecta.
     const timer = window.setInterval(check, BOUNDS_POLL_MS);
     return () => {
       watch.disposed = true;

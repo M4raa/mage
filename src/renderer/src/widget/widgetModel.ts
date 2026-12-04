@@ -7,7 +7,7 @@ import {
   type WidgetSessionView,
 } from '@shared/widget';
 
-// Modelo PURO del widget acompañante (F9): une las pestañas del renderer con las sesiones vivas de
+// Modelo PURO del widget acompañante: une las pestañas del renderer con las sesiones vivas de
 // main, las ordena por urgencia y resume el estado de la píldora. Sin React ni `window`.
 
 // Una fila de la lista: una pestaña, o una sesión sin pestaña (segundo plano o creada desde la terminal).

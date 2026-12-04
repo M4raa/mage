@@ -11,9 +11,8 @@ export interface MappedTheme {
 }
 
 // Cada token de Mage se resuelve al primer color de VS Code disponible de su lista de candidatos.
-// Las cadenas son LARGAS a proposito (Ronda 3, item 3): muchos temas de Open VSX declaran un `colors`
-// muy escueto, y con cadenas cortas la mayoria de tokens quedaban sin resolver -> la miniatura caia en
-// el mismo color de respaldo para varias barras ("dos o tres barras genericas sin relacion con el tema").
+// Las cadenas son LARGAS a propósito: muchos temas de Open VSX declaran un `colors` muy escueto, y con cadenas cortas
+// la mayoría de tokens quedarían sin resolver y la miniatura caería en el mismo color de respaldo para varias barras.
 const TOKEN_MAP: readonly (readonly [string, readonly string[]])[] = [
   // Fondos
   ['--color-mg-window', ['editor.background', 'sideBar.background', 'panel.background']],

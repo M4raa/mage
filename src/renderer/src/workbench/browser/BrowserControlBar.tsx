@@ -4,8 +4,8 @@ import { useT } from '../../i18n/uiLanguage';
 import { describeError } from '../describeError';
 import { Icon } from '../components/Icon';
 
-// Barra de control del navegador (I3): dice quién lleva la pestaña y deja quitársela al agente (Detener) o devolvérsela.
-// Detener siempre está a la vista mientras el agente controla (P-S2).
+// Barra de control del navegador: dice quién lleva la pestaña y deja quitársela al agente (Detener) o devolvérsela.
+// Detener siempre está a la vista mientras el agente controla.
 const BAR = 'flex min-w-0 shrink-0 items-center gap-[8px] border-b border-mg-border-subtle px-[10px] py-[5px] text-ui-sm text-mg-body2';
 const ACTION = 'flex items-center gap-[4px] rounded-mg-ctl border border-mg-border-ctrl px-[8px] py-[3px] text-ui-sm text-mg-body2 hover:bg-mg-hover hover:text-mg-body disabled:opacity-50';
 

@@ -88,7 +88,7 @@ export function skip(state: QuestionFlowState): QuestionFlowState {
   return isLast(answered) ? answered : next(answered);
 }
 
-// Lo no contestado sale como omitido (V5: «Responder» siempre activo).
+// Lo no contestado sale como omitido («Responder» siempre activo).
 export function toAnswers(state: QuestionFlowState, questions: readonly AskQuestion[]): Readonly<Record<string, string>> {
   const withOther = state.chosen.map((labels, i) => {
     const free = (state.other[i] ?? '').trim();

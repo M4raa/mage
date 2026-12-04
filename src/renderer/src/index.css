@@ -81,7 +81,7 @@
   /* Texto de acento: solo sobre window, block, popover y sel. Sobre el lateral (rail/panel) el texto va en `text`. */
   --color-mg-accent-text: #f39563;
 
-  /* Semanticos de UI (M3, antes literales dispersos) */
+  /* Semánticos de UI */
   --color-mg-hover: #24201c; /* fondo de hover en superficies */
   --color-mg-icon: #9a9082; /* iconos/glifos muted */
   /* Tooltip INVERTIDO: la burbuja lleva el color del texto y la tinta el del fondo de la ventana, asi que
@@ -551,10 +551,9 @@ body {
   }
 }
 
-/* Accesibilidad (M3) — foco visible global. Muchos controles usan `outline-none` (Tailwind) para el
-   diseño; para la navegacion por teclado se repone un anillo visible SOLO con :focus-visible (no en
-   foco por raton), con el token de tema --color-mg-focus. El !important es una garantia de a11y: gana a
-   los outline-none de los inputs sin tener que tocar cada className. */
+/* Accesibilidad: foco visible global. Muchos controles usan `outline-none` (Tailwind) por diseño; para la navegación
+   por teclado se repone un anillo visible SOLO con :focus-visible (no en foco por ratón), con el token de tema
+   --color-mg-focus. El !important es una garantía de a11y: gana a los outline-none de los inputs sin tocar cada className. */
 button:focus-visible,
 a:focus-visible,
 input:focus-visible,
@@ -667,7 +666,7 @@ select:focus-visible,
 }
 /* La viñeta: un widget `•` que sustituye al `- ` (atómico, como `[Imagen N]`). Los numeros de lista NO pasan por
    aqui: son texto real y se ven siempre. */
-/* Cabeza de una línea de lista (P-038): anchos fijos puestos desde `promptExtensions` para la sangría francesa. El
+/* Cabeza de una línea de lista: anchos fijos puestos desde `promptExtensions` para la sangría francesa. El
    `text-indent` negativo de la línea se hereda: dentro de estas cajas se anula. */
 .cm-mg-bullet-painted,
 .cm-mg-ordinal,
@@ -689,7 +688,7 @@ select:focus-visible,
 .cm-mg-em {
   font-style: italic;
 }
-/* `[Imagen N]` del prompt (P-028 19b): un bloque atomico, se ve como una etiqueta. */
+/* `[Imagen N]` del prompt: un bloque atómico, se ve como una etiqueta. */
 .cm-mg-imgref {
   background: var(--color-mg-hover);
   border-radius: 4px;
@@ -725,7 +724,7 @@ select:focus-visible,
   font-size: 1.07em;
 }
 
-/* Deslizador de pasos (P-028 32/33): el `<input type="range">` nativo, con los tokens del tema. El pulgar
+/* Deslizador de pasos: el `<input type="range">` nativo, con los tokens del tema. El pulgar
    mide 14 px (su mitad, 7 px, es el margen de los puntos de `StepSlider`). */
 .mg-step-slider {
   -webkit-appearance: none;

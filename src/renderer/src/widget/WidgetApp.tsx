@@ -52,7 +52,7 @@ const NO_DRAG: React.CSSProperties = { WebkitAppRegion: 'no-drag' } as React.CSS
 const ACTION_BUTTON =
   'rounded-[5px] bg-mg-block px-[7px] py-[3px] text-ui-xs text-mg-body hover:bg-mg-hover disabled:opacity-50';
 
-// Ventana del WIDGET ACOMPAÑANTE (F9): píldora plegada o lista expandida de sesiones. Recibe el snapshot del
+// Ventana del WIDGET ACOMPAÑANTE: píldora plegada o lista expandida de sesiones. Recibe el snapshot del
 // renderer principal y las sesiones vivas de main; contesta permisos y preguntas sencillas y lleva a la conversación.
 export function WidgetApp(): React.JSX.Element {
   const [snapshot, setSnapshot] = useState<WidgetSnapshot | null>(null);
