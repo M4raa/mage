@@ -5,11 +5,11 @@ import { RotatingChevron } from '../AnimatedIcon';
 import { projectSummary, type ProjectGroup, type RowGlyph, type SidebarRow } from '../../sidebarModel';
 import { useT } from '../../../i18n/uiLanguage';
 
-// Nº de conversaciones visibles por grupo antes de «mostrar más» (#1 de AJUSTES) y tamaño del incremento de
-// cada pulsación: se revela DE 10 EN 10, no todo de golpe (feedback GUI A1).
+// Número de conversaciones visibles por grupo antes de «mostrar más» y tamaño del incremento de cada pulsación:
+// se revela de 10 en 10, no todo de golpe.
 export const COLLAPSED_LIMIT = 5;
 export const REVEAL_STEP = 10;
-// Proyectos visibles antes de «mostrar más» (P-038 V6): por fecha, el último tocado primero.
+// Proyectos visibles antes de «mostrar más»: por fecha, el último tocado primero.
 export const PROJECTS_COLLAPSED_LIMIT = 10;
 
 export function SectionLabel({ text, hint }: { readonly text: string; readonly hint?: string }): React.JSX.Element {

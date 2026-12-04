@@ -27,7 +27,7 @@ const KEY_SEPARATOR = '|';
 const PAIR_SEPARATOR = '=';
 
 // Estados vivos y bloqueos como CADENAS: un selector que devuelve un primitivo solo vuelve a pintar el lateral
-// cuando cambia el conjunto de conversaciones trabajando, no con cada delta de cada conversación (F2.5).
+// cuando cambia el conjunto de conversaciones trabajando, no con cada delta de cada conversación.
 function liveStatusKey(s: WorkbenchState): string {
   return s.tabs
     .map((tab) => `${tab.id}${PAIR_SEPARATOR}${s.statusByChat[tab.id] ?? 'idle'}`)
