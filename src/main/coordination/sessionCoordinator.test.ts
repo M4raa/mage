@@ -290,6 +290,38 @@ describe('SessionCoordinator — cola de mensajes en main', () => {
     expect(h.coordinator.send({ sessionId: id, text: 'x', commandId: 'c' }).status).toBe('queued');
   });
 
+  it('send_deMageConLaSesionLibre_anunciaElMensajeALosClientes', () => {
+    const h = harness();
+    const id = h.create();
+
+    const receipt = h.coordinator.send({ sessionId: id, text: 'respuesta de una subsesión', commandId: 'c1', announce: true });
+
+    expect(receipt.status).toBe('accepted');
+    expect(h.received.filter((payload) => payload.event.kind === 'injected_message_sent').map((payload) => payload.event)).toEqual([
+      { kind: 'injected_message_sent', text: 'respuesta de una subsesión' },
+    ]);
+  });
+
+  it('send_deMageConUnTurnoEnMarcha_esperaEnLaColaYNoLoAnuncia', () => {
+    const h = harness();
+    const id = h.create();
+    h.coordinator.send({ sessionId: id, text: 'turno en marcha', commandId: 'c0' });
+
+    const receipt = h.coordinator.send({ sessionId: id, text: 'respuesta de una subsesión', commandId: 'c1', announce: true });
+
+    expect(receipt.status).toBe('queued');
+    expect(kinds(h)).not.toContain('injected_message_sent');
+  });
+
+  it('send_delRendererSinAnnounce_noAnunciaNada', () => {
+    const h = harness();
+    const id = h.create();
+
+    h.coordinator.send({ sessionId: id, text: 'lo escribió el usuario', commandId: 'c1' });
+
+    expect(kinds(h)).not.toContain('injected_message_sent');
+  });
+
   it('result_conCola_sacaSoloElPrimeroYLoAnuncia', () => {
     const h = harness();
     const id = h.create();

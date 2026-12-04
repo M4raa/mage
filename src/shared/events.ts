@@ -347,6 +347,9 @@ export type MageEvent =
   | { readonly kind: 'queue_changed'; readonly queue: readonly QueuedMessage[] }
   | { readonly kind: 'queued_message_sent'; readonly message: QueuedMessage }
   | { readonly kind: 'queued_message_failed'; readonly message: QueuedMessage; readonly localized: LocalizedText }
+  // Mage metió un mensaje en el turno de la conversación sin que lo escribiera su pestaña (la respuesta de una
+  // subsesión a su creadora): sin este aviso el hilo en directo no lo enseñaría hasta reabrirlo.
+  | { readonly kind: 'injected_message_sent'; readonly text: string }
   // Rewind: la cola vuelve a borradores SIN ejecutarse (acompaña al `queue_changed` vacío), y la
   // conversacion quedo rebobinada al mensaje `targetNativeId` (`retry`: reintento del mismo mensaje).
   | { readonly kind: 'queue_returned'; readonly messages: readonly QueuedMessage[] }

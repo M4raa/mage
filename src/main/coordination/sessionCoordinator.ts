@@ -741,6 +741,7 @@ export class SessionCoordinator {
     this.deps.sessions.sendMessage(tracked.sessionId, params.text, params.attachments ?? [], messageIdOf(commandId));
     tracked.state = 'running';
     this.notifyUserMessageSent(tracked);
+    if (params.announce === true) tracked.emit({ kind: 'injected_message_sent', text: params.text });
     return { status: 'accepted', commandId };
   }
 

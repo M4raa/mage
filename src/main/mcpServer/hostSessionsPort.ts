@@ -314,7 +314,7 @@ export class HostSessionsPort implements MageSessionsPort {
     if (coordinator.ownerOf(caller.sessionId) === undefined) return;
     coordinator.announce(caller.sessionId, { kind: 'delegation_launch_settled', childId: id, outcome: { launched: false } });
     if (detached) return;
-    coordinator.send({ sessionId: caller.sessionId, text: sessionResultMessage({ title, conversationId: id, text: NOT_LAUNCHED_TEXT }) });
+    coordinator.send({ sessionId: caller.sessionId, text: sessionResultMessage({ title, conversationId: id, text: NOT_LAUNCHED_TEXT }), announce: true });
   }
 
   // Una descendiente sin sesión viva: esperando a lanzarse, descartada, o pendiente de antes de reiniciar Mage.

@@ -444,6 +444,9 @@ export interface SendMessageParams {
   readonly commandId?: string;
   // «Enviar ahora» (`steer`) o a la cola. Ausente = cola. Solo lo manda el renderer (el host no).
   readonly mode?: SendMode;
+  // Lo pone solo Mage, no el renderer ni el host: el mensaje no sale de la pestaña (la respuesta de una subsesión), así
+  // que la coordinación avisa a los clientes cuando entra en el turno (`injected_message_sent`).
+  readonly announce?: true;
 }
 
 // Quitar un mensaje de la cola de main para editarlo o descartarlo.

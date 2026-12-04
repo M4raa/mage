@@ -1,7 +1,6 @@
 import { artifactCardFrom } from './artifactView';
 import { delegationCardFrom } from './delegationView';
 import { fileCardFrom } from './fileCardView';
-import { groupSessionResults } from './sessionResultGroups';
 import { isSubagentRunning, SUBAGENT_STATUS, subagentStatusLabel } from './engineBlocks';
 import { formatElapsed } from './thinkingStatus';
 import type { IconName } from './components/Icon';
@@ -53,8 +52,6 @@ export type ChatRow =
   | { readonly kind: 'tool-failed'; readonly block: ToolBlock }
   // Los subagentes que lanzó el orquestador en un turno, en UNA línea, donde salió el primero.
   | { readonly kind: 'subagents'; readonly id: string; readonly blocks: readonly SubagentBlock[] }
-  // Las respuestas de subsesión recibidas SEGUIDAS, en una línea plegada «Recibió N mensajes».
-  | { readonly kind: 'session-results'; readonly id: string; readonly blocks: readonly Extract<Block, { kind: 'user' }>[] }
   // El pensamiento de un turno acabado, en UNA línea plegada «Pensó N s», donde estaba el primer bloque.
   | { readonly kind: 'thinking'; readonly id: string; readonly turnIndex: number; readonly blocks: readonly ThinkingBlock[] };
 
@@ -91,7 +88,7 @@ export function chatRows(blocks: readonly Block[], liveTurn = false): readonly C
       if (!mergeRepeatedError(rows, block)) rows.push({ kind: 'block', block });
     }
   }
-  return groupSessionResults(rows.filter((row) => row.kind !== 'thinking' || isThinkingRowVisible(row, liveTurn ? turnIndex : null)));
+  return rows.filter((row) => row.kind !== 'thinking' || isThinkingRowVisible(row, liveTurn ? turnIndex : null));
 }
 
 // Una línea plegada solo si tiene texto que abrir y no es la del turno en curso (`liveTurnIndex`).

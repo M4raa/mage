@@ -253,7 +253,11 @@ export class DelegationLog {
   private deliverToCreator(entry: Entry, text: string): void {
     const { coordinator } = this.deps;
     if (coordinator.ownerOf(entry.child.creatorSessionId) === undefined) return;
-    coordinator.send({ sessionId: entry.child.creatorSessionId, text: sessionResultMessage({ title: entry.child.title, conversationId: entry.child.launchId ?? entry.child.conversationId, text }) });
+    coordinator.send({
+      sessionId: entry.child.creatorSessionId,
+      text: sessionResultMessage({ title: entry.child.title, conversationId: entry.child.launchId ?? entry.child.conversationId, text }),
+      announce: true,
+    });
   }
 
   private onClosed(entry: Entry): void {

@@ -125,6 +125,31 @@ describe('sessionResultMessage', () => {
   it('classifySystemWrapper_sessionResultSinCerrar_esPlain', () => {
     expect(classifySystemWrapper('<mage-session-result name="a" id="b">hola').kind).toBe('plain');
   });
+
+  it('sessionResultMessage_tituloConMayor_conservaElIdDeLaConversacion', () => {
+    const wrapper = classifySystemWrapper(sessionResultMessage({ title: 'Revisar A > B', conversationId: 'conv-1', text: 'hecho' }));
+
+    expect(wrapper).toEqual({ kind: 'mage-session-result', name: 'Revisar A › B', conversationId: 'conv-1', body: 'hecho' });
+  });
+
+  it('classifySystemWrapper_sessionResultGuardadoConMayorEnElTitulo_leeElIdYElCuerpoLimpio', () => {
+    // Así se guardó antes de neutralizar el `>`: el id va después del título y no puede perderse.
+    const wrapper = classifySystemWrapper('<mage-session-result name="Revisar A > B" id="conv-1">\nhecho\n</mage-session-result>');
+
+    expect(wrapper).toEqual({ kind: 'mage-session-result', name: 'Revisar A > B', conversationId: 'conv-1', body: 'hecho' });
+  });
+
+  it('classifySystemWrapper_sessionResultConAtributosEnOtroOrdenYEspacios_seLee', () => {
+    const wrapper = classifySystemWrapper('  <mage-session-result   id="conv-2"  name="Otra" >\n\n hecho \n</mage-session-result>\n');
+
+    expect(wrapper).toEqual({ kind: 'mage-session-result', name: 'Otra', conversationId: 'conv-2', body: 'hecho' });
+  });
+
+  it('classifySystemWrapper_sessionResultSinCuerpo_cuerpoVacio', () => {
+    const wrapper = classifySystemWrapper('<mage-session-result name="Vacía" id="c"></mage-session-result>');
+
+    expect(wrapper).toEqual({ kind: 'mage-session-result', name: 'Vacía', conversationId: 'c', body: '' });
+  });
 });
 
 describe('scheduledTaskMessage', () => {

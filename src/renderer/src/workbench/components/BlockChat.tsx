@@ -8,7 +8,6 @@ import { withImagePaths } from '@shared/imageRefs';
 import { Icon, type IconName } from './Icon';
 import { RotatingChevron } from './AnimatedIcon';
 import { JumpToEndButton } from './JumpToEndButton';
-import { useOpenSubsession } from '../useOpenSubsession';
 import { AgyCommandsDialog } from './AgyCommandsDialog';
 import { RewindDialog } from './RewindDialog';
 import { canOfferRewind } from '../rewindActions';
@@ -24,6 +23,7 @@ import { isSlashCommandText } from '../conversationTitle';
 import { formatMessageTime } from '../messageTime';
 import { providerLabel } from '../accountView';
 import { ProviderGlyph } from './ProviderLogo';
+import { SessionResultHeader } from './SessionResultParts';
 import { canChangeCwd, shortenPath } from '../cwdChange';
 import { isInside } from '../chatInfoView';
 import { isWindowsPlatform } from '../keybindings/platform';
@@ -441,7 +441,6 @@ function missingConversationText(t: Translate, provider: string): string {
 // eso ya cambia `rows`.
 function tailContentSize(rows: readonly ChatRow[]): number {
   const last = rows[rows.length - 1];
-  if (last?.kind === 'session-results') return last.blocks.length; // una respuesta más entra en el mismo grupo
   if (last === undefined || last.kind !== 'block') return 0;
   const block = last.block;
   if (block.kind === 'agent') return block.runs.reduce((total, run) => total + run.text.length, 0);
@@ -882,7 +881,7 @@ function TurnCapabilityChip({ capability }: { readonly capability: TurnCapabilit
 const EMPTY: readonly Block[] = [];
 
 function rowKey(row: ChatRow): string {
-  return row.kind === 'subagents' || row.kind === 'session-results' || row.kind === 'thinking' ? row.id : row.block.id;
+  return row.kind === 'subagents' || row.kind === 'thinking' ? row.id : row.block.id;
 }
 
 // Una fila del hilo: un bloque, la línea de una herramienta que falló o la de los subagentes de un turno. Las
@@ -890,7 +889,6 @@ function rowKey(row: ChatRow): string {
 function ChatRowView({ row }: { readonly row: ChatRow }): React.JSX.Element {
   if (row.kind === 'block') return <BlockView block={row.block} repeat={row.repeat ?? 1} />;
   if (row.kind === 'tool-failed') return <ToolFailedLine block={row.block} />;
-  if (row.kind === 'session-results') return <SessionResultsGroup id={row.id} blocks={row.blocks} />;
   if (row.kind === 'thinking') return <ThoughtLine id={row.id} blocks={row.blocks} />;
   return <SubagentsLine blocks={row.blocks} />;
 }
@@ -1070,7 +1068,7 @@ function UserBlock({ block }: { readonly block: Extract<Block, { kind: 'user' }>
   // En directo el comando llega tal cual se tecleó: mismo chip que al reabrir.
   if (block.attachments.length === 0 && isSlashCommandText(block.text)) return <CommandChip command={block.text.trim()} />;
   if (wrapper.kind === 'scheduled-task') return <ScheduledTaskCard id={block.id} name={wrapper.name} body={wrapper.body} />;
-  if (wrapper.kind === 'mage-session-result') return <SessionResultCard id={block.id} name={wrapper.name} body={wrapper.body} />;
+  if (wrapper.kind === 'mage-session-result') return <SessionResultCard id={block.id} name={wrapper.name} conversationId={wrapper.conversationId} body={wrapper.body} />;
   const copiedImage = firstImageOf(block.attachments);
   return (
     <div className="flex justify-end">
@@ -1184,81 +1182,24 @@ function ScheduledTaskCard({ id, name, body }: { readonly id: string; readonly n
   );
 }
 
-// La respuesta de una sesión creada con mage_create_session, que Mage entrega a esta conversación como mensaje.
-// No la escribió el usuario: tarjeta plegada con el nombre de la sesión, como las tareas programadas.
-function SessionResultCard({ id, name, body }: { readonly id: string; readonly name: string; readonly body: string }): React.JSX.Element {
+// La respuesta de una subsesión creada con mage_create_session, que Mage entrega a esta conversación como mensaje. No
+// la escribió el usuario: ficha a la izquierda, como lo que llega, con el proveedor, el título (que abre la subsesión)
+// y su estado; una respuesta larga se pliega.
+function SessionResultCard({ id, name, conversationId, body }: { readonly id: string; readonly name: string; readonly conversationId: string; readonly body: string }): React.JSX.Element {
   const t = useT();
-  const { isExpanded, setExpanded } = useExpandedRows();
-  return (
-    <div className="flex justify-end">
-      <details
-        data-session-result="true"
-        open={isExpanded(`${id}:result`)}
-        onToggle={(event) => setExpanded(`${id}:result`, event.currentTarget.open)}
-        className="max-w-[80%] min-w-0 rounded-mg-card border border-mg-border bg-mg-block px-[12px] pb-[8px] text-ui-lg">
-        <summary className="h-[36px] cursor-pointer leading-[36px] text-mg-sec">
-          {t('chat.sessionResult.label')} <span className="font-semibold text-mg-text">{name.length > 0 ? name : t('chat.sessionResult.unnamed')}</span>
-        </summary>
-        <div className="whitespace-pre-wrap break-words text-mg-body2">{body}</div>
-      </details>
-    </div>
-  );
-}
-
-// Las respuestas de subsesión recibidas seguidas: una línea a la izquierda «Recibió N mensajes ›», plegada por defecto;
-// desplegada, cada respuesta con el nombre de su subsesión (que la abre).
-function SessionResultsGroup({ id, blocks }: { readonly id: string; readonly blocks: readonly Extract<Block, { kind: 'user' }>[] }): React.JSX.Element {
-  const t = useT();
-  const { isExpanded, setExpanded } = useExpandedRows();
-  const open = isExpanded(`${id}:group`);
   return (
     <div className="flex justify-start">
-      <details
-        data-session-results="true"
-        open={open}
-        onToggle={(event) => setExpanded(`${id}:group`, event.currentTarget.open)}
-        className="min-w-0 max-w-full text-ui-lg text-mg-sec">
-        <summary className="flex cursor-pointer items-center gap-[5px]">
-          <span>{t('chat.sessionResult.received', { count: blocks.length })}</span>
-          <span aria-hidden="true" className="text-mg-icon"><RotatingChevron open={open} size={10} /></span>
-        </summary>
-        <div className="mt-[6px] flex flex-col gap-[6px]">
-          {blocks.map((block) => <GroupedSessionResult key={block.id} block={block} />)}
-        </div>
-      </details>
+      <div data-session-result="true" className="flex min-w-0 max-w-[82%] flex-col gap-[4px] rounded-mg-card border border-mg-border bg-mg-block p-[8px_12px] text-ui-lg">
+        <SessionResultHeader name={name} conversationId={conversationId} />
+        {body.length > 0 && (
+          <Collapsible stateKey={`${id}:result`} maxHeightPx={USER_MESSAGE_MAX_HEIGHT_PX} expandLabel={t('chat.collapsible.showFullMessage')}>
+            <div className="min-w-0 break-words text-mg-body2">
+              <Markdown text={body} />
+            </div>
+          </Collapsible>
+        )}
+      </div>
     </div>
-  );
-}
-
-function GroupedSessionResult({ block }: { readonly block: Extract<Block, { kind: 'user' }> }): React.JSX.Element | null {
-  const t = useT();
-  const openSubsession = useOpenSubsession();
-  const { isExpanded, setExpanded } = useExpandedRows();
-  const wrapper = useMemo(() => classifySystemWrapper(block.text), [block.text]);
-  if (wrapper.kind !== 'mage-session-result') return null;
-  const name = wrapper.name.length > 0 ? wrapper.name : t('chat.sessionResult.unnamed');
-  return (
-    <details
-      data-session-result="true"
-      open={isExpanded(`${block.id}:result`)}
-      onToggle={(event) => setExpanded(`${block.id}:result`, event.currentTarget.open)}
-      className="min-w-0 rounded-mg-card border border-mg-border-subtle bg-mg-block p-[6px_11px]">
-      <summary className="cursor-pointer text-mg-sec">
-        {t('chat.sessionResult.label')}{' '}
-        <button
-          type="button"
-          data-session-result-open={wrapper.conversationId}
-          onClick={(event) => {
-            event.preventDefault();
-            event.stopPropagation();
-            openSubsession(wrapper.conversationId);
-          }}
-          className="font-semibold text-mg-text underline-offset-2 hover:underline">
-          {name}
-        </button>
-      </summary>
-      <div className="mt-[6px] whitespace-pre-wrap break-words text-mg-body2">{wrapper.body}</div>
-    </details>
   );
 }
 

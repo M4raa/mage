@@ -25,9 +25,9 @@ function setup(options: { creatorAlive?: boolean; onTurnDone?: (child: Delegated
   let unsubscribed = 0;
   const announced: MageEvent[] = [];
   const announcedTo: { sessionId: string; event: MageEvent }[] = [];
-  const sent: { sessionId: string; text: string }[] = [];
+  const sent: { sessionId: string; text: string; announce?: true }[] = [];
   const coordinator = {
-    send: (params: { sessionId: string; text: string }) => { sent.push({ sessionId: params.sessionId, text: params.text }); return { kind: 'sent', messageId: 'm' } as never; },
+    send: (params: { sessionId: string; text: string; announce?: true }) => { sent.push({ sessionId: params.sessionId, text: params.text, ...(params.announce === undefined ? {} : { announce: params.announce }) }); return { kind: 'sent', messageId: 'm' } as never; },
     subscribe: (_id: string, l: SessionListener) => { listener = l; return { snapshot: current, unsubscribe: () => { unsubscribed += 1; } }; },
     snapshot: () => current,
     announce: (id: string, event: MageEvent) => { announced.push(event); announcedTo.push({ sessionId: id, event }); },
@@ -208,7 +208,7 @@ describe('DelegationLog', () => {
     log.watch(CHILD);
     emit({ kind: 'assistant_text', text: 'hola 7' }, snap('running'));
     emit(result, snap('idle'));
-    expect(sent).toEqual([{ sessionId: 'parent', text: sessionResultMessage({ title: 't', conversationId: 'conv-child', text: 'hola 7' }) }]);
+    expect(sent).toEqual([{ sessionId: 'parent', text: sessionResultMessage({ title: 't', conversationId: 'conv-child', text: 'hola 7' }), announce: true }]);
   });
   it('watch_lanzadaDesdeSuTarjeta_seEncuentraPorAmbosIdsYLaRespuestaLlevaElDeLaTarjeta', () => {
     // Arrange
@@ -220,7 +220,7 @@ describe('DelegationLog', () => {
     // Assert
     expect(log.get('pend-1')?.child.conversationId).toBe('conv-child');
     expect(log.get('conv-child')?.child.launchId).toBe('pend-1');
-    expect(sent).toEqual([{ sessionId: 'parent', text: sessionResultMessage({ title: 't', conversationId: 'pend-1', text: 'hola 7' }) }]);
+    expect(sent).toEqual([{ sessionId: 'parent', text: sessionResultMessage({ title: 't', conversationId: 'pend-1', text: 'hola 7' }), announce: true }]);
   });
   it('watch_creadoraYaLeyoLaRespuesta_noLeMandaElAviso', () => {
     const { log, emit, sent } = setup();

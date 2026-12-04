@@ -1,10 +1,12 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useWorkbenchStore } from '../workbenchStore';
 import { usePaneTabId } from '../paneContext';
 import { DISCLOSURE_VARIANTS } from '../motionPresets';
 import { queueEditAction, type QueuedMessage } from '../messageQueue';
+import { sessionResultSummary, type SessionResultSummary } from '../sessionResultView';
 import { Icon } from './Icon';
+import { SessionResultChip } from './SessionResultParts';
 import { useT } from '../../i18n/uiLanguage';
 
 // Lista «En cola» encima del input: lo que el usuario mandó con un turno en marcha. No son burbujas enviadas:
@@ -53,6 +55,9 @@ function QueuedMessageRow({ tabId, message }: { readonly tabId: string; readonly
     setDraft(null);
   };
   const rowLayout = draft === null ? 'h-[26px] items-center' : 'min-h-[26px] items-start py-[3px]';
+  // La respuesta de una subsesión no la escribió el usuario: se enseña como su ficha y no se edita (sería editar el XML).
+  const subsessionResult = useMemo(() => sessionResultSummary(message.text), [message.text]);
+  if (subsessionResult !== null) return <QueuedSessionResultRow tabId={tabId} messageId={message.id} summary={subsessionResult} />;
   return (
     <div data-queued-message={message.id} className={`flex ${rowLayout} gap-[6px] border-t border-mg-border-subtle pl-[10px] pr-[6px] text-ui-md`}>
       {draft === null ? (
@@ -75,6 +80,17 @@ function QueuedMessageRow({ tabId, message }: { readonly tabId: string; readonly
       {images > 0 && <span className="flex-none text-ui-xs text-mg-muted">{t('prompt.queue.imageCount', { count: images })}</span>}
       {draft === null && <QueueAction icon="pencil" label={t('prompt.queue.editInline')} attr="data-queued-edit" onClick={() => setDraft(message.text)} />}
       <QueueAction icon="close" label={t('prompt.queue.remove')} attr="data-queued-remove" onClick={() => removeQueuedMessage(tabId, message.id)} />
+    </div>
+  );
+}
+
+function QueuedSessionResultRow({ tabId, messageId, summary }: { readonly tabId: string; readonly messageId: string; readonly summary: SessionResultSummary }): React.JSX.Element {
+  const t = useT();
+  const removeQueuedMessage = useWorkbenchStore((s) => s.removeQueuedMessage);
+  return (
+    <div data-queued-message={messageId} className="flex h-[26px] items-center gap-[6px] border-t border-mg-border-subtle pl-[10px] pr-[6px] text-ui-md">
+      <SessionResultChip summary={summary} />
+      <QueueAction icon="close" label={t('prompt.queue.remove')} attr="data-queued-remove" onClick={() => removeQueuedMessage(tabId, messageId)} />
     </div>
   );
 }
