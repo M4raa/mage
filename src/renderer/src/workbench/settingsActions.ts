@@ -16,7 +16,7 @@ import {
 } from '@shared/settings';
 import { setAgyCommandVerdict } from '@shared/agyRules';
 import { applyAccentOverrides, applyAccountOverrides } from './accountView';
-import { ACCOUNT_ALIAS_MAX, PLAN_PRICE_MAX_MICRO_USD } from '@shared/settings';
+import { ACCOUNT_ALIAS_MAX, PLAN_PRICE_MAX_MICRO_USD, WEEKLY_WARN_MAX_PCT, WEEKLY_WARN_MIN_PCT } from '@shared/settings';
 import { effortSettingKey } from './models';
 import { applyBackgroundOpacity, applyThemeFromSettings, systemPrefersDark } from './theme';
 import type { WorkbenchState } from './workbenchStore';
@@ -41,6 +41,7 @@ export type SettingsActionName =
   | 'setScheduledTasksKeepAwake'
   | 'renameAccount'
   | 'setPlanPrice'
+  | 'setWeeklyWarnPct'
   | 'setAdminMode'
   | 'setAccountHidden'
   | 'setAgyCommandVerdict'
@@ -206,6 +207,18 @@ export function createSettingsActions(deps: SettingsDeps): SettingsActions {
       set((s) => {
         const { [accountId]: _previo, ...rest } = s.settings.planPriceMicroUsdByAccount;
         return { settings: { ...s.settings, planPriceMicroUsdByAccount: microUsd === null ? rest : { ...rest, [accountId]: microUsd } } };
+      });
+      deps.persistSettings();
+    },
+
+    // Tope de aviso de la ventana semanal de una cuenta, en %; null lo quita y vuelve al de por defecto.
+    setWeeklyWarnPct: (accountId, pct) => {
+      if (pct !== null && (!Number.isInteger(pct) || pct < WEEKLY_WARN_MIN_PCT || pct > WEEKLY_WARN_MAX_PCT)) {
+        throw new Error(`Tope semanal no valido para ${accountId}: ${pct}`);
+      }
+      set((s) => {
+        const { [accountId]: _previo, ...rest } = s.settings.weeklyWarnPctByAccount;
+        return { settings: { ...s.settings, weeklyWarnPctByAccount: pct === null ? rest : { ...rest, [accountId]: pct } } };
       });
       deps.persistSettings();
     },

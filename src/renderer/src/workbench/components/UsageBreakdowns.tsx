@@ -6,6 +6,7 @@ import { computeAccountMetrics, type AccountMetrics, type AccountShare } from '.
 import type { Translate } from '@shared/i18n/translator';
 import { formatTokensShort } from '../contextView';
 import type { Account } from '../types';
+import { weeklyThresholds, weeklyWarnPctOf } from '../usageAccountModel';
 import { formatResetAbsolute, type UsageSeverity } from '../usageView';
 import { TOKEN_PARTS, budgetMeter, projectLabel, rankedRows, windowMeter, type Meter, type RankedRow, type TokenPart, type TokenSplit } from '../usageCharts';
 import { Icon } from './Icon';
@@ -58,12 +59,13 @@ function AccountRemaining({ account, history, period, showName }: { readonly acc
 function WindowMeters({ accountId }: { readonly accountId: string }): React.JSX.Element {
   const t = useT();
   const info = useWorkbenchStore((s) => s.usageByAccount[accountId] ?? null);
+  const weeklyCap = useWorkbenchStore((s) => weeklyWarnPctOf(s.settings.weeklyWarnPctByAccount, accountId));
   if (info === null) return <p className="text-ui-sm text-mg-muted">{t('accountsUsage.windowsNoData')}</p>;
   const now = Date.now();
   return (
     <div className="grid grid-cols-2 gap-[14px]">
       <MeterRow data="fiveHour" label={t('accountsUsage.fiveHour')} meter={windowMeter(info.fiveHour)} reset={formatResetAbsolute(info.fiveHour.resetsAt, now, false)} />
-      <MeterRow data="sevenDay" label={t('accountsUsage.sevenDay')} meter={windowMeter(info.sevenDay)} reset={formatResetAbsolute(info.sevenDay.resetsAt, now, true)} />
+      <MeterRow data="sevenDay" label={t('accountsUsage.sevenDay')} meter={windowMeter(info.sevenDay, weeklyThresholds(weeklyCap))} reset={formatResetAbsolute(info.sevenDay.resetsAt, now, true)} />
     </div>
   );
 }

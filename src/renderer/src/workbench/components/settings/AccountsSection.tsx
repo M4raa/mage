@@ -1,5 +1,7 @@
 import type { Translate } from '@shared/i18n/translator';
+import { WEEKLY_WARN_DEFAULT_PCT } from '@shared/settings';
 import { useT } from '../../../i18n/uiLanguage';
+import { weeklyWarnPctOf } from '../../usageAccountModel';
 import { apiBilledLabel } from '../../accountView';
 import type { Account, UsageWindow } from '../../types';
 import { useWorkbenchStore, type SettingsIntent } from '../../workbenchStore';
@@ -7,6 +9,7 @@ import { AddAccountFlow } from '../AddAccountFlow';
 import { AccountDetail } from './AccountDetail';
 import {
   ACCOUNT_GROUP_ORDER,
+  accountDraftProblem,
   agyMeters,
   applyAccountDraft,
   canDelete,
@@ -24,7 +27,7 @@ import { accountNeedsAttention } from './settingsSections';
 // Guardar/Cancelar; eliminar pide confirmación en la línea y no se puede deshacer (borra la carpeta de la cuenta). El
 // alta es el flujo de siempre (fabricante × forma de pago), pintado en el panel de detalle.
 
-const EMPTY_ACCOUNT_DRAFT: AccountDraft = { name: '', accent: null, hidden: false };
+const EMPTY_ACCOUNT_DRAFT: AccountDraft = { name: '', accent: null, hidden: false, planPrice: '', weeklyWarnPct: WEEKLY_WARN_DEFAULT_PCT };
 // Por encima de este porcentaje el medidor de uso se pinta en ámbar.
 const METER_HOT_PCT = 80;
 
@@ -33,6 +36,8 @@ interface AccountListDeps {
   readonly activeAccountId: string;
   readonly hidden: readonly string[];
   readonly accentByAccount: Readonly<Record<string, number>>;
+  readonly planPriceByAccount: Readonly<Record<string, number>>;
+  readonly weeklyWarnByAccount: Readonly<Record<string, number>>;
   readonly actions: AccountDraftActions;
   readonly deleteAccount: (configDir: string) => Promise<void>;
   readonly intent: SettingsIntent | null;
@@ -112,7 +117,14 @@ function accountRow(account: Account, deps: AccountListDeps, hiddenIds: Readonly
 export function accountListSpec(deps: AccountListDeps): RecordListSpec<Account, AccountDraft> {
   const { t } = deps;
   const hiddenIds = new Set(deps.hidden);
-  const draftOf = (account: Account): AccountDraft => toAccountDraft(account, deps.accentByAccount[account.id], hiddenIds.has(account.id));
+  const draftOf = (account: Account): AccountDraft =>
+    toAccountDraft({
+      account,
+      accent: deps.accentByAccount[account.id],
+      hidden: hiddenIds.has(account.id),
+      planPriceMicroUsd: deps.planPriceByAccount[account.id],
+      weeklyWarnPct: weeklyWarnPctOf(deps.weeklyWarnByAccount, account.id),
+    });
   return {
     listKey: 'accounts',
     items: deps.accounts,
@@ -126,6 +138,10 @@ export function accountListSpec(deps: AccountListDeps): RecordListSpec<Account, 
     ],
     toDraft: (account) => (account === null ? EMPTY_ACCOUNT_DRAFT : draftOf(account)),
     renderForm: ({ item, draft, setDraft }) => (item === null ? null : <AccountDetail account={item} draft={draft} setDraft={setDraft} />),
+    validate: (draft) => {
+      const problem = accountDraftProblem(draft);
+      return problem === null ? null : t(problem);
+    },
     save: (account, draft) => applyAccountDraft(deps.actions, account, draftOf(account), draft),
     canRemove: canDelete,
     remove: (account) => deps.deleteAccount(account.id),
@@ -148,11 +164,26 @@ export function AccountsSection(): React.JSX.Element {
   const hidden = useWorkbenchStore((s) => s.settings.hiddenAccounts);
   const accentByAccount = useWorkbenchStore((s) => s.settings.accentByAccount);
   const intent = useWorkbenchStore((s) => s.settingsIntent);
+  const planPriceByAccount = useWorkbenchStore((s) => s.settings.planPriceMicroUsdByAccount);
+  const weeklyWarnByAccount = useWorkbenchStore((s) => s.settings.weeklyWarnPctByAccount);
   const rename = useWorkbenchStore((s) => s.renameAccount);
   const setAccent = useWorkbenchStore((s) => s.setAccountAccent);
   const setHidden = useWorkbenchStore((s) => s.setAccountHidden);
+  const setPlanPrice = useWorkbenchStore((s) => s.setPlanPrice);
+  const setWeeklyWarnPct = useWorkbenchStore((s) => s.setWeeklyWarnPct);
   const deleteAccount = useWorkbenchStore((s) => s.deleteAccount);
-  const spec = accountListSpec({ accounts, activeAccountId, hidden, accentByAccount, actions: { rename, setAccent, setHidden }, deleteAccount, intent, t });
+  const spec = accountListSpec({
+    accounts,
+    activeAccountId,
+    hidden,
+    accentByAccount,
+    planPriceByAccount,
+    weeklyWarnByAccount,
+    actions: { rename, setAccent, setHidden, setPlanPrice, setWeeklyWarnPct },
+    deleteAccount,
+    intent,
+    t,
+  });
   return (
     <SettingsPage wide>
       <RecordList spec={spec} />

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Icon } from './Icon';
 import { selectAccount, useWorkbenchStore } from '../workbenchStore';
 import { useT } from '../../i18n/uiLanguage';
+import { weeklyThresholds, weeklyWarnPctOf } from '../usageAccountModel';
 import {
   FIVE_HOUR_WINDOW_MS,
   SEVEN_DAY_WINDOW_MS,
@@ -118,6 +119,7 @@ function UsageBody({ account, usage }: { readonly account: Account; readonly usa
   const windows = toUsageWindows(usage, now);
   const models = perModelBars(usage);
   const okColor = account.accent.base;
+  const weeklyCap = useWorkbenchStore((s) => weeklyWarnPctOf(s.settings.weeklyWarnPctByAccount, account.id));
 
   return (
     <>
@@ -133,7 +135,7 @@ function UsageBody({ account, usage }: { readonly account: Account; readonly usa
         title={t('usage.panel.windowWeekly')}
         pct={windows.weekly.pct}
         label={windows.weekly.label}
-        severity={severityForPct(usage.sevenDay.utilization)}
+        severity={severityForPct(usage.sevenDay.utilization, weeklyThresholds(weeklyCap))}
         okColor={okColor}
         projection={projectWindowExhaustion(usage.sevenDay.utilization, usage.sevenDay.resetsAt, SEVEN_DAY_WINDOW_MS, now)}
       />

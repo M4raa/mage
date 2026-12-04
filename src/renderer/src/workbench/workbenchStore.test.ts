@@ -4352,6 +4352,21 @@ describe('setPlanPrice y setAdminMode', () => {
     expect(() => fresh().getState().setPlanPrice('C:/a', value)).toThrow(String(value));
   });
 
+  it('setWeeklyWarnPct_ponerYQuitar_actualizaElMapaYGuarda', () => {
+    const saveSettings = vi.fn().mockResolvedValue(undefined);
+    const store = createWorkbenchStore(fakeMage({ saveSettings }));
+
+    store.getState().setWeeklyWarnPct('C:/a', 60);
+    store.getState().setWeeklyWarnPct('C:/b', 90);
+    store.getState().setWeeklyWarnPct('C:/a', null);
+
+    expect(store.getState().settings.weeklyWarnPctByAccount).toEqual({ 'C:/b': 90 });
+  });
+
+  it.each([9, 101, 70.5, Number.NaN])('setWeeklyWarnPct_%s_lanzaConElValor', (value) => {
+    expect(() => fresh().getState().setWeeklyWarnPct('C:/a', value)).toThrow(String(value));
+  });
+
   it('setAdminMode_activa_seGuardaYa', () => {
     const saveSettings = vi.fn().mockResolvedValue(undefined);
     const store = createWorkbenchStore(fakeMage({ saveSettings }));

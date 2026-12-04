@@ -578,6 +578,8 @@ export interface WorkbenchState extends PrState, PrActions, PrPanelStoreState, P
   // Nombre propio de una cuenta (null = el de su carpeta) y ocultarla o no (P-038 V16).
   renameAccount: (accountId: string, alias: string | null) => void;
   setPlanPrice: (accountId: string, microUsd: number | null) => void;
+  // Tope de aviso de la ventana semanal de una cuenta, en % entero; null vuelve al de por defecto.
+  setWeeklyWarnPct: (accountId: string, pct: number | null) => void;
   setAdminMode: (enabled: boolean) => void;
   setAccountHidden: (accountId: string, hidden: boolean) => void;
   // MCP de Mage en todas las conversaciones (P-038 V7): aplica a las que se lancen o reabran después.
@@ -1129,7 +1131,7 @@ function pushWidgetSnapshotNow(mage: MageClient, state: WorkbenchState): void {
   const resolved = active !== null ? active.type : resolveTheme(state.settings.theme, systemPrefersDark());
   mage.pushWidgetSnapshot(
     toWidgetSnapshot(
-      { tabs: state.tabs, accounts: state.accounts, activeAccountId: state.activeAccountId, statusByChat: state.statusByChat, sessionIdByChat: state.sessionIdByChat, lockByChat: state.lockByChat },
+      { tabs: state.tabs, accounts: state.accounts, activeAccountId: state.activeAccountId, statusByChat: state.statusByChat, sessionIdByChat: state.sessionIdByChat, lockByChat: state.lockByChat, weeklyWarnPctByAccount: state.settings.weeklyWarnPctByAccount },
       resolved,
       active?.tokens,
     ),

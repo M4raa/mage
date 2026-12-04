@@ -38,6 +38,11 @@ export const APP_SETTINGS_VERSION = 1;
 export const ACCOUNT_ALIAS_MAX = 40;
 // Tope del precio del plan que se acepta (10 000 $ al mes en micro-USD): por encima es un error de teclado.
 export const PLAN_PRICE_MAX_MICRO_USD = 10_000_000_000;
+// Tope de aviso de la ventana semanal por cuenta, en %: el valor sin elegir y el rango y el paso del control.
+export const WEEKLY_WARN_DEFAULT_PCT = 70;
+export const WEEKLY_WARN_MIN_PCT = 10;
+export const WEEKLY_WARN_MAX_PCT = 100;
+export const WEEKLY_WARN_STEP_PCT = 5;
 
 // Modo de permiso con el que arrancan las conversaciones nuevas de Claude (P-028 6). '' = el de la cuenta
 // (Mage adopta el que reporta el CLI). «Omitir permisos» se ofrece desde la 0.1.1 R2 (punto 6): medido en el
@@ -221,11 +226,15 @@ export interface AppSettings {
   // Precio mensual del plan de cada cuenta en micro-USD enteros (P-039 D6): con él, «Cuentas y consumo» dice cuántas
   // veces lo que se paga vale el consumo a precio de API. Sin entrada, no se calcula. Default {}.
   readonly planPriceMicroUsdByAccount: Readonly<Record<string, number>>;
+  // Tope de aviso de la ventana semanal de cada cuenta, en % entero (WEEKLY_WARN_MIN_PCT..WEEKLY_WARN_MAX_PCT): la barra,
+  // el panel y el widget avisan al llegar a él o al 80 %, lo que ocurra antes. La de 5 h no lo usa: se agota y se espera.
+  // Sin entrada vale WEEKLY_WARN_DEFAULT_PCT. Default {}.
+  readonly weeklyWarnPctByAccount: Readonly<Record<string, number>>;
   // Modo admin (P-039 D5): enseña las métricas de actividad, proyectos y herramientas y picos de ventana. Se recuerda
   // entre arranques. Default false.
   readonly adminMode: boolean;
   // Cuentas ocultas (P-038 V16): fuera de la barra de cuentas, del selector y del popover de uso; su sesión,
-  // conversaciones y ficheros no se tocan. Se reactivan desde «Cuentas y consumo».
+  // conversaciones y ficheros no se tocan. Se reactivan desde Ajustes › Cuentas.
   readonly hiddenAccounts: readonly string[];
   // Cuentas de Claude (config dir) con los conectores de claude.ai APAGADOS: sus sesiones se lanzan con
   // `ENABLE_CLAUDEAI_MCP_SERVERS=false` (medido en 2.1.285: 0 conectores). No se escribe nada en su
@@ -360,6 +369,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   accentByAccount: {},
   aliasByAccount: {},
   planPriceMicroUsdByAccount: {},
+  weeklyWarnPctByAccount: {},
   adminMode: false,
   hiddenAccounts: [],
   claudeAiConnectorsOff: [],

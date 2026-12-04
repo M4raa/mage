@@ -26,6 +26,8 @@ export interface WidgetAgent {
 export interface WidgetUsageWindow {
   readonly pct: number; // 0..100
   readonly label: string; // cuenta atras hasta el reset ("1 h 24 m")
+  // Tope de aviso de la cuenta (solo la ventana semanal): la barra pasa a aviso al llegar a él o al 80 %.
+  readonly warnPct?: number;
 }
 
 export interface WidgetUsage {

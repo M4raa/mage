@@ -2158,6 +2158,9 @@ export interface MessageValues {
   readonly "settings.accounts.fact.session": never;
   readonly "settings.accounts.fact.type": never;
   readonly "settings.accounts.field.billing": never;
+  readonly "settings.accounts.field.budget": never;
+  readonly "settings.accounts.field.budgetAria": never;
+  readonly "settings.accounts.field.budgetHint": never;
   readonly "settings.accounts.field.color": never;
   readonly "settings.accounts.field.daily": never;
   readonly "settings.accounts.field.hidden": never;
@@ -2166,6 +2169,13 @@ export interface MessageValues {
   readonly "settings.accounts.field.name": never;
   readonly "settings.accounts.field.nameAria": never;
   readonly "settings.accounts.field.nameHint": never;
+  readonly "settings.accounts.field.planPrice": never;
+  readonly "settings.accounts.field.planPriceAria": never;
+  readonly "settings.accounts.field.planPriceHint": never;
+  readonly "settings.accounts.field.planPriceInvalid": never;
+  readonly "settings.accounts.field.weeklyWarn": never;
+  readonly "settings.accounts.field.weeklyWarnAria": never;
+  readonly "settings.accounts.field.weeklyWarnHint": never;
   readonly "settings.accounts.filter.hidden": never;
   readonly "settings.accounts.filter.needs": never;
   readonly "settings.accounts.hiddenTag": never;

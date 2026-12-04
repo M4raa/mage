@@ -6227,6 +6227,56 @@ const CHECKS = [
     },
   },
   {
+    // Ajustes › Cuentas: el precio del plan y el tope de aviso semanal se editan en el detalle de una suscripción y se
+    // guardan por cuenta con Guardar (store y `app-settings.json`); un precio que no se entiende apaga Guardar. Elige la
+    // primera cuenta de suscripción, pone el tope en 60 (con el teclado, como un usuario) y el precio en 20, y lo
+    // restaura. Llega con Ajustes abierto y lo deja abierto.
+    name: 'Ajustes › Cuentas: el tope de aviso semanal y el precio del plan se guardan por cuenta',
+    state: { settingsSection: ui('settings.sections.accounts.nav') },
+    async run(page, { userDataDir, runDir }) {
+      const lista = page.locator('[data-record-list="accounts"]');
+      const cuenta = await page.evaluate(() => window.__mageDev.store.getState().accounts.find((a) => !a.apiBilled)?.id ?? null);
+      if (cuenta === null) return { ok: false, detail: 'el perfil de prueba no tiene una cuenta de suscripción: falló la siembra' };
+      const previo = await page.evaluate((id) => {
+        const s = window.__mageDev.store.getState().settings;
+        return { tope: s.weeklyWarnPctByAccount[id] ?? null, precio: s.planPriceMicroUsdByAccount[id] ?? null };
+      }, cuenta);
+      const guardar = lista.getByRole('button', { name: ui('settings.records.save'), exact: true });
+      const medido = {};
+      try {
+        await lista.locator(`[data-settings-account="${cssAttr(cuenta)}"] button[aria-expanded]`).click();
+        const precio = lista.getByRole('textbox', { name: ui('settings.accounts.field.planPriceAria'), exact: true });
+        const tope = lista.getByRole('slider', { name: ui('settings.accounts.field.weeklyWarnAria'), exact: true });
+        await precio.fill('veinte');
+        medido.guardarConPrecioMalo = await guardar.isDisabled();
+        await precio.fill('20');
+        await tope.focus();
+        await page.keyboard.press('Home');
+        for (let i = 0; i < 10; i += 1) await page.keyboard.press('ArrowRight');
+        medido.topeEnPantalla = await tope.inputValue();
+        await page.screenshot({ path: path.join(runDir, 'ajustes-cuentas-tope-y-precio.png') });
+        await guardar.click();
+        await page.waitForFunction((id) => window.__mageDev.store.getState().settings.weeklyWarnPctByAccount[id] === 60, cuenta, { timeout: CONFIG.actionTimeoutMs });
+        medido.enStore = await page.evaluate((id) => {
+          const s = window.__mageDev.store.getState().settings;
+          return { tope: s.weeklyWarnPctByAccount[id] ?? null, precio: s.planPriceMicroUsdByAccount[id] ?? null };
+        }, cuenta);
+        const enDisco = await waitForFile(path.join(userDataDir, 'app-settings.json'), (texto) => JSON.parse(texto).weeklyWarnPctByAccount?.[cuenta] === 60);
+        const guardado = enDisco === null ? {} : JSON.parse(enDisco);
+        medido.enDisco = { tope: guardado.weeklyWarnPctByAccount?.[cuenta] ?? null, precio: guardado.planPriceMicroUsdByAccount?.[cuenta] ?? null };
+      } finally {
+        await page.evaluate(({ id, antes }) => {
+          const store = window.__mageDev.store.getState();
+          store.setWeeklyWarnPct(id, antes.tope);
+          store.setPlanPrice(id, antes.precio);
+        }, { id: cuenta, antes: previo });
+      }
+      const esperado = { tope: 60, precio: 20_000_000 };
+      const ok = medido.guardarConPrecioMalo === true && medido.topeEnPantalla === '60' && JSON.stringify(medido.enStore) === JSON.stringify(esperado) && JSON.stringify(medido.enDisco) === JSON.stringify(esperado);
+      return { ok, detail: JSON.stringify(medido) };
+    },
+  },
+  {
     // P-026, 2.2 (D18): el modelo salia en tres sitios (selector del input, insignia de encima y barra
     // de estado). Se cuenta cuantos elementos VISIBLES dicen la etiqueta del selector: uno.
     name: 'Modelo: su etiqueta solo se ve una vez, en el selector del input',

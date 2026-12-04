@@ -42,6 +42,7 @@ const VALID: AppSettings = {
   accentByAccount: { 'C:/Users/u/.claude-p': 3 },
   aliasByAccount: { 'C:/cuentas/.claude-p': 'Personal' },
   planPriceMicroUsdByAccount: { 'C:/cuentas/.claude-p': 200_000_000 },
+  weeklyWarnPctByAccount: { 'C:/cuentas/.claude-p': 60 },
   adminMode: true,
   hiddenAccounts: ['C:/cuentas/.claude-x'],
   claudeAiConnectorsOff: ['C:/Users/u/.claude-p'],
@@ -116,6 +117,23 @@ describe('SettingsStore.load', () => {
     const file = JSON.stringify({ ...VALID, accentByAccount: { 'C:/Users/u/.claude-p': 9 } });
 
     expect(new SettingsStore(deps({ readFile: () => file })).load().accentByAccount).toEqual({});
+  });
+
+  it('parse_weeklyWarnPctByAccount_valid_keeps', () => {
+    expect(new SettingsStore(deps()).load().weeklyWarnPctByAccount).toEqual({ 'C:/cuentas/.claude-p': 60 });
+  });
+
+  it.each([5, 101, 70.5, '70'])('parse_weeklyWarnPctByAccount_outOfRange_fallsBackToEmpty_%s', (value) => {
+    // Un tope fuera de 10..100 o no entero tira el mapa entero, como en sus ajustes hermanos: todas las cuentas vuelven al 70 %.
+    const file = JSON.stringify({ ...VALID, weeklyWarnPctByAccount: { 'C:/cuentas/.claude-p': value, 'C:/cuentas/.claude-q': 80 } });
+
+    expect(new SettingsStore(deps({ readFile: () => file })).load().weeklyWarnPctByAccount).toEqual({});
+  });
+
+  it('parse_weeklyWarnPctByAccount_absent_defaultsEmpty', () => {
+    const { weeklyWarnPctByAccount: _ausente, ...previo } = VALID;
+
+    expect(new SettingsStore(deps({ readFile: () => JSON.stringify(previo) })).load().weeklyWarnPctByAccount).toEqual({});
   });
 
   it('load_sinLastSeenReleaseNotesVersion_caeAVacio', () => {

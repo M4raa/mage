@@ -26,6 +26,8 @@ import {
   UI_SCALE_MIN,
   ACCOUNT_ALIAS_MAX,
   PLAN_PRICE_MAX_MICRO_USD,
+  WEEKLY_WARN_MAX_PCT,
+  WEEKLY_WARN_MIN_PCT,
 } from '@shared/settings';
 import { UI_LANGUAGE_PREFERENCES } from '@shared/i18n/language';
 import { writeAtomic, type AtomicWriteDeps } from '../os/atomicFile';
@@ -200,6 +202,8 @@ const APP_SETTINGS_SCHEMA = z.object({
   aliasByAccount: z.record(z.string(), z.string().trim().min(1).max(ACCOUNT_ALIAS_MAX)).catch({}),
   // Precio del plan (P-039): micro-USD enteros; ausente o basura -> {} (sin «valor»).
   planPriceMicroUsdByAccount: z.record(z.string(), z.number().int().min(0).max(PLAN_PRICE_MAX_MICRO_USD)).catch({}),
+  // Tope de aviso semanal por cuenta: ausente o fuera de rango -> {} (todas las cuentas, al de por defecto).
+  weeklyWarnPctByAccount: z.record(z.string(), z.number().int().min(WEEKLY_WARN_MIN_PCT).max(WEEKLY_WARN_MAX_PCT)).catch({}),
   adminMode: z.boolean().catch(false),
   hiddenAccounts: z.array(z.string().min(1)).catch([]),
   // Conectores de claude.ai apagados por cuenta. Ausente o basura -> [] (encendidos, como antes de existir).

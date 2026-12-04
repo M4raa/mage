@@ -7,7 +7,8 @@ import type {
 } from '@shared/widget';
 import type { ConversationLockStatus } from '@shared/conversationLock';
 import type { Account, ChatStatus, Tab } from './types';
-import { severityForPct, type UsageSeverity } from './usageView';
+import { weeklyThresholds, weeklyWarnPctOf } from './usageAccountModel';
+import { severityForPct, type UsageSeverity, type UsageThresholds } from './usageView';
 import { t } from '../i18n/uiLanguage';
 import { displayTitle } from './conversationTitle';
 
@@ -23,6 +24,8 @@ export interface WidgetViewInput {
   readonly statusByChat: Readonly<Record<string, ChatStatus>>;
   readonly sessionIdByChat?: Readonly<Record<string, string>>;
   readonly lockByChat?: Readonly<Record<string, ConversationLockStatus>>;
+  // Tope de aviso semanal por cuenta (ajuste `weeklyWarnPctByAccount`); sin él, el de por defecto.
+  readonly weeklyWarnPctByAccount?: Readonly<Record<string, number>>;
 }
 
 // Rango de urgencia de cada estado: ordena los agentes (mas urgente primero) y decide "activo".
@@ -45,7 +48,7 @@ export function toWidgetSnapshot(
   return {
     theme: resolvedTheme,
     agents: buildAgents(input),
-    usage: activeAccount === undefined ? null : toWidgetUsage(activeAccount),
+    usage: activeAccount === undefined ? null : toWidgetUsage(activeAccount, weeklyCapOf(input, activeAccount)),
     alerts: buildAlerts(input, activeAccount),
     ...(tokenOverrides === undefined ? {} : { tokenOverrides }),
   };
@@ -80,10 +83,14 @@ function toAgent(tab: Tab, ctx: AgentContext): WidgetAgent {
   };
 }
 
-function toWidgetUsage(account: Account): WidgetUsage {
+function weeklyCapOf(input: WidgetViewInput, account: Account): number {
+  return weeklyWarnPctOf(input.weeklyWarnPctByAccount ?? {}, account.id);
+}
+
+function toWidgetUsage(account: Account, weeklyCap: number): WidgetUsage {
   return {
     fiveHour: { pct: account.usage.fiveHour.pct, label: account.usage.fiveHour.label },
-    weekly: { pct: account.usage.weekly.pct, label: account.usage.weekly.label },
+    weekly: { pct: account.usage.weekly.pct, label: account.usage.weekly.label, warnPct: weeklyCap },
   };
 }
 
@@ -92,22 +99,22 @@ function buildAlerts(input: WidgetViewInput, activeAccount: Account | undefined)
   const errors = tabsWithStatus(input, 'error').map(
     (tab): WidgetAlert => ({ kind: 'error', severity: 'critical', text: t('app.widget.alertError', { title: displayTitle(tab.title) }) }),
   );
-  const usage = activeAccount === undefined ? [] : usageAlerts(activeAccount);
+  const usage = activeAccount === undefined ? [] : usageAlerts(activeAccount, weeklyCapOf(input, activeAccount));
   const permissions = tabsWithStatus(input, 'needs_permission').map(
     (tab): WidgetAlert => ({ kind: 'permission', severity: 'warn', text: t('app.widget.alertPermission', { title: displayTitle(tab.title) }) }),
   );
   return [...errors, ...usage, ...permissions];
 }
 
-// Una alerta por cada ventana de uso (5h/semanal) que cruza umbral. Reutiliza severityForPct.
-function usageAlerts(account: Account): readonly WidgetAlert[] {
-  const windows: readonly { readonly label: string; readonly pct: number }[] = [
+// Una alerta por cada ventana de uso (5h/semanal) que cruza umbral. Reutiliza severityForPct; la semanal con su tope.
+function usageAlerts(account: Account, weeklyCap: number): readonly WidgetAlert[] {
+  const windows: readonly { readonly label: string; readonly pct: number; readonly thresholds?: UsageThresholds }[] = [
     { label: '5h', pct: account.usage.fiveHour.pct },
-    { label: t('app.widget.weeklyWindow'), pct: account.usage.weekly.pct },
+    { label: t('app.widget.weeklyWindow'), pct: account.usage.weekly.pct, thresholds: weeklyThresholds(weeklyCap) },
   ];
   const alerts: WidgetAlert[] = [];
   for (const window of windows) {
-    const severity = severityForPct(window.pct);
+    const severity = severityForPct(window.pct, window.thresholds);
     if (severity !== 'ok') {
       alerts.push({ kind: 'usage', severity: mapSeverity(severity), text: t('app.widget.usageAlert', { window: window.label, pct: window.pct }) });
     }

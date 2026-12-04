@@ -12,6 +12,7 @@ import type {
   WidgetUsageWindow,
 } from '@shared/widget';
 import type { MessageKey } from '@shared/i18n/messageKeys.generated';
+import { weeklyThresholds } from '../workbench/usageAccountModel';
 import { severityForPct, type UsageSeverity } from '../workbench/usageView';
 import { useT } from '../i18n/uiLanguage';
 import { applyCustomThemeTokens, applyResolvedTheme, clearCustomThemeTokens } from '../workbench/theme';
@@ -366,7 +367,8 @@ function UsageBlock({ usage }: { readonly usage: WidgetSnapshot['usage'] }): Rea
 }
 
 function UsageBar({ label, usage }: { readonly label: string; readonly usage: WidgetUsageWindow }): React.JSX.Element {
-  const color = SEVERITY_COLOR[severityForPct(usage.pct)];
+  const thresholds = usage.warnPct === undefined ? undefined : weeklyThresholds(usage.warnPct);
+  const color = SEVERITY_COLOR[severityForPct(usage.pct, thresholds)];
   return (
     <div className="flex flex-col gap-[3px]">
       <div className="flex items-center justify-between text-ui-2xs text-mg-ter">

@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   ACCOUNT_GROUP_ORDER,
   agyMeters,
+  accountDraftProblem,
   aliasToStore,
   applyAccountDraft,
   canBeSelected,
@@ -90,14 +91,32 @@ describe('aliasToStore', () => {
 });
 
 describe('toAccountDraft', () => {
-  it('toAccountDraft_accountWithAccentAndHidden_copiesThem', () => {
-    const draft = toAccountDraft({ alias: 'trabajo' }, 3, true);
+  const source = { account: { alias: 'trabajo' }, accent: 3, hidden: true, planPriceMicroUsd: 19_990_000, weeklyWarnPct: 60 };
 
-    expect(draft).toEqual({ name: 'trabajo', accent: 3, hidden: true });
+  it('toAccountDraft_accountWithAccentAndHidden_copiesThem', () => {
+    const draft = toAccountDraft(source);
+
+    expect(draft).toEqual({ name: 'trabajo', accent: 3, hidden: true, planPrice: '19.99', weeklyWarnPct: 60 });
   });
 
   it('toAccountDraft_withoutAccent_usesNullForAutomatic', () => {
-    expect(toAccountDraft({ alias: 'p' }, undefined, false).accent).toBeNull();
+    expect(toAccountDraft({ ...source, accent: undefined }).accent).toBeNull();
+  });
+
+  it('toAccountDraft_withoutPlanPrice_usesEmptyText', () => {
+    expect(toAccountDraft({ ...source, planPriceMicroUsd: undefined }).planPrice).toBe('');
+  });
+});
+
+describe('accountDraftProblem', () => {
+  const draft = { name: 'a', accent: null, hidden: false, planPrice: '', weeklyWarnPct: 70 };
+
+  it('accountDraftProblem_planPriceInvalid_returnsKey', () => {
+    expect(accountDraftProblem({ ...draft, planPrice: 'veinte' })).toBe('settings.accounts.field.planPriceInvalid');
+  });
+
+  it.each(['', '20', ' 19,99 ', '$20'])('accountDraftProblem_planPriceValid_returnsNull_%s', (planPrice) => {
+    expect(accountDraftProblem({ ...draft, planPrice })).toBeNull();
   });
 });
 
@@ -108,12 +127,14 @@ function fakeActions(): AccountDraftActions & { readonly calls: ReturnType<typeo
     rename: (id, alias) => calls('rename', id, alias),
     setAccent: (id, index) => calls('setAccent', id, index),
     setHidden: (id, hidden) => calls('setHidden', id, hidden),
+    setPlanPrice: (id, microUsd) => calls('setPlanPrice', id, microUsd),
+    setWeeklyWarnPct: (id, pct) => calls('setWeeklyWarnPct', id, pct),
   };
 }
 
 describe('applyAccountDraft', () => {
   const account = { id: 'C:\\a', baseAlias: 'a' };
-  const before = { name: 'a', accent: null, hidden: false };
+  const before = { name: 'a', accent: null, hidden: false, planPrice: '', weeklyWarnPct: 70 };
 
   it('applyAccountDraft_nothingChanged_callsNothing', () => {
     const actions = fakeActions();
@@ -150,9 +171,48 @@ describe('applyAccountDraft', () => {
   it('applyAccountDraft_everythingChanged_callsTheThree', () => {
     const actions = fakeActions();
 
-    applyAccountDraft(actions, account, before, { name: 'x', accent: 1, hidden: true });
+    applyAccountDraft(actions, account, before, { name: 'x', accent: 1, hidden: true, planPrice: '20', weeklyWarnPct: 60 });
 
-    expect(actions.calls.mock.calls.map((call) => call[0])).toEqual(['rename', 'setAccent', 'setHidden']);
+    expect(actions.calls.mock.calls.map((call) => call[0])).toEqual(['rename', 'setAccent', 'setHidden', 'setPlanPrice', 'setWeeklyWarnPct']);
+  });
+
+  it('applyAccountDraft_weeklyWarnChanged_setsIt', () => {
+    const actions = fakeActions();
+
+    applyAccountDraft(actions, account, before, { ...before, weeklyWarnPct: 60 });
+
+    expect(actions.calls.mock.calls).toEqual([['setWeeklyWarnPct', 'C:\\a', 60]]);
+  });
+
+  it('applyAccountDraft_weeklyWarnBackToDefault_clearsIt', () => {
+    const actions = fakeActions();
+
+    applyAccountDraft(actions, account, { ...before, weeklyWarnPct: 60 }, { ...before, weeklyWarnPct: 70 });
+
+    expect(actions.calls.mock.calls).toEqual([['setWeeklyWarnPct', 'C:\\a', null]]);
+  });
+
+  it('applyAccountDraft_planPriceTyped_savesMicroUsd', () => {
+    const actions = fakeActions();
+
+    applyAccountDraft(actions, account, before, { ...before, planPrice: '19,99' });
+
+    expect(actions.calls.mock.calls).toEqual([['setPlanPrice', 'C:\\a', 19_990_000]]);
+  });
+
+  it('applyAccountDraft_planPriceBlank_clearsIt', () => {
+    const actions = fakeActions();
+
+    applyAccountDraft(actions, account, { ...before, planPrice: '20' }, { ...before, planPrice: '  ' });
+
+    expect(actions.calls.mock.calls).toEqual([['setPlanPrice', 'C:\\a', null]]);
+  });
+
+  it('applyAccountDraft_planPriceInvalid_throwsWithTheValueAndSavesNothing', () => {
+    const actions = fakeActions();
+
+    expect(() => applyAccountDraft(actions, account, before, { ...before, planPrice: 'veinte' })).toThrow('veinte');
+    expect(actions.calls).not.toHaveBeenCalled();
   });
 });
 

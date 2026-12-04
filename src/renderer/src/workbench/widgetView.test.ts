@@ -76,7 +76,7 @@ describe('toWidgetSnapshot', () => {
   it('toWidgetSnapshot_conCuentaActiva_mapeaUso', () => {
     const snapshot = toWidgetSnapshot(makeInput(), 'dark');
 
-    expect(snapshot.usage).toEqual({ fiveHour: { pct: 10, label: '1 h' }, weekly: { pct: 20, label: '2 d' } });
+    expect(snapshot.usage).toEqual({ fiveHour: { pct: 10, label: '1 h' }, weekly: { pct: 20, label: '2 d', warnPct: 70 } });
   });
 
   it('toWidgetSnapshot_agente_tomaEstadoYAcentoDeLaCuenta', () => {
@@ -160,6 +160,36 @@ describe('toWidgetSnapshot', () => {
     const snapshot = toWidgetSnapshot(makeInput({ accounts: [account] }), 'dark');
 
     expect(snapshot.alerts).toContainEqual({ kind: 'usage', severity: 'warn', text: 'Uso semanal 85%' });
+  });
+
+  it('alerts_weeklyAboveCapBelow80_warns', () => {
+    const account = makeAccount({ usage: { fiveHour: { pct: 10, label: '1 h' }, weekly: { pct: 75, label: '2 d' } } });
+
+    const snapshot = toWidgetSnapshot(makeInput({ accounts: [account] }), 'dark'); // sin tope guardado: 70 %
+
+    expect(snapshot.alerts).toContainEqual({ kind: 'usage', severity: 'warn', text: 'Uso semanal 75%' });
+  });
+
+  it('alerts_weeklyBelowAccountCap_noAlert', () => {
+    const account = makeAccount({ usage: { fiveHour: { pct: 10, label: '1 h' }, weekly: { pct: 75, label: '2 d' } } });
+
+    const snapshot = toWidgetSnapshot(makeInput({ accounts: [account], weeklyWarnPctByAccount: { acc1: 90 } }), 'dark'); // avisa al 80
+
+    expect(snapshot.alerts.filter((alert) => alert.kind === 'usage')).toEqual([]);
+  });
+
+  it('alerts_fiveHourBetween70And79_noAlertWhateverTheCap', () => {
+    const account = makeAccount({ usage: { fiveHour: { pct: 75, label: '1 h' }, weekly: { pct: 10, label: '2 d' } } });
+
+    const snapshot = toWidgetSnapshot(makeInput({ accounts: [account], weeklyWarnPctByAccount: { acc1: 50 } }), 'dark');
+
+    expect(snapshot.alerts.filter((alert) => alert.kind === 'usage')).toEqual([]);
+  });
+
+  it('toWidgetSnapshot_weeklyUsage_carriesTheAccountCap', () => {
+    const snapshot = toWidgetSnapshot(makeInput({ weeklyWarnPctByAccount: { acc1: 60 } }), 'dark');
+
+    expect(snapshot.usage?.weekly.warnPct).toBe(60);
   });
 
   it('toWidgetSnapshot_usoBajoUmbral_sinAlertaDeUso', () => {

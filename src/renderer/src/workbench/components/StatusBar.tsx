@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react';
 import { useT } from '../../i18n/uiLanguage';
 import { Icon } from './Icon';
 import { selectAccount, useWorkbenchStore } from '../workbenchStore';
-import { severityForPct, shortCountdown, type UsageSeverity } from '../usageView';
+import { weeklyThresholds, weeklyWarnPctOf } from '../usageAccountModel';
+import { severityForPct, shortCountdown, type UsageSeverity, type UsageThresholds } from '../usageView';
 import { UsagePopover } from './UsagePopover';
 import { reportActionError } from '../notificationStore';
 import { conversationIdOfTab } from '../conversationId';
@@ -141,6 +142,7 @@ function AccountStatus({ account }: { readonly account: Account }): React.JSX.El
     return id === undefined ? 0 : (conversationSizeById(s.allConversationHistory).get(id) ?? 0);
   });
   const apiUsage = useWorkbenchStore((s) => s.usageByAccount[account.id]?.apiUsage);
+  const weeklyCap = useWorkbenchStore((s) => weeklyWarnPctOf(s.settings.weeklyWarnPctByAccount, account.id));
   // Ocupación de la ventana de contexto de la pestaña activa que reporta el CLI; sin dato todavía, no se pinta.
   const refreshUsage = useWorkbenchStore((s) => s.refreshUsage);
   const accounts = useWorkbenchStore((s) => s.accounts);
@@ -179,7 +181,7 @@ function AccountStatus({ account }: { readonly account: Account }): React.JSX.El
             : (
               <>
                 <UsageMeter name="5h" window={fiveHour} />
-                <UsageMeter name="7d" window={weekly} />
+                <UsageMeter name="7d" window={weekly} thresholds={weeklyThresholds(weeklyCap)} />
               </>
             )}
         </span>
@@ -200,8 +202,8 @@ function AccountStatus({ account }: { readonly account: Account }): React.JSX.El
 
 // Una ventana de uso en pequeño (P-038): nombre, barra, % y lo que falta para el reset. La barra toma el color de su
 // severidad; el texto completo va en el nombre accesible del resumen.
-function UsageMeter({ name, window }: { readonly name: string; readonly window: { readonly pct: number; readonly label: string } }): React.JSX.Element {
-  const severity = severityForPct(window.pct);
+function UsageMeter({ name, window, thresholds }: { readonly name: string; readonly window: { readonly pct: number; readonly label: string }; readonly thresholds?: UsageThresholds }): React.JSX.Element {
+  const severity = severityForPct(window.pct, thresholds);
   const color = severity === 'ok' ? undefined : SEVERITY_COLOR[severity];
   return (
     <span data-usage-meter={name} data-usage-severity={severity} aria-hidden="true" className="inline-flex items-center gap-[5px] tabular-nums" style={color === undefined ? undefined : { color }}>

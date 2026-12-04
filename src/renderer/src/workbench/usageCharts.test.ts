@@ -335,6 +335,18 @@ describe('windowMeter', () => {
     expect(under).toMatchObject({ usedPct: 0, remainingPct: 100, severity: 'ok' });
   });
 
+  it('windowMeter_conUmbralesDeLaSemanal_avisaAlTope', () => {
+    // Arrange / Act
+    const meter = windowMeter({ utilization: 72, resetsAt: null }, { warn: 70, crit: 95 });
+    // Assert
+    expect(meter).toMatchObject({ usedPct: 72, severity: 'warn' });
+  });
+
+  it('windowMeter_sinUmbrales_usaLosDeSiempre', () => {
+    // Arrange / Act / Assert
+    expect(windowMeter({ utilization: 72, resetsAt: null }).severity).toBe('ok');
+  });
+
   it('windowMeter_noNumerico_lanza', () => {
     // Arrange / Act / Assert
     expect(() => windowMeter({ utilization: Number.NaN, resetsAt: null })).toThrow('NaN');
