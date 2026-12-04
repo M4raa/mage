@@ -26,6 +26,20 @@ function useHighlight(sessionId: string | undefined): { readonly on: boolean; re
   return { on, ref };
 }
 
+// La conversación que el usuario pidió localizar desde el chat: su fila se trae a la vista (se centra) y se marca igual que
+// la seleccionada un momento. Las copias de la bandeja «Te necesitan» no la llevan: la fila buena es la de su tarjeta.
+function useLocated(tabId: string, enabled: boolean): { readonly on: boolean; readonly ref: React.RefObject<HTMLDivElement | null> } {
+  const on = useWorkbenchStore((s) => enabled && s.locatedTabId === tabId);
+  const ref = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (!on) return;
+    ref.current?.scrollIntoView({ block: 'center' });
+    const id = setTimeout(() => useWorkbenchStore.setState((s) => (s.locatedTabId === tabId ? { locatedTabId: null } : {})), HIGHLIGHT_MS);
+    return () => clearTimeout(id);
+  }, [on, tabId]);
+  return { on, ref };
+}
+
 type StatusLabelKey = 'sidebar.tab.status.streaming' | 'sidebar.tab.status.needsPermission' | 'sidebar.tab.status.error' | 'sidebar.tab.status.yourTurn' | 'sidebar.tab.status.idle';
 
 // Estado de la conversación en palabras (nombre accesible de la fila), con la misma prioridad que el glifo:
@@ -93,6 +107,7 @@ function TabRow(props: SidebarRowItemProps & { readonly row: Extract<SidebarRow,
   const t = useT();
   const { tab } = row;
   const selected = useConversation(tab.id, selectIsActiveTab);
+  const located = useLocated(tab.id, props.trayProject === undefined);
   const [editing, setEditing] = useState(false);
   useLocalPopover(editing); // renombrar en linea: su Escape cancela la edicion, no interrumpe el turno
   const title = displayTitle(tab.title, t);
@@ -118,7 +133,13 @@ function TabRow(props: SidebarRowItemProps & { readonly row: Extract<SidebarRow,
     );
   }
   return (
-    <div data-sidebar-row="true" className={`${ROW_CLASS} ${selected ? 'bg-mg-sel text-mg-sel-ink before:pointer-events-none before:absolute before:inset-y-0 before:left-0 before:w-[2px] before:bg-mg-sel-mark' : 'hover:bg-mg-hover'}`}>
+    <div
+      ref={located.ref}
+      data-sidebar-row="true"
+      data-sidebar-tab={tab.id}
+      {...(located.on ? { 'data-sidebar-located': 'true' } : {})}
+      className={`${ROW_CLASS} ${selected || located.on ? 'bg-mg-sel text-mg-sel-ink before:pointer-events-none before:absolute before:inset-y-0 before:left-0 before:w-[2px] before:bg-mg-sel-mark' : 'hover:bg-mg-hover'}${located.on ? ' ring-1 ring-mg-border-emph' : ''}`}
+    >
       {fold !== undefined && <FoldToggle fold={fold} />}
       <button
         onClick={() => onOpen(row)}

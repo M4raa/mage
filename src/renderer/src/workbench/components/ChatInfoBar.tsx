@@ -7,6 +7,7 @@ import { CHIP_ACTION_CLASS, CHIP_CLASS } from './chipSkin';
 import { PrBar } from './PrBar';
 import { useT } from '../../i18n/uiLanguage';
 import { TabSubline } from './TabSubline';
+import { Icon } from './Icon';
 
 // Fila de información del chat, debajo de la caja del input. No trae la «status line» del CLI (una línea que el
 // usuario configura con un comando propio): habría que lanzar un proceso por cada refresco para pintar texto. A la
@@ -42,6 +43,7 @@ export function ChatInfoBar({ children }: { readonly children?: ReactNode }): Re
     <div data-chat-info-bar="true" className="mt-[6px] flex flex-wrap items-center gap-x-[10px] gap-y-[4px] text-ui-md text-mg-ter">
       <div className="flex min-w-0 flex-1 flex-wrap items-center gap-[6px] whitespace-nowrap">
         <TabSubline />
+        <LocateConversationButton tabId={tabId} />
         <CreatorChip tabId={tabId} />
         <AwaitingCreatorChip tabId={tabId} />
         <PrBar tabId={tabId} />
@@ -50,6 +52,19 @@ export function ChatInfoBar({ children }: { readonly children?: ReactNode }): Re
         {children}
       </div>
     </div>
+  );
+}
+
+// Lleva a la fila de esta conversación en Conversaciones: la herramienta se abre, su proyecto se despliega y la fila queda a la
+// vista y marcada.
+function LocateConversationButton({ tabId }: { readonly tabId: string }): React.JSX.Element {
+  const locate = useWorkbenchStore((s) => s.locateConversation);
+  const t = useT();
+  const label = t('chat.locate.action');
+  return (
+    <button type="button" onClick={() => locate(tabId)} data-locate-conversation data-tip={label} aria-label={label} className={CHIP_ACTION_CLASS}>
+      <Icon name="panelConversations" size={12} />
+    </button>
   );
 }
 

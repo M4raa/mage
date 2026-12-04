@@ -806,6 +806,7 @@ export interface MessageValues {
   readonly "chat.load.failed": { readonly "error": string | number };
   readonly "chat.load.loading": never;
   readonly "chat.load.missing": { readonly "provider": string | number };
+  readonly "chat.locate.action": never;
   readonly "chat.logs.closeLineDetail": never;
   readonly "chat.logs.lineCount": { readonly "count": string | number };
   readonly "chat.logs.lineCountLoading": { readonly "count": string | number };

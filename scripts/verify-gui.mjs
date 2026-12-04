@@ -5199,6 +5199,77 @@ const CHECKS = [
       };
     },
   },
+  {
+    // El botón de la conversación localiza su fila en Conversaciones: abre la herramienta, despliega el proyecto que la
+    // contiene (plegado), revela la fila aunque el tope de cinco la esconda, la trae a la vista (hay 30 fijadas encima) y la deja
+    // marcada como seleccionada. Se siembra el historial; no se pulsa ningún Enter.
+    name: 'Conversaciones: un botón localiza y marca la conversación abierta',
+    state: { tabs: 1 },
+    async run(page) {
+      const previo = await seedSidebar(page);
+      const tabPrevia = await page.evaluate(() => {
+        const s = window.__mageDev.store.getState();
+        return { tabId: s.activeTabId, cwd: s.tabs.find((candidate) => candidate.id === s.activeTabId)?.cwd ?? '' };
+      });
+      const ponerCarpeta = (cwd) => page.evaluate(({ tabId, folder }) => window.__mageDev.store.setState((s) => ({ tabs: s.tabs.map((tab) => (tab.id === tabId ? { ...tab, cwd: folder } : tab)) })), { tabId: tabPrevia.tabId, folder: cwd });
+      try {
+        // Una carpeta propia: en la temporal la conversación cae en «Sin proyecto», que no se pliega.
+        await ponerCarpeta('C:\\vg\\proyecto-loc');
+        const sembrado = await page.evaluate(() => {
+          const store = window.__mageDev.store;
+          const s = store.getState();
+          const tab = s.tabs.find((candidate) => candidate.id === s.activeTabId);
+          const base = { configDir: '', title: 'fila', sizeBytes: 1000, isScheduled: false, cwd: 'C:\\vg\\fijadas' };
+          const fijadas = Array.from({ length: 30 }, (_, i) => ({ accountId: s.activeAccountId, item: { ...base, sessionId: `vg-loc-pin-${i}`, title: `Fijada ${i}`, updatedAtMs: Date.now() + i } }));
+          const delProyecto = Array.from({ length: 12 }, (_, i) => ({ accountId: s.activeAccountId, item: { ...base, cwd: tab.cwd, sessionId: `vg-loc-r-${i}`, title: `Reciente ${i}`, updatedAtMs: Date.now() + 1000 + i } }));
+          store.setState({
+            loadConversationHistory: async () => undefined,
+            allConversationHistory: [...fijadas, ...delProyecto],
+            settings: { ...s.settings, pinnedConversations: fijadas.map((row) => row.item.sessionId), archivedConversations: [], collapsedProjects: [], collapsedBranches: [] },
+          });
+          return { tabId: tab.id };
+        });
+        await page.waitForTimeout(CONFIG.settleMs * 2);
+        const claveProyecto = await page.locator('[data-sidebar-group="project"]', { has: page.locator('button[data-history-session="vg-loc-r-11"]') }).locator('[data-project-key]').getAttribute('data-project-key');
+        const cabecera = page.locator(`[data-project-key="${cssAttr(claveProyecto)}"]`);
+        await cabecera.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        await cabecera.click();
+        await page.waitForTimeout(CONFIG.settleMs);
+        const fila = page.locator(`[data-sidebar-tab="${sembrado.tabId}"]`);
+        const antes = { plegado: (await cabecera.getAttribute('aria-expanded')) === 'false', filas: await fila.count() };
+        // Al pulsar la cabecera la lista pudo desplazarse: se vuelve arriba para que el scroll lo ponga el botón.
+        await page.evaluate(() => { document.querySelector('[data-sidebar-list]').scrollTop = 0; });
+        const boton = page.locator('[data-locate-conversation]');
+        await boton.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const etiqueta = await boton.getAttribute('aria-label');
+        await boton.click();
+        await fila.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs }).catch(() => undefined);
+        await page.waitForTimeout(CONFIG.settleMs * 2);
+        const despues = await page.evaluate((tabId) => {
+          const row = document.querySelector(`[data-sidebar-tab="${tabId}"]`);
+          const list = document.querySelector('[data-sidebar-list]');
+          const rect = row?.getBoundingClientRect() ?? null;
+          const box = list?.getBoundingClientRect() ?? null;
+          const header = row?.closest('[data-sidebar-group="project"]')?.querySelector('[data-project-key]') ?? null;
+          return {
+            desplegado: header?.getAttribute('aria-expanded') ?? null,
+            enVista: rect !== null && box !== null && rect.top >= box.top - 1 && rect.bottom <= box.bottom + 1,
+            marcada: row?.querySelector('button[aria-current="true"]') !== null && row !== null,
+            resaltada: row?.hasAttribute('data-sidebar-located') ?? false,
+            scroll: Math.round(list?.scrollTop ?? 0),
+          };
+        }, sembrado.tabId);
+        const ok =
+          antes.plegado && antes.filas === 0 &&
+          etiqueta !== null && etiqueta.length > 0 &&
+          despues.desplegado === 'true' && despues.enVista && despues.marcada && despues.resaltada && despues.scroll > 0;
+        return { ok, detail: `antes=${JSON.stringify(antes)} etiqueta=${JSON.stringify(etiqueta)} despues=${JSON.stringify(despues)}` };
+      } finally {
+        await ponerCarpeta(tabPrevia.cwd);
+        await restoreSidebar(page, previo);
+      }
+    },
+  },
   // --- Las que HIDRATAN el chat ------------------------------------------------------------------------
   // Van las ultimas y en bloque, por contrato de orden: un chat con contenido cambia el DOM que miden
   // las anteriores (y una anterior deja el workspace dividido y vuelto a juntar). Ninguna pulsa `Enter`,

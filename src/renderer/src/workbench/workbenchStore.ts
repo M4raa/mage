@@ -444,6 +444,10 @@ export interface WorkbenchState extends PrState, PrActions, PrPanelStoreState, P
   // historial (reabrirla cortaría la sesión viva en segundo plano).
   focusNotificationTarget: (target: NotificationTarget) => void;
   readonly highlightedSessionId: string | null;
+  // Pestaña cuya fila pidió «localizar» el usuario: Conversaciones la despliega, la trae a la vista y la marca; la propia
+  // fila lo limpia al pasar el resaltado.
+  readonly locatedTabId: string | null;
+  locateConversation: (tabId: string) => void;
 
   // --- Shell (cuentas y pestañas reales) ---
   init: () => void;
@@ -1651,6 +1655,7 @@ export function createWorkbenchStore(mage: MageClient) {
     discardedBranchByChat: {},
     dismissedSubagentsByChat: {},
     highlightedSessionId: null,
+    locatedTabId: null,
     gitByCwd: {},
     draftByChat: {},
     queuedByChat: {},
@@ -2113,6 +2118,11 @@ export function createWorkbenchStore(mage: MageClient) {
       s.setActiveTab(destination.tabId);
       s.focusPrompt();
       if (target.opensActivity === true) s.openActivity(destination.tabId, null);
+    },
+
+    locateConversation: (tabId) => {
+      set({ locatedTabId: tabId });
+      void import('./panelLayoutStore').then((m) => m.usePanelLayoutStore.getState().revealPanelById('conversations'));
     },
 
     // Arranque del shell: suscribe UNA vez el stream del motor y carga las cuentas reales.

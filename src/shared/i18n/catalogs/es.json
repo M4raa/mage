@@ -804,6 +804,7 @@
   "chat.load.failed":"No se pudo cargar la conversación: {error}",
   "chat.load.loading": "Cargando conversación…",
   "chat.load.missing": "No se encontró esta conversación de {provider}. Ábrela desde el historial de la cuenta.",
+  "chat.locate.action": "Localizar en Conversaciones",
   "chat.logs.closeLineDetail": "Cerrar el detalle de la línea",
   "chat.logs.lineCount": "{count} líneas",
   "chat.logs.lineCountLoading": "{count} líneas (cargando…)",

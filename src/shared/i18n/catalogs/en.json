@@ -804,6 +804,7 @@
   "chat.load.failed":"Could not load the conversation: {error}",
   "chat.load.loading": "Loading conversation…",
   "chat.load.missing": "This {provider} conversation was not found. Open it from the account history.",
+  "chat.locate.action": "Show in Conversations",
   "chat.logs.closeLineDetail": "Close the line detail",
   "chat.logs.lineCount": "{count} lines",
   "chat.logs.lineCountLoading": "{count} lines (loading…)",

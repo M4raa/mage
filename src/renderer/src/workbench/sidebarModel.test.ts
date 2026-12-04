@@ -7,6 +7,8 @@ import type { Tab } from './types';
 import {
   accountToOpenWith,
   descendantRows,
+  planLocate,
+  rowHoldsTab,
   foldedGlyph,
   makeGlyphOf,
   needsTray,
@@ -30,6 +32,7 @@ import {
   orderProjectGroups,
   withNewProjectKeys,
   type ProjectGroup,
+  type SidebarGroups,
   projectSummary,
   providerMonogram,
   type AccountConversation,
@@ -831,5 +834,77 @@ describe('projectCounts', () => {
     const counts = projectCounts(groups, {});
 
     expect(counts.get('p:p1')).toBe(0);
+  });
+});
+
+describe('planLocate', () => {
+  const LIVE: Readonly<Record<string, string>> = { 't-madre': 'madre', 't-hija': 'hija', 't-nieta': 'nieta', 't-sola': 'sola' };
+  const tabRow = (id: string, over: Partial<Tab> = {}): SidebarRow => ({ kind: 'tab', tab: tab({ id, ...over }), accountId: 'acc-a' });
+  const nested = (): SidebarRow[] => [
+    tabRow('t-madre'),
+    tabRow('t-hija', { createdBy: { conversationId: 'madre' } as Tab['createdBy'] }),
+    tabRow('t-nieta', { createdBy: { conversationId: 'hija' } as Tab['createdBy'] }),
+  ];
+
+  it('planLocate_conversacionEnUnProyecto_devuelveLaClaveDeSuTarjeta', () => {
+    const groups = groupSidebarRows([tabRow('t-sola')], groupCtx({ sessionIdByChat: LIVE }));
+
+    const plan = planLocate(groups, [], 't-sola', LIVE);
+
+    expect(plan).toEqual({ area: 'project', projectKey: groups.projects[0]?.key, coveringIds: [] });
+  });
+
+  it('planLocate_conversacionFijada_areaPinned', () => {
+    const groups = groupSidebarRows([tabRow('t-sola')], groupCtx({ sessionIdByChat: LIVE, pinnedIds: new Set(['sola']) }));
+
+    expect(planLocate(groups, [], 't-sola', LIVE)).toEqual({ area: 'pinned', projectKey: null, coveringIds: [] });
+  });
+
+  it('planLocate_sinProyecto_areaUnassigned', () => {
+    const groups: SidebarGroups = { pinned: [], projects: [], unassigned: [tabRow('t-sola')], childrenOf: new Map() };
+
+    expect(planLocate(groups, [], 't-sola', LIVE)).toEqual({ area: 'unassigned', projectKey: null, coveringIds: [] });
+  });
+
+  it('planLocate_subsesionAnidada_listaLasFilasQueHayQueDesplegar', () => {
+    const groups = groupSidebarRows(nested(), groupCtx({ sessionIdByChat: LIVE }));
+
+    const plan = planLocate(groups, [], 't-nieta', LIVE);
+
+    expect(plan.area).toBe('project');
+    expect(plan.projectKey).toBe(groups.projects[0]?.key);
+    expect(plan.coveringIds).toEqual(['madre', 'hija']);
+  });
+
+  it('planLocate_conversacionArchivada_areaArchived', () => {
+    const groups: SidebarGroups = { pinned: [], projects: [], unassigned: [], childrenOf: new Map() };
+
+    expect(planLocate(groups, [tabRow('t-sola')], 't-sola', LIVE)).toEqual({ area: 'archived', projectKey: null, coveringIds: [] });
+  });
+
+  it('planLocate_pestanaSinFila_missing', () => {
+    const groups = groupSidebarRows([tabRow('t-sola')], groupCtx({ sessionIdByChat: LIVE }));
+
+    expect(planLocate(groups, [], 't-otra', LIVE).area).toBe('missing');
+  });
+});
+
+describe('rowHoldsTab', () => {
+  const LIVE: Readonly<Record<string, string>> = { 't-madre': 'madre', 't-hija': 'hija' };
+  const madre: SidebarRow = { kind: 'tab', tab: tab({ id: 't-madre' }), accountId: 'acc-a' };
+  const hija: SidebarRow = { kind: 'tab', tab: tab({ id: 't-hija' }), accountId: 'acc-a' };
+  const childrenOf = new Map<string, readonly SidebarRow[]>([['madre', [hija]]]);
+
+  it('rowHoldsTab_laPropiaFila_true', () => {
+    expect(rowHoldsTab(madre, 't-madre', childrenOf, LIVE)).toBe(true);
+  });
+
+  it('rowHoldsTab_unaDescendiente_true', () => {
+    expect(rowHoldsTab(madre, 't-hija', childrenOf, LIVE)).toBe(true);
+  });
+
+  it('rowHoldsTab_otraPestana_false', () => {
+    expect(rowHoldsTab(madre, 't-otra', childrenOf, LIVE)).toBe(false);
+    expect(rowHoldsTab(hija, 't-madre', childrenOf, LIVE)).toBe(false);
   });
 });
