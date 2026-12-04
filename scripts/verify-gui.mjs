@@ -14537,6 +14537,85 @@ const CHECKS = [
     },
   },
   {
+    // El buscador del lateral busca también en el CONTENIDO de las conversaciones (mensajes del usuario y del modelo; no
+    // herramientas ni pensamiento), leído por main de transcripciones reales del runtime propio sembradas en el perfil
+    // aislado. La conversación cuyo título coincide sale sin trozo y las que coinciden por contenido, con el trozo y la
+    // palabra resaltada, sin distinguir mayúsculas ni tildes; la que solo la lleva en una herramienta no sale. No abre
+    // ninguna conversación ni lanza ningún CLI: sustituye el historial del store y lo devuelve al acabar.
+    name: 'Conversaciones: el buscador del lateral encuentra por el contenido con el trozo resaltado',
+    async run(page, { userDataDir, runDir }) {
+      const palabra = 'pimpinela';
+      const cwd = path.join(runDir, 'vg-contenido');
+      const carpeta = path.join(userDataDir, 'runtime', 'projects', encodeProjectFolderName(cwd));
+      const linea = (tipo, uuid, contenido) => JSON.stringify({ type: tipo, uuid, parentUuid: null, isSidechain: false, timestamp: new Date().toISOString(), message: { role: tipo, content: contenido } });
+      const conversaciones = {
+        vgcontenta: { titulo: 'Revisión de facturas', lineas: [linea('user', 'a1', 'Revisa la factura'), linea('assistant', 'a2', [{ type: 'text', text: `La ${palabra} aparece en la línea tres del informe` }])] },
+        vgcontentu: { titulo: 'Plan de migración', lineas: [linea('user', 'u1', `Prepara la ${palabra.toUpperCase()} para mañana`), linea('assistant', 'u2', [{ type: 'text', text: 'Hecho' }])] },
+        vgcontentt: {
+          titulo: 'Notas varias',
+          lineas: [
+            linea('user', 't1', 'Lista el directorio'),
+            linea('assistant', 't2', [{ type: 'thinking', thinking: `pensando en la ${palabra}` }, { type: 'tool_use', id: 'tool1', name: 'Bash', input: { command: `grep ${palabra}` } }]),
+            linea('user', 't3', [{ type: 'tool_result', tool_use_id: 'tool1', content: `resultado con ${palabra}` }]),
+          ],
+        },
+      };
+      fs.mkdirSync(carpeta, { recursive: true });
+      for (const [id, { lineas }] of Object.entries(conversaciones)) fs.writeFileSync(path.join(carpeta, `${id}.jsonl`), `${lineas.join('\n')}\n`, 'utf8');
+      await page.evaluate(({ conversaciones, palabra, cwd }) => {
+        const store = window.__mageDev.store;
+        const antes = { conversationHistory: store.getState().conversationHistory, allConversationHistory: store.getState().allConversationHistory, loadConversationHistory: store.getState().loadConversationHistory };
+        const cuenta = store.getState().activeAccountId;
+        const items = [
+          ...Object.entries(conversaciones).map(([sessionId, { titulo }]) => ({ sessionId, configDir: cuenta, cwd, title: titulo, updatedAtMs: Date.now(), sizeBytes: 500, isScheduled: false })),
+          { sessionId: 'vgcontentn', configDir: cuenta, cwd, title: `Receta de ${palabra}`, updatedAtMs: Date.now(), sizeBytes: 500, isScheduled: false },
+        ];
+        store.setState({ loadConversationHistory: async () => undefined, conversationHistory: items, allConversationHistory: items.map((item) => ({ accountId: cuenta, item })) });
+        window.__vgContenidoAntes = antes;
+      }, { conversaciones, palabra, cwd });
+      try {
+        const buscador = page.locator('[data-chat-sidebar] [data-sidebar-search]');
+        const trozo = (id) => page.locator(`[data-history-session="${id}"] [data-content-snippet]`);
+        const inicio = Date.now();
+        await buscador.fill(palabra);
+        await trozo('vgcontenta').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        await trozo('vgcontentu').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const primerResultadoMs = Date.now() - inicio;
+        await page.locator('[data-content-search="searching"]').waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+        await page.screenshot({ path: path.join(runDir, 'conversaciones-busqueda-contenido.png') });
+        const medido = await page.evaluate((palabra) => {
+          const texto = (id) => document.querySelector(`[data-history-session="${id}"]`)?.closest('[data-sidebar-row]') ?? null;
+          const detalle = (id) => {
+            const row = texto(id);
+            const snippet = row?.querySelector('[data-content-snippet]') ?? null;
+            return { fila: row !== null, rol: snippet?.getAttribute('data-content-snippet') ?? null, marca: snippet?.querySelector('mark')?.textContent ?? null, texto: snippet?.textContent ?? null };
+          };
+          return { asistente: detalle('vgcontenta'), usuario: detalle('vgcontentu'), herramientas: detalle('vgcontentt'), titulo: detalle('vgcontentn'), palabra };
+        }, palabra);
+        const total = await page.locator('[data-chat-sidebar] [data-history-session]').count();
+        // Mayúsculas y tildes no importan: la misma búsqueda, escrita distinta, da las mismas dos conversaciones.
+        await buscador.fill('PÍMPINELA');
+        await page.waitForFunction(() => document.querySelectorAll('[data-chat-sidebar] [data-content-snippet]').length === 2, undefined, { timeout: CONFIG.actionTimeoutMs });
+        const acentos = await page.locator('[data-chat-sidebar] [data-content-snippet]').count();
+        await buscador.fill('');
+        const sinFiltro = await page.locator('[data-chat-sidebar] [data-content-snippet]').count();
+        const ok =
+          medido.asistente.fila && medido.asistente.rol === 'assistant' && medido.asistente.marca?.toLowerCase() === palabra && medido.asistente.texto.includes('línea tres') &&
+          medido.usuario.fila && medido.usuario.rol === 'user' && medido.usuario.marca === palabra.toUpperCase() &&
+          !medido.herramientas.fila && medido.titulo.fila && medido.titulo.rol === null &&
+          total === 3 && acentos === 2 && sinFiltro === 0;
+        return { ok, detail: `primerResultadoMs=${primerResultadoMs} total=${total} acentos=${acentos} sinFiltro=${sinFiltro} medido=${JSON.stringify(medido)}` };
+      } finally {
+        await page.evaluate(() => {
+          const antes = window.__vgContenidoAntes;
+          window.__mageDev.store.setState({ ...antes });
+          delete window.__vgContenidoAntes;
+        });
+        fs.rmSync(carpeta, { recursive: true, force: true });
+      }
+    },
+  },
+  {
     name: 'I: Historial agrupa chats en proyectos con reglas y aplicación',
     async run(page) {
       await page.locator('[data-chat-sidebar] [data-sidebar-new-project]').click();

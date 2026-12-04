@@ -1,6 +1,7 @@
 // Modelo PURO del lateral de conversaciones de TODAS las cuentas: fusión de los historiales,
 // agrupación (Fijadas, Proyectos y Sin proyecto), filtros y glifos de estado de fila. Sin store
 // ni IPC: el componente solo pinta lo que sale de aquí.
+import { foldForSearch } from '@shared/conversationSearch';
 import type { ConversationSummary } from '@shared/conversations';
 import type { ChatProject } from '@shared/settings';
 import type { Tab, ChatStatus } from './types';
@@ -345,6 +346,8 @@ export interface FilterContext {
   readonly needsYou: (row: SidebarRow) => boolean;
   readonly archivedIds: ReadonlySet<string>;
   readonly sessionIdByChat: Readonly<Record<string, string>>;
+  // Conversaciones cuyo CONTENIDO coincide con la búsqueda (la respuesta de main, que llega después de la de los títulos).
+  readonly contentMatchIds?: ReadonlySet<string>;
 }
 
 export interface FilteredRows {
@@ -364,8 +367,12 @@ function matchesScope(row: SidebarRow, scope: SidebarScope, ctx: FilterContext):
 // Separa las archivadas de las demás. Las archivadas NO cuentan como «ocultas»; lo que quitan el selector y la
 // búsqueda sí.
 export function applySidebarFilter(rows: readonly SidebarRow[], filter: SidebarFilter, ctx: FilterContext): FilteredRows {
-  const needle = filter.query.trim().toLowerCase();
-  const matchesQuery = (row: SidebarRow): boolean => needle.length === 0 || rowTitle(row).toLowerCase().includes(needle);
+  const needle = foldForSearch(filter.query).trim();
+  const matchesContent = (row: SidebarRow): boolean => {
+    const id = sidebarRowId(row, ctx.sessionIdByChat);
+    return id !== undefined && ctx.contentMatchIds?.has(id) === true;
+  };
+  const matchesQuery = (row: SidebarRow): boolean => needle.length === 0 || foldForSearch(rowTitle(row)).includes(needle) || matchesContent(row);
   const isArchived = (row: SidebarRow): boolean => {
     const id = sidebarRowId(row, ctx.sessionIdByChat);
     return id !== undefined && ctx.archivedIds.has(id);

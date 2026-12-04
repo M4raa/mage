@@ -234,6 +234,11 @@ import { codexTranscriptSource, codexTurnsBatches } from './conversations/codexT
 import type { TranscriptSource } from './transcripts/transcriptSource';
 import type { TranscriptBatch } from '@shared/transcripts';
 import { MIGRATE_CONVERSATION_SCHEMA } from './conversations/migrationParams';
+import { CONTENT_SEARCH_CHANNEL } from '@shared/conversationSearch';
+import { CONTENT_SEARCH_PARAMS_SCHEMA } from './conversations/contentSearchParams';
+import { ContentSearchService } from './conversations/contentSearchService';
+import { ConversationContentIndex } from './conversations/conversationContentIndex';
+import { createContentSource, fileLines } from './conversations/conversationContentSource';
 import { AGY_CONVERSATIONS_DIR, AgyHistoryService } from './conversations/agyHistory';
 import { createAgySqliteStore, writeAgyConversationDb } from './conversations/agySqliteStore';
 import { AGY_TOKEN_PARTS } from './accounts/providerAccounts';
@@ -3312,6 +3317,7 @@ function registerApplicationIpc(deps: IpcDependencies): void {
   registerTranscriptIpc2(deps);
   registerConversationsIpc1(deps);
   registerConversationMigrationIpc();
+  registerContentSearchIpc();
   registerCodexLegacyIpc(deps.requireSafeConversation);
   registerSettingsIpc1(deps);
   registerThinkingIpc1();
@@ -3985,6 +3991,56 @@ function registerConversationMigrationIpc(): void {
     forgetMigratedSource({ index: getConversationIndexStore(), prCatalog: getPrCatalogStore(), thinking: getThinkingStore(), rewindState: getRewindState() }, params.sessionId, result.sessionId);
     return result;
   });
+}
+
+// Búsqueda por el contenido de las conversaciones: empuja los resultados por CONTENT_SEARCH_CHANNEL a medida que los
+// encuentra. El renderer solo manda cuenta, id y huella; la ruta de cada conversación la resuelve main (y falla con ella si
+// la cuenta no es del proveedor que dice o la ruta cae fuera de lo permitido).
+function registerContentSearchIpc(): void {
+  ipcMain.handle(IpcChannel.ConversationsContentSearch, (event, input: unknown): void => {
+    const params = CONTENT_SEARCH_PARAMS_SCHEMA.parse(input);
+    contentSearch().start(params, (payload) => {
+      if (event.sender.isDestroyed()) return false;
+      event.sender.send(CONTENT_SEARCH_CHANNEL, payload);
+      return true;
+    });
+  });
+  ipcMain.handle(IpcChannel.ConversationsContentSearchCancel, (_e, searchId: unknown): void => {
+    if (typeof searchId === 'string') contentSearch().cancel(searchId);
+  });
+}
+
+let contentSearchService: ContentSearchService | null = null;
+function contentSearch(): ContentSearchService {
+  contentSearchService ??= new ContentSearchService(
+    new ConversationContentIndex({
+      source: createContentSource({
+        claudeFile: (target) => {
+          const path = conversationTranscriptPath(target.accountDir, target.cwd, target.sessionId);
+          if (!isUnderManagedProjects(path)) throw new Error(`Ruta de transcripcion no permitida (debe caer bajo ~/.claude*/projects): ${path}`);
+          return existsSync(path) ? path : null;
+        },
+        codexRollout: (target) => {
+          const account = getProviderAccounts().find('codex', target.accountDir);
+          if (account === null) throw new Error(`Cuenta de Codex no valida para buscar en una conversacion: ${target.accountDir}`);
+          return codexHistory.findRollout(account.home, target.sessionId);
+        },
+        agyDb: (target) => {
+          const profile = agyProfileOfAccount(target.accountDir);
+          if (profile === null) throw new Error(`Cuenta de agy no valida para buscar en una conversacion: ${target.accountDir}`);
+          return agyHistory.findDb(profile, target.sessionId, agyExternalProfileOf(target.accountDir));
+        },
+        openLines: fileLines,
+        readRolloutText,
+        readAgyLines: (dbPath) => agyHistory.readLines(dbPath),
+      }),
+      yieldToLoop: () => new Promise((resolveYield) => { setImmediate(resolveYield); }),
+      nowMs: Date.now,
+      log: mainLog,
+    }),
+    mainLog,
+  );
+  return contentSearchService;
 }
 
 // Proveedor al que pertenece un directorio de cuenta, o null si no es una cuenta de Mage.

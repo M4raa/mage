@@ -94,6 +94,7 @@ import type { PersistedTab, PersistedWorkspace } from '@shared/state';
 import type { AppSettings } from '@shared/settings';
 import type { PanelLayoutState } from '@shared/panelLayout';
 import type { DeleteConversationParams, MigrateConversationParams, MoveConversationParams } from '@shared/conversations';
+import { CONTENT_SEARCH_CHANNEL, type ContentSearchEvent, type ContentSearchParams } from '@shared/conversationSearch';
 
 // Puente único entre renderer y main. El renderer solo ve esta API tipada (window.mage); no tiene acceso a
 // Node, FS ni procesos. Cada método reenvía por un canal del contrato IPC.
@@ -259,6 +260,13 @@ const api: MageApi = {
   deleteConversation: (params: DeleteConversationParams) => ipcRenderer.invoke(IpcChannel.ConversationsDelete, params),
   moveConversation: (params: MoveConversationParams) => ipcRenderer.invoke(IpcChannel.ConversationsMove, params),
   migrateConversation: (params: MigrateConversationParams) => ipcRenderer.invoke(IpcChannel.ConversationsMigrate, params),
+  searchConversationContent: (params: ContentSearchParams) => ipcRenderer.invoke(IpcChannel.ConversationsContentSearch, params),
+  cancelConversationContentSearch: (searchId: string) => ipcRenderer.invoke(IpcChannel.ConversationsContentSearchCancel, searchId),
+  onContentSearchEvent: (listener: (event: ContentSearchEvent) => void) => {
+    const handler = (_: unknown, event: ContentSearchEvent) => listener(event);
+    ipcRenderer.on(CONTENT_SEARCH_CHANNEL, handler);
+    return () => ipcRenderer.removeListener(CONTENT_SEARCH_CHANNEL, handler);
+  },
   codexLegacyStatus: (params: CodexThreadParams) => ipcRenderer.invoke(IpcChannel.ConversationsCodexLegacyStatus, params),
   updateLegacyCodexConversation: (params: CodexThreadParams) => ipcRenderer.invoke(IpcChannel.ConversationsCodexLegacyUpdate, params),
   loadWorkspace: () => ipcRenderer.invoke(IpcChannel.StateLoad),

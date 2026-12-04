@@ -506,6 +506,51 @@ describe('applySidebarFilter', () => {
     expect(idsOf(result.archived)).toEqual(['b']);
   });
 
+  it('applySidebarFilter_contentMatch_keepsRowWhoseTitleDoesNotMatch', () => {
+    const rows = [
+      historyRow({ sessionId: 'a', title: 'Arreglar login' }),
+      historyRow({ sessionId: 'b', title: 'Otra cosa' }),
+      historyRow({ sessionId: 'c', title: 'Una más' }),
+    ];
+
+    const result = applySidebarFilter(rows, { ...EMPTY_SIDEBAR_FILTER, query: 'login' }, fctx({ contentMatchIds: new Set(['c']) }));
+
+    expect(idsOf(result.rows)).toEqual(['a', 'c']);
+  });
+
+  it('applySidebarFilter_contentMatchOnTab_usesTheConversationIdOfTheTab', () => {
+    const rows = [tabRow('t1', 'Sin relación'), tabRow('t2', 'Tampoco')];
+
+    const result = applySidebarFilter(rows, { ...EMPTY_SIDEBAR_FILTER, query: 'login' }, fctx({ contentMatchIds: new Set(['sess-1']), sessionIdByChat: { t1: 'sess-1' } }));
+
+    expect(idsOf(result.rows)).toEqual(['t1']);
+  });
+
+  it('applySidebarFilter_contentMatchOnArchived_goesToArchived', () => {
+    const rows = [historyRow({ sessionId: 'a', title: 'Otra cosa' })];
+
+    const result = applySidebarFilter(rows, { ...EMPTY_SIDEBAR_FILTER, query: 'login' }, fctx({ archivedIds: new Set(['a']), contentMatchIds: new Set(['a']) }));
+
+    expect(idsOf(result.rows)).toEqual([]);
+    expect(idsOf(result.archived)).toEqual(['a']);
+  });
+
+  it('applySidebarFilter_contentMatchesWithEmptyQuery_areIgnored', () => {
+    const rows = [historyRow({ sessionId: 'a', title: 'Una' }), historyRow({ sessionId: 'b', title: 'Otra' })];
+
+    const result = applySidebarFilter(rows, EMPTY_SIDEBAR_FILTER, fctx({ contentMatchIds: new Set(['a']) }));
+
+    expect(idsOf(result.rows)).toEqual(['a', 'b']);
+  });
+
+  it('applySidebarFilter_titleWithAccentAndQueryWithout_matches', () => {
+    const rows = [historyRow({ sessionId: 'a', title: 'Configuración del módulo' }), historyRow({ sessionId: 'b', title: 'Otra' })];
+
+    const result = applySidebarFilter(rows, { ...EMPTY_SIDEBAR_FILTER, query: 'CONFIGURACION' }, fctx());
+
+    expect(idsOf(result.rows)).toEqual(['a']);
+  });
+
   it('applySidebarFilter_hiddenCount_countsScopeAndQueryButNotArchived', () => {
     const rows = [
       tabRow('t1', 'Arreglar login'),

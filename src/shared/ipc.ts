@@ -25,6 +25,7 @@ import type { StatusInfo } from './status';
 import type { TranscriptBatch, TranscriptTailPosition } from './transcripts';
 import type { MemoryFile } from './memory';
 import type { CapabilitiesOverview, PluginActionParams, PluginCatalogView, SkillFileParams, SkillFileView, SkillUninstallParams, SkillUninstallResult } from './capabilities';
+import type { ContentSearchEvent, ContentSearchParams } from './conversationSearch';
 import type { ConversationSummary, DeleteConversationParams, MigrateConversationParams, MigrateConversationResult, MoveConversationParams, MoveConversationResult } from './conversations';
 import type { PersistedWorkspace } from './state';
 import type { AppSettings } from './settings';
@@ -197,6 +198,9 @@ export const IpcChannel = {
   ConversationsDelete: 'conversations:delete',
   ConversationsMove: 'conversations:move',
   ConversationsMigrate: 'conversations:migrate',
+  // Los resultados vuelven por CONTENT_SEARCH_CHANNEL.
+  ConversationsContentSearch: 'conversations:contentSearch',
+  ConversationsContentSearchCancel: 'conversations:contentSearchCancel',
   ConversationsCodexLegacyStatus: 'conversations:codexLegacyStatus',
   ConversationsCodexLegacyUpdate: 'conversations:codexLegacyUpdate',
   StateLoad: 'state:load',
@@ -1214,6 +1218,11 @@ export interface MageApi {
   moveConversation(params: MoveConversationParams): Promise<MoveConversationResult>;
   // Sigue la MISMA conversación en una cuenta de otro proveedor (formato nativo del destino); la de origen se retira.
   migrateConversation(params: MigrateConversationParams): Promise<MigrateConversationResult>;
+  // Busca en el contenido de las conversaciones dadas (mensajes del usuario y del modelo). Devuelve al arrancar: los
+  // resultados llegan por onContentSearchEvent, con el `searchId` que genera el renderer. Una búsqueda nueva cancela la anterior.
+  searchConversationContent(params: ContentSearchParams): Promise<void>;
+  cancelConversationContentSearch(searchId: string): Promise<void>;
+  onContentSearchEvent(listener: (event: ContentSearchEvent) => void): () => void;
   // La actualización deja una copia previa en la carpeta de copias de Mage.
   codexLegacyStatus(params: CodexThreadParams): Promise<CodexLegacyStatus>;
   updateLegacyCodexConversation(params: CodexThreadParams): Promise<CodexLegacyUpdateResult>;

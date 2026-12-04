@@ -1,4 +1,7 @@
 import { useMemo } from 'react';
+import type { ContentSnippet } from '@shared/conversationSearch';
+import { contentViewOf } from '../../contentSearchModel';
+import { useContentSearch } from './useContentSearch';
 import { useWorkbenchStore, type WorkbenchState } from '../../workbenchStore';
 import type { ChatStatus } from '../../types';
 import type { BackgroundSession } from '../../backgroundWork';
@@ -78,6 +81,11 @@ export interface SidebarView {
   readonly glyphOf: (row: SidebarRow) => RowGlyph;
   readonly descendantGlyphsOf: (row: SidebarRow) => readonly RowGlyph[];
   readonly backgroundOf: (row: SidebarRow) => BackgroundSession | undefined;
+  // El trozo del contenido donde coincide la búsqueda, si la fila entró por su contenido.
+  readonly contentSnippetOf: (row: SidebarRow) => ContentSnippet | undefined;
+  // Main aún lee el contenido de las conversaciones (las de título ya están) y las que no se pudieron leer al acabar.
+  readonly contentSearching: boolean;
+  readonly contentUnreadable: number;
 }
 
 // Todo lo que el lateral necesita para pintarse: filas de todas las cuentas, filtradas y agrupadas. Estado
@@ -97,6 +105,8 @@ export function useSidebarModel(filter: SidebarFilter): SidebarView {
   const unseenIds = useMemo(() => splitKey(unseenIdsKey), [unseenIdsKey]);
   const visibleIds = useMemo(() => splitKey(visibleIdsKey), [visibleIdsKey]);
   const rows = useMemo(() => buildSidebarRows(tabs, withPendingDelegates(history, backgroundSessions), sessionIdByChat), [tabs, history, sessionIdByChat, backgroundSessions]);
+  const contentState = useContentSearch(filter.query, rows);
+  const content = useMemo(() => contentViewOf(contentState, filter.query), [contentState, filter.query]);
 
   return useMemo(() => {
     const backgroundOf = makeBackgroundOf(backgroundSessions, sessionIdByChat);
@@ -106,7 +116,7 @@ export function useSidebarModel(filter: SidebarFilter): SidebarView {
     const isOpen = (row: SidebarRow): boolean => row.kind === 'tab' || backgroundOf(row) !== undefined;
     // «Te necesita»: pide permiso o espera tu turno (una pestaña que acabó sin que la vieras, o una en segundo plano).
     const rowNeedsYou = (row: SidebarRow): boolean => needsYou(glyphOf(row));
-    const filterCtx = { isOpen, needsYou: rowNeedsYou, archivedIds: new Set(settings.archivedConversations), sessionIdByChat };
+    const filterCtx = { isOpen, needsYou: rowNeedsYou, archivedIds: new Set(settings.archivedConversations), sessionIdByChat, contentMatchIds: content.matchIds };
     const filtered = applySidebarFilter(rows, filter, filterCtx);
     const groupCtx = { projects: settings.chatProjects, pinnedIds: new Set(settings.pinnedConversations), sessionIdByChat, projectOrder: settings.projectOrder };
     const groups = groupSidebarRows(filtered.rows, groupCtx);
@@ -129,6 +139,12 @@ export function useSidebarModel(filter: SidebarFilter): SidebarView {
       glyphOf,
       descendantGlyphsOf,
       backgroundOf,
+      contentSnippetOf: (row) => {
+        const id = sidebarRowId(row, sessionIdByChat);
+        return id === undefined ? undefined : content.snippetOf(id);
+      },
+      contentSearching: content.searching,
+      contentUnreadable: content.unreadable,
     };
-  }, [rows, filter, statuses, readOnlyIds, unseenIds, visibleIds, settings, sessionIdByChat, backgroundSessions]);
+  }, [rows, filter, statuses, readOnlyIds, unseenIds, visibleIds, settings, sessionIdByChat, backgroundSessions, content]);
 }

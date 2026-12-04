@@ -2881,9 +2881,12 @@ export interface MessageValues {
   readonly "sidebar.scope.need": never;
   readonly "sidebar.scope.open": never;
   readonly "sidebar.search.clear": never;
+  readonly "sidebar.search.contentFailed": never;
   readonly "sidebar.search.label": never;
   readonly "sidebar.search.noMatches": never;
   readonly "sidebar.search.placeholder": never;
+  readonly "sidebar.search.searchingContent": never;
+  readonly "sidebar.search.unreadable": { readonly "count": number };
   readonly "sidebar.section.new": never;
   readonly "sidebar.section.newAria": never;
   readonly "sidebar.section.newTip": never;

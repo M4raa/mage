@@ -1,3 +1,4 @@
+import type { ContentSnippet } from '@shared/conversationSearch';
 import { useLocalPopover } from '../../localPopovers';
 import { memo, useEffect, useRef, useState } from 'react';
 import { Icon } from '../Icon';
@@ -85,6 +86,8 @@ export interface SidebarRowItemProps {
   // Presente = fila de la bandeja «Te necesitan»: el glifo ya dice por qué está ahí, así que en vez de la pastilla
   // va el nombre de su proyecto (null = «Sin proyecto»).
   readonly trayProject?: string;
+  // Presente = la fila coincide con la búsqueda por su contenido: se enseña el trozo donde coincide.
+  readonly contentSnippet?: ContentSnippet;
   // Un clic en la fila: activa su pestaña o reabre la conversación del historial.
   readonly onOpen: (row: SidebarRow) => void;
   readonly onRename: (tabId: string, title: string) => void;
@@ -154,7 +157,10 @@ function TabRow(props: SidebarRowItemProps & { readonly row: Extract<SidebarRow,
         className="flex min-w-0 flex-1 items-center gap-[7px] p-[5px_8px] text-left"
       >
         <RowGlyphView glyph={glyph} />
-        <span className={`block truncate ${selected ? 'font-semibold text-mg-sel-ink' : 'text-mg-body2'}`}>{title}</span>
+        <span className="flex min-w-0 flex-col">
+          <span className={`block truncate ${selected ? 'font-semibold text-mg-sel-ink' : 'text-mg-body2'}`}>{title}</span>
+          {props.contentSnippet !== undefined && <ContentSnippetLine snippet={props.contentSnippet} />}
+        </span>
       </button>
       <RowTail row={row} glyph={glyph} background={undefined} trayProject={props.trayProject} onMenu={onMenu} />
     </div>
@@ -195,18 +201,33 @@ function HistoryRow(props: SidebarRowItemProps & { readonly row: Extract<Sidebar
         className="flex min-w-0 flex-1 items-center gap-[7px] p-[5px_8px] text-left"
       >
         <RowGlyphView glyph={glyph} />
-        <span className="flex min-w-0 items-center gap-[5px]">
-          <span className="truncate text-mg-sec">{title}</span>
-          {/* La empezó una tarea programada, no el usuario. */}
-          {item.isScheduled && (
-            <span data-scheduled-badge="true" className="flex-none rounded-full border border-mg-border-subtle px-[5px] text-ui-3xs text-mg-muted">
-              {t('sidebar.history.scheduled')}
-            </span>
-          )}
+        <span className="flex min-w-0 flex-col">
+          <span className="flex min-w-0 items-center gap-[5px]">
+            <span className="truncate text-mg-sec">{title}</span>
+            {/* La empezó una tarea programada, no el usuario. */}
+            {item.isScheduled && (
+              <span data-scheduled-badge="true" className="flex-none rounded-full border border-mg-border-subtle px-[5px] text-ui-3xs text-mg-muted">
+                {t('sidebar.history.scheduled')}
+              </span>
+            )}
+          </span>
+          {props.contentSnippet !== undefined && <ContentSnippetLine snippet={props.contentSnippet} />}
         </span>
       </button>
       <RowTail row={row} glyph={glyph} background={background} trayProject={props.trayProject} onMenu={onMenu} />
     </div>
+  );
+}
+
+// El trozo del mensaje donde coincide la búsqueda, en una línea y con la coincidencia resaltada. Es texto de la conversación:
+// no se vuelca al informe de las comprobaciones.
+function ContentSnippetLine({ snippet }: { readonly snippet: ContentSnippet }): React.JSX.Element {
+  return (
+    <span data-content-snippet={snippet.role} data-volatile-text="true" className="block truncate text-ui-md text-mg-muted">
+      {snippet.before}
+      <mark className="rounded-[2px] bg-mg-warn-bg px-[1px] text-mg-warn-text">{snippet.match}</mark>
+      {snippet.after}
+    </span>
   );
 }
 
