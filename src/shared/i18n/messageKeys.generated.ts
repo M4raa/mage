@@ -1453,7 +1453,10 @@ export interface MessageValues {
   readonly "history.legacyCodex.update": never;
   readonly "history.lock.checkFailed": never;
   readonly "history.lock.releaseFailed": never;
-  readonly "history.recentProjects.title": never;
+  readonly "history.recentProjects.folders": never;
+  readonly "history.recentProjects.noFolders": never;
+  readonly "history.recentProjects.noProjects": never;
+  readonly "history.recentProjects.projects": never;
   readonly "i2.prompt.attachImage": never;
   readonly "i2.prompt.attachImageTip": never;
   readonly "i3.files.section.attached": never;

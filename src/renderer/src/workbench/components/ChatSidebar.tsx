@@ -8,6 +8,7 @@ import { ConversationContextMenu, type ConversationTarget } from './Conversation
 import { reportActionError } from '../notificationStore';
 import type { ChatProject } from '@shared/settings';
 import { conversationIdOfTab } from '../conversationId';
+import { newConversationInProject } from '../chatProjects';
 import { accountRecovery } from '../accountRecovery';
 import { CliLoginPanel, useCliLogin } from './CliLoginPanel';
 import { t as translate, useT } from '../../i18n/uiLanguage';
@@ -213,7 +214,7 @@ export function ChatSidebar(): React.JSX.Element {
                 onMove={actions.moveProject}
                 onCreate={() => void actions.createConversation(userProject === undefined
                   ? (group.cwd === null ? {} : { cwd: group.cwd })
-                  : { projectId: userProject.id, ...(userProject.cwd === null ? { scratch: true } : { cwd: userProject.cwd }) })}
+                  : newConversationInProject(userProject))}
                 onEdit={userProject === undefined ? null : () => setEditingProject(userProject)}
                 onRemove={userProject === undefined ? null : () => actions.deleteChatProject(userProject.id)}
               />

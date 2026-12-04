@@ -1,13 +1,23 @@
 import { describe, expect, it } from 'vitest';
 import type { ChatProject } from '@shared/settings';
 import type { ConversationRow } from './conversationList';
-import { projectForRow } from './chatProjects';
+import { newConversationInProject, projectForRow } from './chatProjects';
 
 const project = (over: Partial<ChatProject>): ChatProject => ({
   id: 'p1', name: 'Python', instructions: 'Experto en Python', cwd: null, sessionIds: [], ...over,
 });
 const row = (cwd: string, sessionId: string): ConversationRow => ({
   kind: 'history', item: { sessionId, cwd, title: 'Chat', configDir: '.claude', updatedAtMs: 1, sizeBytes: 0, isScheduled: false },
+});
+
+describe('newConversationInProject', () => {
+  it('newConversationInProject_proyectoConCarpeta_nacenEnEsaCarpetaYDentroDelProyecto', () => {
+    expect(newConversationInProject(project({ cwd: 'C:/apps/Python' }))).toEqual({ projectId: 'p1', cwd: 'C:/apps/Python' });
+  });
+
+  it('newConversationInProject_proyectoSinCarpeta_nacenEnScratchpadYDentroDelProyecto', () => {
+    expect(newConversationInProject(project({ cwd: null }))).toEqual({ projectId: 'p1', scratch: true });
+  });
 });
 
 describe('projectForRow', () => {

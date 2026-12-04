@@ -2,6 +2,12 @@ import type { ChatProject } from '@shared/settings';
 import type { ConversationRow } from './conversationList';
 import { isInside } from './chatInfoView';
 import { conversationIdOfTab } from './conversationId';
+import type { ConversationFolderChoice } from './workbenchStore';
+
+// Dónde nace una conversación creada DENTRO de un proyecto: en su carpeta si la tiene y, si no, en una temporal.
+export function newConversationInProject(project: ChatProject): ConversationFolderChoice {
+  return { projectId: project.id, ...(project.cwd === null ? { scratch: true } : { cwd: project.cwd }) };
+}
 
 export function projectForRow(
   row: ConversationRow,
