@@ -2965,7 +2965,7 @@ function launchSession(params: CreateSessionParams, sender: Electron.WebContents
     if (task !== null) getTaskService().bindSession(task.id, sessionId, task.provider);
     if (params.forkFrom !== undefined) recordClaudeFork(sessionId, params.forkFrom.sessionId);
     if (sender !== null) stopSessionsWhenDestroyed(sender);
-    return { sessionId, configDir, ...(recreated ? { workspaceWarning: localized('events.workspace.scratchRecreatedKept', { path: params.cwd }) } : {}) };
+    return { sessionId, configDir, startSeq: sessionCoordinator.snapshot(sessionId).lastSeq, ...(recreated ? { workspaceWarning: localized('events.workspace.scratchRecreatedKept', { path: params.cwd }) } : {}) };
   }
 
 // Una conversación nueva que lanza una tarea de Mage queda marcada en el índice en cuanto tiene id; reanudarla no la marca de nuevo.

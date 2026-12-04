@@ -4759,3 +4759,50 @@ describe('parar desde el momento de enviar', () => {
     expect(store.getState().stoppingByChat.a).toBeUndefined();
   });
 });
+
+// main emite los eventos de arranque de la sesión (`session_init`, `session_state: idle`) ANTES de contestar a
+// `createSession`, pero Electron no garantiza el orden entre un evento y la respuesta de una invocación: si llegan
+// después, la pestaña ya tiene el turno en marcha y el «idle» de arranque lo apagaba un instante.
+describe('eventos del arranque de la sesión que llegan tras la respuesta de createSession', () => {
+  const IDLE = { kind: 'session_state', state: 'idle' } as const;
+  const START_SEQ = 2;
+
+  async function sendingTurn(sessionId: string) {
+    const createSession = vi.fn().mockResolvedValue({ sessionId, configDir: '/cfg', startSeq: START_SEQ });
+    const store = createWorkbenchStore(fakeMage({
+      createSession, sendMessage: vi.fn().mockResolvedValue({ status: 'accepted', commandId: 'x' }), isFolderTrusted: vi.fn().mockResolvedValue(true),
+      saveWorkspace: vi.fn().mockResolvedValue(undefined), saveConversationPrefs: vi.fn().mockResolvedValue(undefined),
+    }));
+    store.setState({ tabs: [tab('a', { worktreeOff: true })], activeTabId: 'a', splitLayout: singleLeaf('a') });
+    await store.getState().sendMessageToTab('a', 'hola');
+    return store;
+  }
+
+  it('handleEvent_idleDeArranqueTrasLaRespuesta_noApagaElTurnoEnMarcha', async () => {
+    const store = await sendingTurn('s-arranque-1');
+    expect(store.getState().statusByChat.a).toBe('streaming');
+
+    store.getState().handleEvent('s-arranque-1', IDLE, START_SEQ);
+
+    expect(store.getState().statusByChat.a).toBe('streaming');
+  });
+
+  it('handleEvent_primerEventoPosteriorAlArranque_seAplicaYLosSiguientesTambien', async () => {
+    const store = await sendingTurn('s-arranque-2');
+    store.getState().handleEvent('s-arranque-2', IDLE, START_SEQ);
+
+    store.getState().handleEvent('s-arranque-2', { kind: 'session_state', state: 'running' }, START_SEQ + 1);
+    expect(store.getState().statusByChat.a).toBe('streaming');
+    store.getState().handleEvent('s-arranque-2', IDLE, START_SEQ + 2);
+
+    expect(store.getState().statusByChat.a).toBe('idle');
+  });
+
+  it('handleEvent_sinSecuencia_seAplicaComoSiempre', async () => {
+    const store = await sendingTurn('s-arranque-3');
+
+    store.getState().handleEvent('s-arranque-3', IDLE);
+
+    expect(store.getState().statusByChat.a).toBe('idle');
+  });
+});

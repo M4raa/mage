@@ -424,10 +424,14 @@ export interface LaunchDelegatedParams {
 
 // `configDir` es el EFECTIVO con el que se lanzó (la cuenta o su perfil privado): el renderer lo guarda en la
 // pestaña para localizar sus transcripciones.
+// `startSeq` es la secuencia del último evento que main emitió mientras arrancaba la sesión: Electron no ordena un
+// evento respecto a la respuesta de una invocación, así que los de arranque pueden llegar después de esta respuesta y
+// el renderer los descarta por `seq <= startSeq` (ver docs/arquitectura/interfaz-chat.md).
 export interface CreateSessionResult {
   readonly workspaceWarning?: LocalizedText;
   readonly sessionId: string;
   readonly configDir: string;
+  readonly startSeq: number;
 }
 
 export interface SendMessageParams {
