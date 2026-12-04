@@ -266,6 +266,7 @@ const TRANSLATED_ES_VALUES = [...TRANSLATED_VALUES];
 // Excepciones: texto del arnés o del fixture (no de la interfaz) que casualmente es un tramo de un mensaje del catálogo.
 const ALLOWED_REGEX_LITERALS = new Map([
   ['ANTIGRAVITY', 'nombre propio del producto: igual en todos los idiomas'],
+  ['Antigravity', 'nombre propio del producto: igual en todos los idiomas (el título del panel ya no va en mayúsculas)'],
   ['Electron', 'nombre propio de la tecnología: igual en todos los idiomas'],
 ]);
 
