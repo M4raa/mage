@@ -114,15 +114,9 @@ export function RewindDialog({ tabId, blockId, action, onClose }: {
         <div className="mt-[2px] flex justify-end gap-[8px]">
           <DialogButton buttonRef={cancelRef} onClick={onClose}>{unavailable ? t('chat.rewind.close') : t('chat.rewind.cancel')}</DialogButton>
           {plan !== null && !unavailable && (
-            <button
-              type="button"
-              data-rewind-confirm="true"
-              disabled={!canApply}
-              onClick={() => void confirm()}
-              className="rounded-mg-ctl border border-mg-border-emph bg-mg-sel px-[12px] py-[6px] font-bold text-mg-sel-ink transition-colors duration-90 ease-out hover:bg-mg-hover disabled:opacity-50"
-            >
+            <DialogButton primary dataAttrs={{ 'data-rewind-confirm': 'true' }} disabled={!canApply} onClick={() => void confirm()}>
               {applying ? t('chat.rewind.applying') : confirmLabel(t, action)}
-            </button>
+            </DialogButton>
           )}
         </div>
       </motion.div>

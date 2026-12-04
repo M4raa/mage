@@ -98,6 +98,8 @@ export function DialogButton({
   buttonRef,
   closeTabAction,
   dialogAction,
+  disabled = false,
+  dataAttrs,
   onClick,
   children,
 }: {
@@ -107,6 +109,9 @@ export function DialogButton({
   readonly closeTabAction?: string;
   // Marca genérica para medir un botón de diálogo (`data-dialog-action`).
   readonly dialogAction?: string;
+  readonly disabled?: boolean;
+  // Marcas `data-*` propias del diálogo que las mide (p. ej. `data-rewind-confirm`).
+  readonly dataAttrs?: Readonly<Record<`data-${string}`, string>>;
   readonly onClick: () => void;
   readonly children: React.ReactNode;
 }): React.JSX.Element {
@@ -116,10 +121,13 @@ export function DialogButton({
   return (
     <button
       ref={buttonRef}
+      type="button"
       data-close-tab-action={closeTabAction}
       data-dialog-action={dialogAction}
+      {...dataAttrs}
+      disabled={disabled}
       onClick={onClick}
-      className={`${DIALOG_BUTTON_BASE_CLASS} ${tone}`}
+      className={`${DIALOG_BUTTON_BASE_CLASS} ${tone} disabled:opacity-50`}
     >
       {children}
     </button>

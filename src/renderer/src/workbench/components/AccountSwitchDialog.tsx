@@ -7,6 +7,7 @@ import type { AccountSwitchPrompt } from '../types';
 import { useT } from '../../i18n/uiLanguage';
 import { displayTitle } from '../conversationTitle';
 import { describeError } from '../describeError';
+import { DialogButton } from './CloseMageDialog';
 import { DIALOG_PANEL_CLASS, DIALOG_SCRIM_CLASS, DIALOG_TITLE_CLASS } from './dialogSkin';
 
 // «¿Migrar la conversacion?» al pulsar otra cuenta con una conversacion PARADA abierta (P-026 2.7, D5).
@@ -95,30 +96,17 @@ function AccountSwitchBody({ prompt }: { readonly prompt: AccountSwitchPrompt })
           </div>
         )}
         <div className="mt-[2px] flex flex-wrap justify-end gap-[8px]">
-          <button
-            onClick={newChatInDest}
-            disabled={busy}
-            className="rounded-mg-ctl border border-mg-border-emph px-[12px] py-[6px] text-mg-body2 hover:bg-mg-hover disabled:opacity-50"
-          >
+          <DialogButton onClick={newChatInDest} disabled={busy}>
             {t('accounts.switch.newChat', { alias })}
-          </button>
+          </DialogButton>
           {crossProvider && (
-            <button
-              onClick={handoff}
-              disabled={busy}
-              data-account-switch-handoff="true"
-              className="rounded-mg-ctl border border-mg-border-emph px-[12px] py-[6px] text-mg-body2 hover:bg-mg-hover disabled:opacity-50"
-            >
+            <DialogButton onClick={handoff} disabled={busy} dataAttrs={{ 'data-account-switch-handoff': 'true' }}>
               {t('accounts.switch.handoff')}
-            </button>
+            </DialogButton>
           )}
-          <button
-            onClick={migrate}
-            disabled={busy}
-            className="rounded-mg-ctl bg-mg-primary px-[12px] py-[6px] font-semibold text-mg-primary-ink disabled:opacity-50"
-          >
+          <DialogButton primary onClick={migrate} disabled={busy}>
             {busy ? t('accounts.switch.migrating') : t('accounts.switch.migrate', { alias })}
-          </button>
+          </DialogButton>
         </div>
       </motion.div>
     </motion.div>
