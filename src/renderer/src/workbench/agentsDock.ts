@@ -3,12 +3,12 @@ import { isSubagentRunning, SUBAGENT_STATUS } from './engineBlocks';
 import { t } from '../i18n/uiLanguage';
 import type { Translate } from '@shared/i18n/translator';
 
-// Estado de los subagentes del turno EN CURSO para el dock de encima del input (P-026 3.4, paso C). Sale
-// de los bloques del store y no del panel «Subagentes» (ese lista definiciones, no ejecuciones). PURO y
-// en una pasada: los pasos de cada subagente se atribuyen por `parentToolUseId`.
+// Estado de los subagentes del turno EN CURSO para el dock de encima del input. Sale de los bloques del store y no
+// del panel «Subagentes» (ese lista definiciones, no ejecuciones). PURO y en una pasada: los pasos de cada
+// subagente se atribuyen por `parentToolUseId`.
 //
-// Entran los del turno en curso y, ademas, los que SIGAN en marcha de turnos anteriores (P-028 37a): un
-// subagente en segundo plano sobrevive al turno que lo lanzo, y un mensaje nuevo no lo termina.
+// Entran los del turno en curso y, además, los que SIGAN en marcha de turnos anteriores: un subagente en segundo
+// plano sobrevive al turno que lo lanzó, y un mensaje nuevo no lo termina.
 
 type SubagentBlock = Extract<Block, { kind: 'subagent' }>;
 type ToolBlock = Extract<Block, { kind: 'tool' }>;
@@ -22,14 +22,14 @@ export interface AgentDockRow {
   readonly state: AgentRunState;
   readonly currentStep: string; // «Pensando…», «Ejecutando Grep…», «Terminado»
   readonly elapsedMs: number | null; // solo al terminar; en marcha lo mide el componente
-  // Para el panel de agentes (P-028 38): con que abrir su transcripcion, y lo que cuenta el CLI.
+  // Para el panel de agentes: con qué abrir su transcripcion, y lo que cuenta el CLI.
   readonly agentId: string | null;
   readonly tokens: number | null;
   readonly toolUses: number | null;
   readonly model: string | null;
 }
 
-// Cuantos siguen y cuantos pararon, para la linea agregada del dock (P-028 38).
+// Cuántos siguen y cuántos pararon, para la línea agregada del dock.
 export interface AgentsDockSummary {
   readonly running: number;
   readonly finished: number;
@@ -49,7 +49,7 @@ export function agentsDockSummaryText({ running, finished }: AgentsDockSummary, 
   return parts.join(' · ');
 }
 
-// `dismissed`: los que el usuario quito del dock (P-028 37c). Uno en marcha no se puede quitar, asi que
+// `dismissed`: los que el usuario quitó del dock. Uno en marcha no se puede quitar, asi que
 // solo se filtran los que ya pararon.
 const NONE: ReadonlySet<string> = new Set();
 
@@ -58,8 +58,8 @@ export function agentsDockRows(blocks: readonly Block[], dismissed: ReadonlySet<
   return collectRows(blocks, (block, index) => isDockable(block, index >= turnStart, dismissed), translate);
 }
 
-// TODOS los subagentes de la conversacion, en orden de lanzamiento: la lista del panel de agentes (P-028
-// 38), que sustituye a la que se leia de disco. Tras la hidratacion dice lo mismo que en vivo.
+// TODOS los subagentes de la conversación, en orden de lanzamiento: la lista del panel de agentes. Tras la
+// hidratación dice lo mismo que en vivo.
 export function conversationAgentRows(blocks: readonly Block[], translate: Translate = t): readonly AgentDockRow[] {
   return collectRows(blocks, () => true, translate);
 }
@@ -95,7 +95,7 @@ function isDockable(block: SubagentBlock, inCurrentTurn: boolean, dismissed: Rea
   return inCurrentTurn && !dismissed.has(block.toolUseId);
 }
 
-// Un mensaje con el turno en marcha espera en la cola de Mage (0.1.1 R2, punto 30) y no llega a ser
+// Un mensaje con el turno en marcha espera en la cola de Mage y no llega a ser
 // bloque: cada bloque `user` abre turno.
 function lastUserIndex(blocks: readonly Block[]): number {
   return blocks.findLastIndex((block) => block.kind === 'user');
