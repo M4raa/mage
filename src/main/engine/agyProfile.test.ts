@@ -29,7 +29,7 @@ describe('agyProfileSettings', () => {
     expect(settings.permissions).toEqual({ allow: [...essentials, 'command(git status)'], deny: ['command(rm -rf build)'] });
   });
 
-  // Fase 3: las reglas MCP del dialogo llegan tal cual (`mcp(<srv>/<tool>)`), los comandos envueltos.
+  // Las reglas MCP del dialogo llegan tal cual (`mcp(<srv>/<tool>)`), los comandos envueltos.
   it('agyProfileSettings_conReglasMcp_lasEscribeTalCual', () => {
     const extra = toAgyPermissionRules({ allow: ['git status', 'mcp(magespike/*)'], deny: ['mcp(magespike/mage_echo)'] });
 

@@ -5,19 +5,18 @@ import type { LaunchParams, SharedLaunchConfig } from './providerAdapter';
 import { runsOnMageRuntime } from '@shared/providers';
 import { MAX_TITLE_CHARS } from '@shared/sessionInput';
 
-// Dependencias inyectables (FS/HOME) -> testable.
+// Dependencias inyectables (FS y HOME).
 export interface DefaultsDeps {
   readonly homedir: string;
   readonly fileExists: (path: string) => boolean;
   readonly listHome: () => string[];
-  // Resuelve lo comun (MCP de mcp-common.json y extensiones, settings-common.json) para ESTE proveedor y
-  // cuenta; se llama en cada sesion nueva para leerlo fresco (nunca se cachea).
+  // Resuelve lo comun (MCP de mcp-common.json y extensiones, settings-common.json) para este proveedor y cuenta; se
+  // llama en cada sesion nueva, sin cache.
   readonly resolveShared: (provider: string, accountDir: string, sessionId: string) => SharedLaunchConfig;
-  // ¿Puede autenticar esta cuenta de Claude? Login del CLI o, en una cuenta de API, clave en la boveda
-  // (grupo E). Ausente = solo el login del CLI (`.credentials.json`).
+  // ¿Puede autenticar esta cuenta de Claude? Login del CLI o, en una cuenta de API, clave en la boveda. Ausente = solo
+  // el login del CLI (`.credentials.json`).
   readonly hasClaudeLogin?: (accountDir: string) => boolean;
-  // ¿Acepta el CLI de ese proveedor este modo de permiso? Los modos se leen del CLI (respuesta 18);
-  // ausente = la lista fija de Mage.
+  // ¿Acepta el CLI de ese proveedor este modo de permiso? Los modos se leen del CLI; ausente = la lista fija de Mage.
   readonly isKnownPermissionMode?: (provider: string, mode: string) => boolean;
 }
 
@@ -26,9 +25,8 @@ const CREDENTIALS_FILE = '.credentials.json';
 // Nombres de dir de config de Claude: .claude, .claude-<algo>, .claude<digitos>.
 const CONFIG_DIR_PATTERN = /^\.claude(-.*|\d*)$/;
 
-// Resuelve los parametros de lanzamiento validando en la frontera. Rellena cuenta/cwd por defecto
-// cuando vienen vacios (los selectores explicitos llegan en M1.2). Nunca defaults silenciosos:
-// si no hay cuenta con login, lanza Error con el valor recibido.
+// Resuelve los parametros de lanzamiento validando en la frontera. Rellena cuenta y cwd por defecto si vienen vacios;
+// si no hay cuenta con login, lanza con el valor recibido.
 export function resolveLaunchParams(
   sessionId: string,
   params: CreateSessionParams,
@@ -41,7 +39,7 @@ export function resolveLaunchParams(
     throw new Error(`El modelo no puede estar vacio (proveedor ${params.provider}): ${JSON.stringify(params.model)}`);
   }
 
-  // El runtime propio (P-032) no corre bajo ninguna cuenta de Claude: sin cuenta, no se busca una.
+  // El runtime propio no corre bajo ninguna cuenta de Claude: sin cuenta, no se busca una.
   const accountDir = params.accountDir.trim() || (runsOnMageRuntime(params.provider) ? '' : resolveDefaultAccountDir(deps));
   const isClaude = params.provider === 'claude';
   const hasLogin = deps.hasClaudeLogin ?? ((dir: string) => deps.fileExists(join(dir, CREDENTIALS_FILE)));
@@ -70,8 +68,8 @@ export function resolveLaunchParams(
   };
 }
 
-// Valida el nombre de arranque en la frontera: undefined -> sin `-n`; si viene, texto de UNA línea, no vacío y acotado
-// (lanza con el valor recibido: nunca un argumento raro al hijo).
+// Valida el nombre de arranque: undefined = sin `-n`; si viene, texto de una línea, no vacío y acotado (lanza con el
+// valor recibido: nunca un argumento raro al hijo).
 function resolveTitle(title: string | undefined): string | undefined {
   if (title === undefined) return undefined;
   const clean = typeof title === 'string' ? title.trim() : '';
@@ -81,10 +79,9 @@ function resolveTitle(title: string | undefined): string | undefined {
   return clean;
 }
 
-// Valida el modo de permiso en la frontera (M2.6): undefined -> sin flag, y el CLI arranca en el modo
-// que tenga configurado la cuenta (P-026 2.3: Mage lo adopta de su `initialize`). Cualquier valor DEBE
-// ser un PERMISSION_MODES conocido (si no, lanza: nunca un flag invalido al hijo). `default` SI se
-// pasa: si el usuario eligio Manual, el `defaultMode` de la cuenta no puede cambiarselo por detras.
+// Valida el modo de permiso: undefined = sin flag (el CLI arranca en el de la cuenta y Mage lo adopta de su
+// `initialize`); cualquier valor debe ser un modo conocido o lanza (nunca un flag invalido al hijo). `default` si se
+// pasa: si el usuario eligio Manual, el `defaultMode` de la cuenta no puede cambiarselo.
 function resolvePermissionMode(
   provider: string,
   mode: string | undefined,
@@ -98,9 +95,8 @@ function resolvePermissionMode(
   return mode;
 }
 
-// Valida el tope de gasto en la frontera: undefined -> sin tope; si viene, debe ser un entero > 0
-// (centavos). Un no-entero (float) o <= 0 lanza con el valor recibido — el dinero es entero por
-// estandar y un tope de 0/negativo no tiene sentido.
+// Valida el tope de gasto: undefined = sin tope; si viene, un entero > 0 (centavos). Un float o un valor <= 0 lanza con
+// el valor recibido.
 function resolveBudgetCents(cents: number | undefined): number | undefined {
   if (cents === undefined) return undefined;
   if (!Number.isInteger(cents) || cents <= 0) {
@@ -109,9 +105,8 @@ function resolveBudgetCents(cents: number | undefined): number | undefined {
   return cents;
 }
 
-// Valida el nivel de esfuerzo en la frontera: undefined/'' -> sin effort (default CLI); cualquier otro
-// valor DEBE ser un EFFORT_LEVELS conocido (si no, lanza con el valor recibido: nunca un flag invalido
-// al hijo, que abortaria la sesion).
+// Valida el esfuerzo: undefined o '' = el del CLI; cualquier otro valor debe ser un nivel conocido o lanza con el valor
+// recibido (un flag invalido abortaria la sesion).
 function resolveEffort(effort: string | undefined): string | undefined {
   if (effort === undefined || effort.length === 0) return undefined;
   if (!(EFFORT_LEVELS as readonly string[]).includes(effort)) {
@@ -120,7 +115,7 @@ function resolveEffort(effort: string | undefined): string | undefined {
   return effort;
 }
 
-// Valida `ultracode` en la frontera: undefined -> apagado; si viene, DEBE ser booleano (lanza con el valor recibido).
+// Valida `ultracode`: undefined = apagado; si viene, debe ser booleano (lanza con el valor recibido).
 function resolveUltracode(ultracode: boolean | undefined): boolean {
   if (ultracode === undefined) return false;
   if (typeof ultracode !== 'boolean') throw new Error(`ultracode debe ser booleano: ${JSON.stringify(ultracode)}`);

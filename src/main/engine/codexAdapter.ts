@@ -25,7 +25,7 @@ import {
 
 // Adapter de Codex (CLI de OpenAI) sobre `codex app-server`: JSON-RPC 2.0 por stdio, una linea por
 // mensaje, proceso PERSISTENTE. Es el unico CLI que pide permiso por protocolo como Claude: las
-// peticiones `item/*/requestApproval` pasan por los dialogos de Mage (decision nº 2).
+// peticiones `item/*/requestApproval` pasan por los dialogos de Mage.
 //
 // Medido con cuenta ChatGPT contra codex-cli 0.160.0 (spike/codex-spike.mjs --verify --real):
 // deltas, items, uso, aprobaciones de comando/edicion, corte y resume tras reiniciar. El handshake
@@ -47,7 +47,7 @@ export interface CodexAdapterDeps {
   readonly spawnCommand?: (args: readonly string[]) => CodexSpawnCommand;
   // La cuenta de Codex cuyo CODEX_HOME es `accountDir`, o null (la sesion por defecto, `~/.codex`).
   readonly resolveAccount?: (accountDir: string) => CodexAccount | null;
-  // Puente de instrucciones (grupo H): los CLAUDE.md que codex no tiene como suyos, para el cwd y el
+  // Puente de instrucciones: los CLAUDE.md que codex no tiene como suyos, para el cwd y el
   // CODEX_HOME (null = el de por defecto). Lo lee main: el adapter no toca el disco.
   readonly resolveInstructions?: (cwd: string, codexHome: string | null) => readonly BridgedFile[];
   // El config.toml de la cuenta, para unir su `shell_environment_policy.exclude` al de Mage. Sin él, solo el de Mage.
@@ -82,8 +82,7 @@ const API_PROVIDER_ARGS: readonly string[] = [
 //     («# AGENTS.md instructions for <cwd>») y solo en la carpeta que no tenga AGENTS.md;
 //   - el GLOBAL va en `developerInstructions` de `thread/start` (un mensaje developer). En
 //     `thread/resume` el hilo conserva las suyas y las nuevas se ignoran, asi que solo se mandan al empezar.
-// ponytail: el `-c` pisa un `project_doc_fallback_filenames` que el usuario tenga en su config.toml; solo
-// se pasa cuando hay puente. Si molesta, leer su valor y sumarle CLAUDE.md.
+// El `-c` pisa un `project_doc_fallback_filenames` que el usuario tenga en su config.toml, por eso solo se pasa cuando hay puente.
 const PROJECT_FALLBACK_ARGS: readonly string[] = ['-c', 'project_doc_fallback_filenames=["CLAUDE.md"]'];
 
 // Longitud mínima de un valor de `mcp.env` para enmascararlo. Uno más corto («1», «a») no es una credencial y
@@ -109,8 +108,7 @@ interface PendingApproval {
 
 // Las claves de `mcp.env` que el entorno heredado no tiene ya (sin distinguir mayúsculas, como `exclude`). Una que el
 // usuario ya tiene (`PATH`, `SYSTEMROOT`, `HOME`…) la vería el shell igualmente sin Mage, y quitarla lo rompe.
-// ponytail: si un MCP declara con un valor secreto una variable que ya existe en el entorno del usuario, el shell ve
-// el valor del MCP (como antes de excluir nada). Si molesta, una lista propia de variables de uso general.
+// Si un MCP declara con un valor secreto una variable que ya existe en el entorno del usuario, el shell ve el valor del MCP.
 function newEnvNames(mcpEnv: Readonly<Record<string, string>>, inherited: NodeJS.ProcessEnv): string[] {
   const present = new Set(Object.keys(inherited).filter((name) => inherited[name] !== undefined).map((name) => name.toUpperCase()));
   return Object.keys(mcpEnv).filter((name) => !present.has(name.toUpperCase()));
@@ -248,8 +246,8 @@ export class CodexAdapter implements ProviderAdapter {
     return null;
   }
 
-  // Directo (F4.1): `turn/steer` contra el turno en marcha. Con `turn/start` aun sin respuesta, espera al
-  // id del turno; sin turno, no hay a donde entrar y lo decide quien lo pidio (T3: va como mensaje normal).
+  // Directo: `turn/steer` contra el turno en marcha. Con `turn/start` aun sin respuesta, espera al id del turno; sin
+  // turno no hay a donde entrar y quien lo pidio lo manda como mensaje normal.
   encodeSteer(messageId: string, text: string, attachments: readonly ImageAttachment[] = []): SteerEncoding {
     const input = buildInput(text, attachments);
     if (this.threadId !== null && this.turnId !== null) {
@@ -283,7 +281,7 @@ export class CodexAdapter implements ProviderAdapter {
     return this.requestMessage('turn/interrupt', { threadId: this.threadId, turnId: this.turnId }, 'other');
   }
 
-  // Peticiones de rewind/fork (F4.4/F4.5) sobre el hilo abierto. Devuelve el mensaje JSON-RPC (como `encodeInterrupt`).
+  // Peticiones de rewind y fork sobre el hilo abierto. Devuelve el mensaje JSON-RPC (como `encodeInterrupt`).
   encodeEngineRequest(requestId: string, request: EngineRequest): unknown {
     if (this.threadId === null) throw new Error(`Peticion al motor de codex sin hilo: requestId=${JSON.stringify(requestId)}`);
     const { method, params } = this.engineCall(this.threadId, request);
@@ -480,7 +478,7 @@ export class CodexAdapter implements ProviderAdapter {
 
   // --- Envio --------------------------------------------------------------------------------------
 
-  // `messageId` (F4.4): se manda como `clientUserMessageId` para que el item de usuario lo lleve de vuelta.
+  // `messageId` se manda como `clientUserMessageId` para que el item de usuario lo lleve de vuelta.
   private startTurn(input: readonly unknown[], messageId?: string): void {
     if (this.threadId === null) throw new Error('turn/start sin hilo de codex');
     this.turnStarting = true;
@@ -564,7 +562,7 @@ export class CodexAdapter implements ProviderAdapter {
 function buildInput(text: string, attachments: readonly ImageAttachment[]): unknown[] {
   const input: unknown[] = [{ type: 'text', text, text_elements: [] }];
   for (const attachment of attachments) {
-    // Contrato (Q05): Codex solo recibe imagenes; la resolucion de menciones nunca le manda un PDF.
+    // Codex solo recibe imagenes; la resolucion de menciones nunca le manda un PDF.
     if (!ALLOWED_IMAGE_TYPES.has(attachment.mediaType)) throw new Error(`Codex solo admite imagenes como adjunto, llego ${JSON.stringify(attachment.mediaType)}`);
     input.push({ type: 'image', url: `data:${attachment.mediaType};base64,${attachment.data}` });
   }

@@ -80,7 +80,7 @@ describe('SessionManager.create', () => {
   });
 
   it('create_claudeConResumeSessionId_reutilizaEseIdYMarcaResume', () => {
-    // M2.5: reanudar es la MISMA transcripcion, asi que el id no puede cambiar.
+    // Reanudar es la misma transcripcion, asi que el id no puede cambiar.
     const h = harness();
 
     const sessionId = h.manager.create(params({ resumeSessionId: 'previa-123' }), h.sink);
@@ -110,7 +110,7 @@ describe('SessionManager.create', () => {
   });
 
   it('create_runtimePropioConResumeSessionId_reanudaConElMismoId', () => {
-    // P-032 R4: el runtime propio relee su transcripcion de userData/runtime.
+    // El runtime propio relee su transcripcion de userData/runtime.
     const h = harness();
 
     const sessionId = h.manager.create(params({ provider: 'custom:ollama', accountDir: '', resumeSessionId: 'previa-123' }), h.sink);
@@ -335,7 +335,7 @@ describe('SessionManager delegacion y ciclo de vida', () => {
   });
 });
 
-// P-028: `/clear` abre otra conversacion en el mismo proceso y la sesion pasa a llamarse como ella.
+// `/clear` abre otra conversacion en el mismo proceso y la sesion pasa a llamarse como ella.
 describe('SessionManager tras conversation_reset', () => {
   const reset = (newSessionId: string): MageEvent => ({ kind: 'conversation_reset', newSessionId });
 
@@ -364,7 +364,7 @@ describe('SessionManager tras conversation_reset', () => {
   });
 
   it('conversationReset_stopByConfigDir_paraLaSesionReEtiquetada', () => {
-    // P-028 30 + /clear: el config dir viaja con la sesion al cambiar de id.
+    // Con `/clear`, el config dir viaja con la sesion al cambiar de id.
     const h = harness();
     const account = `${HOME}/.claude-p`;
     h.manager.create(params({ accountDir: account }), h.sink);

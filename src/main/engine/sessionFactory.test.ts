@@ -32,7 +32,7 @@ describe('createSessionFor', () => {
   });
 
   it('create_retiredCloudBuiltIns_throwWithoutFallingIntoTheRuntime', () => {
-    // El gateway se retiro (P-032 R6): `openai`/`gemini` ya no tienen runtime, y nunca caen al propio.
+    // `openai` y `gemini` no tienen runtime y nunca caen al propio.
     const { factory, buildRuntime } = deps();
 
     expect(() => createSessionFor('openai', BASE, factory)).toThrow(/openai/);

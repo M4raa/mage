@@ -15,7 +15,7 @@ describe('ClaudeAdapter', () => {
     expect(plan.args.slice(plan.args.indexOf('--append-system-prompt'))).toContain('Eres experto en Python');
   });
 
-  // P-038: con el MCP de Mage apagado, el aviso va al prompt de sistema junto a las reglas del proyecto, en UN solo flag.
+  // Con el MCP de Mage apagado, el aviso va al prompt de sistema junto a las reglas del proyecto, en UN solo flag.
   it('buildSpawnPlan_avisoDeMageYReglasDelProyecto_unSoloAppendSystemPromptConLosDos', () => {
     const shared = { mcpServers: [], settingsFragment: null, claudeAiConnectors: true, systemNotice: 'MCP de Mage apagado' };
 
@@ -73,7 +73,7 @@ describe('ClaudeAdapter', () => {
   });
 
   it('encodeUserMessage_intercalado_cadaImagenDetrasDeSuToken', () => {
-    // P-026 3.2, medido en S3: el CLI respeta [texto, img, texto, img] y el modelo sabe cual es cual.
+    // Medido: el CLI respeta [texto, img, texto, img] y el modelo sabe cual es cual.
     const result = adapter.encodeUserMessage('compara [Imagen 1] con [Imagen 2]', [
       { mediaType: 'image/png', data: 'AAAA' },
       { mediaType: 'image/png', data: 'BBBB' },

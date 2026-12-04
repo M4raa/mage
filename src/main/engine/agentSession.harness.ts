@@ -1,9 +1,5 @@
-// Arnes COMPARTIDO de los tests de AgentSession (Fase 7.12). No es un fichero de test: vitest solo
-// recoge `*.test.ts`, asi que esto no se ejecuta solo — se importa.
-//
-// Vive aqui, junto al modulo que prueba, y no en `src/testing/`, a proposito: `src/testing/` es para
-// fixtures que cruzan modulos (una `TranscriptEntry`); esto conoce la superficie intima de
-// `AgentSession` (su SpawnFn, sus timers, su killTree) y no le sirve a nadie mas.
+// Arnes compartido de los tests de AgentSession: no es un test (vitest solo recoge `*.test.ts`), se importa. Vive junto
+// al modulo y no en `src/testing/` porque conoce su superficie interna (SpawnFn, timers, killTree).
 import { EventEmitter } from 'node:events';
 import { vi, type Mock } from 'vitest';
 import type { MageEvent, PermissionDecision } from '@shared/events';
@@ -47,8 +43,8 @@ export const FAKE_PID = 4242;
 export function fakeAdapter(): { adapter: ProviderAdapter; plans: LaunchParams[] } {
   const plans: LaunchParams[] = [];
   const adapter: ProviderAdapter = {
-    // `auth` es obligatorio en ProviderAdapter (9.1). Estas sesiones no autentican nada, asi que
-    // declaran el modelo mas honesto: la sesion del proveedor vive fuera de Mage.
+    // `auth` es obligatorio en ProviderAdapter: estas sesiones no autentican nada, asi que declaran que la sesion del
+    // proveedor vive fuera de Mage.
     auth: { kind: 'external', reason: 'adapter de prueba' },
     buildSpawnPlan: (params): SpawnPlan => {
       plans.push(params);
@@ -156,7 +152,7 @@ export function emitLine(child: FakeChild, events: MageEvent[]): void {
   child.stdout.emit('data', `${JSON.stringify({ events })}\n`);
 }
 
-// Peticion de permiso de referencia (7.7). El `toolUseId` es lo que la sesion tiene que recordar
+// Peticion de permiso de referencia. El `toolUseId` es lo que la sesion tiene que recordar
 // para poder responder: no viaja en la decision del usuario.
 export const PERMISO_R1 = {
   kind: 'permission_request',

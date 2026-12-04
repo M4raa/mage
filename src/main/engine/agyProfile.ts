@@ -1,9 +1,8 @@
 import { join } from 'node:path';
 import { EMPTY_AGY_COMMAND_RULES, type AgyCommandRules } from '@shared/agyRules';
 
-// Perfil propio (`USERPROFILE`) con el que Mage lanza agy: uno por cuenta de agy POR CLAVE (M12) y uno
-// para la SUSCRIPCION (grupo E, fase 2), asi las reglas de Mage nunca tocan el settings.json de agy del
-// usuario. Todo MEDIDO en agy 1.2.14 (`node spike/agy-spike.mjs --permissions`, `--persistent` y
+// Perfil propio (`USERPROFILE`) con el que Mage lanza agy: uno por cuenta de agy por clave y uno para la suscripcion,
+// asi las reglas de Mage nunca tocan el settings.json de agy del usuario. Medido en agy 1.2.14 (`node spike/agy-spike.mjs --permissions`, `--persistent` y
 // `--profile`):
 //   - agy resuelve su casa SOLO por `USERPROFILE` y crea ahi `.gemini/antigravity-cli/`;
 //   - su login de suscripcion NO vive ahi: en un perfil aislado sin `modelProvider` sigue autenticado

@@ -321,7 +321,7 @@ describe('normalizeRawEvent: el turno', () => {
     expect(() => normalizeRawEvent({ type: 'result' })).toThrow();
   });
 
-  // P-026 3.4, MEDIDO en 2.1.283 (`engine-spike --subagent`): los pasos de un subagente llegan como
+  // Medido en 2.1.283 (`engine-spike --subagent`): los pasos de un subagente llegan como
   // `assistant` completos con `parent_tool_use_id` = el tool_use del Agent que lo lanzo.
   it('normalize_assistantDeSubagente_llevaSuParentToolUseId', () => {
     const raw = {
@@ -342,7 +342,7 @@ describe('normalizeRawEvent: el turno', () => {
   });
 });
 
-// P-028 37a/37d: formas MEDIDAS contra el CLI 2.1.284 (`spike/engine-spike.mjs --subagent-bg`).
+// Formas medidas contra el CLI 2.1.284 (`spike/engine-spike.mjs --subagent-bg`).
 describe('normalizeRawEvent: subagentes en segundo plano', () => {
   it('normalizeRawEvent_toolResultAsyncLaunched_adjuntaElSubagente', () => {
     const raw = {
@@ -410,7 +410,7 @@ describe('normalizeRawEvent: subagentes en segundo plano', () => {
   });
 });
 
-// P-028 (grupo C): comandos locales y `/clear`. Payloads MEDIDOS contra el CLI 2.1.284
+// Comandos locales y `/clear`. Payloads medidos contra el CLI 2.1.284
 // (`spike/engine-spike.mjs --clear`), recortados a los campos que se leen.
 describe('normalizeRawEvent: comandos locales', () => {
   const synthetic = (text: string, extra: Record<string, unknown> = {}) => ({

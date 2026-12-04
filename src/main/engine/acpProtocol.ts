@@ -84,7 +84,7 @@ function nonEmpty(value: unknown): string | null {
   return typeof value === 'string' && value.length > 0 ? value : null;
 }
 
-// --- Rutas y modos ------------------------------------------------------------------------------------
+// --- Rutas y modos ---
 
 // agy da la MISMA ruta de Windows en tres formas dentro de un `toolCallId` (`C:\x`, `C:/x` y `/C:/x`). Solo se toca el
 // patron de unidad de Windows: una ruta POSIX se queda como esta.
@@ -115,7 +115,7 @@ export function fromAcpMode(acpMode: string): string {
   return MAGE_MODE_BY_ACP_MODE.get(acpMode) ?? acpMode;
 }
 
-// --- Herramientas -------------------------------------------------------------------------------------
+// --- Herramientas ---
 
 function parseToolCall(raw: unknown): ToolCall {
   const parsed = ToolCallSchema.safeParse(raw);
@@ -169,7 +169,7 @@ function readOf(call: ToolCall): MappedTool | null {
   return filePath === null ? null : { toolName: 'Read', input: { file_path: filePath } };
 }
 
-// T19: la herramienta de agy se pinta como la de Claude segun su `kind`, para que la tarjeta de comando y el diff del
+// La herramienta de agy se pinta como la de Claude segun su `kind`, para que la tarjeta de comando y el diff del
 // renderer funcionen sin tocarlo. Cualquier otro `kind` (o uno al que le falten datos) conserva su nombre y `args`.
 function mappedTool(call: ToolCall): MappedTool {
   return knownTool(call) ?? { toolName: nonEmpty(call.name) ?? nonEmpty(call.kind) ?? 'tool', input: call.args };
@@ -221,7 +221,7 @@ function toolCallUpdate(update: unknown): MageEvent[] {
   return call.status === 'failed' ? [toolResultEvent(call, true)] : [];
 }
 
-// --- Permisos -----------------------------------------------------------------------------------------
+// --- Permisos ---
 
 // Peticion `session/request_permission` (el `id` llega como CADENA y se contesta con el mismo valor) -> tarjeta de Mage.
 // Solo «esta vez» y «esta sesion»: ACP no ofrece nada duradero, y la sesion la recuerda el adapter por comando EXACTO.
@@ -271,7 +271,7 @@ function selectedOption(options: unknown, wanted: string): AcpPermissionOutcome 
   return option === undefined || !option.success ? null : { outcome: { outcome: 'selected', optionId: option.data.optionId } };
 }
 
-// --- Fin de turno y uso -------------------------------------------------------------------------------
+// --- Fin de turno y uso ---
 
 // El uso de agy es POR TURNO (medido), no acumulado: se traduce tal cual, sin restar. Un contador ausente es null.
 function turnUsageOf(raw: unknown): TurnUsage | null {
@@ -315,7 +315,7 @@ export function contextUsageOf(update: unknown): ContextUsage | null {
   return { totalTokens: used, maxTokens: size, percentage: Math.min(100, (used / size) * 100), categories: [] };
 }
 
-// --- Apertura de sesion y opciones ---------------------------------------------------------------------
+// --- Apertura de sesion y opciones ---
 
 // Niveles de `thought_level` que ofrece el modelo actual, de los `configOptions` de `session/new`/`load` o de un
 // `config_option_update` (con Flash no aparece `xhigh`, medido). null si agy no los da.
@@ -349,7 +349,7 @@ export function sessionSetupOf(result: unknown): AcpSessionSetup {
   return { models, currentModelId, thoughtLevels: thoughtLevelsOf(record.configOptions) };
 }
 
-// --- Actualizaciones de sesion ------------------------------------------------------------------------
+// --- Actualizaciones de sesion ---
 
 function chunkEvent(kind: 'stream_delta' | 'thinking_delta', update: unknown): MageEvent[] {
   const text = ChunkSchema.parse(update).content.text;
