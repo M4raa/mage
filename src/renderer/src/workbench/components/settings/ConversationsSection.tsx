@@ -48,8 +48,6 @@ const RUNNING_TAB_CLOSE_OPTIONS = [
   { value: 'stop', label: 'settings.storage.runningTabClose.stop', hint: 'settings.storage.runningTabClose.stopHint' },
 ] as const satisfies readonly OptionDef<RunningTabCloseBehavior>[];
 
-// Dónde trabaja un chat nuevo, cuánto viven sus carpetas temporales y cómo se cierran los agentes. Todo se aplica
-// al momento: no hay Guardar.
 export function ConversationsSection(): React.JSX.Element {
   return (
     <SettingsPage>
@@ -188,7 +186,7 @@ function KeepAliveGroup(): React.JSX.Element {
 
 type StatsState = { readonly kind: 'loading' } | { readonly kind: 'failed' } | { readonly kind: 'ready'; readonly stats: KeepAliveStats };
 
-// Línea de estadística al pie del grupo: lo que se lleva gastado en mantenimientos. Se lee una vez al montar.
+// Lo gastado en mantenimientos; se lee una vez al montar.
 function KeepAliveLog(): React.JSX.Element | null {
   const t = useT();
   const [state, setState] = useState<StatsState>({ kind: 'loading' });

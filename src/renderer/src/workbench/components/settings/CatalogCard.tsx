@@ -3,8 +3,6 @@ import type { Translate } from '@shared/i18n/translator';
 import { useT } from '../../../i18n/uiLanguage';
 import { blockKey, platformKey, resultKey, shortCommit } from './libraryModel';
 
-// Piezas de la ficha de una entrada del catálogo de Mage (procedencia, compatibilidad y estado) y el aviso del
-// resultado de una acción. Las pinta el detalle de «Añadir desde el catálogo» (CatalogList).
 
 const LIST_SEPARATOR = ', ';
 const REPO_MARK = '';

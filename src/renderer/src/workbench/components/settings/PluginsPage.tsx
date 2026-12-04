@@ -25,9 +25,8 @@ import {
 import { RecordList, type RecordListSpec, type RecordListState, type RecordRowView } from './RecordList';
 import { BUTTON_CLASS, Note, PRIMARY_BUTTON_CLASS, SettingsPage } from './SettingsKit';
 
-// Plugins de Ajustes: «Instalados» = installed_plugins.json de la cuenta y «Descubrir» = los marketplaces que ya conoce el
-// CLI, los dos como listas de registros. «Añadir desde el catálogo» (el catálogo de Mage) vive en la cabecera de
-// Instalados. Toda acción la hace el CLI de la cuenta y se aplica en su siguiente conversación.
+// «Instalados» es `installed_plugins.json` de la cuenta y «Descubrir» los marketplaces que ya conoce el CLI. Toda
+// acción la hace el CLI de la cuenta y se aplica en su siguiente conversación.
 
 const SORT_LABELS = {
   installs: 'capabilities.plugins.sort.installs',
@@ -56,7 +55,6 @@ type RunPlugin = (action: PluginAction, plugin: string, marketplace: string) => 
 interface PluginActionState {
   readonly busy: boolean;
   readonly notice: PluginNotice;
-  // Deja el aviso del resultado, también el del fallo.
   readonly run: RunPlugin;
   // Propaga el fallo a quien la pidió (el pie del detalle lo dice) en vez de dejarlo en el aviso.
   readonly runStrict: (action: PluginAction, plugin: string, marketplace: string) => Promise<void>;
@@ -129,7 +127,6 @@ interface FieldRow {
   readonly mono?: boolean;
 }
 
-// Los datos del detalle como pares nombre/valor.
 function FieldList({ rows }: { readonly rows: readonly FieldRow[] }): React.JSX.Element {
   return (
     <dl className="grid grid-cols-[120px_minmax(0,1fr)] gap-x-[12px] gap-y-[8px] text-ui-md">
@@ -158,7 +155,6 @@ function listState(t: Translate, error: string | null, ready: boolean): RecordLi
   return ready ? 'ready' : 'loading';
 }
 
-// ── Instalados ──────────────────────────────────────────────────────────────────────────────────────────────
 
 interface InstalledDeps {
   readonly t: Translate;
@@ -300,7 +296,6 @@ function InstalledTab({ accounts, accountDir, onAccount, data, action }: TabProp
   return <RecordList spec={spec} />;
 }
 
-// ── Descubrir ───────────────────────────────────────────────────────────────────────────────────────────────
 
 interface DiscoverDeps {
   readonly t: Translate;
@@ -426,7 +421,6 @@ function DiscoverTab({ accounts, accountDir, onAccount, data, action }: TabProps
   );
 }
 
-// ── Página ──────────────────────────────────────────────────────────────────────────────────────────────────
 
 // Flechas izquierda/derecha entre las dos pestañas. Se para el evento: el tablist de Ajustes, que envuelve a este,
 // también escucha flechas.

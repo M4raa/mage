@@ -2,8 +2,6 @@ import type { KeybindingOverride } from '@shared/settings';
 import type { KeybindingAction } from '../../keybindings/actionCatalog';
 import { parseKeyCombo } from '../../keybindings/keyParser';
 
-// Lógica pura de la sección de atajos: qué combinación vale hoy para cada acción, cuáles se han cambiado y qué
-// acciones enseña la lista según el buscador y «Solo los cambiados».
 
 export interface KeybindingFilter {
   readonly query: string;

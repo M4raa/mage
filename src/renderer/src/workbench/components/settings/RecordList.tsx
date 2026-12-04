@@ -16,9 +16,8 @@ import {
 } from './recordListModel';
 import { BUTTON_CLASS, GHOST_BUTTON_CLASS, InlineConfirm, LockNote, Note, PRIMARY_BUTTON_CLASS, SwitchField, type PlainKey } from './SettingsKit';
 
-// Lista de registros de Ajustes: la lista a la izquierda y el detalle del abierto a la derecha. Los registros que
-// se editan con Guardar/Cancelar llevan `save`; sin `save`, el detalle no tiene Guardar y sus controles escriben
-// directo (ajustes simples dentro de un registro). Lógica pura en `recordListModel.ts`.
+// Los registros que se editan con Guardar/Cancelar llevan `save`; sin `save` el detalle no tiene Guardar y sus
+// controles escriben directo. Lógica pura en `recordListModel.ts`.
 
 export type RecordDot = 'ok' | 'warn' | 'err' | 'off' | 'none';
 
@@ -53,7 +52,6 @@ export interface RecordTemplate<D> {
 
 export interface RecordUndo<T> {
   readonly message: (item: T) => string;
-  // Devuelve el registro a la posición que tenía.
   readonly restore: (item: T, index: number) => Promise<void> | void;
 }
 
@@ -129,7 +127,6 @@ interface UndoEntry<T> {
   readonly message: string;
 }
 
-// Se puede dar de alta con el formulario de siempre (`create`) o con un flujo propio (`addPanel`).
 function canAddRecords<T, D>(spec: RecordListSpec<T, D>): boolean {
   return spec.create !== undefined || spec.addPanel !== undefined;
 }

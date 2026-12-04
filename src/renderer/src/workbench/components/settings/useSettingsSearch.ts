@@ -15,7 +15,6 @@ export interface SettingsSearch {
   readonly query: string;
   readonly setQuery: (query: string) => void;
   readonly hits: readonly SearchHit[];
-  // Abre la sección del resultado, vacía la búsqueda y, si es un ajuste concreto, lo trae a la vista y lo resalta.
   readonly pick: (hit: SearchHit) => void;
 }
 

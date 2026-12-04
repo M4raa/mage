@@ -11,15 +11,9 @@ import { MetaChip } from './McpRow';
 import { useMcpRows } from './useMcpRows';
 import { useT } from '../../../i18n/uiLanguage';
 
-// Seccion «MCP y conectores»: el inventario de TODO lo que carga una sesion —comunes de Mage, cuenta, proyecto,
-// plugins, conectores de claude.ai— y de lo que hay en Claude Desktop, con el estado de cada uno.
-//
-// Mage solo escribe sus comunes. De lo demas ofrece «Copiar a comunes» y «Ver ubicación».
-//
-// Tres pestañas como Claude Desktop — Servidores (los MCP, con quien los carga), Conectores (lo de cada proveedor y
-// cuenta) y Extensiones (.mcpb de Mage) —, cada una con su recuento.
+// Mage solo escribe sus comunes. De lo demás ofrece «Copiar a comunes» y «Ver ubicación».
 
-// La etiqueta es la CLAVE del catalogo: se traduce al pintar.
+// La etiqueta es la clave del catálogo: se traduce al pintar.
 const TABS = [
   { id: 'servers', label: 'mcp.tabs.servers' },
   { id: 'connectors', label: 'mcp.tabs.connectors' },

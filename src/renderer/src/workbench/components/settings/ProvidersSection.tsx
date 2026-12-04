@@ -41,9 +41,8 @@ import { useProviderProbeStore, type ProbeState } from './providerProbeStore';
 import { RecordList, type RecordListSpec, type RecordRowView } from './RecordList';
 import { SegmentedField, SettingsField, SettingsGroup, SettingsPage } from './SettingsKit';
 
-// Sección «Proveedores y modelos»: cada proveedor —de serie o del usuario— es un registro con todo lo suyo. Los CLI
-// (Claude Code, Codex, agy) son ajustes simples que se aplican al momento; los endpoints propios se editan con
-// Guardar/Cancelar y se quitan con confirmación (la clave de su bóveda no vuelve, así que sin Deshacer).
+// Los CLI son ajustes simples que se aplican al momento; los endpoints propios se editan con Guardar/Cancelar y se
+// quitan con confirmación (la clave de su bóveda no vuelve, así que sin Deshacer).
 
 interface ProviderListDeps {
   readonly entries: readonly ProviderEntry[];
@@ -69,7 +68,6 @@ function permissionLabel(entry: ProviderEntry, deps: ProviderListDeps): string {
   return steps.find((step) => step.value === value)?.label ?? value;
 }
 
-// Fila de un CLI: `modelo · esfuerzo · permiso`, con «sin preguntar» en ámbar si el permiso es «Omitir».
 function cliRow(entry: ProviderEntry, deps: ProviderListDeps): RecordRowView {
   const models = offeredModels(entry, deps.probes[entry.id]?.result ?? null);
   const modelId = defaultModelForProvider(deps.defaults, entry.id);
@@ -91,7 +89,6 @@ function cliRow(entry: ProviderEntry, deps: ProviderListDeps): RecordRowView {
   };
 }
 
-// Fila de un endpoint propio: la URL y sus modelos o, si no responde, el error en rojo.
 function endpointRow(entry: ProviderEntry, deps: ProviderListDeps): RecordRowView {
   const probe = deps.probes[entry.id] ?? null;
   const reason = probe === null || probe.loading ? null : (probe.failure ?? probeErrorText(probe.result?.error ?? null));
@@ -109,7 +106,6 @@ async function saveEndpoint(deps: ProviderListDeps, draft: EndpointDraft, editin
   return result.provider.id;
 }
 
-// Guardar de un endpoint que ya existe: el endpoint y, con él, su modelo por defecto y su acceso a herramientas.
 async function saveEndpointWithExtras(deps: ProviderListDeps, draft: EndpointDraft, editingId: string): Promise<string> {
   const extras = parseEndpointExtras(draft);
   if (!extras.ok) throw new Error(extras.errors.map((error) => renderLocalized(deps.t, error)).join(' '));

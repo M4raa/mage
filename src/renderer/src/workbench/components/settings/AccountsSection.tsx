@@ -25,9 +25,7 @@ import { RecordList, type RecordListSpec, type RecordRowView } from './RecordLis
 import { SettingsPage } from './SettingsKit';
 import { accountNeedsAttention } from './settingsSections';
 
-// Sección «Cuentas»: cada cuenta es un registro agrupado por fabricante. Nombre, color y ocultar se editan con
-// Guardar/Cancelar; eliminar pide confirmación en la línea y no se puede deshacer (borra la carpeta de la cuenta). El
-// alta es el flujo de siempre (fabricante × forma de pago), pintado en el panel de detalle.
+// Eliminar pide confirmación en la línea y no se puede deshacer: borra la carpeta de la cuenta.
 
 const EMPTY_ACCOUNT_DRAFT: AccountDraft = { name: '', accent: null, hidden: false, planPrice: '', weeklyWarnPct: WEEKLY_WARN_DEFAULT_PCT };
 
@@ -103,7 +101,6 @@ function AgyMeters({ meters, weeklyCap }: { readonly meters: ReturnType<typeof a
   );
 }
 
-// Fila: avatar, nombre y «Suscripción · seleccionada · oculta», con el problema de sesión en ámbar si lo hay.
 function accountRow(account: Account, deps: AccountListDeps, hiddenIds: ReadonlySet<string>): RecordRowView {
   const { t } = deps;
   const hidden = hiddenIds.has(account.id);

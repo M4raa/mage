@@ -7,9 +7,6 @@ import { severityForPct } from '../../usageView';
 import type { SettingsIntent } from '../../workbenchStore';
 import type { PlainKey } from './SettingsKit';
 
-// Lógica pura de Ajustes › Cuentas: en qué grupo cae una cuenta, qué puede hacerse con ella y cómo se aplica el
-// borrador del detalle. `AccountsSection.tsx` solo lo pinta.
-
 // Los fabricantes, en el orden de la lista. Son nombres de producto: no se traducen.
 export const ACCOUNT_GROUP_ORDER = ['Claude', 'Codex', 'Antigravity'] as const;
 
@@ -84,7 +81,6 @@ export interface AccountDraft {
   readonly weeklyWarnPct: number;
 }
 
-// Lo guardado de una cuenta, tal como lo trae el store, para montar su borrador.
 export interface AccountDraftSource {
   readonly account: Pick<Account, 'alias'>;
   readonly accent: number | undefined;
@@ -111,7 +107,6 @@ export function aliasToStore(name: string, baseAlias: string | undefined): strin
   return trimmed;
 }
 
-// Las acciones del store que el borrador usa, inyectadas para poder probarlo sin él.
 export interface AccountDraftActions {
   readonly rename: (accountId: string, alias: string | null) => void;
   readonly setAccent: (accountId: string, colorIndex: number | undefined) => void;

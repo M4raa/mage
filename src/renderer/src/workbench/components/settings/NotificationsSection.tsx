@@ -16,7 +16,6 @@ import {
 import { RecordList, type RecordFormContext, type RecordListSpec } from './RecordList';
 import { FormField, SettingsGroup, SettingsPage, SwitchField, TextField } from './SettingsKit';
 
-// Avisos que Mage da siempre, sin configurar nada. Solo se enseñan: no hay nada que editar.
 const ALWAYS_ON_KEYS = [
   'settings.notifications.always.turnEnd',
   'settings.notifications.always.permission',
@@ -107,7 +106,6 @@ export function NotificationsSection(): React.JSX.Element {
   );
 }
 
-// Formulario del detalle: nombre, activo, patrón (con su error en vivo) y el banco de pruebas, que no se guarda.
 function RuleForm({ draft, setDraft }: RecordFormContext<NotificationRule, RuleDraft>): React.JSX.Element {
   const t = useT();
   const patternError = validatePattern(draft.pattern);

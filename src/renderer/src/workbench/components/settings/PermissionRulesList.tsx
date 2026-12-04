@@ -25,8 +25,6 @@ import { parseRulePattern, replaceRow } from './sharedConfigModel';
 import { AREA_CLASS, FormField, SegmentedField, TextField, type SegmentedOption } from './SettingsKit';
 import { writeCommonSettings } from './useCommonSettings';
 
-// La lista «Reglas» de Permisos y hooks: las reglas efectivas de la conversación elegida, las `ask` fijas de Mage y las
-// comunes de Mage (las únicas que se editan, con Guardar/Cancelar), agrupadas por efecto.
 
 export const SOURCE_LABEL = {
   account: 'settings.hooks.origin.account',

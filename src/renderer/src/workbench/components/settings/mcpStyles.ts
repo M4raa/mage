@@ -1,6 +1,5 @@
 import { DIALOG_PANEL_CLASS, DIALOG_SCRIM_CLASS } from '../dialogSkin';
 
-// Clases compartidas por la seccion «MCP y conectores» y sus dialogos.
 export const MCP_BUTTON_CLASS =
   'flex items-center gap-[5px] rounded-mg-ctl border border-mg-border-emph px-[9px] py-[3px] text-ui-sm text-mg-body2 hover:bg-mg-hover disabled:cursor-default disabled:opacity-50';
 export const MCP_PRIMARY_BUTTON_CLASS =

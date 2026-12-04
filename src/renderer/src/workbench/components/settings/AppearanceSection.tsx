@@ -44,8 +44,6 @@ const SEPARATOR_LABEL: Readonly<Record<SeparatorContrast, PlainKey>> = {
 
 const percent = (value: number): string => `${value}%`;
 
-// Tema, idioma, tamaño y densidad de la interfaz, y la tienda de temas de VS Code. Todo se aplica al momento: no hay
-// Guardar. Los dos primeros grupos se leen en columna estrecha; la tienda necesita el ancho para sus tarjetas.
 export function AppearanceSection(): React.JSX.Element {
   return (
     <SettingsPage wide>
@@ -86,7 +84,6 @@ interface BaseThemeButtonProps {
   readonly onSelect: (value: ThemePreference) => void;
 }
 
-// Miniatura de un tema base: la ventana en pequeño con su color, y el nombre debajo.
 function BaseThemeButton({ value, label, selected, onSelect }: BaseThemeButtonProps): React.JSX.Element {
   const swatch = BASE_THEME_SWATCH[value];
   return (
@@ -165,7 +162,6 @@ function SizeGroup(): React.JSX.Element {
   );
 }
 
-// «Contraste de separaciones: Suave / Normal / Marcado».
 function SeparatorContrastField(): React.JSX.Element {
   const t = useT();
   const value = useWorkbenchStore((s) => s.settings.separatorContrast);
@@ -178,7 +174,6 @@ function SeparatorContrastField(): React.JSX.Element {
   );
 }
 
-// «Avatares de cuenta: Arriba / En el lateral».
 function AvatarsPlacementField(): React.JSX.Element {
   const t = useT();
   const value = useWorkbenchStore((s) => s.settings.accountAvatarsPlacement);

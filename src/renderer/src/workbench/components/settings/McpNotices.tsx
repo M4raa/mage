@@ -5,8 +5,6 @@ import { useSharedConfigStore } from '../../sharedConfigStore';
 import { useAliasOf } from './McpAuthActions';
 import { BUTTON_CLASS, Note, type NoteKind } from './SettingsKit';
 
-// Las notas sobre la lista de Servidores: el fallo de «Comprobar estado», los MCP de una cuenta que no están en los
-// comunes (punto 34), las colisiones de la importación del primer arranque y los ficheros ilegibles o descartados.
 export function McpNotices({ onImport }: { readonly onImport: () => void }): React.JSX.Element {
   const inventory = useMcpStore((s) => s.inventory);
   const probeError = useMcpStore((s) => s.probeError);

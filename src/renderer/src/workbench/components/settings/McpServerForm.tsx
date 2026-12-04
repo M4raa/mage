@@ -9,8 +9,6 @@ import { MetaChip } from './McpRow';
 import { scopeTargets, toggleTarget, type ScopeAccount, type ScopeDraft, type ScopeTarget, type ServerFormDraft } from './mcpServerFormModel';
 import { AREA_CLASS, FormField, Note, SegmentedField, TextField, type SegmentedOption } from './SettingsKit';
 
-// El detalle de un servidor en la lista de Servidores: lo común de Mage se edita (con Guardar/Cancelar); lo de otro
-// origen se ve con su estado y su autenticación. «Dónde se carga» elige a qué proveedores y cuentas llega un común.
 
 const TRANSPORT_LABELS = {
   stdio: 'mcp.serverDialog.transport.stdio',

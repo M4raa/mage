@@ -29,9 +29,8 @@ import { offeredModels } from './providersModel';
 import { useProviderProbeStore, type ProbeState } from './providerProbeStore';
 import { BUTTON_CLASS, FormField, Note } from './SettingsKit';
 
-// Detalle de un proveedor con CLI propio. Son ajustes simples: no hay Guardar, cada control escribe al momento (como
-// escribían en la ficha de antes). «Automático» es siempre la primera opción y vale '': la conversación nueva reutiliza
-// el último valor usado y, si no hay ninguno, el que decida el proveedor.
+// Cada control escribe al momento. «Automático» es siempre la primera opción y vale '': la conversación nueva
+// reutiliza el último valor usado y, si no hay ninguno, el que decida el proveedor.
 export function ProviderCliDetail({ entry }: { readonly entry: ProviderEntry }): React.JSX.Element {
   const probe = useProviderProbeStore((s) => s.probes[entry.id] ?? null);
   const defaults = useWorkbenchStore((s) => s.settings.defaultModelByProvider);
@@ -200,7 +199,6 @@ interface DefaultSelectProps {
   readonly onChange: (value: string) => void;
 }
 
-// Un desplegable cuya primera opción es «Automático» (vale '').
 function DefaultSelect({ value, options, ariaLabel, onChange }: DefaultSelectProps): React.JSX.Element {
   const t = useT();
   // En una fila (`flex`) para que el desplegable se alinee a la izquierda, como el resto de campos del formulario.

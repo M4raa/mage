@@ -21,8 +21,7 @@ import { RecordList, type RecordListSpec, type RecordDot, type RecordRowView } f
 import { isMcpProblem } from './settingsSections';
 import { BUTTON_CLASS, Note } from './SettingsKit';
 
-// La pestaña Servidores de «MCP y conectores»: todo lo que carga una conversación, en una lista de registros. Los comunes
-// de Mage se editan y se quitan (escriben un fichero compartido: sin Deshacer); lo de otro origen se ve con su candado.
+// Los comunes de Mage se editan y se quitan (escriben un fichero compartido: sin Deshacer); lo de otro origen se ve con su candado.
 
 const CATALOG_KINDS: readonly LibraryKind[] = ['mcp'];
 const DOT_BY_TONE = { ok: 'ok', attention: 'warn', error: 'err', idle: 'none' } as const satisfies Record<McpTone, RecordDot>;
@@ -40,7 +39,6 @@ interface ServerListDeps {
   readonly t: Translate;
   readonly rows: readonly McpTableRow[];
   readonly state: RecordListSpec<McpTableRow, ServerFormDraft>['state'];
-  // Las cuentas que ofrece «Dónde se carga»: las de Claude y las de Codex, cada una bajo su familia.
   readonly scopeAccounts: readonly Account[];
   readonly aliasOf: (accountDir: string) => string;
   readonly head: React.ReactNode;
@@ -105,7 +103,7 @@ export function mcpServerListSpec(deps: ServerListDeps): RecordListSpec<McpTable
   };
 }
 
-// «Copiar a comunes» (lo verán todas las cuentas; el original no se toca) y «Ver ubicación», en el pie del detalle.
+// «Copiar a comunes» lo verán todas las cuentas; el original no se toca.
 function McpForeignActions({ row }: { readonly row: McpInventoryRow }): React.JSX.Element | null {
   const applyImport = useMcpStore((s) => s.applyImport);
   const commonVersion = useMcpStore((s) => s.inventory?.commonVersion ?? null);
@@ -141,7 +139,6 @@ interface HeadProps {
   readonly onCatalog: () => void;
 }
 
-// La cabecera de la lista: comprobar el estado, importar y traer del catálogo (el alta de un común es el «+» de la lista).
 function McpServersHead({ onImport, onCatalog }: HeadProps): React.JSX.Element {
   const probing = useMcpStore((s) => s.probing);
   const probeStatus = useMcpStore((s) => s.probeStatus);

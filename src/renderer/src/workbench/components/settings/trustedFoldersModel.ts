@@ -1,7 +1,6 @@
 import { isInside } from '../../chatInfoView';
 
-// Lógica pura de Carpetas de confianza: qué carpetas se listan, cómo se resume cada una y cómo se llega a la carpeta de
-// usuario. El renderer no tiene `node:path`: las rutas se parten a mano, con `\` y `/` por igual.
+// El renderer no tiene `node:path`: las rutas se parten a mano, con `\` y `/` por igual.
 
 export interface FolderRowView {
   readonly name: string;

@@ -4,16 +4,12 @@ import { Icon } from '../Icon';
 import { sectionByKey } from './settingsSections';
 import type { SearchHit } from './settingsSearch';
 
-// El buscador de la navegación de Ajustes y su lista de resultados. Lo que busca y adónde salta lo decide
-// `settingsSearch.ts`; aquí solo se pinta y se maneja el teclado.
 
 interface SearchBoxProps {
   readonly query: string;
   readonly onQuery: (query: string) => void;
-  // Enter elige el primer resultado.
   readonly onSubmit: () => void;
   readonly inputRef: React.RefObject<HTMLInputElement | null>;
-  // ArrowDown pasa el foco a la lista de resultados.
   readonly onArrowDown: () => void;
 }
 

@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { groupRuleFamilies, parseCommonSettings, replaceRow, serializeCommonSettings, type HookDraft, type PermissionDraft } from './sharedConfigModel';
 
-// Los servidores MCP ya no se editan aqui como texto (P-028): su modelo vive en `@shared/mcp`.
 
 describe('parseCommonSettings', () => {
   it('parseCommonSettings_vacio_sinHooksNiPermisos', () => {

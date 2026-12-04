@@ -1,10 +1,7 @@
 import type { HookEntry, PermissionRule, SettingsOrigin } from '@shared/ipc';
 import { groupRuleFamilies, parseRulePattern, type HookDraft, type PermissionDraft } from './sharedConfigModel';
 
-// Lógica pura de «Permisos y hooks» de Ajustes: de dónde sale cada regla y cada hook, cómo se ordenan, cómo se
-// filtran por fuente y qué borrador de formulario les corresponde. `HooksPermissionsSection.tsx` solo lo pinta.
-//
-// Las reglas y hooks de Mage (`settings-common.json`) se leen del FICHERO, no de la lectura efectiva de la
+// Las reglas y hooks de Mage (`settings-common.json`) se leen del fichero, no de la lectura efectiva de la
 // conversación: así se ven y se editan aunque no haya ninguna abierta, y nunca salen duplicados.
 
 // Las cuatro fuentes del CLI más las reglas `ask` fijas que Mage pasa siempre a Claude (no salen de ningún fichero).
@@ -24,7 +21,6 @@ export function effectiveRulesByEffect<R extends { readonly effect: RuleEffect }
   return EFFECT_ORDER.map((effect) => ({ effect, rules: rules.filter((rule) => rule.effect === effect) })).filter((group) => group.rules.length > 0);
 }
 
-// --- Filtro por fuente ---------------------------------------------------------------------------
 
 export type SourceFilterId = 'mage' | 'account' | 'project';
 export const SOURCE_FILTER_IDS: readonly SourceFilterId[] = ['mage', 'account', 'project'];
@@ -48,7 +44,6 @@ export function isEditableSource(source: RuleSource): boolean {
   return source === 'mageCommon';
 }
 
-// --- Registros -----------------------------------------------------------------------------------
 
 export interface RuleRecord {
   readonly kind: 'rule';
@@ -128,7 +123,6 @@ export function ruleItems(records: readonly RuleRecord[], grouped: boolean): Rul
 
 export interface FamilySummary {
   readonly tools: readonly string[];
-  // El último token de cada regla (sin el `:*`), sin repetir y en el orden en que salen.
   readonly variants: readonly string[];
 }
 
@@ -160,7 +154,6 @@ export function buildHookRecords({ effective, common }: HookSources): HookRecord
   return raw.map((hook, position) => ({ id: ids[position] ?? '', ...hook }));
 }
 
-// --- Conversación elegida ------------------------------------------------------------------------
 
 export interface TabLike {
   readonly id: string;
@@ -184,7 +177,6 @@ export function conversationChoices(tabs: readonly TabLike[], activeTabId: strin
   return { options, selectedId: options[0]?.id ?? null };
 }
 
-// --- Borradores de formulario ---------------------------------------------------------------------
 
 export interface RuleFormDraft {
   // Desde aquí solo se escriben `allow` y `deny`: es lo que admite `settings-common.json`.

@@ -6,8 +6,8 @@ import { describeError } from '../../describeError';
 import { blockKey, canInstallKeyed, componentKey, keyedFieldsFor } from './libraryModel';
 import { MCP_BUTTON_CLASS, MCP_DIALOG_PANEL_CLASS, MCP_DIALOG_SCRIM_CLASS, MCP_PRIMARY_BUTTON_CLASS, stopEscape } from './mcpStyles';
 
-// Vista previa de una instalación (P-U8): lo que se escribiría y lo que se ejecutaría, ANTES de instalar.
-// El botón «Instalar» vive solo aquí. Pedir la vista previa no escribe ni ejecuta nada.
+// Muestra lo que se escribiría y lo que se ejecutaría antes de instalar. El botón «Instalar» vive solo aquí.
+// Pedir la vista previa no escribe ni ejecuta nada.
 
 const LIST_SEPARATOR = ', ';
 

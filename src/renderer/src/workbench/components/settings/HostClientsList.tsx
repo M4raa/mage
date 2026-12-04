@@ -9,9 +9,8 @@ import { useWorkbenchStore } from '../../workbenchStore';
 import { RecordList, type RecordListSpec, type RecordListState } from './RecordList';
 import { SettingsField, SettingsGroup, SwitchField } from './SettingsKit';
 
-// «Programas emparejados» de Permisos y hooks: los programas de esta máquina (la terminal) autorizados a controlar Mage,
-// con «Revocar», y el interruptor que deja a `mage chat` contestar permisos. Main es la fuente: la lista se relee al
-// montar, tras revocar y cada vez que cambian las peticiones de emparejar (una autorizada añade un cliente).
+// `main` es la fuente: la lista se relee al montar, tras revocar y cada vez que cambian las peticiones de emparejar
+// (una autorizada añade un cliente).
 
 export interface HostClientsData {
   readonly clients: readonly HostClientView[];
@@ -96,7 +95,7 @@ export function hostClientsSpec(t: Translate, data: HostClientsData): RecordList
   };
 }
 
-// D3 (13-11): `mage chat` solo contesta permisos si el usuario lo enciende aquí.
+// `mage chat` solo contesta permisos si el usuario lo enciende aquí.
 function HostPermissionAnswers(): React.JSX.Element {
   const t = useT();
   const checked = useWorkbenchStore((s) => s.settings.hostPermissionAnswers);

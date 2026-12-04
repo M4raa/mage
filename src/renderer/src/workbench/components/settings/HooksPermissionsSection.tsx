@@ -14,17 +14,13 @@ import { RecordList, type RecordListState } from './RecordList';
 import { Note, SettingsPage, SwitchField } from './SettingsKit';
 import { useCommonSettings, type CommonSettingsView } from './useCommonSettings';
 
-// Seccion «Permisos y hooks» (2.9.b). Reglas y hooks salen del MISMO fichero y por eso comparten pantalla:
-// `settings-common.json` esta restringido por forma a exactamente `hooks` y `permissions.allow/deny`.
-//
-// Lo que se enseña es la UNION de las cuatro fuentes, cada regla ETIQUETADA con su origen. Es un dato medido: el CLI
-// CONCATENA hooks y `permissions.allow` entre fuentes, no los pisa — fingir una precedencia seria mentir sobre lo que va
-// a pasar. Solo se EDITA la parte de Mage; los otros tres ficheros son del usuario y del proyecto.
-//
-// Tres pestañas: Reglas, Hooks y Programas emparejados (la terminal). La conversación elegida decide de dónde se leen
-// las tres fuentes del CLI; lo de Mage sale siempre del fichero común, haya o no conversación.
+// Reglas y hooks salen del mismo fichero y comparten pantalla: `settings-common.json` admite solo `hooks` y
+// `permissions.allow/deny`. Se enseña la unión de las cuatro fuentes, cada regla etiquetada con su origen: el CLI
+// concatena hooks y `permissions.allow` entre fuentes (medido), así que fingir una precedencia sería mentir sobre
+// lo que va a pasar. Solo se edita la parte de Mage. La conversación elegida decide de dónde se leen las tres
+// fuentes del CLI; lo de Mage sale siempre del fichero común.
 
-// La etiqueta es la CLAVE del catalogo: se traduce al pintar.
+// La etiqueta es la clave del catálogo: se traduce al pintar.
 const TABS = [
   { id: 'rules', label: 'settings.permissions.tab.rules' },
   { id: 'hooks', label: 'settings.permissions.tab.hooks' },

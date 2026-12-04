@@ -6,10 +6,9 @@ import { MCP_BUTTON_CLASS, MCP_DIALOG_PANEL_CLASS, MCP_DIALOG_SCRIM_CLASS, MCP_P
 import { useT } from '../../../i18n/uiLanguage';
 import { describeError } from '../../describeError';
 
-// «Importar…» con vista previa (P-028 punto 34). Origen elegible: Claude Desktop, Claude Code CLI o los
-// dos. Cada fila dice si es nueva, si ya esta igual o si existe con otra configuracion (en ese caso se
-// queda la actual salvo que se marque «sustituir»). El original nunca se toca. El renderer solo ve
-// nombres y metadatos: al aplicar manda ids y main relee las fuentes.
+// Cada fila dice si es nueva, si ya está igual o si existe con otra configuración (en ese caso se queda la
+// actual salvo que se marque «sustituir»). El original nunca se toca. El renderer solo ve nombres y metadatos:
+// al aplicar manda ids y main relee las fuentes.
 
 type GroupFilter = 'all' | McpImportGroup;
 

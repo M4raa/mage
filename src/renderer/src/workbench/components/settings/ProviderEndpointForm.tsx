@@ -15,8 +15,7 @@ interface EndpointFormProps {
   readonly setDraft: (next: EndpointDraft) => void;
 }
 
-// Detalle de un endpoint propio: el formulario de siempre y, si ya existe, lo que dice su último sondeo, su modelo por
-// defecto y el acceso a herramientas por modelo. Todo va en el borrador: se escribe con Guardar y Cancelar lo deshace.
+// Todo va en el borrador: se escribe con Guardar y Cancelar lo deshace.
 export function ProviderEndpointForm({ item, draft, setDraft }: EndpointFormProps): React.JSX.Element {
   const customProviders = useWorkbenchStore((s) => s.settings.customProviders);
   const probe = useProviderProbeStore((s) => (item === null ? null : (s.probes[item.id] ?? null)));

@@ -1,7 +1,6 @@
 import type { CapabilitiesOverview } from '@shared/capabilities';
 import type { MessageKey } from '@shared/i18n/messageKeys.generated';
 
-// Lógica pura de las páginas de Capacidades: qué cuenta de Claude se enseña y cómo se nombran las políticas.
 
 export interface OrgSummary {
   // Funciones que la organización bloquea, de las `total` que restringe.

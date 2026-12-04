@@ -6,14 +6,13 @@ import { isArrowNavKey, nextIndexForArrow } from '../../a11y/keyboardNav';
 import { Icon, type IconName } from '../Icon';
 import { confirmKeyAction, parseBoundedInteger, type IntegerLimits } from './settingsKitModel';
 
-// Piezas de campo de Ajustes. Todas reciben sus valores por props y no leen el store: la sección que las usa decide
-// de dónde sale cada valor. Los radios, bordes y alturas de fila viven en las constantes de aquí para que cambiar la
-// piel sea tocar un sitio, no cada sección.
+// Todas las piezas reciben sus valores por props y no leen el store. Radios, bordes y alturas de fila viven en
+// las constantes de aquí: cambiar la piel es tocar un sitio, no cada sección.
 
 // Solo claves de texto fijo (sin valores que interpolar): lo que un rótulo de campo necesita.
 export type PlainKey = { [K in MessageKey]: [MessageValues[K]] extends [never] ? K : never }[MessageKey];
 
-// Atributos `data-*` que un campo hereda de lo que había antes (los usan las comprobaciones de verify:gui).
+// Atributos `data-*` de un campo (los usan las comprobaciones de verify:gui).
 export type DataAttributes = Readonly<Record<`data-${string}`, string | true>>;
 
 const CONTROL_RADIUS = 'rounded-mg-ctl';
@@ -47,7 +46,6 @@ interface SettingsGroupProps {
   readonly children: React.ReactNode;
 }
 
-// Un grupo de campos: título en minúscula de frase y filas separadas por una línea fina.
 export function SettingsGroup({ labelKey, title, note, footer, setting, children }: SettingsGroupProps): React.JSX.Element {
   const t = useT();
   const heading = labelKey === undefined ? title : t(labelKey);
@@ -104,9 +102,7 @@ export function toSegmentedOptions<T extends string>(defs: readonly OptionDef<T>
   return defs.map((def) => ({ value: def.value, label: t(def.label), hint: t(def.hint) }));
 }
 
-// Botón de acción dentro de un campo (p. ej. «Restablecer»).
 export const BUTTON_CLASS = `shrink-0 ${CONTROL_RADIUS} border border-mg-border-emph px-[10px] py-[6px] text-ui-md text-mg-body2 hover:bg-mg-hover`;
-// El botón principal de un formulario (Guardar, Crear) y el discreto (Cancelar).
 export const PRIMARY_BUTTON_CLASS = `shrink-0 ${CONTROL_RADIUS} bg-mg-primary px-[12px] py-[6px] text-ui-md font-semibold text-mg-primary-ink hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40`;
 export const GHOST_BUTTON_CLASS = `shrink-0 ${CONTROL_RADIUS} px-[10px] py-[6px] text-ui-md text-mg-body2 hover:bg-mg-hover`;
 
@@ -222,7 +218,6 @@ interface SwitchFieldProps {
   readonly data?: DataAttributes;
 }
 
-// Interruptor: se aplica al pulsarlo, sin Guardar.
 export function SwitchField({ checked, onChange, ariaLabel, disabled = false, data }: SwitchFieldProps): React.JSX.Element {
   return (
     <button
@@ -296,7 +291,6 @@ interface RangeFieldProps {
   readonly disabled?: boolean;
 }
 
-// Deslizador con su valor formateado al lado.
 export function RangeField({ value, min, max, step, format, onChange, ariaLabel, disabled = false }: RangeFieldProps): React.JSX.Element {
   return (
     <div className="flex items-center gap-[12px]">
@@ -325,7 +319,7 @@ const NOTE_CLASS: Readonly<Record<NoteKind, string>> = {
 };
 const NOTE_ICON: Readonly<Record<NoteKind, IconName>> = { info: 'info', warn: 'warning', err: 'error' };
 
-// Aviso en una caja: informativo, de cuidado o de error (este último se anuncia como alerta).
+// El de error se anuncia como alerta.
 export function Note({ kind, children, actions }: { readonly kind: NoteKind; readonly children: React.ReactNode; readonly actions?: React.ReactNode }): React.JSX.Element {
   return (
     <div
@@ -339,7 +333,6 @@ export function Note({ kind, children, actions }: { readonly kind: NoteKind; rea
   );
 }
 
-// Lo que no se puede editar aquí, con el candado y dónde sí se edita.
 export function LockNote({ children }: { readonly children: React.ReactNode }): React.JSX.Element {
   return (
     <div className={`flex items-start gap-[8px] ${HINT_CLASS}`}>

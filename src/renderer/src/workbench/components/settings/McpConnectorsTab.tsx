@@ -10,9 +10,6 @@ import { McpAuthActions } from './McpAuthActions';
 import { BUTTON_CLASS, Note, SettingsField, SettingsGroup, SwitchField } from './SettingsKit';
 import { useT } from '../../../i18n/uiLanguage';
 
-// Pestaña «Conectores»: lo que puede usar cada proveedor y cuenta, venga de donde venga. Un grupo por cuenta de Claude
-// (sus conectores de claude.ai, plugins, extensiones y «Claude in Chrome»), las Apps de ChatGPT de las cuentas de Codex
-// y una nota de agy, que no expone ninguno.
 
 const TONE_DOT: Readonly<Record<McpTone, string>> = {
   ok: 'bg-mg-diff-add',
@@ -91,8 +88,7 @@ function ClaudeAccountGroup({ group }: { readonly group: McpConnectorGroup }): R
   );
 }
 
-// Un conector: nombre, tipo (y su marca de Escritorio o la autorización individual) a la izquierda; a la derecha, su
-// estado y, si pide autorizar, «Conectar». Conserva los atributos que mide verify:gui.
+// Conserva los atributos que mide verify:gui.
 function ConnectorField({ row, accountId }: { readonly row: McpConnectorRow; readonly accountId: string }): React.JSX.Element {
   const t = useT();
   const { chip, individualAuth } = connectorColumns(row.kind);
@@ -112,8 +108,7 @@ function ConnectorField({ row, accountId }: { readonly row: McpConnectorRow; rea
   );
 }
 
-// Las Apps de ChatGPT de cada cuenta de suscripción de Codex: lo que devuelve su app-server al consultar. Una cuenta de
-// clave de API no las tiene.
+// Las Apps de ChatGPT salen del app-server de cada cuenta de suscripción de Codex; una de clave de API no las tiene.
 function CodexApps(): React.JSX.Element {
   const accounts = useWorkbenchStore((s) => s.accounts);
   const results = useCodexAppsStore((state) => state.results);
