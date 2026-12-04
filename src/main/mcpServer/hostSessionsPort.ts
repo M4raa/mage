@@ -1,4 +1,4 @@
-import { isAbsolute, resolve } from 'node:path';
+import { isAbsolute } from 'node:path';
 import { buildUpdatedInput, parseAskUserQuestion } from '@shared/askUserQuestion';
 import type { AskQuestion } from '@shared/askUserQuestion';
 import type { PendingRequest, SendReceipt } from '@shared/coordination';
@@ -41,7 +41,8 @@ export interface HostSessionsPortDeps {
   readonly coordinator: Pick<SessionCoordinator, 'subscribe' | 'snapshot' | 'send' | 'interrupt' | 'answerPermission' | 'announce' | 'ownerOf'>;
   // Cuentas de Claude y Codex de Mage (también las de API).
   readonly accounts: () => readonly { readonly id: string; readonly provider: string }[];
-  readonly projects: () => readonly { readonly id: string; readonly cwd: string | null }[];
+  // Los proyectos del usuario con las conversaciones que guarda cada uno (`chatProjects` de los ajustes).
+  readonly projects: () => readonly { readonly id: string; readonly sessionIds: readonly string[] }[];
   // Lanza por la frontera del host (`resolveHostLaunchParams` + `launchHostSession(…, 'mcp', createdBy)`); devuelve el sessionId.
   // `title` es el nombre de la subsesión (el que dio la creadora, o la primera línea del prompt).
   // Con `resumeSessionId` reanuda esa conversación (`--resume`) en vez de abrir una nueva.
@@ -83,10 +84,20 @@ export class HostSessionsPort implements MageSessionsPort {
   async resolveCreationTarget(input: CreationRequest): Promise<CreationTarget> {
     const { provider, accountId, cwd } = input;
     if (!isAbsolute(cwd)) throw new MagePolicyError(`invalid_cwd: ${cwd}`);
-    const target = path(cwd);
-    // Igualdad exacta de ruta, sin mayúsculas/minúsculas de Windows ni enlaces.
-    const project = this.deps.projects().find((candidate) => candidate.cwd !== null && path(candidate.cwd) === target);
-    return { projectId: project?.id ?? NO_PROJECT_ID, accountId: this.pickAccount(provider, accountId), provider, cwd };
+    return { projectId: this.creatorProjectId(), accountId: this.pickAccount(provider, accountId), provider, cwd };
+  }
+
+  // Una subsesión es del proyecto de su creadora, no del de su carpeta. La creadora está en un proyecto si este guarda
+  // su conversación o su sesión viva (en Codex, lo que se guarda al arrancar es la sesión de Mage); si es a su vez una
+  // subsesión, se queda con el que heredó, mientras ese proyecto exista.
+  private creatorProjectId(): string {
+    const { caller, log } = this.deps;
+    const projects = this.deps.projects();
+    const own = projects.find((project) => project.sessionIds.includes(caller.conversationId) || project.sessionIds.includes(caller.sessionId));
+    if (own !== undefined) return own.id;
+    const inherited = log.get(caller.conversationId)?.child.projectId;
+    const stillExists = inherited !== undefined && projects.some((project) => project.id === inherited);
+    return stillExists ? inherited : NO_PROJECT_ID;
   }
 
   // Sin modelo o sin esfuerzo, y con el usuario delante, la sesión no arranca: espera a su tarjeta «Lanzar».
@@ -465,7 +476,6 @@ function launchFailed(error: unknown): MagePolicyError {
   return new MagePolicyError(`launch_failed: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
 }
 
-const path = (value: string): string => resolve(value);
 const titleOf = (prompt: string): string => (prompt.split('\n')[0] ?? '').trim().slice(0, MAX_SESSION_TITLE_CHARS);
 function isQuestionPermission(pending: PendingRequest): pending is PendingRequest & { kind: 'permission' } {
   return pending.kind === 'permission' && parseAskUserQuestion(pending.request.input) !== null;
