@@ -190,7 +190,7 @@ export interface CommonWritePlan {
 }
 
 // El texto que se va a escribir, con sus valores ya en la boveda. Sin boveda usable (null) se escribe tal
-// cual: los valores se quedan en claro, como antes, y la seccion MCP lo avisa.
+// cual: los valores se quedan en claro y la seccion MCP lo avisa.
 export function storeCommonValues(text: string, vault: CommonSecretVault | null, newId: () => string): CommonWritePlan {
   if (vault === null) return { text, created: [] };
   const { root, created } = externalize(parseCommonRoot(text), vault, newId);

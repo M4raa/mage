@@ -1,13 +1,10 @@
-// Jump list de Windows (Ronda 3, item 10: "clic derecho en el icono de la app -> recientes y cuentas
-// mas usadas"). Modulo PURO: no importa `electron` ni toca el FS, asi que las dos decisiones que
-// importan —que entra en la lista y en que orden, y como se vuelve a leer el clic— se prueban sin
-// arrancar la app. `main/index.ts` recoge los datos, llama aqui y pasa el resultado a `app.setJumpList`.
+// Jump list de Windows (recientes y cuentas mas usadas). Modulo puro: `main/index.ts` recoge los datos,
+// llama aqui y pasa el resultado a `app.setJumpList`.
 
 import { isPlaceholderTitle } from '@shared/conversationTitle';
 import type { Translate } from '@shared/i18n/translator';
 
-// Forma de los items que acepta Electron (subconjunto que usamos: solo tareas). Se declara aqui en vez
-// de importar los tipos de electron para que este modulo siga siendo puro y testeable en Node.
+// Forma de los items que acepta Electron (solo tareas), declarada aqui para no importar `electron`.
 export interface JumpListTask {
   readonly type: 'task';
   readonly program: string;
@@ -37,13 +34,11 @@ export interface JumpListConversation {
 export interface JumpListSource {
   readonly accounts: readonly JumpListAccount[];
   readonly conversations: readonly JumpListConversation[];
-  // `accountId` de cada pestaña abierta/persistida. Es la unica señal de "cuenta mas usada" que existe
-  // hoy: AccountInfo no lleva ningun contador de uso.
+  // `accountId` de cada pestaña abierta o persistida: la señal de «cuenta mas usada».
   readonly tabAccountIds: readonly string[];
 }
 
-// Banderas con las que la jump list relanza Mage. La instancia unica (grupo G) hace que ese segundo
-// proceso se rinda y mande su argv a la que ya esta viva, que es quien las interpreta.
+// Banderas con las que la jump list relanza Mage: la instancia unica hace que ese proceso mande su argv a la viva.
 export const JUMP_LIST_ACCOUNT_FLAG = '--mage-account=';
 export const JUMP_LIST_SESSION_FLAG = '--mage-session=';
 
@@ -53,12 +48,11 @@ const MAX_TITLE_CHARS = 60;
 
 export interface JumpListRequest {
   readonly accountDir: string;
-  // Ausente => "abrir una conversacion NUEVA en esa cuenta" (item de la categoria Cuentas).
+  // Ausente: abrir una conversacion nueva en esa cuenta.
   readonly sessionId?: string;
 }
 
-// Relee la peticion desde el argv del proceso relanzado. Devuelve null si no hay ninguna bandera
-// nuestra (arranque normal del usuario) o si viene una sesion sin cuenta, que no se puede resolver.
+// Relee la peticion desde el argv. `null` si no hay bandera nuestra o si viene una sesion sin cuenta.
 export function parseJumpListArgs(argv: readonly string[]): JumpListRequest | null {
   const accountDir = valueOfFlag(argv, JUMP_LIST_ACCOUNT_FLAG);
   if (accountDir === null) return null;
@@ -73,13 +67,12 @@ function valueOfFlag(argv: readonly string[], flag: string): string | null {
   return value.length === 0 ? null : value;
 }
 
-// Cuentas ordenadas por USO (nº de pestañas que las referencian) y, a igualdad, por su orden de
-// descubrimiento — que es estable y es el que fija su acento de color.
+// Cuentas ordenadas por uso (nº de pestañas) y, a igualdad, por su orden de descubrimiento.
 export function accountsByUsage(
   accounts: readonly JumpListAccount[],
   tabAccountIds: readonly string[],
 ): readonly JumpListAccount[] {
-  const usage = new Map<string, number>(); // indexado: O(1) por cuenta en vez de un filter por cada una
+  const usage = new Map<string, number>();
   for (const id of tabAccountIds) usage.set(id, (usage.get(id) ?? 0) + 1);
   return accounts
     .map((account, index) => ({ account, index, uses: usage.get(account.configDir) ?? 0 }))
@@ -87,8 +80,7 @@ export function accountsByUsage(
     .map((entry) => entry.account);
 }
 
-// Las dos categorias de la jump list. Vacias las que no tengan nada: Windows no pinta una categoria
-// sin items, y devolver [] borra la lista entera (que es justo lo que se quiere sin datos).
+// Las dos categorias de la jump list; las vacias se omiten (devolver [] borra la lista entera).
 export function buildJumpListCategories(source: JumpListSource, program: string, translate: Translate): readonly JumpListCategory[] {
   const categories: JumpListCategory[] = [];
 
@@ -127,8 +119,7 @@ export function buildJumpListCategories(source: JumpListSource, program: string,
   return categories;
 }
 
-// `--flag=valor` con el valor entrecomillado: los configDir y los titulos llevan espacios a menudo, y
-// sin comillas Windows partiria el argumento en varios.
+// `--flag=valor` con el valor entrecomillado: sin comillas Windows parte en varios los configDir y titulos con espacios.
 function quoted(flag: string, value: string): string {
   return `${flag}"${value.replace(/"/g, '')}"`;
 }

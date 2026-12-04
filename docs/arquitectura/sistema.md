@@ -401,6 +401,23 @@ arranque y cada 6 h; `nextUpdateState` calcula el estado que se difunde a todas 
   `activate` solo trae la principal si no queda ninguna a la vista.
 - En desarrollo no se pasa `refreshSession` al servicio de uso ni a los artifacts: dev no añade otro renovador de tokens sobre los
   tokens de HOME compartidos con la instalada.
+- **Una instancia, N ventanas:** lo que vive en `main` (ajustes, temas, permisos, cuentas, sesiones) es común; por ventana solo cambian
+  el workspace del renderer (`workspace-state.json` en la principal y `workspace-state-<windowId>.json` en las demás) y la disposición
+  de paneles (`panels-layout*.json`). El id es estable (se reasigna el hueco libre más bajo) y cada ventana recupera lo suyo sin dejar
+  ficheros huérfanos. `main` identifica a quien habla por su `webContents`, nunca por un id que mande el renderer. `createWorkbenchWindow` es la
+  única fábrica de ventanas del workbench, así que todas comparten las mismas `webPreferences`.
+- **Jump list de Windows:** se refresca al arrancar y al recuperar el foco, nunca al guardar el estado del workspace (ese guardado se
+  dispara en cada cambio de pestaña, modelo o carpeta y el escaneo del disco es síncrono: 319 ms de `main` bloqueado por cambio de
+  pestaña, medido). Las cuentas comparten `projects/` por junction, así que se resuelve la ruta real y no se escanea dos veces la misma
+  (con 4 cuentas se repetía 3/4 del trabajo). El argv del clic viene de fuera: la cuenta se valida antes de escanear su carpeta.
+- **Rutas fuera del cwd sin pregunta:** solo `plans/`, la memoria (`projects/<slug>/memory/`) y el scratchpad del CLI, ancladas por
+  estructura y nunca por prefijo ni el config dir entero (ahí vive `.credentials.json`); el resto de rutas fuera de la carpeta exige
+  la aprobación del usuario por fichero y por ejecución.
+- **Opacidad de fondo:** en Windows 11 se activa el acrílico del sistema y el fondo de la ventana pasa a transparente; sin material detrás
+  el alfa del renderer sería alfa sobre negro. `setBackgroundMaterial` no existe en macOS/Linux (el equivalente, `vibrancy`, no se ha verificado).
+- **Frontera de confianza en el lanzamiento:** `launchSession` valida carpeta de confianza y cuenta en el único punto por el que pasan todos
+  los arranques (pestaña nueva, `--resume`, restaurar el workspace, dividir el panel); el renderer pregunta antes solo para enseñar un diálogo.
+  Sin esa validación de la cuenta, un `accountDir` arbitrario correría un CLI contra un config dir ajeno, con sus credenciales y hooks.
 
 ## Cómo se prueba
 

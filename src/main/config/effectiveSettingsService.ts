@@ -2,14 +2,14 @@ import { join } from 'node:path';
 import { z } from 'zod';
 import type { EffectiveSettings, HookEntry, PermissionRule, SettingsOrigin } from '@shared/ipc';
 
-// Hooks y reglas de permisos EFECTIVOS de una conversacion (2.9.b), leidos de las CUATRO fuentes que el
+// Hooks y reglas de permisos efectivos de una conversacion, leidos de las cuatro fuentes que el
 // CLI mezcla:
 //   - `<configDir>/settings.json`            -> la cuenta
 //   - `<cwd>/.claude/settings.json`          -> el proyecto (versionado)
-//   - `<cwd>/.claude/settings.local.json`    -> el proyecto, local y NO versionado (2.3b)
-//   - `settings-common.json` de Mage         -> la config compartida entre cuentas (D1)
+//   - `<cwd>/.claude/settings.local.json`    -> el proyecto, local y NO versionado
+//   - `settings-common.json` de Mage         -> la config compartida entre cuentas
 //
-// La local se añadio con el panel de Permisos del chat (2.3b): es donde el CLI escribe las reglas que el
+// La local es donde el CLI escribe las reglas que el
 // usuario acepta con su propio "always allow", asi que sin ella el panel enseñaba una lista vacia
 // mientras el agente dejaba de preguntar — la peor combinacion posible.
 //
@@ -17,8 +17,7 @@ import type { EffectiveSettings, HookEntry, PermissionRule, SettingsOrigin } fro
 // CONCATENAN entre fuentes, no se pisan. Por eso la vista muestra la UNION etiquetada con su origen y
 // nunca finge una precedencia que el CLI no aplica.
 //
-// Solo `mageCommon` es EDITABLE desde Mage: los otros dos ficheros son del usuario y del proyecto, y
-// Mage no los reescribe (misma politica que ya declara la seccion MCP y conectores).
+// Solo `mageCommon` es editable desde Mage: los demas ficheros son del usuario y del proyecto.
 
 export interface EffectiveSettingsDeps {
   readonly exists: (path: string) => boolean;

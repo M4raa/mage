@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import type { McpLiveStatus, McpStatusByAccount, McpStatusCache } from '@shared/mcp';
 
-// Ultimo estado de los MCP de cada cuenta con su fecha (decision C3-e), en `userData/mcp-status-cache.json`.
+// Ultimo estado de los MCP de cada cuenta con su fecha, en `userData/mcp-status-cache.json`.
 // Asi los conectores se ven sin sondear al abrir Mage. Solo nombre, estado y scope: NUNCA `config`
 // (en los remotos trae `headers`). PURO.
 

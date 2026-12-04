@@ -1,14 +1,9 @@
-// Nucleo COMPARTIDO de los resolutores de binario por SO (I9): antes de este
-// modulo, `claudeBinaryResolver.ts` y `agyBinaryResolver.ts` repetian a mano el mismo bucle
-// "candidatas por SO -> primera que exista". Deliberadamente NO se unifica lo que SI difiere entre
-// los dos (que hacer si ninguna candidata existe: Claude confia en el PATH sin comprobarlo, `agy`
-// exige verificarlo de verdad porque la UI necesita poder decir "no esta instalado") — eso sigue
-// siendo decision de cada resolutor, no de este modulo.
+// Nucleo comun de los resolutores de binario. Que hacer si ninguna candidata existe (Claude confia en el
+// PATH; `agy` y `codex` lo verifican) lo decide cada resolutor.
 
 import type { LogFn } from '../debug/logBus';
 
-// Primera ruta de la lista que EXISTE de verdad, o null si ninguna. Puro: no decide que hacer con el
-// resultado (fallback ciego, comprobar el PATH, lanzar...).
+// Primera ruta de la lista que existe, o null.
 export function firstExistingPath(candidates: readonly string[], fileExists: (path: string) => boolean): string | null {
   for (const candidate of candidates) {
     if (fileExists(candidate)) return candidate;
@@ -16,7 +11,7 @@ export function firstExistingPath(candidates: readonly string[], fileExists: (pa
   return null;
 }
 
-// Cómo lanzar `<binario> <args>`: el comando, sus argumentos y lo que hay que AÑADIR al entorno ya saneado.
+// Cómo lanzar `<binario> <args>`: el comando, sus argumentos y lo que se añade al entorno ya saneado.
 export interface AgentSpawnCommand {
   readonly command: string;
   readonly args: readonly string[];
@@ -37,9 +32,9 @@ export interface ScriptOverrideContext {
   readonly resolve: (override: string | undefined) => string;
 }
 
-// Con la app SIN empaquetar, un override que es un script de Node se lanza con el Node de Electron
-// (`ELECTRON_RUN_AS_NODE`): así verify:gui y los tests ponen un servidor falso en lugar del CLI. Con la app EMPAQUETADA se
-// ignora con aviso y se usa el resolutor normal: una variable de entorno nunca hace que el Mage instalado ejecute un script.
+// Sin empaquetar, un override que es un script de Node se lanza con el Node de Electron (`ELECTRON_RUN_AS_NODE`) y
+// permite poner un servidor falso en lugar del CLI. Empaquetada se ignora con aviso: una variable de entorno nunca
+// hace que el Mage instalado ejecute un script.
 export function spawnWithScriptOverride(context: ScriptOverrideContext): AgentSpawnCommand {
   const { override, args } = context;
   if (!isNodeScript(override)) return { command: context.resolve(override), args, env: {} };

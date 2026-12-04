@@ -18,7 +18,7 @@ describe('UiLanguageService', () => {
   });
 
   it('current_sinNadaGuardado_heredaLaPreferenciaInicial', () => {
-    // U3: lo elegido en el instalador se hereda SOLO si el usuario no ha guardado nada.
+    // Lo elegido en el instalador se hereda solo si el usuario no ha guardado nada.
     expect(new UiLanguageService(deps({ initialPreference: () => 'en' })).current().language).toBe('en');
   });
 

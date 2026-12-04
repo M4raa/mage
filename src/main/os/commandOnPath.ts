@@ -2,9 +2,8 @@ import { spawnSync } from 'node:child_process';
 import { accessSync, constants as fsConstants, statSync } from 'node:fs';
 import { delimiter, join } from 'node:path';
 
-// ¿Está este comando en el PATH? Un solo sitio para todo main (editores, shells, CLI de agentes, gh, git, el llavero).
-// En POSIX se recorre el PATH a mano: `which` no viene en todas las distribuciones (Arch no lo trae, medido en F2.7) y
-// sin él todo salía «no está», incluida la detección de los CLI (H2 de la devolución 17). En Windows se usa `where`,
+// ¿Está este comando en el PATH? Un solo sitio para todo main. En POSIX se recorre el PATH a mano: `which` no
+// viene en todas las distribuciones (Arch no lo trae) y sin él todo saldría «no está». En Windows se usa `where`,
 // que ya resuelve PATHEXT (`code` → `code.cmd`).
 
 const WHERE_TIMEOUT_MS = 5_000;

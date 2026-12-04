@@ -12,8 +12,7 @@ export interface LinkStat {
   isDirectory(): boolean;
 }
 
-// Log inyectado: subconjunto de LogFn (debug/logBus) para no acoplar este servicio al LogBus. Su
-// razon de ser es que una divergencia de enlaces NUNCA sea silenciosa (ver createDirLink).
+// Log inyectado: una divergencia de enlaces nunca debe ser silenciosa (ver createDirLink).
 export type LinkLogFn = (level: 'warn' | 'error', message: string) => void;
 
 // Dependencias inyectables -> testable sin tocar el FS/SO real.
@@ -29,23 +28,14 @@ export interface LinkDeps {
   readonly log: LinkLogFn;
 }
 
-// Encapsula la diferencia de SO para enlaces de directorio: junction en Windows (NO requiere admin),
-// symlink 'dir' en POSIX. Ningun otro modulo conoce esta diferencia (invariante multiplataforma).
+// Enlaces de directorio: junction en Windows (sin admin), symlink 'dir' en POSIX. Ningun otro modulo conoce la diferencia.
 export class LinkService {
   constructor(private readonly deps: LinkDeps) {}
 
-  // Crea un enlace de directorio link -> target. Crea `target` si falta. Idempotente. Devuelve el
-  // estado en que queda `link` para que el llamador pueda decidir.
-  //
-  // CRITICO: clasifica con classifyLink, NO con `exists`. `existsSync` SIGUE el enlace, asi que
-  // devuelve true tanto para un junction vivo como para el directorio REAL que lo reemplazo — y una
-  // sesion del CLI en marcha convierte estos enlaces en directorios reales (fallo observado y
-  // reproducible). Con `exists` ese estado no se detectaba NUNCA y la carpeta dejaba de compartirse
-  // en silencio para siempre.
-  //
-  // Ante un dir real NO se converge automaticamente (mover contenido bajo una sesion viva que esta
-  // escribiendo ahi es peor que la divergencia): se hace OBSERVABLE con las dos rutas y se devuelve
-  // el veredicto. La convergencia es una decision explicita del llamador o del usuario.
+  // Crea un enlace de directorio link -> target (crea `target` si falta; idempotente) y devuelve en que
+  // estado queda `link`. Clasifica con classifyLink y no con `exists`: `existsSync` sigue el enlace y no
+  // distingue un junction vivo del directorio real que lo reemplazo (lo hace una sesion del CLI en marcha).
+  // Ante un dir real no converge: mover contenido bajo una sesion viva es peor; lo registra con las dos rutas.
   createDirLink(target: string, link: string): LinkKind {
     if (target.length === 0 || link.length === 0) {
       throw new Error(`Enlace invalido: target="${target}" link="${link}"`);
@@ -65,9 +55,7 @@ export class LinkService {
       );
       return 'private';
     }
-    // 'missing' cubre dos cosas: ausente de verdad, o presente pero NO directorio (classifyLink solo
-    // reconoce dirs). Un fichero donde deberia ir la carpeta compartida es un estado corrupto: se
-    // lanza con la ruta en vez de dejar que el symlink falle con un EEXIST sin contexto.
+    // 'missing' tambien cubre un fichero donde deberia ir la carpeta: estado corrupto, se lanza con la ruta.
     if (this.deps.exists(link)) {
       throw new UserFacingError(localized('errors.os.linkNotDirectory', { link, target }));
     }
@@ -76,12 +64,8 @@ export class LinkService {
     return 'link';
   }
 
-  // Borra un enlace de directorio SIN seguir al target: symlink -> unlink; junction (dir en Windows)
-  // -> rmdir (quita solo el enlace, no el contenido compartido). Idempotente: si no existe, no hace
-  // nada. CRITICO en dos sentidos: (1) no borrar por error los datos compartidos (projects/sessions/
-  // ...); (2) si la carpeta NO es un enlace sino un directorio PRIVADO real (el junction nunca se creo
-  // o fue reemplazado por datos propios de la cuenta), NO tocarla: un `rmdir` sobre un dir poblado da
-  // ENOTEMPTY. Se deja para que el borrado recursivo de la cuenta (rmrf) la elimine con lo demas.
+  // Borra un enlace de directorio sin seguir al target (symlink -> unlink; junction -> rmdir). Idempotente.
+  // Si la carpeta es un directorio privado real no la toca: el borrado recursivo de la cuenta la elimina.
   removeDirLink(link: string): void {
     if (this.classifyLink(link) !== 'link') return; // 'missing' o 'private': no es un enlace, no tocar
     let stat: LinkStat;
@@ -94,14 +78,11 @@ export class LinkService {
       this.deps.unlink(link); // symlink POSIX
       return;
     }
-    // Junction de Windows (aparece como directorio, pero classifyLink ya confirmo que es un enlace):
-    // rmdir elimina el reparse-point sin recursar al target compartido.
+    // Junction de Windows: rmdir quita el reparse-point sin recursar al target compartido.
     this.deps.rmdir(link);
   }
 
-  // Un enlace VIVO puede apuntar al sitio equivocado (p.ej. quedo de una version anterior del
-  // layout): classifyLink lo daria por bueno. Misma clase de fallo que el dir real, asi que tampoco
-  // puede ser silencioso. No se re-enlaza aqui: solo se reporta con las dos rutas.
+  // Un enlace vivo puede apuntar al sitio equivocado y classifyLink lo daria por bueno: se reporta con las dos rutas, sin re-enlazar.
   private warnIfWrongTarget(target: string, link: string): void {
     let resolvedLink: string;
     let resolvedTarget: string;
@@ -140,8 +121,7 @@ export class LinkService {
   }
 }
 
-// Deps con el FS/SO real. El log se INYECTA (no hay default silencioso): el llamador decide por
-// donde sale una divergencia — en la app, el LogBus.
+// Deps con el FS/SO real. El log se inyecta: no hay valor por defecto silencioso.
 export function defaultLinkDeps(log: LinkLogFn): LinkDeps {
   return {
     log,

@@ -37,7 +37,7 @@ describe('executableFileCheck', () => {
   });
 });
 
-// H2 de la devolución 17: en Arch no hay `which`, y con él todo salía «no está». En POSIX se recorre el PATH.
+// En Arch no hay `which`: en POSIX se recorre el PATH a mano.
 describe('commandOnPathCheck', () => {
   const linux = (executables: readonly string[], where = (): boolean => { throw new Error('no debía llamar a where'); }): CommandLookupDeps => ({
     platform: 'linux',

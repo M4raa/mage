@@ -4,8 +4,7 @@ import { localized, UserFacingError, wrapError, type LocalizedText } from '@shar
 import type { McpScope, McpUserConfigField, McpUserConfigType, McpUserConfigValue } from '@shared/mcp';
 import { secretRef, secretVarName, type ResolvedStdioServer } from './mcpResolved';
 
-// Extensiones `.mcpb`/`.dxt` de Mage (decision C3-a: Mage las descomprime y las pasa como un servidor
-// mas). PURO: manifest, ajustes y resolucion de variables. El FS vive en `mcpExtensionService.ts`.
+// Extensiones `.mcpb`/`.dxt` de Mage (Mage las descomprime y las pasa como un servidor mas). Puro: manifest, ajustes y resolucion de variables. El FS vive en `mcpExtensionService.ts`.
 //
 // Formato medido en la extension HuginnDB de Claude Desktop 2.16120.0 (`manifest_version` 0.3) y en el
 // esquema publico MCPB: `server.mcp_config` con `${__dirname}`, `${/}`, `${HOME}` y `${user_config.*}`,

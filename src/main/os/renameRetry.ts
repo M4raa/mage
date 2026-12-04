@@ -1,8 +1,7 @@
-// Rename con reintento ante el bloqueo transitorio de Windows (H1 de la devolución 17). En Windows, sustituir un
-// fichero con `rename` falla con EPERM (o EBUSY) si otro proceso lo tiene abierto en ese instante para leerlo: medido
-// por dirección con dos procesos Node, el escritor falló en ~45 % de los intentos y el lector nunca. Quien lee lo tiene
-// abierto microsegundos, así que unos pocos reintentos cortos bastan. Es síncrono porque lo son sus llamantes
-// (`writeAtomic` y el latido de los locks); la espera máxima total es (RENAME_ATTEMPTS - 1) × RENAME_RETRY_DELAY_MS.
+// Rename con reintento ante el bloqueo transitorio de Windows: sustituir un fichero falla con EPERM o EBUSY si otro
+// proceso lo tiene abierto para leerlo (medido con dos procesos Node: el escritor falló en ~45 % de los intentos).
+// Quien lee lo tiene microsegundos, así que bastan unos reintentos cortos. Es síncrono porque lo son sus llamantes
+// (`writeAtomic` y el latido de los locks).
 
 import { UserFacingError, wrapError } from '@shared/i18n/localizedText';
 

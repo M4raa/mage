@@ -1,18 +1,7 @@
-// Cableado del auto-update (B2). Aqui vive TODO lo que toca Electron/red/timers; la decision de si
-// toca comprobar, el texto de cada log y el estado que ve el usuario estan en updatePolicy.ts (puro y
-// con tests).
-//
-// Lo que ve el usuario (grupo B de la 0.1.2): main calcula el estado (`nextUpdateState`) y lo DIFUNDE a
-// todas las ventanas (indicador de la barra de estado); al quedar lista una version nueva pide el
-// dialogo propio a la ventana ENFOCADA, y si no hay ninguna (Mage en el tray o en segundo plano) espera
-// a que alguna recupere el foco. Nada se pinta fuera de Mage. `quitAndInstall` sigue aqui, en main.
-//
-// El updater NO se instancia si la app no esta empaquetada: en dev no existe app-update.yml y
-// electron-updater lanza al primer acceso.
-//
-// ponytail: sin opt-out del usuario, sin canal beta y sin barra de progreso de la descarga. Techo: el
-// que no quiera actualizarse no tiene interruptor (habria que añadir un ajuste a AppSettings y
-// pasarlo a startAutoUpdate); para un canal beta basta `autoUpdater.channel`/`allowPrerelease`.
+// Cableado del auto-update: lo que toca Electron, red y timers. La decision de comprobar, el texto de cada log y
+// el estado que ve el usuario estan en updatePolicy.ts. main difunde el estado a todas las ventanas y pide el
+// dialogo a la enfocada (o espera a que alguna recupere el foco). El updater no se instancia sin empaquetar:
+// sin app-update.yml electron-updater lanza al primer acceso. ver docs/arquitectura/sistema.md#auto-update
 
 import { app } from 'electron';
 import type { AppUpdater } from 'electron-updater';
@@ -31,7 +20,7 @@ import {
   type UpdateEvent,
 } from './updatePolicy';
 
-// Lo que el updater necesita de las ventanas, inyectado desde index.ts.
+// Lo que el updater necesita de las ventanas.
 export interface UpdateUi {
   // A todas las ventanas: el estado cambio.
   readonly broadcast: (state: UpdateState) => void;
@@ -39,17 +28,10 @@ export interface UpdateUi {
   readonly promptFocused: (version: string) => boolean;
 }
 
-// Estado de la unica instancia del updater del proceso. Module-level a proposito: el `autoUpdater` de
-// electron-updater YA es un singleton de modulo, asi que una clase con su estado solo añadiria una
-// capa que no puede tener dos instancias.
-// ponytail: si la descarga se queda colgada sin emitir ni 'update-downloaded' ni 'error', checkInFlight
-// se queda en true y no se vuelve a comprobar hasta reiniciar Mage. Techo aceptado (electron-updater
-// emite 'error' en todos los fallos que se han visto); si aparece, poner un plazo maximo al "en vuelo".
-// `electron-updater` se carga en DIFERIDO (P13). El import estatico metia el paquete y su cierre
-// transitivo (semver, lodash, js-yaml) en el bundle de main: medido reconstruyendo sin el, 945 kB
-// -> 373 kB, o sea el 60 % del bundle. Y se parseaba SIEMPRE, incluso en dev, donde `decideCheck`
-// sale por `!app.isPackaged` sin usarlo para nada, y en produccion, donde la primera comprobacion no
-// ocurre hasta 20 s despues de arrancar. Se resuelve una sola vez, detras de la guarda de politica.
+// Estado del updater del proceso, a nivel de modulo porque `autoUpdater` ya es un singleton. Si una descarga
+// se cuelga sin emitir nada, `checkInFlight` queda en true hasta reiniciar (techo asumido, ver docs).
+// `electron-updater` se carga en diferido, detras de la guarda de politica: el import estatico sumaba el 60 % del
+// bundle de main (945 kB → 373 kB medidos).
 let updaterPromise: Promise<AppUpdater> | null = null;
 
 function updater(): Promise<AppUpdater> {
@@ -57,7 +39,7 @@ function updater(): Promise<AppUpdater> {
   return updaterPromise;
 }
 
-// El cableado de listeners (asincrono por el import diferido): una comprobacion manual lo espera.
+// Cableado de listeners (asincrono por el import diferido): una comprobacion manual lo espera.
 let wiring: Promise<void> | null = null;
 let checkInFlight = false;
 let lastCheckAtMs: number | null = null;
@@ -67,7 +49,7 @@ let pendingPromptVersion: string | null = null;
 let ui: UpdateUi | null = null;
 let log: LogFn = () => undefined;
 
-// Arranca el auto-update. Idempotente por llamada del arranque: se invoca una vez desde whenReady.
+// Arranca el auto-update; se invoca una vez desde whenReady.
 export function startAutoUpdate(baseLog: LogFn, updateUi: UpdateUi): void {
   log = mirrorToConsole(baseLog);
   ui = updateUi;
@@ -79,9 +61,8 @@ export function startAutoUpdate(baseLog: LogFn, updateUi: UpdateUi): void {
   wiring = wireUpdater();
 }
 
-// «Buscar actualizaciones» del usuario (F1.3, #15): ignora el intervalo de 6 h pero no duplica una
-// comprobacion en vuelo. El resultado llega a TODAS las ventanas por el mismo `broadcast`. En dev no hay
-// updater: se dice en el estado en vez de no hacer nada.
+// «Buscar actualizaciones» del usuario: ignora el intervalo de 6 h pero no duplica una comprobacion en vuelo.
+// Sin empaquetar no hay updater: se dice en el estado en vez de no hacer nada.
 export async function checkForUpdatesNow(): Promise<void> {
   if (!app.isPackaged) {
     report({ kind: 'error', message: renderForLog(DEV_UPDATE_TEXT), text: DEV_UPDATE_TEXT });
@@ -94,7 +75,7 @@ export async function checkForUpdatesNow(): Promise<void> {
 
 const DEV_UPDATE_TEXT: LocalizedText = localized('app.update.devNoCheck');
 
-// Para una ventana que carga tarde (o se recarga): el estado de ahora.
+// Estado actual, para una ventana que carga tarde o se recarga.
 export function getUpdateState(): UpdateState {
   return updateState;
 }
@@ -105,9 +86,8 @@ export function flushPendingUpdatePrompt(): void {
   if (ui.promptFocused(pendingPromptVersion)) pendingPromptVersion = null;
 }
 
-// «Reiniciar ahora» del dialogo o del indicador. Solo con una actualizacion descargada: lo demas lanza
-// con el estado recibido. isSilent=false: el instalador NSIS muestra su progreso. isForceRunAfter=true:
-// relanzar Mage. `quitAndInstall` pasa por `before-quit`, asi que el cierre ya no pregunta.
+// «Reiniciar ahora»: solo con una actualizacion descargada; si no, lanza con el estado recibido. isSilent=false
+// (el instalador NSIS muestra su progreso) e isForceRunAfter=true (relanza Mage). Pasa por `before-quit`.
 export function installUpdate(): void {
   assertInstallable(updateState);
   log('info', 'El usuario acepto reiniciar para actualizar');
@@ -117,10 +97,8 @@ export function installUpdate(): void {
 async function wireUpdater(): Promise<void> {
   const autoUpdater = await updater();
 
-  // Los logs internos de electron-updater bajan a 'debug' (son detalle de protocolo: URLs de
-  // metadatos, progreso de descarga) pero no se tiran a la basura: si un update no llega, es lo unico
-  // que lo explica. Todos pasan por summarizeUpdaterMessage porque los de error traen pegada la
-  // respuesta HTTP completa, cabeceras y Set-Cookie incluidos (medido contra GitHub).
+  // Los logs de electron-updater bajan a 'debug' pero no se tiran: si un update no llega, son lo unico que lo
+  // explica. Pasan por summarizeUpdaterMessage porque los de error traen la respuesta HTTP entera (medido).
   autoUpdater.logger = {
     debug: (message: string) => log('debug', `[updater] ${summarizeUpdaterMessage(message)}`),
     info: (message: string) => log('debug', `[updater] ${summarizeUpdaterMessage(message)}`),
@@ -143,18 +121,14 @@ async function wireUpdater(): Promise<void> {
     report({ kind: 'error', message: error.message });
   });
 
-  // Margen para no competir con el arranque de la ventana; despues, re-comprobacion periodica porque
-  // Mage es residente en el tray y puede pasar dias sin reiniciarse. unref: un timer pendiente no
-  // debe retrasar la salida del proceso.
+  // Margen para no competir con el arranque; despues, re-comprobacion periodica (Mage es residente en el tray).
+  // unref: un timer pendiente no debe retrasar la salida del proceso.
   setTimeout(() => void runCheck(), FIRST_CHECK_DELAY_MS).unref();
   setInterval(() => void runCheck(), MIN_CHECK_INTERVAL_MS).unref();
 }
 
-// El LogBus solo tiene suscriptor en DEV (la ventana de debug), asi que en la app empaquetada —el
-// unico sitio donde el updater corre— sus mensajes no se verian en ningun lado, y "nunca en silencio"
-// dejaria de ser cierto justo donde importa. Se reflejan tambien en la consola del proceso main,
-// visible al arrancar Mage desde una terminal (que es como se diagnostica un update que no llega).
-// No sale nada sensible: versiones, URLs de metadatos publicos y mensajes de error de red.
+// El LogBus solo tiene suscriptor en desarrollo y el updater solo corre empaquetado: se refleja tambien en la
+// consola de main (visible al arrancar desde una terminal). Nada sensible: versiones, URLs publicas y errores de red.
 function mirrorToConsole(baseLog: LogFn): LogFn {
   return (level, message, data) => {
     baseLog(level, message, data);
@@ -162,9 +136,8 @@ function mirrorToConsole(baseLog: LogFn): LogFn {
   };
 }
 
-// Lanza una comprobacion si la politica lo permite. El resultado se observa por los eventos de
-// arriba; aqui solo se marca el "en vuelo" y se recoge el rechazo de la promesa (que duplica el
-// evento 'error', ya reportado: sin este catch seria un unhandledRejection).
+// Lanza una comprobacion si la politica lo permite. Se recoge el rechazo de la promesa (duplica el evento
+// 'error', ya reportado) para que no sea un unhandledRejection.
 async function runCheck(manual = false): Promise<void> {
   const decision = decideCheck({ isPackaged: app.isPackaged, checkInFlight, lastCheckAtMs, nowMs: Date.now(), manual });
   if (!decision.check) {
@@ -181,13 +154,11 @@ async function runCheck(manual = false): Promise<void> {
   });
 }
 
-// Traduce un evento del updater a log + estado; si el estado cambia, lo difunde, y si acaba de quedar
-// lista una version nueva, pide su dialogo.
+// Traduce un evento del updater a log y estado; difunde el cambio y, si queda lista una version, pide su dialogo.
 function report(event: UpdateEvent): void {
   const notice = describeEvent(event);
   log(notice.level, notice.message);
-  // Un evento ilegible (version vacia) no puede tumbar main desde dentro de un listener del updater:
-  // se registra y el estado se queda como estaba.
+  // Un evento ilegible (version vacia) no puede tumbar main desde un listener: se registra y el estado no cambia.
   try {
     applyEvent(event);
   } catch (err) {

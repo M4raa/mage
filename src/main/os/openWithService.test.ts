@@ -262,9 +262,8 @@ describe('OpenWithService.openOutside', () => {
   });
 });
 
-// Fase 9.2: el alta de cuenta abre el login en ventana PRIVADA. Si no la hay, se abre igual en el
-// navegador por defecto y se DEVUELVE 'normal' para que la UI avise: en un navegador con sesion ya
-// iniciada, autorizar da de alta la cuenta equivocada sin que nadie se entere.
+// El alta de cuenta abre el login en ventana privada. Si no la hay, se abre en el navegador por defecto y se
+// devuelve 'normal' para que la UI avise: con una sesion ya iniciada se daria de alta la cuenta equivocada.
 describe('OpenWithService.openPrivate', () => {
   const URL_LOGIN = 'https://claude.com/cai/oauth/authorize?code=true&state=abc';
 

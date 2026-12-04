@@ -1,42 +1,30 @@
-// Terminacion de un proceso hijo Y DE SUS DESCENDIENTES, multiplataforma.
-//
-// Por que existe: en Windows, `ChildProcess.kill()` (y cualquier señal) solo termina el hijo DIRECTO
-// via TerminateProcess — no recorre el arbol. El CLI de Claude spawnea nietos de forma habitual: cada
-// servidor MCP por stdio, cada `Bash` que ejecuta el agente y cada hook (la FASE 0 del grupo G censo un
-// `powershell.exe` a t=1095 ms). Con `child.kill()` a secas esos nietos SOBREVIVEN al cierre de la
-// pestaña y al de la propia app: siguen consumiendo recursos, mantienen abierta la transcripcion y en
-// Windows bloquean el ejecutable (lo que ademas rompe cualquier actualizacion in-place).
-//
-// En Windows la unica forma fiable es `taskkill /PID <pid> /T /F` (`/T` = arbol, `/F` = forzar).
-// En POSIX la señal se propaga al grupo de procesos de un hijo spawneado normalmente, asi que basta
-// con la señal de siempre.
+// Terminacion de un proceso hijo y de sus descendientes. En Windows `kill()` solo termina el hijo directo
+// (los servidores MCP, `Bash` y hooks del CLI sobreviven), asi que se usa `taskkill /PID <pid> /T /F`; en POSIX
+// basta la señal de siempre. ver docs/arquitectura/sistema.md#terminar-procesos-processtree
 
 import { spawn as nodeSpawn } from 'node:child_process';
 
-// Comando de Windows que recorre el arbol. Constante para no repetir el literal.
 const TREE_KILL_COMMAND = 'taskkill';
 const DEFAULT_SIGNAL: NodeJS.Signals = 'SIGTERM';
 
-// Subconjunto de ChildProcess que hace falta aqui. Explicito para poder inyectar un doble en tests sin
-// spawnear nada; `ChildProcessWithoutNullStreams` lo satisface estructuralmente.
+// Subconjunto de ChildProcess necesario aqui, para inyectar un doble en los tests.
 export interface KillableChild {
   readonly pid?: number | undefined;
   kill(signal?: NodeJS.Signals): boolean;
 }
 
-// Handle minimo del proceso lanzado para matar el arbol. Solo interesa enterarse de si fallo.
+// Handle minimo del proceso que mata el arbol: solo interesa si falla.
 export interface KillerHandle {
   on(event: 'error', listener: (err: Error) => void): unknown;
 }
 
 export interface KillTreeDeps {
   readonly platform: NodeJS.Platform;
-  // Lanzador del comando de terminacion (Windows). Array de argumentos y SIN shell a proposito: el pid
-  // es un entero nuestro, pero asi no hay forma de que llegue a un parser de shell aunque un dia lo sea.
+  // Lanzador del comando de terminacion (Windows): argumentos en array y sin shell, para que el pid nunca llegue a un parser.
   readonly spawnKiller: (command: string, args: readonly string[]) => KillerHandle;
 }
 
-// Plan resuelto: QUE hay que hacer para matar el arbol de este pid en este SO. Puro y testeable.
+// Plan puro: que hay que hacer para matar el arbol de este pid en este SO.
 export type KillPlan =
   | { readonly strategy: 'none'; readonly reason: string }
   | { readonly strategy: 'signal'; readonly signal: NodeJS.Signals }
@@ -47,9 +35,8 @@ export type KillPlan =
       readonly fallbackSignal: NodeJS.Signals;
     };
 
-// Decide la estrategia. `pid` invalido -> 'none': un pid ausente significa que el proceso nunca llego a
-// arrancar o ya murio, y uno <= 0 es directamente PELIGROSO en POSIX (`kill(0, sig)` señaliza a TODO el
-// grupo de procesos del llamante, que incluye a Mage).
+// Decide la estrategia. Un `pid` invalido da 'none': ausente es que nunca arranco o ya murio, y <= 0 es
+// peligroso en POSIX (`kill(0, sig)` señaliza a todo el grupo del llamante, Mage incluido).
 export function planKillProcessTree(
   platform: NodeJS.Platform,
   pid: number | undefined | null,
@@ -68,12 +55,10 @@ export function planKillProcessTree(
   };
 }
 
-// Resultado de la terminacion, para poder loguearlo y para que los tests afirmen sobre el camino real.
 export type KillOutcome = 'skipped' | 'tree' | 'signal';
 
-// Mata el proceso y todos sus descendientes. Nunca lanza: se llama desde rutas de cierre (parar una
-// sesion, cerrar la app) donde un throw dejaria a medias el resto de la limpieza. Un proceso que ya
-// murio no es un error.
+// Mata el proceso y sus descendientes. Nunca lanza: se llama desde rutas de cierre donde un throw dejaria
+// a medias la limpieza; un proceso que ya murio no es un error.
 export function killProcessTree(
   child: KillableChild | null | undefined,
   deps: KillTreeDeps,
@@ -88,27 +73,26 @@ export function killProcessTree(
   }
   try {
     const killer = deps.spawnKiller(plan.command, plan.args);
-    // `taskkill` puede no existir (instalaciones recortadas de Windows) o fallar al lanzarse. El error
-    // llega ASINCRONO por el evento 'error', asi que el try/catch por si solo no lo cubre.
+    // `taskkill` puede no existir o fallar al lanzarse; el error llega asincrono por 'error', no por el try/catch.
     killer.on('error', () => sendSignal(child, plan.fallbackSignal));
     return 'tree';
   } catch {
-    // Fallo SINCRONO al lanzar taskkill: al menos matamos el hijo directo, que es lo que hacia antes.
+    // Fallo sincrono al lanzar taskkill: al menos se mata el hijo directo.
     sendSignal(child, plan.fallbackSignal);
     return 'signal';
   }
 }
 
-// Señal al hijo directo, tolerando que ya haya muerto (ESRCH) o que el handle este cerrado.
+// Señal al hijo directo, tolerando que ya haya muerto (ESRCH).
 function sendSignal(child: KillableChild, signal: NodeJS.Signals): void {
   try {
     child.kill(signal);
   } catch {
-    // El proceso ya no existe: es el resultado que buscabamos, no un fallo.
+    // Ya no existe: es el resultado buscado.
   }
 }
 
-// Dependencias reales (produccion). `windowsHide` para no abrir una consola al llamar a taskkill.
+// Dependencias reales; `windowsHide` evita abrir una consola al llamar a taskkill.
 export function defaultKillTreeDeps(): KillTreeDeps {
   return {
     platform: process.platform,

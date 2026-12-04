@@ -14,7 +14,7 @@ afterEach(() => {
   for (const root of roots.splice(0)) fs.rmSync(root, { recursive: true, force: true });
 });
 
-// Dos (o más) «instancias» de Mage con su identidad, sobre la MISMA carpeta de locks en disco real, con un reloj y
+// Dos o más «instancias» de Mage con su identidad, sobre la misma carpeta de locks en disco real, con un reloj y
 // una tabla de pids vivos compartidos que el test controla.
 function world() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mage-locks-'));

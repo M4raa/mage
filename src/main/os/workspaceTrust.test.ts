@@ -4,10 +4,8 @@ import { ancestorKeys, isTrusted, readCliTrustedFolders, trustKey, trustedProjec
 const ROOT = process.platform === 'win32' ? 'C:/' : '/';
 const PROJECT = `${ROOT}sourcecode/mage`;
 
-// Frontera de seguridad: decide si se lanza un agente dentro de una carpeta, y lanzarlo ejecuta lo que
-// esa carpeta traiga. Los casos que importan aqui no son el happy path sino los bordes por donde se
-// cuela un "si" que nadie dio: rutas escritas de otra forma, ficheros a medio escribir, formas que no
-// encajan. En todos ellos el lado seguro es NO confiar (o volver a preguntar), nunca al reves.
+// Frontera de seguridad: lanzar un agente ejecuta lo que la carpeta traiga. Los casos que importan son los bordes
+// (rutas escritas de otra forma, ficheros a medio escribir): el lado seguro es no confiar o volver a preguntar.
 
 describe('trustKey', () => {
   it('trustKey_rutaConBarrasInvertidas_soloLasConvierteEnWindows', () => {

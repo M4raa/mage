@@ -4,17 +4,14 @@ import type { ConversationLockRef, ConversationLockStatus } from '@shared/conver
 import { foreignText, localized, UserFacingError, type LocalizedText } from '@shared/i18n/localizedText';
 import type { LogFn } from '../debug/logBus';
 
-// Bloqueo de conversación entre instancias (#55, F2.8). Un fichero por
-// conversación en un directorio de Mage COMPARTIDO por todos sus perfiles y fuera de ellos (nunca en el config dir de
-// la cuenta, que es del CLI). Creación exclusiva: de dos instancias que abren la misma conversación, solo una crea el
-// fichero; la otra la ve en solo lectura. La dueña late cada 30 s; un lock con el pid muerto o sin latido en 90 s es
-// huérfano (p. ej. tras reiniciar el equipo sin cerrar Mage) y quien lo encuentra lo toma solo. Puro: ficheros, reloj
-// y procesos se inyectan.
+// Bloqueo de conversación entre instancias: un fichero por conversación, de creación exclusiva, en un directorio
+// compartido por todos los perfiles. Un lock con el pid muerto o sin latido en 90 s es huérfano y se toma solo.
+// Puro: ficheros, reloj y procesos se inyectan. ver docs/arquitectura/sistema.md#bloqueo-de-conversación-entre-instancias
 
 export const HEARTBEAT_MS = 30_000;
 export const ORPHAN_MS = 90_000;
 
-// Quién sujeta la conversación DENTRO de esta instancia: pestañas (`tab:<ventana>:<pestaña>`) y sesiones en segundo
+// Quién sujeta la conversación dentro de esta instancia: pestañas (`tab:<ventana>:<pestaña>`) y sesiones en segundo
 // plano con turno (`session:<id>`). El fichero se borra cuando no queda ninguno.
 export type LockHolder = string;
 
@@ -113,9 +110,8 @@ export class ConversationLocks {
   }
 
   // Toma el lock huérfano: lo borra y lo crea en exclusiva. Si otra instancia lo ganó, devuelve el estado de esa; null si
-  // el fichero desapareció entre medias (quien llama reintenta).
-  // ponytail: dos instancias que toman el MISMO huérfano en el mismo milisegundo podrían quedar las dos dueñas
-  // (borrar + crear no es atómico). Si llega a pasar: renombrar a una lápida y comprobarla antes de crear.
+  // el fichero desapareció entre medias (quien llama reintenta). Borrar + crear no es atómico: carrera residual conocida,
+  // ver docs/arquitectura/sistema.md#bloqueo-de-conversación-entre-instancias
   private takeOrphan(ref: ConversationLockRef, path: string, holder: LockHolder): ConversationLockStatus | null {
     this.deps.fs.remove(path);
     if (this.deps.fs.createExclusive(path, this.recordJson(this.deps.now()))) {
@@ -154,8 +150,7 @@ export class ConversationLocks {
 
   // El latido: renueva las de esta instancia, cada una por separado. Devuelve las que PERDIÓ (otra instancia tomó el
   // control mientras esta no latía, p. ej. con el equipo suspendido: ya no se escriben ni se borran) y las que no se
-  // pudieron renovar por un error de E/S, que SIGUEN siendo de esta instancia (H1 de la devolución 17): un fallo en una
-  // no impide renovar las demás.
+  // pudieron renovar por un error de E/S, que siguen siendo de esta instancia: un fallo en una no impide renovar las demás.
   heartbeat(): HeartbeatResult {
     const lost: ConversationLockRef[] = [];
     const failed: HeartbeatFailure[] = [];

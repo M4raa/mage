@@ -3,7 +3,6 @@ import { homedir, platform } from 'node:os';
 import { join } from 'node:path';
 import { firstExistingPath } from './agentBinaryResolver';
 
-// Dependencias inyectables -> testable sin tocar el FS/SO real.
 export interface ResolverDeps {
   readonly platform: NodeJS.Platform;
   readonly homedir: string;
@@ -11,10 +10,8 @@ export interface ResolverDeps {
   readonly binOverride?: string | undefined; // p.ej. MAGE_CLAUDE_BIN
 }
 
-// Candidatos por SO (relativos a HOME o absolutos). Se encapsula aqui toda la diferencia de SO
-// (invariante multiplataforma): ningun otro modulo conoce rutas de `claude`. Solo se listan binarios
-// spawneables directamente (el .exe/binario nativo); los shims .cmd exigirian shell:true y quedan
-// fuera (el fallback al PATH los cubre si hiciera falta).
+// Candidatos por SO (relativos a HOME). Solo binarios spawneables directamente: los shims .cmd exigirian
+// shell:true y quedan fuera (el PATH los cubre).
 const WINDOWS_CANDIDATES = [
   ['.local', 'bin', 'claude.exe'], // instalador nativo de Claude Code
   ['.claude', 'local', 'claude.exe'], // instalacion local (npm) dentro de ~/.claude
@@ -25,8 +22,7 @@ const POSIX_HOME_CANDIDATES = [
   ['.claude', 'local', 'claude'], // instalacion local (npm) dentro de ~/.claude
 ];
 
-// Localiza el binario `claude`. Prioridad: override explicito -> candidatos por SO -> 'claude'
-// en el PATH (ultimo recurso; el spawn debera resolverlo). Nunca devuelve cadena vacia.
+// Localiza el binario `claude`: override -> candidatos por SO -> 'claude' en el PATH (ultimo recurso). Nunca vacia.
 export function resolveClaudeBinary(deps: ResolverDeps = defaultDeps()): string {
   if (deps.binOverride && deps.binOverride.length > 0) return deps.binOverride;
 

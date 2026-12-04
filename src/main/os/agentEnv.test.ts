@@ -105,7 +105,7 @@ describe('scrubAgentEnv', () => {
   });
 
   it('scrubAgentEnv_conVariablesInocentes_lasConserva', () => {
-    // La lista es NEGRA (decision A3): lo que el entorno necesite para funcionar tiene que pasar.
+    // La lista es negra: lo que el entorno necesite para funcionar tiene que pasar.
     const base: NodeJS.ProcessEnv = { PATH: '/usr/bin', HOME: '/home/u', HTTPS_PROXY: 'http://proxy:8080', LANG: 'es_ES.UTF-8' };
 
     const env = scrubAgentEnv(base);

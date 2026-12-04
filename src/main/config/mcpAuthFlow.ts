@@ -3,8 +3,7 @@ import { foreignText, localized, wrapError, type LocalizedText } from '@shared/i
 import type { ProbeProcess } from '../engine/modelProbe';
 import { closeGracefully, controlResponse, isRecord, statusesOf, type ControlResponse } from './mcpStatusProbe';
 
-// «Autenticar» un MCP que pide OAuth (0.1.1 R2, punto 18), con el CLI de la cuenta y SIN turno de
-// modelo. MEDIDO en 2.1.285 (`node spike/init-spike.mjs --mcp-auth plugin:figma:figma`):
+// «Autenticar» un MCP que pide OAuth con el CLI de la cuenta y sin turno de modelo. Medido en 2.1.285 (`node spike/init-spike.mjs --mcp-auth plugin:figma:figma`):
 //   - `mcp_authenticate {serverName}` contesta en ~6 s con `{authUrl, requiresUserAction,
 //     callbackExpected, redirectScheme: 'localhost', callbackPort, state}`. El CLI NO abre el navegador
 //     en headless (`skipBrowserOpen`): la URL la abre quien pide. Escucha el callback en
