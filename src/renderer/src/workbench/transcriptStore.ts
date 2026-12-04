@@ -14,6 +14,8 @@ export interface TranscriptStoreState {
   readonly entries: readonly TranscriptEntry[];
   readonly errors: readonly TranscriptParseError[];
   readonly isFinal: boolean;
+  // Solo se tiene la COLA de una lectura entera (lote `tail`): ya se puede pintar el final, pero no está completa.
+  readonly tailOnly: boolean;
   readonly totalLinesSoFar: number;
   // Posición de reanudación tras el último lote recibido. `refresh()` la manda de vuelta a main en vez de releer el
   // fichero entero desde el principio en cada turno.
@@ -32,6 +34,10 @@ export interface TranscriptStoreState {
   refresh: () => void;
   // Cancela la lectura en curso (p. ej. al cambiar de pestaña o cerrar el panel de logs).
   cancel: () => void;
+  // Pide a main lo anterior a la cola de una lectura entera (lote `tail`). Lo llama el hilo al pintar las primeras filas:
+  // pedirlo antes hacía que ese lote grande se procesara en el renderer delante del primer pintado (medido: una tarea de
+  // 212 ms). Sin nadie que lo llame, lo pide el propio store pasado `EARLIER_FALLBACK_MS`. No hace nada si no espera.
+  continueEarlier: () => void;
 }
 
 // Estado que un lote entrante añade al que ya hay. PURO (estado + payload -> parche), para poder
@@ -52,6 +58,7 @@ export function applyTranscriptBatch(
     entries: batch.reset ? [...batch.entries] : [...current.entries, ...batch.entries],
     errors: batch.reset ? [...batch.errors] : [...current.errors, ...batch.errors],
     isFinal: batch.isFinal,
+    tailOnly: batch.tail === true,
     totalLinesSoFar: batch.totalLinesSoFar,
     // Posición tras ESTE lote (ya acumulada desde main si esta lectura era una reanudación): guardarla en cada lote,
     // no solo al final, deja el estado siempre consistente.
@@ -59,9 +66,40 @@ export function applyTranscriptBatch(
   };
 }
 
-// Factoría de stores de transcripción: cada instancia mantiene UNA lectura activa y se suscribe al canal de lotes
-// filtrando por SU propio transcriptId (UUID), así que conviven varias (la principal y la del detalle de subagentes)
-// ignorando mutuamente los lotes de la otra.
+// Respaldo: una lectura con la cola recibida pide lo anterior aunque ningún hilo lo haya hecho (una cola sin filas
+// visibles, un store que solo leen Logs o Contexto).
+const EARLIER_FALLBACK_MS = 1_000;
+
+type BatchListener = (payload: TranscriptBatchPayload) => void;
+
+// UNA suscripción al canal de lotes para todos los stores: cada oyente que cruza el `contextBridge` recibe su propia
+// copia del lote, y con una por pestaña una transcripción grande se copiaba tantas veces como pestañas abiertas (medido:
+// ~80 ms por copia con 12 000 entradas). Los oyentes de aquí reciben el mismo objeto.
+export function createTranscriptBatchHub(subscribe: (listener: BatchListener) => () => void): { add: (listener: BatchListener) => () => void } {
+  const listeners = new Set<BatchListener>();
+  let unsubscribe: (() => void) | null = null;
+  const dispatch = (payload: TranscriptBatchPayload): void => {
+    for (const listener of listeners) listener(payload);
+  };
+  return {
+    add: (listener) => {
+      listeners.add(listener);
+      unsubscribe ??= subscribe(dispatch);
+      return () => {
+        listeners.delete(listener);
+        if (listeners.size > 0 || unsubscribe === null) return;
+        unsubscribe();
+        unsubscribe = null;
+      };
+    },
+  };
+}
+
+const batchHub = createTranscriptBatchHub((listener) => window.mage.onTranscriptBatch(listener));
+
+// Factoría de stores de transcripción: cada instancia mantiene UNA lectura activa y recibe los lotes del canal (por
+// `batchHub`) filtrando por SU propio transcriptId (UUID), así que conviven varias (la principal y la del detalle de
+// subagentes) ignorando mutuamente los lotes de la otra.
 // Lo ya leído de cada sesión, POR INSTANCIA de store: con la caché, `open()` de una sesión ya leída reanuda igual que
 // `refresh()` (misma lectura incremental) en vez de releer el .jsonl desde el byte cero. Se guarda por sessionId y no
 // por pestaña: es la SESIÓN la que tiene un fichero y un offset. Ver docs/arquitectura/interfaz-chat.md#invariantes-y-trampas.
@@ -72,9 +110,9 @@ interface CachedTranscript {
   readonly tailPosition: TranscriptStoreState['tailPosition'];
 }
 
-// Un store y su cancelacion. La cancelacion hace falta porque desde 4.1 hay un store POR PESTAÑA y
-// cada uno se suscribe al canal de lotes: sin desuscribir al cerrar la pestaña, el listener y las
-// entradas ya leidas se quedarian vivos para siempre.
+// Un store y su cancelacion. La cancelacion hace falta porque hay un store POR PESTAÑA y cada uno
+// tiene su oyente en `batchHub`: sin quitarlo al cerrar la pestaña, el oyente y las entradas ya
+// leidas se quedarian vivos para siempre.
 interface TranscriptStoreHandle {
   readonly use: UseBoundStore<StoreApi<TranscriptStoreState>>;
   readonly dispose: () => void;
@@ -82,12 +120,26 @@ interface TranscriptStoreHandle {
 
 function createTranscriptStore(): TranscriptStoreHandle {
   const readSoFar = new Map<string, CachedTranscript>();
+  // Lectura cuya cola ya llegó y que aún no ha pedido lo anterior, y su respaldo por tiempo.
+  let awaitingEarlier: string | null = null;
+  let earlierFallback: ReturnType<typeof setTimeout> | null = null;
+  const stopAwaitingEarlier = (): void => {
+    awaitingEarlier = null;
+    if (earlierFallback !== null) clearTimeout(earlierFallback);
+    earlierFallback = null;
+  };
+  const awaitEarlier = (transcriptId: string): void => {
+    stopAwaitingEarlier();
+    awaitingEarlier = transcriptId;
+    earlierFallback = setTimeout(() => useStore.getState().continueEarlier(), EARLIER_FALLBACK_MS);
+  };
 
   const useStore = create<TranscriptStoreState>((set, get) => ({
     transcriptId: null,
     entries: [],
     errors: [],
     isFinal: false,
+    tailOnly: false,
     totalLinesSoFar: 0,
     tailPosition: TRANSCRIPT_TAIL_START,
     errorMessage: null,
@@ -106,6 +158,7 @@ function createTranscriptStore(): TranscriptStoreHandle {
         entries: cached?.entries ?? [],
         errors: cached?.errors ?? [],
         isFinal: false,
+        tailOnly: false,
         totalLinesSoFar: cached?.totalLinesSoFar ?? 0,
         tailPosition: cached?.tailPosition ?? TRANSCRIPT_TAIL_START,
         errorMessage: null,
@@ -129,7 +182,7 @@ function createTranscriptStore(): TranscriptStoreHandle {
       if (lastParams === null) return;
       get().cancel();
       const transcriptId = crypto.randomUUID();
-      set({ transcriptId, isFinal: false, errorMessage: null, missing: false });
+      set({ transcriptId, isFinal: false, tailOnly: false, errorMessage: null, missing: false });
       void window.mage.openTranscript(transcriptId, { ...lastParams, resumeFrom: tailPosition }).catch((err: unknown) => {
         if (get().transcriptId !== transcriptId) return;
         set({ errorMessage: err instanceof Error ? describeError(err) : String(err), isFinal: true });
@@ -138,8 +191,23 @@ function createTranscriptStore(): TranscriptStoreHandle {
 
     cancel: () => {
       const { transcriptId } = get();
+      stopAwaitingEarlier();
       if (transcriptId !== null) void window.mage.cancelTranscript(transcriptId);
       set({ transcriptId: null });
+    },
+
+    // En el fotograma siguiente: quien lo llama acaba de montar las filas de la cola y ese fotograma aún no se ha pintado.
+    continueEarlier: () => {
+      const transcriptId = awaitingEarlier;
+      if (transcriptId === null) return;
+      stopAwaitingEarlier();
+      requestAnimationFrame(() => {
+        if (get().transcriptId !== transcriptId) return;
+        window.mage.continueTranscript(transcriptId).catch((err: unknown) => {
+          if (get().transcriptId !== transcriptId) return;
+          set({ errorMessage: err instanceof Error ? describeError(err) : String(err), isFinal: true });
+        });
+      });
     },
   }));
 
@@ -152,8 +220,10 @@ function createTranscriptStore(): TranscriptStoreHandle {
     // Actualizador FUNCIONAL: leer el estado con getState() antes de setState hacia que dos lotes del
     // mismo tick escribieran los dos sobre la misma instantanea, y el segundo perdia las entradas del
     // primero. No se habia observado, pero es una carrera real y el arreglo cuesta una linea.
-    unsubscribe = window.mage.onTranscriptBatch((payload) => {
+    unsubscribe = batchHub.add((payload) => {
+      if (useStore.getState().transcriptId !== payload.transcriptId) return;
       useStore.setState((current) => applyTranscriptBatch(current, payload));
+      if (payload.batch?.tail === true) awaitEarlier(payload.transcriptId);
       // La cache se refresca con lo que acaba de quedar en el store (P11). Se hace AQUI y no en
       // `open`/`refresh` porque es el unico punto por el que pasan todas las lecturas.
       const s = useStore.getState();

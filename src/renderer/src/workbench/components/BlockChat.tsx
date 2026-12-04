@@ -47,6 +47,7 @@ import type { Block, BlockDocument, ImageAttachment } from '../types';
 import { DOCUMENT_KIND_ICON } from './DocumentChips';
 import { classifySystemWrapper } from '@shared/systemWrappers';
 import { firstVisibleRow, restoreLocation, type ChatScrollSpot, type RestoreLocation } from '../chatScrollMemory';
+import { anchorAt, anchorOneTramoUp, chatWindowStart, type ChatWindowAnchor } from '../chatWindow';
 import { AT_BOTTOM_PX, INITIAL_ANCHOR, appendedTailKeys, nextListAnchor, resetAway, settleAtBottom, watchChatBottom, type AwayState, type FrameApi, type ListAnchor } from '../chatListAnchor';
 import { DISCLOSURE_VARIANTS, MOTION_S } from '../motionPresets';
 import { RecentProjects } from './RecentProjects';
@@ -69,6 +70,11 @@ export function BlockChat(): React.JSX.Element {
   const useTranscript = usePaneTranscriptStore();
   const transcriptFinal = useTranscript((s) => s.isFinal);
   const transcriptError = useTranscript((s) => s.errorMessage);
+  // Con las primeras filas de la cola montadas, lo anterior de una conversación grande ya puede cruzar el IPC.
+  const continueEarlier = useTranscript((s) => s.continueEarlier);
+  const onItemsRendered = useCallback((items: readonly unknown[]) => {
+    if (items.length > 0) continueEarlier();
+  }, [continueEarlier]);
   const missingProvider = useWorkbenchStore((s) => s.missingConversationByChat[activeTabId]);
   const allBlocks = useWorkbenchStore((s) => s.blocksByChat[activeTabId] ?? EMPTY);
   useHydrateFromTranscript();
@@ -85,7 +91,8 @@ export function BlockChat(): React.JSX.Element {
   // La línea de estado se ve todo el turno: con las herramientas fuera del hilo, es lo único que dice que el
   // agente sigue trabajando.
   const turnLive = status === 'streaming' || status === 'needs_permission';
-  const rows = useMemo(() => chatRows(blocks, turnLive), [blocks, turnLive]);
+  const allRows = useMemo(() => chatRows(blocks, turnLive), [blocks, turnLive]);
+  const { rows, loadEarlier } = useChatWindow(activeTabId, allRows);
   const liveThinking = useMemo(() => currentThinkingTurn(allBlocks), [allBlocks]);
   const turnSummary = useMemo(() => currentTurnSummary(allBlocks), [allBlocks]);
   // Tool en curso: el indicador dice QUE esta haciendo ("Ejecutando Write…") en vez de un generico.
@@ -124,7 +131,8 @@ export function BlockChat(): React.JSX.Element {
   }
 
   return (
-    <div className="relative flex min-h-0 flex-1 flex-col">
+    // `data-chat-rows`: filas de la ventana pintada; el harness lo lee para ver que subir carga un tramo más.
+    <div className="relative flex min-h-0 flex-1 flex-col" data-chat-rows={rows.length}>
       {/* Región viva (solo lectores): anuncia el cambio de estado del turno, no cada delta. Va fuera del
           scroller de la lista virtual. */}
       <div className="sr-only" role="status" aria-live="polite">
@@ -145,6 +153,8 @@ export function BlockChat(): React.JSX.Element {
           // se mantenía ahí al crecer la lista aunque `followOutput` dijera que no. El margen de 80 px lo lleva `watchChatBottom`.
           atBottomThreshold={AT_BOTTOM_PX}
           followOutput={followOutput}
+          startReached={loadEarlier}
+          itemsRendered={onItemsRendered}
           scrollerRef={onScrollerRef}
           components={CHAT_LIST_COMPONENTS}
           context={footerContext}
@@ -222,6 +232,28 @@ function ChatFooter({ context }: { readonly context: ChatListContext }): React.J
       )}
     </div>
   );
+}
+
+// Primera fila pintada de cada pestaña, por clave (ver `chatWindow.ts`). Solo en memoria, como `scrollSpotByTab`: al
+// volver a una pestaña en la que se subió, la ventana sigue abierta hasta donde se dejó.
+const windowAnchorByTab = new Map<string, ChatWindowAnchor>();
+
+// Las filas que se pintan: el último tramo y, cada vez que la lista llega arriba, uno más.
+function useChatWindow(tabId: string, allRows: readonly ChatRow[]): { readonly rows: readonly ChatRow[]; readonly loadEarlier: () => void } {
+  const [, setWidened] = useState(0);
+  const keys = useMemo(() => allRows.map(rowKey), [allRows]);
+  const start = chatWindowStart(keys, windowAnchorByTab.get(tabId) ?? null);
+  // Se fija el ancla: lo que llegue después (detrás o delante) no mueve la ventana.
+  const anchor = anchorAt(keys, start);
+  if (anchor !== null) windowAnchorByTab.set(tabId, anchor);
+  const rows = useMemo(() => (start === 0 ? allRows : allRows.slice(start)), [allRows, start]);
+  const loadEarlier = useCallback(() => {
+    const earlier = anchorOneTramoUp(keys, start);
+    if (earlier === null) return;
+    windowAnchorByTab.set(tabId, earlier);
+    setWidened((n) => n + 1);
+  }, [keys, start, tabId]);
+  return { rows, loadEarlier };
 }
 
 // Ancla de la lista: sube `firstItemIndex` al anteponer historial y cuenta una «generacion» cuando el
@@ -463,7 +495,7 @@ function statusAnnouncement(t: Translate, status: string): string {
 }
 
 // Reconstruye los bloques de una conversación reanudada desde su transcripción, reutilizando la que ya carga el
-// transcriptStore. Solo hidrata cuando la lectura ha terminado (`isFinal`) y trae entradas, y la transcripción
+// transcriptStore. Solo hidrata cuando ya se tiene el final de la lectura (completa o solo su cola) y trae entradas, y la transcripción
 // cargada es la de esa sesión (no la de un subagente ni una apertura vieja). `hydrateBlocks` es idempotente:
 // un envío del usuario a mitad no se pisa.
 function useHydrateFromTranscript(): void {
@@ -477,7 +509,8 @@ function useHydrateFromTranscript(): void {
   // `lastParams.sessionId` del enfocado, nunca coincidía con el suyo y no hidrataba.
   const useTranscriptStore = usePaneTranscriptStore();
   const entries = useTranscriptStore((s) => s.entries);
-  const isFinal = useTranscriptStore((s) => s.isFinal);
+  // Con el final ya leído se pinta: una conversación grande llega primero por su cola y después entera.
+  const endLoaded = useTranscriptStore((s) => s.isFinal || s.tailOnly);
   const loadedSessionId = useTranscriptStore((s) => s.lastParams?.sessionId);
   const loadedAgentId = useTranscriptStore((s) => s.lastParams?.agentId);
   // Los pensamientos que guarda Mage (el CLI los persiste vacios). Si aun no han llegado, la
@@ -487,12 +520,12 @@ function useHydrateFromTranscript(): void {
   useEffect(() => {
     // No se exige que el chat esté vacío: si el usuario se adelantó a escribir, el historial se antepone a su
     // mensaje en vez de perderse. Volver a entrar aquí no duplica nada.
-    if (!isFinal || entries.length === 0) return;
+    if (!endLoaded || entries.length === 0) return;
     if (activeTabId.length === 0 || sessionId === undefined) return;
     // La transcripcion cargada debe ser la de la sesion de la pestana activa (y no la de un subagente).
     if (loadedAgentId !== undefined || loadedSessionId !== sessionId) return;
     hydrateBlocks(activeTabId, transcriptToBlocks(entries, thinkingTexts));
-  }, [isFinal, entries, thinkingTexts, activeTabId, sessionId, loadedSessionId, loadedAgentId, hydrateBlocks]);
+  }, [endLoaded, entries, thinkingTexts, activeTabId, sessionId, loadedSessionId, loadedAgentId, hydrateBlocks]);
 }
 
 // Estrella de cuatro puntas de la marca, parametrizada por centro y radio. La «cintura» sale medida del arte de
@@ -543,7 +576,9 @@ function ConversationLoadState({ text, loading = false }: { readonly text: strin
   return (
     <div role="status" className="flex flex-1 items-center justify-center gap-2 p-[16px_22px] text-center text-mg-muted">
       {loading && (
-        <span aria-hidden="true" className="animate-spin motion-reduce:animate-none">
+        // Caja cuadrada del tamaño del icono: con la altura de línea medía 16×19 y el giro, alrededor de su centro, lo
+        // desplazaba.
+        <span aria-hidden="true" className="flex size-[16px] shrink-0 items-center justify-center animate-spin motion-reduce:animate-none">
           <Icon name="refresh" size={16} />
         </span>
       )}

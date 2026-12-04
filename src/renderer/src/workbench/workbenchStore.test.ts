@@ -1125,6 +1125,17 @@ describe('hydrateBlocks', () => {
     expect(store.getState().blocksByChat.a?.map((b) => b.id)).toEqual(['blk1', 'blk2']);
   });
 
+  it('hydrateBlocks_primeroLaColaYDespuesTodo_sustituyeLaColaSinDuplicarNiPerderLoVivo', () => {
+    const store = createWorkbenchStore(fakeMage());
+    store.setState({ tabs: [tab('a', { resumeSessionId: 's-grande' })], blocksByChat: {} });
+    store.getState().hydrateBlocks('a', [bloque('tb-8-0'), bloque('tb-9-0')]);
+    store.setState((s) => ({ blocksByChat: { a: [...(s.blocksByChat.a ?? []), bloque('blk1')] } }));
+
+    store.getState().hydrateBlocks('a', [bloque('tb-0-0'), bloque('tb-1-0'), bloque('tb-8-0'), bloque('tb-9-0')]);
+
+    expect(store.getState().blocksByChat.a?.map((b) => b.id)).toEqual(['tb-0-0', 'tb-1-0', 'tb-8-0', 'tb-9-0', 'blk1']);
+  });
+
   it('hydrateBlocks_sinBloques_esNoOp', () => {
     const store = createWorkbenchStore(fakeMage());
     store.setState({ blocksByChat: { a: [bloque('mio')] } });

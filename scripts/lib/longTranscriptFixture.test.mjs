@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildLongTranscript, encodeProjectFolderName as fixtureEncode } from './longTranscriptFixture.mjs';
+import { buildLongTranscript, buildToolTranscript, encodeProjectFolderName as fixtureEncode } from './longTranscriptFixture.mjs';
 import { encodeProjectFolderName } from '../../src/main/transcripts/transcriptPath';
 import { parseTranscriptLine } from '../../src/main/transcripts/normalize';
 import { TranscriptAssistantLineSchema, TranscriptUserLineSchema } from '../../src/main/transcripts/schemas';
@@ -35,6 +35,26 @@ describe('longTranscriptFixture', () => {
     expect(lines).toHaveLength(3000);
     expect(blocks).toHaveLength(3000);
     expect(blocks[0]).toMatchObject({ kind: 'user', text: 'VG-T3 · conversación de 3000 bloques' });
+  });
+
+  it('buildToolTranscript_dosVueltas_lineasEncadenadasConHerramientaEmparejada', () => {
+    const lines = buildToolTranscript({ sessionId: SESSION_ID, cwd: '/tmp/vg', turns: 2, startMs: START_MS });
+    const entries = lines.map((line, index) => {
+      const parsed = parseTranscriptLine(JSON.parse(line), index + 1);
+      if (!parsed.ok) throw new Error(`linea ${index + 1} no parsea: ${parsed.error}`);
+      return parsed.entry;
+    });
+
+    const blocks = transcriptToBlocks(entries);
+
+    expect(lines).toHaveLength(8);
+    expect(entries.map((e) => e.parentUuid)).toEqual([null, ...entries.slice(0, -1).map((e) => e.uuid)]);
+    expect(blocks.filter((b) => b.kind === 'tool')).toHaveLength(2);
+    expect(blocks.at(-1)).toMatchObject({ kind: 'agent' });
+  });
+
+  it('buildToolTranscript_ceroVueltas_lanzaConElValor', () => {
+    expect(() => buildToolTranscript({ sessionId: SESSION_ID, cwd: '/tmp/vg', turns: 0 })).toThrow('0');
   });
 
   it('buildLongTranscript_oddOrZero_throwsWithValue', () => {

@@ -56,7 +56,8 @@ export function useTranscriptLifecycle(tabId: string): void {
   const loadThinking = useThinkingStore((s) => s.load);
   // Nombre que la conversacion tiene en el CLI: el que le dio el usuario y, sin el, el que genero el CLI. Selector a
   // una CADENA: zustand compara por valor, asi que la pestaña solo se re-renderiza cuando el nombre cambia de verdad.
-  const cliTitle = useTranscriptStore((s) => latestCliTitle(s.entries));
+  // Solo con la lectura completa: la cola de una conversación grande no trae un nombre puesto antes de ella.
+  const cliTitle = useTranscriptStore((s) => (s.isFinal ? latestCliTitle(s.entries) : null));
   const renameTab = useWorkbenchStore((s) => s.renameTab);
 
   useEffect(() => {

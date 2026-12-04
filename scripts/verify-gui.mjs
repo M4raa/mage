@@ -36,7 +36,7 @@ import { withGuiState } from './lib/guiState.mjs';
 import { closeCheckOverlays, runGuiCheck } from './lib/guiCheckState.mjs';
 import { runPerfBaseline } from './lib/perfBaseline.mjs';
 import { runPerfReview, seedPerfConversationIndex, seedPerfHistory } from './lib/perfReview.mjs';
-import { encodeProjectFolderName, writeLongTranscript } from './lib/longTranscriptFixture.mjs';
+import { encodeProjectFolderName, writeLongTranscript, writeToolTranscript } from './lib/longTranscriptFixture.mjs';
 import { runMageBench } from './lib/benchMage.mjs';
 import { appendDomText } from './lib/domTextDump.mjs';
 import { classifyTextFit, collectTextFit } from './lib/textFit.mjs';
@@ -12242,15 +12242,43 @@ const CHECKS = [
     },
   },
   {
+    // Conversación grande SINTÉTICA de Claude con herramientas, escrita en la cuenta del HOME de prueba: al abrirla se pinta
+    // su final por debajo del tope y, al subir, carga lo anterior por tramos sin que la vista salte. No lanza el CLI ni
+    // pulsa Enter (la pestaña no tiene sesión viva). Borra su fichero al acabar.
+    name: 'Chat: una conversación grande se abre por el final y carga el resto al subir sin saltar',
+    async run(page) {
+      if (HARNESS_HOME === os.homedir()) return { ok: false, notRunnable: true, detail: 'HOME real: no se escribe en él' };
+      await openTemporaryConversation(page);
+      const pestana = await page.evaluate(() => {
+        const s = window.__mageDev.store.getState();
+        const tab = s.tabs.find((t) => t.id === s.activeTabId);
+        return { id: tab.id, cwd: tab.cwd, dir: tab.resolvedConfigDir ?? tab.accountId };
+      });
+      if (!path.resolve(pestana.dir).toLowerCase().startsWith(path.resolve(HARNESS_HOME).toLowerCase())) return { ok: false, detail: `la cuenta de la pestaña no es del HOME de prueba: ${pestana.dir}` };
+      const sessionId = randomUUID();
+      const file = writeToolTranscript(pestana.dir, { sessionId, cwd: pestana.cwd, turns: LARGE_CONVERSATION_TURNS });
+      try {
+        const apertura = await measureLargeConversationOpen(page, { tabId: pestana.id, sessionId });
+        const subida = await measureScrollUpLoad(page, pestana.id);
+        const ok = apertura.msPrimerPintado < LARGE_CONVERSATION_FIRST_PAINT_MS && apertura.filasMontadas > 0
+          && subida.cargoMas && subida.saltoPx !== null && Math.abs(subida.saltoPx) <= LARGE_CONVERSATION_JUMP_TOLERANCE_PX && subida.sesion === null;
+        return { ok, detail: JSON.stringify({ topeMs: LARGE_CONVERSATION_FIRST_PAINT_MS, ...apertura, ...subida }) };
+      } finally {
+        fs.rmSync(file, { force: true });
+      }
+    },
+  },
+  {
     name: 'Chat: una conversación pendiente de cargar muestra indicador y, si falla, el error',
     async run(page) {
       await openTemporaryConversation(page);
       await page.evaluate(() => { const dev = window.__mageDev; const id = dev.store.getState().activeTabId; dev.store.setState(s => ({ tabs: s.tabs.map(t => t.id === id ? { ...t, resumeSessionId: 'vg-carga-pendiente' } : t), blocksByChat: { ...s.blocksByChat, [id]: [] } })); dev.transcriptStoreFor(id).setState({ isFinal: false }); });
       await page.getByRole('status').filter({ hasText: ui('chat.load.loading') }).waitFor({ state: 'visible', timeout: 2500 });
+      const giro = await measureSpinnerCentering(page, ui('chat.load.loading'));
       // Un fallo de lectura se dice, no se disfraza de conversación vacía.
       await page.evaluate(() => { const dev = window.__mageDev; dev.transcriptStoreFor(dev.store.getState().activeTabId).setState({ isFinal: true, errorMessage: 'vg-lectura-fallida' }); });
       await page.getByRole('status').filter({ hasText: ui('chat.load.failed', { error: 'vg-lectura-fallida' }) }).waitFor({ state: 'visible', timeout: 2500 });
-      return { ok: true, detail: 'Indicador visible mientras la lectura no es final y error visible si falla.' };
+      return { ok: giro.ok, detail: JSON.stringify({ giro }) };
     },
   },
   {
@@ -19576,6 +19604,163 @@ async function measureOrganizationPage(page, { cuenta, runDir }) {
 const HYDRATED_BLOCK_COUNT = 60;
 // Bloques de la conversacion larga y tope de los que la lista virtual puede tener montados.
 const LONG_TRANSCRIPT_BLOCKS = 3000;
+// Conversación grande sintética (cuatro líneas por vuelta: 12 000 líneas, ~14 MB), tope del primer pintado útil al abrirla y
+// lo que puede moverse la fila de arriba al anteponer un tramo (subpíxeles de las alturas medidas).
+const LARGE_CONVERSATION_TURNS = 3000;
+const LARGE_CONVERSATION_FIRST_PAINT_MS = 300;
+const LARGE_CONVERSATION_JUMP_TOLERANCE_PX = 2;
+
+// Cuánto puede separarse el centro del icono que gira (subpíxel de redondeo).
+const SPINNER_CENTER_TOLERANCE_PX = 0.5;
+const SPINNER_SAMPLE_FRAMES = 40;
+
+// El icono que gira en el estado «Cargando…»: su centro coincide con el del contenedor que rota (por eso no se desplaza
+// al girar), no se mueve entre fotogramas de la animación y queda a la altura del texto.
+async function measureSpinnerCentering(page, texto) {
+  return page.evaluate(async ({ texto, frames, tolerancia }) => {
+    const status = [...document.querySelectorAll('[role="status"]')].find((el) => el.textContent?.includes(texto));
+    const spinner = status?.querySelector('.animate-spin');
+    const icon = spinner?.querySelector('svg');
+    if (!spinner || !icon) return { ok: false, motivo: 'sin el icono que gira' };
+    const centerOf = (rect) => ({ x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 });
+    const samples = [];
+    for (let i = 0; i < frames; i++) {
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+      samples.push(centerOf(icon.getBoundingClientRect()));
+    }
+    // El contenedor sin la rotación: su caja de maquetación (offset*), relativa a la del padre.
+    const parentRect = spinner.offsetParent?.getBoundingClientRect() ?? { left: 0, top: 0 };
+    const eje = { x: parentRect.left + spinner.offsetLeft + spinner.offsetWidth / 2, y: parentRect.top + spinner.offsetTop + spinner.offsetHeight / 2 };
+    const deriva = Math.max(...samples.map((p) => Math.hypot(p.x - samples[0].x, p.y - samples[0].y)));
+    const descentrado = Math.max(...samples.map((p) => Math.hypot(p.x - eje.x, p.y - eje.y)));
+    const cajaGiro = { w: spinner.offsetWidth, h: spinner.offsetHeight };
+    const texto0 = document.createRange();
+    texto0.selectNodeContents(status.lastChild);
+    const textoRect = texto0.getBoundingClientRect();
+    const alturaTexto = Math.abs(eje.y - (textoRect.top + textoRect.height / 2));
+    const redondea = (n) => Math.round(n * 100) / 100;
+    return {
+      ok: deriva <= tolerancia && descentrado <= tolerancia && alturaTexto <= 1,
+      derivaPx: redondea(deriva), descentradoPx: redondea(descentrado), cajaGiro, alturaTextoPx: redondea(alturaTexto),
+    };
+  }, { texto, frames: SPINNER_SAMPLE_FRAMES, tolerancia: SPINNER_CENTER_TOLERANCE_PX });
+}
+
+// Espera de la comprobación de la conversación grande que, si se agota, dice en qué fase y con qué estado de la pestaña.
+async function waitLargeConversation(page, fase, tabId, predicate, arg, timeout = CONFIG.actionTimeoutMs) {
+  try {
+    await page.waitForFunction(predicate, arg, { polling: 'raf', timeout });
+  } catch (error) {
+    const estado = await page.evaluate((tabId) => {
+      const dev = window.__mageDev;
+      const t = dev.transcriptStoreFor(tabId).getState();
+      return { isFinal: t.isFinal, tailOnly: t.tailOnly, entradas: t.entries.length, error: t.errorMessage, bloques: (dev.store.getState().blocksByChat[tabId] ?? []).length, activa: dev.store.getState().activeTabId === tabId };
+    }, tabId);
+    throw new Error(`${fase}: ${String(error?.message ?? error).split('\n')[0]} ${JSON.stringify(estado)}`);
+  }
+}
+
+// Abre la conversación grande en la pestaña y mide, desde ese momento, cuándo hay bloques, cuándo filas en el DOM, cuándo
+// se pinta la última respuesta (un fotograma después de verla) y cuándo está la transcripción entera en el renderer.
+async function measureLargeConversationOpen(page, { tabId, sessionId }) {
+  const ultima = `Respuesta ${LARGE_CONVERSATION_TURNS - 1}:`;
+  await page.evaluate(({ tabId, sessionId, ultima }) => {
+    const dev = window.__mageDev;
+    const marks = { t0: performance.now(), bloques: null, filas: null, pintado: null, heap0: performance.memory?.usedJSHeapSize ?? null };
+    window.__vgLargeOpen = marks;
+    // Tareas largas del renderer durante la apertura ([inicio, duración] en ms): dicen qué retrasó el pintado si falla.
+    marks.largas = [];
+    new PerformanceObserver((list) => { for (const e of list.getEntries()) marks.largas.push([Math.round(e.startTime - marks.t0), Math.round(e.duration)]); }).observe({ type: 'longtask' });
+    const tick = () => {
+      const now = performance.now();
+      if (marks.bloques === null && (dev.store.getState().blocksByChat[tabId] ?? []).length > 0) marks.bloques = now;
+      if (marks.filas === null && document.querySelector(`[data-pane-tab-id="${tabId}"] [data-chat-row]`) !== null) marks.filas = now;
+      const row = document.querySelector(`[data-pane-tab-id="${tabId}"] [data-last-row]`);
+      if (row?.textContent?.includes(ultima)) {
+        requestAnimationFrame(() => { marks.pintado = performance.now(); marks.heap1 = performance.memory?.usedJSHeapSize ?? null; });
+        return;
+      }
+      requestAnimationFrame(tick);
+    };
+    dev.store.setState((s) => ({ tabs: s.tabs.map((t) => (t.id === tabId ? { ...t, resumeSessionId: sessionId } : t)), blocksByChat: { ...s.blocksByChat, [tabId]: [] } }));
+    requestAnimationFrame(tick);
+  }, { tabId, sessionId, ultima });
+  await waitLargeConversation(page, 'primer pintado', tabId, () => window.__vgLargeOpen.pintado !== null, undefined, CONFIG.actionTimeoutMs * 3);
+  const enPintado = await page.evaluate((tabId) => {
+    const m = window.__vgLargeOpen;
+    const ms = (t) => (t === null ? null : Math.round(t - m.t0));
+    return {
+      msBloques: ms(m.bloques), msFilas: ms(m.filas), msPrimerPintado: ms(m.pintado),
+      heapMBAlPintar: m.heap0 === null ? null : Math.round((m.heap1 - m.heap0) / 1e6),
+      bloquesAlPintar: (window.__mageDev.store.getState().blocksByChat[tabId] ?? []).length, largas: m.largas,
+      filasMontadas: document.querySelectorAll(`[data-pane-tab-id="${tabId}"] [data-chat-row]`).length,
+    };
+  }, tabId);
+  // Entera: la lectura final llegó y ya se hidrató (más bloques que la cola).
+  await waitLargeConversation(page, 'rama entera', tabId, ({ tabId, cola }) => window.__mageDev.transcriptStoreFor(tabId).getState().isFinal
+    && (window.__mageDev.store.getState().blocksByChat[tabId] ?? []).length > cola, { tabId, cola: enPintado.bloquesAlPintar });
+  const entera = await page.evaluate((tabId) => {
+    const m = window.__vgLargeOpen;
+    return { msEntera: Math.round(performance.now() - m.t0), bloquesEntera: (window.__mageDev.store.getState().blocksByChat[tabId] ?? []).length };
+  }, tabId);
+  return { ...enPintado, ...entera };
+}
+
+// Paso de subida por fotograma (como una rueda rápida), fotogramas que se sigue midiendo tras anteponer y tope de
+// fotogramas de toda la medida.
+const SCROLL_UP_STEP_PX = 400;
+const SCROLL_UP_SETTLE_FRAMES = 30;
+const SCROLL_UP_MAX_FRAMES = 400;
+
+// Sube por pasos hasta que la ventana pintada crece (`data-chat-rows`) y mide cuánto se movió la fila que estaba arriba:
+// se compara su posición justo tras el último paso ANTES de crecer con la de unos fotogramas después.
+async function measureScrollUpLoad(page, tabId) {
+  // Con la transcripción ya entera (el resto llega tras pintar la cola): subir no debe mezclarse con su llegada.
+  await waitLargeConversation(page, 'antes de subir', tabId, (tabId) => window.__mageDev.transcriptStoreFor(tabId).getState().isFinal, tabId);
+  await page.evaluate(({ tabId, step, settle, max }) => {
+    const scroller = document.querySelector(`[data-pane-tab-id="${tabId}"] [data-chat-scroller]`);
+    const ventana = scroller.closest('[data-chat-rows]');
+    const filas = () => Number(ventana.dataset.chatRows);
+    const visibles = () => {
+      const top = scroller.getBoundingClientRect().top;
+      return [...scroller.querySelectorAll('[data-chat-row]')].map((el) => [el.dataset.rowKey, el.getBoundingClientRect().top - top]).filter(([, y]) => y >= 0).slice(0, 3);
+    };
+    const state = { inicial: filas(), antes: null, despues: null, frames: 0, done: false };
+    window.__vgScrollUp = state;
+    let crecio = 0;
+    const frame = () => {
+      state.frames += 1;
+      if (filas() > state.inicial) crecio += 1;
+      if (crecio === 0) {
+        // La rueda hacia arriba es lo que despega del final; sin ella, el «pegado» devuelve la lista abajo.
+        scroller.dispatchEvent(new WheelEvent('wheel', { deltaY: -step, bubbles: true }));
+        scroller.scrollTop = Math.max(0, scroller.scrollTop - step);
+        state.antes = visibles();
+      }
+      if (crecio >= settle || state.frames >= max) {
+        const key = state.antes?.[0]?.[0];
+        const el = key === undefined ? null : scroller.querySelector(`[data-row-key="${CSS.escape(key)}"]`);
+        state.despues = el === null ? null : [key, el.getBoundingClientRect().top - scroller.getBoundingClientRect().top];
+        state.final = filas();
+        state.done = true;
+        return;
+      }
+      requestAnimationFrame(frame);
+    };
+    requestAnimationFrame(frame);
+  }, { tabId, step: SCROLL_UP_STEP_PX, settle: SCROLL_UP_SETTLE_FRAMES, max: SCROLL_UP_MAX_FRAMES });
+  await waitLargeConversation(page, 'subir', tabId, () => window.__vgScrollUp.done, undefined, CONFIG.actionTimeoutMs * 3);
+  return page.evaluate((tabId) => {
+    const s = window.__vgScrollUp;
+    const ancla = s.antes?.[0] ?? null;
+    const despues = s.despues;
+    return {
+      filasAntes: s.inicial, filasDespues: s.final, cargoMas: s.final > s.inicial, fotogramas: s.frames,
+      saltoPx: ancla === null || despues === null ? null : Math.round((despues[1] - ancla[1]) * 10) / 10,
+      ancla: ancla?.[0] ?? null, sesion: window.__mageDev.store.getState().sessionIdByChat[tabId] ?? null,
+    };
+  }, tabId);
+}
 const VIRTUAL_DOM_MAX_BLOCKS = 200;
 
 // Las dos conversaciones reanudadas de la comprobacion del split. Los ids son inventados a proposito (no
