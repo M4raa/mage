@@ -1,4 +1,4 @@
-// Decisiones puras de las señales de la terminal (F7.3, tabla D4): qué hace Ctrl+C, una línea escrita o la
+// Decisiones puras de las señales de la terminal: qué hace Ctrl+C, una línea escrita o la
 // respuesta a un permiso. No toca E/S ni el reloj: el controlador le pasa el estado y la hora.
 
 export const DOUBLE_CTRL_C_MS = 2000;

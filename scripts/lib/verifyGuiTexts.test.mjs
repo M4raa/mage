@@ -109,7 +109,7 @@ function isNeutralPosition(node) {
   return ts.isElementAccessExpression(parent) && parent.argumentExpression === node;
 }
 
-// Elementos de `CHECKS` con su `name`: se excluyen el valor del `name`, F3.3 entera y F3.1 salvo `state` y `openSection`.
+// Elementos de `CHECKS` con su `name`: se excluyen el valor del `name`, la comprobación de claves en inglés entera y la del cambio de idioma salvo `state` y `openSection`.
 function collectChecks(sourceFile) {
   const checks = [];
   const visit = (node) => {

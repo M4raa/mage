@@ -1,4 +1,4 @@
-// Una petición pendiente contestada desde la terminal (F7): permiso, pregunta o elicitation, paso a paso. Puro: el controlador muestra `promptText`, pasa cada línea a `replyToPrompt` y ejecuta lo que devuelve.
+// Una petición pendiente contestada desde la terminal: permiso, pregunta o elicitation, paso a paso. Puro: el controlador muestra `promptText`, pasa cada línea a `replyToPrompt` y ejecuta lo que devuelve.
 import { formFields, isSecretField, parseFieldReply } from './elicitationForm.mjs';
 import { buildQuestionDecision, parseQuestionReply, parseQuestions } from './questions.mjs';
 import { decidePermissionAnswer } from './signals.mjs';

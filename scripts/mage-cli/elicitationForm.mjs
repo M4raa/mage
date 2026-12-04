@@ -1,4 +1,4 @@
-// Formulario de una elicitation de MCP en la terminal (F7): un campo por línea. Puro. main vuelve a validar la respuesta entera (`validateElicitationAnswer`).
+// Formulario de una elicitation de MCP en la terminal: un campo por línea. Puro. main vuelve a validar la respuesta entera (`validateElicitationAnswer`).
 import { decidePermissionAnswer } from './signals.mjs';
 
 const CANCEL_WORDS = new Set(['/cancelar', '/cancel']);

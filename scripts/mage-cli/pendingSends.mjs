@@ -1,4 +1,4 @@
-// Envíos (`session.send`) sin respuesta (F7.3, reconexión de D2): si la conexión cae antes de la respuesta, no se
+// Envíos (`session.send`) sin respuesta (reconexión): si la conexión cae antes de la respuesta, no se
 // sabe si el host lo recibió; quedan «inciertos» y se preguntan al usuario con su mismo `commandId`. Puro.
 
 export class PendingSends {

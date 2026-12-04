@@ -1,4 +1,4 @@
-// Pintado de los eventos del host en la terminal (F7.3): evento -> texto para stdout, o `null` si no se pinta.
+// Pintado de los eventos del host en la terminal: evento -> texto para stdout, o `null` si no se pinta.
 // Puro. `permission_request` y `elicitation_request` los trata el controlador, no esta tabla.
 
 const RENDERERS = {

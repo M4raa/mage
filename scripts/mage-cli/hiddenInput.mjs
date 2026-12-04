@@ -1,4 +1,4 @@
-// Entrada sin eco para la terminal (F7): mientras está activa, readline no repite lo que se escribe (contraseñas de
+// Entrada sin eco para la terminal: mientras está activa, readline no repite lo que se escribe (contraseñas de
 // una elicitation y, en `mage account add`, la clave de API). Usa `_writeToOutput`, el punto que readline de Node
 // llama para cada eco; sin terminal (stdin no es TTY) no hay eco que quitar.
 export function installMute(rl) {

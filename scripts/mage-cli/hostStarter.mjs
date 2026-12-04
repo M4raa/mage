@@ -1,4 +1,4 @@
-// Encontrar el host de Mage del perfil o arrancar Mage sin ventanas (F7): con plazo y diagnóstico claro. Puro:
+// Encontrar el host de Mage del perfil o arrancar Mage sin ventanas: con plazo y diagnóstico claro. Puro:
 // conectar, lanzar, esperar y el reloj llegan por parámetro.
 
 export const HOST_START_TIMEOUT_MS = 20_000;

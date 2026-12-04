@@ -1,5 +1,5 @@
-// Lógica de la conversación de `mage chat` (F7.3): suscripción a la sesión, envío, permisos, señales de D4 y
-// reconexión de D2. SIN readline ni `process`: todo lo de fuera llega por `deps` (inyección), así se prueba con
+// Lógica de la conversación de `mage chat`: suscripción a la sesión, envío, permisos, señales y
+// reconexión. SIN readline ni `process`: todo lo de fuera llega por `deps` (inyección), así se prueba con
 // un host falso. Sin dependencias: solo `node:*`.
 import { randomUUID } from 'node:crypto';
 import { PendingSends } from './pendingSends.mjs';
@@ -181,7 +181,7 @@ export class ChatController {
     return this.#onPendingEvent(event);
   }
 
-  // ponytail: cuenta resultados, no turnos por id; si en la cola hay un turno de otro cliente antes que el nuestro, se
+  // Cuenta resultados, no turnos por id: si en la cola hay un turno de otro cliente antes que el nuestro, se
   // sale un turno antes. Con ids de turno en el evento `result`, casarlos.
   #onTurnResult() {
     if (this.#ownTurns > 0) this.#ownTurns -= 1;
