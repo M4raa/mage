@@ -1,13 +1,10 @@
 import { localized, UserFacingError } from '@shared/i18n/localizedText';
 
-// Logins OAuth PENDIENTES de los servidores MCP del runtime propio, a nivel de APP (D3 de P-033, M2 de
-// la revision): uno por servidor, compartido por todas las sesiones que lo usan. Mage ya no abre el
-// navegador solo: la sesion avisa con un boton «Iniciar sesión» y es el usuario quien lo abre (`open`).
-// Una segunda pestaña con el mismo servidor se une al login que ya hay, asi que tampoco hay dos
-// callbacks peleando por un `callbackPort` fijo.
-//
-// ponytail: un login que nadie abre sigue registrado (y su callback escuchando) hasta salir de Mage o
-// hasta que alguien lo abra y venza el tope; si molestara, caducarlo por tiempo.
+// Logins OAuth pendientes de los servidores MCP del runtime propio, a nivel de app: uno por servidor, compartido por
+// todas las sesiones que lo usan. Mage no abre el navegador solo: la sesion avisa con un boton «Iniciar sesión» y el
+// usuario lo abre (`open`). Una segunda pestaña con el mismo servidor se une al login que ya hay, asi que no hay dos
+// callbacks peleando por un `callbackPort` fijo. Un login que nadie abre sigue registrado (y su callback escuchando)
+// hasta salir de Mage o hasta que alguien lo abra y venza el tope.
 
 export interface PendingLogin {
   readonly id: string;

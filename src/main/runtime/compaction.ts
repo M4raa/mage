@@ -1,6 +1,6 @@
 import type { ChatMessage } from './chatClient';
 
-// Compactacion por resumen del runtime propio (§8.1 D8 de P-032: avisar y luego resumir, con el propio
+// Compactacion por resumen del runtime propio (avisar y luego resumir, con el propio
 // modelo). PURO: decide por donde cortar, como se le pide el resumen y como queda el historial.
 
 // Lo que se conserva tal cual al compactar: los mensajes mas recientes hasta esta fraccion del limite.

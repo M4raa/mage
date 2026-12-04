@@ -207,7 +207,7 @@ describe('OAuth del runtime', () => {
   });
 
   it('callback_wrongStateFirst_ignoredAndKeepsWaiting', async () => {
-    // M2: cualquier web puede pedir el callback; un golpe con otro `state` ya no aborta el login.
+    // Cualquier web puede pedir el callback; un golpe con otro `state` no aborta el login.
     const callback = await LoopbackCallback.listen(null, 'estado-1', createTranslator('es'));
     const code = callback.waitForCode(5_000);
 

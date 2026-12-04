@@ -4,10 +4,10 @@ import type { RuntimeProbeParams, RuntimeProbeResult } from '@shared/ipc';
 import { CUSTOM_PROVIDER_ID_PREFIX } from '@shared/providers';
 import type { ModelCatalog } from './modelCatalog';
 
-// «Probar conexión» del formulario de proveedor (P-032 R7): lista los modelos del endpoint y, del
+// «Probar conexión» del formulario de proveedor: lista los modelos del endpoint y, del
 // primero, la ventana y si admite herramientas, para rellenar el formulario sin tocar JSON.
 // La clave NUNCA llega del renderer: si el proveedor ya existe, sale de la boveda por su id, y SOLO si
-// la URL que se prueba es la que tiene guardada (A2 de la revision): si no, el renderer elegiria adonde
+// la URL que se prueba es la que tiene guardada: si no, el renderer elegiria adonde
 // viaja la clave, que equivale a leerla.
 
 // `.strict()`: una peticion con cualquier otro campo (una `apiKey`, por ejemplo) se rechaza entera.

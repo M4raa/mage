@@ -2,7 +2,7 @@ import type { ContextUsage } from '@shared/events';
 import { localized, UserFacingError, type LocalizedText } from '@shared/i18n/localizedText';
 import type { ChatMessage } from './chatClient';
 
-// Presupuesto de la ventana de contexto de UNA sesion del runtime propio (P-032 §4.7, ficha D14). PURO.
+// Presupuesto de la ventana de contexto de una sesion del runtime propio. Puro.
 //   - Estima tokens con chars/4 y lo RECALIBRA con el `usage` real de cada vuelta, si llega (un factor
 //     por sesion). Sin tokenizador: basta para decidir cuando recortar.
 //   - Antes de cada peticion: si no cabe, recorta la salida de las herramientas ANTIGUAS a una linea; si
@@ -12,7 +12,7 @@ import type { ChatMessage } from './chatClient';
 export const CHARS_PER_TOKEN = 4;
 // Lo que se deja libre para la respuesta del modelo.
 export const RESERVE_TOKENS = 1_024;
-// Por encima de esta ocupacion del limite util (ventana - reserva) se avisa (§8.1 D8: avisar y luego resumir).
+// Por encima de esta ocupacion del limite util (ventana - reserva) se avisa (avisar y luego resumir).
 export const CONTEXT_WARN_RATIO = 0.8;
 // Las ultimas N salidas de herramienta nunca se recortan: son las que el modelo esta usando.
 const KEEP_RECENT_TOOL_OUTPUTS = 2;

@@ -1,7 +1,7 @@
 import type { MageEvent } from '@shared/events';
 import type { LoopEvent } from './agentLoop';
 
-// Traduce un evento del bucle al modelo comun de Mage (tabla 4.4 de P-032), para que la UI no distinga
+// Traduce un evento del bucle al modelo comun de Mage, para que la UI no distinga
 // una pestaña del runtime de una de un CLI. PURO.
 export function loopToMageEvents(event: LoopEvent): MageEvent[] {
   switch (event.kind) {

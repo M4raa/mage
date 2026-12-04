@@ -5,7 +5,7 @@ import type { KillableChild, KillOutcome } from '../../os/processTree';
 import type { ResolvedShell } from '../../os/shellResolver';
 import { truncateOutput, type RuntimeTool } from './types';
 
-// `Bash` del runtime propio: ejecuta un comando con la shell de `shellResolver` (ficha D4) en el cwd,
+// `Bash` del runtime propio: ejecuta un comando con la shell de `shellResolver` en el cwd,
 // con el entorno SANEADO (`scrubAgentEnv`: ninguna clave del usuario llega al comando), salida combinada
 // y truncada, timeout y muerte del ARBOL de procesos al abortar.
 
@@ -13,7 +13,7 @@ export const BASH_DEFAULT_TIMEOUT_MS = 120_000;
 export const BASH_MAX_TIMEOUT_MS = 600_000;
 // Lo que se guarda en memoria de la salida; el modelo ve aun menos (`truncateOutput`).
 const BASH_MAX_CAPTURE_CHARS = 200_000;
-// M4: tras `exit` (o tras matar el arbol), cuanto se espera a `close`. Un nieto que hereda los pipes
+// Tras `exit` (o tras matar el arbol), cuanto se espera a `close`. Un nieto que hereda los pipes
 // (`npm run dev &`) los mantiene abiertos y `close` no llegaria nunca: el turno se colgaria.
 export const BASH_CLOSE_GRACE_MS = 2_000;
 
@@ -57,7 +57,7 @@ export function createBashTool(deps: BashToolDeps): RuntimeTool<z.infer<typeof B
 }
 
 function runCommand(deps: BashToolDeps, run: CommandRun): Promise<ToolOutcome> {
-  // B3: con la senal ya abortada, `abort` no volveria a saltar: no se lanza nada.
+  // Con la señal ya abortada, `abort` no volveria a saltar: no se lanza nada.
   if (run.signal.aborted) return Promise.resolve(describeExit('', null, 'aborted', run.timeoutMs));
   return new Promise((resolve) => {
     const child = deps.spawn(deps.shell.command, deps.shell.argsFor(run.command), { cwd: run.cwd, env: deps.env(), windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -89,7 +89,7 @@ function runCommand(deps: BashToolDeps, run: CommandRun): Promise<ToolOutcome> {
   });
 }
 
-// B2: `setEncoding` reensambla un caracter UTF-8 partido entre dos trozos (`toString` por trozo no).
+// `setEncoding` reensambla un caracter UTF-8 partido entre dos trozos (`toString` por trozo no).
 function captureOutput(child: ChildProcess): { text(): string } {
   let output = '';
   const append = (data: string) => {

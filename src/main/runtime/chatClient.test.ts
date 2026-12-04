@@ -7,7 +7,7 @@ import { foreignText, localized, renderLocalized } from '@shared/i18n/localizedT
 import { createTranslator } from '@shared/i18n/translator';
 import type { StreamPart } from './openAiStream';
 
-// Servidor real en 127.0.0.1:0, como gatewayHttp.test.ts.
+// Servidor real en 127.0.0.1:0.
 type Handler = (req: IncomingMessage, res: ServerResponse) => void;
 let server: Server | null = null;
 const closed: string[] = [];

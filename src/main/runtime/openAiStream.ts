@@ -228,7 +228,7 @@ const THINK_OPEN = '<think>';
 const THINK_CLOSE = '</think>';
 
 // Modelos Qwen/DeepSeek mandan el razonamiento DENTRO del contenido, entre `<think>` y `</think>`. Solo
-// se trata como pensamiento si la respuesta EMPIEZA por la etiqueta (ficha D15b): un `<think>` en mitad
+// se trata como pensamiento si la respuesta empieza por la etiqueta: un `<think>` en mitad
 // del texto es texto. Las etiquetas pueden llegar partidas entre trozos, asi que se retiene lo justo.
 export class ThinkTagSplitter {
   private state: 'start' | 'thinking' | 'text' = 'start';

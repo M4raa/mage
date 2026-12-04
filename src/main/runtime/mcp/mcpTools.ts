@@ -2,7 +2,7 @@ import { z } from 'zod';
 import type { ToolOutcome } from '../agentLoop';
 import { truncateOutput, type RuntimeTool, type ToolContext } from '../tools/types';
 
-// Herramientas MCP del runtime propio (P-032 R8): cada herramienta de un servidor MCP entra en el
+// Herramientas MCP del runtime propio: cada herramienta de un servidor MCP entra en el
 // registro como `mcp__<servidor>__<herramienta>` (el mismo nombre que les da el CLI de Claude: el chat
 // las pinta igual y «Permitir siempre» funciona por nombre). Son de tipo `exec`: preguntan en Manual.
 // PURO salvo `call`, que recibe inyectada la llamada al servidor.

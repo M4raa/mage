@@ -577,7 +577,7 @@ describe('RuntimeSession y el modelo (R5)', () => {
   });
 
   it('result_callWrittenAsTextWithNativeTools_notExecuted', async () => {
-    // A1: con herramientas nativas, un bloque escrito (citado de un fichero, p.ej.) no se ejecuta nunca.
+    // Con herramientas nativas, un bloque escrito (citado de un fichero, p.ej.) no se ejecuta nunca.
     const { session, tools, events } = setup([textReply('<tool_call>{"name":"Read","arguments":{"file_path":"a"}}</tool_call>')]);
     session.start();
 

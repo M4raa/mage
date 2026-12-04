@@ -50,8 +50,8 @@ export class ChatHttpError extends UserFacingError {
   }
 }
 
-// Sin datos del servidor durante este tiempo, el turno se corta. 300 s como OpenClaw para modelos
-// locales: un modelo grande en CPU puede tardar minutos en dar el primer token.
+// Sin datos del servidor durante este tiempo, el turno se corta. 300 s: un modelo local grande en CPU puede tardar
+// minutos en dar el primer token.
 export const STREAM_IDLE_TIMEOUT_MS = 300_000;
 const ERROR_BODY_MAX_CHARS = 300;
 const NO_TOOLS_PATTERN = /does not support tools|tools? (?:is|are) not supported|tool[_ ]?(?:use|calling)? not supported/i;
@@ -173,7 +173,7 @@ class IdleWatchdog {
     }, this.ms);
   }
 
-  // B1: el oyente se quita al terminar, o la senal del turno acumula uno por peticion.
+  // El oyente se quita al terminar, o la señal del turno acumularia uno por peticion.
   stop(): void {
     this.clear();
     this.parent.removeEventListener('abort', this.onParentAbort);

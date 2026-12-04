@@ -12,7 +12,7 @@ import { compactedHistory } from './compaction';
 //
 // Una vuelta marcada `mageTextual` (llamadas escritas en el texto por un modelo sin herramientas
 // nativas) se rehace como en memoria: el asistente solo con su texto y los resultados como un mensaje
-// del usuario (M3 de la revision). Lo que se lee pasa por Zod tolerante (M7): un campo de otra forma se
+// del usuario. Lo que se lee pasa por Zod tolerante: un campo de otra forma se
 // ignora, nunca llega a la peticion.
 
 export interface ResumedTranscript {
