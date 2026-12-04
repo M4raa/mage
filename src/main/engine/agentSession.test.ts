@@ -80,7 +80,7 @@ describe('AgentSession stdin del CLI', () => {
   });
 });
 
-describe('AgentSession protocolo de control (D2/D3)', () => {
+describe('AgentSession protocolo de control', () => {
   it('start_registraLosHooksAlArrancarYPideElContexto', () => {
     // El CLI no emite su init hasta recibir algo por stdin: el initialize es lo primero que se manda.
     // Detras, el desglose de contexto: el CLI 2.1.284 lo contesta sin turno.
@@ -281,7 +281,7 @@ describe('AgentSession protocolo de control (D2/D3)', () => {
 });
 
 
-it('R50_spawnENOENT_emiteUnErrorYNoReinicia', () => {
+it('spawnENOENT_emiteUnErrorYNoReinicia', () => {
  const h = harness(); h.session.start();
  h.children[0]!.emit('error', Object.assign(new Error('ENOENT fixture'), { code: 'ENOENT' }));
  expect(h.events.filter(event => event.kind === 'error')).toHaveLength(1);
@@ -290,7 +290,7 @@ it('R50_spawnENOENT_emiteUnErrorYNoReinicia', () => {
 });
 
 
-it('R32_preflightNombraCwdAusenteAntesDeIntentarSpawn', () => {
+it('preflightNombraCwdAusenteAntesDeIntentarSpawn', () => {
  const { adapter } = fakeAdapter(); const spawn = vi.fn();
  const session = new AgentSession({ adapter, spawn, params: { sessionId: 'fixture', accountDir: '/fixture', model: 'haiku', cwd: '/usuario/ausente' }, emit: () => undefined,
  prepareCwd: cwd => { throw new Error(`La carpeta de trabajo ${cwd} ya no existe`); } });

@@ -8,7 +8,7 @@ import {
   written,
 } from './agentSession.harness';
 
-describe('AgentSession reinicio automatico (C1)', () => {
+describe('AgentSession reinicio automatico', () => {
   it('onExit_unexpectedCrash_emitsRestartingAndResumesTheConversation', () => {
     const h = harness();
     h.session.start();

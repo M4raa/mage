@@ -110,7 +110,7 @@ describe('AccountService.readLoginStatus («Reintentar»)', () => {
 });
 
 // Que pasa cuando el sistema falla, no el usuario: los dos caminos que existen por un fallo real medido en Windows.
-describe('AccountService: fallos del sistema (7.8)', () => {
+describe('AccountService: fallos del sistema', () => {
   it('createAccount_siFallaUnEnlaceCompartido_propagaElFalloYNoDevuelveUnaCuentaAMedias', () => {
     // Un enlace que no se puede crear deja la cuenta SIN datos comunes (projects, sessions, skills...).
     // Devolverla igual seria peor que fallar: el usuario la veria en el rail y no funcionaria.
@@ -165,7 +165,7 @@ describe('AccountService: fallos del sistema (7.8)', () => {
   });
 });
 
-describe('AccountService.adoptLogin (9.2)', () => {
+describe('AccountService.adoptLogin', () => {
   const SOURCE = join(HOME, '.claude');
   const TARGET = join(HOME, '.claude-work');
   const VIVA = { claudeAiOauth: { accessToken: 'at', refreshToken: 'rt', expiresAt: 9_999_999 } };
@@ -229,7 +229,7 @@ describe('AccountService.adoptLogin (9.2)', () => {
   });
 });
 
-describe('AccountService (layout del proveedor, 9.1)', () => {
+describe('AccountService (layout del proveedor)', () => {
   const OTHER = { configDirEnvVar: 'OTRO_CONFIG_DIR', mainDirName: '.otro', stateFileName: '.otro.json' };
 
   it('listAccounts_layoutDeOtroProveedor_descubreSusDirsYNoLosDeClaude', () => {

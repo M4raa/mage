@@ -93,7 +93,7 @@ function answerRewind(h: Harness, result: unknown, ok = true): void {
   h.emit({ kind: 'engine_response', requestId, ok, result, error: ok ? null : 'fallo' });
 }
 
-describe('SessionCoordinator: keep-alive de la cache (F4.6)', () => {
+describe('SessionCoordinator: keep-alive de la cache', () => {
   it('keepAlive_afterBigTurn_scheduledAtTtlMinusMargin', () => {
     const h = harness();
 

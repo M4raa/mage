@@ -134,7 +134,7 @@ describe('WorkspaceStore.save', () => {
 
 // Ciclo completo (guardar y leer lo escrito): Zod borra las claves desconocidas al cargar y al guardar, asi que un campo
 // del tipo que falte en el esquema (anclar una pestaña, darle color, dividir el workspace) no sobrevive a un reinicio.
-describe('WorkspaceStore — ciclo completo save/load (Ronda 3, items 12 y 13)', () => {
+describe('WorkspaceStore — ciclo completo save/load', () => {
   // Guarda `state`, captura lo que se escribio de verdad en disco y lo vuelve a leer con el store.
   function saveAndLoad(state: PersistedWorkspace): PersistedWorkspace | null {
     let written = '';

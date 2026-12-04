@@ -26,13 +26,13 @@ function linkedFixture() {
   symlinkSync(outside, join(cwd, 'linked'), process.platform === 'win32' ? 'junction' : 'dir');
   return { cwd, outside };
 }
-describe('A05 — frontera de Auto', () => {
-  it('H3_nombreConCaracterDeSustitucion_siguePreguntando', () => {
+describe('frontera de Auto', () => {
+  it('nombreConCaracterDeSustitucion_siguePreguntando', () => {
     const gate = createRuntimeGate({ cwd: '/project', extraDirs: [], platform: 'linux', enumerationPlatform: 'linux',
       realpath: path => path, readDirectory: () => ['one.ts', 'bad\ufffd.md'] });
     expect(gate({ id: 'c', name: 'Bash', kind: 'exec', input: { command: 'ls *.ts' } }, 'auto')).toMatchObject({ verdict: 'ask' });
   });
-  it('H3_windows_nombreUnicodeNoRelacionado_noBloqueaGlobInterno', () => {
+  it('windows_nombreUnicodeNoRelacionado_noBloqueaGlobInterno', () => {
     const gate = createRuntimeGate({ ...enumeration, cwd: 'C:\\project', extraDirs: [], platform: 'win32', enumerationPlatform: 'win32',
       realpath: path => path.startsWith('C:\\project\\linked') ? path.replace('C:\\project', 'C:\\outside') : path,
       readDirectory: () => ['año.md', 'one.ts', 'linked'] });
@@ -41,14 +41,14 @@ describe('A05 — frontera de Auto', () => {
       expect(gate({ id: 'c', name: 'Bash', kind: 'exec', input: { command } }, 'auto')).toMatchObject({ verdict: 'ask' });
     }
   });
-  it.each([undefined, 'linux'])('H5_enumeracionSinPlataformaCompatible_%s_noAccedeAlDisco', enumerationPlatform => {
+  it.each([undefined, 'linux'])('enumeracionSinPlataformaCompatible_%s_noAccedeAlDisco', enumerationPlatform => {
     let enumerations = 0;
     const gate = createRuntimeGate({ cwd: 'C:\\project', extraDirs: [], platform: 'win32', enumerationPlatform,
       realpath: path => path, readDirectory: () => { enumerations++; return ['one.ts']; } });
     expect(gate({ id: 'c', name: 'Bash', kind: 'exec', input: { command: 'ls *.ts' } }, 'auto')).toMatchObject({ verdict: 'ask' });
     expect(enumerations).toBe(0);
   });
-  it('A05_auto_argumentoSinBarraAUnJunctionExterno_exigeAprobacion', () => {
+  it('auto_argumentoSinBarraAUnJunctionExterno_exigeAprobacion', () => {
     const { cwd } = linkedFixture();
     const gate = createRuntimeGate({ ...enumeration, cwd, extraDirs: [], platform: process.platform, realpath: (path) => existsSync(path) ? realpathSync.native(path) : null });
     const call = { id: 'c', name: 'Bash', kind: 'exec' as const, input: { command: 'ls linked' } };
@@ -57,7 +57,7 @@ describe('A05 — frontera de Auto', () => {
   });
 });
 
-describe('A05 — argumentos y enlaces reales', () => {
+describe('argumentos y enlaces reales', () => {
   it.each(['ls linked', 'ls ./linked', 'cat linked/note.txt', 'ls linked/new.txt', 'ls "linked"'])('%s_preguntaYNoPermiteRecordar', (command) => {
     const { cwd } = linkedFixture();
     const gate = createRuntimeGate({ ...enumeration, cwd, extraDirs: [], platform: process.platform, realpath: nodeRealpath });
@@ -85,7 +85,7 @@ describe('A05 — argumentos y enlaces reales', () => {
   });
 });
 
-describe('A05 — F1.9b, palabras POSIX y comodines', () => {
+describe('palabras POSIX y comodines', () => {
   it.each([
     'cat lin*/note.txt', 'cat ./lin*/note.txt', 'cat l?nked/note.txt',
     'cat [a-z]inked/note.txt', 'cat link""ed/note.txt', "cat li'nk'ed/note.txt",

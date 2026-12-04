@@ -231,7 +231,7 @@ describe('ConversationLocks', () => {
   });
 });
 
-describe('resolveConversationLocksDir (H3 de la devolución 17)', () => {
+describe('resolveConversationLocksDir', () => {
   const root = path.resolve('/datos/mage');
   const harness = path.resolve('/tmp/mage-verify-locks-1');
 
@@ -272,7 +272,7 @@ describe('lockFileName', () => {
   });
 });
 
-describe('ConversationLocks.heartbeat con fallos de E/S (H1 de la devolución 17)', () => {
+describe('ConversationLocks.heartbeat con fallos de E/S', () => {
   const OTHER: ConversationLockRef = { ...REF, nativeId: 'otra' };
 
   it('heartbeat_unaConversacionFalla_lasDemasSeRenuevanNadaEscapaYSigueSiendoDeEstaInstancia', () => {
@@ -301,7 +301,7 @@ describe('ConversationLocks.heartbeat con fallos de E/S (H1 de la devolución 17
   });
 });
 
-describe('nodeLockFs.replace (H1 de la devolución 17)', () => {
+describe('nodeLockFs.replace', () => {
   const eperm = () => Object.assign(new Error('EPERM: operation not permitted, rename'), { code: 'EPERM' });
 
   function flakyRenameFs(failures: number) {

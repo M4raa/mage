@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { McpPool, type McpClientLike } from './mcpPool';
 
-it('A11_listToolsRechazaTrasCerrar_noDuplicaCierreNiAnunciaConexion', async () => {
+it('listToolsRechazaTrasCerrar_noDuplicaCierreNiAnunciaConexion', async () => {
   let rejectListing: (error: Error) => void = () => undefined;
   let entered: () => void = () => undefined;
   const listingStarted = new Promise<void>(resolve => { entered = resolve; });
@@ -24,7 +24,7 @@ it('A11_listToolsRechazaTrasCerrar_noDuplicaCierreNiAnunciaConexion', async () =
   expect(pool.tools()).toEqual([]);
 });
 
-it('A11_cerrarDuranteListTools_cierraElClienteYaConectado', async () => {
+it('cerrarDuranteListTools_cierraElClienteYaConectado', async () => {
     let finishListing: (value: { tools: [] }) => void = () => undefined;
     let enteredListing: () => void = () => undefined;
     const entered = new Promise<void>((resolve) => { enteredListing = resolve; });

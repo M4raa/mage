@@ -69,7 +69,7 @@ describe('cambio de dueña de una conversación del host', () => {
   });
 });
 
-describe('preferencias por conversación con identidades separadas (F2.1)', () => {
+describe('preferencias por conversación con identidades separadas', () => {
   it('save_conIdDeSesionDeMage_seLeeAlReabrirPorElHilo', () => {
     // El renderer guarda con el id de la sesión viva (para Codex, el de Mage) y reabre del historial con el
     // id del hilo: con dos claves distintas las preferencias no se recuperaban.

@@ -24,7 +24,7 @@ async function lastBatch(service: TranscriptService, from?: TranscriptTailPositi
 }
 
 describe('transcripciones incrementales', () => {
-  it('A02_lineaIncompleta_releerlaConservaSuIndiceFisico', async () => {
+  it('lineaIncompleta_releerlaConservaSuIndiceFisico', async () => {
     const complete = line('b');
     let contents = line('a') + complete.slice(0, 12);
     const service = transcriptService(() => contents);
@@ -34,7 +34,7 @@ describe('transcripciones incrementales', () => {
     expect(second.entries.find((entry) => entry.uuid === 'b')?.index).toBe(1);
   });
 
-  it('A03_lineasBlancasFinales_reanudarConservaElIndiceFisico', async () => {
+  it('lineasBlancasFinales_reanudarConservaElIndiceFisico', async () => {
     let contents = line('a') + '\n\n';
     const service = transcriptService(() => contents);
     const first = await lastBatch(service);
@@ -43,7 +43,7 @@ describe('transcripciones incrementales', () => {
     expect(second.entries.find((entry) => entry.uuid === 'b')?.index).toBe(3);
   });
 
-  it('A10_transcripcionTruncada_releerSustituyeLasEntradasAntiguas', async () => {
+  it('transcripcionTruncada_releerSustituyeLasEntradasAntiguas', async () => {
     let contents = line('viejo-1') + line('viejo-2');
     const service = transcriptService(() => contents);
     const first = await lastBatch(service);
@@ -57,7 +57,7 @@ describe('transcripciones incrementales', () => {
 
 
 describe('checkpoint incremental — límites y reemplazo', () => {
-  it('A10_resetSoloEnPrimerLote_conservaLosSiguientes', async () => {
+  it('resetSoloEnPrimerLote_conservaLosSiguientes', async () => {
     let contents = line('viejo-' + 'x'.repeat(60_000));
     const service = transcriptService(() => contents);
     const first = await lastBatch(service);
@@ -72,7 +72,7 @@ describe('checkpoint incremental — límites y reemplazo', () => {
     expect(entries.map(entry => entry.uuid)).toEqual(Array.from({ length: BATCH_SIZE + 20 }, (_, i) => String(i)));
   });
 
-  it('A10_truncadoAVacio_eliminaEntradasYErroresPrevios', async () => {
+  it('truncadoAVacio_eliminaEntradasYErroresPrevios', async () => {
     let contents = line('viejo') + 'no es JSON\n';
     const service = transcriptService(() => contents);
     const first = await lastBatch(service);
@@ -85,7 +85,7 @@ describe('checkpoint incremental — límites y reemplazo', () => {
     expect(tailOf(second)).toEqual({ bytesRead: 0, rawLineNumber: 0, totalLinesSoFar: 0 });
   });
 
-  it.each(['\n', '\r\n'])('A02_colaUTF8SinTerminador_%j_noPublicaDuplicadosNiErroresProvisionales', async ending => {
+  it.each(['\n', '\r\n'])('colaUTF8SinTerminador_%j_noPublicaDuplicadosNiErroresProvisionales', async ending => {
     const firstLine = line('á😀').trimEnd() + ending;
     const next = line('ñ😀').trimEnd() + ending;
     let contents = firstLine + next.slice(0, -ending.length);
@@ -103,7 +103,7 @@ describe('checkpoint incremental — límites y reemplazo', () => {
     expect(second.totalLinesSoFar).toBe(2);
   });
 
-  it.each(['\n', '\r\n'])('A03_soloBlancasYErrorCompleto_%j_checkpointFisicoAcumulado', async ending => {
+  it.each(['\n', '\r\n'])('soloBlancasYErrorCompleto_%j_checkpointFisicoAcumulado', async ending => {
     let contents = ending.repeat(3);
     const service = transcriptService(() => contents);
     const first = await lastBatch(service);

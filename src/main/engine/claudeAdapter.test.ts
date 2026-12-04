@@ -435,7 +435,7 @@ describe('ClaudeAdapter', () => {
   });
 });
 
-describe('ClaudeAdapter: directo (F4.1)', () => {
+describe('ClaudeAdapter: directo', () => {
   const U = '0b1c2d3e-4f50-4612-8a7b-9c0d1e2f3a4b';
   const RESULT = { type: 'result', subtype: 'success', num_turns: 1 };
   const lifecycle = (state: string, uuid = U) => ({ type: 'command_lifecycle', command_uuid: uuid, state });
@@ -606,7 +606,7 @@ describe('ClaudeAdapter: directo (F4.1)', () => {
   });
 });
 
-describe('ClaudeAdapter: id propio del mensaje (F4.4)', () => {
+describe('ClaudeAdapter: id propio del mensaje', () => {
   const U = '0b1c2d3e-4f50-4612-8a7b-9c0d1e2f3a4b';
   const fresh = () => new ClaudeAdapter({ resolveBinary: () => 'claude' });
 
@@ -627,7 +627,7 @@ describe('ClaudeAdapter: id propio del mensaje (F4.4)', () => {
   });
 });
 
-describe('ClaudeAdapter: peticiones al motor (F4.4/F4.5)', () => {
+describe('ClaudeAdapter: peticiones al motor', () => {
   const U1 = '0b1c2d3e-4f50-4612-8a7b-9c0d1e2f3a4b';
   const U2 = '1c2d3e4f-5061-4723-9b8c-0d1e2f3a4b5c';
   const fresh = () => new ClaudeAdapter({ resolveBinary: () => 'claude' });
@@ -717,7 +717,7 @@ describe('ClaudeAdapter: peticiones al motor (F4.4/F4.5)', () => {
   });
 });
 
-describe('ClaudeAdapter: checkpoints de ficheros y fork (T1, A2)', () => {
+describe('ClaudeAdapter: checkpoints de ficheros y fork', () => {
   const ORIGIN = '0b1c2d3e-4f50-4612-8a7b-9c0d1e2f3a4b';
   const AT = '1c2d3e4f-5061-4723-9b8c-0d1e2f3a4b5c';
   const NEW = '2d3e4f50-6172-4834-8c9d-1e2f3a4b5c6d';

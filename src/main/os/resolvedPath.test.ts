@@ -15,7 +15,7 @@ afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
-describe('resolvedPath — F1.9b', () => {
+describe('resolvedPath', () => {
   it.skipIf(process.platform === 'win32')('enlaceRotoRelativo_resuelveElDestinoYElAncestroExistente', () => {
     const root = fixture(); mkdirSync(join(root, 'inside')); mkdirSync(join(root, 'outside'));
     const link = join(root, 'inside', 'broken');

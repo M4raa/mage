@@ -198,7 +198,7 @@ describe('redactUrl', () => {
   });
 });
 
-describe('IdleWatchdog (B1)', () => {
+describe('IdleWatchdog', () => {
   it('streamChat_manyRequestsSameSignal_noListenerLeft', async () => {
     const baseUrl = await serve((_req, res) => sseResponse(res, [{ choices: [{ index: 0, delta: { content: 'ok' }, finish_reason: 'stop' }] }]));
     const turn = new AbortController();

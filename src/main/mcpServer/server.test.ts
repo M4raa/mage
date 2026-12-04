@@ -601,7 +601,7 @@ describe('Mage MCP server', () => {
   });
 });
 
-describe('alcance sin restricción de proyecto (D-M7)', () => {
+describe('alcance sin restricción de proyecto', () => {
   const anyProject = () => snapshotScope({ accountIds: ['a'] });
   it('isSessionAllowed_nullProjects_anyProject', () => {
     expect(isSessionAllowed(anyProject(), metadata({ projectId: 'whatever' }))).toBe(true);

@@ -10,8 +10,8 @@ const dirs: string[] = [];
 const temporaryDir = (): string => { const dir = realpathSync.native(mkdtempSync(join(tmpdir(), 'mage-a01-'))); dirs.push(dir); return dir; };
 afterEach(() => { vi.restoreAllMocks(); for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }); });
 const line = (uuid: string) => JSON.stringify({ type: 'user', uuid, message: { content: uuid } }) + '\n';
-describe('A01 — cancelar y reanudar transcripción', () => {
-  it('A01_cancelarTrasPrimerLote_reanudaSinPerderMensajes', async () => {
+describe('cancelar y reanudar transcripción', () => {
+  it('cancelarTrasPrimerLote_reanudaSinPerderMensajes', async () => {
     const contents = Array.from({ length: BATCH_SIZE + 50 }, (_, i) => line(String(i))).join('');
     const path = join(temporaryDir(), 'fixture.jsonl');
     writeFileSync(path, contents);
@@ -64,11 +64,11 @@ const runIncrementalScenario = async (): Promise<void> => {
   expect(third.last.rawLineNumber).toBe(1);
 };
 
-it('F1_9d_archivoReal_UTF8Fragmentado_blancasColaYTruncado', runIncrementalScenario);
+it('archivoReal_UTF8Fragmentado_blancasColaYTruncado', runIncrementalScenario);
 
 // Reproducción determinista de la carga: cada `Date.now()` avanza más que BATCH_FLUSH_MS, así que cada
 // línea sale en su propio lote seguido de un lote final vacío. Con el «último lote» de antes, fallaba.
-it('F1_9d_lotesCortadosPorTiempo_resetEnPrimerLoteYEntradasPlegadas', async () => {
+it('lotesCortadosPorTiempo_resetEnPrimerLoteYEntradasPlegadas', async () => {
   let now = 0;
   vi.spyOn(Date, 'now').mockImplementation(() => (now += BATCH_FLUSH_MS + 1));
   await runIncrementalScenario();

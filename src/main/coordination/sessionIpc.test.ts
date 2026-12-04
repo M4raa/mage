@@ -291,7 +291,7 @@ describe('registerSessionIpc', () => {
   });
 });
 
-describe('registerSessionIpc — frontera de entrada (F2.6, H3 de la devolución 14)', () => {
+describe('registerSessionIpc — frontera de entrada', () => {
   const LISTENING = [
     [IpcChannel.SessionSendMessage, { sessionId: 's1', text: 'hola' }],
     [IpcChannel.SessionAnswerPermission, { sessionId: 's1', requestId: 'r1', decision: { behavior: 'allow' } }],
@@ -361,7 +361,7 @@ describe('registerSessionIpc — frontera de entrada (F2.6, H3 de la devolución
   });
 });
 
-describe('registerSessionIpc — directo y edición de la cola (F4.1, F4.2)', () => {
+describe('registerSessionIpc — directo y edición de la cola', () => {
   it('sendMessage_conModoSteer_llegaALaCoordinacionConElModo', () => {
     const { coordinator, invoke } = setup();
 
@@ -391,7 +391,7 @@ describe('registerSessionIpc — directo y edición de la cola (F4.1, F4.2)', ()
   });
 });
 
-describe('registerSessionIpc — rewind (F4.4, F4.5)', () => {
+describe('registerSessionIpc — rewind', () => {
   const point = { userIndex: 0, text: 'hola', nativeId: 'n1' };
 
   it('rewindPlan_validInput_reachesCoordinator', async () => {

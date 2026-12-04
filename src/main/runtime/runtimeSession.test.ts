@@ -519,7 +519,7 @@ describe('RuntimeSession permisos', () => {
   });
 });
 
-describe('RuntimeSession y el modelo (R5)', () => {
+describe('RuntimeSession y el modelo', () => {
   const budget = () => new ContextBudget(4_096, 'm');
 
   it('prepare_catalogSaysNoTools_sendsNoToolsAndNotices', async () => {
@@ -603,7 +603,7 @@ describe('RuntimeSession y el modelo (R5)', () => {
   });
 });
 
-describe('RuntimeSession compactacion a mitad de turno (B4)', () => {
+describe('RuntimeSession compactacion a mitad de turno', () => {
   it('turnEnd_afterMidTurnCompaction_addedIsOnlyThisTurn', async () => {
     let overflowed = false;
     const budget: ModelBudget = {

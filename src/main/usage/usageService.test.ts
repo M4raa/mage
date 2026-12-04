@@ -318,7 +318,7 @@ describe('UsageService.getUsage', () => {
 
 // El stream del CLI regala la foto de consumo en cada turno: complementa al endpoint, no lo sustituye, y nunca debe
 // empeorar lo que el endpoint ya sabia.
-describe('UsageService.recordStreamUsage (uso por stream, 9.3)', () => {
+describe('UsageService.recordStreamUsage (uso por stream)', () => {
   const DIR = '/home/u/.claude';
   const W = (utilization: number, resetsAt: number | null = null): { utilization: number; resetsAt: number | null } => ({
     utilization,

@@ -39,7 +39,7 @@ const artifact = (publishedAtMs: number): ArtifactRecord => ({
   publishedAtMs,
 });
 
-describe('ConversationIndexStore — preferencias (2.1)', () => {
+describe('ConversationIndexStore — preferencias', () => {
   it('loadPrefs_sessionDesconocida_devuelveNull', () => {
     expect(memoryStore().loadPrefs(SESSION)).toBeNull();
   });
@@ -163,7 +163,7 @@ describe('ConversationIndexStore — preferencias (2.1)', () => {
   });
 });
 
-describe('ConversationIndexStore — artifacts (2.4)', () => {
+describe('ConversationIndexStore — artifacts', () => {
   it('recordArtifact_yLoadArtifact_sobrevivenAlCicloCompleto', () => {
     const store = memoryStore();
 
@@ -222,7 +222,7 @@ function memoryDisk(initial: Record<string, string> = {}) {
 const CODEX_REF = { provider: 'codex', accountDir: '/home/u/.codex', nativeId: 'thread-1' };
 const V1_FILE = JSON.stringify({ version: 1, conversations: { [SESSION]: { model: 'opus', effort: 'high' } }, artifacts: {} });
 
-describe('ConversationIndexStore — identidades y migración v2 (F2.1)', () => {
+describe('ConversationIndexStore — identidades y migración v2', () => {
   it('read_ficheroV1_conservaLasPreferencias', () => {
     const { store } = memoryDisk({ [FILE]: V1_FILE });
 
@@ -345,7 +345,7 @@ describe('ConversationIndexStore — identidades y migración v2 (F2.1)', () => 
   });
 });
 
-describe('ConversationIndexStore — delegación (H3)', () => {
+describe('ConversationIndexStore — delegación', () => {
   const record = { createdBy: { conversationId: 'parent', requestId: 'req-1', at: '2026-11-03T10:00:00.000Z' }, creatorChain: ['root', 'parent'] };
 
   it('recordDelegation_thenDelegationOf_roundTrip', () => {

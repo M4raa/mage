@@ -75,7 +75,7 @@ describe('assessVault', () => {
     expect(detectKeyring).not.toHaveBeenCalled();
   });
 
-  it('assess_linuxSinCifradoDisponible_D1', async () => {
+  it('assess_linuxSinCifradoDisponible_noUsableConElMotivo', async () => {
     const status = await assessVault(deps({ cipher: cipher({ isEncryptionAvailable: () => false }) }));
 
     expect(status.usable === false && esText(status.reason)).toContain(`${D1_PREFIX} sin cifrado disponible.`);

@@ -173,7 +173,7 @@ describe('transcriptToMessages', () => {
   });
 });
 
-describe('reanudar en modo texto y con Zod (M3, M6, M7)', () => {
+describe('reanudar en modo texto y con Zod', () => {
   it('roundTrip_textualTurn_rebuildsLikeInMemory', () => {
     // Un modelo SIN herramientas nativas: el bucle guarda en memoria el texto de la llamada y los
     // resultados como un mensaje del usuario. Reanudar tiene que dar exactamente eso.

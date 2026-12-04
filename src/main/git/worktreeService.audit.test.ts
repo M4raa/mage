@@ -18,8 +18,8 @@ afterEach(() => {
   for (const dir of temporaryDirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
-describe('A09 — traer la base con copias de Mage', () => {
-  it('A09_worktreeRecienCreado_lasCopiasDeMageNoImpidenTraerBase', async () => {
+describe('traer la base con copias de Mage', () => {
+  it('worktreeRecienCreado_lasCopiasDeMageNoImpidenTraerBase', async () => {
     const repo = temporaryDir();
     const git = (args: string[]) => execFileSync('git', args, { cwd: repo, encoding: 'utf8', windowsHide: true });
     git(['-c', 'init.defaultBranch=main', 'init', '-q']);
@@ -48,7 +48,7 @@ describe('A09 — traer la base con copias de Mage', () => {
 });
 
 
-it('A09_fetchLocalYMergeReal_conservanCopiasEIncorporanBase', async () => {
+it('fetchLocalYMergeReal_conservanCopiasEIncorporanBase', async () => {
   const repo = temporaryDir();
   const git = (args: string[], cwd = repo) => execFileSync('git', args, { cwd, encoding: 'utf8', windowsHide: true });
   const identity = ['-c', 'user.name=fixture', '-c', 'user.email=fixture@example.invalid', '-c', 'commit.gpgsign=false'];
@@ -75,7 +75,7 @@ it('A09_fetchLocalYMergeReal_conservanCopiasEIncorporanBase', async () => {
   expect(readFileSync(join(created!.path, '.claude', 'settings.local.json'), 'utf8')).toBe('{}');
 }, GIT_REAL_TIMEOUT_MS);
 
-it.each([' M a.txt\n', '?? nuevo.ts\n', ' M CLAUDE.md\n'])('A09_cambiosReales_%j_bloqueanAntesDeFetch', async status => {
+it.each([' M a.txt\n', '?? nuevo.ts\n', ' M CLAUDE.md\n'])('cambiosReales_%j_bloqueanAntesDeFetch', async status => {
   let fetched = false;
   const service = createWorktreeService({ findBin: () => 'git', run: async (_bin, args) => {
     if (args.includes('fetch')) fetched = true;

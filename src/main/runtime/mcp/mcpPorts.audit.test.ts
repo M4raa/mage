@@ -24,7 +24,7 @@ afterEach(() => {
   for (const server of servers.splice(0)) if (server.listening) server.close();
 });
 
-describe('LoopbackCallback.listen — A13', () => {
+describe('LoopbackCallback.listen', () => {
   it('listen_efimeroBloqueado_loCierraYVuelveAEscuchar', async () => {
     const callback = await LoopbackCallback.listen(null, 'fixture', translate, listenReporting([6000, 53551]));
 

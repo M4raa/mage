@@ -99,7 +99,7 @@ describe('agyLinkedPaths', () => {
   });
 });
 
-describe('reglas MCP (fase 3)', () => {
+describe('reglas MCP', () => {
   it('validateAgyMcpTool_servidorYHerramienta_devuelveLaReglaDeAgy', () => {
     expect(validateAgyMcpTool(' github ', ' create_issue ')).toEqual({ ok: true, rule: 'mcp(github/create_issue)' });
   });
