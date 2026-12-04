@@ -81,7 +81,7 @@ const STATUS_FRESH_MS = 1_500;
 export type Gate = { readonly git: string; readonly repoRoot: string } | Exclude<GitSnapshot, GitRepoState>;
 
 // Precondiciones comunes de todo lo que ejecuta git: hay git, hay repo y la carpeta es de confianza. Si
-// falta algo, el motivo (sin confianza no se ejecuta nada, D28).
+// falta algo, el motivo (sin confianza no se ejecuta nada).
 export function gateGit(deps: Pick<GitServiceDeps, 'findBin' | 'findRepoRoot' | 'isTrusted'>, cwd: string, accountDir: string): Gate {
   const git = deps.findBin();
   if (git === null) return { kind: 'unavailable' };
