@@ -290,7 +290,7 @@ describe('WindowManager', () => {
   });
 });
 
-// P-028, 36: la pestaña movida a una ventana NUEVA espera a que su renderer la recoja.
+// La pestaña movida a una ventana NUEVA espera a que su renderer la recoja.
 describe('WindowManager pendientes', () => {
   it('openWith_encolaYTakePendingLoEntregaUnaSolaVez', () => {
     const { manager } = makeManager();

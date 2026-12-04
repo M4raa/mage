@@ -22,7 +22,7 @@ export interface WidgetWindowDeps {
   readonly backgroundTest: boolean;
 }
 
-// Gestiona la ventana del WIDGET FLOTANTE (M3, acompañante en F9): un HUD pequeño always-on-top con los
+// Gestiona la ventana del WIDGET FLOTANTE: un HUD pequeño always-on-top con los
 // agentes en curso, el uso y las alertas, en vista compacta o expandida. Disponible también en producción
 // (a diferencia de la de debug). Recibe snapshots del renderer principal y las sesiones de main, y contesta
 // peticiones A TRAVÉS de main (IPC al coordinador); esta clase solo gestiona la ventana.
