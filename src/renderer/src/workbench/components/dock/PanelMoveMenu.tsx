@@ -13,12 +13,8 @@ const STEP_ITEMS = [
   { direction: 1, key: 'down', label: 'menu.dock.moveDown', icon: 'arrowDown' },
 ] as const;
 
-// Menu contextual "Mover a..." de un icono de stripe (F6 Fase 4, PLAN-F6-PANELES.md §6). MISMO patron
-// que ConversationContextMenu.tsx (portal a body, posicion fija clamp, role="menu", Escape/clic fuera
-// cierra) — no un componente nuevo desde cero, solo un dominio distinto (destino de panel en vez de
-// cuenta/privacidad). Unica adicion sobre ese patron: al montar enfoca el primer item, porque este menu
-// SI se abre por teclado (Shift+F10 / tecla de menu, ademas de clic derecho o el boton "⋮") y sin foco
-// dentro seria inoperable sin raton.
+// Menú «Mover a…» de un icono de stripe. Mismo patrón que ConversationContextMenu; al montar enfoca el primer
+// elemento porque se abre también por teclado: ver docs/arquitectura/interfaz.md#invariantes-y-trampas
 export function PanelMoveMenu({
   panelTitle,
   destinations,
@@ -36,7 +32,7 @@ export function PanelMoveMenu({
   readonly y: number;
   readonly onClose: () => void;
   readonly onSelect: (destination: MoveDestination) => void;
-  // "Esconder icono" (Ronda 3, item 11): saca el panel de la barra sin llevarlo a ningun destino.
+  // «Esconder icono»: saca el panel de la barra sin llevarlo a ningún destino.
   readonly onHide: () => void;
   // «Subir/Bajar»: reordenar el icono dentro de su zona con teclado (alternativa al arrastre). Un
   // extremo de la lista deshabilita su direccion.
@@ -64,7 +60,6 @@ export function PanelMoveMenu({
 
   return createPortal(
     <>
-      {/* Capa invisible: un clic fuera cierra el menu. */}
       <div className="fixed inset-0 z-[9998]" onClick={onClose} onContextMenu={(e) => { e.preventDefault(); onClose(); }} />
       <motion.div
         variants={menuVariantsFor(direction)}
@@ -108,9 +103,8 @@ export function PanelMoveMenu({
             {d.label}
           </button>
         ))}
-        {/* Separado de los 6 destinos: no es "mover a", es "no estar en ningun sitio". Sin
-            confirmacion — no destruye nada (el panel vuelve al menu "Añadir panel"), y el propio
-            texto de ayuda lo dice. */}
+        {/* Separado de los destinos: no es «mover a», es «no estar en ningún sitio». Sin confirmación: no
+            destruye nada (el panel vuelve al menú «Añadir panel»). */}
         <div className="my-[3px] h-px bg-mg-border-subtle" />
         <button
           role="menuitem"

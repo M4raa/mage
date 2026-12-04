@@ -8,15 +8,12 @@ import { Icon } from '../Icon';
 import { AnimatedIcon } from '../AnimatedIcon';
 import { useT } from '../../../i18n/uiLanguage';
 
-// Mime propio para el arrastre de iconos entre zonas/bordes (F6, feedback del usuario: arrastrar Y
-// PUNTO, sin un boton "⋮" dedicado por icono — el menu "Mover a..." de un icono existente solo se abre
-// con clic derecho o su equivalente de teclado. El "⋮" que SI es visible en la stripe (al final) es
-// otra cosa: añadir un panel que hoy no esta en este borde, como el "+"/"⋮" de la stripe de JetBrains).
+// Mime propio del arrastre de iconos entre zonas y bordes. El «⋮» visible al final de la stripe no mueve
+// iconos: añade un panel que hoy no está en este borde.
 export const DRAG_MIME = 'application/x-mage-panel-id';
 
-// El panel que se arrastra vive en `usePanelDragStore` (panels/dragState.ts) y no en una variable de
-// modulo: hace falta que TODAS las zonas se enteren a la vez para reservar su hueco al empezar el
-// arrastre, y una variable suelta no re-pinta a nadie. El porque de reservarlo esta escrito alli.
+// El panel que se arrastra vive en `usePanelDragStore` (panels/dragState.ts) y no en una variable de módulo:
+// todas las zonas deben enterarse a la vez para reservar su hueco al empezar el arrastre.
 
 export interface StripeProps {
   readonly ariaLabel: string;
@@ -24,30 +21,24 @@ export interface StripeProps {
   readonly zoneAActiveId: PanelId | null;
   readonly zoneBPanels: readonly PanelDefinition[];
   readonly zoneBActiveId: PanelId | null;
-  // El caller decide la semantica exacta de "pulsar este icono" (abrir/cambiar de activo/cerrar):
-  // difiere segun cuantos paneles comparten la zona (LeftDock con 1 vs RightDock con 5, PLAN-F6 §7).
+  // El caller decide qué significa «pulsar este icono» (abrir, cambiar de activo o cerrar) según cuántos
+  // paneles comparten la zona.
   readonly onToggle: (zone: ZoneKey, panelId: PanelId) => void;
-  // "Mover a..." (§6): el caller (el Dock) es quien sabe renderizar el menu con los destinos reales
-  // (moveDestinations) y llamar a movePanel — Stripe solo AVISA de la intencion con la posicion del
-  // clic/icono, sin conocer el store de layout.
+  // «Mover a…»: el dock sabe renderizar el menú con los destinos reales y llamar a movePanel; Stripe solo
+  // avisa de la intención con la posición del clic, sin conocer el store de layout.
   readonly onRequestMove: (zone: ZoneKey, panelId: PanelId, x: number, y: number) => void;
-  // Soltar un icono arrastrado sobre esta zona (F6, arrastre nativo — alternativa a "Mover a..." sin
-  // pasar por ningun menu). El caller resuelve a que anchor/zone corresponde igual que con onToggle.
-  // `beforeId`: icono ante el que cae (null = al final), para poder reordenar dentro de la misma zona.
+  // Soltar un icono arrastrado sobre esta zona. El caller resuelve a qué anchor/zone corresponde.
+  // `beforeId`: icono ante el que cae (null = al final), para reordenar dentro de la misma zona.
   readonly onDropPanel: (zone: ZoneKey, panelId: PanelId, beforeId: PanelId | null) => void;
-  // Paneles que HOY no viven en ningun icono de este borde y se podrian añadir (feedback del usuario:
-  // boton "⋮" al final de la stripe, como el "+"/"⋮" de la stripe de JetBrains). Vacio => sin boton.
+  // Paneles que no viven en ningún icono de este borde y se pueden añadir. Vacío => sin botón «⋮».
   readonly addablePanels: readonly PanelDefinition[];
   readonly onRequestAdd: (x: number, y: number) => void;
-  // Ids de panel que deben llevar un punto de aviso sobre su icono (p.ej. `permissions` con un permiso
-  // pendiente) — sustituye al aviso que antes vivia en la pestaña, ya eliminada (ver ZonePane.tsx).
+  // Ids de panel con un punto de aviso sobre su icono (p. ej. `permissions` con un permiso pendiente).
   readonly badgedPanelIds?: ReadonlySet<PanelId>;
   readonly className?: string;
-  // Tercera posicion "abajo" (2026-08-06, distinta de la zona 'b'/"medio" de este MISMO borde): sus
-  // iconos viven en esta stripe pero targetean el panel COMPARTIDO de abajo (anchor 'bottom'), no el
-  // de este lado — por eso llega como callbacks sueltos (sin ZoneKey: el caller ya sabe que es
-  // bottom/a o bottom/b segun el lado) en vez de reusar onToggle/onRequestMove/onDropPanel de arriba.
-  // Omitir `thirdPanels` (o dejarlo vacio) no pinta nada — no hace falta un cuarto callback "hayThird".
+  // Tercera posición «abajo», distinta de la zona `b` del mismo borde: sus iconos viven en esta stripe pero
+  // apuntan al panel compartido de abajo (anchor `bottom`), por eso llega como callbacks sueltos. Omitir
+  // `thirdPanels` (o dejarlo vacío) no pinta nada.
   readonly thirdPanels?: readonly PanelDefinition[];
   readonly thirdActiveId?: PanelId | null;
   readonly onToggleThird?: (panelId: PanelId) => void;
@@ -63,31 +54,18 @@ const STRIPE_BUTTON_SELECTOR = 'button[data-stripe-btn="true"]';
 // Punto de agarre de la imagen de arrastre dentro del icono (28x28): su centro.
 const DRAG_IMAGE_OFFSET_PX = 14;
 
-// Ancho de una columna de iconos: 4 px de aire a cada lado + el icono de 28, MAS el pixel del borde que
-// las dos columnas llevan (`border-r` en el rail izquierdo, `border-l` en la stripe derecha). Con
-// `box-sizing: border-box` ese borde sale del hueco de CONTENIDO, asi que con 36 quedaban 27 px utiles
-// para un icono de 28: ese pixel de sobra sacaba una barra de scroll HORIZONTAL de 11 px en las dos
-// barras (reporte del usuario), y esos 11 px de alto robado eran los que luego sacaban la vertical.
-// En UN solo sitio porque lo usan las dos barras —esta y la de la izquierda, que vive dentro de
-// AccountRail— y el usuario reporto justo eso: "la de la izquierda es mas gorda, iguala el ancho a la
-// de la derecha". Con el numero repetido en dos ficheros, volver a divergir es cuestion de tiempo.
+// Ancho de una columna de iconos: 4 px de aire a cada lado + el icono de 28 + el píxel del borde (que sale del
+// hueco de contenido por `box-sizing: border-box`; con 36 quedaban 27 px útiles y salía una barra horizontal).
+// En un solo sitio porque lo usan esta barra y la del raíl izquierdo, que vive dentro de AccountRail.
 export const STRIPE_WIDTH_CLASS = 'w-[37px]';
 export const STRIPE_PAD_CLASS = 'p-[4px]';
 
-// Clases del contenedor que SCROLLEA los iconos cuando no caben. Dos cosas que no son de adorno:
-//
-// - `overflow-x-hidden` EXPLICITO: con `overflow-y:auto` a secas el navegador promociona el otro eje de
-//   `visible` a `auto` (regla de la especificacion), asi que cualquier pixel que sobre a lo ancho en una
-//   columna de 28 px saca barra horizontal. El eje X de una barra de iconos no tiene nada que scrollear.
-// - El ocultado de la barra vive en la clase `mg-noscrollbar` de index.css y NO en utilidades
-//   `[scrollbar-width:none]`: index.css declara `* { scrollbar-width: thin }` SIN @layer, y todo lo que
-//   genera Tailwind vive en `@layer utilities` — que por definicion de cascada pierde contra lo no
-//   capado, gane o no en especificidad. La utilidad estaba puesta y no hacia nada.
+// Contenedor que scrollea los iconos cuando no caben. `overflow-x-hidden` es explícito y la barra se oculta con
+// `mg-noscrollbar` (index.css), no con utilidades de Tailwind (ver docs/arquitectura/interfaz.md#invariantes-y-trampas).
 export const STRIPE_SCROLL_CLASS = 'min-h-0 flex-1 overflow-y-auto overflow-x-hidden mg-noscrollbar';
 
-// Roving tabindex compartido por cualquier contenedor role="toolbar" de iconos-panel (la stripe
-// completa, o un grupo suelto como los que AccountRail.tsx incrusta en su propia columna — ver
-// DockZoneToolbar mas abajo). Extraido para no duplicar la misma consulta+calculo dos veces.
+// Roving tabindex compartido por cualquier `role="toolbar"` de iconos-panel: la stripe completa o un grupo
+// suelto (ver DockZoneToolbar).
 function useStripeToolbarKeyDown(): { readonly containerRef: React.RefObject<HTMLDivElement | null>; readonly onKeyDown: (e: React.KeyboardEvent<HTMLDivElement>) => void } {
   const containerRef = useRef<HTMLDivElement>(null);
   const onKeyDown = (e: React.KeyboardEvent<HTMLDivElement>): void => {
@@ -102,11 +80,8 @@ function useStripeToolbarKeyDown(): { readonly containerRef: React.RefObject<HTM
   return { containerRef, onKeyDown };
 }
 
-// Toolbar MINIMA para un solo grupo de iconos de zona, sin el envoltorio completo de <Stripe> (fondo/
-// padding/spacer/"añadir"/dos zonas): la usa AccountRail.tsx, que funde la stripe izquierda dentro de
-// su propia columna en vez de pintarla como bloque aparte (F6, feedback del usuario: "no deberian ser
-// 2 barras separadas"). Sin esto, esos iconos quedaban en el Tab normal pero SIN flechas ni
-// role="toolbar" — un hueco de accesibilidad frente a como se navegan en RightDock/BottomDock.
+// Toolbar mínima para un solo grupo de iconos, sin el envoltorio de <Stripe>: la usa AccountRail, que funde la
+// stripe izquierda en su propia columna. Da a esos iconos flechas y `role="toolbar"` como en RightDock/BottomDock.
 export function DockZoneToolbar({
   ariaLabel,
   children,
@@ -122,27 +97,16 @@ export function DockZoneToolbar({
   );
 }
 
-// Linea que separa dos grupos de iconos de una misma barra (arriba / medio / abajo). El color NO sale
-// de `--color-mg-border`: ese token solo se rellena si el tema importado trae `panel.border` o alguno
-// de sus candidatos (vscodeTheme.ts), y muchos temas de VS Code no declaran NINGUNO — entonces se
-// queda el valor base de index.css (un gris casi negro) sobre el fondo del tema, y con un tema oscuro
-// de rail claro, o al reves, la linea desaparece. Reporte del usuario: "hay una divisoria pero, segun
-// el tema, no se ve".
-//
-// Se deriva del color de TEXTO (`bg-mg-body` + opacidad), que por definicion contrasta con el fondo de
-// SU tema: `--color-mg-body` sale de `editor.foreground`/`foreground`, que todo tema trae. Un 30% de
-// ese color es una linea sutil pero visible con cualquier tema importado, claro u oscuro, sin depender
-// de ningun token opcional.
+// Línea entre grupos de iconos (arriba / medio / abajo). El color no sale de `--color-mg-border`, que muchos
+// temas importados no rellenan: se deriva del color de texto (`bg-mg-body` al 30 %), que contrasta con el fondo
+// de su tema porque todo tema trae `foreground`.
 export function StripeSeparator(): React.JSX.Element {
   return <div aria-hidden="true" className="my-[3px] h-px w-full shrink-0 bg-mg-body opacity-30" />;
 }
 
-// Stripe de iconos de un borde (F6, PLAN-F6-PANELES.md §3.2/§6, ajustada con el feedback del usuario
-// tras verla en vivo): role="toolbar", NO "tablist" — en una stripe pueden estar varias zonas abiertas
-// a la vez (una por zona), asi que no es seleccion unica. Zona 'a' se pinta al principio, zona 'b' al
-// final (separador flexible entre medias): arriba/abajo en left/right, izquierda/derecha en bottom. Sin
-// ningun panel asignado a ninguna zona, la stripe entera ni se pinta (§4.1) — es el caso de hoy para el
-// borde inferior.
+// `role="toolbar"` y no `tablist`: puede haber una zona abierta por cada zona, así que no es selección única.
+// La zona `a` va al principio y la `b` al final, con un separador flexible entre medias. Sin paneles en ninguna
+// zona, la stripe no se pinta.
 export function Stripe({
   ariaLabel,
   zoneAPanels,
@@ -163,14 +127,9 @@ export function Stripe({
   onDropThird,
 }: StripeProps): React.JSX.Element | null {
   const t = useT();
-  // El hook va ANTES de la guarda: React exige el mismo numero de hooks en cada render del mismo
-  // componente, y esta stripe pasa de pintar a no pintar EN UNA ACTUALIZACION (mover su ultimo icono a
-  // otro borde), no en un remontaje — con la llamada detras del `return null` eso era un
-  // "Rendered fewer hooks than expected" y el arbol se iba al ErrorBoundary.
-  //
-  // Roving tabindex sobre TODOS los botones-icono de la stripe (ambas zonas + "añadir"), mismo modulo
-  // puro que ya usan TabBar/Inspector (a11y/keyboardNav.ts) para su propio tablist — aqui sobre un
-  // toolbar.
+  // El hook va antes de la guarda: la stripe pasa de pintar a no pintar en una actualización (al mover su
+  // último icono a otro borde) y llamarlo tras el `return null` rompe el orden de hooks.
+  // Roving tabindex sobre todos los botones-icono (ambas zonas y «añadir») con a11y/keyboardNav.ts.
   const { containerRef, onKeyDown } = useStripeToolbarKeyDown();
   if (zoneAPanels.length === 0 && zoneBPanels.length === 0 && addablePanels.length === 0 && thirdPanels.length === 0) return null;
 
@@ -183,10 +142,9 @@ export function Stripe({
       onKeyDown={onKeyDown}
       className={`flex flex-col ${STRIPE_WIDTH_CLASS} min-h-0 items-center gap-[2px] bg-mg-rail ${STRIPE_PAD_CLASS} ${className}`}
     >
-      {/* Los iconos van dentro de un contenedor que scrollea y los controles de abajo ("añadir") fuera,
-          siempre a la vista. Sin esto, con muchos paneles en un mismo borde la columna crecia por encima
-          del alto de la ventana y empujaba el scroll a la PAGINA — reporte del usuario, medido primero
-          en la barra izquierda y luego otra vez en esta. */}
+      {/* Los iconos van en un contenedor que scrollea y los controles de abajo («añadir») fuera, siempre a la
+          vista: si no, con muchos paneles la columna crecía por encima del alto de la ventana y el scroll
+          pasaba a la página. */}
       <div data-stripe-scroll="true" className={`flex w-full flex-col items-center gap-[2px] ${STRIPE_SCROLL_CLASS}`}>
       <StripeZoneButtons
         panels={zoneAPanels}
@@ -196,9 +154,6 @@ export function Stripe({
         onRequestMove={(id, x, y) => onRequestMove('a', id, x, y)}
         onDrop={(id, beforeId) => onDropPanel('a', id, beforeId)}
       />
-      {/* Separador entre "arriba" y "medio" (feedback del usuario, 2026-08-06: en JetBrains van
-          pegadas arriba, separadas por una linea — no "medio" empujada al fondo por el hueco
-          flexible, que es lo que le pasaba a la "abajo" real). */}
       <StripeSeparator />
       <StripeZoneButtons
         panels={zoneBPanels}
@@ -209,13 +164,8 @@ export function Stripe({
         onDrop={(id, beforeId) => onDropPanel('b', id, beforeId)}
       />
       <div className="flex-1" />
-      {/* Se monta SIEMPRE que el caller soporte la tercera posicion, aunque hoy este vacia (Ronda 3,
-          item 7: con la guarda `thirdPanels.length > 0` el grupo ni existia en el DOM, asi que no habia
-          nada que escuchara dragover/drop y era imposible arrastrar un icono a la posicion vacia — solo
-          se podia llegar por el menu "Mover a...", y desde entonces el arrastre ya funcionaba). El
-          min-h-7 de StripeZoneButtons le da area de suelta aun sin iconos. */}
-      {/* Separador antes de "abajo", igual que en AccountRail.tsx: sin el, la tercera posicion no se
-          distingue del hueco elastico y una zona de suelta que no se ve es una zona que nadie usa. */}
+      {/* Se monta siempre que el caller soporte la tercera posición, aunque esté vacía: sin el grupo en el DOM
+          nada escucha `dragover`/`drop` y no se podría arrastrar un icono a ella. */}
       {onDropThird !== undefined && <StripeSeparator />}
       {onDropThird !== undefined && (
         <StripeZoneButtons
@@ -265,8 +215,7 @@ export function StripeZoneButtons({
   // Solo alimenta la linea de insercion (superpuesta, no cambia tamaños) y el `beforeId` de la suelta.
   const [target, setTarget] = useState<{ readonly id: PanelId; readonly before: boolean } | null>(null);
 
-  // Zona de SUELTA (F6, arrastre nativo): soltar aqui un icono arrastrado desde OTRA zona lo mueve. El
-  // borde con feedback visual solo mientras dura el "dragover" (nunca queda pegado tras soltar/salir).
+  // Zona de suelta: soltar aquí un icono de otra zona lo mueve. El borde de feedback dura solo el `dragover`.
   const onDragOver = (e: React.DragEvent<HTMLDivElement>): void => {
     if (!e.dataTransfer.types.includes(DRAG_MIME)) return;
     e.preventDefault();
@@ -281,9 +230,8 @@ export function StripeZoneButtons({
   const endDrag = usePanelDragStore((s) => s.end);
   const onDropZone = (e: React.DragEvent<HTMLDivElement>): void => {
     const panelId = e.dataTransfer.getData(DRAG_MIME);
-    // El destino sale de la PROPIA suelta, no del `target` del ultimo render: si el `dragover` final no
-    // llego a pintarse (arrastre rapido, o un drop sintetico), el estado aun dice null y el icono se iba
-    // al final en vez de a su sitio (medido con verify:gui: el orden no cambiaba).
+    // El destino sale del propio `drop`, no del `target` del último render (medido con verify:gui: un
+    // arrastre rápido o sintético mandaba el icono al final).
     const dropped = dropTargetOf(e);
     const beforeId = dropped === null ? null : resolveDropBeforeId(panels.map((p) => p.id), dropped.id, dropped.before);
     setDragOver(false);
@@ -294,26 +242,15 @@ export function StripeZoneButtons({
     onDrop(panelId, beforeId);
   };
 
-  // Hueco fantasma en la posicion EXACTA que ocuparia el icono al soltarlo: al final del grupo, que es
-  // donde lo mete `movePanelToZone`.
-  //
-  // Se reserva mientras dura el arrastre ENTERO, no solo al pasar por encima. Antes aparecia con el
-  // `dragover` y desaparecia al salir, y eso movia el layout justo debajo del cursor: en la zona de
-  // abajo —empujada contra el fondo por un hueco elastico, o sea que crece hacia ARRIBA— el hueco
-  // apartaba la zona del puntero, el puntero salia, el hueco se iba, la zona volvia... un bucle sin
-  // fin que el usuario describio como "crece, no crece, crece, no crece". Con el sitio reservado desde
-  // el `dragstart`, el `dragover` solo RESALTA y el layout no se mueve.
-  //
-  // Solo si viene de OTRA zona: arrastrar un icono sobre su propio grupo no lo mueve a ningun sitio, y
-  // reservarle hueco ahi seria mentir.
+  // Hueco fantasma en la posición exacta que ocuparía el icono al soltarlo: al final del grupo, donde lo mete
+  // `movePanelToZone`. Se reserva mientras dura el arrastre entero y no solo al pasar por encima: si aparece
+  // con el `dragover`, mueve el layout bajo el cursor y entra en bucle (ver panels/dragState y
+  // docs/arquitectura/interfaz.md#invariantes-y-trampas). Solo si el icono viene de otra zona.
   const dragging = usePanelDragStore((s) => s.dragging);
   const incoming = dragging !== null && !panels.some((p) => p.id === dragging.id) ? dragging : null;
 
-  // El hueco minimo de una zona VACIA solo se reserva MIENTRAS SE ARRASTRA, que es cuando hace falta
-  // como destino de suelta (reporte del usuario: "si no hay ningun icono arriba pero si en medio,
-  // arriba queda un espacio muerto"). En reposo la zona vacia mide 0 y no ocupa nada; en cuanto
-  // empieza un arrastre recupera su area de suelta y ademas pinta el hueco fantasma, asi que sigue
-  // siendo visible y soltable — que era lo que este minimo vino a arreglar.
+  // El hueco mínimo de una zona vacía solo se reserva mientras se arrastra, que es cuando hace falta como
+  // destino de suelta; en reposo mide 0.
   const minSizeClass = dragging === null ? '' : 'min-h-7';
 
   return (
@@ -324,15 +261,9 @@ export function StripeZoneButtons({
         setTarget(null);
       }}
       onDrop={onDropZone}
-      // En columna, como la stripe (todas son verticales: la horizontal no llego a usarse y se quito).
-      // min-h de un icono (feedback del usuario: "no deja arrastrar a una zona vacia") — sin paneles, este
-      // div media 0x0 (sin hijos) y dejaba de existir como area de suelta valida; con el minimo, sigue
-      // habiendo algo donde soltar aunque la zona este vacia.
-      // `outline-offset:-2px` no es cosmetico: el contenedor que scrollea los iconos lleva
-      // `overflow-y-auto`/`overflow-x-hidden` (STRIPE_SCROLL_CLASS) y la columna mide justo un icono
-      // (28 px de icono en 29 de hueco util), asi que un outline pintado HACIA FUERA se comia el
-      // recorte por los dos lados y la marca de suelta salia cortada (reporte del usuario). Dibujado
-      // hacia dentro cabe entero sin tocar el ancho de la barra ni el de los iconos.
+      // `min-h` de un icono: sin hijos el div mediría 0x0 y no sería un área de suelta válida.
+      // `outline-offset: -2px` no es cosmético: la columna mide justo un icono y un contorno hacia fuera se
+      // recortaría (ver docs/arquitectura/interfaz.md#invariantes-y-trampas).
       className={`flex flex-col ${minSizeClass} gap-[2px] rounded-mg-ctl outline outline-2 [outline-offset:-2px] transition-[outline-color,background-color] duration-150 ease-out ${dragOver ? 'bg-mg-sel text-mg-sel-ink relative before:pointer-events-none before:absolute before:inset-y-0 before:left-0 before:w-[2px] before:bg-mg-sel-mark outline-mg-focus' : 'outline-transparent'}`}
     >
       {panels.map((p, i) => (
@@ -352,8 +283,7 @@ export function StripeZoneButtons({
         <span
           aria-hidden="true"
           data-drop-ghost="true"
-          // Mas marcado bajo el cursor que en reposo: con el sitio reservado en TODAS las zonas a la
-          // vez, la opacidad es lo unico que dice cual recibiria la suelta.
+          // Con el sitio reservado en todas las zonas a la vez, la opacidad es lo único que dice cuál recibiría la suelta.
           className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-mg-ctl border border-dashed border-mg-focus text-ui-xl text-mg-focus transition-opacity duration-150 ease-out ${
             dragOver ? 'opacity-100' : 'opacity-45'
           }`}
@@ -365,10 +295,7 @@ export function StripeZoneButtons({
   );
 }
 
-// Icono de un panel + su afordancia de "mover a otra zona" (§6, ajustado con el feedback del usuario
-// tras verlo en vivo): arrastrar-y-soltar como via PRINCIPAL (nativa, sin menu), clic derecho o su
-// equivalente de teclado (tecla de menu/Shift+F10) para abrir "Mover a..." — SIN boton "⋮" visible por
-// icono: el usuario lo encontro feo/redundante con el arrastre.
+// Icono de un panel: arrastrar y soltar para moverlo; clic derecho o tecla de menú (Shift+F10) abre «Mover a…».
 function StripeIconButton({
   panel,
   active,
@@ -406,22 +333,15 @@ function StripeIconButton({
   const onDragStart = (e: React.DragEvent<HTMLButtonElement>): void => {
     e.dataTransfer.setData(DRAG_MIME, panel.id);
     e.dataTransfer.effectAllowed = 'move';
-    // La imagen del arrastre se FIJA aqui, con el icono todavia en su sitio: un tick despues las
-    // zonas reservan su hueco fantasma y el boton se mueve, y sin esto Chromium sacaba la foto ya
-    // desplazada (o vacia).
+    // La imagen del arrastre se fija aquí, con el icono todavía en su sitio: un tick después las zonas
+    // reservan su hueco fantasma y el botón se mueve.
     e.dataTransfer.setDragImage(e.currentTarget, DRAG_IMAGE_OFFSET_PX, DRAG_IMAGE_OFFSET_PX);
-    // Y el estado de arrastre se publica en el SIGUIENTE tick, no dentro del `dragstart`: reservar el
-    // hueco fantasma cambia el DOM, y si ese cambio esta POR ENCIMA del icono que se acaba de coger,
-    // lo desplaza hacia abajo mientras Chromium aun esta arrancando el gesto y el arrastre muere al
-    // instante. Eso explica exactamente el reporte del usuario ("el arrastre no funciona en la zona de
-    // en medio, ni en la barra izquierda ni en la derecha, pero soltar ahi si"): desde la zona de
-    // ARRIBA los huecos que aparecen quedan todos por debajo y no mueven al origen, desde la de EN
-    // MEDIO el hueco de la zona de arriba si lo mueve. Con el aplazamiento el navegador ya tiene el
-    // arrastre en marcha cuando llega el re-render, y el resultado visible es el mismo.
+    // El estado de arrastre se publica en el tick siguiente, no dentro del `dragstart`: reservar los huecos
+    // cambia el DOM y puede desplazar el icono mientras Chromium aún arranca el gesto, y el arrastre muere
+    // (ver docs/arquitectura/interfaz.md#invariantes-y-trampas).
     window.setTimeout(() => startDrag(panel), 0);
   };
-  // Tambien en `drop`, no solo en `dragend`: si se suelta sobre una zona el orden de los dos eventos no
-  // esta garantizado, y quedarse con el hueco reservado despues de soltar deja la barra descuadrada.
+  // También en `drop` y no solo en `dragend`: sobre una zona el orden de los dos eventos no está garantizado.
   const onDragEnd = (): void => endDrag();
   return (
     <button

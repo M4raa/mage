@@ -10,10 +10,8 @@ import { MENU_ITEM_CLASS, MENU_PANEL_CLASS } from '../menuSkin';
 import { useT } from '../../../i18n/uiLanguage';
 import { PANEL_ICON_PX } from './Stripe';
 
-// Menu "Añadir panel" del boton "⋮" al final de una stripe (F6, feedback del usuario tras ver la
-// stripe en vivo: JetBrains deja añadir tool windows a una stripe desde un boton asi). MISMO patron que
-// PanelMoveMenu.tsx/ConversationContextMenu.tsx (portal a body, clamp de posicion, role="menu",
-// Escape/clic fuera cierra, foco al primer item al abrir porque este menu tambien se abre con teclado).
+// Menú «Añadir panel» del botón «⋮» al final de una stripe. Mismo patrón que PanelMoveMenu y
+// ConversationContextMenu: ver docs/arquitectura/interfaz.md#invariantes-y-trampas
 export function AddPanelMenu({
   panels,
   x,
