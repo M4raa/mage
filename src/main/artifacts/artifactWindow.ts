@@ -6,13 +6,12 @@ import { CLAUDE_WEB_PARTITION_PREFIX } from '../browser/isolationConfig';
 import { placeOffscreenInactive } from '../windows/backgroundTestWindow';
 import { hardenClaudeWebContents, hardenClaudeWebSession } from './claudeWeb';
 
-// Ventana de artifact (2.4), con la plantilla de `oauthWindow.ts` y dos guardas mas que aquella no
-// necesita. Lo que resuelve: un artifact publicado con la cuenta A tiene que abrirse CON LA CUENTA A,
-// aunque la conversacion se este mirando desde la cuenta B — y en un navegador normal eso no se puede,
-// porque las dos cuentas comparten cookies de claude.ai.
+// Ventana de artifact, con la plantilla de `oauthWindow.ts` y dos guardas más que aquella no necesita. Un
+// artifact publicado con la cuenta A tiene que abrirse CON LA CUENTA A, aunque la conversación se esté mirando
+// desde la cuenta B, y en un navegador normal eso no se puede porque las dos cuentas comparten cookies de claude.ai.
 //
-// De ahi la `partition` PROPIA POR CUENTA: cada una recuerda su sesion de claude.ai por separado. Es
-// persistente a proposito (si no, habria que iniciar sesion en cada apertura).
+// De ahí la `partition` PROPIA POR CUENTA: cada una recuerda su sesión de claude.ai por separado. Es
+// persistente a propósito (si no, habría que iniciar sesión en cada apertura).
 //
 // AVISO DE SEGURIDAD, el mismo que la ventana OAuth: la CSP de Mage se inyecta SOLO en
 // `session.defaultSession`, asi que una partition propia queda FUERA de ella. Es inevitable (hay que

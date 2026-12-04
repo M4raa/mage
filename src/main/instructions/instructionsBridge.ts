@@ -1,6 +1,6 @@
 import { join } from 'node:path';
 
-// Puente de instrucciones entre proveedores : si el proyecto solo tiene
+// Puente de instrucciones entre proveedores: si el proyecto solo tiene
 // `CLAUDE.md` (y el usuario su `~/.claude/CLAUDE.md`), Mage se lo da a Codex como su AGENTS.md y a agy
 // como su GEMINI.md en cada sesion, SIN escribir en el repo ni en la config real. Si el CLI ya tiene
 // su propio fichero en ese ambito, manda el suyo y no se añade nada.
