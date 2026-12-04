@@ -106,7 +106,7 @@ describe('agentsDockRows', () => {
   });
 });
 
-describe('linea agregada y lista del panel (P-028 38)', () => {
+describe('línea agregada y lista del panel', () => {
   it('summarizeAgentsDock_nueveEnMarchaDosParados_cuentaCadaUno', () => {
     const blocks = [user('u'), ...Array.from({ length: 9 }, (_, i) => subagent(`r${i}`, SUBAGENT_STATUS.background)), subagent('a', SUBAGENT_STATUS.completed), subagent('b', SUBAGENT_STATUS.stopped)];
 

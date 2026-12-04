@@ -1917,7 +1917,7 @@ describe('permisos en cola', () => {
 
 // Con «Permitir siempre aquí» concedido, la petición se contesta sola y NO se avisa de un «Permiso requerido» que el
 // usuario ya dio. En las dos rutas: pestaña abierta y segundo plano.
-describe('login de MCP del runtime (D3 de P-033)', () => {
+describe('login de MCP del runtime', () => {
   it('handleEvent_mcpLoginRequired_avisoConBotonQueAbreElLogin', async () => {
     const openMcpLogin = vi.fn().mockResolvedValue(undefined);
     const store = createWorkbenchStore(fakeMage({ openMcpLogin }));
@@ -3454,7 +3454,7 @@ describe('dialogos de cierre y actualizacion', () => {
 });
 
 // Grupo D: PR vinculado, vigilancia y auto-fix.
-describe('PR de la pestaña (grupo D)', () => {
+describe('PR de la pestaña', () => {
   const PR = {
     number: 7, title: 'Arregla x', url: 'https://github.com/acme/demo/pull/7', state: 'open' as const, isDraft: false, headRefName: 'f', headSha: 'sha1',
     baseRefName: 'main', mergeable: 'mergeable' as const, mergeStateStatus: 'UNSTABLE', reviewDecision: null, autoMerge: false,
@@ -3568,7 +3568,7 @@ describe('PR de la pestaña (grupo D)', () => {
 });
 
 // Grupo D, bloque 3: el worktree se crea al arrancar la primera sesion y se archiva al cerrar.
-describe('worktree de la pestaña (grupo D)', () => {
+describe('worktree de la pestaña', () => {
   const REPO_SNAPSHOT = { kind: 'repo' as const, repoRoot: '/r', fileStats: {}, branch: 'main', detached: false, headShort: 'abc1234', upstream: null, upstreamGone: false, ahead: 0, behind: 0, dirty: false, added: 0, removed: 0, changedFiles: 0, untracked: 0, files: [], filesTruncated: false };
   const WT = 'C:/proyecto/.claude/worktrees/arreglar-el-login';
 
@@ -3970,7 +3970,7 @@ it('R32_avisoDeCarpetaRecreada_seMuestraEnLaConversacion', async () => {
  expect(store.getState().blocksByChat.a).toEqual(expect.arrayContaining([expect.objectContaining({ kind: 'system', text: 'Carpeta recreada; archivos anteriores perdidos' })]));
 });
 
-describe('R52 — worktree desactivado por defecto', () => {
+describe('worktree desactivado por defecto', () => {
   afterEach(() => vi.useRealTimers());
 
   it('newTab_sinEleccion_worktreeDesactivado', async () => {
@@ -3994,7 +3994,7 @@ describe('R52 — worktree desactivado por defecto', () => {
   });
 });
 
-describe('saveCustomProvider — A14', () => {
+describe('saveCustomProvider', () => {
   it('saveCustomProvider_alResolver_mainYaTieneElProveedorGuardado', async () => {
     const saved: unknown[] = [];
     const saveSettings = vi.fn(async (settings: { customProviders: readonly { id: string }[] }) => { saved.push(settings.customProviders.map((p) => p.id)); });
@@ -4012,7 +4012,7 @@ describe('saveCustomProvider — A14', () => {
   });
 });
 
-describe('assignAccountAccents — #46 H3', () => {
+describe('assignAccountAccents', () => {
   const account = (n: number): AccountInfo => ({ configDir: `/fixture/.claude-${n}`, name: `.claude-${n}`, providerId: 'claude', authKind: 'subscription',
     isMain: n === 0, email: null, org: null, loginStatus: 'logged_in', expiresAt: null, defaultModel: null });
 
@@ -4120,7 +4120,7 @@ describe('bloqueo entre instancias', () => {
 });
 
 // Una sesión viva creada por el host entra como pestaña en segundo plano; un rewind de fuera la relee.
-describe('adoptLiveSession (U17)', () => {
+describe('adoptLiveSession', () => {
   const hostAccount = { id: tab('x').accountId, alias: 'principal', providerId: 'claude', loginStatus: 'logged_in' } as unknown as Account;
   const hostSession = (over: Partial<AdoptableSession> = {}): AdoptableSession => ({
     sessionId: 's-host', conversationId: 'c1', nativeId: 'n1', provider: 'claude', accountId: hostAccount.id, configDir: hostAccount.id,

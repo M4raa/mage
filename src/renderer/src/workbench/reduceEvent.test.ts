@@ -318,7 +318,7 @@ describe('reduceEvent — AskUserQuestion (2.3)', () => {
   });
 });
 
-describe('reduceEvent — tareas en segundo plano (P-038 V2)', () => {
+describe('reduceEvent — tareas en segundo plano', () => {
   const bash = { taskId: 'b1', type: 'local_bash', description: 'Sleep 8 seconds' };
 
   it('reduceEvent_backgroundTasks_guardaLaListaDeLaPestana', () => {
@@ -344,7 +344,7 @@ describe('reduceEvent — tareas en segundo plano (P-038 V2)', () => {
   });
 });
 
-describe('reduceEvent — reinicio automatico (C1)', () => {
+describe('reduceEvent — reinicio automático', () => {
   it('reduceEvent_sessionRestarting_avisaEnLaConversacionYVuelveAIdle', () => {
     const patch = reduceEvent(state(), TAB, { kind: 'session_restarting', attempt: 2, delayMs: 2_000 });
 
@@ -371,7 +371,7 @@ describe('reduceEvent — reinicio automatico (C1)', () => {
   });
 });
 
-describe('reduceEvent — protocolo de control (D2/D3/D4)', () => {
+describe('reduceEvent — protocolo de control', () => {
   it('reduceEvent_sessionInit_guardaLosComandosSinDescripcion', () => {
     const patch = reduceEvent(state(), TAB, {
       kind: 'session_init',
@@ -482,7 +482,7 @@ describe('reduceEvent — estado de sesion y compactacion', () => {
 });
 
 // Uso real en el terminador del turno (`agy`): se deja como marcador de sistema en la conversación.
-describe('reduceEvent — uso del turno (E3)', () => {
+describe('reduceEvent — uso del turno', () => {
   const RESULT_BASE = { isError: false, subtype: 'success', numTurns: 1 };
 
   it('reduceEvent_resultConUsage_guardaElUsoPorPestanaYNoDejaBloqueEnElHilo', () => {
@@ -525,7 +525,7 @@ describe('reduceEvent — uso del turno (E3)', () => {
 
 // El límite de uso no puede quedarse en una línea tenue del hilo: además de contarlo, MARCA la pestaña, y esa marca
 // es lo que enciende la oferta de continuar en otra cuenta.
-describe('reduceEvent — limite de uso (H4)', () => {
+describe('reduceEvent — límite de uso', () => {
   it('reduceEvent_rateLimit_marcaLaPestanaYAdemasLoCuentaEnElHilo', () => {
     const patch = reduceEvent(state(), TAB, { kind: 'rate_limit', summary: "You've hit your limit", resetsAtMs: null });
 
@@ -589,7 +589,7 @@ describe('reduceEvent — catalogo de modelos', () => {
   });
 });
 
-describe('reduceEvent — subagentes en segundo plano (P-028 37a/37c)', () => {
+describe('reduceEvent — subagentes en segundo plano', () => {
   const sub: Block = { kind: 'subagent', id: 's', toolUseId: 'tu1', agentType: 'general-purpose', description: 'A', agentId: 'ab25', status: SUBAGENT_STATUS.completed, elapsedMs: 10, tokens: 5, toolUses: 0, model: null };
 
   it('reduceEvent_subagentUpdate_actualizaElBloque', () => {

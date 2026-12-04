@@ -77,7 +77,7 @@ describe('completionFor', () => {
   });
 });
 
-describe('buildSlashCatalog (D4)', () => {
+describe('buildSlashCatalog', () => {
   // Los nombres del `session_init` llegan sin descripción; las descripciones vienen luego del `initialize`. Este
   // ayudante simula el primer caso.
   function named(...names: readonly string[]): readonly SlashCommand[] {

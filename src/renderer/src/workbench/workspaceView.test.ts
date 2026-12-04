@@ -135,7 +135,7 @@ describe('toPersistedWorkspace', () => {
   });
 });
 
-describe('toPersistedWorkspace + restoreTabs — division del centro (item 13 / I11)', () => {
+describe('toPersistedWorkspace + restoreTabs — división del centro', () => {
   const twoTabs = [tab({ id: 'tab1' }), tab({ id: 'tab2' })];
   const threeTabs = [tab({ id: 'tab1' }), tab({ id: 'tab2' }), tab({ id: 'tab3' })];
 
@@ -299,7 +299,7 @@ describe('restoreTabs', () => {
   });
 });
 
-describe('toPersistedWorkspace + restoreTabs — PR vinculado (grupo D)', () => {
+describe('toPersistedWorkspace + restoreTabs — PR vinculado', () => {
   it('prVinculado_idaYVuelta_conservaNumeroDescarteYAutoFix', () => {
     const tab = { id: 't1', accountId: '.claude', accountAlias: 'a', cwd: '/r', model: 'm', provider: 'claude', title: 'x', prNumber: 7, prDismissed: 3, prAutoFix: true };
 

@@ -114,7 +114,7 @@ describe('transcriptStoreForTab', () => {
 });
 
 
-describe('A10 — reemplazo de historial truncado', () => {
+describe('reemplazo de historial truncado', () => {
   it('reset_reemplazaEntradasYErrores_yElLoteSiguienteAcumula', () => {
     const current: Accumulated = { transcriptId: 'lectura-1', entries: [entry(7)], errors: [{ lineNumber: 9, message: 'anterior' }] };
     const reset = { transcriptId: 'lectura-1', batch: batch([entry(0)], false, { reset: true, bytesReadSoFar: 42, rawLineNumber: 1 }) };

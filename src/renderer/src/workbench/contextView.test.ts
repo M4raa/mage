@@ -228,7 +228,7 @@ describe('formatTokensShort', () => {
   });
 });
 
-describe('contextInfoFromUsage / occupiedCategories (D3)', () => {
+describe('contextInfoFromUsage / occupiedCategories', () => {
   // Desglose LITERAL capturado del CLI 2.1.220 (recortado a lo que Mage usa).
   const REAL_USAGE: ContextUsage = {
     totalTokens: 39_365,
