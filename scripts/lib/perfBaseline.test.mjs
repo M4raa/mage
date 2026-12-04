@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { fillAndConfirm, summarize, tabSwitchReadyExpr, topSelfTime, withStep } from './perfBaseline.mjs';
 
-describe('perfBaseline (#40)', () => {
+describe('perfBaseline', () => {
   it('summarize_muestras_medianaP90YMaximo', () => {
     const samples = Array.from({ length: 10 }, (_, i) => i + 1);
 

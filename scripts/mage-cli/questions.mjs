@@ -1,4 +1,4 @@
-// Preguntas del agente (AskUserQuestion) en la terminal (F7). Puro. Copia mínima del contrato de `src/shared/askUserQuestion.ts`, que un `.mjs` sin dependencias no puede importar; `questions.test.mjs` vigila que no se separen.
+// Preguntas del agente (AskUserQuestion) en la terminal. Puro. Copia mínima del contrato de `src/shared/askUserQuestion.ts`, que un `.mjs` sin dependencias no puede importar; `questions.test.mjs` vigila que no se separen.
 
 export const ASK_ANSWERS_KEY = 'answers';
 

@@ -1,4 +1,4 @@
-// Spike H2 (devolución 15): qué sandbox efectivo da `codex app-server` según los parámetros de `thread/start`.
+// Spike: qué sandbox efectivo da `codex app-server` según los parámetros de `thread/start`.
 // SIN turnos: solo el handshake y `thread/start`, que no llama al modelo. Compara los parámetros de R2
 // (spike/bench/headless.mjs: `sandbox: 'workspace-write'`) con los de Mage (codexAdapter.afterInitialize: sin
 // `sandbox`, con `permissions` solo si el modo de la pestaña es un perfil) en una carpeta SIN confianza.

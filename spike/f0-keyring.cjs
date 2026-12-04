@@ -1,4 +1,4 @@
-// F0.5c: una primitiva síncrona por proceso; el supervisor externo impone el plazo real.
+// Una primitiva síncrona por proceso; el supervisor externo impone el plazo real.
 // Solo texto y bóveda desechables. Nunca ejecutar sobre un HOME/perfil del usuario.
 const { app, safeStorage } = require('electron');
 const fs = require('node:fs');

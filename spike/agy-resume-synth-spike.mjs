@@ -1,6 +1,6 @@
 // Mide si agy reanuda una conversación ESCRITA POR MAGE (no copiada tal cual): se parte de una conversación real
 // como plantilla, se reescriben sus pasos con texto nuevo y se pide a agy que la continúe. GASTA UN TURNO de
-// suscripción de agy por ejecución (autorizado por el usuario el 2026-10-07). Nunca toca el ~/.gemini real: la
+// suscripción de agy por ejecución (medido el 2026-10-07). Nunca toca el ~/.gemini real: la
 // plantilla se lee en solo lectura y todo lo demás va en un USERPROFILE temporal.
 // Uso: node spike/agy-resume-synth-spike.mjs [--template <id>] [--mode copy|text|text-no-blob] [--dry]
 import { DatabaseSync } from 'node:sqlite';

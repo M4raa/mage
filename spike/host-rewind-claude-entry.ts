@@ -1,4 +1,4 @@
-// Spike del punto de control cp/M-01 (carril M, host 1.4): el rewind por el HOST (`session.rewindPoints`,
+// Spike: el rewind por el HOST (host 1.4) (`session.rewindPoints`,
 // `session.rewindPlan`, `session.rewind`) con el código REAL de Mage contra el CLI real de Claude y un servidor
 // Anthropic FALSO. Mismo montaje que `rewind-claude-entry.ts` (se reutilizan su `Rig` y su `Live`), pero las órdenes
 // viajan por un `HostConnection` real con un transporte en memoria, como las mandaría `mage chat`.

@@ -1,4 +1,4 @@
-// Argumentos de `mage chat` y perfil por defecto (F7.3). Puro.
+// Argumentos de `mage chat` y perfil por defecto. Puro.
 import { posix, win32 } from 'node:path';
 
 const USAGE = 'Uso: mage chat [--user-data-dir <dir>] [--session <id> | --conversation <id> | --new --account <nombre|ruta> --provider claude|codex [--cwd <dir>] [--model <m>] [--effort <e>] [--permission-mode <p>]]';

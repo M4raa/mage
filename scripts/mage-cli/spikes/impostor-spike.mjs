@@ -1,9 +1,10 @@
-// Spike del impostor (F7.1). Se ESCRIBE para el punto de control; no se ejecuta en el carril. Sin dependencias.
+// Spike del impostor: un servidor que se hace pasar por el host de Mage para comprobar que el cliente de
+// terminal lo rechaza sin enviarle el token. Sin dependencias.
 //
 //   node scripts/mage-cli/spikes/impostor-spike.mjs --scenarios --user-data-dir <dir-desechable>
 //   node scripts/mage-cli/spikes/impostor-spike.mjs --occupy-profile <userDataDir>
 //
-// REGLA: el impostor CIERRA cada conexión tras responder (la sonda de la 026 falló porque no lo hacía).
+// REGLA: el impostor CIERRA cada conexión tras responder (una sonda que no lo hacía falló por eso).
 //
 // --scenarios: para `wrong-proof`, `error-reply` y `silent-close` levanta un impostor con un `host-token` «olvidado»
 //   en `<dir>/run/`, llama a `connectVerified` y comprueba que rechaza con NOT_MAGE_SERVER sin haber enviado el

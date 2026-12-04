@@ -56,7 +56,7 @@ export default async function replaceWithFreeFfmpeg(context) {
   }
 }
 
-// Descomprime con la herramienta del SISTEMA y no con una libreria. Medido el 2026-09-20: `extract-zip`
+// Descomprime con la herramienta del SISTEMA y no con una libreria: `extract-zip`
 // (2.0.1, la que arrastra el propio electron-builder) devuelve en node 24 una promesa que NO SE
 // RESUELVE NUNCA — ni cumple ni falla, el proceso se queda sin nada que hacer y termina en silencio,
 // que es peor que un error.

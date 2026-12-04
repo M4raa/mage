@@ -1,4 +1,4 @@
-// H2 de la devolución 17: ¿encuentra main los comandos del PATH en una distribución sin `which` (Arch)? Empaqueta
+// ¿Encuentra main los comandos del PATH en una distribución sin `which` (Arch)? Empaqueta
 // `src/main/os/commandOnPath.ts` (el código de producción) y, en cada distribución de WSL pedida, compara para una
 // lista de comandos lo que respondía el método anterior (`spawnSync('which', [bin])`, el de 62f0e71) con lo que
 // responde `isCommandOnPath`. Sin red ni turnos; no escribe nada fuera del temporal.

@@ -78,7 +78,7 @@ const BROWSER_METHODS = new Set(['evaluate', 'waitForFunction', 'evaluateAll', '
 // Lo que se queda en castellano a propósito: texto exacto -> motivo.
 // Limitación: los textos de mensajes plural/select (p. ej. «2 terminados») no se ven si el literal no coincide con un tramo fijo.
 const ALLOWED = new Map([
-  ['aria-label^="Mage"', 'nombre propio: el botón de Configuración empieza por «Mage» en castellano y en inglés (F5)'],
+  ['aria-label^="Mage"', 'nombre propio: el botón de Configuración empieza por «Mage» en castellano y en inglés'],
   // Z07, B6: texto que la comprobación INYECTA como dato de prueba (fixtures) o texto del propio harness; no se busca en la interfaz.
   ['Respuesta ', 'contenido de un bloque de agente inyectado como fixture (verify-gui.mjs y perfBaseline.mjs); no se busca en la interfaz'],
   ['Pregunta ', 'contenido de un bloque de usuario inyectado como fixture; no se busca en la interfaz'],
@@ -109,7 +109,7 @@ function isNeutralPosition(node) {
   return ts.isElementAccessExpression(parent) && parent.argumentExpression === node;
 }
 
-// Elementos de `CHECKS` con su `name`: se excluyen el valor del `name`, F3.3 entera y F3.1 salvo `state` y `openSection`.
+// Elementos de `CHECKS` con su `name`: se excluyen el valor del `name`, la comprobación de claves en inglés entera y la del cambio de idioma salvo `state` y `openSection`.
 function collectChecks(sourceFile) {
   const checks = [];
   const visit = (node) => {

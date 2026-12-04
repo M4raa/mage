@@ -1,4 +1,4 @@
-// Textos de `mage chat` en castellano e inglés (F7.3). Puro: el idioma se decide con el entorno que llega por
+// Textos de `mage chat` en castellano e inglés. Puro: el idioma se decide con el entorno que llega por
 // parámetro.
 
 // Castellano si la primera variable de locale definida empieza por `es`; sin ninguna, el locale de Intl.

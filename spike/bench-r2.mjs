@@ -1,4 +1,4 @@
-// Benchmark F0-B, ruta R2 (headless directo). Una fila JSONL por tarea y repeticion en --out.
+// Benchmark, ruta headless directa (R2). Una fila JSONL por tarea y repeticion en --out.
 // Uso: node spike/bench-r2.mjs --real --provider=claude --rep=<n> --out=<fichero> [--tasks=T1,T2]
 // Solo Claude, con MAGE_BENCH_ANTHROPIC_API_KEY = clave de API DESECHABLE; nunca copia credenciales del usuario.
 import fs from 'node:fs';

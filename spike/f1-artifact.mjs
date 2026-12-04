@@ -1,4 +1,4 @@
-// F1.11 #53: ¿se anuncia la herramienta Artifact en una sesión lanzada como la lanza Mage (BASE_ARGS de
+// ¿Se anuncia la herramienta Artifact en una sesión lanzada como la lanza Mage (BASE_ARGS de
 // claudeAdapter, stream-json de entrada)? Dos turnos reales mínimos: sin y con CLAUDE_CODE_ARTIFACT=1.
 // Perfil nuevo copiado, carpeta desechable, uso consultado antes de cada turno y limpieza en finally.
 import fs from 'node:fs';

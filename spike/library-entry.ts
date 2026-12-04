@@ -1,4 +1,4 @@
-// Entrada del bundle de `library-spike.mjs` (punto de control (a) de la biblioteca): el código de producción, sin copiar nada.
+// Entrada del bundle de `library-spike.mjs` : el código de producción, sin copiar nada.
 export { LibraryService } from '../src/main/capabilities/library/libraryService';
 export { libraryStatePath, saveLibraryState } from '../src/main/capabilities/library/libraryState';
 export { bundledContents, loadBundledCatalog } from '../src/main/capabilities/catalog/libraryCatalog';

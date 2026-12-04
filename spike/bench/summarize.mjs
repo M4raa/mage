@@ -1,6 +1,6 @@
-// Resumen del baseline F0-B: por proveedor, ruta y tarea, éxitos, mediana [mín–máx] de ttfe y total,
+// Resumen del baseline: por proveedor, ruta y tarea, éxitos, mediana [mín–máx] de ttfe y total,
 // tokens de entrada y salida (mediana), coste declarado sumado y turnos reales. Sin estadística
-// inferencial (H7: mediana y rango). Uso: node spike/bench/summarize.mjs <baseline.jsonl>
+// inferencial (mediana y rango). Uso: node spike/bench/summarize.mjs <baseline.jsonl>
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
@@ -34,7 +34,7 @@ export function summarize(rows) {
       totalMs: { median: median(ran.map((r) => r.totalMs)), range: range(ran.map((r) => r.totalMs)) },
       inputTokens: median(ran.map((r) => r.tokens?.input + r.tokens?.cacheRead + r.tokens?.cacheCreate)),
       outputTokens: median(ran.map((r) => r.tokens?.output)),
-      // H3 de la devolución 13 (solo Claude; null en filas anteriores que no lo midieron).
+      // Rondas y contexto fijo (solo Claude; null en filas anteriores que no lo midieron).
       rounds: median(ran.map((r) => r.rounds)),
       firstRequestTokens: median(ran.map((r) => r.firstRequestTokens)),
       costUsd: ran.reduce((sum, r) => sum + (r.costUsd ?? 0), 0),

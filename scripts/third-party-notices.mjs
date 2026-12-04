@@ -27,7 +27,7 @@ import { fileURLToPath } from 'node:url';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const OUTPUT = path.join(ROOT, 'THIRD-PARTY-NOTICES.txt');
 const BUNDLE_MANIFEST = path.join(ROOT, 'third-party-bundle.json');
-// Contenido que la biblioteca de capacidades COPIA dentro de la app (F6.1): su licencia viaja aquí igual que la de un paquete.
+// Contenido que la biblioteca de capacidades COPIA dentro de la app: su licencia viaja aquí igual que la de un paquete.
 const LIBRARY_CONTENT = path.join(ROOT, 'src', 'main', 'capabilities', 'catalog', 'eccContent.json');
 // Nombres de fichero de licencia, en orden de preferencia. `LICENSE` antes que `README` siempre: un
 // README puede citar la licencia de otra cosa.

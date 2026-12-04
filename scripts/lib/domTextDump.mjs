@@ -1,7 +1,7 @@
-// Volcado del texto del DOM por comprobación de `verify:gui`, SOLO durante F3 y solo con la
-// opción explícita `--dump-dom-text=<fichero.jsonl>`. No es una comprobación permanente: daría falsos fallos con cada
-// cambio de texto intencionado. Sirve para el criterio de F3.2: el texto en «es» es idéntico antes y después de
-// extraer las claves. Se compara con `node scripts/compare-dom-text.mjs antes.jsonl despues.jsonl`.
+// Volcado del texto del DOM por comprobación de `verify:gui`, solo con la opción explícita
+// `--dump-dom-text=<fichero.jsonl>`. No es una comprobación permanente: daría falsos fallos con cada cambio de
+// texto intencionado. Sirve para verificar que el texto en «es» es idéntico antes y después de una refactorización
+// de textos (p. ej. extraer claves al catálogo). Se compara con `node scripts/compare-dom-text.mjs antes.jsonl despues.jsonl`.
 
 import fs from 'node:fs';
 import { redactLocalUser } from './redactUserData.mjs';
@@ -14,7 +14,7 @@ export const DUMPED_ATTRIBUTES = ['aria-label', 'title', 'placeholder', 'alt', '
 // Mage, cambian entre tandas y NO se guardan en el volcado.
 // Y todo nodo marcado con data-volatile-text: texto de Mage cuyo valor sale del uso, del historial o del entorno reales
 // (la barra de estado, el panel Uso, la ruta de agy, el vacío y «Mostrar N más» de la barra lateral). Límite conocido:
-// esos textos no se comparan en F3.2.
+// esos textos no se comparan.
 export const EXCLUDED_SUBTREES = ['[data-history-session]', '[data-recent-projects]', '[data-usage-popover]', '[data-usage-account]', '[data-volatile-text]'];
 
 // Se ejecuta EN la página: cada texto visible (un nodo de texto por línea, en orden del documento) y los atributos
@@ -46,7 +46,7 @@ export function collectDomText({ attributes, excluded }) {
 
 export async function appendDomText(page, file, name) {
   const dump = await page.evaluate(collectDomText, { attributes: DUMPED_ATTRIBUTES, excluded: EXCLUDED_SUBTREES });
-  // El HOME y el usuario de Windows no salen al fichero (V6), ni en el texto ni en los atributos.
+  // El HOME y el usuario de Windows no salen al fichero, ni en el texto ni en los atributos.
   const redacted = { text: redactLocalUser(dump.text), attrs: dump.attrs.map((attr) => redactLocalUser(attr)) };
   fs.appendFileSync(file, JSON.stringify({ name, ...redacted }) + '\n');
 }
@@ -68,7 +68,7 @@ const normalizedLines = (lines) => lines.map(normalizeDomLine).filter((line) => 
 const linesOf = (entry) => normalizedLines([...entry.text.split('\n'), ...entry.attrs]);
 const attrsOf = (entry) => normalizedLines(entry.attrs);
 
-// Texto visible de un caso unido en una sola cadena sin espacios: el criterio de F3.2 es que el texto sea el mismo
+// Texto visible de un caso unido en una sola cadena sin espacios: el criterio es que el texto sea el mismo
 // aunque la extracción lo reparta en otros nodos (un contador que pasa de nodo propio a ir dentro de la frase). Los
 // atributos NO entran: se comparan aparte con `diffAttrs`.
 export function joinedTextOf(entry) {

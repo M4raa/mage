@@ -1,4 +1,4 @@
-// Argumentos del comando `mage` (F7.4): `chat`, `stop`, `account add` y la ayuda. Puro.
+// Argumentos del comando `mage`: `chat`, `stop`, `account add` y la ayuda. Puro.
 import { parseChatArgs } from './chatArgs.mjs';
 
 const PROVIDERS = ['claude', 'codex'];

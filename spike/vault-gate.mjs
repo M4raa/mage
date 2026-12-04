@@ -1,4 +1,4 @@
-// F2.7 (D1): empaqueta el código de producción de la comprobación de la bóveda (`vault-gate-entry.ts`) y, en Windows,
+// Empaqueta el código de producción de la comprobación de la bóveda (`vault-gate-entry.ts`) y, en Windows,
 // ejecuta la sonda una vez (round trip real con DPAPI). `--build-only <dir>` deja el bundle para Linux
 // (`vault-gate-linux.sh`). Sin red ni turnos; texto sintético y perfiles desechables.
 //

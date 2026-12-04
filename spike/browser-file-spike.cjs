@@ -1,4 +1,4 @@
-// P-040: mide si una partición en memoria del navegador aislado puede servir `file://` con
+// Mide si una partición en memoria del navegador aislado puede servir `file://` con
 // `session.protocol.handle('file')` y qué peticiones pasan por el manejador (página, subrecursos, fetch, enlaces).
 // Electron real, sin red y sin Mage: solo la API.
 //

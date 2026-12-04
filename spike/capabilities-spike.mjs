@@ -1,4 +1,4 @@
-// Punto de control cp/D-02. Instala, lista y quita un MCP stdio de prueba en Claude Code y en Codex con el CÓDIGO DE
+// Instala, lista y quita un MCP stdio de prueba en Claude Code y en Codex con el CÓDIGO DE
 // PRODUCCIÓN de `src/main/capabilities/` (nativeCommands, nativeRunner, commandRunner), y comprueba en disco
 // `.claude.json` y `config.toml`. Usa un `CLAUDE_CONFIG_DIR` y un `CODEX_HOME` DESECHABLES y vacíos bajo `os.tmpdir()`;
 // no hay turnos de modelo (`mcp` no habla con ninguno) y borra todo al terminar.

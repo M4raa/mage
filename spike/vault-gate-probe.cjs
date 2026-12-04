@@ -1,4 +1,4 @@
-// F2.7 (D1): la comprobación de la bóveda de Mage en un Electron real, con el código de producción empaquetado
+// La comprobación de la bóveda de Mage en un Electron real, con el código de producción empaquetado
 // (`vault-gate.mjs`). Mide lo que el usuario vería: cuánto tarda la comprobación, si una cuenta de SUSCRIPCIÓN se da de
 // alta y qué pasa al dar de alta una cuenta de API (el error D1 exacto, o la clave guardada y leída de vuelta).
 // Solo texto sintético y perfiles desechables; nunca el perfil ni el llavero del usuario.

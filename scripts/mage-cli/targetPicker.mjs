@@ -1,4 +1,4 @@
-// Elegir o crear la sesión a la que se une `mage chat` (F7.3). La E/S llega por parámetro (`rpc`, `ask`, `write`),
+// Elegir o crear la sesión a la que se une `mage chat`. La E/S llega por parámetro (`rpc`, `ask`, `write`),
 // así que se prueba sin terminal. Sin dependencias: solo `node:*`.
 
 const TRUST_REQUIRED_CODE = -32007;

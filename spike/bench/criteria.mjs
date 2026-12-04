@@ -1,5 +1,5 @@
-// Criterio de F2 sobre el benchmark R3 (H5 de la devolución 13), aplicado a una tanda nueva frente a la de
-// referencia (R3 del baseline 018):
+// Criterio de aceptación sobre el benchmark por Mage (R3), aplicado a una tanda nueva frente a la de
+// referencia:
 //  - duro: ninguna tarea pierde éxito (éxitos nuevos >= los de referencia, con el mismo número de ejecuciones);
 //  - tiempo: la mediana de `ttfe` y la del total no superan el MÁXIMO de referencia en más de un 20 %. Si lo
 //    superan, la tarea pide 3 repeticiones más antes de juzgar (`repeat`), y si persiste, bloquea;

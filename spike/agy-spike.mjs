@@ -1,9 +1,9 @@
 // Mage — Spike del CLI de Antigravity (`agy`) como posible motor nativo.
 // Objetivo: medir si `agy` expone un protocolo de salida estructurada utilizable por AgentSession, y
-// si permite delegar los permisos en Mage (decision nº 2 del proyecto). Ejecutado el 2026-08-09
+// si permite delegar los permisos en Mage. Ejecutado el 2026-08-09
 // contra `agy` 1.1.2; conclusiones anotadas en el informe del spike.
 //
-// Re-medido el 2026-08-11 contra `agy` 1.1.11 antes de escribir el adapter (E3). Dos hallazgos que
+// Re-medido el 2026-08-11 contra `agy` 1.1.11 antes de escribir el adapter. Dos hallazgos que
 // cambian lo que decia §5.5 y que este script comprueba:
 //  1. `--conversation <id-arbitrario>` NO vale: responde `warning: conversation "…" not found` y
 //     arranca una conversacion nueva. Hay que capturar el `conversation_id` que emite `agy` en su
@@ -13,7 +13,7 @@
 //     `--add-dir` la escritura se aplica sin preguntar y sin emitir nada que Mage pueda contestar.
 //     Sigue sin haber puente de permisos, pero el sintoma es otro. Se ve con `--live`.
 //
-// Por que existe este script: la nota del ROADMAP del 2026-07-15 dio `agy` por descartado leyendo su
+// Por que existe este script: una nota previa (2026-07-15) dio `agy` por descartado leyendo su
 // `--help`, y `--help` MIENTE POR OMISION (`--output-format` no aparece pero existe). Esto vuelve a
 // medirlo de verdad, para poder repetirlo en cada actualizacion del CLI en vez de fiarse de una nota.
 //
@@ -27,7 +27,7 @@
 //                                            # mensaje en curso, /usage, clave de Gemini). Medido
 //                                            # el 2026-09-30 contra agy 1.2.14.
 //   node spike/agy-spike.mjs --permissions  # reglas allow/deny en un USERPROFILE aislado (~14 turnos)
-//   node spike/agy-spike.mjs --images       # imagenes en sesion persistente (M13, 2026-10-01): que
+//   node spike/agy-spike.mjs --images       # imagenes en sesion persistente (2026-10-01): que
 //                                            # bloques admite `content` (gratis) y ~3 turnos cortos
 //   node spike/agy-spike.mjs --profile      # perfil propio para la suscripcion, MCP por junction de
 //                                            # .gemini/config y relectura de settings (~3 turnos)
@@ -596,7 +596,7 @@ async function probePersistent() {
 }
 
 // ================================================================================================
-// Modo --images (2026-10-01, agy 1.2.14, M13). Lo medido:
+// Modo --images (2026-10-01, agy 1.2.14). Lo medido:
 //   - GRATIS: `content` solo admite bloques `text`. Un bloque `image` (con o sin `source` base64) da
 //     «stream input content block type "image" is not supported (only "text")», result ERROR, 0 turnos.
 //   - 1 turno: una imagen por RUTA en el texto la abre el agente con `view_file` y contesta bien ("Red"),
@@ -769,7 +769,7 @@ async function probeProfile() {
 }
 
 // ================================================================================================
-// Modo --mcp-rules (grupo E, fase 3; 2026-10-01, agy 1.2.14): reglas `mcp(<servidor>/<tool>)` en el perfil
+// Modo --mcp-rules (2026-10-01, agy 1.2.14): reglas `mcp(<servidor>/<tool>)` en el perfil
 // de Mage. Mismo servidor MCP falso que --profile, por junction de `.gemini/config` a un temporal (la
 // config real no se toca: se compara su huella antes y despues). Mide, un turno por caso (las reglas se
 // leen al lanzar):
@@ -827,7 +827,7 @@ async function singleTurnWithEnv(workspace, text, env) {
 }
 
 // ================================================================================================
-// Modo --instructions (grupo H; 2026-10-05, agy 1.2.16): que fichero de instrucciones lee agy y desde
+// Modo --instructions (2026-10-05, agy 1.2.16): que fichero de instrucciones lee agy y desde
 // donde, para darle el CLAUDE.md de un proyecto SIN escribir en el repo. Lo que dice el binario (sus
 // docs embebidas y su changelog de la 1.2.16, gratis): reglas `GEMINI.md`/`AGENTS.md` en cada carpeta
 // del cwd a la raiz del repo, y globales en `~/.gemini/{GEMINI,AGENTS}.md` y `~/.gemini/config/…`. No

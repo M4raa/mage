@@ -1,7 +1,7 @@
-// Spike del carril S (S05): el TURNO REAL de Claude con las herramientas `mage_browser_*` de Mage (navegar, leer, pulsar, escribir
+// Spike: el TURNO REAL de Claude con las herramientas `mage_browser_*` de Mage (navegar, leer, pulsar, escribir
 // y capturar) y sus permisos. NO lanza Mage: se usa contra un Mage SIN EMPAQUETAR ya abierto con `--user-data-dir <perfil>`, con una
 // cuenta de Claude (la de la verificación: clave de API desechable o suscripción, sin copiar credenciales) y el MCP de Mage
-// activado (`mageMcpEnabled`, P-038; antes «Registrar en todas las cuentas»). Es un cliente del host (`scripts/mage-cli/hostLink.mjs`, `kind: 'terminal'`):
+// activado (`mageMcpEnabled`). Es un cliente del host (`scripts/mage-cli/hostLink.mjs`, `kind: 'terminal'`):
 // crea UNA sesión de Claude, le manda UN prompt, contesta `allow` SOLO a los permisos de las herramientas `mage_browser_*` (cualquier
 // otro se deniega y se anota) y mide contra un servidor local con la página de prueba (`spike/__fixtures__/browser-test-page.html`).
 //   node spike/browser-agent-e2e.mjs --user-data-dir <dir> --claude-account <configDir> --cwd <carpeta> [--claude-model <id>] --out <fichero.json>
@@ -45,7 +45,7 @@ const SECOND_PAGE = '<!doctype html><html lang="es"><head><meta charset="utf-8">
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 const shortName = (toolName) => toolName.split(/__|\.|\//).at(-1).replace(/^mage_browser_/, '');
 
-// El prompt EXACTO de la devolución S05 (con la URL de la página de prueba).
+// El prompt EXACTO del escenario (con la URL de la página de prueba).
 function promptFor(url) {
   return `Usa SOLO las herramientas mage_browser_* de Mage, en este orden: 1) mage_browser_navigate a ${url}. 2) mage_browser_read_dom. `
     + '3) mage_browser_click en el botón «Pulsar». 4) mage_browser_type en el campo «Nombre» con el texto «hola mage». '

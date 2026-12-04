@@ -36,7 +36,7 @@ const permissionRequest = (overrides = {}) => ({
   request: { requestId: 'r1', toolUseId: 't', toolName: 'Bash', input: {}, description: 'ls', requiresUserInteraction: false, displayName: null, ...overrides },
 });
 
-describe('ChatController: señales de D4', () => {
+describe('ChatController: señales de la terminal', () => {
   it('ctrlC_conTurno_interrumpeUnaVez', async () => {
     const { controller, link, deps } = setup({ snapshot: { state: 'running' } });
     await controller.attach();
@@ -200,7 +200,7 @@ describe('ChatController: permisos y envío', () => {
   });
 });
 
-describe('ChatController: reconexión de D2', () => {
+describe('ChatController: reconexión', () => {
   // `session.send` no resuelve nunca: la conexión cae antes de la respuesta.
   async function withUncertainSend(options = {}) {
     const newLink = fakeLink({ lastSeq: 9 });

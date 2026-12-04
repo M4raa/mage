@@ -1,4 +1,4 @@
-// Punto 42 de la 0.1.6: mide `claude plugin install|disable|enable|uninstall <p>@<m> --scope user` de punta a punta con el
+// Mide `claude plugin install|disable|enable|uninstall <p>@<m> --scope user` de punta a punta con el
 // CODIGO DE PRODUCCION de Mage (pluginActionCommand, buildNativeEnv, execFileRunner y los lectores de overview/pluginFiles)
 // contra el CLI real. Todo en un directorio DESECHABLE bajo os.tmpdir(): CLAUDE_CONFIG_DIR (`config`), HOME y USERPROFILE
 // (`home`) y un marketplace LOCAL (`market`) creado aqui. Sin login, sin turnos y sin enlaces. Nunca imprime `.claude.json`

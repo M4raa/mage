@@ -1,4 +1,4 @@
-// F0.5 / H3: node spike/f0-claude-direct.mjs --real [--safe-mode]
+// Uso: node spike/f0-claude-direct.mjs --real [--safe-mode]
 // CLI externo por MAGE_F0_CLAUDE_BIN; BASE_ARGS se leen del adapter real. No importa el SDK.
 // Copia auth de suscripción a un perfil NUEVO; el finally mata los hijos, detecta cambios y verifica
 // retirada. Solo salen indicadores de fixtures, nunca texto recibido, IDs de sesión o credenciales.

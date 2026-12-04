@@ -1,4 +1,4 @@
-// Benchmark F0-B, ruta R3: las mismas tareas que spike/bench-r2.mjs, pero ejecutadas POR MAGE (pestaña,
+// Benchmark por Mage: las mismas tareas que spike/bench-r2.mjs, pero ejecutadas POR MAGE (pestaña,
 // sesión y motor reales), conducidas por el store desde el harness. Excepción explícita a «un turno real
 // por ejecución» de verify:gui, autorizada para el baseline del benchmark; la guarda
 // de uso del 70 % se aplica antes de cada tarea. Solo mide: no cambia el producto.
@@ -36,7 +36,7 @@ async function installCollector(page) {
         const tabId = Object.entries(store.getState().sessionIdByChat).find(([, id]) => id === sessionId)?.[0];
         if (tabId !== undefined) void store.getState().answerElicitation(tabId, { requestId: event.request.requestId, action: 'accept', ...(event.request.mode === 'url' ? {} : { content: {} }) });
       }
-      // Diagnóstico de la frontera de permisos (F2.4): de qué herramienta era cada petición y cuántas
+      // Diagnóstico de la frontera de permisos: de qué herramienta era cada petición y cuántas
       // respuestas confirmó main (`permission_resolved`, una por respuesta aceptada).
       if (event.kind === 'permission_resolved') run.resolved += 1;
       if (event.kind === 'permission_request') {
@@ -105,7 +105,7 @@ function summarize(run) {
   };
 }
 
-// Claude (H3 de la devolución 13): rondas y contexto fijo leídos de la transcripción del CLI en el config
+// Claude: rondas y contexto fijo leídos de la transcripción del CLI en el config
 // dir de la casa temporal, con el id de sesión del CLI que trae el `session_init`; en la sonda, el init.
 function claudeExtra(run, task, claudeConfigDir) {
   const sessionId = run.init === '' ? null : JSON.parse(run.init).sessionId;

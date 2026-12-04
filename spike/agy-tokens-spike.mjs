@@ -1,4 +1,4 @@
-// Mage — Spike del 2026-11-10 (P-039 M1): ¿guarda agy tokens por paso en sus bases SQLite?
+// Mage — Spike del 2026-11-10: ¿guarda agy tokens por paso en sus bases SQLite?
 // Recorre las bases de `<dir>` (por defecto ~/.gemini/antigravity-cli/conversations), cuenta los tipos de paso y, para los
 // que no son entrada ni respuesta (los de «contabilidad»), vuelca la FORMA de sus campos varint: ruta del campo y valor
 // numérico. NUNCA imprime texto: los campos de bytes que parecen texto se reducen a su longitud.

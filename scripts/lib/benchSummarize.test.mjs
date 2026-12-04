@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { median, summarize } from '../../spike/bench/summarize.mjs';
 
-describe('resumen del baseline F0-B', () => {
+describe('resumen del baseline del benchmark', () => {
   it('median_imparYPar_valorCentralOMedia', () => {
     expect(median([3, 1, 2])).toBe(2);
     expect(median([4, 1, 3, 2])).toBe(2.5);

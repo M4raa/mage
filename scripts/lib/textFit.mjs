@@ -1,4 +1,4 @@
-// F3.6: mide si un texto largo rompe su zona (sobresale, se corta sin elipsis o se monta sobre otro). collectTextFit corre en la página; classifyTextFit es pura y es la que se prueba.
+// Mide si un texto largo rompe su zona (sobresale, se corta sin elipsis o se monta sobre otro). collectTextFit corre en la página; classifyTextFit es pura y es la que se prueba.
 
 // Un píxel de redondeo de subpíxeles no es un desborde.
 export const TEXT_FIT_TOLERANCE_PX = 1;

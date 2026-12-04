@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# F2.7, paso previo (devolución 16): compatibilidad de bóvedas en Linux (WSL sin escritorio). Ejecutar como root solo
+# Compatibilidad de bóvedas en Linux (WSL sin escritorio). Ejecutar como root solo
 # para preparar y cambiar de UID: Electron corre siempre sin privilegios y sin --no-sandbox. Bus, HOME, XDG, perfil y
 # llavero son desechables, con contraseña y texto sintéticos; nunca se toca el llavero del usuario.
 #

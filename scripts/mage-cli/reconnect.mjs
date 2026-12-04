@@ -1,4 +1,4 @@
-// Reintentos de conexión del cliente de terminal (F7.3, D4): 3 intentos con esperas de 1, 2 y 4 s. Un impostor
+// Reintentos de conexión del cliente de terminal: 3 intentos con esperas de 1, 2 y 4 s. Un impostor
 // (`NOT_MAGE_SERVER`) y una terminal que ya no está emparejada no se reintentan. Puro: `connect`, `sleep` y `onAttempt` llegan por parámetro.
 import { NOT_MAGE_SERVER } from './hostLink.mjs';
 import { isNotPairedError } from './pairing.mjs';

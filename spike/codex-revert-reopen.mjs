@@ -1,4 +1,4 @@
-// Spike de F4.3: reabrir y migrar una conversación de Codex con revert, con el código REAL de Mage contra el CLI real
+// Spike: reabrir y migrar una conversación de Codex con revert, con el código REAL de Mage contra el CLI real
 // (spike/codex-revert-reopen-entry.ts, empaquetado aquí con esbuild).
 //   node spike/codex-revert-reopen.mjs --build-only        solo empaqueta la entrada (comprueba que compila; sin CLI)
 //   node spike/codex-revert-reopen.mjs --codex-home <dir>  2 turnos de gpt-6-luna/low en ese CODEX_HOME

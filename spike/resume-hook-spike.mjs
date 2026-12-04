@@ -1,4 +1,4 @@
-// Spike P-038 (2026-11-09): «The SDK host reconnected before its prompt hook answered, so this prompt was not
+// Spike (2026-11-09): «The SDK host reconnected before its prompt hook answered, so this prompt was not
 // submitted» al volver a un chat tras un rato. Reproduce lo que hace Mage con el CLI REAL de Claude:
 //   1. Proceso A (sesion S): `initialize` con los hooks de Mage, un turno que deja una tarea de Bash en segundo
 //      plano (`sleep 600`) y se mata el proceso (lo que hace Mage al relanzar: `killForRelaunch`).

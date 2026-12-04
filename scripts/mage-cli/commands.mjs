@@ -1,4 +1,4 @@
-// `mage stop` (U18) y `mage account add` (cuenta de API) sobre un enlace ya verificado con el host (F7). La E/S
+// `mage stop` y `mage account add` (cuenta de API) sobre un enlace ya verificado con el host. La E/S
 // llega por parámetro.
 
 export const EXIT_OK = 0;

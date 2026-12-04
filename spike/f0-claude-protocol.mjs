@@ -7,7 +7,7 @@
 // Sin --real solo metadatos. El producto usa el binario directamente: NO usa el SDK.
 import { cleanupProfile, credentialDigest } from './f0-profile-cleanup.mjs';
 import crypto from 'node:crypto';
-// F0.3 Claude: SDK desempaquetado temporalmente, CLI real; no dependencia del proyecto.
+// Claude: SDK desempaquetado temporalmente, CLI real; no dependencia del proyecto.
 import fs from 'node:fs';import os from 'node:os';import path from 'node:path';import { pathToFileURL } from 'node:url';
 const sdk=process.env.MAGE_F0_SDK_DIR;
 if (!sdk) throw new Error('Define MAGE_F0_SDK_DIR con el directorio temporal donde has desempaquetado el SDK (véase la cabecera).');

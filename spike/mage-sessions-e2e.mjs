@@ -1,4 +1,4 @@
-// Spike P-038 (2026-11-09): el escenario del usuario con el MCP de Mage ACTIVADO (`mageMcpEnabled`). En la 0.1.4, sin el MCP,
+// Spike (2026-11-09): un escenario real de delegación con el MCP de Mage ACTIVADO (`mageMcpEnabled`). En la 0.1.4, sin el MCP,
 // el modelo usó subagentes y luego `claude -p` desde Bash (varios intentos, sesiones sueltas). Aquí, contra un Mage SIN
 // EMPAQUETAR ya abierto con `--user-data-dir <perfil>` (cliente del host, `kind: 'terminal'`), se crea UNA sesión de Claude, se
 // le manda el prompt LITERAL del usuario y se mide qué herramientas elige, cuántas sesiones crea con `mage_create_session` y el
@@ -25,7 +25,7 @@ const RESULT_TIMEOUT_MS = 420_000;
 const POLL_MS = 500;
 const QUIET_MS = 45_000;
 const EFFORT = 'low';
-// El prompt del usuario del 2026-11-08 (conversación d92fe0c9), tal cual.
+// El prompt del escenario real (2026-11-08), tal cual.
 const DEFAULT_PROMPT = 'otras sesiones nuevas, lanza dos , una que diga hola y otra que diga adiós, también que quiero que cada una genere un numero aleatorio de una cifra y que tu las sumes';
 
 // `--prompt <texto>`: otro escenario con el mismo registro de herramientas (p. ej. el navegador).

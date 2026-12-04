@@ -1,4 +1,4 @@
-// Spike del punto de control cp/M-01 (carril M): el rewind por el HOST 1.4 (`session.rewindPoints`, `session.rewindPlan` y
+// Spike: el rewind por el HOST 1.4 (`session.rewindPoints`, `session.rewindPlan` y
 // `session.rewind`) con el código REAL de Mage (spike/host-rewind-claude-entry.ts, empaquetado aquí con esbuild) contra el CLI REAL
 // de Claude y un servidor Anthropic FALSO.
 //   node spike/host-rewind-claude.mjs --build-only       solo empaqueta la entrada (comprueba que compila; sin CLI)

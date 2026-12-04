@@ -1,4 +1,4 @@
-// Spike E1: los tres recorridos de tareas con el código REAL de Mage
+// Spike: los tres recorridos de tareas con el código REAL de Mage
 // (`buildTaskInstructions`, `withTaskDirectories`, `parseDeliverables`, `checkDeliverables`; entrada `tasks-e1-entry.ts`,
 // empaquetada aquí con esbuild) y el comprobador de cada recorrido (`tasks-e1-fixtures.mjs`).
 //

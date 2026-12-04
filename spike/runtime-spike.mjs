@@ -1,6 +1,6 @@
 // Spike: el bucle de un runtime propio de Mage contra un servidor OpenAI-compatible FALSO.
 //
-// POR QUE EXISTE: P-032 (notes/PLAN-RUNTIME-PROPIO.md) propone que Mage tenga su propio bucle de agente
+// POR QUE EXISTE: Mage tiene su propio bucle de agente
 // (LLM + herramientas) para los modelos sin CLI (Ollama, LM Studio, cualquier endpoint
 // OpenAI-compatible) en vez del gatewayAdapter. Antes de planificar hay que ver el bucle funcionando de
 // punta a punta: peticion con `tools`, `tool_calls` troceados en streaming, ejecucion, segunda vuelta y
