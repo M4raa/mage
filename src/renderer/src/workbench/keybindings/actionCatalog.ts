@@ -42,7 +42,7 @@ export interface KeybindingAction {
 }
 
 // Definicion de una accion tal como se escribe aqui: etiqueta y categoria como CLAVES del catalogo de textos.
-type ActionLabelKey = 'menu.action.promptSend' | 'menu.action.promptSendNow' | 'menu.action.promptDictate' | 'menu.action.promptIndent' | 'menu.action.promptOutdent' | 'menu.action.promptCyclePermissionMode' | 'menu.action.conversationNew' | 'menu.action.windowNew' | 'menu.action.tabClose' | 'menu.action.tabReopenClosed' | 'menu.action.tabNext' | 'menu.action.tabPrevious' | 'menu.action.sessionInterrupt' | 'menu.action.sessionCompact' | 'menu.action.appOpenSettings' | 'menu.action.appToggleSidebar' | 'menu.action.appToggleInspector' | 'menu.action.permissionAllow' | 'i3.menu.action.permissionAllowSession' |'menu.action.permissionAllowAlways' | 'menu.action.permissionDeny' | 'menu.action.permissionCycleMode' | 'menu.action.sidebarFocusSearch' | 'menu.action.conversationNextNeeding';
+type ActionLabelKey = 'menu.action.promptSend' | 'menu.action.promptSendNow' | 'menu.action.promptDictate' | 'menu.action.promptIndent' | 'menu.action.promptOutdent' | 'menu.action.promptCyclePermissionMode' | 'menu.action.conversationNew' | 'menu.action.windowNew' | 'menu.action.tabClose' | 'menu.action.tabReopenClosed' | 'menu.action.tabNext' | 'menu.action.tabPrevious' | 'menu.action.sessionInterrupt' | 'menu.action.sessionCompact' | 'menu.action.appOpenSettings' | 'menu.action.appToggleSidebar' | 'menu.action.appToggleInspector' | 'menu.action.permissionAllow' | 'i3.menu.action.permissionAllowSession' |'menu.action.permissionAllowAlways' | 'menu.action.permissionDeny' | 'menu.action.permissionCycleMode' | 'menu.action.sidebarFocusSearch' | 'menu.action.conversationNextNeeding' | 'menu.action.chatFind';
 type ActionCategoryKey = 'menu.category.prompt' | 'menu.category.app' | 'menu.category.session' | 'menu.category.permission' | 'menu.category.panels';
 interface ActionDefinition extends Omit<KeybindingAction, 'label' | 'category'> {
   readonly labelKey: ActionLabelKey;
@@ -147,6 +147,9 @@ const ACTION_DEFINITIONS: readonly ActionDefinition[] = [
   },
   // Enfoca el buscador del lateral de conversaciones (abre el panel si está oculto).
   { id: 'sidebar.focusSearch', labelKey: 'menu.action.sidebarFocusSearch', categoryKey: 'menu.category.app', scope: 'global', defaultKeys: 'CmdOrCtrl+K', rebindable: true },
+  // Busca dentro de la conversación del panel enfocado. Ajustes tiene su propio Ctrl+F, local a su diálogo (con un modal
+  // abierto el resolutor global no corre).
+  { id: 'chat.find', labelKey: 'menu.action.chatFind', categoryKey: 'menu.category.app', scope: 'global', defaultKeys: 'CmdOrCtrl+F', rebindable: true },
   // Salta a la siguiente conversación que te necesita (permiso primero, luego «tu turno»), en bucle.
   { id: NEXT_NEEDING_ACTION_ID, labelKey: 'menu.action.conversationNextNeeding', categoryKey: 'menu.category.app', scope: 'global', defaultKeys: NEXT_NEEDING_DEFAULT_KEYS, rebindable: true },
   {

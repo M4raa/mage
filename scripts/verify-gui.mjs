@@ -12247,25 +12247,26 @@ const CHECKS = [
     // pulsa Enter (la pestaña no tiene sesión viva). Borra su fichero al acabar.
     name: 'Chat: una conversación grande se abre por el final y carga el resto al subir sin saltar',
     async run(page) {
-      if (HARNESS_HOME === os.homedir()) return { ok: false, notRunnable: true, detail: 'HOME real: no se escribe en él' };
-      await openTemporaryConversation(page);
-      const pestana = await page.evaluate(() => {
-        const s = window.__mageDev.store.getState();
-        const tab = s.tabs.find((t) => t.id === s.activeTabId);
-        return { id: tab.id, cwd: tab.cwd, dir: tab.resolvedConfigDir ?? tab.accountId };
-      });
-      if (!path.resolve(pestana.dir).toLowerCase().startsWith(path.resolve(HARNESS_HOME).toLowerCase())) return { ok: false, detail: `la cuenta de la pestaña no es del HOME de prueba: ${pestana.dir}` };
-      const sessionId = randomUUID();
-      const file = writeToolTranscript(pestana.dir, { sessionId, cwd: pestana.cwd, turns: LARGE_CONVERSATION_TURNS });
-      try {
-        const apertura = await measureLargeConversationOpen(page, { tabId: pestana.id, sessionId });
-        const subida = await measureScrollUpLoad(page, pestana.id);
+      return withLargeConversation(page, async (tabId, apertura) => {
+        const subida = await measureScrollUpLoad(page, tabId);
         const ok = apertura.msPrimerPintado < LARGE_CONVERSATION_FIRST_PAINT_MS && apertura.filasMontadas > 0
+          && apertura.bloquesAlPintar < apertura.bloquesEntera
           && subida.cargoMas && subida.saltoPx !== null && Math.abs(subida.saltoPx) <= LARGE_CONVERSATION_JUMP_TOLERANCE_PX && subida.sesion === null;
         return { ok, detail: JSON.stringify({ topeMs: LARGE_CONVERSATION_FIRST_PAINT_MS, ...apertura, ...subida }) };
-      } finally {
-        fs.rmSync(file, { force: true });
-      }
+      });
+    },
+  },
+  {
+    // Ctrl+F (Cmd+F en macOS) en la conversación grande sintética: busca en TODA la conversación (una pregunta muy anterior
+    // a lo pintado), sin distinguir mayúsculas ni tildes («PARRAFO» encuentra «Párrafo»), con el contador, Intro y
+    // Mayús+Intro (dando la vuelta), el resaltado de la actual a la vista y Escape que cierra y quita los resaltados. Sin CLI ni
+    // envío: el Intro es el del campo de búsqueda.
+    name: 'Chat: Ctrl+F busca en toda la conversación sin distinguir mayúsculas ni tildes y salta a cada coincidencia',
+    async run(page) {
+      return withLargeConversation(page, async (tabId) => {
+        const medido = await measureChatFind(page, tabId);
+        return { ok: medido.ok, detail: JSON.stringify(medido) };
+      });
     },
   },
   {
@@ -19646,6 +19647,87 @@ async function measureSpinnerCentering(page, texto) {
   }, { texto, frames: SPINNER_SAMPLE_FRAMES, tolerancia: SPINNER_CENTER_TOLERANCE_PX });
 }
 
+// Pestaña temporal con la conversación grande sintética abierta (en la cuenta del HOME de prueba) y ya entera; `fn` recibe
+// la pestaña y la medida de la apertura. Borra el fichero al acabar.
+async function withLargeConversation(page, fn) {
+  if (HARNESS_HOME === os.homedir()) return { ok: false, notRunnable: true, detail: 'HOME real: no se escribe en él' };
+  await openTemporaryConversation(page);
+  const pestana = await page.evaluate(() => {
+    const s = window.__mageDev.store.getState();
+    const tab = s.tabs.find((t) => t.id === s.activeTabId);
+    return { id: tab.id, cwd: tab.cwd, dir: tab.resolvedConfigDir ?? tab.accountId };
+  });
+  if (!path.resolve(pestana.dir).toLowerCase().startsWith(path.resolve(HARNESS_HOME).toLowerCase())) return { ok: false, detail: `la cuenta de la pestaña no es del HOME de prueba: ${pestana.dir}` };
+  const sessionId = randomUUID();
+  const file = writeToolTranscript(pestana.dir, { sessionId, cwd: pestana.cwd, turns: LARGE_CONVERSATION_TURNS });
+  try {
+    const apertura = await measureLargeConversationOpen(page, { tabId: pestana.id, sessionId });
+    return await fn(pestana.id, apertura);
+  } finally {
+    fs.rmSync(file, { force: true });
+  }
+}
+
+// Mensajes de la conversación grande que llevan el párrafo de prueba: la pregunta de cada vuelta salvo la primera y la
+// respuesta final de todas.
+const LARGE_CONVERSATION_PARAGRAPH_MESSAGES = LARGE_CONVERSATION_TURNS * 2 - 1;
+
+// Abre la búsqueda con Ctrl+F y mide contador, saltos y resaltado de la conversación grande de `tabId`.
+async function measureChatFind(page, tabId) {
+  const pane = page.locator(`[data-pane-tab-id="${tabId}"]`);
+  const campo = pane.locator('[data-chat-search] input');
+  const contador = pane.locator('[data-chat-search-counter]');
+  const leer = async () => (await contador.textContent())?.trim() ?? null;
+  const esperarContador = async (texto) => {
+    await page.waitForFunction(({ tabId, texto }) => document.querySelector(`[data-pane-tab-id="${tabId}"] [data-chat-search-counter]`)?.textContent?.trim() === texto, { tabId, texto }, { timeout: CONFIG.actionTimeoutMs });
+  };
+  // La coincidencia actual, resaltada, dentro de la vista del hilo.
+  const actualVisible = () => page.waitForFunction((tabId) => {
+    const ranges = [...(CSS.highlights.get('mg-chat-search-current') ?? [])];
+    const scroller = document.querySelector(`[data-pane-tab-id="${tabId}"] [data-chat-scroller]`);
+    if (ranges.length !== 1 || scroller === null) return false;
+    const r = ranges[0].getBoundingClientRect();
+    const s = scroller.getBoundingClientRect();
+    return r.height > 0 && r.top >= s.top && r.bottom <= s.bottom;
+  }, tabId, { timeout: CONFIG.actionTimeoutMs }).then(() => true, () => page.evaluate((tabId) => {
+    // Sin la actual a la vista: qué hay, para el informe.
+    const scroller = document.querySelector(`[data-pane-tab-id="${tabId}"] [data-chat-scroller]`);
+    const ranges = [...(CSS.highlights.get('mg-chat-search-current') ?? [])];
+    const s = scroller?.getBoundingClientRect();
+    const r = ranges[0]?.getBoundingClientRect();
+    const filas = [...(scroller?.querySelectorAll('[data-chat-row]') ?? [])].map((el) => el.dataset.rowKey);
+    return { rangos: ranges.length, rango: r === undefined ? null : [Math.round(r.top), Math.round(r.bottom)], vista: s === undefined ? null : [Math.round(s.top), Math.round(s.bottom)],
+      scrollTop: scroller?.scrollTop, alto: scroller?.scrollHeight, ventana: scroller?.closest('[data-chat-rows]')?.dataset.chatRows, primera: filas[0], ultima: filas.at(-1) };
+  }, tabId));
+  const medido = {};
+  await page.keyboard.press('ControlOrMeta+KeyF');
+  await campo.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+  medido.enfocado = await campo.evaluate((el) => el === document.activeElement);
+  // Una pregunta muy anterior a lo pintado (la vuelta 7 de 3 000).
+  await campo.fill('pregunta 7:');
+  await esperarContador(ui('chat.search.counter', { current: 1, total: 1 }));
+  medido.anteriorVisible = await actualVisible();
+  const total = LARGE_CONVERSATION_PARAGRAPH_MESSAGES;
+  await campo.fill('PARRAFO DE PRUEBA');
+  await esperarContador(ui('chat.search.counter', { current: 1, total }));
+  medido.resaltadas = await page.evaluate(() => CSS.highlights.get('mg-chat-search')?.size ?? 0);
+  await campo.press('Enter');
+  await esperarContador(ui('chat.search.counter', { current: 2, total }));
+  await campo.press('Shift+Enter');
+  await esperarContador(ui('chat.search.counter', { current: 1, total }));
+  await campo.press('Shift+Enter');
+  await esperarContador(ui('chat.search.counter', { current: total, total }));
+  medido.ultimaVisible = await actualVisible();
+  await campo.fill('vg-sin-coincidencias');
+  await esperarContador(ui('chat.search.none'));
+  medido.sinResultados = await leer();
+  await campo.press('Escape');
+  await pane.locator('[data-chat-search]').waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+  medido.resaltadosTrasCerrar = await page.evaluate(() => (CSS.highlights.get('mg-chat-search')?.size ?? 0) + (CSS.highlights.get('mg-chat-search-current')?.size ?? 0));
+  medido.ok = medido.enfocado && medido.anteriorVisible === true && medido.resaltadas > 0 && medido.ultimaVisible === true && medido.resaltadosTrasCerrar === 0;
+  return medido;
+}
+
 // Espera de la comprobación de la conversación grande que, si se agota, dice en qué fase y con qué estado de la pestaña.
 async function waitLargeConversation(page, fase, tabId, predicate, arg, timeout = CONFIG.actionTimeoutMs) {
   try {
@@ -19677,7 +19759,11 @@ async function measureLargeConversationOpen(page, { tabId, sessionId }) {
       if (marks.filas === null && document.querySelector(`[data-pane-tab-id="${tabId}"] [data-chat-row]`) !== null) marks.filas = now;
       const row = document.querySelector(`[data-pane-tab-id="${tabId}"] [data-last-row]`);
       if (row?.textContent?.includes(ultima)) {
-        requestAnimationFrame(() => { marks.pintado = performance.now(); marks.heap1 = performance.memory?.usedJSHeapSize ?? null; });
+        requestAnimationFrame(() => {
+          marks.pintado = performance.now();
+          marks.heap1 = performance.memory?.usedJSHeapSize ?? null;
+          marks.bloquesAlPintar = (dev.store.getState().blocksByChat[tabId] ?? []).length;
+        });
         return;
       }
       requestAnimationFrame(tick);
@@ -19692,13 +19778,13 @@ async function measureLargeConversationOpen(page, { tabId, sessionId }) {
     return {
       msBloques: ms(m.bloques), msFilas: ms(m.filas), msPrimerPintado: ms(m.pintado),
       heapMBAlPintar: m.heap0 === null ? null : Math.round((m.heap1 - m.heap0) / 1e6),
-      bloquesAlPintar: (window.__mageDev.store.getState().blocksByChat[tabId] ?? []).length, largas: m.largas,
+      bloquesAlPintar: m.bloquesAlPintar, largas: m.largas,
       filasMontadas: document.querySelectorAll(`[data-pane-tab-id="${tabId}"] [data-chat-row]`).length,
     };
   }, tabId);
-  // Entera: la lectura final llegó y ya se hidrató (más bloques que la cola).
-  await waitLargeConversation(page, 'rama entera', tabId, ({ tabId, cola }) => window.__mageDev.transcriptStoreFor(tabId).getState().isFinal
-    && (window.__mageDev.store.getState().blocksByChat[tabId] ?? []).length > cola, { tabId, cola: enPintado.bloquesAlPintar });
+  // Entera: la lectura final llegó y ya se hidrató (el primer bloque es el de la primera línea del fichero).
+  await waitLargeConversation(page, 'rama entera', tabId, (tabId) => window.__mageDev.transcriptStoreFor(tabId).getState().isFinal
+    && (window.__mageDev.store.getState().blocksByChat[tabId] ?? [])[0]?.id.startsWith('tb-0-') === true, tabId);
   const entera = await page.evaluate((tabId) => {
     const m = window.__vgLargeOpen;
     return { msEntera: Math.round(performance.now() - m.t0), bloquesEntera: (window.__mageDev.store.getState().blocksByChat[tabId] ?? []).length };
