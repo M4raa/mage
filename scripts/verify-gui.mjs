@@ -28,6 +28,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
 import { strToU8, zipSync } from 'fflate';
 import { FAKE_SCENARIOS, startFakeOpenAiServer } from './fake-openai-server.mjs';
+import { startFakeAnthropic } from './fake-anthropic-messages.mjs';
 import { FAKE_VOICE_PHRASE, startFakeVoiceServer } from './fake-voice-server.mjs';
 import { listenLoopback } from './lib/loopbackListen.mjs';
 import { decideTurnTarget, parseTurnAnswer, spentPercent } from './lib/usageGuard.mjs';
@@ -15616,6 +15617,77 @@ const CHECKS = [
     },
   },
   {
+    // Un turno de Claude que el usuario PARA acaba en el CLI como `error_during_execution`, pero no es un fallo: sin bloque de
+    // error, sin aviso en rojo y la sesión en reposo. CLI real de Claude contra el servidor Anthropic falso (`SLOW`, ~4 s, sin
+    // cuota) con una cuenta de API de prueba. La conversación se manda a segundo plano antes de parar, que es cuando Mage la
+    // avisa dentro de la app. Envío por la acción del store (nunca Enter). Cierra su pestaña, su cuenta y su carpeta.
+    name: 'Parar: un turno de Claude parado por el usuario no se pinta como error',
+    async run(page) {
+      if (FAKE_ANTHROPIC === null) return ANTHROPIC_NOT_RUNNABLE;
+      const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'mage-vg-parada-claude-'));
+      const fullText = 'LENTO '.repeat(20).trim();
+      let accountDir = null;
+      let tabId = null;
+      try {
+        const opened = await page.evaluate(async ({ cwd, name }) => {
+          const state = () => window.__mageDev.store.getState();
+          const hiddenTabId = state().activeTabId;
+          const info = await window.mage.createProviderAccount({ providerId: 'claude', authKind: 'api-key', name, apiKey: 'sk-ant-vg-parada' });
+          await state().refreshAccounts();
+          await state().newTab({ accountId: info.configDir, cwd, model: 'haiku', provider: 'claude', title: 'VG parada Claude', privacy: 'shared' });
+          const id = state().activeTabId;
+          window.__vgSendStopClaude = state().sendMessageToTab(id, 'SLOW');
+          return { accountDir: info.configDir, tabId: id, hiddenTabId };
+        }, { cwd: folder, name: 'vgparada' });
+        accountDir = opened.accountDir;
+        tabId = opened.tabId;
+        const readTurn = () => page.evaluate((id) => {
+          const s = window.__mageDev.store.getState();
+          const blocks = s.blocksByChat[id] ?? [];
+          return {
+            estado: s.statusByChat[id],
+            sesion: s.sessionIdByChat[id] ?? null,
+            respuesta: blocks.filter((b) => b.kind === 'agent').map((b) => b.runs.map((r) => r.text).join('')).join(''),
+            errores: blocks.filter((b) => b.kind === 'error').map((b) => b.message),
+          };
+        }, tabId);
+        // El diálogo de confianza de la carpeta nueva se contesta; el turno arranca y el texto lento empieza a llegar.
+        const deadline = Date.now() + CONFIG.actionTimeoutMs * 3;
+        let antes = await readTurn();
+        while (!antes.respuesta.includes('LENTO') && Date.now() < deadline) {
+          if (await page.locator(TRUST_DIALOG).count() === 1) await page.getByRole('button', { name: ui('dialogs.trustFolder.trust') }).click();
+          await page.waitForTimeout(CONFIG.pollIntervalMs);
+          antes = await readTurn();
+        }
+        const arrancado = antes.respuesta.includes('LENTO') && antes.sesion !== null && antes.estado === 'streaming';
+        if (!arrancado) return { ok: false, detail: JSON.stringify({ motivo: 'el turno no llegó a generar texto', antes }) };
+
+        await page.evaluate((hidden) => window.__mageDev.store.getState().setActiveTab(hidden), opened.hiddenTabId);
+        await clearNotifications(page);
+        await page.evaluate((sessionId) => window.mage.interrupt(sessionId), antes.sesion);
+        await page.waitForFunction((id) => window.__mageDev.store.getState().statusByChat[id] !== 'streaming', tabId, { timeout: CONFIG.actionTimeoutMs });
+        await page.waitForTimeout(CONFIG.settleMs);
+        const despues = await readTurn();
+        const avisos = await page.evaluate(() => {
+          const { toasts, history } = window.__mageDev.notifications.getState();
+          return [...toasts, ...history].map((n) => ({ nivel: n.level, titulo: n.title ?? null }));
+        });
+        const snapshot = await page.evaluate((sessionId) => window.mage.getSessionSnapshot(sessionId).then((s) => ({ estado: s.state })), antes.sesion);
+        const parado = !despues.respuesta.includes(fullText);
+        const ok = parado && despues.estado === 'idle' && despues.errores.length === 0 && !avisos.some((n) => n.nivel === 'error') && snapshot.estado === 'idle';
+        return { ok, detail: JSON.stringify({ antes: antes.respuesta.length, despues, avisos, snapshot, peticionesAlFalso: FAKE_ANTHROPIC.requests.length }) };
+      } finally {
+        await page.evaluate(async ({ id, dir, cwd }) => {
+          const state = window.__mageDev.store.getState();
+          if (id !== null) { state.setDraft(id, null); await state.closeTab(id); }
+          await state.revokeTrustedFolder(cwd);
+          if (dir !== null) { await window.mage.deleteAccount(dir); await window.__mageDev.store.getState().refreshAccounts(); }
+        }, { id: tabId, dir: accountDir, cwd: folder });
+        fs.rmSync(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 });
+      }
+    },
+  },
+  {
     // La cola vive en main. Un turno del runtime propio contra el servidor falso (escenario `cola`, ~4 s,
     // sin CLI ni cuota) y, con el en marcha, tres envios por la accion del store (nunca Enter en el prompt): esperan en
     // main, quitar y editar (en la fila) van a main, y al acabar sale UNO como turno propio. Cierra su pestaña y borra su
@@ -17561,6 +17633,9 @@ async function promptDocument(page) {
 // Servidor de voz falso de la tanda. Solo existe con el HOME de prueba: sin él, main ignora MAGE_TEST_VOICE_URL y el
 // dictado iría al servicio real.
 let FAKE_VOICE = null;
+// Servidor Anthropic falso de la tanda; null con `--turn=real` (sin HOME de prueba el hijo iría a la API real).
+let FAKE_ANTHROPIC = null;
+const ANTHROPIC_NOT_RUNNABLE = { ok: false, notRunnable: true, detail: 'HOME real: sin el servidor Anthropic falso un turno de Claude iría a la API real, no se ejecuta' };
 const VOICE_WAIT_MS = 15_000;
 const SYNTHETIC_TONE_HZ = 440;
 const VOICE_NOT_RUNNABLE = { ok: false, notRunnable: true, detail: 'HOME real: el dictado iría al servicio real, no se ejecuta' };
@@ -22145,6 +22220,9 @@ async function main() {
     // El dictado de la app va a este servidor falso de loopback (solo vale sin empaquetar y con el HOME de prueba).
     FAKE_VOICE = await startFakeVoiceServer();
     process.env.MAGE_TEST_VOICE_URL = FAKE_VOICE.url;
+    // El CLI de Claude de una cuenta de API de prueba habla con este servidor de loopback, sin cuota (solo sin empaquetar).
+    FAKE_ANTHROPIC = await startFakeAnthropic({ cwd: os.tmpdir() });
+    process.env.MAGE_TEST_ANTHROPIC_BASE_URL = FAKE_ANTHROPIC.url;
   }
   prunePreviousProfiles(userDataDir);
   if (DESIGN_SHOTS === null) seedCommandCatalog(userDataDir);
@@ -22270,6 +22348,7 @@ async function main() {
     if (!keepOpen) killTree(child);
     else console.log('[verify:gui] --keep: la app sigue abierta; ciérrala tú.');
     await FAKE_VOICE?.close();
+    await FAKE_ANTHROPIC?.close();
   }
 
   const notRunnable = results.filter((result) => result.notRunnable === true);

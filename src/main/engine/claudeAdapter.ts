@@ -8,7 +8,7 @@ import { isUuid } from '@shared/sessionInput';
 import { withExternalActionAsk } from '@shared/externalActionAsk';
 import { parseElicitationRequest, type ElicitationAnswer } from '@shared/elicitation';
 import { resolveClaudeBinary } from '../os/claudeBinaryResolver';
-import { normalizeRawEvent } from './normalize';
+import { EXECUTION_ERROR_SUBTYPE, INTERRUPTED_SUBTYPE, normalizeRawEvent } from './normalize';
 import { allowRulesOf, allowScopesFor, formatRule, updatedPermissionsFor, type ClaudeRule } from './claudePermissionRules';
 import { CommandLifecycleSchema } from './schemas';
 import type { AuthModel, EngineRequest, LaunchParams, PermissionRef, ProviderAdapter, SpawnPlan, SteerEncoding } from './providerAdapter';
@@ -155,6 +155,7 @@ export class ClaudeAdapter implements ProviderAdapter {
   // `{type:'image', source:{type:'base64', media_type, data}}`). `parent_tool_use_id` es clave requerida, nullable.
   // Con `messageId` (un UUID) el mensaje lleva `uuid`: el CLI lo usa como id propio (rewind, directos).
   encodeUserMessage(text: string, attachments: readonly ImageAttachment[] = [], messageId?: string): unknown {
+    this.interruptSent = false;
     if (messageId === undefined) return this.encodeUserPayload(text, attachments);
     if (!isUuid(messageId)) throw new Error(`El id de un mensaje de Claude tiene que ser un UUID: ${JSON.stringify(messageId)}`);
     return { ...this.encodeUserPayload(text, attachments), uuid: messageId };
@@ -205,6 +206,7 @@ export class ClaudeAdapter implements ProviderAdapter {
   }
 
   encodeInterrupt(): unknown {
+    this.interruptSent = true;
     return { type: 'control_request', request_id: randomUUID(), request: { subtype: 'interrupt' } };
   }
 
@@ -287,6 +289,8 @@ export class ClaudeAdapter implements ProviderAdapter {
     }
   }
 
+  // Mage mandó la interrupción desde el último mensaje y el `result` que la cierra aún no ha llegado.
+  private interruptSent = false;
   // Cancelaciones que hay que mandar al CLI por una elicitation que Mage no sabe mostrar.
   private outgoing: unknown[] = [];
   // Directos en vuelo: uuid -> true si ya paso un `result` desde que se escribio (su `started` abrira turno propio).
@@ -324,7 +328,19 @@ export class ClaudeAdapter implements ProviderAdapter {
     const events = normalizeRawEvent(raw);
     if (type === 'control_cancel_request') this.forgetPermission(raw);
     const decorated = type === 'control_request' ? this.withPermissionScopes(raw, events) : events;
-    return type === 'result' ? [...decorated, ...this.afterResult()] : decorated;
+    return type === 'result' ? [...this.settleInterrupt(decorated), ...this.afterResult()] : decorated;
+  }
+
+  // Un turno interrumpido por Mage acaba en `error_during_execution`: si la interrupción salió en este turno, es la
+  // parada y no un fallo. Cualquier otro error del CLI sigue siéndolo. El `result` cierra el turno y la olvida.
+  private settleInterrupt(events: MageEvent[]): MageEvent[] {
+    const interrupted = this.interruptSent;
+    this.interruptSent = false;
+    if (!interrupted) return events;
+    return events.map((event) => {
+      if (event.kind !== 'result' || event.result.subtype !== EXECUTION_ERROR_SUBTYPE) return event;
+      return { ...event, result: { ...event.result, isError: false, subtype: INTERRUPTED_SUBTYPE } };
+    });
   }
 
   // can_use_tool: guarda las reglas y anuncia en la petición los alcances que se pueden aplicar y la regla que se guardaría.

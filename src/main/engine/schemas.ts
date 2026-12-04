@@ -205,6 +205,9 @@ export const ResultSchema = z.object({
   type: z.literal('result'),
   subtype: z.string(),
   is_error: z.boolean().optional(),
+  // Por qué acabó el turno (medido en 2.1.333: `completed`, y `aborted_streaming` cuando el usuario lo paró). Un valor
+  // ausente, no textual o que no se conoce se lee como «sin dato»: no rompe el `result`.
+  terminal_reason: z.string().optional().catch(undefined),
   num_turns: z.number().nullish(),
   // Id de la conversación del `result`; tras `/clear` ya es el nuevo (medido en 2.1.319).
   session_id: z.string().min(1).optional().catch(undefined),

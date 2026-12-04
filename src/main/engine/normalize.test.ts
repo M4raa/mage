@@ -254,6 +254,35 @@ describe('normalizeRawEvent: el turno', () => {
     ]);
   });
 
+  // Un turno que el usuario para llega así (medido en claude 2.1.333): no es un fallo, es una parada.
+  it('normalize_resultAbortedStreaming_esParadaNoError', () => {
+    const raw = { type: 'result', subtype: 'error_during_execution', is_error: true, terminal_reason: 'aborted_streaming', num_turns: 1 };
+
+    expect(normalizeRawEvent(raw)).toEqual([
+      { kind: 'result', result: { isError: false, subtype: 'interrupted', numTurns: 1 } },
+    ]);
+  });
+
+  it('normalize_resultErrorSinTerminalReasonDeParada_sigueSiendoError', () => {
+    const raw = { type: 'result', subtype: 'error_during_execution', is_error: true, num_turns: 1 };
+
+    expect(normalizeRawEvent(raw)).toEqual([
+      { kind: 'result', result: { isError: true, subtype: 'error_during_execution', numTurns: 1 } },
+    ]);
+  });
+
+  it.each(['future_reason', 42, null, ''])('normalize_resultTerminalReasonDesconocido_%j_noRompeLaLectura', (terminalReason) => {
+    const raw = { type: 'result', subtype: 'error_max_turns', is_error: true, terminal_reason: terminalReason };
+
+    expect(normalizeRawEvent(raw)).toMatchObject([{ kind: 'result', result: { isError: true, subtype: 'error_max_turns' } }]);
+  });
+
+  it('normalize_resultCompletedConTerminalReason_sigueSiendoExito', () => {
+    const raw = { type: 'result', subtype: 'success', is_error: false, terminal_reason: 'completed' };
+
+    expect(normalizeRawEvent(raw)).toMatchObject([{ kind: 'result', result: { isError: false, subtype: 'success' } }]);
+  });
+
   const apiErrorRaw = (isApiError: boolean) => ({
     type: 'assistant', error: 'authentication_failed', is_api_error_message: isApiError, api_error_status: 401,
     message: { model: '<synthetic>', content: [{ type: 'text', text: 'Invalid API key · Fix external API key' }] },

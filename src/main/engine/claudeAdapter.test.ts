@@ -894,3 +894,52 @@ describe('ClaudeAdapter: permisos con alcance', () => {
     expect(() => a.encodePermissionResponse(REF, { behavior: 'allow', scope: 'session' })).toThrow(/r7/);
   });
 });
+
+describe('ClaudeAdapter: el final de un turno parado', () => {
+  const EXECUTION_ERROR = { type: 'result', subtype: 'error_during_execution', is_error: true, num_turns: 1 };
+  const freshAdapter = (): ClaudeAdapter => new ClaudeAdapter({ resolveBinary: () => 'claude' });
+  const resultOf = (adapter: ClaudeAdapter, raw: unknown) => {
+    const event = adapter.normalize(raw).find((candidate) => candidate.kind === 'result');
+    return event?.kind === 'result' ? event.result : undefined;
+  };
+
+  it('normalize_errorDuranteEjecucionTrasInterrumpir_esParadaNoError', () => {
+    const a = freshAdapter();
+    a.encodeUserMessage('hola');
+    a.encodeInterrupt();
+
+    expect(resultOf(a, EXECUTION_ERROR)).toMatchObject({ isError: false, subtype: 'interrupted' });
+  });
+
+  it('normalize_errorDuranteEjecucionSinInterrupcion_sigueSiendoError', () => {
+    const a = freshAdapter();
+    a.encodeUserMessage('hola');
+
+    expect(resultOf(a, EXECUTION_ERROR)).toMatchObject({ isError: true, subtype: 'error_during_execution' });
+  });
+
+  it('normalize_interrupcionYaConsumidaPorSuResult_noMarcaElErrorSiguiente', () => {
+    const a = freshAdapter();
+    a.encodeInterrupt();
+    a.normalize(EXECUTION_ERROR);
+    a.encodeUserMessage('otra vez');
+
+    expect(resultOf(a, EXECUTION_ERROR)).toMatchObject({ isError: true });
+  });
+
+  it('normalize_interrupcionEnReposoYMensajeNuevo_elErrorDelTurnoSiguienteSigueSiendoError', () => {
+    const a = freshAdapter();
+    a.encodeInterrupt();
+    a.encodeUserMessage('hola');
+
+    expect(resultOf(a, EXECUTION_ERROR)).toMatchObject({ isError: true });
+  });
+
+  it('normalize_interrupcionConOtroErrorDelCLI_noEsParada', () => {
+    const a = freshAdapter();
+    a.encodeUserMessage('hola');
+    a.encodeInterrupt();
+
+    expect(resultOf(a, { type: 'result', subtype: 'error_max_turns', is_error: true })).toMatchObject({ isError: true, subtype: 'error_max_turns' });
+  });
+});
