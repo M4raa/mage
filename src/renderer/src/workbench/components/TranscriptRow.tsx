@@ -11,12 +11,9 @@ export interface TranscriptRowProps {
 // `rowComponent`; envolverlo en React.memo cambia el tipo de retorno a ReactNode y no encaja con la
 // firma que react-window espera).
 //
-// La fila SELECCIONA; no despliega. El detalle se pinta debajo de la lista, en su propia seccion —ver
-// TranscriptLogPanel—. Antes se dibujaba como un overlay `absolute` dentro de la propia fila, para no
-// romper el calculo de alturas de la lista virtualizada (que las exige fijas), y esa era la trampa: las
-// filas de react-window son hermanas ABSOLUTAS, asi que el overlay de la fila N acababa entremezclado
-// con el texto de las filas N+1 y N+2 en vez de taparlas. El usuario lo reporto con dos capturas, y no
-// tenia arreglo con un z-index: el sitio del detalle no era ese.
+// La fila selecciona; no despliega. El detalle se pinta debajo de la lista, en su propia sección (ver
+// TranscriptLogPanel): las filas de react-window son hermanas absolutas de altura fija y un overlay dentro de la
+// fila N se mezcla con el texto de las filas siguientes en vez de taparlas, y no se arregla con un `z-index`.
 export function TranscriptRow({
   index,
   style,

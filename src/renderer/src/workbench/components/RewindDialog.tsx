@@ -16,7 +16,7 @@ import { useT } from '../../i18n/uiLanguage';
 import { DialogButton } from './CloseMageDialog';
 import { DIALOG_PANEL_CLASS, DIALOG_SCRIM_CLASS, DIALOG_TITLE_CLASS } from './dialogSkin';
 
-// Diálogo de Rebobinar, Reintentar y Divergir (K07). Pide el plan a main por el store (`getRewindPlan`, nunca a
+// Diálogo de Rebobinar, Reintentar y Divergir. Pide el plan a main por el store (`getRewindPlan`, nunca a
 // `mage` directamente: verify:gui lo sustituye por uno sintético) y pinta solo lo que ese plan dice que se
 // puede hacer. Se monta con un portal desde la burbuja: no toca ni `App` ni `ChatPane`.
 
@@ -57,8 +57,8 @@ export function RewindDialog({ tabId, blockId, action, onClose }: {
   const { plan, loadError } = useRewindPlan(tabId, blockId, action);
   const rewindTo = useWorkbenchStore((s) => s.rewindTo);
   const divergeFrom = useWorkbenchStore((s) => s.divergeFrom);
-  const [restoreFiles, setRestoreFiles] = useState(false); // apagada por defecto (K-U2 y U4)
-  const [saveCopy, setSaveCopy] = useState(false); // apagada por defecto (U3)
+  const [restoreFiles, setRestoreFiles] = useState(false); // apagada por defecto
+  const [saveCopy, setSaveCopy] = useState(false); // apagada por defecto
   const [applying, setApplying] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const dialogRef = useDialogA11y({ onClose });

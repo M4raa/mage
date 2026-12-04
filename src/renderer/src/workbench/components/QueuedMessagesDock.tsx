@@ -7,9 +7,9 @@ import { queueEditAction, type QueuedMessage } from '../messageQueue';
 import { Icon } from './Icon';
 import { useT } from '../../i18n/uiLanguage';
 
-// Lista «En cola» encima del input (0.1.1 R2, punto 30): lo que el usuario mando con un turno en marcha.
-// NO son burbujas enviadas: salen al hilo de una en una cuando acaba cada turno. Por elemento, editar (en la
-// propia fila: Enter guarda en su sitio, Escape cancela) y quitar.
+// Lista «En cola» encima del input: lo que el usuario mandó con un turno en marcha. No son burbujas enviadas:
+// salen al hilo de una en una cuando acaba cada turno. Por elemento, editar (en la propia fila: Enter guarda en
+// su sitio, Escape cancela) y quitar.
 const MAX_EDIT_ROWS = 4;
 const NO_QUEUE: readonly QueuedMessage[] = [];
 

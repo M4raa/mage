@@ -4,8 +4,6 @@ import { useWorkbenchStore } from '../../workbenchStore';
 import { useMcpRegistration } from './useMcpRegistration';
 import { BUTTON_CLASS, Note, NumberField, SettingsField, SettingsGroup, SwitchField } from './SettingsKit';
 
-// El servidor MCP de Mage, arriba de «MCP y conectores»: el interruptor que decide si las conversaciones lo cargan, hasta
-// dónde pueden delegar y en qué cuentas está registrado para usarlo desde una terminal.
 
 const DEPTH_LIMITS = { min: DELEGATION_DEPTH_MIN, max: DELEGATION_DEPTH_MAX } as const;
 const PROVIDER_LABEL = { claude: 'Claude', codex: 'Codex' } as const;

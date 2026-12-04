@@ -16,9 +16,8 @@ import { ElicitationDock } from './ElicitationDock';
 import { AgentsDock } from './AgentsDock';
 import { QueuedMessagesDock } from './QueuedMessagesDock';
 
-// Resaltado visual de la zona bajo el puntero mientras se arrastra una pestaña (I11-drag, estilo VS
-// Code/IntelliJ): un rectangulo semitransparente que ocupa la MITAD del panel hacia ese borde, o un
-// recuadro central para "mover aqui sin dividir". Puro CSS, sin logica — `zoneFromPoint` decide cual.
+// Resalta la zona bajo el puntero al arrastrar una pestaña: la mitad del panel hacia ese borde o un recuadro
+// central («mover aquí sin dividir»). `zoneFromPoint` decide cuál.
 const ZONE_RECT_CLASS: Readonly<Record<DropZone, string>> = {
   left: 'inset-y-0 left-0 w-1/2',
   right: 'inset-y-0 right-0 w-1/2',
@@ -27,13 +26,10 @@ const ZONE_RECT_CLASS: Readonly<Record<DropZone, string>> = {
   center: 'inset-[18%] rounded-mg-ctl',
 };
 
-// Un panel de conversacion del centro (Ronda 3, item 13; N paneles en I11). Sin dividir hay uno solo
-// y `tabId` es la pestaña activa; dividido hay varios, cada uno con la suya.
-//
-// El panel ENFOCADO es, por invariante del store, el de `activeTabId`. Interactuar con un panel lo
-// enfoca (captura de mousedown y de focus): a partir de ahi todas las acciones "de la pestaña activa"
-// del store —enviar, cambiar de modelo, interrumpir, los atajos globales— apuntan justo a este panel,
-// sin necesidad de duplicar ninguna de ellas por panel.
+// Un panel de conversación del centro. Sin dividir hay uno solo y `tabId` es la pestaña activa; dividido hay
+// varios, cada uno con la suya. El panel enfocado es, por invariante del store, el de `activeTabId`: interactuar
+// con un panel lo enfoca (captura de mousedown y de focus), y así las acciones «de la pestaña activa» del store
+// (enviar, cambiar de modelo, interrumpir, atajos globales) apuntan a este panel sin duplicarlas por panel.
 export function ChatPane({
   tabId,
   focused,
@@ -48,9 +44,8 @@ export function ChatPane({
   // Con un solo panel no hay a quien dar el foco ni de quien distinguirse: se pinta sin marco.
   readonly split: boolean;
 }): React.JSX.Element {
-  // Lectura de la transcripcion de la conversacion de ESTE panel (4.1): vive aqui, no en `App` con la
-  // pestaña activa, porque en un split solo se leia la del panel enfocado y el otro se quedaba con el
-  // chat vacio teniendo historial en disco (4.3).
+  // Lectura de la transcripción de la conversación de este panel: vive aquí y no en `App` con la pestaña
+  // activa, porque en un split solo se leía la del panel enfocado y el otro se quedaba vacío teniendo historial.
   useTranscriptLifecycle(tabId);
   // `setActiveTab` ya intercambia los dos paneles si `tabId` es el del secundario (ver el store): no
   // hace falta una accion aparte para "enfocar panel".
@@ -65,8 +60,8 @@ export function ChatPane({
     if (!focused) setActiveTab(tabId);
   };
 
-  // P-028 23: clic en una zona sin nada enfocable del panel -> foco al input. `onClick` y no `mousedown`,
-  // para no romper la seleccion por arrastre; `take` (mousedown en captura) ya dejo activa esta pestaña.
+  // Clic en una zona sin nada enfocable del panel: foco al input. `onClick` y no `mousedown`, para no romper la
+  // selección por arrastre; `take` (mousedown en captura) ya dejó activa esta pestaña.
   const focusPrompt = useWorkbenchStore((s) => s.focusPrompt);
   const onPaneClick = (e: React.MouseEvent<HTMLDivElement>): void => {
     const target = e.target;
@@ -84,10 +79,8 @@ export function ChatPane({
     if (focus) focusPrompt();
   };
 
-  // I11-drag: arrastrar una pestaña sobre este panel (arrastre nativo, mismo patron que F6 en
-  // dock/Stripe.tsx). `dragover` no deja leer `dataTransfer` — solo `types` — asi que la zona se
-  // recalcula en cada evento a partir de la posicion del puntero, sin depender de un payload que
-  // todavia no se puede leer.
+  // Arrastrar una pestaña sobre este panel (arrastre nativo, como en dock/Stripe.tsx). `dragover` no deja leer
+  // `dataTransfer`, solo `types`: la zona se recalcula en cada evento a partir de la posición del puntero.
   const containerRef = useRef<HTMLDivElement>(null);
   const [dropZone, setDropZone] = useState<DropZone | null>(null);
 
@@ -100,8 +93,8 @@ export function ChatPane({
       e.dataTransfer.dropEffect = 'copy';
       return;
     }
-    // Solo pestañas de ESTA ventana (P-028, 36): una de otra ventana de Mage se deja pasar sin aceptar,
-    // y su origen la mueve aqui por el cursor.
+    // Solo pestañas de esta ventana: una de otra ventana de Mage se deja pasar sin aceptar, y su origen la mueve
+    // aquí por el cursor.
     if (!e.dataTransfer.types.includes(TAB_DRAG_MIME) || !e.dataTransfer.types.includes(TAB_DRAG_ORIGIN_MIME)) return;
     e.preventDefault();
     const rect = containerRef.current?.getBoundingClientRect();
@@ -153,13 +146,13 @@ export function ChatPane({
         <TaskStrip />
         <BlockChat />
         <RateLimitBanner />
-        {/* La pregunta pendiente del agente, anclada encima del input (P-026 3.3). */}
+        {/* La pregunta pendiente del agente, anclada encima del input. */}
         <QuestionDock />
         <ElicitationDock />
         <AgentsDock />
-        {/* Comandos que el agente dejó corriendo (P-038 V2): sin esto el chat parecía colgado. */}
+        {/* Comandos que el agente dejó corriendo: sin esto el chat parece colgado. */}
         <TasksDock />
-        {/* Lo enviado con el turno en marcha espera aqui, no en el hilo (0.1.1 R2, punto 30). */}
+        {/* Lo enviado con el turno en marcha espera aquí, no en el hilo. */}
         <QueuedMessagesDock />
         <PromptBar fileDropRef={fileDropRef} />
         {dropZone !== null && (

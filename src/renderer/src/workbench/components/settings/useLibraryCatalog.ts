@@ -4,8 +4,7 @@ import { describeError } from '../../describeError';
 import type { Notice } from './CatalogCard';
 import type { CardAction } from './libraryModel';
 
-// El catálogo de Mage visto desde Ajustes: carga la vista (entradas, cuentas e instalaciones) y aplica una acción en una
-// cuenta. Lo instalado se aplica en la SIGUIENTE sesión de la cuenta. Un fallo sale en `notice`, nunca se silencia.
+// Lo instalado se aplica en la siguiente sesión de la cuenta. Un fallo sale en `notice`, nunca se silencia.
 
 export interface LibraryCatalog {
   readonly view: LibraryView | null;

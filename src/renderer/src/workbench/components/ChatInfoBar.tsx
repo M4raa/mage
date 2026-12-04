@@ -8,32 +8,25 @@ import { PrBar } from './PrBar';
 import { useT } from '../../i18n/uiLanguage';
 import { TabSubline } from './TabSubline';
 
-// Fila de informacion del chat, encima del input (peticion del usuario).
-//
-// La alternativa que se pidio primero era la "status line" del CLI, pero esa es una linea que el
-// usuario CONFIGURA con un comando propio y que el CLI ejecuta: traerla aqui significaria lanzar
-// procesos por cada refresco para pintar texto. El propio usuario ofrecio la salida — "o si es muy feo
-// como queda, deberian salir etiquetas de informacion del chat" — y eso es esto: lo que de verdad hace
-// falta ver de un vistazo, sin ejecutar nada.
-//
-// P-038 (rediseño del 10-11): la fila va DEBAJO de la caja del input y junta todo lo que antes estaba encima del
-// input y en la sublínea de las pestañas. A la izquierda, la conversación (`TabSubline`: proveedor · cuenta, carpeta,
-// rama, privacidad; la creadora y el PR); a la derecha, `children`: los selectores de modelo, esfuerzo y modo.
-// Los refrescos de git y de PR siguen aqui: se lanzan con la pestaña.
+// Fila de información del chat, debajo de la caja del input. No trae la «status line» del CLI (una línea que el
+// usuario configura con un comando propio): habría que lanzar un proceso por cada refresco para pintar texto. A la
+// izquierda, la conversación (`TabSubline`: proveedor · cuenta, carpeta, rama, privacidad; la creadora y el PR); a
+// la derecha, `children`: los selectores de modelo, esfuerzo y modo. Los refrescos de git y de PR se lanzan con
+// la pestaña.
 export function ChatInfoBar({ children }: { readonly children?: ReactNode }): React.JSX.Element | null {
   const tabId = usePaneTabId();
   const tab = useWorkbenchStore((s) => s.tabs.find((t) => t.id === tabId));
   // Suscribe la fila al idioma: las etiquetas salen de `chatInfoView`, que traduce al llamarse.
   useT();
 
-  // Git se refresca por eventos (P-026 3.5), sin watchers ni timers: al activar la pestaña o cambiar su
+  // Git se refresca por eventos, sin watchers ni timers: al activar la pestaña o cambiar su
   // carpeta, y al volver el foco a la ventana. El fin de turno y el cambio de rama los lanza el store.
   const refreshGit = useWorkbenchStore((s) => s.refreshGit);
   const refreshPr = useWorkbenchStore((s) => s.refreshPr);
   const cwd = tab?.cwd;
   useEffect(() => {
     if (cwd === undefined) return;
-    // El PR va detras de git (grupo D): `gh` solo corre si git ya puede (repo, confianza).
+    // El PR va detrás de git: `gh` solo corre si git ya puede (repo, confianza).
     const refresh = (): void => {
       void refreshGit(tabId).then(() => refreshPr(tabId)).catch((err: unknown) => console.warn('No se pudo leer el PR:', err));
     };
@@ -60,7 +53,7 @@ export function ChatInfoBar({ children }: { readonly children?: ReactNode }): Re
   );
 }
 
-// #29: «Encargada por …» en la pestaña de una sesión delegada por el MCP. Con la creadora abierta lleva a su
+// «Encargada por …» en la pestaña de una sesión delegada por el MCP. Con la creadora abierta lleva a su
 // pestaña (activa su cuenta primero, como `onWidgetFocusTab`); sin ella, solo informa.
 function CreatorChip({ tabId }: { readonly tabId: string }): React.JSX.Element | null {
   const tab = useWorkbenchStore((s) => s.tabs.find((t) => t.id === tabId));
@@ -87,7 +80,7 @@ function CreatorChip({ tabId }: { readonly tabId: string }): React.JSX.Element |
   );
 }
 
-// U26: la delegada preguntó a su creadora y espera. Solo informa: el usuario puede contestar aquí (mensaje normal).
+// La delegada preguntó a su creadora y espera. Solo informa: el usuario puede contestar aquí (mensaje normal).
 function AwaitingCreatorChip({ tabId }: { readonly tabId: string }): React.JSX.Element | null {
   const tab = useWorkbenchStore((s) => s.tabs.find((t) => t.id === tabId));
   const creator = useWorkbenchStore(useShallow((s) => (tab === undefined ? null : creatorTabOf(s, tab))));

@@ -1,5 +1,3 @@
-// Lógica pura de los campos de Ajustes (sin React ni store), para poder probarla sola.
-
 export interface IntegerLimits {
   readonly min: number;
   readonly max: number;

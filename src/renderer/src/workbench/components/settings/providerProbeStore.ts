@@ -2,9 +2,8 @@ import { create } from 'zustand';
 import type { ProviderProbeParams, ProviderProbeResult } from '@shared/ipc';
 import { describeError } from '../../describeError';
 
-// Sondeo de los proveedores (su ejecutable o su endpoint y los modelos que ofrecen). Vive aquí, y no en cada ficha,
-// porque lo leen dos sitios a la vez: la lista de Proveedores y el contador de problemas de la navegación. Se sondea
-// UNA vez por apertura de Ajustes (`probeAll`) y a mano con «Comprobar» (`probe`).
+// Vive aquí, y no en cada ficha, porque lo leen dos sitios a la vez: la lista de Proveedores y el contador de
+// problemas de la navegación. Se sondea una vez por apertura de Ajustes (`probeAll`) y a mano con «Comprobar» (`probe`).
 
 export interface ProbeState {
   readonly loading: boolean;

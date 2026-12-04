@@ -2,8 +2,6 @@ import type { Translate } from '@shared/i18n/translator';
 import type { PlainKey } from './SettingsKit';
 import { SETTINGS_SECTIONS, type SectionKey } from './settingsSections';
 
-// Búsqueda de ajustes. Lógica pura: el diálogo solo pinta los resultados y salta al elegir uno.
-//
 // Cada entrada nombra un elemento de la sección que lleva `data-setting-label="<clave>"` en el DOM (un campo, un grupo, un
 // botón de alta o una pestaña con nombre fijo). Lo que sale de un dato (el nombre de una cuenta, de un servidor) no se busca.
 // Si el elemento aún no está montado al saltar (un grupo que depende de que haya cargado algo), solo se cambia de sección.
@@ -13,7 +11,6 @@ export interface SearchEntry {
   readonly labelKey: PlainKey;
 }
 
-// Un resultado: un ajuste concreto, o la sección entera (`labelKey` nulo) cuando lo escrito coincide con su nombre.
 export interface SearchHit {
   readonly section: SectionKey;
   readonly labelKey: PlainKey | null;

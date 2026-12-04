@@ -13,9 +13,7 @@ const TAB_BASE = 'rounded-mg-ctl px-[10px] py-[4px] text-ui-lg';
 const TAB_ACTIVE = `${TAB_BASE} bg-mg-sel font-semibold text-mg-sel-ink`;
 const TAB_IDLE = `${TAB_BASE} text-mg-sec hover:bg-mg-hover`;
 
-// Detalle de una skill dentro del registro abierto: quién la hace y sus acciones (copiar el nombre, abrir su carpeta),
-// «Resumen» y «Contenido» (el SKILL.md con su cabecera en tabla y el cuerpo en Markdown). El fichero lo lee main
-// (`capabilitiesSkillFile`); aquí solo se pinta. El título y desinstalar los pone la lista.
+// El fichero lo lee main (`capabilitiesSkillFile`). El título y desinstalar los pone la lista.
 
 const BY_KEYS = {
   user: 'capabilities.skills.detail.by.user',

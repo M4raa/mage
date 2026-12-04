@@ -25,13 +25,11 @@ import {
   type QuestionFlowState,
 } from '../questionFlow';
 
-// Pregunta del agente ANCLADA encima del input (P-026 3.3, captura retoques-alpha-5): en el hilo se iba
-// con el scroll en cuanto el agente seguia trabajando. Mientras esta pendiente no se pinta nada en el
-// chat (D16); el input sigue siendo independiente y su Enter no contesta esto (D15).
-//
-// Sigue siendo un `can_use_tool` que se contesta UNA vez: `✕` es el «no contestar» (deny) de siempre.
-// P-038 V5: pasos clicables arriba, «Otra cosa» como una opción más, círculo/casilla según el tipo y
-// «Responder» siempre activo (lo no contestado sale como omitido).
+// Pregunta del agente anclada encima del input: en el hilo se iba con el scroll en cuanto el agente seguía
+// trabajando. Mientras está pendiente no se pinta nada en el chat; el input sigue siendo independiente y su
+// Enter no contesta esto. Es un `can_use_tool` que se contesta una vez: `✕` es el «no contestar» (deny). Pasos
+// clicables arriba, «Otra cosa» como una opción más, círculo o casilla según el tipo y «Responder» siempre
+// activo (lo no contestado sale como omitido).
 type QuestionBlock = Extract<Block, { kind: 'question' }>;
 
 // Lo recibe el modelo (regla: el idioma de la interfaz no cambia lo que se le envía): no se traduce.
@@ -43,9 +41,8 @@ const ROW_SELECTED = 'border-mg-focus bg-mg-sel text-mg-sel-ink';
 const ROW_HIGHLIGHTED = 'border-mg-border-emph';
 const ROW_IDLE = 'border-transparent hover:bg-mg-hover';
 
-// Respuestas a medias por pregunta pendiente (P-038): el dock se desmonta al cambiar de chat y su estado local se
-// perdía. Se guarda por `requestId` y se borra al contestar o cerrar.
-// ponytail: una pregunta que el CLI retira sin contestarse deja su entrada (unos bytes); si molestara, limpiar en `permission_cancelled`.
+// Respuestas a medias por pregunta pendiente: el dock se desmonta al cambiar de chat y su estado local se
+// perdería. Se guarda por `requestId` y se borra al contestar o cerrar.
 const SAVED_FLOWS = new Map<string, QuestionFlowState>();
 
 export function QuestionDock(): React.JSX.Element {
@@ -58,7 +55,7 @@ export function QuestionDock(): React.JSX.Element {
   );
 }
 
-// El panel del split donde esta el usuario: solo ahi puede una pregunta tomar el foco (#58).
+// El panel del split donde está el usuario: solo ahí puede una pregunta tomar el foco.
 export function isActivePane(tabId: string): boolean {
   return useWorkbenchStore.getState().activeTabId === tabId;
 }
@@ -87,14 +84,14 @@ function QuestionDockBody({ block, tabId }: { readonly block: QuestionBlock; rea
   const ref = useRef<HTMLDivElement>(null);
   const question = block.questions[state.step] ?? block.questions[0];
 
-  // Toma el foco al aparecer SOLO con el input vacio y en el panel activo: si el usuario estaba
-  // escribiendo, aqui o en el otro lado del split (#58), no se le roba.
+  // Toma el foco al aparecer solo con el input vacío y en el panel activo: si el usuario estaba escribiendo,
+  // aquí o en el otro lado del split, no se le roba.
   useEffect(() => {
     const draft = useWorkbenchStore.getState().draftByChat[tabId]?.text ?? '';
     if (isActivePane(tabId) && draft.trim().length === 0) ref.current?.focus();
   }, [tabId]);
 
-  // #60: «Otra cosa» es la ultima parada de las flechas; al llegar ahi se escribe en su input.
+  // «Otra cosa» es la última parada de las flechas; al llegar ahí se escribe en su input.
   const focusOther = (): void => ref.current?.querySelector<HTMLInputElement>(`input[aria-label="${translate('prompt.question.other')}"]`)?.focus();
   useEffect(() => {
     if (question !== undefined && state.cursor === question.options.length && isActivePane(tabId)) focusOther();
@@ -138,7 +135,7 @@ function QuestionDockBody({ block, tabId }: { readonly block: QuestionBlock; rea
         aria-busy={sending}
         data-permission-sending={sending ? 'true' : undefined}
         onKeyDown={(e) => {
-          // El texto de «Otra cosa» es del input; solo ↑ al principio vuelve a las opciones (#60).
+          // El texto de «Otra cosa» es del input; solo ↑ al principio vuelve a las opciones.
           if (e.target instanceof HTMLInputElement) {
             if (e.key !== 'ArrowUp' || e.target.selectionStart !== 0) return;
             e.preventDefault();

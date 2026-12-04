@@ -11,26 +11,21 @@ import { ZoneResizeHandle } from './dock/ZoneResizeHandle';
 import { FileViewer, PlanViewer } from './FileViewer';
 import { Icon } from './Icon';
 
-// Panel "Ficheros" (2.10, peticion del usuario: "si creas un plan .md .txt o lo que sea tiene que
-// aparecer a la derecha como un artifact y así poder ver el plan, poder editarlo").
-//
-// Dos zonas en vertical, con una divisoria: arriba la LISTA, abajo el VISOR del fichero elegido (`FileViewer`).
-// La lista sale de los bloques del chat (`panelEntries`), no de un registro nuevo: igual que el panel de Artifacts,
-// y por lo mismo, los bloques se hidratan desde la transcripcion al reabrir la conversacion y la lista sale completa
-// tambien en una conversacion de hace un mes. Sin grupos: el estado de cada fichero va en el icono y el color.
+// Dos zonas en vertical, con una divisoria: arriba la lista, abajo el visor del fichero elegido (`FileViewer`). La
+// lista sale de los bloques del chat (`panelEntries`), no de un registro nuevo, como en el panel de Artifacts: los
+// bloques se hidratan desde la transcripción al reabrir la conversación y la lista sale completa también en una de
+// hace un mes. Sin grupos: el estado de cada fichero va en el icono y el color.
 const EMPTY_BLOCKS: readonly Block[] = [];
 
 // Alto de la lista: arranca en 220 px y se arrastra con la divisoria. No se persiste: vive mientras el panel esta montado.
 const LIST_SIZE_VAR = '--files-list-size';
 const LIST_SIZE_DEFAULT_PX = 220;
 
-// El fichero elegido. Tres estados, no dos, y cada uno significa algo distinto:
-//   undefined -> nadie ha elegido todavia; se abre el primero, como ha hecho siempre el panel.
+// El fichero elegido. Tres estados, cada uno con su significado:
+//   undefined -> nadie ha elegido todavía; se abre el primero.
 //   '<ruta>'  -> ese fichero, abierto a mano.
-//   null      -> CERRADO a mano (2026-09-21, feedback del usuario: "al volver a hacer clic sobre un
-//                archivo abierto, este no se cierra"). Sin este tercer estado no se puede distinguir
-//                "no ha elegido" de "ha elegido que no haya ninguno", y el `?? files[0]` de abajo
-//                reabria el primero en cuanto se cerraba el que estaba mirando.
+//   null      -> cerrado a mano. Sin este tercer estado no se distingue «no ha elegido» de «ha elegido que no haya
+//                ninguno», y el `?? files[0]` de abajo reabriría el primero en cuanto se cerrara el que se miraba.
 // El seleccionado por defecto es el ULTIMO creado, y cambia solo si el que estaba seleccionado desaparece de la lista
 // (otra conversacion, hilo recargado): reelegirlo en cada escritura del agente sacaria de la pantalla el fichero que el
 // usuario esta leyendo. Cerrado a mano manda sobre todo eso: el panel no vuelve a abrir nada por su cuenta hasta que se

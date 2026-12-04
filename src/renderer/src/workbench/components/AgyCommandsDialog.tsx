@@ -21,10 +21,10 @@ import type { Translate } from '@shared/i18n/translator';
 import { renderLocalized } from '@shared/i18n/localizedText';
 import { describeError } from '../describeError';
 
-// «Comandos de agy» (grupo E, fase 2): los comandos de terminal que agy puede ejecutar, por linea EXACTA.
-// Se conceden o revocan al EMPEZAR la conversacion: agy lee sus reglas al arrancar (medido), asi que lo
-// que se cambie aqui vale desde el primer mensaje de una conversacion nueva. Sin regex a proposito.
-// Fase 3: tambien las herramientas MCP (`mcp(<servidor>/<tool>)`, con `*` para todas las del servidor).
+// «Comandos de agy»: los comandos de terminal que agy puede ejecutar, por línea exacta (sin regex, a propósito), y
+// sus herramientas MCP (`mcp(<servidor>/<tool>)`, con `*` para todas las del servidor). Se conceden o revocan al
+// empezar la conversación: agy lee sus reglas al arrancar (medido), así que lo que se cambie aquí vale desde el
+// primer mensaje de una conversación nueva.
 export function AgyCommandsDialog({ onClose }: { readonly onClose: () => void }): React.JSX.Element {
   const rules = useWorkbenchStore((s) => s.settings.agyCommandRules);
   const setVerdict = useWorkbenchStore((s) => s.setAgyCommandVerdict);

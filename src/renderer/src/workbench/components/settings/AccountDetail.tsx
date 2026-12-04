@@ -9,8 +9,6 @@ import { ColorSwatches } from '../TabContextMenu';
 import { accountDraftProblem, canBeSelected, type AccountDraft } from './accountsSectionModel';
 import { BUTTON_CLASS, FormField, LockNote, RangeField, SettingsField, SwitchField, TextField } from './SettingsKit';
 
-// El detalle de una cuenta en Ajustes › Cuentas: lo que se edita con Guardar (nombre, color, ocultar, precio, tope) y lo que solo se
-// ve o se hace al momento (cómo factura, sesión, carpeta, usarla).
 
 interface AccountDetailProps {
   readonly account: Account;

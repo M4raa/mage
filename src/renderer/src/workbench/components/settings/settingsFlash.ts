@@ -11,7 +11,6 @@ const FLASH_MS = 1200;
 const RETRY_MS = 60;
 const MAX_ATTEMPTS = 17;
 
-// Devuelve la función que cancela el salto pendiente y quita la marca.
 export function flashSetting(root: ParentNode, labelKey: PlainKey): () => void {
   const selector = settingSelector(labelKey);
   let timer: number | undefined;

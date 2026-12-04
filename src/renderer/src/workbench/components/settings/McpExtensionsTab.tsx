@@ -15,10 +15,8 @@ import { BUTTON_CLASS, Note } from './SettingsKit';
 import { useT } from '../../../i18n/uiLanguage';
 import { describeError } from '../../describeError';
 
-// Pestaña «Extensiones»: paquetes .mcpb/.dxt de Mage, en una lista de registros. Instalar desde archivo (el diálogo lo
-// abre main y el usuario confirma viendo autor y versión), importar de Claude Desktop COPIANDO, activar con el
-// interruptor de la fila y, en el detalle, los ajustes de su `user_config` (los sensibles van a la bóveda de main y
-// nunca vuelven), «Dónde se carga» y desinstalar.
+// Paquetes .mcpb/.dxt de Mage. Instalar desde archivo lo abre main y el usuario confirma viendo autor y versión;
+// importar de Claude Desktop copia. Los valores sensibles de `user_config` van a la bóveda de main y nunca vuelven.
 
 const BYTES_PER_KB = 1024;
 
@@ -118,7 +116,6 @@ export function McpExtensionsTab(): React.JSX.Element {
   const loadError = useMcpStore((s) => s.extensionsError);
   const run = useMcpStore((s) => s.runExtensionAction);
   const loadExtensions = useMcpStore((s) => s.loadExtensions);
-  // «Dónde se carga» ofrece las cuentas de Claude y las de Codex, cada una bajo su familia.
   const accounts = useWorkbenchStore((s) => s.accounts);
   const [install, setInstall] = useState<McpExtensionInstallPreview | null>(null);
   const [error, setError] = useState<string | null>(null);

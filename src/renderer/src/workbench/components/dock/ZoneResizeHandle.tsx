@@ -1,34 +1,22 @@
 import { useRef } from 'react';
 import { MIN_ZONE_SIZE_PX, RESIZE_STEP_PX, resolveResize, snapToMagnets, type Anchor } from '@shared/panelLayout';
 
-// Divisor de resize de una zona (F6 Fase 4, PLAN-F6-PANELES.md §6). Restriccion de rendimiento
-// explicita del plan: durante el arrastre, el feedback visual muta una variable CSS DIRECTAMENTE sobre
-// el nodo de la zona (`paneRef.current.style.setProperty`) — sin despachar al store en cada
-// `pointermove`. El valor se confirma (onCommit -> store -> IPC) solo al soltar, o de inmediato en
-// teclado (que ya es discreto, un paso por pulsacion).
+// Durante el arrastre se muta una variable CSS directamente sobre el nodo de la zona, sin despachar al store
+// en cada `pointermove`; se confirma (onCommit → store → IPC) solo al soltar o, con teclado, en cada pulsación.
+// Hay una variable por eje: ver docs/arquitectura/interfaz.md#invariantes-y-trampas.
 export const DOCK_ZONE_SIZE_VAR = '--dock-zone-size';
-// Variable DISTINTA para el split entre 'a' y 'b' (2026-08-06, feedback del usuario: "los paneles
-// divididos no se pueden agrandar o hacer mas pequeños") — una zona 'a' puede necesitar ajustar SU
-// PROPIO tamaño (DOCK_ZONE_SIZE_VAR, contra el centro) Y a la vez el reparto con 'b' (esta), a la vez;
-// dos variables porque son dos ejes perpendiculares e independientes.
 export const DOCK_SPLIT_SIZE_VAR = '--dock-split-size';
 
-// Grosor del divisor en px (feedback del usuario, 2026-08-06: "las lineas no estan cuadradas"). Causa
-// real: en right/bottom el divisor "outer" se pinta ANTES del pane (handleFirst en DockZone.tsx), asi
-// que el borde IZQUIERDO/SUPERIOR del pane queda desplazado este mismo grosor respecto al borde de su
-// envoltorio — cualquier otro elemento que deba alinearse con ese borde (p.ej. ContextFooterConnected
-// en RightDock.tsx) necesita el MISMO desplazamiento para que las lineas casen en la esquina. Constante
-// compartida (no repetir "3" a mano en cada sitio) porque tiene que coincidir exactamente con w-[Npx]/
-// h-[Npx] de abajo.
+// Grosor del divisor en px. En right/bottom el divisor exterior se pinta antes del pane (`handleFirst` en
+// DockZone), así que el borde del pane queda desplazado este mismo grosor; lo que deba alinearse con ese borde
+// (p. ej. ContextFooterConnected en RightDock) necesita el mismo desplazamiento. Debe coincidir con `w-[Npx]` /
+// `h-[Npx]` de abajo.
 export const RESIZE_HANDLE_THICKNESS_PX = 3;
 
-// Dos ejes sobre el MISMO mecanismo de arrastre/teclado:
-// - 'outer' (por defecto, el original de F6): resizea la zona CONTRA el centro/la ventana. left/right
-//   en vertical (columna, w-3px); bottom en horizontal (fila, h-3px).
-// - 'split': resizea el reparto ENTRE 'a' y 'b' de la MISMA stripe cuando ambas estan abiertas — eje
-//   CONTRARIO al 'outer' (left/right en horizontal; bottom en vertical) y el arrastre SIEMPRE crece
-//   'a' hacia Right/Down (zona 'a' es siempre la de arriba/izquierda, sin el signo por lado del eje
-//   'outer', que depende de en que lado de la ventana vive el borde).
+// Dos ejes sobre el mismo mecanismo de arrastre y teclado:
+// - 'outer' (por defecto): redimensiona la zona contra el centro. left/right en vertical; bottom en horizontal.
+// - 'split': redimensiona el reparto entre `a` y `b` de la misma stripe; eje contrario al 'outer', y el arrastre
+//   siempre crece `a` hacia derecha/abajo (sin el signo por lado del eje 'outer').
 export type ResizeAxis = 'outer' | 'split';
 
 function orientationFor(anchor: Anchor, axis: ResizeAxis): 'vertical' | 'horizontal' {
@@ -42,16 +30,12 @@ function dragSignFor(anchor: Anchor, axis: ResizeAxis): 1 | -1 {
   return anchor === 'left' ? 1 : -1;
 }
 
-// Tope superior del resize: una fraccion del viewport disponible (el plan fija el minimo,
-// MIN_ZONE_SIZE_PX, pero no un maximo numerico — decision de implementacion para que ninguna zona
-// pueda colapsar el centro/las otras zonas por completo). Clave por ORIENTACION (no por anchor): el
-// eje 'split' de left/right es horizontal (reparte alto, limitado por innerHeight) igual que el eje
-// 'outer' de bottom — misma cuenta, msima formula.
+// Tope superior del resize: una fracción del viewport disponible, para que ninguna zona colapse el centro ni las
+// demás. Clave por orientación y no por anchor: el eje 'split' de left/right reparte alto (innerHeight), igual
+// que el 'outer' de bottom.
 const MAX_ZONE_FRACTION = 0.6;
-// El eje 'split' NO reparte contra el centro, sino entre 'a' y 'b' del MISMO borde: el 0.6 del eje
-// 'outer' dejaba a 'b' un suelo derivado de ~40% imposible de bajar (Ronda 3, item 14: "el panel de Uso
-// no se puede achicar" — vive en la zona 'b' izquierda y no tiene handle propio de alto). Con 0.85, 'a'
-// puede crecer casi hasta el final y 'b' encogerse de verdad, sin llegar nunca a colapsar a 0.
+// El eje 'split' reparte entre `a` y `b` del mismo borde: con el 0,6 del 'outer', `b` quedaba con un suelo de
+// ≈ 40 % imposible de bajar. Con 0,85, `a` crece casi hasta el final y `b` encoge sin colapsar a 0.
 const MAX_SPLIT_FRACTION = 0.85;
 
 function viewportPxFor(orientation: 'vertical' | 'horizontal'): number {
@@ -76,14 +60,13 @@ export interface ZoneResizeHandleProps {
   readonly paneRef: React.RefObject<HTMLElement | null>;
   readonly onCommit: (sizePx: number) => void;
   readonly ariaLabel: string;
-  readonly axis?: ResizeAxis; // default 'outer', preserva el comportamiento original de F6
-  // Variable CSS a mutar en vivo (DOCK_ZONE_SIZE_VAR para 'outer', DOCK_SPLIT_SIZE_VAR para 'split') —
-  // explicita en vez de derivada de `axis` para que el caller decida sin acoplar este componente a
-  // donde vive cada variable.
+  readonly axis?: ResizeAxis; // por defecto 'outer'
+  // Variable CSS a mutar en vivo (DOCK_ZONE_SIZE_VAR para 'outer', DOCK_SPLIT_SIZE_VAR para 'split'):
+  // explícita para no acoplar este componente a dónde vive cada variable.
   readonly sizeVar?: string;
-  // Divisoria visible: ocupa 1 px del color del borde (como la de SplitPaneResizeHandle) y conserva la
-  // zona de agarre de RESIZE_HANDLE_THICKNESS_PX con un `::after` transparente. Sin ella, el divisor
-  // ocupa su grosor entero y deja ver el fondo de la ventana (lo usa el reparto entre dos zonas).
+  // Divisoria visible: 1 px del color del borde (como SplitPaneResizeHandle) con el agarre de
+  // RESIZE_HANDLE_THICKNESS_PX en un `::after` transparente. Sin ella el divisor ocupa su grosor entero y deja
+  // ver el fondo de la ventana (lo usa el reparto entre dos zonas).
   readonly hairline?: boolean;
 }
 
@@ -132,8 +115,7 @@ export function ZoneResizeHandle({ anchor, sizePx, paneRef, onCommit, ariaLabel,
     window.addEventListener('pointerup', onUp);
   };
 
-  // El caller solo escucha el par de flechas que tiene sentido para SU orientacion (§6: "el caller
-  // decide que flechas escuchar segun la orientacion de su borde") — el otro par no hace nada aqui.
+  // Solo se escucha el par de flechas que tiene sentido para la orientación del borde.
   const onKeyDown = (e: React.KeyboardEvent<HTMLDivElement>): void => {
     const relevantKeys = orientation === 'vertical' ? ['ArrowLeft', 'ArrowRight'] : ['ArrowUp', 'ArrowDown'];
     if (![...relevantKeys, 'Home', 'End'].includes(e.key)) return;
@@ -153,10 +135,8 @@ export function ZoneResizeHandle({ anchor, sizePx, paneRef, onCommit, ariaLabel,
       onPointerDown={onPointerDown}
       onKeyDown={onKeyDown}
       style={hairline ? undefined : orientation === 'vertical' ? { width: RESIZE_HANDLE_THICKNESS_PX } : { height: RESIZE_HANDLE_THICKNESS_PX }}
-      // Sin `hairline`: INVISIBLE en reposo (feedback del usuario: "es visible todo el rato y encima es
-      // muy grueso"). El grosor NO baja: 3 px es ya el minimo razonable para agarrarlo con el raton. Lo
-      // que se quita es el RELLENO: en reposo deja pasar el fondo y solo se pinta cuando el puntero o el
-      // foco estan encima. Con `hairline` la linea de 1 px se ve siempre y el agarre sigue siendo de 3 px.
+      // Sin `hairline` es invisible en reposo: el grosor (3 px) no baja, pero el relleno solo se pinta con el
+      // puntero o el foco encima. Con `hairline` la línea de 1 px se ve siempre y el agarre sigue siendo de 3 px.
       className={`shrink-0 outline-none transition-colors duration-100 ease-out ${skinFor(hairline, orientation)}`}
     />
   );

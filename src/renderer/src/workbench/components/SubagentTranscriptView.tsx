@@ -16,10 +16,8 @@ export interface SubagentTranscriptViewProps {
   readonly onClose: () => void;
 }
 
-// Overlay de drill-down (M2.2.3b): abre el transcript del subagente `agent-<agentId>.jsonl` en un
-// store DEDICADO (no pisa el principal) y lo muestra con la MISMA lista virtualizada que Logs. El
-// contenido de la fila (tool calls, diffs, JSON crudo) se reutiliza tal cual: el formato de linea del
-// subagente es identico al del transcript principal.
+// Abre el transcript del subagente `agent-<agentId>.jsonl` en un store dedicado (no pisa el principal) y lo muestra
+// con la misma lista virtualizada que Logs; el formato de línea del subagente es idéntico al del transcript principal.
 export function SubagentTranscriptView({ accountDir, cwd, sessionId, subagent, onClose }: SubagentTranscriptViewProps): React.JSX.Element {
   const open = useSubagentTranscriptStore((s) => s.open);
   const cancel = useSubagentTranscriptStore((s) => s.cancel);
@@ -40,7 +38,7 @@ export function SubagentTranscriptView({ accountDir, cwd, sessionId, subagent, o
     // Reabre solo si cambia el subagente a mostrar (o su sesion/cuenta de origen).
   }, [accountDir, cwd, sessionId, agentId, open, cancel]);
 
-  // Accesibilidad (M3): Escape vuelve a la conversacion principal (no es un modal, no atrapa el foco).
+  // Escape vuelve a la conversación principal (no es un modal, no atrapa el foco).
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent): void => {
       if (e.key === 'Escape') onClose();
@@ -58,7 +56,7 @@ export function SubagentTranscriptView({ accountDir, cwd, sessionId, subagent, o
         <span className="shrink-0 rounded-[4px] bg-mg-sel px-[5px] py-[1px] text-ui-3xs text-mg-sel-ink">{subagent.agentType ?? t('chat.subagent.defaultType')}</span>
         <span className="truncate text-ui-sm text-mg-sec">{subagent.description ?? t('chat.subagent.noDescription')}</span>
       </div>
-      {/* `min-h-0`: sin el, la lista (height:100%) crece al total de filas y se sale de la capa (punto 39). */}
+      {/* `min-h-0`: sin él, la lista (height:100%) crece al total de filas y se sale de la capa. */}
       <div className="min-h-0 flex-1">
         <Body entries={entries} errorMessage={errorMessage} isFinal={isFinal} onRetry={refresh} />
       </div>

@@ -27,19 +27,13 @@ export interface ZonePaneProps {
   readonly borderClassName: string;
 }
 
-// Pane de contenido de UNA zona abierta (F6, PLAN-F6-PANELES.md §6/§7, ajustado con el feedback del
-// usuario tras verlo en vivo): SIN pestañas propias. Si la zona comparte varios paneles, cambiar de
-// activo es SOLO cosa del icono correspondiente en la stripe (el icono YA es el selector — un tablist
-// aqui duplicaba esa misma decision, que es justo lo que el usuario pidio evitar desde el principio de
-// F6, "no quiero mas pestañas"). Solo una cabecera de solo-lectura con el titulo del panel activo
-// (mismo papel que la barra de titulo de un tool window de JetBrains). Dos mecanismos de foco del plan:
-// 1) Escape dentro del pane cierra la zona y devuelve el foco al icono que la abrio — via
-//    useDialogA11y, SIN robar el foco al montar (`stealFocusOnMount: false`) y SIN atrapar Tab
-//    (`trapTab: false`: un panel de dock no es modal). El robo de foco real vive en el efecto de abajo.
-// 2) El foco entra al primer elemento focusable SOLO si `activePanelId` coincide con el
-//    `pendingFocusPanelId` del store (accion explicita: abrir la zona, o mover/añadir un panel hasta
-//    aqui). Se ata a `activePanelId` (no al montaje) porque cambiar de panel activo en una zona YA
-//    abierta no remonta este componente — solo cambia cual de sus paneles se ve.
+// Sin pestañas propias: cambiar de panel activo es cosa del icono de la stripe; la cabecera solo muestra el
+// título del activo. Dos mecanismos de foco:
+// 1) Escape dentro del pane cierra la zona y devuelve el foco al icono que la abrió (useDialogA11y, sin robar el
+//    foco al montar ni atrapar Tab: un panel de dock no es modal).
+// 2) El foco entra al primer elemento focusable solo si `activePanelId` coincide con el `pendingFocusPanelId`
+//    del store (acción explícita). Se ata a `activePanelId` y no al montaje porque cambiar de panel activo en
+//    una zona abierta no remonta el componente.
 export function ZonePane({ zoneRef, anchor, zone, panels, activePanelId, sizePx, borderClassName }: ZonePaneProps): React.JSX.Element {
   const togglePanel = usePanelLayoutStore((s) => s.togglePanel);
   const consumePendingFocus = usePanelLayoutStore((s) => s.consumePendingFocus);
@@ -64,29 +58,24 @@ export function ZonePane({ zoneRef, anchor, zone, panels, activePanelId, sizePx,
         zoneRef.current = node;
         dialogRef.current = node;
       }}
-      // Anclas ESTABLES para `pnpm verify:gui` (mismo patron que `data-pane-tab-id` en ChatPane): con
-      // varias zonas abiertas, ningun selector de rol o texto identifica "el pane que esta mostrando
-      // ESTE panel". No las usa ningun otro codigo de produccion.
+      // Anclas estables para `pnpm verify:gui`: con varias zonas abiertas ningún selector de rol o texto
+      // identifica el pane que muestra este panel. Ningún otro código de producción las usa.
       data-zone-pane={`${anchor}-${zone}`}
       data-active-panel={activePanelId}
-      // Solo LEE la variable; quien la define es la raiz de SplitZones, comun a las dos zonas del
-      // borde (Ronda 3, items 14b+15 — definirla aqui hacia que cada pane tuviera su propio ancho).
+      // Solo lee la variable; la define la raíz de SplitZones, común a las dos zonas del borde.
       style={{ [dimension]: `var(${DOCK_ZONE_SIZE_VAR}, ${sizePx}px)` } as React.CSSProperties}
       className={`mg-island flex min-h-0 min-w-0 flex-col overflow-hidden bg-mg-panel ${borderClassName}`}
     >
-      {/* Solo con mas de un panel compartiendo zona: para uno solo, el propio contenido (p.ej. la
-          cabecera de ChatSidebar con la cuenta) ya dice de que va — una cabecera aqui seria redundante. */}
+      {/* Solo con más de un panel en la zona: con uno solo, su propio contenido ya dice de qué va. */}
       {!stacked && panels.length > 1 && activeDef !== undefined && (
         <div className={`flex shrink-0 items-center gap-[8px] border-b border-mg-border px-[14px] ${anchor === 'bottom' ? BOTTOM_HEADER_CLASS : ZONE_HEADER_CLASS}`}>
           <Icon name={activeDef.icon} size={PANEL_ICON_PX} className="text-mg-ter" />
           <span className={anchor === 'bottom' ? BOTTOM_TITLE_CLASS : ZONE_TITLE_CLASS}>{activeDef.title}</span>
         </div>
       )}
-      {/* El ANCHO/ALTO de la zona (fijado arriba via DOCK_ZONE_SIZE_VAR) NO se anima aqui: toca la
-          matematica flex de SplitZones/DockZone y una animacion a medias ahi es peor que ninguna
-          (riesgo de descuadrar el resize). Lo que SI se anima sin tocar esa matematica es el CONTENIDO:
-          un fundido al abrir la zona y al cambiar de panel activo dentro de ella (F6, varios paneles
-          por zona) — key=activePanelId hace que AnimatePresence lo trate como "entra uno, sale otro". */}
+      {/* El ancho o alto de la zona (DOCK_ZONE_SIZE_VAR) no se anima: toca la matemática flex de
+          SplitZones/DockZone y podría descuadrar el resize. Se anima el contenido: `key={activePanelId}` hace
+          que AnimatePresence trate el cambio de panel como «entra uno, sale otro». */}
       <div className="relative min-h-0 flex-1 overflow-hidden">
         {stacked ? (
           <StackedPanels panels={panels} />

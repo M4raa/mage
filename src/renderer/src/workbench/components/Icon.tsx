@@ -1,24 +1,13 @@
-// Set de iconos propio de Mage. UN solo componente y UN solo mapa: `<Icon name="trash" />`.
-//
-// POR QUE EXISTE: el repo ya declara por escrito, en DOS sitios, que la iconografia es monocroma —
-// `panels/panelRegistry.ts` ("un glifo, mismo estilo que ya usa la app, no emoji de color") y
-// `toolClassify.ts` ("MONOCROMO a proposito: un emoji de color se sale de la paleta del tema y no
-// conmuta con el")—. La regla estaba incumplida en ~70 sitios del renderer, todos con emoji de color.
-// Un emoji no hereda `currentColor`, asi que con un tema claro importado quedan manchas de color que
-// no pertenecen a ninguna paleta, y su metrica no es la de la fuente: descuadran la caja.
-//
-// DECISIONES, para no rediscutirlas:
-// - SIN dependencia. ~30 iconos no justifican traerse una libreria entera, y ninguna trae los glifos
-//   propios del proyecto. Los trazos son originales.
+// Set de iconos propio de Mage: un componente y un mapa, `<Icon name="trash" />`. Monocromo a propósito: un emoji
+// no hereda `currentColor`, deja manchas de color fuera de la paleta con un tema claro importado y su métrica no es
+// la de la fuente, así que descuadra la caja.
+// - Sin dependencia: los trazos son originales (una librería no trae los glifos propios del proyecto).
 // - Rejilla de 16 y `stroke`, no `fill`: a 14 px el trazo se lee y el relleno se emborrona.
-// - `currentColor` SIEMPRE. El color lo pone quien lo usa con una clase de texto, que es lo que hace
-//   que el icono conmute con el tema. Ningun icono trae color propio.
-// - `aria-hidden` por defecto. Un icono decorativo al lado de su texto NO debe anunciarse; el que va
-//   solo dentro de un boton recibe `label` y pasa a ser `img` con nombre accesible.
+// - `currentColor` siempre: el color lo pone quien lo usa con una clase de texto y así conmuta con el tema.
+// - `aria-hidden` por defecto: un icono decorativo junto a su texto no debe anunciarse; el que va solo dentro de
+//   un botón recibe `label` y pasa a ser `img` con nombre accesible.
 
-// Trazos en una rejilla de 16x16, dibujados con `stroke`, sin relleno. Suite unificada de 85 iconos
-// generada con Claude Design el 2026-09-29 (P-028, punto 24): redibuja los 40 anteriores y añade los
-// de paneles (`panel*`), herramientas (`tool*`) y utilidad. Fuente: notes/revision-011/icon-paths.ts.
+// Trazos en una rejilla de 16x16, dibujados con `stroke`, sin relleno.
 const PATHS = {
   bell: 'M8 2.2a3.6 3.6 0 0 0-3.6 3.6c0 3-1.1 4-1.1 4h9.4s-1.1-1-1.1-4A3.6 3.6 0 0 0 8 2.2ZM6.7 12a1.4 1.4 0 0 0 2.6 0',
   plug: 'M6 2.4v3.1M10 2.4v3.1M4.4 5.5h7.2v2a3.6 3.6 0 0 1-3.6 3.6A3.6 3.6 0 0 1 4.4 7.5ZM8 11.1v2.5',

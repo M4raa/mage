@@ -24,10 +24,8 @@ export interface Viewport {
   readonly height: number;
 }
 
-// Posicion fija del popover respecto al trigger. Puro para poder probar el caso que reporto el
-// usuario: con el trigger pegado al fondo (PromptBar), el menu no cabe debajo y hay que VOLCARLO
-// hacia arriba anclado al boton — antes se clampaba contra el borde de la ventana sin ninguna
-// relacion geometrica con el trigger, asi que el menu nacia "suelto" muy por encima.
+// Posición fija del popover respecto al trigger. Pura para poder probar el caso del trigger pegado al fondo
+// (PromptBar): el menú no cabe debajo y se vuelca hacia arriba anclado al botón, no suelto contra el borde de la ventana.
 export function dropdownMenuPosition(
   rect: DOMRect | undefined,
   optionCount: number,
@@ -44,12 +42,10 @@ export function dropdownMenuPosition(
   };
 }
 
-// Selector propio (F6, feedback del usuario tras ver el `<select>` nativo en vivo: "muy feo en
-// comparacion al resto de la aplicacion" y su popup nativo se pinta SIEMPRE por encima de cualquier
-// capa propia — asi que el tooltip de otro control queda "por detras" mientras esta abierto, y no hay
-// forma de arreglarlo con z-index porque el navegador lo renderiza fuera del DOM). Mismo patron de
-// popover que PanelMoveMenu/ConversationContextMenu (portal a body, z-index propio, cierra con
-// Escape/clic fuera): al vivir en NUESTRO stacking context, un tooltip nunca vuelve a quedar detras.
+// Selector propio en lugar del `<select>` nativo: su popup nativo se pinta siempre por encima de cualquier capa
+// propia (un tooltip quedaría detrás) y no se arregla con z-index porque el navegador lo renderiza fuera del DOM.
+// Mismo patrón de popover que PanelMoveMenu y ConversationContextMenu (portal a body, z-index propio, cierra con
+// Escape o clic fuera): al vivir en nuestro stacking context, un tooltip nunca queda detrás.
 export function Dropdown({
   value,
   options,
@@ -69,7 +65,7 @@ export function Dropdown({
   readonly triggerClassName?: string;
   // Sin píldora: sin borde ni relleno de etiqueta, para ir como texto en una línea (la sublínea de la pestaña).
   readonly bare?: boolean;
-  // Algo que va delante de la etiqueta en el disparador (el icono de la rama de git, P-026 3.5).
+  // Algo que va delante de la etiqueta en el disparador (el icono de la rama de git).
   readonly leading?: React.ReactNode;
   // Atributos `data-*` del disparador (los usa la verificación de la interfaz para localizarlo).
   readonly triggerData?: Readonly<Record<`data-${string}`, string>>;
@@ -170,7 +166,7 @@ export function Dropdown({
                       if (o.value !== value) onChange(o.value);
                       close();
                     }}
-                    // La elegida, con el par selección/tinta que el tema garantiza a 4,5:1 (F5.2); `text-mg-focus` era el color del anillo de foco y en algunos temas no se leía sin pasar el ratón.
+                    // La elegida, con el par selección/tinta que el tema garantiza a 4,5:1; `text-mg-focus` era el color del anillo de foco y en algunos temas no se leía sin pasar el ratón.
                     className={`${MENU_ITEM_CLASS} ${o.value === value ? 'bg-mg-sel font-bold text-mg-sel-ink' : ''}`}
                   >
                     {o.accent === undefined ? o.label : (

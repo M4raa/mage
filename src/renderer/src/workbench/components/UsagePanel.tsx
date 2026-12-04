@@ -21,8 +21,8 @@ import { describeError } from '../describeError';
 const WARN_COLOR = 'var(--mg-warn)';
 const CRIT_COLOR = 'var(--mg-crit)';
 
-// Panel "Uso" del dock izquierdo (F6): dashboard de consumo de la cuenta activa (5h/semanal/por-modelo,
-// creditos de API y cuenta atras). Datos reales via UsageService (cacheados en main >=180 s).
+// Consumo de la cuenta activa (5 h, semanal, por modelo, créditos de API y cuenta atrás). Datos reales de
+// UsageService (cacheados en main ≥ 180 s).
 export function UsagePanel(): React.JSX.Element {
   const t = useT();
   const account = useWorkbenchStore((s) => selectAccount(s, s.activeAccountId));
@@ -31,9 +31,8 @@ export function UsagePanel(): React.JSX.Element {
   const refreshUsage = useWorkbenchStore((s) => s.refreshUsage);
   const accountId = account?.id;
 
-  // Al ABRIR el panel (montaje: la zona estaba cerrada o mostraba otro panel), refresca de una vez —
-  // igual que hacia antes el ◔ del rail al abrir el popover flotante. El polling global (App.tsx) ya
-  // cubre el resto (>=180 s); esto solo evita una lectura obviamente caducada justo al entrar aqui.
+  // Al abrir el panel (montaje: la zona estaba cerrada o mostraba otro panel) refresca de una vez. El sondeo
+  // global (App.tsx) ya cubre el resto (≥ 180 s); esto solo evita una lectura caducada justo al entrar.
   useEffect(() => {
     if (accountId !== undefined) void refreshUsage(accountId);
     // Solo al montar/cambiar de cuenta — refreshUsage es estable (accion de Zustand).
@@ -42,9 +41,7 @@ export function UsagePanel(): React.JSX.Element {
   if (account === undefined) return <Hint text={t('usage.panel.noAccount')} />;
 
   return (
-    // h-full (F6: ahora es un panel acoplable mas, no contenido de un popover con su propio tamaño
-    // fijo) — sin el, el fondo del panel no llega al suelo de su zona, mismo bug que ya se corrigio en
-    // ChatSidebar.tsx.
+    // `h-full`: sin él el fondo del panel no llega al suelo de su zona (mismo caso que en ChatSidebar.tsx).
     // data-volatile-text: todo el panel es el uso real de la cuenta (verify:gui --dump-dom-text no lo vuelca).
     <div className="flex h-full flex-col gap-[14px] p-[14px] text-ui-md" data-volatile-text="true">
       <div className="flex items-center gap-[9px]">
@@ -216,7 +213,7 @@ function severityColor(severity: UsageSeverity, okColor: string): string {
   return okColor;
 }
 
-// Suscripcion de agy (M9): su `/usage` es gratis (medido en 1.2.14). Solo se pinta si agy contesta;
+// Suscripción de agy: su `/usage` es gratis (medido en 1.2.14). Solo se pinta si agy contesta;
 // sin agy instalado, nada. Se pide al abrir el panel y con su propio boton (main cachea 180 s).
 function AgyUsageSection({ accountId, okColor }: { readonly accountId: string; readonly okColor: string }): React.JSX.Element | null {
   const t = useT();

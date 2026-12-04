@@ -10,10 +10,9 @@ import { useT } from '../../i18n/uiLanguage';
 
 const SEPARATOR = ' · ';
 
-// Información de la conversación (Q-U11): proveedor · cuenta · carpeta · rama, sin modelo (D18). Desde el
-// rediseño de P-038 vive a la izquierda de la fila bajo el input (`ChatInfoBar`), no bajo las pestañas. La carpeta
-// es la única parte accionable (se abre, que es como se llega a lo que genera el agente y al scratchpad); la rama
-// y los cambios salen de `GitChips` en su variante sin píldora. Sin pestaña, no pinta nada.
+// Información de la conversación: proveedor · cuenta · carpeta · rama, sin modelo. Vive a la izquierda de la fila
+// bajo el input (`ChatInfoBar`). La carpeta es la única parte accionable (se abre, que es como se llega a lo que
+// genera el agente y al scratchpad); la rama y los cambios salen de `GitChips` sin píldora. Sin pestaña no pinta nada.
 export function TabSubline(): React.JSX.Element | null {
   const tabId = usePaneTabId();
   const tab = useWorkbenchStore((s) => s.tabs.find((candidate) => candidate.id === tabId));

@@ -9,7 +9,7 @@ import { DialogButton } from './CloseMageDialog';
 import { DIALOG_PANEL_CLASS, DIALOG_SCRIM_CLASS, DIALOG_TITLE_CLASS } from './dialogSkin';
 import { Markdown } from './Markdown';
 
-// «Mage X está lista para instalarse» (grupo B). Lo pide main a la ventana enfocada cuando la descarga
+// «Mage X está lista para instalarse». Lo pide main a la ventana enfocada cuando la descarga
 // termina, una vez por version; despues queda el indicador de la barra de estado, que lo reabre. Al
 // reves que el de cierre, las dos respuestas son inocuas: `Esc` o clic fuera = «Más tarde», y la
 // actualizacion se instala igual al cerrar Mage.

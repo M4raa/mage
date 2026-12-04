@@ -9,10 +9,9 @@ import { useMcpRows } from './useMcpRows';
 
 export type SettingsBadges = Readonly<Partial<Record<SectionKey, NavBadgeView>>>;
 
-// Los contadores de problemas de la navegación de Ajustes. Se monta con el diálogo y lanza lo que antes lanzaban las
-// secciones al abrirse: el sondeo de cada proveedor, una vez por apertura (los endpoints nuevos o con otra URL, al
-// aparecer), y la lectura de los MCP (inventario y último estado guardado, sin sondear ningún CLI). Al cerrar Ajustes
-// se olvida el sondeo de proveedores, para que la próxima apertura vuelva a comprobar.
+// Se monta con el diálogo y lanza el sondeo de cada proveedor, una vez por apertura (los endpoints nuevos o con otra
+// URL, al aparecer), y la lectura de los MCP (inventario y último estado guardado, sin sondear ningún CLI). Al
+// cerrar Ajustes se olvida el sondeo de proveedores, para que la próxima apertura vuelva a comprobar.
 export function useSettingsProblems(): SettingsBadges {
   const customProviders = useWorkbenchStore((s) => s.settings.customProviders);
   const accounts = useWorkbenchStore((s) => s.accounts);

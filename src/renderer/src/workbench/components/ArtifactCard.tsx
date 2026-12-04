@@ -48,13 +48,10 @@ function VisibilityLine({ url, publisher, onError }: { readonly url: string; rea
   );
 }
 
-// Tarjeta de un artifact publicado (2.4). Lo que resuelve, y que un navegador no puede: abrirlo con la
-// MISMA cuenta que lo publico, aunque la conversacion se este mirando con otra.
-//
-// Por eso el boton principal solo dice "Abrir" cuando se SABE quien lo publico (esta en el indice de
-// Mage). Si no consta —publicado fuera de Mage, o antes de esta version— se ofrece "Abrir con…" y lo
-// elige el usuario: abrirlo con una cuenta arbitraria es justo el fallo que este punto viene a
-// arreglar.
+// Abre el artifact con la misma cuenta que lo publicó, aunque la conversación se esté mirando con otra. Por eso el
+// botón principal solo dice «Abrir» cuando se sabe quién lo publicó (está en el índice de Mage); si no consta
+// (publicado fuera de Mage) se ofrece «Abrir con…» y lo elige el usuario: abrirlo con una cuenta arbitraria es
+// justo lo que hay que evitar.
 export function ArtifactCard({ card }: { readonly card: ArtifactCardModel }): React.JSX.Element {
   const accounts = useWorkbenchStore((s) => s.accounts);
   const [publisher, setPublisher] = useState<string | null | undefined>(undefined); // undefined = aun no se sabe

@@ -13,17 +13,11 @@ import { describeError } from '../describeError';
 import { foreignText } from '@shared/i18n/localizedText';
 import { DIALOG_PANEL_CLASS, DIALOG_SCRIM_CLASS } from './dialogSkin';
 
-// Asistente de PRIMER ARRANQUE. Lo que resuelve, y por lo que existe: Mage no instala el motor —es el
-// CLI real de Claude Code— asi que una instalacion limpia puede quedarse en una pantalla que no
-// funciona sin decir por que. Tres pasos: el motor (detectado o el comando para instalarlo), el
-// aspecto (tema y escala) y los atajos del primer dia.
-//
-// NO es un modal de bienvenida decorativo: el paso 1 mide de verdad (`probeProvider`, el mismo sondeo
-// que usa Configuracion) y el paso 2 aplica en caliente, asi que lo que el usuario elige se ve antes
-// de cerrarlo.
-//
-// Se enseña una vez (`onboardingCompletedVersion`), y se puede volver a abrir desde
-// Configuracion → Acerca de.
+// Asistente de primer arranque: Mage no instala el motor (es el CLI real de Claude Code), así que una instalación
+// limpia puede quedarse en una pantalla que no funciona sin decir por qué. Tres pasos: el motor (detectado o el
+// comando para instalarlo), el aspecto (tema y escala) y los atajos del primer día. El paso 1 mide de verdad
+// (`probeProvider`, el mismo sondeo que usa Ajustes) y el paso 2 aplica en caliente. Se enseña una vez
+// (`onboardingCompletedVersion`) y se puede volver a abrir desde Ajustes › Acerca de.
 
 // Las tablas guardan la CLAVE y se traduce al pintar (se evalúan al importar, antes de saber el idioma).
 const TITLES = {
@@ -115,7 +109,6 @@ export function OnboardingWizard(): React.JSX.Element | null {
   );
 }
 
-// --- Paso 1: el motor ----------------------------------------------------------------------------
 
 function EngineStep(): React.JSX.Element {
   const t = useT();
@@ -252,7 +245,6 @@ function CommandToCopy({ command }: { readonly command: string }): React.JSX.Ele
   );
 }
 
-// --- Paso 2: aspecto -----------------------------------------------------------------------------
 
 function AppearanceStep(): React.JSX.Element {
   const t = useT();
@@ -308,7 +300,6 @@ function AppearanceStep(): React.JSX.Element {
   );
 }
 
-// --- Paso 3: atajos ------------------------------------------------------------------------------
 
 function ShortcutsStep(): React.JSX.Element {
   const t = useT();

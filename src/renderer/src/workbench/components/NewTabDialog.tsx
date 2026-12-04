@@ -75,9 +75,7 @@ function DialogBody({
   const firstAccountId = accounts[0]?.id ?? '';
   const initialAccount = accounts.find((a) => a.id === initialAccountId) ?? accounts[0];
   const [accountId, setAccountId] = useState(initialAccountId || firstAccountId);
-  // Proveedor inicial: el que el usuario eligio en el asistente (o cambio en Configuracion). Antes
-  // estaba escrito 'claude' a mano aqui, asi que quien trabajaba con otro motor lo recambiaba en cada
-  // conversacion nueva.
+  // Proveedor inicial: el que el usuario eligió en el asistente (o cambió en Ajustes).
   const [provider, setProvider] = useState(() => initialAccount?.providerId ?? useWorkbenchStore.getState().settings.defaultProvider);
   const [model, setModel] = useState(() => initialAccount?.providerId === 'claude'
     ? initialAccount.defaultModel : (providerFallbackModel(initialAccount?.providerId ?? 'claude', useWorkbenchStore.getState().settings.customProviders) ?? 'sonnet'));
@@ -86,9 +84,9 @@ function DialogBody({
   const [budgetUsd, setBudgetUsd] = useState(''); // dolares como texto; '' = sin tope
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // Re-login de una cuenta caducada (Fase 9.2): lo hace el CLI, igual que el alta. Al confirmarlo el
-  // propio CLI, se refrescan las cuentas para que el punto verde se actualice sin reabrir el dialogo.
-  // El panel del codigo es el MISMO componente que usa el alta: una sola UI para un solo flujo.
+  // Re-login de una cuenta caducada: lo hace el CLI, igual que el alta. Al confirmarlo el propio CLI se refrescan
+  // las cuentas para que el punto verde se actualice sin reabrir el diálogo. El panel del código es el mismo
+  // componente que usa el alta.
   const relogin = useCliLogin(() => {
     void onRefreshAccounts().catch((err: unknown) => setError(describe(err)));
   });
@@ -102,15 +100,15 @@ function DialogBody({
   };
   const dialogRef = useDialogA11y({ onClose: cancelAll });
 
-  // Modelos por defecto configurados por proveedor (F3). Referencia estable del estado: no crea objeto
+  // Modelos por defecto configurados por proveedor. Referencia estable del estado: no crea objeto
   // nuevo por render (que en Zustand v5 provocaria un bucle de re-render).
   const defaultModelByProvider = useWorkbenchStore((s) => s.settings.defaultModelByProvider);
-  // Proveedores añadidos por el usuario (E2): el selector ofrece los de serie MAS los suyos, y sus
+  // Proveedores añadidos por el usuario: el selector ofrece los de serie MAS los suyos, y sus
   // modelos salen de su propia lista. Referencia estable del estado (no crear array por render).
   const customProviders = useWorkbenchStore((s) => s.settings.customProviders);
   const selectedAccount = accounts.find((a) => a.id === accountId);
   const providers = useMemo(() => providerOptions(customProviders), [customProviders]);
-  // Modelos que el CLI publico para la cuenta elegida (P-026 2.4); sin sondear aun, la reserva.
+  // Modelos que el CLI publicó para la cuenta elegida; sin sondear aún, la reserva.
   const claudeCatalog = useWorkbenchStore((s) => s.modelCatalogByAccount[accountId] ?? NO_MODELS);
   const modelOptions = useMemo(
     () => modelOptionsForProvider(provider, model, customProviders, claudeCatalog),
@@ -119,7 +117,7 @@ function DialogBody({
   // El CLI de agy no lo instala Mage: se comprueba que existe antes de abrir su pestana. null = aun sin respuesta
   // (no se bloquea por eso).
   const agyInstalled = useAgyInstalled(provider === AGY_PROVIDER_ID);
-  // El runtime propio no usa la cuenta (A6): ni se enseña ni se exige.
+  // El runtime propio no usa la cuenta: ni se enseña ni se exige.
   const onRuntime = runsOnMageRuntime(provider);
   const matchingAccount = selectedAccount?.providerId === provider;
   const canSubmit =
@@ -136,9 +134,8 @@ function DialogBody({
     }
   };
 
-  // Al cambiar de proveedor, el modelo pasa al configurado PARA ESE PROVEEDOR en Configuración (F3); si
-  // no hay ninguno fijado, al primero de su catálogo. Antes siempre era el primero del catálogo, así que
-  // configurar "gemini-2.5-pro" no servía de nada al abrir una conversación.
+  // Al cambiar de proveedor, el modelo pasa al configurado para ese proveedor en Ajustes; si no hay ninguno
+  // fijado, al primero de su catálogo.
   const onProviderChange = (newProvider: string): void => {
     setProvider(newProvider);
     setAccountId(runsOnMageRuntime(newProvider) ? '' : (accounts.find((account) => account.providerId === newProvider)?.id ?? ''));
@@ -364,7 +361,7 @@ function DialogBody({
   );
 }
 
-// ¿Esta instalado el CLI `agy` (E3)? Solo se pregunta cuando el proveedor elegido lo necesita, y se
+// ¿Está instalado el CLI `agy`? Solo se pregunta cuando el proveedor elegido lo necesita, y se
 // re-pregunta al volver a elegirlo (el usuario puede instalarlo con Mage abierto). null = sin respuesta
 // todavia o proveedor que no lo necesita; un fallo de IPC se trata como "no instalado" y el aviso lo
 // explica (nunca se asume que existe algo que no se ha podido comprobar).

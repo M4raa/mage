@@ -1,6 +1,6 @@
 import { AGY_PROVIDER_ID, CODEX_PROVIDER_ID } from '@shared/providers';
 
-// Logos de los proveedores de serie (P-038). Los trazados son los de simple-icons (CC0-1.0, simpleicons.org): Claude y
+// Logos de los proveedores de serie. Los trazados son los de simple-icons (CC0-1.0, simpleicons.org): Claude y
 // Google Gemini de la 16.x, OpenAI de la 13.x (después lo retiraron). Las marcas son de sus dueños; aquí solo
 // identifican al proveedor. Viewbox 24×24. Un proveedor del usuario lleva su inicial.
 interface LogoArt {

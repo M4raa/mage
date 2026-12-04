@@ -15,8 +15,8 @@ const TONE_STROKE: Record<RingTone, string> = {
   danger: 'stroke-mg-danger',
 };
 
-// % de la ventana de contexto de la conversación de ESTE panel, a la derecha del modelo en la línea de debajo del input
-// (antes en la barra de estado), como un anillo que se llena. El número va en el tooltip y en el nombre accesible.
+// % de la ventana de contexto de la conversación de este panel, a la derecha del modelo en la línea de debajo del
+// input, como un anillo que se llena. El número va en el tooltip y en el nombre accesible.
 // Sin dato del CLI todavía, no se pinta.
 export function ChatContextIndicator(): React.JSX.Element | null {
   const tabId = usePaneTabId();

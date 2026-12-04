@@ -25,9 +25,9 @@ export interface ConversationTarget {
   readonly accountId: string;
 }
 
-// Menu contextual de una conversacion (#2 de AJUSTES): eliminar y mover (a
-// otra cuenta). Portal a body con posicion fija (no lo recorta el overflow del sidebar). Se cierra al
-// hacer clic fuera o con Escape. La eliminacion pide confirmacion EN EL MENU (no dialogo nativo).
+// Menú contextual de una conversación: eliminar y mover (a otra cuenta). Portal a body con posición fija (no lo
+// recorta el overflow del sidebar). Se cierra con clic fuera o con Escape. La eliminación pide confirmación en el
+// propio menú (no un diálogo nativo).
 export function ConversationContextMenu({
   target,
   x,
@@ -59,7 +59,7 @@ export function ConversationContextMenu({
   // pestaña abierta no se puede "abrir en una nueva" (dos procesos del CLI sobre la misma transcripcion
   // la corromperian), asi que ahi la opcion no existe en vez de existir deshabilitada.
   readonly onOpenInNewTab?: (() => void) | undefined;
-  // Reanudarla en una ventana NUEVA (P-028, 36). Tambien solo desde el historial.
+  // Reanudarla en una ventana nueva. También solo desde el historial.
   readonly onOpenInNewWindow?: (() => void) | undefined;
   // Sigue trabajando en segundo plano: el item se desactiva con este motivo.
   readonly newWindowBlockedReason?: string | null;
@@ -159,7 +159,7 @@ export function ConversationContextMenu({
           </>
         )}
 
-        {/* Actualizar una conversacion de Codex de una version anterior (K07), con su confirmacion aqui mismo. */}
+        {/* Actualizar una conversación de Codex de una versión anterior, con su confirmación aquí mismo. */}
         {legacy.isLegacy && (
           <>
             <div className="my-[3px] h-px bg-mg-border-subtle" />
@@ -216,7 +216,7 @@ export function ConversationContextMenu({
   );
 }
 
-// «Actualizar esta conversación» (K07): solo para una conversación de Codex de una versión anterior. El menú
+// «Actualizar esta conversación»: solo para una conversación de Codex de una versión anterior. El menú
 // pregunta a main al abrirse; la entrada sale solo si la respuesta es «legacy».
 function useLegacyCodexUpdate(sessionId: string | undefined, accountDir: string): { readonly isLegacy: boolean; readonly update: () => void } {
   const t = useT();

@@ -5,16 +5,9 @@ import { usePermissionKeys } from './usePermissionKeys';
 import type { Block } from '../types';
 import { useT } from '../../i18n/uiLanguage';
 
-// Tarjeta de PERMISO en el chat (2.3b, peticion del usuario: "en vez de que me salga un mensaje, quiero
-// que directamente me salga la accion que se quiere realizar y las acciones de permitir, denegar, etc
-// en el propio espacio del chat, y si se quiere mas informacion del comando a ejecutar, entonces se
-// abre la herramienta de permisos").
-//
-// Por eso aqui NO va el diff: la tarjeta dice QUE se va a hacer y ofrece decidir; el detalle completo
-// (diff linea a linea, permisos configurados) es lo que abre "Más información" en el panel.
-//
-// Contestada, la tarjeta se queda en el hilo con la decision. Es el registro de lo que se autorizo, y
-// releer una conversacion sin el deja agujeros ("¿esto quien lo permitio?").
+// La tarjeta dice qué se va a hacer y ofrece decidir, sin el diff: el detalle completo (diff línea a línea,
+// permisos configurados) lo abre «Más información» en el panel. Contestada, se queda en el hilo con la decisión:
+// es el registro de lo que se autorizó.
 
 // `texto` es la CLAVE del catálogo: se traduce al pintar.
 type StateKey = 'chat.permission.state.allowed' | 'chat.permission.state.denied' | 'chat.permission.state.cancelled';
@@ -58,7 +51,7 @@ export function PermissionCard({ block }: { readonly block: Extract<Block, { kin
       {block.state === 'pending' && (
         <div className="mt-[10px] flex flex-wrap items-center gap-[8px]">
           <PermissionDecisionButtons toolLabel={block.toolName} requestId={block.requestId} allowScopes={block.allowScopes ?? []} rule={block.rule ?? null} compact keys={keys} />
-          {/* El detalle vive en el panel (decision del usuario): aqui solo el camino hasta el. */}
+          {/* El detalle vive en el panel: aquí solo el camino hasta él. */}
           <button
             onClick={() => revealPanel('permissions')}
             className="text-ui-md text-mg-sec underline decoration-dotted hover:text-mg-body"

@@ -13,10 +13,9 @@ import { PrDetailView } from './pr/PrDetailView';
 import { BUTTON, ChecksSummary, SECTION_TITLE, sinceText, StateBadge } from './pr/PrPieces';
 import type { MessageKey } from '@shared/i18n/messageKeys.generated';
 
-// Panel «Pull requests» (F5.5, Q08): las PR del repo de la pestaña (con filtro y paginacion), las vinculadas a
-// la conversacion —de cualquier repo, por eso dos #7 de repos distintos conviven— y el detalle de la elegida con
-// sus acciones. Sigue a la pestaña del panel, como el resto de paneles del dock. La barra compacta del chat
-// (`PrBar`) sigue siendo el resumen y abre este panel.
+// Las PR del repo de la pestaña (con filtro y paginación), las vinculadas a la conversación (de cualquier repo,
+// por eso dos #7 de repos distintos conviven) y el detalle de la elegida con sus acciones. Sigue a la pestaña del
+// panel. La barra compacta del chat (`PrBar`) es el resumen y abre este panel.
 
 const FILTER_LABELS = {
   open: 'pr.filter.open',

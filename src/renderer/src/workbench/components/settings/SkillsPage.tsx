@@ -13,9 +13,8 @@ import { SkillDetail } from './SkillDetail';
 import { canUninstall, SKILL_GROUP_ORDER, sortByName, type SkillEntry, type SkillOriginKind } from './skillsModel';
 import { useWorkbenchStore } from '../../workbenchStore';
 
-// Skills de Ajustes: las skills de UNA cuenta de Claude con su ORIGEN, agrupadas por él. Las lee main del DISCO (el resumen
-// de capacidades), así que una skill añadida sale sin reiniciar nada. Las propias y las del proyecto se desinstalan;
-// las de la organización y las de los plugins se ven con su candado: se gestionan en su origen.
+// Las lee main del disco (el resumen de capacidades): una skill añadida sale sin reiniciar nada. Las propias y las
+// del proyecto se desinstalan; las de la organización y las de los plugins se ven con su candado: se gestionan en su origen.
 
 const SKILL_LIBRARY_KINDS: readonly LibraryKind[] = ['skill', 'agent', 'hook'];
 const GROUP_LABELS = {

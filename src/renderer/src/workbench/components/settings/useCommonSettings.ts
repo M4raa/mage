@@ -3,7 +3,6 @@ import { t } from '../../../i18n/uiLanguage';
 import { useSharedConfigStore } from '../../sharedConfigStore';
 import { parseCommonSettings, serializeCommonSettings, type CommonSettingsParse, type HookDraft, type PermissionDraft } from './sharedConfigModel';
 
-// `settings-common.json` visto desde Ajustes: lo que dice el fichero (reglas y hooks de Mage) y la forma de reescribirlo.
 // El fichero es lo único que se escribe desde «Permisos y hooks»; los demás orígenes son del CLI o del proyecto.
 
 export interface CommonSettingsView {

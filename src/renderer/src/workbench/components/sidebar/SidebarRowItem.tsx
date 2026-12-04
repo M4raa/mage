@@ -10,7 +10,7 @@ import { type RowGlyph, type SidebarRow } from '../../sidebarModel';
 import { displayTitle } from '../../conversationTitle';
 import { useT } from '../../../i18n/uiLanguage';
 
-// La fila de la conversación a la que llevó el clic en una notificación (P-028 40): se trae a la vista y
+// La fila de la conversación a la que llevó el clic en una notificación: se trae a la vista y
 // se resalta un momento. No se reabre: cortaría la sesión viva en segundo plano.
 const HIGHLIGHT_MS = 4000;
 
@@ -145,7 +145,7 @@ function HistoryRow(props: SidebarRowItemProps & { readonly row: Extract<Sidebar
   const t = useT();
   const { item } = row;
   const highlighted = useHighlight(item.sessionId);
-  // Arrastrarla fuera de Mage la abre en otra ventana (P-028, 36); trabajando en segundo plano, no.
+  // Arrastrarla fuera de Mage la abre en otra ventana; trabajando en segundo plano, no.
   const draggableOut = backgroundMoveBlockedReason(background) === null;
   const title = displayTitle(item.title, t);
   return (
@@ -176,7 +176,7 @@ function HistoryRow(props: SidebarRowItemProps & { readonly row: Extract<Sidebar
         <RowGlyphView glyph={glyph} />
         <span className="flex min-w-0 items-center gap-[5px]">
           <span className="truncate text-mg-sec">{title}</span>
-          {/* La empezó una tarea programada, no el usuario (P-026, D20). */}
+          {/* La empezó una tarea programada, no el usuario. */}
           {item.isScheduled && (
             <span data-scheduled-badge="true" className="flex-none rounded-full border border-mg-border-subtle px-[5px] text-ui-3xs text-mg-muted">
               {t('sidebar.history.scheduled')}

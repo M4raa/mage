@@ -34,14 +34,9 @@ const SEVERITY_COLOR: Record<UsageSeverity, string> = {
   critical: 'var(--mg-crit)',
 };
 
-// Barra de estado inferior (26px): cuenta activa, modelo, resumen de uso (con popover) y estado del
-// servicio de Claude (en vivo).
-//
-// Ronda 3, items 8+17: ya NO lleva los toggles "☰ chats"/"▤ panel". La visibilidad de `conversations`
-// se disparaba desde TRES sitios (icono de la stripe, este toggle y el boton « de la cabecera de
-// ChatSidebar) y la de `permissions` desde dos. El icono de la stripe/rail queda como UNICO control de
-// visibilidad de cada panel — que ademas es el que dice DONDE esta el panel, cosa que un toggle suelto
-// aqui abajo no podia hacer desde que los paneles se pueden mover de borde (F6).
+// Barra de estado inferior (26 px): cuenta activa, modelo, resumen de uso (con popover) y estado del servicio de
+// Claude. No lleva toggles de paneles: el icono de la stripe o del raíl es el único control de visibilidad de cada
+// panel, y es el que dice dónde está el panel, que un toggle suelto no puede decir al poder moverse de borde.
 export function StatusBar(): React.JSX.Element {
   const account = useWorkbenchStore((s) => selectAccount(s, s.activeAccountId));
   const status = useWorkbenchStore((s) => s.status);
@@ -56,7 +51,7 @@ export function StatusBar(): React.JSX.Element {
   );
 }
 
-// Actualizacion descargada (grupo B): se queda aqui mientras no se instale, para que «Más tarde» no la
+// Actualización descargada: se queda aquí mientras no se instale, para que «Más tarde» no la
 // haga desaparecer. Pulsarla reabre su dialogo (con las notas), no reinicia a ciegas. A la derecha de la
 // version: entre el estado del servicio y la version no se mete nada.
 function UpdateIndicator(): React.JSX.Element | null {
@@ -77,15 +72,11 @@ function UpdateIndicator(): React.JSX.Element | null {
   );
 }
 
-// Version de Mage, a la derecha del estado del servicio. Se resuelve UNA vez por proceso y se cachea
-// en el modulo: es constante durante toda la vida de la app, asi que montar la barra otra vez no tiene
-// por que volver a cruzar el IPC.
-//
-// Hasta que resuelve no pinta nada (no un hueco ni un "cargando"): son unos milisegundos, y un
-// placeholder que aparece y desaparece en la barra de estado se ve como un parpadeo.
+// Versión de Mage, a la derecha del estado del servicio. Se resuelve una vez por proceso y se cachea en el módulo
+// (es constante). Hasta que resuelve no pinta nada: un placeholder que aparece y desaparece se ve como parpadeo.
 let appVersionPromise: Promise<string> | null = null;
 
-// Ctrl+Shift+F12 (⌘+⇧+F12 en macOS) activa y desactiva el modo admin (P-039 D5). La barra de estado está siempre
+// Ctrl+Shift+F12 (⌘+⇧+F12 en macOS) activa y desactiva el modo admin. La barra de estado está siempre
 // montada: es el sitio de la escucha. En captura, para que ningún control con el foco se la quede.
 function useAdminModeShortcut(): void {
   const setAdminMode = useWorkbenchStore((s) => s.setAdminMode);
@@ -151,20 +142,15 @@ function AccountStatus({ account }: { readonly account: Account }): React.JSX.El
   };
   return (
     <>
-      {/* Sin el modelo por defecto de la cuenta (P-026, D18): no era el del chat, su ▾ no abria nada y
-          el modelo ya se ve —y se cambia— en el selector del input. */}
 
-      {/* Feedback del usuario (2026-08-06): este indicador ya NO abre el panel "Uso" del dock (ese
-          disparador se deja SOLO en el icono ◔ del rail izquierdo, para no tener dos sitios que hagan
-          lo mismo) — en su lugar, en hover/foco muestra el mismo popover de resumen que antes vivia
-          (duplicado) en el pie del sidebar. tabIndex hace el disparador enfocable para que el popover
-          tambien se abra por teclado (mismo patron que ServiceStatus, mas abajo). */}
-      {/* Al abrir el popover se consulta el uso de TODAS las cuentas con login (P-028, 22): solo se
-          consultaba la activa y las demas enseñaban un 0 % que no era verdad. main cachea 180 s y
-          tiene lockout, asi que pasar el raton varias veces no dispara peticiones de mas. */}
+      {/* En hover o foco muestra el popover de resumen de uso; `tabIndex` hace el disparador enfocable para que
+          también se abra por teclado (mismo patrón que ServiceStatus, más abajo). */}
+      {/* Al abrir el popover se consulta el uso de todas las cuentas con login: si solo se consultara la activa,
+          las demás enseñarían un 0 % falso. main cachea 180 s y tiene lockout, así que pasar el ratón varias
+          veces no dispara peticiones de más. */}
       <div className="group relative flex items-center" onMouseEnter={refreshAll} onFocus={refreshAll}>
         {/* data-volatile-text: uso y estado del servicio REALES de la cuenta; verify:gui --dump-dom-text no los vuelca */}
-        {/* P-038 V11: pulsarlo abre «Cuentas y consumo» (el hover sigue con el popover rápido). */}
+        {/* Pulsarlo abre «Cuentas y consumo» (el hover sigue con el popover rápido). */}
         <span
           data-volatile-text="true"
           data-usage-summary="true"
@@ -186,7 +172,7 @@ function AccountStatus({ account }: { readonly account: Account }): React.JSX.El
             )}
         </span>
         {/* `pb-[8px]` y no un `bottom` desplazado: el hueco entre el resumen y el popover es parte de la zona de hover, y
-            el ratón puede entrar a desplazar la lista (P-038: con muchas cuentas se cortaba y no se llegaba a ella). */}
+            el ratón puede entrar a desplazar la lista (con muchas cuentas se cortaba y no se llegaba a ella). */}
         <div className="pointer-events-none absolute bottom-full left-0 pb-[8px] opacity-0 transition-opacity duration-150 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100">
           <UsagePopover />
         </div>
@@ -200,7 +186,7 @@ function AccountStatus({ account }: { readonly account: Account }): React.JSX.El
   );
 }
 
-// Una ventana de uso en pequeño (P-038): nombre, barra, % y lo que falta para el reset. La barra toma el color de su
+// Una ventana de uso en pequeño: nombre, barra, % y lo que falta para el reset. La barra toma el color de su
 // severidad; el texto completo va en el nombre accesible del resumen.
 function UsageMeter({ name, window, thresholds }: { readonly name: string; readonly window: { readonly pct: number; readonly label: string }; readonly thresholds?: UsageThresholds }): React.JSX.Element {
   const severity = severityForPct(window.pct, thresholds);
@@ -222,9 +208,8 @@ function ServiceStatus({ status }: { readonly status: StatusInfo | null }): Reac
   const t = useT();
   // Mientras no ha cargado, mantiene el aspecto operativo neutro (no alarma en falso).
   const presentation = STATUS_PRESENTATION[status?.indicator ?? 'none'];
-  // Ronda 3, item 20: el badge era un <span> muerto. Ahora es un <button> que abre la pagina de estado
-  // en el navegador (main valida que la URL sea https antes de pasarsela al SO). Un fallo al abrir se
-  // avisa con un error visible (y en el log), nunca se traga en silencio.
+  // El badge es un `<button>` que abre la página de estado en el navegador (main valida que la URL sea https
+  // antes de pasarla al SO). Un fallo al abrir se avisa con un error visible (y en el log), nunca se traga.
   const openStatusPage = (): void => {
     void window.mage
       .openExternal(CLAUDE_STATUS_PAGE_URL)

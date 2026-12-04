@@ -1,5 +1,4 @@
-// Lógica pura de la lista de registros de Ajustes: filtrar, agrupar, contar y decidir qué registro queda abierto.
-// `RecordList.tsx` solo la pinta. Los registros se identifican por su id (una cadena).
+// Los registros se identifican por su id (una cadena).
 
 export const ALL_FILTER_ID = 'all';
 

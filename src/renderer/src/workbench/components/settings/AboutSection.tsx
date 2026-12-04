@@ -7,10 +7,9 @@ import { useWorkbenchStore } from '../../workbenchStore';
 import { Icon } from '../Icon';
 import { BUTTON_CLASS, Note, SettingsField, SettingsGroup, SettingsPage } from './SettingsKit';
 
-// «Acerca de Mage» (B.2/B.3 de la revisión de licencias de terceros). No es una pantalla de cortesía: es donde la app
-// cumple lo que exigen las licencias de sus dependencias —conservar el aviso de copyright al redistribuir—, porque el
-// bundle minificado los borra. El texto viene de `THIRD-PARTY-NOTICES.txt` (generado con `pnpm notices`, empaquetado
-// dentro del asar) y los de Chromium se abren desde su propio fichero, que instala Electron junto al ejecutable.
+// Es donde la app cumple lo que exigen las licencias de sus dependencias (conservar el aviso de copyright al
+// redistribuir), porque el bundle minificado los borra. El texto viene de `THIRD-PARTY-NOTICES.txt` (generado con
+// `pnpm notices`, dentro del asar); los de Chromium se abren desde su propio fichero, junto al ejecutable.
 
 interface AboutState {
   readonly about: AboutInfo | null;
@@ -46,8 +45,6 @@ export function AboutSection(): React.JSX.Element {
   );
 }
 
-// La versión, el motor y el asistente. La licencia de Mage, dicha en la propia app, va al pie: es lo primero que busca
-// quien va a instalar algo que ejecuta comandos en su máquina.
 function ThisCopyGroup({ about }: { readonly about: AboutInfo | null }): React.JSX.Element {
   const t = useT();
   const closeSettings = useWorkbenchStore((s) => s.closeSettings);
@@ -86,8 +83,7 @@ function ThisCopyGroup({ about }: { readonly about: AboutInfo | null }): React.J
   );
 }
 
-// Los avisos de terceros están plegados: «Ver las licencias» despliega el mismo recuadro de siempre (`data-about="notices"`)
-// y «Chromium» abre su fichero aparte, si lo hay.
+// «Ver las licencias» despliega el recuadro (`data-about="notices"`) y «Chromium» abre su fichero aparte, si lo hay.
 function LicensesGroup({ about, error }: { readonly about: AboutInfo | null; readonly error: string | null }): React.JSX.Element {
   const t = useT();
   const [open, setOpen] = useState(false);

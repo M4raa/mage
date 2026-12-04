@@ -4,9 +4,9 @@ import type { CliLoginStart, EmbeddedLoginResult } from '@shared/accounts';
 import { t as translate, useT } from '../../i18n/uiLanguage';
 import { describeError } from '../describeError';
 
-// Interaccion de login por CLI (Fase 9.2), compartida por el alta de cuenta y el re-login de una
-// cuenta caducada. Vive aparte porque son DOS dialogos: duplicar el campo del *code*, los avisos y el
-// manejo de errores en cada uno seria la forma segura de que acaben divergiendo.
+// Interacción de login por CLI, compartida por el alta de cuenta y el re-login de una cuenta caducada. Vive aparte
+// porque son dos diálogos: duplicar el campo del *code*, los avisos y el manejo de errores en cada uno acabaría
+// divergiendo.
 //
 // El flujo es de dos pasos porque el usuario pega el *code* en medio: Mage arranca el CLI y abre su
 // URL en ventana privada; el usuario autoriza, copia el *code* y lo pega aqui; Mage lo relaya por
@@ -101,11 +101,9 @@ export function CliLoginPanel({ login }: { readonly login: CliLogin }): React.JS
     );
   }
 
-  // El login NUNCA llego a arrancar (auditoria B.1.6): `begin` fallo antes de darnos una URL, asi que
-  // no hay navegador abierto ni proceso esperando. Sin esta rama caia al bloque general y pintaba
-  // "autoriza en el navegador y pega aqui el codigo" con su campo — un formulario imposible de
-  // rellenar. Aqui solo el error: reintentar lo ofrece cada dialogo (AddAccountFlow tiene su
-  // "Reintentar"; NewTabDialog mantiene visible su "Iniciar sesion").
+  // El login nunca llegó a arrancar: `begin` falló antes de dar una URL, así que no hay navegador abierto ni proceso
+  // esperando. Sin esta rama caería al bloque general y pintaría «autoriza en el navegador y pega aquí el código»
+  // con su campo, un formulario imposible de rellenar. Aquí solo el error: reintentar lo ofrece cada diálogo.
   if (login.start === null) {
     return (
       <Box>
@@ -196,7 +194,7 @@ function reasonText(result: EmbeddedLoginResult): string {
     case 'bad_code_format':
       return translate('accounts.cliLogin.reason.badCodeFormat');
     case 'cli_invalid_code':
-      // El CLI sigue esperando otro code (medido, S2 de P-026): se puede volver a pegar sin reintentar.
+      // El CLI sigue esperando otro code (medido): se puede volver a pegar sin reintentar.
       return translate('accounts.cliLogin.reason.invalidCode');
     case 'cli_exchange_timeout':
       return translate('accounts.cliLogin.reason.exchangeTimeout');

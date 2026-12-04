@@ -8,11 +8,11 @@ import { useT } from '../../../i18n/uiLanguage';
 import { formatDateTime } from '../../../i18n/format';
 import { describeError } from '../../describeError';
 
-// «Sincronizar con agy» (C3-j): agy no carga nada por sesion, asi que los comunes y las extensiones se
-// le EXPORTAN a su mcp_config.json. Mage solo toca lo que exporto, hace copia antes y enseña el cambio
-// antes de escribir. Con la sincronizacion automatica, se hace sola tras cada cambio de Mage.
+// agy no carga nada por sesión: los comunes y las extensiones se le exportan a su mcp_config.json. Mage solo
+// toca lo que exportó, hace copia antes y enseña el cambio antes de escribir. Con la sincronización
+// automática se hace sola tras cada cambio de Mage.
 
-// La etiqueta es la CLAVE del catalogo: se traduce al pintar.
+// La etiqueta es la clave del catálogo: se traduce al pintar.
 const ACTION_LABELS = {
   add: 'mcp.agy.action.add',
   update: 'mcp.agy.action.update',

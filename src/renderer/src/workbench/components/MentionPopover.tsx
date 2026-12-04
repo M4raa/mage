@@ -44,7 +44,7 @@ function MentionOption({ row, selected, onPick, onHover }: { readonly row: Menti
   );
 }
 
-// Popover de menciones `@` (Q06). Mismo estilo y sitio que el de comandos `/`: encima de la caja.
+// Popover de menciones `@`. Mismo estilo y sitio que el de comandos `/`: encima de la caja.
 export function MentionPopover({ suggestions, anchor }: { readonly suggestions: MentionSuggestions; readonly anchor: React.CSSProperties | undefined }): React.JSX.Element {
   const t = useT();
   const { rows, state, index } = suggestions;

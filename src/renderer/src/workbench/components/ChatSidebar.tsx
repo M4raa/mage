@@ -138,10 +138,9 @@ export function ChatSidebar(): React.JSX.Element {
   const trayShortcut = nextNeedingShortcut(keybindingOverrides, isMacPlatform());
 
   return (
-    // Sin ancho ni borde propios (F6: el ancho lo fija la zona del dock via CSS var y el borde ya lo
-    // pinta ZonePane.tsx, borderClassName — duplicarlo aqui solo grosaba la linea) y CON alto completo
-    // (h-full) — sin esto, este panel solo media lo que medía su contenido (la lista de conversaciones),
-    // dejando un hueco de fondo sin pintar antes del suelo de la ventana.
+    // Sin ancho ni borde propios (el ancho lo fija la zona del dock por una variable CSS y el borde ya lo pinta
+    // ZonePane.tsx: duplicarlo engrosaba la línea) y con alto completo (`h-full`): sin él el panel solo mide lo que
+    // su contenido y deja un hueco de fondo sin pintar antes del suelo de la ventana.
     <div data-chat-sidebar="true" className="flex h-full w-full flex-col bg-mg-panel">
       <SidebarHeader
         filter={filter}
@@ -153,7 +152,7 @@ export function ChatSidebar(): React.JSX.Element {
         hiddenCount={view.hiddenCount}
       />
 
-      {/* Cuenta sin login válido (#18): iniciar sesión otra vez (Claude) y, si no es la principal, eliminarla. */}
+      {/* Cuenta sin login válido: iniciar sesión otra vez (Claude) y, si no es la principal, eliminarla. */}
       <OrphanBanner key={account.id} account={account} onDelete={actions.deleteAccount} />
 
       <div data-sidebar-list="true" className="flex flex-1 flex-col gap-[6px] overflow-y-auto p-[2px_6px_8px] text-ui-base">
@@ -361,9 +360,9 @@ function ProjectEditor({ project, onSave, onCancel }: {
   );
 }
 
-// Aviso de cuenta sin login válido, con confirmación EN LA APP (no dialogo nativo del SO). #18: ofrece
-// iniciar sesión de nuevo con el CLI oficial sobre la MISMA cuenta (conserva sus conversaciones); el
-// siguiente arranque de sus sesiones ya lee las credenciales nuevas de su config dir.
+// Aviso de cuenta sin login válido, con confirmación en la app (no un diálogo nativo del SO): ofrece iniciar sesión
+// de nuevo con el CLI oficial sobre la misma cuenta (conserva sus conversaciones); el siguiente arranque de sus
+// sesiones ya lee las credenciales nuevas de su config dir.
 function OrphanBanner({
   account,
   onDelete,

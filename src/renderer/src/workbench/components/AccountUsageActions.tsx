@@ -19,7 +19,7 @@ export function SessionButtons({ account }: { readonly account: Account }): Reac
     void refreshAccounts().catch((err: unknown) => reportActionError(t('sidebar.orphan.refreshFailed'), err, 'accounts'));
   });
   const [refreshing, setRefreshing] = useState(false);
-  // «Iniciar sesión» solo sin sesión; con el token caducado basta con que su CLI lo renueve (P-038).
+  // «Iniciar sesión» solo sin sesión; con el token caducado basta con que su CLI lo renueve.
   const claudeSubscription = account.providerId === 'claude' && !account.apiBilled;
   const runRefresh = (): void => {
     setRefreshing(true);

@@ -9,13 +9,11 @@ import { describeError } from '../../describeError';
 import { AREA_CLASS, BUTTON_CLASS, FormField, Note, SettingsPage } from './SettingsKit';
 import { folderRowView, isTrustedFolderListed, parseHomeDir, visibleTrustedFolders } from './trustedFoldersModel';
 
-// Carpetas autorizadas para lanzar un agente. Existe por una razón concreta: sin marcha atrás, una lista de confianza es
-// una puerta de un solo sentido —se autoriza una carpeta al vuelo, en un diálogo, y ya no hay dónde deshacerlo—.
-//
-// Solo lista lo que se autorizó EN MAGE. Lo que el usuario aceptara en el diálogo del propio CLI también cuenta a la hora
-// de no volver a preguntar, pero no se pinta aquí y menos se borra: ese fichero es del CLI, Mage no lo escribe. Las
-// carpetas temporales de Mage tampoco salen: siguen siendo de confianza (main las admite por su raíz) pero no las elige
-// el usuario.
+// Sin esta lista, la confianza sería una puerta de un solo sentido: se autoriza una carpeta al vuelo, en un diálogo,
+// y ya no hay dónde deshacerlo. Solo lista lo autorizado en Mage: lo que el usuario aceptara en el diálogo del
+// propio CLI también cuenta para no volver a preguntar, pero ese fichero es del CLI y Mage no lo escribe. Las
+// carpetas temporales de Mage tampoco salen: siguen siendo de confianza (main las admite por su raíz) pero no las
+// elige el usuario.
 
 interface FolderDraft {
   readonly path: string;

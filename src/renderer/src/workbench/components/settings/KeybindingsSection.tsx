@@ -18,8 +18,6 @@ const KEYS_CLASS = 'shrink-0 rounded-mg-ctl border border-dashed border-transpar
 const KEYS_CHIP_CLASS = 'rounded-[5px] border border-mg-border-emph bg-mg-panel px-[7px] py-[2px] font-mono text-ui-sm text-mg-body2';
 const CAPTURING_CLASS = 'shrink-0 rounded-mg-ctl border border-mg-focus bg-mg-sel px-[10px] py-[3px] text-ui-sm text-mg-sel-ink outline-none';
 
-// Los atajos del catálogo agrupados por categoría, con buscador (por acción o por tecla), «Solo los cambiados» y la
-// captura de la combinación pulsándola. Se aplican al momento: no hay Guardar.
 export function KeybindingsSection(): React.JSX.Element {
   const t = useT();
   const overrides = useWorkbenchStore((s) => s.settings.keybindingOverrides);
@@ -67,7 +65,6 @@ interface HeadProps {
   readonly onResetAll: () => void;
 }
 
-// Buscador (por acción o por tecla), «Solo los cambiados» con su recuento y «Restablecer todo» cuando hay algo que restablecer.
 function KeybindingsHead({ filter, onFilter, changed, canResetAll, onResetAll }: HeadProps): React.JSX.Element {
   const t = useT();
   return (
@@ -147,7 +144,6 @@ function useKeyCapture({ action, overrides, isMac, onSetOverride }: RowProps): K
   return { capturing, conflict, start: () => setCapturing(true), cancel, onKeyDown, unlinkAndUse };
 }
 
-// Una acción: su nombre, la marca de «cambiado» con Restablecer y la combinación, que se pulsa para cambiarla.
 function KeybindingRow(props: RowProps): React.JSX.Element {
   const { action, overrides, isMac, onSetOverride } = props;
   const t = useT();
@@ -182,7 +178,6 @@ function KeybindingRow(props: RowProps): React.JSX.Element {
   );
 }
 
-// La marca de «cambiado» y el botón que devuelve la acción a su combinación de fábrica.
 function ChangedControls({ onReset }: { readonly onReset: () => void }): React.JSX.Element {
   const t = useT();
   return (

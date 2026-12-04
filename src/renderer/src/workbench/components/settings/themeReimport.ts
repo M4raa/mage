@@ -5,7 +5,7 @@ import { mapVscodeTheme } from '../../vscodeTheme';
 const OVSX_PREFIX = 'ovsx:';
 // Open VSX resuelve `latest` a la última versión publicada; el tema guardado no recuerda la suya.
 const LATEST_VERSION = 'latest';
-// Token que solo traen los temas importados desde F5.2: su ausencia delata un tema anterior.
+// Token que solo traen los temas importados con respaldos de contraste: su ausencia delata un tema anterior.
 const SELECTION_INK_TOKEN = '--color-mg-sel-ink';
 
 const VARIANT_SEPARATOR = '#';
@@ -66,7 +66,7 @@ export function variantName(label: string, displayName: string): string {
   return displayName.length > 0 && label.startsWith(prefix) ? label.slice(prefix.length) : label;
 }
 
-// ¿Se importó antes de F5.2 (sin los respaldos de contraste) y se puede volver a importar desde Open VSX?
+// ¿Se importó sin los respaldos de contraste y se puede volver a importar desde Open VSX?
 export function canReimportTheme(theme: ImportedTheme): boolean {
   return theme.tokens[SELECTION_INK_TOKEN] === undefined && parseOvsxThemeId(theme.id) !== null;
 }

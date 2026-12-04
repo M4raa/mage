@@ -5,18 +5,11 @@ import { useHighlightedCode } from '../highlighter';
 import { tokenStyle } from './Markdown';
 import type { DiffLine } from '../diffLines';
 
-// El UNICO visor de diff de Mage (2.12.2). Antes habia dos, con dos paletas distintas: el `FilePreview`
-// del chat (que ni siquiera sabia que era un diff: coloreaba por el primer caracter del texto) y el
-// `DiffView` del detalle de una tool en el panel de Logs.
-//
-// Novedad: DOS COLUMNAS DE NUMEROS (antigua/nueva), alineadas en monoespaciado. Una linea sin numero en
-// un lado —una adicion no existe en el fichero viejo— deja su hueco vacio en vez de repetir el numero
-// de al lado, que es lo que hace que el diff se pueda leer de un vistazo.
-//
-// Novedad del 2026-09-18 (peticion del usuario, "como claude code"): FONDO por linea (verde/rojo) y
-// RESALTADO DE SINTAXIS del codigo. El fondo es lo que distingue insercion de borrado sin leer el
-// signo; el resaltado usa el mismo shiki que el chat, con el lenguaje deducido de `path` — sin `path`
-// (o con una extension sin gramatica) el diff se pinta igual, solo que en texto plano.
+// El único visor de diff de Mage: dos columnas de números (antigua y nueva) alineadas en monoespaciado, donde una
+// línea sin número en un lado (una adición no existe en el fichero viejo) deja su hueco vacío; fondo por línea
+// (verde o rojo), que distingue inserción de borrado sin leer el signo; y resaltado de sintaxis con el mismo shiki
+// que el chat, con el lenguaje deducido de `path` (sin `path` o con una extensión sin gramática se pinta en texto
+// plano).
 const MAX_HEIGHT_PX = 260;
 
 // `fill`: sin tope de alto, ocupa el espacio que le deje quien lo contiene (el visor de Ficheros enseña el fichero entero

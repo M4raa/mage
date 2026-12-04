@@ -9,24 +9,17 @@ import { AccountMonogram } from './AccountMonogram';
 import { AccountQuickMenu, type QuickMenuAnchor } from './AccountQuickMenu';
 import { useT } from '../../i18n/uiLanguage';
 
-// Selector de cuenta de la CABECERA (peticion del usuario). Antes vivia en la columna izquierda a
-// 36 px por cuenta, apilado en vertical, y ahi crecia sin techo con el numero de cuentas.
-//
-// SIN SCROLL, y es lo que se corrigio tras el primer intento: aquella version llevaba
-// `overflow-x-auto`, y en cuanto el grupo se quedaba justo aparecian barras de scroll dentro de una
-// franja de 32 px — dos scrolls diminutos en la cabecera, que es peor que el problema que evitaban.
-// Los botones ocupan todo el alto disponible de la barra y punto; si algun dia hay tantas cuentas que
-// no caben a lo ancho, la solucion sera un desplegable, no un scroll de 26 px.
-//
-// `no-drag` en el contenedor: la cabecera es region de arrastre de ventana y sin esto el clic se lo
-// come el arrastre. Vale para todos los hijos, asi que no se repite por boton.
+// Selector de cuenta de la cabecera. Sin scroll: con `overflow-x-auto` aparecían barras de scroll dentro de una
+// franja de 32 px, peor que el problema que evitaban; los botones ocupan todo el alto disponible y, si algún día no
+// caben a lo ancho, la solución será un desplegable. `no-drag` en el contenedor: la cabecera es región de arrastre
+// de ventana y sin él el arrastre se come el clic; vale para todos los hijos.
 export function AccountSwitcher({ orientation }: { readonly orientation: 'horizontal' | 'vertical' }): React.JSX.Element | null {
   const allAccounts = useWorkbenchStore((s) => s.accounts);
   const activeAccountId = useWorkbenchStore((s) => s.activeAccountId);
   const hidden = useWorkbenchStore((s) => s.settings.hiddenAccounts);
   // Las ocultas no salen aquí; se reactivan desde Ajustes › Cuentas.
   const accounts = useMemo(() => visibleAccounts(allAccounts, hidden, activeAccountId), [allAccounts, hidden, activeAccountId]);
-  // Con una conversacion abierta de otra cuenta no basta con cambiar la activa (P-026 2.7).
+  // Con una conversación abierta de otra cuenta no basta con cambiar la activa.
   const requestAccountSwitch = useWorkbenchStore((s) => s.requestAccountSwitch);
   const openAddAccount = useWorkbenchStore((s) => s.openAddAccount);
   // Menu contextual del avatar: lleva a Ajustes › Cuentas.
@@ -47,9 +40,8 @@ export function AccountSwitcher({ orientation }: { readonly orientation: 'horizo
       role="group"
       aria-label={t('accounts.switcher.groupAria')}
     >
-      {/* "Nueva cuenta" va a la IZQUIERDA de las cuentas (peticion del usuario). No lleva `aria-pressed`
-          a proposito: no es una cuenta seleccionable, y la comprobacion de GUI cuenta las cuentas por
-          ese atributo. */}
+      {/* «Nueva cuenta» va a la izquierda de las cuentas. No lleva `aria-pressed` a propósito: no es una cuenta
+          seleccionable, y la comprobación de GUI cuenta las cuentas por ese atributo. */}
       <button
         onClick={openAddAccount}
         data-tip={t('accounts.switcher.add')}
@@ -80,10 +72,8 @@ export function AccountSwitcher({ orientation }: { readonly orientation: 'horizo
   );
 }
 
-// Alto/ancho de los controles de la cabecera. La franja mide 32 px, asi que 26 la llena dejando 3 px
-// de aire arriba y abajo: era lo que pedia el usuario ("los cuadrados mas grandes a lo vertical, para
-// ocupar todo su espacio disponible"). Se comparte con el boton de "añadir" para que la fila quede
-// alineada — dos alturas distintas en 32 px se ven como un error de maquetacion.
+// Alto y ancho de los controles de la cabecera: la franja mide 32 px, así que 26 la llena dejando 3 px de aire
+// arriba y abajo. Se comparte con el botón de «añadir» para que la fila quede alineada.
 const SIZE = 'h-[26px] w-[26px]';
 
 // Atajo de teclado del menú contextual del avatar: Shift+F10 o la tecla de menú (contrato de pestañas e iconos del dock).

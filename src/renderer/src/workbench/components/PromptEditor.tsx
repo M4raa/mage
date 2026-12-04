@@ -7,23 +7,21 @@ import type { TextState } from '../promptEditing';
 import { withoutImageTokens } from '@shared/imageRefs';
 import { droppedLink, isLinkDrag } from '../linkDrop';
 
-// Envoltorio de CodeMirror 6 para el prompt (2.7). TODO lo especifico de CM6 vive aqui y en
-// `promptExtensions.ts`: el resto de la app sigue hablando de `TextState` (value + seleccion), que es
-// lo que ya usan `promptEditing` (23 tests intactos) y `promptEnter`.
+// Envoltorio de CodeMirror 6 para el prompt. Todo lo específico de CM6 vive aquí y en `promptExtensions.ts`; el
+// resto de la app habla de `TextState` (valor y selección), que usan `promptEditing` y `promptEnter`.
 //
-// El puente de teclado es el punto delicado: el resolver de Mage casa por `event.code` (posicion
-// fisica, portable entre distribuciones) y el keymap de CM6 por `event.key`. NO se traduce entre los
-// dos: se pone UN handler de la maxima precedencia que delega en el `onKeyDown` de la barra, que ya
-// sabe resolver con los overrides de D5, sus guards y su orden. El handler devuelve `true` SOLO cuando
-// ha actuado; devolver `true` de mas deja el editor sordo a teclas que nadie ha reclamado.
+// El puente de teclado es el punto delicado: el resolver de Mage casa por `event.code` (posición física, portable
+// entre distribuciones) y el keymap de CM6 por `event.key`. No se traduce entre los dos: un handler de máxima
+// precedencia delega en el `onKeyDown` de la barra, que ya resuelve con los overrides, sus guards y su orden.
+// Devuelve `true` solo cuando ha actuado; devolverlo de más deja el editor sordo a teclas que nadie ha reclamado.
 
 export interface PromptEditorHandle {
   focus: () => void;
   getTextState: () => TextState;
-  // Aplica un resultado de `promptEditing` (indentar, desindentar, continuar lista) como una
-  // transaccion, reponiendo la seleccion. Es lo que sustituye al `pendingSelectionRef` del textarea.
+  // Aplica un resultado de `promptEditing` (indentar, desindentar, continuar lista) como una transacción,
+  // reponiendo la selección.
   applyTextState: (next: TextState) => void;
-  // Caja en pantalla del carácter en `pos` (null si aún no está pintado): ancla los popovers de `@` y `/` (P-038).
+  // Caja en pantalla del carácter en `pos` (null si aún no está pintado): ancla los popovers de `@` y `/`.
   coordsAt: (pos: number) => { readonly left: number; readonly right: number; readonly top: number; readonly bottom: number } | null;
 }
 
@@ -33,7 +31,7 @@ export interface PromptEditorProps {
   readonly disabled: boolean;
   readonly ariaLabel: string;
   // `userDeleted`: el cambio es un borrado del usuario (Backspace/Supr/borrar palabra), no un cortar ni un
-  // cambio por programa. Con el la barra quita el adjunto de un `[Imagen N]` borrado (P-028 19b).
+  // cambio por programa. Con él la barra quita el adjunto de un `[Imagen N]` borrado.
   readonly onChange: (value: string, userDeleted: boolean) => void;
   // La posicion del cursor (de la seleccion principal) cambia, por escribir o por moverse: el popover de menciones `@` la necesita sin esperar a una tecla.
   readonly onSelectionChange: (cursor: number) => void;
@@ -49,7 +47,7 @@ function isUserDelete(update: ViewUpdate): boolean {
   return update.transactions.some((tr) => tr.isUserEvent('delete') && !tr.isUserEvent('delete.cut'));
 }
 
-// D9: el editor acepta un enlace arrastrado (si no, la guarda del documento lo deja en `dropEffect = 'none'`). No con el editor desactivado.
+// El editor acepta un enlace arrastrado (si no, la guarda del documento lo deja en `dropEffect = 'none'`). No con el editor desactivado.
 function acceptLinkDrag(event: DragEvent, view: EditorView): boolean {
   if (event.dataTransfer === null || view.contentDOM.getAttribute('contenteditable') === 'false') return false;
   if (!isLinkDrag([...event.dataTransfer.types])) return false;
@@ -58,7 +56,7 @@ function acceptLinkDrag(event: DragEvent, view: EditorView): boolean {
   return true;
 }
 
-// D9: la URL soltada entra como texto donde se suelta (o en el cursor, si el punto no cae en el texto).
+// La URL soltada entra como texto donde se suelta (o en el cursor, si el punto no cae en el texto).
 function insertDroppedLink(event: DragEvent, view: EditorView): boolean {
   if (!acceptLinkDrag(event, view)) return false;
   const url = droppedLink((format) => event.dataTransfer?.getData(format) ?? '');
@@ -144,7 +142,7 @@ export function PromptEditor({
     view.dispatch({
       changes: { from: 0, to: view.state.doc.length, insert: value },
       selection: { anchor: value.length },
-      // Al volver a una pestaña el cursor (al final del borrador) tiene que quedar a la vista (P-028 9/13).
+      // Al volver a una pestaña el cursor (al final del borrador) tiene que quedar a la vista.
       scrollIntoView: true,
     });
   }, [value]);
@@ -176,7 +174,7 @@ export function PromptEditor({
         view.dispatch({
           changes: { from: 0, to: view.state.doc.length, insert: next.value },
           selection: { anchor: next.selectionStart, head: next.selectionEnd },
-          // Sin esto, el Enter que continua una lista en el tope de altura deja el cursor fuera de vista (P-028 9).
+          // Sin esto, el Enter que continua una lista en el tope de altura deja el cursor fuera de vista.
           scrollIntoView: true,
         });
         view.focus();

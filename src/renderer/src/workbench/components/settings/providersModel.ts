@@ -13,10 +13,8 @@ import {
 } from '../../models';
 import type { ProbeState } from './providerProbeStore';
 
-// Lógica pura de «Proveedores y modelos» (sin React ni store), para probarla sola.
-
-// Borrador del detalle de un endpoint propio: el formulario de siempre más su modelo por defecto y el acceso a
-// herramientas por modelo (texto), que se guardan con él al pulsar Guardar.
+// Borrador del detalle de un endpoint propio: el formulario más su modelo por defecto y el acceso a herramientas
+// por modelo (texto), que se guardan con él al pulsar Guardar.
 export interface EndpointDraft extends CustomProviderDraft {
   readonly defaultModel: string;
   readonly toolAccess: string;
@@ -57,11 +55,11 @@ export function offeredModels(entry: ProviderEntry, result: ProviderProbeResult 
   return probed === null || probed.length === 0 ? entry.models : probed;
 }
 
-// SOLO SE LISTA LO QUE SE PUEDE USAR: un proveedor de serie que no está ni instalado ni configurado no aparece. La
-// regla es una y sirve para los dos tipos: si el sondeo no encontró A DÓNDE APUNTAR (`endpoint === null`), no hay nada
-// que ofrecer. Los del USUARIO no se ocultan nunca (los dio de alta a propósito y esconderlos porque su servidor local
-// esté apagado sería perder su configuración de vista). Mientras el sondeo está en vuelo, o sin lanzar, no se decide
-// nada: ocultar y reaparecer daría un parpadeo. El contador de problemas cuenta SOLO lo que esta función deja listar.
+// Solo se lista lo que se puede usar: un proveedor de serie que no está ni instalado ni configurado no aparece
+// (si el sondeo no encontró adónde apuntar, `endpoint === null`, no hay nada que ofrecer). Los del usuario no se
+// ocultan nunca: los dio de alta a propósito y esconderlos porque su servidor local esté apagado sería perder su
+// configuración de vista. Mientras el sondeo está en vuelo o sin lanzar no se decide nada: ocultar y reaparecer
+// daría un parpadeo. El contador de problemas cuenta solo lo que esta función deja listar.
 export function isProviderListed(entry: ProviderEntry, probe: ProbeState | null): boolean {
   if (entry.custom) return true;
   if (probe === null || probe.loading) return true;
