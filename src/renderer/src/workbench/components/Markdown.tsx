@@ -120,12 +120,11 @@ function DetailsNode({ block }: { readonly block: Extract<MdBlock, { type: 'deta
   );
 }
 
-// Encabezados: tamaño decreciente por nivel. h1/h2 con separador inferior sutil.
+// Encabezados: tamaño decreciente por nivel, sin filete inferior.
 function HeadingNode({ level, children }: { readonly level: number; readonly children: readonly MdInline[] }): React.JSX.Element {
   const size = HEADING_SIZE[level] ?? 'text-ui-base';
-  const rule = level <= 2 ? 'border-b border-mg-border-subtle pb-[3px]' : '';
   return (
-    <div data-md-heading="true" className={`font-semibold tracking-[-.015em] text-mg-text ${size} ${rule} mt-[2px] break-words`}>
+    <div data-md-heading="true" className={`font-semibold tracking-[-.015em] text-mg-text ${size} mt-[2px] break-words`}>
       <Inlines nodes={children} />
     </div>
   );
