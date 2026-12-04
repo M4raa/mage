@@ -4857,6 +4857,59 @@ const CHECKS = [
     },
   },
   {
+    // HOJA CONTINUA, entre dos zonas apiladas de un mismo dock: el divisor del reparto es la misma
+    // linea de 1 px del color del borde, sin franja del color de la ventana, y conserva una zona de
+    // agarre de 3 px (transparente fuera de la linea). Abre las dos zonas del borde izquierdo y
+    // devuelve el reparto como estaba.
+    name: 'Hoja continua: entre dos zonas apiladas no queda franja del color de la ventana',
+    async run(page) {
+      const previoLayout = await page.evaluate(() => JSON.parse(JSON.stringify(window.__mageDev.panelStore.getState().layout)));
+      try {
+        await revealHiddenPanels(page, ['usage']); // sin el, la zona 'b' del borde izquierdo no tiene ningun panel
+        await page.evaluate(() => {
+          const store = window.__mageDev.panelStore;
+          const layout = store.getState().layout;
+          const left = layout.stripes.left;
+          const abrir = (zona) => (zona.activePanelId === null ? { ...zona, activePanelId: zona.panelIds[0] ?? null } : zona);
+          store.setState({ layout: { ...layout, stripes: { ...layout.stripes, left: { ...left, a: abrir(left.a), b: abrir(left.b) } } } });
+        });
+        await page.waitForTimeout(CONFIG.settleMs * 3);
+        const medido = await page.evaluate((splitLabel) => {
+          const colorDe = (token) => {
+            const sonda = document.createElement('div');
+            sonda.style.backgroundColor = `var(${token})`;
+            document.body.appendChild(sonda);
+            const color = getComputedStyle(sonda).backgroundColor;
+            sonda.remove();
+            return color;
+          };
+          const divisor = document.querySelector(`[role="separator"][aria-label="${splitLabel}"]`);
+          if (divisor === null) return { zonas: document.querySelectorAll('[data-zone-pane]').length, divisor: null };
+          const caja = divisor.getBoundingClientRect();
+          return {
+            zonas: document.querySelectorAll('[data-zone-pane]').length,
+            divisor: getComputedStyle(divisor).backgroundColor,
+            colorDelBorde: colorDe('--color-mg-border'),
+            colorDeLaVentana: colorDe('--color-mg-window'),
+            lineaPx: Math.round(Math.min(caja.width, caja.height)),
+            agarrePx: Math.round(Math.min(Number.parseFloat(getComputedStyle(divisor, '::after').width), Number.parseFloat(getComputedStyle(divisor, '::after').height))),
+          };
+        }, cssAttr(ui('menu.dock.resizeSplitLeft')));
+        const ok =
+          medido.zonas >= 2 && // si no, la reproduccion no llego a montarse y esto no mide nada
+          medido.divisor !== null &&
+          medido.divisor === medido.colorDelBorde &&
+          medido.divisor !== medido.colorDeLaVentana &&
+          medido.lineaPx === 1 &&
+          medido.agarrePx === 3;
+        return { ok, detail: JSON.stringify(medido) };
+      } finally {
+        await page.evaluate((layout) => window.__mageDev.panelStore.setState({ layout }), previoLayout);
+        await page.waitForTimeout(CONFIG.settleMs * 3);
+      }
+    },
+  },
+  {
     // TAMAÑO MINIMO DE PANEL: el divisor no puede dejar un panel en nada. Esto ya fallo una vez en el
     // otro sentido — un minimo de 320 px sobre un centro de ~406 congelaba el divisor en 0.5 y no
     // dejaba redimensionar—, asi que se mide lo que de verdad importa: que el reparto SE MUEVA y que

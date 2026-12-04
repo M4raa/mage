@@ -137,6 +137,7 @@ export function SplitZones({ anchor, stripe, borderClassNameA, borderClassNameB,
         <ZoneResizeHandle
           anchor={anchor}
           axis="split"
+          hairline
           sizeVar={DOCK_SPLIT_SIZE_VAR}
           sizePx={stripe.splitPx}
           paneRef={splitRef}

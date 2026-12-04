@@ -3,7 +3,7 @@ import { useT } from '../../i18n/uiLanguage';
 import { SplitZones } from './dock/DockZone';
 
 // Un unico borde para las dos zonas. La separacion entre "arriba" y "medio" la da YA el divisor de
-// split de SplitZones (3px de bg-mg-border, ver ZoneResizeHandle) — el `border-t` que la zona 'b'
+// split de SplitZones (linea de 1px de bg-mg-border, ver ZoneResizeHandle) — el `border-t` que la zona 'b'
 // llevaba ademas pintaba una SEGUNDA linea pegada a la primera (Ronda 3, item 6).
 const BORDER = 'border-r border-mg-border';
 

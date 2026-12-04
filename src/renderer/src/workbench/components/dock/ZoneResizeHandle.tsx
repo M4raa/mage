@@ -81,9 +81,25 @@ export interface ZoneResizeHandleProps {
   // explicita en vez de derivada de `axis` para que el caller decida sin acoplar este componente a
   // donde vive cada variable.
   readonly sizeVar?: string;
+  // Divisoria visible: ocupa 1 px del color del borde (como la de SplitPaneResizeHandle) y conserva la
+  // zona de agarre de RESIZE_HANDLE_THICKNESS_PX con un `::after` transparente. Sin ella, el divisor
+  // ocupa su grosor entero y deja ver el fondo de la ventana (lo usa el reparto entre dos zonas).
+  readonly hairline?: boolean;
 }
 
-export function ZoneResizeHandle({ anchor, sizePx, paneRef, onCommit, ariaLabel, axis = 'outer', sizeVar = DOCK_ZONE_SIZE_VAR }: ZoneResizeHandleProps): React.JSX.Element {
+// Con `hairline`, la caja mide 1 px y el agarre sobresale 1 px por cada lado del eje del divisor.
+const HAIRLINE_GRAB_VERTICAL = 'w-px after:inset-y-0 after:-left-px after:-right-px';
+const HAIRLINE_GRAB_HORIZONTAL = 'h-px after:inset-x-0 after:-top-px after:-bottom-px';
+const HAIRLINE_BASE = "relative z-10 bg-mg-border after:absolute after:content-[''] hover:bg-mg-focus focus-visible:bg-mg-focus";
+
+function skinFor(hairline: boolean, orientation: 'vertical' | 'horizontal'): string {
+  const vertical = orientation === 'vertical';
+  const cursor = vertical ? 'cursor-col-resize' : 'cursor-row-resize';
+  if (!hairline) return `bg-transparent hover:bg-mg-focus focus-visible:bg-mg-focus ${cursor}`;
+  return `${HAIRLINE_BASE} ${vertical ? HAIRLINE_GRAB_VERTICAL : HAIRLINE_GRAB_HORIZONTAL} ${cursor}`;
+}
+
+export function ZoneResizeHandle({ anchor, sizePx, paneRef, onCommit, ariaLabel, axis = 'outer', sizeVar = DOCK_ZONE_SIZE_VAR, hairline = false }: ZoneResizeHandleProps): React.JSX.Element {
   const orientation = orientationFor(anchor, axis);
   const dragSign = dragSignFor(anchor, axis);
   const max = maxSizePx(orientation, axis);
@@ -136,15 +152,12 @@ export function ZoneResizeHandle({ anchor, sizePx, paneRef, onCommit, ariaLabel,
       tabIndex={0}
       onPointerDown={onPointerDown}
       onKeyDown={onKeyDown}
-      style={orientation === 'vertical' ? { width: RESIZE_HANDLE_THICKNESS_PX } : { height: RESIZE_HANDLE_THICKNESS_PX }}
-      // INVISIBLE en reposo (feedback del usuario: "es visible todo el rato y encima es muy grueso").
-      // El grosor NO baja: 3 px es ya el minimo razonable para agarrarlo con el raton, y adelgazar la
-      // zona sensible para que se vea menos seria cambiar un defecto visual por uno de uso. Lo que se
-      // quita es el RELLENO: en reposo deja pasar el fondo del shell y solo se pinta cuando el puntero
-      // o el foco estan encima — que es cuando la linea significa algo. Es lo que hacen VS Code y JetBrains.
-      className={`shrink-0 bg-transparent outline-none transition-colors duration-100 ease-out hover:bg-mg-focus focus-visible:bg-mg-focus ${
-        orientation === 'vertical' ? 'cursor-col-resize' : 'cursor-row-resize'
-      }`}
+      style={hairline ? undefined : orientation === 'vertical' ? { width: RESIZE_HANDLE_THICKNESS_PX } : { height: RESIZE_HANDLE_THICKNESS_PX }}
+      // Sin `hairline`: INVISIBLE en reposo (feedback del usuario: "es visible todo el rato y encima es
+      // muy grueso"). El grosor NO baja: 3 px es ya el minimo razonable para agarrarlo con el raton. Lo
+      // que se quita es el RELLENO: en reposo deja pasar el fondo y solo se pinta cuando el puntero o el
+      // foco estan encima. Con `hairline` la linea de 1 px se ve siempre y el agarre sigue siendo de 3 px.
+      className={`shrink-0 outline-none transition-colors duration-100 ease-out ${skinFor(hairline, orientation)}`}
     />
   );
 }
