@@ -1793,6 +1793,7 @@
   "prompt.slash.restartText": { "description": "Aviso sobre el input tras elegir en «/» una skill añadida con la conversación abierta.", "usage": "src/renderer/src/workbench/components/PromptBar.tsx" },
   "prompt.stop.ariaLabel": { "description": "Nombre accesible del botón «Parar» del input.", "usage": "src/renderer/src/workbench/components/PromptBar.tsx:814" },
   "prompt.stop.button": { "description": "Botón que interrumpe el turno en marcha. Va tras un icono.", "usage": "src/renderer/src/workbench/components/PromptBar.tsx:817", "maxLength": 10 },
+  "prompt.stop.stopping": { "description": "Botón «Parar» tras pulsarlo antes de que arranque la sesión: la parada se manda en cuanto sale el mensaje. Va tras un icono.", "usage": "src/renderer/src/workbench/components/SendControls.tsx", "maxLength": 12 },
   "prompt.stop.tip": { "description": "Tooltip del botón «Parar» del input.", "usage": "src/renderer/src/workbench/components/PromptBar.tsx:813" },
   "prompt.ultracode.label": { "description": "Nombre del interruptor Ultracode (submenú de esfuerzo del menú del modelo, y chip). Nombre de producto: no se traduce.", "usage": "src/renderer/src/workbench/components/ModelMenu.tsx", "maxLength": 16 },
   "prompt.usePath.label": { "description": "Texto de la acción de una ficha o miniatura adjunta que la quita y deja en el mensaje la ruta del fichero.", "usage": "src/renderer/src/workbench/components/DocumentChips.tsx" },

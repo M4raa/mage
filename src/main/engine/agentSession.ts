@@ -85,6 +85,11 @@ export class AgentSession {
   private promptsAwaitingHook = 0;
   // Id de la conversacion del CLI tras un `/clear`: el relanzado reanuda esa y no la anterior. null = la del arranque.
   private resetConversationId: string | null = null;
+  // Hay un mensaje escrito cuyo turno aun no ha dado su `result`.
+  private turnOutstanding = false;
+  // Se pidio parar con el mensaje ya escrito pero el motor aun sin turno al que interrumpir (Codex y agy no lo abren
+  // hasta contestar a su peticion de turno): se manda en cuanto el adapter pueda. ver docs/arquitectura/motor.md#cómo-funciona
+  private interruptPending = false;
 
   constructor(private readonly deps: AgentSessionDeps) {
     this.spawnFn = deps.spawn ?? (nodeSpawn as unknown as SpawnFn);
@@ -206,6 +211,7 @@ export class AgentSession {
     // silencio. Durante la espera del reinicio decide el adapter.
     if (this.child === null && this.pendingRestart === null) throw this.sessionNotActive();
     this.promptsAwaitingHook += 1;
+    this.turnOutstanding = true;
     this.writePayload(this.deps.adapter.encodeUserMessage(text, attachments, messageId));
   }
 
@@ -286,9 +292,21 @@ export class AgentSession {
     this.deps.emit({ kind: 'elicitation_resolved', requestId: answer.requestId, action: answer.action });
   }
 
-  // Interrumpe el turno en marcha por el protocolo del CLI (el proceso sigue vivo).
+  // Interrumpe el turno en marcha por el protocolo del CLI (el proceso sigue vivo). Sin turno que interrumpir (el
+  // adapter devuelve null) solo se recuerda si hay un mensaje en vuelo: un parar con la sesion en reposo no puede
+  // matar el turno siguiente.
   interrupt(): void {
-    this.writePayload(this.deps.adapter.encodeInterrupt());
+    const payload = this.deps.adapter.encodeInterrupt();
+    this.interruptPending = payload === null && this.turnOutstanding;
+    this.writePayload(payload);
+  }
+
+  private sendPendingInterrupt(): void {
+    if (!this.interruptPending) return;
+    const payload = this.deps.adapter.encodeInterrupt();
+    if (payload === null) return;
+    this.interruptPending = false;
+    this.writePayload(payload);
   }
 
   // Cambia el modelo de la sesion en caliente; el CLI lo aplica al siguiente turno.
@@ -441,6 +459,7 @@ export class AgentSession {
       return;
     }
     for (const event of events) this.trackAndEmit(event);
+    this.sendPendingInterrupt();
     this.flushOutgoing();
   }
 
@@ -463,6 +482,8 @@ export class AgentSession {
       this.handshaked = true;
       this.captureProviderConversationId(event.sessionId);
     } else if (event.kind === 'result') {
+      this.turnOutstanding = false;
+      this.interruptPending = false;
       this.requestContextUsage();
       // Refresco del catalogo «/»: un plugin instalado a mitad de sesion aparece sin reiniciar. Un segundo `initialize`
       // devuelve el catalogo y no duplica los hooks (medido). Con un mensaje aun antes de su hook (ver
@@ -542,6 +563,8 @@ export class AgentSession {
   private onExit(code: number | null, signal: NodeJS.Signals | null): void {
     const uptimeMs = Math.max(0, this.now() - this.startedAtMs);
     this.child = null;
+    this.turnOutstanding = false;
+    this.interruptPending = false;
     // Los permisos abiertos mueren con el proceso: se cancelan explicitamente para que la UI no deje un dialogo esperando.
     for (const requestId of this.pendingPermissions.keys()) {
       this.deps.emit({ kind: 'permission_cancelled', requestId });

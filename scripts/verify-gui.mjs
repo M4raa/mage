@@ -15543,6 +15543,79 @@ const CHECKS = [
     },
   },
   {
+    // Parar vale desde el instante de enviar, con la sesión aún sin crear. Dos rondas con el runtime propio contra el
+    // servidor falso (escenario `cola`, ~4 s, sin CLI ni cuota) y envío por la acción del store (nunca Enter): Escape en
+    // el mismo tick del envío, y el botón «Parar» con la sesión retenida por el diálogo de confianza de una carpeta nueva.
+    // Cierra sus pestañas, retira la confianza y borra su proveedor; va justo antes de la de la cola.
+    name: 'Parar: Escape y el botón interrumpen desde el instante de enviar, con la sesión aún sin crear',
+    async run(page, { userDataDir }) {
+      const fake = await startFakeOpenAiServer();
+      const stopButton = `button[aria-label="${cssAttr(ui('prompt.stop.ariaLabel'))}"]`;
+      const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'mage-vg-parar-'));
+      const tabs = [];
+      const readTurn = (id) => page.evaluate((tabId) => {
+        const s = window.__mageDev.store.getState();
+        return {
+          estado: s.statusByChat[tabId],
+          sesion: s.sessionIdByChat[tabId] ?? null,
+          parando: s.stoppingByChat[tabId] === true,
+          respuesta: (s.blocksByChat[tabId] ?? []).filter((b) => b.kind === 'agent').map((b) => b.runs.map((r) => r.text).join('')).join(''),
+        };
+      }, id);
+      const waitForStop = (id) => page.waitForFunction((tabId) => window.__mageDev.store.getState().statusByChat[tabId] !== 'streaming', id, { timeout: CONFIG.actionTimeoutMs });
+      try {
+        const escape = await openRuntimeTab(page, { fake, userDataDir, provider: STOP_TURN_PROVIDER, model: QUEUE_TURN_MODEL });
+        tabs.push(escape.tabId);
+        const rondaEscape = await page.evaluate((id) => {
+          const state = window.__mageDev.store.getState();
+          window.__vgSendEscape = state.sendMessageToTab(id, 'hola');
+          const sesionAlPulsar = window.__mageDev.store.getState().sessionIdByChat[id] ?? null;
+          const inicio = performance.now();
+          window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true }));
+          return { sesionAlPulsar, parandoTrasPulsar: window.__mageDev.store.getState().stoppingByChat[id] === true, inicio };
+        }, escape.tabId);
+        await waitForStop(escape.tabId);
+        const trasEscape = await readTurn(escape.tabId);
+        await page.evaluate(() => window.__vgSendEscape);
+
+        const boton = await openRuntimeTab(page, { fake, userDataDir, provider: STOP_TURN_PROVIDER, model: QUEUE_TURN_MODEL });
+        tabs.push(boton.tabId);
+        await page.evaluate(({ id, cwd }) => window.__mageDev.store.getState().setActiveCwd(cwd, id), { id: boton.tabId, cwd: folder });
+        await page.evaluate((id) => { window.__vgSendButton = window.__mageDev.store.getState().sendMessageToTab(id, 'hola'); }, boton.tabId);
+        await page.locator(TRUST_DIALOG).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const antesDelBoton = { ...(await readTurn(boton.tabId)), botonVisible: (await page.locator(stopButton).count()) === 1 };
+        await page.locator(stopButton).evaluate((node) => node.click());
+        const trasElBoton = await page.evaluate((selector) => {
+          const node = document.querySelector(selector);
+          return { texto: node?.textContent?.trim() ?? null, deshabilitado: node?.disabled ?? null, marca: node?.getAttribute('data-stopping') ?? null };
+        }, stopButton);
+        await page.getByRole('button', { name: ui('dialogs.trustFolder.trust') }).click();
+        await waitForStop(boton.tabId);
+        const trasBoton = await readTurn(boton.tabId);
+        await page.evaluate(() => window.__vgSendButton);
+
+        const MAX_STOP_MS = 5000;
+        const msHastaParar = Math.round(await page.evaluate((inicio) => performance.now() - inicio, rondaEscape.inicio));
+        const cortado = (turno) => !turno.respuesta.includes('diez') && turno.estado === 'idle' && !turno.parando;
+        const ok =
+          rondaEscape.sesionAlPulsar === null && rondaEscape.parandoTrasPulsar && cortado(trasEscape) && msHastaParar < MAX_STOP_MS &&
+          antesDelBoton.sesion === null && antesDelBoton.estado === 'streaming' && antesDelBoton.botonVisible &&
+          trasElBoton.texto === ui('prompt.stop.stopping') && trasElBoton.deshabilitado === true && trasElBoton.marca === 'true' && cortado(trasBoton);
+        return { ok, detail: JSON.stringify({ rondaEscape, trasEscape, msHastaParar, antesDelBoton, trasElBoton, trasBoton, peticionesAlFalso: fake.stats.completions }) };
+      } finally {
+        await page.evaluate(async ({ ids, cwd }) => {
+          const state = window.__mageDev.store.getState();
+          for (const id of ids) { state.setDraft(id, null); await state.closeTab(id); }
+          await state.revokeTrustedFolder(cwd);
+        }, { ids: tabs, cwd: folder });
+        await page.evaluate((id) => window.__mageDev.store.getState().removeCustomProvider(id), STOP_TURN_PROVIDER.id);
+        await fake.close();
+        // Windows no suelta la carpeta hasta que el proceso que la tenía de cwd acaba de cerrarse.
+        fs.rmSync(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 });
+      }
+    },
+  },
+  {
     // La cola vive en main. Un turno del runtime propio contra el servidor falso (escenario `cola`, ~4 s,
     // sin CLI ni cuota) y, con el en marcha, tres envios por la accion del store (nunca Enter en el prompt): esperan en
     // main, quitar y editar (en la fila) van a main, y al acabar sale UNO como turno propio. Cierra su pestaña y borra su
@@ -20680,6 +20753,7 @@ async function measureTabContextMenuClamp(page) {
 const QUEUE_TURN_PROVIDER = { id: 'custom:vg-cola', label: 'VG cola' };
 const QUEUE_TURN_MODEL = 'fake:cola';
 const ESCAPE_TURN_PROVIDER = { id: 'custom:vg-escape', label: 'VG escape' };
+const STOP_TURN_PROVIDER = { id: 'custom:vg-parar', label: 'VG parar' };
 
 // Proveedor del usuario hacia el servidor falso y pestaña nueva en un borrador (confianza automatica).
 // El runtime lee los proveedores del DISCO: se espera a que el guardado llegue.
