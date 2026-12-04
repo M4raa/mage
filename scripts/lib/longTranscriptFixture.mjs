@@ -56,6 +56,47 @@ export function buildLongTranscript({ sessionId, cwd, blocks, startMs }) {
   return Array.from({ length: blocks }, (_, index) => lineAt(index, { sessionId, cwd, blocks, startMs }));
 }
 
+// Salida de herramienta de cada vuelta: unas decenas de lineas, como un `ls` o un test corto.
+const TOOL_OUTPUT = Array.from({ length: 40 }, (_, line) => `src/fichero-${line}.ts  ${'x'.repeat(30)}`).join('\n');
+const TOOL_LINES_PER_TURN = 4;
+
+// Una vuelta con herramienta, con la forma de una transcripcion de Claude Code: pregunta, asistente con texto y
+// `tool_use`, el `tool_result` como mensaje de usuario y la respuesta final.
+function toolTurnLines(turn, { sessionId, cwd, startMs }) {
+  const base = turn * TOOL_LINES_PER_TURN;
+  const toolId = `toolu_vg${String(turn).padStart(8, '0')}`;
+  const messages = [
+    { type: 'user', message: { role: 'user', content: turn === 0 ? 'VG-S5 · conversación grande' : `Pregunta ${turn}: ${PARAGRAPH}` } },
+    { type: 'assistant', message: { role: 'assistant', model: MODEL, content: [{ type: 'text', text: `Miro ${turn}.` }, { type: 'tool_use', id: toolId, name: 'Bash', input: { command: `ls src/${turn}` } }], usage: FAKE_USAGE } },
+    { type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: toolId, content: TOOL_OUTPUT }] } },
+    { type: 'assistant', message: { role: 'assistant', model: MODEL, content: [{ type: 'text', text: `Respuesta ${turn}: ${PARAGRAPH}` }], usage: FAKE_USAGE } },
+  ];
+  return messages.map((line, offset) => JSON.stringify({
+    ...line,
+    uuid: uuidOf(base + offset),
+    parentUuid: base + offset === 0 ? null : uuidOf(base + offset - 1),
+    isSidechain: false,
+    timestamp: new Date(startMs + (base + offset) * LINE_STEP_MS).toISOString(),
+    sessionId,
+    cwd,
+  }));
+}
+
+// Conversacion grande de Claude con herramientas: `turns` vueltas de cuatro lineas cada una.
+export function buildToolTranscript({ sessionId, cwd, turns, startMs = START_MS }) {
+  if (!Number.isInteger(turns) || turns <= 0) throw new Error(`turns debe ser un entero mayor que 0: ${JSON.stringify(turns)}`);
+  return Array.from({ length: turns }, (_, turn) => toolTurnLines(turn, { sessionId, cwd, startMs })).flat();
+}
+
+// Escribe la conversacion grande en `<accountDir>/projects/<cwd codificado>/<sessionId>.jsonl`.
+export function writeToolTranscript(accountDir, { sessionId, cwd, turns }) {
+  const dir = path.join(accountDir, 'projects', encodeProjectFolderName(cwd));
+  fs.mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, `${sessionId}.jsonl`);
+  fs.writeFileSync(file, `${buildToolTranscript({ sessionId, cwd, turns }).join('\n')}\n`, 'utf-8');
+  return file;
+}
+
 // Escribe la transcripcion bajo el userData del perfil aislado y crea `cwd` si no existe.
 export function writeLongTranscript(userDataDir, { cwd, blocks }) {
   fs.mkdirSync(cwd, { recursive: true });

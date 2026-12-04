@@ -23,6 +23,9 @@ import { execFile, spawn, spawnSync, type ChildProcessWithoutNullStreams } from 
 import {
   appendFileSync,
   chmodSync,
+  closeSync,
+  openSync,
+  readSync,
   accessSync,
   constants as fsConstants,
   copyFileSync,
@@ -265,6 +268,7 @@ import { LoginStatusTracker } from './accounts/loginStatusTracker';
 import { refreshAccountLogin } from './accounts/refreshAccountLogin';
 import { DebugWindowController } from './debug/debugWindow';
 import { TranscriptService, type BranchReadOptions } from './transcripts/transcriptService';
+import { deliveryBatches, readTranscriptTail, type TailReadDeps } from './transcripts/transcriptDelivery';
 import { resolveSubagentTranscriptPath, resolveTranscriptPath } from './transcripts/transcriptPath';
 import { MemoryService, resolveMemoryDir } from './memory/memoryService';
 import { WorkspaceStore } from './state/workspaceStore';
@@ -1640,6 +1644,21 @@ const transcriptService = new TranscriptService({
 });
 // Un AbortController por transcriptId en curso; se limpia solo al terminar o al cancelar.
 const openTranscriptControllers = new Map<string, AbortController>();
+
+// Lectura de un tramo del fichero para la cola de una transcripción grande (solo `.jsonl` de Claude, nunca un rollout).
+const transcriptTailDeps: TailReadDeps = {
+  sizeOf: (path) => (existsSync(path) ? statSync(path).size : -1),
+  readRange: (path, start, end) => {
+    const fd = openSync(path, 'r');
+    try {
+      const buffer = Buffer.alloc(end - start);
+      const read = readSync(fd, buffer, 0, buffer.length, start);
+      return buffer.subarray(0, read);
+    } finally {
+      closeSync(fd);
+    }
+  },
+};
 
 // Servicio de memoria: lee los .md de <cuenta>/projects/<cwd-encoded>/memory/; el parseo vive en el renderer (memoryView.ts).
 const memoryService = new MemoryService({
@@ -3734,6 +3753,65 @@ function branchOptions(sessionId: string, transcriptId: string): BranchReadOptio
   };
 }
 
+// Lecturas que esperan a que el renderer pida lo anterior a la cola (`continueTranscript`).
+const transcriptContinuations = new Map<string, () => void>();
+
+interface TranscriptDelivery {
+  readonly sender: Electron.WebContents;
+  readonly transcriptId: string;
+  readonly signal: AbortSignal;
+}
+
+// Envía los lotes de una lectura; tras la primera (la cola) espera a que el renderer pida el resto, o a que se cancele.
+// La espera se registra en el mismo turno en que sale la cola, así que la petición nunca llega antes que ella.
+async function sendTranscriptParts(delivery: TranscriptDelivery, parts: readonly TranscriptBatch[]): Promise<void> {
+  const { sender, transcriptId, signal } = delivery;
+  for (const [index, part] of parts.entries()) {
+    if (index > 0 && !(await waitForTranscriptContinue(transcriptId, signal))) return;
+    if (sender.isDestroyed()) return;
+    sender.send(TRANSCRIPT_BATCH_CHANNEL, { transcriptId, batch: part });
+  }
+}
+
+// Al abrir desde el principio la conversación principal de Claude, su cola sale leyendo solo el final del fichero, antes
+// que la lectura entera (ver transcriptDelivery.ts). Devuelve la espera a que el renderer pida la rama entera, ya
+// registrada (la petición puede llegar mientras main aún la lee); null si no envió cola.
+async function sendBranchTail(delivery: TranscriptDelivery, source: TranscriptSource, params: OpenTranscriptParams): Promise<{ readonly continued: Promise<boolean> } | null> {
+  if (source.kind !== 'file' || !source.activeBranch || (params.resumeFrom?.bytesRead ?? 0) !== 0) return null;
+  const { pendingCutUuid } = branchOptions(params.sessionId, delivery.transcriptId);
+  let tail: TranscriptBatch | null;
+  try {
+    tail = await readTranscriptTail(transcriptTailDeps, source.filePath, pendingCutUuid === undefined ? {} : { pendingCutUuid });
+  } catch (err) {
+    // Sin cola (p. ej. un corte pendiente que el tramo no contiene) se lee entera como siempre: más lento, no peor.
+    mainLog('warn', 'No se pudo leer la cola de la transcripcion; se lee entera', { transcriptId: delivery.transcriptId, error: renderForLog(localizedFromError(err)) });
+    return null;
+  }
+  if (tail === null || delivery.signal.aborted || delivery.sender.isDestroyed()) return null;
+  delivery.sender.send(TRANSCRIPT_BATCH_CHANNEL, { transcriptId: delivery.transcriptId, batch: tail });
+  return { continued: waitForTranscriptContinue(delivery.transcriptId, delivery.signal) };
+}
+
+// true cuando el renderer lo pide; false si la lectura se cancela antes.
+function waitForTranscriptContinue(transcriptId: string, signal: AbortSignal): Promise<boolean> {
+  return new Promise((resolve) => {
+    if (signal.aborted) {
+      resolve(false);
+      return;
+    }
+    const onAbort = (): void => {
+      transcriptContinuations.delete(transcriptId);
+      resolve(false);
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+    transcriptContinuations.set(transcriptId, () => {
+      signal.removeEventListener('abort', onAbort);
+      transcriptContinuations.delete(transcriptId);
+      resolve(true);
+    });
+  });
+}
+
 // Abre en streaming y empuja lotes por TRANSCRIPT_BATCH_CHANNEL sin bloquear el invoke.
 function streamTranscript(sender: Electron.WebContents, transcriptId: string, params: OpenTranscriptParams): void {
   const source = resolveTranscriptSource(params);
@@ -3750,10 +3828,17 @@ function streamTranscript(sender: Electron.WebContents, transcriptId: string, pa
       if (source.kind === 'codexTurns') batches = codexTurnsBatches(() => codexThreadTurnsList({ spawnProbe: codexAccountProbeDeps().spawnProbe, timeoutMs: CLI_PROBE_TIMEOUT_MS }, source.home, source.threadId));
       else if (source.activeBranch) batches = transcriptService.openBranchStream(source.filePath, controller.signal, params.resumeFrom, branchOptions(params.sessionId, transcriptId));
       else batches = transcriptService.openStream(source.filePath, controller.signal, params.resumeFrom, source.adapt);
+      const delivery: TranscriptDelivery = { sender, transcriptId, signal: controller.signal };
+      const tail = await sendBranchTail(delivery, source, params);
+      let first = true;
       for await (const batch of batches) {
         if (sender.isDestroyed()) break;
         touchedPaths.recordBatch(params.cwd, batch);
-        sender.send(TRANSCRIPT_BATCH_CHANNEL, { transcriptId, batch });
+        // Un único lote final desde el principio (o que sustituye) es la transcripción entera: cruza en dos, cola primero.
+        const whole = first && batch.isFinal && (batch.reset === true || (params.resumeFrom?.bytesRead ?? 0) === 0);
+        first = false;
+        if (tail === null) await sendTranscriptParts(delivery, deliveryBatches(batch, whole));
+        else if (await tail.continued) await sendTranscriptParts(delivery, [{ ...batch, reset: true }]);
       }
     } catch (err) {
       const error = localizedFromError(err);
@@ -3848,6 +3933,9 @@ function registerTranscriptIpc2(deps: IpcDependencies): void {
   ipcMain.handle(IpcChannel.TranscriptCancel, (_e, transcriptId: string) => {
     openTranscriptControllers.get(transcriptId)?.abort();
     openTranscriptControllers.delete(transcriptId);
+  });
+  ipcMain.handle(IpcChannel.TranscriptContinue, (_e, transcriptId: string) => {
+    transcriptContinuations.get(transcriptId)?.();
   });
   // Memoria del proyecto: lee los .md crudos de <cuenta>/projects/<cwd-encoded>/memory/ (solo bajo
   // <cuenta>/projects, como las transcripciones). Son ficheros de KB: lectura sincrona y respuesta directa.
