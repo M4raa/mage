@@ -8,7 +8,7 @@ import { Icon } from './Icon';
 import { MENTION_KIND_ICON } from './MentionPopover';
 import { UsePathButton } from './UsePathButton';
 
-// Fichas de los ficheros mencionados con `@` (Q06), en la fila de los adjuntos.
+// Fichas de los ficheros mencionados con `@`, en la fila de los adjuntos.
 
 const THUMB_PX = 20;
 const TOOLTIP_HEAD_MAX_LINES = 6;

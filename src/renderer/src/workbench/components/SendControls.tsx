@@ -9,7 +9,7 @@ import { Icon } from './Icon';
 import { AnimatedGlyph } from './AnimatedIcon';
 import { useT } from '../../i18n/uiLanguage';
 
-// Controles de envío de la barra (G-U1, F4.1): sin turno, el ⏎ de siempre; con turno, «Parar» y el botón
+// Controles de envío de la barra: sin turno, el ⏎ de siempre; con turno, «Parar» y el botón
 // dividido «A la cola ▾ Enviar ahora». La decisión de a dónde va el mensaje es de main: aquí solo se elige el modo.
 export interface SendControlsProps {
   readonly running: boolean;
@@ -34,7 +34,7 @@ export function SendControls(props: SendControlsProps): React.JSX.Element {
   );
 }
 
-// Parar la acción en curso (B3): interrumpe el turno (control_request interrupt). El CLI
+// Parar la acción en curso: interrumpe el turno (control_request interrupt). El CLI
 // cierra el turno con su `result` y el chat vuelve a 'idle'.
 function StopButton({ onInterrupt }: { readonly onInterrupt: () => void }): React.JSX.Element {
   const t = useT();
@@ -50,7 +50,7 @@ function StopButton({ onInterrupt }: { readonly onInterrupt: () => void }): Reac
   );
 }
 
-// #24: era un ⏎ decorativo. Ahora envía con la MISMA acción que Enter (sendFromButton).
+// Envía con la misma acción que Enter (sendFromButton).
 function SendButton({ canSend, onSend }: { readonly canSend: boolean; readonly onSend: () => void }): React.JSX.Element {
   const t = useT();
   // Sube el contador en cada envío: relanza el «salto» del glifo.

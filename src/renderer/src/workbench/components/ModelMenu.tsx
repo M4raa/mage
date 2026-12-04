@@ -11,7 +11,7 @@ import { useT } from '../../i18n/uiLanguage';
 import { Icon } from './Icon';
 import { MENU_ITEM_CLASS, MENU_PANEL_CLASS } from './menuSkin';
 
-// Selector de modelo con el esfuerzo DENTRO (B1, como en Claude Desktop): un chip «Opus 5.5 Alto» que abre
+// Selector de modelo con el esfuerzo dentro: un chip «Opus 5.5 Alto» que abre
 // los modelos más nuevos de cada familia, y debajo, dos submenús: «Esfuerzo» y «Más modelos».
 
 export interface ModelMenuEffort {
