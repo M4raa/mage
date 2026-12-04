@@ -27,7 +27,7 @@ export const PERSISTED_TAB_SCHEMA = z.object({
   // Config dir de la ultima sesion. Ausente en pestañas nunca arrancadas.
   resolvedConfigDir: z.string().optional(),
   sessionId: z.string().optional(), // presente solo si la sesion llego a crearse (permite --resume)
-  effort: z.string().optional(), // nivel --effort (M2.4)
+  effort: z.string().optional(), // nivel --effort
   ultracode: z.boolean().optional(), // Ultracode (solo Claude), de arranque
   maxBudgetUsdCents: z.number().int().positive().optional(), // tope --max-budget-usd, centavos enteros
   // `.catch(undefined)`: un modo que esta versión no conoce no tumba la restauración del workspace entero.

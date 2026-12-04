@@ -15,7 +15,7 @@ import {
   type ZoneState,
 } from './panelLayout';
 
-// Fixtures minimas de test: paneles de mentira, ajenos al catalogo real (§4.1) para que estos tests
+// Fixtures minimas de test: paneles de mentira, ajenos al catálogo real, para que estos tests
 // de logica pura no se acoplen a como evolucione el catalogo de producto. Solo se necesitan los tres
 // campos que reconcileLayoutWithRegistry realmente mira (id/defaultAnchor/defaultZone) — el registro
 // real del renderer (PanelDefinition, con title/icon/render) es un superset estructural de esto.
