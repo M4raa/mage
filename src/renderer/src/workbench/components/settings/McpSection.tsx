@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useWorkbenchStore } from '../../workbenchStore';
 import { useSharedConfigStore } from '../../sharedConfigStore';
 import { useMcpStore } from '../../mcpStore';
@@ -8,6 +8,8 @@ import { McpExtensionsTab } from './McpExtensionsTab';
 import { McpServersTab } from './McpServersTab';
 import { McpMageGroup } from './McpMageGroup';
 import { MetaChip } from './McpRow';
+import { NothingForProvider, useProviderFilter } from './ProviderFilterBar';
+import { mcpRowMatchesFilter, showsProvider } from './providerFilterModel';
 import { useMcpRows } from './useMcpRows';
 import { useT } from '../../../i18n/uiLanguage';
 
@@ -28,8 +30,12 @@ export function McpSection(): React.JSX.Element {
   const loadExtensions = useMcpStore((s) => s.loadExtensions);
   const loadShared = useSharedConfigStore((s) => s.load);
   const extensionCount = useMcpStore((s) => s.extensions?.extensions.length ?? 0);
-  const { statuses, table, servers } = useMcpRows();
-  const counts = mcpTabCounts(table, extensionCount);
+  const { statuses, table: allRows, servers: allServers } = useMcpRows();
+  const filter = useProviderFilter();
+  const table = useMemo(() => allRows.filter((row) => mcpRowMatchesFilter(filter, row)), [allRows, filter]);
+  const servers = useMemo(() => allServers.filter((row) => mcpRowMatchesFilter(filter, row)), [allServers, filter]);
+  const claudeShown = showsProvider(filter, 'claude');
+  const counts = mcpTabCounts(table, claudeShown ? extensionCount : 0);
   const [tab, setTab] = useState<TabId>('servers');
   const t = useT();
   const activeTab = TABS.find((item) => item.id === tab);
@@ -63,9 +69,9 @@ export function McpSection(): React.JSX.Element {
         ))}
       </div>
       <div role="tabpanel" aria-label={activeTab === undefined ? undefined : t(activeTab.label)} className="flex flex-col gap-[12px]">
-        {tab === 'servers' && <McpServersTab rows={servers} />}
-        {tab === 'connectors' && <McpConnectorsTab statuses={statuses} />}
-        {tab === 'extensions' && <McpExtensionsTab />}
+        {tab === 'servers' && <McpServersTab rows={servers} filter={filter} />}
+        {tab === 'connectors' && <McpConnectorsTab statuses={statuses} filter={filter} />}
+        {tab === 'extensions' && (claudeShown ? <McpExtensionsTab /> : <NothingForProvider filter={filter} />)}
       </div>
     </div>
   );

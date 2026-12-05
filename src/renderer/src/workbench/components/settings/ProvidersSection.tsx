@@ -26,6 +26,8 @@ import {
 import { useT } from '../../../i18n/uiLanguage';
 import { useWorkbenchStore } from '../../workbenchStore';
 import { ProviderLogo } from '../ProviderLogo';
+import { nothingForProviderText, useProviderFilter } from './ProviderFilterBar';
+import { filterByProvider, showsProvider } from './providerFilterModel';
 import { ProviderCliDetail } from './ProviderCliDetail';
 import { ProviderEndpointForm } from './ProviderEndpointForm';
 import {
@@ -169,11 +171,14 @@ export function ProvidersSection(): React.JSX.Element {
   const setToolAccess = useWorkbenchStore((s) => s.setRuntimeToolAccess);
   const probes = useProviderProbeStore((s) => s.probes);
   const entries = useMemo(() => providerEntries(customProviders), [customProviders]);
-  const listed = entries.filter((entry) => isProviderListed(entry, probes[entry.id] ?? null));
-  const spec = providerListSpec({
+  const filter = useProviderFilter();
+  const listed = filterByProvider(entries.filter((entry) => isProviderListed(entry, probes[entry.id] ?? null)), filter, (entry) => entry.id);
+  const base = providerListSpec({
     entries: listed, customProviders, probes, defaults, toolAccess, claudePermission, codexProfiles,
     saveProvider, removeProvider, setDefaultModel, setToolAccess, t,
   });
+  // Con «Otros» y sin endpoints vale el vacío de siempre, que explica cómo añadir uno.
+  const spec = filter === 'all' || filter === 'other' || listed.length > 0 ? base : { ...base, empty: { title: nothingForProviderText(t, filter) } };
   // `data-providers-probing`: mientras algún proveedor sigue sondeándose (o aún no se ha lanzado), la lista puede
   // cambiar —un CLI que no está se esconde al resolverse—; verify:gui espera a que valga «false» para medir.
   const probing = entries.some((entry) => probes[entry.id] === undefined || probes[entry.id]?.loading === true);
@@ -182,7 +187,7 @@ export function ProvidersSection(): React.JSX.Element {
       <div data-providers-probing={probing ? 'true' : 'false'}>
         <RecordList spec={spec} />
       </div>
-      <RuntimeShellGroup />
+      {showsProvider(filter, 'other') && <RuntimeShellGroup />}
     </SettingsPage>
   );
 }

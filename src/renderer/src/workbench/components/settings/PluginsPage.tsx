@@ -8,6 +8,9 @@ import { describeError } from '../../describeError';
 import type { Account } from '../../types';
 import { accountChoice, useClaudeAccountChoice, type CapabilityChoice } from './useClaudeAccountChoice';
 import { CatalogList } from './CatalogList';
+import { ProviderPluginsGroup } from './ProviderCapabilityGroups';
+import { NothingForProvider, useProviderFilter } from './ProviderFilterBar';
+import { showsProvider } from './providerFilterModel';
 import {
   ALL_CATEGORIES,
   canUninstall,
@@ -455,24 +458,43 @@ function PluginTabs({ tab, onTab, counts }: { readonly tab: PluginTab; readonly 
   );
 }
 
-export function PluginsPage(): React.JSX.Element {
+// Los plugins de Claude: instalados y «Descubrir», con los gestores de su CLI.
+function ClaudePlugins(): React.JSX.Element {
   const t = useT();
   const { accounts, accountDir, setAccountDir } = useClaudeAccountChoice();
   const [tab, setTab] = useState<PluginTab>('mine');
   const data = usePluginData(accountDir);
   const action = usePluginAction(accountDir, data.reload);
-  if (accountDir === null) return <SettingsPage wide><p className="text-ui-lg text-mg-muted">{t('capabilities.noClaudeAccounts')}</p></SettingsPage>;
+  if (accountDir === null) return <p className="text-ui-lg text-mg-muted">{t('capabilities.noClaudeAccounts')}</p>;
   const counts = { mine: data.overview?.plugins.length ?? null, discover: data.catalog?.plugins.length ?? null };
   const tabProps: TabProps = { accounts, accountDir, onAccount: setAccountDir, data, action };
   return (
-    <SettingsPage wide>
-      <div data-capabilities-page="plugins" className="flex flex-col gap-[10px]">
-        <PluginTabs tab={tab} onTab={setTab} counts={counts} />
-        <ActionNotice busy={action.busy} notice={action.notice} />
-        <div role="tabpanel" className="flex flex-col gap-[10px]">
-          {tab === 'mine' ? <InstalledTab {...tabProps} /> : <DiscoverTab {...tabProps} />}
-        </div>
+    <div data-capabilities-page="plugins" className="flex flex-col gap-[10px]">
+      <PluginTabs tab={tab} onTab={setTab} counts={counts} />
+      <ActionNotice busy={action.busy} notice={action.notice} />
+      <div role="tabpanel" className="flex flex-col gap-[10px]">
+        {tab === 'mine' ? <InstalledTab {...tabProps} /> : <DiscoverTab {...tabProps} />}
       </div>
+    </div>
+  );
+}
+
+// Cada proveedor muestra SOLO sus plugins, en su formato: Claude como siempre y Codex y Gemini en solo lectura. Con «Todos» salen
+// uno debajo de otro con su título, nunca mezclados en una lista.
+export function PluginsPage(): React.JSX.Element {
+  const filter = useProviderFilter();
+  const all = filter === 'all';
+  return (
+    <SettingsPage wide>
+      {filter === 'other' && <NothingForProvider filter={filter} />}
+      {showsProvider(filter, 'claude') && (
+        <div data-plugins-provider="claude" className="flex flex-col gap-[6px]">
+          {all && <h3 className="text-ui-base font-medium text-mg-ter">Claude</h3>}
+          <ClaudePlugins />
+        </div>
+      )}
+      {showsProvider(filter, 'codex') && <ProviderPluginsGroup provider="codex" />}
+      {showsProvider(filter, 'agy') && <ProviderPluginsGroup provider="agy" />}
     </SettingsPage>
   );
 }

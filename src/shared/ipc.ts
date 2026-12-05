@@ -25,6 +25,7 @@ import type { StatusInfo } from './status';
 import type { TranscriptBatch, TranscriptTailPosition } from './transcripts';
 import type { MemoryFile } from './memory';
 import type { CapabilitiesOverview, PluginActionParams, PluginCatalogView, SkillFileParams, SkillFileView, SkillUninstallParams, SkillUninstallResult } from './capabilities';
+import type { CachedProviderPlugins, ProviderAccountParams, ProviderHooksView, ProviderPluginView, ProviderSkillView } from './providerCapabilities';
 import type { ContentSearchEvent, ContentSearchParams } from './conversationSearch';
 import type { ConversationSummary, DeleteConversationParams, MigrateConversationParams, MigrateConversationResult, MigrationEstimate, MoveConversationParams, MoveConversationResult } from './conversations';
 import type { PersistedWorkspace } from './state';
@@ -320,6 +321,10 @@ export const IpcChannel = {
   LibraryApply: 'library:apply',
   CapabilitiesOverview: 'capabilities:overview',
   CapabilitiesPluginCatalog: 'capabilities:pluginCatalog',
+  CapabilitiesProviderPlugins: 'capabilities:providerPlugins',
+  CapabilitiesProviderPluginsCached: 'capabilities:providerPluginsCached',
+  CapabilitiesProviderHooks: 'capabilities:providerHooks',
+  CapabilitiesProviderSkills: 'capabilities:providerSkills',
   CapabilitiesPluginAction: 'capabilities:pluginAction',
   CapabilitiesSkillFile: 'capabilities:skillFile',
   CapabilitiesUninstallSkill: 'capabilities:uninstallSkill',
@@ -1441,6 +1446,13 @@ export interface MageApi {
   libraryApply(params: LibraryApplyParams): Promise<LibraryActionResult>;
   capabilitiesOverview(accountDir: string): Promise<CapabilitiesOverview>;
   capabilitiesPluginCatalog(accountDir: string): Promise<PluginCatalogView>;
+  // Plugins y hooks de una cuenta de Codex o agy, en solo lectura (cada uno en su formato, sin traducir).
+  capabilitiesProviderPlugins(params: ProviderAccountParams): Promise<readonly ProviderPluginView[]>;
+  // La última lista de plugins buena de esa cuenta de Codex, leída del disco al instante; null si aún no hay ninguna.
+  capabilitiesProviderPluginsCached(params: ProviderAccountParams): Promise<CachedProviderPlugins | null>;
+  capabilitiesProviderHooks(params: ProviderAccountParams): Promise<ProviderHooksView>;
+  // Las skills de una cuenta de Codex (`<CODEX_HOME>/skills`), en solo lectura.
+  capabilitiesProviderSkills(params: ProviderAccountParams): Promise<readonly ProviderSkillView[]>;
   capabilitiesPluginAction(params: PluginActionParams): Promise<void>;
   capabilitiesSkillFile(params: SkillFileParams): Promise<SkillFileView>;
   // Borra la carpeta de una skill propia o de proyecto (nunca la de una organización ni la de un plugin). No se puede deshacer.

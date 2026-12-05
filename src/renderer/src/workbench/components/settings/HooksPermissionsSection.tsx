@@ -9,6 +9,9 @@ import { useWorkbenchStore } from '../../workbenchStore';
 import { HostClientsTab, useHostClients } from './HostClientsList';
 import { hookListSpec } from './PermissionHooksList';
 import { ruleListSpec } from './PermissionRulesList';
+import { ProviderHooksGroup } from './ProviderCapabilityGroups';
+import { NothingForProvider, useProviderFilter } from './ProviderFilterBar';
+import { showsProvider } from './providerFilterModel';
 import { buildHookRecords, buildRuleRecords, conversationChoices, ruleItems } from './permissionsView';
 import { RecordList, type RecordListState } from './RecordList';
 import { Note, SettingsPage, SwitchField } from './SettingsKit';
@@ -158,18 +161,26 @@ export function HooksPermissionsSection(): React.JSX.Element {
   );
   const hookRecords = useMemo(() => buildHookRecords({ effective: effective.settings?.hooks ?? [], common: common.parsed?.hooks ?? [] }), [effective.settings, common.parsed]);
   const state = commonListState(t, common);
-  const counts = { rules: ruleRecords.length, hooks: hookRecords.length, clients: clients.loaded ? clients.clients.length : null };
+  const filter = useProviderFilter();
+  // Las reglas son de Claude (lo del CLI y el fichero común) y los hooks, de cada proveedor en su formato (Claude aquí; Codex y
+  // Gemini, en solo lectura, en sus grupos); los clientes del host son comunes y salen siempre.
+  const claudeShown = showsProvider(filter, 'claude');
+  const counts = { rules: claudeShown ? ruleRecords.length : 0, hooks: claudeShown ? hookRecords.length : 0, clients: clients.loaded ? clients.clients.length : null };
+  const nothingToShow = tab === 'rules' ? !claudeShown : tab === 'hooks' && filter === 'other';
   const rulesSpec = ruleListSpec({ t, items: ruleItems(ruleRecords, grouped), state, head: <GroupToggle grouped={grouped} onChange={setGrouped} />, onRetry: common.reload });
   const hooksSpec = hookListSpec({ t, hooks: hookRecords, state, onRetry: common.reload });
   return (
     <SettingsPage wide>
       <div data-permissions-page="true" className="flex flex-col gap-[10px]">
-        {tab !== 'clients' && <ConversationPicker options={choices.options} selectedId={choices.selectedId} onChange={setChosenId} />}
+        {tab !== 'clients' && claudeShown && <ConversationPicker options={choices.options} selectedId={choices.selectedId} onChange={setChosenId} />}
         <PermissionTabs tab={tab} onTab={setTab} counts={counts} />
         <div role="tabpanel" className="flex flex-col gap-[10px]">
-          {tab !== 'clients' && <EffectiveNotes conversation={conversation} effective={effective} />}
-          {tab === 'rules' && <RecordList spec={rulesSpec} />}
-          {tab === 'hooks' && <RecordList spec={hooksSpec} />}
+          {nothingToShow && <NothingForProvider filter={filter} />}
+          {tab !== 'clients' && claudeShown && <EffectiveNotes conversation={conversation} effective={effective} />}
+          {tab === 'rules' && claudeShown && <RecordList spec={rulesSpec} />}
+          {tab === 'hooks' && claudeShown && <RecordList spec={hooksSpec} />}
+          {tab === 'hooks' && showsProvider(filter, 'codex') && <ProviderHooksGroup provider="codex" />}
+          {tab === 'hooks' && showsProvider(filter, 'agy') && <ProviderHooksGroup provider="agy" />}
           {tab === 'clients' && <HostClientsTab data={clients} />}
         </div>
       </div>
