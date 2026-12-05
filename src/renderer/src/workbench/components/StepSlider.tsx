@@ -30,8 +30,8 @@ export interface StepSliderProps {
   readonly chipSizers?: readonly string[];
   // Titulo del popover: «Esfuerzo Alto», «Modo Manual».
   readonly heading: string;
-  // Etiquetas de los dos extremos de la escala.
-  readonly endLabels: readonly [string, string];
+  // Etiquetas de los dos extremos de la escala (el esfuerzo); sin ellas, solo los pasos.
+  readonly endLabels?: readonly [string, string];
   readonly tip?: string;
   // Una linea corta fija bajo el deslizador (p. ej. «se aplica al reabrir»).
   readonly note?: string;
@@ -169,11 +169,13 @@ export function StepSlider({
                     ))}
                   </div>
                 </div>
-                <div className="mt-[6px] flex justify-between text-ui-sm text-mg-muted">
-                  <span>{endLabels[0]}</span>
-                  <span>{endLabels[1]}</span>
-                </div>
-                {note !== undefined && <div className="mt-[8px] text-ui-sm leading-[1.4] text-mg-ter">{note}</div>}
+                {endLabels !== undefined && (
+                  <div className="mt-[6px] flex justify-between text-ui-sm text-mg-muted">
+                    <span>{endLabels[0]}</span>
+                    <span>{endLabels[1]}</span>
+                  </div>
+                )}
+                {note !== undefined && <div data-step-slider-note="true" className="mt-[8px] text-ui-sm leading-[1.4] text-mg-ter">{note}</div>}
               </motion.div>
             </>
           )}

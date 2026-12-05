@@ -15,14 +15,7 @@ import {
   type ApiKeyUpdate,
   type ProviderEntry,
 } from '../../models';
-import {
-  CODEX_BUILTIN_PROFILES,
-  agyPermissionSteps,
-  codexPermissionSteps,
-  defaultPermissionModeAccountLabel,
-  effortStepLabel,
-  permissionModeLabel,
-} from '../../stepSliderModel';
+import { defaultPermissionModeAccountLabel, effortStepLabel, permissionModeLabelFor } from '../../stepSliderModel';
 import { useT } from '../../../i18n/uiLanguage';
 import { useWorkbenchStore } from '../../workbenchStore';
 import { ProviderLogo } from '../ProviderLogo';
@@ -53,7 +46,6 @@ interface ProviderListDeps {
   readonly defaults: Readonly<Record<string, string>>;
   readonly toolAccess: Readonly<Record<string, readonly ToolAccessRule[]>>;
   readonly claudePermission: DefaultPermissionMode;
-  readonly codexProfiles: readonly string[] | null;
   readonly saveProvider: (provider: CustomProvider, apiKeyUpdate: ApiKeyUpdate) => Promise<void>;
   readonly removeProvider: (id: string) => void;
   readonly setDefaultModel: (providerId: string, model: string) => void;
@@ -63,11 +55,10 @@ interface ProviderListDeps {
 
 // El permiso con el que arrancan los chats nuevos, tal como lo dice la fila. «Automático» = el de siempre del CLI.
 function permissionLabel(entry: ProviderEntry, deps: ProviderListDeps): string {
-  if (entry.id === 'claude') return deps.claudePermission === '' ? defaultPermissionModeAccountLabel() : permissionModeLabel(deps.claudePermission);
+  if (entry.id === 'claude') return deps.claudePermission === '' ? defaultPermissionModeAccountLabel() : permissionModeLabelFor(entry.id, deps.claudePermission);
   const value = defaultPermissionForProvider(deps.defaults, entry.id);
   if (value === '') return deps.t('settings.providers.automatic');
-  const steps = entry.id === CODEX_PROVIDER_ID ? codexPermissionSteps(deps.codexProfiles ?? CODEX_BUILTIN_PROFILES) : agyPermissionSteps;
-  return steps.find((step) => step.value === value)?.label ?? value;
+  return permissionModeLabelFor(entry.id, value);
 }
 
 function cliRow(entry: ProviderEntry, deps: ProviderListDeps): RecordRowView {
@@ -163,7 +154,6 @@ export function ProvidersSection(): React.JSX.Element {
   const customProviders = useWorkbenchStore((s) => s.settings.customProviders);
   const defaults = useWorkbenchStore((s) => s.settings.defaultModelByProvider);
   const claudePermission = useWorkbenchStore((s) => s.settings.defaultPermissionMode);
-  const codexProfiles = useWorkbenchStore((s) => s.permissionModes?.codex ?? null);
   const saveProvider = useWorkbenchStore((s) => s.saveCustomProvider);
   const removeProvider = useWorkbenchStore((s) => s.removeCustomProvider);
   const toolAccess = useWorkbenchStore((s) => s.settings.runtimeToolAccess);
@@ -174,7 +164,7 @@ export function ProvidersSection(): React.JSX.Element {
   const filter = useProviderFilter();
   const listed = filterByProvider(entries.filter((entry) => isProviderListed(entry, probes[entry.id] ?? null)), filter, (entry) => entry.id);
   const base = providerListSpec({
-    entries: listed, customProviders, probes, defaults, toolAccess, claudePermission, codexProfiles,
+    entries: listed, customProviders, probes, defaults, toolAccess, claudePermission,
     saveProvider, removeProvider, setDefaultModel, setToolAccess, t,
   });
   // Con «Otros» y sin endpoints vale el vacío de siempre, que explica cómo añadir uno.

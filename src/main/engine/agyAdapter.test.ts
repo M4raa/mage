@@ -382,6 +382,30 @@ describe('AgyAdapter: handshake y sesion', () => {
     expect(byMethod(settings, 'session/set_mode')?.params).toEqual({ sessionId: 'sess-1', modeId: 'accept-edits' });
   });
 
+  // Los modos que ofrece agy (los de `session/new`) viajan en el `session_init`: la pestaña ofrece esos y no otros.
+  it('normalize_sessionNewResponse_sessionInitLlevaLosModosDeAgy', () => {
+    const local = new AgyAdapter(deps);
+    const open = initialized(local);
+
+    const [init] = respond(local, open.id, { sessionId: 'sess-1', ...SESSION_SETUP });
+
+    expect(init).toMatchObject({ kind: 'session_init', permissionModes: ['default', 'acceptEdits', 'auto', 'plan'] });
+  });
+
+  // Un modo guardado que agy no ofrece aquí (`auto` sin sandbox de terminal) no se manda a ciegas: arranca en el que
+  // pregunta, y agy lo dice con su `current_mode_update`.
+  it('normalize_modoGuardadoQueAgyNoOfrece_aplicaDefault', () => {
+    const local = new AgyAdapter(deps);
+    const open = initialized(local, { ...launch, permissionMode: 'auto' });
+    const setup = SESSION_SETUP as { readonly modes: { readonly availableModes: readonly Record<string, unknown>[] } };
+    const modes = { ...setup.modes, availableModes: setup.modes.availableModes.filter((mode) => mode.id !== 'auto') };
+
+    const [init] = respond(local, open.id, { sessionId: 'sess-1', ...SESSION_SETUP, modes });
+
+    expect(init).toMatchObject({ kind: 'session_init', permissionModes: ['default', 'acceptEdits', 'plan'] });
+    expect(byMethod(sent(local), 'session/set_mode')?.params).toEqual({ sessionId: 'sess-1', modeId: 'default' });
+  });
+
   // Sin modo elegido la pestaña arranca en el modo que pregunta.
   it('normalize_sessionNewSinModo_aplicaModoDefault', () => {
     const local = new AgyAdapter(deps);

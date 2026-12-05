@@ -15,8 +15,9 @@ describe('noticeTextFor', () => {
     expect(noticeTextFor({ kind: 'compacted', trigger: 'lo-que-sea' })).toContain('manual');
   });
 
-  it('noticeTextFor_modoDePermiso_traduceElVocabulario', () => {
-    expect(noticeTextFor({ kind: 'permission_mode', mode: 'acceptEdits' })).toBe('Modo de permiso: auto-editar');
+  // Con el nombre del modo de su proveedor (el de Claude: «Accept edits»), no con uno inventado por Mage.
+  it('noticeTextFor_modoDePermiso_nombreDelModo', () => {
+    expect(noticeTextFor({ kind: 'permission_mode', mode: 'acceptEdits' })).toBe('Modo de permiso: Aceptar ediciones');
   });
 
   it('noticeTextFor_modoDePermisoDesconocido_pintaElCrudo', () => {

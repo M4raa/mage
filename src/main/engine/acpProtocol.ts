@@ -352,6 +352,22 @@ export interface AcpSessionSetup {
   readonly models: ProviderModel[];
   readonly currentModelId: string | null;
   readonly thoughtLevels: string[] | null;
+  // Los modos que ofrece agy (`modes.availableModes`), con los ids de Mage y en su orden; null = no los dijo.
+  readonly permissionModes: string[] | null;
+}
+
+const ModesSchema = z.object({ availableModes: z.array(z.unknown()) }).passthrough();
+const ModeEntrySchema = z.object({ id: z.string().min(1) }).passthrough();
+
+// Solo los que Mage sabe mandar (`toAcpMode`): uno nuevo de agy se descarta en vez de ofrecer algo que no se puede elegir.
+function permissionModesOf(raw: unknown): string[] | null {
+  const parsed = ModesSchema.safeParse(raw);
+  if (!parsed.success) return null;
+  return parsed.data.availableModes.flatMap((entry) => {
+    const mode = ModeEntrySchema.safeParse(entry);
+    const mageMode = mode.success ? fromAcpMode(mode.data.id) : null;
+    return mageMode !== null && ACP_MODE_BY_MAGE_MODE.has(mageMode) ? [mageMode] : [];
+  });
 }
 
 // Lo que responden `session/new` y `session/load`: el catalogo de modelos (`{modelId, name}`, el id con sufijo de
@@ -365,7 +381,7 @@ export function sessionSetupOf(result: unknown): AcpSessionSetup {
     return entry.success ? [{ id: entry.data.modelId, label: entry.data.name ?? entry.data.modelId }] : [];
   });
   const currentModelId = parsed.success ? (parsed.data.currentModelId ?? null) : null;
-  return { models, currentModelId, thoughtLevels: thoughtLevelsOf(record.configOptions) };
+  return { models, currentModelId, thoughtLevels: thoughtLevelsOf(record.configOptions), permissionModes: permissionModesOf(record.modes) };
 }
 
 // --- Actualizaciones de sesion ---

@@ -2,6 +2,9 @@ import type { MageEvent } from '@shared/events';
 import { rateLimitLineText } from './rateLimit';
 import { renderLocalized } from '@shared/i18n/localizedText';
 import { t } from '../i18n/uiLanguage';
+// El aviso no sabe de qué proveedor es: nombra el modo con el de Claude (o el del perfil de Codex), y uno que Mage no
+// conoce, crudo, en vez de esconder el cambio.
+import { permissionModeLabel } from './stepSliderModel';
 
 // Avisos del propio CLI que van al HILO como línea de sistema tenue, con su texto en castellano.
 //
@@ -55,16 +58,3 @@ export function noticeTextFor(event: MageEvent): string | null {
   }
 }
 
-// Vocabulario de Mage para el modo de permiso. El CLI usa el suyo (`auto`, `plan`...) y puede traer
-// valores que Mage no conoce: entonces se pinta el crudo en vez de esconder el cambio. Guarda la CLAVE.
-const PERMISSION_MODE_LABELS = {
-  default: 'chat.notice.mode.default',
-  acceptEdits: 'chat.notice.mode.acceptEdits',
-  plan: 'chat.notice.mode.plan',
-  auto: 'chat.notice.mode.auto',
-  bypassPermissions: 'chat.notice.mode.bypassPermissions',
-} as const;
-
-function permissionModeLabel(mode: string): string {
-  return Object.hasOwn(PERMISSION_MODE_LABELS, mode) ? t(PERMISSION_MODE_LABELS[mode as keyof typeof PERMISSION_MODE_LABELS]) : mode;
-}

@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { PERMISSION_MODES } from '@shared/ipc';
 import {
   CODEX_DEFAULT_PROFILE,
+  agyPermissionStepsFor,
   defaultModeOf,
+  permissionModeDescriptionFor,
   effectiveCodexMode,
   hasPermissionModes,
   permissionCycleForProvider,
@@ -168,11 +170,54 @@ describe('modos leídos del CLI', () => {
     expect(permissionCycleFor([...CLAUDE, 'review'])).toEqual(['default', 'acceptEdits', 'plan', 'auto', 'bypassPermissions', 'review']);
   });
 
-  it('codexPermissionSteps_perfilesMedidos_conSuEtiqueta', () => {
-    expect(codexPermissionSteps([':read-only', ':workspace', ':danger-full-access']).map((step) => step.label)).toEqual([
-      'Solo lectura', 'Solicitar aprobación', 'Aprobar automáticamente', 'Acceso total', 'Acceso completo',
+  // Los tres modos de Codex 0.164.0 (sus presets Read Only, Default y Full Access, con su explicación): Full Access es
+  // acceso total SIN aprobaciones. Nada de modos que Codex no tiene.
+  it('codexPermissionSteps_perfilesMedidos_losTresModosDeCodexConSuNombreYExplicacion', () => {
+    const steps = codexPermissionSteps([':read-only', ':workspace', ':danger-full-access']);
+
+    expect(steps.map((step) => step.value)).toEqual([':read-only', ':workspace', ':danger-full-access|never']);
+    expect(steps.map((step) => step.label)).toEqual(['Solo lectura', 'Predeterminado', 'Acceso total']);
+    expect(steps.map((step) => step.description)).toEqual([
+      'Codex puede leer los ficheros de la carpeta de trabajo. Pide aprobación para editar ficheros o acceder a internet.',
+      'Codex puede leer y editar los ficheros de la carpeta de trabajo y ejecutar comandos. Pide aprobación para acceder a internet o editar otros ficheros.',
+      'Codex puede editar ficheros fuera de esta carpeta y acceder a internet sin pedir aprobación. Úsalo con cuidado.',
     ]);
     expect(codexPermissionSteps(null)).toEqual([]);
+  });
+
+  it('codexPermissionSteps_perfilPropio_conSuNombreCrudo', () => {
+    expect(codexPermissionSteps([':read-only', 'mi-perfil']).map((step) => step.label)).toEqual(['Solo lectura', 'mi-perfil']);
+  });
+
+  // Un modo de antes que no es de Codex (`:workspace|never`) se enseña crudo: Mage no le inventa nombre.
+  it('permissionModeLabel_modoDeCodexQueNoExiste_nombreCrudo', () => {
+    expect(permissionModeLabel(':workspace|never')).toBe(':workspace|never');
+  });
+});
+
+describe('modos con el nombre y la explicación de cada proveedor', () => {
+  it('permissionSteps_claude_cadaModoConSuExplicacion', () => {
+    expect(permissionSteps.every((step) => typeof step.description === 'string' && step.description.length > 0)).toBe(true);
+  });
+
+  // Los de agy 1.5.24 (`session/new`): Default, Accept edits, Auto y Plan, con su descripción, en castellano.
+  it('agyPermissionStepsFor_sinSaberlos_losCuatroDeAgyConSuNombre', () => {
+    const steps = agyPermissionStepsFor(null);
+
+    expect(steps.map((step) => step.value)).toEqual(['plan', 'default', 'acceptEdits', 'auto']);
+    expect(steps.map((step) => step.label)).toEqual(['Plan', 'Predeterminado', 'Aceptar ediciones', 'Auto']);
+    expect(steps.find((step) => step.value === 'default')?.description).toBe('Pregunta antes de editar y de ejecutar comandos, según tus reglas de permisos.');
+  });
+
+  it('agyPermissionStepsFor_sinAuto_noLoOfrece', () => {
+    expect(agyPermissionStepsFor(['default', 'acceptEdits', 'plan']).map((step) => step.value)).toEqual(['plan', 'default', 'acceptEdits']);
+  });
+
+  // Mismo id, distinto significado: `auto` de agy no es el de Claude.
+  it('permissionModeDescriptionFor_autoDeAgyYDeClaude_distintos', () => {
+    expect(permissionModeDescriptionFor('agy', 'auto')).not.toBe(permissionModeDescriptionFor('claude', 'auto'));
+    expect(permissionModeDescriptionFor('codex', ':read-only')).toMatch(/^Codex puede leer/);
+    expect(permissionModeDescriptionFor('claude', 'dontAsk')).toBeNull();
   });
 });
 

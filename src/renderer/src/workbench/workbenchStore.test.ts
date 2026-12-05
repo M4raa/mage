@@ -596,6 +596,25 @@ describe('sesiones en segundo plano', () => {
     expect(saveConversationPrefs).toHaveBeenCalledWith({ sessionId: 'thread-1', prefs: expect.objectContaining({ model: 'gpt-6-luna', effort: 'low' }) as unknown });
   });
 
+  // Los modos que ofrece agy (su `session/new`) los usan los selectores de modo de agy: sin `auto`, no se ofrece.
+  it('handleEvent_sessionInitDeAgyConModos_losGuardaParaLosSelectores', () => {
+    const store = createWorkbenchStore(fakeMage({ saveConversationPrefs: vi.fn().mockResolvedValue(undefined), saveWorkspace: vi.fn().mockResolvedValue(undefined) }));
+    store.setState({ tabs: [{ ...tab('a'), provider: 'agy' }], activeTabId: 'a', splitLayout: singleLeaf('a'), sessionIdByChat: { a: 's-a' } });
+
+    store.getState().handleEvent('s-a', { kind: 'session_init', sessionId: 'cascade-9', model: 'm', tools: [], mcpServers: [], slashCommands: [], skills: [], plugins: [], pluginErrors: [], permissionModes: ['default', 'plan'] });
+
+    expect(store.getState().agyPermissionModes).toEqual(['default', 'plan']);
+  });
+
+  it('handleEvent_sessionInitDeClaudeConModos_noTocaLosDeAgy', () => {
+    const store = createWorkbenchStore(fakeMage({ saveWorkspace: vi.fn().mockResolvedValue(undefined) }));
+    store.setState({ tabs: [tab('a')], activeTabId: 'a', splitLayout: singleLeaf('a'), sessionIdByChat: { a: 's-a' } });
+
+    store.getState().handleEvent('s-a', { kind: 'session_init', sessionId: 's-a', model: 'm', tools: [], mcpServers: [], slashCommands: [], skills: [], plugins: [], pluginErrors: [], permissionModes: ['default'] });
+
+    expect(store.getState().agyPermissionModes).toBeNull();
+  });
+
   it('setActiveModel_codexConSesionViva_guardaPreferenciasBajoElHiloYHablaConLaSesionViva', () => {
     const saveConversationPrefs = vi.fn().mockResolvedValue(undefined);
     const setModel = vi.fn().mockResolvedValue(undefined);

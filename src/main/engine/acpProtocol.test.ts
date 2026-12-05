@@ -9,6 +9,7 @@ import {
   normalizeAcpUpdate,
   permissionOutcome,
   permissionRequestOf,
+  sessionSetupOf,
   THOUGHT_LEVEL_CONFIG,
   toAcpMode,
   turnResultOf,
@@ -155,6 +156,32 @@ describe('normalizeAcpUpdate', () => {
     ];
 
     for (const update of quiet) expect(normalizeAcpUpdate(update)).toEqual([]);
+  });
+});
+
+// Los modos que ofrece agy salen de `session/new.modes.availableModes`, con los ids de Mage y en su orden: `auto` solo
+// viene donde funciona el sandbox de terminal de agy (medido en 1.5.24; en Windows anterior a 11 24H2 no viene).
+describe('sessionSetupOf: modos', () => {
+  const setup = fixture('session-new').result as { readonly modes: { readonly availableModes: readonly Record<string, unknown>[] } };
+
+  it('sessionSetupOf_modosMedidos_idsDeMage', () => {
+    expect(sessionSetupOf(setup).permissionModes).toEqual(['default', 'acceptEdits', 'auto', 'plan']);
+  });
+
+  it('sessionSetupOf_sinAuto_noLoOfrece', () => {
+    const modes = { availableModes: setup.modes.availableModes.filter((mode) => mode.id !== 'auto') };
+
+    expect(sessionSetupOf({ ...setup, modes }).permissionModes).toEqual(['default', 'acceptEdits', 'plan']);
+  });
+
+  it('sessionSetupOf_modoDesconocido_seDescarta', () => {
+    const modes = { availableModes: [{ id: 'yolo', name: 'Yolo' }, { id: 'plan', name: 'Plan' }, { name: 'sin id' }] };
+
+    expect(sessionSetupOf({ ...setup, modes }).permissionModes).toEqual(['plan']);
+  });
+
+  it.each([undefined, 'basura', { availableModes: 'x' }])('sessionSetupOf_sinListaDeModos_null_%#', (modes) => {
+    expect(sessionSetupOf({ ...setup, modes }).permissionModes).toBeNull();
   });
 });
 

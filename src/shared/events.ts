@@ -230,6 +230,9 @@ export type MageEvent =
       readonly skills: readonly string[];
       readonly plugins: readonly SessionPlugin[];
       readonly pluginErrors: readonly string[];
+      // Los modos de permiso que ofrece el CLI en esta sesión, con los ids de Mage (solo agy, de su `session/new`:
+      // `auto` falta donde no funciona su sandbox de terminal). Ausente = no los dice.
+      readonly permissionModes?: readonly string[];
     }
   | { readonly kind: 'stream_delta'; readonly text: string }
   // Mensaje COMPLETO del asistente, una vez por mensaje (no por delta). El reducer del chat lo IGNORA a

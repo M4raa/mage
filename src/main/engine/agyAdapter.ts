@@ -147,6 +147,8 @@ export class AgyAdapter implements ProviderAdapter {
   private cancelledToReport: string[] = [];
   private turnText = '';
   private thoughtOptions: readonly string[] | null = null;
+  // Los modos que ofrece esta agy (`session/new`); null = aún no los ha dicho.
+  private offeredModes: readonly string[] | null = null;
   private secrets: readonly string[] = [];
   // Los MCP de la sesion (el de Mage y los compartidos) en forma ACP: viajan en `session/new|load` por stdin.
   private mcp: AcpMcpServers = { servers: [], omitted: [] };
@@ -398,9 +400,11 @@ export class AgyAdapter implements ProviderAdapter {
     const setup = sessionSetupOf(response.result);
     this.sessionId = sessionId;
     this.thoughtOptions = setup.thoughtLevels ?? this.thoughtOptions; // o los de un `config_option_update` del `load`
+    this.offeredModes = setup.permissionModes ?? this.offeredModes;
     this.applyLaunchSettings(sessionId);
     const model = this.model ?? setup.currentModelId ?? '';
-    const init: MageEvent = { kind: 'session_init', sessionId, model, tools: [], mcpServers: [], slashCommands: [], skills: [], plugins: [], pluginErrors: [] };
+    const modes = this.offeredModes === null ? {} : { permissionModes: this.offeredModes };
+    const init: MageEvent = { kind: 'session_init', sessionId, model, tools: [], mcpServers: [], slashCommands: [], skills: [], plugins: [], pluginErrors: [], ...modes };
     const models: MageEvent[] = setup.models.length === 0 ? [] : [{ kind: 'models_available', models: setup.models }];
     return [init, ...models, ...this.mcpOmissionNotices()];
   }
@@ -443,9 +447,11 @@ export class AgyAdapter implements ProviderAdapter {
     this.request('session/set_mode', { sessionId, modeId: toAcpMode(this.launchMode()) }, 'setting');
   }
 
-  // La frontera ya valida el modo (isKnownPermissionModeFor); un valor guardado que ACP no tenga cae al que pregunta.
+  // La frontera ya valida el modo (isKnownPermissionModeFor); un valor guardado que ACP no tenga, o que esta agy no
+  // ofrece (`auto` sin su sandbox de terminal), cae al que pregunta en vez de mandarse a ciegas.
   private launchMode(): string {
-    return this.mode !== null && AGY_PERMISSION_MODES.includes(this.mode) ? this.mode : DEFAULT_MODE;
+    const offered = this.offeredModes ?? AGY_PERMISSION_MODES;
+    return this.mode !== null && offered.includes(this.mode) ? this.mode : DEFAULT_MODE;
   }
 
   private afterSetting(response: RpcResponse): MageEvent[] {
