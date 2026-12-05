@@ -100,7 +100,7 @@ cliente (mage, mage mcp, widget) ──socket/pipe──▶ HostConnection ─�
 - `delegatedCloser`: existe porque una delegada terminada se quedaba viva horas y, si su proceso moría, Mage lo relanzaba; con muchas seguidas se agotaba la memoria del equipo. Una sesión que se cierra sola se excluye del mantenimiento de caché.
 - `sessionSettingsRegistry` › `observe`: `/clear` abre otra conversación en el mismo proceso con otro id; lo sabido de la sesión se copia al id nuevo. Las entradas no se borran al cerrar (decenas de bytes por sesión y arranque).
 - `tunnelTransport` › `receive`: un mensaje MCP inválido se avisa **sin su contenido**, que puede traer secretos.
-- `accountUsage`: una cuenta que falla al leerse sale con su error acotado y sin ventanas, sin tumbar a las demás; solo las suscripciones de Claude y Codex tienen ventanas.
+- `accountUsage`: una cuenta que falla al leerse sale con su error acotado y sin ventanas, sin tumbar a las demás; solo las suscripciones de Claude, Codex y agy tienen ventanas (las de agy salen de `agy usage --json`, ver [uso.md](uso.md): `weekly` del cubo semanal de Gemini y `fiveHour` `null` si no hay cubo de 5 h).
 - `browserTools` › `toPolicyError`: los mensajes del navegador son nuestros (castellano, con el valor) y pueden cruzar al agente; las herramientas solo se registran con una sesión de Mage detrás y el puerto ya viene atado a **su** navegador, así que el agente nunca elige la sesión.
 
 **Host local**

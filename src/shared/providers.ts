@@ -83,7 +83,7 @@ export function isUnverifiedProvider(providerId: string): boolean {
 // `configOptions`. Un solo sitio: lo usan su adapter (main) y los selectores (renderer).
 export const AGY_EFFORT_LEVELS: readonly string[] = ['low', 'medium', 'high', 'xhigh'];
 
-// MEDIDO con agy 1.5.2 (2026-11-07) y por ACP en 1.5.19: un id con sufijo de esfuerzo (`gemini-3.8-flash-high`) ya lo
+// MEDIDO con agy 1.5.2 (2026-11-07) y por ACP en 1.5.19: un id con sufijo de esfuerzo (`gemini-4-hydrogen-high`) ya lo
 // fija (`session/set_model` fija modelo y `thought_level` a la vez). En 1.5.24 el catalogo sigue dando ids con sufijo
 // (`gemini-4-hydrogen-medium`) y `set_model` los acepta. Con sufijo, Mage no manda el esfuerzo ni enseña su
 // control. `-high` no casa con `-xhigh`: el guion va delante del nivel.
@@ -147,23 +147,17 @@ export const BUILT_IN_PROVIDERS: readonly BuiltInProvider[] = [
   {
     // El CLI `agy` de Antigravity por ACP (`agy acp`), que consume la SUSCRIPCIÓN de Google con su propio login
     // OAuth (nada de GEMINI_API_KEY, que facturaría la API, salvo en una cuenta por clave).
-    // Modelos medidos con `agy models` contra la cuenta real (2026-09-18), en su mismo orden. Esta lista es solo
-    // el RESPALDO de «Proveedores y modelos», que sondea el CLI en vivo: cuando se pudo preguntar manda lo que
-    // responda `agy models`. Se mantiene al día porque es lo que se ofrece sin `agy` instalado o sin conexión.
+    // Catálogo de la cuenta gratuita, medido en `session/new` con agy 1.5.24 (el primero es el de por defecto). Esta
+    // lista es solo el RESPALDO de «Proveedores y modelos», que sondea el CLI en vivo: cuando se pudo preguntar manda
+    // lo que responda `agy models` (una cuenta de pago puede tener más). Es lo que se ofrece sin `agy` instalado o sin
+    // conexión.
     id: AGY_PROVIDER_ID,
     label: localized('prompt.providers.agyLabel'),
     models: [
-      { id: 'gemini-3.8-flash-high', label: 'Gemini 3.8 Flash (High)' },
-      { id: 'gemini-3.8-flash-medium', label: 'Gemini 3.8 Flash (Medium)' },
-      { id: 'gemini-3.8-flash-low', label: 'Gemini 3.8 Flash (Low)' },
-      { id: 'gemini-3.7-flash-high', label: 'Gemini 3.7 Flash (High)' },
-      { id: 'gemini-3.7-flash-medium', label: 'Gemini 3.7 Flash (Medium)' },
-      { id: 'gemini-3.7-flash-low', label: 'Gemini 3.7 Flash (Low)' },
-      { id: 'gemini-3.1-pro-high', label: 'Gemini 3.1 Pro (High)' },
-      { id: 'gemini-3.1-pro-low', label: 'Gemini 3.1 Pro (Low)' },
-      { id: 'claude-sonnet-4-6', label: 'Claude Sonnet 4.6 (Thinking)' },
-      { id: 'claude-opus-4-6-thinking', label: 'Claude Opus 4.6 (Thinking)' },
-      { id: 'gpt-oss-120b-medium', label: 'GPT-OSS 120B (Medium)' },
+      { id: 'gemini-4-hydrogen-high', label: 'Gemini 4 Hydrogen (High)' },
+      { id: 'gemini-4-hydrogen-xhigh', label: 'Gemini 4 Hydrogen (XHigh)' },
+      { id: 'gemini-4-hydrogen-medium', label: 'Gemini 4 Hydrogen (Medium)' },
+      { id: 'gemini-4-hydrogen-low', label: 'Gemini 4 Hydrogen (Low)' },
     ],
   },
   {

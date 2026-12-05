@@ -30,7 +30,7 @@ Claude (suscripción)  ── UsageGet ──► usageOfAccount ─► UsageServ
         ▲                                                     ▲ superpone si es más reciente
         └─ evento usage_limits ─► UsageService.recordStreamUsage (foto del stream, gratis, en cada turno)
 Codex                 ── UsageGet ──► UsageService.getStreamUsage (solo lo que trajo la sesión; null sin turnos)
-agy                   ── AgyUsageRead ─► readAgyUsageCached ─► `agy --output-format json --print /usage`
+agy                   ── AgyUsageRead ─► readAgyUsageCached ─► `agy usage --json`
 Claude por clave API  ── UsageGet ──► ApiUsageStore.get  (alimentado por cada evento `result`)
 Histórico             ── UsageHistoryService.history ─► transcripciones de Claude/Codex/agy ─► aggregateHistory
 ```
@@ -38,7 +38,7 @@ Histórico             ── UsageHistoryService.history ─► transcripciones
 1. **Ventanas de Claude.** `getUsage` devuelve la caché si tiene menos de 180 s. Si no, comprueba el cooldown, relee el token del fichero de credenciales de la cuenta (nunca se cachea en memoria), pide el endpoint y valida con `UsageResponseSchema`. Un 401 pide a `refreshSession` un token nuevo y repite la consulta una sola vez; un 429 abre un cooldown. Con cooldown o sesión caducada se sirve el último valor conocido (`staleOrThrow`); sin ninguno se lanza con el motivo.
 2. **Foto del stream.** El CLI incluye en su `rate_limit_event` las dos ventanas de cada turno. `src/main/index.ts` entrega el evento `usage_limits` a `recordStreamUsage`, con la clave de la cuenta. `withStreamWindows` la superpone a lo que dio el endpoint solo si es más reciente.
 3. **Codex** no tiene endpoint de uso propio de Mage: `usageOfAccount` devuelve `getStreamUsage`, que es `null` hasta el primer turno (no es un error; el panel dice que los datos llegan con el primer turno).
-4. **agy.** `readAgyUsageCached` ejecuta `/usage` por cuenta (cada una tiene su perfil y su login) con una caché de 180 s; `readAgyUsage` convierte el JSON en grupos de cubos con porcentaje usado y reset.
+4. **agy.** `readAgyUsageCached` ejecuta `agy usage --json` por cuenta (cada una tiene su perfil y su login) con una caché de 180 s; `readAgyUsage` convierte el JSON en grupos de cubos con porcentaje usado y reset. Lo mismo alimenta `mage_get_usage` (`readAgy` del puerto de sesiones): `agyUsageEntryOf` toma las ventanas del grupo de Gemini, `weekly` del cubo `weekly` y `fiveHour` del `5h`, o `null` si no lo hay (la cuenta gratuita no tiene el de 5 h).
 5. **Cuentas por clave de API.** Cada `result` de Claude de una cuenta de API pasa por `ApiUsageStore.record`: `apiAmountsOf` extrae los tokens y el coste, `nextFile` calcula el coste del turno y `addApiResult` suma a los totales de la cuenta. No hay ventanas: `usageOfAccount` devuelve ventanas vacías más `apiUsage`.
 6. **Histórico.** `UsageHistoryService.history` (una sola pasada concurrente) recorre las raíces de transcripciones (`usageHistoryRoots`), lee de cada fichero solo los bytes nuevos desde el último desplazamiento guardado, agrupa por día local y, en `aggregateHistory`, por cuenta (dueña fija de la raíz o la que dice el índice de conversaciones). La caché se escribe entera en cada pasada.
 7. **Foto diaria de ventanas.** Cada consulta de ventanas (`usageOfAccount`) llama a `recordWindows`, que guarda el pico del día de cada ventana. El histórico une esos picos con los que Codex apunta él mismo en cada `token_count`.
@@ -74,6 +74,7 @@ Histórico             ── UsageHistoryService.history ─► transcripciones
 
 **agy** (`agyUsage.ts`)
 - Medido con agy 1.2.14 (spike de agy): `--output-format json --print /usage` es gratuito (cero turnos, uso a cero, y `remaining_fraction` no cambia entre dos llamadas). El texto redondea; el JSON no. En 1.2.14 había dos grupos: Gemini y «Claude y GPT»; en 1.5.24, con la cuenta gratuita, uno solo («Gemini Models», un cubo semanal). Desde 1.5.22 `agy usage --json` da el mismo JSON (medido en 1.5.24: cero turnos y cero tokens).
+- Medido con agy 1.5.24 y la cuenta gratuita: `agy usage --json` trae solo el cubo `gemini-weekly` (sin 5 h). Sin sesión sale con código 1, stdout vacío y en stderr «Please sign in to view account usage…»: el motivo es lo que viaja como error. Justo tras caducar el token del fichero la primera llamada puede decir eso y la siguiente renovarlo, por eso `readAgyUsage` reintenta **una vez** ante «Please sign in» (y solo ante eso). `--print /usage` se queda para el inicio de sesión (`AGY_USAGE_ARGS`), que necesita que agy arranque como un turno.
 - Una salida que no es JSON o sin grupos lanza con su tamaño; un grupo o cubo raro se omite sin tumbar al resto. `readAgyUsage` no es un `catch` mudo: el motivo viaja al panel con estado `unavailable`.
 - Para verify:gui, `MAGE_AGY_USAGE_FAKE=<fichero>` sustituye la ejecución real por el contenido de un fichero.
 
@@ -102,7 +103,7 @@ Histórico             ── UsageHistoryService.history ─► transcripciones
 ## Cómo se prueba
 
 - Endpoint y ventanas: `src/main/usage/usageService.test.ts`, `src/main/usage/schemas.test.ts`, `src/main/usage/lockoutPolicy.test.ts`.
-- agy: `src/main/usage/agyUsage.test.ts` (con `src/main/usage/__fixtures__/agy-usage.json`) y `src/main/usage/agyHistoryUsage.test.ts`.
+- agy: `src/main/usage/agyUsage.test.ts` (con `src/main/usage/__fixtures__/agy-usage.json` y `agy-usage-1.5.24.json`) y `src/main/usage/agyHistoryUsage.test.ts`.
 - Cuentas por clave de API: `src/main/usage/apiUsage.test.ts` y `src/main/usage/apiUsageStore.test.ts`; el invariante de que una clave exportada no llega a un hijo está en `src/main/engine/apiKeyInvariant.test.ts`.
 - Histórico: `src/main/usage/usageHistory.test.ts` (Claude), `src/main/usage/codexUsage.test.ts`, `src/main/usage/usageHistoryService.test.ts` y `src/main/usage/usageHistoryFs.test.ts`.
 - Precios: `src/shared/modelPricing.test.ts`.

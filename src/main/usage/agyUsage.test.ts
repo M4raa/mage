@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
-import { parseAgyUsage, readAgyUsage } from './agyUsage';
+import { describe, expect, it, vi } from 'vitest';
+import { AGY_USAGE_JSON_ARGS, parseAgyUsage, readAgyUsage } from './agyUsage';
 
 // `agy --output-format json --print /usage` de agy 1.2.14 (gratis), copiado el 2026-10-01.
 const MEASURED = readFileSync(join(__dirname, '__fixtures__', 'agy-usage.json'), 'utf8');
@@ -37,6 +37,53 @@ describe('parseAgyUsage', () => {
 
   it.each(['no es json', '{"status":"SUCCESS"}'])('parseAgyUsage_salidaInvalida_lanza_%#', (output) => {
     expect(() => parseAgyUsage(output)).toThrow(/agy \/usage/);
+  });
+});
+
+// `agy usage --json` de agy 1.5.24 con la cuenta gratuita (cero turnos), copiado el 2026-12-05: un grupo y solo el cubo semanal.
+const MEASURED_1524 = readFileSync(join(__dirname, '__fixtures__', 'agy-usage-1.5.24.json'), 'utf8');
+const SIGN_IN_ERROR = 'Error: Please sign in to view account usage. Launch the CLI without arguments to sign in.';
+
+describe('parseAgyUsage con agy 1.5.24', () => {
+  it('parseAgyUsage_salidaDeUsageJson_unGrupoConSoloElCuboSemanal', () => {
+    expect(parseAgyUsage(MEASURED_1524)).toEqual([{
+      name: 'Gemini Models',
+      buckets: [{ id: 'gemini-weekly', name: 'Weekly Limit Remaining', window: 'weekly', usedPercent: 7, resetsAt: Date.parse('2026-12-11T11:34:42Z') }],
+    }]);
+  });
+});
+
+describe('AGY_USAGE_JSON_ARGS', () => {
+  it('agyUsageJsonArgs_esElSubcomandoUsageConJson', () => {
+    expect(AGY_USAGE_JSON_ARGS).toEqual(['usage', '--json']);
+  });
+});
+
+describe('readAgyUsage: sesion recien caducada', () => {
+  it('readAgyUsage_pleaseSignInYLaSiguienteVaBien_reintentaUnaVezYDaElUso', async () => {
+    const runUsage = vi.fn<() => Promise<string>>().mockRejectedValueOnce(new Error(SIGN_IN_ERROR)).mockResolvedValueOnce(MEASURED_1524);
+
+    const snapshot = await readAgyUsage({ runUsage, now: () => 5 });
+
+    expect(snapshot.status).toBe('ok');
+    expect(runUsage).toHaveBeenCalledTimes(2);
+  });
+
+  it('readAgyUsage_pleaseSignInDosVeces_unSoloReintentoYLuegoElError', async () => {
+    const runUsage = vi.fn<() => Promise<string>>().mockRejectedValue(new Error(SIGN_IN_ERROR));
+
+    const snapshot = await readAgyUsage({ runUsage, now: () => 5 });
+
+    expect(snapshot).toEqual({ status: 'unavailable', reason: SIGN_IN_ERROR, fetchedAt: 5 });
+    expect(runUsage).toHaveBeenCalledTimes(2);
+  });
+
+  it('readAgyUsage_otroError_noSeReintenta', async () => {
+    const runUsage = vi.fn<() => Promise<string>>().mockRejectedValue(new Error('No se pudo lanzar agy'));
+
+    await readAgyUsage({ runUsage, now: () => 5 });
+
+    expect(runUsage).toHaveBeenCalledTimes(1);
   });
 });
 

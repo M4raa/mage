@@ -27,7 +27,9 @@ import type { ConversationPrefs, DelegationRecord } from '@shared/conversationIn
 import type { CreatorFacts } from './launchCard';
 import { PendingLaunches } from './pendingLaunches';
 import { sessionResultMessage } from '@shared/systemWrappers';
+import type { AgyUsageSnapshot } from '@shared/usage';
 
+const noAgyUsage = vi.fn(async (): Promise<AgyUsageSnapshot> => ({ status: 'unavailable', reason: 'sin agy', fetchedAt: 0 }));
 const CWD = resolve('/work/proj');
 const FAKE_CODEX = fileURLToPath(new URL('../../../scripts/fake-codex-app-server.mjs', import.meta.url));
 const REQUEST = '11111111-1111-4111-8111-111111111111';
@@ -87,7 +89,7 @@ function setup(options: {
     creatorFacts: vi.fn(() => options.facts ?? null),
     pending: options.pending ?? new PendingLaunches(),
     newId: vi.fn(() => 'pend-1'),
-    usage: options.usage ?? { accounts: () => [], read: vi.fn(async () => null) },
+    usage: options.usage ?? { accounts: () => [], read: vi.fn(async () => null), readAgy: noAgyUsage },
     setResumeOnReset: vi.fn(),
     closer: { register: vi.fn(), closeNow: vi.fn() },
     logWarn: vi.fn(),
@@ -121,19 +123,19 @@ describe('HostSessionsPort.getUsage', () => {
   ];
   it('getUsage_unaCuentaFalla_noTumbaLasDemas', async () => {
     const read = vi.fn(async (id: string) => { if (id === 'acc1') throw new Error('HTTP 401'); return info(12.4); });
-    const { port } = setup({ usage: { accounts: () => accounts, read } });
+    const { port } = setup({ usage: { accounts: () => accounts, read, readAgy: noAgyUsage } });
     const entries = await port.getUsage({ accountIds: ['acc1', 'acc2'] });
     expect(entries[0]).toMatchObject({ accountId: 'acc1', fiveHour: null, weekly: null, error: 'usage_unavailable: HTTP 401' });
     expect(entries[1]).toMatchObject({ accountId: 'acc2', fiveHour: { percent: 12 }, weekly: { percent: 3 } });
     expect(entries[1]).not.toHaveProperty('error');
   });
   it('getUsage_cuentaDeApi_ventanasNull', async () => {
-    const { port } = setup({ usage: { accounts: () => accounts, read: async () => info(0) } });
+    const { port } = setup({ usage: { accounts: () => accounts, read: async () => info(0), readAgy: noAgyUsage } });
     expect(await port.getUsage({ accountIds: ['api1'] })).toEqual([{ accountId: 'api1', provider: 'claude', name: 'api', billing: 'api-key', fiveHour: null, weekly: null }]);
   });
   it('getUsage_cuentaDesconocida_noSale', async () => {
     const read = vi.fn(async () => info(1));
-    const { port } = setup({ usage: { accounts: () => accounts, read } });
+    const { port } = setup({ usage: { accounts: () => accounts, read, readAgy: noAgyUsage } });
     expect(await port.getUsage({ accountIds: ['nope'] })).toEqual([]);
     expect(read).not.toHaveBeenCalled();
   });
@@ -141,8 +143,44 @@ describe('HostSessionsPort.getUsage', () => {
     expect(await setup().port.getUsage({ accountIds: [] })).toEqual([]);
   });
   it('getUsage_resetsAtEnIso', async () => {
-    const { port } = setup({ usage: { accounts: () => accounts, read: async () => info(10) } });
+    const { port } = setup({ usage: { accounts: () => accounts, read: async () => info(10), readAgy: noAgyUsage } });
     expect((await port.getUsage({ accountIds: ['acc1'] }))[0]?.fiveHour?.resetsAt).toBe('2026-11-19T15:00:00.000Z');
+  });
+
+  describe('cuentas de agy', () => {
+    const agyAccounts = [
+      { id: 'agy1', provider: 'agy', name: 'agy-gemini', billing: 'subscription' as const },
+      { id: 'agy2', provider: 'agy', name: 'agy-clave', billing: 'api-key' as const },
+    ];
+    const weeklySnapshot: AgyUsageSnapshot = { status: 'ok', fetchedAt: 1, groups: [{ name: 'Gemini Models', buckets: [{ id: 'gemini-weekly', name: 'w', window: 'weekly', usedPercent: 7, resetsAt: Date.UTC(2026, 11, 11, 11, 34, 42) }] }] };
+
+    it('getUsage_agyPorSuscripcion_semanalDelCuboDeGeminiYSinCincoHoras', async () => {
+      const readAgy = vi.fn(async () => weeklySnapshot);
+      const { port } = setup({ usage: { accounts: () => agyAccounts, read: vi.fn(async () => null), readAgy } });
+
+      expect(await port.getUsage({ accountIds: ['agy1'] })).toEqual([
+        { accountId: 'agy1', provider: 'agy', name: 'agy-gemini', billing: 'subscription', fiveHour: null, weekly: { percent: 7, resetsAt: '2026-12-11T11:34:42.000Z' } },
+      ]);
+      expect(readAgy).toHaveBeenCalledExactlyOnceWith('agy1');
+    });
+
+    it('getUsage_agyPorClave_ventanasNullSinLanzarAgy', async () => {
+      const readAgy = vi.fn(async () => weeklySnapshot);
+      const { port } = setup({ usage: { accounts: () => agyAccounts, read: vi.fn(async () => null), readAgy } });
+
+      expect(await port.getUsage({ accountIds: ['agy2'] })).toEqual([{ accountId: 'agy2', provider: 'agy', name: 'agy-clave', billing: 'api-key', fiveHour: null, weekly: null }]);
+      expect(readAgy).not.toHaveBeenCalled();
+    });
+
+    it('getUsage_agySinSesion_errorConElMotivoYLasDemasSiguen', async () => {
+      const readAgy = vi.fn(async (): Promise<AgyUsageSnapshot> => ({ status: 'unavailable', reason: 'Error: Please sign in', fetchedAt: 1 }));
+      const { port } = setup({ usage: { accounts: () => [...accounts, ...agyAccounts], read: async () => info(12), readAgy } });
+
+      const entries = await port.getUsage({ accountIds: ['agy1', 'acc1'] });
+
+      expect(entries[0]).toMatchObject({ accountId: 'agy1', weekly: null, error: 'usage_unavailable: Error: Please sign in' });
+      expect(entries[1]).toMatchObject({ accountId: 'acc1', fiveHour: { percent: 12 } });
+    });
   });
 });
 
@@ -152,7 +190,7 @@ describe('HostSessionsPort.createSession: resumeOnReset', () => {
     { id: 'api1', provider: 'claude', name: 'api', billing: 'api-key' as const },
     { id: 'acc2', provider: 'codex', name: '.codex', billing: 'subscription' as const },
   ];
-  const withAccounts = { accounts: () => accounts, read: async () => null };
+  const withAccounts = { accounts: () => accounts, read: async () => null, readAgy: noAgyUsage };
   const target = (accountId: string, provider: 'claude' | 'codex') => ({ projectId: 'p1', accountId, provider, cwd: CWD });
   it('createSession_claudePorSuscripcion_enciendeLaOpcionEnLaSesionLanzada', async () => {
     const { port, deps } = setup({ snapshot: snap('child-c'), usage: withAccounts });
@@ -799,7 +837,7 @@ describe('HostSessionsPort tarjeta Lanzar', () => {
 describe('HostSessionsPort.createSession: detached', () => {
   const HUMAN: CreatorFacts = { isTaskRun: false, creatorChain: [], ultracode: false };
   const accounts = [{ id: 'acc1', provider: 'claude', name: '.claude', billing: 'subscription' as const }];
-  const withAccounts = { accounts: () => accounts, read: async () => null };
+  const withAccounts = { accounts: () => accounts, read: async () => null, readAgy: noAgyUsage };
 
   it('createSession_detached_lanzaSinCreadoraNiRegistroNiCierre', async () => {
     // Arrange
@@ -916,7 +954,7 @@ describe('HostSessionsPort.setResumeOnReset: sobre la propia sesión', () => {
     { id: 'acc2', provider: 'codex', name: '.codex', billing: 'subscription' as const },
   ];
   const as = (accountId: string) => {
-    const harness = setup({ usage: { accounts: () => accounts, read: async () => null } });
+    const harness = setup({ usage: { accounts: () => accounts, read: async () => null, readAgy: noAgyUsage } });
     return { ...harness, port: new HostSessionsPort({ ...harness.deps, caller: { sessionId: 'caller-s', conversationId: 'caller-c', accountId } }) };
   };
 

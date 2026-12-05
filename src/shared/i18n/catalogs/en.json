@@ -1225,6 +1225,8 @@
   "errors.config.staleWriteNowLength": "it has {length} characters",
   "errors.config.staleWriteWasLength": "it had {length} characters",
   "errors.config.staleWriteWasMissing": "it did not exist",
+  "errors.conversations.accountMissing": "The account “{name}” no longer exists in Mage ({path}): it was deleted or is no longer registered, so there are no conversations of it to manage.",
+  "errors.conversations.agyForeignProfile": "Conversation {sessionId} is in your own agy profile ({path}), not in the Mage account’s, and Mage does not delete there. Delete it with “agy conversations clean {sessionId}” from a terminal.",
   "errors.conversations.codexRpcExited": "The Codex CLI exited before responding to {purpose}",
   "errors.conversations.codexRpcNoReason": "no reason given",
   "errors.conversations.codexRpcRejected": "Codex rejected {method}: {detail}",

@@ -22,7 +22,7 @@ import { commandOutputLayout, currentTurnCapability, hasVisibleContent, isSubage
 import { isSlashCommandText } from '../conversationTitle';
 import { formatMessageTime } from '../messageTime';
 import { providerLabel } from '../accountView';
-import { ProviderGlyph } from './ProviderLogo';
+import { PROVIDER_GLYPH_COLOR_CLASS, PROVIDER_GLYPH_SIZE_PX, ProviderGlyph } from './ProviderLogo';
 import { answeringProvider } from '../answeredBy';
 import { SessionResultHeader } from './SessionResultParts';
 import { canChangeCwd, shortenPath } from '../cwdChange';
@@ -1493,12 +1493,6 @@ function ToolBlock({ block }: { readonly block: Extract<Block, { kind: 'tool' }>
   if (file !== null) return <FileCard card={file} />;
   return null;
 }
-
-// Tamaño (px) del icono del proveedor que abre cada mensaje del modelo (el mismo, a color, que el de Ajustes › Proveedores;
-// grande para reconocerlo junto al texto) y color del texto de los que no tienen color de marca (el logo monocromo de
-// OpenAI y la inicial de un proveedor del usuario), el mismo que les da Ajustes.
-const PROVIDER_GLYPH_SIZE_PX = 13;
-const PROVIDER_GLYPH_COLOR_CLASS = 'text-mg-text';
 
 // Proveedor que respondió el mensaje y su nombre (el del usuario, si lo es), para su icono: en una conversación migrada,
 // el de su tramo; si no, el de la pestaña.
