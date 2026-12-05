@@ -10,7 +10,7 @@ import type { AgentSpawnCommand } from '../os/agentBinaryResolver';
 import { scrubAgentEnv } from '../os/agentEnv';
 import { isPathUnder } from '../os/pathUtils';
 import { AGY_MCP_SCHEMAS_PARTS, AGY_SKILLS_PARTS, agyProfileLaunch, type AgyProfileMode } from './agyProfile';
-import { agyMcpRuleVerdict, EMPTY_AGY_COMMAND_RULES, type AgyCommandRules, type AgyCommandVerdict } from '@shared/agyRules';
+import { agyMcpRuleOf, agyMcpRuleVerdict, EMPTY_AGY_COMMAND_RULES, type AgyCommandRules, type AgyCommandVerdict, type AgyMcpTool } from '@shared/agyRules';
 import { MAGE_READ_ONLY_TOOLS } from '../mcpServer/registration';
 import { MAGE_MCP_SERVER_NAME } from '../mcpServer/registrationStatus';
 import {
@@ -82,7 +82,7 @@ interface PendingPermission {
   readonly rawId: RpcId;
   readonly options: unknown;
   readonly key: string | null; // clave de «esta sesion» (sessionKeyOf); null = la peticion no la ofrece
-  readonly alwaysCommand: string | null; // la linea que guardaria «siempre»; null = la peticion no lo ofrece
+  readonly alwaysRule: string | null; // la linea o la regla MCP que guardaria «siempre»; null = la peticion no lo ofrece
 }
 
 // Lo que el proceso en curso necesita del lanzamiento.
@@ -121,7 +121,8 @@ export interface AgyAdapterDeps {
   // Los «Comandos de agy» guardados (lineas exactas permitidas y denegadas). Se leen en cada peticion de permiso: los
   // aplica Mage porque agy por ACP no aplica las reglas del settings.json del perfil.
   readonly commandRules?: () => AgyCommandRules;
-  // «Siempre» para esa linea exacta: main la guarda en los «Comandos de agy» y avisa a las ventanas.
+  // «Siempre» para esa linea exacta o esa regla `mcp(<servidor>/<herramienta>)`: main la guarda en los «Comandos de agy»
+  // y avisa a las ventanas.
   readonly rememberAlwaysCommand?: (command: string) => void;
 }
 
@@ -280,12 +281,12 @@ export class AgyAdapter implements ProviderAdapter {
     if (pending === undefined) throw new UserFacingError(localized('errors.engine.permissionUnknown', { requestId: ref.requestId }));
     // Antes de borrar: un «siempre» rechazado no pierde la peticion. Sus opciones son de agy: el error sale enmascarado.
     const always = decision.behavior === 'allow' && decision.scope === 'always';
-    if (always && pending.alwaysCommand === null) throw new Error(`La peticion de agy ${ref.requestId} no ofrece «siempre»`);
+    if (always && pending.alwaysRule === null) throw new Error(`La peticion de agy ${ref.requestId} no ofrece «siempre»`);
     const result = this.masked(() => permissionOutcome(pending.options, decision));
     this.pendingPermissions.delete(ref.requestId);
     // «Siempre» vale también como «esta sesión»: la pestaña no vuelve a preguntar aunque no se pudiera guardar.
     if (decision.behavior === 'allow' && decision.scope !== undefined && pending.key !== null) this.sessionAllowed.add(pending.key);
-    if (always && pending.alwaysCommand !== null) this.deps.rememberAlwaysCommand?.(pending.alwaysCommand);
+    if (always && pending.alwaysRule !== null) this.deps.rememberAlwaysCommand?.(pending.alwaysRule);
     return { jsonrpc: '2.0', id: pending.rawId, result };
   }
 
@@ -537,17 +538,32 @@ export class AgyAdapter implements ProviderAdapter {
       return [];
     }
     const options = isRecord(params) ? params.options : undefined;
-    const request = translatePermission(rawId, params);
-    if (request instanceof Error) return this.refusePermission(rawId, options, request.message);
+    const translated = translatePermission(rawId, params);
+    if (translated instanceof Error) return this.refusePermission(rawId, options, translated.message);
+    const request = this.withMcpAlways(translated);
     const key = request.allowScopes?.includes('session') === true ? sessionKeyOf(request.toolName, request.input) : null;
     const answered = this.answeredAlone(request, key, options);
     if (answered !== null) {
       this.respond(rawId, answered);
       return [];
     }
-    const alwaysCommand = request.allowScopes?.includes('always') === true ? (request.rule ?? null) : null;
-    this.pendingPermissions.set(request.requestId, { rawId, options, key, alwaysCommand });
+    const alwaysRule = request.allowScopes?.includes('always') === true ? (request.rule ?? null) : null;
+    this.pendingPermissions.set(request.requestId, { rawId, options, key, alwaysRule });
     return [{ kind: 'permission_request', request }];
+  }
+
+  // Una herramienta de un MCP de esta sesión ofrece también «Siempre», con la regla `mcp(<servidor>/<herramienta>)` que
+  // el adapter ya aplica (savedVerdict). Sin servidor claro o con un nombre que no cabe en una regla, solo «esta sesión».
+  private withMcpAlways(request: PermissionRequest): PermissionRequest {
+    if (request.allowScopes?.includes('always') === true) return request;
+    const tool = this.sessionMcpToolOf(request.toolName);
+    const rule = tool === null ? null : agyMcpRuleOf(tool);
+    if (rule === null) return request;
+    return { ...request, allowScopes: [...(request.allowScopes ?? []), 'always'], rule };
+  }
+
+  private sessionMcpToolOf(toolName: string): AgyMcpTool | null {
+    return acpMcpToolOf(toolName, this.mcp.servers.map((server) => server.name));
   }
 
   // La respuesta sin tarjeta, o null si hay que preguntar: lo denegado en los «Comandos de agy» se rechaza; lo permitido
@@ -567,7 +583,7 @@ export class AgyAdapter implements ProviderAdapter {
     const rules = (): AgyCommandRules => this.deps.commandRules?.() ?? EMPTY_AGY_COMMAND_RULES;
     const command = request.toolName === 'Bash' && typeof request.input.command === 'string' ? request.input.command : null;
     if (command !== null) return commandVerdict(rules(), command);
-    const tool = acpMcpToolOf(request.toolName, this.mcp.servers.map((server) => server.name));
+    const tool = this.sessionMcpToolOf(request.toolName);
     return tool === null ? null : agyMcpRuleVerdict(rules(), tool);
   }
 

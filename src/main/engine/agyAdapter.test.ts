@@ -1303,6 +1303,52 @@ describe('AgyAdapter — herramientas del MCP de Mage', () => {
       expect(sent(local)).toEqual([]);
     });
 
+    // «Siempre» para una herramienta MCP de la sesión: la regla es `mcp(<servidor>/<herramienta>)`, como las que ya aplica.
+    it('normalize_toolOfSessionServer_offersAlwaysWithItsMcpRule', () => {
+      const local = ruled([]);
+
+      const [event] = local.normalize(mcpPermission('8', 'mcp_buscador_buscar'));
+
+      expect(event).toMatchObject({ kind: 'permission_request', request: { allowScopes: ['session', 'always'], rule: 'mcp(buscador/buscar)' } });
+    });
+
+    it('normalize_mageToolThatChangesThings_offersAlwaysWithItsMcpRule', () => {
+      const local = ruled([]);
+
+      const [event] = local.normalize(mcpPermission('8', 'mcp_mage_mage_create_session'));
+
+      expect(event).toMatchObject({ kind: 'permission_request', request: { allowScopes: ['session', 'always'], rule: 'mcp(mage/mage_create_session)' } });
+    });
+
+    it.each([
+      ['servidor que no es de la sesión', 'mcp_ajeno_x', [MAGE_SERVER, USER_SERVER]],
+      ['nombre ambiguo entre dos servidores', 'mcp_a_b_c', [{ ...USER_SERVER, name: 'a' }, { ...USER_SERVER, name: 'a_b' }]],
+      ['servidor cuyo nombre no cabe en una regla', 'mcp_mi servidor_t', [{ ...USER_SERVER, name: 'mi servidor' }]],
+    ] as const)('normalize_%s_offersOnlySession', (_case, name, servers) => {
+      const local = readyAdapter({}, withMcp(servers));
+
+      const [event] = local.normalize(mcpPermission('8', name));
+
+      expect(event).toMatchObject({ kind: 'permission_request', request: { allowScopes: ['session'] } });
+      expect(event?.kind === 'permission_request' ? event.request.rule : 'sin tarjeta').toBeUndefined();
+    });
+
+    it('encodePermissionResponse_alwaysOnMcpTool_allowsOnceRemembersRuleAndAutoAllowsIt', () => {
+      const remember = vi.fn();
+      const local = readyAdapter({ rememberAlwaysCommand: remember }, withMcp([MAGE_SERVER, USER_SERVER]));
+      const [event] = local.normalize(mcpPermission('8', 'mcp_buscador_buscar'));
+      if (event?.kind !== 'permission_request') throw new Error(`se esperaba permission_request, llego ${JSON.stringify(event)}`);
+
+      const response = local.encodePermissionResponse({ requestId: event.request.requestId, toolUseId: event.request.toolUseId }, { behavior: 'allow', scope: 'always' });
+      const again = local.normalize(mcpPermission('9', 'mcp_buscador_buscar'));
+      const other = local.normalize(mcpPermission('10', 'mcp_buscador_borrar'));
+
+      expect(response).toEqual({ jsonrpc: '2.0', id: '8', result: { outcome: { outcome: 'selected', optionId: 'allow' } } });
+      expect(remember).toHaveBeenCalledExactlyOnceWith('mcp(buscador/buscar)');
+      expect(again).toEqual([]);
+      expect(other[0]).toMatchObject({ kind: 'permission_request', request: { rule: 'mcp(buscador/borrar)' } });
+    });
+
     it('normalize_rulesReadOnEachRequest_ruleSavedLaterApplies', () => {
       let allow: readonly string[] = [];
       const local = readyAdapter({ commandRules: () => ({ allow, deny: [] }) }, withMcp([MAGE_SERVER, USER_SERVER]));

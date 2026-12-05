@@ -3311,6 +3311,14 @@ const CHECKS = [
     },
   },
   {
+    // Como las anteriores: «Siempre» en la tarjeta de una herramienta MCP (una de Mage que pregunta) guarda
+    // `mcp(<servidor>/<herramienta>)` en los «Comandos de agy»; la segunda vez no pregunta, tampoco en otro proceso.
+    name: 'agy real: Siempre en una herramienta MCP; la segunda vez no pregunta, tampoco tras relanzar',
+    async run(page, { runDir }) {
+      return runAgyRealCheck(page, runDir, measureAgyRealMcpAlways);
+    },
+  },
+  {
     // Migración REAL (IPC, ficheros y SQLite reales de la carpeta aislada): una conversación de agy pasa a una cuenta de
     // Codex como la MISMA conversación (su rollout nativo, con los mismos mensajes) y desaparece de agy. No se lanza
     // ningún CLI: agy se retira borrando su base, y Codex solo se escribe.
@@ -24334,7 +24342,7 @@ async function runAgyRealCheck(page, runDir, measure) {
   try {
     const agyHome = seedAgyRealProfile(profile, source);
     instance = await startRestartInstance(profile, rendererUrl);
-    const medido = await measure(instance, { agyHome, runDir });
+    const medido = await measure(instance, { agyHome, runDir, profile });
     return { ok: medido.ok, detail: JSON.stringify(medido) };
   } finally {
     if (instance !== null) await stopRestartInstance(instance);
@@ -24370,9 +24378,11 @@ async function openAgyRealTab(page, agyHome) {
   return { tabId, cwd };
 }
 
+const allowAgyRealOnce = (page, tabId, pendiente) => page.evaluate(({ id, request }) => window.__mageDev.store.getState().answerPermissionFor(id, { behavior: 'allow' }, request), { id: tabId, request: pendiente.requestId });
+
 // Manda el prompt y espera a que `done` se cumpla con la pestaña en reposo. Cada tarjeta de permiso que salga se anota
-// (herramienta, entrada recortada) y se permite, salvo las que `deny` diga.
-async function runAgyRealTurn(page, tabId, prompt, done) {
+// (herramienta, entrada recortada) y se contesta con `answer` (por defecto, «Permitir» esta vez).
+async function runAgyRealTurn(page, tabId, prompt, done, answer = allowAgyRealOnce) {
   await page.evaluate(({ id, text }) => window.__mageDev.store.getState().sendMessageToTab(id, text), { id: tabId, text: prompt });
   const tarjetas = [];
   const vistas = new Set();
@@ -24383,7 +24393,7 @@ async function runAgyRealTurn(page, tabId, prompt, done) {
     for (const pendiente of estado.pendientes.filter((p) => !vistas.has(p.requestId))) {
       vistas.add(pendiente.requestId);
       tarjetas.push(pendiente);
-      await page.evaluate(({ id, request }) => window.__mageDev.store.getState().answerPermissionFor(id, { behavior: 'allow' }, request), { id: tabId, request: pendiente.requestId });
+      await answer(page, tabId, pendiente);
     }
     if (estado.estado === 'idle' && done(estado)) return { ...estado, tarjetas, aTiempo: true };
     await page.waitForTimeout(CONFIG.pollIntervalMs);
@@ -24440,6 +24450,50 @@ async function measureAgyRealSubsession(instance, { agyHome, runDir }) {
   const ok = turno.aTiempo && usesTool(turno, 'mage_create_session') && recibido(turno) && turno.errores.length === 0
     && turno.tarjetas.length === 1 && hija.some((t) => t.provider === 'agy' && t.model === AGY_REAL_MODEL);
   return { ok, hija, ...turno };
+}
+
+// Una herramienta de Mage que cambia cosas (pregunta siempre) y es inocua con un id que no existe: falla sin tocar nada.
+const AGY_REAL_MCP_ALWAYS_RULE = 'mcp(mage/mage_cancel)';
+const AGY_REAL_MCP_ALWAYS_PROMPT = [
+  'Usa la herramienta mage_cancel del servidor MCP «mage» con exactamente estos argumentos:',
+  JSON.stringify({ conversationId: 'vg-no-existe', scope: 'turn' }),
+  'Da igual que falle: después contesta solo con la palabra hecho. No uses ninguna otra herramienta.',
+].join('\n');
+
+// «Siempre» desde la tarjeta, como el usuario: el botón con la regla, el aviso y su confirmación. Devuelve el aviso leído.
+async function answerAgyRealAlways(page, rule) {
+  const card = page.locator('[data-permission-card="pending"]').first();
+  await card.getByRole('button', { name: ui('i3.permission.allowAlwaysAriaAgy', { rule }), exact: true }).click();
+  const aviso = card.locator('[data-permission-always-warning="true"]');
+  await aviso.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+  const texto = (await aviso.locator('p').textContent())?.trim() ?? '';
+  await aviso.locator('[data-permission-always-confirm="true"]').click();
+  return texto;
+}
+
+// «Siempre» en una herramienta MCP que pregunta: la regla va a los «Comandos de agy», la segunda vez no pregunta y en
+// una pestaña nueva (otro proceso de agy) tampoco.
+async function measureAgyRealMcpAlways(instance, { agyHome, runDir, profile }) {
+  const { page } = instance;
+  await refreshAccountsUntil(page, agyHome);
+  const { tabId } = await openAgyRealTab(page, agyHome);
+  const usado = (estado) => usesTool(estado, 'mage_cancel') && estado.texto.length > 0;
+  let aviso = null;
+  const primero = await runAgyRealTurn(page, tabId, AGY_REAL_MCP_ALWAYS_PROMPT, usado, async () => {
+    aviso = await answerAgyRealAlways(page, AGY_REAL_MCP_ALWAYS_RULE);
+  });
+  await page.screenshot({ path: path.join(runDir, 'agy-real-mcp-siempre.png') });
+  const guardada = (await waitForFile(path.join(profile, 'app-settings.json'), (t) => (JSON.parse(t).agyCommandRules?.allow ?? []).includes(AGY_REAL_MCP_ALWAYS_RULE))) !== null;
+  const segundo = await runAgyRealTurn(page, tabId, AGY_REAL_MCP_ALWAYS_PROMPT, (e) => usado(e) && e.herramientas.length >= 2);
+  await page.evaluate((id) => window.__mageDev.store.getState().closeTab(id), tabId);
+  const otra = await openAgyRealTab(page, agyHome);
+  const relanzado = await runAgyRealTurn(page, otra.tabId, AGY_REAL_MCP_ALWAYS_PROMPT, usado);
+  await page.evaluate((id) => window.__mageDev.store.getState().closeTab(id), otra.tabId);
+  const avisoEsperado = ui('i3.permission.alwaysWarningAgyMcp', { rule: AGY_REAL_MCP_ALWAYS_RULE });
+  const ok = [primero, segundo, relanzado].every((t) => t.aTiempo && t.errores.length === 0) && primero.tarjetas.length === 1
+    && aviso === avisoEsperado && guardada && segundo.tarjetas.length === 0 && relanzado.tarjetas.length === 0;
+  const resumen = (t) => ({ aTiempo: t.aTiempo, tarjetas: t.tarjetas.length, herramientas: t.herramientas, errores: t.errores, texto: t.texto });
+  return { ok, aviso, avisoAgyMcp: aviso === avisoEsperado, guardada, primero: resumen(primero), segundo: resumen(segundo), relanzado: resumen(relanzado) };
 }
 
 // --- El turno minimo de verdad ---------------------------------------------------------------------

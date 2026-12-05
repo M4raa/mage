@@ -1489,6 +1489,7 @@
   "i3.permission.alwaysConfirm": "Permitir siempre",
   "i3.permission.alwaysWarning": "Atención: se guardará la regla {rule} en los ajustes de la cuenta {account}. Valdrá para todas las conversaciones nuevas de esa cuenta y el agente ya no preguntará antes de usarla.",
   "i3.permission.alwaysWarningAgy": "Atención: el comando {rule}, tal cual, se guardará en los comandos permitidos de Gemini (Ajustes › Permisos). Valdrá para todas las conversaciones de Gemini y ya no se preguntará antes de ejecutarlo.",
+  "i3.permission.alwaysWarningAgyMcp": "Atención: la regla {rule} se guardará en los permitidos de Gemini (Ajustes › Permisos). Valdrá para todas las conversaciones de Gemini y ya no se preguntará antes de usar esa herramienta.",
   "i5.chat.promptNotSubmitted": "El CLI no llegó a enviar este mensaje. Vuelve a enviarlo.",
   "library.account.label": "Cuenta",
   "library.account.none": "No hay ninguna cuenta de Claude ni de Codex.",

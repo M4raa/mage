@@ -1491,6 +1491,7 @@ export interface MessageValues {
   readonly "i3.permission.alwaysConfirm": never;
   readonly "i3.permission.alwaysWarning": { readonly "account": string | number; readonly "rule": string | number };
   readonly "i3.permission.alwaysWarningAgy": { readonly "rule": string | number };
+  readonly "i3.permission.alwaysWarningAgyMcp": { readonly "rule": string | number };
   readonly "i5.chat.promptNotSubmitted": never;
   readonly "library.account.label": never;
   readonly "library.account.none": never;
