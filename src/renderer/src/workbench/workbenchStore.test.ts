@@ -2965,6 +2965,41 @@ describe('rebobinar, reintentar y divergir', () => {
       expect(forkTab).toMatchObject({ resumeSessionId: 'conv-fork', model: 'gemini-4-hydrogen-medium', effort: 'low', permissionMode: 'acceptEdits' });
     });
 
+    // Guardada por una versión anterior con un modelo que agy ya no tiene: se abre con el de por defecto y lo dice.
+    it('divergeFrom_agy_modeloGuardadoQueYaNoExiste_seAbreConElDePorDefectoYAvisa', async () => {
+      const { store } = mountedAgy({ loadConversationPrefs: vi.fn().mockResolvedValue({ model: 'gemini-3.1-pro-high', provider: 'agy' }) });
+
+      await store.getState().divergeFrom('a', 'b1');
+
+      const forkId = store.getState().activeTabId;
+      expect(store.getState().tabs.find((candidate) => candidate.id === forkId)?.model).toBe('gemini-4-hydrogen-high');
+      const notice = (store.getState().blocksByChat[forkId] ?? []).find((block) => block.kind === 'system');
+      expect(JSON.stringify(notice)).toContain('gemini-3.1-pro-high');
+      expect(JSON.stringify(notice)).toContain('gemini-4-hydrogen-high');
+    });
+
+    // El catálogo vivo de la cuenta manda sobre el de respaldo.
+    it('divergeFrom_agy_modeloQueNoEstaEnElCatalogoVivo_seCambiaAunqueEsteEnElDeRespaldo', async () => {
+      const { store } = mountedAgy({ loadConversationPrefs: vi.fn().mockResolvedValue({ model: 'gemini-4-hydrogen-medium', provider: 'agy' }) });
+      store.setState({ modelCatalogByAccount: { [agyAccount.id]: [{ id: 'gemini-4-hydrogen-high', label: 'High' }] } });
+
+      await store.getState().divergeFrom('a', 'b1');
+
+      const forkId = store.getState().activeTabId;
+      expect(store.getState().tabs.find((candidate) => candidate.id === forkId)?.model).toBe('gemini-4-hydrogen-high');
+      expect((store.getState().blocksByChat[forkId] ?? []).some((block) => block.kind === 'system')).toBe(true);
+    });
+
+    it('divergeFrom_agy_modeloQueSiExiste_sinAviso', async () => {
+      const { store } = mountedAgy({ loadConversationPrefs: vi.fn().mockResolvedValue({ model: 'gemini-4-hydrogen-medium', provider: 'agy' }) });
+
+      await store.getState().divergeFrom('a', 'b1');
+
+      const forkId = store.getState().activeTabId;
+      expect(store.getState().tabs.find((candidate) => candidate.id === forkId)?.model).toBe('gemini-4-hydrogen-medium');
+      expect(store.getState().blocksByChat[forkId] ?? []).toEqual([]);
+    });
+
     it('divergeFrom_agyBifurcacionAusenteDelHistorial_lanzaConSuId', async () => {
       const { store } = mountedAgy({ listConversations: vi.fn().mockResolvedValue([]) });
 

@@ -912,6 +912,7 @@
   "chat.references.gone": "Ese punto ya no está en el documento",
   "chat.references.planTitle": "Plan (modo plan)",
   "chat.references.planTitleNumbered": "Plan {number} (modo plan)",
+  "chat.reopen.modelReplaced": "Esta conversación usaba {saved}, que ya no está entre los modelos disponibles: sigue con {model}.",
   "chat.restarting": "⟳ El agente se cerró; reanudando la conversación en {seconds} s (intento {attempt})",
   "chat.resumeOnReset.scheduled": "Se reanudará a las {time}",
   "chat.resumeOnReset.unknownReset": "No se reanudará: no se sabe cuándo se restablece",

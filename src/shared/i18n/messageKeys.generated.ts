@@ -914,6 +914,7 @@ export interface MessageValues {
   readonly "chat.references.gone": never;
   readonly "chat.references.planTitle": never;
   readonly "chat.references.planTitleNumbered": { readonly "number": string | number };
+  readonly "chat.reopen.modelReplaced": { readonly "model": string | number; readonly "saved": string | number };
   readonly "chat.restarting": { readonly "attempt": string | number; readonly "seconds": string | number };
   readonly "chat.resumeOnReset.scheduled": { readonly "time": string | number };
   readonly "chat.resumeOnReset.unknownReset": never;

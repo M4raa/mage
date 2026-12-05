@@ -912,6 +912,7 @@
   "chat.references.gone": "That point is no longer in the document",
   "chat.references.planTitle": "Plan (plan mode)",
   "chat.references.planTitleNumbered": "Plan {number} (plan mode)",
+  "chat.reopen.modelReplaced": "This conversation used {saved}, which is no longer among the available models: it continues with {model}.",
   "chat.restarting": "⟳ The agent closed; resuming the conversation in {seconds} s (attempt {attempt})",
   "chat.resumeOnReset.scheduled": "It will resume at {time}",
   "chat.resumeOnReset.unknownReset": "It won't resume: it isn't known when the limit resets",

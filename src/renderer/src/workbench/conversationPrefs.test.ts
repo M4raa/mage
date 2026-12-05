@@ -75,10 +75,25 @@ describe('resolveReopenedTabPrefs', () => {
 });
 
 describe('reopenedProviderModel', () => {
-  it('reopenedProviderModel_indiceDelMismoProveedor_ganaSuModelo', () => {
-    const model = reopenedProviderModel({ model: 'gemini-4-hydrogen-medium', provider: 'agy' }, 'agy', 'gemini-4-hydrogen-high');
+  const GEMINI_4 = [{ id: 'gemini-4-hydrogen-high' }, { id: 'gemini-4-hydrogen-medium' }];
 
-    expect(model).toBe('gemini-4-hydrogen-medium');
+  it('reopenedProviderModel_indiceDelMismoProveedor_ganaSuModelo', () => {
+    const model = reopenedProviderModel({ model: 'gemini-4-hydrogen-medium', provider: 'agy' }, 'agy', 'gemini-4-hydrogen-high', GEMINI_4);
+
+    expect(model).toEqual({ model: 'gemini-4-hydrogen-medium', replaced: null });
+  });
+
+  // Una conversación guardada por una versión anterior con un modelo que el proveedor ya no tiene: el de por defecto y se
+  // dice cuál había.
+  it('reopenedProviderModel_modeloQueYaNoEstaEnElCatalogo_elDelProveedorYElQueHabia', () => {
+    const model = reopenedProviderModel({ model: 'gemini-3.1-pro-high', provider: 'agy' }, 'agy', 'gemini-4-hydrogen-high', GEMINI_4);
+
+    expect(model).toEqual({ model: 'gemini-4-hydrogen-high', replaced: 'gemini-3.1-pro-high' });
+  });
+
+  it('reopenedProviderModel_sinCatalogo_noPuedeComprobarloYGanaElGuardado', () => {
+    expect(reopenedProviderModel({ model: 'modelo-x', provider: 'mio' }, 'mio', 'modelo-y', [])).toEqual({ model: 'modelo-x', replaced: null });
+    expect(reopenedProviderModel({ model: 'modelo-x', provider: 'mio' }, 'mio', 'modelo-y', null)).toEqual({ model: 'modelo-x', replaced: null });
   });
 
   it.each([
@@ -87,7 +102,7 @@ describe('reopenedProviderModel', () => {
     ['índice de otro proveedor', { model: 'gpt-5.5', provider: 'codex' }],
     ['índice sin modelo', { model: '  ', provider: 'agy' }],
   ] as const)('reopenedProviderModel_%s_caeAlDelProveedor', (_case, indexPrefs) => {
-    expect(reopenedProviderModel(indexPrefs, 'agy', 'gemini-4-hydrogen-high')).toBe('gemini-4-hydrogen-high');
+    expect(reopenedProviderModel(indexPrefs, 'agy', 'gemini-4-hydrogen-high', GEMINI_4)).toEqual({ model: 'gemini-4-hydrogen-high', replaced: null });
   });
 });
 
