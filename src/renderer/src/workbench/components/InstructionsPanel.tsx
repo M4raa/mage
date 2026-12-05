@@ -8,7 +8,8 @@ import type { InstructionsFile } from '@shared/ipc';
 import { AGY_PROVIDER_ID } from '@shared/providers';
 import { describeError } from '../describeError';
 
-// El `CLAUDE.md` del proyecto y el del usuario, que son las instrucciones que el CLI aplica a esta conversación. Es
+// El `CLAUDE.md` del usuario y el del proyecto (en el orden en que los carga el CLI, que decide main), que son las
+// instrucciones que el CLI aplica a esta conversación. Es
 // un panel y no una sección de Ajustes porque es por proyecto y por cuenta (cambia con la pestaña); una sección de
 // Ajustes es global y modal. El `CLAUDE.md` lo lee el CLI, no Mage. En una pestaña de codex o agy son los que Mage
 // le puentea como su `AGENTS.md` o `GEMINI.md`, y cada uno dice si se le pasa o si el CLI usa el suyo. En una de

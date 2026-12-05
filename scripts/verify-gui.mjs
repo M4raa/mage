@@ -3523,8 +3523,10 @@ const CHECKS = [
   },
   {
     // Inspector › Instrucciones: en una conversación de Claude con una cuenta alternativa enseña, además del suyo, el
-    // CLAUDE.md global de la principal con su nota; en la principal no lo repite. Sin mensaje: no se lanza ningún CLI.
-    name: 'Instrucciones: una cuenta alternativa de Claude enseña también el CLAUDE.md global de la principal',
+    // CLAUDE.md global de la principal con su nota; en la principal no lo repite. Los ficheros salen en el orden en que
+    // los carga el CLI (spike/claude-instructions-order-spike.mjs): global, cuenta, proyecto. Sin mensaje: no se lanza
+    // ningún CLI.
+    name: 'Instrucciones: una cuenta alternativa de Claude enseña también el CLAUDE.md global de la principal, en el orden del CLI',
     async run(page) {
       if (HARNESS_HOME === os.homedir()) return { ok: false, notRunnable: true, detail: 'HOME real: no se escribe en él' };
       const global = path.join(HARNESS_HOME, '.claude', 'CLAUDE.md');
@@ -3548,6 +3550,7 @@ const CHECKS = [
         medido.nota = (await globalScope.locator('[data-instructions-global-added]').textContent())?.trim() ?? '';
         medido.contenido = (await globalScope.textContent())?.includes('Global de prueba de verify:gui') ?? false;
         medido.ruta = (await globalScope.locator('header span[title]').getAttribute('title')) ?? '';
+        medido.orden = await page.locator('[data-instructions-scope]').evaluateAll((sections) => sections.map((section) => section.getAttribute('data-instructions-scope')));
         await ponerCuenta(path.join(HARNESS_HOME, '.claude'));
         await page.locator('[data-instructions-scope="user"]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
         await globalScope.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
@@ -3559,7 +3562,8 @@ const CHECKS = [
         else fs.writeFileSync(global, original, 'utf-8');
       }
       const ok = medido.nota === ui('chat.instructions.globalAdded') && medido.contenido === true
-        && path.resolve(medido.ruta).toLowerCase() === path.resolve(global).toLowerCase() && medido.enLaPrincipal === 0;
+        && path.resolve(medido.ruta).toLowerCase() === path.resolve(global).toLowerCase() && medido.enLaPrincipal === 0
+        && JSON.stringify(medido.orden) === JSON.stringify(['global', 'user', 'project']);
       return { ok, detail: JSON.stringify(medido) };
     },
   },
