@@ -16,9 +16,11 @@ const CACHE_TOKENS = 10;
 const HOLD_SILENCE_MS = 3000;
 
 // `captureBodies` guarda en cada registro el cuerpo entero de la petición (`body`): el system prompt y los
-// mensajes tal como los manda el CLI. Apagado por defecto, porque `requests` crece con cada turno.
+// mensajes tal como los manda el CLI. Apagado por defecto, porque `requests` crece con cada turno; `setCaptureBodies`
+// lo enciende o apaga a mitad (una comprobación de verify:gui que necesita leer lo que llegó, sin cargar a las demás).
 export function startFakeAnthropic({ cwd, cacheTtl = '1h', captureBodies = false }) {
   const requests = [];
+  const capture = { on: captureBodies };
   const usage = usageOf(cacheTtl);
   let n = 0;
   const server = http.createServer(async (req, res) => {
@@ -28,7 +30,7 @@ export function startFakeAnthropic({ cwd, cacheTtl = '1h', captureBodies = false
     if (req.url.includes('count_tokens')) { res.writeHead(200, { 'content-type': 'application/json' }).end('{"input_tokens":10}'); return; }
     const json = JSON.parse(body);
     const msgs = json.messages ?? [];
-    const record = { i: ++n, at: Date.now(), stream: json.stream === true, messages: msgs.map(summ), rawTail: JSON.stringify(msgs.slice(-3)).slice(0, 4000), ...(captureBodies ? { body: json } : {}) };
+    const record = { i: ++n, at: Date.now(), stream: json.stream === true, messages: msgs.map(summ), rawTail: JSON.stringify(msgs.slice(-3)).slice(0, 4000), ...(capture.on ? { body: json } : {}) };
     requests.push(record);
     const plan = decide(msgs, cwd);
     record.reply = plan.kind === 'text' ? `text:${plan.text}` : `tool:${plan.name}`;
@@ -37,7 +39,7 @@ export function startFakeAnthropic({ cwd, cacheTtl = '1h', captureBodies = false
     await stream(res, plan, usage);
     res.end();
   });
-  return listenLoopback(server).then((port) => ({ url: `http://127.0.0.1:${port}`, requests, close: () => new Promise((r) => { server.closeAllConnections?.(); server.close(r); }) }));
+  return listenLoopback(server).then((port) => ({ url: `http://127.0.0.1:${port}`, requests, setCaptureBodies: (on) => { capture.on = on; }, close: () => new Promise((r) => { server.closeAllConnections?.(); server.close(r); }) }));
 }
 
 // `usage` de message_start; con cacheTtl null, sin el campo `cache_creation`.
