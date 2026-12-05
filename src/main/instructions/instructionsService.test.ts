@@ -123,14 +123,20 @@ describe('InstructionsService.read con puente (grupo H)', () => {
   it('read_codexSoloConClaudeMd_marcaElPuenteComoAgentsMd', () => {
     const result = bridged({ [PROJECT_FILE]: '# Proyecto' }).read({ cwd: CWD, accountDir: 'C:\\x', provider: 'codex' });
 
-    expect(result[0]).toEqual({ scope: 'project', path: PROJECT_FILE, content: '# Proyecto', bridge: { target: 'AGENTS.md', ownFile: null } });
-    expect(result[1]?.path).toBe(USER_FILE);
+    expect(result[1]).toEqual({ scope: 'project', path: PROJECT_FILE, content: '# Proyecto', bridge: { target: 'AGENTS.md', ownFile: null } });
+    expect(result[0]?.path).toBe(USER_FILE);
+  });
+
+  it('read_codexConPuente_enseñaElGlobalAntesQueElProyecto', () => {
+    const result = bridged({ [PROJECT_FILE]: '# Proyecto', [USER_FILE]: '# Global' }).read({ cwd: CWD, accountDir: 'C:\\x', provider: 'codex' });
+
+    expect(result.map((file) => file.scope)).toEqual(['user', 'project']);
   });
 
   it('read_codexConSuAgentsMd_diceCualEsElSuyo', () => {
     const result = bridged({ [PROJECT_FILE]: '# Proyecto', [OWN_PROJECT]: '# A' }).read({ cwd: CWD, accountDir: 'C:\\x', provider: 'codex' });
 
-    expect(result[0]?.bridge).toEqual({ target: 'AGENTS.md', ownFile: OWN_PROJECT });
+    expect(result[1]?.bridge).toEqual({ target: 'AGENTS.md', ownFile: OWN_PROJECT });
   });
 
   it('read_claude_sinCampoBridge', () => {

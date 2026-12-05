@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import { AGY_USAGE_JSON_ARGS, parseAgyUsage, readAgyUsage } from './agyUsage';
+import { AGY_USAGE_ARGS, AGY_USAGE_JSON_ARGS, parseAgyUsage, readAgyUsage } from './agyUsage';
 
 // `agy --output-format json --print /usage` de agy 1.2.14 (gratis), copiado el 2026-10-01.
 const MEASURED = readFileSync(join(__dirname, '__fixtures__', 'agy-usage.json'), 'utf8');
@@ -84,6 +84,64 @@ describe('readAgyUsage: sesion recien caducada', () => {
     await readAgyUsage({ runUsage, now: () => 5 });
 
     expect(runUsage).toHaveBeenCalledTimes(1);
+  });
+});
+
+// Medido en agy 1.5.25 con un subcomando que no existe (no hay un agy anterior a 1.5.22 en la maquina de medida): sale con 2,
+// sin stdout y con este texto en stderr, sin tocar la red. Un agy sin `usage` lo dice igual con `"usage"`.
+const NO_USAGE_SUBCOMMAND =
+  'Error: unexpected argument "usage". Prompts are read only from -p/--print, -i/--prompt-interactive, or stdin, so this argument would have been ignored.';
+
+type RunUsage = (args: readonly string[]) => Promise<string>;
+
+describe('readAgyUsage: agy anterior a 1.5.22 (sin el subcomando usage)', () => {
+  it('readAgyUsage_agySinSubcomandoUsage_caeAPrintUsageConLaMismaSalida', async () => {
+    const runUsage = vi.fn<RunUsage>().mockRejectedValueOnce(new Error(NO_USAGE_SUBCOMMAND)).mockResolvedValueOnce(MEASURED);
+
+    const snapshot = await readAgyUsage({ runUsage, now: () => 5 });
+
+    expect(runUsage.mock.calls).toEqual([[AGY_USAGE_JSON_ARGS], [AGY_USAGE_ARGS]]);
+    expect(snapshot.status).toBe('ok');
+    expect(snapshot).toEqual(await readAgyUsage({ runUsage: () => Promise.resolve(MEASURED), now: () => 5 }));
+  });
+
+  it('readAgyUsage_agyActual_noUsaElPlanB', async () => {
+    const runUsage = vi.fn<RunUsage>().mockResolvedValue(MEASURED_1524);
+
+    await readAgyUsage({ runUsage, now: () => 5 });
+
+    expect(runUsage.mock.calls).toEqual([[AGY_USAGE_JSON_ARGS]]);
+  });
+
+  it('readAgyUsage_pleaseSignIn_reintentaElSubcomandoYNoCaeAPrintUsage', async () => {
+    const runUsage = vi.fn<RunUsage>().mockRejectedValueOnce(new Error(SIGN_IN_ERROR)).mockResolvedValueOnce(MEASURED_1524);
+
+    await readAgyUsage({ runUsage, now: () => 5 });
+
+    expect(runUsage.mock.calls).toEqual([[AGY_USAGE_JSON_ARGS], [AGY_USAGE_JSON_ARGS]]);
+  });
+
+  it('readAgyUsage_otroFalloDelSubcomando_noCaeAPrintUsage', async () => {
+    const runUsage = vi.fn<RunUsage>().mockRejectedValue(new Error('No se pudo lanzar agy'));
+
+    const snapshot = await readAgyUsage({ runUsage, now: () => 5 });
+
+    expect(runUsage.mock.calls).toEqual([[AGY_USAGE_JSON_ARGS]]);
+    expect(snapshot).toEqual({ status: 'unavailable', reason: 'No se pudo lanzar agy', fetchedAt: 5 });
+  });
+
+  it('readAgyUsage_elPlanBTambienFalla_unavailableConElMotivoDelPlanB', async () => {
+    const runUsage = vi.fn<RunUsage>().mockRejectedValueOnce(new Error(NO_USAGE_SUBCOMMAND)).mockRejectedValueOnce(new Error('agy se cerro'));
+
+    const snapshot = await readAgyUsage({ runUsage, now: () => 5 });
+
+    expect(snapshot).toEqual({ status: 'unavailable', reason: 'agy se cerro', fetchedAt: 5 });
+  });
+});
+
+describe('AGY_USAGE_ARGS', () => {
+  it('agyUsageArgs_sonElPrintUsageEnJson', () => {
+    expect(AGY_USAGE_ARGS).toEqual(['--output-format', 'json', '--print', '/usage']);
   });
 });
 

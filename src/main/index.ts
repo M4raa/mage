@@ -183,8 +183,11 @@ import { AgyAdapter } from './engine/agyAdapter';
 import { CodexAdapter, codexModelProviderFor, type CodexAccount } from './engine/codexAdapter';
 import { agyProfileLaunch, agyProfileSettings, writeAgyProfileSettings, type AgyProfileMode } from './engine/agyProfile';
 import { removeAgyProfileLinks } from './engine/agyProfileLinksCleanup';
+import { syncAgySkillCopies } from './engine/agySkillCopies';
+import { nodeSkillCopiesFs } from './engine/skillCopy';
+import { linkCommonSkillsIntoCodex } from './engine/codexHomeSkills';
 import { toAgyPermissionRules } from '@shared/agyRules';
-import { AGY_USAGE_ARGS, AGY_USAGE_JSON_ARGS, readAgyUsage } from './usage/agyUsage';
+import { AGY_USAGE_ARGS, readAgyUsage } from './usage/agyUsage';
 import type { AgyUsageSnapshot } from '@shared/usage';
 import {
   isKnownPermissionModeFor,
@@ -295,7 +298,7 @@ import { ArtifactThumbnails } from './artifacts/artifactThumbnails';
 import { ArtifactViewer, type WebSession } from './artifacts/artifactViewer';
 import { ARTIFACT_VIEWER_SESSION_ID } from '@shared/artifactLibrary';
 import { InstructionsService } from './instructions/instructionsService';
-import { agyBridgeSpec, bridgeDocument, claudeGlobalInstructions, codexBridgeSpec, resolveBridge, type BridgeFs, type BridgeSpec } from './instructions/instructionsBridge';
+import { agyBridgeSpec, agyBridgeText, claudeGlobalInstructions, codexBridgeSpec, resolveBridge, type BridgeFs, type BridgeSpec } from './instructions/instructionsBridge';
 import type { ImportFs } from './instructions/claudeImports';
 import { EffectiveSettingsService } from './config/effectiveSettingsService';
 import { ConversationIndexStore } from './state/conversationIndexStore';
@@ -976,6 +979,18 @@ function prepareAgyProfile(profileDir: string, mode: AgyProfileMode): void {
   const extra = toAgyPermissionRules(getSettingsStore().load().agyCommandRules);
   const content = agyProfileSettings({ mode, profileDir: profile, extra });
   writeAgyProfileSettings({ mkdir: (path) => mkdirSync(path, { recursive: true }), writeFile: (path, text) => writeFileSync(path, text, 'utf8') }, profile, content);
+  copyCommonSkillsForAgy(profile);
+}
+
+// Las skills comunes (la carpeta que comparten las cuentas de Claude) llegan a agy como copias en su carpeta de cuenta
+// (ver agySkillCopies.ts). Sin ellas la pestaña sigue funcionando: un fallo se avisa y no impide lanzar.
+function copyCommonSkillsForAgy(profileDir: string): void {
+  const deps = { ...nodeSkillCopiesFs, links: linkService, log: (level: 'warn', message: string, data?: Record<string, unknown>) => mainLog(level, message, data) };
+  try {
+    syncAgySkillCopies(deps, profileDir, join(claudeUserDir(), 'skills'));
+  } catch (err) {
+    mainLog('warn', 'No se pudieron sincronizar las skills comunes en la carpeta de cuenta de agy', { profileDir, error: renderForLog(localizedFromError(err)) });
+  }
 }
 
 // --- Puente de instrucciones ---
@@ -1004,18 +1019,18 @@ function agyProfileFor(accountDir: string): string {
 // El fichero propio del CLI de una pestaña; null = el proveedor no lleva puente.
 function bridgeSpecFor(provider: string, accountDir: string): BridgeSpec | null {
   if (provider === CODEX_PROVIDER_ID) return codexBridgeSpec(codexHomeFor(accountDir));
-  if (provider === AGY_PROVIDER_ID) return agyBridgeSpec(agyProfileFor(accountDir));
+  if (provider === AGY_PROVIDER_ID) return agyBridgeSpec();
   return null;
 }
 
 // GEMINI.md de una sesion de agy en una carpeta suya del temporal (nunca en el repo ni en el perfil). No se
 // barren: las limpia el SO con su temporal.
-function bridgeAgyInstructions(sessionId: string, cwd: string, profileDir: string, projectInstructions?: string): string | null {
-  const files = resolveBridge(instructionsFs, { cwd, claudeUserDir: claudeUserDir(), spec: agyBridgeSpec(profileDir) });
-  if (files.length === 0 && !projectInstructions) return null;
+function bridgeAgyInstructions(sessionId: string, cwd: string, _profileDir: string, projectInstructions?: string): string | null {
+  const text = agyBridgeText(instructionsFs, { cwd, claudeUserDir: claudeUserDir(), realHome: accountsHome(), projectInstructions });
+  if (text === null) return null;
   const dir = join(tmpdir(), 'mage-agy-instructions', sessionId.replace(/[^A-Za-z0-9-]/g, '_'));
   mkdirSync(dir, { recursive: true });
-  writeFileSync(join(dir, 'GEMINI.md'), [files.length === 0 ? '' : bridgeDocument(files), projectInstructions ?? ''].filter(Boolean).join('\n\n'), 'utf8');
+  writeFileSync(join(dir, 'GEMINI.md'), text, 'utf8');
   return realpathSync.native(dir);
 }
 
@@ -1049,10 +1064,37 @@ function resolveCodexAccount(dir: string): CodexAccount | null {
   return { home: entry.home, apiKey: getProviderAccounts().apiKeyFor('codex', dir) };
 }
 
+// Lo que se resuelve al LANZAR codex: la cuenta y, antes de que arranque, sus skills comunes.
+function resolveCodexAccountForLaunch(dir: string): CodexAccount | null {
+  const account = resolveCodexAccount(dir);
+  if (account !== null) linkCommonSkillsForCodex(account.home);
+  return account;
+}
+
+// Las skills comunes (la carpeta que comparten las cuentas de Claude) llegan a cada cuenta de Codex de Mage con un enlace
+// por skill (ver codexHomeSkills.ts). El `~/.codex` por defecto no es de Mage y no se toca. Un fallo se avisa y no impide lanzar.
+function linkCommonSkillsForCodex(codexHome: string): void {
+  const deps = {
+    links: linkService,
+    exists: existsSync,
+    mkdir: (path: string) => mkdirSync(path, { recursive: true }),
+    realpath: (path: string) => realpathSync(path),
+    log: (level: 'warn', message: string, data?: Record<string, unknown>) => mainLog(level, message, data),
+    listSkillNames: (dir: string) => readdirSync(dir).filter((name) => existsSync(join(dir, name, 'SKILL.md'))),
+    readFile: (path: string) => (existsSync(path) ? readFileSync(path, 'utf8') : null),
+    writeFile: (path: string, text: string) => writeFileSync(path, text, 'utf8'),
+  };
+  try {
+    linkCommonSkillsIntoCodex(deps, codexHome, join(claudeUserDir(), 'skills'));
+  } catch (err) {
+    mainLog('warn', 'No se pudieron enlazar las skills comunes en la cuenta de Codex', { codexHome, error: renderForLog(localizedFromError(err)) });
+  }
+}
+
 function buildCodexAdapter(): CodexAdapter {
   return new CodexAdapter({
     spawnCommand: codexSpawn,
-    resolveAccount: resolveCodexAccount,
+    resolveAccount: resolveCodexAccountForLaunch,
     resolveInstructions: (cwd, codexHome) =>
       resolveBridge(instructionsFs, { cwd, claudeUserDir: claudeUserDir(), spec: codexBridgeSpec(codexHome ?? join(accountsHome(), '.codex')) }),
     codexConfig: {
@@ -1102,10 +1144,10 @@ async function readAgyUsageCached(accountDir: string): Promise<AgyUsageSnapshot>
   if (cached !== undefined && Date.now() - cached.fetchedAt < AGY_USAGE_TTL_MS) return cached;
   const fresh = await readAgyUsage({
     now: () => Date.now(),
-    runUsage: async () => {
+    runUsage: async (args) => {
       const fake = process.env.MAGE_AGY_USAGE_FAKE;
       if (fake !== undefined && fake.length > 0) return readFileSync(fake, 'utf8');
-      const result = await runCliCapture(resolveAgyBinary(), AGY_USAGE_JSON_ARGS, agyAccountEnv(accountDir));
+      const result = await runCliCapture(resolveAgyBinary(), args, agyAccountEnv(accountDir));
       if (result === null) throw new Error('No se pudo lanzar agy');
       // Sin sesion agy sale con 1 y sin stdout; lo que dice por stderr es el motivo (y lo que decide el reintento).
       if (result.stdout.trim().length === 0) throw new Error(result.output.trim() || 'agy usage no devolvio nada');

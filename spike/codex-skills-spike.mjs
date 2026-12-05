@@ -10,7 +10,7 @@
 // loopback. NADA sale de la máquina (guarda de `scripts/lib/codexNetGuard.mjs`).
 import { execFileSync, spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -34,6 +34,12 @@ const PROBES = [
   ['mage-probe-repo-agents', ['repo', '.agents', 'skills']],
   ['mage-probe-repo-codex', ['repo', '.codex', 'skills']],
 ];
+
+// Skill suelta que es un ENLACE de directorio dentro de CODEX_HOME/skills, apuntando a una carpeta de fuera.
+const PROBE_LINKED = 'mage-probe-codex-linked';
+// Con CODEX_HOME/skills entero como enlace a otra carpeta: la sonda vive en la carpeta destino.
+const PROBE_LINKED_DIR = 'mage-probe-codex-linked-dir';
+const LINK_TYPE = process.platform === 'win32' ? 'junction' : 'dir';
 
 const clip = (text) => String(text).trim().slice(0, PREVIEW_CHARS);
 const errText = (err) => (err instanceof Error ? err.message : String(err));
@@ -60,12 +66,16 @@ async function loadScrubAgentEnv() {
   }
 }
 
+function writeSkill(dir, name) {
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, 'SKILL.md'), `---\nname: ${name}\ndescription: Mage probe ${name}.\n---\n\nSonda de medición de Mage.\n`);
+}
+
 function writeProbes(root) {
-  for (const [name, parts] of PROBES) {
-    const dir = join(root, ...parts, name);
-    mkdirSync(dir, { recursive: true });
-    writeFileSync(join(dir, 'SKILL.md'), `---\nname: ${name}\ndescription: Mage probe ${name}.\n---\n\nSonda de medición de Mage.\n`);
-  }
+  for (const [name, parts] of PROBES) writeSkill(join(root, ...parts, name), name);
+  const outside = join(root, 'elsewhere', PROBE_LINKED);
+  writeSkill(outside, PROBE_LINKED);
+  symlinkSync(outside, join(root, 'codex-home', 'skills', PROBE_LINKED), LINK_TYPE);
 }
 
 function initRepo(repoDir) {
@@ -162,7 +172,7 @@ const errorsOf = (result) => allObjects(result).flatMap((o) => (Array.isArray(o.
 
 function reportProbes(result, root) {
   const skills = skillsOf(result);
-  for (const [name] of PROBES) {
+  for (const name of [...PROBES.map(([probe]) => probe), PROBE_LINKED]) {
     const found = skills.find((s) => s.name === name);
     if (found === undefined) console.log(`RESULT ${name} ausente scope=- path=-`);
     else console.log(`RESULT ${name} visible scope=${found.scope ?? '-'} path=${slashed(relative(root, found.path))}`);
@@ -189,6 +199,28 @@ async function measure(server, mount) {
   await measureDisable(server, mount.repoDir);
 }
 
+// CODEX_HOME/skills entero como enlace a otra carpeta: ¿ve Codex lo que hay en el destino y escribe en él sus skills de sistema?
+async function measureLinkedDir(scrubAgentEnv, binary) {
+  const root = mkdtempSync(join(tmpdir(), 'mage-codex-skills-link-'));
+  const dirs = { repo: join(root, 'repo'), codexHome: join(root, 'codex-home'), home: join(root, 'home'), shared: join(root, 'shared-skills') };
+  if (Object.values(dirs).some(isUnsafeDir)) throw new Error('guarda: alguna carpeta no cuelga de os.tmpdir()');
+  for (const dir of [dirs.repo, dirs.codexHome, dirs.home]) mkdirSync(dir, { recursive: true });
+  writeSkill(join(dirs.shared, PROBE_LINKED_DIR), PROBE_LINKED_DIR);
+  symlinkSync(dirs.shared, join(dirs.codexHome, 'skills'), LINK_TYPE);
+  initRepo(dirs.repo);
+  const env = { ...scrubAgentEnv(process.env), CODEX_HOME: dirs.codexHome, HOME: dirs.home, USERPROFILE: dirs.home };
+  const server = new AppServer(binary, env, dirs.repo);
+  try {
+    await server.init();
+    const found = skillsOf(await server.request('skills/list', { cwds: [dirs.repo], forceReload: true })).find((s) => s.name === PROBE_LINKED_DIR);
+    console.log(`RESULT link-skills-dir ${found === undefined ? 'ausente' : `visible scope=${found.scope ?? '-'}`}`);
+    console.log(`INFO link-skills-dir-system-en-destino ${existsSync(join(dirs.shared, '.system')) ? 'si: Codex escribe sus skills de sistema en el destino' : 'no'}`);
+  } finally {
+    await server.close();
+    rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  }
+}
+
 // ---------------------------------------------------------------- Principal
 
 async function main() {
@@ -210,6 +242,9 @@ async function main() {
     const env = { ...scrubAgentEnv(process.env), CODEX_HOME: mount.codexHome, HOME: mount.home, USERPROFILE: mount.home };
     server = new AppServer(binary, env, mount.repoDir);
     await measure(server, mount);
+    await server.close();
+    server = null;
+    await measureLinkedDir(scrubAgentEnv, binary);
     return 0;
   } catch (err) {
     console.log(`FAIL skills/list: ${clip(errText(err))}`);

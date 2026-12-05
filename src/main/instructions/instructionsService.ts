@@ -28,7 +28,7 @@ export interface InstructionsDeps {
 export class InstructionsService {
   constructor(private readonly deps: InstructionsDeps) {}
 
-  // Los dos ficheros, siempre en el mismo orden (proyecto primero). `content: null` = no existe, que NO
+  // Los dos ficheros, siempre en el mismo orden (proyecto primero; con puente, Codex y agy, el global primero). `content: null` = no existe, que NO
   // es un error: la mayoria de los proyectos no tienen `CLAUDE.md`. Un fichero VACIO devuelve `''`, que
   // es distinto (existe y esta vacio) — la misma distincion que ya paga el compare-and-swap.
   read(params: { readonly cwd: string; readonly accountDir: string; readonly provider?: string }): readonly InstructionsFile[] {
