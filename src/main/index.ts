@@ -183,7 +183,8 @@ import { AgyAdapter } from './engine/agyAdapter';
 import { CodexAdapter, codexModelProviderFor, type CodexAccount } from './engine/codexAdapter';
 import { agyProfileLaunch, agyProfileSettings, writeAgyProfileSettings, type AgyProfileMode } from './engine/agyProfile';
 import { removeAgyProfileLinks } from './engine/agyProfileLinksCleanup';
-import { linkAgySkills } from './engine/agyProfileSkills';
+import { syncAgySkillCopies } from './engine/agySkillCopies';
+import { nodeSkillCopiesFs } from './engine/skillCopy';
 import { linkCommonSkillsIntoCodex } from './engine/codexHomeSkills';
 import { toAgyPermissionRules } from '@shared/agyRules';
 import { AGY_USAGE_ARGS, readAgyUsage } from './usage/agyUsage';
@@ -985,23 +986,17 @@ function prepareAgyProfile(profileDir: string, mode: AgyProfileMode): void {
   const extra = toAgyPermissionRules(getSettingsStore().load().agyCommandRules);
   const content = agyProfileSettings({ mode, profileDir: profile, extra });
   writeAgyProfileSettings({ mkdir: (path) => mkdirSync(path, { recursive: true }), writeFile: (path, text) => writeFileSync(path, text, 'utf8') }, profile, content);
-  linkCommonSkillsForAgy(profile);
+  copyCommonSkillsForAgy(profile);
 }
 
-// Las skills comunes (la carpeta que comparten las cuentas de Claude) llegan a agy por un enlace en su carpeta de cuenta
-// (ver agyProfileSkills.ts). Sin ellas la pestaña sigue funcionando: un fallo se avisa y no impide lanzar.
-function linkCommonSkillsForAgy(profileDir: string): void {
-  const deps = {
-    links: linkService,
-    exists: existsSync,
-    mkdir: (path: string) => mkdirSync(path, { recursive: true }),
-    realpath: (path: string) => realpathSync(path),
-    log: (level: 'warn', message: string, data?: Record<string, unknown>) => mainLog(level, message, data),
-  };
+// Las skills comunes (la carpeta que comparten las cuentas de Claude) llegan a agy como copias en su carpeta de cuenta
+// (ver agySkillCopies.ts). Sin ellas la pestaña sigue funcionando: un fallo se avisa y no impide lanzar.
+function copyCommonSkillsForAgy(profileDir: string): void {
+  const deps = { ...nodeSkillCopiesFs, links: linkService, log: (level: 'warn', message: string, data?: Record<string, unknown>) => mainLog(level, message, data) };
   try {
-    linkAgySkills(deps, profileDir, join(claudeUserDir(), 'skills'));
+    syncAgySkillCopies(deps, profileDir, join(claudeUserDir(), 'skills'));
   } catch (err) {
-    mainLog('warn', 'No se pudo enlazar la carpeta comun de skills en la carpeta de cuenta de agy', { profileDir, error: renderForLog(localizedFromError(err)) });
+    mainLog('warn', 'No se pudieron sincronizar las skills comunes en la carpeta de cuenta de agy', { profileDir, error: renderForLog(localizedFromError(err)) });
   }
 }
 
