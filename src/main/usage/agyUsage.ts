@@ -10,7 +10,8 @@ import type { AgyUsageBucket, AgyUsageGroup, AgyUsageSnapshot } from '@shared/us
 // Desde 1.5.22 existe `agy usage --json` (mismo JSON, medido en 1.5.24 con la cuenta gratuita). Sin sesión sale con
 // código 1, stdout vacío y en stderr «Error: Please sign in to view account usage…».
 
-// El `/usage` por `--print`: lo usa el inicio de sesión de una cuenta, que necesita que agy arranque como un turno.
+// El `/usage` por `--print`: lo usa el inicio de sesión de una cuenta, que necesita que agy arranque como un turno, y la
+// lectura del uso con un agy anterior a 1.5.22, que no tiene el subcomando.
 export const AGY_USAGE_ARGS: readonly string[] = ['--output-format', 'json', '--print', '/usage'];
 
 // Leer el uso: el subcomando, sin turno ni modelo.
@@ -62,17 +63,35 @@ function toBucket(raw: unknown): AgyUsageBucket[] {
 }
 
 export interface AgyUsageDeps {
-  // stdout de `agy <AGY_USAGE_JSON_ARGS>`; lanza (con lo que agy diga) si no hay agy o falla.
-  readonly runUsage: () => Promise<string>;
+  // stdout de `agy <args>` (`AGY_USAGE_JSON_ARGS` o, en un agy sin ese subcomando, `AGY_USAGE_ARGS`); lanza (con lo que
+  // agy diga) si no hay agy o falla.
+  readonly runUsage: (args: readonly string[]) => Promise<string>;
   readonly now: () => number;
+}
+
+const messageOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
+
+// Un agy anterior a 1.5.22 no tiene el subcomando `usage`. Medido en 1.5.25 con un subcomando que no existe: sale con 2, sin
+// stdout y con `Error: unexpected argument "<palabra>". Prompts are read only from -p/--print…`, sin tocar la red. Una
+// version vieja con otro texto no se reconoceria: el panel enseñaria ese error, no un uso a cero.
+const NO_USAGE_SUBCOMMAND_PATTERN = /unexpected argument "usage"|(unknown|unrecognized|invalid) (sub)?command/i;
+
+// El subcomando y, si agy no lo tiene, el `--print /usage` de siempre: la misma salida.
+async function fetchUsage(deps: AgyUsageDeps): Promise<string> {
+  try {
+    return await deps.runUsage(AGY_USAGE_JSON_ARGS);
+  } catch (err) {
+    if (!NO_USAGE_SUBCOMMAND_PATTERN.test(messageOf(err))) throw err;
+    return deps.runUsage(AGY_USAGE_ARGS);
+  }
 }
 
 async function readGroups(deps: AgyUsageDeps): Promise<readonly AgyUsageGroup[]> {
   try {
-    return parseAgyUsage(await deps.runUsage());
+    return parseAgyUsage(await fetchUsage(deps));
   } catch (err) {
-    if (!SIGN_IN_PATTERN.test(err instanceof Error ? err.message : String(err))) throw err;
-    return parseAgyUsage(await deps.runUsage());
+    if (!SIGN_IN_PATTERN.test(messageOf(err))) throw err;
+    return parseAgyUsage(await fetchUsage(deps));
   }
 }
 
@@ -81,6 +100,6 @@ export async function readAgyUsage(deps: AgyUsageDeps): Promise<AgyUsageSnapshot
     return { status: 'ok', groups: await readGroups(deps), fetchedAt: deps.now() };
   } catch (err) {
     // No es un `catch` mudo: el motivo viaja al panel, que lo enseña.
-    return { status: 'unavailable', reason: err instanceof Error ? err.message : String(err), fetchedAt: deps.now() };
+    return { status: 'unavailable', reason: messageOf(err), fetchedAt: deps.now() };
   }
 }
