@@ -1,7 +1,8 @@
 import { existsSync } from 'node:fs';
 import { homedir, platform } from 'node:os';
 import { join } from 'node:path';
-import { firstExistingPath, testBinOverride } from './agentBinaryResolver';
+import { firstExistingPath } from './agentBinaryResolver';
+import { testOnlyEnv } from './testOnlyEnv';
 
 export interface ResolverDeps {
   readonly platform: NodeJS.Platform;
@@ -36,12 +37,12 @@ export function resolveClaudeBinary(deps: ResolverDeps): string {
   return deps.platform === 'win32' ? 'claude.exe' : 'claude';
 }
 
-// El entorno real; MAGE_CLAUDE_BIN solo sin empaquetar (`testBinOverride`).
+// El entorno real; MAGE_CLAUDE_BIN solo sin empaquetar (`testOnlyEnv`).
 export function claudeResolverDeps(isPackaged: boolean, env: NodeJS.ProcessEnv = process.env): ResolverDeps {
   return {
     platform: platform(),
     homedir: homedir(),
     fileExists: existsSync,
-    binOverride: testBinOverride(isPackaged, env.MAGE_CLAUDE_BIN),
+    binOverride: testOnlyEnv(isPackaged, env.MAGE_CLAUDE_BIN),
   };
 }

@@ -3,8 +3,9 @@ import { homedir, platform } from 'node:os';
 import { win32 } from 'node:path';
 import { localized, UserFacingError } from '@shared/i18n/localizedText';
 import type { LogFn } from '../debug/logBus';
-import { firstExistingPath, spawnWithScriptOverride, testBinOverride, type AgentSpawnCommand } from './agentBinaryResolver';
+import { firstExistingPath, spawnWithScriptOverride, type AgentSpawnCommand } from './agentBinaryResolver';
 import { isCommandOnPath } from './commandOnPath';
+import { testOnlyEnv } from './testOnlyEnv';
 
 // Localizacion del binario `codex` (CLI de OpenAI). Responde «no esta instalado» con null, no con una
 // excepcion: Proveedores solo lista lo que se puede usar.
@@ -80,14 +81,14 @@ function platformCandidates(deps: CodexResolverDeps): readonly string[] {
   return candidates;
 }
 
-// El entorno real; MAGE_CODEX_BIN solo sin empaquetar (`testBinOverride`).
+// El entorno real; MAGE_CODEX_BIN solo sin empaquetar (`testOnlyEnv`).
 export function codexResolverDeps(isPackaged: boolean, env: NodeJS.ProcessEnv = process.env): CodexResolverDeps {
   return {
     platform: platform(),
     homedir: homedir(),
     fileExists: existsSync,
     commandInPath: isCommandOnPath,
-    binOverride: testBinOverride(isPackaged, env.MAGE_CODEX_BIN),
+    binOverride: testOnlyEnv(isPackaged, env.MAGE_CODEX_BIN),
     localAppData: env.LOCALAPPDATA,
   };
 }

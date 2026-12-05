@@ -47,13 +47,22 @@ detalle de motor, cuentas o IPC está en [motor.md](motor.md), [cuentas.md](cuen
 (`MAGE_CLAUDE_BIN`, `MAGE_AGY_BIN`, `MAGE_CODEX_BIN`, `MAGE_GH_BIN`, `MAGE_GIT_BIN`) → candidatos por SO → PATH. Claude
 termina en un fallback ciego (`claude`/`claude.exe`); el resto devuelve `null` y su variante `resolve*` lanza un
 `UserFacingError` que dice qué instalar. Las cinco variables son de prueba y solo valen sin empaquetar: la guarda vive
-una vez en `testBinOverride` (`agentBinaryResolver.ts`) y la aplica el `<cli>ResolverDeps(isPackaged)` de cada resolutor,
+una vez en `testOnlyEnv` (`src/main/os/testOnlyEnv.ts`) y la aplica el `<cli>ResolverDeps(isPackaged)` de cada resolutor,
 que es obligatorio (los `find*`/`resolve*` no tienen dependencias por defecto). Main lo construye siempre con
 `app.isPackaged` en todas las vías: lanzar, sondeos de instalado y de Proveedores, versión de Claude (User-Agent del uso,
 dictado y artifacts), login, uso, borrar conversaciones, biblioteca de capacidades, git y gh. Con la app instalada se
 ignoran, sea un binario o un script; el adapter de Claude sin `resolveBinary` toma su `isPackaged` (por defecto,
 empaquetada) y los de Codex y agy sin lanzador inyectado (solo tests) nunca las miran. Antes de spawnear, el entorno del hijo pasa por `scrubAgentEnv`, y es el adapter
 quien añade después lo que sí debe llegar (la clave de una cuenta de API, la credencial MCP de la sesión).
+
+**Falsos de prueba en proceso.** Los que verify:gui activa por variable (`MAGE_GH_FAKE`, `MAGE_MCP_FAKE_CLI`,
+`MAGE_MCP_FAKE_SOURCES`, `MAGE_AGY_USAGE_FAKE` y `MAGE_SKIP_MODEL_PROBE`) pasan por la misma guarda `testOnlyEnv`:
+`testFakesFrom(isPackaged, env)` (`src/main/os/testFakes.ts`) los decide una vez al arrancar main, con `app.isPackaged`,
+y con la app instalada devuelve «ninguno», así que una variable de entorno nunca cambia lo que hace el producto (ni
+`gh`, ni el estado de MCP, ni el uso de agy, ni el sondeo de modelos). Los falsos de los CLI de prueba
+(`MAGE_FAKE_AGY_LOG`, `MAGE_FAKE_AGY_STATE`, `MAGE_FAKE_CODEX_SCENARIO`) los lee solo el script falso de `scripts/`, no
+el producto; y las `MAGE_TEST_*` de `agentEnv.ts`, `voiceEndpoint.ts`, `testHome.ts`, `conversationLockEnv.ts`,
+`testLibraryAccount.ts` y `backgroundTestWindow.ts` ya traen su propia guarda de empaquetado.
 
 **Escribir un fichero de estado.** `writeAtomic` escribe un temporal con sufijo único y lo publica con `rename` (con
 reintentos). `writeAtomicIfUnchanged` añade un compare-and-swap: lee antes, escribe el temporal, vuelve a leer justo antes

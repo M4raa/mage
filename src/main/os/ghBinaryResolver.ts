@@ -1,8 +1,9 @@
 import { existsSync } from 'node:fs';
 import { platform } from 'node:os';
 import { join } from 'node:path';
-import { firstExistingPath, testBinOverride } from './agentBinaryResolver';
+import { firstExistingPath } from './agentBinaryResolver';
 import { isCommandOnPath } from './commandOnPath';
+import { testOnlyEnv } from './testOnlyEnv';
 
 // Localizacion del binario `gh` (GitHub CLI); `null` cuando no esta, que decide el aviso «instala gh».
 // El instalador deja `<ProgramFiles>\GitHub CLI\gh.exe` y un proceso ya abierto no lo ve en su PATH (medido con
@@ -41,13 +42,13 @@ function platformCandidates(deps: GhResolverDeps): readonly string[] {
   return candidates;
 }
 
-// El entorno real; MAGE_GH_BIN solo sin empaquetar (`testBinOverride`).
+// El entorno real; MAGE_GH_BIN solo sin empaquetar (`testOnlyEnv`).
 export function ghResolverDeps(isPackaged: boolean, env: NodeJS.ProcessEnv = process.env): GhResolverDeps {
   return {
     platform: platform(),
     fileExists: existsSync,
     commandInPath: isCommandOnPath,
-    binOverride: testBinOverride(isPackaged, env.MAGE_GH_BIN),
+    binOverride: testOnlyEnv(isPackaged, env.MAGE_GH_BIN),
     programFiles: env.ProgramFiles,
     localAppData: env.LOCALAPPDATA,
   };

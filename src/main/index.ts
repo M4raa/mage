@@ -42,6 +42,7 @@ import {
 } from 'node:fs';
 import { glob, mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
+import { testFakesFrom } from './os/testFakes';
 import { accountsFetchFor, accountsHomeFrom, decideTestHome } from './os/testHome';
 import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path';
 import { isUnderCliScratchpad as isUnderCliScratchpadPure } from './files/cliScratchpad';
@@ -439,7 +440,9 @@ const AGY_PROBE_TTL_MS = 60_000;
 
 // Desarrollo (sin empaquetar): habilita la ventana de debug y una CSP relajada para HMR.
 const isDev = !app.isPackaged;
-// Binarios de los CLI que lanza main: las variables MAGE_<CLI>_BIN solo valen sin empaquetar (`testBinOverride`).
+// Falsos en proceso de verify:gui: con la app empaquetada ninguna variable los activa.
+const testFakes = testFakesFrom(app.isPackaged, process.env);
+// Binarios de los CLI que lanza main: las variables MAGE_<CLI>_BIN solo valen sin empaquetar (`testOnlyEnv`).
 const claudeBinaryPath = (): string => resolveClaudeBinary(claudeResolverDeps(app.isPackaged));
 const codexBinaryPath = (): string | null => findCodexBinary(codexResolverDeps(app.isPackaged));
 const gitBinaryPath = (): string | null => findGitBinary(gitResolverDeps(app.isPackaged));
@@ -594,8 +597,7 @@ function importSharedMcpOnce(): void {
 // cuenta como `<dir>/<nombre de la cuenta>.json`, Claude Desktop como `<dir>/Claude` y el legado como
 // `<dir>/mcp-shared.json`; nunca lo real de la maquina.
 function mcpFakeSourcesPath(name: string): string | null {
-  const dir = process.env.MAGE_MCP_FAKE_SOURCES;
-  return dir === undefined || dir.length === 0 ? null : join(dir, name);
+  return testFakes.mcpFakeSourcesDir === null ? null : join(testFakes.mcpFakeSourcesDir, name);
 }
 
 // `.claude.json` de cada cuenta de Claude (la principal lo guarda en HOME, como en importSharedMcpOnce).
@@ -616,12 +618,11 @@ const MCP_STATUS_POLL_MS = 1_000;
 // «Autenticar»: el CLI tiene que seguir vivo hasta que el usuario acabe en el navegador.
 const MCP_AUTH_TIMEOUT_MS = 5 * 60_000;
 const MCP_AUTH_POLL_MS = 2_000;
-// verify:gui: CLI falso en proceso (config/mcpFakeCli.ts); no se spawnea nada ni se abre el navegador.
-const MCP_FAKE_CLI = process.env.MAGE_MCP_FAKE_CLI === '1';
 
 // Como el sondeo de modelos, pero con lo compartido de esa cuenta (--mcp-config, --settings y el interruptor de conectores).
+// verify:gui: el CLI falso en proceso (config/mcpFakeCli.ts) no spawnea nada ni abre el navegador.
 function spawnMcpStatusProbe(configDir: string): ProbeProcess {
-  if (MCP_FAKE_CLI) return spawnFakeMcpCli(configDir);
+  if (testFakes.mcpFakeCli) return spawnFakeMcpCli(configDir);
   const shared = claudeSharedLaunch(loadSharedLaunch('claude', configDir, null), configDir, getMcpServices().writeClaudeMcpConfig);
   return spawnModelProbe(configDir, shared.args, shared.env);
 }
@@ -634,7 +635,7 @@ const externalLinkDeps: ExternalLinkDeps = {
 
 // La URL de autorizacion va al navegador del sistema por OpenWithService (solo https, multiplataforma).
 function openMcpAuthUrl(url: string): Promise<void> {
-  if (MCP_FAKE_CLI) {
+  if (testFakes.mcpFakeCli) {
     mainLog('info', 'MCP falso: no se abre el navegador', { esLaFalsa: url === FAKE_AUTH_URL });
     return Promise.resolve();
   }
@@ -1227,8 +1228,7 @@ async function readAgyUsageCached(accountDir: string): Promise<AgyUsageSnapshot>
   const fresh = await readAgyUsage({
     now: () => Date.now(),
     runUsage: async (args) => {
-      const fake = process.env.MAGE_AGY_USAGE_FAKE;
-      if (fake !== undefined && fake.length > 0) return readFileSync(fake, 'utf8');
+      if (testFakes.agyUsageFakeFile !== null) return readFileSync(testFakes.agyUsageFakeFile, 'utf8');
       // Como `agy acp` y `agy plugin`: un MAGE_AGY_BIN que es un script de Node (solo sin empaquetar) se lanza con Node.
       const launch = agySpawnCommand(args, { isPackaged: app.isPackaged, execPath: process.execPath, log: mainLog });
       const result = await runCliCapture(launch.command, launch.args, { ...agyAccountEnv(accountDir), ...launch.env });
@@ -1259,7 +1259,7 @@ let permissionModesPromise: Promise<PermissionModesByProvider> | null = null;
 let permissionModesProbed: PermissionModesByProvider | null = null;
 function loadPermissionModes(): Promise<PermissionModesByProvider> {
   // verify:gui no lanza ningun CLI (MAGE_SKIP_MODEL_PROBE): ahi manda la lista fija de Mage.
-  if (process.env.MAGE_SKIP_MODEL_PROBE === '1') return Promise.resolve({ claude: null, codex: null });
+  if (testFakes.skipModelProbe) return Promise.resolve({ claude: null, codex: null });
   permissionModesPromise ??= probePermissionModes({
     runClaudeOracle: async () => {
       const result = await runCliCapture(claudeBinaryPath(), ['-p', '--permission-mode', PERMISSION_MODE_ORACLE_VALUE], scrubAgentEnv(process.env));
@@ -2220,9 +2220,8 @@ function registerGitHandlers(): void {
   });
 }
 
-// PR y CI con el GitHub CLI. Mismo timeout y buffer que git; `gh` falso en proceso con MAGE_GH_FAKE=1 (verify:gui).
+// PR y CI con el GitHub CLI. Mismo timeout y buffer que git; `gh` falso en proceso con MAGE_GH_FAKE=1 (verify:gui, solo sin empaquetar).
 // El runner traduce la salida a un codigo: el «sin sesion» de gh es el 4.
-const GH_FAKE = process.env.MAGE_GH_FAKE === '1';
 const runRealGh: GhRunner = async (bin, args, options) => {
   try {
     return { code: 0, stdout: await execCapturingStdout(bin, args, { ...options, timeoutMs: GIT_TIMEOUT_MS, maxBufferBytes: GIT_MAX_BUFFER_BYTES }) };
@@ -2237,8 +2236,8 @@ const runRealGh: GhRunner = async (bin, args, options) => {
 let ghServiceSingleton: GhService | null = null;
 function getGhService(): GhService {
   ghServiceSingleton ??= createGhService({
-    findBin: () => (GH_FAKE ? FAKE_GH_BIN : ghBinaryPath()),
-    run: GH_FAKE ? runFakeGh : runRealGh,
+    findBin: () => (testFakes.ghFake ? FAKE_GH_BIN : ghBinaryPath()),
+    run: testFakes.ghFake ? runFakeGh : runRealGh,
     git: getGitService(),
     baseEnv: process.env,
     now: Date.now,
@@ -5464,7 +5463,7 @@ app.whenReady().then(async () => {
   startTaskScheduler();
   // Catalogo de modelos real de cada cuenta con sesion, con la ventana ya abierta. `pnpm verify:gui` lo apaga: su
   // contrato es no lanzar nunca el CLI.
-  if (process.env.MAGE_SKIP_MODEL_PROBE !== '1') setTimeout(probeLoggedInAccounts, MODEL_PROBE_START_DELAY_MS).unref();
+  if (!testFakes.skipModelProbe) setTimeout(probeLoggedInAccounts, MODEL_PROBE_START_DELAY_MS).unref();
   mainLog('info', 'Mage arrancado', { isDev, platform: process.platform });
   // El host local de este perfil. Si no arranca (ruta del socket demasiado larga, dirección ocupada...) la interfaz
   // sigue funcionando: el motivo queda en el log y la ventana lo enseña como aviso persistente.

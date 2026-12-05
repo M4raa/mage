@@ -1,8 +1,9 @@
 import { existsSync } from 'node:fs';
 import { platform } from 'node:os';
 import { join } from 'node:path';
-import { firstExistingPath, testBinOverride } from './agentBinaryResolver';
+import { firstExistingPath } from './agentBinaryResolver';
 import { isCommandOnPath } from './commandOnPath';
+import { testOnlyEnv } from './testOnlyEnv';
 
 // Localizacion del binario `git`; `null` cuando no hay git, que hace que la fila del chat no enseñe nada de git.
 
@@ -35,13 +36,13 @@ function platformCandidates(deps: GitResolverDeps): readonly string[] {
   return [join(deps.programFiles, ...WINDOWS_PROGRAM_FILES_PARTS)];
 }
 
-// El entorno real; MAGE_GIT_BIN solo sin empaquetar (`testBinOverride`).
+// El entorno real; MAGE_GIT_BIN solo sin empaquetar (`testOnlyEnv`).
 export function gitResolverDeps(isPackaged: boolean, env: NodeJS.ProcessEnv = process.env): GitResolverDeps {
   return {
     platform: platform(),
     fileExists: existsSync,
     commandInPath: isCommandOnPath,
-    binOverride: testBinOverride(isPackaged, env.MAGE_GIT_BIN),
+    binOverride: testOnlyEnv(isPackaged, env.MAGE_GIT_BIN),
     programFiles: env.ProgramFiles,
   };
 }
