@@ -7,6 +7,7 @@ import type { ConversationSummary } from '@shared/conversations';
 import { foreignText, localized, UserFacingError, type LocalizedText } from '@shared/i18n/localizedText';
 import { createWorkbenchStore, type ConversationFolderChoice } from './workbenchStore';
 import { t } from '../i18n/uiLanguage';
+import { STOPPED_TURN_TTL_MS } from './stoppedTurn';
 import { findLeafPath, singleLeaf } from './splitLayout';
 import { projectForRow } from './chatProjects';
 import type { ConversationRow } from './conversationList';
@@ -4932,6 +4933,48 @@ describe('parar se ve al instante', () => {
     store.getState().handleEvent(SESSION, { kind: 'stream_delta', text: 'Otro turno' });
 
     expect(store.getState().statusByChat.a).toBe('streaming');
+  });
+
+  it.each<[string, MageEvent]>([
+    ['queued_message_sent', { kind: 'queued_message_sent', message: { id: 'q1', text: 'siguiente', attachments: [] } }],
+    ['injected_message_sent', { kind: 'injected_message_sent', text: 'respuesta de una subsesión' }],
+  ])('handleEvent_%sSinResultDelTurnoParado_retiraLaMarcaYElTurnoNuevoSePinta', (_name, announcement) => {
+    const { store } = runningTurn();
+    store.getState().interruptActiveSession();
+
+    store.getState().handleEvent(SESSION, announcement);
+    store.getState().handleEvent(SESSION, { kind: 'stream_delta', text: 'Turno nuevo' });
+
+    expect(store.getState().statusByChat.a).toBe('streaming');
+    expect(JSON.stringify(store.getState().blocksByChat.a)).toContain('Turno nuevo');
+  });
+
+  describe('la marca caduca si el agente no cierra el turno', () => {
+    afterEach(() => vi.useRealTimers());
+
+    it('handleEvent_sinResultNiTurnoNuevoPasadoElTope_elSiguienteTurnoSePinta', () => {
+      vi.useFakeTimers();
+      const { store } = runningTurn();
+      store.getState().interruptActiveSession();
+
+      vi.advanceTimersByTime(STOPPED_TURN_TTL_MS);
+      store.getState().handleEvent(SESSION, { kind: 'stream_delta', text: 'Turno nuevo' });
+
+      expect(store.getState().statusByChat.a).toBe('streaming');
+      expect(JSON.stringify(store.getState().blocksByChat.a)).toContain('Turno nuevo');
+    });
+
+    it('handleEvent_sinResultAntesDelTope_sigueDescartandoElTurnoParado', () => {
+      vi.useFakeTimers();
+      const { store } = runningTurn();
+      store.getState().interruptActiveSession();
+
+      vi.advanceTimersByTime(STOPPED_TURN_TTL_MS - 1);
+      store.getState().handleEvent(SESSION, { kind: 'stream_delta', text: 'Cola del turno parado' });
+
+      expect(store.getState().statusByChat.a).toBe('idle');
+    });
+
   });
 
   it('handleEvent_toolResultDelTurnoParado_sigueCerrandoLaTarjetaDeLaHerramienta', () => {

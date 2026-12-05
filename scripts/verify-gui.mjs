@@ -16819,7 +16819,7 @@ const CHECKS = [
       // La pestaña ya está parada al pulsar; esto espera a que la orden haya salido y el agente haya cerrado el turno.
       const waitForStop = (id) => page.waitForFunction((tabId) => {
         const s = window.__mageDev.store.getState();
-        return s.statusByChat[tabId] !== 'streaming' && s.stoppingByChat[tabId] !== true && s.stoppedTurnByChat[tabId] !== true;
+        return s.statusByChat[tabId] !== 'streaming' && s.stoppingByChat[tabId] !== true && s.stoppedTurnByChat[tabId] === undefined;
       }, id, { timeout: CONFIG.actionTimeoutMs });
       try {
         const escape = await openRuntimeTab(page, { fake, userDataDir, provider: STOP_TURN_PROVIDER, model: QUEUE_TURN_MODEL });
@@ -16997,7 +16997,7 @@ const CHECKS = [
           // La orden llega: el turno de main acaba en reposo y la marca de turno parado se retira con su `result`.
           const cerrado = await page.waitForFunction((tabId) => {
             const s = window.__mageDev.store.getState();
-            return s.stoppingByChat[tabId] !== true && s.stoppedTurnByChat[tabId] !== true;
+            return s.stoppingByChat[tabId] !== true && s.stoppedTurnByChat[tabId] === undefined;
           }, id, { timeout: CONFIG.actionTimeoutMs * 3 }).then(() => true, () => false);
           const final = await readTab(id);
           const snapshot = await page.evaluate((sessionId) => window.mage.getSessionSnapshot(sessionId).then((s) => s.state), final.sesion);

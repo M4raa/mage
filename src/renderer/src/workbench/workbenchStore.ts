@@ -9,7 +9,7 @@ import type { TranscriptBatch } from '@shared/transcripts';
 import { divergeTitle, rewindPointOf } from './rewindActions';
 import { discardedBranchOf } from './discardedBranch';
 import { TRANSCRIPT_BLOCK_ID_PREFIX, transcriptToBlocks } from './transcriptToBlocks';
-import { stoppedTurnVerdict } from './stoppedTurn';
+import { stoppedTurnExpired, stoppedTurnVerdict } from './stoppedTurn';
 import { defaultModeOf, hasPermissionModes, permissionCycleForProvider } from './stepSliderModel';
 import { IDLE_UPDATE_STATE, type UpdateState } from '@shared/update';
 import { isPermissionMode, MAIN_WINDOW_ID, PERMISSION_MODES } from '@shared/ipc';
@@ -273,8 +273,9 @@ export interface WorkbenchState extends PrState, PrActions, PrPanelStoreState, P
   // No se pinta: la pestaña ya está parada a ojos del usuario (`stoppedTurnByChat`).
   readonly stoppingByChat: Readonly<Record<string, true>>;
   // Pestañas cuyo turno el usuario paró y el agente aún no ha cerrado: la pestaña está en reposo desde el momento de
-  // parar, y lo que siga llegando de ese turno no la reabre (`stoppedTurnVerdict`). Lo cierra su `result`.
-  readonly stoppedTurnByChat: Readonly<Record<string, true>>;
+  // parar, y lo que siga llegando de ese turno no la reabre (`stoppedTurnVerdict`). El valor es el instante (ms) de la
+  // parada. Lo cierra su `result`, o el aviso de un turno nuevo, o `STOPPED_TURN_TTL_MS` si el agente no cierra.
+  readonly stoppedTurnByChat: Readonly<Record<string, number>>;
   // «Tu turno»: pestañas que acabaron un turno fuera de la vista y no se han mirado desde entonces. No se persiste.
   readonly unseenTurnByChat: UnseenTurns;
   // Comandos «/» REALES que la sesión declaró en su arranque, por pestaña: los nombres del `session_init`, enriquecidos
@@ -4222,16 +4223,21 @@ function stopTurnLocally(set: SetFn, tabId: string): void {
     ...withBlocks(s, tabId, closeStreaming(closeThinking(blocksOf(s, tabId), null), s.streamingIdByChat[tabId] ?? null)),
     streamingIdByChat: { ...s.streamingIdByChat, [tabId]: null },
     statusByChat: { ...s.statusByChat, [tabId]: 'idle' },
-    stoppedTurnByChat: { ...s.stoppedTurnByChat, [tabId]: true },
+    stoppedTurnByChat: { ...s.stoppedTurnByChat, [tabId]: Date.now() },
   }));
 }
 
 // true si el evento es de un turno que el usuario paró y no debe llegar al reductor. El `result` que cierra el turno
 // retira la marca sin tocar el estado (ya puede haber un turno nuevo, el que esperaba en la cola de main) y refresca
-// lo que el agente pudo cambiar antes de parar; si el turno no puede cerrarse con un `result`, la marca se retira y el
-// evento se aplica.
+// lo que el agente pudo cambiar antes de parar; si el turno no puede cerrarse con un `result` o main anuncia uno nuevo,
+// la marca se retira y el evento se aplica. Una marca caducada (`STOPPED_TURN_TTL_MS`) se retira sin mirar el evento.
 function consumedByStoppedTurn(get: () => WorkbenchState, set: SetFn, tabId: string, event: MageEvent): boolean {
-  if (get().stoppedTurnByChat[tabId] !== true) return false;
+  const stoppedAt = get().stoppedTurnByChat[tabId];
+  if (stoppedAt === undefined) return false;
+  if (stoppedTurnExpired(stoppedAt, Date.now())) {
+    set((s) => ({ stoppedTurnByChat: without(s.stoppedTurnByChat, tabId) }));
+    return false;
+  }
   const verdict = stoppedTurnVerdict(event);
   if (verdict === 'apply') return false;
   if (verdict === 'drop') return true;
