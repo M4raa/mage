@@ -1166,7 +1166,9 @@ async function readAgyUsageCached(accountDir: string): Promise<AgyUsageSnapshot>
     runUsage: async (args) => {
       const fake = process.env.MAGE_AGY_USAGE_FAKE;
       if (fake !== undefined && fake.length > 0) return readFileSync(fake, 'utf8');
-      const result = await runCliCapture(resolveAgyBinary(), args, agyAccountEnv(accountDir));
+      // Como `agy acp` y `agy plugin`: un MAGE_AGY_BIN que es un script de Node (solo sin empaquetar) se lanza con Node.
+      const launch = agySpawnCommand(args, { isPackaged: app.isPackaged, execPath: process.execPath, log: mainLog });
+      const result = await runCliCapture(launch.command, launch.args, { ...agyAccountEnv(accountDir), ...launch.env });
       if (result === null) throw new Error('No se pudo lanzar agy');
       // Sin sesion agy sale con 1 y sin stdout; lo que dice por stderr es el motivo (y lo que decide el reintento).
       if (result.stdout.trim().length === 0) throw new Error(result.output.trim() || 'agy usage no devolvio nada');
