@@ -1095,6 +1095,97 @@ describe('AgyAdapter — herramientas del MCP de Mage', () => {
 
     expect(event).toMatchObject({ kind: 'permission_request' });
   });
+
+  // Las reglas MCP de los «Comandos de agy» (`mcp(<servidor>/<herramienta>)`) las aplica Mage, como las de comandos.
+  describe('reglas MCP de los «Comandos de agy»', () => {
+    const USER_SERVER: ResolvedStdioServer = { ...MAGE_SERVER, name: 'buscador', command: 'buscador.exe', args: [], env: {} };
+    const ruled = (allow: readonly string[], deny: readonly string[] = []): AgyAdapter =>
+      readyAdapter({ commandRules: () => ({ allow, deny }) }, withMcp([MAGE_SERVER, USER_SERVER]));
+    const allowed = (id: string) => [{ jsonrpc: '2.0', id, result: { outcome: { outcome: 'selected', optionId: 'allow' } } }];
+    const denied = (id: string) => [{ jsonrpc: '2.0', id, result: { outcome: { outcome: 'selected', optionId: 'deny' } } }];
+
+    it('normalize_toolAllowedExactly_allowsWithoutCard', () => {
+      const local = ruled(['mcp(mage/mage_create_session)']);
+
+      const events = local.normalize(mcpPermission('8', 'mcp_mage_mage_create_session'));
+
+      expect(events).toEqual([]);
+      expect(sent(local)).toEqual(allowed('8'));
+    });
+
+    it('normalize_serverWildcardAllowed_allowsEveryToolOfThatServer', () => {
+      const local = ruled(['mcp(buscador/*)']);
+
+      expect(local.normalize(mcpPermission('8', 'mcp_buscador_buscar'))).toEqual([]);
+      expect(sent(local)).toEqual(allowed('8'));
+    });
+
+    it('normalize_toolDenied_rejectsWithoutCardEvenIfMageReadOnly', () => {
+      const local = ruled([], ['mcp(mage/mage_list_sessions)']);
+
+      expect(local.normalize(mcpPermission('8', 'mcp_mage_mage_list_sessions'))).toEqual([]);
+      expect(sent(local)).toEqual(denied('8'));
+    });
+
+    it('normalize_exactDenyBeatsWildcardAllow_rejects', () => {
+      const local = ruled(['mcp(buscador/*)'], ['mcp(buscador/borrar)']);
+
+      local.normalize(mcpPermission('8', 'mcp_buscador_borrar'));
+
+      expect(sent(local)).toEqual(denied('8'));
+    });
+
+    it('normalize_ruleOfServerNotInSession_showsCard', () => {
+      const local = ruled(['mcp(ajeno/*)']);
+
+      const [event] = local.normalize(mcpPermission('8', 'mcp_ajeno_x'));
+
+      expect(event).toMatchObject({ kind: 'permission_request' });
+      expect(sent(local)).toEqual([]);
+    });
+
+    it('normalize_rulesReadOnEachRequest_ruleSavedLaterApplies', () => {
+      let allow: readonly string[] = [];
+      const local = readyAdapter({ commandRules: () => ({ allow, deny: [] }) }, withMcp([MAGE_SERVER, USER_SERVER]));
+      const [first] = local.normalize(mcpPermission('8', 'mcp_buscador_buscar'));
+      allow = ['mcp(buscador/buscar)'];
+
+      const second = local.normalize(mcpPermission('9', 'mcp_buscador_buscar'));
+
+      expect(first).toMatchObject({ kind: 'permission_request' });
+      expect(second).toEqual([]);
+      expect(sent(local)).toEqual(allowed('9'));
+    });
+  });
+});
+
+// La carpeta de esquemas MCP de la cuenta: la regla `read_file(<carpeta>)` del settings.json no la aplica agy por ACP
+// (medido en 1.5.25); si la pidiera, Mage la permite.
+describe('AgyAdapter — lectura de los esquemas MCP', () => {
+  const PROFILE = join(process.cwd(), 'perfil-agy');
+  const subscription: AgyAdapterDeps = { resolveSubscriptionAccount: () => ({ profileDir: PROFILE }), hasSubscriptionLogin: () => true };
+  const READ = fixture('request-permission-read');
+  const readOf = (path: string, kind = 'read'): Record<string, unknown> => {
+    const toolCall = (READ.params ?? {}).toolCall as Record<string, unknown>;
+    return { ...READ, id: '5', params: { ...READ.params, toolCall: { ...toolCall, toolCallId: 'call_5', kind, args: { Path: path }, rawInput: { Path: path }, locations: [{ path }] } } };
+  };
+
+  it('normalize_readInsideMcpSchemas_autoAllowsOnceWithoutCard', () => {
+    const local = readyAdapter(subscription);
+
+    const events = local.normalize(readOf(join(PROFILE, '.gemini', 'antigravity-cli', 'mcp', 'mage', 'mage_list_sessions.json')));
+
+    expect(events).toEqual([]);
+    expect(sent(local)).toEqual([{ jsonrpc: '2.0', id: '5', result: { outcome: { outcome: 'selected', optionId: 'allow' } } }]);
+  });
+
+  it('normalize_editInsideMcpSchemas_showsCard', () => {
+    const local = readyAdapter(subscription);
+
+    const [event] = local.normalize(readOf(join(PROFILE, '.gemini', 'antigravity-cli', 'mcp', 'mage', 'x.json'), 'edit'));
+
+    expect(event).toMatchObject({ kind: 'permission_request' });
+  });
 });
 
 // La peticion de permiso medida con otro comando.

@@ -40,15 +40,19 @@ describe('agyProfileLaunch', () => {
 
 describe('agyProfileSettings', () => {
   const base = { profileDir: '/perfil' };
-  const essentials = [`read_file(${join('/perfil', '.gemini', 'antigravity-cli', 'mcp')})`];
 
-  it('agyProfileSettings_cuentaPorClave_modoClaveYLasReglasImprescindibles', () => {
-    expect(agyProfileSettings({ ...base, mode: 'api-key' })).toEqual({ modelProvider: 'gemini', permissions: { allow: essentials, deny: [] } });
+  it('agyProfileSettings_cuentaPorClave_modoClaveSinReglasPropias', () => {
+    expect(agyProfileSettings({ ...base, mode: 'api-key' })).toEqual({ modelProvider: 'gemini', permissions: { allow: [], deny: [] } });
   });
 
   // Sin `modelProvider` agy usa su login de suscripcion (medido en un perfil aislado).
   it('agyProfileSettings_suscripcion_sinModelProvider', () => {
-    expect(agyProfileSettings({ ...base, mode: 'subscription' })).toEqual({ permissions: { allow: essentials, deny: [] } });
+    expect(agyProfileSettings({ ...base, mode: 'subscription' })).toEqual({ permissions: { allow: [], deny: [] } });
+  });
+
+  // agy por ACP no aplica el settings.json ni pide leer los esquemas MCP (medido en 1.5.25): esa regla no hacía nada.
+  it.each(['api-key', 'subscription'] as const)('agyProfileSettings_anyMode_sinReglaDeLecturaDeEsquemasMcp_%s', (mode) => {
+    expect(JSON.stringify(agyProfileSettings({ ...base, mode }))).not.toContain('read_file');
   });
 
   // Por ACP decide el modo de la pestaña: una regla `write_file(<cwd>)` haria que agy escribiera sin preguntar.
@@ -58,10 +62,10 @@ describe('agyProfileSettings', () => {
     expect(JSON.stringify(settings)).not.toContain('write_file');
   });
 
-  it('agyProfileSettings_conReglasDelUsuario_seSumanDetrasDeLasImprescindibles', () => {
+  it('agyProfileSettings_conReglasDelUsuario_lasEscribe', () => {
     const settings = agyProfileSettings({ ...base, mode: 'subscription', extra: { allow: ['command(git status)'], deny: ['command(rm -rf build)'] } });
 
-    expect(settings.permissions).toEqual({ allow: [...essentials, 'command(git status)'], deny: ['command(rm -rf build)'] });
+    expect(settings.permissions).toEqual({ allow: ['command(git status)'], deny: ['command(rm -rf build)'] });
   });
 
   // Las reglas MCP del dialogo llegan tal cual (`mcp(<srv>/<tool>)`), los comandos envueltos.
@@ -70,7 +74,7 @@ describe('agyProfileSettings', () => {
 
     const settings = agyProfileSettings({ ...base, mode: 'subscription', extra });
 
-    expect(settings.permissions).toEqual({ allow: [...essentials, 'command(git status)', 'mcp(magespike/*)'], deny: ['mcp(magespike/mage_echo)'] });
+    expect(settings.permissions).toEqual({ allow: ['command(git status)', 'mcp(magespike/*)'], deny: ['mcp(magespike/mage_echo)'] });
   });
 
   it.each(['', '  '])('agyProfileSettings_perfilVacio_lanza_%#', (profileDir) => {

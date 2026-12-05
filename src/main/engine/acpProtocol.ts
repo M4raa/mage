@@ -262,10 +262,18 @@ function alwaysRuleOf(tool: MappedTool): string | null {
 }
 
 // Nombre con que agy pide permiso para una herramienta MCP (medido en 1.5.25: `mcp_<servidor>_<herramienta>`, `kind`
-// `other` y sin los argumentos de la herramienta). Se compara en este sentido y nunca se descompone: un servidor con `_`
-// en el nombre lo haría ambiguo.
+// `other`, y en `args` los argumentos de la herramienta más un `toolSummary`).
 export function acpMcpToolName(server: string, tool: string): string {
   return `mcp_${server}_${tool}`;
+}
+
+// Servidor y herramienta de ese nombre, solo entre los servidores de la sesión: un servidor con `_` lo hace ambiguo
+// (`mcp_a_b_c` con `a` y `a_b`), y entonces no se decide (null), como con un servidor que no es de la sesión.
+export function acpMcpToolOf(name: string, servers: readonly string[]): { readonly server: string; readonly tool: string } | null {
+  const prefixOf = (server: string): string => acpMcpToolName(server, '');
+  const matches = servers.filter((server) => name.length > prefixOf(server).length && name.startsWith(prefixOf(server)));
+  const server = matches.length === 1 ? matches[0] : undefined;
+  return server === undefined ? null : { server, tool: name.slice(prefixOf(server).length) };
 }
 
 export interface AcpPermissionOutcome {

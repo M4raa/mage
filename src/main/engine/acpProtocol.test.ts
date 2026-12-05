@@ -2,6 +2,8 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
+  acpMcpToolName,
+  acpMcpToolOf,
   describeValue,
   fromAcpMode,
   MAX_DESCRIBED_CHARS,
@@ -182,6 +184,23 @@ describe('sessionSetupOf: modos', () => {
 
   it.each([undefined, 'basura', { availableModes: 'x' }])('sessionSetupOf_sinListaDeModos_null_%#', (modes) => {
     expect(sessionSetupOf({ ...setup, modes }).permissionModes).toBeNull();
+  });
+});
+
+describe('acpMcpToolOf', () => {
+  it.each([
+    ['servidor de la sesión', 'mcp_mage_mage_list_sessions', ['mage', 'otro'], { server: 'mage', tool: 'mage_list_sessions' }],
+    ['servidor con guion', 'mcp_mi-srv_buscar', ['mi-srv'], { server: 'mi-srv', tool: 'buscar' }],
+    ['servidor que no es de la sesión', 'mcp_ajeno_x', ['mage'], null],
+    ['ambiguo entre dos servidores', 'mcp_a_b_c', ['a', 'a_b'], null],
+    ['sin herramienta', 'mcp_mage_', ['mage'], null],
+    ['no es MCP', 'Bash', ['mage'], null],
+  ] as const)('acpMcpToolOf_%s', (_case, name, servers, expected) => {
+    expect(acpMcpToolOf(name, servers)).toEqual(expected);
+  });
+
+  it('acpMcpToolName_inversaDeAcpMcpToolOf', () => {
+    expect(acpMcpToolOf(acpMcpToolName('mage', 'mage_send'), ['mage'])).toEqual({ server: 'mage', tool: 'mage_send' });
   });
 });
 

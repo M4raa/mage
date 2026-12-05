@@ -56,6 +56,17 @@ export function parseAgyMcpRule(rule: string): AgyMcpTool | null {
   return match === null ? null : { server: match[1] ?? '', tool: match[2] ?? '' };
 }
 
+// Veredicto de las reglas MCP guardadas para una herramienta (`tool` exacta, nunca el comodín): la regla exacta o la de
+// todo el servidor; cualquier denegada gana a cualquier permitida (como medía agy en 1.2.14). null = ninguna casa.
+export function agyMcpRuleVerdict(rules: AgyCommandRules, call: AgyMcpTool): AgyCommandVerdict | null {
+  const matches = (rule: string): boolean => {
+    const parsed = parseAgyMcpRule(rule);
+    return parsed !== null && parsed.server === call.server && (parsed.tool === call.tool || parsed.tool === AGY_MCP_ANY_TOOL);
+  };
+  if (rules.deny.some(matches)) return 'deny';
+  return rules.allow.some(matches) ? 'allow' : null;
+}
+
 // Pone `command` (un comando exacto o una regla MCP) en la lista del veredicto y lo quita de la otra
 // (null = quitarlo de las dos).
 export function setAgyCommandVerdict(rules: AgyCommandRules, input: string, verdict: AgyCommandVerdict | null): AgyCommandRules {

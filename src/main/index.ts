@@ -971,8 +971,8 @@ function claudeApiKeyFor(dir: string): string | null {
 // Carpeta (en userData) del perfil de agy por suscripcion. Las cuentas por clave tienen el suyo.
 const AGY_SUBSCRIPTION_PROFILE = 'agy-profile';
 
-// Deja la carpeta de cuenta de agy lista ANTES de lanzar: settings.json con las reglas imprescindibles mas las del
-// usuario. Rutas LARGAS: con la 8.3 las reglas no casan (medido).
+// Deja la carpeta de cuenta de agy lista ANTES de lanzar: settings.json con las reglas del usuario y las skills copiadas.
+// Ruta LARGA: con la 8.3 las rutas de las reglas no casan (medido).
 function prepareAgyProfile(profileDir: string, mode: AgyProfileMode): void {
   mkdirSync(profileDir, { recursive: true });
   const profile = realpathSync.native(profileDir);
