@@ -45,16 +45,22 @@ describe('BUILT_IN_PROVIDERS labels', () => {
     expect(agy === undefined ? '' : renderForLog(agy.label)).toBe('Antigravity · el CLI de Google (agy)');
   });
 
-  it('builtInProviders_agyRespaldo_sinGemini36', () => {
+  it('builtInProviders_agyRespaldo_esElCatalogoDeGemini4ConHighPorDefecto', () => {
     // Preparar.
     const agy = BUILT_IN_PROVIDERS.find((provider) => provider.id === AGY_PROVIDER_ID);
 
     // Ejecutar.
-    const ids = (agy?.models ?? []).map((model) => model.id);
+    const models = agy?.models ?? [];
 
-    // Comprobar: ninguno es un 3.6 y el primero sigue siendo el 3.8 High.
-    expect(ids.filter((id) => id.startsWith('gemini-3.6'))).toEqual([]);
-    expect(ids[0]).toBe('gemini-3.8-flash-high');
+    // Comprobar: el catálogo medido de la cuenta gratuita, con High el primero (el de por defecto).
+    expect(models.map((model) => model.id)).toEqual(['gemini-4-hydrogen-high', 'gemini-4-hydrogen-xhigh', 'gemini-4-hydrogen-medium', 'gemini-4-hydrogen-low']);
+    expect(models[0]?.label).toBe('Gemini 4 Hydrogen (High)');
+  });
+
+  it('builtInProviders_agyRespaldo_todosLosModelosFijanSuEsfuerzo', () => {
+    const agy = BUILT_IN_PROVIDERS.find((provider) => provider.id === AGY_PROVIDER_ID);
+
+    expect((agy?.models ?? []).filter((model) => !agyModelFixesEffort(model.id))).toEqual([]);
   });
 });
 
