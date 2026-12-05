@@ -229,7 +229,8 @@ function toolCallUpdate(update: unknown): MageEvent[] {
 
 // Peticion `session/request_permission` (el `id` llega como CADENA y se contesta con el mismo valor) -> tarjeta de Mage.
 // ACP solo ofrece «esta vez»: «esta sesion» y «siempre» los aplica el adapter, por comando EXACTO. «Siempre» solo para
-// un `Bash` cuya linea vale como regla de los «Comandos de agy» (la regla es la linea, que se enseña en el aviso). Un
+// un `Bash` cuya linea vale como regla de los «Comandos de agy» (la regla es la linea, que se enseña en el aviso); el de
+// una herramienta MCP lo añade el adapter, que es quien conoce los servidores de la sesion. Un
 // `execute` sin comando no tiene clave exacta: no ofrece «esta sesion» (abriria paso a cualquier comando).
 export function permissionRequestOf(rawId: RpcId, params: unknown): PermissionRequest {
   if (!isRecord(params)) throw new Error(`ACP: session/request_permission sin params: ${describeValue(params)}`);

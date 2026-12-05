@@ -12,7 +12,10 @@ import { randomUUID } from 'node:crypto';
 import { codexTurnsToLines } from '@shared/codexTranscript';
 import type { ProbeProcess } from '../src/main/engine/modelProbe';
 import { scrubAgentEnv } from '../src/main/os/agentEnv';
-import { resolveCodexBinary } from '../src/main/os/codexBinaryResolver';
+import { codexResolverDeps, resolveCodexBinary as resolveCodexBinaryWith } from '../src/main/os/codexBinaryResolver';
+
+// Un spike corre sin empaquetar: vale MAGE_CODEX_BIN.
+const resolveCodexBinary = (): string => resolveCodexBinaryWith(codexResolverDeps(false));
 import { CodexHistoryService } from '../src/main/conversations/codexHistory';
 import { codexThreadDelete, codexThreadTurnsList, type CodexRpcDeps } from '../src/main/conversations/codexRpc';
 import { codexTranscriptSource } from '../src/main/conversations/codexTurnsTranscript';

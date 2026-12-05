@@ -13,7 +13,10 @@ import type { MageEvent } from '@shared/events';
 import type { CreateSessionParams, RewindPointRef } from '@shared/ipc';
 import { DEFAULT_KEEP_ALIVE, type KeepAliveSettings } from '@shared/settings';
 import { ClaudeAdapter } from '../src/main/engine/claudeAdapter';
-import { resolveClaudeBinary } from '../src/main/os/claudeBinaryResolver';
+import { claudeResolverDeps, resolveClaudeBinary as resolveClaudeBinaryWith } from '../src/main/os/claudeBinaryResolver';
+
+// Un spike corre sin empaquetar: vale MAGE_CLAUDE_BIN.
+const resolveClaudeBinary = (): string => resolveClaudeBinaryWith(claudeResolverDeps(false));
 import { isKnownPermissionModeFor } from '../src/main/engine/permissionModes';
 import type { ProviderAdapter } from '../src/main/engine/providerAdapter';
 import { SessionManager } from '../src/main/engine/sessionManager';

@@ -1,6 +1,6 @@
 import type { GhRunner } from './ghService';
 
-// `gh` FALSO para `verify:gui`, activo solo con MAGE_GH_FAKE=1 (mismo patron que MAGE_MCP_FAKE_CLI: en
+// `gh` FALSO para `verify:gui`, activo solo con MAGE_GH_FAKE=1 y sin empaquetar (mismo patron que MAGE_MCP_FAKE_CLI: en
 // proceso, sin spawnear nada, porque Node no lanza `.cmd` sin shell). Contesta con la FORMA medida en gh
 // 2.102.0 y guarda estado para que una accion se vea en la siguiente lectura: relanzar pone el run en
 // marcha, cancelar lo cancela y el auto-merge se enciende y se apaga. Nunca habla con GitHub.

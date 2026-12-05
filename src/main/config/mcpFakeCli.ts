@@ -1,6 +1,6 @@
 import type { ProbeProcess } from '../engine/modelProbe';
 
-// CLI falso para `verify:gui`, activo solo con MAGE_MCP_FAKE_CLI=1 (como MAGE_MCP_FAKE_SOURCES). Contesta en proceso, sin spawnear nada, lo medido en 2.1.285: un servidor
+// CLI falso para `verify:gui`, activo solo con MAGE_MCP_FAKE_CLI=1 y sin empaquetar (como MAGE_MCP_FAKE_SOURCES). Contesta en proceso, sin spawnear nada, lo medido en 2.1.285: un servidor
 // `vg-auth` en `needs-auth` hasta que se pide `mcp_authenticate`; entonces devuelve una `authUrl` falsa y
 // «recibe el callback» a los FAKE_CALLBACK_MS. Nunca hay OAuth real ni navegador.
 

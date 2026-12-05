@@ -90,7 +90,7 @@ El renderer nunca construye una línea de comandos. Manda una orden acotada (`Gi
 - `prIpc` › `keyField`: la clave se reconstruye y se compara con lo recibido, para que un `/` dentro de un campo no cuele otra clave.
 - `prCatalogStore` › `read`: un fichero corrupto (JSON mal formado o forma inválida) es un catálogo vacío y se avisa; pero un fallo de E/S (`EACCES`, `EBUSY`) **lanza**: caer a vacío y escribir encima borraría el catálogo real (mismo criterio que el índice de conversaciones). Cerrar una pestaña no toca el vínculo; borrar la conversación sí.
 - `prMonitor`: un temporizador **por pestaña**, nunca uno global; si se dejó de vigilar mientras se leía, ni se emite ni se reprograma. Cada ventana vigila sus pestañas bajo la clave `<webContents>:<pestaña>` y las suelta al cerrarse o recargarse.
-- `ghFakeRunner`: contesta con la forma medida en `gh` 2.102.0 y guarda estado para que una acción se vea en la lectura siguiente. Se activa solo con `MAGE_GH_FAKE=1` y nunca habla con GitHub; un `--admin` que llegara aquí lanza.
+- `ghFakeRunner`: contesta con la forma medida en `gh` 2.102.0 y guarda estado para que una acción se vea en la lectura siguiente. Se activa solo con `MAGE_GH_FAKE=1` y solo sin empaquetar (con la app instalada la variable se ignora) y nunca habla con GitHub; un `--admin` que llegara aquí lanza.
 
 ## Cómo se prueba
 

@@ -8,6 +8,10 @@ export { execFileRunner } from '../src/main/capabilities/commandRunner';
 export { NativeCommandError, runNativeCommand } from '../src/main/capabilities/nativeRunner';
 export { nativeListCommand } from '../src/main/capabilities/nativeCommands';
 export { parseCodexMcpList } from '../src/main/config/codexMcp';
-export { findCodexBinary } from '../src/main/os/codexBinaryResolver';
-export { resolveClaudeBinary } from '../src/main/os/claudeBinaryResolver';
 export { scrubAgentEnv } from '../src/main/os/agentEnv';
+import { codexResolverDeps, findCodexBinary as findCodexBinaryWith } from '../src/main/os/codexBinaryResolver';
+import { claudeResolverDeps, resolveClaudeBinary as resolveClaudeBinaryWith } from '../src/main/os/claudeBinaryResolver';
+
+// Un spike corre sin empaquetar: valen MAGE_CLAUDE_BIN y MAGE_CODEX_BIN.
+export const findCodexBinary = (): string | null => findCodexBinaryWith(codexResolverDeps(false));
+export const resolveClaudeBinary = (): string => resolveClaudeBinaryWith(claudeResolverDeps(false));

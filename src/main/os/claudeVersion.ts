@@ -1,7 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { resolveClaudeBinary } from './claudeBinaryResolver';
 import { scrubAgentEnv } from './agentEnv';
 
 // Version del CLI para el User-Agent del endpoint de uso si no se puede resolver la real
@@ -22,19 +21,20 @@ export function parseClaudeVersion(stdout: string): string | null {
 let resolved: { readonly version: string | null } | null = null;
 
 // Version real del CLI, resuelta una vez y cacheada (`claude --version` sincrono); null si no responde.
-export function findClaudeVersion(): string | null {
-  if (resolved === null) resolved = { version: tryResolve() };
+// `binary` da la ruta del CLI (main: con la guarda de `app.isPackaged`).
+export function findClaudeVersion(binary: () => string): string | null {
+  if (resolved === null) resolved = { version: tryResolve(binary) };
   return resolved.version;
 }
 
 // La misma, o DEFAULT_CLI_VERSION si no se pudo resolver. No lanza: el User-Agent debe existir siempre.
-export function resolveClaudeVersion(): string {
-  return findClaudeVersion() ?? DEFAULT_CLI_VERSION;
+export function resolveClaudeVersion(binary: () => string): string {
+  return findClaudeVersion(binary) ?? DEFAULT_CLI_VERSION;
 }
 
 // User-Agent completo para el endpoint de uso.
-export function claudeUserAgent(): string {
-  return `claude-code/${resolveClaudeVersion()}`;
+export function claudeUserAgent(binary: () => string): string {
+  return `claude-code/${resolveClaudeVersion(binary)}`;
 }
 
 // Env con el que se lanza `claude --version`: pasa por `scrubAgentEnv` y fija el config dir de la cuenta
@@ -44,9 +44,9 @@ export function buildVersionEnv(baseEnv: NodeJS.ProcessEnv, homeDir: string): No
   return env;
 }
 
-function tryResolve(): string | null {
+function tryResolve(binary: () => string): string | null {
   try {
-    const stdout = execFileSync(resolveClaudeBinary(), ['--version'], {
+    const stdout = execFileSync(binary(), ['--version'], {
       encoding: 'utf8',
       timeout: 5000,
       env: buildVersionEnv(process.env, homedir()),

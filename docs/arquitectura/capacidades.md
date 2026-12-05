@@ -85,9 +85,10 @@ no los lee. Para una pestaña de Codex o agy delega en `instructionsBridge` › 
 cálculo que usa el lanzamiento, para que el Inspector diga lo que el agente recibe de verdad, y ahí el orden es
 también **el global primero y el del proyecto después**. El CLI aplica lo último ante un conflicto, y entre una
 instrucción global y otra del proyecto debe ganar la del proyecto (más específica), como en Claude. En el
-lanzamiento, `src/main/index.ts` (`bridgeAgyInstructions`) escribe un `GEMINI.md` por sesión en una carpeta del
-temporal que el adapter pasa a agy en `session/new.additionalDirectories` (solo al crear la conversación; agy guarda
-las reglas en ella y `load` y `fork` las conservan; su texto lo compone `agyBridgeText`: los `GEMINI.md`/`AGENTS.md` globales
+lanzamiento, `src/main/instructions/agyBridgeFolder.ts` escribe un `GEMINI.md` por conversación en una carpeta de
+`userData` que el adapter pasa a agy en `additionalDirectories` cuando agy aún no la tiene (agy guarda la ruta en la
+conversación y relee el fichero en cada turno, así que Mage la reescribe al abrirla y antes de cada prompt y la borra con
+ella; ver [motor.md](motor.md#invariantes-y-trampas)); su texto lo compone `agyBridgeText`: los `GEMINI.md`/`AGENTS.md` globales
 de la casa real del usuario, que `--gemini-dir` hace que agy no lea solo, y los `CLAUDE.md` puenteados, en ese orden: solo
 lo del usuario, que agy aplica con la prioridad de sus propias reglas). Las instrucciones propias de Mage (las del proyecto
 de Mage, las de una tarea y el contexto importado) NO van ahí: viajan en el `append` del prompt de sistema de la conversación
@@ -284,9 +285,9 @@ documento cargado por main, texto en línea o solo la ruta). El resultado de cad
   `~/.gemini/config/…`, donde `~` es el perfil de Mage; no lee `CLAUDE.md`. En 1.5.24 (por ACP) se re-midió que
   llegan al modelo el `~/.gemini/GEMINI.md` del perfil, el `GEMINI.md` de una carpeta de `--add-dir` y el
   `systemPrompt.append` de `session/new`, en ese orden, y que ante un conflicto el modelo aplica los `GEMINI.md`. En 1.5.25
-  se midió que `session/new.additionalDirectories` carga el `GEMINI.md` igual que `--add-dir`, y que agy guarda esas
-  reglas y el `append` en la conversación (una conversación recargada sin mandar nada los sigue teniendo; mandarlos otra
-  vez en `load` o `fork` suma los viejos y los nuevos).
+  se midió que `session/new.additionalDirectories` carga el `GEMINI.md` igual que `--add-dir`, que agy guarda el `append`
+  en la conversación y, de la carpeta, la RUTA: relee su `GEMINI.md` en cada turno, también tras `load` (sin la carpeta,
+  contesta sin reglas). Mandar otra carpeta en `load` la suma a la guardada, solo si hay turno.
 - `instructionsBridge` › `bridgedFiles`: se puentea solo si el fichero existe, no está vacío y el CLI no tiene el
   suyo en ese ámbito; si lo tiene, manda el suyo y no se añade nada (en agy esto vale solo para el del proyecto: el
   `CLAUDE.md` global llega además de su `GEMINI.md` global). Es deliberadamente corto: solo

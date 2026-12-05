@@ -162,7 +162,7 @@ import { toWidgetSnapshot } from './widgetView';
 import { deriveTitleFromPrompt, displayTitle, isSlashCommandText, renamedTitleFrom, typedRenameTitle } from './conversationTitle';
 import { isPlaceholderTitle } from '@shared/conversationTitle';
 import { resolveDefaultModel } from './modelDefaults';
-import { resolveReopenedTabPrefs, toConversationPrefs } from './conversationPrefs';
+import { reopenedProviderModel, resolveReopenedTabPrefs, toConversationPrefs } from './conversationPrefs';
 import type { ConversationPrefs } from '@shared/conversationIndex';
 import type { MageApi } from '@shared/ipc';
 import type { AccountProviderId } from '@shared/accounts';
@@ -2633,11 +2633,13 @@ export function createWorkbenchStore(mage: MageClient) {
         // Reabrir del historial respeta el ajuste de «Modelos» igual que `createConversation`.
         providerDefaultModel: get().settings.defaultModelByProvider.claude ?? null,
       });
-      // El modelo de Claude de la cuenta/índice no vale para otro CLI: se parte del suyo.
+      // El modelo de Claude de la cuenta/índice no vale para otro CLI: el que el índice guardó con ese CLI, si sigue en su
+      // catálogo, o el suyo.
       const providerModel = item.providerId === undefined || item.providerId === 'claude' ? null
         : (get().settings.defaultModelByProvider[item.providerId] ?? providerFallbackModel(item.providerId, get().settings.customProviders));
+      const model = providerModel === null ? null : reopenedProviderModel(indexPrefs, item.providerId, providerModel, reopenCatalog(get(), item, accountId));
       const reopened = tabFromConversation({ id: nextTabId(), item, accountId, accountAlias: account?.alias ?? aliasFromConfigDir(accountId),
-        prefs: providerModel === null ? prefs : { ...prefs, model: providerModel } });
+        prefs: model === null ? prefs : { ...prefs, model: model.model } });
       const project = projectForRow({ kind: 'history', item }, get().settings.chatProjects, get().sessionIdByChat);
       const tab = project === undefined ? reopened : { ...reopened, projectId: project.id };
       const pinned = pinOpenedTab(tab, { owner, explicit });
@@ -2649,6 +2651,8 @@ export function createWorkbenchStore(mage: MageClient) {
         ...(readOnly ? {} : { activeAccountId: accountId }),
         splitLayout: addTabToLeaf(s.splitLayout, paneForNewTab(s), pinned.id),
         newTabAnchorTabId: null,
+        // El historial se antepone al hidratarse: el aviso queda después, junto al prompt.
+        ...(model === null || model.replaced === null ? {} : withBlocks(s, pinned.id, appendSystemBlock(EMPTY_BLOCKS, t('chat.reopen.modelReplaced', { saved: model.replaced, model: model.model }), nextBlockId()))),
       }));
       get().focusPrompt();
       schedulePersist(mage, get);
@@ -4353,6 +4357,14 @@ function failChat(set: SetFn, tabId: string, message: string): void {
 
 function blocksOf(state: WorkbenchState, tabId: string): readonly Block[] {
   return state.blocksByChat[tabId] ?? EMPTY_BLOCKS;
+}
+
+// Contra qué catálogo se comprueba el modelo guardado de una conversación de otro CLI al reabrirla: el vivo de la cuenta
+// con que se abre (sesión o sondeo) o, sin él, el de respaldo del proveedor.
+function reopenCatalog(state: WorkbenchState, item: ConversationSummary, accountId: string): readonly ProviderModel[] | null {
+  const live = state.modelCatalogByAccount[accountId];
+  if (live !== undefined && live.length > 0) return live;
+  return item.providerId === undefined ? null : providerModels(item.providerId, state.settings.customProviders);
 }
 
 function withBlocks(state: WorkbenchState, tabId: string, blocks: readonly Block[]): Partial<WorkbenchState> {

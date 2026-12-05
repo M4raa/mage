@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs';
 import { homedir, platform } from 'node:os';
 import { join } from 'node:path';
 import { firstExistingPath } from './agentBinaryResolver';
+import { testOnlyEnv } from './testOnlyEnv';
 
 export interface ResolverDeps {
   readonly platform: NodeJS.Platform;
@@ -23,7 +24,7 @@ const POSIX_HOME_CANDIDATES = [
 ];
 
 // Localiza el binario `claude`: override -> candidatos por SO -> 'claude' en el PATH (ultimo recurso). Nunca vacia.
-export function resolveClaudeBinary(deps: ResolverDeps = defaultDeps()): string {
+export function resolveClaudeBinary(deps: ResolverDeps): string {
   if (deps.binOverride && deps.binOverride.length > 0) return deps.binOverride;
 
   const homeCandidates = deps.platform === 'win32' ? WINDOWS_CANDIDATES : POSIX_HOME_CANDIDATES;
@@ -36,11 +37,12 @@ export function resolveClaudeBinary(deps: ResolverDeps = defaultDeps()): string 
   return deps.platform === 'win32' ? 'claude.exe' : 'claude';
 }
 
-function defaultDeps(): ResolverDeps {
+// El entorno real; MAGE_CLAUDE_BIN solo sin empaquetar (`testOnlyEnv`).
+export function claudeResolverDeps(isPackaged: boolean, env: NodeJS.ProcessEnv = process.env): ResolverDeps {
   return {
     platform: platform(),
     homedir: homedir(),
     fileExists: existsSync,
-    binOverride: process.env.MAGE_CLAUDE_BIN,
+    binOverride: testOnlyEnv(isPackaged, env.MAGE_CLAUDE_BIN),
   };
 }

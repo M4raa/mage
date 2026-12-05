@@ -318,11 +318,11 @@ export async function verificationDependencies() {
     optimizeDeps: { noDiscovery: true, include: [] } });
   try {
     const { scrubAgentEnv } = await loader.ssrLoadModule('/src/main/os/agentEnv.ts');
-    const { resolveCodexBinary } = await loader.ssrLoadModule('/src/main/os/codexBinaryResolver.ts');
+    const { codexResolverDeps, resolveCodexBinary } = await loader.ssrLoadModule('/src/main/os/codexBinaryResolver.ts');
     const offline = runGoesOutside() ? undefined : await startOffline();
     return { spawn, spawnSync, createServer, createLoader, scrubAgentEnv, baseEnv: process.env, platform: process.platform, offline,
       mkdir: (dir) => mkdirSync(dir, { recursive: true }), nextScenarioId: randomUUID,
-      resolveBinary: (explicit) => explicit ?? resolveCodexBinary(),
+      resolveBinary: (explicit) => explicit ?? resolveCodexBinary(codexResolverDeps(false)), // sin empaquetar: vale MAGE_CODEX_BIN
       createAdapter: (Adapter, params) => new Adapter(params), createSession: (Session, params) => new Session(params) };
   } finally { await loader.close(); }
 }

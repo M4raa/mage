@@ -41,7 +41,8 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { glob, mkdir, readFile, stat, writeFile } from 'node:fs/promises';
-import { homedir, tmpdir } from 'node:os';
+import { homedir } from 'node:os';
+import { testFakesFrom } from './os/testFakes';
 import { accountsFetchFor, accountsHomeFrom, decideTestHome } from './os/testHome';
 import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path';
 import { isUnderCliScratchpad as isUnderCliScratchpadPure } from './files/cliScratchpad';
@@ -179,11 +180,11 @@ import { probeMcpStatuses } from './config/mcpStatusProbe';
 import { authenticateMcp } from './config/mcpAuthFlow';
 import { FAKE_AUTH_URL, spawnFakeMcpCli } from './config/mcpFakeCli';
 import type { ProviderModel } from '@shared/providers';
-import { AgyAdapter } from './engine/agyAdapter';
+import { AgyAdapter, type AgyInstructionsBridge } from './engine/agyAdapter';
 import { CodexAdapter, codexModelProviderFor, type CodexAccount } from './engine/codexAdapter';
 import { agyProfileLaunch, agyProfileSettings, writeAgyProfileSettings, type AgyProfileMode } from './engine/agyProfile';
 import { removeAgyProfileLinks } from './engine/agyProfileLinksCleanup';
-import { syncAgySkillCopies } from './engine/agySkillCopies';
+import { createSkillSyncScheduler, syncAgySkillCopies } from './engine/agySkillCopies';
 import { nodeSkillCopiesFs } from './engine/skillCopy';
 import { linkCommonSkillsIntoCodex } from './engine/codexHomeSkills';
 import { setAgyCommandVerdict, toAgyPermissionRules } from '@shared/agyRules';
@@ -195,8 +196,8 @@ import {
   probePermissionModes,
   type PermissionModesByProvider,
 } from './engine/permissionModes';
-import { codexSpawnCommand, findCodexBinary, type CodexSpawnCommand } from './os/codexBinaryResolver';
-import { agySpawnCommand, resolveAgyBinary } from './os/agyBinaryResolver';
+import { codexResolverDeps, codexSpawnCommand, findCodexBinary, type CodexSpawnCommand } from './os/codexBinaryResolver';
+import { agyResolverDeps, agySpawnCommand, resolveAgyBinary } from './os/agyBinaryResolver';
 import { ProviderAccountService } from './accounts/providerAccounts';
 import { CodexLoginService, type CodexLoginResult } from './accounts/codexLoginService';
 import { probeCodexAccount } from './accounts/codexAccountProbe';
@@ -266,7 +267,7 @@ import { writeCredentials } from './accounts/credentialsStore';
 import { TokenRefreshService } from './accounts/tokenRefreshService';
 import { parseStoredOauth } from './accounts/oauthFlow';
 import { defaultLinkDeps, LinkService } from './os/linkService';
-import { resolveClaudeBinary } from './os/claudeBinaryResolver';
+import { claudeResolverDeps, resolveClaudeBinary } from './os/claudeBinaryResolver';
 import { scrubAgentEnv, TEST_ANTHROPIC_BASE_URL_ENV, TEST_VOICE_URL_ENV } from './os/agentEnv';
 import { OpenWithService } from './os/openWithService';
 import { buildJumpListCategories, parseJumpListArgs } from './os/jumpList';
@@ -299,6 +300,7 @@ import { ArtifactViewer, type WebSession } from './artifacts/artifactViewer';
 import { ARTIFACT_VIEWER_SESSION_ID } from '@shared/artifactLibrary';
 import { InstructionsService } from './instructions/instructionsService';
 import { agyBridgeSpec, agyBridgeText, claudeGlobalInstructions, codexBridgeSpec, resolveBridge, type BridgeFs, type BridgeSpec } from './instructions/instructionsBridge';
+import { placeAgyBridge, refreshAgyBridge, removeAgyBridgeOf, sweepAgyBridges, type AgyBridgeFolderDeps, type AgyBridgeFolderFs } from './instructions/agyBridgeFolder';
 import type { ImportFs } from './instructions/claudeImports';
 import { EffectiveSettingsService } from './config/effectiveSettingsService';
 import { ConversationIndexStore } from './state/conversationIndexStore';
@@ -365,7 +367,7 @@ import {
 import { expiredScratchDirs, SWEEP_INTERVAL_MS } from './state/scratchRetention';
 import { ThinkingBuffer, ThinkingStore } from './state/thinkingStore';
 import { isTrusted, readCliTrustedFolders } from './os/workspaceTrust';
-import { findGitBinary } from './os/gitBinaryResolver';
+import { findGitBinary, gitResolverDeps } from './os/gitBinaryResolver';
 import { resolveShell } from './os/shellResolver';
 import { execCapturingStdout } from './os/execCapture';
 import { createGitService, findRepoRootWith, type GitRunner, type GitService } from './git/gitService';
@@ -373,7 +375,7 @@ import { createGitActions, parseGitAction, type GitActions } from './git/gitActi
 import { parseFileDiffMode, parseOrigPath } from './git/gitParse';
 import type { GitActionParams, GitCommit, GitFileDiff, GitFileDiffParams, GitParams, GitRefs, GitSnapshot } from '@shared/git';
 import type { GhAutoMergeParams, GhRunActionParams, GhRunsParams, GhRunsSnapshot, GhSnapshot, GhWatchParams } from '@shared/gh';
-import { findGhBinary } from './os/ghBinaryResolver';
+import { findGhBinary, ghResolverDeps } from './os/ghBinaryResolver';
 import { createGhService, type GhRunner, type GhService } from './gh/ghService';
 import { PrMonitor } from './gh/prMonitor';
 import { migrateTabPr, PrCatalogStore } from './gh/prCatalogStore';
@@ -438,6 +440,13 @@ const AGY_PROBE_TTL_MS = 60_000;
 
 // Desarrollo (sin empaquetar): habilita la ventana de debug y una CSP relajada para HMR.
 const isDev = !app.isPackaged;
+// Falsos en proceso de verify:gui: con la app empaquetada ninguna variable los activa.
+const testFakes = testFakesFrom(app.isPackaged, process.env);
+// Binarios de los CLI que lanza main: las variables MAGE_<CLI>_BIN solo valen sin empaquetar (`testOnlyEnv`).
+const claudeBinaryPath = (): string => resolveClaudeBinary(claudeResolverDeps(app.isPackaged));
+const codexBinaryPath = (): string | null => findCodexBinary(codexResolverDeps(app.isPackaged));
+const gitBinaryPath = (): string | null => findGitBinary(gitResolverDeps(app.isPackaged));
+const ghBinaryPath = (): string | null => findGhBinary(ghResolverDeps(app.isPackaged));
 const preloadPath = join(currentDir, '../preload/index.cjs');
 const rendererDir = join(currentDir, '../renderer');
 
@@ -588,8 +597,7 @@ function importSharedMcpOnce(): void {
 // cuenta como `<dir>/<nombre de la cuenta>.json`, Claude Desktop como `<dir>/Claude` y el legado como
 // `<dir>/mcp-shared.json`; nunca lo real de la maquina.
 function mcpFakeSourcesPath(name: string): string | null {
-  const dir = process.env.MAGE_MCP_FAKE_SOURCES;
-  return dir === undefined || dir.length === 0 ? null : join(dir, name);
+  return testFakes.mcpFakeSourcesDir === null ? null : join(testFakes.mcpFakeSourcesDir, name);
 }
 
 // `.claude.json` de cada cuenta de Claude (la principal lo guarda en HOME, como en importSharedMcpOnce).
@@ -610,12 +618,11 @@ const MCP_STATUS_POLL_MS = 1_000;
 // «Autenticar»: el CLI tiene que seguir vivo hasta que el usuario acabe en el navegador.
 const MCP_AUTH_TIMEOUT_MS = 5 * 60_000;
 const MCP_AUTH_POLL_MS = 2_000;
-// verify:gui: CLI falso en proceso (config/mcpFakeCli.ts); no se spawnea nada ni se abre el navegador.
-const MCP_FAKE_CLI = process.env.MAGE_MCP_FAKE_CLI === '1';
 
 // Como el sondeo de modelos, pero con lo compartido de esa cuenta (--mcp-config, --settings y el interruptor de conectores).
+// verify:gui: el CLI falso en proceso (config/mcpFakeCli.ts) no spawnea nada ni abre el navegador.
 function spawnMcpStatusProbe(configDir: string): ProbeProcess {
-  if (MCP_FAKE_CLI) return spawnFakeMcpCli(configDir);
+  if (testFakes.mcpFakeCli) return spawnFakeMcpCli(configDir);
   const shared = claudeSharedLaunch(loadSharedLaunch('claude', configDir, null), configDir, getMcpServices().writeClaudeMcpConfig);
   return spawnModelProbe(configDir, shared.args, shared.env);
 }
@@ -628,7 +635,7 @@ const externalLinkDeps: ExternalLinkDeps = {
 
 // La URL de autorizacion va al navegador del sistema por OpenWithService (solo https, multiplataforma).
 function openMcpAuthUrl(url: string): Promise<void> {
-  if (MCP_FAKE_CLI) {
+  if (testFakes.mcpFakeCli) {
     mainLog('info', 'MCP falso: no se abre el navegador', { esLaFalsa: url === FAKE_AUTH_URL });
     return Promise.resolve();
   }
@@ -877,7 +884,7 @@ function runtimeEnv(): RuntimeEnv {
         fileExists: existsSync,
         commandInPath: isCommandOnPath,
         programFiles: process.env.ProgramFiles,
-        gitBinary: findGitBinary(),
+        gitBinary: gitBinaryPath(),
         envShell: process.env.SHELL,
       }),
     spawn: (command, args, options) => spawn(command, [...args], options),
@@ -983,14 +990,23 @@ function prepareAgyProfile(profileDir: string, mode: AgyProfileMode): void {
 }
 
 // Las skills comunes (la carpeta que comparten las cuentas de Claude) llegan a agy como copias en su carpeta de cuenta
-// (ver agySkillCopies.ts). Sin ellas la pestaña sigue funcionando: un fallo se avisa y no impide lanzar.
-function copyCommonSkillsForAgy(profileDir: string): void {
+// (ver agySkillCopies.ts), en SEGUNDO PLANO y una sincronización por carpeta a la vez: con una skill grande, copiarla o
+// solo calcular su huella bloqueaba la ventana (medido: 1,3 s y 190 ms con 2 000 ficheros y 50 MB). El lanzamiento no la
+// espera; por eso también se sincronizan al arrancar. Sin ellas la pestaña sigue funcionando: un fallo se avisa.
+const agySkillSync = createSkillSyncScheduler(async (profileDir) => {
   const deps = { ...nodeSkillCopiesFs, links: linkService, log: (level: 'warn', message: string, data?: Record<string, unknown>) => mainLog(level, message, data) };
-  try {
-    syncAgySkillCopies(deps, profileDir, join(claudeUserDir(), 'skills'));
-  } catch (err) {
+  await syncAgySkillCopies(deps, profileDir, join(claudeUserDir(), 'skills'));
+});
+
+function copyCommonSkillsForAgy(profileDir: string): void {
+  agySkillSync.request(profileDir).catch((err: unknown) => {
     mainLog('warn', 'No se pudieron sincronizar las skills comunes en la carpeta de cuenta de agy', { profileDir, error: renderForLog(localizedFromError(err)) });
-  }
+  });
+}
+
+// Al arrancar, las carpetas de cuenta de agy que ya existen: la primera pestaña encuentra las copias al día.
+function syncAgySkillsInBackground(): void {
+  for (const profile of mageAgyProfiles()) if (existsSync(profile)) copyCommonSkillsForAgy(realpathSync.native(profile));
 }
 
 // --- Puente de instrucciones ---
@@ -1023,15 +1039,61 @@ function bridgeSpecFor(provider: string, accountDir: string): BridgeSpec | null 
   return null;
 }
 
-// GEMINI.md de una sesion de agy en una carpeta suya del temporal (nunca en el repo ni en el perfil). No se
-// barren: las limpia el SO con su temporal.
-function bridgeAgyInstructions(sessionId: string, cwd: string): string | null {
-  const text = agyBridgeText(instructionsFs, { cwd, claudeUserDir: claudeUserDir(), realHome: accountsHome() });
-  if (text === null) return null;
-  const dir = join(tmpdir(), 'mage-agy-instructions', sessionId.replace(/[^A-Za-z0-9-]/g, '_'));
-  mkdirSync(dir, { recursive: true });
-  writeFileSync(join(dir, 'GEMINI.md'), text, 'utf8');
-  return realpathSync.native(dir);
+// Carpetas del puente de instrucciones de agy, una por conversacion (ver agyBridgeFolder.ts): en userData, que es del
+// usuario y no la limpia el SO, nunca en el repo ni en la carpeta de cuenta.
+const AGY_INSTRUCTIONS_DIR = 'agy-instructions';
+
+const agyBridgeFolderFs: AgyBridgeFolderFs = {
+  readFile: (path) => (existsSync(path) ? readFileSync(path, 'utf8') : null),
+  writeFile: (path, text) => writeFileSync(path, text, 'utf8'),
+  mkdir: (path) => mkdirSync(path, { recursive: true }),
+  removeFile: (path) => rmSync(path, { force: true }),
+  removeDir: (path) => rmSync(path, { recursive: true, force: true }),
+  listDirs: (path) => (existsSync(path) ? readdirSync(path, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name) : []),
+};
+
+function agyBridgeFolderDeps(): AgyBridgeFolderDeps {
+  const index = getConversationIndexStore();
+  return {
+    root: join(app.getPath('userData'), AGY_INSTRUCTIONS_DIR),
+    fs: agyBridgeFolderFs,
+    bridgeText: (cwd) => agyBridgeText(instructionsFs, { cwd, claudeUserDir: claudeUserDir(), realHome: accountsHome() }),
+    keys: {
+      keyOf: (id) => index.agyBridgeOf(id),
+      record: (id, key) => index.recordAgyBridge(id, key),
+      forkParentOf: (id) => getRewindState().forkOf(id)?.parent ?? null,
+      entries: () => index.agyBridgeEntries(),
+    },
+    newKey: randomUUID,
+  };
+}
+
+const agyInstructionsBridge: AgyInstructionsBridge = {
+  place: (conversationId, cwd) => placeAgyBridge(agyBridgeFolderDeps(), conversationId, cwd),
+  refresh: (key, cwd) => { refreshAgyBridge(agyBridgeFolderDeps(), key, cwd); },
+  bind: (conversationId, key) => getConversationIndexStore().recordAgyBridge(conversationId, key),
+};
+
+// La carpeta del puente se va con su conversacion. Un fallo se avisa y no impide el borrado (la limpieza del arranque la
+// quitara: ya no tiene conversacion).
+function removeAgyBridgeOfConversation(conversationId: string): void {
+  try {
+    removeAgyBridgeOf(agyBridgeFolderDeps(), conversationId);
+  } catch (err) {
+    mainLog('warn', 'No se pudo borrar la carpeta del puente de instrucciones de agy', { conversationId, error: renderForLog(localizedFromError(err)) });
+  }
+}
+
+// Antes de cualquier sesion: fuera las carpetas del puente sin conversacion de agy que exista en los perfiles de Mage.
+function sweepAgyBridgesOnce(): void {
+  const conversationDirs = mageAgyConversationDirs();
+  const exists = (id: string): boolean => conversationDirs.some((dir) => existsSync(join(dir, `${id}.db`)));
+  try {
+    const removed = sweepAgyBridges(agyBridgeFolderDeps(), exists);
+    if (removed.length > 0) mainLog('info', 'Carpetas del puente de instrucciones de agy sin conversacion borradas', { count: removed.length });
+  } catch (err) {
+    mainLog('warn', 'No se pudieron revisar las carpetas del puente de instrucciones de agy', { error: renderForLog(localizedFromError(err)) });
+  }
 }
 
 function buildAgyAdapter(): AgyAdapter {
@@ -1052,16 +1114,17 @@ function buildAgyAdapter(): AgyAdapter {
     // Sin cuenta registrada, el perfil comun: las reglas de Mage nunca tocan el settings.json real.
     subscriptionProfileDir: () => join(app.getPath('userData'), AGY_SUBSCRIPTION_PROFILE),
     prepareProfile: prepareAgyProfile,
-    bridgeInstructions: bridgeAgyInstructions,
+    instructionsBridge: agyInstructionsBridge,
     commandRules: () => getSettingsStore().load().agyCommandRules,
     rememberAlwaysCommand: rememberAgyCommand,
   });
 }
 
-// «Siempre» en un permiso de agy: la linea exacta va a los «Comandos de agy» (Ajustes › Permisos). La guarda main y la
+// «Siempre» en un permiso de agy: la linea exacta (o la regla `mcp(<servidor>/<herramienta>)`) va a los «Comandos de agy»
+// (Ajustes › Permisos). La guarda main y la
 // difunde a todas las ventanas, como `rememberCloseBehavior`: el renderer la adopta y la lista se ve al momento. Si no se
-// puede guardar, la pestaña ya la recuerda en su proceso; se registra el fallo para no perderlo.
-function rememberAgyCommand(command: string): void {
+// puede guardar devuelve false (la pestaña la recuerda aparte y lo avisa) y se registra el fallo.
+function rememberAgyCommand(command: string): boolean {
   try {
     const store = getSettingsStore();
     const current = store.load();
@@ -1069,8 +1132,10 @@ function rememberAgyCommand(command: string): void {
     store.save(next);
     // Con las marcas de clave, como `SettingsLoad`: el renderer sustituye sus ajustes por estos.
     windowManager.broadcast(SETTINGS_CHANGED_CHANNEL, withApiKeyFlags(next, getSecretStore()));
+    return true;
   } catch (err) {
     mainLog('error', 'No se pudo guardar «Siempre» en los comandos de agy', { error: renderForLog(localizedFromError(err)) });
+    return false;
   }
 }
 
@@ -1163,9 +1228,10 @@ async function readAgyUsageCached(accountDir: string): Promise<AgyUsageSnapshot>
   const fresh = await readAgyUsage({
     now: () => Date.now(),
     runUsage: async (args) => {
-      const fake = process.env.MAGE_AGY_USAGE_FAKE;
-      if (fake !== undefined && fake.length > 0) return readFileSync(fake, 'utf8');
-      const result = await runCliCapture(resolveAgyBinary(), args, agyAccountEnv(accountDir));
+      if (testFakes.agyUsageFakeFile !== null) return readFileSync(testFakes.agyUsageFakeFile, 'utf8');
+      // Como `agy acp` y `agy plugin`: un MAGE_AGY_BIN que es un script de Node (solo sin empaquetar) se lanza con Node.
+      const launch = agySpawnCommand(args, { isPackaged: app.isPackaged, execPath: process.execPath, log: mainLog });
+      const result = await runCliCapture(launch.command, launch.args, { ...agyAccountEnv(accountDir), ...launch.env });
       if (result === null) throw new Error('No se pudo lanzar agy');
       // Sin sesion agy sale con 1 y sin stdout; lo que dice por stderr es el motivo (y lo que decide el reintento).
       if (result.stdout.trim().length === 0) throw new Error(result.output.trim() || 'agy usage no devolvio nada');
@@ -1193,10 +1259,10 @@ let permissionModesPromise: Promise<PermissionModesByProvider> | null = null;
 let permissionModesProbed: PermissionModesByProvider | null = null;
 function loadPermissionModes(): Promise<PermissionModesByProvider> {
   // verify:gui no lanza ningun CLI (MAGE_SKIP_MODEL_PROBE): ahi manda la lista fija de Mage.
-  if (process.env.MAGE_SKIP_MODEL_PROBE === '1') return Promise.resolve({ claude: null, codex: null });
+  if (testFakes.skipModelProbe) return Promise.resolve({ claude: null, codex: null });
   permissionModesPromise ??= probePermissionModes({
     runClaudeOracle: async () => {
-      const result = await runCliCapture(resolveClaudeBinary(), ['-p', '--permission-mode', PERMISSION_MODE_ORACLE_VALUE], scrubAgentEnv(process.env));
+      const result = await runCliCapture(claudeBinaryPath(), ['-p', '--permission-mode', PERMISSION_MODE_ORACLE_VALUE], scrubAgentEnv(process.env));
       return result?.output ?? null;
     },
     readCodexProfiles: () => readCodexPermissionProfiles(),
@@ -1221,7 +1287,7 @@ function codexSpawn(args: readonly string[]): CodexSpawnCommand {
 // `permissionProfile/list` de un app-server de codex con un CODEX_HOME de Mage (nunca el del usuario):
 // los perfiles integrados no dependen de la cuenta (medido sin cuenta). null si no hay codex o no contesta.
 async function readCodexPermissionProfiles(): Promise<unknown> {
-  if (findCodexBinary() === null) return null;
+  if (codexBinaryPath() === null) return null;
   const home = join(app.getPath('userData'), 'codex-probe');
   mkdirSync(home, { recursive: true });
   const codex = codexSpawn(['app-server']);
@@ -1315,7 +1381,7 @@ function listAllAccounts(): readonly AccountInfo[] {
 
 function isAgyInstalledCached(): boolean {
   const nowMs = Date.now();
-  if (agyProbe === null || nowMs - agyProbe.atMs > AGY_PROBE_TTL_MS) agyProbe = { atMs: nowMs, installed: findAgyBinary() !== null };
+  if (agyProbe === null || nowMs - agyProbe.atMs > AGY_PROBE_TTL_MS) agyProbe = { atMs: nowMs, installed: findAgyBinary(agyResolverDeps(app.isPackaged)) !== null };
   return agyProbe.installed;
 }
 
@@ -1500,7 +1566,7 @@ function cliLoginEnv(configDir: string): NodeJS.ProcessEnv {
 
 function spawnCliLogin(configDir: string, email: string | null): CliLoginProcess {
   const args = [...cliLogin.loginArgs, ...(email === null ? [] : ['--email', email])];
-  const child = spawn(resolveClaudeBinary(), args, {
+  const child = spawn(claudeBinaryPath(), args, {
     env: cliLoginEnv(configDir),
     stdio: ['pipe', 'pipe', 'pipe'],
     windowsHide: true,
@@ -1528,7 +1594,7 @@ function spawnCliLogin(configDir: string, email: string | null): CliLoginProcess
 // Nunca lanza hacia fuera: una salida vacia significa «no se sabe» y el servicio la trata como fallo explicito.
 function readCliAuthStatus(configDir: string): Promise<string> {
   return new Promise((resolve) => {
-    const child = spawn(resolveClaudeBinary(), ['auth', 'status', '--json'], {
+    const child = spawn(claudeBinaryPath(), ['auth', 'status', '--json'], {
       env: cliLoginEnv(configDir),
       stdio: ['ignore', 'pipe', 'ignore'],
       windowsHide: true,
@@ -1563,7 +1629,7 @@ const usageService = new UsageService({
     // Getter, no valor: `claudeUserAgent()` hace un `execFileSync` del binario (27-39 ms medidos) y no debe
     // evaluarse al construir el servicio, antes de `whenReady`.
     get userAgent() {
-      return claudeUserAgent();
+      return claudeUserAgent(claudeBinaryPath);
     },
   // Un 401 (sesion caducada) no falla: se intenta renovar una vez y, si no cuaja, se sirve el ultimo uso conocido;
   // se deja traza porque esa degradacion explica un panel que no se actualiza.
@@ -1578,7 +1644,7 @@ const frameClient = new FrameClient({
   readAccessToken: (configDir) => readAccessToken(configDir),
   refreshSession: isDev ? undefined : (configDir) => tokenRefreshService.refresh(configDir),
   get cliVersion() {
-    return resolveClaudeVersion();
+    return resolveClaudeVersion(claudeBinaryPath);
   },
   sessionId: randomUUID(),
 });
@@ -1612,7 +1678,7 @@ const voiceService = new VoiceService({
   readOauthExpiry: (configDir) => readOauthBlock(configDir)?.expiresAt ?? null,
   // Dev no añade otro renovador de Mage a los tokens de HOME compartidos con la instalada.
   refreshSession: isDev ? undefined : (configDir) => tokenRefreshService.refresh(configDir),
-  cliVersion: () => resolveClaudeVersion(),
+  cliVersion: () => resolveClaudeVersion(claudeBinaryPath),
   uiLanguage: () => getUiLanguageService().current().language,
   ensureMicrophoneAccess: () => ensureMicrophoneAccess({ platform: process.platform, systemPreferences }),
   endpoint: voiceEndpointDecision.endpoint,
@@ -2093,7 +2159,7 @@ const runGit: GitRunner = (bin, args, options) => execCapturingStdout(bin, args,
 let gitServiceSingleton: GitService | null = null;
 function getGitService(): GitService {
   gitServiceSingleton ??= createGitService({
-    findBin: () => findGitBinary(),
+    findBin: () => gitBinaryPath(),
     run: runGit,
     isTrusted: isFolderTrusted,
     findRepoRoot: (cwd) => findRepoRootWith(cwd, existsSync),
@@ -2108,7 +2174,7 @@ function getGitService(): GitService {
 let gitActionsSingleton: GitActions | null = null;
 function getGitActions(): GitActions {
   gitActionsSingleton ??= createGitActions({
-    findBin: () => findGitBinary(),
+    findBin: () => gitBinaryPath(),
     run: runGit,
     isTrusted: isFolderTrusted,
     findRepoRoot: (cwd) => findRepoRootWith(cwd, existsSync),
@@ -2154,9 +2220,8 @@ function registerGitHandlers(): void {
   });
 }
 
-// PR y CI con el GitHub CLI. Mismo timeout y buffer que git; `gh` falso en proceso con MAGE_GH_FAKE=1 (verify:gui).
+// PR y CI con el GitHub CLI. Mismo timeout y buffer que git; `gh` falso en proceso con MAGE_GH_FAKE=1 (verify:gui, solo sin empaquetar).
 // El runner traduce la salida a un codigo: el «sin sesion» de gh es el 4.
-const GH_FAKE = process.env.MAGE_GH_FAKE === '1';
 const runRealGh: GhRunner = async (bin, args, options) => {
   try {
     return { code: 0, stdout: await execCapturingStdout(bin, args, { ...options, timeoutMs: GIT_TIMEOUT_MS, maxBufferBytes: GIT_MAX_BUFFER_BYTES }) };
@@ -2171,8 +2236,8 @@ const runRealGh: GhRunner = async (bin, args, options) => {
 let ghServiceSingleton: GhService | null = null;
 function getGhService(): GhService {
   ghServiceSingleton ??= createGhService({
-    findBin: () => (GH_FAKE ? FAKE_GH_BIN : findGhBinary()),
-    run: GH_FAKE ? runFakeGh : runRealGh,
+    findBin: () => (testFakes.ghFake ? FAKE_GH_BIN : ghBinaryPath()),
+    run: testFakes.ghFake ? runFakeGh : runRealGh,
     git: getGitService(),
     baseEnv: process.env,
     now: Date.now,
@@ -2216,7 +2281,7 @@ function assertPositiveInteger(value: unknown, what: string): asserts value is n
 let worktreeServiceSingleton: WorktreeService | null = null;
 function getWorktreeService(): WorktreeService {
   worktreeServiceSingleton ??= createWorktreeService({
-    findBin: () => findGitBinary(),
+    findBin: () => gitBinaryPath(),
     run: (bin, args, options) => execCapturingStdout(bin, args, { ...options, timeoutMs: WORKTREE_TIMEOUT_MS, maxBufferBytes: GIT_MAX_BUFFER_BYTES }),
     isTrusted: isFolderTrusted,
     findRepoRoot: (cwd) => findRepoRootWith(cwd, existsSync),
@@ -2396,7 +2461,7 @@ const MODEL_PROBE_TIMEOUT_MS = 5_000; // ~3× lo medido; si vence, se mata y se 
 const MODEL_PROBE_EXIT_GRACE_MS = 3_000; // tras cerrar la entrada, antes de matar el arbol
 
 function spawnModelProbe(configDir: string, extraArgs: readonly string[] = [], extraEnv: Readonly<Record<string, string>> = {}): ProbeProcess {
-  const child = spawn(resolveClaudeBinary(), [...CLAUDE_BASE_ARGS, ...extraArgs], {
+  const child = spawn(claudeBinaryPath(), [...CLAUDE_BASE_ARGS, ...extraArgs], {
     // HOME como cwd: el sondeo no es de ningun proyecto y no debe leer la configuracion de una carpeta cualquiera.
     cwd: homedir(),
     env: { ...scrubAgentEnv(process.env), CLAUDE_CONFIG_DIR: configDir, ...extraEnv },
@@ -2861,7 +2926,7 @@ function toggleWidgetFromTray(): void {
 // Mismo criterio de confianza que git y que el arranque de un agente.
 const MENTION_INDEX_MAX_BUFFER_BYTES = 32 * 1024 * 1024;
 async function listGitFilesForMentions(cwd: string): Promise<readonly string[] | null> {
-  const bin = findGitBinary();
+  const bin = gitBinaryPath();
   if (bin === null) return null;
   try {
     const stdout = await execCapturingStdout(bin, ['-c', 'core.fsmonitor=false', 'ls-files', '-z', '--cached', '--others', '--exclude-standard'], {
@@ -3486,7 +3551,7 @@ function registerSessionIpc2(): void {
   // Solo lectura: la carpeta de usuario, para marcarla como riesgo en Carpetas de confianza.
   ipcMain.handle(IpcChannel.SystemHomeDir, (): string => accountsHome());
   ipcMain.handle(IpcChannel.FsExistsDirs, (_e, paths: unknown): readonly boolean[] => existsDirs(paths));
-  ipcMain.handle(IpcChannel.CodexInstalled, (): boolean => findCodexBinary() !== null);
+  ipcMain.handle(IpcChannel.CodexInstalled, (): boolean => codexBinaryPath() !== null);
   // Uso de la suscripcion de agy (`/usage`, sin gastar turno, medido en 1.2.14), con TTL.
   ipcMain.handle(IpcChannel.AgyUsageRead, (_e, accountDir: string): Promise<AgyUsageSnapshot> => readAgyUsageCached(accountDir));
   // Modos de permiso que expone cada CLI, leidos del propio CLI y no de una lista fija.
@@ -3499,7 +3564,7 @@ function registerSessionIpc2(): void {
   ipcMain.handle(IpcChannel.ProviderProbe, (_e, params: ProviderProbeParams) =>
     probeProvider(
       params,
-      defaultProbeDeps(() => getCommandCatalogStore().loadModels(join(accountsHome(), cliLogin.accounts.mainDirName)), readCustomProviderApiKey),
+      defaultProbeDeps(() => getCommandCatalogStore().loadModels(join(accountsHome(), cliLogin.accounts.mainDirName)), readCustomProviderApiKey, app.isPackaged),
     ),
   );
   // «Iniciar sesión» del aviso de un MCP del runtime propio.
@@ -3606,7 +3671,7 @@ let agyLoginService: AgyLoginService | null = null;
 function getAgyLogin(): AgyLoginService {
   agyLoginService ??= new AgyLoginService({
     spawnLogin: (profileDir) => {
-      const child = spawn(resolveAgyBinary(), AGY_USAGE_ARGS, {
+      const child = spawn(resolveAgyBinary(agyResolverDeps(app.isPackaged)), AGY_USAGE_ARGS, {
         cwd: profileDir, env: agySubcommandEnv(profileDir), stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true,
       });
       logStdinErrors(child, mainLog, 'agy-login');
@@ -4032,8 +4097,10 @@ function registerTranscriptIpc2(deps: IpcDependencies): void {
     // Cada proveedor borra a su manera: Codex por su app-server (y primero los hijos de review), agy por su CLI y
     // Claude por los ficheros de su transcripcion.
     if (kind === 'codex') await deleteCodexConversation(codexDeletionDeps(), codexHomeOfThread({ accountDir: params.accountDir, threadId: params.sessionId }), params.sessionId);
-    else if (kind === 'agy') await deleteAgyConversation(agyDeletionDeps(), agyProfileFor(params.accountDir), agyExternalProfileOf(params.accountDir), params.sessionId);
-    else conversationAdminService.deleteConversation(params);
+    else if (kind === 'agy') {
+      await deleteAgyConversation(agyDeletionDeps(), agyProfileFor(params.accountDir), agyExternalProfileOf(params.accountDir), params.sessionId);
+      removeAgyBridgeOfConversation(params.sessionId);
+    } else conversationAdminService.deleteConversation(params);
     removeLightCopyTranscript({ lightCopyOf: (id) => getConversationIndexStore().lightCopyOf(id), lightCopiesDir: lightCopiesDir(), removeFile: (path) => rmSync(path, { force: true }), log: (level, message) => mainLog(level, message) }, params.sessionId);
     forgetDeletedConversation({ index: getConversationIndexStore(), prCatalog: getPrCatalogStore(), thinking: getThinkingStore(), rewindState: getRewindState() }, params.sessionId);
   });
@@ -4058,7 +4125,7 @@ function agyDeletionDeps(): AgyDeletionDeps {
 // `agy conversations clean --yes <id>` con el perfil de la cuenta como casa: sin red ni sesion, solo toca su almacen.
 async function cleanAgyConversation(profileDir: string, sessionId: string): Promise<void> {
   const env = { ...scrubAgentEnv(process.env), USERPROFILE: profileDir, HOME: homedir() };
-  const { exitCode, stderr } = await runCliForStderr(resolveAgyBinary(), agyConversationCleanArgs(sessionId), env);
+  const { exitCode, stderr } = await runCliForStderr(resolveAgyBinary(agyResolverDeps(app.isPackaged)), agyConversationCleanArgs(sessionId), env);
   if (exitCode !== 0) throw new Error(`agy conversations clean fallo (codigo ${String(exitCode)}) con ${sessionId}: ${stderr.trim()}`);
 }
 
@@ -4084,7 +4151,7 @@ function runCodex(home: string, args: readonly string[]): Promise<{ readonly exi
 
 // `claude mcp add|remove` en el config dir de una cuenta.
 function runClaudeCli(configDir: string, args: readonly string[]): Promise<{ readonly exitCode: number | null; readonly stderr: string }> {
-  return runCliForStderr(resolveClaudeBinary(), args, { ...scrubAgentEnv(process.env), CLAUDE_CONFIG_DIR: configDir });
+  return runCliForStderr(claudeBinaryPath(), args, { ...scrubAgentEnv(process.env), CLAUDE_CONFIG_DIR: configDir });
 }
 
 // Registro del servidor MCP de Mage en las cuentas de Claude y Codex.
@@ -4478,7 +4545,7 @@ function registerSharedIpc1(): void {
 let librarySingleton: LibraryService | null = null;
 
 function codexBinaryOrThrow(): string {
-  const binary = findCodexBinary();
+  const binary = codexBinaryPath();
   if (binary === null) throw new UserFacingError(localized('errors.capabilities.cliMissing', { engine: 'codex' }));
   return binary;
 }
@@ -4576,7 +4643,7 @@ function getLibraryService(): LibraryService {
     platform: process.platform,
     caseInsensitivePaths: process.platform === 'win32' || process.platform === 'darwin',
     listAccounts: libraryAccounts,
-    binaryFor: (engine) => (engine === 'claude' ? resolveClaudeBinary() : codexBinaryOrThrow()),
+    binaryFor: (engine) => (engine === 'claude' ? claudeBinaryPath() : codexBinaryOrThrow()),
     runner: execFileRunner,
     baseEnv: () => process.env,
     isCommandAvailable: isCommandOnPath,
@@ -4685,7 +4752,7 @@ function registerCapabilitiesIpcFromMain(): void {
     pluginCatalog: (accountDir) => readPluginCatalog({ fs: nodeCapabilityFs(), managedDir }, accountDir),
     // El CLI de la cuenta con el entorno saneado (`buildNativeEnv`): ninguna clave llega al hijo.
     runPluginCommand: async (accountDir, command) => {
-      await runNativeCommand({ engine: 'claude', binary: resolveClaudeBinary(), configDir: accountDir, runner: execFileRunner, baseEnv: process.env }, command);
+      await runNativeCommand({ engine: 'claude', binary: claudeBinaryPath(), configDir: accountDir, runner: execFileRunner, baseEnv: process.env }, command);
     },
     skillFile: (params) => readSkillFile({ fs: nodeCapabilityFs(), projectDir: getCommandCatalogStore().loadCwd(params.accountDir) }, params),
     // Tras quitarla se saca también del catálogo cacheado (solo se reescribe cuando una sesión lo reporta) y se avisa.
@@ -5341,11 +5408,13 @@ function mageCodexRepairTargets(): CodexRepairTarget[] {
 }
 
 // Lo que las sesiones necesitan con ventana y sin ella antes de la primera: el latido de los bloqueos, las claves de
-// proveedor antiguas en la bóveda, la caché antigua de artifacts y los enlaces antiguos de agy fuera, y los MCP
-// compartidos importados.
+// proveedor antiguas en la bóveda, la caché antigua de artifacts, los enlaces antiguos de agy y las carpetas del puente sin
+// conversación fuera, y los MCP compartidos importados.
 function prepareSessionServices(): void {
   movePrivateConversationsOnce();
   removeAgyProfileLinksOnce();
+  sweepAgyBridgesOnce();
+  syncAgySkillsInBackground();
   repairMigratedAgyDbsInBackground();
   repairMigratedCodexRolloutsInBackground();
   startConversationLockHeartbeat();
@@ -5394,7 +5463,7 @@ app.whenReady().then(async () => {
   startTaskScheduler();
   // Catalogo de modelos real de cada cuenta con sesion, con la ventana ya abierta. `pnpm verify:gui` lo apaga: su
   // contrato es no lanzar nunca el CLI.
-  if (process.env.MAGE_SKIP_MODEL_PROBE !== '1') setTimeout(probeLoggedInAccounts, MODEL_PROBE_START_DELAY_MS).unref();
+  if (!testFakes.skipModelProbe) setTimeout(probeLoggedInAccounts, MODEL_PROBE_START_DELAY_MS).unref();
   mainLog('info', 'Mage arrancado', { isDev, platform: process.platform });
   // El host local de este perfil. Si no arranca (ruta del socket demasiado larga, dirección ocupada...) la interfaz
   // sigue funcionando: el motivo queda en el log y la ventana lo enseña como aviso persistente.

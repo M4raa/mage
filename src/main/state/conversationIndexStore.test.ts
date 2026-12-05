@@ -235,6 +235,60 @@ describe('ConversationIndexStore — copias ligeras', () => {
   });
 });
 
+describe('ConversationIndexStore — carpeta del puente de agy', () => {
+  it('recordAgyBridge_yAgyBridgeOf_sobrevivenAlCicloCompleto', () => {
+    const store = memoryStore();
+
+    store.recordAgyBridge('conv-1', 'clave-1');
+
+    expect(store.agyBridgeOf('conv-1')).toBe('clave-1');
+    expect(store.agyBridgeOf('conv-2')).toBeNull();
+  });
+
+  it('recordAgyBridge_conservaLasPreferencias', () => {
+    const store = memoryStore();
+    store.savePrefs('conv-1', { model: 'gemini-4-hydrogen-medium' });
+
+    store.recordAgyBridge('conv-1', 'clave-1');
+
+    expect(store.loadPrefs('conv-1')).toEqual({ model: 'gemini-4-hydrogen-medium' });
+  });
+
+  // El borrado y la limpieza del arranque comparan con el id de agy (el de su fichero de conversación).
+  it('agyBridgeEntries_entradaConSesionNativa_devuelveElIdNativo', () => {
+    const store = memoryStore();
+    const { conversationId } = store.resolveConversation({ provider: 'agy', accountDir: 'C:\\agy', nativeId: 'nativo-1' });
+    store.recordAgyBridge('nativo-1', 'clave-1');
+    store.recordAgyBridge('conv-2', 'clave-2');
+
+    expect(store.agyBridgeOf(conversationId)).toBe('clave-1');
+    expect(store.agyBridgeEntries()).toEqual([{ conversationId: 'nativo-1', key: 'clave-1' }, { conversationId: 'conv-2', key: 'clave-2' }]);
+  });
+
+  it('forgetConversation_olvidaSuClave', () => {
+    const store = memoryStore();
+    store.recordAgyBridge('conv-1', 'clave-1');
+
+    store.forgetConversation('conv-1');
+
+    expect(store.agyBridgeEntries()).toEqual([]);
+  });
+
+  it('recordAgyBridge_idOClaveVacios_lanzaConElValor', () => {
+    expect(() => memoryStore().recordAgyBridge('', 'clave-1')).toThrow('""');
+    expect(() => memoryStore().recordAgyBridge('conv-1', '')).toThrow('""');
+  });
+
+  it('agyBridgeOf_claveMalFormada_laIgnora', () => {
+    const store = new ConversationIndexStore(buildDeps({
+      readFile: () => JSON.stringify({ version: 2, artifacts: {}, conversations: { 'conv-1': { agyBridge: 7, model: 'm' } } }),
+    }));
+
+    expect(store.agyBridgeOf('conv-1')).toBeNull();
+    expect(store.loadPrefs('conv-1')).toEqual({ model: 'm' });
+  });
+});
+
 describe('ConversationIndexStore — artifacts', () => {
   it('recordArtifact_yLoadArtifact_sobrevivenAlCicloCompleto', () => {
     const store = memoryStore();

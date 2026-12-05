@@ -914,6 +914,7 @@ export interface MessageValues {
   readonly "chat.references.gone": never;
   readonly "chat.references.planTitle": never;
   readonly "chat.references.planTitleNumbered": { readonly "number": string | number };
+  readonly "chat.reopen.modelReplaced": { readonly "model": string | number; readonly "saved": string | number };
   readonly "chat.restarting": { readonly "attempt": string | number; readonly "seconds": string | number };
   readonly "chat.resumeOnReset.scheduled": { readonly "time": string | number };
   readonly "chat.resumeOnReset.unknownReset": never;
@@ -1417,6 +1418,7 @@ export interface MessageValues {
   readonly "events.agent.exitGaveUp": { readonly "attempts": string | number; readonly "code": string | number; readonly "lastCode": string | number; readonly "lastSignal": string | number; readonly "signal": string | number; readonly "stderr": string | number };
   readonly "events.agent.resumeFailed": { readonly "detail": string | number };
   readonly "events.agent.spawnFailed": { readonly "detail": string | number };
+  readonly "events.agy.alwaysNotSaved": { readonly "rule": string | number };
   readonly "events.agy.mcpCwdUnsupported": { readonly "cwd": string | number; readonly "name": string | number };
   readonly "events.agy.requestRejected": { readonly "detail": string | number; readonly "kind": string | number };
   readonly "events.agy.resumeFailed": { readonly "detail": string | number };
@@ -1491,6 +1493,7 @@ export interface MessageValues {
   readonly "i3.permission.alwaysConfirm": never;
   readonly "i3.permission.alwaysWarning": { readonly "account": string | number; readonly "rule": string | number };
   readonly "i3.permission.alwaysWarningAgy": { readonly "rule": string | number };
+  readonly "i3.permission.alwaysWarningAgyMcp": { readonly "rule": string | number };
   readonly "i5.chat.promptNotSubmitted": never;
   readonly "library.account.label": never;
   readonly "library.account.none": never;

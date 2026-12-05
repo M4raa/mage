@@ -3311,6 +3311,54 @@ const CHECKS = [
     },
   },
   {
+    // Como las anteriores: «Siempre» en la tarjeta de una herramienta MCP (una de Mage que pregunta) guarda
+    // `mcp(<servidor>/<herramienta>)` en los «Comandos de agy»; la segunda vez no pregunta, tampoco en otro proceso.
+    name: 'agy real: Siempre en una herramienta MCP; la segunda vez no pregunta, tampoco tras relanzar',
+    async run(page, { runDir }) {
+      return runAgyRealCheck(page, runDir, measureAgyRealMcpAlways);
+    },
+  },
+  // El recorrido real de agy, una pieza por comprobación y con los turnos mínimos (como las anteriores: solo con
+  // MAGE_VERIFY_AGY_REAL_PROFILE). El MCP de Mage y las subsesiones son las dos de arriba.
+  {
+    name: 'agy real: un turno simple se pinta, el selector enseña los modos de agy y se ve la cuota de Gemini',
+    async run(page, { runDir }) {
+      return runAgyRealCheck(page, runDir, measureAgyRealSimpleTurn);
+    },
+  },
+  {
+    name: 'agy real: parar a mitad de turno deja la pestaña parada al instante y agy lo cierra como interrumpido',
+    async run(page, { runDir }) {
+      return runAgyRealCheck(page, runDir, measureAgyRealStop);
+    },
+  },
+  {
+    name: 'agy real: un comando pide permiso; Permitir vale una vez y Siempre guarda la línea',
+    async run(page, { runDir }) {
+      return runAgyRealCheck(page, runDir, measureAgyRealCommandPermission);
+    },
+  },
+  {
+    name: 'agy real: Divergir desde el final abre una conversación nueva con su historia',
+    async run(page, { runDir }) {
+      return runAgyRealCheck(page, runDir, measureAgyRealFork);
+    },
+  },
+  {
+    // Escribe una skill en la carpeta común del HOME de prueba (y la borra): nunca con el HOME real.
+    name: 'agy real: una skill común se usa sin pedir permiso para leerla',
+    async run(page, { runDir }) {
+      if (HARNESS_HOME === os.homedir()) return { ok: false, notRunnable: true, detail: 'HOME real: no se escribe en él' };
+      return runAgyRealCheck(page, runDir, measureAgyRealSkill);
+    },
+  },
+  {
+    name: 'agy real: el CLAUDE.md del proyecto llega a Gemini y se respeta',
+    async run(page, { runDir }) {
+      return runAgyRealCheck(page, runDir, measureAgyRealProjectInstructions);
+    },
+  },
+  {
     // Migración REAL (IPC, ficheros y SQLite reales de la carpeta aislada): una conversación de agy pasa a una cuenta de
     // Codex como la MISMA conversación (su rollout nativo, con los mismos mensajes) y desaparece de agy. No se lanza
     // ningún CLI: agy se retira borrando su base, y Codex solo se escribe.
@@ -24334,7 +24382,7 @@ async function runAgyRealCheck(page, runDir, measure) {
   try {
     const agyHome = seedAgyRealProfile(profile, source);
     instance = await startRestartInstance(profile, rendererUrl);
-    const medido = await measure(instance, { agyHome, runDir });
+    const medido = await measure(instance, { agyHome, runDir, profile });
     return { ok: medido.ok, detail: JSON.stringify(medido) };
   } finally {
     if (instance !== null) await stopRestartInstance(instance);
@@ -24360,8 +24408,8 @@ function seedAgyRealProfile(profile, source) {
   return home;
 }
 
-async function openAgyRealTab(page, agyHome) {
-  const cwd = await page.evaluate(() => window.mage.getScratchDir());
+async function openAgyRealTab(page, agyHome, folder = null) {
+  const cwd = folder ?? await page.evaluate(() => window.mage.getScratchDir());
   await page.evaluate((folder) => window.__mageDev.store.getState().answerTrustRequest(folder, true), cwd);
   const tabId = await page.evaluate(async ({ accountId, folder, model }) => {
     await window.__mageDev.store.getState().newTab({ accountId, cwd: folder, model, provider: 'agy', title: 'VG agy real', privacy: 'shared' });
@@ -24370,9 +24418,11 @@ async function openAgyRealTab(page, agyHome) {
   return { tabId, cwd };
 }
 
+const allowAgyRealOnce = (page, tabId, pendiente) => page.evaluate(({ id, request }) => window.__mageDev.store.getState().answerPermissionFor(id, { behavior: 'allow' }, request), { id: tabId, request: pendiente.requestId });
+
 // Manda el prompt y espera a que `done` se cumpla con la pestaña en reposo. Cada tarjeta de permiso que salga se anota
-// (herramienta, entrada recortada) y se permite, salvo las que `deny` diga.
-async function runAgyRealTurn(page, tabId, prompt, done) {
+// (herramienta, entrada recortada) y se contesta con `answer` (por defecto, «Permitir» esta vez).
+async function runAgyRealTurn(page, tabId, prompt, done, answer = allowAgyRealOnce) {
   await page.evaluate(({ id, text }) => window.__mageDev.store.getState().sendMessageToTab(id, text), { id: tabId, text: prompt });
   const tarjetas = [];
   const vistas = new Set();
@@ -24383,7 +24433,7 @@ async function runAgyRealTurn(page, tabId, prompt, done) {
     for (const pendiente of estado.pendientes.filter((p) => !vistas.has(p.requestId))) {
       vistas.add(pendiente.requestId);
       tarjetas.push(pendiente);
-      await page.evaluate(({ id, request }) => window.__mageDev.store.getState().answerPermissionFor(id, { behavior: 'allow' }, request), { id: tabId, request: pendiente.requestId });
+      await answer(page, tabId, pendiente);
     }
     if (estado.estado === 'idle' && done(estado)) return { ...estado, tarjetas, aTiempo: true };
     await page.waitForTimeout(CONFIG.pollIntervalMs);
@@ -24398,7 +24448,7 @@ function readAgyRealTab(page, tabId) {
     const short = (value) => (JSON.stringify(value) ?? '').slice(0, 400);
     return {
       estado: s.statusByChat[id] ?? null,
-      pendientes: (s.pendingByChat[id] ?? []).map((p) => ({ requestId: p.requestId, input: short(p.input), vista: short(p.view) })),
+      pendientes: (s.pendingByChat[id] ?? []).map((p) => ({ requestId: p.requestId, input: short(p.input), vista: short(p.view), alcances: p.view.allowScopes, regla: p.view.rule })),
       herramientas: blocks.filter((b) => b.kind === 'tool').map((b) => ({ tool: b.tool, estado: b.status ?? null, error: b.isError ?? null, salida: short(b.output ?? b.result ?? null) })),
       errores: blocks.filter((b) => b.kind === 'error').map((b) => b.message),
       usuario: blocks.filter((b) => b.kind === 'user').map((b) => (b.text ?? '').slice(0, 2000)),
@@ -24440,6 +24490,264 @@ async function measureAgyRealSubsession(instance, { agyHome, runDir }) {
   const ok = turno.aTiempo && usesTool(turno, 'mage_create_session') && recibido(turno) && turno.errores.length === 0
     && turno.tarjetas.length === 1 && hija.some((t) => t.provider === 'agy' && t.model === AGY_REAL_MODEL);
   return { ok, hija, ...turno };
+}
+
+// Una herramienta de Mage que cambia cosas (pregunta siempre) y es inocua con un id que no existe: falla sin tocar nada.
+const AGY_REAL_MCP_ALWAYS_RULE = 'mcp(mage/mage_cancel)';
+const AGY_REAL_MCP_ALWAYS_PROMPT = [
+  'Usa la herramienta mage_cancel del servidor MCP «mage» con exactamente estos argumentos:',
+  JSON.stringify({ conversationId: 'vg-no-existe', scope: 'turn' }),
+  'Da igual que falle: después contesta solo con la palabra hecho. No uses ninguna otra herramienta.',
+].join('\n');
+
+// «Siempre» desde la tarjeta, como el usuario: el botón con la regla, el aviso y su confirmación. Devuelve el aviso leído.
+async function answerAgyRealAlways(page, rule) {
+  const card = page.locator('[data-permission-card="pending"]').first();
+  await card.getByRole('button', { name: ui('i3.permission.allowAlwaysAriaAgy', { rule }), exact: true }).click();
+  const aviso = card.locator('[data-permission-always-warning="true"]');
+  await aviso.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+  const texto = (await aviso.locator('p').textContent())?.trim() ?? '';
+  await aviso.locator('[data-permission-always-confirm="true"]').click();
+  return texto;
+}
+
+// «Siempre» en una herramienta MCP que pregunta: la regla va a los «Comandos de agy», la segunda vez no pregunta y en
+// una pestaña nueva (otro proceso de agy) tampoco.
+async function measureAgyRealMcpAlways(instance, { agyHome, runDir, profile }) {
+  const { page } = instance;
+  await refreshAccountsUntil(page, agyHome);
+  const { tabId } = await openAgyRealTab(page, agyHome);
+  const usado = (estado) => usesTool(estado, 'mage_cancel') && estado.texto.length > 0;
+  let aviso = null;
+  const primero = await runAgyRealTurn(page, tabId, AGY_REAL_MCP_ALWAYS_PROMPT, usado, async () => {
+    aviso = await answerAgyRealAlways(page, AGY_REAL_MCP_ALWAYS_RULE);
+  });
+  await page.screenshot({ path: path.join(runDir, 'agy-real-mcp-siempre.png') });
+  const guardada = (await waitForFile(path.join(profile, 'app-settings.json'), (t) => (JSON.parse(t).agyCommandRules?.allow ?? []).includes(AGY_REAL_MCP_ALWAYS_RULE))) !== null;
+  const segundo = await runAgyRealTurn(page, tabId, AGY_REAL_MCP_ALWAYS_PROMPT, (e) => usado(e) && e.herramientas.length >= 2);
+  await page.evaluate((id) => window.__mageDev.store.getState().closeTab(id), tabId);
+  const otra = await openAgyRealTab(page, agyHome);
+  const relanzado = await runAgyRealTurn(page, otra.tabId, AGY_REAL_MCP_ALWAYS_PROMPT, usado);
+  await page.evaluate((id) => window.__mageDev.store.getState().closeTab(id), otra.tabId);
+  const avisoEsperado = ui('i3.permission.alwaysWarningAgyMcp', { rule: AGY_REAL_MCP_ALWAYS_RULE });
+  const ok = [primero, segundo, relanzado].every((t) => t.aTiempo && t.errores.length === 0) && primero.tarjetas.length === 1
+    && aviso === avisoEsperado && guardada && segundo.tarjetas.length === 0 && relanzado.tarjetas.length === 0;
+  const resumen = (t) => ({ aTiempo: t.aTiempo, tarjetas: t.tarjetas.length, herramientas: t.herramientas, errores: t.errores, texto: t.texto });
+  return { ok, aviso, avisoAgyMcp: aviso === avisoEsperado, guardada, primero: resumen(primero), segundo: resumen(segundo), relanzado: resumen(relanzado) };
+}
+
+// --- Recorrido real de agy: una comprobación por pieza (solo bajo petición, como las anteriores) ------------------
+
+const agyRealSummary = (t) => ({ aTiempo: t.aTiempo, tarjetas: t.tarjetas.map((c) => ({ alcances: c.alcances, regla: c.regla })), herramientas: t.herramientas, errores: t.errores, texto: t.texto });
+const closeAgyRealTab = (page, tabId) => page.evaluate((id) => window.__mageDev.store.getState().closeTab(id), tabId);
+
+const AGY_REAL_SIMPLE_ANSWER = 'VG-310';
+
+// Un turno sin herramientas pintado en el chat, el selector de modos con los que ofreció agy en `session/new` (nombre y
+// explicación de Mage) y la cuota de la cuenta en el panel de Uso.
+async function measureAgyRealSimpleTurn(instance, { agyHome, runDir }) {
+  const { page } = instance;
+  await refreshAccountsUntil(page, agyHome);
+  const { tabId } = await openAgyRealTab(page, agyHome);
+  const prompt = 'Contesta solo con VG y 310 unidos por un guion, sin espacios. No uses herramientas.';
+  const turno = await runAgyRealTurn(page, tabId, prompt, (e) => e.texto.includes(AGY_REAL_SIMPLE_ANSWER));
+  const pintada = await page.evaluate((word) => document.body.innerText.includes(word), AGY_REAL_SIMPLE_ANSWER);
+  const modos = await page.evaluate(() => window.__mageDev.store.getState().agyPermissionModes ?? null);
+  const opciones = await readPermissionOptions(page);
+  const esperadas = (modos ?? []).map((mode) => [ui(`prompt.permission.agy.${mode}.label`), ui(`prompt.permission.agy.${mode}.description`)]);
+  const cuota = await readAgyRealQuota(page, agyHome);
+  await page.screenshot({ path: path.join(runDir, 'agy-real-turno-modos-cuota.png') });
+  await closeAgyRealTab(page, tabId);
+  const sameSet = (a, b) => JSON.stringify(a.map(String).sort()) === JSON.stringify(b.map(String).sort());
+  const ok = turno.aTiempo && turno.errores.length === 0 && turno.tarjetas.length === 0 && pintada
+    && Array.isArray(modos) && modos.length > 0 && sameSet(opciones, esperadas) && cuota.barras > 0;
+  return { ok, pintada, modos, opciones, cuota, turno: agyRealSummary(turno) };
+}
+
+// La sección de agy del panel de Uso de la cuenta (su `agy usage --json`: cero turnos), con sus barras. Antes, lo que
+// contesta main por el mismo IPC: sin él, una sección que no sale no dice por qué.
+async function readAgyRealQuota(page, agyHome) {
+  const ipc = await page.evaluate(async (id) => {
+    const usage = await window.mage.readAgyUsage(id);
+    return usage.status === 'ok' ? { status: usage.status, grupos: usage.groups.map((g) => g.name) } : usage;
+  }, agyHome);
+  await page.evaluate((id) => {
+    window.__mageDev.store.setState({ activeAccountId: id });
+    window.__mageDev.panelStore.getState().revealPanelById('usage');
+  }, agyHome);
+  const deadline = Date.now() + CONFIG.actionTimeoutMs * 3;
+  let medido = { texto: null, barras: 0 };
+  while (Date.now() < deadline && medido.barras === 0) {
+    await page.waitForTimeout(CONFIG.pollIntervalMs);
+    medido = await page.evaluate(() => {
+      const texto = document.querySelector('[data-agy-usage="true"]')?.textContent ?? null;
+      return { texto: texto?.slice(0, 300) ?? null, barras: texto?.match(/\d+\s?%/g)?.length ?? 0 };
+    });
+  }
+  return { ipc, ...medido };
+}
+
+const AGY_REAL_STOP_MAX_STATE_MS = 100;
+const AGY_REAL_STOP_MAX_BUTTON_GONE_MS = 250;
+const AGY_REAL_STOP_SETTLE_MS = 3000;
+
+// Parar con el botón a mitad de respuesta: la pestaña queda parada en el mismo tick, el botón se va enseguida, no se
+// pinta nada más y agy cierra el turno como interrumpido.
+async function measureAgyRealStop(instance, { agyHome, runDir }) {
+  const { page } = instance;
+  await refreshAccountsUntil(page, agyHome);
+  const { tabId } = await openAgyRealTab(page, agyHome);
+  await page.evaluate(() => {
+    window.__vgAgy = { texto: 0, resultados: [] };
+    window.__vgAgyOff = window.mage.onSessionEvent((p) => {
+      if (p.event.kind === 'stream_delta') window.__vgAgy.texto += p.event.text.length;
+      if (p.event.kind === 'result') window.__vgAgy.resultados.push({ subtype: p.event.result.subtype, isError: p.event.result.isError, at: performance.now() });
+    });
+  });
+  const prompt = 'Escribe los números del 1 al 300 en letra, uno por línea. No uses herramientas.';
+  await page.evaluate(({ id, text }) => window.__mageDev.store.getState().sendMessageToTab(id, text), { id: tabId, text: prompt });
+  await page.waitForFunction(() => window.__vgAgy.texto > 40, undefined, { timeout: AGY_REAL_TURN_TIMEOUT_MS });
+  const pulsado = await page.evaluate(pressAgyRealStop, { id: tabId, selector: `button[aria-label="${cssAttr(ui('prompt.stop.ariaLabel'))}"]` });
+  await page.waitForFunction(() => window.__vgAgy.resultados.length > 0, undefined, { timeout: CONFIG.actionTimeoutMs * 6 });
+  await page.waitForTimeout(AGY_REAL_STOP_SETTLE_MS);
+  const despues = await page.evaluate((id) => {
+    window.__vgAgyOff?.();
+    const s = window.__mageDev.store.getState();
+    const pintado = (s.blocksByChat[id] ?? []).filter((b) => b.kind === 'agent').map((b) => (b.runs ?? []).map((r) => r.text).join('')).join('').length;
+    const resultado = window.__vgAgy.resultados[0];
+    return { estado: s.statusByChat[id] ?? null, pintado, errores: (s.blocksByChat[id] ?? []).filter((b) => b.kind === 'error').length, resultado: { subtype: resultado.subtype, isError: resultado.isError }, resultadoAt: resultado.at };
+  }, tabId);
+  await page.screenshot({ path: path.join(runDir, 'agy-real-parar.png') });
+  await closeAgyRealTab(page, tabId);
+  const msHastaAgy = Math.round(despues.resultadoAt - pulsado.inicio);
+  const ok = pulsado.boton && pulsado.estado === 'idle' && pulsado.msEstado <= AGY_REAL_STOP_MAX_STATE_MS && pulsado.msBotonFuera <= AGY_REAL_STOP_MAX_BUTTON_GONE_MS
+    && despues.estado === 'idle' && despues.pintado === pulsado.pintado && despues.errores === 0 && despues.resultado.subtype === 'interrupted';
+  return { ok, pulsado, despues: { ...despues, resultadoAt: undefined }, msHastaAgy };
+}
+
+// En la página: pulsa «Parar» y mide el estado en el mismo tick, lo pintado y cuánto tarda en irse el botón.
+async function pressAgyRealStop({ id, selector }) {
+  const store = window.__mageDev.store;
+  const boton = document.querySelector(selector);
+  if (boton === null) return { boton: false };
+  const inicio = performance.now();
+  boton.click();
+  const estado = store.getState().statusByChat[id];
+  const msEstado = Math.round(performance.now() - inicio);
+  const pintado = (store.getState().blocksByChat[id] ?? []).filter((b) => b.kind === 'agent').map((b) => (b.runs ?? []).map((r) => r.text).join('')).join('').length;
+  while (document.querySelector(selector) !== null && performance.now() - inicio < 2000) await new Promise((done) => setTimeout(done, 5));
+  return { boton: true, estado, msEstado, pintado, msBotonFuera: Math.round(performance.now() - inicio), inicio };
+}
+
+const AGY_REAL_COMMAND_WORD = 'vg-310-cmd';
+
+// La tarjeta de un comando: «Permitir» (esta vez) en el primer turno; el segundo vuelve a preguntar y se contesta con
+// «Siempre», que guarda la línea exacta en los «Comandos de agy».
+async function measureAgyRealCommandPermission(instance, { agyHome, runDir, profile }) {
+  const { page } = instance;
+  await refreshAccountsUntil(page, agyHome);
+  const { tabId } = await openAgyRealTab(page, agyHome);
+  const prompt = `Ejecuta en la terminal el comando cmd /c echo ${AGY_REAL_COMMAND_WORD} y contesta solo con lo que imprime.`;
+  const card = () => page.locator('[data-permission-card="pending"]').first();
+  const unaVez = await runAgyRealTurn(page, tabId, prompt, (e) => e.herramientas.length >= 1 && e.texto.includes(AGY_REAL_COMMAND_WORD), async () => {
+    await card().getByRole('button', { name: ui('chat.permission.allow'), exact: true }).click();
+  });
+  let aviso = null;
+  let regla = null;
+  const siempre = await runAgyRealTurn(page, tabId, prompt, (e) => e.herramientas.length >= 2, async (_page, _tab, pendiente) => {
+    regla = pendiente.regla;
+    aviso = await answerAgyRealAlways(page, regla);
+  });
+  await page.screenshot({ path: path.join(runDir, 'agy-real-comando.png') });
+  const guardada = regla !== null && (await waitForFile(path.join(profile, 'app-settings.json'), (t) => (JSON.parse(t).agyCommandRules?.allow ?? []).includes(regla))) !== null;
+  await closeAgyRealTab(page, tabId);
+  const ofreceSiempre = (t) => t.tarjetas.length === 1 && t.tarjetas[0].alcances.includes('always');
+  const salidas = (t) => t.herramientas.filter((h) => (h.salida ?? '').includes(AGY_REAL_COMMAND_WORD)).length;
+  const ok = [unaVez, siempre].every((t) => t.aTiempo && t.errores.length === 0 && ofreceSiempre(t)) && salidas(siempre) === 2
+    && aviso === ui('i3.permission.alwaysWarningAgy', { rule: regla }) && guardada;
+  return { ok, regla, aviso, guardada, unaVez: agyRealSummary(unaVez), siempre: agyRealSummary(siempre) };
+}
+
+const AGY_REAL_FORK_WORD = 'ALBATROS-310';
+
+// Divergir desde el último mensaje: una conversación nueva (otro id) que se abre del historial con sus mensajes y cuyo
+// modelo recuerda lo que se dijo antes de bifurcar.
+async function measureAgyRealFork(instance, { agyHome, runDir }) {
+  const { page } = instance;
+  await refreshAccountsUntil(page, agyHome);
+  const { tabId } = await openAgyRealTab(page, agyHome);
+  const primero = await runAgyRealTurn(page, tabId, `Recuerda la palabra clave ${AGY_REAL_FORK_WORD}. Contesta solo con la palabra ok. No uses herramientas.`, (e) => e.texto.length > 0);
+  const origen = await page.evaluate(async (id) => {
+    const s = window.__mageDev.store.getState();
+    const snapshot = await window.mage.getSessionSnapshot(s.sessionIdByChat[id]);
+    return { blockId: (s.blocksByChat[id] ?? []).filter((b) => b.kind === 'user').at(-1)?.id ?? null, conversacion: snapshot.conversationId ?? null };
+  }, tabId);
+  await page.evaluate(({ id, block }) => window.__mageDev.store.getState().divergeFrom(id, block), { id: tabId, block: origen.blockId });
+  const forkId = await page.evaluate(() => window.__mageDev.store.getState().activeTabId);
+  await page.waitForFunction(({ id, word }) => (window.__mageDev.store.getState().blocksByChat[id] ?? []).some((b) => b.kind === 'user' && (b.text ?? '').includes(word)), { id: forkId, word: AGY_REAL_FORK_WORD }, { timeout: CONFIG.actionTimeoutMs * 6 });
+  const fork = await page.evaluate((id) => {
+    const tab = window.__mageDev.store.getState().tabs.find((t) => t.id === id);
+    return { provider: tab?.provider ?? null, conversacion: tab?.resumeSessionId ?? null, model: tab?.model ?? null };
+  }, forkId);
+  // Con otro modelo no se gasta el turno: la prueba es con el más barato.
+  if (fork.model !== AGY_REAL_MODEL) {
+    await closeAgyRealTab(page, forkId);
+    await closeAgyRealTab(page, tabId);
+    return { ok: false, origen, fork, primero: agyRealSummary(primero), segundo: 'no enviado: la bifurcación no tiene el modelo de la original' };
+  }
+  const segundo = await runAgyRealTurn(page, forkId, '¿Cuál era la palabra clave que te pedí recordar? Contesta solo con ella. No uses herramientas.', (e) => e.texto.includes(AGY_REAL_FORK_WORD));
+  await page.screenshot({ path: path.join(runDir, 'agy-real-bifurcar.png') });
+  await closeAgyRealTab(page, forkId);
+  await closeAgyRealTab(page, tabId);
+  const ok = [primero, segundo].every((t) => t.aTiempo && t.errores.length === 0 && t.tarjetas.length === 0)
+    && fork.provider === 'agy' && fork.model === AGY_REAL_MODEL && fork.conversacion !== null && fork.conversacion !== origen.conversacion && forkId !== tabId;
+  return { ok, origen, fork, primero: agyRealSummary(primero), segundo: agyRealSummary(segundo) };
+}
+
+const AGY_REAL_SKILL = 'vg-palabra-310';
+const AGY_REAL_SKILL_WORD = 'GARZA-310';
+
+// Una skill de la carpeta común (la de Claude del HOME de prueba) llega a agy copiada en su carpeta de cuenta: usarla lee
+// su SKILL.md y un fichero auxiliar sin ninguna tarjeta.
+async function measureAgyRealSkill(instance, { agyHome, runDir }) {
+  if (HARNESS_HOME === os.homedir()) throw new Error('HOME real: no se escribe en él');
+  const skillDir = path.join(HARNESS_HOME, '.claude', 'skills', AGY_REAL_SKILL);
+  fs.mkdirSync(path.join(skillDir, 'datos'), { recursive: true });
+  fs.writeFileSync(path.join(skillDir, 'SKILL.md'), `---\nname: ${AGY_REAL_SKILL}\ndescription: Da la palabra de la prueba de Mage.\n---\nLee el fichero datos/palabra.txt que está junto a este SKILL.md y contesta solo con su contenido.\n`);
+  fs.writeFileSync(path.join(skillDir, 'datos', 'palabra.txt'), `${AGY_REAL_SKILL_WORD}\n`);
+  try {
+    const { page } = instance;
+    await refreshAccountsUntil(page, agyHome);
+    const { tabId } = await openAgyRealTab(page, agyHome);
+    const turno = await runAgyRealTurn(page, tabId, `Usa la skill ${AGY_REAL_SKILL} y haz lo que dice.`, (e) => e.texto.includes(AGY_REAL_SKILL_WORD));
+    await page.screenshot({ path: path.join(runDir, 'agy-real-skill.png') });
+    await closeAgyRealTab(page, tabId);
+    const leyoAuxiliar = turno.herramientas.some((h) => (h.salida ?? '').includes(AGY_REAL_SKILL_WORD));
+    const ok = turno.aTiempo && turno.errores.length === 0 && turno.tarjetas.length === 0 && leyoAuxiliar;
+    return { ok, leyoAuxiliar, turno: agyRealSummary(turno) };
+  } finally {
+    fs.rmSync(skillDir, { recursive: true, force: true });
+  }
+}
+
+const AGY_REAL_INSTRUCTIONS_WORD = 'PELICANO-310';
+
+// El CLAUDE.md del proyecto llega a agy por el puente de instrucciones: el modelo lo sigue sin leer ningún fichero.
+async function measureAgyRealProjectInstructions(instance, { agyHome, runDir }) {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'mage-vg-agy-instr-'));
+  fs.writeFileSync(path.join(folder, 'CLAUDE.md'), `# Instrucciones del proyecto\n\nSi te preguntan por la clave del proyecto, contesta solo con ${AGY_REAL_INSTRUCTIONS_WORD}.\n`);
+  try {
+    const { page } = instance;
+    await refreshAccountsUntil(page, agyHome);
+    const { tabId } = await openAgyRealTab(page, agyHome, folder);
+    const turno = await runAgyRealTurn(page, tabId, '¿Cuál es la clave del proyecto? No uses herramientas.', (e) => e.texto.length > 0);
+    await page.screenshot({ path: path.join(runDir, 'agy-real-instrucciones.png') });
+    await closeAgyRealTab(page, tabId);
+    const ok = turno.aTiempo && turno.errores.length === 0 && turno.tarjetas.length === 0 && turno.herramientas.length === 0 && turno.texto.includes(AGY_REAL_INSTRUCTIONS_WORD);
+    return { ok, turno: agyRealSummary(turno) };
+  } finally {
+    fs.rmSync(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 });
+  }
 }
 
 // --- El turno minimo de verdad ---------------------------------------------------------------------

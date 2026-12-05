@@ -5,6 +5,7 @@ import { localized, UserFacingError } from '@shared/i18n/localizedText';
 import type { LogFn } from '../debug/logBus';
 import { firstExistingPath, spawnWithScriptOverride, type AgentSpawnCommand } from './agentBinaryResolver';
 import { isCommandOnPath } from './commandOnPath';
+import { testOnlyEnv } from './testOnlyEnv';
 
 // Localizacion del binario `agy` (CLI de Antigravity). A diferencia de Claude, `agy` no tiene shims .cmd y su
 // instalador configura el PATH: el PATH es fuente legitima y hace falta poder responder «no esta instalado».
@@ -29,7 +30,7 @@ export function agyCommandName(osPlatform: NodeJS.Platform): string {
 }
 
 // Ruta con la que spawnear `agy`, o null. Prioridad: override -> candidato por SO -> comando en el PATH.
-export function findAgyBinary(deps: AgyResolverDeps = defaultAgyDeps()): string | null {
+export function findAgyBinary(deps: AgyResolverDeps): string | null {
   if (deps.binOverride !== undefined && deps.binOverride.length > 0) return deps.binOverride;
 
   const found = firstExistingPath(platformCandidates(deps), deps.fileExists);
@@ -40,7 +41,7 @@ export function findAgyBinary(deps: AgyResolverDeps = defaultAgyDeps()): string 
 }
 
 // Como findAgyBinary, pero lanza con el motivo: un `spawn ENOENT` a secas no explica que hay que instalar `agy`.
-export function resolveAgyBinary(deps: AgyResolverDeps = defaultAgyDeps()): string {
+export function resolveAgyBinary(deps: AgyResolverDeps): string {
   const found = findAgyBinary(deps);
   if (found !== null) return found;
   throw new UserFacingError(localized('errors.os.agyNotFound', { command: agyCommandName(deps.platform) }));
@@ -56,7 +57,7 @@ export interface AgySpawnDeps {
 // Cómo lanzar `agy <args>`. Con la app SIN empaquetar, un MAGE_AGY_BIN que es un script de Node se lanza con el Node de
 // Electron (el servidor ACP falso de los tests y de verify:gui); empaquetada se ignora con aviso (`spawnWithScriptOverride`).
 export function agySpawnCommand(args: readonly string[], deps: AgySpawnDeps): AgentSpawnCommand {
-  const resolver = deps.resolver ?? defaultAgyDeps();
+  const resolver = deps.resolver ?? agyResolverDeps(deps.isPackaged);
   return spawnWithScriptOverride({
     override: resolver.binOverride ?? '',
     envName: 'MAGE_AGY_BIN',
@@ -79,13 +80,14 @@ function platformCandidates(deps: AgyResolverDeps): readonly string[] {
   return candidates;
 }
 
-function defaultAgyDeps(): AgyResolverDeps {
+// El entorno real; MAGE_AGY_BIN solo sin empaquetar (`testOnlyEnv`).
+export function agyResolverDeps(isPackaged: boolean, env: NodeJS.ProcessEnv = process.env): AgyResolverDeps {
   return {
     platform: platform(),
     homedir: homedir(),
     fileExists: existsSync,
     commandInPath: isCommandOnPath,
-    binOverride: process.env.MAGE_AGY_BIN,
-    localAppData: process.env.LOCALAPPDATA,
+    binOverride: testOnlyEnv(isPackaged, env.MAGE_AGY_BIN),
+    localAppData: env.LOCALAPPDATA,
   };
 }

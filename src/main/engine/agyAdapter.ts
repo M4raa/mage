@@ -5,12 +5,12 @@ import { ALLOWED_IMAGE_TYPES } from '@shared/attachments';
 import type { MageEvent, PermissionDecision, PermissionRequest } from '@shared/events';
 import { localized, UserFacingError, type LocalizedText } from '@shared/i18n/localizedText';
 import { AGY_EFFORT_LEVELS, AGY_PERMISSION_MODES, agyModelFixesEffort } from '@shared/providers';
-import { resolveAgyBinary } from '../os/agyBinaryResolver';
+import { agyResolverDeps, resolveAgyBinary } from '../os/agyBinaryResolver';
 import type { AgentSpawnCommand } from '../os/agentBinaryResolver';
 import { scrubAgentEnv } from '../os/agentEnv';
 import { isPathUnder } from '../os/pathUtils';
 import { AGY_MCP_SCHEMAS_PARTS, AGY_SKILLS_PARTS, agyProfileLaunch, type AgyProfileMode } from './agyProfile';
-import { agyMcpRuleVerdict, EMPTY_AGY_COMMAND_RULES, type AgyCommandRules, type AgyCommandVerdict } from '@shared/agyRules';
+import { agyMcpRuleOf, agyMcpRuleVerdict, EMPTY_AGY_COMMAND_RULES, type AgyCommandRules, type AgyCommandVerdict, type AgyMcpTool } from '@shared/agyRules';
 import { MAGE_READ_ONLY_TOOLS } from '../mcpServer/registration';
 import { MAGE_MCP_SERVER_NAME } from '../mcpServer/registrationStatus';
 import {
@@ -44,13 +44,16 @@ import type { AuthModel, EngineRequest, LaunchParams, PermissionRef, ProviderAda
 // Ciclo de un proceso: `initialize` -> `session/new` (o `session/load` en un relanzado, con el id que dio agy) ->
 // modelo, esfuerzo y modo (`load` devuelve el modelo al de por defecto, medido) -> los mensajes en cola, de uno en uno.
 //   - Permisos por los dialogos de Mage (`session/request_permission`). ACP solo ofrece «esta vez»: «esta sesion» la
-//     recuerda el adapter por comando exacto y «siempre» no se ofrece (lo duradero son los «Comandos de agy» del perfil).
+//     recuerda el adapter por comando exacto y «siempre» lo guarda main en los «Comandos de agy», que el adapter lee en
+//     cada peticion.
 //   - Interrumpir es `session/cancel`: el turno para y el proceso sigue vivo, con su conversacion.
 //   - Modelo, esfuerzo y modo se cambian en caliente.
 //   - Las imagenes van como bloques `image` del prompt (medido: contesta bien el color).
 //   - El `usage` de cada `session/prompt` es POR TURNO (medido): se traduce tal cual.
 
 const ACP_ARGS = ['acp'] as const;
+// Sin `spawnCommand` (solo tests) no hay `app.isPackaged` que mirar: el agy instalado, nunca MAGE_AGY_BIN.
+const resolveInstalledAgy = (): string => resolveAgyBinary(agyResolverDeps(true));
 const PROTOCOL_VERSION = 1;
 // Mage no implementa el sistema de ficheros ni la terminal del cliente: agy usa los suyos.
 const CLIENT_CAPABILITIES = { fs: { readTextFile: false, writeTextFile: false }, terminal: false } as const;
@@ -82,12 +85,11 @@ interface PendingPermission {
   readonly rawId: RpcId;
   readonly options: unknown;
   readonly key: string | null; // clave de «esta sesion» (sessionKeyOf); null = la peticion no la ofrece
-  readonly alwaysCommand: string | null; // la linea que guardaria «siempre»; null = la peticion no lo ofrece
+  readonly alwaysRule: string | null; // la linea o la regla MCP que guardaria «siempre»; null = la peticion no lo ofrece
 }
 
 // Lo que el proceso en curso necesita del lanzamiento.
 interface ProcessLaunch {
-  readonly sessionId: string; // el de Mage: nombra la carpeta del puente
   readonly cwd: string;
   readonly conversationId: string | null;
   readonly projectInstructions: string | null; // las de Mage; null = ninguna o en blanco
@@ -98,6 +100,24 @@ interface ProcessLaunch {
 export interface AgyApiAccount {
   readonly profileDir: string;
   readonly apiKey: string;
+}
+
+// Dónde deja main la carpeta del puente de una conversación (`send`: agy aún no la tiene y va en `additionalDirectories`).
+interface AgyBridgePlacement {
+  readonly key: string;
+  readonly directory: string;
+  readonly send: boolean;
+}
+
+// Puente de instrucciones: la carpeta con el GEMINI.md de los CLAUDE.md que agy no tiene como suyos, una por conversación y
+// fuera del repo (ver agyBridgeFolder.ts). La escribe main: el adapter no toca el disco.
+export interface AgyInstructionsBridge {
+  // La carpeta de la conversación (null = nueva), ya escrita.
+  readonly place: (conversationId: string | null, cwd: string) => AgyBridgePlacement;
+  // Antes de cada prompt: el GEMINI.md que toca, si no es ya ese.
+  readonly refresh: (key: string, cwd: string) => void;
+  // Tras el primer turno con una carpeta que agy no tenía: ya la guardó con la conversación.
+  readonly bind: (conversationId: string, key: string) => void;
 }
 
 export interface AgyAdapterDeps {
@@ -115,14 +135,13 @@ export interface AgyAdapterDeps {
   // Prepara el perfil ANTES de lanzar (enlaces y settings.json con las reglas). Lo escribe main: el
   // adapter no toca el disco.
   readonly prepareProfile?: (profileDir: string, mode: AgyProfileMode) => void;
-  // Puente de instrucciones: deja en una carpeta de Mage, fuera del repo, el GEMINI.md con los
-  // CLAUDE.md que agy no tiene como suyos, y devuelve esa carpeta (null = no hay nada que puentear).
-  readonly bridgeInstructions?: (sessionId: string, cwd: string, profileDir: string) => string | null;
+  readonly instructionsBridge?: AgyInstructionsBridge;
   // Los «Comandos de agy» guardados (lineas exactas permitidas y denegadas). Se leen en cada peticion de permiso: los
   // aplica Mage porque agy por ACP no aplica las reglas del settings.json del perfil.
   readonly commandRules?: () => AgyCommandRules;
-  // «Siempre» para esa linea exacta: main la guarda en los «Comandos de agy» y avisa a las ventanas.
-  readonly rememberAlwaysCommand?: (command: string) => void;
+  // «Siempre» para esa linea exacta o esa regla `mcp(<servidor>/<herramienta>)`: main la guarda en los «Comandos de agy»
+  // y avisa a las ventanas. false = no se pudo guardar.
+  readonly rememberAlwaysCommand?: (command: string) => boolean;
 }
 
 // Entorno del hijo, los argumentos de su carpeta de cuenta y esa carpeta (undefined = la real del usuario, solo en tests).
@@ -164,12 +183,19 @@ export class AgyAdapter implements ProviderAdapter {
   // Los MCP de la sesion (el de Mage y los compartidos) en forma ACP: viajan en `session/new|load` por stdin.
   private mcp: AcpMcpServers = { servers: [], omitted: [] };
   private launch: ProcessLaunch | null = null;
+  // La carpeta del puente de la conversación en curso; `pendingBind` = agy la guarda con el primer turno y hay que apuntarla.
+  private bridge: { readonly key: string; readonly pendingBind: boolean } | null = null;
   // Motivo por el que fallo `initialize` o `session/new`: sin sesion, un mensaje se rechaza con el en vez de esperar.
   private startupFailure: LocalizedText | null = null;
   // De la pestaña: sobreviven al relanzado (como `queuedInputs` en Codex).
   private nextId = 0;
   private queuedPrompts: PromptBlock[][] = [];
   private readonly sessionAllowed = new Set<string>();
+  // «Siempre» que no se pudo guardar: regla -> si estaba en los permitidos guardados al fallar. Vale en esta pestaña hasta
+  // que eso cambie (la regla aparece o desaparece de los guardados); desde ahí mandan los guardados.
+  private readonly unsavedAlways = new Map<string, boolean>();
+  // Avisos que nacen al contestar una tarjeta (un `encode*` no emite eventos): salen con lo siguiente que llegue de agy.
+  private pendingNotices: MageEvent[] = [];
   private settingsSeeded = false;
   private mcpOmissionsNoticed = false;
   private model: string | null = null;
@@ -188,7 +214,7 @@ export class AgyAdapter implements ProviderAdapter {
     // Sin `--add-dir`: por ACP el `cwd` de `session/new` basta para escribir en la carpeta (medido) y el puente de
     // instrucciones va por sesion (`additionalDirectories`), no por proceso.
     const args = [...ACP_ARGS, ...child.args];
-    const launch = this.deps.spawnCommand?.(args) ?? { command: (this.deps.resolveBinary ?? resolveAgyBinary)(), args, env: {} };
+    const launch = this.deps.spawnCommand?.(args) ?? { command: (this.deps.resolveBinary ?? resolveInstalledAgy)(), args, env: {} };
     return { command: launch.command, args: launch.args, env: { ...child.env, ...launch.env } };
   }
 
@@ -196,7 +222,8 @@ export class AgyAdapter implements ProviderAdapter {
     this.seedSettings(params);
     const conversationId = params.conversationId !== undefined && params.conversationId.length > 0 ? params.conversationId : null;
     const projectInstructions = params.projectInstructions !== undefined && params.projectInstructions.trim().length > 0 ? params.projectInstructions : null;
-    this.launch = { sessionId: params.sessionId, cwd: params.cwd, conversationId, profileDir: child.profileDir, projectInstructions };
+    this.launch = { cwd: params.cwd, conversationId, profileDir: child.profileDir, projectInstructions };
+    this.bridge = null;
     this.phase = 'initializing';
     this.own.clear();
     this.forkRequests.clear(); // las peticiones sin respuesta mueren con el proceso: AgentSession las da por falladas
@@ -224,14 +251,41 @@ export class AgyAdapter implements ProviderAdapter {
   }
 
   // Puente de instrucciones, MEDIDO en agy 1.5.25 por ACP: `session/new.additionalDirectories` carga el GEMINI.md de la
-  // carpeta como regla del usuario, igual que `--add-dir` (que fijaba la carpeta al proceso, y ademas la convertia en
-  // carpeta de trabajo de todas sus sesiones). Es POR SESION a proposito: el GEMINI.md global del perfil tambien se carga,
-  // pero el perfil de la suscripcion es comun y la pestaña de otro proyecto le cambiaria las instrucciones a esta. agy
-  // guarda las reglas en la conversacion: `load` y `fork` las conservan, asi que solo se manda en la conversacion nueva
-  // (mandarlo otra vez acumula las reglas viejas y las nuevas). null = nada que puentear.
-  private bridgeDirectory(launch: ProcessLaunch): string | null {
-    if (launch.profileDir === undefined || this.deps.bridgeInstructions === undefined) return null;
-    return this.deps.bridgeInstructions(launch.sessionId, launch.cwd, launch.profileDir);
+  // carpeta como regla del usuario. Es POR CONVERSACION a proposito: el GEMINI.md global del perfil tambien se carga, pero
+  // el perfil de la suscripcion es comun y la pestaña de otro proyecto le cambiaria las instrucciones a esta. agy guarda
+  // la RUTA en la conversacion y relee el fichero en cada turno, tambien tras `load` y en la bifurcacion: por eso la
+  // carpeta vive con la conversacion y solo se manda cuando agy aun no la tiene (otra vez, la acumularia). Sin perfil de
+  // Mage (tests) o sin puente, null.
+  private placeBridge(launch: ProcessLaunch, conversationId: string | null): AgyBridgePlacement | null {
+    if (launch.profileDir === undefined || this.deps.instructionsBridge === undefined) return null;
+    const placement = this.deps.instructionsBridge.place(conversationId, launch.cwd);
+    this.bridge = { key: placement.key, pendingBind: placement.send };
+    return placement;
+  }
+
+  // Lo que el agente editara en el puente durante el turno anterior se deshace antes de mandar el siguiente prompt.
+  private refreshBridge(): ErrorEvent | null {
+    const bridge = this.bridge;
+    if (bridge === null || this.deps.instructionsBridge === undefined) return null;
+    try {
+      this.deps.instructionsBridge.refresh(bridge.key, this.requireLaunch().cwd);
+      return null;
+    } catch (error) {
+      return rejected('bridge', messageOf(error));
+    }
+  }
+
+  // Con el primer turno agy ya guardo la carpeta con la conversacion: se apunta (si falla, se reintenta en el siguiente).
+  private bindBridge(): MageEvent[] {
+    const bridge = this.bridge;
+    if (bridge === null || !bridge.pendingBind || this.sessionId === null) return [];
+    try {
+      this.deps.instructionsBridge?.bind(this.sessionId, bridge.key);
+    } catch (error) {
+      return [rejected('bridge', messageOf(error))];
+    }
+    this.bridge = { ...bridge, pendingBind: false };
+    return [];
   }
 
   // Env del hijo, SANEADO (scrubAgentEnv borra toda clave heredada, tambien GEMINI_API_KEY), con la casa REAL del
@@ -271,7 +325,8 @@ export class AgyAdapter implements ProviderAdapter {
     const failure = this.startupFailure;
     if (failure !== null) throw this.maskedError(new UserFacingError(failure));
     this.queuedPrompts.push(promptBlocks(text, attachments));
-    this.flushPrompts();
+    const notice = this.flushPrompts().find((event): event is ErrorEvent => event.kind === 'error');
+    if (notice !== undefined) throw this.maskedError(new UserFacingError(notice.localized));
     return null;
   }
 
@@ -280,13 +335,23 @@ export class AgyAdapter implements ProviderAdapter {
     if (pending === undefined) throw new UserFacingError(localized('errors.engine.permissionUnknown', { requestId: ref.requestId }));
     // Antes de borrar: un «siempre» rechazado no pierde la peticion. Sus opciones son de agy: el error sale enmascarado.
     const always = decision.behavior === 'allow' && decision.scope === 'always';
-    if (always && pending.alwaysCommand === null) throw new Error(`La peticion de agy ${ref.requestId} no ofrece «siempre»`);
+    if (always && pending.alwaysRule === null) throw new Error(`La peticion de agy ${ref.requestId} no ofrece «siempre»`);
     const result = this.masked(() => permissionOutcome(pending.options, decision));
     this.pendingPermissions.delete(ref.requestId);
-    // «Siempre» vale también como «esta sesión»: la pestaña no vuelve a preguntar aunque no se pudiera guardar.
-    if (decision.behavior === 'allow' && decision.scope !== undefined && pending.key !== null) this.sessionAllowed.add(pending.key);
-    if (always && pending.alwaysCommand !== null) this.deps.rememberAlwaysCommand?.(pending.alwaysCommand);
+    // «Siempre» NO vale también como «esta sesión»: lo que lo permite son los «Comandos de agy» guardados, que se leen en
+    // cada petición, así que borrar la regla en Ajustes la revoca en el acto, también en esta pestaña.
+    if (decision.behavior === 'allow' && decision.scope !== undefined && !always && pending.key !== null) this.sessionAllowed.add(pending.key);
+    if (always && pending.alwaysRule !== null) this.rememberAlways(pending.alwaysRule);
     return { jsonrpc: '2.0', id: pending.rawId, result };
+  }
+
+  private rememberAlways(rule: string): void {
+    if (this.deps.rememberAlwaysCommand?.(rule) === true) {
+      this.unsavedAlways.delete(rule);
+      return;
+    }
+    this.unsavedAlways.set(rule, this.savedRules().allow.includes(rule));
+    this.pendingNotices.push({ kind: 'notice', localized: localized('events.agy.alwaysNotSaved', { rule }) });
   }
 
   // La especificacion de ACP pide contestar `cancelled` a lo pendiente al cancelar. Las tarjetas se cierran cuando llega
@@ -334,7 +399,7 @@ export class AgyAdapter implements ProviderAdapter {
 
   // Bifurcar la conversacion de la sesion viva: `session/fork` con sus mismos MCP (el de Mage y los compartidos) y su
   // carpeta de trabajo. Medido en 1.5.25: la bifurcacion es de la conversacion ENTERA (no hay punto de corte), hereda
-  // las reglas y el `append` con que se creo (agy los guarda en la conversacion: mandarlos otra vez los duplicaria) y su
+  // el `append` y la carpeta del puente de la original (agy los guarda en la conversacion: mandarlos otra vez los duplicaria) y su
   // respuesta llega por `engine_response`. El proceso sigue en la sesion original: la bifurcacion se abre aparte, en su pestaña.
   encodeEngineRequest(requestId: string, request: EngineRequest): unknown {
     if (request.kind !== 'session_fork') throw new Error(`agy no admite la peticion al motor: kind=${request.kind}`);
@@ -347,7 +412,7 @@ export class AgyAdapter implements ProviderAdapter {
   normalize(raw: unknown): MageEvent[] {
     const message = classifyRpcMessage(raw);
     if (message === null) return [];
-    const events = this.masked(() => this.dispatch(message));
+    const events = [...this.pendingNotices.splice(0), ...this.masked(() => this.dispatch(message))];
     return this.secrets.length === 0 ? events : events.map((event) => redactEventSecrets(event, this.secrets));
   }
 
@@ -408,26 +473,27 @@ export class AgyAdapter implements ProviderAdapter {
     return this.openSession(this.requireLaunch().conversationId);
   }
 
-  // La conversacion NUEVA lleva lo que agy guarda en ella (`additionalDirectories` con el puente del usuario y el `append` con
-  // lo propio de Mage); la que se reanuda, nada de eso (ver `bridgeDirectory`). Las instrucciones de Mage van en
+  // La carpeta del puente va solo si agy aun no la tiene (ver `placeBridge`). La conversacion NUEVA lleva ademas el `append`
+  // con lo propio de Mage, que agy guarda en ella: la que se reanuda no lo vuelve a mandar. Las instrucciones de Mage van en
   // `_meta.antigravity.systemPrompt.append`, como instruccion de sistema por debajo de las reglas del usuario, a las que no
   // deben competir; por eso nunca viajan tambien por el `GEMINI.md` del puente.
   private openSession(conversationId: string | null): MageEvent[] {
     const launch = this.requireLaunch();
-    const common = { cwd: launch.cwd, mcpServers: this.mcp.servers };
+    let bridge: AgyBridgePlacement | null;
+    try {
+      bridge = this.placeBridge(launch, conversationId);
+    } catch (error) {
+      return this.failStartup(rejected('bridge', messageOf(error)));
+    }
+    const directories = bridge?.send === true ? { additionalDirectories: [bridge.directory] } : {};
+    const common = { cwd: launch.cwd, mcpServers: this.mcp.servers, ...directories };
     if (conversationId !== null) {
       this.phase = 'loading';
       this.request('session/load', { sessionId: conversationId, ...common }, 'load');
       return [];
     }
-    let bridge: string | null;
-    try {
-      bridge = this.bridgeDirectory(launch);
-    } catch (error) {
-      return this.failStartup(rejected('bridge', error instanceof Error ? error.message : String(error)));
-    }
     this.phase = 'opening';
-    this.request('session/new', { ...common, ...(bridge === null ? {} : { additionalDirectories: [bridge] }), ...systemPromptMeta(launch.projectInstructions) }, 'new');
+    this.request('session/new', { ...common, ...systemPromptMeta(launch.projectInstructions) }, 'new');
     return [];
   }
 
@@ -495,11 +561,9 @@ export class AgyAdapter implements ProviderAdapter {
 
   private afterSetting(response: RpcResponse): MageEvent[] {
     const events = response.error === undefined ? [] : [rejected('setting', describeRpcError(response.error))];
-    if (this.phase === 'configuring' && ![...this.own.values()].includes('setting')) {
-      this.phase = 'ready';
-      this.flushPrompts();
-    }
-    return events;
+    if (this.phase !== 'configuring' || [...this.own.values()].includes('setting')) return events;
+    this.phase = 'ready';
+    return [...events, ...this.flushPrompts()];
   }
 
   // De la respuesta de `session/fork` solo interesa el id de la conversacion nueva (trae ademas modelos y modos de una
@@ -523,9 +587,9 @@ export class AgyAdapter implements ProviderAdapter {
     this.cancelledToReport = [];
     const text: MageEvent[] = this.turnText.length > 0 ? [{ kind: 'assistant_text', text: this.turnText }] : [];
     this.turnText = '';
-    this.flushPrompts();
     const outcome = response.error === undefined ? turnResultOf(response.result) : promptRejected(response.error);
-    return [...cancelled, ...text, ...outcome];
+    const bound = response.error === undefined ? this.bindBridge() : [];
+    return [...cancelled, ...text, ...outcome, ...bound, ...this.flushPrompts()];
   }
 
   // --- Peticiones y notificaciones del servidor -------------------------------------------------------
@@ -537,38 +601,69 @@ export class AgyAdapter implements ProviderAdapter {
       return [];
     }
     const options = isRecord(params) ? params.options : undefined;
-    const request = translatePermission(rawId, params);
-    if (request instanceof Error) return this.refusePermission(rawId, options, request.message);
+    const translated = translatePermission(rawId, params);
+    if (translated instanceof Error) return this.refusePermission(rawId, options, translated.message);
+    const request = this.withMcpAlways(translated);
     const key = request.allowScopes?.includes('session') === true ? sessionKeyOf(request.toolName, request.input) : null;
     const answered = this.answeredAlone(request, key, options);
     if (answered !== null) {
       this.respond(rawId, answered);
       return [];
     }
-    const alwaysCommand = request.allowScopes?.includes('always') === true ? (request.rule ?? null) : null;
-    this.pendingPermissions.set(request.requestId, { rawId, options, key, alwaysCommand });
+    const alwaysRule = request.allowScopes?.includes('always') === true ? (request.rule ?? null) : null;
+    this.pendingPermissions.set(request.requestId, { rawId, options, key, alwaysRule });
     return [{ kind: 'permission_request', request }];
   }
 
+  // Una herramienta de un MCP de esta sesión ofrece también «Siempre», con la regla `mcp(<servidor>/<herramienta>)` que
+  // el adapter ya aplica (savedVerdict). Sin servidor claro o con un nombre que no cabe en una regla, solo «esta sesión».
+  private withMcpAlways(request: PermissionRequest): PermissionRequest {
+    if (request.allowScopes?.includes('always') === true) return request;
+    const tool = this.sessionMcpToolOf(request.toolName);
+    const rule = tool === null ? null : agyMcpRuleOf(tool);
+    if (rule === null) return request;
+    return { ...request, allowScopes: [...(request.allowScopes ?? []), 'always'], rule };
+  }
+
+  private sessionMcpToolOf(toolName: string): AgyMcpTool | null {
+    return acpMcpToolOf(toolName, this.mcp.servers.map((server) => server.name));
+  }
+
   // La respuesta sin tarjeta, o null si hay que preguntar: lo denegado en los «Comandos de agy» se rechaza; lo permitido
-  // allí o en esta sesión, una lectura de las carpetas de Mage o una herramienta de Mage que solo lee, se permite. Sin la
-  // opción que toca en la petición de agy se pregunta.
+  // allí, un «Siempre» que no se pudo guardar, lo permitido en esta sesión, una lectura de las carpetas de Mage o una
+  // herramienta de Mage que solo lee, se permite. Sin la opción que toca en la petición de agy se pregunta.
   private answeredAlone(request: PermissionRequest, key: string | null, options: unknown): AcpPermissionOutcome | null {
-    const verdict = this.savedVerdict(request);
+    const rules = this.savedRules();
+    const verdict = this.savedVerdict(request, rules);
+    const unsaved = this.allowedUnsaved(request, rules); // siempre: es lo que ve si los guardados cambiaron
     if (verdict === 'deny') return rejectOnceOutcome(options);
-    const allowed = verdict === 'allow' || (key !== null && this.sessionAllowed.has(key)) || this.readsMageFolder(request)
+    const allowed = verdict === 'allow' || unsaved || (key !== null && this.sessionAllowed.has(key)) || this.readsMageFolder(request)
       || MAGE_READ_ONLY_ACP_TOOLS.has(request.toolName);
     return allowed ? allowOnceOutcome(options) : null;
   }
 
-  // Lo que dicen los «Comandos de agy» (leídos en cada petición: lo guardado desde otra pestaña vale ya): la línea exacta
-  // de un `Bash`, o la regla `mcp(<servidor>/<herramienta>)` (o `/*`) de una herramienta de un MCP de esta sesión.
-  private savedVerdict(request: PermissionRequest): AgyCommandVerdict | null {
-    const rules = (): AgyCommandRules => this.deps.commandRules?.() ?? EMPTY_AGY_COMMAND_RULES;
+  // Los «Comandos de agy» guardados, leídos en cada petición: lo guardado o borrado desde Ajustes u otra pestaña vale ya.
+  private savedRules(): AgyCommandRules {
+    return this.deps.commandRules?.() ?? EMPTY_AGY_COMMAND_RULES;
+  }
+
+  // Lo que dicen los «Comandos de agy»: la línea exacta de un `Bash`, o la regla `mcp(<servidor>/<herramienta>)` (o `/*`)
+  // de una herramienta de un MCP de esta sesión.
+  private savedVerdict(request: PermissionRequest, rules: AgyCommandRules): AgyCommandVerdict | null {
     const command = request.toolName === 'Bash' && typeof request.input.command === 'string' ? request.input.command : null;
-    if (command !== null) return commandVerdict(rules(), command);
-    const tool = acpMcpToolOf(request.toolName, this.mcp.servers.map((server) => server.name));
-    return tool === null ? null : agyMcpRuleVerdict(rules(), tool);
+    if (command !== null) return commandVerdict(rules, command);
+    const tool = this.sessionMcpToolOf(request.toolName);
+    return tool === null ? null : agyMcpRuleVerdict(rules, tool);
+  }
+
+  // Un «Siempre» sin guardar vale mientras su regla siga como estaba en los guardados al fallar; si cambió, se olvida.
+  private allowedUnsaved(request: PermissionRequest, rules: AgyCommandRules): boolean {
+    const rule = request.rule;
+    const wasAllowed = rule === undefined ? undefined : this.unsavedAlways.get(rule);
+    if (rule === undefined || wasAllowed === undefined) return false;
+    if (rules.allow.includes(rule) === wasAllowed) return true;
+    this.unsavedAlways.delete(rule);
+    return false;
   }
 
   // Lo que Mage pone en la carpeta de cuenta se lee sin preguntar: las skills copiadas (agySkillCopies.ts; usar una lee
@@ -607,13 +702,17 @@ export class AgyAdapter implements ProviderAdapter {
 
   // --- Envio ------------------------------------------------------------------------------------------
 
-  private flushPrompts(): void {
-    if (this.phase !== 'ready' || this.promptInFlight || this.sessionId === null) return;
+  // Si el puente no se puede dejar como toca, no sale ningun prompt de la cola: cada uno recibe el motivo y su `result`.
+  private flushPrompts(): MageEvent[] {
+    if (this.phase !== 'ready' || this.promptInFlight || this.sessionId === null) return [];
+    if (this.queuedPrompts.length === 0) return [];
+    const failure = this.refreshBridge();
+    if (failure !== null) return this.queuedPrompts.splice(0).flatMap((): MageEvent[] => [failure, errorResult()]);
     const prompt = this.queuedPrompts.shift();
-    if (prompt === undefined) return;
     this.promptInFlight = true;
     this.turnText = '';
     this.request(PROMPT_METHOD, { sessionId: this.sessionId, prompt }, 'prompt');
+    return [];
   }
 
   private requestEffort(sessionId: string, effort: string): void {
@@ -693,6 +792,10 @@ function processSecrets(apiKey: string | undefined, credential: string | undefin
 
 function sessionIdOf(result: unknown): string | null {
   return isRecord(result) && typeof result.sessionId === 'string' && result.sessionId.length > 0 ? result.sessionId : null;
+}
+
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
 }
 
 function rejected(kind: string, detail: string): ErrorEvent {

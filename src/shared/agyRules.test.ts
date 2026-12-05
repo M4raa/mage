@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { agyMcpRuleVerdict, parseAgyMcpRule, setAgyCommandVerdict, toAgyPermissionRules, validateAgyCommand } from './agyRules';
+import { agyMcpRuleOf, agyMcpRuleVerdict, parseAgyMcpRule, setAgyCommandVerdict, toAgyPermissionRules, validateAgyCommand } from './agyRules';
 
 describe('validateAgyCommand', () => {
   it('validateAgyCommand_prefijoRegex_devuelveClaveYPrefijo', () => {
@@ -73,6 +73,24 @@ describe('reglas MCP', () => {
     ['sin reglas', { allow: [], deny: [] }, null],
   ] as const)('agyMcpRuleVerdict_%s', (_case, rules, verdict) => {
     expect(agyMcpRuleVerdict(rules, { server: 's', tool: 't' })).toBe(verdict);
+  });
+
+  it('agyMcpRuleOf_herramientaExacta_devuelveLaReglaQueLaCasa', () => {
+    const rule = agyMcpRuleOf({ server: 'mage', tool: 'mage_create_session' });
+
+    expect(rule).toBe('mcp(mage/mage_create_session)');
+    expect(parseAgyMcpRule(rule ?? '')).toEqual({ server: 'mage', tool: 'mage_create_session' });
+  });
+
+  it.each([
+    ['servidor con espacio', { server: 'mi servidor', tool: 't' }],
+    ['herramienta con barra', { server: 's', tool: 'a/b' }],
+    ['herramienta con paréntesis', { server: 's', tool: 't)' }],
+    ['comodín', { server: 's', tool: '*' }],
+    ['servidor vacío', { server: '', tool: 't' }],
+    ['herramienta vacía', { server: 's', tool: '' }],
+  ] as const)('agyMcpRuleOf_%s_null', (_case, call) => {
+    expect(agyMcpRuleOf(call)).toBeNull();
   });
 
   it('toAgyPermissionRules_mezcla_soloEnvuelveLosComandos', () => {

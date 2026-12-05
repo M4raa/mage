@@ -1,6 +1,15 @@
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import { findGitBinary, gitCommandName, type GitResolverDeps } from './gitBinaryResolver';
+import { findGitBinary, gitCommandName, gitResolverDeps, type GitResolverDeps } from './gitBinaryResolver';
+
+describe('gitResolverDeps', () => {
+  it.each([
+    [false, 'D:\\mio\\git.exe'],
+    [true, undefined],
+  ])('gitResolverDeps_empaquetada_%s_mageGitBin', (isPackaged, expected) => {
+    expect(gitResolverDeps(isPackaged, { MAGE_GIT_BIN: 'D:\\mio\\git.exe' }).binOverride).toBe(expected);
+  });
+});
 
 const WIN: GitResolverDeps = {
   platform: 'win32',

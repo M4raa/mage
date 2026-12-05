@@ -28,6 +28,8 @@ export interface ConversationEntry extends ConversationPrefs {
   // Tarea de Mage que creó la conversación (la escribe solo main al lanzarla).
   readonly createdByTaskId?: string;
   readonly lightCopyOf?: LightCopyOrigin;
+  // Carpeta del puente de instrucciones de agy (la escribe solo main).
+  readonly agyBridge?: string;
 }
 
 // Cómo se lanzó una sesión del host: su cuenta (la dueña), su CLI y lo que la ventana necesita para reabrirla igual.
@@ -84,6 +86,7 @@ const ENTRY_SCHEMA = PREFS_SCHEMA.extend({
     title: z.string(),
     transcriptPath: z.string().min(1),
   }).optional().catch(undefined),
+  agyBridge: z.string().min(1).optional().catch(undefined),
 });
 
 const ARTIFACT_SCHEMA = z.object({
@@ -219,6 +222,28 @@ export class ConversationIndexStore {
   lightCopyOf(id: string): LightCopyOrigin | undefined {
     const index = this.read();
     return index.conversations[this.keyFor(index, id)]?.lightCopyOf;
+  }
+
+  // Clave de la carpeta del puente de instrucciones de una conversación de agy (ver agyBridgeFolder.ts). `id` es el
+  // ConversationId o el nativo. Solo escribe si cambia.
+  recordAgyBridge(id: string, key: string): void {
+    if (id.length === 0 || key.length === 0) throw new Error(`id o clave vacios al apuntar el puente de agy: ${JSON.stringify({ id, key })}`);
+    const index = this.read();
+    const entryKey = this.keyFor(index, id);
+    const entry = index.conversations[entryKey];
+    if (entry?.agyBridge === key) return;
+    this.write({ ...index, conversations: { ...index.conversations, [entryKey]: { ...entry, agyBridge: key } } });
+  }
+
+  agyBridgeOf(id: string): string | null {
+    const index = this.read();
+    return index.conversations[this.keyFor(index, id)]?.agyBridge ?? null;
+  }
+
+  // Las conversaciones con carpeta del puente, por su id nativo (el del fichero de agy) si lo tienen.
+  agyBridgeEntries(): readonly { readonly conversationId: string; readonly key: string }[] {
+    return Object.entries(this.read().conversations).flatMap(([id, entry]) =>
+      entry.agyBridge === undefined ? [] : [{ conversationId: entry.nativeRef?.nativeId ?? id, key: entry.agyBridge }]);
   }
 
   // La tarea de Mage que creó la conversación, o undefined.

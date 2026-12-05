@@ -1,6 +1,15 @@
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import { findGhBinary, ghCommandName, type GhResolverDeps } from './ghBinaryResolver';
+import { findGhBinary, ghCommandName, ghResolverDeps, type GhResolverDeps } from './ghBinaryResolver';
+
+describe('ghResolverDeps', () => {
+  it.each([
+    [false, 'D:\\mio\\gh.exe'],
+    [true, undefined],
+  ])('ghResolverDeps_empaquetada_%s_mageGhBin', (isPackaged, expected) => {
+    expect(ghResolverDeps(isPackaged, { MAGE_GH_BIN: 'D:\\mio\\gh.exe' }).binOverride).toBe(expected);
+  });
+});
 
 const WIN: GhResolverDeps = {
   platform: 'win32',

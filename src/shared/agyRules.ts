@@ -56,6 +56,14 @@ export function parseAgyMcpRule(rule: string): AgyMcpTool | null {
   return match === null ? null : { server: match[1] ?? '', tool: match[2] ?? '' };
 }
 
+// La regla que guarda «Siempre» para una herramienta concreta, o null si su nombre no cabe en una regla (nunca el
+// comodín: abriría paso a todo el servidor).
+export function agyMcpRuleOf(call: AgyMcpTool): string | null {
+  if (call.tool === AGY_MCP_ANY_TOOL) return null;
+  const rule = `${MCP_RULE_PREFIX}${call.server}/${call.tool})`;
+  return parseAgyMcpRule(rule) === null ? null : rule;
+}
+
 // Veredicto de las reglas MCP guardadas para una herramienta (`tool` exacta, nunca el comodín): la regla exacta o la de
 // todo el servidor; cualquier denegada gana a cualquier permitida (como medía agy en 1.2.14). null = ninguna casa.
 export function agyMcpRuleVerdict(rules: AgyCommandRules, call: AgyMcpTool): AgyCommandVerdict | null {

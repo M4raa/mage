@@ -5,6 +5,7 @@ import { localized, UserFacingError } from '@shared/i18n/localizedText';
 import type { LogFn } from '../debug/logBus';
 import { firstExistingPath, spawnWithScriptOverride, type AgentSpawnCommand } from './agentBinaryResolver';
 import { isCommandOnPath } from './commandOnPath';
+import { testOnlyEnv } from './testOnlyEnv';
 
 // Localizacion del binario `codex` (CLI de OpenAI). Responde «no esta instalado» con null, no con una
 // excepcion: Proveedores solo lista lo que se puede usar.
@@ -29,7 +30,7 @@ export function codexCommandName(osPlatform: NodeJS.Platform): string {
 }
 
 // Ruta con la que spawnear `codex`, o null. Prioridad: override -> candidato por SO -> comando en el PATH.
-export function findCodexBinary(deps: CodexResolverDeps = defaultCodexDeps()): string | null {
+export function findCodexBinary(deps: CodexResolverDeps): string | null {
   if (deps.binOverride !== undefined && deps.binOverride.length > 0) return deps.binOverride;
 
   const found = firstExistingPath(platformCandidates(deps), deps.fileExists);
@@ -40,7 +41,7 @@ export function findCodexBinary(deps: CodexResolverDeps = defaultCodexDeps()): s
 }
 
 // La ruta, o un Error que dice como arreglarlo.
-export function resolveCodexBinary(deps: CodexResolverDeps = defaultCodexDeps()): string {
+export function resolveCodexBinary(deps: CodexResolverDeps): string {
   const found = findCodexBinary(deps);
   if (found !== null) return found;
   throw new UserFacingError(localized('errors.os.codexNotFound', { command: codexCommandName(deps.platform) }));
@@ -57,7 +58,7 @@ export interface CodexSpawnDeps {
 
 // Sin empaquetar, un MAGE_CODEX_BIN que es un script de Node se lanza con el Node de Electron (`spawnWithScriptOverride`).
 export function codexSpawnCommand(args: readonly string[], deps: CodexSpawnDeps): CodexSpawnCommand {
-  const resolver = deps.resolver ?? defaultCodexDeps();
+  const resolver = deps.resolver ?? codexResolverDeps(deps.isPackaged);
   return spawnWithScriptOverride({
     override: resolver.binOverride ?? '',
     envName: 'MAGE_CODEX_BIN',
@@ -80,13 +81,14 @@ function platformCandidates(deps: CodexResolverDeps): readonly string[] {
   return candidates;
 }
 
-function defaultCodexDeps(): CodexResolverDeps {
+// El entorno real; MAGE_CODEX_BIN solo sin empaquetar (`testOnlyEnv`).
+export function codexResolverDeps(isPackaged: boolean, env: NodeJS.ProcessEnv = process.env): CodexResolverDeps {
   return {
     platform: platform(),
     homedir: homedir(),
     fileExists: existsSync,
     commandInPath: isCommandOnPath,
-    binOverride: process.env.MAGE_CODEX_BIN,
-    localAppData: process.env.LOCALAPPDATA,
+    binOverride: testOnlyEnv(isPackaged, env.MAGE_CODEX_BIN),
+    localAppData: env.LOCALAPPDATA,
   };
 }

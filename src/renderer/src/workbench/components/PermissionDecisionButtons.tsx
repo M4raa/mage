@@ -1,4 +1,5 @@
 import { AGY_PROVIDER_ID } from '@shared/providers';
+import { parseAgyMcpRule } from '@shared/agyRules';
 import { isPermissionSending, useWorkbenchStore } from '../workbenchStore';
 import type { PermissionDecision, PermissionScope } from '@shared/events';
 import { usePaneTabId } from '../paneContext';
@@ -56,6 +57,7 @@ export function PermissionDecisionButtons({
   const confirmAlways = useWorkbenchStore((s) => s.confirmAlwaysAllow);
   const cancelAlways = useWorkbenchStore((s) => s.cancelAlwaysAllow);
   const shownRule = rule ?? toolLabel;
+  const agyWarningKey = parseAgyMcpRule(shownRule) === null ? 'i3.permission.alwaysWarningAgy' : 'i3.permission.alwaysWarningAgyMcp';
   const t = useT();
   return (
     <div
@@ -94,7 +96,7 @@ export function PermissionDecisionButtons({
       </Option>
       {alwaysOpen && (
         <div role="alert" data-permission-always-warning="true" className="basis-full rounded-mg-ctl border border-mg-danger bg-mg-block p-[8px_10px] text-ui-lg leading-[1.5] text-mg-body2">
-          <p>{isAgy ? t('i3.permission.alwaysWarningAgy', { rule: shownRule }) : t('i3.permission.alwaysWarning', { rule: shownRule, account })}</p>
+          <p>{isAgy ? t(agyWarningKey, { rule: shownRule }) : t('i3.permission.alwaysWarning', { rule: shownRule, account })}</p>
           <div className="mt-[6px] flex flex-wrap items-center gap-[6px]">
             <button type="button" data-permission-always-confirm="true" disabled={sending} onClick={() => confirmAlways(tabId)} className="rounded-mg-ctl border border-mg-danger px-[10px] py-[4px] font-semibold text-mg-danger hover:bg-mg-hover disabled:opacity-50">
               {t('i3.permission.alwaysConfirm')}

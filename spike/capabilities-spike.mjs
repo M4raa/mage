@@ -38,8 +38,11 @@ async function build() {
     "export * from './src/main/capabilities/commandRunner.ts';",
     "export * from './src/main/capabilities/nativeCommands.ts';",
     "export * from './src/main/capabilities/nativeRunner.ts';",
-    "export { resolveClaudeBinary } from './src/main/os/claudeBinaryResolver.ts';",
-    "export { resolveCodexBinary } from './src/main/os/codexBinaryResolver.ts';",
+    // Un spike corre sin empaquetar: valen MAGE_CLAUDE_BIN y MAGE_CODEX_BIN.
+    "import { claudeResolverDeps, resolveClaudeBinary as claudeWith } from './src/main/os/claudeBinaryResolver.ts';",
+    "import { codexResolverDeps, resolveCodexBinary as codexWith } from './src/main/os/codexBinaryResolver.ts';",
+    'export const resolveClaudeBinary = () => claudeWith(claudeResolverDeps(false));',
+    'export const resolveCodexBinary = () => codexWith(codexResolverDeps(false));',
     "export { parseCodexMcpList } from './src/main/config/codexMcp.ts';",
   ].join(' ');
   await esbuild.build({

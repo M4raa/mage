@@ -126,7 +126,7 @@ interface ScopeFieldProps<D extends ScopeDraft> {
 }
 
 // «Dónde se carga»: por defecto en todos los compatibles; si no, solo en los destinos marcados (cada proveedor y, bajo
-// Claude, cada cuenta). A agy le llega una copia al sincronizar. Lo usan los comunes y las extensiones.
+// Claude, cada cuenta). A agy le llega por sesión, al abrir cada conversación. Lo usan los comunes y las extensiones.
 export function ScopeField<D extends ScopeDraft>({ draft, setDraft, accounts }: ScopeFieldProps<D>): React.JSX.Element {
   const t = useT();
   const targets = scopeTargets(accounts);
