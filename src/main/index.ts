@@ -125,7 +125,7 @@ import type { KeepAliveStats, LibraryTarget, McpRegistrationResult, ProviderProb
 import { loadDocuments } from './attachments/documentLoader';
 import { validateAttachments } from './attachments/ipcAttachments';
 import type { EffectiveSettings, InstructionsFile, OpenOutsideResult, ProjectFileContent, ProjectFileMedia, ProjectFileSheet, ReadProjectFileParams, ReadProjectSheetParams, WriteProjectFileParams } from '@shared/ipc';
-import type { ConversationSummary, DeleteConversationParams, MigrateConversationResult, MoveConversationParams, MoveConversationResult } from '@shared/conversations';
+import type { ConversationSummary, DeleteConversationParams, MigrateConversationParams, MigrateConversationResult, MigrationEstimate, MoveConversationParams, MoveConversationResult } from '@shared/conversations';
 import type { PersistedWorkspace } from '@shared/state';
 import type { AppSettings } from '@shared/settings';
 import { IMPORTED_CONTEXT_LIMITS } from '@shared/settings';
@@ -221,7 +221,8 @@ import { claudeSharedLaunch } from './config/mcpProviderTranslate';
 import { mergeServerLists, selectForTarget, type ResolvedMcpServer } from './config/mcpResolved';
 import { mcpFamilyOf, mcpTargetFor } from '@shared/mcp';
 import { AccountService } from './accounts/accountService';
-import { ConversationsService, withCreator, withHostOwner, withLastAccount, withScheduledTaskRun, type ConversationsDeps } from './conversations/conversationsService';
+import { ConversationsService, withCreator, withHostOwner, withLastAccount, withLightCopy, withScheduledTaskRun, type ConversationsDeps } from './conversations/conversationsService';
+import { isUnder } from './capabilities/overview/skillFiles';
 import { taskRunMarker } from './tasks/taskRunMarker';
 import type { TaskRecord } from '@shared/tasks';
 import { migratePrivateConversations } from './conversations/privateConversationsMigration';
@@ -530,6 +531,7 @@ function trackLoginStatus(configDir: string, state: AccountLoginState): void {
 // Config comun de Mage: dos ficheros fuera de cualquier CLAUDE_CONFIG_DIR. Perezoso: `userData` solo esta
 // disponible tras app.whenReady. ver docs/arquitectura/sistema.md#configuración-compartida-y-mcp
 const SHARED_CONFIG_DIR_NAME = 'shared-config';
+const LIGHT_COPIES_DIR_NAME = 'light-copies';
 const MCP_COMMON_FILE = 'mcp-common.json';
 const SETTINGS_COMMON_FILE = 'settings-common.json';
 
@@ -3940,11 +3942,12 @@ function listClaudeConversations(accountDir: string): readonly ConversationSumma
   return withHostOwner(listed, (id) => getConversationIndexStore().loadPrefs(id)?.hostOwnerAccountId);
 }
 
-// Lo que sabe el índice de Mage y no el disco: quién creó cada conversación por delegación y cuáles creó una tarea suya.
+// Lo que sabe el índice de Mage y no el disco: quién creó cada conversación por delegación, cuáles creó una tarea suya y
+// cuáles son copias ligeras de otra.
 function withIndexMarks(items: readonly ConversationSummary[]): ConversationSummary[] {
   const index = getConversationIndexStore();
   const withCreators = withCreator(items, (id) => index.delegationOf(id).createdBy?.conversationId);
-  return withScheduledTaskRun(withCreators, (id) => index.taskRunOf(id));
+  return withLightCopy(withScheduledTaskRun(withCreators, (id) => index.taskRunOf(id)), (id) => index.lightCopyOf(id));
 }
 
 function registerTranscriptIpc2(deps: IpcDependencies): void {
@@ -4084,16 +4087,32 @@ function registerCodexLegacyIpc(requireSafeConversation: (accountDir: string, se
 // forma y que cada cuenta sea realmente del proveedor que dice el renderer; el servicio, lo demás.
 function registerConversationMigrationIpc(): void {
   ipcMain.handle(IpcChannel.ConversationsMigrate, async (_e, input: unknown): Promise<MigrateConversationResult> => {
-    const params = MIGRATE_CONVERSATION_SCHEMA.parse(input);
-    for (const [dir, provider] of [[params.sourceAccountDir, params.sourceProvider], [params.destAccountDir, params.destProvider]] as const) {
-      if (accountProviderOf(dir) !== provider) throw new Error(`La cuenta ${dir} no es de ${provider}`);
+    const params = parseMigrationParams(input);
+    const { sourceSegment, lightCopyOf, ...result } = await conversationMigration().migrate(params);
+    // La copia ligera deja la original como estaba: solo se marca la copia.
+    if (lightCopyOf !== null) {
+      getConversationIndexStore().recordLightCopy(result.sessionId, lightCopyOf);
+      return result;
     }
-    const { sourceSegment, ...result } = await conversationMigration().migrate(params);
     // Los tramos se heredan del origen: se apuntan ANTES de olvidarlo.
     getConversationIndexStore().recordMigration(params.sessionId, result.sessionId, sourceSegment);
     forgetMigratedSource({ index: getConversationIndexStore(), prCatalog: getPrCatalogStore(), thinking: getThinkingStore(), rewindState: getRewindState() }, params.sessionId, result.sessionId);
     return result;
   });
+  ipcMain.handle(IpcChannel.ConversationsMigrationEstimate, (_e, input: unknown): Promise<MigrationEstimate> => conversationMigration().estimate(parseMigrationParams(input)));
+}
+
+function parseMigrationParams(input: unknown): MigrateConversationParams {
+  const params = MIGRATE_CONVERSATION_SCHEMA.parse(input);
+  for (const [dir, provider] of [[params.sourceAccountDir, params.sourceProvider], [params.destAccountDir, params.destProvider]] as const) {
+    if (accountProviderOf(dir) !== provider) throw new Error(`La cuenta ${dir} no es de ${provider}`);
+  }
+  return params;
+}
+
+// Las transcripciones enteras de las copias ligeras, una por copia: el resumen de la copia remite a ellas por su ruta.
+function lightCopyTranscriptPath(sourceSessionId: string, atMs: number): string {
+  return join(app.getPath('userData'), LIGHT_COPIES_DIR_NAME, `${sourceSessionId}-${atMs}.md`);
 }
 
 // Búsqueda por el contenido de las conversaciones: empuja los resultados por CONTENT_SEARCH_CHANNEL a medida que los
@@ -4180,7 +4199,13 @@ function conversationMigration(): ConversationMigrationService {
       listTurns: (home, threadId) => codexThreadTurnsList({ spawnProbe: codexAccountProbeDeps().spawnProbe, timeoutMs: CLI_PROBE_TIMEOUT_MS }, home, threadId),
     },
     agy: { profileOf: (accountDir) => agyProfileOfAccount(accountDir) ?? failMigration(`Cuenta de agy no valida: ${accountDir}`), externalOf: agyExternalProfileOf, history: agyHistory, writeDb: writeAgyConversationDb },
-  }));
+  }), {
+    transcriptPathFor: lightCopyTranscriptPath,
+    writeText: (path, text) => { mkdirSync(dirname(path), { recursive: true }); writeAtomic(fileSystemDeps(), path, text); },
+    removeFile: (path) => rmSync(path, { force: true }),
+    nowMs: Date.now,
+    isInside: isUnder,
+  });
   return conversationMigrationService;
 }
 

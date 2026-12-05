@@ -26,7 +26,7 @@ import type { TranscriptBatch, TranscriptTailPosition } from './transcripts';
 import type { MemoryFile } from './memory';
 import type { CapabilitiesOverview, PluginActionParams, PluginCatalogView, SkillFileParams, SkillFileView, SkillUninstallParams, SkillUninstallResult } from './capabilities';
 import type { ContentSearchEvent, ContentSearchParams } from './conversationSearch';
-import type { ConversationSummary, DeleteConversationParams, MigrateConversationParams, MigrateConversationResult, MoveConversationParams, MoveConversationResult } from './conversations';
+import type { ConversationSummary, DeleteConversationParams, MigrateConversationParams, MigrateConversationResult, MigrationEstimate, MoveConversationParams, MoveConversationResult } from './conversations';
 import type { PersistedWorkspace } from './state';
 import type { AppSettings } from './settings';
 import type { ElicitationAnswer } from './elicitation';
@@ -199,6 +199,7 @@ export const IpcChannel = {
   ConversationsDelete: 'conversations:delete',
   ConversationsMove: 'conversations:move',
   ConversationsMigrate: 'conversations:migrate',
+  ConversationsMigrationEstimate: 'conversations:migrationEstimate',
   // Los resultados vuelven por CONTENT_SEARCH_CHANNEL.
   ConversationsContentSearch: 'conversations:contentSearch',
   ConversationsContentSearchCancel: 'conversations:contentSearchCancel',
@@ -1223,6 +1224,8 @@ export interface MageApi {
   moveConversation(params: MoveConversationParams): Promise<MoveConversationResult>;
   // Sigue la MISMA conversación en una cuenta de otro proveedor (formato nativo del destino); la de origen se retira.
   migrateConversation(params: MigrateConversationParams): Promise<MigrateConversationResult>;
+  // Coste estimado del primer turno migrando completa o ligera; lee la conversación y no escribe nada.
+  estimateMigration(params: MigrateConversationParams): Promise<MigrationEstimate>;
   // Busca en el contenido de las conversaciones dadas (mensajes del usuario y del modelo). Devuelve al arrancar: los
   // resultados llegan por onContentSearchEvent, con el `searchId` que genera el renderer. Una búsqueda nueva cancela la anterior.
   searchConversationContent(params: ContentSearchParams): Promise<void>;

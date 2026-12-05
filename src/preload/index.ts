@@ -261,6 +261,7 @@ const api: MageApi = {
   deleteConversation: (params: DeleteConversationParams) => ipcRenderer.invoke(IpcChannel.ConversationsDelete, params),
   moveConversation: (params: MoveConversationParams) => ipcRenderer.invoke(IpcChannel.ConversationsMove, params),
   migrateConversation: (params: MigrateConversationParams) => ipcRenderer.invoke(IpcChannel.ConversationsMigrate, params),
+  estimateMigration: (params: MigrateConversationParams) => ipcRenderer.invoke(IpcChannel.ConversationsMigrationEstimate, params),
   searchConversationContent: (params: ContentSearchParams) => ipcRenderer.invoke(IpcChannel.ConversationsContentSearch, params),
   cancelConversationContentSearch: (searchId: string) => ipcRenderer.invoke(IpcChannel.ConversationsContentSearchCancel, searchId),
   onContentSearchEvent: (listener: (event: ContentSearchEvent) => void) => {

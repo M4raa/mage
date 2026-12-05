@@ -1,5 +1,5 @@
 import { join } from 'node:path';
-import type { ConversationSummary } from '@shared/conversations';
+import type { ConversationSummary, LightCopyOrigin } from '@shared/conversations';
 import { deriveConversationMeta, type ConversationMeta } from './conversationMeta';
 
 // Lista las conversaciones en disco de una cuenta para el historial del lateral (`<cuenta>/projects`), con FS inyectado.
@@ -56,6 +56,17 @@ export function withScheduledTaskRun(
   return items.map((item) => {
     const createdByTaskId = taskOf(item.sessionId);
     return createdByTaskId === undefined ? item : { ...item, isScheduled: true, createdByTaskId };
+  });
+}
+
+// Copia ligera de otra conversación, según el índice de Mage. Sin dato, el objeto queda igual.
+export function withLightCopy(
+  items: readonly ConversationSummary[],
+  originOf: (sessionId: string) => LightCopyOrigin | undefined,
+): ConversationSummary[] {
+  return items.map((item) => {
+    const lightCopyOf = originOf(item.sessionId);
+    return lightCopyOf === undefined ? item : { ...item, lightCopyOf };
   });
 }
 

@@ -27,6 +27,28 @@ export interface ConversationSummary {
   // Del índice de Mage: la tarea programada de Mage que la lanzó. Esas conversaciones no salen en la lista general; se
   // ven desde la pantalla de Tareas.
   readonly createdByTaskId?: string;
+  // Del índice de Mage: es una copia ligera de otra conversación (el lateral y la información del chat la distinguen).
+  readonly lightCopyOf?: LightCopyOrigin;
+}
+
+// «Completa»: la conversación entera pasa al destino y la original se retira. «Ligera»: el destino arranca con un
+// resumen y la ruta de la transcripción entera, y la original se queda como estaba.
+export type MigrationMode = 'full' | 'light';
+
+// De dónde sale una copia ligera: la original (que sigue en su cuenta) y la transcripción entera que guarda Mage.
+export interface LightCopyOrigin {
+  readonly sessionId: string;
+  readonly accountDir: string;
+  readonly provider: AccountProviderId;
+  readonly title: string;
+  readonly transcriptPath: string;
+}
+
+// Coste estimado del primer turno tras migrar, en tokens aproximados (4 caracteres por token).
+export interface MigrationEstimate {
+  readonly fullTokens: number;
+  readonly lightTokens: number;
+  readonly turns: number;
 }
 
 // Borrado de una conversación en disco. accountDir es la cuenta que la guarda.
@@ -63,6 +85,10 @@ export interface MigrateConversationParams {
   // Título visible de la conversación en Mage: el destino lo conserva (Claude: línea `custom-title`). Sin él, el destino
   // titula por el primer mensaje.
   readonly title?: string;
+  // Sin él, «completa».
+  readonly mode?: MigrationMode;
+  // Nombre visible de la cuenta de origen: lo cita el resumen de una copia ligera.
+  readonly sourceAccountLabel?: string;
 }
 
 export interface MigrateConversationResult {

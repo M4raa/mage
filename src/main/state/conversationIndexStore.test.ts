@@ -201,6 +201,40 @@ describe('ConversationIndexStore — tramos de una conversación migrada', () =>
   });
 });
 
+describe('ConversationIndexStore — copias ligeras', () => {
+  const ORIGIN = { sessionId: 'original-1', accountDir: 'C:\\Users\\u\\.claude', provider: 'claude' as const, title: 'Login', transcriptPath: 'C:\\datos\\light-copies\\original-1-5.md' };
+
+  it('recordLightCopy_yLightCopyOf_sobrevivenAlCicloCompleto', () => {
+    const store = memoryStore();
+
+    store.recordLightCopy('copia-1', ORIGIN);
+
+    expect(store.lightCopyOf('copia-1')).toEqual(ORIGIN);
+    expect(store.lightCopyOf('original-1')).toBeUndefined();
+  });
+
+  it('recordMigration_deUnaCopia_laMigradaSigueSiendoCopia', () => {
+    const store = memoryStore();
+    store.recordLightCopy('copia-1', ORIGIN);
+
+    store.recordMigration('copia-1', 'migrada-1', null);
+
+    expect(store.lightCopyOf('migrada-1')).toEqual(ORIGIN);
+  });
+
+  it('recordLightCopy_idVacio_lanzaConElValor', () => {
+    expect(() => memoryStore().recordLightCopy('', ORIGIN)).toThrow('""');
+  });
+
+  it('lightCopyOf_entradaConMarcaMalFormada_laIgnora', () => {
+    const store = new ConversationIndexStore(buildDeps({
+      readFile: () => JSON.stringify({ version: 2, artifacts: {}, conversations: { 'copia-1': { lightCopyOf: { sessionId: 7 } } } }),
+    }));
+
+    expect(store.lightCopyOf('copia-1')).toBeUndefined();
+  });
+});
+
 describe('ConversationIndexStore — artifacts', () => {
   it('recordArtifact_yLoadArtifact_sobrevivenAlCicloCompleto', () => {
     const store = memoryStore();
