@@ -177,7 +177,7 @@ import { FAKE_AUTH_URL, spawnFakeMcpCli } from './config/mcpFakeCli';
 import type { ProviderModel } from '@shared/providers';
 import { AgyAdapter } from './engine/agyAdapter';
 import { CodexAdapter, codexModelProviderFor, type CodexAccount } from './engine/codexAdapter';
-import { agyProfileSettings, writeAgyProfileSettings, type AgyProfileMode } from './engine/agyProfile';
+import { agyProfileLaunch, agyProfileSettings, writeAgyProfileSettings, type AgyProfileMode } from './engine/agyProfile';
 import { linkAgyProfile, type AgyProfileLinksDeps } from './engine/agyProfileLinks';
 import { agyLinkedPaths, toAgyPermissionRules } from '@shared/agyRules';
 import { AGY_USAGE_ARGS, readAgyUsage } from './usage/agyUsage';
@@ -249,7 +249,6 @@ import { AGY_TOKEN_PARTS } from './accounts/providerAccounts';
 import { AgyLoginService } from './accounts/agyLoginService';
 import { sendToConsole } from './accounts/agyConsoleInput';
 import { logStdinErrors } from './os/childStdin';
-import { AGY_FILE_TOKEN_ENV } from './engine/agyProfile';
 import { staticTranscriptBatch } from './transcripts/staticBatch';
 import { ConversationAdminService } from './conversations/conversationAdminService';
 import { CliLoginService, type CliLoginProcess } from './accounts/cliLoginService';
@@ -1130,11 +1129,16 @@ async function readAgyUsageCached(accountDir: string): Promise<AgyUsageSnapshot>
   return fresh;
 }
 
-// Entorno con el que se lanza agy para una cuenta de suscripcion registrada: su perfil y el marcador de token en fichero.
+// Entorno con el que se lanza agy para una cuenta de suscripcion registrada: su carpeta y el token en fichero.
 function agyAccountEnv(accountDir: string): NodeJS.ProcessEnv {
   const entry = getProviderAccounts().find('agy', accountDir);
   if (entry === null || entry.authKind !== 'subscription') throw new Error(`Cuenta de agy por suscripcion no valida: ${accountDir}`);
-  return { ...scrubAgentEnv(process.env), USERPROFILE: entry.home, HOME: homedir(), ...AGY_FILE_TOKEN_ENV };
+  return agySubcommandEnv(entry.home);
+}
+
+// Subcomandos de agy que no son `acp` (`usage`, el login): no aceptan `--gemini-dir`, la carpeta va como casa.
+function agySubcommandEnv(profileDir: string): NodeJS.ProcessEnv {
+  return { ...scrubAgentEnv(process.env), ...agyProfileLaunch('other', { profileDir, home: homedir(), fileToken: true }).env };
 }
 
 // Modos de permiso leidos de cada CLI, una vez por ejecucion.
@@ -3554,7 +3558,7 @@ function getAgyLogin(): AgyLoginService {
   agyLoginService ??= new AgyLoginService({
     spawnLogin: (profileDir) => {
       const child = spawn(resolveAgyBinary(), AGY_USAGE_ARGS, {
-        cwd: profileDir, env: { ...scrubAgentEnv(process.env), USERPROFILE: profileDir, HOME: homedir(), ...AGY_FILE_TOKEN_ENV }, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true,
+        cwd: profileDir, env: agySubcommandEnv(profileDir), stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true,
       });
       logStdinErrors(child, mainLog, 'agy-login');
       return child;
@@ -3870,7 +3874,7 @@ function streamTranscript(sender: Electron.WebContents, transcriptId: string, pa
   })();
 }
 
-// Perfil (`USERPROFILE`) con el que Mage lanza agy para esa cuenta, o null si no es una cuenta de agy.
+// Carpeta de cuenta con la que Mage lanza agy para esa cuenta (ver agyProfileLaunch), o null si no es una cuenta de agy.
 function agyProfileOfAccount(accountDir: string): string | null {
   return getProviderAccounts().find('agy', accountDir)?.home ?? null;
 }

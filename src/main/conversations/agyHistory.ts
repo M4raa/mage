@@ -158,7 +158,7 @@ export class AgyHistoryService {
     private readonly log: LogFn,
   ) {}
 
-  // Conversaciones de un perfil de agy (`USERPROFILE` con el que Mage lo lanza), más recientes primero. `externalDirs`
+  // Conversaciones de un perfil de agy (la carpeta de cuenta con la que Mage lo lanza), más recientes primero. `externalDirs`
   // son otros perfiles de agy (el REAL del usuario, su `~/.gemini`, y el antiguo común de Mage): sus conversaciones
   // también salen; las del perfil de la cuenta primero y sin repetir ids.
   list(profileDir: string, configDir: string, externalDirs: readonly string[] = []): ConversationSummary[] {

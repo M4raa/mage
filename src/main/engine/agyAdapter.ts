@@ -7,7 +7,7 @@ import { AGY_EFFORT_LEVELS, AGY_PERMISSION_MODES, agyModelFixesEffort } from '@s
 import { resolveAgyBinary } from '../os/agyBinaryResolver';
 import type { AgentSpawnCommand } from '../os/agentBinaryResolver';
 import { scrubAgentEnv } from '../os/agentEnv';
-import { AGY_FILE_TOKEN_ENV, type AgyProfileMode } from './agyProfile';
+import { agyProfileLaunch, type AgyProfileMode } from './agyProfile';
 import {
   allowOnceOutcome,
   describeValue,
@@ -29,7 +29,8 @@ import type { AuthModel, LaunchParams, PermissionRef, ProviderAdapter, SpawnPlan
 // handshake, los modos, `set_model`, `session/load` y los permisos, re-medidos en 1.5.24. La
 // traduccion pura vive en acpProtocol.ts; aqui solo el estado: ids, fase, cola de mensajes y permisos pendientes.
 // Por defecto consume la SUSCRIPCION de Google con el login propio de `agy`; una cuenta por clave lleva su
-// `GEMINI_API_KEY`. Las dos corren con un perfil (`USERPROFILE`) propio de Mage (ver agyProfile.ts).
+// `GEMINI_API_KEY`. Las dos corren con la casa real del usuario y una carpeta de cuenta propia de Mage por
+// `--gemini-dir` (ver agyProfile.ts).
 //
 // Ciclo de un proceso: `initialize` -> `session/new` (o `session/load` en un relanzado, con el id que dio agy) ->
 // modelo, esfuerzo y modo (`load` devuelve el modelo al de por defecto, medido) -> los mensajes en cola, de uno en uno.
@@ -104,10 +105,16 @@ export interface AgyAdapterDeps {
   readonly bridgeInstructions?: (sessionId: string, cwd: string, profileDir: string, projectInstructions?: string) => string | null;
 }
 
-// Entorno del hijo y el perfil con el que corre (undefined = el real del usuario, solo en tests).
+// Entorno del hijo, los argumentos de su carpeta de cuenta y esa carpeta (undefined = la real del usuario, solo en tests).
 interface ChildLaunch {
   readonly env: NodeJS.ProcessEnv;
+  readonly args: readonly string[];
   readonly profileDir: string | undefined;
+}
+
+function acpLaunch(env: NodeJS.ProcessEnv, profileDir: string, fileToken: boolean): ChildLaunch {
+  const launch = agyProfileLaunch('acp', { profileDir, home: homedir(), fileToken });
+  return { env: { ...env, ...launch.env }, args: launch.args, profileDir };
 }
 
 export class AgyAdapter implements ProviderAdapter {
@@ -151,7 +158,7 @@ export class AgyAdapter implements ProviderAdapter {
     this.resetProcess(params, child);
     this.request('initialize', { protocolVersion: PROTOCOL_VERSION, clientCapabilities: CLIENT_CAPABILITIES }, 'initialize');
     // Sin `--add-dir <cwd>`: por ACP el `cwd` de `session/new` basta para escribir en la carpeta (medido).
-    const args = [...ACP_ARGS, ...this.bridgeArgs(params, child.profileDir)];
+    const args = [...ACP_ARGS, ...child.args, ...this.bridgeArgs(params, child.profileDir)];
     const launch = this.deps.spawnCommand?.(args) ?? { command: (this.deps.resolveBinary ?? resolveAgyBinary)(), args, env: {} };
     return { command: launch.command, args: launch.args, env: { ...child.env, ...launch.env } };
   }
@@ -197,32 +204,29 @@ export class AgyAdapter implements ProviderAdapter {
     return dir === null ? [] : ['--add-dir', dir];
   }
 
-  // Env del hijo, SANEADO (scrubAgentEnv borra toda clave heredada, tambien GEMINI_API_KEY). Lleva despues
-  // SU perfil: agy resuelve su casa por `USERPROFILE` (medido; en 1.5.24 `agy acp` acepta tambien `--gemini-dir`,
-  // que Mage aun no usa), y `HOME` se fija al real para que
-  // git siga encontrando su `.gitconfig` (lo resuelve por HOME o HOMEDRIVE+HOMEPATH, medido). Una cuenta
-  // por clave lleva ademas SU clave: con perfil propio + `modelProvider: "gemini"` + clave, agy NO cae a
-  // la suscripcion (medido con una clave falsa: 400 API_KEY_INVALID). Solo medido en Windows: en POSIX agy resolveria su
-  // casa por HOME (aqui el real); falta medirlo y fijar HOME al perfil alli.
+  // Env del hijo, SANEADO (scrubAgentEnv borra toda clave heredada, tambien GEMINI_API_KEY), con la casa REAL del
+  // usuario y SU carpeta de cuenta por `--gemini-dir` (ver agyProfileLaunch). Una cuenta por clave lleva ademas SU
+  // clave: con carpeta propia + `modelProvider: "gemini"` + clave, agy NO cae a la suscripcion (medido con una clave
+  // falsa: 400 API_KEY_INVALID).
   private childLaunch(params: LaunchParams): ChildLaunch {
     const env = scrubAgentEnv(process.env);
     const account = this.deps.resolveApiAccount?.(params.accountDir) ?? null;
     const own = account === null ? this.deps.resolveSubscriptionAccount?.(params.accountDir) ?? null : null;
-    if (own !== null) return this.subscriptionLaunch(own.profileDir, params, env);
+    if (own !== null) return this.subscriptionLaunch(own.profileDir, env);
     const profileDir = account?.profileDir ?? this.deps.subscriptionProfileDir?.();
-    if (profileDir === undefined) return { env, profileDir };
+    if (profileDir === undefined) return { env, args: [], profileDir };
     this.deps.prepareProfile?.(profileDir, account === null ? 'subscription' : 'api-key');
-    const profiled = { ...env, USERPROFILE: profileDir, HOME: homedir() };
-    return { env: account === null ? profiled : { ...profiled, GEMINI_API_KEY: account.apiKey }, profileDir };
+    const profiled = acpLaunch(env, profileDir, false);
+    return account === null ? profiled : { ...profiled, env: { ...profiled.env, GEMINI_API_KEY: account.apiKey } };
   }
 
-  // Cuenta de suscripcion con perfil PROPIO: su login vive en un fichero de ese perfil (ver AGY_FILE_TOKEN_ENV).
-  private subscriptionLaunch(profileDir: string, params: LaunchParams, env: NodeJS.ProcessEnv): ChildLaunch {
+  // Cuenta de suscripcion con carpeta PROPIA: su login vive en un fichero de esa carpeta (ver AGY_FILE_TOKEN_ENV).
+  private subscriptionLaunch(profileDir: string, env: NodeJS.ProcessEnv): ChildLaunch {
     if (this.deps.hasSubscriptionLogin?.(profileDir) === false) {
       throw new UserFacingError(localized('errors.engine.agyLoginMissing', { profileDir }));
     }
     this.deps.prepareProfile?.(profileDir, 'subscription');
-    return { env: { ...env, USERPROFILE: profileDir, HOME: homedir(), ...AGY_FILE_TOKEN_ENV }, profileDir };
+    return acpLaunch(env, profileDir, true);
   }
 
   takeOutgoing(): readonly unknown[] {

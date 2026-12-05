@@ -13,7 +13,7 @@ import { resolveImports, type ImportedFile, type ImportFs } from './claudeImport
 //     y del CODEX_HOME. NO lee CLAUDE.md, salvo con `-c project_doc_fallback_filenames=["CLAUDE.md"]`,
 //     y entonces solo en la carpeta que no tenga AGENTS.md;
 //   - agy: `GEMINI.md` Y `AGENTS.md` (los dos) del proyecto, y los globales `~/.gemini/{GEMINI,AGENTS}.md`
-//     y `~/.gemini/config/{GEMINI,AGENTS}.md`; `~` es el perfil de Mage (USERPROFILE). No lee CLAUDE.md. En 1.5.24
+//     y `~/.gemini/config/{GEMINI,AGENTS}.md`; `~/.gemini` es la carpeta de cuenta de Mage (`--gemini-dir`). No lee CLAUDE.md. En 1.5.24
 //     se re-midio que llegan el `~/.gemini/GEMINI.md` del perfil y el GEMINI.md de la carpeta de `--add-dir`.
 // El mecanismo de cada adapter (fallback y `developerInstructions` en codex, carpeta con `--add-dir` en
 // agy) esta en codexAdapter.ts y agyAdapter.ts; aqui solo se decide QUE se puentea.
