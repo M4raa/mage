@@ -4,11 +4,10 @@ import { providerLabel } from '../accountView';
 import { subsessionInfo, type SessionResultSummary, type SubsessionInfo, type SubsessionStatus } from '../sessionResultView';
 import { useOpenSubsession } from '../useOpenSubsession';
 import { useT } from '../../i18n/uiLanguage';
-import { ProviderGlyph } from './ProviderLogo';
+import { PROVIDER_GLYPH_COLOR_CLASS, PROVIDER_GLYPH_SIZE_PX, ProviderGlyph } from './ProviderLogo';
 
 // Piezas de la ficha «Respuesta de ‹título›»: la respuesta de una subsesión, que Mage entrega a su creadora como
 // mensaje. La usan el hilo (ficha entera, en `BlockChat`) y la cola de pendientes del prompt (ficha pequeña).
-const PROVIDER_GLYPH_SIZE_PX = 10;
 
 const STATUS_LABEL: Readonly<Record<SubsessionStatus, 'chat.sessionResult.status.working' | 'chat.sessionResult.status.needsAction' | 'chat.sessionResult.status.done' | 'chat.sessionResult.status.error' | 'chat.sessionResult.status.closed'>> = {
   working: 'chat.sessionResult.status.working',
@@ -37,8 +36,8 @@ function ProviderMark({ providerId }: { readonly providerId: string | null }): R
   if (providerId === null) return null;
   const label = customProviders.find((custom) => custom.id === providerId)?.label ?? providerLabel(providerId);
   return (
-    <span className="flex flex-none text-mg-ter">
-      <ProviderGlyph providerId={providerId} label={label} size={PROVIDER_GLYPH_SIZE_PX} />
+    <span className={`flex flex-none ${PROVIDER_GLYPH_COLOR_CLASS}`}>
+      <ProviderGlyph providerId={providerId} label={label} size={PROVIDER_GLYPH_SIZE_PX} brand />
     </span>
   );
 }

@@ -5785,6 +5785,100 @@ const CHECKS = [
     },
   },
   {
+    // La ficha «Respuesta de…» de una subsesión lleva el MISMO icono real que el mensaje del modelo (que la comprobación
+    // anterior iguala a Ajustes › Proveedores): el mismo trazado y el mismo relleno calculado, a 12–14 px, a color de marca
+    // en Claude y Gemini y sin punto; un proveedor del usuario lleva su inicial. La subsesión vive en el historial (cerrada),
+    // con el proveedor pedido, y se cambia el de la pestaña para que el mensaje del modelo pinte el mismo. Deja capturas.
+    name: 'Subsesiones: la ficha de respuesta lleva el icono real de su proveedor',
+    state: { tabs: 1 },
+    async run(page, { runDir }) {
+      const MIN_ICON_PX = 12;
+      const MAX_ICON_PX = 14;
+      const SERIES = ['claude', 'codex', 'agy'];
+      const CUSTOM = 'custom:vg-ollama';
+      const previo = await page.evaluate(() => {
+        const state = window.__mageDev.store.getState();
+        return { tabId: state.activeTabId, provider: state.tabs.find((tab) => tab.id === state.activeTabId)?.provider ?? null, theme: state.settings.theme, history: state.allConversationHistory, blocks: state.blocksByChat };
+      });
+      const setTheme = async (theme) => {
+        await page.evaluate((t) => window.__mageDev.store.getState().setTheme(t), theme);
+        await page.waitForFunction((t) => document.documentElement.dataset.theme === t, theme, { timeout: CONFIG.actionTimeoutMs });
+        await page.waitForTimeout(CONFIG.settleMs);
+      };
+      await page.evaluate(() => {
+        window.__vgIconPrint = (svg) => {
+          const path = svg?.querySelector('path') ?? null;
+          const box = svg?.getBoundingClientRect() ?? null;
+          return path === null ? null : { d: path.getAttribute('d'), fill: getComputedStyle(path).fill, width: Math.round(box.width), height: Math.round(box.height) };
+        };
+      });
+      const medidas = {};
+      try {
+        for (const theme of ['dark', 'light']) {
+          await setTheme(theme);
+          medidas[theme] = {};
+          for (const provider of [...SERIES, CUSTOM]) {
+            const hijaId = `vg-ficha-${provider}`;
+            await page.evaluate(({ tabId, provider: id, hijaId: conversationId }) => {
+              const dev = window.__mageDev;
+              const s = dev.store.getState();
+              dev.store.setState({
+                tabs: s.tabs.map((tab) => (tab.id === tabId ? { ...tab, provider: id } : tab)),
+                allConversationHistory: [{ accountId: s.activeAccountId, item: { configDir: '', title: 'Revisar', sizeBytes: 1, isScheduled: false, sessionId: conversationId, cwd: '', updatedAtMs: Date.now(), providerId: id } }],
+              });
+            }, { tabId: previo.tabId, provider, hijaId });
+            await hydrateBlocks(page, [
+              { kind: 'agent', id: 'vg-fh-a', runs: [{ code: false, text: 'respuesta' }], streaming: false, atMs: Date.now() },
+              { kind: 'user', id: 'vg-fh-u', text: `<mage-session-result name="Revisar" id="${hijaId}">\nhecho\n</mage-session-result>`, time: '12:00', attachments: [], nativeId: null },
+            ]);
+            await page.locator('[data-session-result] [data-provider-glyph]').waitFor({ state: 'attached', timeout: CONFIG.actionTimeoutMs }).catch(() => undefined);
+            medidas[theme][provider] = await page.evaluate(() => {
+              const huella = (raiz) => {
+                const mark = raiz?.querySelector('[data-provider-glyph]') ?? null;
+                return {
+                  provider: mark?.getAttribute('data-provider-glyph') ?? null,
+                  icono: window.__vgIconPrint(mark?.querySelector('svg') ?? null),
+                  letra: mark !== null && mark.querySelector('svg') === null ? (mark.textContent ?? null) : null,
+                  puntos: [...(raiz?.querySelectorAll('span.rounded-full') ?? [])].length,
+                };
+              };
+              const ficha = document.querySelector('[data-session-result]');
+              return {
+                ficha: huella(ficha),
+                mensaje: huella(document.querySelector('[data-block="agent"]')),
+                colorTexto: ficha === null ? null : getComputedStyle(ficha.querySelector('[data-session-result-open]') ?? ficha).color,
+              };
+            });
+            if (provider === 'claude') await page.locator('[data-session-result]').first().screenshot({ path: path.join(runDir, `ficha-respuesta-icono-${theme}.png`) });
+          }
+        }
+      } finally {
+        await page.evaluate(({ tabId, provider, history, blocks, theme }) => {
+          const dev = window.__mageDev;
+          dev.store.setState((s) => ({ tabs: s.tabs.map((tab) => (tab.id === tabId ? { ...tab, provider } : tab)), allConversationHistory: history, blocksByChat: blocks }));
+          dev.store.getState().setTheme(theme);
+          delete window.__vgIconPrint;
+        }, previo);
+      }
+      const logos = SERIES.every((id) => ['dark', 'light'].every((theme) => {
+        const { ficha } = medidas[theme][id];
+        const { width, height } = ficha.icono ?? {};
+        return ficha.provider === id && ficha.icono !== null && width >= MIN_ICON_PX && width <= MAX_ICON_PX && height >= MIN_ICON_PX && height <= MAX_ICON_PX && ficha.puntos === 0;
+      }));
+      const mismoQueElMensaje = SERIES.every((id) => ['dark', 'light'].every((theme) => {
+        const { ficha, mensaje } = medidas[theme][id];
+        return ficha.icono !== null && mensaje.icono !== null && ficha.icono.d === mensaje.icono.d && ficha.icono.fill === mensaje.icono.fill;
+      }));
+      const brandEnLosDosTemas = ['claude', 'agy'].every((id) => medidas.dark[id].ficha.icono?.fill === medidas.light[id].ficha.icono?.fill && medidas.dark[id].ficha.icono?.fill !== medidas.dark[id].colorTexto);
+      const inicial = ['dark', 'light'].every((theme) => {
+        const { ficha } = medidas[theme][CUSTOM];
+        return ficha.provider === CUSTOM && ficha.icono === null && ficha.letra !== null && ficha.puntos === 0;
+      });
+      const ok = logos && mismoQueElMensaje && brandEnLosDosTemas && inicial;
+      return { ok, detail: JSON.stringify(medidas) };
+    },
+  },
+  {
     // El Markdown no trata «\ + cualquier caracter» como escape (una ruta de Windows saldria como `C:Usersx`):
     // CommonMark solo escapa puntuacion ASCII.
     name: 'Markdown: una ruta de Windows conserva sus barras invertidas en la burbuja',

@@ -58,6 +58,12 @@ export function ProviderLogo({ providerId, label, size = 28 }: { readonly provid
   );
 }
 
+// Tamaño (px) del icono en línea del proveedor, a color como el de Ajustes › Proveedores, y color del texto de los que no
+// tienen color de marca (el logo monocromo de OpenAI y la inicial de un proveedor del usuario), el mismo que les da
+// Ajustes. Lo comparten el mensaje del modelo y la ficha «Respuesta de…» para que se vea el mismo icono.
+export const PROVIDER_GLYPH_SIZE_PX = 13;
+export const PROVIDER_GLYPH_COLOR_CLASS = 'text-mg-text';
+
 // El mismo logo, solo el trazado y sin caja: para ir en línea, junto a un texto pequeño. Con `brand` lleva el color de su
 // marca (como en Ajustes); sin él, el del texto que lo rodea. Un proveedor sin logo lleva su inicial.
 export function ProviderGlyph({ providerId, label, size, brand = false }: { readonly providerId: string; readonly label: string; readonly size: number; readonly brand?: boolean }): React.JSX.Element {
