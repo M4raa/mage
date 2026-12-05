@@ -24363,7 +24363,7 @@ async function measureAgyRealSubsession(instance, { agyHome, runDir }) {
   const prompt = [
     'Crea una subsesión con la herramienta mage_create_session del servidor MCP «mage» con exactamente estos argumentos:',
     JSON.stringify({ requestId: 'vg-agy-real-1', provider: 'agy', accountId: agyHome, cwd, model: AGY_REAL_MODEL, effort: 'medium', title: 'VG hija', prompt: `Responde exactamente con la palabra ${AGY_REAL_CHILD_WORD} y nada más. No uses herramientas.` }),
-    'Después espera: Mage te entregará su respuesta como un mensaje <mage-session-result>. Cuando llegue, contesta solo con la palabra que respondió la subsesión. No uses ninguna otra herramienta.',
+    'Después espera: Mage te entregará su respuesta como un mensaje <mage-session-result>. Cuando llegue, contesta solo con la palabra que trae. No uses ninguna otra herramienta.',
   ].join('\n');
   const recibido = (estado) => estado.usuario.some((texto) => texto.includes(AGY_REAL_CHILD_WORD)) && estado.texto.includes(AGY_REAL_CHILD_WORD);
   const turno = await runAgyRealTurn(page, tabId, prompt, (estado) => usesTool(estado, 'mage_create_session') && recibido(estado));
