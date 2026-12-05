@@ -715,7 +715,7 @@ const CHECKS = [
 
         await openSection(page, uiRegExp('settings.sections.skills.nav'));
         await elegir('codex', etiquetas.codex);
-        medidas.skillsConCodex = { aviso: await page.locator('[data-provider-filter-empty="codex"]').count(), lista: await page.locator('[data-capabilities-page="skills"]').count() };
+        medidas.skillsConCodex = { aviso: await page.locator('[data-provider-filter-empty]').count(), lista: await page.locator('[data-capabilities-page="skills"]').count(), grupo: await page.locator('[data-provider-group="skills:codex"]').count() };
         await elegir('claude', etiquetas.claude);
         await page.locator('[data-capabilities-page="skills"]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
         medidas.skillsConClaude = { aviso: await page.locator('[data-provider-filter-empty]').count(), lista: await page.locator('[data-capabilities-page="skills"]').count() };
@@ -731,7 +731,7 @@ const CHECKS = [
       const ok = soloClaude && medidas.shellConClaude === 0 && medidas.guardadoClaude && soloUsuario && medidas.shellConOtros === 1
         && medidas.proveedoresDeNuevo === medidas.proveedoresTodos && medidas.guardadoTodos && cuentasOk
         && medidas.codexAppsConClaude === 0 && medidas.codexAppsConCodex === 1 && medidas.codexAppsConTodos === 1
-        && medidas.skillsConCodex.aviso === 1 && medidas.skillsConCodex.lista === 0
+        && medidas.skillsConCodex.aviso === 0 && medidas.skillsConCodex.lista === 0 && medidas.skillsConCodex.grupo === 1
         && medidas.skillsConClaude.aviso === 0 && medidas.skillsConClaude.lista === 1 && medidas.barraEnConversaciones === 0;
       return { ok, detail: JSON.stringify(medidas) };
     },
@@ -807,6 +807,59 @@ const CHECKS = [
         && medidas.hooksAgy.filas === 1 && medidas.hooksAgy.texto.includes('echo vg-agy') && medidas.hooksAgy.texto.includes('vg-plugin') && medidas.hooksAgy.fichero && medidas.hooksAgy.codex === 0
         && medidas.hooksCodex.filas === 1 && medidas.hooksCodex.texto.includes('echo vg-codex') && medidas.hooksCodex.agy === 0
         && medidas.hooksSinFichero.codexVacio === 1;
+      return { ok, detail: JSON.stringify(medidas) };
+    },
+  },
+  {
+    // Skills de Codex: con su filtro salen las de `<CODEX_HOME>/skills` (las propias y las del CLI, en `.system`) en solo
+    // lectura, con «Todos» salen junto a las de Claude cada una en su grupo y con Gemini el aviso de que no hay nada. Cuenta
+    // de Codex de prueba con dos skills sembradas; sin turnos. Se deja el filtro en «Todos».
+    name: 'Ajustes › skills de Codex: salen con su proveedor, en solo lectura y sin mezclarse con las de Claude',
+    state: { settingsSection: ui('settings.sections.skills.nav') },
+    async run(page, { userDataDir }) {
+      const fx = seedProviderHistory({ userDataDir, repoRoot });
+      const medidas = {};
+      const filtro = (valor) => page.evaluate((v) => window.__mageDev.store.getState().setSettingsProviderFilter(v), valor);
+      const grupo = page.locator('[data-provider-group="skills:codex"]');
+      const fila = (nombre) => page.locator(`[data-provider-skill="codex:${nombre}"]`);
+      const terminado = () => page.waitForFunction(() => {
+        const g = document.querySelector('[data-provider-group="skills:codex"]');
+        return g !== null && g.querySelector('[data-provider-state="loading"]') === null;
+      }, undefined, { timeout: CONFIG.actionTimeoutMs });
+      try {
+        fs.mkdirSync(path.join(fx.codexHome, 'skills', 'vg-skill'), { recursive: true });
+        fs.writeFileSync(path.join(fx.codexHome, 'skills', 'vg-skill', 'SKILL.md'), '---\nname: vg-skill\ndescription: Skill propia de prueba\n---\n\nCuerpo\n');
+        fs.mkdirSync(path.join(fx.codexHome, 'skills', '.system', 'vg-system'), { recursive: true });
+        fs.writeFileSync(path.join(fx.codexHome, 'skills', '.system', 'vg-system', 'SKILL.md'), '---\nname: vg-system\ndescription: Skill del CLI de prueba\n---\n');
+        await refreshAccountsUntil(page, fx.codexHome);
+
+        await filtro('codex');
+        await grupo.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        await terminado();
+        medidas.codex = {
+          grupo: await grupo.count(),
+          propia: ((await fila('vg-skill').first().textContent().catch(() => '')) ?? '').trim(),
+          sistema: await fila('vg-system').count(),
+          claude: await page.locator('[data-capabilities-page="skills"]').count(),
+          aviso: await page.locator('[data-provider-filter-empty]').count(),
+          botonesDeEdicion: await grupo.locator('button').count(),
+        };
+        await filtro('all');
+        await terminado();
+        medidas.todos = { grupo: await grupo.count(), claude: await page.locator('[data-capabilities-page="skills"]').count() };
+        await filtro('agy');
+        medidas.agy = { grupo: await grupo.count(), aviso: await page.locator('[data-provider-filter-empty="agy"]').count() };
+        await filtro('claude');
+        medidas.claude = { grupo: await grupo.count(), claude: await page.locator('[data-capabilities-page="skills"]').count() };
+      } finally {
+        await filtro('all');
+        fx.cleanup();
+      }
+      const ok = medidas.codex.grupo === 1 && medidas.codex.propia.includes('vg-skill') && medidas.codex.propia.includes('Skill propia de prueba')
+        && medidas.codex.sistema === 1 && medidas.codex.claude === 0 && medidas.codex.aviso === 0 && medidas.codex.botonesDeEdicion === 0
+        && medidas.todos.grupo === 1 && medidas.todos.claude === 1
+        && medidas.agy.grupo === 0 && medidas.agy.aviso === 1
+        && medidas.claude.grupo === 0 && medidas.claude.claude === 1;
       return { ok, detail: JSON.stringify(medidas) };
     },
   },

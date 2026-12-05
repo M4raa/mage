@@ -6,7 +6,7 @@ type Listener = (event: unknown, arg: unknown) => unknown;
 
 function setup() {
   const handlers = new Map<string, Listener>();
-  const service = { plugins: vi.fn(async () => []), hooks: vi.fn(() => ({ file: null })) };
+  const service = { plugins: vi.fn(async () => []), hooks: vi.fn(() => ({ file: null })), skills: vi.fn(() => []) };
   registerProviderCapabilitiesIpc({ handle: (channel, listener) => void handlers.set(channel, listener), service });
   return { handlers, service };
 }
@@ -28,10 +28,25 @@ describe('parseProviderAccountParams', () => {
 });
 
 describe('registerProviderCapabilitiesIpc', () => {
-  it('registerProviderCapabilitiesIpc_registraLosDosCanales', () => {
+  it('registerProviderCapabilitiesIpc_registraLosTresCanales', () => {
     const { handlers } = setup();
 
-    expect([...handlers.keys()]).toEqual([IpcChannel.CapabilitiesProviderPlugins, IpcChannel.CapabilitiesProviderHooks]);
+    expect([...handlers.keys()]).toEqual([IpcChannel.CapabilitiesProviderPlugins, IpcChannel.CapabilitiesProviderHooks, IpcChannel.CapabilitiesProviderSkills]);
+  });
+
+  it('skills_parametrosValidos_delegaEnElServicio', async () => {
+    const { handlers, service } = setup();
+
+    await (handlers.get(IpcChannel.CapabilitiesProviderSkills) as Listener)(null, { provider: 'codex', accountDir: 'a' });
+
+    expect(service.skills).toHaveBeenCalledExactlyOnceWith({ provider: 'codex', accountDir: 'a' });
+  });
+
+  it('skills_parametrosInvalidos_llegaComoRechazoYNoLlamaAlServicio', async () => {
+    const { handlers, service } = setup();
+
+    await expect((handlers.get(IpcChannel.CapabilitiesProviderSkills) as Listener)(null, { provider: 'claude', accountDir: 'a' })).rejects.toThrow('claude');
+    expect(service.skills).not.toHaveBeenCalled();
   });
 
   it('plugins_parametrosValidos_delegaEnElServicio', async () => {

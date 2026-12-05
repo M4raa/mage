@@ -27,6 +27,7 @@ Biblioteca y paquetes (`src/main/capabilities/`):
 Plugins y hooks de Codex y agy (`src/main/capabilities/provider/`, solo lectura):
 - `providerPlugins.ts` — lee la salida de `agy plugin list --json` y `codex plugin list --json` (Zod tolerante).
 - `providerHooks.ts` — lee un `hooks.json` de un proveedor (tres formas, ver abajo).
+- `providerSkills.ts` — lee las skills de una cuenta de Codex (`<CODEX_HOME>/skills`).
 - `providerCapabilitiesService.ts` — resuelve la cuenta, lanza el CLI y lee el fichero, con las dependencias inyectadas.
 - `providerCapabilitiesIpc.ts` — frontera IPC (`capabilities:providerPlugins` y `capabilities:providerHooks`); los tipos compartidos están en `src/shared/providerCapabilities.ts` y el cableado de `main`, en `registerProviderCapabilitiesIpcFromMain` (`src/main/index.ts`).
 
@@ -64,6 +65,8 @@ MCP stdio), tipo no instalable (agentes y hooks sueltos).
 la clave `enabledPlugins` de `settings.json`) y las skills del disco (`skillsOnDisk`). `readPluginCatalog` arma
 «Descubrir» con los marketplaces que la cuenta ya conoce. `skillFiles` › `readSkillFile` lee el `SKILL.md` de
 una skill desde las raíces conocidas y `uninstallSkill` borra las propias o las del proyecto.
+
+**Skills de Codex.** `providerSkills` › `readCodexSkills` lista, en solo lectura, `<CODEX_HOME>/skills/<carpeta>/SKILL.md` (la forma que ya usa la biblioteca al instalar) y las que trae el propio CLI en `skills/.system/<carpeta>/SKILL.md`, marcadas como «Del CLI» (`system`). El nombre es el `name` del frontmatter o, sin él, la carpeta; una carpeta sin `SKILL.md` o una carpeta oculta que no es `.system` no cuenta; con dos del mismo nombre gana la propia. Sale por `capabilities:providerSkills` (`ProviderCapabilitiesService.skills`, solo Codex: agy trae sus skills dentro de sus plugins y pedirlas lanza). No se lanza ningún CLI y nada se copia entre proveedores; compartir skills entre proveedores es otro asunto.
 
 **Plugins y hooks por proveedor.** Los formatos de Claude, Codex y agy no son compatibles, así que cada proveedor enseña SOLO lo suyo, en su formato, y Mage no copia ni traduce nada entre ellos ni instala, activa o quita nada de Codex o agy (la sección dice con qué comando se gestionan). Claude sigue como siempre (`capabilitiesOverview`, `installed_plugins.json`, `settings.json`). Para una cuenta de Codex o agy, `ProviderCapabilitiesService` hace dos cosas: `plugins` lanza `plugin list --json` con el entorno saneado y SIN ninguna clave (`plugin list` no habla con un modelo) y `hooks` lee el `hooks.json` del proveedor. Cada proveedor se lanza con SU carpeta: Codex con el `CODEX_HOME` de la cuenta (`runNativeCommand`, el mismo que los comandos nativos) y agy con el perfil de la cuenta como `USERPROFILE`, que es como agy resuelve su casa, y el `HOME` real para que git encuentre su configuración. En Ajustes, Plugins y la pestaña Hooks de «Hooks y permisos» pintan un grupo por proveedor (`ProviderCapabilityGroups.tsx`): con «Todos» salen uno debajo de otro, con el filtro por proveedor ([interfaz-paneles.md](interfaz-paneles.md)) sale solo el elegido y con «Otros», el aviso de que no hay nada.
 
@@ -322,5 +325,5 @@ Comprobaciones de `scripts/verify-gui.mjs` (por nombre): «Skills: …» (catál
 instalación y desinstalación en una cuenta de Claude de prueba y otra de Codex bajo `CODEX_HOME\skills`,
 desinstalar una skill propia, detalle con su `SKILL.md`, una skill añadida sale sin reiniciar), «Skills y
 Organización» (origen y políticas sin secretos en el DOM), «Plugins y MCP» (instalados y descubrir sin instalar
-nada), «Ajustes › plugins y hooks por proveedor» (grupos por proveedor con los CLI reales y `hooks.json` sembrados, sin turnos), «Biblioteca: …» (un MCP con clave deja la clave solo en la bóveda), «Instrucciones: dice que Codex y agy
+nada), «Ajustes › plugins y hooks por proveedor» (grupos por proveedor con los CLI reales y `hooks.json` sembrados, sin turnos), «Ajustes › skills de Codex» (dos skills sembradas, la propia y la del CLI, y cada filtro dejando solo lo suyo), «Biblioteca: …» (un MCP con clave deja la clave solo en la bóveda), «Instrucciones: dice que Codex y agy
 reciben el CLAUDE.md del proyecto» y las de `@` («adjuntar un fichero…»).

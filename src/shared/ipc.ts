@@ -25,7 +25,7 @@ import type { StatusInfo } from './status';
 import type { TranscriptBatch, TranscriptTailPosition } from './transcripts';
 import type { MemoryFile } from './memory';
 import type { CapabilitiesOverview, PluginActionParams, PluginCatalogView, SkillFileParams, SkillFileView, SkillUninstallParams, SkillUninstallResult } from './capabilities';
-import type { ProviderAccountParams, ProviderHooksView, ProviderPluginView } from './providerCapabilities';
+import type { ProviderAccountParams, ProviderHooksView, ProviderPluginView, ProviderSkillView } from './providerCapabilities';
 import type { ContentSearchEvent, ContentSearchParams } from './conversationSearch';
 import type { ConversationSummary, DeleteConversationParams, MigrateConversationParams, MigrateConversationResult, MigrationEstimate, MoveConversationParams, MoveConversationResult } from './conversations';
 import type { PersistedWorkspace } from './state';
@@ -323,6 +323,7 @@ export const IpcChannel = {
   CapabilitiesPluginCatalog: 'capabilities:pluginCatalog',
   CapabilitiesProviderPlugins: 'capabilities:providerPlugins',
   CapabilitiesProviderHooks: 'capabilities:providerHooks',
+  CapabilitiesProviderSkills: 'capabilities:providerSkills',
   CapabilitiesPluginAction: 'capabilities:pluginAction',
   CapabilitiesSkillFile: 'capabilities:skillFile',
   CapabilitiesUninstallSkill: 'capabilities:uninstallSkill',
@@ -1447,6 +1448,8 @@ export interface MageApi {
   // Plugins y hooks de una cuenta de Codex o agy, en solo lectura (cada uno en su formato, sin traducir).
   capabilitiesProviderPlugins(params: ProviderAccountParams): Promise<readonly ProviderPluginView[]>;
   capabilitiesProviderHooks(params: ProviderAccountParams): Promise<ProviderHooksView>;
+  // Las skills de una cuenta de Codex (`<CODEX_HOME>/skills`), en solo lectura.
+  capabilitiesProviderSkills(params: ProviderAccountParams): Promise<readonly ProviderSkillView[]>;
   capabilitiesPluginAction(params: PluginActionParams): Promise<void>;
   capabilitiesSkillFile(params: SkillFileParams): Promise<SkillFileView>;
   // Borra la carpeta de una skill propia o de proyecto (nunca la de una organización ni la de un plugin). No se puede deshacer.

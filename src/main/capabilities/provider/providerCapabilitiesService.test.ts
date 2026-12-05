@@ -12,10 +12,45 @@ function service(over: Partial<ProviderCapabilitiesDeps> = {}) {
     accountHome: (provider, accountDir) => (accountDir === 'a' ? (provider === 'codex' ? CODEX_HOME : AGY_PROFILE) : null),
     runCli,
     readFile: () => null,
+    listDirs: () => [],
     ...over,
   };
   return { service: new ProviderCapabilitiesService(deps), runCli };
 }
+
+describe('ProviderCapabilitiesService.skills', () => {
+  const SKILL_MD = '---\nname: mi-skill\ndescription: Hace algo\n---\n';
+
+  it('skills_codex_leeLasSkillsDeLaCarpetaSkillsDelHomeDeLaCuenta', () => {
+    const skillsDir = join(CODEX_HOME, 'skills');
+    const listDirs = vi.fn((dir: string): readonly string[] => (dir === skillsDir ? ['mi-skill'] : []));
+    const readFile = vi.fn((path: string): string | null => (path === join(skillsDir, 'mi-skill', 'SKILL.md') ? SKILL_MD : null));
+    const { service: s, runCli } = service({ listDirs, readFile });
+
+    const skills = s.skills({ provider: 'codex', accountDir: 'a' });
+
+    expect(skills).toEqual([{ name: 'mi-skill', folder: 'mi-skill', description: 'Hace algo', system: false }]);
+    expect(runCli).not.toHaveBeenCalled();
+  });
+
+  it('skills_cuentaSinCarpetaDeSkills_devuelveVacio', () => {
+    const { service: s } = service();
+
+    expect(s.skills({ provider: 'codex', accountDir: 'a' })).toEqual([]);
+  });
+
+  it('skills_cuentaDesconocida_lanzaConLaCuenta', () => {
+    const { service: s } = service();
+
+    expect(() => s.skills({ provider: 'codex', accountDir: 'otra' })).toThrow('"otra"');
+  });
+
+  it('skills_agy_lanzaConElProveedorPorqueMageNoListaSusSkills', () => {
+    const { service: s } = service();
+
+    expect(() => s.skills({ provider: 'agy', accountDir: 'a' })).toThrow('agy');
+  });
+});
 
 describe('ProviderCapabilitiesService.plugins', () => {
   it('plugins_agy_lanzaPluginListJsonConElPerfilDeLaCuenta', async () => {

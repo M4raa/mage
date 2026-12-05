@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { Translate } from '@shared/i18n/translator';
 import type { MessageKey } from '@shared/i18n/messageKeys.generated';
-import { PLUGIN_COMPONENT_KINDS, type PluginComponentKind, type PluginProvider, type ProviderAccountParams, type ProviderHooksFile, type ProviderHooksView, type ProviderPluginView } from '@shared/providerCapabilities';
+import { PLUGIN_COMPONENT_KINDS, type PluginComponentKind, type PluginProvider, type ProviderAccountParams, type ProviderHooksFile, type ProviderHooksView, type ProviderPluginView, type ProviderSkillView } from '@shared/providerCapabilities';
 import { useT } from '../../../i18n/uiLanguage';
 import { describeError } from '../../describeError';
 import { useWorkbenchStore } from '../../workbenchStore';
@@ -117,6 +117,39 @@ export function ProviderPluginsGroup({ provider }: { readonly provider: PluginPr
         {accountDir !== null && <StateLine loaded={loaded} provider={provider} />}
         {plugins !== null && plugins.length === 0 && <p data-provider-empty={provider} className="py-[6px] text-ui-lg text-mg-ter">{t('settings.providerCaps.plugins.empty', { provider: meta.label })}</p>}
         {plugins?.map((plugin) => <PluginRow key={plugin.id} provider={provider} plugin={plugin} />)}
+      </div>
+    </SettingsGroup>
+  );
+}
+
+const loadSkills = (params: ProviderAccountParams): Promise<readonly ProviderSkillView[]> => window.mage.capabilitiesProviderSkills(params);
+
+function SkillRow({ skill }: { readonly skill: ProviderSkillView }): React.JSX.Element {
+  const t = useT();
+  return (
+    <SettingsField label={`/${skill.name}`} hint={skill.description === '' ? undefined : skill.description} data={{ 'data-provider-skill': `codex:${skill.name}` }}>
+      <span className="text-ui-lg text-mg-ter">{skill.system ? t('settings.providerCaps.skills.system') : null}</span>
+    </SettingsField>
+  );
+}
+
+// Las skills de Codex (`<CODEX_HOME>/skills`), en solo lectura: Mage no las copia entre proveedores. Agy no tiene grupo: sus
+// skills viajan dentro de sus plugins.
+export function ProviderSkillsGroup(): React.JSX.Element {
+  const t = useT();
+  const provider: PluginProvider = 'codex';
+  const meta = PROVIDER_META[provider];
+  const { accounts, accountDir, setPicked } = useProviderAccount(provider);
+  const loaded = useProviderData(provider, accountDir, loadSkills);
+  const skills = loaded?.value ?? null;
+  return (
+    <SettingsGroup title={meta.label} note={t('settings.providerCaps.skills.readOnly', { provider: meta.label })}>
+      <div data-provider-group={`skills:${provider}`} className="pt-[8px]">
+        {accountDir === null && <p className="text-ui-lg text-mg-muted">{t('settings.providerCaps.noAccounts', { provider: meta.label })}</p>}
+        {accountDir !== null && <AccountSelect provider={provider} accounts={accounts} value={accountDir} onChange={setPicked} />}
+        {accountDir !== null && <StateLine loaded={loaded} provider={provider} />}
+        {skills !== null && skills.length === 0 && <p data-provider-empty={provider} className="py-[6px] text-ui-lg text-mg-ter">{t('settings.providerCaps.skills.empty', { provider: meta.label })}</p>}
+        {skills?.map((skill) => <SkillRow key={skill.folder + skill.system} skill={skill} />)}
       </div>
     </SettingsGroup>
   );

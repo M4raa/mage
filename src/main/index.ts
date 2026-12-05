@@ -4596,6 +4596,7 @@ function registerProviderCapabilitiesIpcFromMain(): void {
       accountHome: (provider, accountDir) => getProviderAccounts().find(provider, accountDir)?.home ?? null,
       runCli,
       readFile: readOptional,
+      listDirs: nodeSkillDiskFs().listDirs,
     }),
   });
 }

@@ -2574,6 +2574,9 @@ export interface MessageValues {
   readonly "settings.providerCaps.plugins.empty": { readonly "provider": string | number };
   readonly "settings.providerCaps.plugins.enabled": never;
   readonly "settings.providerCaps.plugins.readOnly": { readonly "cli": string | number; readonly "provider": string | number };
+  readonly "settings.providerCaps.skills.empty": { readonly "provider": string | number };
+  readonly "settings.providerCaps.skills.readOnly": { readonly "provider": string | number };
+  readonly "settings.providerCaps.skills.system": never;
   readonly "settings.providerFilter.all": never;
   readonly "settings.providerFilter.aria": never;
   readonly "settings.providerFilter.label": never;

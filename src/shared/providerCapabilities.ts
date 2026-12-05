@@ -20,6 +20,14 @@ export interface ProviderPluginView {
   readonly components: readonly { readonly kind: PluginComponentKind; readonly names: readonly string[] }[];
 }
 
+// Una skill de Codex, tal como está en `<CODEX_HOME>/skills`. `system` marca las que trae el propio CLI (`skills/.system`).
+export interface ProviderSkillView {
+  readonly name: string;
+  readonly folder: string;
+  readonly description: string;
+  readonly system: boolean;
+}
+
 export interface ProviderAccountParams {
   readonly provider: PluginProvider;
   readonly accountDir: string;
