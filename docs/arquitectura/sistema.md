@@ -317,7 +317,9 @@ arranque y cada 6 h; `nextUpdateState` calcula el estado que se difunde a todas 
   de Mage. La salida de `codex mcp list --json` trae los VALORES de `env`, así que no sale de `main`.
 - **agy** no tenía flag de sesión para MCP (medido en 1.2.14: ni `--mcp-config` ni `--settings`). Por ACP, en 1.5.24, `session/new`
   sí acepta `mcpServers` (stdio, http y sse, medido), pero Mage aún no lo usa: lo compartido se exporta a su
-  `~/.gemini/config/mcp_config.json`. Mage solo toca SUS entradas (las que exportó la última vez, anotadas en su propio estado); una
+  `~/.gemini/config/mcp_config.json`. OJO: desde que las pestañas de agy corren con su carpeta de cuenta (`--gemini-dir`) y
+  sin enlazar `~/.gemini/config`, agy lee el `mcp_config.json` de esa carpeta y no el real, así que lo exportado solo lo ve el
+  agy del usuario fuera de Mage (ver motor.md#invariantes-y-trampas). Mage solo toca SUS entradas (las que exportó la última vez, anotadas en su propio estado); una
   del mismo nombre que no exportó se deja y se avisa; antes de escribir hay copia y CAS contra lo leído en la vista previa; si el
   usuario desactivó una exportada se respeta; un estado ilegible se trata como «sin exportados» (el lado que no borra nada ajeno).
   Los valores quedan en claro en ese fichero, así que sin confirmación una extensión con valores de bóveda no se copia y un común se

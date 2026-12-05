@@ -52,7 +52,6 @@ const VALID: AppSettings = {
   ghNoticeDismissed: true,
   autoArchiveOnPrClose: true,
   agyCommandRules: { allow: ['git status'], deny: ['rm -rf build'] },
-  agyLinkedPaths: ['.aws'],
   runtimeShell: 'powershell',
   runtimeToolAccess: { 'custom:lm': [{ model: '*', allow: null, deny: ['Bash'] }] },
   keepAlive: { subscriptionEnabled: false, apiKeyEnabled: true, minContextTokens: 50_000, maxPauseHours: 4 },
@@ -74,14 +73,21 @@ function deps(overrides: Partial<SettingsStoreDeps> = {}): SettingsStoreDeps {
 }
 
 describe('SettingsStore.load', () => {
-  it('load_sinCamposDeAgy_caeANingunaReglaYNingunaCarpeta', () => {
-    // Un fichero sin ellos no concede nada ni enlaza nada extra.
-    const { agyCommandRules: _reglas, agyLinkedPaths: _rutas, ...previo } = VALID;
+  it('load_sinReglasDeAgy_caeANingunaRegla', () => {
+    // Un fichero sin ellas no concede nada.
+    const { agyCommandRules: _reglas, ...previo } = VALID;
 
     const loaded = new SettingsStore(deps({ readFile: () => JSON.stringify(previo) })).load();
 
     expect(loaded.agyCommandRules).toEqual({ allow: [], deny: [] });
-    expect(loaded.agyLinkedPaths).toEqual([]);
+  });
+
+  // Las carpetas extra del perfil de agy ya no existen: un fichero antiguo que las trae se lee igual y las olvida.
+  it('load_conCarpetasDeAgyAntiguas_seLeeYLasOlvida', () => {
+    const loaded = new SettingsStore(deps({ readFile: () => JSON.stringify({ ...VALID, agyLinkedPaths: ['.aws'] }) })).load();
+
+    expect(loaded.agyCommandRules).toEqual(VALID.agyCommandRules);
+    expect('agyLinkedPaths' in loaded).toBe(false);
   });
 
   it('load_runtimeShellAusenteOInvalido_caeAAuto', () => {

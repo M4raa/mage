@@ -24,7 +24,6 @@ import { useT } from '../../../i18n/uiLanguage';
 import { useWorkbenchStore } from '../../workbenchStore';
 import { Dropdown } from '../Dropdown';
 import { StepSlider } from '../StepSlider';
-import { AgyProfileLinks } from './AgyProfileLinks';
 import { offeredModels } from './providersModel';
 import { useProviderProbeStore, type ProbeState } from './providerProbeStore';
 import { BUTTON_CLASS, FormField, Note } from './SettingsKit';
@@ -44,7 +43,6 @@ export function ProviderCliDetail({ entry }: { readonly entry: ProviderEntry }):
       <EffortField entry={entry} models={models} defaultModel={defaultModel} />
       {entry.id === 'claude' && <ClaudePermissionField />}
       {(entry.id === CODEX_PROVIDER_ID || entry.id === AGY_PROVIDER_ID) && <CliPermissionField entry={entry} />}
-      {entry.id === AGY_PROVIDER_ID && <AgyProfileLinks />}
     </>
   );
 }

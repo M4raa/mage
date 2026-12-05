@@ -1,15 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { createTranslator } from './i18n/translator';
-import { renderLocalized } from './i18n/localizedText';
 import {
-  agyLinkedPaths,
   agyMcpServerNames,
   isValidAgyRule,
   parseAgyMcpRule,
   setAgyCommandVerdict,
   toAgyPermissionRules,
   validateAgyCommand,
-  validateAgyLinkPath,
   validateAgyMcpTool,
 } from './agyRules';
 
@@ -58,44 +54,6 @@ describe('toAgyPermissionRules', () => {
 
   it('toAgyPermissionRules_vacias_vacias', () => {
     expect(toAgyPermissionRules({ allow: [], deny: [] })).toEqual({ allow: [], deny: [] });
-  });
-});
-
-describe('validateAgyLinkPath', () => {
-  it('validateAgyLinkPath_rutaAbsoluta_devuelveClaveYTextoEnCastellano', () => {
-    const checked = validateAgyLinkPath('/etc');
-
-    expect(checked).toEqual({ ok: false, message: { key: 'settings.agy.linkPathNotRelative' } });
-    expect(checked.ok ? '' : renderLocalized(createTranslator('es'), checked.message)).toBe('Escríbela relativa a tu carpeta de usuario, p. ej. .aws');
-  });
-
-  it.each([
-    ['.aws', '.aws'],
-    ['.config\\gcloud', '.config/gcloud'],
-    ['./.kube/', '.kube'],
-  ])('validateAgyLinkPath_relativa_%s_normaliza', (input, expected) => {
-    expect(validateAgyLinkPath(input)).toEqual({ ok: true, path: expected });
-  });
-
-  it.each(['', 'C:\\Users\\u\\.aws', '/etc', '~/.aws', '../otro', '.gemini', '.gemini/antigravity-cli', '.gemini\\antigravity-cli\\brain'])(
-    'validateAgyLinkPath_invalida_%s_laRechaza',
-    (input) => {
-      expect(validateAgyLinkPath(input).ok).toBe(false);
-    },
-  );
-});
-
-describe('agyLinkedPaths', () => {
-  it('agyLinkedPaths_sinExtra_lasDeSerie', () => {
-    expect(agyLinkedPaths([], true)).toEqual(['.gemini/config', '.ssh']);
-  });
-
-  it('agyLinkedPaths_conRepetidasEInvalidas_lasQuitaSinDistinguirMayusculasEnWindows', () => {
-    expect(agyLinkedPaths(['.SSH', '.aws', '..', '.aws/'], true)).toEqual(['.gemini/config', '.ssh', '.aws']);
-  });
-
-  it('agyLinkedPaths_sensibleAMayusculas_conservaLasDistintas', () => {
-    expect(agyLinkedPaths(['.SSH'], false)).toEqual(['.gemini/config', '.ssh', '.SSH']);
   });
 });
 
