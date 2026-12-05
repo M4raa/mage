@@ -2521,7 +2521,7 @@ export function createWorkbenchStore(mage: MageClient) {
       const origin = get().tabs.find((tab) => tab.id === tabId);
       if (origin === undefined) throw new Error(`No hay ninguna pestaña con id ${JSON.stringify(tabId)} desde la que divergir`);
       const result = await mage.divergeConversation({ sessionId, point });
-      await openDivergedTab(get, set, origin, result, divergeTitle(origin.title, t));
+      await openDivergedTab(mage, get, set, { origin, result, title: divergeTitle(origin.title, t) });
     },
 
     updateLegacyCodex: (tabId, accountDir, threadId) => updateLegacyCodexConversation(mage, get, { tabId, accountDir, threadId }),
@@ -4440,11 +4440,23 @@ async function applyRewind(mage: MageClient, get: () => WorkbenchState, set: Set
   reconcileReceipt(mage, get, set, { tabId, receipt: result.retried, optimisticBlockId: null, text: point.text, attachments, sentDocuments: sentDocumentsOf(documentRefs), commandId: result.retried.commandId });
 }
 
-// «Divergir»: Claude abre una pestaña nueva cuya primera sesión es un fork; Codex abre el hilo nuevo del historial.
-async function openDivergedTab(get: () => WorkbenchState, set: SetFn, origin: Tab, result: DivergeResult, title: string): Promise<void> {
+interface DivergedTarget {
+  readonly origin: Tab;
+  readonly result: DivergeResult;
+  readonly title: string;
+}
+
+// «Divergir»: Claude abre una pestaña nueva cuya primera sesión es un fork; Codex y agy abren la conversación nueva
+// del historial.
+async function openDivergedTab(mage: MageClient, get: () => WorkbenchState, set: SetFn, target: DivergedTarget): Promise<void> {
+  const { origin, result, title } = target;
   if (result.kind === 'codex') {
-    await openCodexThread(get, result.threadId);
+    await openConversationById(get, result.threadId);
     get().renameTab(get().activeTabId, title);
+    return;
+  }
+  if (result.kind === 'agy') {
+    await openDivergedAgyTab(mage, get, { origin, conversationId: result.conversationId, title });
     return;
   }
   await get().newTab({
@@ -4462,14 +4474,27 @@ async function openDivergedTab(get: () => WorkbenchState, set: SetFn, origin: Ta
   set((s) => ({ tabs: s.tabs.map((tab) => (tab.id === forkTabId ? { ...tab, resumeSessionId: forkSessionId } : tab)) }));
 }
 
-// Abre una conversación de Codex por su id: la busca en el historial (recién cargado) y la reabre como lo
-// haría un clic en él. Sin ella, `Error` con el id.
-async function openCodexThread(get: () => WorkbenchState, threadId: string): Promise<void> {
+// La bifurcación de agy ya existe en su almacén (la hizo `session/fork`): se reabre como cualquier conversación del
+// historial, en la cuenta y el proyecto de la original y con lo que el índice de Mage guardaba de ella y agy no
+// (modelo, esfuerzo y modo). La sesión arranca cuando el usuario escribe, con `session/load`.
+async function openDivergedAgyTab(mage: MageClient, get: () => WorkbenchState, target: { readonly origin: Tab; readonly conversationId: string; readonly title: string }): Promise<void> {
+  const { origin, conversationId, title } = target;
+  await mage.saveConversationPrefs({ sessionId: conversationId, prefs: toConversationPrefs(origin) });
+  if (origin.projectId !== undefined) get().assignChatProject(conversationId, undefined, origin.projectId);
+  await openConversationById(get, conversationId, origin.accountId);
+  get().renameTab(get().activeTabId, title);
+}
+
+// Abre una conversación por su id: la busca en el historial (recién cargado, el de todas las cuentas) y la reabre
+// como lo haría un clic en él, en `accountId` si se da. Sin ella, `Error` con el id.
+async function openConversationById(get: () => WorkbenchState, conversationId: string, accountId?: string): Promise<void> {
   await get().loadConversationHistory();
-  const item = get().conversationHistory.find((candidate) => candidate.sessionId === threadId);
-  if (item === undefined) throw new Error(`No se encontró la conversación ${JSON.stringify(threadId)} en el historial`);
+  const { allConversationHistory, conversationHistory } = get();
+  const item = conversationHistory.find((candidate) => candidate.sessionId === conversationId)
+    ?? allConversationHistory.find((candidate) => candidate.item.sessionId === conversationId)?.item;
+  if (item === undefined) throw new Error(`No se encontró la conversación ${JSON.stringify(conversationId)} en el historial`);
   // `openConversation` está tipada como void pero es async: se espera a que la pestaña exista.
-  await Promise.resolve(get().openConversation(item));
+  await Promise.resolve(get().openConversation(item, accountId));
 }
 
 interface LegacyCodexTarget {
@@ -4490,7 +4515,7 @@ async function updateLegacyCodexConversation(mage: MageClient, get: () => Workbe
   try {
     return (await mage.updateLegacyCodexConversation({ accountDir, threadId })).backupDir;
   } finally {
-    if (wasOpen) await openCodexThread(get, threadId);
+    if (wasOpen) await openConversationById(get, threadId);
   }
 }
 

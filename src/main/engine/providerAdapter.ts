@@ -73,7 +73,9 @@ export type EngineRequest =
   | { readonly kind: 'generate_session_title'; readonly description: string }
   | { readonly kind: 'thread_revert'; readonly beforeTurnId: string }
   | { readonly kind: 'thread_fork'; readonly lastTurnId: string }
-  | { readonly kind: 'thread_turns'; readonly cursor: string | null };
+  | { readonly kind: 'thread_turns'; readonly cursor: string | null }
+  // agy: bifurca la conversacion ENTERA de la sesion viva (`session/fork`); no hay punto de corte.
+  | { readonly kind: 'session_fork' };
 
 // Layout en disco de las cuentas de un proveedor. Lo declara el adapter y se inyecta en `AccountService`, que asi no
 // conoce ningun nombre de proveedor. El patron de descubrimiento no se declara: se deriva de `mainDirName` (`<main>`,
@@ -124,7 +126,7 @@ export interface ProviderAdapter {
   // Mensaje directo en el turno en marcha (solo Claude y Codex). `messageId` es el id con el que el adapter emitira
   // despues su `steer_result`.
   encodeSteer?(messageId: string, text: string, attachments?: readonly ImageAttachment[]): SteerEncoding;
-  // Peticion de Mage al motor con respuesta (solo Claude y Codex). Lanza si el proveedor no admite ese `kind`; la
+  // Peticion de Mage al motor con respuesta (Claude, Codex y, para bifurcar, agy). Lanza si el proveedor no admite ese `kind`; la
   // respuesta llega como evento `engine_response` con el mismo `requestId`.
   encodeEngineRequest?(requestId: string, request: EngineRequest): unknown;
   encodePermissionResponse(ref: PermissionRef, decision: PermissionDecision): unknown;

@@ -17567,9 +17567,10 @@ const CHECKS = [
   },
   {
     // Reintentar, Divergir y Rebobinar hasta aquí son acciones de la burbuja del usuario en Claude y Codex, y no
-    // aparecen en agy ni en un mensaje de Claude sin id nativo (sin uuid no hay punto). Solo interfaz, con una sesión de mentira: no envía
+    // aparecen en un mensaje de Claude sin id nativo (sin uuid no hay punto). agy solo bifurca, y la conversación entera: Divergir
+    // sale únicamente en su último mensaje del usuario. Solo interfaz, con una sesión de mentira: no envía
     // nada ni pulsa Enter ni lanza ningún CLI.
-    name: 'Rebobinar: la burbuja ofrece Reintentar, Divergir y Rebobinar hasta aquí en Claude y Codex, y no en agy',
+    name: 'Rebobinar: la burbuja ofrece Reintentar, Divergir y Rebobinar hasta aquí en Claude y Codex, y en agy solo Divergir y solo en el último mensaje',
     async run(page) {
       const previo = await captureTurnState(page);
       let abierto = null;
@@ -17591,12 +17592,34 @@ const CHECKS = [
         const codex = await medir();
         await setRewindTabProvider(page, abierto.tabId, 'agy');
         const agy = await medir();
+        // Dos mensajes del usuario y un resultado de subsesión al final: el botón va en el segundo mensaje (el último que escribió
+        // el usuario), no en el primero ni en la tarjeta del resultado.
+        await page.evaluate((id) => window.__mageDev.store.setState((st) => ({
+          blocksByChat: { ...st.blocksByChat, [id]: [
+            { kind: 'user', id: 'vg-k-user-1', text: 'Primer mensaje', time: '12:00', attachments: [], nativeId: null },
+            { kind: 'user', id: 'vg-k-user-2', text: 'Segundo mensaje', time: '12:01', attachments: [], nativeId: null },
+            { kind: 'user', id: 'vg-k-user-3', text: '<mage-session-result name="x" id="y">hecho</mage-session-result>', time: '12:02', attachments: [], nativeId: null },
+          ] },
+        })), abierto.tabId);
+        await page.locator('[data-block="user"]').nth(1).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const agyDos = await page.evaluate(() => {
+          const bubbles = [...document.querySelectorAll('[data-block="user"]')];
+          return {
+            burbujas: bubbles.length,
+            divergirPorBurbuja: bubbles.map((bubble) => bubble.querySelectorAll('[data-bubble-diverge]').length),
+            reintentar: document.querySelectorAll('[data-bubble-retry]').length,
+            rebobinar: document.querySelectorAll('[data-bubble-rewind]').length,
+          };
+        });
+        await page.evaluate(({ id, nativeId }) => window.__mageDev.store.setState((st) => ({ blocksByChat: { ...st.blocksByChat, [id]: [{ kind: 'user', id: 'vg-k-user', text: 'Reescribe el título', time: '12:00', attachments: [], nativeId }] } })), { id: abierto.tabId, nativeId: K_REWIND_NATIVE_ID });
         await setRewindTabProvider(page, abierto.tabId, 'claude');
         await page.evaluate((id) => window.__mageDev.store.setState((st) => ({ blocksByChat: { ...st.blocksByChat, [id]: st.blocksByChat[id].map((b) => ({ ...b, nativeId: null })) } })), abierto.tabId);
         const sinId = await medir();
         const tres = (m) => m.burbujas === 1 && m.reintentar === 1 && m.divergir === 1 && m.rebobinar === 1;
         const ninguna = (m) => m.burbujas === 1 && m.reintentar === 0 && m.divergir === 0 && m.rebobinar === 0;
-        return { ok: tres(claude) && tres(codex) && ninguna(agy) && ninguna(sinId), detail: JSON.stringify({ claude, codex, agy, sinId }) };
+        const soloDivergir = (m) => m.burbujas === 1 && m.reintentar === 0 && m.divergir === 1 && m.rebobinar === 0;
+        const soloEnElSegundo = agyDos.burbujas >= 2 && agyDos.divergirPorBurbuja[1] === 1 && agyDos.divergirPorBurbuja.reduce((total, n) => total + n, 0) === 1 && agyDos.reintentar === 0 && agyDos.rebobinar === 0;
+        return { ok: tres(claude) && tres(codex) && soloDivergir(agy) && soloEnElSegundo && ninguna(sinId), detail: JSON.stringify({ claude, codex, agy, agyDos, sinId }) };
       } finally {
         await restoreRewindBubble(page, abierto);
         await restoreTurnState(page, previo);
@@ -17692,6 +17715,48 @@ const CHECKS = [
           medidoLegacy.motivo === 'legacy' && (medidoLegacy.texto ?? '').includes(ui('errors.rewind.legacy')) && medidoLegacy.actualizar === 1 && medidoLegacy.confirmar === 0 &&
           llamadas === 0;
         return { ok, detail: JSON.stringify({ medidoNormal, medidoLegacy, llamadas }) };
+      } finally {
+        await restoreRewindBubble(page, abierto);
+        await restoreTurnState(page, previo);
+      }
+    },
+  },
+  {
+    // En agy Divergir es de la conversación entera: el diálogo explica lo mismo que en los demás (la conversación nueva hasta
+    // este mensaje y su respuesta, que en el último es toda), no ofrece ficheros ni copia y «Cancelar» no aplica nada. El plan
+    // es sintético (ni main ni agy) y Divergir no se confirma: abriría una conversación de verdad.
+    name: 'Rebobinar: el diálogo de Divergir de agy explica la conversación nueva, sin ficheros ni copia, y Cancelar no aplica nada',
+    async run(page) {
+      const previo = await captureTurnState(page);
+      let abierto = null;
+      try {
+        await openTemporaryConversation(page);
+        abierto = await seedRewindBubble(page, 'agy');
+        await stubRewindActions(page, {
+          provider: 'agy', unavailable: null, discardedMessages: 0, files: null, recoverable: false, turnRunning: false, queuedCount: 0, pendingCount: 0, canSaveCopy: false,
+        });
+        await page.locator('[data-block="user"]').first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        if ((await page.locator('[data-bubble-diverge]').count()) !== 1) throw new Error('Se esperaba exactamente un botón Divergir en la burbuja de agy');
+        await page.locator('[data-block="user"] div.group').first().hover();
+        await page.locator('[data-bubble-diverge]').click();
+        const dialog = page.locator('[data-rewind-dialog="diverge"]');
+        await dialog.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        await dialog.getByText(ui('chat.diverge.explain'), { exact: true }).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const medido = await page.evaluate(() => {
+          const root = document.querySelector('[data-rewind-dialog]');
+          return {
+            titulo: root.querySelector('#rewind-dialog-title')?.textContent ?? null,
+            ficheros: root.querySelectorAll('[data-rewind-files]').length,
+            copia: root.querySelectorAll('[data-rewind-save-copy]').length,
+            descartados: root.querySelectorAll('[data-rewind-discarded]').length,
+            confirmar: root.querySelectorAll('[data-rewind-confirm]').length,
+          };
+        });
+        await dialog.getByRole('button', { name: ui('accounts.add.cancel'), exact: true }).click();
+        await dialog.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+        const llamadas = await page.evaluate(() => window.__vgKRewindCalls.length);
+        const ok = medido.titulo === ui('chat.diverge.title') && medido.ficheros === 0 && medido.copia === 0 && medido.descartados === 0 && medido.confirmar === 1 && llamadas === 0;
+        return { ok, detail: JSON.stringify({ medido, llamadas }) };
       } finally {
         await restoreRewindBubble(page, abierto);
         await restoreTurnState(page, previo);

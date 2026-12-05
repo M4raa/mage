@@ -886,6 +886,93 @@ describe('AgyAdapter: interrumpir', () => {
   });
 });
 
+// `session/fork`, medido en agy 1.5.25: `{sessionId, cwd, mcpServers}` crea una conversacion NUEVA con la historia de la
+// original (la entera, sin punto de corte), conserva su `cwd` y arranca los servidores MCP recibidos; no reemite la
+// historia y, con un id que no existe, responde `-32002`. La respuesta trae ademas modelos y modos que Mage no usa.
+describe('AgyAdapter: bifurcar la conversacion', () => {
+  const FORK_RESULT = { sessionId: 'sess-fork', ...SESSION_SETUP };
+
+  it('encodeEngineRequest_sessionFork_mandaSessionForkConLaSesionElCwdYLosMcp', () => {
+    const local = readyAdapter({}, withMcp([MAGE_SERVER]));
+
+    const payload = local.encodeEngineRequest('req-1', { kind: 'session_fork' });
+
+    expect(payload).toBeNull();
+    expect(sent(local)).toEqual([{ jsonrpc: '2.0', id: expect.any(Number), method: 'session/fork', params: { sessionId: 'sess-1', cwd: '/proj', mcpServers: [MAGE_ACP] } }]);
+  });
+
+  it('encodeEngineRequest_sessionForkSinMcp_mandaLaListaVacia', () => {
+    const local = readyAdapter();
+
+    local.encodeEngineRequest('req-1', { kind: 'session_fork' });
+
+    expect(byMethod(sent(local), 'session/fork')?.params).toEqual({ sessionId: 'sess-1', cwd: '/proj', mcpServers: [] });
+  });
+
+  it('normalize_forkOk_emiteEngineResponseSoloConElIdNuevo', () => {
+    const local = readyAdapter();
+    local.encodeEngineRequest('req-1', { kind: 'session_fork' });
+    const [fork] = sent(local);
+
+    const events = respond(local, fork?.id, FORK_RESULT);
+
+    expect(events).toEqual([{ kind: 'engine_response', requestId: 'req-1', ok: true, result: { sessionId: 'sess-fork' }, error: null }]);
+  });
+
+  it('normalize_forkNoEncontrada_emiteEngineResponseFallidaConElDetalle', () => {
+    const local = readyAdapter();
+    local.encodeEngineRequest('req-1', { kind: 'session_fork' });
+    const [fork] = sent(local);
+
+    const events = fail(local, fork?.id, -32002, 'Session not found: sess-1');
+
+    expect(events).toEqual([{ kind: 'engine_response', requestId: 'req-1', ok: false, result: null, error: expect.stringContaining('Session not found: sess-1') }]);
+  });
+
+  it('normalize_forkSinSessionId_emiteEngineResponseFallida', () => {
+    const local = readyAdapter();
+    local.encodeEngineRequest('req-1', { kind: 'session_fork' });
+    const [fork] = sent(local);
+
+    const [event] = respond(local, fork?.id, SESSION_SETUP);
+
+    expect(event).toMatchObject({ kind: 'engine_response', requestId: 'req-1', ok: false, result: null, error: expect.stringContaining('sessionId') });
+  });
+
+  it('normalize_forkOk_laSesionDelProcesoSigueSiendoLaOriginal', () => {
+    const local = readyAdapter();
+    local.encodeEngineRequest('req-1', { kind: 'session_fork' });
+    const [fork] = sent(local);
+    respond(local, fork?.id, FORK_RESULT);
+
+    expect(promptOf(local).params).toMatchObject({ sessionId: 'sess-1' });
+    expect(updateFor(local, 'sess-fork', { sessionUpdate: 'available_commands_update', availableCommands: [] })).toEqual([]);
+  });
+
+  it('encodeEngineRequest_sessionForkSinSesion_lanzaConElRequestId', () => {
+    const local = new AgyAdapter(deps);
+    initialized(local);
+
+    expect(thrownBy(() => local.encodeEngineRequest('req-9', { kind: 'session_fork' })).message).toContain('req-9');
+  });
+
+  it('encodeEngineRequest_peticionDeOtroProveedor_lanzaConSuKind', () => {
+    const local = readyAdapter();
+
+    expect(thrownBy(() => local.encodeEngineRequest('req-1', { kind: 'thread_fork', lastTurnId: 't1' })).message).toContain('thread_fork');
+  });
+
+  it('normalize_forkConErrorQueEcoaUnSecreto_loEnmascara', () => {
+    const local = readyAdapter({}, withMcp([MAGE_SERVER]));
+    local.encodeEngineRequest('req-1', { kind: 'session_fork' });
+    const [fork] = sent(local);
+
+    const events = fail(local, fork?.id, -32602, `bad server: ${MAGE_CREDENTIAL}`);
+
+    expect(JSON.stringify(events)).not.toContain(MAGE_CREDENTIAL);
+  });
+});
+
 describe('AgyAdapter: ajustes en caliente', () => {
   it('encodeSetModel_suffixedId_sendsSetModelOnly', () => {
     const local = readyAdapter();

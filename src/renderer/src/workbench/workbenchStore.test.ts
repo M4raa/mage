@@ -2898,6 +2898,64 @@ describe('rebobinar, reintentar y divergir', () => {
     const forkTab = store.getState().tabs.find((candidate) => candidate.id === store.getState().activeTabId);
     expect(forkTab).toMatchObject({ id: expect.not.stringMatching(/^a$/) as unknown, resumeSessionId: 'fork-1', title: 'Rama de Conversacion a' });
   });
+
+  describe('agy', () => {
+    const agyAccount = { id: 'C:\\agy-accounts\\gemini', alias: 'gemini', providerId: 'agy', loginStatus: 'logged_in' } as unknown as Account;
+    const forkItem = { sessionId: 'conv-fork', configDir: agyAccount.id, cwd: 'C:\\proyecto', title: 'hola', updatedAtMs: 5, sizeBytes: 1, isScheduled: false, providerId: 'agy' } as ConversationSummary;
+    const origin = tab('a', { accountId: agyAccount.id, provider: 'agy', model: 'gemini-4-hydrogen-medium', effort: 'low', permissionMode: 'acceptEdits', projectId: 'p1', resumeSessionId: 'conv-orig' });
+
+    function mountedAgy(over: Partial<MageApi> = {}) {
+      const saveConversationPrefs = vi.fn().mockResolvedValue(undefined);
+      const createSession = vi.fn();
+      const store = createWorkbenchStore(fakeMage({
+        divergeConversation: vi.fn().mockResolvedValue({ kind: 'agy', conversationId: 'conv-fork' }),
+        listConversations: vi.fn().mockResolvedValue([forkItem]),
+        loadConversationPrefs: vi.fn().mockResolvedValue(null),
+        readAgyUsage: vi.fn().mockResolvedValue({ status: 'unavailable', reason: 'prueba', fetchedAt: 0 }),
+        saveConversationPrefs, createSession, saveSettings: vi.fn().mockResolvedValue(undefined), saveWorkspace: vi.fn().mockResolvedValue(undefined), ...over,
+      }));
+      store.setState((state) => ({
+        accounts: [agyAccount], activeAccountId: 'otra-cuenta', tabs: [origin], activeTabId: 'a', splitLayout: singleLeaf('a'), sessionIdByChat: { a: 's-a' },
+        blocksByChat: { a: [{ kind: 'user', id: 'b1', text: 'uno', time: '', attachments: [], nativeId: null }] },
+        settings: { ...state.settings, chatProjects: [{ id: 'p1', name: 'Proyecto', instructions: '', sessionIds: ['conv-orig'] } as unknown as typeof state.settings.chatProjects[number]] },
+      }));
+      return { store, saveConversationPrefs, createSession };
+    }
+
+    it('divergeFrom_agy_abreLaBifurcacionDelHistorialSinArrancarSesion', async () => {
+      const { store, createSession } = mountedAgy();
+
+      await store.getState().divergeFrom('a', 'b1');
+
+      const forkTab = store.getState().tabs.find((candidate) => candidate.id === store.getState().activeTabId);
+      expect(forkTab).toMatchObject({ provider: 'agy', accountId: agyAccount.id, resumeSessionId: 'conv-fork', title: 'Rama de Conversacion a' });
+      expect(createSession).not.toHaveBeenCalled();
+    });
+
+    it('divergeFrom_agy_laBifurcacionHeredaElProyectoDeLaOriginal', async () => {
+      const { store } = mountedAgy();
+
+      await store.getState().divergeFrom('a', 'b1');
+
+      const forkTab = store.getState().tabs.find((candidate) => candidate.id === store.getState().activeTabId);
+      expect(forkTab?.projectId).toBe('p1');
+      expect(store.getState().settings.chatProjects[0]?.sessionIds).toEqual(['conv-orig', 'conv-fork']);
+    });
+
+    it('divergeFrom_agy_guardaModeloEsfuerzoYModoDeLaOriginalParaLaBifurcacion', async () => {
+      const { store, saveConversationPrefs } = mountedAgy();
+
+      await store.getState().divergeFrom('a', 'b1');
+
+      expect(saveConversationPrefs).toHaveBeenCalledWith({ sessionId: 'conv-fork', prefs: expect.objectContaining({ model: 'gemini-4-hydrogen-medium', effort: 'low', permissionMode: 'acceptEdits' }) });
+    });
+
+    it('divergeFrom_agyBifurcacionAusenteDelHistorial_lanzaConSuId', async () => {
+      const { store } = mountedAgy({ listConversations: vi.fn().mockResolvedValue([]) });
+
+      await expect(store.getState().divergeFrom('a', 'b1')).rejects.toThrow('conv-fork');
+    });
+  });
 });
 
 // Con un turno en marcha la cola es de Mage: nada va al stdin hasta que acaba. La cola es de main. El renderer envía siempre (con su commandId), adelanta lo que se ve, pinta la

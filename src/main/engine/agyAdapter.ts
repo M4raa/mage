@@ -27,7 +27,7 @@ import {
 } from './acpProtocol';
 import { toAcpMcpServers, type AcpMcpServer, type AcpMcpServers } from '../config/mcpProviderTranslate';
 import { classifyRpcMessage, describeRpcError, isRecord, MIN_MASKED_MCP_VALUE_LENGTH, redactEventSecrets, redactSecrets, redactSecretsDeep, type RpcId, type RpcMessage } from './jsonRpc';
-import type { AuthModel, LaunchParams, PermissionRef, ProviderAdapter, SpawnPlan } from './providerAdapter';
+import type { AuthModel, EngineRequest, LaunchParams, PermissionRef, ProviderAdapter, SpawnPlan } from './providerAdapter';
 
 // Adapter del CLI de Antigravity (`agy`) como motor nativo, por ACP: `agy acp` habla JSON-RPC 2.0 por stdio, una
 // linea por mensaje, con un proceso PERSISTENTE por pestaña. Medido en agy 1.5.19 (`spike/agy-acp-spike.mjs`); el
@@ -65,7 +65,7 @@ const HISTORY_UPDATES: ReadonlySet<string> = new Set(['user_message_chunk', 'age
 const DEFAULT_MODE = 'default';
 
 // Peticiones propias de Mage, para reconocer su respuesta.
-type OwnRequest = 'initialize' | 'new' | 'load' | 'setting' | 'prompt';
+type OwnRequest = 'initialize' | 'new' | 'load' | 'setting' | 'prompt' | 'fork';
 type Phase = 'initializing' | 'opening' | 'loading' | 'configuring' | 'ready';
 type RpcResponse = Extract<RpcMessage, { kind: 'response' }>;
 type PromptBlock = { readonly type: 'text'; readonly text: string } | { readonly type: 'image'; readonly mimeType: string; readonly data: string };
@@ -139,6 +139,8 @@ export class AgyAdapter implements ProviderAdapter {
   // Del proceso en curso: los reinicia `buildSpawnPlan`.
   private phase: Phase = 'initializing';
   private readonly own = new Map<number, OwnRequest>();
+  // Id JSON-RPC de cada `session/fork` en vuelo -> el `requestId` con el que Mage espera su `engine_response`.
+  private readonly forkRequests = new Map<number, string>();
   private outgoing: unknown[] = [];
   private sessionId: string | null = null;
   private promptInFlight = false;
@@ -186,6 +188,7 @@ export class AgyAdapter implements ProviderAdapter {
     this.launch = { cwd: params.cwd, conversationId, profileDir: child.profileDir };
     this.phase = 'initializing';
     this.own.clear();
+    this.forkRequests.clear(); // las peticiones sin respuesta mueren con el proceso: AgentSession las da por falladas
     // Un `session/prompt` que el proceso muerto no llego a escribir vuelve a la cabeza de la cola, en su orden.
     this.queuedPrompts.unshift(...unsentPrompts(this.outgoing));
     this.outgoing = [];
@@ -318,6 +321,18 @@ export class AgyAdapter implements ProviderAdapter {
     return null;
   }
 
+  // Bifurcar la conversacion de la sesion viva: `session/fork` con sus mismos MCP (el de Mage y los compartidos) y su
+  // carpeta de trabajo. Medido en 1.5.25: la bifurcacion es de la conversacion ENTERA (no hay punto de corte), hereda
+  // las reglas y el `append` con que se creo (agy los guarda en la conversacion: mandarlos otra vez los duplicaria) y su
+  // respuesta llega por `engine_response`. El proceso sigue en la sesion original: la bifurcacion se abre aparte, en su pestaña.
+  encodeEngineRequest(requestId: string, request: EngineRequest): unknown {
+    if (request.kind !== 'session_fork') throw new Error(`agy no admite la peticion al motor: kind=${request.kind}`);
+    if (this.sessionId === null) throw new Error(`Peticion al motor de agy sin sesion: requestId=${JSON.stringify(requestId)}`);
+    this.request('session/fork', { sessionId: this.sessionId, cwd: this.requireLaunch().cwd, mcpServers: this.mcp.servers }, 'fork');
+    this.forkRequests.set(this.nextId, requestId);
+    return null;
+  }
+
   normalize(raw: unknown): MageEvent[] {
     const message = classifyRpcMessage(raw);
     if (message === null) return [];
@@ -367,6 +382,8 @@ export class AgyAdapter implements ProviderAdapter {
         return this.afterSession(kind, response);
       case 'setting':
         return this.afterSetting(response);
+      case 'fork':
+        return this.afterFork(response);
       default:
         return this.onPromptResponse(response);
     }
@@ -461,6 +478,19 @@ export class AgyAdapter implements ProviderAdapter {
       this.flushPrompts();
     }
     return events;
+  }
+
+  // De la respuesta de `session/fork` solo interesa el id de la conversacion nueva (trae ademas modelos y modos de una
+  // sesion que este proceso no usa).
+  private afterFork(response: RpcResponse): MageEvent[] {
+    const id = response.id as number;
+    const requestId = this.forkRequests.get(id);
+    if (requestId === undefined) return [];
+    this.forkRequests.delete(id);
+    if (response.error !== undefined) return [engineFailure(requestId, describeRpcError(response.error))];
+    const sessionId = sessionIdOf(response.result);
+    if (sessionId === null) return [engineFailure(requestId, `session/fork sin sessionId: ${describeValue(response.result)}`)];
+    return [{ kind: 'engine_response', requestId, ok: true, result: { sessionId }, error: null }];
   }
 
   // Fin de turno: las tarjetas canceladas, el texto entero (para las reglas de notificacion) y el `result`. Un error
@@ -629,6 +659,10 @@ function sessionIdOf(result: unknown): string | null {
 
 function rejected(kind: string, detail: string): ErrorEvent {
   return { kind: 'error', localized: localized('events.agy.requestRejected', { kind, detail }) };
+}
+
+function engineFailure(requestId: string, error: string): MageEvent {
+  return { kind: 'engine_response', requestId, ok: false, result: null, error };
 }
 
 function promptRejected(error: Record<string, unknown>): MageEvent[] {

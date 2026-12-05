@@ -118,7 +118,7 @@ export class SessionManager {
     session.steerUserMessage(messageId, text, attachments);
   }
 
-  // Peticion al motor con respuesta (rewind, fork). Lanza si la sesion no la admite (runtime propio, agy).
+  // Peticion al motor con respuesta (rewind, fork). Lanza si la sesion no la admite (runtime propio).
   engineRequest(sessionId: string, requestId: string, request: EngineRequest): void {
     const session = this.require(sessionId);
     if (session.engineRequest === undefined) throw new Error(`La sesion no admite peticiones al motor: ${sessionId}`);
