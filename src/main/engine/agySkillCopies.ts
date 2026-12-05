@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { requireAbsolutePath } from '../os/ensureDirLink';
 import type { LinkService } from '../os/linkService';
 import { pathEquals } from '../os/pathUtils';
+import { AGY_SKILLS_PARTS } from './agyProfile';
 
 // Las skills comunes llegan a agy como COPIAS en `<carpeta de cuenta>\.agents\skills`, sincronizadas en cada lanzamiento.
 // agy no sigue ningun enlace que sea una entrada de esa carpeta (medido en 1.5.25: con un enlace por skill ve 0 de 58) y los
@@ -63,7 +64,7 @@ const NOTHING_DONE: AgySkillCopiesResult = { copied: [], unchanged: [], removed:
 export function syncAgySkillCopies(deps: AgySkillCopiesDeps, profileDir: string, commonSkillsDir: string): AgySkillCopiesResult {
   requireAbsolutePath('Carpeta de cuenta de agy', profileDir);
   requireAbsolutePath('Carpeta comun de skills', commonSkillsDir);
-  const skillsDir = join(profileDir, '.agents', 'skills');
+  const skillsDir = join(profileDir, ...AGY_SKILLS_PARTS);
   const names = deps.exists(commonSkillsDir) ? visibleSkillNames(deps, commonSkillsDir) : [];
   const legacyLinkRemoved = retireLegacyLink(deps, skillsDir, commonSkillsDir);
   if (deps.links.classifyLink(skillsDir) === 'link') {

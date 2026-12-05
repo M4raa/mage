@@ -1,4 +1,5 @@
 import { homedir } from 'node:os';
+import { join } from 'node:path';
 import type { ImageAttachment } from '@shared/ipc';
 import { ALLOWED_IMAGE_TYPES } from '@shared/attachments';
 import type { MageEvent, PermissionDecision, PermissionRequest } from '@shared/events';
@@ -7,7 +8,8 @@ import { AGY_EFFORT_LEVELS, AGY_PERMISSION_MODES, agyModelFixesEffort } from '@s
 import { resolveAgyBinary } from '../os/agyBinaryResolver';
 import type { AgentSpawnCommand } from '../os/agentBinaryResolver';
 import { scrubAgentEnv } from '../os/agentEnv';
-import { agyProfileLaunch, type AgyProfileMode } from './agyProfile';
+import { isPathUnder } from '../os/pathUtils';
+import { AGY_SKILLS_PARTS, agyProfileLaunch, type AgyProfileMode } from './agyProfile';
 import {
   allowOnceOutcome,
   describeValue,
@@ -468,14 +470,26 @@ export class AgyAdapter implements ProviderAdapter {
     const request = translatePermission(rawId, params);
     if (request instanceof Error) return this.refusePermission(rawId, options, request.message);
     const key = request.allowScopes?.includes('session') === true ? sessionKeyOf(request.toolName, request.input) : null;
-    // Ya permitido en la sesion: se contesta solo, salvo que agy no ofrezca `allow_once` (entonces se pregunta).
-    const remembered = key !== null && this.sessionAllowed.has(key) ? allowOnceOutcome(options) : null;
+    // Ya permitido (en la sesion, o una lectura de las skills copiadas): se contesta solo, salvo que agy no ofrezca
+    // `allow_once` (entonces se pregunta).
+    const allowed = (key !== null && this.sessionAllowed.has(key)) || this.readsSkillCopy(request);
+    const remembered = allowed ? allowOnceOutcome(options) : null;
     if (remembered !== null) {
       this.respond(rawId, remembered);
       return [];
     }
     this.pendingPermissions.set(request.requestId, { rawId, options, key });
     return [{ kind: 'permission_request', request }];
+  }
+
+  // Las skills que Mage copia en la carpeta de cuenta (agySkillCopies.ts) se leen sin preguntar: son copias de Mage y
+  // usar una lee su SKILL.md y sus auxiliares. Solo lecturas: escribir en ellas sigue preguntando. Lo aplica Mage porque
+  // agy 1.5.25 por ACP no aplica la regla `read_file(<carpeta>)` del settings.json del perfil (medido: pregunta igual).
+  private readsSkillCopy(request: PermissionRequest): boolean {
+    const profileDir = this.launch?.profileDir;
+    const filePath = request.input.file_path;
+    if (request.toolName !== 'Read' || profileDir === undefined || typeof filePath !== 'string') return false;
+    return isPathUnder(join(profileDir, ...AGY_SKILLS_PARTS), filePath);
   }
 
   // Sin tarjeta que enseñar se rechaza en el acto (sin respuesta, el turno de agy se quedaria esperando) y se avisa.

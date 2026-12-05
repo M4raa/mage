@@ -22,6 +22,8 @@ import { EMPTY_AGY_COMMAND_RULES, type AgyCommandRules } from '@shared/agyRules'
 // En la carpeta de cuenta no se enlaza nada de la casa del usuario: `agy acp` corre con la casa real.
 
 const SETTINGS_PARTS = ['.gemini', 'antigravity-cli'] as const;
+// Donde agy lee las skills con `--gemini-dir <carpeta>\.gemini` (medido en 1.5.24) y donde Mage deja sus copias.
+export const AGY_SKILLS_PARTS = ['.agents', 'skills'] as const;
 const SETTINGS_FILE = 'settings.json';
 const MCP_SCHEMAS_DIR = 'mcp';
 const GEMINI_PROVIDER = 'gemini';

@@ -922,6 +922,62 @@ describe('AgyAdapter: puente de instrucciones', () => {
   });
 });
 
+// Las skills que Mage copia en la carpeta de cuenta se leen sin preguntar. agy 1.5.25 por ACP no aplica la regla
+// `read_file(<carpeta>)` del settings.json del perfil (medido: pide permiso para el SKILL.md y para cada auxiliar).
+describe('AgyAdapter — lectura de las skills copiadas', () => {
+  const PROFILE = join(process.cwd(), 'perfil-agy');
+  const subscription: AgyAdapterDeps = { resolveSubscriptionAccount: () => ({ profileDir: PROFILE }), hasSubscriptionLogin: () => true };
+  const READ = fixture('request-permission-read');
+
+  function readPermission(id: string, path: string, kind = 'read'): Record<string, unknown> {
+    const params = READ.params ?? {};
+    const toolCall = params.toolCall as Record<string, unknown>;
+    return { ...READ, id, params: { ...params, toolCall: { ...toolCall, toolCallId: `call_${id}`, kind, args: { Path: path }, rawInput: { Path: path }, locations: [{ path }] } } };
+  }
+
+  it('normalize_readInsideSkillCopies_autoAllowsOnceWithoutCard', () => {
+    const local = readyAdapter(subscription);
+
+    const events = local.normalize(readPermission('3', join(PROFILE, '.agents', 'skills', 'sonda', 'datos', 'palabra.txt')));
+
+    expect(events).toEqual([]);
+    expect(sent(local)).toEqual([{ jsonrpc: '2.0', id: '3', result: { outcome: { outcome: 'selected', optionId: 'allow' } } }]);
+  });
+
+  it('normalize_readOutsideSkillCopies_showsCard', () => {
+    const local = readyAdapter(subscription);
+
+    const [event] = local.normalize(readPermission('3', join(PROFILE, '.gemini', 'antigravity-cli', 'antigravity-oauth-token')));
+
+    expect(event).toMatchObject({ kind: 'permission_request', request: { toolName: 'Read' } });
+    expect(sent(local)).toEqual([]);
+  });
+
+  it('normalize_readEscapingSkillCopiesWithDotDot_showsCard', () => {
+    const local = readyAdapter(subscription);
+
+    const [event] = local.normalize(readPermission('3', `${join(PROFILE, '.agents', 'skills')}${'\\..'.repeat(2)}\\secreto.txt`));
+
+    expect(event).toMatchObject({ kind: 'permission_request' });
+  });
+
+  it('normalize_editInsideSkillCopies_showsCard', () => {
+    const local = readyAdapter(subscription);
+
+    const [event] = local.normalize(readPermission('3', join(PROFILE, '.agents', 'skills', 'sonda', 'SKILL.md'), 'edit'));
+
+    expect(event).toMatchObject({ kind: 'permission_request' });
+  });
+
+  it('normalize_readWithoutAccountFolder_showsCard', () => {
+    const local = readyAdapter();
+
+    const [event] = local.normalize(readPermission('3', join(PROFILE, '.agents', 'skills', 'sonda', 'SKILL.md')));
+
+    expect(event).toMatchObject({ kind: 'permission_request' });
+  });
+});
+
 // La peticion de permiso medida con otro comando.
 function otherCommand(command: string): Record<string, unknown> {
   const params = EXECUTE_PERMISSION.params ?? {};
