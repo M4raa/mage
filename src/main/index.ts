@@ -196,7 +196,7 @@ import {
   type PermissionModesByProvider,
 } from './engine/permissionModes';
 import { codexSpawnCommand, findCodexBinary, type CodexSpawnCommand } from './os/codexBinaryResolver';
-import { agySpawnCommand, resolveAgyBinary } from './os/agyBinaryResolver';
+import { agyResolverDeps, agySpawnCommand, resolveAgyBinary } from './os/agyBinaryResolver';
 import { ProviderAccountService } from './accounts/providerAccounts';
 import { CodexLoginService, type CodexLoginResult } from './accounts/codexLoginService';
 import { probeCodexAccount } from './accounts/codexAccountProbe';
@@ -1376,7 +1376,7 @@ function listAllAccounts(): readonly AccountInfo[] {
 
 function isAgyInstalledCached(): boolean {
   const nowMs = Date.now();
-  if (agyProbe === null || nowMs - agyProbe.atMs > AGY_PROBE_TTL_MS) agyProbe = { atMs: nowMs, installed: findAgyBinary() !== null };
+  if (agyProbe === null || nowMs - agyProbe.atMs > AGY_PROBE_TTL_MS) agyProbe = { atMs: nowMs, installed: findAgyBinary(agyResolverDeps(app.isPackaged)) !== null };
   return agyProbe.installed;
 }
 
@@ -3560,7 +3560,7 @@ function registerSessionIpc2(): void {
   ipcMain.handle(IpcChannel.ProviderProbe, (_e, params: ProviderProbeParams) =>
     probeProvider(
       params,
-      defaultProbeDeps(() => getCommandCatalogStore().loadModels(join(accountsHome(), cliLogin.accounts.mainDirName)), readCustomProviderApiKey),
+      defaultProbeDeps(() => getCommandCatalogStore().loadModels(join(accountsHome(), cliLogin.accounts.mainDirName)), readCustomProviderApiKey, app.isPackaged),
     ),
   );
   // «Iniciar sesión» del aviso de un MCP del runtime propio.
@@ -3667,7 +3667,7 @@ let agyLoginService: AgyLoginService | null = null;
 function getAgyLogin(): AgyLoginService {
   agyLoginService ??= new AgyLoginService({
     spawnLogin: (profileDir) => {
-      const child = spawn(resolveAgyBinary(), AGY_USAGE_ARGS, {
+      const child = spawn(resolveAgyBinary(agyResolverDeps(app.isPackaged)), AGY_USAGE_ARGS, {
         cwd: profileDir, env: agySubcommandEnv(profileDir), stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true,
       });
       logStdinErrors(child, mainLog, 'agy-login');
@@ -4121,7 +4121,7 @@ function agyDeletionDeps(): AgyDeletionDeps {
 // `agy conversations clean --yes <id>` con el perfil de la cuenta como casa: sin red ni sesion, solo toca su almacen.
 async function cleanAgyConversation(profileDir: string, sessionId: string): Promise<void> {
   const env = { ...scrubAgentEnv(process.env), USERPROFILE: profileDir, HOME: homedir() };
-  const { exitCode, stderr } = await runCliForStderr(resolveAgyBinary(), agyConversationCleanArgs(sessionId), env);
+  const { exitCode, stderr } = await runCliForStderr(resolveAgyBinary(agyResolverDeps(app.isPackaged)), agyConversationCleanArgs(sessionId), env);
   if (exitCode !== 0) throw new Error(`agy conversations clean fallo (codigo ${String(exitCode)}) con ${sessionId}: ${stderr.trim()}`);
 }
 

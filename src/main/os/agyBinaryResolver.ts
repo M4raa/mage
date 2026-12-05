@@ -29,7 +29,7 @@ export function agyCommandName(osPlatform: NodeJS.Platform): string {
 }
 
 // Ruta con la que spawnear `agy`, o null. Prioridad: override -> candidato por SO -> comando en el PATH.
-export function findAgyBinary(deps: AgyResolverDeps = defaultAgyDeps()): string | null {
+export function findAgyBinary(deps: AgyResolverDeps): string | null {
   if (deps.binOverride !== undefined && deps.binOverride.length > 0) return deps.binOverride;
 
   const found = firstExistingPath(platformCandidates(deps), deps.fileExists);
@@ -40,7 +40,7 @@ export function findAgyBinary(deps: AgyResolverDeps = defaultAgyDeps()): string 
 }
 
 // Como findAgyBinary, pero lanza con el motivo: un `spawn ENOENT` a secas no explica que hay que instalar `agy`.
-export function resolveAgyBinary(deps: AgyResolverDeps = defaultAgyDeps()): string {
+export function resolveAgyBinary(deps: AgyResolverDeps): string {
   const found = findAgyBinary(deps);
   if (found !== null) return found;
   throw new UserFacingError(localized('errors.os.agyNotFound', { command: agyCommandName(deps.platform) }));
@@ -56,7 +56,7 @@ export interface AgySpawnDeps {
 // Cómo lanzar `agy <args>`. Con la app SIN empaquetar, un MAGE_AGY_BIN que es un script de Node se lanza con el Node de
 // Electron (el servidor ACP falso de los tests y de verify:gui); empaquetada se ignora con aviso (`spawnWithScriptOverride`).
 export function agySpawnCommand(args: readonly string[], deps: AgySpawnDeps): AgentSpawnCommand {
-  const resolver = deps.resolver ?? defaultAgyDeps();
+  const resolver = deps.resolver ?? agyResolverDeps(deps.isPackaged);
   return spawnWithScriptOverride({
     override: resolver.binOverride ?? '',
     envName: 'MAGE_AGY_BIN',
@@ -79,13 +79,15 @@ function platformCandidates(deps: AgyResolverDeps): readonly string[] {
   return candidates;
 }
 
-function defaultAgyDeps(): AgyResolverDeps {
+// El entorno real. MAGE_AGY_BIN es una variable de prueba y, como las demás, solo vale sin empaquetar: con la app instalada
+// se ignora y una variable de entorno nunca cambia el agy que lanza Mage (ni para la cuota, el login o borrar).
+export function agyResolverDeps(isPackaged: boolean, env: NodeJS.ProcessEnv = process.env): AgyResolverDeps {
   return {
     platform: platform(),
     homedir: homedir(),
     fileExists: existsSync,
     commandInPath: isCommandOnPath,
-    binOverride: process.env.MAGE_AGY_BIN,
-    localAppData: process.env.LOCALAPPDATA,
+    binOverride: isPackaged ? undefined : env.MAGE_AGY_BIN,
+    localAppData: env.LOCALAPPDATA,
   };
 }

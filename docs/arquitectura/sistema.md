@@ -46,7 +46,10 @@ detalle de motor, cuentas o IPC está en [motor.md](motor.md), [cuentas.md](cuen
 **Lanzar un CLI.** Cada adapter pide su binario a un resolutor. El orden es siempre: override explícito por variable
 (`MAGE_CLAUDE_BIN`, `MAGE_AGY_BIN`, `MAGE_CODEX_BIN`, `MAGE_GH_BIN`, `MAGE_GIT_BIN`) → candidatos por SO → PATH. Claude
 termina en un fallback ciego (`claude`/`claude.exe`); el resto devuelve `null` y su variante `resolve*` lanza un
-`UserFacingError` que dice qué instalar. Antes de spawnear, el entorno del hijo pasa por `scrubAgentEnv`, y es el adapter
+`UserFacingError` que dice qué instalar. `MAGE_AGY_BIN` es una variable de prueba y solo vale sin empaquetar
+(`agyResolverDeps(app.isPackaged)`, que usan todas las vías de agy: lanzar, cuota, login, borrar y el sondeo); con la app
+instalada se ignora, sea un binario o un script. Un script en `MAGE_CODEX_BIN` también se ignora empaquetada
+(`spawnWithScriptOverride`). Antes de spawnear, el entorno del hijo pasa por `scrubAgentEnv`, y es el adapter
 quien añade después lo que sí debe llegar (la clave de una cuenta de API, la credencial MCP de la sesión).
 
 **Escribir un fichero de estado.** `writeAtomic` escribe un temporal con sufijo único y lo publica con `rename` (con

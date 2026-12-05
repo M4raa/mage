@@ -1308,7 +1308,7 @@
   "errors.mentions.outside": "{name} is outside the conversation folder",
   "errors.mentions.resolveFailed": "Could not prepare the mentioned files: {error}",
   "errors.mentions.searchFailed": "Could not search files: {error}",
-  "errors.os.agyNotFound": "The Antigravity CLI ({command}) was not found in the install paths or in PATH. Install it and run `agy install`, or set MAGE_AGY_BIN to its path.",
+  "errors.os.agyNotFound": "The Antigravity CLI ({command}) was not found in the install paths or in PATH. Install it and run `agy install`.",
   "errors.os.codexNotFound": "Could not find the Codex CLI ({command}) in the install locations or on the PATH. Install it, or set MAGE_CODEX_BIN to its path.",
   "errors.os.httpsOnly": "Only https URLs can be opened: {url}",
   "errors.os.linkNotDirectory": "The link path exists and is not a directory: “{link}” (target “{target}”)",

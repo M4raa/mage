@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { localized } from '@shared/i18n/localizedText';
-import { agyCommandName, agySpawnCommand, findAgyBinary, resolveAgyBinary, type AgyResolverDeps } from './agyBinaryResolver';
+import { agyCommandName, agyResolverDeps, agySpawnCommand, findAgyBinary, resolveAgyBinary, type AgyResolverDeps } from './agyBinaryResolver';
 
 // Ruta MEDIDA en Windows el 2026-08-11: %LOCALAPPDATA%\agy\bin\agy.exe.
 const WINDOWS_PATH = 'C:\\Users\\u\\AppData\\Local\\agy\\bin\\agy.exe';
@@ -26,6 +26,14 @@ describe('agyBinaryResolver', () => {
     const found = findAgyBinary(deps({ binOverride: 'D:\\mio\\agy.exe', fileExists: () => true, commandInPath: () => true }));
 
     expect(found).toBe('D:\\mio\\agy.exe');
+  });
+
+  // Como las demás variables de prueba: solo sin empaquetar.
+  it.each([
+    [false, 'D:\\mio\\agy.exe'],
+    [true, undefined],
+  ])('agyResolverDeps_empaquetada_%s_mageAgyBin', (isPackaged, expected) => {
+    expect(agyResolverDeps(isPackaged, { MAGE_AGY_BIN: 'D:\\mio\\agy.exe' }).binOverride).toBe(expected);
   });
 
   it('findAgyBinary_overrideVacio_seIgnora', () => {
@@ -80,9 +88,11 @@ describe('agyBinaryResolver', () => {
     expect(resolveAgyBinary(deps({ commandInPath: () => true }))).toBe('agy.exe');
   });
 
-  // Un `spawn ENOENT` a secas no explica que hay que instalar `agy`: el error dice que hacer.
+  // Un `spawn ENOENT` a secas no explica que hay que instalar `agy`: el error dice que hacer (no MAGE_AGY_BIN, que la app
+  // instalada ignora).
   it('resolveAgyBinary_noInstalado_lanzaDiciendoComoArreglarlo', () => {
-    expect(() => resolveAgyBinary(deps())).toThrow(/MAGE_AGY_BIN/);
+    expect(() => resolveAgyBinary(deps())).toThrow(/agy install/);
+    expect(() => resolveAgyBinary(deps())).not.toThrow(/MAGE_AGY_BIN/);
     expect(() => resolveAgyBinary(deps())).toThrow(/agy\.exe/);
     expect(() => resolveAgyBinary(deps())).toThrow(expect.objectContaining({ localized: localized('errors.os.agyNotFound', { command: agyCommandName('win32') }) }));
   });
@@ -110,6 +120,20 @@ describe('agySpawnCommand', () => {
     expect(result).toEqual({ command: INSTALLED, args: ['acp'], env: {} });
     expect(log).toHaveBeenCalledTimes(1);
     expect(log).toHaveBeenCalledWith('warn', expect.stringContaining('MAGE_AGY_BIN'), { binOverride: SCRIPT });
+  });
+
+  // Un binario (no un script) en MAGE_AGY_BIN cambiaba el agy de la app instalada: empaquetada, la variable se ignora.
+  it('agySpawnCommand_binarioEnLaVariableConLaAppEmpaquetada_seIgnora', () => {
+    vi.stubEnv('MAGE_AGY_BIN', 'C:\\otro\\programa.exe');
+    try {
+      const result = agySpawnCommand(['acp'], { isPackaged: true, execPath: ELECTRON, log: vi.fn() });
+
+      expect(result.command).not.toBe('C:\\otro\\programa.exe');
+    } catch (error) {
+      expect(String(error)).not.toContain('programa.exe'); // sin agy instalado en la máquina de los tests: no la usó
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it('agySpawnCommand_noOverride_resolvesBinary', () => {

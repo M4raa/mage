@@ -1308,7 +1308,7 @@
   "errors.mentions.outside": "{name} está fuera de la carpeta de la conversación",
   "errors.mentions.resolveFailed": "No se pudieron preparar los ficheros mencionados: {error}",
   "errors.mentions.searchFailed": "No se pudieron buscar ficheros: {error}",
-  "errors.os.agyNotFound": "No se encontró el CLI de Antigravity ({command}) ni en las rutas de instalación ni en el PATH. Instálalo y ejecuta `agy install`, o fija MAGE_AGY_BIN con su ruta.",
+  "errors.os.agyNotFound": "No se encontró el CLI de Antigravity ({command}) ni en las rutas de instalación ni en el PATH. Instálalo y ejecuta `agy install`.",
   "errors.os.codexNotFound": "No se encontró el CLI de Codex ({command}) ni en las rutas de instalación ni en el PATH. Instálalo, o fija MAGE_CODEX_BIN con su ruta.",
   "errors.os.httpsOnly": "Solo se pueden abrir URLs https: {url}",
   "errors.os.linkNotDirectory": "La ruta del enlace existe y no es un directorio: \"{link}\" (target \"{target}\")",

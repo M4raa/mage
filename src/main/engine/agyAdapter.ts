@@ -5,7 +5,7 @@ import { ALLOWED_IMAGE_TYPES } from '@shared/attachments';
 import type { MageEvent, PermissionDecision, PermissionRequest } from '@shared/events';
 import { localized, UserFacingError, type LocalizedText } from '@shared/i18n/localizedText';
 import { AGY_EFFORT_LEVELS, AGY_PERMISSION_MODES, agyModelFixesEffort } from '@shared/providers';
-import { resolveAgyBinary } from '../os/agyBinaryResolver';
+import { agyResolverDeps, resolveAgyBinary } from '../os/agyBinaryResolver';
 import type { AgentSpawnCommand } from '../os/agentBinaryResolver';
 import { scrubAgentEnv } from '../os/agentEnv';
 import { isPathUnder } from '../os/pathUtils';
@@ -52,6 +52,8 @@ import type { AuthModel, EngineRequest, LaunchParams, PermissionRef, ProviderAda
 //   - El `usage` de cada `session/prompt` es POR TURNO (medido): se traduce tal cual.
 
 const ACP_ARGS = ['acp'] as const;
+// Sin `spawnCommand` (solo tests) no hay `app.isPackaged` que mirar: el agy instalado, nunca MAGE_AGY_BIN.
+const resolveInstalledAgy = (): string => resolveAgyBinary(agyResolverDeps(true));
 const PROTOCOL_VERSION = 1;
 // Mage no implementa el sistema de ficheros ni la terminal del cliente: agy usa los suyos.
 const CLIENT_CAPABILITIES = { fs: { readTextFile: false, writeTextFile: false }, terminal: false } as const;
@@ -212,7 +214,7 @@ export class AgyAdapter implements ProviderAdapter {
     // Sin `--add-dir`: por ACP el `cwd` de `session/new` basta para escribir en la carpeta (medido) y el puente de
     // instrucciones va por sesion (`additionalDirectories`), no por proceso.
     const args = [...ACP_ARGS, ...child.args];
-    const launch = this.deps.spawnCommand?.(args) ?? { command: (this.deps.resolveBinary ?? resolveAgyBinary)(), args, env: {} };
+    const launch = this.deps.spawnCommand?.(args) ?? { command: (this.deps.resolveBinary ?? resolveInstalledAgy)(), args, env: {} };
     return { command: launch.command, args: launch.args, env: { ...child.env, ...launch.env } };
   }
 

@@ -7,7 +7,7 @@ import { AGY_PROVIDER_ID, BUILT_IN_PROVIDERS, CODEX_PROVIDER_ID, modelsUrl } fro
 import { resolveClaudeBinary } from '../os/claudeBinaryResolver';
 import { findClaudeVersion, parseClaudeVersion } from '../os/claudeVersion';
 import { scrubAgentEnv } from '../os/agentEnv';
-import { findAgyBinary } from '../os/agyBinaryResolver';
+import { agyResolverDeps, findAgyBinary } from '../os/agyBinaryResolver';
 import { findCodexBinary } from '../os/codexBinaryResolver';
 import { isCommandOnPath } from '../os/commandOnPath';
 import { execCapturingStdout } from '../os/execCapture';
@@ -189,12 +189,13 @@ function preview(body: unknown): string {
 export function defaultProbeDeps(
   loadClaudeModels: () => readonly ProviderModel[],
   readCustomApiKey: (providerId: string) => string,
+  isPackaged: boolean, // app.isPackaged: decide si vale MAGE_AGY_BIN
 ): ProbeDeps {
   return {
     loadClaudeModels,
     readCustomApiKey,
     findClaudeBinary: findInstalledClaudeBinary,
-    findAgyBinary: () => findAgyBinary(),
+    findAgyBinary: () => findAgyBinary(agyResolverDeps(isPackaged)),
     findCodexBinary: () => findCodexBinary(),
     runCli: runCliCapturingStdout,
     fetchJson: fetchJsonBody,
