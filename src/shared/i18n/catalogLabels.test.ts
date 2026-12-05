@@ -18,3 +18,20 @@ describe('rótulo del botón del diálogo de carpetas', () => {
     }
   });
 });
+
+// Los MCP llegan a agy por sesión (al abrir cada conversación de Gemini), no copiándolos al sincronizar: ningún texto
+// que explique cómo le llegan puede hablar de sincronizar.
+const AGY_MCP_KEYS = ['mcp.extensions.loadedIn', 'mcp.scope.note', 'mcp.inspector.agyNoStatus'] as const;
+
+describe('textos de cómo llegan los MCP a agy', () => {
+  it('catalogo_mcpDeAgy_nombraLaConversacionYNoLaSincronizacion', () => {
+    for (const key of AGY_MCP_KEYS) {
+      expect(es[key], key).not.toMatch(/sincroniz/i);
+      expect(en[key], key).not.toMatch(/\bsync/i);
+    }
+    for (const key of ['mcp.extensions.loadedIn', 'mcp.scope.note'] as const) {
+      expect(es[key], key).toMatch(/conversaci[oó]n/i);
+      expect(en[key], key).toMatch(/conversation/i);
+    }
+  });
+});
