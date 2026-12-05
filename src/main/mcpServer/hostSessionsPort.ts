@@ -53,6 +53,8 @@ export interface HostSessionsPortDeps {
   readonly creatorSettings: () => SessionSettings | null;
   // Catálogo de modelos cacheado de una cuenta (vacío si nunca se midió).
   readonly modelCatalog: (accountId: string) => readonly ProviderModel[];
+  // Un aviso al log de main (un modelo pedido que el catálogo no anuncia).
+  readonly logWarn: (message: string, data: Record<string, unknown>) => void;
   // El modo de Codex se fija tras lanzar y antes del primer mensaje (el adapter lo guarda para el siguiente turno).
   readonly setPermissionMode: (sessionId: string, mode: string) => void;
   // Lo que main sabe de la creadora para decidir si hace falta la tarjeta «Lanzar» (null = desconocida).
@@ -234,12 +236,17 @@ export class HostSessionsPort implements MageSessionsPort {
     }
   }
 
-  // Modelo, esfuerzo y modo con que nacería: lo pedido (o lo elegido en la tarjeta) validado contra el catálogo de la cuenta.
+  // Modelo, esfuerzo y modo con que nacería: lo pedido (o lo elegido en la tarjeta). Un modelo que el catálogo de la cuenta
+  // no anuncia se acepta y se anota en el log; solo se rechaza un id que no puede serlo.
   private settingsFor(cmd: Delegation, choice: LaunchChoice): DelegatedSettings {
-    return resolveDelegatedSettings({
+    const settings = resolveDelegatedSettings({
       creator: this.deps.creatorSettings(), targetProvider: cmd.target.provider,
       requested: { model: choice.model, effort: choice.effort, permissionMode: cmd.permissionMode }, catalog: this.deps.modelCatalog(cmd.target.accountId),
     });
+    if (settings.modelNotInCatalog === true) {
+      this.deps.logWarn('Sesión delegada con un modelo que el catálogo de la cuenta no anuncia', { model: settings.model, accountId: cmd.target.accountId, provider: cmd.target.provider });
+    }
+    return settings;
   }
 
   // El camino de creación de siempre; devuelve el id real de la conversación. `launchId`: el que ya tiene la creadora.

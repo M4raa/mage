@@ -1,5 +1,6 @@
 // Medicion de la ruta REAL de Mage (AgentSession + CodexAdapter), con perfil temporal autenticado.
 // Vite carga TypeScript sin generar otro adapter. Nunca se conecta a Electron ni al perfil del usuario.
+// SALE A INTERNET A PROPÓSITO: manda un turno REAL a OpenAI con el login oficial del perfil temporal; no lleva guarda de red.
 import { writeFileSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';

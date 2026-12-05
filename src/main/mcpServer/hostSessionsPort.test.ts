@@ -90,6 +90,7 @@ function setup(options: {
     usage: options.usage ?? { accounts: () => [], read: vi.fn(async () => null) },
     setResumeOnReset: vi.fn(),
     closer: { register: vi.fn(), closeNow: vi.fn() },
+    logWarn: vi.fn(),
   };
   return { port: new HostSessionsPort(deps), deps, listeners, announced, answers, timers, cancelTimer };
 }
@@ -352,11 +353,24 @@ describe('HostSessionsPort.createSession', () => {
       manager.stopAll();
     }
   });
-  it('createSession_modeloFueraDelCatalogo_rechazaSinLanzar', async () => {
+  it('createSession_modeloFueraDelCatalogo_lanzaConEseModeloYLoAnotaEnElLog', async () => {
     const { port, deps } = setup({ snapshot: snap('child-c'), catalog: [{ id: 'sonnet', label: 'Sonnet' }] });
-    await expect(port.createSession(command({ model: 'otro' }))).rejects.toThrow(/^invalid_model: otro/);
-    expect(deps.launch).not.toHaveBeenCalled();
+    await port.createSession(command({ model: 'otro' }));
     expect(deps.modelCatalog).toHaveBeenCalledWith('acc1');
+    expect(deps.launch).toHaveBeenCalledWith(expect.objectContaining({ model: 'otro' }), expect.anything(), expect.anything());
+    expect(deps.logWarn).toHaveBeenCalledWith(expect.stringContaining('catálogo'), { model: 'otro', accountId: 'acc1', provider: 'claude' });
+  });
+  it('createSession_modeloEnElCatalogo_noAnotaNada', async () => {
+    const { port, deps } = setup({ snapshot: snap('child-c'), catalog: [{ id: 'sonnet', label: 'Sonnet' }] });
+    await port.createSession(command({ model: 'sonnet' }));
+    expect(deps.launch).toHaveBeenCalledTimes(1);
+    expect(deps.logWarn).not.toHaveBeenCalled();
+  });
+  it('createSession_idDeModeloMalformado_rechazaSinLanzar', async () => {
+    const { port, deps } = setup({ snapshot: snap('child-c'), catalog: [{ id: 'sonnet', label: 'Sonnet' }] });
+    await expect(port.createSession(command({ model: 'sonnet\n--x' }))).rejects.toThrow(/^invalid_model: "sonnet\\n--x"/);
+    expect(deps.launch).not.toHaveBeenCalled();
+    expect(deps.logWarn).not.toHaveBeenCalled();
   });
   it('createSession_trustRequired_policyError', async () => {
     const launch = () => { throw new TrustRequiredError(CWD); };
@@ -696,11 +710,20 @@ describe('HostSessionsPort tarjeta Lanzar', () => {
     });
     expect(pending.find('pend-1')).toBeNull();
   });
-  it('lanzar_modeloFueraDelCatalogo_rechazaYSigueEsperando', async () => {
+  it('lanzar_modeloFueraDelCatalogo_loLanzaYLoAnotaEnElLog', async () => {
+    const pending = new PendingLaunches();
+    const { port, deps } = setup({ facts: HUMAN, creator, catalog: CATALOG, snapshot: snap('child-c'), pending });
+    await port.createSession(command());
+    await pending.launch('pend-1', { model: 'gpt-5' });
+    expect(deps.launch).toHaveBeenCalledWith(expect.objectContaining({ model: 'gpt-5' }), expect.anything(), 'Haz algo');
+    expect(deps.logWarn).toHaveBeenCalledWith(expect.stringContaining('catálogo'), { model: 'gpt-5', accountId: 'acc1', provider: 'claude' });
+    expect(pending.find('pend-1')).toBeNull();
+  });
+  it('lanzar_idDeModeloMalformado_rechazaYSigueEsperando', async () => {
     const pending = new PendingLaunches();
     const { port, deps } = setup({ facts: HUMAN, creator, catalog: CATALOG, pending });
     await port.createSession(command());
-    await expect(pending.launch('pend-1', { model: 'gpt-5' })).rejects.toThrow('invalid_model: gpt-5');
+    await expect(pending.launch('pend-1', { model: 'gpt\n5' })).rejects.toThrow('invalid_model: "gpt\\n5"');
     expect(deps.launch).not.toHaveBeenCalled();
     expect(pending.find('pend-1')?.status).toBe('pending');
   });

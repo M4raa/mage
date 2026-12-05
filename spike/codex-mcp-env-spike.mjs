@@ -3,13 +3,16 @@
 // sin ellas? Sin gastar un token: `CODEX_HOME` temporal y el modelo es un servidor Responses FALSO en 127.0.0.1 que
 // guioniza una llamada al shell (`set`/`env`) y luego mira su salida. Los valores son aleatorios por ejecución y
 // nunca se imprimen: solo PRESENTE/AUSENTE. Uso: node spike/codex-mcp-env-spike.mjs
+// NADA sale de la máquina (guarda de `scripts/lib/codexNetGuard.mjs`): cualquier intento de salida PARA la prueba con código 2.
 import { createServer } from 'node:http';
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { codexBinary, codexOfflineArgs, startEgressGuard } from '../scripts/lib/codexNetGuard.mjs';
 
+const guard = await startEgressGuard();
 const WIN = process.platform === 'win32';
 const VARS = ['MAGE_SPIKE_VALUE', 'MAGE_SPIKE_TOKEN'];
 // Testigo sin palabras que Codex excluya por defecto (KEY, SECRET, TOKEN): si falta, la salida no sirve (truncada).
@@ -96,26 +99,28 @@ function codexArgs(ctx, exclude) {
     '-c', `mcp_servers.spike.command=${JSON.stringify(process.execPath)}`, '-c', `mcp_servers.spike.args=${mcpArgs}`,
     '-c', `mcp_servers.spike.env_vars=${JSON.stringify(VARS)}`];
   if (exclude) args.push('-c', `shell_environment_policy.exclude=${JSON.stringify(VARS)}`);
-  return [...args, 'Ejecuta el comando que toque.'];
+  return [...args, ...codexOfflineArgs({ openaiBaseUrl: `http://127.0.0.1:${ctx.port}/v1` }), 'Ejecuta el comando que toque.'];
 }
 
 function killTree(child) {
+  guard.unwatch(child);
   if (child.exitCode !== null) return;
   if (WIN) spawnSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore' });
   else child.kill('SIGKILL');
 }
 
 function runCodex(ctx, exclude) {
-  const env = { ...process.env, CODEX_HOME: ctx.home, ...ctx.values };
+  const env = guard.env({ ...process.env, CODEX_HOME: ctx.home, ...ctx.values });
   for (const name of ['OPENAI_API_KEY', 'CODEX_API_KEY', 'OPENAI_BASE_URL']) delete env[name];
-  const child = spawn('codex', codexArgs(ctx, exclude), { env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+  const child = spawn(codexBinary(), codexArgs(ctx, exclude), { env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+  guard.watch(child);
   let stderr = '';
   child.stdout.resume();
   child.stderr.setEncoding('utf8').on('data', (chunk) => { stderr += chunk; });
   return new Promise((done) => {
     const timer = setTimeout(() => { killTree(child); done({ code: 'timeout', stderr }); }, RUN_TIMEOUT_MS);
     child.on('error', (error) => { clearTimeout(timer); done({ code: `no arranca: ${error.message}`, stderr }); });
-    child.on('exit', (code) => { clearTimeout(timer); done({ code, stderr }); });
+    child.on('exit', (code) => { clearTimeout(timer); guard.unwatch(child); done({ code, stderr }); });
   });
 }
 
@@ -155,11 +160,12 @@ const state = {};
 const server = await startFakeServer(state);
 ctx.port = server.address().port;
 try {
-  console.log(`codex: ${spawnSync('codex', ['--version'], { encoding: 'utf8' }).stdout.trim()}`);
+  console.log(`codex: ${spawnSync(codexBinary(), ['--version'], { encoding: 'utf8' }).stdout.trim()}`);
   const tool = await variant(ctx, state, false, 'Variante 1');
   console.log(`herramienta: ${tool ?? 'ninguna'}`);
   await variant(ctx, state, true, 'Variante 2');
 } finally {
+  guard.close();
   server.closeAllConnections();
   server.close();
   // Codex suelta sus sqlite de CODEX_HOME un poco después de salir (medido en Windows: EPERM con 1,5 s de margen).
@@ -167,3 +173,5 @@ try {
   rmSync(ctx.home, { recursive: true, force: true, maxRetries: 20, retryDelay: 500 });
   rmSync(ctx.cwd, { recursive: true, force: true, maxRetries: 20, retryDelay: 500 });
 }
+console.log(`intentos de salida fuera de loopback: ${guard.attempts.length}`);
+guard.assertClean();

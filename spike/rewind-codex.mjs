@@ -6,7 +6,7 @@
 // como estaba y el hilo vigente tiene 2 turnos), f1 divergir (el fork reanudado contesta lo del 1º; borrar el original con copias lanza
 // `errors.rewind.hasCopies`; fork y original se borran después) y l1 legacy (`codex migrate-rollouts` con copia previa; qué ficheros había
 // antes y después, que es lo NO MEDIDO). La medición de dos procesos sobre el mismo hilo sigue en codex-revert-reopen.mjs.
-// Diseñado con codex-cli 0.164.0. Turnos REALES: 5 de gpt-6-luna/low (3 + 1 + 1). Paso del USUARIO antes: crear el CODEX_HOME desechable
+// Diseñado con codex-cli 0.164.0. SALE A INTERNET A PROPÓSITO, sin guarda de red. Turnos REALES: 5 de gpt-6-luna/low (3 + 1 + 1). Paso del USUARIO antes: crear el CODEX_HOME desechable
 // con sesión (`CODEX_HOME=<dir> codex login`); nunca ~/.codex (se rechaza). Las carpetas temporales `mage-k-*` se borran al terminar; los
 // hilos de prueba, al final de cada caso. Sale con 0 si todo da lo esperado y con 1 si no; el JSON de salida va a --out (por defecto, en el
 // directorio temporal).

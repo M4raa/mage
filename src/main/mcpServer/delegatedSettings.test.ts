@@ -109,15 +109,41 @@ describe('resolveDelegatedSettings', () => {
     expect(result).toEqual({ model: 'gpt-x', effort: 'high', permissionMode: ':read-only|never' });
   });
 
-  it('resolveDelegatedSettings_modeloFueraDelCatalogo_rechazaConLosValidos', () => {
+  it('resolveDelegatedSettings_modeloFueraDelCatalogo_loAceptaYLoMarcaComoNoAnunciado', () => {
     const catalog = [{ id: 'gpt-x', label: 'X' }, { id: 'gpt-y', label: 'Y' }];
 
-    expect(() => ask(claude('plan'), 'codex', { model: 'nope' }, catalog)).toThrow(MageValidationError);
-    expect(() => ask(claude('plan'), 'codex', { model: 'nope' }, catalog)).toThrow('invalid_model: nope (válidos: gpt-x, gpt-y)');
+    const result = ask(claude('plan'), 'codex', { model: 'kev' }, catalog);
+
+    expect(result).toEqual({ model: 'kev', permissionMode: ':read-only|never', modelNotInCatalog: true });
   });
 
-  it('resolveDelegatedSettings_catalogoVacio_noValidaElModelo', () => {
-    expect(ask(claude('plan'), 'codex', { model: 'cualquiera' }, []).model).toBe('cualquiera');
+  it('resolveDelegatedSettings_modeloEnElCatalogo_noLoMarca', () => {
+    expect(ask(claude('plan'), 'codex', { model: 'gpt-x' }, [GPT_X])).not.toHaveProperty('modelNotInCatalog');
+  });
+
+  it('resolveDelegatedSettings_catalogoVacio_noValidaElModeloNiLoMarca', () => {
+    const result = ask(claude('plan'), 'codex', { model: 'cualquiera' }, []);
+
+    expect(result.model).toBe('cualquiera');
+    expect(result).not.toHaveProperty('modelNotInCatalog');
+  });
+
+  it('resolveDelegatedSettings_sinModeloPedido_noMarcaNada', () => {
+    expect(ask(claude('plan'), 'codex', {}, [GPT_X])).not.toHaveProperty('modelNotInCatalog');
+  });
+
+  it('resolveDelegatedSettings_modeloNoAnunciadoConEsfuerzo_aceptaElEsfuerzoPorqueNoSabeLosDelModelo', () => {
+    expect(ask(claude('plan'), 'codex', { model: 'kev', effort: 'max' }, [GPT_X]).effort).toBe('max');
+  });
+
+  it.each([['vacío', ''], ['solo espacios', '   '], ['con salto de línea', 'gpt\n--dangerous'], ['con carácter de control', 'gpt\u0007'], ['más de 128 caracteres', 'm'.repeat(129)]])(
+    'resolveDelegatedSettings_idDeModelo%s_rechazaConElValor', (_name, model) => {
+      expect(() => ask(claude('plan'), 'codex', { model }, [GPT_X])).toThrow(MageValidationError);
+      expect(() => ask(claude('plan'), 'codex', { model }, [GPT_X])).toThrow(`invalid_model: ${JSON.stringify(model)}`);
+    });
+
+  it('resolveDelegatedSettings_idDeModeloMalformadoYCatalogoVacio_tambienRechaza', () => {
+    expect(() => ask(claude('plan'), 'codex', { model: '' }, [])).toThrow('invalid_model: ""');
   });
 
   it('resolveDelegatedSettings_esfuerzoNoSoportadoPorElModelo_rechaza', () => {

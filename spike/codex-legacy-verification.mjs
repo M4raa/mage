@@ -1,5 +1,5 @@
 // Modos históricos: medición en un perfil nuevo; el perfil real no se lee ni se compara por hashes.
-// SALE A INTERNET solo con `--key`, que es el permiso: manda a api.openai.com tres turnos interrumpidos con una clave
+// SALE A INTERNET A PROPÓSITO solo con `--key`, que es el permiso (sin él, lleva la guarda de `scripts/lib/codexNetGuard.mjs`): manda a api.openai.com tres turnos interrumpidos con una clave
 // FALSA (`mage-artificial-key`) para ver qué variable lleva la clave («Incorrect API key» frente a «Missing bearer»).
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';

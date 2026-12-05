@@ -1,10 +1,14 @@
 // Mide si un rollout de Codex COPIADO a otro CODEX_HOME se puede reanudar (`thread/resume`) sin turnos de pago:
 // el CODEX_HOME de destino es una carpeta temporal vacía (sin auth.json ni bases internas) y solo se pide
 // reanudar y leer el hilo; nunca se manda un turno. Uso: node spike/codex-copy-rollout-spike.mjs [rollout.jsonl]
+// NADA sale de la máquina (guarda de `scripts/lib/codexNetGuard.mjs`): reanudar ya abre un WebSocket al proveedor que
+// declara el hilo, así que el `openai` integrado apunta a un servidor local que rechaza todo, los plugins van apagados y
+// el proxy de la guarda rechaza cualquier otra salida, que PARA la prueba con código 2.
 import { spawn, spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
+import { codexBinary, codexOfflineArgs, startEgressGuard, startRefusingServer } from '../scripts/lib/codexNetGuard.mjs';
 
 function smallestRollout() {
   const root = join(homedir(), '.codex', 'sessions');
@@ -22,9 +26,13 @@ mkdirSync(day, { recursive: true });
 copyFileSync(source, join(day, basename(source)));
 console.log('rollout copiado:', basename(source), `(${statSync(source).size} bytes), hilo ${meta.id}, cwd ${meta.cwd}`);
 
-const env = { ...process.env, CODEX_HOME: home };
+const guard = await startEgressGuard();
+guard.cleanOnTrip(home);
+const sink = await startRefusingServer();
+const env = guard.env({ ...process.env, CODEX_HOME: home });
 for (const name of ['OPENAI_API_KEY', 'CODEX_API_KEY']) delete env[name];
-const child = spawn('codex', ['app-server'], { env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+const child = spawn(codexBinary(), ['app-server', ...codexOfflineArgs({ openaiBaseUrl: sink.url })], { env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+guard.watch(child);
 const replies = new Map();
 let buffer = '';
 child.stdout.setEncoding('utf8');
@@ -66,6 +74,10 @@ try {
   // Con `shell: true` en Windows `kill()` solo mata al cmd; el árbol entero libera los ficheros del home temporal.
   if (process.platform === 'win32') spawnSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore' });
   else child.kill();
+  guard.close();
+  sink.close();
   await new Promise((resolve) => setTimeout(resolve, 500));
   rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 });
 }
+console.log('intentos de salida fuera de loopback:', guard.attempts.length, '| peticiones al servidor local:', sink.requests.map((r) => `${r.method} ${r.path}`).join(', ') || 'ninguna');
+guard.assertClean();

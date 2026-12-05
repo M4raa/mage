@@ -7,7 +7,8 @@
 //   node spike/tasks-e1.mjs --engine codex-fake [--out <fichero>]   sin modelo: `scripts/fake-codex-app-server.mjs` por JSON-RPC
 // `--out` por defecto: .verify-out/tasks-e1.json.
 //
-// Modo claude: UN mensaje de usuario por recorrido (3 turnos en total, sin reintentos), en %TEMP%\mage-r-e1-<n>-<aleatorio>.
+// Modo claude: SALE A INTERNET A PROPÓSITO (turnos reales, sin guarda de red). Modo codex-fake: no lanza ningún CLI real ni sale.
+// UN mensaje de usuario por recorrido (3 turnos en total, sin reintentos), en %TEMP%\mage-r-e1-<n>-<aleatorio>.
 // Corre SIN CLAUDE_CONFIG_DIR (la cuenta de ~/.claude del usuario; nunca se copian credenciales) con el entorno saneado igual
 // que Mage (`scrubAgentEnv`). Cada permiso se concede solo si todas las rutas de la petición caen dentro de las carpetas
 // autorizadas; si no, se deniega y se cuenta. Al acabar borra sus carpetas temporales y SOLO sus transcripciones de

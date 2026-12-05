@@ -2,6 +2,7 @@
 // (spike/codex-revert-reopen-entry.ts, empaquetado aquí con esbuild).
 //   node spike/codex-revert-reopen.mjs --build-only        solo empaqueta la entrada (comprueba que compila; sin CLI)
 //   node spike/codex-revert-reopen.mjs --codex-home <dir>  2 turnos de gpt-6-luna/low en ese CODEX_HOME
+// SALE A INTERNET A PROPÓSITO: manda esos turnos REALES a OpenAI; no lleva guarda de red.
 // <dir> es un CODEX_HOME DESECHABLE con sesión iniciada (`CODEX_HOME=<dir> codex login`); nunca ~/.codex. El hilo de prueba
 // se borra al migrarlo (`thread/delete`); las carpetas temporales, al terminar. Sale con 1 si algo no da lo esperado.
 import fs from 'node:fs';

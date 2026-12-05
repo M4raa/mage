@@ -1,5 +1,5 @@
 import { codexPermissionPreset, parseCodexPermissionPreset } from '@shared/codexPermissions';
-import type { ProviderModel } from '@shared/providers';
+import { isAcceptableModelId, MAX_MODEL_ID_CHARS, type ProviderModel } from '@shared/providers';
 import { MageValidationError } from './errors';
 
 // Modelo, esfuerzo y modo de permisos con los que nace una sesión delegada (`mage_create_session`). Por defecto hereda los
@@ -20,7 +20,7 @@ export interface DelegatedSettingsRequest {
   readonly creator: SessionSettings | null;
   readonly targetProvider: 'claude' | 'codex';
   readonly requested: { readonly model?: string; readonly effort?: string; readonly permissionMode?: string };
-  // Catálogo de modelos de la cuenta destino; vacío = sin catálogo, y entonces el modelo no se valida.
+  // Catálogo de modelos de la cuenta destino; vacío = sin catálogo. Nunca rechaza un modelo: solo sirve para avisar de uno que no anuncia.
   readonly catalog: readonly ProviderModel[];
 }
 
@@ -28,6 +28,8 @@ export interface DelegatedSettings {
   readonly model?: string;
   readonly effort?: string;
   readonly permissionMode: string;
+  // El modelo pedido no está en el catálogo de la cuenta destino (que no estaba vacío): se acepta y quien llama lo anota.
+  readonly modelNotInCatalog?: true;
 }
 
 // Escala común de permisividad, de menos a más: 1 Plan, 2 Manual, 3 Aceptar ediciones, 4 Auto, 5 Omitir permisos.
@@ -46,12 +48,13 @@ export function resolveDelegatedSettings(request: DelegatedSettingsRequest): Del
   const sameProvider = creator?.provider === targetProvider;
   const model = requested.model ?? (sameProvider ? creator?.model : undefined);
   const effort = requested.effort ?? (sameProvider ? creator?.effort : undefined);
-  if (requested.model !== undefined) assertModelInCatalog(requested.model, catalog);
+  const unlisted = requested.model !== undefined && checkRequestedModel(requested.model, catalog).unlisted;
   if (requested.effort !== undefined && model !== undefined) assertEffortSupported(model, requested.effort, catalog);
   return {
     ...(model === undefined ? {} : { model }),
     ...(effort === undefined ? {} : { effort }),
     permissionMode: resolvePermissionMode(request),
+    ...(unlisted ? { modelNotInCatalog: true as const } : {}),
   };
 }
 
@@ -110,9 +113,14 @@ function canonicalCodexMode(mode: string): string | null {
   return preset === null ? null : codexPermissionPreset(preset.profile, preset.approvalPolicy);
 }
 
-function assertModelInCatalog(model: string, catalog: readonly ProviderModel[]): void {
-  if (catalog.length === 0 || catalog.some((entry) => entry.id === model)) return;
-  throw new MageValidationError(`invalid_model: ${model} (válidos: ${catalog.map((entry) => entry.id).join(', ')})`);
+// El catálogo de una cuenta no es una lista cerrada: un modelo que el proveedor sirve y el catálogo todavía no anuncia (o
+// que anuncia con otro nombre) se acepta. Solo se rechaza un id que no puede ser de un modelo; y se avisa si el catálogo
+// (cuando lo hay) no lo conoce, para el log del que llama.
+function checkRequestedModel(model: string, catalog: readonly ProviderModel[]): { readonly unlisted: boolean } {
+  if (!isAcceptableModelId(model)) {
+    throw new MageValidationError(`invalid_model: ${JSON.stringify(model)} (un id de modelo no puede estar vacío, pasar de ${MAX_MODEL_ID_CHARS} caracteres ni llevar caracteres de control)`);
+  }
+  return { unlisted: catalog.length > 0 && !catalog.some((entry) => entry.id === model) };
 }
 
 function assertEffortSupported(model: string, effort: string, catalog: readonly ProviderModel[]): void {

@@ -1,5 +1,7 @@
 // Medicion segura de app-server. Solo temporales propios; nunca lee ~/.codex ni imprime respuestas
 // de autenticacion, stderr, urls OAuth, ids personales o contenidos de credenciales.
+// Red: SALEN A INTERNET A PROPÓSITO las ejecuciones con `--login`, `--real`, `--apps`, `--apps-refetch` o `--key`
+// (`runGoesOutside`); las demás llevan la guarda de `scripts/lib/codexNetGuard.mjs` (`deps.offline`).
 import { spawn, spawnSync } from 'node:child_process';
 import { mkdtempSync, readdirSync, rmSync, writeFileSync, readFileSync, lstatSync, realpathSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -10,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { projectVerificationFile, projectVerificationMcp } from './codex-fixtures.mjs';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
+import { codexOfflineArgs, startEgressGuard, startRefusingServer } from '../scripts/lib/codexNetGuard.mjs';
 import { jsonLines, parseExternalJson, RPC_MESSAGE, THREAD_MARKER, RESPONSES_BODY, validatedResult,
   ACCOUNT_RESULT, MODELS_RESULT, PROFILES_RESULT, APPS_RESULT, RATE_RESULT, THREAD_RESULT, THREAD_READ } from './codex-wire.mjs';
 
@@ -29,14 +32,28 @@ export function isolatedEnv(home, deps) {
   return { ...env, CODEX_HOME: home };
 }
 
+// Las ejecuciones que SALEN a Internet a propósito (login oficial, turno real, Apps de ChatGPT, clave falsa contra
+// api.openai.com) no llevan la guarda de red; todas las demás sí.
+const OUTBOUND_FLAGS = ['--login', '--real', '--apps', '--apps-refetch', '--key'];
+
+export function runGoesOutside(argv = process.argv) {
+  return OUTBOUND_FLAGS.some((flag) => argv.includes(flag));
+}
+
 export function loginEnvironment(home, url, deps) {
   return { ...isolatedEnv(home, deps), MAGE_CODEX_LOGIN_URL: url };
 }
 
+// `deps.offline` ({ guard, sinkUrl }) pone al hijo bajo la guarda de `scripts/lib/codexNetGuard.mjs`; sin él, el hijo sale
+// como siempre (las ejecuciones que van a Internet a propósito).
 export function rpcSession({ bin, home, workspace, args = [], env = {}, deps }) {
-  const child = deps.spawn(bin, ['app-server', ...args], {
-    env: { ...isolatedEnv(home, deps), ...env }, cwd: workspace, stdio: 'pipe', windowsHide: true,
+  const { offline } = deps;
+  const childEnv = { ...isolatedEnv(home, deps), ...env };
+  const childArgs = offline === undefined ? args : [...args, ...codexOfflineArgs({ openaiBaseUrl: offline.sinkUrl })];
+  const child = deps.spawn(bin, ['app-server', ...childArgs], {
+    env: offline === undefined ? childEnv : offline.guard.env(childEnv), cwd: workspace, stdio: 'pipe', windowsHide: true,
   });
+  offline?.guard.watch(child);
   const pending = new Map();
   const messages = [];
   let nextId = 0;
@@ -56,6 +73,7 @@ export function rpcSession({ bin, home, workspace, args = [], env = {}, deps }) 
     }
   });
   const close = async () => {
+    offline?.guard.unwatch(child);
     if (child.exitCode !== null || child.signalCode !== null) return;
     const closed = new Promise((done) => child.once('close', done));
     child.kill();
@@ -275,6 +293,7 @@ export function verificationContext(deps, { fresh = false } = {}) {
   assertTemporary(home, 'mage-codex-verify-home-');
   const workspace = suppliedHome === undefined ? createWorkspace(home) : readOwnedWorkspace(home);
   assertTemporary(workspace, 'mage-codex-verify-ws-');
+  deps.offline?.guard.cleanOnTrip(home, workspace);
   const version = deps.spawnSync(bin, ['--version'], { encoding: 'utf8', env: isolatedEnv(home, deps), windowsHide: true });
   if (version.status !== 0) throw new Error('No se pudo consultar la version del binario Codex');
   return { bin, home, workspace, version: version.stdout.trim(), deps };
@@ -299,14 +318,26 @@ export async function verificationDependencies() {
   try {
     const { scrubAgentEnv } = await loader.ssrLoadModule('/src/main/os/agentEnv.ts');
     const { resolveCodexBinary } = await loader.ssrLoadModule('/src/main/os/codexBinaryResolver.ts');
-    return { spawn, spawnSync, createServer, createLoader, scrubAgentEnv, baseEnv: process.env, platform: process.platform,
+    const offline = runGoesOutside() ? undefined : await startOffline();
+    return { spawn, spawnSync, createServer, createLoader, scrubAgentEnv, baseEnv: process.env, platform: process.platform, offline,
       mkdir: (dir) => mkdirSync(dir, { recursive: true }), nextScenarioId: randomUUID,
       resolveBinary: (explicit) => explicit ?? resolveCodexBinary(),
       createAdapter: (Adapter, params) => new Adapter(params), createSession: (Session, params) => new Session(params) };
   } finally { await loader.close(); }
 }
 
-export function cleanupContext({ home, workspace }) {
+// La guarda de red con su destino local para `openai_base_url`: un intento de salir PARA la ejecución con código 2.
+async function startOffline() {
+  const guard = await startEgressGuard();
+  const sink = await startRefusingServer();
+  return { guard, sinkUrl: sink.url, close: () => { guard.close(); sink.close(); } };
+}
+
+export function cleanupContext({ home, workspace, deps }) {
+    if (deps?.offline !== undefined) {
+      deps.offline.close();
+      console.log(`Intentos de salida fuera de loopback: ${deps.offline.guard.attempts.length}`);
+    }
     if (readOwnedWorkspace(home) !== workspace) throw new Error('Contexto temporal de verificación inconsistente');
     if (process.argv.includes('--keep-home')) {
       console.log('Perfil temporal conservado para medir turnos; borrar al finalizar.');

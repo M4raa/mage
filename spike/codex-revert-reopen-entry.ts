@@ -1,6 +1,7 @@
 // Spike: reabrir y migrar una conversación de Codex con revert usando el código REAL de Mage contra el CLI real.
 // CODEX_HOME desechable con sesión iniciada (lo prepara quien verifica; nunca el del usuario) y carpetas temporales.
-// Gasta 2 turnos de modelo (gpt-6-luna/low); reabrir, los dos procesos, el hilo sin base y migrar no usan modelo.
+// Gasta 2 turnos de modelo (gpt-6-luna/low): SALE A INTERNET A PROPÓSITO, sin guarda de red; reabrir, los dos procesos,
+// el hilo sin base y migrar no usan modelo.
 // Lo empaqueta y lo lanza `codex-revert-reopen.mjs`. La salida solo lleva recuentos y booleanos, nunca texto.
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';

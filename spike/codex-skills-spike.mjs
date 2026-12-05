@@ -6,7 +6,8 @@
 // Uso:  node spike/codex-skills-spike.mjs
 // Escrito contra Codex 0.164.0. Líneas: RESULT <sonda> <visible|ausente> scope=<scope|-> path=<ruta relativa al montaje|->,
 // RESULT disable-by-config <enabled=false visible|sin efecto>, INFO (errors, system-skills, git ausente, …) y FAIL.
-// Salida: 0 si `skills/list` respondió, 1 si falló, 2 si la guarda de carpetas rechaza el montaje.
+// Salida: 0 si `skills/list` respondió, 1 si falló, 2 si la guarda de carpetas rechaza el montaje o si el CLI intenta salir de
+// loopback. NADA sale de la máquina (guarda de `scripts/lib/codexNetGuard.mjs`).
 import { execFileSync, spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -14,7 +15,10 @@ import { homedir, tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { linguiCatalogPlugin } from '../scripts/lib/linguiEsbuildPlugin.mjs';
+import { codexOfflineArgs, startEgressGuard, startRefusingServer } from '../scripts/lib/codexNetGuard.mjs';
 
+const guard = await startEgressGuard();
+const sink = await startRefusingServer();
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const requireFromRepo = createRequire(join(repoRoot, 'package.json'));
 const esbuild = createRequire(requireFromRepo.resolve('vite/package.json'))('esbuild');
@@ -76,7 +80,8 @@ function initRepo(repoDir) {
 
 class AppServer {
   constructor(binary, env, cwd) {
-    this.child = spawn(binary, ['app-server'], { cwd, env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+    this.child = spawn(binary, ['app-server', ...codexOfflineArgs({ openaiBaseUrl: sink.url })], { cwd, env: guard.env(env), stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+    guard.watch(this.child);
     this.pid = this.child.pid;
     this.waiting = new Map();
     this.seq = 0;
@@ -132,6 +137,7 @@ class AppServer {
 
   // Se para por su PID (el proceso es el nuestro) y se espera a que muera: en Windows su carpeta sigue bloqueada mientras vive.
   close() {
+    guard.unwatch(this.child);
     return new Promise((resolveClose) => {
       if (this.child.exitCode !== null) return resolveClose();
       this.child.once('exit', () => resolveClose());
@@ -214,4 +220,8 @@ async function main() {
   }
 }
 
-process.exitCode = await main();
+const exitCode = await main();
+guard.close();
+sink.close();
+console.log(`INFO intentos de salida fuera de loopback: ${guard.attempts.length}`);
+process.exitCode = guard.attempts.length > 0 ? 2 : exitCode;

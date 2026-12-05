@@ -8,6 +8,9 @@
 //   servidor local que rechaza y cuenta toda petición.
 // - agy: `agy acp` con `session/load`, que reemite el historial antes de responder.
 // La salida solo lleva versiones, recuentos, el orden de las marcas sintéticas y booleanos.
+// Claude y Codex llevan la guarda de `scripts/lib/codexNetGuard.mjs`: un intento de salida PARA la prueba con código 2. El
+// caso agy NO lleva guarda: no se ha medido si `agy acp` sale a Internet al cargar la sesión (su CLI es el real, con su
+// perfil temporal), así que no se ha ejecutado desde que existe la guarda.
 // Uso: node spike/migration-order-spike.mjs [claude|codex|agy ...]   (sin nombres: los tres)
 import { createRequire } from 'node:module';
 import { spawn, spawnSync } from 'node:child_process';
@@ -17,6 +20,7 @@ import { homedir, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { randomUUID } from 'node:crypto';
+import { codexOfflineArgs, startEgressGuard } from '../scripts/lib/codexNetGuard.mjs';
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const requireFromRepo = createRequire(join(repo, 'package.json'));
@@ -58,6 +62,8 @@ const conversation = {
 };
 const clock = { baseMs: SHARED_AT_MS };
 const cleanups = [workdir, cwd];
+const guard = await startEgressGuard();
+guard.cleanOnTrip(...cleanups);
 
 // Dónde aparece cada marca en lo que devolvió el CLI: enteras = todas; en orden = posiciones estrictamente crecientes.
 function markerOrder(text) {
@@ -99,6 +105,7 @@ const rejectAll = (_req, res) => {
 };
 
 function killTree(child) {
+  guard.unwatch(child);
   if (child.exitCode !== null) return;
   if (process.platform === 'win32') spawnSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore' });
   else child.kill('SIGKILL');
@@ -135,9 +142,10 @@ async function claudeCase() {
   writeFileSync(file, text);
   const written = text.trim().split('\n').map((line) => JSON.parse(line)).filter((line) => typeof line.timestamp === 'string').map((line) => Date.parse(line.timestamp));
   const fake = await countingServer(rejectAll);
-  const env = { ...process.env, CLAUDE_CONFIG_DIR: profile, ANTHROPIC_BASE_URL: `http://127.0.0.1:${fake.port}`, ANTHROPIC_API_KEY: 'sk-ant-api03-mage-order-fake', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1' };
+  const env = guard.env({ ...process.env, CLAUDE_CONFIG_DIR: profile, ANTHROPIC_BASE_URL: `http://127.0.0.1:${fake.port}`, ANTHROPIC_API_KEY: 'sk-ant-api03-mage-order-fake' });
   for (const name of ['ANTHROPIC_AUTH_TOKEN', 'CLAUDE_CODE_OAUTH_TOKEN', 'CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_USE_VERTEX']) delete env[name];
   const child = spawn(BINARIES.claude, ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--resume', sessionId, '--model', 'haiku'], { cwd, env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+  guard.watch(child);
   child.stderr.resume();
   const waiting = new Map();
   onJsonLines(child, (message) => {
@@ -210,12 +218,13 @@ async function codexCase() {
   // Las horas de los elementos: el `event_msg` de cada mensaje repite la del suyo.
   const written = text.trim().split('\n').slice(1).map((line) => JSON.parse(line)).filter((line) => line.type !== 'event_msg').map((line) => Date.parse(line.timestamp));
   const fake = await countingServer(rejectAll);
-  const env = { ...process.env, CODEX_HOME: home, MAGE_ORDER_FAKE_KEY: 'k' };
+  const env = guard.env({ ...process.env, CODEX_HOME: home, MAGE_ORDER_FAKE_KEY: 'k' });
   for (const name of ['OPENAI_API_KEY', 'CODEX_API_KEY']) delete env[name];
   const provider = `model_providers.mage-order={name="Fake",base_url="http://127.0.0.1:${fake.port}/v1",env_key="MAGE_ORDER_FAKE_KEY",wire_api="responses"}`;
-  // Sin plugins: al arrancar sincronizan desde github.com (0.164.0).
-  const offline = ['plugins', 'remote_plugin', 'plugin_sharing', 'apps', 'in_app_updates', 'skill_mcp_dependency_install'].flatMap((name) => ['-c', `features.${name}=false`]);
+  // Sin plugins (al arrancar sincronizan desde github.com en 0.164.0) y con el `openai` integrado en loopback.
+  const offline = codexOfflineArgs({ openaiBaseUrl: `http://127.0.0.1:${fake.port}/v1` });
   const child = spawn(BINARIES.codex, ['app-server', '-c', provider, '-c', 'model_provider="mage-order"', ...offline], { cwd, env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+  guard.watch(child);
   child.stderr.resume();
   const rpc = rpcClient(child);
   try {
@@ -282,7 +291,9 @@ try {
     }
   }
 } finally {
+  guard.close();
   for (const dir of cleanups) rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 });
 }
 for (const result of results) console.log(`${result.ok ? '✓' : '✗'} ${JSON.stringify(result)}`);
-process.exit(results.every((result) => result.ok) ? 0 : 1);
+console.log('intentos de salida fuera de loopback (claude y codex):', guard.attempts.length);
+process.exit(results.every((result) => result.ok) && guard.attempts.length === 0 ? 0 : 1);

@@ -1,16 +1,22 @@
 // Mide si Codex reanuda un rollout ESCRITO POR MAGE (no copiado de otro CODEX_HOME), sin turnos de pago: el
 // CODEX_HOME es temporal, el modelo es un endpoint Responses local que rechaza la petición, y se comprueba que el
 // historial escrito llega en `input`. Uso: node spike/codex-synth-rollout-spike.mjs [--minimal]
+// NADA sale de la máquina (guarda de `scripts/lib/codexNetGuard.mjs`): el rollout declara el proveedor falso, el `openai`
+// integrado también apunta al servidor local, los plugins van apagados y el proxy de la guarda rechaza cualquier otra
+// salida, que PARA la prueba con código 2.
 import { createServer } from 'node:http';
 import { spawn, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { codexBinary, codexOfflineArgs, startEgressGuard } from '../scripts/lib/codexNetGuard.mjs';
 
 const minimal = process.argv.includes('--minimal');
 const home = mkdtempSync(join(tmpdir(), 'mage-codex-synth-'));
 const cwd = mkdtempSync(join(tmpdir(), 'mage-codex-synth-cwd-'));
+const guard = await startEgressGuard();
+guard.cleanOnTrip(home, cwd);
 const threadId = randomUUID();
 let ordinal = 0;
 const stamp = () => new Date(Date.UTC(2026, 9, 7, 10, 0, ordinal)).toISOString();
@@ -18,7 +24,7 @@ const line = (type, payload) => JSON.stringify({ timestamp: stamp(), ordinal: or
 const message = (role, partType, text) => line('response_item', { type: 'message', role, content: [{ type: partType, text }] });
 
 const rollout = [
-  line('session_meta', { id: threadId, session_id: threadId, timestamp: stamp(), cwd, originator: 'mage', cli_version: '0.160.0', source: 'cli', model_provider: 'openai',
+  line('session_meta', { id: threadId, session_id: threadId, timestamp: stamp(), cwd, originator: 'mage', cli_version: '0.160.0', source: 'cli', model_provider: 'mage-fake',
     ...(minimal ? {} : { thread_source: 'user' }) }),
   message('user', 'input_text', 'Recuerda la palabra CIRUELA y lista los ficheros.'),
   line('response_item', { type: 'function_call', call_id: 'call_spike1', name: process.env.SPIKE_TOOL ?? 'shell', arguments: JSON.stringify({ command: ['ls'] }) }),
@@ -42,12 +48,14 @@ const server = createServer((req, res) => {
 await new Promise((done) => server.listen(0, '127.0.0.1', done));
 const port = server.address().port;
 
-const env = { ...process.env, CODEX_HOME: home, MAGE_FAKE_KEY: 'mage-artificial-key' };
+const env = guard.env({ ...process.env, CODEX_HOME: home, MAGE_FAKE_KEY: 'mage-artificial-key' });
 for (const name of ['OPENAI_API_KEY', 'CODEX_API_KEY']) delete env[name];
 const args = ['app-server',
   '-c', `model_providers.mage-fake={name="Fake",base_url="http://127.0.0.1:${port}/v1",env_key="MAGE_FAKE_KEY",wire_api="responses"}`,
-  '-c', 'model_provider="mage-fake"'];
-const child = spawn('codex', args, { env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+  '-c', 'model_provider="mage-fake"',
+  ...codexOfflineArgs({ openaiBaseUrl: `http://127.0.0.1:${port}/v1` })];
+const child = spawn(codexBinary(), args, { env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+guard.watch(child);
 const replies = new Map();
 const notifications = [];
 let buffer = '';
@@ -92,9 +100,12 @@ try {
   console.log('hilos en el home:', readdirSync(join(home, 'sessions')).join(','));
 } finally {
   spawnSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore' });
+  guard.close();
   server.closeAllConnections();
   server.close();
   await new Promise((done) => setTimeout(done, 500));
   rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 });
   rmSync(cwd, { recursive: true, force: true });
 }
+console.log('intentos de salida fuera de loopback:', guard.attempts.length);
+guard.assertClean();

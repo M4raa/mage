@@ -1,5 +1,6 @@
 import { cleanupProfile, credentialDigest } from './f0-profile-cleanup.mjs';
 // Solo metadatos saneados, cuenta desechable con copia de auth; no registra credenciales.
+// SALE A INTERNET A PROPÓSITO: manda turnos REALES a OpenAI con la cuenta copiada; no lleva guarda de red.
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';

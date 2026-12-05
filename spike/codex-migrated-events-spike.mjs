@@ -8,15 +8,17 @@
 //    lanzar un turno con la misma pregunta.
 // 3. comparación con «sin»: el `input` sin lo que cambia de una ejecución a otra, y el resto de campos de la petición.
 // La salida solo lleva versiones, tipos de línea, recuentos, marcas sintéticas y booleanos. Sale con 1 si algo no cuadra.
+// NADA sale de la máquina (guarda de `scripts/lib/codexNetGuard.mjs`): cualquier intento de salida PARA la prueba con código 2.
 // Uso: node spike/codex-migrated-events-spike.mjs
 import { createRequire } from 'node:module';
 import { spawn, spawnSync } from 'node:child_process';
 import { createServer } from 'node:http';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { homedir, tmpdir } from 'node:os';
+import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
+import { codexBinary, codexOfflineArgs, startEgressGuard } from '../scripts/lib/codexNetGuard.mjs';
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const requireFromRepo = createRequire(join(repo, 'package.json'));
@@ -30,8 +32,7 @@ esbuild.buildSync({
 });
 const writers = await import(pathToFileURL(bundle).href);
 
-const LOCAL_APP_DATA = process.env.LOCALAPPDATA ?? join(homedir(), 'AppData', 'Local');
-const CODEX = process.env.MAGE_SPIKE_CODEX ?? (process.platform === 'win32' ? join(LOCAL_APP_DATA, 'Programs', 'OpenAI', 'Codex', 'bin', 'codex.exe') : 'codex');
+const CODEX = codexBinary();
 const RPC_TIMEOUT_MS = 60_000;
 const BASE_MS = Date.UTC(2026, 11, 4, 10, 0, 0);
 const THREAD_ID = '0193d1c2-5a6b-7c8d-9e0f-1a2b3c4d5e6f';
@@ -39,11 +40,11 @@ const QUESTION = 'MGEVQ pregunta tras migrar';
 const ANSWER = 'MGEVA respuesta del servidor falso';
 const MARKERS = ['MGEV01', 'MGEV02', 'MGEV03', 'MGEV04', 'MGEV05'];
 const FAKE_PROVIDER = 'mage-events';
-// Lo que en 0.164.0 busca fuera al arrancar (los plugins, en github.com; medido en `codex-migrated-provider-spike.mjs`).
-const CODEX_OFFLINE_ARGS = ['plugins', 'remote_plugin', 'plugin_sharing', 'apps', 'in_app_updates', 'skill_mcp_dependency_install'].flatMap((name) => ['-c', `features.${name}=false`]);
 
 const cwd = mkdtempSync(join(tmpdir(), 'mage-codex-events-cwd-'));
 const cleanups = [workdir, cwd];
+const guard = await startEgressGuard();
+guard.cleanOnTrip(...cleanups);
 const conversation = {
   cwd, title: 'eventos',
   items: [
@@ -104,7 +105,7 @@ function rpcClient(child) {
   });
   const call = (method, params) => new Promise((done, fail) => {
     nextId += 1;
-    const timer = setTimeout(() => fail(new Error(`sin respuesta a ${method}`)), RPC_TIMEOUT_MS);
+    const timer = setTimeout(() => fail(new Error(`sin respuesta a ${method}; peticiones al servidor falso: ${JSON.stringify(seenRequests)}`)), RPC_TIMEOUT_MS);
     waiting.set(nextId, (message) => { clearTimeout(timer); done(message); });
     child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id: nextId, method, params })}\n`);
   });
@@ -117,12 +118,13 @@ async function withAppServer(home, fn) {
   const fake = await fakeResponses();
   // Codex reanuda con el proveedor del hilo: el rollout declara el falso. El `openai` integrado también apunta aquí
   // (`OPENAI_BASE_URL` no basta en 0.164.0: hace falta `openai_base_url`), y los plugins, que sincronizan desde
-  // github.com al arrancar, van apagados.
-  const env = { ...process.env, CODEX_HOME: home, MAGE_EVENTS_FAKE_KEY: 'k' };
+  // github.com al arrancar, van apagados (todo en `codexOfflineArgs`).
+  const env = guard.env({ ...process.env, CODEX_HOME: home, MAGE_EVENTS_FAKE_KEY: 'k' });
   for (const name of ['OPENAI_API_KEY', 'CODEX_API_KEY']) delete env[name];
   const provider = `model_providers.${FAKE_PROVIDER}={name="Fake",base_url="http://127.0.0.1:${fake.port}/v1",env_key="MAGE_EVENTS_FAKE_KEY",wire_api="responses"}`;
-  const offline = ['-c', `openai_base_url="http://127.0.0.1:${fake.port}/v1"`, ...CODEX_OFFLINE_ARGS];
+  const offline = codexOfflineArgs({ openaiBaseUrl: `http://127.0.0.1:${fake.port}/v1` });
   const child = spawn(CODEX, ['app-server', '-c', provider, '-c', `model_provider="${FAKE_PROVIDER}"`, ...offline], { cwd, env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+  guard.watch(child);
   child.stderr.resume();
   const rpc = rpcClient(child);
   try {
@@ -131,6 +133,7 @@ async function withAppServer(home, fn) {
     rpc.notify('initialized');
     return await fn(rpc, fake);
   } finally {
+    guard.unwatch(child);
     spawnSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore' });
     fake.close();
   }
@@ -238,7 +241,10 @@ try {
     && result.con.read.markers === all && result.con.turnsList.markers === all && result.sin.turnsList.turns === 0;
   console.log(JSON.stringify(result, null, 2));
   console.log(ok ? '✓ el modelo recibe lo mismo y la API de turnos lee la migrada entera' : '✗ no cuadra (ver arriba)');
+  console.log('intentos de salida fuera de loopback:', guard.attempts.length);
+  guard.assertClean();
   process.exitCode = ok ? 0 : 1;
 } finally {
+  guard.close();
   for (const dir of cleanups) rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 });
 }
