@@ -2131,7 +2131,6 @@ export interface MessageValues {
   readonly "prompt.slash.restartText": never;
   readonly "prompt.stop.ariaLabel": never;
   readonly "prompt.stop.button": never;
-  readonly "prompt.stop.stopping": never;
   readonly "prompt.stop.tip": never;
   readonly "prompt.ultracode.changed": { readonly "state": string };
   readonly "prompt.ultracode.label": never;

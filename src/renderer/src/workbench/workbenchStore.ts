@@ -9,6 +9,7 @@ import type { TranscriptBatch } from '@shared/transcripts';
 import { divergeTitle, rewindPointOf } from './rewindActions';
 import { discardedBranchOf } from './discardedBranch';
 import { TRANSCRIPT_BLOCK_ID_PREFIX, transcriptToBlocks } from './transcriptToBlocks';
+import { stoppedTurnVerdict } from './stoppedTurn';
 import { defaultModeOf, hasPermissionModes, permissionCycleForProvider } from './stepSliderModel';
 import { IDLE_UPDATE_STATE, type UpdateState } from '@shared/update';
 import { isPermissionMode, MAIN_WINDOW_ID, PERMISSION_MODES } from '@shared/ipc';
@@ -269,7 +270,11 @@ export interface WorkbenchState extends PrState, PrActions, PrPanelStoreState, P
   readonly turnStartByChat: Readonly<Record<string, number>>;
   readonly lastActivityByChat: Readonly<Record<string, number>>;
   // Pestañas donde se pidió parar antes de que existiera la sesión del CLI: la parada se manda en cuanto sale el mensaje.
+  // No se pinta: la pestaña ya está parada a ojos del usuario (`stoppedTurnByChat`).
   readonly stoppingByChat: Readonly<Record<string, true>>;
+  // Pestañas cuyo turno el usuario paró y el agente aún no ha cerrado: la pestaña está en reposo desde el momento de
+  // parar, y lo que siga llegando de ese turno no la reabre (`stoppedTurnVerdict`). Lo cierra su `result`.
+  readonly stoppedTurnByChat: Readonly<Record<string, true>>;
   // «Tu turno»: pestañas que acabaron un turno fuera de la vista y no se han mirado desde entonces. No se persiste.
   readonly unseenTurnByChat: UnseenTurns;
   // Comandos «/» REALES que la sesión declaró en su arranque, por pestaña: los nombres del `session_init`, enriquecidos
@@ -1671,6 +1676,7 @@ export function createWorkbenchStore(mage: MageClient) {
     turnStartByChat: {},
     lastActivityByChat: {},
     stoppingByChat: {},
+    stoppedTurnByChat: {},
     unseenTurnByChat: {},
     slashCommandsByChat: {},
     modelCatalogByAccount: {},
@@ -1945,6 +1951,7 @@ export function createWorkbenchStore(mage: MageClient) {
           turnStartByChat: without(s.turnStartByChat, tabId),
           lastActivityByChat: without(s.lastActivityByChat, tabId),
           stoppingByChat: without(s.stoppingByChat, tabId),
+          stoppedTurnByChat: without(s.stoppedTurnByChat, tabId),
           unseenTurnByChat: clearUnseenTurn(s.unseenTurnByChat, tabId),
           prByTab: without(s.prByTab, tabId),
           ghRunsByTab: without(s.ghRunsByTab, tabId),
@@ -1952,6 +1959,7 @@ export function createWorkbenchStore(mage: MageClient) {
           viewStates: withoutViewState(s.viewStates, tabId),
         };
       });
+      releaseStopHold(tabId);
       // Su worktree se archiva: se borra si está limpio; con cambios se queda y se reabre con la conversación. La rama
       // se queda siempre. En segundo plano el CLI sigue trabajando allí: no se toca.
       if (tab !== undefined && !background && options?.moved !== true) archiveWorktree(mage, tab);
@@ -2971,8 +2979,13 @@ export function createWorkbenchStore(mage: MageClient) {
       const paths = attachmentPaths === undefined ? {} : { attachmentPaths };
       const sentDocuments = sentDocumentsOf(documents);
       const optimisticBlockId = isTurnRunning(get().statusByChat[tabId]) ? null : beginTurnLocally(mage, get, set, tabId, { text: trimmed, attachments, nativeId: commandId, ...paths, ...sentDocuments });
+      // Una parada que aún no ha salido (sesión por crear) va ANTES que este mensaje: si saliera detrás, main lo
+      // devolvería al input al vaciar la cola para interrumpir.
+      const behindStop = stopHoldOf(tabId);
+      beginMessageSend(tabId);
       try {
         const sessionId = await get().ensureSession(tabId);
+        await behindStop;
         const receipt = await mage.sendMessage({
           sessionId, text: trimmed, commandId,
           ...(attachments.length === 0 ? {} : { attachments }),
@@ -2980,12 +2993,14 @@ export function createWorkbenchStore(mage: MageClient) {
           ...(mode === 'steer' ? { mode } : {}),
         });
         reconcileReceipt(mage, get, set, { tabId, receipt, optimisticBlockId, text: trimmed, attachments, commandId, sentDocuments, ...paths });
-        // Interrumpir antes de que el mensaje llegue al motor no pararía nada: el CLI aún no tendría turno.
-        if (takeStopRequest(set, get, tabId)) interruptSession(mage, get, set, { tabId, sessionId });
+        dispatchPendingStop(mage, get, set, { tabId, sessionId });
       } catch (err) {
-        takeStopRequest(set, get, tabId);
+        // La parada pendiente es del primer mensaje: uno que salía detrás de ella no la olvida si falla.
+        if (behindStop === undefined) forgetStop(set, tabId);
         failChat(set, tabId, describeError(err));
         restoreDraftAfterFailedSend(set, tabId, { text: trimmed, attachments, documents, ...paths });
+      } finally {
+        endMessageSend(tabId);
       }
     },
 
@@ -3141,17 +3156,19 @@ export function createWorkbenchStore(mage: MageClient) {
       }
     },
 
-    // Interrumpe el turno en curso de la pestaña activa (botón «Parar»). Sin sesión viva no hay nada que parar. El CLI
-    // cierra el turno y emite su `result`, que devuelve el chat a 'idle'.
+    // Interrumpe el turno en curso de la pestaña activa (botón «Parar» y Escape). La pestaña vuelve a reposo AL
+    // INSTANTE, sin esperar a que el agente atienda la orden: la orden sale ya y, si el agente aún no puede aceptarla
+    // (sesión sin crear, CLI arrancando), queda pendiente. Lo que llegue del turno parado no lo reabre.
     interruptActiveSession: () => {
       const tabId = get().activeTabId;
       // Un Stop no envía la cola: main la vacía ANTES de interrumpir (su `result` ya no encuentra nada que mandar) y
       // devuelve sus mensajes, que vuelven al input para que el usuario decida.
       const sessionId = get().sessionIdByChat[tabId];
-      if (sessionId === undefined) {
-        requestStopBeforeSession(get, set, tabId);
+      if (sessionId === undefined || messageSendsInFlight.has(tabId)) {
+        requestStopBeforeSend(get, set, tabId);
         return;
       }
+      if (isTurnRunning(get().statusByChat[tabId])) stopTurnLocally(set, tabId);
       interruptSession(mage, get, set, { tabId, sessionId });
     },
 
@@ -3243,6 +3260,7 @@ export function createWorkbenchStore(mage: MageClient) {
         applyBackgroundEvent(mage, get, set, sessionId, event);
         return;
       }
+      if (consumedByStoppedTurn(get, set, tabId, event)) return;
       // UN SOLO `set` por evento: cada `set` de zustand ejecuta los selectores de TODOS los componentes montados. La
       // señal de actividad (la usa el indicador de «pensando» para el reloj y para detectar cuelgues) viaja en el
       // mismo parche que el reductor.
@@ -4190,14 +4208,65 @@ function interruptSession(mage: MageClient, get: () => WorkbenchState, set: SetF
   void mage
     .interrupt(sessionId)
     .then((taken) => returnMessagesToDraft(get, tabId, taken))
-    .catch((err: unknown) => failChat(set, tabId, describeError(err)));
+    .catch((err: unknown) => {
+      // La orden no llegó: el turno no se cerrará con un `result` que la marca espere.
+      set((s) => ({ stoppedTurnByChat: without(s.stoppedTurnByChat, tabId) }));
+      failChat(set, tabId, describeError(err));
+    });
 }
 
-// Parar con el turno en marcha pero la sesión aún sin crear (confianza de carpeta, worktree, arranque del CLI): se
-// recuerda y `sendMessageToTab` la manda en cuanto el mensaje ha salido. Sin turno o sin creación en curso no hay nada
-// que recordar, y una parada vieja no puede matar el turno siguiente.
-function requestStopBeforeSession(get: () => WorkbenchState, set: SetFn, tabId: string): void {
-  if (!isTurnRunning(get().statusByChat[tabId]) || !sessionCreationInFlight.has(tabId)) return;
+// La pestaña pasa a reposo en el acto: el texto que se escribía se cierra y el turno se marca como parado, de modo que
+// lo que el agente aún mande de él no lo reabre (`consumedByStoppedTurn`).
+function stopTurnLocally(set: SetFn, tabId: string): void {
+  set((s) => ({
+    ...withBlocks(s, tabId, closeStreaming(closeThinking(blocksOf(s, tabId), null), s.streamingIdByChat[tabId] ?? null)),
+    streamingIdByChat: { ...s.streamingIdByChat, [tabId]: null },
+    statusByChat: { ...s.statusByChat, [tabId]: 'idle' },
+    stoppedTurnByChat: { ...s.stoppedTurnByChat, [tabId]: true },
+  }));
+}
+
+// true si el evento es de un turno que el usuario paró y no debe llegar al reductor. El `result` que cierra el turno
+// retira la marca sin tocar el estado (ya puede haber un turno nuevo, el que esperaba en la cola de main) y refresca
+// lo que el agente pudo cambiar antes de parar; si el turno no puede cerrarse con un `result`, la marca se retira y el
+// evento se aplica.
+function consumedByStoppedTurn(get: () => WorkbenchState, set: SetFn, tabId: string, event: MageEvent): boolean {
+  if (get().stoppedTurnByChat[tabId] !== true) return false;
+  const verdict = stoppedTurnVerdict(event);
+  if (verdict === 'apply') return false;
+  if (verdict === 'drop') return true;
+  set((s) => ({ stoppedTurnByChat: without(s.stoppedTurnByChat, tabId) }));
+  if (verdict === 'release') return false;
+  const tab = get().tabs.find((t) => t.id === tabId);
+  if (tab === undefined) return true;
+  void get().refreshUsage(tab.accountId);
+  void get().refreshGit(tabId);
+  return true;
+}
+
+// Envíos de la pestaña que aún no han llegado a main (con su creación de sesión, si hace falta), contados por pestaña. Una
+// interrupción que saliera antes que el mensaje no pararía nada: el CLI aún no tendría turno.
+const messageSendsInFlight = new Map<string, number>();
+
+function beginMessageSend(tabId: string): void {
+  messageSendsInFlight.set(tabId, (messageSendsInFlight.get(tabId) ?? 0) + 1);
+}
+
+function endMessageSend(tabId: string): void {
+  const remaining = (messageSendsInFlight.get(tabId) ?? 1) - 1;
+  if (remaining > 0) messageSendsInFlight.set(tabId, remaining);
+  else messageSendsInFlight.delete(tabId);
+}
+
+// Parar con el turno en marcha pero el mensaje aún sin llegar a main (sesión por crear: confianza de carpeta, worktree,
+// arranque del CLI; o sesión ya creada con el envío en camino): la pestaña se para ya, y la orden se recuerda y
+// `sendMessageToTab` la manda en cuanto el mensaje ha salido. Sin turno o sin envío en curso no hay nada que recordar, y
+// una parada vieja no puede matar el turno siguiente.
+function requestStopBeforeSend(get: () => WorkbenchState, set: SetFn, tabId: string): void {
+  const sending = sessionCreationInFlight.has(tabId) || messageSendsInFlight.has(tabId);
+  if (!isTurnRunning(get().statusByChat[tabId]) || !sending) return;
+  stopTurnLocally(set, tabId);
+  holdForStop(tabId);
   set((s) => ({ stoppingByChat: { ...s.stoppingByChat, [tabId]: true } }));
 }
 
@@ -4206,6 +4275,39 @@ function takeStopRequest(set: SetFn, get: () => WorkbenchState, tabId: string): 
   if (get().stoppingByChat[tabId] !== true) return false;
   set((s) => ({ stoppingByChat: without(s.stoppingByChat, tabId) }));
   return true;
+}
+
+// Manda la parada recordada, si la hay, y deja salir a los mensajes que esperaban detrás de ella.
+function dispatchPendingStop(mage: MageClient, get: () => WorkbenchState, set: SetFn, target: { readonly tabId: string; readonly sessionId: string }): void {
+  if (takeStopRequest(set, get, target.tabId)) interruptSession(mage, get, set, target);
+  releaseStopHold(target.tabId);
+}
+
+// El mensaje que debía parar no salió (la creación o el envío fallaron): no hay turno que parar ni orden que mandar.
+function forgetStop(set: SetFn, tabId: string): void {
+  set((s) => ({ stoppingByChat: without(s.stoppingByChat, tabId), stoppedTurnByChat: without(s.stoppedTurnByChat, tabId) }));
+  releaseStopHold(tabId);
+}
+
+// Paradas pedidas antes de que exista la sesión que aún no han salido, por pestaña. A nivel de módulo por el mismo motivo
+// que `sessionCreationInFlight`: nadie lo pinta.
+const stopHolds = new Map<string, { readonly released: Promise<void>; readonly release: () => void }>();
+
+function holdForStop(tabId: string): void {
+  if (stopHolds.has(tabId)) return;
+  let release: () => void = () => undefined;
+  const released = new Promise<void>((resolve) => { release = resolve; });
+  stopHolds.set(tabId, { released, release });
+}
+
+// Lo que un mensaje nuevo debe esperar antes de salir; `undefined` si no hay parada pendiente.
+function stopHoldOf(tabId: string): Promise<void> | undefined {
+  return stopHolds.get(tabId)?.released;
+}
+
+function releaseStopHold(tabId: string): void {
+  stopHolds.get(tabId)?.release();
+  stopHolds.delete(tabId);
 }
 
 function failChat(set: SetFn, tabId: string, message: string): void {

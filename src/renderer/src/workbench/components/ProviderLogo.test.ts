@@ -1,6 +1,23 @@
 import { describe, expect, it } from 'vitest';
 import { AGY_PROVIDER_ID, CODEX_PROVIDER_ID, CUSTOM_PROVIDER_ID_PREFIX } from '@shared/providers';
-import { providerMark } from './ProviderLogo';
+import { markFill, providerMark } from './ProviderLogo';
+
+describe('markFill', () => {
+  it.each([
+    ['claude', '#D97757'],
+    [AGY_PROVIDER_ID, '#8E75B2'],
+  ])('markFill_logoConColorDeMarca_%s_devuelveElColorDeMarca', (id, color) => {
+    expect(markFill(providerMark(id, id))).toBe(color);
+  });
+
+  it('markFill_logoMonocromoDeOpenAI_devuelveElColorDelTexto', () => {
+    expect(markFill(providerMark(CODEX_PROVIDER_ID, 'Codex'))).toBe('currentColor');
+  });
+
+  it('markFill_proveedorDelUsuario_devuelveElColorDelTexto', () => {
+    expect(markFill(providerMark(`${CUSTOM_PROVIDER_ID_PREFIX}abc`, 'Ollama'))).toBe('currentColor');
+  });
+});
 
 describe('providerMark', () => {
   it('providerMark_proveedoresDeSerie_devuelveSuLogo', () => {

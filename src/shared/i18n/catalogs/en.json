@@ -2129,7 +2129,6 @@
   "prompt.slash.restartText": "This skill was added while the conversation was open: it loads when you restart it, keeping the history.",
   "prompt.stop.ariaLabel": "Stop the current action",
   "prompt.stop.button": "Stop",
-  "prompt.stop.stopping": "Stopping…",
   "prompt.stop.tip": "Stop the current action (interrupts the turn)",
   "prompt.ultracode.changed": "Ultracode {state, select, on {on} other {off}}: applies when the conversation starts or resumes.",
   "prompt.ultracode.label": "Ultracode",
