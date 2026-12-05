@@ -102,20 +102,19 @@ export interface AgyBridgeInput {
   readonly cwd: string;
   readonly claudeUserDir: string;
   readonly realHome: string;
-  readonly projectInstructions?: string | undefined;
 }
 
-// El GEMINI.md de una sesion de agy, o null si no hay nada que darle.
-// En el orden en que agy los aplica, el último gana: el global de agy del usuario, luego los CLAUDE.md puenteados (el global
-// del usuario además del de agy, no en su lugar, y antes que el del proyecto) y, por último, las instrucciones propias de Mage
-// para el proyecto.
+// El GEMINI.md de una sesion de agy, o null si no hay nada que darle. Solo lo del USUARIO (agy lo aplica como reglas suyas,
+// con la misma prioridad que las suyas propias): las instrucciones de Mage para el proyecto van aparte, en el `append` del
+// prompt de sistema (agyAdapter), para no competir con ellas ni llegar dos veces.
+// En el orden en que agy los aplica, el último gana: el global de agy del usuario y luego los CLAUDE.md puenteados (el global
+// del usuario además del de agy, no en su lugar, y antes que el del proyecto).
 export function agyBridgeText(fs: BridgeFs, input: AgyBridgeInput): string | null {
   const homeFiles = agyHomeInstructions(fs, input.realHome);
   const claudeFiles = withoutRepeatedGlobals(resolveBridge(fs, { cwd: input.cwd, claudeUserDir: input.claudeUserDir, spec: agyBridgeSpec() }), homeFiles);
   const parts = [
     homeFiles.length === 0 ? '' : agyHomeDocument(homeFiles),
     claudeFiles.length === 0 ? '' : bridgeDocument(claudeFiles),
-    input.projectInstructions ?? '',
   ].filter((part) => part.length > 0);
   return parts.length === 0 ? null : parts.join('\n\n');
 }

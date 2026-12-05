@@ -82,6 +82,7 @@ interface PendingPermission {
 interface ProcessLaunch {
   readonly cwd: string;
   readonly conversationId: string | null;
+  readonly projectInstructions: string | null; // las de Mage; null = ninguna o en blanco
   readonly profileDir: string | undefined;
 }
 
@@ -108,7 +109,7 @@ export interface AgyAdapterDeps {
   readonly prepareProfile?: (profileDir: string, mode: AgyProfileMode) => void;
   // Puente de instrucciones: deja en una carpeta de Mage, fuera del repo, el GEMINI.md con los
   // CLAUDE.md que agy no tiene como suyos, y devuelve esa carpeta (null = no hay nada que puentear).
-  readonly bridgeInstructions?: (sessionId: string, cwd: string, profileDir: string, projectInstructions?: string) => string | null;
+  readonly bridgeInstructions?: (sessionId: string, cwd: string, profileDir: string) => string | null;
   // Los «Comandos de agy» guardados (lineas exactas permitidas y denegadas). Se leen en cada peticion de permiso: los
   // aplica Mage porque agy por ACP no aplica las reglas del settings.json del perfil.
   readonly commandRules?: () => AgyCommandRules;
@@ -185,7 +186,8 @@ export class AgyAdapter implements ProviderAdapter {
   private resetProcess(params: LaunchParams, child: ChildLaunch): void {
     this.seedSettings(params);
     const conversationId = params.conversationId !== undefined && params.conversationId.length > 0 ? params.conversationId : null;
-    this.launch = { cwd: params.cwd, conversationId, profileDir: child.profileDir };
+    const projectInstructions = params.projectInstructions !== undefined && params.projectInstructions.trim().length > 0 ? params.projectInstructions : null;
+    this.launch = { cwd: params.cwd, conversationId, profileDir: child.profileDir, projectInstructions };
     this.phase = 'initializing';
     this.own.clear();
     this.forkRequests.clear(); // las peticiones sin respuesta mueren con el proceso: AgentSession las da por falladas
@@ -219,7 +221,7 @@ export class AgyAdapter implements ProviderAdapter {
   // instrucciones a esta.
   private bridgeArgs(params: LaunchParams, profileDir: string | undefined): readonly string[] {
     if (profileDir === undefined || this.deps.bridgeInstructions === undefined) return [];
-    const dir = this.deps.bridgeInstructions(params.sessionId, params.cwd, profileDir, params.projectInstructions);
+    const dir = this.deps.bridgeInstructions(params.sessionId, params.cwd, profileDir);
     return dir === null ? [] : ['--add-dir', dir];
   }
 
@@ -398,11 +400,16 @@ export class AgyAdapter implements ProviderAdapter {
     return [];
   }
 
+  // Las instrucciones propias de Mage (proyecto, tarea, contexto importado) van en `_meta.antigravity.systemPrompt.append`
+  // de la conversacion NUEVA: como instruccion de sistema, por debajo de las reglas del usuario (`GEMINI.md`), a las que no
+  // deben competir. agy las guarda en la conversacion (medido en 1.5.25): `load` y `fork` las conservan y mandarlas otra vez
+  // las duplicaria. Por eso nunca viajan tambien por el `GEMINI.md` del puente.
   private openSession(conversationId: string | null): void {
-    const common = { cwd: this.requireLaunch().cwd, mcpServers: this.mcp.servers };
+    const launch = this.requireLaunch();
+    const common = { cwd: launch.cwd, mcpServers: this.mcp.servers };
     if (conversationId === null) {
       this.phase = 'opening';
-      this.request('session/new', common, 'new');
+      this.request('session/new', { ...common, ...systemPromptMeta(launch.projectInstructions) }, 'new');
       return;
     }
     this.phase = 'loading';
@@ -659,6 +666,11 @@ function sessionIdOf(result: unknown): string | null {
 
 function rejected(kind: string, detail: string): ErrorEvent {
   return { kind: 'error', localized: localized('events.agy.requestRejected', { kind, detail }) };
+}
+
+// `_meta` de `session/new` con el `append`; sin texto, nada (un `append` vacio no aporta y agy lo avisa en su log).
+function systemPromptMeta(instructions: string | null): { readonly _meta?: unknown } {
+  return instructions === null ? {} : { _meta: { antigravity: { systemPrompt: { append: instructions } } } };
 }
 
 function engineFailure(requestId: string, error: string): MageEvent {

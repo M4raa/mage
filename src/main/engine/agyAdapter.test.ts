@@ -291,6 +291,41 @@ describe('AgyAdapter: handshake y sesion', () => {
     expect(open).toMatchObject({ method: 'session/new', params: { cwd: '/proj', mcpServers: [] } });
   });
 
+  // Medido en 1.5.25: `_meta.antigravity.systemPrompt.append` llega al modelo (como instruccion de sistema, por debajo de las
+  // reglas del usuario) y agy lo guarda en la conversacion: `load` y `fork` lo conservan, y mandarlo otra vez lo duplicaria.
+  const APPEND = (text: string) => ({ antigravity: { systemPrompt: { append: text } } });
+
+  it('normalize_initializeWithProjectInstructions_sessionNewCarriesThemAsSystemPromptAppend', () => {
+    const open = initialized(new AgyAdapter(deps), { ...launch, projectInstructions: 'Eres experto en Python' });
+
+    expect(open).toMatchObject({ method: 'session/new', params: { cwd: '/proj', mcpServers: [], _meta: APPEND('Eres experto en Python') } });
+  });
+
+  it('normalize_initializeWithoutProjectInstructions_sessionNewHasNoMeta', () => {
+    expect(initialized(new AgyAdapter(deps)).params).not.toHaveProperty('_meta');
+  });
+
+  it('normalize_initializeWithBlankProjectInstructions_sessionNewHasNoMeta', () => {
+    expect(initialized(new AgyAdapter(deps), { ...launch, projectInstructions: '  \n' }).params).not.toHaveProperty('_meta');
+  });
+
+  it('normalize_initializeWithConversationAndProjectInstructions_sessionLoadDoesNotResendThem', () => {
+    const open = initialized(new AgyAdapter(deps), { ...launch, conversationId: 'conv-9', projectInstructions: 'Eres experto en Python' });
+
+    expect(open.method).toBe('session/load');
+    expect(open.params).not.toHaveProperty('_meta');
+  });
+
+  // Un `load` que falla abre una conversacion NUEVA: esa si lleva las instrucciones.
+  it('normalize_loadNotFoundWithProjectInstructions_newSessionCarriesThem', () => {
+    const local = new AgyAdapter(deps);
+    const load = initialized(local, { ...launch, conversationId: 'conv-9', projectInstructions: 'Eres experto en Python' });
+
+    fail(local, load.id, -32002, 'Session not found: conv-9');
+
+    expect(sent(local)).toEqual([expect.objectContaining({ method: 'session/new', params: expect.objectContaining({ _meta: APPEND('Eres experto en Python') }) })]);
+  });
+
   it('normalize_initializeWithConversationId_queuesSessionLoad', () => {
     const open = initialized(new AgyAdapter(deps), { ...launch, conversationId: 'conv-9' });
 
@@ -1066,15 +1101,16 @@ describe('AgyAdapter: puente de instrucciones', () => {
 
     profiled(bridge).buildSpawnPlan(launch);
 
-    expect(bridge).toHaveBeenCalledWith('mage-session-1', '/proj', PROFILE, undefined);
+    expect(bridge).toHaveBeenCalledWith('mage-session-1', '/proj', PROFILE);
   });
 
-  it('buildSpawnPlan_entregaLasReglasDelProyectoAlPuente', () => {
+  // Lo de Mage no compite con lo del usuario: el `GEMINI.md` del puente no lleva las instrucciones del proyecto de Mage.
+  it('buildSpawnPlan_instruccionesDeMage_noVanAlPuente', () => {
     const bridge = vi.fn(() => 'C:\\Temp\\mage-agy-instructions\\s1');
 
     profiled(bridge).buildSpawnPlan({ ...launch, projectInstructions: 'Eres experto en Python' });
 
-    expect(bridge).toHaveBeenCalledWith('mage-session-1', '/proj', PROFILE, 'Eres experto en Python');
+    expect(bridge).toHaveBeenCalledWith('mage-session-1', '/proj', PROFILE);
   });
 
   it('buildSpawnPlan_sinPerfilDeMage_noPuentea', () => {
