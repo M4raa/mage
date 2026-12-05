@@ -1108,8 +1108,8 @@ function buildAgyAdapter(): AgyAdapter {
 // «Siempre» en un permiso de agy: la linea exacta (o la regla `mcp(<servidor>/<herramienta>)`) va a los «Comandos de agy»
 // (Ajustes › Permisos). La guarda main y la
 // difunde a todas las ventanas, como `rememberCloseBehavior`: el renderer la adopta y la lista se ve al momento. Si no se
-// puede guardar, la pestaña ya la recuerda en su proceso; se registra el fallo para no perderlo.
-function rememberAgyCommand(command: string): void {
+// puede guardar devuelve false (la pestaña la recuerda aparte y lo avisa) y se registra el fallo.
+function rememberAgyCommand(command: string): boolean {
   try {
     const store = getSettingsStore();
     const current = store.load();
@@ -1117,8 +1117,10 @@ function rememberAgyCommand(command: string): void {
     store.save(next);
     // Con las marcas de clave, como `SettingsLoad`: el renderer sustituye sus ajustes por estos.
     windowManager.broadcast(SETTINGS_CHANGED_CHANNEL, withApiKeyFlags(next, getSecretStore()));
+    return true;
   } catch (err) {
     mainLog('error', 'No se pudo guardar «Siempre» en los comandos de agy', { error: renderForLog(localizedFromError(err)) });
+    return false;
   }
 }
 

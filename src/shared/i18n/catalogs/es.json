@@ -1415,6 +1415,7 @@
   "events.agent.exitGaveUp": "El proceso del agente terminó inesperadamente (code={code}, signal={signal}) y no se reintenta: el proceso murió {attempts} veces seguidas sin llegar a arrancar bien (último cierre: code={lastCode}, signal={lastSignal}){stderr}",
   "events.agent.resumeFailed": "No se pudo reanudar la sesión tras el cierre: {detail}",
   "events.agent.spawnFailed": "No se pudo arrancar el agente: {detail}",
+  "events.agy.alwaysNotSaved": "No se pudo guardar «Siempre» para {rule} en los permitidos de Gemini: esta pestaña no lo volverá a preguntar, pero las demás sí.",
   "events.agy.mcpCwdUnsupported": "El servidor MCP «{name}» no se carga en agy: declara una carpeta de trabajo ({cwd}) y agy no la admite por sesión.",
   "events.agy.requestRejected": "agy rechazó la petición ({kind}): {detail}",
   "events.agy.resumeFailed": "agy no pudo reanudar la conversación ({detail}): sigue en una conversación nueva.",

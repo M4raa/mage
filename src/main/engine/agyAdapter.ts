@@ -44,7 +44,8 @@ import type { AuthModel, EngineRequest, LaunchParams, PermissionRef, ProviderAda
 // Ciclo de un proceso: `initialize` -> `session/new` (o `session/load` en un relanzado, con el id que dio agy) ->
 // modelo, esfuerzo y modo (`load` devuelve el modelo al de por defecto, medido) -> los mensajes en cola, de uno en uno.
 //   - Permisos por los dialogos de Mage (`session/request_permission`). ACP solo ofrece «esta vez»: «esta sesion» la
-//     recuerda el adapter por comando exacto y «siempre» no se ofrece (lo duradero son los «Comandos de agy» del perfil).
+//     recuerda el adapter por comando exacto y «siempre» lo guarda main en los «Comandos de agy», que el adapter lee en
+//     cada peticion.
 //   - Interrumpir es `session/cancel`: el turno para y el proceso sigue vivo, con su conversacion.
 //   - Modelo, esfuerzo y modo se cambian en caliente.
 //   - Las imagenes van como bloques `image` del prompt (medido: contesta bien el color).
@@ -137,8 +138,8 @@ export interface AgyAdapterDeps {
   // aplica Mage porque agy por ACP no aplica las reglas del settings.json del perfil.
   readonly commandRules?: () => AgyCommandRules;
   // «Siempre» para esa linea exacta o esa regla `mcp(<servidor>/<herramienta>)`: main la guarda en los «Comandos de agy»
-  // y avisa a las ventanas.
-  readonly rememberAlwaysCommand?: (command: string) => void;
+  // y avisa a las ventanas. false = no se pudo guardar.
+  readonly rememberAlwaysCommand?: (command: string) => boolean;
 }
 
 // Entorno del hijo, los argumentos de su carpeta de cuenta y esa carpeta (undefined = la real del usuario, solo en tests).
@@ -188,6 +189,11 @@ export class AgyAdapter implements ProviderAdapter {
   private nextId = 0;
   private queuedPrompts: PromptBlock[][] = [];
   private readonly sessionAllowed = new Set<string>();
+  // «Siempre» que no se pudo guardar: regla -> si estaba en los permitidos guardados al fallar. Vale en esta pestaña hasta
+  // que eso cambie (la regla aparece o desaparece de los guardados); desde ahí mandan los guardados.
+  private readonly unsavedAlways = new Map<string, boolean>();
+  // Avisos que nacen al contestar una tarjeta (un `encode*` no emite eventos): salen con lo siguiente que llegue de agy.
+  private pendingNotices: MageEvent[] = [];
   private settingsSeeded = false;
   private mcpOmissionsNoticed = false;
   private model: string | null = null;
@@ -330,10 +336,20 @@ export class AgyAdapter implements ProviderAdapter {
     if (always && pending.alwaysRule === null) throw new Error(`La peticion de agy ${ref.requestId} no ofrece «siempre»`);
     const result = this.masked(() => permissionOutcome(pending.options, decision));
     this.pendingPermissions.delete(ref.requestId);
-    // «Siempre» vale también como «esta sesión»: la pestaña no vuelve a preguntar aunque no se pudiera guardar.
-    if (decision.behavior === 'allow' && decision.scope !== undefined && pending.key !== null) this.sessionAllowed.add(pending.key);
-    if (always && pending.alwaysRule !== null) this.deps.rememberAlwaysCommand?.(pending.alwaysRule);
+    // «Siempre» NO vale también como «esta sesión»: lo que lo permite son los «Comandos de agy» guardados, que se leen en
+    // cada petición, así que borrar la regla en Ajustes la revoca en el acto, también en esta pestaña.
+    if (decision.behavior === 'allow' && decision.scope !== undefined && !always && pending.key !== null) this.sessionAllowed.add(pending.key);
+    if (always && pending.alwaysRule !== null) this.rememberAlways(pending.alwaysRule);
     return { jsonrpc: '2.0', id: pending.rawId, result };
+  }
+
+  private rememberAlways(rule: string): void {
+    if (this.deps.rememberAlwaysCommand?.(rule) === true) {
+      this.unsavedAlways.delete(rule);
+      return;
+    }
+    this.unsavedAlways.set(rule, this.savedRules().allow.includes(rule));
+    this.pendingNotices.push({ kind: 'notice', localized: localized('events.agy.alwaysNotSaved', { rule }) });
   }
 
   // La especificacion de ACP pide contestar `cancelled` a lo pendiente al cancelar. Las tarjetas se cierran cuando llega
@@ -394,7 +410,7 @@ export class AgyAdapter implements ProviderAdapter {
   normalize(raw: unknown): MageEvent[] {
     const message = classifyRpcMessage(raw);
     if (message === null) return [];
-    const events = this.masked(() => this.dispatch(message));
+    const events = [...this.pendingNotices.splice(0), ...this.masked(() => this.dispatch(message))];
     return this.secrets.length === 0 ? events : events.map((event) => redactEventSecrets(event, this.secrets));
   }
 
@@ -612,24 +628,40 @@ export class AgyAdapter implements ProviderAdapter {
   }
 
   // La respuesta sin tarjeta, o null si hay que preguntar: lo denegado en los «Comandos de agy» se rechaza; lo permitido
-  // allí o en esta sesión, una lectura de las carpetas de Mage o una herramienta de Mage que solo lee, se permite. Sin la
-  // opción que toca en la petición de agy se pregunta.
+  // allí, un «Siempre» que no se pudo guardar, lo permitido en esta sesión, una lectura de las carpetas de Mage o una
+  // herramienta de Mage que solo lee, se permite. Sin la opción que toca en la petición de agy se pregunta.
   private answeredAlone(request: PermissionRequest, key: string | null, options: unknown): AcpPermissionOutcome | null {
-    const verdict = this.savedVerdict(request);
+    const rules = this.savedRules();
+    const verdict = this.savedVerdict(request, rules);
+    const unsaved = this.allowedUnsaved(request, rules); // siempre: es lo que ve si los guardados cambiaron
     if (verdict === 'deny') return rejectOnceOutcome(options);
-    const allowed = verdict === 'allow' || (key !== null && this.sessionAllowed.has(key)) || this.readsMageFolder(request)
+    const allowed = verdict === 'allow' || unsaved || (key !== null && this.sessionAllowed.has(key)) || this.readsMageFolder(request)
       || MAGE_READ_ONLY_ACP_TOOLS.has(request.toolName);
     return allowed ? allowOnceOutcome(options) : null;
   }
 
-  // Lo que dicen los «Comandos de agy» (leídos en cada petición: lo guardado desde otra pestaña vale ya): la línea exacta
-  // de un `Bash`, o la regla `mcp(<servidor>/<herramienta>)` (o `/*`) de una herramienta de un MCP de esta sesión.
-  private savedVerdict(request: PermissionRequest): AgyCommandVerdict | null {
-    const rules = (): AgyCommandRules => this.deps.commandRules?.() ?? EMPTY_AGY_COMMAND_RULES;
+  // Los «Comandos de agy» guardados, leídos en cada petición: lo guardado o borrado desde Ajustes u otra pestaña vale ya.
+  private savedRules(): AgyCommandRules {
+    return this.deps.commandRules?.() ?? EMPTY_AGY_COMMAND_RULES;
+  }
+
+  // Lo que dicen los «Comandos de agy»: la línea exacta de un `Bash`, o la regla `mcp(<servidor>/<herramienta>)` (o `/*`)
+  // de una herramienta de un MCP de esta sesión.
+  private savedVerdict(request: PermissionRequest, rules: AgyCommandRules): AgyCommandVerdict | null {
     const command = request.toolName === 'Bash' && typeof request.input.command === 'string' ? request.input.command : null;
-    if (command !== null) return commandVerdict(rules(), command);
+    if (command !== null) return commandVerdict(rules, command);
     const tool = this.sessionMcpToolOf(request.toolName);
-    return tool === null ? null : agyMcpRuleVerdict(rules(), tool);
+    return tool === null ? null : agyMcpRuleVerdict(rules, tool);
+  }
+
+  // Un «Siempre» sin guardar vale mientras su regla siga como estaba en los guardados al fallar; si cambió, se olvida.
+  private allowedUnsaved(request: PermissionRequest, rules: AgyCommandRules): boolean {
+    const rule = request.rule;
+    const wasAllowed = rule === undefined ? undefined : this.unsavedAlways.get(rule);
+    if (rule === undefined || wasAllowed === undefined) return false;
+    if (rules.allow.includes(rule) === wasAllowed) return true;
+    this.unsavedAlways.delete(rule);
+    return false;
   }
 
   // Lo que Mage pone en la carpeta de cuenta se lee sin preguntar: las skills copiadas (agySkillCopies.ts; usar una lee

@@ -1417,6 +1417,7 @@ export interface MessageValues {
   readonly "events.agent.exitGaveUp": { readonly "attempts": string | number; readonly "code": string | number; readonly "lastCode": string | number; readonly "lastSignal": string | number; readonly "signal": string | number; readonly "stderr": string | number };
   readonly "events.agent.resumeFailed": { readonly "detail": string | number };
   readonly "events.agent.spawnFailed": { readonly "detail": string | number };
+  readonly "events.agy.alwaysNotSaved": { readonly "rule": string | number };
   readonly "events.agy.mcpCwdUnsupported": { readonly "cwd": string | number; readonly "name": string | number };
   readonly "events.agy.requestRejected": { readonly "detail": string | number; readonly "kind": string | number };
   readonly "events.agy.resumeFailed": { readonly "detail": string | number };

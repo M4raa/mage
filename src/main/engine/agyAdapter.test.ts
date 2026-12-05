@@ -736,11 +736,12 @@ describe('AgyAdapter: permisos', () => {
     expect(other[0]).toMatchObject({ kind: 'permission_request', request: { requestId: 'agy-3' } });
   });
 
-  // «Siempre»: `allow_once` hacia agy, la linea exacta a los «Comandos de agy» (lo guarda main) y, en este proceso, la
-  // misma linea se contesta sola.
+  // «Siempre»: `allow_once` hacia agy y la linea exacta a los «Comandos de agy» (lo guarda main); desde ahi, la misma linea
+  // se contesta sola porque esta guardada.
   it('encodePermissionResponse_alwaysScope_allowsOnceRemembersCommandAndAutoAllowsIt', () => {
-    const remember = vi.fn();
-    const local = readyAdapter({ rememberAlwaysCommand: remember });
+    let allow: readonly string[] = [];
+    const remember = vi.fn((rule: string) => { allow = [...allow, rule]; return true; });
+    const local = readyAdapter({ rememberAlwaysCommand: remember, commandRules: () => ({ allow, deny: [] }) });
     const { request } = withPendingPermission(local);
 
     const response = local.encodePermissionResponse({ requestId: request.requestId, toolUseId: request.toolUseId }, { behavior: 'allow', scope: 'always' });
@@ -751,6 +752,46 @@ describe('AgyAdapter: permisos', () => {
     expect(remember).toHaveBeenCalledExactlyOnceWith('echo mage-acp-ok');
     expect(again).toEqual([]);
     expect(other[0]).toMatchObject({ kind: 'permission_request', request: { requestId: 'agy-3' } });
+  });
+
+  // «Siempre» no es tambien «esta sesion»: borrar la regla en Ajustes › Permisos la revoca en el acto, tambien en la
+  // pestaña que la creo (y tras relanzarla).
+  it('encodePermissionResponse_alwaysThenRuleDeletedInSettings_asksAgainInTheSameTab', () => {
+    let allow: readonly string[] = [];
+    const local = readyAdapter({ rememberAlwaysCommand: (rule) => { allow = [...allow, rule]; return true; }, commandRules: () => ({ allow, deny: [] }) });
+    const [card] = local.normalize(executePermission('1', { title: 'git push --force', args: { CommandLine: 'git push --force' } }));
+    if (card?.kind !== 'permission_request') throw new Error(`se esperaba permission_request, llego ${JSON.stringify(card)}`);
+    local.encodePermissionResponse({ requestId: card.request.requestId, toolUseId: card.request.toolUseId }, { behavior: 'allow', scope: 'always' });
+    expect(allow).toEqual(['git push --force']);
+
+    allow = [];
+    const again = local.normalize(executePermission('2', { title: 'git push --force', args: { CommandLine: 'git push --force' } }));
+    local.buildSpawnPlan(launch);
+    sent(local);
+    const relaunched = local.normalize(executePermission('3', { title: 'git push --force', args: { CommandLine: 'git push --force' } }));
+
+    expect(again[0]).toMatchObject({ kind: 'permission_request', request: { requestId: 'agy-2', input: { command: 'git push --force' } } });
+    expect(relaunched[0]).toMatchObject({ kind: 'permission_request', request: { requestId: 'agy-3' } });
+  });
+
+  // Si no se pudo guardar, la pestaña no vuelve a preguntar (lo dice una vez) mientras la regla no aparezca ni desaparezca
+  // de los guardados: en cuanto cambia, mandan los guardados.
+  it('encodePermissionResponse_alwaysNotSaved_thisTabAllowsItUntilTheSavedRulesChange', () => {
+    let allow: readonly string[] = [];
+    const local = readyAdapter({ rememberAlwaysCommand: () => false, commandRules: () => ({ allow, deny: [] }) });
+    const { request } = withPendingPermission(local);
+    local.encodePermissionResponse({ requestId: request.requestId, toolUseId: request.toolUseId }, { behavior: 'allow', scope: 'always' });
+
+    const again = local.normalize({ ...EXECUTE_PERMISSION, id: '2' });
+    const third = local.normalize({ ...EXECUTE_PERMISSION, id: '3' });
+    allow = ['echo mage-acp-ok'];
+    local.normalize({ ...EXECUTE_PERMISSION, id: '4' });
+    allow = [];
+    const afterChange = local.normalize({ ...EXECUTE_PERMISSION, id: '5' });
+
+    expect(again).toEqual([{ kind: 'notice', localized: { key: 'events.agy.alwaysNotSaved', values: { rule: 'echo mage-acp-ok' } } }]);
+    expect(third).toEqual([]);
+    expect(afterChange[0]).toMatchObject({ kind: 'permission_request', request: { requestId: 'agy-5' } });
   });
 
   // Main decide los alcances: pedir «siempre» para una peticion que no lo ofrece lanza y no pierde la peticion.
@@ -1425,9 +1466,23 @@ describe('AgyAdapter — herramientas del MCP de Mage', () => {
       expect(event?.kind === 'permission_request' ? event.request.rule : 'sin tarjeta').toBeUndefined();
     });
 
+    it('encodePermissionResponse_alwaysOnMcpToolThenRuleDeleted_asksAgain', () => {
+      let allow: readonly string[] = [];
+      const local = readyAdapter({ rememberAlwaysCommand: (rule) => { allow = [...allow, rule]; return true; }, commandRules: () => ({ allow, deny: [] }) }, withMcp([MAGE_SERVER, USER_SERVER]));
+      const [event] = local.normalize(mcpPermission('8', 'mcp_buscador_buscar'));
+      if (event?.kind !== 'permission_request') throw new Error(`se esperaba permission_request, llego ${JSON.stringify(event)}`);
+      local.encodePermissionResponse({ requestId: event.request.requestId, toolUseId: event.request.toolUseId }, { behavior: 'allow', scope: 'always' });
+
+      allow = [];
+      const again = local.normalize(mcpPermission('9', 'mcp_buscador_buscar'));
+
+      expect(again[0]).toMatchObject({ kind: 'permission_request', request: { rule: 'mcp(buscador/buscar)' } });
+    });
+
     it('encodePermissionResponse_alwaysOnMcpTool_allowsOnceRemembersRuleAndAutoAllowsIt', () => {
-      const remember = vi.fn();
-      const local = readyAdapter({ rememberAlwaysCommand: remember }, withMcp([MAGE_SERVER, USER_SERVER]));
+      let allow: readonly string[] = [];
+      const remember = vi.fn((rule: string) => { allow = [...allow, rule]; return true; });
+      const local = readyAdapter({ rememberAlwaysCommand: remember, commandRules: () => ({ allow, deny: [] }) }, withMcp([MAGE_SERVER, USER_SERVER]));
       const [event] = local.normalize(mcpPermission('8', 'mcp_buscador_buscar'));
       if (event?.kind !== 'permission_request') throw new Error(`se esperaba permission_request, llego ${JSON.stringify(event)}`);
 
