@@ -13,7 +13,8 @@ import { resolveImports, type ImportedFile, type ImportFs } from './claudeImport
 //     y del CODEX_HOME. NO lee CLAUDE.md, salvo con `-c project_doc_fallback_filenames=["CLAUDE.md"]`,
 //     y entonces solo en la carpeta que no tenga AGENTS.md;
 //   - agy: `GEMINI.md` Y `AGENTS.md` (los dos) del proyecto, y los globales `~/.gemini/{GEMINI,AGENTS}.md`
-//     y `~/.gemini/config/{GEMINI,AGENTS}.md`; `~/.gemini` es la carpeta de cuenta de Mage (`--gemini-dir`). No lee CLAUDE.md. En 1.5.24
+//     y `~/.gemini/config/{GEMINI,AGENTS}.md`; con `--gemini-dir` ese `~/.gemini` es la carpeta de cuenta de Mage, y los de
+//     la casa real del usuario los lleva el puente (`agyHomeInstructions`). No lee CLAUDE.md. En 1.5.24
 //     se re-midio que llegan el `~/.gemini/GEMINI.md` del perfil y el GEMINI.md de la carpeta de `--add-dir`.
 // El mecanismo de cada adapter (fallback y `developerInstructions` en codex, carpeta con `--add-dir` en
 // agy) esta en codexAdapter.ts y agyAdapter.ts; aqui solo se decide QUE se puentea.
@@ -65,10 +66,57 @@ export function codexBridgeSpec(codexHome: string): BridgeSpec {
   return { target: 'AGENTS.md', projectOwnFiles: own, userOwnPaths: own.map((name) => join(codexHome, name)) };
 }
 
-export function agyBridgeSpec(profileDir: string): BridgeSpec {
-  const own = ['GEMINI.md', 'AGENTS.md'];
-  const roots = [join(profileDir, '.gemini'), join(profileDir, '.gemini', 'config')];
-  return { target: 'GEMINI.md', projectOwnFiles: own, userOwnPaths: roots.flatMap((root) => own.map((name) => join(root, name))) };
+const AGY_OWN_FILES = ['GEMINI.md', 'AGENTS.md'] as const;
+
+// Los ficheros de instrucciones globales de agy bajo una casa (`<casa>/.gemini` y `<casa>/.gemini/config`), en el orden en que agy los lee.
+function agyGlobalPaths(home: string): readonly string[] {
+  const roots = [join(home, '.gemini'), join(home, '.gemini', 'config')];
+  return roots.flatMap((root) => AGY_OWN_FILES.map((name) => join(root, name)));
+}
+
+// `profileDir` es la carpeta de cuenta (`--gemini-dir`) y `realHome` la casa del usuario. Con la carpeta de cuenta agy lee
+// los globales de ella; los de la casa real los lleva el puente (`agyHomeInstructions`), y quien los tiene manda sobre el
+// CLAUDE.md global igual que si estuvieran en la carpeta de cuenta.
+export function agyBridgeSpec(profileDir: string, realHome: string): BridgeSpec {
+  return { target: 'GEMINI.md', projectOwnFiles: AGY_OWN_FILES, userOwnPaths: [...agyGlobalPaths(profileDir), ...agyGlobalPaths(realHome)] };
+}
+
+// Los GEMINI.md y AGENTS.md globales que agy leería en la casa REAL del usuario. Con `--gemini-dir` agy lee los de la
+// carpeta de cuenta y estos ya no le llegan solos: el puente se los pasa. Sin ninguno, nada.
+export function agyHomeInstructions(fs: BridgeFs, realHome: string): readonly BridgedFile[] {
+  if (realHome.trim().length === 0) throw new Error(`Casa del usuario vacia para las instrucciones globales de agy: ${JSON.stringify(realHome)}`);
+  // Sin `catch`: un fallo de lectura que no es "no existe" tiene que llegar al usuario.
+  const read = agyGlobalPaths(realHome).filter((path) => fs.exists(path)).map((path) => ({ scope: 'user' as const, path, content: fs.readFile(path) }));
+  return read.filter((file) => file.content.trim().length > 0);
+}
+
+export function agyHomeDocument(files: readonly BridgedFile[]): string {
+  if (files.length === 0) throw new Error('agyHomeDocument sin ficheros que pasar');
+  const sections = files.map((file) => `## ${file.path}\n\n${file.content.trim()}`);
+  const header = '# Instrucciones globales de agy del usuario\n\nMage te pasa los ficheros de instrucciones globales del usuario (los de su carpeta `.gemini`), que esta conversación no lee porque usa una carpeta de cuenta propia. Aplícalos igual.';
+  return `${header}\n\n${sections.join('\n\n')}\n`;
+}
+
+export interface AgyBridgeInput {
+  readonly cwd: string;
+  readonly claudeUserDir: string;
+  readonly profileDir: string; // carpeta de cuenta de la pestaña
+  readonly realHome: string;
+  readonly projectInstructions?: string | undefined;
+}
+
+// El GEMINI.md de una sesion de agy, o null si no hay nada que darle.
+// En el orden en que agy los aplica, el último gana: el global de agy del usuario, luego los CLAUDE.md puenteados y, por
+// último, las instrucciones propias de Mage para el proyecto.
+export function agyBridgeText(fs: BridgeFs, input: AgyBridgeInput): string | null {
+  const homeFiles = agyHomeInstructions(fs, input.realHome);
+  const claudeFiles = resolveBridge(fs, { cwd: input.cwd, claudeUserDir: input.claudeUserDir, spec: agyBridgeSpec(input.profileDir, input.realHome) });
+  const parts = [
+    homeFiles.length === 0 ? '' : agyHomeDocument(homeFiles),
+    claudeFiles.length === 0 ? '' : bridgeDocument(claudeFiles),
+    input.projectInstructions ?? '',
+  ].filter((part) => part.length > 0);
+  return parts.length === 0 ? null : parts.join('\n\n');
 }
 
 // Los dos candidatos, siempre en el mismo orden (proyecto primero), como InstructionsService.

@@ -2,6 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { join } from 'node:path';
 import {
   agyBridgeSpec,
+  agyBridgeText,
+  agyHomeDocument,
+  agyHomeInstructions,
   bridgeDocument,
   claudeGlobalInstructions,
   claudeGlobalSource,
@@ -30,7 +33,9 @@ const fsOf = (files: Readonly<Record<string, string>>): BridgeFs => ({
 });
 
 const codex = { cwd: CWD, claudeUserDir: CLAUDE_DIR, spec: codexBridgeSpec(CODEX_HOME) };
-const agy = { cwd: CWD, claudeUserDir: CLAUDE_DIR, spec: agyBridgeSpec(PROFILE) };
+const REAL_HOME = join('C:', 'Users', 'u');
+const REAL_GEMINI = join(REAL_HOME, '.gemini');
+const agy = { cwd: CWD, claudeUserDir: CLAUDE_DIR, spec: agyBridgeSpec(PROFILE, REAL_HOME) };
 
 describe('resolveBridge', () => {
   it('resolveBridge_soloClaudeMdEnProyectoYGlobal_puenteaLosDos', () => {
@@ -69,6 +74,13 @@ describe('resolveBridge', () => {
 
   it.each([join('.gemini', 'GEMINI.md'), join('.gemini', 'config', 'AGENTS.md')])('resolveBridge_agyConSuGlobal%s_noRecibeElGlobal', (own) => {
     const files = resolveBridge(fsOf({ [USER_CLAUDE]: '# U', [join(PROFILE, own)]: '# G' }), agy);
+
+    expect(files).toEqual([]);
+  });
+
+  // Con la casa real el global de agy es el del usuario: si lo tiene, manda el suyo y no se añade el de Claude.
+  it.each([join('.gemini', 'GEMINI.md'), join('.gemini', 'config', 'AGENTS.md')])('resolveBridge_agyConSuGlobalEnLaCasaReal%s_noRecibeElGlobalDeClaude', (own) => {
+    const files = resolveBridge(fsOf({ [USER_CLAUDE]: '# U', [join(REAL_HOME, own)]: '# G' }), agy);
 
     expect(files).toEqual([]);
   });
@@ -116,6 +128,99 @@ describe('bridgeDocument', () => {
 
   it('bridgeDocument_sinFicheros_lanza', () => {
     expect(() => bridgeDocument([])).toThrow('sin ficheros');
+  });
+});
+
+describe('agyHomeInstructions', () => {
+  it('agyHomeInstructions_conLosCuatroFicheros_losDevuelveEnElOrdenDeAgy', () => {
+    const paths = ['AGENTS.md', 'GEMINI.md'].flatMap((name) => [join(REAL_GEMINI, 'config', name), join(REAL_GEMINI, name)]);
+    const files = Object.fromEntries(paths.map((path) => [path, `# ${path}`]));
+
+    const found = agyHomeInstructions(fsOf(files), REAL_HOME);
+
+    expect(found.map((file) => file.path)).toEqual([
+      join(REAL_GEMINI, 'GEMINI.md'),
+      join(REAL_GEMINI, 'AGENTS.md'),
+      join(REAL_GEMINI, 'config', 'GEMINI.md'),
+      join(REAL_GEMINI, 'config', 'AGENTS.md'),
+    ]);
+    expect(found.every((file) => file.scope === 'user')).toBe(true);
+  });
+
+  it('agyHomeInstructions_soloGeminiMd_devuelveEse', () => {
+    const found = agyHomeInstructions(fsOf({ [join(REAL_GEMINI, 'GEMINI.md')]: '# G' }), REAL_HOME);
+
+    expect(found).toEqual([{ scope: 'user', path: join(REAL_GEMINI, 'GEMINI.md'), content: '# G' }]);
+  });
+
+  it.each([['vacio', ''], ['solo espacios', '  \n']])('agyHomeInstructions_fichero%s_noSeDevuelve', (_name, content) => {
+    expect(agyHomeInstructions(fsOf({ [join(REAL_GEMINI, 'GEMINI.md')]: content }), REAL_HOME)).toEqual([]);
+  });
+
+  it('agyHomeInstructions_sinNingunFichero_vacio', () => {
+    expect(agyHomeInstructions(fsOf({}), REAL_HOME)).toEqual([]);
+  });
+
+  it('agyHomeInstructions_casaVacia_lanzaConElValor', () => {
+    expect(() => agyHomeInstructions(fsOf({}), ' ')).toThrow('" "');
+  });
+});
+
+describe('agyHomeDocument', () => {
+  it('agyHomeDocument_dosFicheros_unaSeccionPorFicheroConSuRuta', () => {
+    const text = agyHomeDocument([
+      { scope: 'user', path: join(REAL_GEMINI, 'GEMINI.md'), content: '# G\n' },
+      { scope: 'user', path: join(REAL_GEMINI, 'AGENTS.md'), content: '# A' },
+    ]);
+
+    expect(text).toContain(`## ${join(REAL_GEMINI, 'GEMINI.md')}\n\n# G`);
+    expect(text).toContain(`## ${join(REAL_GEMINI, 'AGENTS.md')}\n\n# A`);
+    expect(text.indexOf('# G')).toBeLessThan(text.indexOf('# A'));
+  });
+
+  it('agyHomeDocument_sinFicheros_lanza', () => {
+    expect(() => agyHomeDocument([])).toThrow('sin ficheros');
+  });
+});
+
+describe('agyBridgeText', () => {
+  const input = { cwd: CWD, claudeUserDir: CLAUDE_DIR, profileDir: PROFILE, realHome: REAL_HOME };
+
+  it('agyBridgeText_conGeminiMdGlobalDelUsuario_loLleva', () => {
+    const text = agyBridgeText(fsOf({ [join(REAL_GEMINI, 'GEMINI.md')]: 'Responde siempre en castellano.' }), input);
+
+    expect(text).toContain('Responde siempre en castellano.');
+    expect(text).toContain(join(REAL_GEMINI, 'GEMINI.md'));
+  });
+
+  // El usuario sin GEMINI.md propio no recibe una sección vacía ni el aviso de que lo hay.
+  it('agyBridgeText_sinGeminiMdNiClaudeMd_null', () => {
+    expect(agyBridgeText(fsOf({}), input)).toBeNull();
+  });
+
+  it('agyBridgeText_soloClaudeMd_noLlevaLaSeccionDeAgy', () => {
+    const text = agyBridgeText(fsOf({ [PROJECT_CLAUDE]: '# P' }), input);
+
+    expect(text).toContain('# Instrucciones de CLAUDE.md');
+    expect(text).not.toContain('agy');
+  });
+
+  it('agyBridgeText_todoJunto_globalDeAgyLuegoClaudeLuegoLasDelProyectoDeMage', () => {
+    const text = agyBridgeText(fsOf({ [join(REAL_GEMINI, 'GEMINI.md')]: 'GLOBAL-AGY', [PROJECT_CLAUDE]: 'PUENTE-CLAUDE' }), { ...input, projectInstructions: 'PROYECTO-MAGE' }) ?? '';
+
+    expect(text.indexOf('GLOBAL-AGY')).toBeLessThan(text.indexOf('PUENTE-CLAUDE'));
+    expect(text.indexOf('PUENTE-CLAUDE')).toBeLessThan(text.indexOf('PROYECTO-MAGE'));
+  });
+
+  it('agyBridgeText_soloInstruccionesDeMage_lasLleva', () => {
+    expect(agyBridgeText(fsOf({}), { ...input, projectInstructions: 'PROYECTO-MAGE' })).toBe('PROYECTO-MAGE');
+  });
+
+  it('agyBridgeText_globalDeAgyYGlobalDeClaude_noMezclaElDeClaudeConElPropio', () => {
+    const text = agyBridgeText(fsOf({ [join(REAL_GEMINI, 'GEMINI.md')]: 'GLOBAL-AGY', [USER_CLAUDE]: 'GLOBAL-CLAUDE' }), input) ?? '';
+
+    expect(text).toContain('GLOBAL-AGY');
+    expect(text).not.toContain('GLOBAL-CLAUDE');
   });
 });
 

@@ -297,7 +297,7 @@ import { ArtifactThumbnails } from './artifacts/artifactThumbnails';
 import { ArtifactViewer, type WebSession } from './artifacts/artifactViewer';
 import { ARTIFACT_VIEWER_SESSION_ID } from '@shared/artifactLibrary';
 import { InstructionsService } from './instructions/instructionsService';
-import { agyBridgeSpec, bridgeDocument, claudeGlobalInstructions, codexBridgeSpec, resolveBridge, type BridgeFs, type BridgeSpec } from './instructions/instructionsBridge';
+import { agyBridgeSpec, agyBridgeText, claudeGlobalInstructions, codexBridgeSpec, resolveBridge, type BridgeFs, type BridgeSpec } from './instructions/instructionsBridge';
 import type { ImportFs } from './instructions/claudeImports';
 import { EffectiveSettingsService } from './config/effectiveSettingsService';
 import { ConversationIndexStore } from './state/conversationIndexStore';
@@ -1031,18 +1031,18 @@ function agyProfileFor(accountDir: string): string {
 // El fichero propio del CLI de una pestaña; null = el proveedor no lleva puente.
 function bridgeSpecFor(provider: string, accountDir: string): BridgeSpec | null {
   if (provider === CODEX_PROVIDER_ID) return codexBridgeSpec(codexHomeFor(accountDir));
-  if (provider === AGY_PROVIDER_ID) return agyBridgeSpec(agyProfileFor(accountDir));
+  if (provider === AGY_PROVIDER_ID) return agyBridgeSpec(agyProfileFor(accountDir), accountsHome());
   return null;
 }
 
 // GEMINI.md de una sesion de agy en una carpeta suya del temporal (nunca en el repo ni en el perfil). No se
 // barren: las limpia el SO con su temporal.
 function bridgeAgyInstructions(sessionId: string, cwd: string, profileDir: string, projectInstructions?: string): string | null {
-  const files = resolveBridge(instructionsFs, { cwd, claudeUserDir: claudeUserDir(), spec: agyBridgeSpec(profileDir) });
-  if (files.length === 0 && !projectInstructions) return null;
+  const text = agyBridgeText(instructionsFs, { cwd, claudeUserDir: claudeUserDir(), profileDir, realHome: accountsHome(), projectInstructions });
+  if (text === null) return null;
   const dir = join(tmpdir(), 'mage-agy-instructions', sessionId.replace(/[^A-Za-z0-9-]/g, '_'));
   mkdirSync(dir, { recursive: true });
-  writeFileSync(join(dir, 'GEMINI.md'), [files.length === 0 ? '' : bridgeDocument(files), projectInstructions ?? ''].filter(Boolean).join('\n\n'), 'utf8');
+  writeFileSync(join(dir, 'GEMINI.md'), text, 'utf8');
   return realpathSync.native(dir);
 }
 

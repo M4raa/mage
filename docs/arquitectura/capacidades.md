@@ -79,7 +79,9 @@ una skill desde las raíces conocidas y `uninstallSkill` borra las propias o las
 usuario después. Para una pestaña de Codex o agy delega en `instructionsBridge` › `inspectBridge`, el mismo
 cálculo que usa el lanzamiento, para que el Inspector diga lo que el agente recibe de verdad. En el
 lanzamiento, `src/main/index.ts` (`bridgeAgyInstructions`) escribe un `GEMINI.md` por sesión en una carpeta del
-temporal que se pasa a agy con `--add-dir`, y `codexAdapter` mete el `CLAUDE.md` global en
+temporal que se pasa a agy con `--add-dir` (su texto lo compone `agyBridgeText`: los `GEMINI.md`/`AGENTS.md` globales
+de la casa real del usuario, que `--gemini-dir` hace que agy no lea solo, los `CLAUDE.md` puenteados y las instrucciones
+del proyecto, en ese orden), y `codexAdapter` mete el `CLAUDE.md` global en
 `developerInstructions` y el de proyecto por el fallback de nombres de Codex. Ver [motor.md](motor.md).
 
 **Instrucciones globales en las cuentas alternativas de Claude.** El CLI lee el `CLAUDE.md` de SU carpeta de
