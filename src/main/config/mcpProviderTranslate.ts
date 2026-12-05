@@ -7,6 +7,7 @@ import {
   type ResolvedStdioServer,
 } from './mcpResolved';
 import { mergeClaudeSettings } from '@shared/externalActionAsk';
+import { localized, type LocalizedText } from '@shared/i18n/localizedText';
 import { MAGE_MCP_CALLER_ENV } from '../host/mcpCallers';
 
 // Traduccion del formato neutro (`mcpResolved.ts`) al de cada CLI. Pura. Lo medido que la sostiene esta en
@@ -307,6 +308,50 @@ function tomlArray(values: readonly string[]): string {
 
 function tomlInlineTable(pairs: readonly (readonly [string, string])[]): string {
   return `{${pairs.map(([key, value]) => `${tomlString(key)}=${tomlString(value)}`).join(',')}}`;
+}
+
+// --- agy por ACP: `mcpServers` de `session/new|load|resume|fork` ---
+
+export interface AcpNameValue {
+  readonly name: string;
+  readonly value: string;
+}
+
+export type AcpMcpServer =
+  | { readonly name: string; readonly command: string; readonly args: readonly string[]; readonly env: readonly AcpNameValue[] }
+  | { readonly type: 'http' | 'sse'; readonly name: string; readonly url: string; readonly headers: readonly AcpNameValue[] };
+
+export interface AcpMcpServers {
+  readonly servers: readonly AcpMcpServer[];
+  readonly omitted: readonly { readonly name: string; readonly reason: LocalizedText }[];
+}
+
+// Medido en agy 1.5.24: stdio con su `env` (agy arranca el servidor y le pide `tools/list` al crear la sesion), http
+// y sse. Los valores de la boveda van materializados: el mensaje viaja por el stdin de agy, no a disco ni a su linea
+// de comandos. ACP no tiene carpeta de trabajo para un stdio: uno que la declara se omite y se dice por que.
+export function toAcpMcpServers(servers: readonly ResolvedMcpServer[]): AcpMcpServers {
+  const translated: AcpMcpServer[] = [];
+  const omitted: { name: string; reason: LocalizedText }[] = [];
+  for (const server of servers) {
+    if (server.transport === 'stdio' && server.cwd !== null) {
+      omitted.push({ name: server.name, reason: localized('events.agy.mcpCwdUnsupported', { name: server.name, cwd: server.cwd }) });
+      continue;
+    }
+    translated.push(toAcpServer(server));
+  }
+  return { servers: translated, omitted };
+}
+
+function toAcpServer(server: ResolvedMcpServer): AcpMcpServer {
+  const plain = (text: string): string => materializeSecrets(text, server.secrets);
+  if (server.transport === 'stdio') {
+    return { name: server.name, command: plain(server.command), args: server.args.map(plain), env: nameValues(server.env, server.secrets) };
+  }
+  return { type: server.transport, name: server.name, url: plain(server.url), headers: nameValues(server.headers, server.secrets) };
+}
+
+function nameValues(values: Readonly<Record<string, string>>, secrets: Readonly<Record<string, string>>): AcpNameValue[] {
+  return Object.entries(plainValues(values, secrets)).map(([name, value]) => ({ name, value }));
 }
 
 // --- agy: entradas de su `mcp_config.json` (no tiene flag de sesion) ---

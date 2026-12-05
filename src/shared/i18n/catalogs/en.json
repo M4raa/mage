@@ -1426,6 +1426,7 @@
   "events.agent.exitGaveUp": "The agent process ended unexpectedly (code={code}, signal={signal}) and will not be retried: the process died {attempts} times in a row without starting properly (last exit: code={lastCode}, signal={lastSignal}){stderr}",
   "events.agent.resumeFailed": "Could not resume the session after it closed: {detail}",
   "events.agent.spawnFailed": "Could not start the agent: {detail}",
+  "events.agy.mcpCwdUnsupported": "The MCP server «{name}» is not loaded in agy: it declares a working folder ({cwd}) and agy does not accept one per session.",
   "events.agy.requestRejected": "agy rejected the request ({kind}): {detail}",
   "events.agy.resumeFailed": "agy could not resume the conversation ({detail}): continuing in a new conversation.",
   "events.agy.turnStopped": "agy stopped the turn before finishing it: {reason}",

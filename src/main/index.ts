@@ -8,7 +8,7 @@ import { readOnlyLockMessage } from '@shared/conversationLock';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { McpCallers } from './host/mcpCallers';
 import { codexHomeHasMageServer } from './mcpServer/registrationStatus';
-import { MAGE_MCP_OFF_NOTICE, mageMcpLaunch, mageMcpServer, withMageReadOnlyAllow } from './mcpServer/registration';
+import { MAGE_MCP_OFF_NOTICE, mageMcpLaunch, mageMcpServer, speaksMageMcp, withMageReadOnlyAllow } from './mcpServer/registration';
 import { McpRegistrationService, type McpRegistrationDeps } from './mcpServer/registrationService';
 import { DelegationLog } from './mcpServer/delegationLog';
 import { delegateChainOf } from './mcpServer/delegation';
@@ -695,7 +695,7 @@ function loadSharedLaunch(provider: string, accountDir: string, sessionId: strin
     mcpServers: withMageServer(servers, settings.mageMcpEnabled, caller.mageCaller),
     settingsFragment: family === 'claude' ? claudeSettingsFragment(withTaskDirectories(buildSettingsFragment(settingsCommon), launchingTaskExtras), settings.mageMcpEnabled && caller.mageCaller !== undefined) : buildSettingsFragment(settingsCommon),
     claudeAiConnectors: !settings.claudeAiConnectorsOff.includes(account),
-    // Apagado: el modelo lo sabe y avisa en vez de sustituirlo (solo Claude y Codex, los que hablan con `mage mcp`).
+    // Apagado: el modelo lo sabe y avisa en vez de sustituirlo (lo entregan Claude y Codex; agy aún no lo lee).
     ...(!settings.mageMcpEnabled && caller.mageCaller !== undefined ? { systemNotice: MAGE_MCP_OFF_NOTICE } : {}),
     // Inyectado, el servidor ya lleva la credencial en su `env`: el `env_vars` aparte de Codex lo pisaría.
     ...(settings.mageMcpEnabled && caller.mageCaller !== undefined ? { mageCaller: { ...caller.mageCaller, forwardToCodexMcp: false } } : caller),
@@ -708,7 +708,8 @@ function claudeSettingsFragment(fragment: Readonly<Record<string, unknown>> | nu
 }
 
 // El MCP de Mage va por el mismo camino que los demás MCP comunes, solo con sesión (hay credencial) y solo para
-// Claude y Codex; con el mismo nombre que uno común, gana el de Mage (es el que sabe hablar con este host).
+// los CLI que hablan con `mage mcp`; con el mismo nombre que uno común, gana el de Mage (es el que sabe hablar con
+// este host).
 function withMageServer(servers: readonly ResolvedMcpServer[], enabled: boolean, caller: SharedLaunchConfig['mageCaller']): readonly ResolvedMcpServer[] {
   if (!enabled || caller === undefined) return servers;
   const launch = mageMcpLaunch({
@@ -739,11 +740,11 @@ function withLibraryServers(servers: readonly ResolvedMcpServer[], family: strin
   return merged.servers;
 }
 
-// Solo Claude y Codex hablan con `mage mcp`; los demas proveedores no reciben credencial. Sin sesion (sondeos
-// de estado de MCP) no hay llamante: `sessionId` null da sin credencial.
+// Solo los CLI que hablan con `mage mcp` (speaksMageMcp) reciben credencial; el runtime propio no. Sin sesion
+// (sondeos de estado de MCP) no hay llamante: `sessionId` null da sin credencial.
 function mageCallerFor(provider: string, accountDir: string, sessionId: string | null): Pick<SharedLaunchConfig, 'mageCaller'> {
   if (sessionId === null) return {};
-  if (provider !== 'claude' && provider !== 'codex') return {};
+  if (!speaksMageMcp(provider)) return {};
   const codexHome = provider === 'codex' ? getProviderAccounts().find('codex', accountDir)?.home : undefined;
   const forwardToCodexMcp = codexHome !== undefined && codexHomeHasMageServer(codexHome, {
     exists: existsSync,

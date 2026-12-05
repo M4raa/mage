@@ -10,7 +10,7 @@ import { scrubAgentEnv } from '../os/agentEnv';
 import { codexShellExcludeArgs, codexUserShellExclude, toCodexOverrides } from '../config/mcpProviderTranslate';
 import { bridgeDocument, type BridgedFile } from '../instructions/instructionsBridge';
 import type { AuthModel, EngineRequest, LaunchParams, PermissionRef, ProviderAdapter, SpawnPlan, SteerEncoding } from './providerAdapter';
-import { describeRpcError, isRecord, redactEventSecrets } from './jsonRpc';
+import { describeRpcError, isRecord, MIN_MASKED_MCP_VALUE_LENGTH, redactEventSecrets } from './jsonRpc';
 import {
   approvalRequest,
   approvalResult,
@@ -102,10 +102,6 @@ function configuredProvider(result: unknown): string {
 // El `-c` pisa un `project_doc_fallback_filenames` que el usuario tenga en su config.toml, por eso solo se pasa cuando hay puente.
 const PROJECT_FALLBACK_ARGS: readonly string[] = ['-c', 'project_doc_fallback_filenames=["CLAUDE.md"]'];
 
-// Longitud mínima de un valor de `mcp.env` para enmascararlo. Uno más corto («1», «a») no es una credencial y
-// enmascararlo rompe ids y textos: parte cada UUID que contenga ese carácter.
-const MIN_ENV_SECRET_LENGTH = 8;
-
 const CLIENT_INFO = { name: 'mage', title: 'Mage', version: '0.1.2' } as const;
 // `on-request`: el modelo pide aprobacion cuando sale del sandbox (medido: en una carpeta sin confianza
 // el sandbox queda en solo lectura, asi que escribir pide permiso).
@@ -172,7 +168,7 @@ export class CodexAdapter implements ProviderAdapter {
     const mcp = toCodexOverrides(params.shared?.mcpServers ?? []);
     const caller = params.shared?.mageCaller;
     // La clave de API y la credencial se enmascaran siempre; de `mcp.env` solo los valores largos.
-    const envSecrets = Object.values(mcp.env).filter((value) => value.length >= MIN_ENV_SECRET_LENGTH);
+    const envSecrets = Object.values(mcp.env).filter((value) => value.length >= MIN_MASKED_MCP_VALUE_LENGTH);
     this.secrets = [...new Set([this.apiKey ?? '', caller?.credential ?? '', ...envSecrets].filter((value) => value.length > 0))];
     const bridged = this.deps.resolveInstructions?.(params.cwd, account?.home ?? null) ?? [];
     const userFiles = bridged.filter((file) => file.scope === 'user');
