@@ -38,13 +38,36 @@ const REAL_GEMINI = join(REAL_HOME, '.gemini');
 const agy = { cwd: CWD, claudeUserDir: CLAUDE_DIR, spec: agyBridgeSpec() };
 
 describe('resolveBridge', () => {
-  it('resolveBridge_soloClaudeMdEnProyectoYGlobal_puenteaLosDos', () => {
-    const files = resolveBridge(fsOf({ [PROJECT_CLAUDE]: '# P', [USER_CLAUDE]: '# U' }), codex);
+  // Lo global va primero y lo del proyecto después: ante un conflicto gana lo más específico, como en Claude.
+  it.each([
+    ['codex', codex],
+    ['agy', agy],
+  ])('resolveBridge_soloClaudeMdEnProyectoYGlobal_%s_puenteaLosDosConElGlobalPrimero', (_cli, input) => {
+    const files = resolveBridge(fsOf({ [PROJECT_CLAUDE]: '# P', [USER_CLAUDE]: '# U' }), input);
 
     expect(files).toEqual([
-      { scope: 'project', path: PROJECT_CLAUDE, content: '# P' },
       { scope: 'user', path: USER_CLAUDE, content: '# U' },
+      { scope: 'project', path: PROJECT_CLAUDE, content: '# P' },
     ]);
+  });
+
+  it.each([
+    ['codex', codex],
+    ['agy', agy],
+  ])('inspectBridge_%s_enseñaElGlobalAntesQueElProyecto', (_cli, input) => {
+    const candidates = inspectBridge(fsOf({ [PROJECT_CLAUDE]: '# P', [USER_CLAUDE]: '# U' }), input);
+
+    expect(candidates.map((candidate) => candidate.scope)).toEqual(['user', 'project']);
+  });
+
+  it.each([
+    ['codex', codex],
+    ['agy', agy],
+  ])('bridgeDocument_%sConProyectoYGlobal_laSeccionDelGlobalVaAntes', (_cli, input) => {
+    const text = bridgeDocument(resolveBridge(fsOf({ [PROJECT_CLAUDE]: 'DEL-PROYECTO', [USER_CLAUDE]: 'DEL-USUARIO' }), input));
+
+    expect(text.indexOf('DEL-USUARIO')).toBeGreaterThan(-1);
+    expect(text.indexOf('DEL-USUARIO')).toBeLessThan(text.indexOf('DEL-PROYECTO'));
   });
 
   it('resolveBridge_proyectoConAgentsMd_codexNoRecibeElDelProyecto', () => {
@@ -86,7 +109,7 @@ describe('resolveBridge', () => {
   });
 
   it('inspectBridge_agyConGeminiMdGlobal_elGlobalDeClaudeNoTieneFicheroPropio', () => {
-    const [, user] = inspectBridge(fsOf({ [USER_CLAUDE]: '# U', [join(REAL_GEMINI, 'GEMINI.md')]: '# G' }), agy);
+    const [user] = inspectBridge(fsOf({ [USER_CLAUDE]: '# U', [join(REAL_GEMINI, 'GEMINI.md')]: '# G' }), agy);
 
     expect(user?.ownFile).toBeNull();
   });
@@ -114,7 +137,7 @@ describe('resolveBridge', () => {
   it('inspectBridge_conFicheroPropio_loDevuelveEnOwnFile', () => {
     const own = join(CWD, 'AGENTS.md');
 
-    const [project] = inspectBridge(fsOf({ [PROJECT_CLAUDE]: '# P', [own]: '# A' }), codex);
+    const [, project] = inspectBridge(fsOf({ [PROJECT_CLAUDE]: '# P', [own]: '# A' }), codex);
 
     expect(project).toEqual({ scope: 'project', path: PROJECT_CLAUDE, content: '# P', ownFile: own });
   });
@@ -216,6 +239,28 @@ describe('agyBridgeText', () => {
 
     expect(text.indexOf('GLOBAL-AGY')).toBeLessThan(text.indexOf('PUENTE-CLAUDE'));
     expect(text.indexOf('PUENTE-CLAUDE')).toBeLessThan(text.indexOf('PROYECTO-MAGE'));
+  });
+
+  // El último gana ante un conflicto: el global de agy, el global de Claude, el del proyecto y por último lo de Mage.
+  it('agyBridgeText_todosLosOrigenes_globalesPrimeroYElProyectoDespues', () => {
+    const files = {
+      [join(REAL_GEMINI, 'GEMINI.md')]: 'GLOBAL-AGY',
+      [USER_CLAUDE]: 'GLOBAL-CLAUDE',
+      [PROJECT_CLAUDE]: 'PROYECTO-CLAUDE',
+    };
+
+    const text = agyBridgeText(fsOf(files), { ...input, projectInstructions: 'PROYECTO-MAGE' }) ?? '';
+
+    const order = ['GLOBAL-AGY', 'GLOBAL-CLAUDE', 'PROYECTO-CLAUDE', 'PROYECTO-MAGE'].map((marker) => text.indexOf(marker));
+    expect(order.every((position) => position >= 0)).toBe(true);
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
+  });
+
+  it('agyBridgeText_claudeMdGlobalYDelProyecto_elGlobalVaAntes', () => {
+    const text = agyBridgeText(fsOf({ [USER_CLAUDE]: 'GLOBAL-CLAUDE', [PROJECT_CLAUDE]: 'PROYECTO-CLAUDE' }), input) ?? '';
+
+    expect(text.indexOf('GLOBAL-CLAUDE')).toBeGreaterThan(-1);
+    expect(text.indexOf('GLOBAL-CLAUDE')).toBeLessThan(text.indexOf('PROYECTO-CLAUDE'));
   });
 
   it('agyBridgeText_soloInstruccionesDeMage_lasLleva', () => {

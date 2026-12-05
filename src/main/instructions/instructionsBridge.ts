@@ -107,7 +107,8 @@ export interface AgyBridgeInput {
 
 // El GEMINI.md de una sesion de agy, o null si no hay nada que darle.
 // En el orden en que agy los aplica, el último gana: el global de agy del usuario, luego los CLAUDE.md puenteados (el global
-// del usuario además del de agy, no en su lugar) y, por último, las instrucciones propias de Mage para el proyecto.
+// del usuario además del de agy, no en su lugar, y antes que el del proyecto) y, por último, las instrucciones propias de Mage
+// para el proyecto.
 export function agyBridgeText(fs: BridgeFs, input: AgyBridgeInput): string | null {
   const homeFiles = agyHomeInstructions(fs, input.realHome);
   const claudeFiles = withoutRepeatedGlobals(resolveBridge(fs, { cwd: input.cwd, claudeUserDir: input.claudeUserDir, spec: agyBridgeSpec() }), homeFiles);
@@ -126,13 +127,15 @@ function withoutRepeatedGlobals(files: readonly BridgedFile[], agyGlobals: reado
   return files.filter((file) => file.scope !== 'user' || !agyTexts.has(file.content.trim()));
 }
 
-// Los dos candidatos, siempre en el mismo orden (proyecto primero), como InstructionsService.
+// Los dos candidatos, siempre en el mismo orden: el global primero y el del proyecto después. El CLI aplica lo último ante
+// un conflicto, y en uno entre una instrucción global y otra del proyecto debe ganar la del proyecto (más específica),
+// como en Claude. Es el orden del documento que recibe el agente y el que enseña el Inspector.
 export function inspectBridge(fs: BridgeFs, input: BridgeInput): readonly BridgeCandidate[] {
   if (input.cwd.trim().length === 0) throw new Error(`Carpeta de trabajo vacia para el puente de instrucciones: ${JSON.stringify(input.cwd)}`);
   const projectOwn = input.spec.projectOwnFiles.map((name) => join(input.cwd, name));
   return [
-    candidate(fs, 'project', join(input.cwd, CLAUDE_INSTRUCTIONS_FILE), projectOwn),
     candidate(fs, 'user', join(input.claudeUserDir, CLAUDE_INSTRUCTIONS_FILE), input.spec.userOwnPaths),
+    candidate(fs, 'project', join(input.cwd, CLAUDE_INSTRUCTIONS_FILE), projectOwn),
   ];
 }
 

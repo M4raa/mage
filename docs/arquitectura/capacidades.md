@@ -75,9 +75,11 @@ una skill desde las raíces conocidas y `uninstallSkill` borra las propias o las
 
 **Plugins y hooks por proveedor.** Los formatos de Claude, Codex y agy no son compatibles, así que cada proveedor enseña SOLO lo suyo, en su formato, y Mage no copia ni traduce nada entre ellos ni instala, activa o quita nada de Codex o agy (la sección dice con qué comando se gestionan). Claude sigue como siempre (`capabilitiesOverview`, `installed_plugins.json`, `settings.json`). Para una cuenta de Codex o agy, `ProviderCapabilitiesService` hace dos cosas: `plugins` lanza `plugin list --json` con el entorno saneado y SIN ninguna clave (`plugin list` no habla con un modelo) y `hooks` lee el `hooks.json` del proveedor. Cada proveedor se lanza con SU carpeta: Codex con el `CODEX_HOME` de la cuenta (`runNativeCommand`, el mismo que los comandos nativos) y agy con el perfil de la cuenta como `USERPROFILE`, que es como agy resuelve su casa, y el `HOME` real para que git encuentre su configuración. En Ajustes, Plugins y la pestaña Hooks de «Hooks y permisos» pintan un grupo por proveedor (`ProviderCapabilityGroups.tsx`): con «Todos» salen uno debajo de otro, con el filtro por proveedor ([interfaz-paneles.md](interfaz-paneles.md)) sale solo el elegido y con «Otros», el aviso de que no hay nada.
 
-**Instrucciones y puente.** `InstructionsService` › `read` devuelve siempre dos ficheros, proyecto primero y
-usuario después. Para una pestaña de Codex o agy delega en `instructionsBridge` › `inspectBridge`, el mismo
-cálculo que usa el lanzamiento, para que el Inspector diga lo que el agente recibe de verdad. En el
+**Instrucciones y puente.** `InstructionsService` › `read` devuelve siempre dos ficheros. Para Claude, proyecto
+primero y usuario después. Para una pestaña de Codex o agy delega en `instructionsBridge` › `inspectBridge`, el mismo
+cálculo que usa el lanzamiento, para que el Inspector diga lo que el agente recibe de verdad, y ahí el orden es el
+contrario: **el global primero y el del proyecto después**. El CLI aplica lo último ante un conflicto, y entre una
+instrucción global y otra del proyecto debe ganar la del proyecto (más específica), como en Claude. En el
 lanzamiento, `src/main/index.ts` (`bridgeAgyInstructions`) escribe un `GEMINI.md` por sesión en una carpeta del
 temporal que se pasa a agy con `--add-dir` (su texto lo compone `agyBridgeText`: los `GEMINI.md`/`AGENTS.md` globales
 de la casa real del usuario, que `--gemini-dir` hace que agy no lea solo, los `CLAUDE.md` puenteados y las instrucciones
