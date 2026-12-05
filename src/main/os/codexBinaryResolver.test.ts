@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { UserFacingError } from '@shared/i18n/localizedText';
-import { codexCommandName, codexSpawnCommand, findCodexBinary, resolveCodexBinary, type CodexResolverDeps } from './codexBinaryResolver';
+import { codexCommandName, codexResolverDeps, codexSpawnCommand, findCodexBinary, resolveCodexBinary, type CodexResolverDeps } from './codexBinaryResolver';
 
 // Mismo contrato que los resolutores de Claude y `agy`: override -> candidato por SO -> PATH -> null.
 // El `null` importa tanto como el hallazgo: es lo que decide que Proveedores NO liste Codex.
@@ -14,6 +14,36 @@ const WIN: CodexResolverDeps = {
 };
 
 const POSIX: CodexResolverDeps = { ...WIN, platform: 'linux', homedir: '/home/quien', localAppData: undefined };
+
+describe('codexResolverDeps', () => {
+  // Variable de prueba: solo sin empaquetar; instalada, ni un binario ni un script cambian el Codex que se lanza.
+  it.each([
+    [false, 'D:\\mio\\codex.exe'],
+    [true, undefined],
+  ])('codexResolverDeps_empaquetada_%s_mageCodexBin', (isPackaged, expected) => {
+    expect(codexResolverDeps(isPackaged, { MAGE_CODEX_BIN: 'D:\\mio\\codex.exe' }).binOverride).toBe(expected);
+  });
+
+  it('codexSpawnCommand_exeEmpaquetadoSinResolver_noUsaLaVariable', () => {
+    vi.stubEnv('MAGE_CODEX_BIN', 'D:\\mio\\codex.exe');
+    try {
+      const run = (): string => codexSpawnCommand(['app-server'], { isPackaged: true, execPath: 'electron.exe', log: vi.fn() }).command;
+
+      expect(safeCommand(run)).not.toBe('D:\\mio\\codex.exe');
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+});
+
+// El comando que se lanzaría, o el error si no hay Codex instalado en esta máquina: en los dos casos no es la variable.
+function safeCommand(run: () => string): string {
+  try {
+    return run();
+  } catch (error) {
+    return String(error);
+  }
+}
 
 describe('codexCommandName', () => {
   it('win32_devuelveElExe', () => {

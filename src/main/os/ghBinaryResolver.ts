@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { platform } from 'node:os';
 import { join } from 'node:path';
-import { firstExistingPath } from './agentBinaryResolver';
+import { firstExistingPath, testBinOverride } from './agentBinaryResolver';
 import { isCommandOnPath } from './commandOnPath';
 
 // Localizacion del binario `gh` (GitHub CLI); `null` cuando no esta, que decide el aviso «instala gh».
@@ -25,7 +25,7 @@ export function ghCommandName(osPlatform: NodeJS.Platform): string {
 }
 
 // Prioridad: override -> candidatos por SO -> comando en el PATH -> null.
-export function findGhBinary(deps: GhResolverDeps = defaultGhDeps()): string | null {
+export function findGhBinary(deps: GhResolverDeps): string | null {
   if (deps.binOverride !== undefined && deps.binOverride.length > 0) return deps.binOverride;
   const found = firstExistingPath(platformCandidates(deps), deps.fileExists);
   if (found !== null) return found;
@@ -41,13 +41,14 @@ function platformCandidates(deps: GhResolverDeps): readonly string[] {
   return candidates;
 }
 
-function defaultGhDeps(): GhResolverDeps {
+// El entorno real; MAGE_GH_BIN solo sin empaquetar (`testBinOverride`).
+export function ghResolverDeps(isPackaged: boolean, env: NodeJS.ProcessEnv = process.env): GhResolverDeps {
   return {
     platform: platform(),
     fileExists: existsSync,
     commandInPath: isCommandOnPath,
-    binOverride: process.env.MAGE_GH_BIN,
-    programFiles: process.env.ProgramFiles,
-    localAppData: process.env.LOCALAPPDATA,
+    binOverride: testBinOverride(isPackaged, env.MAGE_GH_BIN),
+    programFiles: env.ProgramFiles,
+    localAppData: env.LOCALAPPDATA,
   };
 }

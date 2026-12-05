@@ -29,7 +29,9 @@ async function build() {
     "export * from './src/main/capabilities/nativeCommands.ts';",
     "export * from './src/main/capabilities/nativeRunner.ts';",
     "export * from './src/main/capabilities/overview/pluginFiles.ts';",
-    "export { resolveClaudeBinary } from './src/main/os/claudeBinaryResolver.ts';",
+    // Un spike corre sin empaquetar: vale MAGE_CLAUDE_BIN.
+    "import { claudeResolverDeps, resolveClaudeBinary as claudeWith } from './src/main/os/claudeBinaryResolver.ts';",
+    'export const resolveClaudeBinary = () => claudeWith(claudeResolverDeps(false));',
   ].join(' ');
   await esbuild.build({
     stdin: { contents, resolveDir: repo, loader: 'ts' },

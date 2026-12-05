@@ -3,7 +3,7 @@ import { homedir, platform } from 'node:os';
 import { win32 } from 'node:path';
 import { localized, UserFacingError } from '@shared/i18n/localizedText';
 import type { LogFn } from '../debug/logBus';
-import { firstExistingPath, spawnWithScriptOverride, type AgentSpawnCommand } from './agentBinaryResolver';
+import { firstExistingPath, spawnWithScriptOverride, testBinOverride, type AgentSpawnCommand } from './agentBinaryResolver';
 import { isCommandOnPath } from './commandOnPath';
 
 // Localizacion del binario `agy` (CLI de Antigravity). A diferencia de Claude, `agy` no tiene shims .cmd y su
@@ -79,15 +79,14 @@ function platformCandidates(deps: AgyResolverDeps): readonly string[] {
   return candidates;
 }
 
-// El entorno real. MAGE_AGY_BIN es una variable de prueba y, como las demás, solo vale sin empaquetar: con la app instalada
-// se ignora y una variable de entorno nunca cambia el agy que lanza Mage (ni para la cuota, el login o borrar).
+// El entorno real; MAGE_AGY_BIN solo sin empaquetar (`testBinOverride`).
 export function agyResolverDeps(isPackaged: boolean, env: NodeJS.ProcessEnv = process.env): AgyResolverDeps {
   return {
     platform: platform(),
     homedir: homedir(),
     fileExists: existsSync,
     commandInPath: isCommandOnPath,
-    binOverride: isPackaged ? undefined : env.MAGE_AGY_BIN,
+    binOverride: testBinOverride(isPackaged, env.MAGE_AGY_BIN),
     localAppData: env.LOCALAPPDATA,
   };
 }

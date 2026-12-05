@@ -195,7 +195,7 @@ import {
   probePermissionModes,
   type PermissionModesByProvider,
 } from './engine/permissionModes';
-import { codexSpawnCommand, findCodexBinary, type CodexSpawnCommand } from './os/codexBinaryResolver';
+import { codexResolverDeps, codexSpawnCommand, findCodexBinary, type CodexSpawnCommand } from './os/codexBinaryResolver';
 import { agyResolverDeps, agySpawnCommand, resolveAgyBinary } from './os/agyBinaryResolver';
 import { ProviderAccountService } from './accounts/providerAccounts';
 import { CodexLoginService, type CodexLoginResult } from './accounts/codexLoginService';
@@ -266,7 +266,7 @@ import { writeCredentials } from './accounts/credentialsStore';
 import { TokenRefreshService } from './accounts/tokenRefreshService';
 import { parseStoredOauth } from './accounts/oauthFlow';
 import { defaultLinkDeps, LinkService } from './os/linkService';
-import { resolveClaudeBinary } from './os/claudeBinaryResolver';
+import { claudeResolverDeps, resolveClaudeBinary } from './os/claudeBinaryResolver';
 import { scrubAgentEnv, TEST_ANTHROPIC_BASE_URL_ENV, TEST_VOICE_URL_ENV } from './os/agentEnv';
 import { OpenWithService } from './os/openWithService';
 import { buildJumpListCategories, parseJumpListArgs } from './os/jumpList';
@@ -366,7 +366,7 @@ import {
 import { expiredScratchDirs, SWEEP_INTERVAL_MS } from './state/scratchRetention';
 import { ThinkingBuffer, ThinkingStore } from './state/thinkingStore';
 import { isTrusted, readCliTrustedFolders } from './os/workspaceTrust';
-import { findGitBinary } from './os/gitBinaryResolver';
+import { findGitBinary, gitResolverDeps } from './os/gitBinaryResolver';
 import { resolveShell } from './os/shellResolver';
 import { execCapturingStdout } from './os/execCapture';
 import { createGitService, findRepoRootWith, type GitRunner, type GitService } from './git/gitService';
@@ -374,7 +374,7 @@ import { createGitActions, parseGitAction, type GitActions } from './git/gitActi
 import { parseFileDiffMode, parseOrigPath } from './git/gitParse';
 import type { GitActionParams, GitCommit, GitFileDiff, GitFileDiffParams, GitParams, GitRefs, GitSnapshot } from '@shared/git';
 import type { GhAutoMergeParams, GhRunActionParams, GhRunsParams, GhRunsSnapshot, GhSnapshot, GhWatchParams } from '@shared/gh';
-import { findGhBinary } from './os/ghBinaryResolver';
+import { findGhBinary, ghResolverDeps } from './os/ghBinaryResolver';
 import { createGhService, type GhRunner, type GhService } from './gh/ghService';
 import { PrMonitor } from './gh/prMonitor';
 import { migrateTabPr, PrCatalogStore } from './gh/prCatalogStore';
@@ -439,6 +439,11 @@ const AGY_PROBE_TTL_MS = 60_000;
 
 // Desarrollo (sin empaquetar): habilita la ventana de debug y una CSP relajada para HMR.
 const isDev = !app.isPackaged;
+// Binarios de los CLI que lanza main: las variables MAGE_<CLI>_BIN solo valen sin empaquetar (`testBinOverride`).
+const claudeBinaryPath = (): string => resolveClaudeBinary(claudeResolverDeps(app.isPackaged));
+const codexBinaryPath = (): string | null => findCodexBinary(codexResolverDeps(app.isPackaged));
+const gitBinaryPath = (): string | null => findGitBinary(gitResolverDeps(app.isPackaged));
+const ghBinaryPath = (): string | null => findGhBinary(ghResolverDeps(app.isPackaged));
 const preloadPath = join(currentDir, '../preload/index.cjs');
 const rendererDir = join(currentDir, '../renderer');
 
@@ -878,7 +883,7 @@ function runtimeEnv(): RuntimeEnv {
         fileExists: existsSync,
         commandInPath: isCommandOnPath,
         programFiles: process.env.ProgramFiles,
-        gitBinary: findGitBinary(),
+        gitBinary: gitBinaryPath(),
         envShell: process.env.SHELL,
       }),
     spawn: (command, args, options) => spawn(command, [...args], options),
@@ -1257,7 +1262,7 @@ function loadPermissionModes(): Promise<PermissionModesByProvider> {
   if (process.env.MAGE_SKIP_MODEL_PROBE === '1') return Promise.resolve({ claude: null, codex: null });
   permissionModesPromise ??= probePermissionModes({
     runClaudeOracle: async () => {
-      const result = await runCliCapture(resolveClaudeBinary(), ['-p', '--permission-mode', PERMISSION_MODE_ORACLE_VALUE], scrubAgentEnv(process.env));
+      const result = await runCliCapture(claudeBinaryPath(), ['-p', '--permission-mode', PERMISSION_MODE_ORACLE_VALUE], scrubAgentEnv(process.env));
       return result?.output ?? null;
     },
     readCodexProfiles: () => readCodexPermissionProfiles(),
@@ -1282,7 +1287,7 @@ function codexSpawn(args: readonly string[]): CodexSpawnCommand {
 // `permissionProfile/list` de un app-server de codex con un CODEX_HOME de Mage (nunca el del usuario):
 // los perfiles integrados no dependen de la cuenta (medido sin cuenta). null si no hay codex o no contesta.
 async function readCodexPermissionProfiles(): Promise<unknown> {
-  if (findCodexBinary() === null) return null;
+  if (codexBinaryPath() === null) return null;
   const home = join(app.getPath('userData'), 'codex-probe');
   mkdirSync(home, { recursive: true });
   const codex = codexSpawn(['app-server']);
@@ -1561,7 +1566,7 @@ function cliLoginEnv(configDir: string): NodeJS.ProcessEnv {
 
 function spawnCliLogin(configDir: string, email: string | null): CliLoginProcess {
   const args = [...cliLogin.loginArgs, ...(email === null ? [] : ['--email', email])];
-  const child = spawn(resolveClaudeBinary(), args, {
+  const child = spawn(claudeBinaryPath(), args, {
     env: cliLoginEnv(configDir),
     stdio: ['pipe', 'pipe', 'pipe'],
     windowsHide: true,
@@ -1589,7 +1594,7 @@ function spawnCliLogin(configDir: string, email: string | null): CliLoginProcess
 // Nunca lanza hacia fuera: una salida vacia significa «no se sabe» y el servicio la trata como fallo explicito.
 function readCliAuthStatus(configDir: string): Promise<string> {
   return new Promise((resolve) => {
-    const child = spawn(resolveClaudeBinary(), ['auth', 'status', '--json'], {
+    const child = spawn(claudeBinaryPath(), ['auth', 'status', '--json'], {
       env: cliLoginEnv(configDir),
       stdio: ['ignore', 'pipe', 'ignore'],
       windowsHide: true,
@@ -1624,7 +1629,7 @@ const usageService = new UsageService({
     // Getter, no valor: `claudeUserAgent()` hace un `execFileSync` del binario (27-39 ms medidos) y no debe
     // evaluarse al construir el servicio, antes de `whenReady`.
     get userAgent() {
-      return claudeUserAgent();
+      return claudeUserAgent(claudeBinaryPath);
     },
   // Un 401 (sesion caducada) no falla: se intenta renovar una vez y, si no cuaja, se sirve el ultimo uso conocido;
   // se deja traza porque esa degradacion explica un panel que no se actualiza.
@@ -1639,7 +1644,7 @@ const frameClient = new FrameClient({
   readAccessToken: (configDir) => readAccessToken(configDir),
   refreshSession: isDev ? undefined : (configDir) => tokenRefreshService.refresh(configDir),
   get cliVersion() {
-    return resolveClaudeVersion();
+    return resolveClaudeVersion(claudeBinaryPath);
   },
   sessionId: randomUUID(),
 });
@@ -1673,7 +1678,7 @@ const voiceService = new VoiceService({
   readOauthExpiry: (configDir) => readOauthBlock(configDir)?.expiresAt ?? null,
   // Dev no añade otro renovador de Mage a los tokens de HOME compartidos con la instalada.
   refreshSession: isDev ? undefined : (configDir) => tokenRefreshService.refresh(configDir),
-  cliVersion: () => resolveClaudeVersion(),
+  cliVersion: () => resolveClaudeVersion(claudeBinaryPath),
   uiLanguage: () => getUiLanguageService().current().language,
   ensureMicrophoneAccess: () => ensureMicrophoneAccess({ platform: process.platform, systemPreferences }),
   endpoint: voiceEndpointDecision.endpoint,
@@ -2154,7 +2159,7 @@ const runGit: GitRunner = (bin, args, options) => execCapturingStdout(bin, args,
 let gitServiceSingleton: GitService | null = null;
 function getGitService(): GitService {
   gitServiceSingleton ??= createGitService({
-    findBin: () => findGitBinary(),
+    findBin: () => gitBinaryPath(),
     run: runGit,
     isTrusted: isFolderTrusted,
     findRepoRoot: (cwd) => findRepoRootWith(cwd, existsSync),
@@ -2169,7 +2174,7 @@ function getGitService(): GitService {
 let gitActionsSingleton: GitActions | null = null;
 function getGitActions(): GitActions {
   gitActionsSingleton ??= createGitActions({
-    findBin: () => findGitBinary(),
+    findBin: () => gitBinaryPath(),
     run: runGit,
     isTrusted: isFolderTrusted,
     findRepoRoot: (cwd) => findRepoRootWith(cwd, existsSync),
@@ -2232,7 +2237,7 @@ const runRealGh: GhRunner = async (bin, args, options) => {
 let ghServiceSingleton: GhService | null = null;
 function getGhService(): GhService {
   ghServiceSingleton ??= createGhService({
-    findBin: () => (GH_FAKE ? FAKE_GH_BIN : findGhBinary()),
+    findBin: () => (GH_FAKE ? FAKE_GH_BIN : ghBinaryPath()),
     run: GH_FAKE ? runFakeGh : runRealGh,
     git: getGitService(),
     baseEnv: process.env,
@@ -2277,7 +2282,7 @@ function assertPositiveInteger(value: unknown, what: string): asserts value is n
 let worktreeServiceSingleton: WorktreeService | null = null;
 function getWorktreeService(): WorktreeService {
   worktreeServiceSingleton ??= createWorktreeService({
-    findBin: () => findGitBinary(),
+    findBin: () => gitBinaryPath(),
     run: (bin, args, options) => execCapturingStdout(bin, args, { ...options, timeoutMs: WORKTREE_TIMEOUT_MS, maxBufferBytes: GIT_MAX_BUFFER_BYTES }),
     isTrusted: isFolderTrusted,
     findRepoRoot: (cwd) => findRepoRootWith(cwd, existsSync),
@@ -2457,7 +2462,7 @@ const MODEL_PROBE_TIMEOUT_MS = 5_000; // ~3× lo medido; si vence, se mata y se 
 const MODEL_PROBE_EXIT_GRACE_MS = 3_000; // tras cerrar la entrada, antes de matar el arbol
 
 function spawnModelProbe(configDir: string, extraArgs: readonly string[] = [], extraEnv: Readonly<Record<string, string>> = {}): ProbeProcess {
-  const child = spawn(resolveClaudeBinary(), [...CLAUDE_BASE_ARGS, ...extraArgs], {
+  const child = spawn(claudeBinaryPath(), [...CLAUDE_BASE_ARGS, ...extraArgs], {
     // HOME como cwd: el sondeo no es de ningun proyecto y no debe leer la configuracion de una carpeta cualquiera.
     cwd: homedir(),
     env: { ...scrubAgentEnv(process.env), CLAUDE_CONFIG_DIR: configDir, ...extraEnv },
@@ -2922,7 +2927,7 @@ function toggleWidgetFromTray(): void {
 // Mismo criterio de confianza que git y que el arranque de un agente.
 const MENTION_INDEX_MAX_BUFFER_BYTES = 32 * 1024 * 1024;
 async function listGitFilesForMentions(cwd: string): Promise<readonly string[] | null> {
-  const bin = findGitBinary();
+  const bin = gitBinaryPath();
   if (bin === null) return null;
   try {
     const stdout = await execCapturingStdout(bin, ['-c', 'core.fsmonitor=false', 'ls-files', '-z', '--cached', '--others', '--exclude-standard'], {
@@ -3547,7 +3552,7 @@ function registerSessionIpc2(): void {
   // Solo lectura: la carpeta de usuario, para marcarla como riesgo en Carpetas de confianza.
   ipcMain.handle(IpcChannel.SystemHomeDir, (): string => accountsHome());
   ipcMain.handle(IpcChannel.FsExistsDirs, (_e, paths: unknown): readonly boolean[] => existsDirs(paths));
-  ipcMain.handle(IpcChannel.CodexInstalled, (): boolean => findCodexBinary() !== null);
+  ipcMain.handle(IpcChannel.CodexInstalled, (): boolean => codexBinaryPath() !== null);
   // Uso de la suscripcion de agy (`/usage`, sin gastar turno, medido en 1.2.14), con TTL.
   ipcMain.handle(IpcChannel.AgyUsageRead, (_e, accountDir: string): Promise<AgyUsageSnapshot> => readAgyUsageCached(accountDir));
   // Modos de permiso que expone cada CLI, leidos del propio CLI y no de una lista fija.
@@ -4147,7 +4152,7 @@ function runCodex(home: string, args: readonly string[]): Promise<{ readonly exi
 
 // `claude mcp add|remove` en el config dir de una cuenta.
 function runClaudeCli(configDir: string, args: readonly string[]): Promise<{ readonly exitCode: number | null; readonly stderr: string }> {
-  return runCliForStderr(resolveClaudeBinary(), args, { ...scrubAgentEnv(process.env), CLAUDE_CONFIG_DIR: configDir });
+  return runCliForStderr(claudeBinaryPath(), args, { ...scrubAgentEnv(process.env), CLAUDE_CONFIG_DIR: configDir });
 }
 
 // Registro del servidor MCP de Mage en las cuentas de Claude y Codex.
@@ -4541,7 +4546,7 @@ function registerSharedIpc1(): void {
 let librarySingleton: LibraryService | null = null;
 
 function codexBinaryOrThrow(): string {
-  const binary = findCodexBinary();
+  const binary = codexBinaryPath();
   if (binary === null) throw new UserFacingError(localized('errors.capabilities.cliMissing', { engine: 'codex' }));
   return binary;
 }
@@ -4639,7 +4644,7 @@ function getLibraryService(): LibraryService {
     platform: process.platform,
     caseInsensitivePaths: process.platform === 'win32' || process.platform === 'darwin',
     listAccounts: libraryAccounts,
-    binaryFor: (engine) => (engine === 'claude' ? resolveClaudeBinary() : codexBinaryOrThrow()),
+    binaryFor: (engine) => (engine === 'claude' ? claudeBinaryPath() : codexBinaryOrThrow()),
     runner: execFileRunner,
     baseEnv: () => process.env,
     isCommandAvailable: isCommandOnPath,
@@ -4748,7 +4753,7 @@ function registerCapabilitiesIpcFromMain(): void {
     pluginCatalog: (accountDir) => readPluginCatalog({ fs: nodeCapabilityFs(), managedDir }, accountDir),
     // El CLI de la cuenta con el entorno saneado (`buildNativeEnv`): ninguna clave llega al hijo.
     runPluginCommand: async (accountDir, command) => {
-      await runNativeCommand({ engine: 'claude', binary: resolveClaudeBinary(), configDir: accountDir, runner: execFileRunner, baseEnv: process.env }, command);
+      await runNativeCommand({ engine: 'claude', binary: claudeBinaryPath(), configDir: accountDir, runner: execFileRunner, baseEnv: process.env }, command);
     },
     skillFile: (params) => readSkillFile({ fs: nodeCapabilityFs(), projectDir: getCommandCatalogStore().loadCwd(params.accountDir) }, params),
     // Tras quitarla se saca también del catálogo cacheado (solo se reescribe cuando una sesión lo reporta) y se avisa.

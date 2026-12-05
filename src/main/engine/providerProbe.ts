@@ -4,11 +4,11 @@ import type { ProviderProbeParams, ProviderProbeResult } from '@shared/ipc';
 import type { ProviderModel } from '@shared/providers';
 import { localized, UserFacingError, wrapError, type LocalizedText } from '@shared/i18n/localizedText';
 import { AGY_PROVIDER_ID, BUILT_IN_PROVIDERS, CODEX_PROVIDER_ID, modelsUrl } from '@shared/providers';
-import { resolveClaudeBinary } from '../os/claudeBinaryResolver';
+import { claudeResolverDeps, resolveClaudeBinary } from '../os/claudeBinaryResolver';
 import { findClaudeVersion, parseClaudeVersion } from '../os/claudeVersion';
 import { scrubAgentEnv } from '../os/agentEnv';
 import { agyResolverDeps, findAgyBinary } from '../os/agyBinaryResolver';
-import { findCodexBinary } from '../os/codexBinaryResolver';
+import { codexResolverDeps, findCodexBinary } from '../os/codexBinaryResolver';
 import { isCommandOnPath } from '../os/commandOnPath';
 import { execCapturingStdout } from '../os/execCapture';
 
@@ -189,18 +189,19 @@ function preview(body: unknown): string {
 export function defaultProbeDeps(
   loadClaudeModels: () => readonly ProviderModel[],
   readCustomApiKey: (providerId: string) => string,
-  isPackaged: boolean, // app.isPackaged: decide si vale MAGE_AGY_BIN
+  isPackaged: boolean, // app.isPackaged: decide si valen las variables MAGE_<CLI>_BIN
 ): ProbeDeps {
+  const claudeBinary = (): string => resolveClaudeBinary(claudeResolverDeps(isPackaged));
   return {
     loadClaudeModels,
     readCustomApiKey,
-    findClaudeBinary: findInstalledClaudeBinary,
+    findClaudeBinary: () => findInstalledClaudeBinary(claudeBinary()),
     findAgyBinary: () => findAgyBinary(agyResolverDeps(isPackaged)),
-    findCodexBinary: () => findCodexBinary(),
+    findCodexBinary: () => findCodexBinary(codexResolverDeps(isPackaged)),
     runCli: runCliCapturingStdout,
     fetchJson: fetchJsonBody,
     env: process.env,
-    readClaudeVersion: findClaudeVersion,
+    readClaudeVersion: () => findClaudeVersion(claudeBinary),
     readCliVersion: readCliVersionOutput,
   };
 }
@@ -213,8 +214,7 @@ async function readCliVersionOutput(bin: string): Promise<string | null> {
 
 // `resolveClaudeBinary` nunca devuelve null (su ultimo recurso es el PATH) y la UI necesita poder decir «no lo
 // encuentro»: aqui se comprueba que sea una ruta que existe; el nombre pelado se busca en el PATH.
-function findInstalledClaudeBinary(): string | null {
-  const resolved = resolveClaudeBinary();
+function findInstalledClaudeBinary(resolved: string): string | null {
   if (existsSync(resolved)) return resolved;
   return isCommandOnPath(resolved) ? resolved : null;
 }

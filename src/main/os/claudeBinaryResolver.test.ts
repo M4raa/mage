@@ -1,5 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { resolveClaudeBinary, type ResolverDeps } from './claudeBinaryResolver';
+import { claudeResolverDeps, resolveClaudeBinary, type ResolverDeps } from './claudeBinaryResolver';
+
+describe('claudeResolverDeps', () => {
+  // Variable de prueba: solo sin empaquetar; instalada, Mage lanza el Claude que encuentra.
+  it.each([
+    [false, 'D:\\mio\\claude.exe'],
+    [true, undefined],
+  ])('claudeResolverDeps_empaquetada_%s_mageClaudeBin', (isPackaged, expected) => {
+    expect(claudeResolverDeps(isPackaged, { MAGE_CLAUDE_BIN: 'D:\\mio\\claude.exe' }).binOverride).toBe(expected);
+  });
+});
 
 function deps(overrides: Partial<ResolverDeps>): ResolverDeps {
   return {

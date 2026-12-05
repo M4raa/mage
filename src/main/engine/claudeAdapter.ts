@@ -7,7 +7,7 @@ import { localized } from '@shared/i18n/localizedText';
 import { isUuid } from '@shared/sessionInput';
 import { withExternalActionAsk } from '@shared/externalActionAsk';
 import { parseElicitationRequest, type ElicitationAnswer } from '@shared/elicitation';
-import { resolveClaudeBinary } from '../os/claudeBinaryResolver';
+import { claudeResolverDeps, resolveClaudeBinary } from '../os/claudeBinaryResolver';
 import { EXECUTION_ERROR_SUBTYPE, INTERRUPTED_SUBTYPE, normalizeRawEvent } from './normalize';
 import { allowRulesOf, allowScopesFor, formatRule, updatedPermissionsFor, type ClaudeRule } from './claudePermissionRules';
 import { CommandLifecycleSchema } from './schemas';
@@ -53,7 +53,7 @@ const HOOK_TIMEOUT_SECONDS = 5;
 
 // Dependencias inyectables del adapter, para probar el plan de spawn sin tocar el FS ni el entorno.
 export interface ClaudeAdapterDeps {
-  readonly resolveBinary?: () => string; // por defecto resolveClaudeBinary
+  readonly resolveBinary?: () => string; // por defecto resolveClaudeBinary, con MAGE_CLAUDE_BIN solo si `isPackaged` es falso
   // Escribe el fichero de `--mcp-config` de la cuenta (con los secretos, en la carpeta de Mage): lo pone main.
   readonly writeMcpConfig?: ClaudeMcpConfigWriter; // por defecto refuseClaudeMcpConfig
   // Clave de API de la cuenta solo si es una cuenta de Claude por API; null para las de suscripcion. La lee main de su
@@ -95,7 +95,7 @@ export class ClaudeAdapter implements ProviderAdapter {
   private readonly log: ClaudeAdapterDeps['log'];
 
   constructor(deps: ClaudeAdapterDeps = {}) {
-    this.resolveBinary = deps.resolveBinary ?? resolveClaudeBinary;
+    this.resolveBinary = deps.resolveBinary ?? (() => resolveClaudeBinary(claudeResolverDeps(this.isPackaged())));
     this.writeMcpConfig = deps.writeMcpConfig ?? refuseClaudeMcpConfig;
     this.resolveApiKey = deps.resolveApiKey ?? (() => null);
     this.resolveGlobalInstructions = deps.resolveGlobalInstructions ?? (() => null);

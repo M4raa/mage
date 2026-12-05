@@ -11,6 +11,12 @@ export function firstExistingPath(candidates: readonly string[], fileExists: (pa
   return null;
 }
 
+// Las variables MAGE_<CLI>_BIN son de prueba y solo valen sin empaquetar: con la app instalada una variable de entorno
+// nunca cambia el binario que lanza Mage, ni para abrir una pestaña, ni para sondear, iniciar sesión o leer el uso.
+export function testBinOverride(isPackaged: boolean, value: string | undefined): string | undefined {
+  return isPackaged ? undefined : value;
+}
+
 // Cómo lanzar `<binario> <args>`: el comando, sus argumentos y lo que se añade al entorno ya saneado.
 export interface AgentSpawnCommand {
   readonly command: string;

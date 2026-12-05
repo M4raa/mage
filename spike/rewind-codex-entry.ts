@@ -13,7 +13,10 @@ import { createInterface } from 'node:readline';
 import { UserFacingError } from '@shared/i18n/localizedText';
 import { CodexAdapter } from '../src/main/engine/codexAdapter';
 import type { ProbeProcess } from '../src/main/engine/modelProbe';
-import { codexSpawnCommand, resolveCodexBinary } from '../src/main/os/codexBinaryResolver';
+import { codexResolverDeps, codexSpawnCommand, resolveCodexBinary as resolveCodexBinaryWith } from '../src/main/os/codexBinaryResolver';
+
+// Un spike corre sin empaquetar: vale MAGE_CODEX_BIN.
+const resolveCodexBinary = (): string => resolveCodexBinaryWith(codexResolverDeps(false));
 import { scrubAgentEnv } from '../src/main/os/agentEnv';
 import { defaultKillTreeDeps, killProcessTree } from '../src/main/os/processTree';
 import { CodexHistoryService } from '../src/main/conversations/codexHistory';

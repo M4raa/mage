@@ -9,7 +9,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { CodexAdapter } from '../src/main/engine/codexAdapter';
-import { resolveCodexBinary } from '../src/main/os/codexBinaryResolver';
+import { codexResolverDeps, resolveCodexBinary as resolveCodexBinaryWith } from '../src/main/os/codexBinaryResolver';
+
+// Un spike corre sin empaquetar: vale MAGE_CODEX_BIN.
+const resolveCodexBinary = (): string => resolveCodexBinaryWith(codexResolverDeps(false));
 import type { MageEvent } from '@shared/events';
 
 const MODEL = 'gpt-6-luna';

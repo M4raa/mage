@@ -296,6 +296,8 @@ describe('probeProvider — codex', () => {
 
     // `endpoint === null` es la senal UNICA con la que Proveedores decide no mostrar un proveedor.
     expect(result.endpoint).toBeNull();
-    expect(shown(result.error)).toContain('MAGE_CODEX_BIN');
+    expect(shown(result.error)).toContain('Codex');
+    // La variable de prueba no vale con la app instalada: el aviso no la sugiere.
+    expect(shown(result.error)).not.toContain('MAGE_CODEX_BIN');
   });
 });

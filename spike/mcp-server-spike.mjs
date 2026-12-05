@@ -122,10 +122,11 @@ async function measure() {
   const registered = [];
   const cleanupErrors = [];
   try {
-    const { resolveClaudeBinary } = await loadRepo('src/main/os/claudeBinaryResolver.ts');
-    const { resolveCodexBinary } = await loadRepo('src/main/os/codexBinaryResolver.ts');
-    const claude = option('--claude-bin') ?? resolveClaudeBinary();
-    const codex = option('--codex-bin') ?? resolveCodexBinary();
+    const { claudeResolverDeps, resolveClaudeBinary } = await loadRepo('src/main/os/claudeBinaryResolver.ts');
+    const { codexResolverDeps, resolveCodexBinary } = await loadRepo('src/main/os/codexBinaryResolver.ts');
+    // Un spike corre sin empaquetar: valen MAGE_CLAUDE_BIN y MAGE_CODEX_BIN.
+    const claude = option('--claude-bin') ?? resolveClaudeBinary(claudeResolverDeps(false));
+    const codex = option('--codex-bin') ?? resolveCodexBinary(codexResolverDeps(false));
     for (const [name, binary] of [['claude', claude], ['codex', codex]]) {
       console.log(`VERSION ${name}: ${(await run(binary, ['--version'], environment)).trim()}`);
     }

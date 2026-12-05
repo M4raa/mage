@@ -9,7 +9,10 @@ import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { randomUUID } from 'node:crypto';
 import { ClaudeAdapter, BASE_ARGS } from '../src/main/engine/claudeAdapter';
-import { resolveClaudeBinary } from '../src/main/os/claudeBinaryResolver';
+import { claudeResolverDeps, resolveClaudeBinary as resolveClaudeBinaryWith } from '../src/main/os/claudeBinaryResolver';
+
+// Un spike corre sin empaquetar: vale MAGE_CLAUDE_BIN.
+const resolveClaudeBinary = (): string => resolveClaudeBinaryWith(claudeResolverDeps(false));
 import { scrubAgentEnv } from '../src/main/os/agentEnv';
 import type { MageEvent } from '@shared/events';
 // @ts-expect-error servidor falso en JS, sin tipos

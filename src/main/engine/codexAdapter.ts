@@ -4,7 +4,7 @@ import type { MageEvent, PermissionDecision } from '@shared/events';
 import { localized, UserFacingError } from '@shared/i18n/localizedText';
 import { parseElicitationRequest, validateElicitationAnswer, type ElicitationAnswer, type ElicitationRequest } from '@shared/elicitation';
 import { parseCodexPermissionPreset } from '@shared/codexPermissions';
-import { resolveCodexBinary, type CodexSpawnCommand } from '../os/codexBinaryResolver';
+import { codexResolverDeps, resolveCodexBinary, type CodexSpawnCommand } from '../os/codexBinaryResolver';
 import { MAGE_MCP_CALLER_ENV } from '../host/mcpCallers';
 import { scrubAgentEnv } from '../os/agentEnv';
 import { codexShellExcludeArgs, codexUserShellExclude, toCodexOverrides } from '../config/mcpProviderTranslate';
@@ -70,6 +70,8 @@ const UNREADABLE_USER_EXCLUDE = 'No se entiende el shell_environment_policy.excl
 // el nombre: la politica de entorno por defecto de codex no la pasa a los comandos (sin verificar).
 export const CODEX_API_KEY_ENV = 'MAGE_CODEX_API_KEY';
 const CODEX_API_PROVIDER = 'mage-openai';
+// Sin `spawnCommand` ni `resolveBinary` (solo tests) no hay `app.isPackaged` que mirar: el Codex instalado, nunca MAGE_CODEX_BIN.
+const resolveInstalledCodex = (): string => resolveCodexBinary(codexResolverDeps(true));
 // El que usa Codex sin `model_provider` en su configuración (medido: sus hilos lo declaran así).
 const CODEX_DEFAULT_PROVIDER = 'openai';
 const API_PROVIDER_ARGS: readonly string[] = [
@@ -194,7 +196,7 @@ export class CodexAdapter implements ProviderAdapter {
     };
     // 0.160.0 rechaza thread/start.permissions sin esta capacidad: perfiles y MCP son experimentales.
     this.request('initialize', { clientInfo: CLIENT_INFO, capabilities: { experimentalApi: true } }, 'initialize');
-    const launch = this.deps.spawnCommand?.(args) ?? { command: (this.deps.resolveBinary ?? resolveCodexBinary)(), args, env: {} };
+    const launch = this.deps.spawnCommand?.(args) ?? { command: (this.deps.resolveBinary ?? resolveInstalledCodex)(), args, env: {} };
     return { command: launch.command, args: launch.args, env: { ...env, ...launch.env } };
   }
 

@@ -56,7 +56,7 @@ async function loadScrubAgentEnv() {
   const outfile = join(buildDir, 'agent-env.mjs');
   try {
     await esbuild.build({
-      stdin: { contents: "export { scrubAgentEnv } from './src/main/os/agentEnv.ts'; export { findCodexBinary } from './src/main/os/codexBinaryResolver.ts';", resolveDir: repoRoot, loader: 'ts' },
+      stdin: { contents: "export { scrubAgentEnv } from './src/main/os/agentEnv.ts'; import { codexResolverDeps, findCodexBinary as codexWith } from './src/main/os/codexBinaryResolver.ts'; export const findCodexBinary = () => codexWith(codexResolverDeps(false));", resolveDir: repoRoot, loader: 'ts' },
       bundle: true, format: 'esm', platform: 'node', outfile, alias: { '@shared': join(repoRoot, 'src', 'shared') },
       external: ['node:*'], plugins: [linguiCatalogPlugin(repoRoot)], logLevel: 'error',
     });
