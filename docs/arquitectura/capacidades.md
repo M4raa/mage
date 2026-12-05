@@ -241,7 +241,9 @@ documento cargado por main, texto en línea o solo la ruta). El resultado de cad
   del proyecto (de la raíz del repo al cwd) y del `CODEX_HOME`; **no** lee `CLAUDE.md`, salvo con
   `-c project_doc_fallback_filenames=["CLAUDE.md"]` y entonces solo en la carpeta sin `AGENTS.md`. agy (1.2.16,
   2026-10-05): `GEMINI.md` **y** `AGENTS.md` del proyecto y los globales `~/.gemini/{GEMINI,AGENTS}.md` y
-  `~/.gemini/config/…`, donde `~` es el perfil de Mage; no lee `CLAUDE.md`.
+  `~/.gemini/config/…`, donde `~` es el perfil de Mage; no lee `CLAUDE.md`. En 1.5.24 (por ACP) se re-midió que
+  llegan al modelo el `~/.gemini/GEMINI.md` del perfil, el `GEMINI.md` de una carpeta de `--add-dir` y el
+  `systemPrompt.append` de `session/new`, en ese orden, y que ante un conflicto el modelo aplica los `GEMINI.md`.
 - `instructionsBridge` › `bridgedFiles`: se puentea solo si el fichero existe, no está vacío y el CLI no tiene el
   suyo en ese ámbito; si lo tiene, manda el suyo y no se añade nada. Es deliberadamente corto: solo
   `<cwd>/CLAUDE.md`, sin subir por carpetas padre y sin resolver `@imports` (con la convención recomendada el

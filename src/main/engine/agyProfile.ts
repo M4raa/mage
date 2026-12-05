@@ -4,7 +4,8 @@ import { EMPTY_AGY_COMMAND_RULES, type AgyCommandRules } from '@shared/agyRules'
 // Perfil propio (`USERPROFILE`) con el que Mage lanza agy: uno por cuenta de agy por clave y uno para la suscripcion,
 // asi las reglas de Mage nunca tocan el settings.json de agy del usuario. Medido en agy 1.2.14 (`node spike/agy-spike.mjs --permissions`, `--persistent` y
 // `--profile`):
-//   - agy resuelve su casa SOLO por `USERPROFILE` y crea ahi `.gemini/antigravity-cli/`;
+//   - agy resuelve su casa por `USERPROFILE` y crea ahi `.gemini/antigravity-cli/` (en 1.5.24, `agy acp` acepta
+//     ademas `--gemini-dir <ruta absoluta>`, que Mage aun no usa; los demas subcomandos no lo aceptan);
 //   - su login de suscripcion NO vive ahi: en un perfil aislado sin `modelProvider` sigue autenticado
 //     (`/usage` trae sus cuotas); con `modelProvider: "gemini"` y `GEMINI_API_KEY` pasa a modo clave y
 //     NO cae a la suscripcion;
@@ -36,7 +37,7 @@ export type AgyProfileMode = 'api-key' | 'subscription';
 // Entorno que hace que agy guarde el token de la suscripcion en un FICHERO del perfil (`USERPROFILE`) en vez de en el
 // Administrador de credenciales de Windows, que es global y deja una sola cuenta. MEDIDO en agy 1.3.1
 // (`spike/agy-login-spike.mjs`): con cualquiera de `SSH_CONNECTION`, `SSH_CLIENT` o `SSH_TTY` detecta «sesion SSH» y
-// usa «file-based token storage». Es un detalle del CLI: por eso Mage se niega a lanzar una cuenta de este tipo si su
+// usa «file-based token storage» (con `SSH_CONNECTION`, re-medido en 1.5.24). Es un detalle del CLI: por eso Mage se niega a lanzar una cuenta de este tipo si su
 // perfil no tiene el fichero de token (sin la variable caeria, sin avisar, a la cuenta global).
 export const AGY_FILE_TOKEN_ENV: Readonly<Record<string, string>> = { SSH_CONNECTION: '127.0.0.1 22 127.0.0.1 22' };
 

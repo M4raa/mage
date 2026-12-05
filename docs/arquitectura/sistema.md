@@ -315,7 +315,8 @@ arranque y cada 6 h; `nextUpdateState` calcula el estado que se difunde a todas 
   sustituye al `exclude` del `config.toml` de la cuenta (medido), así que se une con el del usuario; como no hay parser TOML, se
   lee por líneas (un `[` dentro de una cadena multilínea se tomaría por cabecera) y, si no se entiende, se avisa y se aplica solo el
   de Mage. La salida de `codex mcp list --json` trae los VALORES de `env`, así que no sale de `main`.
-- **agy** no tiene flag de sesión para MCP (medido en 1.2.14: ni `--mcp-config` ni `--settings`): lo compartido se exporta a su
+- **agy** no tenía flag de sesión para MCP (medido en 1.2.14: ni `--mcp-config` ni `--settings`). Por ACP, en 1.5.24, `session/new`
+  sí acepta `mcpServers` (stdio, http y sse, medido), pero Mage aún no lo usa: lo compartido se exporta a su
   `~/.gemini/config/mcp_config.json`. Mage solo toca SUS entradas (las que exportó la última vez, anotadas en su propio estado); una
   del mismo nombre que no exportó se deja y se avisa; antes de escribir hay copia y CAS contra lo leído en la vista previa; si el
   usuario desactivó una exportada se respeta; un estado ilegible se trata como «sin exportados» (el lado que no borra nada ajeno).

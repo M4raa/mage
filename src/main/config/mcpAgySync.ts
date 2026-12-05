@@ -7,9 +7,9 @@ import { writeAtomicIfUnchanged, type AtomicWriteDeps } from '../os/atomicFile';
 import type { ResolvedMcpServer } from './mcpResolved';
 import { hasVaultSecrets, toAgyEntry } from './mcpProviderTranslate';
 
-// «Sincronizar con agy». agy no tiene flag de sesion para MCP (medido en 1.2.14: ni
-// `--mcp-config` ni `--settings`), asi que lo que Mage comparte con agy se exporta a su
-// `~/.gemini/config/mcp_config.json`. Reglas:
+// «Sincronizar con agy». En 1.2.14 agy no tenia flag de sesion para MCP (ni `--mcp-config` ni `--settings`), asi
+// que lo que Mage comparte con agy se exporta a su `~/.gemini/config/mcp_config.json`. Por ACP, en 1.5.24, el
+// `session/new` SI acepta `mcpServers` (stdio, http y sse, medido), pero Mage aun no lo usa. Reglas:
 //  - Mage solo toca SUS entradas: las que exporto la ultima vez (la lista vive en el estado de Mage, no
 //    en el fichero de agy). Una entrada con el mismo nombre que no exporto Mage se deja y se avisa;
 //  - antes de escribir, copia del fichero en la carpeta de Mage; y compare-and-swap contra lo leido

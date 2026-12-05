@@ -78,19 +78,22 @@ export function isUnverifiedProvider(providerId: string): boolean {
 // aviso al entrar en el modo (main) y la nota del deslizador (renderer): clave
 // `prompt.providers.runtimeAutoModeNote`.
 
-// Niveles de esfuerzo de `agy` por ACP: los valores de su opcion `thought_level`, medidos en 1.5.19 (`xhigh` solo lo
-// ofrece Hydrogen; Flash, low|medium|high). Un solo sitio: lo usan su adapter (main) y los selectores (renderer).
+// Niveles de esfuerzo de `agy` por ACP: los valores de su opcion `thought_level`, medidos en 1.5.24 con Gemini 4
+// Hydrogen (`xhigh` se llama «Extra»). En 1.5.19 Flash solo daba low|medium|high: los niveles de cada modelo se leen de
+// `configOptions`. Un solo sitio: lo usan su adapter (main) y los selectores (renderer).
 export const AGY_EFFORT_LEVELS: readonly string[] = ['low', 'medium', 'high', 'xhigh'];
 
 // MEDIDO con agy 1.5.2 (2026-11-07) y por ACP en 1.5.19: un id con sufijo de esfuerzo (`gemini-3.8-flash-high`) ya lo
-// fija (`session/set_model` fija modelo y `thought_level` a la vez). Con sufijo, Mage no manda el esfuerzo ni enseña su
+// fija (`session/set_model` fija modelo y `thought_level` a la vez). En 1.5.24 el catalogo sigue dando ids con sufijo
+// (`gemini-4-hydrogen-medium`) y `set_model` los acepta. Con sufijo, Mage no manda el esfuerzo ni enseña su
 // control. `-high` no casa con `-xhigh`: el guion va delante del nivel.
 export function agyModelFixesEffort(modelId: string): boolean {
   return AGY_EFFORT_LEVELS.some((level) => modelId.endsWith(`-${level}`));
 }
 
-// Modos de permiso de agy por ACP (medidos en 1.5.19: `plan`, `default`, `accept-edits` y `auto`), con los nombres de
-// Mage y de menos a mas permiso. `bypassPermissions` no existe en ACP («Unknown mode»).
+// Modos de permiso de agy por ACP (medidos en 1.5.24: `plan`, `default`, `accept-edits` y `auto`), con los nombres de
+// Mage y de menos a mas permiso. `bypassPermissions` no existe en ACP («Unknown mode», -32602). `auto` solo lo ofrece
+// donde su sandbox de terminal funciona: la lista real es la de `session/new` (`modes.availableModes`).
 export const AGY_PERMISSION_MODES: readonly string[] = ['plan', 'default', 'acceptEdits', 'auto'];
 
 // ¿Corre este proveedor en el runtime propio de Mage? Los del usuario (endpoints
@@ -106,9 +109,8 @@ export type RuntimePermissionMode = (typeof RUNTIME_PERMISSION_MODES)[number];
 
 // ¿Deja este proveedor una transcripcion en el formato del CLI de Claude Code, que Mage sabe releer?
 // La escribe ese CLI (`claude`) y, en el mismo formato, el runtime propio (los del usuario, en
-// `userData/runtime`). `agy` y `codex` no: llevan su propio historial en su carpeta, en formato propio. Sin
-// esta pregunta, el Inspector intentaría leer un fichero que no existe y pintaría un error falso en cada
-// pestaña de `agy`, que no tiene panel de logs ni reconstrucción del hilo al reabrirla.
+// `userData/runtime`). `agy` y `codex` no: llevan su propio historial en su carpeta, en formato propio, y Mage
+// lo lee con su lector (`agyHistory.ts`, `codexHistory.ts`) para reconstruir el hilo al reabrir la pestaña.
 export function writesClaudeTranscript(providerId: string): boolean {
   return providerId !== AGY_PROVIDER_ID && providerId !== CODEX_PROVIDER_ID;
 }

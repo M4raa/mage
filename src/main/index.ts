@@ -649,7 +649,7 @@ function getMcpServices(): McpServices {
 }
 
 // mcp_config.json de agy: su raiz sigue al perfil del usuario (medido en 1.2.14, no hay variable para
-// moverla). En verify:gui, el falso de MAGE_MCP_FAKE_SOURCES.
+// moverla; en 1.5.24 solo `agy acp --gemini-dir`). En verify:gui, el falso de MAGE_MCP_FAKE_SOURCES.
 function agyMcpConfigPath(): string {
   return mcpFakeSourcesPath(join('agy', 'mcp_config.json')) ?? join(accountsHome(), '.gemini', 'config', 'mcp_config.json');
 }

@@ -5,7 +5,8 @@ import type { AgyUsageBucket, AgyUsageGroup, AgyUsageSnapshot } from '@shared/us
 // `agy --output-format json --print /usage` es gratis (`num_turns: 0`, uso a cero, el `remaining_fraction` no cambia
 // entre dos llamadas) y trae `command.data.groups[]`:
 //   {name, description, buckets: [{id, name, window: "weekly"|"5h", remaining_fraction: 0..1, reset_time}]}
-// Dos grupos: Gemini y «Claude y GPT». El texto redondea; el JSON no.
+// En 1.2.14 eran dos grupos: Gemini y «Claude y GPT»; en 1.5.24, con la cuenta gratuita, uno solo («Gemini Models»,
+// un cubo semanal), y `agy usage --json` da el mismo JSON. El texto redondea; el JSON no.
 
 export const AGY_USAGE_ARGS: readonly string[] = ['--output-format', 'json', '--print', '/usage'];
 

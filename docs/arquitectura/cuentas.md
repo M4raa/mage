@@ -196,9 +196,12 @@ pero `.credentials.json` nunca: una cuenta puede *adoptar* la sesión de otra co
   privado, que Mage ya no crea pero puede seguir en disco con enlaces al común), y se aborta si queda un enlace
   o si una carpeta común es un dir real con datos. Si no, el borrado recursivo cruzaría el enlace y se llevaría
   datos comunes.
-- **agy guarda el token en un fichero del perfil solo si hay sesión SSH.** Medido en agy 1.3.1: con
+- **agy guarda el token en un fichero del perfil solo si hay sesión SSH.** Medido en agy 1.3.1 y 1.5.24: con
   `SSH_CONNECTION` en el entorno usa almacenamiento en fichero (`.gemini/antigravity-cli/antigravity-oauth-token`)
-  en vez del Administrador de credenciales de Windows; sin la variable el login sería global y no por cuenta.
+  en vez del Administrador de credenciales de Windows; sin la variable el login sería global y no por cuenta. En
+  1.5.24 `AGY_CLI_FORCE_FILE_TOKEN_STORAGE` produce lo mismo sin fingir una sesión SSH (medido), aunque Mage aún no
+  la usa; con cualquiera de las dos y un perfil sin fichero de token, agy pide iniciar sesión en vez de caer a la
+  cuenta global.
   Esa fe de vida (`AGY_TOKEN_PARTS`) es también la prueba de login de la cuenta.
 - **El código de agy va a la consola, no a stdin** (agy 1.3.1): en modo `--print` agy lee de `CONIN$`; con
   pipes y proceso oculto escribir en stdin no llega y agy muere a los 60 s con «authentication timed out».

@@ -15,7 +15,7 @@ import { ACCOUNT_NAME_PATTERN } from './accountService';
 //   - agy: un perfil propio (`USERPROFILE`) en `userData/agy-accounts/<nombre>`. La de clave lleva su clave; la de
 //     suscripcion guarda su login en ESE perfil (`.gemini/antigravity-cli/antigravity-oauth-token`) porque Mage
 //     lanza agy con `SSH_CONNECTION`, lo que le hace usar almacenamiento de token en fichero en vez del
-//     Administrador de credenciales de Windows (medido en agy 1.3.1: sin la variable el login es global).
+//     Administrador de credenciales de Windows (medido en agy 1.3.1 y 1.5.24: sin la variable el login es global).
 //     Ver `spike/agy-login-spike.mjs`.
 // Las claves viven cifradas en la boveda (`SecretStore`); aqui solo se guarda QUE cuentas hay.
 
@@ -66,7 +66,7 @@ const CODEX_AUTH_FILE = 'auth.json';
 // Que celdas de la matriz se dan de alta aqui. La suscripcion de Claude va por AccountService (login del CLI).
 const CREATABLE: readonly string[] = ['claude:api-key', 'codex:subscription', 'codex:api-key', 'agy:subscription', 'agy:api-key'];
 
-// Fichero donde agy guarda el token de una cuenta de suscripcion dentro de su perfil (medido en agy 1.3.1).
+// Fichero donde agy guarda el token de una cuenta de suscripcion dentro de su perfil (medido en agy 1.3.1 y 1.5.24).
 export const AGY_TOKEN_PARTS = ['.gemini', 'antigravity-cli', 'antigravity-oauth-token'] as const;
 
 export function accountApiKeySecretId(providerId: AccountProviderId, home: string): string {

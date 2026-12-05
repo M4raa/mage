@@ -25,7 +25,8 @@ import { classifyRpcMessage, describeRpcError, isRecord, redactEventSecrets, red
 import type { AuthModel, LaunchParams, PermissionRef, ProviderAdapter, SpawnPlan } from './providerAdapter';
 
 // Adapter del CLI de Antigravity (`agy`) como motor nativo, por ACP: `agy acp` habla JSON-RPC 2.0 por stdio, una
-// linea por mensaje, con un proceso PERSISTENTE por pestaña. Medido en agy 1.5.19 (`spike/agy-acp-spike.mjs`). La
+// linea por mensaje, con un proceso PERSISTENTE por pestaña. Medido en agy 1.5.19 (`spike/agy-acp-spike.mjs`); el
+// handshake, los modos, `set_model`, `session/load` y los permisos, re-medidos en 1.5.24. La
 // traduccion pura vive en acpProtocol.ts; aqui solo el estado: ids, fase, cola de mensajes y permisos pendientes.
 // Por defecto consume la SUSCRIPCION de Google con el login propio de `agy`; una cuenta por clave lleva su
 // `GEMINI_API_KEY`. Las dos corren con un perfil (`USERPROFILE`) propio de Mage (ver agyProfile.ts).
@@ -111,7 +112,7 @@ interface ChildLaunch {
 
 export class AgyAdapter implements ProviderAdapter {
   // El login lo hace el propio agy (Mage lo lanza en el perfil de la cuenta y le pasa el codigo que da Google, sin
-  // ver el token): `accountLogin` en main. Las cuentas por clave son otra celda de la matriz (providerAccounts.ts).
+  // ver el token): `AgyLoginService`. Las cuentas por clave son otra celda de la matriz (providerAccounts.ts).
   readonly auth: AuthModel = {
     kind: 'external',
     reason: 'agy gestiona su propio login; Mage solo lo lanza en el perfil de cada cuenta y relaya el código',
@@ -185,11 +186,11 @@ export class AgyAdapter implements ProviderAdapter {
     this.mode = params.permissionMode ?? null;
   }
 
-  // Puente de instrucciones, MEDIDO en agy 1.2.16 (`node spike/agy-spike.mjs --instructions`): agy carga
-  // como regla el GEMINI.md de cualquier carpeta que reciba con `--add-dir`, aunque este fuera del
-  // proyecto (`agy acp` acepta `--add-dir`, medido). Es POR SESION a proposito: el GEMINI.md global del perfil
-  // tambien lo carga, pero lo RELEE EN CADA TURNO (medido) y el perfil de la suscripcion es comun, asi que la
-  // pestaña de otro proyecto le cambiaria las instrucciones a esta.
+  // Puente de instrucciones, MEDIDO en agy 1.2.16 (`node spike/agy-spike.mjs --instructions`) y re-medido en 1.5.24
+  // por ACP: agy carga como regla el GEMINI.md de cualquier carpeta que reciba con `--add-dir`, aunque este fuera del
+  // proyecto. Es POR SESION a proposito: el GEMINI.md global del perfil tambien lo carga, pero lo RELEE EN CADA TURNO
+  // (medido en 1.2.16) y el perfil de la suscripcion es comun, asi que la pestaña de otro proyecto le cambiaria las
+  // instrucciones a esta.
   private bridgeArgs(params: LaunchParams, profileDir: string | undefined): readonly string[] {
     if (profileDir === undefined || this.deps.bridgeInstructions === undefined) return [];
     const dir = this.deps.bridgeInstructions(params.sessionId, params.cwd, profileDir, params.projectInstructions);
@@ -197,7 +198,8 @@ export class AgyAdapter implements ProviderAdapter {
   }
 
   // Env del hijo, SANEADO (scrubAgentEnv borra toda clave heredada, tambien GEMINI_API_KEY). Lleva despues
-  // SU perfil: agy resuelve su casa SOLO por `USERPROFILE` (medido), y `HOME` se fija al real para que
+  // SU perfil: agy resuelve su casa por `USERPROFILE` (medido; en 1.5.24 `agy acp` acepta tambien `--gemini-dir`,
+  // que Mage aun no usa), y `HOME` se fija al real para que
   // git siga encontrando su `.gitconfig` (lo resuelve por HOME o HOMEDRIVE+HOMEPATH, medido). Una cuenta
   // por clave lleva ademas SU clave: con perfil propio + `modelProvider: "gemini"` + clave, agy NO cae a
   // la suscripcion (medido con una clave falsa: 400 API_KEY_INVALID). Solo medido en Windows: en POSIX agy resolveria su
