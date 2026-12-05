@@ -180,7 +180,7 @@ import { CodexAdapter, codexModelProviderFor, type CodexAccount } from './engine
 import { agyProfileSettings, writeAgyProfileSettings, type AgyProfileMode } from './engine/agyProfile';
 import { linkAgyProfile, type AgyProfileLinksDeps } from './engine/agyProfileLinks';
 import { agyLinkedPaths, toAgyPermissionRules } from '@shared/agyRules';
-import { AGY_USAGE_ARGS, readAgyUsage } from './usage/agyUsage';
+import { AGY_USAGE_ARGS, AGY_USAGE_JSON_ARGS, readAgyUsage } from './usage/agyUsage';
 import type { AgyUsageSnapshot } from '@shared/usage';
 import {
   isKnownPermissionModeFor,
@@ -1123,8 +1123,10 @@ async function readAgyUsageCached(accountDir: string): Promise<AgyUsageSnapshot>
     runUsage: async () => {
       const fake = process.env.MAGE_AGY_USAGE_FAKE;
       if (fake !== undefined && fake.length > 0) return readFileSync(fake, 'utf8');
-      const result = await runCliCapture(resolveAgyBinary(), AGY_USAGE_ARGS, agyAccountEnv(accountDir));
+      const result = await runCliCapture(resolveAgyBinary(), AGY_USAGE_JSON_ARGS, agyAccountEnv(accountDir));
       if (result === null) throw new Error('No se pudo lanzar agy');
+      // Sin sesion agy sale con 1 y sin stdout; lo que dice por stderr es el motivo (y lo que decide el reintento).
+      if (result.stdout.trim().length === 0) throw new Error(result.output.trim() || 'agy usage no devolvio nada');
       return result.stdout;
     },
   });
@@ -5026,6 +5028,7 @@ export function createHostSessionsPort(callerSessionId: string): HostSessionsPor
     usage: {
       accounts: () => listAllAccounts().map((account) => ({ id: account.configDir, provider: account.providerId, name: account.name, billing: account.authKind })),
       read: usageOfAccount,
+      readAgy: readAgyUsageCached,
     },
     setResumeOnReset: (sessionId, enabled) => resumeOnReset.set(sessionId, enabled),
     closer: delegatedCloser,

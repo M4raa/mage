@@ -16,8 +16,8 @@ import type { DelegatedCloser } from './delegatedCloser';
 import type { DelegatedRelaunch, DelegationLog, DelegationView } from './delegationLog';
 import { sessionResultMessage } from '@shared/systemWrappers';
 import { supportsResumeOnReset } from '@shared/resumeOnReset';
-import type { UsageInfo } from '@shared/usage';
-import { failedUsageEntry, usageEntryOf } from './accountUsage';
+import type { AgyUsageSnapshot, UsageInfo } from '@shared/usage';
+import { agyUsageEntryOf, failedUsageEntry, usageEntryOf } from './accountUsage';
 import type { UsageAccount } from './accountUsage';
 import { MagePolicyError, MageValidationError } from './errors';
 import { needsLaunchCard } from './launchCard';
@@ -73,6 +73,8 @@ export interface HostSessionsPortDeps {
 export interface UsageSource {
   readonly accounts: () => readonly UsageAccount[];
   readonly read: (accountId: string) => Promise<UsageInfo | null>;
+  // El `/usage` de agy de una cuenta de suscripción (`readAgyUsageCached` de main): nunca lanza, un fallo es un `unavailable`.
+  readonly readAgy: (accountId: string) => Promise<AgyUsageSnapshot>;
 }
 
 // Lo que recibe la creadora cuando el usuario descarta la tarjeta (lo lee el modelo: castellano, como el resto).
@@ -230,6 +232,7 @@ export class HostSessionsPort implements MageSessionsPort {
 
   private async usageOf(account: UsageAccount): Promise<UsageAccountEntry> {
     try {
+      if (account.provider === 'agy' && account.billing === 'subscription') return agyUsageEntryOf(account, await this.deps.usage.readAgy(account.id));
       return usageEntryOf(account, await this.deps.usage.read(account.id));
     } catch (error) {
       return failedUsageEntry(account, error);
