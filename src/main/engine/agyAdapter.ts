@@ -10,9 +10,11 @@ import type { AgentSpawnCommand } from '../os/agentBinaryResolver';
 import { scrubAgentEnv } from '../os/agentEnv';
 import { isPathUnder } from '../os/pathUtils';
 import { AGY_SKILLS_PARTS, agyProfileLaunch, type AgyProfileMode } from './agyProfile';
+import type { AgyCommandRules } from '@shared/agyRules';
 import {
   allowOnceOutcome,
   describeValue,
+  type AcpPermissionOutcome,
   normalizeAcpUpdate,
   permissionOutcome,
   permissionRequestOf,
@@ -73,6 +75,7 @@ interface PendingPermission {
   readonly rawId: RpcId;
   readonly options: unknown;
   readonly key: string | null; // clave de «esta sesion» (sessionKeyOf); null = la peticion no la ofrece
+  readonly alwaysCommand: string | null; // la linea que guardaria «siempre»; null = la peticion no lo ofrece
 }
 
 // Lo que el proceso en curso necesita del lanzamiento.
@@ -106,6 +109,11 @@ export interface AgyAdapterDeps {
   // Puente de instrucciones: deja en una carpeta de Mage, fuera del repo, el GEMINI.md con los
   // CLAUDE.md que agy no tiene como suyos, y devuelve esa carpeta (null = no hay nada que puentear).
   readonly bridgeInstructions?: (sessionId: string, cwd: string, profileDir: string, projectInstructions?: string) => string | null;
+  // Los «Comandos de agy» guardados (lineas exactas permitidas y denegadas). Se leen en cada peticion de permiso: los
+  // aplica Mage porque agy por ACP no aplica las reglas del settings.json del perfil.
+  readonly commandRules?: () => AgyCommandRules;
+  // «Siempre» para esa linea exacta: main la guarda en los «Comandos de agy» y avisa a las ventanas.
+  readonly rememberAlwaysCommand?: (command: string) => void;
 }
 
 // Entorno del hijo, los argumentos de su carpeta de cuenta y esa carpeta (undefined = la real del usuario, solo en tests).
@@ -255,9 +263,13 @@ export class AgyAdapter implements ProviderAdapter {
     const pending = this.pendingPermissions.get(ref.requestId);
     if (pending === undefined) throw new UserFacingError(localized('errors.engine.permissionUnknown', { requestId: ref.requestId }));
     // Antes de borrar: un «siempre» rechazado no pierde la peticion. Sus opciones son de agy: el error sale enmascarado.
+    const always = decision.behavior === 'allow' && decision.scope === 'always';
+    if (always && pending.alwaysCommand === null) throw new Error(`La peticion de agy ${ref.requestId} no ofrece «siempre»`);
     const result = this.masked(() => permissionOutcome(pending.options, decision));
     this.pendingPermissions.delete(ref.requestId);
-    if (decision.behavior === 'allow' && decision.scope === 'session' && pending.key !== null) this.sessionAllowed.add(pending.key);
+    // «Siempre» vale también como «esta sesión»: la pestaña no vuelve a preguntar aunque no se pudiera guardar.
+    if (decision.behavior === 'allow' && decision.scope !== undefined && pending.key !== null) this.sessionAllowed.add(pending.key);
+    if (always && pending.alwaysCommand !== null) this.deps.rememberAlwaysCommand?.(pending.alwaysCommand);
     return { jsonrpc: '2.0', id: pending.rawId, result };
   }
 
@@ -470,16 +482,25 @@ export class AgyAdapter implements ProviderAdapter {
     const request = translatePermission(rawId, params);
     if (request instanceof Error) return this.refusePermission(rawId, options, request.message);
     const key = request.allowScopes?.includes('session') === true ? sessionKeyOf(request.toolName, request.input) : null;
-    // Ya permitido (en la sesion, o una lectura de las skills copiadas): se contesta solo, salvo que agy no ofrezca
-    // `allow_once` (entonces se pregunta).
-    const allowed = (key !== null && this.sessionAllowed.has(key)) || this.readsSkillCopy(request);
-    const remembered = allowed ? allowOnceOutcome(options) : null;
-    if (remembered !== null) {
-      this.respond(rawId, remembered);
+    const answered = this.answeredAlone(request, key, options);
+    if (answered !== null) {
+      this.respond(rawId, answered);
       return [];
     }
-    this.pendingPermissions.set(request.requestId, { rawId, options, key });
+    const alwaysCommand = request.allowScopes?.includes('always') === true ? (request.rule ?? null) : null;
+    this.pendingPermissions.set(request.requestId, { rawId, options, key, alwaysCommand });
     return [{ kind: 'permission_request', request }];
+  }
+
+  // La respuesta sin tarjeta, o null si hay que preguntar: un comando denegado en los «Comandos de agy» se rechaza; uno
+  // permitido allí o en esta sesión, o una lectura de las skills copiadas, se permite. Sin la opción que toca en la
+  // petición de agy se pregunta.
+  private answeredAlone(request: PermissionRequest, key: string | null, options: unknown): AcpPermissionOutcome | null {
+    const command = request.toolName === 'Bash' && typeof request.input.command === 'string' ? request.input.command : null;
+    const rules = command === null ? null : (this.deps.commandRules?.() ?? null);
+    if (command !== null && rules?.deny.includes(command) === true) return rejectOnceOutcome(options);
+    const allowed = (key !== null && this.sessionAllowed.has(key)) || (command !== null && rules?.allow.includes(command) === true) || this.readsSkillCopy(request);
+    return allowed ? allowOnceOutcome(options) : null;
   }
 
   // Las skills que Mage copia en la carpeta de cuenta (agySkillCopies.ts) se leen sin preguntar: son copias de Mage y

@@ -186,7 +186,7 @@ import { removeAgyProfileLinks } from './engine/agyProfileLinksCleanup';
 import { syncAgySkillCopies } from './engine/agySkillCopies';
 import { nodeSkillCopiesFs } from './engine/skillCopy';
 import { linkCommonSkillsIntoCodex } from './engine/codexHomeSkills';
-import { toAgyPermissionRules } from '@shared/agyRules';
+import { setAgyCommandVerdict, toAgyPermissionRules } from '@shared/agyRules';
 import { AGY_USAGE_ARGS, readAgyUsage } from './usage/agyUsage';
 import type { AgyUsageSnapshot } from '@shared/usage';
 import {
@@ -1053,7 +1053,25 @@ function buildAgyAdapter(): AgyAdapter {
     subscriptionProfileDir: () => join(app.getPath('userData'), AGY_SUBSCRIPTION_PROFILE),
     prepareProfile: prepareAgyProfile,
     bridgeInstructions: bridgeAgyInstructions,
+    commandRules: () => getSettingsStore().load().agyCommandRules,
+    rememberAlwaysCommand: rememberAgyCommand,
   });
+}
+
+// «Siempre» en un permiso de agy: la linea exacta va a los «Comandos de agy» (Ajustes › Permisos). La guarda main y la
+// difunde a todas las ventanas, como `rememberCloseBehavior`: el renderer la adopta y la lista se ve al momento. Si no se
+// puede guardar, la pestaña ya la recuerda en su proceso; se registra el fallo para no perderlo.
+function rememberAgyCommand(command: string): void {
+  try {
+    const store = getSettingsStore();
+    const current = store.load();
+    const next: AppSettings = { ...current, agyCommandRules: setAgyCommandVerdict(current.agyCommandRules, command, 'allow') };
+    store.save(next);
+    // Con las marcas de clave, como `SettingsLoad`: el renderer sustituye sus ajustes por estos.
+    windowManager.broadcast(SETTINGS_CHANGED_CHANNEL, withApiKeyFlags(next, getSecretStore()));
+  } catch (err) {
+    mainLog('error', 'No se pudo guardar «Siempre» en los comandos de agy', { error: renderForLog(localizedFromError(err)) });
+  }
 }
 
 // La cuenta de Codex con la que se lanza `dir`; también decide el proveedor que escribe la migración hacia ella.

@@ -1,6 +1,5 @@
 import { createContext, forwardRef, memo, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Virtuoso, type Components, type ScrollerProps, type VirtuosoHandle } from 'react-virtuoso';
-import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import { CopyButton } from './CopyButton';
 import { firstImageOf } from '../clipboardContent';
@@ -8,7 +7,6 @@ import { withImagePaths } from '@shared/imageRefs';
 import { Icon, type IconName } from './Icon';
 import { RotatingChevron } from './AnimatedIcon';
 import { JumpToEndButton } from './JumpToEndButton';
-import { AgyCommandsDialog } from './AgyCommandsDialog';
 import { RewindDialog } from './RewindDialog';
 import { canOfferRewind } from '../rewindActions';
 import type { RewindAction } from '@shared/ipc';
@@ -704,8 +702,6 @@ function ConversationLoadState({ text, loading = false }: { readonly text: strin
 // Estado vacío de una conversación ya abierta: la constelación de la marca. Con prefers-reduced-motion pierde la
 // escala y se queda en el latido de opacidad.
 function EmptyConversation(): React.JSX.Element {
-  const activeTabId = usePaneTabId();
-  const isAgy = useWorkbenchStore((s) => s.tabs.find((t) => t.id === activeTabId)?.provider === AGY_PROVIDER_ID);
   const t = useT();
   return (
     <div className={EMPTY_STATE_CLASS}>
@@ -720,30 +716,8 @@ function EmptyConversation(): React.JSX.Element {
           <Kbd>Shift+Tab</Kbd>
           <span>{t('chat.empty.hintMode')}</span>
         </div>
-        {isAgy && <AgyCommandsEntry />}
       </div>
     </div>
-  );
-}
-
-// Entrada de agy a sus comandos permitidos: las reglas del usuario se conceden aquí y se escriben en el perfil,
-// que agy lee al lanzar. Lo que no cubren esas reglas lo pregunta Mage con sus diálogos de permiso.
-function AgyCommandsEntry(): React.JSX.Element {
-  const [open, setOpen] = useState(false);
-  const count = useWorkbenchStore((s) => s.settings.agyCommandRules.allow.length);
-  const t = useT();
-  return (
-    <>
-      <button
-        onClick={() => setOpen(true)}
-        data-agy-commands-open="true"
-        className={`${DIALOG_BUTTON_BASE_CLASS} border border-mg-border-emph text-mg-body2 hover:bg-mg-hover`}
-      >
-        {t('chat.agyNotice.allowedCommands', { count })}
-      </button>
-      {/* Al body: el estado vacio puede ir dentro de un panel con transform, que romperia el `fixed`. */}
-      {createPortal(<AnimatePresence>{open && <AgyCommandsDialog key="agy-commands" onClose={() => setOpen(false)} />}</AnimatePresence>, document.body)}
-    </>
   );
 }
 

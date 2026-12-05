@@ -3268,11 +3268,12 @@ const CHECKS = [
     },
   },
   {
-    // agy por ACP: una pestaña de agy pide permiso con la tarjeta de Mage (Permitir y Esta sesión, sin Siempre: ACP solo
-    // ofrece «esta vez») y al permitir el turno acaba con la salida del comando. Otra instancia con perfil propio y SOLO
-    // el servidor ACP falso (MAGE_AGY_BIN, que solo vale sin empaquetar): sin CLI real y sin turnos reales. El turno
-    // `[perm]` sale por la acción de enviar del store, sin Enter en el prompt.
-    name: 'agy ACP: tarjeta de permiso del servidor falso con Permitir y Esta sesión, sin Siempre',
+    // agy por ACP: una pestaña de agy pide permiso con la tarjeta de Mage (Permitir, Esta sesión y Siempre: ACP solo
+    // ofrece «esta vez» y lo demás lo aplica Mage). «Siempre» guarda la línea exacta en los «Comandos de agy» y la misma
+    // línea ya no pregunta ni en ese proceso ni en uno nuevo. Otra instancia con perfil propio y SOLO el servidor ACP falso
+    // (MAGE_AGY_BIN, que solo vale sin empaquetar): sin CLI real y sin turnos reales. Los turnos `[perm]` salen por la
+    // acción de enviar del store, sin Enter en el prompt.
+    name: 'agy ACP: tarjeta de permiso del servidor falso con Siempre; la misma línea ya no pregunta, tampoco tras relanzar',
     async run(page, { runDir }) {
       if (!fs.existsSync(path.join(repoRoot, 'out', 'main', 'index.js'))) return { ok: false, detail: 'falta out/main: la otra instancia arranca del main construido' };
       const rendererUrl = page.url().split('#')[0];
@@ -3281,7 +3282,7 @@ const CHECKS = [
       let instance = null;
       try {
         instance = await startRestartInstance(profile, rendererUrl, { MAGE_AGY_BIN: path.join(repoRoot, 'scripts', 'fake-agy-acp-server.mjs') });
-        const medido = await measureAgyAcpPermission(instance, { agyHome, runDir });
+        const medido = await measureAgyAcpPermission(instance, { agyHome, runDir, profile });
         return { ok: agyAcpPermissionPassed(medido), detail: JSON.stringify(medido) };
       } finally {
         if (instance !== null) await stopRestartInstance(instance);
@@ -5070,7 +5071,7 @@ const CHECKS = [
       const measured = await page.evaluate(() => ({
         // Sin el chip permanente «Sin permisos» (era el unico role=status con aria-label de la barra).
         warningChips: document.querySelectorAll('[data-chat-info-bar] [role="status"][aria-label]').length,
-        // El estado vacio de agy conserva la entrada a sus comandos permitidos.
+        // Sin el aviso «Comandos permitidos (N)…» en el estado vacío: la lista vive en Ajustes › Permisos.
         commandsEntries: document.querySelectorAll('[data-agy-commands-open="true"]').length,
         initialMode: document.querySelector('[data-chat-info-bar] [data-permission-mode]')?.getAttribute('data-permission-mode') ?? null,
         permissionModeControls: document.querySelectorAll(`[aria-label^="${window.__mageDev.t('chat.permissions.mode.title').replace(/["\\]/g, '\\$&')}"]`).length,
@@ -5087,7 +5088,7 @@ const CHECKS = [
       const esfuerzoEsperado = esfuerzoFijado ? 0 : 1;
       const ok =
         measured.warningChips === 0 &&
-        measured.commandsEntries === 1 &&
+        measured.commandsEntries === 0 &&
         measured.initialMode === 'default' &&
         measured.permissionModeControls === 1 &&
         modeSteps === AGY_MODE_STEPS &&
@@ -5097,102 +5098,46 @@ const CHECKS = [
     },
   },
   {
-    // Los comandos de agy se conceden al EMPEZAR la conversacion (el estado vacio de su
-    // pestaña) por linea exacta, sin regex. Autosuficiente: pestaña temporal marcada como agy en el store
-    // (no se lanza nada).
-    name: 'agy: comandos de agy al empezar la conversación',
+    // Ajustes › Permisos enseña los «Comandos de agy» en su grupo, junto a las reglas de Claude, con la misma lista: alta
+    // con validación (un `regex:` no se puede crear), edición del veredicto y quitar tras confirmar. Una regla MCP sale con
+    // su servidor. Escribe en los ajustes (app-settings.json) y deja las reglas como las encontró. No lanza nada.
+    name: 'Ajustes › Permisos: las reglas de Gemini (agy) se ven, se añaden, se editan y se quitan como las de Claude',
+    state: { settingsSection: ui('settings.sections.hooksPermissions.nav') },
     async run(page, { userDataDir }) {
-      const previo = await page.evaluate(() => (({ tabs, activeTabId, splitLayout, blocksByChat }) => ({ tabs, activeTabId, splitLayout, blocksByChat }))(window.__mageDev.store.getState()));
-      const ajustes = path.join(userDataDir, 'app-settings.json');
-      const reglas = (t) => JSON.parse(t).agyCommandRules ?? { allow: [], deny: [] };
-      const medido = {};
-      try {
-        await openTemporaryConversation(page);
-        await page.evaluate(() => {
-          const s = window.__mageDev.store.getState();
-          window.__mageDev.store.setState({ tabs: s.tabs.map((t) => (t.id === s.activeTabId ? { ...t, provider: 'agy' } : t)) });
-        });
-        const abrir = page.locator('[data-agy-commands-open="true"]');
-        await abrir.first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-        medido.botones = await abrir.count();
-        if (medido.botones !== 1) return { ok: false, detail: `botones de comandos=${medido.botones} (se esperaba 1: no se toca)` };
-        await abrir.click();
-        const dialogo = page.locator('[data-agy-commands-dialog="true"]');
-        await dialogo.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-        const campo = dialogo.getByRole('textbox', { name: ui('settings.agyCommands.commandAria') });
-        // El dialogo trae otra lista (MCP) con sus propios Permitir/Denegar.
-        const comandos = dialogo.locator('[data-agy-command-rules="true"]');
-        await campo.fill('regex:.*');
-        await comandos.getByRole('button', { name: ui('app.widget.allow'), exact: true }).click();
-        medido.errorRegex = await comandos.getByRole('alert').count();
-        await campo.fill(AGY_VG_COMMAND);
-        await comandos.getByRole('button', { name: ui('app.widget.allow'), exact: true }).click();
-        medido.permitido = (await waitForFile(ajustes, (t) => reglas(t).allow.includes(AGY_VG_COMMAND))) !== null;
-        await comandos.getByRole('button', { name: ui('chat.permission.state.allowed'), exact: true }).click();
-        medido.denegado = (await waitForFile(ajustes, (t) => reglas(t).deny.includes(AGY_VG_COMMAND) && !reglas(t).allow.includes(AGY_VG_COMMAND))) !== null;
-        await dialogo.getByRole('button', { name: ui('settings.agyCommands.removeAria', { rule: AGY_VG_COMMAND }), exact: true }).click();
-        medido.quitado = (await waitForFile(ajustes, (t) => !reglas(t).deny.includes(AGY_VG_COMMAND))) !== null;
-        await dialogo.getByRole('button', { name: ui('settings.agyCommands.done'), exact: true }).click();
-        await dialogo.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
-      } finally {
-        await page.evaluate((p) => window.__mageDev.store.setState(p), previo);
-        await page.waitForTimeout(CONFIG.settleMs);
-      }
-      const ok = medido.errorRegex === 1 && medido.permitido && medido.denegado && medido.quitado;
-      return { ok, detail: JSON.stringify(medido) };
-    },
-  },
-  {
-    // El mismo dialogo concede herramientas MCP (`mcp(<servidor>/<tool>)`, medido con
-    // `agy-spike --mcp-rules`), eligiendo el servidor entre los que carga agy (su mcp_config.json, aqui el
-    // falso sembrado), con `*` para todas.
-    name: 'agy: herramientas MCP de agy en el dialogo de comandos',
-    async run(page, { userDataDir }) {
-      const previo = await page.evaluate(() => (({ tabs, activeTabId, splitLayout, blocksByChat }) => ({ tabs, activeTabId, splitLayout, blocksByChat }))(window.__mageDev.store.getState()));
       const ajustes = path.join(userDataDir, 'app-settings.json');
       const reglas = (t) => JSON.parse(t).agyCommandRules ?? { allow: [], deny: [] };
       const todas = `mcp(${SEEDED_AGY_SERVER}/*)`;
+      const previas = await page.evaluate(() => window.__mageDev.store.getState().settings.agyCommandRules);
       const medido = {};
       try {
-        await openTemporaryConversation(page);
-        await page.evaluate(() => {
-          const s = window.__mageDev.store.getState();
-          window.__mageDev.store.setState({ tabs: s.tabs.map((t) => (t.id === s.activeTabId ? { ...t, provider: 'agy' } : t)) });
-        });
-        await page.locator('[data-agy-commands-open="true"]').click();
-        const mcp = page.locator('[data-agy-commands-dialog="true"] [data-agy-mcp-rules="true"]');
-        await mcp.getByRole('button', { name: ui('settings.agyCommands.mcp.serverAria') }).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-        await mcp.getByRole('button', { name: ui('settings.agyCommands.mcp.serverAria') }).click();
-        const lista = page.getByRole('listbox', { name: ui('settings.agyCommands.mcp.serverAria') });
-        await lista.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-        medido.servidores = await lista.getByRole('option').evaluateAll((nodes) => nodes.map((n) => n.textContent?.trim() ?? ''));
-        await lista.getByRole('option', { name: SEEDED_AGY_SERVER, exact: true }).click();
-        const campo = mcp.getByRole('textbox', { name: ui('settings.agyCommands.mcp.toolAria') });
-        await campo.fill('con espacio');
-        await mcp.getByRole('button', { name: ui('app.widget.allow'), exact: true }).click();
-        medido.errorInvalida = await mcp.getByRole('alert').count();
-        await campo.fill('*');
-        await mcp.getByRole('button', { name: ui('app.widget.allow'), exact: true }).click();
-        medido.permitida = (await waitForFile(ajustes, (t) => reglas(t).allow.includes(todas))) !== null;
-        medido.fila = (await mcp.locator('[data-agy-command-list="true"] li').first().innerText()).replace(/\s+/g, ' ').trim();
-        await mcp.getByRole('button', { name: ui('chat.permission.state.allowed'), exact: true }).click();
-        medido.denegada = (await waitForFile(ajustes, (t) => reglas(t).deny.includes(todas) && !reglas(t).allow.includes(todas))) !== null;
-        await mcp.getByRole('button', { name: ui('settings.agyCommands.removeAria', { rule: ui('settings.agyCommands.mcp.allTools', { server: SEEDED_AGY_SERVER }) }), exact: true }).click();
-        medido.quitada = (await waitForFile(ajustes, (t) => !reglas(t).deny.includes(todas))) !== null;
-        await page.locator('[data-agy-commands-dialog="true"]').getByRole('button', { name: ui('settings.agyCommands.done'), exact: true }).click();
-        await page.locator('[data-agy-commands-dialog="true"]').waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+        await page.evaluate((regla) => window.__mageDev.store.getState().setAgyCommandVerdict(regla, 'deny'), todas);
+        const lista = page.locator('[data-provider-group="rules:agy"] [data-record-list="agy-rules"]');
+        await lista.locator(`[data-agy-rule="${cssAttr(todas)}"]`).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        medido.filaMcp = (await lista.locator(`[data-agy-rule="${cssAttr(todas)}"]`).innerText()).replace(/\s+/g, ' ').trim();
+        await lista.getByRole('button', { name: `+ ${ui('settings.permissions.rules.add')}`, exact: true }).click();
+        const formulario = lista.locator('form');
+        const campo = formulario.getByRole('textbox', { name: ui('settings.agyCommands.commandAria'), exact: true });
+        const crear = formulario.getByRole('button', { name: ui('settings.permissions.rules.create'), exact: true });
+        await campo.fill('regex:.*');
+        medido.regexNoSeCrea = (await crear.isDisabled()) && ((await formulario.textContent()) ?? '').includes(ui('settings.agy.commandRegexPrefix', { prefix: 'regex:' }));
+        await campo.fill(AGY_VG_COMMAND);
+        await crear.click();
+        medido.permitido = (await waitForFile(ajustes, (t) => reglas(t).allow.includes(AGY_VG_COMMAND))) !== null;
+        await formulario.getByRole('radio', { name: ui('settings.agyCommands.deny'), exact: true }).click();
+        await formulario.getByRole('button', { name: ui('settings.records.save'), exact: true }).click();
+        medido.denegado = (await waitForFile(ajustes, (t) => reglas(t).deny.includes(AGY_VG_COMMAND) && !reglas(t).allow.includes(AGY_VG_COMMAND))) !== null;
+        await formulario.getByRole('button', { name: ui('settings.permissions.rules.remove'), exact: true }).click();
+        const aviso = formulario.getByRole('alert');
+        await aviso.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        await aviso.getByRole('button', { name: ui('settings.permissions.rules.remove'), exact: true }).click();
+        medido.quitado = (await waitForFile(ajustes, (t) => !reglas(t).deny.includes(AGY_VG_COMMAND))) !== null;
+        await lista.locator(`[data-agy-rule="${cssAttr(AGY_VG_COMMAND)}"]`).waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
       } finally {
-        await page.evaluate((regla) => window.__mageDev.store.getState().setAgyCommandVerdict(regla, null), todas);
-        await page.evaluate((p) => window.__mageDev.store.setState(p), previo);
-        await page.waitForTimeout(CONFIG.settleMs);
+        // Quita lo sembrado y lo añadido (cada quitar se guarda en disco); lo demás lo devuelve la restauración común.
+        await page.evaluate(({ reglas: quitar }) => { for (const regla of quitar) window.__mageDev.store.getState().setAgyCommandVerdict(regla, null); }, { reglas: [todas, AGY_VG_COMMAND] });
+        medido.restauradas = JSON.stringify(await page.evaluate(() => window.__mageDev.store.getState().settings.agyCommandRules)) === JSON.stringify(previas);
       }
-      const ok =
-        (medido.servidores ?? []).includes(SEEDED_AGY_SERVER) &&
-        medido.errorInvalida === 1 &&
-        medido.permitida &&
-        medido.fila?.startsWith(ui('settings.agyCommands.mcp.allTools', { server: SEEDED_AGY_SERVER })) &&
-        medido.denegada &&
-        medido.quitada;
+      const ok = medido.filaMcp?.startsWith(ui('settings.agyCommands.mcp.allTools', { server: SEEDED_AGY_SERVER })) && medido.regexNoSeCrea && medido.permitido && medido.denegado && medido.quitado && medido.restauradas;
       return { ok: ok === true, detail: JSON.stringify(medido) };
     },
   },
@@ -24102,34 +24047,76 @@ function hostTabPassed(m) {
     && m.permiso2ResueltoEnHost && m.tardiaRechazada && m.sesionViva && m.duplicados === 0;
 }
 
-// Pestaña de agy contra el servidor ACP falso: el turno `[perm]` pide permiso por la tarjeta y, al permitir, acaba.
-async function measureAgyAcpPermission(instance, { agyHome, runDir }) {
+// Pestaña de agy contra el servidor ACP falso: el turno `[perm]` pide permiso por la tarjeta; «Siempre» (con su aviso)
+// guarda la línea en los «Comandos de agy» y el turno acaba. Un segundo `[perm]` en el mismo proceso no saca tarjeta, y
+// tampoco el de una pestaña nueva (otro proceso de agy, que lee las reglas guardadas). Al acabar quita la regla.
+async function measureAgyAcpPermission(instance, { agyHome, runDir, profile }) {
   const { page } = instance;
   await refreshAccountsUntil(page, agyHome);
   const cwd = await page.evaluate(() => window.mage.getScratchDir());
   await page.evaluate((folder) => window.__mageDev.store.getState().answerTrustRequest(folder, true), cwd);
-  const tabId = await page.evaluate(async ({ accountId, folder, model }) => {
-    await window.__mageDev.store.getState().newTab({ accountId, cwd: folder, model, provider: 'agy', title: 'VG agy ACP', privacy: 'shared' });
-    return window.__mageDev.store.getState().activeTabId;
-  }, { accountId: agyHome, folder: cwd, model: AGY_ACP_MODEL });
-  await page.evaluate((id) => window.__mageDev.store.getState().sendMessageToTab(id, '[perm]'), tabId);
+  const tabId = await openAgyAcpTab(page, agyHome, cwd);
+  const enviado = await sendAgyPermTurn(page, tabId);
   const card = page.locator('[data-permission-card="pending"]').first();
   await card.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs * 3 }).catch(async (cause) => {
     throw new Error(`${cause.message.split('\n')[0]}; estado de la pestaña: ${JSON.stringify(await describeAgyTab(page, tabId))}`);
   });
   const botones = await card.evaluate(measureAgyPermissionButtons);
   await page.screenshot({ path: path.join(runDir, 'agy-acp-permiso.png') });
-  await card.getByRole('button', { name: ui('chat.permission.allow'), exact: true }).click();
-  await page.waitForFunction((id) => window.__mageDev.store.getState().statusByChat[id] === 'idle', tabId, { timeout: CONFIG.actionTimeoutMs * 3 });
-  const turno = await page.evaluate((id) => {
-    const blocks = window.__mageDev.store.getState().blocksByChat[id] ?? [];
-    return { tarjetas: blocks.filter((b) => b.kind === 'permission').map((b) => b.state), errores: blocks.filter((b) => b.kind === 'error').length, salida: JSON.stringify(blocks).includes('mage-acp-ok') };
-  }, tabId);
+  await card.getByRole('button', { name: ui('i3.permission.allowAlwaysAriaAgy', { rule: AGY_ACP_COMMAND }), exact: true }).click();
+  const aviso = card.locator('[data-permission-always-warning="true"]');
+  await aviso.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+  const textoAviso = (await aviso.locator('p').textContent())?.trim() ?? '';
+  await aviso.locator('[data-permission-always-confirm="true"]').click();
+  await enviado.terminado();
+  const ajustes = path.join(profile, 'app-settings.json');
+  const guardado = (await waitForFile(ajustes, (t) => (JSON.parse(t).agyCommandRules?.allow ?? []).includes(AGY_ACP_COMMAND))) !== null;
+  const enLaVentana = await page.evaluate((command) => window.__mageDev.store.getState().settings.agyCommandRules.allow.includes(command), AGY_ACP_COMMAND);
+  const primero = await agyTurnBlocks(page, tabId);
+  await (await sendAgyPermTurn(page, tabId)).terminado();
+  const mismoProceso = await agyTurnBlocks(page, tabId);
   await page.evaluate((id) => window.__mageDev.store.getState().closeTab(id), tabId);
-  return { ...botones, ...turno };
+  const otraId = await openAgyAcpTab(page, agyHome, cwd);
+  await (await sendAgyPermTurn(page, otraId)).terminado();
+  const otroProceso = await agyTurnBlocks(page, otraId);
+  await page.evaluate((id) => window.__mageDev.store.getState().closeTab(id), otraId);
+  await page.evaluate((command) => window.__mageDev.store.getState().setAgyCommandVerdict(command, null), AGY_ACP_COMMAND);
+  const avisoEsperado = await page.evaluate((rule) => window.__mageDev.t('i3.permission.alwaysWarningAgy', { rule }), AGY_ACP_COMMAND);
+  return { ...botones, avisoAgy: textoAviso === avisoEsperado, guardado, enLaVentana, primero, mismoProceso, otroProceso };
 }
 
 const AGY_ACP_MODEL = 'gemini-3.8-flash-low';
+// El comando del escenario `[perm]` del servidor ACP falso.
+const AGY_ACP_COMMAND = 'echo mage-acp-ok';
+
+async function openAgyAcpTab(page, agyHome, cwd) {
+  return page.evaluate(async ({ accountId, folder, model }) => {
+    await window.__mageDev.store.getState().newTab({ accountId, cwd: folder, model, provider: 'agy', title: 'VG agy ACP', privacy: 'shared' });
+    return window.__mageDev.store.getState().activeTabId;
+  }, { accountId: agyHome, folder: cwd, model: AGY_ACP_MODEL });
+}
+
+// Manda `[perm]` por la acción del store (sin Enter) y devuelve cómo esperar su fin: la pestaña en reposo con una
+// herramienta más que antes (el reposo solo no basta: antes de arrancar el turno ya lo está).
+async function sendAgyPermTurn(page, tabId) {
+  const herramientas = (id) => (window.__mageDev.store.getState().blocksByChat[id] ?? []).filter((b) => b.kind === 'tool').length;
+  const antes = await page.evaluate(herramientas, tabId);
+  await page.evaluate((id) => window.__mageDev.store.getState().sendMessageToTab(id, '[perm]'), tabId);
+  const terminado = () => page.waitForFunction(({ id, previas }) => {
+    const s = window.__mageDev.store.getState();
+    return s.statusByChat[id] === 'idle' && (s.blocksByChat[id] ?? []).filter((b) => b.kind === 'tool').length > previas;
+  }, { id: tabId, previas: antes }, { timeout: CONFIG.actionTimeoutMs * 3 });
+  return { terminado };
+}
+
+// Tarjetas de permiso (su estado), errores y salidas del comando en la pestaña.
+function agyTurnBlocks(page, tabId) {
+  return page.evaluate(({ id, command }) => {
+    const blocks = window.__mageDev.store.getState().blocksByChat[id] ?? [];
+    const salidas = JSON.stringify(blocks.filter((b) => b.kind === 'tool')).split(command.replace('echo ', '')).length - 1;
+    return { tarjetas: blocks.filter((b) => b.kind === 'permission').map((b) => b.state), errores: blocks.filter((b) => b.kind === 'error').length, salidas };
+  }, { id: tabId, command: AGY_ACP_COMMAND });
+}
 
 // Registra en el perfil aislado una cuenta de agy por SUSCRIPCION con su fichero de login de relleno (solo se comprueba que
 // exista; el servidor falso no lo lee). Va antes de arrancar la instancia: main lee el registro al empezar.
@@ -24171,16 +24158,20 @@ function measureAgyPermissionButtons(card) {
   return {
     permitir: labels.includes(t('chat.permission.allow')),
     estaSesion: offers(t('i3.permission.allowSessionAria', { tool: marker })),
-    siempre: offers(t('i3.permission.allowAlwaysAria', { rule: marker })),
+    siempre: offers(t('i3.permission.allowAlwaysAriaAgy', { rule: marker })),
     denegar: labels.includes(t('chat.permission.denyAria')),
     comando: (card.textContent ?? '').includes('echo mage-acp-ok'),
   };
 }
 
-// `ok` = la tarjeta ofrece Permitir, Esta sesión y Denegar, NO Siempre, y al permitir el turno acaba con la salida del falso.
+// `ok` = la tarjeta ofrece Permitir, Esta sesión, Siempre (con el aviso de agy) y Denegar; «Siempre» deja la regla en
+// disco y en la ventana; el turno acaba con la salida; y las dos veces siguientes (mismo proceso y otro) no hay tarjeta.
 function agyAcpPermissionPassed(m) {
-  return m.permitir && m.estaSesion && !m.siempre && m.denegar && m.comando
-    && m.tarjetas.length === 1 && m.tarjetas[0] === 'allowed' && m.errores === 0 && m.salida;
+  const sinTarjetaNueva = (turno, salidas) => turno.tarjetas.length === 0 && turno.errores === 0 && turno.salidas >= salidas;
+  return m.permitir && m.estaSesion && m.siempre && m.denegar && m.comando && m.avisoAgy && m.guardado && m.enLaVentana
+    && m.primero.tarjetas.length === 1 && m.primero.tarjetas[0] === 'allowed' && m.primero.errores === 0 && m.primero.salidas >= 1
+    && m.mismoProceso.tarjetas.length === 1 && m.mismoProceso.errores === 0 && m.mismoProceso.salidas > m.primero.salidas
+    && sinTarjetaNueva(m.otroProceso, 1);
 }
 
 // --- El turno minimo de verdad ---------------------------------------------------------------------

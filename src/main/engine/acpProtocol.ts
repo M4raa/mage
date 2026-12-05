@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { ContextUsage, MageEvent, PermissionDecision, PermissionRequest, PermissionScope, ResultInfo, ToolResult, ToolUse, TurnUsage } from '@shared/events';
+import { validateAgyCommand } from '@shared/agyRules';
 import { localized } from '@shared/i18n/localizedText';
 import type { ProviderModel } from '@shared/providers';
 import { isRecord, type RpcId } from './jsonRpc';
@@ -68,6 +69,7 @@ export const THOUGHT_LEVEL_CONFIG = 'thought_level';
 export const MAX_DESCRIBED_CHARS = 300;
 const PERMISSION_ID_PREFIX = 'agy-';
 const SESSION_ONLY: readonly PermissionScope[] = ['session'];
+const SESSION_AND_ALWAYS: readonly PermissionScope[] = ['session', 'always'];
 const NO_SCOPES: readonly PermissionScope[] = [];
 const EXECUTE_KIND = 'execute';
 const BASH_TOOL = 'Bash';
@@ -226,12 +228,14 @@ function toolCallUpdate(update: unknown): MageEvent[] {
 // --- Permisos ---
 
 // Peticion `session/request_permission` (el `id` llega como CADENA y se contesta con el mismo valor) -> tarjeta de Mage.
-// Solo «esta vez» y «esta sesion»: ACP no ofrece nada duradero, y la sesion la recuerda el adapter por comando EXACTO.
-// Un `execute` sin comando no tiene clave exacta: no ofrece «esta sesion» (abriria paso a cualquier comando).
+// ACP solo ofrece «esta vez»: «esta sesion» y «siempre» los aplica el adapter, por comando EXACTO. «Siempre» solo para
+// un `Bash` cuya linea vale como regla de los «Comandos de agy» (la regla es la linea, que se enseña en el aviso). Un
+// `execute` sin comando no tiene clave exacta: no ofrece «esta sesion» (abriria paso a cualquier comando).
 export function permissionRequestOf(rawId: RpcId, params: unknown): PermissionRequest {
   if (!isRecord(params)) throw new Error(`ACP: session/request_permission sin params: ${describeValue(params)}`);
   const call = parseToolCall(params.toolCall);
   const tool = { toolUseId: call.toolCallId, ...mappedTool(call) };
+  const rule = alwaysRuleOf(tool);
   return {
     requestId: `${PERMISSION_ID_PREFIX}${rawId}`,
     toolUseId: tool.toolUseId,
@@ -240,17 +244,30 @@ export function permissionRequestOf(rawId: RpcId, params: unknown): PermissionRe
     description: nonEmpty(call.title),
     displayName: null,
     requiresUserInteraction: false,
-    allowScopes: call.kind === EXECUTE_KIND && tool.toolName !== BASH_TOOL ? NO_SCOPES : SESSION_ONLY,
+    allowScopes: permissionScopesOf(call, tool, rule),
+    ...(rule === null ? {} : { rule }),
   };
+}
+
+function permissionScopesOf(call: ToolCall, tool: MappedTool, rule: string | null): readonly PermissionScope[] {
+  if (rule !== null) return SESSION_AND_ALWAYS;
+  return call.kind === EXECUTE_KIND && tool.toolName !== BASH_TOOL ? NO_SCOPES : SESSION_ONLY;
+}
+
+// La linea exacta que «Siempre» guardaria en los «Comandos de agy», o null si la peticion no la admite.
+function alwaysRuleOf(tool: MappedTool): string | null {
+  if (tool.toolName !== BASH_TOOL || typeof tool.input.command !== 'string') return null;
+  const checked = validateAgyCommand(tool.input.command);
+  return checked.ok && checked.command === tool.input.command ? checked.command : null;
 }
 
 export interface AcpPermissionOutcome {
   readonly outcome: { readonly outcome: 'selected'; readonly optionId: string };
 }
 
-// Decision de Mage -> `result` de la peticion. «Esta sesion» tambien es `allow_once` hacia agy: la recuerda el adapter.
+// Decision de Mage -> `result` de la peticion. «Esta sesion» y «siempre» tambien son `allow_once` hacia agy: los
+// aplica el adapter (y «siempre» lo guarda main en los «Comandos de agy»).
 export function permissionOutcome(options: unknown, decision: PermissionDecision): AcpPermissionOutcome {
-  if (decision.behavior === 'allow' && decision.scope === 'always') throw new Error(`ACP no admite «permitir siempre» (scope: ${decision.scope})`);
   const wanted = decision.behavior === 'allow' ? ALLOW_ONCE : REJECT_ONCE;
   const outcome = selectedOption(options, wanted);
   if (outcome === null) throw new Error(`ACP no ofrece la opcion ${wanted}; opciones recibidas: ${describeValue(options)}`);

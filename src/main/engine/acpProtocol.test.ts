@@ -159,7 +159,8 @@ describe('normalizeAcpUpdate', () => {
 });
 
 describe('permissionRequestOf', () => {
-  it('permissionRequestOf_execute_buildsBashCardWithSessionScope', () => {
+  // «Siempre» guarda la linea exacta en los «Comandos de agy» (la regla que se enseña en el aviso).
+  it('permissionRequestOf_execute_buildsBashCardWithSessionAndAlwaysScopes', () => {
     const request = fixture('request-permission-execute');
 
     expect(permissionRequestOf(request.id ?? '', request.params)).toEqual({
@@ -170,8 +171,26 @@ describe('permissionRequestOf', () => {
       description: 'echo mage-acp-ok',
       displayName: null,
       requiresUserInteraction: false,
-      allowScopes: ['session'],
+      allowScopes: ['session', 'always'],
+      rule: 'echo mage-acp-ok',
     });
+  });
+
+  // Una linea que no vale como regla (varias lineas, o que empieza por `regex:` o `mcp(`) no ofrece «Siempre».
+  it.each(['echo uno\necho dos', 'regex:.*', 'mcp(srv/x)'])('permissionRequestOf_commandNotValidAsRule_onlySessionScope_%#', (command) => {
+    const params = fixture('request-permission-execute').params as Record<string, unknown>;
+    const toolCall = { ...(params.toolCall as Record<string, unknown>), args: { CommandLine: command }, rawInput: { CommandLine: command } };
+
+    const request = permissionRequestOf('9', { ...params, toolCall });
+
+    expect(request.allowScopes).toEqual(['session']);
+    expect(request.rule).toBeUndefined();
+  });
+
+  it('permissionRequestOf_read_onlySessionScope', () => {
+    const request = fixture('request-permission-read');
+
+    expect(permissionRequestOf(request.id ?? '', request.params)).toMatchObject({ toolName: 'Read', allowScopes: ['session'] });
   });
 
   it('permissionRequestOf_editWithDiff_buildsWriteCardWithNewText', () => {
@@ -206,8 +225,9 @@ describe('permissionOutcome', () => {
     expect(permissionOutcome(ALLOW_DENY_OPTIONS, { behavior: 'deny', message: 'no' })).toEqual({ outcome: { outcome: 'selected', optionId: 'no-1' } });
   });
 
-  it('permissionOutcome_always_throws', () => {
-    expect(() => permissionOutcome(ALLOW_DENY_OPTIONS, { behavior: 'allow', scope: 'always' })).toThrow('always');
+  // ACP no tiene «siempre»: hacia agy es `allow_once`; lo duradero lo guarda y lo aplica Mage.
+  it('permissionOutcome_always_selectsAllowOnceOptionId', () => {
+    expect(permissionOutcome(ALLOW_DENY_OPTIONS, { behavior: 'allow', scope: 'always' })).toEqual({ outcome: { outcome: 'selected', optionId: 'yes-1' } });
   });
 
   it('permissionOutcome_noMatchingOption_throwsWithOptions', () => {

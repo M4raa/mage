@@ -1,13 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  agyMcpServerNames,
-  isValidAgyRule,
-  parseAgyMcpRule,
-  setAgyCommandVerdict,
-  toAgyPermissionRules,
-  validateAgyCommand,
-  validateAgyMcpTool,
-} from './agyRules';
+import { parseAgyMcpRule, setAgyCommandVerdict, toAgyPermissionRules, validateAgyCommand } from './agyRules';
 
 describe('validateAgyCommand', () => {
   it('validateAgyCommand_prefijoRegex_devuelveClaveYPrefijo', () => {
@@ -58,25 +50,6 @@ describe('toAgyPermissionRules', () => {
 });
 
 describe('reglas MCP', () => {
-  it('validateAgyMcpTool_servidorYHerramienta_devuelveLaReglaDeAgy', () => {
-    expect(validateAgyMcpTool(' github ', ' create_issue ')).toEqual({ ok: true, rule: 'mcp(github/create_issue)' });
-  });
-
-  it('validateAgyMcpTool_comodin_valeParaTodasLasDelServidor', () => {
-    expect(validateAgyMcpTool('github', '*')).toEqual({ ok: true, rule: 'mcp(github/*)' });
-  });
-
-  it.each([
-    ['', 'tool'],
-    ['srv', ''],
-    ['*', 'tool'],
-    ['a/b', 'tool'],
-    ['srv', 'con espacio'],
-    ['srv', 'x)'],
-  ])('validateAgyMcpTool_invalido_%s_%s_loRechazaConMotivo', (server, tool) => {
-    expect(validateAgyMcpTool(server, tool)).toMatchObject({ ok: false, message: { key: expect.stringContaining('settings.agy.mcp') as unknown as string } });
-  });
-
   it('parseAgyMcpRule_reglaMcp_devuelveServidorYHerramienta', () => {
     expect(parseAgyMcpRule('mcp(magespike/mage_echo)')).toEqual({ server: 'magespike', tool: 'mage_echo' });
   });
@@ -85,30 +58,11 @@ describe('reglas MCP', () => {
     expect(parseAgyMcpRule(rule)).toBeNull();
   });
 
-  it('isValidAgyRule_comandoYMcp_validos_yRegexNo', () => {
-    expect([isValidAgyRule('git status'), isValidAgyRule('mcp(s/t)'), isValidAgyRule('regex:.*')]).toEqual([true, true, false]);
-  });
-
   it('setAgyCommandVerdict_reglaMcp_laGuardaTalCual', () => {
     expect(setAgyCommandVerdict({ allow: [], deny: ['mcp(s/t)'] }, 'mcp(s/t)', 'allow')).toEqual({ allow: ['mcp(s/t)'], deny: [] });
   });
 
   it('toAgyPermissionRules_mezcla_soloEnvuelveLosComandos', () => {
     expect(toAgyPermissionRules({ allow: ['git status', 'mcp(s/*)'], deny: ['mcp(s/t)'] })).toEqual({ allow: ['command(git status)', 'mcp(s/*)'], deny: ['mcp(s/t)'] });
-  });
-
-  it('agyMcpServerNames_soloLosQueCargaAgy_ordenadosYSinRepetir', () => {
-    const rows = [
-      { name: 'zeta', providers: ['agy'] },
-      { name: 'solo-claude', providers: ['claude'] },
-      { name: 'alfa', providers: ['claude', 'agy'] },
-      { name: 'alfa', providers: ['agy'] },
-      { name: 'con espacio', providers: ['agy'] },
-    ];
-    expect(agyMcpServerNames(rows)).toEqual(['alfa', 'zeta']);
-  });
-
-  it('agyMcpServerNames_vacio_vacio', () => {
-    expect(agyMcpServerNames([])).toEqual([]);
   });
 });

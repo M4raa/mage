@@ -19,6 +19,8 @@ import { EMPTY_AGY_COMMAND_RULES, type AgyCommandRules } from '@shared/agyRules'
 //     view_file: sin `read_file(<esa carpeta>)` se deniega (y la llamada en si pide `mcp(<srv>/<tool>)`,
 //     que llega en `extra` desde el dialogo de comandos; `mcp(<srv>/*)` vale para todas, `--mcp-rules`);
 //   - las reglas se leen SOLO al lanzar: que dos pestañas compartan el fichero no les cambia nada a mitad.
+// Por ACP (`agy acp`, 1.5.25) agy NO aplica las reglas de este fichero (medido con un turno: `command(<linea>)` exacta y
+// pregunta igual): los «Comandos de agy» y la lectura de las skills copiadas los aplica el adapter (agyAdapter.ts).
 // En la carpeta de cuenta no se enlaza nada de la casa del usuario: `agy acp` corre con la casa real.
 
 const SETTINGS_PARTS = ['.gemini', 'antigravity-cli'] as const;
