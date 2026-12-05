@@ -45,7 +45,6 @@ export type SettingsActionName =
   | 'setAdminMode'
   | 'setAccountHidden'
   | 'setAgyCommandVerdict'
-  | 'setAgyLinkedPaths'
   | 'setDefaultProvider'
   | 'setHostPermissionAnswers'
   | 'setLinksOpenExternally'
@@ -240,11 +239,6 @@ export function createSettingsActions(deps: SettingsDeps): SettingsActions {
 
     setAgyCommandVerdict: (command, verdict) => {
       set((s) => ({ settings: { ...s.settings, agyCommandRules: setAgyCommandVerdict(s.settings.agyCommandRules, command, verdict) } }));
-      deps.persistSettingsNow();
-    },
-
-    setAgyLinkedPaths: (paths) => {
-      set((s) => ({ settings: { ...s.settings, agyLinkedPaths: paths } }));
       deps.persistSettingsNow();
     },
 

@@ -1,10 +1,11 @@
-import { join } from 'node:path';
+import { isAbsolute, join } from 'node:path';
 import { EMPTY_AGY_COMMAND_RULES, type AgyCommandRules } from '@shared/agyRules';
 
-// Perfil propio (`USERPROFILE`) con el que Mage lanza agy: uno por cuenta de agy por clave y uno para la suscripcion,
-// asi las reglas de Mage nunca tocan el settings.json de agy del usuario. Medido en agy 1.2.14 (`node spike/agy-spike.mjs --permissions`, `--persistent` y
-// `--profile`):
-//   - agy resuelve su casa SOLO por `USERPROFILE` y crea ahi `.gemini/antigravity-cli/`;
+// Carpeta de cuenta propia con la que Mage lanza agy: una por cuenta de agy y una para la suscripcion por defecto, asi
+// las reglas de Mage nunca tocan el settings.json de agy del usuario. `agy acp` la recibe por `--gemini-dir` y los demas
+// subcomandos como `USERPROFILE` (ver agyProfileLaunch). Medido en agy 1.2.14 (`node spike/agy-spike.mjs --permissions`,
+// `--persistent` y `--profile`):
+//   - agy crea en su carpeta `.gemini/antigravity-cli/` (la de la casa, o la de `--gemini-dir` en 1.5.24);
 //   - su login de suscripcion NO vive ahi: en un perfil aislado sin `modelProvider` sigue autenticado
 //     (`/usage` trae sus cuotas); con `modelProvider: "gemini"` y `GEMINI_API_KEY` pasa a modo clave y
 //     NO cae a la suscripcion;
@@ -18,7 +19,7 @@ import { EMPTY_AGY_COMMAND_RULES, type AgyCommandRules } from '@shared/agyRules'
 //     view_file: sin `read_file(<esa carpeta>)` se deniega (y la llamada en si pide `mcp(<srv>/<tool>)`,
 //     que llega en `extra` desde el dialogo de comandos; `mcp(<srv>/*)` vale para todas, `--mcp-rules`);
 //   - las reglas se leen SOLO al lanzar: que dos pestañas compartan el fichero no les cambia nada a mitad.
-// Lo que se enlaza en el perfil (`.gemini/config`, `.ssh`…) lo hace agyProfileLinks.ts.
+// En la carpeta de cuenta no se enlaza nada de la casa del usuario: `agy acp` corre con la casa real.
 
 const SETTINGS_PARTS = ['.gemini', 'antigravity-cli'] as const;
 const SETTINGS_FILE = 'settings.json';
@@ -33,12 +34,46 @@ export const NO_EXTRA_RULES: AgyProfileRules = EMPTY_AGY_COMMAND_RULES;
 
 export type AgyProfileMode = 'api-key' | 'subscription';
 
-// Entorno que hace que agy guarde el token de la suscripcion en un FICHERO del perfil (`USERPROFILE`) en vez de en el
-// Administrador de credenciales de Windows, que es global y deja una sola cuenta. MEDIDO en agy 1.3.1
-// (`spike/agy-login-spike.mjs`): con cualquiera de `SSH_CONNECTION`, `SSH_CLIENT` o `SSH_TTY` detecta «sesion SSH» y
-// usa «file-based token storage». Es un detalle del CLI: por eso Mage se niega a lanzar una cuenta de este tipo si su
-// perfil no tiene el fichero de token (sin la variable caeria, sin avisar, a la cuenta global).
-export const AGY_FILE_TOKEN_ENV: Readonly<Record<string, string>> = { SSH_CONNECTION: '127.0.0.1 22 127.0.0.1 22' };
+// Entorno que hace que agy guarde el token de la suscripcion en un FICHERO de la carpeta de cuenta en vez de en el
+// Administrador de credenciales de Windows, que es global y deja una sola cuenta. MEDIDO en agy 1.5.24: con
+// `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1` usa el fichero (log «… because AGY_CLI_FORCE_FILE_TOKEN_STORAGE is set») y,
+// con la carpeta vacia, pide login en vez de caer a la cuenta global; `=0` lo desactiva. A diferencia de fingir
+// `SSH_CONNECTION` (lo que se usaba antes), no hace creer a git, ssh ni a las terminales del agente que estan en una
+// sesion SSH: la variable llega a todo lo que lanza agy y solo la lee agy. Mage se niega igualmente a lanzar una cuenta
+// de este tipo si su carpeta no tiene el fichero de token: el error es suyo y claro.
+export const AGY_FILE_TOKEN_ENV: Readonly<Record<string, string>> = { AGY_CLI_FORCE_FILE_TOKEN_STORAGE: '1' };
+
+// La carpeta de configuracion de agy dentro de la carpeta de cuenta (la que agy crea en la casa del usuario).
+const GEMINI_DIR = '.gemini';
+
+// `acp` es el unico subcomando que acepta `--gemini-dir` (medido en 1.5.24: `usage` y `mcp list` lo rechazan).
+export type AgySubcommand = 'acp' | 'other';
+
+export interface AgyProfileLaunchInput {
+  readonly profileDir: string; // absoluta
+  readonly home: string; // la casa real del usuario
+  readonly fileToken: boolean; // cuenta de suscripcion con su login en el perfil
+}
+
+export interface AgyProfileLaunch {
+  readonly args: readonly string[]; // van detras del subcomando
+  readonly env: Readonly<Record<string, string>>; // se suman al entorno ya saneado
+}
+
+// Como se lanza agy con una carpeta de cuenta de Mage. `agy acp` corre con la casa REAL del usuario (su `.ssh`, su
+// `.gitconfig`, lo que usen los comandos del agente) y la carpeta de cuenta por `--gemini-dir`, como
+// `CLAUDE_CONFIG_DIR` en Claude: medido en 1.5.24, autentica con el token de esa carpeta, lee de ella su
+// `settings.json` y no escribe nada en la casa. La ruta tiene que ser absoluta: una relativa cae, sin avisar, a la
+// carpeta real del usuario. Los demas subcomandos no aceptan la bandera y siguen con la carpeta como casa
+// (`USERPROFILE`); no ejecutan comandos del agente, asi que esa casa falsa no estorba.
+export function agyProfileLaunch(subcommand: AgySubcommand, input: AgyProfileLaunchInput): AgyProfileLaunch {
+  if (input.profileDir.trim().length === 0 || !isAbsolute(input.profileDir)) {
+    throw new Error(`Carpeta de cuenta de agy no absoluta: ${JSON.stringify(input.profileDir)}`);
+  }
+  const token = input.fileToken ? AGY_FILE_TOKEN_ENV : {};
+  if (subcommand === 'acp') return { args: ['--gemini-dir', join(input.profileDir, GEMINI_DIR)], env: { ...token } };
+  return { args: [], env: { USERPROFILE: input.profileDir, HOME: input.home, ...token } };
+}
 
 export interface AgyProfileSettingsInput {
   readonly mode: AgyProfileMode;

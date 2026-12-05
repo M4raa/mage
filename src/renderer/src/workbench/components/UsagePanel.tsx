@@ -213,7 +213,8 @@ function severityColor(severity: UsageSeverity, okColor: string): string {
   return okColor;
 }
 
-// Suscripción de agy: su `/usage` es gratis (medido en 1.2.14). Solo se pinta si agy contesta;
+// Suscripción de agy: su `/usage` es gratis (medido en 1.2.14; `agy usage --json` en 1.5.24, cero turnos y cero
+// tokens). Solo se pinta si agy contesta;
 // sin agy instalado, nada. Se pide al abrir el panel y con su propio boton (main cachea 180 s).
 function AgyUsageSection({ accountId, okColor }: { readonly accountId: string; readonly okColor: string }): React.JSX.Element | null {
   const t = useT();

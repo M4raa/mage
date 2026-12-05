@@ -557,8 +557,6 @@ export interface WorkbenchState extends PrState, PrActions, PrPanelStoreState, P
   setScheduledTasksKeepAwake: (enabled: boolean) => void;
   // Comando de agy permitido, denegado o quitado (null). Se guarda al momento: agy lee sus reglas al lanzar.
   setAgyCommandVerdict: (command: string, verdict: AgyCommandVerdict | null) => void;
-  // Carpetas extra que Mage enlaza en el perfil de agy (relativas a la casa del usuario).
-  setAgyLinkedPaths: (paths: readonly string[]) => void;
   // Modo de permiso con el que arrancan las conversaciones nuevas de Claude; '' = el de la cuenta.
   setDefaultPermissionMode: (mode: DefaultPermissionMode) => void;
   // `mage chat` puede contestar permisos (apagado por defecto).

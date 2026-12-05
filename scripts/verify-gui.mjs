@@ -158,9 +158,8 @@ const AGY_MISSING_HEAD = ui('dialogs.newTab.agyMissingEmphasis');
 const AGY_PROVIDER_ID = 'agy';
 // Pasos del selector de modo de agy por ACP: plan, preguntar, aceptar ediciones y auto.
 const AGY_MODE_STEPS = 4;
-// Comando y carpeta de prueba de agy (nunca se lanza agy con ellos).
+// Comando de prueba de agy (nunca se lanza agy con el).
 const AGY_VG_COMMAND = 'vg-comando --exacto > vg.txt';
-const AGY_VG_LINK = '.vg-carpeta';
 // Vallas de codigo para medir el resaltado: `ts` esta en HIGHLIGHT_LANGS (debe tokenizar) y `rust`
 // no lo esta (debe caer a texto plano, que NO es lo mismo que quedarse en blanco).
 // Bloque de código largo: el resaltado llega DESPUÉS de montar la fila y cambia su alto (lo que descoloca el scroll).
@@ -917,15 +916,14 @@ const CHECKS = [
     },
   },
   {
-    // La ficha de agy deja añadir y quitar carpetas extra para su perfil, valida la ruta y lo guarda en
-    // app-settings.json (main las enlaza al lanzar agy; aqui no se lanza nada).
-    name: 'Ajustes › agy añade, valida y quita carpetas extra de su perfil',
-    async run(page, { userDataDir }) {
+    // agy corre con la casa real del usuario: su ficha ya no ofrece carpetas que enlazar en su perfil.
+    name: 'Ajustes › la ficha de agy no ofrece carpetas que enlazar en su perfil',
+    async run(page) {
       // Autosuficiente con `--only`: en la tanda completa Configuracion ya llega abierta (y se deja abierta).
       const propio = (await page.locator(MODAL).count()) === 0;
       if (propio) await openSettingsDialog(page);
       try {
-        return await measureAgyProfileLinks(page, userDataDir);
+        return await measureAgyWithoutProfileLinks(page);
       } finally {
         if (propio) await closeDialog(page);
       }
@@ -19904,26 +19902,16 @@ async function focusedTabLabel(page) {
 }
 
 // Abre una seccion de Configuracion por su etiqueta. Extraido porque lo usan cuatro comprobaciones.
-// El editor de carpetas extra del perfil de agy (Ajustes › Proveedores y modelos).
-async function measureAgyProfileLinks(page, userDataDir) {
+// La ficha de agy abierta (Ajustes › Proveedores y modelos) y, en ella, ningun editor de carpetas del perfil.
+async function measureAgyWithoutProfileLinks(page) {
   await openSection(page, uiRegExp('settings.sections.providers.nav'));
-  // Las carpetas viven en el detalle del registro de agy: se abre su fila (si agy no esta instalado, no hay fila).
-  if ((await providerRowIds(page)).includes(AGY_PROVIDER_ID)) await openProviderRow(page, AGY_PROVIDER_ID);
-  const editor = page.locator('[data-agy-profile-links="true"]');
-  await editor.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs }).catch(() => undefined);
-  if ((await editor.count()) !== 1) return { ok: false, detail: `editores de carpetas de agy=${await editor.count()} (¿agy no instalado?)` };
-  const ajustes = path.join(userDataDir, 'app-settings.json');
-  const campo = editor.getByRole('textbox', { name: ui('settings.agyLinks.inputAria') });
-  await campo.fill('../fuera');
-  await editor.getByRole('button', { name: ui('settings.agyLinks.link'), exact: true }).click();
-  const error = await editor.getByRole('alert').count();
-  await campo.fill(AGY_VG_LINK);
-  await editor.getByRole('button', { name: ui('settings.agyLinks.link'), exact: true }).click();
-  const guardada = await waitForFile(ajustes, (t) => (JSON.parse(t).agyLinkedPaths ?? []).includes(AGY_VG_LINK));
-  await editor.getByRole('button', { name: ui('settings.agyLinks.unlinkAria', { path: AGY_VG_LINK }), exact: true }).click();
-  const quitada = await waitForFile(ajustes, (t) => !(JSON.parse(t).agyLinkedPaths ?? []).includes(AGY_VG_LINK));
-  const ok = error === 1 && guardada !== null && quitada !== null;
-  return { ok, detail: `error con ../fuera=${error} guardada=${guardada !== null} quitada=${quitada !== null}` };
+  if (!(await providerRowIds(page)).includes(AGY_PROVIDER_ID)) return { ok: false, detail: 'sin fila de agy en Proveedores' };
+  await openProviderRow(page, AGY_PROVIDER_ID);
+  // Ancla: el detalle de agy esta montado (su «Volver a comprobar»); sin ella, contar cero no demostraria nada.
+  const detalle = page.getByRole('button', { name: ui('settings.providers.recheckAria', { provider: ui('prompt.providers.agyLabel') }), exact: true });
+  await detalle.first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+  const editores = await page.locator('[data-agy-profile-links]').count();
+  return { ok: editores === 0, detail: `detalle de agy=${await detalle.count()} editores de carpetas=${editores}` };
 }
 
 async function openSection(page, namePattern) {

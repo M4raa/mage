@@ -2,8 +2,8 @@ import type { ChildProcessWithoutNullStreams } from 'node:child_process';
 import type { AgyLoginStart, CodexLoginOutcome } from '@shared/accounts';
 
 // Inicio de sesion de una cuenta de agy por suscripcion, por su propio CLI (medido en agy 1.3.1,
-// `spike/agy-login-spike.mjs`): `agy --print /usage` en el perfil de la cuenta, con `SSH_CONNECTION` (agy guarda
-// el token en un fichero del perfil), imprime «Authentication required … <URL>» y «Or, paste the authorization code
+// `spike/agy-login-spike.mjs`): `agy --print /usage` en el perfil de la cuenta, con el token forzado a fichero (agy
+// lo guarda en el perfil, ver AGY_FILE_TOKEN_ENV), imprime «Authentication required … <URL>» y «Or, paste the authorization code
 // here and press Enter:». Mage abre la URL en el navegador, el usuario pega aqui el codigo y Mage se lo entrega a la
 // CONSOLA de agy (lee de `CONIN$`, no de stdin: ver agyConsoleInput.ts). agy solo espera 60 s por el codigo y contesta
 // al instante si Google lo rechaza. El token lo escribe agy en el perfil; Mage no lo lee.

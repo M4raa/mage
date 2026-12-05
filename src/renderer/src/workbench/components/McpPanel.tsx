@@ -33,7 +33,7 @@ export function McpPanel(): React.JSX.Element {
     if (snapshot === null) void loadSharedConfig();
   }, [snapshot]);
 
-  // agy no reporta sus MCP en el stream (medido en 1.2.14: su `init` no trae `mcpServers`).
+  // agy no reporta el estado de sus MCP: ni el `init` de 1.2.14 ni el `session/new` de ACP en 1.5.24 lo traen.
   if (provider === AGY_PROVIDER_ID) {
     return <Hint text={t('mcp.inspector.agyNoStatus')} />;
   }

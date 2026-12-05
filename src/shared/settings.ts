@@ -255,9 +255,6 @@ export interface AppSettings {
   // Comandos de agy permitidos o denegados por línea EXACTA. Mage los escribe en el settings.json del perfil
   // de agy antes de lanzarlo; agy los lee al arrancar. Default: ninguno.
   readonly agyCommandRules: AgyCommandRules;
-  // Carpetas extra (relativas a la casa del usuario) que Mage enlaza en el perfil de agy, ademas de
-  // `.gemini/config` y `.ssh`. Default [].
-  readonly agyLinkedPaths: readonly string[];
   // Shell con la que el runtime propio ejecuta `Bash`: 'auto' = Git Bash si existe y
   // si no PowerShell (en Windows; en macOS/Linux, la del usuario). Default 'auto'.
   readonly runtimeShell: RuntimeShell;
@@ -383,7 +380,6 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   ghNoticeDismissed: false,
   autoArchiveOnPrClose: false,
   agyCommandRules: EMPTY_AGY_COMMAND_RULES,
-  agyLinkedPaths: [],
   runtimeShell: 'auto',
   runtimeToolAccess: {},
   keepAlive: DEFAULT_KEEP_ALIVE,

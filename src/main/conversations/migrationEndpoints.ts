@@ -43,7 +43,7 @@ export interface MigrationEndpointDeps {
     readonly deleteThread: (home: string, threadId: string) => Promise<void>;
   };
   readonly agy: {
-    // Perfil (USERPROFILE) con el que Mage lanza agy para esa cuenta.
+    // Carpeta de cuenta con la que Mage lanza agy para esa cuenta.
     readonly profileOf: (accountDir: string) => string;
     // Perfil REAL de agy del usuario (solo la suscripción lo tiene): sus conversaciones se leen, pero nunca se borran.
     readonly externalOf?: (accountDir: string) => readonly string[];

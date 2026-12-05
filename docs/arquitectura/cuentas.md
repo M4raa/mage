@@ -196,9 +196,16 @@ pero `.credentials.json` nunca: una cuenta puede *adoptar* la sesión de otra co
   privado, que Mage ya no crea pero puede seguir en disco con enlaces al común), y se aborta si queda un enlace
   o si una carpeta común es un dir real con datos. Si no, el borrado recursivo cruzaría el enlace y se llevaría
   datos comunes.
-- **agy guarda el token en un fichero del perfil solo si hay sesión SSH.** Medido en agy 1.3.1: con
-  `SSH_CONNECTION` en el entorno usa almacenamiento en fichero (`.gemini/antigravity-cli/antigravity-oauth-token`)
-  en vez del Administrador de credenciales de Windows; sin la variable el login sería global y no por cuenta.
+- **agy guarda el token en un fichero de la carpeta de cuenta solo si se le fuerza.** Medido en agy 1.5.24: con
+  `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1` usa almacenamiento en fichero (`.gemini/antigravity-cli/antigravity-oauth-token`)
+  en vez del Administrador de credenciales de Windows; sin la variable (o con `=0`) el login sería global y no por
+  cuenta. Con una carpeta sin fichero de token, agy pide iniciar sesión en vez de caer a la cuenta global. Antes Mage
+  fingía una sesión SSH (`SSH_CONNECTION`), que produce lo mismo pero llega a todo lo que lanza agy y hace creer a
+  git, ssh o las terminales del agente que están en una sesión remota; la variable de agy solo la lee agy.
+- **`agy acp` corre con la casa real del usuario** y la carpeta de cuenta por `--gemini-dir <carpeta>\.gemini` (como
+  `CLAUDE_CONFIG_DIR`): medido en 1.5.24, autentica con el token de esa carpeta y no escribe en la casa. Los demás
+  subcomandos (`agy usage`, el login) no aceptan la bandera y siguen con la carpeta como `USERPROFILE`
+  (`agyProfileLaunch`, `src/main/engine/agyProfile.ts`).
   Esa fe de vida (`AGY_TOKEN_PARTS`) es también la prueba de login de la cuenta.
 - **El código de agy va a la consola, no a stdin** (agy 1.3.1): en modo `--print` agy lee de `CONIN$`; con
   pipes y proceso oculto escribir en stdin no llega y agy muere a los 60 s con «authentication timed out».

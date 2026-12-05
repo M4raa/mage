@@ -1,7 +1,42 @@
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { toAgyPermissionRules } from '@shared/agyRules';
-import { agyProfileSettings, writeAgyProfileSettings } from './agyProfile';
+import { agyProfileLaunch, agyProfileSettings, writeAgyProfileSettings } from './agyProfile';
+
+describe('agyProfileLaunch', () => {
+  const input = { profileDir: join('/datos', 'agy-accounts', 'personal'), home: join('/casa', 'real'), fileToken: true };
+
+  it('agyProfileLaunch_acp_carpetaDeCuentaPorBanderaYCasaReal', () => {
+    const launch = agyProfileLaunch('acp', input);
+
+    expect(launch.args).toEqual(['--gemini-dir', join('/datos', 'agy-accounts', 'personal', '.gemini')]);
+    expect(launch.env.USERPROFILE).toBeUndefined();
+    expect(launch.env.HOME).toBeUndefined();
+  });
+
+  it('agyProfileLaunch_otroSubcomando_sinBanderaYElPerfilComoCasa', () => {
+    const launch = agyProfileLaunch('other', input);
+
+    expect(launch.args).toEqual([]);
+    expect(launch.env).toMatchObject({ USERPROFILE: input.profileDir, HOME: input.home });
+  });
+
+  it.each(['acp', 'other'] as const)('agyProfileLaunch_conTokenEnFichero_loForzaSinFingirSsh_%s', (subcommand) => {
+    const launch = agyProfileLaunch(subcommand, input);
+
+    expect(launch.env.AGY_CLI_FORCE_FILE_TOKEN_STORAGE).toBe('1');
+    expect(launch.env.SSH_CONNECTION).toBeUndefined();
+  });
+
+  it.each(['acp', 'other'] as const)('agyProfileLaunch_sinTokenEnFichero_noLoForza_%s', (subcommand) => {
+    expect(agyProfileLaunch(subcommand, { ...input, fileToken: false }).env.AGY_CLI_FORCE_FILE_TOKEN_STORAGE).toBeUndefined();
+  });
+
+  // Una ruta relativa en `--gemini-dir` cae, sin avisar, a la carpeta real del usuario (medido).
+  it.each(['', '   ', join('agy-accounts', 'personal')])('agyProfileLaunch_perfilVacioORelativo_lanza_%j', (profileDir) => {
+    expect(() => agyProfileLaunch('acp', { ...input, profileDir })).toThrow(JSON.stringify(profileDir));
+  });
+});
 
 describe('agyProfileSettings', () => {
   const base = { profileDir: '/perfil' };

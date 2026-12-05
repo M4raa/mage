@@ -181,9 +181,9 @@ import { FAKE_AUTH_URL, spawnFakeMcpCli } from './config/mcpFakeCli';
 import type { ProviderModel } from '@shared/providers';
 import { AgyAdapter } from './engine/agyAdapter';
 import { CodexAdapter, codexModelProviderFor, type CodexAccount } from './engine/codexAdapter';
-import { agyProfileSettings, writeAgyProfileSettings, type AgyProfileMode } from './engine/agyProfile';
-import { linkAgyProfile, type AgyProfileLinksDeps } from './engine/agyProfileLinks';
-import { agyLinkedPaths, toAgyPermissionRules } from '@shared/agyRules';
+import { agyProfileLaunch, agyProfileSettings, writeAgyProfileSettings, type AgyProfileMode } from './engine/agyProfile';
+import { removeAgyProfileLinks } from './engine/agyProfileLinksCleanup';
+import { toAgyPermissionRules } from '@shared/agyRules';
 import { AGY_USAGE_ARGS, readAgyUsage } from './usage/agyUsage';
 import type { AgyUsageSnapshot } from '@shared/usage';
 import {
@@ -254,7 +254,6 @@ import { AGY_TOKEN_PARTS } from './accounts/providerAccounts';
 import { AgyLoginService } from './accounts/agyLoginService';
 import { sendToConsole } from './accounts/agyConsoleInput';
 import { logStdinErrors } from './os/childStdin';
-import { AGY_FILE_TOKEN_ENV } from './engine/agyProfile';
 import { staticTranscriptBatch } from './transcripts/staticBatch';
 import { ConversationAdminService } from './conversations/conversationAdminService';
 import { CliLoginService, type CliLoginProcess } from './accounts/cliLoginService';
@@ -654,8 +653,8 @@ function getMcpServices(): McpServices {
   return mcpServicesSingleton;
 }
 
-// mcp_config.json de agy: su raiz sigue al perfil del usuario (medido en 1.2.14, no hay variable para
-// moverla). En verify:gui, el falso de MAGE_MCP_FAKE_SOURCES.
+// mcp_config.json REAL de agy, el del usuario (medido en 1.2.14, no hay variable para moverlo). Las pestañas de agy
+// de Mage no lo leen: corren con `--gemini-dir` a su carpeta de cuenta. En verify:gui, el falso de MAGE_MCP_FAKE_SOURCES.
 function agyMcpConfigPath(): string {
   return mcpFakeSourcesPath(join('agy', 'mcp_config.json')) ?? join(accountsHome(), '.gemini', 'config', 'mcp_config.json');
 }
@@ -974,30 +973,14 @@ function claudeApiKeyFor(dir: string): string | null {
 // Carpeta (en userData) del perfil de agy por suscripcion. Las cuentas por clave tienen el suyo.
 const AGY_SUBSCRIPTION_PROFILE = 'agy-profile';
 
-// Deja el perfil de agy listo ANTES de lanzar: enlaces a la casa del usuario y settings.json con las
-// reglas imprescindibles mas las del usuario. Rutas LARGAS: con la 8.3 las reglas no casan (medido).
+// Deja la carpeta de cuenta de agy lista ANTES de lanzar: settings.json con las reglas imprescindibles mas las del
+// usuario. Rutas LARGAS: con la 8.3 las reglas no casan (medido).
 function prepareAgyProfile(profileDir: string, mode: AgyProfileMode): void {
   mkdirSync(profileDir, { recursive: true });
   const profile = realpathSync.native(profileDir);
-  const settings = getSettingsStore().load();
-  const paths = agyLinkedPaths(settings.agyLinkedPaths, process.platform === 'win32');
-  linkAgyProfile(agyProfileLinksDeps(), { profileDir: profile, home: homedir(), paths });
-  const extra = toAgyPermissionRules(settings.agyCommandRules);
+  const extra = toAgyPermissionRules(getSettingsStore().load().agyCommandRules);
   const content = agyProfileSettings({ mode, profileDir: profile, extra });
   writeAgyProfileSettings({ mkdir: (path) => mkdirSync(path, { recursive: true }), writeFile: (path, text) => writeFileSync(path, text, 'utf8') }, profile, content);
-}
-
-function agyProfileLinksDeps(): AgyProfileLinksDeps {
-  return {
-    links: linkService,
-    isDirectory: (path) => existsSync(path) && statSync(path).isDirectory(),
-    mkdir: (path) => mkdirSync(path, { recursive: true }),
-    rename: renameSync,
-    readFile: (path) => (existsSync(path) ? readFileSync(path, 'utf8') : null),
-    writeFile: (path, content) => writeFileSync(path, content, 'utf8'),
-    now: () => Date.now(),
-    log: (level, message, data) => mainLog(level, message, data),
-  };
 }
 
 // --- Puente de instrucciones ---
@@ -1136,11 +1119,16 @@ async function readAgyUsageCached(accountDir: string): Promise<AgyUsageSnapshot>
   return fresh;
 }
 
-// Entorno con el que se lanza agy para una cuenta de suscripcion registrada: su perfil y el marcador de token en fichero.
+// Entorno con el que se lanza agy para una cuenta de suscripcion registrada: su carpeta y el token en fichero.
 function agyAccountEnv(accountDir: string): NodeJS.ProcessEnv {
   const entry = getProviderAccounts().find('agy', accountDir);
   if (entry === null || entry.authKind !== 'subscription') throw new Error(`Cuenta de agy por suscripcion no valida: ${accountDir}`);
-  return { ...scrubAgentEnv(process.env), USERPROFILE: entry.home, HOME: homedir(), ...AGY_FILE_TOKEN_ENV };
+  return agySubcommandEnv(entry.home);
+}
+
+// Subcomandos de agy que no son `acp` (`usage`, el login): no aceptan `--gemini-dir`, la carpeta va como casa.
+function agySubcommandEnv(profileDir: string): NodeJS.ProcessEnv {
+  return { ...scrubAgentEnv(process.env), ...agyProfileLaunch('other', { profileDir, home: homedir(), fileToken: true }).env };
 }
 
 // Modos de permiso leidos de cada CLI, una vez por ejecucion.
@@ -3560,7 +3548,7 @@ function getAgyLogin(): AgyLoginService {
   agyLoginService ??= new AgyLoginService({
     spawnLogin: (profileDir) => {
       const child = spawn(resolveAgyBinary(), AGY_USAGE_ARGS, {
-        cwd: profileDir, env: { ...scrubAgentEnv(process.env), USERPROFILE: profileDir, HOME: homedir(), ...AGY_FILE_TOKEN_ENV }, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true,
+        cwd: profileDir, env: agySubcommandEnv(profileDir), stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true,
       });
       logStdinErrors(child, mainLog, 'agy-login');
       return child;
@@ -3876,7 +3864,7 @@ function streamTranscript(sender: Electron.WebContents, transcriptId: string, pa
   })();
 }
 
-// Perfil (`USERPROFILE`) con el que Mage lanza agy para esa cuenta, o null si no es una cuenta de agy.
+// Carpeta de cuenta con la que Mage lanza agy para esa cuenta (ver agyProfileLaunch), o null si no es una cuenta de agy.
 function agyProfileOfAccount(accountDir: string): string | null {
   return getProviderAccounts().find('agy', accountDir)?.home ?? null;
 }
@@ -5218,10 +5206,32 @@ function repairMigratedAgyDbsInBackground(): void {
 
 // Las carpetas de conversaciones de los perfiles de agy de Mage (el de cada cuenta y el común antiguo).
 function mageAgyConversationDirs(): string[] {
+  return mageAgyProfiles().map((profile) => join(profile, ...AGY_CONVERSATIONS_DIR));
+}
+
+// Las carpetas de cuenta de agy de Mage (la de cada cuenta y la común); nunca la casa real del usuario.
+function mageAgyProfiles(): string[] {
   const profiles = listAllAccounts().filter((account) => account.providerId === AGY_PROVIDER_ID).map((account) => agyProfileOfAccount(account.configDir));
   return [...new Set([...profiles, join(app.getPath('userData'), AGY_SUBSCRIPTION_PROFILE)])]
-    .filter((profile): profile is string => profile !== null && profile !== homedir())
-    .map((profile) => join(profile, ...AGY_CONVERSATIONS_DIR));
+    .filter((profile): profile is string => profile !== null && profile !== homedir());
+}
+
+// Los enlaces a la casa del usuario que Mage ponía en las carpetas de cuenta de agy se quitan antes de lanzar ninguna
+// sesión (ver agyProfileLinksCleanup.ts). Idempotente; un fallo se avisa y se reintenta en el siguiente arranque.
+function removeAgyProfileLinksOnce(): void {
+  const deps = {
+    links: linkService,
+    readFile: (path: string) => (existsSync(path) ? readFileSync(path, 'utf8') : null),
+    removeFile: (path: string) => rmSync(path, { force: true }),
+    log: (level: 'info' | 'warn', message: string, data?: Record<string, unknown>) => mainLog(level, message, data),
+  };
+  for (const profile of mageAgyProfiles()) {
+    try {
+      removeAgyProfileLinks(deps, profile);
+    } catch (err) {
+      mainLog('warn', 'No se pudieron revisar los enlaces de una carpeta de cuenta de agy', { profile, error: renderForLog(localizedFromError(err)) });
+    }
+  }
 }
 
 // Lo que la migración hacia Codex escribió con el proveedor `openai` fijo (antes de declarar el de la cuenta destino) se
@@ -5252,9 +5262,11 @@ function mageCodexRepairTargets(): CodexRepairTarget[] {
 }
 
 // Lo que las sesiones necesitan con ventana y sin ella antes de la primera: el latido de los bloqueos, las claves de
-// proveedor antiguas en la bóveda, la caché antigua de artifacts fuera y los MCP compartidos importados.
+// proveedor antiguas en la bóveda, la caché antigua de artifacts y los enlaces antiguos de agy fuera, y los MCP
+// compartidos importados.
 function prepareSessionServices(): void {
   movePrivateConversationsOnce();
+  removeAgyProfileLinksOnce();
   repairMigratedAgyDbsInBackground();
   repairMigratedCodexRolloutsInBackground();
   startConversationLockHeartbeat();

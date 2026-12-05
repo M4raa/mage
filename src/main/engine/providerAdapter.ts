@@ -102,7 +102,8 @@ export type AuthModel =
   | { readonly kind: 'cli-oauth'; readonly login: CliOauthLogin }
   // Credencial de API que vive en el main y nunca entra en el entorno de un hijo.
   | { readonly kind: 'api-key'; readonly keyLabel: string }
-  // El proveedor gestiona su propia sesion fuera de Mage; no hay alta que ofrecer (`agy`).
+  // El login lo hace el CLI del proveedor y Mage solo lo lanza en el perfil de cada cuenta y le relaya el codigo
+  // (`agy`, `AgyLoginService`).
   | { readonly kind: 'external'; readonly reason: string };
 
 // Costura multi-proveedor. `AgentSession` delega en un adapter toda la especificidad del proveedor (comando, formato

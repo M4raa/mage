@@ -7,7 +7,9 @@ import { isRecord, type RpcId } from './jsonRpc';
 // Traduccion PURA del protocolo ACP de `agy acp` (JSON-RPC 2.0, una linea por mensaje) al modelo de eventos de Mage.
 // Esquemas PROPIOS y tolerantes (`.passthrough()`/`.catch()`): agy se auto-actualiza y el protocolo no es nuestro.
 // Medido en agy 1.5.19 (protocolVersion 1); proyecciones redactadas de los mensajes en __fixtures__/acp/ y medicion
-// reproducible en spike/agy-acp-spike.mjs. Sin estado: el adapter guarda ids, cola y fase.
+// reproducible en spike/agy-acp-spike.mjs. En 1.5.24 siguen igual `initialize` (protocolVersion 1), `session/new`, la
+// peticion de permiso (solo `allow_once`/`reject_once`) y la forma de `tool_call`. Sin estado: el adapter guarda ids,
+// cola y fase.
 
 // Una `session/update` (`params.update`): lo unico que se exige es su discriminante.
 export const AcpUpdateSchema = z.object({ sessionUpdate: z.string() }).passthrough();
@@ -22,7 +24,7 @@ const ToolCallSchema = z
     title: z.string().catch(''),
     status: z.string().catch(''),
     args: z.record(z.string(), z.unknown()).catch({}),
-    // El campo ESTANDAR de ACP; `args` es propio de agy (medido en 1.5.19 con los dos iguales).
+    // El campo ESTANDAR de ACP; `args` es propio de agy (medido en 1.5.19 y 1.5.24 con los dos iguales).
     rawInput: z.record(z.string(), z.unknown()).catch({}),
     locations: z.array(z.unknown()).catch([]),
     content: z.array(z.unknown()).catch([]),

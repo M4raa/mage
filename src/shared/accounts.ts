@@ -13,8 +13,8 @@ export type AccountAuthKind = 'subscription' | 'api-key';
 export type AccountProviderId = 'claude' | 'codex' | 'agy';
 
 export interface AccountInfo {
-  // Donde vive el estado de la cuenta: CLAUDE_CONFIG_DIR (claude), CODEX_HOME (codex) o el perfil
-  // (USERPROFILE) de una cuenta de agy por clave. Es tambien su id: el de la pestaña (`accountId`).
+  // Donde vive el estado de la cuenta: CLAUDE_CONFIG_DIR (claude), CODEX_HOME (codex) o la carpeta de
+  // cuenta de agy (la de `--gemini-dir`, sin el `.gemini`). Es tambien su id: el de la pestaña (`accountId`).
   readonly configDir: string;
   readonly name: string; // basename del dir (p.ej. ".claude-p")
   readonly isMain: boolean; // true si es ~/.claude (cuenta principal)

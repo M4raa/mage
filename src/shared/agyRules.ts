@@ -1,7 +1,7 @@
 import { localized, renderForLog, type LocalizedText } from './i18n/localizedText';
 
-// Reglas de comandos de agy y carpetas que Mage enlaza en su perfil. Puro: lo usan el renderer (diálogo de
-// comandos, Ajustes) y main (settings.json del perfil, enlaces).
+// Reglas de comandos de agy. Puro: lo usan el renderer (diálogo de comandos, Ajustes) y main (settings.json de la
+// carpeta de cuenta).
 //
 // Medido en agy 1.2.14 (`node spike/agy-spike.mjs --permissions`, `--profile` y `--mcp-rules`):
 //   - `command(<línea>)` casa la línea EXACTA, redirecciones incluidas; no es un prefijo;
@@ -96,42 +96,4 @@ export function setAgyCommandVerdict(rules: AgyCommandRules, input: string, verd
 export function toAgyPermissionRules(rules: AgyCommandRules): AgyCommandRules {
   const wrap = (rule: string): string => (parseAgyMcpRule(rule) === null ? `command(${rule})` : rule);
   return { allow: rules.allow.map(wrap), deny: rules.deny.map(wrap) };
-}
-
-// Carpetas de la casa del usuario que Mage enlaza SIEMPRE en el perfil de agy: la config de agy (skills,
-// plugins, MCP, proyectos; compartida con el IDE de Antigravity) y las claves SSH.
-export const AGY_DEFAULT_LINKED_PATHS: readonly string[] = ['.gemini/config', '.ssh'];
-
-// Donde vive lo que Mage escribe en el perfil (settings.json con las reglas): nunca se enlaza.
-const AGY_CLI_DIR = ['.gemini', 'antigravity-cli'] as const;
-
-// Ruta extra para enlazar (relativa a la casa del usuario, con `/`), o el motivo por el que no vale.
-export function validateAgyLinkPath(input: string): { readonly ok: true; readonly path: string } | { readonly ok: false; readonly message: LocalizedText } {
-  const trimmed = input.trim();
-  if (trimmed.length === 0) return { ok: false, message: localized('settings.agy.linkPathEmpty') };
-  if (/^([A-Za-z]:|[\\/]|~)/.test(trimmed)) return { ok: false, message: localized('settings.agy.linkPathNotRelative') };
-  const segments = trimmed.split(/[\\/]+/).filter((segment) => segment.length > 0 && segment !== '.');
-  if (segments.length === 0) return { ok: false, message: localized('settings.agy.linkPathEmpty') };
-  if (segments.includes('..')) return { ok: false, message: localized('settings.agy.linkPathOutsideHome') };
-  const [first, second] = segments;
-  if (first === AGY_CLI_DIR[0] && (second === undefined || second === AGY_CLI_DIR[1])) {
-    return { ok: false, message: localized('settings.agy.linkPathIsProfile') };
-  }
-  return { ok: true, path: segments.join('/') };
-}
-
-// Las carpetas que se enlazan: las de serie y las extra validas, sin repetir (en Windows sin distinguir
-// mayusculas, como su sistema de ficheros).
-export function agyLinkedPaths(extra: readonly string[], caseInsensitive: boolean): readonly string[] {
-  const seen = new Set<string>();
-  const out: string[] = [];
-  for (const candidate of [...AGY_DEFAULT_LINKED_PATHS, ...extra]) {
-    const checked = validateAgyLinkPath(candidate);
-    if (!checked.ok) continue;
-    const key = caseInsensitive ? checked.path.toLowerCase() : checked.path;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    out.push(checked.path);
-  }
-  return out;
 }

@@ -2248,10 +2248,6 @@ export interface MessageValues {
   readonly "settings.agy.commandIsMcpRule": never;
   readonly "settings.agy.commandMultiline": never;
   readonly "settings.agy.commandRegexPrefix": { readonly "prefix": string | number };
-  readonly "settings.agy.linkPathEmpty": never;
-  readonly "settings.agy.linkPathIsProfile": never;
-  readonly "settings.agy.linkPathNotRelative": never;
-  readonly "settings.agy.linkPathOutsideHome": never;
   readonly "settings.agy.mcpServerInvalid": { readonly "server": string | number };
   readonly "settings.agy.mcpServerMissing": never;
   readonly "settings.agy.mcpToolInvalid": never;
@@ -2283,11 +2279,6 @@ export interface MessageValues {
   readonly "settings.agyCommands.title": never;
   readonly "settings.agyCommands.toAllowed": never;
   readonly "settings.agyCommands.toDenied": never;
-  readonly "settings.agyLinks.hint": never;
-  readonly "settings.agyLinks.inputAria": never;
-  readonly "settings.agyLinks.link": never;
-  readonly "settings.agyLinks.title": never;
-  readonly "settings.agyLinks.unlinkAria": { readonly "path": string | number };
   readonly "settings.appearance.avatars.label": never;
   readonly "settings.appearance.avatars.rail": never;
   readonly "settings.appearance.avatars.top": never;

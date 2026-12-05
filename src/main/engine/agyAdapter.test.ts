@@ -161,7 +161,7 @@ describe('AgyAdapter: lanzamiento por ACP (agy 1.5.19)', () => {
     });
   });
 
-  it('buildSpawnPlan_cuentaPorClave_suPerfilSuClaveYHomeReal', () => {
+  it('buildSpawnPlan_cuentaPorClave_suCarpetaDeCuentaSuClaveYCasaReal', () => {
     const prepareProfile = vi.fn();
     const keyed = new AgyAdapter({
       resolveBinary: () => 'agy.exe',
@@ -173,14 +173,15 @@ describe('AgyAdapter: lanzamiento por ACP (agy 1.5.19)', () => {
       const plan = keyed.buildSpawnPlan({ ...launch, accountDir: '/data/agy-accounts/trabajo' });
 
       expect(plan.env.GEMINI_API_KEY).toBe('gm-de-la-cuenta');
-      expect(plan.env.USERPROFILE).toBe('/data/agy-accounts/trabajo');
-      expect(plan.env.HOME).toBeDefined();
+      expect(plan.args).toEqual(['acp', '--gemini-dir', join('/data/agy-accounts/trabajo', '.gemini')]);
+      expect(plan.env.USERPROFILE).toBe(process.env.USERPROFILE);
+      expect(plan.env.AGY_CLI_FORCE_FILE_TOKEN_STORAGE).toBeUndefined();
       expect(prepareProfile).toHaveBeenCalledWith('/data/agy-accounts/trabajo', 'api-key');
     });
   });
 
   // La suscripcion tambien corre con perfil propio de Mage, sin clave.
-  it('buildSpawnPlan_suscripcionConPerfilDeMage_suPerfilSinClaveYHomeReal', () => {
+  it('buildSpawnPlan_suscripcionConPerfilDeMage_suCarpetaDeCuentaSinClaveYCasaReal', () => {
     const prepareProfile = vi.fn();
     const subscribed = new AgyAdapter({
       resolveBinary: () => 'agy.exe',
@@ -193,14 +194,14 @@ describe('AgyAdapter: lanzamiento por ACP (agy 1.5.19)', () => {
       const plan = subscribed.buildSpawnPlan(launch);
 
       expect(plan.env.GEMINI_API_KEY).toBeUndefined();
-      expect(plan.env.USERPROFILE).toBe('/data/agy-profile');
-      expect(plan.env.HOME).toBeDefined();
+      expect(plan.args).toEqual(['acp', '--gemini-dir', join('/data/agy-profile', '.gemini')]);
+      expect(plan.env.USERPROFILE).toBe(process.env.USERPROFILE);
       expect(prepareProfile).toHaveBeenCalledWith('/data/agy-profile', 'subscription');
     });
   });
 
-  // Multicuenta de suscripcion (agy 1.3.1): perfil propio + SSH_CONNECTION para que el token vaya a un fichero del perfil.
-  it('buildSpawnPlan_cuentaDeSuscripcionConPerfilPropio_suPerfilYElMarcadorDeTokenEnFichero', () => {
+  // Multicuenta de suscripcion: carpeta de cuenta propia y el token forzado a un fichero de esa carpeta.
+  it('buildSpawnPlan_cuentaDeSuscripcionConPerfilPropio_suCarpetaDeCuentaYElTokenEnFichero', () => {
     const prepareProfile = vi.fn();
     const own = new AgyAdapter({
       resolveBinary: () => 'agy.exe',
@@ -212,8 +213,10 @@ describe('AgyAdapter: lanzamiento por ACP (agy 1.5.19)', () => {
 
     const plan = own.buildSpawnPlan({ ...launch, accountDir: '/data/agy-accounts/personal' });
 
-    expect(plan.env.USERPROFILE).toBe('/data/agy-accounts/personal');
-    expect(plan.env.SSH_CONNECTION).toBeDefined();
+    expect(plan.args).toEqual(['acp', '--gemini-dir', join('/data/agy-accounts/personal', '.gemini')]);
+    expect(plan.env.USERPROFILE).toBe(process.env.USERPROFILE);
+    expect(plan.env.AGY_CLI_FORCE_FILE_TOKEN_STORAGE).toBe('1');
+    expect(plan.env.SSH_CONNECTION).toBe(process.env.SSH_CONNECTION);
     expect(plan.env.GEMINI_API_KEY).toBeUndefined();
     expect(prepareProfile).toHaveBeenCalledWith('/data/agy-accounts/personal', 'subscription');
   });
@@ -226,10 +229,24 @@ describe('AgyAdapter: lanzamiento por ACP (agy 1.5.19)', () => {
     );
   });
 
-  it('buildSpawnPlan_cuentaSinPerfilPropio_noPoneElMarcadorSsh', () => {
+  it('buildSpawnPlan_cuentaSinPerfilPropio_noForzaElTokenEnFichero', () => {
     const plan = new AgyAdapter({ resolveBinary: () => 'agy.exe', resolveApiAccount: () => null, subscriptionProfileDir: () => '/data/agy-profile', prepareProfile: vi.fn() }).buildSpawnPlan(launch);
 
-    expect(plan.env.SSH_CONNECTION).toBeUndefined();
+    expect(plan.env.AGY_CLI_FORCE_FILE_TOKEN_STORAGE).toBeUndefined();
+    expect(plan.env.SSH_CONNECTION).toBe(process.env.SSH_CONNECTION);
+  });
+
+  // La carpeta de cuenta va pegada a `acp`, antes que la del puente de instrucciones.
+  it('buildSpawnPlan_conPuenteDeInstrucciones_carpetaDeCuentaYDespuesAddDir', () => {
+    const plan = new AgyAdapter({
+      resolveBinary: () => 'agy.exe',
+      resolveApiAccount: () => null,
+      subscriptionProfileDir: () => '/data/agy-profile',
+      prepareProfile: vi.fn(),
+      bridgeInstructions: () => '/tmp/puente',
+    }).buildSpawnPlan(launch);
+
+    expect(plan.args).toEqual(['acp', '--gemini-dir', join('/data/agy-profile', '.gemini'), '--add-dir', '/tmp/puente']);
   });
 
   it('metodosQueAgyNoTiene_noEstanDeclarados', () => {
@@ -787,18 +804,20 @@ describe('AgyAdapter: ajustes en caliente', () => {
 
 // Puente de instrucciones, medido con `node spike/agy-spike.mjs --instructions` en agy 1.2.16.
 describe('AgyAdapter: puente de instrucciones', () => {
-  const PROFILE = 'C:\\mage\\agy-profile';
+  // Absoluta en cualquier SO: `--gemini-dir` rechaza las relativas.
+  const PROFILE = '/mage/agy-profile';
+  const ACCOUNT_ARGS = ['--gemini-dir', join(PROFILE, '.gemini')];
   const profiled = (bridge: AgyAdapterDeps['bridgeInstructions']): AgyAdapter =>
     new AgyAdapter({ resolveBinary: () => 'agy.exe', subscriptionProfileDir: () => PROFILE, bridgeInstructions: bridge });
 
   it('buildSpawnPlan_conPuente_anadeSuCarpetaConAddDir', () => {
     const plan = profiled(() => 'C:\\Temp\\mage-agy-instructions\\s1').buildSpawnPlan(launch);
 
-    expect(plan.args).toEqual(['acp', '--add-dir', 'C:\\Temp\\mage-agy-instructions\\s1']);
+    expect(plan.args).toEqual(['acp', ...ACCOUNT_ARGS, '--add-dir', 'C:\\Temp\\mage-agy-instructions\\s1']);
   });
 
-  it('buildSpawnPlan_sinNadaQuePuentear_soloAcp', () => {
-    expect(profiled(() => null).buildSpawnPlan(launch).args).toEqual(['acp']);
+  it('buildSpawnPlan_sinNadaQuePuentear_soloLaCarpetaDeCuenta', () => {
+    expect(profiled(() => null).buildSpawnPlan(launch).args).toEqual(['acp', ...ACCOUNT_ARGS]);
   });
 
   it('buildSpawnPlan_puente_recibeLaSesionElCwdYElPerfil', () => {

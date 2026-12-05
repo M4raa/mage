@@ -73,7 +73,7 @@ Histórico             ── UsageHistoryService.history ─► transcripciones
 - Una ventana con `utilization: 0` y reset `null` significa «sin dato» en todo el panel; `recordUsageWindows` (`src/main/index.ts`) lo trata así y no apunta un 0 falso en el histórico.
 
 **agy** (`agyUsage.ts`)
-- Medido con agy 1.2.14 (spike de agy): `--output-format json --print /usage` es gratuito (cero turnos, uso a cero, y `remaining_fraction` no cambia entre dos llamadas). El texto redondea; el JSON no. Hay dos grupos: Gemini y «Claude y GPT».
+- Medido con agy 1.2.14 (spike de agy): `--output-format json --print /usage` es gratuito (cero turnos, uso a cero, y `remaining_fraction` no cambia entre dos llamadas). El texto redondea; el JSON no. En 1.2.14 había dos grupos: Gemini y «Claude y GPT»; en 1.5.24, con la cuenta gratuita, uno solo («Gemini Models», un cubo semanal). Desde 1.5.22 `agy usage --json` da el mismo JSON (medido en 1.5.24: cero turnos y cero tokens).
 - Una salida que no es JSON o sin grupos lanza con su tamaño; un grupo o cubo raro se omite sin tumbar al resto. `readAgyUsage` no es un `catch` mudo: el motivo viaja al panel con estado `unavailable`.
 - Para verify:gui, `MAGE_AGY_USAGE_FAKE=<fichero>` sustituye la ejecución real por el contenido de un fichero.
 
