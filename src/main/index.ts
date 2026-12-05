@@ -183,7 +183,7 @@ import { AgyAdapter, type AgyInstructionsBridge } from './engine/agyAdapter';
 import { CodexAdapter, codexModelProviderFor, type CodexAccount } from './engine/codexAdapter';
 import { agyProfileLaunch, agyProfileSettings, writeAgyProfileSettings, type AgyProfileMode } from './engine/agyProfile';
 import { removeAgyProfileLinks } from './engine/agyProfileLinksCleanup';
-import { syncAgySkillCopies } from './engine/agySkillCopies';
+import { createSkillSyncScheduler, syncAgySkillCopies } from './engine/agySkillCopies';
 import { nodeSkillCopiesFs } from './engine/skillCopy';
 import { linkCommonSkillsIntoCodex } from './engine/codexHomeSkills';
 import { setAgyCommandVerdict, toAgyPermissionRules } from '@shared/agyRules';
@@ -984,14 +984,23 @@ function prepareAgyProfile(profileDir: string, mode: AgyProfileMode): void {
 }
 
 // Las skills comunes (la carpeta que comparten las cuentas de Claude) llegan a agy como copias en su carpeta de cuenta
-// (ver agySkillCopies.ts). Sin ellas la pestaña sigue funcionando: un fallo se avisa y no impide lanzar.
-function copyCommonSkillsForAgy(profileDir: string): void {
+// (ver agySkillCopies.ts), en SEGUNDO PLANO y una sincronización por carpeta a la vez: con una skill grande, copiarla o
+// solo calcular su huella bloqueaba la ventana (medido: 1,3 s y 190 ms con 2 000 ficheros y 50 MB). El lanzamiento no la
+// espera; por eso también se sincronizan al arrancar. Sin ellas la pestaña sigue funcionando: un fallo se avisa.
+const agySkillSync = createSkillSyncScheduler(async (profileDir) => {
   const deps = { ...nodeSkillCopiesFs, links: linkService, log: (level: 'warn', message: string, data?: Record<string, unknown>) => mainLog(level, message, data) };
-  try {
-    syncAgySkillCopies(deps, profileDir, join(claudeUserDir(), 'skills'));
-  } catch (err) {
+  await syncAgySkillCopies(deps, profileDir, join(claudeUserDir(), 'skills'));
+});
+
+function copyCommonSkillsForAgy(profileDir: string): void {
+  agySkillSync.request(profileDir).catch((err: unknown) => {
     mainLog('warn', 'No se pudieron sincronizar las skills comunes en la carpeta de cuenta de agy', { profileDir, error: renderForLog(localizedFromError(err)) });
-  }
+  });
+}
+
+// Al arrancar, las carpetas de cuenta de agy que ya existen: la primera pestaña encuentra las copias al día.
+function syncAgySkillsInBackground(): void {
+  for (const profile of mageAgyProfiles()) if (existsSync(profile)) copyCommonSkillsForAgy(realpathSync.native(profile));
 }
 
 // --- Puente de instrucciones ---
@@ -5401,6 +5410,7 @@ function prepareSessionServices(): void {
   movePrivateConversationsOnce();
   removeAgyProfileLinksOnce();
   sweepAgyBridgesOnce();
+  syncAgySkillsInBackground();
   repairMigratedAgyDbsInBackground();
   repairMigratedCodexRolloutsInBackground();
   startConversationLockHeartbeat();

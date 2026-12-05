@@ -33,8 +33,9 @@ export interface AgySkillCopiesDeps {
   readonly realpath: (path: string) => string;
   readonly log: (level: 'warn', message: string, data?: Record<string, unknown>) => void;
   readonly listSkillNames: (commonSkillsDir: string) => readonly string[];
-  readonly fingerprint: (skillDir: string) => string;
-  readonly copySkill: (src: string, dest: string) => void;
+  // Lo caro (leer y copiar todos los ficheros) es asincrono: no bloquea el hilo de main.
+  readonly fingerprint: (skillDir: string) => Promise<string>;
+  readonly copySkill: (src: string, dest: string) => Promise<void>;
   readonly removeCopy: (dir: string) => void;
   readonly readFile: (path: string) => string | null;
   readonly writeFile: (path: string, text: string) => void;
@@ -61,9 +62,14 @@ interface SyncContext {
 
 const NOTHING_DONE: AgySkillCopiesResult = { copied: [], unchanged: [], removed: [], skipped: [], failed: [], legacyLinkRemoved: false, foreignLink: false };
 
-export function syncAgySkillCopies(deps: AgySkillCopiesDeps, profileDir: string, commonSkillsDir: string): AgySkillCopiesResult {
+// Las rutas se validan al llamar (lanza en el acto); la copia es asincrona.
+export function syncAgySkillCopies(deps: AgySkillCopiesDeps, profileDir: string, commonSkillsDir: string): Promise<AgySkillCopiesResult> {
   requireAbsolutePath('Carpeta de cuenta de agy', profileDir);
   requireAbsolutePath('Carpeta comun de skills', commonSkillsDir);
+  return syncValidated(deps, profileDir, commonSkillsDir);
+}
+
+async function syncValidated(deps: AgySkillCopiesDeps, profileDir: string, commonSkillsDir: string): Promise<AgySkillCopiesResult> {
   const skillsDir = join(profileDir, ...AGY_SKILLS_PARTS);
   const names = deps.exists(commonSkillsDir) ? visibleSkillNames(deps, commonSkillsDir) : [];
   const legacyLinkRemoved = retireLegacyLink(deps, skillsDir, commonSkillsDir);
@@ -79,7 +85,7 @@ export function syncAgySkillCopies(deps: AgySkillCopiesDeps, profileDir: string,
   const next: Fingerprints = {};
   const result = { copied: [] as string[], unchanged: [] as string[], skipped: [] as string[], failed: [] as string[] };
   for (const name of names) {
-    const outcome = syncOne(context, name);
+    const outcome = await syncOne(context, name);
     if (outcome.fingerprint !== null) next[name] = outcome.fingerprint;
     result[outcome.kind].push(name);
   }
@@ -132,7 +138,7 @@ function parseJson(text: string): { ok: true; value: unknown } | { ok: false } {
 type Outcome = { readonly kind: 'copied' | 'unchanged' | 'skipped' | 'failed'; readonly fingerprint: string | null };
 
 // Una skill de la comun frente a lo que hay en su sitio del perfil: copiar, dejar o respetar lo ajeno.
-function syncOne(context: SyncContext, name: string): Outcome {
+async function syncOne(context: SyncContext, name: string): Promise<Outcome> {
   const { deps, commonSkillsDir, skillsDir, owned } = context;
   const source = join(commonSkillsDir, name);
   const dest = join(skillsDir, name);
@@ -143,10 +149,10 @@ function syncOne(context: SyncContext, name: string): Outcome {
     deps.log('warn', 'Algo que no es una copia de Mage ocupa el sitio de una skill comun en agy: no se toca', { name, dest });
     return { kind: 'skipped', fingerprint: null };
   }
-  const fingerprint = deps.fingerprint(source);
+  const fingerprint = await deps.fingerprint(source);
   if (kind === 'private' && ownedFingerprint === fingerprint) return { kind: 'unchanged', fingerprint };
   try {
-    deps.copySkill(source, dest);
+    await deps.copySkill(source, dest);
     return { kind: 'copied', fingerprint };
   } catch (err) {
     deps.log('warn', 'No se pudo copiar una skill comun a agy: se reintenta al lanzar de nuevo', { name, error: err instanceof Error ? err.message : String(err) });
@@ -164,6 +170,37 @@ function removeGoneCopies(context: SyncContext, current: ReadonlySet<string>): s
     if (deps.links.classifyLink(dest) === 'private') deps.removeCopy(dest);
   }
   return gone;
+}
+
+// Una sincronizacion por carpeta de cuenta a la vez: dos pestañas que se lanzan juntas no copian a la vez en la misma
+// carpeta. Lo que se pide mientras corre una se junta en UNA mas al acabar (con lo que haya entonces en disco).
+export interface SkillSyncScheduler {
+  request(profileDir: string): Promise<void>;
+}
+
+export function createSkillSyncScheduler(run: (profileDir: string) => Promise<void>): SkillSyncScheduler {
+  const running = new Map<string, Promise<void>>();
+  const queued = new Map<string, Promise<void>>();
+  const start = (profileDir: string): Promise<void> => {
+    const current = run(profileDir).finally(() => running.delete(profileDir));
+    running.set(profileDir, current);
+    return current;
+  };
+  return {
+    request(profileDir) {
+      const waiting = queued.get(profileDir);
+      if (waiting !== undefined) return waiting;
+      const current = running.get(profileDir);
+      if (current === undefined) return start(profileDir);
+      // El fallo de la que corre ya lo recibe quien la pidió: aquí solo se espera a que acabe para empezar la siguiente.
+      const next = current.catch(() => undefined).then(() => {
+        queued.delete(profileDir);
+        return start(profileDir);
+      });
+      queued.set(profileDir, next);
+      return next;
+    },
+  };
 }
 
 function sameFingerprints(a: Fingerprints, b: Fingerprints): boolean {
