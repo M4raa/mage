@@ -511,7 +511,8 @@ export interface RewindApplyResult {
 export interface DivergeParams { readonly sessionId: string; readonly point: RewindPointRef }
 export type DivergeResult =
   | { readonly kind: 'claude'; readonly forkFrom: { readonly sessionId: string; readonly atUuid: string } }
-  | { readonly kind: 'codex'; readonly threadId: string };
+  | { readonly kind: 'codex'; readonly threadId: string }
+  | { readonly kind: 'agy'; readonly conversationId: string };
 
 // La validación (tipos permitidos y topes de tamaño) es de `attachments.ts` y se aplica en los DOS lados:
 // el renderer para dar un error legible, main porque es la frontera de verdad.

@@ -1,5 +1,5 @@
 // Servidor ACP FALSO de agy para los tests y verify:gui. Lo lanza Mage SIN empaquetar cuando MAGE_AGY_BIN apunta aquí
-// (`agySpawnCommand`: el Node de Electron con ELECTRON_RUN_AS_NODE); ignora el argumento `acp` y los `--add-dir`.
+// (`agySpawnCommand`: el Node de Electron con ELECTRON_RUN_AS_NODE); ignora el argumento `acp` y los campos de `session/new` que no conoce (`additionalDirectories`, `_meta`).
 // JSON-RPC 2.0 por stdio, una línea por mensaje, con las formas medidas en `agy acp` 1.5.19 (las fixtures de
 // src/main/engine/__fixtures__/acp). Sin red, sin modelo, sin ejecutar nada y sin escribir nada salvo lo que pidan estas
 // dos variables de entorno, ambas opcionales y con la ruta de un fichero que da quien lo lanza:

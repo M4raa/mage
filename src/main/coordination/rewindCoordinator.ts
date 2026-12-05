@@ -5,7 +5,7 @@ import type {
   DivergeParams, DivergeResult, RewindApplyParams, RewindApplyResult, RewindFilesPlan, RewindPlan, RewindPlanParams,
   RewindPointRef, RewindUnavailableReason,
 } from '@shared/ipc';
-import { CODEX_PROVIDER_ID } from '@shared/providers';
+import { AGY_PROVIDER_ID, CODEX_PROVIDER_ID } from '@shared/providers';
 import type { TranscriptBatch, TranscriptEntry } from '@shared/transcripts';
 import { countThinkingEntries } from '@shared/thinkingBlocks';
 import type { EngineRequest } from '../engine/providerAdapter';
@@ -61,6 +61,7 @@ const REWIND_CONVERSATION_SCHEMA = z.object({
 }).passthrough();
 
 const FORKED_THREAD_SCHEMA = z.object({ thread: z.object({ id: z.string() }).passthrough() }).passthrough();
+const FORKED_SESSION_SCHEMA = z.object({ sessionId: z.string().min(1) }).passthrough();
 
 // ---------------------------------------------------------------- Puntos resueltos
 
@@ -97,14 +98,16 @@ interface Rewound {
 
 // ---------------------------------------------------------------- Funciones puras
 
-function isSupported(provider: string): boolean {
+// agy solo bifurca: su `session/fork` es de la conversacion entera, sin punto de corte, y no tiene rebobinar.
+function isSupported(provider: string, action: RewindPlanParams['action']): boolean {
+  if (provider === AGY_PROVIDER_ID) return action === 'diverge';
   return provider === CLAUDE_PROVIDER_ID || provider === CODEX_PROVIDER_ID;
 }
 
 // Por que no se puede, en este orden: proveedor, segundo plano, legacy, turno en marcha (solo al divergir)
 // y, por fin, que la conversacion ni siquiera tenga id nativo.
 function unavailableReason(ctx: RewindContext, action: RewindPlanParams['action']): RewindUnavailableReason | null {
-  if (!isSupported(ctx.provider)) return 'unsupported';
+  if (!isSupported(ctx.provider, action)) return 'unsupported';
   if (ctx.background) return 'background';
   if (ctx.provider === CODEX_PROVIDER_ID && ctx.historyMode === 'legacy' && action !== 'diverge') return 'legacy';
   if (action === 'diverge' && ctx.busy) return 'busy';
@@ -159,6 +162,7 @@ export class RewindCoordinator {
     const ctx = this.deps.coordinator.rewindContext(sessionId);
     const blocked = unavailableReason(ctx, action);
     if (blocked !== null) return this.emptyPlan(ctx, blocked);
+    if (ctx.provider === AGY_PROVIDER_ID) return this.emptyPlan(ctx, null); // la conversacion entera: no hay punto que resolver
     const target = await this.tryResolve(ctx, params);
     if (typeof target === 'string') return this.emptyPlan(ctx, target);
     const files = target.provider === CLAUDE_PROVIDER_ID && action !== 'diverge' ? await this.planFiles(sessionId, target) : null;
@@ -204,9 +208,11 @@ export class RewindCoordinator {
     return { draft: retried === null ? rewound.draft : '', returnedQueue, filesRestored, copyThreadId: rewound.copyThreadId, projection: rewound.projection, retried };
   }
 
-  // Rama nueva desde el punto. Claude: la hoja del fork (la crea quien abre la sesion); Codex: `thread/fork` sobre el hilo vivo.
+  // Rama nueva desde el punto. Claude: la hoja del fork (la crea quien abre la sesion); Codex: `thread/fork` sobre el hilo
+  // vivo; agy: `session/fork` de la conversacion entera (el punto se ignora).
   async diverge(params: DivergeParams): Promise<DivergeResult> {
     const ctx = this.deps.coordinator.rewindContext(params.sessionId);
+    if (ctx.provider === AGY_PROVIDER_ID) return this.divergeAgy(params.sessionId, ctx);
     const target = await this.resolveOrThrow(ctx, { ...params, action: 'diverge' });
     if (target.provider === CLAUDE_PROVIDER_ID) {
       return { kind: 'claude', forkFrom: { sessionId: target.nativeId, atUuid: claudeForkLeaf(target.entries, target.prompts, target.point) } };
@@ -217,9 +223,20 @@ export class RewindCoordinator {
     return { kind: 'codex', threadId };
   }
 
+  private async divergeAgy(sessionId: string, ctx: RewindContext): Promise<DivergeResult> {
+    const blocked = unavailableReason(ctx, 'diverge');
+    const parent = ctx.nativeId;
+    if (blocked !== null || parent === null) throw new UserFacingError(reasonText(blocked ?? 'notFound', ctx.provider));
+    const response = await this.deps.coordinator.engineRequest(sessionId, { kind: 'session_fork' }, ENGINE_REQUEST_TIMEOUT_MS);
+    const conversationId = this.forkedSessionId(response);
+    this.deps.state.recordFork(conversationId, parent, AGY_PROVIDER_ID, this.deps.now());
+    return { kind: 'agy', conversationId };
+  }
+
   // ------------------------------------------------------------ Resolucion del punto
 
-  private emptyPlan(ctx: RewindContext, unavailable: RewindUnavailableReason): RewindPlan {
+  // El plan de una accion que no se puede (`unavailable`) o que no tiene punto que resolver (`null`).
+  private emptyPlan(ctx: RewindContext, unavailable: RewindUnavailableReason | null): RewindPlan {
     return {
       provider: ctx.provider, unavailable, discardedMessages: 0, files: null, recoverable: ctx.provider === CLAUDE_PROVIDER_ID,
       turnRunning: ctx.busy, queuedCount: ctx.queueLength, pendingCount: ctx.pendingCount, canSaveCopy: false,
@@ -377,8 +394,17 @@ export class RewindCoordinator {
 
   // El id del hilo que devuelve un `thread/fork`; un fallo es el error `failureKey` (copia o divergir).
   private forkedThreadId(response: EngineResponse, failureKey: 'errors.rewind.copyFailed' | 'errors.rewind.forkFailed'): string {
+    return this.orForkError(failureKey, () => parseResult(response, FORKED_THREAD_SCHEMA, 'thread_fork').thread.id);
+  }
+
+  // El id de la conversacion que devuelve un `session/fork` de agy.
+  private forkedSessionId(response: EngineResponse): string {
+    return this.orForkError('errors.rewind.forkFailed', () => parseResult(response, FORKED_SESSION_SCHEMA, 'session_fork').sessionId);
+  }
+
+  private orForkError<T>(failureKey: 'errors.rewind.copyFailed' | 'errors.rewind.forkFailed', parse: () => T): T {
     try {
-      return parseResult(response, FORKED_THREAD_SCHEMA, 'thread_fork').thread.id;
+      return parse();
     } catch (err) {
       throw new UserFacingError(localized(failureKey, { detail: errorDetail(err) }));
     }

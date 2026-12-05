@@ -8,7 +8,7 @@ import { Icon, type IconName } from './Icon';
 import { RotatingChevron } from './AnimatedIcon';
 import { JumpToEndButton } from './JumpToEndButton';
 import { RewindDialog } from './RewindDialog';
-import { canOfferRewind } from '../rewindActions';
+import { lastUserMessageId, offeredRewindActions } from '../rewindActions';
 import type { RewindAction } from '@shared/ipc';
 import { AGY_PROVIDER_ID } from '@shared/providers';
 import { useWorkbenchStore } from '../workbenchStore';
@@ -1210,7 +1210,7 @@ function UserBlock({ block }: { readonly block: Extract<Block, { kind: 'user' }>
   const sent = useMemo(() => splitSentAttachments(block.text), [block.text]);
   const t = useT();
   const tabId = usePaneTabId();
-  const offersRewind = useRewindOffer(tabId, block.nativeId);
+  const rewindActions = useRewindOffer(tabId, block);
   const [rewindAction, setRewindAction] = useState<RewindAction | null>(null);
   if (wrapper.kind === 'command' && block.attachments.length === 0) return <CommandChip command={wrapper.command} />;
   // En directo el comando llega tal cual se tecleó: mismo chip que al reabrir.
@@ -1223,7 +1223,7 @@ function UserBlock({ block }: { readonly block: Extract<Block, { kind: 'user' }>
       <div className="group relative flex max-w-[82%] min-w-0 flex-col gap-[3px] rounded-mg-card bg-mg-sel p-[9px_14px] leading-[1.55] text-mg-text ring-1 ring-mg-border">
         <div className="absolute right-[4px] top-[-10px] z-[1] flex items-center gap-[2px] opacity-0 focus-within:opacity-100 group-hover:opacity-100">
           <CopyButton text={withImagePaths(block.text, block.attachmentPaths ?? [])} image={copiedImage} label={t('chat.copy.userMessage')} className="border border-mg-border-subtle bg-mg-block" />
-          {offersRewind && <BubbleActions onPick={setRewindAction} />}
+          {rewindActions.length > 0 && <BubbleActions actions={rewindActions} onPick={setRewindAction} />}
         </div>
         {rewindAction !== null && <RewindDialog tabId={tabId} blockId={block.id} action={rewindAction} onClose={() => setRewindAction(null)} />}
         {/* Sin cabecera «TU»: el lado, el ancho y el fondo ya dicen de quién es la burbuja. */}
@@ -1243,32 +1243,37 @@ function UserBlock({ block }: { readonly block: Extract<Block, { kind: 'user' }>
   );
 }
 
-// ¿Ofrece esta burbuja Reintentar, Divergir y Rebobinar? Solo si su pestaña lo admite (ver `canOfferRewind`). Las
-// burbujas que son envoltorios (chip de comando, tarea programada) salen antes de llegar a pintar los botones.
-function useRewindOffer(tabId: string, nativeId: string | null): boolean {
+// Qué acciones ofrece esta burbuja entre Reintentar, Divergir y Rebobinar: las que admite su pestaña (ver
+// `offeredRewindActions`). Las burbujas que son envoltorios (chip de comando, tarea programada) salen antes de llegar
+// a pintar los botones.
+function useRewindOffer(tabId: string, block: Extract<Block, { kind: 'user' }>): readonly RewindAction[] {
   return useWorkbenchStore((s) => {
     const tab = s.tabs.find((candidate) => candidate.id === tabId);
-    if (tab === undefined) return false;
+    if (tab === undefined) return NO_REWIND_ACTIONS;
     const lock = s.lockByChat[tabId];
-    return canOfferRewind({
+    return offeredRewindActions({
       provider: tab.provider,
       hasLiveSession: s.sessionIdByChat[tabId] !== undefined,
       readOnly: lock !== undefined && !lock.owner,
       isWrapper: false,
-      nativeIdKnown: typeof nativeId === 'string',
+      nativeIdKnown: typeof block.nativeId === 'string',
+      // Solo agy lo mira (su Divergir es de la conversación entera): a los demás no se les recorren los bloques.
+      isLastUserMessage: tab.provider === AGY_PROVIDER_ID && lastUserMessageId(s.blocksByChat[tabId] ?? EMPTY) === block.id,
     });
   });
 }
 
-// Los tres botones de icono de la burbuja, con el mismo aspecto que «Copiar». No hay icono de deshacer en el
+const NO_REWIND_ACTIONS: readonly RewindAction[] = [];
+
+// Los botones de icono de la burbuja, con el mismo aspecto que «Copiar». No hay icono de deshacer en el
 // set de Mage: Rebobinar usa la flecha hacia arriba (lo anterior queda arriba).
-function BubbleActions({ onPick }: { readonly onPick: (action: RewindAction) => void }): React.JSX.Element {
+function BubbleActions({ actions, onPick }: { readonly actions: readonly RewindAction[]; readonly onPick: (action: RewindAction) => void }): React.JSX.Element {
   const t = useT();
   return (
     <>
-      <BubbleButton icon="refresh" label={t('chat.retry.action')} dataAttr="data-bubble-retry" onClick={() => onPick('retry')} />
-      <BubbleButton icon="branch" label={t('chat.diverge.action')} dataAttr="data-bubble-diverge" onClick={() => onPick('diverge')} />
-      <BubbleButton icon="arrowUp" label={t('chat.rewind.action')} dataAttr="data-bubble-rewind" onClick={() => onPick('rewind')} />
+      {actions.includes('retry') && <BubbleButton icon="refresh" label={t('chat.retry.action')} dataAttr="data-bubble-retry" onClick={() => onPick('retry')} />}
+      {actions.includes('diverge') && <BubbleButton icon="branch" label={t('chat.diverge.action')} dataAttr="data-bubble-diverge" onClick={() => onPick('diverge')} />}
+      {actions.includes('rewind') && <BubbleButton icon="arrowUp" label={t('chat.rewind.action')} dataAttr="data-bubble-rewind" onClick={() => onPick('rewind')} />}
     </>
   );
 }

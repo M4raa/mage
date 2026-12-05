@@ -262,8 +262,8 @@ describe('AgyAdapter: lanzamiento por ACP (agy 1.5.19)', () => {
     expect(plan.env.SSH_CONNECTION).toBe(process.env.SSH_CONNECTION);
   });
 
-  // La carpeta de cuenta va pegada a `acp`, antes que la del puente de instrucciones.
-  it('buildSpawnPlan_conPuenteDeInstrucciones_carpetaDeCuentaYDespuesAddDir', () => {
+  // La carpeta de cuenta va pegada a `acp`; el puente de instrucciones ya no es un argumento (va por sesion).
+  it('buildSpawnPlan_conPuenteDeInstrucciones_soloLaCarpetaDeCuenta', () => {
     const plan = new AgyAdapter({
       resolveBinary: () => 'agy.exe',
       resolveApiAccount: () => null,
@@ -272,7 +272,7 @@ describe('AgyAdapter: lanzamiento por ACP (agy 1.5.19)', () => {
       bridgeInstructions: () => '/tmp/puente',
     }).buildSpawnPlan(launch);
 
-    expect(plan.args).toEqual(['acp', '--gemini-dir', join('/data/agy-profile', '.gemini'), '--add-dir', '/tmp/puente']);
+    expect(plan.args).toEqual(['acp', '--gemini-dir', join('/data/agy-profile', '.gemini')]);
   });
 
   it('metodosQueAgyNoTiene_noEstanDeclarados', () => {
@@ -289,6 +289,41 @@ describe('AgyAdapter: handshake y sesion', () => {
     const open = initialized(new AgyAdapter(deps));
 
     expect(open).toMatchObject({ method: 'session/new', params: { cwd: '/proj', mcpServers: [] } });
+  });
+
+  // Medido en 1.5.25: `_meta.antigravity.systemPrompt.append` llega al modelo (como instruccion de sistema, por debajo de las
+  // reglas del usuario) y agy lo guarda en la conversacion: `load` y `fork` lo conservan, y mandarlo otra vez lo duplicaria.
+  const APPEND = (text: string) => ({ antigravity: { systemPrompt: { append: text } } });
+
+  it('normalize_initializeWithProjectInstructions_sessionNewCarriesThemAsSystemPromptAppend', () => {
+    const open = initialized(new AgyAdapter(deps), { ...launch, projectInstructions: 'Eres experto en Python' });
+
+    expect(open).toMatchObject({ method: 'session/new', params: { cwd: '/proj', mcpServers: [], _meta: APPEND('Eres experto en Python') } });
+  });
+
+  it('normalize_initializeWithoutProjectInstructions_sessionNewHasNoMeta', () => {
+    expect(initialized(new AgyAdapter(deps)).params).not.toHaveProperty('_meta');
+  });
+
+  it('normalize_initializeWithBlankProjectInstructions_sessionNewHasNoMeta', () => {
+    expect(initialized(new AgyAdapter(deps), { ...launch, projectInstructions: '  \n' }).params).not.toHaveProperty('_meta');
+  });
+
+  it('normalize_initializeWithConversationAndProjectInstructions_sessionLoadDoesNotResendThem', () => {
+    const open = initialized(new AgyAdapter(deps), { ...launch, conversationId: 'conv-9', projectInstructions: 'Eres experto en Python' });
+
+    expect(open.method).toBe('session/load');
+    expect(open.params).not.toHaveProperty('_meta');
+  });
+
+  // Un `load` que falla abre una conversacion NUEVA: esa si lleva las instrucciones.
+  it('normalize_loadNotFoundWithProjectInstructions_newSessionCarriesThem', () => {
+    const local = new AgyAdapter(deps);
+    const load = initialized(local, { ...launch, conversationId: 'conv-9', projectInstructions: 'Eres experto en Python' });
+
+    fail(local, load.id, -32002, 'Session not found: conv-9');
+
+    expect(sent(local)).toEqual([expect.objectContaining({ method: 'session/new', params: expect.objectContaining({ _meta: APPEND('Eres experto en Python') }) })]);
   });
 
   it('normalize_initializeWithConversationId_queuesSessionLoad', () => {
@@ -886,6 +921,93 @@ describe('AgyAdapter: interrumpir', () => {
   });
 });
 
+// `session/fork`, medido en agy 1.5.25: `{sessionId, cwd, mcpServers}` crea una conversacion NUEVA con la historia de la
+// original (la entera, sin punto de corte), conserva su `cwd` y arranca los servidores MCP recibidos; no reemite la
+// historia y, con un id que no existe, responde `-32002`. La respuesta trae ademas modelos y modos que Mage no usa.
+describe('AgyAdapter: bifurcar la conversacion', () => {
+  const FORK_RESULT = { sessionId: 'sess-fork', ...SESSION_SETUP };
+
+  it('encodeEngineRequest_sessionFork_mandaSessionForkConLaSesionElCwdYLosMcp', () => {
+    const local = readyAdapter({}, withMcp([MAGE_SERVER]));
+
+    const payload = local.encodeEngineRequest('req-1', { kind: 'session_fork' });
+
+    expect(payload).toBeNull();
+    expect(sent(local)).toEqual([{ jsonrpc: '2.0', id: expect.any(Number), method: 'session/fork', params: { sessionId: 'sess-1', cwd: '/proj', mcpServers: [MAGE_ACP] } }]);
+  });
+
+  it('encodeEngineRequest_sessionForkSinMcp_mandaLaListaVacia', () => {
+    const local = readyAdapter();
+
+    local.encodeEngineRequest('req-1', { kind: 'session_fork' });
+
+    expect(byMethod(sent(local), 'session/fork')?.params).toEqual({ sessionId: 'sess-1', cwd: '/proj', mcpServers: [] });
+  });
+
+  it('normalize_forkOk_emiteEngineResponseSoloConElIdNuevo', () => {
+    const local = readyAdapter();
+    local.encodeEngineRequest('req-1', { kind: 'session_fork' });
+    const [fork] = sent(local);
+
+    const events = respond(local, fork?.id, FORK_RESULT);
+
+    expect(events).toEqual([{ kind: 'engine_response', requestId: 'req-1', ok: true, result: { sessionId: 'sess-fork' }, error: null }]);
+  });
+
+  it('normalize_forkNoEncontrada_emiteEngineResponseFallidaConElDetalle', () => {
+    const local = readyAdapter();
+    local.encodeEngineRequest('req-1', { kind: 'session_fork' });
+    const [fork] = sent(local);
+
+    const events = fail(local, fork?.id, -32002, 'Session not found: sess-1');
+
+    expect(events).toEqual([{ kind: 'engine_response', requestId: 'req-1', ok: false, result: null, error: expect.stringContaining('Session not found: sess-1') }]);
+  });
+
+  it('normalize_forkSinSessionId_emiteEngineResponseFallida', () => {
+    const local = readyAdapter();
+    local.encodeEngineRequest('req-1', { kind: 'session_fork' });
+    const [fork] = sent(local);
+
+    const [event] = respond(local, fork?.id, SESSION_SETUP);
+
+    expect(event).toMatchObject({ kind: 'engine_response', requestId: 'req-1', ok: false, result: null, error: expect.stringContaining('sessionId') });
+  });
+
+  it('normalize_forkOk_laSesionDelProcesoSigueSiendoLaOriginal', () => {
+    const local = readyAdapter();
+    local.encodeEngineRequest('req-1', { kind: 'session_fork' });
+    const [fork] = sent(local);
+    respond(local, fork?.id, FORK_RESULT);
+
+    expect(promptOf(local).params).toMatchObject({ sessionId: 'sess-1' });
+    expect(updateFor(local, 'sess-fork', { sessionUpdate: 'available_commands_update', availableCommands: [] })).toEqual([]);
+  });
+
+  it('encodeEngineRequest_sessionForkSinSesion_lanzaConElRequestId', () => {
+    const local = new AgyAdapter(deps);
+    initialized(local);
+
+    expect(thrownBy(() => local.encodeEngineRequest('req-9', { kind: 'session_fork' })).message).toContain('req-9');
+  });
+
+  it('encodeEngineRequest_peticionDeOtroProveedor_lanzaConSuKind', () => {
+    const local = readyAdapter();
+
+    expect(thrownBy(() => local.encodeEngineRequest('req-1', { kind: 'thread_fork', lastTurnId: 't1' })).message).toContain('thread_fork');
+  });
+
+  it('normalize_forkConErrorQueEcoaUnSecreto_loEnmascara', () => {
+    const local = readyAdapter({}, withMcp([MAGE_SERVER]));
+    local.encodeEngineRequest('req-1', { kind: 'session_fork' });
+    const [fork] = sent(local);
+
+    const events = fail(local, fork?.id, -32602, `bad server: ${MAGE_CREDENTIAL}`);
+
+    expect(JSON.stringify(events)).not.toContain(MAGE_CREDENTIAL);
+  });
+});
+
 describe('AgyAdapter: ajustes en caliente', () => {
   it('encodeSetModel_suffixedId_sendsSetModelOnly', () => {
     const local = readyAdapter();
@@ -964,39 +1086,76 @@ describe('AgyAdapter: puente de instrucciones', () => {
   const profiled = (bridge: AgyAdapterDeps['bridgeInstructions']): AgyAdapter =>
     new AgyAdapter({ resolveBinary: () => 'agy.exe', subscriptionProfileDir: () => PROFILE, bridgeInstructions: bridge });
 
-  it('buildSpawnPlan_conPuente_anadeSuCarpetaConAddDir', () => {
-    const plan = profiled(() => 'C:\\Temp\\mage-agy-instructions\\s1').buildSpawnPlan(launch);
+  const BRIDGE_DIR = 'C:\\Temp\\mage-agy-instructions\\s1';
 
-    expect(plan.args).toEqual(['acp', ...ACCOUNT_ARGS, '--add-dir', 'C:\\Temp\\mage-agy-instructions\\s1']);
+  // Medido en 1.5.25: `session/new.additionalDirectories` carga el `GEMINI.md` de la carpeta como regla del usuario, igual que
+  // `--add-dir`, y agy lo guarda en la conversacion (`load` y `fork` lo conservan sin mandarlo otra vez). El puente es por
+  // SESION: ya no hay `--add-dir`, que fijaba la carpeta al proceso.
+  it.each([BRIDGE_DIR, null])('buildSpawnPlan_puente_%s_noAnadeAddDirNiLeeElPuente', (dir) => {
+    const bridge = vi.fn(() => dir);
+
+    const plan = profiled(bridge).buildSpawnPlan(launch);
+
+    expect(plan.args).toEqual(['acp', ...ACCOUNT_ARGS]);
+    expect(bridge).not.toHaveBeenCalled();
   });
 
-  it('buildSpawnPlan_sinNadaQuePuentear_soloLaCarpetaDeCuenta', () => {
-    expect(profiled(() => null).buildSpawnPlan(launch).args).toEqual(['acp', ...ACCOUNT_ARGS]);
+  it('normalize_initializeNewSession_conPuente_laCarpetaViajaEnAdditionalDirectories', () => {
+    const open = initialized(profiled(() => BRIDGE_DIR));
+
+    expect(open).toMatchObject({ method: 'session/new', params: { cwd: '/proj', mcpServers: [], additionalDirectories: [BRIDGE_DIR] } });
   });
 
-  it('buildSpawnPlan_puente_recibeLaSesionElCwdYElPerfil', () => {
+  it('normalize_initializeNewSession_sinNadaQuePuentear_noMandaAdditionalDirectories', () => {
+    expect(initialized(profiled(() => null)).params).not.toHaveProperty('additionalDirectories');
+  });
+
+  it('normalize_initializeNewSession_puente_recibeLaSesionElCwdYElPerfil', () => {
     const bridge = vi.fn(() => null);
 
-    profiled(bridge).buildSpawnPlan(launch);
+    initialized(profiled(bridge));
 
-    expect(bridge).toHaveBeenCalledWith('mage-session-1', '/proj', PROFILE, undefined);
+    expect(bridge).toHaveBeenCalledWith('mage-session-1', '/proj', PROFILE);
   });
 
-  it('buildSpawnPlan_entregaLasReglasDelProyectoAlPuente', () => {
-    const bridge = vi.fn(() => 'C:\\Temp\\mage-agy-instructions\\s1');
+  // La conversacion ya guardo las reglas al crearse: mandarlas otra vez las acumula (medido: llegan las viejas y las nuevas).
+  it('normalize_initializeWithConversation_sessionLoadNoLeeNiMandaElPuente', () => {
+    const bridge = vi.fn(() => BRIDGE_DIR);
 
-    profiled(bridge).buildSpawnPlan({ ...launch, projectInstructions: 'Eres experto en Python' });
+    const open = initialized(profiled(bridge), { ...launch, conversationId: 'conv-9' });
 
-    expect(bridge).toHaveBeenCalledWith('mage-session-1', '/proj', PROFILE, 'Eres experto en Python');
+    expect(open.method).toBe('session/load');
+    expect(open.params).not.toHaveProperty('additionalDirectories');
+    expect(bridge).not.toHaveBeenCalled();
   });
 
-  it('buildSpawnPlan_sinPerfilDeMage_noPuentea', () => {
+  it('normalize_loadNotFound_laConversacionNuevaLlevaElPuente', () => {
+    const local = profiled(() => BRIDGE_DIR);
+    const load = initialized(local, { ...launch, conversationId: 'conv-9' });
+
+    fail(local, load.id, -32002, 'Session not found: conv-9');
+
+    expect(sent(local)).toEqual([expect.objectContaining({ method: 'session/new', params: expect.objectContaining({ additionalDirectories: [BRIDGE_DIR] }) })]);
+  });
+
+  it('normalize_initializeNewSession_puenteQueFalla_arranqueFallidoConElMotivo', () => {
+    const local = profiled(() => { throw new Error('no se pudo escribir el GEMINI.md: EACCES'); });
+    local.buildSpawnPlan(launch);
+    const [initialize] = sent(local);
+
+    const events = respond(local, initialize?.id, PROTOCOL_V1);
+
+    expect(events).toEqual([{ kind: 'error', localized: { key: 'events.agy.requestRejected', values: { kind: 'bridge', detail: expect.stringContaining('EACCES') } } }]);
+    expect(sent(local)).toEqual([]);
+  });
+
+  it('normalize_initializeNewSession_sinPerfilDeMage_noPuentea', () => {
     const bridge = vi.fn(() => 'C:\\x');
 
-    const plan = new AgyAdapter({ resolveBinary: () => 'agy.exe', bridgeInstructions: bridge }).buildSpawnPlan(launch);
+    const open = initialized(new AgyAdapter({ resolveBinary: () => 'agy.exe', bridgeInstructions: bridge }));
 
     expect(bridge).not.toHaveBeenCalled();
-    expect(plan.args).toEqual(['acp']);
+    expect(open.params).not.toHaveProperty('additionalDirectories');
   });
 });
 

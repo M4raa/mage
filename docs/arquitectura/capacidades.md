@@ -86,9 +86,14 @@ cálculo que usa el lanzamiento, para que el Inspector diga lo que el agente rec
 también **el global primero y el del proyecto después**. El CLI aplica lo último ante un conflicto, y entre una
 instrucción global y otra del proyecto debe ganar la del proyecto (más específica), como en Claude. En el
 lanzamiento, `src/main/index.ts` (`bridgeAgyInstructions`) escribe un `GEMINI.md` por sesión en una carpeta del
-temporal que se pasa a agy con `--add-dir` (su texto lo compone `agyBridgeText`: los `GEMINI.md`/`AGENTS.md` globales
-de la casa real del usuario, que `--gemini-dir` hace que agy no lea solo, los `CLAUDE.md` puenteados y las instrucciones
-del proyecto, en ese orden). El `CLAUDE.md` global llega a agy ADEMÁS de su `GEMINI.md` global (las instrucciones globales
+temporal que el adapter pasa a agy en `session/new.additionalDirectories` (solo al crear la conversación; agy guarda
+las reglas en ella y `load` y `fork` las conservan; su texto lo compone `agyBridgeText`: los `GEMINI.md`/`AGENTS.md` globales
+de la casa real del usuario, que `--gemini-dir` hace que agy no lea solo, y los `CLAUDE.md` puenteados, en ese orden: solo
+lo del usuario, que agy aplica con la prioridad de sus propias reglas). Las instrucciones propias de Mage (las del proyecto
+de Mage, las de una tarea y el contexto importado) NO van ahí: viajan en el `append` del prompt de sistema de la conversación
+nueva (`session/new._meta.antigravity.systemPrompt.append`), que queda por debajo de las reglas del usuario y no compite con
+ellas; nunca el mismo texto por las dos vías. agy guarda ese `append` en la conversación (medido en 1.5.25): al reanudarla
+(`session/load`) o bifurcarla (`session/fork`) no se vuelve a mandar, porque se duplicaría. El `CLAUDE.md` global llega a agy ADEMÁS de su `GEMINI.md` global (las instrucciones globales
 del usuario se aplican todas), y si dicen lo mismo, una sola vez; solo el `GEMINI.md`/`AGENTS.md` del proyecto, si
 existe, hace que no se puentee el `CLAUDE.md` del proyecto. `codexAdapter` mete el `CLAUDE.md` global en
 `developerInstructions` y el de proyecto por el fallback de nombres de Codex. Ver [motor.md](motor.md).
@@ -278,7 +283,10 @@ documento cargado por main, texto en línea o solo la ruta). El resultado de cad
   2026-10-05): `GEMINI.md` **y** `AGENTS.md` del proyecto y los globales `~/.gemini/{GEMINI,AGENTS}.md` y
   `~/.gemini/config/…`, donde `~` es el perfil de Mage; no lee `CLAUDE.md`. En 1.5.24 (por ACP) se re-midió que
   llegan al modelo el `~/.gemini/GEMINI.md` del perfil, el `GEMINI.md` de una carpeta de `--add-dir` y el
-  `systemPrompt.append` de `session/new`, en ese orden, y que ante un conflicto el modelo aplica los `GEMINI.md`.
+  `systemPrompt.append` de `session/new`, en ese orden, y que ante un conflicto el modelo aplica los `GEMINI.md`. En 1.5.25
+  se midió que `session/new.additionalDirectories` carga el `GEMINI.md` igual que `--add-dir`, y que agy guarda esas
+  reglas y el `append` en la conversación (una conversación recargada sin mandar nada los sigue teniendo; mandarlos otra
+  vez en `load` o `fork` suma los viejos y los nuevos).
 - `instructionsBridge` › `bridgedFiles`: se puentea solo si el fichero existe, no está vacío y el CLI no tiene el
   suyo en ese ámbito; si lo tiene, manda el suyo y no se añade nada (en agy esto vale solo para el del proyecto: el
   `CLAUDE.md` global llega además de su `GEMINI.md` global). Es deliberadamente corto: solo

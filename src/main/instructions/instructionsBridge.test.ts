@@ -234,14 +234,13 @@ describe('agyBridgeText', () => {
     expect(text).not.toContain('agy');
   });
 
-  it('agyBridgeText_todoJunto_globalDeAgyLuegoClaudeLuegoLasDelProyectoDeMage', () => {
-    const text = agyBridgeText(fsOf({ [join(REAL_GEMINI, 'GEMINI.md')]: 'GLOBAL-AGY', [PROJECT_CLAUDE]: 'PUENTE-CLAUDE' }), { ...input, projectInstructions: 'PROYECTO-MAGE' }) ?? '';
+  it('agyBridgeText_todoJunto_globalDeAgyLuegoClaude', () => {
+    const text = agyBridgeText(fsOf({ [join(REAL_GEMINI, 'GEMINI.md')]: 'GLOBAL-AGY', [PROJECT_CLAUDE]: 'PUENTE-CLAUDE' }), input) ?? '';
 
     expect(text.indexOf('GLOBAL-AGY')).toBeLessThan(text.indexOf('PUENTE-CLAUDE'));
-    expect(text.indexOf('PUENTE-CLAUDE')).toBeLessThan(text.indexOf('PROYECTO-MAGE'));
   });
 
-  // El último gana ante un conflicto: el global de agy, el global de Claude, el del proyecto y por último lo de Mage.
+  // El último gana ante un conflicto: el global de agy, el global de Claude y el del proyecto.
   it('agyBridgeText_todosLosOrigenes_globalesPrimeroYElProyectoDespues', () => {
     const files = {
       [join(REAL_GEMINI, 'GEMINI.md')]: 'GLOBAL-AGY',
@@ -249,9 +248,9 @@ describe('agyBridgeText', () => {
       [PROJECT_CLAUDE]: 'PROYECTO-CLAUDE',
     };
 
-    const text = agyBridgeText(fsOf(files), { ...input, projectInstructions: 'PROYECTO-MAGE' }) ?? '';
+    const text = agyBridgeText(fsOf(files), input) ?? '';
 
-    const order = ['GLOBAL-AGY', 'GLOBAL-CLAUDE', 'PROYECTO-CLAUDE', 'PROYECTO-MAGE'].map((marker) => text.indexOf(marker));
+    const order = ['GLOBAL-AGY', 'GLOBAL-CLAUDE', 'PROYECTO-CLAUDE'].map((marker) => text.indexOf(marker));
     expect(order.every((position) => position >= 0)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
   });
@@ -261,10 +260,6 @@ describe('agyBridgeText', () => {
 
     expect(text.indexOf('GLOBAL-CLAUDE')).toBeGreaterThan(-1);
     expect(text.indexOf('GLOBAL-CLAUDE')).toBeLessThan(text.indexOf('PROYECTO-CLAUDE'));
-  });
-
-  it('agyBridgeText_soloInstruccionesDeMage_lasLleva', () => {
-    expect(agyBridgeText(fsOf({}), { ...input, projectInstructions: 'PROYECTO-MAGE' })).toBe('PROYECTO-MAGE');
   });
 
   it('agyBridgeText_geminiMdGlobalYClaudeMdGlobal_llevaLosDosConElDeAgyPrimero', () => {
