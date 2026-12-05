@@ -2950,6 +2950,21 @@ describe('rebobinar, reintentar y divergir', () => {
       expect(saveConversationPrefs).toHaveBeenCalledWith({ sessionId: 'conv-fork', prefs: expect.objectContaining({ model: 'gemini-4-hydrogen-medium', effort: 'low', permissionMode: 'acceptEdits' }) });
     });
 
+    // Como en el almacén real: el índice devuelve lo que se acaba de guardar para la bifurcación, y la pestaña lo usa
+    // en vez del modelo por defecto de agy.
+    it('divergeFrom_agy_laBifurcacionSeAbreConElModeloYElEsfuerzoDeLaOriginal', async () => {
+      const saved = new Map<string, unknown>();
+      const { store } = mountedAgy({
+        saveConversationPrefs: vi.fn(({ sessionId, prefs }: { sessionId: string; prefs: unknown }) => { saved.set(sessionId, prefs); return Promise.resolve(); }),
+        loadConversationPrefs: vi.fn((sessionId: string) => Promise.resolve(saved.get(sessionId) ?? null)),
+      });
+
+      await store.getState().divergeFrom('a', 'b1');
+
+      const forkTab = store.getState().tabs.find((candidate) => candidate.id === store.getState().activeTabId);
+      expect(forkTab).toMatchObject({ resumeSessionId: 'conv-fork', model: 'gemini-4-hydrogen-medium', effort: 'low', permissionMode: 'acceptEdits' });
+    });
+
     it('divergeFrom_agyBifurcacionAusenteDelHistorial_lanzaConSuId', async () => {
       const { store } = mountedAgy({ listConversations: vi.fn().mockResolvedValue([]) });
 

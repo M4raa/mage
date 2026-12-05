@@ -162,7 +162,7 @@ import { toWidgetSnapshot } from './widgetView';
 import { deriveTitleFromPrompt, displayTitle, isSlashCommandText, renamedTitleFrom, typedRenameTitle } from './conversationTitle';
 import { isPlaceholderTitle } from '@shared/conversationTitle';
 import { resolveDefaultModel } from './modelDefaults';
-import { resolveReopenedTabPrefs, toConversationPrefs } from './conversationPrefs';
+import { reopenedProviderModel, resolveReopenedTabPrefs, toConversationPrefs } from './conversationPrefs';
 import type { ConversationPrefs } from '@shared/conversationIndex';
 import type { MageApi } from '@shared/ipc';
 import type { AccountProviderId } from '@shared/accounts';
@@ -2633,11 +2633,11 @@ export function createWorkbenchStore(mage: MageClient) {
         // Reabrir del historial respeta el ajuste de «Modelos» igual que `createConversation`.
         providerDefaultModel: get().settings.defaultModelByProvider.claude ?? null,
       });
-      // El modelo de Claude de la cuenta/índice no vale para otro CLI: se parte del suyo.
+      // El modelo de Claude de la cuenta/índice no vale para otro CLI: el que el índice guardó con ese CLI o el suyo.
       const providerModel = item.providerId === undefined || item.providerId === 'claude' ? null
         : (get().settings.defaultModelByProvider[item.providerId] ?? providerFallbackModel(item.providerId, get().settings.customProviders));
       const reopened = tabFromConversation({ id: nextTabId(), item, accountId, accountAlias: account?.alias ?? aliasFromConfigDir(accountId),
-        prefs: providerModel === null ? prefs : { ...prefs, model: providerModel } });
+        prefs: providerModel === null ? prefs : { ...prefs, model: reopenedProviderModel(indexPrefs, item.providerId, providerModel) } });
       const project = projectForRow({ kind: 'history', item }, get().settings.chatProjects, get().sessionIdByChat);
       const tab = project === undefined ? reopened : { ...reopened, projectId: project.id };
       const pinned = pinOpenedTab(tab, { owner, explicit });

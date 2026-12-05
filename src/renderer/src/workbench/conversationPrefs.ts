@@ -59,6 +59,14 @@ export function resolveReopenedTabPrefs(ctx: ReopenedTabPrefsContext): ReopenedT
   };
 }
 
+// Modelo de una conversación de otro CLI (Codex, agy, runtime propio) al reabrirla: el que el índice guardó para ella con
+// ESE proveedor (la bifurcación de agy lo hereda así de la original); si no, el del proveedor, porque un modelo de
+// Claude del índice o de la cuenta no le vale.
+export function reopenedProviderModel(indexPrefs: ConversationPrefs | null, providerId: string | undefined, providerModel: string): string {
+  const saved = firstNonEmpty(indexPrefs?.model);
+  return saved !== undefined && providerId !== undefined && indexPrefs?.provider === providerId ? saved : providerModel;
+}
+
 // Modo de permiso guardado → modo válido. Un valor que ya no existe en el catálogo (fichero editado a mano, versión
 // anterior de Mage) cae a `undefined`, que significa «el del CLI»: nunca se arranca una sesión con un modo que el CLI
 // no conoce.

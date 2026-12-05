@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { resolveReopenedTabPrefs, toConversationPrefs } from './conversationPrefs';
+import { reopenedProviderModel, resolveReopenedTabPrefs, toConversationPrefs } from './conversationPrefs';
 
 const BASE = { accountDefaultModel: 'sonnet', providerDefaultModel: null } as const;
 
@@ -71,6 +71,23 @@ describe('resolveReopenedTabPrefs', () => {
     const prefs = resolveReopenedTabPrefs({ ...BASE, indexPrefs: { model: '   ', effort: '' } });
 
     expect(prefs).toEqual({ model: 'sonnet' });
+  });
+});
+
+describe('reopenedProviderModel', () => {
+  it('reopenedProviderModel_indiceDelMismoProveedor_ganaSuModelo', () => {
+    const model = reopenedProviderModel({ model: 'gemini-4-hydrogen-medium', provider: 'agy' }, 'agy', 'gemini-4-hydrogen-high');
+
+    expect(model).toBe('gemini-4-hydrogen-medium');
+  });
+
+  it.each([
+    ['sin índice', null],
+    ['índice de Claude (sin proveedor)', { model: 'opus' }],
+    ['índice de otro proveedor', { model: 'gpt-5.5', provider: 'codex' }],
+    ['índice sin modelo', { model: '  ', provider: 'agy' }],
+  ] as const)('reopenedProviderModel_%s_caeAlDelProveedor', (_case, indexPrefs) => {
+    expect(reopenedProviderModel(indexPrefs, 'agy', 'gemini-4-hydrogen-high')).toBe('gemini-4-hydrogen-high');
   });
 });
 
