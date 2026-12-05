@@ -15,22 +15,25 @@ import { EMPTY_AGY_COMMAND_RULES, type AgyCommandRules } from '@shared/agyRules'
 //   - leer FUERA del workspace se deniega salvo `read_file(<dir>)`, que actua como prefijo de ruta. OJO: la
 //     regla tiene que llevar la ruta LARGA: con la forma 8.3 de Windows no casa. Quien llama pasa rutas ya
 //     resueltas con `realpathSync.native`;
-//   - para llamar a una tool MCP agy lee antes su esquema en `<perfil>/.gemini/antigravity-cli/mcp/` con
-//     view_file: sin `read_file(<esa carpeta>)` se deniega (y la llamada en si pide `mcp(<srv>/<tool>)`,
-//     que llega en `extra` desde el dialogo de comandos; `mcp(<srv>/*)` vale para todas, `--mcp-rules`);
+//   - para llamar a una tool MCP agy leia antes su esquema en `<perfil>/.gemini/antigravity-cli/mcp/` con
+//     view_file y sin `read_file(<esa carpeta>)` se denegaba; la llamada en si pedia `mcp(<srv>/<tool>)`
+//     (`mcp(<srv>/*)` para todas, `--mcp-rules`);
 //   - las reglas se leen SOLO al lanzar: que dos pestañas compartan el fichero no les cambia nada a mitad.
 // Por ACP (`agy acp`, 1.5.25) agy NO aplica las reglas de este fichero (medido con un turno: `command(<linea>)` exacta y
-// pregunta igual): los «Comandos de agy» y la lectura de las skills copiadas los aplica el adapter (agyAdapter.ts).
+// pregunta igual; su log no dice que las cargue) y para llamar a una tool MCP no pide leer su esquema: pide permiso por
+// la tool (medido). Los «Comandos de agy» (comandos y reglas MCP) y la lectura de las carpetas de Mage los aplica el
+// adapter (agyAdapter.ts).
 // En la carpeta de cuenta no se enlaza nada de la casa del usuario: `agy acp` corre con la casa real.
 
 const SETTINGS_PARTS = ['.gemini', 'antigravity-cli'] as const;
 // Donde agy lee las skills con `--gemini-dir <carpeta>\.gemini` (medido en 1.5.24) y donde Mage deja sus copias.
 export const AGY_SKILLS_PARTS = ['.agents', 'skills'] as const;
 const SETTINGS_FILE = 'settings.json';
-const MCP_SCHEMAS_DIR = 'mcp';
+// Donde agy guarda los esquemas de las herramientas MCP (bajo la carpeta de cuenta).
+export const AGY_MCP_SCHEMAS_PARTS = [...SETTINGS_PARTS, 'mcp'] as const;
 const GEMINI_PROVIDER = 'gemini';
 
-// Reglas que se suman a las imprescindibles, ya en el formato de agy (`command(<linea exacta>)` y
+// Reglas del usuario, ya en el formato de agy (`command(<linea exacta>)` y
 // `mcp(<servidor>/<tool>)`).
 export type AgyProfileRules = AgyCommandRules;
 
@@ -86,12 +89,12 @@ export interface AgyProfileSettingsInput {
 }
 
 // El settings.json del CLI en un perfil de Mage. Solo la cuenta por clave lleva `modelProvider`: sin el,
-// agy usa su login de suscripcion.
+// agy usa su login de suscripcion. Las reglas son solo las del usuario: agy por ACP no las aplica (las aplica el adapter),
+// pero se dejan para el agy que se use fuera de Mage con esta carpeta.
 export function agyProfileSettings(input: AgyProfileSettingsInput): Record<string, unknown> {
   if (input.profileDir.trim().length === 0) throw new Error(`Perfil de agy vacio: ${JSON.stringify(input.profileDir)}`);
   const extra = input.extra ?? NO_EXTRA_RULES;
-  const mcpSchemas = join(input.profileDir, ...SETTINGS_PARTS, MCP_SCHEMAS_DIR);
-  const permissions = { allow: [`read_file(${mcpSchemas})`, ...extra.allow], deny: [...extra.deny] };
+  const permissions = { allow: [...extra.allow], deny: [...extra.deny] };
   return input.mode === 'api-key' ? { modelProvider: GEMINI_PROVIDER, permissions } : { permissions };
 }
 

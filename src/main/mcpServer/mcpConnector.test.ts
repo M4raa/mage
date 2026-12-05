@@ -124,6 +124,35 @@ describe('createMcpConnector', () => {
     expect(browserFor).not.toHaveBeenCalled();
   });
 
+  // agy arranca los MCP de la sesión durante `session/new`: la conexión se abre antes de que Mage sepa su conversación.
+  it('open_callerWithoutConversationYet_bindsOnFirstCall', async () => {
+    const real = makeDeps().createPort('x')!;
+    let known = false;
+    const createPort = vi.fn(() => (known ? real : null));
+    const browserFor = vi.fn(() => ({}) as BrowserToolsPort);
+    const client = await connect(makeDeps({ createPort, browserFor }), CREDENTIAL);
+    known = true;
+
+    const result = await client.callTool({ name: 'mage_list_sessions', arguments: {} });
+    const again = await client.callTool({ name: 'mage_list_sessions', arguments: {} });
+    const { tools } = await client.listTools();
+
+    expect(result.isError).not.toBe(true);
+    expect(JSON.stringify(result)).not.toContain('mage_external_caller');
+    expect(again.isError).not.toBe(true);
+    expect(createPort).toHaveBeenCalledTimes(1);
+    expect(tools.filter((tool) => tool.name.startsWith('mage_browser_'))).toHaveLength(7);
+  });
+
+  it('open_callerWithoutConversation_toolsRejectUntilKnown', async () => {
+    const client = await connect(makeDeps({ createPort: () => null }), CREDENTIAL);
+
+    const result = await client.callTool({ name: 'mage_list_sessions', arguments: {} });
+
+    expect(result.isError).toBe(true);
+    expect(JSON.stringify(result)).toContain('mage_external_caller');
+  });
+
   it('close_beforeServerStarts_noThrow', () => {
     const handle = createMcpConnector(makeDeps()).open({ callerCredential: null, send: vi.fn() });
 

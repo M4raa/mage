@@ -3291,6 +3291,26 @@ const CHECKS = [
     },
   },
   {
+    // agy REAL con el MCP de Mage: solo bajo petición (`MAGE_VERIFY_AGY_REAL_PROFILE`, la carpeta de una cuenta de agy),
+    // porque gasta turnos reales de esa cuenta. Otra instancia con perfil propio, el MCP de Mage encendido y una COPIA
+    // del login de esa cuenta dentro del perfil (se borra con él); la cuenta original no se toca. El turno sale por la
+    // acción de enviar del store, sin Enter. Mide que el agente ve las herramientas de Mage, llama a una que solo lee y
+    // cuántas tarjetas de permiso salen (y de qué).
+    name: 'agy real: la conversación ve el MCP de Mage y llama a mage_list_sessions sin tarjeta',
+    async run(page, { runDir }) {
+      return runAgyRealCheck(page, runDir, measureAgyRealListSessions);
+    },
+  },
+  {
+    // Como la anterior: una conversación de agy crea por el MCP de Mage una subsesión de agy (misma cuenta) con una tarea
+    // mínima y recibe su resultado como mensaje, igual que Claude y Codex. Crear sí pide permiso: se permite desde la
+    // tarjeta (es la decisión del usuario).
+    name: 'agy real: una conversación de Gemini crea una subsesión de Gemini y recibe su resultado',
+    async run(page, { runDir }) {
+      return runAgyRealCheck(page, runDir, measureAgyRealSubsession);
+    },
+  },
+  {
     // Migración REAL (IPC, ficheros y SQLite reales de la carpeta aislada): una conversación de agy pasa a una cuenta de
     // Codex como la MISMA conversación (su rollout nativo, con los mismos mensajes) y desaparece de agy. No se lanza
     // ningún CLI: agy se retira borrando su base, y Codex solo se escribe.
@@ -24225,6 +24245,136 @@ function agyAcpPermissionPassed(m) {
     && m.primero.tarjetas.length === 1 && m.primero.tarjetas[0] === 'allowed' && m.primero.errores === 0 && m.primero.salidas >= 1
     && m.mismoProceso.tarjetas.length === 1 && m.mismoProceso.errores === 0 && m.mismoProceso.salidas > m.primero.salidas
     && sinTarjetaNueva(m.otroProceso, 1);
+}
+
+// --- agy real con el MCP de Mage (solo bajo petición) ------------------------------------------------
+
+const AGY_REAL_PROFILE_ENV = 'MAGE_VERIFY_AGY_REAL_PROFILE';
+// El modelo más barato de la cuenta gratuita: el sufijo fija el esfuerzo.
+const AGY_REAL_MODEL = 'gemini-4-hydrogen-medium';
+// Lo que tiene que contestar la subsesión; si llega a la creadora, le llegó su resultado.
+const AGY_REAL_CHILD_WORD = 'GARZA-307';
+const AGY_REAL_TURN_TIMEOUT_MS = 240_000;
+const AGY_TOKEN_PARTS = ['.gemini', 'antigravity-cli', 'antigravity-oauth-token'];
+
+// Otra instancia con perfil propio y agy REAL (sin MAGE_AGY_BIN propio) sobre una copia del login de la cuenta.
+// Sin la variable no se ejecuta: no cuenta ni como fallo ni como éxito.
+async function runAgyRealCheck(page, runDir, measure) {
+  const source = process.env[AGY_REAL_PROFILE_ENV] ?? '';
+  if (source.length === 0) return { ok: false, notRunnable: true, detail: `sin ${AGY_REAL_PROFILE_ENV}: gasta turnos reales de una cuenta de agy, solo bajo petición` };
+  if (!fs.existsSync(path.join(repoRoot, 'out', 'main', 'index.js'))) return { ok: false, detail: 'falta out/main: la otra instancia arranca del main construido' };
+  const rendererUrl = page.url().split('#')[0];
+  const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'mage-verify-agy-real-'));
+  let instance = null;
+  try {
+    const agyHome = seedAgyRealProfile(profile, source);
+    instance = await startRestartInstance(profile, rendererUrl);
+    const medido = await measure(instance, { agyHome, runDir });
+    return { ok: medido.ok, detail: JSON.stringify(medido) };
+  } finally {
+    if (instance !== null) await stopRestartInstance(instance);
+    fs.rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 });
+  }
+}
+
+// El perfil: asistente hecho, MCP de Mage encendido, sin MCP comunes (agy los lanzaría) y una cuenta de agy por
+// suscripción cuya carpeta solo lleva la COPIA del fichero de login (nada más de la original: ni sus enlaces ni su
+// historial). Lanza si la carpeta de origen no tiene login.
+function seedAgyRealProfile(profile, source) {
+  const token = path.join(source, ...AGY_TOKEN_PARTS);
+  if (!fs.existsSync(token)) throw new Error(`${AGY_REAL_PROFILE_ENV} no es una cuenta de agy con login (falta ${AGY_TOKEN_PARTS.join('/')}): ${source}`);
+  seedOnboardingDone(profile);
+  const settingsFile = path.join(profile, 'app-settings.json');
+  fs.writeFileSync(settingsFile, JSON.stringify({ ...JSON.parse(fs.readFileSync(settingsFile, 'utf8')), mageMcpEnabled: true }, null, 2));
+  fs.mkdirSync(path.join(profile, 'shared-config'), { recursive: true });
+  fs.writeFileSync(path.join(profile, 'shared-config', 'mcp-common.json'), JSON.stringify({ mcpServers: {} }));
+  const home = path.join(profile, 'agy-real-account');
+  fs.mkdirSync(path.dirname(path.join(home, ...AGY_TOKEN_PARTS)), { recursive: true });
+  fs.copyFileSync(token, path.join(home, ...AGY_TOKEN_PARTS));
+  fs.writeFileSync(path.join(profile, 'provider-accounts.json'), JSON.stringify({ version: 1, accounts: [{ providerId: 'agy', authKind: 'subscription', name: 'vg-real', home }] }));
+  return home;
+}
+
+async function openAgyRealTab(page, agyHome) {
+  const cwd = await page.evaluate(() => window.mage.getScratchDir());
+  await page.evaluate((folder) => window.__mageDev.store.getState().answerTrustRequest(folder, true), cwd);
+  const tabId = await page.evaluate(async ({ accountId, folder, model }) => {
+    await window.__mageDev.store.getState().newTab({ accountId, cwd: folder, model, provider: 'agy', title: 'VG agy real', privacy: 'shared' });
+    return window.__mageDev.store.getState().activeTabId;
+  }, { accountId: agyHome, folder: cwd, model: AGY_REAL_MODEL });
+  return { tabId, cwd };
+}
+
+// Manda el prompt y espera a que `done` se cumpla con la pestaña en reposo. Cada tarjeta de permiso que salga se anota
+// (herramienta, entrada recortada) y se permite, salvo las que `deny` diga.
+async function runAgyRealTurn(page, tabId, prompt, done) {
+  await page.evaluate(({ id, text }) => window.__mageDev.store.getState().sendMessageToTab(id, text), { id: tabId, text: prompt });
+  const tarjetas = [];
+  const vistas = new Set();
+  const deadline = Date.now() + AGY_REAL_TURN_TIMEOUT_MS;
+  await page.waitForTimeout(CONFIG.settleMs * 5);
+  while (Date.now() < deadline) {
+    const estado = await readAgyRealTab(page, tabId);
+    for (const pendiente of estado.pendientes.filter((p) => !vistas.has(p.requestId))) {
+      vistas.add(pendiente.requestId);
+      tarjetas.push(pendiente);
+      await page.evaluate(({ id, request }) => window.__mageDev.store.getState().answerPermissionFor(id, { behavior: 'allow' }, request), { id: tabId, request: pendiente.requestId });
+    }
+    if (estado.estado === 'idle' && done(estado)) return { ...estado, tarjetas, aTiempo: true };
+    await page.waitForTimeout(CONFIG.pollIntervalMs);
+  }
+  return { ...(await readAgyRealTab(page, tabId)), tarjetas, aTiempo: false };
+}
+
+function readAgyRealTab(page, tabId) {
+  return page.evaluate((id) => {
+    const s = window.__mageDev.store.getState();
+    const blocks = s.blocksByChat[id] ?? [];
+    const short = (value) => (JSON.stringify(value) ?? '').slice(0, 400);
+    return {
+      estado: s.statusByChat[id] ?? null,
+      pendientes: (s.pendingByChat[id] ?? []).map((p) => ({ requestId: p.requestId, input: short(p.input), vista: short(p.view) })),
+      herramientas: blocks.filter((b) => b.kind === 'tool').map((b) => ({ tool: b.tool, estado: b.status ?? null, error: b.isError ?? null, salida: short(b.output ?? b.result ?? null) })),
+      errores: blocks.filter((b) => b.kind === 'error').map((b) => b.message),
+      usuario: blocks.filter((b) => b.kind === 'user').map((b) => (b.text ?? '').slice(0, 2000)),
+      texto: blocks.filter((b) => b.kind === 'agent' && !b.streaming).map((b) => (b.runs ?? []).map((run) => run.text).join('')).join('\n').slice(-600),
+    };
+  }, tabId);
+}
+
+const usesTool = (estado, name) => estado.herramientas.some((h) => (h.tool ?? '').includes(name));
+
+async function measureAgyRealListSessions(instance, { agyHome, runDir }) {
+  const { page } = instance;
+  await refreshAccountsUntil(page, agyHome);
+  const { tabId } = await openAgyRealTab(page, agyHome);
+  const prompt = 'Usa la herramienta mage_list_sessions del servidor MCP «mage», sin argumentos, y contesta solo con el número de sesiones que devuelve. No uses ninguna otra herramienta.';
+  const turno = await runAgyRealTurn(page, tabId, prompt, (estado) => usesTool(estado, 'mage_list_sessions') && estado.texto.length > 0);
+  await page.screenshot({ path: path.join(runDir, 'agy-real-list-sessions.png') });
+  await page.evaluate((id) => window.__mageDev.store.getState().closeTab(id), tabId);
+  const ok = turno.aTiempo && usesTool(turno, 'mage_list_sessions') && turno.errores.length === 0 && turno.tarjetas.length === 0;
+  return { ok, ...turno };
+}
+
+async function measureAgyRealSubsession(instance, { agyHome, runDir }) {
+  const { page } = instance;
+  await refreshAccountsUntil(page, agyHome);
+  const { tabId, cwd } = await openAgyRealTab(page, agyHome);
+  const prompt = [
+    'Crea una subsesión con la herramienta mage_create_session del servidor MCP «mage» con exactamente estos argumentos:',
+    JSON.stringify({ requestId: 'vg-agy-real-1', provider: 'agy', accountId: agyHome, cwd, model: AGY_REAL_MODEL, effort: 'medium', title: 'VG hija', prompt: `Responde exactamente con la palabra ${AGY_REAL_CHILD_WORD} y nada más. No uses herramientas.` }),
+    'Después espera: Mage te entregará su respuesta como un mensaje <mage-session-result>. Cuando llegue, contesta solo con la palabra que trae. No uses ninguna otra herramienta.',
+  ].join('\n');
+  const recibido = (estado) => estado.usuario.some((texto) => texto.includes(AGY_REAL_CHILD_WORD)) && estado.texto.includes(AGY_REAL_CHILD_WORD);
+  const turno = await runAgyRealTurn(page, tabId, prompt, (estado) => usesTool(estado, 'mage_create_session') && recibido(estado));
+  // Una subsesión del MCP no abre pestaña: queda en segundo plano con la sesión del host que la lanzó.
+  const hija = await page.evaluate(() => Object.values(window.__mageDev.store.getState().backgroundSessions)
+    .map((e) => ({ provider: e.hostSession?.provider ?? null, model: e.hostSession?.model ?? null, title: e.title, state: e.state })));
+  await page.screenshot({ path: path.join(runDir, 'agy-real-subsession.png') });
+  await page.evaluate((id) => window.__mageDev.store.getState().closeTab(id), tabId);
+  const ok = turno.aTiempo && usesTool(turno, 'mage_create_session') && recibido(turno) && turno.errores.length === 0
+    && turno.tarjetas.length === 1 && hija.some((t) => t.provider === 'agy' && t.model === AGY_REAL_MODEL);
+  return { ok, hija, ...turno };
 }
 
 // --- El turno minimo de verdad ---------------------------------------------------------------------

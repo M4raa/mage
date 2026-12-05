@@ -6,6 +6,7 @@ import type { HandlerContext } from './handlers';
 import { snapshotScope } from './scope';
 import type { ConnectionScope } from './scope';
 import * as schemas from './schemas';
+import type { MageSessionsPort } from './sessionsPort';
 
 // Lo lee el modelo: castellano, como el resto de lo que le llega de Mage.
 export const ASK_CREATOR_DESCRIPTION = 'Pregunta a la sesión que te encargó este trabajo (tu creadora). Devuelve en el acto: no esperes la respuesta ni la consultes; termina tu turno ahora. La respuesta te llegará como tu siguiente mensaje. Solo funciona en una sesión creada con mage_create_session.';
@@ -37,31 +38,49 @@ export const CLOSE_SESSION_DESCRIPTION = 'Cierra ya una sesión creada con mage_
 export const SET_RESUME_ON_RESET_DESCRIPTION = 'Activa (enabled: true) o quita (enabled: false) «Continuar al restablecerse» en TU propia sesión: es el mismo interruptor del menú «+» de su pestaña. Con él activo, si chocas con la ventana de 5 h, cuando se restablece te llega «continúa»; si el límite es el semanal, no se reanuda. Solo funciona en Claude por suscripción: en otra sesión devuelve un error con el proveedor y la facturación. Actúa siempre sobre la sesión que llama, nunca sobre otra. Devuelve { enabled }.';
 export const GET_USAGE_DESCRIPTION = 'Uso de tus cuentas: % de la ventana de 5 h y de la semanal y cuándo se restablece cada una. Úsalo antes de lanzar trabajo largo.';
 
+// El puerto y el alcance de la sesión que llama.
+export interface SessionBinding {
+  readonly port: MageSessionsPort;
+  readonly scope: ConnectionScope;
+}
+
 export interface MageMcpServerOptions extends Omit<HandlerContext, 'scope'> {
   readonly scope: ConnectionScope;
   readonly transport: Transport;
   readonly browser?: BrowserToolsPort;
+  // La sesión que llama cuando todavía no se podía atar al abrir: se intenta en cada llamada hasta que da un valor y
+  // entonces sustituye a `port` y `scope`. agy arranca los MCP de la sesión DURANTE `session/new`, antes de que Mage
+  // sepa su conversación.
+  readonly binding?: () => SessionBinding | null;
 }
 export async function startMageMcpServer(options: MageMcpServerOptions): Promise<McpServer> {
-  const { browser, ...context } = options;
+  const { browser, binding, ...context } = options;
   const instructions = browser === undefined ? SESSIONS_INSTRUCTIONS : `${SESSIONS_INSTRUCTIONS}\n${BROWSER_INSTRUCTIONS}`;
   const server = new McpServer({ name: 'mage', version: String(schemas.MAGE_MCP_CONTRACT_VERSION) }, { instructions });
-  const handlers = new MageToolHandlers({ ...context, scope: snapshotScope(options.scope) });
+  const unbound = new MageToolHandlers({ ...context, scope: snapshotScope(options.scope) });
+  let bound: MageToolHandlers | null = null;
+  const handlers = (): MageToolHandlers => {
+    if (bound !== null || binding === undefined) return bound ?? unbound;
+    const session = binding();
+    if (session === null) return unbound;
+    bound = new MageToolHandlers({ ...context, port: session.port, scope: snapshotScope(session.scope) });
+    return bound;
+  };
   registerTools(server, handlers);
   // Solo con una sesión de Mage detrás; las demás herramientas no cambian.
   if (browser !== undefined) registerBrowserTools(server, browser);
   await server.connect(options.transport);
   return server;
 }
-function registerTools(server: McpServer, handlers: MageToolHandlers): void {
-  server.registerTool('mage_list_sessions', { description: LIST_SESSIONS_DESCRIPTION, inputSchema: schemas.listInputSchema, outputSchema: schemas.listOutputSchema }, (input) => safeToolResult(() => handlers.list(input)));
-  server.registerTool('mage_create_session', { description: CREATE_SESSION_DESCRIPTION, inputSchema: schemas.createInputSchema, outputSchema: schemas.createOutputSchema }, (input) => safeToolResult(() => handlers.create(input)));
-  server.registerTool('mage_get_status', { description: GET_STATUS_DESCRIPTION, inputSchema: schemas.statusInputSchema, outputSchema: schemas.statusOutputSchema }, (input) => safeToolResult(() => handlers.status(input)));
-  server.registerTool('mage_read_result', { description: READ_RESULT_DESCRIPTION, inputSchema: schemas.readInputSchema, outputSchema: schemas.readOutputSchema }, (input) => safeToolResult(() => handlers.read(input)));
-  server.registerTool('mage_send', { description: SEND_DESCRIPTION, inputSchema: schemas.sendInputSchema, outputSchema: schemas.sendOutputSchema }, (input) => safeToolResult(() => handlers.send(input)));
-  server.registerTool('mage_cancel', { description: CANCEL_DESCRIPTION, inputSchema: schemas.cancelInputSchema, outputSchema: schemas.cancelOutputSchema }, (input) => safeToolResult(() => handlers.cancel(input)));
-  server.registerTool('mage_ask_creator', { description: ASK_CREATOR_DESCRIPTION, inputSchema: schemas.askCreatorInputSchema, outputSchema: schemas.askCreatorOutputSchema }, (input) => safeToolResult(() => handlers.askCreator(input)));
-  server.registerTool('mage_close_session', { description: CLOSE_SESSION_DESCRIPTION, inputSchema: schemas.closeInputSchema, outputSchema: schemas.closeOutputSchema }, (input) => safeToolResult(() => handlers.close(input)));
-  server.registerTool('mage_get_usage', { description: GET_USAGE_DESCRIPTION, inputSchema: schemas.usageInputSchema, outputSchema: schemas.usageOutputSchema }, (input) => safeToolResult(() => handlers.usage(input)));
-  server.registerTool('mage_set_resume_on_reset', { description: SET_RESUME_ON_RESET_DESCRIPTION, inputSchema: schemas.setResumeOnResetInputSchema, outputSchema: schemas.setResumeOnResetOutputSchema }, (input) => safeToolResult(() => handlers.setResumeOnReset(input)));
+function registerTools(server: McpServer, handlers: () => MageToolHandlers): void {
+  server.registerTool('mage_list_sessions', { description: LIST_SESSIONS_DESCRIPTION, inputSchema: schemas.listInputSchema, outputSchema: schemas.listOutputSchema }, (input) => safeToolResult(() => handlers().list(input)));
+  server.registerTool('mage_create_session', { description: CREATE_SESSION_DESCRIPTION, inputSchema: schemas.createInputSchema, outputSchema: schemas.createOutputSchema }, (input) => safeToolResult(() => handlers().create(input)));
+  server.registerTool('mage_get_status', { description: GET_STATUS_DESCRIPTION, inputSchema: schemas.statusInputSchema, outputSchema: schemas.statusOutputSchema }, (input) => safeToolResult(() => handlers().status(input)));
+  server.registerTool('mage_read_result', { description: READ_RESULT_DESCRIPTION, inputSchema: schemas.readInputSchema, outputSchema: schemas.readOutputSchema }, (input) => safeToolResult(() => handlers().read(input)));
+  server.registerTool('mage_send', { description: SEND_DESCRIPTION, inputSchema: schemas.sendInputSchema, outputSchema: schemas.sendOutputSchema }, (input) => safeToolResult(() => handlers().send(input)));
+  server.registerTool('mage_cancel', { description: CANCEL_DESCRIPTION, inputSchema: schemas.cancelInputSchema, outputSchema: schemas.cancelOutputSchema }, (input) => safeToolResult(() => handlers().cancel(input)));
+  server.registerTool('mage_ask_creator', { description: ASK_CREATOR_DESCRIPTION, inputSchema: schemas.askCreatorInputSchema, outputSchema: schemas.askCreatorOutputSchema }, (input) => safeToolResult(() => handlers().askCreator(input)));
+  server.registerTool('mage_close_session', { description: CLOSE_SESSION_DESCRIPTION, inputSchema: schemas.closeInputSchema, outputSchema: schemas.closeOutputSchema }, (input) => safeToolResult(() => handlers().close(input)));
+  server.registerTool('mage_get_usage', { description: GET_USAGE_DESCRIPTION, inputSchema: schemas.usageInputSchema, outputSchema: schemas.usageOutputSchema }, (input) => safeToolResult(() => handlers().usage(input)));
+  server.registerTool('mage_set_resume_on_reset', { description: SET_RESUME_ON_RESET_DESCRIPTION, inputSchema: schemas.setResumeOnResetInputSchema, outputSchema: schemas.setResumeOnResetOutputSchema }, (input) => safeToolResult(() => handlers().setResumeOnReset(input)));
 }

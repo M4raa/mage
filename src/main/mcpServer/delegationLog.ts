@@ -3,7 +3,7 @@ import { sessionResultMessage } from '@shared/systemWrappers';
 import type { ConversationSnapshot } from '@shared/coordination';
 import type { MageEvent } from '@shared/events';
 import type { SequencedSessionEvent, SessionCoordinator } from '../coordination/sessionCoordinator';
-import type { HostCreateRequest } from '../host/hostProtocol';
+import type { HostLaunchRequest } from '../host/hostProtocol';
 import type { OnDone } from './delegatedCloser';
 import type { CreatedBy, PublicMessage, SessionState } from './types';
 
@@ -34,7 +34,7 @@ export interface DelegatedSession {
   readonly relaunch?: DelegatedRelaunch;
 }
 export interface DelegatedRelaunch {
-  readonly request: HostCreateRequest;
+  readonly request: HostLaunchRequest;
   // El modo de permisos de Codex no va en el arranque: se fija tras lanzar.
   readonly permissionMode: string;
   readonly onDone: OnDone;

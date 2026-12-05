@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseAgyMcpRule, setAgyCommandVerdict, toAgyPermissionRules, validateAgyCommand } from './agyRules';
+import { agyMcpRuleVerdict, parseAgyMcpRule, setAgyCommandVerdict, toAgyPermissionRules, validateAgyCommand } from './agyRules';
 
 describe('validateAgyCommand', () => {
   it('validateAgyCommand_prefijoRegex_devuelveClaveYPrefijo', () => {
@@ -60,6 +60,19 @@ describe('reglas MCP', () => {
 
   it('setAgyCommandVerdict_reglaMcp_laGuardaTalCual', () => {
     expect(setAgyCommandVerdict({ allow: [], deny: ['mcp(s/t)'] }, 'mcp(s/t)', 'allow')).toEqual({ allow: ['mcp(s/t)'], deny: [] });
+  });
+
+  it.each([
+    ['exacta permitida', { allow: ['mcp(s/t)'], deny: [] }, 'allow'],
+    ['comodín permitido', { allow: ['mcp(s/*)'], deny: [] }, 'allow'],
+    ['exacta denegada gana al comodín', { allow: ['mcp(s/*)'], deny: ['mcp(s/t)'] }, 'deny'],
+    ['comodín denegado gana a la exacta', { allow: ['mcp(s/t)'], deny: ['mcp(s/*)'] }, 'deny'],
+    ['otra herramienta', { allow: ['mcp(s/otra)'], deny: [] }, null],
+    ['otro servidor', { allow: ['mcp(x/t)', 'mcp(x/*)'], deny: [] }, null],
+    ['un comando con el mismo texto no cuenta', { allow: ['s/t'], deny: [] }, null],
+    ['sin reglas', { allow: [], deny: [] }, null],
+  ] as const)('agyMcpRuleVerdict_%s', (_case, rules, verdict) => {
+    expect(agyMcpRuleVerdict(rules, { server: 's', tool: 't' })).toBe(verdict);
   });
 
   it('toAgyPermissionRules_mezcla_soloEnvuelveLosComandos', () => {

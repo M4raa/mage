@@ -8,7 +8,7 @@ import type { ProviderModel } from '@shared/providers';
 import type { SessionCoordinator } from '../coordination/sessionCoordinator';
 import type { ConversationIndexStore } from '../state/conversationIndexStore';
 import { TrustRequiredError, UnknownAccountError } from '../host/hostErrors';
-import type { HostCreateRequest } from '../host/hostProtocol';
+import type { HostLaunchRequest } from '../host/hostProtocol';
 import { resolveDelegatedSettings } from './delegatedSettings';
 import type { DelegatedSettings, SessionSettings } from './delegatedSettings';
 import { DEFAULT_ON_DONE } from './delegatedCloser';
@@ -39,7 +39,7 @@ export interface HostSessionsPortDeps {
   readonly log: Pick<DelegationLog, 'watch' | 'get' | 'list' | 'messagesAfter' | 'readMessages' | 'recordInstruction' | 'recordQuestion' | 'settleQuestion' | 'reopen'>;
   readonly index: Pick<ConversationIndexStore, 'recordDelegation' | 'delegationOf' | 'nativeRefOf' | 'loadPrefs' | 'savePrefs'>;
   readonly coordinator: Pick<SessionCoordinator, 'subscribe' | 'snapshot' | 'send' | 'interrupt' | 'answerPermission' | 'announce' | 'ownerOf'>;
-  // Cuentas de Claude y Codex de Mage (también las de API).
+  // Cuentas de Mage de los proveedores en que se puede delegar (también las de API).
   readonly accounts: () => readonly { readonly id: string; readonly provider: string }[];
   // Los proyectos del usuario con las conversaciones que guarda cada uno (`chatProjects` de los ajustes).
   readonly projects: () => readonly { readonly id: string; readonly sessionIds: readonly string[] }[];
@@ -47,7 +47,7 @@ export interface HostSessionsPortDeps {
   // `title` es el nombre de la subsesión (el que dio la creadora, o la primera línea del prompt).
   // Con `resumeSessionId` reanuda esa conversación (`--resume`) en vez de abrir una nueva.
   // `createdBy` null = una conversación independiente (`detached`): nace sin vínculo con su creadora.
-  readonly launch: (request: HostCreateRequest, createdBy: { readonly conversationId: string; readonly sessionId: string } | null, title: string, resumeSessionId?: string) => string;
+  readonly launch: (request: HostLaunchRequest, createdBy: { readonly conversationId: string; readonly sessionId: string } | null, title: string, resumeSessionId?: string) => string;
   readonly setTimer: (fn: () => void, ms: number) => () => void;
   // Lo que main sabe de la creadora (`SessionSettingsRegistry`); null si no la tiene anotada.
   readonly creatorSettings: () => SessionSettings | null;
@@ -384,7 +384,7 @@ export class HostSessionsPort implements MageSessionsPort {
   }
 
   // `creator`: la sesión que la creó (al reabrir una cerrada no es la llamante, que puede ser una antepasada).
-  private launchTranslated(request: HostCreateRequest, creator: { readonly conversationId: string; readonly sessionId: string } | null, title: string, resumeSessionId?: string): string {
+  private launchTranslated(request: HostLaunchRequest, creator: { readonly conversationId: string; readonly sessionId: string } | null, title: string, resumeSessionId?: string): string {
     try {
       return resumeSessionId === undefined ? this.deps.launch(request, creator, title) : this.deps.launch(request, creator, title, resumeSessionId);
     } catch (error) {
@@ -470,14 +470,15 @@ function reject(): Promise<never> {
   return Promise.reject(new MagePolicyError('mage_external_caller: las herramientas de Mage solo funcionan desde una sesión lanzada por Mage'));
 }
 
-// Claude recibe el modo como flag de arranque; Codex no (se fija con `setPermissionMode` tras lanzar).
-function launchRequestOf(cmd: CreateSessionCommand, settings: DelegatedSettings): HostCreateRequest {
+// Claude y agy reciben el modo en el arranque; Codex no (se fija con `setPermissionMode` tras lanzar).
+function launchRequestOf(cmd: CreateSessionCommand, settings: DelegatedSettings): HostLaunchRequest {
   const { target, requestId } = cmd;
+  const mode = settings.permissionMode;
   return {
     commandId: requestId, provider: target.provider, accountId: target.accountId, cwd: target.cwd, trust: { acknowledged: false },
     ...(settings.model === undefined ? {} : { model: settings.model }),
     ...(settings.effort === undefined ? {} : { effort: settings.effort }),
-    ...(target.provider === 'claude' && isPermissionMode(settings.permissionMode) ? { permissionMode: settings.permissionMode } : {}),
+    ...(target.provider !== 'codex' && isPermissionMode(mode) ? { permissionMode: mode } : {}),
   };
 }
 

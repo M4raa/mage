@@ -6,7 +6,7 @@ import { localized, UserFacingError } from '@shared/i18n/localizedText';
 import type { ChatProject } from '@shared/settings';
 import { grantsFullAccess } from '../mcpServer/delegatedSettings';
 import { BypassPermissionsBlockedError, PermissionAnswersDisabledError, TrustRequiredError, UnknownAccountError } from './hostErrors';
-import type { HostAccountCreateRequest, HostCreateRequest, HostOptionKey } from './hostProtocol';
+import type { HostAccountCreateRequest, HostCreateRequest, HostLaunchRequest, HostOptionKey } from './hostProtocol';
 
 // Lo que el host 1.2 hace fuera del coordinador: crear una sesión con la frontera de confianza de main,
 // cambiar sus opciones y listar proyectos y cuentas. Toda la E/S llega inyectada desde index.ts; aquí no se lanza
@@ -100,7 +100,7 @@ function guardHostOption(key: HostOptionKey, value: string): string {
 
 // Valida la petición y resuelve cuenta, modelo y esfuerzo. La confianza la decide main, nunca `trust.acknowledged`.
 // La frontera de `session.create` (cuenta, modelo por defecto y confianza decidida por main), también para el MCP.
-export function resolveHostLaunchParams(deps: HostControlDeps, request: HostCreateRequest, options: { readonly cliDefaultModel?: boolean } = {}): CreateSessionParams {
+export function resolveHostLaunchParams(deps: HostControlDeps, request: HostLaunchRequest, options: { readonly cliDefaultModel?: boolean } = {}): CreateSessionParams {
   if (!isAbsolute(request.cwd)) throw new UserFacingError(localized('errors.host.cwdNotAbsolute', { cwd: request.cwd }));
   const wanted = deps.canonicalPath(request.accountId);
   const account = deps.listAccounts().find((a) => a.providerId === request.provider && deps.canonicalPath(a.configDir) === wanted);

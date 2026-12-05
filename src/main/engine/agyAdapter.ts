@@ -9,9 +9,13 @@ import { resolveAgyBinary } from '../os/agyBinaryResolver';
 import type { AgentSpawnCommand } from '../os/agentBinaryResolver';
 import { scrubAgentEnv } from '../os/agentEnv';
 import { isPathUnder } from '../os/pathUtils';
-import { AGY_SKILLS_PARTS, agyProfileLaunch, type AgyProfileMode } from './agyProfile';
-import type { AgyCommandRules } from '@shared/agyRules';
+import { AGY_MCP_SCHEMAS_PARTS, AGY_SKILLS_PARTS, agyProfileLaunch, type AgyProfileMode } from './agyProfile';
+import { agyMcpRuleVerdict, EMPTY_AGY_COMMAND_RULES, type AgyCommandRules, type AgyCommandVerdict } from '@shared/agyRules';
+import { MAGE_READ_ONLY_TOOLS } from '../mcpServer/registration';
+import { MAGE_MCP_SERVER_NAME } from '../mcpServer/registrationStatus';
 import {
+  acpMcpToolName,
+  acpMcpToolOf,
   allowOnceOutcome,
   describeValue,
   type AcpPermissionOutcome,
@@ -63,6 +67,9 @@ const CONFIG_UPDATE = 'config_option_update';
 const HISTORY_UPDATES: ReadonlySet<string> = new Set(['user_message_chunk', 'agent_message_chunk', 'agent_thought_chunk', 'tool_call', 'tool_call_update']);
 // Sin modo elegido, el que pregunta (como Claude). Es el unico que cumple los dialogos de permiso propios.
 const DEFAULT_MODE = 'default';
+// Las herramientas de Mage que solo leen no piden permiso, como en Claude. agy pide permiso por CADA herramienta MCP
+// (medido en 1.5.25) y por ACP no aplica reglas: las aplica Mage.
+const MAGE_READ_ONLY_ACP_TOOLS: ReadonlySet<string> = new Set(MAGE_READ_ONLY_TOOLS.map((tool) => acpMcpToolName(MAGE_MCP_SERVER_NAME, tool)));
 
 // Peticiones propias de Mage, para reconocer su respuesta.
 type OwnRequest = 'initialize' | 'new' | 'load' | 'setting' | 'prompt';
@@ -498,25 +505,35 @@ export class AgyAdapter implements ProviderAdapter {
     return [{ kind: 'permission_request', request }];
   }
 
-  // La respuesta sin tarjeta, o null si hay que preguntar: un comando denegado en los «Comandos de agy» se rechaza; uno
-  // permitido allí o en esta sesión, o una lectura de las skills copiadas, se permite. Sin la opción que toca en la
-  // petición de agy se pregunta.
+  // La respuesta sin tarjeta, o null si hay que preguntar: lo denegado en los «Comandos de agy» se rechaza; lo permitido
+  // allí o en esta sesión, una lectura de las carpetas de Mage o una herramienta de Mage que solo lee, se permite. Sin la
+  // opción que toca en la petición de agy se pregunta.
   private answeredAlone(request: PermissionRequest, key: string | null, options: unknown): AcpPermissionOutcome | null {
-    const command = request.toolName === 'Bash' && typeof request.input.command === 'string' ? request.input.command : null;
-    const rules = command === null ? null : (this.deps.commandRules?.() ?? null);
-    if (command !== null && rules?.deny.includes(command) === true) return rejectOnceOutcome(options);
-    const allowed = (key !== null && this.sessionAllowed.has(key)) || (command !== null && rules?.allow.includes(command) === true) || this.readsSkillCopy(request);
+    const verdict = this.savedVerdict(request);
+    if (verdict === 'deny') return rejectOnceOutcome(options);
+    const allowed = verdict === 'allow' || (key !== null && this.sessionAllowed.has(key)) || this.readsMageFolder(request)
+      || MAGE_READ_ONLY_ACP_TOOLS.has(request.toolName);
     return allowed ? allowOnceOutcome(options) : null;
   }
 
-  // Las skills que Mage copia en la carpeta de cuenta (agySkillCopies.ts) se leen sin preguntar: son copias de Mage y
-  // usar una lee su SKILL.md y sus auxiliares. Solo lecturas: escribir en ellas sigue preguntando. Lo aplica Mage porque
-  // agy 1.5.25 por ACP no aplica la regla `read_file(<carpeta>)` del settings.json del perfil (medido: pregunta igual).
-  private readsSkillCopy(request: PermissionRequest): boolean {
+  // Lo que dicen los «Comandos de agy» (leídos en cada petición: lo guardado desde otra pestaña vale ya): la línea exacta
+  // de un `Bash`, o la regla `mcp(<servidor>/<herramienta>)` (o `/*`) de una herramienta de un MCP de esta sesión.
+  private savedVerdict(request: PermissionRequest): AgyCommandVerdict | null {
+    const rules = (): AgyCommandRules => this.deps.commandRules?.() ?? EMPTY_AGY_COMMAND_RULES;
+    const command = request.toolName === 'Bash' && typeof request.input.command === 'string' ? request.input.command : null;
+    if (command !== null) return commandVerdict(rules(), command);
+    const tool = acpMcpToolOf(request.toolName, this.mcp.servers.map((server) => server.name));
+    return tool === null ? null : agyMcpRuleVerdict(rules(), tool);
+  }
+
+  // Lo que Mage pone en la carpeta de cuenta se lee sin preguntar: las skills copiadas (agySkillCopies.ts; usar una lee
+  // su SKILL.md y sus auxiliares) y los esquemas MCP que agy guarda ahí. Solo lecturas: escribir sigue preguntando. Lo
+  // aplica Mage porque agy 1.5.25 por ACP no aplica las reglas `read_file(<carpeta>)` del settings.json (medido).
+  private readsMageFolder(request: PermissionRequest): boolean {
     const profileDir = this.launch?.profileDir;
     const filePath = request.input.file_path;
     if (request.toolName !== 'Read' || profileDir === undefined || typeof filePath !== 'string') return false;
-    return isPathUnder(join(profileDir, ...AGY_SKILLS_PARTS), filePath);
+    return [AGY_SKILLS_PARTS, AGY_MCP_SCHEMAS_PARTS].some((parts) => isPathUnder(join(profileDir, ...parts), filePath));
   }
 
   // Sin tarjeta que enseñar se rechaza en el acto (sin respuesta, el turno de agy se quedaria esperando) y se avisa.
@@ -590,6 +607,12 @@ function promptBlocks(text: string, attachments: readonly ImageAttachment[]): Pr
     return { type: 'image', mimeType: attachment.mediaType, data: attachment.data };
   });
   return [...images, { type: 'text', text }];
+}
+
+// La línea exacta en los «Comandos de agy»: denegada gana a permitida.
+function commandVerdict(rules: AgyCommandRules, command: string): AgyCommandVerdict | null {
+  if (rules.deny.includes(command)) return 'deny';
+  return rules.allow.includes(command) ? 'allow' : null;
 }
 
 // Clave de «esta sesion»: la herramienta, salvo Bash, que se recuerda por comando EXACTO (como el runtime propio: una
