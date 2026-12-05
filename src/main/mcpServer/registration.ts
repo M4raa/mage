@@ -49,11 +49,11 @@ export function codexAddArgs(launch: MageMcpLaunch): readonly string[] {
 export const CLAUDE_REMOVE_ARGS = ['mcp', 'remove', MAGE_MCP_SERVER_NAME, '--scope', 'user'] as const;
 export const CODEX_REMOVE_ARGS = ['mcp', 'remove', MAGE_MCP_SERVER_NAME] as const;
 
-// Con el MCP de Mage ACTIVADO, cada conversación de Claude o Codex lo recibe al lanzarse por el mismo
-// camino que los demás MCP comunes (`--mcp-config` en Claude, `-c mcp_servers.*` en Codex), también las privadas
-// y las de cuentas creadas después, sin tocar el `.claude.json` ni el `config.toml` de nadie. La credencial
-// de la sesión va en su `env`: los traductores la entregan por el entorno, nunca en un fichero ni en la línea
-// de comandos.
+// Con el MCP de Mage ACTIVADO, cada conversación de Claude, Codex o agy lo recibe al lanzarse por el mismo
+// camino que los demás MCP comunes (`--mcp-config` en Claude, `-c mcp_servers.*` en Codex, `session/new` por ACP en
+// agy), también las privadas y las de cuentas creadas después, sin tocar el `.claude.json`, el `config.toml` ni el
+// `mcp_config.json` de nadie. La credencial de la sesión va en su `env`: los traductores la entregan por el entorno
+// o por el stdin de agy, nunca en un fichero ni en la línea de comandos.
 export function mageMcpServer(launch: MageMcpLaunch, credential: string): ResolvedStdioServer {
   if (credential.trim().length === 0) throw new Error(`Credencial vacia para el MCP de Mage: ${JSON.stringify(credential)}`);
   return {
@@ -68,6 +68,14 @@ export function mageMcpServer(launch: MageMcpLaunch, credential: string): Resolv
     env: { ...launch.env, [MAGE_MCP_CALLER_ENV]: credential },
     cwd: null,
   };
+}
+
+// Los proveedores con CLI que reciben el MCP de Mage en cada sesión (Claude y Codex por su config, agy por
+// `session/new`). El runtime propio no: no habla con `mage mcp`.
+const MAGE_MCP_PROVIDERS: ReadonlySet<string> = new Set(['claude', 'codex', 'agy']);
+
+export function speaksMageMcp(provider: string): boolean {
+  return MAGE_MCP_PROVIDERS.has(provider);
 }
 
 // Con el MCP de Mage APAGADO, el modelo no tiene sesiones ni navegador de Mage y,

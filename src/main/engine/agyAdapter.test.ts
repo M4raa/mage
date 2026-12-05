@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { MageEvent } from '@shared/events';
 import { AgyAdapter, type AgyAdapterDeps } from './agyAdapter';
 import type { LaunchParams, ProviderAdapter } from './providerAdapter';
+import type { ResolvedStdioServer } from '../config/mcpResolved';
 
 const deps: AgyAdapterDeps = { resolveBinary: () => 'agy.exe' };
 const adapter = new AgyAdapter(deps);
@@ -114,6 +115,31 @@ function pendingTurn(target: AgyAdapter, id = '1'): { readonly event: Permission
 }
 
 const withPendingPermission = (target: AgyAdapter, id = '1'): PermissionEvent => pendingTurn(target, id).event;
+
+// El servidor MCP de Mage tal como lo resuelve main (stdio, con la credencial de la sesion en su `env`).
+const MAGE_CREDENTIAL = 'cred-de-la-sesion-0123456789';
+const MAGE_SERVER: ResolvedStdioServer = {
+  name: 'mage',
+  source: 'common',
+  onlyIn: null,
+  extra: {},
+  secrets: {},
+  transport: 'stdio',
+  command: 'C:\\Mage\\electron.exe',
+  args: ['C:\\Mage\\mageMcp.mjs', 'mcp', '--user-data-dir', 'C:\\data'],
+  env: { ELECTRON_RUN_AS_NODE: '1', MAGE_MCP_CALLER: MAGE_CREDENTIAL },
+  cwd: null,
+};
+const MAGE_ACP = {
+  name: 'mage',
+  command: MAGE_SERVER.command,
+  args: MAGE_SERVER.args,
+  env: [{ name: 'ELECTRON_RUN_AS_NODE', value: '1' }, { name: 'MAGE_MCP_CALLER', value: MAGE_CREDENTIAL }],
+};
+const withMcp = (mcpServers: readonly ResolvedStdioServer[]): LaunchParams => ({
+  ...launch,
+  shared: { mcpServers, settingsFragment: null, claudeAiConnectors: true, mageCaller: { credential: MAGE_CREDENTIAL, forwardToCodexMcp: false } },
+});
 
 describe('AgyAdapter: lanzamiento por ACP (agy 1.5.19)', () => {
   it.each([undefined, 'default', 'plan', 'acceptEdits', 'auto'])('buildSpawnPlan_anyMode_argsAreAcpWithoutModeModelOrCwdFlags_%s', (permissionMode) => {
@@ -269,6 +295,56 @@ describe('AgyAdapter: handshake y sesion', () => {
     const open = initialized(new AgyAdapter(deps), { ...launch, conversationId: 'conv-9' });
 
     expect(open).toMatchObject({ method: 'session/load', params: { sessionId: 'conv-9', cwd: '/proj', mcpServers: [] } });
+  });
+
+  it('normalize_initializeWithSharedMcp_sessionNewCarriesMageServerOverStdin', () => {
+    const open = initialized(new AgyAdapter(deps), withMcp([MAGE_SERVER]));
+
+    expect(open).toMatchObject({ method: 'session/new', params: { cwd: '/proj', mcpServers: [MAGE_ACP] } });
+  });
+
+  it('normalize_initializeWithSharedMcpAndConversation_sessionLoadCarriesServers', () => {
+    const open = initialized(new AgyAdapter(deps), { ...withMcp([MAGE_SERVER]), conversationId: 'conv-9' });
+
+    expect(open).toMatchObject({ method: 'session/load', params: { sessionId: 'conv-9', mcpServers: [MAGE_ACP] } });
+  });
+
+  it('normalize_loadNotFoundWithSharedMcp_newSessionKeepsServers', () => {
+    const local = new AgyAdapter(deps);
+    const load = initialized(local, { ...withMcp([MAGE_SERVER]), conversationId: 'conv-9' });
+
+    fail(local, load.id, -32002, 'Session not found: conv-9');
+
+    expect(sent(local)).toEqual([expect.objectContaining({ method: 'session/new', params: { cwd: '/proj', mcpServers: [MAGE_ACP] } })]);
+  });
+
+  it('buildSpawnPlan_withMageServer_credentialNeverInArgsOrEnv', () => {
+    const plan = new AgyAdapter(deps).buildSpawnPlan(withMcp([MAGE_SERVER]));
+
+    expect(JSON.stringify({ args: plan.args, command: plan.command })).not.toContain(MAGE_CREDENTIAL);
+    expect(Object.values(plan.env)).not.toContain(MAGE_CREDENTIAL);
+  });
+
+  it('normalize_sessionErrorEchoingMcpValues_masksCredentialAndEnvSecrets', () => {
+    const local = new AgyAdapter(deps);
+    const open = initialized(local, withMcp([MAGE_SERVER, { ...MAGE_SERVER, name: 'db', env: { DB_TOKEN: 'token-largo-db', SHORT: 'x' } }]));
+
+    const events = fail(local, open.id, -32602, `bad server: ${MAGE_CREDENTIAL} token-largo-db x`);
+
+    const text = JSON.stringify(events);
+    expect(text).not.toContain(MAGE_CREDENTIAL);
+    expect(text).not.toContain('token-largo-db');
+    expect(text).toContain(' x');
+  });
+
+  it('normalize_sessionOpenedWithOmittedServer_emitsNoticeWithReason', () => {
+    const local = new AgyAdapter(deps);
+    const open = initialized(local, withMcp([{ ...MAGE_SERVER, name: 'conCarpeta', cwd: '/srv' }, MAGE_SERVER]));
+
+    const events = respond(local, open.id, { sessionId: 'sess-1', ...SESSION_SETUP });
+
+    expect(open.params?.mcpServers).toEqual([MAGE_ACP]);
+    expect(events).toContainEqual({ kind: 'notice', localized: { key: 'events.agy.mcpCwdUnsupported', values: { name: 'conCarpeta', cwd: '/srv' } } });
   });
 
   it('normalize_initializeProtocolV2_emitsErrorWithVersion', () => {

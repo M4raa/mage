@@ -89,15 +89,6 @@ export function orphanedSecretIds(before: string | null, after: string): readonl
   return [...commonSecretIds(before)].filter((id) => !kept.has(id));
 }
 
-// Nombres de las variables o cabeceras de UN comun cuyo valor esta en la boveda (las referencias).
-export function vaultValueKeys(raw: unknown): readonly string[] {
-  const keys: string[] = [];
-  mapServerValues('', raw, (value, site) => {
-    if (isMcpSecretRef(value)) keys.push(site.key);
-    return value;
-  });
-  return keys;
-}
 
 // --- Lo que solo informa (Ajustes) ------------------------------------------------------------------
 
@@ -133,15 +124,6 @@ export function missingValueKeys(text: string | null, lookup: SecretLookup): Rea
     return value;
   });
   return missing;
-}
-
-// Comunes ACTIVOS (los que se copian a agy) con algun valor en la boveda.
-export function activeCommonsWithVaultValues(text: string | null): readonly string[] {
-  const servers = inspectableRoot(text)?.mcpServers;
-  if (!isRecord(servers)) return [];
-  return Object.entries(servers)
-    .filter(([, config]) => vaultValueKeys(config).length > 0)
-    .map(([name]) => name);
 }
 
 // La declaracion de un comun con cada referencia cambiada por su valor si se puede leer (si no, se queda la

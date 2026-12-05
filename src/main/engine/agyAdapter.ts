@@ -21,7 +21,8 @@ import {
   toAcpMode,
   turnResultOf,
 } from './acpProtocol';
-import { classifyRpcMessage, describeRpcError, isRecord, redactEventSecrets, redactSecrets, redactSecretsDeep, type RpcId, type RpcMessage } from './jsonRpc';
+import { toAcpMcpServers, type AcpMcpServer, type AcpMcpServers } from '../config/mcpProviderTranslate';
+import { classifyRpcMessage, describeRpcError, isRecord, MIN_MASKED_MCP_VALUE_LENGTH, redactEventSecrets, redactSecrets, redactSecretsDeep, type RpcId, type RpcMessage } from './jsonRpc';
 import type { AuthModel, LaunchParams, PermissionRef, ProviderAdapter, SpawnPlan } from './providerAdapter';
 
 // Adapter del CLI de Antigravity (`agy`) como motor nativo, por ACP: `agy acp` habla JSON-RPC 2.0 por stdio, una
@@ -137,6 +138,8 @@ export class AgyAdapter implements ProviderAdapter {
   private turnText = '';
   private thoughtOptions: readonly string[] | null = null;
   private secrets: readonly string[] = [];
+  // Los MCP de la sesion (el de Mage y los compartidos) en forma ACP: viajan en `session/new|load` por stdin.
+  private mcp: AcpMcpServers = { servers: [], omitted: [] };
   private launch: ProcessLaunch | null = null;
   // Motivo por el que fallo `initialize` o `session/new`: sin sesion, un mensaje se rechaza con el en vez de esperar.
   private startupFailure: LocalizedText | null = null;
@@ -145,6 +148,7 @@ export class AgyAdapter implements ProviderAdapter {
   private queuedPrompts: PromptBlock[][] = [];
   private readonly sessionAllowed = new Set<string>();
   private settingsSeeded = false;
+  private mcpOmissionsNoticed = false;
   private model: string | null = null;
   private effort: string | null = null;
   private mode: string | null = null;
@@ -152,7 +156,8 @@ export class AgyAdapter implements ProviderAdapter {
   constructor(private readonly deps: AgyAdapterDeps = {}) {}
 
   // Proceso nuevo: se olvida el estado del anterior (no la cola ni lo permitido en la sesion) y se encola el handshake.
-  // `params.shared` no se traduce: lo que Mage comparte con agy se EXPORTA a su mcp_config.json (mcpAgySync.ts).
+  // Los MCP de `params.shared` (el de Mage, con la credencial de la sesion en su `env`, y los compartidos) no tocan
+  // ni la linea de comandos ni el entorno de agy: van en el `session/new|load` (toAcpMcpServers).
   buildSpawnPlan(params: LaunchParams): SpawnPlan {
     const child = this.childLaunch(params);
     this.resetProcess(params, child);
@@ -179,9 +184,8 @@ export class AgyAdapter implements ProviderAdapter {
     this.turnText = '';
     this.thoughtOptions = null;
     this.startupFailure = null;
-    // La unica clave que puede llevar el hijo es la de SU cuenta (scrubAgentEnv borra las heredadas): se enmascara.
-    const apiKey = child.env.GEMINI_API_KEY;
-    this.secrets = apiKey === undefined || apiKey.length === 0 ? [] : [apiKey];
+    this.mcp = toAcpMcpServers(params.shared?.mcpServers ?? []);
+    this.secrets = processSecrets(child.env.GEMINI_API_KEY, params.shared?.mageCaller?.credential, this.mcp.servers);
   }
 
   // Los ajustes del primer lanzamiento. Despues mandan los que cambie el usuario: AgentSession relanza con los originales.
@@ -362,7 +366,7 @@ export class AgyAdapter implements ProviderAdapter {
   }
 
   private openSession(conversationId: string | null): void {
-    const common = { cwd: this.requireLaunch().cwd, mcpServers: [] };
+    const common = { cwd: this.requireLaunch().cwd, mcpServers: this.mcp.servers };
     if (conversationId === null) {
       this.phase = 'opening';
       this.request('session/new', common, 'new');
@@ -383,7 +387,15 @@ export class AgyAdapter implements ProviderAdapter {
     this.applyLaunchSettings(sessionId);
     const model = this.model ?? setup.currentModelId ?? '';
     const init: MageEvent = { kind: 'session_init', sessionId, model, tools: [], mcpServers: [], slashCommands: [], skills: [], plugins: [], pluginErrors: [] };
-    return setup.models.length === 0 ? [init] : [init, { kind: 'models_available', models: setup.models }];
+    const models: MageEvent[] = setup.models.length === 0 ? [] : [{ kind: 'models_available', models: setup.models }];
+    return [init, ...models, ...this.mcpOmissionNotices()];
+  }
+
+  // Un MCP que no se pudo pasar a agy se dice una vez por pestaña (no en cada relanzado).
+  private mcpOmissionNotices(): MageEvent[] {
+    if (this.mcpOmissionsNoticed) return [];
+    this.mcpOmissionsNoticed = true;
+    return this.mcp.omitted.map((omission): MageEvent => ({ kind: 'notice', localized: omission.reason }));
   }
 
   // Como hacia stream-json con «conversation not found»: se avisa y la pestaña sigue en una conversacion nueva.
@@ -560,6 +572,14 @@ function unsentPrompts(outgoing: readonly unknown[]): PromptBlock[][] {
     if (!isRecord(message) || message.method !== PROMPT_METHOD || !isRecord(message.params)) return [];
     return [message.params.prompt as PromptBlock[]];
   });
+}
+
+// Lo que se enmascara en los eventos y errores de este proceso: la clave de SU cuenta (scrubAgentEnv borra las
+// heredadas), la credencial de la sesion ante `mage mcp` y los valores largos del `env` y las cabeceras de sus MCP.
+function processSecrets(apiKey: string | undefined, credential: string | undefined, servers: readonly AcpMcpServer[]): readonly string[] {
+  const mcpValues = servers.flatMap((server) => ('env' in server ? server.env : server.headers)).map((entry) => entry.value);
+  const candidates = [apiKey ?? '', credential ?? '', ...mcpValues.filter((value) => value.length >= MIN_MASKED_MCP_VALUE_LENGTH)];
+  return [...new Set(candidates.filter((value) => value.length > 0))];
 }
 
 function sessionIdOf(result: unknown): string | null {

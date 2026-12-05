@@ -120,7 +120,7 @@ function splitRules(rules: AgyCommandRules, t: Translate): { readonly commands: 
   return { commands, mcpTools };
 }
 
-// Servidores MCP que carga agy (su mcp_config.json y lo exportado por Mage), para elegir. Se piden al
+// Servidores MCP que carga agy (los comunes que le llegan por sesión y su mcp_config.json), para elegir. Se piden al
 // abrir el dialogo: el inventario lo lee main y no cambia mientras esta abierto.
 function useAgyMcpServers(): { readonly servers: readonly string[] | null; readonly loadError: string | null } {
   const [servers, setServers] = useState<readonly string[] | null>(null);

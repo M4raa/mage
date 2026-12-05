@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { IpcChannel } from '@shared/ipc';
 import { localized } from '@shared/i18n/localizedText';
-import type { McpAgySyncState, McpImportPreview, McpInventory, McpWriteResult } from '@shared/mcp';
+import type { McpImportPreview, McpInventory, McpWriteResult } from '@shared/mcp';
 import { esText } from '@testing/localizedText';
 import { registerMcpIpc, type McpIpcDeps } from './mcpIpc';
 import { mcpCommonVersion } from './mcpInventory';
@@ -22,14 +22,12 @@ interface RegisterOptions {
   readonly usable?: boolean;
   // Otros ficheros del FS en memoria (p. ej. una fuente de importación).
   readonly files?: Record<string, string>;
-  readonly agyState?: Partial<McpAgySyncState>;
+  readonly agyCleanup?: Partial<McpIpcDeps['agyCleanup']>;
   // Un borrado de la bóveda que falla (p. ej. `secrets.json` corrupto).
   readonly failingDelete?: boolean;
   // Un valor que está pero no se descifra (fichero copiado de otro usuario).
   readonly failingGet?: boolean;
 }
-
-const AGY_STATE: McpAgySyncState = { auto: false, exported: [], secretsConfirmed: [], lastSyncAt: null, lastError: null };
 
 // FS y bóveda en memoria: lo que se guarda se puede volver a leer. El resto de deps no se tocan en estos canales.
 function register(commonText: string | null, options: RegisterOptions = {}): Harness {
@@ -67,13 +65,12 @@ function register(commonText: string | null, options: RegisterOptions = {}): Har
     legacySharedPath: () => '/legacy/mcp-shared.json',
     desktopDirs: () => [],
     agyConfigPath: () => '/agy/mcp_config.json',
-    agySync: { state: () => ({ ...AGY_STATE, ...options.agyState }) },
+    agyCleanup: { pending: () => null, answer: vi.fn(), ...options.agyCleanup },
     commonSecrets: {
       vault: { set: (id: string, value: string) => void vault.set(id, value), get: getSecret, delete: deleteSecret },
       usable: () => options.usable ?? true,
       newId: () => `nuevo${++n}`,
     },
-    onSharedChanged: vi.fn(),
   } as unknown as McpIpcDeps);
   return { handlers, files, vault };
 }
@@ -215,16 +212,37 @@ describe('registerMcpIpc McpInventoryLoad', () => {
     expect(load(harness).rows.find((row) => row.name === 'a')?.missingValues).toEqual(['A']);
   });
 
-  it('McpInventoryLoad_comunConValoresDeLaBovedaCopiadoAAgySinConfirmar_avisa', () => {
-    const harness = register(WITH_REF, { vault: { 'mcp-common:viejo': 'valor-viejo' }, agyState: { exported: ['a'] } });
-
-    expect(load(harness).warnings).toEqual([localized('mcp.main.agyVaultValuesPending', { names: '«a»' })]);
-  });
-
-  it('McpInventoryLoad_comunConValoresDeLaBovedaConfirmadoParaAgy_noAvisa', () => {
-    const harness = register(WITH_REF, { vault: { 'mcp-common:viejo': 'valor-viejo' }, agyState: { exported: ['a'], secretsConfirmed: ['a'] } });
+  // agy recibe los valores de la bóveda por sesión: ya no hay copia sin confirmar de la que avisar.
+  it('McpInventoryLoad_comunConValoresDeLaBoveda_noAvisaDeAgy', () => {
+    const harness = register(WITH_REF, { vault: { 'mcp-common:viejo': 'valor-viejo' } });
 
     expect(load(harness).warnings).toEqual([]);
+  });
+
+  it('McpAgyCleanupAnswer_respuestaValida_laPasaTalCual', () => {
+    const answer = vi.fn(() => ({ status: 'done' as const, backupPath: null }));
+    const harness = register(WITH_REF, { agyCleanup: { answer } });
+
+    const result = (harness.handlers.get(IpcChannel.McpAgyCleanupAnswer) as (event: unknown, raw: unknown) => unknown)(null, { remove: true, expected: 'h' });
+
+    expect(result).toEqual({ status: 'done', backupPath: null });
+    expect(answer).toHaveBeenCalledWith({ remove: true, expected: 'h' });
+  });
+
+  it('McpAgyCleanupAnswer_sinDecision_lanzaConElValorSinTocarNada', () => {
+    const answer = vi.fn();
+    const harness = register(WITH_REF, { agyCleanup: { answer } });
+    const handler = harness.handlers.get(IpcChannel.McpAgyCleanupAnswer) as (event: unknown, raw: unknown) => unknown;
+
+    expect(() => handler(null, { expected: 'h' })).toThrow('{"expected":"h"}');
+    expect(answer).not.toHaveBeenCalled();
+  });
+
+  it('McpAgyCleanupLoad_devuelveLoPendiente', () => {
+    const pending = { path: '/agy/mcp_config.json', names: ['db'], expected: 'h' };
+    const harness = register(WITH_REF, { agyCleanup: { pending: () => pending } });
+
+    expect((harness.handlers.get(IpcChannel.McpAgyCleanupLoad) as () => unknown)()).toEqual(pending);
   });
 
   it('registerMcpIpc_ningunCanalDevuelveLosValoresGuardados', () => {

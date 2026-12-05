@@ -228,7 +228,7 @@ export function serverSummary(row: McpTableRow): string {
 
 function loadedInParts(row: McpTableRow): readonly string[] {
   if (row.providers.length === 0) return [t('mcp.summary.nowhere')];
-  const providers = row.providers.map((family) => (family === 'agy' && row.inventory?.exportedToAgy === true ? t('mcp.summary.agyCopy') : MCP_FAMILY_LABELS[family]));
+  const providers = row.providers.map((family) => MCP_FAMILY_LABELS[family]);
   const loaded = t('mcp.summary.loadedIn', { providers: providers.join(', ') });
   return row.accounts.length === 0 ? [loaded] : [loaded, t('mcp.summary.accounts', { count: row.accounts.length })];
 }

@@ -8,7 +8,7 @@ import { readOnlyLockMessage } from '@shared/conversationLock';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { McpCallers } from './host/mcpCallers';
 import { codexHomeHasMageServer } from './mcpServer/registrationStatus';
-import { MAGE_MCP_OFF_NOTICE, mageMcpLaunch, mageMcpServer, withMageReadOnlyAllow } from './mcpServer/registration';
+import { MAGE_MCP_OFF_NOTICE, mageMcpLaunch, mageMcpServer, speaksMageMcp, withMageReadOnlyAllow } from './mcpServer/registration';
 import { McpRegistrationService, type McpRegistrationDeps } from './mcpServer/registrationService';
 import { DelegationLog } from './mcpServer/delegationLog';
 import { delegateChainOf } from './mcpServer/delegation';
@@ -632,7 +632,7 @@ function openMcpAuthUrl(url: string): Promise<void> {
   return openWithService.openExternal(url);
 }
 
-// MCP de Mage (extensiones, sincronizacion con agy, cache de estado, --mcp-config generados). Perezoso: depende de `userData`.
+// MCP de Mage (extensiones, limpieza de lo exportado a agy, cache de estado, --mcp-config generados). Perezoso: depende de `userData`.
 let mcpServicesSingleton: McpServices | null = null;
 function getMcpServices(): McpServices {
   if (mcpServicesSingleton === null) {
@@ -656,7 +656,8 @@ function getMcpServices(): McpServices {
 }
 
 // mcp_config.json REAL de agy, el del usuario (medido en 1.2.14, no hay variable para moverlo). Las pestañas de agy
-// de Mage no lo leen: corren con `--gemini-dir` a su carpeta de cuenta. En verify:gui, el falso de MAGE_MCP_FAKE_SOURCES.
+// de Mage no lo leen (corren con `--gemini-dir` a su carpeta de cuenta y reciben los comunes por sesión): se lee para
+// el inventario y para ofrecer quitar lo que exportó una versión anterior. En verify:gui, el falso de MAGE_MCP_FAKE_SOURCES.
 function agyMcpConfigPath(): string {
   return mcpFakeSourcesPath(join('agy', 'mcp_config.json')) ?? join(accountsHome(), '.gemini', 'config', 'mcp_config.json');
 }
@@ -665,15 +666,6 @@ function mcpDesktopDirs(): readonly string[] {
   const fake = mcpFakeSourcesPath('Claude');
   if (fake !== null) return existsSync(fake) ? [fake] : [];
   return resolveClaudeDesktopDirs({ platform: process.platform, env: process.env, homedir: accountsHome(), exists: existsSync, listDir: (path) => readdirSync(path) });
-}
-
-// Tras cambiar lo que Mage comparte: sincronizacion automatica con agy (si esta activada). Un fallo no tumba el
-// guardado que la disparo: queda en el estado de la sincronizacion y en el LogBus.
-function onSharedMcpChanged(): void {
-  const result = getMcpServices().agySync.autoSync();
-  if (result === null) return;
-  if (result.status === 'stale') mainLog('warn', 'Sincronizacion automatica con agy no aplicada', { motivo: result.message });
-  else mainLog('info', 'Sincronizado con agy', { cambios: result.changes.length });
 }
 
 // Carpetas extra de la tarea que se está lanzando; solo vive durante `sessionCoordinator.create`. Es una variable de
@@ -695,7 +687,7 @@ function loadSharedLaunch(provider: string, accountDir: string, sessionId: strin
     mcpServers: withMageServer(servers, settings.mageMcpEnabled, caller.mageCaller),
     settingsFragment: family === 'claude' ? claudeSettingsFragment(withTaskDirectories(buildSettingsFragment(settingsCommon), launchingTaskExtras), settings.mageMcpEnabled && caller.mageCaller !== undefined) : buildSettingsFragment(settingsCommon),
     claudeAiConnectors: !settings.claudeAiConnectorsOff.includes(account),
-    // Apagado: el modelo lo sabe y avisa en vez de sustituirlo (solo Claude y Codex, los que hablan con `mage mcp`).
+    // Apagado: el modelo lo sabe y avisa en vez de sustituirlo (lo entregan Claude y Codex; agy aún no lo lee).
     ...(!settings.mageMcpEnabled && caller.mageCaller !== undefined ? { systemNotice: MAGE_MCP_OFF_NOTICE } : {}),
     // Inyectado, el servidor ya lleva la credencial en su `env`: el `env_vars` aparte de Codex lo pisaría.
     ...(settings.mageMcpEnabled && caller.mageCaller !== undefined ? { mageCaller: { ...caller.mageCaller, forwardToCodexMcp: false } } : caller),
@@ -708,7 +700,8 @@ function claudeSettingsFragment(fragment: Readonly<Record<string, unknown>> | nu
 }
 
 // El MCP de Mage va por el mismo camino que los demás MCP comunes, solo con sesión (hay credencial) y solo para
-// Claude y Codex; con el mismo nombre que uno común, gana el de Mage (es el que sabe hablar con este host).
+// los CLI que hablan con `mage mcp`; con el mismo nombre que uno común, gana el de Mage (es el que sabe hablar con
+// este host).
 function withMageServer(servers: readonly ResolvedMcpServer[], enabled: boolean, caller: SharedLaunchConfig['mageCaller']): readonly ResolvedMcpServer[] {
   if (!enabled || caller === undefined) return servers;
   const launch = mageMcpLaunch({
@@ -739,11 +732,11 @@ function withLibraryServers(servers: readonly ResolvedMcpServer[], family: strin
   return merged.servers;
 }
 
-// Solo Claude y Codex hablan con `mage mcp`; los demas proveedores no reciben credencial. Sin sesion (sondeos
-// de estado de MCP) no hay llamante: `sessionId` null da sin credencial.
+// Solo los CLI que hablan con `mage mcp` (speaksMageMcp) reciben credencial; el runtime propio no. Sin sesion
+// (sondeos de estado de MCP) no hay llamante: `sessionId` null da sin credencial.
 function mageCallerFor(provider: string, accountDir: string, sessionId: string | null): Pick<SharedLaunchConfig, 'mageCaller'> {
   if (sessionId === null) return {};
-  if (provider !== 'claude' && provider !== 'codex') return {};
+  if (!speaksMageMcp(provider)) return {};
   const codexHome = provider === 'codex' ? getProviderAccounts().find('codex', accountDir)?.home : undefined;
   const forwardToCodexMcp = codexHome !== undefined && codexHomeHasMageServer(codexHome, {
     exists: existsSync,
@@ -4544,12 +4537,11 @@ function registerPromptIpc1(): void {
     desktopDirs: mcpDesktopDirs,
     agyConfigPath: agyMcpConfigPath,
     extensions: getMcpServices().extensions,
-    agySync: getMcpServices().agySync,
+    agyCleanup: getMcpServices().agyCleanup,
     loadStatusCache: () => getMcpServices().loadStatusCache(),
     saveStatuses: (fresh) => getMcpServices().saveStatuses(fresh),
     pickArchive: () => pickNativeFile([{ name: getUiLanguageService().translate('dialogs.mcpExtensionFilter'), extensions: ['mcpb', 'dxt'] }]),
     pickFile: () => pickNativeFile([]),
-    onSharedChanged: onSharedMcpChanged,
     commonSecrets: { vault: getSecretStore(), usable: () => currentVaultStatus().usable, newId: randomUUID },
     probeStatuses: () => {
       const dirs = accountService.listAccounts().filter((a) => a.loginStatus === 'logged_in').map((a) => a.configDir);
@@ -5297,8 +5289,6 @@ function prepareSessionServices(): void {
   removeLegacyArtifactCache();
   importSharedMcpOnce();
   migrateMcpCommonSecretsOnce();
-  // Y a agy, lo que haya cambiado mientras Mage estaba cerrado (si la sincronización automática está activa).
-  onSharedMcpChanged();
 }
 
 app.whenReady().then(async () => {

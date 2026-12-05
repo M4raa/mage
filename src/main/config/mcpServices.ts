@@ -6,14 +6,14 @@ import { writeAtomic, type AtomicWriteDeps } from '../os/atomicFile';
 import type { CapabilityEngine } from '../capabilities/capabilityPackage';
 import { resolveLibraryMcp } from '../capabilities/library/libraryMcpSource';
 import type { LibraryInstallRecord } from '../capabilities/library/libraryState';
-import { AgySyncService } from './mcpAgySync';
+import { AgyExportCleanup } from './agyExportCleanup';
 import { McpExtensionService, type ExtensionVault } from './mcpExtensionService';
 import type { ClaudeMcpConfigWriter } from './mcpProviderTranslate';
-import { selectForTarget, type ResolvedMcpList } from './mcpResolved';
+import type { ResolvedMcpList } from './mcpResolved';
 import { mergeStatusCache, parseStatusCache, pruneStatusCache } from './mcpStatusCache';
 import { resolveSharedMcp, type McpCommonConfig } from './sharedConfigService';
 
-// Composicion de lo de MCP que vive en disco (extensiones, sincronizacion con agy, cache de estado y los
+// Composicion de lo de MCP que vive en disco (extensiones, limpieza de lo exportado a agy, cache de estado y los
 // `--mcp-config` generados), con el FS real. Todo lo que decide esta en los modulos puros; aqui solo
 // se eligen rutas y se enchufa `node:fs`.
 
@@ -25,7 +25,7 @@ export interface McpServicesContext {
   readonly vault: ExtensionVault;
   readonly isCommandAvailable: (command: string) => boolean;
   readonly desktopDirs: () => readonly string[];
-  // mcp_config.json de agy (el real, o el falso de verify:gui).
+  // mcp_config.json real de agy (o el falso de verify:gui).
   readonly agyConfigPath: string;
   readonly loadCommon: () => McpCommonConfig | null;
   readonly accountDirs: () => readonly string[];
@@ -37,7 +37,8 @@ export interface McpServicesContext {
 
 export interface McpServices {
   readonly extensions: McpExtensionService;
-  readonly agySync: AgySyncService;
+  // Lo que exportó «Sincronizar con agy» al mcp_config.json real: se ofrece quitarlo una vez.
+  readonly agyCleanup: AgyExportCleanup;
   // Comunes activos + extensiones activas, en formato neutro (SIN filtrar por destino).
   readonly sharedMcp: () => ResolvedMcpList;
   // Los de la biblioteca con clave de UNA cuenta y motor (ya filtrados). No va a agy ni a «Solo en…».
@@ -80,17 +81,17 @@ export function createMcpServices(ctx: McpServicesContext): McpServices {
   });
   // Las referencias de los comunes a la boveda se resuelven aqui, en cada lanzamiento: el valor no se cachea.
   const sharedMcp = (): ResolvedMcpList => resolveSharedMcp(ctx.loadCommon(), extensions.resolveActive(), (id) => ctx.vault.get(id));
-  const agySync = new AgySyncService({
+  const agyCleanup = new AgyExportCleanup({
     configPath: ctx.agyConfigPath,
     statePath: join(ctx.userDataDir, 'shared-config', 'agy-sync.json'),
     backupDir: join(ctx.userDataDir, 'agy-backups'),
-    fs: { ...atomic, mkdir: (path) => mkdirSync(path, { recursive: true }), listDir: (path) => readdirSync(path), removeFile: (path) => rmSync(path, { force: true }) },
+    fs: { ...atomic, mkdir: (path) => mkdirSync(path, { recursive: true }) },
     now: () => new Date(),
-    servers: () => selectForTarget(sharedMcp().servers, { family: 'agy', accountId: null }),
+    warn: ctx.warn,
   });
   const libraryMcp = (engine: CapabilityEngine, accountDir: string): ResolvedMcpList =>
     resolveLibraryMcp(ctx.loadLibraryInstalls(), { engine, accountDir }, { vault: ctx.vault, platform: ctx.platform, caseInsensitive: ctx.caseInsensitivePaths });
-  return { extensions, agySync, sharedMcp, libraryMcp, writeClaudeMcpConfig: claudeConfigWriter(ctx.userDataDir, atomic), ...statusCacheIo(ctx, atomic) };
+  return { extensions, agyCleanup, sharedMcp, libraryMcp, writeClaudeMcpConfig: claudeConfigWriter(ctx.userDataDir, atomic), ...statusCacheIo(ctx, atomic) };
 }
 
 // Un fichero por cuenta (lo que carga depende de su «Solo en…»), nombrado por la huella de su config

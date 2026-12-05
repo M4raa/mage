@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createTranslator } from './i18n/translator';
 import { renderLocalized, UserFacingError, type LocalizedText } from './i18n/localizedText';
-import { familiesInScope, isInMcpScope, mcpFamilyOf, mcpTargetFor, toServerDraft, toServerObject, transportOf, validateServerDraft, validateServers, type McpServerDraft } from './mcp';
+import { familiesForTransport, familiesInScope, isInMcpScope, mcpFamilyOf, mcpTargetFor, toServerDraft, toServerObject, transportOf, validateServerDraft, validateServers, type McpServerDraft } from './mcp';
 
 const es = (text: LocalizedText | null): string | null => (text === null ? null : renderLocalized(createTranslator('es'), text));
 
@@ -213,5 +213,14 @@ describe('«Solo en…»', () => {
   it('familiesInScope_cuentaSuelta_cuentaComoSuFamilia', () => {
     expect(familiesInScope(['claude|/h', 'local'])).toEqual(['claude', 'local']);
     expect(familiesInScope(null)).toEqual(['claude', 'codex', 'agy', 'local']);
+  });
+
+  // agy los recibe por sesión (`session/new.mcpServers`): stdio, http y sse conectan (medido en 1.5.24).
+  it.each([
+    ['stdio', ['claude', 'codex', 'agy', 'local']],
+    ['http', ['claude', 'codex', 'agy', 'local']],
+    ['sse', ['claude', 'agy', 'local']],
+  ] as const)('familiesForTransport_%s_quienLoCarga', (transport, families) => {
+    expect(familiesForTransport(transport)).toEqual(families);
   });
 });

@@ -97,8 +97,8 @@ describe('McpExtensionService', () => {
 
     expect(preview).toMatchObject({ id: 'db', displayName: 'Base de datos', author: 'Gar', replacesVersion: null, fileCount: 2 });
     expect(fs.files.has(join(ROOT, 'db', 'server', 'index.js'))).toBe(true);
-    expect(service.list(NONE, NONE).extensions[0]).toMatchObject({ id: 'db', enabled: true, missingRequired: ['key'], problem: localized('mcp.main.extensionNeedsConfig') });
-    expect(esText(service.list(NONE, NONE).extensions[0]!.problem)).toBe('Falta configurar: sin eso no arranca.');
+    expect(service.list(NONE).extensions[0]).toMatchObject({ id: 'db', enabled: true, missingRequired: ['key'], problem: localized('mcp.main.extensionNeedsConfig') });
+    expect(esText(service.list(NONE).extensions[0]!.problem)).toBe('Falta configurar: sin eso no arranca.');
   });
 
   it('install_paqueteCambiadoTrasLaVistaPrevia_lanzaYNoInstala', () => {
@@ -134,7 +134,7 @@ describe('McpExtensionService', () => {
 
     expect(vault.values.get('mcp-extension:db:key')).toBe('secreto-k');
     expect(new TextDecoder().decode(fs.files.get(join(SETTINGS, 'db.json')))).not.toContain('secreto');
-    const view = service.list(NONE, NONE).extensions[0]!;
+    const view = service.list(NONE).extensions[0]!;
     expect(view.fields[0]).toMatchObject({ hasValue: true, value: null });
     expect(JSON.stringify(view)).not.toContain('secreto');
     expect(view.problem).toBeNull();
@@ -191,7 +191,7 @@ describe('McpExtensionService', () => {
     writeArchive(manifest({ user_config: {}, server: { type: 'node', mcp_config: { command: 'node' } } }));
     service.install(service.previewInstall(ARCHIVE).token);
 
-    expect(service.list(NONE, NONE).extensions[0]!.problem).toEqual(localized('mcp.main.extensionNeedsCommand', { command: 'node' }));
+    expect(service.list(NONE).extensions[0]!.problem).toEqual(localized('mcp.main.extensionNeedsCommand', { command: 'node' }));
   });
 
   it('list_comunConElMismoNombre_avisaDeQueGanaElComun', () => {
@@ -199,18 +199,17 @@ describe('McpExtensionService', () => {
     writeArchive(manifest({ user_config: {} }));
     service.install(service.previewInstall(ARCHIVE).token);
 
-    expect(service.list(new Set(['db']), NONE).extensions[0]!.problem).toEqual(localized('mcp.main.extensionCommonNameClash', { id: 'db' }));
+    expect(service.list(new Set(['db'])).extensions[0]!.problem).toEqual(localized('mcp.main.extensionCommonNameClash', { id: 'db' }));
   });
 
-  it('list_proveedores_agySoloSiSeExporto', () => {
+  it('list_proveedores_agyPorSesionComoLosDemas', () => {
     const { service, writeArchive } = setup();
     writeArchive(manifest({ user_config: {} }));
     service.install(service.previewInstall(ARCHIVE).token);
 
-    expect(service.list(NONE, NONE).extensions[0]!.providers).toEqual(['claude', 'codex', 'local']);
-    expect(service.list(NONE, new Set(['db'])).extensions[0]!.providers).toEqual(['claude', 'codex', 'agy', 'local']);
+    expect(service.list(NONE).extensions[0]!.providers).toEqual(['claude', 'codex', 'agy', 'local']);
     service.setOnlyIn('db', ['codex']);
-    expect(service.list(NONE, NONE).extensions[0]!.providers).toEqual(['codex']);
+    expect(service.list(NONE).extensions[0]!.providers).toEqual(['codex']);
   });
 
   it('install_actualizar_conservaLosAjustes', () => {
@@ -225,7 +224,7 @@ describe('McpExtensionService', () => {
     service.install(preview.token);
 
     expect(preview.replacesVersion).toBe('1.0.0');
-    expect(service.list(NONE, NONE).extensions[0]).toMatchObject({ version: '2.0.0', onlyIn: ['claude'], missingRequired: [] });
+    expect(service.list(NONE).extensions[0]).toMatchObject({ version: '2.0.0', onlyIn: ['claude'], missingRequired: [] });
   });
 
   it('remove_borraCarpetaAjustesYSecretos', () => {
@@ -247,7 +246,7 @@ describe('McpExtensionService', () => {
     fs.files.set(join(source, 'manifest.json'), strToU8(JSON.stringify(manifest({ user_config: {}, server: { type: 'node', mcp_config: { command: 'node', args: ['${__dirname}${/}server${/}index.js'] } } }))));
     fs.files.set(join(source, 'server', 'index.js'), strToU8('//'));
 
-    const candidatos = service.list(NONE, NONE).desktop;
+    const candidatos = service.list(NONE).desktop;
     service.importFromDesktop('local.mcpb.gar.db');
     fs.removeTree(source);
 
@@ -269,7 +268,7 @@ describe('McpExtensionService', () => {
     service.install(service.previewInstall(ARCHIVE).token);
     fs.files.set(join(SETTINGS, 'db.json'), strToU8('{'));
 
-    const list = service.list(NONE, NONE);
+    const list = service.list(NONE);
 
     expect(list.extensions).toEqual([]);
     expect(list.warnings[0]).toMatchObject({ key: 'mcp.main.extensionUnreadable', values: { name: 'db' } });

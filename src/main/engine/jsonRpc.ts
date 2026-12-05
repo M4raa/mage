@@ -16,6 +16,10 @@ export function describeRpcError(error: Record<string, unknown>): string {
 
 const REDACTED = '[clave oculta]';
 
+// Longitud mínima de un valor del `env` o de una cabecera de un MCP para enmascararlo. Uno más corto («1», «a») no es
+// una credencial y enmascararlo rompe ids y textos: parte cada UUID que contenga ese carácter.
+export const MIN_MASKED_MCP_VALUE_LENGTH = 8;
+
 export function redactSecrets(text: string, secrets: readonly string[]): string {
   return secrets.reduce((redacted, secret) => redacted.split(secret).join(REDACTED), text);
 }
