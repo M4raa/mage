@@ -262,8 +262,8 @@ describe('AgyAdapter: lanzamiento por ACP (agy 1.5.19)', () => {
     expect(plan.env.SSH_CONNECTION).toBe(process.env.SSH_CONNECTION);
   });
 
-  // La carpeta de cuenta va pegada a `acp`, antes que la del puente de instrucciones.
-  it('buildSpawnPlan_conPuenteDeInstrucciones_carpetaDeCuentaYDespuesAddDir', () => {
+  // La carpeta de cuenta va pegada a `acp`; el puente de instrucciones ya no es un argumento (va por sesion).
+  it('buildSpawnPlan_conPuenteDeInstrucciones_soloLaCarpetaDeCuenta', () => {
     const plan = new AgyAdapter({
       resolveBinary: () => 'agy.exe',
       resolveApiAccount: () => null,
@@ -272,7 +272,7 @@ describe('AgyAdapter: lanzamiento por ACP (agy 1.5.19)', () => {
       bridgeInstructions: () => '/tmp/puente',
     }).buildSpawnPlan(launch);
 
-    expect(plan.args).toEqual(['acp', '--gemini-dir', join('/data/agy-profile', '.gemini'), '--add-dir', '/tmp/puente']);
+    expect(plan.args).toEqual(['acp', '--gemini-dir', join('/data/agy-profile', '.gemini')]);
   });
 
   it('metodosQueAgyNoTiene_noEstanDeclarados', () => {
@@ -1086,40 +1086,76 @@ describe('AgyAdapter: puente de instrucciones', () => {
   const profiled = (bridge: AgyAdapterDeps['bridgeInstructions']): AgyAdapter =>
     new AgyAdapter({ resolveBinary: () => 'agy.exe', subscriptionProfileDir: () => PROFILE, bridgeInstructions: bridge });
 
-  it('buildSpawnPlan_conPuente_anadeSuCarpetaConAddDir', () => {
-    const plan = profiled(() => 'C:\\Temp\\mage-agy-instructions\\s1').buildSpawnPlan(launch);
+  const BRIDGE_DIR = 'C:\\Temp\\mage-agy-instructions\\s1';
 
-    expect(plan.args).toEqual(['acp', ...ACCOUNT_ARGS, '--add-dir', 'C:\\Temp\\mage-agy-instructions\\s1']);
+  // Medido en 1.5.25: `session/new.additionalDirectories` carga el `GEMINI.md` de la carpeta como regla del usuario, igual que
+  // `--add-dir`, y agy lo guarda en la conversacion (`load` y `fork` lo conservan sin mandarlo otra vez). El puente es por
+  // SESION: ya no hay `--add-dir`, que fijaba la carpeta al proceso.
+  it.each([BRIDGE_DIR, null])('buildSpawnPlan_puente_%s_noAnadeAddDirNiLeeElPuente', (dir) => {
+    const bridge = vi.fn(() => dir);
+
+    const plan = profiled(bridge).buildSpawnPlan(launch);
+
+    expect(plan.args).toEqual(['acp', ...ACCOUNT_ARGS]);
+    expect(bridge).not.toHaveBeenCalled();
   });
 
-  it('buildSpawnPlan_sinNadaQuePuentear_soloLaCarpetaDeCuenta', () => {
-    expect(profiled(() => null).buildSpawnPlan(launch).args).toEqual(['acp', ...ACCOUNT_ARGS]);
+  it('normalize_initializeNewSession_conPuente_laCarpetaViajaEnAdditionalDirectories', () => {
+    const open = initialized(profiled(() => BRIDGE_DIR));
+
+    expect(open).toMatchObject({ method: 'session/new', params: { cwd: '/proj', mcpServers: [], additionalDirectories: [BRIDGE_DIR] } });
   });
 
-  it('buildSpawnPlan_puente_recibeLaSesionElCwdYElPerfil', () => {
+  it('normalize_initializeNewSession_sinNadaQuePuentear_noMandaAdditionalDirectories', () => {
+    expect(initialized(profiled(() => null)).params).not.toHaveProperty('additionalDirectories');
+  });
+
+  it('normalize_initializeNewSession_puente_recibeLaSesionElCwdYElPerfil', () => {
     const bridge = vi.fn(() => null);
 
-    profiled(bridge).buildSpawnPlan(launch);
+    initialized(profiled(bridge));
 
     expect(bridge).toHaveBeenCalledWith('mage-session-1', '/proj', PROFILE);
   });
 
-  // Lo de Mage no compite con lo del usuario: el `GEMINI.md` del puente no lleva las instrucciones del proyecto de Mage.
-  it('buildSpawnPlan_instruccionesDeMage_noVanAlPuente', () => {
-    const bridge = vi.fn(() => 'C:\\Temp\\mage-agy-instructions\\s1');
+  // La conversacion ya guardo las reglas al crearse: mandarlas otra vez las acumula (medido: llegan las viejas y las nuevas).
+  it('normalize_initializeWithConversation_sessionLoadNoLeeNiMandaElPuente', () => {
+    const bridge = vi.fn(() => BRIDGE_DIR);
 
-    profiled(bridge).buildSpawnPlan({ ...launch, projectInstructions: 'Eres experto en Python' });
+    const open = initialized(profiled(bridge), { ...launch, conversationId: 'conv-9' });
 
-    expect(bridge).toHaveBeenCalledWith('mage-session-1', '/proj', PROFILE);
+    expect(open.method).toBe('session/load');
+    expect(open.params).not.toHaveProperty('additionalDirectories');
+    expect(bridge).not.toHaveBeenCalled();
   });
 
-  it('buildSpawnPlan_sinPerfilDeMage_noPuentea', () => {
+  it('normalize_loadNotFound_laConversacionNuevaLlevaElPuente', () => {
+    const local = profiled(() => BRIDGE_DIR);
+    const load = initialized(local, { ...launch, conversationId: 'conv-9' });
+
+    fail(local, load.id, -32002, 'Session not found: conv-9');
+
+    expect(sent(local)).toEqual([expect.objectContaining({ method: 'session/new', params: expect.objectContaining({ additionalDirectories: [BRIDGE_DIR] }) })]);
+  });
+
+  it('normalize_initializeNewSession_puenteQueFalla_arranqueFallidoConElMotivo', () => {
+    const local = profiled(() => { throw new Error('no se pudo escribir el GEMINI.md: EACCES'); });
+    local.buildSpawnPlan(launch);
+    const [initialize] = sent(local);
+
+    const events = respond(local, initialize?.id, PROTOCOL_V1);
+
+    expect(events).toEqual([{ kind: 'error', localized: { key: 'events.agy.requestRejected', values: { kind: 'bridge', detail: expect.stringContaining('EACCES') } } }]);
+    expect(sent(local)).toEqual([]);
+  });
+
+  it('normalize_initializeNewSession_sinPerfilDeMage_noPuentea', () => {
     const bridge = vi.fn(() => 'C:\\x');
 
-    const plan = new AgyAdapter({ resolveBinary: () => 'agy.exe', bridgeInstructions: bridge }).buildSpawnPlan(launch);
+    const open = initialized(new AgyAdapter({ resolveBinary: () => 'agy.exe', bridgeInstructions: bridge }));
 
     expect(bridge).not.toHaveBeenCalled();
-    expect(plan.args).toEqual(['acp']);
+    expect(open.params).not.toHaveProperty('additionalDirectories');
   });
 });
 

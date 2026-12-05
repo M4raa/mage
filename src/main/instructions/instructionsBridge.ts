@@ -16,8 +16,9 @@ import { resolveImports, type ImportedFile, type ImportFs } from './claudeImport
 //   - agy: `GEMINI.md` Y `AGENTS.md` (los dos) del proyecto, y los globales `~/.gemini/{GEMINI,AGENTS}.md`
 //     y `~/.gemini/config/{GEMINI,AGENTS}.md`; con `--gemini-dir` ese `~/.gemini` es la carpeta de cuenta de Mage, y los de
 //     la casa real del usuario los lleva el puente (`agyHomeInstructions`) junto con el CLAUDE.md. No lee CLAUDE.md. En 1.5.24
-//     se re-midio que llegan el `~/.gemini/GEMINI.md` del perfil y el GEMINI.md de la carpeta de `--add-dir`.
-// El mecanismo de cada adapter (fallback y `developerInstructions` en codex, carpeta con `--add-dir` en
+//     se re-midio que llegan el `~/.gemini/GEMINI.md` del perfil y el GEMINI.md de la carpeta de `--add-dir`, y en 1.5.25 que
+//     `session/new.additionalDirectories` lo carga igual.
+// El mecanismo de cada adapter (fallback y `developerInstructions` en codex, `session/new.additionalDirectories` en
 // agy) esta en codexAdapter.ts y agyAdapter.ts; aqui solo se decide QUE se puentea.
 //
 // DELIBERADAMENTE CORTO, como instructionsService.ts: solo `<cwd>/CLAUDE.md`, sin subir por carpetas

@@ -80,6 +80,7 @@ interface PendingPermission {
 
 // Lo que el proceso en curso necesita del lanzamiento.
 interface ProcessLaunch {
+  readonly sessionId: string; // el de Mage: nombra la carpeta del puente
   readonly cwd: string;
   readonly conversationId: string | null;
   readonly projectInstructions: string | null; // las de Mage; null = ninguna o en blanco
@@ -177,8 +178,9 @@ export class AgyAdapter implements ProviderAdapter {
     const child = this.childLaunch(params);
     this.resetProcess(params, child);
     this.request('initialize', { protocolVersion: PROTOCOL_VERSION, clientCapabilities: CLIENT_CAPABILITIES }, 'initialize');
-    // Sin `--add-dir <cwd>`: por ACP el `cwd` de `session/new` basta para escribir en la carpeta (medido).
-    const args = [...ACP_ARGS, ...child.args, ...this.bridgeArgs(params, child.profileDir)];
+    // Sin `--add-dir`: por ACP el `cwd` de `session/new` basta para escribir en la carpeta (medido) y el puente de
+    // instrucciones va por sesion (`additionalDirectories`), no por proceso.
+    const args = [...ACP_ARGS, ...child.args];
     const launch = this.deps.spawnCommand?.(args) ?? { command: (this.deps.resolveBinary ?? resolveAgyBinary)(), args, env: {} };
     return { command: launch.command, args: launch.args, env: { ...child.env, ...launch.env } };
   }
@@ -187,7 +189,7 @@ export class AgyAdapter implements ProviderAdapter {
     this.seedSettings(params);
     const conversationId = params.conversationId !== undefined && params.conversationId.length > 0 ? params.conversationId : null;
     const projectInstructions = params.projectInstructions !== undefined && params.projectInstructions.trim().length > 0 ? params.projectInstructions : null;
-    this.launch = { cwd: params.cwd, conversationId, profileDir: child.profileDir, projectInstructions };
+    this.launch = { sessionId: params.sessionId, cwd: params.cwd, conversationId, profileDir: child.profileDir, projectInstructions };
     this.phase = 'initializing';
     this.own.clear();
     this.forkRequests.clear(); // las peticiones sin respuesta mueren con el proceso: AgentSession las da por falladas
@@ -214,15 +216,15 @@ export class AgyAdapter implements ProviderAdapter {
     this.mode = params.permissionMode ?? null;
   }
 
-  // Puente de instrucciones, MEDIDO en agy 1.2.16 (`node spike/agy-spike.mjs --instructions`) y re-medido en 1.5.24
-  // por ACP: agy carga como regla el GEMINI.md de cualquier carpeta que reciba con `--add-dir`, aunque este fuera del
-  // proyecto. Es POR SESION a proposito: el GEMINI.md global del perfil tambien lo carga, pero lo RELEE EN CADA TURNO
-  // (medido en 1.2.16) y el perfil de la suscripcion es comun, asi que la pestaña de otro proyecto le cambiaria las
-  // instrucciones a esta.
-  private bridgeArgs(params: LaunchParams, profileDir: string | undefined): readonly string[] {
-    if (profileDir === undefined || this.deps.bridgeInstructions === undefined) return [];
-    const dir = this.deps.bridgeInstructions(params.sessionId, params.cwd, profileDir);
-    return dir === null ? [] : ['--add-dir', dir];
+  // Puente de instrucciones, MEDIDO en agy 1.5.25 por ACP: `session/new.additionalDirectories` carga el GEMINI.md de la
+  // carpeta como regla del usuario, igual que `--add-dir` (que fijaba la carpeta al proceso, y ademas la convertia en
+  // carpeta de trabajo de todas sus sesiones). Es POR SESION a proposito: el GEMINI.md global del perfil tambien se carga,
+  // pero el perfil de la suscripcion es comun y la pestaña de otro proyecto le cambiaria las instrucciones a esta. agy
+  // guarda las reglas en la conversacion: `load` y `fork` las conservan, asi que solo se manda en la conversacion nueva
+  // (mandarlo otra vez acumula las reglas viejas y las nuevas). null = nada que puentear.
+  private bridgeDirectory(launch: ProcessLaunch): string | null {
+    if (launch.profileDir === undefined || this.deps.bridgeInstructions === undefined) return null;
+    return this.deps.bridgeInstructions(launch.sessionId, launch.cwd, launch.profileDir);
   }
 
   // Env del hijo, SANEADO (scrubAgentEnv borra toda clave heredada, tambien GEMINI_API_KEY), con la casa REAL del
@@ -396,24 +398,30 @@ export class AgyAdapter implements ProviderAdapter {
     if (response.error !== undefined) return this.failStartup(this.startupError('initialize', response.error));
     const version = isRecord(response.result) ? response.result.protocolVersion : undefined;
     if (version !== PROTOCOL_VERSION) return this.failStartup(rejected('initialize', `protocolVersion ${describeValue(version)}`));
-    this.openSession(this.requireLaunch().conversationId);
-    return [];
+    return this.openSession(this.requireLaunch().conversationId);
   }
 
-  // Las instrucciones propias de Mage (proyecto, tarea, contexto importado) van en `_meta.antigravity.systemPrompt.append`
-  // de la conversacion NUEVA: como instruccion de sistema, por debajo de las reglas del usuario (`GEMINI.md`), a las que no
-  // deben competir. agy las guarda en la conversacion (medido en 1.5.25): `load` y `fork` las conservan y mandarlas otra vez
-  // las duplicaria. Por eso nunca viajan tambien por el `GEMINI.md` del puente.
-  private openSession(conversationId: string | null): void {
+  // La conversacion NUEVA lleva lo que agy guarda en ella (`additionalDirectories` con el puente del usuario y el `append` con
+  // lo propio de Mage); la que se reanuda, nada de eso (ver `bridgeDirectory`). Las instrucciones de Mage van en
+  // `_meta.antigravity.systemPrompt.append`, como instruccion de sistema por debajo de las reglas del usuario, a las que no
+  // deben competir; por eso nunca viajan tambien por el `GEMINI.md` del puente.
+  private openSession(conversationId: string | null): MageEvent[] {
     const launch = this.requireLaunch();
     const common = { cwd: launch.cwd, mcpServers: this.mcp.servers };
-    if (conversationId === null) {
-      this.phase = 'opening';
-      this.request('session/new', { ...common, ...systemPromptMeta(launch.projectInstructions) }, 'new');
-      return;
+    if (conversationId !== null) {
+      this.phase = 'loading';
+      this.request('session/load', { sessionId: conversationId, ...common }, 'load');
+      return [];
     }
-    this.phase = 'loading';
-    this.request('session/load', { sessionId: conversationId, ...common }, 'load');
+    let bridge: string | null;
+    try {
+      bridge = this.bridgeDirectory(launch);
+    } catch (error) {
+      return this.failStartup(rejected('bridge', error instanceof Error ? error.message : String(error)));
+    }
+    this.phase = 'opening';
+    this.request('session/new', { ...common, ...(bridge === null ? {} : { additionalDirectories: [bridge] }), ...systemPromptMeta(launch.projectInstructions) }, 'new');
+    return [];
   }
 
   // El `sessionId` de ACP es el id de conversacion del almacen de agy (medido): el que reanuda el historial.
@@ -442,8 +450,8 @@ export class AgyAdapter implements ProviderAdapter {
 
   // Como hacia stream-json con «conversation not found»: se avisa y la pestaña sigue en una conversacion nueva.
   private resumeFailed(error: Record<string, unknown>): MageEvent[] {
-    this.openSession(null);
-    return [{ kind: 'error', localized: localized('events.agy.resumeFailed', { detail: describeRpcError(error) }) }];
+    const opened = this.openSession(null);
+    return [{ kind: 'error', localized: localized('events.agy.resumeFailed', { detail: describeRpcError(error) }) }, ...opened];
   }
 
   // Los mensajes que esperaban sesion no la tendran: cada uno recibe el motivo y su `result` de error, para que la
