@@ -228,7 +228,7 @@ import type { TaskRecord } from '@shared/tasks';
 import { migratePrivateConversations } from './conversations/privateConversationsMigration';
 import { CodexHistoryService } from './conversations/codexHistory';
 import { deleteCodexConversation } from './conversations/codexDeletion';
-import { forgetDeletedConversation, forgetMigratedSource } from './conversations/deletedConversation';
+import { forgetDeletedConversation, forgetMigratedSource, removeLightCopyTranscript } from './conversations/deletedConversation';
 import { updateLegacyCodexThread } from './conversations/codexLegacyUpdate';
 import { ConversationMigrationService } from './conversations/conversationMigration';
 import { createMigrationEndpoints } from './conversations/migrationEndpoints';
@@ -3982,6 +3982,7 @@ function registerTranscriptIpc2(deps: IpcDependencies): void {
     // Codex borra por su app-server (y primero los hijos de review); el resto, por los ficheros de Claude.
     if (codex === null) conversationAdminService.deleteConversation(params);
     else await deleteCodexConversation(codexDeletionDeps(), codex.home, params.sessionId);
+    removeLightCopyTranscript({ lightCopyOf: (id) => getConversationIndexStore().lightCopyOf(id), lightCopiesDir: lightCopiesDir(), removeFile: (path) => rmSync(path, { force: true }), log: (level, message) => mainLog(level, message) }, params.sessionId);
     forgetDeletedConversation({ index: getConversationIndexStore(), prCatalog: getPrCatalogStore(), thinking: getThinkingStore(), rewindState: getRewindState() }, params.sessionId);
   });
 }
@@ -4111,8 +4112,12 @@ function parseMigrationParams(input: unknown): MigrateConversationParams {
 }
 
 // Las transcripciones enteras de las copias ligeras, una por copia: el resumen de la copia remite a ellas por su ruta.
+function lightCopiesDir(): string {
+  return join(app.getPath('userData'), LIGHT_COPIES_DIR_NAME);
+}
+
 function lightCopyTranscriptPath(sourceSessionId: string, atMs: number): string {
-  return join(app.getPath('userData'), LIGHT_COPIES_DIR_NAME, `${sourceSessionId}-${atMs}.md`);
+  return join(lightCopiesDir(), `${sourceSessionId}-${atMs}.md`);
 }
 
 // Búsqueda por el contenido de las conversaciones: empuja los resultados por CONTENT_SEARCH_CHANNEL a medida que los

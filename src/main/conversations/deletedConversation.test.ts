@@ -1,5 +1,6 @@
+import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import { forgetDeletedConversation, forgetMigratedSource } from './deletedConversation';
+import { forgetDeletedConversation, forgetMigratedSource, removeLightCopyTranscript, type LightCopyTranscriptDeps } from './deletedConversation';
 import { RewindStateStore, type RewindStateStoreDeps } from './rewindStateStore';
 
 const PATH = '/data/rewind-state.json';
@@ -100,5 +101,56 @@ describe('forgetMigratedSource', () => {
     expect(d.prCatalog.forgetConversation).not.toHaveBeenCalled();
     expect(d.thinking.forget).not.toHaveBeenCalled();
     expect(d.rewindState.forgetThread).not.toHaveBeenCalled();
+  });
+});
+
+describe('removeLightCopyTranscript', () => {
+  const DIR = join('C:', 'datos', 'light-copies');
+  const OWN = join(DIR, 's1-1000.md');
+
+  function doubles(origin: { transcriptPath: string } | undefined, removeFile: (path: string) => void = vi.fn()) {
+    const log = vi.fn();
+    const deps: LightCopyTranscriptDeps = { lightCopyOf: () => origin, lightCopiesDir: DIR, removeFile, log };
+    return { deps, removeFile, log };
+  }
+
+  it('removeLightCopyTranscript_copiaLigera_borraSuTranscripcion', () => {
+    const { deps, removeFile } = doubles({ transcriptPath: OWN });
+
+    removeLightCopyTranscript(deps, SESSION);
+
+    expect(removeFile).toHaveBeenCalledExactlyOnceWith(OWN);
+  });
+
+  it('removeLightCopyTranscript_conversacionNormal_noBorraNada', () => {
+    const { deps, removeFile } = doubles(undefined);
+
+    removeLightCopyTranscript(deps, SESSION);
+
+    expect(removeFile).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['otra carpeta', join('C:', 'otra', 's1-1000.md')],
+    ['un padre', join(DIR, '..', 'app-settings.json')],
+    ['una subcarpeta', join(DIR, 'sub', 's1-1000.md')],
+    ['la propia carpeta', DIR],
+  ])('removeLightCopyTranscript_rutaFueraDeLaCarpeta_%s_noBorraYAvisa', (_name, path) => {
+    const { deps, removeFile, log } = doubles({ transcriptPath: path });
+
+    removeLightCopyTranscript(deps, SESSION);
+
+    expect(removeFile).not.toHaveBeenCalled();
+    expect(log).toHaveBeenCalledExactlyOnceWith('warn', expect.stringContaining(path));
+  });
+
+  it('removeLightCopyTranscript_fallaElBorrado_avisaConElErrorYNoLanza', () => {
+    const { deps, log } = doubles({ transcriptPath: OWN }, () => {
+      throw new Error('EBUSY');
+    });
+
+    expect(() => removeLightCopyTranscript(deps, SESSION)).not.toThrow();
+
+    expect(log).toHaveBeenCalledExactlyOnceWith('warn', expect.stringContaining('EBUSY'));
   });
 });
