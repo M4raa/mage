@@ -183,6 +183,8 @@ import { AgyAdapter } from './engine/agyAdapter';
 import { CodexAdapter, codexModelProviderFor, type CodexAccount } from './engine/codexAdapter';
 import { agyProfileLaunch, agyProfileSettings, writeAgyProfileSettings, type AgyProfileMode } from './engine/agyProfile';
 import { removeAgyProfileLinks } from './engine/agyProfileLinksCleanup';
+import { linkAgySkills } from './engine/agyProfileSkills';
+import { linkCommonSkillsIntoCodex } from './engine/codexHomeSkills';
 import { toAgyPermissionRules } from '@shared/agyRules';
 import { AGY_USAGE_ARGS, AGY_USAGE_JSON_ARGS, readAgyUsage } from './usage/agyUsage';
 import type { AgyUsageSnapshot } from '@shared/usage';
@@ -983,6 +985,24 @@ function prepareAgyProfile(profileDir: string, mode: AgyProfileMode): void {
   const extra = toAgyPermissionRules(getSettingsStore().load().agyCommandRules);
   const content = agyProfileSettings({ mode, profileDir: profile, extra });
   writeAgyProfileSettings({ mkdir: (path) => mkdirSync(path, { recursive: true }), writeFile: (path, text) => writeFileSync(path, text, 'utf8') }, profile, content);
+  linkCommonSkillsForAgy(profile);
+}
+
+// Las skills comunes (la carpeta que comparten las cuentas de Claude) llegan a agy por un enlace en su carpeta de cuenta
+// (ver agyProfileSkills.ts). Sin ellas la pestaña sigue funcionando: un fallo se avisa y no impide lanzar.
+function linkCommonSkillsForAgy(profileDir: string): void {
+  const deps = {
+    links: linkService,
+    exists: existsSync,
+    mkdir: (path: string) => mkdirSync(path, { recursive: true }),
+    realpath: (path: string) => realpathSync(path),
+    log: (level: 'warn', message: string, data?: Record<string, unknown>) => mainLog(level, message, data),
+  };
+  try {
+    linkAgySkills(deps, profileDir, join(claudeUserDir(), 'skills'));
+  } catch (err) {
+    mainLog('warn', 'No se pudo enlazar la carpeta comun de skills en la carpeta de cuenta de agy', { profileDir, error: renderForLog(localizedFromError(err)) });
+  }
 }
 
 // --- Puente de instrucciones ---
@@ -1056,10 +1076,37 @@ function resolveCodexAccount(dir: string): CodexAccount | null {
   return { home: entry.home, apiKey: getProviderAccounts().apiKeyFor('codex', dir) };
 }
 
+// Lo que se resuelve al LANZAR codex: la cuenta y, antes de que arranque, sus skills comunes.
+function resolveCodexAccountForLaunch(dir: string): CodexAccount | null {
+  const account = resolveCodexAccount(dir);
+  if (account !== null) linkCommonSkillsForCodex(account.home);
+  return account;
+}
+
+// Las skills comunes (la carpeta que comparten las cuentas de Claude) llegan a cada cuenta de Codex de Mage con un enlace
+// por skill (ver codexHomeSkills.ts). El `~/.codex` por defecto no es de Mage y no se toca. Un fallo se avisa y no impide lanzar.
+function linkCommonSkillsForCodex(codexHome: string): void {
+  const deps = {
+    links: linkService,
+    exists: existsSync,
+    mkdir: (path: string) => mkdirSync(path, { recursive: true }),
+    realpath: (path: string) => realpathSync(path),
+    log: (level: 'warn', message: string, data?: Record<string, unknown>) => mainLog(level, message, data),
+    listSkillNames: (dir: string) => readdirSync(dir).filter((name) => existsSync(join(dir, name, 'SKILL.md'))),
+    readFile: (path: string) => (existsSync(path) ? readFileSync(path, 'utf8') : null),
+    writeFile: (path: string, text: string) => writeFileSync(path, text, 'utf8'),
+  };
+  try {
+    linkCommonSkillsIntoCodex(deps, codexHome, join(claudeUserDir(), 'skills'));
+  } catch (err) {
+    mainLog('warn', 'No se pudieron enlazar las skills comunes en la cuenta de Codex', { codexHome, error: renderForLog(localizedFromError(err)) });
+  }
+}
+
 function buildCodexAdapter(): CodexAdapter {
   return new CodexAdapter({
     spawnCommand: codexSpawn,
-    resolveAccount: resolveCodexAccount,
+    resolveAccount: resolveCodexAccountForLaunch,
     resolveInstructions: (cwd, codexHome) =>
       resolveBridge(instructionsFs, { cwd, claudeUserDir: claudeUserDir(), spec: codexBridgeSpec(codexHome ?? join(accountsHome(), '.codex')) }),
     codexConfig: {
