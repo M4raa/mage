@@ -41,7 +41,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { glob, mkdir, readFile, stat, writeFile } from 'node:fs/promises';
-import { homedir, tmpdir } from 'node:os';
+import { homedir } from 'node:os';
 import { accountsFetchFor, accountsHomeFrom, decideTestHome } from './os/testHome';
 import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path';
 import { isUnderCliScratchpad as isUnderCliScratchpadPure } from './files/cliScratchpad';
@@ -179,7 +179,7 @@ import { probeMcpStatuses } from './config/mcpStatusProbe';
 import { authenticateMcp } from './config/mcpAuthFlow';
 import { FAKE_AUTH_URL, spawnFakeMcpCli } from './config/mcpFakeCli';
 import type { ProviderModel } from '@shared/providers';
-import { AgyAdapter } from './engine/agyAdapter';
+import { AgyAdapter, type AgyInstructionsBridge } from './engine/agyAdapter';
 import { CodexAdapter, codexModelProviderFor, type CodexAccount } from './engine/codexAdapter';
 import { agyProfileLaunch, agyProfileSettings, writeAgyProfileSettings, type AgyProfileMode } from './engine/agyProfile';
 import { removeAgyProfileLinks } from './engine/agyProfileLinksCleanup';
@@ -299,6 +299,7 @@ import { ArtifactViewer, type WebSession } from './artifacts/artifactViewer';
 import { ARTIFACT_VIEWER_SESSION_ID } from '@shared/artifactLibrary';
 import { InstructionsService } from './instructions/instructionsService';
 import { agyBridgeSpec, agyBridgeText, claudeGlobalInstructions, codexBridgeSpec, resolveBridge, type BridgeFs, type BridgeSpec } from './instructions/instructionsBridge';
+import { placeAgyBridge, refreshAgyBridge, removeAgyBridgeOf, sweepAgyBridges, type AgyBridgeFolderDeps, type AgyBridgeFolderFs } from './instructions/agyBridgeFolder';
 import type { ImportFs } from './instructions/claudeImports';
 import { EffectiveSettingsService } from './config/effectiveSettingsService';
 import { ConversationIndexStore } from './state/conversationIndexStore';
@@ -1023,15 +1024,61 @@ function bridgeSpecFor(provider: string, accountDir: string): BridgeSpec | null 
   return null;
 }
 
-// GEMINI.md de una sesion de agy en una carpeta suya del temporal (nunca en el repo ni en el perfil). No se
-// barren: las limpia el SO con su temporal.
-function bridgeAgyInstructions(sessionId: string, cwd: string): string | null {
-  const text = agyBridgeText(instructionsFs, { cwd, claudeUserDir: claudeUserDir(), realHome: accountsHome() });
-  if (text === null) return null;
-  const dir = join(tmpdir(), 'mage-agy-instructions', sessionId.replace(/[^A-Za-z0-9-]/g, '_'));
-  mkdirSync(dir, { recursive: true });
-  writeFileSync(join(dir, 'GEMINI.md'), text, 'utf8');
-  return realpathSync.native(dir);
+// Carpetas del puente de instrucciones de agy, una por conversacion (ver agyBridgeFolder.ts): en userData, que es del
+// usuario y no la limpia el SO, nunca en el repo ni en la carpeta de cuenta.
+const AGY_INSTRUCTIONS_DIR = 'agy-instructions';
+
+const agyBridgeFolderFs: AgyBridgeFolderFs = {
+  readFile: (path) => (existsSync(path) ? readFileSync(path, 'utf8') : null),
+  writeFile: (path, text) => writeFileSync(path, text, 'utf8'),
+  mkdir: (path) => mkdirSync(path, { recursive: true }),
+  removeFile: (path) => rmSync(path, { force: true }),
+  removeDir: (path) => rmSync(path, { recursive: true, force: true }),
+  listDirs: (path) => (existsSync(path) ? readdirSync(path, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name) : []),
+};
+
+function agyBridgeFolderDeps(): AgyBridgeFolderDeps {
+  const index = getConversationIndexStore();
+  return {
+    root: join(app.getPath('userData'), AGY_INSTRUCTIONS_DIR),
+    fs: agyBridgeFolderFs,
+    bridgeText: (cwd) => agyBridgeText(instructionsFs, { cwd, claudeUserDir: claudeUserDir(), realHome: accountsHome() }),
+    keys: {
+      keyOf: (id) => index.agyBridgeOf(id),
+      record: (id, key) => index.recordAgyBridge(id, key),
+      forkParentOf: (id) => getRewindState().forkOf(id)?.parent ?? null,
+      entries: () => index.agyBridgeEntries(),
+    },
+    newKey: randomUUID,
+  };
+}
+
+const agyInstructionsBridge: AgyInstructionsBridge = {
+  place: (conversationId, cwd) => placeAgyBridge(agyBridgeFolderDeps(), conversationId, cwd),
+  refresh: (key, cwd) => { refreshAgyBridge(agyBridgeFolderDeps(), key, cwd); },
+  bind: (conversationId, key) => getConversationIndexStore().recordAgyBridge(conversationId, key),
+};
+
+// La carpeta del puente se va con su conversacion. Un fallo se avisa y no impide el borrado (la limpieza del arranque la
+// quitara: ya no tiene conversacion).
+function removeAgyBridgeOfConversation(conversationId: string): void {
+  try {
+    removeAgyBridgeOf(agyBridgeFolderDeps(), conversationId);
+  } catch (err) {
+    mainLog('warn', 'No se pudo borrar la carpeta del puente de instrucciones de agy', { conversationId, error: renderForLog(localizedFromError(err)) });
+  }
+}
+
+// Antes de cualquier sesion: fuera las carpetas del puente sin conversacion de agy que exista en los perfiles de Mage.
+function sweepAgyBridgesOnce(): void {
+  const conversationDirs = mageAgyConversationDirs();
+  const exists = (id: string): boolean => conversationDirs.some((dir) => existsSync(join(dir, `${id}.db`)));
+  try {
+    const removed = sweepAgyBridges(agyBridgeFolderDeps(), exists);
+    if (removed.length > 0) mainLog('info', 'Carpetas del puente de instrucciones de agy sin conversacion borradas', { count: removed.length });
+  } catch (err) {
+    mainLog('warn', 'No se pudieron revisar las carpetas del puente de instrucciones de agy', { error: renderForLog(localizedFromError(err)) });
+  }
 }
 
 function buildAgyAdapter(): AgyAdapter {
@@ -1052,7 +1099,7 @@ function buildAgyAdapter(): AgyAdapter {
     // Sin cuenta registrada, el perfil comun: las reglas de Mage nunca tocan el settings.json real.
     subscriptionProfileDir: () => join(app.getPath('userData'), AGY_SUBSCRIPTION_PROFILE),
     prepareProfile: prepareAgyProfile,
-    bridgeInstructions: bridgeAgyInstructions,
+    instructionsBridge: agyInstructionsBridge,
     commandRules: () => getSettingsStore().load().agyCommandRules,
     rememberAlwaysCommand: rememberAgyCommand,
   });
@@ -4035,8 +4082,10 @@ function registerTranscriptIpc2(deps: IpcDependencies): void {
     // Cada proveedor borra a su manera: Codex por su app-server (y primero los hijos de review), agy por su CLI y
     // Claude por los ficheros de su transcripcion.
     if (kind === 'codex') await deleteCodexConversation(codexDeletionDeps(), codexHomeOfThread({ accountDir: params.accountDir, threadId: params.sessionId }), params.sessionId);
-    else if (kind === 'agy') await deleteAgyConversation(agyDeletionDeps(), agyProfileFor(params.accountDir), agyExternalProfileOf(params.accountDir), params.sessionId);
-    else conversationAdminService.deleteConversation(params);
+    else if (kind === 'agy') {
+      await deleteAgyConversation(agyDeletionDeps(), agyProfileFor(params.accountDir), agyExternalProfileOf(params.accountDir), params.sessionId);
+      removeAgyBridgeOfConversation(params.sessionId);
+    } else conversationAdminService.deleteConversation(params);
     removeLightCopyTranscript({ lightCopyOf: (id) => getConversationIndexStore().lightCopyOf(id), lightCopiesDir: lightCopiesDir(), removeFile: (path) => rmSync(path, { force: true }), log: (level, message) => mainLog(level, message) }, params.sessionId);
     forgetDeletedConversation({ index: getConversationIndexStore(), prCatalog: getPrCatalogStore(), thinking: getThinkingStore(), rewindState: getRewindState() }, params.sessionId);
   });
@@ -5344,11 +5393,12 @@ function mageCodexRepairTargets(): CodexRepairTarget[] {
 }
 
 // Lo que las sesiones necesitan con ventana y sin ella antes de la primera: el latido de los bloqueos, las claves de
-// proveedor antiguas en la bóveda, la caché antigua de artifacts y los enlaces antiguos de agy fuera, y los MCP
-// compartidos importados.
+// proveedor antiguas en la bóveda, la caché antigua de artifacts, los enlaces antiguos de agy y las carpetas del puente sin
+// conversación fuera, y los MCP compartidos importados.
 function prepareSessionServices(): void {
   movePrivateConversationsOnce();
   removeAgyProfileLinksOnce();
+  sweepAgyBridgesOnce();
   repairMigratedAgyDbsInBackground();
   repairMigratedCodexRolloutsInBackground();
   startConversationLockHeartbeat();
