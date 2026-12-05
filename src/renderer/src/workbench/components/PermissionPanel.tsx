@@ -8,6 +8,8 @@ import type { PermissionRule, SettingsOrigin } from '@shared/ipc';
 import type { PermissionView } from '../types';
 import { useT } from '../../i18n/uiLanguage';
 import { describeError } from '../describeError';
+import { defaultModeOf, effectiveCodexMode, permissionModeDescriptionFor, permissionModeLabelFor } from '../stepSliderModel';
+import { CODEX_PROVIDER_ID } from '@shared/providers';
 
 // Tiene dos trabajos: (1) el detalle de la petición pendiente, el diff completo de lo que se va a escribir, que abre
 // «Más información» de la tarjeta del chat (la tarjeta decide, el panel explica); (2) los permisos configurados de
@@ -29,21 +31,6 @@ const EFFECT_SKIN = {
   ask: { label: 'chat.permissions.effect.ask', clase: 'text-mg-warn-text' },
   allow: { label: 'chat.permissions.effect.allow', clase: 'text-mg-diff-add' },
 } as const satisfies Readonly<Record<PermissionRule['effect'], { readonly label: string; readonly clase: string }>>;
-
-const MODE_LABEL = {
-  default: 'chat.permissions.mode.default',
-  acceptEdits: 'chat.permissions.mode.acceptEdits',
-  plan: 'chat.permissions.mode.plan',
-  auto: 'chat.permissions.mode.auto',
-  bypassPermissions: 'chat.permissions.mode.bypassPermissions',
-} as const;
-
-type ModeLabelKey = (typeof MODE_LABEL)[keyof typeof MODE_LABEL];
-
-// Etiqueta de un modo de permiso; uno que Mage no conoce se pinta con su nombre crudo.
-function modeLabelKey(mode: string): ModeLabelKey | undefined {
-  return Object.hasOwn(MODE_LABEL, mode) ? MODE_LABEL[mode as keyof typeof MODE_LABEL] : undefined;
-}
 
 export function PermissionPanel(): React.JSX.Element {
   // La pestaña de ESTE panel, no la activa: con el centro dividido, el inspector de la derecha describe
@@ -96,7 +83,7 @@ export function PermissionPanel(): React.JSX.Element {
           cwd={tab.cwd}
           accountDir={tab.resolvedConfigDir ?? tab.accountId}
           provider={tab.provider}
-          permissionMode={tab.permissionMode ?? 'default'}
+          permissionMode={tab.provider === CODEX_PROVIDER_ID ? effectiveCodexMode(tab.permissionMode) : (tab.permissionMode ?? defaultModeOf(tab.provider))}
           alwaysAllowTools={tab.alwaysAllowTools ?? []}
           onRevoke={(toolName) => revoke(tab.id, toolName)}
         />
@@ -146,7 +133,8 @@ function ConfiguredPermissions({
   const [rules, setRules] = useState<readonly PermissionRule[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const t = useT();
-  const modeKey = modeLabelKey(permissionMode);
+  // El modo con el nombre y la explicación de su proveedor (`auto` no es lo mismo en Claude que en agy).
+  const modeDescription = permissionModeDescriptionFor(provider, permissionMode);
 
   // Se leen al abrir el panel y al cambiar de conversacion. No hay refresco automatico: son ficheros
   // que cambian a mano, y sondearlos seria I/O constante para un dato casi inmovil — por eso hay boton.
@@ -173,7 +161,8 @@ function ConfiguredPermissions({
       {provider !== 'claude' && <p className="text-ui-md text-mg-muted">{t('chat.permissions.otherProvider', { provider })}</p>}
       <section className="flex flex-col gap-[5px]">
         <h3 className="text-ui-xs font-medium text-mg-ter">{t('chat.permissions.mode.title')}</h3>
-        <p className="text-ui-lg leading-[1.5] text-mg-body2">{modeKey === undefined ? permissionMode : t(modeKey)}</p>
+        <p data-permission-mode-name="true" className="text-ui-lg leading-[1.5] text-mg-body2">{permissionModeLabelFor(provider, permissionMode)}</p>
+        {modeDescription !== null && <p data-permission-mode-description="true" className="text-ui-md leading-[1.5] text-mg-body2">{modeDescription}</p>}
         <p className="text-ui-sm text-mg-muted">{t('chat.permissions.mode.hint')}</p>
       </section>
 

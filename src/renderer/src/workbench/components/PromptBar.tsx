@@ -35,7 +35,7 @@ import { notify } from '../notificationStore';
 import { displayTitle } from '../conversationTitle';
 import { Dropdown, type DropdownOption } from './Dropdown';
 import { ModelMenu } from './ModelMenu';
-import { CODEX_DEFAULT_PROFILE, CODEX_WRITE_PROFILE, agyPermissionSteps, codexPermissionSteps, defaultModeOf, effectiveCodexMode, effortSteps, permissionModeLabel, permissionStepsFor } from '../stepSliderModel';
+import { CODEX_DEFAULT_PROFILE, CODEX_WRITE_PROFILE, agyPermissionStepsFor, codexPermissionSteps, defaultModeOf, effectiveCodexMode, effortSteps, permissionModeLabelFor, permissionStepsFor, stepOptions, type SliderStep } from '../stepSliderModel';
 import { usePaneTabId } from '../paneContext';
 import { renderLocalized, type LocalizedText } from '@shared/i18n/localizedText';
 import { t as translate, useT } from '../../i18n/uiLanguage';
@@ -100,11 +100,11 @@ function permissionChipSkin(mode: string): string {
   return 'border-mg-warn-border bg-mg-warn-bg text-mg-warn-text';
 }
 
-// Opciones del selector de modo: los pasos del CLI y, si el modo actual no es uno de ellos (`dontAsk`), él también, para
-// que el disparador diga su nombre y no el identificador crudo.
-function permissionOptions(steps: readonly { readonly value: string; readonly label: string }[], current: string): readonly DropdownOption[] {
-  const options = steps.map((step) => ({ value: step.value, label: step.label }));
-  return steps.some((step) => step.value === current) ? options : [...options, { value: current, label: permissionModeLabel(current) }];
+// Opciones del selector de modo: los pasos del CLI, cada uno con la explicación de su proveedor, y, si el modo actual no
+// es uno de ellos (`dontAsk`), él también, para que el disparador diga su nombre y no el identificador crudo.
+function permissionOptions(steps: readonly SliderStep[], current: string, provider: string): readonly DropdownOption[] {
+  const options = stepOptions(steps);
+  return steps.some((step) => step.value === current) ? options : [...options, { value: current, label: permissionModeLabelFor(provider, current) }];
 }
 
 // Lee un `File` a base64 sin el prefijo `data:`. La validación de tipo y tamaño la hace el módulo puro; aquí solo
@@ -316,12 +316,14 @@ export function PromptBar({ fileDropRef }: PromptBarProps = {}): React.JSX.Eleme
   // Runtime propio de Mage: los cinco modos de Mage, sin CLI que sondear.
   const isRuntime = activeTab !== undefined && runsOnMageRuntime(activeTab.provider);
   const cliModes = useWorkbenchStore((s) => s.permissionModes);
-  // Los pasos salen de lo que expone el CLI; sin respuesta, la lista fija de Mage.
+  const agyModes = useWorkbenchStore((s) => s.agyPermissionModes);
+  // Los pasos salen de lo que expone el CLI (agy, de su `session/new`), con el nombre y la explicación de cada
+  // proveedor; sin respuesta, la lista fija de Mage.
   const modeSteps = useMemo(() => {
     if (isCodex) return codexPermissionSteps(cliModes?.codex ?? null);
-    if (isAgy) return agyPermissionSteps;
+    if (isAgy) return agyPermissionStepsFor(agyModes);
     return permissionStepsFor(isRuntime ? null : (cliModes?.claude ?? null));
-  }, [isCodex, isAgy, isRuntime, cliModes]);
+  }, [isCodex, isAgy, isRuntime, cliModes, agyModes]);
   const permissionMode: string = isCodex ? effectiveCodexMode(activeTab?.permissionMode) : (activeTab?.permissionMode ?? defaultModeOf(providerId));
   const effort = activeTab?.effort ?? '';
   const selectedModel = modelOptions.find((option) => option.id === activeModel);
@@ -1038,8 +1040,8 @@ export function PromptBar({ fileDropRef }: PromptBarProps = {}): React.JSX.Eleme
             <Dropdown
               value={permissionMode}
               onChange={(mode) => modeSteps.some((step) => step.value === mode) && setActivePermissionMode(mode)}
-              options={permissionOptions(modeSteps, permissionMode)}
-              ariaLabel={t('prompt.permission.ariaLabel', { mode: permissionModeLabel(permissionMode) })}
+              options={permissionOptions(modeSteps, permissionMode, providerId)}
+              ariaLabel={t('prompt.permission.ariaLabel', { mode: permissionModeLabelFor(providerId, permissionMode) })}
               tip={isRuntime && permissionMode === 'auto' ? `${t('prompt.permission.tip')} ${t('prompt.providers.runtimeAutoModeNote')}` : t('prompt.permission.tip')}
               triggerClassName={permissionChipSkin(permissionMode)}
               triggerData={{ 'data-permission-mode': permissionMode }}

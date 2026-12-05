@@ -33,7 +33,7 @@ Plugins y hooks de Codex y agy (`src/main/capabilities/provider/`, solo lectura)
 - `providerCapabilitiesIpc.ts` — frontera IPC (`capabilities:providerPlugins` y `capabilities:providerHooks`); los tipos compartidos están en `src/shared/providerCapabilities.ts` y el cableado de `main`, en `registerProviderCapabilitiesIpcFromMain` (`src/main/index.ts`).
 
 Instrucciones, memoria y menciones:
-- `src/main/instructions/instructionsService.ts` — lee el `CLAUDE.md` de proyecto y de usuario para el Inspector (y, en una cuenta alternativa de Claude, el global de la principal).
+- `src/main/instructions/instructionsService.ts` — lee el `CLAUDE.md` de usuario y de proyecto para el Inspector, en el orden en que los carga el CLI (y, en una cuenta alternativa de Claude, antes el global de la principal).
 - `src/main/instructions/instructionsBridge.ts` — decide qué `CLAUDE.md` se «puentea» a Codex (AGENTS.md) y agy (GEMINI.md), y qué global se añade a Claude con una cuenta alternativa.
 - `src/main/instructions/claudeImports.ts` — resuelve los `@imports` de ese `CLAUDE.md` global como los resuelve el CLI.
 - `src/main/memory/memoryService.ts` — lee los `.md` de la memoria de un proyecto.
@@ -75,10 +75,15 @@ una skill desde las raíces conocidas y `uninstallSkill` borra las propias o las
 
 **Plugins y hooks por proveedor.** Los formatos de Claude, Codex y agy no son compatibles, así que cada proveedor enseña SOLO lo suyo, en su formato, y Mage no copia ni traduce nada entre ellos ni instala, activa o quita nada de Codex o agy (la sección dice con qué comando se gestionan). Claude sigue como siempre (`capabilitiesOverview`, `installed_plugins.json`, `settings.json`). Para una cuenta de Codex o agy, `ProviderCapabilitiesService` hace dos cosas: `plugins` lanza `plugin list --json` con el entorno saneado y SIN ninguna clave (`plugin list` no habla con un modelo) y `hooks` lee el `hooks.json` del proveedor. Cada proveedor se lanza con SU carpeta: Codex con el `CODEX_HOME` de la cuenta (`runNativeCommand`, el mismo que los comandos nativos) y agy con el perfil de la cuenta como `USERPROFILE`, que es como agy resuelve su casa, y el `HOME` real para que git encuentre su configuración. En Ajustes, Plugins y la pestaña Hooks de «Hooks y permisos» pintan un grupo por proveedor (`ProviderCapabilityGroups.tsx`): con «Todos» salen uno debajo de otro, con el filtro por proveedor ([interfaz-paneles.md](interfaz-paneles.md)) sale solo el elegido y con «Otros», el aviso de que no hay nada.
 
-**Instrucciones y puente.** `InstructionsService` › `read` devuelve siempre dos ficheros. Para Claude, proyecto
-primero y usuario después. Para una pestaña de Codex o agy delega en `instructionsBridge` › `inspectBridge`, el mismo
-cálculo que usa el lanzamiento, para que el Inspector diga lo que el agente recibe de verdad, y ahí el orden es el
-contrario: **el global primero y el del proyecto después**. El CLI aplica lo último ante un conflicto, y entre una
+**Instrucciones y puente.** `InstructionsService` › `read` devuelve siempre dos ficheros, en el orden en que llegan
+al agente. Para Claude es el orden en que los carga el CLI (medido en 2.1.333 con `spike/claude-instructions-order-spike.mjs`,
+contra el servidor Messages falso y una cuenta por clave de prueba): primero el `--append-system-prompt` de Mage, que va
+en el prompt de sistema; después, ya en los mensajes, el `CLAUDE.md` de la carpeta de cuenta, los de las carpetas padre
+del proyecto, el del proyecto, el de `<proyecto>/.claude/` y el `CLAUDE.local.md`. El Inspector enseña de esos el global
+de la principal (solo en una cuenta alternativa, ver abajo), el de la cuenta y el del proyecto, en ese orden; los demás
+no los lee. Para una pestaña de Codex o agy delega en `instructionsBridge` › `inspectBridge`, el mismo
+cálculo que usa el lanzamiento, para que el Inspector diga lo que el agente recibe de verdad, y ahí el orden es
+también **el global primero y el del proyecto después**. El CLI aplica lo último ante un conflicto, y entre una
 instrucción global y otra del proyecto debe ganar la del proyecto (más específica), como en Claude. En el
 lanzamiento, `src/main/index.ts` (`bridgeAgyInstructions`) escribe un `GEMINI.md` por sesión en una carpeta del
 temporal que se pasa a agy con `--add-dir` (su texto lo compone `agyBridgeText`: los `GEMINI.md`/`AGENTS.md` globales
@@ -92,7 +97,7 @@ existe, hace que no se puentee el `CLAUDE.md` del proyecto. `codexAdapter` mete 
 cuenta (`CLAUDE_CONFIG_DIR`): en una cuenta alternativa, el global de la principal (`~/.claude/CLAUDE.md`) no
 llega. `instructionsBridge` › `claudeGlobalInstructions` lo calcula (principal → nada; alternativa, con o sin
 `CLAUDE.md` propio → el global; sin global o vacío → nada) y `claudeAdapter` lo antepone al
-`--append-system-prompt`. El Inspector lo enseña como tercer fichero (`scope: 'global'`) con la misma decisión
+`--append-system-prompt`. El Inspector lo enseña como primer fichero (`scope: 'global'`) con la misma decisión
 (`claudeGlobalSource`). Mage no escribe en ninguna carpeta de cuenta.
 
 **Menciones.** `fileIndex` › `search` lista los ficheros de la carpeta (git, o recorrido si no hay repo), los

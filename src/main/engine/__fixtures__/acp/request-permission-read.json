@@ -1,0 +1,23 @@
+{
+  "jsonrpc": "2.0",
+  "id": "3",
+  "method": "session/request_permission",
+  "params": {
+    "sessionId": "sess-0001-redacted",
+    "toolCall": {
+      "sessionUpdate": "tool_call",
+      "toolCallId": "call_0003",
+      "name": "read_file",
+      "args": { "Path": "C:\\Users\\u\\AppData\\Roaming\\mage\\agy-accounts\\gemini\\.agents\\skills\\sonda\\SKILL.md" },
+      "status": "pending",
+      "kind": "read",
+      "title": "File ../../../../../u/AppData/Roaming/mage/agy-accounts/gemini/.agents/skills/sonda/SKILL.md",
+      "locations": [{ "path": "C:/Users/u/AppData/Roaming/mage/agy-accounts/gemini/.agents/skills/sonda/SKILL.md" }],
+      "rawInput": { "Path": "C:\\Users\\u\\AppData\\Roaming\\mage\\agy-accounts\\gemini\\.agents\\skills\\sonda\\SKILL.md" }
+    },
+    "options": [
+      { "optionId": "allow", "name": "Allow", "kind": "allow_once" },
+      { "optionId": "deny", "name": "Deny", "kind": "reject_once" }
+    ]
+  }
+}

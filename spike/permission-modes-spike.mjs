@@ -108,8 +108,13 @@ async function probeCodex() {
   guard.close();
   sink.close();
   console.log(`codex:  ${profiles === null ? 'SIN LISTA' : profiles.map((p) => `${p.id}${p.allowed ? '' : ' (no permitido)'}`).join(', ')} (intentos de salida fuera de loopback: ${guard.attempts.length})`);
+  // Cada perfil entero: el nombre y la descripción que da Codex son los que enseña Mage.
+  if (profiles !== null) for (const profile of profiles) console.log(`        ${JSON.stringify(profile)}`);
 }
 
-probeClaude();
-probeAgy();
+// `--codex` mide solo Codex (el único que lleva la guarda de red).
+if (!process.argv.includes('--codex')) {
+  probeClaude();
+  probeAgy();
+}
 await probeCodex();

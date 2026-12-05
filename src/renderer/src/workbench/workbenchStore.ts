@@ -230,6 +230,8 @@ export interface WorkbenchState extends PrState, PrActions, PrPanelStoreState, P
   readonly settings: AppSettings;
   // Modos de permiso que expone cada CLI; null hasta leerlos (o si no contestan).
   readonly permissionModes: PermissionModesByProviderView | null;
+  // Modos que ofrece agy en esta máquina (los dice el `session_init` de una pestaña de agy); null hasta que arranque una.
+  readonly agyPermissionModes: readonly string[] | null;
   // Cada incremento pide foco para el input del prompt. Un contador y no un booleano: no hay que «consumir» el flag.
   promptFocusToken: number;
   // Punto de un documento al que el usuario pidió ir desde una referencia del chat: el panel Ficheros lo consume y lo limpia.
@@ -1668,6 +1670,7 @@ export function createWorkbenchStore(mage: MageClient) {
     providerUsageByChat: {},
     lastTurnUsageByChat: {},
     permissionModes: null,
+    agyPermissionModes: null,
     status: null,
 
     blocksByChat: {},
@@ -3319,6 +3322,8 @@ export function createWorkbenchStore(mage: MageClient) {
       // El id de conversación de Codex/agy se conoce al arrancar: se persiste para poder reabrir la conversación.
       // Y sus preferencias: main ya liga la sesión a la conversación, así que lo elegido antes del arranque deja de
       // estar bajo el id de sesión de Mage y queda en la conversación que se reabrirá.
+      // Los modos que ofrece agy (sin `auto` donde no funciona su sandbox): los selectores de modo de agy ofrecen esos.
+      if (event.kind === 'session_init' && tab?.provider === AGY_PROVIDER_ID && event.permissionModes !== undefined) set({ agyPermissionModes: event.permissionModes });
       if (event.kind === 'session_init' && tab !== undefined && ownsConversation(tab.provider)) {
         schedulePersist(mage, get);
         persistConversationPrefs(mage, get(), tab.id);

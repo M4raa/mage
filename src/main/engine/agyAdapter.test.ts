@@ -382,6 +382,30 @@ describe('AgyAdapter: handshake y sesion', () => {
     expect(byMethod(settings, 'session/set_mode')?.params).toEqual({ sessionId: 'sess-1', modeId: 'accept-edits' });
   });
 
+  // Los modos que ofrece agy (los de `session/new`) viajan en el `session_init`: la pestaña ofrece esos y no otros.
+  it('normalize_sessionNewResponse_sessionInitLlevaLosModosDeAgy', () => {
+    const local = new AgyAdapter(deps);
+    const open = initialized(local);
+
+    const [init] = respond(local, open.id, { sessionId: 'sess-1', ...SESSION_SETUP });
+
+    expect(init).toMatchObject({ kind: 'session_init', permissionModes: ['default', 'acceptEdits', 'auto', 'plan'] });
+  });
+
+  // Un modo guardado que agy no ofrece aquí (`auto` sin sandbox de terminal) no se manda a ciegas: arranca en el que
+  // pregunta, y agy lo dice con su `current_mode_update`.
+  it('normalize_modoGuardadoQueAgyNoOfrece_aplicaDefault', () => {
+    const local = new AgyAdapter(deps);
+    const open = initialized(local, { ...launch, permissionMode: 'auto' });
+    const setup = SESSION_SETUP as { readonly modes: { readonly availableModes: readonly Record<string, unknown>[] } };
+    const modes = { ...setup.modes, availableModes: setup.modes.availableModes.filter((mode) => mode.id !== 'auto') };
+
+    const [init] = respond(local, open.id, { sessionId: 'sess-1', ...SESSION_SETUP, modes });
+
+    expect(init).toMatchObject({ kind: 'session_init', permissionModes: ['default', 'acceptEdits', 'plan'] });
+    expect(byMethod(sent(local), 'session/set_mode')?.params).toEqual({ sessionId: 'sess-1', modeId: 'default' });
+  });
+
   // Sin modo elegido la pestaña arranca en el modo que pregunta.
   it('normalize_sessionNewSinModo_aplicaModoDefault', () => {
     const local = new AgyAdapter(deps);
@@ -639,10 +663,10 @@ describe('AgyAdapter: mensajes y turnos', () => {
 });
 
 describe('AgyAdapter: permisos', () => {
-  it('normalize_permissionRequest_emitsCardWithSessionScopeOnly', () => {
+  it('normalize_permissionRequest_emitsCardWithSessionAndAlwaysScopes', () => {
     const event = withPendingPermission(readyAdapter());
 
-    expect(event.request).toMatchObject({ requestId: 'agy-1', toolName: 'Bash', input: { command: 'echo mage-acp-ok' }, allowScopes: ['session'] });
+    expect(event.request).toMatchObject({ requestId: 'agy-1', toolName: 'Bash', input: { command: 'echo mage-acp-ok' }, allowScopes: ['session', 'always'] });
   });
 
   it('encodePermissionResponse_allow_respondsAllowOnceToRawStringId', () => {
@@ -677,11 +701,65 @@ describe('AgyAdapter: permisos', () => {
     expect(other[0]).toMatchObject({ kind: 'permission_request', request: { requestId: 'agy-3' } });
   });
 
-  it('encodePermissionResponse_alwaysScope_throws', () => {
-    const local = readyAdapter();
+  // «Siempre»: `allow_once` hacia agy, la linea exacta a los «Comandos de agy» (lo guarda main) y, en este proceso, la
+  // misma linea se contesta sola.
+  it('encodePermissionResponse_alwaysScope_allowsOnceRemembersCommandAndAutoAllowsIt', () => {
+    const remember = vi.fn();
+    const local = readyAdapter({ rememberAlwaysCommand: remember });
     const { request } = withPendingPermission(local);
 
-    expect(() => local.encodePermissionResponse({ requestId: request.requestId, toolUseId: request.toolUseId }, { behavior: 'allow', scope: 'always' })).toThrow(/siempre/);
+    const response = local.encodePermissionResponse({ requestId: request.requestId, toolUseId: request.toolUseId }, { behavior: 'allow', scope: 'always' });
+    const again = local.normalize({ ...EXECUTE_PERMISSION, id: '2' });
+    const other = local.normalize({ ...EXECUTE_PERMISSION, id: '3', params: otherCommand('echo distinto') });
+
+    expect(response).toEqual({ jsonrpc: '2.0', id: '1', result: { outcome: { outcome: 'selected', optionId: 'allow' } } });
+    expect(remember).toHaveBeenCalledExactlyOnceWith('echo mage-acp-ok');
+    expect(again).toEqual([]);
+    expect(other[0]).toMatchObject({ kind: 'permission_request', request: { requestId: 'agy-3' } });
+  });
+
+  // Main decide los alcances: pedir «siempre» para una peticion que no lo ofrece lanza y no pierde la peticion.
+  it('encodePermissionResponse_alwaysScopeNotOffered_throwsAndKeepsRequest', () => {
+    const remember = vi.fn();
+    const local = readyAdapter({ rememberAlwaysCommand: remember });
+    const [event] = local.normalize(executePermission('5', { title: 'Run command' }));
+    if (event?.kind !== 'permission_request') throw new Error(`se esperaba permission_request, llego ${JSON.stringify(event)}`);
+    const ref = { requestId: event.request.requestId, toolUseId: event.request.toolUseId };
+
+    expect(() => local.encodePermissionResponse(ref, { behavior: 'allow', scope: 'always' })).toThrow(/siempre/i);
+    expect(remember).not.toHaveBeenCalled();
+    expect(local.encodePermissionResponse(ref, { behavior: 'allow' })).toMatchObject({ id: '5' });
+  });
+
+  // Lo guardado en los «Comandos de agy» lo aplica Mage, tambien en un proceso nuevo (agy 1.5.25 por ACP no aplica las
+  // reglas del settings.json del perfil, medido): permitido -> `allow_once`; denegado -> `reject_once`; sin tarjeta.
+  it('normalize_commandInSavedRules_answersAloneAllowOrDeny', () => {
+    const local = readyAdapter({ commandRules: () => ({ allow: ['echo mage-acp-ok'], deny: ['echo prohibido'] }) });
+
+    const allowed = local.normalize({ ...EXECUTE_PERMISSION, id: '2' });
+    const denied = local.normalize({ ...EXECUTE_PERMISSION, id: '3', params: otherCommand('echo prohibido') });
+    const asked = local.normalize({ ...EXECUTE_PERMISSION, id: '4', params: otherCommand('echo mage-acp-ok --mas') });
+
+    expect(allowed).toEqual([]);
+    expect(denied).toEqual([]);
+    expect(sent(local)).toEqual([
+      { jsonrpc: '2.0', id: '2', result: { outcome: { outcome: 'selected', optionId: 'allow' } } },
+      { jsonrpc: '2.0', id: '3', result: { outcome: { outcome: 'selected', optionId: 'deny' } } },
+    ]);
+    expect(asked[0]).toMatchObject({ kind: 'permission_request', request: { input: { command: 'echo mage-acp-ok --mas' } } });
+  });
+
+  // Las reglas se leen en cada peticion: una que se guardo desde otra pestaña vale ya en esta.
+  it('normalize_savedRulesChange_appliesNewRulesWithoutRelaunch', () => {
+    let rules = { allow: [] as string[], deny: [] as string[] };
+    const local = readyAdapter({ commandRules: () => rules });
+    const first = local.normalize({ ...EXECUTE_PERMISSION, id: '2' });
+    rules = { allow: ['echo mage-acp-ok'], deny: [] };
+
+    const second = local.normalize({ ...EXECUTE_PERMISSION, id: '3' });
+
+    expect(first[0]).toMatchObject({ kind: 'permission_request' });
+    expect(second).toEqual([]);
   });
 
   it('encodePermissionResponse_optionsWithApiKeyAndNoAllow_errorDoesNotContainKey', () => {
@@ -699,7 +777,7 @@ describe('AgyAdapter: permisos', () => {
   it('normalize_executeCommandOnlyInRawInput_cardWithCommandAndSessionScope', () => {
     const [event] = readyAdapter().normalize(executePermission('5', { rawInput: { command: 'echo hola' } }));
 
-    expect(event).toMatchObject({ kind: 'permission_request', request: { toolName: 'Bash', input: { command: 'echo hola' }, allowScopes: ['session'] } });
+    expect(event).toMatchObject({ kind: 'permission_request', request: { toolName: 'Bash', input: { command: 'echo hola' }, allowScopes: ['session', 'always'] } });
   });
 
   it('normalize_executeCommandLineInRawInput_winsOverRawCommand', () => {
@@ -919,6 +997,62 @@ describe('AgyAdapter: puente de instrucciones', () => {
 
     expect(bridge).not.toHaveBeenCalled();
     expect(plan.args).toEqual(['acp']);
+  });
+});
+
+// Las skills que Mage copia en la carpeta de cuenta se leen sin preguntar. agy 1.5.25 por ACP no aplica la regla
+// `read_file(<carpeta>)` del settings.json del perfil (medido: pide permiso para el SKILL.md y para cada auxiliar).
+describe('AgyAdapter — lectura de las skills copiadas', () => {
+  const PROFILE = join(process.cwd(), 'perfil-agy');
+  const subscription: AgyAdapterDeps = { resolveSubscriptionAccount: () => ({ profileDir: PROFILE }), hasSubscriptionLogin: () => true };
+  const READ = fixture('request-permission-read');
+
+  function readPermission(id: string, path: string, kind = 'read'): Record<string, unknown> {
+    const params = READ.params ?? {};
+    const toolCall = params.toolCall as Record<string, unknown>;
+    return { ...READ, id, params: { ...params, toolCall: { ...toolCall, toolCallId: `call_${id}`, kind, args: { Path: path }, rawInput: { Path: path }, locations: [{ path }] } } };
+  }
+
+  it('normalize_readInsideSkillCopies_autoAllowsOnceWithoutCard', () => {
+    const local = readyAdapter(subscription);
+
+    const events = local.normalize(readPermission('3', join(PROFILE, '.agents', 'skills', 'sonda', 'datos', 'palabra.txt')));
+
+    expect(events).toEqual([]);
+    expect(sent(local)).toEqual([{ jsonrpc: '2.0', id: '3', result: { outcome: { outcome: 'selected', optionId: 'allow' } } }]);
+  });
+
+  it('normalize_readOutsideSkillCopies_showsCard', () => {
+    const local = readyAdapter(subscription);
+
+    const [event] = local.normalize(readPermission('3', join(PROFILE, '.gemini', 'antigravity-cli', 'antigravity-oauth-token')));
+
+    expect(event).toMatchObject({ kind: 'permission_request', request: { toolName: 'Read' } });
+    expect(sent(local)).toEqual([]);
+  });
+
+  it('normalize_readEscapingSkillCopiesWithDotDot_showsCard', () => {
+    const local = readyAdapter(subscription);
+
+    const [event] = local.normalize(readPermission('3', `${join(PROFILE, '.agents', 'skills')}${'\\..'.repeat(2)}\\secreto.txt`));
+
+    expect(event).toMatchObject({ kind: 'permission_request' });
+  });
+
+  it('normalize_editInsideSkillCopies_showsCard', () => {
+    const local = readyAdapter(subscription);
+
+    const [event] = local.normalize(readPermission('3', join(PROFILE, '.agents', 'skills', 'sonda', 'SKILL.md'), 'edit'));
+
+    expect(event).toMatchObject({ kind: 'permission_request' });
+  });
+
+  it('normalize_readWithoutAccountFolder_showsCard', () => {
+    const local = readyAdapter();
+
+    const [event] = local.normalize(readPermission('3', join(PROFILE, '.agents', 'skills', 'sonda', 'SKILL.md')));
+
+    expect(event).toMatchObject({ kind: 'permission_request' });
   });
 });
 

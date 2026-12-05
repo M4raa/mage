@@ -28,16 +28,19 @@ export interface InstructionsDeps {
 export class InstructionsService {
   constructor(private readonly deps: InstructionsDeps) {}
 
-  // Los dos ficheros, siempre en el mismo orden (proyecto primero; con puente, Codex y agy, el global primero). `content: null` = no existe, que NO
-  // es un error: la mayoria de los proyectos no tienen `CLAUDE.md`. Un fichero VACIO devuelve `''`, que
-  // es distinto (existe y esta vacio) — la misma distincion que ya paga el compare-and-swap.
+  // Los ficheros en el orden en que llegan al agente. En Claude, el que carga el CLI (medido en 2.1.333,
+  // spike/claude-instructions-order-spike.mjs): primero el `--append-system-prompt` de Mage (va en el prompt de sistema;
+  // aqui, el global de la principal), despues el CLAUDE.md de la carpeta de cuenta y por ultimo el del proyecto. Con
+  // puente (Codex y agy), el orden del documento puenteado: global primero. `content: null` = no existe, que NO es un
+  // error: la mayoria de los proyectos no tienen `CLAUDE.md`. Un fichero VACIO devuelve `''`, que es distinto (existe y
+  // esta vacio) — la misma distincion que ya paga el compare-and-swap.
   read(params: { readonly cwd: string; readonly accountDir: string; readonly provider?: string }): readonly InstructionsFile[] {
     const spec = params.provider === undefined ? null : (this.deps.bridgeSpecFor?.(params.provider, params.accountDir) ?? null);
     if (spec !== null && this.deps.claudeUserDir !== undefined) return this.readBridged(params.cwd, this.deps.claudeUserDir, spec);
     return [
-      this.readOne('project', join(params.cwd, 'CLAUDE.md')),
-      this.readOne('user', join(params.accountDir, 'CLAUDE.md')),
       ...this.readGlobalOfMainAccount(params),
+      this.readOne('user', join(params.accountDir, 'CLAUDE.md')),
+      this.readOne('project', join(params.cwd, 'CLAUDE.md')),
     ];
   }
 

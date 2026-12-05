@@ -1,3 +1,4 @@
+import { AGY_PROVIDER_ID } from '@shared/providers';
 import { isPermissionSending, useWorkbenchStore } from '../workbenchStore';
 import type { PermissionDecision, PermissionScope } from '@shared/events';
 import { usePaneTabId } from '../paneContext';
@@ -49,6 +50,8 @@ export function PermissionDecisionButtons({
   const ownRequestId = requestId ?? headRequestId;
   const alwaysOpen = useWorkbenchStore((s) => ownRequestId !== undefined && s.alwaysPromptByChat[tabId] === ownRequestId);
   const account = useWorkbenchStore((s) => s.tabs.find((tab) => tab.id === tabId)?.accountAlias ?? '');
+  // En agy «siempre» no va a los ajustes de la cuenta: Mage lo guarda en sus «Comandos de agy», comunes a todas.
+  const isAgy = useWorkbenchStore((s) => s.tabs.find((tab) => tab.id === tabId)?.provider === AGY_PROVIDER_ID);
   const requestAlways = useWorkbenchStore((s) => s.requestAlwaysAllow);
   const confirmAlways = useWorkbenchStore((s) => s.confirmAlwaysAllow);
   const cancelAlways = useWorkbenchStore((s) => s.cancelAlwaysAllow);
@@ -69,7 +72,13 @@ export function PermissionDecisionButtons({
         </Option>
       )}
       {allowScopes.includes('always') && (
-        <Option shortcut={keys.allowAlways} label={t('i3.permission.allowAlwaysAria', { rule: shownRule })} compact={compact} disabled={sending} onClick={() => requestAlways(tabId, ownRequestId)}>
+        <Option
+          shortcut={keys.allowAlways}
+          label={isAgy ? t('i3.permission.allowAlwaysAriaAgy', { rule: shownRule }) : t('i3.permission.allowAlwaysAria', { rule: shownRule })}
+          compact={compact}
+          disabled={sending}
+          onClick={() => requestAlways(tabId, ownRequestId)}
+        >
           {t('i3.permission.allowAlways')}
         </Option>
       )}
@@ -85,7 +94,7 @@ export function PermissionDecisionButtons({
       </Option>
       {alwaysOpen && (
         <div role="alert" data-permission-always-warning="true" className="basis-full rounded-mg-ctl border border-mg-danger bg-mg-block p-[8px_10px] text-ui-lg leading-[1.5] text-mg-body2">
-          <p>{t('i3.permission.alwaysWarning', { rule: shownRule, account })}</p>
+          <p>{isAgy ? t('i3.permission.alwaysWarningAgy', { rule: shownRule }) : t('i3.permission.alwaysWarning', { rule: shownRule, account })}</p>
           <div className="mt-[6px] flex flex-wrap items-center gap-[6px]">
             <button type="button" data-permission-always-confirm="true" disabled={sending} onClick={() => confirmAlways(tabId)} className="rounded-mg-ctl border border-mg-danger px-[10px] py-[4px] font-semibold text-mg-danger hover:bg-mg-hover disabled:opacity-50">
               {t('i3.permission.alwaysConfirm')}

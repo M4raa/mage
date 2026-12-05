@@ -1,4 +1,4 @@
-import { AGY_PROVIDER_ID, CODEX_PROVIDER_ID } from '@shared/providers';
+import { AGY_PROVIDER_ID, CLAUDE_PROVIDER_ID, CODEX_PROVIDER_ID } from '@shared/providers';
 import type { DefaultPermissionMode } from '@shared/settings';
 import {
   defaultEffortForProvider,
@@ -12,17 +12,19 @@ import {
 } from '../../models';
 import {
   CODEX_BUILTIN_PROFILES,
-  agyPermissionSteps,
+  agyPermissionStepsFor,
   codexPermissionSteps,
   defaultPermissionModeAccountLabel,
   defaultPermissionSteps,
   effortStepLabel,
   effortSteps,
-  permissionModeLabel,
+  permissionModeDescriptionFor,
+  permissionModeLabelFor,
+  stepOptions,
 } from '../../stepSliderModel';
 import { useT } from '../../../i18n/uiLanguage';
 import { useWorkbenchStore } from '../../workbenchStore';
-import { Dropdown } from '../Dropdown';
+import { Dropdown, type DropdownOption } from '../Dropdown';
 import { StepSlider } from '../StepSlider';
 import { offeredModels } from './providersModel';
 import { useProviderProbeStore, type ProbeState } from './providerProbeStore';
@@ -145,7 +147,9 @@ function ClaudePermissionField(): React.JSX.Element {
   const mode = useWorkbenchStore((s) => s.settings.defaultPermissionMode);
   const setMode = useWorkbenchStore((s) => s.setDefaultPermissionMode);
   const t = useT();
-  const label = mode === '' ? defaultPermissionModeAccountLabel() : permissionModeLabel(mode);
+  const label = mode === '' ? defaultPermissionModeAccountLabel() : permissionModeLabelFor(CLAUDE_PROVIDER_ID, mode);
+  // Bajo el deslizador, lo que hace el modo elegido con las palabras de Claude (sin extremos inventados por Mage).
+  const description = mode === '' ? null : permissionModeDescriptionFor(CLAUDE_PROVIDER_ID, mode);
   return (
     <FormField labelKey="settings.providers.permission.label">
       <div className="flex">
@@ -157,8 +161,8 @@ function ClaudePermissionField(): React.JSX.Element {
           chipLabel={label}
           chipSizers={defaultPermissionSteps.map((step) => step.label)}
           heading={t('settings.providers.permission.heading', { mode: label })}
-          endLabels={[t('settings.providers.permission.moreControl'), t('settings.providers.permission.moreAutonomy')]}
           tip={t('settings.providers.permission.tip')}
+          {...(description === null ? {} : { note: description })}
         />
       </div>
       {mode === 'bypassPermissions' && (
@@ -176,13 +180,14 @@ function CliPermissionField({ entry }: { readonly entry: ProviderEntry }): React
   const defaults = useWorkbenchStore((s) => s.settings.defaultModelByProvider);
   const setDefault = useWorkbenchStore((s) => s.setDefaultModelForProvider);
   const codexProfiles = useWorkbenchStore((s) => s.permissionModes?.codex ?? null);
+  const agyModes = useWorkbenchStore((s) => s.agyPermissionModes);
   const t = useT();
-  const steps = entry.id === CODEX_PROVIDER_ID ? codexPermissionSteps(codexProfiles ?? CODEX_BUILTIN_PROFILES) : agyPermissionSteps;
+  const steps = entry.id === CODEX_PROVIDER_ID ? codexPermissionSteps(codexProfiles ?? CODEX_BUILTIN_PROFILES) : agyPermissionStepsFor(agyModes);
   return (
     <FormField labelKey="settings.providers.permission.label">
       <DefaultSelect
         value={defaultPermissionForProvider(defaults, entry.id)}
-        options={steps.map((step) => ({ value: step.value, label: step.label }))}
+        options={stepOptions(steps)}
         ariaLabel={t('settings.providers.permission.providerAria', { provider: entry.label })}
         onChange={(mode) => setDefault(permissionSettingKey(entry.id), mode)}
       />
@@ -192,7 +197,7 @@ function CliPermissionField({ entry }: { readonly entry: ProviderEntry }): React
 
 interface DefaultSelectProps {
   readonly value: string;
-  readonly options: readonly { readonly value: string; readonly label: string }[];
+  readonly options: readonly DropdownOption[];
   readonly ariaLabel: string;
   readonly onChange: (value: string) => void;
 }

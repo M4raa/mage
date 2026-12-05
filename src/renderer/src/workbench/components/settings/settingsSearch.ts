@@ -168,7 +168,7 @@ export const SEARCH_ENTRIES: readonly SearchEntry[] = [
     'mcp.serverDialog.addTitle',
   ]),
   ...entries('plugins', ['settings.plugins.addFromCatalog']),
-  ...entries('hooksPermissions', ['settings.permissions.tab.rules', 'settings.permissions.tab.hooks', 'settings.permissions.tab.clients']),
+  ...entries('hooksPermissions', ['settings.permissions.tab.rules', 'settings.permissions.tab.hooks', 'settings.permissions.tab.clients', 'settings.permissions.agy.title']),
   ...entries('trustedFolders', ['settings.trustedFolders.addLabel']),
   ...entries('organization', ['capabilities.org.thisComputer', 'capabilities.org.restrictions', 'capabilities.org.defaults']),
   ...entries('releaseNotes', ['settings.update.check', 'settings.releaseNotes.versionsAria']),
