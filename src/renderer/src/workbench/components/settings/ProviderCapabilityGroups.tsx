@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { Translate } from '@shared/i18n/translator';
 import type { MessageKey } from '@shared/i18n/messageKeys.generated';
-import { PLUGIN_COMPONENT_KINDS, type PluginComponentKind, type PluginProvider, type ProviderAccountParams, type ProviderHooksFile, type ProviderHooksView, type ProviderPluginView, type ProviderSkillView } from '@shared/providerCapabilities';
+import { PLUGIN_COMPONENT_KINDS, type CachedProviderPlugins, type PluginComponentKind, type PluginProvider, type ProviderAccountParams, type ProviderHooksFile, type ProviderHooksView, type ProviderPluginView, type ProviderSkillView } from '@shared/providerCapabilities';
 import { useT } from '../../../i18n/uiLanguage';
 import { describeError } from '../../describeError';
 import { useWorkbenchStore } from '../../workbenchStore';
 import { pickClaudeAccount } from './capabilitiesModel';
-import { hookTitle, pluginMeta, providerAccounts } from './providerCapabilitiesModel';
+import { formatDateTime } from '../../../i18n/format';
+import { hookTitle, pluginMeta, pluginsView, providerAccounts, type PluginsView } from './providerCapabilitiesModel';
 import { Note, SettingsField, SettingsGroup } from './SettingsKit';
 
 // Plugins y hooks de Codex y de Gemini (agy), cada uno en su grupo y en su formato, en solo lectura: Mage no instala, activa
@@ -69,7 +70,7 @@ function AccountSelect({ provider, accounts, value, onChange }: { readonly provi
   );
 }
 
-function StateLine({ loaded, provider }: { readonly loaded: Loaded<unknown> | null; readonly provider: PluginProvider }): React.JSX.Element | null {
+function StateLine({ loaded, provider }: { readonly loaded: Pick<Loaded<unknown>, 'error'> | null; readonly provider: PluginProvider }): React.JSX.Element | null {
   const t = useT();
   if (loaded === null) return <p role="status" data-provider-state="loading" className="py-[10px] text-ui-md text-mg-ter">{t('settings.providerCaps.loading')}</p>;
   if (loaded.error === null) return null;
@@ -103,18 +104,38 @@ function PluginRow({ provider, plugin }: { readonly provider: PluginProvider; re
 const loadPlugins = (params: ProviderAccountParams): Promise<readonly ProviderPluginView[]> => window.mage.capabilitiesProviderPlugins(params);
 const loadHooks = (params: ProviderAccountParams): Promise<ProviderHooksView> => window.mage.capabilitiesProviderHooks(params);
 
+const loadCachedPlugins = (params: ProviderAccountParams): Promise<CachedProviderPlugins | null> => window.mage.capabilitiesProviderPluginsCached(params);
+
+// La lista guardada sale al instante y la del CLI (que en Codex puede tardar más de un minuto) la reemplaza al llegar.
+function usePluginsView(provider: PluginProvider, accountDir: string | null): PluginsView | null {
+  const fresh = useProviderData(provider, accountDir, loadPlugins);
+  const cached = useProviderData(provider, accountDir, loadCachedPlugins);
+  if (accountDir === null) return null;
+  return pluginsView({ cached: cached?.value ?? null, fresh: fresh?.value ?? null, error: fresh?.error ?? null });
+}
+
+function PluginsStateLine({ view, provider }: { readonly view: PluginsView; readonly provider: PluginProvider }): React.JSX.Element | null {
+  const t = useT();
+  if (view.kind === 'loading') return <StateLine loaded={null} provider={provider} />;
+  if (view.kind === 'error') return <StateLine loaded={{ error: view.error }} provider={provider} />;
+  if (view.fetchedAt === null) return null;
+  const date = formatDateTime(view.fetchedAt);
+  if (view.error !== null) return <div data-provider-state="stale" data-provider={provider}><Note kind="warn">{t('settings.providerCaps.plugins.stale', { error: view.error, date })}</Note></div>;
+  return <p role="status" data-provider-state="refreshing" className="py-[6px] text-ui-md text-mg-ter">{t('settings.providerCaps.plugins.refreshing', { date })}</p>;
+}
+
 export function ProviderPluginsGroup({ provider }: { readonly provider: PluginProvider }): React.JSX.Element {
   const t = useT();
   const meta = PROVIDER_META[provider];
   const { accounts, accountDir, setPicked } = useProviderAccount(provider);
-  const loaded = useProviderData(provider, accountDir, loadPlugins);
-  const plugins = loaded?.value ?? null;
+  const view = usePluginsView(provider, accountDir);
+  const plugins = view?.kind === 'shown' ? view.plugins : null;
   return (
     <SettingsGroup title={meta.label} note={t('settings.providerCaps.plugins.readOnly', { provider: meta.label, cli: meta.cli })}>
       <div data-provider-group={`plugins:${provider}`} className="pt-[8px]">
         {accountDir === null && <p className="text-ui-lg text-mg-muted">{t('settings.providerCaps.noAccounts', { provider: meta.label })}</p>}
         {accountDir !== null && <AccountSelect provider={provider} accounts={accounts} value={accountDir} onChange={setPicked} />}
-        {accountDir !== null && <StateLine loaded={loaded} provider={provider} />}
+        {view !== null && <PluginsStateLine view={view} provider={provider} />}
         {plugins !== null && plugins.length === 0 && <p data-provider-empty={provider} className="py-[6px] text-ui-lg text-mg-ter">{t('settings.providerCaps.plugins.empty', { provider: meta.label })}</p>}
         {plugins?.map((plugin) => <PluginRow key={plugin.id} provider={provider} plugin={plugin} />)}
       </div>

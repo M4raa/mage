@@ -152,6 +152,7 @@ import { userSkillCommand, userSkillInFolder } from './capabilities/overview/ski
 import { NATIVE_COMMAND_TIMEOUT_MS, runNativeCommand } from './capabilities/nativeRunner';
 import { registerProviderCapabilitiesIpc } from './capabilities/provider/providerCapabilitiesIpc';
 import { ProviderCapabilitiesService } from './capabilities/provider/providerCapabilitiesService';
+import { createPluginsCacheStore } from './capabilities/provider/providerPluginsCache';
 import type { PluginProvider } from '@shared/providerCapabilities';
 import { BROWSER_STATE_CHANNEL, type BrowserEntryState } from '@shared/browser';
 import { registerBrowserIpc } from './browser/browserIpc';
@@ -4568,6 +4569,8 @@ function libraryTargetOfSkill(accountDir: string, base: string): LibraryTarget |
   return install === undefined ? null : { packageId: install.packageId, engine: 'claude', accountDir: install.accountDir };
 }
 
+const PROVIDER_PLUGINS_CACHE_FILE = 'provider-plugins-cache.json';
+
 // Plugins y hooks de las cuentas de Codex y agy, en solo lectura. El CLI se lanza con el entorno saneado y sin ninguna clave
 // (`plugin list` no habla con un modelo): Codex con el `CODEX_HOME` de la cuenta y agy con su perfil como `USERPROFILE`, que es
 // como agy resuelve su casa (medido). El HOME real se deja para que git encuentre su configuración.
@@ -4597,6 +4600,14 @@ function registerProviderCapabilitiesIpcFromMain(): void {
       runCli,
       readFile: readOptional,
       listDirs: nodeSkillDiskFs().listDirs,
+      // `codex plugin list` tarda más de un minuto la primera vez: la última lista buena de cada cuenta se enseña al instante.
+      pluginsCache: createPluginsCacheStore({
+        path: join(app.getPath('userData'), PROVIDER_PLUGINS_CACHE_FILE),
+        readFile: readOptional,
+        writeFile: (path, text) => writeAtomic(fileSystemDeps(), path, text),
+        warn: (message) => mainLog('warn', message),
+      }),
+      now: Date.now,
     }),
   });
 }

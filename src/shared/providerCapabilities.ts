@@ -20,6 +20,13 @@ export interface ProviderPluginView {
   readonly components: readonly { readonly kind: PluginComponentKind; readonly names: readonly string[] }[];
 }
 
+// La última lista de plugins que dio bien el CLI de una cuenta, con el momento (epoch ms) en que se leyó. Mage la guarda en
+// disco para enseñarla al instante: `codex plugin list` tarda más de un minuto la primera vez.
+export interface CachedProviderPlugins {
+  readonly plugins: readonly ProviderPluginView[];
+  readonly fetchedAt: number;
+}
+
 // Una skill de Codex, tal como está en `<CODEX_HOME>/skills`. `system` marca las que trae el propio CLI (`skills/.system`).
 export interface ProviderSkillView {
   readonly name: string;

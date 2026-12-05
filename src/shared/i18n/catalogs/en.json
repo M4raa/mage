@@ -2572,6 +2572,8 @@
   "settings.providerCaps.plugins.empty": "{provider} has no plugins installed.",
   "settings.providerCaps.plugins.enabled": "Enabled",
   "settings.providerCaps.plugins.readOnly": "Read-only: {provider} plugins are managed with `{cli} plugin`. Mage does not copy or translate them between providers.",
+  "settings.providerCaps.plugins.refreshing": "Refreshing… The list saved on {date} is shown meanwhile.",
+  "settings.providerCaps.plugins.stale": "Could not refresh ({error}). Showing the list saved on {date}.",
   "settings.providerCaps.skills.empty": "{provider} has no skills.",
   "settings.providerCaps.skills.readOnly": "Read-only: {provider} skills are managed in its `skills` folder. Mage does not copy them between providers.",
   "settings.providerCaps.skills.system": "From the CLI",

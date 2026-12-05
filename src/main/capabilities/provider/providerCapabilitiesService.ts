@@ -1,5 +1,6 @@
 import { join } from 'node:path';
-import type { PluginProvider, ProviderAccountParams, ProviderHooksView, ProviderPluginView, ProviderSkillView } from '@shared/providerCapabilities';
+import type { CachedProviderPlugins, PluginProvider, ProviderAccountParams, ProviderHooksView, ProviderPluginView, ProviderSkillView } from '@shared/providerCapabilities';
+import { pluginsCacheKey, type PluginsCacheStore } from './providerPluginsCache';
 import { parseHooksFile } from './providerHooks';
 import { parseAgyPlugins, parseCodexPlugins } from './providerPlugins';
 import { readCodexSkills } from './providerSkills';
@@ -17,6 +18,10 @@ export interface ProviderCapabilitiesDeps {
   readonly readFile: (path: string) => string | null;
   // Nombres de las carpetas (o enlaces a carpetas) directas de `dir`; [] si no existe.
   readonly listDirs: (dir: string) => readonly string[];
+  // La última lista de plugins buena de cada cuenta de Codex, para enseñarla sin esperar al CLI.
+  readonly pluginsCache: PluginsCacheStore;
+  // Epoch ms; inyectado para que la fecha de la caché sea comprobable.
+  readonly now: () => number;
 }
 
 const PLUGIN_LIST_ARGS = ['plugin', 'list', '--json'] as const;
@@ -28,10 +33,20 @@ const AGY_CONFIG_PARTS = ['.gemini', 'config'] as const;
 export class ProviderCapabilitiesService {
   constructor(private readonly deps: ProviderCapabilitiesDeps) {}
 
+  // Lanza el CLI. La lista de Codex buena se guarda en la caché (la primera vez tarda más de un minuto) y una que falla no la toca.
   async plugins(params: ProviderAccountParams): Promise<readonly ProviderPluginView[]> {
     const home = this.homeOf(params);
     const stdout = await this.deps.runCli(params.provider, home, PLUGIN_LIST_ARGS);
-    return params.provider === 'agy' ? parseAgyPlugins(stdout) : parseCodexPlugins(stdout);
+    if (params.provider === 'agy') return parseAgyPlugins(stdout);
+    const plugins = parseCodexPlugins(stdout);
+    this.deps.pluginsCache.write(pluginsCacheKey(params.provider, home), { plugins, fetchedAt: this.deps.now() });
+    return plugins;
+  }
+
+  // La última lista buena de la cuenta, al instante; null si no hay (agy no se cachea: su lista es rápida).
+  cachedPlugins(params: ProviderAccountParams): CachedProviderPlugins | null {
+    const home = this.homeOf(params);
+    return params.provider === 'codex' ? this.deps.pluginsCache.read(pluginsCacheKey(params.provider, home)) : null;
   }
 
   hooks(params: ProviderAccountParams): ProviderHooksView {

@@ -864,6 +864,59 @@ const CHECKS = [
     },
   },
   {
+    // Plugins de Codex con caché: `codex plugin list` tarda más de un minuto la primera vez, así que Mage guarda la última
+    // lista buena de cada cuenta y la enseña al instante, «actualizando», hasta que llega la recién leída y la reemplaza (y se
+    // guarda). Se siembra una lista guardada con un plugin que el CLI real no devuelve (cuenta de Codex de prueba, carpeta vacía,
+    // sin turnos) y un observador del DOM anota si llegó a verse. Se deja el filtro en «Todos».
+    name: 'Ajustes › plugins de Codex: la lista guardada se ve al instante y la recién leída la reemplaza y se guarda',
+    state: { settingsSection: ui('settings.sections.plugins.nav') },
+    async run(page, { userDataDir }) {
+      const fx = seedProviderHistory({ userDataDir, repoRoot });
+      const cache = path.join(userDataDir, 'provider-plugins-cache.json');
+      const clave = `codex|${fx.codexHome}`;
+      const guardada = Date.now() - 3_600_000;
+      const medidas = {};
+      const filtro = (valor) => page.evaluate((v) => window.__mageDev.store.getState().setSettingsProviderFilter(v), valor);
+      try {
+        fs.writeFileSync(cache, JSON.stringify({ [clave]: { fetchedAt: guardada, plugins: [{ id: 'vg-cached@m', name: 'vg-cached', version: '1.0.0', enabled: true, source: 'remote', marketplace: 'm', components: [] }] } }));
+        await refreshAccountsUntil(page, fx.codexHome);
+        await page.evaluate(() => {
+          window.__vgVisto = { fila: false, actualizando: false };
+          const anotar = () => {
+            if (document.querySelector('[data-provider-plugin="codex:vg-cached@m"]') !== null) window.__vgVisto.fila = true;
+            if (document.querySelector('[data-provider-state="refreshing"]') !== null) window.__vgVisto.actualizando = true;
+          };
+          window.__vgObservador = new MutationObserver(anotar);
+          window.__vgObservador.observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true });
+        });
+        await filtro('codex');
+        await page.locator('[data-provider-group="plugins:codex"]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        await page.waitForFunction(() => {
+          const grupo = document.querySelector('[data-provider-group="plugins:codex"]');
+          return grupo !== null && grupo.querySelector('[data-provider-state]') === null && grupo.querySelector('[data-provider-empty]') !== null;
+        }, undefined, { timeout: 150_000 });
+        medidas.visto = await page.evaluate(() => window.__vgVisto);
+        medidas.filaDespues = await page.locator('[data-provider-plugin="codex:vg-cached@m"]').count();
+        medidas.vacioDespues = await page.locator('[data-provider-group="plugins:codex"] [data-provider-empty="codex"]').count();
+        const texto = await waitForFile(cache, (contenido) => (JSON.parse(contenido)[clave]?.fetchedAt ?? 0) > guardada);
+        const guardado = texto === null ? null : JSON.parse(texto)[clave];
+        medidas.cache = guardado === null ? null : { plugins: guardado.plugins.length, masNueva: guardado.fetchedAt > guardada };
+      } finally {
+        await page.evaluate(() => {
+          window.__vgObservador?.disconnect();
+          delete window.__vgObservador;
+          delete window.__vgVisto;
+        });
+        await filtro('all');
+        fx.cleanup();
+        fs.rmSync(cache, { force: true });
+      }
+      const ok = medidas.visto.fila && medidas.visto.actualizando && medidas.filaDespues === 0 && medidas.vacioDespues === 1
+        && medidas.cache !== null && medidas.cache.plugins === 0 && medidas.cache.masNueva;
+      return { ok, detail: JSON.stringify(medidas) };
+    },
+  },
+  {
     // La ficha de agy deja añadir y quitar carpetas extra para su perfil, valida la ruta y lo guarda en
     // app-settings.json (main las enlaza al lanzar agy; aqui no se lanza nada).
     name: 'Ajustes › agy añade, valida y quita carpetas extra de su perfil',

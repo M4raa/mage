@@ -9,7 +9,7 @@ import type { ProviderCapabilitiesService } from './providerCapabilitiesService'
 
 export interface ProviderCapabilitiesIpcDeps {
   readonly handle: (channel: string, listener: (event: unknown, arg: unknown) => unknown) => void;
-  readonly service: Pick<ProviderCapabilitiesService, 'plugins' | 'hooks' | 'skills'>;
+  readonly service: Pick<ProviderCapabilitiesService, 'plugins' | 'cachedPlugins' | 'hooks' | 'skills'>;
 }
 
 const ACCOUNT_PARAMS = z.object({ provider: z.enum(PLUGIN_PROVIDERS), accountDir: z.string().min(1) });
@@ -23,6 +23,7 @@ export function parseProviderAccountParams(raw: unknown): ProviderAccountParams 
 export function registerProviderCapabilitiesIpc(deps: ProviderCapabilitiesIpcDeps): void {
   // `async`: un argumento inválido llega al renderer como un rechazo, igual que un fallo del CLI.
   deps.handle(IpcChannel.CapabilitiesProviderPlugins, async (_event, arg) => deps.service.plugins(parseProviderAccountParams(arg)));
+  deps.handle(IpcChannel.CapabilitiesProviderPluginsCached, async (_event, arg) => deps.service.cachedPlugins(parseProviderAccountParams(arg)));
   deps.handle(IpcChannel.CapabilitiesProviderHooks, async (_event, arg) => deps.service.hooks(parseProviderAccountParams(arg)));
   deps.handle(IpcChannel.CapabilitiesProviderSkills, async (_event, arg) => deps.service.skills(parseProviderAccountParams(arg)));
 }

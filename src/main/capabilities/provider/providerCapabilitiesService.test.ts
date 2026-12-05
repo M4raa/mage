@@ -1,7 +1,8 @@
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import type { PluginProvider } from '@shared/providerCapabilities';
+import type { CachedProviderPlugins, PluginProvider } from '@shared/providerCapabilities';
 import { ProviderCapabilitiesService, type ProviderCapabilitiesDeps } from './providerCapabilitiesService';
+import { pluginsCacheKey } from './providerPluginsCache';
 
 const CODEX_HOME = join('C:', 'cuentas', 'codex-a');
 const AGY_PROFILE = join('C:', 'datos', 'agy-accounts', 'personal');
@@ -13,10 +14,99 @@ function service(over: Partial<ProviderCapabilitiesDeps> = {}) {
     runCli,
     readFile: () => null,
     listDirs: () => [],
+    pluginsCache: memoryCache(),
+    now: () => NOW,
     ...over,
   };
   return { service: new ProviderCapabilitiesService(deps), runCli };
 }
+
+const NOW = 1_765_000_000_000;
+
+function memoryCache(initial: Readonly<Record<string, CachedProviderPlugins>> = {}) {
+  const entries = new Map(Object.entries(initial));
+  return {
+    entries,
+    read: vi.fn((key: string) => entries.get(key) ?? null),
+    write: vi.fn((key: string, entry: CachedProviderPlugins) => void entries.set(key, entry)),
+  };
+}
+
+const CODEX_LIST = '{"installed":[{"name":"documents","pluginId":"documents@m","enabled":true}],"available":[]}';
+const CODEX_KEY = pluginsCacheKey('codex', CODEX_HOME);
+
+describe('ProviderCapabilitiesService › caché de plugins de Codex', () => {
+  it('plugins_codexConExito_guardaLaListaConLaFechaDeAhora', async () => {
+    const pluginsCache = memoryCache();
+    const { service: s } = service({ pluginsCache, runCli: vi.fn(async () => CODEX_LIST) });
+
+    const plugins = await s.plugins({ provider: 'codex', accountDir: 'a' });
+
+    expect(pluginsCache.write).toHaveBeenCalledExactlyOnceWith(CODEX_KEY, { plugins, fetchedAt: NOW });
+  });
+
+  it('plugins_codexFalla_noTocaLaCacheYPropagaElError', async () => {
+    const pluginsCache = memoryCache({ [CODEX_KEY]: { plugins: [], fetchedAt: 1 } });
+    const { service: s } = service({ pluginsCache, runCli: vi.fn(async () => Promise.reject(new Error('sin red'))) });
+
+    await expect(s.plugins({ provider: 'codex', accountDir: 'a' })).rejects.toThrow('sin red');
+    expect(pluginsCache.write).not.toHaveBeenCalled();
+    expect(pluginsCache.entries.get(CODEX_KEY)?.fetchedAt).toBe(1);
+  });
+
+  it('plugins_codexSalidaInvalida_noGuardaLaCache', async () => {
+    const pluginsCache = memoryCache();
+    const { service: s } = service({ pluginsCache, runCli: vi.fn(async () => 'Error: nope') });
+
+    await expect(s.plugins({ provider: 'codex', accountDir: 'a' })).rejects.toThrow('Error: nope');
+    expect(pluginsCache.write).not.toHaveBeenCalled();
+  });
+
+  it('plugins_agy_noGuardaCache', async () => {
+    const pluginsCache = memoryCache();
+    const { service: s } = service({ pluginsCache });
+
+    await s.plugins({ provider: 'agy', accountDir: 'a' });
+
+    expect(pluginsCache.write).not.toHaveBeenCalled();
+  });
+
+  it('cachedPlugins_codexConEntrada_laDevuelveSinLanzarElCli', () => {
+    const entry: CachedProviderPlugins = { plugins: [], fetchedAt: 7 };
+    const pluginsCache = memoryCache({ [CODEX_KEY]: entry });
+    const { service: s, runCli } = service({ pluginsCache });
+
+    expect(s.cachedPlugins({ provider: 'codex', accountDir: 'a' })).toEqual(entry);
+    expect(runCli).not.toHaveBeenCalled();
+  });
+
+  it('cachedPlugins_codexSinEntrada_devuelveNull', () => {
+    const { service: s } = service();
+
+    expect(s.cachedPlugins({ provider: 'codex', accountDir: 'a' })).toBeNull();
+  });
+
+  it('cachedPlugins_otraCuentaDeCodex_noVeLaListaDeLaPrimera', () => {
+    const pluginsCache = memoryCache({ [CODEX_KEY]: { plugins: [], fetchedAt: 7 } });
+    const { service: s } = service({ pluginsCache, accountHome: (_provider, accountDir) => (accountDir === 'b' ? join('C:', 'cuentas', 'codex-b') : CODEX_HOME) });
+
+    expect(s.cachedPlugins({ provider: 'codex', accountDir: 'b' })).toBeNull();
+  });
+
+  it('cachedPlugins_agy_devuelveNullSinLeerLaCache', () => {
+    const pluginsCache = memoryCache({ [pluginsCacheKey('agy', AGY_PROFILE)]: { plugins: [], fetchedAt: 7 } });
+    const { service: s } = service({ pluginsCache });
+
+    expect(s.cachedPlugins({ provider: 'agy', accountDir: 'a' })).toBeNull();
+    expect(pluginsCache.read).not.toHaveBeenCalled();
+  });
+
+  it('cachedPlugins_cuentaDesconocida_lanzaConLaCuenta', () => {
+    const { service: s } = service();
+
+    expect(() => s.cachedPlugins({ provider: 'codex', accountDir: 'otra' })).toThrow('"otra"');
+  });
+});
 
 describe('ProviderCapabilitiesService.skills', () => {
   const SKILL_MD = '---\nname: mi-skill\ndescription: Hace algo\n---\n';

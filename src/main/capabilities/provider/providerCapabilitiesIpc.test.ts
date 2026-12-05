@@ -6,7 +6,7 @@ type Listener = (event: unknown, arg: unknown) => unknown;
 
 function setup() {
   const handlers = new Map<string, Listener>();
-  const service = { plugins: vi.fn(async () => []), hooks: vi.fn(() => ({ file: null })), skills: vi.fn(() => []) };
+  const service = { plugins: vi.fn(async () => []), cachedPlugins: vi.fn(() => null), hooks: vi.fn(() => ({ file: null })), skills: vi.fn(() => []) };
   registerProviderCapabilitiesIpc({ handle: (channel, listener) => void handlers.set(channel, listener), service });
   return { handlers, service };
 }
@@ -28,10 +28,36 @@ describe('parseProviderAccountParams', () => {
 });
 
 describe('registerProviderCapabilitiesIpc', () => {
-  it('registerProviderCapabilitiesIpc_registraLosTresCanales', () => {
+  it('registerProviderCapabilitiesIpc_registraLosCuatroCanales', () => {
     const { handlers } = setup();
 
-    expect([...handlers.keys()]).toEqual([IpcChannel.CapabilitiesProviderPlugins, IpcChannel.CapabilitiesProviderHooks, IpcChannel.CapabilitiesProviderSkills]);
+    expect([...handlers.keys()]).toEqual([
+      IpcChannel.CapabilitiesProviderPlugins,
+      IpcChannel.CapabilitiesProviderPluginsCached,
+      IpcChannel.CapabilitiesProviderHooks,
+      IpcChannel.CapabilitiesProviderSkills,
+    ]);
+  });
+
+  it('pluginsCached_parametrosValidos_delegaEnElServicioYDevuelveSuRespuesta', async () => {
+    const { handlers, service } = setup();
+    const handler = handlers.get(IpcChannel.CapabilitiesProviderPluginsCached);
+    service.cachedPlugins.mockReturnValueOnce({ plugins: [], fetchedAt: 3 } as never);
+
+    expect(handler).toBeDefined();
+    const result = await (handler as Listener)(null, { provider: 'codex', accountDir: 'a' });
+
+    expect(service.cachedPlugins).toHaveBeenCalledExactlyOnceWith({ provider: 'codex', accountDir: 'a' });
+    expect(result).toEqual({ plugins: [], fetchedAt: 3 });
+  });
+
+  it('pluginsCached_parametrosInvalidos_llegaComoRechazoYNoLlamaAlServicio', async () => {
+    const { handlers, service } = setup();
+    const handler = handlers.get(IpcChannel.CapabilitiesProviderPluginsCached);
+
+    expect(handler).toBeDefined();
+    await expect((handler as Listener)(null, { provider: 'claude', accountDir: 'a' })).rejects.toThrow('claude');
+    expect(service.cachedPlugins).not.toHaveBeenCalled();
   });
 
   it('skills_parametrosValidos_delegaEnElServicio', async () => {

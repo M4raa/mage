@@ -432,6 +432,7 @@ const api: MageApi = {
   capabilitiesOverview: (accountDir) => ipcRenderer.invoke(IpcChannel.CapabilitiesOverview, accountDir),
   capabilitiesPluginCatalog: (accountDir) => ipcRenderer.invoke(IpcChannel.CapabilitiesPluginCatalog, accountDir),
   capabilitiesProviderPlugins: (params) => ipcRenderer.invoke(IpcChannel.CapabilitiesProviderPlugins, params),
+  capabilitiesProviderPluginsCached: (params) => ipcRenderer.invoke(IpcChannel.CapabilitiesProviderPluginsCached, params),
   capabilitiesProviderHooks: (params) => ipcRenderer.invoke(IpcChannel.CapabilitiesProviderHooks, params),
   capabilitiesProviderSkills: (params) => ipcRenderer.invoke(IpcChannel.CapabilitiesProviderSkills, params),
   capabilitiesPluginAction: (params) => ipcRenderer.invoke(IpcChannel.CapabilitiesPluginAction, params),
