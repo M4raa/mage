@@ -32,6 +32,7 @@ const VALID: AppSettings = {
   trustedFolders: ['C:/sourcecode/mage'],
   distrustedFolders: [],
   scratchRetention: '30d',
+  settingsProviderFilter: 'codex',
   closeBehavior: 'background',
   runningTabClose: 'stop',
   newConversationFolder: 'lastProject',
@@ -602,6 +603,27 @@ describe('SettingsStore — ajuste de Artifact retirado', () => {
     const store = new SettingsStore(deps({ readFile: () => JSON.stringify({ ...VALID, artifactEnabled: true }) }));
 
     expect('artifactEnabled' in store.load()).toBe(false);
+  });
+});
+
+describe('SettingsStore — filtro por proveedor de Ajustes', () => {
+  it('load_filtroGuardado_seConserva', () => {
+    const store = new SettingsStore(deps({ readFile: () => JSON.stringify({ ...VALID, settingsProviderFilter: 'agy' }) }));
+
+    expect(store.load().settingsProviderFilter).toBe('agy');
+  });
+
+  it('load_sinCampo_caeATodos', () => {
+    const { settingsProviderFilter: _omitted, ...withoutField } = VALID;
+    const store = new SettingsStore(deps({ readFile: () => JSON.stringify(withoutField) }));
+
+    expect(store.load().settingsProviderFilter).toBe('all');
+  });
+
+  it.each(['gemini', '', 7, null])('load_filtroBasura_%j_caeATodos', (garbage) => {
+    const store = new SettingsStore(deps({ readFile: () => JSON.stringify({ ...VALID, settingsProviderFilter: garbage }) }));
+
+    expect(store.load().settingsProviderFilter).toBe('all');
   });
 });
 

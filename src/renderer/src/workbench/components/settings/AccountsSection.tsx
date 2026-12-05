@@ -1,3 +1,4 @@
+import { useMemo } from 'react';
 import type { Translate } from '@shared/i18n/translator';
 import { WEEKLY_WARN_DEFAULT_PCT } from '@shared/settings';
 import { useT } from '../../../i18n/uiLanguage';
@@ -21,6 +22,8 @@ import {
   type AccountDraftActions,
   type MeterWindow,
 } from './accountsSectionModel';
+import { nothingForProviderText, useProviderFilter } from './ProviderFilterBar';
+import { filterByProvider } from './providerFilterModel';
 import { RecordList, type RecordListSpec, type RecordRowView } from './RecordList';
 import { SettingsPage } from './SettingsKit';
 import { accountNeedsAttention } from './settingsSections';
@@ -179,8 +182,11 @@ export function AccountsSection(): React.JSX.Element {
   const setPlanPrice = useWorkbenchStore((s) => s.setPlanPrice);
   const setWeeklyWarnPct = useWorkbenchStore((s) => s.setWeeklyWarnPct);
   const deleteAccount = useWorkbenchStore((s) => s.deleteAccount);
-  const spec = accountListSpec({
-    accounts,
+  const filter = useProviderFilter();
+  const targetId = intent?.kind === 'account' ? intent.accountId : null;
+  const shown = useMemo(() => filterByProvider(accounts, filter, (account) => account.providerId, (account) => account.id === targetId), [accounts, filter, targetId]);
+  const base = accountListSpec({
+    accounts: shown,
     activeAccountId,
     hidden,
     accentByAccount,
@@ -191,6 +197,7 @@ export function AccountsSection(): React.JSX.Element {
     intent,
     t,
   });
+  const spec = filter === 'all' ? base : { ...base, empty: { title: nothingForProviderText(t, filter) } };
   return (
     <SettingsPage wide>
       <RecordList spec={spec} />

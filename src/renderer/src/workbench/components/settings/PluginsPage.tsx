@@ -8,6 +8,8 @@ import { describeError } from '../../describeError';
 import type { Account } from '../../types';
 import { accountChoice, useClaudeAccountChoice, type CapabilityChoice } from './useClaudeAccountChoice';
 import { CatalogList } from './CatalogList';
+import { NothingForProvider, useProviderFilter } from './ProviderFilterBar';
+import { showsProvider } from './providerFilterModel';
 import {
   ALL_CATEGORIES,
   canUninstall,
@@ -461,6 +463,8 @@ export function PluginsPage(): React.JSX.Element {
   const [tab, setTab] = useState<PluginTab>('mine');
   const data = usePluginData(accountDir);
   const action = usePluginAction(accountDir, data.reload);
+  const filter = useProviderFilter();
+  if (!showsProvider(filter, 'claude')) return <SettingsPage wide><NothingForProvider filter={filter} /></SettingsPage>;
   if (accountDir === null) return <SettingsPage wide><p className="text-ui-lg text-mg-muted">{t('capabilities.noClaudeAccounts')}</p></SettingsPage>;
   const counts = { mine: data.overview?.plugins.length ?? null, discover: data.catalog?.plugins.length ?? null };
   const tabProps: TabProps = { accounts, accountDir, onAccount: setAccountDir, data, action };

@@ -152,7 +152,7 @@ import type {
   AccountAvatarsPlacement,
   SeparatorContrast,
 } from '@shared/settings';
-import { DEFAULT_APP_SETTINGS, type KeepAliveSettings, type RuntimeShell } from '@shared/settings';
+import { DEFAULT_APP_SETTINGS, type KeepAliveSettings, type ProviderFilter, type RuntimeShell } from '@shared/settings';
 import type { UiLanguagePreference } from '@shared/i18n/language';
 import type { ToolAccessRule } from '@shared/toolAccess';
 import type { AgyCommandVerdict } from '@shared/agyRules';
@@ -572,6 +572,8 @@ export interface WorkbenchState extends PrState, PrActions, PrPanelStoreState, P
   setDelegationDepth: (depth: number) => void;
   // Shell de `Bash` en los proveedores del runtime propio. Aplica a sesiones nuevas.
   setRuntimeShell: (shell: RuntimeShell) => void;
+  // Filtro por proveedor de las secciones de Ajustes; se recuerda entre arranques.
+  setSettingsProviderFilter: (filter: ProviderFilter) => void;
   // Reglas de acceso a herramientas por modelo de un proveedor del runtime. [] las borra.
   setRuntimeToolAccess: (providerId: string, rules: readonly ToolAccessRule[]) => void;
   // Da por visto el asistente de primer arranque (o lo vuelve a abrir, con `completed=false`).

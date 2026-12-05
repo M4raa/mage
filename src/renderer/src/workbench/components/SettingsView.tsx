@@ -18,6 +18,8 @@ import { OrganizationPage } from './settings/OrganizationPage';
 import { PluginsPage } from './settings/PluginsPage';
 import { SkillsPage } from './settings/SkillsPage';
 import { TrustedFoldersSection } from './settings/TrustedFoldersSection';
+import { ProviderFilterBar } from './settings/ProviderFilterBar';
+import { sectionHasProviderFilter } from './settings/providerFilterModel';
 import { ProvidersSection } from './settings/ProvidersSection';
 import { ReleaseNotesSection } from './settings/VersionsSection';
 import { useDialogA11y } from '../a11y/useDialogA11y';
@@ -175,6 +177,7 @@ function SettingsDialog(): React.JSX.Element {
               ✕
             </button>
           </div>
+          {sectionHasProviderFilter(section) && <ProviderFilterBar />}
           <div
             ref={panelRef}
             role="tabpanel"

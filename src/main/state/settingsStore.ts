@@ -18,6 +18,7 @@ import {
   NEW_CONVERSATION_FOLDERS,
   RUNNING_TAB_CLOSE_BEHAVIORS,
   RUNTIME_SHELLS,
+  PROVIDER_FILTERS,
   SCRATCH_RETENTIONS,
   THEME_PREFERENCES,
   ACCOUNT_AVATARS_PLACEMENTS,
@@ -162,6 +163,8 @@ const APP_SETTINGS_SCHEMA = z.object({
   // Retencion de scratchpads. Ausente o basura da 'never', el lado que no borra nada: equivocarse hacia el borrado
   // destruiria trabajo por un fichero corrupto.
   scratchRetention: z.enum(SCRATCH_RETENTIONS).catch('never'),
+  // Filtro por proveedor de Ajustes. Ausente o basura da 'all': ver todo, el lado que no esconde nada.
+  settingsProviderFilter: z.enum(PROVIDER_FILTERS).catch('all'),
   // Cerrar la ventana. Ausente o basura da 'ask', el lado que vuelve a preguntar.
   closeBehavior: z.enum(CLOSE_BEHAVIORS).catch('ask'),
   runningTabClose: z.enum(RUNNING_TAB_CLOSE_BEHAVIORS).catch('ask'),

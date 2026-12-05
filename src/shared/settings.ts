@@ -109,6 +109,11 @@ export type RunningTabCloseBehavior = (typeof RUNNING_TAB_CLOSE_BEHAVIORS)[numbe
 export const NEW_CONVERSATION_FOLDERS = ['scratch', 'lastProject'] as const;
 export type NewConversationFolder = (typeof NEW_CONVERSATION_FOLDERS)[number];
 
+// Filtro por proveedor de Ajustes. `agy` es el proveedor de Gemini; `other` agrupa los modelos sin CLI de fabricante
+// (los endpoints que da de alta el usuario y ejecuta el runtime propio).
+export const PROVIDER_FILTERS = ['all', 'claude', 'codex', 'agy', 'other'] as const;
+export type ProviderFilter = (typeof PROVIDER_FILTERS)[number];
+
 // Límites del historial importado de otro proveedor (se entrega como instrucciones de arranque, que cuentan en el
 // contexto del modelo). `max` es también el tope que main aplica a lo que le llega por IPC.
 export const IMPORTED_CONTEXT_LIMITS = { default: 24_000, min: 4_000, max: 120_000 } as const;
@@ -192,6 +197,8 @@ export interface AppSettings {
   readonly distrustedFolders?: readonly string[];
   // Retención de los scratchpads. Default 'never': borrar ficheros del disco es una decisión del usuario, no un defecto.
   readonly scratchRetention: ScratchRetention;
+  // Filtro por proveedor de las secciones de Ajustes que listan cosas de varios. Se recuerda entre arranques. Default 'all'.
+  readonly settingsProviderFilter: ProviderFilter;
   // Cerrar la ventana principal. Lo escribe también MAIN (el «Recordar mi decisión» del
   // dialogo nativo) y lo difunde a todas las ventanas. Default 'ask'.
   readonly closeBehavior: CloseBehavior;
@@ -357,6 +364,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   trustedFolders: [],
   distrustedFolders: [],
   scratchRetention: 'never',
+  settingsProviderFilter: 'all',
   closeBehavior: 'ask',
   runningTabClose: 'ask',
   newConversationFolder: 'scratch',

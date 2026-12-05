@@ -7,6 +7,8 @@ import { describeError } from '../../describeError';
 import type { Account } from '../../types';
 import { accountChoice, useClaudeAccountChoice } from './useClaudeAccountChoice';
 import { CatalogList } from './CatalogList';
+import { NothingForProvider, useProviderFilter } from './ProviderFilterBar';
+import { showsProvider } from './providerFilterModel';
 import { RecordList, type RecordListSpec } from './RecordList';
 import { BUTTON_CLASS, InlineConfirm, SettingsPage } from './SettingsKit';
 import { SkillDetail } from './SkillDetail';
@@ -184,6 +186,9 @@ export function SkillsPage(): React.JSX.Element {
   const [discard, setDiscard] = useState<{ readonly name: string; readonly items: readonly string[] } | null>(null);
   const state = useSkillEntries(accountDir);
   const entries = useMemo(() => sortByName(state.entries ?? []), [state.entries]);
+  const filter = useProviderFilter();
+  // Mage solo lee del disco las skills de Claude: con otro proveedor elegido no hay lista que enseñar.
+  if (!showsProvider(filter, 'claude')) return <SettingsPage wide><NothingForProvider filter={filter} /></SettingsPage>;
   if (accountDir === null) return <SettingsPage wide><p className="text-ui-lg text-mg-muted">{t('capabilities.noClaudeAccounts')}</p></SettingsPage>;
   // Quitarla borra su carpeta (main) y la saca del catálogo cacheado; se vuelve a leer para que desaparezca de la lista.
   // Una del catálogo editada a mano no se toca: queda esperando la segunda confirmación y el pie dice por qué.

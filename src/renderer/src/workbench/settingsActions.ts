@@ -11,6 +11,7 @@ import {
   KEEP_ALIVE_MIN_CONTEXT_MAX,
   KEEP_ALIVE_MIN_CONTEXT_MIN,
   ONBOARDING_VERSION,
+  PROVIDER_FILTERS,
   RUNTIME_SHELLS,
   type KeepAliveSettings,
 } from '@shared/settings';
@@ -54,6 +55,7 @@ export type SettingsActionName =
   | 'setDefaultPermissionMode'
   | 'setRuntimeToolAccess'
   | 'setRuntimeShell'
+  | 'setSettingsProviderFilter'
   | 'setOnboardingCompleted'
   | 'setScratchRetention'
   | 'setCloseBehavior'
@@ -301,6 +303,13 @@ export function createSettingsActions(deps: SettingsDeps): SettingsActions {
       if (!RUNTIME_SHELLS.includes(shell)) throw new Error(`Shell del runtime invalida: ${JSON.stringify(shell)}`);
       set((s) => ({ settings: { ...s.settings, runtimeShell: shell } }));
       deps.persistSettings();
+    },
+
+    // Se guarda YA: el filtro se recuerda entre arranques y no debe perderse si se cierra Mage justo después.
+    setSettingsProviderFilter: (filter) => {
+      if (!PROVIDER_FILTERS.includes(filter)) throw new Error(`Filtro por proveedor invalido: ${JSON.stringify(filter)}`);
+      set((s) => ({ settings: { ...s.settings, settingsProviderFilter: filter } }));
+      deps.persistSettingsNow();
     },
 
     setOnboardingCompleted: (completed) => {

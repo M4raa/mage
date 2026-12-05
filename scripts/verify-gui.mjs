@@ -657,6 +657,86 @@ const CHECKS = [
     },
   },
   {
+    // Filtro por proveedor de Ajustes: la barra sale en las secciones que listan cosas de varios proveedores, cada
+    // opción deja solo lo suyo (Proveedores, Cuentas, MCP › Conectores y Skills), «Todos» lo devuelve todo y la elección
+    // se guarda en app-settings.json. Se elige por los radios de la barra y se deja en «Todos» al acabar.
+    name: 'Ajustes › filtro por proveedor: cada opción deja solo lo suyo y se guarda en disco',
+    state: { settingsSection: ui('settings.sections.providers.nav') },
+    async run(page, { userDataDir }) {
+      const ajustes = path.join(userDataDir, 'app-settings.json');
+      const barra = page.locator('[data-provider-filter]');
+      const elegir = async (valor, etiqueta) => {
+        await barra.getByRole('radio', { name: etiqueta, exact: true }).click();
+        await page.waitForFunction((v) => document.querySelector('[data-provider-filter]')?.getAttribute('data-provider-filter') === v, valor, { timeout: CONFIG.actionTimeoutMs });
+      };
+      const enDisco = async (valor) => {
+        const texto = await waitForFile(ajustes, (contenido) => JSON.parse(contenido).settingsProviderFilter === valor);
+        return texto !== null && JSON.parse(texto).settingsProviderFilter === valor;
+      };
+      const etiquetas = { claude: 'Claude', codex: 'Codex', agy: 'Gemini', other: ui('settings.providerFilter.other'), all: ui('settings.providerFilter.all') };
+      const medidas = {};
+      try {
+        await barra.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const todos = await providerRowIds(page);
+        medidas.proveedoresTodos = todos.length;
+        await elegir('claude', etiquetas.claude);
+        medidas.proveedoresClaude = await page.locator('[data-provider-card]').evaluateAll((nodes) => nodes.map((n) => n.getAttribute('data-provider-card')));
+        medidas.shellConClaude = await page.locator('[data-testid="runtime-shell"]').count();
+        medidas.guardadoClaude = await enDisco('claude');
+        await elegir('other', etiquetas.other);
+        medidas.proveedoresOtros = await page.locator('[data-provider-card]').evaluateAll((nodes) => nodes.map((n) => n.getAttribute('data-provider-card')));
+        medidas.shellConOtros = await page.locator('[data-testid="runtime-shell"]').count();
+        await elegir('all', etiquetas.all);
+        medidas.proveedoresDeNuevo = (await providerRowIds(page)).length;
+        medidas.guardadoTodos = await enDisco('all');
+
+        await openSection(page, uiRegExp('settings.sections.accounts.nav'));
+        const cuentas = await page.evaluate(() => window.__mageDev.store.getState().accounts.map((a) => a.providerId));
+        const filas = () => page.locator('[data-settings-account]').count();
+        medidas.cuentas = {};
+        for (const proveedor of ['claude', 'codex', 'agy']) {
+          await elegir(proveedor, etiquetas[proveedor]);
+          const esperadas = cuentas.filter((p) => p === proveedor).length;
+          if (esperadas > 0) await page.locator('[data-settings-account]').first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+          medidas.cuentas[proveedor] = { esperadas, filas: await filas() };
+        }
+        await elegir('all', etiquetas.all);
+
+        await openSection(page, uiRegExp('settings.sections.mcp.nav'));
+        await page.locator('[data-mcp-tab="connectors"]').click();
+        await page.locator('[data-mcp-connectors="true"]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const codexApps = () => page.locator('[data-mcp-codex-apps="true"]').count();
+        await elegir('claude', etiquetas.claude);
+        medidas.codexAppsConClaude = await codexApps();
+        await elegir('codex', etiquetas.codex);
+        medidas.codexAppsConCodex = await codexApps();
+        await elegir('all', etiquetas.all);
+        medidas.codexAppsConTodos = await codexApps();
+
+        await openSection(page, uiRegExp('settings.sections.skills.nav'));
+        await elegir('codex', etiquetas.codex);
+        medidas.skillsConCodex = { aviso: await page.locator('[data-provider-filter-empty="codex"]').count(), lista: await page.locator('[data-capabilities-page="skills"]').count() };
+        await elegir('claude', etiquetas.claude);
+        await page.locator('[data-capabilities-page="skills"]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        medidas.skillsConClaude = { aviso: await page.locator('[data-provider-filter-empty]').count(), lista: await page.locator('[data-capabilities-page="skills"]').count() };
+
+        await openSection(page, uiRegExp('settings.sections.conversations.nav'));
+        medidas.barraEnConversaciones = await barra.count();
+      } finally {
+        await page.evaluate(() => window.__mageDev.store.getState().setSettingsProviderFilter('all'));
+      }
+      const soloClaude = medidas.proveedoresClaude.length > 0 && medidas.proveedoresClaude.every((id) => id === 'claude');
+      const soloUsuario = medidas.proveedoresOtros.every((id) => id.startsWith('custom:'));
+      const cuentasOk = Object.values(medidas.cuentas).every((c) => c.esperadas === c.filas);
+      const ok = soloClaude && medidas.shellConClaude === 0 && medidas.guardadoClaude && soloUsuario && medidas.shellConOtros === 1
+        && medidas.proveedoresDeNuevo === medidas.proveedoresTodos && medidas.guardadoTodos && cuentasOk
+        && medidas.codexAppsConClaude === 0 && medidas.codexAppsConCodex === 1 && medidas.codexAppsConTodos === 1
+        && medidas.skillsConCodex.aviso === 1 && medidas.skillsConCodex.lista === 0
+        && medidas.skillsConClaude.aviso === 0 && medidas.skillsConClaude.lista === 1 && medidas.barraEnConversaciones === 0;
+      return { ok, detail: JSON.stringify(medidas) };
+    },
+  },
+  {
     // La ficha de agy deja añadir y quitar carpetas extra para su perfil, valida la ruta y lo guarda en
     // app-settings.json (main las enlaza al lanzar agy; aqui no se lanza nada).
     name: 'Ajustes › agy añade, valida y quita carpetas extra de su perfil',

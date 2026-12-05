@@ -1,12 +1,15 @@
 import { useMemo } from 'react';
 import type { CodexAccountMetadata, McpStatusByAccount } from '@shared/mcp';
 import type { Translate } from '@shared/i18n/translator';
+import type { ProviderFilter } from '@shared/settings';
 import { codexAppsErrorText, useCodexAppsStore } from '../../codexAppsStore';
 import { useMcpStore } from '../../mcpStore';
 import { buildClaudeConnectorGroups, CLAUDE_AI_CONNECTORS_URL, connectorColumns, describeCheckedAt, type McpConnectorGroup, type McpConnectorRow, type McpTone } from '../../mcpView';
 import { useWorkbenchStore } from '../../workbenchStore';
 import { Icon } from '../Icon';
 import { McpAuthActions } from './McpAuthActions';
+import { NothingForProvider } from './ProviderFilterBar';
+import { showsProvider } from './providerFilterModel';
 import { BUTTON_CLASS, Note, SettingsField, SettingsGroup, SwitchField } from './SettingsKit';
 import { useT } from '../../../i18n/uiLanguage';
 
@@ -25,7 +28,7 @@ const TONE_TEXT: Readonly<Record<McpTone, string>> = {
 };
 const CHIP_LABELS = { custom: 'capabilities.connectors.chip.custom', included: 'capabilities.connectors.chip.included' } as const;
 
-export function McpConnectorsTab({ statuses }: { readonly statuses: McpStatusByAccount }): React.JSX.Element {
+export function McpConnectorsTab({ statuses, filter }: { readonly statuses: McpStatusByAccount; readonly filter: ProviderFilter }): React.JSX.Element {
   const accounts = useWorkbenchStore((s) => s.accounts);
   const claudeAiOff = useWorkbenchStore((s) => s.settings.claudeAiConnectorsOff);
   const cache = useMcpStore((s) => s.cache);
@@ -35,8 +38,10 @@ export function McpConnectorsTab({ statuses }: { readonly statuses: McpStatusByA
     [accounts, statuses, cache, extensions, claudeAiOff],
   );
   const t = useT();
+  if (filter === 'other') return <NothingForProvider filter={filter} />;
   return (
     <div className="flex flex-col gap-[24px]" data-mcp-connectors="true">
+      {showsProvider(filter, 'claude') && (
       <div className="flex flex-col gap-[16px]">
         <div className="flex flex-wrap items-center gap-[8px]">
           <h3 className="flex-1 text-ui-base font-medium text-mg-ter">Claude</h3>
@@ -51,8 +56,9 @@ export function McpConnectorsTab({ statuses }: { readonly statuses: McpStatusByA
           <ClaudeAccountGroup key={group.accountId} group={group} />
         ))}
       </div>
-      <CodexApps />
-      <Note kind="info">{t('mcp.connectors.agyNone')}</Note>
+      )}
+      {showsProvider(filter, 'codex') && <CodexApps />}
+      {showsProvider(filter, 'agy') && <Note kind="info">{t('mcp.connectors.agyNone')}</Note>}
     </div>
   );
 }

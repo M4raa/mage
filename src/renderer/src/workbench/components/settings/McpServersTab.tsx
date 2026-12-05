@@ -3,6 +3,7 @@ import { renderLocalized } from '@shared/i18n/localizedText';
 import type { Translate } from '@shared/i18n/translator';
 import type { LibraryKind } from '@shared/ipc';
 import type { McpInventoryRow } from '@shared/mcp';
+import type { ProviderFilter } from '@shared/settings';
 import { useT } from '../../../i18n/uiLanguage';
 import { describeError } from '../../describeError';
 import { useMcpStore } from '../../mcpStore';
@@ -16,6 +17,7 @@ import { useAliasOf } from './McpAuthActions';
 import { McpImportDialog } from './McpImportDialog';
 import { McpNotices } from './McpNotices';
 import { McpCommonForm, McpForeignDetail } from './McpServerForm';
+import { showsProvider } from './providerFilterModel';
 import { runMutation, saveServerForm, serverFormDraft, validateServerForm, type MutationDeps, type ServerFormDraft } from './mcpServerFormModel';
 import { RecordList, type RecordListSpec, type RecordDot, type RecordRowView } from './RecordList';
 import { isMcpProblem } from './settingsSections';
@@ -176,7 +178,7 @@ function useServerActions(): { readonly mutation: MutationDeps; readonly toggle:
   return { mutation, toggle, error };
 }
 
-export function McpServersTab({ rows }: { readonly rows: readonly McpTableRow[] }): React.JSX.Element {
+export function McpServersTab({ rows, filter }: { readonly rows: readonly McpTableRow[]; readonly filter: ProviderFilter }): React.JSX.Element {
   const t = useT();
   const inventoryLoaded = useMcpStore((s) => s.inventory !== null);
   const loadError = useMcpStore((s) => s.loadError);
@@ -203,7 +205,7 @@ export function McpServersTab({ rows }: { readonly rows: readonly McpTableRow[] 
       <McpNotices onImport={() => setImporting(true)} />
       {error !== null && <Note kind="err">{error}</Note>}
       <RecordList spec={spec} />
-      <McpAgySyncPanel />
+      {showsProvider(filter, 'agy') && <McpAgySyncPanel />}
       {importing && <McpImportDialog onClose={() => setImporting(false)} />}
     </div>
   );

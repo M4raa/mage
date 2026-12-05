@@ -2556,6 +2556,12 @@ export interface MessageValues {
   readonly "settings.plugins.toggleAria": { readonly "name": string | number };
   readonly "settings.plugins.uninstallConfirm": never;
   readonly "settings.plugins.uninstallText": { readonly "name": string | number };
+  readonly "settings.providerFilter.all": never;
+  readonly "settings.providerFilter.aria": never;
+  readonly "settings.providerFilter.label": never;
+  readonly "settings.providerFilter.nothing": { readonly "provider": string | number };
+  readonly "settings.providerFilter.nothingOther": never;
+  readonly "settings.providerFilter.other": never;
   readonly "settings.providers.add": never;
   readonly "settings.providers.addProvider": never;
   readonly "settings.providers.agyCliNotFound": never;
