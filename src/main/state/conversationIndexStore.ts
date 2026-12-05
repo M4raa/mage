@@ -9,6 +9,7 @@ import {
   type ProviderSegment,
 } from '@shared/conversationIndex';
 import type { ConversationId, NativeSessionRef } from '@shared/coordination';
+import type { LightCopyOrigin } from '@shared/conversations';
 import type { PermissionMode } from '@shared/ipc';
 import { writeAtomic, type AtomicWriteDeps } from '../os/atomicFile';
 
@@ -26,6 +27,7 @@ export interface ConversationEntry extends ConversationPrefs {
   readonly creatorChain?: readonly string[];
   // Tarea de Mage que creó la conversación (la escribe solo main al lanzarla).
   readonly createdByTaskId?: string;
+  readonly lightCopyOf?: LightCopyOrigin;
 }
 
 // Cómo se lanzó una sesión del host: su cuenta (la dueña), su CLI y lo que la ventana necesita para reabrirla igual.
@@ -75,6 +77,13 @@ const ENTRY_SCHEMA = PREFS_SCHEMA.extend({
   createdBy: z.object({ conversationId: z.string().min(1), requestId: z.string().min(1), at: z.string().datetime() }).optional().catch(undefined),
   creatorChain: z.array(z.string().min(1)).max(MAX_CREATOR_CHAIN).optional().catch(undefined),
   createdByTaskId: z.string().min(1).optional().catch(undefined),
+  lightCopyOf: z.object({
+    sessionId: z.string().min(1),
+    accountDir: z.string().min(1),
+    provider: z.enum(['claude', 'codex', 'agy']),
+    title: z.string(),
+    transcriptPath: z.string().min(1),
+  }).optional().catch(undefined),
 });
 
 const ARTIFACT_SCHEMA = z.object({
@@ -161,14 +170,18 @@ export class ConversationIndexStore {
 
   // Conversación migrada: la del destino hereda los tramos del origen y, si cambió de proveedor, suma el del anterior.
   // Se llama ANTES de olvidar el origen. Solo escribe si hay algún tramo que guardar.
+  // Una copia ligera migrada sigue siendo copia: hereda también esa marca.
   recordMigration(sourceId: string, destId: string, segment: ProviderSegment | null): void {
     if (sourceId.length === 0 || destId.length === 0) throw new Error(`id vacio al guardar los tramos de una migracion: ${JSON.stringify({ sourceId, destId })}`);
     const index = this.read();
-    const inherited = index.conversations[this.keyFor(index, sourceId)]?.answeredBy ?? [];
+    const source = index.conversations[this.keyFor(index, sourceId)];
+    const inherited = source?.answeredBy ?? [];
     const answeredBy = segment === null ? inherited : [...inherited, segment];
-    if (answeredBy.length === 0) return;
+    const lightCopyOf = source?.lightCopyOf;
+    if (answeredBy.length === 0 && lightCopyOf === undefined) return;
     const key = this.keyFor(index, destId);
-    this.write({ ...index, conversations: { ...index.conversations, [key]: { ...index.conversations[key], answeredBy } } });
+    const entry: ConversationEntry = { ...index.conversations[key], ...(answeredBy.length === 0 ? {} : { answeredBy }), ...(lightCopyOf === undefined ? {} : { lightCopyOf }) };
+    this.write({ ...index, conversations: { ...index.conversations, [key]: entry } });
   }
 
   // El usuario se lleva una conversación del host a otra cuenta: la destino pasa a ser su dueña (y su última cuenta), para
@@ -193,6 +206,19 @@ export class ConversationIndexStore {
     const entry = index.conversations[key];
     if (entry?.createdByTaskId === taskId) return;
     this.write({ ...index, conversations: { ...index.conversations, [key]: { ...entry, createdByTaskId: taskId } } });
+  }
+
+  // La conversación `id` es una copia ligera de `origin` (la escribe solo main al crearla). `id` es el ConversationId o el nativo.
+  recordLightCopy(id: string, origin: LightCopyOrigin): void {
+    if (id.length === 0) throw new Error(`id vacio al marcar una copia ligera: ${JSON.stringify(id)}`);
+    const index = this.read();
+    const key = this.keyFor(index, id);
+    this.write({ ...index, conversations: { ...index.conversations, [key]: { ...index.conversations[key], lightCopyOf: origin } } });
+  }
+
+  lightCopyOf(id: string): LightCopyOrigin | undefined {
+    const index = this.read();
+    return index.conversations[this.keyFor(index, id)]?.lightCopyOf;
   }
 
   // La tarea de Mage que creó la conversación, o undefined.

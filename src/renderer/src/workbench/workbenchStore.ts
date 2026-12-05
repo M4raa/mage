@@ -87,7 +87,7 @@ import { lockRefOf } from './conversationLockSync';
 import { conversationIdOfTab } from './conversationId';
 import { popClosedTab, pushClosedTab, summaryOfClosedTab, type ClosedTabEntry } from './closedTabsStack';
 import type { Account, AccountSwitchPrompt, Block, ChatStatus, ContextInfo, ImageAttachment, PermissionView, PromptDraft, RateLimitNotice, SessionExtensions, Tab } from './types';
-import type { ConversationSummary } from '@shared/conversations';
+import type { ConversationSummary, MigrateConversationParams, MigrationEstimate } from '@shared/conversations';
 import { planOpenConversation, tabFromConversation } from './conversationList';
 import { hasConversationBlocks, modelForReassignedTab, planAccountSwitch } from './accountSwitch';
 import { importedConversationContext, MODEL_UNTITLED_TITLE } from './conversationContext';
@@ -669,6 +669,11 @@ export interface WorkbenchState extends PrState, PrActions, PrPanelStoreState, P
   // Handoff: una conversación NUEVA en la cuenta destino que arranca con el historial de esta como contexto. La
   // original se queda donde está (no es la misma conversación: para eso, `continueInAccount`).
   continueWithHistoryIn: (tabId: string, destAccountId: string) => Promise<void>;
+  // Copia ligera: una conversación NUEVA en la cuenta destino que arranca con un resumen de esta y la ruta de su
+  // transcripción entera (main las escribe); esta se queda como estaba. Abre la copia.
+  copyLightIn: (tabId: string, destAccountId: string) => Promise<void>;
+  // Coste estimado del primer turno al migrar esta conversación entera o como copia ligera. Main la lee; no escribe nada.
+  estimateMigration: (tabId: string, destAccountId: string) => Promise<MigrationEstimate>;
   // Respuesta del usuario al diálogo de confianza de una carpeta. `granted` la guarda en los ajustes (y con ella
   // todo lo que cuelgue de esa carpeta); si no, la sesión que la pedía no arranca.
   answerTrustRequest: (folder: string, granted: boolean, trustParent?: boolean) => Promise<void>;
@@ -2728,6 +2733,17 @@ export function createWorkbenchStore(mage: MageClient) {
       await get().createConversation({ cwd: tab.cwd, ...(context === null ? {} : { importedContext: context }) });
     },
 
+    copyLightIn: async (tabId, destAccountId) => {
+      const result = await mage.migrateConversation({ ...migrationParamsOf(get(), tabId, destAccountId), mode: 'light' });
+      get().setActiveAccount(destAccountId);
+      await get().loadConversationHistory();
+      const copy = get().conversationHistory.find((c) => c.sessionId === result.sessionId);
+      if (copy === undefined) throw new Error(`La copia ligera no aparece en el historial de ${destAccountId}: ${result.sessionId}`);
+      await get().openConversation(copy);
+    },
+
+    estimateMigration: async (tabId, destAccountId) => mage.estimateMigration({ ...migrationParamsOf(get(), tabId, destAccountId), mode: 'light' }),
+
     answerTrustRequest: async (folder, granted, trustParent = false) => {
       const normalized = folder.replaceAll('\\', '/').replace(/\/+$/, '');
       const parent = normalized.slice(0, normalized.lastIndexOf('/')) || '/';
@@ -3565,20 +3581,11 @@ async function migrateToOtherProvider(
   mage: MageClient,
   ctx: { readonly tabId: string; readonly sessionId: string; readonly destAccountId: string },
 ): Promise<void> {
-  const tab = get().tabs.find((t) => t.id === ctx.tabId);
-  const source = get().accounts.find((a) => a.id === tab?.accountId);
-  const dest = get().accounts.find((a) => a.id === ctx.destAccountId);
-  if (tab === undefined || source === undefined || dest === undefined || tab.provider !== source.providerId) {
-    throw new Error(`Esta conversacion (${tab?.provider ?? 'sin pestana'}) no se puede migrar a ${dest?.providerId ?? ctx.destAccountId}`);
-  }
+  const params = migrationParamsOf(get(), ctx.tabId, ctx.destAccountId);
   await releaseTabSessionForMigration(mage, get, set, { tabId: ctx.tabId, conversationId: ctx.sessionId });
   await get().discardBackgroundConversation(ctx.sessionId);
-  const result = await mage.migrateConversation({
-    sourceAccountDir: source.id, sourceProvider: asAccountProvider(source.providerId), sessionId: ctx.sessionId, cwd: tab.cwd,
-    destAccountDir: dest.id, destProvider: asAccountProvider(dest.providerId),
-    ...(isPlaceholderTitle(tab.title) ? {} : { title: tab.title }),
-  });
-  get().setActiveAccount(dest.id);
+  const result = await mage.migrateConversation({ ...params, sessionId: ctx.sessionId });
+  get().setActiveAccount(ctx.destAccountId);
   await get().loadConversationHistory();
   const migrated = get().conversationHistory.find((c) => c.sessionId === result.sessionId);
   if (migrated === undefined) return get().closeTab(ctx.tabId, { moved: true });
@@ -3588,6 +3595,22 @@ async function migrateToOtherProvider(
   const settingsBefore = get().settings;
   await placeMigratedTab(get, set, { oldTabId: ctx.tabId, newTabId: created.id, fromId: ctx.sessionId, toId: result.sessionId });
   if (get().settings !== settingsBefore) persistSettingsNow(mage, get);
+}
+
+// Lo que main necesita para migrar (o estimar) la conversación de una pestaña a otra cuenta.
+function migrationParamsOf(state: WorkbenchState, tabId: string, destAccountId: string): MigrateConversationParams {
+  const tab = state.tabs.find((t) => t.id === tabId);
+  const source = state.accounts.find((a) => a.id === tab?.accountId);
+  const dest = state.accounts.find((a) => a.id === destAccountId);
+  const sessionId = tab === undefined ? undefined : conversationIdOfTab(tab, state.sessionIdByChat[tabId]);
+  if (tab === undefined || source === undefined || dest === undefined || sessionId === undefined || tab.provider !== source.providerId) {
+    throw new Error(`Esta conversacion (${tab?.provider ?? 'sin pestana'}) no se puede migrar a ${dest?.providerId ?? destAccountId}`);
+  }
+  return {
+    sourceAccountDir: source.id, sourceProvider: asAccountProvider(source.providerId), sessionId, cwd: tab.cwd,
+    destAccountDir: dest.id, destProvider: asAccountProvider(dest.providerId), sourceAccountLabel: source.alias,
+    ...(isPlaceholderTitle(tab.title) ? {} : { title: tab.title }),
+  };
 }
 
 function asAccountProvider(id: string): AccountProviderId {

@@ -65,7 +65,14 @@ function world(listTurns: (home: string, threadId: string) => Promise<readonly C
     codex: { homeOf: (dir) => dir, providerOf: (dir) => codexProviderByDir.get(dir) ?? 'openai', history: codexHistory, listTurns, deleteThread: async (home, id) => { deleted.push(id); const path = codexHistory.findRollout(home, id); if (path !== null) rmSync(path); } },
     agy: { profileOf: (dir) => dir, externalOf: (dir) => (dir === dirs.agyA ? [dirs.agyReal] : []), history: agyHistory, writeDb: writeAgyConversationDb },
   });
-  return { dirs, service: new ConversationMigrationService(endpoints), codexHistory, agyHistory, deleted, endpoints, listTurns, pendingCuts };
+  const light = {
+    transcriptPathFor: (sessionId: string, atMs: number) => join(root, 'light-copies', `${sessionId}-${atMs}.md`),
+    writeText: (path: string, text: string) => { mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, text); },
+    removeFile: (path: string) => rmSync(path, { force: true }),
+    nowMs: () => Date.parse('2026-12-05T10:00:00Z'),
+    isInside: () => false,
+  };
+  return { dirs, service: new ConversationMigrationService(endpoints, light), codexHistory, agyHistory, deleted, endpoints, listTurns, pendingCuts };
 }
 
 // El rollout de ejemplo con el proveedor que Codex escribe en el `session_meta` de sus hilos.
@@ -410,6 +417,27 @@ describe('migración — conversaciones variadas por todos los pares', () => {
 
     const back = await w.endpoints[to].source.read({ accountDir: accountOf(w, to, 'B'), sessionId: result.sessionId, cwd: CWD });
     expect(back.items).toHaveLength(LONG.items.length);
+  });
+});
+
+// La copia ligera, con los escritores y lectores reales: también entre cuentas del MISMO proveedor (Claude incluido).
+const LIGHT_PAIRS = [...PAIRS, ['claude', 'claude'], ['codex', 'codex'], ['agy', 'agy']] as const;
+
+describe('migración — copia ligera por todos los pares', () => {
+  it.each(LIGHT_PAIRS)('%s → %s: la copia se lee con el resumen y la original sigue', async (from, to) => {
+    const w = world();
+    const seeded = w.endpoints[from].sink.write(VARIED, { accountDir: accountOf(w, from, 'A') });
+    const ref = { accountDir: accountOf(w, from, 'A'), sessionId: seeded.sessionId, cwd: CWD };
+
+    const result = await w.service.migrate({ sourceAccountDir: ref.accountDir, sourceProvider: from, sessionId: ref.sessionId, cwd: CWD, destAccountDir: accountOf(w, to, 'B'), destProvider: to, mode: 'light', title: 'Variada' });
+
+    const copy = await w.endpoints[to].source.read({ accountDir: accountOf(w, to, 'B'), sessionId: result.sessionId, cwd: CWD });
+    const origin = await w.endpoints[from].source.read(ref);
+    const transcriptPath = result.lightCopyOf!.transcriptPath;
+    expect(copy.items.map((item) => item.kind)).toEqual(['user', 'assistant']);
+    expect(textsOf(copy, 'user')[0]).toContain(transcriptPath);
+    expect(origin.items).toHaveLength(VARIED.items.length);
+    expect(readFileSync(transcriptPath, 'utf8')).toContain('no existe');
   });
 });
 

@@ -1,5 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
+import type { MigrationEstimate, MigrationMode } from '@shared/conversations';
+import { formatInteger } from '../../i18n/format';
 import { useWorkbenchStore } from '../workbenchStore';
 import { useDialogA11y } from '../a11y/useDialogA11y';
 import { MODAL_PANEL_VARIANTS, MODAL_SCRIM_VARIANTS } from '../motionPresets';
@@ -23,6 +25,9 @@ function AccountSwitchBody({ prompt }: { readonly prompt: AccountSwitchPrompt })
   const continueInAccount = useWorkbenchStore((s) => s.continueInAccount);
   const createConversation = useWorkbenchStore((s) => s.createConversation);
   const continueWithHistoryIn = useWorkbenchStore((s) => s.continueWithHistoryIn);
+  const copyLightIn = useWorkbenchStore((s) => s.copyLightIn);
+  const estimate = useMigrationEstimate(prompt);
+  const [mode, setMode] = useState<MigrationMode>('full');
   const dest = useWorkbenchStore((s) => s.accounts.find((a) => a.id === prompt.destAccountId));
   const t = useT();
   const tabTitle = useWorkbenchStore((s) => s.tabs.find((tab) => tab.id === prompt.tabId)?.title);
@@ -42,22 +47,16 @@ function AccountSwitchBody({ prompt }: { readonly prompt: AccountSwitchPrompt })
     setActiveAccount(prompt.destAccountId);
     void createConversation();
   };
-  const handoff = (): void => {
+  const run = (action: (tabId: string, destAccountId: string) => Promise<void>): void => {
     setBusy(true);
     setError(null);
-    continueWithHistoryIn(prompt.tabId, prompt.destAccountId)
+    action(prompt.tabId, prompt.destAccountId)
       .then(close)
       .catch((err: unknown) => setError(err instanceof Error ? describeError(err) : String(err)))
       .finally(() => setBusy(false));
   };
-  const migrate = (): void => {
-    setBusy(true);
-    setError(null);
-    continueInAccount(prompt.tabId, prompt.destAccountId)
-      .then(close)
-      .catch((err: unknown) => setError(err instanceof Error ? describeError(err) : String(err)))
-      .finally(() => setBusy(false));
-  };
+  const handoff = (): void => run(continueWithHistoryIn);
+  const migrate = (): void => run(mode === 'light' ? copyLightIn : continueInAccount);
 
   return (
     <motion.div
@@ -84,12 +83,21 @@ function AccountSwitchBody({ prompt }: { readonly prompt: AccountSwitchPrompt })
         <p className="leading-[1.5] text-mg-body2">
           {t('accounts.switch.question.start', { title })}{' '}<strong>{alias}</strong>{' '}{t('accounts.switch.question.end')}
         </p>
-        {/* Migrar no es lo mismo según dónde viva la conversación. */}
-        <p className="text-ui-md leading-[1.5] text-mg-muted" data-account-switch-note={crossProvider ? 'history' : 'move'}>
-          {crossProvider
-            ? t('accounts.switch.note.crossProvider', { alias, toolsAsText: dest?.providerId === 'agy' ? 'yes' : 'no' })
-            : t('accounts.switch.note.sameProvider', { alias })}
-        </p>
+        <fieldset className="flex flex-col gap-[8px]" disabled={busy}>
+          <legend className="sr-only">{t('accounts.switch.mode.legend')}</legend>
+          <ModeOption mode="full" selected={mode} onSelect={setMode} label={t('accounts.switch.mode.full')} tokens={estimate.status === 'ready' ? estimate.value.fullTokens : estimate.status}>
+            {/* Migrar no es lo mismo según dónde viva la conversación. */}
+            <span data-account-switch-note={crossProvider ? 'history' : 'move'}>
+              {crossProvider
+                ? t('accounts.switch.note.crossProvider', { alias, toolsAsText: dest?.providerId === 'agy' ? 'yes' : 'no' })
+                : t('accounts.switch.note.sameProvider', { alias })}
+            </span>
+          </ModeOption>
+          <ModeOption mode="light" selected={mode} onSelect={setMode} label={t('accounts.switch.mode.light')} tokens={estimate.status === 'ready' ? estimate.value.lightTokens : estimate.status}>
+            {t('accounts.switch.mode.lightNote', { alias })}
+          </ModeOption>
+          <span className="text-ui-sm text-mg-muted">{t('accounts.switch.mode.estimateNote')}</span>
+        </fieldset>
         {error !== null && (
           <div role="alert" className="text-ui-md text-mg-danger">
             {t('accounts.switch.error', { error })}
@@ -104,11 +112,66 @@ function AccountSwitchBody({ prompt }: { readonly prompt: AccountSwitchPrompt })
               {t('accounts.switch.handoff')}
             </DialogButton>
           )}
-          <DialogButton primary onClick={migrate} disabled={busy}>
-            {busy ? t('accounts.switch.migrating') : t('accounts.switch.migrate', { alias })}
+          <DialogButton primary onClick={migrate} disabled={busy} dataAttrs={{ 'data-account-switch-confirm': mode }}>
+            {busy ? t('accounts.switch.migrating') : t(mode === 'light' ? 'accounts.switch.copy' : 'accounts.switch.migrate', { alias })}
           </DialogButton>
         </div>
       </motion.div>
     </motion.div>
   );
+}
+
+type EstimateState =
+  | { readonly status: 'pending' }
+  | { readonly status: 'failed' }
+  | { readonly status: 'ready'; readonly value: MigrationEstimate };
+
+// El coste de cada modo lo calcula main leyendo la conversación: mientras tanto se dice, y si no se puede, también (se
+// puede migrar igual).
+function useMigrationEstimate(prompt: AccountSwitchPrompt): EstimateState {
+  const estimateMigration = useWorkbenchStore((s) => s.estimateMigration);
+  const [state, setState] = useState<EstimateState>({ status: 'pending' });
+  useEffect(() => {
+    let live = true;
+    estimateMigration(prompt.tabId, prompt.destAccountId)
+      .then((value) => { if (live) setState({ status: 'ready', value }); })
+      .catch((err: unknown) => {
+        console.warn('No se pudo estimar el coste de migrar:', describeError(err));
+        if (live) setState({ status: 'failed' });
+      });
+    return () => { live = false; };
+  }, [estimateMigration, prompt.tabId, prompt.destAccountId]);
+  return state;
+}
+
+function ModeOption({ mode, selected, onSelect, label, tokens, children }: {
+  readonly mode: MigrationMode;
+  readonly selected: MigrationMode;
+  readonly onSelect: (mode: MigrationMode) => void;
+  readonly label: string;
+  readonly tokens: number | 'pending' | 'failed';
+  readonly children: React.ReactNode;
+}): React.JSX.Element {
+  const t = useT();
+  const checked = mode === selected;
+  return (
+    <label className={`flex cursor-pointer gap-[8px] rounded-mg-ctl border p-[8px_10px] ${checked ? 'border-mg-border-emph bg-mg-sel' : 'border-mg-border-subtle hover:bg-mg-hover'}`}>
+      <input type="radio" name="migration-mode" data-migration-mode={mode} checked={checked} onChange={() => onSelect(mode)} className="mt-[3px] flex-none" />
+      <span className="flex min-w-0 flex-col gap-[2px]">
+        <span className="flex flex-wrap items-baseline gap-x-[8px]">
+          <span className="font-semibold text-mg-body2">{label}</span>
+          <span data-migration-cost={mode} {...(typeof tokens === 'number' ? { 'data-migration-tokens': String(tokens) } : {})} className="text-ui-md text-mg-muted">
+            {costText(tokens, t)}
+          </span>
+        </span>
+        <span className="text-ui-md leading-[1.5] text-mg-muted">{children}</span>
+      </span>
+    </label>
+  );
+}
+
+function costText(tokens: number | 'pending' | 'failed', t: ReturnType<typeof useT>): string {
+  if (tokens === 'pending') return t('accounts.switch.mode.costPending');
+  if (tokens === 'failed') return t('accounts.switch.mode.costUnknown');
+  return t('accounts.switch.mode.cost', { tokens: formatInteger(tokens) });
 }

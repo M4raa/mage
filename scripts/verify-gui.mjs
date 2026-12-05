@@ -17107,6 +17107,64 @@ const CHECKS = [
     },
   },
   {
+    // Copia ligera de punta a punta (ficheros e IPC reales del HOME de prueba; CLI real de Claude contra el servidor Anthropic
+    // falso): una conversación de Claude de tres turnos con una salida antigua grande y reconocible se copia desde el diálogo
+    // de cambiar de cuenta a una cuenta de API de prueba eligiendo «Ligera», con su coste menor que el de la completa. La
+    // petición del primer turno de la copia lleva el resumen y la ruta de la transcripción y NO la salida antigua, que sí está
+    // en la transcripción en disco. La original sigue (fichero y pestaña), la copia lleva su marca en el lateral y en la
+    // información del chat, y esa marca abre la original. Envío por la acción del store (nunca Enter). Cierra sus pestañas,
+    // vuelve a la cuenta de antes y borra su cuenta, sus ficheros y la transcripción.
+    name: 'Migrar: una copia ligera arranca con el resumen y la ruta, la original sigue y la copia se distingue',
+    async run(page) {
+      if (FAKE_ANTHROPIC === null) return ANTHROPIC_NOT_RUNNABLE;
+      const previo = await page.evaluate(() => { const s = window.__mageDev.store.getState(); return { tabIds: s.tabs.map((t) => t.id), activeTabId: s.activeTabId, activeAccountId: s.activeAccountId }; });
+      const dirs = [];
+      let accountDir = null;
+      let transcriptPath = null;
+      try {
+        const original = await seedLightCopySource(page, dirs);
+        accountDir = await page.evaluate(async (name) => {
+          const info = await window.mage.createProviderAccount({ providerId: 'claude', authKind: 'api-key', name, apiKey: 'sk-ant-vg-ligera' });
+          const store = window.__mageDev.store;
+          await store.getState().refreshAccounts();
+          store.setState((s) => ({ accounts: s.accounts.map((a) => (a.id === info.configDir ? { ...a, loginStatus: 'logged_in' } : a)) }));
+          return info.configDir;
+        }, 'vgligera');
+        dirs.push(path.join(accountDir, 'projects'));
+        const dialogo = await chooseLightCopyInDialog(page, accountDir);
+        if (!dialogo.ok) return { ok: false, detail: JSON.stringify({ motivo: 'el diálogo no dejó elegir la copia ligera', dialogo }) };
+        const copia = await waitForLightCopyTab(page, { original: original.sessionId, accountDir });
+        transcriptPath = copia.lightCopyOf?.transcriptPath ?? null;
+        const marcas = await measureLightCopyMarks(page, copia.tabId);
+        const peticion = await sendToLightCopy(page, copia.tabId);
+        const enDisco = {
+          original: fs.existsSync(original.file),
+          transcripcion: transcriptPath !== null && fs.existsSync(transcriptPath) && fs.readFileSync(transcriptPath, 'utf8').includes(LIGHT_COPY_OLD_MARK),
+        };
+        const pestanaOriginal = await page.evaluate((id) => window.__mageDev.store.getState().tabs.some((t) => t.resumeSessionId === id), original.sessionId);
+        const enlace = await openOriginalFromLightCopyChip(page, original.sessionId);
+        const texto = peticion.textos.join('\n');
+        const resumenYRuta = texto.includes('# Copia ligera de') && transcriptPath !== null && texto.includes(transcriptPath);
+        const ok = dialogo.ok && copia.lightCopyOf?.sessionId === original.sessionId && marcas.ok && peticion.respondida && resumenYRuta
+          && !texto.includes(LIGHT_COPY_OLD_MARK) && peticion.mensajes === 3 && enDisco.original && enDisco.transcripcion && pestanaOriginal && enlace;
+        return { ok, detail: JSON.stringify({ dialogo, copia: { sesion: copia.sessionId, marca: copia.lightCopyOf !== undefined }, marcas, peticion: { respondida: peticion.respondida, mensajes: peticion.mensajes, respuesta: peticion.respuesta, resumenYRuta, salidaAntigua: texto.includes(LIGHT_COPY_OLD_MARK), caracteres: texto.length }, enDisco, pestanaOriginal, enlace }) };
+      } finally {
+        FAKE_ANTHROPIC.setCaptureBodies(false);
+        await page.evaluate(async ({ estado, dir }) => {
+          const store = window.__mageDev.store;
+          await store.getState().closeAccountSwitchPrompt();
+          for (const tab of store.getState().tabs.filter((t) => !estado.tabIds.includes(t.id))) { store.getState().setDraft(tab.id, null); await store.getState().closeTab(tab.id); }
+          store.getState().setActiveAccount(estado.activeAccountId);
+          if (estado.tabIds.includes(estado.activeTabId)) store.getState().setActiveTab(estado.activeTabId);
+          if (dir !== null) { await window.mage.deleteAccount(dir); await store.getState().refreshAccounts(); }
+        }, { estado: previo, dir: accountDir });
+        await page.waitForTimeout(CONFIG.settleMs);
+        for (const dir of dirs) fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 });
+        if (transcriptPath !== null) fs.rmSync(transcriptPath, { force: true });
+      }
+    },
+  },
+  {
     // La cola vive en main. Un turno del runtime propio contra el servidor falso (escenario `cola`, ~4 s,
     // sin CLI ni cuota) y, con el en marcha, tres envios por la accion del store (nunca Enter en el prompt): esperan en
     // main, quitar y editar (en la fila) van a main, y al acabar sale UNO como turno propio. Cierra su pestaña y borra su
@@ -20044,6 +20102,132 @@ async function seedClaudeConversation(page, dirs) {
     if (!store.getState().conversationHistory.some((c) => c.sessionId === id)) throw new Error(`la conversación sembrada no aparece en el historial: ${id}`);
   }, sessionId);
   return { sessionId, destino: tab.destino };
+}
+
+// La salida de herramienta del primer turno de la conversación que se copia en ligera: solo puede llegar al modelo si se
+// manda la conversación entera.
+const LIGHT_COPY_OLD_MARK = 'VG-SALIDA-ANTIGUA';
+const LIGHT_COPY_ANSWER = 'Tercera respuesta vg-ligera.';
+const LIGHT_COPY_PROMPT = 'ECO ligera';
+
+// Una conversación de Claude de tres turnos (el primero con un `Read` de salida grande) escrita en la cuenta de una pestaña
+// temporal del HOME de prueba, y abierta. Apunta su carpeta en `dirs`.
+async function seedLightCopySource(page, dirs) {
+  await openTemporaryConversation(page);
+  const tab = await page.evaluate(() => {
+    const s = window.__mageDev.store.getState();
+    const active = s.tabs.find((t) => t.id === s.activeTabId);
+    return { cwd: active?.cwd ?? '', accountDir: active?.resolvedConfigDir ?? active?.accountId ?? '' };
+  });
+  if (tab.cwd.length === 0 || tab.accountDir.length === 0) throw new Error(`sin conversación temporal: ${JSON.stringify(tab)}`);
+  const sessionId = randomUUID();
+  const folder = path.join(tab.accountDir, 'projects', encodeProjectFolderName(tab.cwd));
+  dirs.push(folder);
+  const lines = [];
+  const push = (type, content) => {
+    const role = type === 'user' ? 'user' : 'assistant';
+    const message = role === 'user' ? { role, content } : { role, model: 'claude-haiku-4-5', content };
+    lines.push({ type, uuid: randomUUID(), parentUuid: lines.at(-1)?.uuid ?? null, isSidechain: false, timestamp: new Date().toISOString(), sessionId, cwd: tab.cwd, message });
+  };
+  push('user', 'vg-ligera: lee el fichero antiguo');
+  push('assistant', [{ type: 'tool_use', id: 'toolu_vgligera', name: 'Read', input: { file_path: 'antiguo.txt' } }]);
+  push('user', [{ type: 'tool_result', tool_use_id: 'toolu_vgligera', content: `${LIGHT_COPY_OLD_MARK} `.repeat(500) }]);
+  push('assistant', [{ type: 'text', text: 'Leído el fichero antiguo.' }]);
+  push('user', 'vg-ligera: segunda pregunta');
+  push('assistant', [{ type: 'text', text: 'Segunda respuesta.' }]);
+  push('user', 'vg-ligera: tercera pregunta');
+  push('assistant', [{ type: 'text', text: LIGHT_COPY_ANSWER }]);
+  fs.mkdirSync(folder, { recursive: true });
+  const file = path.join(folder, `${sessionId}.jsonl`);
+  fs.writeFileSync(file, lines.map((line) => JSON.stringify(line)).join('\n') + '\n', 'utf-8');
+  await page.evaluate(async (id) => {
+    const store = window.__mageDev.store;
+    await store.getState().loadConversationHistory();
+    const item = store.getState().conversationHistory.find((c) => c.sessionId === id);
+    if (item === undefined) throw new Error(`la conversación sembrada no aparece en el historial: ${id}`);
+    await store.getState().openConversation(item);
+  }, sessionId);
+  await page.waitForFunction(({ id, answer }) => {
+    const s = window.__mageDev.store.getState();
+    const t = s.tabs.find((x) => x.resumeSessionId === id);
+    return t !== undefined && s.activeTabId === t.id && JSON.stringify(s.blocksByChat[t.id] ?? []).includes(answer);
+  }, { id: sessionId, answer: LIGHT_COPY_ANSWER }, { timeout: CONFIG.actionTimeoutMs });
+  return { sessionId, file };
+}
+
+// Pide pasar a `accountDir`, espera al coste de los dos modos, elige «Ligera» y confirma. Mide los costes que enseña.
+async function chooseLightCopyInDialog(page, accountDir) {
+  await page.evaluate((dest) => window.__mageDev.store.getState().requestAccountSwitch(dest), accountDir);
+  const dialog = page.locator('[data-account-switch-dialog="true"]');
+  await dialog.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+  const costes = await page.waitForFunction(() => {
+    const read = (mode) => Number(document.querySelector(`[data-migration-cost="${mode}"]`)?.getAttribute('data-migration-tokens') ?? Number.NaN);
+    const full = read('full');
+    const light = read('light');
+    return Number.isFinite(full) && Number.isFinite(light) ? { full, light } : null;
+  }, undefined, { timeout: CONFIG.actionTimeoutMs }).then((handle) => handle.jsonValue(), () => null);
+  if (costes === null) return { ok: false, costes };
+  await dialog.locator('input[data-migration-mode="light"]').check();
+  const boton = await dialog.locator('[data-account-switch-confirm]').textContent();
+  await dialog.locator('[data-account-switch-confirm]').click();
+  await dialog.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs * 3 });
+  return { ok: costes.light > 0 && costes.light < costes.full && (boton ?? '').startsWith(uiPrefix('accounts.switch.copy')), costes, boton };
+}
+
+// La pestaña de la copia: activa, en la cuenta destino y con otra conversación que la original.
+async function waitForLightCopyTab(page, { original, accountDir }) {
+  await page.waitForFunction(({ id, dir }) => {
+    const s = window.__mageDev.store.getState();
+    const t = s.tabs.find((x) => x.id === s.activeTabId);
+    return t !== undefined && t.accountId === dir && t.resumeSessionId !== undefined && t.resumeSessionId !== id;
+  }, { id: original, dir: accountDir }, { timeout: CONFIG.actionTimeoutMs });
+  return page.evaluate(() => {
+    const s = window.__mageDev.store.getState();
+    const t = s.tabs.find((x) => x.id === s.activeTabId);
+    const entry = s.allConversationHistory.find((c) => c.item.sessionId === t?.resumeSessionId);
+    return { tabId: t?.id ?? null, sessionId: t?.resumeSessionId ?? null, lightCopyOf: entry?.item.lightCopyOf };
+  });
+}
+
+// La marca de copia en su fila del lateral (y en ninguna otra) y en la información del chat, con el título de la original.
+async function measureLightCopyMarks(page, copyTabId) {
+  await page.locator('[data-light-copy-chip]').first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs }).catch(() => undefined);
+  const medido = await page.evaluate((id) => ({
+    enSuFila: document.querySelectorAll(`[data-chat-sidebar] [data-sidebar-tab="${id}"] [data-light-copy-badge]`).length,
+    enElLateral: document.querySelectorAll('[data-chat-sidebar] [data-light-copy-badge]').length,
+    chip: document.querySelector('[data-light-copy-chip]')?.textContent ?? null,
+  }), copyTabId);
+  medido.ok = medido.enSuFila === 1 && medido.enElLateral === 1 && medido.chip === ui('chat.lightCopy.of', { title: 'vg-ligera: lee el fichero antiguo' });
+  return medido;
+}
+
+// Primer turno de la copia contra el servidor falso, con el cuerpo de la petición capturado: sus textos y cuántos mensajes.
+async function sendToLightCopy(page, tabId) {
+  FAKE_ANTHROPIC.setCaptureBodies(true);
+  const antes = FAKE_ANTHROPIC.requests.length;
+  await page.evaluate(({ id, text }) => { window.__vgLightSend = window.__mageDev.store.getState().sendMessageToTab(id, text); }, { id: tabId, text: LIGHT_COPY_PROMPT });
+  const limite = Date.now() + CONFIG.actionTimeoutMs * 3;
+  let respondida = false;
+  while (!respondida && Date.now() < limite) {
+    if (await page.locator(TRUST_DIALOG).count() === 1) await page.getByRole('button', { name: ui('dialogs.trustFolder.trust') }).click();
+    await page.waitForTimeout(CONFIG.pollIntervalMs);
+    respondida = await page.evaluate(({ id, answer }) => JSON.stringify(window.__mageDev.store.getState().blocksByChat[id] ?? []).includes(answer), { id: tabId, answer: `ECO: ${LIGHT_COPY_PROMPT}` });
+  }
+  await page.evaluate(() => window.__vgLightSend);
+  const textosDe = (body) => (body?.messages ?? []).flatMap((m) => (typeof m.content === 'string' ? [m.content] : m.content.flatMap((b) => (b.type === 'text' ? [b.text] : b.type === 'tool_result' ? [JSON.stringify(b.content)] : []))));
+  const peticion = FAKE_ANTHROPIC.requests.slice(antes).find((r) => textosDe(r.body).some((t) => t.includes(LIGHT_COPY_PROMPT)));
+  // El CLI intercala mensajes de rol `system` (entorno); la conversación son los de usuario y agente.
+  const conversacion = (peticion?.body?.messages ?? []).filter((m) => m.role === 'user' || m.role === 'assistant');
+  return { respondida, textos: textosDe(peticion?.body), mensajes: conversacion.length, respuesta: peticion?.reply ?? null };
+}
+
+// La marca de la información del chat abre la original: la pestaña activa pasa a ser la suya.
+async function openOriginalFromLightCopyChip(page, originalId) {
+  await page.locator('[data-light-copy-chip]').first().click();
+  return page.waitForFunction((id) => {
+    const s = window.__mageDev.store.getState();
+    return s.tabs.find((t) => t.id === s.activeTabId)?.resumeSessionId === id;
+  }, originalId, { timeout: CONFIG.actionTimeoutMs }).then(() => true, () => false);
 }
 
 // Simula el límite en la pestaña activa (reductor real), pulsa el destino del aviso y mide adónde fue la conversación.
