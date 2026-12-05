@@ -79,6 +79,15 @@ abrir (resumeFrom = 0) ─► readTranscriptTail ─► lote tail (300 entradas)
 
 **Migrar** (`ConversationMigrationService.migrate`): leer en el formato del origen → conversación neutral → escribir en el formato nativo del destino (o copiar el rollout, solo Codex↔Codex) → **releer lo escrito con el lector del destino** y comprobar que hay al menos tantos mensajes → solo entonces retirar el origen. Si la verificación falla, se deshace lo escrito y el origen queda intacto.
 
+### Copia ligera
+
+Migrar entera una conversación grande cuesta un turno sin caché con toda la conversación dentro. La copia ligera manda al destino un **resumen estructural** y deja la conversación entera en una **transcripción Markdown** que el agente lee cuando la necesita. Ni el resumen ni la transcripción usan un modelo: salen de la conversación neutral ya leída (`src/main/conversations/lightCopy.ts`, puro).
+
+- **Turnos:** cada mensaje del usuario abre uno; lo que el agente diga antes del primero es un turno sin pregunta.
+- **Transcripción:** cabecera (título, proveedor y cuenta de origen, fecha, turnos) y, por turno, `## Turno N` con el usuario, el agente y cada herramienta con su entrada y su salida **íntegras**. Las salidas van en un bloque cuya valla es más larga que cualquier racha de comillas del contenido, y todos los saltos se escriben como `\n`: así el número de línea es el mismo en cualquier lector. El pensamiento y las imágenes no están (el lector neutral no los trae).
+- **Resumen:** encabezado con lo mismo más la ruta absoluta de la transcripción y cómo usarla; por turno, «Turno N (transcripción, líneas X–Y)», lo pedido (recortado a 200 caracteres), la primera frase del último texto del agente, las herramientas con su cuenta y los ficheros que nombran sus entradas. Los últimos `LIGHT_COPY_FULL_TURNS` (2) van además completos, como en la transcripción.
+- **Coste:** se estima a 4 caracteres por token (`CHARS_PER_TOKEN`, el contador del runtime propio): la completa, por los textos, entradas y salidas de la conversación neutral; la ligera, por el resumen. Es una estimación por caracteres, no un tokenizador.
+
 **Estado propio.** Cada store recibe el sistema de ficheros inyectado y escribe con `writeAtomic` (temporal con sufijo único + `rename`). Todos son singletons perezosos de `src/main/index.ts` (`getSettingsStore`, `getConversationIndexStore`, `getRewindState`, `getThinkingStore`, `getWorkspaceStore`, `getPanelLayoutStore`, …).
 
 ## Invariantes y trampas
