@@ -2637,7 +2637,7 @@ export function createWorkbenchStore(mage: MageClient) {
       // catálogo, o el suyo.
       const providerModel = item.providerId === undefined || item.providerId === 'claude' ? null
         : (get().settings.defaultModelByProvider[item.providerId] ?? providerFallbackModel(item.providerId, get().settings.customProviders));
-      const model = providerModel === null ? null : reopenedProviderModel(indexPrefs, item.providerId, providerModel, reopenCatalog(get(), item));
+      const model = providerModel === null ? null : reopenedProviderModel(indexPrefs, item.providerId, providerModel, reopenCatalog(get(), item, accountId));
       const reopened = tabFromConversation({ id: nextTabId(), item, accountId, accountAlias: account?.alias ?? aliasFromConfigDir(accountId),
         prefs: model === null ? prefs : { ...prefs, model: model.model } });
       const project = projectForRow({ kind: 'history', item }, get().settings.chatProjects, get().sessionIdByChat);
@@ -4359,10 +4359,10 @@ function blocksOf(state: WorkbenchState, tabId: string): readonly Block[] {
   return state.blocksByChat[tabId] ?? EMPTY_BLOCKS;
 }
 
-// Contra qué catálogo se comprueba el modelo guardado de una conversación de otro CLI al reabrirla: el vivo de su cuenta
-// (sesión o sondeo) o, sin él, el de respaldo del proveedor.
-function reopenCatalog(state: WorkbenchState, item: ConversationSummary): readonly ProviderModel[] | null {
-  const live = state.modelCatalogByAccount[item.configDir];
+// Contra qué catálogo se comprueba el modelo guardado de una conversación de otro CLI al reabrirla: el vivo de la cuenta
+// con que se abre (sesión o sondeo) o, sin él, el de respaldo del proveedor.
+function reopenCatalog(state: WorkbenchState, item: ConversationSummary, accountId: string): readonly ProviderModel[] | null {
+  const live = state.modelCatalogByAccount[accountId];
   if (live !== undefined && live.length > 0) return live;
   return item.providerId === undefined ? null : providerModels(item.providerId, state.settings.customProviders);
 }
