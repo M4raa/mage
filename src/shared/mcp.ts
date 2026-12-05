@@ -19,7 +19,7 @@ export type McpOriginKind =
   | 'project' // <carpeta>/.mcp.json (ambito proyecto, versionado)
   | 'legacy' // ~/.claude/mcp-shared.json del script de PowerShell (solo importacion)
   | 'desktop' // mcpServers de claude_desktop_config.json (Claude Desktop)
-  | 'agy' // mcp_config.json de agy (lo suyo; lo que exporto Mage se marca aparte)
+  | 'agy' // mcp_config.json real de agy (el que usa agy fuera de Mage; sus pestañas en Mage reciben los comunes por sesión)
   | 'codex'; // config.toml de codex, leido con `codex mcp list --json`
 
 export interface McpOrigin {
@@ -63,8 +63,6 @@ export interface McpInventoryRow {
   readonly ownedBy: McpProviderFamily | null;
   // Solo comunes: «Solo en…» (null = todos los compatibles).
   readonly onlyIn: McpScope;
-  // Solo comunes: exportado a agy por «Sincronizar con agy» (copia, puede estar desfasada).
-  readonly exportedToAgy: boolean;
   // Solo comunes: variables o cabeceras cuyo valor guardado falta en la boveda o no se descifra (al lanzar,
   // el servidor se omite). Solo NOMBRES: ni valores ni ids de la boveda.
   readonly missingValues: readonly string[];
@@ -256,9 +254,10 @@ export function familiesInScope(scope: McpScope): readonly McpProviderFamily[] {
 }
 
 // Que familias pueden cargar un transporte. Medido (`spike/mcp-providers-spike.mjs`): codex solo tiene
-// stdio y `streamable_http`; agy, stdio y http. SSE solo lo habla Claude.
+// stdio y `streamable_http`. agy los recibe por sesión (`session/new.mcpServers`) y ahí conectan stdio, http y sse
+// (medido en agy 1.5.24).
 export function familiesForTransport(transport: McpTransport): readonly McpProviderFamily[] {
-  return transport === 'sse' ? ['claude', 'local'] : MCP_PROVIDER_FAMILIES;
+  return transport === 'sse' ? ['claude', 'agy', 'local'] : MCP_PROVIDER_FAMILIES;
 }
 
 // --- Extensiones .mcpb de Mage ------------------------------------------------------------------
@@ -360,37 +359,18 @@ export interface CodexAccountMetadata {
   readonly error: LocalizedText | null;
 }
 
-// --- Sincronizar con agy ------------------------------------------------------------------------
+// --- Lo que exportó «Sincronizar con agy» -------------------------------------------------------
 
-export type McpAgyChangeAction = 'add' | 'update' | 'remove' | 'skip';
-
-export interface McpAgyChange {
-  readonly name: string;
-  readonly action: McpAgyChangeAction;
-  // En `skip`, por que; en `add`/`update`, solo si se copia sin los valores de la boveda.
-  readonly reason: LocalizedText | null;
-}
-
-export interface McpAgySyncPreview {
+// Entradas que Mage dejó en el mcp_config.json real de agy y que se ofrece quitar (una vez). `expected` es la
+// huella del fichero leído: quitarlas la devuelve (compare-and-swap).
+export interface McpAgyCleanup {
   readonly path: string;
-  readonly changes: readonly McpAgyChange[];
-  // Huella del fichero de agy leido: el aplicar la devuelve (compare-and-swap).
+  readonly names: readonly string[];
   readonly expected: string | null;
-  // Servidores con valores de la boveda: solo se copian (en claro) si el usuario lo confirma.
-  readonly secretServers: readonly string[];
-  readonly secretsConfirmed: readonly string[];
 }
 
-export interface McpAgySyncState {
-  readonly auto: boolean;
-  readonly exported: readonly string[];
-  readonly secretsConfirmed: readonly string[];
-  readonly lastSyncAt: string | null;
-  readonly lastError: LocalizedText | null;
-}
-
-export type McpAgySyncResult =
-  | { readonly status: 'saved'; readonly changes: readonly McpAgyChange[]; readonly backupPath: string | null }
+export type McpAgyCleanupResult =
+  | { readonly status: 'done'; readonly backupPath: string | null }
   | { readonly status: 'stale'; readonly message: LocalizedText };
 
 // --- Modelo puro del borrador (lo usan el editor del renderer y el guardado de main) -----------

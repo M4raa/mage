@@ -12,7 +12,7 @@ import type { Account } from '../../types';
 import { useWorkbenchStore } from '../../workbenchStore';
 import { useClaudeAccountChoice } from './useClaudeAccountChoice';
 import { CatalogList } from './CatalogList';
-import { McpAgySyncPanel } from './McpAgySync';
+import { McpAgyCleanupNotice } from './McpAgyCleanup';
 import { useAliasOf } from './McpAuthActions';
 import { McpImportDialog } from './McpImportDialog';
 import { McpNotices } from './McpNotices';
@@ -205,7 +205,7 @@ export function McpServersTab({ rows, filter }: { readonly rows: readonly McpTab
       <McpNotices onImport={() => setImporting(true)} />
       {error !== null && <Note kind="err">{error}</Note>}
       <RecordList spec={spec} />
-      {showsProvider(filter, 'agy') && <McpAgySyncPanel />}
+      {showsProvider(filter, 'agy') && <McpAgyCleanupNotice />}
       {importing && <McpImportDialog onClose={() => setImporting(false)} />}
     </div>
   );

@@ -45,9 +45,8 @@ import type {
   McpAuthParams,
   McpAuthResult,
   McpWriteResult,
-  McpAgySyncPreview,
-  McpAgySyncResult,
-  McpAgySyncState,
+  McpAgyCleanup,
+  McpAgyCleanupResult,
   McpExtensionConfigParams,
   McpExtensionInstallPreview,
   McpExtensionList,
@@ -268,10 +267,8 @@ export const IpcChannel = {
   McpExtensionSaveConfig: 'mcp:extensionSaveConfig',
   McpExtensionRemove: 'mcp:extensionRemove',
   McpPickFile: 'mcp:pickFile',
-  McpAgySyncState: 'mcp:agyState',
-  McpAgySyncPreview: 'mcp:agyPreview',
-  McpAgySyncApply: 'mcp:agyApply',
-  McpAgySyncSetAuto: 'mcp:agySetAuto',
+  McpAgyCleanupLoad: 'mcp:agyCleanupLoad',
+  McpAgyCleanupAnswer: 'mcp:agyCleanupAnswer',
   // El layout de paneles es global (no por cuenta ni conversación).
   PanelsLoad: 'panels:load',
   PanelsSave: 'panels:save',
@@ -1379,11 +1376,9 @@ export interface MageApi {
   removeMcpExtension(id: string): Promise<void>;
   // Para un campo `file` de user_config. null = cancelado.
   pickMcpFile(): Promise<string | null>;
-  loadMcpAgySync(): Promise<McpAgySyncState>;
-  // `secretsConfirmed`: servidores con valores de la bóveda que se aceptan copiar en claro a agy.
-  previewMcpAgySync(secretsConfirmed?: readonly string[]): Promise<McpAgySyncPreview>;
-  applyMcpAgySync(expected: string | null, secretsConfirmed: readonly string[]): Promise<McpAgySyncResult>;
-  setMcpAgyAutoSync(auto: boolean): Promise<McpAgySyncState>;
+  // Lo que exportó «Sincronizar con agy» y se ofrece quitar (null = nada). `expected` es la huella de la oferta.
+  loadMcpAgyCleanup(): Promise<McpAgyCleanup | null>;
+  answerMcpAgyCleanup(remove: boolean, expected: string | null): Promise<McpAgyCleanupResult>;
   // Abre el navegador y espera el callback (tope 5 min).
   authenticateMcp(params: McpAuthParams): Promise<McpAuthResult>;
 

@@ -353,23 +353,3 @@ function toAcpServer(server: ResolvedMcpServer): AcpMcpServer {
 function nameValues(values: Readonly<Record<string, string>>, secrets: Readonly<Record<string, string>>): AcpNameValue[] {
   return Object.entries(plainValues(values, secrets)).map(([name, value]) => ({ name, value }));
 }
-
-// --- agy: entradas de su `mcp_config.json` (no tiene flag de sesion) ---
-
-// Forma medida de lo que escribe `agy mcp add`: stdio `{command,args,env,disabled}`, http `{serverUrl,headers,disabled}`;
-// no hay SSE. Los valores van en claro (no se midio si agy expande variables): quien llama decide si un servidor
-// con valores de la boveda se puede copiar (ver mcpAgySync.ts).
-export function toAgyEntry(server: ResolvedMcpServer): Record<string, unknown> | null {
-  if (server.transport === 'sse') return null;
-  const plain = (text: string): string => materializeSecrets(text, server.secrets);
-  if (server.transport === 'stdio') {
-    return { command: plain(server.command), args: server.args.map(plain), env: plainValues(server.env, server.secrets), disabled: false };
-  }
-  return { serverUrl: server.url, headers: plainValues(server.headers, server.secrets), disabled: false };
-}
-
-// Valores de la boveda: los `sensitive` de una extension (`secrets`) o los de un comun (`vaultKeys`, que sale de
-// las referencias del fichero).
-export function hasVaultSecrets(server: ResolvedMcpServer): boolean {
-  return Object.keys(server.secrets).length > 0 || (server.vaultKeys?.length ?? 0) > 0;
-}

@@ -25,7 +25,6 @@ const commonRow = (patch: Partial<McpInventoryRow> = {}): McpInventoryRow => ({
   providers: ['claude'],
   ownedBy: null,
   onlyIn: null,
-  exportedToAgy: false,
   missingValues: [],
   ...patch,
 });

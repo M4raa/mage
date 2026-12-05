@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { claudeSharedLaunch, codexEnvName, codexShellExcludeArgs, codexUserShellExclude, toAcpMcpServers, toAgyEntry, toClaudeArgs, toClaudeMcpConfig, toCodexOverrides } from './mcpProviderTranslate';
+import { claudeSharedLaunch, codexEnvName, codexShellExcludeArgs, codexUserShellExclude, toAcpMcpServers, toClaudeArgs, toClaudeMcpConfig, toCodexOverrides } from './mcpProviderTranslate';
 import { mergeServerLists, resolveCommonServers, resolveServerConfig, selectForTarget, type ResolvedStdioServer } from './mcpResolved';
 
 // Formato neutro y su traduccion a cada CLI. La forma de cada salida es la MEDIDA en
@@ -355,10 +355,6 @@ describe('secretos de la bóveda en Codex y agy', () => {
     expect(result.warnings[0]).toContain('sensible');
   });
 
-  it('toAgyEntry_conSecreto_loMaterializa', () => {
-    expect(toAgyEntry(ext)).toMatchObject({ env: { KEY: 'valor-de-la-boveda' } });
-  });
-
   it('toAcpMcpServers_conSecreto_loMaterializaEnElEnv', () => {
     expect(toAcpMcpServers([ext]).servers).toEqual([{ name: 'ext', command: STDIO.command, args: STDIO.args, env: [{ name: 'KEY', value: 'valor-de-la-boveda' }] }]);
   });
@@ -400,19 +396,5 @@ describe('toAcpMcpServers', () => {
 
   it('toAcpMcpServers_vacio_nada', () => {
     expect(toAcpMcpServers([])).toEqual({ servers: [], omitted: [] });
-  });
-});
-
-describe('toAgyEntry', () => {
-  it('toAgyEntry_stdio_formaDeAgyMcpAdd', () => {
-    expect(toAgyEntry(stdio())).toEqual({ command: 'C:\\Program Files\\db\\db.exe', args: ['--p', 'q"r'], env: { DB_TOKEN: 'secreto-db' }, disabled: false });
-  });
-
-  it('toAgyEntry_http_serverUrl', () => {
-    expect(toAgyEntry(remote)).toEqual({ serverUrl: 'https://api.dev/mcp', headers: { Authorization: 'Bearer secreto-api' }, disabled: false });
-  });
-
-  it('toAgyEntry_sse_null', () => {
-    expect(toAgyEntry(sse)).toBeNull();
   });
 });

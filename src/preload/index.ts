@@ -362,11 +362,8 @@ const api: MageApi = {
   saveMcpExtensionConfig: (params: McpExtensionConfigParams) => ipcRenderer.invoke(IpcChannel.McpExtensionSaveConfig, params),
   removeMcpExtension: (id: string) => ipcRenderer.invoke(IpcChannel.McpExtensionRemove, id),
   pickMcpFile: () => ipcRenderer.invoke(IpcChannel.McpPickFile),
-  loadMcpAgySync: () => ipcRenderer.invoke(IpcChannel.McpAgySyncState),
-  previewMcpAgySync: (secretsConfirmed?: readonly string[]) => ipcRenderer.invoke(IpcChannel.McpAgySyncPreview, secretsConfirmed),
-  applyMcpAgySync: (expected: string | null, secretsConfirmed: readonly string[]) =>
-    ipcRenderer.invoke(IpcChannel.McpAgySyncApply, { expected, secretsConfirmed }),
-  setMcpAgyAutoSync: (auto: boolean) => ipcRenderer.invoke(IpcChannel.McpAgySyncSetAuto, auto),
+  loadMcpAgyCleanup: () => ipcRenderer.invoke(IpcChannel.McpAgyCleanupLoad),
+  answerMcpAgyCleanup: (remove: boolean, expected: string | null) => ipcRenderer.invoke(IpcChannel.McpAgyCleanupAnswer, { remove, expected }),
   loadPanelLayout: (params: LoadPanelLayoutParams) => ipcRenderer.invoke(IpcChannel.PanelsLoad, params),
   savePanelLayout: (state: PanelLayoutState) => ipcRenderer.invoke(IpcChannel.PanelsSave, state),
   // Varias ventanas del workbench. `loadWorkspace`/`saveWorkspace` NO cambian de firma: main resuelve

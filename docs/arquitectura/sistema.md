@@ -33,7 +33,7 @@ detalle de motor, cuentas o IPC está en [motor.md](motor.md), [cuentas.md](cuen
   `src/main/locks/conversationLockHeartbeat.ts` (un tick del latido), `src/main/locks/conversationLockIpc.ts` (IPC).
 - `src/main/config/` — configuración compartida: `sharedConfigService.ts` (`mcp-common.json` y `settings-common.json`),
   `effectiveSettingsService.ts` (hooks y permisos efectivos), y la familia `mcp*` (inventario, secretos, extensiones,
-  traducción por CLI, sincronización con agy, estado y OAuth), más `codexMcp.ts`.
+  traducción por CLI, estado y OAuth), `agyExportCleanup.ts` (quitar lo que exportó «Sincronizar con agy») y `codexMcp.ts`.
 - `src/main/update/updatePolicy.ts` (decisiones puras) y `src/main/update/autoUpdate.ts` (Electron, red y temporizadores).
 - `src/main/i18n/uiLanguageService.ts` e `src/main/i18n/installerLanguage.ts`.
 - `src/main/notifications/notificationCenter.ts` y `src/main/notifications/notifyParams.ts`.
@@ -58,7 +58,7 @@ puede tocar otra instancia (`mcp-common.json`, `settings-common.json`, el `mcp_c
 ```
 mcp-common.json ─┐                      ┌→ Claude: fichero --mcp-config generado por cuenta (0600) + --settings
 extensiones .mcpb ┼→ formato neutro ────┼→ Codex: `-c mcp_servers.<n>.<campo>=…` + variables de entorno
-biblioteca (clave)┘  (valores de la     └→ agy: exportación explícita a su mcp_config.json («Sincronizar con agy»)
+biblioteca (clave)┘  (valores de la     └→ agy: `session/new.mcpServers` por ACP, por su stdin
 settings-common.json ─→ fragmento --settings (solo Claude)       bóveda ya resueltos)
 ```
 `SharedConfigService` lee los dos ficheros de `<userData>/shared-config/` frescos en cada lanzamiento; las referencias
@@ -94,7 +94,7 @@ arranque y cada 6 h; `nextUpdateState` calcula el estado que se difunde a todas 
    periódicos, `startAutoUpdate`, lista de salto y `activate` de macOS.
 7. `prepareSessionServices` agrupa lo que las sesiones necesitan con o sin ventana: mover conversaciones privadas,
    latido de locks, claves antiguas a la bóveda, caché antigua de artifacts, importación de MCP compartidos y migración de
-   sus secretos, y una sincronización con agy de lo que cambió con Mage cerrado.
+   sus secretos.
 8. `registerIpcHandlers`: primero el IPC de locks, luego `registerEngineIpc` (sesiones, runtime, cuentas, diálogos,
    ventanas, transcripciones) y `registerApplicationIpc` (conversaciones, ajustes, artifacts, voz, proyectos, prompts, temas, MCP).
    El detalle de cada canal está en [ipc-y-compartido.md](ipc-y-compartido.md).
@@ -315,16 +315,21 @@ arranque y cada 6 h; `nextUpdateState` calcula el estado que se difunde a todas 
   sustituye al `exclude` del `config.toml` de la cuenta (medido), así que se une con el del usuario; como no hay parser TOML, se
   lee por líneas (un `[` dentro de una cadena multilínea se tomaría por cabecera) y, si no se entiende, se avisa y se aplica solo el
   de Mage. La salida de `codex mcp list --json` trae los VALORES de `env`, así que no sale de `main`.
-- **agy** no tenía flag de sesión para MCP (medido en 1.2.14: ni `--mcp-config` ni `--settings`). Por ACP, en 1.5.24, `session/new`
-  sí acepta `mcpServers` (stdio, http y sse, medido), pero Mage aún no lo usa: lo compartido se exporta a su
-  `~/.gemini/config/mcp_config.json`. OJO: desde que las pestañas de agy corren con su carpeta de cuenta (`--gemini-dir`) y
-  sin enlazar `~/.gemini/config`, agy lee el `mcp_config.json` de esa carpeta y no el real, así que lo exportado solo lo ve el
-  agy del usuario fuera de Mage (ver motor.md#invariantes-y-trampas). Mage solo toca SUS entradas (las que exportó la última vez, anotadas en su propio estado); una
-  del mismo nombre que no exportó se deja y se avisa; antes de escribir hay copia y CAS contra lo leído en la vista previa; si el
-  usuario desactivó una exportada se respeta; un estado ilegible se trata como «sin exportados» (el lado que no borra nada ajeno).
-  Los valores quedan en claro en ese fichero, así que sin confirmación una extensión con valores de bóveda no se copia y un común se
-  copia sin esos valores. Un fichero que no es JSON con `mcpServers` lanza: escribir sobre lo que no se entiende es como se pierde
-  configuración ajena (y el mensaje lleva el tamaño, no el texto).
+- **agy** no tiene flag de línea de comandos para MCP (medido en 1.2.14: ni `--mcp-config` ni `--settings`), pero por ACP
+  `session/new` y `session/load` aceptan `mcpServers` (stdio, http y sse, medido en 1.5.24). Mage le pasa ahí lo mismo que a Claude
+  y Codex (el fichero compartido, las extensiones y el MCP de Mage), traducido con `toAcpMcpServers`: stdio
+  `{name, command, args, env: [{name, value}]}` y remotos `{type, name, url, headers: [{name, value}]}`, con los valores de la bóveda
+  ya resueltos en `main`. Viaja por el stdin de agy, así que ningún valor queda en un fichero de agy ni en su línea de comandos. Un
+  stdio con `cwd` se omite (ACP no tiene carpeta de trabajo para el servidor) y la pestaña lo dice. La biblioteca de capacidades
+  (MCP con clave) sigue siendo solo de Claude y Codex.
+- **Lo que exportó «Sincronizar con agy»** (versiones anteriores copiaban los comunes, en claro, al `~/.gemini/config/mcp_config.json`
+  real) se ofrece quitar UNA vez desde Servidores (`agyExportCleanup.ts`): solo los nombres que Mage anotó como exportados en su
+  `shared-config/agy-sync.json` y que siguen en el fichero; lo demás nunca se ofrece ni se toca. Sin la respuesta del usuario el
+  fichero no se toca; con «Quitarlos» se guarda antes una copia en `agy-backups/` y se escribe con CAS contra lo leído al ofrecerlo
+  (si cambió, no se toca y se vuelve a ofrecer con la lista nueva). Contestada (quitar o dejar), la lista se vacía y no vuelve. Un
+  estado ilegible cuenta como «sin lista» (el lado que no borra nada de agy) y se avisa en el log; un `mcp_config.json` que no es JSON
+  lanza sin citar su contenido (lleva valores en claro). El inventario sigue leyendo ese fichero (lo que usa agy fuera de Mage) y uno
+  vacío cuenta como «sin servidores», sin aviso.
 - **Extensiones `.mcpb`/`.dxt`** (zips de código ajeno): se rechaza ANTES de escribir nada. Límites: 256 MiB de archivo, 10 000 entradas
   y 1 GiB descomprimido (bomba de zip: `fflate` descomprime cada entrada en un buffer del tamaño DECLARADO, así que una que mienta
   no crece más allá de lo sumado). Se rechazan rutas absolutas, con unidad, con `..`, con `:` o con NUL (zip-slip) y se vuelven a
@@ -433,14 +438,15 @@ arranque y cada 6 h; `nextUpdateState` calcula el estado que se difunde a todas 
 - **`src/main/locks/*.test.ts`** — núcleo con FS y reloj falsos (adquisición, huérfanos, latido, pérdida), el tick del latido
   y el IPC; `sharedConfigCas.integration.test.ts` (en `config/`) prueba el CAS contra disco real.
 - **`src/main/config/*.test.ts`** — una prueba por módulo puro (`mcpInventory`, `mcpImport`, `mcpCommonEdit`, `mcpCommonSecrets`,
-  `mcpProviderTranslate`, `mcpExtensions`, `mcpbArchive`, `mcpAgySync`, `mcpStatusProbe`, `mcpStatusCache`, `mcpAuthFlow`, `mcpIpc`,
+  `mcpProviderTranslate`, `mcpExtensions`, `mcpbArchive`, `agyExportCleanup`, `mcpStatusProbe`, `mcpStatusCache`, `mcpAuthFlow`, `mcpIpc`,
   `codexMcp`, `sharedConfigService`, `effectiveSettingsService`).
 - **`src/main/update/updatePolicy.test.ts`**, **`src/main/startupMode.test.ts`**, **`src/main/i18n/*.test.ts`**,
   **`src/main/notifications/*.test.ts`** y **`src/main/status/*.test.ts`** — lógica pura con reloj, `fetch` y `Notification` falsos.
 - **`pnpm verify:gui`** (`scripts/verify-gui.mjs`), comprobaciones que tocan esta área: «F2.8: una conversación abierta en otra
   instancia se ve en solo lectura y, muerta esa, pasa sola a esta» (dos perfiles aislados y la carpeta de locks del harness);
   la tanda «MCP y conectores: …» (inventario sin valores de `env` en el DOM, edición de un común, importar, «Autenticar» con
-  el CLI falso `MAGE_MCP_FAKE_CLI`, extensiones con el secreto en la bóveda, «Sincronizar con agy» con `MAGE_MCP_FAKE_SOURCES`);
+  el CLI falso `MAGE_MCP_FAKE_CLI`, extensiones con el secreto en la bóveda, la oferta de quitar lo que exportó «Sincronizar con
+  agy» con `MAGE_MCP_FAKE_SOURCES`);
   «F3.1: cambiar el idioma repinta sin reiniciar y persiste tras recargar»; «F1.3 #15: Buscar actualizaciones responde con su estado
   y una versión lista abre su diálogo»; «F1.10: confianza persistida entre reinicios completos», «Seguridad: la carpeta sin
   autorizar pide confianza y el dialogo no se descarta solo» y «Ajustes › Carpetas de confianza: una carpeta scratch autorizada

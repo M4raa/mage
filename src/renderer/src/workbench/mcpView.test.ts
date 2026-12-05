@@ -16,7 +16,6 @@ const row = (patch: Partial<McpInventoryRow>): McpInventoryRow => ({
   providers: ['claude', 'codex', 'local'],
   ownedBy: null,
   onlyIn: null,
-  exportedToAgy: false,
   missingValues: [],
   ...patch,
 });
@@ -159,8 +158,8 @@ describe('serverSummary', () => {
     expect(summaryOf({ providers: ['codex'], accounts: [] })).toBe('Común de Mage · se carga en Codex');
   });
 
-  it('serverSummary_exportedToAgy_marksTheCopy', () => {
-    expect(summaryOf({ providers: ['claude', 'agy'], accounts: ['/c1'], exportedToAgy: true })).toBe('Común de Mage · se carga en Claude, agy (copia) · 1 cuenta');
+  it('serverSummary_loadedInAgy_namesItWithoutCopyMark', () => {
+    expect(summaryOf({ providers: ['claude', 'agy'], accounts: ['/c1'] })).toBe('Común de Mage · se carga en Claude, agy · 1 cuenta');
   });
 
   it('serverSummary_foreignOrigin_usesItsBadgeLabel', () => {

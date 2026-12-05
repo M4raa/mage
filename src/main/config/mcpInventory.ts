@@ -45,10 +45,8 @@ export interface McpSourceLocations {
   readonly accounts: readonly McpAccountLocation[];
   readonly projectDirs: readonly string[];
   readonly desktopDirs: readonly string[];
-  // mcp_config.json de agy (null = no se lee) y los nombres que exporto Mage alli (se enseñan en su
-  // comun, no como algo de agy).
+  // mcp_config.json real de agy (null = no se lee).
   readonly agyConfigPath: string | null;
-  readonly agyExported: readonly string[];
   // Lo que devolvio `codex mcp list --json` por cuenta de codex (lo rellena el adapter de codex).
   readonly codex: readonly CodexInventorySource[];
 }
@@ -130,7 +128,7 @@ export function readMcpSources(deps: McpInventoryDeps, locations: McpSourceLocat
   for (const dir of locations.projectDirs) reader.readProjectFile(dir);
   if (locations.legacySharedPath !== null) reader.readLegacy(locations.legacySharedPath);
   for (const dir of locations.desktopDirs) reader.readDesktopConfig(dir);
-  if (locations.agyConfigPath !== null) reader.readAgy(locations.agyConfigPath, new Set(locations.agyExported));
+  if (locations.agyConfigPath !== null) reader.readAgy(locations.agyConfigPath);
   for (const source of locations.codex) reader.addCodex(source);
   return { entries: reader.entries, warnings: reader.warnings };
 }
@@ -184,14 +182,14 @@ class SourceReader {
     this.addServers(root.mcpServers, (name) => makeOrigin('desktop', name, { label: foreignText('Claude Desktop'), path }), false);
   }
 
-  // mcp_config.json de agy: `serverUrl`/`httpUrl` en los remotos (medido en 1.2.14). Lo que exporto Mage
-  // no es de agy: se salta.
-  readAgy(path: string, exported: ReadonlySet<string>): void {
-    const root = this.readJson(path, localized('mcp.main.agyConfigFileLabel'));
+  // mcp_config.json de agy: `serverUrl`/`httpUrl` en los remotos (medido en 1.2.14). Un fichero vacío cuenta como «sin
+  // servidores», sin aviso.
+  readAgy(path: string): void {
+    const root = this.readJson(path, localized('mcp.main.agyConfigFileLabel'), { blankIsEmpty: true });
     if (root === null || !isRecord(root.mcpServers)) return;
     const origin = (name: string): McpOrigin => makeOrigin('agy', name, { label: localized('mcp.main.originAgyConfig'), path });
     for (const [name, raw] of Object.entries(root.mcpServers)) {
-      if (!isRecord(raw) || exported.has(name)) continue;
+      if (!isRecord(raw)) continue;
       this.entries.push({ name, config: fromAgyEntry(raw), origin: origin(name), disabled: raw.disabled === true, onlyIn: null });
     }
   }
@@ -212,8 +210,8 @@ class SourceReader {
   }
 
   // Ausente -> null sin aviso (es lo normal). Ilegible o JSON inválido -> null CON aviso que nombra el
-  // fichero y su tamaño, nunca el contenido (lleva los `env`).
-  private readJson(path: string, label: LocalizedText): Record<string, unknown> | null {
+  // fichero y su tamaño, nunca el contenido (lleva los `env`). Con `blankIsEmpty`, vacío -> null sin aviso.
+  private readJson(path: string, label: LocalizedText, options: { readonly blankIsEmpty?: boolean } = {}): Record<string, unknown> | null {
     if (!this.deps.exists(path)) return null;
     let text: string;
     try {
@@ -222,6 +220,7 @@ class SourceReader {
       this.warnings.push(localizedWithParts('mcp.main.inventoryReadFailed', { path }, { label, detail: foreignText(describeError(error)) }));
       return null;
     }
+    if (options.blankIsEmpty === true && text.replace(UTF8_BOM, '').trim().length === 0) return null;
     try {
       const parsed: unknown = JSON.parse(text.replace(UTF8_BOM, ''));
       if (isRecord(parsed)) return parsed;
@@ -269,11 +268,7 @@ export function scopeOf(raw: unknown): McpScope {
 // Una fila por NOMBRE, con todas las fuentes que lo declaran. Transporte y claves salen de la primera
 // fuente (el comun si lo hay: es el que gana en una sesion de Mage). Legado no entra: ninguna sesion lo
 // carga.
-export function buildInventoryRows(
-  entries: readonly McpSourceEntry[],
-  accountDirs: readonly string[],
-  agyExported: ReadonlySet<string> = new Set(),
-): readonly McpInventoryRow[] {
+export function buildInventoryRows(entries: readonly McpSourceEntry[], accountDirs: readonly string[]): readonly McpInventoryRow[] {
   const byName = new Map<string, McpSourceEntry[]>();
   for (const entry of entries) {
     if (entry.origin.kind === 'legacy') continue;
@@ -281,10 +276,10 @@ export function buildInventoryRows(
     list.push(entry);
     byName.set(entry.name, list);
   }
-  return [...byName.entries()].map(([name, list]) => buildRow(name, list, accountDirs, agyExported.has(name)));
+  return [...byName.entries()].map(([name, list]) => buildRow(name, list, accountDirs));
 }
 
-function buildRow(name: string, list: readonly McpSourceEntry[], accountDirs: readonly string[], exportedToAgy: boolean): McpInventoryRow {
+function buildRow(name: string, list: readonly McpSourceEntry[], accountDirs: readonly string[]): McpInventoryRow {
   const first = list[0]!;
   const common = list.find((entry) => entry.origin.kind === 'common') ?? null;
   const accounts = new Set<string>();
@@ -301,29 +296,22 @@ function buildRow(name: string, list: readonly McpSourceEntry[], accountDirs: re
     headerKeys: keysOf(first.config.headers),
     disabled: common?.disabled ?? false,
     common: common === null ? null : commonViewOf(common.config),
-    ...providersOf(common, list, exportedToAgy),
+    ...providersOf(common, list),
     // Lo rellena main con la boveda (`mcpIpc`): aqui no se lee ningun valor.
     missingValues: [],
   };
 }
 
-// Quien carga la fila. Un comun: las familias de su «Solo en…» que admiten su transporte (agy solo si
-// se exporto, porque a agy le llega una copia). Lo demas es de un CLI concreto («Solo X») o de nadie
-// (Claude Desktop).
-function providersOf(
-  common: McpSourceEntry | null,
-  list: readonly McpSourceEntry[],
-  exportedToAgy: boolean,
-): Pick<McpInventoryRow, 'providers' | 'ownedBy' | 'onlyIn' | 'exportedToAgy'> {
+// Quien carga la fila. Un comun: las familias de su «Solo en…» que admiten su transporte (agy también: lo recibe
+// por sesión). Lo demas es de un CLI concreto («Solo X») o de nadie (Claude Desktop).
+function providersOf(common: McpSourceEntry | null, list: readonly McpSourceEntry[]): Pick<McpInventoryRow, 'providers' | 'ownedBy' | 'onlyIn'> {
   if (common !== null) {
     const compatible = familiesForTransport(transportOf(common.config));
-    const providers = common.disabled
-      ? []
-      : familiesInScope(common.onlyIn).filter((family) => compatible.includes(family) && (family !== 'agy' || exportedToAgy));
-    return { providers, ownedBy: null, onlyIn: common.onlyIn, exportedToAgy };
+    const providers = common.disabled ? [] : familiesInScope(common.onlyIn).filter((family) => compatible.includes(family));
+    return { providers, ownedBy: null, onlyIn: common.onlyIn };
   }
   const owners = [...new Set(list.flatMap((entry) => ownerOf(entry.origin.kind) ?? []))];
-  return { providers: owners, ownedBy: owners.length === 1 ? owners[0]! : null, onlyIn: null, exportedToAgy: false };
+  return { providers: owners, ownedBy: owners.length === 1 ? owners[0]! : null, onlyIn: null };
 }
 
 function ownerOf(kind: McpOriginKind): McpProviderFamily | null {
@@ -366,10 +354,9 @@ export function buildInventory(
   read: McpSourceRead,
   accountDirs: readonly string[],
   commonVersion: string | null,
-  agyExported: readonly string[] = [],
 ): McpInventory {
   return {
-    rows: buildInventoryRows(read.entries, accountDirs, new Set(agyExported)),
+    rows: buildInventoryRows(read.entries, accountDirs),
     unshared: findUnsharedAccountServers(read.entries),
     commonVersion,
     warnings: read.warnings,

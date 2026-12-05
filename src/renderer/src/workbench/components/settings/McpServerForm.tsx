@@ -146,7 +146,6 @@ export function ScopeField<D extends ScopeDraft>({ draft, setDraft, accounts }: 
               aria-label={t('mcp.scope.targetAria', { target: targetLabel(t, target) })}
             />
             {targetLabel(t, target)}
-            {target.family === 'agy' && <span className="text-ui-md text-mg-ter">{t('settings.mcp.agyCopyMark')}</span>}
           </label>
         ))}
       </fieldset>

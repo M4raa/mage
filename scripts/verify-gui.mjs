@@ -1566,7 +1566,7 @@ const CHECKS = [
   },
   {
     // «MCP y conectores» con tres pestañas, cada una con su recuento. En Servidores, el resumen de la fila dice
-    // quién carga un comun local (Claude, Codex y locales; a agy solo si se sincroniza), el campo «Dónde se carga»
+    // quién carga un comun local (Claude, Codex, agy por sesión y locales), el campo «Dónde se carga»
     // de su detalle lista los destinos (apagados mientras vale «todos») y lo propio de agy dice «Solo agy»
     // (mcp_config.json FALSO de MAGE_MCP_FAKE_SOURCES). Los conectores de claude.ai no salen aqui. Se deja en Servidores.
     name: 'MCP y conectores: tres pestañas, «Dónde se carga» y «Solo agy» en Servidores',
@@ -1590,15 +1590,14 @@ const CHECKS = [
       const dondeSeCarga = {
         destinos: await destinos.count(),
         apagados: await formularioLocal.locator('[data-mcp-where]').evaluate((nodo) => nodo.disabled),
-        marcaAgy: (await formularioLocal.innerText()).includes(ui('settings.mcp.agyCopyMark')),
       };
       const formularioAgy = await openMcpRow(page, SEEDED_AGY_SERVER);
       const soloAgy = (await formularioAgy.innerText()).includes(ui('mcp.scope.ownedBy', { provider: 'agy' }));
       const ok =
         JSON.stringify(medida.pestañas) === JSON.stringify(['servers', 'connectors', 'extensions']) &&
         medida.recuentos.every((recuento) => /^\d+$/.test(recuento)) &&
-        medida.resumenLocal.includes(ui('mcp.summary.common')) && medida.resumenLocal.includes('Claude, Codex, Locales') &&
-        dondeSeCarga.destinos >= 4 && dondeSeCarga.apagados && dondeSeCarga.marcaAgy &&
+        medida.resumenLocal.includes(ui('mcp.summary.common')) && medida.resumenLocal.includes('Claude, Codex, agy, Locales') &&
+        dondeSeCarga.destinos >= 4 && dondeSeCarga.apagados &&
         soloAgy && !medida.conectorEnServidores;
       return { ok, detail: JSON.stringify({ medida, dondeSeCarga, soloAgy }) };
     },
@@ -1752,39 +1751,36 @@ const CHECKS = [
     },
   },
   {
-    // «Sincronizar con agy» enseña el cambio ANTES de escribir, y al aplicar escribe en el
-    // mcp_config.json FALSO solo lo de Mage (lo del usuario se queda), con copia previa en la carpeta de
-    // Mage. Despues, el resumen de los comunes dice «agy (copia)». Va la ultima de las de MCP:
-    // deja el fichero falso de agy sincronizado.
-    name: 'MCP y conectores: «Sincronizar con agy» enseña el cambio y escribe solo lo de Mage, con copia previa y sin valores de la bóveda',
+    // agy recibe los MCP por sesión: ya no hay «Sincronizar con agy». Lo que exportó antes al mcp_config.json real (aquí el
+    // FALSO, con su lista sembrada en agy-sync.json) se ofrece quitar UNA vez, nombrando solo lo de Mage; «Quitarlas»
+    // borra solo eso (lo del usuario se queda), con copia previa, y el aviso no vuelve al reabrir Servidores. Va la última
+    // de las de MCP: deja el fichero falso sin la entrada de Mage.
+    name: 'MCP y conectores: lo que exportó «Sincronizar con agy» se ofrece quitar una vez y solo se quita lo de Mage, con copia',
     state: { settingsSection: ui('mcp.section.tabsAria') },
     async run(page, { userDataDir }) {
       const fichero = path.join(mcpFakeSourcesDir(userDataDir), 'agy', 'mcp_config.json');
-      const dialogo = page.locator('[data-mcp-agy-dialog]');
-      await page.locator('[data-mcp-agy-sync]').getByRole('button', { name: ui('mcp.agy.syncShort'), exact: true }).click();
-      await dialogo.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-      const cambios = await dialogo.locator('[data-mcp-agy-change="add"]').allInnerTexts();
-      const antes = fs.readFileSync(fichero, 'utf-8');
-      await dialogo.getByRole('button', { name: ui('mcp.agy.apply'), exact: true }).click();
-      await dialogo.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
-      const texto = fs.readFileSync(fichero, 'utf-8');
-      const despues = JSON.parse(texto).mcpServers ?? {};
-      // El valor de la boveda de la extension (comprobacion anterior) no se copia sin confirmarlo; tampoco el de un
-      // comun (migrado a la boveda al arrancar): el comun se copia, pero sin ese valor.
-      const secretoEnAgy = texto.includes(SEEDED_EXTENSION_SECRET) || texto.includes(SEEDED_MCP_SECRET);
-      const copias = fs.existsSync(path.join(userDataDir, 'agy-backups')) ? fs.readdirSync(path.join(userDataDir, 'agy-backups')).length : 0;
-      const filaLocal = page.locator(`[data-mcp-row="${SEEDED_MCP_LOCAL}"]`);
-      await filaLocal.getByText(ui('mcp.summary.agyCopy')).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs }).catch(() => undefined);
-      const resumen = ((await filaLocal.innerText()) ?? '').replace(/\s+/g, ' ');
+      const copiasDir = path.join(userDataDir, 'agy-backups');
+      const aviso = page.locator('[data-mcp-agy-cleanup]');
+      if ((await page.locator('[data-mcp-section]').count()) === 0) await openSection(page, uiRegExp('mcp.section.tabsAria'));
+      await page.locator('[data-mcp-tab="servers"]').click();
+      await aviso.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+      const textoAviso = (await aviso.innerText()).replace(/\s+/g, ' ');
+      const sincronizar = await page.locator('[data-mcp-agy-sync]').count();
+      const copiasAntes = fs.existsSync(copiasDir) ? fs.readdirSync(copiasDir).length : 0;
+      await aviso.getByRole('button', { name: ui('mcp.agyCleanup.remove'), exact: true }).click();
+      await aviso.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+      const despues = JSON.parse(fs.readFileSync(fichero, 'utf-8')).mcpServers ?? {};
+      const copias = (fs.existsSync(copiasDir) ? fs.readdirSync(copiasDir).length : 0) - copiasAntes;
+      const pendientes = JSON.parse(fs.readFileSync(path.join(userDataDir, 'shared-config', 'agy-sync.json'), 'utf-8')).exported;
+      await page.locator('[data-mcp-tab="connectors"]').click();
+      await page.locator('[data-mcp-tab="servers"]').click();
+      await page.locator(`[data-mcp-row="${SEEDED_AGY_SERVER}"]`).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+      const vuelve = await aviso.count();
       const ok =
-        cambios.some((t) => t.includes(SEEDED_MCP_LOCAL)) &&
-        antes.includes(SEEDED_AGY_SERVER) &&
-        Object.hasOwn(despues, SEEDED_AGY_SERVER) &&
-        Object.hasOwn(despues, SEEDED_MCP_LOCAL) &&
-        copias === 1 &&
-        !secretoEnAgy &&
-        resumen.includes(ui('mcp.summary.agyCopy'));
-      return { ok, detail: `añade=${JSON.stringify(cambios)} enAgy=${JSON.stringify(Object.keys(despues))} copias=${copias} secretoEnAgy=${secretoEnAgy} resumen=${JSON.stringify(resumen)}` };
+        textoAviso.includes(SEEDED_AGY_EXPORTED) && !textoAviso.includes(SEEDED_AGY_SERVER) && sincronizar === 0 &&
+        !Object.hasOwn(despues, SEEDED_AGY_EXPORTED) && Object.hasOwn(despues, SEEDED_AGY_SERVER) &&
+        copias === 1 && Array.isArray(pendientes) && pendientes.length === 0 && vuelve === 0;
+      return { ok, detail: JSON.stringify({ textoAviso, sincronizar, enAgy: Object.keys(despues), copias, pendientes, vuelve }) };
     },
   },
   {
@@ -20758,6 +20754,7 @@ const FAKE_MCP_CONNECTOR_NAME = 'VG Conector';
 // Lo propio de agy (su mcp_config.json falso), una extension de Mage con un user_config
 // sensible y una extension de Claude Desktop para importar.
 const SEEDED_AGY_SERVER = 'vg-agy-suyo';
+const SEEDED_AGY_EXPORTED = 'vg-agy-de-mage';
 const SEEDED_EXTENSION = 'vg-ext';
 const SEEDED_EXTENSION_SECRET = 'vg-secreto-de-extension';
 const SEEDED_DESKTOP_EXTENSION = 'vg-desk';
@@ -20810,8 +20807,10 @@ function seedMcpCommon(userDataDir) {
 // Claude Desktop. Ninguna se lanza: la verificacion no abre conversaciones con ellas.
 function seedMcpExtensions(userDataDir, fake) {
   fs.mkdirSync(path.join(fake, 'agy'), { recursive: true });
-  const agy = { mcpServers: { [SEEDED_AGY_SERVER]: { command: 'suyo', args: [], env: {}, disabled: false } } };
+  const agy = { mcpServers: { [SEEDED_AGY_SERVER]: { command: 'suyo', args: [], env: {}, disabled: false }, [SEEDED_AGY_EXPORTED]: { command: 'npx', args: [], env: {}, disabled: false } } };
   fs.writeFileSync(path.join(fake, 'agy', 'mcp_config.json'), JSON.stringify(agy, null, 2), 'utf-8');
+  // Lo que «Sincronizar con agy» dejó exportado en una versión anterior (su estado en la carpeta de Mage).
+  fs.writeFileSync(path.join(userDataDir, 'shared-config', 'agy-sync.json'), JSON.stringify({ auto: false, exported: [SEEDED_AGY_EXPORTED], secretsConfirmed: [], lastSyncAt: null, lastError: null }), 'utf-8');
   const manifest = (name) => ({
     manifest_version: '0.3',
     name,
