@@ -737,6 +737,80 @@ const CHECKS = [
     },
   },
   {
+    // Plugins y hooks por proveedor: cada uno en su grupo y en su formato, en solo lectura y sin mezclar. Cuentas de Codex y de
+    // agy de prueba en el perfil aislado; main lanza `plugin list --json` de verdad (agy y Codex reales, sin turnos: una carpeta
+    // vacía da una lista vacía) y lee los `hooks.json` sembrados. Si un CLI no está instalado aquí, su grupo dice el error y la
+    // medida lo cuenta. Se deja el filtro en «Todos».
+    name: 'Ajustes › plugins y hooks por proveedor: cada uno en su grupo, solo lectura y sin mezclar formatos',
+    state: { settingsSection: ui('settings.sections.plugins.nav') },
+    async run(page, { userDataDir }) {
+      const fx = seedProviderHistory({ userDataDir, repoRoot });
+      const medidas = {};
+      const filtro = (valor) => page.evaluate((v) => window.__mageDev.store.getState().setSettingsProviderFilter(v), valor);
+      const grupo = (tipo, proveedor) => page.locator(`[data-provider-group="${tipo}:${proveedor}"]`);
+      const terminado = async (tipo, proveedor) => {
+        await grupo(tipo, proveedor).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        await page.waitForFunction(([t, p]) => document.querySelector(`[data-provider-group="${t}:${p}"]`)?.querySelector('[data-provider-state="loading"]') === null, [tipo, proveedor], { timeout: 150_000 });
+      };
+      const estado = async (tipo, proveedor) => ({
+        vacio: await grupo(tipo, proveedor).locator('[data-provider-empty]').count(),
+        error: await grupo(tipo, proveedor).locator('[data-provider-state="error"]').count(),
+      });
+      try {
+        await refreshAccountsUntil(page, fx.agyHome);
+        await refreshAccountsUntil(page, fx.codexHome);
+        const hooksAgy = path.join(fx.agyHome, '.gemini', 'config', 'hooks.json');
+        fs.mkdirSync(path.dirname(hooksAgy), { recursive: true });
+        fs.writeFileSync(hooksAgy, JSON.stringify({ 'vg-plugin': { PreToolUse: [{ matcher: 'run_command', hooks: [{ type: 'command', command: 'echo vg-agy', timeout: 60 }] }] } }));
+        fs.writeFileSync(path.join(fx.codexHome, 'hooks.json'), JSON.stringify({ hooks: { Stop: [{ hooks: [{ type: 'command', command: 'echo vg-codex' }] }] } }));
+
+        await filtro('agy');
+        await terminado('plugins', 'agy');
+        medidas.agy = { grupos: { claude: await page.locator('[data-plugins-provider="claude"]').count(), codex: await grupo('plugins', 'codex').count(), agy: await grupo('plugins', 'agy').count() }, ...(await estado('plugins', 'agy')) };
+        await filtro('codex');
+        await terminado('plugins', 'codex');
+        medidas.codex = { grupos: { claude: await page.locator('[data-plugins-provider="claude"]').count(), codex: await grupo('plugins', 'codex').count(), agy: await grupo('plugins', 'agy').count() }, ...(await estado('plugins', 'codex')) };
+        await filtro('claude');
+        medidas.claude = { claude: await page.locator('[data-plugins-provider="claude"]').count(), grupos: await page.locator('[data-provider-group]').count() };
+        await filtro('other');
+        medidas.otros = { aviso: await page.locator('[data-provider-filter-empty="other"]').count(), grupos: await page.locator('[data-provider-group], [data-plugins-provider]').count() };
+        await filtro('all');
+        await terminado('plugins', 'agy');
+        await terminado('plugins', 'codex');
+        medidas.todos = { claude: await page.locator('[data-plugins-provider="claude"]').count(), codex: await grupo('plugins', 'codex').count(), agy: await grupo('plugins', 'agy').count() };
+
+        await openSection(page, uiRegExp('settings.sections.hooksPermissions.nav'));
+        await page.locator('[data-permissions-tab="hooks"]').click();
+        await filtro('agy');
+        await terminado('hooks', 'agy');
+        const filaAgy = page.locator('[data-provider-hook="agy:PreToolUse"]');
+        medidas.hooksAgy = { filas: await filaAgy.count(), texto: ((await filaAgy.first().textContent().catch(() => '')) ?? '').trim(), fichero: ((await page.locator('[data-provider-hooks-file="agy"]').textContent().catch(() => '')) ?? '').includes('hooks.json'), codex: await grupo('hooks', 'codex').count() };
+        await filtro('codex');
+        await terminado('hooks', 'codex');
+        const filaCodex = page.locator('[data-provider-hook="codex:Stop"]');
+        medidas.hooksCodex = { filas: await filaCodex.count(), texto: ((await filaCodex.first().textContent().catch(() => '')) ?? '').trim(), agy: await grupo('hooks', 'agy').count() };
+        // Los grupos leen al montarse: volver a la pestaña los vuelve a leer sin el fichero.
+        fs.rmSync(path.join(fx.codexHome, 'hooks.json'), { force: true });
+        await page.locator('[data-permissions-tab="rules"]').click();
+        await page.locator('[data-permissions-tab="hooks"]').click();
+        await filtro('all');
+        await terminado('hooks', 'codex');
+        medidas.hooksSinFichero = { codexVacio: await grupo('hooks', 'codex').locator('[data-provider-empty="codex"]').count() };
+      } finally {
+        await filtro('all');
+        fx.cleanup();
+      }
+      const soloAgy = medidas.agy.grupos.claude === 0 && medidas.agy.grupos.codex === 0 && medidas.agy.grupos.agy === 1 && medidas.agy.vacio + medidas.agy.error === 1;
+      const soloCodex = medidas.codex.grupos.claude === 0 && medidas.codex.grupos.codex === 1 && medidas.codex.grupos.agy === 0 && medidas.codex.vacio + medidas.codex.error === 1;
+      const ok = soloAgy && soloCodex && medidas.claude.claude === 1 && medidas.claude.grupos === 0 && medidas.otros.aviso === 1 && medidas.otros.grupos === 0
+        && medidas.todos.claude === 1 && medidas.todos.codex === 1 && medidas.todos.agy === 1
+        && medidas.hooksAgy.filas === 1 && medidas.hooksAgy.texto.includes('echo vg-agy') && medidas.hooksAgy.texto.includes('vg-plugin') && medidas.hooksAgy.fichero && medidas.hooksAgy.codex === 0
+        && medidas.hooksCodex.filas === 1 && medidas.hooksCodex.texto.includes('echo vg-codex') && medidas.hooksCodex.agy === 0
+        && medidas.hooksSinFichero.codexVacio === 1;
+      return { ok, detail: JSON.stringify(medidas) };
+    },
+  },
+  {
     // La ficha de agy deja añadir y quitar carpetas extra para su perfil, valida la ruta y lo guarda en
     // app-settings.json (main las enlaza al lanzar agy; aqui no se lanza nada).
     name: 'Ajustes › agy añade, valida y quita carpetas extra de su perfil',

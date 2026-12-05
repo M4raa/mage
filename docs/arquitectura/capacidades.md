@@ -24,6 +24,12 @@ Biblioteca y paquetes (`src/main/capabilities/`):
 - `overview/capabilitiesOverview.ts`, `pluginFiles.ts`, `policyFiles.ts`, `skillsOnDisk.ts`, `skillFiles.ts`, `capabilitiesIpc.ts` — lectura de lo que una cuenta de Claude tiene en disco (políticas, plugins, skills) y su frontera IPC.
 - `memoryCapabilityFs.ts` — sistema de ficheros en memoria, solo para tests.
 
+Plugins y hooks de Codex y agy (`src/main/capabilities/provider/`, solo lectura):
+- `providerPlugins.ts` — lee la salida de `agy plugin list --json` y `codex plugin list --json` (Zod tolerante).
+- `providerHooks.ts` — lee un `hooks.json` de un proveedor (tres formas, ver abajo).
+- `providerCapabilitiesService.ts` — resuelve la cuenta, lanza el CLI y lee el fichero, con las dependencias inyectadas.
+- `providerCapabilitiesIpc.ts` — frontera IPC (`capabilities:providerPlugins` y `capabilities:providerHooks`); los tipos compartidos están en `src/shared/providerCapabilities.ts` y el cableado de `main`, en `registerProviderCapabilitiesIpcFromMain` (`src/main/index.ts`).
+
 Instrucciones, memoria y menciones:
 - `src/main/instructions/instructionsService.ts` — lee el `CLAUDE.md` de proyecto y de usuario para el Inspector (y, en una cuenta alternativa de Claude, el global de la principal).
 - `src/main/instructions/instructionsBridge.ts` — decide qué `CLAUDE.md` se «puentea» a Codex (AGENTS.md) y agy (GEMINI.md), y qué global se añade a Claude con una cuenta alternativa.
@@ -58,6 +64,8 @@ MCP stdio), tipo no instalable (agentes y hooks sueltos).
 la clave `enabledPlugins` de `settings.json`) y las skills del disco (`skillsOnDisk`). `readPluginCatalog` arma
 «Descubrir» con los marketplaces que la cuenta ya conoce. `skillFiles` › `readSkillFile` lee el `SKILL.md` de
 una skill desde las raíces conocidas y `uninstallSkill` borra las propias o las del proyecto.
+
+**Plugins y hooks por proveedor.** Los formatos de Claude, Codex y agy no son compatibles, así que cada proveedor enseña SOLO lo suyo, en su formato, y Mage no copia ni traduce nada entre ellos ni instala, activa o quita nada de Codex o agy (la sección dice con qué comando se gestionan). Claude sigue como siempre (`capabilitiesOverview`, `installed_plugins.json`, `settings.json`). Para una cuenta de Codex o agy, `ProviderCapabilitiesService` hace dos cosas: `plugins` lanza `plugin list --json` con el entorno saneado y SIN ninguna clave (`plugin list` no habla con un modelo) y `hooks` lee el `hooks.json` del proveedor. Cada proveedor se lanza con SU carpeta: Codex con el `CODEX_HOME` de la cuenta (`runNativeCommand`, el mismo que los comandos nativos) y agy con el perfil de la cuenta como `USERPROFILE`, que es como agy resuelve su casa, y el `HOME` real para que git encuentre su configuración. En Ajustes, Plugins y la pestaña Hooks de «Hooks y permisos» pintan un grupo por proveedor (`ProviderCapabilityGroups.tsx`): con «Todos» salen uno debajo de otro, con el filtro por proveedor ([interfaz-paneles.md](interfaz-paneles.md)) sale solo el elegido y con «Otros», el aviso de que no hay nada.
 
 **Instrucciones y puente.** `InstructionsService` › `read` devuelve siempre dos ficheros, proyecto primero y
 usuario después. Para una pestaña de Codex o agy delega en `instructionsBridge` › `inspectBridge`, el mismo
@@ -236,6 +244,14 @@ documento cargado por main, texto en línea o solo la ruta). El resultado de cad
 - `capabilityFs` › `nodeSkillDiskFs`: `listFiles` no entra en los enlaces y las skills propias son a menudo
   enlaces del usuario; `listDirs` los devuelve y `exists` los sigue.
 
+**Plugins y hooks de Codex y agy**
+- `providerPlugins` (agy 1.5.24, 2026-12-05, plugins locales instalados en un HOME desechable con `agy plugin install <carpeta>`; las instalaciones de prueba no tocaron la configuración real): `agy plugin list --json` es una lista `[{ name, enabled, version, source, path, skills?, agents?, mcpServers?, hooks? }]` y `[]` si no hay ninguno (salida 0; sin `--json` dice «No plugins installed.»). Solo salen los componentes que el plugin trae. `source` es `claude-code` cuando agy convirtió un plugin de Claude. Los `hooks` de la lista son el nombre del plugin, no sus eventos. `agy plugin list` crea `.gemini/config/` en el perfil si no existía (el perfil es de Mage), y no necesita sesión iniciada.
+- `providerPlugins` (Codex 0.164.0, 2026-12-05): `codex plugin list --json` es `{ installed: [...], available: [...] }`; cada instalado trae `pluginId` (`nombre@marketplace`), `name`, `marketplaceName`, `version`, `installed`, `enabled`, `source` (`{ source: "local", path }` o `{ source: "remote", id }`), `marketplaceSource`, `installPolicy` y `authPolicy`. Solo se leen los instalados (lo disponible en los marketplaces no es del usuario). La primera ejecución con una cuenta con marketplaces remotos tardó 91 s y las siguientes 1 s: la pantalla dice «Leyendo…» y el techo es el de los comandos nativos (dos minutos). Con un `CODEX_HOME` vacío devuelve `{"installed":[],"available":[]}` al instante.
+- Sin medir: los plugins de Codex no traen la lista de sus componentes (el CLI no la da), y el `enabled` ausente se enseña como «sin estado», nunca como activado.
+- `providerHooks`: la forma MEDIDA es la del `hooks.json` que agy escribe dentro de un plugin al convertirlo, agrupada por plugin: `{ "<plugin>": { "<Evento>": [ { matcher, hooks: [ { type: "command", command, timeout } ] } ] } }` (agy traduce el matcher `Bash` a `run_command`: se enseña el que escribió agy). Las cadenas del binario de agy dicen que su propio fichero de usuario es `~/.gemini/config/hooks.json` (donde `~` es el perfil de la cuenta) y el de un proyecto, `<proyecto>/.agents/hooks.json`; Codex 0.164.0 lee un `hooks.json` por capa (la `[hooks]` de `config.toml` es la otra forma) y avisa si están las dos. **Ni el fichero de usuario de agy ni el de Codex se midieron con datos reales**: en la máquina de medida no había hooks propios en ninguno y escribir uno desde el CLI exige la interfaz interactiva de agy o un turno. Por eso el lector admite las tres formas plausibles (agrupada por plugin, eventos sueltos y envoltura `hooks` como la de Claude) y todo lo que no es un hook de comando o no encaja se cuenta en `unrecognized` y se enseña, nunca se tira en silencio. Solo se lee el fichero de la cuenta: ni el de proyecto de agy ni la `[hooks]` de `config.toml` de Codex.
+- `providerCapabilitiesService` › `hooks`: un fichero que no existe es «el proveedor no tiene hooks propios»; uno que existe pero no es JSON se enseña con su motivo (`error`); cualquier otro fallo de lectura (permisos) lanza.
+- `providerCapabilitiesService` › `homeOf`: una cuenta que Mage no conoce lanza con su valor y no lanza ningún CLI; el renderer nunca manda una ruta que se ejecute.
+
 **Instrucciones y memoria**
 - `instructionsBridge` (cabecera): qué lee cada CLI, medido. Codex (0.144.4): `AGENTS.override.md` / `AGENTS.md`
   del proyecto (de la raíz del repo al cwd) y del `CODEX_HOME`; **no** lee `CLAUDE.md`, salvo con
@@ -299,11 +315,12 @@ Tests (`*.test.ts`) junto a cada módulo:
 - Instalador (con `memoryCapabilityFs.ts`, que simula fallos de `writeFile` y `rename`): `ownedFilesInstaller.test.ts`, `ownershipRegistry.test.ts`.
 - Servicio y estado: `library/libraryService.test.ts`, `libraryServiceKeyed.test.ts`, `libraryState.test.ts`, `librarySecrets.test.ts`, `libraryMcpSource.test.ts`, `libraryIpc.test.ts`, `testLibraryAccount.test.ts`.
 - Lectura de cuentas: `overview/capabilitiesOverview.test.ts`, `capabilitiesIpc.test.ts`, `pluginFiles.test.ts` (con fixtures de Claude Code 2.1.319), `policyFiles.test.ts`, `skillFiles.test.ts`, `skillsOnDisk.test.ts`.
+- Plugins y hooks por proveedor: `provider/providerPlugins.test.ts` (con las salidas medidas), `provider/providerHooks.test.ts`, `provider/providerCapabilitiesService.test.ts` y `provider/providerCapabilitiesIpc.test.ts`; en el renderer, `components/settings/providerCapabilitiesModel.test.ts`.
 - `src/main/instructions/*.test.ts`, `src/main/memory/memoryService.test.ts`, `src/main/mentions/*.test.ts` y `src/shared/mentionDelivery.test.ts`.
 
 Comprobaciones de `scripts/verify-gui.mjs` (por nombre): «Skills: …» (catálogo con vista previa sin efectos,
 instalación y desinstalación en una cuenta de Claude de prueba y otra de Codex bajo `CODEX_HOME\skills`,
 desinstalar una skill propia, detalle con su `SKILL.md`, una skill añadida sale sin reiniciar), «Skills y
 Organización» (origen y políticas sin secretos en el DOM), «Plugins y MCP» (instalados y descubrir sin instalar
-nada), «Biblioteca: …» (un MCP con clave deja la clave solo en la bóveda), «Instrucciones: dice que Codex y agy
+nada), «Ajustes › plugins y hooks por proveedor» (grupos por proveedor con los CLI reales y `hooks.json` sembrados, sin turnos), «Biblioteca: …» (un MCP con clave deja la clave solo en la bóveda), «Instrucciones: dice que Codex y agy
 reciben el CLAUDE.md del proyecto» y las de `@` («adjuntar un fichero…»).

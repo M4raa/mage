@@ -149,7 +149,10 @@ import { registerCapabilitiesIpc } from './capabilities/overview/capabilitiesIpc
 import { managedSettingsDir, readCapabilitiesOverview, readPluginCatalog } from './capabilities/overview/capabilitiesOverview';
 import { readSkillFile, uninstallSkill } from './capabilities/overview/skillFiles';
 import { userSkillCommand, userSkillInFolder } from './capabilities/overview/skillsOnDisk';
-import { runNativeCommand } from './capabilities/nativeRunner';
+import { NATIVE_COMMAND_TIMEOUT_MS, runNativeCommand } from './capabilities/nativeRunner';
+import { registerProviderCapabilitiesIpc } from './capabilities/provider/providerCapabilitiesIpc';
+import { ProviderCapabilitiesService } from './capabilities/provider/providerCapabilitiesService';
+import type { PluginProvider } from '@shared/providerCapabilities';
 import { BROWSER_STATE_CHANNEL, type BrowserEntryState } from '@shared/browser';
 import { registerBrowserIpc } from './browser/browserIpc';
 import { BROWSER_SWEEP_INTERVAL_MS, BrowserRegistry } from './browser/browserRegistry';
@@ -4550,6 +4553,7 @@ function registerPromptIpc1(): void {
     afterApply: refreshCachedLibrarySkillLogged,
   });
   registerCapabilitiesIpcFromMain();
+  registerProviderCapabilitiesIpcFromMain();
   registerBrowserIpcFromMain();
   wireTaskIpc();
 }
@@ -4562,6 +4566,38 @@ function libraryTargetOfSkill(accountDir: string, base: string): LibraryTarget |
     .view()
     .installs.find((item) => item.packageId === base && item.engine === 'claude' && sameAccountDir(item.accountDir, accountDir, caseInsensitive));
   return install === undefined ? null : { packageId: install.packageId, engine: 'claude', accountDir: install.accountDir };
+}
+
+// Plugins y hooks de las cuentas de Codex y agy, en solo lectura. El CLI se lanza con el entorno saneado y sin ninguna clave
+// (`plugin list` no habla con un modelo): Codex con el `CODEX_HOME` de la cuenta y agy con su perfil como `USERPROFILE`, que es
+// como agy resuelve su casa (medido). El HOME real se deja para que git encuentre su configuración.
+function registerProviderCapabilitiesIpcFromMain(): void {
+  const readOptional = (path: string): string | null => {
+    try {
+      return readFileSync(path, 'utf8');
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
+      throw error;
+    }
+  };
+  const runCli = async (provider: PluginProvider, home: string, args: readonly string[]): Promise<string> => {
+    if (provider === 'codex') {
+      return runNativeCommand({ engine: 'codex', binary: codexBinaryOrThrow(), configDir: home, runner: execFileRunner, baseEnv: process.env }, { engine: 'codex', args });
+    }
+    const launch = agySpawnCommand(args, { isPackaged: app.isPackaged, execPath: process.execPath, log: mainLog });
+    const env = { ...scrubAgentEnv(process.env), ...launch.env, USERPROFILE: home, HOME: homedir() };
+    const result = await execFileRunner(launch.command, launch.args, { env, timeoutMs: NATIVE_COMMAND_TIMEOUT_MS });
+    if (result.exitCode !== 0) throw new Error(`agy ${args.join(' ')} falló (código ${result.exitCode ?? 'sin código'}): ${result.stderr.trim() || result.stdout.trim()}`);
+    return result.stdout;
+  };
+  registerProviderCapabilitiesIpc({
+    handle: (channel, listener) => ipcMain.handle(channel, listener as Parameters<typeof ipcMain.handle>[1]),
+    service: new ProviderCapabilitiesService({
+      accountHome: (provider, accountDir) => getProviderAccounts().find(provider, accountDir)?.home ?? null,
+      runCli,
+      readFile: readOptional,
+    }),
+  });
 }
 
 // Capacidades: skills, plugins y políticas de cada cuenta de Claude. Solo las skills propias y de proyecto se pueden quitar. Con
