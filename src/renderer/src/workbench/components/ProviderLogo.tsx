@@ -33,6 +33,12 @@ export function providerMark(providerId: string, label: string): ProviderMark {
   return { kind: 'initial', letter: (label.trim()[0] ?? '?').toUpperCase() };
 }
 
+// Relleno de una marca: el color de la marca de un logo de serie o, en un logo monocromo o en una inicial, el del texto
+// que lo rodea.
+export function markFill(mark: ProviderMark): string {
+  return mark.kind === 'logo' && mark.color !== null ? mark.color : 'currentColor';
+}
+
 export function ProviderLogo({ providerId, label, size = 28 }: { readonly providerId: string; readonly label: string; readonly size?: number }): React.JSX.Element {
   const mark = providerMark(providerId, label);
   const box = { width: size, height: size };
@@ -45,22 +51,22 @@ export function ProviderLogo({ providerId, label, size = 28 }: { readonly provid
   }
   return (
     <span aria-hidden="true" data-provider-logo={providerId} style={box} className="flex flex-none items-center justify-center rounded-mg-ctl border border-mg-border-ctrl bg-mg-panel text-mg-text">
-      <svg viewBox="0 0 24 24" width={size * 0.6} height={size * 0.6} fill={mark.color ?? 'currentColor'}>
+      <svg viewBox="0 0 24 24" width={size * 0.6} height={size * 0.6} fill={markFill(mark)}>
         <path d={mark.path} />
       </svg>
     </span>
   );
 }
 
-// El mismo logo, solo el trazado y en el color del texto que lo rodea (sin caja ni color de marca): para ir en línea,
-// junto a un texto pequeño. Un proveedor sin logo lleva su inicial.
-export function ProviderGlyph({ providerId, label, size }: { readonly providerId: string; readonly label: string; readonly size: number }): React.JSX.Element {
+// El mismo logo, solo el trazado y sin caja: para ir en línea, junto a un texto pequeño. Con `brand` lleva el color de su
+// marca (como en Ajustes); sin él, el del texto que lo rodea. Un proveedor sin logo lleva su inicial.
+export function ProviderGlyph({ providerId, label, size, brand = false }: { readonly providerId: string; readonly label: string; readonly size: number; readonly brand?: boolean }): React.JSX.Element {
   const mark = providerMark(providerId, label);
   const box = { width: size, height: size, fontSize: size };
   return (
     <span aria-hidden="true" data-provider-glyph={providerId} style={box} className="inline-flex flex-none items-center justify-center font-semibold leading-none">
       {mark.kind === 'logo' ? (
-        <svg viewBox="0 0 24 24" width={size} height={size} fill="currentColor">
+        <svg viewBox="0 0 24 24" width={size} height={size} fill={brand ? markFill(mark) : 'currentColor'}>
           <path d={mark.path} />
         </svg>
       ) : (

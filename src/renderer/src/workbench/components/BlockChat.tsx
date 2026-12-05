@@ -1494,9 +1494,11 @@ function ToolBlock({ block }: { readonly block: Extract<Block, { kind: 'tool' }>
   return null;
 }
 
-// Tamaño (px) y color del icono del proveedor que abre cada mensaje del modelo: el color sale de UN solo sitio.
-const PROVIDER_GLYPH_SIZE_PX = 8;
-const PROVIDER_GLYPH_COLOR_CLASS = 'text-mg-ter';
+// Tamaño (px) del icono del proveedor que abre cada mensaje del modelo (el mismo, a color, que el de Ajustes › Proveedores;
+// grande para reconocerlo junto al texto) y color del texto de los que no tienen color de marca (el logo monocromo de
+// OpenAI y la inicial de un proveedor del usuario), el mismo que les da Ajustes.
+const PROVIDER_GLYPH_SIZE_PX = 13;
+const PROVIDER_GLYPH_COLOR_CLASS = 'text-mg-text';
 
 // Proveedor que respondió el mensaje y su nombre (el del usuario, si lo es), para su icono: en una conversación migrada,
 // el de su tramo; si no, el de la pestaña.
@@ -1529,8 +1531,8 @@ function AgentBlock({ block }: { readonly block: Extract<Block, { kind: 'agent' 
           // línea) y solo recibe el ratón con el bloque señalado, para no tapar los controles de una tabla.
           className="pointer-events-none absolute right-[4px] top-[-16px] z-[1] border border-mg-border-subtle bg-mg-popover opacity-0 focus-visible:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100"
         />
-        <span className={`mt-[5px] flex flex-none ${PROVIDER_GLYPH_COLOR_CLASS} ${block.streaming ? 'mg-pulse' : ''}`}>
-          <ProviderGlyph providerId={provider.id} label={provider.label} size={PROVIDER_GLYPH_SIZE_PX} />
+        <span className={`mt-[4px] flex flex-none ${PROVIDER_GLYPH_COLOR_CLASS} ${block.streaming ? 'mg-pulse' : ''}`}>
+          <ProviderGlyph providerId={provider.id} label={provider.label} size={PROVIDER_GLYPH_SIZE_PX} brand />
         </span>
         <div className="min-w-0 flex-1 text-mg-body">
           <Markdown text={text} streaming={block.streaming} />

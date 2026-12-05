@@ -5695,47 +5695,93 @@ const CHECKS = [
     },
   },
   {
-    // El mensaje del modelo lleva el icono de su proveedor (monocromo, del color terciario de la piel y del tamaño del punto
-    // que sustituyó), no un punto de color. Se mide con el proveedor de la pestaña cambiado en el store: los de serie pintan su
-    // logo (un <svg>) y uno del usuario su inicial.
-    name: 'Chat: el mensaje del modelo lleva el icono de su proveedor',
+    // El mensaje del modelo lleva el MISMO icono real que Ajustes › Proveedores (el mismo trazado, y el mismo color de marca
+    // en los dos temas) a un tamaño que se reconoce junto al texto (12–14 px), no un glifo monocromo ni un punto. Se lee de
+    // Ajustes el trazado y el relleno calculado de cada logo de serie que muestra, y se compara con el del mensaje con el
+    // proveedor de la pestaña cambiado en el store: los de serie pintan su logo (un <svg>) y uno del usuario su inicial.
+    // Abre Ajustes y lo cierra; deja capturas de cada tema en la carpeta del informe.
+    name: 'Chat: el mensaje del modelo lleva el icono real de su proveedor',
     state: { tabs: 1 },
-    async run(page) {
+    async run(page, { runDir }) {
+      const MIN_ICON_PX = 12;
+      const MAX_ICON_PX = 14;
+      const SERIES = ['claude', 'codex', 'agy'];
       const previo = await page.evaluate(() => {
         const state = window.__mageDev.store.getState();
-        return { tabId: state.activeTabId, provider: state.tabs.find((tab) => tab.id === state.activeTabId)?.provider ?? null };
+        return { tabId: state.activeTabId, provider: state.tabs.find((tab) => tab.id === state.activeTabId)?.provider ?? null, theme: state.settings.theme };
       });
-      const medir = async (provider) => {
-        await page.evaluate(({ tabId, id }) => window.__mageDev.store.setState((s) => ({ tabs: s.tabs.map((tab) => (tab.id === tabId ? { ...tab, provider: id } : tab)) })), { tabId: previo.tabId, id: provider });
-        await hydrateBlocks(page, [{ kind: 'agent', id: 'vg-pv-a', runs: [{ code: false, text: 'respuesta' }], streaming: false, atMs: Date.now() }]);
-        await page.locator('[data-block="agent"] [data-provider-glyph]').waitFor({ state: 'attached', timeout: CONFIG.actionTimeoutMs }).catch(() => undefined);
-        return page.evaluate(() => {
-          const agent = document.querySelector('[data-block="agent"]');
-          const mark = agent?.querySelector('[data-provider-glyph]') ?? null;
-          const time = agent?.querySelector('[data-message-time]') ?? null;
-          const box = mark?.getBoundingClientRect() ?? null;
-          return {
-            provider: mark?.getAttribute('data-provider-glyph') ?? null,
-            svg: mark?.querySelector('svg') !== null && mark !== null,
-            width: box === null ? null : Math.round(box.width),
-            height: box === null ? null : Math.round(box.height),
-            color: mark === null ? null : getComputedStyle(mark).color,
-            timeColor: time === null ? null : getComputedStyle(time).color,
-            dots: [...(agent?.querySelectorAll('span.rounded-full') ?? [])].length,
-          };
-        });
+      const setProvider = (id) => page.evaluate(({ tabId, provider }) => window.__mageDev.store.setState((s) => ({ tabs: s.tabs.map((tab) => (tab.id === tabId ? { ...tab, provider } : tab)) })), { tabId: previo.tabId, provider: id });
+      const setTheme = async (theme) => {
+        await page.evaluate((t) => window.__mageDev.store.getState().setTheme(t), theme);
+        await page.waitForFunction((t) => document.documentElement.dataset.theme === t, theme, { timeout: CONFIG.actionTimeoutMs });
+        await page.waitForTimeout(CONFIG.settleMs);
       };
-      const resultados = {};
-      for (const provider of ['claude', 'codex', 'agy', 'custom:vg-ollama']) resultados[provider] = await medir(provider);
-      await page.evaluate(({ tabId, id }) => window.__mageDev.store.setState((s) => ({ tabs: s.tabs.map((tab) => (tab.id === tabId ? { ...tab, provider: id } : tab)) })), { tabId: previo.tabId, id: previo.provider });
-      const logos = ['claude', 'codex', 'agy'].every((id) => resultados[id].provider === id && resultados[id].svg);
-      const inicial = resultados['custom:vg-ollama'].provider === 'custom:vg-ollama' && !resultados['custom:vg-ollama'].svg;
-      const todos = Object.values(resultados);
-      const ok =
-        logos &&
-        inicial &&
-        todos.every((r) => r.width === 8 && r.height === 8 && r.dots === 0 && r.color !== null && r.color === r.timeColor);
-      return { ok, detail: JSON.stringify(resultados) };
+      // Huella de un logo: su trazado, el relleno ya calculado (resuelve `currentColor`) y su tamaño.
+      await page.evaluate(() => {
+        window.__vgIconPrint = (svg) => {
+          const path = svg?.querySelector('path') ?? null;
+          const box = svg?.getBoundingClientRect() ?? null;
+          return path === null ? null : { d: path.getAttribute('d'), fill: getComputedStyle(path).fill, width: Math.round(box.width), height: Math.round(box.height) };
+        };
+      });
+      const ajustes = {};
+      const mensaje = {};
+      try {
+        await openSettingsDialog(page);
+        await openSection(page, uiRegExp('settings.sections.providers.nav'));
+        await providerRowIds(page);
+        for (const theme of ['dark', 'light']) {
+          await setTheme(theme);
+          ajustes[theme] = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll('[data-provider-card] [data-provider-logo]')]
+            .filter((logo) => logo.querySelector('svg') !== null)
+            .map((logo) => [logo.getAttribute('data-provider-logo'), window.__vgIconPrint(logo.querySelector('svg'))])));
+        }
+        await page.evaluate(() => window.__mageDev.store.getState().closeSettings());
+        await page.locator(`${MODAL}[aria-labelledby="settings-title"]`).waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+
+        for (const theme of ['dark', 'light']) {
+          await setTheme(theme);
+          mensaje[theme] = {};
+          for (const provider of [...SERIES, 'custom:vg-ollama']) {
+            await setProvider(provider);
+            await hydrateBlocks(page, [{ kind: 'agent', id: 'vg-pv-a', runs: [{ code: false, text: 'respuesta' }], streaming: false, atMs: Date.now() }]);
+            await page.locator('[data-block="agent"] [data-provider-glyph]').waitFor({ state: 'attached', timeout: CONFIG.actionTimeoutMs }).catch(() => undefined);
+            mensaje[theme][provider] = await page.evaluate(() => {
+              const agent = document.querySelector('[data-block="agent"]');
+              const mark = agent?.querySelector('[data-provider-glyph]') ?? null;
+              const box = mark?.getBoundingClientRect() ?? null;
+              return {
+                provider: mark?.getAttribute('data-provider-glyph') ?? null,
+                icono: window.__vgIconPrint(mark?.querySelector('svg') ?? null),
+                letra: mark?.querySelector('svg') === null ? (mark?.textContent ?? null) : null,
+                caja: box === null ? null : { width: Math.round(box.width), height: Math.round(box.height) },
+                colorTexto: agent === null ? null : getComputedStyle(agent.querySelector('[data-message-time]') ?? agent).color,
+                puntos: [...(agent?.querySelectorAll('span.rounded-full') ?? [])].length,
+              };
+            });
+            if (provider === 'claude') await page.locator('[data-block="agent"]').first().screenshot({ path: path.join(runDir, `icono-proveedor-${theme}.png`) });
+          }
+        }
+      } finally {
+        await setProvider(previo.provider);
+        await page.evaluate((t) => { window.__mageDev.store.getState().setTheme(t); delete window.__vgIconPrint; }, previo.theme);
+        if (await page.locator(MODAL).count() > 0) await page.evaluate(() => window.__mageDev.store.getState().closeSettings());
+      }
+      const comparados = SERIES.filter((id) => ajustes.dark?.[id] !== undefined && ajustes.light?.[id] !== undefined);
+      const mismoIcono = comparados.length > 0 && comparados.every((id) => ['dark', 'light'].every((theme) => {
+        const chat = mensaje[theme][id].icono;
+        const enAjustes = ajustes[theme][id];
+        return chat !== null && chat.d === enAjustes.d && chat.fill === enAjustes.fill;
+      }));
+      const brandEnLosDosTemas = ['claude', 'agy'].every((id) => mensaje.dark[id].icono?.fill === mensaje.light[id].icono?.fill && mensaje.dark[id].icono?.fill !== mensaje.dark[id].colorTexto);
+      const logos = SERIES.every((id) => ['dark', 'light'].every((theme) => {
+        const medida = mensaje[theme][id];
+        const { width, height } = medida.icono ?? {};
+        return medida.provider === id && medida.icono !== null && width >= MIN_ICON_PX && width <= MAX_ICON_PX && height >= MIN_ICON_PX && height <= MAX_ICON_PX && medida.puntos === 0;
+      }));
+      const inicial = ['dark', 'light'].every((theme) => mensaje[theme]['custom:vg-ollama'].provider === 'custom:vg-ollama' && mensaje[theme]['custom:vg-ollama'].icono === null && mensaje[theme]['custom:vg-ollama'].puntos === 0);
+      const ok = comparados.includes('claude') && mismoIcono && brandEnLosDosTemas && logos && inicial;
+      return { ok, detail: JSON.stringify({ comparados, ajustes, mensaje }) };
     },
   },
   {
