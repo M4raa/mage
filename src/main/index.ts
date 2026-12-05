@@ -226,6 +226,7 @@ import { taskRunMarker } from './tasks/taskRunMarker';
 import type { TaskRecord } from '@shared/tasks';
 import { migratePrivateConversations } from './conversations/privateConversationsMigration';
 import { CodexHistoryService } from './conversations/codexHistory';
+import { agyConversationCleanArgs, deleteAgyConversation, type AgyDeletionDeps } from './conversations/agyDeletion';
 import { deleteCodexConversation } from './conversations/codexDeletion';
 import { forgetDeletedConversation, forgetMigratedSource } from './conversations/deletedConversation';
 import { updateLegacyCodexThread } from './conversations/codexLegacyUpdate';
@@ -251,6 +252,7 @@ import { sendToConsole } from './accounts/agyConsoleInput';
 import { logStdinErrors } from './os/childStdin';
 import { AGY_FILE_TOKEN_ENV } from './engine/agyProfile';
 import { staticTranscriptBatch } from './transcripts/staticBatch';
+import { requireConversationAccount, type ConversationAccountKind } from './conversations/conversationAccount';
 import { ConversationAdminService } from './conversations/conversationAdminService';
 import { CliLoginService, type CliLoginProcess } from './accounts/cliLoginService';
 import { writeCredentials } from './accounts/credentialsStore';
@@ -3286,13 +3288,15 @@ function createIpcConversationAdminService() {
 }
 
 function createIpcRequireSafeConversation() {
-  return (accountDir: string, sessionId: string): void => {
-    if (!isManagedAccountConfigDir(accountDir)) {
-      throw new Error(`Cuenta no valida para administrar conversaciones: ${accountDir}`);
-    }
+  return (accountDir: string, sessionId: string): ConversationAccountKind => {
+    const kind = requireConversationAccount({
+      isClaudeConfigDir: isManagedAccountConfigDir,
+      isRegistered: (provider, dir) => getProviderAccounts().find(provider, dir) !== null,
+    }, accountDir);
     if (!/^[A-Za-z0-9_-]+$/.test(sessionId)) {
       throw new Error(`sessionId no valido: ${JSON.stringify(sessionId)}`);
     }
+    return kind;
   };
 }
 
@@ -3974,11 +3978,12 @@ function registerTranscriptIpc2(deps: IpcDependencies): void {
     return withIndexMarks(listClaudeConversations(accountDir));
   });
   ipcMain.handle(IpcChannel.ConversationsDelete, async (_e, params: DeleteConversationParams): Promise<void> => {
-    requireSafeConversation(params.accountDir, params.sessionId);
-    const codex = getProviderAccounts().find('codex', params.accountDir);
-    // Codex borra por su app-server (y primero los hijos de review); el resto, por los ficheros de Claude.
-    if (codex === null) conversationAdminService.deleteConversation(params);
-    else await deleteCodexConversation(codexDeletionDeps(), codex.home, params.sessionId);
+    const kind = requireSafeConversation(params.accountDir, params.sessionId);
+    // Cada proveedor borra a su manera: Codex por su app-server (y primero los hijos de review), agy por su CLI y
+    // Claude por los ficheros de su transcripcion.
+    if (kind === 'codex') await deleteCodexConversation(codexDeletionDeps(), codexHomeOfThread({ accountDir: params.accountDir, threadId: params.sessionId }), params.sessionId);
+    else if (kind === 'agy') await deleteAgyConversation(agyDeletionDeps(), agyProfileFor(params.accountDir), agyExternalProfileOf(params.accountDir), params.sessionId);
+    else conversationAdminService.deleteConversation(params);
     forgetDeletedConversation({ index: getConversationIndexStore(), prCatalog: getPrCatalogStore(), thinking: getThinkingStore(), rewindState: getRewindState() }, params.sessionId);
   });
 }
@@ -3990,6 +3995,20 @@ function codexDeletionDeps(): Parameters<typeof deleteCodexConversation>[0] {
     forget: (id) => getRewindState().forgetThread(id),
     log: mainLog,
   };
+}
+
+function agyDeletionDeps(): AgyDeletionDeps {
+  return {
+    findDb: (profileDir, sessionId, externalDirs) => agyHistory.findDb(profileDir, sessionId, externalDirs),
+    clean: cleanAgyConversation,
+  };
+}
+
+// `agy conversations clean --yes <id>` con el perfil de la cuenta como casa: sin red ni sesion, solo toca su almacen.
+async function cleanAgyConversation(profileDir: string, sessionId: string): Promise<void> {
+  const env = { ...scrubAgentEnv(process.env), USERPROFILE: profileDir, HOME: homedir() };
+  const { exitCode, stderr } = await runCliForStderr(resolveAgyBinary(), agyConversationCleanArgs(sessionId), env);
+  if (exitCode !== 0) throw new Error(`agy conversations clean fallo (codigo ${String(exitCode)}) con ${sessionId}: ${stderr.trim()}`);
 }
 
 // Un CLI de una sola pasada: tope de 60 s, al vencer mata su árbol de procesos. Solo captura stderr.
@@ -4191,7 +4210,8 @@ function failMigration(message: string): never {
 function registerConversationsIpc1(deps: IpcDependencies): void {
   const { conversationAdminService, requireSafeConversation, settingsStore } = deps;
   ipcMain.handle(IpcChannel.ConversationsMove, (_e, params: MoveConversationParams): MoveConversationResult => {
-    requireSafeConversation(params.accountDir, params.sessionId);
+    const kind = requireSafeConversation(params.accountDir, params.sessionId);
+    if (kind !== 'claude') throw new Error(`Solo se mueven entre cuentas las conversaciones de Claude (la cuenta es de ${kind}): ${params.accountDir}`);
     if (!isManagedAccountConfigDir(params.destAccountDir)) {
       throw new Error(`Cuenta destino no valida: ${params.destAccountDir}`);
     }

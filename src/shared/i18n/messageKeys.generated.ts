@@ -1215,6 +1215,8 @@ export interface MessageValues {
   readonly "errors.config.staleWriteNowLength": { readonly "length": string | number };
   readonly "errors.config.staleWriteWasLength": { readonly "length": string | number };
   readonly "errors.config.staleWriteWasMissing": never;
+  readonly "errors.conversations.accountMissing": { readonly "name": string | number; readonly "path": string | number };
+  readonly "errors.conversations.agyForeignProfile": { readonly "path": string | number; readonly "sessionId": string | number };
   readonly "errors.conversations.codexRpcExited": { readonly "purpose": string | number };
   readonly "errors.conversations.codexRpcNoReason": never;
   readonly "errors.conversations.codexRpcRejected": { readonly "detail": string | number; readonly "method": string | number };

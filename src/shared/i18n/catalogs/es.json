@@ -1213,6 +1213,8 @@
   "errors.config.staleWriteNowLength": "tiene {length} caracteres",
   "errors.config.staleWriteWasLength": "tenía {length} caracteres",
   "errors.config.staleWriteWasMissing": "no existía",
+  "errors.conversations.accountMissing": "La cuenta «{name}» ya no existe en Mage ({path}): se borró o ya no está dada de alta, así que no hay conversaciones suyas que administrar.",
+  "errors.conversations.agyForeignProfile": "La conversación {sessionId} está en el perfil de agy del propio usuario ({path}), no en el de la cuenta de Mage, y Mage no borra ahí. Bórrala con «agy conversations clean {sessionId}» desde una terminal.",
   "errors.conversations.codexRpcExited": "El CLI de Codex terminó antes de responder a {purpose}",
   "errors.conversations.codexRpcNoReason": "sin motivo",
   "errors.conversations.codexRpcRejected": "Codex rechazó {method}: {detail}",
