@@ -73,6 +73,25 @@ describe('fake-anthropic-messages', () => {
     expect(fake.requests[0].body.system).toBe('SISTEMA');
   });
 
+  it('startFakeAnthropic_holdConStream_registraLaPeticionYCallaAntesDeEmpezar', async () => {
+    fake = await startFakeAnthropic({ cwd: process.cwd() });
+    const abort = new AbortController();
+    const SILENCE_PROBE_MS = 300;
+
+    const pending = fetch(`${fake.url}/v1/messages`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ stream: true, messages: [{ role: 'user', content: 'HOLD' }] }),
+      signal: abort.signal,
+    }).then((res) => res.status, () => 'abortada');
+    const outcome = await Promise.race([pending, new Promise((done) => setTimeout(() => done('en silencio'), SILENCE_PROBE_MS))]);
+    abort.abort();
+
+    expect(outcome).toBe('en silencio');
+    expect(fake.requests).toHaveLength(1);
+    expect(fake.requests[0].reply).toMatch(/^text:LENTO/);
+  });
+
   it('startFakeAnthropic_sinCaptureBodies_noGuardaElCuerpo', async () => {
     fake = await startFakeAnthropic({ cwd: process.cwd() });
 

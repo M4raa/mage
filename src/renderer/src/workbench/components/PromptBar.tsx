@@ -329,8 +329,6 @@ export function PromptBar({ fileDropRef }: PromptBarProps = {}): React.JSX.Eleme
   const availableEffortSteps = effortSteps(effortLevels);
   // Turno en marcha (generando o esperando permiso): se puede interrumpir.
   const running = chatStatus === 'streaming' || chatStatus === 'needs_permission';
-  // Parar vale desde que sale el mensaje: sin sesión aún, el store recuerda la parada y la manda al crearse.
-  const stopping = useWorkbenchStore((s) => s.stoppingByChat[activeTabId] === true);
   // «Enviar ahora»: con turno en marcha, si el proveedor lo admite y el turno no es review/compact.
   const sendNow = sendNowAvailability({ provider: providerId, providerLabel: providerLabel(providerId), notSteerable });
   const isMac = isMacPlatform();
@@ -994,7 +992,6 @@ export function PromptBar({ fileDropRef }: PromptBarProps = {}): React.JSX.Eleme
         {dictation.available && <MicButton state={dictation.view.state} keys={dictateKeys} disabled={disabled} onToggle={dictation.toggle} />}
         <SendControls
           running={running}
-          stopping={stopping}
           canSend={canSend}
           sendNow={sendNow}
           queueKeys={queueKeys}

@@ -16752,7 +16752,8 @@ const CHECKS = [
     // Parar vale desde el instante de enviar, con la sesión aún sin crear. Dos rondas con el runtime propio contra el
     // servidor falso (escenario `cola`, ~4 s, sin CLI ni cuota) y envío por la acción del store (nunca Enter): Escape en
     // el mismo tick del envío, y el botón «Parar» con la sesión retenida por el diálogo de confianza de una carpeta nueva.
-    // Además exige que el estado de la pestaña sea streaming → idle sin ningún idle de más entre medias.
+    // La pestaña pasa a reposo en el mismo tick de pulsar (sin «Parando…»); la orden sale cuando el mensaje ha salido y el
+    // agente cierra el turno después. Además exige que el estado sea streaming → idle sin ningún idle de más entre medias.
     // Cierra sus pestañas, retira la confianza y borra su proveedor; va justo antes de la de la cola.
     name: 'Parar: Escape y el botón interrumpen desde el instante de enviar, con la sesión aún sin crear',
     async run(page, { userDataDir }) {
@@ -16769,7 +16770,11 @@ const CHECKS = [
           respuesta: (s.blocksByChat[tabId] ?? []).filter((b) => b.kind === 'agent').map((b) => b.runs.map((r) => r.text).join('')).join(''),
         };
       }, id);
-      const waitForStop = (id) => page.waitForFunction((tabId) => window.__mageDev.store.getState().statusByChat[tabId] !== 'streaming', id, { timeout: CONFIG.actionTimeoutMs });
+      // La pestaña ya está parada al pulsar; esto espera a que la orden haya salido y el agente haya cerrado el turno.
+      const waitForStop = (id) => page.waitForFunction((tabId) => {
+        const s = window.__mageDev.store.getState();
+        return s.statusByChat[tabId] !== 'streaming' && s.stoppingByChat[tabId] !== true && s.stoppedTurnByChat[tabId] !== true;
+      }, id, { timeout: CONFIG.actionTimeoutMs });
       try {
         const escape = await openRuntimeTab(page, { fake, userDataDir, provider: STOP_TURN_PROVIDER, model: QUEUE_TURN_MODEL });
         tabs.push(escape.tabId);
@@ -16783,7 +16788,8 @@ const CHECKS = [
           window.__vgSendEscape = state.sendMessageToTab(id, 'hola');
           const sesionAlPulsar = window.__mageDev.store.getState().sessionIdByChat[id] ?? null;
           window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true }));
-          return { sesionAlPulsar, parandoTrasPulsar: window.__mageDev.store.getState().stoppingByChat[id] === true, inicio };
+          const trasPulsar = window.__mageDev.store.getState();
+          return { sesionAlPulsar, estadoTrasPulsar: trasPulsar.statusByChat[id], ordenPendiente: trasPulsar.stoppingByChat[id] === true, inicio };
         }, escape.tabId);
         await waitForStop(escape.tabId);
         const msHastaParar = Math.round(await page.evaluate((inicio) => performance.now() - inicio, rondaEscape.inicio));
@@ -16799,23 +16805,28 @@ const CHECKS = [
         await page.evaluate((id) => { window.__vgSendButton = window.__mageDev.store.getState().sendMessageToTab(id, 'hola'); }, boton.tabId);
         await page.locator(TRUST_DIALOG).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
         const antesDelBoton = { ...(await readTurn(boton.tabId)), botonVisible: (await page.locator(stopButton).count()) === 1 };
-        await page.locator(stopButton).evaluate((node) => node.click());
-        const trasElBoton = await page.evaluate((selector) => {
-          const node = document.querySelector(selector);
-          return { texto: node?.textContent?.trim() ?? null, deshabilitado: node?.disabled ?? null, marca: node?.getAttribute('data-stopping') ?? null };
-        }, stopButton);
+        // Parar es instantáneo a la vista: el estado pasa a reposo en el mismo tick del clic y el botón desaparece (el
+        // prompt vuelve a estar disponible), sin «Parando…» y sin esperar a que la sesión exista.
+        const trasElBoton = await page.evaluate(async ({ selector, id }) => {
+          const inicio = performance.now();
+          document.querySelector(selector).click();
+          const estado = window.__mageDev.store.getState().statusByChat[id];
+          while (document.querySelector(selector) !== null && performance.now() - inicio < 2000) await new Promise((done) => setTimeout(done, 5));
+          return { estado, botones: document.querySelectorAll(selector).length, msBotonFuera: Math.round(performance.now() - inicio) };
+        }, { selector: stopButton, id: boton.tabId });
         await page.getByRole('button', { name: ui('dialogs.trustFolder.trust') }).click();
         await waitForStop(boton.tabId);
         const trasBoton = await readTurn(boton.tabId);
         await page.evaluate(() => window.__vgSendButton);
 
         const MAX_STOP_MS = 5000;
+        const MAX_BUTTON_GONE_MS = 250;
         const cortado = (turno) => !turno.respuesta.includes('diez') && turno.estado === 'idle' && !turno.parando;
         const soloParo = transiciones.length === 2 && transiciones[0] === 'streaming' && transiciones[1] === 'idle';
         const ok =
-          rondaEscape.sesionAlPulsar === null && rondaEscape.parandoTrasPulsar && cortado(trasEscape) && soloParo && msHastaParar < MAX_STOP_MS &&
+          rondaEscape.sesionAlPulsar === null && rondaEscape.estadoTrasPulsar === 'idle' && rondaEscape.ordenPendiente && cortado(trasEscape) && soloParo && msHastaParar < MAX_STOP_MS &&
           antesDelBoton.sesion === null && antesDelBoton.estado === 'streaming' && antesDelBoton.botonVisible &&
-          trasElBoton.texto === ui('prompt.stop.stopping') && trasElBoton.deshabilitado === true && trasElBoton.marca === 'true' && cortado(trasBoton);
+          trasElBoton.estado === 'idle' && trasElBoton.botones === 0 && trasElBoton.msBotonFuera < MAX_BUTTON_GONE_MS && cortado(trasBoton);
         return { ok, detail: JSON.stringify({ rondaEscape, trasEscape, transiciones, msHastaParar, antesDelBoton, trasElBoton, trasBoton, peticionesAlFalso: fake.stats.completions }) };
       } finally {
         await page.evaluate(async ({ ids, cwd }) => {
@@ -16826,6 +16837,154 @@ const CHECKS = [
         await page.evaluate((id) => window.__mageDev.store.getState().removeCustomProvider(id), STOP_TURN_PROVIDER.id);
         await fake.close();
         // Windows no suelta la carpeta hasta que el proceso que la tenía de cwd acaba de cerrarse.
+        fs.rmSync(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 });
+      }
+    },
+  },
+  {
+    // Parar se ve AL INSTANTE aunque el CLI aún no pueda atender la orden. CLI real de Claude contra el servidor Anthropic
+    // falso, con una cuenta de API de prueba y una pestaña por momento: antes del `init` (Escape en cuanto existe la sesión),
+    // entre el `init` y el primer evento («HOLD»: el falso calla 3 s con la petición recibida) y en pleno turno («SLOW», con el
+    // botón). En los tres el estado de la pestaña es reposo en el mismo tick de pulsar (<100 ms) y el botón «Parar» desaparece;
+    // nada del turno parado se pinta después (texto, estado) y la orden llega: la sesión de main acaba en reposo. Envío por la
+    // acción del store (nunca Enter). Cierra sus pestañas, su cuenta y su carpeta.
+    name: 'Parar: la pestaña queda parada al instante antes del init, entre el init y el primer evento y en pleno turno',
+    async run(page) {
+      if (FAKE_ANTHROPIC === null) return ANTHROPIC_NOT_RUNNABLE;
+      const MAX_STATE_MS = 100;
+      const MAX_BUTTON_GONE_MS = 250;
+      const FULL_TEXT_LENGTH = 'LENTO '.repeat(20).length;
+      const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'mage-vg-parar-claude-'));
+      const stopButton = `button[aria-label="${cssAttr(ui('prompt.stop.ariaLabel'))}"]`;
+      const tabs = [];
+      let accountDir = null;
+      const readTab = (id) => page.evaluate((tabId) => {
+        const s = window.__mageDev.store.getState();
+        const blocks = s.blocksByChat[tabId] ?? [];
+        return {
+          estado: s.statusByChat[tabId],
+          sesion: s.sessionIdByChat[tabId] ?? null,
+          modelo: s.resolvedModelByChat[tabId] ?? null,
+          respuesta: blocks.filter((b) => b.kind === 'agent').map((b) => b.runs.map((r) => r.text).join('')).join(''),
+          errores: blocks.filter((b) => b.kind === 'error').map((b) => b.message),
+        };
+      }, id);
+      const trustIfAsked = async () => {
+        if (await page.locator(TRUST_DIALOG).count() === 1) await page.getByRole('button', { name: ui('dialogs.trustFolder.trust') }).click();
+      };
+      const waitUntil = async (id, done) => {
+        const limite = Date.now() + CONFIG.actionTimeoutMs * 3;
+        let tab = await readTab(id);
+        while (!done(tab) && Date.now() < limite) {
+          await trustIfAsked();
+          await page.waitForTimeout(CONFIG.pollIntervalMs);
+          tab = await readTab(id);
+        }
+        return { tab, alcanzado: done(tab) };
+      };
+      try {
+        accountDir = await page.evaluate(async (name) => {
+          const info = await window.mage.createProviderAccount({ providerId: 'claude', authKind: 'api-key', name, apiKey: 'sk-ant-vg-parar' });
+          await window.__mageDev.store.getState().refreshAccounts();
+          // Pulsa y mide: el estado en el mismo tick, y cuánto tarda en desaparecer el botón «Parar».
+          window.__vgPress = async ({ id, kind, selector }) => {
+            const store = window.__mageDev.store;
+            const antes = store.getState();
+            const modelo = antes.resolvedModelByChat[id] ?? null;
+            const sesion = antes.sessionIdByChat[id] ?? null;
+            const respuestaAntes = (antes.blocksByChat[id] ?? []).filter((b) => b.kind === 'agent').map((b) => b.runs.map((r) => r.text).join('')).join('').length;
+            const botonAntes = document.querySelector(selector) !== null;
+            const inicio = performance.now();
+            if (kind === 'escape') window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true }));
+            else document.querySelector(selector).click();
+            const estadoTrasPulsar = store.getState().statusByChat[id];
+            const msEstado = Math.round(performance.now() - inicio);
+            while (document.querySelector(selector) !== null && performance.now() - inicio < 2000) await new Promise((done) => setTimeout(done, 5));
+            return { modelo, sesion, respuestaAntes, botonAntes, estadoTrasPulsar, msEstado, botones: document.querySelectorAll(selector).length, msBotonFuera: Math.round(performance.now() - inicio) };
+          };
+          return info.configDir;
+        }, 'vgparar');
+
+        const round = async ({ moment, prompt, kind, arm }) => {
+          const id = await page.evaluate(async ({ cwd, dir, title }) => {
+            const state = () => window.__mageDev.store.getState();
+            await state().newTab({ accountId: dir, cwd, model: 'haiku', provider: 'claude', title, privacy: 'shared' });
+            const tabId = state().activeTabId;
+            window.__vgLog = [];
+            const offStore = window.__mageDev.store.subscribe((s, prev) => {
+              if (s.statusByChat[tabId] !== prev.statusByChat[tabId]) window.__vgLog.push(s.statusByChat[tabId]);
+            });
+            // Lo que el agente de verdad hizo, con independencia de lo que la pestaña pinte: el texto que llegó y cómo cerró.
+            window.__vgAgent = { texto: 0, results: [] };
+            const offEvents = window.mage.onSessionEvent((p) => {
+              if (p.event.kind === 'stream_delta') window.__vgAgent.texto += p.event.text.length;
+              if (p.event.kind === 'result') window.__vgAgent.results.push({ subtype: p.event.result.subtype, isError: p.event.result.isError });
+            });
+            window.__vgUnsub = () => { offStore(); offEvents(); };
+            return tabId;
+          }, { cwd: folder, dir: accountDir, title: `VG parar ${moment}` });
+          tabs.push(id);
+          // «Antes del init»: el Escape sale en el microtask siguiente a que la pestaña quede ligada a su sesión.
+          if (arm) {
+            await page.evaluate(({ tabId, selector }) => {
+              window.__vgPressed = null;
+              const off = window.__mageDev.store.subscribe((s) => {
+                if (window.__vgPressed !== null || s.sessionIdByChat[tabId] === undefined) return;
+                window.__vgPressed = new Promise((resolve) => queueMicrotask(() => resolve(window.__vgPress({ id: tabId, kind: 'escape', selector }))));
+                off();
+              });
+            }, { tabId: id, selector: stopButton });
+          }
+          await page.evaluate(({ tabId, text }) => { window.__vgSend = window.__mageDev.store.getState().sendMessageToTab(tabId, text); }, { tabId: id, text: prompt });
+          let pulsado;
+          if (arm) {
+            const armado = await waitUntil(id, (tab) => tab.sesion !== null);
+            if (!armado.alcanzado) return { moment, ok: false, motivo: 'la sesión no llegó a crearse', tab: armado.tab };
+            pulsado = await page.evaluate(() => window.__vgPressed);
+          } else {
+            const listo = await waitUntil(id, moment === 'entre init y primer evento'
+              ? (tab) => tab.modelo !== null && tab.estado === 'streaming'
+              : (tab) => tab.respuesta.includes('LENTO'));
+            if (!listo.alcanzado) return { moment, ok: false, motivo: 'el turno no llegó al momento pedido', tab: listo.tab };
+            pulsado = await page.evaluate((args) => window.__vgPress(args), { id, kind, selector: stopButton });
+          }
+          // La orden llega: el turno de main acaba en reposo y la marca de turno parado se retira con su `result`.
+          const cerrado = await page.waitForFunction((tabId) => {
+            const s = window.__mageDev.store.getState();
+            return s.stoppingByChat[tabId] !== true && s.stoppedTurnByChat[tabId] !== true;
+          }, id, { timeout: CONFIG.actionTimeoutMs * 3 }).then(() => true, () => false);
+          const final = await readTab(id);
+          const snapshot = await page.evaluate((sessionId) => window.mage.getSessionSnapshot(sessionId).then((s) => s.state), final.sesion);
+          await page.waitForTimeout(CONFIG.settleMs);
+          const tras = await readTab(id);
+          const { transiciones, agente } = await page.evaluate(() => { window.__vgUnsub(); return { transiciones: window.__vgLog, agente: window.__vgAgent }; });
+          await page.evaluate(() => window.__vgSend);
+          // La orden llegó de verdad: el agente cerró UN turno como parado (no como error) y no llegó a decir todo el guion.
+          const agenteParado = agente.results.length === 1 && agente.results[0].subtype === 'interrupted' && !agente.results[0].isError && agente.texto < FULL_TEXT_LENGTH;
+          const momentoOk = moment === 'antes del init' ? pulsado.modelo === null && pulsado.sesion !== null
+            : moment === 'entre init y primer evento' ? pulsado.modelo !== null && pulsado.respuestaAntes === 0
+              : pulsado.respuestaAntes > 0;
+          const botonOk = (arm || pulsado.botonAntes) && pulsado.botones === 0 && pulsado.msBotonFuera < MAX_BUTTON_GONE_MS;
+          const ok = momentoOk && cerrado && agenteParado && pulsado.estadoTrasPulsar === 'idle' && pulsado.msEstado < MAX_STATE_MS && botonOk
+            && transiciones.length === 2 && transiciones[0] === 'streaming' && transiciones[1] === 'idle'
+            && tras.respuesta.length === pulsado.respuestaAntes && tras.errores.length === 0 && tras.estado === 'idle' && snapshot === 'idle';
+          return { moment, ok, pulsado, cerrado, agente, transiciones, snapshot, respuestaFinal: tras.respuesta.length, errores: tras.errores, estadoFinal: tras.estado };
+        };
+
+        const rondas = [
+          await round({ moment: 'antes del init', prompt: 'HOLD', kind: 'escape', arm: true }),
+          await round({ moment: 'entre init y primer evento', prompt: 'HOLD', kind: 'escape', arm: false }),
+          await round({ moment: 'en pleno turno', prompt: 'SLOW', kind: 'button', arm: false }),
+        ];
+        return { ok: rondas.every((r) => r.ok), detail: JSON.stringify({ rondas, peticionesAlFalso: FAKE_ANTHROPIC.requests.length }) };
+      } finally {
+        await page.evaluate(async ({ ids, dir, cwd }) => {
+          const state = window.__mageDev.store.getState();
+          for (const id of ids) { state.setDraft(id, null); await state.closeTab(id); }
+          await state.revokeTrustedFolder(cwd);
+          if (dir !== null) { await window.mage.deleteAccount(dir); await window.__mageDev.store.getState().refreshAccounts(); }
+          delete window.__vgPress;
+        }, { ids: tabs, dir: accountDir, cwd: folder });
         fs.rmSync(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 });
       }
     },

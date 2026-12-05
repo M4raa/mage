@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { MAIN_WINDOW_ID, type AdoptableSession, type MageApi } from '@shared/ipc';
 import type { ConversationSnapshot } from '@shared/coordination';
-import type { PermissionRequest } from '@shared/events';
+import type { MageEvent, PermissionRequest } from '@shared/events';
 import { disposeTranscriptStore, transcriptStoreForTab } from './transcriptStore';
 import type { ConversationSummary } from '@shared/conversations';
 import { foreignText, localized, UserFacingError, type LocalizedText } from '@shared/i18n/localizedText';
@@ -4774,7 +4774,7 @@ describe('parar desde el momento de enviar', () => {
     return { store, createSession, sendMessage, interrupt, finishCreation: (id = 's-new') => finishCreation({ sessionId: id, configDir: '/cfg' }), failCreation: (e: Error) => failCreation(e) };
   }
 
-  it('interruptActiveSession_laSesionAunSeCrea_recuerdaLaParadaYDiceParando', async () => {
+  it('interruptActiveSession_laSesionAunSeCrea_recuerdaLaOrdenSinInterrumpirAun', async () => {
     const { store, createSession, interrupt, finishCreation } = sending();
     const sent = store.getState().sendMessageToTab('a', 'hola');
     await vi.waitFor(() => expect(createSession).toHaveBeenCalled());
@@ -4849,6 +4849,219 @@ describe('parar desde el momento de enviar', () => {
 
     expect(interrupt).toHaveBeenCalledWith('s-vivo');
     expect(store.getState().stoppingByChat.a).toBeUndefined();
+  });
+});
+
+// Parar se ve AL INSTANTE: la pestaña vuelve a reposo en el acto, sin esperar a que el agente atienda la orden, y lo que
+// siga llegando de ese turno no lo reabre. La orden queda pendiente hasta que el agente la acepta.
+describe('parar se ve al instante', () => {
+  const SESSION = 's-vivo';
+  const accepted = { status: 'accepted', commandId: 'x' } as const;
+  const queued = { status: 'queued', commandId: 'x' } as const;
+  const RESULT_INTERRUPTED: MageEvent = { kind: 'result', result: { subtype: 'interrupted', isError: false, numTurns: null } };
+
+  // Una interrupción que el agente aún no ha atendido: su promesa no se resuelve.
+  function runningTurn(over: Partial<MageApi> = {}) {
+    const interrupt = vi.fn().mockReturnValue(new Promise(() => undefined));
+    const store = createWorkbenchStore(fakeMage({
+      interrupt, sendMessage: vi.fn().mockResolvedValue(accepted), saveWorkspace: vi.fn().mockResolvedValue(undefined),
+      saveConversationPrefs: vi.fn().mockResolvedValue(undefined), notify: vi.fn().mockResolvedValue(undefined), getUsage: vi.fn().mockResolvedValue(null), ...over,
+    }));
+    store.setState({ tabs: [tab('a', { worktreeOff: true })], activeTabId: 'a', splitLayout: singleLeaf('a'), sessionIdByChat: { a: SESSION }, statusByChat: { a: 'streaming' } });
+    store.getState().handleEvent(SESSION, { kind: 'stream_delta', text: 'Empiezo a contar' });
+    return { store, interrupt };
+  }
+
+  const blockCount = (store: ReturnType<typeof runningTurn>['store']) => (store.getState().blocksByChat.a ?? []).length;
+
+  it('interruptActiveSession_turnoEnMarcha_vuelveAReposoAlMomentoSinEsperarAlAgente', () => {
+    const { store, interrupt } = runningTurn();
+
+    store.getState().interruptActiveSession();
+
+    expect(interrupt).toHaveBeenCalledWith(SESSION);
+    expect(store.getState().statusByChat.a).toBe('idle');
+    expect(store.getState().streamingIdByChat.a).toBeNull();
+  });
+
+  it('interruptActiveSession_turnoEnMarcha_cierraElTextoQueSeEstabaEscribiendo', () => {
+    const { store } = runningTurn();
+    const before = store.getState().blocksByChat.a ?? [];
+    expect(before.some((b) => b.kind === 'agent' && b.streaming)).toBe(true);
+
+    store.getState().interruptActiveSession();
+
+    expect((store.getState().blocksByChat.a ?? []).some((b) => b.kind === 'agent' && b.streaming)).toBe(false);
+  });
+
+  it.each<[string, MageEvent]>([
+    ['stream_delta', { kind: 'stream_delta', text: ' y sigo' }],
+    ['thinking_delta', { kind: 'thinking_delta', text: 'pienso' }],
+    ['session_state_running', { kind: 'session_state', state: 'running' }],
+    ['request_started', { kind: 'request_started' }],
+    ['tool_use', { kind: 'tool_use', tool: { toolUseId: 't1', toolName: 'Bash', input: { command: 'ls' } } }],
+  ])('handleEvent_%sDelTurnoParado_noReabreElTurnoNiPintaNada', (_name, event) => {
+    const { store } = runningTurn();
+    store.getState().interruptActiveSession();
+    const blocksBefore = store.getState().blocksByChat.a;
+
+    store.getState().handleEvent(SESSION, event);
+
+    expect(store.getState().statusByChat.a).toBe('idle');
+    expect(store.getState().blocksByChat.a).toBe(blocksBefore);
+  });
+
+  it('handleEvent_permisoDelTurnoParado_noPintaTarjetaNiPidePermiso', () => {
+    const { store } = runningTurn();
+    store.getState().interruptActiveSession();
+
+    const request: PermissionRequest = { requestId: 'p1', toolUseId: 't9', toolName: 'Bash', input: { command: 'ls' }, description: null, requiresUserInteraction: false, displayName: null };
+
+    store.getState().handleEvent(SESSION, { kind: 'permission_request', request });
+
+    expect(store.getState().statusByChat.a).toBe('idle');
+    expect(store.getState().pendingByChat.a ?? []).toHaveLength(0);
+  });
+
+  it('handleEvent_resultDelTurnoParado_cierraLaMarcaYElSiguienteTurnoVuelveAFuncionar', () => {
+    const { store } = runningTurn();
+    store.getState().interruptActiveSession();
+
+    store.getState().handleEvent(SESSION, RESULT_INTERRUPTED);
+    expect(store.getState().statusByChat.a).toBe('idle');
+    store.getState().handleEvent(SESSION, { kind: 'stream_delta', text: 'Otro turno' });
+
+    expect(store.getState().statusByChat.a).toBe('streaming');
+  });
+
+  it('handleEvent_toolResultDelTurnoParado_sigueCerrandoLaTarjetaDeLaHerramienta', () => {
+    const { store } = runningTurn();
+    store.getState().handleEvent(SESSION, { kind: 'tool_use', tool: { toolUseId: 't1', toolName: 'Bash', input: { command: 'ls' } } });
+    store.getState().interruptActiveSession();
+    const blocksBefore = store.getState().blocksByChat.a;
+
+    store.getState().handleEvent(SESSION, { kind: 'tool_result', result: { toolUseId: 't1', output: 'interrumpido', isError: true, durationMs: null } });
+
+    expect(store.getState().blocksByChat.a).not.toBe(blocksBefore);
+    expect(store.getState().statusByChat.a).toBe('idle');
+  });
+
+  it('interruptActiveSession_sinTurnoEnMarcha_noMarcaNadaYElSiguienteTurnoSePinta', () => {
+    const { store, interrupt } = runningTurn();
+    store.getState().handleEvent(SESSION, { kind: 'result', result: { subtype: 'success', isError: false, numTurns: null } });
+
+    store.getState().interruptActiveSession();
+    store.getState().handleEvent(SESSION, { kind: 'stream_delta', text: 'Turno nuevo' });
+
+    expect(interrupt).toHaveBeenCalledTimes(1);
+    expect(store.getState().statusByChat.a).toBe('streaming');
+  });
+
+  it('handleEvent_errorTrasParar_seAplicaYCierraLaMarca', () => {
+    const { store } = runningTurn();
+    store.getState().interruptActiveSession();
+
+    store.getState().handleEvent(SESSION, { kind: 'error', localized: foreignText('el CLI ha muerto') });
+    expect(store.getState().statusByChat.a).toBe('error');
+    store.getState().handleEvent(SESSION, { kind: 'stream_delta', text: 'Turno nuevo' });
+
+    expect(store.getState().statusByChat.a).toBe('streaming');
+  });
+
+  it('interruptActiveSession_laInterrupcionFalla_avisaYOlvidaLaMarca', async () => {
+    const { store } = runningTurn({ interrupt: vi.fn().mockRejectedValue(new Error('sin sesión')) });
+
+    store.getState().interruptActiveSession();
+    await vi.waitFor(() => expect(store.getState().statusByChat.a).toBe('error'));
+    store.getState().handleEvent(SESSION, { kind: 'stream_delta', text: 'Turno nuevo' });
+
+    expect(store.getState().statusByChat.a).toBe('streaming');
+  });
+
+  it('sendMessageToTab_trasParar_vaALaColaDeMainYElResultDelTurnoParadoNoApagaElNuevo', async () => {
+    const sendMessage = vi.fn().mockResolvedValue(queued);
+    const { store } = runningTurn({ sendMessage });
+    store.getState().interruptActiveSession();
+
+    await store.getState().sendMessageToTab('a', 'y ahora esto');
+    const bubbles = (store.getState().blocksByChat.a ?? []).filter((b) => b.kind === 'user');
+    store.getState().handleEvent(SESSION, RESULT_INTERRUPTED);
+
+    expect(sendMessage).toHaveBeenCalledWith(expect.objectContaining({ sessionId: SESSION, text: 'y ahora esto' }));
+    expect(bubbles).toHaveLength(0);
+    expect(store.getState().statusByChat.a).toBe('streaming');
+  });
+
+  it('interruptActiveSession_laSesionAunSeCrea_vuelveAReposoAlMomentoYInterrumpeAlSalirElMensaje', async () => {
+    const { store, createSession, interrupt, finishCreation } = (() => {
+      let finish: (created: { sessionId: string; configDir: string }) => void = () => undefined;
+      const create = vi.fn().mockReturnValue(new Promise((resolve) => { finish = resolve; }));
+      const intr = vi.fn().mockResolvedValue([]);
+      const s = createWorkbenchStore(fakeMage({
+        createSession: create, sendMessage: vi.fn().mockResolvedValue(accepted), interrupt: intr, isFolderTrusted: vi.fn().mockResolvedValue(true),
+        saveWorkspace: vi.fn().mockResolvedValue(undefined), saveConversationPrefs: vi.fn().mockResolvedValue(undefined),
+      }));
+      s.setState({ tabs: [tab('a', { worktreeOff: true })], activeTabId: 'a', splitLayout: singleLeaf('a') });
+      return { store: s, createSession: create, interrupt: intr, finishCreation: () => finish({ sessionId: 's-new', configDir: '/cfg' }) };
+    })();
+    const sent = store.getState().sendMessageToTab('a', 'hola');
+    await vi.waitFor(() => expect(createSession).toHaveBeenCalled());
+
+    store.getState().interruptActiveSession();
+
+    expect(store.getState().statusByChat.a).toBe('idle');
+    expect(interrupt).not.toHaveBeenCalled();
+    finishCreation();
+    await sent;
+    expect(interrupt).toHaveBeenCalledWith('s-new');
+    expect(store.getState().statusByChat.a).toBe('idle');
+  });
+
+  it('interruptActiveSession_sesionCreadaConElEnvioEnCamino_laOrdenSaleDetrasDelMensaje', async () => {
+    let deliver: (receipt: typeof accepted) => void = () => undefined;
+    const sendMessage = vi.fn().mockReturnValue(new Promise((resolve) => { deliver = resolve; }));
+    const interrupt = vi.fn().mockResolvedValue([]);
+    const store = createWorkbenchStore(fakeMage({
+      createSession: vi.fn().mockResolvedValue({ sessionId: 's-new', configDir: '/cfg', startSeq: 0 }), sendMessage, interrupt, isFolderTrusted: vi.fn().mockResolvedValue(true),
+      saveWorkspace: vi.fn().mockResolvedValue(undefined), saveConversationPrefs: vi.fn().mockResolvedValue(undefined),
+    }));
+    store.setState({ tabs: [tab('a', { worktreeOff: true })], activeTabId: 'a', splitLayout: singleLeaf('a') });
+    const sent = store.getState().sendMessageToTab('a', 'hola');
+    await vi.waitFor(() => expect(sendMessage).toHaveBeenCalled());
+    expect(store.getState().sessionIdByChat.a).toBe('s-new');
+
+    store.getState().interruptActiveSession();
+
+    expect(store.getState().statusByChat.a).toBe('idle');
+    expect(interrupt).not.toHaveBeenCalled();
+    deliver(accepted);
+    await sent;
+    expect(interrupt).toHaveBeenCalledWith('s-new');
+  });
+
+  it('sendMessageToTab_conLaParadaSinSalirAun_elSegundoMensajeSaleDetrasDeLaInterrupcion', async () => {
+    let finish: (created: { sessionId: string; configDir: string }) => void = () => undefined;
+    const createSession = vi.fn().mockReturnValue(new Promise((resolve) => { finish = resolve; }));
+    const sendMessage = vi.fn().mockResolvedValue(accepted);
+    const interrupt = vi.fn().mockResolvedValue([]);
+    const store = createWorkbenchStore(fakeMage({
+      createSession, sendMessage, interrupt, isFolderTrusted: vi.fn().mockResolvedValue(true),
+      saveWorkspace: vi.fn().mockResolvedValue(undefined), saveConversationPrefs: vi.fn().mockResolvedValue(undefined),
+    }));
+    store.setState({ tabs: [tab('a', { worktreeOff: true })], activeTabId: 'a', splitLayout: singleLeaf('a') });
+    const first = store.getState().sendMessageToTab('a', 'primero');
+    await vi.waitFor(() => expect(createSession).toHaveBeenCalled());
+    store.getState().interruptActiveSession();
+
+    const second = store.getState().sendMessageToTab('a', 'segundo');
+    finish({ sessionId: 's-new', configDir: '/cfg' });
+    await Promise.all([first, second]);
+
+    const order = (fn: ReturnType<typeof vi.fn>, call: number) => fn.mock.invocationCallOrder[call]!;
+    expect(sendMessage).toHaveBeenCalledTimes(2);
+    expect(sendMessage.mock.calls.map(([params]) => (params as { text: string }).text)).toEqual(['primero', 'segundo']);
+    expect(order(sendMessage, 0)).toBeLessThan(order(interrupt, 0));
+    expect(order(interrupt, 0)).toBeLessThan(order(sendMessage, 1));
   });
 });
 

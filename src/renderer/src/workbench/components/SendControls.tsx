@@ -13,8 +13,6 @@ import { useT } from '../../i18n/uiLanguage';
 // dividido «A la cola ▾ Enviar ahora». La decisión de a dónde va el mensaje es de main: aquí solo se elige el modo.
 export interface SendControlsProps {
   readonly running: boolean;
-  // Parada pedida antes de que arrancara la sesión: el botón lo dice y no admite otra pulsación.
-  readonly stopping: boolean;
   readonly canSend: boolean;
   readonly sendNow: SendNowAvailability;
   // Atajos efectivos para los textos (null si el usuario dejó la acción sin atajo).
@@ -29,26 +27,24 @@ export function SendControls(props: SendControlsProps): React.JSX.Element {
   if (!props.running) return <SendButton canSend={props.canSend} onSend={props.onSend} />;
   return (
     <>
-      <StopButton stopping={props.stopping} onInterrupt={props.onInterrupt} />
+      <StopButton onInterrupt={props.onInterrupt} />
       <SplitSend {...props} />
     </>
   );
 }
 
-// Parar la acción en curso: interrumpe el turno (control_request interrupt). El CLI
-// cierra el turno con su `result` y el chat vuelve a 'idle'.
-function StopButton({ stopping, onInterrupt }: { readonly stopping: boolean; readonly onInterrupt: () => void }): React.JSX.Element {
+// Parar la acción en curso: el chat vuelve a reposo al instante y la interrupción sale a la vez (o en cuanto el agente
+// pueda aceptarla).
+function StopButton({ onInterrupt }: { readonly onInterrupt: () => void }): React.JSX.Element {
   const t = useT();
   return (
     <button
       onClick={onInterrupt}
-      disabled={stopping}
-      data-stopping={stopping ? 'true' : undefined}
       data-tip={t('prompt.stop.tip')}
       aria-label={t('prompt.stop.ariaLabel')}
-      className="shrink-0 cursor-pointer self-end rounded-full border border-mg-danger-border bg-mg-danger-bg px-[9px] py-[2px] text-ui-sm font-semibold text-mg-danger hover:opacity-90 disabled:cursor-default disabled:opacity-60"
+      className="shrink-0 cursor-pointer self-end rounded-full border border-mg-danger-border bg-mg-danger-bg px-[9px] py-[2px] text-ui-sm font-semibold text-mg-danger hover:opacity-90"
     >
-      <Icon name="stop" size={11} /> {stopping ? t('prompt.stop.stopping') : t('prompt.stop.button')}
+      <Icon name="stop" size={11} /> {t('prompt.stop.button')}
     </button>
   );
 }
