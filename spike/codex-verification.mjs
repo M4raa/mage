@@ -314,6 +314,7 @@ export async function verifyLegacyCodex(mode) {
 export async function verificationDependencies() {
   const { createServer: createLoader } = await import('vite');
   const loader = await createLoader({ configFile: false, server: { middlewareMode: true }, appType: 'custom',
+    resolve: { alias: { '@shared': fileURLToPath(new URL('../src/shared', import.meta.url)) } },
     optimizeDeps: { noDiscovery: true, include: [] } });
   try {
     const { scrubAgentEnv } = await loader.ssrLoadModule('/src/main/os/agentEnv.ts');
