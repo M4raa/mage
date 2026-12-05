@@ -1,7 +1,10 @@
 import { useEffect, type ReactNode } from 'react';
 import { useShallow } from 'zustand/react/shallow';
+import type { LightCopyOrigin } from '@shared/conversations';
 import { useWorkbenchStore } from '../workbenchStore';
 import { creatorTabOf } from '../adoptSession';
+import { conversationIdOfTab } from '../conversationId';
+import { displayTitle } from '../conversationTitle';
 import { usePaneTabId } from '../paneContext';
 import { CHIP_ACTION_CLASS, CHIP_CLASS } from './chipSkin';
 import { PrBar } from './PrBar';
@@ -45,6 +48,7 @@ export function ChatInfoBar({ children }: { readonly children?: ReactNode }): Re
         <TabSubline />
         <LocateConversationButton tabId={tabId} />
         <CreatorChip tabId={tabId} />
+        <LightCopyChip tabId={tabId} />
         <AwaitingCreatorChip tabId={tabId} />
         <PrBar tabId={tabId} />
       </div>
@@ -93,6 +97,33 @@ function CreatorChip({ tabId }: { readonly tabId: string }): React.JSX.Element |
       <span className="truncate">{label}</span>
     </button>
   );
+}
+
+// «Copia ligera de …» en la pestaña de una copia ligera: abre la original (en su cuenta); si ya no está en el historial,
+// solo informa.
+function LightCopyChip({ tabId }: { readonly tabId: string }): React.JSX.Element | null {
+  const origin = useWorkbenchStore((s) => lightCopyOriginOfTab(s, tabId));
+  const original = useWorkbenchStore((s) => (origin === undefined ? undefined : s.allConversationHistory.find((entry) => entry.item.sessionId === origin.sessionId)));
+  const t = useT();
+  if (origin === undefined) return null;
+  const label = t('chat.lightCopy.of', { title: displayTitle(origin.title, t) });
+  if (original === undefined) {
+    const tip = t('chat.lightCopy.originalMissing');
+    return <span data-light-copy-chip aria-label={label} data-tip={tip} className={`${CHIP_CLASS} cursor-help`}><span className="truncate">{label}</span></span>;
+  }
+  const openOriginal = (): void => useWorkbenchStore.getState().openConversation(original.item, original.accountId, { explicitAccount: true });
+  return (
+    <button onClick={openOriginal} data-light-copy-chip data-tip={t('chat.lightCopy.openOriginal')} aria-label={label} className={CHIP_ACTION_CLASS}>
+      <span className="truncate">{label}</span>
+    </button>
+  );
+}
+
+function lightCopyOriginOfTab(state: ReturnType<typeof useWorkbenchStore.getState>, tabId: string): LightCopyOrigin | undefined {
+  const tab = state.tabs.find((candidate) => candidate.id === tabId);
+  const conversationId = tab === undefined ? undefined : conversationIdOfTab(tab, state.sessionIdByChat[tabId]);
+  if (conversationId === undefined) return undefined;
+  return state.allConversationHistory.find((entry) => entry.item.sessionId === conversationId)?.item.lightCopyOf;
 }
 
 // La delegada preguntó a su creadora y espera. Solo informa: el usuario puede contestar aquí (mensaje normal).

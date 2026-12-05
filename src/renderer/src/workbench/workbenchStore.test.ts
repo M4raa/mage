@@ -2307,6 +2307,48 @@ describe('requestAccountSwitch y continueInAccount', () => {
     expect(migrateConversation).toHaveBeenCalledWith(expect.objectContaining({ sourceProvider: 'codex', sessionId: 'thread-1' }));
   });
 
+  it('copyLightIn_otraCuenta_abreLaCopiaYLaOriginalSeQueda', async () => {
+    const migrateConversation = vi.fn().mockResolvedValue({ sessionId: 'copia-1', configDir: B, provider: 'claude' });
+    const closeSession = vi.fn();
+    const listConversations = vi.fn().mockResolvedValue([{ sessionId: 'copia-1', configDir: B, cwd: '/p', title: 'Mi título', updatedAtMs: 1, sizeBytes: 1, isScheduled: false }]);
+    const store = mounted({ migrateConversation, listConversations, closeSession, loadConversationPrefs: vi.fn().mockResolvedValue(null) });
+    store.setState({ tabs: [tab('a', { title: 'Mi título' })], sessionIdByChat: { a: 's-old' } });
+
+    await store.getState().copyLightIn('a', B);
+
+    const s = store.getState();
+    expect(migrateConversation).toHaveBeenCalledWith(expect.objectContaining({ mode: 'light', sessionId: 's-old', destAccountDir: B, title: 'Mi título', sourceAccountLabel: accounts[0]!.alias }));
+    expect(s.tabs.find((t) => t.id === 'a')).toBeDefined();
+    expect(s.sessionIdByChat['a']).toBe('s-old');
+    expect(closeSession).not.toHaveBeenCalled();
+    expect(s.tabs.find((t) => t.resumeSessionId === 'copia-1')).toBeDefined();
+    expect(s.activeAccountId).toBe(B);
+  });
+
+  it('copyLightIn_laCopiaFalla_elErrorSubeYNoSeCambiaDeCuenta', async () => {
+    const store = mounted({ migrateConversation: vi.fn().mockRejectedValue(new Error('no se pudo comprobar')) });
+
+    await expect(store.getState().copyLightIn('a', B)).rejects.toThrow('no se pudo comprobar');
+
+    expect(store.getState().activeAccountId).toBe(accounts[0]!.id);
+  });
+
+  it('estimateMigration_pestanaConConversacion_preguntaAMainConSusDatos', async () => {
+    const estimateMigration = vi.fn().mockResolvedValue({ fullTokens: 100, lightTokens: 10, turns: 3 });
+    const store = mounted({ estimateMigration });
+
+    const estimate = await store.getState().estimateMigration('a', 'C:/Users/u/.codex-x');
+
+    expect(estimate).toEqual({ fullTokens: 100, lightTokens: 10, turns: 3 });
+    expect(estimateMigration).toHaveBeenCalledWith(expect.objectContaining({ sessionId: 's-old', sourceProvider: 'claude', destProvider: 'codex' }));
+  });
+
+  it('estimateMigration_pestanaInexistente_lanzaConElValor', async () => {
+    const store = mounted();
+
+    await expect(store.getState().estimateMigration('nada', B)).rejects.toThrow('sin pestana');
+  });
+
   it('continueInAccount_laMigracionFalla_elErrorSubeYNoSeCambiaDeCuenta', async () => {
     const migrateConversation = vi.fn().mockRejectedValue(new Error('no se pudo comprobar'));
     const store = mounted({ migrateConversation });

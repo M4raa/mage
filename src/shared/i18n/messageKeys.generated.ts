@@ -106,10 +106,19 @@ export interface MessageValues {
   readonly "accounts.rail.zoneBottom": never;
   readonly "accounts.rail.zoneMiddle": never;
   readonly "accounts.rail.zoneTop": never;
+  readonly "accounts.switch.copy": { readonly "alias": string | number };
   readonly "accounts.switch.error": { readonly "error": string | number };
   readonly "accounts.switch.handoff": never;
   readonly "accounts.switch.migrate": { readonly "alias": string | number };
   readonly "accounts.switch.migrating": never;
+  readonly "accounts.switch.mode.cost": { readonly "tokens": string | number };
+  readonly "accounts.switch.mode.costPending": never;
+  readonly "accounts.switch.mode.costUnknown": never;
+  readonly "accounts.switch.mode.estimateNote": never;
+  readonly "accounts.switch.mode.full": never;
+  readonly "accounts.switch.mode.legend": never;
+  readonly "accounts.switch.mode.light": never;
+  readonly "accounts.switch.mode.lightNote": { readonly "alias": string | number };
   readonly "accounts.switch.newChat": { readonly "alias": string | number };
   readonly "accounts.switch.note.crossProvider": { readonly "alias": string | number; readonly "toolsAsText": string };
   readonly "accounts.switch.note.sameProvider": { readonly "alias": string | number };
@@ -793,6 +802,9 @@ export interface MessageValues {
   readonly "chat.launchCard.launched": { readonly "effort": string | number; readonly "model": string | number };
   readonly "chat.launchCard.model": never;
   readonly "chat.launchCard.notLaunched": never;
+  readonly "chat.lightCopy.of": { readonly "title": string | number };
+  readonly "chat.lightCopy.openOriginal": never;
+  readonly "chat.lightCopy.originalMissing": never;
   readonly "chat.link.copy": never;
   readonly "chat.link.openExternal": never;
   readonly "chat.link.openInternal": never;
@@ -2854,6 +2866,7 @@ export interface MessageValues {
   readonly "sidebar.history.backgroundTip": { readonly "state": string | number; readonly "title": string | number };
   readonly "sidebar.history.badgeAction": never;
   readonly "sidebar.history.delegatedTip": { readonly "state": string | number; readonly "title": string | number };
+  readonly "sidebar.history.lightCopy": never;
   readonly "sidebar.history.scheduled": never;
   readonly "sidebar.history.sizeOnDisk": { readonly "bytes": string | number };
   readonly "sidebar.newConversation": never;

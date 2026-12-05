@@ -1,4 +1,5 @@
 import type { ContentSnippet } from '@shared/conversationSearch';
+import type { LightCopyOrigin } from '@shared/conversations';
 import { useLocalPopover } from '../../localPopovers';
 import { memo, useEffect, useRef, useState } from 'react';
 import { Icon } from '../Icon';
@@ -158,7 +159,10 @@ function TabRow(props: SidebarRowItemProps & { readonly row: Extract<SidebarRow,
       >
         <RowGlyphView glyph={glyph} />
         <span className="flex min-w-0 flex-col">
-          <span className={`block truncate ${selected ? 'font-semibold text-mg-sel-ink' : 'text-mg-body2'}`}>{title}</span>
+          <span className="flex min-w-0 items-center gap-[5px]">
+            <span className={`block truncate ${selected ? 'font-semibold text-mg-sel-ink' : 'text-mg-body2'}`}>{title}</span>
+            <LightCopyBadge origin={row.history?.lightCopyOf} />
+          </span>
           {props.contentSnippet !== undefined && <ContentSnippetLine snippet={props.contentSnippet} />}
         </span>
       </button>
@@ -210,12 +214,25 @@ function HistoryRow(props: SidebarRowItemProps & { readonly row: Extract<Sidebar
                 {t('sidebar.history.scheduled')}
               </span>
             )}
+            <LightCopyBadge origin={item.lightCopyOf} />
           </span>
           {props.contentSnippet !== undefined && <ContentSnippetLine snippet={props.contentSnippet} />}
         </span>
       </button>
       <RowTail row={row} glyph={glyph} background={background} trayProject={props.trayProject} onMenu={onMenu} />
     </div>
+  );
+}
+
+// Copia ligera de otra conversación: la original sigue con el mismo título, y esto las distingue.
+function LightCopyBadge({ origin }: { readonly origin: LightCopyOrigin | undefined }): React.JSX.Element | null {
+  const t = useT();
+  if (origin === undefined) return null;
+  const tip = t('chat.lightCopy.of', { title: displayTitle(origin.title, t) });
+  return (
+    <span data-light-copy-badge="true" data-tip={tip} aria-label={tip} className="flex-none rounded-full border border-mg-border-subtle px-[5px] text-ui-3xs text-mg-muted">
+      {t('sidebar.history.lightCopy')}
+    </span>
   );
 }
 
