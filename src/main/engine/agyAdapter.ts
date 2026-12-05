@@ -11,7 +11,10 @@ import { scrubAgentEnv } from '../os/agentEnv';
 import { isPathUnder } from '../os/pathUtils';
 import { AGY_SKILLS_PARTS, agyProfileLaunch, type AgyProfileMode } from './agyProfile';
 import type { AgyCommandRules } from '@shared/agyRules';
+import { MAGE_READ_ONLY_TOOLS } from '../mcpServer/registration';
+import { MAGE_MCP_SERVER_NAME } from '../mcpServer/registrationStatus';
 import {
+  acpMcpToolName,
   allowOnceOutcome,
   describeValue,
   type AcpPermissionOutcome,
@@ -63,6 +66,9 @@ const CONFIG_UPDATE = 'config_option_update';
 const HISTORY_UPDATES: ReadonlySet<string> = new Set(['user_message_chunk', 'agent_message_chunk', 'agent_thought_chunk', 'tool_call', 'tool_call_update']);
 // Sin modo elegido, el que pregunta (como Claude). Es el unico que cumple los dialogos de permiso propios.
 const DEFAULT_MODE = 'default';
+// Las herramientas de Mage que solo leen no piden permiso, como en Claude. agy pide permiso por CADA herramienta MCP
+// (medido en 1.5.25) y por ACP no aplica reglas: las aplica Mage.
+const MAGE_READ_ONLY_ACP_TOOLS: ReadonlySet<string> = new Set(MAGE_READ_ONLY_TOOLS.map((tool) => acpMcpToolName(MAGE_MCP_SERVER_NAME, tool)));
 
 // Peticiones propias de Mage, para reconocer su respuesta.
 type OwnRequest = 'initialize' | 'new' | 'load' | 'setting' | 'prompt';
@@ -499,13 +505,14 @@ export class AgyAdapter implements ProviderAdapter {
   }
 
   // La respuesta sin tarjeta, o null si hay que preguntar: un comando denegado en los «Comandos de agy» se rechaza; uno
-  // permitido allí o en esta sesión, o una lectura de las skills copiadas, se permite. Sin la opción que toca en la
-  // petición de agy se pregunta.
+  // permitido allí o en esta sesión, una lectura de las skills copiadas o una herramienta de Mage que solo lee, se
+  // permite. Sin la opción que toca en la petición de agy se pregunta.
   private answeredAlone(request: PermissionRequest, key: string | null, options: unknown): AcpPermissionOutcome | null {
     const command = request.toolName === 'Bash' && typeof request.input.command === 'string' ? request.input.command : null;
     const rules = command === null ? null : (this.deps.commandRules?.() ?? null);
     if (command !== null && rules?.deny.includes(command) === true) return rejectOnceOutcome(options);
-    const allowed = (key !== null && this.sessionAllowed.has(key)) || (command !== null && rules?.allow.includes(command) === true) || this.readsSkillCopy(request);
+    const allowed = (key !== null && this.sessionAllowed.has(key)) || (command !== null && rules?.allow.includes(command) === true)
+      || this.readsSkillCopy(request) || MAGE_READ_ONLY_ACP_TOOLS.has(request.toolName);
     return allowed ? allowOnceOutcome(options) : null;
   }
 

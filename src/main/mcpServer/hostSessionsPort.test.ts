@@ -336,6 +336,16 @@ describe('HostSessionsPort.createSession', () => {
     const sendOrder = vi.mocked(deps.coordinator.send).mock.invocationCallOrder[0] as number;
     expect(modeOrder).toBeLessThan(sendOrder);
   });
+  it('createSession_deAgyAAgy_lanzaConSuModeloYSuModoDesdeElArranque', async () => {
+    const creator = { provider: 'agy', model: 'gemini-4-hydrogen-medium', permissionMode: 'acceptEdits' };
+    const accounts = () => [{ id: 'acc1', provider: 'claude' }, { id: 'agy1', provider: 'agy' }];
+    const { port, deps } = setup({ snapshot: snap('child-c'), creator, accounts });
+    const target = await port.resolveCreationTarget({ provider: 'agy', accountId: 'agy1', cwd: CWD });
+    await port.createSession(command({ target, effort: 'medium' }));
+    expect(deps.launch).toHaveBeenCalledWith(
+      expect.objectContaining({ provider: 'agy', accountId: 'agy1', model: 'gemini-4-hydrogen-medium', permissionMode: 'acceptEdits' }), expect.anything(), expect.anything());
+    expect(deps.setPermissionMode).not.toHaveBeenCalled();
+  });
   it('createSession_launchLanzaErrorComun_launchFailedConElMotivo', async () => {
     const launch = vi.fn((): string => { throw new Error('No hay modelo por defecto para codex: indica uno'); });
 

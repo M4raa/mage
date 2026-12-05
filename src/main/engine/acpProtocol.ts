@@ -261,6 +261,13 @@ function alwaysRuleOf(tool: MappedTool): string | null {
   return checked.ok && checked.command === tool.input.command ? checked.command : null;
 }
 
+// Nombre con que agy pide permiso para una herramienta MCP (medido en 1.5.25: `mcp_<servidor>_<herramienta>`, `kind`
+// `other` y sin los argumentos de la herramienta). Se compara en este sentido y nunca se descompone: un servidor con `_`
+// en el nombre lo haría ambiguo.
+export function acpMcpToolName(server: string, tool: string): string {
+  return `mcp_${server}_${tool}`;
+}
+
 export interface AcpPermissionOutcome {
   readonly outcome: { readonly outcome: 'selected'; readonly optionId: string };
 }

@@ -49,6 +49,24 @@ describe('MCP input diagnostics', () => {
     expect(messages).toEqual(['Se requiere texto']);
   });
 
+  it.each(['claude', 'codex', 'agy'])('createInput_provider%s_acepta', (provider) => {
+    // Arrange
+    const input = { ...BASE, provider };
+    // Act
+    const parsed = createInputSchema.safeParse(input);
+    // Assert
+    expect(parsed).toMatchObject({ success: true, data: { provider } });
+  });
+
+  it('createInput_proveedorSinMcpDeMage_rechazaConElValor', () => {
+    // Arrange
+    const input = { ...BASE, provider: 'openai-compatible' };
+    // Act
+    const messages = messagesOf(createInputSchema, input);
+    // Assert
+    expect(messages).toEqual(['provider: valor recibido openai-compatible']);
+  });
+
   it('createInput_detachedTrue_aceptaYConservaElResto', () => {
     // Arrange
     const input = { ...BASE, detached: true, resumeOnReset: true, model: 'm', title: 'T' };

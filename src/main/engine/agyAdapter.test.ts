@@ -1056,6 +1056,47 @@ describe('AgyAdapter — lectura de las skills copiadas', () => {
   });
 });
 
+// Las herramientas de Mage que solo leen no piden permiso, como en Claude. agy 1.5.25 pide permiso para CADA herramienta
+// MCP (medido: `name` = `mcp_<servidor>_<herramienta>`, `kind: other`, sin los argumentos).
+describe('AgyAdapter — herramientas del MCP de Mage', () => {
+  const MCP = fixture('request-permission-mcp');
+
+  function mcpPermission(id: string, name: string): Record<string, unknown> {
+    const params = MCP.params ?? {};
+    const toolCall = params.toolCall as Record<string, unknown>;
+    return { ...MCP, id, params: { ...params, toolCall: { ...toolCall, toolCallId: `call_${id}`, name, title: `Run ${name}` } } };
+  }
+
+  it.each(['mage_list_sessions', 'mage_get_status', 'mage_read_result', 'mage_get_usage', 'mage_browser_read_dom', 'mage_set_resume_on_reset'])(
+    'normalize_mageReadOnlyTool_autoAllowsOnceWithoutCard (%s)',
+    (tool) => {
+      const local = readyAdapter();
+
+      const events = local.normalize(mcpPermission('7', `mcp_mage_${tool}`));
+
+      expect(events).toEqual([]);
+      expect(sent(local)).toEqual([{ jsonrpc: '2.0', id: '7', result: { outcome: { outcome: 'selected', optionId: 'allow' } } }]);
+    },
+  );
+
+  it.each(['mage_create_session', 'mage_send', 'mage_cancel', 'mage_close_session', 'mage_browser_click'])('normalize_mageToolThatChangesThings_showsCard (%s)', (tool) => {
+    const local = readyAdapter();
+
+    const [event] = local.normalize(mcpPermission('7', `mcp_mage_${tool}`));
+
+    expect(event).toMatchObject({ kind: 'permission_request', request: { toolName: `mcp_mage_${tool}`, allowScopes: ['session'] } });
+    expect(sent(local)).toEqual([]);
+  });
+
+  it('normalize_sameToolNameFromAnotherServer_showsCard', () => {
+    const local = readyAdapter();
+
+    const [event] = local.normalize(mcpPermission('7', 'mcp_otro_mage_list_sessions'));
+
+    expect(event).toMatchObject({ kind: 'permission_request' });
+  });
+});
+
 // La peticion de permiso medida con otro comando.
 function otherCommand(command: string): Record<string, unknown> {
   const params = EXECUTE_PERMISSION.params ?? {};

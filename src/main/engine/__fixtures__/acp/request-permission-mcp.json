@@ -1,0 +1,22 @@
+{
+  "jsonrpc": "2.0",
+  "method": "session/request_permission",
+  "params": {
+    "sessionId": "sess-0001-redacted",
+    "toolCall": {
+      "sessionUpdate": "tool_call",
+      "toolCallId": "call_0001",
+      "name": "mcp_mage_mage_list_sessions",
+      "args": { "toolSummary": "List active mage sessions" },
+      "status": "pending",
+      "kind": "other",
+      "title": "Run mcp_mage_mage_list_sessions",
+      "rawInput": { "toolSummary": "List active mage sessions" }
+    },
+    "options": [
+      { "optionId": "allow", "name": "Allow", "kind": "allow_once" },
+      { "optionId": "deny", "name": "Deny", "kind": "reject_once" }
+    ]
+  },
+  "id": "1"
+}

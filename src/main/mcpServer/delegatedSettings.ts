@@ -1,11 +1,12 @@
 import { codexPermissionPreset, parseCodexPermissionPreset } from '@shared/codexPermissions';
 import { isAcceptableModelId, MAX_MODEL_ID_CHARS, type ProviderModel } from '@shared/providers';
 import { MageValidationError } from './errors';
+import type { DelegateProvider } from './schemas';
 
 // Modelo, esfuerzo y modo de permisos con los que nace una sesión delegada (`mage_create_session`). Por defecto hereda los
 // de la creadora (lo que main sabe de ella, nunca lo que diga el agente); un modo pedido solo puede ser igual o más
 // restrictivo. Entre proveedores, modelo y esfuerzo son los por defecto del destino y el modo se traduce al equivalente o a
-// uno más restrictivo. Solo Claude y Codex delegan: son los que tienen el MCP de Mage.
+// uno más restrictivo. Delegan los proveedores que tienen el MCP de Mage: Claude, Codex y agy.
 
 export interface SessionSettings {
   readonly provider: string;
@@ -18,7 +19,7 @@ export interface SessionSettings {
 
 export interface DelegatedSettingsRequest {
   readonly creator: SessionSettings | null;
-  readonly targetProvider: 'claude' | 'codex';
+  readonly targetProvider: DelegateProvider;
   readonly requested: { readonly model?: string; readonly effort?: string; readonly permissionMode?: string };
   // Catálogo de modelos de la cuenta destino; vacío = sin catálogo. Nunca rechaza un modelo: solo sirve para avisar de uno que no anuncia.
   readonly catalog: readonly ProviderModel[];
@@ -34,6 +35,8 @@ export interface DelegatedSettings {
 
 // Escala común de permisividad, de menos a más: 1 Plan, 2 Manual, 3 Aceptar ediciones, 4 Auto, 5 Omitir permisos.
 const CLAUDE_MODES_BY_RANK = ['plan', 'default', 'acceptEdits', 'auto', 'bypassPermissions'] as const;
+// agy (ids de Mage): sin «Omitir permisos», que ACP no tiene; un 5 pedido desde otro proveedor baja a Auto.
+const AGY_MODES_BY_RANK = ['plan', 'default', 'acceptEdits', 'auto'] as const;
 // Codex: perfil + política de aprobación (`|never` = no pregunta nunca). Sin sandbox cuenta como 5, pregunte o no.
 const CODEX_MODES_BY_RANK = [':read-only|never', ':read-only', ':workspace', ':workspace|never', ':danger-full-access|never'] as const;
 const CODEX_RANK: Readonly<Record<string, number>> = {
@@ -60,8 +63,8 @@ export function resolveDelegatedSettings(request: DelegatedSettingsRequest): Del
 
 // Rango de un modo en su proveedor; null si no es un modo de ese proveedor.
 export function permissionRank(provider: string, mode: string): number | null {
-  if (provider === 'claude') {
-    const index = (CLAUDE_MODES_BY_RANK as readonly string[]).indexOf(mode);
+  if (provider === 'claude' || provider === 'agy') {
+    const index = (modesByRank(provider) as readonly string[]).indexOf(mode);
     return index === -1 ? null : index + 1;
   }
   if (provider !== 'codex') return null;
@@ -79,9 +82,14 @@ export function grantsFullAccess(mode: string): boolean {
 }
 
 // El modo del destino más permisivo que no pasa de `rank`.
-export function modeForRank(provider: 'claude' | 'codex', rank: number): string {
-  const modes: readonly string[] = provider === 'claude' ? CLAUDE_MODES_BY_RANK : CODEX_MODES_BY_RANK;
+export function modeForRank(provider: DelegateProvider, rank: number): string {
+  const modes = modesByRank(provider);
   return modes[Math.min(Math.max(rank, 1), modes.length) - 1] as string;
+}
+
+function modesByRank(provider: DelegateProvider): readonly string[] {
+  if (provider === 'claude') return CLAUDE_MODES_BY_RANK;
+  return provider === 'agy' ? AGY_MODES_BY_RANK : CODEX_MODES_BY_RANK;
 }
 
 function resolvePermissionMode(request: DelegatedSettingsRequest): string {

@@ -317,7 +317,7 @@ import { readHostMode, startLocalHost } from './host/hostBootstrap';
 import { cliRelayArgs, cliRelayPlan } from './host/cliRelay';
 import { createHostControl, resolveHostLaunchParams } from './host/hostControl';
 import type { HostControlDeps } from './host/hostControl';
-import { HOST_SESSION_PROVIDERS } from './host/hostProtocol';
+import { DELEGATE_PROVIDERS } from './mcpServer/schemas';
 import type { HostMode, HostServerHandle } from './host/hostServer';
 import { HOST_STOP_DELAY_MS } from './host/hostStop';
 import { HEADLESS_GUI_UNAVAILABLE, isHeadlessHost, lockFailureMessage, startupWarnings } from './startupMode';
@@ -5115,6 +5115,11 @@ function hostControlDeps(): HostControlDeps {
   };
 }
 
+// Las cuentas en las que el MCP de Mage puede crear sesiones (también las de API).
+function delegateAccounts(): readonly AccountInfo[] {
+  return listAllAccounts().filter((account) => (DELEGATE_PROVIDERS as readonly string[]).includes(account.providerId));
+}
+
 // El puerto del MCP de UNA conexión (la M07 lo conecta): null si la sesión que llama aún no tiene conversationId.
 export function createHostSessionsPort(callerSessionId: string): HostSessionsPort | null {
   const conversationId = sessionCoordinator.conversationIdOf(callerSessionId);
@@ -5125,8 +5130,7 @@ export function createHostSessionsPort(callerSessionId: string): HostSessionsPor
     log: delegationLog,
     index: getConversationIndexStore(),
     coordinator: sessionCoordinator,
-    accounts: () => listAllAccounts().filter((account) => (HOST_SESSION_PROVIDERS as readonly string[]).includes(account.providerId))
-      .map((account) => ({ id: account.configDir, provider: account.providerId })),
+    accounts: () => delegateAccounts().map((account) => ({ id: account.configDir, provider: account.providerId })),
     projects: () => getSettingsStore().load().chatProjects,
     // Una subsesión nueva nace con su nombre (`-n`, solo Claude; en una línea, que el MCP no la exige); reabrirla no lo
     // reescribe (pudo renombrarse).
@@ -5183,7 +5187,7 @@ function startHost(mode: HostMode): Promise<void> {
         return port === null || conversationId === null ? null : { port, conversationId };
       },
       creatorChainOf: (conversationId) => getConversationIndexStore().delegationOf(conversationId).creatorChain,
-      accountIds: () => listAllAccounts().filter((account) => account.providerId === 'claude' || account.providerId === 'codex').map((account) => account.configDir),
+      accountIds: () => delegateAccounts().map((account) => account.configDir),
       maxDepth: () => getSettingsStore().load().delegation.maxDepth,
       browserFor: (sessionId) => createBrowserAgent({ registry: browserRegistry, sessionId, imageDeps: electronImageDeps }),
       store: mcpIdempotency,

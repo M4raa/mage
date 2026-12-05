@@ -121,6 +121,8 @@ const SESSION_CREATE_SCHEMA = z.object({
   trust: z.object({ acknowledged: z.boolean() }).strict(),
 }).strict();
 export type HostCreateRequest = z.infer<typeof SESSION_CREATE_SCHEMA>;
+// Lo que main lanza por la frontera del host: lo de la terminal y además agy, que solo crea el MCP de Mage.
+export type HostLaunchRequest = Omit<HostCreateRequest, 'provider'> & { readonly provider: HostCreateRequest['provider'] | 'agy' };
 const SESSION_RESUME_SCHEMA = z.object({ conversationId: hostId }).strict();
 // El esfuerzo vacío es «el del modelo»; modelo y modo de permiso no pueden ir vacíos (igual que el IPC).
 const SET_OPTION_SCHEMA = z.object({ sessionId: SESSION_ID_SCHEMA, key: z.enum(HOST_OPTION_KEYS), value: z.string().max(MAX_MODE_CHARS) }).strict()
