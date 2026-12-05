@@ -1031,14 +1031,14 @@ function agyProfileFor(accountDir: string): string {
 // El fichero propio del CLI de una pestaña; null = el proveedor no lleva puente.
 function bridgeSpecFor(provider: string, accountDir: string): BridgeSpec | null {
   if (provider === CODEX_PROVIDER_ID) return codexBridgeSpec(codexHomeFor(accountDir));
-  if (provider === AGY_PROVIDER_ID) return agyBridgeSpec(agyProfileFor(accountDir), accountsHome());
+  if (provider === AGY_PROVIDER_ID) return agyBridgeSpec();
   return null;
 }
 
 // GEMINI.md de una sesion de agy en una carpeta suya del temporal (nunca en el repo ni en el perfil). No se
 // barren: las limpia el SO con su temporal.
-function bridgeAgyInstructions(sessionId: string, cwd: string, profileDir: string, projectInstructions?: string): string | null {
-  const text = agyBridgeText(instructionsFs, { cwd, claudeUserDir: claudeUserDir(), profileDir, realHome: accountsHome(), projectInstructions });
+function bridgeAgyInstructions(sessionId: string, cwd: string, _profileDir: string, projectInstructions?: string): string | null {
+  const text = agyBridgeText(instructionsFs, { cwd, claudeUserDir: claudeUserDir(), realHome: accountsHome(), projectInstructions });
   if (text === null) return null;
   const dir = join(tmpdir(), 'mage-agy-instructions', sessionId.replace(/[^A-Za-z0-9-]/g, '_'));
   mkdirSync(dir, { recursive: true });

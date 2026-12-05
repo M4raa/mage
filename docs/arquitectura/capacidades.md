@@ -81,7 +81,9 @@ cálculo que usa el lanzamiento, para que el Inspector diga lo que el agente rec
 lanzamiento, `src/main/index.ts` (`bridgeAgyInstructions`) escribe un `GEMINI.md` por sesión en una carpeta del
 temporal que se pasa a agy con `--add-dir` (su texto lo compone `agyBridgeText`: los `GEMINI.md`/`AGENTS.md` globales
 de la casa real del usuario, que `--gemini-dir` hace que agy no lea solo, los `CLAUDE.md` puenteados y las instrucciones
-del proyecto, en ese orden), y `codexAdapter` mete el `CLAUDE.md` global en
+del proyecto, en ese orden). El `CLAUDE.md` global llega a agy ADEMÁS de su `GEMINI.md` global (las instrucciones globales
+del usuario se aplican todas), y si dicen lo mismo, una sola vez; solo el `GEMINI.md`/`AGENTS.md` del proyecto, si
+existe, hace que no se puentee el `CLAUDE.md` del proyecto. `codexAdapter` mete el `CLAUDE.md` global en
 `developerInstructions` y el de proyecto por el fallback de nombres de Codex. Ver [motor.md](motor.md).
 
 **Instrucciones globales en las cuentas alternativas de Claude.** El CLI lee el `CLAUDE.md` de SU carpeta de
@@ -271,7 +273,8 @@ documento cargado por main, texto en línea o solo la ruta). El resultado de cad
   llegan al modelo el `~/.gemini/GEMINI.md` del perfil, el `GEMINI.md` de una carpeta de `--add-dir` y el
   `systemPrompt.append` de `session/new`, en ese orden, y que ante un conflicto el modelo aplica los `GEMINI.md`.
 - `instructionsBridge` › `bridgedFiles`: se puentea solo si el fichero existe, no está vacío y el CLI no tiene el
-  suyo en ese ámbito; si lo tiene, manda el suyo y no se añade nada. Es deliberadamente corto: solo
+  suyo en ese ámbito; si lo tiene, manda el suyo y no se añade nada (en agy esto vale solo para el del proyecto: el
+  `CLAUDE.md` global llega además de su `GEMINI.md` global). Es deliberadamente corto: solo
   `<cwd>/CLAUDE.md`, sin subir por carpetas padre y sin resolver `@imports` (con la convención recomendada el
   `AGENTS.md` ya existe y no hay puente). Nunca se escribe en el repo ni en la config real.
 - `instructionsBridge` › `claudeGlobalInstructions` y `claudeImports` › `resolveImports` (medido con

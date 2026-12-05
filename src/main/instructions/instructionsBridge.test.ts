@@ -35,7 +35,7 @@ const fsOf = (files: Readonly<Record<string, string>>): BridgeFs => ({
 const codex = { cwd: CWD, claudeUserDir: CLAUDE_DIR, spec: codexBridgeSpec(CODEX_HOME) };
 const REAL_HOME = join('C:', 'Users', 'u');
 const REAL_GEMINI = join(REAL_HOME, '.gemini');
-const agy = { cwd: CWD, claudeUserDir: CLAUDE_DIR, spec: agyBridgeSpec(PROFILE, REAL_HOME) };
+const agy = { cwd: CWD, claudeUserDir: CLAUDE_DIR, spec: agyBridgeSpec() };
 
 describe('resolveBridge', () => {
   it('resolveBridge_soloClaudeMdEnProyectoYGlobal_puenteaLosDos', () => {
@@ -72,17 +72,23 @@ describe('resolveBridge', () => {
     expect(files).toEqual([]);
   });
 
-  it.each([join('.gemini', 'GEMINI.md'), join('.gemini', 'config', 'AGENTS.md')])('resolveBridge_agyConSuGlobal%s_noRecibeElGlobal', (own) => {
+  // Las instrucciones globales del usuario se aplican en todas partes: el CLAUDE.md global llega a agy ADEMÁS de su GEMINI.md.
+  it.each([join('.gemini', 'GEMINI.md'), join('.gemini', 'config', 'AGENTS.md')])('resolveBridge_agyConSuGlobal%s_recibeElGlobalDeClaudeAdemas', (own) => {
     const files = resolveBridge(fsOf({ [USER_CLAUDE]: '# U', [join(PROFILE, own)]: '# G' }), agy);
 
-    expect(files).toEqual([]);
+    expect(files).toEqual([{ scope: 'user', path: USER_CLAUDE, content: '# U' }]);
   });
 
-  // Con la casa real el global de agy es el del usuario: si lo tiene, manda el suyo y no se añade el de Claude.
-  it.each([join('.gemini', 'GEMINI.md'), join('.gemini', 'config', 'AGENTS.md')])('resolveBridge_agyConSuGlobalEnLaCasaReal%s_noRecibeElGlobalDeClaude', (own) => {
+  it.each([join('.gemini', 'GEMINI.md'), join('.gemini', 'config', 'AGENTS.md')])('resolveBridge_agyConSuGlobalEnLaCasaReal%s_recibeElGlobalDeClaudeAdemas', (own) => {
     const files = resolveBridge(fsOf({ [USER_CLAUDE]: '# U', [join(REAL_HOME, own)]: '# G' }), agy);
 
-    expect(files).toEqual([]);
+    expect(files).toEqual([{ scope: 'user', path: USER_CLAUDE, content: '# U' }]);
+  });
+
+  it('inspectBridge_agyConGeminiMdGlobal_elGlobalDeClaudeNoTieneFicheroPropio', () => {
+    const [, user] = inspectBridge(fsOf({ [USER_CLAUDE]: '# U', [join(REAL_GEMINI, 'GEMINI.md')]: '# G' }), agy);
+
+    expect(user?.ownFile).toBeNull();
   });
 
   it('resolveBridge_globalPropioPeroProyectoSinElSuyo_soloElDelProyecto', () => {
@@ -184,7 +190,7 @@ describe('agyHomeDocument', () => {
 });
 
 describe('agyBridgeText', () => {
-  const input = { cwd: CWD, claudeUserDir: CLAUDE_DIR, profileDir: PROFILE, realHome: REAL_HOME };
+  const input = { cwd: CWD, claudeUserDir: CLAUDE_DIR, realHome: REAL_HOME };
 
   it('agyBridgeText_conGeminiMdGlobalDelUsuario_loLleva', () => {
     const text = agyBridgeText(fsOf({ [join(REAL_GEMINI, 'GEMINI.md')]: 'Responde siempre en castellano.' }), input);
@@ -216,11 +222,64 @@ describe('agyBridgeText', () => {
     expect(agyBridgeText(fsOf({}), { ...input, projectInstructions: 'PROYECTO-MAGE' })).toBe('PROYECTO-MAGE');
   });
 
-  it('agyBridgeText_globalDeAgyYGlobalDeClaude_noMezclaElDeClaudeConElPropio', () => {
+  it('agyBridgeText_geminiMdGlobalYClaudeMdGlobal_llevaLosDosConElDeAgyPrimero', () => {
     const text = agyBridgeText(fsOf({ [join(REAL_GEMINI, 'GEMINI.md')]: 'GLOBAL-AGY', [USER_CLAUDE]: 'GLOBAL-CLAUDE' }), input) ?? '';
 
     expect(text).toContain('GLOBAL-AGY');
-    expect(text).not.toContain('GLOBAL-CLAUDE');
+    expect(text).toContain('GLOBAL-CLAUDE');
+    expect(text.indexOf('GLOBAL-AGY')).toBeLessThan(text.indexOf('GLOBAL-CLAUDE'));
+  });
+
+  it('agyBridgeText_soloClaudeMdGlobal_loLleva', () => {
+    const text = agyBridgeText(fsOf({ [USER_CLAUDE]: 'GLOBAL-CLAUDE' }), input) ?? '';
+
+    expect(text).toContain('# Instrucciones de CLAUDE.md');
+    expect(text).toContain('GLOBAL-CLAUDE');
+    expect(text).not.toContain('Instrucciones globales de agy');
+  });
+
+  it('agyBridgeText_globalDeAgyEnLaCarpetaDeCuentaYGlobalDeClaude_llevaElDeClaude', () => {
+    const text = agyBridgeText(fsOf({ [join(PROFILE, '.gemini', 'GEMINI.md')]: 'GLOBAL-CUENTA', [USER_CLAUDE]: 'GLOBAL-CLAUDE' }), input) ?? '';
+
+    expect(text).toContain('GLOBAL-CLAUDE');
+    expect(text).not.toContain('GLOBAL-CUENTA'); // ese lo lee agy solo, de su carpeta de cuenta
+  });
+
+  // Mismo contenido (salvo espacios y saltos de línea de los extremos) en los dos: una sola vez, con el fichero propio de agy.
+  it.each([['igual', 'MISMO-TEXTO', 'MISMO-TEXTO'], ['con otro salto final', 'MISMO-TEXTO\n', 'MISMO-TEXTO'], ['con espacios', '  MISMO-TEXTO  \n', 'MISMO-TEXTO\n\n']])(
+    'agyBridgeText_geminiMdYClaudeMdGlobalesIdenticos_%s_unaSolaVez',
+    (_name, gemini, claude) => {
+      const text = agyBridgeText(fsOf({ [join(REAL_GEMINI, 'GEMINI.md')]: gemini, [USER_CLAUDE]: claude }), input) ?? '';
+
+      expect(text.split('MISMO-TEXTO')).toHaveLength(2);
+      expect(text).toContain(join(REAL_GEMINI, 'GEMINI.md'));
+      expect(text).not.toContain(USER_CLAUDE);
+    },
+  );
+
+  it('agyBridgeText_agentsMdGlobalIdenticoAlClaudeMdGlobal_unaSolaVez', () => {
+    const text = agyBridgeText(fsOf({ [join(REAL_GEMINI, 'AGENTS.md')]: 'MISMO-TEXTO', [USER_CLAUDE]: 'MISMO-TEXTO' }), input) ?? '';
+
+    expect(text.split('MISMO-TEXTO')).toHaveLength(2);
+  });
+
+  it('agyBridgeText_globalesDistintosPorUnaLetra_llevaLosDos', () => {
+    const text = agyBridgeText(fsOf({ [join(REAL_GEMINI, 'GEMINI.md')]: 'Responde en castellano.', [USER_CLAUDE]: 'Responde en castellano' }), input) ?? '';
+
+    expect(text).toContain(`${USER_CLAUDE}`);
+    expect(text).toContain(join(REAL_GEMINI, 'GEMINI.md'));
+  });
+
+  // El global solo se compara con el global: el CLAUDE.md del proyecto con el mismo texto sigue yendo.
+  it('agyBridgeText_claudeMdDelProyectoIgualAlGlobalDeAgy_lasLleva', () => {
+    const text = agyBridgeText(fsOf({ [join(REAL_GEMINI, 'GEMINI.md')]: 'MISMO-TEXTO', [PROJECT_CLAUDE]: 'MISMO-TEXTO' }), input) ?? '';
+
+    expect(text).toContain(PROJECT_CLAUDE);
+    expect(text).toContain(join(REAL_GEMINI, 'GEMINI.md'));
+  });
+
+  it('agyBridgeText_globalDeClaudeVacio_noLlevaNada', () => {
+    expect(agyBridgeText(fsOf({ [USER_CLAUDE]: '  \n' }), input)).toBeNull();
   });
 });
 
