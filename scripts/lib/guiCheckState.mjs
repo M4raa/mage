@@ -60,6 +60,21 @@ export async function waitForRestoredState(readMismatches, { timeoutMs = STATE_T
   }
 }
 
+// Una restauración que falla se repite UNA vez. El caso sigue en rojo con su causa, pero el siguiente recibe el estado
+// capturado en vez de heredar lo que este dejó a medias (una restauración agotada tumbaba en cascada a todo su grupo).
+export async function restoreWithRecovery(restore) {
+  try {
+    await restore();
+  } catch (failure) {
+    try {
+      await restore();
+    } catch (retryFailure) {
+      throw new AggregateError([failure, retryFailure], `${failure.message}; reintento: ${retryFailure.message}`);
+    }
+    throw new Error(`${failure.message} (estado recuperado en el reintento)`, { cause: failure });
+  }
+}
+
 export async function runGuiCheck({ page, check, context, prepare, settle }) {
   return withGuiState({
     capture: () => captureCheckState(page),
@@ -77,7 +92,7 @@ export async function runGuiCheck({ page, check, context, prepare, settle }) {
         snapshot.states.store.settings = await page.evaluate(() => window.__mageDev.store.getState().settings);
         previous = { ...previous, data: encodeGuiState(snapshot) };
       }
-      return restoreCheckState(page, previous, settle);
+      return restoreWithRecovery(() => restoreCheckState(page, previous, settle));
     },
   });
 }
@@ -95,6 +110,8 @@ async function captureCheckState(page) {
     window.__verifyGuiActions = Object.fromEntries(Object.entries(states).map(([key, state]) =>
       [key, Object.fromEntries(Object.entries(state).filter(([, value]) => typeof value === 'function'))]));
     window.__verifyGuiFocus = document.activeElement;
+    // El de un caso cuya restauración no llegó a liberarlo: sin su Set, cada setState lanzaría desde él.
+    window.__verifyGuiUnsubscribe?.();
     window.__verifyGuiTabs = new Set();
     window.__verifyGuiUnsubscribe = dev.store.subscribe((state) => {
       for (const tab of state.tabs) window.__verifyGuiTabs.add(tab.id);
@@ -132,7 +149,6 @@ async function restoreCheckState(page, previous, settle) {
     const focus = window.__verifyGuiFocus?.isConnected ? window.__verifyGuiFocus : document.querySelector(selector);
     focus?.focus();
     delete window.__verifyGuiFocus;
-    delete window.__verifyGuiActions;
   }, snapshot.focusSelector);
   // Restituye tambien el estado que lee main; las acciones persistentes tienen debounce propio.
   await page.evaluate((settings) => window.mage.saveSettings(settings), snapshot.states.store.settings);
@@ -143,6 +159,8 @@ async function restoreCheckState(page, previous, settle) {
     return window.mage.saveWorkspace(dev.toPersistedWorkspace(state.tabs, state.activeTabId, state.sessionIdByChat, state.splitLayout));
   });
   await waitForRestoredState(() => readRestoreMismatches(page, previous.data));
+  // Hasta aquí las necesita un reintento de la restauración para devolver las acciones sustituidas.
+  await page.evaluate(() => { delete window.__verifyGuiActions; });
 }
 
 // Claves que no coinciden con lo capturado; en `settings`, con los campos que difieren entre paréntesis.

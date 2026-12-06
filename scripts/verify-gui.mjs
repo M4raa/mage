@@ -3459,24 +3459,14 @@ const CHECKS = [
     // mensajes y herramientas (lector de main + hidratación del chat). Fixtures sintéticas en la carpeta aislada.
     name: 'Historial: una cuenta de Codex lista sus conversaciones y reabre una con sus mensajes',
     async run(page, { userDataDir }) {
-      const fx = seedProviderHistory({ userDataDir, repoRoot });
-      try {
-        return await measureProviderHistory(page, { home: fx.codexHome, sessionId: CODEX_FIXTURE_ID, title: CODEX_FIXTURE_TITLE, provider: 'codex' });
-      } finally {
-        fx.cleanup();
-      }
+      return withProviderHistoryFixtures(page, userDataDir, (fx) => measureProviderHistory(page, { home: fx.codexHome, sessionId: CODEX_FIXTURE_ID, title: CODEX_FIXTURE_TITLE, provider: 'codex' }));
     },
   },
   {
     // Lo mismo con agy: sus conversaciones son bases SQLite con protobuf, no ficheros NDJSON.
     name: 'Historial: una cuenta de agy lista sus conversaciones y reabre una con sus mensajes',
     async run(page, { userDataDir }) {
-      const fx = seedProviderHistory({ userDataDir, repoRoot });
-      try {
-        return await measureProviderHistory(page, { home: fx.agyHome, sessionId: AGY_FIXTURE_ID, title: AGY_FIXTURE_TITLE, provider: 'agy' });
-      } finally {
-        fx.cleanup();
-      }
+      return withProviderHistoryFixtures(page, userDataDir, (fx) => measureProviderHistory(page, { home: fx.agyHome, sessionId: AGY_FIXTURE_ID, title: AGY_FIXTURE_TITLE, provider: 'agy' }));
     },
   },
   {
@@ -21609,6 +21599,30 @@ async function clickContinueIn(page, { sessionId, target, provider }) {
       pestanas: s.tabs.filter((x) => x.resumeSessionId === id || x.id === s.activeTabId).length,
     };
   }, { id: sessionId, answer: CONTINUE_IN_ANSWER });
+}
+
+// Siembra el historial de otro proveedor y mide con `measure(fx)`. Antes de borrar las fixtures cierra las pestañas que se
+// abrieron y devuelve la cuenta activa: medir deja activa una cuenta cuya carpeta se borra al acabar, y si la restauración
+// común no llega a correr, las comprobaciones siguientes heredaban esa cuenta inexistente.
+async function withProviderHistoryFixtures(page, userDataDir, measure) {
+  const fx = seedProviderHistory({ userDataDir, repoRoot });
+  const previo = await page.evaluate(() => {
+    const s = window.__mageDev.store.getState();
+    return { cuenta: s.activeAccountId, pestanas: s.tabs.map((t) => t.id) };
+  });
+  try {
+    return await measure(fx);
+  } finally {
+    try {
+      await page.evaluate(async ({ cuenta, pestanas }) => {
+        const store = window.__mageDev.store;
+        for (const tab of store.getState().tabs) if (!pestanas.includes(tab.id)) await store.getState().closeTab(tab.id);
+        if (cuenta !== null) store.getState().setActiveAccount(cuenta);
+      }, previo);
+    } finally {
+      fx.cleanup();
+    }
+  }
 }
 
 // Cuenta de otro proveedor → su historial en la barra lateral → reabrir una conversación → su transcripción hidratada.
