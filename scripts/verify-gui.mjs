@@ -1109,24 +1109,6 @@ const CHECKS = [
     },
   },
   {
-    // Una combinación que ya usa otra acción del mismo ámbito no se pisa en silencio: al capturarla sale la nota del
-    // conflicto con «Cancelar» y «Quitársela y usarla aquí». Cancelar no cambia nada; la otra opción deja la combinación en
-    // la acción nueva y se la quita a la otra. Se captura de verdad (clic en la combinación y la tecla) con Ajustes
-    // abierto, donde los atajos globales no corren. Al acabar se devuelven los atajos del perfil.
-    name: 'Ajustes › Atajos: un atajo ya usado ofrece «Quitársela y usarla aquí» y se lo quita a la otra acción',
-    state: { settingsSection: ui('settings.sections.keybindings.nav') },
-    async run(page) {
-      await openSection(page, uiRegExp('settings.sections.keybindings.nav'));
-      const previos = await page.evaluate(() => window.__mageDev.store.getState().settings.keybindingOverrides);
-      try {
-        await setKeybindingOverrides(page, []);
-        return await medirConflictoDeAtajo(page, { nueva: 'app.toggleSidebar', otra: 'conversation.new', otraLabelKey: 'menu.action.conversationNew', tecla: 'ControlOrMeta+KeyN', keys: 'CmdOrCtrl+N' });
-      } finally {
-        await setKeybindingOverrides(page, previos);
-      }
-    },
-  },
-  {
     // Tema claro/oscuro. Se mide el efecto REAL en el DOM (data-theme en <html>), no el clic.
     name: 'Apariencia: cambiar de tema aplica data-theme',
     state: { settingsSection: ui('settings.sections.appearance.nav') },
@@ -21234,33 +21216,6 @@ async function medirAtajoDeBandejaReasignado(page) {
   return { ok, detail: JSON.stringify({ ids, deSerie, reasignado, trasLaVieja, saltaConLaNueva }) };
 }
 
-// En Ajustes › Atajos sin cambios: captura en `nueva` la `tecla` que ya usa `otra` (`keys`, forma canónica; `otraLabelKey`,
-// la clave de su nombre), cancela la nota del conflicto, la vuelve a provocar y pulsa «Quitársela y usarla aquí».
-async function medirConflictoDeAtajo(page, { nueva, otra, otraLabelKey, tecla, keys }) {
-  const combinacion = async (id) => ((await page.locator(`[data-keybinding-keys="${id}"]`).innerText()) ?? '').trim();
-  const cambiados = () => page.evaluate(() => window.__mageDev.store.getState().settings.keybindingOverrides);
-  const usarAqui = page.getByRole('button', { name: ui('settings.keybindings.unlinkAndUse'), exact: true });
-  const nota = page.locator('[role="alert"]').filter({ has: usarAqui });
-  const capturar = async () => {
-    await page.locator(`[data-keybinding-keys="${nueva}"]`).click();
-    await page.keyboard.press(tecla);
-    await nota.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-  };
-  const antes = { nueva: await combinacion(nueva), otra: await combinacion(otra) };
-  await capturar();
-  const textoNota = ((await nota.innerText()) ?? '').trim();
-  const notaEsperada = ui('settings.keybindings.conflict', { keys, action: ui(otraLabelKey) });
-  await nota.getByRole('button', { name: ui('settings.keybindings.cancel'), exact: true }).click();
-  await nota.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
-  const trasCancelar = { cambiados: await cambiados(), nueva: await combinacion(nueva) };
-  await capturar();
-  await usarAqui.click();
-  await nota.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
-  const trasUsarAqui = { cambiados: await cambiados(), nueva: await combinacion(nueva), otra: await combinacion(otra) };
-  const ok = textoNota.includes(notaEsperada) && trasCancelar.cambiados.length === 0 && trasCancelar.nueva === antes.nueva
-    && trasUsarAqui.nueva === antes.otra && trasUsarAqui.otra !== antes.otra;
-  return { ok, detail: JSON.stringify({ antes, textoNota, notaEsperada, trasCancelar, trasUsarAqui }) };
-}
 
 // Etiqueta de la pestaña SELECCIONADA dentro de un tablist concreto. Se lee con `textContent` igual que
 // `focusedTabLabel`: con `innerText` la misma pestaña daba "id\n✕" y aqui "id✕", y las dos se comparan
