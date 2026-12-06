@@ -82,6 +82,31 @@ export function seedDesignHome(home, fsApi = fs) {
   }
 }
 
+// Dónde dejan los instaladores cada CLI, relativo al HOME (las rutas que buscan los resolutores de main).
+const DESIGN_BINARIES = Object.freeze({
+  win32: { MAGE_CLAUDE_BIN: ['.local', 'bin', 'claude.exe'], MAGE_CODEX_BIN: ['AppData', 'Local', 'Programs', 'OpenAI', 'Codex', 'bin', 'codex.exe'], MAGE_AGY_BIN: ['AppData', 'Local', 'agy', 'bin', 'agy.exe'] },
+  posix: { MAGE_CLAUDE_BIN: ['.local', 'bin', 'claude'], MAGE_CODEX_BIN: ['.local', 'bin', 'codex'], MAGE_AGY_BIN: ['.local', 'bin', 'agy'] },
+});
+
+// Los CLI que enseñan el asistente y Ajustes › Proveedores salen de ficheros vacíos dentro del HOME de prueba, por las
+// variables MAGE_<CLI>_BIN (solo sin empaquetar): ninguna pantalla enseña la ruta de un CLI real ni la tanda lanza uno.
+// Devuelve esas variables.
+export function seedDesignBinaries(home, platform, fsApi = fs) {
+  if (typeof home !== 'string' || !path.isAbsolute(home)) throw new Error(`HOME de prueba no válido: ${JSON.stringify(home)}`);
+  const layout = DESIGN_BINARIES[platform === 'win32' ? 'win32' : 'posix'];
+  return Object.fromEntries(Object.entries(layout).map(([name, parts]) => {
+    const file = path.join(home, ...parts);
+    fsApi.mkdirSync(path.dirname(file), { recursive: true });
+    fsApi.writeFileSync(file, '', 'utf-8');
+    return [name, file];
+  }));
+}
+
+// Cómo se pinta el HOME de prueba en una captura: el de un usuario inventado.
+export function designHomeLabel(platform) {
+  return platform === 'win32' ? 'C:\\Users\\ana' : '/home/ana';
+}
+
 const PROJECT_FILES = Object.freeze({
   'tienda-web': { 'package.json': '{\n  "name": "tienda-web",\n  "private": true\n}\n', 'src/carrito/descuento.ts': 'export function aplicarDescuento(total: number, porcentaje: number): number {\n  return Math.round(total * (1 - porcentaje / 100));\n}\n' },
   'api-pagos': { 'package.json': '{\n  "name": "api-pagos",\n  "private": true\n}\n', 'src/webhooks/reintentos.ts': 'export const MAX_REINTENTOS = 5;\n' },

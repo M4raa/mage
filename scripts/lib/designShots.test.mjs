@@ -4,7 +4,7 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   DESIGN_ACCOUNTS, DESIGN_PROJECTS, DESIGN_SESSION_IDS, DESIGN_SHOT_NAMES, LONG_ANSWER, designExecutionOrder, designShotFileName, initDesignRepos, longConversationBlocks,
-  parseDesignShotsArg, productionBrandIssue, seedDesignCommandCatalog, seedDesignHome, seedDesignMcp, seedDesignProjects, sidebarRows, toolsConversationBlocks, writeContextTranscript,
+  parseDesignShotsArg, productionBrandIssue, seedDesignBinaries, seedDesignCommandCatalog, seedDesignHome, seedDesignMcp, seedDesignProjects, sidebarRows, toolsConversationBlocks, writeContextTranscript,
 } from './designShots.mjs';
 
 describe('productionBrandIssue', () => {
@@ -66,6 +66,32 @@ describe('designExecutionOrder', () => {
 
   it('designExecutionOrder_sinDividida_ordenaYQuitaRepetidas', () => {
     expect(designExecutionOrder([5, 3, 5])).toEqual([3, 5]);
+  });
+});
+
+describe('seedDesignBinaries', () => {
+  it.each([
+    ['win32', ['.local', 'bin', 'claude.exe'], 'codex.exe', 'agy.exe'],
+    ['linux', ['.local', 'bin', 'claude'], 'codex', 'agy'],
+  ])('seedDesignBinaries_%s_creaLosTresCliDentroDelHome', (platform, claudeParts, codexName, agyName) => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'design-bin-'));
+    try {
+      const env = seedDesignBinaries(home, platform);
+      expect(Object.keys(env).sort()).toEqual(['MAGE_AGY_BIN', 'MAGE_CLAUDE_BIN', 'MAGE_CODEX_BIN']);
+      expect(env.MAGE_CLAUDE_BIN).toBe(path.join(home, ...claudeParts));
+      expect(path.basename(env.MAGE_CODEX_BIN)).toBe(codexName);
+      expect(path.basename(env.MAGE_AGY_BIN)).toBe(agyName);
+      for (const file of Object.values(env)) {
+        expect(file.startsWith(home + path.sep)).toBe(true);
+        expect(fs.existsSync(file)).toBe(true);
+      }
+    } finally {
+      fs.rmSync(home, { recursive: true, force: true });
+    }
+  });
+
+  it('seedDesignBinaries_homeRelativo_lanzaConElValor', () => {
+    expect(() => seedDesignBinaries('relativo', 'win32')).toThrow('relativo');
   });
 });
 

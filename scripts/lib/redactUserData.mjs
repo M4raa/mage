@@ -37,6 +37,12 @@ export function redactLocalUser(text, local = localUser()) {
   return redactUserName(withoutShortHome, local.user);
 }
 
+// ¿Aparece en el texto el HOME o el usuario del sistema, en cualquiera de las formas que tapa `redactLocalUser`?
+export function localUserLeaks(text, local = localUser()) {
+  if (typeof text !== 'string') throw new Error(`localUserLeaks necesita un texto (recibido: ${JSON.stringify(text)})`);
+  return redactLocalUser(text, local) !== text;
+}
+
 function redactUserName(text, user) {
   if (user.length < MIN_LOCAL_USER_LENGTH) return text;
   const short = shortNamePattern(user);

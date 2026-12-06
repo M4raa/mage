@@ -21,7 +21,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
-import { assertProductionBrand } from './lib/designShotsRun.mjs';
+import { assertNoLocalUser, assertProductionBrand } from './lib/designShotsRun.mjs';
 
 const repoRoot = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 // El build de producción no trae el puente de desarrollo con el que se inyecta el contenido: se usa la marca de producción.
@@ -206,6 +206,7 @@ async function nuevaConversacion(page) {
 }
 
 async function shot(page, nombre) {
+  await assertNoLocalUser(page);
   const file = path.join(CONFIG.outDir, `${nombre}.png`);
   await page.screenshot({ path: file });
   console.log(`  ✓ ${path.relative(repoRoot, file)}`);

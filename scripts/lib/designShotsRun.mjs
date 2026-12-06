@@ -1,11 +1,11 @@
 // Ejecución de `verify:gui --design-shots`: lleva la app (ya arrancada, con el perfil aislado) a cada pantalla y guarda
 // su PNG. Los datos y el orden viven en `designShots.mjs`. Una captura que falla NO para la tanda: se anota y sigue.
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
+import { localUserLeaks } from './redactUserData.mjs';
 import {
   DESIGN_ACCOUNTS, DESIGN_CODEX, DESIGN_CONTEXT_USAGE, DESIGN_SESSION_IDS, DESIGN_SHOT_NAMES, DESIGN_VIEWPORT, PINNED_SESSIONS, artifactListing, designExecutionOrder, designShotFileName,
-  browserConversationBlocks, longConversationBlocks, productionBrandIssue, secondConversationBlocks, seedPlanFile, sidebarRows, startDesignPageServer, taskDrafts, toolsConversationBlocks, usageHistory, writeContextTranscript,
+  browserConversationBlocks, designHomeLabel, longConversationBlocks, productionBrandIssue, secondConversationBlocks, seedPlanFile, sidebarRows, startDesignPageServer, taskDrafts, toolsConversationBlocks, usageHistory, writeContextTranscript,
 } from './designShots.mjs';
 
 const SETTLE_MS = 400;
@@ -329,12 +329,22 @@ const SHOTS = {
 
 // --- Bucle ---------------------------------------------------------------------------------------
 
-// Lo que la pantalla puede enseñar de ESTA máquina y no debe salir en una captura: el nombre de usuario del sistema
-// (rutas de los CLI) y la carpeta del perfil con los proyectos. Solo cambia el texto pintado, nunca el estado de la app.
-function localTextMasks(projectsRoot) {
-  const user = os.userInfo().username;
+// La carpeta de los proyectos y el HOME sintéticos viven en el perfil de la tanda, dentro del repositorio: se pintan como
+// una carpeta de proyectos y el HOME de un usuario inventado. Solo cambia el texto pintado, nunca el estado de la app.
+function localTextMasks(projectsRoot, home) {
   const root = path.dirname(Object.values(projectsRoot)[0]);
-  return [[user, 'ana'], [root, 'C:\\proyectos'], [root.replace(/\\/g, '/'), 'C:/proyectos']];
+  const homeLabel = designHomeLabel(process.platform);
+  return [[root, 'C:\\proyectos'], [root.replace(/\\/g, '/'), 'C:/proyectos'], [home, homeLabel], [home.replace(/\\/g, '/'), homeLabel.replace(/\\/g, '/')]];
+}
+
+// El texto que enseña la pantalla (lo visible y lo escrito en los campos).
+function visibleText(target) {
+  return evalIn(target, () => [document.body.innerText, ...[...document.querySelectorAll('input, textarea')].map((field) => field.value)].join('\n'));
+}
+
+// Una captura nunca enseña el HOME ni el usuario reales: si aparecen, la pantalla sacó un dato de esta máquina y no se guarda.
+export async function assertNoLocalUser(target) {
+  if (localUserLeaks(await visibleText(target))) throw new Error('la pantalla enseña el HOME o el usuario reales del sistema: no se guarda');
 }
 
 function maskLocalText(page, masks) {
@@ -355,6 +365,7 @@ async function takeShot(c, number, outDir) {
   try {
     await settle(c.page, SETTLE_MS * 2);
     if (result.target === undefined) await maskLocalText(c.page, c.masks);
+    await assertNoLocalUser(result.target ?? c.page);
     const file = path.join(outDir, designShotFileName(number));
     await (result.target ?? c.page).screenshot({ path: file });
     return { file, note: result.note ?? null };
@@ -384,7 +395,7 @@ export async function assertProductionBrand(page, log) {
 // Saca las capturas pedidas. Devuelve una fila por captura con su fichero, su nota o el error.
 export async function runDesignShots(page, { numbers, outDir, projects, home, productionBrand, log, deps }) {
   fs.mkdirSync(outDir, { recursive: true });
-  const c = { ...(await prepareDesign(page, { home, projects })), home, deps, masks: localTextMasks(projects) };
+  const c = { ...(await prepareDesign(page, { home, projects })), home, deps, masks: localTextMasks(projects, home) };
   if (productionBrand) await assertProductionBrand(page, log);
   const rows = [];
   for (const number of designExecutionOrder(numbers)) {

@@ -45,7 +45,7 @@ import { appendDomText } from './lib/domTextDump.mjs';
 import { classifyTextFit, collectTextFit } from './lib/textFit.mjs';
 import { redactLocalUser, redactUserData } from './lib/redactUserData.mjs';
 import { seededAppSettings, seedTestAccounts, TEST_ACCOUNT_DIRS } from './lib/profileSeed.mjs';
-import { initDesignRepos, parseDesignShotsArg, seedDesignCommandCatalog, seedDesignHome, seedDesignMcp, seedDesignProjects } from './lib/designShots.mjs';
+import { initDesignRepos, parseDesignShotsArg, seedDesignBinaries, seedDesignCommandCatalog, seedDesignHome, seedDesignMcp, seedDesignProjects } from './lib/designShots.mjs';
 import { runDesignShots } from './lib/designShotsRun.mjs';
 import { ui, uiIn, uiPlural, uiPrefix, uiRegExp, uiSegment, escapeRegExp, cssAttr, getUiLanguage, setUiLanguage, parseUiLangArg } from './lib/uiText.mjs';
 
@@ -26374,6 +26374,7 @@ async function main() {
   // --design-shots: tres carpetas de proyecto de verdad dentro del perfil, de confianza (sin ella el diálogo tapa la captura).
   const designProjects = DESIGN_SHOTS === null ? null : seedDesignProjects(path.join(userDataDir, 'design-projects'));
   if (designProjects !== null) initDesignRepos(designProjects, runGitForDesign);
+  const designBinaries = DESIGN_SHOTS === null ? {} : seedDesignBinaries(HARNESS_HOME, process.platform);
   // La conversacion larga del runtime propio que `--perf-baseline` abre desde el historial (en produccion no hay puente).
   // Su carpeta se siembra de confianza en ESTE perfil: sin eso, TrustFolderDialog tapa la medicion en `--prod`.
   const perfCwd = process.argv.includes('--perf-baseline') ? path.join(userDataDir, 'vg-t3-cwd') : null;
@@ -26388,7 +26389,7 @@ async function main() {
   const perfHistory = PERF_REVIEW ? seedPerfHistory(path.join(HARNESS_HOME, '.claude'), { nowMs: Date.now() }) : null;
   if (perfHistory !== null) seedPerfConversationIndex(path.join(userDataDir, 'conversation-index.json'), path.join(HARNESS_HOME, '.claude'), perfHistory.files);
   const spawnAtMs = Date.now();
-  const { child, log } = launchApp(userDataDir);
+  const { child, log } = launchApp(userDataDir, designBinaries);
   let browser = null;
   const results = [];
   // Alias de las cuentas del HOME de la tanda (reales solo con `--turn=real`); enmascaran los detalles antes de que lleguen al informe.
