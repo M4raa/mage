@@ -1117,6 +1117,37 @@ const CHECKS = [
     },
   },
   {
+    // El aviso de conflicto al capturar un atajo y el tooltip del logo escriben la combinación como la ve el usuario en
+    // su sistema («Ctrl+N», «⌘+N» en macOS), nunca el formato interno «CmdOrCtrl+N». La tecla se pide con el teclado de
+    // verdad sobre «Nueva ventana» y se cancela al acabar: no cambia ningún atajo ni abre ninguna pestaña.
+    name: 'Ajustes › Atajos de teclado: el aviso de conflicto escribe la combinación como la ve el usuario',
+    state: { settingsSection: ui('settings.sections.keybindings.nav') },
+    async run(page) {
+      await openSection(page, uiRegExp('settings.sections.keybindings.nav'));
+      const mac = await page.evaluate(() => navigator.platform.toLowerCase().includes('mac'));
+      const combinacion = mac ? '⌘+N' : 'Ctrl+N';
+      const aviso = page.locator(`${MODAL} [role="alert"]`);
+      const pestanasAntes = await page.evaluate(() => window.__mageDev.store.getState().tabs.length);
+      await page.locator('[data-keybinding-keys="window.new"]').click();
+      await page.keyboard.press(mac ? 'Meta+KeyN' : 'Control+KeyN');
+      try {
+        await aviso.first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const texto = (await aviso.first().innerText()).replace(/\s+/g, ' ');
+        const esperado = ui('settings.keybindings.conflict', { keys: combinacion, action: ui('menu.action.conversationNew') });
+        const pestanasDespues = await page.evaluate(() => window.__mageDev.store.getState().tabs.length);
+        const tip = await page.evaluate((label) => document.querySelector(`[data-titlebar] button[aria-label="${label}"]`)?.getAttribute('data-tip') ?? null, ui('app.titleBar.settingsLabel'));
+        const tipEsperado = ui('app.titleBar.settingsTip', { keys: mac ? '⌘+,' : 'Ctrl+,' });
+        const ok = texto.includes(esperado) && !texto.includes('CmdOrCtrl') && pestanasDespues === pestanasAntes && tip === tipEsperado;
+        return { ok, detail: JSON.stringify({ texto, esperado, tip, tipEsperado, pestanasAntes, pestanasDespues }) };
+      } finally {
+        if ((await aviso.count()) > 0) {
+          await aviso.getByRole('button', { name: ui('settings.keybindings.cancel'), exact: true }).click();
+          await aviso.first().waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+        }
+      }
+    },
+  },
+  {
     // Tema claro/oscuro. Se mide el efecto REAL en el DOM (data-theme en <html>), no el clic.
     name: 'Apariencia: cambiar de tema aplica data-theme',
     state: { settingsSection: ui('settings.sections.appearance.nav') },

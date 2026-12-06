@@ -35,3 +35,18 @@ describe('textos de cómo llegan los MCP a agy', () => {
     }
   });
 });
+
+// Una combinación de teclas se enseña como la ve el usuario en SU sistema y con la tecla que tenga hoy (viene como
+// variable de `shortcutText`): escrita a mano saldría «Ctrl» en macOS y no seguiría a una tecla reasignada. La única
+// excepción es el elemento de la bandeja de la ventana de debug, que solo existe sin empaquetar.
+const HAND_WRITTEN_COMBO = /\b(Ctrl|Cmd|CmdOrCtrl)\+/;
+const HAND_WRITTEN_COMBO_EXCEPTIONS = new Set(['tray.debugWindow']);
+
+describe('combinaciones de teclas en los textos', () => {
+  it('catalogo_ningunMensajeEscribeUnaCombinacionAMano_salvoLaBandejaDeDebug', () => {
+    for (const [name, catalog] of [['es', es], ['en', en]] as const) {
+      const written = Object.entries(catalog).filter(([key, message]) => !HAND_WRITTEN_COMBO_EXCEPTIONS.has(key) && HAND_WRITTEN_COMBO.test(message));
+      expect(written.map(([key]) => `${name}:${key}`)).toEqual([]);
+    }
+  });
+});

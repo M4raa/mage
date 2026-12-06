@@ -131,6 +131,13 @@ export function displayKeyCombo(combo: ParsedKeyCombo, isMac: boolean): string {
   return parts.join('+');
 }
 
+// Igual que displayKeyCombo, pero desde el texto canónico que se guarda («CmdOrCtrl+N»). Es la ÚNICA forma de pintar
+// una combinación guardada: el texto crudo nunca se enseña. Un texto que no es una combinación se devuelve tal cual.
+export function displayKeyText(keys: string, isMac: boolean): string {
+  const parsed = parseKeyCombo(keys);
+  return parsed === null ? keys : displayKeyCombo(parsed, isMac);
+}
+
 // Combinacion EFECTIVA de una accion: el override del usuario si es valido, si no el default del catalogo. Un
 // override presente pero MALFORMADO (combinacion invalida) se trata como "sin override" y cae al default — nunca
 // deja la accion sin atajo por un valor corrupto en el fichero (§5). Vive aqui (sin dependencias) para que la lean

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { comboFromEvent, displayKeyCombo, formatKeyCombo, isBareAlphanumeric, matchesKeyboardEvent, parseKeyCombo } from './keyParser';
+import { comboFromEvent, displayKeyCombo, displayKeyText, formatKeyCombo, isBareAlphanumeric, matchesKeyboardEvent, parseKeyCombo } from './keyParser';
 import type { KeyEventLike } from './keyParser';
 
 const NO_MODS: Omit<KeyEventLike, 'code'> = { ctrlKey: false, metaKey: false, altKey: false, shiftKey: false };
@@ -107,6 +107,30 @@ describe('displayKeyCombo', () => {
 
   it('mac_usaSimboloCmd', () => {
     expect(displayKeyCombo({ cmdOrCtrl: true, alt: false, shift: false, code: 'KeyB' }, true)).toBe('⌘+B');
+  });
+});
+
+describe('displayKeyText', () => {
+  it('displayKeyText_cmdOrCtrlEnWindowsOLinux_escribeCtrl', () => {
+    expect(displayKeyText('CmdOrCtrl+N', false)).toBe('Ctrl+N');
+  });
+
+  it('displayKeyText_cmdOrCtrlEnMac_escribeElSimboloDeCmd', () => {
+    expect(displayKeyText('CmdOrCtrl+N', true)).toBe('⌘+N');
+  });
+
+  it('displayKeyText_todosLosModificadores_sigueElOrdenYLaPlataforma', () => {
+    expect(displayKeyText('CmdOrCtrl+Alt+Shift+K', false)).toBe('Ctrl+Alt+Shift+K');
+    expect(displayKeyText('CmdOrCtrl+Alt+Shift+K', true)).toBe('⌘+⌥+⇧+K');
+  });
+
+  it('displayKeyText_sinModificador_enseñaLaTeclaTalCual', () => {
+    expect(displayKeyText('Escape', false)).toBe('Escape');
+  });
+
+  it('displayKeyText_textoQueNoEsUnaCombinacion_loDevuelveSinTocar', () => {
+    expect(displayKeyText('Basura++', false)).toBe('Basura++');
+    expect(displayKeyText('', true)).toBe('');
   });
 });
 

@@ -342,7 +342,7 @@
   "app.titleBar.ideaLabel": "Share an idea or suggestion (opens GitHub in the browser)",
   "app.titleBar.ideaTip": "Share an idea on GitHub",
   "app.titleBar.settingsLabel": "Mage · Settings",
-  "app.titleBar.settingsTip": "Mage · Settings (Ctrl+,)",
+  "app.titleBar.settingsTip": "Mage · Settings ({keys})",
   "app.update.devNoCheck": "Updates are not checked in development: only the installed app does it.",
   "app.update.noMessage": "error with no message",
   "app.widget.agentsTitle": "Agents",

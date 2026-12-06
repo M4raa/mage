@@ -342,7 +342,7 @@
   "app.titleBar.ideaLabel": "Aportar una idea o sugerencia (abre GitHub en el navegador)",
   "app.titleBar.ideaTip": "Aportar una idea en GitHub",
   "app.titleBar.settingsLabel": "Mage · Ajustes",
-  "app.titleBar.settingsTip": "Mage · Ajustes (Ctrl+,)",
+  "app.titleBar.settingsTip": "Mage · Ajustes ({keys})",
   "app.update.devNoCheck": "En desarrollo no se buscan actualizaciones: solo lo hace la app instalada.",
   "app.update.noMessage": "error sin mensaje",
   "app.widget.agentsTitle": "Agentes",
