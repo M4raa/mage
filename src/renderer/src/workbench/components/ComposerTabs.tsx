@@ -47,7 +47,7 @@ const GROUP_LABEL_KEY = {
 
 // Pegada al borde de la caja: sin borde abajo, la caja pone la línea.
 const TAB_CLASS =
-  'inline-flex h-[18px] max-w-[180px] flex-none items-center gap-[4px] rounded-t-[6px] border border-b-0 border-mg-border-ctrl bg-mg-panel px-[7px] text-ui-sm text-mg-body2 transition-colors duration-90 ease-out hover:bg-mg-sel hover:text-mg-text aria-expanded:bg-mg-sel aria-expanded:text-mg-text';
+  'inline-flex h-[18px] max-w-[180px] flex-none items-center gap-[4px] rounded-t-mg-ctl border border-b-0 border-mg-border-ctrl bg-mg-panel px-[7px] text-ui-sm text-mg-body2 transition-colors duration-90 ease-out hover:bg-mg-sel hover:text-mg-text aria-expanded:bg-mg-sel aria-expanded:text-mg-text';
 
 export function ComposerTabs(): React.JSX.Element {
   const t = useT();
