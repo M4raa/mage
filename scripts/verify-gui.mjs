@@ -2485,6 +2485,57 @@ const CHECKS = [
     },
   },
   {
+    // El aviso de «no hay ninguna cuenta» solo sale sin cuentas, y entonces el selector de cuentas no pinta nada (tampoco su
+    // «＋»): el aviso tiene que decir dónde se añade una hoy, Ajustes › Cuentas, y ese sitio ofrece el alta. Se vacían las
+    // cuentas EN EL STORE (el perfil aislado ve las del usuario) y se devuelven al terminar. No crea ninguna cuenta.
+    name: 'Asistente: sin cuentas, el aviso dice que se añaden en Ajustes › Cuentas y ahí está el alta',
+    async run(page, { runDir }) {
+      const previo = await page.evaluate(() => {
+        const state = window.__mageDev.store.getState();
+        return { accounts: state.accounts, activeAccountId: state.activeAccountId, provider: state.settings.defaultProvider };
+      });
+      const overlay = page.locator('[data-onboarding="overlay"]');
+      try {
+        await page.evaluate(() => {
+          const store = window.__mageDev.store;
+          store.setState({ accounts: [], activeAccountId: '' });
+          store.getState().setDefaultProvider('claude');
+          store.getState().setOnboardingCompleted(false);
+        });
+        await overlay.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const aviso = overlay.locator('[data-onboarding="no-account"]');
+        await aviso.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const donde = `${ui('settings.dialog.title')} › ${ui('settings.sections.accounts.nav')}`;
+        const texto = ((await aviso.textContent()) ?? '').trim();
+        const medido = {
+          texto,
+          dice: texto.includes(donde),
+          nombraElMas: texto.includes('＋'),
+          selectoresDeCuenta: await page.locator('[data-account-switcher]').count(),
+        };
+        await page.screenshot({ path: path.join(runDir, 'asistente-sin-cuentas.png') });
+        await overlay.locator('[data-onboarding="skip"]').click();
+        await overlay.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+        await openSettingsDialog(page);
+        await openSection(page, uiRegExp('settings.sections.accounts.nav'));
+        const alta = page.getByRole('button', { name: ui('accounts.add.title') });
+        await alta.first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        medido.altas = await alta.count();
+        medido.dialogosAlCerrar = await closeDialog(page);
+        const ok = medido.dice && !medido.nombraElMas && medido.selectoresDeCuenta === 0 && medido.altas >= 1 && medido.dialogosAlCerrar === 0;
+        return { ok, detail: JSON.stringify({ ...medido, donde }) };
+      } finally {
+        await page.evaluate((anterior) => {
+          const store = window.__mageDev.store;
+          store.setState({ accounts: anterior.accounts, activeAccountId: anterior.activeAccountId });
+          store.getState().setDefaultProvider(anterior.provider);
+          store.getState().setOnboardingCompleted(true);
+        }, previo);
+        await overlay.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+      }
+    },
+  },
+  {
     // Las licencias de terceros no se leen dentro de Mage: «Acerca de» tiene UN enlace, «Ver licencias», que abre en el
     // navegador del sistema (por `linkOpener`, la abstracción de enlaces externos) THIRD-PARTY-NOTICES.md del
     // repositorio; sin empaquetar, el de `main`. Se sustituye `linkOpener.external` para medir la URL sin abrir nada

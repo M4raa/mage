@@ -164,8 +164,9 @@ function EngineStep(): React.JSX.Element {
       </div>
 
       {accounts.length === 0 && defaultProvider === 'claude' && (
-        <div className="rounded-mg-ctl border border-mg-warn-border bg-mg-warn-bg p-[8px_11px] text-ui-md leading-[1.5] text-mg-warn-text">
-          {t('dialogs.onboarding.noAccountStart')} <b>＋</b> {t('dialogs.onboarding.noAccountEnd')}
+        <div data-onboarding="no-account" className="rounded-mg-ctl border border-mg-warn-border bg-mg-warn-bg p-[8px_11px] text-ui-md leading-[1.5] text-mg-warn-text">
+          {t('dialogs.onboarding.noAccountStart')} <b>{t('settings.dialog.title')} › {t('settings.sections.accounts.nav')}</b>
+          {t('dialogs.onboarding.noAccountEnd')}
         </div>
       )}
     </>
