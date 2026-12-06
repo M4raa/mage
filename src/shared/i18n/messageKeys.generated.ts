@@ -103,6 +103,7 @@ export interface MessageValues {
   readonly "accounts.quick.switchTo": never;
   readonly "accounts.quick.viewUsage": never;
   readonly "accounts.rail.addPanel": never;
+  readonly "accounts.rail.tools": never;
   readonly "accounts.rail.zoneBottom": never;
   readonly "accounts.rail.zoneMiddle": never;
   readonly "accounts.rail.zoneTop": never;
@@ -370,6 +371,7 @@ export interface MessageValues {
   readonly "app.widget.weeklyBar": never;
   readonly "app.widget.weeklyWindow": never;
   readonly "artifactsLibrary.accountSession": { readonly "account": string | number };
+  readonly "artifactsLibrary.closeAria": never;
   readonly "artifactsLibrary.closeViewer": never;
   readonly "artifactsLibrary.countOf": { readonly "shown": string | number; readonly "total": string | number };
   readonly "artifactsLibrary.emptyFiltered": never;
@@ -405,9 +407,6 @@ export interface MessageValues {
   readonly "artifactsLibrary.webLogout": never;
   readonly "artifactsLibrary.webLogoutError": { readonly "error": string | number };
   readonly "artifactsLibrary.you": never;
-  readonly "artifactsPanel.empty": never;
-  readonly "artifactsPanel.loadError": { readonly "error": string | number };
-  readonly "artifactsPanel.viewAll": never;
   readonly "capabilities.account.aria": never;
   readonly "capabilities.connectors.auth.individual": never;
   readonly "capabilities.connectors.chip.custom": never;
@@ -557,9 +556,6 @@ export interface MessageValues {
   readonly "chat.artifact.openWithTip": { readonly "alias": string | number };
   readonly "chat.artifact.pickAccountAria": never;
   readonly "chat.artifact.visibilityAria": { readonly "audience": string | number };
-  readonly "chat.artifacts.empty": never;
-  readonly "chat.artifacts.openLibrary": never;
-  readonly "chat.artifacts.title": { readonly "count": string | number };
   readonly "chat.browser.address": never;
   readonly "chat.browser.agentControlling": never;
   readonly "chat.browser.back": never;
@@ -1826,7 +1822,6 @@ export interface MessageValues {
   readonly "menu.dock.rightStripeLabel": never;
   readonly "menu.panel.activity": never;
   readonly "menu.panel.agents": never;
-  readonly "menu.panel.artifacts": never;
   readonly "menu.panel.browser": never;
   readonly "menu.panel.commands": never;
   readonly "menu.panel.context": never;
@@ -1838,7 +1833,6 @@ export interface MessageValues {
   readonly "menu.panel.memory": never;
   readonly "menu.panel.permissions": never;
   readonly "menu.panel.pullRequests": never;
-  readonly "menu.panel.tasks": never;
   readonly "menu.panel.tools": never;
   readonly "menu.panel.usage": never;
   readonly "menu.panelLayout.saveError": never;
@@ -1884,7 +1878,6 @@ export interface MessageValues {
   readonly "notifications.worktree.openFolder": never;
   readonly "notifications.worktree.reasonDirty": never;
   readonly "notifications.worktree.reasonUnknown": never;
-  readonly "panelStack.toggle": { readonly "name": string | number };
   readonly "pr.actionFailed": never;
   readonly "pr.approve": never;
   readonly "pr.autoMergeOff": never;
@@ -2136,6 +2129,7 @@ export interface MessageValues {
   readonly "prompt.usePath.label": never;
   readonly "prompt.usePath.tip": { readonly "name": string | number };
   readonly "scheduledTasks.banner": never;
+  readonly "scheduledTasks.closeAria": never;
   readonly "scheduledTasks.copyName": { readonly "name": string | number };
   readonly "scheduledTasks.deleteHint": never;
   readonly "scheduledTasks.desktopEmpty": never;
@@ -2852,6 +2846,10 @@ export interface MessageValues {
   readonly "sidebar.orphan.login": never;
   readonly "sidebar.orphan.message": never;
   readonly "sidebar.orphan.refreshFailed": never;
+  readonly "sidebar.pager.aria": never;
+  readonly "sidebar.pager.next": never;
+  readonly "sidebar.pager.position": { readonly "page": string | number; readonly "total": string | number };
+  readonly "sidebar.pager.previous": never;
   readonly "sidebar.pinned.title": never;
   readonly "sidebar.project.pinned": never;
   readonly "sidebar.project.reorderHint": never;
@@ -2872,6 +2870,10 @@ export interface MessageValues {
   readonly "sidebar.projects.remove": never;
   readonly "sidebar.projects.removeAria": { readonly "name": string | number };
   readonly "sidebar.projects.title": never;
+  readonly "sidebar.quickProjects.aria": never;
+  readonly "sidebar.quickProjects.focusAria": { readonly "name": string | number };
+  readonly "sidebar.quickProjects.seeAll": never;
+  readonly "sidebar.quickProjects.seeLess": never;
   readonly "sidebar.recent.title": never;
   readonly "sidebar.row.collapseChildren": never;
   readonly "sidebar.row.expandChildren": never;
@@ -2892,9 +2894,6 @@ export interface MessageValues {
   readonly "sidebar.section.new": never;
   readonly "sidebar.section.newAria": never;
   readonly "sidebar.section.newTip": never;
-  readonly "sidebar.section.remaining": { readonly "count": string | number };
-  readonly "sidebar.section.showLess": never;
-  readonly "sidebar.section.showMore": { readonly "count": string | number };
   readonly "sidebar.shared.empty": never;
   readonly "sidebar.shared.title": never;
   readonly "sidebar.tab.permissionBadge": never;
@@ -2912,8 +2911,6 @@ export interface MessageValues {
   readonly "sidebar.unassigned.title": never;
   readonly "tabs.accountsUsage.closeLabel": never;
   readonly "tabs.accountsUsage.title": never;
-  readonly "tabs.artifactsLibrary.closeLabel": never;
-  readonly "tabs.artifactsLibrary.title": never;
   readonly "tabs.bar.listLabel": never;
   readonly "tabs.bar.listPaneLabel": { readonly "path": string | number };
   readonly "tabs.bar.moveError": never;
@@ -2941,8 +2938,6 @@ export interface MessageValues {
   readonly "tabs.monogram.tip": { readonly "account": string | number; readonly "provider": string | number };
   readonly "tabs.releaseNotes.closeLabel": never;
   readonly "tabs.releaseNotes.title": never;
-  readonly "tabs.scheduledTasks.closeLabel": never;
-  readonly "tabs.scheduledTasks.title": never;
   readonly "tabs.subline.context": { readonly "pct": string | number };
   readonly "tabs.subline.contextTip": never;
   readonly "tabs.untitled": never;
@@ -3009,11 +3004,6 @@ export interface MessageValues {
   readonly "tasks.strip.plan": never;
   readonly "tasks.strip.reverify": never;
   readonly "tasks.strip.steps": { readonly "done": string | number; readonly "total": string | number };
-  readonly "tasksPanel.empty": never;
-  readonly "tasksPanel.ended": never;
-  readonly "tasksPanel.open": { readonly "name": string | number };
-  readonly "tasksPanel.paused": never;
-  readonly "tasksPanel.viewAll": never;
   readonly "tray.debugWindow": never;
   readonly "tray.jumpList.accounts": never;
   readonly "tray.jumpList.newConversationIn": { readonly "alias": string | number };

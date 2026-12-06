@@ -9,6 +9,7 @@ import { useWorkbenchStore } from '../../workbenchStore';
 import type { ChatStatus } from '../../types';
 import { backgroundLabel, backgroundMoveBlockedReason, type BackgroundSession } from '../../backgroundWork';
 import { type RowGlyph, type SidebarRow } from '../../sidebarModel';
+import { SIDEBAR_METRICS } from '../../sidebarPages';
 import { displayTitle } from '../../conversationTitle';
 import { useT } from '../../../i18n/uiLanguage';
 
@@ -104,7 +105,12 @@ export const SidebarRowItem = memo(function SidebarRowItem(props: SidebarRowItem
   return row.kind === 'tab' ? <TabRow {...props} row={row} /> : <HistoryRow {...props} row={row} />;
 });
 
-const ROW_CLASS = 'group relative flex items-center rounded-mg-ctl transition-colors duration-90 ease-out';
+const ROW_CLASS = 'group relative flex flex-none items-center rounded-mg-ctl transition-colors duration-90 ease-out';
+
+// Alto fijo de la fila (con el trozo de la búsqueda, una línea más): con él se reparte la lista en páginas.
+function rowStyle(withSnippet: boolean): React.CSSProperties {
+  return { height: SIDEBAR_METRICS.rowPx + (withSnippet ? SIDEBAR_METRICS.snippetPx : 0) };
+}
 
 function TabRow(props: SidebarRowItemProps & { readonly row: Extract<SidebarRow, { kind: 'tab' }> }): React.JSX.Element {
   const { row, status, glyph, fold, onOpen, onRename, onMenu } = props;
@@ -121,7 +127,7 @@ function TabRow(props: SidebarRowItemProps & { readonly row: Extract<SidebarRow,
   };
   if (editing) {
     return (
-      <div data-sidebar-row="true" className={`${ROW_CLASS} bg-mg-sel text-mg-sel-ink before:pointer-events-none before:absolute before:inset-y-0 before:left-0 before:w-[2px] before:bg-mg-sel-mark p-[5px_8px]`}>
+      <div data-sidebar-row="true" style={rowStyle(false)} className={`${ROW_CLASS} bg-mg-sel text-mg-sel-ink before:pointer-events-none before:absolute before:inset-y-0 before:left-0 before:w-[2px] before:bg-mg-sel-mark px-[8px]`}>
         <input
           autoFocus
           defaultValue={title}
@@ -141,6 +147,7 @@ function TabRow(props: SidebarRowItemProps & { readonly row: Extract<SidebarRow,
       ref={located.ref}
       data-sidebar-row="true"
       data-sidebar-tab={tab.id}
+      style={rowStyle(props.contentSnippet !== undefined)}
       {...(located.on ? { 'data-sidebar-located': 'true' } : {})}
       className={`${ROW_CLASS} ${selected || located.on ? 'bg-mg-sel text-mg-sel-ink before:pointer-events-none before:absolute before:inset-y-0 before:left-0 before:w-[2px] before:bg-mg-sel-mark' : 'hover:bg-mg-hover'}${located.on ? ' ring-1 ring-mg-border-emph' : ''}`}
     >
@@ -180,7 +187,7 @@ function HistoryRow(props: SidebarRowItemProps & { readonly row: Extract<Sidebar
   const draggableOut = backgroundMoveBlockedReason(background) === null;
   const title = displayTitle(item.title, t);
   return (
-    <div data-sidebar-row="true" className={`${ROW_CLASS} hover:bg-mg-hover ${highlighted.on ? 'bg-mg-sel text-mg-sel-ink before:pointer-events-none before:absolute before:inset-y-0 before:left-0 before:w-[2px] before:bg-mg-sel-mark ring-1 ring-mg-border-emph' : ''}`}>
+    <div data-sidebar-row="true" style={rowStyle(props.contentSnippet !== undefined)} className={`${ROW_CLASS} hover:bg-mg-hover ${highlighted.on ? 'bg-mg-sel text-mg-sel-ink before:pointer-events-none before:absolute before:inset-y-0 before:left-0 before:w-[2px] before:bg-mg-sel-mark ring-1 ring-mg-border-emph' : ''}`}>
       {fold !== undefined && <FoldToggle fold={fold} />}
       <button
         ref={highlighted.ref}

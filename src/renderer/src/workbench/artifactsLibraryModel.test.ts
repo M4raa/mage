@@ -10,7 +10,6 @@ import {
   morePages,
   NO_FILTERS,
   reconcileFilters,
-  recentArtifacts,
   sameArtifactPage,
   typeOptions,
   viewerPhase,
@@ -29,46 +28,6 @@ function entry(accountId: string, mineIds: readonly string[], token: string | nu
   };
 }
 
-describe('recentArtifacts', () => {
-  const at = (id: string, sortTime: number | null, accountId = 'a'): ArtifactSummary => ({ ...item(id, accountId), sortTime });
-  const mineOf = (accountId: string, items: readonly ArtifactSummary[]): AccountArtifacts => ({
-    accountId,
-    mine: { ok: true, page: { accountId, rel: 'mine', items, nextPageToken: null } },
-    shared: { ok: false, error: { key: 'events.detailOnly', values: { detail: 'x' } } },
-  });
-
-  it('recentArtifacts_variasCuentas_ordenaPorFechaDescendente', () => {
-    const entries = [mineOf('a', [at('viejo', 10), at('nuevo', 30, 'a')]), mineOf('b', [at('medio', 20, 'b')])];
-
-    expect(recentArtifacts(entries, 5).map((i) => i.id)).toEqual(['nuevo', 'medio', 'viejo']);
-  });
-
-  it('recentArtifacts_masDelLimite_cortaLosMasAntiguos', () => {
-    const entries = [mineOf('a', [at('1', 1), at('2', 2), at('3', 3)])];
-
-    expect(recentArtifacts(entries, 2).map((i) => i.id)).toEqual(['3', '2']);
-  });
-
-  it('recentArtifacts_sinFecha_vaAlFinal', () => {
-    const entries = [mineOf('a', [at('sin', null), at('con', 5)])];
-
-    expect(recentArtifacts(entries, 5).map((i) => i.id)).toEqual(['con', 'sin']);
-  });
-
-  it('recentArtifacts_listaConError_seSaltaYNoEscondeLasOtras', () => {
-    const failing: AccountArtifacts = { accountId: 'x', mine: { ok: false, error: { key: 'events.detailOnly', values: { detail: 'x' } } }, shared: { ok: false, error: { key: 'events.detailOnly', values: { detail: 'x' } } } };
-
-    expect(recentArtifacts([failing, mineOf('a', [at('1', 1)])], 5).map((i) => i.id)).toEqual(['1']);
-  });
-
-  it('recentArtifacts_sinCuentas_vacio', () => {
-    expect(recentArtifacts([], 5)).toEqual([]);
-  });
-
-  it('recentArtifacts_limiteNoPositivo_lanzaConElValor', () => {
-    expect(() => recentArtifacts([], 0)).toThrow(/0/);
-  });
-});
 
 describe('withMorePage', () => {
   it('withMorePage_matchingList_appendsItemsAndTakesNewToken', () => {

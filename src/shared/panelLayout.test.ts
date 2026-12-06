@@ -4,7 +4,6 @@ import {
   DEFAULT_ZONE_SIZE_PX,
   MIN_ZONE_SIZE_PX,
   PANEL_LAYOUT_VERSION,
-  isStackedZone,
   reconcileLayoutWithRegistry,
   resolveResize,
   snapToMagnets,
@@ -269,103 +268,21 @@ describe('reconcileLayoutWithRegistry — migración de la versión 1', () => {
   });
 });
 
-describe('reconcileLayoutWithRegistry — Tareas y Artifacts bajo Conversaciones (versión 3)', () => {
-  // Como el registro real: Conversaciones arriba a la izquierda, Tareas y Artifacts en la zona de abajo, visibles.
-  const registry: readonly PanelPlacement[] = [
-    panel('conversations', 'left', 'a'),
-    { id: 'usage', defaultAnchor: 'left', defaultZone: 'b', defaultHidden: true },
-    panel('tasks', 'left', 'b'),
-    panel('artifacts', 'left', 'b'),
-    panel('context', 'right', 'a'),
-  ];
+describe('reconcileLayoutWithRegistry — paneles que ya no existen', () => {
+  const registry: readonly PanelPlacement[] = [panel('conversations', 'left', 'a'), panel('context', 'right', 'a')];
 
-  // Un perfil de la versión 2: sin Tareas y con Artifacts escondido (era `defaultHidden`).
-  const savedV2 = (over: { readonly hidden?: readonly string[]; readonly rightIds?: readonly string[] } = {}): PanelLayoutState => {
-    const base = reconcileLayoutWithRegistry(null, []);
-    const left = { ...base.stripes.left, a: { panelIds: ['conversations'], activePanelId: 'conversations', sizePx: 252 } };
-    const right = { ...base.stripes.right, a: { panelIds: over.rightIds ?? ['context'], activePanelId: 'context', sizePx: 294 } };
-    return { ...base, version: 2, stripes: { ...base.stripes, left, right }, hiddenPanelIds: over.hidden ?? ['artifacts', 'usage'] };
-  };
+  it('reconcile_perfilConTareasYArtifactsBajoConversaciones_losQuitaSinTocarElResto', () => {
+    const base = reconcileLayoutWithRegistry(null, registry);
+    const left = { ...base.stripes.left, b: { panelIds: ['tasks', 'artifacts'], activePanelId: 'tasks', sizePx: 252 } };
+    const loaded = { ...base, stripes: { ...base.stripes, left }, hiddenPanelIds: ['artifacts'] };
 
-  it('reconcile_versionAnterior_tareasYArtifactsVisiblesBajoConversaciones', () => {
-    const result = reconcileLayoutWithRegistry(savedV2(), registry);
+    const result = reconcileLayoutWithRegistry(loaded, registry);
 
     expect(result.stripes.left.a.panelIds).toEqual(['conversations']);
-    expect(result.stripes.left.b.panelIds).toEqual(['tasks', 'artifacts']);
-    expect(result.stripes.left.b.activePanelId).toBe('tasks');
-    expect(result.hiddenPanelIds).toEqual(['usage']);
-  });
-
-  it('reconcile_versionAnteriorConArtifactsEnLaDerecha_loTraeBajoConversaciones', () => {
-    const result = reconcileLayoutWithRegistry(savedV2({ hidden: ['usage'], rightIds: ['context', 'artifacts'] }), registry);
-
-    expect(result.stripes.right.a.panelIds).toEqual(['context']);
-    expect(result.stripes.left.b.panelIds).toEqual(['tasks', 'artifacts']);
-  });
-
-  it('reconcile_versionAnterior_usageSigueComoEstaba', () => {
-    const result = reconcileLayoutWithRegistry(savedV2(), registry);
-
-    expect(result.stripes.left.b.panelIds).not.toContain('usage');
-    expect(result.hiddenPanelIds).toContain('usage');
-  });
-
-  it('reconcile_versionNueva_tareasEscondidoPorElUsuario_seRespeta', () => {
-    const loaded = { ...savedV2({ hidden: ['tasks', 'usage'] }), version: PANEL_LAYOUT_VERSION };
-
-    const result = reconcileLayoutWithRegistry(loaded, registry);
-
-    expect(result.stripes.left.b.panelIds).toEqual(['artifacts']);
-    expect(result.hiddenPanelIds).toEqual(['tasks', 'usage']);
-  });
-
-  it('reconcile_versionNueva_artifactsMovidoALaDerecha_seRespeta', () => {
-    const base = savedV2({ hidden: ['usage'], rightIds: ['context', 'artifacts'] });
-    const loaded = { ...base, version: PANEL_LAYOUT_VERSION };
-
-    const result = reconcileLayoutWithRegistry(loaded, registry);
-
-    expect(result.stripes.right.a.panelIds).toEqual(['context', 'artifacts']);
-    expect(result.stripes.left.b.panelIds).toEqual(['tasks']);
-  });
-
-  it('reconcile_perfilNuevo_losDosVisiblesBajoConversaciones', () => {
-    const result = reconcileLayoutWithRegistry(null, registry);
-
-    expect(result.stripes.left.b.panelIds).toEqual(['tasks', 'artifacts']);
-    expect(result.stripes.left.b.activePanelId).toBe('tasks');
-    expect(result.hiddenPanelIds).toEqual(['usage']);
-  });
-
-  it('reconcile_versionAnteriorYaConLosDosEnLaZona_noLosDuplica', () => {
-    const base = savedV2({ hidden: ['usage'] });
-    const left = { ...base.stripes.left, b: { panelIds: ['artifacts', 'tasks'], activePanelId: 'artifacts', sizePx: 252 } };
-    const loaded = { ...base, stripes: { ...base.stripes, left } };
-
-    const result = reconcileLayoutWithRegistry(loaded, registry);
-
-    expect(result.stripes.left.b.panelIds).toEqual(['artifacts', 'tasks']);
-    expect(result.stripes.left.b.activePanelId).toBe('artifacts');
-  });
-
-  it('reconcile_registroSinTareasNiArtifacts_laMigracionNoHaceNada', () => {
-    const result = reconcileLayoutWithRegistry(savedV2({ hidden: [] }), [panel('conversations', 'left', 'a'), panel('context', 'right', 'a')]);
-
     expect(result.stripes.left.b.panelIds).toEqual([]);
-  });
-});
-
-describe('isStackedZone', () => {
-  it('isStackedZone_izquierdaB_apilaSusPaneles', () => {
-    expect(isStackedZone('left', 'b')).toBe(true);
-  });
-
-  it('isStackedZone_cualquierOtraZona_conservaElTablist', () => {
-    expect(isStackedZone('left', 'a')).toBe(false);
-    expect(isStackedZone('right', 'a')).toBe(false);
-    expect(isStackedZone('right', 'b')).toBe(false);
-    expect(isStackedZone('bottom', 'a')).toBe(false);
-    expect(isStackedZone('bottom', 'b')).toBe(false);
+    expect(result.stripes.left.b.activePanelId).toBeNull();
+    expect(result.hiddenPanelIds).toEqual([]);
+    expect(result.stripes.right.a.panelIds).toEqual(['context']);
   });
 });
 

@@ -3513,10 +3513,10 @@ describe('«Cuentas y consumo» como pestaña del centro', () => {
   });
 });
 
-describe('«Tareas» y la biblioteca de Artifacts como pestañas del centro', () => {
+describe('«Tareas programadas» y Artifacts, cada una en su ventana', () => {
   const closingMage = () => fakeMage({ saveWorkspace: vi.fn().mockResolvedValue(undefined), listConversations: vi.fn().mockResolvedValue([]) });
 
-  it('openScheduledTasks_addsViewTab', () => {
+  it('openScheduledTasks_opensItsDialog_withoutTouchingTheCenter', () => {
     // Arrange
     const store = createWorkbenchStore(closingMage());
     store.setState({ tabs: [tab('a')], activeTabId: 'a', splitLayout: singleLeaf('a') });
@@ -3526,64 +3526,55 @@ describe('«Tareas» y la biblioteca de Artifacts como pestañas del centro', ()
 
     // Assert
     const s = store.getState();
-    expect(s.activeTabId).toBe('mage:tareas');
-    expect(s.splitLayout).toEqual({ kind: 'leaf', tabIds: ['a', 'mage:tareas'], activeTabId: 'mage:tareas' });
-    expect(s.tabs.map((t) => t.id)).toEqual(['a']);
+    expect(s.toolDialog).toBe('scheduledTasks');
+    expect(s.activeTabId).toBe('a');
+    expect(s.splitLayout).toEqual(singleLeaf('a'));
   });
 
-  it('openScheduledTasks_withIntent_keepsTheIntentInTheState', () => {
+  it('openArtifactsLibrary_withTasksOpen_replacesItsDialog', () => {
     // Arrange
     const store = createWorkbenchStore(closingMage());
     store.setState({ tabs: [tab('a')], activeTabId: 'a', splitLayout: singleLeaf('a') });
-
-    // Act
-    store.getState().openScheduledTasks({ kind: 'task', taskId: 't1' });
-
-    // Assert
-    expect(store.getState().scheduledTasksIntent).toEqual({ kind: 'task', taskId: 't1' });
-    expect(store.getState().activeTabId).toBe('mage:tareas');
-  });
-
-  it('openScheduledTasks_withoutIntent_clearsThePreviousOne', () => {
-    // Arrange
-    const store = createWorkbenchStore(closingMage());
-    store.setState({ tabs: [tab('a')], activeTabId: 'a', splitLayout: singleLeaf('a'), scheduledTasksIntent: { kind: 'new' } });
-
-    // Act
     store.getState().openScheduledTasks();
 
-    // Assert
-    expect(store.getState().scheduledTasksIntent).toBeNull();
-  });
-
-  it('openArtifactsLibrary_addsViewTab', () => {
-    // Arrange
-    const store = createWorkbenchStore(closingMage());
-    store.setState({ tabs: [tab('a')], activeTabId: 'a', splitLayout: singleLeaf('a') });
-
     // Act
-    store.getState().openArtifactsLibrary();
     store.getState().openArtifactsLibrary();
 
     // Assert
     const s = store.getState();
-    expect(s.activeTabId).toBe('mage:artifacts');
-    expect(s.splitLayout).toEqual({ kind: 'leaf', tabIds: ['a', 'mage:artifacts'], activeTabId: 'mage:artifacts' });
+    expect(s.toolDialog).toBe('artifacts');
+    expect(s.activeTabId).toBe('a');
+    expect(s.splitLayout).toEqual(singleLeaf('a'));
   });
 
-  it('patchViewState_thenSwitchTabAndBack_keepsTheChoice', () => {
+  it('closeToolDialog_open_closesIt', () => {
     // Arrange
     const store = createWorkbenchStore(closingMage());
-    store.setState({ tabs: [tab('a')], activeTabId: 'a', splitLayout: singleLeaf('a') });
     store.getState().openScheduledTasks();
 
     // Act
-    store.getState().patchViewState('mage:tareas', { tab: 'desktop', query: 'informe' });
-    store.getState().setActiveTab('a');
-    store.getState().setActiveTab('mage:tareas');
+    store.getState().closeToolDialog();
 
     // Assert
-    expect(store.getState().viewStates['mage:tareas']).toEqual({ tab: 'desktop', query: 'informe' });
+    expect(store.getState().toolDialog).toBeNull();
+  });
+
+  it('closeToolDialog_withSearchAndFilters_keepsThemForTheNextOpening', () => {
+    // Arrange
+    const store = createWorkbenchStore(closingMage());
+    store.getState().openScheduledTasks();
+    store.getState().patchViewState('scheduledTasks', { tab: 'desktop', query: 'informe' });
+    store.getState().patchViewState('artifacts', { filters: { rel: 'mine', accountId: null, typeTitle: null } });
+
+    // Act
+    store.getState().closeToolDialog();
+    store.getState().openArtifactsLibrary();
+    store.getState().closeToolDialog();
+    store.getState().openScheduledTasks();
+
+    // Assert
+    expect(store.getState().viewStates.scheduledTasks).toEqual({ tab: 'desktop', query: 'informe' });
+    expect(store.getState().viewStates.artifacts).toEqual({ filters: { rel: 'mine', accountId: null, typeTitle: null } });
   });
 
   it('patchViewState_twoViews_keepEachOne', () => {
@@ -3592,68 +3583,26 @@ describe('«Tareas» y la biblioteca de Artifacts como pestañas del centro', ()
 
     // Act
     store.getState().patchViewState('mage:consumo', { accountId: 'x', periodDays: 7 });
-    store.getState().patchViewState('mage:tareas', { query: 'q' });
+    store.getState().patchViewState('scheduledTasks', { query: 'q' });
 
     // Assert
     expect(store.getState().viewStates['mage:consumo']).toEqual({ accountId: 'x', periodDays: 7 });
-    expect(store.getState().viewStates['mage:tareas']).toEqual({ tab: 'mine', query: 'q' });
+    expect(store.getState().viewStates.scheduledTasks).toEqual({ tab: 'mine', query: 'q' });
   });
 
-  it('closeTab_viewWithChoice_forgetsItAndReopensWithDefaults', async () => {
+  it('closeTab_usageViewWithChoice_forgetsItButKeepsTheDialogs', async () => {
     // Arrange
     const store = createWorkbenchStore(closingMage());
     store.setState({ tabs: [tab('a')], activeTabId: 'a', splitLayout: singleLeaf('a') });
-    store.getState().openArtifactsLibrary();
-    store.getState().patchViewState('mage:artifacts', { filters: { rel: 'mine', accountId: null, typeTitle: null } });
-    store.getState().patchViewState('mage:tareas', { query: 'se queda' });
+    store.getState().openAccountsUsage('x');
+    store.getState().patchViewState('scheduledTasks', { query: 'se queda' });
 
     // Act
-    await store.getState().closeTab('mage:artifacts');
-    store.getState().openArtifactsLibrary();
+    await store.getState().closeTab('mage:consumo');
 
     // Assert
-    expect(store.getState().viewStates['mage:artifacts']).toBeUndefined();
-    expect(store.getState().viewStates['mage:tareas']).toEqual({ tab: 'mine', query: 'se queda' });
-  });
-
-  it('closeAllTabs_withViewChoices_forgetsThem', async () => {
-    // Arrange
-    const store = createWorkbenchStore(closingMage());
-    store.setState({ tabs: [tab('a')], activeTabId: 'mage:tareas', splitLayout: { kind: 'leaf', tabIds: ['a', 'mage:tareas'], activeTabId: 'mage:tareas' } });
-    store.getState().patchViewState('mage:tareas', { query: 'x' });
-
-    // Act
-    store.getState().closeAllTabs();
-
-    // Assert
-    await vi.waitFor(() => expect(store.getState().viewStates['mage:tareas']).toBeUndefined());
-  });
-
-  it('closeAllTabs_withTasksAndLibrary_closesThem', async () => {
-    // Arrange
-    const store = createWorkbenchStore(closingMage());
-    store.setState({ tabs: [tab('a')], activeTabId: 'mage:tareas', splitLayout: { kind: 'leaf', tabIds: ['a', 'mage:tareas', 'mage:artifacts'], activeTabId: 'mage:tareas' } });
-
-    // Act
-    store.getState().closeAllTabs();
-
-    // Assert
-    await vi.waitFor(() => expect(findLeafPath(store.getState().splitLayout, 'mage:tareas')).toBeNull());
-    await vi.waitFor(() => expect(findLeafPath(store.getState().splitLayout, 'mage:artifacts')).toBeNull());
-    expect(store.getState().tabs).toEqual([]);
-  });
-
-  it('closeTab_tasksViewActive_returnsFocusToTheChat', async () => {
-    // Arrange
-    const store = createWorkbenchStore(closingMage());
-    store.setState({ tabs: [tab('a')], activeTabId: 'mage:tareas', splitLayout: { kind: 'leaf', tabIds: ['a', 'mage:tareas'], activeTabId: 'mage:tareas' } });
-
-    // Act
-    await store.getState().closeTab('mage:tareas');
-
-    // Assert
-    expect(store.getState().activeTabId).toBe('a');
-    expect(store.getState().splitLayout).toEqual(singleLeaf('a'));
+    expect(store.getState().viewStates['mage:consumo']).toBeUndefined();
+    expect(store.getState().viewStates.scheduledTasks).toEqual({ tab: 'mine', query: 'se queda' });
   });
 });
 

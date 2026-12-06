@@ -13,15 +13,41 @@ import {
   StripeZoneButtons,
 } from './dock/Stripe';
 import { PanelMoveMenu } from './dock/PanelMoveMenu';
-import { Icon } from './Icon';
+import { Icon, type IconName } from './Icon';
 import { AccountSwitcher } from './AccountSwitcher';
-import { useWorkbenchStore } from '../workbenchStore';
+import { useWorkbenchStore, type ToolDialog } from '../workbenchStore';
 import { AddPanelMenu } from './dock/AddPanelMenu';
 import type { Anchor, PanelId } from '@shared/panelLayout';
 import { useT } from '../../i18n/uiLanguage';
 
 const LEFT_ANCHOR: Anchor = 'left';
 const BOTTOM_ANCHOR: Anchor = 'bottom';
+
+interface ToolButtonProps {
+  readonly tool: ToolDialog;
+  readonly icon: IconName;
+  readonly label: string;
+  readonly tabIndex: 0 | -1;
+  readonly onOpen: () => void;
+}
+
+// Botón de una herramienta: mismo aspecto que el icono de un panel, pero abre su ventana en vez de una zona del borde.
+function ToolButton({ tool, icon, label, tabIndex, onOpen }: ToolButtonProps): React.JSX.Element {
+  return (
+    <button
+      data-stripe-btn="true"
+      data-tool-button={tool}
+      tabIndex={tabIndex}
+      aria-haspopup="dialog"
+      aria-label={label}
+      data-tip={label}
+      onClick={onOpen}
+      className="flex h-7 w-7 shrink-0 items-center justify-center rounded-mg-ctl text-ui-xl text-mg-icon hover:text-mg-body"
+    >
+      <Icon name={icon} size={PANEL_ICON_PX} />
+    </button>
+  );
+}
 
 // Raíl izquierdo, una sola barra: los iconos de las zonas `a` («arriba») y `b` («medio») del borde izquierdo viven
 // dentro de este raíl, junto al selector de cuentas, y comparten su `flex-1`. El tercer grupo, «abajo» (bottom/a),
@@ -41,6 +67,8 @@ export function AccountRail(): React.JSX.Element {
   const [addMenu, setAddMenu] = useState<{ readonly x: number; readonly y: number } | null>(null);
   const t = useT();
   const avatarsInRail = useWorkbenchStore((s) => s.settings.accountAvatarsPlacement === 'rail');
+  const openScheduledTasks = useWorkbenchStore((s) => s.openScheduledTasks);
+  const openArtifactsLibrary = useWorkbenchStore((s) => s.openArtifactsLibrary);
 
   // Solo es «añadible» un panel que no está abierto en ninguna zona de ningún borde: ofrecer aquí uno que ya vive
   // en el borde derecho lo movería sin aviso al pulsarlo.
@@ -79,6 +107,12 @@ export function AccountRail(): React.JSX.Element {
       </DockZoneToolbar>
 
       <StripeSeparator />
+
+      {/* Herramientas: no son paneles, cada una abre su ventana emergente (como Ajustes). */}
+      <DockZoneToolbar ariaLabel={t('accounts.rail.tools')}>
+        <ToolButton tool="scheduledTasks" icon="panelTasks" label={t('scheduledTasks.title')} tabIndex={0} onOpen={openScheduledTasks} />
+        <ToolButton tool="artifacts" icon="panelArtifacts" label={t('artifactsLibrary.title')} tabIndex={-1} onOpen={openArtifactsLibrary} />
+      </DockZoneToolbar>
 
       <DockZoneToolbar ariaLabel={t('accounts.rail.zoneMiddle')}>
         <StripeZoneButtons

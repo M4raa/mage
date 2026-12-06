@@ -16,16 +16,19 @@ import {
   needsYou,
   projectCounts,
   projectNameOfRow,
+  quickProjectGroups,
   sidebarRowId,
   descendantRows,
   withPendingDelegates,
   EMPTY_SIDEBAR_FILTER,
+  type ProjectGroup,
   type RowGlyph,
   type SidebarFilter,
   type SidebarGroups,
   type SidebarRow,
 } from '../../sidebarModel';
 
+const QUICK_PROJECTS_LIMIT = 5;
 const KEY_SEPARATOR = '|';
 const PAIR_SEPARATOR = '=';
 
@@ -66,6 +69,9 @@ export interface SidebarView {
   readonly groups: SidebarGroups;
   // Conversaciones de cada proyecto por clave de grupo: sobre la agrupación sin filtro, no cambia al buscar.
   readonly projectCounts: ReadonlyMap<string, number>;
+  // Todos los proyectos y sus accesos rápidos (fijados y después los más recientes), sobre la agrupación sin filtro.
+  readonly allProjects: readonly ProjectGroup[];
+  readonly quickProjects: readonly ProjectGroup[];
   // Bandeja «Te necesitan»: sobre todas las filas no archivadas, sin el filtro (con filtro activo no se enseña).
   readonly tray: readonly SidebarRow[];
   // Proyecto de una fila para la bandeja, o null si va a «Sin proyecto».
@@ -134,6 +140,8 @@ export function useSidebarModel(filter: SidebarFilter): SidebarView {
     return {
       groups,
       projectCounts: projectCounts(unfilteredGroups, sessionIdByChat),
+      allProjects: unfilteredGroups.projects,
+      quickProjects: quickProjectGroups(unfilteredGroups.projects, groupCtx.pinnedProjectIds, QUICK_PROJECTS_LIMIT),
       tray: needsTray(unfiltered, glyphOf),
       projectNameOf: (row) => projectNameOfRow(row, groupCtx),
       archived: filtered.archived,

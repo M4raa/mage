@@ -279,6 +279,19 @@ export function orderProjectGroups(groups: readonly ProjectGroup[], order: reado
   return [...fresh, ...saved];
 }
 
+// Accesos rápidos a proyectos: los fijados primero, en su orden, y después los de conversación más reciente (a igual
+// recencia, en el orden manual), hasta `limit`.
+export function quickProjectGroups(groups: readonly ProjectGroup[], pinnedProjectIds: ReadonlySet<string>, limit: number): ProjectGroup[] {
+  if (!Number.isInteger(limit) || limit <= 0) throw new Error(`El tope de accesos a proyectos debe ser un entero positivo; llegó ${limit}`);
+  const pinned = groups.filter((group) => pinnedProjectIds.has(group.project.id));
+  const recent = groups
+    .filter((group) => !pinnedProjectIds.has(group.project.id))
+    .map((group, index) => ({ group, index, recency: groupRecency(group) }))
+    .sort((a, b) => b.recency - a.recency || a.index - b.index)
+    .map(({ group }) => group);
+  return [...pinned, ...recent].slice(0, limit);
+}
+
 // `order` sin claves heredadas y con las de `keys` que le faltan AÑADIDAS AL PRINCIPIO, en el orden en que llegan. Sin
 // nada que cambiar devuelve la MISMA referencia (para no guardar en bucle).
 export function withNewProjectKeys(order: readonly string[], keys: readonly string[]): readonly string[] {

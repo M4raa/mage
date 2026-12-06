@@ -15,7 +15,7 @@ import { apiBilledLabel, providerLabel } from '../accountView';
 import { providerMonogram } from '../sidebarModel';
 import type { Tab as TabModel } from '../types';
 import { RELEASE_NOTES_TAB_ID } from '../releaseNotes';
-import { ACCOUNTS_USAGE_TAB_ID, ARTIFACTS_LIBRARY_TAB_ID, isViewTab, SCHEDULED_TASKS_TAB_ID } from '../viewTabs';
+import { ACCOUNTS_USAGE_TAB_ID, isViewTab } from '../viewTabs';
 import { reportActionError } from '../notificationStore';
 
 // Id compartido del indicador de pestaña activa (elemento compartido de motion). Solo la pestaña activa lo
@@ -239,11 +239,9 @@ interface ViewTabMeta {
 const VIEW_TAB_META: Readonly<Record<string, ViewTabMeta>> = {
   [RELEASE_NOTES_TAB_ID]: { titleKey: 'tabs.releaseNotes.title', closeLabelKey: 'tabs.releaseNotes.closeLabel', icon: 'sparkles' },
   [ACCOUNTS_USAGE_TAB_ID]: { titleKey: 'tabs.accountsUsage.title', closeLabelKey: 'tabs.accountsUsage.closeLabel', icon: 'panelUsage' },
-  [SCHEDULED_TASKS_TAB_ID]: { titleKey: 'tabs.scheduledTasks.title', closeLabelKey: 'tabs.scheduledTasks.closeLabel', icon: 'panelTasks' },
-  [ARTIFACTS_LIBRARY_TAB_ID]: { titleKey: 'tabs.artifactsLibrary.title', closeLabelKey: 'tabs.artifactsLibrary.closeLabel', icon: 'panelArtifacts' },
 };
 
-// La pseudo-pestaña de una vista (novedades, cuentas y consumo, tareas, artifacts: no son una conversacion, no estan en `tabs`). Van
+// La pseudo-pestaña de una vista (novedades, cuentas y consumo: no son una conversacion, no estan en `tabs`). Van
 // siempre al final de su barra y son mas simples que `Tab`: sin cuenta, sin menu contextual y sin arrastre (moverlas a otra
 // ventana necesitaria una `PersistedTab`, y no la tienen).
 function ViewTabButton({

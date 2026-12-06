@@ -6010,7 +6010,7 @@ const CHECKS = [
   },
   {
     // El botón de la conversación localiza su fila en Conversaciones: abre la herramienta, despliega el proyecto que la
-    // contiene (plegado), revela la fila aunque el tope de cinco la esconda, la trae a la vista (hay 30 fijadas encima) y la deja
+    // contiene (plegado), pasa a la página que tiene la fila, la trae a la vista (hay 30 fijadas encima) y la deja
     // marcada como seleccionada. Se siembra el historial; no se pulsa ningún Enter.
     name: 'Conversaciones: un botón localiza y marca la conversación abierta',
     state: { tabs: 1 },
@@ -6040,15 +6040,18 @@ const CHECKS = [
           return { tabId: tab.id };
         });
         await page.waitForTimeout(CONFIG.settleMs * 2);
-        const claveProyecto = await page.locator('[data-sidebar-group="project"]', { has: page.locator('button[data-history-session="vg-loc-r-11"]') }).locator('[data-project-key]').getAttribute('data-project-key');
-        const cabecera = page.locator(`[data-project-key="${cssAttr(claveProyecto)}"]`);
-        await cabecera.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-        await cabecera.click();
+        // Las 30 fijadas ocupan más de una página: la tarjeta del proyecto queda en otra. Se pliega por el store (su
+        // cabecera puede no estar en la página que se ve) y se vuelve a la primera página.
+        const claveProyecto = 'p:vg-loc';
+        await page.evaluate((clave) => window.__mageDev.store.getState().toggleProjectCollapsed(clave), claveProyecto);
         await page.waitForTimeout(CONFIG.settleMs);
+        while ((await page.locator('[data-chat-sidebar] [data-pager="previous"]:not([disabled])').count()) > 0) await pasarPaginaDelLateral(page, 'previous');
         const fila = page.locator(`[data-sidebar-tab="${sembrado.tabId}"]`);
-        const antes = { plegado: (await cabecera.getAttribute('aria-expanded')) === 'false', filas: await fila.count() };
-        // Al pulsar la cabecera la lista pudo desplazarse: se vuelve arriba para que el scroll lo ponga el botón.
-        await page.evaluate(() => { document.querySelector('[data-sidebar-list]').scrollTop = 0; });
+        const antes = {
+          plegado: await page.evaluate((clave) => window.__mageDev.store.getState().settings.collapsedProjects.includes(clave), claveProyecto),
+          filas: await fila.count(),
+          pagina: await posicionDelLateral(page),
+        };
         const boton = page.locator('[data-locate-conversation]');
         await boton.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
         const etiqueta = await boton.getAttribute('aria-label');
@@ -6066,13 +6069,13 @@ const CHECKS = [
             enVista: rect !== null && box !== null && rect.top >= box.top - 1 && rect.bottom <= box.bottom + 1,
             marcada: row?.querySelector('button[aria-current="true"]') !== null && row !== null,
             resaltada: row?.hasAttribute('data-sidebar-located') ?? false,
-            scroll: Math.round(list?.scrollTop ?? 0),
+            pagina: document.querySelector('[data-chat-sidebar] [data-pager-position]')?.getAttribute('data-pager-position') ?? null,
           };
         }, sembrado.tabId);
         const ok =
-          antes.plegado && antes.filas === 0 &&
+          antes.plegado && antes.filas === 0 && antes.pagina?.startsWith('1/') === true &&
           etiqueta !== null && etiqueta.length > 0 &&
-          despues.desplegado === 'true' && despues.enVista && despues.marcada && despues.resaltada && despues.scroll > 0;
+          despues.desplegado === 'true' && despues.enVista && despues.marcada && despues.resaltada && despues.pagina !== null && despues.pagina !== antes.pagina;
         return { ok, detail: `antes=${JSON.stringify(antes)} etiqueta=${JSON.stringify(etiqueta)} despues=${JSON.stringify(despues)}` };
       } finally {
         await ponerProyecto(tabPrevia.projectId);
@@ -12426,7 +12429,7 @@ const CHECKS = [
   {
     // Todos los tipos de artifact que puede generar Claude. Las FORMAS se cubren en los tests puros
     // (artifactView.test.ts); aqui, que la tarjeta las PINTA bien y que sus controles responden. Se inyecta
-    // una galeria con las siete formas, en el hilo y en el panel. NO se pulsa "Abrir": abriria una ventana
+    // una galeria con las siete formas en el hilo. NO se pulsa "Abrir": abriria una ventana
     // contra claude.ai con la sesion de una cuenta real. Si se pulsa lo que no sale de la app: "Copiar
     // enlace" y el desplegable de elegir cuenta.
     name: 'Artifacts: la tarjeta cubre todas las formas y sus controles responden',
@@ -12531,30 +12534,6 @@ const CHECKS = [
         await page.waitForTimeout(CONFIG.settleMs);
       }
 
-      // 3) En el PANEL nuevo: las mismas, sin tener que scrollear el hilo.
-      // El panel de la conversación (las tarjetas de ESTE hilo) es el de fuera de la zona apilada: en la apilada, Artifacts
-      // enseña la lista compacta de las cuentas. Se mueve a la derecha y se deja cerrado, como un panel recién añadido.
-      await page.evaluate(() => {
-        const store = window.__mageDev.panelStore.getState();
-        store.movePanel('artifacts', 'right', 'a');
-        if (store.isPanelOpen('artifacts')) store.togglePanelById('artifacts');
-      });
-      await page.waitForTimeout(CONFIG.settleMs);
-      const boton = page.getByRole('button', { name: 'Artifacts', exact: true }).first();
-      const hayPanel = await boton.isVisible().catch(() => false);
-      let enElPanel = null;
-      if (hayPanel) {
-        await boton.click();
-        await page.waitForTimeout(CONFIG.settleMs);
-        enElPanel = await page.evaluate(() => {
-          const pane = document.querySelector('[data-active-panel="artifacts"]');
-          const texto = (pane?.innerText ?? '').replace(/\s+/g, ' ');
-          return { cabecera: /Artifacts \((\d+)\)/.exec(texto)?.[1] ?? null, desborda: pane === null ? null : pane.scrollWidth > pane.clientWidth + 1 };
-        });
-        await boton.click();
-        await page.waitForTimeout(CONFIG.settleMs);
-      }
-
       await page.evaluate((p) => {
         window.__mageDev.store.setState(p.store);
         window.__mageDev.panelStore.setState({ layout: p.layout });
@@ -12570,7 +12549,6 @@ const CHECKS = [
         // se lea como "la copia no funciona".
         portapapelesDelSo: portapapeles.length === 0 ? 'no disponible en esta maquina' : 'leido',
         cuentasOfrecidas,
-        enElPanel,
       };
       const ok =
         formas.length === 7 &&
@@ -12592,10 +12570,7 @@ const CHECKS = [
         // se exige que sea la URL del artifact; si devuelve vacio, se anota en el detalle y no se
         // suspende por algo que no es de la app.
         (medido.portapapeles.length === 0 || medido.portapapeles.startsWith('https://claude.ai/code/artifact/')) &&
-        cuentasOfrecidas > 0 &&
-        enElPanel !== null &&
-        enElPanel.cabecera === '7' &&
-        enElPanel.desborda === false;
+        cuentasOfrecidas > 0;
       return { ok, detail: JSON.stringify(medido) };
     },
   },
@@ -13305,12 +13280,12 @@ const CHECKS = [
     },
   },
   {
-    // Un perfil nuevo enseña solo siete paneles (los cinco de siempre más Tareas y Artifacts); abrir uno de los escondidos lo
-    // coloca en su sitio y lo abre. Sin Enter. Deja `usage` escondido como lo encontró.
-    name: 'Paneles: un perfil nuevo enseña solo siete paneles y abrir uno escondido lo coloca',
+    // Un perfil nuevo enseña solo cinco paneles (Tareas programadas y Artifacts no son paneles: abren su ventana); abrir uno de
+    // los escondidos lo coloca en su sitio y lo abre. Sin Enter. Deja `usage` escondido como lo encontró.
+    name: 'Paneles: un perfil nuevo enseña solo cinco paneles y abrir uno escondido lo coloca',
     async run(page) {
       const visibleIds = () => page.evaluate(() => [...document.querySelectorAll('button[data-stripe-btn="true"][data-panel-id]')].map((b) => b.getAttribute('data-panel-id')).sort());
-      const esperados = ['activity', 'artifacts', 'browser', 'context', 'conversations', 'files', 'tasks'];
+      const esperados = ['activity', 'browser', 'context', 'conversations', 'files'];
       const inicial = await visibleIds();
       try {
         await page.evaluate(() => window.__mageDev.panelStore.getState().revealPanelById('usage'));
@@ -14473,9 +14448,10 @@ const CHECKS = [
     },
   },
   {
-    // Solo son proyectos los que crea el usuario: doce proyectos (diez y «Mostrar más») y dos conversaciones sin proyecto,
-    // una en una carpeta normal y otra en el scratch de otro perfil, que van a «Sin proyecto».
-    name: 'Lateral: el lateral enseña 10 proyectos y «Mostrar más»; una conversación sin proyecto va suelta aunque tenga carpeta',
+    // Solo son proyectos los que crea el usuario: doce proyectos (cinco accesos rápidos y «Ver todos») y dos conversaciones
+    // sin proyecto, una en una carpeta normal y otra en el scratch de otro perfil, que van a «Sin proyecto». La lista está
+    // paginada: se recorren sus páginas para encontrar las tarjetas.
+    name: 'Lateral: los accesos rápidos enseñan 5 proyectos y «Ver todos» los 12; una conversación sin proyecto va suelta aunque tenga carpeta',
     async run(page) {
       const previo = await page.evaluate(() => {
         const s = window.__mageDev.store.getState();
@@ -14498,16 +14474,150 @@ const CHECKS = [
           return raiz;
         });
         await page.waitForTimeout(CONFIG.settleMs * 2);
-        const medido = await page.evaluate(() => {
-          const claves = [...document.querySelectorAll('[data-project-key]')].map((n) => n.getAttribute('data-project-key'));
+        const medido = await recorrerPaginasDelLateral(page, () => {
+          const claves = [...document.querySelectorAll('[data-chat-sidebar] [data-project-key]')].map((n) => n.getAttribute('data-project-key'));
           const sueltas = document.querySelector('[data-sidebar-group="unassigned"]')?.textContent ?? '';
-          return { proyectos: claves.filter((k) => k.includes('vg38')).length, soloDelUsuario: claves.every((k) => k.startsWith('p:')), ajenoSuelto: sueltas.includes('vg38 scratch ajeno'), carpetaSuelta: sueltas.includes('vg38 carpeta suelta') };
+          return { claves, sueltas };
         });
-        const masProyectos = await page.locator('[data-chat-sidebar] button', { hasText: ui('sidebar.section.showMore', { count: 2 }) }).count();
-        const ok = raizLocal.length > 0 && medido.proyectos === 10 && medido.soloDelUsuario && medido.ajenoSuelto && medido.carpetaSuelta && masProyectos >= 1;
-        return { ok, detail: JSON.stringify({ raizLocal, ...medido, masProyectos }) };
+        const claves = [...new Set(medido.flatMap((m) => m.claves))];
+        const sueltas = medido.map((m) => m.sueltas).join(' ');
+        const accesos = await page.locator('[data-quick-project]').count();
+        await page.locator('[data-quick-projects-toggle]').click();
+        const accesosTodos = await page.locator('[data-quick-project]').count();
+        await page.locator('[data-quick-projects-toggle]').click();
+        const resultado = {
+          raizLocal,
+          proyectos: claves.filter((k) => k.includes('vg38')).length,
+          soloDelUsuario: claves.every((k) => k.startsWith('p:')),
+          ajenoSuelto: sueltas.includes('vg38 scratch ajeno'),
+          carpetaSuelta: sueltas.includes('vg38 carpeta suelta'),
+          accesos,
+          accesosTodos,
+        };
+        const ok = raizLocal.length > 0 && resultado.proyectos === 12 && resultado.soloDelUsuario && resultado.ajenoSuelto && resultado.carpetaSuelta && accesos === 5 && accesosTodos >= 12;
+        return { ok, detail: JSON.stringify(resultado) };
       } finally {
         await page.evaluate((estado) => window.__mageDev.store.setState(estado), previo);
+      }
+    },
+  },
+  {
+    // 200 conversaciones sintéticas sin proyecto y siete proyectos plegados (uno fijado). Mide: ningún «Mostrar más», la
+    // lista llena su alto sin desbordar (lo que sobra abajo no da para otra fila), «Siguiente» y «Anterior» cambian de
+    // página, encoger el panel da más páginas y sigue llenando, localizar la conversación abierta vuelve a su página, la
+    // búsqueda pagina sus resultados, los accesos rápidos enseñan cinco (el fijado primero) y «Ver todos» los siete, y
+    // pulsar un acceso deja solo ese proyecto. Se siembra el historial; no se pulsa ningún Enter.
+    name: 'Conversaciones: 200 conversaciones se paginan a todo el alto, sin «Mostrar más», con accesos rápidos a proyectos',
+    state: { tabs: 1 },
+    async run(page, { runDir }) {
+      const previo = await page.evaluate(() => {
+        const s = window.__mageDev.store.getState();
+        return { allConversationHistory: s.allConversationHistory, settings: s.settings, loadConversationHistory: s.loadConversationHistory };
+      });
+      const lista = () =>
+        page.evaluate(() => {
+          const nodo = document.querySelector('[data-chat-sidebar] [data-sidebar-list]');
+          if (nodo === null) return null;
+          const caja = nodo.getBoundingClientRect();
+          const ultimo = nodo.lastElementChild?.getBoundingClientRect();
+          const fondo = caja.bottom - parseFloat(getComputedStyle(nodo).paddingBottom);
+          return {
+            alto: Math.round(caja.height),
+            libre: ultimo === undefined ? null : Math.round((fondo - ultimo.bottom) * 10) / 10,
+            desborda: nodo.scrollHeight - nodo.clientHeight,
+            filas: nodo.querySelectorAll('[data-sidebar-row]').length,
+            sesiones: [...nodo.querySelectorAll('[data-history-session]')].map((n) => n.getAttribute('data-history-session')),
+          };
+        });
+      // Llena el alto: lo que sobra bajo la última fila no da para otra (30 px de fila y 1 de separación) y no hay scroll.
+      const llena = (m) => m !== null && m.libre !== null && m.libre > -1 && m.libre < 31 && m.desborda <= 1;
+      const medido = {};
+      try {
+        await page.evaluate(() => {
+          const store = window.__mageDev.store;
+          const s = store.getState();
+          const ahora = Date.now();
+          // Con la carpeta de la cuenta: la búsqueda por contenido rechaza una vacía y avisaría con un error.
+          const fila = (sessionId, title, cwd, updatedAtMs) => ({ accountId: s.activeAccountId, item: { configDir: s.activeAccountId, title, privacy: 'shared', sizeBytes: 1, isScheduled: false, sessionId, cwd, updatedAtMs } });
+          const sueltas = Array.from({ length: 200 }, (_, i) => fila(`vgpag-${i}`, `vgpag ${i}`, 'C:\\vgpag\\suelta', ahora - (i + 10) * 60_000));
+          const deProyecto = Array.from({ length: 7 }, (_, i) => fila(`vgpag-ps${i}`, `vgproy ${i}`, `C:\\vgpag\\proyecto-${i}`, ahora - (i + 1) * 1000));
+          const proyectos = Array.from({ length: 7 }, (_, i) => ({ id: `vgpag-p${i}`, name: `vgpag proyecto ${i}`, instructions: '', cwd: `C:\\vgpag\\proyecto-${i}`, sessionIds: [`vgpag-ps${i}`] }));
+          store.setState({
+            loadConversationHistory: async () => undefined,
+            allConversationHistory: [...deProyecto, ...sueltas],
+            settings: { ...s.settings, chatProjects: proyectos, pinnedProjects: ['vgpag-p6'], collapsedProjects: proyectos.map((p) => `p:${p.id}`), pinnedConversations: [], archivedConversations: [] },
+          });
+        });
+        await page.waitForTimeout(CONFIG.settleMs * 2);
+        medido.mostrarMas = await page.evaluate(() => [...document.querySelectorAll('[data-chat-sidebar] button')].filter((b) => /^(Mostrar|Show)\b/.test(b.textContent?.trim() ?? '')).length);
+        medido.pagina1 = { posicion: await posicionDelLateral(page), ...(await lista()) };
+        await page.screenshot({ path: path.join(runDir, 'conversaciones-pagina-1.png') });
+        await pasarPaginaDelLateral(page, 'next');
+        medido.pagina2 = { posicion: await posicionDelLateral(page), ...(await lista()) };
+        await page.screenshot({ path: path.join(runDir, 'conversaciones-pagina-2.png') });
+        await pasarPaginaDelLateral(page, 'next');
+        await page.waitForTimeout(CONFIG.settleMs);
+        medido.sigueEnLa3 = await posicionDelLateral(page);
+        await pasarPaginaDelLateral(page, 'previous');
+        medido.trasAnterior = await posicionDelLateral(page);
+        // Encoger el panel: la lista mide menos, hay más páginas y sigue llenando su alto.
+        await page.evaluate(() => { document.querySelector('[data-chat-sidebar]').style.height = '70%'; });
+        await page.waitForTimeout(CONFIG.settleMs);
+        medido.encogido = { posicion: await posicionDelLateral(page), ...(await lista()) };
+        await page.evaluate(() => { document.querySelector('[data-chat-sidebar]').style.height = ''; });
+        await page.waitForTimeout(CONFIG.settleMs);
+        // Localizar la conversación abierta desde otra página vuelve a la suya.
+        await pasarPaginaDelLateral(page, 'next');
+        medido.antesDeLocalizar = await posicionDelLateral(page);
+        await page.evaluate(() => { const s = window.__mageDev.store; s.setState({ locatedTabId: s.getState().activeTabId }); });
+        await page.locator('[data-chat-sidebar] [data-sidebar-located]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        medido.trasLocalizar = await posicionDelLateral(page);
+        await page.evaluate(() => window.__mageDev.store.setState({ locatedTabId: null }));
+        // La búsqueda pagina sus resultados: «vgpag 1» casa con 111 de las 200.
+        const buscador = page.getByRole('textbox', { name: ui('menu.action.sidebarFocusSearch'), exact: true });
+        await buscador.fill('vgpag 1');
+        await page.waitForTimeout(CONFIG.settleMs * 2);
+        const busqueda = await lista();
+        medido.busqueda = { posicion: await posicionDelLateral(page), filas: busqueda?.filas, todasCasan: (busqueda?.sesiones ?? []).every((id) => id.startsWith('vgpag-1')), llena: llena(busqueda) };
+        await buscador.fill('');
+        await page.waitForTimeout(CONFIG.settleMs);
+        // Accesos rápidos: cinco, el fijado primero y después los más recientes; «Ver todos» enseña los siete.
+        const accesos = () => page.evaluate(() => [...document.querySelectorAll('[data-quick-project]')].map((n) => n.getAttribute('data-quick-project')));
+        medido.accesos = await accesos();
+        await page.locator('[data-quick-projects-toggle]').click();
+        medido.accesosTodos = (await accesos()).length;
+        await page.locator('[data-quick-projects-toggle]').click();
+        // Pulsar un acceso deja en la lista solo ese proyecto, abierto; pulsarlo otra vez lo suelta.
+        await page.locator('[data-quick-project="p:vgpag-p2"]').click();
+        await page.waitForTimeout(CONFIG.settleMs);
+        medido.enfocado = await page.evaluate(() => ({
+          proyectos: [...document.querySelectorAll('[data-sidebar-list] [data-chat-project]')].map((n) => n.getAttribute('data-chat-project')),
+          sueltas: document.querySelectorAll('[data-sidebar-list] [data-sidebar-group="unassigned"]').length,
+          suFila: document.querySelectorAll('[data-sidebar-list] [data-history-session="vgpag-ps2"]').length,
+          pulsado: document.querySelector('[data-quick-project="p:vgpag-p2"]')?.getAttribute('aria-pressed'),
+          paginador: document.querySelector('[data-chat-sidebar] [data-sidebar-pager]') !== null,
+        }));
+        await page.screenshot({ path: path.join(runDir, 'conversaciones-proyecto-enfocado.png') });
+        await page.locator('[data-quick-project="p:vgpag-p2"]').click();
+        await page.waitForTimeout(CONFIG.settleMs);
+        medido.trasSoltar = await page.evaluate(() => document.querySelectorAll('[data-sidebar-list] [data-sidebar-group="unassigned"]').length);
+        const total = (posicion) => Number(posicion?.split('/')[1] ?? 0);
+        const ok =
+          medido.mostrarMas === 0
+          && medido.pagina1.posicion !== null && medido.pagina1.posicion.startsWith('1/') && total(medido.pagina1.posicion) >= 3
+          && llena(medido.pagina1) && llena(medido.pagina2) && medido.pagina1.filas < 200
+          && medido.pagina2.posicion?.startsWith('2/') && medido.pagina2.sesiones[0] !== medido.pagina1.sesiones[0]
+          && medido.sigueEnLa3?.startsWith('3/') && medido.trasAnterior?.startsWith('2/')
+          && medido.encogido.alto < medido.pagina1.alto && total(medido.encogido.posicion) > total(medido.pagina1.posicion) && llena(medido.encogido)
+          && medido.antesDeLocalizar !== medido.trasLocalizar
+          && total(medido.busqueda.posicion) >= 2 && medido.busqueda.todasCasan && medido.busqueda.llena
+          && JSON.stringify(medido.accesos) === JSON.stringify(['p:vgpag-p6', 'p:vgpag-p0', 'p:vgpag-p1', 'p:vgpag-p2', 'p:vgpag-p3']) && medido.accesosTodos === 7
+          && JSON.stringify(medido.enfocado.proyectos) === JSON.stringify(['vgpag-p2']) && medido.enfocado.sueltas === 0 && medido.enfocado.suFila === 1 && medido.enfocado.pulsado === 'true' && !medido.enfocado.paginador
+          && medido.trasSoltar === 1;
+        return { ok, detail: JSON.stringify(medido) };
+      } finally {
+        await page.evaluate(() => { const nodo = document.querySelector('[data-chat-sidebar]'); if (nodo !== null) nodo.style.height = ''; });
+        await page.evaluate((estado) => window.__mageDev.store.setState({ ...estado, locatedTabId: null }), previo);
       }
     },
   },
@@ -15758,7 +15868,7 @@ const CHECKS = [
         const trasProyecto = await leer();
         trasProyecto.lateral = { proyecto: await enGrupo(proyecto, vacia.tabId), sueltas: await enGrupo('[data-sidebar-group="unassigned"]', vacia.tabId) };
         await page.locator('[data-chat-sidebar]').screenshot({ path: path.join(runDir, 'lateral-proyecto-y-nuevo-chat.png') });
-        // 40 fijadas desbordan la lista: los dos botones de arriba se miden antes y después de desplazarla hasta el final.
+        // 40 fijadas no caben en una página: los dos botones de arriba se miden antes y después de pasar de página.
         await page.evaluate(() => {
           const store = window.__mageDev.store;
           const s = store.getState();
@@ -15769,12 +15879,10 @@ const CHECKS = [
         await page.waitForTimeout(CONFIG.settleMs * 2);
         const botones = () => page.evaluate(() => {
           const top = (selector) => { const rect = document.querySelector(selector)?.getBoundingClientRect(); return rect === undefined ? null : Math.round(rect.top); };
-          const lista = document.querySelector('[data-sidebar-list]');
-          return { chat: top('[data-sidebar-new-chat]'), proyecto: top('[data-sidebar-new-project]'), desborda: lista !== null && lista.scrollHeight > lista.clientHeight + 1, scroll: Math.round(lista?.scrollTop ?? 0) };
+          return { chat: top('[data-sidebar-new-chat]'), proyecto: top('[data-sidebar-new-project]'), pagina: document.querySelector('[data-chat-sidebar] [data-pager-position]')?.getAttribute('data-pager-position') ?? null };
         });
         const antes = await botones();
-        await page.evaluate(() => { const lista = document.querySelector('[data-sidebar-list]'); if (lista !== null) lista.scrollTop = lista.scrollHeight; });
-        await page.waitForTimeout(CONFIG.settleMs);
+        if (antes.pagina !== null) await pasarPaginaDelLateral(page, (await page.locator('[data-chat-sidebar] [data-pager="next"]:not([disabled])').count()) > 0 ? 'next' : 'previous');
         const despues = await botones();
         Object.assign(medido, { vacia, trasCarpeta, trasProyecto, antes, despues });
         const pertenencia = medido.dentroOtra.proyecto === 1 && medido.dentroOtra.sueltas === 0 &&
@@ -15783,7 +15891,7 @@ const CHECKS = [
           trasCarpeta.lateral.proyecto === 0 && trasCarpeta.lateral.sueltas === 1;
         const proyectoAsigna = trasProyecto.tabId === vacia.tabId && trasProyecto.pestanas === vacia.pestanas && trasProyecto.projectId === pestanas.projectId &&
           trasProyecto.lateral.proyecto === 1 && trasProyecto.lateral.sueltas === 0;
-        const fijos = antes.chat !== null && antes.proyecto !== null && antes.desborda && despues.scroll > 0 &&
+        const fijos = antes.chat !== null && antes.proyecto !== null && antes.pagina !== null && despues.pagina !== antes.pagina &&
           antes.chat === despues.chat && antes.proyecto === despues.proyecto;
         return { ok: pertenencia && carpetaSinProyecto && proyectoAsigna && fijos, detail: JSON.stringify(medido) };
       } finally {
@@ -16129,9 +16237,10 @@ const CHECKS = [
   },
   {
     // «Nuevo chat» y «Nuevo proyecto» van fijos arriba, con el buscador y los filtros; los proyectos y las conversaciones
-    // de debajo son la única zona con scroll. Con 40 fijadas la lista desborda: al desplazarla hasta el final los dos
-    // botones siguen en el mismo sitio. Se mide la caja, no se mira. Sin Enter ni CLI; el estado se siembra y se restaura.
-    name: 'Conversaciones: nuevo chat y nuevo proyecto fijos arriba, la lista con su scroll debajo',
+    // de debajo son la lista paginada. Con 40 fijadas hay más de una página: al pasar de página los dos botones siguen en
+    // el mismo sitio, y el editor de «Nuevo proyecto» se abre a la vista, encima de la lista. Se mide la caja, no se mira.
+    // Sin Enter ni CLI; el estado se siembra y se restaura.
+    name: 'Conversaciones: nuevo chat y nuevo proyecto fijos arriba, la lista paginada debajo',
     state: { tabs: 1 },
     async run(page) {
       const previo = await seedSidebar(page);
@@ -16162,32 +16271,31 @@ const CHECKS = [
             chatFueraDeLaLista: fuera('[data-sidebar-new-chat]'),
             proyectoFueraDeLaLista: fuera('[data-sidebar-new-project]'),
             buscadorFueraDeLaLista: fuera('[data-sidebar-search]'),
-            desborda: lista !== null && lista.scrollHeight > lista.clientHeight + 1,
-            scroll: Math.round(lista?.scrollTop ?? 0),
+            pagina: document.querySelector('[data-chat-sidebar] [data-pager-position]')?.getAttribute('data-pager-position') ?? null,
           };
         });
         const antes = await medir();
-        await page.evaluate(() => { const lista = document.querySelector('[data-sidebar-list]'); if (lista !== null) lista.scrollTop = lista.scrollHeight; });
-        await page.waitForTimeout(CONFIG.settleMs);
+        if (antes.pagina !== null) await pasarPaginaDelLateral(page, (await page.locator('[data-chat-sidebar] [data-pager="next"]:not([disabled])').count()) > 0 ? 'next' : 'previous');
         const despues = await medir();
         const fijos = antes.chat !== null && antes.proyecto !== null && antes.lista !== null && despues.chat !== null && despues.proyecto !== null &&
           antes.chatFueraDeLaLista && antes.proyectoFueraDeLaLista && antes.buscadorFueraDeLaLista &&
           antes.chat.bottom <= antes.lista.top && antes.proyecto.bottom <= antes.lista.top &&
           antes.chat.top === despues.chat.top && antes.proyecto.top === despues.proyecto.top &&
           antes.chat.height > 0 && antes.proyecto.height > 0;
-        // Con la lista desplazada, «Nuevo proyecto» abre su editor y el editor queda a la vista.
+        // Desde otra página, «Nuevo proyecto» abre su editor encima de la lista, a la vista.
         await page.locator('[data-sidebar-new-project]').click({ timeout: CONFIG.actionTimeoutMs }).catch(() => undefined);
         await page.waitForTimeout(CONFIG.settleMs);
         const editor = await page.evaluate(() => {
           const el = document.querySelector('[data-chat-project-editor]');
           const lista = document.querySelector('[data-sidebar-list]');
-          if (el === null || lista === null) return { abierto: false, enVista: false };
+          const lateral = document.querySelector('[data-chat-sidebar]');
+          if (el === null || lista === null || lateral === null) return { abierto: false, enVista: false };
           const rect = el.getBoundingClientRect();
-          const box = lista.getBoundingClientRect();
-          return { abierto: true, enVista: rect.top >= box.top - 1 && rect.top < box.bottom };
+          const box = lateral.getBoundingClientRect();
+          return { abierto: true, enVista: rect.top >= box.top - 1 && rect.bottom <= lista.getBoundingClientRect().top + 1 };
         });
         await page.locator('[data-chat-project-editor] button[type="button"]').last().click({ timeout: 1000 }).catch(() => undefined);
-        const ok = fijos && antes.desborda && despues.scroll > 0 && editor.abierto && editor.enVista;
+        const ok = fijos && antes.pagina !== null && despues.pagina !== antes.pagina && editor.abierto && editor.enVista;
         return { ok, detail: JSON.stringify({ antes, despues, editor }) };
       } finally {
         await restoreSidebar(page, previo);
@@ -18593,103 +18701,78 @@ const CHECKS = [
     },
   },
   {
-    // Paneles: Tareas programadas y Artifacts son paneles visibles por defecto, apilados en secciones plegables bajo
-    // Conversaciones (zona de abajo del borde izquierdo); la lista de Conversaciones no tiene entrada «Tareas».
-    // Mide por `data-*` y `getBoundingClientRect` que los dos están montados A LA VEZ debajo del de Conversaciones y que
-    // «Ver todas» y «Ver todos» abren sus vistas del centro. Siembra la lista de artifacts (sin red) y deja todo como estaba:
-    // cierra lo que abre. No pulsa Enter ni lanza ningún CLI.
-    name: 'Paneles: Tareas y Artifacts se ven bajo Conversaciones en un perfil nuevo',
-    state: { panel: 'tasks' },
+    // Tareas programadas y Artifacts son dos herramientas distintas: cada botón de la barra izquierda abre SU ventana
+    // emergente, el mismo componente y el mismo tamaño que Ajustes, con solo su contenido dentro. Ni pestaña en el centro ni
+    // zona en el lateral (ya no hay paneles «tasks»/«artifacts» ni la zona apilada que enseñaba los dos a la vez). Tab no sale
+    // de la ventana y Escape la cierra devolviendo el foco al botón. Siembra la lista de artifacts (sin red), abre y cierra
+    // Ajustes para medir su tamaño y no deja nada abierto. No pulsa Enter ni lanza ningún CLI.
+    name: 'Tareas programadas y Artifacts: cada una en su ventana emergente, como Ajustes, sin mezclarse',
+    state: { tabs: 1 },
     async run(page, { runDir }) {
       await sembrarArtifacts(page);
-      try {
-        const medido = await page.evaluate(() => {
-          const rect = (selector) => {
-            const node = document.querySelector(selector);
-            if (node === null) return null;
-            const r = node.getBoundingClientRect();
-            return { top: Math.round(r.top), bottom: Math.round(r.bottom), left: Math.round(r.left), height: Math.round(r.height) };
-          };
-          return {
-            conversaciones: rect('[data-zone-pane="left-a"]'),
-            zonaApilada: rect('[data-zone-pane="left-b"]'),
-            tareas: rect('[data-stacked-toggle="tasks"]'),
-            artifacts: rect('[data-stacked-toggle="artifacts"]'),
-            panelTareas: document.querySelectorAll('[data-tasks-panel]').length,
-            seccionesAbiertas: [...document.querySelectorAll('[data-stacked-panel]')].map((n) => `${n.getAttribute('data-stacked-panel')}:${n.getAttribute('data-open')}`),
-            entradasViejas: document.querySelectorAll('[data-chat-sidebar] [data-scheduled-tasks-entry]').length,
-          };
-        });
-        const { conversaciones, zonaApilada, tareas, artifacts } = medido;
-        const colocados = conversaciones !== null && zonaApilada !== null && tareas !== null && artifacts !== null
-          && zonaApilada.top >= conversaciones.bottom - 1 && tareas.top >= conversaciones.bottom - 1
-          && artifacts.top >= tareas.bottom - 1 && tareas.height > 0 && artifacts.height > 0
-          && tareas.top >= zonaApilada.top - 1 && artifacts.bottom <= zonaApilada.bottom + 1;
-        // «Ver todas» abre la vista de Tareas como pestaña del centro; se cierra con la ✕ de su pestaña y se espera a su desmontaje.
-        await page.locator('[data-tasks-panel] [data-tasks-panel-open-all]').click();
-        await esperarVistaDelCentro(page, 'mage:tareas', '[data-scheduled-tasks]');
-        await cerrarVistaDelCentro(page, 'mage:tareas', '[data-scheduled-tasks]', 'tabs.scheduledTasks.closeLabel');
-        // La lista compacta de Artifacts se vuelve a montar (plegar y desplegar) y lee la lista sembrada.
-        const alternar = page.locator('[data-stacked-toggle="artifacts"]');
-        await alternar.click();
-        await page.locator('[data-artifacts-compact]').waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
-        await alternar.click();
-        await page.locator('[data-artifacts-compact-row="vgCreadoA"]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-        const filaCompacta = (await page.locator('[data-artifacts-compact-row="vgCreadoA"]').textContent())?.includes('vg-artifact-a') === true;
-        await page.screenshot({ path: path.join(runDir, 'paneles-tareas-artifacts.png') });
-        // «Ver todos» abre la vista de Artifacts como pestaña del centro.
-        await page.locator('[data-artifacts-compact] [data-artifacts-open-library]').click();
-        await esperarVistaDelCentro(page, 'mage:artifacts', '[data-artifacts-library]');
-        const ok = colocados && medido.panelTareas === 1 && medido.entradasViejas === 0 && filaCompacta
-          && JSON.stringify(medido.seccionesAbiertas) === '["tasks:true","artifacts:true"]';
-        return { ok, detail: JSON.stringify({ ...medido, colocados, filaCompacta }) };
-      } finally {
-        await restaurarArtifacts(page);
-        await cerrarVistaPorStore(page, 'mage:tareas');
-        await page.locator('[data-scheduled-tasks]').waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
-      }
-    },
-  },
-  {
-    // Tareas y Artifacts son vistas del centro: se abren como pestañas (`mage:tareas`, `mage:artifacts`) al final de la barra
-    // del panel enfocado, con su contenido dentro de `[data-workspace="pane"]` y sin diálogo superpuesto, y se cierran con la ✕
-    // de su pestaña. Con las dos abiertas, cerrar la activa deja la otra y cerrar la última devuelve el foco a la conversación.
-    // Siembra la lista de artifacts (sin red) y no deja nada abierto. No pulsa Enter ni lanza ningún CLI.
-    name: 'Tareas y Artifacts se abren como pestañas del centro y se cierran con su ✕',
-    state: { tabs: 1 },
-    async run(page) {
-      await sembrarArtifacts(page);
+      const caja = (selector) => page.locator(selector).evaluate((n) => {
+        const r = n.getBoundingClientRect();
+        return { w: Math.round(r.width), h: Math.round(r.height) };
+      });
       const medido = {};
       try {
-        const chat = await page.evaluate(() => window.__mageDev.store.getState().activeTabId);
-        await page.evaluate(() => window.__mageDev.store.getState().openScheduledTasks());
-        medido.tareas = await esperarVistaDelCentro(page, 'mage:tareas', '[data-scheduled-tasks]');
-        await page.evaluate(() => window.__mageDev.store.getState().openArtifactsLibrary());
-        medido.artifacts = await esperarVistaDelCentro(page, 'mage:artifacts', '[data-artifacts-library]');
-        medido.tareasTrasAbrirArtifacts = await page.locator('[data-scheduled-tasks]').count();
-        medido.pestanas = await page.locator('[data-workspace="pane"] [role="tab"]').evaluateAll((nodos) => nodos.map((n) => n.getAttribute('data-tab-id')));
-        await cerrarVistaDelCentro(page, 'mage:artifacts', '[data-artifacts-library]', 'tabs.artifactsLibrary.closeLabel');
-        medido.tareasActivaTrasCerrarArtifacts = (await page.locator('[data-tab-id="mage:tareas"]').getAttribute('aria-selected')) === 'true';
-        await cerrarVistaDelCentro(page, 'mage:tareas', '[data-scheduled-tasks]', 'tabs.scheduledTasks.closeLabel');
-        medido.activaTrasCerrar = await page.evaluate(() => window.__mageDev.store.getState().activeTabId);
-        medido.dialogosAlFinal = await page.locator(MODAL).count();
-        const ok = medido.tareas.activa && medido.tareas.enElPanel === 1 && medido.tareas.comoDialogo === 0
-          && medido.artifacts.activa && medido.artifacts.enElPanel === 1 && medido.artifacts.comoDialogo === 0
-          && medido.tareasTrasAbrirArtifacts === 0
-          && JSON.stringify(medido.pestanas.slice(-2)) === '["mage:tareas","mage:artifacts"]'
-          && medido.tareasActivaTrasCerrarArtifacts && medido.activaTrasCerrar === chat && medido.dialogosAlFinal === 0;
+        await page.evaluate(() => window.__mageDev.store.getState().openSettings());
+        await page.locator('[data-wide-dialog="settings"]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        medido.ajustes = await caja('[data-wide-dialog="settings"]');
+        await page.evaluate(() => window.__mageDev.store.getState().closeSettings());
+        await page.locator('[data-wide-dialog="settings"]').waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+        medido.chat = await page.evaluate(() => window.__mageDev.store.getState().activeTabId);
+        medido.botones = await page.locator('[data-tool-button]').evaluateAll((nodos) => nodos.map((n) => n.getAttribute('data-tool-button')));
+        medido.panelesViejos = await page.locator('[data-panel-id="tasks"], [data-panel-id="artifacts"], [data-stacked-panel], [data-tasks-panel], [data-artifacts-compact]').count();
+        const herramientas = [
+          { id: 'scheduledTasks', propio: '[data-scheduled-tasks]', ajeno: '[data-artifacts-library]', lista: '[data-scheduled-banner]' },
+          { id: 'artifacts', propio: '[data-artifacts-library]', ajeno: '[data-scheduled-tasks]', lista: '[data-artifact-card]' },
+        ];
+        for (const herramienta of herramientas) {
+          const boton = page.locator(`[data-tool-button="${herramienta.id}"]`);
+          await boton.click();
+          const ventana = await esperarVentana(page, herramienta.propio);
+          await ventana.locator(herramienta.lista).first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+          await page.screenshot({ path: path.join(runDir, `ventana-${herramienta.id}.png`) });
+          const m = {
+            ventanas: await page.locator(MODAL).count(),
+            nombre: await ventana.getAttribute('data-wide-dialog'),
+            propio: await ventana.locator(herramienta.propio).count(),
+            ajeno: await page.locator(herramienta.ajeno).count(),
+            enElCentro: await page.locator(`[data-workspace="pane"] ${herramienta.propio}`).count(),
+            caja: await caja(`[data-wide-dialog="${herramienta.id}"]`),
+            pestanas: await page.locator('[data-workspace="pane"] [role="tab"]').evaluateAll((nodos) => nodos.map((n) => n.getAttribute('data-tab-id'))),
+          };
+          for (let pulsacion = 0; pulsacion < 30; pulsacion += 1) await page.keyboard.press('Tab');
+          m.focoDentro = await ventana.evaluate((n) => n.contains(document.activeElement));
+          await page.keyboard.press('Escape');
+          await page.locator(herramienta.propio).first().waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+          m.focoEnElBoton = await boton.evaluate((n) => n === document.activeElement);
+          medido[herramienta.id] = m;
+        }
+        medido.activaAlFinal = await page.evaluate(() => window.__mageDev.store.getState().activeTabId);
+        medido.ventanasAlFinal = await page.locator(MODAL).count();
+        const cuadra = (id) => {
+          const m = medido[id];
+          return m.ventanas === 1 && m.nombre === id && m.propio === 1 && m.ajeno === 0 && m.enElCentro === 0
+            && m.caja.w === medido.ajustes.w && m.caja.h === medido.ajustes.h
+            && !m.pestanas.some((tabId) => tabId === 'mage:tareas' || tabId === 'mage:artifacts') && m.focoDentro && m.focoEnElBoton;
+        };
+        const ok = JSON.stringify(medido.botones) === '["scheduledTasks","artifacts"]' && medido.panelesViejos === 0
+          && cuadra('scheduledTasks') && cuadra('artifacts') && medido.activaAlFinal === medido.chat && medido.ventanasAlFinal === 0;
         return { ok, detail: JSON.stringify(medido) };
       } finally {
         await restaurarArtifacts(page);
-        await cerrarVistaPorStore(page, 'mage:tareas');
+        await cerrarVentanaPorStore(page);
       }
     },
   },
   {
-    // Las vistas del centro conservan lo que el usuario eligió al cambiar de pestaña (el panel se desmonta y se vuelve a montar):
-    // el filtro «Tuyos» de Artifacts, la búsqueda de Tareas y el periodo de Cuentas y consumo. Cerrar la vista con su ✕ lo
-    // olvida y al reabrirla vuelve al estado de serie. Siembra la lista de artifacts (sin red) y no deja nada abierto.
-    name: 'Las vistas del centro conservan sus filtros al cambiar de pestaña y los olvidan al cerrarse',
+    // Las ventanas de Artifacts y de Tareas conservan lo elegido mientras la app esté abierta: cerrarlas y reabrirlas deja el
+    // filtro «Tuyos» y la búsqueda. La vista del centro «Cuentas y consumo» conserva el periodo al cambiar de pestaña (el panel
+    // se desmonta y se vuelve a montar) y lo olvida al cerrarse con su ✕. Siembra la lista de artifacts (sin red) y no deja
+    // nada abierto.
+    name: 'Las herramientas conservan sus filtros al cerrar y reabrir; la vista del centro los olvida al cerrarse',
     state: { tabs: 1 },
     async run(page) {
       await sembrarArtifacts(page);
@@ -18702,27 +18785,27 @@ const CHECKS = [
         await page.evaluate(abrir);
         await page.locator(selector).first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
       };
+      const reabrir = async (abrir, contenido) => {
+        await cerrarVentana(page, contenido);
+        await page.evaluate(abrir);
+        await esperarVentana(page, contenido);
+      };
       try {
         await page.evaluate(() => window.__mageDev.store.getState().openArtifactsLibrary());
         await page.locator('[data-artifacts-library] [data-artifact-card]').first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        medido.artifactsAlAbrir = await page.locator('[data-artifacts-library] [data-artifact-card]').count();
         await page.locator('[data-artifacts-library] [data-artifacts-filter="rel"][data-artifacts-filter-value="mine"]').click();
         await pulsado('mine').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-        await volver(() => window.__mageDev.store.getState().openArtifactsLibrary(), '[data-artifacts-library]');
+        await reabrir(() => window.__mageDev.store.getState().openArtifactsLibrary(), '[data-artifacts-library]');
         await pulsado('mine').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-        medido.artifactsTrasVolver = await page.locator('[data-artifacts-library] [data-artifact-card]').count();
-        await cerrarVistaDelCentro(page, 'mage:artifacts', '[data-artifacts-library]', 'tabs.artifactsLibrary.closeLabel');
-        await page.evaluate(() => window.__mageDev.store.getState().openArtifactsLibrary());
-        await pulsado('all').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
         medido.artifactsTrasReabrir = await page.locator('[data-artifacts-library] [data-artifact-card]').count();
+        await cerrarVentana(page, '[data-artifacts-library]');
 
         await page.evaluate(() => window.__mageDev.store.getState().openScheduledTasks());
         await page.locator('[data-scheduled-tasks] [data-scheduled-search]').fill('vg-busqueda');
-        await volver(() => window.__mageDev.store.getState().openScheduledTasks(), '[data-scheduled-tasks]');
-        medido.busquedaTrasVolver = await page.locator('[data-scheduled-search]').inputValue();
-        await cerrarVistaDelCentro(page, 'mage:tareas', '[data-scheduled-tasks]', 'tabs.scheduledTasks.closeLabel');
-        await page.evaluate(() => window.__mageDev.store.getState().openScheduledTasks());
-        await page.locator('[data-scheduled-tasks]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        await reabrir(() => window.__mageDev.store.getState().openScheduledTasks(), '[data-scheduled-tasks]');
         medido.busquedaTrasReabrir = await page.locator('[data-scheduled-search]').inputValue();
+        await cerrarVentana(page, '[data-scheduled-tasks]');
 
         await page.evaluate(() => window.__mageDev.store.getState().openAccountsUsage());
         const periodos = page.locator('[data-accounts-usage] [role="radio"]');
@@ -18739,27 +18822,25 @@ const CHECKS = [
         medido.periodoTrasReabrir = await page.locator('[data-accounts-usage] [role="radio"]').first().getAttribute('aria-checked');
         medido.cuentaTrasReabrir = await cuentaElegida.getAttribute('data-accounts-tab');
 
-        const ok = medido.artifactsTrasVolver === 3 && medido.artifactsTrasReabrir === 5
-          && medido.busquedaTrasVolver === 'vg-busqueda' && medido.busquedaTrasReabrir === ''
+        const ok = medido.artifactsAlAbrir === 5 && medido.artifactsTrasReabrir === 3 && medido.busquedaTrasReabrir === 'vg-busqueda'
           && medido.periodoTrasVolver === 'true' && medido.periodoTrasReabrir === 'false'
           && medido.cuentaTrasVolver === true && medido.cuentaTrasReabrir === 'all';
         return { ok, detail: JSON.stringify(medido) };
       } finally {
         await restaurarArtifacts(page);
-        await cerrarVistaPorStore(page, 'mage:tareas');
+        await cerrarVentanaPorStore(page);
         await cerrarVistaPorStore(page, 'mage:consumo');
       }
     },
   },
   {
-    // La entrada del lateral abre la pantalla «Tareas programadas»; «Nueva tarea» abre el diálogo modal; sin
-    // carpeta no deja guardar (el selector nativo no se puede pulsar desde CDP) y Escape cierra SOLO el diálogo. Quien abre
-    // un diálogo lo cierra y se espera a su desmontaje.
+    // El botón de la barra izquierda abre la ventana «Tareas programadas»; «Nueva tarea» abre el diálogo de tarea encima;
+    // sin carpeta no deja guardar (el selector nativo no se puede pulsar desde CDP) y Escape cierra SOLO el diálogo de tarea,
+    // no la ventana. Quien abre un diálogo lo cierra y se espera a su desmontaje.
     name: 'R: Tareas programadas: Nueva tarea no deja guardar sin carpeta y Escape solo cierra el diálogo',
-    state: { panel: 'tasks' },
     async run(page) {
-      const entrada = page.locator('[data-tasks-panel] [data-tasks-panel-open-all]');
-      if (await entrada.count() !== 1) return { ok: false, detail: `botones «Ver todas» del panel de tareas: ${await entrada.count()} (se esperaba 1)` };
+      const entrada = page.locator('[data-tool-button="scheduledTasks"]');
+      if (await entrada.count() !== 1) return { ok: false, detail: `botones de Tareas programadas en la barra: ${await entrada.count()} (se esperaba 1)` };
       await entrada.click();
       const pantalla = page.locator('[data-scheduled-tasks]');
       await pantalla.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
@@ -18776,7 +18857,7 @@ const CHECKS = [
         await page.keyboard.press('Escape');
         await page.locator('[data-task-goal]').first().waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
         const pantallaSigue = await pantalla.count();
-        await cerrarVistaDelCentro(page, 'mage:tareas', '[data-scheduled-tasks]', 'tabs.scheduledTasks.closeLabel');
+        await cerrarVentana(page, '[data-scheduled-tasks]');
         const ok = deshabilitado && botones === 1 && textoBoton === ui('tasks.dialog.save') && pantallaSigue === 1;
         return { ok, detail: JSON.stringify({ empezarDeshabilitadoSinCarpeta: deshabilitado, botonesEmpezar: botones, textoBoton, pantallaSigueTrasEscape: pantallaSigue }) };
       } finally {
@@ -18785,7 +18866,7 @@ const CHECKS = [
           await page.keyboard.press('Escape');
           await page.locator('[data-task-goal]').first().waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
         }
-        await cerrarVistaPorStore(page, 'mage:tareas');
+        await cerrarVentanaPorStore(page);
         await pantalla.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
       }
     },
@@ -18839,7 +18920,7 @@ const CHECKS = [
         return { ok, detail: JSON.stringify({ estados, fase, tareasAntes: antes.length, tareasConLaSembrada: listada.length, filasTrasQuitar, tareasDespues: despues.length }) };
       } finally {
         if (taskId !== null) await page.evaluate((id) => window.mage.removeTask(id), taskId);
-        await cerrarVistaPorStore(page, 'mage:tareas');
+        await cerrarVentanaPorStore(page);
         fs.rmSync(raiz, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
       }
     },
@@ -18849,7 +18930,6 @@ const CHECKS = [
     // pulsa Enter y no lanza ningún CLI. El menú ⋯ se cierra con Escape y la pantalla sigue abierta (decisión 13-11: el
     // Escape es del menú mientras esté abierto, `useDialogA11y`). Escribe un SKILL.md en el HOME de PRUEBA: nunca contra el HOME real.
     name: 'Tareas programadas: pantalla, programar, activar, buscar, duplicar, eliminar, Mantener activo y De Claude Desktop',
-    state: { panel: 'tasks' },
     async run(page, { userDataDir, runDir }) {
       const cuenta = await page.evaluate(() => {
         const state = window.__mageDev.store.getState();
@@ -18879,7 +18959,7 @@ const CHECKS = [
           schedule: await page.evaluate(() => ({ kind: 'weekly', weekday: (new Date().getDay() + 3) % 7, time: { hour: 10, minute: 0 }, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone })),
         });
         await page.evaluate(() => window.__mageDev.taskStore.getState().load());
-        await page.locator('[data-tasks-panel] [data-tasks-panel-open-all]').click();
+        await page.locator('[data-tool-button="scheduledTasks"]').click();
         await page.locator('[data-scheduled-tasks]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
         await tarjeta(creada.id).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
         medido.nextRun = await tarjeta(creada.id).getAttribute('data-next-run');
@@ -18952,7 +19032,7 @@ const CHECKS = [
         const idsDespues = (await page.evaluate(() => window.mage.listTasks())).map((task) => task.id);
         const eliminarOk = JSON.stringify(idsDespues) === JSON.stringify(idsAntes);
         // Paso 8 — cerrar.
-        await cerrarVistaDelCentro(page, 'mage:tareas', '[data-scheduled-tasks]', 'tabs.scheduledTasks.closeLabel');
+        await cerrarVentana(page, '[data-scheduled-tasks]');
         const desktopOk = medido.desktop.descripcion && medido.desktop.prompt && medido.desktop.gestionada === 1 && medido.desktop.interruptores === 0 && medido.desktop.avisos === 0;
         // La siembra del historial es informativa si no se sostiene ni con el reintento (no cuenta para `ok`).
         const corridaOk = medido.desktop.corridas === 1 || medido.historialNoSembrado === true;
@@ -18968,7 +19048,7 @@ const CHECKS = [
           const state = window.__mageDev.store.getState();
           state.setScheduledTasksKeepAwake(false);
         });
-        await cerrarVistaPorStore(page, 'mage:tareas');
+        await cerrarVentanaPorStore(page);
         await page.evaluate(() => window.__mageDev.taskStore.getState().load());
       }
     },
@@ -19395,7 +19475,7 @@ const CHECKS = [
           await page.evaluate(() => window.__mageDev.store.getState().openScheduledTasks());
           await page.locator(`[data-scheduled-card="${taskId}"]`).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
           const tareas = await textFitProblems(page, '[data-scheduled-tasks]');
-          await cerrarVistaPorStore(page, 'mage:tareas');
+          await cerrarVentanaPorStore(page);
           await page.locator('[data-scheduled-tasks]').waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
           projectCreated = true;
           await page.evaluate(async ({ id, name, title, cwd }) => {
@@ -20998,7 +21078,7 @@ async function clickContinueIn(page, { sessionId, target, provider }) {
 async function measureProviderHistory(page, { home, sessionId, title, provider }) {
   await refreshAccountsUntil(page, home);
   await page.evaluate((id) => window.__mageDev.store.getState().setActiveAccount(id), home);
-  // La fila puede quedar plegada o tras el tope de su sección; con el buscador activo se enseña todo, así que se busca primero.
+  // La fila puede quedar plegada o en otra página; con el buscador activo todo se despliega y casi nada casa, así que se busca primero.
   const search = page.getByRole('textbox', { name: ui('menu.action.sidebarFocusSearch'), exact: true });
   await search.fill(title);
   await page.locator(`[data-history-session="${sessionId}"]`).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
@@ -22244,6 +22324,29 @@ async function appendQ10LiveBlock(page) {
 const SIDEBAR_PROJECT = { id: 'vg-q02-proyecto-a', key: 'p:vg-q02-proyecto-a' };
 const SIDEBAR_PROJECT_HEADER = `[data-project-key="${SIDEBAR_PROJECT.key}"]`;
 
+// Posición del paginador del lateral («n/N»), o null si no hay paginador (una sola página).
+function posicionDelLateral(page) {
+  return page.evaluate(() => document.querySelector('[data-chat-sidebar] [data-pager-position]')?.getAttribute('data-pager-position') ?? null);
+}
+
+// Pulsa «Anterior» o «Siguiente» del lateral y espera a que cambie la posición.
+async function pasarPaginaDelLateral(page, cual) {
+  const antes = await posicionDelLateral(page);
+  await page.locator(`[data-chat-sidebar] [data-pager="${cual}"]`).click();
+  await page.waitForFunction((previa) => document.querySelector('[data-chat-sidebar] [data-pager-position]')?.getAttribute('data-pager-position') !== previa, antes, { timeout: CONFIG.actionTimeoutMs });
+}
+
+// Recorre todas las páginas del lateral desde la primera y devuelve lo que mide `medir` (en la página) en cada una.
+async function recorrerPaginasDelLateral(page, medir) {
+  while ((await page.locator('[data-chat-sidebar] [data-pager="previous"]:not([disabled])').count()) > 0) await pasarPaginaDelLateral(page, 'previous');
+  const medidas = [await page.evaluate(medir)];
+  while ((await page.locator('[data-chat-sidebar] [data-pager="next"]:not([disabled])').count()) > 0) {
+    await pasarPaginaDelLateral(page, 'next');
+    medidas.push(await page.evaluate(medir));
+  }
+  return medidas;
+}
+
 async function seedSidebar(page) {
   const previo = await page.evaluate(() => {
     const s = window.__mageDev.store.getState();
@@ -22777,22 +22880,27 @@ async function restaurarArtifacts(page) {
     delete window.__vgViewerCalls;
     delete window.__vgThumbCalls;
   });
-  await cerrarVistaPorStore(page, 'mage:artifacts');
+  await cerrarVentanaPorStore(page);
   await page.locator('[data-artifacts-library]').waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
 }
 
-// Tareas y Artifacts son vistas del centro: pestañas `mage:tareas` / `mage:artifacts` con su panel dentro del espacio de
-// trabajo. Espera la pestaña ACTIVA y su panel dentro de `[data-workspace="pane"]`; devuelve cuántos paneles hay y si
-// alguno es un diálogo (debe ser 0).
-async function esperarVistaDelCentro(page, tabId, panelSelector) {
-  const pestana = page.locator(`[data-tab-id="${tabId}"]`);
-  await pestana.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-  await page.locator(`[data-workspace="pane"] ${panelSelector}`).first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-  return {
-    activa: (await pestana.getAttribute('aria-selected')) === 'true',
-    enElPanel: await page.locator(`[data-workspace="pane"] ${panelSelector}`).count(),
-    comoDialogo: await page.locator(`${panelSelector}[role="dialog"], ${panelSelector}[aria-modal]`).count(),
-  };
+// Tareas programadas y Artifacts se abren cada una en su ventana emergente, como Ajustes. Espera la ventana modal que
+// contiene `contenido` y la devuelve.
+async function esperarVentana(page, contenido) {
+  const ventana = page.locator(MODAL).filter({ has: page.locator(contenido) });
+  await ventana.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+  return ventana;
+}
+
+// Cierra la ventana de una herramienta con su ✕ y espera al desmontaje de su contenido.
+async function cerrarVentana(page, contenido) {
+  await page.locator(MODAL).filter({ has: page.locator(contenido) }).locator('[data-wide-dialog-close]').click();
+  await page.locator(contenido).first().waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+}
+
+// Para los `finally`: cierra por el store la ventana de herramienta que haya abierta (ninguna abierta no es un caso).
+async function cerrarVentanaPorStore(page) {
+  await page.evaluate(() => window.__mageDev.store.getState().closeToolDialog());
 }
 
 // Cierra una vista del centro con la ✕ de su pestaña y espera a que se desmonten su panel y su pestaña.
@@ -22931,8 +23039,8 @@ function galeriaArtifactsCorrecta({ inicial, miniaturasPedidas, filtros, cerrada
   );
 }
 
-// Abre la vista, mide la galería sembrada (tarjetas, recuento, miniaturas) y cada filtro (Tuyos, Compartido contigo, una
-// cuenta y Design), la captura y la cierra con la ✕ de su pestaña (espera al desmontaje).
+// Abre la ventana, mide la galería sembrada (tarjetas, recuento, miniaturas) y cada filtro (Tuyos, Compartido contigo, una
+// cuenta y Design), la captura y la cierra con su ✕ (espera al desmontaje).
 async function medirPantallaArtifacts(page, runDir) {
   await page.evaluate(() => window.__mageDev.store.getState().openArtifactsLibrary());
   await page.locator('[data-artifacts-library] [data-artifact-card]').nth(4).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
@@ -22947,7 +23055,7 @@ async function medirPantallaArtifacts(page, runDir) {
     cuenta: await medirFiltroArtifacts(page, 'account', 'vg-cuenta-a'),
     design: await medirFiltroArtifacts(page, 'type', 'Design'),
   };
-  await cerrarVistaDelCentro(page, 'mage:artifacts', '[data-artifacts-library]', 'tabs.artifactsLibrary.closeLabel');
+  await cerrarVentana(page, '[data-artifacts-library]');
   return { inicial, miniaturasPedidas, filtros, cerrada: true };
 }
 
