@@ -26,24 +26,29 @@ const TURN_TIMEOUT_MS = 90_000;
 const WIN = process.platform === 'win32';
 const onlyTools = process.argv.includes('--tools');
 
+// El empaquetado va antes de crear las demás carpetas: si falla, solo hay que borrar la suya.
 const workdir = mkdtempSync(join(tmpdir(), 'mage-codex-always-'));
+const bundle = join(workdir, 'mage.mjs');
+try {
+  await esbuild.build({
+    stdin: {
+      contents: `export { CodexAdapter } from './src/main/engine/codexAdapter.ts'; export * from './src/shared/alwaysRules.ts'; export { realPathOfMaybeMissing } from './src/main/os/pathUtils.ts';`,
+      resolveDir: repo,
+      loader: 'ts',
+    },
+    bundle: true, format: 'esm', platform: 'node', outfile: bundle, alias: { '@shared': join(repo, 'src', 'shared') }, external: ['node:*', 'electron'], logLevel: 'error',
+    plugins: [linguiCatalogPlugin(repo)],
+  });
+} catch (error) {
+  rmSync(workdir, { recursive: true, force: true });
+  throw error;
+}
+const mage = await import(pathToFileURL(bundle).href);
 const home = mkdtempSync(join(tmpdir(), 'mage-codex-always-home-'));
 const cwd = realpathSync.native(mkdtempSync(join(tmpdir(), 'mage-codex-always-cwd-')));
 const outside = realpathSync.native(mkdtempSync(join(tmpdir(), 'mage-codex-always-fuera-')));
 const guard = await startEgressGuard();
 guard.cleanOnTrip(workdir, home, cwd, outside);
-
-const bundle = join(workdir, 'mage.mjs');
-await esbuild.build({
-  stdin: {
-    contents: `export { CodexAdapter } from './src/main/engine/codexAdapter.ts'; export * from './src/shared/alwaysRules.ts'; export { realPathOfMaybeMissing } from './src/main/os/pathUtils.ts';`,
-    resolveDir: repo,
-    loader: 'ts',
-  },
-  bundle: true, format: 'esm', platform: 'node', outfile: bundle, alias: { '@shared': join(repo, 'src', 'shared') }, external: ['node:*', 'electron'], logLevel: 'error',
-  plugins: [linguiCatalogPlugin(repo)],
-});
-const mage = await import(pathToFileURL(bundle).href);
 
 // --- Modelo falso -------------------------------------------------------------------------------------------------
 
