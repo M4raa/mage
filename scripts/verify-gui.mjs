@@ -16484,52 +16484,58 @@ const CHECKS = [
         }
         return (await enDisco(clave)).includes(id);
       };
-      const ordenProyectos = () => page.evaluate(() => [...document.querySelectorAll('[data-sidebar-group="project"]')].map((n) => n.getAttribute('data-chat-project')));
+      // El lateral pagina: el orden se lee en todas sus páginas y antes de pulsar se pasa a la página que pinta lo pulsado.
+      const ordenProyectos = () => sidebarProjectOrder(page);
+      const mostrar = (selector) => showSidebarPageWith(page, selector);
+      const esperarPintado = (selector) => waitSidebarMeasure(page, () => mostrar(selector), Boolean);
+      const filaSelector = '[data-history-session="vg-q02-p1"]';
+      const cabeceraBSelector = `[data-project-key="${otroProyecto.key}"]`;
       try {
         await page.evaluate((proyecto) => {
           const store = window.__mageDev.store;
           store.setState((s) => ({ settings: { ...s.settings, pinnedConversations: [], pinnedProjects: [], projectOrder: [], chatProjects: [...s.settings.chatProjects, { id: proyecto.id, name: 'proyecto-b', instructions: '', cwd: null, sessionIds: [] }] } }));
         }, otroProyecto);
+        const lateral = await page.evaluate(sidebarPagingState);
         const cabeceraA = page.locator(SIDEBAR_PROJECT_HEADER);
+        await mostrar(SIDEBAR_PROJECT_HEADER);
         await cabeceraA.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
         if ((await cabeceraA.getAttribute('aria-expanded')) !== 'true') await cabeceraA.click();
-        const cabeceraB = page.locator(`[data-project-key="${otroProyecto.key}"]`);
-        await cabeceraB.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-        const antes = await ordenProyectos();
+        const cabeceraB = page.locator(cabeceraBSelector);
+        const antes = await waitSidebarMeasure(page, ordenProyectos, (orden) => orden.includes(otroProyecto.id));
 
         // Conversación: clic derecho → «Fijar» → sale en «Fijadas»; clic derecho → «Quitar de fijadas» → vuelve a su proyecto.
-        const fila = page.locator('[data-history-session="vg-q02-p1"]');
-        await fila.click({ button: 'right' });
+        await mostrar(filaSelector);
+        await page.locator(filaSelector).click({ button: 'right' });
         await page.getByRole('menuitem', { name: ui('sidebar.contextMenu.pin') }).click();
-        await page.locator('[data-sidebar-group="pinned"] [data-history-session="vg-q02-p1"]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const conversacionFijada = await esperarPintado(`[data-sidebar-group="pinned"] ${filaSelector}`);
         const conversacionEnDisco = await esperarDisco('pinnedConversations', 'vg-q02-p1', true);
-        await page.locator('[data-history-session="vg-q02-p1"]').click({ button: 'right' });
+        await page.locator(filaSelector).click({ button: 'right' });
         await page.getByRole('menuitem', { name: ui('sidebar.contextMenu.unpin') }).click();
-        await page.locator('[data-sidebar-group="project"] [data-history-session="vg-q02-p1"]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const conversacionDevuelta = await esperarPintado(`[data-sidebar-group="project"] ${filaSelector}`);
         const conversacionDesfijadaEnDisco = !(await esperarDisco('pinnedConversations', 'vg-q02-p1', false));
 
         // Proyecto: clic derecho en su cabecera → «Fijar» → sube arriba y lleva su chincheta; «Quitar de fijadas» lo devuelve.
+        await mostrar(cabeceraBSelector);
         await cabeceraB.click({ button: 'right' });
         await page.locator('[data-project-menu="pin"]').click();
-        await page.waitForFunction((id) => document.querySelector('[data-sidebar-group="project"]')?.getAttribute('data-chat-project') === id, otroProyecto.id, { timeout: CONFIG.actionTimeoutMs });
-        const fijado = await ordenProyectos();
+        const fijado = await waitSidebarMeasure(page, ordenProyectos, (orden) => orden[0] === otroProyecto.id);
+        await mostrar(cabeceraBSelector);
         const chincheta = await page.locator(`[data-chat-project="${otroProyecto.id}"] [data-project-pinned]`).count();
         const proyectoEnDisco = await esperarDisco('pinnedProjects', otroProyecto.id, true);
         await cabeceraB.click({ button: 'right' });
         const textoDesfijar = (await page.locator('[data-project-menu="pin"]').innerText()).trim();
         await page.locator('[data-project-menu="pin"]').click();
-        await page.waitForFunction((id) => document.querySelector('[data-sidebar-group="project"]')?.getAttribute('data-chat-project') !== id, otroProyecto.id, { timeout: CONFIG.actionTimeoutMs });
-        const desfijado = await ordenProyectos();
-        const sinChincheta = await page.locator('[data-project-pinned]').count();
+        const desfijado = await waitSidebarMeasure(page, ordenProyectos, (orden) => orden[0] !== otroProyecto.id);
+        const sinChincheta = (await recorrerPaginasDelLateral(page, () => document.querySelectorAll('[data-project-pinned]').length)).reduce((suma, n) => suma + n, 0);
         const proyectoDesfijadoEnDisco = !(await esperarDisco('pinnedProjects', otroProyecto.id, false));
 
         const ok =
           antes[0] === SIDEBAR_PROJECT.id && antes.includes(otroProyecto.id) &&
-          conversacionEnDisco && conversacionDesfijadaEnDisco &&
+          conversacionFijada && conversacionEnDisco && conversacionDevuelta && conversacionDesfijadaEnDisco &&
           fijado[0] === otroProyecto.id && chincheta === 1 && proyectoEnDisco &&
           textoDesfijar === ui('sidebar.contextMenu.unpin') &&
           desfijado.join(',') === antes.join(',') && sinChincheta === 0 && proyectoDesfijadoEnDisco;
-        return { ok, detail: JSON.stringify({ antes, fijado, desfijado, chincheta, sinChincheta, conversacionEnDisco, conversacionDesfijadaEnDisco, proyectoEnDisco, proyectoDesfijadoEnDisco, textoDesfijar }) };
+        return { ok, detail: JSON.stringify({ lateral, antes, fijado, desfijado, chincheta, sinChincheta, conversacionFijada, conversacionEnDisco, conversacionDevuelta, conversacionDesfijadaEnDisco, proyectoEnDisco, proyectoDesfijadoEnDisco, textoDesfijar }) };
       } finally {
         await restoreSidebar(page, previo);
       }
@@ -22376,12 +22382,7 @@ async function pinProjectFromSidebar(page, projectId) {
   await showActiveTabSidebarPage(page);
   await cabecera.click({ button: 'right' });
   await page.locator('[data-project-menu="pin"]').click();
-  const plazo = Date.now() + CONFIG.actionTimeoutMs;
-  medido.despues = await sidebarProjectOrder(page);
-  while (medido.despues[0] !== projectId && Date.now() < plazo) {
-    await page.waitForTimeout(CONFIG.settleMs);
-    medido.despues = await sidebarProjectOrder(page);
-  }
+  medido.despues = await waitSidebarMeasure(page, () => sidebarProjectOrder(page), (orden) => orden[0] === projectId);
   await showActiveTabSidebarPage(page);
   medido.chincheta = await page.locator(`[data-chat-project="${projectId}"] [data-project-pinned]`).count();
   medido.enDisco = await enDisco();
@@ -22401,10 +22402,29 @@ async function sidebarProjectOrder(page) {
 
 // Vuelve a la página del lateral que pinta la fila de la pestaña activa (la que enseña el lateral por sí solo).
 async function showActiveTabSidebarPage(page) {
-  const pintada = () => page.evaluate(() => document.querySelector(`[data-chat-sidebar] [data-sidebar-tab="${window.__mageDev.store.getState().activeTabId}"]`) !== null);
+  const activa = await page.evaluate(() => window.__mageDev.store.getState().activeTabId);
+  return showSidebarPageWith(page, `[data-sidebar-tab="${activa}"]`);
+}
+
+// Pasa a la página del lateral que pinta `selector` (primero hacia atrás, luego hacia delante); dice si lo encontró.
+async function showSidebarPageWith(page, selector) {
+  const pintado = () => page.evaluate((s) => document.querySelector(`[data-chat-sidebar] ${s}`) !== null, selector);
   for (const cual of ['previous', 'next']) {
-    while (!(await pintada()) && (await page.locator(`[data-chat-sidebar] [data-pager="${cual}"]:not([disabled])`).count()) > 0) await pasarPaginaDelLateral(page, cual);
+    while (!(await pintado()) && (await page.locator(`[data-chat-sidebar] [data-pager="${cual}"]:not([disabled])`).count()) > 0) await pasarPaginaDelLateral(page, cual);
   }
+  return pintado();
+}
+
+// Repite `medir` (que puede recorrer el lateral) hasta que `cumple` acepte la medida o se agote el tope de las acciones;
+// devuelve la última medida, para el informe.
+async function waitSidebarMeasure(page, medir, cumple) {
+  const plazo = Date.now() + CONFIG.actionTimeoutMs;
+  let medida = await medir();
+  while (!cumple(medida) && Date.now() < plazo) {
+    await page.waitForTimeout(CONFIG.settleMs);
+    medida = await medir();
+  }
+  return medida;
 }
 
 // Página del lateral, búsqueda escrita y proyectos pintados en la página, en orden. Se evalúa en la página.
