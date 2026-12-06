@@ -160,10 +160,10 @@ const RETIRED_NAMES: readonly RetiredName[] = [
   { pattern: /Plugins y MCP\b/, today: 'Plugins y MCP y conectores (dos secciones)' },
   { pattern: DIALOG_CALLED_CONFIGURATION, today: 'Ajustes' },
 ];
-
 const SOURCE_FILE = /\.(ts|tsx|mjs|cjs|js)$/;
 const DOCUMENT_FILE = /\.md$/;
 const CATALOG_DIR = join('shared', 'i18n', 'catalogs');
+const CONTEXT_CATALOG = join(SRC_ROOT, CATALOG_DIR, 'context.json');
 
 function listFiles(dir: string, accepts: RegExp): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
@@ -204,6 +204,15 @@ describe('nombres de la interfaz que ya no existen', () => {
 
   it('scripts_comentariosYNombresDeComprobacion_nombresRetirados_noSeCitan', () => {
     expect(findRetiredNames(listFiles(join(REPO_ROOT, 'scripts'), SOURCE_FILE))).toEqual([]);
+  });
+
+  it('contexto_notasParaTraductores_nombresRetirados_noSeCitan', () => {
+    const context: Record<string, { description?: string }> = JSON.parse(readFileSync(CONTEXT_CATALOG, 'utf8'));
+    const stale = Object.entries(context).flatMap(([key, { description = '' }]) =>
+      RETIRED_NAMES.filter(({ pattern }) => pattern.test(description)).map(({ today }) => `${key} → ${today}`),
+    );
+
+    expect(stale).toEqual([]);
   });
 });
 
