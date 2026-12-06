@@ -5,7 +5,8 @@ import { useWorkbenchStore } from '../workbenchStore';
 import { probeErrorText, providerOptions } from '../models';
 import { isMacPlatform } from '../keybindings/platform';
 import { useDialogA11y } from '../a11y/useDialogA11y';
-import { essentialShortcuts, installCommandFor, shouldShowOnboarding, stepAfter, stepBefore, type OnboardingStep } from '../onboarding';
+import { essentialShortcuts, installCommandFor, ONBOARDING_STEPS, shouldShowOnboarding, stepAfter, stepBefore, type OnboardingStep } from '../onboarding';
+import { Dropdown } from './Dropdown';
 import { Icon } from './Icon';
 import { useT } from '../../i18n/uiLanguage';
 import type { MessageKey } from '@shared/i18n/messageKeys.generated';
@@ -32,17 +33,22 @@ const THEME_LABELS = {
   dark: 'dialogs.onboarding.themeDark',
 } as const satisfies Readonly<Record<ThemePreference, MessageKey>>;
 
+// El paso vive en `OnboardingDialog`, que solo está montado mientras el asistente se enseña: cada apertura (la del
+// primer arranque, la de una versión nueva y «Volver a verlo») parte de un estado nuevo, en el primer paso. Con el
+// estado aquí, el componente (siempre montado en `App`) recordaría el paso en que se cerró.
 export function OnboardingWizard(): React.JSX.Element | null {
+  const showing = useWorkbenchStore((s) => shouldShowOnboarding(s.settings));
+  return showing ? <OnboardingDialog /> : null;
+}
+
+function OnboardingDialog(): React.JSX.Element {
   const t = useT();
-  const settings = useWorkbenchStore((s) => s.settings);
   const setOnboardingCompleted = useWorkbenchStore((s) => s.setOnboardingCompleted);
-  const [step, setStep] = useState<OnboardingStep>('engine');
+  const [step, setStep] = useState<OnboardingStep>(ONBOARDING_STEPS[0]);
   // El asistente no se cierra con Escape ni pulsando fuera: es la unica pantalla donde se explica que
   // hace falta el CLI, y cerrarla sin querer deja a alguien con una app que "no responde". Se sale por
   // el boton, que es lo que marca el ajuste. `useDialogA11y` sigue dando trampa de foco y foco inicial.
   const dialogRef = useDialogA11y({ onClose: () => undefined });
-
-  if (!shouldShowOnboarding(settings)) return null;
 
   const finish = (): void => setOnboardingCompleted(true);
   const next = (): void => {
@@ -67,7 +73,7 @@ export function OnboardingWizard(): React.JSX.Element | null {
             {t(TITLES[step])}
           </div>
           <div className="ml-auto flex items-center gap-[5px]" aria-hidden="true">
-            {(['engine', 'appearance', 'shortcuts'] as const).map((candidate) => (
+            {ONBOARDING_STEPS.map((candidate) => (
               <span
                 key={candidate}
                 className={`h-[5px] w-[5px] rounded-full ${candidate === step ? 'bg-mg-focus' : 'bg-mg-border-ctrl'}`}
@@ -118,27 +124,17 @@ function EngineStep(): React.JSX.Element {
   const accounts = useWorkbenchStore((s) => s.accounts);
   const { probe, recheck } = useProviderProbe(defaultProvider);
   const installCommand = installCommandFor(defaultProvider);
-  const options = providerOptions(customProviders);
+  const options = providerOptions(customProviders).map((option) => ({ value: option.id, label: option.label }));
 
   return (
     <>
       <p className="text-ui-lg leading-[1.55] text-mg-sec">
         {t('dialogs.onboarding.engineIntroStart')} <b>{t('dialogs.onboarding.engineIntroEmphasis')}</b> {t('dialogs.onboarding.engineIntroEnd')}
       </p>
-      <label className="flex flex-col gap-[4px] text-ui-md text-mg-body2">
-        {t('dialogs.onboarding.defaultProvider')}
-        <select
-          value={defaultProvider}
-          onChange={(e) => setDefaultProvider(e.target.value)}
-          className="rounded-mg-ctl border border-mg-border-ctrl bg-mg-block p-[6px_8px] text-ui-lg text-mg-body"
-        >
-          {options.map((option) => (
-            <option key={option.id} value={option.id}>
-              {option.label}
-            </option>
-          ))}
-        </select>
-      </label>
+      <div className="flex items-center justify-between gap-[12px] text-ui-md text-mg-body2">
+        <span>{t('dialogs.onboarding.defaultProvider')}</span>
+        <Dropdown value={defaultProvider} options={options} onChange={setDefaultProvider} ariaLabel={t('dialogs.onboarding.defaultProvider')} triggerClassName="text-ui-lg" />
+      </div>
 
       <div className="rounded-mg-ctl border border-mg-border-subtle bg-mg-block p-[10px_12px]" data-onboarding="engine-status">
         {probe === null ? (

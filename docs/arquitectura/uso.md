@@ -99,6 +99,7 @@ Histórico             ── UsageHistoryService.history ─► transcripciones
 - El día es el día **local** del usuario (desfase en minutos); internamente todo lo demás es UTC. Una cuenta que el índice nombra pero que ya no existe cuenta como «sin atribuir».
 - La foto diaria de ventanas guarda el pico del día y una lectura sin dato no borra lo que ya había; los picos de Codex (que trae el propio registro) se unen a los apuntados por Mage y gana el mayor.
 - Una raíz de transcripciones compartida entre cuentas por enlace se resuelve a su ruta real antes de contarla, para no sumarla dos veces (`usageHistoryRoots`); las cuentas de agy de suscripción cuentan también las conversaciones del agy propio del usuario, que gastan de la misma suscripción.
+- El emergente de uso de la barra de estado (`UsagePopover`) enseña **todas** las cuentas visibles, cada una con sus medidores (las de suscripción, sus dos ventanas con el reset; las de clave de API, tokens y coste). La cuenta en uso va arriba, marcada «En uso» y con la proyección de la semanal. Lee las ventanas de `usageByAccount` a través de `AccountRow.reading`: sin dato dice «sin dato», nunca un 0 % falso.
 
 ## Cómo se prueba
 

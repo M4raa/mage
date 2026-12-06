@@ -295,5 +295,5 @@ El **nombre «Mage» y el arte de marca** (`resources/brand/`, `design/`) **no**
 una licencia de software no cede marcas. Haz el fork que quieras; ponle otro nombre y otro icono.
 
 Las dependencias son también software libre y conservan las suyas. El texto completo, con el aviso de
-copyright de cada paquete, viaja en [`THIRD-PARTY-NOTICES.txt`](THIRD-PARTY-NOTICES.txt) —generado con
-`pnpm notices`— y se consulta desde la propia app en **Ajustes → Acerca de Mage**.
+copyright de cada paquete, viaja en [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md) —generado con
+`pnpm notices`— y se abre desde la propia app en **Ajustes → Acerca de Mage → Ver licencias**.

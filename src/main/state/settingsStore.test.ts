@@ -36,7 +36,6 @@ const VALID: AppSettings = {
   closeBehavior: 'background',
   runningTabClose: 'stop',
   newConversationFolder: 'lastProject',
-  importedContextMaxChars: 50_000,
   onboardingCompletedVersion: 1,
   lastSeenReleaseNotesVersion: '0.1.1',
   uiScale: 110,

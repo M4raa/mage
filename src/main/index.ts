@@ -9,7 +9,6 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { McpCallers } from './host/mcpCallers';
 import { codexHomeHasMageServer } from './mcpServer/registrationStatus';
 import { MAGE_MCP_OFF_NOTICE, mageMcpLaunch, mageMcpServer, speaksMageMcp, withMageReadOnlyAllow } from './mcpServer/registration';
-import { McpRegistrationService, type McpRegistrationDeps } from './mcpServer/registrationService';
 import { DelegationLog } from './mcpServer/delegationLog';
 import { delegateChainOf } from './mcpServer/delegation';
 import { HostSessionsPort } from './mcpServer/hostSessionsPort';
@@ -122,14 +121,13 @@ import { buildAboutInfo } from './about/aboutService';
 import type { MemoryFile } from '@shared/memory';
 import type { MageEvent, SlashCommandInfo } from '@shared/events';
 import { localized, localizedFromError, localizedWithParts, renderForLog, UserFacingError, type LocalizedText } from '@shared/i18n/localizedText';
-import type { KeepAliveStats, LibraryTarget, McpRegistrationResult, ProviderProbeParams } from '@shared/ipc';
+import type { KeepAliveStats, LibraryTarget, ProviderProbeParams } from '@shared/ipc';
 import { loadDocuments } from './attachments/documentLoader';
 import { validateAttachments } from './attachments/ipcAttachments';
 import type { EffectiveSettings, InstructionsFile, OpenOutsideResult, ProjectFileContent, ProjectFileMedia, ProjectFileSheet, ReadProjectFileParams, ReadProjectSheetParams, WriteProjectFileParams } from '@shared/ipc';
 import type { ConversationSummary, DeleteConversationParams, MigrateConversationParams, MigrateConversationResult, MigrationEstimate, MoveConversationParams, MoveConversationResult } from '@shared/conversations';
 import type { PersistedWorkspace } from '@shared/state';
 import type { AppSettings } from '@shared/settings';
-import { IMPORTED_CONTEXT_LIMITS } from '@shared/settings';
 import type { PanelLayoutState } from '@shared/panelLayout';
 import type { MenuItemConstructorOptions } from 'electron';
 import { BACKGROUND_TEST_SWITCHES, isBackgroundTestRun, placeOffscreenInactive } from './windows/backgroundTestWindow';
@@ -188,7 +186,7 @@ import { createSkillSyncScheduler, syncAgySkillCopies } from './engine/agySkillC
 import { nodeSkillCopiesFs } from './engine/skillCopy';
 import { linkCommonSkillsIntoCodex } from './engine/codexHomeSkills';
 import { setAgyCommandVerdict, toAgyPermissionRules } from '@shared/agyRules';
-import { rulesOfAccount, setAccountRuleVerdict } from '@shared/alwaysRules';
+import { rulesOfAccount, setAccountRuleVerdict, withoutAccountRules } from '@shared/alwaysRules';
 import { AGY_USAGE_ARGS, readAgyUsage } from './usage/agyUsage';
 import type { AgyUsageSnapshot } from '@shared/usage';
 import {
@@ -3132,7 +3130,7 @@ function launchSession(params: CreateSessionParams, sender: Electron.WebContents
     const task = params.provider === 'claude' || params.provider === 'codex'
       ? getTaskService().claimForLaunch({ provider: params.provider, accountDir: params.accountDir, cwd: params.cwd, resumeSessionId: params.resumeSessionId, taskId: params.taskId })
       : null;
-    const projectInstructions = [task === null ? undefined : buildTaskInstructions(task), project?.instructions.trim().slice(0, 8000), params.contextImport?.slice(0, IMPORTED_CONTEXT_LIMITS.max)]
+    const projectInstructions = [task === null ? undefined : buildTaskInstructions(task), project?.instructions.trim().slice(0, 8000)]
       .filter((text): text is string => text !== undefined && text.length > 0).join('\n\n') || undefined;
     const effectiveParams = { ...params, accountDir: configDir, projectInstructions };
     launchingTaskExtras = task === null ? [] : getTaskService().launchExtrasFor(task, params.cwd);
@@ -3525,7 +3523,6 @@ function registerApplicationIpc(deps: IpcDependencies): void {
   registerPromptIpc2();
   registerThemeIpc1();
   ipcMain.handle(IpcChannel.KeepAliveStats, (): KeepAliveStats => getRewindState().keepAliveTotals());
-  registerMcpRegistrationIpc();
 }
 
 // Solo la ventana que creo la sesion y la principal le dan ordenes.
@@ -3777,12 +3774,25 @@ function registerAccountsIpc2(): void {
     // Una cuenta del registro (API, Codex) se borra con su clave; una suscripcion de Claude, como siempre.
     if (!getProviderAccounts().delete(configDir)) accountService.deleteAccount(configDir);
     apiUsageStore.forget(configDir);
+    forgetCodexAlwaysRules(configDir);
     getCommandCatalogStore().forgetAccount(
       configDir,
       (key) => pathEquals(key, configDir) || pathEquals(dirname(key), configDir),
     );
     await forgetArtifactWebSession(configDir);
   });
+}
+
+// Las reglas de «Siempre» de Codex de una cuenta borrada se van con ella; se difunden como `rememberCodexAlways` para que
+// ninguna ventana las vuelva a guardar con sus ajustes viejos.
+function forgetCodexAlwaysRules(configDir: string): void {
+  const store = getSettingsStore();
+  const current = store.load();
+  const codexAlwaysRules = withoutAccountRules(current.codexAlwaysRules, (account) => pathEquals(account, configDir));
+  if (codexAlwaysRules === current.codexAlwaysRules) return;
+  const next: AppSettings = { ...current, codexAlwaysRules };
+  store.save(next);
+  windowManager.broadcast(SETTINGS_CHANGED_CHANNEL, withApiKeyFlags(next, getSecretStore()));
 }
 
 // Olvida la sesion web de claude.ai de una cuenta borrada: cierra sus ventanas de artifact y vacia su particion. Un
@@ -3852,21 +3862,16 @@ function registerAboutIpc1(): void {
   // arranque o falle, para que su aviso no dependa de quien llega antes.
   ipcMain.handle(IpcChannel.StartupWarningsGet, async () =>
     startupWarnings({ platform: process.platform, hasNoSandboxSwitch: app.commandLine.hasSwitch('no-sandbox'), hostFailure: await hostFailure }));
-  // «Acerca de»: versiones del runtime y avisos de terceros. Las rutas se calculan aqui (lo unico que sabe de
-  // Electron) y el servicio decide que existe y que se puede enseñar.
+  // «Acerca de»: versiones del runtime y el enlace a los avisos de terceros de esta versión.
   ipcMain.handle(IpcChannel.AboutGet, () =>
     buildAboutInfo(
-      {
-        appPath: app.getAppPath(),
-        exeDir: dirname(app.getPath('exe')),
-        electronDistDir: join(app.getAppPath(), 'node_modules', 'electron', 'dist'),
-      },
       {
         app: app.getVersion(),
         electron: process.versions.electron,
         chromium: process.versions.chrome,
         node: process.versions.node,
       },
+      app.isPackaged,
     ),
   );
 }
@@ -4180,49 +4185,6 @@ function runCliForStderr(command: string, args: readonly string[], env: NodeJS.P
 function runCodex(home: string, args: readonly string[]): Promise<{ readonly exitCode: number | null; readonly stderr: string }> {
   const launch = codexSpawn(args);
   return runCliForStderr(launch.command, launch.args, { ...scrubAgentEnv(process.env), ...launch.env, CODEX_HOME: home });
-}
-
-// `claude mcp add|remove` en el config dir de una cuenta.
-function runClaudeCli(configDir: string, args: readonly string[]): Promise<{ readonly exitCode: number | null; readonly stderr: string }> {
-  return runCliForStderr(claudeBinaryPath(), args, { ...scrubAgentEnv(process.env), CLAUDE_CONFIG_DIR: configDir });
-}
-
-// Registro del servidor MCP de Mage en las cuentas de Claude y Codex.
-type McpAccount = ReturnType<McpRegistrationDeps['accounts']>[number];
-function mcpRegistrationAccounts(): readonly McpAccount[] {
-  const result: McpAccount[] = [];
-  for (const account of listAllAccounts()) {
-    const base = { id: account.configDir, name: account.name };
-    if (account.providerId === 'claude') result.push({ ...base, provider: 'claude', configHome: account.configDir });
-    const codex = account.providerId === 'codex' ? getProviderAccounts().find('codex', account.configDir) : null;
-    if (codex !== null) result.push({ ...base, provider: 'codex', configHome: codex.home });
-  }
-  return result;
-}
-
-let mcpRegistrationSingleton: McpRegistrationService | null = null;
-function getMcpRegistration(): McpRegistrationService {
-  mcpRegistrationSingleton ??= new McpRegistrationService({
-    accounts: mcpRegistrationAccounts,
-    readText: (path) => (existsSync(path) ? readFileSync(path, 'utf8') : null),
-    runCli: (provider, configHome, args) => (provider === 'codex' ? runCodex(configHome, args) : runClaudeCli(configHome, args)),
-    launch: () => mageMcpLaunch({
-      isPackaged: app.isPackaged, execPath: process.execPath, resourcesPath: process.resourcesPath,
-      appPath: app.getAppPath(), appImage: process.env['APPIMAGE'], userDataDir: app.getPath('userData'),
-    }),
-    log: (level, message, data) => mainLog(level, message, data),
-  });
-  return mcpRegistrationSingleton;
-}
-
-function registerMcpRegistrationIpc(): void {
-  const requireMain = (event: Electron.IpcMainInvokeEvent): void => {
-    const windowId = senderWindowId(event);
-    if (windowId !== MAIN_WINDOW_ID) throw new Error(`Solo la ventana principal puede cambiar el registro MCP: ${windowId}`);
-  };
-  ipcMain.handle(IpcChannel.McpRegistrationStatus, (): McpRegistrationResult => getMcpRegistration().status());
-  ipcMain.handle(IpcChannel.McpRegister, (event): Promise<McpRegistrationResult> => { requireMain(event); return getMcpRegistration().registerAll(); });
-  ipcMain.handle(IpcChannel.McpUnregister, (event): Promise<McpRegistrationResult> => { requireMain(event); return getMcpRegistration().unregisterAll(); });
 }
 
 // Cuenta de Codex de un hilo pedido por el renderer: solo cuentas registradas y ids validados.

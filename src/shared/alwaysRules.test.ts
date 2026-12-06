@@ -12,6 +12,7 @@ import {
   setRuleVerdict,
   validateAlwaysCommand,
   validateAlwaysRule,
+  withoutAccountRules,
 } from './alwaysRules';
 
 const command = (line: string) => ({ kind: 'command', command: line }) as const;
@@ -256,6 +257,22 @@ describe('reglas por cuenta', () => {
 
   it('setAccountRuleVerdict_cuentaVacia_lanza', () => {
     expect(() => setAccountRuleVerdict({}, '', 'ls', 'allow')).toThrow(/cuenta/);
+  });
+
+  it('withoutAccountRules_cuentaBorrada_quitaSusReglasYConservaLasDemas', () => {
+    const byAccount = { [ACCOUNT]: { allow: ['npm test'], deny: ['rm'] }, otra: { allow: ['ls'], deny: [] } };
+
+    expect(withoutAccountRules(byAccount, (account) => account.toLowerCase() === ACCOUNT.toLowerCase())).toEqual({ otra: { allow: ['ls'], deny: [] } });
+  });
+
+  it('withoutAccountRules_cuentaSinReglas_devuelveElMismoObjeto', () => {
+    const byAccount = { otra: { allow: ['ls'], deny: [] } };
+
+    expect(withoutAccountRules(byAccount, (account) => account === ACCOUNT)).toBe(byAccount);
+  });
+
+  it('withoutAccountRules_mapaVacio_vacio', () => {
+    expect(withoutAccountRules({}, () => true)).toEqual({});
   });
 });
 

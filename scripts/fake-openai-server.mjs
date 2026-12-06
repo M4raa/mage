@@ -190,10 +190,7 @@ async function route(req, res, stats, { fallback, modelIds }) {
     const data = (modelIds ?? [FAKE_OPENAI_MODEL, ...FAKE_SCENARIOS.map((name) => `${SCENARIO_MODEL_PREFIX}${name}`)]).map((id) => ({ id, object: 'model' }));
     return sendJson(res, 200, { object: 'list', data });
   }
-  if (req.method === 'POST' && path.endsWith('/chat/completions')) {
-    stats.completions += 1;
-    return answerCompletion(req, res, await readBody(req), stats, fallback);
-  }
+  if (req.method === 'POST' && path.endsWith('/chat/completions')) return answerCompletion(req, res, await readBody(req), stats, fallback);
   return sendJson(res, 404, { error: { message: `ruta no simulada: ${req.method} ${req.url}` } });
 }
 
@@ -231,6 +228,9 @@ async function answerCompletion(req, res, rawBody, stats, fallback) {
   } catch {
     return sendJson(res, 400, { error: { message: `JSON malformado (${rawBody.length} caracteres)` } });
   }
+  // Como uno real: sin `messages` no hay turno, y no cuenta (así es la sonda de «¿ofrece chat?» de Mage).
+  if (!Array.isArray(payload?.messages)) return sendJson(res, 400, { error: { message: 'messages is required' } });
+  stats.completions += 1;
   stats.requests.push(payload);
   const scenario = scenarioFor(payload.model, fallback);
   const rejection = scenario.reject?.(payload) ?? null;

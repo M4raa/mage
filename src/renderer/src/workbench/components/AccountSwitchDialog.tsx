@@ -9,6 +9,7 @@ import type { AccountSwitchPrompt } from '../types';
 import { useT } from '../../i18n/uiLanguage';
 import { displayTitle } from '../conversationTitle';
 import { describeError } from '../describeError';
+import { defaultMigrationMode } from '../migrationMode';
 import { DialogButton } from './CloseMageDialog';
 import { DIALOG_PANEL_CLASS, DIALOG_SCRIM_CLASS, DIALOG_TITLE_CLASS } from './dialogSkin';
 
@@ -24,16 +25,16 @@ function AccountSwitchBody({ prompt }: { readonly prompt: AccountSwitchPrompt })
   const setActiveAccount = useWorkbenchStore((s) => s.setActiveAccount);
   const continueInAccount = useWorkbenchStore((s) => s.continueInAccount);
   const createConversation = useWorkbenchStore((s) => s.createConversation);
-  const continueWithHistoryIn = useWorkbenchStore((s) => s.continueWithHistoryIn);
   const copyLightIn = useWorkbenchStore((s) => s.copyLightIn);
   const estimate = useMigrationEstimate(prompt);
-  const [mode, setMode] = useState<MigrationMode>('full');
+  // Hasta que el usuario elija, el modo marcado sigue a la estimación: llega después de abrir el diálogo.
+  const [chosenMode, setChosenMode] = useState<MigrationMode | null>(null);
+  const mode = chosenMode ?? defaultMigrationMode(estimate.status === 'ready' ? estimate.value.fullTokens : null);
   const dest = useWorkbenchStore((s) => s.accounts.find((a) => a.id === prompt.destAccountId));
   const t = useT();
   const tabTitle = useWorkbenchStore((s) => s.tabs.find((tab) => tab.id === prompt.tabId)?.title);
   const title = tabTitle === undefined ? t('accounts.switch.thisConversation') : displayTitle(tabTitle, t);
-  // Entre cuentas de Claude la transcripción se mueve; con otro CLI cada uno guarda la suya, así que la
-  // conversación sigue en la destino como una nueva que arranca con su historial como contexto.
+  // Entre cuentas de Claude la transcripción se mueve; con otro CLI se traduce al formato del destino.
   const crossProvider = useWorkbenchStore((s) => ![prompt.sourceAccountId, prompt.destAccountId].every((id) => s.accounts.find((a) => a.id === id)?.providerId === 'claude'));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -55,7 +56,6 @@ function AccountSwitchBody({ prompt }: { readonly prompt: AccountSwitchPrompt })
       .catch((err: unknown) => setError(err instanceof Error ? describeError(err) : String(err)))
       .finally(() => setBusy(false));
   };
-  const handoff = (): void => run(continueWithHistoryIn);
   const migrate = (): void => run(mode === 'light' ? copyLightIn : continueInAccount);
 
   return (
@@ -85,7 +85,7 @@ function AccountSwitchBody({ prompt }: { readonly prompt: AccountSwitchPrompt })
         </p>
         <fieldset className="flex flex-col gap-[8px]" disabled={busy}>
           <legend className="sr-only">{t('accounts.switch.mode.legend')}</legend>
-          <ModeOption mode="full" selected={mode} onSelect={setMode} label={t('accounts.switch.mode.full')} tokens={estimate.status === 'ready' ? estimate.value.fullTokens : estimate.status}>
+          <ModeOption mode="full" selected={mode} onSelect={setChosenMode} label={t('accounts.switch.mode.full')} tokens={estimate.status === 'ready' ? estimate.value.fullTokens : estimate.status}>
             {/* Migrar no es lo mismo según dónde viva la conversación. */}
             <span data-account-switch-note={crossProvider ? 'history' : 'move'}>
               {crossProvider
@@ -93,7 +93,7 @@ function AccountSwitchBody({ prompt }: { readonly prompt: AccountSwitchPrompt })
                 : t('accounts.switch.note.sameProvider', { alias })}
             </span>
           </ModeOption>
-          <ModeOption mode="light" selected={mode} onSelect={setMode} label={t('accounts.switch.mode.light')} tokens={estimate.status === 'ready' ? estimate.value.lightTokens : estimate.status}>
+          <ModeOption mode="light" selected={mode} onSelect={setChosenMode} label={t('accounts.switch.mode.light')} tokens={estimate.status === 'ready' ? estimate.value.lightTokens : estimate.status}>
             {t('accounts.switch.mode.lightNote', { alias })}
           </ModeOption>
           <span className="text-ui-sm text-mg-muted">{t('accounts.switch.mode.estimateNote')}</span>
@@ -107,11 +107,6 @@ function AccountSwitchBody({ prompt }: { readonly prompt: AccountSwitchPrompt })
           <DialogButton onClick={newChatInDest} disabled={busy}>
             {t('accounts.switch.newChat', { alias })}
           </DialogButton>
-          {crossProvider && (
-            <DialogButton onClick={handoff} disabled={busy} dataAttrs={{ 'data-account-switch-handoff': 'true' }}>
-              {t('accounts.switch.handoff')}
-            </DialogButton>
-          )}
           <DialogButton primary onClick={migrate} disabled={busy} dataAttrs={{ 'data-account-switch-confirm': mode }}>
             {busy ? t('accounts.switch.migrating') : t(mode === 'light' ? 'accounts.switch.copy' : 'accounts.switch.migrate', { alias })}
           </DialogButton>

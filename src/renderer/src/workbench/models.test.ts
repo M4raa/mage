@@ -428,7 +428,7 @@ describe('borrador de proveedor del runtime', () => {
   });
 
   it('applyRuntimeProbe_rellenaLoQueSupoYConservaElResto', () => {
-    const filled = applyRuntimeProbe(draft({ contextWindow: '4096' }), { models: ['a', 'b'], contextWindow: null, supportsTools: true, warning: null, error: null });
+    const filled = applyRuntimeProbe(draft({ contextWindow: '4096' }), { models: ['a', 'b'], contextWindow: null, supportsTools: true, warning: null, error: null, offersChat: true });
 
     expect(filled).toMatchObject({ models: 'a, b', contextWindow: '4096', supportsTools: 'yes' });
   });

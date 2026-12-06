@@ -63,18 +63,21 @@ export interface ProviderProbeParams {
 }
 
 // Sin clave: si el proveedor ya existe (`providerId`), main la saca de la bóveda; si es nuevo, se prueba sin ella.
+// `chatOnly`: solo si ofrece Chat Completions, sin listar modelos (lo que pregunta el guardado).
 export interface RuntimeProbeParams {
   readonly providerId: string | null;
   readonly baseUrl: string;
+  readonly chatOnly?: boolean;
 }
 
-// Modelos del endpoint y, del primero, ventana y herramientas. null = no se supo.
+// Si ofrece chat y, si lo ofrece, modelos del endpoint y, del primero, ventana y herramientas. null = no se supo.
 export interface RuntimeProbeResult {
   readonly models: readonly string[] | null;
   readonly contextWindow: number | null;
   readonly supportsTools: boolean | null;
   readonly warning: LocalizedText | null;
   readonly error: LocalizedText | null;
+  readonly offersChat: boolean | null;
 }
 
 // La clave sube una vez a la bóveda de main y no vuelve.
@@ -338,9 +341,6 @@ export const IpcChannel = {
   TasksTakeDue: 'tasks:takeDue',
   TasksRunFailed: 'tasks:runFailed',
   TasksDesktopList: 'tasks:desktopList',
-  McpRegistrationStatus: 'mcp:registrationStatus',
-  McpRegister: 'mcp:register',
-  McpUnregister: 'mcp:unregister',
   BrowserList: 'browser:list',
   BrowserOpen: 'browser:open',
   BrowserNavigate: 'browser:navigate',
@@ -412,8 +412,6 @@ export interface CreateSessionParams {
   readonly projectId?: string;
   // Lo rellena main desde el proyecto persistido; el renderer solo envía projectId.
   readonly projectInstructions?: string;
-  // Historial de otra conversación (de otro proveedor) con el que arranca esta; main lo suma a las instrucciones.
-  readonly contextImport?: string;
   // Divergir (solo Claude): la conversación nueva sale de `sessionId` cortada en el mensaje `atUuid`. Lo rellena el
   // renderer con lo que devuelve main al Divergir; excluyente con `resumeSessionId`.
   readonly forkFrom?: { readonly sessionId: string; readonly atUuid: string };
@@ -765,9 +763,7 @@ export interface StartupWarning {
   readonly body: LocalizedText;
 }
 
-// `notices` es el texto COMPLETO de `THIRD-PARTY-NOTICES.txt` (conserva los avisos de copyright que el bundle
-// borra) y `chromiumLicensesPath` la ruta al fichero de avisos de Chromium que instala Electron, o null si no
-// está donde se espera.
+// `licensesUrl`: los avisos de terceros de esta versión en GitHub (`THIRD-PARTY-NOTICES.md` en su tag).
 export interface AboutInfo {
   readonly versions: {
     readonly app: string;
@@ -775,8 +771,7 @@ export interface AboutInfo {
     readonly chromium: string;
     readonly node: string;
   };
-  readonly notices: LocalizedText;
-  readonly chromiumLicensesPath: string | null;
+  readonly licensesUrl: string;
 }
 
 // Colores de los botones de sistema, en hex #rrggbb (el formato de todos los tokens, incluidos los de un tema importado).
@@ -1009,19 +1004,6 @@ export interface KeepAliveStats {
   readonly costMicroUsd: number;
 }
 
-// Registro del servidor MCP de Mage en una cuenta.
-export interface McpRegistrationEntry {
-  readonly accountId: string;
-  readonly accountName: string;
-  readonly provider: 'claude' | 'codex';
-  readonly registered: boolean;
-}
-
-export interface McpRegistrationResult {
-  readonly entries: readonly McpRegistrationEntry[];
-  readonly failures: readonly { readonly accountId: string; readonly message: string }[];
-}
-
 export interface MageApi {
   // ¿Corre este renderer en el sandbox de Chromium? (`process.sandboxed` del preload). Solo lo lee verify:gui.
   readonly sandboxed: boolean;
@@ -1043,10 +1025,6 @@ export interface MageApi {
   rewindPlan(params: RewindPlanParams): Promise<RewindPlan>;
   rewindApply(params: RewindApplyParams): Promise<RewindApplyResult>;
   keepAliveStats(): Promise<KeepAliveStats>;
-  // Servidor MCP de Mage: estado por cuenta, registrar y quitar en todas.
-  mcpRegistrationStatus(): Promise<McpRegistrationResult>;
-  registerMageMcp(): Promise<McpRegistrationResult>;
-  unregisterMageMcp(): Promise<McpRegistrationResult>;
   divergeConversation(params: DivergeParams): Promise<DivergeResult>;
   // Vacía la cola de main y devuelve sus mensajes.
   takeQueuedMessages(sessionId: string): Promise<readonly QueuedMessage[]>;

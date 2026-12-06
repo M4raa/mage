@@ -90,7 +90,6 @@ import type { Account, AccountSwitchPrompt, Block, ChatStatus, ContextInfo, Imag
 import type { ConversationSummary, MigrateConversationParams, MigrationEstimate } from '@shared/conversations';
 import { planOpenConversation, tabFromConversation } from './conversationList';
 import { hasConversationBlocks, modelForReassignedTab, planAccountSwitch } from './accountSwitch';
-import { importedConversationContext, MODEL_UNTITLED_TITLE } from './conversationContext';
 import { accumulateProviderUsage, type ProviderUsageTotals } from './providerUsage';
 import {
   AUTO_CONTINUE_POLL_MS,
@@ -538,7 +537,6 @@ export interface WorkbenchState extends PrState, PrActions, PrPanelStoreState, P
   setRunningTabClose: (behavior: RunningTabCloseBehavior) => void;
   // Carpeta con la que nace «Nuevo chat».
   setNewConversationFolder: (folder: NewConversationFolder) => void;
-  setImportedContextMaxChars: (chars: number) => void;
   // Escala de la interfaz (80..150 %). Se aplica al frame al instante y se persiste con debounce.
   setUiScale: (percent: number) => void;
   setUiLanguage: (preference: UiLanguagePreference) => void;
@@ -572,8 +570,6 @@ export interface WorkbenchState extends PrState, PrActions, PrPanelStoreState, P
   // Keep-alive de la caché de Claude: fusiona el parche con los ajustes; valida tipos y rangos.
   setKeepAlive: (patch: Partial<KeepAliveSettings>) => void;
   setIdleCloseMinutes: (minutes: number) => void;
-  // Profundidad máxima de delegación entre sesiones: entero entre DELEGATION_DEPTH_MIN y _MAX.
-  setDelegationDepth: (depth: number) => void;
   // Shell de `Bash` en los proveedores del runtime propio. Aplica a sesiones nuevas.
   setRuntimeShell: (shell: RuntimeShell) => void;
   // Filtro por proveedor de las secciones de Ajustes; se recuerda entre arranques.
@@ -672,9 +668,6 @@ export interface WorkbenchState extends PrState, PrActions, PrPanelStoreState, P
   // Mueve ESTA conversación a `destAccountId`, activa esa cuenta y la reabre, de forma que el usuario siga escribiendo
   // donde lo dejó cuando se le agota el uso.
   continueInAccount: (tabId: string, destAccountId: string) => Promise<void>;
-  // Handoff: una conversación NUEVA en la cuenta destino que arranca con el historial de esta como contexto. La
-  // original se queda donde está (no es la misma conversación: para eso, `continueInAccount`).
-  continueWithHistoryIn: (tabId: string, destAccountId: string) => Promise<void>;
   // Copia ligera: una conversación NUEVA en la cuenta destino que arranca con un resumen de esta y la ruta de su
   // transcripción entera (main las escribe); esta se queda como estaba. Abre la copia.
   copyLightIn: (tabId: string, destAccountId: string) => Promise<void>;
@@ -778,7 +771,6 @@ export interface NewTabParams {
   // Modo de permiso inicial; ausente -> el `defaultPermissionMode` de Ajustes (solo Claude), y '' = el de la cuenta.
   readonly permissionMode?: PermissionMode;
   readonly projectId?: string;
-  readonly importedContext?: string;
   // «Divergir» en Claude: la PRIMERA sesión de la pestaña se crea como fork de esta conversación, y solo esa.
   // Después es una conversación normal.
   readonly forkFrom?: { readonly sessionId: string; readonly atUuid: string };
@@ -964,7 +956,6 @@ export interface ConversationFolderChoice {
   readonly cwd?: string;
   readonly scratch?: boolean;
   readonly projectId?: string;
-  readonly importedContext?: string;
 }
 
 // La pestaña cuyo cwd se va a cambiar; lanza si no existe o si cambiarlo ya no es seguro. No se confía en que la UI haya
@@ -1397,7 +1388,6 @@ async function createSessionFor(
       ...(tab.maxBudgetUsdCents === undefined ? {} : { maxBudgetUsdCents: tab.maxBudgetUsdCents }),
       ...(isPermissionMode(tab.permissionMode) ? { permissionMode: tab.permissionMode } : {}),
       ...(projectId === undefined ? {} : { projectId }),
-      ...(tab.importedContext === undefined || tab.resumeSessionId !== undefined ? {} : { contextImport: tab.importedContext }),
       ...(forkFrom === undefined ? {} : { forkFrom }),
       ...(taskId === undefined ? {} : { taskId }),
       ...(launchTitle === undefined ? {} : { title: launchTitle }),
@@ -2391,7 +2381,7 @@ export function createWorkbenchStore(mage: MageClient) {
 
     // Abre una pestaña ligada a {cuenta, proyecto, modelo}. La sesión del motor se crea al primer mensaje
     // (`ensureSession`) para no lanzar procesos hasta que se use.
-    newTab: async ({ accountId, cwd, model, provider, title, effort, ultracode, maxBudgetUsdCents, permissionMode, projectId, importedContext, forkFrom }) => {
+    newTab: async ({ accountId, cwd, model, provider, title, effort, ultracode, maxBudgetUsdCents, permissionMode, projectId, forkFrom }) => {
       // El runtime propio no necesita cuenta: una pestaña de Ollama abre aunque no haya ninguna cuenta de Claude, Codex ni agy.
       const accountRequired = !runsOnMageRuntime(provider);
       if ((accountRequired && accountId.length === 0) || cwd.length === 0 || model.length === 0 || provider.length === 0) {
@@ -2416,7 +2406,6 @@ export function createWorkbenchStore(mage: MageClient) {
         ...(initialMode.length === 0 ? {} : { permissionMode: initialMode }),
         title: title ?? deriveTitle(cwd),
         ...(projectId === undefined ? {} : { projectId }),
-        ...(importedContext === undefined ? {} : { importedContext }),
         // Una conversación recién creada es la más reciente de su sección hasta que se escriba en otra.
         createdAtMs: Date.now(),
         // Worktree desactivado por defecto en las conversaciones nuevas; las ya guardadas conservan el suyo.
@@ -2453,7 +2442,7 @@ export function createWorkbenchStore(mage: MageClient) {
       const cwd = await resolveNewConversationCwd(mage, get(), folder);
       // Una cuenta de otro CLI (Codex, agy por clave) abre conversaciones de SU proveedor.
       if (account.providerId === CODEX_PROVIDER_ID || account.providerId === AGY_PROVIDER_ID) {
-        await get().newTab({ ...newTabForProviderAccount(account, cwd, get().settings), projectId: folder.projectId, importedContext: folder.importedContext });
+        await get().newTab({ ...newTabForProviderAccount(account, cwd, get().settings), projectId: folder.projectId });
         return;
       }
       // Última conversación Claude de la cuenta (las pestañas se añaden al final, así que la última es la más
@@ -2475,7 +2464,6 @@ export function createWorkbenchStore(mage: MageClient) {
         provider: 'claude',
         title: '',
         projectId: folder.projectId,
-        importedContext: folder.importedContext,
         ...(effort.length === 0 ? {} : { effort }),
       });
     },
@@ -2705,8 +2693,7 @@ export function createWorkbenchStore(mage: MageClient) {
     // título y su borrador.
     continueInAccount: async (tabId, destAccountId) => {
       const tab = get().tabs.find((t) => t.id === tabId);
-      // Una pestaña restaurada no tiene sesión viva, solo `resumeSessionId` (mismo criterio que el handoff): sin
-      // esto no haría nada, en silencio.
+      // Una pestaña restaurada no tiene sesión viva, solo `resumeSessionId`: sin esto no haría nada, en silencio.
       const sessionId = tab === undefined ? undefined : conversationIdOfTab(tab, get().sessionIdByChat[tabId]);
       if (tab === undefined || sessionId === undefined || sessionId.length === 0) return;
       if (destAccountId === tab.accountId) return;
@@ -2734,14 +2721,6 @@ export function createWorkbenchStore(mage: MageClient) {
       // Sin entrada en el historial no se reabre nada: la pestaña apuntaría a un fichero que no apareció.
       if (moved === undefined) return get().closeTab(tabId, { moved: true });
       await get().openConversation(moved, destAccountId, { explicitAccount: true });
-    },
-
-    continueWithHistoryIn: async (tabId, destAccountId) => {
-      const tab = get().tabs.find((t) => t.id === tabId);
-      if (tab === undefined || destAccountId === tab.accountId) return;
-      const context = importedConversationContext(get().blocksByChat[tabId] ?? [], { title: isPlaceholderTitle(tab.title) ? MODEL_UNTITLED_TITLE : tab.title, fromProvider: providerLabel(tab.provider, get().settings.customProviders) }, get().settings.importedContextMaxChars);
-      get().setActiveAccount(destAccountId);
-      await get().createConversation({ cwd: tab.cwd, ...(context === null ? {} : { importedContext: context }) });
     },
 
     copyLightIn: async (tabId, destAccountId) => {

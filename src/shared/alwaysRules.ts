@@ -162,6 +162,12 @@ export function setAccountRuleVerdict(byAccount: AlwaysRulesByAccount, account: 
   return next.allow.length === 0 && next.deny.length === 0 ? others : { ...others, [account]: next };
 }
 
+// Quita las reglas de las cuentas que cumplan `isAccount` (al borrar una cuenta). Sin ninguna, devuelve el mismo objeto.
+export function withoutAccountRules(byAccount: AlwaysRulesByAccount, isAccount: (account: string) => boolean): AlwaysRulesByAccount {
+  const kept = Object.entries(byAccount).filter(([account]) => !isAccount(account));
+  return kept.length === Object.keys(byAccount).length ? byAccount : Object.fromEntries(kept);
+}
+
 // Pone `rule` (ya validada) en la lista del veredicto y la quita de la otra (null = de las dos).
 export function setRuleVerdict(rules: AlwaysRules, rule: string, verdict: AlwaysVerdict | null): AlwaysRules {
   const allow = rules.allow.filter((entry) => entry !== rule);

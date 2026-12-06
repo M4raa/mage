@@ -388,6 +388,19 @@ describe('runtime propio contra el servidor falso', () => {
     });
   });
 
+  it('sonda_servidorDeChat_ofreceChatSinContarUnTurno', async () => {
+    fake = await startFakeOpenAiServer();
+
+    const result = await probeRuntimeEndpoint(
+      { providerId: null, baseUrl: fake.baseUrl, chatOnly: true },
+      { catalog: new ModelCatalog({ fetch: globalThis.fetch, now: Date.now }), apiKeyFor: () => null, savedBaseUrlFor: () => null },
+    );
+
+    expect(result.offersChat).toBe(true);
+    expect(fake.stats.completions).toBe(0);
+    expect(fake.stats.requests).toEqual([]);
+  });
+
   it('servidor_statsPorHttp_devuelveElRecuento', async () => {
     fake = await startFakeOpenAiServer();
 

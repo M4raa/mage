@@ -45,7 +45,6 @@ const DETAILS: Readonly<Partial<Record<PlainKey, EntryDetails>>> = {
       'settings.storage.retention.monthHint',
     ],
   },
-  'settings.storage.importedContext.label': { detailKeys: ['settings.storage.importedContext.hint', 'settings.storage.importedContext.unit'] },
   'settings.storage.runningTabClose.label': {
     detailKeys: [
       'settings.storage.runningTabClose.ask',
@@ -101,13 +100,11 @@ const DETAILS: Readonly<Partial<Record<PlainKey, EntryDetails>>> = {
   'settings.appearance.opacityLabel': { detailKeys: ['settings.appearance.opacityHint'] },
   'settings.appearance.avatars.label': { detailKeys: ['settings.appearance.avatars.top', 'settings.appearance.avatars.rail'] },
   'settings.providers.shell.field': { detailKeys: ['settings.providers.shell.tip', 'settings.providers.shell.auto'], detailTexts: ['Bash', 'PowerShell'] },
-  'settings.sections.mcpServer.title': { detailKeys: ['mcp.mage.terminalHelp'] },
-  'settings.mcpServer.delegateLabel': { detailKeys: ['settings.mcpServer.enabledHelp'] },
-  'settings.mcpServer.depthLabel': { detailKeys: ['settings.mcpServer.depthHelp'] },
+  'settings.mcpServer.mageLabel': { detailKeys: ['settings.mcpServer.info'] },
   'capabilities.org.thisComputer': { detailKeys: ['capabilities.org.managed.mdmNote'] },
   'settings.about.group.thisCopy': { detailKeys: ['settings.about.license'] },
   'settings.about.onboarding': { detailKeys: ['settings.about.onboardingHint', 'settings.about.reopenOnboarding'] },
-  'settings.about.packages': { detailKeys: ['settings.about.thirdPartyText', 'settings.about.chromiumSeparate', 'settings.about.licensesShow'] },
+  'settings.about.packages': { detailKeys: ['settings.about.thirdPartyTitle', 'settings.about.licensesLink'] },
 };
 
 const entries = (section: SectionKey, labelKeys: readonly PlainKey[]): SearchEntry[] =>
@@ -119,7 +116,6 @@ export const SEARCH_ENTRIES: readonly SearchEntry[] = [
     'settings.conversations.group.start',
     'settings.storage.newFolder.label',
     'settings.storage.retention.label',
-    'settings.storage.importedContext.label',
     'settings.conversations.group.working',
     'settings.storage.runningTabClose.label',
     'settings.idleClose.label',
@@ -158,10 +154,7 @@ export const SEARCH_ENTRIES: readonly SearchEntry[] = [
   ...entries('providers', ['settings.providers.addProvider', 'settings.providers.shell.label', 'settings.providers.shell.field']),
   ...entries('skills', ['settings.skills.addFromCatalog']),
   ...entries('mcp', [
-    'settings.sections.mcpServer.title',
-    'settings.mcpServer.delegateLabel',
-    'settings.mcpServer.depthLabel',
-    'settings.mcpServer.registeredIn',
+    'settings.mcpServer.mageLabel',
     'mcp.tabs.servers',
     'mcp.tabs.connectors',
     'mcp.tabs.extensions',

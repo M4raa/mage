@@ -64,6 +64,8 @@ interface SettingsFieldProps {
   readonly labelKey?: PlainKey;
   readonly label?: string;
   readonly hint?: React.ReactNode;
+  // Explicación que no cabe en la fila: va en el tooltip de un icono junto a la etiqueta, enfocable con el teclado.
+  readonly info?: string;
   readonly disabled?: boolean;
   readonly setting?: string;
   readonly data?: DataAttributes;
@@ -72,12 +74,19 @@ interface SettingsFieldProps {
 
 // Una fila: etiqueta y pista a la izquierda, el control a la derecha. `data-setting-label` lleva la clave de la
 // etiqueta: es lo que usará la búsqueda de ajustes para encontrar el campo (las de un dato no se buscan).
-export function SettingsField({ labelKey, label, hint, disabled = false, setting, data, children }: SettingsFieldProps): React.JSX.Element {
+export function SettingsField({ labelKey, label, hint, info, disabled = false, setting, data, children }: SettingsFieldProps): React.JSX.Element {
   const t = useT();
   return (
     <div data-setting={setting} data-setting-label={labelKey} {...data} className={`${FIELD_ROW_CLASS} ${disabled ? 'opacity-50' : ''}`}>
       <div className="min-w-0">
-        <div className={FIELD_LABEL_CLASS}>{labelKey === undefined ? label : t(labelKey)}</div>
+        <div className={`${FIELD_LABEL_CLASS} flex items-center gap-[6px]`}>
+          {labelKey === undefined ? label : t(labelKey)}
+          {info !== undefined && (
+            <span data-field-info="true" tabIndex={0} role="img" aria-label={info} data-tip={info} className="text-mg-ter hover:text-mg-text">
+              <Icon name="info" size={13} />
+            </span>
+          )}
+        </div>
         {hint !== undefined && <div className={`mt-[2px] max-w-[56ch] ${HINT_CLASS}`}>{hint}</div>}
       </div>
       <div className="flex min-w-0 max-w-[440px] flex-col items-end">{children}</div>

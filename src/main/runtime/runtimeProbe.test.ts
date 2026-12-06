@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { renderLocalized } from '@shared/i18n/localizedText';
 import { createTranslator } from '@shared/i18n/translator';
 import { ModelCatalog } from './modelCatalog';
@@ -14,6 +14,7 @@ function catalogWith(seen: string[], fail = false): ModelCatalog {
     if (headers.authorization !== undefined) seen.push(headers.authorization);
     if (fail) return new Response(`clave incorrecta: ${KEY}`, { status: 401 });
     const path = new URL(typeof input === 'string' ? input : input.toString()).pathname;
+    if (path === '/v1/chat/completions') return Response.json({ error: { message: 'model is required' } }, { status: 400 });
     if (path === '/v1/models') return Response.json({ data: [{ id: 'qwen' }, { id: 'llama' }] });
     if (path === '/api/v1/models') return Response.json({ models: [{ key: 'qwen', max_context_length: 32768, capabilities: { trained_for_tool_use: true } }] });
     return new Response('no', { status: 404 });
@@ -41,6 +42,14 @@ describe('parseRuntimeProbeParams', () => {
   it('parse_newProvider_ok', () => {
     expect(parseRuntimeProbeParams({ providerId: null, baseUrl: ' http://h/v1 ' })).toEqual({ providerId: null, baseUrl: 'http://h/v1' });
   });
+
+  it('parse_soloChat_ok', () => {
+    expect(parseRuntimeProbeParams({ providerId: null, baseUrl: 'http://h/v1', chatOnly: true })).toEqual({ providerId: null, baseUrl: 'http://h/v1', chatOnly: true });
+  });
+
+  it('parse_soloChatQueNoEsBooleano_rechazado', () => {
+    expect(() => parseRuntimeProbeParams({ providerId: null, baseUrl: 'http://h/v1', chatOnly: 'si' })).toThrow(/invalida/);
+  });
 });
 
 describe('probeRuntimeEndpoint', () => {
@@ -49,7 +58,7 @@ describe('probeRuntimeEndpoint', () => {
 
     const result = await probeRuntimeEndpoint({ providerId: 'custom:a', baseUrl: 'http://127.0.0.1:1234/v1' }, { catalog: catalogWith(seen), apiKeyFor: () => KEY, savedBaseUrlFor: () => SAVED });
 
-    expect(result).toEqual({ models: ['qwen', 'llama'], contextWindow: 32768, supportsTools: true, warning: null, error: null });
+    expect(result).toEqual({ models: ['qwen', 'llama'], contextWindow: 32768, supportsTools: true, warning: null, error: null, offersChat: true });
     expect(seen.every((header) => header === `Bearer ${KEY}`)).toBe(true);
     expect(JSON.stringify(result)).not.toContain(KEY);
   });
@@ -94,8 +103,36 @@ describe('probeRuntimeEndpoint', () => {
     expect(result.error?.parts?.detail?.values).toEqual({ status: '401' });
   });
 
+  it('probe_servidorSinChat_loDiceClaroSinListarModelos', async () => {
+    const listModels = vi.fn();
+    const catalog = { offersChat: async () => false, listModels } as unknown as ModelCatalog;
+
+    const result = await probeRuntimeEndpoint({ providerId: null, baseUrl: SAVED }, { catalog, apiKeyFor: () => null, savedBaseUrlFor: () => null });
+
+    expect(result).toEqual({ models: null, contextWindow: null, supportsTools: null, warning: null, error: { key: 'settings.providers.runtimeProbeNotChat' }, offersChat: false });
+    expect(listModels).not.toHaveBeenCalled();
+  });
+
+  it('probe_soloChat_noListaModelos', async () => {
+    const listModels = vi.fn();
+    const catalog = { offersChat: async () => null, listModels } as unknown as ModelCatalog;
+
+    const result = await probeRuntimeEndpoint({ providerId: null, baseUrl: SAVED, chatOnly: true }, { catalog, apiKeyFor: () => null, savedBaseUrlFor: () => null });
+
+    expect(result).toEqual({ models: null, contextWindow: null, supportsTools: null, warning: null, error: null, offersChat: null });
+    expect(listModels).not.toHaveBeenCalled();
+  });
+
+  it('probe_soloChatConLaClaveGuardada_preguntaConLaClave', async () => {
+    const seen: string[] = [];
+
+    await probeRuntimeEndpoint({ providerId: 'custom:a', baseUrl: SAVED, chatOnly: true }, { catalog: catalogWith(seen), apiKeyFor: () => KEY, savedBaseUrlFor: () => SAVED });
+
+    expect(seen).toEqual([`Bearer ${KEY}`]);
+  });
+
   it('probe_fallaAjena_ladetalleAjenoPasaPorScrubSinLaClave', async () => {
-    const catalog = { listModels: () => Promise.reject(new Error(`fallo con ${KEY}`)) } as unknown as ModelCatalog;
+    const catalog = { offersChat: async () => true, listModels: () => Promise.reject(new Error(`fallo con ${KEY}`)) } as unknown as ModelCatalog;
 
     const result = await probeRuntimeEndpoint({ providerId: 'custom:a', baseUrl: SAVED }, { catalog, apiKeyFor: () => KEY, savedBaseUrlFor: () => SAVED });
 

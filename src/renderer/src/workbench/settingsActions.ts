@@ -1,11 +1,8 @@
 import type { MageApi } from '@shared/ipc';
 import {
   clampUiScale,
-  DELEGATION_DEPTH_MAX,
-  DELEGATION_DEPTH_MIN,
   DEFAULT_PERMISSION_MODES,
   IDLE_CLOSE_LIMITS,
-  IMPORTED_CONTEXT_LIMITS,
   KEEP_ALIVE_MAX_PAUSE_MAX,
   KEEP_ALIVE_MAX_PAUSE_MIN,
   KEEP_ALIVE_MIN_CONTEXT_MAX,
@@ -23,6 +20,7 @@ import { effortSettingKey } from './models';
 import { applyBackgroundOpacity, applyThemeFromSettings, systemPrefersDark } from './theme';
 import type { WorkbenchState } from './workbenchStore';
 import { describeError } from './describeError';
+import { localized, UserFacingError } from '@shared/i18n/localizedText';
 
 // Ajustes de la app: las acciones que solo cambian `settings` (y su reflejo inmediato en el DOM, la ventana o los
 // colores de las cuentas) y lo persisten. Viven fuera de `workbenchStore.ts`, que las mezcla tal cual. Este módulo es
@@ -52,7 +50,6 @@ export type SettingsActionName =
   | 'setLinksOpenExternally'
   | 'setKeepAlive'
   | 'setIdleCloseMinutes'
-  | 'setDelegationDepth'
   | 'setDefaultPermissionMode'
   | 'setRuntimeToolAccess'
   | 'setRuntimeShell'
@@ -62,7 +59,6 @@ export type SettingsActionName =
   | 'setCloseBehavior'
   | 'setRunningTabClose'
   | 'setNewConversationFolder'
-  | 'setImportedContextMaxChars'
   | 'setBackgroundOpacity'
   | 'applyImportedTheme'
   | 'replaceImportedTheme'
@@ -109,6 +105,17 @@ function assertIntInRange(field: string, value: number | undefined, min: number,
 
 export function createSettingsActions(deps: SettingsDeps): SettingsActions {
   const { mage, get, set } = deps;
+  // URLs que ya se avisó que no ofrecen chat: volver a guardar con la misma es insistir, y se guarda.
+  const insistedNotChat = new Set<string>();
+  // Un proveedor nuevo, o uno guardado al que se le cambia la URL, se guarda solo si ofrece chat o no se puede saber.
+  const requireChat = async (provider: { readonly id: string; readonly baseUrl: string }): Promise<void> => {
+    const saved = get().settings.customProviders.find((p) => p.id === provider.id);
+    if (saved?.baseUrl === provider.baseUrl || insistedNotChat.has(provider.baseUrl)) return;
+    const probe = await mage.probeRuntime({ providerId: saved === undefined ? null : provider.id, baseUrl: provider.baseUrl, chatOnly: true });
+    if (probe.offersChat !== false) return;
+    insistedNotChat.add(provider.baseUrl);
+    throw new UserFacingError(localized('settings.providers.runtimeProbeNotChatInsist'));
+  };
   return {
     // Sustituye las reglas de notificacion (edicion completa desde SettingsView) y persiste.
     saveNotificationRules: (rules) => {
@@ -278,14 +285,6 @@ export function createSettingsActions(deps: SettingsDeps): SettingsActions {
       deps.persistSettings();
     },
 
-    setDelegationDepth: (depth) => {
-      if (!Number.isInteger(depth) || depth < DELEGATION_DEPTH_MIN || depth > DELEGATION_DEPTH_MAX) {
-        throw new Error(`Profundidad de delegación inválida: ${JSON.stringify(depth)}`);
-      }
-      set((s) => ({ settings: { ...s.settings, delegation: { maxDepth: depth } } }));
-      deps.persistSettings();
-    },
-
     setDefaultPermissionMode: (mode) => {
       if (!DEFAULT_PERMISSION_MODES.includes(mode)) throw new Error(`Modo de permiso por defecto invalido: ${JSON.stringify(mode)}`);
       set((s) => ({ settings: { ...s.settings, defaultPermissionMode: mode } }));
@@ -340,13 +339,6 @@ export function createSettingsActions(deps: SettingsDeps): SettingsActions {
 
     setNewConversationFolder: (folder) => {
       set((s) => ({ settings: { ...s.settings, newConversationFolder: folder } }));
-      deps.persistSettings();
-    },
-
-    setImportedContextMaxChars: (chars) => {
-      // Se acota aqui y no solo en la UI: el store es el contrato, el input no es su unico llamante.
-      const clamped = Math.min(IMPORTED_CONTEXT_LIMITS.max, Math.max(IMPORTED_CONTEXT_LIMITS.min, Math.round(chars)));
-      set((s) => ({ settings: { ...s.settings, importedContextMaxChars: clamped } }));
       deps.persistSettings();
     },
 
@@ -451,6 +443,7 @@ export function createSettingsActions(deps: SettingsDeps): SettingsActions {
     // Añade o actualiza un proveedor del usuario. Upsert por id EN SU SITIO (`map` en vez de filtrar y añadir) para
     // que editar uno no lo mande al final de la lista de Ajustes.
     saveCustomProvider: async (provider, apiKeyUpdate = { kind: 'keep' }) => {
+      await requireChat(provider);
       if (apiKeyUpdate.kind === 'set') await mage.setProviderApiKey({ providerId: provider.id, apiKey: apiKeyUpdate.value });
       if (apiKeyUpdate.kind === 'delete') await mage.deleteProviderApiKey(provider.id);
       set((s) => {

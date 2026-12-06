@@ -136,8 +136,7 @@ function IdeaButton(): React.JSX.Element {
   );
 }
 
-// La versión se pide al pulsar y no al montar: `getAbout()` trae además el texto entero de THIRD-PARTY-NOTICES.txt,
-// y cruzar eso por IPC en cada arranque de la ventana sería pagar un fichero por un número.
+// La versión se pide al pulsar y no al montar: solo hace falta cuando se abre el informe.
 function BugReportButton(): React.JSX.Element {
   const t = useT();
   const openReport = (): void => {

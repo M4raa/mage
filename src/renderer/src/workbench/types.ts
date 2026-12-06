@@ -72,8 +72,6 @@ export interface Tab {
   // La delegada preguntó a su creadora con `mage_ask_creator` y espera respuesta. No se persiste.
   readonly awaitingCreator?: boolean;
   readonly projectId?: string;
-  // Historial de otra conversación (de otro proveedor) con el que arranca esta; se entrega UNA vez, al crear la sesión.
-  readonly importedContext?: string;
   // Config dir con el que se lanzó o reanudó la sesión (el de la cuenta). Lo fija `ensureSession` al crearla; se usa
   // como accountDir al abrir transcripciones y memoria.
   readonly resolvedConfigDir?: string;
