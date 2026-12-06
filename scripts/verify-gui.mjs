@@ -22365,26 +22365,58 @@ async function openContentResultAtMatch(page, { sessionId, termino, total }) {
 // Lo que solo dice la respuesta de la conversación sembrada (`CONTINUE_IN_ANSWER`), no su título.
 const CONTENT_PASS_TERM = 'respuesta vg-continuar';
 
-// Fija el proyecto `projectId` con el clic derecho en su cabecera y mide: antes no era el primero; después es el primero,
-// lleva la chincheta y está en los ajustes del disco.
+// Fija el proyecto `projectId` con el clic derecho en su cabecera y mide sobre el orden de TODO el lateral: antes no era el
+// primero; después es el primero, lleva la chincheta y está en los ajustes del disco. El lateral pagina y enseña la página
+// de la pestaña activa: el primer proyecto pintado no es el primero de la lista si los anteriores caen en otra página.
 async function pinProjectFromSidebar(page, projectId) {
-  const primero = () => page.evaluate(() => document.querySelector('[data-sidebar-group="project"]')?.getAttribute('data-chat-project') ?? null);
   const enDisco = async () => (await page.evaluate(async () => (await window.mage.loadSettings()).pinnedProjects)).includes(projectId);
   const cabecera = page.locator(`[data-project-key="p:${projectId}"]`);
   await cabecera.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-  const medido = { antes: await primero() };
+  const medido = { lateral: await page.evaluate(sidebarPagingState), antes: await sidebarProjectOrder(page) };
+  await showActiveTabSidebarPage(page);
   await cabecera.click({ button: 'right' });
   await page.locator('[data-project-menu="pin"]').click();
-  await page.waitForFunction((id) => document.querySelector('[data-sidebar-group="project"]')?.getAttribute('data-chat-project') === id, projectId, { timeout: CONFIG.actionTimeoutMs });
-  medido.despues = await primero();
+  const plazo = Date.now() + CONFIG.actionTimeoutMs;
+  medido.despues = await sidebarProjectOrder(page);
+  while (medido.despues[0] !== projectId && Date.now() < plazo) {
+    await page.waitForTimeout(CONFIG.settleMs);
+    medido.despues = await sidebarProjectOrder(page);
+  }
+  await showActiveTabSidebarPage(page);
   medido.chincheta = await page.locator(`[data-chat-project="${projectId}"] [data-project-pinned]`).count();
   medido.enDisco = await enDisco();
   for (let intento = 0; intento < 10 && !medido.enDisco; intento += 1) {
     await page.waitForTimeout(CONFIG.settleMs);
     medido.enDisco = await enDisco();
   }
-  medido.ok = medido.antes !== projectId && medido.despues === projectId && medido.chincheta === 1 && medido.enDisco;
+  medido.ok = medido.antes.length > 1 && medido.antes[0] !== projectId && medido.despues[0] === projectId && medido.chincheta === 1 && medido.enDisco;
   return medido;
+}
+
+// Proyectos de todo el lateral en orden, recorriendo sus páginas (la cabecera de un bloque partido entre dos cuenta una vez).
+async function sidebarProjectOrder(page) {
+  const porPagina = await recorrerPaginasDelLateral(page, () => [...document.querySelectorAll('[data-chat-sidebar] [data-sidebar-group="project"]')].map((g) => g.getAttribute('data-chat-project')));
+  return [...new Set(porPagina.flat())];
+}
+
+// Vuelve a la página del lateral que pinta la fila de la pestaña activa (la que enseña el lateral por sí solo).
+async function showActiveTabSidebarPage(page) {
+  const pintada = () => page.evaluate(() => document.querySelector(`[data-chat-sidebar] [data-sidebar-tab="${window.__mageDev.store.getState().activeTabId}"]`) !== null);
+  for (const cual of ['previous', 'next']) {
+    while (!(await pintada()) && (await page.locator(`[data-chat-sidebar] [data-pager="${cual}"]:not([disabled])`).count()) > 0) await pasarPaginaDelLateral(page, cual);
+  }
+}
+
+// Página del lateral, búsqueda escrita y proyectos pintados en la página, en orden. Se evalúa en la página.
+function sidebarPagingState() {
+  const lateral = document.querySelector('[data-chat-sidebar]');
+  return {
+    pagina: lateral?.querySelector('[data-pager-position]')?.getAttribute('data-pager-position') ?? '1/1',
+    busqueda: lateral?.querySelector('[data-sidebar-search]')?.value ?? null,
+    proyectos: [...(lateral?.querySelectorAll('[data-sidebar-group="project"]') ?? [])].map((g) => g.getAttribute('data-chat-project')),
+    enfocado: lateral?.querySelector('[data-quick-project][aria-pressed="true"]')?.getAttribute('data-quick-project') ?? null,
+    bloques: [...(lateral?.querySelectorAll('[data-sidebar-group]') ?? [])].map((g) => g.getAttribute('data-sidebar-group')),
+  };
 }
 
 // Grupo del lateral de la pestaña activa («pinned», «project:<id>»…), o null si su fila no está pintada. Se evalúa en la
