@@ -2396,6 +2396,10 @@ const CHECKS = [
       const overlay = page.locator('[data-onboarding="overlay"]');
       await overlay.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
       try {
+        // El asistente se reabre en el paso donde se terminó (otra comprobación lo acaba en el último): se vuelve al
+        // primero, el del motor, con «Atrás».
+        const atras = overlay.getByRole('button', { name: ui('dialogs.onboarding.back'), exact: true });
+        while (await atras.count() === 1) await atras.click();
         const disparador = overlay.getByRole('button', { name: ui('dialogs.onboarding.defaultProvider'), exact: true });
         const medido = { nativos: await overlay.locator('select').count(), disparadores: await disparador.count() };
         if (medido.disparadores !== 1) return { ok: false, detail: JSON.stringify(medido) };
