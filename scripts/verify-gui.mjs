@@ -25235,8 +25235,13 @@ async function measureAgyAcpPermission(instance, { agyHome, runDir, profile }) {
   const otroProceso = await agyTurnBlocks(page, otraId);
   await page.evaluate((id) => window.__mageDev.store.getState().closeTab(id), otraId);
   await page.evaluate((command) => window.__mageDev.store.getState().setAgyCommandVerdict(command, null), AGY_ACP_COMMAND);
-  const avisoEsperado = await page.evaluate((rule) => window.__mageDev.t('i3.permission.alwaysWarningAgy', { rule }), AGY_ACP_COMMAND);
+  const avisoEsperado = await page.evaluate(({ rule, section }) => window.__mageDev.t('i3.permission.alwaysWarningAgy', { rule, section }), { rule: AGY_ACP_COMMAND, section: hooksPermissionsRoute() });
   return { ...botones, avisoAgy: textoAviso === avisoEsperado, guardado, enLaVentana, primero, mismoProceso, otroProceso };
+}
+
+// La ruta que el aviso de «Siempre» da para las reglas de Mage: «Ajustes › Hooks y permisos», con las etiquetas del catálogo.
+function hooksPermissionsRoute() {
+  return `${ui('settings.dialog.title')} › ${ui('settings.sections.hooksPermissions.nav')}`;
 }
 
 const AGY_ACP_MODEL = 'gemini-3.8-flash-low';
@@ -25356,7 +25361,7 @@ async function measureCodexAlways(instance, { codexHome, runDir, profile }) {
   const enDisco = await waitForFile(ajustes, (t) => cuentas(t).length > 0);
   const tab = await page.evaluate((id) => window.__mageDev.store.getState().tabs.find((t) => t.id === id) ?? null, tabId);
   const enLaVentana = await page.evaluate(({ cuenta, command }) => (window.__mageDev.store.getState().settings.codexAlwaysRules[cuenta]?.allow ?? []).includes(command), { cuenta: codexHome, command: CODEX_FAKE_COMMAND });
-  const avisoEsperado = await page.evaluate(({ rule, account }) => window.__mageDev.t('i3.permission.alwaysWarningCodex', { rule, account }), { rule: CODEX_FAKE_COMMAND, account: tab?.accountAlias ?? '' });
+  const avisoEsperado = await page.evaluate(({ rule, account, section }) => window.__mageDev.t('i3.permission.alwaysWarningCodex', { rule, account, section }), { rule: CODEX_FAKE_COMMAND, account: tab?.accountAlias ?? '', section: hooksPermissionsRoute() });
   const tras1 = await codexTurnBlocks(page, tabId);
   await (await sendCodexTurn(page, tabId)).terminado();
   const tras2 = await codexTurnBlocks(page, tabId);
@@ -25626,7 +25631,7 @@ async function measureAgyRealMcpAlways(instance, { agyHome, runDir, profile }) {
   const otra = await openAgyRealTab(page, agyHome);
   const relanzado = await runAgyRealTurn(page, otra.tabId, AGY_REAL_MCP_ALWAYS_PROMPT, usado);
   await page.evaluate((id) => window.__mageDev.store.getState().closeTab(id), otra.tabId);
-  const avisoEsperado = ui('i3.permission.alwaysWarningAgyMcp', { rule: AGY_REAL_MCP_ALWAYS_RULE });
+  const avisoEsperado = ui('i3.permission.alwaysWarningAgyMcp', { rule: AGY_REAL_MCP_ALWAYS_RULE, section: hooksPermissionsRoute() });
   const ok = [primero, segundo, relanzado].every((t) => t.aTiempo && t.errores.length === 0) && primero.tarjetas.length === 1
     && aviso === avisoEsperado && guardada && segundo.tarjetas.length === 0 && relanzado.tarjetas.length === 0;
   const resumen = (t) => ({ aTiempo: t.aTiempo, tarjetas: t.tarjetas.length, herramientas: t.herramientas, errores: t.errores, texto: t.texto });
@@ -25761,7 +25766,7 @@ async function measureAgyRealCommandPermission(instance, { agyHome, runDir, prof
   const ofreceSiempre = (t) => t.tarjetas.length === 1 && t.tarjetas[0].alcances.includes('always');
   const salidas = (t) => t.herramientas.filter((h) => (h.salida ?? '').includes(AGY_REAL_COMMAND_WORD)).length;
   const ok = [unaVez, siempre].every((t) => t.aTiempo && t.errores.length === 0 && ofreceSiempre(t)) && salidas(siempre) === 2
-    && aviso === ui('i3.permission.alwaysWarningAgy', { rule: regla }) && guardada;
+    && aviso === ui('i3.permission.alwaysWarningAgy', { rule: regla, section: hooksPermissionsRoute() }) && guardada;
   return { ok, regla, aviso, guardada, unaVez: agyRealSummary(unaVez), siempre: agyRealSummary(siempre) };
 }
 
