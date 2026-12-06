@@ -737,7 +737,7 @@ describe('AgyAdapter: permisos', () => {
     expect(other[0]).toMatchObject({ kind: 'permission_request', request: { requestId: 'agy-3' } });
   });
 
-  // «Siempre»: `allow_once` hacia agy y la linea exacta a los «Comandos de agy» (lo guarda main); desde ahi, la misma linea
+  // «Siempre»: `allow_once` hacia agy y la linea exacta a las reglas de agy (lo guarda main); desde ahi, la misma linea
   // se contesta sola porque esta guardada.
   it('encodePermissionResponse_alwaysScope_allowsOnceRemembersCommandAndAutoAllowsIt', () => {
     let allow: readonly string[] = [];
@@ -755,7 +755,7 @@ describe('AgyAdapter: permisos', () => {
     expect(other[0]).toMatchObject({ kind: 'permission_request', request: { requestId: 'agy-3' } });
   });
 
-  // «Siempre» no es tambien «esta sesion»: borrar la regla en Ajustes › Permisos la revoca en el acto, tambien en la
+  // «Siempre» no es tambien «esta sesion»: borrar la regla en Ajustes › Hooks y permisos la revoca en el acto, tambien en la
   // pestaña que la creo (y tras relanzarla).
   it('encodePermissionResponse_alwaysThenRuleDeletedInSettings_asksAgainInTheSameTab', () => {
     let allow: readonly string[] = [];
@@ -808,7 +808,7 @@ describe('AgyAdapter: permisos', () => {
     expect(local.encodePermissionResponse(ref, { behavior: 'allow' })).toMatchObject({ id: '5' });
   });
 
-  // Lo guardado en los «Comandos de agy» lo aplica Mage, tambien en un proceso nuevo (agy 1.5.25 por ACP no aplica las
+  // Lo guardado en las reglas de agy lo aplica Mage, tambien en un proceso nuevo (agy 1.5.25 por ACP no aplica las
   // reglas del settings.json del perfil, medido): permitido -> `allow_once`; denegado -> `reject_once`; sin tarjeta.
   it('normalize_commandInSavedRules_answersAloneAllowOrDeny', () => {
     const local = readyAdapter({ commandRules: () => ({ allow: ['echo mage-acp-ok'], deny: ['echo prohibido'] }) });
@@ -1472,8 +1472,8 @@ describe('AgyAdapter — herramientas del MCP de Mage', () => {
     expect(event).toMatchObject({ kind: 'permission_request' });
   });
 
-  // Las reglas MCP de los «Comandos de agy» (`mcp(<servidor>/<herramienta>)`) las aplica Mage, como las de comandos.
-  describe('reglas MCP de los «Comandos de agy»', () => {
+  // Las reglas MCP de agy (`mcp(<servidor>/<herramienta>)`) las aplica Mage, como las de comandos.
+  describe('reglas MCP de agy', () => {
     const USER_SERVER: ResolvedStdioServer = { ...MAGE_SERVER, name: 'buscador', command: 'buscador.exe', args: [], env: {} };
     const ruled = (allow: readonly string[], deny: readonly string[] = []): AgyAdapter =>
       readyAdapter({ commandRules: () => ({ allow, deny }) }, withMcp([MAGE_SERVER, USER_SERVER]));

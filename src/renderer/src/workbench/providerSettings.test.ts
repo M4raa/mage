@@ -48,7 +48,7 @@ describe('providerEntries', () => {
   });
 
   it('providerEntries_proveedorDelUsuarioSinModelos_tambienSeLista', () => {
-    // A diferencia de `providerOptions` (selectores de conversacion), Configuracion lista TODOS: un
+    // A diferencia de `providerOptions` (selectores de conversacion), Ajustes lista TODOS: un
     // proveedor sin modelos es precisamente el que hay que poder arreglar.
     const entries = providerEntries([{ ...OLLAMA, models: [] }]);
 

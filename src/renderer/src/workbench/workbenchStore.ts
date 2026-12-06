@@ -323,7 +323,7 @@ export interface WorkbenchState extends PrState, PrActions, PrPanelStoreState, P
   dismissGitError: (tabId: string) => void;
   // Deja en el input el prompt de commit, SIN enviarlo.
   insertCommitPrompt: (tabId: string) => void;
-  // Worktrees: la casilla de antes del primer mensaje y «Traer la base» (merge, nunca rebase).
+  // Worktrees: la casilla de antes del primer mensaje y «Traer {base}» (merge, nunca rebase).
   setWorktreeOff: (tabId: string, off: boolean) => void;
   mergeBaseIntoWorktree: (tabId: string, base: string) => Promise<'merged' | 'conflict'>;
   // Lo que el usuario lleva escrito y aún no ha enviado, POR PESTAÑA. No se persiste entre arranques: los adjuntos son

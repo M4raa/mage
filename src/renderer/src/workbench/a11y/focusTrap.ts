@@ -20,8 +20,8 @@ export function resolveTrapTarget(count: number, activeIndex: number, shiftKey: 
 
 // ¿Debe un panel que se cierra devolver el foco a quien lo abrió? Solo si el foco sigue siendo «suyo»: dentro del
 // panel o perdido (null, <body>, <html>: lo normal cuando se desmonta el control enfocado). Si otro diálogo ya lo ha
-// tomado («Añadir cuenta › Abrir Proveedores y modelos» cierra un modal y abre Ajustes en el mismo gesto, y el
-// montaje de Ajustes enfoca antes de que corra la limpieza del alta), devolverlo lo SACA del modal nuevo, que se
+// tomado (un modal que se cierra y abre Ajustes en el mismo gesto, como «Abrir Ajustes ahora» del asistente de
+// bienvenida: el montaje de Ajustes enfoca antes de que corra la limpieza del modal), devolverlo lo SACA del modal nuevo, que se
 // queda sin Escape (medido con verify:gui).
 export function shouldRestoreFocus<T>(focused: T | null, lostTargets: readonly T[], isInsidePanel: (node: T) => boolean): boolean {
   if (focused === null || lostTargets.includes(focused)) return true;

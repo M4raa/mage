@@ -21,7 +21,7 @@ import { EMPTY_AGY_COMMAND_RULES, type AgyCommandRules } from '@shared/agyRules'
 //   - las reglas se leen SOLO al lanzar: que dos pestañas compartan el fichero no les cambia nada a mitad.
 // Por ACP (`agy acp`, 1.5.25) agy NO aplica las reglas de este fichero (medido con un turno: `command(<linea>)` exacta y
 // pregunta igual; su log no dice que las cargue) y para llamar a una tool MCP no pide leer su esquema: pide permiso por
-// la tool (medido). Los «Comandos de agy» (comandos y reglas MCP) y la lectura de las carpetas de Mage los aplica el
+// la tool (medido). Las reglas de agy (comandos y reglas MCP) y la lectura de las carpetas de Mage los aplica el
 // adapter (agyAdapter.ts).
 // En la carpeta de cuenta no se enlaza nada de la casa del usuario: `agy acp` corre con la casa real.
 

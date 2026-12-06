@@ -113,7 +113,7 @@ export function seedDesignCommandCatalog({ userDataDir, home }, fsApi = fs) {
   const accounts = Object.values(DESIGN_ACCOUNTS).map((account) => path.join(home, account.dir));
   const commands = [
     ...CURATED_COMMANDS.map((name) => ({ name, description: '', argumentHint: null, aliases: [] })),
-    // El CLI marca el origen de cada skill con un sufijo en la descripción; de él sale «Tuyas» en Configuración.
+    // El CLI marca el origen de cada skill con un sufijo en la descripción; de él sale «Tuyas» en Ajustes.
     ...DESIGN_SKILLS.map((skill) => ({ name: skill.name, description: `${skill.description} (user)`, argumentHint: null, aliases: [] })),
   ];
   for (const account of accounts) {

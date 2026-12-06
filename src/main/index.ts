@@ -1133,8 +1133,8 @@ function alwaysRulePath(path: string): string | null {
   }
 }
 
-// «Siempre» en un permiso de agy: la linea exacta (o la regla `mcp(<servidor>/<herramienta>)`) va a los «Comandos de agy»
-// (Ajustes › Permisos). La guarda main y la
+// «Siempre» en un permiso de agy: la linea exacta (o la regla `mcp(<servidor>/<herramienta>)`) va a las reglas de agy
+// (Ajustes › Hooks y permisos, grupo «Gemini (agy)»). La guarda main y la
 // difunde a todas las ventanas, como `rememberCloseBehavior`: el renderer la adopta y la lista se ve al momento. Si no se
 // puede guardar devuelve false (la pestaña la recuerda aparte y lo avisa) y se registra el fallo.
 function rememberAgyCommand(command: string): boolean {
@@ -1204,7 +1204,7 @@ function buildCodexAdapter(): CodexAdapter {
   });
 }
 
-// «Siempre» en una aprobación de Codex: la regla va a las de esa cuenta (Ajustes › Permisos › Codex), en los ajustes de
+// «Siempre» en una aprobación de Codex: la regla va a las de esa cuenta (Ajustes › Hooks y permisos › Codex), en los ajustes de
 // Mage (userData), nunca en el CODEX_HOME. Como `rememberAgyCommand`: se guarda, se difunde a las ventanas y, si falla, se
 // registra y devuelve false (la pestaña la recuerda aparte y lo avisa).
 function rememberCodexAlways(accountDir: string, rule: string): boolean {
@@ -3611,7 +3611,7 @@ function registerSessionIpc2(): void {
   ipcMain.handle(IpcChannel.AgyInstalled, () => {
     return isAgyInstalledCached();
   });
-  // Sondeo de un proveedor para Configuracion: binario detectado o URL del endpoint y los modelos que ofrece. Sin
+  // Sondeo de un proveedor para Ajustes: binario detectado o URL del endpoint y los modelos que ofrece. Sin
   // cache: se pide al abrir la seccion y al pulsar «Reintentar», cuando el usuario acaba de cambiar algo.
   ipcMain.handle(IpcChannel.ProviderProbe, (_e, params: ProviderProbeParams) =>
     probeProvider(
@@ -4891,7 +4891,7 @@ function registerPromptIpc2(): void {
     if (enabled) openWidget();
     else closeWidget();
     // Se avisa siempre del nuevo estado, no solo cuando la ventana se cierra por fuera: el ✕ del propio widget llega
-    // por aqui y, sin este eco, Configuracion seguiria mostrandolo como activo.
+    // por aqui y, sin este eco, Ajustes seguiria mostrandolo como activo.
     notifyWidgetEnabledChanged(enabled);
   });
   ipcMain.on(IpcChannel.WidgetUpdate, (_e, snapshot: WidgetSnapshot) => {

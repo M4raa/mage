@@ -11,7 +11,7 @@ import { DIALOG_PANEL_CLASS, DIALOG_SCRIM_CLASS, DIALOG_TITLE_CLASS } from './di
 type CloseTabAction = 'cancel' | 'background' | 'stop';
 
 // «¿Cerrar una conversación que está trabajando?»: sale al cerrar a mano una pestaña con un turno en marcha
-// o un permiso pendiente mientras Configuración › Almacenamiento diga «Preguntar». `Esc` o clic fuera =
+// o un permiso pendiente mientras Ajustes › Conversaciones diga «Preguntar». `Esc` o clic fuera =
 // Cancelar (la única respuesta que no guarda nada ni cierra).
 export function CloseRunningTabDialog(): React.JSX.Element {
   const tabId = useWorkbenchStore((s) => s.closeTabPrompt?.tabId);

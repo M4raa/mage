@@ -1,6 +1,6 @@
 // Estado de la actualizacion de Mage tal como lo difunde main a las ventanas. Lo calcula la politica
 // pura `nextUpdateState` (src/main/update/updatePolicy.ts) a partir de los eventos de electron-updater;
-// el renderer solo lo pinta. La barra de estado solo enseña `ready`; Configuración enseña todos
+// el renderer solo lo pinta. La barra de estado solo enseña `ready`; Ajustes enseña todos
 // (buscando, al día, error, descargando y lista), y es la misma difusión para todas las ventanas.
 import type { LocalizedText } from './i18n/localizedText';
 

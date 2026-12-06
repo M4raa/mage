@@ -1,4 +1,5 @@
 import type { MessageKey } from '@shared/i18n/messageKeys.generated';
+import type { Translate } from '@shared/i18n/translator';
 import type { McpTone } from '../../mcpView';
 import type { Account } from '../../types';
 import type { ProbeState } from './providerProbeStore';
@@ -72,6 +73,12 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
   section('releaseNotes', 'settings.groups.about'),
   section('about', 'settings.groups.about'),
 ];
+
+// La ruta con la que un texto manda a una sección («Ajustes › Cuentas»), compuesta con las etiquetas del catálogo de
+// Ajustes: así el texto no repite un nombre que puede cambiar.
+export function settingsRoute(t: Translate, key: SectionKey): string {
+  return `${t('settings.dialog.title')} › ${t(sectionByKey(key).nav)}`;
+}
 
 const FIRST_SECTION: SectionKey = 'conversations';
 const SECTION_BY_KEY: ReadonlyMap<string, SettingsSection> = new Map(SETTINGS_SECTIONS.map((s) => [s.key, s]));

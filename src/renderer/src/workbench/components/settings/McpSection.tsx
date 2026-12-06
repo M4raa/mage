@@ -78,7 +78,7 @@ export function McpSection(): React.JSX.Element {
 }
 
 // Flechas izquierda/derecha entre pestañas (patron de tablist con roving tabindex). Se para el evento:
-// el tablist de Configuracion, que envuelve a este, tambien escucha flechas.
+// el tablist de Ajustes, que envuelve a este, tambien escucha flechas.
 const ARROW_STEPS: Readonly<Record<string, number>> = { ArrowRight: 1, ArrowLeft: -1 };
 
 function moveTab(e: React.KeyboardEvent<HTMLDivElement>, current: TabId, setTab: (id: TabId) => void): void {

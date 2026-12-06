@@ -3,8 +3,8 @@ import type { AccountArtifacts, ArtifactKind, ArtifactPage, ArtifactPageResult, 
 import { foreignText, UserFacingError } from '@shared/i18n/localizedText';
 import type { FrameClient } from './frameClient';
 
-// Lista de artifacts de cada cuenta de Claude por suscripcion: «Creados» (`rel=mine`) y «Compartidos conmigo»
-// (`rel=shared`), pedidos aparte, de `GET /api/frame/artifacts` (medido contra el CLI 2.1.319). Cache de 60 s por
+// Lista de artifacts de cada cuenta de Claude por suscripcion: lo creado (`rel=mine`, «Tuyos» en la interfaz) y lo compartido
+// (`rel=shared`, «Compartido contigo»), pedidos aparte, de `GET /api/frame/artifacts` (medido contra el CLI 2.1.319). Cache de 60 s por
 // cuenta y `rel` para la PRIMERA pagina; «Actualizar» la salta y «Cargar más» nunca la usa.
 //
 // Lo que cruza al renderer lo decide `toArtifactSummary`: ni `owner_account` ni ningun otro campo de la fila.
