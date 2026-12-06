@@ -392,7 +392,7 @@ import type { WidgetPrefs, WidgetSnapshot } from '@shared/widget';
 import { ThemeMarketService } from './theme/themeMarketService';
 import type { FetchThemeParams } from '@shared/themeMarket';
 import { checkForUpdatesNow, flushPendingUpdatePrompt, getUpdateState, installUpdate, startAutoUpdate } from './update/autoUpdate';
-import { isPathUnder, pathEquals } from './os/pathUtils';
+import { isPathUnder, pathEquals, realPathOfMaybeMissing } from './os/pathUtils';
 import { isWindowId, MAIN_WINDOW_ID, WindowManager, type WindowPlacement } from './windows/windowManager';
 import { installExternalLinkHandler, type ExternalLinkDeps } from './windows/externalLinks';
 import { resolveDropTarget } from './windows/dropTarget';
@@ -1117,7 +1117,19 @@ function buildAgyAdapter(): AgyAdapter {
     instructionsBridge: agyInstructionsBridge,
     commandRules: () => getSettingsStore().load().agyCommandRules,
     rememberAlwaysCommand: rememberAgyCommand,
+    realPathOf: alwaysRulePath,
   });
+}
+
+// Ruta real (enlaces y nombres 8.3 resueltos) para las reglas de carpeta de «Siempre». Un fallo que no es «no existe»
+// se registra y la ruta no casa ninguna regla: la petición pregunta.
+function alwaysRulePath(path: string): string | null {
+  try {
+    return realPathOfMaybeMissing(path, (target) => realpathSync.native(target));
+  } catch (err) {
+    mainLog('warn', 'No se pudo resolver una ruta para las reglas de Siempre: se pregunta', { path, error: renderForLog(localizedFromError(err)) });
+    return null;
+  }
 }
 
 // «Siempre» en un permiso de agy: la linea exacta (o la regla `mcp(<servidor>/<herramienta>)`) va a los «Comandos de agy»

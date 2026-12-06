@@ -1,5 +1,57 @@
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { pathEquals } from './pathUtils';
+import { pathEquals, realPathOfMaybeMissing, rulePathOf } from './pathUtils';
+
+const missing = (path: string): Error => Object.assign(new Error(`ENOENT: ${path}`), { code: 'ENOENT' });
+
+describe('realPathOfMaybeMissing', () => {
+  const ROOT = join(process.cwd(), 'raiz');
+  const LINK = join(ROOT, 'enlace');
+  const TARGET = join(process.cwd(), 'destino');
+  // Existen ROOT y el enlace (que apunta a TARGET); lo demás no.
+  const realpath = (path: string): string => {
+    if (path === ROOT) return ROOT;
+    if (path === LINK) return TARGET;
+    throw missing(path);
+  };
+
+  it('realPathOfMaybeMissing_ficheroNuevoBajoUnEnlace_cuelgaDelDestino', () => {
+    expect(realPathOfMaybeMissing(join(LINK, 'nueva', 'a.txt'), realpath)).toBe(join(TARGET, 'nueva', 'a.txt'));
+  });
+
+  it('realPathOfMaybeMissing_ficheroNuevoFueraDeEnlaces_laMismaRuta', () => {
+    expect(realPathOfMaybeMissing(join(ROOT, 'a.txt'), realpath)).toBe(join(ROOT, 'a.txt'));
+  });
+
+  it('realPathOfMaybeMissing_errorQueNoEsNoExiste_seLanza', () => {
+    const denied = (): string => {
+      throw Object.assign(new Error('EACCES'), { code: 'EACCES' });
+    };
+    expect(() => realPathOfMaybeMissing(join(ROOT, 'a.txt'), denied)).toThrow('EACCES');
+  });
+});
+
+describe('rulePathOf', () => {
+  const BASE = join(process.cwd(), 'repo');
+
+  it('rulePathOf_relativa_cuelgaDeLaBaseYSeResuelve', () => {
+    expect(rulePathOf('src/a.ts', BASE, (path) => path.toUpperCase())).toBe(join(BASE, 'src', 'a.ts').toUpperCase());
+  });
+
+  it('rulePathOf_conPuntoPunto_nullSinResolver', () => {
+    let asked = false;
+    const result = rulePathOf(`${BASE}/enlace/../a.ts`, BASE, (path) => {
+      asked = true;
+      return path;
+    });
+    expect(result).toBeNull();
+    expect(asked).toBe(false);
+  });
+
+  it('rulePathOf_noSePuedeResolver_null', () => {
+    expect(rulePathOf(join(BASE, 'a.ts'), BASE, () => null)).toBeNull();
+  });
+});
 
 // De pathEquals cuelgan fronteras de seguridad (guardas de cuenta de AccountService y la deteccion de
 // junctions de LinkService), asi que se cubren tambien los casos raros de forma de ruta.

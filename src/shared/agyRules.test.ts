@@ -47,6 +47,21 @@ describe('toAgyPermissionRules', () => {
   it('toAgyPermissionRules_vacias_vacias', () => {
     expect(toAgyPermissionRules({ allow: [], deny: [] })).toEqual({ allow: [], deny: [] });
   });
+
+  // agy lee sus reglas de ruta como prefijos: la de `C:\repo` le abriria tambien `C:\repo2`. Las aplica solo Mage.
+  it('toAgyPermissionRules_reglaDeCarpeta_noVaAlSettingsDeAgy', () => {
+    expect(toAgyPermissionRules({ allow: ['edit(C:\\repo)', 'git status'], deny: ['edit(/repo/secretos)'] })).toEqual({ allow: ['command(git status)'], deny: [] });
+  });
+});
+
+describe('setAgyCommandVerdict con reglas de carpeta', () => {
+  it('setAgyCommandVerdict_reglaDeCarpeta_laGuardaNormalizada', () => {
+    expect(setAgyCommandVerdict({ allow: [], deny: [] }, ' edit(C:/repo/) ', 'allow')).toEqual({ allow: ['edit(C:\\repo)'], deny: [] });
+  });
+
+  it('setAgyCommandVerdict_reglaDeCarpetaRelativa_lanzaConElValor', () => {
+    expect(() => setAgyCommandVerdict({ allow: [], deny: [] }, 'edit(repo)', 'allow')).toThrow(/edit\(repo\)/);
+  });
 });
 
 describe('reglas MCP', () => {

@@ -1,5 +1,7 @@
 import { AGY_PROVIDER_ID } from '@shared/providers';
 import { parseAgyMcpRule } from '@shared/agyRules';
+import { parseEditFolderRule } from '@shared/alwaysRules';
+import type { Translate } from '@shared/i18n/translator';
 import { isPermissionSending, useWorkbenchStore } from '../workbenchStore';
 import type { PermissionDecision, PermissionScope } from '@shared/events';
 import { usePaneTabId } from '../paneContext';
@@ -52,13 +54,14 @@ export function PermissionDecisionButtons({
   const alwaysOpen = useWorkbenchStore((s) => ownRequestId !== undefined && s.alwaysPromptByChat[tabId] === ownRequestId);
   const account = useWorkbenchStore((s) => s.tabs.find((tab) => tab.id === tabId)?.accountAlias ?? '');
   // En agy «siempre» no va a los ajustes de la cuenta: Mage lo guarda en sus «Comandos de agy», comunes a todas.
-  const isAgy = useWorkbenchStore((s) => s.tabs.find((tab) => tab.id === tabId)?.provider === AGY_PROVIDER_ID);
+  const provider = useWorkbenchStore((s) => s.tabs.find((tab) => tab.id === tabId)?.provider);
+  const isAgy = provider === AGY_PROVIDER_ID;
   const requestAlways = useWorkbenchStore((s) => s.requestAlwaysAllow);
   const confirmAlways = useWorkbenchStore((s) => s.confirmAlwaysAllow);
   const cancelAlways = useWorkbenchStore((s) => s.cancelAlwaysAllow);
-  const shownRule = rule ?? toolLabel;
-  const agyWarningKey = parseAgyMcpRule(shownRule) === null ? 'i3.permission.alwaysWarningAgy' : 'i3.permission.alwaysWarningAgyMcp';
   const t = useT();
+  const folder = rule === null ? null : parseEditFolderRule(rule);
+  const shownRule = folder === null ? (rule ?? toolLabel) : t('i3.permission.ruleEditFolder', { folder });
   return (
     <div
       aria-busy={sending}
@@ -96,7 +99,7 @@ export function PermissionDecisionButtons({
       </Option>
       {alwaysOpen && (
         <div role="alert" data-permission-always-warning="true" className="basis-full rounded-mg-ctl border border-mg-danger bg-mg-block p-[8px_10px] text-ui-lg leading-[1.5] text-mg-body2">
-          <p>{isAgy ? t(agyWarningKey, { rule: shownRule }) : t('i3.permission.alwaysWarning', { rule: shownRule, account })}</p>
+          <p>{alwaysWarning(t, { provider, rule: rule ?? '', shownRule, account })}</p>
           <div className="mt-[6px] flex flex-wrap items-center gap-[6px]">
             <button type="button" data-permission-always-confirm="true" disabled={sending} onClick={() => confirmAlways(tabId)} className="rounded-mg-ctl border border-mg-danger px-[10px] py-[4px] font-semibold text-mg-danger hover:bg-mg-hover disabled:opacity-50">
               {t('i3.permission.alwaysConfirm')}
@@ -110,6 +113,15 @@ export function PermissionDecisionButtons({
       {sending && <span className="text-ui-md text-mg-muted">{t('chat.permission.sending')}</span>}
     </div>
   );
+}
+
+// El aviso de «Siempre» dice dónde se guarda la regla: Claude, en los ajustes de la cuenta; agy, en los «Comandos de
+// agy», comunes a todas sus cuentas, que aplica Mage a cada petición.
+function alwaysWarning(t: Translate, context: { readonly provider: string | undefined; readonly rule: string; readonly shownRule: string; readonly account: string }): string {
+  const { provider, rule, shownRule, account } = context;
+  if (provider !== AGY_PROVIDER_ID) return t('i3.permission.alwaysWarning', { rule: shownRule, account });
+  if (parseEditFolderRule(rule) !== null) return t('i3.permission.alwaysWarningAgyEdit', { rule: shownRule });
+  return parseAgyMcpRule(rule) === null ? t('i3.permission.alwaysWarningAgy', { rule: shownRule }) : t('i3.permission.alwaysWarningAgyMcp', { rule: shownRule });
 }
 
 function Option({
