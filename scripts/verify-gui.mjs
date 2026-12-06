@@ -11984,7 +11984,10 @@ const CHECKS = [
         sembrado.ok = sembrado.otro !== -1 && sembrado.otro < sembrado.proyecto;
         if (!sembrado.ok) return { ok: false, detail: JSON.stringify({ sembrado }) };
         const busqueda = await openContentResultAtMatch(page, { sessionId, termino: CONTENT_PASS_TERM, total: 1 });
-        await page.locator('[data-chat-sidebar] [data-sidebar-search]').fill('');
+        // Con su ✕, no con `fill('')`: Playwright vacía pulsando Supr en lo que tenga el foco, y cerrar la búsqueda de la
+        // conversación devuelve el foco al prompt; con la tanda cargada llegaba tarde y el buscador seguía filtrando.
+        await page.locator('[data-chat-sidebar]').getByRole('button', { name: ui('sidebar.search.clear'), exact: true }).click();
+        await page.waitForFunction(() => document.querySelector('[data-chat-sidebar] [data-sidebar-search]')?.value === '', null, { timeout: CONFIG.actionTimeoutMs });
         const fijar = await pinProjectFromSidebar(page, proyecto.id);
         await page.evaluate((id) => window.__mageDev.store.getState().togglePinnedConversation(id), sessionId);
         const migrar = await migrateActiveToCodexWithGlyphs(page, fx.codexHome2, 'pinned');
