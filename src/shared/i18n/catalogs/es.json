@@ -1008,6 +1008,7 @@
   "chat.thinking.stalled": "sin respuesta hace {since}",
   "chat.thinking.steps": "{count, plural, one {{count} paso} other {{count} pasos}}",
   "chat.thinking.thought": "Pensó {elapsed}",
+  "chat.thinking.verbs": "Hechizando|Conjurando|Embrujando|Logrando|Cavilando|Rumiando|Meditando|Maquinando|Tramando|Urdiendo|Fraguando|Cocinando|Horneando|Macerando|Sazonando|Amasando|Fermentando|Destilando|Cristalizando|Tamizando|Batiendo|Trasteando|Cacharreando|Enredando|Garabateando|Dibujando|Esbozando|Componiendo|Coreografiando|Improvisando|Deliberando|Contemplando|Reflexionando|Ponderando|Discurriendo|Elucubrando|Divagando|Merodeando|Deambulando|Callejeando|Revoloteando|Aleteando|Zigzagueando|Serpenteando|Ondulando|Orbitando|Levitando|Flotando|Burbujeando|Germinando|Brotando|Polinizando|Incubando|Transmutando|Transfigurando|Desentrañando|Descifrando|Desenredando|Calculando|Computando|Procesando|Sintetizando|Armonizando|Pulimentando|Bruñendo|Afinando|Apañando|Tejiendo|Hilvanando|Forjando|Moldeando|Esculpiendo|Cincelando|Catapultando|Galopando|Brincando|Correteando|Bailoteando",
   "chat.toolDetail.clipped": "… ({count} car. más)",
   "chat.toolDetail.result": "resultado",
   "chat.toolDetail.resultError": "resultado (error)",

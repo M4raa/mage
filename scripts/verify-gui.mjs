@@ -8971,6 +8971,34 @@ const CHECKS = [
     },
   },
   {
+    // Con la tarjeta de permiso pendiente, la línea de «trabajando» dice una palabra del idioma de la interfaz (la lista es
+    // del catálogo, no de un fabricante): con la interfaz en castellano nunca un «Accomplishing…». Sin Enter ni turno real.
+    name: 'Permisos: con la tarjeta de permiso pendiente la línea de trabajando habla el idioma de la interfaz',
+    async run(page) {
+      const previo = await captureTurnState(page);
+      const requestId = 'vg-verbo-perm';
+      try {
+        await openTemporaryConversation(page);
+        await seedThinkingTurn(page, true);
+        await injectPermissionRequest(page, { command: 'pnpm test' }, requestId, 'Bash');
+        await page.locator('[data-permission-pending="true"]').first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const estado = page.locator('[data-turn-status]').first();
+        await estado.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const medido = await page.evaluate(() => {
+          const texto = document.querySelector('[data-turn-status]')?.textContent ?? '';
+          const verbos = window.__mageDev.t('chat.thinking.verbs').split('|');
+          const verbo = texto.split('…')[0].trim();
+          return { verbo, texto, enLaLista: verbos.includes(verbo), idioma: document.documentElement.lang };
+        });
+        const ok = medido.enLaLista && medido.idioma === 'es' && !/ing$/.test(medido.verbo);
+        return { ok, detail: JSON.stringify(medido) };
+      } finally {
+        await cancelInjectedPermission(page, requestId);
+        await restoreTurnState(page, previo);
+      }
+    },
+  },
+  {
     // Tres errores IGUALES seguidos se pintan UNA vez con «×3» y la tarjeta lleva «Ver en Logs», que abre el panel de Logs.
     name: 'Errores: un fallo repetido se pinta una vez con ×N y lleva Ver en Logs',
     state: { tabs: 1 },

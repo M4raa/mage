@@ -1010,6 +1010,7 @@ export interface MessageValues {
   readonly "chat.thinking.stalled": { readonly "since": string | number };
   readonly "chat.thinking.steps": { readonly "count": number };
   readonly "chat.thinking.thought": { readonly "elapsed": string | number };
+  readonly "chat.thinking.verbs": never;
   readonly "chat.toolDetail.clipped": { readonly "count": string | number };
   readonly "chat.toolDetail.result": never;
   readonly "chat.toolDetail.resultError": never;

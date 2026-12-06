@@ -15,7 +15,7 @@ import { useWorkbenchStore } from '../workbenchStore';
 import { SPARKLE_WAIST_RATIO } from '../brandMark';
 import { useThinkingStore } from '../thinkingStore';
 import { transcriptToBlocks } from '../transcriptToBlocks';
-import { computeThinkingStatus, formatElapsed } from '../thinkingStatus';
+import { computeThinkingStatus, formatElapsed, parseSpinnerVerbs } from '../thinkingStatus';
 import { commandOutputLayout, currentTurnCapability, hasVisibleContent, isSubagentRunning, pendingToolName, type TurnCapability } from '../engineBlocks';
 import { isSlashCommandText } from '../conversationTitle';
 import { formatMessageTime } from '../messageTime';
@@ -909,7 +909,8 @@ function ThinkingIndicator({
     const id = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(id);
   }, []);
-  const status = computeThinkingStatus(now - (turnStart ?? now), now - (lastActivity ?? now), turnStart ?? 0);
+  const verbs = useMemo(() => parseSpinnerVerbs(t('chat.thinking.verbs')), [t]);
+  const status = computeThinkingStatus(now - (turnStart ?? now), now - (lastActivity ?? now), turnStart ?? 0, verbs);
   // Con una tool en curso se dice QUE esta haciendo; si no, el verbo del turno (uno fijo, como el CLI).
   const label = tool === null ? status.label : t('chat.thinking.runningTool', { tool });
   // Es un CONMUTADOR: despliega encima de la línea el pensamiento del turno. Actividad, donde está cada paso, queda en el botón de icono.

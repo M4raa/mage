@@ -1,5 +1,7 @@
 // Extrae del binario de Claude Code el array de verbos del spinner («Accomplishing»…) y genera
 // src/renderer/src/workbench/spinnerVerbs.generated.ts. Uso: node scripts/extract-spinner-verbs.mjs
+// El fichero generado es la REFERENCIA medida, no lo que se pinta: la interfaz saca sus verbos del catálogo
+// (`chat.thinking.verbs`), y `thinkingStatus.test.ts` falla si en.json no lleva alguno de los generados.
 // Binario: MAGE_CLAUDE_BIN, o el instalador nativo (~/.local/bin/claude[.exe]). El array es un literal
 // de JS dentro del bundle; no viaja por el stream-json, de ahi el script.
 import { execFileSync } from 'node:child_process';
