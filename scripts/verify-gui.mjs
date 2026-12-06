@@ -5029,15 +5029,15 @@ const CHECKS = [
     },
   },
   {
-    // Columna del hilo: con la ventana ancha cada fila mide como mucho `--mg-chat-max` (780 px, relleno
-    // incluido) y va CENTRADA en el hilo. Se ensancha la ventana hasta que el hilo es mas ancho que la
-    // columna (si no, el tope no actuaria y la comprobacion no mediria nada) y se devuelve al terminar.
-    name: 'Hilo: la columna mide 780 px como maximo y va centrada',
+    // El hilo ocupa todo el ancho del área del chat, con el mismo margen lateral que el prompt: con la ventana a
+    // 1600 px, el contenido de cada fila (sin su relleno) mide al menos lo que la caja del prompt y empieza donde ella;
+    // la burbuja del usuario sigue a la derecha. Se devuelve la ventana al terminar.
+    name: 'Hilo: los mensajes ocupan todo el ancho del chat, con el margen del prompt',
     async run(page) {
       const previoVentana = page.viewportSize();
       const previo = await page.evaluate(() => (({ tabs, activeTabId, splitLayout, blocksByChat }) => ({ tabs, activeTabId, splitLayout, blocksByChat }))(window.__mageDev.store.getState()));
       try {
-        await page.setViewportSize({ width: 2200, height: 900 });
+        await page.setViewportSize({ width: 1600, height: 900 });
         await page.waitForTimeout(CONFIG.settleMs * 3);
         await openTemporaryConversation(page);
         await hydrateBlocks(page, [
@@ -5046,24 +5046,31 @@ const CHECKS = [
         ]);
         await page.locator('[data-chat-row]').first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
         const medido = await page.evaluate(() => {
-          const tope = Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--mg-chat-max'));
-          const hilo = document.querySelector('[data-chat-scroller]');
-          const hiloCaja = hilo.getBoundingClientRect();
-          const util = hilo.clientWidth;
+          const panel = document.querySelector('[data-chat-scroller]').closest('[data-pane-tab-id]');
+          const prompt = panel.querySelector('[data-prompt-box]').getBoundingClientRect();
+          const hilo = panel.querySelector('[data-chat-scroller]');
+          // La barra de scroll vertical, si la hay, resta ancho al hilo y no al prompt.
+          const barra = hilo.offsetWidth - hilo.clientWidth;
+          const burbuja = panel.querySelector('[data-chat-row] .justify-end > div')?.getBoundingClientRect() ?? null;
           return {
-            tope,
-            hilo: Math.round(util),
-            filas: [...document.querySelectorAll('[data-chat-row]')].map((fila) => {
+            prompt: { izq: Math.round(prompt.left), der: Math.round(prompt.right), ancho: Math.round(prompt.width) },
+            barra,
+            filas: [...panel.querySelectorAll('[data-chat-row]')].map((fila) => {
               const caja = fila.getBoundingClientRect();
-              return { ancho: Math.round(caja.width), izq: Math.round(caja.left - hiloCaja.left), der: Math.round(hiloCaja.left + util - caja.right) };
+              const estilo = getComputedStyle(fila);
+              const izq = caja.left + Number.parseFloat(estilo.paddingLeft);
+              const der = caja.right - Number.parseFloat(estilo.paddingRight);
+              return { izq: Math.round(izq), der: Math.round(der), ancho: Math.round(der - izq) };
             }),
+            burbujaDer: burbuja === null ? null : Math.round(burbuja.right),
           };
         });
+        const { prompt, barra, filas, burbujaDer } = medido;
         const ok =
-          medido.tope === 780 &&
-          medido.hilo > medido.tope + 52 && // sin esto el tope no actua y no se mide nada
-          medido.filas.length >= 2 &&
-          medido.filas.every((f) => f.ancho <= medido.tope + 1 && Math.abs(f.izq - f.der) <= 1 && f.izq > 0);
+          filas.length >= 2 &&
+          filas.every((f) => f.ancho >= prompt.ancho - barra - 1 && Math.abs(f.izq - prompt.izq) <= 1) &&
+          burbujaDer !== null && Math.abs(burbujaDer - filas[0].der) <= 1;
+        await page.screenshot({ path: path.join(CONFIG.outDir, 'hilo-todo-el-ancho.png') });
         return { ok, detail: JSON.stringify(medido) };
       } finally {
         await page.evaluate((p) => window.__mageDev.store.setState(p), previo);

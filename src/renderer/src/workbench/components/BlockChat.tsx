@@ -199,9 +199,9 @@ function useChatReferenceLinks(tabId: string): ReferenceLinks {
 // Filas que Virtuoso mantiene montadas por encima y por debajo de lo visible.
 const VIEWPORT_OVERSCAN_PX = 600;
 
-// Columna del hilo: cada fila y el pie ocupan como mucho `--mg-chat-max` (relleno incluido), centrados.
+// Cada fila y el pie ocupan todo el ancho del hilo, con el mismo margen lateral que el prompt (`PromptBar`).
 // Constante entera, no un fragmento: el escáner de Tailwind necesita ver las clases completas.
-const CHAT_COLUMN = 'mx-auto w-full max-w-[var(--mg-chat-max)] px-[26px]';
+const CHAT_COLUMN = 'w-full px-[22px]';
 
 // Contexto que Virtuoso pasa al pie y a cada fila (referencia estable mientras no cambien sus valores).
 interface ChatListContext {

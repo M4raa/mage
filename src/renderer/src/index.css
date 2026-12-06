@@ -154,9 +154,9 @@
   --mg-radius-island: 0px;
   --mg-shell-gap: 0px;
 
-  /* Ancho maximo de la columna del hilo del chat (relleno incluido): en una ventana ancha el texto no
-     se estira de lado a lado, se queda en una columna centrada que se lee bien. */
-  --mg-chat-max: 780px;
+  /* Ancho maximo de un texto largo de lectura (las notas de la version): en una ventana ancha no se estira
+     de lado a lado, se queda en una columna centrada. El hilo del chat no lo usa: ocupa todo el ancho. */
+  --mg-reading-max: 780px;
 
   /* Estado del servicio / severidad de uso */
   --mg-warn: #e6ad52;
