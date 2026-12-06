@@ -11860,13 +11860,20 @@ const CHECKS = [
         await refreshAccountsUntil(page, fx.codexHome2);
         await page.evaluate((home) => window.__mageDev.store.setState((st) => ({ accounts: st.accounts.map((a) => (a.id === home ? { ...a, loginStatus: 'logged_in' } : a)) })), fx.codexHome2);
         const { sessionId } = await seedClaudeConversation(page, transcriptDirs);
-        await page.evaluate(async ({ proyecto, sessionId }) => {
+        // El orden en que B va delante de A se GUARDA, como guarda la app sus ajustes: solo en el store, cualquier ajuste
+        // que main guarda y difunde a las ventanas lo pisaba con el del disco, y A salía primero antes de fijarlo.
+        const sembrado = await page.evaluate(async ({ proyecto, sessionId }) => {
           const store = window.__mageDev.store;
           await store.getState().saveChatProject({ id: proyecto.otro, name: 'VG pasada B', instructions: '', cwd: null, sessionIds: [] });
           await store.getState().saveChatProject({ id: proyecto.id, name: 'VG pasada A', instructions: '', cwd: null, sessionIds: [sessionId] });
           const delante = [`p:${proyecto.otro}`, `p:${proyecto.id}`];
           store.setState((s) => ({ settings: { ...s.settings, pinnedProjects: [], projectOrder: [...delante, ...s.settings.projectOrder.filter((key) => !delante.includes(key))] } }));
+          await window.mage.saveSettings(store.getState().settings);
+          const enDisco = (await window.mage.loadSettings()).projectOrder;
+          return { otro: enDisco.indexOf(delante[0]), proyecto: enDisco.indexOf(delante[1]) };
         }, { proyecto, sessionId });
+        sembrado.ok = sembrado.otro !== -1 && sembrado.otro < sembrado.proyecto;
+        if (!sembrado.ok) return { ok: false, detail: JSON.stringify({ sembrado }) };
         const busqueda = await openContentResultAtMatch(page, { sessionId, termino: CONTENT_PASS_TERM, total: 1 });
         await page.locator('[data-chat-sidebar] [data-sidebar-search]').fill('');
         const fijar = await pinProjectFromSidebar(page, proyecto.id);
@@ -11874,7 +11881,7 @@ const CHECKS = [
         const migrar = await migrateActiveToCodexWithGlyphs(page, fx.codexHome2, 'pinned');
         const conserva = await measureMigratedKeepsProjectAndPin(page, { origen: sessionId, projectId: proyecto.id });
         const ok = busqueda.ok && fijar.ok && migrar.ok && conserva.ok;
-        return { ok, detail: JSON.stringify({ busqueda, fijar, migrar, conserva }) };
+        return { ok, detail: JSON.stringify({ sembrado, busqueda, fijar, migrar, conserva }) };
       } finally {
         await page.locator('[data-chat-sidebar] [data-sidebar-search]').fill('');
         await page.evaluate(async (estado) => {
@@ -23205,7 +23212,17 @@ async function pinProjectFromSidebar(page, projectId) {
   const enDisco = async () => (await page.evaluate(async () => (await window.mage.loadSettings()).pinnedProjects)).includes(projectId);
   const cabecera = page.locator(`[data-project-key="p:${projectId}"]`);
   await cabecera.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-  const medido = { antes: await primero() };
+  // Precondición, afirmada antes de actuar: el proyecto aún no es el primero, o fijarlo no demostraría que sube. Se espera
+  // al lateral ya repintado (con el buscador recién vaciado aún puede esconder los proyectos sin coincidencias); si no
+  // llega, no se fija nada.
+  const precondicion = await page
+    .waitForFunction((id) => {
+      const primeroPintado = document.querySelector('[data-sidebar-group="project"]')?.getAttribute('data-chat-project') ?? null;
+      return primeroPintado !== null && primeroPintado !== id;
+    }, projectId, { timeout: CONFIG.actionTimeoutMs })
+    .then(() => true, () => false);
+  const medido = { antes: await primero(), precondicion };
+  if (!precondicion) return { ...medido, ok: false };
   await cabecera.click({ button: 'right' });
   await page.locator('[data-project-menu="pin"]').click();
   await page.waitForFunction((id) => document.querySelector('[data-sidebar-group="project"]')?.getAttribute('data-chat-project') === id, projectId, { timeout: CONFIG.actionTimeoutMs });
