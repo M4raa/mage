@@ -15,6 +15,7 @@ Regla del repositorio: **no se escribe un driver CDP desechable.** Lo que haga f
 - `scripts/lib/redactUserData.mjs` — enmascara el HOME, el usuario del sistema y los alias de cuentas antes de escribir el informe.
 - `scripts/lib/staleScratchProfiles.mjs` y `scripts/clean-test-scratch.mjs` — localizan (y con `--apply` borran) carpetas temporales de perfiles de prueba que quedaron en la raíz local.
 - `scripts/lib/pendingCall.mjs`, `scripts/lib/loopbackListen.mjs` — utilidades de robustez (ver trampas).
+- `scripts/lib/waitForFile.mjs` — espera a que un fichero del perfil cumpla una condición; si se agota, **lanza** con el último texto leído (devolverlo daba por buena una espera que no se cumplió y la parte de disco de una comprobación pasaba siempre).
 - Servidores falsos: `scripts/fake-anthropic-messages.mjs` (API Messages por SSE), `scripts/fake-openai-server.mjs` (compatible con OpenAI/Ollama/LM Studio, con escenarios), `scripts/fake-voice-server.mjs` (WebSocket del dictado), `scripts/fake-codex-app-server.mjs` y `scripts/fake-agy-acp-server.mjs` (los CLI de Codex y `agy` por stdio). Cada uno tiene su `*.test.mjs` al lado.
 - `scripts/lib/designShots.mjs` y `scripts/lib/designShotsRun.mjs` — capturas de diseño; `scripts/lib/perfBaseline.mjs` y `scripts/lib/perfReview.mjs` — mediciones de rendimiento (no son comprobaciones).
 - `scripts/lib/longTranscriptFixture.mjs`, `scripts/lib/providerHistoryFixtures.mjs` — conversaciones y historiales sembrados.

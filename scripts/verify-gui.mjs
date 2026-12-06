@@ -24,6 +24,7 @@ import readline from 'node:readline/promises';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { connectVerified } from './mage-cli/hostLink.mjs';
 import { runWhilePending } from './lib/pendingCall.mjs';
+import { readIfExists, waitForFile as waitForFileWithin } from './lib/waitForFile.mjs';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
 import { strToU8, zipSync } from 'fflate';
@@ -21938,20 +21939,9 @@ async function waitForModalsGone(page) {
 const SECRET_PROVIDER = { label: 'VG boveda', baseUrl: 'http://127.0.0.1:9/v1', key: 'sk-vg-centinela-que-no-debe-verse' };
 const SAVED_API_KEY_PLACEHOLDER = ui('settings.providers.form.savedKeyPlaceholder');
 
-function readIfExists(file) {
-  return fs.existsSync(file) ? fs.readFileSync(file, 'utf-8') : null;
-}
-
-// Espera a que un fichero del perfil cumpla `predicate` (los ajustes se guardan con debounce, la boveda
-// al momento) y devuelve su texto, o el ultimo leido si no llega a cumplirlo.
-async function waitForFile(file, predicate) {
-  const deadline = Date.now() + CONFIG.actionTimeoutMs;
-  let text = readIfExists(file);
-  while (Date.now() < deadline && (text === null || !predicate(text))) {
-    await new Promise((resolve) => setTimeout(resolve, CONFIG.pollIntervalMs));
-    text = readIfExists(file);
-  }
-  return text;
+// Espera a que un fichero del perfil cumpla `predicate` y devuelve su texto (ver scripts/lib/waitForFile.mjs).
+function waitForFile(file, predicate) {
+  return waitForFileWithin(file, predicate, { timeoutMs: CONFIG.actionTimeoutMs, pollIntervalMs: CONFIG.pollIntervalMs });
 }
 
 // Endpoints propios GUARDADOS: las filas de la lista de Proveedores cuyo id lleva el prefijo `custom:` (los CLI de
