@@ -59,7 +59,7 @@ export function AccountsLedger({ rows, periodDays, activeAccountId, onOpen, tota
           <th className={HEAD}>{t('accountsUsage.ledger.fiveHour')}</th>
           <th className={HEAD}>{t('accountsUsage.ledger.weekly')}</th>
           <th className={`${HEAD} text-right`}>{t('accountsUsage.ledger.cost', { days: periodDays })}</th>
-          <th className={`${HEAD} text-right`}>{t('accountsUsage.kpi.tokens')}</th>
+          <th data-ledger-head="tokens" data-tip={t('accountsUsage.kpi.tokensTip')} className={`${HEAD} cursor-help text-right`}>{t('accountsUsage.kpi.tokens')}</th>
           <th className={`${HEAD} text-right`}>{t('accountsUsage.kpi.turns')}</th>
           <th className={`${HEAD} text-right`}>{t('accountsUsage.kpi.limits')}</th>
           <th className={HEAD}>{t('accountsUsage.ledger.state')}</th>
@@ -112,7 +112,7 @@ function UnattributedRow({ metrics, split }: { readonly metrics: AccountMetrics;
       <td className={CELL}>
         <span className="flex items-center gap-[10px]">
           <span aria-hidden="true" className="grid h-[26px] w-[26px] flex-none place-items-center rounded-mg-ctl border border-dashed border-mg-border-ctrl text-mg-sec"><Icon name="info" size={13} /></span>
-          <span className="flex min-w-0 flex-col">
+          <span className="flex min-w-[240px] flex-col">
             <b className="font-semibold text-mg-text">{t('accountsUsage.unattributed.name')}</b>
             <small className="text-ui-sm text-mg-muted">{t('accountsUsage.unattributed.hint')}</small>
           </span>

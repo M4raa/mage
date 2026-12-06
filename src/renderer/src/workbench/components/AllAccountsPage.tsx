@@ -13,11 +13,11 @@ import { AccountsLedger, type LedgerTotals } from './AccountsLedger';
 import { TopList } from './AccountUsageSections';
 import { RecommendationStrip } from './RecommendationStrip';
 import { TrendSection } from './UsageDailyChart';
-import { TopSection } from './UsageBreakdowns';
+import { TokenSplitSection, TopSection } from './UsageBreakdowns';
 import { Icon } from './Icon';
 
 // «Todas»: la recomendación de qué cuenta usar, el libro con una fila por cuenta y, debajo a todo el ancho, cómo va el
-// consumo y qué consume más (por cuenta, por modelo y por proyecto). Lo no atribuido cuenta como una fila más y entra en
+// consumo, en qué se van los tokens y qué consume más (por cuenta, por modelo y por proyecto). Lo no atribuido cuenta como una fila más y entra en
 // el total: «Todas» es todo lo leído, no solo lo de las cuentas.
 
 interface AllAccountsPageProps {
@@ -57,6 +57,7 @@ export function AllAccountsPage({ history, rows, period, periodDays, activeAccou
           <Question id="trend" title={t('accountsUsage.q.trend')}>
             <TrendSection detail={detail} accounts={all} period={period} labelOf={accountLabelOf} accentOf={(id) => accountById.get(id)?.accent.base} />
           </Question>
+          <Question id="tokens" title={t('accountsUsage.q.tokens')}><TokenSplitSection split={totals.allSplit} /></Question>
           <Question id="top" title={t('accountsUsage.q.top')}>
             <TopSection metrics={metrics} accounts={{ shares, labelOf: accountLabelOf }} />
           </Question>

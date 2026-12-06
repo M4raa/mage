@@ -144,8 +144,15 @@ export function TokenSplitSection({ split }: { readonly split: TokenSplit }): Re
           <div key={part} style={{ flexGrow: split.tokens[part], background: PART_COLOR[part] }} />
         ))}
       </div>
-      <ul className="grid grid-cols-2 gap-x-[18px] gap-y-[4px] text-ui-sm">
+      <ul className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,300px),1fr))] gap-x-[18px] gap-y-[4px] text-ui-sm">
         {TOKEN_PARTS.map((part) => <TokenPartRow key={part} part={part} split={split} />)}
+        <li data-token-total="true" data-tokens={split.total} className="flex items-center gap-[6px] font-semibold">
+          <span aria-hidden="true" className="h-[8px] w-[8px] flex-none" />
+          <span className="min-w-0 flex-1 truncate text-mg-text">{t('accountsUsage.tokens.total')}</span>
+          <span className="tabular-nums text-mg-text">{formatTokensShort(split.total)}</span>
+          <span className="w-[36px]" />
+          <span className="w-[64px] text-right tabular-nums text-mg-text">{money(TOKEN_PARTS.reduce((sum, part) => sum + split.costMicroUsd[part], 0))}</span>
+        </li>
       </ul>
     </div>
   );

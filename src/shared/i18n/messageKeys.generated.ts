@@ -171,6 +171,7 @@ export interface MessageValues {
   readonly "accountsUsage.kpi.limitsHint": { readonly "fiveHour": string | number; readonly "weekly": string | number };
   readonly "accountsUsage.kpi.noData": never;
   readonly "accountsUsage.kpi.tokens": never;
+  readonly "accountsUsage.kpi.tokensTip": never;
   readonly "accountsUsage.kpi.turns": never;
   readonly "accountsUsage.kpi.utilization": never;
   readonly "accountsUsage.kpi.utilizationTip": never;
@@ -259,6 +260,7 @@ export interface MessageValues {
   readonly "accountsUsage.tokens.noInput": never;
   readonly "accountsUsage.tokens.output": never;
   readonly "accountsUsage.tokens.splitTip": { readonly "cacheRead": string | number; readonly "cacheWrite": string | number; readonly "input": string | number; readonly "output": string | number };
+  readonly "accountsUsage.tokens.total": never;
   readonly "accountsUsage.trend.byAccount": never;
   readonly "accountsUsage.trend.byAria": never;
   readonly "accountsUsage.trend.byModel": never;

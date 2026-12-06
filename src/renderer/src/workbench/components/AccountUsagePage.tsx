@@ -3,7 +3,7 @@ import type { Translate } from '@shared/i18n/translator';
 import type { ApiUsageSnapshot, UsageInfo } from '@shared/usage';
 import type { DailyDetail, UsageHistory } from '@shared/usageHistory';
 import { useWorkbenchStore } from '../workbenchStore';
-import { limitDaysOf, tokenSplitOf, weeklyPeaksOf } from '../usageCharts';
+import { limitDaysOf, tokenSplitOf, weeklyPeaksOf, type TokenSplit } from '../usageCharts';
 import { perModelBars } from '../usageView';
 import { formatTokensShort } from '../contextView';
 import { relativeTime } from '../conversationList';
@@ -20,8 +20,8 @@ import { BudgetRow, SEVERITY_COLOR, TokenSplitSection, TopSection } from './Usag
 import { WindowTimeline } from './WindowTimeline';
 
 // La página de una cuenta en «Cuentas y consumo». A la izquierda: su cabecera, cuánto le queda (sus dos ventanas como línea
-// de tiempo, o el presupuesto si es de API), cómo va (con los picos de la semana y el tope) y en qué se van los tokens. A la
-// derecha, en una columna estrecha: las cifras, los límites por modelo, qué consume más, cuándo se trabaja más y el modo admin.
+// de tiempo, o el presupuesto si es de API) y cómo va (con los picos de la semana y el tope). A la derecha, en una columna
+// estrecha: las cifras con el reparto de los tokens, los límites por modelo, qué consume más, cuándo se trabaja más y el modo admin.
 
 const SIDE_COLUMN_BASIS_PX = 340;
 const MAIN_COLUMN_BASIS_PX = 440;
@@ -57,9 +57,8 @@ export function AccountUsagePage({ history, row, period }: AccountUsagePageProps
           <WindowsSection row={row} usage={usage} history={history} period={period} />
         </Question>
         <Question id="trend" title={t('accountsUsage.q.trend')}><AccountTrend row={row} metrics={metrics} detail={detail} period={period} /></Question>
-        <Question id="tokens" title={t('accountsUsage.q.tokens')}><TokenSplitSection split={split} /></Question>
       </div>
-      <SidePanel account={account} metrics={metrics} detail={detail} period={period} usage={usage} />
+      <SidePanel account={account} metrics={metrics} split={split} detail={detail} period={period} usage={usage} />
     </div>
   );
 }
@@ -130,17 +129,19 @@ function AccountTrend({ row, metrics, detail, period }: { readonly row: AccountR
 interface SidePanelProps {
   readonly account: Account;
   readonly metrics: AccountMetrics;
+  readonly split: TokenSplit;
   readonly detail: readonly DailyDetail[];
   readonly period: readonly string[];
   readonly usage: UsageInfo | null;
 }
 
-// La columna estrecha de la derecha.
-function SidePanel({ account, metrics, detail, period, usage }: SidePanelProps): React.JSX.Element {
+// La columna estrecha de la derecha; el reparto de tokens va pegado a las cifras, junto a «Tokens».
+function SidePanel({ account, metrics, split, detail, period, usage }: SidePanelProps): React.JSX.Element {
   const t = useT();
   return (
     <aside className="flex min-w-0 flex-col gap-[22px]" style={{ flex: `1 1 ${SIDE_COLUMN_BASIS_PX}px` }}>
       <Kpis metrics={metrics} account={account} />
+      <Question id="tokens" title={t('accountsUsage.q.tokens')}><TokenSplitSection split={split} /></Question>
       {metrics.unpriced && <p className="text-ui-sm text-mg-warn-text">{t('accountsUsage.unpriced')}</p>}
       {!account.apiBilled && usage !== null && <ModelLimits usage={usage} />}
       <Question id="top" title={t('accountsUsage.q.top')}><TopSection metrics={metrics} accounts={null} stacked /></Question>
@@ -193,7 +194,7 @@ function Kpis({ metrics, account }: { readonly metrics: AccountMetrics; readonly
   return (
     <div className="grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-[10px]" data-accounts-usage-kpis="true">
       <Kpi data="cost" label={t('accountsUsage.kpi.cost')} value={money(metrics.costMicroUsd)} tip={t('accountsUsage.kpi.costTip')} />
-      <Kpi data="tokens" label={t('accountsUsage.kpi.tokens')} value={formatTokensShort(metrics.tokens)} />
+      <Kpi data="tokens" label={t('accountsUsage.kpi.tokens')} value={formatTokensShort(metrics.tokens)} tip={t('accountsUsage.kpi.tokensTip')} />
       <Kpi data="turns" label={t('accountsUsage.kpi.turns')} value={formatInteger(metrics.turns)} hint={t('accountsUsage.kpi.conversations', { count: metrics.conversations })} />
       <Kpi data="limits" label={t('accountsUsage.kpi.limits')} value={formatInteger(metrics.limits.fiveHour + metrics.limits.weekly + metrics.limits.other)} hint={t('accountsUsage.kpi.limitsHint', { fiveHour: metrics.limits.fiveHour, weekly: metrics.limits.weekly })} />
       {subscription && (
