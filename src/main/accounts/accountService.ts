@@ -6,6 +6,7 @@ import type { AccountLayout } from '../engine/providerAdapter';
 import type { LinkService } from '../os/linkService';
 import { pathEquals } from '../os/pathUtils';
 import { retiredProfileDirOf } from '../conversations/privateConversationsMigration';
+import type { OwnerKeyer } from './accountOwnerKey';
 import {
   parseCredentialsSide,
   type CredentialsSide,
@@ -177,6 +178,13 @@ export class AccountService {
     return this.resolveLoginStatus(dir);
   }
 
+  // Clave de dueño de la cuenta (ver accountOwnerKey.ts), o null sin login. El uuid se lee y se resume aquí: no sale.
+  ownerKeyOf(dir: string, keyOf: OwnerKeyer): string | null {
+    const stateJson = this.deps.readJson(this.statePathOf(dir));
+    const uuid = isRecord(stateJson) ? readStringField(stateJson.oauthAccount, 'accountUuid') : null;
+    return uuid === null ? null : keyOf(uuid);
+  }
+
   // --- Interno ---
 
   // Lee un lado del login. Solo saca metadata (existe, expiresAt, si hay tokens); el token en si nunca se copia a memoria.
@@ -193,13 +201,14 @@ export class AccountService {
       .filter((dir) => this.deps.isDirectory(dir));
   }
 
+  // La cuenta principal guarda su fichero de estado en HOME raiz; las alternativas dentro del dir.
+  private statePathOf(dir: string): string {
+    return this.isMainDir(dir) ? join(this.deps.homedir, this.deps.layout.stateFileName) : join(dir, this.deps.layout.stateFileName);
+  }
+
   private describeAccount(dir: string): AccountInfo {
     const isMain = this.isMainDir(dir);
-    // La cuenta principal guarda su fichero de estado en HOME raiz; las alternativas dentro del dir.
-    const statePath = isMain
-      ? join(this.deps.homedir, this.deps.layout.stateFileName)
-      : join(dir, this.deps.layout.stateFileName);
-    const account = readOauthAccount(this.deps.readJson(statePath));
+    const account = readOauthAccount(this.deps.readJson(this.statePathOf(dir)));
     const settings = this.deps.readJson(join(dir, SETTINGS_FILE));
     const login = this.resolveLoginStatus(dir);
     return {

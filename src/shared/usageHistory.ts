@@ -130,6 +130,7 @@ export interface UsageHistory {
   readonly accounts: readonly AccountUsageHistory[];
   // Conversaciones que el índice de Mage no sabe con qué cuenta se usaron (p. ej. las del CLI en la terminal).
   readonly unattributed: readonly DailyTokens[];
+  readonly unattributedDetail: readonly DailyDetail[]; // mismo orden y mismos días que `unattributed`
 }
 
 export const EMPTY_DAY: DayTokens = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheCreationTokens: 0, turns: 0 };

@@ -1,17 +1,19 @@
 import { useMemo } from 'react';
-import { formatMicroUsd } from '@shared/usage';
+import { formatMicroUsd, formatMicroUsdRounded } from '@shared/usage';
 import type { DailyDetail, UsageHistory } from '@shared/usageHistory';
-import { combineDetail, computeAccountMetrics, type AccountMetrics } from '../accountMetrics';
+import { combineDetail, computeAccountMetrics, withUnattributed, type AccountMetrics } from '../accountMetrics';
 import { useWorkbenchStore } from '../workbenchStore';
 import { activeFormatLocale } from '../../i18n/format';
 
 // Datos que comparten las páginas de «Cuentas y consumo» (la de «Todas» y la de una cuenta).
 
-export const money = (microUsd: number): string => formatMicroUsd(microUsd, activeFormatLocale());
+// Una sola regla para todo el dinero de la pantalla: dos decimales, y el importe exacto (`exactMoney`) en la ayuda de la cifra.
+export const money = (microUsd: number): string => formatMicroUsdRounded(microUsd, activeFormatLocale());
+export const exactMoney = (microUsd: number): string => formatMicroUsd(microUsd, activeFormatLocale());
 
-// Detalle diario de una cuenta, o de todas juntas con `accountId` null.
+// Detalle diario de una cuenta, o de todo lo leído con `accountId` null (también lo no atribuido).
 export function detailOf(history: UsageHistory, accountId: string | null): readonly DailyDetail[] {
-  if (accountId === null) return combineDetail(history.accounts);
+  if (accountId === null) return combineDetail(withUnattributed(history));
   return history.accounts.find((entry) => entry.accountId === accountId)?.detail ?? [];
 }
 

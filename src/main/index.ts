@@ -228,6 +228,8 @@ import { claudeSharedLaunch } from './config/mcpProviderTranslate';
 import { mergeServerLists, selectForTarget, type ResolvedMcpServer } from './config/mcpResolved';
 import { mcpFamilyOf, mcpTargetFor } from '@shared/mcp';
 import { AccountService } from './accounts/accountService';
+import { accountsByOwnerKey } from './accounts/accountOwnerKey';
+import { OwnerKeys } from './accounts/ownerKeys';
 import { ConversationsService, withCreator, withHostOwner, withLastAccount, withLightCopy, withScheduledTaskRun, type ConversationsDeps } from './conversations/conversationsService';
 import { isUnder } from './capabilities/overview/skillFiles';
 import { taskRunMarker } from './tasks/taskRunMarker';
@@ -1744,6 +1746,17 @@ function warnUsageRolloutOnce(path: string, error: Error): void {
   warnedUsageRollouts.add(path);
   mainLog('warn', 'Rollout comprimido ilegible: no cuenta en el consumo', { path, error: error.message });
 }
+// La clave local de las claves de dueño: aleatoria, en userData y fuera de la caché de consumo.
+const USAGE_OWNER_SECRET_FILE = 'usage-owner.key';
+const usageOwnerKeys = new OwnerKeys({
+  readSecret: () => {
+    const path = join(app.getPath('userData'), USAGE_OWNER_SECRET_FILE);
+    return existsSync(path) ? readFileSync(path, 'utf8') : null;
+  },
+  writeSecret: (text) => writeAtomic(fileSystemDeps(), join(app.getPath('userData'), USAGE_OWNER_SECRET_FILE), text),
+  randomBytes,
+  warn: (message, data) => mainLog('warn', message, data),
+});
 const usageHistoryService = new UsageHistoryService({
   roots: usageHistoryRoots,
   listTranscripts: (root, format) => listTranscriptsOf(root, format, warnUsageRolloutOnce),
@@ -1759,6 +1772,15 @@ const usageHistoryService = new UsageHistoryService({
     const prefs = getConversationIndexStore().loadPrefs(sessionId);
     return prefs?.hostOwnerAccountId ?? prefs?.accountId;
   },
+  // Lo lanzado fuera de Mage se atribuye por la cuenta que anota el CLI: solo las suscripciones de Claude tienen login.
+  accountsByOwnerKey: () =>
+    accountsByOwnerKey(
+      listAllAccounts()
+        .filter((account) => account.providerId === 'claude' && account.authKind === 'subscription')
+        .map((account) => ({ accountId: account.configDir, ownerKey: accountService.ownerKeyOf(account.configDir, usageOwnerKeys.keyOf) })),
+    ),
+  ownerKeyOf: usageOwnerKeys.keyOf,
+  ownerKeyId: () => usageOwnerKeys.id(),
   now: () => Date.now(),
   offsetMinutes: () => -new Date().getTimezoneOffset(),
   log: (level, message, data) => mainLog(level, message, data),

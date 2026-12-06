@@ -152,17 +152,21 @@ const dayDetail = z.object({
   tools: z.record(z.string(), count),
   peaks: z.object({ fiveHourMax: pct, sevenDayMax: pct }).optional(),
 });
+const windowsSchema = z.record(z.string(), z.record(z.string(), z.object({ fiveHourMax: pct, sevenDayMax: pct })));
+// Las versiones que guardaban 40 días (la 2) o las claves de dueño sin sal (la 3): de ellas solo sirve la foto de ventanas.
+const PreviousCacheSchema = z.object({ version: z.union([z.literal(2), z.literal(3)]), windows: windowsSchema });
 const CacheSchema = z.object({
   version: z.literal(USAGE_HISTORY_CACHE_VERSION),
+  ownerKeyId: z.string().min(1).optional(),
   files: z.record(z.string(), z.object({
     offset: count,
     mtimeMs: z.number().optional(),
     sessionId: z.string().min(1),
     ownerAccountId: z.string().min(1).optional(),
-    state: z.object({ recentIds: z.array(z.string()), cwd: z.string().optional(), model: z.string().optional(), atLimit: z.boolean().optional() }),
+    state: z.object({ recentIds: z.array(z.string()), cwd: z.string().optional(), model: z.string().optional(), atLimit: z.boolean().optional(), ownerKey: z.string().optional() }),
     days: z.record(z.string(), dayDetail),
   })),
-  windows: z.record(z.string(), z.record(z.string(), z.object({ fiveHourMax: pct, sevenDayMax: pct }))),
+  windows: windowsSchema,
 });
 
 // La caché es nuestra: si no casa (versión vieja, fichero roto), se empieza de cero y se dice. No es un dato del
@@ -177,9 +181,12 @@ export function parseUsageHistoryCache(text: string | null, warn: (message: stri
     return EMPTY_CACHE;
   }
   const parsed = CacheSchema.safeParse(raw);
-  if (!parsed.success) {
-    warn('Caché de consumo con otra forma: se reconstruye', { issues: parsed.error.issues.length });
-    return EMPTY_CACHE;
+  if (parsed.success) return parsed.data;
+  const previous = PreviousCacheSchema.safeParse(raw);
+  if (previous.success) {
+    warn('Caché de consumo de una versión anterior: se releen todas las transcripciones una vez', { version: previous.data.version });
+    return { ...EMPTY_CACHE, windows: previous.data.windows };
   }
-  return parsed.data;
+  warn('Caché de consumo con otra forma: se reconstruye', { issues: parsed.error.issues.length });
+  return EMPTY_CACHE;
 }

@@ -1,5 +1,4 @@
 import { useMemo, useState } from 'react';
-import { formatMicroUsd } from '@shared/usage';
 import type { AccountUsageHistory, DailyDetail, DayKey } from '@shared/usageHistory';
 import { formatTokensShort } from '../contextView';
 import {
@@ -19,6 +18,7 @@ import {
 } from '../usageCharts';
 import { useT } from '../../i18n/uiLanguage';
 import { activeFormatLocale } from '../../i18n/format';
+import { money } from './accountsUsageData';
 
 // ¿Cómo voy? Consumo por día del periodo en columnas apiladas por modelo o por cuenta, en coste o en
 // tokens. Una sola escala; leyenda con el total de cada serie; tooltip por día; la tabla es la alternativa accesible.
@@ -49,7 +49,7 @@ function colorOf(id: string, index: number): string {
 }
 
 function formatMeasure(measure: ChartMeasure, value: number): string {
-  return measure === 'cost' ? formatMicroUsd(value, activeFormatLocale()) : formatTokensShort(value);
+  return measure === 'cost' ? money(value) : formatTokensShort(value);
 }
 
 interface TrendSectionProps extends ChartOverlay {

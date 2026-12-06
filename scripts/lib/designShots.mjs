@@ -301,7 +301,7 @@ export function usageHistory({ accountIds, nowMs }) {
   };
   const personal = [6, 5, 3, 2, 1, 0].map((ago, i) => detail(ago, { 'claude-sonnet-5-5': usage(40_000 + i * 9000, 12_000 + i * 2500, 220_000, 30_000, 8 + i) }, 9 + (i % 5), 8 + i, 'tienda-web', 300_000 + i * 40_000));
   const work = [5, 4, 2, 1, 0].map((ago, i) => detail(ago, { 'claude-opus-5-5': usage(25_000 + i * 6000, 9000 + i * 1500, 150_000, 20_000, 5 + i), 'claude-haiku-5-5': usage(8000, 3000, 20_000, 0, 3) }, 11 + (i % 4), 8 + i, 'api-pagos', 210_000 + i * 30_000));
-  return { generatedAt: nowMs, fromDay: day(29), unattributed: [], accounts: [
+  return { generatedAt: nowMs, fromDay: day(29), unattributed: [], unattributedDetail: [], accounts: [
     { accountId: accountIds[0], days: personal.map(totals), detail: personal, windows: [] },
     { accountId: accountIds[1], days: work.map(totals), detail: work, windows: [] },
   ] };

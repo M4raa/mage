@@ -43,7 +43,7 @@ function inputOf(over: Partial<AccountRowsInput>): AccountRowsInput {
 }
 
 function historyOf(accountId: string): UsageHistory {
-  return { generatedAt: 1, fromDay: PERIOD[0] as string, unattributed: [], accounts: [{ accountId, days: [], detail: [day('2026-12-02', 3)], windows: [] }] };
+  return { generatedAt: 1, fromDay: PERIOD[0] as string, unattributed: [], unattributedDetail: [], accounts: [{ accountId, days: [], detail: [day('2026-12-02', 3)], windows: [] }] };
 }
 
 describe('buildLiveAccountRows', () => {

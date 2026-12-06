@@ -14146,7 +14146,7 @@ const CHECKS = [
         const picos = [[6, 20], [5, 35], [4, 55], [3, 72], [2, 78], [1, 40], [0, 85]];
         const detail = picos.map(([atras], i) => detalle(atras, i + 1, atras === 2 ? 1 : 0));
         const windows = picos.map(([atras, pico]) => ({ day: dia(atras), fiveHourMax: pico - 10, sevenDayMax: pico }));
-        const historia = { generatedAt: Date.now(), fromDay: dia(29), unattributed: [], accounts: [{ accountId: cuenta.id, days: detail.map(totales), detail, windows }] };
+        const historia = { generatedAt: Date.now(), fromDay: dia(29), unattributed: [], unattributedDetail: [], accounts: [{ accountId: cuenta.id, days: detail.map(totales), detail, windows }] };
         window.__mageDev.usageHistorySource.load = async () => historia;
         const ventana = (utilization, horas) => ({ utilization, resetsAt: Date.now() + horas * 3_600_000 });
         const base = { limits: [], apiCreditsMinor: null, fetchedAt: Date.now() };
@@ -14310,7 +14310,7 @@ const CHECKS = [
           detalle(hoy, { 'claude-opus-5-5': uso(1000, 2000, 7000, 0, 4), 'claude-haiku-5-5': uso(500, 500, 0, 1000, 2) }, 10, 6, '/vg95/alfa', 12000, 'vg95-a1'),
         ];
         const b = [detalle(hoy, { 'claude-sonnet-5-5': uso(100, 100, 0, 0, 1) }, 10, 1, '/vg95/alfa', 200, 'vg95-b1')];
-        const historia = { generatedAt: Date.now(), fromDay: dia(29), unattributed: [], accounts: [
+        const historia = { generatedAt: Date.now(), fromDay: dia(29), unattributed: [], unattributedDetail: [], accounts: [
           { accountId: cuentas[0], days: a.map(totales), detail: a, windows: [] },
           { accountId: cuentas[1], days: b.map(totales), detail: b, windows: [] },
         ] };
@@ -14413,7 +14413,7 @@ const CHECKS = [
         const uso = (input, output, cacheRead, turns) => ({ inputTokens: input, outputTokens: output, cacheReadTokens: cacheRead, cacheWrite5mTokens: 0, cacheWrite1hTokens: 0, turns });
         const dia = (byModel, sesion) => ({ day: hoy, byModel, limits: { fiveHour: 0, weekly: 0, other: 0 }, hours: new Array(24).fill(0), tools: {}, sessions: [sesion], projects: {} });
         const cuenta = (accountId, detail) => ({ accountId, days: [], detail, windows: [] });
-        const historia = { generatedAt: Date.now(), fromDay: hoy, unattributed: [], accounts: [
+        const historia = { generatedAt: Date.now(), fromDay: hoy, unattributed: [], unattributedDetail: [], accounts: [
           cuenta(claude, [dia({ 'claude-opus-5-5': uso(1000, 2000, 7000, 4) }, 'vg-cuentas-c')]),
           cuenta('vg-cuentas-codex', [dia({ 'gpt-6.1-sol': uso(3000, 1000, 0, 1) }, 'vg-cuentas-x')]),
           cuenta('vg-cuentas-agy', [dia({ 'agy:1318': uso(1500, 500, 0, 1) }, 'vg-cuentas-a')]),
@@ -14444,6 +14444,234 @@ const CHECKS = [
           delete window.__vgCuentasPrevio;
         });
         await page.locator('[data-accounts-usage]').waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+      }
+    },
+  },
+  {
+    // Lo que el índice no sabe de qué cuenta es (terminal u otro perfil de Mage) tiene su fila en el libro y en «Por cuenta»,
+    // con su reparto por tipo en la ayuda, y entra en el total del pie; «Todas» enseña el reparto de tokens de todo lo leído y
+    // la ayuda de «Tokens» explica por qué el /stats del CLI da más. Historial SINTÉTICO por el puente (sin transcripciones ni
+    // CLI): 10 000 tokens de una cuenta y 950 sin atribuir. El dinero de la cuenta, de «Sin atribuir» y del total lleva los
+    // mismos decimales. Después, sin nada sin atribuir, la fila desaparece. Sin Enter.
+    name: 'Cuentas y consumo: «Sin atribuir» tiene su fila y entra en el total; «Todas» enseña el desglose de tokens y la nota de /stats',
+    async run(page, { runDir }) {
+      const siembra = await page.evaluate(() => {
+        const s = window.__mageDev.store.getState();
+        const claude = s.accounts.find((a) => a.providerId === 'claude' && !a.apiBilled)?.id ?? null;
+        if (claude === null) return { claude };
+        window.__vgSinAtribuirPrevio = { refreshUsage: s.refreshUsage, load: window.__mageDev.usageHistorySource.load };
+        const ahora = new Date();
+        const hoy = new Date(ahora.getTime() - ahora.getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
+        const uso = (input, output, cacheRead, cacheWrite5m, turns) => ({ inputTokens: input, outputTokens: output, cacheReadTokens: cacheRead, cacheWrite5mTokens: cacheWrite5m, cacheWrite1hTokens: 0, turns });
+        const dia = (byModel, sesion) => ({ day: hoy, byModel, limits: { fiveHour: 0, weekly: 0, other: 0 }, hours: new Array(24).fill(0), tools: {}, sessions: [sesion], projects: {} });
+        const totales = (input, output, cacheRead, cacheCreation, turns) => [{ day: hoy, inputTokens: input, outputTokens: output, cacheReadTokens: cacheRead, cacheCreationTokens: cacheCreation, turns }];
+        const cuenta = { accountId: claude, days: totales(1000, 2000, 7000, 0, 4), detail: [dia({ 'claude-opus-5-5': uso(1000, 2000, 7000, 0, 4) }, 'vg-sin-atribuir-c')], windows: [] };
+        const conNadie = { generatedAt: Date.now(), fromDay: hoy, accounts: [cuenta], unattributed: totales(100, 200, 600, 50, 2), unattributedDetail: [dia({ 'claude-sonnet-5-5': uso(100, 200, 600, 50, 2) }, 'vg-sin-atribuir-t')] };
+        const sinNadie = { ...conNadie, unattributed: [], unattributedDetail: [] };
+        let actual = conNadie;
+        window.__vgSinAtribuirSinNadie = () => { actual = sinNadie; };
+        window.__mageDev.usageHistorySource.load = async () => actual;
+        window.__mageDev.store.setState({ refreshUsage: async () => undefined });
+        return { claude };
+      });
+      if (siembra.claude === null) return { ok: false, detail: 'Hace falta una suscripción de Claude de prueba' };
+      const medido = {};
+      try {
+        await page.locator('[data-usage-summary]').first().click();
+        const vista = page.locator('[data-workspace="pane"] [data-accounts-usage]');
+        await vista.locator('[data-accounts-tab="all"]').click();
+        const fila = vista.locator('[data-ledger-unattributed]');
+        await fila.waitFor({ state: 'visible', timeout: 60_000 });
+        const pie = vista.locator('[data-ledger-total]');
+        medido.fila = { texto: (await fila.textContent())?.replace(/\s+/g, ' ').trim(), tokens: await fila.locator('[data-ledger-tokens]').getAttribute('data-ledger-tokens'), ayuda: await fila.locator('[data-ledger-tokens]').getAttribute('data-tip') };
+        medido.total = await pie.locator('[data-ledger-tokens]').getAttribute('data-ledger-tokens');
+        medido.ultimaFila = await vista.locator('[data-accounts-ledger] tbody tr').last().getAttribute('data-ledger-row');
+        medido.porCuenta = await vista.locator('[data-usage-ranked="accounts"] [data-ranked-row]').evaluateAll((n) => n.map((x) => [x.getAttribute('data-ranked-row'), x.getAttribute('data-value')]));
+        const reparto = vista.locator('[data-accounts-all] [data-usage-question="tokens"]');
+        medido.reparto = await reparto.locator('[data-token-part]').evaluateAll((n) => Object.fromEntries(n.map((x) => [x.getAttribute('data-token-part'), x.getAttribute('data-tokens')])));
+        medido.repartoTotal = await reparto.locator('[data-token-total]').getAttribute('data-tokens').catch(() => null);
+        medido.notaLibro = await vista.locator('[data-ledger-head="tokens"]').getAttribute('data-tip').catch(() => null);
+        // El dinero del libro lleva una sola regla: dos decimales en cuenta y Total, «< $0,01» en lo que no llega a un céntimo
+        // («Sin atribuir»), y el importe exacto en la ayuda de cada celda. Se normaliza la coma a punto: la regla no depende del idioma.
+        const celdaDeCoste = async (locator) => {
+          const celda = locator.locator('[data-ledger-cost]');
+          const normal = (texto) => (texto ?? '').replace(/\s+/g, ' ').trim().replace(',', '.');
+          return { texto: normal(await celda.textContent()), exacto: normal(await celda.getAttribute('data-tip')) };
+        };
+        const costes = { cuenta: await celdaDeCoste(vista.locator(`[data-ledger-row="${cssAttr(siembra.claude)}"]`)), sinAtribuir: await celdaDeCoste(fila), total: await celdaDeCoste(pie) };
+        medido.dinero = costes;
+        await vista.screenshot({ path: path.join(runDir, 'cuentas-sin-atribuir.png') });
+        await reparto.scrollIntoViewIfNeeded().catch(() => undefined);
+        await vista.screenshot({ path: path.join(runDir, 'cuentas-todas-desglose.png') });
+        await vista.locator(`[data-accounts-tab="${cssAttr(siembra.claude)}"]`).click();
+        const pagina = vista.locator(`[data-account-page="${cssAttr(siembra.claude)}"]`);
+        await pagina.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        medido.notaKpi = await pagina.locator('[data-kpi="tokens"]').getAttribute('data-tip');
+        medido.repartoJuntoALaKpi = await pagina.locator('aside [data-accounts-usage-kpis] + [data-usage-question="tokens"]').count();
+        medido.repartoCuenta = await pagina.locator('[data-token-total]').getAttribute('data-tokens').catch(() => null);
+        // En la columna estrecha las cinco etiquetas del reparto caben enteras (ninguna recortada a nada ni con «…»).
+        medido.etiquetasRecortadas = await pagina.locator('aside [data-usage-question="tokens"] li > span.flex-1').evaluateAll((n) => n.filter((x) => x.clientWidth === 0 || x.scrollWidth > x.clientWidth + 1).length);
+        medido.etiquetas = await pagina.locator('aside [data-usage-question="tokens"] li > span.flex-1').count();
+        await vista.screenshot({ path: path.join(runDir, 'cuentas-cuenta-reparto.png') });
+        await vista.locator('[data-accounts-tab="all"]').click();
+        await page.evaluate(() => window.__vgSinAtribuirSinNadie());
+        await vista.getByRole('button', { name: ui('accountsUsage.refresh') }).click();
+        await fila.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+        medido.sinNadie = { filas: await fila.count(), total: await pie.locator('[data-ledger-tokens]').getAttribute('data-ledger-tokens') };
+        const nota = ui('accountsUsage.kpi.tokensTip');
+        const igual = (x, y) => JSON.stringify(x) === JSON.stringify(y);
+        const ok = medido.fila.texto?.startsWith(`${ui('accountsUsage.unattributed.name')}${ui('accountsUsage.unattributed.hint')}`) === true
+          && medido.fila.tokens === '950'
+          && medido.fila.ayuda === ui('accountsUsage.tokens.splitTip', { input: '100', output: '200', cacheRead: '600', cacheWrite: '50' })
+          && medido.total === '10950' && medido.ultimaFila === 'mage:unattributed'
+          && igual(medido.porCuenta, [[siembra.claude, '10000'], ['mage:unattributed', '950']])
+          && igual(medido.reparto, { input: '1100', output: '2200', cacheRead: '7600', cacheWrite: '50' }) && medido.repartoTotal === '10950'
+          && medido.notaLibro === nota && medido.notaKpi === nota && medido.repartoJuntoALaKpi === 1 && medido.repartoCuenta === '10000'
+          && medido.etiquetas === 5 && medido.etiquetasRecortadas === 0
+          && igual(medido.dinero, { cuenta: { texto: '$0.05', exacto: '$0.0454' }, sinAtribuir: { texto: '< $0.01', exacto: '$0.002385' }, total: { texto: '$0.05', exacto: '$0.047785' } })
+          && medido.sinNadie.filas === 0 && medido.sinNadie.total === '10000';
+        return { ok, detail: JSON.stringify(medido) };
+      } finally {
+        await page.evaluate(async () => {
+          const store = window.__mageDev.store;
+          await store.getState().closeTab('mage:consumo');
+          const p = window.__vgSinAtribuirPrevio;
+          if (p === undefined) return;
+          window.__mageDev.usageHistorySource.load = p.load;
+          store.setState({ refreshUsage: p.refreshUsage });
+          delete window.__vgSinAtribuirPrevio;
+          delete window.__vgSinAtribuirSinNadie;
+        });
+        await page.locator('[data-accounts-usage]').waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+      }
+    },
+  },
+  {
+    // El periodo «Todo» abarca desde el primer día con consumo que trae el historial hasta hoy, con los días sin actividad de
+    // en medio, y avisa bajo el selector de que solo cuenta lo que sigue en disco. Historial SINTÉTICO por el puente (sin
+    // transcripciones ni CLI): 1000 tokens hoy y 5000 hace 60 días. Con 30 días solo cuenta lo de hoy; con «Todo», los dos
+    // (61 columnas); con 7, otra vez lo de hoy y sin aviso. Sin Enter.
+    name: 'Cuentas y consumo: el periodo «Todo» cubre desde el primer día con consumo y avisa de que solo cuenta lo que sigue en disco',
+    async run(page, { runDir }) {
+      const siembra = await page.evaluate(() => {
+        const s = window.__mageDev.store.getState();
+        const claude = s.accounts.find((a) => a.providerId === 'claude' && !a.apiBilled)?.id ?? null;
+        if (claude === null) return { claude };
+        window.__vgTodoPrevio = { refreshUsage: s.refreshUsage, load: window.__mageDev.usageHistorySource.load };
+        const ahora = new Date();
+        const diaLocal = (atras) => new Date(ahora.getTime() - ahora.getTimezoneOffset() * 60_000 - atras * 86_400_000).toISOString().slice(0, 10);
+        const hoy = diaLocal(0);
+        const antiguo = diaLocal(60);
+        const uso = (input) => ({ inputTokens: input, outputTokens: 0, cacheReadTokens: 0, cacheWrite5mTokens: 0, cacheWrite1hTokens: 0, turns: 1 });
+        const dia = (day, input) => ({ day, byModel: { 'claude-opus-5-5': uso(input) }, limits: { fiveHour: 0, weekly: 0, other: 0 }, hours: new Array(24).fill(0), tools: {}, sessions: [`vg-todo-${day}`], projects: {} });
+        const totales = (day, input) => ({ day, inputTokens: input, outputTokens: 0, cacheReadTokens: 0, cacheCreationTokens: 0, turns: 1 });
+        const cuenta = { accountId: claude, days: [totales(antiguo, 5000), totales(hoy, 1000)], detail: [dia(antiguo, 5000), dia(hoy, 1000)], windows: [] };
+        const historia = { generatedAt: Date.now(), fromDay: antiguo, accounts: [cuenta], unattributed: [], unattributedDetail: [] };
+        window.__mageDev.usageHistorySource.load = async () => historia;
+        window.__mageDev.store.setState({ refreshUsage: async () => undefined });
+        return { claude, antiguo };
+      });
+      if (siembra.claude === null) return { ok: false, detail: 'Hace falta una suscripción de Claude de prueba' };
+      const medido = {};
+      try {
+        await page.locator('[data-usage-summary]').first().click();
+        const vista = page.locator('[data-workspace="pane"] [data-accounts-usage]');
+        await vista.locator('[data-accounts-tab="all"]').click();
+        const total = vista.locator('[data-ledger-total] [data-ledger-tokens]');
+        const columnas = vista.locator('[data-accounts-all] [data-accounts-usage-chart] [data-day]');
+        const nota = vista.locator('[data-usage-period-note]');
+        const medir = async () => ({ total: await total.getAttribute('data-ledger-tokens'), columnas: await columnas.count(), primera: await columnas.first().getAttribute('data-day'), notas: await nota.count() });
+        const esperarTotal = (valor) => page.waitForFunction(
+          (v) => document.querySelector('[data-workspace="pane"] [data-accounts-usage] [data-ledger-total] [data-ledger-tokens]')?.getAttribute('data-ledger-tokens') === v,
+          valor, { timeout: 60_000 },
+        );
+        await esperarTotal('1000');
+        medido.treinta = await medir();
+        await vista.getByRole('radio', { name: ui('accountsUsage.periodAll') }).click();
+        await esperarTotal('6000');
+        medido.todo = { ...(await medir()), marcado: await vista.getByRole('radio', { name: ui('accountsUsage.periodAll') }).getAttribute('aria-checked'), texto: await nota.textContent() };
+        await vista.screenshot({ path: path.join(runDir, 'cuentas-periodo-todo.png') });
+        await vista.getByRole('radio', { name: ui('accountsUsage.period', { days: 7 }) }).click();
+        await esperarTotal('1000');
+        await nota.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+        medido.siete = await medir();
+        const ok = medido.treinta.columnas === 30 && medido.treinta.notas === 0
+          && medido.todo.total === '6000' && medido.todo.columnas === 61 && medido.todo.primera === siembra.antiguo && medido.todo.marcado === 'true'
+          && medido.todo.notas === 1 && medido.todo.texto === ui('accountsUsage.periodAllNote')
+          && medido.siete.total === '1000' && medido.siete.columnas === 7 && medido.siete.notas === 0;
+        return { ok, detail: JSON.stringify(medido) };
+      } finally {
+        await page.evaluate(async () => {
+          const store = window.__mageDev.store;
+          await store.getState().closeTab('mage:consumo');
+          const p = window.__vgTodoPrevio;
+          if (p === undefined) return;
+          window.__mageDev.usageHistorySource.load = p.load;
+          store.setState({ refreshUsage: p.refreshUsage });
+          delete window.__vgTodoPrevio;
+        });
+        await page.locator('[data-accounts-usage]').waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+      }
+    },
+  },
+  {
+    // Lo lanzado fuera de Mage (terminal u otro perfil) se atribuye a la cuenta que el CLI anota en la transcripción (línea
+    // `session-owner`). Aquí main lee DE VERDAD un pozo sintético del HOME de prueba (sin el puente ni el CLI): la segunda
+    // cuenta de prueba recibe un login con un uuid inventado y se escriben dos transcripciones que el índice no conoce, una de
+    // esa cuenta (7777 tokens) y otra de una cuenta que Mage no tiene (3333). Se mide la diferencia en «Por cuenta» y que el
+    // uuid no llega al DOM ni a la caché. Sin Enter.
+    name: 'Cuentas y consumo: lo lanzado fuera de Mage cuenta para la cuenta que anotó el CLI y lo de una cuenta ajena queda sin atribuir',
+    async run(page, { userDataDir, runDir }) {
+      if (HARNESS_HOME === os.homedir()) return { ok: false, notRunnable: true, detail: 'HOME real: no se escribe en él' };
+      const cuenta = path.join(HARNESS_HOME, TEST_ACCOUNT_DIRS[1]);
+      const estado = path.join(cuenta, '.claude.json');
+      if (fs.existsSync(estado)) return { ok: false, detail: `la cuenta de prueba ya tiene ${estado}: no se pisa` };
+      const pozo = path.join(HARNESS_HOME, '.claude', 'projects', 'C--vg-fuera-de-mage');
+      const uuidCuenta = randomUUID();
+      const uuidAjena = randomUUID();
+      const transcripcion = (accountUuid, tokens) => {
+        const sessionId = randomUUID();
+        const owner = { type: 'session-owner', accountUuid, organizationUuid: randomUUID(), sessionId };
+        const respuesta = { type: 'assistant', sessionId, timestamp: new Date().toISOString(), message: { id: `msg_vg_${sessionId}`, model: 'claude-opus-5-5', content: [{ type: 'text', text: 'vg' }], usage: { input_tokens: tokens, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 } } };
+        fs.writeFileSync(path.join(pozo, `${sessionId}.jsonl`), `${JSON.stringify(owner)}\n${JSON.stringify(respuesta)}\n`, 'utf-8');
+      };
+      const medido = {};
+      try {
+        await page.locator('[data-usage-summary]').first().click();
+        const vista = page.locator('[data-workspace="pane"] [data-accounts-usage]');
+        await vista.locator('[data-accounts-tab="all"]').click();
+        await vista.locator('[data-ledger-total]').waitFor({ state: 'visible', timeout: 60_000 });
+        const porCuenta = async () => Object.fromEntries(await vista.locator('[data-usage-ranked="accounts"] [data-ranked-row]').evaluateAll((n) => n.map((x) => [x.getAttribute('data-ranked-row'), Number(x.getAttribute('data-value'))])));
+        const antes = await porCuenta();
+        fs.writeFileSync(estado, JSON.stringify({ oauthAccount: { accountUuid: uuidCuenta } }), 'utf-8');
+        fs.mkdirSync(pozo, { recursive: true });
+        transcripcion(uuidCuenta, 7777);
+        transcripcion(uuidAjena, 3333);
+        await vista.getByRole('button', { name: ui('accountsUsage.refresh') }).click();
+        await page.waitForFunction(
+          ({ id, valor }) => Number(document.querySelector(`[data-workspace="pane"] [data-accounts-usage] [data-usage-ranked="accounts"] [data-ranked-row="${CSS.escape(id)}"]`)?.getAttribute('data-value') ?? 0) >= valor,
+          { id: cuenta, valor: (antes[cuenta] ?? 0) + 7777 }, { timeout: 60_000 },
+        );
+        const despues = await porCuenta();
+        await vista.locator('[data-usage-ranked="accounts"]').scrollIntoViewIfNeeded().catch(() => undefined);
+        await vista.screenshot({ path: path.join(runDir, 'cuentas-fuera-de-mage.png') });
+        medido.cuenta = (despues[cuenta] ?? 0) - (antes[cuenta] ?? 0);
+        medido.sinAtribuir = (despues['mage:unattributed'] ?? 0) - (antes['mage:unattributed'] ?? 0);
+        medido.uuidEnElDom = await page.evaluate((uuids) => uuids.some((u) => document.documentElement.outerHTML.includes(u)), [uuidCuenta, uuidAjena]);
+        const cache = fs.readFileSync(path.join(userDataDir, 'usage-history.json'), 'utf-8');
+        medido.uuidEnLaCache = [uuidCuenta, uuidAjena].some((u) => cache.includes(u));
+        // La clave local de las claves de dueño: 32 bytes en hex, en un fichero propio y nunca dentro de la caché.
+        const claveLocal = fs.readFileSync(path.join(userDataDir, 'usage-owner.key'), 'utf-8').trim();
+        medido.claveLocalValida = /^[0-9a-f]{64}$/.test(claveLocal);
+        medido.claveLocalEnLaCache = cache.includes(claveLocal);
+        const ok = medido.cuenta === 7777 && medido.sinAtribuir === 3333 && medido.uuidEnElDom === false && medido.uuidEnLaCache === false
+          && medido.claveLocalValida === true && medido.claveLocalEnLaCache === false;
+        return { ok, detail: JSON.stringify(medido) };
+      } finally {
+        await page.evaluate(async () => window.__mageDev.store.getState().closeTab('mage:consumo'));
+        await page.locator('[data-accounts-usage]').waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+        fs.rmSync(estado, { force: true });
+        fs.rmSync(pozo, { recursive: true, force: true });
       }
     },
   },

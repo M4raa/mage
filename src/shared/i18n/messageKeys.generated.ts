@@ -172,6 +172,7 @@ export interface MessageValues {
   readonly "accountsUsage.kpi.limitsHint": { readonly "fiveHour": string | number; readonly "weekly": string | number };
   readonly "accountsUsage.kpi.noData": never;
   readonly "accountsUsage.kpi.tokens": never;
+  readonly "accountsUsage.kpi.tokensTip": never;
   readonly "accountsUsage.kpi.turns": never;
   readonly "accountsUsage.kpi.utilization": never;
   readonly "accountsUsage.kpi.utilizationTip": never;
@@ -192,6 +193,7 @@ export interface MessageValues {
   readonly "accountsUsage.ledger.resetsAt": { readonly "time": string | number };
   readonly "accountsUsage.ledger.settings": never;
   readonly "accountsUsage.ledger.state": never;
+  readonly "accountsUsage.ledger.total": never;
   readonly "accountsUsage.ledger.weekly": never;
   readonly "accountsUsage.limits.title": never;
   readonly "accountsUsage.loadError": { readonly "error": string | number };
@@ -206,6 +208,8 @@ export interface MessageValues {
   readonly "accountsUsage.pace.onTrack": { readonly "elapsed": string | number; readonly "used": string | number };
   readonly "accountsUsage.pace.usedOnly": { readonly "used": string | number };
   readonly "accountsUsage.period": { readonly "days": string | number };
+  readonly "accountsUsage.periodAll": never;
+  readonly "accountsUsage.periodAllNote": never;
   readonly "accountsUsage.periodAria": never;
   readonly "accountsUsage.q.remaining": never;
   readonly "accountsUsage.q.tokens": never;
@@ -258,6 +262,8 @@ export interface MessageValues {
   readonly "accountsUsage.tokens.input": never;
   readonly "accountsUsage.tokens.noInput": never;
   readonly "accountsUsage.tokens.output": never;
+  readonly "accountsUsage.tokens.splitTip": { readonly "cacheRead": string | number; readonly "cacheWrite": string | number; readonly "input": string | number; readonly "output": string | number };
+  readonly "accountsUsage.tokens.total": never;
   readonly "accountsUsage.trend.byAccount": never;
   readonly "accountsUsage.trend.byAria": never;
   readonly "accountsUsage.trend.byModel": never;
@@ -269,6 +275,8 @@ export interface MessageValues {
   readonly "accountsUsage.trend.table": never;
   readonly "accountsUsage.trend.tokens": never;
   readonly "accountsUsage.trend.total": never;
+  readonly "accountsUsage.unattributed.hint": never;
+  readonly "accountsUsage.unattributed.name": never;
   readonly "accountsUsage.unpriced": never;
   readonly "accountsUsage.useForNew": never;
   readonly "accountsUsage.when.empty": never;
