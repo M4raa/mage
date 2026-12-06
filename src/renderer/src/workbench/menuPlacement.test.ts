@@ -58,4 +58,16 @@ describe('pointMenuPlacement', () => {
     expect(() => pointMenuPlacement({ x: Number.NaN, y: 0 }, MENU, VIEWPORT)).toThrow(/NaN/);
     expect(() => pointMenuPlacement({ x: 0, y: 0 }, MENU, { width: 1200, height: -1 })).toThrow(/-1/);
   });
+
+  it('pointMenuPlacement_preferUpWithRoomAbove_opensUpEvenIfItFitsBelow', () => {
+    const placement = pointMenuPlacement({ x: 100, y: 350 }, { width: 200, height: 100 }, VIEWPORT, 'up');
+
+    expect(placement).toMatchObject({ top: 250, direction: 'up' });
+  });
+
+  it('pointMenuPlacement_preferUpWithoutRoomAbove_opensDown', () => {
+    const placement = pointMenuPlacement({ x: 100, y: 50 }, MENU, VIEWPORT, 'up');
+
+    expect(placement).toMatchObject({ top: 50, direction: 'down' });
+  });
 });

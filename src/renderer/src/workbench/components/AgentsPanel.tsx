@@ -1,5 +1,6 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useWorkbenchStore } from '../workbenchStore';
+import { useSubagentDrillStore } from '../subagentDrillStore';
 import { useT } from '../../i18n/uiLanguage';
 import { usePaneTabId } from '../paneContext';
 import type { SubagentInvocation } from '../subagentView';
@@ -45,6 +46,15 @@ export function AgentsPanel(): React.JSX.Element {
   const elapsedOf = useAgentElapsed(invocations);
   const [drilled, setDrilled] = useState<SubagentInvocation | null>(null);
   const [expandedAgents, setExpandedAgents] = useState<ReadonlySet<string>>(new Set());
+  const drillRequest = useSubagentDrillStore((s) => s.request);
+
+  // La pestaña de un subagente pide su detalle; sin `agentId` (aún no hay transcripción) se queda en la lista.
+  useEffect(() => {
+    if (drillRequest === null || drillRequest.tabId !== tabId) return;
+    const invocation = invocationOf(invocations.find((row) => row.toolUseId === drillRequest.toolUseId));
+    if (invocation !== null) setDrilled(invocation);
+    useSubagentDrillStore.getState().clearRequest();
+  }, [drillRequest, tabId, invocations]);
 
   if (tab === undefined) return <Hint text={t('chat.agents.noConversation')} />;
   const accountDir = tab.resolvedConfigDir ?? tab.accountId;
@@ -101,6 +111,12 @@ export function AgentsPanel(): React.JSX.Element {
   );
 }
 
+// Lo que abre el detalle de una invocación; sin `agentId` no hay transcripción que abrir.
+function invocationOf(row: AgentRow | undefined): SubagentInvocation | null {
+  if (row === undefined || row.agentId === null) return null;
+  return { toolUseId: row.toolUseId, entryIndex: -1, agentType: row.name, description: row.description, agentId: row.agentId, status: row.state };
+}
+
 // Una invocacion. Con `agentId` es clicable (hay fichero que abrir); sin el, se ve pero no se abre: su
 // transcripcion puede no existir todavia. Tokens «—» hasta que el CLI los cuente.
 function SubagentRow({
@@ -131,11 +147,10 @@ function SubagentRow({
       </span>
     </>
   );
-  const agentId = row.agentId;
-  if (agentId === null) {
+  const invocation = invocationOf(row);
+  if (invocation === null) {
     return <li data-agents-panel-row={row.state} className="flex flex-col gap-[1px] rounded-[4px] p-[3px_4px] opacity-70">{content}</li>;
   }
-  const invocation: SubagentInvocation = { toolUseId: row.toolUseId, entryIndex: -1, agentType: row.name, description: row.description, agentId, status: row.state };
   // En marcha, «Parar» a la derecha: hermano del botón de la fila, no dentro.
   return (
     <li data-agents-panel-row={row.state} className="flex items-start gap-[2px]">

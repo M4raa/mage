@@ -8113,9 +8113,9 @@ const CHECKS = [
     },
   },
   {
-    // Los subagentes dejan UNA linea en el chat, un chip con su contador encima del input mientras siguen en marcha
-    // y un clic en el chip abre el panel de subagentes con los dos (uno en marcha y otro terminado).
-    name: 'Actividad: subagentes: una linea en el chat, el chip encima del input y su clic abre el panel de subagentes',
+    // Los subagentes dejan UNA linea en el chat, una pestaña encima del input por cada uno que sigue en marcha y un clic
+    // en ella abre el panel de subagentes con los dos (uno en marcha y otro terminado); sin transcripción todavía, la lista.
+    name: 'Actividad: subagentes: una linea en el chat, la pestaña encima del input y su clic abre el panel de subagentes',
     async run(page) {
       const previo = await captureTurnState(page);
       const layout = await page.evaluate(() => window.__mageDev.panelStore.getState().layout);
@@ -8126,20 +8126,20 @@ const CHECKS = [
         { kind: 'tool_use', tool: { toolUseId: 'v34-g1', toolName: 'Grep', input: { pattern: 'foo' }, parentToolUseId: 'v34-s1' } },
         { kind: 'tool_result', result: { toolUseId: 'v34-s2', isError: false, output: '{"agentId":"abc123"}', durationMs: 5000 } },
       ]);
-      // Un solo chip de subagentes, con el contador de los que siguen en marcha (el otro ya terminó).
-      await waitForDockReady(page, '[data-composer-chips]');
+      // Una sola pestaña: la del subagente que sigue en marcha (el otro ya terminó).
+      await waitForComposerTabs(page);
       const layoutEvidence = await captureDockGeometry(page);
       const vivo = await page.evaluate(() => {
-        const dock = document.querySelector('[data-composer-chips]');
+        const dock = document.querySelector('[data-composer-tabs]');
         const input = document.querySelector('[data-prompt-editor="true"]');
         return {
-          chips: [...document.querySelectorAll('[data-composer-chip]')].map((n) => `${n.getAttribute('data-composer-chip')}:${n.querySelector('[data-composer-chip-count]')?.textContent?.trim() ?? ''}`),
+          chips: [...document.querySelectorAll('[data-composer-tab]')].map((n) => `${n.getAttribute('data-composer-tab')}:${n.textContent?.trim() ?? ''}`),
           encimaDelInput: dock !== null && input !== null && dock.getBoundingClientRect().bottom <= input.getBoundingClientRect().top + 1,
           lineas: [...document.querySelectorAll('[data-block="subagents"]')].map((n) => n.textContent?.trim() ?? ''),
           bloquesSubagente: document.querySelectorAll('[data-block="subagent"]').length,
         };
       });
-      await page.locator('[data-composer-chip="subagents"]').click();
+      await page.locator('[data-composer-tab="subagent"]').click();
       await page.locator('[data-active-panel="agents"] [data-agents-panel-row]').first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
       const enElPanel = await page.evaluate(() => [...document.querySelectorAll('[data-active-panel="agents"] [data-agents-panel-row]')].map((n) => `${n.getAttribute('data-agents-panel-row')}:${n.textContent?.trim() ?? ''}`));
       await page.evaluate(() => {
@@ -8149,15 +8149,15 @@ const CHECKS = [
         dev.store.setState((s) => ({ statusByChat: { ...s.statusByChat, [tabId]: 'idle' } }));
       });
       await page.waitForTimeout(CONFIG.settleMs * 2);
-      await page.locator('[data-composer-chips]').waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+      await page.locator('[data-composer-tabs]').waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
       const final = await page.evaluate(() => ({
-        chips: document.querySelectorAll('[data-composer-chip]').length,
+        chips: document.querySelectorAll('[data-composer-tab]').length,
         linea: document.querySelector('[data-block="subagents"]')?.textContent?.trim() ?? '',
       }));
       await page.evaluate((l) => window.__mageDev.panelStore.setState({ layout: l }), layout);
       await restoreTurnState(page, previo);
       const ok =
-        JSON.stringify(vivo.chips) === JSON.stringify(['subagents:1']) &&
+        JSON.stringify(vivo.chips) === JSON.stringify(['subagent:buscar el bug']) &&
         enElPanel.length === 2 &&
         enElPanel[0]?.startsWith('running:') === true && (enElPanel[0] ?? '').includes('buscar el bug') &&
         enElPanel[1]?.startsWith('done:') === true && (enElPanel[1] ?? '').includes('planear') &&
@@ -8173,9 +8173,10 @@ const CHECKS = [
   },
   {
     // Un Agent en SEGUNDO PLANO (forma medida en 2.1.284: `async_launched` en el
-    // `tool_use_result`, luego `task_notification`) sigue en marcha con la pestaña parada, el chip cuenta los
-    // que siguen en marcha, su clic abre el panel de agentes con la lista en vivo y la notificacion cierra cada uno.
-    name: 'Subagentes: en segundo plano: en marcha hasta la notificacion, chip con contador y panel en vivo',
+    // `tool_use_result`, luego `task_notification`) sigue en marcha con la pestaña parada, hay una pestaña encima del
+    // input por cada uno en marcha, el panel de agentes lleva la lista en vivo y la notificacion cierra cada uno. El
+    // panel se abre directo: pulsar la pestaña de uno con transcripción abre su detalle (lo mide «Prompt: una pestaña…»).
+    name: 'Subagentes: en segundo plano: en marcha hasta la notificacion, una pestaña por cada uno y panel en vivo',
     async run(page) {
       const previo = await captureTurnState(page);
       const layout = await page.evaluate(() => window.__mageDev.panelStore.getState().layout);
@@ -8196,9 +8197,9 @@ const CHECKS = [
       await injectTurn(page, [...launched('v37-a', 'Plan a'), ...launched('v37-b', 'Plan b'), { kind: 'result', result: { isError: false, subtype: 'success', numTurns: 1 } }]);
       const lanzados = await page.evaluate(() => ({
         estado: window.__mageDev.store.getState().statusByChat[window.__mageDev.store.getState().activeTabId] ?? 'idle',
-        contador: document.querySelector('[data-composer-chip="subagents"] [data-composer-chip-count]')?.textContent?.trim() ?? null,
+        contador: String(document.querySelectorAll('[data-composer-tab="subagent"]').length),
       }));
-      await page.locator('[data-composer-chip="subagents"]').first().click();
+      await page.evaluate(() => window.__mageDev.panelStore.getState().revealPanelById('agents'));
       await page.locator('[data-active-panel="agents"] [data-agents-panel-row]').first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
       const panel = await page.evaluate(() => [...document.querySelectorAll('[data-active-panel="agents"] [data-agents-panel-row]')].map((n) => `${n.getAttribute('data-agents-panel-row')}:${n.textContent?.trim() ?? ''}`));
       await page.evaluate(() => {
@@ -8208,7 +8209,7 @@ const CHECKS = [
       });
       await page.waitForTimeout(CONFIG.settleMs);
       const trasUno = await page.evaluate(() => ({
-        contador: document.querySelector('[data-composer-chip="subagents"] [data-composer-chip-count]')?.textContent?.trim() ?? null,
+        contador: String(document.querySelectorAll('[data-composer-tab="subagent"]').length),
         filas: [...document.querySelectorAll('[data-active-panel="agents"] [data-agents-panel-row]')].map((n) => n.getAttribute('data-agents-panel-row')),
         panelA: document.querySelector('[data-active-panel="agents"] [data-agents-panel-row="done"]')?.textContent?.trim() ?? null,
         // «Parar» solo en el que sigue en marcha, y en el panel.
@@ -8233,8 +8234,8 @@ const CHECKS = [
         dev.store.setState((s) => dev.reduceEvent(s, tabId, { kind: 'subagent_update', toolUseId: 'v37-b', status: 'stopped', tokens: null, toolUses: null, durationMs: null }));
       });
       await page.waitForTimeout(CONFIG.settleMs * 2);
-      await page.locator('[data-composer-chips]').waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
-      const final = await page.evaluate(() => document.querySelectorAll('[data-composer-chip]').length);
+      await page.locator('[data-composer-tabs]').waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+      const final = await page.evaluate(() => document.querySelectorAll('[data-composer-tab]').length);
       await page.evaluate((l) => window.__mageDev.panelStore.setState({ layout: l }), layout);
       await restoreTurnState(page, previo);
       const ok =
@@ -8253,11 +8254,11 @@ const CHECKS = [
     },
   },
   {
-    // Encima del input, UNA fila de chips con icono y contador: subagentes en marcha, subsesiones vivas que creó esta
-    // conversación y tareas en segundo plano. Un subagente y una subsesión dan dos chips; cada clic abre lo suyo: el panel de
-    // subagentes, o la subsesión localizada en Conversaciones (con varias, un menú para elegir). Sin Enter ni CLI: la sesión
+    // Encima del input, una pestaña por subagente en marcha y por subsesión viva que creó esta conversación, con su nombre.
+    // Un subagente y una subsesión dan dos pestañas; cada clic abre lo suyo: el panel de subagentes, o la subsesión
+    // localizada en Conversaciones. Con dos subsesiones hay dos pestañas, cada una a la suya. Sin Enter ni CLI: la sesión
     // de la creadora y la de las hijas son de mentira (sus ids enlazan por `createdBy`).
-    name: 'Chat: encima del input, chips de subagentes, subsesiones y tareas en segundo plano',
+    name: 'Chat: encima del input, una pestaña por subagente y por subsesión, y cada una abre lo suyo',
     state: { tabs: 1 },
     async run(page) {
       const layout = await page.evaluate(() => window.__mageDev.panelStore.getState().layout);
@@ -8276,21 +8277,21 @@ const CHECKS = [
         await page.evaluate((id) => window.__mageDev.store.setState((s) => ({ sessionIdByChat: { ...s.sessionIdByChat, [id]: 'vg-chips-creator-s' } })), creator);
         await addChild('vg-chips-k1');
         await injectTurn(page, [{ kind: 'tool_use', tool: { toolUseId: 'vg-chips-a', toolName: 'Agent', input: { subagent_type: 'Explore', description: 'buscar el bug' } } }]);
-        await waitForDockReady(page, '[data-composer-chips]');
+        await waitForComposerTabs(page);
         const chips = await page.evaluate(() => {
-          const row = document.querySelector('[data-composer-chips]');
+          const row = document.querySelector('[data-composer-tabs]');
           const input = document.querySelector('[data-prompt-editor="true"]');
           return {
-            chips: [...document.querySelectorAll('[data-composer-chip]')].map((n) => `${n.getAttribute('data-composer-chip')}:${n.querySelector('[data-composer-chip-count]')?.textContent?.trim() ?? ''}`),
-            nombres: [...document.querySelectorAll('[data-composer-chip]')].map((n) => n.getAttribute('aria-label') ?? ''),
+            chips: [...document.querySelectorAll('[data-composer-tab]')].map((n) => `${n.getAttribute('data-composer-tab')}:${n.textContent?.trim() ?? ''}`),
+            nombres: [...document.querySelectorAll('[data-composer-tab]')].map((n) => n.getAttribute('aria-label') ?? ''),
             encimaDelInput: row !== null && input !== null && row.getBoundingClientRect().bottom <= input.getBoundingClientRect().top + 1,
-            docksViejos: document.querySelectorAll('[data-agents-dock], [data-tasks-dock]').length,
+            docksViejos: document.querySelectorAll('[data-agents-dock], [data-tasks-dock], [data-composer-chips]').length,
           };
         });
-        await page.locator('[data-composer-chip="subagents"]').click();
+        await page.locator('[data-composer-tab="subagent"]').click();
         await page.locator('[data-active-panel="agents"] [data-agents-panel-row="running"]').first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
         const alPanel = await page.evaluate(() => (document.querySelector('[data-active-panel="agents"] [data-agents-panel-row="running"]')?.textContent ?? '').includes('buscar el bug'));
-        await page.locator('[data-composer-chip="subsessions"]').click();
+        await page.locator('[data-composer-tab="subsession"]').click();
         await page.waitForFunction((id) => window.__mageDev.store.getState().activeTabId === id, 'vg-chips-k1', { timeout: CONFIG.actionTimeoutMs });
         await page.locator('[data-active-panel="conversations"]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
         const trasUna = await page.evaluate(() => {
@@ -8298,19 +8299,16 @@ const CHECKS = [
           const fila = document.querySelector('[data-sidebar-tab="vg-chips-k1"]');
           return { activa: s.activeTabId, localizada: s.locatedTabId, filaMarcada: fila === null ? null : fila.hasAttribute('data-sidebar-located') };
         });
-        // Con DOS subsesiones vivas el clic abre un menú para elegir.
+        // Con DOS subsesiones vivas hay dos pestañas, y cada una lleva a la suya.
         await page.evaluate((id) => window.__mageDev.store.getState().setActiveTab(id), creator);
         await addChild('vg-chips-k2');
-        await page.locator('[data-composer-chip="subsessions"] [data-composer-chip-count]', { hasText: '2' }).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-        await page.locator('[data-composer-chip="subsessions"]').click();
-        const menu = page.locator('[data-composer-subsession-menu]');
-        await menu.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-        const opciones = await menu.locator('[data-composer-subsession]').count();
-        await menu.locator('[data-composer-subsession="vg-chips-k2-s"]').click();
+        await page.locator('[data-composer-tab-id="vg-chips-k2-s"]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const opciones = await page.locator('[data-composer-tab="subsession"]').count();
+        await page.locator('[data-composer-tab-id="vg-chips-k2-s"]').click();
         await page.waitForFunction((id) => window.__mageDev.store.getState().activeTabId === id, 'vg-chips-k2', { timeout: CONFIG.actionTimeoutMs });
-        await menu.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
         const ok =
-          JSON.stringify(chips.chips) === JSON.stringify(['subagents:1', 'subsessions:1']) &&
+          // El orden es el de llegada, que depende de cuándo pinta cada cambio: aquí solo cuenta qué pestañas hay.
+          JSON.stringify([...chips.chips].sort()) === JSON.stringify(['subagent:buscar el bug', 'subsession:Hija vg-chips-k1']) &&
           chips.nombres.every((nombre) => nombre.length > 0) &&
           chips.encimaDelInput && chips.docksViejos === 0 &&
           alPanel &&
@@ -13384,7 +13382,7 @@ const CHECKS = [
     },
   },
   {
-    name: 'Chat: el chip de tareas en segundo plano sale con la lista del CLI, despliega sus filas y se va al vaciarse',
+    name: 'Chat: la pestaña de una tarea en segundo plano sale con la lista del CLI, enseña su fila y se va al vaciarse',
     async run(page) {
       await openTemporaryConversation(page);
       const enviar = (tasks) => page.evaluate((list) => {
@@ -13392,19 +13390,119 @@ const CHECKS = [
         const tabId = dev.store.getState().activeTabId;
         dev.store.setState((state) => dev.reduceEvent(state, tabId, { kind: 'background_tasks', tasks: list }));
       }, tasks);
-      await enviar([{ taskId: 'vg-b1', type: 'local_bash', description: 'Sleep 8 seconds then echo hecho' }]);
-      const chip = page.locator('[data-composer-chip="tasks"]');
-      await chip.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-      const antes = { nombre: await chip.getAttribute('aria-label'), contador: (await chip.locator('[data-composer-chip-count]').textContent())?.trim() ?? '', filas: await page.locator('[data-tasks-list-row]').count() };
-      await chip.click();
-      const lista = page.locator('[data-tasks-list="true"]');
-      await lista.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-      const filas = await page.locator('[data-tasks-list-row]').count();
-      const textoFila = (await page.locator('[data-tasks-list-row]').first().textContent()) ?? '';
+      const descripcion = 'Sleep 8 seconds then echo hecho';
+      await enviar([{ taskId: 'vg-b1', type: 'local_bash', description: descripcion }]);
+      const pestana = page.locator('[data-composer-tab="task"]');
+      await pestana.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+      const antes = { nombre: await pestana.getAttribute('aria-label'), texto: (await pestana.textContent())?.trim() ?? '', filas: await page.locator('[data-tasks-list-row]').count() };
+      await pestana.click();
+      const abierto = page.locator('[data-composer-tabs-menu]');
+      await abierto.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+      const filas = await abierto.locator('[data-tasks-list-row]').count();
+      const textoFila = (await abierto.locator('[data-tasks-list-row]').first().textContent()) ?? '';
       await enviar([]);
-      const fuera = await chip.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs }).then(() => true, () => false);
-      const ok = antes.nombre === uiPlural('chat.tasks.summary', { count: 1 }) && antes.contador === '1' && antes.filas === 0 && filas === 1 && textoFila.includes('Sleep 8 seconds') && fuera;
-      return { ok, detail: JSON.stringify({ antes, filas, fuera }) };
+      const fuera = await pestana.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs }).then(() => true, () => false);
+      const cerrado = await abierto.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs }).then(() => true, () => false);
+      const ok = antes.nombre === ui('chat.composerTabs.task', { name: descripcion }) && antes.texto === descripcion && antes.filas === 0
+        && filas === 1 && textoFila.includes('Sleep 8 seconds') && fuera && cerrado;
+      return { ok, detail: JSON.stringify({ antes, filas, fuera, cerrado }) };
+    },
+  },
+  {
+    // Encima del borde de la caja del prompt, una pestaña por elemento vivo (subagente, subsesión o tarea) con su icono y
+    // su nombre. Con más de las que caben, la última es «+N» y lo que abre tiene el resto, agrupado por tipo. La franja
+    // mide siempre lo mismo: la caja no se mueve al aparecer ni al irse las pestañas. Pulsar un subagente con transcripción
+    // abre su detalle en el panel Subagentes. Sin Enter ni CLI: eventos de mentira en una conversación temporal.
+    name: 'Prompt: una pestaña por subagente, subsesión y tarea; con 20, «+N» lleva el resto y la caja no se mueve',
+    async run(page) {
+      const previo = { ...await captureTurnState(page), ...await page.evaluate(() => ({ sessionIdByChat: window.__mageDev.store.getState().sessionIdByChat })) };
+      const layout = await page.evaluate(() => window.__mageDev.panelStore.getState().layout);
+      await openTemporaryConversation(page);
+      const caja = () => page.evaluate(() => {
+        const tabId = window.__mageDev.store.getState().activeTabId;
+        const box = document.querySelector(`[data-pane-tab-id="${tabId}"] [data-prompt-box]`)?.getBoundingClientRect();
+        return box === undefined ? null : box.top;
+      });
+      const tareas = (n) => Array.from({ length: n }, (_, i) => ({ taskId: `vg-pest-t${i}`, type: 'local_bash', description: `tarea de prueba ${i}` }));
+      const enviarTareas = (list) => page.evaluate((tasks) => {
+        const dev = window.__mageDev;
+        const tabId = dev.store.getState().activeTabId;
+        dev.store.setState((s) => dev.reduceEvent(s, tabId, { kind: 'background_tasks', tasks }));
+      }, list);
+      const pestanas = () => page.evaluate(() => [...document.querySelectorAll('[data-composer-tabs] [data-composer-tab]')].map((n) => ({
+        tipo: n.getAttribute('data-composer-tab'), nombre: n.getAttribute('data-tip'), aria: n.getAttribute('aria-label'), icono: n.querySelector('svg') !== null, rol: n.parentElement?.getAttribute('role') ?? null,
+      })));
+      const agente = (i) => ({ kind: 'tool_use', tool: { toolUseId: `vg-pest-a${i}`, toolName: 'Agent', input: { subagent_type: 'Explore', description: `subagente de prueba ${i}` } } });
+      const enSegundoPlano = (id) => [
+        { kind: 'tool_use', tool: { toolUseId: id, toolName: 'Agent', input: { subagent_type: 'general-purpose', description: 'subagente con detalle', run_in_background: true } } },
+        { kind: 'tool_result', result: { toolUseId: id, isError: false, output: `Async agent launched successfully.\nagentId: ag-${id} (internal ID)`, durationMs: 4, subagent: { status: 'async_launched', agentId: `ag-${id}`, model: 'claude-haiku-4-5', totalTokens: null, totalDurationMs: null, totalToolUseCount: null } } },
+      ];
+      const medido = {};
+      try {
+        medido.antes = await caja();
+        await enviarTareas(tareas(2));
+        await page.locator('[data-composer-tab="task"]').nth(1).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        medido.dos = { pestanas: await pestanas(), caja: await caja(), listas: await page.locator('[data-composer-tabs][role="list"]').count() };
+        await page.screenshot({ path: path.join(CONFIG.outDir, 'pestanas-dos-tareas.png') });
+        // 20 elementos: 6 subagentes (uno en segundo plano, con transcripción) y 14 tareas.
+        await injectTurn(page, [...[0, 1, 2, 3, 4].map(agente), ...enSegundoPlano('vg-pest-bg')]);
+        await enviarTareas(tareas(14));
+        const mas = page.locator('[data-composer-tabs-more]');
+        await mas.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        medido.veinte = await page.evaluate(() => {
+          const lista = document.querySelector('[data-composer-tabs]')?.getBoundingClientRect();
+          const items = [...document.querySelectorAll('[data-composer-tabs] > [role="listitem"]')].map((n) => n.getBoundingClientRect());
+          const boton = document.querySelector('[data-composer-tabs-more]');
+          return {
+            visibles: document.querySelectorAll('[data-composer-tabs] [data-composer-tab]').length,
+            mas: Number(boton?.getAttribute('data-composer-tabs-more') ?? 0),
+            masTexto: boton?.textContent?.trim() ?? null,
+            cabe: lista !== undefined && items.length > 0 && items.every((r) => r.right <= lista.right + 0.5 && r.left >= lista.left - 0.5),
+          };
+        });
+        medido.veinte.caja = await caja();
+        await mas.click();
+        const menu = page.locator('[data-composer-tabs-menu="more"]');
+        await menu.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        medido.menu = await menu.evaluate((m) => ({
+          entradas: m.querySelectorAll('[data-composer-tabs-menu-item]').length,
+          grupos: [...m.querySelectorAll('[data-composer-tabs-group]')].map((g) => g.getAttribute('data-composer-tabs-group')),
+          foco: m.contains(document.activeElement),
+          dentro: (() => { const r = m.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; })(),
+        }));
+        await page.screenshot({ path: path.join(CONFIG.outDir, 'pestanas-mas-menu.png') });
+        await page.keyboard.press('Escape');
+        await menu.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+        // Todo termina: las pestañas se van y la caja sigue donde estaba.
+        await enviarTareas([]);
+        await page.evaluate(() => {
+          const dev = window.__mageDev;
+          const tabId = dev.store.getState().activeTabId;
+          for (let i = 0; i < 5; i += 1) dev.store.setState((s) => dev.reduceEvent(s, tabId, { kind: 'tool_result', result: { toolUseId: `vg-pest-a${i}`, isError: false, output: 'hecho', durationMs: 10 } }));
+          dev.store.setState((s) => dev.reduceEvent(s, tabId, { kind: 'subagent_update', toolUseId: 'vg-pest-bg', status: 'completed', tokens: null, toolUses: null, durationMs: null }));
+        });
+        medido.vacia = await page.locator('[data-composer-tabs]').waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs }).then(() => true, () => false);
+        medido.despues = await caja();
+        // Un subagente en marcha tiene sesión viva detrás (aquí, de mentira): su pestaña abre su detalle en el panel.
+        await page.evaluate(() => {
+          const dev = window.__mageDev;
+          const tabId = dev.store.getState().activeTabId;
+          dev.store.setState((s) => ({ sessionIdByChat: { ...s.sessionIdByChat, [tabId]: 'vg-pest-s' } }));
+        });
+        await injectTurn(page, enSegundoPlano('vg-pest-det'));
+        await page.locator('[data-composer-tab-id="vg-pest-det"]').click();
+        medido.detalle = await page.locator('[data-active-panel="agents"] [data-subagent-transcript]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs }).then(() => true, () => false);
+      } finally {
+        await page.evaluate((l) => window.__mageDev.panelStore.setState({ layout: l }), layout);
+        await restoreTurnState(page, previo);
+      }
+      const { dos, veinte, menu } = medido;
+      const dosTareas = dos.listas === 1 && dos.pestanas.length === 2 && dos.pestanas.every((p, i) => p.tipo === 'task' && p.icono && p.rol === 'listitem'
+        && p.nombre === `tarea de prueba ${i}` && p.aria === ui('chat.composerTabs.task', { name: `tarea de prueba ${i}` }));
+      const agrupa = veinte.visibles >= 1 && veinte.visibles + veinte.mas === 20 && veinte.masTexto === `+${veinte.mas}` && veinte.cabe
+        && menu.entradas === veinte.mas && menu.grupos.length >= 1 && menu.foco && menu.dentro;
+      const quieta = medido.antes !== null && [dos.caja, veinte.caja, medido.despues].every((top) => top !== null && Math.abs(top - medido.antes) <= 0.5);
+      return { ok: dosTareas && agrupa && medido.detalle && medido.vacia && quieta, detail: JSON.stringify(medido) };
     },
   },
   {
@@ -25699,7 +25797,7 @@ async function measureClaudeConnectorGroup(page, { userDataDir }, group) {
 // Evidencia acotada de posicion: separa el layout de las transformaciones de entrada/salida.
 async function captureLayoutEvidence(page) {
   return page.evaluate(() => {
-    const selectors = ['[aria-modal="true"]', '[data-question-dock]', '[data-composer-chips]', '[data-queued-messages]', '[data-prompt-editor]', '[data-notification-toasts]', '[data-active-panel]'];
+    const selectors = ['[aria-modal="true"]', '[data-question-dock]', '[data-composer-tabs]', '[data-queued-messages]', '[data-prompt-editor]', '[data-notification-toasts]', '[data-active-panel]'];
     const boxes = selectors.flatMap((selector) => [...document.querySelectorAll(selector)].map((node) => {
       const rect = node.getBoundingClientRect();
       const ancestors = [];
@@ -25770,6 +25868,13 @@ async function settleGuiState(page) {
 }
 
 // Espera el estado terminal de la altura, no una relacion geometrica que podria ocultar un bug.
+// Las pestañas de encima del input no se despliegan (su franja mide siempre lo mismo): basta con que haya una y el
+// editor esté quieto.
+async function waitForComposerTabs(page) {
+  await page.locator('[data-composer-tabs] [data-composer-tab]').first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+  await waitForStillBox(page, '[data-prompt-editor]');
+}
+
 async function waitForDockReady(page, selector) {
   await page.locator(selector).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
   await page.waitForFunction((selector) => {
@@ -25813,7 +25918,7 @@ async function captureDockGeometry(page) {
       const box = node.getBoundingClientRect();
       return { top: box.top, bottom: box.bottom, height: box.height, inlineHeight: node.style.height };
     };
-    const dock = document.querySelector('[data-question-dock], [data-composer-chips], [data-queued-messages]');
+    const dock = document.querySelector('[data-question-dock], [data-composer-tabs], [data-queued-messages]');
     const input = document.querySelector('[data-prompt-editor]');
     return { dock: rect(dock), wrapper: rect(dock?.parentElement ?? null), input: rect(input),
       composer: rect(input?.parentElement ?? null), toasts: window.__mageDev.notifications.getState().toasts.length };

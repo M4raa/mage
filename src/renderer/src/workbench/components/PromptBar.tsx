@@ -65,6 +65,7 @@ import { usePromptDictation } from '../voice/usePromptDictation';
 import { dictateAction } from '../voice/dictationActions';
 import { insertDictation } from '../voice/dictationPrompt';
 import type { DictationInsertTarget } from '../voice/useDictation';
+import { ComposerTabs } from './ComposerTabs';
 
 // Referencia ESTABLE para el selector de zustand (un array nuevo por render seria un bucle).
 const NO_MODELS: readonly ProviderModel[] = [];
@@ -830,7 +831,8 @@ export function PromptBar({ fileDropRef }: PromptBarProps = {}): React.JSX.Eleme
   };
 
   return (
-    <div className="p-[12px_22px_5px]">
+    // Arriba, 2 px y la franja de pestañas, que mide siempre 18 px: la caja no se mueve cuando aparecen o se van.
+    <div className="p-[2px_22px_5px]">
       {/* Una sola linea de error para toda la barra: cada origen (adjuntos, menciones…) pone su
           propio prefijo, para que el mensaje describa lo que de verdad ha fallado. */}
       {error !== null && (
@@ -905,6 +907,10 @@ export function PromptBar({ fileDropRef }: PromptBarProps = {}): React.JSX.Eleme
       )}
 
       <DictationPreview view={dictation.view} onCancel={dictation.cancel} />
+
+      {/* Subagentes, subsesiones y comandos que el agente dejó corriendo, una pestaña cada uno sobre el borde de la caja:
+          sin esto el chat parece colgado. */}
+      <ComposerTabs />
 
       {/* La caja del input: «+» (acciones y adjuntar) · editor · enviar. Los dos botones van pegados al FONDO
           (`items-end`): el texto crece hacia arriba sin moverlos, y encima de enviar no hay nada.
