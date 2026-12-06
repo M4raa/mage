@@ -502,7 +502,15 @@ describe('SettingsStore.load', () => {
 
     const loaded = store.load();
     expect(loaded.importedThemes).toHaveLength(1);
-    expect(loaded.importedThemes[0]?.tokenColors).toBeUndefined();
+    expect(loaded.importedThemes[0]?.tokenColors).toEqual([]);
+  });
+
+  it('load_temaSinTokenColors_losDejaAusentes', () => {
+    const imported = { id: 'ovsx:acme.dark', label: 'Acme Dark', type: 'dark', tokens: {} };
+    const store = new SettingsStore(deps({ readFile: () => JSON.stringify({ ...VALID, importedThemes: [imported] }) }));
+
+    expect(store.load().importedThemes[0]).toEqual(imported);
+    expect('tokenColors' in (store.load().importedThemes[0] ?? {})).toBe(false);
   });
 
   it('load_sinKeybindingOverrides_caeAVacio', () => {
@@ -636,7 +644,7 @@ describe('SettingsStore.save', () => {
     const writeFile = vi.fn();
     const store = new SettingsStore(deps({ writeFile }));
 
-    expect(() => store.save({ version: 1, notificationRules: [{ id: '' }] } as unknown as AppSettings)).toThrow(/invalida/i);
+    expect(() => store.save({ ...VALID, version: 'x' } as unknown as AppSettings)).toThrow(/invalida/i);
     expect(writeFile).not.toHaveBeenCalled();
   });
 });
@@ -728,6 +736,142 @@ describe('SettingsStore — listas tolerantes por elemento', () => {
     store.save(settings);
     // Assert
     expect(JSON.parse(disk).hiddenAccounts).toEqual(['C:/x']);
+  });
+});
+
+describe('SettingsStore — un valor malo en cualquier lista', () => {
+  const CODEX_ACCOUNT = 'C:\\Users\\u\\.codex';
+  // Todas las listas, también las internas, con al menos un elemento.
+  const FULL: AppSettings = {
+    ...VALID,
+    chatProjects: [{ id: 'p1', name: 'P', instructions: '', cwd: null, sessionIds: ['s1'] }],
+    pinnedConversations: ['c1'],
+    pinnedProjects: ['p1'],
+    projectOrder: ['p:1'],
+    collapsedProjects: ['p:1'],
+    collapsedBranches: ['c1'],
+    archivedConversations: ['c2'],
+    importedThemes: [
+      { id: 'ovsx:acme.dark', label: 'Acme Dark', type: 'dark', tokens: {}, tokenColors: [{ scope: 'comment', settings: { foreground: '#6a9955' } }] },
+    ],
+    runtimeToolAccess: { 'custom:lm': [{ model: '*', allow: null, deny: ['Bash'] }, { model: 'qwen', allow: ['Read'], deny: [] }] },
+  };
+  // Ruta a la lista separada por `/` (las claves de cuenta llevan puntos). `distrustedFolders` tiene su propio caso:
+  // descartar una desconfianza olvida también las confianzas.
+  const ONE_BAD_VALUE: readonly [path: string, bad: unknown][] = [
+    ['notificationRules', { id: 'r2', label: 'x', pattern: 7, enabled: true }],
+    ['chatProjects', { id: '' }],
+    ['chatProjects/0/sessionIds', ''],
+    ['pinnedConversations', 7],
+    ['pinnedProjects', ''],
+    ['projectOrder', null],
+    ['collapsedProjects', ''],
+    ['collapsedBranches', {}],
+    ['archivedConversations', ''],
+    ['importedThemes', { id: 'x' }],
+    ['importedThemes/0/tokenColors', { settings: 3 }],
+    ['keybindingOverrides', { actionId: 'app.openSettings', keys: 5 }],
+    ['customProviders', { id: 'x' }],
+    ['customProviders/0/models', { id: '' }],
+    ['trustedFolders', ''],
+    ['hiddenAccounts', 3],
+    ['claudeAiConnectorsOff', ''],
+    ['agyCommandRules/allow', ''],
+    [`codexAlwaysRules/${CODEX_ACCOUNT}/allow`, 5],
+    ['runtimeToolAccess/custom:lm', { model: '' }],
+    ['runtimeToolAccess/custom:lm/0/deny', ''],
+    ['runtimeToolAccess/custom:lm/1/allow', null],
+  ];
+
+  function withBadValue(path: string, bad: unknown): unknown {
+    const copy: unknown = structuredClone(FULL);
+    const target = path.split('/').reduce<unknown>((node, key) => (node as Record<string, unknown>)[key], copy);
+    (target as unknown[]).push(bad);
+    return copy;
+  }
+
+  function loadFile(content: unknown, warn = vi.fn()): AppSettings {
+    return new SettingsStore(deps({ readFile: () => JSON.stringify(content), warn })).load();
+  }
+
+  it.each(ONE_BAD_VALUE)('load_%s_conUnValorMalo_conservaTodosLosDemasAjustes', (path, bad) => {
+    // Arrange
+    const warn = vi.fn();
+    // Act
+    const loaded = loadFile(withBadValue(path, bad), warn);
+    // Assert
+    expect(loaded).toEqual(FULL);
+    expect(warn).toHaveBeenCalledOnce();
+  });
+
+  it('load_notificationRules_conUnaReglaQueNoSeEntiende_soloSeDescartaEsa', () => {
+    // Arrange
+    const notificationRules = [...VALID.notificationRules, { id: 'r2', label: 'Mal', pattern: null, enabled: true }];
+    // Act
+    const loaded = loadFile({ ...VALID, notificationRules });
+    // Assert
+    expect(loaded.notificationRules).toEqual(VALID.notificationRules);
+    expect(loaded).toEqual(VALID);
+  });
+
+  it('load_sinNotificationRules_caeAVacioYConservaElResto', () => {
+    // Arrange
+    const { notificationRules: _rules, ...previous } = VALID;
+    // Act
+    const loaded = loadFile(previous);
+    // Assert
+    expect(loaded).toEqual({ ...VALID, notificationRules: [] });
+  });
+
+  it('load_agyConUnaDenegacionQueNoSeEntiende_olvidaLasPermitidas', () => {
+    // Arrange: la denegación perdida podría ser una herramienta exacta bajo un comodín permitido.
+    const agyCommandRules = { allow: ['mcp(github/*)'], deny: ['mcp(github/delete_repo)', 42] };
+    // Act
+    const loaded = loadFile({ ...VALID, agyCommandRules });
+    // Assert
+    expect(loaded.agyCommandRules).toEqual({ allow: [], deny: ['mcp(github/delete_repo)'] });
+    expect(loaded.theme).toBe(VALID.theme);
+  });
+
+  it('load_codexConUnaDenegacionQueNoSeEntiende_olvidaSoloLasPermitidasDeEsaCuenta', () => {
+    // Arrange
+    const codexAlwaysRules = { a: { allow: ['npm test'], deny: ['rm -rf x', null] }, b: { allow: ['ls'], deny: [] } };
+    // Act
+    const loaded = loadFile({ ...VALID, codexAlwaysRules });
+    // Assert
+    expect(loaded.codexAlwaysRules).toEqual({ a: { allow: [], deny: ['rm -rf x'] }, b: { allow: ['ls'], deny: [] } });
+  });
+
+  it('load_accesoAHerramientasConConcedidasQueNoSeEntienden_restringeEnVezDeConceder', () => {
+    // Arrange: `allow` restringe (solo vale lo concedido); sin lista legible no se concede nada.
+    const runtimeToolAccess = {
+      'custom:lm': [
+        { model: 'qwen', allow: ['Read', 3], deny: [] },
+        { model: 'llama', allow: 'Read', deny: ['Bash'] },
+        { model: 'phi', deny: ['Bash'] },
+      ],
+    };
+    // Act
+    const loaded = loadFile({ ...VALID, runtimeToolAccess });
+    // Assert
+    expect(loaded.runtimeToolAccess).toEqual({
+      'custom:lm': [
+        { model: 'qwen', allow: ['Read'], deny: [] },
+        { model: 'llama', allow: [], deny: ['Bash'] },
+        { model: 'phi', allow: [], deny: ['Bash'] },
+      ],
+    });
+  });
+
+  it('load_variasListasInternasDelMismoCampo_avisaUnaVezConLaSuma', () => {
+    // Arrange
+    const warn = vi.fn();
+    const runtimeToolAccess = { a: [{ model: '*', allow: null, deny: ['Bash', ''] }], b: [{ model: '*', allow: null, deny: [7] }] };
+    // Act
+    loadFile({ ...VALID, runtimeToolAccess }, warn);
+    // Assert
+    expect(warn).toHaveBeenCalledOnce();
+    expect(String(warn.mock.calls[0]?.[0])).toMatch(/runtimeToolAccess: descartados 2 /);
   });
 });
 

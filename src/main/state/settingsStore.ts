@@ -30,8 +30,9 @@ import {
   WEEKLY_WARN_MIN_PCT,
 } from '@shared/settings';
 import { UI_LANGUAGE_PREFERENCES } from '@shared/i18n/language';
+import { EMPTY_ALWAYS_RULES, type AlwaysRules } from '@shared/alwaysRules';
 import { writeAtomic, type AtomicWriteDeps } from '../os/atomicFile';
-import { tolerantArray } from './tolerantArray';
+import { keepValidItems, tolerantArray } from './tolerantArray';
 
 // Persistencia de la configuracion de la app en userData/app-settings.json. Como WorkspaceStore: FS inyectado, lectura
 // tolerante (ausente o JSON corrupto dan los valores por defecto: es config local) y escritura atomica (os/atomicFile.ts).
@@ -50,14 +51,6 @@ const NOTIFICATION_RULE_SCHEMA = z.object({
   enabled: z.boolean(),
 });
 
-const CHAT_PROJECT_SCHEMA = z.object({
-  id: z.string().min(1),
-  name: z.string().trim().min(1),
-  instructions: z.string(),
-  cwd: z.string().min(1).nullable(),
-  sessionIds: z.array(z.string().min(1)),
-});
-
 // Regla `tokenColors` de un tema de VS Code (scopes TextMate a estilo). La forma la sanea ThemeMarketService al
 // importar; aqui solo se valida lo que hay en disco.
 const VSCODE_TOKEN_COLOR_SCHEMA = z.object({
@@ -70,13 +63,14 @@ const VSCODE_TOKEN_COLOR_SCHEMA = z.object({
 });
 
 // Tema importado (Open VSX): tokens = mapa de --color-mg-* -> color (strings). record laxo.
-const IMPORTED_THEME_SCHEMA = z.object({
+const importedThemeSchema = (report: DiscardReport) => z.object({
   id: z.string().min(1),
   label: z.string(),
   type: z.enum(['light', 'dark']),
   tokens: z.record(z.string(), z.string()),
-  // Ausente o invalido da undefined: el tema se sigue aplicando y solo se pierde el resaltado del codigo, que cae al tema base.
-  tokenColors: z.array(VSCODE_TOKEN_COLOR_SCHEMA).optional().catch(undefined),
+  // Ausente sigue ausente. Una regla que no se entiende se descarta sola; sin ninguna, el tema se sigue aplicando y
+  // el resaltado del codigo cae al tema base.
+  tokenColors: z.undefined().or(list(report, 'importedThemes.tokenColors', VSCODE_TOKEN_COLOR_SCHEMA)),
 });
 
 // Override de atajo: forma laxa a proposito, `actionId` o `keys` invalidos (accion que ya no existe, combinacion
@@ -91,12 +85,12 @@ const KEYBINDING_OVERRIDE_SCHEMA = z.object({
 // fondo (parseable, http o https) con `chatCompletionsUrl`, el mismo parser en la UI y en el runtime. La api key no
 // se persiste aqui (vive en la boveda de main): un fichero antiguo que la traiga sale sin ella al primer guardado,
 // tras `migrateLegacyProviderKeys`. `hasApiKey` es un reflejo: al cargar para el renderer manda la boveda.
-const CUSTOM_PROVIDER_SCHEMA = z.object({
+const customProviderSchema = (report: DiscardReport) => z.object({
   id: z.string().min(1),
   label: z.string().min(1),
   baseUrl: z.string().min(1),
   hasApiKey: z.boolean().catch(false),
-  models: z.array(z.object({ id: z.string().min(1), label: z.string() })),
+  models: list(report, 'customProviders.models', z.object({ id: z.string().min(1), label: z.string() })),
   // Opcionales y tolerantes: un valor raro se descarta y no tira el proveedor.
   contextWindow: z.number().int().positive().optional().catch(undefined),
   supportsTools: z.boolean().optional().catch(undefined),
@@ -126,10 +120,42 @@ function list<T>(report: DiscardReport, field: string, item: z.ZodType<T>) {
   return tolerantArray(item, (discarded) => report(field, discarded));
 }
 
+const chatProjectSchema = (report: DiscardReport) => z.object({
+  id: z.string().min(1),
+  name: z.string().trim().min(1),
+  instructions: z.string(),
+  cwd: z.string().min(1).nullable(),
+  sessionIds: list(report, 'chatProjects.sessionIds', NON_EMPTY),
+});
+
+// Reglas de «Siempre» (alwaysRules.ts) donde la denegada gana a la permitida. Perder una denegación podría dejar pasar
+// lo que negaba (una herramienta exacta bajo un comodín permitido, una subcarpeta de una carpeta permitida): si se
+// descarta alguna, se olvidan también las permitidas y se vuelve a preguntar. Perder una permitida solo vuelve a preguntar.
+function alwaysRulesSchema(report: DiscardReport, field: string) {
+  return z
+    .object({ allow: z.unknown().optional(), deny: z.unknown().optional() })
+    .transform(({ allow, deny }): AlwaysRules => {
+      const allowed = keepValidItems(allow, NON_EMPTY);
+      const denied = keepValidItems(deny, NON_EMPTY);
+      if (allowed.discarded + denied.discarded > 0) report(field, allowed.discarded + denied.discarded);
+      return { allow: denied.discarded > 0 ? [] : allowed.items, deny: denied.items };
+    })
+    .catch(EMPTY_ALWAYS_RULES);
+}
+
+// Regla de acceso del runtime propio (toolAccess.ts). `allow` y `deny` restringen los dos (con `allow` solo vale lo
+// concedido), así que una herramienta que no se entiende sale de su lista y la regla sigue: queda igual o más estricta.
+// `null` es «sin lista de concedidas»; un `allow` ausente o que no es lista no concede nada.
+const toolAccessRuleSchema = (report: DiscardReport) => {
+  const tools = list(report, 'runtimeToolAccess', NON_EMPTY);
+  return z.object({ model: NON_EMPTY, allow: z.null().or(tools), deny: tools });
+};
+
 const appSettingsSchema = (report: DiscardReport) => z.object({
   version: z.number(),
-  notificationRules: z.array(NOTIFICATION_RULE_SCHEMA),
-  chatProjects: list(report, 'chatProjects', CHAT_PROJECT_SCHEMA),
+  // Independientes entre sí: una que no se entiende se descarta sola.
+  notificationRules: list(report, 'notificationRules', NOTIFICATION_RULE_SCHEMA),
+  chatProjects: list(report, 'chatProjects', chatProjectSchema(report)),
   // Ids de conversación fijadas/archivadas.
   pinnedConversations: list(report, 'pinnedConversations', NON_EMPTY),
   // Ids de los proyectos fijados (un fichero anterior no lo trae).
@@ -158,7 +184,7 @@ const appSettingsSchema = (report: DiscardReport) => z.object({
   // Un valor fuera de rango o basura no puede dejar la app ilegible: se acota al rango util y, sin dato, opaca.
   backgroundOpacity: z.number().min(50).max(100).catch(100),
   // Temas importados. Si se descarta el activo, `activeThemeId` queda sin tema y se pinta el base (theme.ts).
-  importedThemes: list(report, 'importedThemes', IMPORTED_THEME_SCHEMA),
+  importedThemes: list(report, 'importedThemes', importedThemeSchema(report)),
   // Id del tema importado activo; ausente/invalido -> null (tema base).
   activeThemeId: z.string().nullable().catch(null),
   // Modelo por defecto por proveedor: mapa laxo proveedor a modelo. Ausente o invalido da {} (sin preferencia).
@@ -169,7 +195,7 @@ const appSettingsSchema = (report: DiscardReport) => z.object({
   // ignoran al resolver, nunca al guardar. Uno descartado devuelve su accion a la combinacion de serie.
   keybindingOverrides: list(report, 'keybindingOverrides', KEYBINDING_OVERRIDE_SCHEMA),
   // Proveedores del usuario.
-  customProviders: list(report, 'customProviders', CUSTOM_PROVIDER_SCHEMA),
+  customProviders: list(report, 'customProviders', customProviderSchema(report)),
   // Carpetas autorizadas para lanzar un agente. Al perderse un dato se vuelve a preguntar, el lado seguro; si el
   // que se pierde es una desconfianza, ver `withoutTrustIfDistrustLost`.
   trustedFolders: list(report, 'trustedFolders', NON_EMPTY),
@@ -216,18 +242,11 @@ const appSettingsSchema = (report: DiscardReport) => z.object({
   // Auto-archivar al cerrarse el PR. Ausente o basura -> false: no se cierra nada solo.
   autoArchiveOnPrClose: z.boolean().catch(false),
   // Reglas de comandos de agy. Ausente o basura -> ninguna: el lado que no concede nada.
-  agyCommandRules: z.object({ allow: z.array(z.string().min(1)), deny: z.array(z.string().min(1)) }).catch({ allow: [], deny: [] }),
+  agyCommandRules: alwaysRulesSchema(report, 'agyCommandRules'),
   // Reglas de «Siempre» de Codex por cuenta. Ausente o basura -> ninguna; una cuenta basura pierde solo las suyas.
-  codexAlwaysRules: z
-    .record(z.string().min(1), z.object({ allow: z.array(z.string().min(1)), deny: z.array(z.string().min(1)) }).catch({ allow: [], deny: [] }))
-    .catch({}),
+  codexAlwaysRules: z.record(z.string().min(1), alwaysRulesSchema(report, 'codexAlwaysRules')).catch({}),
   runtimeShell: z.enum(RUNTIME_SHELLS).catch('auto'),
-  runtimeToolAccess: z
-    .record(
-      z.string(),
-      z.array(z.object({ model: z.string().min(1), allow: z.array(z.string().min(1)).nullable(), deny: z.array(z.string().min(1)) })),
-    )
-    .catch({}),
+  runtimeToolAccess: z.record(z.string(), list(report, 'runtimeToolAccess', toolAccessRuleSchema(report))).catch({}),
   // Idioma. Ausente o basura da ausente («sin preferencia»): hereda la inicial o sigue al sistema.
   uiLanguage: z.enum(UI_LANGUAGE_PREFERENCES).optional().catch(undefined),
   keepAlive: KEEP_ALIVE_SCHEMA,
@@ -278,10 +297,12 @@ export class SettingsStore {
     this.cached = null;
   }
 
-  // El aviso lleva solo el campo y cuantos: los elementos pueden ser rutas o ids del usuario.
+  // El aviso lleva solo el campo y cuantos: los elementos pueden ser rutas o ids del usuario. Un campo con listas
+  // internas (una por proveedor, por cuenta…) avisa una vez con la suma.
   private parse(raw: unknown): { success: true; data: AppSettings } | { success: false; error: z.ZodError } {
     const discarded = new Map<string, number>();
-    const result = appSettingsSchema((field, count) => discarded.set(field, count)).safeParse(raw);
+    const report: DiscardReport = (field, count) => discarded.set(field, (discarded.get(field) ?? 0) + count);
+    const result = appSettingsSchema(report).safeParse(raw);
     if (!result.success) return result;
     for (const [field, count] of discarded) this.deps.warn?.(`[settings] ${field}: descartados ${count} elementos que no se entienden`);
     const data = withoutTrustIfDistrustLost(result.data, discarded);
