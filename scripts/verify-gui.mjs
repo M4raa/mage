@@ -31,6 +31,7 @@ import { FAKE_SCENARIOS, startFakeOpenAiServer } from './fake-openai-server.mjs'
 import { startFakeAnthropic } from './fake-anthropic-messages.mjs';
 import { FAKE_VOICE_PHRASE, startFakeVoiceServer } from './fake-voice-server.mjs';
 import { listenLoopback } from './lib/loopbackListen.mjs';
+import { readRecordedPids, waitForPidsToExit } from './lib/processExit.mjs';
 import { decideTurnTarget, parseTurnAnswer, spentPercent } from './lib/usageGuard.mjs';
 import { withGuiState } from './lib/guiState.mjs';
 import { closeCheckOverlays, runGuiCheck } from './lib/guiCheckState.mjs';
@@ -3302,14 +3303,17 @@ const CHECKS = [
       if (!fs.existsSync(path.join(repoRoot, 'out', 'main', 'index.js'))) return { ok: false, detail: 'falta out/main: la otra instancia arranca del main construido' };
       const rendererUrl = page.url().split('#')[0];
       const { profile, fx } = seedRestartProfile();
+      const pidDir = path.join(profile, 'fake-codex-pids');
       let instance = null;
       try {
-        instance = await startRestartInstance(profile, rendererUrl, { MAGE_CODEX_BIN: path.join(repoRoot, 'scripts', 'fake-codex-app-server.mjs'), MAGE_FAKE_CODEX_SCENARIO: 'approval' });
+        instance = await startRestartInstance(profile, rendererUrl, {
+          MAGE_CODEX_BIN: path.join(repoRoot, 'scripts', 'fake-codex-app-server.mjs'), MAGE_FAKE_CODEX_SCENARIO: 'approval', MAGE_FAKE_CODEX_PID_DIR: pidDir,
+        });
         const medido = await measureCodexAlways(instance, { codexHome: fx.codexHome, runDir, profile });
         return { ok: codexAlwaysPassed(medido), detail: JSON.stringify(medido) };
       } finally {
         if (instance !== null) await stopRestartInstance(instance);
-        fs.rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 });
+        await removeAfterFakeCodexExits(profile, pidDir);
       }
     },
   },
@@ -25159,6 +25163,19 @@ async function stopRestartInstance(instance) {
   killTree(instance.child);
   await instance.browser.close().catch(() => undefined);
   await new Promise((resolve) => setTimeout(resolve, 3000));
+}
+
+// Bajo carga, el app-server falso de Codex puede seguir vivo tras cerrar la instancia y tener abierto algo del perfil: el
+// borrado fallaba con EPERM. Se espera a que salgan los procesos que apuntó (por su PID) y el borrado reintenta con tope.
+const FAKE_CODEX_EXIT_TIMEOUT_MS = 15_000;
+const FAKE_CODEX_EXIT_POLL_MS = 100;
+const PROFILE_RM_MAX_RETRIES = 10;
+const PROFILE_RM_RETRY_DELAY_MS = 500;
+
+async function removeAfterFakeCodexExits(profile, pidDir) {
+  const alive = await waitForPidsToExit(readRecordedPids(pidDir), { timeoutMs: FAKE_CODEX_EXIT_TIMEOUT_MS, pollMs: FAKE_CODEX_EXIT_POLL_MS });
+  if (alive.length > 0) console.warn(`[verify] el app-server falso de Codex sigue vivo tras ${FAKE_CODEX_EXIT_TIMEOUT_MS} ms: ${alive.join(', ')}`);
+  fs.rmSync(profile, { recursive: true, force: true, maxRetries: PROFILE_RM_MAX_RETRIES, retryDelay: PROFILE_RM_RETRY_DELAY_MS });
 }
 
 // La pestaña restaurada del workspace: su id de conversación, sus bloques y el aviso de conversación inexistente.
