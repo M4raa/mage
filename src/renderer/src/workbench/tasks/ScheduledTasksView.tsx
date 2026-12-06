@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo, useState } from 'react';
 import type { TaskRecord } from '@shared/tasks';
 import { activeFormatLocale } from '../../i18n/format';
 import { formatDateTime } from '@shared/i18n/format';
@@ -15,60 +15,37 @@ import { closeScheduledTasksView, openTaskConversation, realStartTaskDeps } from
 import { duplicateDraftOf, describeSchedule, filterTasks, lastRunKind, taskRunsOf } from './scheduledTasksModel';
 import { useTaskStore } from './taskStore';
 import { taskDisplayName, taskOfTab, taskPhase } from './taskView';
-import { SCHEDULED_TASKS_TAB_ID } from '../viewTabs';
 import { useViewState } from '../useViewState';
+import { WideDialog, WideDialogCloseButton } from '../components/WideDialog';
 
 const TAB_CLASS = 'rounded-mg-ctl px-[10px] py-[4px] text-ui-lg aria-selected:bg-mg-hover aria-selected:font-semibold aria-selected:text-mg-text text-mg-sec hover:bg-mg-hover';
 
-// «Tareas programadas»: una vista del centro (pestaña `mage:tareas`) con las tareas del usuario y, aparte, las de Claude
-// Desktop (solo lectura). Se cierra con la ✕ de su pestaña. El diálogo de tarea sí es un diálogo y va HERMANO del panel:
-// dentro de él, el Escape del diálogo no debe llegar al panel.
-export function ScheduledTasksPane({ focused, split }: { readonly focused: boolean; readonly split: boolean }): React.JSX.Element {
-  // Abierta con «Nueva tarea» desde el panel de tareas: el diálogo de nueva tarea sale ya abierto.
-  const startsNew = useWorkbenchStore((s) => s.scheduledTasksIntent?.kind === 'new');
-  const [editor, setEditor] = useState<{ readonly editing: TaskRecord | null } | null>(startsNew ? { editing: null } : null);
-  // La intención de «nueva tarea» se consume al abrir: al volver a esta pestaña el diálogo no se reabre solo.
-  useEffect(() => {
-    if (startsNew) useWorkbenchStore.setState({ scheduledTasksIntent: null });
-  }, [startsNew]);
+// «Tareas programadas»: una ventana emergente como Ajustes con las tareas del usuario y, aparte, las de Claude Desktop (solo
+// lectura). El diálogo de tarea va HERMANO de la ventana y no dentro: así su Escape y sus pulsaciones no llegan a ella.
+export function ScheduledTasksDialog(): React.JSX.Element {
+  const [editor, setEditor] = useState<{ readonly editing: TaskRecord | null } | null>(null);
   return (
     <>
-      <ScheduledTasksScreen focused={focused} split={split} onEdit={(editing) => setEditor({ editing })} />
+      <WideDialog name="scheduledTasks" labelledBy="scheduled-tasks-title" onClose={closeScheduledTasksView}>
+        <ScheduledTasksScreen onEdit={(editing) => setEditor({ editing })} />
+      </WideDialog>
       {editor !== null && <NewTaskDialog editing={editor.editing} onClose={() => setEditor(null)} />}
     </>
   );
 }
 
-interface ScreenProps {
-  readonly focused: boolean;
-  readonly split: boolean;
-  readonly onEdit: (editing: TaskRecord | null) => void;
-}
-
-function ScheduledTasksScreen({ focused, split, onEdit }: ScreenProps): React.JSX.Element {
+function ScheduledTasksScreen({ onEdit }: { readonly onEdit: (editing: TaskRecord | null) => void }): React.JSX.Element {
   const t = useT();
-  const setActiveTab = useWorkbenchStore((s) => s.setActiveTab);
-  const [{ tab, query }, patchView] = useViewState(SCHEDULED_TASKS_TAB_ID);
-  // Mismo contrato que `ChatPane`: interactuar con el panel lo enfoca, y el panel enfocado es `activeTabId`.
-  const take = (): void => {
-    if (!focused) setActiveTab(SCHEDULED_TASKS_TAB_ID);
-  };
+  const [{ tab, query }, patchView] = useViewState('scheduledTasks');
   return (
-    <section
-      aria-labelledby="scheduled-tasks-title"
-      data-scheduled-tasks="true"
-      onMouseDownCapture={take}
-      onFocusCapture={take}
-      className={`relative flex min-h-0 min-w-0 flex-1 flex-col bg-mg-window ${
-        split ? (focused ? 'outline outline-1 -outline-offset-1 outline-mg-border-emph' : 'opacity-80') : ''
-      }`}
-    >
-      <header className="flex items-center gap-[10px] border-b border-mg-border-subtle p-[12px_18px]">
-        <h2 id="scheduled-tasks-title" className="flex-1 text-ui-hero font-semibold text-mg-text">{t('scheduledTasks.title')}</h2>
+    <section aria-labelledby="scheduled-tasks-title" data-scheduled-tasks="true" className="flex min-h-0 min-w-0 flex-1 flex-col">
+      <header className="flex items-center gap-[10px] border-b border-mg-border p-[14px_16px]">
+        <h2 id="scheduled-tasks-title" className="flex-1 text-ui-title font-semibold text-mg-text">{t('scheduledTasks.title')}</h2>
         <button data-scheduled-new="true" onClick={() => onEdit(null)} className="flex items-center gap-[5px] rounded-mg-ctl bg-mg-primary px-[10px] py-[4px] text-ui-md font-semibold text-mg-primary-ink">
           <Icon name="plus" size={12} />
           {t('scheduledTasks.new')}
         </button>
+        <WideDialogCloseButton label={t('scheduledTasks.closeAria')} onClose={closeScheduledTasksView} />
       </header>
       <div className="flex items-center gap-[10px] border-b border-mg-border-subtle p-[8px_18px]">
         <div role="tablist" className="flex gap-[4px]">
@@ -107,8 +84,6 @@ function KeepAwakeBanner(): React.JSX.Element {
 function MineTab({ query, onEdit }: { readonly query: string; readonly onEdit: (editing: TaskRecord | null) => void }): React.JSX.Element {
   const t = useT();
   const tasks = useTaskStore((s) => s.tasks);
-  // Abierta desde una fila del panel de tareas: su tarjeta (con sus ejecuciones) sale resaltada y a la vista.
-  const focusedId = useWorkbenchStore((s) => (s.scheduledTasksIntent?.kind === 'task' ? s.scheduledTasksIntent.taskId : null));
   const shown = filterTasks(tasks, query);
   return (
     <>
@@ -117,7 +92,7 @@ function MineTab({ query, onEdit }: { readonly query: string; readonly onEdit: (
         <p data-scheduled-empty="true" className="p-[10px_2px] text-ui-lg text-mg-muted">{tasks.length === 0 ? t('scheduledTasks.empty') : t('scheduledTasks.noMatches')}</p>
       )}
       <div className="flex flex-col gap-[8px]">
-        {shown.map((task) => <TaskCard key={task.id} task={task} focused={task.id === focusedId} onEdit={() => onEdit(task)} />)}
+        {shown.map((task) => <TaskCard key={task.id} task={task} onEdit={() => onEdit(task)} />)}
       </div>
     </>
   );
@@ -162,7 +137,7 @@ function TaskRuns({ task }: { readonly task: TaskRecord }): React.JSX.Element | 
   );
 }
 
-function TaskCard({ task, focused, onEdit }: { readonly task: TaskRecord; readonly focused: boolean; readonly onEdit: () => void }): React.JSX.Element {
+function TaskCard({ task, onEdit }: { readonly task: TaskRecord; readonly onEdit: () => void }): React.JSX.Element {
   const t = useT();
   const phase = useTaskPhase(task);
   const name = taskDisplayName(task);
@@ -173,16 +148,10 @@ function TaskCard({ task, focused, onEdit }: { readonly task: TaskRecord; readon
     closeScheduledTasksView();
     openTaskConversation(task, t);
   };
-  const border = focused ? 'border-mg-border-pop' : 'border-mg-border-subtle';
-  const cardRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (focused) cardRef.current?.scrollIntoView({ block: 'nearest' });
-  }, [focused]);
   return (
     <div
-      ref={cardRef}
-      data-scheduled-card={task.id} data-enabled={String(task.enabled)} data-next-run={task.nextRunAtMs ?? ''} data-task-phase={phase} data-focused={String(focused)}
-      className={`flex flex-col gap-[8px] rounded-mg-card border ${border} bg-mg-window p-[10px_12px]`}
+      data-scheduled-card={task.id} data-enabled={String(task.enabled)} data-next-run={task.nextRunAtMs ?? ''} data-task-phase={phase}
+      className="flex flex-col gap-[8px] rounded-mg-card border border-mg-border-subtle bg-mg-window p-[10px_12px]"
     >
       <div className="flex items-center gap-[10px]">
         <button data-scheduled-edit="true" onClick={onEdit} className="flex min-w-0 flex-1 flex-col gap-[2px] text-left">
@@ -212,7 +181,7 @@ function EnabledToggle({ task, name }: { readonly task: TaskRecord; readonly nam
   return <input type="checkbox" data-scheduled-toggle="true" aria-label={t('scheduledTasks.enabledAria', { name })} checked={task.enabled} onChange={(e) => toggle(e.target.checked)} />;
 }
 
-// «Ejecutar ahora»: la pestaña se cierra, main marca la ejecución y el renderer abre la conversación.
+// «Ejecutar ahora»: la ventana se cierra, main marca la ejecución y el renderer abre la conversación.
 async function runTaskNow(task: TaskRecord, translate: ReturnType<typeof useT>): Promise<void> {
   closeScheduledTasksView();
   try {

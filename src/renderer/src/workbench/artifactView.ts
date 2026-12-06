@@ -19,18 +19,3 @@ export function artifactCardFrom(block: Block): ArtifactCard | null {
   if (block.kind !== 'tool' || block.artifact == null) return null;
   return { ...block.artifact, blockId: block.id };
 }
-
-// Todos los artifacts YA PUBLICADOS de un hilo, en el orden en que aparecen. Alimenta el panel «Artifacts»: la fuente
-// son los BLOQUES del chat, no un registro aparte (los bloques se hidratan desde la transcripción al reabrir una
-// conversación, así que la lista sale igual de completa en una conversación viva que en una de hace un mes).
-//
-// Se deduplica por URL: republicar un artifact desde la misma conversación deja DOS llamadas a la tool con la misma
-// URL, y en la lista sería la misma página dos veces. Gana la ÚLTIMA, que trae el título y la descripción vigentes.
-export function artifactCardsOf(blocks: readonly Block[]): readonly ArtifactCard[] {
-  const byUrl = new Map<string, ArtifactCard>();
-  for (const block of blocks) {
-    const card = artifactCardFrom(block);
-    if (card !== null) byUrl.set(card.url, card);
-  }
-  return [...byUrl.values()];
-}

@@ -217,7 +217,7 @@ export async function closeCheckOverlays(page) {
   });
   await page.evaluate(() => window.__mageDev.store.setState({
     settingsOpen: false, settingsIntent: null, newTabOpen: false,
-    accountSwitchPrompt: null, trustRequests: [], updatePromptVersion: null, scheduledTasksIntent: null,
+    accountSwitchPrompt: null, trustRequests: [], updatePromptVersion: null, toolDialog: null,
   }));
   await page.waitForFunction(() => document.querySelectorAll('[role="dialog"][aria-modal="true"]').length === 0,
     undefined, { polling: STATE_POLL_MS, timeout: STATE_TIMEOUT_MS });

@@ -16,10 +16,10 @@ describe('viewStateOf', () => {
 
   it('viewStateOf_storedState_returnsIt', () => {
     // Arrange
-    const map: ViewStateMap = { 'mage:tareas': { tab: 'desktop', query: 'informe' } };
+    const map: ViewStateMap = { 'scheduledTasks': { tab: 'desktop', query: 'informe' } };
 
     // Act
-    const state = viewStateOf(map, 'mage:tareas');
+    const state = viewStateOf(map, 'scheduledTasks');
 
     // Assert
     expect(state).toEqual({ tab: 'desktop', query: 'informe' });
@@ -43,21 +43,21 @@ describe('withViewState', () => {
     const map: ViewStateMap = {};
 
     // Act
-    const next = withViewState(map, 'mage:tareas', { query: 'x' });
+    const next = withViewState(map, 'scheduledTasks', { query: 'x' });
 
     // Assert
-    expect(next['mage:tareas']).toEqual({ ...DEFAULT_VIEW_STATES['mage:tareas'], query: 'x' });
+    expect(next['scheduledTasks']).toEqual({ ...DEFAULT_VIEW_STATES['scheduledTasks'], query: 'x' });
   });
 
   it('withViewState_otherView_isNotTouched', () => {
     // Arrange
-    const map: ViewStateMap = { 'mage:artifacts': { filters: { ...NO_FILTERS, rel: 'mine' } } };
+    const map: ViewStateMap = { 'artifacts': { filters: { ...NO_FILTERS, rel: 'mine' } } };
 
     // Act
-    const next = withViewState(map, 'mage:tareas', { query: 'x' });
+    const next = withViewState(map, 'scheduledTasks', { query: 'x' });
 
     // Assert
-    expect(next['mage:artifacts']).toEqual({ filters: { ...NO_FILTERS, rel: 'mine' } });
+    expect(next['artifacts']).toEqual({ filters: { ...NO_FILTERS, rel: 'mine' } });
   });
 
   it('withViewState_always_doesNotMutateTheInput', () => {
@@ -65,7 +65,7 @@ describe('withViewState', () => {
     const map: ViewStateMap = {};
 
     // Act
-    withViewState(map, 'mage:tareas', { query: 'x' });
+    withViewState(map, 'scheduledTasks', { query: 'x' });
 
     // Assert
     expect(map).toEqual({});
@@ -75,10 +75,10 @@ describe('withViewState', () => {
 describe('withoutViewState', () => {
   it('withoutViewState_storedView_forgetsIt', () => {
     // Arrange
-    const map: ViewStateMap = { 'mage:tareas': { tab: 'mine', query: 'x' }, 'mage:consumo': { accountId: null, periodDays: 7 } };
+    const map: ViewStateMap = { 'scheduledTasks': { tab: 'mine', query: 'x' }, 'mage:consumo': { accountId: null, periodDays: 7 } };
 
     // Act
-    const next = withoutViewState(map, 'mage:tareas');
+    const next = withoutViewState(map, 'scheduledTasks');
 
     // Assert
     expect(next).toEqual({ 'mage:consumo': { accountId: null, periodDays: 7 } });
@@ -89,7 +89,7 @@ describe('withoutViewState', () => {
     const map: ViewStateMap = { 'mage:consumo': { accountId: null, periodDays: 7 } };
 
     // Act
-    const next = withoutViewState(map, 'mage:artifacts');
+    const next = withoutViewState(map, 'artifacts');
 
     // Assert
     expect(next).toBe(map);

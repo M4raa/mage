@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { isStackedZone, type Anchor, type PanelId, type ZoneKey } from '@shared/panelLayout';
+import type { Anchor, PanelId, ZoneKey } from '@shared/panelLayout';
 import type { PanelDefinition } from '../../panels/panelRegistry';
 import { focusFirst, useDialogA11y } from '../../a11y/useDialogA11y';
 import { usePanelLayoutStore } from '../../panelLayoutStore';
@@ -8,7 +8,6 @@ import { PANEL_CONTENT_VARIANTS } from '../../motionPresets';
 import { DOCK_ZONE_SIZE_VAR } from './ZoneResizeHandle';
 import { Icon } from '../Icon';
 import { PANEL_ICON_PX } from './Stripe';
-import { StackedPanels } from './StackedPanels';
 
 // Cabecera de una zona con varios paneles: 42 px con el título en grande. Abajo mide 36 px y el título va como
 // la pestaña activa (sin pestañas propias: el icono de la barra lateral sigue siendo el selector).
@@ -50,7 +49,6 @@ export function ZonePane({ zoneRef, anchor, zone, panels, activePanelId, sizePx,
 
   const activeDef = panels.find((p) => p.id === activePanelId);
   const dimension = anchor === 'bottom' ? 'height' : 'width';
-  const stacked = isStackedZone(anchor, zone);
 
   return (
     <div
@@ -67,7 +65,7 @@ export function ZonePane({ zoneRef, anchor, zone, panels, activePanelId, sizePx,
       className={`mg-island flex min-h-0 min-w-0 flex-col overflow-hidden bg-mg-panel ${borderClassName}`}
     >
       {/* Solo con más de un panel en la zona: con uno solo, su propio contenido ya dice de qué va. */}
-      {!stacked && panels.length > 1 && activeDef !== undefined && (
+      {panels.length > 1 && activeDef !== undefined && (
         <div className={`flex shrink-0 items-center gap-[8px] border-b border-mg-border px-[14px] ${anchor === 'bottom' ? BOTTOM_HEADER_CLASS : ZONE_HEADER_CLASS}`}>
           <Icon name={activeDef.icon} size={PANEL_ICON_PX} className="text-mg-ter" />
           <span className={anchor === 'bottom' ? BOTTOM_TITLE_CLASS : ZONE_TITLE_CLASS}>{activeDef.title}</span>
@@ -77,22 +75,18 @@ export function ZonePane({ zoneRef, anchor, zone, panels, activePanelId, sizePx,
           SplitZones/DockZone y podría descuadrar el resize. Se anima el contenido: `key={activePanelId}` hace
           que AnimatePresence trate el cambio de panel como «entra uno, sale otro». */}
       <div className="relative min-h-0 flex-1 overflow-hidden">
-        {stacked ? (
-          <StackedPanels panels={panels} />
-        ) : (
-          <AnimatePresence mode="popLayout">
-            <motion.div
-              key={activePanelId}
-              variants={PANEL_CONTENT_VARIANTS}
-              initial="initial"
-              animate="animate"
-              exit="exit"
-              className="absolute inset-0 overflow-y-auto"
-            >
-              {activeDef?.render()}
-            </motion.div>
-          </AnimatePresence>
-        )}
+        <AnimatePresence mode="popLayout">
+          <motion.div
+            key={activePanelId}
+            variants={PANEL_CONTENT_VARIANTS}
+            initial="initial"
+            animate="animate"
+            exit="exit"
+            className="absolute inset-0 overflow-y-auto"
+          >
+            {activeDef?.render()}
+          </motion.div>
+        </AnimatePresence>
       </div>
     </div>
   );

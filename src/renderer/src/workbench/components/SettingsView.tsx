@@ -22,10 +22,9 @@ import { ProviderFilterBar } from './settings/ProviderFilterBar';
 import { sectionHasProviderFilter } from './settings/providerFilterModel';
 import { ProvidersSection } from './settings/ProvidersSection';
 import { ReleaseNotesSection } from './settings/VersionsSection';
-import { useDialogA11y } from '../a11y/useDialogA11y';
 import { isArrowNavKey, nextIndexForArrow } from '../a11y/keyboardNav';
 import { useT } from '../../i18n/uiLanguage';
-import { DIALOG_PANEL_CLASS, DIALOG_SCRIM_CLASS } from './dialogSkin';
+import { WideDialog } from './WideDialog';
 
 // Contadores de problemas de la navegación: los calcula `useSettingsProblems`; cada sección que tenga con qué
 // contarlos se suma a ese hook.
@@ -109,7 +108,6 @@ function SettingsDialog(): React.JSX.Element {
   const closeSettings = useWorkbenchStore((s) => s.closeSettings);
   const requestedSection = useWorkbenchStore((s) => s.settingsSection);
   const [section, setSection] = useState<SectionKey>(() => initialSection(requestedSection));
-  const dialogRef = useDialogA11y({ onClose: closeSettings });
   const tablistRef = useRef<HTMLDivElement | null>(null);
   const panelRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -139,19 +137,8 @@ function SettingsDialog(): React.JSX.Element {
   };
 
   const current = sectionByKey(section);
-  // El diálogo es elástico, no de tamaño fijo: uno fijo dejaba la tienda de temas en una rendija de dos columnas
-  // con miniaturas diminutas. Crece con la ventana y se detiene donde una línea de texto deja de ser cómoda de leer.
   return (
-    <div className={`${DIALOG_SCRIM_CLASS} z-50 flex items-center justify-center`} onClick={closeSettings}>
-      <div
-        ref={dialogRef}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="settings-title"
-        onClick={(e) => e.stopPropagation()}
-        onKeyDown={onDialogKeyDown}
-        className={`flex h-[min(88vh,880px)] w-[min(94vw,1180px)] overflow-hidden ${DIALOG_PANEL_CLASS}`}
-      >
+    <WideDialog name="settings" labelledBy="settings-title" onClose={closeSettings} onKeyDown={onDialogKeyDown}>
         <nav className="flex w-[196px] shrink-0 flex-col border-r border-mg-border bg-mg-rail">
           <div className="p-[12px_12px_0]">
             <h1 id="settings-title" className="mb-[8px] px-[10px] text-ui-title font-semibold text-mg-text">
@@ -203,8 +190,7 @@ function SettingsDialog(): React.JSX.Element {
             {section === 'keybindings' && <KeybindingsSection />}
           </div>
         </div>
-      </div>
-    </div>
+    </WideDialog>
   );
 }
 

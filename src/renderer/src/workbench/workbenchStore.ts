@@ -14,7 +14,7 @@ import { defaultModeOf, hasPermissionModes, permissionCycleForProvider } from '.
 import { IDLE_UPDATE_STATE, type UpdateState } from '@shared/update';
 import { isPermissionMode, MAIN_WINDOW_ID, PERMISSION_MODES } from '@shared/ipc';
 import { RELEASE_NOTES_TAB_ID, releaseNotesDecision } from './releaseNotes';
-import { ACCOUNTS_USAGE_TAB_ID, ARTIFACTS_LIBRARY_TAB_ID, remainingViewTab, SCHEDULED_TASKS_TAB_ID, VIEW_TAB_IDS } from './viewTabs';
+import { ACCOUNTS_USAGE_TAB_ID, remainingViewTab, VIEW_TAB_IDS } from './viewTabs';
 import { withoutViewState, withViewState, type ViewStateId, type ViewStateMap, type ViewStates } from './viewState';
 import type { AgyUsageSnapshot, UsageInfo } from '@shared/usage';
 import type { StatusInfo } from '@shared/status';
@@ -185,8 +185,7 @@ import { formatClockTime } from '../i18n/format';
 // El uso y el contexto reales llegan por UsageService; mientras tanto, este valor de reserva.
 const CONTEXT_PLACEHOLDER: ContextInfo = { usedTokens: '—', maxTokens: '200k', usedPct: 0, tokensOut: '—' };
 
-// Con qué se abre la pantalla «Tareas programadas» desde el panel de tareas: el diálogo de nueva tarea, o el detalle de una.
-export type ScheduledTasksIntent = { readonly kind: 'new' } | { readonly kind: 'task'; readonly taskId: string };
+export type ToolDialog = 'scheduledTasks' | 'artifacts';
 
 // Con qué se abre Ajustes › Cuentas: el alta de una cuenta nueva, o una cuenta ya elegida. Solo en memoria.
 export type SettingsIntent = { readonly kind: 'addAccount' } | { readonly kind: 'account'; readonly accountId: string };
@@ -212,9 +211,10 @@ export interface WorkbenchState extends PrState, PrActions, PrPanelStoreState, P
   readonly context: ContextInfo;
   newTabOpen: boolean;
   settingsOpen: boolean;
-  // Con qué se abrió la vista de tareas desde el panel de tareas: nueva tarea o el detalle de una. null = sin intención.
-  scheduledTasksIntent: ScheduledTasksIntent | null;
-  // Lo elegido en cada vista del centro, solo en memoria de la sesión; cerrar la pestaña de la vista lo olvida.
+  // La herramienta abierta en su ventana emergente (Tareas programadas o Artifacts); null = ninguna. Una a la vez.
+  toolDialog: ToolDialog | null;
+  // Lo elegido en cada vista del centro y en cada herramienta, solo en memoria de la sesión; cerrar la pestaña de una
+  // vista lo olvida, cerrar la ventana de una herramienta no.
   viewStates: ViewStateMap;
   // El espacio de trabajo terminó de restaurarse (bien o mal): a partir de aquí se pueden abrir conversaciones de tareas programadas.
   workspaceReady: boolean;
@@ -498,10 +498,11 @@ export interface WorkbenchState extends PrState, PrActions, PrPanelStoreState, P
   // «Cuentas y consumo» es una vista del centro: abrirla es activar su pestaña, y se cierra con `closeTab`. Con una
   // cuenta, abre su página (sin ella se queda la que estaba elegida).
   openAccountsUsage: (accountId?: string) => void;
-  // «Tareas programadas» y la biblioteca de Artifacts son vistas del centro como «Cuentas y consumo»: se cierran con `closeTab`.
-  openScheduledTasks: (intent?: ScheduledTasksIntent) => void;
+  // «Tareas programadas» y Artifacts se abren cada una en su ventana emergente; abrir una cierra la otra.
+  openScheduledTasks: () => void;
   openArtifactsLibrary: () => void;
-  // Cambia lo elegido en una vista del centro (cuenta, periodo, búsqueda, filtros); sobrevive al cambio de pestaña.
+  closeToolDialog: () => void;
+  // Cambia lo elegido en una vista del centro o en una herramienta (cuenta, periodo, búsqueda, filtros).
   patchViewState: <K extends ViewStateId>(id: K, patch: Partial<ViewStates[K]>) => void;
   closeSettings: () => void;
   // Abre (o enfoca) la pseudo-pestaña de novedades en `version`, o en la instalada sin argumento.
@@ -1653,7 +1654,7 @@ export function createWorkbenchStore(mage: MageClient) {
     newTabOpen: false,
     accountSwitchPrompt: null,
     settingsOpen: false,
-    scheduledTasksIntent: null,
+    toolDialog: null,
     viewStates: {},
     workspaceReady: false,
     settingsSection: null,
@@ -2029,7 +2030,7 @@ export function createWorkbenchStore(mage: MageClient) {
 
     closeAllTabs: () => {
       for (const tab of tabsToCloseAll(get().tabs)) void get().closeTab(tab.id);
-      // Las vistas (novedades, cuentas y consumo, tareas, artifacts) no estan en `tabs`: «cerrar todas» tambien se las lleva.
+      // Las vistas (novedades, cuentas y consumo) no estan en `tabs`: «cerrar todas» tambien se las lleva.
       for (const viewId of VIEW_TAB_IDS) {
         if (findLeafPath(get().splitLayout, viewId) !== null) void get().closeTab(viewId);
       }
@@ -2827,11 +2828,9 @@ export function createWorkbenchStore(mage: MageClient) {
       if (accountId !== undefined) get().patchViewState(ACCOUNTS_USAGE_TAB_ID, { accountId });
       get().setActiveTab(ACCOUNTS_USAGE_TAB_ID);
     },
-    openScheduledTasks: (intent) => {
-      set({ scheduledTasksIntent: intent ?? null });
-      get().setActiveTab(SCHEDULED_TASKS_TAB_ID);
-    },
-    openArtifactsLibrary: () => get().setActiveTab(ARTIFACTS_LIBRARY_TAB_ID),
+    openScheduledTasks: () => set({ toolDialog: 'scheduledTasks' }),
+    openArtifactsLibrary: () => set({ toolDialog: 'artifacts' }),
+    closeToolDialog: () => set({ toolDialog: null }),
     patchViewState: (id, patch) => set((s) => ({ viewStates: withViewState(s.viewStates, id, patch) })),
 
     openReleaseNotes: (version) => {

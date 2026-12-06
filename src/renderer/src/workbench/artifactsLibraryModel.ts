@@ -27,16 +27,6 @@ const NO_DATE_MS = -1; // un artifact sin fecha cuenta como el más antiguo (las
 
 const newestFirst = (a: ArtifactSummary, b: ArtifactSummary): number => (b.sortTime ?? NO_DATE_MS) - (a.sortTime ?? NO_DATE_MS);
 
-// Los `limit` artifacts más recientes de los creados (`mine`) de todas las cuentas, para la lista compacta del panel. Una lista
-// que falló se salta; los sin fecha van al final.
-export function recentArtifacts(entries: readonly AccountArtifacts[], limit: number): readonly ArtifactSummary[] {
-  if (!Number.isInteger(limit) || limit < 1) throw new Error(`recentArtifacts necesita un límite entero positivo, recibió ${limit}`);
-  return entries
-    .flatMap((entry) => (entry.mine.ok ? entry.mine.page.items : []))
-    .sort(newestFirst)
-    .slice(0, limit);
-}
-
 // Todos los artifacts de todas las cuentas y relaciones en una sola lista, del más reciente al más antiguo (los sin fecha, al
 // final). Una lista que falló se salta: su error sale aparte (`listErrors`).
 export function flattenArtifacts(entries: readonly AccountArtifacts[]): readonly ArtifactSummary[] {

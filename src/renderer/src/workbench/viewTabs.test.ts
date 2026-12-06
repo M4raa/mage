@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { RELEASE_NOTES_TAB_ID } from './releaseNotes';
 import { leaf, singleLeaf } from './splitLayout';
-import { ACCOUNTS_USAGE_TAB_ID, ARTIFACTS_LIBRARY_TAB_ID, SCHEDULED_TASKS_TAB_ID, VIEW_TAB_IDS, isViewTab, remainingViewTab } from './viewTabs';
+import { ACCOUNTS_USAGE_TAB_ID, VIEW_TAB_IDS, isViewTab, remainingViewTab } from './viewTabs';
 
 describe('isViewTab', () => {
   it('isViewTab_releaseNotes_true', () => {
@@ -13,14 +13,9 @@ describe('isViewTab', () => {
     expect(ACCOUNTS_USAGE_TAB_ID).toBe('mage:consumo');
   });
 
-  it('isViewTab_scheduledTasks_true', () => {
-    expect(isViewTab(SCHEDULED_TASKS_TAB_ID)).toBe(true);
-    expect(SCHEDULED_TASKS_TAB_ID).toBe('mage:tareas');
-  });
-
-  it('isViewTab_artifactsLibrary_true', () => {
-    expect(isViewTab(ARTIFACTS_LIBRARY_TAB_ID)).toBe(true);
-    expect(ARTIFACTS_LIBRARY_TAB_ID).toBe('mage:artifacts');
+  it('isViewTab_scheduledTasksOrArtifacts_false', () => {
+    expect(isViewTab('mage:tareas')).toBe(false);
+    expect(isViewTab('mage:artifacts')).toBe(false);
   });
 
   it('isViewTab_chatId_false', () => {
@@ -32,7 +27,7 @@ describe('isViewTab', () => {
   });
 
   it('viewTabIds_listsEveryViewInOrder', () => {
-    expect(VIEW_TAB_IDS).toEqual([RELEASE_NOTES_TAB_ID, ACCOUNTS_USAGE_TAB_ID, SCHEDULED_TASKS_TAB_ID, ARTIFACTS_LIBRARY_TAB_ID]);
+    expect(VIEW_TAB_IDS).toEqual([RELEASE_NOTES_TAB_ID, ACCOUNTS_USAGE_TAB_ID]);
   });
 
   it('viewTabIds_noDuplicates', () => {
@@ -57,18 +52,6 @@ describe('remainingViewTab', () => {
     const layout = leaf([RELEASE_NOTES_TAB_ID, ACCOUNTS_USAGE_TAB_ID], RELEASE_NOTES_TAB_ID);
 
     expect(remainingViewTab(layout, RELEASE_NOTES_TAB_ID)).toBe(ACCOUNTS_USAGE_TAB_ID);
-  });
-
-  it('remainingViewTab_closingChatWithTasksOpen_returnsIt', () => {
-    const layout = leaf(['a', SCHEDULED_TASKS_TAB_ID], 'a');
-
-    expect(remainingViewTab(layout, 'a')).toBe(SCHEDULED_TASKS_TAB_ID);
-  });
-
-  it('remainingViewTab_closingTasksWithLibraryOpen_returnsTheLibrary', () => {
-    const layout = leaf([SCHEDULED_TASKS_TAB_ID, ARTIFACTS_LIBRARY_TAB_ID], SCHEDULED_TASKS_TAB_ID);
-
-    expect(remainingViewTab(layout, SCHEDULED_TASKS_TAB_ID)).toBe(ARTIFACTS_LIBRARY_TAB_ID);
   });
 
   it('remainingViewTab_noViewInTree_returnsNull', () => {

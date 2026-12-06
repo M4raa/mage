@@ -17,18 +17,17 @@ import {
   type MoreRequest,
 } from '../artifactsLibraryModel';
 import { artifactsSource } from '../artifactsSource';
-import { ARTIFACTS_LIBRARY_TAB_ID } from '../viewTabs';
 import { useViewState } from '../useViewState';
 import { useWorkbenchStore } from '../workbenchStore';
 import { ArtifactsFilters, ArtifactsGrid, ListFailureLine, LoadMoreButton } from './ArtifactsGallery';
 import { ViewerPane, type ViewerErrorKind, type ViewerRequest } from './ArtifactsViewerPane';
 import { Icon } from './Icon';
+import { WideDialog, WideDialogCloseButton } from './WideDialog';
 
-// Vista «Artifacts» (pestaña `mage:artifacts` del centro): todos los artifacts de todas las cuentas de Claude por suscripción (los creados y los
-// compartidos con cada una) en una galería de tarjetas con filtros, y el visor en un cajón a la derecha. El visor es el
-// navegador de Mage (la misma barra y la misma vista aislada) con el id reservado del visor y la sesión web de claude.ai
-// de la cuenta: no necesita ninguna conversación. Se abre desde el panel «Artifacts» («Todos los artifacts») y se cierra con
-// la ✕ de su pestaña.
+// «Artifacts», en una ventana emergente como Ajustes: todos los artifacts de todas las cuentas de Claude por suscripción (los
+// creados y los compartidos con cada una) en una galería de tarjetas con filtros, y el visor en un cajón a la derecha. El
+// visor es el navegador de Mage (la misma barra y la misma vista aislada) con el id reservado del visor y la sesión web de
+// claude.ai de la cuenta: no necesita ninguna conversación. Se abre con su botón de la barra izquierda.
 
 type Load = { readonly kind: 'loading' } | { readonly kind: 'ready'; readonly entries: readonly AccountArtifacts[] } | { readonly kind: 'error'; readonly message: string };
 
@@ -139,31 +138,27 @@ function useViewer() {
   return { request, open, login, logout, close, openOutside };
 }
 
-export function ArtifactsLibraryPane({ focused, split }: { readonly focused: boolean; readonly split: boolean }): React.JSX.Element {
-  const setActiveTab = useWorkbenchStore((s) => s.setActiveTab);
+export function ArtifactsLibraryDialog(): React.JSX.Element {
+  const close = useWorkbenchStore((s) => s.closeToolDialog);
+  return (
+    <WideDialog name="artifacts" labelledBy="artifacts-library-title" onClose={close}>
+      <ArtifactsLibrary onClose={close} />
+    </WideDialog>
+  );
+}
+
+function ArtifactsLibrary({ onClose }: { readonly onClose: () => void }): React.JSX.Element {
   const lists = useArtifactLists();
   const viewer = useViewer();
-  const [{ filters }, patchView] = useViewState(ARTIFACTS_LIBRARY_TAB_ID);
+  const [{ filters }, patchView] = useViewState('artifacts');
   const setFilters = (next: ArtifactFilters): void => patchView({ filters: next });
   const data = useGalleryData(lists.load, filters);
-  // Cerrar la vista libera la vista del visor (y su partición).
+  // Cerrar la ventana libera la vista del visor (y su partición).
   useEffect(() => () => void window.mage.browserClose(ARTIFACT_VIEWER_SESSION_ID).catch(warnClose), []);
   const current = viewer.request?.item ?? null;
-  // Mismo contrato que `ChatPane`: interactuar con el panel lo enfoca, y el panel enfocado es `activeTabId`.
-  const take = (): void => {
-    if (!focused) setActiveTab(ARTIFACTS_LIBRARY_TAB_ID);
-  };
   return (
-    <section
-      aria-labelledby="artifacts-library-title"
-      data-artifacts-library="true"
-      onMouseDownCapture={take}
-      onFocusCapture={take}
-      className={`relative flex min-h-0 min-w-0 flex-1 flex-col bg-mg-window ${
-        split ? (focused ? 'outline outline-1 -outline-offset-1 outline-mg-border-emph' : 'opacity-80') : ''
-      }`}
-    >
-      <LibraryHeader count={lists.load.kind === 'ready' ? { shown: data.shown.length, total: data.total } : null} onRefresh={lists.refresh} />
+    <section aria-labelledby="artifacts-library-title" data-artifacts-library="true" className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+      <LibraryHeader count={lists.load.kind === 'ready' ? { shown: data.shown.length, total: data.total } : null} onRefresh={lists.refresh} onClose={onClose} />
       <div className="flex min-h-0 flex-1">
         <GalleryPane lists={lists} data={data} selectedKey={current === null ? null : itemKey(current)} onFilters={setFilters} onOpen={viewer.open} />
         {viewer.request !== null && (
@@ -217,17 +212,24 @@ interface LibraryCount {
   readonly total: number;
 }
 
-function LibraryHeader({ count, onRefresh }: { readonly count: LibraryCount | null; readonly onRefresh: () => void }): React.JSX.Element {
+interface LibraryHeaderProps {
+  readonly count: LibraryCount | null;
+  readonly onRefresh: () => void;
+  readonly onClose: () => void;
+}
+
+function LibraryHeader({ count, onRefresh, onClose }: LibraryHeaderProps): React.JSX.Element {
   const t = useT();
   return (
-    <header className="flex items-center gap-[10px] border-b border-mg-border-subtle p-[12px_18px]">
-      <h2 id="artifacts-library-title" className="text-ui-hero font-semibold text-mg-text">{t('artifactsLibrary.title')}</h2>
+    <header className="flex items-center gap-[10px] border-b border-mg-border p-[14px_16px]">
+      <h2 id="artifacts-library-title" className="text-ui-title font-semibold text-mg-text">{t('artifactsLibrary.title')}</h2>
       {count !== null && <span data-artifacts-count className="text-ui-md text-mg-muted">{t('artifactsLibrary.countOf', { shown: count.shown, total: count.total })}</span>}
       <span className="flex-1" />
       <button data-artifacts-refresh onClick={onRefresh} className="flex items-center gap-[5px] rounded-mg-ctl border border-mg-border-emph px-[9px] py-[3px] text-ui-sm text-mg-body2 hover:bg-mg-hover">
         <Icon name="refresh" size={12} />
         {t('artifactsLibrary.refresh')}
       </button>
+      <WideDialogCloseButton label={t('artifactsLibrary.closeAria')} onClose={onClose} />
     </header>
   );
 }

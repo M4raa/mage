@@ -34,8 +34,8 @@ import { OnboardingWizard } from './workbench/components/OnboardingWizard';
 
 const SettingsView = lazy(() => import('./workbench/components/SettingsView').then((m) => ({ default: m.SettingsView })));
 const AccountsUsagePane = lazy(() => import('./workbench/components/AccountsUsageView').then((m) => ({ default: m.AccountsUsagePane })));
-const ArtifactsLibraryPane = lazy(() => import('./workbench/components/ArtifactsLibraryView').then((m) => ({ default: m.ArtifactsLibraryPane })));
-const ScheduledTasksPane = lazy(() => import('./workbench/tasks/ScheduledTasksView').then((m) => ({ default: m.ScheduledTasksPane })));
+const ArtifactsLibraryDialog = lazy(() => import('./workbench/components/ArtifactsLibraryView').then((m) => ({ default: m.ArtifactsLibraryDialog })));
+const ScheduledTasksDialog = lazy(() => import('./workbench/tasks/ScheduledTasksView').then((m) => ({ default: m.ScheduledTasksDialog })));
 // Novedades, tambien en diferido: arrastra el changelog entero y casi nunca se abre.
 // El de «actualización lista», en diferido: sale una vez por version.
 const UpdateReadyDialog = lazy(() => import('./workbench/components/UpdateReadyDialog').then((m) => ({ default: m.UpdateReadyDialog })));
@@ -45,7 +45,7 @@ import { useWorkbenchStore } from './workbench/workbenchStore';
 import { notify, reportActionError } from './workbench/notificationStore';
 import { showStartupWarnings } from './workbench/startupWarnings';
 import { startConversationLockSync } from './workbench/conversationLockSync';
-import { ACCOUNTS_USAGE_TAB_ID, ARTIFACTS_LIBRARY_TAB_ID, isViewTab, SCHEDULED_TASKS_TAB_ID } from './workbench/viewTabs';
+import { ACCOUNTS_USAGE_TAB_ID, isViewTab } from './workbench/viewTabs';
 import { RELEASE_NOTES_TAB_ID } from './workbench/releaseNotes';
 import { usePanelLayoutStore } from './workbench/panelLayoutStore';
 import { useDockDefaults } from './workbench/dockDefaults';
@@ -95,9 +95,15 @@ interface ViewPaneProps {
 const VIEW_PANES: Readonly<Record<string, React.ComponentType<ViewPaneProps>>> = {
   [RELEASE_NOTES_TAB_ID]: ReleaseNotesPane,
   [ACCOUNTS_USAGE_TAB_ID]: AccountsUsagePane,
-  [SCHEDULED_TASKS_TAB_ID]: ScheduledTasksPane,
-  [ARTIFACTS_LIBRARY_TAB_ID]: ArtifactsLibraryPane,
 };
+
+// La ventana de la herramienta abierta (Tareas programadas o Artifacts); se monta solo mientras está abierta.
+function ToolDialogs(): React.JSX.Element | null {
+  const open = useWorkbenchStore((s) => s.toolDialog);
+  if (open === 'scheduledTasks') return <ScheduledTasksDialog />;
+  if (open === 'artifacts') return <ArtifactsLibraryDialog />;
+  return null;
+}
 
 function ViewPane({ tabId, focused, split }: ViewPaneProps & { readonly tabId: string }): React.JSX.Element {
   const Pane = VIEW_PANES[tabId];
@@ -150,7 +156,7 @@ function SplitLayoutView({
         className="mg-island flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-mg-window"
       >
         <TabBar tabIds={layout.tabIds} paneActiveTabId={layout.activeTabId} path={path} />
-        {/* Las vistas (novedades, cuentas y consumo, tareas, artifacts) no son una conversacion: su panel no lleva chat ni prompt. */}
+        {/* Las vistas (novedades, cuentas y consumo) no son una conversacion: su panel no lleva chat ni prompt. */}
         {isViewTab(layout.activeTabId) ? (
           <ViewPane tabId={layout.activeTabId} focused={layout.activeTabId === activeTabId} split={hasSplit} />
         ) : (
@@ -314,6 +320,7 @@ export function App(): React.JSX.Element {
         <NewTabDialog />
         <AccountSwitchDialog />
         <SettingsView />
+        <ToolDialogs />
         <UpdateReadyDialog />
       </Suspense>
       <TrustFolderDialog />
