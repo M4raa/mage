@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FIRST_ITEM_INDEX_BASE, INITIAL_ANCHOR, SETTLE_FRAMES, appendedTailKeys, holdAtMatch, nextListAnchor, pinToBottom, settleAtBottom, watchChatBottom, type FrameApi, type ListAnchor, type ScrollIntentEvent, type SizeObserver, type WatchedScroller, resetAway } from './chatListAnchor';
+import { FIRST_ITEM_INDEX_BASE, INITIAL_ANCHOR, SETTLE_FRAMES, appendedTailKeys, holdAtMatch, keepRowAfterPrepend, nextListAnchor, pinToBottom, settleAtBottom, watchChatBottom, whenRowsVisible, type FrameApi, type ListAnchor, type ScrollIntentEvent, type SizeObserver, type WatchedScroller, resetAway } from './chatListAnchor';
 
 const keyOf = (s: string): string => s;
 
@@ -98,6 +98,137 @@ function fakeObserver(): { observed: unknown[]; disconnected: boolean; onResize:
   };
   return state;
 }
+
+describe('keepRowAfterPrepend', () => {
+  // Filas por su posición en el contenido: la distancia al borde de arriba de la vista es esa posición menos `scrollTop`.
+  function keptScroller(): { scroller: FakeScroller; contentY: Map<string, number>; observer: ReturnType<typeof fakeObserver>; stuck: { current: boolean }; stop: () => void } {
+    // Medido (CPU ×4): tras anteponer, la fila de arriba queda a 21 px con scrollTop 21003.
+    const scroller = fakeScroller({ scrollTop: 21_003, scrollHeight: 37_077, clientHeight: 611, children: ['header', 'list', 'footer'] });
+    const contentY = new Map([['a', 20_800], ['b', 21_024], ['c', 21_253]]);
+    const observer = fakeObserver();
+    const rows = {
+      firstVisibleKey: () => [...contentY].find(([, y]) => y + 200 > scroller.scrollTop)?.[0] ?? null,
+      topOf: (key: string) => {
+        const y = contentY.get(key);
+        return y === undefined ? null : y - scroller.scrollTop;
+      },
+    };
+    const stuck = { current: false };
+    const stop = keepRowAfterPrepend(scroller, rows, stuck, observer.create);
+    return { scroller, contentY, observer, stuck, stop };
+  }
+
+  it('keepRowAfterPrepend_filasDeEncimaEncogenSinScroll_devuelveLaFilaASuSitio', () => {
+    // Medido: un fotograma después de anteponer, lo de encima encoge 138 px sin ningún scroll y Virtuoso no compensa.
+    const { scroller, contentY, observer } = keptScroller();
+    contentY.set('a', 20_662);
+    contentY.set('b', 20_886);
+    observer.onResize?.();
+    expect(observer.observed).toHaveLength(4);
+    expect(scroller.scrollTop).toBe(20_865);
+  });
+
+  it('keepRowAfterPrepend_filasDeEncimaCrecenSinScroll_devuelveLaFilaASuSitio', () => {
+    const { scroller, contentY, observer } = keptScroller();
+    contentY.set('b', 21_074);
+    observer.onResize?.();
+    expect(scroller.scrollTop).toBe(21_053);
+  });
+
+  it('keepRowAfterPrepend_compensacionDeMasDeVirtuoso_laDeshace', () => {
+    // Medido: tras la corrección hacia arriba, Virtuoso vuelve a compensar lo ya corregido (scrollBy -296 por 158 px).
+    const { scroller, contentY, observer } = keptScroller();
+    contentY.set('b', 20_886);
+    observer.onResize?.();
+    scroller.listener?.();
+    contentY.set('b', 20_728);
+    scroller.scrollTop -= 296;
+    scroller.listener?.();
+    expect(scroller.scrollTop).toBe(20_707);
+  });
+
+  it('keepRowAfterPrepend_scrollAjenoSinCambioDeTamano_devuelveLaFila', () => {
+    const { scroller } = keptScroller();
+    scroller.scrollTop = 21_100;
+    scroller.listener?.();
+    expect(scroller.scrollTop).toBe(21_003);
+  });
+
+  it('keepRowAfterPrepend_pegadoAlFinal_dejaDeCorregir', () => {
+    // Enviar un mensaje vuelve a pegar el hilo al final: ese scroll no se deshace.
+    const { scroller, contentY, observer, stuck } = keptScroller();
+    stuck.current = true;
+    scroller.scrollTop = 36_466;
+    scroller.listener?.();
+    contentY.set('b', 20_886);
+    observer.onResize?.();
+    expect(scroller.scrollTop).toBe(36_466);
+    expect(observer.disconnected).toBe(true);
+  });
+
+  it('keepRowAfterPrepend_variosCambiosAntesDelScroll_corrigeCadaUno', () => {
+    // En el mismo fotograma, antes de que llegue el evento de scroll de la corrección, Virtuoso tampoco compensa.
+    const { scroller, contentY, observer } = keptScroller();
+    contentY.set('b', 20_886);
+    observer.onResize?.();
+    contentY.set('b', 20_836);
+    observer.onResize?.();
+    expect(scroller.scrollTop).toBe(20_815);
+  });
+
+  it.each([
+    ['rueda hacia arriba', 'wheel', { deltaY: -40 }],
+    ['rueda hacia abajo', 'wheel', { deltaY: 40 }],
+    ['RePág', 'keydown', { key: 'PageUp' }],
+    ['Fin', 'keydown', { key: 'End' }],
+    ['la barra', 'pointerdown', {}],
+  ] as const)('keepRowAfterPrepend_gestoDelUsuario_%s_dejaDeCorregir', (_name, type, event) => {
+    const { scroller, contentY, observer } = keptScroller();
+    scroller.listeners.get(type)?.(event);
+    contentY.set('b', 20_886);
+    observer.onResize?.();
+    expect(scroller.scrollTop).toBe(21_003);
+    expect(observer.disconnected).toBe(true);
+  });
+
+  it('keepRowAfterPrepend_teclaORuedaQueNoDesplazan_siguenCorrigiendo', () => {
+    const { scroller, contentY, observer } = keptScroller();
+    scroller.listeners.get('keydown')?.({ key: 'a' });
+    scroller.listeners.get('wheel')?.({ deltaY: 0 });
+    contentY.set('b', 20_886);
+    observer.onResize?.();
+    expect(scroller.scrollTop).toBe(20_865);
+  });
+
+  it('keepRowAfterPrepend_filaYaDesmontada_noMueveNada', () => {
+    const { scroller, contentY, observer } = keptScroller();
+    contentY.delete('b');
+    observer.onResize?.();
+    expect(scroller.scrollTop).toBe(21_003);
+  });
+
+  it('keepRowAfterPrepend_sinFilas_noMueveNada', () => {
+    const scroller = fakeScroller({ scrollTop: 0, scrollHeight: 0, clientHeight: 611 });
+    const observer = fakeObserver();
+    keepRowAfterPrepend(scroller, { firstVisibleKey: () => null, topOf: () => null }, { current: false }, observer.create);
+    observer.onResize?.();
+    expect(scroller.scrollTop).toBe(0);
+  });
+
+  it('keepRowAfterPrepend_diferenciaDeSubpixel_noMueve', () => {
+    const { scroller, contentY, observer } = keptScroller();
+    contentY.set('b', 21_023.7);
+    observer.onResize?.();
+    expect(scroller.scrollTop).toBe(21_003);
+  });
+
+  it('keepRowAfterPrepend_desmontar_quitaListenersYObservador', () => {
+    const { scroller, observer, stop } = keptScroller();
+    stop();
+    expect(scroller.listeners.size).toBe(0);
+    expect(observer.disconnected).toBe(true);
+  });
+});
 
 describe('holdAtMatch', () => {
   function heldScroller(row: number | null = 14): { scroller: FakeScroller; held: { current: number | null }; reveals: number[]; releases: number[]; observer: ReturnType<typeof fakeObserver> } {
@@ -381,6 +512,56 @@ function fakeFrames(): { requested: number; run: () => void; pendingCount: () =>
 function drain(frames: { run: () => void; pendingCount: () => number }): void {
   while (frames.pendingCount() > 0) frames.run();
 }
+
+describe('whenRowsVisible', () => {
+  it('whenRowsVisible_visiblesAlTercerFotograma_avisaUnaVezEnEse', () => {
+    // Medido: Virtuoso deja la lista oculta unos fotogramas tras montar las filas, hasta colocarla en el final.
+    const frames = fakeFrames();
+    let visibles = false;
+    const avisos: number[] = [];
+    whenRowsVisible(() => visibles, () => avisos.push(frames.requested), frames.api, 10);
+    frames.run();
+    frames.run();
+    visibles = true;
+    frames.run();
+    frames.run();
+    expect(avisos).toEqual([3]);
+    expect(frames.pendingCount()).toBe(0);
+  });
+
+  it('whenRowsVisible_yaVisibles_avisaEnElPrimerFotogramaNoAntes', () => {
+    const frames = fakeFrames();
+    const avisos: string[] = [];
+    whenRowsVisible(() => true, () => avisos.push('ya'), frames.api, 10);
+    expect(avisos).toEqual([]);
+    frames.run();
+    expect(avisos).toEqual(['ya']);
+  });
+
+  it('whenRowsVisible_nuncaVisibles_dejaDeMirarSinAvisar', () => {
+    const frames = fakeFrames();
+    const avisos: string[] = [];
+    whenRowsVisible(() => false, () => avisos.push('no'), frames.api, 3);
+    for (let i = 0; i < 5; i += 1) frames.run();
+    expect(avisos).toEqual([]);
+    expect(frames.requested).toBe(3);
+    expect(frames.pendingCount()).toBe(0);
+  });
+
+  it('whenRowsVisible_cancelado_noAvisa', () => {
+    const frames = fakeFrames();
+    const avisos: string[] = [];
+    const cancel = whenRowsVisible(() => true, () => avisos.push('no'), frames.api, 10);
+    cancel();
+    frames.run();
+    expect(avisos).toEqual([]);
+    expect(frames.pendingCount()).toBe(0);
+  });
+
+  it.each([0, -1, 1.5, Number.NaN])('whenRowsVisible_fotogramas%s_lanzaConElValor', (fotogramas) => {
+    expect(() => whenRowsVisible(() => true, () => undefined, fakeFrames().api, fotogramas)).toThrow(String(fotogramas));
+  });
+});
 
 describe('settleAtBottom', () => {
   it('settleAtBottom_stuckYDespegado_pegaEnElSiguienteFrame', () => {

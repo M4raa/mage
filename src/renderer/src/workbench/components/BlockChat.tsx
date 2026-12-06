@@ -51,7 +51,7 @@ import { useChatSearch, type ChatSearch } from '../useChatSearch';
 import { clearChatSearchHighlights, highlightChatSearch, revealRange } from '../chatSearchHighlight';
 import { wholeConversationLoaded } from '../chatSearch';
 import { ChatSearchBar } from './ChatSearchBar';
-import { AT_BOTTOM_PX, INITIAL_ANCHOR, appendedTailKeys, holdAtMatch, nextListAnchor, resetAway, settleAtBottom, watchChatBottom, type AwayState, type FrameApi, type ListAnchor } from '../chatListAnchor';
+import { AT_BOTTOM_PX, INITIAL_ANCHOR, appendedTailKeys, holdAtMatch, keepRowAfterPrepend, nextListAnchor, resetAway, settleAtBottom, watchChatBottom, whenRowsVisible, type AwayState, type FrameApi, type ListAnchor, type RowPositions } from '../chatListAnchor';
 import { DISCLOSURE_VARIANTS, MOTION_S } from '../motionPresets';
 import { RecentProjects } from './RecentProjects';
 import { newConversationInProject } from '../chatProjects';
@@ -110,7 +110,7 @@ export function BlockChat(): React.JSX.Element {
   const enteringKeys = useEnteringRowKeys(mountKey, rows);
   const expandedRows = useExpandedRowsStore(activeTabId);
   const restore = useRestoreLocation(mountKey, activeTabId, rows);
-  const { virtuosoRef, onScrollerRef, followOutput, away, jumpToEnd, scroller, revealRow } = useChatAutoScroll({
+  const { virtuosoRef, onScrollerRef, followOutput, away, jumpToEnd, scroller, revealRow, stuckRef } = useChatAutoScroll({
     tabId: activeTabId,
     restoring: restore !== null,
     tailSize,
@@ -119,6 +119,9 @@ export function BlockChat(): React.JSX.Element {
   });
   const wholeLoaded = useTranscript((s) => wholeConversationLoaded({ isFinal: s.isFinal, tailOnly: s.tailOnly, reading: s.lastParams !== null, rows: allRows.length }));
   const { search, refreshHighlights, goingToMatch } = useThreadSearch({ tabId: activeTabId, allRows, wholeLoaded }, chatWindow, { scroller, revealRow });
+  const onStartReached = useKeepRowAfterPrepend({ scroller, stuckRef, firstIndex: anchor.firstIndex, goingToMatch }, loadEarlier);
+  const tailOnly = useTranscript((s) => s.tailOnly);
+  const continueWhenVisible = useContinueEarlierWhenVisible(scroller, tailOnly, continueEarlier);
   const focusPrompt = useWorkbenchStore((s) => s.focusPrompt);
   const closeSearch = useCallback(() => {
     search.close();
@@ -126,10 +129,9 @@ export function BlockChat(): React.JSX.Element {
   }, [search, focusPrompt]);
   const onItemsRendered = useCallback((items: readonly unknown[]) => {
     if (items.length === 0) return;
-    // Con las primeras filas de la cola montadas, lo anterior de una conversación grande ya puede cruzar el IPC.
-    continueEarlier();
+    continueWhenVisible();
     refreshHighlights();
-  }, [continueEarlier, refreshHighlights]);
+  }, [continueWhenVisible, refreshHighlights]);
   const lastRow = rows[rows.length - 1];
   const lastRowKey = lastRow === undefined ? null : rowKey(lastRow);
   const footerContext = useMemo<ChatListContext>(
@@ -171,7 +173,7 @@ export function BlockChat(): React.JSX.Element {
           // creció justo después de cambiar el número de filas o porque la vista encogió: solo mira que no sea `false`
           // (react-virtuoso 4.18.20). Abriendo en una coincidencia con el renderer lento, el salto ERA ese dejar el final.
           followOutput={goingToMatch ? false : followOutput}
-          startReached={loadEarlier}
+          startReached={onStartReached}
           itemsRendered={onItemsRendered}
           scrollerRef={onScrollerRef}
           components={CHAT_LIST_COMPONENTS}
@@ -413,6 +415,60 @@ function useMatchHold(open: boolean): MatchHold {
   return useMemo(() => ({ rowRef, active, request, hold, drop }), [active, request, hold, drop]);
 }
 
+// Con la cola de una conversación grande ya A LA VISTA, lo anterior puede cruzar el IPC. Pedido en cuanto Virtuoso anunciaba
+// las filas, su lote se deserializaba con la lista aún oculta y el primer pintado esperaba a la conversación entera
+// (medido en calma: ~400 ms). Devuelve lo que se llama con cada `itemsRendered`: vuelve a empezar la espera.
+function useContinueEarlierWhenVisible(scroller: HTMLElement | null, tailOnly: boolean, continueEarlier: () => void): () => void {
+  const cancelRef = useRef<(() => void) | null>(null);
+  useEffect(() => () => cancelRef.current?.(), []);
+  return useCallback(() => {
+    cancelRef.current?.();
+    cancelRef.current = null;
+    if (!tailOnly || scroller === null) return;
+    cancelRef.current = whenRowsVisible(() => hasVisibleRow(scroller), continueEarlier, BROWSER_FRAMES);
+  }, [tailOnly, scroller, continueEarlier]);
+}
+
+function hasVisibleRow(scroller: HTMLElement): boolean {
+  return scroller.querySelector<HTMLElement>('[data-chat-row]')?.checkVisibility({ visibilityProperty: true }) === true;
+}
+
+// Al anteponer un tramo por llegar arriba subiendo (no al abrir la ventana hasta una coincidencia, que ya sujeta la
+// búsqueda), la fila de arriba se queda en su sitio mientras se miden las antepuestas. Devuelve el `startReached` de la lista.
+function useKeepRowAfterPrepend(
+  thread: { readonly scroller: HTMLElement | null; readonly stuckRef: { readonly current: boolean }; readonly firstIndex: number; readonly goingToMatch: boolean },
+  loadEarlier: () => void,
+): () => void {
+  const { scroller, stuckRef, firstIndex, goingToMatch } = thread;
+  const armedRef = useRef(false);
+  const firstIndexRef = useRef(firstIndex);
+  const onStartReached = useCallback(() => {
+    armedRef.current = true;
+    loadEarlier();
+  }, [loadEarlier]);
+  useLayoutEffect(() => {
+    const prepended = firstIndex < firstIndexRef.current;
+    firstIndexRef.current = firstIndex;
+    if (!prepended || !armedRef.current || scroller === null || goingToMatch) return undefined;
+    armedRef.current = false;
+    return keepRowAfterPrepend(scroller, domRowPositions(scroller), stuckRef, (onResize) => new ResizeObserver(onResize));
+  }, [firstIndex, scroller, goingToMatch, stuckRef]);
+  return onStartReached;
+}
+
+function domRowPositions(scroller: HTMLElement): RowPositions {
+  return {
+    firstVisibleKey: () => {
+      const spot = currentScrollSpot(scroller, false);
+      return spot?.kind === 'row' ? spot.rowKey : null;
+    },
+    topOf: (key) => {
+      const row = scroller.querySelector<HTMLElement>(`[data-row-key="${CSS.escape(key)}"]`);
+      return row === null ? null : row.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+    },
+  };
+}
+
 // Ancla de la lista: sube `firstItemIndex` al anteponer historial y cuenta una «generacion» cuando el
 // contenido se sustituye (la lista se remonta). Cambiar de pestaña la reinicia.
 function useListAnchor(activeTabId: string, rows: readonly ChatRow[]): ListAnchor {
@@ -477,6 +533,7 @@ function useChatAutoScroll({ tabId, restoring, tailSize, turnLive, resetKey }: {
   readonly scroller: HTMLElement | null;
   // Lleva la fila `index` (de las pintadas) al centro y deja de seguir el final, como si el usuario hubiera subido.
   readonly revealRow: (index: number) => void;
+  readonly stuckRef: { readonly current: boolean };
 } {
   const virtuosoRef = useRef<VirtuosoHandle>(null);
   const stuckRef = useRef(true);
@@ -539,7 +596,7 @@ function useChatAutoScroll({ tabId, restoring, tailSize, turnLive, resetKey }: {
     setAway(true);
     virtuosoRef.current?.scrollToIndex({ index, align: 'center', behavior: 'auto' });
   }, []);
-  return { virtuosoRef, onScrollerRef, followOutput, away, jumpToEnd, scroller, revealRow };
+  return { virtuosoRef, onScrollerRef, followOutput, away, jumpToEnd, scroller, revealRow, stuckRef };
 }
 
 // Dónde estaba el hilo de cada pestaña al irse. Solo en memoria (no se persiste ni va al store); no se borra al

@@ -213,6 +213,64 @@ export function holdAtMatch<T>(
   };
 }
 
+// Dónde están las filas del hilo: la clave de la primera visible y la distancia de una fila al borde de arriba de la vista
+// (null si no está montada).
+export interface RowPositions {
+  readonly firstVisibleKey: () => string | null;
+  readonly topOf: (key: string) => number | null;
+}
+
+// Por debajo de esto, la diferencia es redondeo de subpíxel.
+const ROW_SHIFT_EPSILON_PX = 0.5;
+
+// Tras anteponer un tramo al subir, la fila que estaba arriba se queda donde estaba hasta que el usuario mueve el hilo.
+// Virtuoso (4.18.20) solo compensa un cambio de alto por encima de la vista si la última dirección de scroll fue hacia
+// arriba, y su propio scroll al anteponer va hacia abajo: las filas antepuestas que se miden después (más bajas que su
+// estimación) movían la vista (medido: 138–184 px). Y una corrección hacia arriba le devuelve la dirección, con lo que
+// vuelve a compensar lo ya corregido (medido: −296 px por 158). Por eso, como `holdAtMatch`, cada cambio de tamaño y cada
+// scroll que no ha hecho el usuario vuelven a poner la fila en su sitio, en su mismo evento. La sueltan un gesto del
+// usuario sobre el hilo y volver a pegarlo al final (enviar un mensaje). Devuelve la función que la desmonta.
+export function keepRowAfterPrepend<T>(
+  scroller: WatchedScroller<T>,
+  rows: RowPositions,
+  stuck: { readonly current: boolean },
+  createObserver: (onResize: () => void) => SizeObserver<T>,
+): () => void {
+  let key = rows.firstVisibleKey();
+  const top = key === null ? null : rows.topOf(key);
+  const restore = (): void => {
+    if (stuck.current) {
+      stop();
+      return;
+    }
+    const now = key === null ? null : rows.topOf(key);
+    if (now === null || top === null || Math.abs(now - top) < ROW_SHIFT_EPSILON_PX) return;
+    scroller.scrollTop += now - top;
+  };
+  const observer = createObserver(restore);
+  const onWheel = (event: ScrollIntentEvent): void => {
+    if ((event.deltaY ?? 0) !== 0) stop();
+  };
+  const onKey = (event: ScrollIntentEvent): void => {
+    if (event.key !== undefined && (SCROLL_UP_KEYS.has(event.key) || SCROLL_DOWN_KEYS.has(event.key))) stop();
+  };
+  const stop = (): void => {
+    key = null;
+    observer.disconnect();
+    scroller.removeEventListener('scroll', restore);
+    scroller.removeEventListener('wheel', onWheel);
+    scroller.removeEventListener('keydown', onKey);
+    scroller.removeEventListener('pointerdown', stop);
+  };
+  observer.observe(scroller);
+  for (const child of Array.from(scroller.firstElementChild?.children ?? [])) observer.observe(child);
+  scroller.addEventListener('scroll', restore, { passive: true });
+  scroller.addEventListener('wheel', onWheel, { passive: true });
+  scroller.addEventListener('keydown', onKey, { passive: true });
+  scroller.addEventListener('pointerdown', stop, { passive: true });
+  return stop;
+}
+
 // Frames que se sigue re-pegando al final real tras un salto programático: Virtuoso puede reajustar `scrollTop`
 // después de medir filas sin cambiar ningún tamaño observado (medido, Z: se quedaba a 10 px del final).
 export const SETTLE_FRAMES = 30;
@@ -220,6 +278,30 @@ export const SETTLE_FRAMES = 30;
 export interface FrameApi {
   request(callback: () => void): number;
   cancel(id: number): void;
+}
+
+// Fotogramas que se espera, como mucho, a que la lista recién montada se vea (~1 s, el respaldo del store de la transcripción).
+export const VISIBLE_ROWS_MAX_FRAMES = 60;
+
+// Llama a `onVisible` en el primer fotograma (nunca antes) en que `visible()` es cierto, y deja de mirar pasados `frames`
+// fotogramas sin avisar. Virtuoso (4.18.20) anuncia sus filas (`itemsRendered`) antes de montarlas y deja la lista oculta
+// hasta colocarla en el final: lo que tenga que esperar a que se vean, espera aquí. Devuelve la función que lo cancela.
+export function whenRowsVisible(visible: () => boolean, onVisible: () => void, frameApi: FrameApi, frames: number = VISIBLE_ROWS_MAX_FRAMES): () => void {
+  if (!Number.isInteger(frames) || frames < 1) throw new Error(`frames no valido: ${frames}`);
+  let pending: number | null = null;
+  const step = (left: number): void => {
+    pending = null;
+    if (visible()) {
+      onVisible();
+      return;
+    }
+    if (left > 1) pending = frameApi.request(() => step(left - 1));
+  };
+  pending = frameApi.request(() => step(frames));
+  return () => {
+    if (pending !== null) frameApi.cancel(pending);
+    pending = null;
+  };
 }
 
 // Mientras siga «pegado», durante `frames` frames vuelve al final REAL si algo lo ha movido. Para en cuanto deja de
