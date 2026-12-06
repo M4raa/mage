@@ -22112,16 +22112,14 @@ async function medirUltracodeAlReabrir(page, sessionId) {
   return { ok, detail: JSON.stringify({ enIndice, cerrada, reabierta, enChip }) };
 }
 
-const SHARED_LIVE_SESSION_ID = 'vg-compartida-viva';
-
 // La conversación sembrada (`sessionId`, en la cuenta activa; `destino`, la otra de Claude): abierta con la primera,
 // cerrada, abierta con la otra; después, viva en la primera y abierta desde la otra. Mide cuenta de la pestaña y raíl.
 async function medirAbrirCompartida(page, { sessionId, destino }) {
   const store = (fn, arg) => page.evaluate(fn, arg);
   const estado = () => store((id) => {
     const s = window.__mageDev.store.getState();
-    const tab = s.tabs.find((t) => t.resumeSessionId === id);
-    return { rail: s.activeAccountId, pestana: tab?.accountId ?? null, tabId: tab?.id ?? null };
+    const tabs = s.tabs.filter((t) => t.resumeSessionId === id);
+    return { rail: s.activeAccountId, pestana: tabs[0]?.accountId ?? null, tabId: tabs[0]?.id ?? null, pestanas: tabs.length };
   }, sessionId);
   const abrir = async () => {
     await store(async (id) => {
@@ -22146,15 +22144,16 @@ async function medirAbrirCompartida(page, { sessionId, destino }) {
   await cerrar(conLaOtra.tabId);
   await cambiarA(origen);
   const viva = await abrir();
-  await store(({ id, sid }) => window.__mageDev.store.setState((s) => ({ sessionIdByChat: { ...s.sessionIdByChat, [id]: sid } })), { id: viva.tabId, sid: SHARED_LIVE_SESSION_ID });
+  // En Claude la sesión viva lleva el id de la conversación: con otro, el plan ya no reconocería la pestaña.
+  await store(({ id, sid }) => window.__mageDev.store.setState((s) => ({ sessionIdByChat: { ...s.sessionIdByChat, [id]: sid } })), { id: viva.tabId, sid: sessionId });
   await cambiarA(destino);
   const vivaDesdeLaOtra = await abrir();
   // El detalle nombra las cuentas como «origen» y «destino», no por su carpeta.
   const cuenta = (id) => ({ [origen]: 'origen', [destino]: 'destino' })[id] ?? String(id);
-  const resumen = (paso) => ({ rail: cuenta(paso.rail), pestana: cuenta(paso.pestana) });
+  const resumen = (paso) => ({ rail: cuenta(paso.rail), pestana: cuenta(paso.pestana), pestanas: paso.pestanas });
   const medido = { conLaPrimera: resumen(conLaPrimera), conLaOtra: resumen(conLaOtra), vivaDesdeLaOtra: resumen(vivaDesdeLaOtra), mismaPestana: vivaDesdeLaOtra.tabId === viva.tabId };
   const ok = origen !== destino && medido.conLaPrimera.pestana === 'origen' && medido.conLaOtra.pestana === 'destino' && medido.conLaOtra.rail === 'destino'
-    && medido.vivaDesdeLaOtra.rail === 'origen' && medido.vivaDesdeLaOtra.pestana === 'origen' && medido.mismaPestana;
+    && medido.vivaDesdeLaOtra.rail === 'origen' && medido.vivaDesdeLaOtra.pestana === 'origen' && medido.vivaDesdeLaOtra.pestanas === 1 && medido.mismaPestana;
   return { ok, detail: JSON.stringify(medido) };
 }
 
