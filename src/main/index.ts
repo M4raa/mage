@@ -228,6 +228,7 @@ import { claudeSharedLaunch } from './config/mcpProviderTranslate';
 import { mergeServerLists, selectForTarget, type ResolvedMcpServer } from './config/mcpResolved';
 import { mcpFamilyOf, mcpTargetFor } from '@shared/mcp';
 import { AccountService } from './accounts/accountService';
+import { accountsByOwnerKey } from './accounts/accountOwnerKey';
 import { ConversationsService, withCreator, withHostOwner, withLastAccount, withLightCopy, withScheduledTaskRun, type ConversationsDeps } from './conversations/conversationsService';
 import { isUnder } from './capabilities/overview/skillFiles';
 import { taskRunMarker } from './tasks/taskRunMarker';
@@ -1759,6 +1760,13 @@ const usageHistoryService = new UsageHistoryService({
     const prefs = getConversationIndexStore().loadPrefs(sessionId);
     return prefs?.hostOwnerAccountId ?? prefs?.accountId;
   },
+  // Lo lanzado fuera de Mage se atribuye por la cuenta que anota el CLI: solo las suscripciones de Claude tienen login.
+  accountsByOwnerKey: () =>
+    accountsByOwnerKey(
+      listAllAccounts()
+        .filter((account) => account.providerId === 'claude' && account.authKind === 'subscription')
+        .map((account) => ({ accountId: account.configDir, ownerKey: accountService.ownerKeyOf(account.configDir) })),
+    ),
   now: () => Date.now(),
   offsetMinutes: () => -new Date().getTimezoneOffset(),
   log: (level, message, data) => mainLog(level, message, data),

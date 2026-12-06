@@ -163,7 +163,7 @@ const CacheSchema = z.object({
     mtimeMs: z.number().optional(),
     sessionId: z.string().min(1),
     ownerAccountId: z.string().min(1).optional(),
-    state: z.object({ recentIds: z.array(z.string()), cwd: z.string().optional(), model: z.string().optional(), atLimit: z.boolean().optional() }),
+    state: z.object({ recentIds: z.array(z.string()), cwd: z.string().optional(), model: z.string().optional(), atLimit: z.boolean().optional(), ownerKey: z.string().optional() }),
     days: z.record(z.string(), dayDetail),
   })),
   windows: windowsSchema,

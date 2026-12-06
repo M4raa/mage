@@ -272,7 +272,7 @@
   "accountsUsage.trend.table": "Show as table",
   "accountsUsage.trend.tokens": "Tokens",
   "accountsUsage.trend.total": "Total",
-  "accountsUsage.unattributed.hint": "conversations Mage did not start (terminal or another Mage profile)",
+  "accountsUsage.unattributed.hint": "conversations with no known account (Claude Desktop, an old CLI or an account Mage doesn't have)",
   "accountsUsage.unattributed.name": "Unattributed",
   "accountsUsage.unpriced": "Some models have no price (e.g. agy's): the equivalent cost falls short.",
   "accountsUsage.useForNew": "Use for new chats",

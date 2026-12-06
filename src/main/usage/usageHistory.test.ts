@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { detailTokens, EMPTY_DETAIL, type DayDetail } from '@shared/usageHistory';
+import { accountOwnerKey } from '../accounts/accountOwnerKey';
 import { aggregateHistory, INITIAL_PARSE_STATE, localDayKey, localTimeOf, mergeDayMaps, parseUsageLines, recordWindowPeak } from './usageHistory';
 
 const UTC = (ms: number) => localTimeOf(ms, 0);
@@ -21,6 +22,11 @@ function assistantLine(id: string, at: string, usage: Record<string, unknown>, o
     ...(options.cwd === undefined ? {} : { cwd: options.cwd }),
     message: { id, role: 'assistant', model: options.model ?? 'claude-opus-5-5', content, usage: { ...usage, ...(options.speed === undefined ? {} : { speed: options.speed }) } },
   });
+}
+
+// Línea que el CLI escribe al empezar (y retomar) una sesión: la cuenta y la organización con las que corre.
+function ownerLine(accountUuid: string): string {
+  return JSON.stringify({ type: 'session-owner', accountUuid, organizationUuid: '99999999-8888-4777-8666-555555555555', sessionId: 's1' });
 }
 
 function limitLine(uuid: string, at: string, text: string): string {
@@ -137,6 +143,66 @@ describe('parseUsageLines', () => {
   });
 });
 
+describe('parseUsageLines › session-owner', () => {
+  const UUID = '11111111-2222-4333-8444-555555555555';
+  const usage = { input_tokens: 1, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 };
+
+  it('parseUsageLines_lineaSessionOwner_guardaLaClaveDeLaCuentaYNoElUuid', () => {
+    const parsed = parseUsageLines([ownerLine(UUID), assistantLine('m1', '2026-11-09T10:00:00.000Z', usage)], INITIAL_PARSE_STATE, UTC);
+
+    expect(parsed.state.ownerKey).toBe(accountOwnerKey(UUID));
+    expect(JSON.stringify(parsed)).not.toContain(UUID);
+    expect(JSON.stringify(parsed)).not.toContain('99999999');
+    expect(parsed.days['2026-11-09']?.byModel['claude-opus-5-5']?.turns).toBe(1);
+  });
+
+  it('parseUsageLines_dueñoDeUnTrozoAnterior_seArrastra', () => {
+    const first = parseUsageLines([ownerLine(UUID)], INITIAL_PARSE_STATE, UTC);
+
+    const second = parseUsageLines([assistantLine('m1', '2026-11-09T10:00:00.000Z', usage)], first.state, UTC);
+
+    expect(second.state.ownerKey).toBe(accountOwnerKey(UUID));
+  });
+
+  it('parseUsageLines_sessionOwnerSinUuidOIlegible_sinDueño', () => {
+    const parsed = parseUsageLines([JSON.stringify({ type: 'session-owner', sessionId: 's1' }), '{"type":"session-owner",'], INITIAL_PARSE_STATE, UTC);
+
+    expect(parsed.state.ownerKey).toBeUndefined();
+    expect(parsed.invalidLines).toBe(1);
+  });
+});
+
+describe('aggregateHistory › cuenta anotada por el CLI', () => {
+  const day = (turns: number): DayDetail => onlyModels({ 'claude-opus-5-5': { inputTokens: turns, outputTokens: 0, cacheReadTokens: 0, cacheWrite5mTokens: 0, cacheWrite1hTokens: 0, turns } });
+  const run = (files: Parameters<typeof aggregateHistory>[0]['files'], index: Record<string, string>) =>
+    aggregateHistory({ files, accountIds: ['a', 'b'], accountOf: (id) => index[id], accountOfOwner: (key) => ({ 'k-a': 'a', 'k-borrada': 'borrada' })[key], windows: {}, fromDay: '2026-10-01', generatedAt: 1 });
+  const turnsOf = (history: ReturnType<typeof aggregateHistory>) => [history.accounts.map((acc) => acc.days.reduce((sum, d) => sum + d.turns, 0)), history.unattributed.reduce((sum, d) => sum + d.turns, 0)];
+
+  it('aggregateHistory_sinIndicePeroConDuenoAnotado_vaASuCuenta', () => {
+    expect(turnsOf(run([{ sessionId: 's1', ownerKey: 'k-a', days: { '2026-11-01': day(2) } }], {}))).toEqual([[2, 0], 0]);
+  });
+
+  it('aggregateHistory_subagenteSinDueno_heredaElDeSuSesion', () => {
+    const files = [{ sessionId: 's1', ownerKey: 'k-a', days: { '2026-11-01': day(2) } }, { sessionId: 's1', days: { '2026-11-01': day(3) } }];
+
+    expect(turnsOf(run(files, {}))).toEqual([[5, 0], 0]);
+  });
+
+  it('aggregateHistory_indiceYDuenoAnotado_mandaElIndice', () => {
+    expect(turnsOf(run([{ sessionId: 's1', ownerKey: 'k-a', days: { '2026-11-01': day(2) } }], { s1: 'b' }))).toEqual([[0, 2], 0]);
+  });
+
+  it('aggregateHistory_indiceConCuentaBorrada_caeAlDuenoAnotado', () => {
+    expect(turnsOf(run([{ sessionId: 's1', ownerKey: 'k-a', days: { '2026-11-01': day(2) } }], { s1: 'borrada' }))).toEqual([[2, 0], 0]);
+  });
+
+  it('aggregateHistory_duenoQueMageNoTieneOSinDueno_sinAtribuir', () => {
+    const files = [{ sessionId: 's1', ownerKey: 'k-otra', days: { '2026-11-01': day(2) } }, { sessionId: 's2', ownerKey: 'k-borrada', days: { '2026-11-01': day(3) } }, { sessionId: 's3', days: { '2026-11-01': day(4) } }];
+
+    expect(turnsOf(run(files, {}))).toEqual([[0, 0], 9]);
+  });
+});
+
 describe('aggregateHistory', () => {
   const day = (turns: number): DayDetail => onlyModels({ 'claude-opus-5-5': { inputTokens: turns, outputTokens: 0, cacheReadTokens: 0, cacheWrite5mTokens: 0, cacheWrite1hTokens: 0, turns } });
   const totals = (turns: number) => ({ inputTokens: turns, outputTokens: 0, cacheReadTokens: 0, cacheCreationTokens: 0, turns });
@@ -151,6 +217,7 @@ describe('aggregateHistory', () => {
       ],
       accountIds: ['a', 'b'],
       accountOf: (id) => ({ s1: 'a', s2: 'a', s4: 'borrada' })[id],
+      accountOfOwner: () => undefined,
       windows: { a: { '2026-11-02': { fiveHourMax: 40, sevenDayMax: 10 }, '2026-10-01': { fiveHourMax: 1, sevenDayMax: 1 } } },
       fromDay: '2026-10-15',
       generatedAt: 1,
@@ -165,7 +232,7 @@ describe('aggregateHistory', () => {
   });
 
   const input = (files: Parameters<typeof aggregateHistory>[0]['files'], owners: Record<string, string>) =>
-    aggregateHistory({ files, accountIds: ['a'], accountOf: (id) => owners[id], windows: {}, fromDay: '2026-10-15', generatedAt: 1 });
+    aggregateHistory({ files, accountIds: ['a'], accountOf: (id) => owners[id], accountOfOwner: () => undefined, windows: {}, fromDay: '2026-10-15', generatedAt: 1 });
 
   it('aggregateHistory_todoAtribuido_sinDetalleNiTokensSinAtribuir', () => {
     const history = input([{ sessionId: 's1', days: { '2026-11-01': day(2) } }], { s1: 'a' });
@@ -210,7 +277,7 @@ describe('aggregateHistory', () => {
   it('aggregateHistory_diaSoloConTopes_cuentaElTopeSinConversacion', () => {
     const limited: DayDetail = { ...onlyModels({}), limits: { fiveHour: 1, weekly: 0, other: 0 } };
 
-    const history = aggregateHistory({ files: [{ sessionId: 's1', days: { '2026-11-01': limited } }], accountIds: ['a'], accountOf: () => 'a', windows: {}, fromDay: '2026-10-01', generatedAt: 1 });
+    const history = aggregateHistory({ files: [{ sessionId: 's1', days: { '2026-11-01': limited } }], accountIds: ['a'], accountOf: () => 'a', accountOfOwner: () => undefined, windows: {}, fromDay: '2026-10-01', generatedAt: 1 });
 
     expect(history.accounts[0]?.detail[0]).toMatchObject({ limits: { fiveHour: 1 }, sessions: [] });
   });

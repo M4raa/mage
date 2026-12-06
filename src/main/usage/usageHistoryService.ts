@@ -63,6 +63,8 @@ export interface UsageHistoryDeps {
   readonly saveCache: (cache: UsageHistoryCache) => void;
   readonly accountIds: () => readonly string[];
   readonly accountOf: (sessionId: string) => string | undefined;
+  // Cuenta de Mage por la clave que anota el CLI en la transcripción (accountOwnerKey); se pide una vez por pasada.
+  readonly accountsByOwnerKey: () => ReadonlyMap<string, string>;
   readonly now: () => number;
   readonly offsetMinutes: () => number;
   readonly log: (level: 'info' | 'warn', message: string, data?: unknown) => void;
@@ -143,12 +145,15 @@ export class UsageHistoryService {
       sessionId: file.sessionId,
       days: file.days,
       ...(file.ownerAccountId === undefined ? {} : { ownerAccountId: file.ownerAccountId }),
+      ...(file.state.ownerKey === undefined ? {} : { ownerKey: file.state.ownerKey }),
       ...(file.state.cwd === undefined ? {} : { cwd: file.state.cwd }),
     }));
+    const byOwnerKey = this.deps.accountsByOwnerKey();
     return aggregateHistory({
       files: list,
       accountIds: this.deps.accountIds(),
       accountOf: this.deps.accountOf,
+      accountOfOwner: (ownerKey) => byOwnerKey.get(ownerKey),
       windows: this.current().windows,
       fromDay: firstActiveDay(list) ?? this.dayOf(this.deps.now()),
       generatedAt: this.deps.now(),

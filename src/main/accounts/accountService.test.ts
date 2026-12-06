@@ -1,5 +1,6 @@
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
+import { accountOwnerKey } from './accountOwnerKey';
 import { AccountService, type AccountDeps } from './accountService';
 import type { LinkService } from '../os/linkService';
 
@@ -323,6 +324,30 @@ describe('AccountService.listAccounts (email/org por ubicacion)', () => {
 
     expect(main.email).toBeNull();
     expect(main.org).toBeNull();
+  });
+});
+
+describe('AccountService.ownerKeyOf', () => {
+  const UUID_MAIN = '11111111-2222-4333-8444-555555555555';
+  const UUID_ALT = '66666666-7777-4888-9999-000000000000';
+  const service = new AccountService(
+    deps({
+      readJson: jsonFrom({
+        [join(HOME, '.claude.json')]: { oauthAccount: { accountUuid: UUID_MAIN } },
+        [join(HOME, '.claude-p', '.claude.json')]: { oauthAccount: { accountUuid: UUID_ALT } },
+        [join(HOME, '.claude-x', '.claude.json')]: { oauthAccount: { emailAddress: 'x@y.z' } },
+      }),
+    }),
+  );
+
+  it('ownerKeyOf_principalYAlternativa_laClaveDeSuCuentaSinElUuid', () => {
+    expect(service.ownerKeyOf(join(HOME, '.claude'))).toBe(accountOwnerKey(UUID_MAIN));
+    expect(service.ownerKeyOf(join(HOME, '.claude-p'))).toBe(accountOwnerKey(UUID_ALT));
+  });
+
+  it('ownerKeyOf_sinOauthAccountOSinFichero_null', () => {
+    expect(service.ownerKeyOf(join(HOME, '.claude-x'))).toBeNull();
+    expect(service.ownerKeyOf(join(HOME, '.claude-nada'))).toBeNull();
   });
 });
 

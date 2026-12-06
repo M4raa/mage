@@ -14629,6 +14629,60 @@ const CHECKS = [
     },
   },
   {
+    // Lo lanzado fuera de Mage (terminal u otro perfil) se atribuye a la cuenta que el CLI anota en la transcripción (línea
+    // `session-owner`). Aquí main lee DE VERDAD un pozo sintético del HOME de prueba (sin el puente ni el CLI): la segunda
+    // cuenta de prueba recibe un login con un uuid inventado y se escriben dos transcripciones que el índice no conoce, una de
+    // esa cuenta (7777 tokens) y otra de una cuenta que Mage no tiene (3333). Se mide la diferencia en «Por cuenta» y que el
+    // uuid no llega al DOM ni a la caché. Sin Enter.
+    name: 'Cuentas y consumo: lo lanzado fuera de Mage cuenta para la cuenta que anotó el CLI y lo de una cuenta ajena queda sin atribuir',
+    async run(page, { userDataDir }) {
+      if (HARNESS_HOME === os.homedir()) return { ok: false, notRunnable: true, detail: 'HOME real: no se escribe en él' };
+      const cuenta = path.join(HARNESS_HOME, TEST_ACCOUNT_DIRS[1]);
+      const estado = path.join(cuenta, '.claude.json');
+      if (fs.existsSync(estado)) return { ok: false, detail: `la cuenta de prueba ya tiene ${estado}: no se pisa` };
+      const pozo = path.join(HARNESS_HOME, '.claude', 'projects', 'C--vg-fuera-de-mage');
+      const uuidCuenta = randomUUID();
+      const uuidAjena = randomUUID();
+      const transcripcion = (accountUuid, tokens) => {
+        const sessionId = randomUUID();
+        const owner = { type: 'session-owner', accountUuid, organizationUuid: randomUUID(), sessionId };
+        const respuesta = { type: 'assistant', sessionId, timestamp: new Date().toISOString(), message: { id: `msg_vg_${sessionId}`, model: 'claude-opus-5-5', content: [{ type: 'text', text: 'vg' }], usage: { input_tokens: tokens, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 } } };
+        fs.writeFileSync(path.join(pozo, `${sessionId}.jsonl`), `${JSON.stringify(owner)}\n${JSON.stringify(respuesta)}\n`, 'utf-8');
+      };
+      const medido = {};
+      try {
+        await page.locator('[data-usage-summary]').first().click();
+        const vista = page.locator('[data-workspace="pane"] [data-accounts-usage]');
+        await vista.locator('[data-accounts-tab="all"]').click();
+        await vista.locator('[data-ledger-total]').waitFor({ state: 'visible', timeout: 60_000 });
+        const porCuenta = async () => Object.fromEntries(await vista.locator('[data-usage-ranked="accounts"] [data-ranked-row]').evaluateAll((n) => n.map((x) => [x.getAttribute('data-ranked-row'), Number(x.getAttribute('data-value'))])));
+        const antes = await porCuenta();
+        fs.writeFileSync(estado, JSON.stringify({ oauthAccount: { accountUuid: uuidCuenta } }), 'utf-8');
+        fs.mkdirSync(pozo, { recursive: true });
+        transcripcion(uuidCuenta, 7777);
+        transcripcion(uuidAjena, 3333);
+        await vista.getByRole('button', { name: ui('accountsUsage.refresh') }).click();
+        await page.waitForFunction(
+          ({ id, valor }) => Number(document.querySelector(`[data-workspace="pane"] [data-accounts-usage] [data-usage-ranked="accounts"] [data-ranked-row="${CSS.escape(id)}"]`)?.getAttribute('data-value') ?? 0) >= valor,
+          { id: cuenta, valor: (antes[cuenta] ?? 0) + 7777 }, { timeout: 60_000 },
+        );
+        const despues = await porCuenta();
+        medido.cuenta = (despues[cuenta] ?? 0) - (antes[cuenta] ?? 0);
+        medido.sinAtribuir = (despues['mage:unattributed'] ?? 0) - (antes['mage:unattributed'] ?? 0);
+        medido.uuidEnElDom = await page.evaluate((uuids) => uuids.some((u) => document.documentElement.outerHTML.includes(u)), [uuidCuenta, uuidAjena]);
+        const cache = fs.readFileSync(path.join(userDataDir, 'usage-history.json'), 'utf-8');
+        medido.uuidEnLaCache = [uuidCuenta, uuidAjena].some((u) => cache.includes(u));
+        const ok = medido.cuenta === 7777 && medido.sinAtribuir === 3333 && medido.uuidEnElDom === false && medido.uuidEnLaCache === false;
+        return { ok, detail: JSON.stringify(medido) };
+      } finally {
+        await page.evaluate(async () => window.__mageDev.store.getState().closeTab('mage:consumo'));
+        await page.locator('[data-accounts-usage]').waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+        fs.rmSync(estado, { force: true });
+        fs.rmSync(pozo, { recursive: true, force: true });
+      }
+    },
+  },
+  {
     // Solo son proyectos los que crea el usuario: doce proyectos (diez y «Mostrar más») y dos conversaciones sin proyecto,
     // una en una carpeta normal y otra en el scratch de otro perfil, que van a «Sin proyecto».
     name: 'Lateral: el lateral enseña 10 proyectos y «Mostrar más»; una conversación sin proyecto va suelta aunque tenga carpeta',

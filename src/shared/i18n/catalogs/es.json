@@ -272,7 +272,7 @@
   "accountsUsage.trend.table": "Ver como tabla",
   "accountsUsage.trend.tokens": "Tokens",
   "accountsUsage.trend.total": "Total",
-  "accountsUsage.unattributed.hint": "conversaciones que Mage no lanzó (terminal u otro perfil de Mage)",
+  "accountsUsage.unattributed.hint": "conversaciones sin cuenta conocida (Claude Desktop, un CLI antiguo o una cuenta que Mage no tiene)",
   "accountsUsage.unattributed.name": "Sin atribuir",
   "accountsUsage.unpriced":"Algún modelo no tiene precio (p. ej. los de agy): el coste equivalente se queda corto.",
   "accountsUsage.useForNew": "Usar para lo nuevo",

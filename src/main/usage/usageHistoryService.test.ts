@@ -1,7 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
+import { accountOwnerKey } from '../accounts/accountOwnerKey';
 import { EMPTY_CACHE, UsageHistoryService, type TranscriptFile, type UsageHistoryCache, type UsageHistoryDeps } from './usageHistoryService';
 
 const NOW = Date.parse('2026-11-09T12:00:00.000Z');
+const OWNER_UUID = '11111111-2222-4333-8444-555555555555';
+const ownerLine = (accountUuid: string): string => `${JSON.stringify({ type: 'session-owner', accountUuid, organizationUuid: '99999999-8888-4777-8666-555555555555', sessionId: 's1' })}\n`;
 const line = (id: string, at: string, input = 10): string =>
   `${JSON.stringify({ type: 'assistant', timestamp: at, message: { id, model: 'claude-opus-5-5', usage: { input_tokens: input, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 } } })}\n`;
 
@@ -24,6 +27,7 @@ function setup(initial: Record<string, string>, options: { mtimeMs?: number; acc
     },
     accountIds: () => ['a'],
     accountOf: options.accountOf ?? (() => 'a'),
+    accountsByOwnerKey: () => new Map([[accountOwnerKey(OWNER_UUID), 'a']]),
     now: () => NOW,
     offsetMinutes: () => 0,
     log: vi.fn(),
@@ -91,6 +95,27 @@ describe('UsageHistoryService', () => {
 
     expect(history.fromDay).toBe('2026-11-09');
     expect(history.accounts[0]?.days).toEqual([]);
+  });
+
+  it('history_lanzadaFueraDeMage_seAtribuyeASuCuentaSinGuardarElUuid', async () => {
+    const h = setup(
+      {
+        'terminal.jsonl': `${ownerLine(OWNER_UUID)}${line('m1', '2026-11-09T10:00:00.000Z')}`,
+        'otra.jsonl': `${ownerLine('66666666-7777-4888-9999-000000000000')}${line('m2', '2026-11-09T10:00:00.000Z', 3)}`,
+      },
+      { accountOf: () => undefined },
+    );
+
+    const history = await h.service.history();
+
+    expect(history.accounts[0]?.days[0]?.inputTokens).toBe(10);
+    expect(history.unattributed[0]?.inputTokens).toBe(3);
+    const persisted = JSON.stringify(h.saved());
+    expect(persisted).toContain(accountOwnerKey(OWNER_UUID));
+    for (const secret of [OWNER_UUID, '66666666', '99999999']) {
+      expect(persisted).not.toContain(secret);
+      expect(JSON.stringify(history)).not.toContain(secret);
+    }
   });
 
   it('history_dosLlamadasSeguidas_unaSolaPasada', async () => {
