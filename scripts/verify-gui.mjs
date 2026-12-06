@@ -3334,8 +3334,8 @@ const CHECKS = [
     // ventana de Mage. Se mide el FORMULARIO: hay campo de email (el `login_hint`) y no hay casilla de
     // "sesion limpia dentro de Mage". NO se pulsa el boton: enviarlo crearia una cuenta de verdad en disco.
     // Y se comprueba la seccion de "usar la sesion de...": UN boton por cuenta con login y ninguno si no hay
-    // ninguna. Se compara contra el estado REAL del store, no contra un numero fijo: el harness aisla el
-    // `userData` de Electron, NO el HOME, asi que las cuentas que se descubren son las de la maquina.
+    // ninguna. Se compara contra el estado REAL del store, no contra un numero fijo: las cuentas que se
+    // descubren son las del HOME de la tanda (el de prueba, o el real con `--turn=real`).
     name: 'Cuentas: el alta de cuenta pide nombre y email, y no ofrece ventana embebida',
     async run(page) {
       await page.getByRole('button', { name: ui('accounts.add.title') }).first().click();
@@ -7442,7 +7442,7 @@ const CHECKS = [
   {
     // Ajustes › Cuentas: eliminar una cuenta pide confirmación en la propia línea (dice qué se borra y que no se puede
     // deshacer), la principal no ofrece el botón y «No» no borra nada. La confirmación NO se acepta: «Eliminar la
-    // cuenta» borraría de verdad una carpeta del HOME (el harness aísla `userData`, no siempre el HOME).
+    // cuenta» borraría de verdad una carpeta del HOME (el de prueba, o el real con `--turn=real`).
     name: 'Ajustes › Cuentas: eliminar pide confirmación en la línea, la principal no lo ofrece y Cancelar no borra',
     state: { settingsSection: ui('settings.sections.accounts.nav') },
     async run(page) {
@@ -11444,7 +11444,7 @@ const CHECKS = [
     // que se va al limpiar la marca. Lo segundo importa tanto como lo primero: un banner que se queda
     // pegado ofrece mudarse de cuenta por un limite que ya caduco.
     //
-    // NO se pulsa el boton: mover la conversacion toca el disco de las cuentas reales del usuario.
+    // NO se pulsa el boton: mover la conversacion toca el disco de las cuentas del HOME de la tanda (las reales del usuario con `--turn=real`).
     name: 'Chat: al agotarse el uso se ofrece continuar en otra cuenta',
     async run(page) {
       const previo = await page.evaluate(() => {
@@ -26172,8 +26172,8 @@ function launchApp(userDataDir, extraEnv = {}) {
     env: {
       ...process.env,
       MAGE_SKIP_MODEL_PROBE: '1',
-      // La biblioteca instala en una cuenta de Claude de PRUEBA dentro del perfil aislado, nunca en una real (el harness no
-      // aísla el HOME). Solo la lee una app sin empaquetar.
+      // La biblioteca instala en una cuenta de Claude de PRUEBA dentro del perfil aislado, nunca en una real, tampoco con
+      // `--turn=real`. Solo la lee una app sin empaquetar.
       MAGE_TEST_LIBRARY_CLAUDE_DIR: path.join(userDataDir, 'library-fixture', '.claude-vglib'),
       // Igual para Codex: instalar una skill copia ficheros bajo su CODEX_HOME de prueba; no se lanza ningún CLI.
       MAGE_TEST_LIBRARY_CODEX_DIR: path.join(userDataDir, 'library-fixture', LIBRARY_CODEX_FIXTURE_ACCOUNT_SUFFIX),
@@ -26366,7 +26366,7 @@ async function main() {
   const { child, log } = launchApp(userDataDir);
   let browser = null;
   const results = [];
-  // Alias de las cuentas reales del perfil; enmascaran los detalles antes de que lleguen al informe.
+  // Alias de las cuentas del HOME de la tanda (reales solo con `--turn=real`); enmascaran los detalles antes de que lleguen al informe.
   let accountAliases = [];
   const consoleErrors = [];
 
