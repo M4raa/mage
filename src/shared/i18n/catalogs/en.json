@@ -1472,6 +1472,7 @@
   "history.recentProjects.noFolders": "No recent folders yet.",
   "history.recentProjects.noProjects": "No projects yet. Create one from the sidebar.",
   "history.recentProjects.projects": "Projects",
+  "history.recentProjects.title": "Recent projects",
   "i2.prompt.attachImage": "Attach file",
   "i2.prompt.attachImageTip": "Attach a file. An image goes as an image; a PDF (in Claude), an Office document and text go as a chip; inside the folder they become an @ mention. Whatever cannot be attached leaves its path and says so. \"Use the path\" swaps an attachment that comes from disk for its path. You can also drop it on the chat.",
   "i3.files.section.attached": "Attachments",

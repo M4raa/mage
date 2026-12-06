@@ -11,7 +11,8 @@ import { useT } from '../../i18n/uiLanguage';
 const RECENT_CARDS_LIMIT = 8;
 const RECENT_LIST_LIMIT = 10;
 
-// El estado vacío de una conversación nueva, en dos columnas con su título y su scroll: PROYECTOS (los creados a mano;
+// El estado vacío de una conversación nueva: arriba, las tarjetas de acceso rápido a las carpetas recientes, y debajo dos
+// columnas con su título y su scroll: PROYECTOS (los creados a mano;
 // pulsar uno mete la conversación en él) y CARPETAS (las recientes; pulsar una fija la carpeta de trabajo de esa pestaña
 // sin meterla en ningún proyecto). La confianza en la carpeta se pregunta al primer envío.
 
@@ -71,7 +72,8 @@ export function RecentProjects({ currentCwd, currentProjectId, onPick, onPickPro
     [allHistory, scratchRoots, recent],
   );
   return (
-    <div data-recent-projects="true" className="@container w-[min(760px,92%)]">
+    <div data-recent-projects="true" className="@container flex w-[min(760px,92%)] flex-col gap-[16px]">
+      {recent !== null && recent.length > 0 && <QuickCards folders={recent} currentCwd={currentCwd} onPick={onPick} />}
       <div className="grid grid-cols-1 gap-[16px] text-left @[560px]:grid-cols-2">
         <Column kind="projects" title={t('history.recentProjects.projects')} emptyHint={projects.length === 0 ? t('history.recentProjects.noProjects') : null}>
           {projects.map((project) => (
@@ -96,6 +98,25 @@ export function RecentProjects({ currentCwd, currentProjectId, onPick, onPickPro
         </Column>
       </div>
     </div>
+  );
+}
+
+// Acceso rápido encima de las columnas: las carpetas recientes que existen, en una rejilla de cuatro (dos filas como mucho).
+function QuickCards({ folders, currentCwd, onPick }: {
+  readonly folders: readonly RecentProject[];
+  readonly currentCwd: string;
+  readonly onPick: (cwd: string) => void;
+}): React.JSX.Element {
+  const t = useT();
+  return (
+    <section data-quick-cards="true" className="flex flex-col gap-[8px] text-left">
+      <div data-quick-cards-title="true" className="text-ui-2xs font-medium text-mg-ter">{t('history.recentProjects.title')}</div>
+      <div data-quick-cards-grid="true" className="grid grid-cols-4 gap-[8px]">
+        {folders.map((folder) => (
+          <EntryCard key={folder.cwd} attributes={{ 'data-quick-card': folder.cwd }} name={folder.name} detail={shortenPath(folder.cwd, 40)} title={folder.cwd} selected={folder.cwd === currentCwd} onClick={() => onPick(folder.cwd)} />
+        ))}
+      </div>
+    </section>
   );
 }
 

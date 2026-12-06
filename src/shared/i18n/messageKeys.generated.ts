@@ -1474,6 +1474,7 @@ export interface MessageValues {
   readonly "history.recentProjects.noFolders": never;
   readonly "history.recentProjects.noProjects": never;
   readonly "history.recentProjects.projects": never;
+  readonly "history.recentProjects.title": never;
   readonly "i2.prompt.attachImage": never;
   readonly "i2.prompt.attachImageTip": never;
   readonly "i3.files.section.attached": never;

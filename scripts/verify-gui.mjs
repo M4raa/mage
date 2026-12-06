@@ -2828,6 +2828,58 @@ const CHECKS = [
     },
   },
   {
+    // Encima de las dos columnas (proyectos y carpetas), las tarjetas de acceso rápido de siempre: «Proyectos recientes»,
+    // las carpetas recientes que existen, en una rejilla, y pulsar cada una fija la carpeta de la pestaña. Historial
+    // SEMBRADO con tres carpetas temporales; no se envía nada ni se arranca ninguna sesión.
+    name: 'Nuevo chat: las tarjetas de acceso rápido van encima de las columnas y cada una fija su carpeta',
+    state: { tabs: 1 },
+    async run(page) {
+      await page.evaluate(() => window.__mageDev.store.getState().loadConversationHistory());
+      const previo = await page.evaluate(() => {
+        const s = window.__mageDev.store.getState();
+        return { conversationHistory: s.conversationHistory, loadConversationHistory: s.loadConversationHistory, tabs: s.tabs };
+      });
+      const carpetas = [0, 1, 2].map(() => fs.mkdtempSync(path.join(os.tmpdir(), 'mage-verify-acceso-')));
+      const medido = { pulsadas: [] };
+      try {
+        await page.evaluate((dirs) => {
+          const base = { configDir: '', title: 't', privacy: 'shared', sizeBytes: 1, isScheduled: false };
+          window.__mageDev.store.setState({
+            loadConversationHistory: async () => undefined,
+            conversationHistory: dirs.map((cwd, i) => ({ ...base, sessionId: `vg-acceso-${i}`, cwd, updatedAtMs: 10 - i })),
+          });
+        }, carpetas);
+        const tarjeta = page.locator('[data-quick-card]');
+        await tarjeta.first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        Object.assign(medido, await page.evaluate(() => {
+          const rejilla = document.querySelector('[data-quick-cards]');
+          const columnas = [...document.querySelectorAll('[data-recent-column]')].map((c) => Math.round(c.getBoundingClientRect().top));
+          return {
+            titulo: rejilla?.querySelector('[data-quick-cards-title]')?.textContent?.trim() ?? null,
+            tarjetas: [...document.querySelectorAll('[data-quick-card]')].map((n) => n.getAttribute('data-quick-card')),
+            columnasPorFila: rejilla === null ? 0 : getComputedStyle(rejilla.querySelector('[data-quick-cards-grid]')).gridTemplateColumns.split(' ').length,
+            encima: rejilla !== null && columnas.length === 2 && columnas.every((top) => rejilla.getBoundingClientRect().bottom <= top + 1),
+          };
+        }));
+        await page.screenshot({ path: path.join(CONFIG.outDir, 'nuevo-chat-tarjetas-acceso-rapido.png') });
+        for (const carpeta of [carpetas[2], carpetas[0]]) {
+          await page.locator(`[data-quick-card="${cssAttr(carpeta)}"]`).click();
+          await page.waitForFunction((esperada) => {
+            const s = window.__mageDev.store.getState();
+            return s.tabs.find((t) => t.id === s.activeTabId)?.cwd === esperada;
+          }, carpeta, { timeout: CONFIG.actionTimeoutMs }).then(() => medido.pulsadas.push(true), () => medido.pulsadas.push(false));
+        }
+      } finally {
+        await page.evaluate((estado) => window.__mageDev.store.setState(estado), previo);
+        for (const dir of carpetas) fs.rmSync(dir, { recursive: true, force: true });
+        await page.waitForTimeout(CONFIG.settleMs);
+      }
+      const ok = medido.titulo === ui('history.recentProjects.title') && JSON.stringify(medido.tarjetas) === JSON.stringify(carpetas)
+        && medido.columnasPorFila === 4 && medido.encima && medido.pulsadas.length === 2 && medido.pulsadas.every(Boolean);
+      return { ok, detail: JSON.stringify(medido) };
+    },
+  },
+  {
     // La pantalla de «Nuevo chat» reparte sus tarjetas en dos columnas con su título y su scroll: PROYECTOS (los creados a
     // mano) y CARPETAS (las recientes). Pulsar un proyecto mete la conversación en él (con su carpeta, o en scratchpad si no
     // la tiene); pulsar una carpeta fija la carpeta SIN asignar proyecto y suelta el que hubiera. Con el panel estrecho las
