@@ -11,9 +11,11 @@ las carpetas que autorices. Además toca cosas sensibles por diseño:
   una credencial del entorno no se cuele en el agente.
 - Los valores (variables de entorno y cabeceras) de los **servidores MCP comunes** van cifrados en la bóveda del sistema
   (`<datos de Mage>/secrets.json`); `mcp-common.json` solo guarda una referencia y Ajustes nunca los enseña. Si la
-  bóveda no está disponible (p. ej. Linux sin llavero), se quedan en claro en ese fichero y Ajustes lo avisa. A agy
-  (que solo lee su propio fichero, en claro) solo se copian si lo confirmas al sincronizar. Ojo al volver a una versión
-  anterior de Mage: no entiende esas referencias y los servidores comunes arrancarían con «[object Object]» como valor;
+  bóveda no está disponible (p. ej. Linux sin llavero), se quedan en claro en ese fichero y Ajustes lo avisa. A agy le
+  llegan por conversación, dentro del mensaje con el que Mage abre la sesión (`session/new`, por la entrada estándar de
+  su proceso): Mage no los escribe en ningún fichero de agy ni en su línea de comandos. Una versión anterior sí los
+  copiaba al `mcp_config.json` de agy («Sincronizar con agy»); si quedó algo exportado, Mage ofrece una vez quitarlo
+  (con copia de seguridad, y solo lo que exportó ella). Ojo al volver a una versión anterior de Mage: no entiende esas referencias y los servidores comunes arrancarían con «[object Object]» como valor;
   en esa versión, vuelve a escribir sus valores en Ajustes.
 - Los valores de los **servidores MCP** que reparte Mage a Claude (variables de entorno y cabeceras, también las
   claves que guardas en la bóveda) se escriben en el fichero de configuración MCP de cada cuenta,
@@ -42,7 +44,9 @@ las carpetas que autorices. Además toca cosas sensibles por diseño:
   «Abrir fuera» abre con la aplicación del sistema solo documentos de una lista blanca (imágenes, PDF, texto y datos,
   ofimática, audio y vídeo); cualquier otro fichero —programas, scripts, accesos directos como `.url`, páginas HTML o
   SVG, ficheros sin extensión y tipos desconocidos— se muestra en su carpeta, sin abrirlo.
-- Un **proxy local** en `127.0.0.1` para los proveedores compatibles con la API de OpenAI.
+- Un **servidor local en `127.0.0.1`**, solo mientras el runtime propio de Mage (los proveedores que das de alta tú)
+  conecta o inicia sesión por OAuth en un servidor MCP remoto: recibe la redirección del navegador, solo acepta la que
+  lleva el `state` de ese inicio de sesión y se cierra al terminar, al fallar o al caducar el plazo.
 - Un **host local** para otros clientes de la misma máquina (terminal, widget, MCP): un *named pipe* en Windows o
   un socket Unix en Linux y macOS (directorio `0700`, socket `0600`), nunca un puerto de red. Hay dos credenciales:
   - El **token de arranque**: 32 bytes aleatorios que se generan en cada arranque y viven en un fichero que solo lee
@@ -56,8 +60,8 @@ las carpetas que autorices. Además toca cosas sensibles por diseño:
     opción por defecto. Sin respuesta en 2 minutos, o si Mage corre sin ventana, se rechaza. Si lo autorizas, Mage
     entrega al cliente un token propio UNA vez y guarda solo su SHA-256, con el nombre, el tipo, la fecha de alta y la
     del último uso, en `<datos de Mage>/host-clients.json`. La terminal guarda el suyo en
-    `<datos de Mage>/run/client-token`, legible solo por tu usuario. Ojo: «tu usuario» incluye a los agentes que ejecutan comandos en tu máquina; si sospechas que uno lo ha leído, revoca ese cliente. Cualquiera se revoca en Configuración › Hooks y
-    permisos › Clientes emparejados: revocar corta en el acto las conexiones abiertas con ese token, y el cliente
+    `<datos de Mage>/run/client-token`, legible solo por tu usuario. Ojo: «tu usuario» incluye a los agentes que ejecutan comandos en tu máquina; si sospechas que uno lo ha leído, revoca ese cliente. Cualquiera se revoca en Ajustes › Hooks y
+    permisos › Programas emparejados: revocar corta en el acto las conexiones abiertas con ese token, y el cliente
     tendrá que volver a pedir permiso.
 
   Las sesiones que lanza Mage no pasan por el diálogo: su servidor MCP (`mage mcp`) presenta, además del token de
@@ -89,7 +93,7 @@ sin mandar nada). Aparte de eso, el proceso principal de Mage hace estas peticio
 | Dictado por voz en el prompt (cuentas de Claude por suscripción) | `wss://api.anthropic.com/api/ws/speech_to_text/voice_stream` y, solo si no abre, un `GET` a la misma URL para saber por qué | El audio del micrófono (PCM 16 kHz) mientras dictas; el token de acceso de esa cuenta, leído de su `.credentials.json`; `User-Agent: claude-code/<versión>`; el idioma de la interfaz y el nombre de la carpeta de la conversación como término de ayuda | Solo entre que pulsas el micrófono y lo vuelves a pulsar |
 | Estado del servicio de Claude | `GET https://status.claude.com/api/v2/summary.json` | Nada tuyo | Cuando la interfaz enseña el estado |
 | Buscar e importar temas | `https://open-vsx.org` | El texto que buscas | Solo al buscar o importar un tema |
-| Actualizaciones | Releases de GitHub de `M4raa/mage` | Nada tuyo | Al arrancar y al pedirlo en Configuración |
+| Actualizaciones | Releases de GitHub de `M4raa/mage` | Nada tuyo | Al arrancar y al pedirlo en Ajustes › Versiones |
 | Git: Fetch, Pull y Publicar rama | Los remotos de tu repositorio | Lo que `git` envía con tus credenciales del sistema (gestor de credenciales o clave SSH); Mage no lee ni guarda ninguna | Solo al pulsarlos |
 | Proveedores que das de alta tú (Ollama, LM Studio…) | La URL que pusiste | Tus mensajes y, si la diste, tu clave | Al probar el proveedor y en cada turno |
 
@@ -124,7 +128,7 @@ controlar ese navegador. La sesión se borra con «Cerrar sesión» del visor o 
 > Security → Report a vulnerability (*private vulnerability reporting*)
 
 Cuenta qué encontraste, cómo reproducirlo y qué impacto tiene. Si puedes, incluye versión de Mage
-(Configuración → Acerca de Mage) y sistema operativo.
+(Ajustes › Acerca de) y sistema operativo.
 
 **Qué esperar:** acuse de recibo en unos días y, si el fallo se confirma, un arreglo en una versión
 nueva con crédito a quien lo encontró, salvo que prefieras no aparecer. Esto lo mantiene una persona

@@ -227,8 +227,8 @@ corren en el runtime propio de Mage, que habla Chat Completions y emite los mism
 del hijo se limpia de toda variable de credencial antes de lanzarlo.
 
 > [!NOTE]
-> Mage **no** usa el Agent SDK. El SDK factura contra la API; el CLI consume tu suscripción por OAuth.
-> Esa decisión es un invariante del proyecto, no una preferencia.
+> Mage **no** usa el Agent SDK: lanza el CLI real de cada fabricante, que consume tu suscripción por su inicio
+> de sesión (o la clave de API de esa cuenta, si la das de alta; las dos formas conviven). Esa decisión es un invariante del proyecto, no una preferencia.
 
 Dos abstracciones no se saltan nunca: **`ProviderAdapter`** (cada proveedor detrás del mismo modelo de
 eventos) y la capa de SO (`LinkService`, `OpenWithService`, los resolutores de binario). Ninguna ruta
@@ -327,4 +327,4 @@ una licencia de software no cede marcas. Haz el fork que quieras; ponle otro nom
 
 Las dependencias son también software libre y conservan las suyas. El texto completo, con el aviso de
 copyright de cada paquete, viaja en [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md) —generado con
-`pnpm notices`—, y **Ajustes → Acerca de Mage → Ver licencias** lo abre en GitHub, el de tu versión.
+`pnpm notices`—, y **Ajustes › Acerca de › Ver licencias** lo abre en GitHub, el de tu versión.
