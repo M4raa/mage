@@ -2853,7 +2853,7 @@ const CHECKS = [
             conversationHistory: items,
             allConversationHistory: items.map((item) => ({ item, accountId: s.activeAccountId })),
             settings: { ...s.settings, chatProjects: [
-              { id: 'vg-recientes-usado', name: 'Usado', instructions: '', cwd: null, sessionIds: ['vg-recientes-p'] },
+              { id: 'vg-recientes-usado', name: 'vg recientes usado', instructions: '', cwd: null, sessionIds: ['vg-recientes-p'] },
               { id: 'vg-recientes-sin-usar', name: 'Sin usar', instructions: '', cwd: null, sessionIds: [] },
             ] },
           });
@@ -2881,7 +2881,7 @@ const CHECKS = [
         await page.waitForFunction(() => {
           const s = window.__mageDev.store.getState();
           return s.tabs.find((t) => t.id === s.activeTabId)?.projectId === 'vg-recientes-usado';
-        }, null, { timeout: CONFIG.actionTimeoutMs }).then(() => medido.pulsadas.push('proyecto'), () => medido.pulsadas.push(false));
+        }, null, { timeout: CONFIG.actionTimeoutMs }).then(() => medido.pulsadas.push('project'), () => medido.pulsadas.push(false));
       } finally {
         await page.evaluate((estado) => window.__mageDev.store.setState(estado), previo);
         for (const dir of carpetas) fs.rmSync(dir, { recursive: true, force: true });
@@ -2891,7 +2891,7 @@ const CHECKS = [
       const ok = medido.titulo === ui('history.recentProjects.title') && JSON.stringify(medido.tarjetas) === JSON.stringify(esperadas)
         && JSON.stringify(medido.columnaProyectos) === JSON.stringify(['vg-recientes-sin-usar'])
         && JSON.stringify(medido.columnaCarpetas) === JSON.stringify([carpetas[2], carpetas[3]])
-        && medido.encima && JSON.stringify(medido.pulsadas) === JSON.stringify(['carpeta', 'proyecto']);
+        && medido.encima && JSON.stringify(medido.pulsadas) === JSON.stringify(['carpeta', 'project']);
       return { ok, detail: JSON.stringify(medido) };
     },
   },
@@ -5206,7 +5206,7 @@ const CHECKS = [
       try {
         await page.evaluate(() => {
           const store = window.__mageDev.store;
-          const extra = Array.from({ length: 13 }, (_, i) => ({ id: `vg-menu-bajo-${i}`, name: `proyecto ${i}`, instructions: '', cwd: null, sessionIds: [] }));
+          const extra = Array.from({ length: 13 }, (_, i) => ({ id: `vg-menu-bajo-${i}`, name: `vg menu bajo ${i}`, instructions: '', cwd: null, sessionIds: [] }));
           store.setState((s) => ({ settings: { ...s.settings, chatProjects: [...s.settings.chatProjects, ...extra] } }));
         });
         await page.setViewportSize({ width: 1400, height: 560 });
