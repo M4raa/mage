@@ -35,6 +35,7 @@ import { readRecordedPids, waitForPidsToExit } from './lib/processExit.mjs';
 import { decideTurnTarget, parseTurnAnswer, spentPercent } from './lib/usageGuard.mjs';
 import { withGuiState } from './lib/guiState.mjs';
 import { closeCheckOverlays, runGuiCheck } from './lib/guiCheckState.mjs';
+import { openSettingsDialog as openSettingsWithContent } from './lib/settingsDialog.mjs';
 import { runPerfBaseline } from './lib/perfBaseline.mjs';
 import { runPerfReview, seedPerfConversationIndex, seedPerfHistory } from './lib/perfReview.mjs';
 import { encodeProjectFolderName, writeLongTranscript, writeToolTranscript } from './lib/longTranscriptFixture.mjs';
@@ -124,6 +125,9 @@ const CONFIG = {
   // espera con `waitFor`/sondeo, no con esperas ciegas mas largas.
   settleMs: 200,
 };
+// Tope de lo que tarda en pintar el renderer de desarrollo cuando la máquina va justa de CPU (la otra instancia recién abierta
+// y el primer pintado de Ajustes): el de una acción del arnés por tres. Un tope mayor no ayuda con la CPU saturada del todo.
+const SLOW_PAINT_WAIT_MS = CONFIG.actionTimeoutMs * 3;
 
 // Anclas del DOM real. Los textos se repiten aqui en vez de importarse de `src/shared` porque este
 // fichero es un .mjs que corre en node, sin el pipeline de TS: si alguien cambia el catalogo, el aviso o
@@ -548,10 +552,9 @@ const CHECKS = [
   {
     name: 'Ctrl+, abre Configuracion (contrato de dialogo)',
     async run(page) {
-      await page.keyboard.press('Control+Comma');
-      const dialog = page.locator(MODAL);
-      await dialog.first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-      return { ok: (await dialog.count()) === 1, detail: `dialogos modales=${await dialog.count()}` };
+      await openSettingsDialog(page);
+      const dialogs = await page.locator(MODAL).count();
+      return { ok: dialogs === 1, detail: `dialogos modales=${dialogs}` };
     },
   },
   {
@@ -21197,11 +21200,10 @@ async function startFakeClassifierServer() {
 // La tanda corre sin empaquetar: el enlace de licencias apunta a la rama principal del repositorio.
 const THIRD_PARTY_NOTICES_DEV_URL = 'https://github.com/M4raa/mage/blob/main/THIRD-PARTY-NOTICES.md';
 
-// Abre Configuracion (Ctrl+,) y espera su dialogo. Lo usan las comprobaciones que llegan sin ningun
-// dialogo abierto y necesitan el suyo.
+// Abre Configuracion (Ctrl+,) y espera su dialogo CON su contenido (la seccion pedida pintada), con el tope de pintado
+// lento. Lo usan las comprobaciones que llegan sin ningun dialogo abierto y necesitan el suyo.
 async function openSettingsDialog(page) {
-  await page.keyboard.press('Control+Comma');
-  await page.locator(MODAL).first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+  await openSettingsWithContent(page, { modal: MODAL, timeoutMs: SLOW_PAINT_WAIT_MS });
 }
 
 // Cierra con Escape el dialogo abierto y devuelve cuantos quedan (0 esperado). Espera al DESMONTAJE, no
@@ -25294,8 +25296,7 @@ async function measureCodexAlways(instance, { codexHome, runDir, profile }) {
     return window.__mageDev.store.getState().activeTabId;
   }, { accountId: codexHome, folder: cwd, model: HOST_TAB_MODEL });
   const primero = await sendCodexTurn(page, tabId);
-  const card = page.locator('[data-permission-card="pending"]').first();
-  await card.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs * 3 });
+  const card = await waitForCodexCard(page, tabId);
   const botones = await card.evaluate(measureCodexPermissionButtons, CODEX_FAKE_COMMAND);
   await page.screenshot({ path: path.join(runDir, 'codex-siempre-tarjeta.png') });
   const textoAviso = await confirmAlwaysOnCard(card, ui('i3.permission.allowAlwaysAria', { rule: CODEX_FAKE_COMMAND }));
@@ -25311,8 +25312,7 @@ async function measureCodexAlways(instance, { codexHome, runDir, profile }) {
   const tras2 = await codexTurnBlocks(page, tabId);
   const enAjustes = await removeCodexRuleInSettings(page, { ajustes, runDir });
   const tercero = await sendCodexTurn(page, tabId);
-  const otraTarjeta = page.locator('[data-permission-card="pending"]').first();
-  await otraTarjeta.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs * 3 });
+  const otraTarjeta = await waitForCodexCard(page, tabId);
   await otraTarjeta.getByRole('button', { name: ui('chat.permission.denyAria'), exact: true }).click();
   await tercero.terminado();
   const tras3 = await codexTurnBlocks(page, tabId);
@@ -25343,8 +25343,21 @@ async function sendCodexTurn(page, tabId) {
     const s = window.__mageDev.store.getState();
     const usuarios = (s.blocksByChat[id] ?? []).filter((b) => b.kind === 'user').length;
     return usuarios > previos && s.statusByChat[id] === 'idle' && (s.pendingByChat[id] ?? []).length === 0;
-  }, { id: tabId, previos: antes }, { timeout: CONFIG.actionTimeoutMs * 3 });
+  }, { id: tabId, previos: antes }, { timeout: SLOW_PAINT_WAIT_MS });
   return { terminado };
+}
+
+// La tarjeta pendiente de la pestaña. Si no llega, el error lleva el estado de la pestaña: sin él, el informe solo dice
+// «Timeout» y no distingue una sesión que no arrancó de una petición que no se pintó.
+async function waitForCodexCard(page, tabId) {
+  const card = page.locator('[data-permission-card="pending"]').first();
+  try {
+    await card.waitFor({ state: 'visible', timeout: SLOW_PAINT_WAIT_MS });
+  } catch (error) {
+    const estado = await describeAgyTab(page, tabId).catch((stateError) => ({ estadoIlegible: stateError.message }));
+    throw new Error(`sin tarjeta de permiso en ${SLOW_PAINT_WAIT_MS} ms; pestaña: ${JSON.stringify(estado)}`, { cause: error });
+  }
+  return card;
 }
 
 // Tarjetas de permiso de la pestaña (su estado) y errores.
@@ -25358,11 +25371,12 @@ function codexTurnBlocks(page, tabId) {
 // Ajustes › Permisos › Codex: la fila de la regla (comando exacto) y quitarla desde su formulario, con su confirmación.
 // Deja Ajustes cerrado, como lo encontró.
 async function removeCodexRuleInSettings(page, { ajustes, runDir }) {
+  const seccion = new RegExp(ui('settings.sections.hooksPermissions.nav'));
   await openSettingsDialog(page);
-  await openSection(page, new RegExp(ui('settings.sections.hooksPermissions.nav')));
+  await openSection(page, seccion);
   const lista = page.locator('[data-provider-group="rules:codex"] [data-record-list="codex-rules"]');
   const fila = lista.locator(`[data-codex-rule="${cssAttr(CODEX_FAKE_COMMAND)}"]`);
-  await fila.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+  await fila.waitFor({ state: 'visible', timeout: SLOW_PAINT_WAIT_MS });
   const filaTexto = (await fila.innerText()).replace(/\s+/g, ' ').trim();
   await fila.scrollIntoViewIfNeeded();
   await page.screenshot({ path: path.join(runDir, 'codex-siempre-ajustes.png') });
