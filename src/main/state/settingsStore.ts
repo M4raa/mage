@@ -31,6 +31,7 @@ import {
 } from '@shared/settings';
 import { UI_LANGUAGE_PREFERENCES } from '@shared/i18n/language';
 import { writeAtomic, type AtomicWriteDeps } from '../os/atomicFile';
+import { tolerantArray } from './tolerantArray';
 
 // Persistencia de la configuracion de la app en userData/app-settings.json. Como WorkspaceStore: FS inyectado, lectura
 // tolerante (ausente o JSON corrupto dan los valores por defecto: es config local) y escritura atomica (os/atomicFile.ts).
@@ -38,6 +39,7 @@ export interface SettingsStoreDeps extends AtomicWriteDeps {
   readonly filePath: string;
   // Marca de modificacion del fichero, para cachear sin mentir. Opcional: sin ella el store relee siempre.
   readonly mtimeMs?: (path: string) => number;
+  readonly warn?: (message: string) => void;
 }
 
 // Esquema laxo en la frontera: valida forma y tipos; ignora campos extra.
@@ -113,21 +115,33 @@ const KEEP_ALIVE_SCHEMA = z.object({
   maxPauseHours: z.number().int().min(KEEP_ALIVE_MAX_PAUSE_MIN).max(KEEP_ALIVE_MAX_PAUSE_MAX).catch(DEFAULT_KEEP_ALIVE.maxPauseHours),
 }).catch(DEFAULT_KEEP_ALIVE);
 
-const APP_SETTINGS_SCHEMA = z.object({
+const NON_EMPTY = z.string().min(1);
+
+// Campo de lista y cuántos elementos se le descartaron al leerlo o al guardarlo.
+type DiscardReport = (field: string, discarded: number) => void;
+
+// Las listas son tolerantes por elemento (tolerantArray.ts): uno que no se entiende se descarta y se avisa con el
+// nombre del campo, sin llevarse por delante lo demás que el usuario configuró. Ausente o no lista da [].
+function list<T>(report: DiscardReport, field: string, item: z.ZodType<T>) {
+  return tolerantArray(item, (discarded) => report(field, discarded));
+}
+
+const appSettingsSchema = (report: DiscardReport) => z.object({
   version: z.number(),
   notificationRules: z.array(NOTIFICATION_RULE_SCHEMA),
-  chatProjects: z.array(CHAT_PROJECT_SCHEMA).catch([]),
-  // Ids de conversación fijadas/archivadas: un valor que no sea array de cadenas no vacías cae a [].
-  pinnedConversations: z.array(z.string().min(1)).catch([]),
-  // Ids de los proyectos fijados: mismo trato tolerante (un fichero anterior no lo trae).
-  pinnedProjects: z.array(z.string().min(1)).catch([]),
-  // Orden manual de las carpetas del lateral (claves de grupo): mismo trato tolerante.
-  projectOrder: z.array(z.string().min(1)).catch([]),
-  // Tarjetas de proyecto plegadas (claves de grupo): mismo trato tolerante.
-  collapsedProjects: z.array(z.string().min(1)).catch([]),
-  // Creadoras con subsesiones plegadas (ids de conversación): mismo trato tolerante.
-  collapsedBranches: z.array(z.string().min(1)).catch([]),
-  archivedConversations: z.array(z.string().min(1)).catch([]),
+  chatProjects: list(report, 'chatProjects', CHAT_PROJECT_SCHEMA),
+  // Ids de conversación fijadas/archivadas.
+  pinnedConversations: list(report, 'pinnedConversations', NON_EMPTY),
+  // Ids de los proyectos fijados (un fichero anterior no lo trae).
+  pinnedProjects: list(report, 'pinnedProjects', NON_EMPTY),
+  // Orden manual de las carpetas del lateral (claves de grupo). Sin una clave, las demás conservan su orden relativo
+  // y la carpeta que nombraba (si era alguna) vuelve a su sitio por defecto.
+  projectOrder: list(report, 'projectOrder', NON_EMPTY),
+  // Tarjetas de proyecto plegadas (claves de grupo).
+  collapsedProjects: list(report, 'collapsedProjects', NON_EMPTY),
+  // Creadoras con subsesiones plegadas (ids de conversación).
+  collapsedBranches: list(report, 'collapsedBranches', NON_EMPTY),
+  archivedConversations: list(report, 'archivedConversations', NON_EMPTY),
   // `theme` opcional en disco: ausente o invalido cae a 'dark'.
   theme: z.enum(THEME_PREFERENCES).catch('dark'),
   // Colocación de los avatares y contraste de separaciones: un valor inválido cae al defecto.
@@ -143,23 +157,23 @@ const APP_SETTINGS_SCHEMA = z.object({
   mageMcpEnabled: z.boolean().catch(false),
   // Un valor fuera de rango o basura no puede dejar la app ilegible: se acota al rango util y, sin dato, opaca.
   backgroundOpacity: z.number().min(50).max(100).catch(100),
-  // Temas importados: un array invalido se descarta a [] entero (con `.catch` no se puede descartar tema a tema).
-  importedThemes: z.array(IMPORTED_THEME_SCHEMA).catch([]),
+  // Temas importados. Si se descarta el activo, `activeThemeId` queda sin tema y se pinta el base (theme.ts).
+  importedThemes: list(report, 'importedThemes', IMPORTED_THEME_SCHEMA),
   // Id del tema importado activo; ausente/invalido -> null (tema base).
   activeThemeId: z.string().nullable().catch(null),
   // Modelo por defecto por proveedor: mapa laxo proveedor a modelo. Ausente o invalido da {} (sin preferencia).
   defaultModelByProvider: z.record(z.string(), z.string()).catch({}),
   // Modo de permiso por defecto. Ausente o basura da '' (el de la cuenta), el lado que no relaja nada.
   defaultPermissionMode: z.enum(DEFAULT_PERMISSION_MODES).catch(''),
-  // Overrides de atajos: un array invalido se descarta a [] (como importedThemes). Las entradas con forma valida pero
-  // `actionId` o `keys` que ya no aplican se conservan y se ignoran al resolver, nunca al guardar.
-  keybindingOverrides: z.array(KEYBINDING_OVERRIDE_SCHEMA).catch([]),
-  // Proveedores del usuario: ausente o invalido da [] sin perder el resto de la config (como importedThemes).
-  customProviders: z.array(CUSTOM_PROVIDER_SCHEMA).catch([]),
-  // Carpetas autorizadas para lanzar un agente. Cae a [] y no a «todo confiado»: al perderse el dato se vuelve a
-  // preguntar, el lado seguro.
-  trustedFolders: z.array(z.string().min(1)).catch([]),
-  distrustedFolders: z.array(z.string().min(1)).catch([]),
+  // Overrides de atajos. Las entradas con forma valida pero `actionId` o `keys` que ya no aplican se conservan y se
+  // ignoran al resolver, nunca al guardar. Uno descartado devuelve su accion a la combinacion de serie.
+  keybindingOverrides: list(report, 'keybindingOverrides', KEYBINDING_OVERRIDE_SCHEMA),
+  // Proveedores del usuario.
+  customProviders: list(report, 'customProviders', CUSTOM_PROVIDER_SCHEMA),
+  // Carpetas autorizadas para lanzar un agente. Al perderse un dato se vuelve a preguntar, el lado seguro; si el
+  // que se pierde es una desconfianza, ver `withoutTrustIfDistrustLost`.
+  trustedFolders: list(report, 'trustedFolders', NON_EMPTY),
+  distrustedFolders: list(report, 'distrustedFolders', NON_EMPTY),
   // Retencion de scratchpads. Ausente o basura da 'never', el lado que no borra nada: equivocarse hacia el borrado
   // destruiria trabajo por un fichero corrupto.
   scratchRetention: z.enum(SCRATCH_RETENTIONS).catch('never'),
@@ -190,9 +204,9 @@ const APP_SETTINGS_SCHEMA = z.object({
   // Tope de aviso semanal por cuenta: ausente o fuera de rango -> {} (todas las cuentas, al de por defecto).
   weeklyWarnPctByAccount: z.record(z.string(), z.number().int().min(WEEKLY_WARN_MIN_PCT).max(WEEKLY_WARN_MAX_PCT)).catch({}),
   adminMode: z.boolean().catch(false),
-  hiddenAccounts: z.array(z.string().min(1)).catch([]),
+  hiddenAccounts: list(report, 'hiddenAccounts', NON_EMPTY),
   // Conectores de claude.ai apagados por cuenta. Ausente o basura da [] (encendidos).
-  claudeAiConnectorsOff: z.array(z.string().min(1)).catch([]),
+  claudeAiConnectorsOff: list(report, 'claudeAiConnectorsOff', NON_EMPTY),
   // Contestar permisos desde la terminal. Ausente o basura da false, el lado que no deja contestar.
   hostPermissionAnswers: z.boolean().catch(false),
   // Enlaces del chat. Ausente o basura -> false: el clic normal abre en el navegador de Mage.
@@ -245,7 +259,7 @@ export class SettingsStore {
       }
       return DEFAULT_APP_SETTINGS;
     }
-    const result = APP_SETTINGS_SCHEMA.safeParse(parsed);
+    const result = this.parse(parsed);
     const value = result.success ? result.data : DEFAULT_APP_SETTINGS;
     if (mtimeMs !== undefined) this.cached = { mtimeMs, value };
     return value;
@@ -253,7 +267,7 @@ export class SettingsStore {
 
   // Guarda de forma atomica; valida antes de escribir (nunca escribe basura).
   save(settings: AppSettings): void {
-    const result = APP_SETTINGS_SCHEMA.safeParse(settings);
+    const result = this.parse(settings);
     if (!result.success) {
       throw new Error(`Configuracion de app invalida al guardar: ${result.error.message}`);
     }
@@ -263,4 +277,25 @@ export class SettingsStore {
     // cuyo permiso se acaba de retirar seguiria confiada).
     this.cached = null;
   }
+
+  // El aviso lleva solo el campo y cuantos: los elementos pueden ser rutas o ids del usuario.
+  private parse(raw: unknown): { success: true; data: AppSettings } | { success: false; error: z.ZodError } {
+    const discarded = new Map<string, number>();
+    const result = appSettingsSchema((field, count) => discarded.set(field, count)).safeParse(raw);
+    if (!result.success) return result;
+    for (const [field, count] of discarded) this.deps.warn?.(`[settings] ${field}: descartados ${count} elementos que no se entienden`);
+    const data = withoutTrustIfDistrustLost(result.data, discarded);
+    if (data.trustedFolders.length < result.data.trustedFolders.length) {
+      this.deps.warn?.(`[settings] trustedFolders: se olvidan ${result.data.trustedFolders.length} confianzas por una desconfianza descartada`);
+    }
+    return { success: true, data };
+  }
+}
+
+// Una desconfianza manda sobre una confianza de una carpeta padre (index.ts, `isFolderTrusted`). Si se descarta una
+// que no se entiende, la carpeta que nombraba podria quedar confiada por su padre; se olvidan tambien las confianzas
+// y se vuelve a preguntar, el lado seguro.
+function withoutTrustIfDistrustLost(settings: AppSettings, discarded: ReadonlyMap<string, number>): AppSettings {
+  if ((discarded.get('distrustedFolders') ?? 0) === 0) return settings;
+  return { ...settings, trustedFolders: [] };
 }

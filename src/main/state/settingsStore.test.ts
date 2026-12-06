@@ -262,20 +262,20 @@ describe('SettingsStore.load', () => {
     expect(store.load().archivedConversations).toEqual(['b', 'c']);
   });
 
-  it('load_conversacionesFijadasInvalidas_caenAVacio', () => {
+  it('load_conversacionesFijadasInvalidas_descartaSoloLoQueNoEsLista', () => {
     const store = new SettingsStore(deps({ readFile: () => JSON.stringify({ ...VALID, pinnedConversations: 'x', archivedConversations: ['ok', ''] }) }));
     expect(store.load().pinnedConversations).toEqual([]);
-    expect(store.load().archivedConversations).toEqual([]);
+    expect(store.load().archivedConversations).toEqual(['ok']);
   });
 
-  it('load_proyectosFijados_sePersistenYLosInvalidosCaenAVacio', () => {
+  it('load_proyectosFijados_sePersistenYSoloSeDescartanLosInvalidos', () => {
     const valid = new SettingsStore(deps({ readFile: () => JSON.stringify({ ...VALID, pinnedProjects: ['p1', 'p2'] }) }));
     const invalid = new SettingsStore(deps({ readFile: () => JSON.stringify({ ...VALID, pinnedProjects: ['p1', ''] }) }));
     const withoutField = Object.fromEntries(Object.entries(VALID).filter(([key]) => key !== 'pinnedProjects'));
     const missing = new SettingsStore(deps({ readFile: () => JSON.stringify(withoutField) }));
 
     expect(valid.load().pinnedProjects).toEqual(['p1', 'p2']);
-    expect(invalid.load().pinnedProjects).toEqual([]);
+    expect(invalid.load().pinnedProjects).toEqual(['p1']);
     expect(missing.load().pinnedProjects).toEqual([]);
   });
 
@@ -288,12 +288,12 @@ describe('SettingsStore.load', () => {
     expect(new SettingsStore(deps({ readFile: () => disk })).load().pinnedProjects).toEqual(['p9']);
   });
 
-  it('load_projectOrderValidoEInvalido_conservaOCaeAVacio', () => {
+  it('load_projectOrderValidoEInvalido_conservaLosValidosEnSuOrden', () => {
     const valido = new SettingsStore(deps({ readFile: () => JSON.stringify({ ...VALID, projectOrder: ['p:1', 'd:c:/x'] }) }));
-    const invalido = new SettingsStore(deps({ readFile: () => JSON.stringify({ ...VALID, projectOrder: ['p:1', ''] }) }));
+    const invalido = new SettingsStore(deps({ readFile: () => JSON.stringify({ ...VALID, projectOrder: ['p:2', '', 'p:1'] }) }));
 
     expect(valido.load().projectOrder).toEqual(['p:1', 'd:c:/x']);
-    expect(invalido.load().projectOrder).toEqual([]);
+    expect(invalido.load().projectOrder).toEqual(['p:2', 'p:1']);
   });
 
   it('collapsedProjects_missing_defaultsToEmpty', () => {
@@ -303,12 +303,12 @@ describe('SettingsStore.load', () => {
     expect(store.load().collapsedProjects).toEqual([]);
   });
 
-  it('collapsedProjects_garbage_fallsBackToEmpty', () => {
+  it('collapsedProjects_garbage_dropsOnlyTheBadKey', () => {
     const notAnArray = new SettingsStore(deps({ readFile: () => JSON.stringify({ ...VALID, collapsedProjects: 'p:1' }) }));
     const emptyKey = new SettingsStore(deps({ readFile: () => JSON.stringify({ ...VALID, collapsedProjects: ['p:1', ''] }) }));
 
     expect(notAnArray.load().collapsedProjects).toEqual([]);
-    expect(emptyKey.load().collapsedProjects).toEqual([]);
+    expect(emptyKey.load().collapsedProjects).toEqual(['p:1']);
   });
 
   it('collapsedBranches_missing_defaultsToEmpty', () => {
@@ -318,12 +318,12 @@ describe('SettingsStore.load', () => {
     expect(store.load().collapsedBranches).toEqual([]);
   });
 
-  it('collapsedBranches_garbage_fallsBackToEmpty', () => {
+  it('collapsedBranches_garbage_dropsOnlyTheBadId', () => {
     const notAnArray = new SettingsStore(deps({ readFile: () => JSON.stringify({ ...VALID, collapsedBranches: 'madre' }) }));
     const emptyId = new SettingsStore(deps({ readFile: () => JSON.stringify({ ...VALID, collapsedBranches: ['madre', ''] }) }));
 
     expect(notAnArray.load().collapsedBranches).toEqual([]);
-    expect(emptyId.load().collapsedBranches).toEqual([]);
+    expect(emptyId.load().collapsedBranches).toEqual(['madre']);
   });
 
   it('collapsedProjects_valid_roundTrips', () => {
@@ -506,7 +506,7 @@ describe('SettingsStore.load', () => {
   });
 
   it('load_sinKeybindingOverrides_caeAVacio', () => {
-    // Fichero sin la clave: `.catch` rellena [] sin invalidar el resto.
+    // Fichero sin la clave: queda [] sin invalidar el resto.
     const store = new SettingsStore(deps({ readFile: () => JSON.stringify({ version: 1, notificationRules: [], theme: 'dark' }) }));
 
     expect(store.load().keybindingOverrides).toEqual([]);
@@ -534,16 +534,17 @@ describe('SettingsStore.load', () => {
     expect(store.load().keybindingOverrides).toEqual(overrides);
   });
 
-  it('load_keybindingOverridesFormaInvalida_caeAVacio', () => {
-    // Un item sin `keys` rompe el esquema del array entero (mismo patron que importedThemes): cae a [].
+  it('load_keybindingOverrideFormaInvalida_seDescartaSoloEseYSeConservanLosDemas', () => {
+    // Un override sin `keys` (o con un valor de una versión posterior) ya no se lleva por delante los demás.
+    const good = { actionId: 'app.openSettings', keys: 'CmdOrCtrl+K' };
     const store = new SettingsStore(
       deps({
         readFile: () =>
-          JSON.stringify({ version: 1, notificationRules: [], theme: 'dark', keybindingOverrides: [{ actionId: 'x' }] }),
+          JSON.stringify({ version: 1, notificationRules: [], theme: 'dark', keybindingOverrides: [{ actionId: 'x' }, good, { actionId: 'y', keys: ['K'] }] }),
       }),
     );
 
-    expect(store.load().keybindingOverrides).toEqual([]);
+    expect(store.load().keybindingOverrides).toEqual([good]);
   });
 
   it('load_keybindingOverrideConActionIdYaInexistente_seConservaTalCual', () => {
@@ -557,7 +558,7 @@ describe('SettingsStore.load', () => {
   });
 
   it('load_sinCustomProviders_caeAVacio', () => {
-    // Fichero sin la clave: `.catch` rellena [] y el resto de la config sobrevive.
+    // Fichero sin la clave: queda [] y el resto de la config sobrevive.
     const store = new SettingsStore(deps({ readFile: () => JSON.stringify({ version: 1, notificationRules: [], theme: 'dark' }) }));
 
     expect(store.load().customProviders).toEqual([]);
@@ -596,8 +597,8 @@ describe('SettingsStore.load', () => {
     expect(second?.supportsTools).toBeUndefined();
   });
 
-  it('load_customProviderFormaInvalida_caeAVacio', () => {
-    // Un proveedor sin baseUrl rompe el array entero (mismo patron que importedThemes): cae a [].
+  it('load_customProviderFormaInvalida_seDescarta', () => {
+    // Un proveedor sin baseUrl se descarta; si era el único, queda [].
     const store = new SettingsStore(
       deps({
         readFile: () =>
@@ -637,6 +638,96 @@ describe('SettingsStore.save', () => {
 
     expect(() => store.save({ version: 1, notificationRules: [{ id: '' }] } as unknown as AppSettings)).toThrow(/invalida/i);
     expect(writeFile).not.toHaveBeenCalled();
+  });
+});
+
+describe('SettingsStore — listas tolerantes por elemento', () => {
+  const PROJECT = { id: 'p1', name: 'P', instructions: '', cwd: null, sessionIds: [] };
+  const LIST_CASES: readonly [field: keyof AppSettings, good: unknown, bad: unknown][] = [
+    ['chatProjects', PROJECT, { ...PROJECT, id: '' }],
+    ['pinnedConversations', 'c1', ''],
+    ['pinnedProjects', 'p1', 7],
+    ['projectOrder', 'p:1', null],
+    ['collapsedProjects', 'p:1', ''],
+    ['collapsedBranches', 'c1', {}],
+    ['archivedConversations', 'c1', ''],
+    ['importedThemes', VALID.importedThemes[0], { id: 'x' }],
+    ['keybindingOverrides', { actionId: 'app.openSettings', keys: 'CmdOrCtrl+K' }, { actionId: 'app.openSettings', keys: 5 }],
+    ['customProviders', VALID.customProviders[0], { id: 'x' }],
+    ['trustedFolders', 'C:/a', ''],
+    ['distrustedFolders', 'C:/b', ''],
+    ['hiddenAccounts', 'C:/x', 3],
+    ['claudeAiConnectorsOff', 'C:/x', ''],
+  ];
+
+  it.each(LIST_CASES)('load_%s_conUnElementoMalo_conservaLosBuenosYElRestoDeAjustes', (field, good, bad) => {
+    // Arrange
+    const store = new SettingsStore(deps({ readFile: () => JSON.stringify({ ...VALID, [field]: [good, bad, good] }), warn: vi.fn() }));
+    // Act
+    const loaded = store.load();
+    // Assert
+    expect(loaded[field]).toEqual([good, good]);
+    expect(loaded.theme).toBe('light');
+  });
+
+  it('load_elementoDescartado_avisaConElCampoYCuantosSinDatosDelUsuario', () => {
+    // Arrange
+    const warn = vi.fn();
+    const overrides = [{ actionId: 'accion.secreta', keys: 9 }, { actionId: 'otra.secreta', keys: {} }, { actionId: 'app.openSettings', keys: 'K' }];
+    const store = new SettingsStore(deps({ readFile: () => JSON.stringify({ ...VALID, keybindingOverrides: overrides }), warn }));
+    // Act
+    store.load();
+    // Assert
+    expect(warn).toHaveBeenCalledOnce();
+    const message = String(warn.mock.calls[0]?.[0]);
+    expect(message).toContain('keybindingOverrides');
+    expect(message).toContain('2');
+    expect(message).not.toMatch(/secreta|\/data\//);
+  });
+
+  it('load_ficheroValido_noAvisa', () => {
+    // Arrange
+    const warn = vi.fn();
+    const store = new SettingsStore(deps({ warn }));
+    // Act
+    store.load();
+    // Assert
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('load_desconfianzaQueNoSeEntiende_olvidaTambienLasConfianzas', () => {
+    // Arrange: la desconfianza perdida podría ser de una carpeta que cuelga de una confiada.
+    const store = new SettingsStore(
+      deps({ readFile: () => JSON.stringify({ ...VALID, trustedFolders: ['C:/repo'], distrustedFolders: ['C:/repo/ajeno', 42] }), warn: vi.fn() }),
+    );
+    // Act
+    const loaded = store.load();
+    // Assert
+    expect(loaded.trustedFolders).toEqual([]);
+    expect(loaded.distrustedFolders).toEqual(['C:/repo/ajeno']);
+  });
+
+  it('load_confianzaQueNoSeEntiende_conservaLasDemasYLasDesconfianzas', () => {
+    // Arrange
+    const store = new SettingsStore(
+      deps({ readFile: () => JSON.stringify({ ...VALID, trustedFolders: ['C:/repo', ''], distrustedFolders: ['C:/repo/ajeno'] }), warn: vi.fn() }),
+    );
+    // Act
+    const loaded = store.load();
+    // Assert
+    expect(loaded.trustedFolders).toEqual(['C:/repo']);
+    expect(loaded.distrustedFolders).toEqual(['C:/repo/ajeno']);
+  });
+
+  it('save_listaConUnElementoMalo_escribeLosBuenos', () => {
+    // Arrange
+    let disk = '';
+    const store = new SettingsStore(deps({ readFile: () => disk, writeFile: (_path, text) => { disk = text; }, warn: vi.fn() }));
+    const settings = { ...VALID, hiddenAccounts: ['C:/x', ''] } as AppSettings;
+    // Act
+    store.save(settings);
+    // Assert
+    expect(JSON.parse(disk).hiddenAccounts).toEqual(['C:/x']);
   });
 });
 
