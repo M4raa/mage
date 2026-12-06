@@ -188,7 +188,7 @@ import { createSkillSyncScheduler, syncAgySkillCopies } from './engine/agySkillC
 import { nodeSkillCopiesFs } from './engine/skillCopy';
 import { linkCommonSkillsIntoCodex } from './engine/codexHomeSkills';
 import { setAgyCommandVerdict, toAgyPermissionRules } from '@shared/agyRules';
-import { rulesOfAccount, setAccountRuleVerdict } from '@shared/alwaysRules';
+import { rulesOfAccount, setAccountRuleVerdict, withoutAccountRules } from '@shared/alwaysRules';
 import { AGY_USAGE_ARGS, readAgyUsage } from './usage/agyUsage';
 import type { AgyUsageSnapshot } from '@shared/usage';
 import {
@@ -3777,12 +3777,25 @@ function registerAccountsIpc2(): void {
     // Una cuenta del registro (API, Codex) se borra con su clave; una suscripcion de Claude, como siempre.
     if (!getProviderAccounts().delete(configDir)) accountService.deleteAccount(configDir);
     apiUsageStore.forget(configDir);
+    forgetCodexAlwaysRules(configDir);
     getCommandCatalogStore().forgetAccount(
       configDir,
       (key) => pathEquals(key, configDir) || pathEquals(dirname(key), configDir),
     );
     await forgetArtifactWebSession(configDir);
   });
+}
+
+// Las reglas de «Siempre» de Codex de una cuenta borrada se van con ella; se difunden como `rememberCodexAlways` para que
+// ninguna ventana las vuelva a guardar con sus ajustes viejos.
+function forgetCodexAlwaysRules(configDir: string): void {
+  const store = getSettingsStore();
+  const current = store.load();
+  const codexAlwaysRules = withoutAccountRules(current.codexAlwaysRules, (account) => pathEquals(account, configDir));
+  if (codexAlwaysRules === current.codexAlwaysRules) return;
+  const next: AppSettings = { ...current, codexAlwaysRules };
+  store.save(next);
+  windowManager.broadcast(SETTINGS_CHANGED_CHANNEL, withApiKeyFlags(next, getSecretStore()));
 }
 
 // Olvida la sesion web de claude.ai de una cuenta borrada: cierra sus ventanas de artifact y vacia su particion. Un
