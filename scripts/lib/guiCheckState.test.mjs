@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { decodeGuiState, encodeGuiState, settingsMismatchFields, stopGuiSession, waitForRestoredState } from './guiCheckState.mjs';
+import { decodeGuiState, encodeGuiState, restoreWithRecovery, settingsMismatchFields, stopGuiSession, waitForRestoredState } from './guiCheckState.mjs';
 
 describe('guiCheckState', () => {
   it('stop_sesionFicticiaOYaCerrada_limpiezaIdempotente', async () => {
@@ -27,6 +27,41 @@ describe('guiCheckState', () => {
   it('restauracion_ajustesQueNoVuelven_lanzaConLasClavesTrasElTope', async () => {
     await expect(waitForRestoredState(async () => ['settings(uiScale)'], { timeoutMs: 20, pollMs: 5 }))
       .rejects.toThrow('Estado GUI sin restaurar: settings(uiScale)');
+  });
+
+  it('restoreWithRecovery_restauracionCorrecta_noLaRepite', async () => {
+    let llamadas = 0;
+
+    await expect(restoreWithRecovery(async () => { llamadas += 1; })).resolves.toBeUndefined();
+
+    expect(llamadas).toBe(1);
+  });
+
+  it('restoreWithRecovery_fallaUnaVezYElReintentoVa_lanzaLaCausaYDejaElEstadoRecuperado', async () => {
+    const causa = new Error('locator.waitFor: Timeout 30000ms exceeded.');
+    let llamadas = 0;
+
+    const error = await restoreWithRecovery(async () => { llamadas += 1; if (llamadas === 1) throw causa; }).catch((e) => e);
+
+    expect(llamadas).toBe(2);
+    expect(error).toBeInstanceOf(Error);
+    expect(error.cause).toBe(causa);
+    expect(error.message).toContain('locator.waitFor: Timeout 30000ms exceeded.');
+    expect(error.message).toContain('recuperado');
+  });
+
+  it('restoreWithRecovery_fallanLosDosIntentos_lanzaAmbosErrores', async () => {
+    const primero = new Error('primero');
+    const segundo = new Error('segundo');
+    let llamadas = 0;
+
+    const error = await restoreWithRecovery(async () => { llamadas += 1; throw llamadas === 1 ? primero : segundo; }).catch((e) => e);
+
+    expect(llamadas).toBe(2);
+    expect(error).toBeInstanceOf(AggregateError);
+    expect(error.errors).toEqual([primero, segundo]);
+    expect(error.message).toContain('primero');
+    expect(error.message).toContain('segundo');
   });
 
   it('settingsMismatchFields_carpetaNuevaQueAnadeLaApp_noCuentaComoSinRestaurar', () => {

@@ -126,7 +126,8 @@ const CONFIG = {
   settleMs: 200,
 };
 // Tope de lo que tarda en pintar el renderer de desarrollo cuando la máquina va justa de CPU (la otra instancia recién abierta
-// y el primer pintado de Ajustes): el de una acción del arnés por tres. Un tope mayor no ayuda con la CPU saturada del todo.
+// y el primer pintado de Ajustes, o el salto a una coincidencia lejana de una conversación grande): el de una acción del arnés
+// por tres. Es un tope y no una espera: se espera a la condición. Un tope mayor no ayuda con la CPU saturada del todo.
 const SLOW_PAINT_WAIT_MS = CONFIG.actionTimeoutMs * 3;
 
 // Anclas del DOM real. Los textos se repiten aqui en vez de importarse de `src/shared` porque este
@@ -3509,24 +3510,14 @@ const CHECKS = [
     // mensajes y herramientas (lector de main + hidratación del chat). Fixtures sintéticas en la carpeta aislada.
     name: 'Historial: una cuenta de Codex lista sus conversaciones y reabre una con sus mensajes',
     async run(page, { userDataDir }) {
-      const fx = seedProviderHistory({ userDataDir, repoRoot });
-      try {
-        return await measureProviderHistory(page, { home: fx.codexHome, sessionId: CODEX_FIXTURE_ID, title: CODEX_FIXTURE_TITLE, provider: 'codex' });
-      } finally {
-        fx.cleanup();
-      }
+      return withProviderHistoryFixtures(page, userDataDir, (fx) => measureProviderHistory(page, { home: fx.codexHome, sessionId: CODEX_FIXTURE_ID, title: CODEX_FIXTURE_TITLE, provider: 'codex' }));
     },
   },
   {
     // Lo mismo con agy: sus conversaciones son bases SQLite con protobuf, no ficheros NDJSON.
     name: 'Historial: una cuenta de agy lista sus conversaciones y reabre una con sus mensajes',
     async run(page, { userDataDir }) {
-      const fx = seedProviderHistory({ userDataDir, repoRoot });
-      try {
-        return await measureProviderHistory(page, { home: fx.agyHome, sessionId: AGY_FIXTURE_ID, title: AGY_FIXTURE_TITLE, provider: 'agy' });
-      } finally {
-        fx.cleanup();
-      }
+      return withProviderHistoryFixtures(page, userDataDir, (fx) => measureProviderHistory(page, { home: fx.agyHome, sessionId: AGY_FIXTURE_ID, title: AGY_FIXTURE_TITLE, provider: 'agy' }));
     },
   },
   {
@@ -16285,6 +16276,25 @@ const CHECKS = [
     },
   },
   {
+    // La misma apertura con el renderer lento (CPU ×2 por CDP). Ahí lo que queda de la apertura (la rama entera que llega
+    // detrás de la cola, el remontaje de la lista, el pegado al final) caía DESPUÉS del salto y devolvía la vista al final,
+    // sin la coincidencia resaltada. Afirma que sigue a la vista y resaltada pasado un rato sin que nadie toque el hilo.
+    name: 'Conversaciones: con el renderer lento la coincidencia abierta sigue a la vista y resaltada',
+    async run(page) {
+      const cdp = await page.context().newCDPSession(page);
+      await cdp.send('Emulation.setCPUThrottlingRate', { rate: SLOW_RENDERER_CPU_RATE });
+      try {
+        return await withLargeConversationInSidebar(page, async ({ sessionId }) => {
+          const medido = await openContentResultAtMatch(page, { sessionId, termino: LARGE_CONVERSATION_EARLY_QUESTION, total: 1, holdMs: SEARCH_HIT_HOLD_MS });
+          return { ok: medido.ok, detail: JSON.stringify(medido) };
+        });
+      } finally {
+        await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
+        await cdp.detach();
+      }
+    },
+  },
+  {
     name: 'I: Historial agrupa chats en proyectos con reglas y aplicación',
     async run(page) {
       await page.locator('[data-chat-sidebar] [data-sidebar-new-project]').click();
@@ -16538,52 +16548,58 @@ const CHECKS = [
         }
         return (await enDisco(clave)).includes(id);
       };
-      const ordenProyectos = () => page.evaluate(() => [...document.querySelectorAll('[data-sidebar-group="project"]')].map((n) => n.getAttribute('data-chat-project')));
+      // El lateral pagina: el orden se lee en todas sus páginas y antes de pulsar se pasa a la página que pinta lo pulsado.
+      const ordenProyectos = () => sidebarProjectOrder(page);
+      const mostrar = (selector) => showSidebarPageWith(page, selector);
+      const esperarPintado = (selector) => waitSidebarMeasure(page, () => mostrar(selector), Boolean);
+      const filaSelector = '[data-history-session="vg-q02-p1"]';
+      const cabeceraBSelector = `[data-project-key="${otroProyecto.key}"]`;
       try {
         await page.evaluate((proyecto) => {
           const store = window.__mageDev.store;
           store.setState((s) => ({ settings: { ...s.settings, pinnedConversations: [], pinnedProjects: [], projectOrder: [], chatProjects: [...s.settings.chatProjects, { id: proyecto.id, name: 'proyecto-b', instructions: '', cwd: null, sessionIds: [] }] } }));
         }, otroProyecto);
+        const lateral = await page.evaluate(sidebarPagingState);
         const cabeceraA = page.locator(SIDEBAR_PROJECT_HEADER);
+        await mostrar(SIDEBAR_PROJECT_HEADER);
         await cabeceraA.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
         if ((await cabeceraA.getAttribute('aria-expanded')) !== 'true') await cabeceraA.click();
-        const cabeceraB = page.locator(`[data-project-key="${otroProyecto.key}"]`);
-        await cabeceraB.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-        const antes = await ordenProyectos();
+        const cabeceraB = page.locator(cabeceraBSelector);
+        const antes = await waitSidebarMeasure(page, ordenProyectos, (orden) => orden.includes(otroProyecto.id));
 
         // Conversación: clic derecho → «Fijar» → sale en «Fijadas»; clic derecho → «Quitar de fijadas» → vuelve a su proyecto.
-        const fila = page.locator('[data-history-session="vg-q02-p1"]');
-        await fila.click({ button: 'right' });
+        await mostrar(filaSelector);
+        await page.locator(filaSelector).click({ button: 'right' });
         await page.getByRole('menuitem', { name: ui('sidebar.contextMenu.pin') }).click();
-        await page.locator('[data-sidebar-group="pinned"] [data-history-session="vg-q02-p1"]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const conversacionFijada = await esperarPintado(`[data-sidebar-group="pinned"] ${filaSelector}`);
         const conversacionEnDisco = await esperarDisco('pinnedConversations', 'vg-q02-p1', true);
-        await page.locator('[data-history-session="vg-q02-p1"]').click({ button: 'right' });
+        await page.locator(filaSelector).click({ button: 'right' });
         await page.getByRole('menuitem', { name: ui('sidebar.contextMenu.unpin') }).click();
-        await page.locator('[data-sidebar-group="project"] [data-history-session="vg-q02-p1"]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const conversacionDevuelta = await esperarPintado(`[data-sidebar-group="project"] ${filaSelector}`);
         const conversacionDesfijadaEnDisco = !(await esperarDisco('pinnedConversations', 'vg-q02-p1', false));
 
         // Proyecto: clic derecho en su cabecera → «Fijar» → sube arriba y lleva su chincheta; «Quitar de fijadas» lo devuelve.
+        await mostrar(cabeceraBSelector);
         await cabeceraB.click({ button: 'right' });
         await page.locator('[data-project-menu="pin"]').click();
-        await page.waitForFunction((id) => document.querySelector('[data-sidebar-group="project"]')?.getAttribute('data-chat-project') === id, otroProyecto.id, { timeout: CONFIG.actionTimeoutMs });
-        const fijado = await ordenProyectos();
+        const fijado = await waitSidebarMeasure(page, ordenProyectos, (orden) => orden[0] === otroProyecto.id);
+        await mostrar(cabeceraBSelector);
         const chincheta = await page.locator(`[data-chat-project="${otroProyecto.id}"] [data-project-pinned]`).count();
         const proyectoEnDisco = await esperarDisco('pinnedProjects', otroProyecto.id, true);
         await cabeceraB.click({ button: 'right' });
         const textoDesfijar = (await page.locator('[data-project-menu="pin"]').innerText()).trim();
         await page.locator('[data-project-menu="pin"]').click();
-        await page.waitForFunction((id) => document.querySelector('[data-sidebar-group="project"]')?.getAttribute('data-chat-project') !== id, otroProyecto.id, { timeout: CONFIG.actionTimeoutMs });
-        const desfijado = await ordenProyectos();
-        const sinChincheta = await page.locator('[data-project-pinned]').count();
+        const desfijado = await waitSidebarMeasure(page, ordenProyectos, (orden) => orden[0] !== otroProyecto.id);
+        const sinChincheta = (await recorrerPaginasDelLateral(page, () => document.querySelectorAll('[data-project-pinned]').length)).reduce((suma, n) => suma + n, 0);
         const proyectoDesfijadoEnDisco = !(await esperarDisco('pinnedProjects', otroProyecto.id, false));
 
         const ok =
           antes[0] === SIDEBAR_PROJECT.id && antes.includes(otroProyecto.id) &&
-          conversacionEnDisco && conversacionDesfijadaEnDisco &&
+          conversacionFijada && conversacionEnDisco && conversacionDevuelta && conversacionDesfijadaEnDisco &&
           fijado[0] === otroProyecto.id && chincheta === 1 && proyectoEnDisco &&
           textoDesfijar === ui('sidebar.contextMenu.unpin') &&
           desfijado.join(',') === antes.join(',') && sinChincheta === 0 && proyectoDesfijadoEnDisco;
-        return { ok, detail: JSON.stringify({ antes, fijado, desfijado, chincheta, sinChincheta, conversacionEnDisco, conversacionDesfijadaEnDisco, proyectoEnDisco, proyectoDesfijadoEnDisco, textoDesfijar }) };
+        return { ok, detail: JSON.stringify({ lateral, antes, fijado, desfijado, chincheta, sinChincheta, conversacionFijada, conversacionEnDisco, conversacionDevuelta, conversacionDesfijadaEnDisco, proyectoEnDisco, proyectoDesfijadoEnDisco, textoDesfijar }) };
       } finally {
         await restoreSidebar(page, previo);
       }
@@ -21654,6 +21670,30 @@ async function clickContinueIn(page, { sessionId, target, provider }) {
   }, { id: sessionId, answer: CONTINUE_IN_ANSWER });
 }
 
+// Siembra el historial de otro proveedor y mide con `measure(fx)`. Antes de borrar las fixtures cierra las pestañas que se
+// abrieron y devuelve la cuenta activa: medir deja activa una cuenta cuya carpeta se borra al acabar, y si la restauración
+// común no llega a correr, las comprobaciones siguientes heredaban esa cuenta inexistente.
+async function withProviderHistoryFixtures(page, userDataDir, measure) {
+  const fx = seedProviderHistory({ userDataDir, repoRoot });
+  const previo = await page.evaluate(() => {
+    const s = window.__mageDev.store.getState();
+    return { cuenta: s.activeAccountId, pestanas: s.tabs.map((t) => t.id) };
+  });
+  try {
+    return await measure(fx);
+  } finally {
+    try {
+      await page.evaluate(async ({ cuenta, pestanas }) => {
+        const store = window.__mageDev.store;
+        for (const tab of store.getState().tabs) if (!pestanas.includes(tab.id)) await store.getState().closeTab(tab.id);
+        if (cuenta !== null) store.getState().setActiveAccount(cuenta);
+      }, previo);
+    } finally {
+      fx.cleanup();
+    }
+  }
+}
+
 // Cuenta de otro proveedor → su historial en la barra lateral → reabrir una conversación → su transcripción hidratada.
 async function measureProviderHistory(page, { home, sessionId, title, provider }) {
   await refreshAccountsUntil(page, home);
@@ -22333,24 +22373,46 @@ async function waitChatSearchCounter(page, tabId, texto) {
 }
 
 // La coincidencia actual de Ctrl+F, resaltada, dentro de la vista del hilo de `tabId`: `true`, o qué hay para el informe.
+// Saltar a una coincidencia lejana monta la ventana de filas a su alrededor y la trae a la vista: con carga pasa de 10 s.
 function waitCurrentSearchHitVisible(page, tabId) {
-  return page.waitForFunction((tabId) => {
-    const ranges = [...(CSS.highlights.get('mg-chat-search-current') ?? [])];
-    const scroller = document.querySelector(`[data-pane-tab-id="${tabId}"] [data-chat-scroller]`);
-    if (ranges.length !== 1 || scroller === null) return false;
-    const r = ranges[0].getBoundingClientRect();
-    const s = scroller.getBoundingClientRect();
-    return r.height > 0 && r.top >= s.top && r.bottom <= s.bottom;
-  }, tabId, { timeout: CONFIG.actionTimeoutMs }).then(() => true, () => page.evaluate((tabId) => {
-    // Sin la actual a la vista: qué hay, para el informe.
-    const scroller = document.querySelector(`[data-pane-tab-id="${tabId}"] [data-chat-scroller]`);
-    const ranges = [...(CSS.highlights.get('mg-chat-search-current') ?? [])];
-    const s = scroller?.getBoundingClientRect();
-    const r = ranges[0]?.getBoundingClientRect();
-    const filas = [...(scroller?.querySelectorAll('[data-chat-row]') ?? [])].map((el) => el.dataset.rowKey);
-    return { rangos: ranges.length, rango: r === undefined ? null : [Math.round(r.top), Math.round(r.bottom)], vista: s === undefined ? null : [Math.round(s.top), Math.round(s.bottom)],
-      scrollTop: scroller?.scrollTop, alto: scroller?.scrollHeight, ventana: scroller?.closest('[data-chat-rows]')?.dataset.chatRows, primera: filas[0], ultima: filas.at(-1) };
-  }, tabId));
+  return page.waitForFunction(currentSearchHitInView, tabId, { timeout: SLOW_PAINT_WAIT_MS }).then(() => true, () => page.evaluate(currentSearchHitDetail, tabId));
+}
+
+// Ralentización de la CPU del renderer con la que se reproducía la coincidencia perdida al abrir la conversación grande.
+const SLOW_RENDERER_CPU_RATE = 2;
+// Cuánto tiene que seguir a la vista la coincidencia, sin tocar el hilo, después de llegar a ella.
+const SEARCH_HIT_HOLD_MS = 2_000;
+
+// Ya a la vista, la coincidencia actual SIGUE resaltada y dentro de la vista durante `holdMs`, fotograma a fotograma:
+// `true`, o el primer momento en que no, con lo que había (para el informe).
+async function holdCurrentSearchHitVisible(page, tabId, holdMs) {
+  const t0 = Date.now();
+  while (Date.now() - t0 < holdMs) {
+    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(resolve)));
+    if (!(await page.evaluate(currentSearchHitInView, tabId))) return { ms: Date.now() - t0, ...(await page.evaluate(currentSearchHitDetail, tabId)) };
+  }
+  return true;
+}
+
+// En la página: la coincidencia actual de Ctrl+F del hilo de `tabId`, resaltada y dentro de su vista.
+function currentSearchHitInView(tabId) {
+  const ranges = [...(CSS.highlights.get('mg-chat-search-current') ?? [])];
+  const scroller = document.querySelector(`[data-pane-tab-id="${tabId}"] [data-chat-scroller]`);
+  if (ranges.length !== 1 || scroller === null) return false;
+  const r = ranges[0].getBoundingClientRect();
+  const s = scroller.getBoundingClientRect();
+  return r.height > 0 && r.top >= s.top && r.bottom <= s.bottom;
+}
+
+// En la página: sin la actual a la vista, qué hay (para el informe).
+function currentSearchHitDetail(tabId) {
+  const scroller = document.querySelector(`[data-pane-tab-id="${tabId}"] [data-chat-scroller]`);
+  const ranges = [...(CSS.highlights.get('mg-chat-search-current') ?? [])];
+  const s = scroller?.getBoundingClientRect();
+  const r = ranges[0]?.getBoundingClientRect();
+  const filas = [...(scroller?.querySelectorAll('[data-chat-row]') ?? [])].map((el) => el.dataset.rowKey);
+  return { rangos: ranges.length, rango: r === undefined ? null : [Math.round(r.top), Math.round(r.bottom)], vista: s === undefined ? null : [Math.round(s.top), Math.round(s.bottom)],
+    scrollTop: scroller?.scrollTop, alto: scroller?.scrollHeight, ventana: scroller?.closest('[data-chat-rows]')?.dataset.chatRows, primera: filas[0], ultima: filas.at(-1) };
 }
 
 // La conversación grande sintética escrita en la cuenta del HOME de prueba y sembrada como única fila del historial del
@@ -22391,8 +22453,8 @@ async function withLargeConversationInSidebar(page, fn) {
 
 // Busca `termino` en el lateral, pulsa la fila de `sessionId` (que entra por el contenido, con su trozo) y mide: la pestaña
 // de la conversación queda activa con su Ctrl+F abierto en el término, en la primera de `total` coincidencias, resaltada y a
-// la vista. Cierra la búsqueda al acabar.
-async function openContentResultAtMatch(page, { sessionId, termino, total }) {
+// la vista; con `holdMs`, además, que sigue así ese tiempo sin tocar el hilo. Cierra la búsqueda al acabar.
+async function openContentResultAtMatch(page, { sessionId, termino, total, holdMs = 0 }) {
   const fila = page.locator(`[data-chat-sidebar] [data-history-session="${sessionId}"]`);
   await page.locator('[data-chat-sidebar] [data-sidebar-search]').fill(termino);
   await fila.locator('[data-content-snippet]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
@@ -22409,35 +22471,83 @@ async function openContentResultAtMatch(page, { sessionId, termino, total }) {
   const contador = ui('chat.search.counter', { current: 1, total });
   medido.contador = await waitChatSearchCounter(page, tabId, contador).then(() => contador, () => page.locator(`[data-pane-tab-id="${tabId}"] [data-chat-search-counter]`).textContent());
   medido.actualVisible = await waitCurrentSearchHitVisible(page, tabId);
+  if (holdMs > 0 && medido.actualVisible === true) medido.sigueVisible = await holdCurrentSearchHitVisible(page, tabId, holdMs);
   await campo.press('Escape');
   await page.locator(`[data-pane-tab-id="${tabId}"] [data-chat-search]`).waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
-  medido.ok = medido.termino === termino && medido.pestana.activa && medido.pestana.conversacion === sessionId && medido.contador === contador && medido.actualVisible === true;
+  const sigue = holdMs === 0 || medido.sigueVisible === true;
+  medido.ok = medido.termino === termino && medido.pestana.activa && medido.pestana.conversacion === sessionId && medido.contador === contador && medido.actualVisible === true && sigue;
   return medido;
 }
 
 // Lo que solo dice la respuesta de la conversación sembrada (`CONTINUE_IN_ANSWER`), no su título.
 const CONTENT_PASS_TERM = 'respuesta vg-continuar';
 
-// Fija el proyecto `projectId` con el clic derecho en su cabecera y mide: antes no era el primero; después es el primero,
-// lleva la chincheta y está en los ajustes del disco.
+// Fija el proyecto `projectId` con el clic derecho en su cabecera y mide sobre el orden de TODO el lateral: antes no era el
+// primero; después es el primero, lleva la chincheta y está en los ajustes del disco. El lateral pagina y enseña la página
+// de la pestaña activa: el primer proyecto pintado no es el primero de la lista si los anteriores caen en otra página.
 async function pinProjectFromSidebar(page, projectId) {
-  const primero = () => page.evaluate(() => document.querySelector('[data-sidebar-group="project"]')?.getAttribute('data-chat-project') ?? null);
   const enDisco = async () => (await page.evaluate(async () => (await window.mage.loadSettings()).pinnedProjects)).includes(projectId);
   const cabecera = page.locator(`[data-project-key="p:${projectId}"]`);
   await cabecera.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-  const medido = { antes: await primero() };
+  const medido = { lateral: await page.evaluate(sidebarPagingState), antes: await sidebarProjectOrder(page) };
+  await showActiveTabSidebarPage(page);
   await cabecera.click({ button: 'right' });
   await page.locator('[data-project-menu="pin"]').click();
-  await page.waitForFunction((id) => document.querySelector('[data-sidebar-group="project"]')?.getAttribute('data-chat-project') === id, projectId, { timeout: CONFIG.actionTimeoutMs });
-  medido.despues = await primero();
+  medido.despues = await waitSidebarMeasure(page, () => sidebarProjectOrder(page), (orden) => orden[0] === projectId);
+  await showActiveTabSidebarPage(page);
   medido.chincheta = await page.locator(`[data-chat-project="${projectId}"] [data-project-pinned]`).count();
   medido.enDisco = await enDisco();
   for (let intento = 0; intento < 10 && !medido.enDisco; intento += 1) {
     await page.waitForTimeout(CONFIG.settleMs);
     medido.enDisco = await enDisco();
   }
-  medido.ok = medido.antes !== projectId && medido.despues === projectId && medido.chincheta === 1 && medido.enDisco;
+  medido.ok = medido.antes.length > 1 && medido.antes[0] !== projectId && medido.despues[0] === projectId && medido.chincheta === 1 && medido.enDisco;
   return medido;
+}
+
+// Proyectos de todo el lateral en orden, recorriendo sus páginas (la cabecera de un bloque partido entre dos cuenta una vez).
+async function sidebarProjectOrder(page) {
+  const porPagina = await recorrerPaginasDelLateral(page, () => [...document.querySelectorAll('[data-chat-sidebar] [data-sidebar-group="project"]')].map((g) => g.getAttribute('data-chat-project')));
+  return [...new Set(porPagina.flat())];
+}
+
+// Vuelve a la página del lateral que pinta la fila de la pestaña activa (la que enseña el lateral por sí solo).
+async function showActiveTabSidebarPage(page) {
+  const activa = await page.evaluate(() => window.__mageDev.store.getState().activeTabId);
+  return showSidebarPageWith(page, `[data-sidebar-tab="${activa}"]`);
+}
+
+// Pasa a la página del lateral que pinta `selector` (primero hacia atrás, luego hacia delante); dice si lo encontró.
+async function showSidebarPageWith(page, selector) {
+  const pintado = () => page.evaluate((s) => document.querySelector(`[data-chat-sidebar] ${s}`) !== null, selector);
+  for (const cual of ['previous', 'next']) {
+    while (!(await pintado()) && (await page.locator(`[data-chat-sidebar] [data-pager="${cual}"]:not([disabled])`).count()) > 0) await pasarPaginaDelLateral(page, cual);
+  }
+  return pintado();
+}
+
+// Repite `medir` (que puede recorrer el lateral) hasta que `cumple` acepte la medida o se agote el tope de las acciones;
+// devuelve la última medida, para el informe.
+async function waitSidebarMeasure(page, medir, cumple) {
+  const plazo = Date.now() + CONFIG.actionTimeoutMs;
+  let medida = await medir();
+  while (!cumple(medida) && Date.now() < plazo) {
+    await page.waitForTimeout(CONFIG.settleMs);
+    medida = await medir();
+  }
+  return medida;
+}
+
+// Página del lateral, búsqueda escrita y proyectos pintados en la página, en orden. Se evalúa en la página.
+function sidebarPagingState() {
+  const lateral = document.querySelector('[data-chat-sidebar]');
+  return {
+    pagina: lateral?.querySelector('[data-pager-position]')?.getAttribute('data-pager-position') ?? '1/1',
+    busqueda: lateral?.querySelector('[data-sidebar-search]')?.value ?? null,
+    proyectos: [...(lateral?.querySelectorAll('[data-sidebar-group="project"]') ?? [])].map((g) => g.getAttribute('data-chat-project')),
+    enfocado: lateral?.querySelector('[data-quick-project][aria-pressed="true"]')?.getAttribute('data-quick-project') ?? null,
+    bloques: [...(lateral?.querySelectorAll('[data-sidebar-group]') ?? [])].map((g) => g.getAttribute('data-sidebar-group')),
+  };
 }
 
 // Grupo del lateral de la pestaña activa («pinned», «project:<id>»…), o null si su fila no está pintada. Se evalúa en la
@@ -22547,7 +22657,7 @@ async function measureLargeConversationOpen(page, { tabId, sessionId }) {
     dev.store.setState((s) => ({ tabs: s.tabs.map((t) => (t.id === tabId ? { ...t, resumeSessionId: sessionId } : t)), blocksByChat: { ...s.blocksByChat, [tabId]: [] } }));
     requestAnimationFrame(tick);
   }, { tabId, sessionId, ultima });
-  await waitLargeConversation(page, 'primer pintado', tabId, () => window.__vgLargeOpen.pintado !== null, undefined, CONFIG.actionTimeoutMs * 3);
+  await waitLargeConversation(page, 'primer pintado', tabId, () => window.__vgLargeOpen.pintado !== null, undefined, SLOW_PAINT_WAIT_MS);
   const enPintado = await page.evaluate((tabId) => {
     const m = window.__vgLargeOpen;
     const ms = (t) => (t === null ? null : Math.round(t - m.t0));
