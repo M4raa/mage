@@ -78,7 +78,7 @@ export const PANEL_CONTENT_VARIANTS: Variants = {
   exit: { opacity: 0, pointerEvents: 'none', transition: exit(MOTION_S.base) },
 };
 
-// Despliegue EN SU SITIO (hoy lo usan ActivityPanel, BlockChat, ComposerChips, RateLimitBanner, anchorReveal y los docks de preguntas, peticiones de datos y cola). A
+// Despliegue EN SU SITIO (hoy lo usan ActivityPanel, BlockChat, RateLimitBanner, anchorReveal y los docks de preguntas, peticiones de datos y cola). A
 // diferencia de un popover, esto no flota encima de nada: EMPUJA a lo que tiene debajo, asi que hay
 // que animar la ALTURA ademas de la opacidad — sin eso, el resto de la lista salta de golpe y el
 // movimiento no explica de donde sale el contenido. `height: 'auto'` lo mide motion solo.

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { backgroundTasksSummary, mergeBackgroundTasks, type BackgroundTaskRow } from './backgroundTasks';
+import { mergeBackgroundTasks, type BackgroundTaskRow } from './backgroundTasks';
 
 const bash = { taskId: 'b1', type: 'local_bash', description: 'Sleep 8 seconds' };
 const monitor = { taskId: 'm1', type: 'monitor', description: 'Vigila el log' };
@@ -30,17 +30,5 @@ describe('mergeBackgroundTasks', () => {
 
   it('mergeBackgroundTasks_horaNoFinita_lanzaConElValor', () => {
     expect(() => mergeBackgroundTasks(undefined, [bash], Number.NaN)).toThrow(/NaN/);
-  });
-});
-
-describe('backgroundTasksSummary', () => {
-  const translate = (key: string, values?: Record<string, unknown>): string => `${key}:${String(values?.count)}`;
-
-  it('backgroundTasksSummary_cuenta_laPasaAlTexto', () => {
-    expect(backgroundTasksSummary(3, translate as never)).toBe('chat.tasks.summary:3');
-  });
-
-  it('backgroundTasksSummary_negativo_lanza', () => {
-    expect(() => backgroundTasksSummary(-1, translate as never)).toThrow(/-1/);
   });
 });

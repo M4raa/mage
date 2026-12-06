@@ -597,10 +597,6 @@ export interface MessageValues {
   readonly "chat.browser.zoomIn": never;
   readonly "chat.browser.zoomOut": never;
   readonly "chat.browser.zoomReset": { readonly "percent": string | number };
-  readonly "chat.chips.groupAria": never;
-  readonly "chat.chips.subagents": { readonly "count": number };
-  readonly "chat.chips.subsessions": { readonly "count": number };
-  readonly "chat.chips.subsessionsMenuAria": never;
   readonly "chat.code.copy": never;
   readonly "chat.collapsible.showFullMessage": never;
   readonly "chat.collapsible.showFullResult": never;
@@ -610,6 +606,14 @@ export interface MessageValues {
   readonly "chat.commands.searchAria": never;
   readonly "chat.commands.searchPlaceholder": never;
   readonly "chat.commands.sessionGroup": never;
+  readonly "chat.composerTabs.groupSubagents": never;
+  readonly "chat.composerTabs.groupSubsessions": never;
+  readonly "chat.composerTabs.listAria": never;
+  readonly "chat.composerTabs.menuAria": never;
+  readonly "chat.composerTabs.more": { readonly "count": string | number };
+  readonly "chat.composerTabs.subagent": { readonly "name": string | number };
+  readonly "chat.composerTabs.subsession": { readonly "name": string | number };
+  readonly "chat.composerTabs.task": { readonly "name": string | number };
   readonly "chat.context.advisorHigh": never;
   readonly "chat.context.advisorLevel": { readonly "pct": string | number };
   readonly "chat.context.advisorWarn": never;
@@ -997,7 +1001,6 @@ export interface MessageValues {
   readonly "chat.tasks.ariaLabel": never;
   readonly "chat.tasks.stopAria": { readonly "name": string | number };
   readonly "chat.tasks.stopTip": never;
-  readonly "chat.tasks.summary": { readonly "count": number };
   readonly "chat.thinking.aria": { readonly "errors": number; readonly "label": string | number; readonly "steps": string | number };
   readonly "chat.thinking.errors": { readonly "count": number };
   readonly "chat.thinking.mcp": { readonly "server": string | number; readonly "tool": string | number };
@@ -1478,6 +1481,7 @@ export interface MessageValues {
   readonly "history.recentProjects.noFolders": never;
   readonly "history.recentProjects.noProjects": never;
   readonly "history.recentProjects.projects": never;
+  readonly "history.recentProjects.title": never;
   readonly "i2.prompt.attachImage": never;
   readonly "i2.prompt.attachImageTip": never;
   readonly "i3.files.section.attached": never;

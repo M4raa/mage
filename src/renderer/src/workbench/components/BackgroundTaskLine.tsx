@@ -5,23 +5,12 @@ import { formatElapsed } from '../thinkingStatus';
 import { Icon } from './Icon';
 import { useNow } from './AgentRunParts';
 
-// Las tareas en segundo plano de la conversación (un Bash con `run_in_background`, un monitor…), una fila por tarea
-// con su tiempo y su «Parar». Se despliega bajo el chip de tareas de encima del input.
-export function BackgroundTasksList({ tabId, tasks }: { readonly tabId: string; readonly tasks: readonly BackgroundTaskRow[] }): React.JSX.Element {
-  const t = useT();
-  const now = useNow(true);
-  return (
-    <div data-tasks-list="true" role="group" aria-label={t('chat.tasks.ariaLabel')} className="mt-[6px] overflow-hidden rounded-mg-card border border-mg-border bg-mg-panel">
-      {tasks.map((task, index) => (
-        <TaskRow key={task.taskId} tabId={tabId} task={task} elapsedMs={now - task.sinceMs} first={index === 0} />
-      ))}
-    </div>
-  );
-}
-
-function TaskRow({ tabId, task, elapsedMs, first }: { readonly tabId: string; readonly task: BackgroundTaskRow; readonly elapsedMs: number; readonly first: boolean }): React.JSX.Element {
+// Una tarea en segundo plano de la conversación (un Bash con `run_in_background`, un monitor…): su descripción, su
+// tiempo y su «Parar». La enseñan su pestaña de encima del input y el menú «+N».
+export function BackgroundTaskLine({ tabId, task, first }: { readonly tabId: string; readonly task: BackgroundTaskRow; readonly first: boolean }): React.JSX.Element {
   const t = useT();
   const stopTask = useWorkbenchStore((s) => s.stopSubagent);
+  const elapsedMs = useNow(true) - task.sinceMs;
   return (
     <div data-tasks-list-row={task.taskId} className={`flex h-[26px] items-center gap-[8px] pl-[10px] pr-[6px] text-ui-md ${first ? '' : 'border-t border-mg-border-subtle'}`}>
       <Icon name="toolBash" size={11} className="flex-none text-mg-sec" />
