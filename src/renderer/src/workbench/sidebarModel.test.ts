@@ -31,6 +31,7 @@ import {
   normalizeFolderKey,
   orderProjectGroups,
   pinProjectsFirst,
+  quickProjectGroups,
   withNewProjectKeys,
   type ProjectGroup,
   type SidebarGroups,
@@ -432,6 +433,32 @@ describe('orderProjectGroups', () => {
     const result = orderProjectGroups(groups, []);
 
     expect(keysOf(result)).toEqual(['d:b', 'd:a', 'd:vacio']);
+  });
+});
+
+describe('quickProjectGroups', () => {
+  const all = [groupAt('a', 100), groupAt('b', 300), groupAt('c', 200), groupAt('d', 0), groupAt('e', 50), groupAt('f', 400)];
+
+  it('quickProjectGroups_conUnFijado_primeroElFijadoYDespuesLosMasRecientesHastaCinco', () => {
+    expect(keysOf(quickProjectGroups(all, new Set(['e']), 5))).toEqual(['e', 'f', 'b', 'c', 'a']);
+  });
+
+  it('quickProjectGroups_masFijadosQueElTope_soloFijadosEnSuOrden', () => {
+    expect(keysOf(quickProjectGroups(all, new Set(['a', 'b', 'c', 'd', 'e', 'f']), 5))).toEqual(['a', 'b', 'c', 'd', 'e']);
+  });
+
+  it('quickProjectGroups_mismaRecencia_conservaElOrdenManual', () => {
+    const tied = [groupAt('x', 0), groupAt('y', 0), groupAt('z', 0)];
+
+    expect(keysOf(quickProjectGroups(tied, new Set(), 5))).toEqual(['x', 'y', 'z']);
+  });
+
+  it('quickProjectGroups_sinProyectos_vacio', () => {
+    expect(quickProjectGroups([], new Set(), 5)).toEqual([]);
+  });
+
+  it('quickProjectGroups_topeNoPositivo_lanzaConElValor', () => {
+    expect(() => quickProjectGroups(all, new Set(), 0)).toThrow(/0/);
   });
 });
 

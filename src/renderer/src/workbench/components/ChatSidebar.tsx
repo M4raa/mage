@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useState } from 'react';
 import { AnimatePresence } from 'motion/react';
 import { selectAccount, useWorkbenchStore } from '../workbenchStore';
 import type { Account } from '../types';
@@ -21,8 +21,11 @@ import { isMacPlatform } from '../keybindings/platform';
 import { SidebarHeader } from './sidebar/SidebarHeader';
 import { RowBranch } from './sidebar/RowBranch';
 import { SidebarRowItem, type RowFold } from './sidebar/SidebarRowItem';
-import { ArchivedSection, FlatGroup, LooseCard, NeedsTray, PROJECTS_COLLAPSED_LIMIT, ProjectEndDropZone, ProjectGroupView, RowList, SectionLabel } from './sidebar/SidebarGroups';
-import { useSidebarModel } from './sidebar/useSidebarModel';
+import { ArchivedSection, FlatGroup, LooseCard, NeedsTray, ProjectGroupView } from './sidebar/SidebarGroups';
+import { useSidebarModel, type SidebarView } from './sidebar/useSidebarModel';
+import { QuickProjects } from './sidebar/QuickProjects';
+import { SidebarPager, useSidebarPages } from './sidebar/SidebarPaging';
+import { buildSidebarBlocks, locateEntry, type BlockSource, type EntryLocation } from '../sidebarPages';
 import { DIALOG_DANGER_TONE_CLASS } from './dialogSkin';
 
 // Estado del menu contextual abierto (posicion + conversacion objetivo).
@@ -71,11 +74,13 @@ export function ChatSidebar(): React.JSX.Element {
   const setFilter = useWorkbenchStore((s) => s.setSidebarFilter);
   const view = useSidebarModel(filter);
   const locatedTabId = useWorkbenchStore((s) => s.locatedTabId);
-  const holdsLocated = useCallback(
-    (row: SidebarRow): boolean => locatedTabId !== null && rowHoldsTab(row, locatedTabId, view.groups.childrenOf, sessionIdByChat),
-    [locatedTabId, view.groups.childrenOf, sessionIdByChat],
-  );
-  const holdsLocatedGroup = useCallback((group: { readonly rows: readonly SidebarRow[] }): boolean => group.rows.some(holdsLocated), [holdsLocated]);
+  const [focusedProjectKey, setFocusedProjectKey] = useState<string | null>(null);
+  const [archivedOpen, setArchivedOpen] = useState(false);
+  const sources = useSidebarSources(view, { collapsedKeys, collapsedBranchIds, archivedOpen, focusedProjectKey, sessionIdByChat });
+  const activeTabId = useWorkbenchStore((s) => s.activeTabId);
+  const targetTabId = locatedTabId ?? activeTabId;
+  const target = useTargetLocation(sources, targetTabId, view.groups.childrenOf, sessionIdByChat);
+  const paging = useSidebarPages(useMemo(() => sources.map((s) => s.block), [sources]), target, `${locatedTabId ?? ''}|${activeTabId ?? ''}|${filter.scope}|${filter.query}|${focusedProjectKey ?? ''}`);
   const [menu, setMenu] = useState<MenuState | null>(null);
   const [editingProject, setEditingProject] = useState<ChatProject | 'new' | null>(null);
   // Un proyecto nuevo queda guardado arriba al aparecer; en un perfil sin `projectOrder` se guarda una vez el
@@ -85,8 +90,9 @@ export function ChatSidebar(): React.JSX.Element {
   useEffect(() => {
     if (projectKeys.length > 0) ensureProjectOrder(projectKeys.split('\n'));
   }, [projectKeys, ensureProjectOrder]);
-  // «Localizar»: lo que esconde la conversación pedida (filtro, tarjeta plegada, subsesiones plegadas) se abre; el tope de
-  // filas y las archivadas lo abren sus listas, y la fila se trae a la vista ella misma. Sin fila, no hay nada que localizar.
+  // «Localizar»: lo que esconde la conversación pedida (filtro, proyecto enfocado, tarjeta plegada, subsesiones plegadas,
+  // archivadas plegadas) se abre; la página pasa a la que la contiene y la fila se trae a la vista ella misma. Sin fila,
+  // no hay nada que localizar.
   const { groups: viewGroups, archived: viewArchived, filterActive } = view;
   useEffect(() => {
     if (locatedTabId === null) return;
@@ -96,9 +102,11 @@ export function ChatSidebar(): React.JSX.Element {
       else useWorkbenchStore.setState({ locatedTabId: null });
       return;
     }
+    if (focusedProjectKey !== null && plan.projectKey !== focusedProjectKey) setFocusedProjectKey(null);
+    if (plan.area === 'archived') setArchivedOpen(true);
     if (plan.projectKey !== null && collapsedKeys.has(plan.projectKey)) toggleProjectCollapsed(plan.projectKey);
     for (const id of plan.coveringIds) if (collapsedBranchIds.has(id)) toggleBranchCollapsed(id);
-  }, [locatedTabId, viewGroups, viewArchived, filterActive, sessionIdByChat, collapsedKeys, collapsedBranchIds, setFilter, toggleProjectCollapsed, toggleBranchCollapsed]);
+  }, [locatedTabId, viewGroups, viewArchived, filterActive, focusedProjectKey, sessionIdByChat, collapsedKeys, collapsedBranchIds, setFilter, toggleProjectCollapsed, toggleBranchCollapsed]);
 
   if (account === undefined) {
     return (
@@ -165,15 +173,63 @@ export function ChatSidebar(): React.JSX.Element {
     );
   };
   const { groups } = view;
-  const shownProjects = groups.projects;
-  const isEmpty = groups.pinned.length + groups.unassigned.length === 0 && groups.projects.every((group) => group.rows.length === 0);
-  // El editor de proyecto: el de uno nuevo va arriba de la zona con scroll (se enfoca y se trae a la vista aunque la
-  // lista esté desplazada) y el de uno existente, en su sitio dentro de Proyectos.
+  // El editor de proyecto (nuevo o existente) va encima de la lista, fuera de las páginas: se enfoca y se ve sea cual sea
+  // la página; la lista se encoge lo que él ocupa.
   const renderProjectEditor = (project: ChatProject | null): React.ReactNode => (
     <ProjectEditor project={project} onSave={async (saved) => { await actions.saveChatProject(saved); setEditingProject(null); }} onCancel={() => setEditingProject(null)} />
   );
   const menuSessionId = menu?.target.sessionId ?? '';
   const trayShortcut = nextNeedingShortcut(keybindingOverrides, isMacPlatform());
+  const sourceByKey = new Map(sources.map((source) => [source.block.key, source]));
+  const lastProjectKey = groups.projects.at(-1)?.key;
+  const renderProject = (source: BlockSource, rows: readonly SidebarRow[]): React.ReactNode => {
+    const group = source.group;
+    if (group === undefined) return null;
+    const { project } = group;
+    const at = groups.projects.indexOf(group);
+    const focused = focusedProjectKey === group.key;
+    return (
+      <ProjectGroupView
+        group={group}
+        rows={rows}
+        last={group.key === lastProjectKey}
+        neighbors={{ prev: groups.projects[at - 1]?.key ?? null, next: groups.projects[at + 1]?.key ?? null, afterNext: groups.projects[at + 2]?.key ?? null }}
+        renderRow={renderRow}
+        glyphOf={view.glyphOf}
+        descendantGlyphsOf={view.descendantGlyphsOf}
+        forceOpen={view.filterActive || focused}
+        collapsed={collapsedKeys.has(group.key)}
+        onToggleCollapsed={() => (focused ? setFocusedProjectKey(null) : actions.toggleProjectCollapsed(group.key))}
+        count={view.projectCounts.get(group.key) ?? 0}
+        emptyHint={t('sidebar.projects.empty')}
+        onMove={actions.moveProject}
+        onCreate={() => void actions.createConversation(newConversationInProject(project))}
+        onEdit={() => setEditingProject(project)}
+        onRemove={() => actions.deleteChatProject(project.id)}
+        pinned={pinnedProjectIds.includes(project.id)}
+        onTogglePinned={() => actions.togglePinnedProject(project.id)}
+      />
+    );
+  };
+  // Un trozo de la página: las filas de un bloque que caen en ella, con su cabecera (repetida si viene de la anterior).
+  const renderSegment = (blockKey: string, from: number, to: number): React.ReactNode => {
+    const source = sourceByKey.get(blockKey);
+    if (source === undefined) return null;
+    const rows = source.rows.slice(from, to);
+    const total = source.rows.length;
+    switch (source.block.kind) {
+      case 'tray':
+        return <NeedsTray rows={rows} total={total} renderRow={renderTrayRow} shortcut={trayShortcut} />;
+      case 'pinned':
+        return <FlatGroup title={t('sidebar.pinned.title')} rows={rows} total={total} renderRow={renderRow} />;
+      case 'project':
+        return renderProject(source, rows);
+      case 'loose':
+        return <LooseCard title={t('sidebar.unassigned.title')} newLabel={t('sidebar.unassigned.newIn')} rows={rows} total={total} renderRow={renderRow} onCreate={() => void actions.createConversation({ scratch: true })} />;
+      case 'archived':
+        return <ArchivedSection rows={rows} total={total} renderRow={renderRow} open={source.block.open} onToggle={() => setArchivedOpen(!archivedOpen)} />;
+    }
+  };
 
   return (
     // Sin ancho ni borde propios (el ancho lo fija la zona del dock por una variable CSS y el borde ya lo pinta
@@ -196,59 +252,27 @@ export function ChatSidebar(): React.JSX.Element {
       {/* Cuenta sin login válido: iniciar sesión otra vez (Claude) y, si no es la principal, eliminarla. */}
       <OrphanBanner key={account.id} account={account} onDelete={actions.deleteAccount} />
 
-      {/* La única zona con scroll: la cabecera de arriba (botones, buscador y filtros) queda fija. */}
-      <div data-sidebar-list="true" className="flex min-h-0 flex-1 flex-col gap-[6px] overflow-y-auto p-[2px_6px_8px] text-ui-base">
-        {editingProject === 'new' && renderProjectEditor(null)}
-        {!view.filterActive && view.tray.length > 0 && <NeedsTray rows={view.tray} renderRow={renderTrayRow} shortcut={trayShortcut} />}
-        {isEmpty && projects.length === 0 && !view.contentSearching && (
+      <QuickProjects
+        quick={view.quickProjects}
+        all={view.allProjects}
+        counts={view.projectCounts}
+        pinnedIds={pinnedProjectIds}
+        focusedKey={focusedProjectKey}
+        onToggleFocus={(key) => setFocusedProjectKey(focusedProjectKey === key ? null : key)}
+      />
+      {editingProject !== null && <div className="flex-none pt-[6px]">{renderProjectEditor(editingProject === 'new' ? null : editingProject)}</div>}
+
+      {/* La lista ocupa todo el alto que queda y se reparte en páginas de ese alto; el scroll solo aparece si una
+          conversación con muchas subsesiones abiertas no cabe sola en una página. */}
+      <div ref={paging.listRef} data-sidebar-list="true" className="flex min-h-0 flex-1 flex-col gap-[6px] overflow-y-auto p-[2px_6px_8px] text-ui-base">
+        {sources.length === 0 && !view.contentSearching && (
           <div data-volatile-text="true" className="p-[16px] text-ui-lg text-mg-ter">{view.filterActive ? t('sidebar.search.noMatches') : t('sidebar.shared.empty')}</div>
         )}
-        {groups.pinned.length > 0 && <FlatGroup title={t('sidebar.pinned.title')} rows={groups.pinned} renderRow={renderRow} unlimited />}
-        <div className="flex flex-col gap-[6px]">
-          {groups.projects.length > 0 && <SectionLabel text={t('sidebar.projects.title')} hint={`${groups.projects.length}`} />}
-          {editingProject !== null && editingProject !== 'new' && renderProjectEditor(editingProject)}
-          <RowList rows={shownProjects} unlimited={view.filterActive} collapsed={PROJECTS_COLLAPSED_LIMIT} holdsTarget={holdsLocatedGroup} renderRow={(group) => {
-            const { project } = group;
-            const at = shownProjects.indexOf(group);
-            return (
-              <ProjectGroupView
-                key={group.key}
-                group={group}
-                neighbors={{ prev: shownProjects[at - 1]?.key ?? null, next: shownProjects[at + 1]?.key ?? null, afterNext: shownProjects[at + 2]?.key ?? null }}
-                renderRow={renderRow}
-                holdsTarget={holdsLocated}
-                glyphOf={view.glyphOf}
-                descendantGlyphsOf={view.descendantGlyphsOf}
-                unlimited={view.filterActive}
-                forceOpen={view.filterActive}
-                collapsed={collapsedKeys.has(group.key)}
-                onToggleCollapsed={() => actions.toggleProjectCollapsed(group.key)}
-                count={view.projectCounts.get(group.key) ?? 0}
-                emptyHint={t('sidebar.projects.empty')}
-                onMove={actions.moveProject}
-                onCreate={() => void actions.createConversation(newConversationInProject(project))}
-                onEdit={() => setEditingProject(project)}
-                onRemove={() => actions.deleteChatProject(project.id)}
-                pinned={pinnedProjectIds.includes(project.id)}
-                onTogglePinned={() => actions.togglePinnedProject(project.id)}
-              />
-            );
-          }} />
-          {!view.filterActive && shownProjects.length > 0 && <ProjectEndDropZone onMove={actions.moveProject} />}
-        </div>
-        {groups.unassigned.length > 0 && (
-          <LooseCard
-            title={t('sidebar.unassigned.title')}
-            newLabel={t('sidebar.unassigned.newIn')}
-            rows={groups.unassigned}
-            renderRow={renderRow}
-            holdsTarget={holdsLocated}
-            unlimited={view.filterActive}
-            onCreate={() => void actions.createConversation({ scratch: true })}
-          />
-        )}
-        {view.archived.length > 0 && <ArchivedSection rows={view.archived} renderRow={renderRow} holdsTarget={holdsLocated} forceOpen={view.filterActive} />}
+        {paging.page.map((segment) => (
+          <Fragment key={`${segment.blockKey}:${segment.from}`}>{renderSegment(segment.blockKey, segment.from, segment.to)}</Fragment>
+        ))}
       </div>
+      <SidebarPager index={paging.index} total={paging.total} onGo={paging.goTo} />
 
       <AnimatePresence>
         {menu !== null && (
@@ -309,6 +333,54 @@ export function ChatSidebar(): React.JSX.Element {
       </AnimatePresence>
     </div>
   );
+}
+
+interface SourcesState {
+  readonly collapsedKeys: ReadonlySet<string>;
+  readonly collapsedBranchIds: ReadonlySet<string>;
+  readonly archivedOpen: boolean;
+  readonly focusedProjectKey: string | null;
+  readonly sessionIdByChat: Readonly<Record<string, string>>;
+}
+
+// Los bloques del lateral (con sus filas) que se reparten en páginas; se rehacen solo cuando cambia lo que los forma.
+function useSidebarSources(view: SidebarView, state: SourcesState): readonly BlockSource[] {
+  const { groups, tray, archived, filterActive, contentSnippetOf } = view;
+  const { collapsedKeys, collapsedBranchIds, archivedOpen, focusedProjectKey, sessionIdByChat } = state;
+  return useMemo(
+    () => buildSidebarBlocks({
+      groups,
+      tray,
+      archived,
+      filterActive,
+      collapsedProjectKeys: collapsedKeys,
+      collapsedBranchIds,
+      archivedOpen,
+      focusedProjectKey,
+      sessionIdByChat,
+      hasSnippet: (row) => contentSnippetOf(row) !== undefined,
+    }),
+    [groups, tray, archived, filterActive, contentSnippetOf, collapsedKeys, collapsedBranchIds, archivedOpen, focusedProjectKey, sessionIdByChat],
+  );
+}
+
+// Dónde cae la conversación `tabId` (la activa o la que se pidió localizar): su entrada, o la cabecera de su proyecto
+// plegado. Una pasada sobre los bloques.
+function useTargetLocation(
+  sources: readonly BlockSource[],
+  tabId: string | null,
+  childrenOf: ReadonlyMap<string, readonly SidebarRow[]>,
+  sessionIdByChat: Readonly<Record<string, string>>,
+): EntryLocation | null {
+  return useMemo(() => {
+    if (tabId === null) return null;
+    const holds = (row: SidebarRow | undefined): boolean => row !== undefined && rowHoldsTab(row, tabId, childrenOf, sessionIdByChat);
+    const byKey = new Map(sources.map((source) => [source.block.key, source.rows]));
+    return locateEntry(sources.map((source) => source.block), (key, index) => {
+      const rows = byKey.get(key) ?? [];
+      return index === null ? rows.some(holds) : holds(rows[index]);
+    });
+  }, [sources, tabId, childrenOf, sessionIdByChat]);
 }
 
 // Las acciones del store que usa el lateral, agrupadas (selectores estables: las funciones del store no cambian).

@@ -2854,6 +2854,10 @@ export interface MessageValues {
   readonly "sidebar.orphan.login": never;
   readonly "sidebar.orphan.message": never;
   readonly "sidebar.orphan.refreshFailed": never;
+  readonly "sidebar.pager.aria": never;
+  readonly "sidebar.pager.next": never;
+  readonly "sidebar.pager.position": { readonly "page": string | number; readonly "total": string | number };
+  readonly "sidebar.pager.previous": never;
   readonly "sidebar.pinned.title": never;
   readonly "sidebar.project.pinned": never;
   readonly "sidebar.project.reorderHint": never;
@@ -2874,6 +2878,10 @@ export interface MessageValues {
   readonly "sidebar.projects.remove": never;
   readonly "sidebar.projects.removeAria": { readonly "name": string | number };
   readonly "sidebar.projects.title": never;
+  readonly "sidebar.quickProjects.aria": never;
+  readonly "sidebar.quickProjects.focusAria": { readonly "name": string | number };
+  readonly "sidebar.quickProjects.seeAll": never;
+  readonly "sidebar.quickProjects.seeLess": never;
   readonly "sidebar.recent.title": never;
   readonly "sidebar.row.collapseChildren": never;
   readonly "sidebar.row.expandChildren": never;
@@ -2894,9 +2902,6 @@ export interface MessageValues {
   readonly "sidebar.section.new": never;
   readonly "sidebar.section.newAria": never;
   readonly "sidebar.section.newTip": never;
-  readonly "sidebar.section.remaining": { readonly "count": string | number };
-  readonly "sidebar.section.showLess": never;
-  readonly "sidebar.section.showMore": { readonly "count": string | number };
   readonly "sidebar.shared.empty": never;
   readonly "sidebar.shared.title": never;
   readonly "sidebar.tab.permissionBadge": never;

@@ -1,75 +1,37 @@
 import { useLocalPopover } from '../../localPopovers';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Icon } from '../Icon';
 import { RotatingChevron } from '../AnimatedIcon';
-import { useWorkbenchStore } from '../../workbenchStore';
 import { projectSummary, type ProjectGroup, type RowGlyph, type SidebarRow } from '../../sidebarModel';
+import { SIDEBAR_METRICS } from '../../sidebarPages';
 import { useT } from '../../../i18n/uiLanguage';
 
-// Número de conversaciones visibles por grupo antes de «mostrar más» y tamaño del incremento de cada pulsación:
-// se revela de 10 en 10, no todo de golpe.
-export const COLLAPSED_LIMIT = 5;
-export const REVEAL_STEP = 10;
-// Proyectos visibles antes de «mostrar más»: por fecha, el último tocado primero.
-export const PROJECTS_COLLAPSED_LIMIT = 10;
+// Los altos de cabeceras, etiquetas y filas salen de `SIDEBAR_METRICS`: con ellos se reparte la lista en páginas, y una
+// clase que los cambiara sin tocar las métricas descuadraría el reparto.
+const HEADER_STYLE = { height: SIDEBAR_METRICS.headerPx } as const;
+const ROW_STYLE = { height: SIDEBAR_METRICS.rowPx } as const;
 
 export function SectionLabel({ text, hint }: { readonly text: string; readonly hint?: string }): React.JSX.Element {
   return (
-    <div className="flex items-center gap-[6px] p-[10px_6px_4px] text-ui-sm font-medium text-mg-ter">
+    <div style={HEADER_STYLE} className="flex flex-none items-end gap-[6px] px-[6px] pb-[4px] text-ui-sm font-medium text-mg-ter">
       {text}
       {hint !== undefined && <span className="ml-auto truncate font-normal text-mg-muted">{hint}</span>}
     </div>
   );
 }
 
-interface RowListProps<T = SidebarRow> {
-  readonly rows: readonly T[];
-  readonly renderRow: (row: T) => React.ReactNode;
-  // Sin tope: con un filtro o una búsqueda activos (la lista ya viene reducida) o en las fijadas.
-  readonly unlimited: boolean;
-  // Cuántas se ven plegada (5 conversaciones por grupo; 10 proyectos).
-  readonly collapsed?: number;
-  // Con una conversación por localizar: ¿la contiene esta fila? Si queda fuera del tope, se amplía hasta mostrarla.
-  readonly holdsTarget?: (row: T) => boolean;
+// Las filas de un trozo de página (ya recortadas) y cómo se pinta cada una.
+interface SegmentRowsProps {
+  readonly rows: readonly SidebarRow[];
+  readonly renderRow: (row: SidebarRow) => React.ReactNode;
 }
 
-// Filas con el tope (5 por defecto) y «Mostrar N más» de 10 en 10. Sirve también para la lista de proyectos.
-export function RowList<T>({ rows, renderRow, unlimited, collapsed = COLLAPSED_LIMIT, holdsTarget }: RowListProps<T>): React.JSX.Element {
-  const t = useT();
-  const [limit, setLimit] = useState(collapsed);
-  const located = useWorkbenchStore((s) => s.locatedTabId);
-  useEffect(() => {
-    if (located === null || holdsTarget === undefined) return;
-    const at = rows.findIndex(holdsTarget);
-    if (at >= limit) setLimit(at + 1);
-  }, [located, holdsTarget, rows, limit]);
-  const visible = unlimited ? rows : rows.slice(0, limit);
-  const hidden = rows.length - visible.length;
-  const moreClass = 'mx-[2px] mt-[2px] rounded-mg-ctl p-[4px_9px] text-left text-ui-md text-mg-icon transition-colors duration-90 ease-out hover:bg-mg-hover hover:text-mg-body';
-  return (
-    <>
-      {visible.map((row) => renderRow(row))}
-      {/* data-volatile-text: «Mostrar N más» depende del historial REAL; verify:gui --dump-dom-text no lo vuelca */}
-      {!unlimited && hidden > 0 && (
-        <button onClick={() => setLimit((current) => current + REVEAL_STEP)} data-volatile-text="true" className={moreClass}>
-          {t('sidebar.section.showMore', { count: Math.min(hidden, REVEAL_STEP) })} <span className="text-mg-muted">{t('sidebar.section.remaining', { count: hidden })}</span>
-        </button>
-      )}
-      {!unlimited && limit > collapsed && (
-        <button onClick={() => setLimit(collapsed)} data-volatile-text="true" className={moreClass}>
-          {t('sidebar.section.showLess')}
-        </button>
-      )}
-    </>
-  );
-}
-
-// Grupo plano de las Fijadas (sin tope).
-export function FlatGroup({ title, rows, renderRow, unlimited }: RowListProps & { readonly title: string }): React.JSX.Element {
+// Grupo plano de las Fijadas; `total` es el de la sección entera, no el de la página.
+export function FlatGroup({ title, rows, renderRow, total }: SegmentRowsProps & { readonly title: string; readonly total: number }): React.JSX.Element {
   return (
     <section data-sidebar-group="pinned" className="flex flex-col gap-px">
-      <SectionLabel text={title} hint={`${rows.length}`} />
-      <RowList rows={rows} renderRow={renderRow} unlimited={unlimited} />
+      <SectionLabel text={title} hint={`${total}`} />
+      {rows.map((row) => renderRow(row))}
     </section>
   );
 }
@@ -77,7 +39,7 @@ export function FlatGroup({ title, rows, renderRow, unlimited }: RowListProps & 
 // Tarjeta del lateral: borde redondeado sobre el fondo del panel; su cabecera es la primera fila y el cuerpo, con las
 // conversaciones sangradas, va separado por una línea. El de «Sin proyecto» es discontinuo.
 const CARD_CLASS = 'flex flex-col rounded-mg-card border border-mg-border-subtle bg-mg-panel';
-const CARD_BODY_CLASS = 'flex flex-col gap-px border-t border-mg-border-subtle p-[4px_4px_6px_14px]';
+const CARD_BODY_CLASS = 'flex flex-col gap-px border-t border-mg-border-subtle p-[4px_4px_4px_14px]';
 const CARD_ICON_BUTTON_CLASS = 'grid h-[20px] w-[20px] flex-none place-items-center rounded-[4px] text-mg-icon hover:bg-mg-sel hover:text-mg-sel-ink';
 
 // «＋» de una tarjeta: siempre visible, junto al contador.
@@ -91,20 +53,21 @@ function NewInButton({ label, onClick }: { readonly label: string; readonly onCl
 
 // «Sin proyecto»: tarjeta discontinua tras los proyectos, no plegable. Su «＋» abre una conversación en una carpeta
 // temporal.
-export function LooseCard({ title, newLabel, rows, renderRow, unlimited, holdsTarget, onCreate }: RowListProps & {
+export function LooseCard({ title, newLabel, rows, renderRow, total, onCreate }: SegmentRowsProps & {
   readonly title: string;
   readonly newLabel: string;
+  readonly total: number;
   readonly onCreate: () => void;
 }): React.JSX.Element {
   return (
     <section data-sidebar-group="unassigned" className={`${CARD_CLASS} border-dashed`}>
-      <div className="flex h-[30px] items-center gap-[2px] pr-[4px]">
+      <div style={HEADER_STYLE} className="flex flex-none items-center gap-[2px] pr-[4px]">
         <span className="min-w-0 flex-1 truncate p-[0_8px] font-semibold text-mg-ter">{title}</span>
-        <span data-project-count={rows.length} className="flex-none pr-[4px] text-ui-sm font-normal text-mg-muted">{rows.length}</span>
+        <span data-project-count={total} className="flex-none pr-[4px] text-ui-sm font-normal text-mg-muted">{total}</span>
         <NewInButton label={newLabel} onClick={onCreate} />
       </div>
       <div className={CARD_BODY_CLASS}>
-        <RowList rows={rows} renderRow={renderRow} unlimited={unlimited} {...(holdsTarget === undefined ? {} : { holdsTarget })} />
+        {rows.map((row) => renderRow(row))}
       </div>
     </section>
   );
@@ -113,15 +76,16 @@ export function LooseCard({ title, newLabel, rows, renderRow, unlimited, holdsTa
 // Bandeja «Te necesitan»: arriba del todo, las conversaciones que piden permiso o esperan tu turno, vengan del
 // proyecto que vengan (aunque su tarjeta esté plegada). Con el atajo de «siguiente» a la derecha, el que resuelve
 // el catálogo (puede estar reasignado), o sin él si se quitó.
-export function NeedsTray({ rows, renderRow, shortcut }: Pick<RowListProps, 'rows' | 'renderRow'> & {
+export function NeedsTray({ rows, renderRow, total, shortcut }: SegmentRowsProps & {
+  readonly total: number;
   readonly shortcut: string | null;
 }): React.JSX.Element {
   const t = useT();
   return (
     <section data-sidebar-group="needs" className="flex flex-col gap-px">
-      <div className="flex items-center gap-[6px] p-[10px_6px_4px] text-ui-sm font-medium text-mg-ter">
+      <div style={HEADER_STYLE} className="flex flex-none items-end gap-[6px] px-[6px] pb-[4px] text-ui-sm font-medium text-mg-ter">
         {t('sidebar.tray.title')}
-        <span data-tray-count={rows.length} className="font-normal text-mg-muted">{rows.length}</span>
+        <span data-tray-count={total} className="font-normal text-mg-muted">{total}</span>
         {shortcut !== null && <kbd data-tip={t('menu.action.conversationNextNeeding')} className="ml-auto font-mono text-ui-xs font-normal text-mg-muted">{shortcut}</kbd>}
       </div>
       <div className="flex flex-col gap-px rounded-mg-card border border-mg-warn-border/30 bg-mg-warn-bg/40 p-[4px]">
@@ -131,42 +95,42 @@ export function NeedsTray({ rows, renderRow, shortcut }: Pick<RowListProps, 'row
   );
 }
 
-// Archivadas: sección al final de la lista, plegada por defecto (el plegado no se guarda). Con una búsqueda activa
-// se abre sola: lo que encuentra no puede quedar escondido.
-export function ArchivedSection({ rows, renderRow, forceOpen, holdsTarget }: Pick<RowListProps, 'rows' | 'renderRow' | 'holdsTarget'> & {
-  readonly forceOpen: boolean;
+// Archivadas: sección al final de la lista, plegada por defecto (el plegado lo lleva el lateral y no se guarda). Con una
+// búsqueda activa se abre sola: lo que encuentra no puede quedar escondido.
+export function ArchivedSection({ rows, renderRow, total, open, onToggle }: SegmentRowsProps & {
+  readonly total: number;
+  readonly open: boolean;
+  readonly onToggle: () => void;
 }): React.JSX.Element {
   const t = useT();
-  const [override, setOverride] = useState(false);
-  const located = useWorkbenchStore((s) => s.locatedTabId);
-  useEffect(() => {
-    if (located !== null && holdsTarget !== undefined && rows.some(holdsTarget)) setOverride(true);
-  }, [located, holdsTarget, rows]);
-  const open = forceOpen || override;
   return (
     <section data-sidebar-group="archived" className="flex flex-col gap-px">
       <button
         data-archived-toggle={open ? 'open' : 'closed'}
         aria-expanded={open}
-        onClick={() => setOverride(!open)}
-        className="flex h-[26px] items-center gap-[6px] rounded-mg-ctl p-[0_6px] text-left text-ui-sm font-medium text-mg-ter hover:bg-mg-hover"
+        onClick={onToggle}
+        style={HEADER_STYLE}
+        className="flex flex-none items-center gap-[6px] rounded-mg-ctl p-[0_6px] text-left text-ui-sm font-medium text-mg-ter hover:bg-mg-hover"
       >
         <span aria-hidden="true" className="text-mg-icon"><RotatingChevron open={open} size={12} /></span>
         {t('sidebar.archived.title')}
-        <span className="ml-auto font-normal text-mg-muted">{rows.length}</span>
+        <span className="ml-auto font-normal text-mg-muted">{total}</span>
       </button>
-      {open && <RowList rows={rows} renderRow={renderRow} unlimited={forceOpen} {...(holdsTarget === undefined ? {} : { holdsTarget })} />}
+      {open && rows.map((row) => renderRow(row))}
     </section>
   );
 }
 
 export interface ProjectGroupViewProps {
   readonly group: ProjectGroup;
+  // Las filas del proyecto que caen en esta página.
+  readonly rows: readonly SidebarRow[];
+  // Última tarjeta de proyectos: lleva la zona donde soltar un proyecto para dejarlo el último.
+  readonly last: boolean;
   readonly renderRow: (row: SidebarRow) => React.ReactNode;
   readonly glyphOf: (row: SidebarRow) => RowGlyph;
   readonly descendantGlyphsOf: (row: SidebarRow) => readonly RowGlyph[];
-  readonly unlimited: boolean;
-  // Con un filtro activo se enseñan todos desplegados, sin tocar lo que plegó el usuario.
+  // Con un filtro activo o el proyecto enfocado se enseñan todos desplegados, sin tocar lo que plegó el usuario.
   readonly forceOpen: boolean;
   // Plegada por el usuario (se guarda en los ajustes) y cómo se pliega o despliega.
   readonly collapsed: boolean;
@@ -182,10 +146,8 @@ export interface ProjectGroupViewProps {
   readonly onTogglePinned: () => void;
   // Reordena: `key` se coloca justo ANTES de `beforeKey` (null = al final).
   readonly onMove: (key: string, beforeKey: string | null) => void;
-  // Vecinos en la lista visible, para mover con Alt+↑/↓ (null = no hay).
+  // Vecinos en la lista de proyectos, para mover con Alt+↑/↓ (null = no hay).
   readonly neighbors: ProjectNeighbors;
-  // Con una conversación por localizar: ¿la contiene esta fila (o sus subsesiones)?
-  readonly holdsTarget?: (row: SidebarRow) => boolean;
 }
 
 export interface ProjectNeighbors {
@@ -212,16 +174,23 @@ function moveByKey(e: React.KeyboardEvent<HTMLElement>, key: string, { prev, nex
   requestAnimationFrame(() => header.focus());
 }
 
-// Zona de 8 px tras el último proyecto: soltar aquí la deja la última.
-export function ProjectEndDropZone({ onMove }: { readonly onMove: ProjectGroupViewProps['onMove'] }): React.JSX.Element {
+// Franja de 8 px bajo el último proyecto: soltar aquí lo deja el último. Va superpuesta (sin alto propio en la lista)
+// para no descuadrar el reparto en páginas.
+function ProjectEndDropZone({ onMove }: { readonly onMove: ProjectGroupViewProps['onMove'] }): React.JSX.Element {
   return (
     <div
       data-project-drop-end="true"
-      className="h-[8px]"
-      onDragOver={(e) => isProjectDrag(e) && e.preventDefault()}
+      className="absolute inset-x-0 bottom-[-7px] z-[1] h-[8px]"
+      onDragOver={(e) => {
+        if (!isProjectDrag(e)) return;
+        e.preventDefault();
+        e.stopPropagation();
+      }}
       onDrop={(e) => {
         if (!isProjectDrag(e)) return;
         e.preventDefault();
+        // Va dentro de la última tarjeta: sin parar el evento, la tarjeta lo recibiría y pondría el proyecto delante de ella.
+        e.stopPropagation();
         onMove(e.dataTransfer.getData(PROJECT_DRAG_TYPE), null);
       }}
     />
@@ -261,7 +230,7 @@ const DROP_LINE_CLASS = ' before:pointer-events-none before:absolute before:inse
 // ratón) es su primera fila y las conversaciones van dentro, sangradas. Desplegada por defecto; lo que pliega el usuario
 // se guarda en los ajustes. Con la tarjeta plegada, la cabecera resume lo urgente de lo que esconde.
 export function ProjectGroupView(props: ProjectGroupViewProps): React.JSX.Element {
-  const { group, renderRow, glyphOf, descendantGlyphsOf, unlimited, forceOpen, emptyHint, holdsTarget } = props;
+  const { group, rows, renderRow, glyphOf, descendantGlyphsOf, forceOpen, emptyHint } = props;
   const open = forceOpen || !props.collapsed;
   const summary = open ? null : projectSummary(group.rows.flatMap((row) => [glyphOf(row), ...descendantGlyphsOf(row)]));
   const drop = useProjectDropTarget(group.key, props.onMove);
@@ -275,10 +244,11 @@ export function ProjectGroupView(props: ProjectGroupViewProps): React.JSX.Elemen
       <ProjectCardHeader {...props} open={open} summary={summary} draggable={!forceOpen} />
       {open && (
         <div className={CARD_BODY_CLASS}>
-          {group.rows.length === 0 && <div data-volatile-text="true" className="p-[4px_9px] text-ui-md text-mg-muted">{emptyHint}</div>}
-          <RowList rows={group.rows} renderRow={renderRow} unlimited={unlimited} {...(holdsTarget === undefined ? {} : { holdsTarget })} />
+          {group.rows.length === 0 && <div data-volatile-text="true" style={ROW_STYLE} className="flex items-center px-[9px] text-ui-md text-mg-muted">{emptyHint}</div>}
+          {rows.map((row) => renderRow(row))}
         </div>
       )}
+      {props.last && !forceOpen && <ProjectEndDropZone onMove={props.onMove} />}
     </section>
   );
 }
@@ -320,7 +290,8 @@ function ProjectCardHeader(props: ProjectGroupViewProps & {
         e.dataTransfer.setData(PROJECT_DRAG_TYPE, group.key);
         e.dataTransfer.effectAllowed = 'move';
       }}
-      className="group/proj flex h-[30px] items-center gap-[2px] rounded-mg-card pr-[4px] hover:bg-mg-hover focus-within:bg-mg-hover"
+      style={HEADER_STYLE}
+      className="group/proj flex flex-none items-center gap-[2px] rounded-mg-card pr-[4px] hover:bg-mg-hover focus-within:bg-mg-hover"
     >
       <button
         data-project-key={group.key}
