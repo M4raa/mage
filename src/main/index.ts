@@ -128,7 +128,6 @@ import type { EffectiveSettings, InstructionsFile, OpenOutsideResult, ProjectFil
 import type { ConversationSummary, DeleteConversationParams, MigrateConversationParams, MigrateConversationResult, MigrationEstimate, MoveConversationParams, MoveConversationResult } from '@shared/conversations';
 import type { PersistedWorkspace } from '@shared/state';
 import type { AppSettings } from '@shared/settings';
-import { IMPORTED_CONTEXT_LIMITS } from '@shared/settings';
 import type { PanelLayoutState } from '@shared/panelLayout';
 import type { MenuItemConstructorOptions } from 'electron';
 import { BACKGROUND_TEST_SWITCHES, isBackgroundTestRun, placeOffscreenInactive } from './windows/backgroundTestWindow';
@@ -3131,7 +3130,7 @@ function launchSession(params: CreateSessionParams, sender: Electron.WebContents
     const task = params.provider === 'claude' || params.provider === 'codex'
       ? getTaskService().claimForLaunch({ provider: params.provider, accountDir: params.accountDir, cwd: params.cwd, resumeSessionId: params.resumeSessionId, taskId: params.taskId })
       : null;
-    const projectInstructions = [task === null ? undefined : buildTaskInstructions(task), project?.instructions.trim().slice(0, 8000), params.contextImport?.slice(0, IMPORTED_CONTEXT_LIMITS.max)]
+    const projectInstructions = [task === null ? undefined : buildTaskInstructions(task), project?.instructions.trim().slice(0, 8000)]
       .filter((text): text is string => text !== undefined && text.length > 0).join('\n\n') || undefined;
     const effectiveParams = { ...params, accountDir: configDir, projectInstructions };
     launchingTaskExtras = task === null ? [] : getTaskService().launchExtrasFor(task, params.cwd);

@@ -3,7 +3,6 @@ import {
   clampUiScale,
   DEFAULT_PERMISSION_MODES,
   IDLE_CLOSE_LIMITS,
-  IMPORTED_CONTEXT_LIMITS,
   KEEP_ALIVE_MAX_PAUSE_MAX,
   KEEP_ALIVE_MAX_PAUSE_MIN,
   KEEP_ALIVE_MIN_CONTEXT_MAX,
@@ -60,7 +59,6 @@ export type SettingsActionName =
   | 'setCloseBehavior'
   | 'setRunningTabClose'
   | 'setNewConversationFolder'
-  | 'setImportedContextMaxChars'
   | 'setBackgroundOpacity'
   | 'applyImportedTheme'
   | 'replaceImportedTheme'
@@ -341,13 +339,6 @@ export function createSettingsActions(deps: SettingsDeps): SettingsActions {
 
     setNewConversationFolder: (folder) => {
       set((s) => ({ settings: { ...s.settings, newConversationFolder: folder } }));
-      deps.persistSettings();
-    },
-
-    setImportedContextMaxChars: (chars) => {
-      // Se acota aqui y no solo en la UI: el store es el contrato, el input no es su unico llamante.
-      const clamped = Math.min(IMPORTED_CONTEXT_LIMITS.max, Math.max(IMPORTED_CONTEXT_LIMITS.min, Math.round(chars)));
-      set((s) => ({ settings: { ...s.settings, importedContextMaxChars: clamped } }));
       deps.persistSettings();
     },
 

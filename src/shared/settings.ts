@@ -115,10 +115,6 @@ export type NewConversationFolder = (typeof NEW_CONVERSATION_FOLDERS)[number];
 export const PROVIDER_FILTERS = ['all', 'claude', 'codex', 'agy', 'other'] as const;
 export type ProviderFilter = (typeof PROVIDER_FILTERS)[number];
 
-// Límites del historial importado de otro proveedor (se entrega como instrucciones de arranque, que cuentan en el
-// contexto del modelo). `max` es también el tope que main aplica a lo que le llega por IPC.
-export const IMPORTED_CONTEXT_LIMITS = { default: 24_000, min: 4_000, max: 120_000 } as const;
-
 // Minutos sin turno tras los que se suelta el proceso de una pestaña fuera de la vista; 0 = nunca.
 export const IDLE_CLOSE_LIMITS = { default: 30, min: 0, max: 1440 } as const;
 
@@ -206,8 +202,6 @@ export interface AppSettings {
   readonly runningTabClose: RunningTabCloseBehavior;
   // Carpeta de «Nuevo chat». Default 'scratch'.
   readonly newConversationFolder: NewConversationFolder;
-  // Tope (en caracteres) del historial que arranca una conversación importada de otro proveedor.
-  readonly importedContextMaxChars: number;
   // Asistente de primer arranque: version del asistente que el usuario ya COMPLETO. 0 = nunca lo vio,
   // que es el default y lo que hace que salga en la primera apertura. Es un NUMERO y no un booleano a
   // proposito: el dia que el asistente gane un paso que haya que enseñar a quien ya lo hizo, basta
@@ -369,7 +363,6 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   closeBehavior: 'ask',
   runningTabClose: 'ask',
   newConversationFolder: 'scratch',
-  importedContextMaxChars: IMPORTED_CONTEXT_LIMITS.default,
   onboardingCompletedVersion: 0,
   lastSeenReleaseNotesVersion: '',
   uiScale: 100,

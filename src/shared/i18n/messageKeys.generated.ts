@@ -108,7 +108,6 @@ export interface MessageValues {
   readonly "accounts.rail.zoneTop": never;
   readonly "accounts.switch.copy": { readonly "alias": string | number };
   readonly "accounts.switch.error": { readonly "error": string | number };
-  readonly "accounts.switch.handoff": never;
   readonly "accounts.switch.migrate": { readonly "alias": string | number };
   readonly "accounts.switch.migrating": never;
   readonly "accounts.switch.mode.cost": { readonly "tokens": string | number };
@@ -2725,10 +2724,6 @@ export interface MessageValues {
   readonly "settings.storage.closeBehavior.label": never;
   readonly "settings.storage.closeBehavior.quit": never;
   readonly "settings.storage.closeBehavior.quitHint": never;
-  readonly "settings.storage.importedContext.aria": never;
-  readonly "settings.storage.importedContext.hint": { readonly "max": string | number; readonly "min": string | number };
-  readonly "settings.storage.importedContext.label": never;
-  readonly "settings.storage.importedContext.unit": never;
   readonly "settings.storage.links.hint": never;
   readonly "settings.storage.links.toggle": never;
   readonly "settings.storage.newFolder.label": never;

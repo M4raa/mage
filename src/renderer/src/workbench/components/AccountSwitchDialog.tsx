@@ -24,7 +24,6 @@ function AccountSwitchBody({ prompt }: { readonly prompt: AccountSwitchPrompt })
   const setActiveAccount = useWorkbenchStore((s) => s.setActiveAccount);
   const continueInAccount = useWorkbenchStore((s) => s.continueInAccount);
   const createConversation = useWorkbenchStore((s) => s.createConversation);
-  const continueWithHistoryIn = useWorkbenchStore((s) => s.continueWithHistoryIn);
   const copyLightIn = useWorkbenchStore((s) => s.copyLightIn);
   const estimate = useMigrationEstimate(prompt);
   const [mode, setMode] = useState<MigrationMode>('full');
@@ -32,8 +31,7 @@ function AccountSwitchBody({ prompt }: { readonly prompt: AccountSwitchPrompt })
   const t = useT();
   const tabTitle = useWorkbenchStore((s) => s.tabs.find((tab) => tab.id === prompt.tabId)?.title);
   const title = tabTitle === undefined ? t('accounts.switch.thisConversation') : displayTitle(tabTitle, t);
-  // Entre cuentas de Claude la transcripción se mueve; con otro CLI cada uno guarda la suya, así que la
-  // conversación sigue en la destino como una nueva que arranca con su historial como contexto.
+  // Entre cuentas de Claude la transcripción se mueve; con otro CLI se traduce al formato del destino.
   const crossProvider = useWorkbenchStore((s) => ![prompt.sourceAccountId, prompt.destAccountId].every((id) => s.accounts.find((a) => a.id === id)?.providerId === 'claude'));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -55,7 +53,6 @@ function AccountSwitchBody({ prompt }: { readonly prompt: AccountSwitchPrompt })
       .catch((err: unknown) => setError(err instanceof Error ? describeError(err) : String(err)))
       .finally(() => setBusy(false));
   };
-  const handoff = (): void => run(continueWithHistoryIn);
   const migrate = (): void => run(mode === 'light' ? copyLightIn : continueInAccount);
 
   return (
@@ -107,11 +104,6 @@ function AccountSwitchBody({ prompt }: { readonly prompt: AccountSwitchPrompt })
           <DialogButton onClick={newChatInDest} disabled={busy}>
             {t('accounts.switch.newChat', { alias })}
           </DialogButton>
-          {crossProvider && (
-            <DialogButton onClick={handoff} disabled={busy} dataAttrs={{ 'data-account-switch-handoff': 'true' }}>
-              {t('accounts.switch.handoff')}
-            </DialogButton>
-          )}
           <DialogButton primary onClick={migrate} disabled={busy} dataAttrs={{ 'data-account-switch-confirm': mode }}>
             {busy ? t('accounts.switch.migrating') : t(mode === 'light' ? 'accounts.switch.copy' : 'accounts.switch.migrate', { alias })}
           </DialogButton>

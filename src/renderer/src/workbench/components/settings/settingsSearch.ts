@@ -45,7 +45,6 @@ const DETAILS: Readonly<Partial<Record<PlainKey, EntryDetails>>> = {
       'settings.storage.retention.monthHint',
     ],
   },
-  'settings.storage.importedContext.label': { detailKeys: ['settings.storage.importedContext.hint', 'settings.storage.importedContext.unit'] },
   'settings.storage.runningTabClose.label': {
     detailKeys: [
       'settings.storage.runningTabClose.ask',
@@ -117,7 +116,6 @@ export const SEARCH_ENTRIES: readonly SearchEntry[] = [
     'settings.conversations.group.start',
     'settings.storage.newFolder.label',
     'settings.storage.retention.label',
-    'settings.storage.importedContext.label',
     'settings.conversations.group.working',
     'settings.storage.runningTabClose.label',
     'settings.idleClose.label',

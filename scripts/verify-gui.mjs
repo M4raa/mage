@@ -3603,9 +3603,10 @@ const CHECKS = [
     },
   },
   {
-    // Migrar una conversación de Claude a una cuenta de otro proveedor: el diálogo dice que la original se queda y
-    // que la nueva arranca con su historial. No se pulsa nada: seguir crearía una pestaña.
-    name: 'Historial: pasar una conversación de Claude a Codex ofrece migrarla y, aparte, un handoff con su historial',
+    // Migrar una conversación de Claude a una cuenta de otro proveedor: el diálogo explica la migración entre proveedores
+    // y ofrece solo abrir un chat nuevo o migrarla (completa o como copia ligera); ya no hay «Nueva conversación con su
+    // historial». No se pulsa nada: seguir crearía una pestaña.
+    name: 'Historial: pasar una conversación de Claude a Codex ofrece migrarla, sin conversación nueva con su historial',
     async run(page, { userDataDir }) {
       const fx = seedProviderHistory({ userDataDir, repoRoot });
       try {
@@ -3624,11 +3625,12 @@ const CHECKS = [
         await note.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
         const medido = await page.evaluate(() => ({
           boton: [...document.querySelectorAll('[data-account-switch-dialog="true"] button')].map((b) => b.textContent ?? ''),
+          handoff: document.querySelectorAll('[data-account-switch-handoff]').length,
           texto: document.querySelector('[data-account-switch-note]')?.textContent ?? '',
         }));
         await page.keyboard.press('Escape');
-        const ok = medido.texto.includes(uiSegment('accounts.switch.note.crossProvider', 1)) && medido.boton.some((t) => t.startsWith(uiPrefix('accounts.switch.migrate')))
-          && medido.boton.some((t) => t === ui('accounts.switch.handoff'));
+        const ok = medido.texto.includes(uiSegment('accounts.switch.note.crossProvider', 1)) && medido.handoff === 0 && medido.boton.length === 2
+          && medido.boton.some((t) => t.startsWith(uiPrefix('accounts.switch.migrate'))) && medido.boton.some((t) => t.startsWith(uiPrefix('accounts.switch.newChat')));
         return { ok, detail: JSON.stringify(medido) };
       } finally {
         fx.cleanup();

@@ -10,7 +10,6 @@ import {
   DELEGATION_DEPTH_MIN,
   DEFAULT_PERMISSION_MODES,
   IDLE_CLOSE_LIMITS,
-  IMPORTED_CONTEXT_LIMITS,
   KEEP_ALIVE_MAX_PAUSE_MAX,
   KEEP_ALIVE_MAX_PAUSE_MIN,
   KEEP_ALIVE_MIN_CONTEXT_MAX,
@@ -170,8 +169,6 @@ const APP_SETTINGS_SCHEMA = z.object({
   runningTabClose: z.enum(RUNNING_TAB_CLOSE_BEHAVIORS).catch('ask'),
   // Carpeta de «Nuevo chat». Ausente o basura da 'scratch'.
   newConversationFolder: z.enum(NEW_CONVERSATION_FOLDERS).catch('scratch'),
-  // Ausente o basura -> el valor por defecto; el fichero es editable a mano, así que se acota aquí también.
-  importedContextMaxChars: z.number().int().min(IMPORTED_CONTEXT_LIMITS.min).max(IMPORTED_CONTEXT_LIMITS.max).catch(IMPORTED_CONTEXT_LIMITS.default),
   // Asistente de primer arranque ya completado (y con que version). Ausente o basura da 0, «no lo ha visto»: enseñarlo
   // de mas molesta, pero no enseñarlo nunca deja sin el unico sitio donde se explica como instalar el motor.
   onboardingCompletedVersion: z.number().int().min(0).catch(0),
