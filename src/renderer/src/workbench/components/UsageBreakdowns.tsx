@@ -1,5 +1,4 @@
 import { useMemo } from 'react';
-import { formatMicroUsd } from '@shared/usage';
 import type { DayKey, UsageHistory } from '@shared/usageHistory';
 import { useWorkbenchStore } from '../workbenchStore';
 import { computeAccountMetrics, type AccountMetrics, type AccountShare } from '../accountMetrics';
@@ -10,12 +9,10 @@ import type { UsageSeverity } from '../usageView';
 import { TOKEN_PARTS, budgetMeter, projectLabel, rankedRows, type RankedRow, type TokenPart, type TokenSplit } from '../usageCharts';
 import { Icon } from './Icon';
 import { useT } from '../../i18n/uiLanguage';
-import { activeFormatLocale } from '../../i18n/format';
+import { money } from './accountsUsageData';
 
 // Secciones de «Cuentas y consumo»: el presupuesto de una cuenta de API, qué consume más y en qué se
 // van los tokens (las ventanas del plan van en WindowTimeline). Solo pintan: los números salen de usageCharts.ts y accountMetrics.ts.
-
-const money = (microUsd: number): string => formatMicroUsd(microUsd, activeFormatLocale());
 
 const priceText = (t: Translate, value: number | null | undefined): string =>
   value === null || value === undefined ? t('accountsUsage.models.noPrice') : money(value);

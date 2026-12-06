@@ -14516,11 +14516,15 @@ const CHECKS = [
         medido.reparto = await reparto.locator('[data-token-part]').evaluateAll((n) => Object.fromEntries(n.map((x) => [x.getAttribute('data-token-part'), x.getAttribute('data-tokens')])));
         medido.repartoTotal = await reparto.locator('[data-token-total]').getAttribute('data-tokens').catch(() => null);
         medido.notaLibro = await vista.locator('[data-ledger-head="tokens"]').getAttribute('data-tip').catch(() => null);
-        // El dinero del libro lleva una sola regla: cuenta, «Sin atribuir» y Total con los mismos decimales.
-        const textoDeCoste = async (locator) => (await locator.locator('[data-ledger-cost]').textContent())?.trim() ?? '';
-        const costes = { cuenta: await textoDeCoste(vista.locator(`[data-ledger-row="${cssAttr(siembra.claude)}"]`)), sinAtribuir: await textoDeCoste(fila), total: await textoDeCoste(pie) };
-        const decimalesDe = (texto) => texto.match(/^\$\d+[.,](\d+)$/)?.[1]?.length ?? -1;
-        medido.dinero = { ...costes, decimales: Object.values(costes).map(decimalesDe) };
+        // El dinero del libro lleva una sola regla: dos decimales en cuenta y Total, «< $0,01» en lo que no llega a un céntimo
+        // («Sin atribuir»), y el importe exacto en la ayuda de cada celda. Se normaliza la coma a punto: la regla no depende del idioma.
+        const celdaDeCoste = async (locator) => {
+          const celda = locator.locator('[data-ledger-cost]');
+          const normal = (texto) => (texto ?? '').replace(/\s+/g, ' ').trim().replace(',', '.');
+          return { texto: normal(await celda.textContent()), exacto: normal(await celda.getAttribute('data-tip')) };
+        };
+        const costes = { cuenta: await celdaDeCoste(vista.locator(`[data-ledger-row="${cssAttr(siembra.claude)}"]`)), sinAtribuir: await celdaDeCoste(fila), total: await celdaDeCoste(pie) };
+        medido.dinero = costes;
         await vista.screenshot({ path: path.join(runDir, 'cuentas-sin-atribuir.png') });
         await reparto.scrollIntoViewIfNeeded().catch(() => undefined);
         await vista.screenshot({ path: path.join(runDir, 'cuentas-todas-desglose.png') });
@@ -14549,7 +14553,7 @@ const CHECKS = [
           && igual(medido.reparto, { input: '1100', output: '2200', cacheRead: '7600', cacheWrite: '50' }) && medido.repartoTotal === '10950'
           && medido.notaLibro === nota && medido.notaKpi === nota && medido.repartoJuntoALaKpi === 1 && medido.repartoCuenta === '10000'
           && medido.etiquetas === 5 && medido.etiquetasRecortadas === 0
-          && medido.dinero.decimales[0] >= 2 && medido.dinero.decimales.every((n) => n === medido.dinero.decimales[0])
+          && igual(medido.dinero, { cuenta: { texto: '$0.05', exacto: '$0.0454' }, sinAtribuir: { texto: '< $0.01', exacto: '$0.002385' }, total: { texto: '$0.05', exacto: '$0.047785' } })
           && medido.sinNadie.filas === 0 && medido.sinNadie.total === '10000';
         return { ok, detail: JSON.stringify(medido) };
       } finally {
