@@ -2396,10 +2396,6 @@ const CHECKS = [
       const overlay = page.locator('[data-onboarding="overlay"]');
       await overlay.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
       try {
-        // El asistente se reabre en el paso donde se terminó (otra comprobación lo acaba en el último): se vuelve al
-        // primero, el del motor, con «Atrás».
-        const atras = overlay.getByRole('button', { name: ui('dialogs.onboarding.back'), exact: true });
-        while (await atras.count() === 1) await atras.click();
         const disparador = overlay.getByRole('button', { name: ui('dialogs.onboarding.defaultProvider'), exact: true });
         const medido = { nativos: await overlay.locator('select').count(), disparadores: await disparador.count() };
         if (medido.disparadores !== 1) return { ok: false, detail: JSON.stringify(medido) };
@@ -2433,6 +2429,57 @@ const CHECKS = [
           state.setOnboardingCompleted(true);
         }, inicial);
         await overlay.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+      }
+    },
+  },
+  {
+    // El asistente se reabre SIEMPRE en su primer paso, lo hubieran dejado donde lo hubieran dejado: ni el paso en que se
+    // terminó ni el que se dejó al saltarlo se recuerdan. Se lleva al último paso, se termina, y se reabre por las dos
+    // vías que hay (el ajuste, y «Volver a verlo» de Acerca de), midiendo el título y el estado del motor, que son los del
+    // primer paso. Deja el asistente completado.
+    name: 'Asistente: se reabre en el primer paso, por el ajuste y por «Volver a verlo»',
+    async run(page) {
+      const overlay = page.locator('[data-onboarding="overlay"]');
+      const siguiente = overlay.locator('[data-onboarding="next"]');
+      const enPrimerPaso = () => page.evaluate(() => ({
+        titulo: document.querySelector('#onboarding-title')?.textContent?.trim() ?? null,
+        motor: document.querySelectorAll('[data-onboarding="engine-status"]').length,
+        atajos: document.querySelectorAll('[data-onboarding="shortcuts"]').length,
+      }));
+      const llevarAlUltimoYTerminar = async () => {
+        // Avanza solo mientras no esté en el último: un asistente que se reabriera ya en él no debe acabar aquí sin medirse.
+        for (let pasos = 0; pasos < ONBOARDING_STEP_COUNT - 1 && (await page.locator('[data-onboarding="shortcuts"]').count()) === 0; pasos++) {
+          await siguiente.click();
+        }
+        await page.locator('[data-onboarding="shortcuts"]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        await overlay.locator('[data-onboarding="skip"]').click();
+        await overlay.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+      };
+      const medido = {};
+      try {
+        await page.evaluate(() => window.__mageDev.store.getState().setOnboardingCompleted(false));
+        await overlay.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        await llevarAlUltimoYTerminar();
+
+        await page.evaluate(() => window.__mageDev.store.getState().setOnboardingCompleted(false));
+        await overlay.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        medido.porElAjuste = await enPrimerPaso();
+        await llevarAlUltimoYTerminar();
+
+        await openSettingsDialog(page);
+        await openSection(page, uiRegExp('settings.sections.about.nav'));
+        await page.locator('[data-about="reopen-onboarding"]').click();
+        await overlay.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        medido.porAcercaDe = await enPrimerPaso();
+        await overlay.locator('[data-onboarding="skip"]').click();
+        await overlay.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+        medido.dialogosAlCerrar = await closeDialog(page);
+        const tituloEsperado = ui('dialogs.onboarding.stepEngine');
+        const esPrimero = (paso) => paso.titulo === tituloEsperado && paso.motor === 1 && paso.atajos === 0;
+        const ok = esPrimero(medido.porElAjuste) && esPrimero(medido.porAcercaDe) && medido.dialogosAlCerrar === 0;
+        return { ok, detail: JSON.stringify({ ...medido, tituloEsperado }) };
+      } finally {
+        await page.evaluate(() => window.__mageDev.store.getState().setOnboardingCompleted(true));
       }
     },
   },
@@ -19651,6 +19698,7 @@ async function closeReleaseNotesTab(page) {
 const EXTERNAL_LINK_PROBE_URL = 'http://127.0.0.1:9/vg-enlace';
 // Lo que se deja a Electron para crear la ventana del `window.open` antes de contar.
 const EXTERNAL_LINK_WAIT_MS = 1500;
+const ONBOARDING_STEP_COUNT = 3; // motor, aspecto y atajos
 
 // Todas las paginas que ve CDP ahora mismo.
 function allPages(page) {
