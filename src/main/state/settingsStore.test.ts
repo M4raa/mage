@@ -521,6 +521,19 @@ describe('SettingsStore.load', () => {
     expect(store.load().keybindingOverrides).toEqual([override]);
   });
 
+  it('load_keybindingOverrideSinCombinacion_seConservaComoNullJuntoALosDeTexto', () => {
+    // `keys: null` es «sin combinación», distinto de no tener override (la de serie).
+    const overrides = [
+      { actionId: 'conversation.new', keys: null },
+      { actionId: 'app.toggleSidebar', keys: 'CmdOrCtrl+N' },
+    ];
+    const store = new SettingsStore(
+      deps({ readFile: () => JSON.stringify({ version: 1, notificationRules: [], theme: 'dark', keybindingOverrides: overrides }) }),
+    );
+
+    expect(store.load().keybindingOverrides).toEqual(overrides);
+  });
+
   it('load_keybindingOverridesFormaInvalida_caeAVacio', () => {
     // Un item sin `keys` rompe el esquema del array entero (mismo patron que importedThemes): cae a [].
     const store = new SettingsStore(

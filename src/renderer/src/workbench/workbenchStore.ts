@@ -584,9 +584,11 @@ export interface WorkbenchState extends PrState, PrActions, PrPanelStoreState, P
   // Modelo por defecto de un proveedor. Un modelo vacío BORRA la preferencia (vuelve a resolverse por el último
   // usado o el de reserva del proveedor).
   setDefaultModelForProvider: (providerId: string, model: string) => void;
-  // Fija (o borra, `keys === null`) el override de un atajo y persiste. Sustituye cualquier override previo de la
-  // MISMA acción (una acción tiene como mucho un override activo).
+  // Fija el override de un atajo y persiste; `keys === null` deja la acción SIN combinación (no vuelve a la de serie).
+  // Sustituye cualquier override previo de la MISMA acción (una acción tiene como mucho un override activo).
   setKeybindingOverride: (actionId: string, keys: string | null) => void;
+  // Borra el override de un atajo: la acción vuelve a su combinación de serie.
+  resetKeybinding: (actionId: string) => void;
   // Borra TODOS los overrides de atajos: vuelve al catálogo por defecto.
   resetAllKeybindings: () => void;
   // Proveedores del usuario: guarda uno (sustituye el que tenga el MISMO id, si no lo añade) o lo elimina. Ya llegan

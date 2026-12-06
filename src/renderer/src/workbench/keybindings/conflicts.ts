@@ -7,7 +7,7 @@
 import type { KeybindingAction } from './actionCatalog';
 import { KEYBINDING_ACTIONS } from './actionCatalog';
 import type { KeybindingOverride } from './resolver';
-import { parseKeyCombo } from './keyParser';
+import { effectiveKeys, parseKeyCombo } from './keyParser';
 
 export interface KeybindingConflict {
   readonly actionId: string; // la otra accion que ya ocupa esa combinacion en ese scope
@@ -18,15 +18,6 @@ export interface FindConflictParams {
   readonly keys: string; // combinacion candidata, formato canonico
   readonly overrides: readonly KeybindingOverride[]; // overrides ACTUALES (sin aplicar aun el candidato)
   readonly catalog?: readonly KeybindingAction[]; // inyectable para tests
-}
-
-// Combinación efectiva de una acción dada su lista de overrides (mismo criterio que resolver.ts: override válido >
-// valor por defecto > null). Duplicada a propósito para no crear una dependencia circular con resolver.ts por una
-// función de 3 líneas.
-function effectiveKeys(action: KeybindingAction, overrides: readonly KeybindingOverride[]): string | null {
-  const override = overrides.find((o) => o.actionId === action.id);
-  if (override !== undefined && parseKeyCombo(override.keys) !== null) return override.keys;
-  return action.defaultKeys;
 }
 
 // ¿La combinacion candidata choca con OTRA accion del mismo scope? Combinaciones entre scopes distintos

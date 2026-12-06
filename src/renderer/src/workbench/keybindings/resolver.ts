@@ -3,15 +3,13 @@
 // acción a ejecutar o null. Sin DOM ni store: el llamador (componente o hook) hace el `.preventDefault()` y ejecuta
 // la acción.
 
+import type { KeybindingOverride } from '@shared/settings';
 import type { GuardContext, KeybindingAction, KeybindingScope } from './actionCatalog';
 import { KEYBINDING_ACTIONS } from './actionCatalog';
 import type { KeyEventLike, ParsedKeyCombo } from './keyParser';
 import { displayKeyCombo, effectiveCombo, isBareAlphanumeric, matchesKeyboardEvent } from './keyParser';
 
-export interface KeybindingOverride {
-  readonly actionId: string;
-  readonly keys: string;
-}
+export type { KeybindingOverride };
 
 export interface ResolveKeyEventParams {
   readonly event: KeyEventLike;

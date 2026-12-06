@@ -1109,6 +1109,29 @@ const CHECKS = [
     },
   },
   {
+    // Una combinación que ya usa otra acción del mismo ámbito no se pisa en silencio: al capturarla sale la nota del
+    // conflicto con «Cancelar» y «Quitársela y usarla aquí». Cancelar no cambia nada; la otra opción deja la combinación en
+    // la acción nueva y la otra SIN combinación (aunque esa fuera la suya de serie). «Restablecer» en la otra avisa
+    // mientras la nueva la use y se la devuelve cuando queda libre. Se captura de verdad (clic en la combinación y la
+    // tecla) con Ajustes abierto, donde los atajos globales no corren. Al acabar se devuelven los atajos del perfil.
+    name: 'Ajustes › Atajos: un atajo ya usado ofrece «Quitársela y usarla aquí» y deja a la otra acción sin combinación',
+    state: { settingsSection: ui('settings.sections.keybindings.nav') },
+    async run(page) {
+      await openSection(page, uiRegExp('settings.sections.keybindings.nav'));
+      const previos = await page.evaluate(() => window.__mageDev.store.getState().settings.keybindingOverrides);
+      try {
+        await setKeybindingOverrides(page, []);
+        return await medirConflictoDeAtajo(page, {
+          nueva: 'app.toggleSidebar', nuevaLabelKey: 'menu.action.appToggleSidebar',
+          otra: 'conversation.new', otraLabelKey: 'menu.action.conversationNew',
+          tecla: 'ControlOrMeta+KeyN', keys: 'CmdOrCtrl+N',
+        });
+      } finally {
+        await setKeybindingOverrides(page, previos);
+      }
+    },
+  },
+  {
     // Tema claro/oscuro. Se mide el efecto REAL en el DOM (data-theme en <html>), no el clic.
     name: 'Apariencia: cambiar de tema aplica data-theme',
     state: { settingsSection: ui('settings.sections.appearance.nav') },
@@ -21214,6 +21237,54 @@ async function medirAtajoDeBandejaReasignado(page) {
   const ok = ids.otra !== null && deSerie.length > 0 && reasignado !== deSerie && reasignado.endsWith('J') && reasignado.length > deSerie.length
     && trasLaVieja === ids.activa && saltaConLaNueva;
   return { ok, detail: JSON.stringify({ ids, deSerie, reasignado, trasLaVieja, saltaConLaNueva }) };
+}
+
+// En Ajustes › Atajos sin cambios: captura en `nueva` la `tecla` que ya usa `otra` (`keys`, forma canónica; `*LabelKey`,
+// la clave del nombre de cada una), cancela la nota del conflicto, la vuelve a provocar y pulsa «Quitársela y usarla aquí».
+// Después pulsa «Restablecer» en la otra con la combinación aún ocupada (avisa) y, tras restablecer la nueva, ya libre.
+async function medirConflictoDeAtajo(page, { nueva, nuevaLabelKey, otra, otraLabelKey, tecla, keys }) {
+  const combinacion = async (id) => ((await page.locator(`[data-keybinding-keys="${id}"]`).innerText()) ?? '').trim();
+  const cambiados = () => page.evaluate(() => window.__mageDev.store.getState().settings.keybindingOverrides);
+  const esperarCambiados = (n) => page.waitForFunction((total) => window.__mageDev.store.getState().settings.keybindingOverrides.length === total, n, { timeout: CONFIG.actionTimeoutMs }).catch(() => undefined);
+  const usarAqui = page.getByRole('button', { name: ui('settings.keybindings.unlinkAndUse'), exact: true });
+  const nota = page.locator('[role="alert"]').filter({ has: usarAqui });
+  const restablecer = (id) => page.locator(`[data-keybinding-keys="${id}"]`).locator('xpath=..').getByRole('button', { name: ui('settings.keybindings.reset'), exact: true });
+  const cancelarNota = async () => {
+    await nota.getByRole('button', { name: ui('settings.keybindings.cancel'), exact: true }).click();
+    await nota.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+  };
+  const capturar = async () => {
+    await page.locator(`[data-keybinding-keys="${nueva}"]`).click();
+    await page.keyboard.press(tecla);
+    await nota.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+  };
+  const antes = { nueva: await combinacion(nueva), otra: await combinacion(otra) };
+  await capturar();
+  const textoNota = ((await nota.innerText()) ?? '').trim();
+  const notaEsperada = ui('settings.keybindings.conflict', { keys, action: ui(otraLabelKey) });
+  await cancelarNota();
+  const trasCancelar = { cambiados: await cambiados(), nueva: await combinacion(nueva) };
+  await capturar();
+  await usarAqui.click();
+  await nota.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+  const trasUsarAqui = { cambiados: await cambiados(), nueva: await combinacion(nueva), otra: await combinacion(otra) };
+  await restablecer(otra).click();
+  await nota.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+  const notaOcupada = ((await nota.innerText()) ?? '').trim();
+  const notaOcupadaEsperada = ui('settings.keybindings.conflict', { keys, action: ui(nuevaLabelKey) });
+  await cancelarNota();
+  const trasAvisar = await cambiados();
+  await restablecer(nueva).click();
+  await esperarCambiados(1);
+  await restablecer(otra).click();
+  await esperarCambiados(0);
+  const trasRestablecer = { cambiados: await cambiados(), nueva: await combinacion(nueva), otra: await combinacion(otra) };
+  const ok = textoNota.includes(notaEsperada) && trasCancelar.cambiados.length === 0 && trasCancelar.nueva === antes.nueva
+    && trasUsarAqui.nueva === antes.otra && trasUsarAqui.otra === ui('settings.keybindings.unbound')
+    && trasUsarAqui.cambiados.some((o) => o.actionId === otra && o.keys === null)
+    && notaOcupada.includes(notaOcupadaEsperada) && JSON.stringify(trasAvisar) === JSON.stringify(trasUsarAqui.cambiados)
+    && trasRestablecer.cambiados.length === 0 && trasRestablecer.nueva === antes.nueva && trasRestablecer.otra === antes.otra;
+  return { ok, detail: JSON.stringify({ antes, textoNota, notaEsperada, trasCancelar, trasUsarAqui, notaOcupada, notaOcupadaEsperada, trasAvisar, trasRestablecer }) };
 }
 
 

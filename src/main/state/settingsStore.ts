@@ -81,7 +81,8 @@ const IMPORTED_THEME_SCHEMA = z.object({
 // malformada) se resuelven en el renderer (resolver.ts cae al valor por defecto), no aqui.
 const KEYBINDING_OVERRIDE_SCHEMA = z.object({
   actionId: z.string().min(1),
-  keys: z.string().min(1),
+  // `null` deja la acción sin combinación; un fichero de antes, sin ese valor, se lee igual.
+  keys: z.string().min(1).nullable(),
 });
 
 // Proveedor del usuario: endpoint compatible con la API de OpenAI. `baseUrl` se exige no vacia aqui y se valida a

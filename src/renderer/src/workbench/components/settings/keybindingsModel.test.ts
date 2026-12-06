@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { KeybindingAction } from '../../keybindings/actionCatalog';
-import { countChanged, effectiveKeysOf, filterKeybindings, isChanged } from './keybindingsModel';
+import { countChanged, effectiveKeysOf, filterKeybindings, isChanged, resetConflictOf } from './keybindingsModel';
 
 function action(id: string, label: string, defaultKeys: string | null): KeybindingAction {
   return { id, label, category: 'App', scope: 'global', defaultKeys, rebindable: true };
@@ -87,6 +87,39 @@ describe('effectiveKeysOf', () => {
   it('effectiveKeysOf_noOverrideNoDefault_returnsNull', () => {
     expect(effectiveKeysOf(ACTIONS[2], [])).toBeNull();
   });
+
+  it('effectiveKeysOf_unboundOverride_returnsNullInsteadOfDefault', () => {
+    expect(effectiveKeysOf(ACTIONS[0], [{ actionId: 'conversation.new', keys: null }])).toBeNull();
+  });
+});
+
+describe('resetConflictOf', () => {
+  it('resetConflictOf_defaultFree_returnsNull', () => {
+    const overrides = [{ actionId: 'conversation.new', keys: null }];
+
+    expect(resetConflictOf(ACTIONS[0], overrides, ACTIONS)).toBeNull();
+  });
+
+  it('resetConflictOf_defaultTakenByOther_returnsOtherActionId', () => {
+    const overrides = [
+      { actionId: 'conversation.new', keys: null },
+      { actionId: 'tab.close', keys: 'CmdOrCtrl+N' },
+    ];
+
+    expect(resetConflictOf(ACTIONS[0], overrides, ACTIONS)).toBe('tab.close');
+  });
+
+  it('resetConflictOf_ownOverrideOnDefault_isNotAConflict', () => {
+    const overrides = [{ actionId: 'conversation.new', keys: 'CmdOrCtrl+Shift+K' }];
+
+    expect(resetConflictOf(ACTIONS[0], overrides, ACTIONS)).toBeNull();
+  });
+
+  it('resetConflictOf_actionWithoutDefault_returnsNull', () => {
+    const overrides = [{ actionId: 'session.compact', keys: 'CmdOrCtrl+W' }];
+
+    expect(resetConflictOf(ACTIONS[2], overrides, ACTIONS)).toBeNull();
+  });
 });
 
 describe('isChanged / countChanged', () => {
@@ -96,6 +129,10 @@ describe('isChanged / countChanged', () => {
 
   it('isChanged_overrideOnUnboundAction_true', () => {
     expect(isChanged(ACTIONS[2], [{ actionId: 'session.compact', keys: 'CmdOrCtrl+Shift+K' }])).toBe(true);
+  });
+
+  it('isChanged_unboundOverrideOnActionWithDefault_true', () => {
+    expect(isChanged(ACTIONS[0], [{ actionId: 'conversation.new', keys: null }])).toBe(true);
   });
 
   it('isChanged_invalidOverride_false', () => {
