@@ -1,4 +1,4 @@
-import type { AgyUsageSnapshot, UsageInfo } from '@shared/usage';
+import { formatMicroUsd, microUsdFractionDigits, type AgyUsageSnapshot, type UsageInfo } from '@shared/usage';
 import type { DayKey } from '@shared/usageHistory';
 import { agyMeters } from './components/settings/accountsSectionModel';
 import type { Account } from './types';
@@ -12,6 +12,13 @@ const LOGGED_IN = 'logged_in';
 // «all» = todo lo que sigue en disco: desde el primer día con consumo que trae el historial.
 export const PERIODS = [7, 30, 'all'] as const;
 export type PeriodDays = (typeof PERIODS)[number];
+
+// Una sola regla de dinero para las filas y el total del libro: todos con los decimales del importe que más necesita, así
+// una columna no mezcla «$0,0454», «$0,002385» y «$0,047785». No redondea: cada importe sigue siendo exacto.
+export function ledgerMoneyFormatter(amounts: readonly number[], locale: string): (microUsd: number) => string {
+  const digits = Math.max(...amounts.map(microUsdFractionDigits), microUsdFractionDigits(0));
+  return (microUsd) => formatMicroUsd(microUsd, locale, digits);
+}
 
 // Los días del periodo elegido que acaban en `today`. Con «all», desde `firstDay` (sin historial o con un primer día
 // posterior a hoy, solo hoy); los días sin actividad de en medio también cuentan.

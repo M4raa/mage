@@ -50,10 +50,26 @@ export interface ApiUsageSnapshot {
   readonly updatedAtMs: number;
 }
 
-export function formatMicroUsd(amount: number, locale: string): string {
+const MICRO_PER_USD = 1_000_000;
+const MICRO_FRACTION_DIGITS = 6;
+const MIN_FRACTION_DIGITS = 2;
+
+// Los decimales que necesita un importe para escribirse sin perder nada (mínimo 2, máximo 6: un microUSD).
+export function microUsdFractionDigits(amount: number): number {
   if (!Number.isSafeInteger(amount) || amount < 0) throw new Error(`Coste microUSD invalido: ${amount}`);
-  const whole = Math.floor(amount / 1_000_000);
-  const fraction = String(amount % 1_000_000).padStart(6, '0').replace(/0+$/, '').padEnd(2, '0');
+  const significant = String(amount % MICRO_PER_USD).padStart(MICRO_FRACTION_DIGITS, '0').replace(/0+$/, '');
+  return Math.max(MIN_FRACTION_DIGITS, significant.length);
+}
+
+// Un importe en dólares exacto (sin redondear). Sin `fractionDigits` lleva los justos; con él, esos decimales rellenados con
+// ceros, para que varios importes de una misma columna se escriban con la misma precisión.
+export function formatMicroUsd(amount: number, locale: string, fractionDigits?: number): string {
+  const needed = microUsdFractionDigits(amount);
+  const digits = fractionDigits ?? needed;
+  if (!Number.isInteger(digits) || digits < MIN_FRACTION_DIGITS || digits > MICRO_FRACTION_DIGITS) throw new Error(`Numero de decimales fuera de rango (${MIN_FRACTION_DIGITS}-${MICRO_FRACTION_DIGITS}): ${digits}`);
+  if (digits < needed) throw new Error(`Decimales insuficientes para ${amount} microUSD: ${digits} de ${needed}`);
+  const whole = Math.floor(amount / MICRO_PER_USD);
+  const fraction = String(amount % MICRO_PER_USD).padStart(MICRO_FRACTION_DIGITS, '0').slice(0, digits);
   return `$${localizeDecimalPoint(`${whole}.${fraction}`, locale)}`;
 }
 

@@ -1,6 +1,45 @@
 import { describe, expect, it } from 'vitest';
 import type { AgyUsageSnapshot, UsageInfo } from '@shared/usage';
-import { accountNameOf, accountTabSummary, candidateOf, lastDays, localDay, needsAttention, NO_READING, PERIODS, periodOf, stateOfSummary, windowsReadingOf, type WindowsReading } from './accountsUsageView';
+import { accountNameOf, accountTabSummary, candidateOf, lastDays, ledgerMoneyFormatter, localDay, needsAttention, NO_READING, PERIODS, periodOf, stateOfSummary, windowsReadingOf, type WindowsReading } from './accountsUsageView';
+
+describe('ledgerMoneyFormatter', () => {
+  const decimalsOf = (text: string): number => text.split(/[.,]/)[1]?.length ?? 0;
+
+  it('ledgerMoneyFormatter_cuentaSinAtribuirYTotalConDistintaPrecision_mismosDecimalesEnTodas', () => {
+    const format = ledgerMoneyFormatter([45_400, 2_385, 47_785], 'es-ES');
+
+    expect([45_400, 2_385, 47_785].map(format)).toEqual(['$0,045400', '$0,002385', '$0,047785']);
+  });
+
+  it('ledgerMoneyFormatter_importesEnterosYRedondos_dosDecimales', () => {
+    const format = ledgerMoneyFormatter([1_000_000, 2_500_000, 0], 'en-US');
+
+    expect([1_000_000, 2_500_000, 0].map(format)).toEqual(['$1.00', '$2.50', '$0.00']);
+  });
+
+  it('ledgerMoneyFormatter_unImporteCortoYOtroGrande_ambosConLosDecimalesDelMasLargo', () => {
+    const format = ledgerMoneyFormatter([123_456_000_000, 19], 'en-US');
+
+    expect(format(123_456_000_000)).toBe('$123456.000000');
+    expect(format(19)).toBe('$0.000019');
+    expect(decimalsOf(format(19))).toBe(decimalsOf(format(123_456_000_000)));
+  });
+
+  it('ledgerMoneyFormatter_unDecimalDeDosCifras_noSeAmpliaSiNadieNecesitaMas', () => {
+    const format = ledgerMoneyFormatter([450_000, 1_230_000], 'es-ES');
+
+    expect(format(450_000)).toBe('$0,45');
+    expect(format(1_230_000)).toBe('$1,23');
+  });
+
+  it('ledgerMoneyFormatter_sinImportes_dosDecimales', () => {
+    expect(ledgerMoneyFormatter([], 'en-US')(0)).toBe('$0.00');
+  });
+
+  it('ledgerMoneyFormatter_importeNegativo_lanza', () => {
+    expect(() => ledgerMoneyFormatter([-1], 'en-US')).toThrow(/microUSD/);
+  });
+});
 
 describe('periodOf', () => {
   it('periodOf_sieteYTreinta_losUltimosDiasHastaHoy', () => {

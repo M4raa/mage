@@ -14476,7 +14476,8 @@ const CHECKS = [
     // Lo que el índice no sabe de qué cuenta es (terminal u otro perfil de Mage) tiene su fila en el libro y en «Por cuenta»,
     // con su reparto por tipo en la ayuda, y entra en el total del pie; «Todas» enseña el reparto de tokens de todo lo leído y
     // la ayuda de «Tokens» explica por qué el /stats del CLI da más. Historial SINTÉTICO por el puente (sin transcripciones ni
-    // CLI): 10 000 tokens de una cuenta y 950 sin atribuir. Después, sin nada sin atribuir, la fila desaparece. Sin Enter.
+    // CLI): 10 000 tokens de una cuenta y 950 sin atribuir. El dinero de la cuenta, de «Sin atribuir» y del total lleva los
+    // mismos decimales. Después, sin nada sin atribuir, la fila desaparece. Sin Enter.
     name: 'Cuentas y consumo: «Sin atribuir» tiene su fila y entra en el total; «Todas» enseña el desglose de tokens y la nota de /stats',
     async run(page, { runDir }) {
       const siembra = await page.evaluate(() => {
@@ -14515,6 +14516,11 @@ const CHECKS = [
         medido.reparto = await reparto.locator('[data-token-part]').evaluateAll((n) => Object.fromEntries(n.map((x) => [x.getAttribute('data-token-part'), x.getAttribute('data-tokens')])));
         medido.repartoTotal = await reparto.locator('[data-token-total]').getAttribute('data-tokens').catch(() => null);
         medido.notaLibro = await vista.locator('[data-ledger-head="tokens"]').getAttribute('data-tip').catch(() => null);
+        // El dinero del libro lleva una sola regla: cuenta, «Sin atribuir» y Total con los mismos decimales.
+        const textoDeCoste = async (locator) => (await locator.locator('[data-ledger-cost]').textContent())?.trim() ?? '';
+        const costes = { cuenta: await textoDeCoste(vista.locator(`[data-ledger-row="${cssAttr(siembra.claude)}"]`)), sinAtribuir: await textoDeCoste(fila), total: await textoDeCoste(pie) };
+        const decimalesDe = (texto) => texto.match(/^\$\d+[.,](\d+)$/)?.[1]?.length ?? -1;
+        medido.dinero = { ...costes, decimales: Object.values(costes).map(decimalesDe) };
         await vista.screenshot({ path: path.join(runDir, 'cuentas-sin-atribuir.png') });
         await reparto.scrollIntoViewIfNeeded().catch(() => undefined);
         await vista.screenshot({ path: path.join(runDir, 'cuentas-todas-desglose.png') });
@@ -14543,6 +14549,7 @@ const CHECKS = [
           && igual(medido.reparto, { input: '1100', output: '2200', cacheRead: '7600', cacheWrite: '50' }) && medido.repartoTotal === '10950'
           && medido.notaLibro === nota && medido.notaKpi === nota && medido.repartoJuntoALaKpi === 1 && medido.repartoCuenta === '10000'
           && medido.etiquetas === 5 && medido.etiquetasRecortadas === 0
+          && medido.dinero.decimales[0] >= 2 && medido.dinero.decimales.every((n) => n === medido.dinero.decimales[0])
           && medido.sinNadie.filas === 0 && medido.sinNadie.total === '10000';
         return { ok, detail: JSON.stringify(medido) };
       } finally {
