@@ -3,7 +3,7 @@ import changelogEnText from '../../../../CHANGELOG.en.md?raw';
 import { parseChangelog, type ChangelogEntry } from './releaseNotes';
 
 // Los changelogs, incrustados por Vite en el bundle (sin IPC ni fichero en el asar) y leidos UNA vez. Solo
-// los importan modulos que ya van en diferido (la pestaña de novedades y Configuracion), asi que no pesan
+// los importan modulos que ya van en diferido (la pestaña de novedades y Ajustes), asi que no pesan
 // en el arranque.
 const SPANISH_ENTRIES = parseChangelog(changelogText);
 const ENGLISH_BY_VERSION = new Map(parseChangelog(changelogEnText).map((entry) => [entry.version, entry]));

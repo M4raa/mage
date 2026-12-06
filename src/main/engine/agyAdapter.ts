@@ -45,7 +45,7 @@ import type { AuthModel, EngineRequest, LaunchParams, PermissionRef, ProviderAda
 // Ciclo de un proceso: `initialize` -> `session/new` (o `session/load` en un relanzado, con el id que dio agy) ->
 // modelo, esfuerzo y modo (`load` devuelve el modelo al de por defecto, medido) -> los mensajes en cola, de uno en uno.
 //   - Permisos por los dialogos de Mage (`session/request_permission`). ACP solo ofrece «esta vez»: «esta sesion» la
-//     recuerda el adapter por comando exacto y «siempre» lo guarda main en los «Comandos de agy», que el adapter lee en
+//     recuerda el adapter por comando exacto y «siempre» lo guarda main en las reglas de agy, que el adapter lee en
 //     cada peticion.
 //   - Interrumpir es `session/cancel`: el turno para y el proceso sigue vivo, con su conversacion.
 //   - Modelo, esfuerzo y modo se cambian en caliente.
@@ -137,11 +137,11 @@ export interface AgyAdapterDeps {
   // adapter no toca el disco.
   readonly prepareProfile?: (profileDir: string, mode: AgyProfileMode) => void;
   readonly instructionsBridge?: AgyInstructionsBridge;
-  // Los «Comandos de agy» guardados (lineas exactas permitidas y denegadas). Se leen en cada peticion de permiso: los
+  // Las reglas de agy guardadas (lineas exactas permitidas y denegadas). Se leen en cada peticion de permiso: los
   // aplica Mage porque agy por ACP no aplica las reglas del settings.json del perfil.
   readonly commandRules?: () => AgyCommandRules;
   // «Siempre» para esa linea exacta, esa regla `mcp(<servidor>/<herramienta>)` o la de edicion de la carpeta de trabajo:
-  // main la guarda en los «Comandos de agy» y avisa a las ventanas. false = no se pudo guardar.
+  // main la guarda en las reglas de agy y avisa a las ventanas. false = no se pudo guardar.
   readonly rememberAlwaysCommand?: (command: string) => boolean;
   // Enlaces resueltos de las rutas de una edicion y de la carpeta de trabajo. Sin el (tests), la ruta tal cual.
   readonly realPathOf?: RealPathOf;
@@ -345,7 +345,7 @@ export class AgyAdapter implements ProviderAdapter {
     if (always && pending.alwaysRule === null) throw new Error(`La peticion de agy ${ref.requestId} no ofrece «siempre»`);
     const result = this.masked(() => permissionOutcome(pending.options, decision));
     this.pendingPermissions.delete(ref.requestId);
-    // «Siempre» NO vale también como «esta sesión»: lo que lo permite son los «Comandos de agy» guardados, que se leen en
+    // «Siempre» NO vale también como «esta sesión»: lo que lo permite son las reglas de agy guardadas, que se leen en
     // cada petición, así que borrar la regla en Ajustes la revoca en el acto, también en esta pestaña.
     if (decision.behavior === 'allow' && decision.scope !== undefined && !always && pending.key !== null) this.sessionAllowed.add(pending.key);
     if (always && pending.alwaysRule !== null) this.rememberAlways(pending.alwaysRule);
@@ -656,7 +656,7 @@ export class AgyAdapter implements ProviderAdapter {
     return acpMcpToolOf(toolName, this.mcp.servers.map((server) => server.name));
   }
 
-  // La respuesta sin tarjeta, o null si hay que preguntar: lo denegado en los «Comandos de agy» se rechaza; lo permitido
+  // La respuesta sin tarjeta, o null si hay que preguntar: lo denegado en las reglas de agy se rechaza; lo permitido
   // allí, un «Siempre» que no se pudo guardar, lo permitido en esta sesión, una lectura de las carpetas de Mage o una
   // herramienta de Mage que solo lee, se permite. Sin la opción que toca en la petición de agy se pregunta.
   private answeredAlone(request: PermissionRequest, key: string | null, options: unknown): AcpPermissionOutcome | null {
@@ -669,12 +669,12 @@ export class AgyAdapter implements ProviderAdapter {
     return allowed ? allowOnceOutcome(options) : null;
   }
 
-  // Los «Comandos de agy» guardados, leídos en cada petición: lo guardado o borrado desde Ajustes u otra pestaña vale ya.
+  // Las reglas de agy guardadas, leídas en cada petición: lo guardado o borrado desde Ajustes u otra pestaña vale ya.
   private savedRules(): AgyCommandRules {
     return this.deps.commandRules?.() ?? EMPTY_AGY_COMMAND_RULES;
   }
 
-  // Lo que dicen los «Comandos de agy»: la línea exacta de un `Bash`, la carpeta de una edición (modelo común con Codex) o
+  // Lo que dicen las reglas de agy: la línea exacta de un `Bash`, la carpeta de una edición (modelo común con Codex) o
   // la regla `mcp(<servidor>/<herramienta>)` (o `/*`) de una herramienta de un MCP de esta sesión.
   private savedVerdict(request: PermissionRequest, rules: AgyCommandRules): AgyCommandVerdict | null {
     const always = this.alwaysRequestOf(request);

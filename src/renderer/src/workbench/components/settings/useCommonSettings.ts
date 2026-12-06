@@ -3,7 +3,7 @@ import { t } from '../../../i18n/uiLanguage';
 import { useSharedConfigStore } from '../../sharedConfigStore';
 import { parseCommonSettings, serializeCommonSettings, type CommonSettingsParse, type HookDraft, type PermissionDraft } from './sharedConfigModel';
 
-// El fichero es lo único que se escribe desde «Permisos y hooks»; los demás orígenes son del CLI o del proyecto.
+// El fichero es lo único que se escribe desde «Hooks y permisos»; los demás orígenes son del CLI o del proyecto.
 
 export interface CommonSettingsView {
   // null mientras no se ha leído.

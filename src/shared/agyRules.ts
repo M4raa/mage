@@ -9,7 +9,7 @@ import {
   type AlwaysVerdict,
 } from './alwaysRules';
 
-// Reglas de agy (los «Comandos de agy»). Puro: lo usan el renderer (Ajustes › Hooks y permisos) y main (el adapter las
+// Reglas de agy (el grupo «Gemini (agy)» de Ajustes › Hooks y permisos). Puro: lo usan el renderer (Ajustes › Hooks y permisos) y main (el adapter las
 // aplica a cada peticion de permiso; «Siempre» guarda ahi la linea exacta, la regla MCP o la de edicion de la carpeta; y
 // se escriben en el settings.json de la carpeta de cuenta). Medido en agy 1.5.25 con un turno: por ACP agy NO aplica las
 // reglas de ese settings.json (una `command(<linea>)` exacta sigue preguntando), por eso las aplica Mage (agyAdapter.ts).

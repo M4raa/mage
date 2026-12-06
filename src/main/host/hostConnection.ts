@@ -241,7 +241,7 @@ export class HostConnection {
     return accessFor({ clientKind: hello.client.kind, pairedClientId, liveMageCaller });
   }
 
-  // Revocar el cliente en Configuración corta esta conexión con el error de «no emparejado».
+  // Revocar el cliente en Ajustes corta esta conexión con el error de «no emparejado».
   private watchRevocation(clientId: string): void {
     this.stopWatchingRevocation?.();
     this.stopWatchingRevocation = this.deps.clients.onRevoked(clientId, () => {

@@ -178,7 +178,7 @@ function EngineStep(): React.JSX.Element {
 // el usuario puede instalar el CLI con Mage abierto, que es justo lo que este paso le pide hacer.
 function useProviderProbe(providerId: string): { readonly probe: ProviderProbeResult | null; readonly recheck: () => void } {
   // Solo los proveedores por CLI se sondean con su id: uno del usuario necesitaria su URL y su clave,
-  // y esos ya los configuro el usuario a mano en Configuracion (aqui no se puede haber elegido uno que
+  // y esos ya los configuro el usuario a mano en Ajustes (aqui no se puede haber elegido uno que
   // no exista). `baseUrl`/`apiKey` en null = "mira el binario", que es el caso del primer arranque.
   const [result, setResult] = useState<ProviderProbeResult | null>(null);
   // Contador de reintentos: cambiarlo re-dispara el efecto. Es lo que convierte "Volver a comprobar" en
@@ -323,7 +323,7 @@ function ShortcutsStep(): React.JSX.Element {
       </div>
       <button
         onClick={() => {
-          // Completar ANTES de abrir Configuracion: si no, el asistente sigue montado por encima y el
+          // Completar ANTES de abrir Ajustes: si no, el asistente sigue montado por encima y el
           // usuario ve el dialogo que acaba de pedir tapado por este.
           setOnboardingCompleted(true);
           openSettings();

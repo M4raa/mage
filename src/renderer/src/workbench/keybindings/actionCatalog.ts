@@ -32,8 +32,8 @@ const canAnswerPermission = (ctx: GuardContext): boolean => ctx.permissionPendin
 
 export interface KeybindingAction {
   readonly id: string; // "dominio.accion", estable (se persiste en los overrides)
-  readonly label: string; // etiqueta para la UI de Configuracion
-  readonly category: string; // agrupacion en la lista de Configuracion
+  readonly label: string; // etiqueta para la UI de Ajustes
+  readonly category: string; // agrupacion en la lista de Ajustes
   readonly scope: KeybindingScope;
   readonly defaultKeys: string | null; // combinacion por defecto en formato canonico; null = sin default
   readonly rebindable: boolean;
@@ -50,7 +50,7 @@ interface ActionDefinition extends Omit<KeybindingAction, 'label' | 'category'> 
 }
 
 // `label` y `category` son GETTERS: se traducen al LEERLOS, no al importar el modulo (el idioma aun no se conoce) y
-// siguen siendo un `string` para quien las lee (Configuracion, el menu, la bienvenida).
+// siguen siendo un `string` para quien las lee (Ajustes, el menu, la bienvenida).
 function localizeAction(definition: ActionDefinition): KeybindingAction {
   const { labelKey, categoryKey, ...rest } = definition;
   return {

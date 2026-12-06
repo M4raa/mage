@@ -101,7 +101,7 @@ export function formatKeyCombo(combo: ParsedKeyCombo): string | null {
   return parts.join('+');
 }
 
-// Construye la combinacion tal cual la produjo un KeyboardEvent real (captura en la UI de Configuracion).
+// Construye la combinacion tal cual la produjo un KeyboardEvent real (captura en la UI de Ajustes).
 // null si el code pulsado no esta en la tabla soportada (p.ej. una tecla de medios).
 export function comboFromEvent(event: KeyEventLike, isMac: boolean): ParsedKeyCombo | null {
   if (!CODE_TO_LABEL.has(event.code)) return null;

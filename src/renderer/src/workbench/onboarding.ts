@@ -27,7 +27,7 @@ export function stepBefore(step: OnboardingStep): OnboardingStep | null {
 }
 
 // Los atajos que se enseñan en el ultimo paso. Son los SEIS que hacen falta para moverse el primer
-// dia; el resto se descubre en Configuracion. Se citan por id del catalogo (nunca con las teclas
+// dia; el resto se descubre en Ajustes. Se citan por id del catalogo (nunca con las teclas
 // escritas a mano) para que enseñen lo que de verdad esta cableado, incluidos los cambios del usuario.
 const ESSENTIAL_ACTION_IDS: readonly string[] = [
   'conversation.new',

@@ -167,7 +167,7 @@ export function HooksPermissionsSection(): React.JSX.Element {
   const state = commonListState(t, common);
   const filter = useProviderFilter();
   // Las reglas son de Claude (lo del CLI y el fichero común), de Codex (las de «Siempre» de cada cuenta, de Mage) y de
-  // Gemini (los «Comandos de agy» de Mage), cada una en su grupo; los hooks, de cada proveedor en su formato (Claude aquí;
+  // Gemini (las reglas de agy de Mage), cada una en su grupo; los hooks, de cada proveedor en su formato (Claude aquí;
   // Codex y Gemini, en solo lectura, en sus grupos); los clientes del host son comunes y salen siempre.
   const claudeShown = showsProvider(filter, 'claude');
   const agyShown = showsProvider(filter, 'agy');

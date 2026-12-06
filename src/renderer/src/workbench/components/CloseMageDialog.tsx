@@ -41,7 +41,7 @@ function CloseMageBody(): React.JSX.Element {
       initial="initial"
       animate="animate"
       exit="exit"
-      // Por encima de Configuración (z-50) y del asistente de primer arranque (z-[60]): la X se puede
+      // Por encima de Ajustes (z-50) y del asistente de primer arranque (z-[60]): la X se puede
       // pulsar con cualquiera de los dos abierto.
       className={`${DIALOG_SCRIM_CLASS} z-[70] flex items-center justify-center`}
       onClick={cancel}

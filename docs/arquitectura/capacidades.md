@@ -1,6 +1,6 @@
 # Capacidades, instrucciones, memoria y menciones
 
-Esta área reúne lo que el usuario ve en las secciones de Ajustes Skills, Plugins y MCP y conectores (la
+Esta área reúne lo que el usuario ve en las secciones de Ajustes «Skills», «Plugins» y «MCP y conectores» (la
 biblioteca, `src/main/capabilities/`, es el módulo que hay detrás de su «Añadir desde el catálogo»), y en el
 Inspector (Instrucciones, Memoria) y el popover `@`: las **capacidades** que se instalan en una cuenta (skills,
 plugins, MCP), las **instrucciones** (`CLAUDE.md`) que aplica el CLI y cómo Mage se las pasa a Codex y agy,
@@ -355,6 +355,6 @@ Tests (`*.test.ts`) junto a cada módulo:
 Comprobaciones de `scripts/verify-gui.mjs` (por nombre): «Skills: …» (catálogo con vista previa sin efectos,
 instalación y desinstalación en una cuenta de Claude de prueba y otra de Codex bajo `CODEX_HOME\skills`,
 desinstalar una skill propia, detalle con su `SKILL.md`, una skill añadida sale sin reiniciar), «Skills y
-Organización» (origen y políticas sin secretos en el DOM), «Plugins y MCP» (instalados y descubrir sin instalar
+Organización» (origen y políticas sin secretos en el DOM), «Plugins, MCP y conectores» (instalados y descubrir sin instalar
 nada), «Ajustes › Plugins: plugins y hooks por proveedor» (grupos por proveedor con los CLI reales y `hooks.json` sembrados, sin turnos), «Ajustes › Skills: las de Codex» (dos skills sembradas, la propia y la del CLI, y cada filtro dejando solo lo suyo), «Ajustes › Plugins: los de Codex» (una lista guardada sembrada que se ve al instante, la reemplaza la del CLI real y se guarda), «R: Biblioteca: …» (un MCP con clave deja la clave solo en la bóveda), «Instrucciones: dice que Codex y agy
 reciben el CLAUDE.md del proyecto» y las de `@` («adjuntar un fichero…»).

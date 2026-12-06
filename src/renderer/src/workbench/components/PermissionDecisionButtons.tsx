@@ -54,7 +54,7 @@ export function PermissionDecisionButtons({
   const ownRequestId = requestId ?? headRequestId;
   const alwaysOpen = useWorkbenchStore((s) => ownRequestId !== undefined && s.alwaysPromptByChat[tabId] === ownRequestId);
   const account = useWorkbenchStore((s) => s.tabs.find((tab) => tab.id === tabId)?.accountAlias ?? '');
-  // En agy «siempre» no va a los ajustes de la cuenta: Mage lo guarda en sus «Comandos de agy», comunes a todas.
+  // En agy «siempre» no va a los ajustes de la cuenta: Mage lo guarda en sus reglas de agy, comunes a todas.
   const provider = useWorkbenchStore((s) => s.tabs.find((tab) => tab.id === tabId)?.provider);
   const isAgy = provider === AGY_PROVIDER_ID;
   const requestAlways = useWorkbenchStore((s) => s.requestAlwaysAllow);
@@ -117,7 +117,7 @@ export function PermissionDecisionButtons({
 }
 
 // El aviso de «Siempre» dice dónde se guarda la regla: Claude, en los ajustes de la cuenta; Codex, en las reglas de Mage
-// de esa cuenta; agy, en los «Comandos de agy», comunes a todas sus cuentas. Las dos últimas las aplica Mage a cada petición.
+// de esa cuenta; agy, en las reglas de agy, comunes a todas sus cuentas. Las dos últimas las aplica Mage a cada petición.
 function alwaysWarning(t: Translate, context: { readonly provider: string | undefined; readonly rule: string; readonly shownRule: string; readonly account: string }): string {
   const { provider, rule, shownRule, account } = context;
   const section = settingsRoute(t, 'hooksPermissions');

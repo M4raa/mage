@@ -2,7 +2,7 @@ import { parseAgyMcpRule, type AgyCommandRules, type AgyCommandVerdict, type Agy
 import { parseEditFolderRule, validateAlwaysRule } from '@shared/alwaysRules';
 import type { LocalizedText } from '@shared/i18n/localizedText';
 
-// Los «Comandos de agy» como filas de Ajustes › Hooks y permisos: comandos exactos y carpetas de edición (los que guarda
+// Las reglas de agy como filas de Ajustes › Hooks y permisos: comandos exactos y carpetas de edición (los que guarda
 // «Siempre», con el modelo común con Codex) y reglas MCP.
 
 export interface AgyRuleItem {

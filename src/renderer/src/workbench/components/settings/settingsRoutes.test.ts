@@ -133,6 +133,80 @@ describe('documentación y arnés que nombran una sección de Ajustes', () => {
   });
 });
 
+interface RetiredName {
+  readonly pattern: RegExp;
+  readonly today: string;
+}
+
+// «Configuración» como nombre del diálogo (hoy «Ajustes»). Lo que viene detrás de los usos comunes del sustantivo
+// (la configuración compartida, la del sondeo, la del CLI…) y las rutas de otro programa se dejan pasar.
+const DIALOG_CALLED_CONFIGURATION = /(?<!Windows: )\bConfiguraci[oó]n\b(?! (?:compartida|común|comun|de la app|de app|del sondeo|del CLI|del módulo|para listar|rápida|›))/;
+
+// Nombres de la interfaz que ya no están en el catálogo de textos, con el de hoy: ni la documentación, ni los comentarios
+// de `src/` y de `scripts/`, ni los nombres de comprobación de verify:gui los citan.
+const RETIRED_NAMES: readonly RetiredName[] = [
+  { pattern: /Comandos de agy/, today: 'el grupo «Gemini (agy)» de Ajustes › Hooks y permisos' },
+  { pattern: /Permisos y hooks/, today: 'Hooks y permisos' },
+  { pattern: /Conectores y Skills/, today: 'MCP y conectores › Conectores (y Skills, su sección)' },
+  { pattern: /Hooks y permisos › Clientes/, today: 'Hooks y permisos › Programas emparejados' },
+  { pattern: /Abrir Proveedores y modelos/, today: 'Abrir Ajustes ahora (asistente de bienvenida)' },
+  { pattern: /«Mover a…»/, today: 'el menú de mover panel (cabecera «Mover «título»»)' },
+  { pattern: /«Traer la base»/, today: 'Traer {base} (lleva el nombre de la rama)' },
+  { pattern: /«Compartidos conmigo»/, today: 'Compartido contigo' },
+  { pattern: /«Nueva cuenta»/, today: 'Añadir cuenta' },
+  { pattern: /«Quitarlas»/, today: 'Quitarlos' },
+  { pattern: /«Adjuntar imagen»/, today: 'Adjuntar archivo' },
+  { pattern: /«Guardar copia»/, today: 'Guardar una copia…' },
+  { pattern: /Plugins y MCP\b/, today: 'Plugins y MCP y conectores (dos secciones)' },
+  { pattern: DIALOG_CALLED_CONFIGURATION, today: 'Ajustes' },
+];
+
+const SOURCE_FILE = /\.(ts|tsx|mjs|cjs|js)$/;
+const DOCUMENT_FILE = /\.md$/;
+const CATALOG_DIR = join('shared', 'i18n', 'catalogs');
+
+function listFiles(dir: string, accepts: RegExp): string[] {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const path = join(dir, entry.name);
+    if (entry.isDirectory()) return entry.name === 'node_modules' || path.endsWith(CATALOG_DIR) ? [] : listFiles(path, accepts);
+    return accepts.test(entry.name) ? [path] : [];
+  });
+}
+
+function findRetiredNames(paths: readonly string[]): string[] {
+  return paths.flatMap((path) =>
+    readFileSync(path, 'utf8')
+      .split('\n')
+      .flatMap((line, index) => RETIRED_NAMES.filter(({ pattern }) => pattern.test(line)).map(({ today }) => `${path.slice(REPO_ROOT.length + 1)}:${index + 1} → ${today}`)),
+  );
+}
+
+describe('nombres de la interfaz que ya no existen', () => {
+  it('retiredNames_patrones_distinguenElNombreDelDialogoDeUnUsoComun', () => {
+    expect(DIALOG_CALLED_CONFIGURATION.test('// abre Configuracion y la cierra')).toBe(true);
+    expect(DIALOG_CALLED_CONFIGURATION.test('// Configuracion compartida de un lanzamiento')).toBe(false);
+    expect(DIALOG_CALLED_CONFIGURATION.test('Windows: Configuración › Privacidad')).toBe(false);
+    expect(RETIRED_NAMES.some(({ pattern }) => pattern.test('los «Comandos de agy» guardados'))).toBe(true);
+  });
+
+  it('docs_nombresRetirados_noSeCitan', () => {
+    const docs = listFiles(join(REPO_ROOT, 'docs'), DOCUMENT_FILE);
+    const guides = DOCUMENT_FILES.map((name) => join(REPO_ROOT, name));
+
+    expect(findRetiredNames([...docs, ...guides])).toEqual([]);
+  });
+
+  it('src_comentarios_nombresRetirados_noSeCitan', () => {
+    const sources = listFiles(SRC_ROOT, SOURCE_FILE).filter((path) => path !== __filename);
+
+    expect(findRetiredNames(sources)).toEqual([]);
+  });
+
+  it('scripts_comentariosYNombresDeComprobacion_nombresRetirados_noSeCitan', () => {
+    expect(findRetiredNames(listFiles(join(REPO_ROOT, 'scripts'), SOURCE_FILE))).toEqual([]);
+  });
+});
+
 describe('settingsRoute', () => {
   it('settingsRoute_seccionConocida_unaLaCabeceraYElNombreDeLaSeccion', () => {
     expect(settingsRoute(createTranslator('es'), 'hooksPermissions')).toBe('Ajustes › Hooks y permisos');

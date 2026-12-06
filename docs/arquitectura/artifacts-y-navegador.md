@@ -19,7 +19,7 @@ Navegador (`src/main/browser/`):
 
 Artifacts (`src/main/artifacts/`):
 - `src/main/artifacts/frameClient.ts` — cliente de la «frame API» de claude.ai (lista y lectura), con el token de la cuenta.
-- `src/main/artifacts/artifactsService.ts` — listas «Creados» y «Compartidos conmigo», caché de 60 s, saneado de filas, miniaturas y visibilidad.
+- `src/main/artifacts/artifactsService.ts` — listas de lo creado por la cuenta (`rel=mine`, «Tuyos» en la interfaz) y de lo compartido con ella («Compartido contigo»), caché de 60 s, saneado de filas, miniaturas y visibilidad.
 - `src/main/artifacts/artifactThumbnails.ts` — descarga de miniaturas en main, entregadas como `data:`.
 - `src/main/artifacts/artifactsIpc.ts` — frontera IPC (Zod) de la galería y el visor.
 - `src/main/artifacts/artifactViewer.ts` — el visor (una entrada del registro del navegador) y el inicio de sesión web.

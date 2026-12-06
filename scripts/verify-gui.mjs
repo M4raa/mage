@@ -660,7 +660,7 @@ const CHECKS = [
   },
   {
     // Filtro por proveedor de Ajustes: la barra sale en las secciones que listan cosas de varios proveedores, cada
-    // opción deja solo lo suyo (Proveedores, Cuentas, MCP › Conectores y Skills), «Todos» lo devuelve todo y la elección
+    // opción deja solo lo suyo (Proveedores, Cuentas, MCP y conectores, Skills), «Todos» lo devuelve todo y la elección
     // se guarda en app-settings.json. Se elige por los radios de la barra y se deja en «Todos» al acabar.
     name: 'Ajustes: el filtro por proveedor deja en cada sección solo lo suyo y se guarda en disco',
     state: { settingsSection: ui('settings.sections.providers.nav') },
@@ -922,7 +922,7 @@ const CHECKS = [
     // agy corre con la casa real del usuario: su ficha ya no ofrece carpetas que enlazar en su perfil.
     name: 'Ajustes › Proveedores y modelos: la ficha de agy no ofrece carpetas que enlazar en su perfil',
     async run(page) {
-      // Autosuficiente con `--only`: en la tanda completa Configuracion ya llega abierta (y se deja abierta).
+      // Autosuficiente con `--only`: en la tanda completa Ajustes ya llega abierto (y se deja abierto).
       const propio = (await page.locator(MODAL).count()) === 0;
       if (propio) await openSettingsDialog(page);
       try {
@@ -1272,7 +1272,7 @@ const CHECKS = [
   },
   {
     // Con la interfaz en inglés, ni el hilo (avisos y errores de main, que llegan con clave) ni la barra lateral
-    // ni Configuración pintan una clave del catálogo en crudo. Lo que no tiene traducción cae al castellano
+    // ni Ajustes pintan una clave del catálogo en crudo. Lo que no tiene traducción cae al castellano
     // (fallbackLocales de Lingui). Al final deja el idioma como estaba.
     name: 'Idioma: en inglés no se pinta ningún identificador de clave en crudo',
     async run(page) {
@@ -1398,7 +1398,7 @@ const CHECKS = [
     name: 'MCP y conectores: inventario de las fuentes sembradas sin valores de env en el DOM',
     state: { settingsSection: ui('mcp.section.tabsAria') },
     async run(page) {
-      // Autosuficiente con `--only=MCP`: en la tanda completa Configuracion ya llega abierta.
+      // Autosuficiente con `--only=MCP`: en la tanda completa Ajustes ya llega abierto.
       if ((await page.locator(MODAL).count()) === 0) await openSettingsDialog(page);
       await openSection(page, uiRegExp('mcp.section.tabsAria'));
       await page.locator('[data-mcp-row]').first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
@@ -1470,7 +1470,7 @@ const CHECKS = [
   {
     // «Importar…» con vista previa. Se abre, se comprueba que ofrece las dos fuentes
     // falsas (la cuenta y Claude Desktop) sin valores en el DOM, y se CANCELA: la comprobacion no
-    // cambia mcp-common.json para las que vienen detras. Configuracion se deja abierta, como llego.
+    // cambia mcp-common.json para las que vienen detras. Ajustes se deja abierto, como llego.
     name: 'MCP y conectores: Importar… enseña la vista previa de las fuentes y se cancela sin escribir',
     state: { settingsSection: ui('mcp.section.tabsAria') },
     async run(page, { userDataDir }) {
@@ -1495,7 +1495,7 @@ const CHECKS = [
     // login, `mcp_authenticate` da una URL falsa que NO se abre y el «callback» llega a los 1,5 s. Se mide
     // la secuencia visible: boton → «Autenticando…» → mensaje de conectado y el boton de esa cuenta fuera. El boton y el
     // mensaje viven en el campo «Autenticación» del DETALLE del registro; la fila solo dice «Falta autenticar en…».
-    // Nunca hay OAuth real ni se spawnea el CLI. Configuracion se deja abierta, como llego.
+    // Nunca hay OAuth real ni se spawnea el CLI. Ajustes se deja abierto, como llego.
     name: 'MCP: «Autenticar» un MCP que pide OAuth pasa por «Autenticando…» y acaba conectado (CLI falso)',
     state: { settingsSection: ui('mcp.section.tabsAria') },
     async run(page) {
@@ -1779,7 +1779,7 @@ const CHECKS = [
   },
   {
     // agy recibe los MCP por sesión: ya no hay «Sincronizar con agy». Lo que exportó antes al mcp_config.json real (aquí el
-    // FALSO, con su lista sembrada en agy-sync.json) se ofrece quitar UNA vez, nombrando solo lo de Mage; «Quitarlas»
+    // FALSO, con su lista sembrada en agy-sync.json) se ofrece quitar UNA vez, nombrando solo lo de Mage; «Quitarlos»
     // borra solo eso (lo del usuario se queda), con copia previa, y el aviso no vuelve al reabrir Servidores. Va la última
     // de las de MCP: deja el fichero falso sin la entrada de Mage.
     name: 'MCP y conectores: lo que exportó «Sincronizar con agy» se ofrece quitar una vez y solo se quita lo de Mage, con copia',
@@ -2265,7 +2265,7 @@ const CHECKS = [
     },
   },
   {
-    // Widget flotante: activarlo en Configuracion. Se mide que aparece una VENTANA nueva (widget.html),
+    // Widget flotante: activarlo en Ajustes. Se mide que aparece una VENTANA nueva (widget.html),
     // no solo que el interruptor queda encendido. El interruptor es `role=switch`.
     name: 'Widget flotante: activarlo abre su ventana y desactivarlo la cierra',
     state: { settingsSection: ui('settings.sections.window.nav') },
@@ -2337,7 +2337,7 @@ const CHECKS = [
       await page.evaluate(() => window.__mageDev?.store.getState().setOnboardingCompleted(false));
       await page.locator('[data-onboarding="overlay"]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
 
-      // Paso 1: el motor. El sondeo es real (mismo `probeProvider` que Configuracion), asi que se
+      // Paso 1: el motor. El sondeo es real (mismo `probeProvider` que Ajustes), asi que se
       // espera a que responda algo — instalado o no, las dos respuestas son validas en una maquina
       // cualquiera; lo que no vale es quedarse en "comprobando".
       const motor = await waitForEngineStatus(page);
@@ -2732,7 +2732,7 @@ const CHECKS = [
   {
     // «Probar conexión» del formulario de proveedor pregunta al servidor (aqui, el falso) y
     // rellena los modelos, la ventana y las herramientas sin tocar JSON. No guarda nada: cancela y
-    // cierra Configuracion, como llego.
+    // cierra Ajustes, como llego.
     name: 'Runtime propio: «Probar conexión» rellena los modelos, la ventana y las herramientas',
     async run(page) {
       const fake = await startFakeOpenAiServer();
@@ -3586,7 +3586,7 @@ const CHECKS = [
   },
   {
     // agy por ACP: una pestaña de agy pide permiso con la tarjeta de Mage (Permitir, Esta sesión y Siempre: ACP solo
-    // ofrece «esta vez» y lo demás lo aplica Mage). «Siempre» guarda la línea exacta en los «Comandos de agy» y la misma
+    // ofrece «esta vez» y lo demás lo aplica Mage). «Siempre» guarda la línea exacta en las reglas de agy y la misma
     // línea ya no pregunta ni en ese proceso ni en uno nuevo. Otra instancia con perfil propio y SOLO el servidor ACP falso
     // (MAGE_AGY_BIN, que solo vale sin empaquetar): sin CLI real y sin turnos reales. Los turnos `[perm]` salen por la
     // acción de enviar del store, sin Enter en el prompt.
@@ -3655,7 +3655,7 @@ const CHECKS = [
   },
   {
     // Como las anteriores: «Siempre» en la tarjeta de una herramienta MCP (una de Mage que pregunta) guarda
-    // `mcp(<servidor>/<herramienta>)` en los «Comandos de agy»; la segunda vez no pregunta, tampoco en otro proceso.
+    // `mcp(<servidor>/<herramienta>)` en las reglas de agy; la segunda vez no pregunta, tampoco en otro proceso.
     name: 'agy real: Siempre en una herramienta MCP; la segunda vez no pregunta, tampoco tras relanzar',
     async run(page, { runDir }) {
       return runAgyRealCheck(page, runDir, measureAgyRealMcpAlways);
@@ -5652,7 +5652,7 @@ const CHECKS = [
     },
   },
   {
-    // Ajustes › Hooks y permisos enseña los «Comandos de agy» en su grupo, junto a las reglas de Claude, con la misma lista: alta
+    // Ajustes › Hooks y permisos enseña las reglas de agy en su grupo, junto a las reglas de Claude, con la misma lista: alta
     // con validación (un `regex:` no se puede crear), edición del veredicto y quitar tras confirmar. Una regla MCP sale con
     // su servidor. Escribe en los ajustes (app-settings.json) y deja las reglas como las encontró. No lanza nada.
     name: 'Ajustes › Hooks y permisos: las reglas de Gemini (agy) se ven, se añaden, se editan y se quitan como las de Claude',
@@ -5732,7 +5732,7 @@ const CHECKS = [
   // --- Navegacion y grupos: sus conversaciones se preparan por caso ---------------------------------
   {
     // Accesibilidad: el TabBar declara role="tablist". Aqui las flechas mueven foco Y
-    // seleccion (a diferencia del roving puro de Configuracion), asi que se miden las dos cosas — y se
+    // seleccion (a diferencia del roving puro de Ajustes), asi que se miden las dos cosas — y se
     // vuelve con la flecha contraria para dejar activa la pestaña de partida.
     name: 'Accesibilidad: el tablist de conversaciones responde a flechas',
     state: { tabs: 2 },
@@ -7824,7 +7824,7 @@ const CHECKS = [
     },
   },
   {
-    // El «+» de abajo a la izquierda de la caja agrupa «Adjuntar imagen» y las demás acciones.
+    // El «+» de abajo a la izquierda de la caja agrupa «Adjuntar archivo» y las demás acciones.
     // Solo quedan adjuntar, Compactar, «Continuar al restablecerse» y «Pedir commit»: ni «Abrir carpeta»,
     // ni terminal, editor, mejora o handoff. Se abre y se cierra con Escape.
     name: 'Menú «+» del prompt: solo adjuntar, compactar, continuar al restablecerse y pedir commit',
@@ -9342,7 +9342,7 @@ const CHECKS = [
     },
   },
   {
-    // La seccion de Configuracion de las tres vistas. Contrato de orden: ABRE el dialogo y lo DEJA ABIERTO
+    // La seccion de Ajustes de las tres vistas. Contrato de orden: ABRE el dialogo y lo DEJA ABIERTO
     // solo si es la ultima; como no lo es, lo cierra ella misma con Escape.
     name: 'Ajustes: la seccion Hooks y permisos carga',
     state: { tabs: 1 },
@@ -13245,7 +13245,7 @@ const CHECKS = [
   {
     // «Buscar actualizaciones» cruza el IPC hasta main y el estado vuelve por la difusion a
     // las ventanas. En dev main contesta con su motivo (no hay updater); una version lista se abre en el
-    // dialogo de siempre. Abre Configuración y la deja cerrada (la cierra «Ver y reiniciar»).
+    // dialogo de siempre. Abre Ajustes y los deja cerrados (los cierra «Ver y reiniciar»).
     name: 'Actualizaciones: Buscar actualizaciones responde con su estado y una versión lista abre su diálogo',
     async run(page, { runDir }) {
       await openSettingsDialog(page);
@@ -17762,8 +17762,8 @@ const CHECKS = [
     // Emparejamiento del host. Un cliente de prueba por el endpoint del perfil aislado, sin CLI ni Enter: con el
     // token de arranque lee y no escribe; `host.pair` saca el diálogo en la ventana y «Autorizar» (un clic) le da un
     // token; con él, la escritura de menos efecto (cambiar el modelo de una sesión que no existe) llega al coordinador y
-    // responde «sesión inexistente»; «Revocar» en Configuración corta la conexión y, con el mismo token, vuelve «no
-    // emparejado». Abre y cierra su diálogo de Configuración; el cliente queda revocado al acabar.
+    // responde «sesión inexistente»; «Revocar» en Ajustes corta la conexión y, con el mismo token, vuelve «no
+    // emparejado». Abre y cierra su diálogo de Ajustes; el cliente queda revocado al acabar.
     name: 'Host: un cliente sin emparejar solo lee; emparejado y revocado',
     state: { tabs: 1 },
     async run(page, { userDataDir, runDir }) {
@@ -18765,7 +18765,7 @@ const CHECKS = [
   {
     // Ajustes › Conversaciones enseña «Mantener la caché de Claude» con sus valores por defecto: suscripción sí, clave de
     // API no, 100 000 tokens y 8 horas. Los dos interruptores son `role=switch` y los dos números `input[type=number]`. Solo lee (el perfil es
-    // aislado, pero no escribe ajustes); abre Configuración y la cierra.
+    // aislado, pero no escribe ajustes); abre Ajustes y lo cierra.
     name: 'Ajustes › Conversaciones: «Mantener la caché de Claude» enseña los valores por defecto (suscripción sí, API no, 100000, 8)',
     async run(page) {
       await openSettingsDialog(page);
@@ -18794,7 +18794,7 @@ const CHECKS = [
     // (MAGE_TEST_LIBRARY_CLAUDE_DIR). Mide las fichas, que la vista previa no escribe nada, y que instalar y quitar una skill
     // deja en disco lo esperado y lo borra. Lo de las fichas de MCP y plugins (Exa con clave, ECC que ejecuta código) se
     // lee de la vista de la biblioteca, que es la misma que pinta sus catálogos. No lanza ningún CLI ni pulsa Enter. Abre
-    // Configuración y la cierra; autosuficiente con --only=Skills.
+    // Ajustes y lo cierra; autosuficiente con --only=Skills.
     name: 'Skills: «Añadir desde el catálogo» enseña la vista previa sin efectos, instala y quita en una cuenta de Claude de prueba',
     async run(page, { userDataDir, runDir }) {
       const fixtureRoot = path.join(userDataDir, 'library-fixture');
@@ -18853,7 +18853,7 @@ const CHECKS = [
   {
     // Skills de Codex: el catálogo instala una skill en una cuenta de Codex de PRUEBA, bajo su
     // CODEX_HOME\skills (MAGE_TEST_LIBRARY_CODEX_DIR, dentro del perfil aislado), y la quita. Es la misma ruta de ficheros que
-    // Claude: no lanza ningún CLI ni pulsa Enter. Abre Configuración y la cierra; autosuficiente con --only=Skills.
+    // Claude: no lanza ningún CLI ni pulsa Enter. Abre Ajustes y lo cierra; autosuficiente con --only=Skills.
     name: 'Skills: el catálogo instala una skill en una cuenta de Codex de prueba bajo CODEX_HOME\\skills y la quita',
     async run(page, { userDataDir }) {
       const fixtureRoot = path.join(userDataDir, 'library-fixture');
@@ -18890,7 +18890,7 @@ const CHECKS = [
   {
     // Desinstalar una skill propia: «Desinstalar» pide confirmación en la línea («no se puede deshacer»); «No» no borra nada;
     // confirmar borra su carpeta de la cuenta de prueba (el HOME de la tanda) y la skill sale de la lista. Las de la organización
-    // y las de un plugin no lo ofrecen: llevan su candado. Siembra y deshace lo suyo; sin CLI ni Enter. Abre Configuración y la cierra.
+    // y las de un plugin no lo ofrecen: llevan su candado. Siembra y deshace lo suyo; sin CLI ni Enter. Abre Ajustes y lo cierra.
     name: 'Skills: desinstalar una skill propia la borra de la cuenta de prueba tras confirmar',
     async run(page, { userDataDir }) {
       if (HARNESS_HOME === os.homedir()) return { ok: false, notRunnable: true, detail: 'HOME real: no se escribe en él' };
@@ -18941,7 +18941,7 @@ const CHECKS = [
   {
     // Skills con su ORIGEN (skills sembradas en el disco) y Organización con las políticas FALSAS del HOME de prueba
     // (policy-limits, remote-settings, managed-settings y un drop-in): la frase de cabecera cuenta lo sembrado. Mide que
-    // ningún valor secreto sembrado llega al DOM. No lanza ningún CLI ni pulsa Enter. Abre Configuración y la cierra;
+    // ningún valor secreto sembrado llega al DOM. No lanza ningún CLI ni pulsa Enter. Abre Ajustes y lo cierra;
     // autosuficiente con --only="Skills y Organización". Siembra y deshace lo suyo.
     name: 'Skills y Organización: origen y políticas sembradas, sin secretos en el DOM',
     async run(page, { userDataDir, runDir }) {
@@ -19013,7 +19013,7 @@ const CHECKS = [
     // pestaña NUEVA de esa cuenta (main la añade a la caché del catálogo). Su nombre no es el de su carpeta: el detalle enseña
     // su SKILL.md y se desinstala desde Ajustes (no desde el catálogo); eso la saca de los dos, con la pestaña ya
     // abierta (main avisa y el «/» relee la caché). Cuenta de Claude del HOME de prueba; siembra y deshace lo suyo. Sin CLI
-    // ni Enter: la pestaña no tiene sesión. Abre Configuración y la cierra; deja una pestaña de más, que la
+    // ni Enter: la pestaña no tiene sesión. Abre Ajustes y lo cierra; deja una pestaña de más, que la
     // restauración retira.
     name: 'Skills: una skill añadida desde el catálogo sale en Ajustes y en el menú «/» sin reiniciar',
     state: { tabs: 1 },
@@ -19067,9 +19067,9 @@ const CHECKS = [
   {
     // Plugins (los instalados con su detalle y Descubrir de un marketplace FALSO del HOME de prueba, ordenado por instalaciones, más
     // el catálogo de plugins de Mage) y «MCP y conectores» con los conectores por cuenta y el catálogo de MCP. NO pulsa Instalar,
-    // el interruptor ni confirmar Desinstalar: lanzarían el CLI. Sin Enter. Abre Configuración y la cierra;
-    // autosuficiente con --only=Plugins y MCP. Siembra y deshace lo suyo.
-    name: 'Plugins y MCP: instalados, descubrir y catálogo, sin instalar nada',
+    // el interruptor ni confirmar Desinstalar: lanzarían el CLI. Sin Enter. Abre Ajustes y lo cierra;
+    // autosuficiente con --only="Plugins, MCP y conectores". Siembra y deshace lo suyo.
+    name: 'Plugins, MCP y conectores: instalados, descubrir y catálogo, sin instalar nada',
     async run(page, { runDir }) {
       if (HARNESS_HOME === os.homedir()) return { ok: false, notRunnable: true, detail: 'HOME real: no se escribe en él' };
       const cuenta = path.join(HARNESS_HOME, '.claude');
@@ -19200,7 +19200,7 @@ const CHECKS = [
     // La página del navegador es una vista NATIVA que se pinta siempre encima del HTML: cuando un menú o un diálogo tapa su
     // hueco, el panel la congela en una captura (`img[data-browser-frozen]`), aparca la vista y, al destaparse, la devuelve.
     // Mismo montaje que la vecina (servidor local de páginas, pestaña del runtime propio, sin Enter en el prompt). Mide con un
-    // `div` fijo encima del hueco y con Configuración, anota cuánto tarda la captura y deja todo como estaba: el diálogo que
+    // `div` fijo encima del hueco y con Ajustes, anota cuánto tarda la captura y deja todo como estaba: el diálogo que
     // abre lo cierra y el `div` se quita aunque la medida se corte.
     name: 'Navegador: con un menú o un diálogo encima, la página se congela en una captura y vuelve al cerrarlo',
     async run(page, { userDataDir }) {
@@ -19799,7 +19799,7 @@ const CHECKS = [
     },
   },
   {
-    // El botón «Adjuntar imagen» y soltar ficheros en el chat reutilizan `addFiles` del pegado: mismas
+    // El botón «Adjuntar archivo» y soltar ficheros en el chat reutilizan `addFiles` del pegado: mismas
     // validaciones y mismo error. Sin abrir el diálogo nativo (`setInputFiles`) y sin pulsar Enter.
     // Un .exe sintético no tiene ruta en el disco: da error por eso.
     name: 'Prompt: el botón y soltar adjuntan una imagen; un fichero sin ruta y una de más de 5 MiB dan error',
@@ -20575,7 +20575,7 @@ async function typeInPrompt(page, text) {
 }
 
 // Vacia el editor por teclado (Ctrl+A + Backspace): no hay `fill` en un contenteditable.
-// Seccion "Carpetas de confianza" de Configuracion: mete una carpeta en los ajustes, comprueba que aparece como fila,
+// Seccion "Carpetas de confianza" de Ajustes: mete una carpeta en los ajustes, comprueba que aparece como fila,
 // que "Retirar" pide confirmacion en la linea y solo confirmarla la quita, y que "Deshacer" la vuelve a autorizar.
 // Deja los ajustes como estaban.
 async function medirSeccionDeConfianza(page, folder) {
@@ -21048,7 +21048,7 @@ async function focusedTabLabel(page) {
   });
 }
 
-// Abre una seccion de Configuracion por su etiqueta. Extraido porque lo usan cuatro comprobaciones.
+// Abre una seccion de Ajustes por su etiqueta. Extraido porque lo usan cuatro comprobaciones.
 // La ficha de agy abierta (Ajustes › Proveedores y modelos) y, en ella, ningun editor de carpetas del perfil.
 async function measureAgyWithoutProfileLinks(page) {
   await openSection(page, uiRegExp('settings.sections.providers.nav'));
@@ -21248,7 +21248,7 @@ async function startFakeClassifierServer() {
 // La tanda corre sin empaquetar: el enlace de licencias apunta a la rama principal del repositorio.
 const THIRD_PARTY_NOTICES_DEV_URL = 'https://github.com/M4raa/mage/blob/main/THIRD-PARTY-NOTICES.md';
 
-// Abre Configuracion (Ctrl+,) y espera su dialogo. Lo usan las comprobaciones que llegan sin ningun
+// Abre Ajustes (Ctrl+,) y espera su dialogo. Lo usan las comprobaciones que llegan sin ningun
 // dialogo abierto y necesitan el suyo.
 async function openSettingsDialog(page) {
   await page.keyboard.press('Control+Comma');
@@ -24510,7 +24510,7 @@ async function coverBrowserHostWithDiv(page) {
   });
 }
 
-// Con /a cargada: un `div` encima congela la página y al quitarlo vuelve; Configuración igual (se cierra con Escape y se
+// Con /a cargada: un `div` encima congela la página y al quitarlo vuelve; Ajustes igual (se cierra con Escape y se
 // espera a su desmontaje); y sin nada encima no hay captura. `frozenAfterMs`: lo que tardó en llegar con el `div`.
 async function measureBrowserCoverFreeze(page, sessionId, pages) {
   const address = page.locator('[data-browser-address]');
@@ -25202,7 +25202,7 @@ function hostTabPassed(m) {
 }
 
 // Pestaña de agy contra el servidor ACP falso: el turno `[perm]` pide permiso por la tarjeta; «Siempre» (con su aviso)
-// guarda la línea en los «Comandos de agy» y el turno acaba. Un segundo `[perm]` en el mismo proceso no saca tarjeta, y
+// guarda la línea en las reglas de agy y el turno acaba. Un segundo `[perm]` en el mismo proceso no saca tarjeta, y
 // tampoco el de una pestaña nueva (otro proceso de agy, que lee las reglas guardadas). Al acabar quita la regla.
 async function measureAgyAcpPermission(instance, { agyHome, runDir, profile }) {
   const { page } = instance;
@@ -25613,7 +25613,7 @@ async function answerAgyRealAlways(page, rule) {
   return texto;
 }
 
-// «Siempre» en una herramienta MCP que pregunta: la regla va a los «Comandos de agy», la segunda vez no pregunta y en
+// «Siempre» en una herramienta MCP que pregunta: la regla va a las reglas de agy, la segunda vez no pregunta y en
 // una pestaña nueva (otro proceso de agy) tampoco.
 async function measureAgyRealMcpAlways(instance, { agyHome, runDir, profile }) {
   const { page } = instance;
@@ -25744,7 +25744,7 @@ async function pressAgyRealStop({ id, selector }) {
 const AGY_REAL_COMMAND_WORD = 'vg-310-cmd';
 
 // La tarjeta de un comando: «Permitir» (esta vez) en el primer turno; el segundo vuelve a preguntar y se contesta con
-// «Siempre», que guarda la línea exacta en los «Comandos de agy».
+// «Siempre», que guarda la línea exacta en las reglas de agy.
 async function measureAgyRealCommandPermission(instance, { agyHome, runDir, profile }) {
   const { page } = instance;
   await refreshAccountsUntil(page, agyHome);
