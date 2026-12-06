@@ -1,4 +1,4 @@
-AVISOS DE TERCEROS — Mage
+# Avisos de terceros — Mage
 
 Mage incorpora software de terceros. Abajo va, para cada paquete cuyo codigo entra en los bundles
 de la aplicacion, su licencia completa con su aviso de copyright. Este fichero se genera con
@@ -6,14 +6,15 @@ de la aplicacion, su licencia completa con su aviso de copyright. Este fichero s
 
 Paquetes: 81 · Licencias: MIT (71) · ISC (5) · OFL-1.1 (2) · BlueOak-1.0.0 (2) · BSD-3-Clause (1)
 
-Electron y Chromium: sus avisos viajan aparte, en el fichero LICENSES.chromium.html que se
+Electron y Chromium: sus avisos viajan aparte, en el fichero `LICENSES.chromium.html` que se
 instala junto a la aplicacion. ffmpeg se enlaza dinamicamente bajo LGPL-2.1-or-later; su
 biblioteca es reemplazable sustituyendo el binario que acompana a la aplicacion.
-====================================================================================================
-@codemirror/commands 6.10.4 — MIT
-Autor: Marijn Haverbeke
-====================================================================================================
 
+## @codemirror/commands 6.10.4 — MIT
+
+Autor: Marijn Haverbeke
+
+```text
 MIT License
 
 Copyright (C) 2018-2021 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
@@ -35,13 +36,14 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
+```
 
 
-====================================================================================================
-@codemirror/language 6.12.4 — MIT
+## @codemirror/language 6.12.4 — MIT
+
 Autor: Marijn Haverbeke
-====================================================================================================
 
+```text
 MIT License
 
 Copyright (C) 2018-2021 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
@@ -63,13 +65,14 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
+```
 
 
-====================================================================================================
-@codemirror/state 6.7.1 — MIT
+## @codemirror/state 6.7.1 — MIT
+
 Autor: Marijn Haverbeke
-====================================================================================================
 
+```text
 MIT License
 
 Copyright (C) 2018-2021 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
@@ -91,13 +94,14 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
+```
 
 
-====================================================================================================
-@codemirror/view 6.43.8 — MIT
+## @codemirror/view 6.43.8 — MIT
+
 Autor: Marijn Haverbeke
-====================================================================================================
 
+```text
 MIT License
 
 Copyright (C) 2018-2021 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
@@ -119,13 +123,14 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
+```
 
 
-====================================================================================================
-@fontsource-variable/figtree 5.3.0 — OFL-1.1
+## @fontsource-variable/figtree 5.3.0 — OFL-1.1
+
 Autor: Google Inc.
-====================================================================================================
 
+```text
 Copyright 2022 The Figtree Project Authors (https://github.com/erikdkennedy/figtree) Figtree-Italic[wght].ttf: Copyright 2022 The Figtree Project Authors (https://github.com/erikdkennedy/figtree)
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
@@ -219,13 +224,14 @@ INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
 DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
 FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
+```
 
 
-====================================================================================================
-@fontsource-variable/jetbrains-mono 5.3.0 — OFL-1.1
+## @fontsource-variable/jetbrains-mono 5.3.0 — OFL-1.1
+
 Autor: Google Inc.
-====================================================================================================
 
+```text
 Copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono) JetBrainsMono-Italic[wght].ttf: Copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono)
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
@@ -319,13 +325,14 @@ INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
 DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
 FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
+```
 
 
-====================================================================================================
-@lezer/common 1.5.2 — MIT
+## @lezer/common 1.5.2 — MIT
+
 Autor: Marijn Haverbeke
-====================================================================================================
 
+```text
 MIT License
 
 Copyright (C) 2018 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
@@ -347,13 +354,14 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
+```
 
 
-====================================================================================================
-@lezer/highlight 1.2.3 — MIT
+## @lezer/highlight 1.2.3 — MIT
+
 Autor: Marijn Haverbeke
-====================================================================================================
 
+```text
 MIT License
 
 Copyright (C) 2018 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
@@ -375,13 +383,14 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
+```
 
 
-====================================================================================================
-@lingui/core 6.10.1 — MIT
+## @lingui/core 6.10.1 — MIT
+
 Autor: Tomáš Ehrlich
-====================================================================================================
 
+```text
 The MIT License (MIT)
 
 Copyright (c) 2017-2022 Tomáš Ehrlich, (c) 2022-2023 Crowdin.
@@ -403,13 +412,14 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
+```
 
 
-====================================================================================================
-@marijn/find-cluster-break 1.0.3 — MIT
+## @marijn/find-cluster-break 1.0.3 — MIT
+
 Autor: Marijn Haverbeke
-====================================================================================================
 
+```text
 MIT License
 
 Copyright (C) 2024 by Marijn Haverbeke <marijn@haverbeke.berlin>
@@ -431,13 +441,14 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
+```
 
 
-====================================================================================================
-@modelcontextprotocol/sdk 1.32.2 — MIT
+## @modelcontextprotocol/sdk 1.32.2 — MIT
+
 Autor: Anthropic, PBC
-====================================================================================================
 
+```text
 MIT License
 
 Copyright (c) 2024 Anthropic, PBC
@@ -459,13 +470,14 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+```
 
 
-====================================================================================================
-@shikijs/core 4.4.3 — MIT
+## @shikijs/core 4.4.3 — MIT
+
 Autor: Pine Wu
-====================================================================================================
 
+```text
 MIT License
 
 Copyright (c) 2021 Pine Wu
@@ -488,13 +500,14 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+```
 
 
-====================================================================================================
-@shikijs/engine-javascript 4.4.3 — MIT
+## @shikijs/engine-javascript 4.4.3 — MIT
+
 Autor: Anthony Fu
-====================================================================================================
 
+```text
 MIT License
 
 Copyright (c) 2021 Pine Wu
@@ -517,13 +530,14 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+```
 
 
-====================================================================================================
-@shikijs/langs 4.4.3 — MIT
+## @shikijs/langs 4.4.3 — MIT
+
 Autor: Anthony Fu
-====================================================================================================
 
+```text
 MIT License
 
 Copyright (c) 2021 Pine Wu
@@ -546,13 +560,14 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+```
 
 
-====================================================================================================
-@shikijs/primitive 4.4.3 — MIT
+## @shikijs/primitive 4.4.3 — MIT
+
 Autor: Anthony Fu
-====================================================================================================
 
+```text
 MIT License
 
 Copyright (c) 2021 Pine Wu
@@ -575,13 +590,14 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+```
 
 
-====================================================================================================
-@shikijs/themes 4.4.3 — MIT
+## @shikijs/themes 4.4.3 — MIT
+
 Autor: Anthony Fu
-====================================================================================================
 
+```text
 MIT License
 
 Copyright (c) 2021 Pine Wu
@@ -604,13 +620,14 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+```
 
 
-====================================================================================================
-@shikijs/types 4.4.3 — MIT
+## @shikijs/types 4.4.3 — MIT
+
 Autor: Anthony Fu
-====================================================================================================
 
+```text
 MIT License
 
 Copyright (c) 2021 Pine Wu
@@ -633,13 +650,14 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+```
 
 
-====================================================================================================
-@shikijs/vscode-textmate 10.0.2 — MIT
+## @shikijs/vscode-textmate 10.0.2 — MIT
+
 Autor: Microsoft Corporation
-====================================================================================================
 
+```text
 The MIT License (MIT)
 
 Copyright (c) Microsoft Corporation
@@ -661,13 +679,14 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+```
 
 
-====================================================================================================
-ajv 6.15.0, 8.20.0 — MIT
+## ajv 6.15.0, 8.20.0 — MIT
+
 Autor: Evgeny Poberezkin
-====================================================================================================
 
+```text
 The MIT License (MIT)
 
 Copyright (c) 2015-2017 Evgeny Poberezkin
@@ -689,13 +708,14 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+```
 
 
-====================================================================================================
-ajv-formats 3.0.1 — MIT
+## ajv-formats 3.0.1 — MIT
+
 Autor: Evgeny Poberezkin
-====================================================================================================
 
+```text
 MIT License
 
 Copyright (c) 2020 Evgeny Poberezkin
@@ -717,13 +737,14 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+```
 
 
-====================================================================================================
-builder-util-runtime 9.7.0 — MIT
+## builder-util-runtime 9.7.0 — MIT
+
 Autor: Vladimir Krivosheev
-====================================================================================================
 
+```text
 The MIT License (MIT)
 
 Copyright (c) 2015 Loopline Systems
@@ -745,13 +766,14 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+```
 
 
-====================================================================================================
-ccount 2.0.1 — MIT
+## ccount 2.0.1 — MIT
+
 Autor: Titus Wormer
-====================================================================================================
 
+```text
 (The MIT License)
 
 Copyright (c) 2015 Titus Wormer <tituswormer@gmail.com>
@@ -774,13 +796,14 @@ IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
 CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
 TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+```
 
 
-====================================================================================================
-character-entities-html4 2.1.0 — MIT
+## character-entities-html4 2.1.0 — MIT
+
 Autor: Titus Wormer
-====================================================================================================
 
+```text
 (The MIT License)
 
 Copyright (c) 2015 Titus Wormer <tituswormer@gmail.com>
@@ -803,13 +826,14 @@ IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
 CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
 TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+```
 
 
-====================================================================================================
-character-entities-legacy 3.0.0 — MIT
+## character-entities-legacy 3.0.0 — MIT
+
 Autor: Titus Wormer
-====================================================================================================
 
+```text
 (The MIT License)
 
 Copyright (c) 2015 Titus Wormer <tituswormer@gmail.com>
@@ -832,13 +856,14 @@ IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
 CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
 TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+```
 
 
-====================================================================================================
-comma-separated-tokens 2.0.3 — MIT
+## comma-separated-tokens 2.0.3 — MIT
+
 Autor: Titus Wormer
-====================================================================================================
 
+```text
 (The MIT License)
 
 Copyright (c) 2016 Titus Wormer <tituswormer@gmail.com>
@@ -861,13 +886,14 @@ IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
 CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
 TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+```
 
 
-====================================================================================================
-content-type 1.0.5, 2.1.0 — MIT
+## content-type 1.0.5, 2.1.0 — MIT
+
 Autor: Douglas Christopher Wilson
-====================================================================================================
 
+```text
 (The MIT License)
 
 Copyright (c) 2015 Douglas Christopher Wilson
@@ -890,13 +916,14 @@ IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
 CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
 TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+```
 
 
-====================================================================================================
-cross-spawn 7.1.2 — MIT
+## cross-spawn 7.1.2 — MIT
+
 Autor: André Cruz
-====================================================================================================
 
+```text
 The MIT License (MIT)
 
 Copyright (c) 2018 Made With MOXY Lda <hello@moxy.studio>
@@ -918,13 +945,14 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
+```
 
 
-====================================================================================================
-debug 4.4.3 — MIT
+## debug 4.4.3 — MIT
+
 Autor: Josh Junon
-====================================================================================================
 
+```text
 (The MIT License)
 
 Copyright (c) 2014-2017 TJ Holowaychuk <tj@vision-media.ca>
@@ -944,13 +972,14 @@ LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE A
 IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
 WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+```
 
 
-====================================================================================================
-electron-updater 6.8.9 — MIT
+## electron-updater 6.8.9 — MIT
+
 Autor: Vladimir Krivosheev
-====================================================================================================
 
+```text
 The MIT License (MIT)
 
 Copyright (c) 2015 Loopline Systems
@@ -972,13 +1001,14 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+```
 
 
-====================================================================================================
-eventsource 3.0.7 — MIT
+## eventsource 3.0.7 — MIT
+
 Autor: Espen Hovlandsdal
-====================================================================================================
 
+```text
 The MIT License
 
 Copyright (c) EventSource GitHub organisation
@@ -1001,13 +1031,14 @@ NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE
 LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
 OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+```
 
 
-====================================================================================================
-eventsource-parser 3.1.1 — MIT
+## eventsource-parser 3.1.1 — MIT
+
 Autor: Espen Hovlandsdal
-====================================================================================================
 
+```text
 MIT License
 
 Copyright (c) 2026 Espen Hovlandsdal <espen@hovlandsdal.com>
@@ -1029,13 +1060,14 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+```
 
 
-====================================================================================================
-fast-deep-equal 3.1.3 — MIT
+## fast-deep-equal 3.1.3 — MIT
+
 Autor: Evgeny Poberezkin
-====================================================================================================
 
+```text
 MIT License
 
 Copyright (c) 2017 Evgeny Poberezkin
@@ -1057,13 +1089,14 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+```
 
 
-====================================================================================================
-fast-uri 3.1.9 — BSD-3-Clause
+## fast-uri 3.1.9 — BSD-3-Clause
+
 Autor: Vincent Le Goff
-====================================================================================================
 
+```text
 Copyright (c) 2011-2021, Gary Court until https://github.com/garycourt/uri-js/commit/a1acf730b4bba3f1097c9f52e7d9d3aba8cdcaae
 Copyright (c) 2021-present The Fastify team <https://github.com/fastify/fastify#team>
 All rights reserved.
@@ -1094,13 +1127,14 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 The complete list of contributors can be found at:
 - https://github.com/garycourt/uri-js/graphs/contributors
+```
 
 
-====================================================================================================
-fflate 0.8.3 — MIT
+## fflate 0.8.3 — MIT
+
 Autor: Arjun Barrett
-====================================================================================================
 
+```text
 MIT License
 
 Copyright (c) 2026 Arjun Barrett
@@ -1122,13 +1156,14 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+```
 
 
-====================================================================================================
-framer-motion 13.0.0 — MIT
+## framer-motion 13.0.0 — MIT
+
 Autor: Matt Perry
-====================================================================================================
 
+```text
 The MIT License (MIT)
 
 Copyright (c) 2018 Framer B.V.
@@ -1150,13 +1185,14 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+```
 
 
-====================================================================================================
-fs-extra 7.0.1, 8.1.0, 9.1.0, 10.1.0, 11.3.1, 11.4.0 — MIT
+## fs-extra 7.0.1, 8.1.0, 9.1.0, 10.1.0, 11.3.1, 11.4.0 — MIT
+
 Autor: JP Richardson
-====================================================================================================
 
+```text
 (The MIT License)
 
 Copyright (c) 2011-2017 JP Richardson
@@ -1172,12 +1208,12 @@ THE SOFTWARE IS PROVIDED 'AS IS', WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS
 OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE,
  ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+```
 
 
-====================================================================================================
-graceful-fs 4.2.11 — ISC
-====================================================================================================
+## graceful-fs 4.2.11 — ISC
 
+```text
 The ISC License
 
 Copyright (c) 2011-2022 Isaac Z. Schlueter, Ben Noordhuis, and Contributors
@@ -1193,13 +1229,14 @@ ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
 WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
 ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR
 IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+```
 
 
-====================================================================================================
-has-flag 4.0.0 — MIT
+## has-flag 4.0.0 — MIT
+
 Autor: Sindre Sorhus
-====================================================================================================
 
+```text
 MIT License
 
 Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (sindresorhus.com)
@@ -1209,13 +1246,14 @@ Permission is hereby granted, free of charge, to any person obtaining a copy of 
 The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
 
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+```
 
 
-====================================================================================================
-hast-util-to-html 9.0.5 — MIT
+## hast-util-to-html 9.0.5 — MIT
+
 Autor: Titus Wormer
-====================================================================================================
 
+```text
 (The MIT License)
 
 Copyright (c) Titus Wormer <tituswormer@gmail.com>
@@ -1238,13 +1276,14 @@ IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
 CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
 TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+```
 
 
-====================================================================================================
-hast-util-whitespace 3.0.0 — MIT
+## hast-util-whitespace 3.0.0 — MIT
+
 Autor: Titus Wormer
-====================================================================================================
 
+```text
 (The MIT License)
 
 Copyright (c) 2016 Titus Wormer <tituswormer@gmail.com>
@@ -1267,13 +1306,14 @@ IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
 CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
 TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+```
 
 
-====================================================================================================
-html-void-elements 3.0.0 — MIT
+## html-void-elements 3.0.0 — MIT
+
 Autor: Titus Wormer
-====================================================================================================
 
+```text
 (The MIT License)
 
 Copyright (c) 2016 Titus Wormer <tituswormer@gmail.com>
@@ -1296,13 +1336,14 @@ IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
 CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
 TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+```
 
 
-====================================================================================================
-isexe 2.0.0 — ISC
+## isexe 2.0.0 — ISC
+
 Autor: Isaac Z. Schlueter
-====================================================================================================
 
+```text
 The ISC License
 
 Copyright (c) Isaac Z. Schlueter and Contributors
@@ -1318,13 +1359,14 @@ ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
 WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
 ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR
 IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+```
 
 
-====================================================================================================
-isexe 3.1.5, 4.0.0 — BlueOak-1.0.0
+## isexe 3.1.5, 4.0.0 — BlueOak-1.0.0
+
 Autor: Isaac Z. Schlueter
-====================================================================================================
 
+```text
 # Blue Oak Model License
 
 Version 1.0.0
@@ -1380,13 +1422,14 @@ No contributor can revoke this license.
 without any warranty or condition, and no contributor
 will be liable to anyone for any damages related to this
 software or this license, under any kind of legal claim.***
+```
 
 
-====================================================================================================
-js-yaml 4.3.2 — MIT
+## js-yaml 4.3.2 — MIT
+
 Autor: Vladimir Zapparov
-====================================================================================================
 
+```text
 (The MIT License)
 
 Copyright (C) 2011-2015 by Vitaly Puzrin
@@ -1408,13 +1451,14 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
+```
 
 
-====================================================================================================
-json-schema-traverse 0.4.1, 1.0.0 — MIT
+## json-schema-traverse 0.4.1, 1.0.0 — MIT
+
 Autor: Evgeny Poberezkin
-====================================================================================================
 
+```text
 MIT License
 
 Copyright (c) 2017 Evgeny Poberezkin
@@ -1436,13 +1480,14 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+```
 
 
-====================================================================================================
-jsonfile 4.0.0, 6.2.1 — MIT
+## jsonfile 4.0.0, 6.2.1 — MIT
+
 Autor: JP Richardson
-====================================================================================================
 
+```text
 (The MIT License)
 
 Copyright (c) 2012-2015, JP Richardson <jprichardson@gmail.com>
@@ -1458,21 +1503,21 @@ THE SOFTWARE IS PROVIDED 'AS IS', WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS
 OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE,
  ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+```
 
 
-====================================================================================================
-lazy-val 1.0.5 — MIT
+## lazy-val 1.0.5 — MIT
+
 Autor: Vladimir Krivosheev
-====================================================================================================
 
 Licencia declarada: MIT. El paquete no incluye fichero de licencia.
 
 
-====================================================================================================
-lodash.escaperegexp 4.1.2 — MIT
-Autor: John-David Dalton
-====================================================================================================
+## lodash.escaperegexp 4.1.2 — MIT
 
+Autor: John-David Dalton
+
+```text
 Copyright jQuery Foundation and other contributors <https://jquery.org/>
 
 Based on Underscore.js, copyright Jeremy Ashkenas,
@@ -1520,13 +1565,14 @@ Files located in the node_modules and vendor directories are externally
 maintained libraries used by this software which have their own
 licenses; we recommend you read them, as their terms may differ from the
 terms above.
+```
 
 
-====================================================================================================
-lodash.isequal 4.5.0 — MIT
+## lodash.isequal 4.5.0 — MIT
+
 Autor: John-David Dalton
-====================================================================================================
 
+```text
 Copyright JS Foundation and other contributors <https://js.foundation/>
 
 Based on Underscore.js, copyright Jeremy Ashkenas,
@@ -1574,13 +1620,14 @@ Files located in the node_modules and vendor directories are externally
 maintained libraries used by this software which have their own
 licenses; we recommend you read them, as their terms may differ from the
 terms above.
+```
 
 
-====================================================================================================
-motion 13.0.0 — MIT
+## motion 13.0.0 — MIT
+
 Autor: Matt Perry
-====================================================================================================
 
+```text
 The MIT License (MIT)
 
 Copyright (c) 2024 [Motion](https://motion.dev) B.V.
@@ -1602,13 +1649,14 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+```
 
 
-====================================================================================================
-motion-dom 13.0.0 — MIT
+## motion-dom 13.0.0 — MIT
+
 Autor: Matt Perry
-====================================================================================================
 
+```text
 The MIT License (MIT)
 
 Copyright (c) 2024 [Motion](https://motion.dev) B.V.
@@ -1630,13 +1678,14 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+```
 
 
-====================================================================================================
-motion-utils 13.0.0 — MIT
+## motion-utils 13.0.0 — MIT
+
 Autor: Matt Perry
-====================================================================================================
 
+```text
 The MIT License (MIT)
 
 Copyright (c) 2024 [Motion](https://motion.dev) B.V.
@@ -1658,12 +1707,12 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+```
 
 
-====================================================================================================
-ms 2.1.3 — MIT
-====================================================================================================
+## ms 2.1.3 — MIT
 
+```text
 The MIT License (MIT)
 
 Copyright (c) 2020 Vercel, Inc.
@@ -1685,13 +1734,14 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+```
 
 
-====================================================================================================
-oniguruma-parser 0.12.2 — MIT
+## oniguruma-parser 0.12.2 — MIT
+
 Autor: Steven Levithan
-====================================================================================================
 
+```text
 MIT License
 
 Copyright (c) 2025-2026 Steven Levithan
@@ -1713,13 +1763,14 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+```
 
 
-====================================================================================================
-oniguruma-to-es 4.3.6 — MIT
+## oniguruma-to-es 4.3.6 — MIT
+
 Autor: Steven Levithan
-====================================================================================================
 
+```text
 MIT License
 
 Copyright (c) 2024-2026 Steven Levithan
@@ -1741,13 +1792,14 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+```
 
 
-====================================================================================================
-path-key 3.1.1 — MIT
+## path-key 3.1.1 — MIT
+
 Autor: Sindre Sorhus
-====================================================================================================
 
+```text
 MIT License
 
 Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (sindresorhus.com)
@@ -1757,13 +1809,14 @@ Permission is hereby granted, free of charge, to any person obtaining a copy of 
 The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
 
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+```
 
 
-====================================================================================================
-pkce-challenge 5.0.1 — MIT
+## pkce-challenge 5.0.1 — MIT
+
 Autor: crouchcd
-====================================================================================================
 
+```text
 MIT License
 
 Copyright (c) 2019 
@@ -1785,13 +1838,14 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+```
 
 
-====================================================================================================
-property-information 7.2.0 — MIT
+## property-information 7.2.0 — MIT
+
 Autor: Titus Wormer
-====================================================================================================
 
+```text
 (The MIT License)
 
 Copyright (c) Titus Wormer <mailto:tituswormer@gmail.com>
@@ -1814,12 +1868,12 @@ IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
 CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
 TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+```
 
 
-====================================================================================================
-react 19.2.7 — MIT
-====================================================================================================
+## react 19.2.7 — MIT
 
+```text
 MIT License
 
 Copyright (c) Meta Platforms, Inc. and affiliates.
@@ -1841,12 +1895,12 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+```
 
 
-====================================================================================================
-react-dom 19.2.7 — MIT
-====================================================================================================
+## react-dom 19.2.7 — MIT
 
+```text
 MIT License
 
 Copyright (c) Meta Platforms, Inc. and affiliates.
@@ -1868,13 +1922,14 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+```
 
 
-====================================================================================================
-react-virtuoso 4.18.20 — MIT
+## react-virtuoso 4.18.20 — MIT
+
 Autor: Petyo Ivanov
-====================================================================================================
 
+```text
 MIT License
 
 Copyright (c) 2020 Petyo Ivanov
@@ -1896,13 +1951,14 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+```
 
 
-====================================================================================================
-react-window 2.2.7 — MIT
+## react-window 2.2.7 — MIT
+
 Autor: Brian Vaughn
-====================================================================================================
 
+```text
 The MIT License (MIT)
 
 Copyright (c) 2018 Brian Vaughn
@@ -1924,13 +1980,14 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+```
 
 
-====================================================================================================
-regex 6.1.0 — MIT
+## regex 6.1.0 — MIT
+
 Autor: Steven Levithan
-====================================================================================================
 
+```text
 MIT License
 
 Copyright (c) 2025 Steven Levithan
@@ -1952,13 +2009,14 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+```
 
 
-====================================================================================================
-regex-recursion 6.0.2 — MIT
+## regex-recursion 6.0.2 — MIT
+
 Autor: Steven Levithan
-====================================================================================================
 
+```text
 MIT License
 
 Copyright (c) 2025 Steven Levithan
@@ -1980,13 +2038,14 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+```
 
 
-====================================================================================================
-regex-utilities 2.3.0 — MIT
+## regex-utilities 2.3.0 — MIT
+
 Autor: Steven Levithan
-====================================================================================================
 
+```text
 MIT License
 
 Copyright (c) 2024 Steven Levithan
@@ -2008,13 +2067,14 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+```
 
 
-====================================================================================================
-sax 1.6.1 — BlueOak-1.0.0
+## sax 1.6.1 — BlueOak-1.0.0
+
 Autor: Isaac Z. Schlueter
-====================================================================================================
 
+```text
 # Blue Oak Model License
 
 Version 1.0.0
@@ -2070,12 +2130,12 @@ No contributor can revoke this license.
 without any warranty or condition, and no contributor
 will be liable to anyone for any damages related to this
 software or this license, under any kind of legal claim.***
+```
 
 
-====================================================================================================
-scheduler 0.27.0 — MIT
-====================================================================================================
+## scheduler 0.27.0 — MIT
 
+```text
 MIT License
 
 Copyright (c) Meta Platforms, Inc. and affiliates.
@@ -2097,13 +2157,14 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+```
 
 
-====================================================================================================
-semver 5.7.2, 6.3.1, 7.7.4, 7.8.5 — ISC
+## semver 5.7.2, 6.3.1, 7.7.4, 7.8.5 — ISC
+
 Autor: GitHub Inc.
-====================================================================================================
 
+```text
 The ISC License
 
 Copyright (c) Isaac Z. Schlueter and Contributors
@@ -2119,13 +2180,14 @@ ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
 WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
 ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR
 IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+```
 
 
-====================================================================================================
-shebang-command 2.0.0 — MIT
+## shebang-command 2.0.0 — MIT
+
 Autor: Kevin Mårtensson
-====================================================================================================
 
+```text
 MIT License
 
 Copyright (c) Kevin Mårtensson <kevinmartensson@gmail.com> (github.com/kevva)
@@ -2135,13 +2197,14 @@ Permission is hereby granted, free of charge, to any person obtaining a copy of 
 The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
 
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+```
 
 
-====================================================================================================
-shebang-regex 3.0.0 — MIT
+## shebang-regex 3.0.0 — MIT
+
 Autor: Sindre Sorhus
-====================================================================================================
 
+```text
 MIT License
 
 Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (sindresorhus.com)
@@ -2151,13 +2214,14 @@ Permission is hereby granted, free of charge, to any person obtaining a copy of 
 The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
 
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+```
 
 
-====================================================================================================
-space-separated-tokens 2.0.2 — MIT
+## space-separated-tokens 2.0.2 — MIT
+
 Autor: Titus Wormer
-====================================================================================================
 
+```text
 (The MIT License)
 
 Copyright (c) 2016 Titus Wormer <tituswormer@gmail.com>
@@ -2180,13 +2244,14 @@ IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
 CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
 TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+```
 
 
-====================================================================================================
-stringify-entities 4.0.4 — MIT
+## stringify-entities 4.0.4 — MIT
+
 Autor: Titus Wormer
-====================================================================================================
 
+```text
 (The MIT License)
 
 Copyright (c) 2015 Titus Wormer <mailto:tituswormer@gmail.com>
@@ -2209,13 +2274,14 @@ IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
 CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
 TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+```
 
 
-====================================================================================================
-style-mod 4.1.3 — MIT
+## style-mod 4.1.3 — MIT
+
 Autor: Marijn Haverbeke
-====================================================================================================
 
+```text
 Copyright (C) 2018 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
@@ -2235,13 +2301,14 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
+```
 
 
-====================================================================================================
-supports-color 7.2.0 — MIT
+## supports-color 7.2.0 — MIT
+
 Autor: Sindre Sorhus
-====================================================================================================
 
+```text
 MIT License
 
 Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (sindresorhus.com)
@@ -2251,13 +2318,14 @@ Permission is hereby granted, free of charge, to any person obtaining a copy of 
 The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
 
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+```
 
 
-====================================================================================================
-universalify 0.1.2, 2.0.1 — MIT
+## universalify 0.1.2, 2.0.1 — MIT
+
 Autor: Ryan Zimmerman
-====================================================================================================
 
+```text
 (The MIT License)
 
 Copyright (c) 2017, Ryan Zimmerman <opensrc@ryanzim.com>
@@ -2278,13 +2346,14 @@ FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
 COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
 IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+```
 
 
-====================================================================================================
-w3c-keyname 2.2.8 — MIT
+## w3c-keyname 2.2.8 — MIT
+
 Autor: Marijn Haverbeke
-====================================================================================================
 
+```text
 Copyright (C) 2016 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
@@ -2304,13 +2373,14 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
+```
 
 
-====================================================================================================
-which 2.0.2, 5.0.0, 6.0.1 — ISC
+## which 2.0.2, 5.0.0, 6.0.1 — ISC
+
 Autor: GitHub Inc.
-====================================================================================================
 
+```text
 The ISC License
 
 Copyright (c) Isaac Z. Schlueter and Contributors
@@ -2326,13 +2396,14 @@ ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
 WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
 ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR
 IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+```
 
 
-====================================================================================================
-zod 4.6.7 — MIT
+## zod 4.6.7 — MIT
+
 Autor: Colin McDonnell
-====================================================================================================
 
+```text
 MIT License
 
 Copyright (c) 2025 Colin McDonnell
@@ -2354,13 +2425,14 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+```
 
 
-====================================================================================================
-zod-to-json-schema 3.25.2 — ISC
+## zod-to-json-schema 3.25.2 — ISC
+
 Autor: Stefan Terdell
-====================================================================================================
 
+```text
 ISC License
 
 Copyright (c) 2020, Stefan Terdell
@@ -2376,13 +2448,14 @@ ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
 WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
 ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
 OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+```
 
 
-====================================================================================================
-zustand 5.0.14 — MIT
+## zustand 5.0.14 — MIT
+
 Autor: Paul Henschel
-====================================================================================================
 
+```text
 MIT License
 
 Copyright (c) 2019 Paul Henschel
@@ -2404,13 +2477,14 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+```
 
 
-====================================================================================================
-zwitch 2.0.4 — MIT
+## zwitch 2.0.4 — MIT
+
 Autor: Titus Wormer
-====================================================================================================
 
+```text
 (The MIT License)
 
 Copyright (c) 2016 Titus Wormer <tituswormer@gmail.com>
@@ -2433,15 +2507,17 @@ IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
 CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
 TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+```
 
-====================================================================================================
-CONTENIDO DE LA BIBLIOTECA DE CAPACIDADES
-====================================================================================================
+## Contenido de la biblioteca de capacidades
 
 Mage lleva dentro una copia de estas skills y solo las instala si el usuario lo pide, junto a su licencia.
+
 ECC v2.2.3 (https://github.com/affaan-m/ECC, commit c05b2d6614f62f6db0047669aa4eefb223d478f9) — MIT
+
 Skills: architecture-decision-records, article-writing, codebase-onboarding, git-workflow, market-research, research-ops, security-review, tdd-workflow, verification-loop
 
+```text
 MIT License
 
 Copyright (c) 2026 Affaan Mustafa
@@ -2463,4 +2539,4 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
-
+```

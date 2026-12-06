@@ -762,9 +762,7 @@ export interface StartupWarning {
   readonly body: LocalizedText;
 }
 
-// `notices` es el texto COMPLETO de `THIRD-PARTY-NOTICES.txt` (conserva los avisos de copyright que el bundle
-// borra) y `chromiumLicensesPath` la ruta al fichero de avisos de Chromium que instala Electron, o null si no
-// está donde se espera.
+// `licensesUrl`: los avisos de terceros de esta versión en GitHub (`THIRD-PARTY-NOTICES.md` en su tag).
 export interface AboutInfo {
   readonly versions: {
     readonly app: string;
@@ -772,8 +770,7 @@ export interface AboutInfo {
     readonly chromium: string;
     readonly node: string;
   };
-  readonly notices: LocalizedText;
-  readonly chromiumLicensesPath: string | null;
+  readonly licensesUrl: string;
 }
 
 // Colores de los botones de sistema, en hex #rrggbb (el formato de todos los tokens, incluidos los de un tema importado).

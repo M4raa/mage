@@ -1,11 +1,12 @@
-// Genera `THIRD-PARTY-NOTICES.txt` con el texto de licencia de CADA dependencia de PRODUCCION.
+// Genera `THIRD-PARTY-NOTICES.md` con el texto de licencia de CADA dependencia de PRODUCCION. Es Markdown porque
+// «Acerca de» lo abre en GitHub; viaja además junto al ejecutable (`extraFiles` de electron-builder).
 //
 // POR QUE EXISTE (B.2/B.3 de la revision de licencias de terceros): las 85 dependencias que viajan en el
 // binario son permisivas, pero TODAS (MIT, ISC, BSD...) exigen lo mismo — conservar el aviso de
 // copyright y el texto de la licencia en las redistribuciones. El bundle los borra: el minificador se
 // come los comentarios y `electron-builder.yml` excluye `node_modules`, asi que los ficheros `LICENSE`
 // tampoco viajan. Medido: `grep -c "Permission is hereby granted" out/**` -> 0 en los dos bundles.
-// Este fichero externo es lo que satisface la clausula, y la pantalla «Acerca de» es donde se muestra.
+// Este fichero externo es lo que satisface la clausula.
 //
 // COMO: `pnpm licenses list --json` da el paquete, su version, su licencia SPDX y su ruta en el store;
 // de ahi se lee el fichero de licencia REAL (con su copyright, que es lo que hay que conservar). Solo
@@ -25,7 +26,10 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const OUTPUT = path.join(ROOT, 'THIRD-PARTY-NOTICES.txt');
+const OUTPUT_NAME = 'THIRD-PARTY-NOTICES.md';
+const OUTPUT = path.join(ROOT, OUTPUT_NAME);
+// Una licencia va en un bloque de código: su texto no se interpreta como Markdown.
+const MIN_FENCE_LENGTH = 3;
 const BUNDLE_MANIFEST = path.join(ROOT, 'third-party-bundle.json');
 // Contenido que la biblioteca de capacidades COPIA dentro de la app: su licencia viaja aquí igual que la de un paquete.
 const LIBRARY_CONTENT = path.join(ROOT, 'src', 'main', 'capabilities', 'catalog', 'eccContent.json');
@@ -48,7 +52,7 @@ function main() {
     return;
   }
   console.error(
-    `[notices] THIRD-PARTY-NOTICES.txt NO coincide con las dependencias instaladas (${packages.length} paquetes).\n` +
+    `[notices] ${OUTPUT_NAME} NO coincide con las dependencias instaladas (${packages.length} paquetes).\n` +
       '          Ejecuta `pnpm notices` y commitea el resultado: publicar binarios sin estos avisos incumple\n' +
       '          las licencias MIT/ISC/BSD de las dependencias.',
   );
@@ -108,7 +112,7 @@ function renderNotices(packages) {
   for (const pkg of packages) counts.set(pkg.license, (counts.get(pkg.license) ?? 0) + 1);
   const resumen = [...counts.entries()].sort((a, b) => b[1] - a[1]).map(([license, count]) => `${license} (${count})`).join(' · ');
   const header = [
-    'AVISOS DE TERCEROS — Mage',
+    '# Avisos de terceros — Mage',
     '',
     'Mage incorpora software de terceros. Abajo va, para cada paquete cuyo codigo entra en los bundles',
     'de la aplicacion, su licencia completa con su aviso de copyright. Este fichero se genera con',
@@ -116,9 +120,10 @@ function renderNotices(packages) {
     '',
     `Paquetes: ${packages.length} · Licencias: ${resumen}`,
     '',
-    'Electron y Chromium: sus avisos viajan aparte, en el fichero LICENSES.chromium.html que se',
+    'Electron y Chromium: sus avisos viajan aparte, en el fichero `LICENSES.chromium.html` que se',
     'instala junto a la aplicacion. ffmpeg se enlaza dinamicamente bajo LGPL-2.1-or-later; su',
     'biblioteca es reemplazable sustituyendo el binario que acompana a la aplicacion.',
+    '',
     '',
   ].join('\n');
   const bodies = packages.map(renderPackage).join('\n');
@@ -130,11 +135,18 @@ function renderNotices(packages) {
 
 function renderPackage(pkg) {
   const version = pkg.versions.length > 0 ? ` ${pkg.versions.join(', ')}` : '';
-  const autor = pkg.author.length > 0 ? `Autor: ${pkg.author}\n` : '';
+  const autor = pkg.author.length > 0 ? `Autor: ${pkg.author}\n\n` : '';
   // Sin fichero de licencia en el paquete no se puede reproducir su aviso: se dice cual es la licencia
   // declarada y quien es el autor, que es exactamente lo que se sabe. Callarlo seria peor.
-  const cuerpo = pkg.text.length > 0 ? pkg.text : `Licencia declarada: ${pkg.license}. El paquete no incluye fichero de licencia.`;
-  return `${'='.repeat(100)}\n${pkg.name}${version} — ${pkg.license}\n${autor}${'='.repeat(100)}\n\n${cuerpo}\n\n`;
+  const cuerpo = pkg.text.length > 0 ? fenced(pkg.text) : `Licencia declarada: ${pkg.license}. El paquete no incluye fichero de licencia.`;
+  return `## ${pkg.name}${version} — ${pkg.license}\n\n${autor}${cuerpo}\n\n`;
+}
+
+// Bloque de código con una valla más larga que cualquier racha de comillas invertidas del texto.
+function fenced(text) {
+  const longest = Math.max(0, ...(text.match(/`+/g) ?? []).map((run) => run.length));
+  const fence = '`'.repeat(Math.max(MIN_FENCE_LENGTH, longest + 1));
+  return `${fence}text\n${text}\n${fence}`;
 }
 
 // Las skills que la biblioteca copia (`skills/<nombre>/…`), con su licencia. Un fichero ausente o incompleto lanza: no
@@ -143,18 +155,16 @@ function renderLibraryContent() {
   const content = readLibraryContent();
   const { source, license, files } = content;
   const skills = [...new Set(Object.keys(files).map((file) => file.split('/')[1]))].sort();
-  const rule = '='.repeat(100);
   return [
-    rule,
-    'CONTENIDO DE LA BIBLIOTECA DE CAPACIDADES',
-    rule,
+    '## Contenido de la biblioteca de capacidades',
     '',
     'Mage lleva dentro una copia de estas skills y solo las instala si el usuario lo pide, junto a su licencia.',
+    '',
     `ECC ${source.tag} (${source.repo}, commit ${source.commit}) — ${license.spdx}`,
+    '',
     `Skills: ${skills.join(', ')}`,
     '',
-    license.text.trimEnd(),
-    '',
+    fenced(license.text.trimEnd()),
     '',
   ].join('\n');
 }

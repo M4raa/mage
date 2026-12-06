@@ -2384,29 +2384,95 @@ const CHECKS = [
     },
   },
   {
-    // B.2/B.3 de la revision de licencias de terceros: la pantalla «Acerca de» es donde Mage cumple lo que
-    // exigen las licencias de sus dependencias — conservar su aviso de copyright — porque el bundle
-    // minificado los borra. Se mide el TEXTO de una licencia real, no que la seccion exista: un panel
-    // con el titulo y el hueco vacio es exactamente el fallo que esto viene a cazar.
-    name: 'B.2: «Acerca de» enseña los avisos de terceros con su copyright',
+    // El selector de motor del asistente es el desplegable propio de la app (el de Ajustes), no un <select> nativo, y se
+    // maneja con el teclado: Enter lo abre con el foco en la opción elegida, la flecha baja pasa a la siguiente, Enter la
+    // elige (cambia el proveedor por defecto) y Escape lo cierra devolviendo el foco al disparador. Deja el proveedor y el
+    // asistente como los encontró.
+    name: 'Asistente: el selector de motor es el desplegable de la app y se maneja con el teclado',
+    async run(page, { runDir }) {
+      const proveedor = () => page.evaluate(() => window.__mageDev.store.getState().settings.defaultProvider);
+      const inicial = await proveedor();
+      await page.evaluate(() => window.__mageDev.store.getState().setOnboardingCompleted(false));
+      const overlay = page.locator('[data-onboarding="overlay"]');
+      await overlay.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+      try {
+        const disparador = overlay.getByRole('button', { name: ui('dialogs.onboarding.defaultProvider'), exact: true });
+        const medido = { nativos: await overlay.locator('select').count(), disparadores: await disparador.count() };
+        if (medido.disparadores !== 1) return { ok: false, detail: JSON.stringify(medido) };
+        medido.popup = await disparador.getAttribute('aria-haspopup');
+        await disparador.focus();
+        await page.keyboard.press('Enter');
+        const lista = page.getByRole('listbox', { name: ui('dialogs.onboarding.defaultProvider'), exact: true });
+        await lista.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        medido.opciones = await lista.getByRole('option').count();
+        medido.focoEnLaElegida = await page.evaluate((valor) => document.activeElement?.getAttribute('data-value') === valor, inicial);
+        await page.screenshot({ path: path.join(runDir, 'asistente-selector-de-motor.png') });
+        await page.keyboard.press('ArrowDown');
+        const siguiente = await page.evaluate(() => document.activeElement?.getAttribute('data-value') ?? null);
+        await page.keyboard.press('Enter');
+        await lista.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+        medido.elegida = (await proveedor()) === siguiente && siguiente !== inicial;
+        medido.etiqueta = ((await disparador.textContent()) ?? '').trim();
+        await page.keyboard.press('Enter');
+        await lista.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        await page.keyboard.press('Escape');
+        await lista.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+        medido.focoVuelve = await disparador.evaluate((node) => node === document.activeElement);
+        medido.asistenteAbierto = (await overlay.count()) === 1;
+        const ok = medido.nativos === 0 && medido.popup === 'listbox' && medido.opciones >= 2 && medido.focoEnLaElegida && medido.elegida
+          && medido.etiqueta.length > 0 && medido.focoVuelve && medido.asistenteAbierto;
+        return { ok, detail: JSON.stringify({ ...medido, inicial, siguiente }) };
+      } finally {
+        await page.evaluate((valor) => {
+          const state = window.__mageDev.store.getState();
+          state.setDefaultProvider(valor);
+          state.setOnboardingCompleted(true);
+        }, inicial);
+        await overlay.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+      }
+    },
+  },
+  {
+    // Las licencias de terceros no se leen dentro de Mage: «Acerca de» tiene UN enlace, «Ver licencias», que abre en el
+    // navegador del sistema (por `linkOpener`, la abstracción de enlaces externos) THIRD-PARTY-NOTICES.md del
+    // repositorio; sin empaquetar, el de `main`. Se sustituye `linkOpener.external` para medir la URL sin abrir nada
+    // fuera, y se cuenta que no nace otra ventana de Mage.
+    name: 'Acerca de: «Ver licencias» abre las licencias de terceros en GitHub, en el navegador del sistema',
     async run(page, { runDir }) {
       await openSettingsDialog(page);
       await openSection(page, uiRegExp('settings.sections.about.nav'));
-      // Los avisos están plegados: sin pulsar «Ver las licencias» no hay recuadro que leer.
-      const plegado = await page.locator('[data-about="notices"]').count();
-      await page.getByRole('button', { name: ui('settings.about.licensesShow'), exact: true }).click();
-      const medido = await waitForNotices(page);
+      const panel = page.locator('[role="tabpanel"]');
+      await panel.getByText(/Electron \d/).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+      const enlace = panel.getByRole('link', { name: ui('settings.about.licensesLink'), exact: true });
+      const medido = {
+        enlaces: await enlace.count(),
+        visor: await page.locator('[data-about="notices"]').count(),
+        botonesDeLicencias: await panel.locator('[data-about-licenses] button').count(),
+      };
       await page.screenshot({ path: path.join(runDir, 'acerca-de-licencias.png') });
+      const ventanasAntes = countMainPages(page);
+      await page.evaluate(() => {
+        const opener = window.__mageDev.linkOpener;
+        window.__vgOriginalExternal = opener.external;
+        window.__vgExternalUrls = [];
+        opener.external = async (url) => { window.__vgExternalUrls.push(url); };
+      });
+      try {
+        if (medido.enlaces === 1) await enlace.click();
+        await page.waitForTimeout(EXTERNAL_LINK_WAIT_MS);
+        medido.abiertas = await page.evaluate(() => window.__vgExternalUrls);
+      } finally {
+        await page.evaluate(() => {
+          window.__mageDev.linkOpener.external = window.__vgOriginalExternal;
+          delete window.__vgOriginalExternal;
+          delete window.__vgExternalUrls;
+        });
+      }
+      medido.ventanasNuevas = countMainPages(page) - ventanasAntes;
       const closed = await closeDialog(page);
-      const ok =
-        plegado === 0 &&
-        medido !== null &&
-        medido.conClausulaMit && // el texto literal de la MIT, no un resumen
-        medido.conCopyright &&
-        medido.paquetes >= 50 && // la revision conto 85; por debajo de 50 algo se quedo por el camino
-        medido.versiones &&
-        closed === 0;
-      return { ok, detail: `${JSON.stringify(medido)} recuadro antes de pulsar=${plegado} dialogos al cerrar=${closed}` };
+      const ok = medido.enlaces === 1 && medido.visor === 0 && medido.botonesDeLicencias === 0
+        && JSON.stringify(medido.abiertas) === JSON.stringify([THIRD_PARTY_NOTICES_DEV_URL]) && medido.ventanasNuevas === 0 && closed === 0;
+      return { ok, detail: JSON.stringify({ ...medido, dialogosAlCerrar: closed }) };
     },
   },
   {
@@ -20359,30 +20425,8 @@ async function waitForEngineStatus(page) {
   return last;
 }
 
-// Avisos de terceros ya pintados en «Acerca de». Se sondea porque el texto llega por IPC (main lee el
-// fichero del asar), no con el primer render.
-async function waitForNotices(page) {
-  const deadline = Date.now() + CONFIG.actionTimeoutMs;
-  let last = null;
-  while (Date.now() < deadline) {
-    last = await page.evaluate(() => {
-      const pre = document.querySelector('[data-about="notices"]');
-      if (pre === null) return null;
-      const texto = pre.textContent ?? '';
-      const cabecera = /Paquetes: (\d+)/.exec(texto);
-      return {
-        caracteres: texto.length,
-        paquetes: cabecera === null ? 0 : Number(cabecera[1]),
-        conClausulaMit: texto.includes('Permission is hereby granted'),
-        conCopyright: texto.includes('Copyright'),
-        versiones: /Electron \d/.test(document.querySelector('[role="tabpanel"]')?.textContent ?? ''),
-      };
-    });
-    if (last !== null && last.paquetes > 0) return last;
-    await page.waitForTimeout(CONFIG.pollIntervalMs);
-  }
-  return last;
-}
+// La tanda corre sin empaquetar: el enlace de licencias apunta a la rama principal del repositorio.
+const THIRD_PARTY_NOTICES_DEV_URL = 'https://github.com/M4raa/mage/blob/main/THIRD-PARTY-NOTICES.md';
 
 // Abre Configuracion (Ctrl+,) y espera su dialogo. Lo usan las comprobaciones que llegan sin ningun
 // dialogo abierto y necesitan el suyo.

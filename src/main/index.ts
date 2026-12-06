@@ -3863,21 +3863,16 @@ function registerAboutIpc1(): void {
   // arranque o falle, para que su aviso no dependa de quien llega antes.
   ipcMain.handle(IpcChannel.StartupWarningsGet, async () =>
     startupWarnings({ platform: process.platform, hasNoSandboxSwitch: app.commandLine.hasSwitch('no-sandbox'), hostFailure: await hostFailure }));
-  // «Acerca de»: versiones del runtime y avisos de terceros. Las rutas se calculan aqui (lo unico que sabe de
-  // Electron) y el servicio decide que existe y que se puede enseñar.
+  // «Acerca de»: versiones del runtime y el enlace a los avisos de terceros de esta versión.
   ipcMain.handle(IpcChannel.AboutGet, () =>
     buildAboutInfo(
-      {
-        appPath: app.getAppPath(),
-        exeDir: dirname(app.getPath('exe')),
-        electronDistDir: join(app.getAppPath(), 'node_modules', 'electron', 'dist'),
-      },
       {
         app: app.getVersion(),
         electron: process.versions.electron,
         chromium: process.versions.chrome,
         node: process.versions.node,
       },
+      app.isPackaged,
     ),
   );
 }

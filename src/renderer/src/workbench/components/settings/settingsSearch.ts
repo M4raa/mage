@@ -105,7 +105,7 @@ const DETAILS: Readonly<Partial<Record<PlainKey, EntryDetails>>> = {
   'capabilities.org.thisComputer': { detailKeys: ['capabilities.org.managed.mdmNote'] },
   'settings.about.group.thisCopy': { detailKeys: ['settings.about.license'] },
   'settings.about.onboarding': { detailKeys: ['settings.about.onboardingHint', 'settings.about.reopenOnboarding'] },
-  'settings.about.packages': { detailKeys: ['settings.about.thirdPartyText', 'settings.about.chromiumSeparate', 'settings.about.licensesShow'] },
+  'settings.about.packages': { detailKeys: ['settings.about.thirdPartyTitle', 'settings.about.licensesLink'] },
 };
 
 const entries = (section: SectionKey, labelKeys: readonly PlainKey[]): SearchEntry[] =>
