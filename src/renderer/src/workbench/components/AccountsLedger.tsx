@@ -1,5 +1,8 @@
 import type { CSSProperties } from 'react';
+import type { Translate } from '@shared/i18n/translator';
+import { UNATTRIBUTED_ACCOUNT_ID, type AccountMetrics } from '../accountMetrics';
 import type { AccountRow } from '../accountRows';
+import type { TokenSplit } from '../usageCharts';
 import { apiBilledLabel } from '../accountView';
 import { accountNameOf, stateOfSummary } from '../accountsUsageView';
 import { formatTokensShort } from '../contextView';
@@ -15,6 +18,7 @@ import { BUTTON_CLASS } from './settings/SettingsKit';
 
 // El libro de «Todas»: una fila por cuenta con sus dos ventanas en mini-medidores (la semanal con la raya de su tope), el
 // consumo del periodo, los topes alcanzados y su estado. La cuenta de clave de API ocupa las dos celdas con su presupuesto.
+// Debajo, «Sin atribuir» si hubo consumo que no es de ninguna cuenta, y al pie el total de todo lo leído.
 
 const FULL_PCT = 100;
 const SEVERITY_FILL: Readonly<Record<UsageSeverity, string | undefined>> = { ok: undefined, warn: 'var(--mg-warn)', critical: 'var(--mg-crit)' };
@@ -26,16 +30,26 @@ const STATE_STYLE: Readonly<Record<AccountUsageState, { readonly icon: 'check' |
   noData: { icon: null, tone: 'text-mg-muted' },
 };
 
+// Lo que el libro suma por encima de las filas de cuenta: el total de todo lo leído, lo no atribuido (null si en el
+// periodo no hubo) y el reparto por tipo de cada fila (por id de cuenta) y del total.
+export interface LedgerTotals {
+  readonly all: AccountMetrics;
+  readonly allSplit: TokenSplit;
+  readonly unattributed: AccountMetrics | null;
+  readonly splits: ReadonlyMap<string, TokenSplit>;
+}
+
 interface LedgerProps {
   readonly rows: readonly AccountRow[];
   readonly periodDays: number;
   readonly activeAccountId: string;
   readonly onOpen: (accountId: string) => void;
+  readonly totals: LedgerTotals;
 }
 
 const HEAD = 'px-[10px] pb-[8px] text-left text-ui-md font-medium text-mg-muted whitespace-nowrap';
 
-export function AccountsLedger({ rows, periodDays, activeAccountId, onOpen }: LedgerProps): React.JSX.Element {
+export function AccountsLedger({ rows, periodDays, activeAccountId, onOpen, totals }: LedgerProps): React.JSX.Element {
   const t = useT();
   return (
     <table aria-label={t('accountsUsage.ledger.aria')} data-accounts-ledger="true" className="w-full border-collapse text-ui-lg">
@@ -53,9 +67,62 @@ export function AccountsLedger({ rows, periodDays, activeAccountId, onOpen }: Le
         </tr>
       </thead>
       <tbody>
-        {rows.map((row) => <LedgerRow key={row.account.id} row={row} periodDays={periodDays} active={row.account.id === activeAccountId} onOpen={() => onOpen(row.account.id)} />)}
+        {rows.map((row) => (
+          <LedgerRow key={row.account.id} row={row} periodDays={periodDays} active={row.account.id === activeAccountId} split={totals.splits.get(row.account.id)} onOpen={() => onOpen(row.account.id)} />
+        ))}
+        {totals.unattributed !== null && <UnattributedRow metrics={totals.unattributed} split={totals.splits.get(UNATTRIBUTED_ACCOUNT_ID)} />}
       </tbody>
+      <tfoot>
+        <tr data-ledger-total="true" className="font-semibold">
+          <td className={`${CELL} text-mg-text`}>{t('accountsUsage.ledger.total')}</td>
+          <td className={CELL} />
+          <td className={CELL} />
+          <SumCells metrics={totals.all} split={totals.allSplit} />
+          <td className={CELL} colSpan={2} />
+        </tr>
+      </tfoot>
     </table>
+  );
+}
+
+function splitTip(t: Translate, split: TokenSplit | undefined): string | undefined {
+  if (split === undefined) return undefined;
+  const { input, output, cacheRead, cacheWrite } = split.tokens;
+  return t('accountsUsage.tokens.splitTip', { input: formatTokensShort(input), output: formatTokensShort(output), cacheRead: formatTokensShort(cacheRead), cacheWrite: formatTokensShort(cacheWrite) });
+}
+
+// Coste, tokens (con su reparto por tipo en la ayuda), respuestas y topes de una fila sin ventanas.
+function SumCells({ metrics, split }: { readonly metrics: AccountMetrics; readonly split: TokenSplit | undefined }): React.JSX.Element {
+  const t = useT();
+  return (
+    <>
+      <td data-ledger-cost={metrics.costMicroUsd} className={`${CELL} text-right font-semibold text-mg-text`}>{money(metrics.costMicroUsd)}</td>
+      <td data-ledger-tokens={metrics.tokens} data-tip={splitTip(t, split)} className={`${CELL} cursor-help text-right`}>{formatTokensShort(metrics.tokens)}</td>
+      <td className={`${CELL} text-right`}>{formatInteger(metrics.turns)}</td>
+      <td className={`${CELL} text-right`}>{formatInteger(metrics.limits.fiveHour + metrics.limits.weekly + metrics.limits.other)}</td>
+    </>
+  );
+}
+
+// Lo que el índice de Mage no sabe de qué cuenta es: no tiene ventanas, estado ni página propia.
+function UnattributedRow({ metrics, split }: { readonly metrics: AccountMetrics; readonly split: TokenSplit | undefined }): React.JSX.Element {
+  const t = useT();
+  return (
+    <tr data-ledger-row={UNATTRIBUTED_ACCOUNT_ID} data-ledger-unattributed="true" className="border-b border-mg-border-subtle hover:bg-mg-hover">
+      <td className={CELL}>
+        <span className="flex items-center gap-[10px]">
+          <span aria-hidden="true" className="grid h-[26px] w-[26px] flex-none place-items-center rounded-mg-ctl border border-dashed border-mg-border-ctrl text-mg-sec"><Icon name="info" size={13} /></span>
+          <span className="flex min-w-0 flex-col">
+            <b className="font-semibold text-mg-text">{t('accountsUsage.unattributed.name')}</b>
+            <small className="text-ui-sm text-mg-muted">{t('accountsUsage.unattributed.hint')}</small>
+          </span>
+        </span>
+      </td>
+      <td className={CELL}><MiniNone text="—" /></td>
+      <td className={CELL}><MiniNone text="—" /></td>
+      <SumCells metrics={metrics} split={split} />
+      <td className={CELL} colSpan={2} />
+    </tr>
   );
 }
 
@@ -65,10 +132,11 @@ interface LedgerRowProps {
   readonly row: AccountRow;
   readonly periodDays: number;
   readonly active: boolean;
+  readonly split: TokenSplit | undefined;
   readonly onOpen: () => void;
 }
 
-function LedgerRow({ row, periodDays, active, onOpen }: LedgerRowProps): React.JSX.Element {
+function LedgerRow({ row, periodDays, active, split, onOpen }: LedgerRowProps): React.JSX.Element {
   const t = useT();
   const { account, summary } = row;
   // Sin historial cargado, o sin nada leído ni consumido, las cifras son un guion (no un 0 inventado).
@@ -87,7 +155,7 @@ function LedgerRow({ row, periodDays, active, onOpen }: LedgerRowProps): React.J
       </td>
       <WindowCells row={row} periodDays={periodDays} />
       <td className={`${CELL} text-right font-semibold text-mg-text`}>{metrics === null ? dash : money(metrics.costMicroUsd)}</td>
-      <td className={`${CELL} text-right`}>{metrics === null ? dash : formatTokensShort(metrics.tokens)}</td>
+      <td data-tip={metrics === null ? undefined : splitTip(t, split)} className={`${CELL} text-right ${metrics === null ? '' : 'cursor-help'}`}>{metrics === null ? dash : formatTokensShort(metrics.tokens)}</td>
       <td className={`${CELL} text-right`}>{metrics === null ? dash : formatInteger(metrics.turns)}</td>
       <td className={`${CELL} text-right`}>{metrics === null || account.apiBilled ? dash : formatInteger(metrics.limits.fiveHour + metrics.limits.weekly + metrics.limits.other)}</td>
       <td className={`${CELL} whitespace-nowrap`}><StateCell row={row} /></td>

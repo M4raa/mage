@@ -13,6 +13,7 @@ import {
   type DayKey,
   type LimitHits,
   type ModelUsage,
+  type UsageHistory,
 } from '@shared/usageHistory';
 
 // Métricas de «Cuentas y consumo». PURO: entra el detalle diario de una cuenta (o de varias juntas), sus
@@ -85,6 +86,15 @@ export function combineDetail(accounts: readonly AccountUsageHistory[]): readonl
     }
   }
   return [...byDay.values()].sort((a, b) => a.day.localeCompare(b.day));
+}
+
+// Id de pantalla de lo no atribuido: el prefijo `mage:` no lo lleva ninguna cuenta.
+export const UNATTRIBUTED_ACCOUNT_ID = 'mage:unattributed';
+
+// «Todas» cuenta todo lo leído: las cuentas y, como una más, lo que el índice no sabe de qué cuenta es.
+export function withUnattributed(history: UsageHistory): readonly AccountUsageHistory[] {
+  if (history.unattributedDetail.length === 0) return history.accounts;
+  return [...history.accounts, { accountId: UNATTRIBUTED_ACCOUNT_ID, days: history.unattributed, detail: history.unattributedDetail, windows: [] }];
 }
 
 export interface AccountShare {

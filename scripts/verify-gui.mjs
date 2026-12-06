@@ -14171,7 +14171,7 @@ const CHECKS = [
         const picos = [[6, 20], [5, 35], [4, 55], [3, 72], [2, 78], [1, 40], [0, 85]];
         const detail = picos.map(([atras], i) => detalle(atras, i + 1, atras === 2 ? 1 : 0));
         const windows = picos.map(([atras, pico]) => ({ day: dia(atras), fiveHourMax: pico - 10, sevenDayMax: pico }));
-        const historia = { generatedAt: Date.now(), fromDay: dia(29), unattributed: [], accounts: [{ accountId: cuenta.id, days: detail.map(totales), detail, windows }] };
+        const historia = { generatedAt: Date.now(), fromDay: dia(29), unattributed: [], unattributedDetail: [], accounts: [{ accountId: cuenta.id, days: detail.map(totales), detail, windows }] };
         window.__mageDev.usageHistorySource.load = async () => historia;
         const ventana = (utilization, horas) => ({ utilization, resetsAt: Date.now() + horas * 3_600_000 });
         const base = { limits: [], apiCreditsMinor: null, fetchedAt: Date.now() };
@@ -14335,7 +14335,7 @@ const CHECKS = [
           detalle(hoy, { 'claude-opus-5-5': uso(1000, 2000, 7000, 0, 4), 'claude-haiku-5-5': uso(500, 500, 0, 1000, 2) }, 10, 6, '/vg95/alfa', 12000, 'vg95-a1'),
         ];
         const b = [detalle(hoy, { 'claude-sonnet-5-5': uso(100, 100, 0, 0, 1) }, 10, 1, '/vg95/alfa', 200, 'vg95-b1')];
-        const historia = { generatedAt: Date.now(), fromDay: dia(29), unattributed: [], accounts: [
+        const historia = { generatedAt: Date.now(), fromDay: dia(29), unattributed: [], unattributedDetail: [], accounts: [
           { accountId: cuentas[0], days: a.map(totales), detail: a, windows: [] },
           { accountId: cuentas[1], days: b.map(totales), detail: b, windows: [] },
         ] };
@@ -14438,7 +14438,7 @@ const CHECKS = [
         const uso = (input, output, cacheRead, turns) => ({ inputTokens: input, outputTokens: output, cacheReadTokens: cacheRead, cacheWrite5mTokens: 0, cacheWrite1hTokens: 0, turns });
         const dia = (byModel, sesion) => ({ day: hoy, byModel, limits: { fiveHour: 0, weekly: 0, other: 0 }, hours: new Array(24).fill(0), tools: {}, sessions: [sesion], projects: {} });
         const cuenta = (accountId, detail) => ({ accountId, days: [], detail, windows: [] });
-        const historia = { generatedAt: Date.now(), fromDay: hoy, unattributed: [], accounts: [
+        const historia = { generatedAt: Date.now(), fromDay: hoy, unattributed: [], unattributedDetail: [], accounts: [
           cuenta(claude, [dia({ 'claude-opus-5-5': uso(1000, 2000, 7000, 4) }, 'vg-cuentas-c')]),
           cuenta('vg-cuentas-codex', [dia({ 'gpt-6.1-sol': uso(3000, 1000, 0, 1) }, 'vg-cuentas-x')]),
           cuenta('vg-cuentas-agy', [dia({ 'agy:1318': uso(1500, 500, 0, 1) }, 'vg-cuentas-a')]),

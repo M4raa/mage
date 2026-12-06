@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { EMPTY_DETAIL, type DailyDetail, type ModelUsage } from '@shared/usageHistory';
-import { accountSharesOf, combineDetail, computeAccountMetrics, planValueOf, utilizationOf } from './accountMetrics';
+import { EMPTY_DETAIL, type DailyDetail, type ModelUsage, type UsageHistory } from '@shared/usageHistory';
+import { accountSharesOf, combineDetail, computeAccountMetrics, planValueOf, UNATTRIBUTED_ACCOUNT_ID, utilizationOf, withUnattributed } from './accountMetrics';
 
 const usage = (input: number, output: number, turns = 1): ModelUsage => ({ inputTokens: input, outputTokens: output, cacheReadTokens: 0, cacheWrite5mTokens: 0, cacheWrite1hTokens: 0, turns });
 
@@ -166,5 +166,31 @@ describe('accountSharesOf', () => {
     const shares = accountSharesOf(accounts, PERIOD);
 
     expect(shares[0]?.costMicroUsd).toBeNull();
+  });
+});
+
+describe('withUnattributed', () => {
+  const history = (unattributedDetail: DailyDetail[]): UsageHistory => ({
+    generatedAt: 1,
+    fromDay: '2026-11-07',
+    accounts: [{ accountId: 'a', days: [], windows: [], detail: [day('2026-11-09', { 'claude-opus-5-5': usage(1_000, 0) })] }],
+    unattributed: [],
+    unattributedDetail,
+  });
+
+  it('withUnattributed_conConsumoDeNadie_sumaEnElTotalYTieneSuFila', () => {
+    const all = withUnattributed(history([day('2026-11-09', { 'claude-opus-5-5': usage(3_000, 0) }, { sessions: ['t1'] })]));
+
+    const total = computeAccountMetrics({ detail: combineDetail(all), windows: [], period: PERIOD, planPriceMicroUsd: null });
+    const shares = accountSharesOf(all, PERIOD);
+
+    expect(total.tokens).toBe(4_000);
+    expect(shares.map((share) => [share.accountId, share.tokens])).toEqual([['a', 1_000], [UNATTRIBUTED_ACCOUNT_ID, 3_000]]);
+  });
+
+  it('withUnattributed_sinConsumoDeNadie_soloLasCuentas', () => {
+    const all = withUnattributed(history([]));
+
+    expect(all.map((entry) => entry.accountId)).toEqual(['a']);
   });
 });

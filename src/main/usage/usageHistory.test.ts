@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { EMPTY_DETAIL, type DayDetail } from '@shared/usageHistory';
+import { detailTokens, EMPTY_DETAIL, type DayDetail } from '@shared/usageHistory';
 import { aggregateHistory, INITIAL_PARSE_STATE, localDayKey, localTimeOf, mergeDayMaps, parseUsageLines, pruneWindowPeaks, recordWindowPeak } from './usageHistory';
 
 const UTC = (ms: number) => localTimeOf(ms, 0);
@@ -162,6 +162,49 @@ describe('aggregateHistory', () => {
     expect(a?.windows).toEqual([{ day: '2026-11-02', fiveHourMax: 40, sevenDayMax: 10 }]);
     expect(history.accounts[1]?.days).toEqual([{ day: '2026-11-03', ...totals(3) }]);
     expect(history.unattributed).toEqual([{ day: '2026-11-04', ...totals(4) }]);
+  });
+
+  const input = (files: Parameters<typeof aggregateHistory>[0]['files'], owners: Record<string, string>) =>
+    aggregateHistory({ files, accountIds: ['a'], accountOf: (id) => owners[id], windows: {}, fromDay: '2026-10-15', generatedAt: 1 });
+
+  it('aggregateHistory_todoAtribuido_sinDetalleNiTokensSinAtribuir', () => {
+    const history = input([{ sessionId: 's1', days: { '2026-11-01': day(2) } }], { s1: 'a' });
+
+    expect(history.unattributed).toEqual([]);
+    expect(history.unattributedDetail).toEqual([]);
+  });
+
+  it('aggregateHistory_nadaAtribuido_elDetalleTraeSesionesYCarpetas', () => {
+    const history = input([{ sessionId: 's1', cwd: 'C:/t', days: { '2026-11-01': day(5), '2026-10-01': day(9) } }], {});
+
+    expect(history.accounts[0]?.detail).toEqual([]);
+    expect(history.unattributed).toEqual([{ day: '2026-11-01', ...totals(5) }]);
+    expect(history.unattributedDetail).toEqual([{ day: '2026-11-01', ...day(5), sessions: ['s1'], projects: { 'C:/t': 5 } }]);
+  });
+
+  it('aggregateHistory_mezcla_loDeLaCuentaYLoDeNadieVanPorSeparado', () => {
+    const history = input(
+      [
+        { sessionId: 's1', days: { '2026-11-01': day(1) } },
+        { sessionId: 's2', days: { '2026-11-01': day(2), '2026-11-02': day(3) } },
+        { sessionId: 's3', days: { '2026-11-02': day(4) } },
+      ],
+      { s1: 'a' },
+    );
+
+    expect(history.accounts[0]?.days).toEqual([{ day: '2026-11-01', ...totals(1) }]);
+    expect(history.unattributedDetail.map((d) => [d.day, d.sessions, detailTokens(d).inputTokens])).toEqual([
+      ['2026-11-01', ['s2'], 2],
+      ['2026-11-02', ['s2', 's3'], 7],
+    ]);
+  });
+
+  it('aggregateHistory_vacio_todoVacio', () => {
+    const history = input([], {});
+
+    expect(history.accounts).toEqual([{ accountId: 'a', days: [], detail: [], windows: [] }]);
+    expect(history.unattributed).toEqual([]);
+    expect(history.unattributedDetail).toEqual([]);
   });
 
   it('aggregateHistory_diaSoloConTopes_cuentaElTopeSinConversacion', () => {

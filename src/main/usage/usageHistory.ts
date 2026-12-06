@@ -254,7 +254,8 @@ export function aggregateHistory(input: HistoryInput): UsageHistory {
     const detail = dailyDetails(byAccount.get(accountId));
     return { accountId, days: toTokens(detail), detail, windows: windowList(withDetailPeaks(input.windows[accountId], detail), input.fromDay) };
   });
-  return { generatedAt: input.generatedAt, fromDay: input.fromDay, accounts, unattributed: toTokens(dailyDetails(byAccount.get(UNATTRIBUTED))) };
+  const unattributedDetail = dailyDetails(byAccount.get(UNATTRIBUTED));
+  return { generatedAt: input.generatedAt, fromDay: input.fromDay, accounts, unattributed: toTokens(unattributedDetail), unattributedDetail };
 }
 
 
