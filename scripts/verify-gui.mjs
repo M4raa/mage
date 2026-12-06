@@ -23297,13 +23297,14 @@ const CLOSE_STOP_PROVIDER = { id: 'custom:vg-cerrar-parar', label: 'VG cerrar y 
 
 // Cómo está una sesión en main: viva, inexistente (parada) u otro error, que se devuelve tal cual.
 function sessionStateInMain(page, sessionId) {
-  return page.evaluate((sid) => window.mage.getSessionSnapshot(sid).then(
+  const missing = ui('errors.engine.sessionMissing', { sessionId });
+  return page.evaluate(({ sid, missing }) => window.mage.getSessionSnapshot(sid).then(
     () => 'viva',
     (err) => {
       const message = String(err?.message ?? err);
-      return message.includes(`Sesion inexistente: ${sid}`) ? 'inexistente' : `error: ${message}`;
+      return message.includes(missing) ? 'inexistente' : `error: ${message}`;
     },
-  ), sessionId);
+  ), { sid: sessionId, missing });
 }
 
 // Pestaña del runtime propio (modo Manual) con su sesión creada; con `prompt`, manda un turno al servidor falso.
