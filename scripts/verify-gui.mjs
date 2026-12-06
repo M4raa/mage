@@ -14473,6 +14473,94 @@ const CHECKS = [
     },
   },
   {
+    // Lo que el índice no sabe de qué cuenta es (terminal u otro perfil de Mage) tiene su fila en el libro y en «Por cuenta»,
+    // con su reparto por tipo en la ayuda, y entra en el total del pie; «Todas» enseña el reparto de tokens de todo lo leído y
+    // la ayuda de «Tokens» explica por qué el /stats del CLI da más. Historial SINTÉTICO por el puente (sin transcripciones ni
+    // CLI): 10 000 tokens de una cuenta y 950 sin atribuir. Después, sin nada sin atribuir, la fila desaparece. Sin Enter.
+    name: 'Cuentas y consumo: «Sin atribuir» tiene su fila y entra en el total; «Todas» enseña el desglose de tokens y la nota de /stats',
+    async run(page, { runDir }) {
+      const siembra = await page.evaluate(() => {
+        const s = window.__mageDev.store.getState();
+        const claude = s.accounts.find((a) => a.providerId === 'claude' && !a.apiBilled)?.id ?? null;
+        if (claude === null) return { claude };
+        window.__vgSinAtribuirPrevio = { refreshUsage: s.refreshUsage, load: window.__mageDev.usageHistorySource.load };
+        const ahora = new Date();
+        const hoy = new Date(ahora.getTime() - ahora.getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
+        const uso = (input, output, cacheRead, cacheWrite5m, turns) => ({ inputTokens: input, outputTokens: output, cacheReadTokens: cacheRead, cacheWrite5mTokens: cacheWrite5m, cacheWrite1hTokens: 0, turns });
+        const dia = (byModel, sesion) => ({ day: hoy, byModel, limits: { fiveHour: 0, weekly: 0, other: 0 }, hours: new Array(24).fill(0), tools: {}, sessions: [sesion], projects: {} });
+        const totales = (input, output, cacheRead, cacheCreation, turns) => [{ day: hoy, inputTokens: input, outputTokens: output, cacheReadTokens: cacheRead, cacheCreationTokens: cacheCreation, turns }];
+        const cuenta = { accountId: claude, days: totales(1000, 2000, 7000, 0, 4), detail: [dia({ 'claude-opus-5-5': uso(1000, 2000, 7000, 0, 4) }, 'vg-sin-atribuir-c')], windows: [] };
+        const conNadie = { generatedAt: Date.now(), fromDay: hoy, accounts: [cuenta], unattributed: totales(100, 200, 600, 50, 2), unattributedDetail: [dia({ 'claude-sonnet-5-5': uso(100, 200, 600, 50, 2) }, 'vg-sin-atribuir-t')] };
+        const sinNadie = { ...conNadie, unattributed: [], unattributedDetail: [] };
+        let actual = conNadie;
+        window.__vgSinAtribuirSinNadie = () => { actual = sinNadie; };
+        window.__mageDev.usageHistorySource.load = async () => actual;
+        window.__mageDev.store.setState({ refreshUsage: async () => undefined });
+        return { claude };
+      });
+      if (siembra.claude === null) return { ok: false, detail: 'Hace falta una suscripción de Claude de prueba' };
+      const medido = {};
+      try {
+        await page.locator('[data-usage-summary]').first().click();
+        const vista = page.locator('[data-workspace="pane"] [data-accounts-usage]');
+        await vista.locator('[data-accounts-tab="all"]').click();
+        const fila = vista.locator('[data-ledger-unattributed]');
+        await fila.waitFor({ state: 'visible', timeout: 60_000 });
+        const pie = vista.locator('[data-ledger-total]');
+        medido.fila = { texto: (await fila.textContent())?.replace(/\s+/g, ' ').trim(), tokens: await fila.locator('[data-ledger-tokens]').getAttribute('data-ledger-tokens'), ayuda: await fila.locator('[data-ledger-tokens]').getAttribute('data-tip') };
+        medido.total = await pie.locator('[data-ledger-tokens]').getAttribute('data-ledger-tokens');
+        medido.ultimaFila = await vista.locator('[data-accounts-ledger] tbody tr').last().getAttribute('data-ledger-row');
+        medido.porCuenta = await vista.locator('[data-usage-ranked="accounts"] [data-ranked-row]').evaluateAll((n) => n.map((x) => [x.getAttribute('data-ranked-row'), x.getAttribute('data-value')]));
+        const reparto = vista.locator('[data-accounts-all] [data-usage-question="tokens"]');
+        medido.reparto = await reparto.locator('[data-token-part]').evaluateAll((n) => Object.fromEntries(n.map((x) => [x.getAttribute('data-token-part'), x.getAttribute('data-tokens')])));
+        medido.repartoTotal = await reparto.locator('[data-token-total]').getAttribute('data-tokens').catch(() => null);
+        medido.notaLibro = await vista.locator('[data-ledger-head="tokens"]').getAttribute('data-tip').catch(() => null);
+        await vista.screenshot({ path: path.join(runDir, 'cuentas-sin-atribuir.png') });
+        await reparto.scrollIntoViewIfNeeded().catch(() => undefined);
+        await vista.screenshot({ path: path.join(runDir, 'cuentas-todas-desglose.png') });
+        await vista.locator(`[data-accounts-tab="${cssAttr(siembra.claude)}"]`).click();
+        const pagina = vista.locator(`[data-account-page="${cssAttr(siembra.claude)}"]`);
+        await pagina.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        medido.notaKpi = await pagina.locator('[data-kpi="tokens"]').getAttribute('data-tip');
+        medido.repartoJuntoALaKpi = await pagina.locator('aside [data-accounts-usage-kpis] + [data-usage-question="tokens"]').count();
+        medido.repartoCuenta = await pagina.locator('[data-token-total]').getAttribute('data-tokens').catch(() => null);
+        // En la columna estrecha las cinco etiquetas del reparto caben enteras (ninguna recortada a nada ni con «…»).
+        medido.etiquetasRecortadas = await pagina.locator('aside [data-usage-question="tokens"] li > span.flex-1').evaluateAll((n) => n.filter((x) => x.clientWidth === 0 || x.scrollWidth > x.clientWidth + 1).length);
+        medido.etiquetas = await pagina.locator('aside [data-usage-question="tokens"] li > span.flex-1').count();
+        await vista.screenshot({ path: path.join(runDir, 'cuentas-cuenta-reparto.png') });
+        await vista.locator('[data-accounts-tab="all"]').click();
+        await page.evaluate(() => window.__vgSinAtribuirSinNadie());
+        await vista.getByRole('button', { name: ui('accountsUsage.refresh') }).click();
+        await fila.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+        medido.sinNadie = { filas: await fila.count(), total: await pie.locator('[data-ledger-tokens]').getAttribute('data-ledger-tokens') };
+        const nota = ui('accountsUsage.kpi.tokensTip');
+        const igual = (x, y) => JSON.stringify(x) === JSON.stringify(y);
+        const ok = medido.fila.texto?.startsWith(`${ui('accountsUsage.unattributed.name')}${ui('accountsUsage.unattributed.hint')}`) === true
+          && medido.fila.tokens === '950'
+          && medido.fila.ayuda === ui('accountsUsage.tokens.splitTip', { input: '100', output: '200', cacheRead: '600', cacheWrite: '50' })
+          && medido.total === '10950' && medido.ultimaFila === 'mage:unattributed'
+          && igual(medido.porCuenta, [[siembra.claude, '10000'], ['mage:unattributed', '950']])
+          && igual(medido.reparto, { input: '1100', output: '2200', cacheRead: '7600', cacheWrite: '50' }) && medido.repartoTotal === '10950'
+          && medido.notaLibro === nota && medido.notaKpi === nota && medido.repartoJuntoALaKpi === 1 && medido.repartoCuenta === '10000'
+          && medido.etiquetas === 5 && medido.etiquetasRecortadas === 0
+          && medido.sinNadie.filas === 0 && medido.sinNadie.total === '10000';
+        return { ok, detail: JSON.stringify(medido) };
+      } finally {
+        await page.evaluate(async () => {
+          const store = window.__mageDev.store;
+          await store.getState().closeTab('mage:consumo');
+          const p = window.__vgSinAtribuirPrevio;
+          if (p === undefined) return;
+          window.__mageDev.usageHistorySource.load = p.load;
+          store.setState({ refreshUsage: p.refreshUsage });
+          delete window.__vgSinAtribuirPrevio;
+          delete window.__vgSinAtribuirSinNadie;
+        });
+        await page.locator('[data-accounts-usage]').waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+      }
+    },
+  },
+  {
     // Solo son proyectos los que crea el usuario: doce proyectos (diez y «Mostrar más») y dos conversaciones sin proyecto,
     // una en una carpeta normal y otra en el scratch de otro perfil, que van a «Sin proyecto».
     name: 'Lateral: el lateral enseña 10 proyectos y «Mostrar más»; una conversación sin proyecto va suelta aunque tenga carpeta',
