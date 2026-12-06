@@ -3265,7 +3265,7 @@ const CHECKS = [
   },
   {
     // El uso general (popover de la barra de abajo) lista TODAS las cuentas, y la de agy con su /usage: sus dos ventanas
-    // (el grupo más gastado de cada una) en la línea de una cuenta que no está en uso.
+    // (el grupo más gastado de cada una) como barras de una cuenta que no está en uso.
     name: 'E: el uso general de la barra de abajo enseña el uso de la cuenta de agy',
     async run(page) {
       await seedAgyAccount(page);
@@ -3273,11 +3273,14 @@ const CHECKS = [
       await page.waitForTimeout(CONFIG.settleMs * 2);
       const medido = await page.evaluate(() => {
         const fila = document.querySelector('[data-usage-popover="true"] [data-usage-account="agy de prueba"]');
-        const linea = fila?.querySelector('[data-usage-line]') ?? null;
-        return { fila: fila !== null, linea: (linea?.textContent ?? '').trim(), estado: linea?.querySelector('[data-tab-state]')?.getAttribute('data-tab-state') ?? null };
+        return {
+          fila: fila !== null,
+          activa: fila?.hasAttribute('data-usage-active') ?? null,
+          ventanas: [...(fila?.querySelectorAll('[data-usage-window]') ?? [])].map((w) => (w.textContent ?? '').trim()),
+        };
       });
-      const dosVentanas = /\d+ %.*\d+ %/.test(medido.linea);
-      return { ok: medido.fila && dosVentanas && medido.estado !== 'noData', detail: JSON.stringify(medido) };
+      const dosVentanas = medido.ventanas.length === 2 && medido.ventanas.every((t) => /\d+\s?%/.test(t));
+      return { ok: medido.fila && medido.activa === false && dosVentanas, detail: JSON.stringify(medido) };
     },
   },
   {
@@ -6952,30 +6955,47 @@ const CHECKS = [
     },
   },
   {
-    // El popover de uso se titula «Uso general» y pone arriba la cuenta en uso: o bien dice «sin dato» o bien trae sus DOS
-    // medidores con su reset (5 h y 7 d, el semanal con la raya del tope) y, debajo, las demás cuentas en una línea cada una
-    // y el pie que lleva a «Cuentas y consumo». Nunca un 0 % de relleno.
-    name: 'Uso: popover «Uso general» con la cuenta en uso con 5 h y 7 d y su reset, y las demás en una línea',
-    async run(page) {
+    // El popover de uso se titula «Uso general» y enseña UNA barra por cuenta: la cuenta en uso arriba y marcada, y cada
+    // cuenta de suscripción con sus DOS medidores y su reset (5 h y 7 d), también las que no están en uso; debajo, el pie
+    // que lleva a «Cuentas y consumo». Se siembra el uso de dos cuentas de suscripción (la activa y otra) para no depender
+    // de lo que haya consultado la tanda. Nunca un 0 % de relleno.
+    name: 'Uso: popover «Uso general» con una barra por cuenta, la cuenta en uso arriba y marcada',
+    async run(page, { runDir }) {
       const disparador = page.locator('[data-usage-summary]').first();
       if ((await disparador.count()) === 0) return { ok: false, detail: 'sin indicador de uso en la barra' };
+      const sembradas = await page.evaluate(() => {
+        const store = window.__mageDev.store;
+        const s = store.getState();
+        const suscripciones = s.accounts.filter((a) => !a.apiBilled && !(s.settings.hiddenAccounts ?? []).includes(a.id));
+        const otra = suscripciones.find((a) => a.id !== s.activeAccountId);
+        if (otra === undefined || !suscripciones.some((a) => a.id === s.activeAccountId)) return null;
+        const hora = Date.now() + 3_600_000;
+        const uso = (cinco, semana) => ({ fiveHour: { utilization: cinco, resetsAt: hora }, sevenDay: { utilization: semana, resetsAt: hora + 86_400_000 }, limits: [], apiCreditsMinor: null, fetchedAt: Date.now() });
+        // Sin sondeo de uso mientras mide: las cuentas de prueba no tienen credenciales y pisarían lo sembrado.
+        store.setState({ refreshUsage: async () => undefined, usageByAccount: { ...s.usageByAccount, [s.activeAccountId]: uso(30, 40), [otra.id]: uso(55, 65) } });
+        return { activa: s.activeAccountId, otra: otra.id };
+      });
+      if (sembradas === null) return { ok: false, detail: 'el HOME de prueba no tiene dos cuentas de suscripción visibles: falló la siembra' };
       await disparador.hover();
-      await page.waitForTimeout(CONFIG.settleMs);
+      await page.locator('[data-usage-popover="true"] [data-usage-window]').first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
       const medido = await page.evaluate(() => {
         const pop = document.querySelector('[data-usage-popover="true"]');
         const filas = [...(pop?.querySelectorAll('[data-usage-account]') ?? [])].map((f) => ({
+          cuenta: f.getAttribute('data-usage-account-id'),
           activa: f.hasAttribute('data-usage-active'),
           linea: f.querySelector('[data-usage-line]') !== null,
           ventanas: [...f.querySelectorAll('[data-usage-window]')].map((w) => (w.textContent ?? '').trim()),
         }));
         return { titulo: pop?.getAttribute('aria-label') === window.__mageDev.t('usage.popover.title'), filas, pie: pop?.querySelectorAll('footer button').length ?? 0 };
       });
+      await page.locator('[data-usage-popover="true"]').screenshot({ path: path.join(runDir, 'uso-emergente-todas.png') });
       await page.mouse.move(0, 0);
+      const conReset = (fila) => fila !== undefined && fila.ventanas.length === 2 && fila.ventanas.every((t) => t.includes(uiSegment('usage.popover.windowLine', 1)));
       const [primera, ...resto] = medido.filas;
-      const activaOk = primera !== undefined && primera.activa && !primera.linea
-        && (primera.ventanas.length === 0 || (primera.ventanas.length === 2 && primera.ventanas.every((t) => t.includes(uiSegment('usage.popover.windowLine', 1)))));
-      const restoOk = resto.every((f) => !f.activa && f.linea && f.ventanas.length === 0);
-      return { ok: medido.titulo && medido.pie === 1 && activaOk && restoOk, detail: JSON.stringify(medido) };
+      const otra = medido.filas.find((f) => f.cuenta === sembradas.otra);
+      const ok = medido.titulo && medido.pie === 1 && primera?.cuenta === sembradas.activa && primera.activa && conReset(primera)
+        && resto.every((f) => !f.activa && !f.linea) && conReset(otra) && medido.filas.filter((f) => f.activa).length === 1;
+      return { ok, detail: JSON.stringify({ sembradas, ...medido }) };
     },
   },
   {
@@ -13768,14 +13788,14 @@ const CHECKS = [
           desplazado: Math.round(node.scrollTop),
           visible: getComputedStyle(node.parentElement).opacity === '1',
           dentroDeLaVentana: node.getBoundingClientRect().top >= 0,
-          // La cuenta en uso va arriba y las demás (las 24 sembradas) en una línea cada una.
+          // La cuenta en uso va arriba y debajo las demás (las 24 sembradas), una fila cada una.
           primeraActiva: node.querySelector('[data-usage-account]')?.hasAttribute('data-usage-active') ?? false,
-          enLinea: node.querySelectorAll('[data-usage-account]:not([data-usage-active]) [data-usage-line]').length,
+          otras: node.querySelectorAll('[data-usage-account]:not([data-usage-active])').length,
           conPie: node.querySelectorAll('footer button').length === 1,
         }));
         await page.mouse.move(0, 0);
         const ok = medido.alto <= medido.ventana * 0.7 + 1 && medido.dentroDeLaVentana && medido.desplazado > 0 && medido.visible
-          && medido.primeraActiva && medido.enLinea >= 24 && medido.conPie;
+          && medido.primeraActiva && medido.otras >= 24 && medido.conPie;
         return { ok, detail: JSON.stringify(medido) };
       } finally {
         await page.evaluate((estado) => window.__mageDev.store.setState(estado), previo);
@@ -14150,7 +14170,7 @@ const CHECKS = [
         const ok = medido.pastillas === 1 && medido.tiraSolidos && medido.expandido === 'true' && medido.activaId === siembra.cuentas[0] && medido.ventanas === 2 && medido.topeSemanal
           && medido.filas === medido.esperadas && medido.filas >= 1 && medido.lineas === medido.filas && /10.*20/.test(medido.lineaB) && medido.pestanaTrasConsumo === 'mage:consumo'
           && medido.ajustesEnCuentas && medido.panelLineas === 2 && medido.panelOtras >= 1 && medido.panelPie === 1 && medido.panelAbreSuPagina.tab === 'mage:consumo' && medido.panelAbreSuPagina.cuenta === siembra.cuentas[1]
-          && medido.emergenteActiva && medido.emergenteLineas >= 1;
+          && medido.emergenteActiva && medido.emergenteOtrasConBarras >= 1;
         return { ok, detail: JSON.stringify(medido) };
       } finally {
         await page.evaluate(async () => {
@@ -20346,7 +20366,7 @@ async function measureRailAvatars(page, runDir) {
   return solidos;
 }
 
-// Mira el panel Uso y el emergente de la barra de estado con la cuenta en uso arriba y las demás en una línea. Cierra Ajustes y
+// Mira el panel Uso (las demás cuentas en una línea) y el emergente de la barra de estado (una barra por cuenta). Cierra Ajustes y
 // la vista de consumo que dejó `measureAvatarMenu`, y restaura la disposición de paneles. Pulsar otra cuenta del panel abre su página.
 async function measureUsageSurfaces(page, runDir, ids) {
   await page.evaluate(async () => {
@@ -20359,7 +20379,7 @@ async function measureUsageSurfaces(page, runDir, ids) {
   await page.waitForTimeout(CONFIG.settleMs);
   const emergente = page.locator('[data-usage-popover="true"]');
   medido.emergenteActiva = (await emergente.locator('[data-usage-active] [data-usage-window]').count()) === 2;
-  medido.emergenteLineas = await emergente.locator('[data-usage-account]:not([data-usage-active]) [data-usage-line]').count();
+  medido.emergenteOtrasConBarras = await emergente.locator('[data-usage-account]:not([data-usage-active])').evaluateAll((filas) => filas.filter((f) => f.querySelectorAll('[data-usage-window]').length === 2).length);
   await emergente.screenshot({ path: path.join(runDir, 'uso-emergente.png') });
   await page.mouse.move(0, 0);
   const layout = await page.evaluate(() => window.__mageDev.panelStore.getState().layout);
