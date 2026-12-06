@@ -47,6 +47,18 @@ export function designExecutionOrder(numbers) {
   return [...new Set(numbers)].sort((a, b) => a - b).filter((n) => n !== lastNumber).concat(numbers.includes(lastNumber) ? [lastNumber] : []);
 }
 
+// La marca medida en la ventana con `--production-brand`: null si es la de la app empaquetada, o el motivo con lo medido.
+// La barra de título no pinta el nombre en producción: «Mage» lo lleva el nombre accesible del logo.
+const DEVELOPMENT_MARK = '(dev)';
+const APP_NAME = 'Mage';
+export function productionBrandIssue({ titleBarText, documentTitle, logoLabel }) {
+  if (typeof titleBarText !== 'string') return `no hay barra de título (texto: ${JSON.stringify(titleBarText)})`;
+  if (titleBarText.includes(DEVELOPMENT_MARK)) return `la barra de título dice ${JSON.stringify(titleBarText)}`;
+  if (documentTitle !== APP_NAME) return `el título de la ventana es ${JSON.stringify(documentTitle)}, no ${JSON.stringify(APP_NAME)}`;
+  if (typeof logoLabel !== 'string' || !logoLabel.includes(APP_NAME)) return `el logo no se llama ${APP_NAME} (nombre: ${JSON.stringify(logoLabel)})`;
+  return null;
+}
+
 // --- Datos de prueba -----------------------------------------------------------------------------
 
 export const DESIGN_ACCOUNTS = Object.freeze({

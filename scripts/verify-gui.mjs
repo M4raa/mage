@@ -9,6 +9,7 @@
 //   pnpm verify:gui --perf-review [--prod]            # solo mide: arranque, bloqueo de main, frames, memoria e IPC
 //   pnpm verify:gui --dump-dom-text=f.jsonl           # texto del DOM al final de cada caso, para compare-dom-text
 //   pnpm verify:gui --design-shots[=03,05]            # solo capturas a 1440×900 con datos inventados
+//   pnpm verify:gui --design-shots --production-brand # las mismas, con la marca de la app empaquetada (sin «(dev)»)
 //   MAGE_VERIFY_CDP_PORT=9231 pnpm verify:gui         # puerto de depuración; la segunda instancia usa el siguiente
 
 import { spawn, spawnSync } from 'node:child_process';
@@ -86,6 +87,10 @@ const PERF_MODE = PERF_REVIEW || process.argv.includes('--perf-baseline');
 // `--design-shots`: solo capturas (números de las pedidas, o null si no se pide). Nunca con el HOME ni el turno reales.
 const DESIGN_SHOTS = parseDesignShotsArg(process.argv);
 if (DESIGN_SHOTS !== null && process.argv.includes('--turn=real')) throw new Error('--design-shots no admite --turn=real: usa solo el perfil aislado');
+// `--production-brand` (con --design-shots): la ventana con el título y la marca de la app empaquetada, sin «(dev)». El
+// build de producción no sirve: no trae el puente de desarrollo con el que la tanda lleva la app a cada pantalla.
+const PRODUCTION_BRAND = process.argv.includes('--production-brand');
+if (PRODUCTION_BRAND && DESIGN_SHOTS === null) throw new Error('--production-brand solo se admite con --design-shots');
 const FOREGROUND = process.argv.includes('--foreground') || PERF_MODE || process.argv.includes('--keep');
 if (PROD_BUILD && !PERF_MODE) throw new Error('--prod solo se admite con --perf-baseline o --perf-review');
 
@@ -26206,6 +26211,7 @@ function launchApp(userDataDir, extraEnv = {}) {
       // Los bloqueos de conversación van a la carpeta de la tanda, nunca a la real del usuario.
       [HARNESS_LOCKS_ENV]: HARNESS_LOCKS_DIR,
       ...(FOREGROUND ? {} : { MAGE_TEST_BACKGROUND: '1' }),
+      ...(PRODUCTION_BRAND ? { MAGE_TEST_PRODUCTION_BRAND: '1' } : {}),
       // --bench: la casa temporal, sin credenciales del usuario.
       ...extraEnv,
     },
@@ -26428,7 +26434,7 @@ async function main() {
     }
     // --design-shots: SOLO capturas de diseño; no corre ninguna comprobación ni envía turnos.
     if (DESIGN_SHOTS !== null) {
-      const rows = await runDesignShots(page, { numbers: DESIGN_SHOTS, outDir: path.join(CONFIG.outDir, 'design-shots'), projects: designProjects, home: HARNESS_HOME, log: console.log, deps: { openRuntimeTab, startFakeOpenAiServer, userDataDir } });
+      const rows = await runDesignShots(page, { numbers: DESIGN_SHOTS, outDir: path.join(CONFIG.outDir, 'design-shots'), projects: designProjects, home: HARNESS_HOME, productionBrand: PRODUCTION_BRAND, log: console.log, deps: { openRuntimeTab, startFakeOpenAiServer, userDataDir } });
       for (const row of rows) results.push({ name: `Captura ${String(row.number).padStart(2, '0')}`, ok: row.ok, detail: redactUserData(row.note ?? (row.file === null ? '' : path.basename(row.file)), accountAliases) });
       console.log(`[verify:gui] design-shots: ${rows.filter((row) => row.ok).length}/${rows.length} capturas en ${path.join(CONFIG.outDir, 'design-shots')}`);
       return;

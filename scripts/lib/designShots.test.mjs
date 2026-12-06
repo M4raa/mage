@@ -4,8 +4,28 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   DESIGN_ACCOUNTS, DESIGN_PROJECTS, DESIGN_SESSION_IDS, DESIGN_SHOT_NAMES, LONG_ANSWER, designExecutionOrder, designShotFileName, initDesignRepos, longConversationBlocks,
-  parseDesignShotsArg, seedDesignCommandCatalog, seedDesignHome, seedDesignMcp, seedDesignProjects, sidebarRows, toolsConversationBlocks, writeContextTranscript,
+  parseDesignShotsArg, productionBrandIssue, seedDesignCommandCatalog, seedDesignHome, seedDesignMcp, seedDesignProjects, sidebarRows, toolsConversationBlocks, writeContextTranscript,
 } from './designShots.mjs';
+
+describe('productionBrandIssue', () => {
+  const PRODUCTION = { titleBarText: '', documentTitle: 'Mage', logoLabel: 'Ajustes de Mage' };
+
+  it('productionBrandIssue_barraSinDevYLogoConMage_devuelveNull', () => {
+    expect(productionBrandIssue(PRODUCTION)).toBeNull();
+  });
+
+  it('productionBrandIssue_barraConDev_loDiceConElTexto', () => {
+    expect(productionBrandIssue({ ...PRODUCTION, titleBarText: 'Mage (dev)' })).toContain('Mage (dev)');
+  });
+
+  it('productionBrandIssue_tituloDelDocumentoConDev_loDice', () => {
+    expect(productionBrandIssue({ ...PRODUCTION, documentTitle: 'Mage (dev)' })).toContain('Mage (dev)');
+  });
+
+  it.each(['', null, 'Ajustes'])('productionBrandIssue_logoSinMage_loDice (%s)', (logoLabel) => {
+    expect(productionBrandIssue({ ...PRODUCTION, logoLabel })).toContain(JSON.stringify(logoLabel));
+  });
+});
 
 describe('parseDesignShotsArg', () => {
   it('parseDesignShotsArg_sinFlag_devuelveNull', () => {

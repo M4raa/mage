@@ -7,6 +7,8 @@ export interface TestFakes {
   readonly mcpFakeSourcesDir: string | null;
   readonly agyUsageFakeFile: string | null;
   readonly skipModelProbe: boolean;
+  // Capturas de la documentación: la ventana con el título y la marca de la app empaquetada, sin «(dev)».
+  readonly productionBrand: boolean;
 }
 
 const nonEmpty = (value: string | undefined): string | null => (value === undefined || value.length === 0 ? null : value);
@@ -19,5 +21,6 @@ export function testFakesFrom(isPackaged: boolean, env: NodeJS.ProcessEnv): Test
     mcpFakeSourcesDir: nonEmpty(value('MAGE_MCP_FAKE_SOURCES')),
     agyUsageFakeFile: nonEmpty(value('MAGE_AGY_USAGE_FAKE')),
     skipModelProbe: value('MAGE_SKIP_MODEL_PROBE') === '1',
+    productionBrand: value('MAGE_TEST_PRODUCTION_BRAND') === '1',
   };
 }

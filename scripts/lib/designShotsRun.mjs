@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {
   DESIGN_ACCOUNTS, DESIGN_CODEX, DESIGN_CONTEXT_USAGE, DESIGN_SESSION_IDS, DESIGN_SHOT_NAMES, DESIGN_VIEWPORT, PINNED_SESSIONS, artifactListing, designExecutionOrder, designShotFileName,
-  browserConversationBlocks, longConversationBlocks, secondConversationBlocks, seedPlanFile, sidebarRows, startDesignPageServer, taskDrafts, toolsConversationBlocks, usageHistory, writeContextTranscript,
+  browserConversationBlocks, longConversationBlocks, productionBrandIssue, secondConversationBlocks, seedPlanFile, sidebarRows, startDesignPageServer, taskDrafts, toolsConversationBlocks, usageHistory, writeContextTranscript,
 } from './designShots.mjs';
 
 const SETTLE_MS = 400;
@@ -363,10 +363,29 @@ async function takeShot(c, number, outDir) {
   }
 }
 
+// Lo que la ventana enseña de su marca: el texto de la barra de título, el título del documento y el nombre del logo.
+function measureBrand(page) {
+  return evalIn(page, () => {
+    const bar = document.querySelector('[data-titlebar]');
+    const label = window.__mageDev.t('app.titleBar.settingsLabel');
+    const logo = bar === null ? null : [...bar.querySelectorAll('button[aria-label]')].find((button) => button.getAttribute('aria-label') === label);
+    return { titleBarText: bar === null ? null : bar.innerText, documentTitle: document.title, logoLabel: logo?.getAttribute('aria-label') ?? null };
+  });
+}
+
+// Con la marca de producción pedida, una ventana que aún dice «(dev)» para la tanda: sus capturas no valdrían.
+export async function assertProductionBrand(page, log) {
+  const measured = await measureBrand(page);
+  const issue = productionBrandIssue(measured);
+  if (issue !== null) throw new Error(`Marca de producción: ${issue}`);
+  log(`  ✓ marca de producción: título «${measured.documentTitle}», logo «${measured.logoLabel}», barra sin «(dev)»`);
+}
+
 // Saca las capturas pedidas. Devuelve una fila por captura con su fichero, su nota o el error.
-export async function runDesignShots(page, { numbers, outDir, projects, home, log, deps }) {
+export async function runDesignShots(page, { numbers, outDir, projects, home, productionBrand, log, deps }) {
   fs.mkdirSync(outDir, { recursive: true });
   const c = { ...(await prepareDesign(page, { home, projects })), home, deps, masks: localTextMasks(projects) };
+  if (productionBrand) await assertProductionBrand(page, log);
   const rows = [];
   for (const number of designExecutionOrder(numbers)) {
     const label = designShotFileName(number);
