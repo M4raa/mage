@@ -7,6 +7,7 @@ import { describeError } from '../../describeError';
 import type { Tab } from '../../types';
 import { useWorkbenchStore } from '../../workbenchStore';
 import { AgyRulesGroup } from './AgyRulesList';
+import { CodexRulesGroup } from './CodexRulesList';
 import { HostClientsTab, useHostClients } from './HostClientsList';
 import { hookListSpec } from './PermissionHooksList';
 import { ruleListSpec } from './PermissionRulesList';
@@ -157,6 +158,7 @@ export function HooksPermissionsSection(): React.JSX.Element {
   const common = useCommonSettings();
   const clients = useHostClients();
   const agyRules = useWorkbenchStore((s) => s.settings.agyCommandRules);
+  const codexRules = useWorkbenchStore((s) => s.settings.codexAlwaysRules);
   const ruleRecords = useMemo(
     () => buildRuleRecords({ effective: effective.settings?.rules ?? [], common: common.parsed?.permissions ?? [], fixed: EXTERNAL_ACTION_ASK_RULES }),
     [effective.settings, common.parsed],
@@ -164,14 +166,16 @@ export function HooksPermissionsSection(): React.JSX.Element {
   const hookRecords = useMemo(() => buildHookRecords({ effective: effective.settings?.hooks ?? [], common: common.parsed?.hooks ?? [] }), [effective.settings, common.parsed]);
   const state = commonListState(t, common);
   const filter = useProviderFilter();
-  // Las reglas son de Claude (lo del CLI y el fichero común) y de Gemini (los «Comandos de agy» de Mage, en su grupo); los
-  // hooks, de cada proveedor en su formato (Claude aquí; Codex y Gemini, en solo lectura, en sus grupos); los clientes del
-  // host son comunes y salen siempre.
+  // Las reglas son de Claude (lo del CLI y el fichero común), de Codex (las de «Siempre» de cada cuenta, de Mage) y de
+  // Gemini (los «Comandos de agy» de Mage), cada una en su grupo; los hooks, de cada proveedor en su formato (Claude aquí;
+  // Codex y Gemini, en solo lectura, en sus grupos); los clientes del host son comunes y salen siempre.
   const claudeShown = showsProvider(filter, 'claude');
   const agyShown = showsProvider(filter, 'agy');
+  const codexShown = showsProvider(filter, 'codex');
   const agyRuleCount = agyShown ? agyRules.allow.length + agyRules.deny.length : 0;
-  const counts = { rules: (claudeShown ? ruleRecords.length : 0) + agyRuleCount, hooks: claudeShown ? hookRecords.length : 0, clients: clients.loaded ? clients.clients.length : null };
-  const nothingToShow = tab === 'rules' ? !claudeShown && !agyShown : tab === 'hooks' && filter === 'other';
+  const codexRuleCount = codexShown ? Object.values(codexRules).reduce((sum, rules) => sum + rules.allow.length + rules.deny.length, 0) : 0;
+  const counts = { rules: (claudeShown ? ruleRecords.length : 0) + agyRuleCount + codexRuleCount, hooks: claudeShown ? hookRecords.length : 0, clients: clients.loaded ? clients.clients.length : null };
+  const nothingToShow = tab === 'rules' ? !claudeShown && !agyShown && !codexShown : tab === 'hooks' && filter === 'other';
   const rulesSpec = ruleListSpec({ t, items: ruleItems(ruleRecords, grouped), state, head: <GroupToggle grouped={grouped} onChange={setGrouped} />, onRetry: common.reload });
   const hooksSpec = hookListSpec({ t, hooks: hookRecords, state, onRetry: common.reload });
   return (
@@ -183,6 +187,7 @@ export function HooksPermissionsSection(): React.JSX.Element {
           {nothingToShow && <NothingForProvider filter={filter} />}
           {tab !== 'clients' && claudeShown && <EffectiveNotes conversation={conversation} effective={effective} />}
           {tab === 'rules' && claudeShown && <RecordList spec={rulesSpec} />}
+          {tab === 'rules' && codexShown && <CodexRulesGroup />}
           {tab === 'rules' && agyShown && <AgyRulesGroup />}
           {tab === 'hooks' && claudeShown && <RecordList spec={hooksSpec} />}
           {tab === 'hooks' && showsProvider(filter, 'codex') && <ProviderHooksGroup provider="codex" />}

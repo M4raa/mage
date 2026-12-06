@@ -7,6 +7,8 @@ import {
   isWithinFolder,
   normalizeRulePath,
   parseEditFolderRule,
+  rulesOfAccount,
+  setAccountRuleVerdict,
   setRuleVerdict,
   validateAlwaysCommand,
   validateAlwaysRule,
@@ -222,6 +224,38 @@ describe('validateAlwaysCommand y validateAlwaysRule', () => {
 
   it.each(['', '   ', 'a\nb'])('validateAlwaysRule_vacioOMultilinea_%#_loRechaza', (input) => {
     expect(validateAlwaysRule(input).ok).toBe(false);
+  });
+});
+
+describe('reglas por cuenta', () => {
+  const ACCOUNT = 'C:\\Users\\u\\.codex-trabajo';
+
+  it('rulesOfAccount_cuentaSinReglas_vacias', () => {
+    expect(rulesOfAccount({}, ACCOUNT)).toEqual({ allow: [], deny: [] });
+  });
+
+  it('setAccountRuleVerdict_primeraRegla_creaLaCuentaConLaReglaNormalizada', () => {
+    expect(setAccountRuleVerdict({}, ACCOUNT, ' edit(C:/repo/) ', 'allow')).toEqual({ [ACCOUNT]: { allow: ['edit(C:\\repo)'], deny: [] } });
+  });
+
+  it('setAccountRuleVerdict_quitarLaUltima_quitaLaCuenta', () => {
+    const byAccount = { [ACCOUNT]: { allow: ['npm test'], deny: [] }, otra: { allow: ['ls'], deny: [] } };
+
+    expect(setAccountRuleVerdict(byAccount, ACCOUNT, 'npm test', null)).toEqual({ otra: { allow: ['ls'], deny: [] } });
+  });
+
+  it('setAccountRuleVerdict_noTocaOtrasCuentas', () => {
+    const byAccount = { otra: { allow: ['npm test'], deny: [] } };
+
+    expect(setAccountRuleVerdict(byAccount, ACCOUNT, 'npm test', 'deny')).toEqual({ otra: { allow: ['npm test'], deny: [] }, [ACCOUNT]: { allow: [], deny: ['npm test'] } });
+  });
+
+  it.each(['', 'a\nb', 'mcp(srv/tool)', 'edit(repo)'])('setAccountRuleVerdict_reglaNoValida_%#_lanzaConElValor', (rule) => {
+    expect(() => setAccountRuleVerdict({}, ACCOUNT, rule, 'allow')).toThrow(JSON.stringify(rule));
+  });
+
+  it('setAccountRuleVerdict_cuentaVacia_lanza', () => {
+    expect(() => setAccountRuleVerdict({}, '', 'ls', 'allow')).toThrow(/cuenta/);
   });
 });
 

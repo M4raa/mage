@@ -2,6 +2,7 @@
 // (workspace = sesiones y pestañas; settings = preferencias globales de la app).
 
 import { EMPTY_AGY_COMMAND_RULES, type AgyCommandRules } from './agyRules';
+import type { AlwaysRulesByAccount } from './alwaysRules';
 import type { CustomProvider } from './providers';
 import type { UiLanguagePreference } from './i18n/language';
 import type { VscodeTokenColor } from './themeMarket';
@@ -255,6 +256,9 @@ export interface AppSettings {
   // Comandos de agy permitidos o denegados por línea EXACTA. Mage los escribe en el settings.json del perfil
   // de agy antes de lanzarlo; agy los lee al arrancar. Default: ninguno.
   readonly agyCommandRules: AgyCommandRules;
+  // Reglas de «Siempre» de Codex, por cuenta (la carpeta de la cuenta): Codex no tiene «permitir siempre» y las aplica
+  // Mage a cada petición de aprobación (codexAdapter.ts). Nunca van a `~/.codex` ni a la carpeta de la cuenta. Default: ninguna.
+  readonly codexAlwaysRules: AlwaysRulesByAccount;
   // Shell con la que el runtime propio ejecuta `Bash`: 'auto' = Git Bash si existe y
   // si no PowerShell (en Windows; en macOS/Linux, la del usuario). Default 'auto'.
   readonly runtimeShell: RuntimeShell;
@@ -380,6 +384,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   ghNoticeDismissed: false,
   autoArchiveOnPrClose: false,
   agyCommandRules: EMPTY_AGY_COMMAND_RULES,
+  codexAlwaysRules: {},
   runtimeShell: 'auto',
   runtimeToolAccess: {},
   keepAlive: DEFAULT_KEEP_ALIVE,

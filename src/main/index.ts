@@ -188,6 +188,7 @@ import { createSkillSyncScheduler, syncAgySkillCopies } from './engine/agySkillC
 import { nodeSkillCopiesFs } from './engine/skillCopy';
 import { linkCommonSkillsIntoCodex } from './engine/codexHomeSkills';
 import { setAgyCommandVerdict, toAgyPermissionRules } from '@shared/agyRules';
+import { rulesOfAccount, setAccountRuleVerdict } from '@shared/alwaysRules';
 import { AGY_USAGE_ARGS, readAgyUsage } from './usage/agyUsage';
 import type { AgyUsageSnapshot } from '@shared/usage';
 import {
@@ -1197,7 +1198,27 @@ function buildCodexAdapter(): CodexAdapter {
       read: (path) => (existsSync(path) ? readFileSync(path, 'utf8') : null),
       warn: (message, data) => mainLog('warn', message, data),
     },
+    alwaysRules: (accountDir) => rulesOfAccount(getSettingsStore().load().codexAlwaysRules, accountDir),
+    rememberAlways: rememberCodexAlways,
+    realPathOf: alwaysRulePath,
   });
+}
+
+// «Siempre» en una aprobación de Codex: la regla va a las de esa cuenta (Ajustes › Permisos › Codex), en los ajustes de
+// Mage (userData), nunca en el CODEX_HOME. Como `rememberAgyCommand`: se guarda, se difunde a las ventanas y, si falla, se
+// registra y devuelve false (la pestaña la recuerda aparte y lo avisa).
+function rememberCodexAlways(accountDir: string, rule: string): boolean {
+  try {
+    const store = getSettingsStore();
+    const current = store.load();
+    const next: AppSettings = { ...current, codexAlwaysRules: setAccountRuleVerdict(current.codexAlwaysRules, accountDir, rule, 'allow') };
+    store.save(next);
+    windowManager.broadcast(SETTINGS_CHANGED_CHANNEL, withApiKeyFlags(next, getSecretStore()));
+    return true;
+  } catch (err) {
+    mainLog('error', 'No se pudo guardar «Siempre» en las reglas de Codex', { accountDir, error: renderForLog(localizedFromError(err)) });
+    return false;
+  }
 }
 
 // --- Sondeos gratis de los CLI: ninguno abre un turno ---

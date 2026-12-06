@@ -3291,6 +3291,29 @@ const CHECKS = [
     },
   },
   {
+    // Codex no tiene «permitir siempre» (solo «esta vez» y «esta sesión»): lo implementa Mage. La tarjeta de Codex ofrece
+    // «Siempre» con el mismo botón que Claude y su aviso dice que la regla va a esa cuenta de Codex; «Siempre» guarda la
+    // línea exacta en las reglas de la cuenta (app-settings.json) y el turno siguiente ya no pregunta. La regla se ve en
+    // Ajustes › Permisos › Codex y quitarla ahí la revoca en el acto: el turno siguiente, en la MISMA pestaña, vuelve a
+    // preguntar. Otra instancia con perfil propio y SOLO el app-server falso de Codex (escenario `approval`): sin CLI real,
+    // sin Enter en el prompt y sin turnos reales.
+    name: 'Codex: tarjeta de permiso con Siempre; la regla de la cuenta se ve en Ajustes y quitarla vuelve a preguntar',
+    async run(page, { runDir }) {
+      if (!fs.existsSync(path.join(repoRoot, 'out', 'main', 'index.js'))) return { ok: false, detail: 'falta out/main: la otra instancia arranca del main construido' };
+      const rendererUrl = page.url().split('#')[0];
+      const { profile, fx } = seedRestartProfile();
+      let instance = null;
+      try {
+        instance = await startRestartInstance(profile, rendererUrl, { MAGE_CODEX_BIN: path.join(repoRoot, 'scripts', 'fake-codex-app-server.mjs'), MAGE_FAKE_CODEX_SCENARIO: 'approval' });
+        const medido = await measureCodexAlways(instance, { codexHome: fx.codexHome, runDir, profile });
+        return { ok: codexAlwaysPassed(medido), detail: JSON.stringify(medido) };
+      } finally {
+        if (instance !== null) await stopRestartInstance(instance);
+        fs.rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 });
+      }
+    },
+  },
+  {
     // agy REAL con el MCP de Mage: solo bajo petición (`MAGE_VERIFY_AGY_REAL_PROFILE`, la carpeta de una cuenta de agy),
     // porque gasta turnos reales de esa cuenta. Otra instancia con perfil propio, el MCP de Mage encendido y una COPIA
     // del login de esa cuenta dentro del perfil (se borra con él); la cuenta original no se toca. El turno sale por la
@@ -24358,6 +24381,135 @@ function agyAcpPermissionPassed(m) {
     && m.primero.tarjetas.length === 1 && m.primero.tarjetas[0] === 'allowed' && m.primero.errores === 0 && m.primero.salidas >= 1
     && m.mismoProceso.tarjetas.length === 1 && m.mismoProceso.errores === 0 && m.mismoProceso.salidas > m.primero.salidas
     && sinTarjetaNueva(m.otroProceso, 1);
+}
+
+// --- Codex: «Siempre» aplicado por Mage -------------------------------------------------------------------------
+
+// El comando del escenario `approval` del app-server falso de Codex (una petición por turno).
+const CODEX_FAKE_COMMAND = 'echo mage-host-tab';
+
+// Pestaña de Codex contra el app-server falso: el primer turno pide permiso por la tarjeta y «Siempre» (con su aviso) guarda
+// la regla en la cuenta; el segundo no saca tarjeta; Ajustes › Permisos › Codex enseña la regla y quitarla desde ahí hace
+// que el tercero, en la misma pestaña, vuelva a preguntar (se deniega). Al acabar no queda ninguna regla.
+async function measureCodexAlways(instance, { codexHome, runDir, profile }) {
+  const { page } = instance;
+  const cwd = await page.evaluate(() => window.mage.getScratchDir());
+  await page.evaluate((folder) => window.__mageDev.store.getState().answerTrustRequest(folder, true), cwd);
+  const tabId = await page.evaluate(async ({ accountId, folder, model }) => {
+    await window.__mageDev.store.getState().newTab({ accountId, cwd: folder, model, provider: 'codex', title: 'VG Codex siempre', privacy: 'shared' });
+    return window.__mageDev.store.getState().activeTabId;
+  }, { accountId: codexHome, folder: cwd, model: HOST_TAB_MODEL });
+  const primero = await sendCodexTurn(page, tabId);
+  const card = page.locator('[data-permission-card="pending"]').first();
+  await card.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs * 3 });
+  const botones = await card.evaluate(measureCodexPermissionButtons, CODEX_FAKE_COMMAND);
+  await page.screenshot({ path: path.join(runDir, 'codex-siempre-tarjeta.png') });
+  const textoAviso = await confirmAlwaysOnCard(card, ui('i3.permission.allowAlwaysAria', { rule: CODEX_FAKE_COMMAND }));
+  await primero.terminado();
+  const ajustes = path.join(profile, 'app-settings.json');
+  const cuentas = (t) => Object.entries(JSON.parse(t).codexAlwaysRules ?? {}).filter(([, rules]) => rules.allow.includes(CODEX_FAKE_COMMAND)).map(([cuenta]) => cuenta);
+  const enDisco = await waitForFile(ajustes, (t) => cuentas(t).length > 0);
+  const tab = await page.evaluate((id) => window.__mageDev.store.getState().tabs.find((t) => t.id === id) ?? null, tabId);
+  const enLaVentana = await page.evaluate(({ cuenta, command }) => (window.__mageDev.store.getState().settings.codexAlwaysRules[cuenta]?.allow ?? []).includes(command), { cuenta: codexHome, command: CODEX_FAKE_COMMAND });
+  const avisoEsperado = await page.evaluate(({ rule, account }) => window.__mageDev.t('i3.permission.alwaysWarningCodex', { rule, account }), { rule: CODEX_FAKE_COMMAND, account: tab?.accountAlias ?? '' });
+  const tras1 = await codexTurnBlocks(page, tabId);
+  await (await sendCodexTurn(page, tabId)).terminado();
+  const tras2 = await codexTurnBlocks(page, tabId);
+  const enAjustes = await removeCodexRuleInSettings(page, { ajustes, runDir });
+  const tercero = await sendCodexTurn(page, tabId);
+  const otraTarjeta = page.locator('[data-permission-card="pending"]').first();
+  await otraTarjeta.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs * 3 });
+  await otraTarjeta.getByRole('button', { name: ui('chat.permission.denyAria'), exact: true }).click();
+  await tercero.terminado();
+  const tras3 = await codexTurnBlocks(page, tabId);
+  await page.evaluate((id) => window.__mageDev.store.getState().closeTab(id), tabId);
+  return {
+    ...botones, avisoCodex: textoAviso === avisoEsperado, cuentasDeLaRegla: enDisco === null ? [] : cuentas(enDisco), cuentaDeLaPestana: codexHome, enLaVentana,
+    primero: tras1, segundo: tras2, ...enAjustes, tercero: tras3,
+  };
+}
+
+// «Siempre» desde la tarjeta, como el usuario: el botón (por su nombre accesible), el aviso y su confirmación. Devuelve el aviso.
+async function confirmAlwaysOnCard(card, alwaysName) {
+  await card.getByRole('button', { name: alwaysName, exact: true }).click();
+  const aviso = card.locator('[data-permission-always-warning="true"]');
+  await aviso.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+  const texto = (await aviso.locator('p').textContent())?.trim() ?? '';
+  await aviso.locator('[data-permission-always-confirm="true"]').click();
+  return texto;
+}
+
+// Manda un mensaje por la acción del store (sin Enter) y devuelve cómo esperar su fin: un mensaje del usuario más que antes
+// y la pestaña en reposo sin permisos pendientes.
+async function sendCodexTurn(page, tabId) {
+  const usuario = (id) => (window.__mageDev.store.getState().blocksByChat[id] ?? []).filter((b) => b.kind === 'user').length;
+  const antes = await page.evaluate(usuario, tabId);
+  await page.evaluate((id) => window.__mageDev.store.getState().sendMessageToTab(id, 'VG Codex siempre'), tabId);
+  const terminado = () => page.waitForFunction(({ id, previos }) => {
+    const s = window.__mageDev.store.getState();
+    const usuarios = (s.blocksByChat[id] ?? []).filter((b) => b.kind === 'user').length;
+    return usuarios > previos && s.statusByChat[id] === 'idle' && (s.pendingByChat[id] ?? []).length === 0;
+  }, { id: tabId, previos: antes }, { timeout: CONFIG.actionTimeoutMs * 3 });
+  return { terminado };
+}
+
+// Tarjetas de permiso de la pestaña (su estado) y errores.
+function codexTurnBlocks(page, tabId) {
+  return page.evaluate((id) => {
+    const blocks = window.__mageDev.store.getState().blocksByChat[id] ?? [];
+    return { tarjetas: blocks.filter((b) => b.kind === 'permission').map((b) => b.state), errores: blocks.filter((b) => b.kind === 'error').length };
+  }, tabId);
+}
+
+// Ajustes › Permisos › Codex: la fila de la regla (comando exacto) y quitarla desde su formulario, con su confirmación.
+// Deja Ajustes cerrado, como lo encontró.
+async function removeCodexRuleInSettings(page, { ajustes, runDir }) {
+  await openSettingsDialog(page);
+  await openSection(page, new RegExp(ui('settings.sections.hooksPermissions.nav')));
+  const lista = page.locator('[data-provider-group="rules:codex"] [data-record-list="codex-rules"]');
+  const fila = lista.locator(`[data-codex-rule="${cssAttr(CODEX_FAKE_COMMAND)}"]`);
+  await fila.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+  const filaTexto = (await fila.innerText()).replace(/\s+/g, ' ').trim();
+  await fila.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: path.join(runDir, 'codex-siempre-ajustes.png') });
+  await fila.getByRole('button').first().click();
+  const formulario = lista.locator('form');
+  await formulario.getByRole('button', { name: ui('settings.permissions.rules.remove'), exact: true }).click();
+  const aviso = formulario.getByRole('alert');
+  await aviso.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+  await aviso.getByRole('button', { name: ui('settings.permissions.rules.remove'), exact: true }).click();
+  const quitado = (await waitForFile(ajustes, (t) => Object.keys(JSON.parse(t).codexAlwaysRules ?? {}).length === 0)) !== null;
+  await fila.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+  const abiertos = await closeDialog(page);
+  return { filaTexto, quitado, ajustesCerrado: abiertos === 0 };
+}
+
+// Se ejecuta en la página, sobre la tarjeta: qué decisiones ofrece (por el nombre accesible de cada botón).
+function measureCodexPermissionButtons(card, command) {
+  const marker = '\u0001';
+  const t = window.__mageDev.t;
+  const labels = [...card.querySelectorAll('button')].map((button) => button.getAttribute('aria-label') ?? '');
+  const [head, tail] = t('i3.permission.allowSessionAria', { tool: marker }).split(marker);
+  return {
+    permitir: labels.includes(t('chat.permission.allow')),
+    estaSesion: labels.some((label) => label.startsWith(head) && label.endsWith(tail) && label.length > head.length + tail.length),
+    siempre: labels.includes(t('i3.permission.allowAlwaysAria', { rule: command })),
+    denegar: labels.includes(t('chat.permission.denyAria')),
+    comando: (card.textContent ?? '').includes(command),
+  };
+}
+
+// `ok` = la tarjeta ofrece Permitir, Esta sesión, Siempre (con la línea y el aviso de Codex) y Denegar; «Siempre» deja la
+// regla en la cuenta de la pestaña, en disco y en la ventana; el segundo turno no saca tarjeta; la regla sale en Ajustes y
+// quitarla la borra del disco; el tercer turno, en la misma pestaña, vuelve a preguntar.
+function codexAlwaysPassed(m) {
+  const filaEsperada = m.filaTexto?.includes(CODEX_FAKE_COMMAND) && m.filaTexto.includes(ui('settings.permissions.agy.kindCommand'));
+  return m.permitir && m.estaSesion && m.siempre && m.denegar && m.comando && m.avisoCodex && m.enLaVentana
+    && JSON.stringify(m.cuentasDeLaRegla) === JSON.stringify([m.cuentaDeLaPestana])
+    && JSON.stringify(m.primero) === JSON.stringify({ tarjetas: ['allowed'], errores: 0 })
+    && JSON.stringify(m.segundo) === JSON.stringify({ tarjetas: ['allowed'], errores: 0 })
+    && filaEsperada === true && m.quitado && m.ajustesCerrado
+    && JSON.stringify(m.tercero) === JSON.stringify({ tarjetas: ['allowed', 'denied'], errores: 0 });
 }
 
 // --- agy real con el MCP de Mage (solo bajo petición) ------------------------------------------------

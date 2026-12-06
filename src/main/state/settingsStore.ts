@@ -205,6 +205,10 @@ const APP_SETTINGS_SCHEMA = z.object({
   autoArchiveOnPrClose: z.boolean().catch(false),
   // Reglas de comandos de agy. Ausente o basura -> ninguna: el lado que no concede nada.
   agyCommandRules: z.object({ allow: z.array(z.string().min(1)), deny: z.array(z.string().min(1)) }).catch({ allow: [], deny: [] }),
+  // Reglas de «Siempre» de Codex por cuenta. Ausente o basura -> ninguna; una cuenta basura pierde solo las suyas.
+  codexAlwaysRules: z
+    .record(z.string().min(1), z.object({ allow: z.array(z.string().min(1)), deny: z.array(z.string().min(1)) }).catch({ allow: [], deny: [] }))
+    .catch({}),
   runtimeShell: z.enum(RUNTIME_SHELLS).catch('auto'),
   runtimeToolAccess: z
     .record(

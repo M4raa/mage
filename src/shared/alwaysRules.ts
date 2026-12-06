@@ -144,6 +144,24 @@ export function alwaysRuleVerdict(rules: AlwaysRules, request: AlwaysRequest, pl
   return rules.allow.some(matches) ? 'allow' : null;
 }
 
+// Reglas de Codex por cuenta (clave: la carpeta de la cuenta, la que lleva la pestaña).
+export type AlwaysRulesByAccount = Readonly<Record<string, AlwaysRules>>;
+
+export function rulesOfAccount(byAccount: AlwaysRulesByAccount, account: string): AlwaysRules {
+  return Object.hasOwn(byAccount, account) ? (byAccount[account] ?? EMPTY_ALWAYS_RULES) : EMPTY_ALWAYS_RULES;
+}
+
+// Pone una regla (comando o carpeta; se valida y se normaliza) en la lista del veredicto de esa cuenta. Una cuenta sin
+// reglas sale del mapa. Lanza con el valor si la regla o la cuenta no valen.
+export function setAccountRuleVerdict(byAccount: AlwaysRulesByAccount, account: string, input: string, verdict: AlwaysVerdict | null): AlwaysRulesByAccount {
+  if (typeof account !== 'string' || account.length === 0) throw new Error(`Regla de Siempre sin cuenta: ${JSON.stringify(account)}`);
+  const checked = validateAlwaysRule(input);
+  if (!checked.ok) throw new Error(`Regla de Siempre invalida ${JSON.stringify(input)}: ${checked.message.key}`);
+  const next = setRuleVerdict(rulesOfAccount(byAccount, account), checked.rule, verdict);
+  const { [account]: _previous, ...others } = byAccount;
+  return next.allow.length === 0 && next.deny.length === 0 ? others : { ...others, [account]: next };
+}
+
 // Pone `rule` (ya validada) en la lista del veredicto y la quita de la otra (null = de las dos).
 export function setRuleVerdict(rules: AlwaysRules, rule: string, verdict: AlwaysVerdict | null): AlwaysRules {
   const allow = rules.allow.filter((entry) => entry !== rule);

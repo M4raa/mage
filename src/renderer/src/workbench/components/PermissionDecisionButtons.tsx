@@ -1,4 +1,4 @@
-import { AGY_PROVIDER_ID } from '@shared/providers';
+import { AGY_PROVIDER_ID, CODEX_PROVIDER_ID } from '@shared/providers';
 import { parseAgyMcpRule } from '@shared/agyRules';
 import { parseEditFolderRule } from '@shared/alwaysRules';
 import type { Translate } from '@shared/i18n/translator';
@@ -115,10 +115,11 @@ export function PermissionDecisionButtons({
   );
 }
 
-// El aviso de «Siempre» dice dónde se guarda la regla: Claude, en los ajustes de la cuenta; agy, en los «Comandos de
-// agy», comunes a todas sus cuentas, que aplica Mage a cada petición.
+// El aviso de «Siempre» dice dónde se guarda la regla: Claude, en los ajustes de la cuenta; Codex, en las reglas de Mage
+// de esa cuenta; agy, en los «Comandos de agy», comunes a todas sus cuentas. Las dos últimas las aplica Mage a cada petición.
 function alwaysWarning(t: Translate, context: { readonly provider: string | undefined; readonly rule: string; readonly shownRule: string; readonly account: string }): string {
   const { provider, rule, shownRule, account } = context;
+  if (provider === CODEX_PROVIDER_ID) return t('i3.permission.alwaysWarningCodex', { rule: shownRule, account });
   if (provider !== AGY_PROVIDER_ID) return t('i3.permission.alwaysWarning', { rule: shownRule, account });
   if (parseEditFolderRule(rule) !== null) return t('i3.permission.alwaysWarningAgyEdit', { rule: shownRule });
   return parseAgyMcpRule(rule) === null ? t('i3.permission.alwaysWarningAgy', { rule: shownRule }) : t('i3.permission.alwaysWarningAgyMcp', { rule: shownRule });

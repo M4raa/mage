@@ -560,6 +560,9 @@ export interface WorkbenchState extends PrState, PrActions, PrPanelStoreState, P
   setScheduledTasksKeepAwake: (enabled: boolean) => void;
   // Comando de agy permitido, denegado o quitado (null). Se guarda al momento: agy lee sus reglas al lanzar.
   setAgyCommandVerdict: (command: string, verdict: AgyCommandVerdict | null) => void;
+  // Regla de «Siempre» de una cuenta de Codex permitida, denegada o quitada (null). Se guarda al momento: el adapter la lee
+  // en cada petición, así que quitarla la revoca ya, también en las pestañas abiertas.
+  setCodexAlwaysVerdict: (accountDir: string, rule: string, verdict: AgyCommandVerdict | null) => void;
   // Modo de permiso con el que arrancan las conversaciones nuevas de Claude; '' = el de la cuenta.
   setDefaultPermissionMode: (mode: DefaultPermissionMode) => void;
   // `mage chat` puede contestar permisos (apagado por defecto).

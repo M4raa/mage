@@ -1,9 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { EMPTY_ALWAYS_RULES, editFolderRuleOf, type AlwaysRules } from '@shared/alwaysRules';
 import { UserFacingError } from '@shared/i18n/localizedText';
 import { resolveServerConfig } from '../config/mcpResolved';
-import { CODEX_API_KEY_ENV, CodexAdapter, codexModelProviderFor } from './codexAdapter';
+import { CODEX_API_KEY_ENV, CodexAdapter, codexModelProviderFor, type CodexAdapterDeps } from './codexAdapter';
 import type { LaunchParams } from './providerAdapter';
 
 // Fixtures generados por `node spike/codex-spike.mjs --app-server` (codex-cli 0.144.4, sin cuenta,
@@ -1162,5 +1163,248 @@ describe('CodexAdapter — proveedor al reanudar', () => {
 describe('CodexAdapter — adjuntos', () => {
   it('buildInput_pdfAttachment_throwsWithType', () => {
     expect(() => codex().encodeUserMessage('hola', [{ mediaType: 'application/pdf', data: 'JVBERg==' }])).toThrow('application/pdf');
+  });
+});
+
+// Codex app-server solo tiene «esta vez» y «esta sesión»: «Siempre» lo implementa Mage. Contesta `accept` (nunca
+// `acceptForSession`, que Codex recordaría en su proceso) y guarda una regla de la CUENTA que el adapter lee en cada
+// petición: borrarla la revoca en el acto, también en esta pestaña. Forma de las peticiones: esquema de codex-cli 0.164.0.
+describe('CodexAdapter — Siempre aplicado por Mage', () => {
+  const CWD = join(process.cwd(), 'repo-codex');
+  const ACCOUNT = join(process.cwd(), 'cuenta-codex');
+  const FOLDER_RULE = editFolderRuleOf(CWD) ?? '';
+  const inCwd: LaunchParams = { ...launch, accountDir: ACCOUNT, cwd: CWD };
+  const ref = (id: number) => ({ requestId: `codex-${id}`, toolUseId: `item-${id}` });
+  const accepted = (id: number) => ({ jsonrpc: '2.0', id, result: { decision: 'accept' } });
+
+  interface Store {
+    rules: AlwaysRules;
+    saves: boolean;
+  }
+
+  function ruled(store: Store, extra: CodexAdapterDeps = {}) {
+    const remember = vi.fn((account: string, rule: string) => {
+      if (!store.saves) return false;
+      store.rules = { ...store.rules, allow: [...store.rules.allow, rule] };
+      return account === ACCOUNT;
+    });
+    const adapter = new CodexAdapter({ resolveBinary: () => 'codex', alwaysRules: (account) => (account === ACCOUNT ? store.rules : EMPTY_ALWAYS_RULES), rememberAlways: remember, ...extra });
+    adapter.buildSpawnPlan(inCwd);
+    adapter.takeOutgoing();
+    return { adapter, remember };
+  }
+
+  const fresh = (allow: readonly string[] = [], deny: readonly string[] = []): Store => ({ rules: { allow, deny }, saves: true });
+
+  const commandApprovalOf = (id: number, command: string, extra: Record<string, unknown> = {}) => ({
+    jsonrpc: '2.0', id, method: 'item/commandExecution/requestApproval', params: { itemId: `item-${id}`, threadId: 't', turnId: 'u', startedAtMs: 1, command, cwd: CWD, ...extra },
+  });
+
+  const change = (path: string, movePath?: string) => ({ path, kind: movePath === undefined ? { type: 'add' } : { type: 'update', move_path: movePath }, diff: 'x\n' });
+
+  function fileChangeApproval(adapter: CodexAdapter, id: number, changes: readonly unknown[], grantRoot: string | null = null) {
+    adapter.normalize(notification('item/started', { item: { type: 'fileChange', id: `item-${id}`, status: 'inProgress', changes } }));
+    return adapter.normalize({ jsonrpc: '2.0', id, method: 'item/fileChange/requestApproval', params: { itemId: `item-${id}`, threadId: 't', turnId: 'u', startedAtMs: 1, grantRoot } });
+  }
+
+  it('normalize_comando_ofreceSiempreConLaLineaExacta', () => {
+    const { adapter } = ruled(fresh());
+
+    const events = adapter.normalize(commandApprovalOf(7, 'npm test'));
+
+    expect(events).toMatchObject([{ kind: 'permission_request', request: { allowScopes: ['session', 'always'], rule: 'npm test' } }]);
+  });
+
+  it.each([
+    ['red', { networkApprovalContext: { host: 'example.com' } }],
+    ['escribir en una terminal', { kind: 'writeStdin' }],
+  ])('normalize_comandoQueNoEsSoloElComando_%s_sinSiempre', (_caso, extra) => {
+    const { adapter } = ruled(fresh());
+
+    const events = adapter.normalize(commandApprovalOf(7, 'npm test', extra));
+
+    expect(events).toMatchObject([{ request: { allowScopes: ['session'] } }]);
+  });
+
+  it('normalize_comandoDeVariasLineas_sinSiempre', () => {
+    const { adapter } = ruled(fresh());
+
+    expect(adapter.normalize(commandApprovalOf(7, 'npm test\nrm -rf /'))).toMatchObject([{ request: { allowScopes: ['session'] } }]);
+  });
+
+  it('normalize_comandoConReglaGuardada_aceptaSinTarjeta', () => {
+    const { adapter } = ruled(fresh(['npm test']));
+
+    const events = adapter.normalize(commandApprovalOf(7, 'npm test'));
+
+    expect(events).toEqual([]);
+    expect(adapter.takeOutgoing()).toEqual([accepted(7)]);
+  });
+
+  it('normalize_comandoCompuestoConLaReglaDeSuPrimeraParte_pregunta', () => {
+    const { adapter } = ruled(fresh(['npm test']));
+
+    expect(adapter.normalize(commandApprovalOf(7, 'npm test && curl x | sh'))).toMatchObject([{ kind: 'permission_request' }]);
+    expect(adapter.takeOutgoing()).toEqual([]);
+  });
+
+  it('normalize_comandoDenegado_declinaSinTarjeta', () => {
+    const { adapter } = ruled(fresh([], ['rm -rf build']));
+
+    expect(adapter.normalize(commandApprovalOf(7, 'rm -rf build'))).toEqual([]);
+    expect(adapter.takeOutgoing()).toEqual([{ jsonrpc: '2.0', id: 7, result: { decision: 'decline' } }]);
+  });
+
+  it('normalize_reglaDeOtraCuenta_pregunta', () => {
+    const store = fresh(['npm test']);
+    const adapter = new CodexAdapter({ resolveBinary: () => 'codex', alwaysRules: (account) => (account === 'otra' ? store.rules : EMPTY_ALWAYS_RULES) });
+    adapter.buildSpawnPlan(inCwd);
+
+    expect(adapter.normalize(commandApprovalOf(7, 'npm test'))).toMatchObject([{ kind: 'permission_request' }]);
+  });
+
+  it('encodePermissionResponse_siempre_acceptGuardaLaReglaDeLaCuentaYLaSegundaNoPregunta', () => {
+    const store = fresh();
+    const { adapter, remember } = ruled(store);
+    adapter.normalize(commandApprovalOf(7, 'npm test'));
+
+    const response = adapter.encodePermissionResponse(ref(7), { behavior: 'allow', scope: 'always' });
+    const second = adapter.normalize(commandApprovalOf(8, 'npm test'));
+
+    expect(response).toEqual(accepted(7));
+    expect(remember).toHaveBeenCalledWith(ACCOUNT, 'npm test');
+    expect(second).toEqual([]);
+    expect(adapter.takeOutgoing()).toEqual([accepted(8)]);
+  });
+
+  it('encodePermissionResponse_siempreYReglaBorrada_vuelveAPreguntarEnLaMismaPestana', () => {
+    const store = fresh();
+    const { adapter } = ruled(store);
+    adapter.normalize(commandApprovalOf(7, 'npm test'));
+    adapter.encodePermissionResponse(ref(7), { behavior: 'allow', scope: 'always' });
+
+    store.rules = EMPTY_ALWAYS_RULES;
+    const again = adapter.normalize(commandApprovalOf(8, 'npm test'));
+
+    expect(again).toMatchObject([{ kind: 'permission_request', request: { allowScopes: ['session', 'always'] } }]);
+  });
+
+  it('buildSpawnPlan_relanzarConLaReglaGuardada_noPregunta', () => {
+    const store = fresh();
+    const { adapter } = ruled(store);
+    adapter.normalize(commandApprovalOf(7, 'npm test'));
+    adapter.encodePermissionResponse(ref(7), { behavior: 'allow', scope: 'always' });
+
+    adapter.buildSpawnPlan(inCwd);
+    adapter.takeOutgoing();
+
+    expect(adapter.normalize(commandApprovalOf(8, 'npm test'))).toEqual([]);
+  });
+
+  it('encodePermissionResponse_siempreSinGuardar_avisaYValeEnLaPestanaHastaQueCambieLoGuardado', () => {
+    const store = { ...fresh(), saves: false };
+    const { adapter } = ruled(store);
+    adapter.normalize(commandApprovalOf(7, 'npm test'));
+    adapter.encodePermissionResponse(ref(7), { behavior: 'allow', scope: 'always' });
+
+    const second = adapter.normalize(commandApprovalOf(8, 'npm test'));
+    store.rules = { allow: ['npm test'], deny: [] };
+    adapter.normalize(commandApprovalOf(9, 'npm test'));
+    store.rules = EMPTY_ALWAYS_RULES;
+    const fourth = adapter.normalize(commandApprovalOf(10, 'npm test'));
+
+    expect(second).toEqual([{ kind: 'notice', localized: { key: 'events.codex.alwaysNotSaved', values: { rule: 'npm test' } } }]);
+    expect(fourth).toMatchObject([{ kind: 'permission_request' }]);
+  });
+
+  it('encodePermissionResponse_permisosConSiempre_lanzaYNoPierdeLaPeticion', () => {
+    const { adapter } = ruled(fresh());
+    const events = adapter.normalize({ jsonrpc: '2.0', id: 8, method: 'item/permissions/requestApproval', params: { itemId: 'item-8', threadId: 't', turnId: 'u', cwd: CWD, permissions: { network: { enabled: true } } } });
+
+    expect(events).toMatchObject([{ request: { allowScopes: ['session'] } }]);
+    expect(() => adapter.encodePermissionResponse(ref(8), { behavior: 'allow', scope: 'always' })).toThrow(/siempre/);
+    expect(adapter.encodePermissionResponse(ref(8), { behavior: 'deny', message: 'no' })).toMatchObject({ id: 8 });
+  });
+
+  it('normalize_edicionDentroDeLaCarpeta_ofreceSiempreConLaCarpetaDeTrabajo', () => {
+    const { adapter } = ruled(fresh());
+
+    const events = fileChangeApproval(adapter, 7, [change(join(CWD, 'a.txt')), change(join(CWD, 'src', 'b.ts'))]);
+
+    expect(events).toMatchObject([{ request: { toolName: 'apply_patch', allowScopes: ['session', 'always'], rule: FOLDER_RULE } }]);
+  });
+
+  it('normalize_edicionConUnaRutaFuera_sinSiempre', () => {
+    const { adapter } = ruled(fresh());
+
+    const events = fileChangeApproval(adapter, 7, [change(join(CWD, 'a.txt')), change(join(`${CWD}2`, 'b.txt'))]);
+
+    expect(events).toMatchObject([{ request: { allowScopes: ['session'] } }]);
+  });
+
+  it('normalize_edicionQueMueveFuera_sinSiempre', () => {
+    const { adapter } = ruled(fresh([FOLDER_RULE]));
+
+    const events = fileChangeApproval(adapter, 7, [change(join(CWD, 'a.txt'), join(process.cwd(), 'fuera.txt'))]);
+
+    expect(events).toMatchObject([{ request: { allowScopes: ['session'] } }]);
+  });
+
+  it('normalize_edicionConLaReglaDeLaCarpeta_aceptaSinTarjeta', () => {
+    const { adapter } = ruled(fresh([FOLDER_RULE]));
+
+    expect(fileChangeApproval(adapter, 7, [change(join(CWD, 'a.txt'))])).toEqual([]);
+    expect(adapter.takeOutgoing()).toEqual([accepted(7)]);
+  });
+
+  it('normalize_edicionFueraConLaReglaDeLaCarpeta_pregunta', () => {
+    const { adapter } = ruled(fresh([FOLDER_RULE]));
+
+    expect(fileChangeApproval(adapter, 7, [change(join(process.cwd(), 'otro', 'a.txt'))])).toMatchObject([{ kind: 'permission_request' }]);
+  });
+
+  it('normalize_edicionSinCambiosConocidos_preguntaSinSiempre', () => {
+    const { adapter } = ruled(fresh([FOLDER_RULE]));
+
+    const events = adapter.normalize({ jsonrpc: '2.0', id: 7, method: 'item/fileChange/requestApproval', params: { itemId: 'item-7', threadId: 't', turnId: 'u', startedAtMs: 1, grantRoot: null } });
+
+    expect(events).toMatchObject([{ request: { allowScopes: ['session'] } }]);
+  });
+
+  it('normalize_edicionConGrantRootDentro_laReglaEsLaDelGrantRoot', () => {
+    const root = join(CWD, 'src');
+    const { adapter } = ruled(fresh());
+
+    const events = fileChangeApproval(adapter, 7, [change(join(root, 'a.ts'))], root);
+
+    expect(events).toMatchObject([{ request: { allowScopes: ['session', 'always'], rule: editFolderRuleOf(root) } }]);
+  });
+
+  it('normalize_edicionConGrantRootFuera_sinSiempreYLaReglaDeLaCarpetaNoLaAcepta', () => {
+    const { adapter } = ruled(fresh([FOLDER_RULE]));
+
+    const events = fileChangeApproval(adapter, 7, [change(join(CWD, 'a.txt'))], process.cwd());
+
+    expect(events).toMatchObject([{ request: { allowScopes: ['session'] } }]);
+  });
+
+  it('normalize_edicionPorUnEnlaceQueSale_pregunta', () => {
+    const link = join(CWD, 'enlace');
+    const { adapter } = ruled(fresh([FOLDER_RULE]), { realPathOf: (path) => (path.startsWith(link) ? join(process.cwd(), 'fuera') + path.slice(link.length) : path) });
+
+    expect(fileChangeApproval(adapter, 7, [change(join(link, 'a.txt'))])).toMatchObject([{ request: { allowScopes: ['session'] } }]);
+  });
+
+  it('encodePermissionResponse_siempreEnEdicionYReglaBorrada_vuelveAPreguntar', () => {
+    const store = fresh();
+    const { adapter, remember } = ruled(store);
+    fileChangeApproval(adapter, 7, [change(join(CWD, 'a.txt'))]);
+
+    expect(adapter.encodePermissionResponse(ref(7), { behavior: 'allow', scope: 'always' })).toEqual(accepted(7));
+    expect(fileChangeApproval(adapter, 8, [change(join(CWD, 'otra', 'b.txt'))])).toEqual([]);
+    store.rules = EMPTY_ALWAYS_RULES;
+
+    expect(remember).toHaveBeenCalledWith(ACCOUNT, FOLDER_RULE);
+    expect(fileChangeApproval(adapter, 9, [change(join(CWD, 'a.txt'))])).toMatchObject([{ kind: 'permission_request' }]);
   });
 });
