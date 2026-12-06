@@ -9,6 +9,7 @@ import type { AccountSwitchPrompt } from '../types';
 import { useT } from '../../i18n/uiLanguage';
 import { displayTitle } from '../conversationTitle';
 import { describeError } from '../describeError';
+import { defaultMigrationMode } from '../migrationMode';
 import { DialogButton } from './CloseMageDialog';
 import { DIALOG_PANEL_CLASS, DIALOG_SCRIM_CLASS, DIALOG_TITLE_CLASS } from './dialogSkin';
 
@@ -26,7 +27,9 @@ function AccountSwitchBody({ prompt }: { readonly prompt: AccountSwitchPrompt })
   const createConversation = useWorkbenchStore((s) => s.createConversation);
   const copyLightIn = useWorkbenchStore((s) => s.copyLightIn);
   const estimate = useMigrationEstimate(prompt);
-  const [mode, setMode] = useState<MigrationMode>('full');
+  // Hasta que el usuario elija, el modo marcado sigue a la estimación: llega después de abrir el diálogo.
+  const [chosenMode, setChosenMode] = useState<MigrationMode | null>(null);
+  const mode = chosenMode ?? defaultMigrationMode(estimate.status === 'ready' ? estimate.value.fullTokens : null);
   const dest = useWorkbenchStore((s) => s.accounts.find((a) => a.id === prompt.destAccountId));
   const t = useT();
   const tabTitle = useWorkbenchStore((s) => s.tabs.find((tab) => tab.id === prompt.tabId)?.title);
@@ -82,7 +85,7 @@ function AccountSwitchBody({ prompt }: { readonly prompt: AccountSwitchPrompt })
         </p>
         <fieldset className="flex flex-col gap-[8px]" disabled={busy}>
           <legend className="sr-only">{t('accounts.switch.mode.legend')}</legend>
-          <ModeOption mode="full" selected={mode} onSelect={setMode} label={t('accounts.switch.mode.full')} tokens={estimate.status === 'ready' ? estimate.value.fullTokens : estimate.status}>
+          <ModeOption mode="full" selected={mode} onSelect={setChosenMode} label={t('accounts.switch.mode.full')} tokens={estimate.status === 'ready' ? estimate.value.fullTokens : estimate.status}>
             {/* Migrar no es lo mismo según dónde viva la conversación. */}
             <span data-account-switch-note={crossProvider ? 'history' : 'move'}>
               {crossProvider
@@ -90,7 +93,7 @@ function AccountSwitchBody({ prompt }: { readonly prompt: AccountSwitchPrompt })
                 : t('accounts.switch.note.sameProvider', { alias })}
             </span>
           </ModeOption>
-          <ModeOption mode="light" selected={mode} onSelect={setMode} label={t('accounts.switch.mode.light')} tokens={estimate.status === 'ready' ? estimate.value.lightTokens : estimate.status}>
+          <ModeOption mode="light" selected={mode} onSelect={setChosenMode} label={t('accounts.switch.mode.light')} tokens={estimate.status === 'ready' ? estimate.value.lightTokens : estimate.status}>
             {t('accounts.switch.mode.lightNote', { alias })}
           </ModeOption>
           <span className="text-ui-sm text-mg-muted">{t('accounts.switch.mode.estimateNote')}</span>

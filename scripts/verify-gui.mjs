@@ -6925,6 +6925,32 @@ const CHECKS = [
     },
   },
   {
+    // El diálogo de migrar marca «Ligera» de entrada cuando la conversación pasa de 500 000 tokens, y «Completa» si no.
+    // El coste se sustituye en el store (la acción `estimateMigration`; la restauración del caso la devuelve) para medir
+    // los dos lados del límite sin sembrar una transcripción enorme. Se cancela con Escape: nada se mueve.
+    name: 'Migración: «Ligera» viene marcada en una conversación de más de 500k tokens',
+    async run(page, { runDir }) {
+      const previous = { ...await captureTurnState(page), ...await page.evaluate(() => {
+        const s = window.__mageDev.store.getState();
+        return { accounts: s.accounts, activeAccountId: s.activeAccountId, accountSwitchPrompt: s.accountSwitchPrompt };
+      }) };
+      try {
+        await openTemporaryConversation(page);
+        await seedMigrationTarget(page);
+        const encima = await migrationModeOffered(page, MIGRATION_LIGHT_DEFAULT_ABOVE_TOKENS + 1, path.join(runDir, 'migracion-ligera-por-defecto.png'));
+        const enElLimite = await migrationModeOffered(page, MIGRATION_LIGHT_DEFAULT_ABOVE_TOKENS);
+        const ok = encima.marcado === 'light' && encima.coste === MIGRATION_LIGHT_DEFAULT_ABOVE_TOKENS + 1 && enElLimite.marcado === 'full' && enElLimite.coste === MIGRATION_LIGHT_DEFAULT_ABOVE_TOKENS;
+        return { ok, detail: JSON.stringify({ encima, enElLimite }) };
+      } finally {
+        await page.evaluate((state) => {
+          window.__mageDev.store.getState().setActiveAccount(state.activeAccountId);
+          window.__mageDev.store.setState(state);
+        }, previous);
+        await page.waitForTimeout(CONFIG.settleMs);
+      }
+    },
+  },
+  {
     // Cada pestaña lleva el MONOGRAMA de su cuenta y, si no es de Claude, una marca
     // corta del proveedor; la barra de estado dice el proveedor de la pestaña ENFOCADA. Se simula una
     // pestaña de agy cambiando solo su `provider` en el store (no se lanza nada) y se restaura.
@@ -23231,6 +23257,30 @@ async function verifyMigrationWithLogin(page) {
     }, previous);
     await page.waitForTimeout(CONFIG.settleMs);
   }
+}
+
+// El límite del diálogo de migrar: por encima, «Ligera» viene marcada (src/renderer/src/workbench/migrationMode.ts).
+const MIGRATION_LIGHT_DEFAULT_ABOVE_TOKENS = 500_000;
+
+// Abre el diálogo de migrar hacia la cuenta sembrada con un coste completo de `fullTokens`, espera a que lo pinte y lee
+// qué modo viene marcado. Lo cancela con Escape y espera a que se desmonte.
+async function migrationModeOffered(page, fullTokens, screenshot) {
+  await page.evaluate((tokens) => {
+    const store = window.__mageDev.store;
+    store.setState({ estimateMigration: async () => ({ fullTokens: tokens, lightTokens: 4_000 }) });
+    store.getState().requestAccountSwitch('vg-migrate-target');
+  }, fullTokens);
+  const dialog = page.locator('[data-account-switch-dialog="true"]');
+  await dialog.locator(`[data-migration-cost="full"][data-migration-tokens="${fullTokens}"]`).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+  const medido = await dialog.evaluate((node) => ({
+    marcado: node.querySelector('input[data-migration-mode]:checked')?.getAttribute('data-migration-mode') ?? null,
+    coste: Number(node.querySelector('[data-migration-cost="full"]')?.getAttribute('data-migration-tokens')),
+    boton: node.querySelector('[data-account-switch-confirm]')?.getAttribute('data-account-switch-confirm') ?? null,
+  }));
+  if (screenshot !== undefined) await page.screenshot({ path: screenshot });
+  await page.keyboard.press('Escape');
+  await dialog.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+  return medido;
 }
 
 // `pinned`: la pestaña queda fijada a su cuenta, como una subsesión del MCP adoptada.
