@@ -9,6 +9,7 @@ import { essentialShortcuts, installCommandFor, ONBOARDING_STEPS, shouldShowOnbo
 import { Dropdown } from './Dropdown';
 import { Icon } from './Icon';
 import { useT } from '../../i18n/uiLanguage';
+import { settingsRoute } from './settings/settingsSections';
 import type { MessageKey } from '@shared/i18n/messageKeys.generated';
 import { describeError } from '../describeError';
 import { foreignText } from '@shared/i18n/localizedText';
@@ -165,7 +166,7 @@ function EngineStep(): React.JSX.Element {
 
       {accounts.length === 0 && defaultProvider === 'claude' && (
         <div data-onboarding="no-account" className="rounded-mg-ctl border border-mg-warn-border bg-mg-warn-bg p-[8px_11px] text-ui-md leading-[1.5] text-mg-warn-text">
-          {t('dialogs.onboarding.noAccountStart')} <b>{t('settings.dialog.title')} › {t('settings.sections.accounts.nav')}</b>
+          {t('dialogs.onboarding.noAccountStart')} <b>{settingsRoute(t, 'accounts')}</b>
           {t('dialogs.onboarding.noAccountEnd')}
         </div>
       )}

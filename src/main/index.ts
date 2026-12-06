@@ -1134,7 +1134,7 @@ function alwaysRulePath(path: string): string | null {
 }
 
 // «Siempre» en un permiso de agy: la linea exacta (o la regla `mcp(<servidor>/<herramienta>)`) va a los «Comandos de agy»
-// (Ajustes › Permisos). La guarda main y la
+// (Ajustes › Hooks y permisos). La guarda main y la
 // difunde a todas las ventanas, como `rememberCloseBehavior`: el renderer la adopta y la lista se ve al momento. Si no se
 // puede guardar devuelve false (la pestaña la recuerda aparte y lo avisa) y se registra el fallo.
 function rememberAgyCommand(command: string): boolean {
@@ -1204,7 +1204,7 @@ function buildCodexAdapter(): CodexAdapter {
   });
 }
 
-// «Siempre» en una aprobación de Codex: la regla va a las de esa cuenta (Ajustes › Permisos › Codex), en los ajustes de
+// «Siempre» en una aprobación de Codex: la regla va a las de esa cuenta (Ajustes › Hooks y permisos › Codex), en los ajustes de
 // Mage (userData), nunca en el CODEX_HOME. Como `rememberAgyCommand`: se guarda, se difunde a las ventanas y, si falla, se
 // registra y devuelve false (la pestaña la recuerda aparte y lo avisa).
 function rememberCodexAlways(accountDir: string, rule: string): boolean {

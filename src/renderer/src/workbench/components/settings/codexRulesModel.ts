@@ -4,7 +4,7 @@ import type { LocalizedText } from '@shared/i18n/localizedText';
 import type { AgyCommandVerdict } from '@shared/agyRules';
 import { agyRuleItems, savedAgyRule, type AgyRuleItem } from './agyRulesModel';
 
-// Las reglas de «Siempre» de Codex en Ajustes › Permisos, una lista por cuenta. Las filas son las mismas que las de agy
+// Las reglas de «Siempre» de Codex en Ajustes › Hooks y permisos, una lista por cuenta. Las filas son las mismas que las de agy
 // (modelo común, alwaysRules.ts): comandos exactos y carpetas de edición; Codex no tiene reglas MCP.
 
 export interface CodexRuleGroup {

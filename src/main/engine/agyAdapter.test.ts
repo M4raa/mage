@@ -755,7 +755,7 @@ describe('AgyAdapter: permisos', () => {
     expect(other[0]).toMatchObject({ kind: 'permission_request', request: { requestId: 'agy-3' } });
   });
 
-  // «Siempre» no es tambien «esta sesion»: borrar la regla en Ajustes › Permisos la revoca en el acto, tambien en la
+  // «Siempre» no es tambien «esta sesion»: borrar la regla en Ajustes › Hooks y permisos la revoca en el acto, tambien en la
   // pestaña que la creo (y tras relanzarla).
   it('encodePermissionResponse_alwaysThenRuleDeletedInSettings_asksAgainInTheSameTab', () => {
     let allow: readonly string[] = [];

@@ -44,5 +44,5 @@ export class AccessFilteredTools implements LoopTools {
 }
 
 function refusal(name: string, model: string): string {
-  return `Error: la herramienta ${JSON.stringify(name)} no está permitida para el modelo ${model} (Ajustes › Proveedores).`;
+  return `Error: la herramienta ${JSON.stringify(name)} no está permitida para el modelo ${model} (Ajustes › Proveedores y modelos).`;
 }

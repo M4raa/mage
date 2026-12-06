@@ -9,7 +9,7 @@ import { useT } from '../../i18n/uiLanguage';
 import { DIALOG_BUTTON_BASE_CLASS, DIALOG_PANEL_CLASS, DIALOG_SCRIM_CLASS, DIALOG_TITLE_CLASS } from './dialogSkin';
 
 // «¿Cerrar Mage?». Lo pide main al pulsar la X de la ultima ventana con «Preguntar» en
-// Configuración › Almacenamiento; main sigue decidiendo (ocultar, salir, recordar) con lo que se
+// Ajustes › Ventana y widget; main sigue decidiendo (ocultar, salir, recordar) con lo que se
 // conteste aqui. Lo que aporta frente al nativo: la estetica de Mage y decir CUANTAS conversaciones
 // trabajan, que solo sabe el renderer. `Esc` o clic fuera = Cancelar (la unica respuesta sin efecto).
 export function CloseMageDialog(): React.JSX.Element {

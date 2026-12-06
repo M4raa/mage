@@ -1,0 +1,92 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { createTranslator } from '@shared/i18n/translator';
+import type { UiLanguage } from '@shared/i18n/language';
+import { SETTINGS_SECTIONS, settingsRoute } from './settingsSections';
+
+const SRC_ROOT = resolve(__dirname, '../../../../..');
+const SCANNED_EXTENSION = /\.(ts|tsx|json|mjs)$/;
+const EN_CATALOG = 'en.json';
+
+// La cabecera que ya no existe: el diálogo se llama «Ajustes»/«Settings». Las rutas del sistema operativo («Windows:
+// Configuración › Privacidad…», «System Settings ›») son de otro programa y no cuentan.
+const ROUTE = /(?<!Windows: )(?<!System )\b(Ajustes|Settings|Configuración|Configuration) (›|→|>) (.+)/g;
+
+interface RouteLabels {
+  readonly head: string;
+  readonly sections: readonly string[];
+}
+
+function labelsOf(language: UiLanguage): RouteLabels {
+  const t = createTranslator(language);
+  return { head: t('settings.dialog.title'), sections: SETTINGS_SECTIONS.map((section) => t(section.nav)) };
+}
+
+// Cada ruta «Ajustes › X» de un texto debe empezar por la cabecera del diálogo y por el nombre de una sección real.
+// Devuelve las que no (la ruta tal como está escrita). Los segundos niveles («› MCP de Mage») no se miran.
+function findInvalidRoutes(text: string, labels: RouteLabels): string[] {
+  const invalid: string[] = [];
+  for (const match of text.matchAll(ROUTE)) {
+    const [route, head, , rest] = match;
+    const namesSection = labels.sections.some((section) => rest?.startsWith(section));
+    if (head !== labels.head || !namesSection) invalid.push(route);
+  }
+  return invalid;
+}
+
+function listSources(dir: string): string[] {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const path = join(dir, entry.name);
+    if (entry.isDirectory()) return listSources(path);
+    const scanned = SCANNED_EXTENSION.test(entry.name) && !/\.test\.(ts|tsx|mjs)$/.test(entry.name);
+    return scanned ? [path] : [];
+  });
+}
+
+describe('findInvalidRoutes', () => {
+  const es = labelsOf('es');
+  const en = labelsOf('en');
+
+  it('findInvalidRoutes_seccionInexistente_laDevuelve', () => {
+    expect(findInvalidRoutes('Se guarda en Ajustes › Permisos (para todas).', es)).toEqual(['Ajustes › Permisos (para todas).']);
+  });
+
+  it('findInvalidRoutes_cabeceraAntigua_laDevuelve', () => {
+    expect(findInvalidRoutes('Se ve en Configuración › Atajos de teclado.', es)).toHaveLength(1);
+  });
+
+  it('findInvalidRoutes_seccionRealConSubseccion_noDevuelveNada', () => {
+    expect(findInvalidRoutes('Ajustes › MCP y conectores › MCP de Mage.', es)).toEqual([]);
+    expect(findInvalidRoutes('Settings › Hooks and permissions.', en)).toEqual([]);
+  });
+
+  it('findInvalidRoutes_rutaDelSistemaOperativo_laIgnora', () => {
+    expect(findInvalidRoutes('Windows: Configuración › Privacidad y seguridad › Micrófono. macOS: Ajustes del Sistema › Privacidad.', es)).toEqual([]);
+    expect(findInvalidRoutes('macOS: System Settings › Privacy & Security › Microphone.', en)).toEqual([]);
+  });
+
+  it('findInvalidRoutes_etiquetaDeOtroIdioma_laDevuelve', () => {
+    expect(findInvalidRoutes('Settings › Cuentas', en)).toHaveLength(1);
+  });
+});
+
+describe('textos que nombran una sección de Ajustes', () => {
+  it('fuentes_rutasDeAjustes_nombranUnaSeccionQueExiste', () => {
+    const labelsByLanguage: Record<UiLanguage, RouteLabels> = { es: labelsOf('es'), en: labelsOf('en') };
+    const invalid = listSources(SRC_ROOT).flatMap((path) => {
+      const language: UiLanguage = path.endsWith(EN_CATALOG) ? 'en' : 'es';
+      const lines = readFileSync(path, 'utf8').split('\n');
+      return lines.flatMap((line, index) => findInvalidRoutes(line, labelsByLanguage[language]).map((route) => `${path.slice(SRC_ROOT.length + 1)}:${index + 1} ${route.slice(0, 60)}`));
+    });
+
+    expect(invalid).toEqual([]);
+  });
+});
+
+describe('settingsRoute', () => {
+  it('settingsRoute_seccionConocida_unaLaCabeceraYElNombreDeLaSeccion', () => {
+    expect(settingsRoute(createTranslator('es'), 'hooksPermissions')).toBe('Ajustes › Hooks y permisos');
+    expect(settingsRoute(createTranslator('en'), 'accounts')).toBe('Settings › Accounts');
+  });
+});

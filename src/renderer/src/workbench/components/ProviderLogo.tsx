@@ -58,7 +58,7 @@ export function ProviderLogo({ providerId, label, size = 28 }: { readonly provid
   );
 }
 
-// Tamaño (px) del icono en línea del proveedor, a color como el de Ajustes › Proveedores, y color del texto de los que no
+// Tamaño (px) del icono en línea del proveedor, a color como el de Ajustes › Proveedores y modelos, y color del texto de los que no
 // tienen color de marca (el logo monocromo de OpenAI y la inicial de un proveedor del usuario), el mismo que les da
 // Ajustes. Lo comparten el mensaje del modelo y la ficha «Respuesta de…» para que se vea el mismo icono.
 export const PROVIDER_GLYPH_SIZE_PX = 13;

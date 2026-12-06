@@ -1,5 +1,5 @@
 // Emparejamiento del host local, visto por la ventana: las peticiones pendientes (el diálogo «¿Autorizas…?») y los
-// clientes emparejados (Configuración › Hooks y permisos). Nunca lleva tokens ni sus hashes.
+// clientes emparejados (Ajustes › Hooks y permisos). Nunca lleva tokens ni sus hashes.
 
 export const HOST_CLIENT_KINDS = ['terminal', 'mcp', 'widget'] as const;
 export type HostClientKind = (typeof HOST_CLIENT_KINDS)[number];
