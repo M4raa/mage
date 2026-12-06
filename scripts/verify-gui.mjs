@@ -14635,7 +14635,7 @@ const CHECKS = [
     // esa cuenta (7777 tokens) y otra de una cuenta que Mage no tiene (3333). Se mide la diferencia en «Por cuenta» y que el
     // uuid no llega al DOM ni a la caché. Sin Enter.
     name: 'Cuentas y consumo: lo lanzado fuera de Mage cuenta para la cuenta que anotó el CLI y lo de una cuenta ajena queda sin atribuir',
-    async run(page, { userDataDir }) {
+    async run(page, { userDataDir, runDir }) {
       if (HARNESS_HOME === os.homedir()) return { ok: false, notRunnable: true, detail: 'HOME real: no se escribe en él' };
       const cuenta = path.join(HARNESS_HOME, TEST_ACCOUNT_DIRS[1]);
       const estado = path.join(cuenta, '.claude.json');
@@ -14667,6 +14667,8 @@ const CHECKS = [
           { id: cuenta, valor: (antes[cuenta] ?? 0) + 7777 }, { timeout: 60_000 },
         );
         const despues = await porCuenta();
+        await vista.locator('[data-usage-ranked="accounts"]').scrollIntoViewIfNeeded().catch(() => undefined);
+        await vista.screenshot({ path: path.join(runDir, 'cuentas-fuera-de-mage.png') });
         medido.cuenta = (despues[cuenta] ?? 0) - (antes[cuenta] ?? 0);
         medido.sinAtribuir = (despues['mage:unattributed'] ?? 0) - (antes['mage:unattributed'] ?? 0);
         medido.uuidEnElDom = await page.evaluate((uuids) => uuids.some((u) => document.documentElement.outerHTML.includes(u)), [uuidCuenta, uuidAjena]);
