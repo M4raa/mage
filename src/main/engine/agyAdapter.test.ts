@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import type { MageEvent } from '@shared/events';
+import { editFolderRuleOf } from '@shared/alwaysRules';
 import { AgyAdapter, type AgyAdapterDeps } from './agyAdapter';
 import type { LaunchParams, ProviderAdapter } from './providerAdapter';
 import type { ResolvedStdioServer } from '../config/mcpResolved';
@@ -1345,6 +1346,89 @@ describe('AgyAdapter — lectura de las skills copiadas', () => {
     const [event] = local.normalize(readPermission('3', join(PROFILE, '.agents', 'skills', 'sonda', 'SKILL.md')));
 
     expect(event).toMatchObject({ kind: 'permission_request' });
+  });
+});
+
+// «Siempre» en una edición: la regla es la carpeta de trabajo de la conversación y casa solo si la ruta (con sus enlaces
+// resueltos) está dentro. La forma de la petición es la medida (`request-permission-edit.json`, agy 1.5.19).
+describe('AgyAdapter — Siempre en ediciones de la carpeta de trabajo', () => {
+  const CWD = join(process.cwd(), 'repo-agy');
+  const FOLDER_RULE = editFolderRuleOf(CWD) ?? '';
+  const inCwd: LaunchParams = { ...launch, cwd: CWD };
+  const EDIT = fixture('request-permission-edit');
+  const allowed = (id: string) => [{ jsonrpc: '2.0', id, result: { outcome: { outcome: 'selected', optionId: 'allow' } } }];
+
+  function editPermission(id: string, path: string): Record<string, unknown> {
+    const params = EDIT.params ?? {};
+    const toolCall = params.toolCall as Record<string, unknown>;
+    const args = { ...(toolCall.args as Record<string, unknown>), Path: path };
+    return { ...EDIT, id, params: { ...params, toolCall: { ...toolCall, toolCallId: `call_${id}`, args, rawInput: args, locations: [{ path }], content: [{ type: 'diff', path, newText: 'dos' }] } } };
+  }
+
+  function ruled(allow: readonly string[], extra: AgyAdapterDeps = {}): AgyAdapter {
+    return readyAdapter({ commandRules: () => ({ allow, deny: [] }), ...extra }, inCwd);
+  }
+
+  it('normalize_editInsideTheWorkingFolder_offersAlwaysWithTheFolderRule', () => {
+    const [event] = ruled([]).normalize(editPermission('5', join(CWD, 'src', 'nota.txt')));
+
+    expect(event).toMatchObject({ kind: 'permission_request', request: { toolName: 'Write', allowScopes: ['session', 'always'], rule: FOLDER_RULE } });
+  });
+
+  it('normalize_editOutsideTheWorkingFolder_offersOnlyThisSession', () => {
+    const [event] = ruled([]).normalize(editPermission('5', join(process.cwd(), 'otro', 'nota.txt')));
+
+    expect(event).toMatchObject({ kind: 'permission_request', request: { allowScopes: ['session'] } });
+    expect(event?.kind === 'permission_request' ? event.request.rule : 'sin evento').toBeUndefined();
+  });
+
+  it('normalize_editInsideWithTheSavedFolderRule_allowsOnceWithoutCard', () => {
+    const local = ruled([FOLDER_RULE]);
+
+    const events = local.normalize(editPermission('5', join(CWD, 'nota.txt')));
+
+    expect(events).toEqual([]);
+    expect(sent(local)).toEqual(allowed('5'));
+  });
+
+  it('normalize_editOutsideWithTheSavedFolderRule_showsCard', () => {
+    const local = ruled([FOLDER_RULE]);
+
+    const [event] = local.normalize(editPermission('5', join(`${CWD}2`, 'nota.txt')));
+
+    expect(event).toMatchObject({ kind: 'permission_request' });
+    expect(sent(local)).toEqual([]);
+  });
+
+  it('normalize_editThroughALinkThatLeavesTheFolder_showsCardWithoutAlways', () => {
+    const outside = join(process.cwd(), 'fuera');
+    const link = join(CWD, 'enlace');
+    const local = ruled([FOLDER_RULE], { realPathOf: (path) => (path.startsWith(link) ? outside + path.slice(link.length) : path) });
+
+    const [event] = local.normalize(editPermission('5', join(link, 'nota.txt')));
+
+    expect(event).toMatchObject({ kind: 'permission_request', request: { allowScopes: ['session'] } });
+  });
+
+  it('encodePermissionResponse_alwaysOnEditThenRuleDeleted_savesTheFolderRuleAndAsksAgain', () => {
+    let saved: readonly string[] = [];
+    const remember = vi.fn((rule: string) => {
+      saved = [...saved, rule];
+      return true;
+    });
+    const local = readyAdapter({ commandRules: () => ({ allow: saved, deny: [] }), rememberAlwaysCommand: remember }, inCwd);
+    const [card] = local.normalize(editPermission('5', join(CWD, 'nota.txt')));
+    if (card?.kind !== 'permission_request') throw new Error('sin tarjeta');
+
+    const response = local.encodePermissionResponse({ requestId: card.request.requestId, toolUseId: card.request.toolUseId }, { behavior: 'allow', scope: 'always' });
+    const second = local.normalize(editPermission('6', join(CWD, 'otra', 'nota.txt')));
+    saved = [];
+    const third = local.normalize(editPermission('7', join(CWD, 'nota.txt')));
+
+    expect(response).toEqual(allowed('5')[0]);
+    expect(remember).toHaveBeenCalledWith(FOLDER_RULE);
+    expect(second).toEqual([]);
+    expect(third).toMatchObject([{ kind: 'permission_request' }]);
   });
 });
 

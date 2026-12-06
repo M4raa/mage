@@ -1,7 +1,18 @@
 import type { ImageAttachment } from '@shared/ipc';
 import { ALLOWED_IMAGE_TYPES } from '@shared/attachments';
-import type { MageEvent, PermissionDecision } from '@shared/events';
+import type { MageEvent, PermissionDecision, PermissionRequest } from '@shared/events';
+import {
+  alwaysRuleMatches,
+  alwaysRuleVerdict,
+  commandRuleOf,
+  editFolderRuleOf,
+  EMPTY_ALWAYS_RULES,
+  isWithinFolder,
+  type AlwaysRequest,
+  type AlwaysRules,
+} from '@shared/alwaysRules';
 import { localized, UserFacingError } from '@shared/i18n/localizedText';
+import { RULE_PATH_PLATFORM, rulePathOf, type RealPathOf } from '../os/pathUtils';
 import { parseElicitationRequest, validateElicitationAnswer, type ElicitationAnswer, type ElicitationRequest } from '@shared/elicitation';
 import { parseCodexPermissionPreset } from '@shared/codexPermissions';
 import { codexResolverDeps, resolveCodexBinary, type CodexSpawnCommand } from '../os/codexBinaryResolver';
@@ -12,6 +23,7 @@ import { bridgeDocument, type BridgedFile } from '../instructions/instructionsBr
 import type { AuthModel, EngineRequest, LaunchParams, PermissionRef, ProviderAdapter, SpawnPlan, SteerEncoding } from './providerAdapter';
 import { describeRpcError, isRecord, MIN_MASKED_MCP_VALUE_LENGTH, redactEventSecrets } from './jsonRpc';
 import {
+  APPROVAL_METHODS,
   approvalRequest,
   approvalResult,
   modelsEvent,
@@ -52,6 +64,12 @@ export interface CodexAdapterDeps {
   readonly resolveInstructions?: (cwd: string, codexHome: string | null) => readonly BridgedFile[];
   // El config.toml de la cuenta, para unir su `shell_environment_policy.exclude` al de Mage. Sin él, solo el de Mage.
   readonly codexConfig?: CodexConfigReader;
+  // Las reglas de «Siempre» de la cuenta (carpeta de la cuenta), leídas en cada petición de aprobación.
+  readonly alwaysRules?: (accountDir: string) => AlwaysRules;
+  // «Siempre»: main guarda la regla en esa cuenta y avisa a las ventanas. false = no se pudo guardar.
+  readonly rememberAlways?: (accountDir: string, rule: string) => boolean;
+  // Enlaces resueltos de las rutas de una edición y de la carpeta de trabajo. Sin él (tests), la ruta tal cual.
+  readonly realPathOf?: RealPathOf;
 }
 
 export interface CodexConfigReader {
@@ -119,6 +137,30 @@ interface PendingApproval {
   readonly rawId: unknown;
   readonly method: string;
   readonly params: unknown;
+  readonly rule: string | null; // la regla que guardaría «Siempre»; null = la petición no lo ofrece
+}
+
+const SAME_PATH: RealPathOf = (path) => path;
+// Lo que lee el modelo cuando una regla denegada de Mage rechaza la petición sin preguntar.
+const RULE_DENIED = 'Denegado por una regla de Mage';
+
+// Un comando que una regla de línea exacta puede contestar: `kind` ausente o `command` (no escribir en una terminal ya
+// abierta) y sin contexto de red (eso es dar acceso a la red, no ejecutar la línea).
+function commandAlwaysRequest(params: Record<string, unknown>): AlwaysRequest | null {
+  const kind = params.kind ?? 'command';
+  const network = params.networkApprovalContext;
+  if (kind !== 'command' || (network !== undefined && network !== null) || typeof params.command !== 'string') return null;
+  return { kind: 'command', command: params.command };
+}
+
+// Las rutas de los cambios de un `fileChange` (`changes[].path` y el destino de un movimiento, `kind.move_path`).
+function changedPaths(changes: unknown): string[] {
+  if (!Array.isArray(changes)) return [];
+  return changes.flatMap((change: unknown) => {
+    if (!isRecord(change) || typeof change.path !== 'string') return [];
+    const moved = isRecord(change.kind) && typeof change.kind.move_path === 'string' ? [change.kind.move_path] : [];
+    return [change.path, ...moved];
+  });
 }
 
 // Las claves de `mcp.env` que el entorno heredado no tiene ya (sin distinguir mayúsculas, como `exclude`). Una que el
@@ -159,6 +201,11 @@ export class CodexAdapter implements ProviderAdapter {
   private apiKey: string | null = null;
   private secrets: readonly string[] = [];
   private developerInstructions: string | null = null;
+  // De la pestaña (sobreviven al relanzado). «Siempre» que no se pudo guardar: regla -> si estaba en los permitidos
+  // guardados al fallar; vale aquí hasta que eso cambie, y desde ahí mandan los guardados.
+  private readonly unsavedAlways = new Map<string, boolean>();
+  // Avisos que nacen al contestar una tarjeta (un `encode*` no emite eventos): salen con lo siguiente que llegue de Codex.
+  private pendingNotices: MageEvent[] = [];
 
   constructor(private readonly deps: CodexAdapterDeps = {}) {}
 
@@ -277,11 +324,16 @@ export class CodexAdapter implements ProviderAdapter {
     return { kind: 'write', payload: null };
   }
 
+  // «Siempre» contesta `accept` y guarda la regla de la cuenta (no vale también como «esta sesión»: borrarla en Ajustes la
+  // revoca en el acto). Antes de borrar: un «siempre» rechazado no pierde la petición.
   encodePermissionResponse(ref: PermissionRef, decision: PermissionDecision): unknown {
     const pending = this.approvals.get(ref.requestId);
     if (pending === undefined) throw new UserFacingError(localized('errors.engine.codexApprovalUnknown', { requestId: ref.requestId }));
-    const result = approvalResult(pending.method, pending.params, decision); // antes de borrar: un «siempre» rechazado no pierde la petición
+    const always = decision.behavior === 'allow' && decision.scope === 'always';
+    if (always && pending.rule === null) throw new Error(`La petición de Codex ${ref.requestId} no ofrece «siempre» (${pending.method})`);
+    const result = approvalResult(pending.method, pending.params, decision);
     this.approvals.delete(ref.requestId);
+    if (always && pending.rule !== null) this.rememberAlways(pending.rule);
     return { jsonrpc: '2.0', id: pending.rawId, result };
   }
 
@@ -352,7 +404,9 @@ export class CodexAdapter implements ProviderAdapter {
 
   normalize(raw: unknown): MageEvent[] {
     if (!isRecord(raw)) return [];
-    const events = this.dispatch(raw);
+    const notices = this.pendingNotices;
+    this.pendingNotices = [];
+    const events = [...notices, ...this.dispatch(raw)];
     return this.secrets.length === 0 ? events : events.map((event) => redactEventSecrets(event, this.secrets));
   }
 
@@ -515,14 +569,91 @@ export class CodexAdapter implements ProviderAdapter {
     const requestId = `codex-${String(rawId)}`;
     const changes = isRecord(params) && typeof params.itemId === 'string' ? this.fileChanges.get(params.itemId) : undefined;
     const enriched = changes !== undefined && isRecord(params) ? { ...params, changes } : params;
-    const request = approvalRequest(requestId, method, enriched);
-    if (request === null) {
+    const translated = approvalRequest(requestId, method, enriched);
+    if (translated === null) {
       // Una peticion que Mage no implementa se contesta con error: sin respuesta, codex esperaria.
       this.outgoing.push({ jsonrpc: '2.0', id: rawId, error: { code: JSONRPC_METHOD_NOT_FOUND, message: `Mage no implementa ${method}` } });
       return [];
     }
-    this.approvals.set(requestId, { rawId, method, params });
+    const always = this.alwaysRequestOf(method, enriched);
+    const request = this.withAlways(translated, always, enriched);
+    const answered = always === null ? null : this.answeredByRules(always, request.rule ?? null);
+    if (answered !== null) {
+      this.outgoing.push({ jsonrpc: '2.0', id: rawId, result: approvalResult(method, params, answered) });
+      return [];
+    }
+    this.approvals.set(requestId, { rawId, method, params, rule: request.allowScopes?.includes('always') === true ? (request.rule ?? null) : null });
     return [{ kind: 'permission_request', request }];
+  }
+
+  // --- «Siempre», aplicado por Mage (Codex no lo tiene: ver codexProtocol.approvalResult) ---------
+
+  // La petición en la forma del modelo de reglas (alwaysRules.ts), o null si ninguna regla la puede contestar: ampliar
+  // permisos, un comando que lleva acceso a red o escribe en una terminal abierta (no es solo ejecutar esa línea), o una
+  // pestaña sin lanzar. Una edición son TODAS sus rutas (las de cada cambio, el destino de un movimiento y el `grantRoot`),
+  // resueltas; si alguna no se puede resolver, o Codex no dio los cambios, ninguna: no casa ninguna regla de carpeta.
+  private alwaysRequestOf(method: string, params: unknown): AlwaysRequest | null {
+    if (this.params === null || !isRecord(params)) return null;
+    if (method === APPROVAL_METHODS.command) return commandAlwaysRequest(params);
+    if (method !== APPROVAL_METHODS.fileChange) return null;
+    const raw = [...changedPaths(params.changes), ...(typeof params.grantRoot === 'string' ? [params.grantRoot] : [])];
+    const cwd = this.params.cwd;
+    const resolved = raw.map((path) => rulePathOf(path, cwd, this.realPathOf()));
+    const paths = resolved.every((path): path is string => path !== null) && changedPaths(params.changes).length > 0 ? resolved : [];
+    return { kind: 'edit', paths };
+  }
+
+  // Ofrece «Siempre» si la regla que guardaría casa con esta misma petición: la línea exacta de un comando, o la carpeta de
+  // una edición (el `grantRoot` si está dentro de la carpeta de trabajo; si no, la carpeta de trabajo).
+  private withAlways(request: PermissionRequest, always: AlwaysRequest | null, params: unknown): PermissionRequest {
+    const rule = always === null ? null : this.ruleFor(always, params);
+    if (always === null || rule === null || !alwaysRuleMatches(rule, always, RULE_PATH_PLATFORM)) return request;
+    return { ...request, allowScopes: [...(request.allowScopes ?? []), 'always'], rule };
+  }
+
+  private ruleFor(always: AlwaysRequest, params: unknown): string | null {
+    if (always.kind === 'command') return commandRuleOf(always.command);
+    const cwd = this.params === null ? null : this.realPathOf()(this.params.cwd);
+    if (cwd === null) return null;
+    const grantRoot = isRecord(params) && typeof params.grantRoot === 'string' ? rulePathOf(params.grantRoot, cwd, this.realPathOf()) : null;
+    return editFolderRuleOf(grantRoot !== null && isWithinFolder(cwd, grantRoot, RULE_PATH_PLATFORM) ? grantRoot : cwd);
+  }
+
+  // La decisión sin tarjeta, o null si hay que preguntar. Las reglas de la cuenta se leen en cada petición: lo guardado o
+  // borrado en Ajustes vale ya, también en esta pestaña. Cualquier denegada gana.
+  private answeredByRules(always: AlwaysRequest, offeredRule: string | null): PermissionDecision | null {
+    const rules = this.savedRules();
+    const verdict = alwaysRuleVerdict(rules, always, RULE_PATH_PLATFORM);
+    const unsaved = this.allowedUnsaved(offeredRule, rules);
+    if (verdict === 'deny') return { behavior: 'deny', message: RULE_DENIED };
+    return verdict === 'allow' || unsaved ? { behavior: 'allow' } : null;
+  }
+
+  private savedRules(): AlwaysRules {
+    return this.params === null ? EMPTY_ALWAYS_RULES : (this.deps.alwaysRules?.(this.params.accountDir) ?? EMPTY_ALWAYS_RULES);
+  }
+
+  // Un «Siempre» que no se pudo guardar vale en esta pestaña mientras su regla siga como estaba en los guardados al fallar.
+  private allowedUnsaved(rule: string | null, rules: AlwaysRules): boolean {
+    const wasAllowed = rule === null ? undefined : this.unsavedAlways.get(rule);
+    if (rule === null || wasAllowed === undefined) return false;
+    if (rules.allow.includes(rule) === wasAllowed) return true;
+    this.unsavedAlways.delete(rule);
+    return false;
+  }
+
+  private rememberAlways(rule: string): void {
+    const account = this.requireParams().accountDir;
+    if (this.deps.rememberAlways?.(account, rule) === true) {
+      this.unsavedAlways.delete(rule);
+      return;
+    }
+    this.unsavedAlways.set(rule, this.savedRules().allow.includes(rule));
+    this.pendingNotices.push({ kind: 'notice', localized: localized('events.codex.alwaysNotSaved', { rule }) });
+  }
+
+  private realPathOf(): RealPathOf {
+    return this.deps.realPathOf ?? SAME_PATH;
   }
 
   // Codex resolvio la peticion por su cuenta (turno interrumpido): la tarjeta sobra.

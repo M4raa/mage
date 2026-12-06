@@ -1,14 +1,30 @@
 import { describe, expect, it, vi } from 'vitest';
-import { agyRuleDraftIssue, agyRuleItems, saveAgyRule } from './agyRulesModel';
+import { agyRuleDraftIssue, agyRuleItems, saveAgyRule, savedAgyRule } from './agyRulesModel';
+
+describe('savedAgyRule', () => {
+  it('savedAgyRule_reglaDeCarpeta_normalizada', () => {
+    expect(savedAgyRule(' edit(C:/repo/) ')).toBe('edit(C:\\repo)');
+  });
+
+  it.each([[' git status ', 'git status'], ['mcp(srv/*)', 'mcp(srv/*)']])('savedAgyRule_comandoOMcp_%#_sinEspacios', (draft, saved) => {
+    expect(savedAgyRule(draft)).toBe(saved);
+  });
+});
 
 describe('agyRuleItems', () => {
   it('agyRuleItems_permitidasYDenegadas_unaFilaPorReglaConSuVeredicto', () => {
     const items = agyRuleItems({ allow: ['git status', 'mcp(srv/*)'], deny: ['rm -rf build'] });
 
     expect(items).toEqual([
-      { id: 'allow:git status', rule: 'git status', verdict: 'allow', mcp: null },
-      { id: 'allow:mcp(srv/*)', rule: 'mcp(srv/*)', verdict: 'allow', mcp: { server: 'srv', tool: '*' } },
-      { id: 'deny:rm -rf build', rule: 'rm -rf build', verdict: 'deny', mcp: null },
+      { id: 'allow:git status', rule: 'git status', verdict: 'allow', mcp: null, folder: null },
+      { id: 'allow:mcp(srv/*)', rule: 'mcp(srv/*)', verdict: 'allow', mcp: { server: 'srv', tool: '*' }, folder: null },
+      { id: 'deny:rm -rf build', rule: 'rm -rf build', verdict: 'deny', mcp: null, folder: null },
+    ]);
+  });
+
+  it('agyRuleItems_reglaDeCarpeta_llevaSuCarpeta', () => {
+    expect(agyRuleItems({ allow: ['edit(C:\\repo)'], deny: [] })).toEqual([
+      { id: 'allow:edit(C:\\repo)', rule: 'edit(C:\\repo)', verdict: 'allow', mcp: null, folder: 'C:\\repo' },
     ]);
   });
 
@@ -18,7 +34,7 @@ describe('agyRuleItems', () => {
 });
 
 describe('agyRuleDraftIssue', () => {
-  it.each(['git status', '  npm test  ', 'mcp(srv/tool)'])('agyRuleDraftIssue_reglaValida_null_%s', (rule) => {
+  it.each(['git status', '  npm test  ', 'mcp(srv/tool)', 'edit(/home/u/repo)'])('agyRuleDraftIssue_reglaValida_null_%s', (rule) => {
     expect(agyRuleDraftIssue(rule)).toBeNull();
   });
 
@@ -27,13 +43,14 @@ describe('agyRuleDraftIssue', () => {
     ['echo a\necho b', 'settings.agy.commandMultiline'],
     ['regex:.*', 'settings.agy.commandRegexPrefix'],
     ['mcp(sin barra)', 'settings.agy.commandIsMcpRule'],
+    ['edit(repo)', 'settings.alwaysRules.editFolderInvalid'],
   ])('agyRuleDraftIssue_reglaInvalida_motivo_%#', (rule, key) => {
     expect(agyRuleDraftIssue(rule)).toMatchObject({ key });
   });
 });
 
 describe('saveAgyRule', () => {
-  const item = { id: 'allow:git status', rule: 'git status', verdict: 'allow', mcp: null } as const;
+  const item = { id: 'allow:git status', rule: 'git status', verdict: 'allow', mcp: null, folder: null } as const;
 
   it('saveAgyRule_mismaRegla_soloCambiaElVeredicto', () => {
     const setVerdict = vi.fn();

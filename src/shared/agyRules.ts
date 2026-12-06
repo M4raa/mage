@@ -1,9 +1,19 @@
-import { localized, renderForLog, type LocalizedText } from './i18n/localizedText';
+import { renderForLog, type LocalizedText } from './i18n/localizedText';
+import {
+  EMPTY_ALWAYS_RULES,
+  parseEditFolderRule,
+  setRuleVerdict,
+  validateAlwaysCommand,
+  validateAlwaysRule,
+  type AlwaysRules,
+  type AlwaysVerdict,
+} from './alwaysRules';
 
-// Reglas de comandos de agy (los «Comandos de agy»). Puro: lo usan el renderer (Ajustes › Permisos) y main (el adapter las
-// aplica a cada peticion de permiso; «Siempre» guarda ahi la linea exacta; y se escriben en el settings.json de la carpeta
-// de cuenta). Medido en agy 1.5.25 con un turno: por ACP agy NO aplica las reglas de ese settings.json (una
-// `command(<linea>)` exacta sigue preguntando), por eso las aplica Mage (agyAdapter.ts).
+// Reglas de agy (los «Comandos de agy»). Puro: lo usan el renderer (Ajustes › Permisos) y main (el adapter las
+// aplica a cada peticion de permiso; «Siempre» guarda ahi la linea exacta, la regla MCP o la de edicion de la carpeta; y
+// se escriben en el settings.json de la carpeta de cuenta). Medido en agy 1.5.25 con un turno: por ACP agy NO aplica las
+// reglas de ese settings.json (una `command(<linea>)` exacta sigue preguntando), por eso las aplica Mage (agyAdapter.ts).
+// Los comandos y las carpetas siguen el modelo comun con Codex (alwaysRules.ts); las reglas MCP son solo de agy.
 //
 // Medido en agy 1.2.14 sin ACP (`node spike/agy-spike.mjs --permissions`, `--profile` y `--mcp-rules`):
 //   - `command(<línea>)` casa la línea EXACTA, redirecciones incluidas; no es un prefijo;
@@ -13,30 +23,18 @@ import { localized, renderForLog, type LocalizedText } from './i18n/localizedTex
 //   - una tool MCP pide `mcp(<servidor>/<tool>)`; `mcp(<servidor>/*)` vale para todas las del servidor, y un
 //     deny exacto gana a ese comodín.
 
-// Un comando exacto (sin el envoltorio `command(…)`) o una regla MCP ya en su forma de agy,
-// `mcp(<servidor>/<tool>)`. Comparten lista para que el aviso de denegado y el guardado no distingan: un
-// comando nunca empieza por `mcp(` (se rechaza al validarlo).
-export interface AgyCommandRules {
-  readonly allow: readonly string[];
-  readonly deny: readonly string[];
-}
+// Un comando exacto (sin el envoltorio `command(…)`), una regla MCP ya en su forma de agy, `mcp(<servidor>/<tool>)`, o
+// una de edicion de carpeta, `edit(<carpeta>)`. Comparten lista para que el aviso de denegado y el guardado no
+// distingan: un comando nunca empieza por `mcp(` ni por `edit(` (se rechaza al validarlo).
+export type AgyCommandRules = AlwaysRules;
 
-export const EMPTY_AGY_COMMAND_RULES: AgyCommandRules = { allow: [], deny: [] };
+export const EMPTY_AGY_COMMAND_RULES: AgyCommandRules = EMPTY_ALWAYS_RULES;
 
-export type AgyCommandVerdict = 'allow' | 'deny';
-
-const REGEX_RULE_PREFIX = 'regex:';
+export type AgyCommandVerdict = AlwaysVerdict;
 
 // Linea de comando valida para una regla, o el motivo por el que no lo es.
 export function validateAgyCommand(input: string): { readonly ok: true; readonly command: string } | { readonly ok: false; readonly message: LocalizedText } {
-  const command = input.trim();
-  if (command.length === 0) return { ok: false, message: localized('settings.agy.commandEmpty') };
-  if (/[\r\n]/.test(command)) return { ok: false, message: localized('settings.agy.commandMultiline') };
-  if (command.startsWith(REGEX_RULE_PREFIX)) {
-    return { ok: false, message: localized('settings.agy.commandRegexPrefix', { prefix: REGEX_RULE_PREFIX }) };
-  }
-  if (command.startsWith(MCP_RULE_PREFIX)) return { ok: false, message: localized('settings.agy.commandIsMcpRule') };
-  return { ok: true, command };
+  return validateAlwaysCommand(input);
 }
 
 const MCP_RULE_PREFIX = 'mcp(';
@@ -75,22 +73,19 @@ export function agyMcpRuleVerdict(rules: AgyCommandRules, call: AgyMcpTool): Agy
   return rules.allow.some(matches) ? 'allow' : null;
 }
 
-// Pone `command` (un comando exacto o una regla MCP) en la lista del veredicto y lo quita de la otra
-// (null = quitarlo de las dos).
+// Pone `input` (un comando exacto, una regla MCP o una de edicion de carpeta) en la lista del veredicto y lo quita de la
+// otra (null = quitarlo de las dos).
 export function setAgyCommandVerdict(rules: AgyCommandRules, input: string, verdict: AgyCommandVerdict | null): AgyCommandRules {
   const trimmed = input.trim();
-  const checked = parseAgyMcpRule(trimmed) === null ? validateAgyCommand(input) : ({ ok: true, command: trimmed } as const);
+  const checked = parseAgyMcpRule(trimmed) === null ? validateAlwaysRule(input) : ({ ok: true, rule: trimmed } as const);
   if (!checked.ok) throw new Error(`Comando de agy invalido ${JSON.stringify(input)}: ${renderForLog(checked.message)}`);
-  const { command } = checked;
-  const allow = rules.allow.filter((entry) => entry !== command);
-  const deny = rules.deny.filter((entry) => entry !== command);
-  if (verdict === 'allow') return { allow: [...allow, command], deny };
-  if (verdict === 'deny') return { allow, deny: [...deny, command] };
-  return { allow, deny };
+  return setRuleVerdict(rules, checked.rule, verdict);
 }
 
-// Reglas en el formato del settings.json de agy.
+// Reglas en el formato del settings.json de agy. Las de edicion de carpeta no van: agy lee sus reglas de ruta como
+// prefijos (medido sin ACP), asi que la de `C:\repo` le valdria tambien para `C:\repo2`.
 export function toAgyPermissionRules(rules: AgyCommandRules): AgyCommandRules {
+  const forAgy = (rule: string): boolean => parseEditFolderRule(rule) === null;
   const wrap = (rule: string): string => (parseAgyMcpRule(rule) === null ? `command(${rule})` : rule);
-  return { allow: rules.allow.map(wrap), deny: rules.deny.map(wrap) };
+  return { allow: rules.allow.filter(forAgy).map(wrap), deny: rules.deny.filter(forAgy).map(wrap) };
 }

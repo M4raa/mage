@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { ContextUsage, MageEvent, PermissionDecision, PermissionRequest, PermissionScope, ResultInfo, ToolResult, ToolUse, TurnUsage } from '@shared/events';
-import { validateAgyCommand } from '@shared/agyRules';
+import { commandRuleOf } from '@shared/alwaysRules';
 import { localized } from '@shared/i18n/localizedText';
 import type { ProviderModel } from '@shared/providers';
 import { isRecord, type RpcId } from './jsonRpc';
@@ -258,8 +258,7 @@ function permissionScopesOf(call: ToolCall, tool: MappedTool, rule: string | nul
 // La linea exacta que «Siempre» guardaria en los «Comandos de agy», o null si la peticion no la admite.
 function alwaysRuleOf(tool: MappedTool): string | null {
   if (tool.toolName !== BASH_TOOL || typeof tool.input.command !== 'string') return null;
-  const checked = validateAgyCommand(tool.input.command);
-  return checked.ok && checked.command === tool.input.command ? checked.command : null;
+  return commandRuleOf(tool.input.command);
 }
 
 // Nombre con que agy pide permiso para una herramienta MCP (medido en 1.5.25: `mcp_<servidor>_<herramienta>`, `kind`

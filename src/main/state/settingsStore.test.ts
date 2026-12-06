@@ -53,6 +53,7 @@ const VALID: AppSettings = {
   ghNoticeDismissed: true,
   autoArchiveOnPrClose: true,
   agyCommandRules: { allow: ['git status'], deny: ['rm -rf build'] },
+  codexAlwaysRules: { 'C:\\Users\\u\\.codex': { allow: ['npm test', 'edit(C:\\repo)'], deny: [] } },
   runtimeShell: 'powershell',
   runtimeToolAccess: { 'custom:lm': [{ model: '*', allow: null, deny: ['Bash'] }] },
   keepAlive: { subscriptionEnabled: false, apiKeyEnabled: true, minContextTokens: 50_000, maxPauseHours: 4 },
@@ -81,6 +82,29 @@ describe('SettingsStore.load', () => {
     const loaded = new SettingsStore(deps({ readFile: () => JSON.stringify(previo) })).load();
 
     expect(loaded.agyCommandRules).toEqual({ allow: [], deny: [] });
+  });
+
+  it('load_sinReglasDeCodex_caeANingunaRegla', () => {
+    const { codexAlwaysRules: _reglas, ...previo } = VALID;
+
+    const loaded = new SettingsStore(deps({ readFile: () => JSON.stringify(previo) })).load();
+
+    expect(loaded.codexAlwaysRules).toEqual({});
+  });
+
+  it('load_reglasDeCodexConUnaCuentaBasura_conservaLasDemas', () => {
+    const codexAlwaysRules = { ...VALID.codexAlwaysRules, rota: { allow: 'npm test' } };
+
+    const loaded = new SettingsStore(deps({ readFile: () => JSON.stringify({ ...VALID, codexAlwaysRules }) })).load();
+
+    expect(loaded.codexAlwaysRules).toEqual({ ...VALID.codexAlwaysRules, rota: { allow: [], deny: [] } });
+    expect(loaded.runtimeShell).toBe(VALID.runtimeShell);
+  });
+
+  it('load_reglasDeCodexValidas_lasConserva', () => {
+    const loaded = new SettingsStore(deps({ readFile: () => JSON.stringify(VALID) })).load();
+
+    expect(loaded.codexAlwaysRules).toEqual(VALID.codexAlwaysRules);
   });
 
   // Las carpetas extra del perfil de agy ya no existen: un fichero antiguo que las trae se lee igual y las olvida.

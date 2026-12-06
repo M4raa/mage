@@ -8,9 +8,10 @@ import { AGY_EFFORT_LEVELS, AGY_PERMISSION_MODES, agyModelFixesEffort } from '@s
 import { agyResolverDeps, resolveAgyBinary } from '../os/agyBinaryResolver';
 import type { AgentSpawnCommand } from '../os/agentBinaryResolver';
 import { scrubAgentEnv } from '../os/agentEnv';
-import { isPathUnder } from '../os/pathUtils';
+import { isPathUnder, RULE_PATH_PLATFORM, rulePathOf, type RealPathOf } from '../os/pathUtils';
 import { AGY_MCP_SCHEMAS_PARTS, AGY_SKILLS_PARTS, agyProfileLaunch, type AgyProfileMode } from './agyProfile';
 import { agyMcpRuleOf, agyMcpRuleVerdict, EMPTY_AGY_COMMAND_RULES, type AgyCommandRules, type AgyCommandVerdict, type AgyMcpTool } from '@shared/agyRules';
+import { alwaysRuleMatches, alwaysRuleVerdict, editFolderRuleOf, type AlwaysRequest } from '@shared/alwaysRules';
 import { MAGE_READ_ONLY_TOOLS } from '../mcpServer/registration';
 import { MAGE_MCP_SERVER_NAME } from '../mcpServer/registrationStatus';
 import {
@@ -139,10 +140,16 @@ export interface AgyAdapterDeps {
   // Los «Comandos de agy» guardados (lineas exactas permitidas y denegadas). Se leen en cada peticion de permiso: los
   // aplica Mage porque agy por ACP no aplica las reglas del settings.json del perfil.
   readonly commandRules?: () => AgyCommandRules;
-  // «Siempre» para esa linea exacta o esa regla `mcp(<servidor>/<herramienta>)`: main la guarda en los «Comandos de agy»
-  // y avisa a las ventanas. false = no se pudo guardar.
+  // «Siempre» para esa linea exacta, esa regla `mcp(<servidor>/<herramienta>)` o la de edicion de la carpeta de trabajo:
+  // main la guarda en los «Comandos de agy» y avisa a las ventanas. false = no se pudo guardar.
   readonly rememberAlwaysCommand?: (command: string) => boolean;
+  // Enlaces resueltos de las rutas de una edicion y de la carpeta de trabajo. Sin el (tests), la ruta tal cual.
+  readonly realPathOf?: RealPathOf;
 }
+
+const SAME_PATH: RealPathOf = (path) => path;
+// Herramientas en que se traduce una edicion de agy (acpProtocol.editOf).
+const EDIT_TOOLS: ReadonlySet<string> = new Set(['Edit', 'Write']);
 
 // Entorno del hijo, los argumentos de su carpeta de cuenta y esa carpeta (undefined = la real del usuario, solo en tests).
 interface ChildLaunch {
@@ -603,7 +610,7 @@ export class AgyAdapter implements ProviderAdapter {
     const options = isRecord(params) ? params.options : undefined;
     const translated = translatePermission(rawId, params);
     if (translated instanceof Error) return this.refusePermission(rawId, options, translated.message);
-    const request = this.withMcpAlways(translated);
+    const request = this.withEditAlways(this.withMcpAlways(translated));
     const key = request.allowScopes?.includes('session') === true ? sessionKeyOf(request.toolName, request.input) : null;
     const answered = this.answeredAlone(request, key, options);
     if (answered !== null) {
@@ -623,6 +630,26 @@ export class AgyAdapter implements ProviderAdapter {
     const rule = tool === null ? null : agyMcpRuleOf(tool);
     if (rule === null) return request;
     return { ...request, allowScopes: [...(request.allowScopes ?? []), 'always'], rule };
+  }
+
+  // Una edición ofrece también «Siempre» con la regla de la carpeta de trabajo, solo si la ruta (resuelta) está dentro:
+  // la regla casa con esta misma petición. Fuera, solo «esta sesión».
+  private withEditAlways(request: PermissionRequest): PermissionRequest {
+    const always = this.alwaysRequestOf(request);
+    const folder = this.launch === null ? null : (this.deps.realPathOf ?? SAME_PATH)(this.launch.cwd);
+    const rule = folder === null ? null : editFolderRuleOf(folder);
+    if (always?.kind !== 'edit' || rule === null || !alwaysRuleMatches(rule, always, RULE_PATH_PLATFORM)) return request;
+    return { ...request, allowScopes: [...(request.allowScopes ?? []), 'always'], rule };
+  }
+
+  // La petición en la forma del modelo de reglas: la línea de un `Bash` o las rutas resueltas de una edición (si alguna no
+  // se puede resolver, ninguna: no casa ninguna regla de carpeta). null = ni comando ni edición.
+  private alwaysRequestOf(request: PermissionRequest): AlwaysRequest | null {
+    if (request.toolName === 'Bash') return typeof request.input.command === 'string' ? { kind: 'command', command: request.input.command } : null;
+    const filePath = request.input.file_path;
+    if (!EDIT_TOOLS.has(request.toolName) || typeof filePath !== 'string' || this.launch === null) return null;
+    const path = rulePathOf(filePath, this.launch.cwd, this.deps.realPathOf ?? SAME_PATH);
+    return { kind: 'edit', paths: path === null ? [] : [path] };
   }
 
   private sessionMcpToolOf(toolName: string): AgyMcpTool | null {
@@ -647,11 +674,11 @@ export class AgyAdapter implements ProviderAdapter {
     return this.deps.commandRules?.() ?? EMPTY_AGY_COMMAND_RULES;
   }
 
-  // Lo que dicen los «Comandos de agy»: la línea exacta de un `Bash`, o la regla `mcp(<servidor>/<herramienta>)` (o `/*`)
-  // de una herramienta de un MCP de esta sesión.
+  // Lo que dicen los «Comandos de agy»: la línea exacta de un `Bash`, la carpeta de una edición (modelo común con Codex) o
+  // la regla `mcp(<servidor>/<herramienta>)` (o `/*`) de una herramienta de un MCP de esta sesión.
   private savedVerdict(request: PermissionRequest, rules: AgyCommandRules): AgyCommandVerdict | null {
-    const command = request.toolName === 'Bash' && typeof request.input.command === 'string' ? request.input.command : null;
-    if (command !== null) return commandVerdict(rules, command);
+    const always = this.alwaysRequestOf(request);
+    if (always !== null) return alwaysRuleVerdict(rules, always, RULE_PATH_PLATFORM);
     const tool = this.sessionMcpToolOf(request.toolName);
     return tool === null ? null : agyMcpRuleVerdict(rules, tool);
   }
@@ -751,12 +778,6 @@ function promptBlocks(text: string, attachments: readonly ImageAttachment[]): Pr
     return { type: 'image', mimeType: attachment.mediaType, data: attachment.data };
   });
   return [...images, { type: 'text', text }];
-}
-
-// La línea exacta en los «Comandos de agy»: denegada gana a permitida.
-function commandVerdict(rules: AgyCommandRules, command: string): AgyCommandVerdict | null {
-  if (rules.deny.includes(command)) return 'deny';
-  return rules.allow.includes(command) ? 'allow' : null;
 }
 
 // Clave de «esta sesion»: la herramienta, salvo Bash, que se recuerda por comando EXACTO (como el runtime propio: una

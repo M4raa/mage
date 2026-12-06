@@ -1427,6 +1427,7 @@ export interface MessageValues {
   readonly "events.cli.controlRejected": { readonly "detail": string | number };
   readonly "events.cli.mediaRemoved": never;
   readonly "events.cli.unparseableEvent": { readonly "detail": string | number };
+  readonly "events.codex.alwaysNotSaved": { readonly "rule": string | number };
   readonly "events.codex.error": { readonly "detail": string | number };
   readonly "events.codex.requestRejected": { readonly "detail": string | number; readonly "kind": string | number };
   readonly "events.codex.resumeProviderMismatch": { readonly "account": string | number; readonly "thread": string | number };
@@ -1493,7 +1494,10 @@ export interface MessageValues {
   readonly "i3.permission.alwaysConfirm": never;
   readonly "i3.permission.alwaysWarning": { readonly "account": string | number; readonly "rule": string | number };
   readonly "i3.permission.alwaysWarningAgy": { readonly "rule": string | number };
+  readonly "i3.permission.alwaysWarningAgyEdit": { readonly "rule": string | number };
   readonly "i3.permission.alwaysWarningAgyMcp": { readonly "rule": string | number };
+  readonly "i3.permission.alwaysWarningCodex": { readonly "account": string | number; readonly "rule": string | number };
+  readonly "i3.permission.ruleEditFolder": { readonly "folder": string | number };
   readonly "i5.chat.promptNotSubmitted": never;
   readonly "library.account.label": never;
   readonly "library.account.none": never;
@@ -2239,6 +2243,8 @@ export interface MessageValues {
   readonly "settings.agyCommands.denied": never;
   readonly "settings.agyCommands.deny": never;
   readonly "settings.agyCommands.mcp.allTools": { readonly "server": string | number };
+  readonly "settings.alwaysRules.commandIsEditRule": never;
+  readonly "settings.alwaysRules.editFolderInvalid": never;
   readonly "settings.appearance.avatars.label": never;
   readonly "settings.appearance.avatars.rail": never;
   readonly "settings.appearance.avatars.top": never;
@@ -2418,6 +2424,7 @@ export interface MessageValues {
   readonly "settings.permissions.agy.kindMcp": never;
   readonly "settings.permissions.agy.note": never;
   readonly "settings.permissions.agy.title": never;
+  readonly "settings.permissions.always.kindEditFolder": never;
   readonly "settings.permissions.anyUse": never;
   readonly "settings.permissions.clients.emptyText": never;
   readonly "settings.permissions.clients.emptyTitle": never;
@@ -2426,6 +2433,13 @@ export interface MessageValues {
   readonly "settings.permissions.clients.field.lastUsed": never;
   readonly "settings.permissions.clients.field.program": never;
   readonly "settings.permissions.clients.revokeText": { readonly "name": string | number };
+  readonly "settings.permissions.codex.emptyText": never;
+  readonly "settings.permissions.codex.emptyTitle": never;
+  readonly "settings.permissions.codex.field.account": never;
+  readonly "settings.permissions.codex.field.ruleHint": never;
+  readonly "settings.permissions.codex.noAccount": never;
+  readonly "settings.permissions.codex.note": never;
+  readonly "settings.permissions.codex.title": never;
   readonly "settings.permissions.conversation.aria": never;
   readonly "settings.permissions.conversation.label": never;
   readonly "settings.permissions.effect.allow": never;

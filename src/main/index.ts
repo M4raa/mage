@@ -188,6 +188,7 @@ import { createSkillSyncScheduler, syncAgySkillCopies } from './engine/agySkillC
 import { nodeSkillCopiesFs } from './engine/skillCopy';
 import { linkCommonSkillsIntoCodex } from './engine/codexHomeSkills';
 import { setAgyCommandVerdict, toAgyPermissionRules } from '@shared/agyRules';
+import { rulesOfAccount, setAccountRuleVerdict } from '@shared/alwaysRules';
 import { AGY_USAGE_ARGS, readAgyUsage } from './usage/agyUsage';
 import type { AgyUsageSnapshot } from '@shared/usage';
 import {
@@ -392,7 +393,7 @@ import type { WidgetPrefs, WidgetSnapshot } from '@shared/widget';
 import { ThemeMarketService } from './theme/themeMarketService';
 import type { FetchThemeParams } from '@shared/themeMarket';
 import { checkForUpdatesNow, flushPendingUpdatePrompt, getUpdateState, installUpdate, startAutoUpdate } from './update/autoUpdate';
-import { isPathUnder, pathEquals } from './os/pathUtils';
+import { isPathUnder, pathEquals, realPathOfMaybeMissing } from './os/pathUtils';
 import { isWindowId, MAIN_WINDOW_ID, WindowManager, type WindowPlacement } from './windows/windowManager';
 import { installExternalLinkHandler, type ExternalLinkDeps } from './windows/externalLinks';
 import { resolveDropTarget } from './windows/dropTarget';
@@ -1117,7 +1118,19 @@ function buildAgyAdapter(): AgyAdapter {
     instructionsBridge: agyInstructionsBridge,
     commandRules: () => getSettingsStore().load().agyCommandRules,
     rememberAlwaysCommand: rememberAgyCommand,
+    realPathOf: alwaysRulePath,
   });
+}
+
+// Ruta real (enlaces y nombres 8.3 resueltos) para las reglas de carpeta de «Siempre». Un fallo que no es «no existe»
+// se registra y la ruta no casa ninguna regla: la petición pregunta.
+function alwaysRulePath(path: string): string | null {
+  try {
+    return realPathOfMaybeMissing(path, (target) => realpathSync.native(target));
+  } catch (err) {
+    mainLog('warn', 'No se pudo resolver una ruta para las reglas de Siempre: se pregunta', { path, error: renderForLog(localizedFromError(err)) });
+    return null;
+  }
 }
 
 // «Siempre» en un permiso de agy: la linea exacta (o la regla `mcp(<servidor>/<herramienta>)`) va a los «Comandos de agy»
@@ -1185,7 +1198,27 @@ function buildCodexAdapter(): CodexAdapter {
       read: (path) => (existsSync(path) ? readFileSync(path, 'utf8') : null),
       warn: (message, data) => mainLog('warn', message, data),
     },
+    alwaysRules: (accountDir) => rulesOfAccount(getSettingsStore().load().codexAlwaysRules, accountDir),
+    rememberAlways: rememberCodexAlways,
+    realPathOf: alwaysRulePath,
   });
+}
+
+// «Siempre» en una aprobación de Codex: la regla va a las de esa cuenta (Ajustes › Permisos › Codex), en los ajustes de
+// Mage (userData), nunca en el CODEX_HOME. Como `rememberAgyCommand`: se guarda, se difunde a las ventanas y, si falla, se
+// registra y devuelve false (la pestaña la recuerda aparte y lo avisa).
+function rememberCodexAlways(accountDir: string, rule: string): boolean {
+  try {
+    const store = getSettingsStore();
+    const current = store.load();
+    const next: AppSettings = { ...current, codexAlwaysRules: setAccountRuleVerdict(current.codexAlwaysRules, accountDir, rule, 'allow') };
+    store.save(next);
+    windowManager.broadcast(SETTINGS_CHANGED_CHANNEL, withApiKeyFlags(next, getSecretStore()));
+    return true;
+  } catch (err) {
+    mainLog('error', 'No se pudo guardar «Siempre» en las reglas de Codex', { accountDir, error: renderForLog(localizedFromError(err)) });
+    return false;
+  }
 }
 
 // --- Sondeos gratis de los CLI: ninguno abre un turno ---

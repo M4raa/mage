@@ -16,6 +16,7 @@ import {
   type KeepAliveSettings,
 } from '@shared/settings';
 import { setAgyCommandVerdict } from '@shared/agyRules';
+import { setAccountRuleVerdict } from '@shared/alwaysRules';
 import { applyAccentOverrides, applyAccountOverrides } from './accountView';
 import { ACCOUNT_ALIAS_MAX, PLAN_PRICE_MAX_MICRO_USD, WEEKLY_WARN_MAX_PCT, WEEKLY_WARN_MIN_PCT } from '@shared/settings';
 import { effortSettingKey } from './models';
@@ -45,6 +46,7 @@ export type SettingsActionName =
   | 'setAdminMode'
   | 'setAccountHidden'
   | 'setAgyCommandVerdict'
+  | 'setCodexAlwaysVerdict'
   | 'setDefaultProvider'
   | 'setHostPermissionAnswers'
   | 'setLinksOpenExternally'
@@ -239,6 +241,11 @@ export function createSettingsActions(deps: SettingsDeps): SettingsActions {
 
     setAgyCommandVerdict: (command, verdict) => {
       set((s) => ({ settings: { ...s.settings, agyCommandRules: setAgyCommandVerdict(s.settings.agyCommandRules, command, verdict) } }));
+      deps.persistSettingsNow();
+    },
+
+    setCodexAlwaysVerdict: (accountDir, rule, verdict) => {
+      set((s) => ({ settings: { ...s.settings, codexAlwaysRules: setAccountRuleVerdict(s.settings.codexAlwaysRules, accountDir, rule, verdict) } }));
       deps.persistSettingsNow();
     },
 

@@ -3,20 +3,21 @@ import { renderLocalized } from '@shared/i18n/localizedText';
 import type { Translate } from '@shared/i18n/translator';
 import { useT } from '../../../i18n/uiLanguage';
 import { useWorkbenchStore } from '../../workbenchStore';
-import { agyRuleDraftIssue, agyRuleItems, saveAgyRule, type AgyRuleDraft, type AgyRuleItem } from './agyRulesModel';
+import { agyRuleDraftIssue, agyRuleItems, saveAgyRule, savedAgyRule, type AgyRuleDraft, type AgyRuleItem } from './agyRulesModel';
 import { RecordList, type RecordFormContext, type RecordListSpec, type RecordRowView } from './RecordList';
 import { FormField, SegmentedField, SettingsGroup, TextField, type SegmentedOption } from './SettingsKit';
 
 // Los «Comandos de agy» en Ajustes › Permisos, junto a las reglas de Claude y con la misma lista (ver, editar, quitar y
 // añadir). Son de Mage y comunes a todas las cuentas de agy: los guarda «Siempre» en un permiso y los aplica Mage a cada
 // petición de agy (agy por ACP no aplica las reglas del settings.json de su carpeta). Un comando casa solo con la línea
-// exacta; una regla MCP es `mcp(<servidor>/<herramienta>)`.
+// exacta; una regla MCP es `mcp(<servidor>/<herramienta>)`; una de carpeta, `edit(<carpeta>)` (editar dentro de ella).
 
 const EMPTY_DRAFT: AgyRuleDraft = { rule: '', verdict: 'allow' };
 
 function ruleRow(t: Translate, item: AgyRuleItem): RecordRowView {
   const data = { 'data-agy-rule': item.rule, 'data-agy-rule-verdict': item.verdict } as const;
   const dot = item.verdict === 'allow' ? 'ok' : 'err';
+  if (item.folder !== null) return { title: item.folder, mono: true, sub: t('settings.permissions.always.kindEditFolder'), dot, data };
   if (item.mcp === null) return { title: item.rule, mono: true, sub: t('settings.permissions.agy.kindCommand'), dot, data };
   const tool = item.mcp.tool === AGY_MCP_ANY_TOOL ? t('settings.agyCommands.mcp.allTools', { server: item.mcp.server }) : `${item.mcp.server}/${item.mcp.tool}`;
   return { title: tool, mono: true, sub: t('settings.permissions.agy.kindMcp'), dot, data };
@@ -59,11 +60,11 @@ function agyRuleListSpec(t: Translate, items: readonly AgyRuleItem[], setVerdict
     },
     save: (item, draft) => {
       saveAgyRule(setVerdict, item, draft);
-      return `${draft.verdict}:${draft.rule.trim()}`;
+      return `${draft.verdict}:${savedAgyRule(draft.rule)}`;
     },
     create: (draft) => {
       saveAgyRule(setVerdict, null, draft);
-      return `${draft.verdict}:${draft.rule.trim()}`;
+      return `${draft.verdict}:${savedAgyRule(draft.rule)}`;
     },
     remove: (item) => setVerdict(item.rule, null),
     removeLabel: t('settings.permissions.rules.remove'),

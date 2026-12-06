@@ -221,7 +221,8 @@ export const APPROVAL_METHODS = {
   permissions: 'item/permissions/requestApproval',
 } as const;
 
-// Los tres métodos admiten «esta sesión»; «siempre» solo existe como enmienda de execpolicy (otro sistema) y no se ofrece.
+// Los tres métodos admiten «esta sesión». Codex no tiene «siempre» (solo la enmienda de execpolicy, otro sistema que Mage
+// no usa): para comandos y ficheros lo ofrece y lo aplica el adapter con las reglas de la cuenta (codexAdapter.withAlways).
 const SESSION_ONLY: readonly PermissionScope[] = ['session'];
 
 // Peticion de aprobacion -> tarjeta de permiso de Mage. null = un metodo que Mage no sabe contestar.
@@ -244,11 +245,13 @@ export function approvalRequest(requestId: string, method: string, params: unkno
 }
 
 // Respuesta a la aprobación con la decisión de Mage (MEDIDO con el esquema de codex-cli 0.164.0: comandos y ficheros
-// admiten `acceptForSession`; los permisos, `scope: 'session'`). «Siempre» no existe aquí: solo «esta vez» y «esta sesión».
+// admiten `acceptForSession`; los permisos, `scope: 'session'`). «Siempre» en comandos y ficheros es `accept` (esta vez):
+// lo que deja de preguntar es la regla de Mage, no `acceptForSession`, que Codex recordaría en su proceso y que borrar la
+// regla no revocaría. Ampliar permisos no admite «siempre» (es un cambio de seguridad).
 export function approvalResult(method: string, params: unknown, decision: PermissionDecision): unknown {
   const allow = decision.behavior === 'allow';
   const session = allow && decision.scope === 'session';
-  if (allow && decision.scope === 'always') throw new Error(`Codex no admite «permitir siempre» (${method})`);
+  if (allow && decision.scope === 'always' && method === APPROVAL_METHODS.permissions) throw new Error(`Codex no admite «permitir siempre» al ampliar permisos (${method})`);
   if (method === APPROVAL_METHODS.permissions) {
     const requested = isRecord(params) && isRecord(params.permissions) ? params.permissions : {};
     return { permissions: allow ? requested : {}, scope: session ? 'session' : 'turn' };
