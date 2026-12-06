@@ -1,4 +1,4 @@
-import { modelsUrl } from '@shared/providers';
+import { chatCompletionsUrl, modelsUrl } from '@shared/providers';
 import { localized, localizedWithParts, UserFacingError, type LocalizedText } from '@shared/i18n/localizedText';
 import { LMSTUDIO_MODELS_SCHEMA, MODELS_LIST_SCHEMA, OLLAMA_SHOW_SCHEMA } from './chatSchemas';
 import { urlPart } from './chatClient';
@@ -17,6 +17,11 @@ import { urlPart } from './chatClient';
 export const DEFAULT_CONTEXT_WINDOW = 8_192;
 export const OLLAMA_DEFAULT_CTX = 4_096;
 export const MODEL_CATALOG_TTL_MS = 5 * 60_000;
+// Tope del sondeo de chat: un servidor que no contesta no deja colgado «Probar conexión» ni el guardado.
+export const OFFERS_CHAT_TIMEOUT_MS = 10_000;
+// Una ruta que no existe (404) o que no admite POST (405): ese servidor no tiene chat.
+const NO_ROUTE_STATUSES: ReadonlySet<number> = new Set([404, 405]);
+const SERVER_ERROR_MIN_STATUS = 500;
 
 export type ContextSource = 'manual' | 'lmstudio' | 'ollama' | 'default';
 
@@ -63,6 +68,24 @@ export class ModelCatalog {
     const parsed = MODELS_LIST_SCHEMA.safeParse(await response.json());
     if (!parsed.success) throw new UserFacingError(localizedWithParts('errors.runtime.catalogUnexpectedShape', {}, { url: urlPart(url) }));
     return parsed.data.data.map((entry) => entry.id);
+  }
+
+  // ¿Ofrece el servidor Chat Completions? Un POST vacío a `/chat/completions`: un servidor de chat lo rechaza validándolo
+  // (4xx con su error, o 200 con `error`) o contesta con `choices`; uno sin esa ruta da 404/405 u otra forma. null = no se
+  // pudo saber (5xx, red caída, tiempo agotado): quien llama no concluye que no hay chat.
+  async offersChat(endpoint: CatalogEndpoint): Promise<boolean | null> {
+    const init: RequestInit = {
+      method: 'POST',
+      headers: { ...authHeaders(endpoint.apiKey), 'content-type': 'application/json' },
+      body: '{}',
+      signal: AbortSignal.timeout(OFFERS_CHAT_TIMEOUT_MS),
+    };
+    try {
+      return await chatVerdict(await this.deps.fetch(chatCompletionsUrl(endpoint.baseUrl), init));
+    } catch (err) {
+      if (isUnreachable(err)) return null;
+      throw err;
+    }
   }
 
   async info(endpoint: CatalogEndpoint, model: string): Promise<ModelInfo> {
@@ -133,6 +156,25 @@ export class ModelCatalog {
       throw err;
     }
   }
+}
+
+async function chatVerdict(response: Response): Promise<boolean | null> {
+  if (NO_ROUTE_STATUSES.has(response.status)) return false;
+  if (response.status >= SERVER_ERROR_MIN_STATUS) return null;
+  if (!response.ok) return true;
+  let body: unknown;
+  try {
+    body = JSON.parse(await response.text());
+  } catch (err) {
+    if (err instanceof SyntaxError) return false;
+    throw err;
+  }
+  return typeof body === 'object' && body !== null && ('choices' in body || 'error' in body);
+}
+
+// Red caída (`fetch` lanza TypeError) o el tope de tiempo del sondeo.
+function isUnreachable(err: unknown): boolean {
+  return err instanceof TypeError || (err instanceof DOMException && (err.name === 'TimeoutError' || err.name === 'AbortError'));
 }
 
 function authHeaders(apiKey: string | null): Record<string, string> {

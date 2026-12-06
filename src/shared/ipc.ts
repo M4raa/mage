@@ -63,18 +63,21 @@ export interface ProviderProbeParams {
 }
 
 // Sin clave: si el proveedor ya existe (`providerId`), main la saca de la bóveda; si es nuevo, se prueba sin ella.
+// `chatOnly`: solo si ofrece Chat Completions, sin listar modelos (lo que pregunta el guardado).
 export interface RuntimeProbeParams {
   readonly providerId: string | null;
   readonly baseUrl: string;
+  readonly chatOnly?: boolean;
 }
 
-// Modelos del endpoint y, del primero, ventana y herramientas. null = no se supo.
+// Si ofrece chat y, si lo ofrece, modelos del endpoint y, del primero, ventana y herramientas. null = no se supo.
 export interface RuntimeProbeResult {
   readonly models: readonly string[] | null;
   readonly contextWindow: number | null;
   readonly supportsTools: boolean | null;
   readonly warning: LocalizedText | null;
   readonly error: LocalizedText | null;
+  readonly offersChat: boolean | null;
 }
 
 // La clave sube una vez a la bóveda de main y no vuelve.

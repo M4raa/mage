@@ -2668,6 +2668,51 @@ const CHECKS = [
     },
   },
   {
+    // Un servidor que no ofrece Chat Completions (un clasificador con API propia, falso y en loopback: solo atiende
+    // `POST /v1/systemone` y da 404 a todo lo demás) se dice claro: «Probar conexión» lo explica, el primer «Añadir» no lo
+    // guarda y lo explica, y el segundo (insistir) sí. Llega y se va sin diálogo y sin el proveedor.
+    name: 'Proveedores: un servidor que no ofrece chat se dice claro y no se guarda sin insistir',
+    async run(page) {
+      const fake = await startFakeClassifierServer();
+      const label = 'VG sin chat';
+      try {
+        await openSettingsDialog(page);
+        await openSection(page, uiRegExp('settings.sections.providers.nav'));
+        await providerRowIds(page);
+        await page.getByRole('button', { name: addProviderButtonName() }).click();
+        await page.getByRole('textbox', { name: ui('settings.providers.form.nameAria') }).fill(label);
+        await page.getByRole('textbox', { name: ui('settings.providers.form.urlAria') }).fill(fake.baseUrl);
+        await page.getByRole('textbox', { name: ui('settings.providers.form.modelsAria') }).fill('clasificador');
+        await page.locator('[data-runtime-probe="true"]').click();
+        const status = page.locator('[data-runtime-probe-status="true"]');
+        await status.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const medido = { prueba: (await status.innerText()).trim() };
+        const guardados = () => page.evaluate((nombre) => window.__mageDev.store.getState().settings.customProviders.filter((p) => p.label === nombre).length, label);
+        const anadir = page.getByRole('button', { name: ui('settings.providers.add'), exact: true });
+        await anadir.click();
+        const aviso = page.locator('[role="alert"]').filter({ hasText: ui('settings.providers.runtimeProbeNotChatInsist') });
+        medido.avisoAlGuardar = await aviso.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs }).then(() => true, () => false);
+        medido.guardadoTrasElPrimero = await guardados();
+        // Si el primero ya lo guardó, el formulario se cerró y no hay a qué insistir.
+        if (medido.guardadoTrasElPrimero === 0) await anadir.click();
+        const fila = page.locator('[data-provider-card^="custom:"]').filter({ hasText: label });
+        medido.filaTrasInsistir = await fila.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs }).then(() => true, () => false);
+        medido.guardadoTrasInsistir = await guardados();
+        medido.peticiones = fake.requests.slice();
+        const ok = medido.prueba === ui('settings.providers.runtimeProbeNotChat') && medido.avisoAlGuardar && medido.guardadoTrasElPrimero === 0
+          && medido.filaTrasInsistir && medido.guardadoTrasInsistir === 1;
+        return { ok, detail: JSON.stringify(medido) };
+      } finally {
+        await page.evaluate((nombre) => {
+          const state = window.__mageDev.store.getState();
+          for (const provider of state.settings.customProviders.filter((p) => p.label === nombre)) state.removeCustomProvider(provider.id);
+        }, label);
+        await closeDialog(page);
+        await fake.close();
+      }
+    },
+  },
+  {
     // La api key de un proveedor del usuario sube UNA vez a main, se cifra en la boveda
     // (`secrets.json`, safeStorage) y no vuelve: ni en el estado del renderer, ni en `SettingsLoad`, ni
     // en `app-settings.json`. Se mide con un centinela en los cuatro sitios, que al editar el campo sale
@@ -20447,6 +20492,22 @@ async function waitForEngineStatus(page) {
     await page.waitForTimeout(CONFIG.pollIntervalMs);
   }
   return last;
+}
+
+// Servidor FALSO en loopback con la forma de un clasificador con API propia: solo `POST /v1/systemone`; lo demás, 404
+// (también `/v1/models` y `/v1/chat/completions`). Apunta cada petición («MÉTODO ruta») para el informe.
+async function startFakeClassifierServer() {
+  const requests = [];
+  const server = http.createServer((req, res) => {
+    const route = (req.url ?? '').split('?')[0];
+    requests.push(`${req.method} ${route}`);
+    req.resume();
+    const found = req.method === 'POST' && route === '/v1/systemone';
+    res.writeHead(found ? 200 : 404, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify(found ? { label: 'neutral', score: 0.5 } : { error: `ruta no simulada: ${req.method} ${route}` }));
+  });
+  const port = await listenLoopback(server);
+  return { baseUrl: `http://127.0.0.1:${port}/v1`, requests, close: () => new Promise((resolve) => server.close(resolve)) };
 }
 
 // La tanda corre sin empaquetar: el enlace de licencias apunta a la rama principal del repositorio.

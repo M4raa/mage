@@ -2606,6 +2606,8 @@
   "settings.providers.recheckAria": "Volver a comprobar {provider}",
   "settings.providers.removeConfirm": "¿Quitar el endpoint «{name}»? Se borra también su clave guardada, si la tiene, y no se puede deshacer.",
   "settings.providers.runtimeProbeConnectFailed": "No se pudo conectar: {detail}",
+  "settings.providers.runtimeProbeNotChat": "Este servidor no ofrece chat (Chat Completions): Mage no puede usarlo como proveedor de conversaciones.",
+  "settings.providers.runtimeProbeNotChatInsist": "Este servidor no ofrece chat (Chat Completions): Mage no puede usarlo como proveedor de conversaciones. Para guardarlo igualmente, vuelve a pulsar el botón.",
   "settings.providers.save": "Guardar",
   "settings.providers.shell.aria": "Shell de los comandos de los modelos sin CLI",
   "settings.providers.shell.auto": "Automática (Git Bash si existe)",

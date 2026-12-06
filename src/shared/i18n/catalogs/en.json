@@ -2606,6 +2606,8 @@
   "settings.providers.recheckAria": "Check {provider} again",
   "settings.providers.removeConfirm": "Remove the endpoint “{name}”? Its saved key, if it has one, is deleted too and this cannot be undone.",
   "settings.providers.runtimeProbeConnectFailed": "Could not connect: {detail}",
+  "settings.providers.runtimeProbeNotChat": "This server doesn't offer chat (Chat Completions): Mage can't use it as a conversation provider.",
+  "settings.providers.runtimeProbeNotChatInsist": "This server doesn't offer chat (Chat Completions): Mage can't use it as a conversation provider. To save it anyway, press the button again.",
   "settings.providers.save": "Save",
   "settings.providers.shell.aria": "Shell for the commands of models without a CLI",
   "settings.providers.shell.auto": "Automatic (Git Bash if found)",

@@ -2608,6 +2608,8 @@ export interface MessageValues {
   readonly "settings.providers.recheckAria": { readonly "provider": string | number };
   readonly "settings.providers.removeConfirm": { readonly "name": string | number };
   readonly "settings.providers.runtimeProbeConnectFailed": { readonly "detail": string | number };
+  readonly "settings.providers.runtimeProbeNotChat": never;
+  readonly "settings.providers.runtimeProbeNotChatInsist": never;
   readonly "settings.providers.save": never;
   readonly "settings.providers.shell.aria": never;
   readonly "settings.providers.shell.auto": never;

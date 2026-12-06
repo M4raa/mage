@@ -4,7 +4,7 @@ import type { ConversationSnapshot } from '@shared/coordination';
 import type { MageEvent, PermissionRequest } from '@shared/events';
 import { disposeTranscriptStore, transcriptStoreForTab } from './transcriptStore';
 import type { ConversationSummary } from '@shared/conversations';
-import { foreignText, localized, UserFacingError, type LocalizedText } from '@shared/i18n/localizedText';
+import { decodeUserFacingMessage, foreignText, localized, UserFacingError, type LocalizedText } from '@shared/i18n/localizedText';
 import { createWorkbenchStore, type ConversationFolderChoice } from './workbenchStore';
 import { t } from '../i18n/uiLanguage';
 import { STOPPED_TURN_TTL_MS } from './stoppedTurn';
@@ -4270,20 +4270,79 @@ describe('worktree desactivado por defecto', () => {
 });
 
 describe('saveCustomProvider', () => {
+  const PROVIDER = { id: 'custom:a14', label: 'A14', baseUrl: 'http://127.0.0.1:9/v1', hasApiKey: false, models: [] };
+  const probeSaying = (offersChat: boolean | null) =>
+    vi.fn<MageApi['probeRuntime']>().mockResolvedValue({ models: null, contextWindow: null, supportsTools: null, warning: null, error: null, offersChat });
+  const keyOfRejection = async (promise: Promise<unknown>): Promise<string | null> => {
+    const err: unknown = await promise.then(() => null, (error: unknown) => error);
+    return err instanceof Error ? (decodeUserFacingMessage(err.message)?.key ?? err.message) : null;
+  };
+
   it('saveCustomProvider_alResolver_mainYaTieneElProveedorGuardado', async () => {
     const saved: unknown[] = [];
     const saveSettings = vi.fn(async (settings: { customProviders: readonly { id: string }[] }) => { saved.push(settings.customProviders.map((p) => p.id)); });
-    const store = createWorkbenchStore(fakeMage({ saveSettings }));
+    const store = createWorkbenchStore(fakeMage({ saveSettings, probeRuntime: probeSaying(true) }));
 
-    await store.getState().saveCustomProvider({ id: 'custom:a14', label: 'A14', baseUrl: 'http://127.0.0.1:9/v1', hasApiKey: false, models: [] });
+    await store.getState().saveCustomProvider(PROVIDER);
 
     expect(saved.at(-1)).toEqual(['custom:a14']);
   });
 
   it('saveCustomProvider_mainRechazaElGuardado_lanza', async () => {
-    const store = createWorkbenchStore(fakeMage({ saveSettings: vi.fn().mockRejectedValue(new Error('disco lleno')) }));
+    const store = createWorkbenchStore(fakeMage({ saveSettings: vi.fn().mockRejectedValue(new Error('disco lleno')), probeRuntime: probeSaying(true) }));
 
-    await expect(store.getState().saveCustomProvider({ id: 'custom:a14', label: 'A14', baseUrl: 'http://127.0.0.1:9/v1', hasApiKey: false, models: [] })).rejects.toThrow('disco lleno');
+    await expect(store.getState().saveCustomProvider(PROVIDER)).rejects.toThrow('disco lleno');
+  });
+
+  it('saveCustomProvider_servidorSinChat_noLoGuardaYLoDice', async () => {
+    const saveSettings = vi.fn().mockResolvedValue(undefined);
+    const probeRuntime = probeSaying(false);
+    const store = createWorkbenchStore(fakeMage({ saveSettings, probeRuntime }));
+
+    const key = await keyOfRejection(store.getState().saveCustomProvider(PROVIDER));
+
+    expect(key).toBe('settings.providers.runtimeProbeNotChatInsist');
+    expect(probeRuntime).toHaveBeenCalledWith({ providerId: null, baseUrl: PROVIDER.baseUrl, chatOnly: true });
+    expect(saveSettings).not.toHaveBeenCalled();
+    expect(store.getState().settings.customProviders).toEqual([]);
+  });
+
+  it('saveCustomProvider_servidorSinChatYElUsuarioInsiste_loGuarda', async () => {
+    const saveSettings = vi.fn().mockResolvedValue(undefined);
+    const store = createWorkbenchStore(fakeMage({ saveSettings, probeRuntime: probeSaying(false) }));
+    await keyOfRejection(store.getState().saveCustomProvider(PROVIDER));
+
+    await store.getState().saveCustomProvider(PROVIDER);
+
+    expect(store.getState().settings.customProviders.map((p) => p.id)).toEqual(['custom:a14']);
+  });
+
+  it('saveCustomProvider_noSeSabeSiOfreceChat_loGuarda', async () => {
+    const store = createWorkbenchStore(fakeMage({ saveSettings: vi.fn().mockResolvedValue(undefined), probeRuntime: probeSaying(null) }));
+
+    await store.getState().saveCustomProvider(PROVIDER);
+
+    expect(store.getState().settings.customProviders.map((p) => p.id)).toEqual(['custom:a14']);
+  });
+
+  it('saveCustomProvider_editarSinCambiarLaUrl_noVuelveASondear', async () => {
+    const probeRuntime = probeSaying(true);
+    const store = createWorkbenchStore(fakeMage({ saveSettings: vi.fn().mockResolvedValue(undefined), probeRuntime }));
+    await store.getState().saveCustomProvider(PROVIDER);
+
+    await store.getState().saveCustomProvider({ ...PROVIDER, label: 'Otro nombre' });
+
+    expect(probeRuntime).toHaveBeenCalledTimes(1);
+  });
+
+  it('saveCustomProvider_cambiarLaUrlDeUnoGuardado_sondeaConSuId', async () => {
+    const probeRuntime = probeSaying(true);
+    const store = createWorkbenchStore(fakeMage({ saveSettings: vi.fn().mockResolvedValue(undefined), probeRuntime }));
+    await store.getState().saveCustomProvider(PROVIDER);
+
+    await store.getState().saveCustomProvider({ ...PROVIDER, baseUrl: 'http://127.0.0.1:8/v1' });
+
+    expect(probeRuntime).toHaveBeenLastCalledWith({ providerId: 'custom:a14', baseUrl: 'http://127.0.0.1:8/v1', chatOnly: true });
   });
 });
 
