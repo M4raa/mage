@@ -1472,7 +1472,7 @@
   "history.recentProjects.noFolders": "Aún no hay carpetas recientes.",
   "history.recentProjects.noProjects": "Aún no hay proyectos. Crea uno desde el lateral.",
   "history.recentProjects.projects": "Proyectos",
-  "history.recentProjects.title": "Proyectos recientes",
+  "history.recentProjects.title": "Recientes",
   "i2.prompt.attachImage": "Adjuntar archivo",
   "i2.prompt.attachImageTip": "Adjuntar un archivo. Una imagen va como imagen; un PDF (en Claude), un documento de Office y el texto van como ficha; dentro de la carpeta entran como mención @. Lo que no se pueda adjuntar deja su ruta y lo avisa. «Usar la ruta» cambia un adjunto que viene del disco por su ruta. También puedes soltarlo en el chat.",
   "i3.files.section.attached": "Adjuntos",

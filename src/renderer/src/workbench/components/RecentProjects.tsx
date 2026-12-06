@@ -1,48 +1,54 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { ChatProject } from '@shared/settings';
 import { useWorkbenchStore } from '../workbenchStore';
-import { recentProjects, type RecentProject } from '../recentProjects';
+import { recentPlaces, splitNewChatPlaces, type RecentPlace } from '../recentProjects';
 import { normalizeFolderKey, recentFolderProjects } from '../sidebarModel';
 import { isWindowsPlatform } from '../keybindings/platform';
 import { shortenPath } from '../cwdChange';
 import { useT } from '../../i18n/uiLanguage';
 
-// Carpetas que se ofrecen: las que se comprueba que existen y, detrás, las del historial de todas las cuentas.
-const RECENT_CARDS_LIMIT = 8;
+// Lugares que se comprueban (los que existen van a las tarjetas y a la columna de carpetas), cuántos salen como tarjeta
+// «Recientes» y cuántas carpetas del historial de todas las cuentas se añaden detrás.
+const RECENT_PLACES_LIMIT = 8;
+const QUICK_CARDS_LIMIT = 3;
 const RECENT_LIST_LIMIT = 10;
 
-// El estado vacío de una conversación nueva: arriba, las tarjetas de acceso rápido a las carpetas recientes, y debajo dos
-// columnas con su título y su scroll: PROYECTOS (los creados a mano;
+// El estado vacío de una conversación nueva: arriba, las tarjetas «Recientes» (los últimos lugares usados, proyectos o
+// carpetas), y debajo dos columnas con su título y su scroll, sin repetir lo de arriba: PROYECTOS (los creados a mano;
 // pulsar uno mete la conversación en él) y CARPETAS (las recientes; pulsar una fija la carpeta de trabajo de esa pestaña
 // sin meterla en ningún proyecto). La confianza en la carpeta se pregunta al primer envío.
 
-// Recientes que siguen existiendo en disco. Las carpetas borradas se filtran con una sola consulta a
-// main (`existsDirs`); hasta que llega la respuesta es `null` y no se pinta nada, para no enseñar una tarjeta que
-// va a desaparecer.
-function useExistingRecentProjects(): readonly RecentProject[] | null {
+// Lugares recientes cuyas carpetas siguen existiendo en disco (un proyecto vale siempre). Las carpetas borradas se
+// filtran con una sola consulta a main (`existsDirs`); hasta que llega la respuesta es `null` y no se pinta nada, para no
+// enseñar una tarjeta que va a desaparecer.
+function useExistingRecentPlaces(): readonly RecentPlace[] | null {
   const history = useWorkbenchStore((s) => s.conversationHistory);
+  const projects = useWorkbenchStore((s) => s.settings.chatProjects);
   const scratchDir = useWorkbenchStore((s) => s.scratchDir);
   const scratchRoots = useWorkbenchStore((s) => s.scratchRoots);
   const ensureScratchDir = useWorkbenchStore((s) => s.ensureScratchDir);
   const candidates = useMemo(
-    () => recentProjects({ history, scratchRoot: scratchDir, scratchRoots, limit: RECENT_CARDS_LIMIT, caseInsensitive: isWindowsPlatform() }),
-    [history, scratchDir, scratchRoots],
+    () => recentPlaces({ history, projects, scratchRoot: scratchDir, scratchRoots, limit: RECENT_PLACES_LIMIT, caseInsensitive: isWindowsPlatform() }),
+    [history, projects, scratchDir, scratchRoots],
   );
-  const [existing, setExisting] = useState<readonly RecentProject[] | null>(null);
+  const [existing, setExisting] = useState<readonly RecentPlace[] | null>(null);
 
   // Sin la raiz del scratch, sus carpetas temporales se colarian como "proyectos".
   useEffect(() => void ensureScratchDir(), [ensureScratchDir]);
 
   useEffect(() => {
     let cancelled = false;
-    if (candidates.length === 0) {
-      setExisting([]);
+    const folders = candidates.flatMap((place) => (place.kind === 'folder' ? [place.folder.cwd] : []));
+    if (folders.length === 0) {
+      setExisting(candidates);
       return;
     }
     void window.mage
-      .existsDirs(candidates.map((p) => p.cwd))
+      .existsDirs(folders)
       .then((exists) => {
-        if (!cancelled) setExisting(candidates.filter((_, index) => exists[index] === true));
+        if (cancelled) return;
+        const gone = new Set(folders.filter((_, index) => exists[index] !== true));
+        setExisting(candidates.filter((place) => place.kind === 'project' || !gone.has(place.folder.cwd)));
       })
       .catch((err: unknown) => console.warn('No se pudo comprobar si existen los proyectos recientes:', err));
     return () => {
@@ -63,19 +69,21 @@ interface RecentProjectsProps {
 
 export function RecentProjects({ currentCwd, currentProjectId, onPick, onPickProject }: RecentProjectsProps): React.JSX.Element {
   const t = useT();
-  const projects = useWorkbenchStore((s) => s.settings.chatProjects);
-  const recent = useExistingRecentProjects();
+  const allProjects = useWorkbenchStore((s) => s.settings.chatProjects);
+  const recent = useExistingRecentPlaces();
   const allHistory = useWorkbenchStore((s) => s.allConversationHistory);
   const scratchRoots = useWorkbenchStore((s) => s.scratchRoots);
-  const folders = useMemo(
-    () => recentFolderProjects(allHistory, scratchRoots, new Set((recent ?? []).map((p) => normalizeFolderKey(p.cwd))), RECENT_LIST_LIMIT),
-    [allHistory, scratchRoots, recent],
-  );
+  const { cards, projects, folders: recentFolders } = useMemo(() => splitNewChatPlaces(recent ?? [], allProjects, QUICK_CARDS_LIMIT), [recent, allProjects]);
+  // Las carpetas del historial de todas las cuentas, detrás, sin repetir ninguna carpeta reciente (arriba o en la columna).
+  const folders = useMemo(() => {
+    const shown = new Set((recent ?? []).flatMap((place) => (place.kind === 'folder' ? [normalizeFolderKey(place.folder.cwd)] : [])));
+    return recentFolderProjects(allHistory, scratchRoots, shown, RECENT_LIST_LIMIT);
+  }, [allHistory, scratchRoots, recent]);
   return (
     <div data-recent-projects="true" className="@container flex w-[min(760px,92%)] flex-col gap-[16px]">
-      {recent !== null && recent.length > 0 && <QuickCards folders={recent} currentCwd={currentCwd} onPick={onPick} />}
+      {cards.length > 0 && <QuickCards places={cards} currentCwd={currentCwd} currentProjectId={currentProjectId} onPick={onPick} onPickProject={onPickProject} />}
       <div className="grid grid-cols-1 gap-[16px] text-left @[560px]:grid-cols-2">
-        <Column kind="projects" title={t('history.recentProjects.projects')} emptyHint={projects.length === 0 ? t('history.recentProjects.noProjects') : null}>
+        <Column kind="projects" title={t('history.recentProjects.projects')} emptyHint={allProjects.length === 0 ? t('history.recentProjects.noProjects') : null}>
           {projects.map((project) => (
             <EntryCard
               key={project.id}
@@ -88,8 +96,8 @@ export function RecentProjects({ currentCwd, currentProjectId, onPick, onPickPro
             />
           ))}
         </Column>
-        <Column kind="folders" title={t('history.recentProjects.folders')} emptyHint={recent !== null && recent.length === 0 && folders.length === 0 ?t('history.recentProjects.noFolders') : null}>
-          {(recent ?? []).map((folder) => (
+        <Column kind="folders" title={t('history.recentProjects.folders')} emptyHint={recent !== null && recent.every((place) => place.kind === 'project') && folders.length === 0 ? t('history.recentProjects.noFolders') : null}>
+          {recentFolders.map((folder) => (
             <EntryCard key={folder.cwd} attributes={{ 'data-recent-project': folder.cwd }} name={folder.name} detail={shortenPath(folder.cwd, 40)} title={folder.cwd} selected={folder.cwd === currentCwd} onClick={() => onPick(folder.cwd)} />
           ))}
           {folders.map((folder) => (
@@ -101,20 +109,29 @@ export function RecentProjects({ currentCwd, currentProjectId, onPick, onPickPro
   );
 }
 
-// Acceso rápido encima de las columnas: las carpetas recientes que existen, en una rejilla de cuatro (dos filas como mucho).
-function QuickCards({ folders, currentCwd, onPick }: {
-  readonly folders: readonly RecentProject[];
+// «Recientes», encima de las columnas: los últimos lugares usados en una fila. Una carpeta lleva también
+// `data-recent-project`, el atributo de toda carpeta reciente que se sabe que existe.
+function QuickCards({ places, currentCwd, currentProjectId, onPick, onPickProject }: {
+  readonly places: readonly RecentPlace[];
   readonly currentCwd: string;
+  readonly currentProjectId: string | undefined;
   readonly onPick: (cwd: string) => void;
+  readonly onPickProject: (project: ChatProject) => void;
 }): React.JSX.Element {
   const t = useT();
   return (
     <section data-quick-cards="true" className="flex flex-col gap-[8px] text-left">
       <div data-quick-cards-title="true" className="text-ui-2xs font-medium text-mg-ter">{t('history.recentProjects.title')}</div>
-      <div data-quick-cards-grid="true" className="grid grid-cols-4 gap-[8px]">
-        {folders.map((folder) => (
-          <EntryCard key={folder.cwd} attributes={{ 'data-quick-card': folder.cwd }} name={folder.name} detail={shortenPath(folder.cwd, 40)} title={folder.cwd} selected={folder.cwd === currentCwd} onClick={() => onPick(folder.cwd)} />
-        ))}
+      <div data-quick-cards-grid="true" className="grid grid-cols-3 gap-[8px]">
+        {places.map((place) => {
+          if (place.kind === 'project') {
+            const { project } = place;
+            const detail = project.cwd === null ? null : shortenPath(project.cwd, 40);
+            return <EntryCard key={`p:${project.id}`} attributes={{ 'data-quick-card': `p:${project.id}` }} name={project.name} detail={detail} title={project.cwd ?? project.name} selected={project.id === currentProjectId} onClick={() => onPickProject(project)} />;
+          }
+          const { cwd, name } = place.folder;
+          return <EntryCard key={cwd} attributes={{ 'data-quick-card': cwd, 'data-recent-project': cwd }} name={name} detail={shortenPath(cwd, 40)} title={cwd} selected={cwd === currentCwd} onClick={() => onPick(cwd)} />;
+        })}
       </div>
     </section>
   );

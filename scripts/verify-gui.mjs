@@ -2828,54 +2828,70 @@ const CHECKS = [
     },
   },
   {
-    // Encima de las dos columnas (proyectos y carpetas), las tarjetas de acceso rápido de siempre: «Proyectos recientes»,
-    // las carpetas recientes que existen, en una rejilla, y pulsar cada una fija la carpeta de la pestaña. Historial
-    // SEMBRADO con tres carpetas temporales; no se envía nada ni se arranca ninguna sesión.
-    name: 'Nuevo chat: las tarjetas de acceso rápido van encima de las columnas y cada una fija su carpeta',
+    // Encima de las dos columnas, las tarjetas «Recientes»: los 3 lugares usados más recientemente, sean proyectos (una
+    // conversación suya) o carpetas sueltas, y las columnas «Proyectos» y «Carpetas» no repiten lo que ya sale arriba.
+    // Pulsar una carpeta fija la carpeta de la pestaña; pulsar un proyecto mete la conversación en él. Historial y
+    // proyectos SEMBRADOS (carpetas temporales); no se envía nada ni se arranca ninguna sesión.
+    name: 'Nuevo chat: «Recientes» son los 3 últimos lugares, proyectos o carpetas, y las columnas no los repiten',
     state: { tabs: 1 },
     async run(page) {
       await page.evaluate(() => window.__mageDev.store.getState().loadConversationHistory());
       const previo = await page.evaluate(() => {
         const s = window.__mageDev.store.getState();
-        return { conversationHistory: s.conversationHistory, loadConversationHistory: s.loadConversationHistory, tabs: s.tabs };
+        return { conversationHistory: s.conversationHistory, allConversationHistory: s.allConversationHistory, loadConversationHistory: s.loadConversationHistory, tabs: s.tabs, settings: s.settings };
       });
-      const carpetas = [0, 1, 2].map(() => fs.mkdtempSync(path.join(os.tmpdir(), 'mage-verify-acceso-')));
+      const carpetas = [0, 1, 2, 3].map(() => fs.mkdtempSync(path.join(os.tmpdir(), 'mage-verify-recientes-')));
       const medido = { pulsadas: [] };
       try {
+        // El proyecto usado es el lugar más reciente (su conversación, la última); después las carpetas por orden.
         await page.evaluate((dirs) => {
+          const s = window.__mageDev.store.getState();
           const base = { configDir: '', title: 't', privacy: 'shared', sizeBytes: 1, isScheduled: false };
+          const items = [{ ...base, sessionId: 'vg-recientes-p', cwd: dirs[3], updatedAtMs: 20 }, ...dirs.map((cwd, i) => ({ ...base, sessionId: `vg-recientes-${i}`, cwd, updatedAtMs: 10 - i }))];
           window.__mageDev.store.setState({
             loadConversationHistory: async () => undefined,
-            conversationHistory: dirs.map((cwd, i) => ({ ...base, sessionId: `vg-acceso-${i}`, cwd, updatedAtMs: 10 - i })),
+            conversationHistory: items,
+            allConversationHistory: items.map((item) => ({ item, accountId: s.activeAccountId })),
+            settings: { ...s.settings, chatProjects: [
+              { id: 'vg-recientes-usado', name: 'Usado', instructions: '', cwd: null, sessionIds: ['vg-recientes-p'] },
+              { id: 'vg-recientes-sin-usar', name: 'Sin usar', instructions: '', cwd: null, sessionIds: [] },
+            ] },
           });
         }, carpetas);
-        const tarjeta = page.locator('[data-quick-card]');
-        await tarjeta.first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        await page.locator('[data-quick-card]').first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
         Object.assign(medido, await page.evaluate(() => {
           const rejilla = document.querySelector('[data-quick-cards]');
           const columnas = [...document.querySelectorAll('[data-recent-column]')].map((c) => Math.round(c.getBoundingClientRect().top));
+          const en = (selector, atributo) => [...document.querySelectorAll(selector)].map((n) => n.getAttribute(atributo));
           return {
             titulo: rejilla?.querySelector('[data-quick-cards-title]')?.textContent?.trim() ?? null,
-            tarjetas: [...document.querySelectorAll('[data-quick-card]')].map((n) => n.getAttribute('data-quick-card')),
-            columnasPorFila: rejilla === null ? 0 : getComputedStyle(rejilla.querySelector('[data-quick-cards-grid]')).gridTemplateColumns.split(' ').length,
+            tarjetas: en('[data-quick-card]', 'data-quick-card'),
+            columnaProyectos: en('[data-recent-column="projects"] [data-new-chat-project]', 'data-new-chat-project'),
+            columnaCarpetas: en('[data-recent-column="folders"] [data-recent-project], [data-recent-column="folders"] [data-recent-folder]', 'title'),
             encima: rejilla !== null && columnas.length === 2 && columnas.every((top) => rejilla.getBoundingClientRect().bottom <= top + 1),
           };
         }));
-        await page.screenshot({ path: path.join(CONFIG.outDir, 'nuevo-chat-tarjetas-acceso-rapido.png') });
-        for (const carpeta of [carpetas[2], carpetas[0]]) {
-          await page.locator(`[data-quick-card="${cssAttr(carpeta)}"]`).click();
-          await page.waitForFunction((esperada) => {
-            const s = window.__mageDev.store.getState();
-            return s.tabs.find((t) => t.id === s.activeTabId)?.cwd === esperada;
-          }, carpeta, { timeout: CONFIG.actionTimeoutMs }).then(() => medido.pulsadas.push(true), () => medido.pulsadas.push(false));
-        }
+        await page.screenshot({ path: path.join(CONFIG.outDir, 'nuevo-chat-recientes.png') });
+        await page.locator(`[data-quick-card="${cssAttr(carpetas[1])}"]`).click();
+        await page.waitForFunction((esperada) => {
+          const s = window.__mageDev.store.getState();
+          return s.tabs.find((t) => t.id === s.activeTabId)?.cwd === esperada;
+        }, carpetas[1], { timeout: CONFIG.actionTimeoutMs }).then(() => medido.pulsadas.push('carpeta'), () => medido.pulsadas.push(false));
+        await page.locator('[data-quick-card="p:vg-recientes-usado"]').click();
+        await page.waitForFunction(() => {
+          const s = window.__mageDev.store.getState();
+          return s.tabs.find((t) => t.id === s.activeTabId)?.projectId === 'vg-recientes-usado';
+        }, null, { timeout: CONFIG.actionTimeoutMs }).then(() => medido.pulsadas.push('proyecto'), () => medido.pulsadas.push(false));
       } finally {
         await page.evaluate((estado) => window.__mageDev.store.setState(estado), previo);
         for (const dir of carpetas) fs.rmSync(dir, { recursive: true, force: true });
         await page.waitForTimeout(CONFIG.settleMs);
       }
-      const ok = medido.titulo === ui('history.recentProjects.title') && JSON.stringify(medido.tarjetas) === JSON.stringify(carpetas)
-        && medido.columnasPorFila === 4 && medido.encima && medido.pulsadas.length === 2 && medido.pulsadas.every(Boolean);
+      const esperadas = ['p:vg-recientes-usado', carpetas[0], carpetas[1]];
+      const ok = medido.titulo === ui('history.recentProjects.title') && JSON.stringify(medido.tarjetas) === JSON.stringify(esperadas)
+        && JSON.stringify(medido.columnaProyectos) === JSON.stringify(['vg-recientes-sin-usar'])
+        && JSON.stringify(medido.columnaCarpetas) === JSON.stringify([carpetas[2], carpetas[3]])
+        && medido.encima && JSON.stringify(medido.pulsadas) === JSON.stringify(['carpeta', 'proyecto']);
       return { ok, detail: JSON.stringify(medido) };
     },
   },
@@ -2896,6 +2912,8 @@ const CHECKS = [
       const carpetaProyecto = fs.mkdtempSync(path.join(os.tmpdir(), 'mage-verify-dos-col-proyecto-'));
       const carpetaA = fs.mkdtempSync(path.join(os.tmpdir(), 'mage-verify-dos-col-a-'));
       const carpetaB = fs.mkdtempSync(path.join(os.tmpdir(), 'mage-verify-dos-col-b-'));
+      // Tres carpetas más recientes llenan las tarjetas «Recientes»: así A y B se quedan en la columna de carpetas.
+      const recientes = [0, 1, 2].map(() => fs.mkdtempSync(path.join(os.tmpdir(), 'mage-verify-dos-col-reciente-')));
       const cssPath = (ruta) => ruta.replace(/\\/g, '\\\\');
       const leer = () => page.evaluate(() => {
         const s = window.__mageDev.store.getState();
@@ -2925,10 +2943,14 @@ const CHECKS = [
       });
       let medido = null;
       try {
-        await page.evaluate(({ proyecto, a, b }) => {
+        await page.evaluate(({ proyecto, a, b, encima }) => {
           const s = window.__mageDev.store.getState();
           const base = { configDir: '', title: 't', privacy: 'shared', sizeBytes: 1, isScheduled: false };
-          const items = [{ ...base, sessionId: 'v-dc-a', cwd: a, updatedAtMs: 3 }, { ...base, sessionId: 'v-dc-b', cwd: b, updatedAtMs: 2 }];
+          const items = [
+            ...encima.map((cwd, i) => ({ ...base, sessionId: `v-dc-reciente-${i}`, cwd, updatedAtMs: 10 - i })),
+            { ...base, sessionId: 'v-dc-a', cwd: a, updatedAtMs: 3 },
+            { ...base, sessionId: 'v-dc-b', cwd: b, updatedAtMs: 2 },
+          ];
           window.__mageDev.store.setState({
             loadConversationHistory: async () => undefined,
             conversationHistory: items,
@@ -2938,7 +2960,7 @@ const CHECKS = [
               { id: 'vg-dc-sin-carpeta', name: 'Sin carpeta', instructions: '', cwd: null, sessionIds: [] },
             ] },
           });
-        }, { proyecto: carpetaProyecto, a: carpetaA, b: carpetaB });
+        }, { proyecto: carpetaProyecto, a: carpetaA, b: carpetaB, encima: recientes });
         await page.locator('[data-recent-project]').first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs }).catch(() => undefined);
         // Con la ventana de la tanda van una junto a la otra; en la ventana mínima el panel mide menos de 560 px y se apilan
         // (la segunda debajo de la primera).
@@ -2965,7 +2987,7 @@ const CHECKS = [
       } finally {
         await page.setViewportSize(viewportInicial);
         await page.evaluate((estado) => window.__mageDev.store.setState(estado), previo);
-        for (const dir of [carpetaProyecto, carpetaA, carpetaB]) fs.rmSync(dir, { recursive: true, force: true });
+        for (const dir of [carpetaProyecto, carpetaA, carpetaB, ...recientes]) fs.rmSync(dir, { recursive: true, force: true });
         await page.waitForTimeout(CONFIG.settleMs);
       }
       const { anchas, estrecha } = medido;
@@ -15596,7 +15618,8 @@ const CHECKS = [
           return { tabId: tab?.id ?? null, cwd: tab?.cwd ?? null, projectId: tab?.projectId ?? null, pestanas: s.tabs.length };
         });
         const vacia = await leer();
-        const tarjetaCarpeta = page.locator(`[data-recent-column="folders"] [data-recent-project="${carpetaProyecto.replace(/\\/g, '\\\\')}"]`);
+        // La única carpeta usada es el lugar más reciente: sale en las tarjetas «Recientes», no en la columna.
+        const tarjetaCarpeta = page.locator(`[data-recent-project="${carpetaProyecto.replace(/\\/g, '\\\\')}"]`);
         await tarjetaCarpeta.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
         await tarjetaCarpeta.click();
         await page.waitForTimeout(CONFIG.settleMs);
