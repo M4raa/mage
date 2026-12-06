@@ -5,7 +5,7 @@ import path from 'node:path';
 import { localUserLeaks } from './redactUserData.mjs';
 import {
   DESIGN_ACCOUNTS, DESIGN_CODEX, DESIGN_CONTEXT_USAGE, DESIGN_SESSION_IDS, DESIGN_SHOT_NAMES, DESIGN_VIEWPORT, PINNED_SESSIONS, artifactListing, designExecutionOrder, designShotFileName,
-  browserConversationBlocks, designHomeLabel, longConversationBlocks, productionBrandIssue, secondConversationBlocks, seedPlanFile, sidebarRows, startDesignPageServer, taskDrafts, toolsConversationBlocks, usageHistory, writeContextTranscript,
+  INSTRUCTIONS_TEXT, SEARCH_WORD, browserConversationBlocks, designHomeLabel, longConversationBlocks, productionBrandIssue, secondConversationBlocks, writeSearchTranscripts, seedPlanFile, sidebarRows, startDesignPageServer, taskDrafts, toolsConversationBlocks, usageHistory, writeContextTranscript,
 } from './designShots.mjs';
 
 const SETTLE_MS = 400;
@@ -22,7 +22,7 @@ const settle = (page, ms = SETTLE_MS) => page.waitForTimeout(ms);
 // Cuentas por su papel: la principal («Personal»), la de trabajo y la de Codex, que se inyecta en el store (el sondeo
 // real de Codex lanzaría su CLI, y esta tanda no lanza ninguno).
 async function prepareAccounts(page, home) {
-  const ids = await evalIn(page, ({ work, codex, homeDir, aliases }) => {
+  const ids = await evalIn(page, ({ work, codex, codexId, aliases }) => {
     const s = window.__mageDev.store.getState();
     const claude = s.accounts.filter((a) => a.providerId === 'claude');
     const personal = claude.find((a) => a.isMain);
@@ -30,10 +30,15 @@ async function prepareAccounts(page, home) {
     if (personal === undefined || trabajo === undefined) return null;
     s.renameAccount(personal.id, aliases.personal);
     s.renameAccount(trabajo.id, aliases.work);
-    const codexId = `${homeDir}/${codex.dir}`;
-    window.__mageDev.store.setState((state) => ({ accounts: [...state.accounts.filter((a) => a.id !== codexId), { ...state.accounts[0], id: codexId, providerId: 'codex', provider: 'Codex', alias: codex.alias, baseAlias: codex.alias, monogram: 'C', email: codex.email, isMain: false, apiBilled: false, usage: { fiveHour: { pct: 9, label: '3 h' }, weekly: { pct: 18, label: '4 d' } } }] }));
+    // main ya conoce la cuenta de Codex (registro sembrado, sin login para no sondearla); en el store sale con sesión, su
+    // correo y el consumo de la tanda.
+    window.__mageDev.store.setState((state) => {
+      const known = state.accounts.find((a) => a.id === codexId);
+      const account = { ...state.accounts[0], id: codexId, providerId: 'codex', provider: 'Codex', alias: codex.alias, baseAlias: codex.alias, monogram: 'C', email: codex.email, isMain: false, apiBilled: false, usage: { fiveHour: { pct: 9, label: '3 h' }, weekly: { pct: 18, label: '4 d' } } };
+      return { accounts: known === undefined ? [...state.accounts, account] : state.accounts.map((a) => (a.id === codexId ? account : a)) };
+    });
     return { personal: personal.id, work: trabajo.id, codex: codexId };
-  }, { work: DESIGN_ACCOUNTS.work.dir, codex: DESIGN_CODEX, homeDir: home.replace(/\\/g, '/'), aliases: { personal: DESIGN_ACCOUNTS.personal.alias, work: DESIGN_ACCOUNTS.work.alias } });
+  }, { work: DESIGN_ACCOUNTS.work.dir, codex: DESIGN_CODEX, codexId: path.join(home, DESIGN_CODEX.dir), aliases: { personal: DESIGN_ACCOUNTS.personal.alias, work: DESIGN_ACCOUNTS.work.alias } });
   if (ids === null) throw new Error('El HOME de prueba no descubrió las dos cuentas de Claude (Personal y Trabajo)');
   return ids;
 }
@@ -57,7 +62,7 @@ function seedUsage(page, ids) {
 // El historial del lateral: filas de los tres proyectos, dos fijadas y dos sin proyecto (en la carpeta temporal).
 async function seedSidebar(page, ids, projects) {
   const scratch = await evalIn(page, () => { const s = window.__mageDev.store.getState(); return s.scratchRoots[0] ?? s.scratchDir ?? ''; });
-  const rows = sidebarRows({ accountIds: [ids.personal, ids.work], projects, scratchDir: scratch, nowMs: Date.now() });
+  const rows = sidebarRows({ accountIds: [ids.personal, ids.work, ids.codex], projects, scratchDir: scratch, nowMs: Date.now() });
   await evalIn(page, ({ list, pinned }) => window.__mageDev.store.setState((s) => ({
     loadConversationHistory: async () => undefined, allConversationHistory: list, settings: { ...s.settings, pinnedConversations: pinned, archivedConversations: [] },
   })), { list: rows, pinned: PINNED_SESSIONS });
@@ -134,7 +139,7 @@ async function resetScreens(page) {
   await page.locator(MODAL).first().waitFor({ state: 'detached', timeout: WAIT_MS }).catch(() => undefined);
 }
 
-// --- Las 20 capturas -----------------------------------------------------------------------------
+// --- Las capturas de diseño ----------------------------------------------------------------------
 
 const revealPanel = (page, id) => evalIn(page, (panel) => window.__mageDev.panelStore.getState().revealPanelById(panel), id);
 
@@ -299,6 +304,218 @@ async function shotWidget(c) {
 
 const activateTab = (key) => async (c) => { await activate(c.page, c.tabs[key]); return {}; };
 
+// --- Las capturas de la documentación -------------------------------------------------------------
+
+const tIn = (page, key, params) => evalIn(page, ({ k, p }) => window.__mageDev.t(k, p), { k: key, p: params });
+
+// El asistente de bienvenida en su primer paso, con el CLI de Claude detectado (el falso del HOME de prueba).
+async function shotOnboardingEngine(c) {
+  await evalIn(c.page, () => window.__mageDev.store.getState().setOnboardingCompleted(false));
+  const overlay = c.page.locator('[data-onboarding="overlay"]');
+  await overlay.waitFor({ state: 'visible', timeout: WAIT_MS });
+  const checking = await tIn(c.page, 'dialogs.onboarding.checking');
+  await c.page.waitForFunction((text) => {
+    const status = document.querySelector('[data-onboarding="engine-status"]');
+    return status !== null && !status.textContent.includes(text);
+  }, checking, { timeout: WAIT_MS });
+  const cleanup = async () => {
+    await evalIn(c.page, () => window.__mageDev.store.getState().setOnboardingCompleted(true));
+    await overlay.waitFor({ state: 'detached', timeout: WAIT_MS });
+  };
+  return { cleanup };
+}
+
+// Ajustes › Cuentas con el alta abierta: fabricante, forma de pago y nombre.
+async function shotAddAccount(c) {
+  await shotWithSettings(c, 'accounts');
+  await c.page.locator(`${MODAL} button[data-setting-label="accounts.add.title"]`).click();
+  await c.page.locator('[data-account-add-flow]').waitFor({ state: 'visible', timeout: WAIT_MS });
+  return {};
+}
+
+// Una cuenta por clave de API (solo en el store: no se crea nada) con la conversación de docs-internas: su pestaña lleva
+// la marca «Factura API».
+async function shotApiBilledTab(c) {
+  const apiId = path.join(c.home, '.claude-api');
+  const previous = await evalIn(c.page, ({ id, tabId }) => {
+    const s = window.__mageDev.store.getState();
+    const base = s.accounts.find((a) => a.isMain) ?? s.accounts[0];
+    const tab = s.tabs.find((t) => t.id === tabId);
+    const api = { ...base, id, alias: 'Cliente API', baseAlias: 'Cliente API', monogram: 'A', email: 'facturacion@cliente.example.com', apiBilled: true, isMain: false };
+    window.__mageDev.store.setState((state) => ({
+      accounts: [...state.accounts, api],
+      tabs: state.tabs.map((t) => (t.id === tabId ? { ...t, accountId: id, accountAlias: api.alias } : t)),
+    }));
+    return { accountId: tab.accountId, accountAlias: tab.accountAlias };
+  }, { id: apiId, tabId: c.tabs.docs });
+  await activate(c.page, c.tabs.docs);
+  await c.page.locator(`[role="tab"][data-tab-id="${c.tabs.docs}"] [data-tab-api-billed]`).waitFor({ state: 'visible', timeout: WAIT_MS });
+  const cleanup = () => evalIn(c.page, ({ id, tabId, restore }) => window.__mageDev.store.setState((state) => ({
+    accounts: state.accounts.filter((a) => a.id !== id),
+    tabs: state.tabs.map((t) => (t.id === tabId ? { ...t, ...restore } : t)),
+  })), { id: apiId, tabId: c.tabs.docs, restore: previous });
+  return { cleanup };
+}
+
+// El buscador del lateral encuentra por el contenido: dos conversaciones de api-pagos cuyo texto (no su título) dice la
+// palabra, en transcripciones del runtime propio escritas en el perfil de la tanda.
+async function shotContentSearch(c) {
+  const seeded = writeSearchTranscripts({ userDataDir: c.deps.userDataDir, cwd: c.projects['api-pagos'], nowMs: Date.now() });
+  await evalIn(c.page, ({ rows, accountId }) => {
+    const store = window.__mageDev.store;
+    const s = store.getState();
+    window.__designSearchBefore = { conversationHistory: s.conversationHistory, allConversationHistory: s.allConversationHistory };
+    const items = rows.map((row) => ({ ...row, configDir: accountId }));
+    store.setState({ conversationHistory: [...s.conversationHistory, ...items], allConversationHistory: [...s.allConversationHistory, ...items.map((item) => ({ accountId, item }))] });
+  }, { rows: seeded.rows, accountId: c.ids.personal });
+  const cleanup = async () => {
+    await c.page.locator('[data-chat-sidebar] [data-sidebar-search]').fill('').catch(() => undefined);
+    await evalIn(c.page, () => { window.__mageDev.store.setState(window.__designSearchBefore); delete window.__designSearchBefore; });
+    fs.rmSync(seeded.dir, { recursive: true, force: true });
+  };
+  try {
+    await activate(c.page, c.tabs.tools);
+    await revealPanel(c.page, 'conversations');
+    await c.page.locator('[data-chat-sidebar] [data-sidebar-search]').fill(SEARCH_WORD);
+    for (const row of seeded.rows) await c.page.locator(`[data-history-session="${row.sessionId}"] [data-content-snippet]`).waitFor({ state: 'visible', timeout: WAIT_MS });
+    await c.page.locator('[data-content-search="searching"]').waitFor({ state: 'detached', timeout: WAIT_MS });
+  } catch (error) {
+    await cleanup();
+    throw error;
+  }
+  return { cleanup };
+}
+
+// Inspector › Instrucciones de una conversación de Codex: el CLAUDE.md del proyecto le llega como su AGENTS.md.
+async function shotInstructionsBridge(c) {
+  const file = path.join(c.projects['docs-internas'], 'CLAUDE.md');
+  fs.writeFileSync(file, INSTRUCTIONS_TEXT, 'utf-8');
+  const previous = await evalIn(c.page, ({ tabId, codexId }) => {
+    const s = window.__mageDev.store.getState();
+    const tab = s.tabs.find((t) => t.id === tabId);
+    const codex = s.accounts.find((a) => a.id === codexId);
+    window.__mageDev.store.setState((state) => ({ tabs: state.tabs.map((t) => (t.id === tabId ? { ...t, provider: 'codex', model: 'gpt-6-sol', accountId: codexId, accountAlias: codex?.alias ?? t.accountAlias, resolvedConfigDir: codexId } : t)) }));
+    return { provider: tab.provider, model: tab.model, accountId: tab.accountId, accountAlias: tab.accountAlias, resolvedConfigDir: tab.resolvedConfigDir };
+  }, { tabId: c.tabs.docs, codexId: c.ids.codex });
+  const cleanup = async () => {
+    await evalIn(c.page, ({ tabId, restore }) => window.__mageDev.store.setState((state) => ({ tabs: state.tabs.map((t) => (t.id === tabId ? { ...t, ...restore } : t)) })), { tabId: c.tabs.docs, restore: previous });
+    await revealPanel(c.page, 'context');
+    fs.rmSync(file, { force: true });
+  };
+  try {
+    await activate(c.page, c.tabs.docs);
+    await revealPanel(c.page, 'instructions');
+    await c.page.locator('[data-instructions-scope="project"] [data-instructions-bridge="AGENTS.md"]').waitFor({ state: 'visible', timeout: WAIT_MS });
+  } catch (error) {
+    await cleanup();
+    throw error;
+  }
+  return { cleanup };
+}
+
+// La tarjeta de permiso con alcances y, tras pulsar «Permitir siempre», el aviso con la regla y la cuenta.
+async function shotAllowAlways(c) {
+  await activate(c.page, c.tabs.long);
+  const rule = 'Bash(pnpm test *)';
+  await evalIn(c.page, (r) => {
+    const dev = window.__mageDev;
+    const tabId = dev.store.getState().activeTabId;
+    const request = { requestId: 'design-always', toolUseId: 'tu-design-always', toolName: 'Bash', input: { command: 'pnpm test --run carrito', description: 'Ejecutar los tests del carrito' }, description: null, requiresUserInteraction: false, displayName: 'Bash', allowScopes: ['session', 'always'], rule: r };
+    dev.store.setState((s) => dev.reduceEvent(s, tabId, { kind: 'permission_request', request }));
+  }, rule);
+  const card = c.page.locator('[data-permission-pending="true"]').first();
+  const warning = c.page.locator('[data-permission-always-warning="true"]').first();
+  const cleanup = async () => {
+    if ((await warning.count()) > 0) {
+      await warning.getByRole('button', { name: await tIn(c.page, 'i3.permission.alwaysCancel'), exact: true }).click();
+      await warning.waitFor({ state: 'detached', timeout: WAIT_MS });
+    }
+    await evalIn(c.page, () => {
+      const dev = window.__mageDev;
+      dev.store.setState((s) => dev.reduceEvent(s, s.activeTabId, { kind: 'permission_cancelled', requestId: 'design-always' }));
+    });
+  };
+  try {
+    await card.getByRole('button', { name: await tIn(c.page, 'i3.permission.allowAlwaysAria', { rule }), exact: true }).click();
+    await warning.waitFor({ state: 'visible', timeout: WAIT_MS });
+  } catch (error) {
+    await cleanup();
+    throw error;
+  }
+  return { cleanup };
+}
+
+// Ajustes › Plugins, solo Claude, con el detalle del primer plugin del HOME de prueba y lo que trae.
+async function shotPlugins(c) {
+  const previous = await evalIn(c.page, () => {
+    const s = window.__mageDev.store.getState();
+    const filter = s.settings.settingsProviderFilter;
+    s.setSettingsProviderFilter('claude');
+    return filter;
+  });
+  const cleanup = () => evalIn(c.page, (filter) => window.__mageDev.store.getState().setSettingsProviderFilter(filter), previous ?? 'all');
+  try {
+    await shotWithSettings(c, 'plugins');
+    await c.page.locator('[data-plugin-detail] [data-plugin-brings="true"]').first().waitFor({ state: 'visible', timeout: WAIT_MS });
+  } catch (error) {
+    await cleanup();
+    throw error;
+  }
+  return { cleanup };
+}
+
+// Ajustes › Atajos de teclado: se pide para «Nueva ventana» la tecla de «Nueva conversación» y sale el conflicto.
+async function shotKeybindingConflict(c) {
+  await shotWithSettings(c, 'keybindings');
+  const tabsBefore = await evalIn(c.page, () => window.__mageDev.store.getState().tabs.length);
+  await c.page.locator('[data-keybinding-keys="window.new"]').click();
+  await c.page.keyboard.press('Control+KeyN');
+  await c.page.locator(`${MODAL} [role="alert"]`).first().waitFor({ state: 'visible', timeout: WAIT_MS });
+  const tabsAfter = await evalIn(c.page, () => window.__mageDev.store.getState().tabs.length);
+  if (tabsAfter !== tabsBefore) throw new Error(`La tecla capturada también abrió una conversación (pestañas: ${tabsBefore} → ${tabsAfter})`);
+  const cleanup = async () => {
+    await c.page.locator(`${MODAL} [role="alert"]`).getByRole('button', { name: await tIn(c.page, 'settings.keybindings.cancel'), exact: true }).click();
+  };
+  return { cleanup };
+}
+
+// Una conversación nueva vacía: «Elegir carpeta…», los lugares recientes y las columnas de proyectos y carpetas, con
+// dos proyectos de chat sobre las carpetas de la tanda.
+async function shotNewChatRecents(c) {
+  const previous = await evalIn(c.page, ({ projects, personal }) => {
+    const store = window.__mageDev.store;
+    const s = store.getState();
+    const before = { conversationHistory: s.conversationHistory, settings: s.settings };
+    const items = s.allConversationHistory.filter((entry) => entry.accountId === personal).map((entry) => ({ ...entry.item, configDir: personal }));
+    store.setState({
+      conversationHistory: items,
+      settings: { ...s.settings, chatProjects: [
+        { id: 'design-tienda', name: 'Tienda web', instructions: '', cwd: projects['tienda-web'], sessionIds: ['ds-1', 'ds-2'] },
+        { id: 'design-docs', name: 'Documentación', instructions: '', cwd: projects['docs-internas'], sessionIds: ['ds-6', 'ds-7'] },
+        { id: 'design-pagos', name: 'Pagos', instructions: '', cwd: projects['api-pagos'], sessionIds: [] },
+      ] },
+    });
+    return before;
+  }, { projects: c.projects, personal: c.ids.personal });
+  const tabsBefore = await evalIn(c.page, () => window.__mageDev.store.getState().tabs.map((t) => t.id));
+  const cleanup = async () => {
+    await evalIn(c.page, async ({ before, keep }) => {
+      const s = window.__mageDev.store.getState();
+      for (const tab of s.tabs.filter((t) => !keep.includes(t.id))) await s.closeTab(tab.id);
+      window.__mageDev.store.setState(before);
+    }, { before: previous, keep: tabsBefore });
+  };
+  try {
+    await c.page.keyboard.press('Control+KeyN');
+    await c.page.waitForFunction((count) => window.__mageDev.store.getState().tabs.length > count, tabsBefore.length, { timeout: WAIT_MS });
+    await c.page.locator('[data-quick-card]').first().waitFor({ state: 'visible', timeout: WAIT_MS });
+  } catch (error) {
+    await cleanup();
+    throw error;
+  }
+  return { cleanup };
+}
+
 const SHOTS = {
   'principal-chat': activateTab('long'),
   'principal-dividida': async (c) => {
@@ -325,16 +542,28 @@ const SHOTS = {
   'nueva-conversacion': shotNewConversation,
   'principal-tema-claro': shotLightTheme,
   widget: shotWidget,
+  'asistente-motor': shotOnboardingEngine,
+  'anadir-cuenta': shotAddAccount,
+  'factura-api': shotApiBilledTab,
+  'buscar-contenido': shotContentSearch,
+  'puente-instrucciones': shotInstructionsBridge,
+  'permitir-siempre': shotAllowAlways,
+  plugins: shotPlugins,
+  'conflicto-atajos': shotKeybindingConflict,
+  'nuevo-chat-recientes': shotNewChatRecents,
 };
 
 // --- Bucle ---------------------------------------------------------------------------------------
 
-// La carpeta de los proyectos y el HOME sintéticos viven en el perfil de la tanda, dentro del repositorio: se pintan como
-// una carpeta de proyectos y el HOME de un usuario inventado. Solo cambia el texto pintado, nunca el estado de la app.
-function localTextMasks(projectsRoot, home) {
-  const root = path.dirname(Object.values(projectsRoot)[0]);
+// La carpeta de los proyectos, el HOME y el perfil sintéticos viven en la tanda, dentro del repositorio: se pintan como una
+// carpeta de proyectos, el HOME de un usuario inventado y la carpeta de datos de la app instalada. Van de la más concreta a
+// la más general (las dos primeras están dentro del perfil). Solo cambia el texto pintado, nunca el estado de la app.
+function localTextMasks({ projects, home, userDataDir }) {
+  const root = path.dirname(Object.values(projects)[0]);
   const homeLabel = designHomeLabel(process.platform);
-  return [[root, 'C:\\proyectos'], [root.replace(/\\/g, '/'), 'C:/proyectos'], [home, homeLabel], [home.replace(/\\/g, '/'), homeLabel.replace(/\\/g, '/')]];
+  const dataLabel = process.platform === 'win32' ? path.win32.join(homeLabel, 'AppData', 'Roaming', 'Mage') : path.posix.join(homeLabel, '.config', 'Mage');
+  const pairs = [[root, 'C:\\proyectos'], [home, homeLabel], [userDataDir, dataLabel]];
+  return pairs.flatMap(([from, to]) => [[from, to], [from.replace(/\\/g, '/'), to.replace(/\\/g, '/')]]);
 }
 
 // El texto que enseña la pantalla (lo visible y lo escrito en los campos).
@@ -395,7 +624,7 @@ export async function assertProductionBrand(page, log) {
 // Saca las capturas pedidas. Devuelve una fila por captura con su fichero, su nota o el error.
 export async function runDesignShots(page, { numbers, outDir, projects, home, productionBrand, log, deps }) {
   fs.mkdirSync(outDir, { recursive: true });
-  const c = { ...(await prepareDesign(page, { home, projects })), home, deps, masks: localTextMasks(projects, home) };
+  const c = { ...(await prepareDesign(page, { home, projects })), home, deps, masks: localTextMasks({ projects, home, userDataDir: deps.userDataDir }) };
   if (productionBrand) await assertProductionBrand(page, log);
   const rows = [];
   for (const number of designExecutionOrder(numbers)) {
