@@ -45,13 +45,23 @@ export function pointMenuPlacement(point: { readonly x: number; readonly y: numb
   return { left, top: vertical.top, maxHeight, direction: vertical.direction };
 }
 
-// Mide el menú una vez, antes del pintado, y lo coloca. `offsetWidth/Height` y no `getBoundingClientRect`: el menú entra
-// con una escala y el rect mentiría a mitad de la transición. Su contenido no cambia de alto mientras está abierto.
+// Mide el menú antes del pintado y lo coloca; lo vuelve a medir si cambia de tamaño abierto (una confirmación dentro del
+// menú, una entrada que llega tarde). `offsetWidth/Height` y no `getBoundingClientRect`: el menú entra con una escala y el
+// rect mentiría a mitad de la transición (la escala tampoco dispara el ResizeObserver).
 export function usePointMenuPlacement(menuRef: RefObject<HTMLElement | null>, x: number, y: number): MenuPlacement {
   const [size, setSize] = useState<Size>({ width: 0, height: 0 });
   useLayoutEffect(() => {
     const menu = menuRef.current;
-    if (menu !== null) setSize({ width: menu.offsetWidth, height: menu.offsetHeight });
+    if (menu === null) return undefined;
+    const measure = (): void => {
+      const width = menu.offsetWidth;
+      const height = menu.offsetHeight;
+      setSize((previous) => (previous.width === width && previous.height === height ? previous : { width, height }));
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(menu);
+    return () => observer.disconnect();
   }, [menuRef]);
   return pointMenuPlacement({ x, y }, size, { width: window.innerWidth, height: window.innerHeight });
 }

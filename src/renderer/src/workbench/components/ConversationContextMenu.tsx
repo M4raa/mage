@@ -1,11 +1,12 @@
 import { useLocalPopover } from '../localPopovers';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Icon } from './Icon';
 import { createPortal } from 'react-dom';
 import { motion } from 'motion/react';
 import type { Account } from '../types';
 import type { ChatProject } from '@shared/settings';
-import { menuDirectionFor, menuVariantsFor } from '../motionPresets';
+import { menuVariantsFor } from '../motionPresets';
+import { usePointMenuPlacement } from '../menuPlacement';
 import { MENU_ITEM_CLASS, MENU_ITEM_DANGER_CLASS, MENU_ITEM_DISABLED_CLASS, MENU_PANEL_CLASS } from './menuSkin';
 import { useT } from '../../i18n/uiLanguage';
 import { CODEX_PROVIDER_ID } from '@shared/providers';
@@ -73,6 +74,7 @@ export function ConversationContextMenu({
 }): React.JSX.Element {
   const t = useT();
   const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
   useLocalPopover(true); // el menu existe solo abierto
   const [confirmingUpdate, setConfirmingUpdate] = useState(false);
   const legacy = useLegacyCodexUpdate(target.sessionId, activeAccountId);
@@ -87,11 +89,8 @@ export function ConversationContextMenu({
 
   const hasSession = target.sessionId !== undefined && target.sessionId.length > 0;
   const otherAccounts = accounts.filter((a) => a.id !== activeAccountId);
-
-  // Clamp para no salir de la ventana (el menu mide ~200x?; se aproxima con un margen).
-  const left = Math.min(x, window.innerWidth - 220);
-  const top = Math.min(y, window.innerHeight - 260);
-  const direction = menuDirectionFor(y, top);
+  // Medido, no estimado: crece al confirmar y con la entrada de Codex que llega tarde.
+  const { left, top, maxHeight, direction } = usePointMenuPlacement(menuRef, x, y);
 
   return createPortal(
     <>
@@ -102,9 +101,10 @@ export function ConversationContextMenu({
         initial="initial"
         animate="animate"
         exit="exit"
+        ref={menuRef}
         role="menu"
-        style={{ position: 'fixed', left, top, zIndex: 9999 }}
-        className={`w-[210px] overflow-hidden ${MENU_PANEL_CLASS}`}
+        style={{ position: 'fixed', left, top, maxHeight, zIndex: 9999 }}
+        className={`w-[210px] overflow-y-auto ${MENU_PANEL_CLASS}`}
       >
         <div className="truncate px-[10px] py-[5px] text-ui-xs text-mg-muted">{target.title}</div>
         <div className="my-[3px] h-px bg-mg-border-subtle" />

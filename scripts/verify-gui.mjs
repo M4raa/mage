@@ -5197,6 +5197,50 @@ const CHECKS = [
     },
   },
   {
+    // El menú de una conversación (clic derecho en el lateral), con la ventana a 560 px de alto y catorce proyectos (el menú
+    // más alto que la ventana), cabe entero: se coloca con su medida real y hace scroll. Al pedir «Eliminar» crece con la
+    // confirmación y sigue dentro. Historial y proyectos sintéticos; no se borra nada (Escape cierra).
+    name: 'Menús: el menú de una conversación cabe entero en una ventana baja, también al confirmar',
+    async run(page) {
+      const previo = await seedSidebar(page);
+      try {
+        await page.evaluate(() => {
+          const store = window.__mageDev.store;
+          const extra = Array.from({ length: 13 }, (_, i) => ({ id: `vg-menu-bajo-${i}`, name: `proyecto ${i}`, instructions: '', cwd: null, sessionIds: [] }));
+          store.setState((s) => ({ settings: { ...s.settings, chatProjects: [...s.settings.chatProjects, ...extra] } }));
+        });
+        await page.setViewportSize({ width: 1400, height: 560 });
+        await page.waitForTimeout(CONFIG.settleMs * 2);
+        const fila = page.locator('[data-history-session="vg-q02-pin"]');
+        if ((await fila.count()) !== 1) return { ok: false, detail: `filas vg-q02-pin=${await fila.count()} (se esperaba 1)` };
+        await fila.click({ button: 'right' });
+        const menu = page.locator('[role="menu"]');
+        await menu.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        if ((await menu.count()) !== 1) return { ok: false, detail: `menús abiertos=${await menu.count()} (se esperaba 1)` };
+        const terminal = () => page.waitForFunction(() => { const m = document.querySelector('[role="menu"]'); return m !== null && getComputedStyle(m).transform === 'none' && getComputedStyle(m).opacity === '1'; }, undefined, { timeout: CONFIG.actionTimeoutMs });
+        const medir = () => menu.evaluate((m) => {
+          const r = m.getBoundingClientRect();
+          return { top: Math.round(r.top), bottom: Math.round(r.bottom), alto: innerHeight, contenido: m.scrollHeight, scroll: getComputedStyle(m).overflowY };
+        });
+        await terminal();
+        const abierto = await medir();
+        await page.screenshot({ path: path.join(CONFIG.outDir, 'menu-conversacion-ventana-baja.png') });
+        await menu.getByRole('menuitem', { name: ui('sidebar.contextMenu.delete') }).click();
+        await menu.getByText(ui('sidebar.contextMenu.deleteConfirm')).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        // La colocación se recalcula al cambiar de alto (ResizeObserver): dos fotogramas bastan.
+        await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+        const confirmando = await medir();
+        await page.keyboard.press('Escape');
+        await menu.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+        const cabe = (m) => m.top >= 0 && m.bottom <= m.alto && (m.contenido <= m.bottom - m.top + 1 || m.scroll === 'auto');
+        const ok = cabe(abierto) && cabe(confirmando) && abierto.contenido > abierto.alto - 16 && confirmando.contenido > abierto.contenido;
+        return { ok, detail: JSON.stringify({ abierto, confirmando }) };
+      } finally {
+        await restoreSidebar(page, previo);
+      }
+    },
+  },
+  {
     name: 'agy: elegir `agy` en Nueva conversacion no avisa de sin permisos y ofrece su primer modelo',
     async run(page) {
       await seedAgyAccount(page);
