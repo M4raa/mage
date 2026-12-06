@@ -1574,9 +1574,10 @@ const CHECKS = [
         await interruptor.click();
       }
       const tooltip = page.locator('[role="tooltip"]');
-      if (arriba.iconoEnfocable) await page.locator('[data-mcp-section] [data-setting="mage-mcp-enabled"] [data-field-info]').focus();
+      // Con el puntero, no con el foco: `focusin` no se emite si la ventana de prueba no tiene el foco del SO.
+      if (arriba.iconoEnfocable) await page.locator('[data-mcp-section] [data-setting="mage-mcp-enabled"] [data-field-info]').hover();
       const textoDelTooltip = arriba.iconoEnfocable
-        ? await tooltip.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs }).then(() => tooltip.innerText(), () => null)
+        ? await tooltip.filter({ hasText: info }).waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs }).then(() => tooltip.innerText(), () => null)
         : null;
       await page.screenshot({ path: path.join(runDir, 'mcp-de-mage-en-una-linea.png') });
       await page.locator('[data-mcp-tab="servers"]').click();
