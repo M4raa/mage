@@ -125,6 +125,10 @@ const CONFIG = {
   settleMs: 200,
 };
 
+// Tope común de lo que con la máquina cargada tarda más que una acción en pintarse (el salto a una coincidencia lejana de
+// una conversación grande, por ejemplo). Es un tope y no una espera: se espera a la condición.
+const HEAVY_PAINT_TIMEOUT_MS = CONFIG.actionTimeoutMs * 3;
+
 // Anclas del DOM real. Los textos se repiten aqui en vez de importarse de `src/shared` porque este
 // fichero es un .mjs que corre en node, sin el pipeline de TS: si alguien cambia el catalogo, el aviso o
 // una etiqueta y no toca esto, la comprobacion lo canta en su medida en vez de pasar en verde.
@@ -22286,6 +22290,7 @@ async function waitChatSearchCounter(page, tabId, texto) {
 }
 
 // La coincidencia actual de Ctrl+F, resaltada, dentro de la vista del hilo de `tabId`: `true`, o qué hay para el informe.
+// Saltar a una coincidencia lejana monta la ventana de filas a su alrededor y la trae a la vista: con carga pasa de 10 s.
 function waitCurrentSearchHitVisible(page, tabId) {
   return page.waitForFunction((tabId) => {
     const ranges = [...(CSS.highlights.get('mg-chat-search-current') ?? [])];
@@ -22294,7 +22299,7 @@ function waitCurrentSearchHitVisible(page, tabId) {
     const r = ranges[0].getBoundingClientRect();
     const s = scroller.getBoundingClientRect();
     return r.height > 0 && r.top >= s.top && r.bottom <= s.bottom;
-  }, tabId, { timeout: CONFIG.actionTimeoutMs }).then(() => true, () => page.evaluate((tabId) => {
+  }, tabId, { timeout: HEAVY_PAINT_TIMEOUT_MS }).then(() => true, () => page.evaluate((tabId) => {
     // Sin la actual a la vista: qué hay, para el informe.
     const scroller = document.querySelector(`[data-pane-tab-id="${tabId}"] [data-chat-scroller]`);
     const ranges = [...(CSS.highlights.get('mg-chat-search-current') ?? [])];
