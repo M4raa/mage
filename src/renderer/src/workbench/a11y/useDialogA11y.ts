@@ -46,7 +46,7 @@ export function useDialogA11y({
     // "Cancelar" en un formulario, borrar una fila de una lista…) Chromium manda el foco a <body> SIN
     // emitir blur, asi que un listener colgado del panel deja de recibir teclas y el modal se queda sin
     // Escape y sin trampa de Tab. Medido con verify:gui: tras "Cancelar" en el formulario de
-    // Proveedores, Escape no cerraba Configuracion. `appliesToPanel` acota que teclas son suyas.
+    // Proveedores, Escape no cerraba Ajustes. `appliesToPanel` acota que teclas son suyas.
     doc.addEventListener('keydown', keys.capture, true);
     doc.addEventListener('keydown', keys.bubble);
     return () => {

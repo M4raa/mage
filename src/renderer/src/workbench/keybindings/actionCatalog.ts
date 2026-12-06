@@ -6,6 +6,7 @@
 import { PANEL_REGISTRY } from '../panels/panelRegistry';
 import { t } from '../../i18n/uiLanguage';
 import { NEXT_NEEDING_ACTION_ID, NEXT_NEEDING_DEFAULT_KEYS } from './nextNeedingShortcut';
+import { SIDEBAR_SEARCH_ACTION_ID, SIDEBAR_SEARCH_DEFAULT_KEYS } from './sidebarSearchShortcut';
 
 // Zonas de la UI que puede tener el foco, apiladas de mas a menos especifica por el caller (resolver.ts
 // itera esa pila buscando la primera con una accion para la tecla pulsada).
@@ -32,8 +33,8 @@ const canAnswerPermission = (ctx: GuardContext): boolean => ctx.permissionPendin
 
 export interface KeybindingAction {
   readonly id: string; // "dominio.accion", estable (se persiste en los overrides)
-  readonly label: string; // etiqueta para la UI de Configuracion
-  readonly category: string; // agrupacion en la lista de Configuracion
+  readonly label: string; // etiqueta para la UI de Ajustes
+  readonly category: string; // agrupacion en la lista de Ajustes
   readonly scope: KeybindingScope;
   readonly defaultKeys: string | null; // combinacion por defecto en formato canonico; null = sin default
   readonly rebindable: boolean;
@@ -50,7 +51,7 @@ interface ActionDefinition extends Omit<KeybindingAction, 'label' | 'category'> 
 }
 
 // `label` y `category` son GETTERS: se traducen al LEERLOS, no al importar el modulo (el idioma aun no se conoce) y
-// siguen siendo un `string` para quien las lee (Configuracion, el menu, la bienvenida).
+// siguen siendo un `string` para quien las lee (Ajustes, el menu, la bienvenida).
 function localizeAction(definition: ActionDefinition): KeybindingAction {
   const { labelKey, categoryKey, ...rest } = definition;
   return {
@@ -146,7 +147,7 @@ const ACTION_DEFINITIONS: readonly ActionDefinition[] = [
     rebindable: true,
   },
   // Enfoca el buscador del lateral de conversaciones (abre el panel si está oculto).
-  { id: 'sidebar.focusSearch', labelKey: 'menu.action.sidebarFocusSearch', categoryKey: 'menu.category.app', scope: 'global', defaultKeys: 'CmdOrCtrl+K', rebindable: true },
+  { id: SIDEBAR_SEARCH_ACTION_ID, labelKey: 'menu.action.sidebarFocusSearch', categoryKey: 'menu.category.app', scope: 'global', defaultKeys: SIDEBAR_SEARCH_DEFAULT_KEYS, rebindable: true },
   // Busca dentro de la conversación del panel enfocado. Ajustes tiene su propio Ctrl+F, local a su diálogo (con un modal
   // abierto el resolutor global no corre).
   { id: 'chat.find', labelKey: 'menu.action.chatFind', categoryKey: 'menu.category.app', scope: 'global', defaultKeys: 'CmdOrCtrl+F', rebindable: true },

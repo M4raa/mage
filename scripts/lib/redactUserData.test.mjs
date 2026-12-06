@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { redactLocalUser, redactUserData } from './redactUserData.mjs';
+import { localUserLeaks, redactLocalUser, redactUserData } from './redactUserData.mjs';
 
 describe('redactUserData', () => {
   it('redactUserData_correoEnElTexto_loSustituye', () => {
@@ -74,5 +74,31 @@ describe('redactLocalUser', () => {
 
   it('redactLocalUser_usuarioConPunto_usaSusLetras', () => {
     expect(redactLocalUser('C:\\Users\\JOSMIT~1\\x', { home: 'C:\\Users\\jo.smith', user: 'jo.smith' })).toBe('<home>\\x');
+  });
+});
+
+describe('localUserLeaks', () => {
+  const local = { home: 'C:\\Users\\ana.ruiz', user: 'ana.ruiz' };
+
+  it.each([
+    ['C:\\Users\\ana.ruiz\\.local\\bin\\claude.exe', 'HOME largo'],
+    ['C:/users/ANA.RUIZ/AppData/Roaming/npm/codex.cmd', 'HOME con barras y mayúsculas'],
+    ['C:\\Users\\ANARUI~1\\AppData\\Local\\Temp\\x', 'HOME en forma corta'],
+    ['Sesión de ana.ruiz en el equipo', 'usuario suelto'],
+  ])('localUserLeaks_%s_loDetecta (%s)', (text) => {
+    expect(localUserLeaks(text, local)).toBe(true);
+  });
+
+  it.each([
+    'C:\\Users\\ana\\.local\\bin\\claude.exe',
+    'C:\\proyectos\\tienda-web',
+    'ana.ruizdiaz@example.com',
+    '',
+  ])('localUserLeaks_textoSinElHomeNiElUsuario_noDetectaNada (%s)', (text) => {
+    expect(localUserLeaks(text, local)).toBe(false);
+  });
+
+  it('localUserLeaks_textoNoCadena_lanzaConElValor', () => {
+    expect(() => localUserLeaks(null, local)).toThrow('null');
   });
 });

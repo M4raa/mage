@@ -175,7 +175,7 @@ export interface AppSettings {
   // Overrides de atajos de teclado: solo lo que el usuario CAMBIÓ respecto al catálogo por defecto
   // (actionCatalog.ts), nunca una copia completa, así los defaults nuevos llegan solos. Una entrada con
   // actionId que ya no existe en el catálogo se conserva en el fichero (no se pierde el ajuste) pero se ignora
-  // al resolver; la UI de Configuración la lista como «ya no aplica». Default [].
+  // al resolver; la UI de Ajustes la lista como «ya no aplica». Default [].
   readonly keybindingOverrides: readonly KeybindingOverride[];
   // Proveedores compatibles con la API de OpenAI añadidos por el usuario: runtimes locales (Ollama, LM Studio)
   // o cualquier endpoint remoto. Cada uno trae su URL base, sus modelos y una api key opcional; el runtime
@@ -214,10 +214,10 @@ export interface AppSettings {
   // Escala de la interfaz en % (80..150). Se aplica con el zoom del propio Chromium (`webFrame`), asi
   // que escala TODO —texto, iconos, separaciones— sin que ningun componente tenga que saberlo.
   // Default 100. El suelo y el techo estan medidos por legibilidad: por debajo de 80 el texto de 10 px
-  // del chat deja de leerse, y por encima de 150 el dialogo de Configuracion ya no cabe en 800 px.
+  // del chat deja de leerse, y por encima de 150 el dialogo de Ajustes ya no cabe en 800 px.
   readonly uiScale: number;
   // Proveedor con el que se abre "Nueva conversacion" (lo elige el asistente, y se puede cambiar en
-  // Configuracion). Default 'claude', que es lo que estaba escrito a mano en el dialogo.
+  // Ajustes). Default 'claude', que es lo que estaba escrito a mano en el dialogo.
   readonly defaultProvider: string;
   // Color de cada cuenta elegido por el usuario: config dir -> índice de acento (0..ACCOUNT_ACCENT_COUNT-1).
   // Una cuenta ausente usa el de su posición. Default {}.
@@ -247,8 +247,8 @@ export interface AppSettings {
   // Archivar sola la conversacion (cerrar su pestaña y borrar su worktree si esta limpio) cuando su PR se
   // fusiona o se cierra, como el «Auto-archive» de Claude Desktop. Solo con la pestaña parada. Default false.
   readonly autoArchiveOnPrClose: boolean;
-  // Comandos de agy permitidos o denegados por línea EXACTA. Mage los escribe en el settings.json del perfil
-  // de agy antes de lanzarlo; agy los lee al arrancar. Default: ninguno.
+  // Reglas de agy, permitidas o denegadas por línea EXACTA (el grupo «Gemini (agy)» de Ajustes › Hooks y permisos). Mage las
+  // escribe en el settings.json del perfil de agy antes de lanzarlo; agy las lee al arrancar. Default: ninguna.
   readonly agyCommandRules: AgyCommandRules;
   // Reglas de «Siempre» de Codex, por cuenta (la carpeta de la cuenta): Codex no tiene «permitir siempre» y las aplica
   // Mage a cada petición de aprobación (codexAdapter.ts). Nunca van a `~/.codex` ni a la carpeta de la cuenta. Default: ninguna.
@@ -259,7 +259,7 @@ export interface AppSettings {
   // Acceso a herramientas por modelo de cada proveedor del usuario, por id de proveedor. Default {} (todo permitido).
   readonly runtimeToolAccess: Readonly<Record<string, readonly ToolAccessRule[]>>;
   // Idioma de la interfaz. AUSENTE = el usuario no ha elegido nada: main usa la preferencia inicial (la del
-  // instalador de Windows) y, sin ella, «Sistema». Elegir «Sistema» en Configuración lo guarda explícito y
+  // instalador de Windows) y, sin ella, «Sistema». Elegir «Sistema» en Ajustes lo guarda explícito y
   // ya no se hereda nada. Default: ausente.
   readonly uiLanguage?: UiLanguagePreference;
   // Keep-alive de la caché de Claude: un mensaje oculto que la mantiene caliente mientras la pestaña
@@ -295,7 +295,7 @@ export interface KeepAliveSettings {
   readonly maxPauseHours: number;
 }
 
-// Límites de `keepAlive`, compartidos por Configuración y el store.
+// Límites de `keepAlive`, compartidos por Ajustes y el store.
 export const KEEP_ALIVE_MIN_CONTEXT_MIN = 0;
 export const KEEP_ALIVE_MIN_CONTEXT_MAX = 2_000_000;
 export const KEEP_ALIVE_MAX_PAUSE_MIN = 1;
@@ -310,7 +310,7 @@ export const ACCOUNT_ACCENT_COUNT = 6;
 // completo con una version anterior.
 export const ONBOARDING_VERSION = 1;
 
-// Limites de `uiScale`, exportados porque los usan el asistente, Configuracion y el store (un rango
+// Limites de `uiScale`, exportados porque los usan el asistente, Ajustes y el store (un rango
 // escrito tres veces se desincroniza a la tercera).
 export const UI_SCALE_MIN = 80;
 export const UI_SCALE_MAX = 150;

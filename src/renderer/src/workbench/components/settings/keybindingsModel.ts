@@ -1,7 +1,7 @@
 import type { KeybindingOverride } from '@shared/settings';
 import type { KeybindingAction } from '../../keybindings/actionCatalog';
 import { findConflict } from '../../keybindings/conflicts';
-import { effectiveKeys } from '../../keybindings/keyParser';
+import { displayKeyText, effectiveKeys } from '../../keybindings/keyParser';
 
 
 export interface KeybindingFilter {
@@ -31,6 +31,18 @@ export function resetConflictOf(action: KeybindingAction, overrides: readonly Ke
 // Cuántas acciones del catálogo están cambiadas. Un override cuya acción ya no existe (huérfano) no cuenta.
 export function countChanged(actions: readonly KeybindingAction[], overrides: readonly KeybindingOverride[]): number {
   return actions.filter((action) => isChanged(action, overrides)).length;
+}
+
+export interface KeyConflict {
+  readonly keys: string;
+  readonly otherActionId: string;
+}
+
+// Variables del aviso de conflicto: la combinación como la ve el usuario y el nombre de la otra acción (su id si ya no
+// está en el catálogo).
+export function conflictNoteValues(conflict: KeyConflict, actions: readonly KeybindingAction[], isMac: boolean): { readonly keys: string; readonly action: string } {
+  const other = actions.find((a) => a.id === conflict.otherActionId);
+  return { keys: displayKeyText(conflict.keys, isMac), action: other?.label ?? conflict.otherActionId };
 }
 
 // Sin espacios y en minúscula: «Ctrl + Shift+K» y «ctrl+shift+k» son la misma búsqueda de una combinación.

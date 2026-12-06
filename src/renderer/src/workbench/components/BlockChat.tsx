@@ -15,7 +15,7 @@ import { useWorkbenchStore } from '../workbenchStore';
 import { SPARKLE_WAIST_RATIO } from '../brandMark';
 import { useThinkingStore } from '../thinkingStore';
 import { transcriptToBlocks } from '../transcriptToBlocks';
-import { computeThinkingStatus, formatElapsed } from '../thinkingStatus';
+import { computeThinkingStatus, formatElapsed, parseSpinnerVerbs } from '../thinkingStatus';
 import { commandOutputLayout, currentTurnCapability, hasVisibleContent, isSubagentRunning, pendingToolName, type TurnCapability } from '../engineBlocks';
 import { isSlashCommandText } from '../conversationTitle';
 import { formatMessageTime } from '../messageTime';
@@ -51,7 +51,7 @@ import { useChatSearch, type ChatSearch } from '../useChatSearch';
 import { clearChatSearchHighlights, highlightChatSearch, revealRange } from '../chatSearchHighlight';
 import { wholeConversationLoaded } from '../chatSearch';
 import { ChatSearchBar } from './ChatSearchBar';
-import { AT_BOTTOM_PX, INITIAL_ANCHOR, appendedTailKeys, nextListAnchor, resetAway, settleAtBottom, watchChatBottom, type AwayState, type FrameApi, type ListAnchor } from '../chatListAnchor';
+import { AT_BOTTOM_PX, INITIAL_ANCHOR, appendedTailKeys, holdAtMatch, nextListAnchor, resetAway, settleAtBottom, watchChatBottom, type AwayState, type FrameApi, type ListAnchor } from '../chatListAnchor';
 import { DISCLOSURE_VARIANTS, MOTION_S } from '../motionPresets';
 import { RecentProjects } from './RecentProjects';
 import { newConversationInProject } from '../chatProjects';
@@ -118,7 +118,7 @@ export function BlockChat(): React.JSX.Element {
     resetKey: stickResetKey(activeTabId, blocks),
   });
   const wholeLoaded = useTranscript((s) => wholeConversationLoaded({ isFinal: s.isFinal, tailOnly: s.tailOnly, reading: s.lastParams !== null, rows: allRows.length }));
-  const { search, refreshHighlights } = useThreadSearch({ tabId: activeTabId, allRows, wholeLoaded }, chatWindow, { scroller, revealRow });
+  const { search, refreshHighlights, goingToMatch } = useThreadSearch({ tabId: activeTabId, allRows, wholeLoaded }, chatWindow, { scroller, revealRow });
   const focusPrompt = useWorkbenchStore((s) => s.focusPrompt);
   const closeSearch = useCallback(() => {
     search.close();
@@ -167,7 +167,10 @@ export function BlockChat(): React.JSX.Element {
           // Medido (verify:gui instrumentado): con 80 px Virtuoso se creía «al final» a 40 px tras un golpe de rueda y
           // se mantenía ahí al crecer la lista aunque `followOutput` dijera que no. El margen de 80 px lo lleva `watchChatBottom`.
           atBottomThreshold={AT_BOTTOM_PX}
-          followOutput={followOutput}
+          // Con una función, Virtuoso también baja al final por su cuenta, sin llamarla, al dejar el final porque la lista
+          // creció justo después de cambiar el número de filas o porque la vista encogió: solo mira que no sea `false`
+          // (react-virtuoso 4.18.20). Abriendo en una coincidencia con el renderer lento, el salto ERA ese dejar el final.
+          followOutput={goingToMatch ? false : followOutput}
           startReached={loadEarlier}
           itemsRendered={onItemsRendered}
           scrollerRef={onScrollerRef}
@@ -293,7 +296,7 @@ function useThreadSearch(
   thread: { readonly tabId: string; readonly allRows: readonly ChatRow[]; readonly wholeLoaded: boolean },
   chatWindow: ChatWindow,
   scroll: { readonly scroller: HTMLElement | null; readonly revealRow: (index: number) => void },
-): { readonly search: ChatSearch; readonly refreshHighlights: () => void } {
+): { readonly search: ChatSearch; readonly refreshHighlights: () => void; readonly goingToMatch: boolean } {
   const search = useChatSearch(thread.tabId, thread.allRows, rowKey, thread.wholeLoaded);
   const owner = useId();
   // Fila (de `allRows`) del salto en curso, hasta que su coincidencia sale resaltada; y el inicio actual de la ventana.
@@ -302,11 +305,19 @@ function useThreadSearch(
   startRef.current = chatWindow.start;
   const [pendingRow, setPendingRow] = useState<number | null>(null);
   const { open, query, hit, revealToken } = search;
+  const matchHold = useMatchHold(open);
+  const { rowRef: heldRowRef, hold: holdRow, drop } = matchHold;
   const { start, includeRow } = chatWindow;
   const { scroller, revealRow } = scroll;
   // Solo al pedir un salto (escribir, Intro, Mayús+Intro), no cada vez que el turno en vivo cambia las filas.
+  // Un salto nuevo sustituye a la intención del anterior (sin coincidencias, no queda ninguna).
   useEffect(() => {
-    if (open && hit !== null) setPendingRow(hit.rowIndex);
+    if (!open || hit === null) {
+      drop();
+      return;
+    }
+    matchHold.request();
+    setPendingRow(hit.rowIndex);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `revealToken` es el disparador; `hit` es el de ese mismo render
   }, [revealToken]);
   useEffect(() => {
@@ -319,24 +330,35 @@ function useThreadSearch(
     // Un fotograma después: si la ventana acaba de abrirse, Virtuoso aún no ha aplicado sus filas nuevas.
     const frame = requestAnimationFrame(() => {
       setPendingRow(null);
+      holdRow(pendingRow);
       revealRow(pendingRow - start);
     });
     return () => cancelAnimationFrame(frame);
-  }, [pendingRow, start, includeRow, revealRow]);
+  }, [pendingRow, start, includeRow, revealRow, holdRow]);
   const refreshHighlights = useCallback((): boolean => {
     if (!open || scroller === null) {
       clearChatSearchHighlights(owner);
       return false;
     }
     const range = highlightChatSearch(owner, scroller, query, hit === null ? null : { rowKey: hit.rowKey, occurrence: hit.occurrence });
-    if (range === null || revealTargetRef.current === null) return range !== null;
+    if (range === null || (revealTargetRef.current === null && heldRowRef.current === null)) return range !== null;
     revealTargetRef.current = null;
     revealRange(scroller, range);
     return true;
-  }, [open, scroller, query, hit, owner]);
+  }, [open, scroller, query, hit, owner, heldRowRef]);
   useEffect(() => {
     refreshHighlights();
   }, [refreshHighlights]);
+  // Con su fila pintada, la coincidencia vuelve a la vista en el mismo scroll que la sacó (antes de pintarse); si no, se
+  // vuelve a saltar a la fila.
+  const keepMatchInView = useCallback((row: number): void => {
+    if (refreshHighlights() || row < startRef.current) return;
+    revealRow(row - startRef.current);
+  }, [refreshHighlights, revealRow]);
+  useLayoutEffect(
+    () => (scroller === null ? undefined : holdAtMatch(scroller, heldRowRef, { reveal: keepMatchInView, released: drop }, (onResize) => new ResizeObserver(onResize))),
+    [scroller, heldRowRef, keepMatchInView, drop],
+  );
   // Tras un salto, hasta que la fila de la coincidencia está montada, se reintenta por fotograma, con tope: el resaltado
   // (Virtuoso la pinta en los fotogramas siguientes e `itemsRendered` no avisa si las filas montadas no cambian) y el salto
   // mismo (una lista recién remontada, como al llegar la rama entera de una conversación grande, aplica su posición inicial
@@ -355,7 +377,40 @@ function useThreadSearch(
     return () => cancelAnimationFrame(frame);
   }, [open, hit, revealToken, refreshHighlights, revealRow]);
   useEffect(() => () => clearChatSearchHighlights(owner), [owner]);
-  return { search, refreshHighlights };
+  return { search, refreshHighlights, goingToMatch: search.awaitingFirst || matchHold.active };
+}
+
+interface MatchHold {
+  // Fila del salto hecho, o null (ver `holdAtMatch`).
+  readonly rowRef: { current: number | null };
+  // Hay intención, también con el salto pedido y aún sin hacer.
+  readonly active: boolean;
+  readonly request: () => void;
+  readonly hold: (row: number) => void;
+  readonly drop: () => void;
+}
+
+// Intención «ir a la coincidencia»: nace al pedir un salto y dura hasta que el usuario mueve el hilo o cierra la búsqueda.
+// Mientras dura gana a todo lo que mueve la vista sin él.
+function useMatchHold(open: boolean): MatchHold {
+  const rowRef = useRef<number | null>(null);
+  const [active, setActive] = useState(false);
+  const request = useCallback(() => {
+    rowRef.current = null;
+    setActive(true);
+  }, []);
+  const hold = useCallback((row: number) => {
+    rowRef.current = row;
+  }, []);
+  const drop = useCallback(() => {
+    rowRef.current = null;
+    setActive(false);
+  }, []);
+  // Antes de pintar: un scroll ajeno justo después de cerrar no debe volver a la coincidencia.
+  useLayoutEffect(() => {
+    if (!open) drop();
+  }, [open, drop]);
+  return useMemo(() => ({ rowRef, active, request, hold, drop }), [active, request, hold, drop]);
 }
 
 // Ancla de la lista: sube `firstItemIndex` al anteponer historial y cuenta una «generacion» cuando el
@@ -909,7 +964,8 @@ function ThinkingIndicator({
     const id = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(id);
   }, []);
-  const status = computeThinkingStatus(now - (turnStart ?? now), now - (lastActivity ?? now), turnStart ?? 0);
+  const verbs = useMemo(() => parseSpinnerVerbs(t('chat.thinking.verbs')), [t]);
+  const status = computeThinkingStatus(now - (turnStart ?? now), now - (lastActivity ?? now), turnStart ?? 0, verbs);
   // Con una tool en curso se dice QUE esta haciendo; si no, el verbo del turno (uno fijo, como el CLI).
   const label = tool === null ? status.label : t('chat.thinking.runningTool', { tool });
   // Es un CONMUTADOR: despliega encima de la línea el pensamiento del turno. Actividad, donde está cada paso, queda en el botón de icono.

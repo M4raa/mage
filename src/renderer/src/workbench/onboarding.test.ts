@@ -64,7 +64,7 @@ describe('onboarding', () => {
   it('essentialShortcuts_enMac_usaLosSimbolosDeMac', () => {
     const hints = essentialShortcuts([], true);
 
-    expect(hints.find((hint) => hint.actionId === 'conversation.new')?.keys).toBe('⌘+N');
+    expect(hints.find((hint) => hint.actionId === 'conversation.new')?.keys).toBe('⌘N');
   });
 
   it('installCommandFor_proveedorSinComando_devuelveNull', () => {

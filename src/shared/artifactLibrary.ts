@@ -3,7 +3,7 @@ import type { LocalizedText } from './i18n/localizedText';
 // Lista de artifacts de las cuentas de Claude (los creados y los compartidos con cada una), tal como cruza el IPC.
 // Es lo UNICO que llega al renderer de la frame API: ni el token, ni `owner_account`, ni nada del «boot» de lectura.
 
-// «Creados» (`mine`) y «Compartidos conmigo» (`shared`): se piden aparte (`rel=all` no los mezcla, medido).
+// Lo creado (`mine`, «Tuyos» en la interfaz) y lo compartido (`shared`, «Compartido contigo»): se piden aparte (`rel=all` no los mezcla, medido).
 export type ArtifactRel = 'mine' | 'shared';
 export const ARTIFACT_RELS: readonly ArtifactRel[] = ['mine', 'shared'];
 

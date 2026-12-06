@@ -64,7 +64,7 @@ export class PairingRefusedError extends UserFacingError {
 }
 
 // Contestar permisos desde un cliente del host está apagado salvo que el usuario lo
-// encienda en Configuración. Un agente que lea el token del host no puede aprobarse sus propios permisos.
+// encienda en Ajustes. Un agente que lea el token del host no puede aprobarse sus propios permisos.
 export class PermissionAnswersDisabledError extends UserFacingError {
   constructor() {
     super(localized('errors.host.permissionAnswersDisabled'));

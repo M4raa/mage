@@ -132,7 +132,7 @@ export function AccountRail(): React.JSX.Element {
       <StripeSeparator />
 
       {/* Posición «abajo»: icono aquí, panel en el borde compartido de abajo (bottom/a). Vacía por defecto;
-          aparece al mover algo aquí con «Mover a…». */}
+          aparece al mover algo aquí con el menú de mover panel. */}
       <DockZoneToolbar ariaLabel={t('accounts.rail.zoneBottom')}>
         <StripeZoneButtons
           panels={resolvePanelDefinitions(bottomStripe.a.panelIds)}

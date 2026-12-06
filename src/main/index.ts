@@ -443,6 +443,8 @@ const AGY_PROBE_TTL_MS = 60_000;
 const isDev = !app.isPackaged;
 // Falsos en proceso de verify:gui: con la app empaquetada ninguna variable los activa.
 const testFakes = testFakesFrom(app.isPackaged, process.env);
+// «(dev)» en el título y `isDevelopment` en el renderer: sin empaquetar, salvo en las capturas de la documentación.
+const developmentBrand = isDev && !testFakes.productionBrand;
 // Binarios de los CLI que lanza main: las variables MAGE_<CLI>_BIN solo valen sin empaquetar (`testOnlyEnv`).
 const claudeBinaryPath = (): string => resolveClaudeBinary(claudeResolverDeps(app.isPackaged));
 const codexBinaryPath = (): string | null => findCodexBinary(codexResolverDeps(app.isPackaged));
@@ -1133,8 +1135,8 @@ function alwaysRulePath(path: string): string | null {
   }
 }
 
-// «Siempre» en un permiso de agy: la linea exacta (o la regla `mcp(<servidor>/<herramienta>)`) va a los «Comandos de agy»
-// (Ajustes › Permisos). La guarda main y la
+// «Siempre» en un permiso de agy: la linea exacta (o la regla `mcp(<servidor>/<herramienta>)`) va a las reglas de agy
+// (Ajustes › Hooks y permisos, grupo «Gemini (agy)»). La guarda main y la
 // difunde a todas las ventanas, como `rememberCloseBehavior`: el renderer la adopta y la lista se ve al momento. Si no se
 // puede guardar devuelve false (la pestaña la recuerda aparte y lo avisa) y se registra el fallo.
 function rememberAgyCommand(command: string): boolean {
@@ -1204,7 +1206,7 @@ function buildCodexAdapter(): CodexAdapter {
   });
 }
 
-// «Siempre» en una aprobación de Codex: la regla va a las de esa cuenta (Ajustes › Permisos › Codex), en los ajustes de
+// «Siempre» en una aprobación de Codex: la regla va a las de esa cuenta (Ajustes › Hooks y permisos › Codex), en los ajustes de
 // Mage (userData), nunca en el CODEX_HOME. Como `rememberAgyCommand`: se guarda, se difunde a las ventanas y, si falla, se
 // registra y devuelve false (la pestaña la recuerda aparte y lo avisa).
 function rememberCodexAlways(accountDir: string, rule: string): boolean {
@@ -2719,7 +2721,7 @@ function createWorkbenchWindow(windowId: string, placement?: WindowPlacement): B
   // recuperan sus bounds guardados.
   const saved = placement === undefined ? restoredWindowBounds(windowId) : null;
   const window = new BrowserWindow({
-    title: isDev ? 'Mage (dev)' : 'Mage',
+    title: developmentBrand ? 'Mage (dev)' : 'Mage',
     ...windowGeometry(saved, placement),
     minWidth: WINDOW.minWidth,
     minHeight: WINDOW.minHeight,
@@ -2740,7 +2742,7 @@ function createWorkbenchWindow(windowId: string, placement?: WindowPlacement): B
     // TitleBar.tsx a la izquierda.
     ...(process.platform === 'darwin' ? {} : { titleBarOverlay: titleBarOverlayFromTheme() }),
     webPreferences: {
-      additionalArguments: isDev ? ['--mage-development'] : [],
+      additionalArguments: developmentBrand ? ['--mage-development'] : [],
       preload: preloadPath,
       contextIsolation: true,
       nodeIntegration: false,
@@ -2753,7 +2755,7 @@ function createWorkbenchWindow(windowId: string, placement?: WindowPlacement): B
   // La ventana solo carga el renderer de Mage: soltar un enlace o un .html no la lleva a otra página con el preload.
   installNavigationGuard(window.webContents, (url) => isRendererUrl(url, { devUrl: process.env['ELECTRON_RENDERER_URL'], rendererDir }), logBlockedNavigation);
 
-  if (isDev) {
+  if (developmentBrand) {
     window.on('page-title-updated', (event, title) => {
       event.preventDefault();
       window.setTitle(`${title.replace(/ \(dev\)$/, '')} (dev)`);
@@ -3612,7 +3614,7 @@ function registerSessionIpc2(): void {
   ipcMain.handle(IpcChannel.AgyInstalled, () => {
     return isAgyInstalledCached();
   });
-  // Sondeo de un proveedor para Configuracion: binario detectado o URL del endpoint y los modelos que ofrece. Sin
+  // Sondeo de un proveedor para Ajustes: binario detectado o URL del endpoint y los modelos que ofrece. Sin
   // cache: se pide al abrir la seccion y al pulsar «Reintentar», cuando el usuario acaba de cambiar algo.
   ipcMain.handle(IpcChannel.ProviderProbe, (_e, params: ProviderProbeParams) =>
     probeProvider(
@@ -4857,7 +4859,7 @@ function createBrowserPopoutWindow(sessionId: string, title: string): BrowserWin
     ...BROWSER_POPOUT_SIZE,
     show: false,
     backgroundColor: resolveThemeBackgroundColor(),
-    webPreferences: { additionalArguments: isDev ? ['--mage-development'] : [], preload: preloadPath, contextIsolation: true, nodeIntegration: false, sandbox: true },
+    webPreferences: { additionalArguments: developmentBrand ? ['--mage-development'] : [], preload: preloadPath, contextIsolation: true, nodeIntegration: false, sandbox: true },
   });
   const contentsId = window.webContents.id;
   browserPopoutWindows.set(contentsId, window);
@@ -4892,7 +4894,7 @@ function registerPromptIpc2(): void {
     if (enabled) openWidget();
     else closeWidget();
     // Se avisa siempre del nuevo estado, no solo cuando la ventana se cierra por fuera: el ✕ del propio widget llega
-    // por aqui y, sin este eco, Configuracion seguiria mostrandolo como activo.
+    // por aqui y, sin este eco, Ajustes seguiria mostrandolo como activo.
     notifyWidgetEnabledChanged(enabled);
   });
   ipcMain.on(IpcChannel.WidgetUpdate, (_e, snapshot: WidgetSnapshot) => {

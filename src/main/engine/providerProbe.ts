@@ -12,7 +12,7 @@ import { codexResolverDeps, findCodexBinary } from '../os/codexBinaryResolver';
 import { isCommandOnPath } from '../os/commandOnPath';
 import { execCapturingStdout } from '../os/execCapture';
 
-// Sondeo de un proveedor para «Proveedores y modelos» de Configuracion: a donde apunta (binario detectado o URL del
+// Sondeo de un proveedor para «Proveedores y modelos» de Ajustes: a donde apunta (binario detectado o URL del
 // endpoint) y que modelos ofrece. Lo medido contra los CLI reales:
 //   - `agy models`: una linea por modelo, `id<TAB>etiqueta`, tras «Fetching available models…». Se consulta en vivo:
 //     la lista fija estaba desfasada.
@@ -25,7 +25,7 @@ export const CLAUDE_NO_CATALOG_REASON = localized('settings.providers.claudeCata
 
 export const CODEX_CATALOG_REASON = localized('settings.providers.codexCatalogPending');
 
-// Tiempos: un sondeo es interactivo, no puede colgar la pantalla de Configuracion.
+// Tiempos: un sondeo es interactivo, no puede colgar la pantalla de Ajustes.
 const CLI_TIMEOUT_MS = 20_000;
 const HTTP_TIMEOUT_MS = 10_000;
 // `<cli> --version` contesta al momento (medido: codex-cli 0.164.0, agy 1.5.20); no lanza ningun turno.

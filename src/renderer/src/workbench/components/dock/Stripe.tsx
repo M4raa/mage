@@ -24,7 +24,7 @@ export interface StripeProps {
   // El caller decide qué significa «pulsar este icono» (abrir, cambiar de activo o cerrar) según cuántos
   // paneles comparten la zona.
   readonly onToggle: (zone: ZoneKey, panelId: PanelId) => void;
-  // «Mover a…»: el dock sabe renderizar el menú con los destinos reales y llamar a movePanel; Stripe solo
+  // Mover panel: el dock sabe renderizar el menú con los destinos reales y llamar a movePanel; Stripe solo
   // avisa de la intención con la posición del clic, sin conocer el store de layout.
   readonly onRequestMove: (zone: ZoneKey, panelId: PanelId, x: number, y: number) => void;
   // Soltar un icono arrastrado sobre esta zona. El caller resuelve a qué anchor/zone corresponde.
@@ -295,7 +295,7 @@ export function StripeZoneButtons({
   );
 }
 
-// Icono de un panel: arrastrar y soltar para moverlo; clic derecho o tecla de menú (Shift+F10) abre «Mover a…».
+// Icono de un panel: arrastrar y soltar para moverlo; clic derecho o tecla de menú (Shift+F10) abre el menú de mover panel.
 function StripeIconButton({
   panel,
   active,

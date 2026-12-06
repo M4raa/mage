@@ -6,7 +6,7 @@ import { codexRuleDraftIssue, codexRuleGroups, codexRuleItems, saveCodexRule, ty
 import { RecordList, type RecordFormContext, type RecordListSpec, type RecordRowView } from './RecordList';
 import { FormField, SegmentedField, SettingsGroup, TextField, type SegmentedOption } from './SettingsKit';
 
-// Las reglas de «Siempre» de Codex en Ajustes › Permisos, junto a las de Claude y Gemini y con la misma lista (ver,
+// Las reglas de «Siempre» de Codex en Ajustes › Hooks y permisos, junto a las de Claude y Gemini y con la misma lista (ver,
 // editar, quitar y añadir). Son de Mage y de cada CUENTA de Codex (Codex app-server no tiene «permitir siempre»): las
 // guarda «Siempre» en una tarjeta y el adapter las aplica a cada petición. Un comando casa solo con la línea exacta; una
 // regla de carpeta, `edit(<carpeta>)`, deja editar ficheros dentro de ella.

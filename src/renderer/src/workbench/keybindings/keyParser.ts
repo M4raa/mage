@@ -101,7 +101,7 @@ export function formatKeyCombo(combo: ParsedKeyCombo): string | null {
   return parts.join('+');
 }
 
-// Construye la combinacion tal cual la produjo un KeyboardEvent real (captura en la UI de Configuracion).
+// Construye la combinacion tal cual la produjo un KeyboardEvent real (captura en la UI de Ajustes).
 // null si el code pulsado no esta en la tabla soportada (p.ej. una tecla de medios).
 export function comboFromEvent(event: KeyEventLike, isMac: boolean): ParsedKeyCombo | null {
   if (!CODE_TO_LABEL.has(event.code)) return null;
@@ -120,15 +120,29 @@ export function matchesKeyboardEvent(combo: ParsedKeyCombo, event: KeyEventLike,
   return event.code === combo.code && cmdOrCtrlPressed === combo.cmdOrCtrl && event.altKey === combo.alt && event.shiftKey === combo.shift;
 }
 
-// Etiqueta legible para la UI (CmdOrCtrl resuelto por plataforma: ⌘ en macOS, "Ctrl" en Windows/Linux).
+// Etiqueta legible para la UI, como la escribe cada sistema. macOS (convención de Apple): símbolos en el orden ⌃ ⌥ ⇧ ⌘
+// y la tecla pegada, sin «+» («⇧⌘T»; Mage no usa ⌃). Windows y Linux: nombres unidos por «+» («Ctrl+Shift+T»).
 export function displayKeyCombo(combo: ParsedKeyCombo, isMac: boolean): string {
   const label = CODE_TO_LABEL.get(combo.code) ?? combo.code;
   const parts: string[] = [];
-  if (combo.cmdOrCtrl) parts.push(isMac ? '⌘' : 'Ctrl');
-  if (combo.alt) parts.push(isMac ? '⌥' : 'Alt');
-  if (combo.shift) parts.push(isMac ? '⇧' : 'Shift');
+  if (isMac) {
+    if (combo.alt) parts.push('⌥');
+    if (combo.shift) parts.push('⇧');
+    if (combo.cmdOrCtrl) parts.push('⌘');
+    return parts.join('') + label;
+  }
+  if (combo.cmdOrCtrl) parts.push('Ctrl');
+  if (combo.alt) parts.push('Alt');
+  if (combo.shift) parts.push('Shift');
   parts.push(label);
   return parts.join('+');
+}
+
+// Igual que displayKeyCombo, pero desde el texto canónico que se guarda («CmdOrCtrl+N»). Es la ÚNICA forma de pintar
+// una combinación guardada: el texto crudo nunca se enseña. Un texto que no es una combinación se devuelve tal cual.
+export function displayKeyText(keys: string, isMac: boolean): string {
+  const parsed = parseKeyCombo(keys);
+  return parsed === null ? keys : displayKeyCombo(parsed, isMac);
 }
 
 type ActionKeys = { readonly id: string; readonly defaultKeys: string | null };

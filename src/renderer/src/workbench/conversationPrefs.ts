@@ -15,7 +15,7 @@ export interface ReopenedTabPrefsContext {
   // Lo guardado para ESA conversacion (null si nunca se guardo nada).
   readonly indexPrefs: ConversationPrefs | null;
   readonly accountDefaultModel: string | null;
-  // Modelo configurado para el proveedor en Ajustes › Modelos: reabrir del historial lo respeta igual que crear.
+  // Modelo configurado para el proveedor en Ajustes › Proveedores y modelos: reabrir del historial lo respeta igual que crear.
   readonly providerDefaultModel: string | null;
 }
 

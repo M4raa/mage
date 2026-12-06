@@ -14,7 +14,7 @@ const STEP_ITEMS = [
   { direction: 1, key: 'down', label: 'menu.dock.moveDown', icon: 'arrowDown' },
 ] as const;
 
-// Menú «Mover a…» de un icono de stripe. Mismo patrón que ConversationContextMenu; al montar enfoca el primer
+// Menú de mover panel (cabecera «Mover «título»») de un icono de stripe. Mismo patrón que ConversationContextMenu; al montar enfoca el primer
 // elemento porque se abre también por teclado: ver docs/arquitectura/interfaz.md#invariantes-y-trampas
 export function PanelMoveMenu({
   panelTitle,

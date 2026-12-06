@@ -2,7 +2,7 @@ import { localized, type LocalizedText } from './i18n/localizedText';
 
 // Reglas de «Siempre» que aplica MAGE en el adapter de los CLI que no lo tienen (Codex y agy): Codex app-server solo
 // ofrece «esta vez» y «esta sesión», y agy por ACP no aplica las reglas de su settings.json. Puro: lo usan main (el
-// adapter decide cada petición) y el renderer (Ajustes › Permisos valida y pinta las reglas). Dos formas:
+// adapter decide cada petición) y el renderer (Ajustes › Hooks y permisos valida y pinta las reglas). Dos formas:
 //   - un comando: la LÍNEA EXACTA, sin prefijos ni comodines. Un comando con `;`, `&&`, `|`, comillas o saltos de línea
 //     solo casa consigo mismo;
 //   - `edit(<carpeta absoluta>)`: editar ficheros dentro de esa carpeta. Casa solo si TODAS las rutas de la petición

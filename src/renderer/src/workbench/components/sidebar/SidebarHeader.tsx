@@ -1,5 +1,7 @@
 import { Icon } from '../Icon';
 import { isMacPlatform } from '../../keybindings/platform';
+import { sidebarSearchShortcut } from '../../keybindings/sidebarSearchShortcut';
+import { useWorkbenchStore } from '../../workbenchStore';
 import { EMPTY_SIDEBAR_FILTER, type SidebarFilter, type SidebarScope } from '../../sidebarModel';
 import { useT } from '../../../i18n/uiLanguage';
 
@@ -21,12 +23,13 @@ export interface SidebarHeaderProps {
 
 const NEW_BUTTON_CLASS = 'flex h-[28px] min-w-0 flex-1 items-center justify-center gap-[6px] rounded-mg-ctl px-[8px] text-ui-md';
 
-// Cabecera fija del lateral (no se desplaza con la lista): «Nuevo chat» y «Nuevo proyecto», el buscador (Ctrl/Cmd+K),
+// Cabecera fija del lateral (no se desplaza con la lista): «Nuevo chat» y «Nuevo proyecto», el buscador (con su atajo vigente),
 // el selector Todas / Abiertas / Te necesitan y, si algo se oculta, el aviso.
 export function SidebarHeader(props: SidebarHeaderProps): React.JSX.Element {
   const t = useT();
   const { filter, onFilter, hiddenCount } = props;
-  const shortcut = isMacPlatform() ? '⌘K' : 'Ctrl K';
+  const overrides = useWorkbenchStore((s) => s.settings.keybindingOverrides);
+  const shortcut = sidebarSearchShortcut(overrides, isMacPlatform());
   const setQuery = (query: string): void => onFilter({ ...filter, query });
   return (
     <div className="flex flex-none flex-col gap-[8px] border-b border-mg-border-subtle p-[10px_10px_8px]">
@@ -66,7 +69,7 @@ export function SidebarHeader(props: SidebarHeaderProps): React.JSX.Element {
           {filter.query.length > 0 ? (
             <button onClick={() => setQuery('')} aria-label={t('sidebar.search.clear')} className="flex-none text-ui-md text-mg-muted hover:text-mg-body">✕</button>
           ) : (
-            <kbd aria-hidden="true" className="flex-none whitespace-nowrap font-mono text-ui-xs text-mg-muted">{shortcut}</kbd>
+            shortcut !== null && <kbd data-sidebar-search-chip="true" aria-hidden="true" className="flex-none whitespace-nowrap font-mono text-ui-xs text-mg-muted">{shortcut}</kbd>
           )}
         </div>
       </div>

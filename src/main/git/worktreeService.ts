@@ -143,7 +143,7 @@ class GitWorktreeService implements WorktreeService {
     return { removed: true };
   }
 
-  // «Traer la base»: fetch de la rama base y MERGE (nunca rebase) en la rama de la conversacion. Se niega
+  // «Traer {base}»: fetch de la rama base y MERGE (nunca rebase) en la rama de la conversacion. Se niega
   // con cambios sin confirmar; un conflicto se queda para que lo resuelva el agente.
   async mergeBase(cwd: string, accountDir: string, base: string): Promise<'merged' | 'conflict'> {
     if (!/^[\w.][\w./-]*$/.test(base)) throw new Error(`Rama base no valida: "${base}"`);

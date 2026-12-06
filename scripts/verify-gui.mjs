@@ -9,6 +9,7 @@
 //   pnpm verify:gui --perf-review [--prod]            # solo mide: arranque, bloqueo de main, frames, memoria e IPC
 //   pnpm verify:gui --dump-dom-text=f.jsonl           # texto del DOM al final de cada caso, para compare-dom-text
 //   pnpm verify:gui --design-shots[=03,05]            # solo capturas a 1440×900 con datos inventados
+//   pnpm verify:gui --design-shots --production-brand # las mismas, con la marca de la app empaquetada (sin «(dev)»)
 //   MAGE_VERIFY_CDP_PORT=9231 pnpm verify:gui         # puerto de depuración; la segunda instancia usa el siguiente
 
 import { spawn, spawnSync } from 'node:child_process';
@@ -36,6 +37,7 @@ import { readRecordedPids, waitForPidsToExit } from './lib/processExit.mjs';
 import { decideTurnTarget, parseTurnAnswer, spentPercent } from './lib/usageGuard.mjs';
 import { withGuiState } from './lib/guiState.mjs';
 import { closeCheckOverlays, runGuiCheck } from './lib/guiCheckState.mjs';
+import { openSettingsDialog as openSettingsWithContent } from './lib/settingsDialog.mjs';
 import { runPerfBaseline } from './lib/perfBaseline.mjs';
 import { runPerfReview, seedPerfConversationIndex, seedPerfHistory } from './lib/perfReview.mjs';
 import { encodeProjectFolderName, writeLongTranscript, writeToolTranscript } from './lib/longTranscriptFixture.mjs';
@@ -44,7 +46,7 @@ import { appendDomText } from './lib/domTextDump.mjs';
 import { classifyTextFit, collectTextFit } from './lib/textFit.mjs';
 import { redactLocalUser, redactUserData } from './lib/redactUserData.mjs';
 import { seededAppSettings, seedTestAccounts, TEST_ACCOUNT_DIRS } from './lib/profileSeed.mjs';
-import { initDesignRepos, parseDesignShotsArg, seedDesignCommandCatalog, seedDesignHome, seedDesignMcp, seedDesignProjects } from './lib/designShots.mjs';
+import { initDesignRepos, parseDesignShotsArg, seedDesignBinaries, seedDesignCommandCatalog, seedDesignHome, seedDesignMcp, seedDesignPlugins, seedDesignProjects, seedDesignProviderAccounts } from './lib/designShots.mjs';
 import { runDesignShots } from './lib/designShotsRun.mjs';
 import { ui, uiIn, uiPlural, uiPrefix, uiRegExp, uiSegment, escapeRegExp, cssAttr, getUiLanguage, setUiLanguage, parseUiLangArg } from './lib/uiText.mjs';
 
@@ -86,6 +88,10 @@ const PERF_MODE = PERF_REVIEW || process.argv.includes('--perf-baseline');
 // `--design-shots`: solo capturas (números de las pedidas, o null si no se pide). Nunca con el HOME ni el turno reales.
 const DESIGN_SHOTS = parseDesignShotsArg(process.argv);
 if (DESIGN_SHOTS !== null && process.argv.includes('--turn=real')) throw new Error('--design-shots no admite --turn=real: usa solo el perfil aislado');
+// `--production-brand` (con --design-shots): la ventana con el título y la marca de la app empaquetada, sin «(dev)». El
+// build de producción no sirve: no trae el puente de desarrollo con el que la tanda lleva la app a cada pantalla.
+const PRODUCTION_BRAND = process.argv.includes('--production-brand');
+if (PRODUCTION_BRAND && DESIGN_SHOTS === null) throw new Error('--production-brand solo se admite con --design-shots');
 const FOREGROUND = process.argv.includes('--foreground') || PERF_MODE || process.argv.includes('--keep');
 if (PROD_BUILD && !PERF_MODE) throw new Error('--prod solo se admite con --perf-baseline o --perf-review');
 
@@ -125,6 +131,10 @@ const CONFIG = {
   // espera con `waitFor`/sondeo, no con esperas ciegas mas largas.
   settleMs: 200,
 };
+// Tope de lo que tarda en pintar el renderer de desarrollo cuando la máquina va justa de CPU (la otra instancia recién abierta
+// y el primer pintado de Ajustes, o el salto a una coincidencia lejana de una conversación grande): el de una acción del arnés
+// por tres. Es un tope y no una espera: se espera a la condición. Un tope mayor no ayuda con la CPU saturada del todo.
+const SLOW_PAINT_WAIT_MS = CONFIG.actionTimeoutMs * 3;
 
 // Anclas del DOM real. Los textos se repiten aqui en vez de importarse de `src/shared` porque este
 // fichero es un .mjs que corre en node, sin el pipeline de TS: si alguien cambia el catalogo, el aviso o
@@ -149,7 +159,7 @@ const addProviderButtonName = () => new RegExp(escapeRegExp(ui('settings.provide
 const templateChipName = (label) => new RegExp(`^\\+ ${escapeRegExp(label)}$`);
 // PROVIDER_TEMPLATES de src/shared/providers.ts: solo prerrellenan el formulario, no son proveedores.
 const PROVIDER_TEMPLATE_LABELS = ['Ollama', 'LM Studio'];
-// La fila del MCP de Mage en Ajustes › MCP es una línea: más alta, es que lleva debajo una pista o más campos.
+// La fila del MCP de Mage en Ajustes › MCP y conectores es una línea: más alta, es que lleva debajo una pista o más campos.
 const MAGE_MCP_ROW_MAX_HEIGHT_PX = 56;
 const OLLAMA_TEMPLATE = {
   label: 'Ollama',
@@ -547,12 +557,11 @@ const CHECKS = [
     },
   },
   {
-    name: 'Ctrl+, abre Configuracion (contrato de dialogo)',
+    name: 'Ctrl+, abre Ajustes (contrato de dialogo)',
     async run(page) {
-      await page.keyboard.press('Control+Comma');
-      const dialog = page.locator(MODAL);
-      await dialog.first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-      return { ok: (await dialog.count()) === 1, detail: `dialogos modales=${await dialog.count()}` };
+      await openSettingsDialog(page);
+      const dialogs = await page.locator(MODAL).count();
+      return { ok: dialogs === 1, detail: `dialogos modales=${dialogs}` };
     },
   },
   {
@@ -661,9 +670,9 @@ const CHECKS = [
   },
   {
     // Filtro por proveedor de Ajustes: la barra sale en las secciones que listan cosas de varios proveedores, cada
-    // opción deja solo lo suyo (Proveedores, Cuentas, MCP › Conectores y Skills), «Todos» lo devuelve todo y la elección
+    // opción deja solo lo suyo (Proveedores, Cuentas, MCP y conectores, Skills), «Todos» lo devuelve todo y la elección
     // se guarda en app-settings.json. Se elige por los radios de la barra y se deja en «Todos» al acabar.
-    name: 'Ajustes › filtro por proveedor: cada opción deja solo lo suyo y se guarda en disco',
+    name: 'Ajustes: el filtro por proveedor deja en cada sección solo lo suyo y se guarda en disco',
     state: { settingsSection: ui('settings.sections.providers.nav') },
     async run(page, { userDataDir }) {
       const ajustes = path.join(userDataDir, 'app-settings.json');
@@ -744,7 +753,7 @@ const CHECKS = [
     // agy de prueba en el perfil aislado; main lanza `plugin list --json` de verdad (agy y Codex reales, sin turnos: una carpeta
     // vacía da una lista vacía) y lee los `hooks.json` sembrados. Si un CLI no está instalado aquí, su grupo dice el error y la
     // medida lo cuenta. Se deja el filtro en «Todos».
-    name: 'Ajustes › plugins y hooks por proveedor: cada uno en su grupo, solo lectura y sin mezclar formatos',
+    name: 'Ajustes › Plugins: plugins y hooks por proveedor, cada uno en su grupo, solo lectura y sin mezclar formatos',
     state: { settingsSection: ui('settings.sections.plugins.nav') },
     async run(page, { userDataDir }) {
       const fx = seedProviderHistory({ userDataDir, repoRoot });
@@ -817,7 +826,7 @@ const CHECKS = [
     // Skills de Codex: con su filtro salen las de `<CODEX_HOME>/skills` (las propias y las del CLI, en `.system`) en solo
     // lectura, con «Todos» salen junto a las de Claude cada una en su grupo y con Gemini el aviso de que no hay nada. Cuenta
     // de Codex de prueba con dos skills sembradas; sin turnos. Se deja el filtro en «Todos».
-    name: 'Ajustes › skills de Codex: salen con su proveedor, en solo lectura y sin mezclarse con las de Claude',
+    name: 'Ajustes › Skills: las de Codex salen con su proveedor, en solo lectura y sin mezclarse con las de Claude',
     state: { settingsSection: ui('settings.sections.skills.nav') },
     async run(page, { userDataDir }) {
       const fx = seedProviderHistory({ userDataDir, repoRoot });
@@ -871,7 +880,7 @@ const CHECKS = [
     // lista buena de cada cuenta y la enseña al instante, «actualizando», hasta que llega la recién leída y la reemplaza (y se
     // guarda). Se siembra una lista guardada con un plugin que el CLI real no devuelve (cuenta de Codex de prueba, carpeta vacía,
     // sin turnos) y un observador del DOM anota si llegó a verse. Se deja el filtro en «Todos».
-    name: 'Ajustes › plugins de Codex: la lista guardada se ve al instante y la recién leída la reemplaza y se guarda',
+    name: 'Ajustes › Plugins: los de Codex enseñan al instante la lista guardada y la recién leída la reemplaza y se guarda',
     state: { settingsSection: ui('settings.sections.plugins.nav') },
     async run(page, { userDataDir }) {
       const fx = seedProviderHistory({ userDataDir, repoRoot });
@@ -921,9 +930,9 @@ const CHECKS = [
   },
   {
     // agy corre con la casa real del usuario: su ficha ya no ofrece carpetas que enlazar en su perfil.
-    name: 'Ajustes › la ficha de agy no ofrece carpetas que enlazar en su perfil',
+    name: 'Ajustes › Proveedores y modelos: la ficha de agy no ofrece carpetas que enlazar en su perfil',
     async run(page) {
-      // Autosuficiente con `--only`: en la tanda completa Configuracion ya llega abierta (y se deja abierta).
+      // Autosuficiente con `--only`: en la tanda completa Ajustes ya llega abierto (y se deja abierto).
       const propio = (await page.locator(MODAL).count()) === 0;
       if (propio) await openSettingsDialog(page);
       try {
@@ -938,7 +947,7 @@ const CHECKS = [
     // suma 1 al contador de Proveedores de la navegacion y enseña su error en la fila. El endpoint apunta a
     // 127.0.0.1:9 (nadie escucha: no sale a la red) y se quita al acabar; los ajustes que toca se devuelven. Llega con
     // Ajustes abierto y lo deja abierto.
-    name: 'Ajustes › Proveedores: la fila resume modelo, esfuerzo y permiso, y un endpoint que no responde cuenta en la navegación',
+    name: 'Ajustes › Proveedores y modelos: la fila resume modelo, esfuerzo y permiso, y un endpoint que no responde cuenta en la navegación',
     state: { settingsSection: ui('settings.sections.providers.nav') },
     async run(page) {
       const ids = await providerRowIds(page);
@@ -1000,7 +1009,7 @@ const CHECKS = [
     // endpoint sigue en su sitio. El foco entra en la confirmacion al aparecer (si no, Escape llegaria al dialogo). El
     // endpoint se da de alta por el store (apunta a 127.0.0.1:9, sin red) y se quita al acabar. Llega con Ajustes
     // abierto y lo deja abierto.
-    name: 'Ajustes › Proveedores: Escape en la confirmación de quitar cierra solo la confirmación',
+    name: 'Ajustes › Proveedores y modelos: Escape en la confirmación de quitar cierra solo la confirmación',
     state: { settingsSection: ui('settings.sections.providers.nav') },
     async run(page) {
       const id = 'custom:vg-escape';
@@ -1050,7 +1059,7 @@ const CHECKS = [
     // tocaron. «Restablecer todo» y «Restablecer» solo salen cuando hay algún cambio. El cambio se hace con la acción
     // del store (el contrato real, la captura por teclado ya la prueba su caso) y al acabar se devuelven los atajos
     // que hubiera en el perfil.
-    name: 'Ajustes › Atajos: el buscador encuentra por tecla y «Solo los cambiados» filtra',
+    name: 'Ajustes › Atajos de teclado: el buscador encuentra por tecla y «Solo los cambiados» filtra',
     state: { settingsSection: ui('settings.sections.keybindings.nav') },
     async run(page) {
       await openSection(page, uiRegExp('settings.sections.keybindings.nav'));
@@ -1115,7 +1124,7 @@ const CHECKS = [
     // la acción nueva y la otra SIN combinación (aunque esa fuera la suya de serie). «Restablecer» en la otra avisa
     // mientras la nueva la use y se la devuelve cuando queda libre. Se captura de verdad (clic en la combinación y la
     // tecla) con Ajustes abierto, donde los atajos globales no corren. Al acabar se devuelven los atajos del perfil.
-    name: 'Ajustes › Atajos: un atajo ya usado ofrece «Quitársela y usarla aquí» y deja a la otra acción sin combinación',
+    name: 'Ajustes › Atajos de teclado: un atajo ya usado ofrece «Quitársela y usarla aquí» y deja a la otra acción sin combinación',
     state: { settingsSection: ui('settings.sections.keybindings.nav') },
     async run(page) {
       await openSection(page, uiRegExp('settings.sections.keybindings.nav'));
@@ -1125,10 +1134,41 @@ const CHECKS = [
         return await medirConflictoDeAtajo(page, {
           nueva: 'app.toggleSidebar', nuevaLabelKey: 'menu.action.appToggleSidebar',
           otra: 'conversation.new', otraLabelKey: 'menu.action.conversationNew',
-          tecla: 'ControlOrMeta+KeyN', keys: 'CmdOrCtrl+N',
+          tecla: 'ControlOrMeta+KeyN',
         });
       } finally {
         await setKeybindingOverrides(page, previos);
+      }
+    },
+  },
+  {
+    // El aviso de conflicto al capturar un atajo y el tooltip del logo escriben la combinación como la ve el usuario en
+    // su sistema («Ctrl+N», «⌘N» en macOS), nunca el formato interno «CmdOrCtrl+N». La tecla se pide con el teclado de
+    // verdad sobre «Nueva ventana» y se cancela al acabar: no cambia ningún atajo ni abre ninguna pestaña.
+    name: 'Ajustes › Atajos de teclado: el aviso de conflicto escribe la combinación como la ve el usuario',
+    state: { settingsSection: ui('settings.sections.keybindings.nav') },
+    async run(page) {
+      await openSection(page, uiRegExp('settings.sections.keybindings.nav'));
+      const mac = await page.evaluate(() => navigator.platform.toLowerCase().includes('mac'));
+      const combinacion = mac ? '⌘N' : 'Ctrl+N';
+      const aviso = page.locator(`${MODAL} [role="alert"]`);
+      const pestanasAntes = await page.evaluate(() => window.__mageDev.store.getState().tabs.length);
+      await page.locator('[data-keybinding-keys="window.new"]').click();
+      await page.keyboard.press(mac ? 'Meta+KeyN' : 'Control+KeyN');
+      try {
+        await aviso.first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const texto = (await aviso.first().innerText()).replace(/\s+/g, ' ');
+        const esperado = ui('settings.keybindings.conflict', { keys: combinacion, action: ui('menu.action.conversationNew') });
+        const pestanasDespues = await page.evaluate(() => window.__mageDev.store.getState().tabs.length);
+        const tip = await page.evaluate((label) => document.querySelector(`[data-titlebar] button[aria-label="${label}"]`)?.getAttribute('data-tip') ?? null, ui('app.titleBar.settingsLabel'));
+        const tipEsperado = ui('app.titleBar.settingsTip', { keys: mac ? '⌘,' : 'Ctrl+,' });
+        const ok = texto.includes(esperado) && !texto.includes('CmdOrCtrl') && pestanasDespues === pestanasAntes && tip === tipEsperado;
+        return { ok, detail: JSON.stringify({ texto, esperado, tip, tipEsperado, pestanasAntes, pestanasDespues }) };
+      } finally {
+        if ((await aviso.count()) > 0) {
+          await aviso.getByRole('button', { name: ui('settings.keybindings.cancel'), exact: true }).click();
+          await aviso.first().waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+        }
       }
     },
   },
@@ -1296,7 +1336,7 @@ const CHECKS = [
   },
   {
     // Con la interfaz en inglés, ni el hilo (avisos y errores de main, que llegan con clave) ni la barra lateral
-    // ni Configuración pintan una clave del catálogo en crudo. Lo que no tiene traducción cae al castellano
+    // ni Ajustes pintan una clave del catálogo en crudo. Lo que no tiene traducción cae al castellano
     // (fallbackLocales de Lingui). Al final deja el idioma como estaba.
     name: 'Idioma: en inglés no se pinta ningún identificador de clave en crudo',
     async run(page) {
@@ -1422,7 +1462,7 @@ const CHECKS = [
     name: 'MCP y conectores: inventario de las fuentes sembradas sin valores de env en el DOM',
     state: { settingsSection: ui('mcp.section.tabsAria') },
     async run(page) {
-      // Autosuficiente con `--only=MCP`: en la tanda completa Configuracion ya llega abierta.
+      // Autosuficiente con `--only=MCP`: en la tanda completa Ajustes ya llega abierto.
       if ((await page.locator(MODAL).count()) === 0) await openSettingsDialog(page);
       await openSection(page, uiRegExp('mcp.section.tabsAria'));
       await page.locator('[data-mcp-row]').first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
@@ -1508,7 +1548,7 @@ const CHECKS = [
   {
     // «Importar…» con vista previa. Se abre, se comprueba que ofrece las dos fuentes
     // falsas (la cuenta y Claude Desktop) sin valores en el DOM, y se CANCELA: la comprobacion no
-    // cambia mcp-common.json para las que vienen detras. Configuracion se deja abierta, como llego.
+    // cambia mcp-common.json para las que vienen detras. Ajustes se deja abierto, como llego.
     name: 'MCP y conectores: Importar… enseña la vista previa de las fuentes y se cancela sin escribir',
     state: { settingsSection: ui('mcp.section.tabsAria') },
     async run(page, { userDataDir }) {
@@ -1533,7 +1573,7 @@ const CHECKS = [
     // login, `mcp_authenticate` da una URL falsa que NO se abre y el «callback» llega a los 1,5 s. Se mide
     // la secuencia visible: boton → «Autenticando…» → mensaje de conectado y el boton de esa cuenta fuera. El boton y el
     // mensaje viven en el campo «Autenticación» del DETALLE del registro; la fila solo dice «Falta autenticar en…».
-    // Nunca hay OAuth real ni se spawnea el CLI. Configuracion se deja abierta, como llego.
+    // Nunca hay OAuth real ni se spawnea el CLI. Ajustes se deja abierto, como llego.
     name: 'MCP: «Autenticar» un MCP que pide OAuth pasa por «Autenticando…» y acaba conectado (CLI falso)',
     state: { settingsSection: ui('mcp.section.tabsAria') },
     async run(page) {
@@ -1817,7 +1857,7 @@ const CHECKS = [
   },
   {
     // agy recibe los MCP por sesión: ya no hay «Sincronizar con agy». Lo que exportó antes al mcp_config.json real (aquí el
-    // FALSO, con su lista sembrada en agy-sync.json) se ofrece quitar UNA vez, nombrando solo lo de Mage; «Quitarlas»
+    // FALSO, con su lista sembrada en agy-sync.json) se ofrece quitar UNA vez, nombrando solo lo de Mage; «Quitarlos»
     // borra solo eso (lo del usuario se queda), con copia previa, y el aviso no vuelve al reabrir Servidores. Va la última
     // de las de MCP: deja el fichero falso sin la entrada de Mage.
     name: 'MCP y conectores: lo que exportó «Sincronizar con agy» se ofrece quitar una vez y solo se quita lo de Mage, con copia',
@@ -1978,7 +2018,7 @@ const CHECKS = [
   {
     // Accesibilidad: el nav de secciones declara role="tablist", asi que DEBE moverse con flechas.
     // Se exige que el foco CAMBIE: mirar solo que haya foco pasaria en falso con flechas inertes.
-    name: 'Accesibilidad: el tablist de Configuracion responde a flechas',
+    name: 'Accesibilidad: el tablist de Ajustes responde a flechas',
     state: { settingsSection: ui('settings.sections.providers.nav') },
     async run(page) {
       const tabs = page.getByRole('tab');
@@ -2388,7 +2428,7 @@ const CHECKS = [
     },
   },
   {
-    // Widget flotante: activarlo en Configuracion. Se mide que aparece una VENTANA nueva (widget.html),
+    // Widget flotante: activarlo en Ajustes. Se mide que aparece una VENTANA nueva (widget.html),
     // no solo que el interruptor queda encendido. El interruptor es `role=switch`.
     name: 'Widget flotante: activarlo abre su ventana y desactivarlo la cierra',
     state: { settingsSection: ui('settings.sections.window.nav') },
@@ -2460,7 +2500,7 @@ const CHECKS = [
       await page.evaluate(() => window.__mageDev?.store.getState().setOnboardingCompleted(false));
       await page.locator('[data-onboarding="overlay"]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
 
-      // Paso 1: el motor. El sondeo es real (mismo `probeProvider` que Configuracion), asi que se
+      // Paso 1: el motor. El sondeo es real (mismo `probeProvider` que Ajustes), asi que se
       // espera a que responda algo — instalado o no, las dos respuestas son validas en una maquina
       // cualquiera; lo que no vale es quedarse en "comprobando".
       const motor = await waitForEngineStatus(page);
@@ -2604,6 +2644,57 @@ const CHECKS = [
         return { ok, detail: JSON.stringify({ ...medido, tituloEsperado }) };
       } finally {
         await page.evaluate(() => window.__mageDev.store.getState().setOnboardingCompleted(true));
+      }
+    },
+  },
+  {
+    // El aviso de «no hay ninguna cuenta» solo sale sin cuentas, y entonces el selector de cuentas no pinta nada (tampoco su
+    // «＋»): el aviso tiene que decir dónde se añade una hoy, Ajustes › Cuentas, y ese sitio ofrece el alta. Se vacían las
+    // cuentas EN EL STORE (el perfil aislado ve las del usuario) y se devuelven al terminar. No crea ninguna cuenta.
+    name: 'Asistente: sin cuentas, el aviso dice que se añaden en Ajustes › Cuentas y ahí está el alta',
+    async run(page, { runDir }) {
+      const previo = await page.evaluate(() => {
+        const state = window.__mageDev.store.getState();
+        return { accounts: state.accounts, activeAccountId: state.activeAccountId, provider: state.settings.defaultProvider };
+      });
+      const overlay = page.locator('[data-onboarding="overlay"]');
+      try {
+        await page.evaluate(() => {
+          const store = window.__mageDev.store;
+          store.setState({ accounts: [], activeAccountId: '' });
+          store.getState().setDefaultProvider('claude');
+          store.getState().setOnboardingCompleted(false);
+        });
+        await overlay.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const aviso = overlay.locator('[data-onboarding="no-account"]');
+        await aviso.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const donde = `${ui('settings.dialog.title')} › ${ui('settings.sections.accounts.nav')}`;
+        const texto = ((await aviso.textContent()) ?? '').trim();
+        const medido = {
+          texto,
+          dice: texto.includes(donde),
+          nombraElMas: texto.includes('＋'),
+          selectoresDeCuenta: await page.locator('[data-account-switcher]').count(),
+        };
+        await page.screenshot({ path: path.join(runDir, 'asistente-sin-cuentas.png') });
+        await overlay.locator('[data-onboarding="skip"]').click();
+        await overlay.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+        await openSettingsDialog(page);
+        await openSection(page, uiRegExp('settings.sections.accounts.nav'));
+        const alta = page.getByRole('button', { name: ui('accounts.add.title') });
+        await alta.first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        medido.altas = await alta.count();
+        medido.dialogosAlCerrar = await closeDialog(page);
+        const ok = medido.dice && !medido.nombraElMas && medido.selectoresDeCuenta === 0 && medido.altas >= 1 && medido.dialogosAlCerrar === 0;
+        return { ok, detail: JSON.stringify({ ...medido, donde }) };
+      } finally {
+        await page.evaluate((anterior) => {
+          const store = window.__mageDev.store;
+          store.setState({ accounts: anterior.accounts, activeAccountId: anterior.activeAccountId });
+          store.getState().setDefaultProvider(anterior.provider);
+          store.getState().setOnboardingCompleted(true);
+        }, previo);
+        await overlay.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
       }
     },
   },
@@ -2804,7 +2895,7 @@ const CHECKS = [
   {
     // «Probar conexión» del formulario de proveedor pregunta al servidor (aqui, el falso) y
     // rellena los modelos, la ventana y las herramientas sin tocar JSON. No guarda nada: cancela y
-    // cierra Configuracion, como llego.
+    // cierra Ajustes, como llego.
     name: 'Runtime propio: «Probar conexión» rellena los modelos, la ventana y las herramientas',
     async run(page) {
       const fake = await startFakeOpenAiServer();
@@ -3406,8 +3497,8 @@ const CHECKS = [
     // ventana de Mage. Se mide el FORMULARIO: hay campo de email (el `login_hint`) y no hay casilla de
     // "sesion limpia dentro de Mage". NO se pulsa el boton: enviarlo crearia una cuenta de verdad en disco.
     // Y se comprueba la seccion de "usar la sesion de...": UN boton por cuenta con login y ninguno si no hay
-    // ninguna. Se compara contra el estado REAL del store, no contra un numero fijo: el harness aisla el
-    // `userData` de Electron, NO el HOME, asi que las cuentas que se descubren son las de la maquina.
+    // ninguna. Se compara contra el estado REAL del store, no contra un numero fijo: las cuentas que se
+    // descubren son las del HOME de la tanda (el de prueba, o el real con `--turn=real`).
     name: 'Cuentas: el alta de cuenta pide nombre y email, y no ofrece ventana embebida',
     async run(page) {
       await page.getByRole('button', { name: ui('accounts.add.title') }).first().click();
@@ -3578,24 +3669,14 @@ const CHECKS = [
     // mensajes y herramientas (lector de main + hidratación del chat). Fixtures sintéticas en la carpeta aislada.
     name: 'Historial: una cuenta de Codex lista sus conversaciones y reabre una con sus mensajes',
     async run(page, { userDataDir }) {
-      const fx = seedProviderHistory({ userDataDir, repoRoot });
-      try {
-        return await measureProviderHistory(page, { home: fx.codexHome, sessionId: CODEX_FIXTURE_ID, title: CODEX_FIXTURE_TITLE, provider: 'codex' });
-      } finally {
-        fx.cleanup();
-      }
+      return withProviderHistoryFixtures(page, userDataDir, (fx) => measureProviderHistory(page, { home: fx.codexHome, sessionId: CODEX_FIXTURE_ID, title: CODEX_FIXTURE_TITLE, provider: 'codex' }));
     },
   },
   {
     // Lo mismo con agy: sus conversaciones son bases SQLite con protobuf, no ficheros NDJSON.
     name: 'Historial: una cuenta de agy lista sus conversaciones y reabre una con sus mensajes',
     async run(page, { userDataDir }) {
-      const fx = seedProviderHistory({ userDataDir, repoRoot });
-      try {
-        return await measureProviderHistory(page, { home: fx.agyHome, sessionId: AGY_FIXTURE_ID, title: AGY_FIXTURE_TITLE, provider: 'agy' });
-      } finally {
-        fx.cleanup();
-      }
+      return withProviderHistoryFixtures(page, userDataDir, (fx) => measureProviderHistory(page, { home: fx.agyHome, sessionId: AGY_FIXTURE_ID, title: AGY_FIXTURE_TITLE, provider: 'agy' }));
     },
   },
   {
@@ -3703,7 +3784,7 @@ const CHECKS = [
   },
   {
     // agy por ACP: una pestaña de agy pide permiso con la tarjeta de Mage (Permitir, Esta sesión y Siempre: ACP solo
-    // ofrece «esta vez» y lo demás lo aplica Mage). «Siempre» guarda la línea exacta en los «Comandos de agy» y la misma
+    // ofrece «esta vez» y lo demás lo aplica Mage). «Siempre» guarda la línea exacta en las reglas de agy y la misma
     // línea ya no pregunta ni en ese proceso ni en uno nuevo. Otra instancia con perfil propio y SOLO el servidor ACP falso
     // (MAGE_AGY_BIN, que solo vale sin empaquetar): sin CLI real y sin turnos reales. Los turnos `[perm]` salen por la
     // acción de enviar del store, sin Enter en el prompt.
@@ -3728,7 +3809,7 @@ const CHECKS = [
     // Codex no tiene «permitir siempre» (solo «esta vez» y «esta sesión»): lo implementa Mage. La tarjeta de Codex ofrece
     // «Siempre» con el mismo botón que Claude y su aviso dice que la regla va a esa cuenta de Codex; «Siempre» guarda la
     // línea exacta en las reglas de la cuenta (app-settings.json) y el turno siguiente ya no pregunta. La regla se ve en
-    // Ajustes › Permisos › Codex y quitarla ahí la revoca en el acto: el turno siguiente, en la MISMA pestaña, vuelve a
+    // Ajustes › Hooks y permisos › Codex y quitarla ahí la revoca en el acto: el turno siguiente, en la MISMA pestaña, vuelve a
     // preguntar. Otra instancia con perfil propio y SOLO el app-server falso de Codex (escenario `approval`): sin CLI real,
     // sin Enter en el prompt y sin turnos reales.
     name: 'Codex: tarjeta de permiso con Siempre; la regla de la cuenta se ve en Ajustes y quitarla vuelve a preguntar',
@@ -3772,7 +3853,7 @@ const CHECKS = [
   },
   {
     // Como las anteriores: «Siempre» en la tarjeta de una herramienta MCP (una de Mage que pregunta) guarda
-    // `mcp(<servidor>/<herramienta>)` en los «Comandos de agy»; la segunda vez no pregunta, tampoco en otro proceso.
+    // `mcp(<servidor>/<herramienta>)` en las reglas de agy; la segunda vez no pregunta, tampoco en otro proceso.
     name: 'agy real: Siempre en una herramienta MCP; la segunda vez no pregunta, tampoco tras relanzar',
     async run(page, { runDir }) {
       return runAgyRealCheck(page, runDir, measureAgyRealMcpAlways);
@@ -5753,7 +5834,7 @@ const CHECKS = [
       const measured = await page.evaluate(() => ({
         // Sin el chip permanente «Sin permisos» (era el unico role=status con aria-label de la barra).
         warningChips: document.querySelectorAll('[data-chat-info-bar] [role="status"][aria-label]').length,
-        // Sin el aviso «Comandos permitidos (N)…» en el estado vacío: la lista vive en Ajustes › Permisos.
+        // Sin el aviso «Comandos permitidos (N)…» en el estado vacío: la lista vive en Ajustes › Hooks y permisos.
         commandsEntries: document.querySelectorAll('[data-agy-commands-open="true"]').length,
         initialMode: document.querySelector('[data-chat-info-bar] [data-permission-mode]')?.getAttribute('data-permission-mode') ?? null,
         permissionModeControls: document.querySelectorAll(`[aria-label^="${window.__mageDev.t('chat.permissions.mode.title').replace(/["\\]/g, '\\$&')}"]`).length,
@@ -5826,10 +5907,10 @@ const CHECKS = [
     },
   },
   {
-    // Ajustes › Permisos enseña los «Comandos de agy» en su grupo, junto a las reglas de Claude, con la misma lista: alta
+    // Ajustes › Hooks y permisos enseña las reglas de agy en su grupo, junto a las reglas de Claude, con la misma lista: alta
     // con validación (un `regex:` no se puede crear), edición del veredicto y quitar tras confirmar. Una regla MCP sale con
     // su servidor. Escribe en los ajustes (app-settings.json) y deja las reglas como las encontró. No lanza nada.
-    name: 'Ajustes › Permisos: las reglas de Gemini (agy) se ven, se añaden, se editan y se quitan como las de Claude',
+    name: 'Ajustes › Hooks y permisos: las reglas de Gemini (agy) se ven, se añaden, se editan y se quitan como las de Claude',
     state: { settingsSection: ui('settings.sections.hooksPermissions.nav') },
     async run(page, { userDataDir }) {
       const ajustes = path.join(userDataDir, 'app-settings.json');
@@ -5906,7 +5987,7 @@ const CHECKS = [
   // --- Navegacion y grupos: sus conversaciones se preparan por caso ---------------------------------
   {
     // Accesibilidad: el TabBar declara role="tablist". Aqui las flechas mueven foco Y
-    // seleccion (a diferencia del roving puro de Configuracion), asi que se miden las dos cosas — y se
+    // seleccion (a diferencia del roving puro de Ajustes), asi que se miden las dos cosas — y se
     // vuelve con la flecha contraria para dejar activa la pestaña de partida.
     name: 'Accesibilidad: el tablist de conversaciones responde a flechas',
     state: { tabs: 2 },
@@ -6629,7 +6710,7 @@ const CHECKS = [
     },
   },
   {
-    // El mensaje del modelo lleva el MISMO icono real que Ajustes › Proveedores (el mismo trazado, y el mismo color de marca
+    // El mensaje del modelo lleva el MISMO icono real que Ajustes › Proveedores y modelos (el mismo trazado, y el mismo color de marca
     // en los dos temas) a un tamaño que se reconoce junto al texto (12–14 px), no un glifo monocromo ni un punto. Se lee de
     // Ajustes el trazado y el relleno calculado de cada logo de serie que muestra, y se compara con el del mensaje con el
     // proveedor de la pestaña cambiado en el store: los de serie pintan su logo (un <svg>) y uno del usuario su inicial.
@@ -6720,7 +6801,7 @@ const CHECKS = [
   },
   {
     // La ficha «Respuesta de…» de una subsesión lleva el MISMO icono real que el mensaje del modelo (que la comprobación
-    // anterior iguala a Ajustes › Proveedores): el mismo trazado y el mismo relleno calculado, a 12–14 px, a color de marca
+    // anterior iguala a Ajustes › Proveedores y modelos): el mismo trazado y el mismo relleno calculado, a 12–14 px, a color de marca
     // en Claude y Gemini y sin punto; un proveedor del usuario lleva su inicial. La subsesión vive en el historial (cerrada),
     // con el proveedor pedido, y se cambia el de la pestaña para que el mensaje del modelo pinte el mismo. Deja capturas.
     name: 'Subsesiones: la ficha de respuesta lleva el icono real de su proveedor',
@@ -7642,7 +7723,7 @@ const CHECKS = [
   {
     // Ajustes › Cuentas: eliminar una cuenta pide confirmación en la propia línea (dice qué se borra y que no se puede
     // deshacer), la principal no ofrece el botón y «No» no borra nada. La confirmación NO se acepta: «Eliminar la
-    // cuenta» borraría de verdad una carpeta del HOME (el harness aísla `userData`, no siempre el HOME).
+    // cuenta» borraría de verdad una carpeta del HOME (el de prueba, o el real con `--turn=real`).
     name: 'Ajustes › Cuentas: eliminar pide confirmación en la línea, la principal no lo ofrece y Cancelar no borra',
     state: { settingsSection: ui('settings.sections.accounts.nav') },
     async run(page) {
@@ -8054,7 +8135,7 @@ const CHECKS = [
     },
   },
   {
-    // El «+» de abajo a la izquierda de la caja agrupa «Adjuntar imagen» y las demás acciones.
+    // El «+» de abajo a la izquierda de la caja agrupa «Adjuntar archivo» y las demás acciones.
     // Solo quedan adjuntar, Compactar, «Continuar al restablecerse» y «Pedir commit»: ni «Abrir carpeta»,
     // ni terminal, editor, mejora o handoff. Se abre y se cierra con Escape.
     name: 'Menú «+» del prompt: solo adjuntar, compactar, continuar al restablecerse y pedir commit',
@@ -9153,11 +9234,39 @@ const CHECKS = [
           porDefecto.teclaPermitir !== null && porDefecto.atajoPermitir === porDefecto.teclaPermitir &&
           porDefecto.teclaDenegar !== null && porDefecto.atajoDenegar === porDefecto.teclaDenegar &&
           porDefecto.teclaDenegar !== porDefecto.teclaPermitir && porDefecto.bordeIzquierdo === '1px' &&
-          reasignada.teclaPermitir !== porDefecto.teclaPermitir && /(Shift|⇧)\+Y$/.test(reasignada.teclaPermitir ?? '') && reasignada.atajoPermitir === reasignada.teclaPermitir;
+          reasignada.teclaPermitir !== porDefecto.teclaPermitir && /(Shift\+|⇧)Y$/.test(reasignada.teclaPermitir ?? '') && reasignada.atajoPermitir === reasignada.teclaPermitir;
         return { ok, detail: JSON.stringify({ porDefecto, reasignada }) };
       } finally {
         await page.evaluate(() => window.__mageDev.store.setState((s) => ({ settings: { ...s.settings, keybindingOverrides: [] } })));
         await cancelInjectedPermission(page, requestId);
+      }
+    },
+  },
+  {
+    // Con la tarjeta de permiso pendiente, la línea de «trabajando» dice una palabra del idioma de la interfaz (la lista es
+    // del catálogo, no de un fabricante): con la interfaz en castellano nunca un «Accomplishing…». Sin Enter ni turno real.
+    name: 'Permisos: con la tarjeta de permiso pendiente la línea de trabajando habla el idioma de la interfaz',
+    async run(page) {
+      const previo = await captureTurnState(page);
+      const requestId = 'vg-verbo-perm';
+      try {
+        await openTemporaryConversation(page);
+        await seedThinkingTurn(page, true);
+        await injectPermissionRequest(page, { command: 'pnpm test' }, requestId, 'Bash');
+        await page.locator('[data-permission-pending="true"]').first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const estado = page.locator('[data-turn-status]').first();
+        await estado.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const medido = await page.evaluate(() => {
+          const texto = document.querySelector('[data-turn-status]')?.textContent ?? '';
+          const verbos = window.__mageDev.t('chat.thinking.verbs').split('|');
+          const verbo = texto.split('…')[0].trim();
+          return { verbo, texto, enLaLista: verbos.includes(verbo), idioma: document.documentElement.lang };
+        });
+        const ok = medido.enLaLista && medido.idioma === 'es' && !/ing$/.test(medido.verbo);
+        return { ok, detail: JSON.stringify(medido) };
+      } finally {
+        await cancelInjectedPermission(page, requestId);
+        await restoreTurnState(page, previo);
       }
     },
   },
@@ -9572,7 +9681,7 @@ const CHECKS = [
     },
   },
   {
-    // La seccion de Configuracion de las tres vistas. Contrato de orden: ABRE el dialogo y lo DEJA ABIERTO
+    // La seccion de Ajustes de las tres vistas. Contrato de orden: ABRE el dialogo y lo DEJA ABIERTO
     // solo si es la ultima; como no lo es, lo cierra ella misma con Escape.
     name: 'Ajustes: la seccion Hooks y permisos carga',
     state: { tabs: 1 },
@@ -9647,7 +9756,7 @@ const CHECKS = [
     // Una regla común se añade con Guardar, Cancelar no escribe y se quita tras confirmar; las casi iguales se pliegan en
     // una familia «×N» y «Agrupar parecidas» las suelta. Trabaja sobre el settings-common.json del perfil de prueba: lo
     // siembra con tres hermanas y lo deja como lo encontró.
-    name: 'Ajustes › Permisos: una regla común se añade con Guardar, Cancelar no escribe y se quita tras confirmar',
+    name: 'Ajustes › Hooks y permisos: una regla común se añade con Guardar, Cancelar no escribe y se quita tras confirmar',
     state: { settingsSection: ui('settings.sections.hooksPermissions.nav') },
     async run(page, { userDataDir, runDir }) {
       const fichero = path.join(userDataDir, 'shared-config', 'settings-common.json');
@@ -11689,7 +11798,7 @@ const CHECKS = [
     // que se va al limpiar la marca. Lo segundo importa tanto como lo primero: un banner que se queda
     // pegado ofrece mudarse de cuenta por un limite que ya caduco.
     //
-    // NO se pulsa el boton: mover la conversacion toca el disco de las cuentas reales del usuario.
+    // NO se pulsa el boton: mover la conversacion toca el disco de las cuentas del HOME de la tanda (las reales del usuario con `--turn=real`).
     name: 'Chat: al agotarse el uso se ofrece continuar en otra cuenta',
     async run(page) {
       const previo = await page.evaluate(() => {
@@ -13497,7 +13606,7 @@ const CHECKS = [
   {
     // «Buscar actualizaciones» cruza el IPC hasta main y el estado vuelve por la difusion a
     // las ventanas. En dev main contesta con su motivo (no hay updater); una version lista se abre en el
-    // dialogo de siempre. Abre Configuración y la deja cerrada (la cierra «Ver y reiniciar»).
+    // dialogo de siempre. Abre Ajustes y los deja cerrados (los cierra «Ver y reiniciar»).
     name: 'Actualizaciones: Buscar actualizaciones responde con su estado y una versión lista abre su diálogo',
     async run(page, { runDir }) {
       await openSettingsDialog(page);
@@ -16007,7 +16116,7 @@ const CHECKS = [
     },
   },
   {
-    // Configuracion › Versiones abre la pseudo-pestaña de novedades en la version instalada, sin prompt, con
+    // Ajustes › Versiones abre la pseudo-pestaña de novedades en la version instalada, sin prompt, con
     // el menu lateral de versiones; elegir otra la cambia, y al cerrarla se DESMONTA. Llega y se va sin
     // dialogo ni pestaña de mas.
     name: 'Versiones: Ajustes › Versiones abre la pestaña de novedades sin prompt',
@@ -16574,6 +16683,25 @@ const CHECKS = [
     },
   },
   {
+    // La misma apertura con el renderer lento (CPU ×2 por CDP). Ahí lo que queda de la apertura (la rama entera que llega
+    // detrás de la cola, el remontaje de la lista, el pegado al final) caía DESPUÉS del salto y devolvía la vista al final,
+    // sin la coincidencia resaltada. Afirma que sigue a la vista y resaltada pasado un rato sin que nadie toque el hilo.
+    name: 'Conversaciones: con el renderer lento la coincidencia abierta sigue a la vista y resaltada',
+    async run(page) {
+      const cdp = await page.context().newCDPSession(page);
+      await cdp.send('Emulation.setCPUThrottlingRate', { rate: SLOW_RENDERER_CPU_RATE });
+      try {
+        return await withLargeConversationInSidebar(page, async ({ sessionId }) => {
+          const medido = await openContentResultAtMatch(page, { sessionId, termino: LARGE_CONVERSATION_EARLY_QUESTION, total: 1, holdMs: SEARCH_HIT_HOLD_MS });
+          return { ok: medido.ok, detail: JSON.stringify(medido) };
+        });
+      } finally {
+        await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
+        await cdp.detach();
+      }
+    },
+  },
+  {
     name: 'I: Historial agrupa chats en proyectos con reglas y aplicación',
     async run(page) {
       await page.locator('[data-chat-sidebar] [data-sidebar-new-project]').click();
@@ -16827,52 +16955,58 @@ const CHECKS = [
         }
         return (await enDisco(clave)).includes(id);
       };
-      const ordenProyectos = () => page.evaluate(() => [...document.querySelectorAll('[data-sidebar-group="project"]')].map((n) => n.getAttribute('data-chat-project')));
+      // El lateral pagina: el orden se lee en todas sus páginas y antes de pulsar se pasa a la página que pinta lo pulsado.
+      const ordenProyectos = () => sidebarProjectOrder(page);
+      const mostrar = (selector) => showSidebarPageWith(page, selector);
+      const esperarPintado = (selector) => waitSidebarMeasure(page, () => mostrar(selector), Boolean);
+      const filaSelector = '[data-history-session="vg-q02-p1"]';
+      const cabeceraBSelector = `[data-project-key="${otroProyecto.key}"]`;
       try {
         await page.evaluate((proyecto) => {
           const store = window.__mageDev.store;
           store.setState((s) => ({ settings: { ...s.settings, pinnedConversations: [], pinnedProjects: [], projectOrder: [], chatProjects: [...s.settings.chatProjects, { id: proyecto.id, name: 'proyecto-b', instructions: '', cwd: null, sessionIds: [] }] } }));
         }, otroProyecto);
+        const lateral = await page.evaluate(sidebarPagingState);
         const cabeceraA = page.locator(SIDEBAR_PROJECT_HEADER);
+        await mostrar(SIDEBAR_PROJECT_HEADER);
         await cabeceraA.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
         if ((await cabeceraA.getAttribute('aria-expanded')) !== 'true') await cabeceraA.click();
-        const cabeceraB = page.locator(`[data-project-key="${otroProyecto.key}"]`);
-        await cabeceraB.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-        const antes = await ordenProyectos();
+        const cabeceraB = page.locator(cabeceraBSelector);
+        const antes = await waitSidebarMeasure(page, ordenProyectos, (orden) => orden.includes(otroProyecto.id));
 
         // Conversación: clic derecho → «Fijar» → sale en «Fijadas»; clic derecho → «Quitar de fijadas» → vuelve a su proyecto.
-        const fila = page.locator('[data-history-session="vg-q02-p1"]');
-        await fila.click({ button: 'right' });
+        await mostrar(filaSelector);
+        await page.locator(filaSelector).click({ button: 'right' });
         await page.getByRole('menuitem', { name: ui('sidebar.contextMenu.pin') }).click();
-        await page.locator('[data-sidebar-group="pinned"] [data-history-session="vg-q02-p1"]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const conversacionFijada = await esperarPintado(`[data-sidebar-group="pinned"] ${filaSelector}`);
         const conversacionEnDisco = await esperarDisco('pinnedConversations', 'vg-q02-p1', true);
-        await page.locator('[data-history-session="vg-q02-p1"]').click({ button: 'right' });
+        await page.locator(filaSelector).click({ button: 'right' });
         await page.getByRole('menuitem', { name: ui('sidebar.contextMenu.unpin') }).click();
-        await page.locator('[data-sidebar-group="project"] [data-history-session="vg-q02-p1"]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const conversacionDevuelta = await esperarPintado(`[data-sidebar-group="project"] ${filaSelector}`);
         const conversacionDesfijadaEnDisco = !(await esperarDisco('pinnedConversations', 'vg-q02-p1', false));
 
         // Proyecto: clic derecho en su cabecera → «Fijar» → sube arriba y lleva su chincheta; «Quitar de fijadas» lo devuelve.
+        await mostrar(cabeceraBSelector);
         await cabeceraB.click({ button: 'right' });
         await page.locator('[data-project-menu="pin"]').click();
-        await page.waitForFunction((id) => document.querySelector('[data-sidebar-group="project"]')?.getAttribute('data-chat-project') === id, otroProyecto.id, { timeout: CONFIG.actionTimeoutMs });
-        const fijado = await ordenProyectos();
+        const fijado = await waitSidebarMeasure(page, ordenProyectos, (orden) => orden[0] === otroProyecto.id);
+        await mostrar(cabeceraBSelector);
         const chincheta = await page.locator(`[data-chat-project="${otroProyecto.id}"] [data-project-pinned]`).count();
         const proyectoEnDisco = await esperarDisco('pinnedProjects', otroProyecto.id, true);
         await cabeceraB.click({ button: 'right' });
         const textoDesfijar = (await page.locator('[data-project-menu="pin"]').innerText()).trim();
         await page.locator('[data-project-menu="pin"]').click();
-        await page.waitForFunction((id) => document.querySelector('[data-sidebar-group="project"]')?.getAttribute('data-chat-project') !== id, otroProyecto.id, { timeout: CONFIG.actionTimeoutMs });
-        const desfijado = await ordenProyectos();
-        const sinChincheta = await page.locator('[data-project-pinned]').count();
+        const desfijado = await waitSidebarMeasure(page, ordenProyectos, (orden) => orden[0] !== otroProyecto.id);
+        const sinChincheta = (await recorrerPaginasDelLateral(page, () => document.querySelectorAll('[data-project-pinned]').length)).reduce((suma, n) => suma + n, 0);
         const proyectoDesfijadoEnDisco = !(await esperarDisco('pinnedProjects', otroProyecto.id, false));
 
         const ok =
           antes[0] === SIDEBAR_PROJECT.id && antes.includes(otroProyecto.id) &&
-          conversacionEnDisco && conversacionDesfijadaEnDisco &&
+          conversacionFijada && conversacionEnDisco && conversacionDevuelta && conversacionDesfijadaEnDisco &&
           fijado[0] === otroProyecto.id && chincheta === 1 && proyectoEnDisco &&
           textoDesfijar === ui('sidebar.contextMenu.unpin') &&
           desfijado.join(',') === antes.join(',') && sinChincheta === 0 && proyectoDesfijadoEnDisco;
-        return { ok, detail: JSON.stringify({ antes, fijado, desfijado, chincheta, sinChincheta, conversacionEnDisco, conversacionDesfijadaEnDisco, proyectoEnDisco, proyectoDesfijadoEnDisco, textoDesfijar }) };
+        return { ok, detail: JSON.stringify({ lateral, antes, fijado, desfijado, chincheta, sinChincheta, conversacionFijada, conversacionEnDisco, conversacionDevuelta, conversacionDesfijadaEnDisco, proyectoEnDisco, proyectoDesfijadoEnDisco, textoDesfijar }) };
       } finally {
         await restoreSidebar(page, previo);
       }
@@ -17196,6 +17330,31 @@ const CHECKS = [
       const despues = await page.evaluate(() => document.activeElement?.hasAttribute('data-sidebar-search') ?? false);
       await page.evaluate(() => window.__mageDev.store.getState().focusPrompt());
       return { ok: !antes && despues, detail: JSON.stringify({ buscadorAntes: antes, buscadorDespues: despues }) };
+    },
+  },
+  {
+    // El chip del buscador escribe la tecla vigente de la acción: la de serie en el formato del sistema y, si se
+    // reasigna, la nueva. Se reasigna por el store (el contrato real de los overrides) y se restaura al acabar.
+    name: 'Lateral: el chip del buscador sigue a la tecla vigente',
+    async run(page) {
+      const mac = await page.evaluate(() => navigator.platform.toLowerCase().includes('mac'));
+      const leerChip = () => page.evaluate(() => document.querySelector('[data-chat-sidebar] [data-sidebar-search-chip]')?.textContent ?? null);
+      const fijar = (overrides) =>
+        page.evaluate((valor) => window.__mageDev.store.setState((s) => ({ settings: { ...s.settings, keybindingOverrides: valor } })), overrides);
+      const previos = await page.evaluate(() => window.__mageDev.store.getState().settings.keybindingOverrides);
+      try {
+        await fijar([]);
+        await page.waitForTimeout(CONFIG.settleMs);
+        const deSerie = await leerChip();
+        await fijar([{ actionId: 'sidebar.focusSearch', keys: 'CmdOrCtrl+Shift+P' }]);
+        await page.waitForTimeout(CONFIG.settleMs);
+        const reasignado = await leerChip();
+        const esperado = { deSerie: mac ? '⌘K' : 'Ctrl+K', reasignado: mac ? '⇧⌘P' : 'Ctrl+Shift+P' };
+        const ok = deSerie === esperado.deSerie && reasignado === esperado.reasignado;
+        return { ok, detail: JSON.stringify({ deSerie, reasignado, esperado }) };
+      } finally {
+        await fijar(previos);
+      }
     },
   },
   {
@@ -18121,8 +18280,8 @@ const CHECKS = [
     // Emparejamiento del host. Un cliente de prueba por el endpoint del perfil aislado, sin CLI ni Enter: con el
     // token de arranque lee y no escribe; `host.pair` saca el diálogo en la ventana y «Autorizar» (un clic) le da un
     // token; con él, la escritura de menos efecto (cambiar el modelo de una sesión que no existe) llega al coordinador y
-    // responde «sesión inexistente»; «Revocar» en Configuración corta la conexión y, con el mismo token, vuelve «no
-    // emparejado». Abre y cierra su diálogo de Configuración; el cliente queda revocado al acabar.
+    // responde «sesión inexistente»; «Revocar» en Ajustes corta la conexión y, con el mismo token, vuelve «no
+    // emparejado». Abre y cierra su diálogo de Ajustes; el cliente queda revocado al acabar.
     name: 'Host: un cliente sin emparejar solo lee; emparejado y revocado',
     state: { tabs: 1 },
     async run(page, { userDataDir, runDir }) {
@@ -19124,8 +19283,8 @@ const CHECKS = [
   {
     // Ajustes › Conversaciones enseña «Mantener la caché de Claude» con sus valores por defecto: suscripción sí, clave de
     // API no, 100 000 tokens y 8 horas. Los dos interruptores son `role=switch` y los dos números `input[type=number]`. Solo lee (el perfil es
-    // aislado, pero no escribe ajustes); abre Configuración y la cierra.
-    name: 'Ajustes › Mantener la caché de Claude enseña los valores por defecto (suscripción sí, API no, 100000, 8)',
+    // aislado, pero no escribe ajustes); abre Ajustes y lo cierra.
+    name: 'Ajustes › Conversaciones: «Mantener la caché de Claude» enseña los valores por defecto (suscripción sí, API no, 100000, 8)',
     async run(page) {
       await openSettingsDialog(page);
       try {
@@ -19153,7 +19312,7 @@ const CHECKS = [
     // (MAGE_TEST_LIBRARY_CLAUDE_DIR). Mide las fichas, que la vista previa no escribe nada, y que instalar y quitar una skill
     // deja en disco lo esperado y lo borra. Lo de las fichas de MCP y plugins (Exa con clave, ECC que ejecuta código) se
     // lee de la vista de la biblioteca, que es la misma que pinta sus catálogos. No lanza ningún CLI ni pulsa Enter. Abre
-    // Configuración y la cierra; autosuficiente con --only=Skills.
+    // Ajustes y lo cierra; autosuficiente con --only=Skills.
     name: 'Skills: «Añadir desde el catálogo» enseña la vista previa sin efectos, instala y quita en una cuenta de Claude de prueba',
     async run(page, { userDataDir, runDir }) {
       const fixtureRoot = path.join(userDataDir, 'library-fixture');
@@ -19212,7 +19371,7 @@ const CHECKS = [
   {
     // Skills de Codex: el catálogo instala una skill en una cuenta de Codex de PRUEBA, bajo su
     // CODEX_HOME\skills (MAGE_TEST_LIBRARY_CODEX_DIR, dentro del perfil aislado), y la quita. Es la misma ruta de ficheros que
-    // Claude: no lanza ningún CLI ni pulsa Enter. Abre Configuración y la cierra; autosuficiente con --only=Skills.
+    // Claude: no lanza ningún CLI ni pulsa Enter. Abre Ajustes y lo cierra; autosuficiente con --only=Skills.
     name: 'Skills: el catálogo instala una skill en una cuenta de Codex de prueba bajo CODEX_HOME\\skills y la quita',
     async run(page, { userDataDir }) {
       const fixtureRoot = path.join(userDataDir, 'library-fixture');
@@ -19249,7 +19408,7 @@ const CHECKS = [
   {
     // Desinstalar una skill propia: «Desinstalar» pide confirmación en la línea («no se puede deshacer»); «No» no borra nada;
     // confirmar borra su carpeta de la cuenta de prueba (el HOME de la tanda) y la skill sale de la lista. Las de la organización
-    // y las de un plugin no lo ofrecen: llevan su candado. Siembra y deshace lo suyo; sin CLI ni Enter. Abre Configuración y la cierra.
+    // y las de un plugin no lo ofrecen: llevan su candado. Siembra y deshace lo suyo; sin CLI ni Enter. Abre Ajustes y lo cierra.
     name: 'Skills: desinstalar una skill propia la borra de la cuenta de prueba tras confirmar',
     async run(page, { userDataDir }) {
       if (HARNESS_HOME === os.homedir()) return { ok: false, notRunnable: true, detail: 'HOME real: no se escribe en él' };
@@ -19300,7 +19459,7 @@ const CHECKS = [
   {
     // Skills con su ORIGEN (skills sembradas en el disco) y Organización con las políticas FALSAS del HOME de prueba
     // (policy-limits, remote-settings, managed-settings y un drop-in): la frase de cabecera cuenta lo sembrado. Mide que
-    // ningún valor secreto sembrado llega al DOM. No lanza ningún CLI ni pulsa Enter. Abre Configuración y la cierra;
+    // ningún valor secreto sembrado llega al DOM. No lanza ningún CLI ni pulsa Enter. Abre Ajustes y lo cierra;
     // autosuficiente con --only="Skills y Organización". Siembra y deshace lo suyo.
     name: 'Skills y Organización: origen y políticas sembradas, sin secretos en el DOM',
     async run(page, { userDataDir, runDir }) {
@@ -19372,7 +19531,7 @@ const CHECKS = [
     // pestaña NUEVA de esa cuenta (main la añade a la caché del catálogo). Su nombre no es el de su carpeta: el detalle enseña
     // su SKILL.md y se desinstala desde Ajustes (no desde el catálogo); eso la saca de los dos, con la pestaña ya
     // abierta (main avisa y el «/» relee la caché). Cuenta de Claude del HOME de prueba; siembra y deshace lo suyo. Sin CLI
-    // ni Enter: la pestaña no tiene sesión. Abre Configuración y la cierra; deja una pestaña de más, que la
+    // ni Enter: la pestaña no tiene sesión. Abre Ajustes y lo cierra; deja una pestaña de más, que la
     // restauración retira.
     name: 'Skills: una skill añadida desde el catálogo sale en Ajustes y en el menú «/» sin reiniciar',
     state: { tabs: 1 },
@@ -19426,9 +19585,9 @@ const CHECKS = [
   {
     // Plugins (los instalados con su detalle y Descubrir de un marketplace FALSO del HOME de prueba, ordenado por instalaciones, más
     // el catálogo de plugins de Mage) y «MCP y conectores» con los conectores por cuenta y el catálogo de MCP. NO pulsa Instalar,
-    // el interruptor ni confirmar Desinstalar: lanzarían el CLI. Sin Enter. Abre Configuración y la cierra;
-    // autosuficiente con --only=Plugins y MCP. Siembra y deshace lo suyo.
-    name: 'Plugins y MCP: instalados, descubrir y catálogo, sin instalar nada',
+    // el interruptor ni confirmar Desinstalar: lanzarían el CLI. Sin Enter. Abre Ajustes y lo cierra;
+    // autosuficiente con --only="Plugins, MCP y conectores". Siembra y deshace lo suyo.
+    name: 'Plugins, MCP y conectores: instalados, descubrir y catálogo, sin instalar nada',
     async run(page, { runDir }) {
       if (HARNESS_HOME === os.homedir()) return { ok: false, notRunnable: true, detail: 'HOME real: no se escribe en él' };
       const cuenta = path.join(HARNESS_HOME, '.claude');
@@ -19603,7 +19762,7 @@ const CHECKS = [
     // La página del navegador es una vista NATIVA que se pinta siempre encima del HTML: cuando un menú o un diálogo tapa su
     // hueco, el panel la congela en una captura (`img[data-browser-frozen]`), aparca la vista y, al destaparse, la devuelve.
     // Mismo montaje que la vecina (servidor local de páginas, pestaña del runtime propio, sin Enter en el prompt). Mide con un
-    // `div` fijo encima del hueco y con Configuración, anota cuánto tarda la captura y deja todo como estaba: el diálogo que
+    // `div` fijo encima del hueco y con Ajustes, anota cuánto tarda la captura y deja todo como estaba: el diálogo que
     // abre lo cierra y el `div` se quita aunque la medida se corte.
     name: 'Navegador: con un menú o un diálogo encima, la página se congela en una captura y vuelve al cerrarlo',
     async run(page, { userDataDir }) {
@@ -20226,7 +20385,7 @@ const CHECKS = [
     },
   },
   {
-    // El botón «Adjuntar imagen» y soltar ficheros en el chat reutilizan `addFiles` del pegado: mismas
+    // El botón «Adjuntar archivo» y soltar ficheros en el chat reutilizan `addFiles` del pegado: mismas
     // validaciones y mismo error. Sin abrir el diálogo nativo (`setInputFiles`) y sin pulsar Enter.
     // Un .exe sintético no tiene ruta en el disco: da error por eso.
     name: 'Prompt: el botón y soltar adjuntan una imagen; un fichero sin ruta y una de más de 5 MiB dan error',
@@ -21076,7 +21235,7 @@ async function typeInPrompt(page, text) {
 }
 
 // Vacia el editor por teclado (Ctrl+A + Backspace): no hay `fill` en un contenteditable.
-// Seccion "Carpetas de confianza" de Configuracion: mete una carpeta en los ajustes, comprueba que aparece como fila,
+// Seccion "Carpetas de confianza" de Ajustes: mete una carpeta en los ajustes, comprueba que aparece como fila,
 // que "Retirar" pide confirmacion en la linea y solo confirmarla la quita, y que "Deshacer" la vuelve a autorizar.
 // Deja los ajustes como estaban.
 async function medirSeccionDeConfianza(page, folder) {
@@ -21247,10 +21406,11 @@ async function medirAtajoDeBandejaReasignado(page) {
   return { ok, detail: JSON.stringify({ ids, deSerie, reasignado, trasLaVieja, saltaConLaNueva }) };
 }
 
-// En Ajustes › Atajos sin cambios: captura en `nueva` la `tecla` que ya usa `otra` (`keys`, forma canónica; `*LabelKey`,
-// la clave del nombre de cada una), cancela la nota del conflicto, la vuelve a provocar y pulsa «Quitársela y usarla aquí».
-// Después pulsa «Restablecer» en la otra con la combinación aún ocupada (avisa) y, tras restablecer la nueva, ya libre.
-async function medirConflictoDeAtajo(page, { nueva, nuevaLabelKey, otra, otraLabelKey, tecla, keys }) {
+// En Ajustes › Atajos de teclado, sin cambios: captura en `nueva` la `tecla` que ya usa `otra` (`*LabelKey`, la clave del nombre de
+// cada una), cancela la nota del conflicto, la vuelve a provocar y pulsa «Quitársela y usarla aquí». Después pulsa
+// «Restablecer» en la otra con la combinación aún ocupada (avisa) y, tras restablecer la nueva, ya libre. Las notas
+// escriben la combinación como la fila de la otra antes de empezar (la del sistema), nunca el formato interno.
+async function medirConflictoDeAtajo(page, { nueva, nuevaLabelKey, otra, otraLabelKey, tecla }) {
   const combinacion = async (id) => ((await page.locator(`[data-keybinding-keys="${id}"]`).innerText()) ?? '').trim();
   const cambiados = () => page.evaluate(() => window.__mageDev.store.getState().settings.keybindingOverrides);
   const esperarCambiados = (n) => page.waitForFunction((total) => window.__mageDev.store.getState().settings.keybindingOverrides.length === total, n, { timeout: CONFIG.actionTimeoutMs }).catch(() => undefined);
@@ -21269,7 +21429,7 @@ async function medirConflictoDeAtajo(page, { nueva, nuevaLabelKey, otra, otraLab
   const antes = { nueva: await combinacion(nueva), otra: await combinacion(otra) };
   await capturar();
   const textoNota = ((await nota.innerText()) ?? '').trim();
-  const notaEsperada = ui('settings.keybindings.conflict', { keys, action: ui(otraLabelKey) });
+  const notaEsperada = ui('settings.keybindings.conflict', { keys: antes.otra, action: ui(otraLabelKey) });
   await cancelarNota();
   const trasCancelar = { cambiados: await cambiados(), nueva: await combinacion(nueva) };
   await capturar();
@@ -21279,7 +21439,7 @@ async function medirConflictoDeAtajo(page, { nueva, nuevaLabelKey, otra, otraLab
   await restablecer(otra).click();
   await nota.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
   const notaOcupada = ((await nota.innerText()) ?? '').trim();
-  const notaOcupadaEsperada = ui('settings.keybindings.conflict', { keys, action: ui(nuevaLabelKey) });
+  const notaOcupadaEsperada = ui('settings.keybindings.conflict', { keys: antes.otra, action: ui(nuevaLabelKey) });
   await cancelarNota();
   const trasAvisar = await cambiados();
   await restablecer(nueva).click();
@@ -21287,7 +21447,8 @@ async function medirConflictoDeAtajo(page, { nueva, nuevaLabelKey, otra, otraLab
   await restablecer(otra).click();
   await esperarCambiados(0);
   const trasRestablecer = { cambiados: await cambiados(), nueva: await combinacion(nueva), otra: await combinacion(otra) };
-  const ok = textoNota.includes(notaEsperada) && trasCancelar.cambiados.length === 0 && trasCancelar.nueva === antes.nueva
+  const ok = antes.otra.length > 0 && textoNota.includes(notaEsperada) && !`${textoNota}${notaOcupada}`.includes('CmdOrCtrl')
+    && trasCancelar.cambiados.length === 0 && trasCancelar.nueva === antes.nueva
     && trasUsarAqui.nueva === antes.otra && trasUsarAqui.otra === ui('settings.keybindings.unbound')
     && trasUsarAqui.cambiados.some((o) => o.actionId === otra && o.keys === null)
     && notaOcupada.includes(notaOcupadaEsperada) && JSON.stringify(trasAvisar) === JSON.stringify(trasUsarAqui.cambiados)
@@ -21714,7 +21875,7 @@ async function focusedTabLabel(page) {
   });
 }
 
-// Abre una seccion de Configuracion por su etiqueta. Extraido porque lo usan cuatro comprobaciones.
+// Abre una seccion de Ajustes por su etiqueta. Extraido porque lo usan cuatro comprobaciones.
 // La ficha de agy abierta (Ajustes › Proveedores y modelos) y, en ella, ningun editor de carpetas del perfil.
 async function measureAgyWithoutProfileLinks(page) {
   await openSection(page, uiRegExp('settings.sections.providers.nav'));
@@ -21914,11 +22075,10 @@ async function startFakeClassifierServer() {
 // La tanda corre sin empaquetar: el enlace de licencias apunta a la rama principal del repositorio.
 const THIRD_PARTY_NOTICES_DEV_URL = 'https://github.com/M4raa/mage/blob/main/THIRD-PARTY-NOTICES.md';
 
-// Abre Configuracion (Ctrl+,) y espera su dialogo. Lo usan las comprobaciones que llegan sin ningun
-// dialogo abierto y necesitan el suyo.
+// Abre Ajustes (Ctrl+,) y espera su dialogo CON su contenido (la seccion pedida pintada), con el tope de pintado
+// lento. Lo usan las comprobaciones que llegan sin ningun dialogo abierto y necesitan el suyo.
 async function openSettingsDialog(page) {
-  await page.keyboard.press('Control+Comma');
-  await page.locator(MODAL).first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+  await openSettingsWithContent(page, { modal: MODAL, timeoutMs: SLOW_PAINT_WAIT_MS });
 }
 
 // Cierra con Escape el dialogo abierto y devuelve cuantos quedan (0 esperado). Espera al DESMONTAJE, no
@@ -22382,6 +22542,30 @@ async function clickContinueIn(page, { sessionId, target, provider }) {
       pestanas: s.tabs.filter((x) => x.resumeSessionId === id || x.id === s.activeTabId).length,
     };
   }, { id: sessionId, answer: CONTINUE_IN_ANSWER });
+}
+
+// Siembra el historial de otro proveedor y mide con `measure(fx)`. Antes de borrar las fixtures cierra las pestañas que se
+// abrieron y devuelve la cuenta activa: medir deja activa una cuenta cuya carpeta se borra al acabar, y si la restauración
+// común no llega a correr, las comprobaciones siguientes heredaban esa cuenta inexistente.
+async function withProviderHistoryFixtures(page, userDataDir, measure) {
+  const fx = seedProviderHistory({ userDataDir, repoRoot });
+  const previo = await page.evaluate(() => {
+    const s = window.__mageDev.store.getState();
+    return { cuenta: s.activeAccountId, pestanas: s.tabs.map((t) => t.id) };
+  });
+  try {
+    return await measure(fx);
+  } finally {
+    try {
+      await page.evaluate(async ({ cuenta, pestanas }) => {
+        const store = window.__mageDev.store;
+        for (const tab of store.getState().tabs) if (!pestanas.includes(tab.id)) await store.getState().closeTab(tab.id);
+        if (cuenta !== null) store.getState().setActiveAccount(cuenta);
+      }, previo);
+    } finally {
+      fx.cleanup();
+    }
+  }
 }
 
 // Cuenta de otro proveedor → su historial en la barra lateral → reabrir una conversación → su transcripción hidratada.
@@ -23120,24 +23304,46 @@ async function waitChatSearchCounter(page, tabId, texto) {
 }
 
 // La coincidencia actual de Ctrl+F, resaltada, dentro de la vista del hilo de `tabId`: `true`, o qué hay para el informe.
+// Saltar a una coincidencia lejana monta la ventana de filas a su alrededor y la trae a la vista: con carga pasa de 10 s.
 function waitCurrentSearchHitVisible(page, tabId) {
-  return page.waitForFunction((tabId) => {
-    const ranges = [...(CSS.highlights.get('mg-chat-search-current') ?? [])];
-    const scroller = document.querySelector(`[data-pane-tab-id="${tabId}"] [data-chat-scroller]`);
-    if (ranges.length !== 1 || scroller === null) return false;
-    const r = ranges[0].getBoundingClientRect();
-    const s = scroller.getBoundingClientRect();
-    return r.height > 0 && r.top >= s.top && r.bottom <= s.bottom;
-  }, tabId, { timeout: CONFIG.actionTimeoutMs }).then(() => true, () => page.evaluate((tabId) => {
-    // Sin la actual a la vista: qué hay, para el informe.
-    const scroller = document.querySelector(`[data-pane-tab-id="${tabId}"] [data-chat-scroller]`);
-    const ranges = [...(CSS.highlights.get('mg-chat-search-current') ?? [])];
-    const s = scroller?.getBoundingClientRect();
-    const r = ranges[0]?.getBoundingClientRect();
-    const filas = [...(scroller?.querySelectorAll('[data-chat-row]') ?? [])].map((el) => el.dataset.rowKey);
-    return { rangos: ranges.length, rango: r === undefined ? null : [Math.round(r.top), Math.round(r.bottom)], vista: s === undefined ? null : [Math.round(s.top), Math.round(s.bottom)],
-      scrollTop: scroller?.scrollTop, alto: scroller?.scrollHeight, ventana: scroller?.closest('[data-chat-rows]')?.dataset.chatRows, primera: filas[0], ultima: filas.at(-1) };
-  }, tabId));
+  return page.waitForFunction(currentSearchHitInView, tabId, { timeout: SLOW_PAINT_WAIT_MS }).then(() => true, () => page.evaluate(currentSearchHitDetail, tabId));
+}
+
+// Ralentización de la CPU del renderer con la que se reproducía la coincidencia perdida al abrir la conversación grande.
+const SLOW_RENDERER_CPU_RATE = 2;
+// Cuánto tiene que seguir a la vista la coincidencia, sin tocar el hilo, después de llegar a ella.
+const SEARCH_HIT_HOLD_MS = 2_000;
+
+// Ya a la vista, la coincidencia actual SIGUE resaltada y dentro de la vista durante `holdMs`, fotograma a fotograma:
+// `true`, o el primer momento en que no, con lo que había (para el informe).
+async function holdCurrentSearchHitVisible(page, tabId, holdMs) {
+  const t0 = Date.now();
+  while (Date.now() - t0 < holdMs) {
+    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(resolve)));
+    if (!(await page.evaluate(currentSearchHitInView, tabId))) return { ms: Date.now() - t0, ...(await page.evaluate(currentSearchHitDetail, tabId)) };
+  }
+  return true;
+}
+
+// En la página: la coincidencia actual de Ctrl+F del hilo de `tabId`, resaltada y dentro de su vista.
+function currentSearchHitInView(tabId) {
+  const ranges = [...(CSS.highlights.get('mg-chat-search-current') ?? [])];
+  const scroller = document.querySelector(`[data-pane-tab-id="${tabId}"] [data-chat-scroller]`);
+  if (ranges.length !== 1 || scroller === null) return false;
+  const r = ranges[0].getBoundingClientRect();
+  const s = scroller.getBoundingClientRect();
+  return r.height > 0 && r.top >= s.top && r.bottom <= s.bottom;
+}
+
+// En la página: sin la actual a la vista, qué hay (para el informe).
+function currentSearchHitDetail(tabId) {
+  const scroller = document.querySelector(`[data-pane-tab-id="${tabId}"] [data-chat-scroller]`);
+  const ranges = [...(CSS.highlights.get('mg-chat-search-current') ?? [])];
+  const s = scroller?.getBoundingClientRect();
+  const r = ranges[0]?.getBoundingClientRect();
+  const filas = [...(scroller?.querySelectorAll('[data-chat-row]') ?? [])].map((el) => el.dataset.rowKey);
+  return { rangos: ranges.length, rango: r === undefined ? null : [Math.round(r.top), Math.round(r.bottom)], vista: s === undefined ? null : [Math.round(s.top), Math.round(s.bottom)],
+    scrollTop: scroller?.scrollTop, alto: scroller?.scrollHeight, ventana: scroller?.closest('[data-chat-rows]')?.dataset.chatRows, primera: filas[0], ultima: filas.at(-1) };
 }
 
 // La conversación grande sintética escrita en la cuenta del HOME de prueba y sembrada como única fila del historial del
@@ -23178,8 +23384,8 @@ async function withLargeConversationInSidebar(page, fn) {
 
 // Busca `termino` en el lateral, pulsa la fila de `sessionId` (que entra por el contenido, con su trozo) y mide: la pestaña
 // de la conversación queda activa con su Ctrl+F abierto en el término, en la primera de `total` coincidencias, resaltada y a
-// la vista. Cierra la búsqueda al acabar.
-async function openContentResultAtMatch(page, { sessionId, termino, total }) {
+// la vista; con `holdMs`, además, que sigue así ese tiempo sin tocar el hilo. Cierra la búsqueda al acabar.
+async function openContentResultAtMatch(page, { sessionId, termino, total, holdMs = 0 }) {
   const fila = page.locator(`[data-chat-sidebar] [data-history-session="${sessionId}"]`);
   await page.locator('[data-chat-sidebar] [data-sidebar-search]').fill(termino);
   await fila.locator('[data-content-snippet]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
@@ -23196,45 +23402,90 @@ async function openContentResultAtMatch(page, { sessionId, termino, total }) {
   const contador = ui('chat.search.counter', { current: 1, total });
   medido.contador = await waitChatSearchCounter(page, tabId, contador).then(() => contador, () => page.locator(`[data-pane-tab-id="${tabId}"] [data-chat-search-counter]`).textContent());
   medido.actualVisible = await waitCurrentSearchHitVisible(page, tabId);
+  if (holdMs > 0 && medido.actualVisible === true) medido.sigueVisible = await holdCurrentSearchHitVisible(page, tabId, holdMs);
   await campo.press('Escape');
   await page.locator(`[data-pane-tab-id="${tabId}"] [data-chat-search]`).waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
-  medido.ok = medido.termino === termino && medido.pestana.activa && medido.pestana.conversacion === sessionId && medido.contador === contador && medido.actualVisible === true;
+  const sigue = holdMs === 0 || medido.sigueVisible === true;
+  medido.ok = medido.termino === termino && medido.pestana.activa && medido.pestana.conversacion === sessionId && medido.contador === contador && medido.actualVisible === true && sigue;
   return medido;
 }
 
 // Lo que solo dice la respuesta de la conversación sembrada (`CONTINUE_IN_ANSWER`), no su título.
 const CONTENT_PASS_TERM = 'respuesta vg-continuar';
 
-// Fija el proyecto `projectId` con el clic derecho en su cabecera y mide: antes no era el primero; después es el primero,
-// lleva la chincheta y está en los ajustes del disco.
+// Fija el proyecto `projectId` con el clic derecho en su cabecera y mide sobre el orden de TODO el lateral: antes no era el
+// primero; después es el primero, lleva la chincheta y está en los ajustes del disco. El lateral pagina y enseña la página
+// de la pestaña activa: el primer proyecto pintado no es el primero de la lista si los anteriores caen en otra página.
 async function pinProjectFromSidebar(page, projectId) {
-  const primero = () => page.evaluate(() => document.querySelector('[data-sidebar-group="project"]')?.getAttribute('data-chat-project') ?? null);
   const enDisco = async () => (await page.evaluate(async () => (await window.mage.loadSettings()).pinnedProjects)).includes(projectId);
   const cabecera = page.locator(`[data-project-key="p:${projectId}"]`);
   await cabecera.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
   // Precondición, afirmada antes de actuar: el proyecto aún no es el primero, o fijarlo no demostraría que sube. Se espera
   // al lateral ya repintado (con el buscador recién vaciado aún puede esconder los proyectos sin coincidencias); si no
   // llega, no se fija nada.
-  const precondicion = await page
-    .waitForFunction((id) => {
-      const primeroPintado = document.querySelector('[data-sidebar-group="project"]')?.getAttribute('data-chat-project') ?? null;
-      return primeroPintado !== null && primeroPintado !== id;
-    }, projectId, { timeout: CONFIG.actionTimeoutMs })
-    .then(() => true, () => false);
-  const medido = { antes: await primero(), precondicion };
-  if (!precondicion) return { ...medido, ok: false };
+  const lateral = await page.evaluate(sidebarPagingState);
+  const noEsElPrimero = (orden) => orden.length > 1 && orden[0] !== projectId;
+  const antes = await waitSidebarMeasure(page, () => sidebarProjectOrder(page), noEsElPrimero);
+  const medido = { lateral, antes, precondicion: noEsElPrimero(antes) };
+  await showActiveTabSidebarPage(page);
+  if (!medido.precondicion) return { ...medido, ok: false };
   await cabecera.click({ button: 'right' });
   await page.locator('[data-project-menu="pin"]').click();
-  await page.waitForFunction((id) => document.querySelector('[data-sidebar-group="project"]')?.getAttribute('data-chat-project') === id, projectId, { timeout: CONFIG.actionTimeoutMs });
-  medido.despues = await primero();
+  medido.despues = await waitSidebarMeasure(page, () => sidebarProjectOrder(page), (orden) => orden[0] === projectId);
+  await showActiveTabSidebarPage(page);
   medido.chincheta = await page.locator(`[data-chat-project="${projectId}"] [data-project-pinned]`).count();
   medido.enDisco = await enDisco();
   for (let intento = 0; intento < 10 && !medido.enDisco; intento += 1) {
     await page.waitForTimeout(CONFIG.settleMs);
     medido.enDisco = await enDisco();
   }
-  medido.ok = medido.antes !== projectId && medido.despues === projectId && medido.chincheta === 1 && medido.enDisco;
+  medido.ok = medido.antes.length > 1 && medido.antes[0] !== projectId && medido.despues[0] === projectId && medido.chincheta === 1 && medido.enDisco;
   return medido;
+}
+
+// Proyectos de todo el lateral en orden, recorriendo sus páginas (la cabecera de un bloque partido entre dos cuenta una vez).
+async function sidebarProjectOrder(page) {
+  const porPagina = await recorrerPaginasDelLateral(page, () => [...document.querySelectorAll('[data-chat-sidebar] [data-sidebar-group="project"]')].map((g) => g.getAttribute('data-chat-project')));
+  return [...new Set(porPagina.flat())];
+}
+
+// Vuelve a la página del lateral que pinta la fila de la pestaña activa (la que enseña el lateral por sí solo).
+async function showActiveTabSidebarPage(page) {
+  const activa = await page.evaluate(() => window.__mageDev.store.getState().activeTabId);
+  return showSidebarPageWith(page, `[data-sidebar-tab="${activa}"]`);
+}
+
+// Pasa a la página del lateral que pinta `selector` (primero hacia atrás, luego hacia delante); dice si lo encontró.
+async function showSidebarPageWith(page, selector) {
+  const pintado = () => page.evaluate((s) => document.querySelector(`[data-chat-sidebar] ${s}`) !== null, selector);
+  for (const cual of ['previous', 'next']) {
+    while (!(await pintado()) && (await page.locator(`[data-chat-sidebar] [data-pager="${cual}"]:not([disabled])`).count()) > 0) await pasarPaginaDelLateral(page, cual);
+  }
+  return pintado();
+}
+
+// Repite `medir` (que puede recorrer el lateral) hasta que `cumple` acepte la medida o se agote el tope de las acciones;
+// devuelve la última medida, para el informe.
+async function waitSidebarMeasure(page, medir, cumple) {
+  const plazo = Date.now() + CONFIG.actionTimeoutMs;
+  let medida = await medir();
+  while (!cumple(medida) && Date.now() < plazo) {
+    await page.waitForTimeout(CONFIG.settleMs);
+    medida = await medir();
+  }
+  return medida;
+}
+
+// Página del lateral, búsqueda escrita y proyectos pintados en la página, en orden. Se evalúa en la página.
+function sidebarPagingState() {
+  const lateral = document.querySelector('[data-chat-sidebar]');
+  return {
+    pagina: lateral?.querySelector('[data-pager-position]')?.getAttribute('data-pager-position') ?? '1/1',
+    busqueda: lateral?.querySelector('[data-sidebar-search]')?.value ?? null,
+    proyectos: [...(lateral?.querySelectorAll('[data-sidebar-group="project"]') ?? [])].map((g) => g.getAttribute('data-chat-project')),
+    enfocado: lateral?.querySelector('[data-quick-project][aria-pressed="true"]')?.getAttribute('data-quick-project') ?? null,
+    bloques: [...(lateral?.querySelectorAll('[data-sidebar-group]') ?? [])].map((g) => g.getAttribute('data-sidebar-group')),
+  };
 }
 
 // Grupo del lateral de la pestaña activa («pinned», «project:<id>»…), o null si su fila no está pintada. Se evalúa en la
@@ -23344,7 +23595,7 @@ async function measureLargeConversationOpen(page, { tabId, sessionId }) {
     dev.store.setState((s) => ({ tabs: s.tabs.map((t) => (t.id === tabId ? { ...t, resumeSessionId: sessionId } : t)), blocksByChat: { ...s.blocksByChat, [tabId]: [] } }));
     requestAnimationFrame(tick);
   }, { tabId, sessionId, ultima });
-  await waitLargeConversation(page, 'primer pintado', tabId, () => window.__vgLargeOpen.pintado !== null, undefined, CONFIG.actionTimeoutMs * 3);
+  await waitLargeConversation(page, 'primer pintado', tabId, () => window.__vgLargeOpen.pintado !== null, undefined, SLOW_PAINT_WAIT_MS);
   const enPintado = await page.evaluate((tabId) => {
     const m = window.__vgLargeOpen;
     const ms = (t) => (t === null ? null : Math.round(t - m.t0));
@@ -25413,7 +25664,7 @@ async function coverBrowserHostWithDiv(page) {
   });
 }
 
-// Con /a cargada: un `div` encima congela la página y al quitarlo vuelve; Configuración igual (se cierra con Escape y se
+// Con /a cargada: un `div` encima congela la página y al quitarlo vuelve; Ajustes igual (se cierra con Escape y se
 // espera a su desmontaje); y sin nada encima no hay captura. `frozenAfterMs`: lo que tardó en llegar con el `div`.
 async function measureBrowserCoverFreeze(page, sessionId, pages) {
   const address = page.locator('[data-browser-address]');
@@ -25979,7 +26230,7 @@ async function removeRuleWithConfirm(page, lista, fichero) {
   return { quitadaTrasConfirmar: texto !== null && !allow.includes(VG_NEW_RULE), hermanasIntactas: allow.length === SEEDED_COMMON_RULES.permissions.allow.length };
 }
 
-// «Revocar» en Ajustes › Permisos y hooks › Programas emparejados: el botón abre la confirmación en la línea y solo
+// «Revocar» en Ajustes › Hooks y permisos › Programas emparejados: el botón abre la confirmación en la línea y solo
 // confirmarla revoca. Abre y cierra su diálogo. Devuelve cuántas conexiones se cortaron.
 async function revokeInSettings(page, clientId, sockets) {
   const closed = sockets.map((socket) => new Promise((resolve) => socket.once('close', resolve)));
@@ -26200,7 +26451,7 @@ function hostTabPassed(m) {
 }
 
 // Pestaña de agy contra el servidor ACP falso: el turno `[perm]` pide permiso por la tarjeta; «Siempre» (con su aviso)
-// guarda la línea en los «Comandos de agy» y el turno acaba. Un segundo `[perm]` en el mismo proceso no saca tarjeta, y
+// guarda la línea en las reglas de agy y el turno acaba. Un segundo `[perm]` en el mismo proceso no saca tarjeta, y
 // tampoco el de una pestaña nueva (otro proceso de agy, que lee las reglas guardadas). Al acabar quita la regla.
 async function measureAgyAcpPermission(instance, { agyHome, runDir, profile }) {
   const { page } = instance;
@@ -26233,8 +26484,13 @@ async function measureAgyAcpPermission(instance, { agyHome, runDir, profile }) {
   const otroProceso = await agyTurnBlocks(page, otraId);
   await page.evaluate((id) => window.__mageDev.store.getState().closeTab(id), otraId);
   await page.evaluate((command) => window.__mageDev.store.getState().setAgyCommandVerdict(command, null), AGY_ACP_COMMAND);
-  const avisoEsperado = await page.evaluate((rule) => window.__mageDev.t('i3.permission.alwaysWarningAgy', { rule }), AGY_ACP_COMMAND);
+  const avisoEsperado = await page.evaluate(({ rule, section }) => window.__mageDev.t('i3.permission.alwaysWarningAgy', { rule, section }), { rule: AGY_ACP_COMMAND, section: hooksPermissionsRoute() });
   return { ...botones, avisoAgy: textoAviso === avisoEsperado, guardado, enLaVentana, primero, mismoProceso, otroProceso };
+}
+
+// La ruta que el aviso de «Siempre» da para las reglas de Mage: «Ajustes › Hooks y permisos», con las etiquetas del catálogo.
+function hooksPermissionsRoute() {
+  return `${ui('settings.dialog.title')} › ${ui('settings.sections.hooksPermissions.nav')}`;
 }
 
 const AGY_ACP_MODEL = 'gemini-3.8-flash-low';
@@ -26332,7 +26588,7 @@ function agyAcpPermissionPassed(m) {
 const CODEX_FAKE_COMMAND = 'echo mage-host-tab';
 
 // Pestaña de Codex contra el app-server falso: el primer turno pide permiso por la tarjeta y «Siempre» (con su aviso) guarda
-// la regla en la cuenta; el segundo no saca tarjeta; Ajustes › Permisos › Codex enseña la regla y quitarla desde ahí hace
+// la regla en la cuenta; el segundo no saca tarjeta; Ajustes › Hooks y permisos › Codex enseña la regla y quitarla desde ahí hace
 // que el tercero, en la misma pestaña, vuelva a preguntar (se deniega). Al acabar no queda ninguna regla.
 async function measureCodexAlways(instance, { codexHome, runDir, profile }) {
   const { page } = instance;
@@ -26343,8 +26599,7 @@ async function measureCodexAlways(instance, { codexHome, runDir, profile }) {
     return window.__mageDev.store.getState().activeTabId;
   }, { accountId: codexHome, folder: cwd, model: HOST_TAB_MODEL });
   const primero = await sendCodexTurn(page, tabId);
-  const card = page.locator('[data-permission-card="pending"]').first();
-  await card.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs * 3 });
+  const card = await waitForCodexCard(page, tabId);
   const botones = await card.evaluate(measureCodexPermissionButtons, CODEX_FAKE_COMMAND);
   await page.screenshot({ path: path.join(runDir, 'codex-siempre-tarjeta.png') });
   const textoAviso = await confirmAlwaysOnCard(card, ui('i3.permission.allowAlwaysAria', { rule: CODEX_FAKE_COMMAND }));
@@ -26354,14 +26609,13 @@ async function measureCodexAlways(instance, { codexHome, runDir, profile }) {
   const enDisco = await waitForFile(ajustes, (t) => cuentas(t).length > 0);
   const tab = await page.evaluate((id) => window.__mageDev.store.getState().tabs.find((t) => t.id === id) ?? null, tabId);
   const enLaVentana = await page.evaluate(({ cuenta, command }) => (window.__mageDev.store.getState().settings.codexAlwaysRules[cuenta]?.allow ?? []).includes(command), { cuenta: codexHome, command: CODEX_FAKE_COMMAND });
-  const avisoEsperado = await page.evaluate(({ rule, account }) => window.__mageDev.t('i3.permission.alwaysWarningCodex', { rule, account }), { rule: CODEX_FAKE_COMMAND, account: tab?.accountAlias ?? '' });
+  const avisoEsperado = await page.evaluate(({ rule, account, section }) => window.__mageDev.t('i3.permission.alwaysWarningCodex', { rule, account, section }), { rule: CODEX_FAKE_COMMAND, account: tab?.accountAlias ?? '', section: hooksPermissionsRoute() });
   const tras1 = await codexTurnBlocks(page, tabId);
   await (await sendCodexTurn(page, tabId)).terminado();
   const tras2 = await codexTurnBlocks(page, tabId);
   const enAjustes = await removeCodexRuleInSettings(page, { ajustes, runDir });
   const tercero = await sendCodexTurn(page, tabId);
-  const otraTarjeta = page.locator('[data-permission-card="pending"]').first();
-  await otraTarjeta.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs * 3 });
+  const otraTarjeta = await waitForCodexCard(page, tabId);
   await otraTarjeta.getByRole('button', { name: ui('chat.permission.denyAria'), exact: true }).click();
   await tercero.terminado();
   const tras3 = await codexTurnBlocks(page, tabId);
@@ -26392,8 +26646,21 @@ async function sendCodexTurn(page, tabId) {
     const s = window.__mageDev.store.getState();
     const usuarios = (s.blocksByChat[id] ?? []).filter((b) => b.kind === 'user').length;
     return usuarios > previos && s.statusByChat[id] === 'idle' && (s.pendingByChat[id] ?? []).length === 0;
-  }, { id: tabId, previos: antes }, { timeout: CONFIG.actionTimeoutMs * 3 });
+  }, { id: tabId, previos: antes }, { timeout: SLOW_PAINT_WAIT_MS });
   return { terminado };
+}
+
+// La tarjeta pendiente de la pestaña. Si no llega, el error lleva el estado de la pestaña: sin él, el informe solo dice
+// «Timeout» y no distingue una sesión que no arrancó de una petición que no se pintó.
+async function waitForCodexCard(page, tabId) {
+  const card = page.locator('[data-permission-card="pending"]').first();
+  try {
+    await card.waitFor({ state: 'visible', timeout: SLOW_PAINT_WAIT_MS });
+  } catch (error) {
+    const estado = await describeAgyTab(page, tabId).catch((stateError) => ({ estadoIlegible: stateError.message }));
+    throw new Error(`sin tarjeta de permiso en ${SLOW_PAINT_WAIT_MS} ms; pestaña: ${JSON.stringify(estado)}`, { cause: error });
+  }
+  return card;
 }
 
 // Tarjetas de permiso de la pestaña (su estado) y errores.
@@ -26404,14 +26671,15 @@ function codexTurnBlocks(page, tabId) {
   }, tabId);
 }
 
-// Ajustes › Permisos › Codex: la fila de la regla (comando exacto) y quitarla desde su formulario, con su confirmación.
+// Ajustes › Hooks y permisos › Codex: la fila de la regla (comando exacto) y quitarla desde su formulario, con su confirmación.
 // Deja Ajustes cerrado, como lo encontró.
 async function removeCodexRuleInSettings(page, { ajustes, runDir }) {
+  const seccion = new RegExp(ui('settings.sections.hooksPermissions.nav'));
   await openSettingsDialog(page);
-  await openSection(page, new RegExp(ui('settings.sections.hooksPermissions.nav')));
+  await openSection(page, seccion);
   const lista = page.locator('[data-provider-group="rules:codex"] [data-record-list="codex-rules"]');
   const fila = lista.locator(`[data-codex-rule="${cssAttr(CODEX_FAKE_COMMAND)}"]`);
-  await fila.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+  await fila.waitFor({ state: 'visible', timeout: SLOW_PAINT_WAIT_MS });
   const filaTexto = (await fila.innerText()).replace(/\s+/g, ' ').trim();
   await fila.scrollIntoViewIfNeeded();
   await page.screenshot({ path: path.join(runDir, 'codex-siempre-ajustes.png') });
@@ -26606,7 +26874,7 @@ async function answerAgyRealAlways(page, rule) {
   return texto;
 }
 
-// «Siempre» en una herramienta MCP que pregunta: la regla va a los «Comandos de agy», la segunda vez no pregunta y en
+// «Siempre» en una herramienta MCP que pregunta: la regla va a las reglas de agy, la segunda vez no pregunta y en
 // una pestaña nueva (otro proceso de agy) tampoco.
 async function measureAgyRealMcpAlways(instance, { agyHome, runDir, profile }) {
   const { page } = instance;
@@ -26624,7 +26892,7 @@ async function measureAgyRealMcpAlways(instance, { agyHome, runDir, profile }) {
   const otra = await openAgyRealTab(page, agyHome);
   const relanzado = await runAgyRealTurn(page, otra.tabId, AGY_REAL_MCP_ALWAYS_PROMPT, usado);
   await page.evaluate((id) => window.__mageDev.store.getState().closeTab(id), otra.tabId);
-  const avisoEsperado = ui('i3.permission.alwaysWarningAgyMcp', { rule: AGY_REAL_MCP_ALWAYS_RULE });
+  const avisoEsperado = ui('i3.permission.alwaysWarningAgyMcp', { rule: AGY_REAL_MCP_ALWAYS_RULE, section: hooksPermissionsRoute() });
   const ok = [primero, segundo, relanzado].every((t) => t.aTiempo && t.errores.length === 0) && primero.tarjetas.length === 1
     && aviso === avisoEsperado && guardada && segundo.tarjetas.length === 0 && relanzado.tarjetas.length === 0;
   const resumen = (t) => ({ aTiempo: t.aTiempo, tarjetas: t.tarjetas.length, herramientas: t.herramientas, errores: t.errores, texto: t.texto });
@@ -26737,7 +27005,7 @@ async function pressAgyRealStop({ id, selector }) {
 const AGY_REAL_COMMAND_WORD = 'vg-310-cmd';
 
 // La tarjeta de un comando: «Permitir» (esta vez) en el primer turno; el segundo vuelve a preguntar y se contesta con
-// «Siempre», que guarda la línea exacta en los «Comandos de agy».
+// «Siempre», que guarda la línea exacta en las reglas de agy.
 async function measureAgyRealCommandPermission(instance, { agyHome, runDir, profile }) {
   const { page } = instance;
   await refreshAccountsUntil(page, agyHome);
@@ -26759,7 +27027,7 @@ async function measureAgyRealCommandPermission(instance, { agyHome, runDir, prof
   const ofreceSiempre = (t) => t.tarjetas.length === 1 && t.tarjetas[0].alcances.includes('always');
   const salidas = (t) => t.herramientas.filter((h) => (h.salida ?? '').includes(AGY_REAL_COMMAND_WORD)).length;
   const ok = [unaVez, siempre].every((t) => t.aTiempo && t.errores.length === 0 && ofreceSiempre(t)) && salidas(siempre) === 2
-    && aviso === ui('i3.permission.alwaysWarningAgy', { rule: regla }) && guardada;
+    && aviso === ui('i3.permission.alwaysWarningAgy', { rule: regla, section: hooksPermissionsRoute() }) && guardada;
   return { ok, regla, aviso, guardada, unaVez: agyRealSummary(unaVez), siempre: agyRealSummary(siempre) };
 }
 
@@ -27170,8 +27438,8 @@ function launchApp(userDataDir, extraEnv = {}) {
     env: {
       ...process.env,
       MAGE_SKIP_MODEL_PROBE: '1',
-      // La biblioteca instala en una cuenta de Claude de PRUEBA dentro del perfil aislado, nunca en una real (el harness no
-      // aísla el HOME). Solo la lee una app sin empaquetar.
+      // La biblioteca instala en una cuenta de Claude de PRUEBA dentro del perfil aislado, nunca en una real, tampoco con
+      // `--turn=real`. Solo la lee una app sin empaquetar.
       MAGE_TEST_LIBRARY_CLAUDE_DIR: path.join(userDataDir, 'library-fixture', '.claude-vglib'),
       // Igual para Codex: instalar una skill copia ficheros bajo su CODEX_HOME de prueba; no se lanza ningún CLI.
       MAGE_TEST_LIBRARY_CODEX_DIR: path.join(userDataDir, 'library-fixture', LIBRARY_CODEX_FIXTURE_ACCOUNT_SUFFIX),
@@ -27185,6 +27453,7 @@ function launchApp(userDataDir, extraEnv = {}) {
       // Los bloqueos de conversación van a la carpeta de la tanda, nunca a la real del usuario.
       [HARNESS_LOCKS_ENV]: HARNESS_LOCKS_DIR,
       ...(FOREGROUND ? {} : { MAGE_TEST_BACKGROUND: '1' }),
+      ...(PRODUCTION_BRAND ? { MAGE_TEST_PRODUCTION_BRAND: '1' } : {}),
       // --bench: la casa temporal, sin credenciales del usuario.
       ...extraEnv,
     },
@@ -27347,6 +27616,13 @@ async function main() {
   // --design-shots: tres carpetas de proyecto de verdad dentro del perfil, de confianza (sin ella el diálogo tapa la captura).
   const designProjects = DESIGN_SHOTS === null ? null : seedDesignProjects(path.join(userDataDir, 'design-projects'));
   if (designProjects !== null) initDesignRepos(designProjects, runGitForDesign);
+  // --design-shots: los CLI sintéticos y git sin subir del perfil al repositorio de Mage (la carpeta temporal de una
+  // conversación nueva cuelga del perfil y enseñaría la rama y el diff del repositorio).
+  const designEnv = DESIGN_SHOTS === null ? {} : { ...seedDesignBinaries(HARNESS_HOME, process.platform), GIT_CEILING_DIRECTORIES: userDataDir };
+  if (DESIGN_SHOTS !== null) {
+    seedDesignPlugins(HARNESS_HOME);
+    seedDesignProviderAccounts({ userDataDir, home: HARNESS_HOME });
+  }
   // La conversacion larga del runtime propio que `--perf-baseline` abre desde el historial (en produccion no hay puente).
   // Su carpeta se siembra de confianza en ESTE perfil: sin eso, TrustFolderDialog tapa la medicion en `--prod`.
   const perfCwd = process.argv.includes('--perf-baseline') ? path.join(userDataDir, 'vg-t3-cwd') : null;
@@ -27361,10 +27637,10 @@ async function main() {
   const perfHistory = PERF_REVIEW ? seedPerfHistory(path.join(HARNESS_HOME, '.claude'), { nowMs: Date.now() }) : null;
   if (perfHistory !== null) seedPerfConversationIndex(path.join(userDataDir, 'conversation-index.json'), path.join(HARNESS_HOME, '.claude'), perfHistory.files);
   const spawnAtMs = Date.now();
-  const { child, log } = launchApp(userDataDir);
+  const { child, log } = launchApp(userDataDir, designEnv);
   let browser = null;
   const results = [];
-  // Alias de las cuentas reales del perfil; enmascaran los detalles antes de que lleguen al informe.
+  // Alias de las cuentas del HOME de la tanda (reales solo con `--turn=real`); enmascaran los detalles antes de que lleguen al informe.
   let accountAliases = [];
   const consoleErrors = [];
 
@@ -27407,7 +27683,7 @@ async function main() {
     }
     // --design-shots: SOLO capturas de diseño; no corre ninguna comprobación ni envía turnos.
     if (DESIGN_SHOTS !== null) {
-      const rows = await runDesignShots(page, { numbers: DESIGN_SHOTS, outDir: path.join(CONFIG.outDir, 'design-shots'), projects: designProjects, home: HARNESS_HOME, log: console.log, deps: { openRuntimeTab, startFakeOpenAiServer, userDataDir } });
+      const rows = await runDesignShots(page, { numbers: DESIGN_SHOTS, outDir: path.join(CONFIG.outDir, 'design-shots'), projects: designProjects, home: HARNESS_HOME, productionBrand: PRODUCTION_BRAND, log: console.log, deps: { openRuntimeTab, startFakeOpenAiServer, userDataDir } });
       for (const row of rows) results.push({ name: `Captura ${String(row.number).padStart(2, '0')}`, ok: row.ok, detail: redactUserData(row.note ?? (row.file === null ? '' : path.basename(row.file)), accountAliases) });
       console.log(`[verify:gui] design-shots: ${rows.filter((row) => row.ok).length}/${rows.length} capturas en ${path.join(CONFIG.outDir, 'design-shots')}`);
       return;

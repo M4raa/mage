@@ -40,7 +40,7 @@ export function AccountSwitcher({ orientation }: { readonly orientation: 'horizo
       role="group"
       aria-label={t('accounts.switcher.groupAria')}
     >
-      {/* «Nueva cuenta» va a la izquierda de las cuentas. No lleva `aria-pressed` a propósito: no es una cuenta
+      {/* «Añadir cuenta» va a la izquierda de las cuentas. No lleva `aria-pressed` a propósito: no es una cuenta
           seleccionable, y la comprobación de GUI cuenta las cuentas por ese atributo. */}
       <button
         onClick={openAddAccount}

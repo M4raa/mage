@@ -3,10 +3,10 @@ import type { KeybindingOverride } from '@shared/settings';
 import { useT } from '../../../i18n/uiLanguage';
 import { KEYBINDING_ACTIONS, type KeybindingAction } from '../../keybindings/actionCatalog';
 import { findConflict } from '../../keybindings/conflicts';
-import { comboFromEvent, displayKeyCombo, formatKeyCombo, parseKeyCombo } from '../../keybindings/keyParser';
+import { comboFromEvent, displayKeyCombo, displayKeyText, formatKeyCombo, parseKeyCombo } from '../../keybindings/keyParser';
 import { isMacPlatform } from '../../keybindings/platform';
 import { useWorkbenchStore } from '../../workbenchStore';
-import { countChanged, effectiveKeysOf, filterKeybindings, isChanged, resetConflictOf, type KeybindingFilter } from './keybindingsModel';
+import { conflictNoteValues, countChanged, effectiveKeysOf, filterKeybindings, isChanged, resetConflictOf, type KeybindingFilter, type KeyConflict } from './keybindingsModel';
 import { BUTTON_CLASS, GHOST_BUTTON_CLASS, Note, PRIMARY_BUTTON_CLASS, SettingsGroup, SettingsPage } from './SettingsKit';
 
 type SetOverride = (actionId: string, keys: string | null) => void;
@@ -27,10 +27,7 @@ export function KeybindingsSection(): React.JSX.Element {
   const resetAll = useWorkbenchStore((s) => s.resetAllKeybindings);
   const [filter, setFilter] = useState<KeybindingFilter>({ query: '', onlyChanged: false });
   const isMac = isMacPlatform();
-  const display = (keys: string): string => {
-    const parsed = parseKeyCombo(keys);
-    return parsed === null ? keys : displayKeyCombo(parsed, isMac);
-  };
+  const display = (keys: string): string => displayKeyText(keys, isMac);
   const visible = filterKeybindings(KEYBINDING_ACTIONS, overrides, filter, display);
   // Set conserva el orden de PRIMERA aparición: agrupa sin reordenar las categorías.
   const categories = Array.from(new Set(visible.map((a) => a.category)));
@@ -108,7 +105,7 @@ interface RowProps {
 
 interface KeyCapture {
   readonly capturing: boolean;
-  readonly conflict: { readonly keys: string; readonly otherActionId: string } | null;
+  readonly conflict: KeyConflict | null;
   readonly start: () => void;
   readonly cancel: () => void;
   readonly onKeyDown: (e: React.KeyboardEvent<HTMLButtonElement>) => void;
@@ -189,7 +186,7 @@ function KeybindingRow(props: RowProps): React.JSX.Element {
           {capture.capturing ? t('settings.keybindings.capturing') : <KeysChip parsed={parsed} isMac={isMac} />}
         </button>
       </div>
-      {capture.conflict !== null && <ConflictNote conflict={capture.conflict} capture={capture} />}
+      {capture.conflict !== null && <ConflictNote conflict={capture.conflict} capture={capture} isMac={isMac} />}
     </>
   );
 }
@@ -212,9 +209,8 @@ function KeysChip({ parsed, isMac }: { readonly parsed: ReturnType<typeof parseK
   return <span className={KEYS_CHIP_CLASS}>{displayKeyCombo(parsed, isMac)}</span>;
 }
 
-function ConflictNote({ conflict, capture }: { readonly conflict: NonNullable<KeyCapture['conflict']>; readonly capture: KeyCapture }): React.JSX.Element {
+function ConflictNote({ conflict, capture, isMac }: { readonly conflict: KeyConflict; readonly capture: KeyCapture; readonly isMac: boolean }): React.JSX.Element {
   const t = useT();
-  const other = KEYBINDING_ACTIONS.find((a) => a.id === conflict.otherActionId)?.label ?? conflict.otherActionId;
   return (
     <div role="alert" className="py-[6px]">
       <Note
@@ -230,7 +226,7 @@ function ConflictNote({ conflict, capture }: { readonly conflict: NonNullable<Ke
           </>
         }
       >
-        {t('settings.keybindings.conflict', { keys: conflict.keys, action: other })}
+        {t('settings.keybindings.conflict', conflictNoteValues(conflict, KEYBINDING_ACTIONS, isMac))}
       </Note>
     </div>
   );

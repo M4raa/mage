@@ -1323,7 +1323,7 @@ export interface MageApi {
   fetchThemes(params: FetchThemeParams): Promise<readonly FetchedVscodeTheme[]>;
 
   // --- Config compartida entre cuentas --------------------------------------------------------
-  // Texto crudo, avisos y nombres de servidor comunes; se relee cada vez que se abre Configuración o el Inspector.
+  // Texto crudo, avisos y nombres de servidor comunes; se relee cada vez que se abre Ajustes o el Inspector.
   loadSharedConfig(): Promise<SharedConfigSnapshot>;
   // Lanza si no es JSON válido con la forma esperada. Devuelve `stale` (sin escribir nada) si el fichero cambió en
   // disco desde que el editor lo cargó: los lee CUALQUIER lanzamiento de CUALQUIER cuenta y el usuario los edita

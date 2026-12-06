@@ -28,7 +28,7 @@ export function McpPanel(): React.JSX.Element {
   const t = useT();
 
   // Carga el snapshot (para saber qué nombres son "comunes") si nadie lo pidió aún en esta sesión de
-  // la app — p.ej. el usuario nunca abrió Configuración. Barato: dos ficheros pequeños.
+  // la app — p.ej. el usuario nunca abrió Ajustes. Barato: dos ficheros pequeños.
   useEffect(() => {
     if (snapshot === null) void loadSharedConfig();
   }, [snapshot]);

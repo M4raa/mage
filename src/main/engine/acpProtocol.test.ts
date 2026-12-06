@@ -205,7 +205,7 @@ describe('acpMcpToolOf', () => {
 });
 
 describe('permissionRequestOf', () => {
-  // «Siempre» guarda la linea exacta en los «Comandos de agy» (la regla que se enseña en el aviso).
+  // «Siempre» guarda la linea exacta en las reglas de agy (la regla que se enseña en el aviso).
   it('permissionRequestOf_execute_buildsBashCardWithSessionAndAlwaysScopes', () => {
     const request = fixture('request-permission-execute');
 

@@ -37,7 +37,7 @@ Las tareas **programadas de Claude Desktop** se listan aparte, en solo lectura, 
 5. El planificador solo corre con Mage abierto.
 
 ### Verificar los entregables
-El modelo termina su último mensaje con un bloque `mage-deliverables` con un JSON de rutas. El renderer lo extrae y manda `verify`. `checkDeliverables` resuelve cada ruta contra la carpeta de trabajo, descarta duplicados y marca cada una: `ok`, `missing`, `notFile`, `unreadable` (se intenta leer 1 byte) o `outsideScope` (cae fuera de las carpetas autorizadas). El veredicto (`verified` / `incomplete`) lo calcula `taskVerdictOf`. «Guardar copia» solo copia un entregable ya verificado `ok` de esa tarea, a una ruta que elige main con un diálogo nativo.
+El modelo termina su último mensaje con un bloque `mage-deliverables` con un JSON de rutas. El renderer lo extrae y manda `verify`. `checkDeliverables` resuelve cada ruta contra la carpeta de trabajo, descarta duplicados y marca cada una: `ok`, `missing`, `notFile`, `unreadable` (se intenta leer 1 byte) o `outsideScope` (cae fuera de las carpetas autorizadas). El veredicto (`verified` / `incomplete`) lo calcula `taskVerdictOf`. «Guardar una copia…» solo copia un entregable ya verificado `ok` de esa tarea, a una ruta que elige main con un diálogo nativo.
 
 ## Invariantes y trampas
 

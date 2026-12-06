@@ -140,7 +140,7 @@ function PrDetails({ tabId, pr, autoFix, details, inWorktree }: DetailsProps): R
   );
 }
 
-// «Traer la base»: fetch de la rama base y merge en la del worktree, nunca rebase. Con
+// «Traer {base}»: fetch de la rama base y merge en la del worktree, nunca rebase. Con
 // cambios sin confirmar main se niega; los conflictos se quedan para el agente.
 function MergeBaseButton({ tabId, base, onError }: { readonly tabId: string; readonly base: string; readonly onError: (error: string | null) => void }): React.JSX.Element {
   const t = useT();

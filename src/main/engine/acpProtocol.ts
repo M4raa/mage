@@ -229,7 +229,7 @@ function toolCallUpdate(update: unknown): MageEvent[] {
 
 // Peticion `session/request_permission` (el `id` llega como CADENA y se contesta con el mismo valor) -> tarjeta de Mage.
 // ACP solo ofrece «esta vez»: «esta sesion» y «siempre» los aplica el adapter, por comando EXACTO. «Siempre» solo para
-// un `Bash` cuya linea vale como regla de los «Comandos de agy» (la regla es la linea, que se enseña en el aviso); el de
+// un `Bash` cuya linea vale como regla de agy (la regla es la linea, que se enseña en el aviso); el de
 // una herramienta MCP lo añade el adapter, que es quien conoce los servidores de la sesion. Un
 // `execute` sin comando no tiene clave exacta: no ofrece «esta sesion» (abriria paso a cualquier comando).
 export function permissionRequestOf(rawId: RpcId, params: unknown): PermissionRequest {
@@ -255,7 +255,7 @@ function permissionScopesOf(call: ToolCall, tool: MappedTool, rule: string | nul
   return call.kind === EXECUTE_KIND && tool.toolName !== BASH_TOOL ? NO_SCOPES : SESSION_ONLY;
 }
 
-// La linea exacta que «Siempre» guardaria en los «Comandos de agy», o null si la peticion no la admite.
+// La linea exacta que «Siempre» guardaria en las reglas de agy, o null si la peticion no la admite.
 function alwaysRuleOf(tool: MappedTool): string | null {
   if (tool.toolName !== BASH_TOOL || typeof tool.input.command !== 'string') return null;
   return commandRuleOf(tool.input.command);
@@ -281,7 +281,7 @@ export interface AcpPermissionOutcome {
 }
 
 // Decision de Mage -> `result` de la peticion. «Esta sesion» y «siempre» tambien son `allow_once` hacia agy: los
-// aplica el adapter (y «siempre» lo guarda main en los «Comandos de agy»).
+// aplica el adapter (y «siempre» lo guarda main en las reglas de agy).
 export function permissionOutcome(options: unknown, decision: PermissionDecision): AcpPermissionOutcome {
   const wanted = decision.behavior === 'allow' ? ALLOW_ONCE : REJECT_ONCE;
   const outcome = selectedOption(options, wanted);
