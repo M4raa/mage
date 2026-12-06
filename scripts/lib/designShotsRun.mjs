@@ -368,15 +368,17 @@ async function shotContentSearch(c) {
     const items = rows.map((row) => ({ ...row, configDir: accountId }));
     store.setState({ conversationHistory: [...s.conversationHistory, ...items], allConversationHistory: [...s.allConversationHistory, ...items.map((item) => ({ accountId, item }))] });
   }, { rows: seeded.rows, accountId: c.ids.personal });
+  const search = c.page.locator('[data-chat-sidebar] [data-sidebar-search]');
   const cleanup = async () => {
-    await c.page.locator('[data-chat-sidebar] [data-sidebar-search]').fill('').catch(() => undefined);
+    // Si falló antes de abrir el lateral, no hay buscador que vaciar.
+    if (await search.isVisible()) await search.fill('');
     await evalIn(c.page, () => { window.__mageDev.store.setState(window.__designSearchBefore); delete window.__designSearchBefore; });
     fs.rmSync(seeded.dir, { recursive: true, force: true });
   };
   try {
     await activate(c.page, c.tabs.tools);
     await revealPanel(c.page, 'conversations');
-    await c.page.locator('[data-chat-sidebar] [data-sidebar-search]').fill(SEARCH_WORD);
+    await search.fill(SEARCH_WORD);
     for (const row of seeded.rows) await c.page.locator(`[data-history-session="${row.sessionId}"] [data-content-snippet]`).waitFor({ state: 'visible', timeout: WAIT_MS });
     await c.page.locator('[data-content-search="searching"]').waitFor({ state: 'detached', timeout: WAIT_MS });
   } catch (error) {
