@@ -2265,6 +2265,62 @@ const CHECKS = [
     },
   },
   {
+    // Lo recordado al cerrar una pestaña que trabaja («No volver a preguntar») se deshace aquí: «Preguntar» se aplica al
+    // momento y llega al disco. Se siembra «Dejar en segundo plano» y se devuelve el valor de antes.
+    name: 'Ajustes › Conversaciones: «Preguntar» deshace lo recordado al cerrar una pestaña que trabaja',
+    state: { settingsSection: ui('settings.sections.conversations.nav') },
+    async run(page, { userDataDir }) {
+      const previo = await page.evaluate(() => window.__mageDev.store.getState().settings.runningTabClose);
+      const grupo = page.locator('[data-setting="running-tab-close"] [role="radiogroup"]');
+      const marcado = async () => ((await grupo.locator('[role="radio"][aria-checked="true"]').textContent()) ?? '').trim();
+      try {
+        await page.evaluate(() => window.__mageDev.store.getState().setRunningTabClose('background'));
+        await grupo.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const sembrado = await marcado();
+        await grupo.getByRole('radio', { name: ui('settings.storage.runningTabClose.ask'), exact: true }).click();
+        const enStore = await page.evaluate(() => window.__mageDev.store.getState().settings.runningTabClose);
+        const texto = await waitForFile(path.join(userDataDir, 'app-settings.json'), (contenido) => JSON.parse(contenido).runningTabClose === 'ask');
+        const enDisco = texto === null ? null : JSON.parse(texto).runningTabClose;
+        const tras = await marcado();
+        const ok = sembrado === ui('settings.storage.runningTabClose.background') && tras === ui('settings.storage.runningTabClose.ask') && enStore === 'ask' && enDisco === 'ask';
+        return { ok, detail: JSON.stringify({ sembrado, tras, enStore, enDisco }) };
+      } finally {
+        await page.evaluate((valor) => window.__mageDev.store.getState().setRunningTabClose(valor), previo);
+      }
+    },
+  },
+  {
+    // Los dos números de la caché de Claude: un valor fuera de rango se acota al tope, un decimal deja el anterior, y con
+    // los dos interruptores apagados (pulsados de verdad) quedan desactivados. Se devuelve el keep-alive de antes.
+    name: 'Ajustes › Conversaciones: los números de la caché se acotan, un decimal no entra y se apagan con los dos interruptores',
+    state: { settingsSection: ui('settings.sections.conversations.nav') },
+    async run(page) {
+      const previo = await page.evaluate(() => window.__mageDev.store.getState().settings.keepAlive);
+      const pausa = page.getByRole('spinbutton', { name: ui('settings.keepAlive.maxPause'), exact: true });
+      const contexto = page.getByRole('spinbutton', { name: ui('settings.keepAlive.minContext'), exact: true });
+      const enStore = () => page.evaluate(() => window.__mageDev.store.getState().settings.keepAlive.maxPauseHours);
+      const fijar = async (texto) => {
+        await pausa.fill(texto);
+        await pausa.press('Enter');
+        await page.waitForTimeout(CONFIG.settleMs);
+        return { campo: await pausa.inputValue(), store: await enStore() };
+      };
+      try {
+        await page.evaluate(() => window.__mageDev.store.getState().setKeepAlive({ subscriptionEnabled: true, apiKeyEnabled: false, maxPauseHours: 8 }));
+        await pausa.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const acotado = await fijar('99');
+        const decimal = await fijar('2.5');
+        await page.getByRole('switch', { name: ui('settings.keepAlive.subscription'), exact: true }).click();
+        await page.waitForTimeout(CONFIG.settleMs);
+        const apagados = { pausa: await pausa.isDisabled(), contexto: await contexto.isDisabled() };
+        const ok = acotado.campo === '24' && acotado.store === 24 && decimal.campo === '24' && decimal.store === 24 && apagados.pausa && apagados.contexto;
+        return { ok, detail: JSON.stringify({ acotado, decimal, apagados }) };
+      } finally {
+        await page.evaluate((antes) => window.__mageDev.store.getState().setKeepAlive(antes), previo);
+      }
+    },
+  },
+  {
     // Widget flotante: activarlo en Configuracion. Se mide que aparece una VENTANA nueva (widget.html),
     // no solo que el interruptor queda encendido. El interruptor es `role=switch`.
     name: 'Widget flotante: activarlo abre su ventana y desactivarlo la cierra',
@@ -7513,6 +7569,36 @@ const CHECKS = [
       const esperado = { tope: 60, precio: 20_000_000 };
       const ok = medido.guardarConPrecioMalo === true && medido.topeEnPantalla === '60' && JSON.stringify(medido.enStore) === JSON.stringify(esperado) && JSON.stringify(medido.enDisco) === JSON.stringify(esperado);
       return { ok, detail: JSON.stringify(medido) };
+    },
+  },
+  {
+    // Volver el tope de aviso semanal al de serie (70) no guarda un 70 por cuenta: la entrada desaparece del store y del
+    // disco. Se siembra un 60 para que haya entrada, se lleva el deslizador a 70 con el teclado y se guarda.
+    name: 'Ajustes › Cuentas: devolver el tope semanal a 70 quita la entrada de la cuenta, también en disco',
+    state: { settingsSection: ui('settings.sections.accounts.nav') },
+    async run(page, { userDataDir }) {
+      const lista = page.locator('[data-record-list="accounts"]');
+      const cuenta = await page.evaluate(() => window.__mageDev.store.getState().accounts.find((a) => !a.apiBilled)?.id ?? null);
+      if (cuenta === null) return { ok: false, detail: 'el perfil de prueba no tiene una cuenta de suscripción: falló la siembra' };
+      const previo = await page.evaluate((id) => window.__mageDev.store.getState().settings.weeklyWarnPctByAccount[id] ?? null, cuenta);
+      const ajustes = path.join(userDataDir, 'app-settings.json');
+      try {
+        await page.evaluate((id) => window.__mageDev.store.getState().setWeeklyWarnPct(id, 60), cuenta);
+        const sembrado = await waitForFile(ajustes, (texto) => JSON.parse(texto).weeklyWarnPctByAccount?.[cuenta] === 60);
+        await lista.locator(`[data-settings-account="${cssAttr(cuenta)}"] button[aria-expanded]`).click();
+        const tope = lista.getByRole('slider', { name: ui('settings.accounts.field.weeklyWarnAria'), exact: true });
+        await tope.focus();
+        // El paso del deslizador es suyo: se sube desde el 60 sembrado hasta leer 70, con un tope de pulsaciones.
+        for (let i = 0; i < 20 && (await tope.inputValue()) !== '70'; i += 1) await page.keyboard.press('ArrowRight');
+        const enPantalla = await tope.inputValue();
+        await lista.getByRole('button', { name: ui('settings.records.save'), exact: true }).click();
+        await page.waitForFunction((id) => window.__mageDev.store.getState().settings.weeklyWarnPctByAccount[id] === undefined, cuenta, { timeout: CONFIG.actionTimeoutMs });
+        const enDisco = await waitForFile(ajustes, (texto) => JSON.parse(texto).weeklyWarnPctByAccount?.[cuenta] === undefined);
+        const ok = sembrado !== null && enPantalla === '70' && enDisco !== null;
+        return { ok, detail: JSON.stringify({ sembrado: sembrado !== null, enPantalla, sinEntradaEnDisco: enDisco !== null }) };
+      } finally {
+        await page.evaluate(({ id, antes }) => window.__mageDev.store.getState().setWeeklyWarnPct(id, antes), { id: cuenta, antes: previo });
+      }
     },
   },
   {
