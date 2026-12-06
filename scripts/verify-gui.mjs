@@ -5294,8 +5294,7 @@ const CHECKS = [
             const s = window.__mageDev.store.getState();
             window.__mageDev.store.setState({ agyPermissionModes: agy, tabs: s.tabs.map((t) => (t.id === s.activeTabId ? { ...t, provider, permissionMode: undefined } : t)) });
           }, caso);
-          medido[caso.nombre] = await readPermissionOptions(page);
-          if (caso.nombre === 'claude') await page.screenshot({ path: path.join(CONFIG.outDir, 'permisos-slider-claude.png') });
+          medido[caso.nombre] = await readPermissionOptions(page, { captura: caso.nombre === 'claude' ? path.join(CONFIG.outDir, 'permisos-slider-claude.png') : null });
         }
       } finally {
         await page.evaluate((p) => window.__mageDev.store.setState(p), previo);
@@ -20176,7 +20175,8 @@ async function openPermissionSteps(page) {
 // Recorre el slider de modo de la pestaña activa con el teclado (Inicio y flecha derecha), parada a parada: el nombre
 // que anuncia (`aria-valuetext`) y las explicaciones que se ven en cada una. Cambia el modo de la pestaña: quien lo
 // llame deja el estado como estaba. `opciones` son los pares [nombre, explicación] (la explicación, si se ve una sola).
-async function readPermissionOptions(page) {
+// Con `captura`, guarda ahí la ventana con el slider abierto en su primera parada.
+async function readPermissionOptions(page, { captura = null } = {}) {
   const { popover, range } = await openPermissionSlider(page);
   const max = Number(await range.getAttribute('max'));
   const marcas = await popover.locator('[data-step-slider-stop]').count();
@@ -20189,6 +20189,7 @@ async function readPermissionOptions(page) {
       nombre: (await range.getAttribute('aria-valuetext')) ?? '',
       explicaciones: (await popover.locator('[data-step-slider-description]').allInnerTexts()).map((text) => text.trim()),
     });
+    if (index === 0 && captura !== null) await page.screenshot({ path: captura });
   }
   await closePermissionSlider(page, popover);
   await clearNotifications(page);
