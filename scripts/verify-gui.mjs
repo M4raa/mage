@@ -13958,6 +13958,23 @@ const CHECKS = [
     },
   },
   {
+    // «Cerrar y parar» con trabajo de verdad: una pestaña del runtime propio esperando un permiso (servidor falso, modo
+    // Manual). El diálogo la cierra y su sesión deja de existir en main, sin fila en segundo plano. Y una pestaña con
+    // sesión viva pero parada se cierra sin preguntar. Sin Enter ni CLI.
+    name: 'Pestañas: «Cerrar y parar» cierra la que trabaja y para su sesión en main; sin turno, cerrar no pregunta',
+    async run(page, { userDataDir }) {
+      const fake = await startFakeOpenAiServer();
+      const previo = await page.evaluate(() => window.__mageDev.store.getState().settings.runningTabClose);
+      try {
+        return await medirCerrarYParar(page, { fake, userDataDir });
+      } finally {
+        await page.evaluate((valor) => window.__mageDev.store.getState().setRunningTabClose(valor), previo);
+        await page.evaluate((id) => window.__mageDev.store.getState().removeCustomProvider(id), CLOSE_STOP_PROVIDER.id);
+        await fake.close();
+      }
+    },
+  },
+  {
     name: 'Chat: hay aire entre los mensajes del hilo',
     async run(page) {
       await openTemporaryConversation(page);
@@ -15980,6 +15997,29 @@ const CHECKS = [
         trasRecargar.cerrado &&
         viva;
       return { ok, detail: JSON.stringify({ esperado, conTrabajo, conEscape, trasRecargar, viva }) };
+    },
+  },
+  {
+    // Una subsesión sin pestaña que sigue trabajando también la corta «Cerrar Mage»: el diálogo la cuenta. Se siembra su
+    // fila de segundo plano (sin pestaña ni proceso), se pide el cierre, se lee el recuento y se cancela.
+    name: 'Cierre: el diálogo cuenta una subsesión sin pestaña que sigue trabajando',
+    async run(page) {
+      const previo = await page.evaluate(() => {
+        const s = window.__mageDev.store.getState();
+        return { closeBehavior: s.settings.closeBehavior, backgroundSessions: s.backgroundSessions };
+      });
+      const ventanas = countMainPages(page);
+      if (previo.closeBehavior !== 'ask' || ventanas !== 1) {
+        return { ok: false, detail: `No se provoca el cierre (cerraria de verdad): closeBehavior=${previo.closeBehavior}, ventanas=${ventanas}` };
+      }
+      try {
+        const cuentas = await page.evaluate(seedWorkingSubsessionWithoutTab);
+        const medido = await askCloseAndAnswer(page, ui('accounts.add.cancel'));
+        const ok = cuentas.despues === cuentas.antes + 1 && medido.aparecio && medido.trabajando === cuentas.despues && medido.cerrado;
+        return { ok, detail: JSON.stringify({ cuentas, trabajando: medido.trabajando, aparecio: medido.aparecio, cerrado: medido.cerrado }) };
+      } finally {
+        await page.evaluate((bg) => window.__mageDev.store.setState({ backgroundSessions: bg }), previo.backgroundSessions);
+      }
     },
   },
   {
@@ -20231,6 +20271,20 @@ const CHECKS = [
     },
   },
   {
+    // Tres temporales con conversación sembrada (sin Enter ni CLI): cerradas en orden, Ctrl+Mayús+T las devuelve al revés.
+    // Y una cerrada cuya conversación ya está abierta en otra pestaña: el atajo enfoca esa y no abre otra.
+    name: 'Pestañas: Ctrl+Mayús+T devuelve tres cerradas en orden inverso y enfoca sin duplicar la que ya está abierta',
+    async run(page) {
+      const previo = await snapshotTabsState(page);
+      const pilaPrevia = await page.evaluate(() => window.__mageDev.store.getState().closedTabs);
+      try {
+        return await medirReabrirTresSinDuplicar(page);
+      } finally {
+        await restoreTabsState(page, { ...previo, closedTabs: pilaPrevia });
+      }
+    },
+  },
+  {
     // UN turno minimo de verdad, de punta a punta — teclear, Enter,
     // proceso del CLI, respuesta pintada. Es la unica comprobacion que envia: todas las demas miden sin
     // gastar. Contra Claude con el modelo y el esfuerzo mas bajos; si la cuenta lleva gastado mas del
@@ -20309,6 +20363,27 @@ const UPDATE_PROBE_NOTES = '### Añadido\n- Nota de prueba de verify:gui\n- Otra
 
 // Provoca el cierre de la ventana (el mismo `close` que la X), mide el dialogo propio y lo contesta con
 // `how` ('Cancelar' o 'Escape': nunca «Cerrar Mage»). Espera al DESMONTAJE.
+// Corre en la página: siembra en segundo plano una subsesión sin pestaña que trabaja y devuelve cuántas conversaciones
+// cortaría «Cerrar Mage» antes y después (pestañas ocupadas más filas de segundo plano sin terminar).
+function seedWorkingSubsessionWithoutTab() {
+  const store = window.__mageDev.store;
+  const count = () => {
+    const s = store.getState();
+    const busy = s.tabs.filter((t) => ['streaming', 'needs_permission'].includes(s.statusByChat[t.id])).length;
+    return busy + Object.values(s.backgroundSessions).filter((b) => b.state !== 'done').length;
+  };
+  const antes = count();
+  const s = store.getState();
+  const id = 'vg-cierre-hija';
+  const hostSession = {
+    sessionId: id, conversationId: id, nativeId: null, provider: 'claude', accountId: s.activeAccountId, configDir: s.activeAccountId,
+    cwd: s.tabs[0]?.cwd ?? '', model: 'haiku', title: 'VG hija', origin: 'mcp', createdBy: { conversationId: 'vg-cierre-madre', sessionId: 'vg-cierre-madre-viva' },
+  };
+  const entry = { sessionId: id, conversationId: id, title: 'VG hija', accountId: s.activeAccountId, state: 'working', sinceMs: Date.now(), hostSession };
+  store.setState({ backgroundSessions: { ...s.backgroundSessions, [id]: entry } });
+  return { antes, despues: count() };
+}
+
 async function askCloseAndAnswer(page, how) {
   await page.evaluate(() => window.mage.closeWindow());
   const dialogo = page.locator(CLOSE_DIALOG);
@@ -23126,6 +23201,56 @@ async function medirCerrarPestanaQueTrabaja(page) {
   return { ok, detail: JSON.stringify({ tabSurvivesEscape, stored, dialogAfterRemembered }) };
 }
 
+const CLOSE_STOP_PROVIDER = { id: 'custom:vg-cerrar-parar', label: 'VG cerrar y parar' };
+
+// Cómo está una sesión en main: viva, inexistente (parada) u otro error, que se devuelve tal cual.
+function sessionStateInMain(page, sessionId) {
+  return page.evaluate((sid) => window.mage.getSessionSnapshot(sid).then(
+    () => 'viva',
+    (err) => {
+      const message = String(err?.message ?? err);
+      return message.includes(`Sesion inexistente: ${sid}`) ? 'inexistente' : `error: ${message}`;
+    },
+  ), sessionId);
+}
+
+// Pestaña del runtime propio (modo Manual) con su sesión creada; con `prompt`, manda un turno al servidor falso.
+async function openLiveRuntimeTab(page, { fake, userDataDir, prompt }) {
+  const { tabId } = await openRuntimeTab(page, { fake, userDataDir, provider: CLOSE_STOP_PROVIDER, model: 'fake:write', permissionMode: 'default' });
+  const sessionId = await page.evaluate(async ({ id, texto }) => {
+    const state = () => window.__mageDev.store.getState();
+    const sid = await state().ensureSession(id);
+    if (texto !== null) await state().sendMessageToTab(id, texto);
+    return sid;
+  }, { id: tabId, texto: prompt });
+  const tab = page.locator(`[role="tab"][data-tab-id="${tabId}"]`);
+  return { tabId, sessionId, tab, cross: tab.locator('button').first() };
+}
+
+// El cuerpo de «Cerrar y parar»: la que espera un permiso se cierra con «Cerrar y parar» desde el diálogo; la parada,
+// con la ✕ y sin diálogo. Las dos sesiones tienen que desaparecer de main.
+async function medirCerrarYParar(page, { fake, userDataDir }) {
+  const dialog = page.locator('[data-close-tab-dialog]');
+  await page.evaluate(() => window.__mageDev.store.getState().setRunningTabClose('ask'));
+  const trabajando = await openLiveRuntimeTab(page, { fake, userDataDir, prompt: 'Escribe el fichero.' });
+  await page.waitForFunction((id) => window.__mageDev.store.getState().statusByChat[id] === 'needs_permission', trabajando.tabId, { timeout: CONFIG.actionTimeoutMs });
+  await trabajando.cross.click();
+  await dialog.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+  await dialog.locator('[data-close-tab-action="stop"]').click();
+  await trabajando.tab.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+  await dialog.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+  const parada = {
+    enMain: await sessionStateInMain(page, trabajando.sessionId),
+    enSegundoPlano: await page.evaluate((sid) => window.__mageDev.store.getState().backgroundSessions[sid] !== undefined, trabajando.sessionId),
+  };
+  const quieta = await openLiveRuntimeTab(page, { fake, userDataDir, prompt: null });
+  await quieta.cross.click();
+  await quieta.tab.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+  const sinTurno = { dialogos: await dialog.count(), enMain: await sessionStateInMain(page, quieta.sessionId) };
+  const ok = parada.enMain === 'inexistente' && !parada.enSegundoPlano && sinTurno.dialogos === 0 && sinTurno.enMain === 'inexistente';
+  return { ok, detail: JSON.stringify({ parada, sinTurno, peticionesAlFalso: fake.stats.completions }) };
+}
+
 // Pestaña descuadrada. `marcada`: la seleccionada que la barra NO atenúa; `pintada`: el panel con el marco de enfocado
 // (o el único); `foco`: el panel con el foco del DOM; `subrayadas`: las seleccionadas con el subrayado visible.
 function medirPestanaDescuadrada(page) {
@@ -23242,6 +23367,59 @@ async function medirReabrirPestanaCerrada(page) {
   const inBar = reopenedId === undefined ? 0 : await barTab(reopenedId).count();
   const ok = stackAfterClose >= 1 && reopened.ids.length === 1 && reopened.titles[0] === title && reopened.active === reopenedId && inBar === 1 && reopened.stack === stackAfterClose - 1;
   return { ok, detail: JSON.stringify({ closedId, stackAfterClose, reopened, inBar }) };
+}
+
+// Abre una temporal y le siembra una conversación (basta para que sea apilable al cerrarla). Devuelve su id.
+async function openTemporaryWithConversation(page, conversation) {
+  await openTemporaryConversation(page);
+  return page.evaluate((c) => {
+    const store = window.__mageDev.store;
+    const id = store.getState().activeTabId;
+    store.setState((s) => ({ tabs: s.tabs.map((tab) => (tab.id === id ? { ...tab, title: c, resumeSessionId: c } : tab)) }));
+    return id;
+  }, conversation);
+}
+
+function activeConversationOf(page) {
+  return page.evaluate(() => {
+    const s = window.__mageDev.store.getState();
+    return s.tabs.find((tab) => tab.id === s.activeTabId)?.resumeSessionId ?? null;
+  });
+}
+
+// Pulsa Ctrl+Mayús+T con el foco fuera del input y espera a que cambie la conversación activa. Devuelve la nueva.
+async function pressReopenClosedTab(page) {
+  const before = await activeConversationOf(page);
+  await page.evaluate(() => document.activeElement?.blur());
+  await page.keyboard.press('Control+Shift+KeyT');
+  await page.waitForFunction((b) => {
+    const s = window.__mageDev.store.getState();
+    return (s.tabs.find((tab) => tab.id === s.activeTabId)?.resumeSessionId ?? null) !== b;
+  }, before, { timeout: CONFIG.actionTimeoutMs });
+  return activeConversationOf(page);
+}
+
+async function medirReabrirTresSinDuplicar(page) {
+  const conversations = ['vg-reabrir-1', 'vg-reabrir-2', 'vg-reabrir-3'];
+  const tabsOf = (c) => page.evaluate((conv) => window.__mageDev.store.getState().tabs.filter((tab) => tab.resumeSessionId === conv).map((tab) => tab.id), c);
+  const ids = [];
+  for (const c of conversations) ids.push(await openTemporaryWithConversation(page, c));
+  for (const id of ids) {
+    await page.evaluate((tabId) => window.__mageDev.store.getState().requestCloseTab(tabId), id);
+    await page.locator(`[role="tab"][data-tab-id="${id}"]`).waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+  }
+  const order = [];
+  for (let i = 0; i < conversations.length; i += 1) order.push(await pressReopenClosedTab(page));
+  // La primera vuelve a cerrarse y su conversación se abre en otra pestaña; con una tercera activa, el atajo enfoca esa.
+  const [first] = await tabsOf(conversations[0]);
+  await page.evaluate((tabId) => window.__mageDev.store.getState().requestCloseTab(tabId), first);
+  const openAgain = await openTemporaryWithConversation(page, conversations[0]);
+  await openTemporaryWithConversation(page, 'vg-reabrir-otra');
+  const focused = await pressReopenClosedTab(page);
+  const activeId = await page.evaluate(() => window.__mageDev.store.getState().activeTabId);
+  const copies = (await tabsOf(conversations[0])).length;
+  const ok = JSON.stringify(order) === JSON.stringify([...conversations].reverse()) && focused === conversations[0] && activeId === openAgain && copies === 1;
+  return { ok, detail: JSON.stringify({ order, focused, activeIsOpenAgain: activeId === openAgain, copies }) };
 }
 
 function editorTextOf(page, tabId) {
