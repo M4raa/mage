@@ -147,6 +147,8 @@ const addProviderButtonName = () => new RegExp(escapeRegExp(ui('settings.provide
 // Una plantilla del registro nuevo (Ollama, LM Studio): un chip con «+» delante.
 const templateChipName = (label) => new RegExp(`^\\+ ${escapeRegExp(label)}$`);
 // PROVIDER_TEMPLATES de src/shared/providers.ts: solo prerrellenan el formulario, no son proveedores.
+// La fila del MCP de Mage en Ajustes › MCP es una línea: más alta, es que lleva debajo una pista o más campos.
+const MAGE_MCP_ROW_MAX_HEIGHT_PX = 56;
 const PROVIDER_TEMPLATE_LABELS = ['Ollama', 'LM Studio'];
 const OLLAMA_TEMPLATE = {
   label: 'Ollama',
@@ -1528,9 +1530,10 @@ const CHECKS = [
   },
   {
     // Las tres pestañas (Servidores y Extensiones en lista de registros, Conectores en campos por cuenta) con su fila
-    // de estado, sin tablas ni muro de explicación en el panel, y el grupo del servidor MCP de Mage arriba, con su
-    // interruptor, la profundidad y el registro.
-    name: 'MCP y conectores: homogéneo, con el servidor MCP de Mage arriba',
+    // de estado, sin tablas ni muro de explicación en el panel, y el MCP de Mage arriba en UNA línea: su nombre, el
+    // interruptor (que cambia el ajuste y se deja como estaba) y el icono de información con su tooltip, sin más campos
+    // ni botones.
+    name: 'MCP y conectores: homogéneo, con el MCP de Mage en una línea arriba',
     state: { settingsSection: ui('mcp.section.tabsAria') },
     async run(page, { runDir }) {
       if ((await page.locator(MODAL).count()) === 0) await openSettingsDialog(page);
@@ -1546,23 +1549,45 @@ const CHECKS = [
       }
       const arriba = await page.evaluate(() => {
         const section = document.querySelector('[data-mcp-section]');
-        const grupo = section.querySelector('[data-setting="mage-mcp-enabled"]');
+        const fila = section.querySelector('[data-setting="mage-mcp-enabled"]');
+        const icono = fila?.querySelector('[data-field-info]') ?? null;
         const tablist = section.querySelector('[role="tablist"]');
         return {
-          grupoAntesDePestañas: grupo !== null && tablist !== null && Boolean(grupo.compareDocumentPosition(tablist) & Node.DOCUMENT_POSITION_FOLLOWING),
-          interruptor: grupo?.querySelector('[role="switch"]')?.getAttribute('aria-checked') ?? null,
-          campos: grupo?.querySelectorAll('[data-setting-label]').length ?? 0,
-          profundidad: grupo?.querySelector('input[type="number"]') !== null,
+          filaAntesDePestañas: fila !== null && tablist !== null && Boolean(fila.compareDocumentPosition(tablist) & Node.DOCUMENT_POSITION_FOLLOWING),
+          texto: (fila?.textContent ?? '').trim(),
+          interruptores: fila?.querySelectorAll('[role="switch"]').length ?? 0,
+          otrosControles: fila?.querySelectorAll('button:not([role="switch"]), input, select, textarea').length ?? 0,
+          alto: Math.round(fila?.getBoundingClientRect().height ?? 0),
+          tip: icono?.getAttribute('data-tip') ?? null,
+          nombreDelIcono: icono?.getAttribute('aria-label') ?? null,
+          iconoEnfocable: icono instanceof HTMLElement && icono.tabIndex === 0,
         };
+      const info = ui('settings.mcpServer.info');
+      const interruptor = page.locator('[data-mcp-section] [data-setting="mage-mcp-enabled"] [role="switch"]');
+      const ajuste = () => page.evaluate(() => window.__mageDev.store.getState().settings.mageMcpEnabled);
+      const antes = await ajuste();
+      let cambia = false;
+      if (arriba.interruptores === 1) {
+        await interruptor.click();
+        cambia = (await ajuste()) === !antes;
+        await interruptor.click();
+      }
+      const tooltip = page.locator('[role="tooltip"]');
+      if (arriba.iconoEnfocable) await page.locator('[data-mcp-section] [data-setting="mage-mcp-enabled"] [data-field-info]').focus();
+      const textoDelTooltip = arriba.iconoEnfocable
+        ? await tooltip.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs }).then(() => tooltip.innerText(), () => null)
+        : null;
+      await page.screenshot({ path: path.join(runDir, 'mcp-de-mage-en-una-linea.png') });
       });
       await page.locator('[data-mcp-tab="servers"]').click();
-      await page.screenshot({ path: path.join(runDir, 'mcp-grupo-de-mage.png') });
+      const unaLinea = arriba.filaAntesDePestañas && arriba.texto === ui('settings.mcpServer.mageLabel') && arriba.interruptores === 1 && arriba.otrosControles === 0
+        && arriba.alto > 0 && arriba.alto <= MAGE_MCP_ROW_MAX_HEIGHT_PX && arriba.tip === info && arriba.nombreDelIcono === info && textoDelTooltip?.trim() === info;
       const textoPlegado = (await page.locator('[data-mcp-section] [role="tabpanel"]').textContent())?.includes(ui('settings.sections.mcp.lede')) ?? true;
       const ok =
-        arriba.grupoAntesDePestañas && arriba.interruptor !== null && arriba.campos === 3 && arriba.profundidad && !textoPlegado &&
+        unaLinea && cambia && (await ajuste()) === antes && !textoPlegado &&
         Object.values(porPestaña).every((p) => p.tablas === 0) &&
         porPestaña.servers.filas > 0 && porPestaña.connectors.filas > 0 && porPestaña.extensions.filas > 0;
-      return { ok, detail: JSON.stringify({ arriba, textoPlegado, porPestaña }) };
+      return { ok, detail: JSON.stringify({ arriba, cambia, textoDelTooltip, textoPlegado, porPestaña }) };
     },
   },
   {

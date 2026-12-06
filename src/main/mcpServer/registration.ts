@@ -32,23 +32,6 @@ export function mageMcpLaunch(input: MageMcpLaunchInput): MageMcpLaunch {
   return { command: input.execPath, args: [script, ...tail], env: { ELECTRON_RUN_AS_NODE: '1' } };
 }
 
-// Una pareja `[flag, 'K=V']` por variable, en orden alfabético de clave (salida estable).
-function envFlags(flag: string, env: Readonly<Record<string, string>>): string[] {
-  return Object.keys(env).sort().flatMap((key) => [flag, `${key}=${env[key]}`]);
-}
-
-// El nombre va ANTES de `-e` a propósito: `-e` admite varios valores y se tragaría el nombre (lo mide cp/M-04).
-export function claudeAddArgs(launch: MageMcpLaunch): readonly string[] {
-  return ['mcp', 'add', '--scope', 'user', '--transport', 'stdio', MAGE_MCP_SERVER_NAME, ...envFlags('-e', launch.env), '--', launch.command, ...launch.args];
-}
-
-export function codexAddArgs(launch: MageMcpLaunch): readonly string[] {
-  return ['mcp', 'add', MAGE_MCP_SERVER_NAME, ...envFlags('--env', launch.env), '--', launch.command, ...launch.args];
-}
-
-export const CLAUDE_REMOVE_ARGS = ['mcp', 'remove', MAGE_MCP_SERVER_NAME, '--scope', 'user'] as const;
-export const CODEX_REMOVE_ARGS = ['mcp', 'remove', MAGE_MCP_SERVER_NAME] as const;
-
 // Con el MCP de Mage ACTIVADO, cada conversación de Claude, Codex o agy lo recibe al lanzarse por el mismo
 // camino que los demás MCP comunes (`--mcp-config` en Claude, `-c mcp_servers.*` en Codex, `session/new` por ACP en
 // agy), también las privadas y las de cuentas creadas después, sin tocar el `.claude.json`, el `config.toml` ni el

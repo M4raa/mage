@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { claudeConfigHasMageServer, codexConfigHasMageServer, codexHomeHasMageServer } from './registrationStatus';
+import { codexConfigHasMageServer, codexHomeHasMageServer } from './registrationStatus';
 
 describe('codexConfigHasMageServer', () => {
   it('codexConfig_withMageTable_true', () => {
@@ -16,18 +16,6 @@ describe('codexConfigHasMageServer', () => {
   });
   it('codexConfig_empty_false', () => {
     expect(codexConfigHasMageServer('')).toBe(false);
-  });
-});
-
-describe('claudeConfigHasMageServer', () => {
-  it('claudeConfig_withMage_true', () => {
-    expect(claudeConfigHasMageServer('{"mcpServers":{"mage":{"command":"mage"}}}')).toBe(true);
-  });
-  it('claudeConfig_withoutMcpServers_false', () => {
-    expect(claudeConfigHasMageServer('{"other":1}')).toBe(false);
-  });
-  it('claudeConfig_invalidJson_false', () => {
-    expect(claudeConfigHasMageServer('{no')).toBe(false);
   });
 });
 

@@ -1663,7 +1663,6 @@ export interface MessageValues {
   readonly "mcp.inspector.noServers": never;
   readonly "mcp.inspector.noSessionYet": never;
   readonly "mcp.inspector.title": { readonly "count": string | number };
-  readonly "mcp.mage.terminalHelp": never;
   readonly "mcp.main.accountStateFileLabel": { readonly "name": string | number };
   readonly "mcp.main.agyConfigChangedSincePreview": never;
   readonly "mcp.main.agyConfigFileLabel": never;
@@ -2367,19 +2366,9 @@ export interface MessageValues {
   readonly "settings.mcp.search": never;
   readonly "settings.mcp.secretsHint": never;
   readonly "settings.mcp.toggleAria": { readonly "name": string | number };
-  readonly "settings.mcpServer.delegateLabel": never;
-  readonly "settings.mcpServer.depthHelp": never;
-  readonly "settings.mcpServer.depthLabel": never;
-  readonly "settings.mcpServer.depthUnit": never;
-  readonly "settings.mcpServer.enabledHelp": never;
   readonly "settings.mcpServer.enabledLabel": never;
-  readonly "settings.mcpServer.failed": { readonly "account": string | number; readonly "detail": string | number };
-  readonly "settings.mcpServer.notRegistered": never;
-  readonly "settings.mcpServer.registerAll": never;
-  readonly "settings.mcpServer.registered": never;
-  readonly "settings.mcpServer.registeredIn": never;
-  readonly "settings.mcpServer.statusUnavailable": never;
-  readonly "settings.mcpServer.unregisterAll": never;
+  readonly "settings.mcpServer.info": never;
+  readonly "settings.mcpServer.mageLabel": never;
   readonly "settings.notifications.addRule": never;
   readonly "settings.notifications.always.error": never;
   readonly "settings.notifications.always.permission": never;
@@ -2686,7 +2675,6 @@ export interface MessageValues {
   readonly "settings.sections.mcp.lede": never;
   readonly "settings.sections.mcp.nav": never;
   readonly "settings.sections.mcp.title": never;
-  readonly "settings.sections.mcpServer.title": never;
   readonly "settings.sections.notifications.lede": never;
   readonly "settings.sections.notifications.nav": never;
   readonly "settings.sections.notifications.title": never;

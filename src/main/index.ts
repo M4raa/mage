@@ -9,7 +9,6 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { McpCallers } from './host/mcpCallers';
 import { codexHomeHasMageServer } from './mcpServer/registrationStatus';
 import { MAGE_MCP_OFF_NOTICE, mageMcpLaunch, mageMcpServer, speaksMageMcp, withMageReadOnlyAllow } from './mcpServer/registration';
-import { McpRegistrationService, type McpRegistrationDeps } from './mcpServer/registrationService';
 import { DelegationLog } from './mcpServer/delegationLog';
 import { delegateChainOf } from './mcpServer/delegation';
 import { HostSessionsPort } from './mcpServer/hostSessionsPort';
@@ -122,7 +121,7 @@ import { buildAboutInfo } from './about/aboutService';
 import type { MemoryFile } from '@shared/memory';
 import type { MageEvent, SlashCommandInfo } from '@shared/events';
 import { localized, localizedFromError, localizedWithParts, renderForLog, UserFacingError, type LocalizedText } from '@shared/i18n/localizedText';
-import type { KeepAliveStats, LibraryTarget, McpRegistrationResult, ProviderProbeParams } from '@shared/ipc';
+import type { KeepAliveStats, LibraryTarget, ProviderProbeParams } from '@shared/ipc';
 import { loadDocuments } from './attachments/documentLoader';
 import { validateAttachments } from './attachments/ipcAttachments';
 import type { EffectiveSettings, InstructionsFile, OpenOutsideResult, ProjectFileContent, ProjectFileMedia, ProjectFileSheet, ReadProjectFileParams, ReadProjectSheetParams, WriteProjectFileParams } from '@shared/ipc';
@@ -3525,7 +3524,6 @@ function registerApplicationIpc(deps: IpcDependencies): void {
   registerPromptIpc2();
   registerThemeIpc1();
   ipcMain.handle(IpcChannel.KeepAliveStats, (): KeepAliveStats => getRewindState().keepAliveTotals());
-  registerMcpRegistrationIpc();
 }
 
 // Solo la ventana que creo la sesion y la principal le dan ordenes.
@@ -4193,49 +4191,6 @@ function runCliForStderr(command: string, args: readonly string[], env: NodeJS.P
 function runCodex(home: string, args: readonly string[]): Promise<{ readonly exitCode: number | null; readonly stderr: string }> {
   const launch = codexSpawn(args);
   return runCliForStderr(launch.command, launch.args, { ...scrubAgentEnv(process.env), ...launch.env, CODEX_HOME: home });
-}
-
-// `claude mcp add|remove` en el config dir de una cuenta.
-function runClaudeCli(configDir: string, args: readonly string[]): Promise<{ readonly exitCode: number | null; readonly stderr: string }> {
-  return runCliForStderr(claudeBinaryPath(), args, { ...scrubAgentEnv(process.env), CLAUDE_CONFIG_DIR: configDir });
-}
-
-// Registro del servidor MCP de Mage en las cuentas de Claude y Codex.
-type McpAccount = ReturnType<McpRegistrationDeps['accounts']>[number];
-function mcpRegistrationAccounts(): readonly McpAccount[] {
-  const result: McpAccount[] = [];
-  for (const account of listAllAccounts()) {
-    const base = { id: account.configDir, name: account.name };
-    if (account.providerId === 'claude') result.push({ ...base, provider: 'claude', configHome: account.configDir });
-    const codex = account.providerId === 'codex' ? getProviderAccounts().find('codex', account.configDir) : null;
-    if (codex !== null) result.push({ ...base, provider: 'codex', configHome: codex.home });
-  }
-  return result;
-}
-
-let mcpRegistrationSingleton: McpRegistrationService | null = null;
-function getMcpRegistration(): McpRegistrationService {
-  mcpRegistrationSingleton ??= new McpRegistrationService({
-    accounts: mcpRegistrationAccounts,
-    readText: (path) => (existsSync(path) ? readFileSync(path, 'utf8') : null),
-    runCli: (provider, configHome, args) => (provider === 'codex' ? runCodex(configHome, args) : runClaudeCli(configHome, args)),
-    launch: () => mageMcpLaunch({
-      isPackaged: app.isPackaged, execPath: process.execPath, resourcesPath: process.resourcesPath,
-      appPath: app.getAppPath(), appImage: process.env['APPIMAGE'], userDataDir: app.getPath('userData'),
-    }),
-    log: (level, message, data) => mainLog(level, message, data),
-  });
-  return mcpRegistrationSingleton;
-}
-
-function registerMcpRegistrationIpc(): void {
-  const requireMain = (event: Electron.IpcMainInvokeEvent): void => {
-    const windowId = senderWindowId(event);
-    if (windowId !== MAIN_WINDOW_ID) throw new Error(`Solo la ventana principal puede cambiar el registro MCP: ${windowId}`);
-  };
-  ipcMain.handle(IpcChannel.McpRegistrationStatus, (): McpRegistrationResult => getMcpRegistration().status());
-  ipcMain.handle(IpcChannel.McpRegister, (event): Promise<McpRegistrationResult> => { requireMain(event); return getMcpRegistration().registerAll(); });
-  ipcMain.handle(IpcChannel.McpUnregister, (event): Promise<McpRegistrationResult> => { requireMain(event); return getMcpRegistration().unregisterAll(); });
 }
 
 // Cuenta de Codex de un hilo pedido por el renderer: solo cuentas registradas y ids validados.

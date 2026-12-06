@@ -572,8 +572,6 @@ export interface WorkbenchState extends PrState, PrActions, PrPanelStoreState, P
   // Keep-alive de la caché de Claude: fusiona el parche con los ajustes; valida tipos y rangos.
   setKeepAlive: (patch: Partial<KeepAliveSettings>) => void;
   setIdleCloseMinutes: (minutes: number) => void;
-  // Profundidad máxima de delegación entre sesiones: entero entre DELEGATION_DEPTH_MIN y _MAX.
-  setDelegationDepth: (depth: number) => void;
   // Shell de `Bash` en los proveedores del runtime propio. Aplica a sesiones nuevas.
   setRuntimeShell: (shell: RuntimeShell) => void;
   // Filtro por proveedor de las secciones de Ajustes; se recuerda entre arranques.

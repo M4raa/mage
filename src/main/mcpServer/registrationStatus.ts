@@ -8,21 +8,6 @@ export function codexConfigHasMageServer(configToml: string): boolean {
   return configToml.split(/\r?\n/).some((line) => CODEX_MAGE_TABLES.includes(line.trim()));
 }
 
-// Excepcion documentada a «nada de catch silencioso»: el fichero es del CLI y Mage solo informa; un JSON
-// invalido da `false` y NO lanza (el llamante lo loguea si le importa).
-export function claudeConfigHasMageServer(claudeJson: string): boolean {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(claudeJson);
-  } catch {
-    return false;
-  }
-  const servers = (parsed as { mcpServers?: unknown } | null)?.mcpServers;
-  if (typeof servers !== 'object' || servers === null) return false;
-  const mage = (servers as Record<string, unknown>)[MAGE_MCP_SERVER_NAME];
-  return typeof mage === 'object' && mage !== null;
-}
-
 export interface CodexHomeReader {
   readonly exists: (path: string) => boolean;
   readonly read: (path: string) => string;

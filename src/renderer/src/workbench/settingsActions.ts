@@ -1,8 +1,6 @@
 import type { MageApi } from '@shared/ipc';
 import {
   clampUiScale,
-  DELEGATION_DEPTH_MAX,
-  DELEGATION_DEPTH_MIN,
   DEFAULT_PERMISSION_MODES,
   IDLE_CLOSE_LIMITS,
   IMPORTED_CONTEXT_LIMITS,
@@ -52,7 +50,6 @@ export type SettingsActionName =
   | 'setLinksOpenExternally'
   | 'setKeepAlive'
   | 'setIdleCloseMinutes'
-  | 'setDelegationDepth'
   | 'setDefaultPermissionMode'
   | 'setRuntimeToolAccess'
   | 'setRuntimeShell'
@@ -275,14 +272,6 @@ export function createSettingsActions(deps: SettingsDeps): SettingsActions {
         throw new Error(`Minutos de inactividad inválidos: ${JSON.stringify(minutes)}`);
       }
       set((s) => ({ settings: { ...s.settings, idleCloseMinutes: minutes } }));
-      deps.persistSettings();
-    },
-
-    setDelegationDepth: (depth) => {
-      if (!Number.isInteger(depth) || depth < DELEGATION_DEPTH_MIN || depth > DELEGATION_DEPTH_MAX) {
-        throw new Error(`Profundidad de delegación inválida: ${JSON.stringify(depth)}`);
-      }
-      set((s) => ({ settings: { ...s.settings, delegation: { maxDepth: depth } } }));
       deps.persistSettings();
     },
 

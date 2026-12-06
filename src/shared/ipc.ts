@@ -338,9 +338,6 @@ export const IpcChannel = {
   TasksTakeDue: 'tasks:takeDue',
   TasksRunFailed: 'tasks:runFailed',
   TasksDesktopList: 'tasks:desktopList',
-  McpRegistrationStatus: 'mcp:registrationStatus',
-  McpRegister: 'mcp:register',
-  McpUnregister: 'mcp:unregister',
   BrowserList: 'browser:list',
   BrowserOpen: 'browser:open',
   BrowserNavigate: 'browser:navigate',
@@ -1009,19 +1006,6 @@ export interface KeepAliveStats {
   readonly costMicroUsd: number;
 }
 
-// Registro del servidor MCP de Mage en una cuenta.
-export interface McpRegistrationEntry {
-  readonly accountId: string;
-  readonly accountName: string;
-  readonly provider: 'claude' | 'codex';
-  readonly registered: boolean;
-}
-
-export interface McpRegistrationResult {
-  readonly entries: readonly McpRegistrationEntry[];
-  readonly failures: readonly { readonly accountId: string; readonly message: string }[];
-}
-
 export interface MageApi {
   // ¿Corre este renderer en el sandbox de Chromium? (`process.sandboxed` del preload). Solo lo lee verify:gui.
   readonly sandboxed: boolean;
@@ -1043,10 +1027,6 @@ export interface MageApi {
   rewindPlan(params: RewindPlanParams): Promise<RewindPlan>;
   rewindApply(params: RewindApplyParams): Promise<RewindApplyResult>;
   keepAliveStats(): Promise<KeepAliveStats>;
-  // Servidor MCP de Mage: estado por cuenta, registrar y quitar en todas.
-  mcpRegistrationStatus(): Promise<McpRegistrationResult>;
-  registerMageMcp(): Promise<McpRegistrationResult>;
-  unregisterMageMcp(): Promise<McpRegistrationResult>;
   divergeConversation(params: DivergeParams): Promise<DivergeResult>;
   // Vacía la cola de main y devuelve sus mensajes.
   takeQueuedMessages(sessionId: string): Promise<readonly QueuedMessage[]>;
