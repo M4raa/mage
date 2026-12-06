@@ -24754,6 +24754,9 @@ function agyAcpPermissionPassed(m) {
 
 // El comando del escenario `approval` del app-server falso de Codex (una petición por turno).
 const CODEX_FAKE_COMMAND = 'echo mage-host-tab';
+// Tope de lo que espera esta comprobación en la otra instancia (arranque del app-server falso, tarjetas, fin de turno y
+// el primer pintado de Ajustes): el de una acción del arnés por tres, porque ahí todo corre en otra Electron recién abierta.
+const CODEX_ALWAYS_WAIT_MS = CONFIG.actionTimeoutMs * 3;
 
 // Pestaña de Codex contra el app-server falso: el primer turno pide permiso por la tarjeta y «Siempre» (con su aviso) guarda
 // la regla en la cuenta; el segundo no saca tarjeta; Ajustes › Permisos › Codex enseña la regla y quitarla desde ahí hace
@@ -24767,8 +24770,7 @@ async function measureCodexAlways(instance, { codexHome, runDir, profile }) {
     return window.__mageDev.store.getState().activeTabId;
   }, { accountId: codexHome, folder: cwd, model: HOST_TAB_MODEL });
   const primero = await sendCodexTurn(page, tabId);
-  const card = page.locator('[data-permission-card="pending"]').first();
-  await card.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs * 3 });
+  const card = await waitForCodexCard(page, tabId);
   const botones = await card.evaluate(measureCodexPermissionButtons, CODEX_FAKE_COMMAND);
   await page.screenshot({ path: path.join(runDir, 'codex-siempre-tarjeta.png') });
   const textoAviso = await confirmAlwaysOnCard(card, ui('i3.permission.allowAlwaysAria', { rule: CODEX_FAKE_COMMAND }));
@@ -24784,8 +24786,7 @@ async function measureCodexAlways(instance, { codexHome, runDir, profile }) {
   const tras2 = await codexTurnBlocks(page, tabId);
   const enAjustes = await removeCodexRuleInSettings(page, { ajustes, runDir });
   const tercero = await sendCodexTurn(page, tabId);
-  const otraTarjeta = page.locator('[data-permission-card="pending"]').first();
-  await otraTarjeta.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs * 3 });
+  const otraTarjeta = await waitForCodexCard(page, tabId);
   await otraTarjeta.getByRole('button', { name: ui('chat.permission.denyAria'), exact: true }).click();
   await tercero.terminado();
   const tras3 = await codexTurnBlocks(page, tabId);
@@ -24816,8 +24817,21 @@ async function sendCodexTurn(page, tabId) {
     const s = window.__mageDev.store.getState();
     const usuarios = (s.blocksByChat[id] ?? []).filter((b) => b.kind === 'user').length;
     return usuarios > previos && s.statusByChat[id] === 'idle' && (s.pendingByChat[id] ?? []).length === 0;
-  }, { id: tabId, previos: antes }, { timeout: CONFIG.actionTimeoutMs * 3 });
+  }, { id: tabId, previos: antes }, { timeout: CODEX_ALWAYS_WAIT_MS });
   return { terminado };
+}
+
+// La tarjeta pendiente de la pestaña. Si no llega, el error lleva el estado de la pestaña: sin él, el informe solo dice
+// «Timeout» y no distingue una sesión que no arrancó de una petición que no se pintó.
+async function waitForCodexCard(page, tabId) {
+  const card = page.locator('[data-permission-card="pending"]').first();
+  try {
+    await card.waitFor({ state: 'visible', timeout: CODEX_ALWAYS_WAIT_MS });
+  } catch (error) {
+    const estado = await describeAgyTab(page, tabId).catch((stateError) => ({ estadoIlegible: stateError.message }));
+    throw new Error(`sin tarjeta de permiso en ${CODEX_ALWAYS_WAIT_MS} ms; pestaña: ${JSON.stringify(estado)}`, { cause: error });
+  }
+  return card;
 }
 
 // Tarjetas de permiso de la pestaña (su estado) y errores.
@@ -24831,11 +24845,15 @@ function codexTurnBlocks(page, tabId) {
 // Ajustes › Permisos › Codex: la fila de la regla (comando exacto) y quitarla desde su formulario, con su confirmación.
 // Deja Ajustes cerrado, como lo encontró.
 async function removeCodexRuleInSettings(page, { ajustes, runDir }) {
-  await openSettingsDialog(page);
-  await openSection(page, new RegExp(ui('settings.sections.hooksPermissions.nav')));
+  const seccion = new RegExp(ui('settings.sections.hooksPermissions.nav'));
+  // La tecla llega al momento (Ajustes ya está abierto en el store), pero el primer pintado del diálogo en el renderer de
+  // desarrollo de la otra instancia va por CPU: con la máquina cargada pasa de 10 s. Se espera al diálogo con su contenido.
+  await page.keyboard.press('Control+Comma');
+  await page.locator(`${MODAL}[aria-labelledby="settings-title"]`).getByRole('tab', { name: seccion }).waitFor({ state: 'visible', timeout: CODEX_ALWAYS_WAIT_MS });
+  await openSection(page, seccion);
   const lista = page.locator('[data-provider-group="rules:codex"] [data-record-list="codex-rules"]');
   const fila = lista.locator(`[data-codex-rule="${cssAttr(CODEX_FAKE_COMMAND)}"]`);
-  await fila.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+  await fila.waitFor({ state: 'visible', timeout: CODEX_ALWAYS_WAIT_MS });
   const filaTexto = (await fila.innerText()).replace(/\s+/g, ' ').trim();
   await fila.scrollIntoViewIfNeeded();
   await page.screenshot({ path: path.join(runDir, 'codex-siempre-ajustes.png') });
