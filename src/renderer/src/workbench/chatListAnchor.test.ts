@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FIRST_ITEM_INDEX_BASE, INITIAL_ANCHOR, SETTLE_FRAMES, appendedTailKeys, nextListAnchor, pinToBottom, settleAtBottom, watchChatBottom, type FrameApi, type ListAnchor, type ScrollIntentEvent, type SizeObserver, type WatchedScroller, resetAway } from './chatListAnchor';
+import { FIRST_ITEM_INDEX_BASE, INITIAL_ANCHOR, SETTLE_FRAMES, appendedTailKeys, holdAtMatch, nextListAnchor, pinToBottom, settleAtBottom, watchChatBottom, type FrameApi, type ListAnchor, type ScrollIntentEvent, type SizeObserver, type WatchedScroller, resetAway } from './chatListAnchor';
 
 const keyOf = (s: string): string => s;
 
@@ -98,6 +98,105 @@ function fakeObserver(): { observed: unknown[]; disconnected: boolean; onResize:
   };
   return state;
 }
+
+describe('holdAtMatch', () => {
+  function heldScroller(row: number | null = 14): { scroller: FakeScroller; held: { current: number | null }; reveals: number[]; releases: number[]; observer: ReturnType<typeof fakeObserver> } {
+    const scroller = fakeScroller({ scrollTop: 4368, scrollHeight: 1_870_928, clientHeight: 611, children: ['header', 'list', 'footer'] });
+    const held = { current: row };
+    const reveals: number[] = [];
+    const releases: number[] = [];
+    const observer = fakeObserver();
+    holdAtMatch(scroller, held, { reveal: (target) => reveals.push(target), released: () => releases.push(1) }, observer.create);
+    return { scroller, held, reveals, releases, observer };
+  }
+
+  it('holdAtMatch_filasDeEncimaCrecenSinScroll_vuelveALaCoincidencia', () => {
+    // Medido con la CPU ×2: tras el salto, las filas de encima se miden más altas y la coincidencia sale de la vista sin
+    // que haya ningún scroll.
+    const { held, reveals, observer } = heldScroller();
+    observer.onResize?.();
+    expect(observer.observed).toHaveLength(4);
+    expect(reveals).toEqual([14]);
+    expect(held.current).toBe(14);
+  });
+
+  it('holdAtMatch_cambioDeTamanoSinSalto_noMueveNada', () => {
+    const { reveals, observer } = heldScroller(null);
+    observer.onResize?.();
+    expect(reveals).toEqual([]);
+  });
+
+  it('holdAtMatch_scrollSinGestoTrasElSalto_vuelveALaCoincidencia', () => {
+    // Virtuoso compensando las filas antepuestas (o el pegado al final de la apertura) DESPUÉS del salto: no es el usuario.
+    const { scroller, held, reveals } = heldScroller();
+    scroller.scrollTop = 1_870_317;
+    scroller.listener?.();
+    expect(reveals).toEqual([14]);
+    expect(held.current).toBe(14);
+  });
+
+  it('holdAtMatch_variosScrollsAjenos_vuelveCadaVez', () => {
+    const { scroller, reveals } = heldScroller();
+    scroller.listener?.();
+    scroller.listener?.();
+    expect(reveals).toEqual([14, 14]);
+  });
+
+  it('holdAtMatch_sinSalto_noMueveNada', () => {
+    // Abrir sin ir a una coincidencia: el hilo sigue el final como siempre.
+    const { scroller, reveals } = heldScroller(null);
+    scroller.listener?.();
+    expect(reveals).toEqual([]);
+  });
+
+  it('holdAtMatch_saltoFijadoDespuesDeMontar_valeEnElSiguienteScroll', () => {
+    const { scroller, held, reveals } = heldScroller(null);
+    held.current = 0;
+    scroller.listener?.();
+    expect(reveals).toEqual([0]);
+  });
+
+  it.each([
+    ['rueda hacia arriba', 'wheel', { deltaY: -40 }],
+    ['rueda hacia abajo', 'wheel', { deltaY: 40 }],
+    ['RePág', 'keydown', { key: 'PageUp' }],
+    ['Fin', 'keydown', { key: 'End' }],
+    ['la barra', 'pointerdown', {}],
+  ] as const)('holdAtMatch_gestoDelUsuario_%s_sueltaAvisaYNoVuelve', (_name, type, event) => {
+    const { scroller, held, reveals, releases } = heldScroller();
+    scroller.listeners.get(type)?.(event);
+    scroller.listener?.();
+    expect(held.current).toBeNull();
+    expect(reveals).toEqual([]);
+    expect(releases).toEqual([1]);
+  });
+
+  it('holdAtMatch_gestoSinIntencion_noAvisa', () => {
+    const { scroller, releases } = heldScroller(null);
+    scroller.listeners.get('wheel')?.({ deltaY: -40 });
+    expect(releases).toEqual([]);
+  });
+
+  it('holdAtMatch_teclaORuedaQueNoDesplazan_noSueltan', () => {
+    const { scroller, held, reveals, releases } = heldScroller();
+    scroller.listeners.get('keydown')?.({ key: 'a' });
+    scroller.listeners.get('keydown')?.({});
+    scroller.listeners.get('wheel')?.({ deltaY: 0 });
+    scroller.listener?.();
+    expect(held.current).toBe(14);
+    expect(reveals).toEqual([14]);
+    expect(releases).toEqual([]);
+  });
+
+  it('holdAtMatch_desmontar_quitaListenersYObservador', () => {
+    const scroller = fakeScroller({ scrollTop: 0, scrollHeight: 1000, clientHeight: 500 });
+    const observer = fakeObserver();
+    const stop = holdAtMatch(scroller, { current: 3 }, { reveal: () => undefined, released: () => undefined }, observer.create);
+    stop();
+    expect(scroller.listeners.size).toBe(0);
+    expect(observer.disconnected).toBe(true);
+  });
+});
 
 describe('watchChatBottom', () => {
   it('watchChatBottom_resizeWhileStuck_pinsToRealBottom', () => {

@@ -36,6 +36,8 @@ export interface ChatSearch {
   readonly hit: ChatSearchHit | null;
   // Cambia con cada salto pedido, también al repetir la misma coincidencia: el hilo vuelve a llevarla a la vista.
   readonly revealToken: number;
+  // Abierta con un término desde fuera, espera a la conversación entera para saltar a la primera coincidencia.
+  readonly awaitingFirst: boolean;
   readonly focusToken: number;
   readonly setQuery: (query: string) => void;
   readonly step: (direction: 1 | -1) => void;
@@ -107,5 +109,5 @@ export function useChatSearch(tabId: string, allRows: readonly ChatRow[], keyOf:
     setAwaitingFirst(false);
     setOpen(false);
   }, []);
-  return { open, query, current, total, hit, revealToken, focusToken, setQuery, step, close };
+  return { open, query, current, total, hit, revealToken, awaitingFirst, focusToken, setQuery, step, close };
 }

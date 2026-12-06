@@ -162,6 +162,57 @@ export function watchChatBottom<T>(
   };
 }
 
+export interface MatchHoldHandlers {
+  // Devuelve a la vista la coincidencia de la fila `row`.
+  readonly reveal: (row: number) => void;
+  // Un gesto del usuario soltó la intención.
+  readonly released: () => void;
+}
+
+// Intención «ir a la coincidencia» de la búsqueda: `held` es la fila a la que se saltó; quien salta la fija y quien
+// cierra la búsqueda la borra. Mientras está fijada, cada scroll que no ha hecho el usuario y cada cambio de tamaño del
+// scroller o de los hijos de su viewport llaman a `reveal`; un gesto del usuario sobre el hilo (rueda, teclas de
+// desplazamiento, puntero) la suelta y lo avisa. Con el renderer lento, lo que queda de la apertura cae DESPUÉS del salto
+// y se llevaba la vista (medido): Virtuoso compensa con un scroll las filas antepuestas o las alturas que acaba de medir,
+// y otras veces las filas de encima crecen sin ningún scroll. Las dos cosas se corrigen en su propio evento, antes de
+// pintarse. Es una referencia y no un estado: tiene que valer en el mismo fotograma del salto. Devuelve la función que la
+// desmonta.
+export function holdAtMatch<T>(
+  scroller: WatchedScroller<T>,
+  held: { current: number | null },
+  handlers: MatchHoldHandlers,
+  createObserver: (onResize: () => void) => SizeObserver<T>,
+): () => void {
+  const revealHeld = (): void => {
+    if (held.current !== null) handlers.reveal(held.current);
+  };
+  const observer = createObserver(revealHeld);
+  observer.observe(scroller);
+  for (const child of Array.from(scroller.firstElementChild?.children ?? [])) observer.observe(child);
+  const release = (): void => {
+    if (held.current === null) return;
+    held.current = null;
+    handlers.released();
+  };
+  const onWheel = (event: ScrollIntentEvent): void => {
+    if ((event.deltaY ?? 0) !== 0) release();
+  };
+  const onKey = (event: ScrollIntentEvent): void => {
+    if (event.key !== undefined && (SCROLL_UP_KEYS.has(event.key) || SCROLL_DOWN_KEYS.has(event.key))) release();
+  };
+  scroller.addEventListener('scroll', revealHeld, { passive: true });
+  scroller.addEventListener('wheel', onWheel, { passive: true });
+  scroller.addEventListener('keydown', onKey, { passive: true });
+  scroller.addEventListener('pointerdown', release, { passive: true });
+  return () => {
+    observer.disconnect();
+    scroller.removeEventListener('scroll', revealHeld);
+    scroller.removeEventListener('wheel', onWheel);
+    scroller.removeEventListener('keydown', onKey);
+    scroller.removeEventListener('pointerdown', release);
+  };
+}
+
 // Frames que se sigue re-pegando al final real tras un salto programático: Virtuoso puede reajustar `scrollTop`
 // después de medir filas sin cambiar ningún tamaño observado (medido, Z: se quedaba a 10 px del final).
 export const SETTLE_FRAMES = 30;

@@ -16225,6 +16225,25 @@ const CHECKS = [
     },
   },
   {
+    // La misma apertura con el renderer lento (CPU ×2 por CDP). Ahí lo que queda de la apertura (la rama entera que llega
+    // detrás de la cola, el remontaje de la lista, el pegado al final) caía DESPUÉS del salto y devolvía la vista al final,
+    // sin la coincidencia resaltada. Afirma que sigue a la vista y resaltada pasado un rato sin que nadie toque el hilo.
+    name: 'Conversaciones: con el renderer lento la coincidencia abierta sigue a la vista y resaltada',
+    async run(page) {
+      const cdp = await page.context().newCDPSession(page);
+      await cdp.send('Emulation.setCPUThrottlingRate', { rate: SLOW_RENDERER_CPU_RATE });
+      try {
+        return await withLargeConversationInSidebar(page, async ({ sessionId }) => {
+          const medido = await openContentResultAtMatch(page, { sessionId, termino: LARGE_CONVERSATION_EARLY_QUESTION, total: 1, holdMs: SEARCH_HIT_HOLD_MS });
+          return { ok: medido.ok, detail: JSON.stringify(medido) };
+        });
+      } finally {
+        await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
+        await cdp.detach();
+      }
+    },
+  },
+  {
     name: 'I: Historial agrupa chats en proyectos con reglas y aplicación',
     async run(page) {
       await page.locator('[data-chat-sidebar] [data-sidebar-new-project]').click();
@@ -22306,23 +22325,44 @@ async function waitChatSearchCounter(page, tabId, texto) {
 // La coincidencia actual de Ctrl+F, resaltada, dentro de la vista del hilo de `tabId`: `true`, o qué hay para el informe.
 // Saltar a una coincidencia lejana monta la ventana de filas a su alrededor y la trae a la vista: con carga pasa de 10 s.
 function waitCurrentSearchHitVisible(page, tabId) {
-  return page.waitForFunction((tabId) => {
-    const ranges = [...(CSS.highlights.get('mg-chat-search-current') ?? [])];
-    const scroller = document.querySelector(`[data-pane-tab-id="${tabId}"] [data-chat-scroller]`);
-    if (ranges.length !== 1 || scroller === null) return false;
-    const r = ranges[0].getBoundingClientRect();
-    const s = scroller.getBoundingClientRect();
-    return r.height > 0 && r.top >= s.top && r.bottom <= s.bottom;
-  }, tabId, { timeout: HEAVY_PAINT_TIMEOUT_MS }).then(() => true, () => page.evaluate((tabId) => {
-    // Sin la actual a la vista: qué hay, para el informe.
-    const scroller = document.querySelector(`[data-pane-tab-id="${tabId}"] [data-chat-scroller]`);
-    const ranges = [...(CSS.highlights.get('mg-chat-search-current') ?? [])];
-    const s = scroller?.getBoundingClientRect();
-    const r = ranges[0]?.getBoundingClientRect();
-    const filas = [...(scroller?.querySelectorAll('[data-chat-row]') ?? [])].map((el) => el.dataset.rowKey);
-    return { rangos: ranges.length, rango: r === undefined ? null : [Math.round(r.top), Math.round(r.bottom)], vista: s === undefined ? null : [Math.round(s.top), Math.round(s.bottom)],
-      scrollTop: scroller?.scrollTop, alto: scroller?.scrollHeight, ventana: scroller?.closest('[data-chat-rows]')?.dataset.chatRows, primera: filas[0], ultima: filas.at(-1) };
-  }, tabId));
+  return page.waitForFunction(currentSearchHitInView, tabId, { timeout: HEAVY_PAINT_TIMEOUT_MS }).then(() => true, () => page.evaluate(currentSearchHitDetail, tabId));
+}
+
+// Ralentización de la CPU del renderer con la que se reproducía la coincidencia perdida al abrir la conversación grande.
+const SLOW_RENDERER_CPU_RATE = 2;
+// Cuánto tiene que seguir a la vista la coincidencia, sin tocar el hilo, después de llegar a ella.
+const SEARCH_HIT_HOLD_MS = 2_000;
+
+// Ya a la vista, la coincidencia actual SIGUE resaltada y dentro de la vista durante `holdMs`, fotograma a fotograma:
+// `true`, o el primer momento en que no, con lo que había (para el informe).
+async function holdCurrentSearchHitVisible(page, tabId, holdMs) {
+  const t0 = Date.now();
+  while (Date.now() - t0 < holdMs) {
+    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(resolve)));
+    if (!(await page.evaluate(currentSearchHitInView, tabId))) return { ms: Date.now() - t0, ...(await page.evaluate(currentSearchHitDetail, tabId)) };
+  }
+  return true;
+}
+
+// En la página: la coincidencia actual de Ctrl+F del hilo de `tabId`, resaltada y dentro de su vista.
+function currentSearchHitInView(tabId) {
+  const ranges = [...(CSS.highlights.get('mg-chat-search-current') ?? [])];
+  const scroller = document.querySelector(`[data-pane-tab-id="${tabId}"] [data-chat-scroller]`);
+  if (ranges.length !== 1 || scroller === null) return false;
+  const r = ranges[0].getBoundingClientRect();
+  const s = scroller.getBoundingClientRect();
+  return r.height > 0 && r.top >= s.top && r.bottom <= s.bottom;
+}
+
+// En la página: sin la actual a la vista, qué hay (para el informe).
+function currentSearchHitDetail(tabId) {
+  const scroller = document.querySelector(`[data-pane-tab-id="${tabId}"] [data-chat-scroller]`);
+  const ranges = [...(CSS.highlights.get('mg-chat-search-current') ?? [])];
+  const s = scroller?.getBoundingClientRect();
+  const r = ranges[0]?.getBoundingClientRect();
+  const filas = [...(scroller?.querySelectorAll('[data-chat-row]') ?? [])].map((el) => el.dataset.rowKey);
+  return { rangos: ranges.length, rango: r === undefined ? null : [Math.round(r.top), Math.round(r.bottom)], vista: s === undefined ? null : [Math.round(s.top), Math.round(s.bottom)],
+    scrollTop: scroller?.scrollTop, alto: scroller?.scrollHeight, ventana: scroller?.closest('[data-chat-rows]')?.dataset.chatRows, primera: filas[0], ultima: filas.at(-1) };
 }
 
 // La conversación grande sintética escrita en la cuenta del HOME de prueba y sembrada como única fila del historial del
@@ -22363,8 +22403,8 @@ async function withLargeConversationInSidebar(page, fn) {
 
 // Busca `termino` en el lateral, pulsa la fila de `sessionId` (que entra por el contenido, con su trozo) y mide: la pestaña
 // de la conversación queda activa con su Ctrl+F abierto en el término, en la primera de `total` coincidencias, resaltada y a
-// la vista. Cierra la búsqueda al acabar.
-async function openContentResultAtMatch(page, { sessionId, termino, total }) {
+// la vista; con `holdMs`, además, que sigue así ese tiempo sin tocar el hilo. Cierra la búsqueda al acabar.
+async function openContentResultAtMatch(page, { sessionId, termino, total, holdMs = 0 }) {
   const fila = page.locator(`[data-chat-sidebar] [data-history-session="${sessionId}"]`);
   await page.locator('[data-chat-sidebar] [data-sidebar-search]').fill(termino);
   await fila.locator('[data-content-snippet]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
@@ -22381,9 +22421,11 @@ async function openContentResultAtMatch(page, { sessionId, termino, total }) {
   const contador = ui('chat.search.counter', { current: 1, total });
   medido.contador = await waitChatSearchCounter(page, tabId, contador).then(() => contador, () => page.locator(`[data-pane-tab-id="${tabId}"] [data-chat-search-counter]`).textContent());
   medido.actualVisible = await waitCurrentSearchHitVisible(page, tabId);
+  if (holdMs > 0 && medido.actualVisible === true) medido.sigueVisible = await holdCurrentSearchHitVisible(page, tabId, holdMs);
   await campo.press('Escape');
   await page.locator(`[data-pane-tab-id="${tabId}"] [data-chat-search]`).waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
-  medido.ok = medido.termino === termino && medido.pestana.activa && medido.pestana.conversacion === sessionId && medido.contador === contador && medido.actualVisible === true;
+  const sigue = holdMs === 0 || medido.sigueVisible === true;
+  medido.ok = medido.termino === termino && medido.pestana.activa && medido.pestana.conversacion === sessionId && medido.contador === contador && medido.actualVisible === true && sigue;
   return medido;
 }
 
