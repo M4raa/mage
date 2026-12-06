@@ -3,7 +3,7 @@ import type { UsageHistory } from '@shared/usageHistory';
 import { useWorkbenchStore } from '../workbenchStore';
 import { ACCOUNTS_USAGE_TAB_ID } from '../viewTabs';
 import { useViewState } from '../useViewState';
-import { lastDays, localDay, PERIODS, type PeriodDays } from '../accountsUsageView';
+import { localDay, periodOf, PERIODS, type PeriodDays } from '../accountsUsageView';
 import { buildAccountRows, type AccountRow } from '../accountRows';
 import { describeError } from '../describeError';
 import { usageHistorySource } from '../usageHistorySource';
@@ -61,8 +61,8 @@ export function AccountsUsagePane({ focused, split }: { readonly focused: boolea
   const [{ accountId, periodDays }, patchView] = useViewState(ACCOUNTS_USAGE_TAB_ID);
   const setPeriodDays = (days: PeriodDays): void => patchView({ periodDays: days });
   const setAccountId = (id: string | null): void => patchView({ accountId: id });
-  const period = useMemo(() => lastDays(localDay(new Date()), periodDays), [periodDays]);
   const history = load.kind === 'ready' ? load.history : null;
+  const period = useMemo(() => periodOf(periodDays, localDay(new Date()), history?.fromDay ?? null), [periodDays, history]);
   const rows = useAccountRows(history, period);
 
   // Ventanas frescas de cada cuenta al abrir (main cachea; las de API no consultan nada).
@@ -96,12 +96,13 @@ export function AccountsUsagePane({ focused, split }: { readonly focused: boolea
           {t('accountsUsage.refresh')}
         </button>
       </header>
+      {periodDays === 'all' && <p data-usage-period-note="true" className="border-b border-mg-border-subtle px-[18px] py-[5px] text-right text-ui-sm text-mg-muted">{t('accountsUsage.periodAllNote')}</p>}
       <AccountTabs rows={rows} selectedId={selected?.account.id ?? null} onSelect={setAccountId} />
       <main className="min-h-0 flex-1 overflow-y-auto" data-accounts-usage-detail={selected?.account.id ?? 'all'}>
         {load.kind === 'loading' && <p className="p-[18px_24px] text-ui-md text-mg-muted">{t('accountsUsage.loading')}</p>}
         {load.kind === 'error' && <p role="alert" className="p-[18px_24px] text-ui-md text-mg-danger">{t('accountsUsage.loadError', { error: load.message })}</p>}
         {history !== null && selected === null && (
-          <AllAccountsPage history={history} rows={rows} period={period} periodDays={periodDays} activeAccountId={activeAccountId} onOpen={setAccountId} />
+          <AllAccountsPage history={history} rows={rows} period={period} periodDays={period.length} activeAccountId={activeAccountId} onOpen={setAccountId} />
         )}
         {history !== null && selected !== null && <AccountUsagePage history={history} row={selected} period={period} />}
       </main>
@@ -115,7 +116,7 @@ function PeriodPicker({ value, onChange }: { readonly value: PeriodDays; readonl
     <div role="radiogroup" aria-label={t('accountsUsage.periodAria')} className="flex overflow-hidden rounded-mg-ctl border border-mg-border-ctrl">
       {PERIODS.map((days) => (
         <button key={days} role="radio" aria-checked={value === days} onClick={() => onChange(days)} className={`px-[10px] py-[3px] text-ui-md ${value === days ? 'bg-mg-sel text-mg-sel-ink' : 'text-mg-sec hover:bg-mg-hover'}`}>
-          {t('accountsUsage.period', { days })}
+          {days === 'all' ? t('accountsUsage.periodAll') : t('accountsUsage.period', { days })}
         </button>
       ))}
     </div>

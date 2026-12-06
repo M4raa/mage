@@ -182,6 +182,8 @@
   "accountsUsage.models.title": { "description": "Título de la lista de modelos con más tokens.", "usage": "src/renderer/src/workbench/components/UsageBreakdowns.tsx:132", "maxLength": 24 },
   "accountsUsage.openAria": { "description": "Nombre accesible del indicador de uso de la barra de estado de una cuenta por clave de API (no enseña ventanas): dice a dónde lleva al pulsarlo.", "usage": "src/renderer/src/workbench/components/StatusBar.tsx:161" },
   "accountsUsage.period": { "description": "Opción del periodo del gráfico.", "usage": "src/renderer/src/workbench/components/AccountsUsageView.tsx:113", "maxLength": 12, "variables": {"days":"number"} },
+  "accountsUsage.periodAll": { "description": "Opción del periodo del gráfico que abarca todo el consumo que sigue en disco.", "usage": "src/renderer/src/workbench/components/AccountsUsageView.tsx", "maxLength": 12 },
+  "accountsUsage.periodAllNote": { "description": "Línea bajo el selector de periodo cuando está elegido «Todo»: avisa de que las conversaciones que el CLI borró ya no cuentan. «CLI» no se traduce.", "usage": "src/renderer/src/workbench/components/AccountsUsageView.tsx" },
   "accountsUsage.periodAria": { "description": "Nombre accesible del selector de periodo.", "usage": "src/renderer/src/workbench/components/AccountsUsageView.tsx:104" },
   "accountsUsage.planPrice": { "description": "Etiqueta del campo del precio mensual del plan, en dólares.", "usage": "src/renderer/src/workbench/components/AccountUsageActions.tsx:66", "maxLength": 18 },
   "accountsUsage.planPriceAria": { "description": "Nombre accesible del campo del precio del plan.", "usage": "src/renderer/src/workbench/components/AccountUsageActions.tsx:75", "variables": {"alias":"string"} },

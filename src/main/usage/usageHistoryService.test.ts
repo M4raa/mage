@@ -66,12 +66,31 @@ describe('UsageHistoryService', () => {
     expect(after.accounts[0]?.days[0]?.turns).toBe(1);
   });
 
-  it('history_ficheroAntiguo_noSeLee', async () => {
-    const h = setup({ 'viejo.jsonl': line('m1', '2026-01-01T10:00:00.000Z') }, { mtimeMs: NOW - 90 * 86_400_000 });
+  it('history_ficheroAntiguo_seLeeYSusDiasEntran', async () => {
+    const h = setup({ 'viejo.jsonl': line('m1', '2026-01-01T10:00:00.000Z') }, { mtimeMs: NOW - 300 * 86_400_000 });
 
+    const history = await h.service.history();
+
+    expect(history.fromDay).toBe('2026-01-01');
+    expect(history.accounts[0]?.days.map((day) => day.day)).toEqual(['2026-01-01']);
+  });
+
+  it('history_diasDeHaceMeses_seQuedanEnLaCacheSoloLosDiasConActividad', async () => {
+    const h = setup({ 's1.jsonl': `${line('m1', '2026-08-19T10:00:00.000Z')}${line('m2', '2026-11-09T10:00:00.000Z')}` });
     await h.service.history();
 
-    expect(h.reads).toEqual([]);
+    const history = await h.service.history();
+
+    expect(Object.keys(h.saved().files['s1.jsonl']?.days ?? {})).toEqual(['2026-08-19', '2026-11-09']);
+    expect(history.fromDay).toBe('2026-08-19');
+    expect(history.accounts[0]?.days.map((day) => day.day)).toEqual(['2026-08-19', '2026-11-09']);
+  });
+
+  it('history_sinActividad_cubreSoloHoy', async () => {
+    const history = await setup({}).service.history();
+
+    expect(history.fromDay).toBe('2026-11-09');
+    expect(history.accounts[0]?.days).toEqual([]);
   });
 
   it('history_dosLlamadasSeguidas_unaSolaPasada', async () => {
@@ -91,6 +110,15 @@ describe('UsageHistoryService', () => {
 
     expect(history.accounts[0]?.windows).toEqual([{ day: '2026-11-09', fiveHourMax: 30, sevenDayMax: 12 }]);
     expect(h.saved().windows.a?.['2026-11-09']).toEqual({ fiveHourMax: 30, sevenDayMax: 12 });
+  });
+
+  it('recordWindows_fotoDeHaceMeses_seConserva', () => {
+    const h = setup({});
+    h.deps.saveCache({ ...EMPTY_CACHE, windows: { a: { '2026-08-19': { fiveHourMax: 50, sevenDayMax: 20 } } } });
+
+    h.service.recordWindows('a', { fiveHourMax: 30, sevenDayMax: 12 });
+
+    expect(Object.keys(h.saved().windows.a ?? {})).toEqual(['2026-08-19', '2026-11-09']);
   });
 
   it('recordWindows_cuentaVacia_lanza', () => {

@@ -9,8 +9,20 @@ import { accountUsageState, type AccountUsageState, type RecommendationCandidate
 const MS_PER_DAY = 86_400_000;
 const AGY_PROVIDER_ID = 'agy';
 const LOGGED_IN = 'logged_in';
-export const PERIODS = [7, 30] as const;
+// «all» = todo lo que sigue en disco: desde el primer día con consumo que trae el historial.
+export const PERIODS = [7, 30, 'all'] as const;
 export type PeriodDays = (typeof PERIODS)[number];
+
+// Los días del periodo elegido que acaban en `today`. Con «all», desde `firstDay` (sin historial o con un primer día
+// posterior a hoy, solo hoy); los días sin actividad de en medio también cuentan.
+export function periodOf(choice: PeriodDays, today: DayKey, firstDay: DayKey | null): readonly DayKey[] {
+  if (choice !== 'all') return lastDays(today, choice);
+  if (firstDay === null) return lastDays(today, 1);
+  const start = Date.parse(`${firstDay}T00:00:00.000Z`);
+  if (Number.isNaN(start)) throw new Error(`Primer dia no valido: ${JSON.stringify(firstDay)}`);
+  const days = Math.round((Date.parse(`${today}T00:00:00.000Z`) - start) / MS_PER_DAY) + 1;
+  return lastDays(today, Math.max(1, days));
+}
 
 // Día LOCAL `YYYY-MM-DD` (el mismo criterio que main al agrupar las transcripciones).
 export function localDay(date: Date): DayKey {

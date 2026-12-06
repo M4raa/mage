@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { detailTokens, EMPTY_DETAIL, type DayDetail } from '@shared/usageHistory';
-import { aggregateHistory, INITIAL_PARSE_STATE, localDayKey, localTimeOf, mergeDayMaps, parseUsageLines, pruneWindowPeaks, recordWindowPeak } from './usageHistory';
+import { aggregateHistory, INITIAL_PARSE_STATE, localDayKey, localTimeOf, mergeDayMaps, parseUsageLines, recordWindowPeak } from './usageHistory';
 
 const UTC = (ms: number) => localTimeOf(ms, 0);
 
@@ -231,9 +231,5 @@ describe('recordWindowPeak', () => {
 
   it('recordWindowPeak_fueraDeRango_seIgnora', () => {
     expect(recordWindowPeak(undefined, 'd', { fiveHourMax: 140, sevenDayMax: -1 }).d).toEqual({ fiveHourMax: null, sevenDayMax: null });
-  });
-
-  it('pruneWindowPeaks_quitaLoAnterior', () => {
-    expect(pruneWindowPeaks({ '2026-01-01': { fiveHourMax: 1, sevenDayMax: 1 }, '2026-11-01': { fiveHourMax: 2, sevenDayMax: 2 } }, '2026-10-01')).toEqual({ '2026-11-01': { fiveHourMax: 2, sevenDayMax: 2 } });
   });
 });

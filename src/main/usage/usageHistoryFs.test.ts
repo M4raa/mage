@@ -106,9 +106,19 @@ describe('parseUsageHistoryCache', () => {
   });
 
   it('parseUsageHistoryCache_valida_laDevuelve', () => {
-    const cache = { version: 2, files: {}, windows: { a: { '2026-11-09': { fiveHourMax: 30, sevenDayMax: null } } } };
+    const cache = { version: 3, files: {}, windows: { a: { '2026-11-09': { fiveHourMax: 30, sevenDayMax: null } } } };
 
     expect(parseUsageHistoryCache(JSON.stringify(cache), vi.fn())).toEqual(cache);
+  });
+
+  it('parseUsageHistoryCache_versionDeLos40Dias_releeLasTranscripcionesYConservaLasVentanas', () => {
+    // La v2 guardaba solo 40 días: se relee todo una vez, pero la foto de ventanas no se puede releer y se conserva.
+    const windows = { a: { '2026-11-09': { fiveHourMax: 30, sevenDayMax: null } } };
+    const v2 = { version: 2, files: { f: { offset: 9, sessionId: 's', state: { recentIds: [] }, days: {} } }, windows };
+    const warn = vi.fn();
+
+    expect(parseUsageHistoryCache(JSON.stringify(v2), warn)).toEqual({ version: 3, files: {}, windows });
+    expect(warn).toHaveBeenCalledTimes(1);
   });
 
   it('parseUsageHistoryCache_versionAnteriorAlDetalle_seReconstruye', () => {

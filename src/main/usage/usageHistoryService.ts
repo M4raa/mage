@@ -2,20 +2,17 @@ import type { DayDetail, DayKey, UsageHistory } from '@shared/usageHistory';
 import { parseCodexLines, type CodexParseState } from './codexUsage';
 import { parseAgySteps } from './agyHistoryUsage';
 import type { AgyStep } from '../conversations/agyHistory';
-import { aggregateHistory, INITIAL_PARSE_STATE, localDayKey, localTimeOf, mergeDayMaps, parseUsageLines, pruneWindowPeaks, recordWindowPeak, type FileUsage, type ParseState, type WindowPeaks } from './usageHistory';
+import { aggregateHistory, INITIAL_PARSE_STATE, localDayKey, localTimeOf, mergeDayMaps, parseUsageLines, recordWindowPeak, type FileUsage, type ParseState, type WindowPeaks } from './usageHistory';
 
 // Servicio de «Cuentas y consumo»: consumo por días leyendo las transcripciones de Claude, los registros de Codex y
 // las conversaciones de agy, y foto diaria de las ventanas de la suscripción. Medido en una máquina real: 615
 // transcripciones y 850 MB solo del último mes, así que nada de releer: las transcripciones solo crecen por el final, y
 // por fichero se guarda hasta qué byte se leyó y lo que sumaba. Al abrir la pantalla solo se lee lo nuevo; la primera
-// pasada es la única cara.
+// pasada es la única cara. Se guarda todo lo que hay en disco (el periodo «Todo»): la caché solo tiene los días con
+// actividad, y el periodo de 7 o 30 días lo recorta el renderer.
 
-export const HISTORY_DAYS = 30;
-// Lo que se guarda en la caché: un poco más que lo que se enseña, para no releer al cambiar de día.
-const KEEP_DAYS = 40;
 // Trozo de lectura: acota la memoria con transcripciones de cientos de MB.
 const CHUNK_BYTES = 8 * 1024 * 1024;
-const MS_PER_DAY = 86_400_000;
 const NEWLINE = 0x0a;
 
 // Formato de los registros de una raíz: las transcripciones de Claude, los registros de Codex o las conversaciones de agy.
@@ -43,9 +40,9 @@ export interface CachedFile {
   readonly days: Readonly<Record<DayKey, DayDetail>>;
 }
 
-// Versión 2: el día guarda el detalle por modelo, topes, horas y herramientas. Una caché v1 no casa con el
-// esquema y se reconstruye releyendo las transcripciones (una vez).
-export const USAGE_HISTORY_CACHE_VERSION = 2;
+// Versión 3: todos los días que siguen en disco (la 2 guardaba 40). Una caché anterior se reconstruye releyendo las
+// transcripciones una vez; de la 2 se conserva la foto de ventanas, que no se puede releer.
+export const USAGE_HISTORY_CACHE_VERSION = 3;
 
 export interface UsageHistoryCache {
   readonly version: typeof USAGE_HISTORY_CACHE_VERSION;
@@ -90,22 +87,19 @@ export class UsageHistoryService {
     if (accountId.trim().length === 0) throw new Error(`accountId vacio al guardar las ventanas: ${JSON.stringify(accountId)}`);
     const cache = this.current();
     const day = this.dayOf(this.deps.now());
-    const peaks = pruneWindowPeaks(recordWindowPeak(cache.windows[accountId], day, reading), this.fromDay(KEEP_DAYS));
+    const peaks = recordWindowPeak(cache.windows[accountId], day, reading);
     this.save({ ...cache, windows: { ...cache.windows, [accountId]: peaks } });
   }
 
   private async build(): Promise<UsageHistory> {
-    const keepFrom = this.fromDay(KEEP_DAYS);
-    const minMtime = this.deps.now() - KEEP_DAYS * MS_PER_DAY;
     const previous = this.current().files;
     const files: Record<string, CachedFile> = {};
     let invalid = 0;
     for (const root of this.deps.roots()) {
       for (const file of await this.deps.listTranscripts(root.dir, root.format ?? 'claude')) {
-        if (file.mtimeMs < minMtime) continue; // nada de ese fichero entra en la ventana
         const updated = await this.updateFile(file, root, previous[file.path]);
         invalid += updated.invalid;
-        files[file.path] = { ...updated.entry, days: pruneDays(updated.entry.days, keepFrom) };
+        files[file.path] = updated.entry;
       }
     }
     if (invalid > 0) this.deps.log('warn', 'Líneas de transcripción ilegibles al calcular el consumo', { lineas: invalid });
@@ -156,7 +150,7 @@ export class UsageHistoryService {
       accountIds: this.deps.accountIds(),
       accountOf: this.deps.accountOf,
       windows: this.current().windows,
-      fromDay: this.fromDay(HISTORY_DAYS),
+      fromDay: firstActiveDay(list) ?? this.dayOf(this.deps.now()),
       generatedAt: this.deps.now(),
     });
   }
@@ -174,13 +168,13 @@ export class UsageHistoryService {
   private dayOf(ms: number): DayKey {
     return localDayKey(ms, this.deps.offsetMinutes());
   }
-
-  // Primer día incluido de una ventana de `days` días que acaba hoy.
-  private fromDay(days: number): DayKey {
-    return this.dayOf(this.deps.now() - (days - 1) * MS_PER_DAY);
-  }
 }
 
-function pruneDays(days: Readonly<Record<DayKey, DayDetail>>, fromDay: DayKey): Record<DayKey, DayDetail> {
-  return Object.fromEntries(Object.entries(days).filter(([day]) => day >= fromDay));
+// El día más antiguo con consumo de cualquier fichero (`YYYY-MM-DD` ordena como texto), o undefined sin ninguno.
+function firstActiveDay(files: readonly FileUsage[]): DayKey | undefined {
+  let first: DayKey | undefined;
+  for (const file of files) {
+    for (const day of Object.keys(file.days)) if (first === undefined || day < first) first = day;
+  }
+  return first;
 }

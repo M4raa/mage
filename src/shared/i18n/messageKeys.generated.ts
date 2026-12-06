@@ -207,6 +207,8 @@ export interface MessageValues {
   readonly "accountsUsage.pace.onTrack": { readonly "elapsed": string | number; readonly "used": string | number };
   readonly "accountsUsage.pace.usedOnly": { readonly "used": string | number };
   readonly "accountsUsage.period": { readonly "days": string | number };
+  readonly "accountsUsage.periodAll": never;
+  readonly "accountsUsage.periodAllNote": never;
   readonly "accountsUsage.periodAria": never;
   readonly "accountsUsage.q.remaining": never;
   readonly "accountsUsage.q.tokens": never;

@@ -14561,6 +14561,74 @@ const CHECKS = [
     },
   },
   {
+    // El periodo «Todo» abarca desde el primer día con consumo que trae el historial hasta hoy, con los días sin actividad de
+    // en medio, y avisa bajo el selector de que solo cuenta lo que sigue en disco. Historial SINTÉTICO por el puente (sin
+    // transcripciones ni CLI): 1000 tokens hoy y 5000 hace 60 días. Con 30 días solo cuenta lo de hoy; con «Todo», los dos
+    // (61 columnas); con 7, otra vez lo de hoy y sin aviso. Sin Enter.
+    name: 'Cuentas y consumo: el periodo «Todo» cubre desde el primer día con consumo y avisa de que solo cuenta lo que sigue en disco',
+    async run(page, { runDir }) {
+      const siembra = await page.evaluate(() => {
+        const s = window.__mageDev.store.getState();
+        const claude = s.accounts.find((a) => a.providerId === 'claude' && !a.apiBilled)?.id ?? null;
+        if (claude === null) return { claude };
+        window.__vgTodoPrevio = { refreshUsage: s.refreshUsage, load: window.__mageDev.usageHistorySource.load };
+        const ahora = new Date();
+        const diaLocal = (atras) => new Date(ahora.getTime() - ahora.getTimezoneOffset() * 60_000 - atras * 86_400_000).toISOString().slice(0, 10);
+        const hoy = diaLocal(0);
+        const antiguo = diaLocal(60);
+        const uso = (input) => ({ inputTokens: input, outputTokens: 0, cacheReadTokens: 0, cacheWrite5mTokens: 0, cacheWrite1hTokens: 0, turns: 1 });
+        const dia = (day, input) => ({ day, byModel: { 'claude-opus-5-5': uso(input) }, limits: { fiveHour: 0, weekly: 0, other: 0 }, hours: new Array(24).fill(0), tools: {}, sessions: [`vg-todo-${day}`], projects: {} });
+        const totales = (day, input) => ({ day, inputTokens: input, outputTokens: 0, cacheReadTokens: 0, cacheCreationTokens: 0, turns: 1 });
+        const cuenta = { accountId: claude, days: [totales(antiguo, 5000), totales(hoy, 1000)], detail: [dia(antiguo, 5000), dia(hoy, 1000)], windows: [] };
+        const historia = { generatedAt: Date.now(), fromDay: antiguo, accounts: [cuenta], unattributed: [], unattributedDetail: [] };
+        window.__mageDev.usageHistorySource.load = async () => historia;
+        window.__mageDev.store.setState({ refreshUsage: async () => undefined });
+        return { claude, antiguo };
+      });
+      if (siembra.claude === null) return { ok: false, detail: 'Hace falta una suscripción de Claude de prueba' };
+      const medido = {};
+      try {
+        await page.locator('[data-usage-summary]').first().click();
+        const vista = page.locator('[data-workspace="pane"] [data-accounts-usage]');
+        await vista.locator('[data-accounts-tab="all"]').click();
+        const total = vista.locator('[data-ledger-total] [data-ledger-tokens]');
+        const columnas = vista.locator('[data-accounts-all] [data-accounts-usage-chart] [data-day]');
+        const nota = vista.locator('[data-usage-period-note]');
+        const medir = async () => ({ total: await total.getAttribute('data-ledger-tokens'), columnas: await columnas.count(), primera: await columnas.first().getAttribute('data-day'), notas: await nota.count() });
+        const esperarTotal = (valor) => page.waitForFunction(
+          (v) => document.querySelector('[data-workspace="pane"] [data-accounts-usage] [data-ledger-total] [data-ledger-tokens]')?.getAttribute('data-ledger-tokens') === v,
+          valor, { timeout: 60_000 },
+        );
+        await esperarTotal('1000');
+        medido.treinta = await medir();
+        await vista.getByRole('radio', { name: ui('accountsUsage.periodAll') }).click();
+        await esperarTotal('6000');
+        medido.todo = { ...(await medir()), marcado: await vista.getByRole('radio', { name: ui('accountsUsage.periodAll') }).getAttribute('aria-checked'), texto: await nota.textContent() };
+        await vista.screenshot({ path: path.join(runDir, 'cuentas-periodo-todo.png') });
+        await vista.getByRole('radio', { name: ui('accountsUsage.period', { days: 7 }) }).click();
+        await esperarTotal('1000');
+        await nota.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+        medido.siete = await medir();
+        const ok = medido.treinta.columnas === 30 && medido.treinta.notas === 0
+          && medido.todo.total === '6000' && medido.todo.columnas === 61 && medido.todo.primera === siembra.antiguo && medido.todo.marcado === 'true'
+          && medido.todo.notas === 1 && medido.todo.texto === ui('accountsUsage.periodAllNote')
+          && medido.siete.total === '1000' && medido.siete.columnas === 7 && medido.siete.notas === 0;
+        return { ok, detail: JSON.stringify(medido) };
+      } finally {
+        await page.evaluate(async () => {
+          const store = window.__mageDev.store;
+          await store.getState().closeTab('mage:consumo');
+          const p = window.__vgTodoPrevio;
+          if (p === undefined) return;
+          window.__mageDev.usageHistorySource.load = p.load;
+          store.setState({ refreshUsage: p.refreshUsage });
+          delete window.__vgTodoPrevio;
+        });
+        await page.locator('[data-accounts-usage]').waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+      }
+    },
+  },
+  {
     // Solo son proyectos los que crea el usuario: doce proyectos (diez y «Mostrar más») y dos conversaciones sin proyecto,
     // una en una carpeta normal y otra en el scratch de otro perfil, que van a «Sin proyecto».
     name: 'Lateral: el lateral enseña 10 proyectos y «Mostrar más»; una conversación sin proyecto va suelta aunque tenga carpeta',

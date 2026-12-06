@@ -1,6 +1,31 @@
 import { describe, expect, it } from 'vitest';
 import type { AgyUsageSnapshot, UsageInfo } from '@shared/usage';
-import { accountNameOf, accountTabSummary, candidateOf, lastDays, localDay, needsAttention, NO_READING, stateOfSummary, windowsReadingOf, type WindowsReading } from './accountsUsageView';
+import { accountNameOf, accountTabSummary, candidateOf, lastDays, localDay, needsAttention, NO_READING, PERIODS, periodOf, stateOfSummary, windowsReadingOf, type WindowsReading } from './accountsUsageView';
+
+describe('periodOf', () => {
+  it('periodOf_sieteYTreinta_losUltimosDiasHastaHoy', () => {
+    expect(periodOf(7, '2026-12-06', '2026-01-01')).toEqual(lastDays('2026-12-06', 7));
+    expect(periodOf(30, '2026-12-06', null)).toHaveLength(30);
+  });
+
+  it('periodOf_todo_desdeElPrimerDiaConActividadConLosDiasSinActividad', () => {
+    expect(periodOf('all', '2026-12-06', '2026-12-03')).toEqual(['2026-12-03', '2026-12-04', '2026-12-05', '2026-12-06']);
+    expect(periodOf('all', '2026-12-06', '2026-08-19')).toHaveLength(110);
+  });
+
+  it('periodOf_todoSinHistorialOConPrimerDiaFuturo_soloHoy', () => {
+    expect(periodOf('all', '2026-12-06', null)).toEqual(['2026-12-06']);
+    expect(periodOf('all', '2026-12-06', '2026-12-09')).toEqual(['2026-12-06']);
+  });
+
+  it('periodOf_todoConDiaRaro_lanza', () => {
+    expect(() => periodOf('all', '2026-12-06', 'ayer')).toThrow(/ayer/);
+  });
+
+  it('PERIODS_sieteTreintaYTodo', () => {
+    expect(PERIODS).toEqual([7, 30, 'all']);
+  });
+});
 
 describe('accountsUsageView', () => {
   it('lastDays_sieteDias_delMasAntiguoAlDeHoy', () => {

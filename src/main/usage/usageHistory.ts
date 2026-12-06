@@ -283,10 +283,6 @@ export function recordWindowPeak(
   return { ...(previous ?? {}), [day]: next };
 }
 
-// Fuera lo anterior a `fromDay` (la foto no crece sin límite).
-export function pruneWindowPeaks(peaks: Readonly<Record<DayKey, WindowPeaks>>, fromDay: DayKey): Record<DayKey, WindowPeaks> {
-  return Object.fromEntries(Object.entries(peaks).filter(([day]) => day >= fromDay));
-}
 
 function windowList(peaks: Readonly<Record<DayKey, WindowPeaks>> | undefined, fromDay: DayKey): readonly DailyWindows[] {
   return Object.entries(peaks ?? {}).filter(([day]) => day >= fromDay).sort(([a], [b]) => a.localeCompare(b)).map(([day, peak]) => ({ day, ...peak }));

@@ -152,6 +152,10 @@ const dayDetail = z.object({
   tools: z.record(z.string(), count),
   peaks: z.object({ fiveHourMax: pct, sevenDayMax: pct }).optional(),
 });
+const windowsSchema = z.record(z.string(), z.record(z.string(), z.object({ fiveHourMax: pct, sevenDayMax: pct })));
+// La versión que guardaba 40 días: de ella solo sirve la foto de ventanas.
+const PREVIOUS_CACHE_VERSION = 2;
+const PreviousCacheSchema = z.object({ version: z.literal(PREVIOUS_CACHE_VERSION), windows: windowsSchema });
 const CacheSchema = z.object({
   version: z.literal(USAGE_HISTORY_CACHE_VERSION),
   files: z.record(z.string(), z.object({
@@ -162,7 +166,7 @@ const CacheSchema = z.object({
     state: z.object({ recentIds: z.array(z.string()), cwd: z.string().optional(), model: z.string().optional(), atLimit: z.boolean().optional() }),
     days: z.record(z.string(), dayDetail),
   })),
-  windows: z.record(z.string(), z.record(z.string(), z.object({ fiveHourMax: pct, sevenDayMax: pct }))),
+  windows: windowsSchema,
 });
 
 // La caché es nuestra: si no casa (versión vieja, fichero roto), se empieza de cero y se dice. No es un dato del
@@ -177,9 +181,12 @@ export function parseUsageHistoryCache(text: string | null, warn: (message: stri
     return EMPTY_CACHE;
   }
   const parsed = CacheSchema.safeParse(raw);
-  if (!parsed.success) {
-    warn('Caché de consumo con otra forma: se reconstruye', { issues: parsed.error.issues.length });
-    return EMPTY_CACHE;
+  if (parsed.success) return parsed.data;
+  const previous = PreviousCacheSchema.safeParse(raw);
+  if (previous.success) {
+    warn('Caché de consumo de 40 días: se releen todas las transcripciones una vez', { version: PREVIOUS_CACHE_VERSION });
+    return { ...EMPTY_CACHE, windows: previous.data.windows };
   }
-  return parsed.data;
+  warn('Caché de consumo con otra forma: se reconstruye', { issues: parsed.error.issues.length });
+  return EMPTY_CACHE;
 }
