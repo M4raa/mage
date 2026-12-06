@@ -3747,9 +3747,10 @@ const CHECKS = [
       await page.locator('[data-model-menu]').click();
       await page.locator('[data-menu-effort]').click();
       await page.getByRole('menuitemradio', { name: ui('prompt.effort.step.medium') }).click();
-      await page.getByRole('button', { name: new RegExp('^' + uiPrefix('prompt.permission.ariaLabel').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')) }).click();
-      // Full Access de Codex: acceso total sin aprobaciones (el único de sus modos con política `never`).
-      await page.locator('[role="listbox"] [data-value=":danger-full-access|never"]').click();
+      // Full Access de Codex: acceso total sin aprobaciones (el único de sus modos con política `never`), la última parada.
+      const slider = await openPermissionSlider(page);
+      await slider.range.press('End');
+      await closePermissionSlider(page, slider.popover);
       const selected = await page.evaluate(() => {
         const state = window.__mageDev.store.getState();
         const tab = state.tabs.find((item) => item.id === state.activeTabId);
@@ -5174,37 +5175,49 @@ const CHECKS = [
     },
   },
   {
-    // El selector de modos de cada proveedor enseña SUS modos con su nombre y su explicación: `auto` de Claude y de agy
-    // dicen cosas distintas, Codex enseña sus tres (Solo lectura, Predeterminado y Acceso total) y agy no ofrece `auto`
-    // si su `session/new` no lo trae. Pestaña temporal a la que se le cambia el proveedor en el store, con los modos de
-    // cada CLI puestos a mano (no se lanza nada); se deja todo como estaba.
-    name: 'Permisos: el selector de modos de cada proveedor enseña sus nombres y su explicación',
+    // El modo de permiso es un slider con una parada por modo del proveedor de la pestaña, en su orden, y encima SOLO la
+    // explicación del modo elegido, que cambia al moverlo con las flechas (`aria-valuetext` = su nombre). `auto` de
+    // Claude y de agy dicen cosas distintas, Codex enseña sus tres y agy no tiene parada `auto` si su `session/new` no
+    // lo trae (los modos de agy son los que daría su servidor falso, puestos en el store: no se lanza nada). Pestaña
+    // temporal a la que se le cambia el proveedor en el store; se deja todo como estaba.
+    name: 'Permisos: el slider de cada proveedor tiene una parada por modo y enseña solo la explicación del elegido',
     async run(page) {
       const previo = await page.evaluate(() => (({ tabs, activeTabId, splitLayout, blocksByChat, permissionModes, agyPermissionModes }) => ({ tabs, activeTabId, splitLayout, blocksByChat, permissionModes, agyPermissionModes }))(window.__mageDev.store.getState()));
+      const casos = [
+        { nombre: 'claude', provider: 'claude', agy: null },
+        { nombre: 'agy', provider: AGY_PROVIDER_ID, agy: ['default', 'acceptEdits', 'auto', 'plan'] },
+        { nombre: 'agy sin auto', provider: AGY_PROVIDER_ID, agy: ['default', 'acceptEdits', 'plan'] },
+        { nombre: 'codex', provider: 'codex', agy: null },
+      ];
       const medido = {};
       try {
         await openTemporaryConversation(page);
         await page.evaluate(() => window.__mageDev.store.setState({
           permissionModes: { claude: ['acceptEdits', 'auto', 'bypassPermissions', 'default', 'plan'], codex: [':read-only', ':workspace', ':danger-full-access'] },
-          agyPermissionModes: ['default', 'acceptEdits', 'plan'],
         }));
-        for (const provider of ['claude', 'agy', 'codex']) {
-          await page.evaluate((p) => {
+        for (const caso of casos) {
+          await page.evaluate(({ provider, agy }) => {
             const s = window.__mageDev.store.getState();
-            window.__mageDev.store.setState({ tabs: s.tabs.map((t) => (t.id === s.activeTabId ? { ...t, provider: p, permissionMode: undefined } : t)) });
-          }, provider);
-          medido[provider] = await readPermissionOptions(page);
+            window.__mageDev.store.setState({ agyPermissionModes: agy, tabs: s.tabs.map((t) => (t.id === s.activeTabId ? { ...t, provider, permissionMode: undefined } : t)) });
+          }, caso);
+          medido[caso.nombre] = await readPermissionOptions(page);
+          if (caso.nombre === 'claude') await page.screenshot({ path: path.join(CONFIG.outDir, 'permisos-slider-claude.png') });
         }
       } finally {
         await page.evaluate((p) => window.__mageDev.store.setState(p), previo);
         await page.waitForTimeout(CONFIG.settleMs);
       }
+      const agyModo = (mode) => [ui(`prompt.permission.agy.${mode}.label`), ui(`prompt.permission.agy.${mode}.description`)];
       const esperado = {
         claude: ['plan', 'default', 'acceptEdits', 'auto', 'bypassPermissions'].map((mode) => [ui(`prompt.permission.mode.${mode}`), ui(`prompt.permission.claude.${mode}`)]),
-        agy: ['plan', 'default', 'acceptEdits'].map((mode) => [ui(`prompt.permission.agy.${mode}.label`), ui(`prompt.permission.agy.${mode}.description`)]),
+        agy: ['plan', 'default', 'acceptEdits', 'auto'].map(agyModo),
+        'agy sin auto': ['plan', 'default', 'acceptEdits'].map(agyModo),
         codex: ['readOnly', 'workspace', 'dangerFullAccess'].map((key) => [ui(`prompt.permission.codex.${key}`), ui(`prompt.permission.codex.${key}Description`)]),
       };
-      const ok = ['claude', 'agy', 'codex'].every((provider) => JSON.stringify(medido[provider]) === JSON.stringify(esperado[provider]));
+      const ok = casos.every(({ nombre }) => {
+        const m = medido[nombre];
+        return m.marcas === esperado[nombre].length && m.paradas.every((p) => p.explicaciones.length === 1) && JSON.stringify(m.opciones) === JSON.stringify(esperado[nombre]);
+      });
       return { ok, detail: JSON.stringify(medido) };
     },
   },
@@ -16451,14 +16464,7 @@ const CHECKS = [
       const tab = await activeTurnTab(page);
       try {
         if (tab === null || tab.provider !== RUNTIME_MODES_PROVIDER.id) return { ok: false, detail: `pestaña activa inesperada: ${JSON.stringify(tab)}` };
-        const chip = page.locator(`button[aria-label^="${cssAttr(uiPrefix('prompt.permission.ariaLabel'))}"]`).first();
-        await chip.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-        await chip.click();
-        const lista = page.locator('[role="listbox"]');
-        await lista.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-        const pasos = await lista.locator('[role="option"]').count();
-        await page.keyboard.press('Escape');
-        await lista.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+        const pasos = await openPermissionSteps(page);
         const antes = await permissionModeLabel(page);
         await clearPrompt(page);
         await page.getByRole('textbox', { name: ui('prompt.editor.ariaLabel') }).press('Shift+Tab');
@@ -20049,34 +20055,50 @@ async function permissionModeLabel(page) {
   return ((await chip.getAttribute('aria-label')) ?? '').replace(uiPrefix('prompt.permission.ariaLabel'), '').trim();
 }
 
-// Abre el selector de modo de permiso de la pestaña activa, cuenta sus pasos y lo cierra con Escape.
-async function openPermissionSteps(page) {
-  const chip = page.locator(`button[aria-label^="${cssAttr(uiPrefix('prompt.permission.ariaLabel'))}"]`).first();
-  await chip.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-  await chip.click();
-  const lista = page.locator('[role="listbox"]');
-  await lista.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-  const steps = await lista.locator('[role="option"]').count();
-  await page.keyboard.press('Escape');
-  await lista.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
-  return steps;
-}
-
-// Las opciones del selector de modo de la pestaña activa: [nombre, explicación] de cada una. Lo abre y lo cierra.
-async function readPermissionOptions(page) {
+// Abre el slider de modo de permiso de la pestaña activa (el popover de su chip) y devuelve su deslizador.
+async function openPermissionSlider(page) {
   const chip = page.locator(`button[aria-label^="${cssAttr(uiPrefix('prompt.permission.ariaLabel'))}"]`);
   await chip.first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
   if ((await chip.count()) !== 1) throw new Error(`selectores de modo=${await chip.count()} (se esperaba 1)`);
   await chip.click();
-  const lista = page.locator('[role="listbox"]');
-  await lista.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-  const opciones = await lista.locator('[role="option"]').evaluateAll((nodes) => nodes.map((node) => {
-    const description = node.querySelector('[data-option-description]');
-    return [description?.previousElementSibling?.textContent?.trim() ?? node.textContent?.trim() ?? '', description?.textContent?.trim() ?? null];
-  }));
+  const popover = page.locator('[data-step-slider-popover]');
+  await popover.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+  return { popover, range: popover.locator('input[type="range"]') };
+}
+
+async function closePermissionSlider(page, popover) {
   await page.keyboard.press('Escape');
-  await lista.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
-  return opciones;
+  await popover.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+}
+
+// Abre el slider de modo de permiso de la pestaña activa, cuenta sus paradas y lo cierra con Escape.
+async function openPermissionSteps(page) {
+  const { popover, range } = await openPermissionSlider(page);
+  const steps = Number(await range.getAttribute('max')) + 1;
+  await closePermissionSlider(page, popover);
+  return steps;
+}
+
+// Recorre el slider de modo de la pestaña activa con el teclado (Inicio y flecha derecha), parada a parada: el nombre
+// que anuncia (`aria-valuetext`) y las explicaciones que se ven en cada una. Cambia el modo de la pestaña: quien lo
+// llame deja el estado como estaba. `opciones` son los pares [nombre, explicación] (la explicación, si se ve una sola).
+async function readPermissionOptions(page) {
+  const { popover, range } = await openPermissionSlider(page);
+  const max = Number(await range.getAttribute('max'));
+  const marcas = await popover.locator('[data-step-slider-stop]').count();
+  await range.press('Home');
+  const paradas = [];
+  for (let index = 0; index <= max; index += 1) {
+    if (index > 0) await range.press('ArrowRight');
+    await page.waitForFunction(({ i }) => document.querySelector('[data-step-slider-popover] input[type="range"]')?.value === String(i), { i: index }, { timeout: CONFIG.actionTimeoutMs });
+    paradas.push({
+      nombre: (await range.getAttribute('aria-valuetext')) ?? '',
+      explicaciones: (await popover.locator('[data-step-slider-description]').allInnerTexts()).map((text) => text.trim()),
+    });
+  }
+  await closePermissionSlider(page, popover);
+  await clearNotifications(page);
+  return { marcas, paradas, opciones: paradas.map((p) => [p.nombre, p.explicaciones.length === 1 ? p.explicaciones[0] : null]) };
 }
 
 // Nombres ("/mcp") de las sugerencias abiertas ahora mismo en el popover de comandos. Se lee el PRIMER
@@ -24560,7 +24582,7 @@ async function measureAgyRealSimpleTurn(instance, { agyHome, runDir }) {
   const turno = await runAgyRealTurn(page, tabId, prompt, (e) => e.texto.includes(AGY_REAL_SIMPLE_ANSWER));
   const pintada = await page.evaluate((word) => document.body.innerText.includes(word), AGY_REAL_SIMPLE_ANSWER);
   const modos = await page.evaluate(() => window.__mageDev.store.getState().agyPermissionModes ?? null);
-  const opciones = await readPermissionOptions(page);
+  const { opciones } = await readPermissionOptions(page);
   const esperadas = (modos ?? []).map((mode) => [ui(`prompt.permission.agy.${mode}.label`), ui(`prompt.permission.agy.${mode}.description`)]);
   const cuota = await readAgyRealQuota(page, agyHome);
   await page.screenshot({ path: path.join(runDir, 'agy-real-turno-modos-cuota.png') });

@@ -1,5 +1,5 @@
 import { useLocalPopover } from '../localPopovers';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import { menuVariantsFor } from '../motionPresets';
@@ -33,9 +33,12 @@ export interface StepSliderProps {
   // Etiquetas de los dos extremos de la escala (el esfuerzo); sin ellas, solo los pasos.
   readonly endLabels?: readonly [string, string];
   readonly tip?: string;
+  // Lo que hace el paso elegido, encima del deslizador: cambia al moverlo y solo se ve la del elegido.
+  readonly description?: string;
   // Una linea corta fija bajo el deslizador (p. ej. «se aplica al reabrir»).
   readonly note?: string;
   readonly triggerClassName?: string;
+  readonly triggerData?: Readonly<Record<`data-${string}`, string>>;
   readonly leading?: React.ReactNode;
 }
 
@@ -49,10 +52,13 @@ export function StepSlider({
   heading,
   endLabels,
   tip,
+  description,
   note,
   triggerClassName = '',
+  triggerData,
   leading,
 }: StepSliderProps): React.JSX.Element {
+  const descriptionId = useId();
   // Posicion del popover, fijada al abrir (null = cerrado): ver `stepSliderPlacement`.
   const [placement, setPlacement] = useState<StepSliderPlacement | null>(null);
   const open = placement !== null;
@@ -109,6 +115,7 @@ export function StepSlider({
         aria-expanded={open}
         aria-label={ariaLabel}
         data-tip={tip}
+        {...triggerData}
         className={`shrink-0 cursor-pointer self-center rounded-full border border-mg-border-ctrl bg-transparent px-[8px] py-[2px] text-ui-sm text-mg-sec outline-none transition-colors duration-90 ease-out hover:text-mg-body ${triggerClassName}`}
       >
         {leading === undefined ? (
@@ -140,6 +147,11 @@ export function StepSlider({
                 className="rounded-mg-card border border-mg-border-pop bg-mg-popover p-[12px_14px] text-ui-lg text-mg-body mg-shadow-pop"
               >
                 <div className="mb-[10px] text-ui-base font-semibold">{heading}</div>
+                {description !== undefined && (
+                  <p id={descriptionId} data-step-slider-description="true" className="mb-[10px] text-ui-sm leading-[1.4] text-mg-sec">
+                    {description}
+                  </p>
+                )}
                 <div className="relative">
                   <input
                     ref={rangeRef}
@@ -151,6 +163,7 @@ export function StepSlider({
                     data-unset={known ? undefined : 'true'}
                     aria-label={ariaLabel}
                     aria-valuetext={current?.label ?? chipLabel}
+                    aria-describedby={description === undefined ? undefined : descriptionId}
                     onChange={(e) => onChange(stepValueAt(steps, Number(e.target.value)))}
                     className="mg-step-slider"
                   />
@@ -165,7 +178,7 @@ export function StepSlider({
                   {/* Un punto por paso, alineado con el recorrido del pulgar (su mitad de ancho de margen). */}
                   <div aria-hidden="true" className="pointer-events-none flex justify-between px-[7px] pt-[2px]">
                     {steps.map((step, i) => (
-                      <span key={step.value} className={`h-[4px] w-[4px] rounded-full ${i === index ? 'bg-mg-focus' : 'bg-mg-border-emph'}`} />
+                      <span key={step.value} data-step-slider-stop="true" className={`h-[4px] w-[4px] rounded-full ${i === index ? 'bg-mg-focus' : 'bg-mg-border-emph'}`} />
                     ))}
                   </div>
                 </div>
