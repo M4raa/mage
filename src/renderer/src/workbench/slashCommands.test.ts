@@ -300,7 +300,7 @@ describe('slashSuggestionsAt', () => {
   });
 
   it('slashSuggestionsAt_aMitadDeFraseConConsulta_filtra', () => {
-    expect(names(slashSuggestionsAt('hola /mi', 8, MID_CATALOG))).toEqual(['mi-skill']);
+    expect(names(slashSuggestionsAt('hola /mi-', 9, MID_CATALOG))).toEqual(['mi-skill']);
   });
 
   it('slashSuggestionsAt_aMitadDeFraseComandoInterno_vacio', () => {
