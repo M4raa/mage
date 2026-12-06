@@ -16,7 +16,7 @@ import {
   type UsageHistory,
 } from '@shared/usageHistory';
 import { pricingKey } from '@shared/modelPricing';
-import { accountOwnerKey } from '../accounts/accountOwnerKey';
+import type { OwnerKeyer } from '../accounts/accountOwnerKey';
 
 // Consumo por días a partir de las transcripciones de Claude. Puro: el servicio lee el disco y guarda la caché; aquí
 // solo se parsean líneas y se agregan números.
@@ -126,7 +126,7 @@ function limitOf(entry: Json, message: Json): keyof LimitHits | undefined {
 // Medido en 2.1.270–2.1.337: al empezar o retomar una sesión el CLI escribe `{"type":"session-owner","accountUuid",
 // "organizationUuid","sessionId"}`. De ella sale solo la clave de la cuenta; el uuid no pasa de aquí. null si la línea
 // es otra cosa o no trae uuid; 'invalid' si parecía serlo pero no es JSON.
-function ownerKeyOfLine(line: string): string | null | 'invalid' {
+function ownerKeyOfLine(line: string, keyOf: OwnerKeyer): string | null | 'invalid' {
   if (!line.includes('"session-owner"')) return null;
   let raw: unknown;
   try {
@@ -136,7 +136,7 @@ function ownerKeyOfLine(line: string): string | null | 'invalid' {
   }
   const entry = asRecord(raw);
   const uuid = entry?.['accountUuid'];
-  return entry?.['type'] === SESSION_OWNER && typeof uuid === 'string' && uuid.trim().length > 0 ? accountOwnerKey(uuid) : null;
+  return entry?.['type'] === SESSION_OWNER && typeof uuid === 'string' && uuid.trim().length > 0 ? keyOf(uuid) : null;
 }
 
 // Una línea `assistant`; null si es cualquier otra cosa; 'invalid' si parecía serlo pero no es JSON (una línea a medio
@@ -177,14 +177,14 @@ function lineDetail(line: AssistantLine, hour: number, countUsage: boolean): Day
 
 // Suma por día las líneas de un trozo de transcripción. `state` arrastra los últimos ids y la carpeta entre trozos (el
 // fichero se lee por partes al crecer).
-export function parseUsageLines(lines: readonly string[], state: ParseState, timeOf: (ms: number) => LocalTime): ParsedChunk {
+export function parseUsageLines(lines: readonly string[], state: ParseState, timeOf: (ms: number) => LocalTime, ownerKeyOf: OwnerKeyer): ParsedChunk {
   const days: Record<DayKey, DayDetail> = {};
   const recent = [...state.recentIds];
   let cwd = state.cwd;
   let ownerKey = state.ownerKey;
   let invalidLines = 0;
   for (const line of lines) {
-    const owner = ownerKeyOfLine(line);
+    const owner = ownerKeyOfLine(line, ownerKeyOf);
     if (owner === 'invalid') invalidLines += 1;
     if (owner !== null) {
       if (owner !== 'invalid') ownerKey = owner;

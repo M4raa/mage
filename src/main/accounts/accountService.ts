@@ -6,7 +6,7 @@ import type { AccountLayout } from '../engine/providerAdapter';
 import type { LinkService } from '../os/linkService';
 import { pathEquals } from '../os/pathUtils';
 import { retiredProfileDirOf } from '../conversations/privateConversationsMigration';
-import { accountOwnerKey } from './accountOwnerKey';
+import type { OwnerKeyer } from './accountOwnerKey';
 import {
   parseCredentialsSide,
   type CredentialsSide,
@@ -179,10 +179,10 @@ export class AccountService {
   }
 
   // Clave de dueño de la cuenta (ver accountOwnerKey.ts), o null sin login. El uuid se lee y se resume aquí: no sale.
-  ownerKeyOf(dir: string): string | null {
+  ownerKeyOf(dir: string, keyOf: OwnerKeyer): string | null {
     const stateJson = this.deps.readJson(this.statePathOf(dir));
     const uuid = isRecord(stateJson) ? readStringField(stateJson.oauthAccount, 'accountUuid') : null;
-    return uuid === null ? null : accountOwnerKey(uuid);
+    return uuid === null ? null : keyOf(uuid);
   }
 
   // --- Interno ---

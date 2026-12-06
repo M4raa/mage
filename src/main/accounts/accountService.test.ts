@@ -330,6 +330,7 @@ describe('AccountService.listAccounts (email/org por ubicacion)', () => {
 describe('AccountService.ownerKeyOf', () => {
   const UUID_MAIN = '11111111-2222-4333-8444-555555555555';
   const UUID_ALT = '66666666-7777-4888-9999-000000000000';
+  const SECRET = Buffer.alloc(32, 3);
   const service = new AccountService(
     deps({
       readJson: jsonFrom({
@@ -341,13 +342,23 @@ describe('AccountService.ownerKeyOf', () => {
   );
 
   it('ownerKeyOf_principalYAlternativa_laClaveDeSuCuentaSinElUuid', () => {
-    expect(service.ownerKeyOf(join(HOME, '.claude'))).toBe(accountOwnerKey(UUID_MAIN));
-    expect(service.ownerKeyOf(join(HOME, '.claude-p'))).toBe(accountOwnerKey(UUID_ALT));
+    const keyOf = (uuid: string) => accountOwnerKey(uuid, SECRET);
+
+    expect(service.ownerKeyOf(join(HOME, '.claude'), keyOf)).toBe(accountOwnerKey(UUID_MAIN, SECRET));
+    expect(service.ownerKeyOf(join(HOME, '.claude-p'), keyOf)).toBe(accountOwnerKey(UUID_ALT, SECRET));
+  });
+
+  it('ownerKeyOf_otraClaveLocal_otraClaveDeLaMismaCuenta', () => {
+    const other = (uuid: string) => accountOwnerKey(uuid, Buffer.alloc(32, 8));
+
+    expect(service.ownerKeyOf(join(HOME, '.claude'), other)).not.toBe(accountOwnerKey(UUID_MAIN, SECRET));
   });
 
   it('ownerKeyOf_sinOauthAccountOSinFichero_null', () => {
-    expect(service.ownerKeyOf(join(HOME, '.claude-x'))).toBeNull();
-    expect(service.ownerKeyOf(join(HOME, '.claude-nada'))).toBeNull();
+    const keyOf = (uuid: string) => accountOwnerKey(uuid, SECRET);
+
+    expect(service.ownerKeyOf(join(HOME, '.claude-x'), keyOf)).toBeNull();
+    expect(service.ownerKeyOf(join(HOME, '.claude-nada'), keyOf)).toBeNull();
   });
 });
 

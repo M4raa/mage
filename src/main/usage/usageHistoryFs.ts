@@ -153,11 +153,11 @@ const dayDetail = z.object({
   peaks: z.object({ fiveHourMax: pct, sevenDayMax: pct }).optional(),
 });
 const windowsSchema = z.record(z.string(), z.record(z.string(), z.object({ fiveHourMax: pct, sevenDayMax: pct })));
-// La versión que guardaba 40 días: de ella solo sirve la foto de ventanas.
-const PREVIOUS_CACHE_VERSION = 2;
-const PreviousCacheSchema = z.object({ version: z.literal(PREVIOUS_CACHE_VERSION), windows: windowsSchema });
+// Las versiones que guardaban 40 días (la 2) o las claves de dueño sin sal (la 3): de ellas solo sirve la foto de ventanas.
+const PreviousCacheSchema = z.object({ version: z.union([z.literal(2), z.literal(3)]), windows: windowsSchema });
 const CacheSchema = z.object({
   version: z.literal(USAGE_HISTORY_CACHE_VERSION),
+  ownerKeyId: z.string().min(1).optional(),
   files: z.record(z.string(), z.object({
     offset: count,
     mtimeMs: z.number().optional(),
@@ -184,7 +184,7 @@ export function parseUsageHistoryCache(text: string | null, warn: (message: stri
   if (parsed.success) return parsed.data;
   const previous = PreviousCacheSchema.safeParse(raw);
   if (previous.success) {
-    warn('Caché de consumo de 40 días: se releen todas las transcripciones una vez', { version: PREVIOUS_CACHE_VERSION });
+    warn('Caché de consumo de una versión anterior: se releen todas las transcripciones una vez', { version: previous.data.version });
     return { ...EMPTY_CACHE, windows: previous.data.windows };
   }
   warn('Caché de consumo con otra forma: se reconstruye', { issues: parsed.error.issues.length });

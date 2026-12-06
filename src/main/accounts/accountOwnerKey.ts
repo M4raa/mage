@@ -1,16 +1,21 @@
-import { createHash } from 'node:crypto';
+import { createHmac } from 'node:crypto';
 
 // Clave estable y no sensible de la cuenta de Claude con la que corrió una conversación. El CLI anota el
 // `accountUuid` de `oauthAccount` en sus transcripciones (líneas `session-owner`), y ese uuid no debe llegar a disco,
-// logs ni renderer: lo que se guarda y se compara es su resumen SHA-256, que no se puede invertir (el uuid tiene 122
-// bits al azar). Ver docs/arquitectura/uso.md#invariantes-y-trampas.
+// logs ni renderer: lo que se guarda y se compara es su HMAC-SHA-256 con una clave aleatoria local (ver ownerKeys.ts),
+// así que la clave no se puede enlazar con el uuid ni entre máquinas aunque se filtre la caché de consumo.
+// Ver docs/arquitectura/uso.md#invariantes-y-trampas.
 
 const DOMAIN = 'mage-usage-owner:';
 const KEY_HEX_CHARS = 32;
 
-export function accountOwnerKey(accountUuid: string): string {
+// Resumen de un uuid de cuenta con la clave local ya enlazada.
+export type OwnerKeyer = (accountUuid: string) => string;
+
+export function accountOwnerKey(accountUuid: string, secret: Buffer): string {
   if (accountUuid.trim().length === 0) throw new Error(`accountUuid vacio al calcular la clave de dueño: ${JSON.stringify(accountUuid)}`);
-  return createHash('sha256').update(`${DOMAIN}${accountUuid}`).digest('hex').slice(0, KEY_HEX_CHARS);
+  if (secret.length === 0) throw new Error('Clave local vacia al calcular la clave de dueño');
+  return createHmac('sha256', secret).update(`${DOMAIN}${accountUuid}`).digest('hex').slice(0, KEY_HEX_CHARS);
 }
 
 // Cuenta de Mage por clave. Dos cuentas con el mismo login comparten clave y no se puede saber desde cuál se lanzó:

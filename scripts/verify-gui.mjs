@@ -14674,7 +14674,12 @@ const CHECKS = [
         medido.uuidEnElDom = await page.evaluate((uuids) => uuids.some((u) => document.documentElement.outerHTML.includes(u)), [uuidCuenta, uuidAjena]);
         const cache = fs.readFileSync(path.join(userDataDir, 'usage-history.json'), 'utf-8');
         medido.uuidEnLaCache = [uuidCuenta, uuidAjena].some((u) => cache.includes(u));
-        const ok = medido.cuenta === 7777 && medido.sinAtribuir === 3333 && medido.uuidEnElDom === false && medido.uuidEnLaCache === false;
+        // La clave local de las claves de dueño: 32 bytes en hex, en un fichero propio y nunca dentro de la caché.
+        const claveLocal = fs.readFileSync(path.join(userDataDir, 'usage-owner.key'), 'utf-8').trim();
+        medido.claveLocalValida = /^[0-9a-f]{64}$/.test(claveLocal);
+        medido.claveLocalEnLaCache = cache.includes(claveLocal);
+        const ok = medido.cuenta === 7777 && medido.sinAtribuir === 3333 && medido.uuidEnElDom === false && medido.uuidEnLaCache === false
+          && medido.claveLocalValida === true && medido.claveLocalEnLaCache === false;
         return { ok, detail: JSON.stringify(medido) };
       } finally {
         await page.evaluate(async () => window.__mageDev.store.getState().closeTab('mage:consumo'));

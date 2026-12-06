@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { detailTokens, EMPTY_DETAIL, type DayDetail } from '@shared/usageHistory';
-import { accountOwnerKey } from '../accounts/accountOwnerKey';
 import { aggregateHistory, INITIAL_PARSE_STATE, localDayKey, localTimeOf, mergeDayMaps, parseUsageLines, recordWindowPeak } from './usageHistory';
 
 const UTC = (ms: number) => localTimeOf(ms, 0);
+// La clave real es un HMAC con la sal local; aquí basta una función reconocible que no contiene el uuid entero.
+const OWNER_KEYER = (accountUuid: string): string => `key-${accountUuid.slice(0, 4)}`;
 
 interface LineOptions {
   readonly block?: string;
@@ -64,7 +65,7 @@ describe('parseUsageLines', () => {
       assistantLine('msg_1', '2026-11-09T10:00:02.000Z', USAGE, { block: 'tool_use', toolName: 'Bash' }),
     ];
 
-    const day = parseUsageLines(lines, INITIAL_PARSE_STATE, UTC).days['2026-11-09'];
+    const day = parseUsageLines(lines, INITIAL_PARSE_STATE, UTC, OWNER_KEYER).days['2026-11-09'];
 
     expect(day?.byModel).toEqual({ 'claude-opus-5-5': OPUS });
     expect(day?.tools).toEqual({ Read: 1, Bash: 1 });
@@ -74,7 +75,7 @@ describe('parseUsageLines', () => {
   it('parseUsageLines_sinDesgloseDeCache_todaLaEscrituraA5Minutos', () => {
     const { cache_creation: _breakdown, ...legacy } = USAGE;
 
-    const day = parseUsageLines([assistantLine('m', '2026-11-09T10:00:00.000Z', legacy)], INITIAL_PARSE_STATE, UTC).days['2026-11-09'];
+    const day = parseUsageLines([assistantLine('m', '2026-11-09T10:00:00.000Z', legacy)], INITIAL_PARSE_STATE, UTC, OWNER_KEYER).days['2026-11-09'];
 
     expect(day?.byModel['claude-opus-5-5']).toMatchObject({ cacheWrite5mTokens: 40, cacheWrite1hTokens: 0 });
   });
@@ -86,7 +87,7 @@ describe('parseUsageLines', () => {
       assistantLine('b', '2026-11-09T10:00:00.000Z', USAGE, { speed: 'fast' }),
     ];
 
-    const day = parseUsageLines(lines, INITIAL_PARSE_STATE, UTC).days['2026-11-09'];
+    const day = parseUsageLines(lines, INITIAL_PARSE_STATE, UTC, OWNER_KEYER).days['2026-11-09'];
 
     expect(Object.keys(day?.byModel ?? {}).sort()).toEqual(['claude-haiku-5-5#long', 'claude-opus-5-5#fast']);
   });
@@ -99,7 +100,7 @@ describe('parseUsageLines', () => {
       limitLine('u4', '2026-11-09T13:00:00.000Z', 'Algo distinto'),
     ];
 
-    const day = parseUsageLines(lines, INITIAL_PARSE_STATE, UTC).days['2026-11-09'];
+    const day = parseUsageLines(lines, INITIAL_PARSE_STATE, UTC, OWNER_KEYER).days['2026-11-09'];
 
     expect(day?.limits).toEqual({ fiveHour: 2, weekly: 1, other: 1 });
     expect(day?.byModel).toEqual({});
@@ -107,17 +108,17 @@ describe('parseUsageLines', () => {
   });
 
   it('parseUsageLines_carpeta_laPrimeraYSeArrastraEntreTrozos', () => {
-    const first = parseUsageLines([assistantLine('m1', '2026-11-09T10:00:00.000Z', USAGE, { cwd: 'C:/a' })], INITIAL_PARSE_STATE, UTC);
+    const first = parseUsageLines([assistantLine('m1', '2026-11-09T10:00:00.000Z', USAGE, { cwd: 'C:/a' })], INITIAL_PARSE_STATE, UTC, OWNER_KEYER);
 
-    const second = parseUsageLines([assistantLine('m2', '2026-11-09T10:00:00.000Z', USAGE, { cwd: 'C:/b' })], first.state, UTC);
+    const second = parseUsageLines([assistantLine('m2', '2026-11-09T10:00:00.000Z', USAGE, { cwd: 'C:/b' })], first.state, UTC, OWNER_KEYER);
 
     expect(second.state.cwd).toBe('C:/a');
   });
 
   it('parseUsageLines_mensajeQueSigueEnElTrozoSiguiente_noSeCuentaDosVeces', () => {
-    const first = parseUsageLines([assistantLine('msg_1', '2026-11-09T10:00:00.000Z', USAGE)], INITIAL_PARSE_STATE, UTC);
+    const first = parseUsageLines([assistantLine('msg_1', '2026-11-09T10:00:00.000Z', USAGE)], INITIAL_PARSE_STATE, UTC, OWNER_KEYER);
 
-    const second = parseUsageLines([assistantLine('msg_1', '2026-11-09T10:00:01.000Z', USAGE), assistantLine('msg_2', '2026-11-09T11:00:00.000Z', USAGE)], first.state, UTC);
+    const second = parseUsageLines([assistantLine('msg_1', '2026-11-09T10:00:01.000Z', USAGE), assistantLine('msg_2', '2026-11-09T11:00:00.000Z', USAGE)], first.state, UTC, OWNER_KEYER);
 
     expect(second.days['2026-11-09']?.byModel['claude-opus-5-5']?.turns).toBe(1);
   });
@@ -130,14 +131,14 @@ describe('parseUsageLines', () => {
       '',
     ];
 
-    const parsed = parseUsageLines(lines, INITIAL_PARSE_STATE, UTC);
+    const parsed = parseUsageLines(lines, INITIAL_PARSE_STATE, UTC, OWNER_KEYER);
 
     expect(parsed.days).toEqual({});
     expect(parsed.invalidLines).toBe(1);
   });
 
   it('parseUsageLines_valoresNegativosODecimales_cuentanCero', () => {
-    const parsed = parseUsageLines([assistantLine('m', '2026-11-09T10:00:00.000Z', { input_tokens: -5, output_tokens: 2.5 })], INITIAL_PARSE_STATE, UTC);
+    const parsed = parseUsageLines([assistantLine('m', '2026-11-09T10:00:00.000Z', { input_tokens: -5, output_tokens: 2.5 })], INITIAL_PARSE_STATE, UTC, OWNER_KEYER);
 
     expect(parsed.days['2026-11-09']?.byModel['claude-opus-5-5']).toEqual({ inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWrite5mTokens: 0, cacheWrite1hTokens: 0, turns: 1 });
   });
@@ -148,24 +149,24 @@ describe('parseUsageLines › session-owner', () => {
   const usage = { input_tokens: 1, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 };
 
   it('parseUsageLines_lineaSessionOwner_guardaLaClaveDeLaCuentaYNoElUuid', () => {
-    const parsed = parseUsageLines([ownerLine(UUID), assistantLine('m1', '2026-11-09T10:00:00.000Z', usage)], INITIAL_PARSE_STATE, UTC);
+    const parsed = parseUsageLines([ownerLine(UUID), assistantLine('m1', '2026-11-09T10:00:00.000Z', usage)], INITIAL_PARSE_STATE, UTC, OWNER_KEYER);
 
-    expect(parsed.state.ownerKey).toBe(accountOwnerKey(UUID));
+    expect(parsed.state.ownerKey).toBe(OWNER_KEYER(UUID));
     expect(JSON.stringify(parsed)).not.toContain(UUID);
     expect(JSON.stringify(parsed)).not.toContain('99999999');
     expect(parsed.days['2026-11-09']?.byModel['claude-opus-5-5']?.turns).toBe(1);
   });
 
   it('parseUsageLines_dueñoDeUnTrozoAnterior_seArrastra', () => {
-    const first = parseUsageLines([ownerLine(UUID)], INITIAL_PARSE_STATE, UTC);
+    const first = parseUsageLines([ownerLine(UUID)], INITIAL_PARSE_STATE, UTC, OWNER_KEYER);
 
-    const second = parseUsageLines([assistantLine('m1', '2026-11-09T10:00:00.000Z', usage)], first.state, UTC);
+    const second = parseUsageLines([assistantLine('m1', '2026-11-09T10:00:00.000Z', usage)], first.state, UTC, OWNER_KEYER);
 
-    expect(second.state.ownerKey).toBe(accountOwnerKey(UUID));
+    expect(second.state.ownerKey).toBe(OWNER_KEYER(UUID));
   });
 
   it('parseUsageLines_sessionOwnerSinUuidOIlegible_sinDueño', () => {
-    const parsed = parseUsageLines([JSON.stringify({ type: 'session-owner', sessionId: 's1' }), '{"type":"session-owner",'], INITIAL_PARSE_STATE, UTC);
+    const parsed = parseUsageLines([JSON.stringify({ type: 'session-owner', sessionId: 's1' }), '{"type":"session-owner",'], INITIAL_PARSE_STATE, UTC, OWNER_KEYER);
 
     expect(parsed.state.ownerKey).toBeUndefined();
     expect(parsed.invalidLines).toBe(1);

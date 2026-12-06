@@ -1,4 +1,5 @@
 import type { DayDetail, DayKey, UsageHistory } from '@shared/usageHistory';
+import type { OwnerKeyer } from '../accounts/accountOwnerKey';
 import { parseCodexLines, type CodexParseState } from './codexUsage';
 import { parseAgySteps } from './agyHistoryUsage';
 import type { AgyStep } from '../conversations/agyHistory';
@@ -40,12 +41,15 @@ export interface CachedFile {
   readonly days: Readonly<Record<DayKey, DayDetail>>;
 }
 
-// Versión 3: todos los días que siguen en disco (la 2 guardaba 40). Una caché anterior se reconstruye releyendo las
-// transcripciones una vez; de la 2 se conserva la foto de ventanas, que no se puede releer.
-export const USAGE_HISTORY_CACHE_VERSION = 3;
+// Versión 4: las claves de dueño llevan la sal local (la 3 las guardaba como SHA-256 sin sal). Una caché anterior se
+// reconstruye releyendo las transcripciones una vez; de las anteriores se conserva la foto de ventanas, que no se puede
+// releer.
+export const USAGE_HISTORY_CACHE_VERSION = 4;
 
 export interface UsageHistoryCache {
   readonly version: typeof USAGE_HISTORY_CACHE_VERSION;
+  // Identificador de la clave local con la que se hicieron las claves de dueño de `files`; con otra, se releen.
+  readonly ownerKeyId?: string;
   readonly files: Readonly<Record<string, CachedFile>>;
   readonly windows: Readonly<Record<string, Readonly<Record<DayKey, WindowPeaks>>>>;
 }
@@ -65,6 +69,9 @@ export interface UsageHistoryDeps {
   readonly accountOf: (sessionId: string) => string | undefined;
   // Cuenta de Mage por la clave que anota el CLI en la transcripción (accountOwnerKey); se pide una vez por pasada.
   readonly accountsByOwnerKey: () => ReadonlyMap<string, string>;
+  // Resume el uuid de cuenta de una línea `session-owner` con la clave local, y el identificador de esa clave.
+  readonly ownerKeyOf: OwnerKeyer;
+  readonly ownerKeyId: () => string;
   readonly now: () => number;
   readonly offsetMinutes: () => number;
   readonly log: (level: 'info' | 'warn', message: string, data?: unknown) => void;
@@ -133,7 +140,7 @@ export class UsageHistoryService {
       if (lastNewline < 0) break; // una línea a medio escribir (o más larga que el trozo): se lee la próxima vez
       const lines = bytes.subarray(0, lastNewline).toString('utf8').split('\n');
       const timeOf = (ms: number) => localTimeOf(ms, this.deps.offsetMinutes());
-      const parsed = root.format === 'codex' ? parseCodexLines(lines, entry.state, timeOf) : parseUsageLines(lines, entry.state, timeOf);
+      const parsed = root.format === 'codex' ? parseCodexLines(lines, entry.state, timeOf) : parseUsageLines(lines, entry.state, timeOf, this.deps.ownerKeyOf);
       invalid += parsed.invalidLines;
       entry = { ...entry, offset: entry.offset + lastNewline + 1, state: parsed.state, days: mergeDayMaps(entry.days, parsed.days) };
     }
@@ -160,8 +167,13 @@ export class UsageHistoryService {
     });
   }
 
+  // Una caché hecha con otra clave local (o con ninguna) tiene claves de dueño que ya no casan: se relee todo, con la
+  // foto de ventanas, que no se puede releer.
   private current(): UsageHistoryCache {
-    this.cache ??= this.deps.loadCache();
+    if (this.cache !== null) return this.cache;
+    const loaded = this.deps.loadCache();
+    const keyId = this.deps.ownerKeyId();
+    this.cache = loaded.ownerKeyId === keyId ? loaded : { ...EMPTY_CACHE, ownerKeyId: keyId, windows: loaded.windows };
     return this.cache;
   }
 
