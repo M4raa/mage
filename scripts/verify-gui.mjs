@@ -16950,6 +16950,31 @@ const CHECKS = [
     },
   },
   {
+    // El chip del buscador escribe la tecla vigente de la acción: la de serie en el formato del sistema y, si se
+    // reasigna, la nueva. Se reasigna por el store (el contrato real de los overrides) y se restaura al acabar.
+    name: 'Lateral: el chip del buscador sigue a la tecla vigente',
+    async run(page) {
+      const mac = await page.evaluate(() => navigator.platform.toLowerCase().includes('mac'));
+      const leerChip = () => page.evaluate(() => document.querySelector('[data-chat-sidebar] [data-sidebar-search-chip]')?.textContent ?? null);
+      const fijar = (overrides) =>
+        page.evaluate((valor) => window.__mageDev.store.setState((s) => ({ settings: { ...s.settings, keybindingOverrides: valor } })), overrides);
+      const previos = await page.evaluate(() => window.__mageDev.store.getState().settings.keybindingOverrides);
+      try {
+        await fijar([]);
+        await page.waitForTimeout(CONFIG.settleMs);
+        const deSerie = await leerChip();
+        await fijar([{ actionId: 'sidebar.focusSearch', keys: 'CmdOrCtrl+Shift+P' }]);
+        await page.waitForTimeout(CONFIG.settleMs);
+        const reasignado = await leerChip();
+        const esperado = { deSerie: mac ? '⌘K' : 'Ctrl+K', reasignado: mac ? '⇧⌘P' : 'Ctrl+Shift+P' };
+        const ok = deSerie === esperado.deSerie && reasignado === esperado.reasignado;
+        return { ok, detail: JSON.stringify({ deSerie, reasignado, esperado }) };
+      } finally {
+        await fijar(previos);
+      }
+    },
+  },
+  {
     name: 'Lateral: el tamaño de la conversación va a la barra de estado',
     async run(page) {
       const previo = await page.evaluate(() => {

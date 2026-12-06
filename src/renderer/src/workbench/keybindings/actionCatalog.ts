@@ -6,6 +6,7 @@
 import { PANEL_REGISTRY } from '../panels/panelRegistry';
 import { t } from '../../i18n/uiLanguage';
 import { NEXT_NEEDING_ACTION_ID, NEXT_NEEDING_DEFAULT_KEYS } from './nextNeedingShortcut';
+import { SIDEBAR_SEARCH_ACTION_ID, SIDEBAR_SEARCH_DEFAULT_KEYS } from './sidebarSearchShortcut';
 
 // Zonas de la UI que puede tener el foco, apiladas de mas a menos especifica por el caller (resolver.ts
 // itera esa pila buscando la primera con una accion para la tecla pulsada).
@@ -146,7 +147,7 @@ const ACTION_DEFINITIONS: readonly ActionDefinition[] = [
     rebindable: true,
   },
   // Enfoca el buscador del lateral de conversaciones (abre el panel si está oculto).
-  { id: 'sidebar.focusSearch', labelKey: 'menu.action.sidebarFocusSearch', categoryKey: 'menu.category.app', scope: 'global', defaultKeys: 'CmdOrCtrl+K', rebindable: true },
+  { id: SIDEBAR_SEARCH_ACTION_ID, labelKey: 'menu.action.sidebarFocusSearch', categoryKey: 'menu.category.app', scope: 'global', defaultKeys: SIDEBAR_SEARCH_DEFAULT_KEYS, rebindable: true },
   // Busca dentro de la conversación del panel enfocado. Ajustes tiene su propio Ctrl+F, local a su diálogo (con un modal
   // abierto el resolutor global no corre).
   { id: 'chat.find', labelKey: 'menu.action.chatFind', categoryKey: 'menu.category.app', scope: 'global', defaultKeys: 'CmdOrCtrl+F', rebindable: true },
