@@ -120,13 +120,20 @@ export function matchesKeyboardEvent(combo: ParsedKeyCombo, event: KeyEventLike,
   return event.code === combo.code && cmdOrCtrlPressed === combo.cmdOrCtrl && event.altKey === combo.alt && event.shiftKey === combo.shift;
 }
 
-// Etiqueta legible para la UI (CmdOrCtrl resuelto por plataforma: ⌘ en macOS, "Ctrl" en Windows/Linux).
+// Etiqueta legible para la UI, como la escribe cada sistema. macOS (convención de Apple): símbolos en el orden ⌃ ⌥ ⇧ ⌘
+// y la tecla pegada, sin «+» («⇧⌘T»; Mage no usa ⌃). Windows y Linux: nombres unidos por «+» («Ctrl+Shift+T»).
 export function displayKeyCombo(combo: ParsedKeyCombo, isMac: boolean): string {
   const label = CODE_TO_LABEL.get(combo.code) ?? combo.code;
   const parts: string[] = [];
-  if (combo.cmdOrCtrl) parts.push(isMac ? '⌘' : 'Ctrl');
-  if (combo.alt) parts.push(isMac ? '⌥' : 'Alt');
-  if (combo.shift) parts.push(isMac ? '⇧' : 'Shift');
+  if (isMac) {
+    if (combo.alt) parts.push('⌥');
+    if (combo.shift) parts.push('⇧');
+    if (combo.cmdOrCtrl) parts.push('⌘');
+    return parts.join('') + label;
+  }
+  if (combo.cmdOrCtrl) parts.push('Ctrl');
+  if (combo.alt) parts.push('Alt');
+  if (combo.shift) parts.push('Shift');
   parts.push(label);
   return parts.join('+');
 }

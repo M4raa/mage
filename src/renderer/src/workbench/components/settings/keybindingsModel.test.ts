@@ -111,7 +111,7 @@ describe('isChanged / countChanged', () => {
   it('conflictNoteValues_mac_enseñaElSimboloDeCmd', () => {
     const values = conflictNoteValues({ keys: 'CmdOrCtrl+W', otherActionId: 'tab.close' }, ACTIONS, true);
 
-    expect(values).toEqual({ keys: '⌘+W', action: 'Cerrar pestaña' });
+    expect(values).toEqual({ keys: '⌘W', action: 'Cerrar pestaña' });
   });
 
   it('conflictNoteValues_accionDesconocida_caeAlId', () => {

@@ -105,8 +105,51 @@ describe('displayKeyCombo', () => {
     expect(displayKeyCombo({ cmdOrCtrl: true, alt: false, shift: false, code: 'KeyB' }, false)).toBe('Ctrl+B');
   });
 
-  it('mac_usaSimboloCmd', () => {
-    expect(displayKeyCombo({ cmdOrCtrl: true, alt: false, shift: false, code: 'KeyB' }, true)).toBe('⌘+B');
+  it('mac_usaSimboloCmdPegadoALaTecla', () => {
+    expect(displayKeyCombo({ cmdOrCtrl: true, alt: false, shift: false, code: 'KeyB' }, true)).toBe('⌘B');
+  });
+
+  // Todas las combinaciones de modificadores sobre una tecla: en macOS el orden del sistema (⌥ ⇧ ⌘, el ⌃ no existe en
+  // Mage) y la tecla pegada; en Windows y Linux, nombres unidos por «+» en el orden Ctrl, Alt, Shift.
+  const MODIFIER_CASES: readonly { cmdOrCtrl: boolean; alt: boolean; shift: boolean; mac: string; other: string }[] = [
+    { cmdOrCtrl: false, alt: false, shift: false, mac: 'K', other: 'K' },
+    { cmdOrCtrl: true, alt: false, shift: false, mac: '⌘K', other: 'Ctrl+K' },
+    { cmdOrCtrl: false, alt: true, shift: false, mac: '⌥K', other: 'Alt+K' },
+    { cmdOrCtrl: false, alt: false, shift: true, mac: '⇧K', other: 'Shift+K' },
+    { cmdOrCtrl: true, alt: true, shift: false, mac: '⌥⌘K', other: 'Ctrl+Alt+K' },
+    { cmdOrCtrl: true, alt: false, shift: true, mac: '⇧⌘K', other: 'Ctrl+Shift+K' },
+    { cmdOrCtrl: false, alt: true, shift: true, mac: '⌥⇧K', other: 'Alt+Shift+K' },
+    { cmdOrCtrl: true, alt: true, shift: true, mac: '⌥⇧⌘K', other: 'Ctrl+Alt+Shift+K' },
+  ];
+
+  it.each(MODIFIER_CASES)('mac_modificadores_$mac', ({ cmdOrCtrl, alt, shift, mac }) => {
+    expect(displayKeyCombo({ cmdOrCtrl, alt, shift, code: 'KeyK' }, true)).toBe(mac);
+  });
+
+  it.each(MODIFIER_CASES)('windowsYLinux_modificadores_$other', ({ cmdOrCtrl, alt, shift, other }) => {
+    expect(displayKeyCombo({ cmdOrCtrl, alt, shift, code: 'KeyK' }, false)).toBe(other);
+  });
+
+  // Los atajos por defecto de Mage tal como se escriben en cada sistema (teclas con nombre, de puntuación y de función).
+  const DEFAULT_CASES: readonly (readonly [string, string, string])[] = [
+    ['CmdOrCtrl+N', '⌘N', 'Ctrl+N'],
+    ['CmdOrCtrl+Shift+N', '⇧⌘N', 'Ctrl+Shift+N'],
+    ['CmdOrCtrl+Shift+T', '⇧⌘T', 'Ctrl+Shift+T'],
+    ['CmdOrCtrl+Shift+M', '⇧⌘M', 'Ctrl+Shift+M'],
+    ['CmdOrCtrl+Shift+Tab', '⇧⌘Tab', 'Ctrl+Shift+Tab'],
+    ['CmdOrCtrl+Enter', '⌘Enter', 'Ctrl+Enter'],
+    ['CmdOrCtrl+,', '⌘,', 'Ctrl+,'],
+    ['CmdOrCtrl+Shift+F12', '⇧⌘F12', 'Ctrl+Shift+F12'],
+    ['Shift+Tab', '⇧Tab', 'Shift+Tab'],
+    ['Enter', 'Enter', 'Enter'],
+    ['Escape', 'Escape', 'Escape'],
+  ];
+
+  it.each(DEFAULT_CASES)('defecto_%s_seEscribeComoSuSistema', (keys, mac, other) => {
+    const combo = parseKeyCombo(keys)!;
+
+    expect(displayKeyCombo(combo, true)).toBe(mac);
+    expect(displayKeyCombo(combo, false)).toBe(other);
   });
 });
 
@@ -116,12 +159,12 @@ describe('displayKeyText', () => {
   });
 
   it('displayKeyText_cmdOrCtrlEnMac_escribeElSimboloDeCmd', () => {
-    expect(displayKeyText('CmdOrCtrl+N', true)).toBe('⌘+N');
+    expect(displayKeyText('CmdOrCtrl+N', true)).toBe('⌘N');
   });
 
   it('displayKeyText_todosLosModificadores_sigueElOrdenYLaPlataforma', () => {
     expect(displayKeyText('CmdOrCtrl+Alt+Shift+K', false)).toBe('Ctrl+Alt+Shift+K');
-    expect(displayKeyText('CmdOrCtrl+Alt+Shift+K', true)).toBe('⌘+⌥+⇧+K');
+    expect(displayKeyText('CmdOrCtrl+Alt+Shift+K', true)).toBe('⌥⇧⌘K');
   });
 
   it('displayKeyText_sinModificador_enseñaLaTeclaTalCual', () => {

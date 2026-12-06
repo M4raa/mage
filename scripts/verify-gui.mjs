@@ -1118,14 +1118,14 @@ const CHECKS = [
   },
   {
     // El aviso de conflicto al capturar un atajo y el tooltip del logo escriben la combinación como la ve el usuario en
-    // su sistema («Ctrl+N», «⌘+N» en macOS), nunca el formato interno «CmdOrCtrl+N». La tecla se pide con el teclado de
+    // su sistema («Ctrl+N», «⌘N» en macOS), nunca el formato interno «CmdOrCtrl+N». La tecla se pide con el teclado de
     // verdad sobre «Nueva ventana» y se cancela al acabar: no cambia ningún atajo ni abre ninguna pestaña.
     name: 'Ajustes › Atajos de teclado: el aviso de conflicto escribe la combinación como la ve el usuario',
     state: { settingsSection: ui('settings.sections.keybindings.nav') },
     async run(page) {
       await openSection(page, uiRegExp('settings.sections.keybindings.nav'));
       const mac = await page.evaluate(() => navigator.platform.toLowerCase().includes('mac'));
-      const combinacion = mac ? '⌘+N' : 'Ctrl+N';
+      const combinacion = mac ? '⌘N' : 'Ctrl+N';
       const aviso = page.locator(`${MODAL} [role="alert"]`);
       const pestanasAntes = await page.evaluate(() => window.__mageDev.store.getState().tabs.length);
       await page.locator('[data-keybinding-keys="window.new"]').click();
@@ -1136,7 +1136,7 @@ const CHECKS = [
         const esperado = ui('settings.keybindings.conflict', { keys: combinacion, action: ui('menu.action.conversationNew') });
         const pestanasDespues = await page.evaluate(() => window.__mageDev.store.getState().tabs.length);
         const tip = await page.evaluate((label) => document.querySelector(`[data-titlebar] button[aria-label="${label}"]`)?.getAttribute('data-tip') ?? null, ui('app.titleBar.settingsLabel'));
-        const tipEsperado = ui('app.titleBar.settingsTip', { keys: mac ? '⌘+,' : 'Ctrl+,' });
+        const tipEsperado = ui('app.titleBar.settingsTip', { keys: mac ? '⌘,' : 'Ctrl+,' });
         const ok = texto.includes(esperado) && !texto.includes('CmdOrCtrl') && pestanasDespues === pestanasAntes && tip === tipEsperado;
         return { ok, detail: JSON.stringify({ texto, esperado, tip, tipEsperado, pestanasAntes, pestanasDespues }) };
       } finally {
@@ -8962,7 +8962,7 @@ const CHECKS = [
           porDefecto.teclaPermitir !== null && porDefecto.atajoPermitir === porDefecto.teclaPermitir &&
           porDefecto.teclaDenegar !== null && porDefecto.atajoDenegar === porDefecto.teclaDenegar &&
           porDefecto.teclaDenegar !== porDefecto.teclaPermitir && porDefecto.bordeIzquierdo === '1px' &&
-          reasignada.teclaPermitir !== porDefecto.teclaPermitir && /(Shift|⇧)\+Y$/.test(reasignada.teclaPermitir ?? '') && reasignada.atajoPermitir === reasignada.teclaPermitir;
+          reasignada.teclaPermitir !== porDefecto.teclaPermitir && /(Shift\+|⇧)Y$/.test(reasignada.teclaPermitir ?? '') && reasignada.atajoPermitir === reasignada.teclaPermitir;
         return { ok, detail: JSON.stringify({ porDefecto, reasignada }) };
       } finally {
         await page.evaluate(() => window.__mageDev.store.setState((s) => ({ settings: { ...s.settings, keybindingOverrides: [] } })));
