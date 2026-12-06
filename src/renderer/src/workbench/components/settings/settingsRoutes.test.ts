@@ -11,7 +11,12 @@ const EN_CATALOG = 'en.json';
 
 // La cabecera que ya no existe: el diálogo se llama «Ajustes»/«Settings». Las rutas del sistema operativo («Windows:
 // Configuración › Privacidad…», «System Settings ›») son de otro programa y no cuentan.
-const ROUTE = /(?<!Windows: )(?<!System )\b(Ajustes|Settings|Configuración|Configuration) (›|→|>) (.+)/g;
+const ROUTE = /(?<!Windows: )(?<!System )\b(Ajustes|Settings|Configuraci[oó]n|Configuration) (›|→|>) (.+)/g;
+
+// Fuera de `src/`, en castellano: la documentación y los nombres y comentarios del arnés de verify:gui.
+const REPO_ROOT = resolve(SRC_ROOT, '..');
+const DOCS_DIR = join(REPO_ROOT, 'docs', 'arquitectura');
+const DOCUMENT_FILES = ['README.md', 'CONTRIBUTING.md', 'SECURITY.md'];
 
 interface RouteLabels {
   readonly head: string;
@@ -81,6 +86,27 @@ describe('textos que nombran una sección de Ajustes', () => {
     });
 
     expect(invalid).toEqual([]);
+  });
+});
+
+function findInvalidRoutesInFiles(paths: readonly string[]): string[] {
+  const es = labelsOf('es');
+  return paths.flatMap((path) => {
+    const lines = readFileSync(path, 'utf8').split('\n');
+    return lines.flatMap((line, index) => findInvalidRoutes(line, es).map((route) => `${path.slice(REPO_ROOT.length + 1)}:${index + 1} ${route.slice(0, 60)}`));
+  });
+}
+
+describe('documentación y arnés que nombran una sección de Ajustes', () => {
+  it('docs_rutasDeAjustes_nombranUnaSeccionQueExiste', () => {
+    const docs = readdirSync(DOCS_DIR).filter((name) => name.endsWith('.md')).map((name) => join(DOCS_DIR, name));
+    const guides = DOCUMENT_FILES.map((name) => join(REPO_ROOT, name));
+
+    expect(findInvalidRoutesInFiles([...docs, ...guides])).toEqual([]);
+  });
+
+  it('arnesVerifyGui_rutasDeAjustes_nombranUnaSeccionQueExiste', () => {
+    expect(findInvalidRoutesInFiles([join(REPO_ROOT, 'scripts', 'verify-gui.mjs')])).toEqual([]);
   });
 });
 
