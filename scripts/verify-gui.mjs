@@ -9,6 +9,7 @@
 //   pnpm verify:gui --perf-review [--prod]            # solo mide: arranque, bloqueo de main, frames, memoria e IPC
 //   pnpm verify:gui --dump-dom-text=f.jsonl           # texto del DOM al final de cada caso, para compare-dom-text
 //   pnpm verify:gui --design-shots[=03,05]            # solo capturas a 1440×900 con datos inventados
+//   pnpm verify:gui --design-shots --production-brand # las mismas, con la marca de la app empaquetada (sin «(dev)»)
 //   MAGE_VERIFY_CDP_PORT=9231 pnpm verify:gui         # puerto de depuración; la segunda instancia usa el siguiente
 
 import { spawn, spawnSync } from 'node:child_process';
@@ -44,7 +45,7 @@ import { appendDomText } from './lib/domTextDump.mjs';
 import { classifyTextFit, collectTextFit } from './lib/textFit.mjs';
 import { redactLocalUser, redactUserData } from './lib/redactUserData.mjs';
 import { seededAppSettings, seedTestAccounts, TEST_ACCOUNT_DIRS } from './lib/profileSeed.mjs';
-import { initDesignRepos, parseDesignShotsArg, seedDesignCommandCatalog, seedDesignHome, seedDesignMcp, seedDesignProjects } from './lib/designShots.mjs';
+import { initDesignRepos, parseDesignShotsArg, seedDesignBinaries, seedDesignCommandCatalog, seedDesignHome, seedDesignMcp, seedDesignPlugins, seedDesignProjects, seedDesignProviderAccounts } from './lib/designShots.mjs';
 import { runDesignShots } from './lib/designShotsRun.mjs';
 import { ui, uiIn, uiPlural, uiPrefix, uiRegExp, uiSegment, escapeRegExp, cssAttr, getUiLanguage, setUiLanguage, parseUiLangArg } from './lib/uiText.mjs';
 
@@ -86,6 +87,10 @@ const PERF_MODE = PERF_REVIEW || process.argv.includes('--perf-baseline');
 // `--design-shots`: solo capturas (números de las pedidas, o null si no se pide). Nunca con el HOME ni el turno reales.
 const DESIGN_SHOTS = parseDesignShotsArg(process.argv);
 if (DESIGN_SHOTS !== null && process.argv.includes('--turn=real')) throw new Error('--design-shots no admite --turn=real: usa solo el perfil aislado');
+// `--production-brand` (con --design-shots): la ventana con el título y la marca de la app empaquetada, sin «(dev)». El
+// build de producción no sirve: no trae el puente de desarrollo con el que la tanda lleva la app a cada pantalla.
+const PRODUCTION_BRAND = process.argv.includes('--production-brand');
+if (PRODUCTION_BRAND && DESIGN_SHOTS === null) throw new Error('--production-brand solo se admite con --design-shots');
 const FOREGROUND = process.argv.includes('--foreground') || PERF_MODE || process.argv.includes('--keep');
 if (PROD_BUILD && !PERF_MODE) throw new Error('--prod solo se admite con --perf-baseline o --perf-review');
 
@@ -1109,6 +1114,37 @@ const CHECKS = [
       } finally {
         if (await solo.isChecked()) await solo.uncheck();
         await fijar(previos);
+      }
+    },
+  },
+  {
+    // El aviso de conflicto al capturar un atajo y el tooltip del logo escriben la combinación como la ve el usuario en
+    // su sistema («Ctrl+N», «⌘N» en macOS), nunca el formato interno «CmdOrCtrl+N». La tecla se pide con el teclado de
+    // verdad sobre «Nueva ventana» y se cancela al acabar: no cambia ningún atajo ni abre ninguna pestaña.
+    name: 'Ajustes › Atajos de teclado: el aviso de conflicto escribe la combinación como la ve el usuario',
+    state: { settingsSection: ui('settings.sections.keybindings.nav') },
+    async run(page) {
+      await openSection(page, uiRegExp('settings.sections.keybindings.nav'));
+      const mac = await page.evaluate(() => navigator.platform.toLowerCase().includes('mac'));
+      const combinacion = mac ? '⌘N' : 'Ctrl+N';
+      const aviso = page.locator(`${MODAL} [role="alert"]`);
+      const pestanasAntes = await page.evaluate(() => window.__mageDev.store.getState().tabs.length);
+      await page.locator('[data-keybinding-keys="window.new"]').click();
+      await page.keyboard.press(mac ? 'Meta+KeyN' : 'Control+KeyN');
+      try {
+        await aviso.first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const texto = (await aviso.first().innerText()).replace(/\s+/g, ' ');
+        const esperado = ui('settings.keybindings.conflict', { keys: combinacion, action: ui('menu.action.conversationNew') });
+        const pestanasDespues = await page.evaluate(() => window.__mageDev.store.getState().tabs.length);
+        const tip = await page.evaluate((label) => document.querySelector(`[data-titlebar] button[aria-label="${label}"]`)?.getAttribute('data-tip') ?? null, ui('app.titleBar.settingsLabel'));
+        const tipEsperado = ui('app.titleBar.settingsTip', { keys: mac ? '⌘,' : 'Ctrl+,' });
+        const ok = texto.includes(esperado) && !texto.includes('CmdOrCtrl') && pestanasDespues === pestanasAntes && tip === tipEsperado;
+        return { ok, detail: JSON.stringify({ texto, esperado, tip, tipEsperado, pestanasAntes, pestanasDespues }) };
+      } finally {
+        if ((await aviso.count()) > 0) {
+          await aviso.getByRole('button', { name: ui('settings.keybindings.cancel'), exact: true }).click();
+          await aviso.first().waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+        }
       }
     },
   },
@@ -8917,11 +8953,39 @@ const CHECKS = [
           porDefecto.teclaPermitir !== null && porDefecto.atajoPermitir === porDefecto.teclaPermitir &&
           porDefecto.teclaDenegar !== null && porDefecto.atajoDenegar === porDefecto.teclaDenegar &&
           porDefecto.teclaDenegar !== porDefecto.teclaPermitir && porDefecto.bordeIzquierdo === '1px' &&
-          reasignada.teclaPermitir !== porDefecto.teclaPermitir && /(Shift|⇧)\+Y$/.test(reasignada.teclaPermitir ?? '') && reasignada.atajoPermitir === reasignada.teclaPermitir;
+          reasignada.teclaPermitir !== porDefecto.teclaPermitir && /(Shift\+|⇧)Y$/.test(reasignada.teclaPermitir ?? '') && reasignada.atajoPermitir === reasignada.teclaPermitir;
         return { ok, detail: JSON.stringify({ porDefecto, reasignada }) };
       } finally {
         await page.evaluate(() => window.__mageDev.store.setState((s) => ({ settings: { ...s.settings, keybindingOverrides: [] } })));
         await cancelInjectedPermission(page, requestId);
+      }
+    },
+  },
+  {
+    // Con la tarjeta de permiso pendiente, la línea de «trabajando» dice una palabra del idioma de la interfaz (la lista es
+    // del catálogo, no de un fabricante): con la interfaz en castellano nunca un «Accomplishing…». Sin Enter ni turno real.
+    name: 'Permisos: con la tarjeta de permiso pendiente la línea de trabajando habla el idioma de la interfaz',
+    async run(page) {
+      const previo = await captureTurnState(page);
+      const requestId = 'vg-verbo-perm';
+      try {
+        await openTemporaryConversation(page);
+        await seedThinkingTurn(page, true);
+        await injectPermissionRequest(page, { command: 'pnpm test' }, requestId, 'Bash');
+        await page.locator('[data-permission-pending="true"]').first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const estado = page.locator('[data-turn-status]').first();
+        await estado.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const medido = await page.evaluate(() => {
+          const texto = document.querySelector('[data-turn-status]')?.textContent ?? '';
+          const verbos = window.__mageDev.t('chat.thinking.verbs').split('|');
+          const verbo = texto.split('…')[0].trim();
+          return { verbo, texto, enLaLista: verbos.includes(verbo), idioma: document.documentElement.lang };
+        });
+        const ok = medido.enLaLista && medido.idioma === 'es' && !/ing$/.test(medido.verbo);
+        return { ok, detail: JSON.stringify(medido) };
+      } finally {
+        await cancelInjectedPermission(page, requestId);
+        await restoreTurnState(page, previo);
       }
     },
   },
@@ -16899,6 +16963,31 @@ const CHECKS = [
       const despues = await page.evaluate(() => document.activeElement?.hasAttribute('data-sidebar-search') ?? false);
       await page.evaluate(() => window.__mageDev.store.getState().focusPrompt());
       return { ok: !antes && despues, detail: JSON.stringify({ buscadorAntes: antes, buscadorDespues: despues }) };
+    },
+  },
+  {
+    // El chip del buscador escribe la tecla vigente de la acción: la de serie en el formato del sistema y, si se
+    // reasigna, la nueva. Se reasigna por el store (el contrato real de los overrides) y se restaura al acabar.
+    name: 'Lateral: el chip del buscador sigue a la tecla vigente',
+    async run(page) {
+      const mac = await page.evaluate(() => navigator.platform.toLowerCase().includes('mac'));
+      const leerChip = () => page.evaluate(() => document.querySelector('[data-chat-sidebar] [data-sidebar-search-chip]')?.textContent ?? null);
+      const fijar = (overrides) =>
+        page.evaluate((valor) => window.__mageDev.store.setState((s) => ({ settings: { ...s.settings, keybindingOverrides: valor } })), overrides);
+      const previos = await page.evaluate(() => window.__mageDev.store.getState().settings.keybindingOverrides);
+      try {
+        await fijar([]);
+        await page.waitForTimeout(CONFIG.settleMs);
+        const deSerie = await leerChip();
+        await fijar([{ actionId: 'sidebar.focusSearch', keys: 'CmdOrCtrl+Shift+P' }]);
+        await page.waitForTimeout(CONFIG.settleMs);
+        const reasignado = await leerChip();
+        const esperado = { deSerie: mac ? '⌘K' : 'Ctrl+K', reasignado: mac ? '⇧⌘P' : 'Ctrl+Shift+P' };
+        const ok = deSerie === esperado.deSerie && reasignado === esperado.reasignado;
+        return { ok, detail: JSON.stringify({ deSerie, reasignado, esperado }) };
+      } finally {
+        await fijar(previos);
+      }
     },
   },
   {
@@ -26316,6 +26405,7 @@ function launchApp(userDataDir, extraEnv = {}) {
       // Los bloqueos de conversación van a la carpeta de la tanda, nunca a la real del usuario.
       [HARNESS_LOCKS_ENV]: HARNESS_LOCKS_DIR,
       ...(FOREGROUND ? {} : { MAGE_TEST_BACKGROUND: '1' }),
+      ...(PRODUCTION_BRAND ? { MAGE_TEST_PRODUCTION_BRAND: '1' } : {}),
       // --bench: la casa temporal, sin credenciales del usuario.
       ...extraEnv,
     },
@@ -26478,6 +26568,13 @@ async function main() {
   // --design-shots: tres carpetas de proyecto de verdad dentro del perfil, de confianza (sin ella el diálogo tapa la captura).
   const designProjects = DESIGN_SHOTS === null ? null : seedDesignProjects(path.join(userDataDir, 'design-projects'));
   if (designProjects !== null) initDesignRepos(designProjects, runGitForDesign);
+  // --design-shots: los CLI sintéticos y git sin subir del perfil al repositorio de Mage (la carpeta temporal de una
+  // conversación nueva cuelga del perfil y enseñaría la rama y el diff del repositorio).
+  const designEnv = DESIGN_SHOTS === null ? {} : { ...seedDesignBinaries(HARNESS_HOME, process.platform), GIT_CEILING_DIRECTORIES: userDataDir };
+  if (DESIGN_SHOTS !== null) {
+    seedDesignPlugins(HARNESS_HOME);
+    seedDesignProviderAccounts({ userDataDir, home: HARNESS_HOME });
+  }
   // La conversacion larga del runtime propio que `--perf-baseline` abre desde el historial (en produccion no hay puente).
   // Su carpeta se siembra de confianza en ESTE perfil: sin eso, TrustFolderDialog tapa la medicion en `--prod`.
   const perfCwd = process.argv.includes('--perf-baseline') ? path.join(userDataDir, 'vg-t3-cwd') : null;
@@ -26492,7 +26589,7 @@ async function main() {
   const perfHistory = PERF_REVIEW ? seedPerfHistory(path.join(HARNESS_HOME, '.claude'), { nowMs: Date.now() }) : null;
   if (perfHistory !== null) seedPerfConversationIndex(path.join(userDataDir, 'conversation-index.json'), path.join(HARNESS_HOME, '.claude'), perfHistory.files);
   const spawnAtMs = Date.now();
-  const { child, log } = launchApp(userDataDir);
+  const { child, log } = launchApp(userDataDir, designEnv);
   let browser = null;
   const results = [];
   // Alias de las cuentas del HOME de la tanda (reales solo con `--turn=real`); enmascaran los detalles antes de que lleguen al informe.
@@ -26538,7 +26635,7 @@ async function main() {
     }
     // --design-shots: SOLO capturas de diseño; no corre ninguna comprobación ni envía turnos.
     if (DESIGN_SHOTS !== null) {
-      const rows = await runDesignShots(page, { numbers: DESIGN_SHOTS, outDir: path.join(CONFIG.outDir, 'design-shots'), projects: designProjects, home: HARNESS_HOME, log: console.log, deps: { openRuntimeTab, startFakeOpenAiServer, userDataDir } });
+      const rows = await runDesignShots(page, { numbers: DESIGN_SHOTS, outDir: path.join(CONFIG.outDir, 'design-shots'), projects: designProjects, home: HARNESS_HOME, productionBrand: PRODUCTION_BRAND, log: console.log, deps: { openRuntimeTab, startFakeOpenAiServer, userDataDir } });
       for (const row of rows) results.push({ name: `Captura ${String(row.number).padStart(2, '0')}`, ok: row.ok, detail: redactUserData(row.note ?? (row.file === null ? '' : path.basename(row.file)), accountAliases) });
       console.log(`[verify:gui] design-shots: ${rows.filter((row) => row.ok).length}/${rows.length} capturas en ${path.join(CONFIG.outDir, 'design-shots')}`);
       return;

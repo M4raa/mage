@@ -76,7 +76,7 @@ function UpdateIndicator(): React.JSX.Element | null {
 // (es constante). Hasta que resuelve no pinta nada: un placeholder que aparece y desaparece se ve como parpadeo.
 let appVersionPromise: Promise<string> | null = null;
 
-// Ctrl+Shift+F12 (⌘+⇧+F12 en macOS) activa y desactiva el modo admin. La barra de estado está siempre
+// Ctrl+Shift+F12 (⇧⌘F12 en macOS) activa y desactiva el modo admin. La barra de estado está siempre
 // montada: es el sitio de la escucha. En captura, para que ningún control con el foco se la quede.
 function useAdminModeShortcut(): void {
   const setAdminMode = useWorkbenchStore((s) => s.setAdminMode);

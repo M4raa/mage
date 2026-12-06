@@ -344,7 +344,7 @@ export interface MessageValues {
   readonly "app.titleBar.ideaLabel": never;
   readonly "app.titleBar.ideaTip": never;
   readonly "app.titleBar.settingsLabel": never;
-  readonly "app.titleBar.settingsTip": never;
+  readonly "app.titleBar.settingsTip": { readonly "keys": string | number };
   readonly "app.update.devNoCheck": never;
   readonly "app.update.noMessage": never;
   readonly "app.widget.agentsTitle": never;
@@ -1010,6 +1010,7 @@ export interface MessageValues {
   readonly "chat.thinking.stalled": { readonly "since": string | number };
   readonly "chat.thinking.steps": { readonly "count": number };
   readonly "chat.thinking.thought": { readonly "elapsed": string | number };
+  readonly "chat.thinking.verbs": never;
   readonly "chat.toolDetail.clipped": { readonly "count": string | number };
   readonly "chat.toolDetail.result": never;
   readonly "chat.toolDetail.resultError": never;

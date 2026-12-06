@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { KeybindingAction } from '../../keybindings/actionCatalog';
-import { countChanged, effectiveKeysOf, filterKeybindings, isChanged } from './keybindingsModel';
+import { conflictNoteValues, countChanged, effectiveKeysOf, filterKeybindings, isChanged } from './keybindingsModel';
 
 function action(id: string, label: string, defaultKeys: string | null): KeybindingAction {
   return { id, label, category: 'App', scope: 'global', defaultKeys, rebindable: true };
@@ -100,6 +100,24 @@ describe('isChanged / countChanged', () => {
 
   it('isChanged_invalidOverride_false', () => {
     expect(isChanged(ACTIONS[0], [{ actionId: 'conversation.new', keys: 'Basura++' }])).toBe(false);
+  });
+
+  it('conflictNoteValues_windows_enseñaCtrlYElNombreDeLaOtraAccion', () => {
+    const values = conflictNoteValues({ keys: 'CmdOrCtrl+N', otherActionId: 'conversation.new' }, ACTIONS, false);
+
+    expect(values).toEqual({ keys: 'Ctrl+N', action: 'Nueva conversación' });
+  });
+
+  it('conflictNoteValues_mac_enseñaElSimboloDeCmd', () => {
+    const values = conflictNoteValues({ keys: 'CmdOrCtrl+W', otherActionId: 'tab.close' }, ACTIONS, true);
+
+    expect(values).toEqual({ keys: '⌘W', action: 'Cerrar pestaña' });
+  });
+
+  it('conflictNoteValues_accionDesconocida_caeAlId', () => {
+    const values = conflictNoteValues({ keys: 'CmdOrCtrl+Shift+K', otherActionId: 'accion.eliminada' }, ACTIONS, false);
+
+    expect(values).toEqual({ keys: 'Ctrl+Shift+K', action: 'accion.eliminada' });
   });
 
   it('countChanged_emptyOverrides_zero', () => {

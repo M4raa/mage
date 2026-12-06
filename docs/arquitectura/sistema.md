@@ -56,10 +56,13 @@ empaquetada) y los de Codex y agy sin lanzador inyectado (solo tests) nunca las 
 quien añade después lo que sí debe llegar (la clave de una cuenta de API, la credencial MCP de la sesión).
 
 **Falsos de prueba en proceso.** Los que verify:gui activa por variable (`MAGE_GH_FAKE`, `MAGE_MCP_FAKE_CLI`,
-`MAGE_MCP_FAKE_SOURCES`, `MAGE_AGY_USAGE_FAKE` y `MAGE_SKIP_MODEL_PROBE`) pasan por la misma guarda `testOnlyEnv`:
-`testFakesFrom(isPackaged, env)` (`src/main/os/testFakes.ts`) los decide una vez al arrancar main, con `app.isPackaged`,
-y con la app instalada devuelve «ninguno», así que una variable de entorno nunca cambia lo que hace el producto (ni
-`gh`, ni el estado de MCP, ni el uso de agy, ni el sondeo de modelos). Los falsos de los CLI de prueba
+`MAGE_MCP_FAKE_SOURCES`, `MAGE_AGY_USAGE_FAKE`, `MAGE_SKIP_MODEL_PROBE` y `MAGE_TEST_PRODUCTION_BRAND`) pasan por la
+misma guarda `testOnlyEnv`: `testFakesFrom(isPackaged, env)` (`src/main/os/testFakes.ts`) los decide una vez al arrancar
+main, con `app.isPackaged`, y con la app instalada devuelve «ninguno», así que una variable de entorno nunca cambia lo
+que hace el producto (ni `gh`, ni el estado de MCP, ni el uso de agy, ni el sondeo de modelos).
+`MAGE_TEST_PRODUCTION_BRAND=1` quita sin empaquetar la marca de desarrollo («Mage (dev)» en el título y
+`isDevelopment` en el renderer) para las capturas de la documentación; el resto del modo desarrollo (HMR, CSP relajada,
+puente `__mageDev`) sigue igual. Los falsos de los CLI de prueba
 (`MAGE_FAKE_AGY_LOG`, `MAGE_FAKE_AGY_STATE`, `MAGE_FAKE_CODEX_SCENARIO`) los lee solo el script falso de `scripts/`, no
 el producto; y las `MAGE_TEST_*` de `agentEnv.ts`, `voiceEndpoint.ts`, `testHome.ts`, `conversationLockEnv.ts`,
 `testLibraryAccount.ts` y `backgroundTestWindow.ts` ya traen su propia guarda de empaquetado.

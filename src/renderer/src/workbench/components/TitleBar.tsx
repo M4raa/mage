@@ -7,6 +7,7 @@ import { buildBugReportUrl, buildIdeaUrl } from '../bugReport';
 import { reportActionError } from '../notificationStore';
 import { NotificationBell } from './NotificationCenter';
 import { countBackgroundWork } from '../backgroundWork';
+import { shortcutText } from '../keybindings/resolver';
 import { revealSidebarPanel } from '../sidebarFocus';
 import { EMPTY_SIDEBAR_FILTER } from '../sidebarModel';
 
@@ -26,6 +27,8 @@ export function TitleBar(): React.JSX.Element {
   const t = useT();
   const openSettings = useWorkbenchStore((s) => s.openSettings);
   const avatarsOnTop = useWorkbenchStore((s) => s.settings.accountAvatarsPlacement === 'top');
+  const overrides = useWorkbenchStore((s) => s.settings.keybindingOverrides);
+  const settingsKeys = shortcutText('app.openSettings', overrides, isMac) ?? '';
 
   return (
     <div
@@ -47,7 +50,7 @@ export function TitleBar(): React.JSX.Element {
       <button
         onClick={() => openSettings()}
         style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
-        data-tip={t('app.titleBar.settingsTip')}
+        data-tip={t('app.titleBar.settingsTip', { keys: settingsKeys })}
         // El nombre lleva «Mage» a propósito: es el único sitio de la ventana donde aparece el nombre de la app
         // (lo cazó la comprobación de GUI).
         aria-label={t('app.titleBar.settingsLabel')}

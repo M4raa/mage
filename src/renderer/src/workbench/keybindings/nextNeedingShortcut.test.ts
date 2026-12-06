@@ -6,7 +6,7 @@ import { shortcutText } from './resolver';
 describe('nextNeedingShortcut', () => {
   it('nextNeedingShortcut_noOverride_isDefaultKeys', () => {
     expect(nextNeedingShortcut([], false)).toBe('Ctrl+J');
-    expect(nextNeedingShortcut([], true)).toBe('⌘+J');
+    expect(nextNeedingShortcut([], true)).toBe('⌘J');
   });
 
   it('nextNeedingShortcut_validOverride_winsOverDefault', () => {

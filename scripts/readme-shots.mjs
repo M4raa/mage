@@ -13,7 +13,7 @@
 // NUNCA pulsa `Enter` en el prompt: dispararia un turno real del agente. Todo el contenido entra por
 // `window.__mageDev.store`, que es el mismo camino que usa el arnes.
 //
-//   pnpm shots
+//   pnpm shots [--production-brand]   # con la marca de la app empaquetada: sin «(dev)» en la barra de título
 //
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -21,8 +21,11 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
+import { assertNoLocalUser, assertProductionBrand } from './lib/designShotsRun.mjs';
 
 const repoRoot = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
+// El build de producción no trae el puente de desarrollo con el que se inyecta el contenido: se usa la marca de producción.
+const PRODUCTION_BRAND = process.argv.includes('--production-brand');
 
 function portFromEnv(raw, fallback) {
   if (raw === undefined) return fallback;
@@ -107,7 +110,7 @@ function launchApp(userDataDir, fakeHome, locksDir) {
     detached: process.platform !== 'win32',
     // El HOME falso va por `MAGE_TEST_HOME` (solo sin empaquetar), no cambiando HOME/USERPROFILE: en Windows Electron
     // deja de resolver `appData` si se mueve el perfil del sistema. Los bloqueos de conversacion, aparte para no tocar los del Mage del usuario.
-    env: { ...process.env, MAGE_TEST_HOME: fakeHome, MAGE_TEST_CONVERSATION_LOCKS_DIR: locksDir },
+    env: { ...process.env, MAGE_TEST_HOME: fakeHome, MAGE_TEST_CONVERSATION_LOCKS_DIR: locksDir, ...(PRODUCTION_BRAND ? { MAGE_TEST_PRODUCTION_BRAND: '1' } : {}) },
   });
 }
 
@@ -203,6 +206,7 @@ async function nuevaConversacion(page) {
 }
 
 async function shot(page, nombre) {
+  await assertNoLocalUser(page);
   const file = path.join(CONFIG.outDir, `${nombre}.png`);
   await page.screenshot({ path: file });
   console.log(`  ✓ ${path.relative(repoRoot, file)}`);
@@ -225,6 +229,7 @@ async function main() {
     await page.setViewportSize({ width: CONFIG.width, height: CONFIG.height });
     await page.waitForSelector('[data-titlebar]', { timeout: CONFIG.bootTimeoutMs });
     await page.waitForTimeout(CONFIG.settleMs * 2);
+    if (PRODUCTION_BRAND) await assertProductionBrand(page, console.log);
 
     // El panel de Uso nace oculto: con credenciales de mentira no tendria datos que enseñar. El de Contexto se cierra: la
     // conversacion inyectada no tiene sesion detras y diria «Abre una conversacion…»; ademas deja los paneles del split

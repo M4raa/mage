@@ -1,6 +1,6 @@
 // Modo admin: enseña las métricas de actividad, proyectos y herramientas y picos de ventana de «Cuentas y
 // consumo». A propósito NO está en el catálogo de atajos ni en la documentación de usuario: no es secreto (el código es
-// público), solo no se anuncia. Ctrl+Shift+F12, o ⌘+⇧+F12 en macOS. Se compara por `code`: F12 no cambia con la
+// público), solo no se anuncia. Ctrl+Shift+F12, o ⇧⌘F12 en macOS. Se compara por `code`: F12 no cambia con la
 // distribución del teclado.
 const ADMIN_TOGGLE_CODE = 'F12';
 
