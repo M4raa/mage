@@ -5133,6 +5133,48 @@ const CHECKS = [
     },
   },
   {
+    // El menú «Añadir panel», abierto desde los botones del pie de los bordes con la ventana a 700 px de alto y TODOS los
+    // paneles fuera de la barra (el menú más largo posible), cabe entero en la ventana: se da la vuelta hacia arriba,
+    // se desplaza si no cabe y, si aun así es más alto, tiene scroll. El layout y la ventana los devuelve la restauración
+    // común.
+    name: 'Menús: «Añadir panel» cabe entero en una ventana de 700 px de alto',
+    async run(page) {
+      await page.setViewportSize({ width: 1400, height: 700 });
+      await page.evaluate(() => {
+        const store = window.__mageDev.panelStore;
+        const ids = new Set();
+        const walk = (node) => {
+          if (Array.isArray(node)) node.forEach(walk);
+          else if (node !== null && typeof node === 'object') for (const [key, value] of Object.entries(node)) key === 'panelIds' ? value.forEach((id) => ids.add(id)) : walk(value);
+        };
+        walk(store.getState().layout);
+        for (const id of ids) store.getState().hidePanel(id);
+      });
+      await page.waitForTimeout(CONFIG.settleMs * 3);
+      const medidas = [];
+      for (const label of [ui('accounts.rail.addPanel'), ui('menu.dock.addPanelLabel')]) {
+        const boton = page.locator(`button[aria-label="${cssAttr(label)}"]`);
+        if ((await boton.count()) !== 1) return { ok: false, detail: `botones «${label}»=${await boton.count()} (se esperaba 1)` };
+        const caja = await boton.boundingBox();
+        await boton.click({ position: { x: caja.width / 2, y: caja.height - 2 } });
+        const menu = page.getByRole('menu', { name: ui('menu.dock.addPanelLabel') });
+        await menu.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        // El estado terminal de la entrada (Motion por JS): sin escala, la caja es la real.
+        await page.waitForFunction(() => { const m = document.querySelector('[role="menu"]'); return m !== null && getComputedStyle(m).transform === 'none' && getComputedStyle(m).opacity === '1'; }, undefined, { timeout: CONFIG.actionTimeoutMs });
+        medidas.push(await menu.evaluate((m) => {
+          const r = m.getBoundingClientRect();
+          return { top: Math.round(r.top), bottom: Math.round(r.bottom), left: Math.round(r.left), right: Math.round(r.right), filas: m.querySelectorAll('[role="menuitem"]').length,
+            scroll: m.scrollHeight > m.clientHeight + 1 ? getComputedStyle(m).overflowY : 'sin desbordar', alto: innerHeight, ancho: innerWidth };
+        }));
+        if (medidas.length === 1) await page.screenshot({ path: path.join(CONFIG.outDir, 'menu-anadir-panel-700.png') });
+        await page.keyboard.press('Escape');
+        await menu.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+      }
+      const cabe = (m) => m.top >= 0 && m.bottom <= m.alto && m.left >= 0 && m.right <= m.ancho && m.filas > 0 && (m.scroll === 'sin desbordar' || m.scroll === 'auto');
+      return { ok: medidas.length === 2 && medidas.every(cabe), detail: JSON.stringify(medidas) };
+    },
+  },
+  {
     name: 'agy: elegir `agy` en Nueva conversacion no avisa de sin permisos y ofrece su primer modelo',
     async run(page) {
       await seedAgyAccount(page);

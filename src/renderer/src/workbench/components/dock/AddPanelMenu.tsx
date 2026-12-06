@@ -4,7 +4,8 @@ import { createPortal } from 'react-dom';
 import { motion } from 'motion/react';
 import type { PanelDefinition } from '../../panels/panelRegistry';
 import type { PanelId } from '@shared/panelLayout';
-import { menuDirectionFor, menuVariantsFor } from '../../motionPresets';
+import { menuVariantsFor } from '../../motionPresets';
+import { usePointMenuPlacement } from '../../menuPlacement';
 import { Icon } from '../Icon';
 import { MENU_ITEM_CLASS, MENU_PANEL_CLASS } from '../menuSkin';
 import { useT } from '../../../i18n/uiLanguage';
@@ -38,9 +39,7 @@ export function AddPanelMenu({
     return () => document.removeEventListener('keydown', onKey);
   }, [onClose]);
 
-  const left = Math.min(x, window.innerWidth - 210);
-  const top = Math.min(y, window.innerHeight - panels.length * 30 - 40);
-  const direction = menuDirectionFor(y, top);
+  const { left, top, maxHeight, direction } = usePointMenuPlacement(menuRef, x, y);
 
   return createPortal(
     <>
@@ -53,8 +52,8 @@ export function AddPanelMenu({
         ref={menuRef}
         role="menu"
         aria-label={t('menu.dock.addPanelLabel')}
-        style={{ position: 'fixed', left, top, zIndex: 9999 }}
-        className={`w-[200px] overflow-hidden ${MENU_PANEL_CLASS}`}
+        style={{ position: 'fixed', left, top, maxHeight, zIndex: 9999 }}
+        className={`w-[200px] overflow-y-auto ${MENU_PANEL_CLASS}`}
       >
         <div className="truncate px-[9px] py-[5px] text-ui-xs text-mg-muted">{t('menu.dock.addPanelHeading')}</div>
         <div className="my-[3px] h-px bg-mg-border-subtle" />

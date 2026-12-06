@@ -3,7 +3,8 @@ import { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { motion } from 'motion/react';
 import type { MoveDestination } from '../../panels/panelLayoutOps';
-import { menuDirectionFor, menuVariantsFor } from '../../motionPresets';
+import { menuVariantsFor } from '../../motionPresets';
+import { usePointMenuPlacement } from '../../menuPlacement';
 import { Icon } from '../Icon';
 import { MENU_ITEM_CLASS, MENU_ITEM_DISABLED_CLASS, MENU_PANEL_CLASS } from '../menuSkin';
 import { useT } from '../../../i18n/uiLanguage';
@@ -52,11 +53,7 @@ export function PanelMoveMenu({
     return () => document.removeEventListener('keydown', onKey);
   }, [onClose]);
 
-  // Clamp para no salir de la ventana. El alto se aproxima: cabecera + separador (40) + un item por
-  // destino (30) + el item "Esconder icono", que lleva dos lineas (44).
-  const left = Math.min(x, window.innerWidth - 200);
-  const top = Math.min(y, window.innerHeight - (destinations.length + 2) * 30 - 84);
-  const direction = menuDirectionFor(y, top);
+  const { left, top, maxHeight, direction } = usePointMenuPlacement(menuRef, x, y);
 
   return createPortal(
     <>
@@ -69,8 +66,8 @@ export function PanelMoveMenu({
         ref={menuRef}
         role="menu"
         aria-label={t('menu.dock.movePanelLabel', { title: panelTitle })}
-        style={{ position: 'fixed', left, top, zIndex: 9999 }}
-        className={`w-[190px] overflow-hidden ${MENU_PANEL_CLASS}`}
+        style={{ position: 'fixed', left, top, maxHeight, zIndex: 9999 }}
+        className={`w-[190px] overflow-y-auto ${MENU_PANEL_CLASS}`}
       >
         <div className="truncate px-[9px] py-[5px] text-ui-xs text-mg-muted">{t('menu.dock.movePanelHeading', { title: panelTitle })}</div>
         <div className="my-[3px] h-px bg-mg-border-subtle" />
