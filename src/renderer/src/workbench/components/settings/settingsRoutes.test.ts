@@ -18,6 +18,13 @@ const REPO_ROOT = resolve(SRC_ROOT, '..');
 const DOCS_DIR = join(REPO_ROOT, 'docs', 'arquitectura');
 const DOCUMENT_FILES = ['README.md', 'CONTRIBUTING.md', 'SECURITY.md'];
 
+// El nombre de una comprobación (`name: '…'`) con la cabecera vieja del diálogo.
+const CHECK_NAME_WITH_OLD_HEAD = /^\s*name: '.*Configuraci[oó]n/;
+// «Biblioteca» es el nombre interno del módulo de capacidades: en Ajustes sus skills, plugins y MCP viven en su sección.
+// El corte en `»` y en backticks evita leer dos citas distintas de una misma línea como una sola ruta.
+const LIBRARY_NAME = 'Biblioteca';
+const LIBRARY_AS_SETTINGS_ROUTE = /Ajustes › [^.`«»]*\bBiblioteca\b/;
+
 interface RouteLabels {
   readonly head: string;
   readonly sections: readonly string[];
@@ -107,6 +114,22 @@ describe('documentación y arnés que nombran una sección de Ajustes', () => {
 
   it('arnesVerifyGui_rutasDeAjustes_nombranUnaSeccionQueExiste', () => {
     expect(findInvalidRoutesInFiles([join(REPO_ROOT, 'scripts', 'verify-gui.mjs')])).toEqual([]);
+  });
+
+  it('arnesVerifyGui_nombresDeComprobacion_noLlamanConfiguracionAlDialogo', () => {
+    const lines = readFileSync(join(REPO_ROOT, 'scripts', 'verify-gui.mjs'), 'utf8').split('\n');
+    const stale = lines.flatMap((line, index) => (CHECK_NAME_WITH_OLD_HEAD.test(line) ? [`${index + 1} ${line.trim().slice(0, 70)}`] : []));
+
+    expect(stale).toEqual([]);
+  });
+
+  it('docs_biblioteca_noEsUnaSeccionDeAjustes', () => {
+    const es = labelsOf('es');
+    const docs = readdirSync(DOCS_DIR).filter((name) => name.endsWith('.md')).map((name) => join(DOCS_DIR, name));
+    const named = docs.flatMap((path) => readFileSync(path, 'utf8').split('\n').flatMap((line, index) => (LIBRARY_AS_SETTINGS_ROUTE.test(line) ? [`${path.slice(REPO_ROOT.length + 1)}:${index + 1}`] : [])));
+
+    expect(es.sections).not.toContain(LIBRARY_NAME);
+    expect(named).toEqual([]);
   });
 });
 

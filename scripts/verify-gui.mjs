@@ -546,7 +546,7 @@ const CHECKS = [
     },
   },
   {
-    name: 'Ctrl+, abre Configuracion (contrato de dialogo)',
+    name: 'Ctrl+, abre Ajustes (contrato de dialogo)',
     async run(page) {
       await page.keyboard.press('Control+Comma');
       const dialog = page.locator(MODAL);
@@ -1940,7 +1940,7 @@ const CHECKS = [
   {
     // Accesibilidad: el nav de secciones declara role="tablist", asi que DEBE moverse con flechas.
     // Se exige que el foco CAMBIE: mirar solo que haya foco pasaria en falso con flechas inertes.
-    name: 'Accesibilidad: el tablist de Configuracion responde a flechas',
+    name: 'Accesibilidad: el tablist de Ajustes responde a flechas',
     state: { settingsSection: ui('settings.sections.providers.nav') },
     async run(page) {
       const tabs = page.getByRole('tab');
