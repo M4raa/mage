@@ -870,7 +870,7 @@ const CHECKS = [
     // lista buena de cada cuenta y la enseña al instante, «actualizando», hasta que llega la recién leída y la reemplaza (y se
     // guarda). Se siembra una lista guardada con un plugin que el CLI real no devuelve (cuenta de Codex de prueba, carpeta vacía,
     // sin turnos) y un observador del DOM anota si llegó a verse. Se deja el filtro en «Todos».
-    name: 'Ajustes › Plugins: los de Codex enseñan la lista guardada se ve al instante y la recién leída la reemplaza y se guarda',
+    name: 'Ajustes › Plugins: los de Codex enseñan al instante la lista guardada y la recién leída la reemplaza y se guarda',
     state: { settingsSection: ui('settings.sections.plugins.nav') },
     async run(page, { userDataDir }) {
       const fx = seedProviderHistory({ userDataDir, repoRoot });
