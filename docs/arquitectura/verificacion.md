@@ -6,7 +6,7 @@ Regla del repositorio: **no se escribe un driver CDP desechable.** Lo que haga f
 
 ## Piezas
 
-- `scripts/verify-gui.mjs` — el harness: opciones, arranque y cierre de la app, lista `CHECKS` (unas 390 comprobaciones, cada una con su `name`, un `state` opcional y su `run`), informe y modos auxiliares.
+- `scripts/verify-gui.mjs` — el harness: opciones, arranque y cierre de la app, lista `CHECKS` (unas 460 comprobaciones, cada una con su `name`, un `state` opcional y su `run`), informe y modos auxiliares.
 - `scripts/lib/guiCheckState.mjs` y `scripts/lib/guiState.mjs` — `runGuiCheck` y `withGuiState`: cada caso corre entre *capturar → preparar → ejecutar → restaurar* el estado de la ventana.
 - `scripts/lib/profileSeed.mjs` — ajustes y cuentas de **prueba** del perfil aislado (login con un token inventado que nunca sale a la red).
 - `scripts/lib/usageGuard.mjs` — decisión del turno final (real o local), pura.

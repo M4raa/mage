@@ -3590,6 +3590,29 @@ const CHECKS = [
     },
   },
   {
+    // Con «Contestar permisos desde la terminal» apagado (el valor de serie), un cliente emparejado del host ve la petición
+    // pero no la puede contestar: recibe el error que lo explica y la tarjeta sigue en la ventana, que sí la contesta. Otra
+    // instancia con perfil propio y SOLO el app-server falso de Codex (escenario `approval`): sin CLI real ni Enter.
+    name: 'Host: con «Contestar permisos desde la terminal» apagado, el cliente no contesta y el permiso sigue en la ventana',
+    async run(page) {
+      if (!fs.existsSync(path.join(repoRoot, 'out', 'main', 'index.js'))) return { ok: false, detail: 'falta out/main: la otra instancia arranca del main construido' };
+      const rendererUrl = page.url().split('#')[0];
+      const { profile, fx } = seedRestartProfile();
+      let instance = null;
+      let client = null;
+      try {
+        instance = await startRestartInstance(profile, rendererUrl, { MAGE_CODEX_BIN: path.join(repoRoot, 'scripts', 'fake-codex-app-server.mjs'), MAGE_FAKE_CODEX_SCENARIO: 'approval' });
+        const medido = await measureHostAnswersDisabled(instance, { profile, codexHome: fx.codexHome, setClient: (c) => { client = c; } });
+        const ok = medido.apagado === false && medido.recibo === null && medido.errorExplica && medido.sigueEnVentana && medido.contestadaEnVentana;
+        return { ok, detail: JSON.stringify(medido) };
+      } finally {
+        client?.rpc.close();
+        if (instance !== null) await stopRestartInstance(instance);
+        fs.rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 });
+      }
+    },
+  },
+  {
     // agy por ACP: una pestaña de agy pide permiso con la tarjeta de Mage (Permitir, Esta sesión y Siempre: ACP solo
     // ofrece «esta vez» y lo demás lo aplica Mage). «Siempre» guarda la línea exacta en los «Comandos de agy» y la misma
     // línea ya no pregunta ni en ese proceso ni en uno nuevo. Otra instancia con perfil propio y SOLO el servidor ACP falso
@@ -17623,6 +17646,25 @@ const CHECKS = [
     },
   },
   {
+    // Lo que NO es historial: con texto escrito ↑ mueve el cursor y no trae nada; en un mensaje recordado de dos líneas,
+    // ↑ primero sube de línea y solo desde la primera salta al anterior; con «/» abierto, la flecha es del popover.
+    name: 'Prompt: ↑ no trae el historial con texto escrito, en varias líneas sube antes de saltar y con «/» abierto es del popover',
+    async run(page) {
+      await openTemporaryConversation(page);
+      const tabId = await page.evaluate(() => window.__mageDev.store.getState().activeTabId);
+      try {
+        await page.evaluate((id) => {
+          const bloque = (n, text) => ({ kind: 'user', id: `vg-hist-no-${n}`, text, time: '10:00', attachments: [], nativeId: null });
+          const st = window.__mageDev.store;
+          st.setState({ blocksByChat: { ...st.getState().blocksByChat, [id]: [bloque(1, 'primero'), bloque(2, 'uno\ndos')] } });
+        }, tabId);
+        return await medirFlechasQueNoSonHistorial(page, tabId);
+      } finally {
+        await page.evaluate((id) => window.__mageDev.store.getState().closeTab(id), tabId);
+      }
+    },
+  },
+  {
     // Una pestaña con proceso vivo, sin actividad y fuera de la vista suelta el proceso; la pestaña se
     // queda con su conversación y vuelve a tener sesión al pedirla. Con 0 minutos no se suelta. Reloj adelantado por el puente.
     name: 'Punto 23: una pestaña inactiva fuera de la vista suelta su proceso y se reanuda; con 0 no',
@@ -17660,6 +17702,30 @@ const CHECKS = [
           for (const id of ids) if (id !== null) await window.__mageDev.store.getState().closeTab(id);
         }, { ids: [temporal, tabId], minutos: minutosPrevios });
         await page.evaluate((id) => window.__mageDev.store.getState().removeCustomProvider(id), IDLE_PROVIDER.id);
+        await fake.close();
+      }
+    },
+  },
+  {
+    // Una pestaña fuera de la vista NO suelta su proceso mientras espera un permiso (servidor falso, modo Manual) ni
+    // cuando está en la otra mitad de un split; de vuelta a una sola hoja, sí. Reloj adelantado por el puente.
+    name: 'Inactividad: una pestaña no suelta su proceso con un permiso pendiente ni en la otra mitad del split',
+    async run(page, { userDataDir }) {
+      const fake = await startFakeOpenAiServer();
+      const previo = await snapshotTabsState(page);
+      const minutosPrevios = await page.evaluate(() => window.__mageDev.store.getState().settings.idleCloseMinutes);
+      let tabId = null;
+      try {
+        ({ tabId } = await openRuntimeTab(page, { fake, userDataDir, provider: IDLE_GUARD_PROVIDER, model: 'fake:write', permissionMode: 'default' }));
+        return await medirInactividadProtegida(page, tabId);
+      } finally {
+        await page.evaluate(async ({ id, minutos }) => {
+          const st = window.__mageDev.store.getState();
+          st.setIdleCloseMinutes(minutos);
+          if (id !== null) await st.closeTab(id);
+        }, { id: tabId, minutos: minutosPrevios });
+        await restoreTabsState(page, previo);
+        await page.evaluate((id) => window.__mageDev.store.getState().removeCustomProvider(id), IDLE_GUARD_PROVIDER.id);
         await fake.close();
       }
     },
@@ -20738,6 +20804,32 @@ async function clearPrompt(page) {
   await page.keyboard.press('Control+a');
   await page.keyboard.press('Backspace');
   await page.waitForTimeout(CONFIG.settleMs);
+}
+
+// Con el historial sembrado («primero» y «uno\ndos»): ↑ con texto, tres ↑ con el prompt vacío y ↑ con «/» abierto.
+async function medirFlechasQueNoSonHistorial(page, tabId) {
+  const borrador = () => page.evaluate((id) => window.__mageDev.store.getState().draftByChat[id]?.text ?? '', tabId);
+  const pulsar = async (tecla) => {
+    await page.keyboard.press(tecla);
+    await page.waitForTimeout(CONFIG.settleMs);
+    return borrador();
+  };
+  await clearPrompt(page);
+  await typeInPrompt(page, 'hola');
+  const conTexto = await pulsar('ArrowUp');
+  await clearPrompt(page);
+  const pasos = [];
+  for (let i = 0; i < 3; i += 1) pasos.push(await pulsar('ArrowUp'));
+  await clearPrompt(page);
+  await typeInPrompt(page, '/');
+  const lista = page.getByRole('listbox', { name: ui('prompt.slash.listLabel') });
+  await lista.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+  const conPopover = { borrador: await pulsar('ArrowUp'), lista: await lista.count() };
+  await page.keyboard.press('Escape');
+  await lista.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+  await clearPrompt(page);
+  const ok = conTexto === 'hola' && JSON.stringify(pasos) === JSON.stringify(['uno\ndos', 'uno\ndos', 'primero']) && conPopover.borrador === '/' && conPopover.lista === 1;
+  return { ok, detail: JSON.stringify({ conTexto, pasos, conPopover }) };
 }
 
 // Etiqueta de la pestaña SELECCIONADA dentro de un tablist concreto. Se lee con `textContent` igual que
@@ -24904,6 +24996,46 @@ async function measureBrowserClose(page, sessionId) {
 
 const MENTION_PROVIDER = { id: 'custom:vg-menciones', label: 'VG menciones' };
 const IDLE_PROVIDER = { id: 'custom:vg-inactividad', label: 'VG inactividad' };
+const IDLE_GUARD_PROVIDER = { id: 'custom:vg-inactividad-guardas', label: 'VG inactividad guardas' };
+
+// Barre solo esa pestaña con el reloj 31 min adelantado y el ajuste en 30 min: devuelve las pestañas que soltó.
+function sweepTabLater(page, tabId) {
+  return page.evaluate((id) => {
+    window.__mageDev.store.getState().setIdleCloseMinutes(30);
+    return window.__mageDev.sweepIdleSessions(Date.now() + 31 * 60_000, [id]);
+  }, tabId);
+}
+
+// La pestaña del runtime pide un permiso y queda fuera de la vista: no se suelta. Contestado y parado el turno, va a la
+// otra mitad de un split (la activa sigue siendo la temporal): tampoco. Vuelta a una sola hoja, fuera de la vista: sí.
+async function medirInactividadProtegida(page, tabId) {
+  const sessionId = await page.evaluate(async (id) => {
+    const state = () => window.__mageDev.store.getState();
+    const sid = await state().ensureSession(id);
+    await state().sendMessageToTab(id, 'Escribe el fichero.');
+    return sid;
+  }, tabId);
+  await page.waitForFunction((id) => window.__mageDev.store.getState().statusByChat[id] === 'needs_permission', tabId, { timeout: CONFIG.actionTimeoutMs });
+  await openTemporaryConversation(page);
+  const temporal = await page.evaluate(() => window.__mageDev.store.getState().activeTabId);
+  const conPermiso = await sweepTabLater(page, tabId);
+  await page.evaluate((id) => window.__mageDev.store.getState().answerPermissionFor(id, { behavior: 'allow' }), tabId);
+  await page.waitForFunction((id) => window.__mageDev.store.getState().statusByChat[id] === 'idle', tabId, { timeout: 30_000 });
+  const hoja = await page.evaluate(() => window.__mageDev.store.getState().splitLayout);
+  await page.evaluate(({ id, activa }) => {
+    window.__mageDev.store.getState().movePaneTab(id, [], 'left');
+    window.__mageDev.store.getState().setActiveTab(activa);
+  }, { id: tabId, activa: temporal });
+  const panel = page.locator(`[data-pane-tab-id="${tabId}"]`);
+  await panel.waitFor({ state: 'attached', timeout: CONFIG.actionTimeoutMs });
+  const activaEnSplit = await page.evaluate(() => window.__mageDev.store.getState().activeTabId);
+  const enSplit = await sweepTabLater(page, tabId);
+  await page.evaluate(({ layout, activa }) => window.__mageDev.store.setState({ splitLayout: layout, activeTabId: activa }), { layout: hoja, activa: temporal });
+  await panel.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+  const solaFuera = await sweepTabLater(page, tabId);
+  const ok = typeof sessionId === 'string' && conPermiso.length === 0 && activaEnSplit === temporal && enSplit.length === 0 && solaFuera.length === 1;
+  return { ok, detail: JSON.stringify({ conPermiso, activaEnSplit: activaEnSplit === temporal, enSplit, solaFuera }) };
+}
 const MENTION_MODEL = 'fake:eco';
 // PNG de 1×1 píxel.
 const MENTION_PNG_BASE64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
@@ -25351,6 +25483,34 @@ async function measureHostTab(instance, { profile, codexHome, runDir, setClient 
     sinRobarFoco: activaAntes === '' || adoptada.activa === activaAntes,
     ...primero, ...segundo, sesionViva: lista.sessions.some((entry) => entry.sessionId === sessionId),
   };
+}
+
+// Sesión de Codex creada por el host con el ajuste apagado: el cliente intenta contestar el permiso 1 y no puede; la
+// ventana lo sigue teniendo y lo contesta ella. `apagado` es el valor del ajuste al medir (de serie, false).
+async function measureHostAnswersDisabled(instance, { profile, codexHome, setClient }) {
+  const { page } = instance;
+  const cwd = await page.evaluate(() => window.mage.getScratchDir());
+  await page.evaluate((folder) => window.__mageDev.store.getState().answerTrustRequest(folder, true), cwd);
+  const apagado = await page.evaluate(() => window.__mageDev.store.getState().settings.hostPermissionAnswers);
+  const client = await connectHostTabClient(page, profile);
+  setClient(client);
+  const { sessionId } = await client.call('session.create', { commandId: randomUUID(), provider: 'codex', accountId: codexHome, cwd, model: HOST_TAB_MODEL, trust: { acknowledged: true } });
+  await client.call('session.subscribe', { sessionId });
+  await page.waitForFunction((sid) => Object.values(window.__mageDev.store.getState().sessionIdByChat).includes(sid), sessionId, { timeout: CONFIG.actionTimeoutMs });
+  const tabId = await page.evaluate((sid) => {
+    const s = window.__mageDev.store.getState();
+    return s.tabs.map((t) => t.id).find((id) => s.sessionIdByChat[id] === sid) ?? null;
+  }, sessionId);
+  const requestId = await sendHostTurn({ client, page, sessionId, tabId }, 'uno', 1);
+  const intento = await client.call('session.answerPermission', { sessionId, requestId, decision: { behavior: 'allow' } })
+    .then((recibo) => ({ recibo: recibo?.status ?? null, error: null }), (err) => ({ recibo: null, error: err.message }));
+  await page.waitForTimeout(CONFIG.settleMs);
+  const sigueEnVentana = await page.evaluate(({ id, request }) => (window.__mageDev.store.getState().pendingByChat[id] ?? []).some((p) => p.requestId === request), { id: tabId, request: requestId });
+  await page.evaluate(({ id, request }) => window.__mageDev.store.getState().answerPermissionFor(id, { behavior: 'allow' }, request), { id: tabId, request: requestId });
+  const contestadaEnVentana = await waitPendingInWindow(page, tabId, requestId, false).then(() => true, () => false);
+  await page.evaluate((id) => window.__mageDev.store.getState().closeTab(id), tabId);
+  const errorExplica = intento.error !== null && intento.error.includes(ui('errors.host.permissionAnswersDisabled').split(':')[0]);
+  return { apagado, recibo: intento.recibo, error: intento.error, errorExplica, sigueEnVentana, contestadaEnVentana };
 }
 
 // La pestaña adoptada, activa y con el turno acabado, no repite su respuesta al hidratarse. Cuenta las firmas (tipo + texto) de user y agent que salen más de una vez.
