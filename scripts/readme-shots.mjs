@@ -1,10 +1,10 @@
 // Capturas del README, con datos SINTETICOS.
 //
-// POR QUE EXISTE: las capturas que deja `pnpm verify:gui` no son publicables. Ese arnes aisla el
-// `userData` de Electron con `--user-data-dir` pero NO el HOME (lo dice en su propio codigo), asi que
-// descubre las cuentas REALES de la maquina: las capturas salen con el correo del usuario en el rail y
-// con los titulos de sus conversaciones. Aqui se monta un HOME falso y se inyecta una conversacion
-// inventada, para que la app se vea llena sin un solo dato de nadie.
+// POR QUE EXISTE: las capturas que deja `pnpm verify:gui` no son publicables: salen con cuentas y
+// conversaciones de prueba con nombres de prueba, y con `--turn=real` con las REALES de la maquina
+// (el correo del usuario en el rail y los titulos de sus conversaciones). Aqui se monta un HOME falso
+// (`MAGE_TEST_HOME`, igual que el arnes) y se inyecta una conversacion inventada, para que la app se
+// vea llena sin un solo dato de nadie.
 //
 // NO es un driver de usar y tirar: `CLAUDE.md` prohibe expresamente escribir uno de esos. Vive en
 // `scripts/`, se commitea, y se vuelve a pasar cuando la interfaz cambie y las capturas se queden
@@ -24,8 +24,16 @@ import { chromium } from 'playwright-core';
 
 const repoRoot = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 
+function portFromEnv(raw, fallback) {
+  if (raw === undefined) return fallback;
+  const port = Number(raw);
+  if (!Number.isInteger(port) || port < 1024 || port > 65535) throw new Error(`MAGE_VERIFY_CDP_PORT debe ser un puerto entre 1024 y 65535, recibido: ${JSON.stringify(raw)}`);
+  return port;
+}
+
 const CONFIG = {
-  port: 9333, // distinto del 9222 del arnes: asi pueden convivir sin pelearse por el puerto
+  // Distinto del 9222 del arnes para poder convivir; `MAGE_VERIFY_CDP_PORT` lo cambia (varias copias de trabajo a la vez).
+  port: portFromEnv(process.env.MAGE_VERIFY_CDP_PORT, 9333),
   bootTimeoutMs: 120_000,
   pollIntervalMs: 250,
   settleMs: 600,
@@ -84,7 +92,7 @@ function seedUserData() {
 
 // --- Arranque -------------------------------------------------------------------------------------
 
-function launchApp(userDataDir, fakeHome) {
+function launchApp(userDataDir, fakeHome, locksDir) {
   const args = [
     path.join(repoRoot, 'node_modules', 'electron-vite', 'bin', 'electron-vite.js'),
     'dev',
@@ -97,8 +105,9 @@ function launchApp(userDataDir, fakeHome) {
     windowsHide: true,
     stdio: ['ignore', 'pipe', 'pipe'],
     detached: process.platform !== 'win32',
-    // HOME y USERPROFILE a la vez: `os.homedir()` mira USERPROFILE en Windows y HOME en el resto.
-    env: { ...process.env, HOME: fakeHome, USERPROFILE: fakeHome },
+    // El HOME falso va por `MAGE_TEST_HOME` (solo sin empaquetar), no cambiando HOME/USERPROFILE: en Windows Electron
+    // deja de resolver `appData` si se mueve el perfil del sistema. Los bloqueos de conversacion, aparte para no tocar los del Mage del usuario.
+    env: { ...process.env, MAGE_TEST_HOME: fakeHome, MAGE_TEST_CONVERSATION_LOCKS_DIR: locksDir },
   });
 }
 
@@ -205,8 +214,9 @@ async function main() {
   fs.mkdirSync(CONFIG.outDir, { recursive: true });
   const fakeHome = seedFakeHome();
   const userDataDir = seedUserData();
+  const locksDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mage-shots-locks-'));
   console.log(`[shots] HOME falso: ${fakeHome}`);
-  const child = launchApp(userDataDir, fakeHome);
+  const child = launchApp(userDataDir, fakeHome, locksDir);
   let browser = null;
   try {
     const wsUrl = await waitForCdp();
@@ -216,11 +226,10 @@ async function main() {
     await page.waitForSelector('[data-titlebar]', { timeout: CONFIG.bootTimeoutMs });
     await page.waitForTimeout(CONFIG.settleMs * 2);
 
-    // El panel de USO se cierra para las capturas. Con credenciales de mentira, la app hace la llamada
-    // de verdad y recibe un 401: pinta un aviso rojo con la ruta del HOME temporal dentro. Es correcto
-    // —esta diciendo la verdad— pero no es lo que tiene que ver quien entra al repositorio. El uso
-    // merece su propia captura el dia que se pueda sembrar con datos de mentira.
-    await page.evaluate(() => window.__mageDev.panelStore.getState().togglePanel('left', 'b', 'usage'));
+    // El panel de Uso nace oculto: con credenciales de mentira no tendria datos que enseñar. El de Contexto se cierra: la
+    // conversacion inyectada no tiene sesion detras y diria «Abre una conversacion…»; ademas deja los paneles del split
+    // tan estrechos que se solapa el pie del compositor.
+    await page.evaluate(() => window.__mageDev.panelStore.getState().togglePanel('right', 'a', 'context'));
     await page.waitForTimeout(CONFIG.settleMs);
 
     await nuevaConversacion(page);
@@ -246,6 +255,7 @@ async function main() {
     killTree(child);
     fs.rmSync(fakeHome, { recursive: true, force: true });
     fs.rmSync(userDataDir, { recursive: true, force: true });
+    fs.rmSync(locksDir, { recursive: true, force: true });
   }
 }
 

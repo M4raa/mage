@@ -40,6 +40,8 @@ agente propio.
 
 Windows x64 hoy. El instalador no está firmado todavía. MIT.
 
+![Una conversación de Mage: la barra lateral con las conversaciones, el mensaje del usuario, la respuesta del agente con un bloque de código y el cuadro de instrucciones debajo](docs/readme/conversacion.png)
+
 ---
 
 ## Qué problema resuelve
@@ -150,6 +152,8 @@ son la principal. El Inspector › Instrucciones de la conversación dice qué e
 ---
 
 ## Qué trae
+
+![Dos conversaciones a la vez en paneles divididos, cada una con su cuadro de instrucciones](docs/readme/split.png)
 
 - **Varias conversaciones a la vez.** Pestañas por panel, y paneles que se dividen en horizontal y
   vertical. Cada conversación en su directorio de trabajo. Un selector (Todas, Abiertas, Te necesitan),
