@@ -148,7 +148,7 @@ const addProviderButtonName = () => new RegExp(escapeRegExp(ui('settings.provide
 const templateChipName = (label) => new RegExp(`^\\+ ${escapeRegExp(label)}$`);
 // PROVIDER_TEMPLATES de src/shared/providers.ts: solo prerrellenan el formulario, no son proveedores.
 const PROVIDER_TEMPLATE_LABELS = ['Ollama', 'LM Studio'];
-// La fila del MCP de Mage en Ajustes › MCP es una línea: más alta, es que lleva debajo una pista o más campos.
+// La fila del MCP de Mage en Ajustes › MCP y conectores es una línea: más alta, es que lleva debajo una pista o más campos.
 const MAGE_MCP_ROW_MAX_HEIGHT_PX = 56;
 const OLLAMA_TEMPLATE = {
   label: 'Ollama',
@@ -662,7 +662,7 @@ const CHECKS = [
     // Filtro por proveedor de Ajustes: la barra sale en las secciones que listan cosas de varios proveedores, cada
     // opción deja solo lo suyo (Proveedores, Cuentas, MCP › Conectores y Skills), «Todos» lo devuelve todo y la elección
     // se guarda en app-settings.json. Se elige por los radios de la barra y se deja en «Todos» al acabar.
-    name: 'Ajustes › filtro por proveedor: cada opción deja solo lo suyo y se guarda en disco',
+    name: 'Ajustes: el filtro por proveedor deja en cada sección solo lo suyo y se guarda en disco',
     state: { settingsSection: ui('settings.sections.providers.nav') },
     async run(page, { userDataDir }) {
       const ajustes = path.join(userDataDir, 'app-settings.json');
@@ -743,7 +743,7 @@ const CHECKS = [
     // agy de prueba en el perfil aislado; main lanza `plugin list --json` de verdad (agy y Codex reales, sin turnos: una carpeta
     // vacía da una lista vacía) y lee los `hooks.json` sembrados. Si un CLI no está instalado aquí, su grupo dice el error y la
     // medida lo cuenta. Se deja el filtro en «Todos».
-    name: 'Ajustes › plugins y hooks por proveedor: cada uno en su grupo, solo lectura y sin mezclar formatos',
+    name: 'Ajustes › Plugins: plugins y hooks por proveedor, cada uno en su grupo, solo lectura y sin mezclar formatos',
     state: { settingsSection: ui('settings.sections.plugins.nav') },
     async run(page, { userDataDir }) {
       const fx = seedProviderHistory({ userDataDir, repoRoot });
@@ -816,7 +816,7 @@ const CHECKS = [
     // Skills de Codex: con su filtro salen las de `<CODEX_HOME>/skills` (las propias y las del CLI, en `.system`) en solo
     // lectura, con «Todos» salen junto a las de Claude cada una en su grupo y con Gemini el aviso de que no hay nada. Cuenta
     // de Codex de prueba con dos skills sembradas; sin turnos. Se deja el filtro en «Todos».
-    name: 'Ajustes › skills de Codex: salen con su proveedor, en solo lectura y sin mezclarse con las de Claude',
+    name: 'Ajustes › Skills: las de Codex salen con su proveedor, en solo lectura y sin mezclarse con las de Claude',
     state: { settingsSection: ui('settings.sections.skills.nav') },
     async run(page, { userDataDir }) {
       const fx = seedProviderHistory({ userDataDir, repoRoot });
@@ -870,7 +870,7 @@ const CHECKS = [
     // lista buena de cada cuenta y la enseña al instante, «actualizando», hasta que llega la recién leída y la reemplaza (y se
     // guarda). Se siembra una lista guardada con un plugin que el CLI real no devuelve (cuenta de Codex de prueba, carpeta vacía,
     // sin turnos) y un observador del DOM anota si llegó a verse. Se deja el filtro en «Todos».
-    name: 'Ajustes › plugins de Codex: la lista guardada se ve al instante y la recién leída la reemplaza y se guarda',
+    name: 'Ajustes › Plugins: los de Codex enseñan la lista guardada se ve al instante y la recién leída la reemplaza y se guarda',
     state: { settingsSection: ui('settings.sections.plugins.nav') },
     async run(page, { userDataDir }) {
       const fx = seedProviderHistory({ userDataDir, repoRoot });
@@ -920,7 +920,7 @@ const CHECKS = [
   },
   {
     // agy corre con la casa real del usuario: su ficha ya no ofrece carpetas que enlazar en su perfil.
-    name: 'Ajustes › la ficha de agy no ofrece carpetas que enlazar en su perfil',
+    name: 'Ajustes › Proveedores y modelos: la ficha de agy no ofrece carpetas que enlazar en su perfil',
     async run(page) {
       // Autosuficiente con `--only`: en la tanda completa Configuracion ya llega abierta (y se deja abierta).
       const propio = (await page.locator(MODAL).count()) === 0;
@@ -937,7 +937,7 @@ const CHECKS = [
     // suma 1 al contador de Proveedores de la navegacion y enseña su error en la fila. El endpoint apunta a
     // 127.0.0.1:9 (nadie escucha: no sale a la red) y se quita al acabar; los ajustes que toca se devuelven. Llega con
     // Ajustes abierto y lo deja abierto.
-    name: 'Ajustes › Proveedores: la fila resume modelo, esfuerzo y permiso, y un endpoint que no responde cuenta en la navegación',
+    name: 'Ajustes › Proveedores y modelos: la fila resume modelo, esfuerzo y permiso, y un endpoint que no responde cuenta en la navegación',
     state: { settingsSection: ui('settings.sections.providers.nav') },
     async run(page) {
       const ids = await providerRowIds(page);
@@ -999,7 +999,7 @@ const CHECKS = [
     // endpoint sigue en su sitio. El foco entra en la confirmacion al aparecer (si no, Escape llegaria al dialogo). El
     // endpoint se da de alta por el store (apunta a 127.0.0.1:9, sin red) y se quita al acabar. Llega con Ajustes
     // abierto y lo deja abierto.
-    name: 'Ajustes › Proveedores: Escape en la confirmación de quitar cierra solo la confirmación',
+    name: 'Ajustes › Proveedores y modelos: Escape en la confirmación de quitar cierra solo la confirmación',
     state: { settingsSection: ui('settings.sections.providers.nav') },
     async run(page) {
       const id = 'custom:vg-escape';
@@ -1049,7 +1049,7 @@ const CHECKS = [
     // tocaron. «Restablecer todo» y «Restablecer» solo salen cuando hay algún cambio. El cambio se hace con la acción
     // del store (el contrato real, la captura por teclado ya la prueba su caso) y al acabar se devuelven los atajos
     // que hubiera en el perfil.
-    name: 'Ajustes › Atajos: el buscador encuentra por tecla y «Solo los cambiados» filtra',
+    name: 'Ajustes › Atajos de teclado: el buscador encuentra por tecla y «Solo los cambiados» filtra',
     state: { settingsSection: ui('settings.sections.keybindings.nav') },
     async run(page) {
       await openSection(page, uiRegExp('settings.sections.keybindings.nav'));
@@ -3611,7 +3611,7 @@ const CHECKS = [
     // Codex no tiene «permitir siempre» (solo «esta vez» y «esta sesión»): lo implementa Mage. La tarjeta de Codex ofrece
     // «Siempre» con el mismo botón que Claude y su aviso dice que la regla va a esa cuenta de Codex; «Siempre» guarda la
     // línea exacta en las reglas de la cuenta (app-settings.json) y el turno siguiente ya no pregunta. La regla se ve en
-    // Ajustes › Permisos › Codex y quitarla ahí la revoca en el acto: el turno siguiente, en la MISMA pestaña, vuelve a
+    // Ajustes › Hooks y permisos › Codex y quitarla ahí la revoca en el acto: el turno siguiente, en la MISMA pestaña, vuelve a
     // preguntar. Otra instancia con perfil propio y SOLO el app-server falso de Codex (escenario `approval`): sin CLI real,
     // sin Enter en el prompt y sin turnos reales.
     name: 'Codex: tarjeta de permiso con Siempre; la regla de la cuenta se ve en Ajustes y quitarla vuelve a preguntar',
@@ -5579,7 +5579,7 @@ const CHECKS = [
       const measured = await page.evaluate(() => ({
         // Sin el chip permanente «Sin permisos» (era el unico role=status con aria-label de la barra).
         warningChips: document.querySelectorAll('[data-chat-info-bar] [role="status"][aria-label]').length,
-        // Sin el aviso «Comandos permitidos (N)…» en el estado vacío: la lista vive en Ajustes › Permisos.
+        // Sin el aviso «Comandos permitidos (N)…» en el estado vacío: la lista vive en Ajustes › Hooks y permisos.
         commandsEntries: document.querySelectorAll('[data-agy-commands-open="true"]').length,
         initialMode: document.querySelector('[data-chat-info-bar] [data-permission-mode]')?.getAttribute('data-permission-mode') ?? null,
         permissionModeControls: document.querySelectorAll(`[aria-label^="${window.__mageDev.t('chat.permissions.mode.title').replace(/["\\]/g, '\\$&')}"]`).length,
@@ -5652,10 +5652,10 @@ const CHECKS = [
     },
   },
   {
-    // Ajustes › Permisos enseña los «Comandos de agy» en su grupo, junto a las reglas de Claude, con la misma lista: alta
+    // Ajustes › Hooks y permisos enseña los «Comandos de agy» en su grupo, junto a las reglas de Claude, con la misma lista: alta
     // con validación (un `regex:` no se puede crear), edición del veredicto y quitar tras confirmar. Una regla MCP sale con
     // su servidor. Escribe en los ajustes (app-settings.json) y deja las reglas como las encontró. No lanza nada.
-    name: 'Ajustes › Permisos: las reglas de Gemini (agy) se ven, se añaden, se editan y se quitan como las de Claude',
+    name: 'Ajustes › Hooks y permisos: las reglas de Gemini (agy) se ven, se añaden, se editan y se quitan como las de Claude',
     state: { settingsSection: ui('settings.sections.hooksPermissions.nav') },
     async run(page, { userDataDir }) {
       const ajustes = path.join(userDataDir, 'app-settings.json');
@@ -6455,7 +6455,7 @@ const CHECKS = [
     },
   },
   {
-    // El mensaje del modelo lleva el MISMO icono real que Ajustes › Proveedores (el mismo trazado, y el mismo color de marca
+    // El mensaje del modelo lleva el MISMO icono real que Ajustes › Proveedores y modelos (el mismo trazado, y el mismo color de marca
     // en los dos temas) a un tamaño que se reconoce junto al texto (12–14 px), no un glifo monocromo ni un punto. Se lee de
     // Ajustes el trazado y el relleno calculado de cada logo de serie que muestra, y se compara con el del mensaje con el
     // proveedor de la pestaña cambiado en el store: los de serie pintan su logo (un <svg>) y uno del usuario su inicial.
@@ -6546,7 +6546,7 @@ const CHECKS = [
   },
   {
     // La ficha «Respuesta de…» de una subsesión lleva el MISMO icono real que el mensaje del modelo (que la comprobación
-    // anterior iguala a Ajustes › Proveedores): el mismo trazado y el mismo relleno calculado, a 12–14 px, a color de marca
+    // anterior iguala a Ajustes › Proveedores y modelos): el mismo trazado y el mismo relleno calculado, a 12–14 px, a color de marca
     // en Claude y Gemini y sin punto; un proveedor del usuario lleva su inicial. La subsesión vive en el historial (cerrada),
     // con el proveedor pedido, y se cambia el de la pestaña para que el mensaje del modelo pinte el mismo. Deja capturas.
     name: 'Subsesiones: la ficha de respuesta lleva el icono real de su proveedor',
@@ -9417,7 +9417,7 @@ const CHECKS = [
     // Una regla común se añade con Guardar, Cancelar no escribe y se quita tras confirmar; las casi iguales se pliegan en
     // una familia «×N» y «Agrupar parecidas» las suelta. Trabaja sobre el settings-common.json del perfil de prueba: lo
     // siembra con tres hermanas y lo deja como lo encontró.
-    name: 'Ajustes › Permisos: una regla común se añade con Guardar, Cancelar no escribe y se quita tras confirmar',
+    name: 'Ajustes › Hooks y permisos: una regla común se añade con Guardar, Cancelar no escribe y se quita tras confirmar',
     state: { settingsSection: ui('settings.sections.hooksPermissions.nav') },
     async run(page, { userDataDir, runDir }) {
       const fichero = path.join(userDataDir, 'shared-config', 'settings-common.json');
@@ -15738,7 +15738,7 @@ const CHECKS = [
     },
   },
   {
-    // Configuracion › Versiones abre la pseudo-pestaña de novedades en la version instalada, sin prompt, con
+    // Ajustes › Versiones abre la pseudo-pestaña de novedades en la version instalada, sin prompt, con
     // el menu lateral de versiones; elegir otra la cambia, y al cerrarla se DESMONTA. Llega y se va sin
     // dialogo ni pestaña de mas.
     name: 'Versiones: Ajustes › Versiones abre la pestaña de novedades sin prompt',
@@ -18766,7 +18766,7 @@ const CHECKS = [
     // Ajustes › Conversaciones enseña «Mantener la caché de Claude» con sus valores por defecto: suscripción sí, clave de
     // API no, 100 000 tokens y 8 horas. Los dos interruptores son `role=switch` y los dos números `input[type=number]`. Solo lee (el perfil es
     // aislado, pero no escribe ajustes); abre Configuración y la cierra.
-    name: 'Ajustes › Mantener la caché de Claude enseña los valores por defecto (suscripción sí, API no, 100000, 8)',
+    name: 'Ajustes › Conversaciones: «Mantener la caché de Claude» enseña los valores por defecto (suscripción sí, API no, 100000, 8)',
     async run(page) {
       await openSettingsDialog(page);
       try {
@@ -25036,7 +25036,7 @@ async function removeRuleWithConfirm(page, lista, fichero) {
   return { quitadaTrasConfirmar: texto !== null && !allow.includes(VG_NEW_RULE), hermanasIntactas: allow.length === SEEDED_COMMON_RULES.permissions.allow.length };
 }
 
-// «Revocar» en Ajustes › Permisos y hooks › Programas emparejados: el botón abre la confirmación en la línea y solo
+// «Revocar» en Ajustes › Hooks y permisos › Programas emparejados: el botón abre la confirmación en la línea y solo
 // confirmarla revoca. Abre y cierra su diálogo. Devuelve cuántas conexiones se cortaron.
 async function revokeInSettings(page, clientId, sockets) {
   const closed = sockets.map((socket) => new Promise((resolve) => socket.once('close', resolve)));
@@ -25339,7 +25339,7 @@ function agyAcpPermissionPassed(m) {
 const CODEX_FAKE_COMMAND = 'echo mage-host-tab';
 
 // Pestaña de Codex contra el app-server falso: el primer turno pide permiso por la tarjeta y «Siempre» (con su aviso) guarda
-// la regla en la cuenta; el segundo no saca tarjeta; Ajustes › Permisos › Codex enseña la regla y quitarla desde ahí hace
+// la regla en la cuenta; el segundo no saca tarjeta; Ajustes › Hooks y permisos › Codex enseña la regla y quitarla desde ahí hace
 // que el tercero, en la misma pestaña, vuelva a preguntar (se deniega). Al acabar no queda ninguna regla.
 async function measureCodexAlways(instance, { codexHome, runDir, profile }) {
   const { page } = instance;
@@ -25411,7 +25411,7 @@ function codexTurnBlocks(page, tabId) {
   }, tabId);
 }
 
-// Ajustes › Permisos › Codex: la fila de la regla (comando exacto) y quitarla desde su formulario, con su confirmación.
+// Ajustes › Hooks y permisos › Codex: la fila de la regla (comando exacto) y quitarla desde su formulario, con su confirmación.
 // Deja Ajustes cerrado, como lo encontró.
 async function removeCodexRuleInSettings(page, { ajustes, runDir }) {
   await openSettingsDialog(page);
