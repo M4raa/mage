@@ -154,11 +154,11 @@ describe('SettingsStore.load', () => {
     expect(new SettingsStore(deps()).load().weeklyWarnPctByAccount).toEqual({ 'C:/cuentas/.claude-p': 60 });
   });
 
-  it.each([5, 101, 70.5, '70'])('parse_weeklyWarnPctByAccount_outOfRange_fallsBackToEmpty_%s', (value) => {
-    // Un tope fuera de 10..100 o no entero tira el mapa entero, como en sus ajustes hermanos: todas las cuentas vuelven al 70 %.
+  it.each([5, 101, 70.5, '70'])('parse_weeklyWarnPctByAccount_outOfRange_discardsOnlyThatAccount_%s', (value) => {
+    // Un tope fuera de 10..100 o no entero devuelve esa cuenta al 70 %; las demás conservan el suyo.
     const file = JSON.stringify({ ...VALID, weeklyWarnPctByAccount: { 'C:/cuentas/.claude-p': value, 'C:/cuentas/.claude-q': 80 } });
 
-    expect(new SettingsStore(deps({ readFile: () => file })).load().weeklyWarnPctByAccount).toEqual({});
+    expect(new SettingsStore(deps({ readFile: () => file })).load().weeklyWarnPctByAccount).toEqual({ 'C:/cuentas/.claude-q': 80 });
   });
 
   it('parse_weeklyWarnPctByAccount_absent_defaultsEmpty', () => {
@@ -802,6 +802,54 @@ describe('SettingsStore — un valor malo en cualquier lista', () => {
     // Assert
     expect(loaded).toEqual(FULL);
     expect(warn).toHaveBeenCalledOnce();
+  });
+
+  // Mapas por cuenta o proveedor: una entrada con la clave vacía o un valor que no casa. `FULL` ya trae una entrada
+  // válida en cada uno.
+  const ONE_BAD_ENTRY: readonly [field: string, key: string, bad: unknown][] = [
+    ['defaultModelByProvider', 'codex', 7],
+    ['defaultModelByProvider', '', 'gpt-5'],
+    ['accentByAccount', 'C:/Users/u/.claude-q', 99],
+    ['aliasByAccount', 'C:/cuentas/.claude-q', '   '],
+    ['planPriceMicroUsdByAccount', 'C:/cuentas/.claude-q', -1],
+    ['weeklyWarnPctByAccount', 'C:/cuentas/.claude-q', 5],
+    ['weeklyWarnPctByAccount', '', 80],
+    ['codexAlwaysRules', '', { allow: ['ls'], deny: [] }],
+  ];
+  const MAP_FIELDS = [...new Set(ONE_BAD_ENTRY.map(([field]) => field))];
+
+  it.each(ONE_BAD_ENTRY)('load_%s_conUnaEntradaMala_%j_conservaTodosLosDemasAjustes', (field, key, bad) => {
+    // Arrange
+    const warn = vi.fn();
+    const maps = FULL as unknown as Readonly<Record<string, Readonly<Record<string, unknown>>>>;
+    // Act
+    const loaded = loadFile({ ...FULL, [field]: { ...maps[field], [key]: bad } }, warn);
+    // Assert
+    expect(loaded).toEqual(FULL);
+    expect(warn).toHaveBeenCalledOnce();
+    expect(warn).toHaveBeenCalledWith(`[settings] ${field}: descartados 1 elementos que no se entienden`);
+  });
+
+  it.each(MAP_FIELDS.flatMap((field) => [[field, null], [field, 'texto'], [field, ['x']]] as const))(
+    'load_%s_queNoEsUnObjeto_%j_caeAVacioYAvisa',
+    (field, bad) => {
+      // Arrange
+      const warn = vi.fn();
+      // Act
+      const loaded = loadFile({ ...FULL, [field]: bad }, warn);
+      // Assert
+      expect(loaded).toEqual({ ...FULL, [field]: {} });
+      expect(warn).toHaveBeenCalledOnce();
+    },
+  );
+
+  it('load_codexAlwaysRules_conUnaCuentaDeClaveVacia_conservaLasReglasDeLasDemasCuentas', () => {
+    // Arrange: antes, la clave vacía tiraba el mapa entero y todas las cuentas se quedaban sin sus reglas.
+    const codexAlwaysRules = { a: { allow: ['npm test'], deny: ['rm -rf x'] }, '': { allow: ['ls'], deny: [] }, b: { allow: ['ls'], deny: [] } };
+    // Act
+    const loaded = loadFile({ ...VALID, codexAlwaysRules });
+    // Assert
+    expect(loaded.codexAlwaysRules).toEqual({ a: { allow: ['npm test'], deny: ['rm -rf x'] }, b: { allow: ['ls'], deny: [] } });
   });
 
   it('load_notificationRules_conUnaReglaQueNoSeEntiende_soloSeDescartaEsa', () => {

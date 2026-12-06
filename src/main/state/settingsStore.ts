@@ -32,7 +32,7 @@ import {
 import { UI_LANGUAGE_PREFERENCES } from '@shared/i18n/language';
 import { EMPTY_ALWAYS_RULES, type AlwaysRules } from '@shared/alwaysRules';
 import { writeAtomic, type AtomicWriteDeps } from '../os/atomicFile';
-import { keepValidItems, tolerantArray } from './tolerantArray';
+import { keepValidItems, tolerantArray, tolerantRecord } from './tolerantArray';
 
 // Persistencia de la configuracion de la app en userData/app-settings.json. Como WorkspaceStore: FS inyectado, lectura
 // tolerante (ausente o JSON corrupto dan los valores por defecto: es config local) y escritura atomica (os/atomicFile.ts).
@@ -120,6 +120,12 @@ function list<T>(report: DiscardReport, field: string, item: z.ZodType<T>) {
   return tolerantArray(item, (discarded) => report(field, discarded));
 }
 
+// Los mapas por cuenta o proveedor, igual por entrada: una con la clave vacía o un valor que no casa devuelve solo esa
+// cuenta o proveedor a su valor por defecto. Ausente o no objeto da {}.
+function record<V>(report: DiscardReport, field: string, entry: z.ZodType<V>) {
+  return tolerantRecord(entry, (discarded) => report(field, discarded));
+}
+
 const chatProjectSchema = (report: DiscardReport) => z.object({
   id: z.string().min(1),
   name: z.string().trim().min(1),
@@ -187,8 +193,8 @@ const appSettingsSchema = (report: DiscardReport) => z.object({
   importedThemes: list(report, 'importedThemes', importedThemeSchema(report)),
   // Id del tema importado activo; ausente/invalido -> null (tema base).
   activeThemeId: z.string().nullable().catch(null),
-  // Modelo por defecto por proveedor: mapa laxo proveedor a modelo. Ausente o invalido da {} (sin preferencia).
-  defaultModelByProvider: z.record(z.string(), z.string()).catch({}),
+  // Modelo por defecto por proveedor. Un proveedor sin entrada no tiene preferencia.
+  defaultModelByProvider: record(report, 'defaultModelByProvider', z.string()),
   // Modo de permiso por defecto. Ausente o basura da '' (el de la cuenta), el lado que no relaja nada.
   defaultPermissionMode: z.enum(DEFAULT_PERMISSION_MODES).catch(''),
   // Overrides de atajos. Las entradas con forma valida pero `actionId` o `keys` que ya no aplican se conservan y se
@@ -222,13 +228,13 @@ const appSettingsSchema = (report: DiscardReport) => z.object({
   // Proveedor por defecto de "Nueva conversacion". No se valida contra la lista: los proveedores del
   // usuario son dinamicos, y el dialogo ya cae al primero disponible si el id no existe.
   defaultProvider: z.string().min(1).catch('claude'),
-  // Color por cuenta. Ausente o invalido da {}: las cuentas vuelven al color de su posicion.
-  accentByAccount: z.record(z.string(), z.number().int().min(0).max(ACCOUNT_ACCENT_COUNT - 1)).catch({}),
-  aliasByAccount: z.record(z.string(), z.string().trim().min(1).max(ACCOUNT_ALIAS_MAX)).catch({}),
-  // Precio del plan: micro-USD enteros; ausente o basura da {} (sin «valor»).
-  planPriceMicroUsdByAccount: z.record(z.string(), z.number().int().min(0).max(PLAN_PRICE_MAX_MICRO_USD)).catch({}),
-  // Tope de aviso semanal por cuenta: ausente o fuera de rango -> {} (todas las cuentas, al de por defecto).
-  weeklyWarnPctByAccount: z.record(z.string(), z.number().int().min(WEEKLY_WARN_MIN_PCT).max(WEEKLY_WARN_MAX_PCT)).catch({}),
+  // Color por cuenta. Una cuenta sin entrada vuelve al color de su posicion.
+  accentByAccount: record(report, 'accentByAccount', z.number().int().min(0).max(ACCOUNT_ACCENT_COUNT - 1)),
+  aliasByAccount: record(report, 'aliasByAccount', z.string().trim().min(1).max(ACCOUNT_ALIAS_MAX)),
+  // Precio del plan: micro-USD enteros; una cuenta sin entrada no tiene «valor».
+  planPriceMicroUsdByAccount: record(report, 'planPriceMicroUsdByAccount', z.number().int().min(0).max(PLAN_PRICE_MAX_MICRO_USD)),
+  // Tope de aviso semanal por cuenta: una cuenta sin entrada usa el de por defecto.
+  weeklyWarnPctByAccount: record(report, 'weeklyWarnPctByAccount', z.number().int().min(WEEKLY_WARN_MIN_PCT).max(WEEKLY_WARN_MAX_PCT)),
   adminMode: z.boolean().catch(false),
   hiddenAccounts: list(report, 'hiddenAccounts', NON_EMPTY),
   // Conectores de claude.ai apagados por cuenta. Ausente o basura da [] (encendidos).
@@ -244,7 +250,7 @@ const appSettingsSchema = (report: DiscardReport) => z.object({
   // Reglas de comandos de agy. Ausente o basura -> ninguna: el lado que no concede nada.
   agyCommandRules: alwaysRulesSchema(report, 'agyCommandRules'),
   // Reglas de «Siempre» de Codex por cuenta. Ausente o basura -> ninguna; una cuenta basura pierde solo las suyas.
-  codexAlwaysRules: z.record(z.string().min(1), alwaysRulesSchema(report, 'codexAlwaysRules')).catch({}),
+  codexAlwaysRules: record(report, 'codexAlwaysRules', alwaysRulesSchema(report, 'codexAlwaysRules')),
   runtimeShell: z.enum(RUNTIME_SHELLS).catch('auto'),
   runtimeToolAccess: z.record(z.string(), list(report, 'runtimeToolAccess', toolAccessRuleSchema(report))).catch({}),
   // Idioma. Ausente o basura da ausente («sin preferencia»): hereda la inicial o sigue al sistema.
