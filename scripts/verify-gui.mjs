@@ -6256,6 +6256,14 @@ const CHECKS = [
       });
       const medidas = {};
       try {
+        // El sondeo del historial (App.tsx, cada 30 s) lo recarga del disco y se llevaba la subsesión sembrada. Se anula
+        // mientras dura, tras una última carga real que vacíe la que pudiera estar en vuelo; la restauración lo repone.
+        await page.evaluate(async () => {
+          const store = window.__mageDev.store;
+          const load = store.getState().loadConversationHistory;
+          store.setState({ loadConversationHistory: async () => undefined });
+          await load();
+        });
         for (const theme of ['dark', 'light']) {
           await setTheme(theme);
           medidas[theme] = {};
@@ -6273,7 +6281,9 @@ const CHECKS = [
               { kind: 'agent', id: 'vg-fh-a', runs: [{ code: false, text: 'respuesta' }], streaming: false, atMs: Date.now() },
               { kind: 'user', id: 'vg-fh-u', text: `<mage-session-result name="Revisar" id="${hijaId}">\nhecho\n</mage-session-result>`, time: '12:00', attachments: [], nativeId: null },
             ]);
-            await page.locator('[data-session-result] [data-provider-glyph]').waitFor({ state: 'attached', timeout: CONFIG.actionTimeoutMs }).catch(() => undefined);
+            // Un tick del sondeo forzado a mitad, el mismo que lanza App.tsx: no debe llevarse la subsesión sembrada.
+            await page.evaluate(() => window.__mageDev.store.getState().loadConversationHistory());
+            await page.locator(`[data-session-result] [data-provider-glyph="${cssAttr(provider)}"]`).waitFor({ state: 'attached', timeout: CONFIG.actionTimeoutMs });
             medidas[theme][provider] = await page.evaluate(() => {
               const huella = (raiz) => {
                 const mark = raiz?.querySelector('[data-provider-glyph]') ?? null;
