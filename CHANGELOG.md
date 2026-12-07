@@ -3,6 +3,72 @@
 Lo que cambia de una versión a otra, contado para quien usa la app. La más reciente va arriba. Mage
 enseña estas mismas notas en su pestaña de novedades al actualizarse, y en Ajustes › Versiones.
 
+## 0.1.9 — 2026-12-07
+
+### Añadido
+- **Migración ligera.** «Migrar la conversación a…» ofrece «Completa» (la misma conversación, en el formato del destino) o «Ligera»: una copia que arranca con un resumen por turno y la ruta de la transcripción completa, y deja la original como está. En las de más de 500 000 tokens se propone «Ligera». La migrada sigue en su proyecto y fijada, y cada mensaje enseña el icono del proveedor que lo respondió.
+- **Buscar por contenido.** El buscador del lateral encuentra también por lo que se dijo y abre la conversación en la coincidencia; Ctrl+F («Buscar en la conversación») busca dentro de la que tienes abierta.
+- **Fijar con el clic derecho.** «Fijar» y «Quitar de fijadas» en una conversación o en un proyecto.
+- **Lateral de Conversaciones.** «Nuevo chat» y «Nuevo proyecto» fijos arriba; la sección «Proyectos» con accesos a los fijados y a los más recientes; la lista ocupa todo el alto, por páginas («Anterior · n/N · Siguiente»); y «Localizar en Conversaciones» marca en la lista la conversación abierta.
+- **Nuevo chat.** Proyectos y carpetas en dos columnas, con «Recientes» encima, y «Volver al scratchpad» tras elegir carpeta.
+- **«Permitir siempre» en Codex y Gemini.** Sus CLI no lo tienen: lo guarda y lo aplica Mage, para un comando con su línea exacta, para editar dentro de la carpeta de trabajo y, en Gemini, para una herramienta MCP. Las reglas se ven, se añaden, se editan y se quitan en Ajustes › Hooks y permisos, y quitar una deja de valer en el acto.
+- **Gemini, al nivel de los otros dos.** Una conversación de Gemini puede crear subsesiones con el MCP de Mage y «Divergir»; le llegan los MCP comunes, las skills comunes y tus `GEMINI.md` y `CLAUDE.md` globales; y su cuota sale también en el resumen de uso.
+- **Las skills comunes, en los tres.** Las de `~/.claude/skills` llegan también a Codex y a Gemini, y en Gemini una skill recién añadida ya está en la primera conversación.
+- **Ficheros.** El panel tiene dos zonas: lo que tocó la conversación, con su estado de git y sus +/−, y un visor de texto, imagen, PDF y hojas de cálculo (CSV y XLSX, de solo lectura). Un fichero editado se ve entero con las líneas cambiadas marcadas. En el chat, la ficha de lo que escribió el agente se despliega con su diff y «Abrir en Ficheros», y las imágenes y los PDF que cita salen con su miniatura.
+- **Git.** El selector de rama trae Fetch, Pull, «Publicar rama», «Nueva rama…» y las ramas locales y remotas; «Ver cambios y commits» abre el panel Git, con la rama, los ficheros con su estado, el diff de cada uno y los últimos commits.
+- **Dictado por voz.** «Dictar por voz» en el prompt, con atajo y vista previa: el texto se inserta en el cursor y no se envía. Con las cuentas de Claude por suscripción.
+- **Documentos adjuntos.** PDF (hasta 20 MiB), Word, PowerPoint, Excel y texto, también de fuera de la carpeta de la conversación. Lo que no se puede adjuntar deja su ruta con un aviso, «Usar la ruta» cambia un adjunto por su ruta y «Reintentar» los vuelve a mandar.
+- **Artifacts.** Una galería en tarjetas con miniaturas y filtros (Relación, Cuenta y Tipo), y un visor que abre el artifact real en claude.ai con la sesión web de cada cuenta («Iniciar sesión en claude.ai» y «Cerrar sesión»).
+- **Cuentas y consumo.** Una pestaña con «Todas» (una recomendación, el libro de cuentas y qué consume más por cuenta, modelo y proyecto) y una página por cuenta con sus dos ventanas como línea de tiempo, su historia y sus cifras. Periodo «Todo», el desglose de tokens también en «Todas», y lo que no se puede atribuir a una cuenta en «Sin atribuir», dentro del total. Lo que lanzas desde la terminal cuenta para la cuenta de Mage con ese login.
+- **Tope de aviso semanal por cuenta.** Se pone en Ajustes › Cuentas y se ve como una raya en la barra de estado, en el panel Uso, en el widget y en Cuentas y consumo.
+- **Pestañas encima del prompt.** Una por subagente, subsesión y tarea en segundo plano.
+- **Chat.** La hora de cada mensaje, en pequeño, y el icono del proveedor en cada respuesta.
+- **Ajustes por proveedor.** Un filtro (Todos, Claude, Codex, Gemini y Otros) en Cuentas, Proveedores y modelos, Skills, MCP y conectores, Plugins y Hooks y permisos; plugins, hooks y skills se ven con su proveedor. «Buscar un ajuste» encuentra también por descripción y por valor.
+- **Temas con variantes.** Una extensión de Open VSX con varios temas deja elegir la variante (Dark Modern ya se puede importar).
+
+### Cambiado
+- **Aspecto nuevo.** Paleta nueva en los temas claro y oscuro (también en los importados), letra Figtree y JetBrains Mono incluida, una sola forma para diálogos, botones y menús, y el prompt con el borde del color de la cuenta.
+- **Proyectos a mano.** Un proyecto es solo el que creas con «Nuevo proyecto», y una conversación es del proyecto donde se creó o al que la mueves, no de su carpeta; las subsesiones heredan el de su creadora. Lo que antes se agrupaba por carpeta va a «Sin proyecto».
+- **Modos de permiso.** Vuelve el deslizador, con una parada por cada modo del proveedor de la pestaña, con su nombre y, encima, la explicación del elegido.
+- **Tareas programadas y Artifacts** se abren cada una en su ventana, desde su botón de la barra izquierda.
+- **Parar** se ve al instante y funciona desde el momento de enviar; parar un turno de Claude ya no sale como error.
+- **Conversaciones grandes.** Se abren por el final y cargan el resto al subir, sin saltos.
+- **Gemini.** Los MCP le llegan por conversación: desaparece «Sincronizar con agy» (Mage ofrece una vez quitar lo que copió antes a su `mcp_config.json`, con una copia previa). agy se lanza con tu carpeta de usuario real y desaparece la sección «Carpetas que agy ve desde su perfil».
+- **Instrucciones.** Lo del proyecto va después de lo global y gana en un conflicto; tu `CLAUDE.md` global llega también a las cuentas de Claude que no son la principal; y en Claude el panel Instrucciones las enseña en el orden en que las carga el CLI.
+- **Modelos.** Se acepta cualquier modelo que dé el proveedor, también al cambiarlo en una conversación de un proveedor propio. Una conversación de Codex o Gemini se reabre con el modelo que tenía y, si ya no existe, con el de por defecto y un aviso.
+- **Cuentas.** El emergente de uso de la barra de estado enseña todas las cuentas con sus medidores, la que está en uso arriba; el menú del avatar trae «Cambiar a», «Ver el consumo» y «Gestionar cuentas…»; y el dinero va con dos decimales, con el exacto en su ayuda.
+- **Migración.** Desaparece «Nueva conversación con su historial»: su papel lo hace «Ligera».
+- **Atajos.** Las combinaciones se ven como las escribe tu sistema; «Quitársela y usarla aquí» deja a la otra acción «Sin atajo».
+- **Asistente.** Empieza siempre por el primer paso, también desde «Volver a verlo», y sin cuentas dice que se añaden en Ajustes › Cuentas.
+- Ajustes › MCP y conectores enseña el MCP de Mage en una fila con su interruptor, y Acerca de › «Ver licencias» abre en GitHub las de tu versión.
+- Crear un fichero ya no abre solo el panel Ficheros.
+- Al dar de alta un proveedor, un servidor que no ofrece chat lo dice claro.
+- Los menús ya no se salen de la pantalla.
+
+### Corregido
+- «Continuar en:» lleva la conversación a la cuenta elegida y quita el aviso de límite.
+- Un turno parado que el agente no cierra ya no se come el siguiente.
+- Migrar no pierde mensajes con caracteres de control ni con separadores de línea, de Claude se migra la rama activa, lo migrado a Codex se reanuda con el proveedor de su cuenta y las conversaciones migradas antes a Gemini se pueden abrir.
+- Una conversación de Codex sigue en su proyecto al cerrar la pestaña.
+- La respuesta de una subsesión se ve siempre como su ficha, no titula la pestaña y no entra en el historial del prompt; el mensaje recuperado del historial deja el cursor al final.
+- Un ajuste que Mage no entiende ya no vacía su lista ni el resto de ajustes: solo se descarta ese elemento.
+- En los proveedores propios, una compactación a mitad de turno ya no deja llamadas de herramienta sin cerrar.
+- Escribir a un CLI que acaba de terminar ya no deja un error sin capturar.
+
+### Seguridad
+- **Dictado.** El token de la cuenta se queda en el proceso principal y nunca sale en un error, y el micrófono solo se concede a la ventana principal.
+- **Abrir fuera de Mage.** Solo abre documentos de una lista conocida (lo demás se enseña en su carpeta) y nunca ejecuta nada.
+- **Artifacts.** La sesión web de claude.ai de cada cuenta vive en su propia partición, endurecida y vetada a los agentes; desaparece la copia local de los artifacts y Mage borra la que quedaba.
+- Borrar una cuenta de Codex borra sus reglas de «Permitir siempre».
+- La clave con que el uso reconoce la cuenta de una conversación lleva una sal local.
+- Electron 44.11.6 y el SDK de MCP, con sus avisos de seguridad resueltos.
+
+### Limitaciones conocidas
+- Cómo se ven los atajos en macOS no se ha comprobado en un Mac.
+- «Permitir siempre» de Codex guarda la orden tal como la envuelve su shell: si Codex cambia de shell, la regla deja de casar y vuelve a preguntar.
+- Gemini fija al crear la conversación las instrucciones propias de Mage y el menú «/»: un MCP común añadido después llega a las conversaciones que se abran desde entonces, y una skill nueva la usa el modelo pero puede faltar en el menú «/» hasta la siguiente conversación.
+- Los MCP propios de `~/.gemini/config/mcp_config.json` no llegan por ahora a las conversaciones de Gemini en Mage.
+
 ## 0.1.8 — 2026-12-01
 
 ### Añadido
