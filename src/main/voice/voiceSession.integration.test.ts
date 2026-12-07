@@ -19,6 +19,11 @@ interface FakeVoice {
 const PHRASE = 'Hola Mage, esto es una prueba de dictado por voz.';
 const CHUNK_BYTES = 3200;
 const realTimers = { setTimeout: (fn: () => void, ms: number) => setTimeout(fn, ms), clearTimeout: (handle: unknown) => clearTimeout(handle as NodeJS.Timeout) };
+// Medido: con un upgrade rechazado, el WebSocket de undici 6 (Node 22) dispara `error` pero nunca `close` y se queda en
+// CONNECTING; el de undici 7 (Node 24, el del main de Electron) dispara `error` y `close` 1006. En un runtime que no es el
+// del producto, la prueba del rechazo no dice nada de Mage y se salta.
+const FIRST_UNDICI_MAJOR_CLOSING_FAILED_HANDSHAKE = 7;
+const runtimeClosesFailedHandshake = Number(process.versions.undici?.split('.')[0] ?? 0) >= FIRST_UNDICI_MAJOR_CLOSING_FAILED_HANDSHAKE;
 
 let fake: FakeVoice | null = null;
 afterEach(async () => {
@@ -83,7 +88,7 @@ describe('VoiceSession contra el servidor falso', () => {
     expect(events.at(-1)).toEqual({ kind: 'error', key: 'voice.errors.dropped', params: { code: 1011 }, beforeOpen: false });
   });
 
-  it('voiceSession_upgradeRechazado_errorDroppedAntesDeAbrir', async () => {
+  it.runIf(runtimeClosesFailedHandshake)('voiceSession_upgradeRechazado_errorDroppedAntesDeAbrir', async () => {
     fake = (await startFakeVoiceServer({ scenario: 'policy403' })) as FakeVoice;
     const events: VoiceSessionEvent[] = [];
     const session = new VoiceSession(

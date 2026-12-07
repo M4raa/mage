@@ -31,7 +31,12 @@ function connect(url, headers, query = 'language=es') {
     socket.addEventListener('open', resolve);
     socket.addEventListener('close', resolve);
   });
-  return { socket, events, closed, opened };
+  // Un upgrade rechazado se espera por el `error`: el WebSocket de Node 22 lo dispara pero nunca llega al `close`.
+  const refused = new Promise((resolve) => {
+    socket.addEventListener('error', resolve);
+    socket.addEventListener('close', resolve);
+  });
+  return { socket, events, closed, opened, refused };
 }
 
 const waitUntil = async (predicate, ms = 3000) => {
@@ -121,18 +126,18 @@ describe('servidor de voz falso', () => {
 
   it('fakeVoiceServer_policy403_rechazaElUpgradeYElGet', async () => {
     fake = await startFakeVoiceServer({ scenario: 'policy403' });
-    const { events, closed } = connect(fake.url, goodHeaders);
-    await closed;
-    expect(events.opened).toBe(false);
+    const { events, refused } = connect(fake.url, goodHeaders);
+    await refused;
+    expect(events).toMatchObject({ opened: false, errored: true });
     const plain = await fetch(`http://127.0.0.1:${fake.port}${STREAM_PATH}`, { headers: goodHeaders });
     expect(plain.status).toBe(403);
   });
 
   it('fakeVoiceServer_expired401_rechazaElUpgradeYElGet', async () => {
     fake = await startFakeVoiceServer({ scenario: 'expired401' });
-    const { events, closed } = connect(fake.url, goodHeaders);
-    await closed;
-    expect(events.opened).toBe(false);
+    const { events, refused } = connect(fake.url, goodHeaders);
+    await refused;
+    expect(events).toMatchObject({ opened: false, errored: true });
     const plain = await fetch(`http://127.0.0.1:${fake.port}${STREAM_PATH}`, { headers: goodHeaders });
     expect(plain.status).toBe(401);
   });
