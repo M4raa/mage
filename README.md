@@ -248,7 +248,7 @@ pnpm install
 pnpm dev
 ```
 
-**Node 22+** y **pnpm 11+** (fijado en `packageManager`). Hace falta el CLI de al menos un agente igual que
+**Node 24+** y **pnpm 11+** (fijado en `packageManager`). Hace falta el CLI de al menos un agente igual que
 para usarla.
 
 > [!CAUTION]

@@ -15,7 +15,7 @@ pnpm check        # typecheck (node + web) + lint + tests + avisos de terceros a
 pnpm build        # además atrapa fallos de bundle que el typecheck no ve
 ```
 
-Necesitas **Node 22+**, **pnpm 11+** y, para usarla de verdad, el CLI de al menos uno de los tres que
+Necesitas **Node 24+** (la mayor del Electron de Mage), **pnpm 11+** y, para usarla de verdad, el CLI de al menos uno de los tres que
 Mage lanza (Claude Code, Codex o `agy`), instalado y con sesión iniciada. Mage no trae el agente dentro:
 lanza el que tengas tú. `pnpm check` y la integración continua no necesitan ninguno.
 

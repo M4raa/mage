@@ -22,7 +22,8 @@ jobs:
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          # La mayor de Node del Electron de Mage: los tests y los scripts corren con el Node del producto.
+          node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       # Dependencias de producción con avisos altos o críticos: falla la integración (las de desarrollo no viajan en el instalador).

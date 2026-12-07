@@ -31,7 +31,7 @@ const MAX_RATE_LIMIT_COOLDOWN_MS = 5 * 60_000;
 
 // Dependencias inyectables (red, token, reloj y traza).
 export interface UsageDeps {
-  // fetch inyectado (el global de Node 22 en produccion; un mock en tests).
+  // fetch inyectado (el global del Node de Electron en produccion; un mock en tests).
   readonly fetch: typeof fetch;
   // Relee <configDir>/.credentials.json y devuelve el accessToken. Se llama en CADA miss de cache
   // (el CLI puede haber refrescado el fichero); el token NUNCA se cachea en memoria aqui.
