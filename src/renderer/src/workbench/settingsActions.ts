@@ -67,6 +67,7 @@ export type SettingsActionName =
   | 'setWidgetEnabled'
   | 'setDefaultModelForProvider'
   | 'setKeybindingOverride'
+  | 'resetKeybinding'
   | 'resetAllKeybindings'
   | 'saveCustomProvider'
   | 'removeCustomProvider';
@@ -424,14 +425,17 @@ export function createSettingsActions(deps: SettingsDeps): SettingsActions {
       deps.persistSettings();
     },
 
-    // Fija o borra el override de un atajo. Una acción tiene como mucho un override: se sustituye el anterior en vez
-    // de acumular. `keys === null` borra el override (vuelve al valor del catálogo).
+    // Una acción tiene como mucho un override: se sustituye el anterior en vez de acumular.
     setKeybindingOverride: (actionId, keys) => {
       set((s) => {
         const withoutExisting = s.settings.keybindingOverrides.filter((o) => o.actionId !== actionId);
-        const next = keys === null ? withoutExisting : [...withoutExisting, { actionId, keys }];
-        return { settings: { ...s.settings, keybindingOverrides: next } };
+        return { settings: { ...s.settings, keybindingOverrides: [...withoutExisting, { actionId, keys }] } };
       });
+      deps.persistSettings();
+    },
+
+    resetKeybinding: (actionId) => {
+      set((s) => ({ settings: { ...s.settings, keybindingOverrides: s.settings.keybindingOverrides.filter((o) => o.actionId !== actionId) } }));
       deps.persistSettings();
     },
 

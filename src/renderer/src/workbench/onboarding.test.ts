@@ -55,6 +55,12 @@ describe('onboarding', () => {
     expect(hints.find((hint) => hint.actionId === 'conversation.new')).toBeUndefined();
   });
 
+  it('essentialShortcuts_accionSinCombinacion_noEnseñaLaDeSerie', () => {
+    const hints = essentialShortcuts([{ actionId: 'conversation.new', keys: null }], false);
+
+    expect(hints.find((hint) => hint.actionId === 'conversation.new')).toBeUndefined();
+  });
+
   it('essentialShortcuts_enMac_usaLosSimbolosDeMac', () => {
     const hints = essentialShortcuts([], true);
 

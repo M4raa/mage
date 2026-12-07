@@ -324,10 +324,11 @@ export function clampUiScale(percent: number): number {
 }
 
 // Override de un atajo: qué acción (id estable del catálogo) usa qué combinación (formato
-// canonico, p.ej. "CmdOrCtrl+Shift+K"). Ver actionCatalog.ts/keyParser.ts en el renderer.
+// canonico, p.ej. "CmdOrCtrl+Shift+K"). `keys: null` es «sin combinación», que no es lo mismo que no tener override
+// (la de serie). Ver actionCatalog.ts/keyParser.ts en el renderer.
 export interface KeybindingOverride {
   readonly actionId: string;
-  readonly keys: string;
+  readonly keys: string | null;
 }
 
 // Defaults de arranque limpio (sin fichero o corrupto): sin reglas, tema oscuro, widget apagado, sin

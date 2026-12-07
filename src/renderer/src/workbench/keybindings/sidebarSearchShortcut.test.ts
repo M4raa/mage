@@ -22,6 +22,15 @@ describe('sidebarSearchShortcut', () => {
     expect(sidebarSearchShortcut(overrides, false)).toBe('Ctrl+K');
   });
 
+  it('sidebarSearchShortcut_unboundOverride_returnsNullLikeTheCatalog', () => {
+    // Sin combinación (se la quitó otra acción): el chip no se pinta en vez de enseñar la de serie.
+    const overrides = [{ actionId: SIDEBAR_SEARCH_ACTION_ID, keys: null }];
+
+    expect(sidebarSearchShortcut(overrides, false)).toBeNull();
+    expect(sidebarSearchShortcut(overrides, true)).toBeNull();
+    expect(shortcutText(SIDEBAR_SEARCH_ACTION_ID, overrides, false)).toBeNull();
+  });
+
   it('sidebarSearchShortcut_otherActionOverride_isIgnored', () => {
     expect(sidebarSearchShortcut([{ actionId: 'tab.close', keys: 'CmdOrCtrl+Q' }], false)).toBe('Ctrl+K');
   });

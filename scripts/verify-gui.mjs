@@ -25,6 +25,7 @@ import readline from 'node:readline/promises';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { connectVerified } from './mage-cli/hostLink.mjs';
 import { runWhilePending } from './lib/pendingCall.mjs';
+import { readIfExists, waitForFile as waitForFileWithin } from './lib/waitForFile.mjs';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
 import { strToU8, zipSync } from 'fflate';
@@ -1119,6 +1120,29 @@ const CHECKS = [
     },
   },
   {
+    // Una combinación que ya usa otra acción del mismo ámbito no se pisa en silencio: al capturarla sale la nota del
+    // conflicto con «Cancelar» y «Quitársela y usarla aquí». Cancelar no cambia nada; la otra opción deja la combinación en
+    // la acción nueva y la otra SIN combinación (aunque esa fuera la suya de serie). «Restablecer» en la otra avisa
+    // mientras la nueva la use y se la devuelve cuando queda libre. Se captura de verdad (clic en la combinación y la
+    // tecla) con Ajustes abierto, donde los atajos globales no corren. Al acabar se devuelven los atajos del perfil.
+    name: 'Ajustes › Atajos de teclado: un atajo ya usado ofrece «Quitársela y usarla aquí» y deja a la otra acción sin combinación',
+    state: { settingsSection: ui('settings.sections.keybindings.nav') },
+    async run(page) {
+      await openSection(page, uiRegExp('settings.sections.keybindings.nav'));
+      const previos = await page.evaluate(() => window.__mageDev.store.getState().settings.keybindingOverrides);
+      try {
+        await setKeybindingOverrides(page, []);
+        return await medirConflictoDeAtajo(page, {
+          nueva: 'app.toggleSidebar', nuevaLabelKey: 'menu.action.appToggleSidebar',
+          otra: 'conversation.new', otraLabelKey: 'menu.action.conversationNew',
+          tecla: 'ControlOrMeta+KeyN',
+        });
+      } finally {
+        await setKeybindingOverrides(page, previos);
+      }
+    },
+  },
+  {
     // El aviso de conflicto al capturar un atajo y el tooltip del logo escriben la combinación como la ve el usuario en
     // su sistema («Ctrl+N», «⌘N» en macOS), nunca el formato interno «CmdOrCtrl+N». La tecla se pide con el teclado de
     // verdad sobre «Nueva ventana» y se cancela al acabar: no cambia ningún atajo ni abre ninguna pestaña.
@@ -1506,6 +1530,20 @@ const CHECKS = [
       const ok = enmascarado && mascara && cancelado && sinDialogo && remotoIntacto && enLaBoveda && repuesto;
       // Solo se mide la FORMA de lo guardado: ni el valor de la cabecera ni su id salen al informe.
       return { ok, detail: `enmascarado=${enmascarado} mascaraYCambiar=${mascara} canceladoVuelveALoGuardado=${cancelado} sinDialogo=${sinDialogo} remotoIntacto=${remotoIntacto} cabeceraEnLaBoveda=${enLaBoveda} urlRepuesta=${repuesto} claves=${JSON.stringify(Object.keys(enDisco ?? {}))}` };
+    },
+  },
+  {
+    // «Cambiar» y Guardar sin escribir nada conserva el valor guardado (no guarda un vacío ni suelta el secreto), y un común
+    // cuya referencia no está en la bóveda sale «Falta un valor guardado», con la nota que nombra la cabecera. Lo primero
+    // con el HTTP sembrado (cambia la URL a la vez para que haya escritura, y se repone); lo segundo, con un común añadido
+    // al fichero del perfil y quitado al acabar. Ni valores ni ids salen al informe.
+    name: 'MCP y conectores: «Cambiar» vacío conserva el valor guardado y uno que falta sale «Falta un valor guardado»',
+    state: { settingsSection: ui('mcp.section.tabsAria') },
+    async run(page, { userDataDir }) {
+      const fichero = path.join(userDataDir, 'shared-config', 'mcp-common.json');
+      const vacio = await medirCambiarVacio(page, { fichero, boveda: path.join(userDataDir, 'secrets.json') });
+      const falta = await medirValorQueFalta(page, fichero);
+      return { ok: vacio.ok && falta.ok, detail: JSON.stringify({ vacio, falta }) };
     },
   },
   {
@@ -2303,6 +2341,91 @@ const CHECKS = [
       const restaurado = (await encendido()) === inicial && (await enDisco(inicial));
       const ok = alMomento && guardado && trasReabrir && restaurado && sinGuardar === 0;
       return { ok, detail: `inicial=${inicial} alMomento=${alMomento} enDisco=${guardado} trasReabrir=${trasReabrir} restaurado=${restaurado} botonesGuardar=${sinGuardar}` };
+    },
+  },
+  {
+    // Lo recordado al cerrar una pestaña que trabaja («No volver a preguntar») se deshace aquí: «Preguntar» se aplica al
+    // momento y llega al disco. Se siembra «Dejar en segundo plano» y se devuelve el valor de antes.
+    name: 'Ajustes › Conversaciones: «Preguntar» deshace lo recordado al cerrar una pestaña que trabaja',
+    state: { settingsSection: ui('settings.sections.conversations.nav') },
+    async run(page, { userDataDir }) {
+      const previo = await page.evaluate(() => window.__mageDev.store.getState().settings.runningTabClose);
+      const grupo = page.locator('[data-setting="running-tab-close"] [role="radiogroup"]');
+      const marcado = async () => ((await grupo.locator('[role="radio"][aria-checked="true"]').textContent()) ?? '').trim();
+      try {
+        await page.evaluate(() => window.__mageDev.store.getState().setRunningTabClose('background'));
+        await grupo.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const sembrado = await marcado();
+        await grupo.getByRole('radio', { name: ui('settings.storage.runningTabClose.ask'), exact: true }).click();
+        const enStore = await page.evaluate(() => window.__mageDev.store.getState().settings.runningTabClose);
+        const texto = await waitForFile(path.join(userDataDir, 'app-settings.json'), (contenido) => JSON.parse(contenido).runningTabClose === 'ask');
+        const enDisco = texto === null ? null : JSON.parse(texto).runningTabClose;
+        const tras = await marcado();
+        const ok = sembrado === ui('settings.storage.runningTabClose.background') && tras === ui('settings.storage.runningTabClose.ask') && enStore === 'ask' && enDisco === 'ask';
+        return { ok, detail: JSON.stringify({ sembrado, tras, enStore, enDisco }) };
+      } finally {
+        await page.evaluate((valor) => window.__mageDev.store.getState().setRunningTabClose(valor), previo);
+      }
+    },
+  },
+  {
+    // Los dos números de la caché de Claude: un valor fuera de rango se acota al tope, un decimal deja el anterior, y con
+    // los dos interruptores apagados (pulsados de verdad) quedan desactivados. Se devuelve el keep-alive de antes.
+    name: 'Ajustes › Conversaciones: los números de la caché se acotan, un decimal no entra y se apagan con los dos interruptores',
+    state: { settingsSection: ui('settings.sections.conversations.nav') },
+    async run(page) {
+      const previo = await page.evaluate(() => window.__mageDev.store.getState().settings.keepAlive);
+      const pausa = page.getByRole('spinbutton', { name: ui('settings.keepAlive.maxPause'), exact: true });
+      const contexto = page.getByRole('spinbutton', { name: ui('settings.keepAlive.minContext'), exact: true });
+      const enStore = () => page.evaluate(() => window.__mageDev.store.getState().settings.keepAlive.maxPauseHours);
+      const fijar = async (texto) => {
+        await pausa.fill(texto);
+        await pausa.press('Enter');
+        await page.waitForTimeout(CONFIG.settleMs);
+        return { campo: await pausa.inputValue(), store: await enStore() };
+      };
+      try {
+        await page.evaluate(() => window.__mageDev.store.getState().setKeepAlive({ subscriptionEnabled: true, apiKeyEnabled: false, maxPauseHours: 8 }));
+        await pausa.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const acotado = await fijar('99');
+        const decimal = await fijar('2.5');
+        await page.getByRole('switch', { name: ui('settings.keepAlive.subscription'), exact: true }).click();
+        await page.waitForTimeout(CONFIG.settleMs);
+        const apagados = { pausa: await pausa.isDisabled(), contexto: await contexto.isDisabled() };
+        const ok = acotado.campo === '24' && acotado.store === 24 && decimal.campo === '24' && decimal.store === 24 && apagados.pausa && apagados.contexto;
+        return { ok, detail: JSON.stringify({ acotado, decimal, apagados }) };
+      } finally {
+        await page.evaluate((antes) => window.__mageDev.store.getState().setKeepAlive(antes), previo);
+      }
+    },
+  },
+  {
+    // «Restablecer disposición» devuelve los paneles a su sitio de serie y lo guarda. Ficheros y Contexto están a la vista
+    // de serie: se lleva Ficheros al borde izquierdo y se esconde Contexto, se pulsa el botón y se mide dónde quedan en el
+    // store y que panels-layout.json guarda lo mismo. La disposición de antes la devuelve la restauración del caso.
+    name: 'Ajustes › Ventana y widget: «Restablecer disposición» devuelve los paneles a su sitio de serie',
+    state: { settingsSection: ui('settings.sections.window.nav') },
+    async run(page, { userDataDir }) {
+      await openSection(page, uiRegExp('settings.sections.window.nav'));
+      const paneles = ['files', 'context'];
+      const lugares = () => page.evaluate((ids) => Object.fromEntries(ids.map((id) => [id, window.__mageDev.panelStore.getState().locate(id) ?? null])), paneles);
+      const deSerie = await page.evaluate((ids) => Object.fromEntries(window.__mageDev.panelRegistry.filter((p) => ids.includes(p.id)).map((p) => [p.id, { anchor: p.defaultAnchor, zone: p.defaultZone }])), paneles);
+      await page.evaluate(() => {
+        const panels = window.__mageDev.panelStore.getState();
+        panels.movePanel('files', 'left', 'b');
+        panels.hidePanel('context');
+      });
+      const movidos = await lugares();
+      await page.getByRole('button', { name: ui('settings.appearance.panelLayoutReset'), exact: true }).click();
+      await page.waitForFunction((ids) => ids.every((id) => window.__mageDev.panelStore.getState().locate(id) !== undefined), paneles, { timeout: CONFIG.actionTimeoutMs }).catch(() => undefined);
+      const tras = await lugares();
+      const enStore = await page.evaluate(() => JSON.stringify(window.__mageDev.panelStore.getState().layout));
+      const comoElStore = (texto) => JSON.stringify(JSON.parse(texto)) === enStore;
+      const enDisco = await waitForFile(path.join(userDataDir, 'panels-layout.json'), comoElStore);
+      const guardado = enDisco !== null && comoElStore(enDisco);
+      const igual = (a, b) => a !== null && b !== undefined && a.anchor === b.anchor && a.zone === b.zone;
+      const ok = movidos.files?.anchor === 'left' && movidos.context === null && paneles.every((id) => igual(tras[id], deSerie[id])) && guardado;
+      return { ok, detail: JSON.stringify({ deSerie, movidos, tras, guardado }) };
     },
   },
   {
@@ -3616,6 +3739,51 @@ const CHECKS = [
     },
   },
   {
+    // Con «Contestar permisos desde la terminal» apagado (el valor de serie), un cliente emparejado del host ve la petición
+    // pero no la puede contestar: recibe el error que lo explica y la tarjeta sigue en la ventana, que sí la contesta. Otra
+    // instancia con perfil propio y SOLO el app-server falso de Codex (escenario `approval`): sin CLI real ni Enter.
+    name: 'Host: con «Contestar permisos desde la terminal» apagado, el cliente no contesta y el permiso sigue en la ventana',
+    async run(page) {
+      if (!fs.existsSync(path.join(repoRoot, 'out', 'main', 'index.js'))) return { ok: false, detail: 'falta out/main: la otra instancia arranca del main construido' };
+      const rendererUrl = page.url().split('#')[0];
+      const { profile, fx } = seedRestartProfile();
+      let instance = null;
+      let client = null;
+      try {
+        instance = await startRestartInstance(profile, rendererUrl, { MAGE_CODEX_BIN: path.join(repoRoot, 'scripts', 'fake-codex-app-server.mjs'), MAGE_FAKE_CODEX_SCENARIO: 'approval' });
+        const medido = await measureHostAnswersDisabled(instance, { profile, codexHome: fx.codexHome, setClient: (c) => { client = c; } });
+        const ok = medido.apagado === false && medido.recibo === null && medido.errorExplica && medido.sigueEnVentana && medido.contestadaEnVentana;
+        return { ok, detail: JSON.stringify(medido) };
+      } finally {
+        client?.rpc.close();
+        if (instance !== null) await stopRestartInstance(instance);
+        fs.rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 });
+      }
+    },
+  },
+  {
+    // La terminal (`mage chat`) no concede acceso total sin preguntar: con una sesión de Codex, `setOption` del modo a
+    // `:danger-full-access|never` o `:danger-full-access` se rechaza con el texto que lo explica, y crear con
+    // `bypassPermissions` también. Otra instancia con perfil propio y SOLO el app-server falso de Codex: sin CLI real ni Enter.
+    name: 'Host: con Codex, la terminal rechaza el acceso total sin preguntar al crear y al cambiar el modo',
+    async run(page) {
+      if (!fs.existsSync(path.join(repoRoot, 'out', 'main', 'index.js'))) return { ok: false, detail: 'falta out/main: la otra instancia arranca del main construido' };
+      const rendererUrl = page.url().split('#')[0];
+      const { profile, fx } = seedRestartProfile();
+      let instance = null;
+      let client = null;
+      try {
+        instance = await startRestartInstance(profile, rendererUrl, { MAGE_CODEX_BIN: path.join(repoRoot, 'scripts', 'fake-codex-app-server.mjs') });
+        const medido = await measureHostRejectsCodexFullAccess(instance, { profile, codexHome: fx.codexHome, setClient: (c) => { client = c; } });
+        return { ok: medido.ok, detail: JSON.stringify(medido) };
+      } finally {
+        client?.rpc.close();
+        if (instance !== null) await stopRestartInstance(instance);
+        fs.rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 });
+      }
+    },
+  },
+  {
     // agy por ACP: una pestaña de agy pide permiso con la tarjeta de Mage (Permitir, Esta sesión y Siempre: ACP solo
     // ofrece «esta vez» y lo demás lo aplica Mage). «Siempre» guarda la línea exacta en las reglas de agy y la misma
     // línea ya no pregunta ni en ese proceso ni en uno nuevo. Otra instancia con perfil propio y SOLO el servidor ACP falso
@@ -4594,6 +4762,44 @@ const CHECKS = [
     },
   },
   {
+    // La principal no se cierra al quedarse sin pestañas por moverlas (una secundaria sí): con su única pestaña llevada a
+    // una ventana nueva por el menú, sigue abierta, vacía y sin el diálogo de cierre. Se deja una sola pestaña temporal,
+    // se mueve y se devuelve; las pestañas de antes vuelven con la restauración. Sin Enter ni sesión.
+    name: 'Ventanas: la principal sigue abierta y vacía al mover a otra ventana su única pestaña',
+    async run(page) {
+      const before = countMainPages(page);
+      const previo = await snapshotTabsState(page);
+      const knownPages = new Set(page.context().browser().contexts().flatMap((context) => context.pages()));
+      const title = `verify-unica-${Date.now()}`;
+      let nueva = null;
+      try {
+        await openTemporaryConversation(page);
+        const tabId = await leaveOnlyActiveTab(page, title);
+        await page.locator(`[data-tab-id="${tabId}"]`).click({ button: 'right' });
+        await page.getByRole('menuitem', { name: ui('tabs.menu.moveToNewWindow') }).click();
+        nueva = await waitForNewMainPage(page, knownPages);
+        const medido = { antes: before, ventanaNueva: nueva !== null };
+        medido.llego = nueva === null ? false : await nueva.locator('[data-tab-id]').filter({ hasText: title }).first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs * 2 }).then(() => true, () => false);
+        medido.principalSinPestanas = await page.waitForFunction(() => window.__mageDev.store.getState().tabs.length === 0, null, { timeout: CONFIG.actionTimeoutMs }).then(() => true, () => false);
+        // El cierre de una ventana vacía se decide justo después de quitar la pestaña: se deja pasar ese momento.
+        await page.waitForTimeout(CONFIG.settleMs * 3);
+        medido.principalAbierta = !page.isClosed();
+        medido.dialogoDeCierre = await page.locator(CLOSE_DIALOG).count();
+        medido.barraDeIconos = await page.locator('[role="toolbar"]').count();
+        medido.ventanas = countMainPages(page);
+        if (nueva !== null && medido.llego) medido.vuelta = await returnTabToMain(page, nueva, title);
+        const ok = medido.ventanaNueva && medido.llego && medido.principalSinPestanas && medido.principalAbierta && medido.dialogoDeCierre === 0
+          && medido.barraDeIconos > 0 && medido.ventanas === before + 1 && medido.vuelta?.enLaPrincipal === true && medido.vuelta?.nuevaCerrada === true;
+        return { ok, detail: JSON.stringify(medido) };
+      } finally {
+        if (nueva !== null && !nueva.isClosed()) await nueva.close().catch(() => {});
+        await restoreTabsState(page, previo);
+        const deadline = Date.now() + CONFIG.actionTimeoutMs;
+        while (countMainPages(page) > before && Date.now() < deadline) await page.waitForTimeout(200);
+      }
+    },
+  },
+  {
     // Input rico: Tab indenta y Shift+Tab desindenta. NUNCA se pulsa Enter: dispararia un turno
     // real del agente, que gasta suscripcion y escribe en una transcripcion de verdad.
     name: 'Input rico: Tab indenta y Shift+Tab desindenta',
@@ -5042,6 +5248,25 @@ const CHECKS = [
         return { ok, detail: JSON.stringify({ proveedor, apagadoAlAbrir, encendido, menuAbierto, enEstado, enChip, apagadoAlFinal, filasEnCodex }) };
       } finally {
         await page.evaluate((estado) => window.__mageDev.store.setState(estado), previo);
+      }
+    },
+  },
+  {
+    // Ultracode es de la conversación: encendido en una de Claude, se guarda en su índice y, cerrada la pestaña y reabierta
+    // del historial, sigue encendido (en la pestaña y en el chip). Conversación sembrada en el HOME de prueba; abrir del
+    // historial no arranca sesión, así que no hay CLI ni Enter. Se apaga, se cierra y se borra al acabar.
+    name: 'Modelo: Ultracode sigue encendido al cerrar la conversación y reabrirla del historial',
+    async run(page) {
+      if (HARNESS_HOME === os.homedir()) return { ok: false, notRunnable: true, detail: 'HOME real: no se escribe una conversación en sus cuentas' };
+      const previo = await snapshotTabsState(page);
+      const transcriptDirs = [];
+      try {
+        const { sessionId } = await openSeededClaudeConversation(page, transcriptDirs);
+        return await medirUltracodeAlReabrir(page, sessionId);
+      } finally {
+        await page.evaluate(() => window.__mageDev.store.getState().setActiveUltracode(false));
+        await restoreTabsState(page, previo);
+        for (const dir of transcriptDirs) fs.rmSync(dir, { recursive: true, force: true });
       }
     },
   },
@@ -7247,6 +7472,32 @@ const CHECKS = [
     },
   },
   {
+    // Abrir del historial una conversación compartida no cambia de cuenta: abierta con una cuenta de Claude, cerrada y
+    // abierta otra vez con la otra, queda en la otra y el raíl no salta. Si sigue abierta y viva en la primera (basta una
+    // sesión sintética: el plan solo mira si la hay), abrirla desde la otra sí lleva a la primera, porque dos procesos no
+    // pueden escribir la misma transcripción. Conversación sembrada en el HOME de prueba; sin CLI ni Enter.
+    name: 'Cuentas: abrir del historial una conversación compartida no cambia de cuenta, salvo si sigue viva en otra',
+    async run(page) {
+      if (HARNESS_HOME === os.homedir()) return { ok: false, notRunnable: true, detail: 'HOME real: no se escribe una conversación en sus cuentas' };
+      const previo = await page.evaluate(() => {
+        const s = window.__mageDev.store.getState();
+        return { tabs: s.tabs, activeTabId: s.activeTabId, splitLayout: s.splitLayout, activeAccountId: s.activeAccountId, sessionIdByChat: s.sessionIdByChat, draftByChat: s.draftByChat };
+      });
+      const transcriptDirs = [];
+      try {
+        const seeded = await seedClaudeConversation(page, transcriptDirs);
+        return await medirAbrirCompartida(page, seeded);
+      } finally {
+        await page.evaluate((estado) => {
+          window.__mageDev.store.getState().setActiveAccount(estado.activeAccountId);
+          window.__mageDev.store.setState(estado);
+        }, previo);
+        await page.waitForTimeout(CONFIG.settleMs);
+        for (const dir of transcriptDirs) fs.rmSync(dir, { recursive: true, force: true });
+      }
+    },
+  },
+  {
     // El diálogo de migrar marca «Ligera» de entrada cuando la conversación pasa de 500 000 tokens, y «Completa» si no.
     // El coste se sustituye en el store (la acción `estimateMigration`; la restauración del caso la devuelve) para medir
     // los dos lados del límite sin sembrar una transcripción enorme. Se cancela con Escape: nada se mueve.
@@ -7595,6 +7846,36 @@ const CHECKS = [
       const esperado = { tope: 60, precio: 20_000_000 };
       const ok = medido.guardarConPrecioMalo === true && medido.topeEnPantalla === '60' && JSON.stringify(medido.enStore) === JSON.stringify(esperado) && JSON.stringify(medido.enDisco) === JSON.stringify(esperado);
       return { ok, detail: JSON.stringify(medido) };
+    },
+  },
+  {
+    // Volver el tope de aviso semanal al de serie (70) no guarda un 70 por cuenta: la entrada desaparece del store y del
+    // disco. Se siembra un 60 para que haya entrada, se lleva el deslizador a 70 con el teclado y se guarda.
+    name: 'Ajustes › Cuentas: devolver el tope semanal a 70 quita la entrada de la cuenta, también en disco',
+    state: { settingsSection: ui('settings.sections.accounts.nav') },
+    async run(page, { userDataDir }) {
+      const lista = page.locator('[data-record-list="accounts"]');
+      const cuenta = await page.evaluate(() => window.__mageDev.store.getState().accounts.find((a) => !a.apiBilled)?.id ?? null);
+      if (cuenta === null) return { ok: false, detail: 'el perfil de prueba no tiene una cuenta de suscripción: falló la siembra' };
+      const previo = await page.evaluate((id) => window.__mageDev.store.getState().settings.weeklyWarnPctByAccount[id] ?? null, cuenta);
+      const ajustes = path.join(userDataDir, 'app-settings.json');
+      try {
+        await page.evaluate((id) => window.__mageDev.store.getState().setWeeklyWarnPct(id, 60), cuenta);
+        const sembrado = await waitForFile(ajustes, (texto) => JSON.parse(texto).weeklyWarnPctByAccount?.[cuenta] === 60);
+        await lista.locator(`[data-settings-account="${cssAttr(cuenta)}"] button[aria-expanded]`).click();
+        const tope = lista.getByRole('slider', { name: ui('settings.accounts.field.weeklyWarnAria'), exact: true });
+        await tope.focus();
+        // El paso del deslizador es suyo: se sube desde el 60 sembrado hasta leer 70, con un tope de pulsaciones.
+        for (let i = 0; i < 20 && (await tope.inputValue()) !== '70'; i += 1) await page.keyboard.press('ArrowRight');
+        const enPantalla = await tope.inputValue();
+        await lista.getByRole('button', { name: ui('settings.records.save'), exact: true }).click();
+        await page.waitForFunction((id) => window.__mageDev.store.getState().settings.weeklyWarnPctByAccount[id] === undefined, cuenta, { timeout: CONFIG.actionTimeoutMs });
+        const enDisco = await waitForFile(ajustes, (texto) => JSON.parse(texto).weeklyWarnPctByAccount?.[cuenta] === undefined);
+        const ok = sembrado !== null && enPantalla === '70' && enDisco !== null;
+        return { ok, detail: JSON.stringify({ sembrado: sembrado !== null, enPantalla, sinEntradaEnDisco: enDisco !== null }) };
+      } finally {
+        await page.evaluate(({ id, antes }) => window.__mageDev.store.getState().setWeeklyWarnPct(id, antes), { id: cuenta, antes: previo });
+      }
     },
   },
   {
@@ -9612,6 +9893,21 @@ const CHECKS = [
       await page.waitForTimeout(CONFIG.settleMs);
       const ok = numeros.length === 3 && numeros.every((n) => n.fontSize > 0 && n.ancho > 0);
       return { ok, detail: `numeros=${JSON.stringify(numeros)}` };
+    },
+  },
+  {
+    // Mayús+Enter al final de un elemento de una lista numerada abre el siguiente número y renumera los de debajo; y en
+    // «1.» con dos espacios, Retroceso borra un espacio, no el número. El borrador de partida se fija por el store y lo
+    // demás se teclea; NUNCA Enter (enviaría). Se cierra la temporal al acabar.
+    name: 'Prompt: Mayús+Enter dentro de una lista numerada renumera la de debajo y «1.» con dos espacios conserva el número',
+    async run(page) {
+      await openTemporaryConversation(page);
+      const tabId = await page.evaluate(() => window.__mageDev.store.getState().activeTabId);
+      try {
+        return await medirListaNumerada(page, tabId);
+      } finally {
+        await page.evaluate((id) => window.__mageDev.store.getState().closeTab(id), tabId);
+      }
     },
   },
   {
@@ -11674,21 +11970,31 @@ const CHECKS = [
         await refreshAccountsUntil(page, fx.codexHome2);
         await page.evaluate((home) => window.__mageDev.store.setState((st) => ({ accounts: st.accounts.map((a) => (a.id === home ? { ...a, loginStatus: 'logged_in' } : a)) })), fx.codexHome2);
         const { sessionId } = await seedClaudeConversation(page, transcriptDirs);
-        await page.evaluate(async ({ proyecto, sessionId }) => {
+        // El orden en que B va delante de A se GUARDA, como guarda la app sus ajustes: solo en el store, cualquier ajuste
+        // que main guarda y difunde a las ventanas lo pisaba con el del disco, y A salía primero antes de fijarlo.
+        const sembrado = await page.evaluate(async ({ proyecto, sessionId }) => {
           const store = window.__mageDev.store;
           await store.getState().saveChatProject({ id: proyecto.otro, name: 'VG pasada B', instructions: '', cwd: null, sessionIds: [] });
           await store.getState().saveChatProject({ id: proyecto.id, name: 'VG pasada A', instructions: '', cwd: null, sessionIds: [sessionId] });
           const delante = [`p:${proyecto.otro}`, `p:${proyecto.id}`];
           store.setState((s) => ({ settings: { ...s.settings, pinnedProjects: [], projectOrder: [...delante, ...s.settings.projectOrder.filter((key) => !delante.includes(key))] } }));
+          await window.mage.saveSettings(store.getState().settings);
+          const enDisco = (await window.mage.loadSettings()).projectOrder;
+          return { otro: enDisco.indexOf(delante[0]), proyecto: enDisco.indexOf(delante[1]) };
         }, { proyecto, sessionId });
+        sembrado.ok = sembrado.otro !== -1 && sembrado.otro < sembrado.proyecto;
+        if (!sembrado.ok) return { ok: false, detail: JSON.stringify({ sembrado }) };
         const busqueda = await openContentResultAtMatch(page, { sessionId, termino: CONTENT_PASS_TERM, total: 1 });
-        await page.locator('[data-chat-sidebar] [data-sidebar-search]').fill('');
+        // Con su ✕, no con `fill('')`: Playwright vacía pulsando Supr en lo que tenga el foco, y cerrar la búsqueda de la
+        // conversación devuelve el foco al prompt; con la tanda cargada llegaba tarde y el buscador seguía filtrando.
+        await page.locator('[data-chat-sidebar]').getByRole('button', { name: ui('sidebar.search.clear'), exact: true }).click();
+        await page.waitForFunction(() => document.querySelector('[data-chat-sidebar] [data-sidebar-search]')?.value === '', null, { timeout: CONFIG.actionTimeoutMs });
         const fijar = await pinProjectFromSidebar(page, proyecto.id);
         await page.evaluate((id) => window.__mageDev.store.getState().togglePinnedConversation(id), sessionId);
         const migrar = await migrateActiveToCodexWithGlyphs(page, fx.codexHome2, 'pinned');
         const conserva = await measureMigratedKeepsProjectAndPin(page, { origen: sessionId, projectId: proyecto.id });
         const ok = busqueda.ok && fijar.ok && migrar.ok && conserva.ok;
-        return { ok, detail: JSON.stringify({ busqueda, fijar, migrar, conserva }) };
+        return { ok, detail: JSON.stringify({ sembrado, busqueda, fijar, migrar, conserva }) };
       } finally {
         await page.locator('[data-chat-sidebar] [data-sidebar-search]').fill('');
         await page.evaluate(async (estado) => {
@@ -13986,6 +14292,23 @@ const CHECKS = [
     },
   },
   {
+    // «Cerrar y parar» con trabajo de verdad: una pestaña del runtime propio esperando un permiso (servidor falso, modo
+    // Manual). El diálogo la cierra y su sesión deja de existir en main, sin fila en segundo plano. Y una pestaña con
+    // sesión viva pero parada se cierra sin preguntar. Sin Enter ni CLI.
+    name: 'Pestañas: «Cerrar y parar» cierra la que trabaja y para su sesión en main; sin turno, cerrar no pregunta',
+    async run(page, { userDataDir }) {
+      const fake = await startFakeOpenAiServer();
+      const previo = await page.evaluate(() => window.__mageDev.store.getState().settings.runningTabClose);
+      try {
+        return await medirCerrarYParar(page, { fake, userDataDir });
+      } finally {
+        await page.evaluate((valor) => window.__mageDev.store.getState().setRunningTabClose(valor), previo);
+        await page.evaluate((id) => window.__mageDev.store.getState().removeCustomProvider(id), CLOSE_STOP_PROVIDER.id);
+        await fake.close();
+      }
+    },
+  },
+  {
     name: 'Chat: hay aire entre los mensajes del hilo',
     async run(page) {
       await openTemporaryConversation(page);
@@ -16011,6 +16334,29 @@ const CHECKS = [
     },
   },
   {
+    // Una subsesión sin pestaña que sigue trabajando también la corta «Cerrar Mage»: el diálogo la cuenta. Se siembra su
+    // fila de segundo plano (sin pestaña ni proceso), se pide el cierre, se lee el recuento y se cancela.
+    name: 'Cierre: el diálogo cuenta una subsesión sin pestaña que sigue trabajando',
+    async run(page) {
+      const previo = await page.evaluate(() => {
+        const s = window.__mageDev.store.getState();
+        return { closeBehavior: s.settings.closeBehavior, backgroundSessions: s.backgroundSessions };
+      });
+      const ventanas = countMainPages(page);
+      if (previo.closeBehavior !== 'ask' || ventanas !== 1) {
+        return { ok: false, detail: `No se provoca el cierre (cerraria de verdad): closeBehavior=${previo.closeBehavior}, ventanas=${ventanas}` };
+      }
+      try {
+        const cuentas = await page.evaluate(seedWorkingSubsessionWithoutTab);
+        const medido = await askCloseAndAnswer(page, ui('accounts.add.cancel'));
+        const ok = cuentas.despues === cuentas.antes + 1 && medido.aparecio && medido.trabajando === cuentas.despues && medido.cerrado;
+        return { ok, detail: JSON.stringify({ cuentas, trabajando: medido.trabajando, aparecio: medido.aparecio, cerrado: medido.cerrado }) };
+      } finally {
+        await page.evaluate((bg) => window.__mageDev.store.setState({ backgroundSessions: bg }), previo.backgroundSessions);
+      }
+    },
+  },
+  {
     // Actualizacion lista. En dev no hay updater (no esta empaquetada), asi que se inyecta en el
     // store el estado que difundiria main y se mide lo que ve el usuario: dialogo con las notas de la
     // version que llega, indicador en la barra de estado, «Más tarde» cierra el dialogo y el indicador
@@ -16891,6 +17237,30 @@ const CHECKS = [
     },
   },
   {
+    // El atajo de la bandeja se puede reasignar: con «Ir a la siguiente que te necesita» en Ctrl+Mayús+J, la cabecera de la
+    // bandeja dice la tecla nueva, Ctrl+J ya no salta y la nueva sí. Mismo montaje que la vecina (una pestaña que pide
+    // permiso, sin Enter ni CLI); el cambio va por la acción del store, como en Ajustes. Se devuelven atajos y estado.
+    name: 'Lateral: el atajo de la bandeja se reasigna; la cabecera dice la tecla nueva y Ctrl+J deja de saltar',
+    state: { tabs: 2 },
+    async run(page) {
+      const previo = await seedSidebar(page);
+      const antes = await page.evaluate(() => {
+        const s = window.__mageDev.store.getState();
+        return { activeTabId: s.activeTabId, statusByChat: s.statusByChat, overrides: s.settings.keybindingOverrides };
+      });
+      try {
+        return await medirAtajoDeBandejaReasignado(page);
+      } finally {
+        await setKeybindingOverrides(page, antes.overrides);
+        await page.evaluate((estado) => {
+          window.__mageDev.store.setState({ statusByChat: estado.statusByChat });
+          window.__mageDev.store.getState().setActiveTab(estado.activeTabId);
+        }, antes);
+        await restoreSidebar(page, previo);
+      }
+    },
+  },
+  {
     // «Nuevo chat» y «Nuevo proyecto» van fijos arriba, con el buscador y los filtros; los proyectos y las conversaciones
     // de debajo son la lista paginada. Con 40 fijadas hay más de una página: al pasar de página los dos botones siguen en
     // el mismo sitio, y el editor de «Nuevo proyecto» se abre a la vista, encima de la lista. Se mide la caja, no se mira.
@@ -17661,6 +18031,25 @@ const CHECKS = [
     },
   },
   {
+    // Lo que NO es historial: con texto escrito ↑ mueve el cursor y no trae nada; en un mensaje recordado de dos líneas,
+    // ↑ primero sube de línea y solo desde la primera salta al anterior; con «/» abierto, la flecha es del popover.
+    name: 'Prompt: ↑ no trae el historial con texto escrito, en varias líneas sube antes de saltar y con «/» abierto es del popover',
+    async run(page) {
+      await openTemporaryConversation(page);
+      const tabId = await page.evaluate(() => window.__mageDev.store.getState().activeTabId);
+      try {
+        await page.evaluate((id) => {
+          const bloque = (n, text) => ({ kind: 'user', id: `vg-hist-no-${n}`, text, time: '10:00', attachments: [], nativeId: null });
+          const st = window.__mageDev.store;
+          st.setState({ blocksByChat: { ...st.getState().blocksByChat, [id]: [bloque(1, 'primero'), bloque(2, 'uno\ndos')] } });
+        }, tabId);
+        return await medirFlechasQueNoSonHistorial(page, tabId);
+      } finally {
+        await page.evaluate((id) => window.__mageDev.store.getState().closeTab(id), tabId);
+      }
+    },
+  },
+  {
     // Una pestaña con proceso vivo, sin actividad y fuera de la vista suelta el proceso; la pestaña se
     // queda con su conversación y vuelve a tener sesión al pedirla. Con 0 minutos no se suelta. Reloj adelantado por el puente.
     name: 'Punto 23: una pestaña inactiva fuera de la vista suelta su proceso y se reanuda; con 0 no',
@@ -17698,6 +18087,30 @@ const CHECKS = [
           for (const id of ids) if (id !== null) await window.__mageDev.store.getState().closeTab(id);
         }, { ids: [temporal, tabId], minutos: minutosPrevios });
         await page.evaluate((id) => window.__mageDev.store.getState().removeCustomProvider(id), IDLE_PROVIDER.id);
+        await fake.close();
+      }
+    },
+  },
+  {
+    // Una pestaña fuera de la vista NO suelta su proceso mientras espera un permiso (servidor falso, modo Manual) ni
+    // cuando está en la otra mitad de un split; de vuelta a una sola hoja, sí. Reloj adelantado por el puente.
+    name: 'Inactividad: una pestaña no suelta su proceso con un permiso pendiente ni en la otra mitad del split',
+    async run(page, { userDataDir }) {
+      const fake = await startFakeOpenAiServer();
+      const previo = await snapshotTabsState(page);
+      const minutosPrevios = await page.evaluate(() => window.__mageDev.store.getState().settings.idleCloseMinutes);
+      let tabId = null;
+      try {
+        ({ tabId } = await openRuntimeTab(page, { fake, userDataDir, provider: IDLE_GUARD_PROVIDER, model: 'fake:write', permissionMode: 'default' }));
+        return await medirInactividadProtegida(page, tabId);
+      } finally {
+        await page.evaluate(async ({ id, minutos }) => {
+          const st = window.__mageDev.store.getState();
+          st.setIdleCloseMinutes(minutos);
+          if (id !== null) await st.closeTab(id);
+        }, { id: tabId, minutos: minutosPrevios });
+        await restoreTabsState(page, previo);
+        await page.evaluate((id) => window.__mageDev.store.getState().removeCustomProvider(id), IDLE_GUARD_PROVIDER.id);
         await fake.close();
       }
     },
@@ -19310,6 +19723,50 @@ const CHECKS = [
     },
   },
   {
+    // Cerrar la conversación con su navegador en ventana propia cierra también esa ventana: al soltarse la sesión, main
+    // cierra el navegador de la sesión y su ventana con él. Mismo montaje que la vecina (runtime propio con servidor falso,
+    // página local, sin CLI ni Enter); se cierra con la ✕ de la pestaña, que sin turno no pregunta.
+    name: 'Navegador: cerrar la conversación con el navegador en ventana propia cierra esa ventana',
+    async run(page, { userDataDir }) {
+      const pages = await startCountingPageServer();
+      const fake = await startFakeOpenAiServer();
+      let tabId = null;
+      let sessionId = null;
+      let ventana = null;
+      try {
+        ({ tabId } = await openRuntimeTab(page, { fake, userDataDir, provider: BROWSER_TURN_PROVIDER, model: QUEUE_TURN_MODEL }));
+        sessionId = await page.evaluate((id) => window.__mageDev.store.getState().ensureSession(id), tabId);
+        await page.evaluate(() => window.__mageDev.panelStore.getState().revealPanelById('browser'));
+        await page.locator('[data-browser-panel]').waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+        const address = page.locator('[data-browser-address]');
+        await address.fill(pages.url('/a'));
+        await address.press('Enter');
+        const medido = { cargada: await waitBrowserState(page, sessionId, { urlEndsWith: '/a' }) };
+        await page.locator('[data-browser-pop-out]').click();
+        ventana = await browserPopoutPageOf(page, sessionId);
+        medido.ventanaAbierta = ventana !== null;
+        medido.fueraEnEstado = await waitBrowserState(page, sessionId, { poppedOut: true });
+        const pestana = page.locator(`[role="tab"][data-tab-id="${tabId}"]`);
+        await pestana.locator('button').first().click();
+        medido.pestanaCerrada = await pestana.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs }).then(() => true, () => false);
+        if (medido.pestanaCerrada) tabId = null;
+        medido.ventanaCerrada = ventana === null ? false : await ventana.waitForEvent('close', { timeout: CONFIG.actionTimeoutMs }).then(() => true, () => ventana.isClosed());
+        medido.sesionEnMain = await sessionStateInMain(page, sessionId);
+        const ok = medido.cargada && medido.ventanaAbierta && medido.fueraEnEstado && medido.pestanaCerrada && medido.ventanaCerrada && medido.sesionEnMain === 'inexistente';
+        return { ok, detail: JSON.stringify(medido) };
+      } finally {
+        if (tabId !== null && sessionId !== null) {
+          await page.evaluate(async (sid) => { if (window.__mageBrowserDev.getState().states[sid]?.poppedOut === true) await window.mage.browserPopIn(sid); }, sessionId);
+        }
+        if (tabId !== null) await page.evaluate((id) => window.__mageDev.store.getState().closeTab(id), tabId);
+        if (ventana !== null && !ventana.isClosed()) await ventana.close().catch(() => {});
+        await page.evaluate((id) => window.__mageDev.store.getState().removeCustomProvider(id), BROWSER_TURN_PROVIDER.id);
+        await fake.close();
+        await pages.close();
+      }
+    },
+  },
+  {
     // La página del navegador es una vista NATIVA que se pinta siempre encima del HTML: cuando un menú o un diálogo tapa su
     // hueco, el panel la congela en una captura (`img[data-browser-frozen]`), aparca la vista y, al destaparse, la devuelve.
     // Mismo montaje que la vecina (servidor local de páginas, pestaña del runtime propio, sin Enter en el prompt). Mide con un
@@ -19370,6 +19827,30 @@ const CHECKS = [
           delete window.__vgLinkOriginal;
           delete window.__vgLinkCalls;
         });
+      }
+    },
+  },
+  {
+    // Con el ajuste de abrir los enlaces fuera se invierten clic y Ctrl+clic: el clic normal va al navegador del sistema
+    // (espía en `linkOpener.external`: no se abre nada) y Ctrl+clic al navegador de Mage de la sesión. Pestaña del runtime
+    // propio con su sesión (servidor falso, sin CLI ni Enter) y un enlace a una página local. Se devuelve el ajuste.
+    name: 'Chat: con los enlaces fuera, el clic va al navegador del sistema y Ctrl+clic al de Mage',
+    async run(page, { userDataDir }) {
+      const pages = await startCountingPageServer();
+      const fake = await startFakeOpenAiServer();
+      const previo = await page.evaluate(() => window.__mageDev.store.getState().settings.linksOpenExternally);
+      let tabId = null;
+      try {
+        ({ tabId } = await openRuntimeTab(page, { fake, userDataDir, provider: BROWSER_TURN_PROVIDER, model: QUEUE_TURN_MODEL }));
+        const sessionId = await page.evaluate((id) => window.__mageDev.store.getState().ensureSession(id), tabId);
+        await page.evaluate(() => window.__mageDev.store.getState().setLinksOpenExternally(true));
+        return await medirEnlacesInvertidos(page, { sessionId, url: pages.url('/a') });
+      } finally {
+        await page.evaluate((valor) => window.__mageDev.store.getState().setLinksOpenExternally(valor), previo);
+        if (tabId !== null) await page.evaluate((id) => window.__mageDev.store.getState().closeTab(id), tabId);
+        await page.evaluate((id) => window.__mageDev.store.getState().removeCustomProvider(id), BROWSER_TURN_PROVIDER.id);
+        await fake.close();
+        await pages.close();
       }
     },
   },
@@ -20309,6 +20790,20 @@ const CHECKS = [
     },
   },
   {
+    // Tres temporales con conversación sembrada (sin Enter ni CLI): cerradas en orden, Ctrl+Mayús+T las devuelve al revés.
+    // Y una cerrada cuya conversación ya está abierta en otra pestaña: el atajo enfoca esa y no abre otra.
+    name: 'Pestañas: Ctrl+Mayús+T devuelve tres cerradas en orden inverso y enfoca sin duplicar la que ya está abierta',
+    async run(page) {
+      const previo = await snapshotTabsState(page);
+      const pilaPrevia = await page.evaluate(() => window.__mageDev.store.getState().closedTabs);
+      try {
+        return await medirReabrirTresSinDuplicar(page);
+      } finally {
+        await restoreTabsState(page, { ...previo, closedTabs: pilaPrevia });
+      }
+    },
+  },
+  {
     // UN turno minimo de verdad, de punta a punta — teclear, Enter,
     // proceso del CLI, respuesta pintada. Es la unica comprobacion que envia: todas las demas miden sin
     // gastar. Contra Claude con el modelo y el esfuerzo mas bajos; si la cuenta lleva gastado mas del
@@ -20374,6 +20869,45 @@ function countMainPages(page) {
     }).length;
 }
 
+// La primera ventana principal que no estaba en `knownPages`, ya con su workbench montado; null si no llega a tiempo.
+async function waitForNewMainPage(page, knownPages) {
+  const browser = page.context().browser();
+  const deadline = Date.now() + CONFIG.actionTimeoutMs;
+  while (Date.now() < deadline) {
+    const found = browser.contexts().flatMap((context) => context.pages())
+      .find((candidate) => !knownPages.has(candidate) && !candidate.url().includes('widget.html') && !candidate.url().includes('debug.html') && !candidate.url().startsWith('devtools://'));
+    if (found !== undefined) {
+      const mounted = await found.waitForFunction((marca) => performance.getEntriesByName(marca).length > 0, WORKBENCH_MOUNTED_MARK, { timeout: CONFIG.actionTimeoutMs * 2 }).then(() => true, () => false);
+      return mounted ? found : null;
+    }
+    await page.waitForTimeout(200);
+  }
+  return null;
+}
+
+// Deja en la ventana solo la pestaña activa, con `title`, en una hoja sin división. Devuelve su id.
+function leaveOnlyActiveTab(page, title) {
+  return page.evaluate((nuevo) => {
+    const store = window.__mageDev.store;
+    store.getState().renameTab(store.getState().activeTabId, nuevo);
+    const s = store.getState();
+    const unica = s.tabs.find((t) => t.id === s.activeTabId);
+    store.setState({ tabs: [unica], splitLayout: { kind: 'leaf', tabIds: [unica.id], activeTabId: unica.id } });
+    return unica.id;
+  }, title);
+}
+
+// Devuelve a la principal la pestaña `title` de la ventana `nueva`, que se queda vacía y se cierra sola.
+async function returnTabToMain(page, nueva, title) {
+  const mainId = await page.evaluate(async () => (await window.mage.listWindows()).find((w) => w.isCurrent)?.windowId ?? null);
+  const idInNew = await nueva.evaluate((nuevoTitulo) => window.__mageDev.store.getState().tabs.find((t) => t.title === nuevoTitulo)?.id ?? null, title);
+  await nueva.evaluate(({ id, main }) => window.__mageDev.store.getState().moveTabToWindow(id, main), { id: idInNew, main: mainId });
+  const enLaPrincipal = await page.waitForFunction((nuevoTitulo) => window.__mageDev.store.getState().tabs.some((t) => t.title === nuevoTitulo), title, { timeout: CONFIG.actionTimeoutMs }).then(() => true, () => false);
+  const deadline = Date.now() + CONFIG.actionTimeoutMs;
+  while (!nueva.isClosed() && Date.now() < deadline) await page.waitForTimeout(200);
+  return { enLaPrincipal, nuevaCerrada: nueva.isClosed() };
+}
+
 // --- Dialogos propios de cierre y de actualizacion --------------------------------------------------
 
 // Anclas `data-*` de CloseMageDialog.tsx, UpdateReadyDialog.tsx y StatusBar.tsx.
@@ -20387,6 +20921,27 @@ const UPDATE_PROBE_NOTES = '### Añadido\n- Nota de prueba de verify:gui\n- Otra
 
 // Provoca el cierre de la ventana (el mismo `close` que la X), mide el dialogo propio y lo contesta con
 // `how` ('Cancelar' o 'Escape': nunca «Cerrar Mage»). Espera al DESMONTAJE.
+// Corre en la página: siembra en segundo plano una subsesión sin pestaña que trabaja y devuelve cuántas conversaciones
+// cortaría «Cerrar Mage» antes y después (pestañas ocupadas más filas de segundo plano sin terminar).
+function seedWorkingSubsessionWithoutTab() {
+  const store = window.__mageDev.store;
+  const count = () => {
+    const s = store.getState();
+    const busy = s.tabs.filter((t) => ['streaming', 'needs_permission'].includes(s.statusByChat[t.id])).length;
+    return busy + Object.values(s.backgroundSessions).filter((b) => b.state !== 'done').length;
+  };
+  const antes = count();
+  const s = store.getState();
+  const id = 'vg-cierre-hija';
+  const hostSession = {
+    sessionId: id, conversationId: id, nativeId: null, provider: 'claude', accountId: s.activeAccountId, configDir: s.activeAccountId,
+    cwd: s.tabs[0]?.cwd ?? '', model: 'haiku', title: 'VG hija', origin: 'mcp', createdBy: { conversationId: 'vg-cierre-madre', sessionId: 'vg-cierre-madre-viva' },
+  };
+  const entry = { sessionId: id, conversationId: id, title: 'VG hija', accountId: s.activeAccountId, state: 'working', sinceMs: Date.now(), hostSession };
+  store.setState({ backgroundSessions: { ...s.backgroundSessions, [id]: entry } });
+  return { antes, despues: count() };
+}
+
 async function askCloseAndAnswer(page, how) {
   await page.evaluate(() => window.mage.closeWindow());
   const dialogo = page.locator(CLOSE_DIALOG);
@@ -20742,6 +21297,173 @@ async function clearPrompt(page) {
   await page.keyboard.press('Backspace');
   await page.waitForTimeout(CONFIG.settleMs);
 }
+
+// Con el historial sembrado («primero» y «uno\ndos»): ↑ con texto, tres ↑ con el prompt vacío y ↑ con «/» abierto.
+async function medirFlechasQueNoSonHistorial(page, tabId) {
+  const borrador = () => page.evaluate((id) => window.__mageDev.store.getState().draftByChat[id]?.text ?? '', tabId);
+  const pulsar = async (tecla) => {
+    await page.keyboard.press(tecla);
+    await page.waitForTimeout(CONFIG.settleMs);
+    return borrador();
+  };
+  await clearPrompt(page);
+  await typeInPrompt(page, 'hola');
+  const conTexto = await pulsar('ArrowUp');
+  await clearPrompt(page);
+  const pasos = [];
+  for (let i = 0; i < 3; i += 1) pasos.push(await pulsar('ArrowUp'));
+  await clearPrompt(page);
+  await typeInPrompt(page, '/');
+  const lista = page.getByRole('listbox', { name: ui('prompt.slash.listLabel') });
+  await lista.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+  const conPopover = { borrador: await pulsar('ArrowUp'), lista: await lista.count() };
+  await page.keyboard.press('Escape');
+  await lista.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+  await clearPrompt(page);
+  const ok = conTexto === 'hola' && JSON.stringify(pasos) === JSON.stringify(['uno\ndos', 'uno\ndos', 'primero']) && conPopover.borrador === '/' && conPopover.lista === 1;
+  return { ok, detail: JSON.stringify({ conTexto, pasos, conPopover }) };
+}
+
+// Un enlace a `url` en la pestaña activa (la de `sessionId`), con el ajuste de enlaces fuera ya encendido: el clic
+// normal y el Ctrl+clic, con `linkOpener.external` espiado durante la medida.
+async function medirEnlacesInvertidos(page, { sessionId, url }) {
+  await hydrateBlocks(page, [{ kind: 'agent', id: 'vg-link-inv', runs: [{ code: false, text: `[enlace](${url})` }], streaming: false }]);
+  const enlace = page.locator('[data-chat-link]');
+  await enlace.first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+  await page.evaluate(() => {
+    window.__vgLinkOriginal = window.__mageDev.linkOpener.external;
+    window.__vgLinkCalls = [];
+    window.__mageDev.linkOpener.external = (href) => { window.__vgLinkCalls.push(href); return Promise.resolve(); };
+  });
+  try {
+    const enlaces = await enlace.count();
+    await enlace.first().click();
+    await page.waitForTimeout(CONFIG.settleMs);
+    const clic = {
+      fuera: await page.evaluate(() => window.__vgLinkCalls.slice()),
+      navegadorDeMage: await page.evaluate((sid) => window.__mageBrowserDev.getState().states[sid]?.url ?? null, sessionId),
+    };
+    await enlace.first().click({ modifiers: ['Control'] });
+    const ctrlClic = { alDeMage: await waitBrowserState(page, sessionId, { urlEndsWith: new URL(url).pathname }), fuera: await page.evaluate(() => window.__vgLinkCalls.length) };
+    const ok = enlaces === 1 && clic.fuera.length === 1 && clic.fuera[0] === url && clic.navegadorDeMage === null && ctrlClic.alDeMage && ctrlClic.fuera === 1;
+    return { ok, detail: JSON.stringify({ enlaces, clic, ctrlClic }) };
+  } finally {
+    await page.evaluate(() => {
+      if (window.__vgLinkOriginal !== undefined) window.__mageDev.linkOpener.external = window.__vgLinkOriginal;
+      delete window.__vgLinkOriginal;
+      delete window.__vgLinkCalls;
+    });
+  }
+}
+
+// «1. uno\n2. dos» en el borrador, el cursor al final de «1. uno» y Mayús+Enter; después «1.» con dos espacios y Retroceso.
+async function medirListaNumerada(page, tabId) {
+  const borrador = () => page.evaluate((id) => window.__mageDev.store.getState().draftByChat[id]?.text ?? '', tabId);
+  await page.evaluate((id) => window.__mageDev.store.getState().setDraft(id, { text: '1. uno\n2. dos', attachments: [], mentions: [], documents: [] }), tabId);
+  await page.waitForTimeout(CONFIG.settleMs);
+  await promptAreas(page).first().click();
+  await page.keyboard.press('Control+Home');
+  await page.keyboard.press('End');
+  await page.keyboard.press('Shift+Enter');
+  await page.waitForTimeout(CONFIG.settleMs);
+  const renumerada = await borrador();
+  await clearPrompt(page);
+  await typeInPrompt(page, '1.  ');
+  await page.keyboard.press('Backspace');
+  await page.waitForTimeout(CONFIG.settleMs);
+  const dosEspacios = await borrador();
+  await clearPrompt(page);
+  const ok = renumerada === '1. uno\n2. \n3. dos' && dosEspacios === '1. ';
+  return { ok, detail: JSON.stringify({ renumerada, dosEspacios }) };
+}
+
+// Fija los atajos cambiados del perfil, en el store y en disco.
+function setKeybindingOverrides(page, overrides) {
+  return page.evaluate(async (valor) => {
+    const store = window.__mageDev.store;
+    const settings = { ...store.getState().settings, keybindingOverrides: valor };
+    store.setState({ settings });
+    await window.mage.saveSettings(settings);
+  }, overrides);
+}
+
+// La otra pestaña pide permiso y el atajo de la bandeja pasa a Ctrl+Mayús+J: lo que dice la cabecera, Ctrl+J (ya no
+// salta) y la tecla nueva (salta a la que pide).
+async function medirAtajoDeBandejaReasignado(page) {
+  const bandeja = page.locator('[data-sidebar-group="needs"]');
+  const atajo = async () => ((await bandeja.locator('kbd').textContent()) ?? '').trim();
+  const activa = () => page.evaluate(() => window.__mageDev.store.getState().activeTabId);
+  const ids = await page.evaluate(() => {
+    const s = window.__mageDev.store.getState();
+    const otra = s.tabs.find((t) => t.id !== s.activeTabId);
+    window.__mageDev.store.setState({ statusByChat: { ...s.statusByChat, [otra?.id ?? '']: 'needs_permission' } });
+    return { activa: s.activeTabId, otra: otra?.id ?? null };
+  });
+  await bandeja.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+  const deSerie = await atajo();
+  await page.evaluate(() => window.__mageDev.store.getState().setKeybindingOverride('conversation.nextNeeding', 'CmdOrCtrl+Shift+J'));
+  await page.waitForFunction((previa) => (document.querySelector('[data-sidebar-group="needs"] kbd')?.textContent ?? '').trim() !== previa, deSerie, { timeout: CONFIG.actionTimeoutMs }).catch(() => undefined);
+  const reasignado = await atajo();
+  await page.keyboard.press('ControlOrMeta+KeyJ');
+  await page.waitForTimeout(CONFIG.settleMs);
+  const trasLaVieja = await activa();
+  await page.keyboard.press('ControlOrMeta+Shift+KeyJ');
+  const saltaConLaNueva = await page.waitForFunction((id) => window.__mageDev.store.getState().activeTabId === id, ids.otra, { timeout: CONFIG.actionTimeoutMs }).then(() => true, () => false);
+  const ok = ids.otra !== null && deSerie.length > 0 && reasignado !== deSerie && reasignado.endsWith('J') && reasignado.length > deSerie.length
+    && trasLaVieja === ids.activa && saltaConLaNueva;
+  return { ok, detail: JSON.stringify({ ids, deSerie, reasignado, trasLaVieja, saltaConLaNueva }) };
+}
+
+// En Ajustes › Atajos de teclado, sin cambios: captura en `nueva` la `tecla` que ya usa `otra` (`*LabelKey`, la clave del nombre de
+// cada una), cancela la nota del conflicto, la vuelve a provocar y pulsa «Quitársela y usarla aquí». Después pulsa
+// «Restablecer» en la otra con la combinación aún ocupada (avisa) y, tras restablecer la nueva, ya libre. Las notas
+// escriben la combinación como la fila de la otra antes de empezar (la del sistema), nunca el formato interno.
+async function medirConflictoDeAtajo(page, { nueva, nuevaLabelKey, otra, otraLabelKey, tecla }) {
+  const combinacion = async (id) => ((await page.locator(`[data-keybinding-keys="${id}"]`).innerText()) ?? '').trim();
+  const cambiados = () => page.evaluate(() => window.__mageDev.store.getState().settings.keybindingOverrides);
+  const esperarCambiados = (n) => page.waitForFunction((total) => window.__mageDev.store.getState().settings.keybindingOverrides.length === total, n, { timeout: CONFIG.actionTimeoutMs }).catch(() => undefined);
+  const usarAqui = page.getByRole('button', { name: ui('settings.keybindings.unlinkAndUse'), exact: true });
+  const nota = page.locator('[role="alert"]').filter({ has: usarAqui });
+  const restablecer = (id) => page.locator(`[data-keybinding-keys="${id}"]`).locator('xpath=..').getByRole('button', { name: ui('settings.keybindings.reset'), exact: true });
+  const cancelarNota = async () => {
+    await nota.getByRole('button', { name: ui('settings.keybindings.cancel'), exact: true }).click();
+    await nota.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+  };
+  const capturar = async () => {
+    await page.locator(`[data-keybinding-keys="${nueva}"]`).click();
+    await page.keyboard.press(tecla);
+    await nota.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+  };
+  const antes = { nueva: await combinacion(nueva), otra: await combinacion(otra) };
+  await capturar();
+  const textoNota = ((await nota.innerText()) ?? '').trim();
+  const notaEsperada = ui('settings.keybindings.conflict', { keys: antes.otra, action: ui(otraLabelKey) });
+  await cancelarNota();
+  const trasCancelar = { cambiados: await cambiados(), nueva: await combinacion(nueva) };
+  await capturar();
+  await usarAqui.click();
+  await nota.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+  const trasUsarAqui = { cambiados: await cambiados(), nueva: await combinacion(nueva), otra: await combinacion(otra) };
+  await restablecer(otra).click();
+  await nota.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+  const notaOcupada = ((await nota.innerText()) ?? '').trim();
+  const notaOcupadaEsperada = ui('settings.keybindings.conflict', { keys: antes.otra, action: ui(nuevaLabelKey) });
+  await cancelarNota();
+  const trasAvisar = await cambiados();
+  await restablecer(nueva).click();
+  await esperarCambiados(1);
+  await restablecer(otra).click();
+  await esperarCambiados(0);
+  const trasRestablecer = { cambiados: await cambiados(), nueva: await combinacion(nueva), otra: await combinacion(otra) };
+  const ok = antes.otra.length > 0 && textoNota.includes(notaEsperada) && !`${textoNota}${notaOcupada}`.includes('CmdOrCtrl')
+    && trasCancelar.cambiados.length === 0 && trasCancelar.nueva === antes.nueva
+    && trasUsarAqui.nueva === antes.otra && trasUsarAqui.otra === ui('settings.keybindings.unbound')
+    && trasUsarAqui.cambiados.some((o) => o.actionId === otra && o.keys === null)
+    && notaOcupada.includes(notaOcupadaEsperada) && JSON.stringify(trasAvisar) === JSON.stringify(trasUsarAqui.cambiados)
+    && trasRestablecer.cambiados.length === 0 && trasRestablecer.nueva === antes.nueva && trasRestablecer.otra === antes.otra;
+  return { ok, detail: JSON.stringify({ antes, textoNota, notaEsperada, trasCancelar, trasUsarAqui, notaOcupada, notaOcupadaEsperada, trasAvisar, trasRestablecer }) };
+}
+
 
 // Etiqueta de la pestaña SELECCIONADA dentro de un tablist concreto. Se lee con `textContent` igual que
 // `focusedTabLabel`: con `innerText` la misma pestaña daba "id\n✕" y aqui "id✕", y las dos se comparan
@@ -21392,20 +22114,9 @@ async function waitForModalsGone(page) {
 const SECRET_PROVIDER = { label: 'VG boveda', baseUrl: 'http://127.0.0.1:9/v1', key: 'sk-vg-centinela-que-no-debe-verse' };
 const SAVED_API_KEY_PLACEHOLDER = ui('settings.providers.form.savedKeyPlaceholder');
 
-function readIfExists(file) {
-  return fs.existsSync(file) ? fs.readFileSync(file, 'utf-8') : null;
-}
-
-// Espera a que un fichero del perfil cumpla `predicate` (los ajustes se guardan con debounce, la boveda
-// al momento) y devuelve su texto, o el ultimo leido si no llega a cumplirlo.
-async function waitForFile(file, predicate) {
-  const deadline = Date.now() + CONFIG.actionTimeoutMs;
-  let text = readIfExists(file);
-  while (Date.now() < deadline && (text === null || !predicate(text))) {
-    await new Promise((resolve) => setTimeout(resolve, CONFIG.pollIntervalMs));
-    text = readIfExists(file);
-  }
-  return text;
+// Espera a que un fichero del perfil cumpla `predicate` y devuelve su texto (ver scripts/lib/waitForFile.mjs).
+function waitForFile(file, predicate) {
+  return waitForFileWithin(file, predicate, { timeoutMs: CONFIG.actionTimeoutMs, pollIntervalMs: CONFIG.pollIntervalMs });
 }
 
 // Endpoints propios GUARDADOS: las filas de la lista de Proveedores cuyo id lleva el prefijo `custom:` (los CLI de
@@ -21603,6 +22314,83 @@ async function seedClaudeConversation(page, dirs) {
     if (!store.getState().conversationHistory.some((c) => c.sessionId === id)) throw new Error(`la conversación sembrada no aparece en el historial: ${id}`);
   }, sessionId);
   return { sessionId, destino: tab.destino };
+}
+
+// La pestaña abierta de la conversación `sessionId`: enciende Ultracode, espera a que llegue a su índice, la cierra y la
+// reabre del historial. Mide la pestaña nueva y su chip.
+async function medirUltracodeAlReabrir(page, sessionId) {
+  const pestanaDe = () => page.evaluate((id) => {
+    const s = window.__mageDev.store.getState();
+    const tab = s.tabs.find((t) => t.resumeSessionId === id);
+    return tab === undefined ? null : { id: tab.id, ultracode: tab.ultracode === true, activa: s.activeTabId === tab.id };
+  }, sessionId);
+  const abierta = await pestanaDe();
+  if (abierta === null) return { ok: false, detail: 'la conversación sembrada no quedó abierta en una pestaña' };
+  await page.evaluate((id) => {
+    window.__mageDev.store.getState().setActiveTab(id);
+    window.__mageDev.store.getState().setActiveUltracode(true);
+  }, abierta.id);
+  const enIndice = await page.waitForFunction(async (id) => (await window.mage.loadConversationPrefs(id))?.ultracode === true, sessionId, { polling: CONFIG.pollIntervalMs, timeout: CONFIG.actionTimeoutMs }).then(() => true, () => false);
+  await page.evaluate((id) => window.__mageDev.store.getState().closeTab(id), abierta.id);
+  const cerrada = (await pestanaDe()) === null;
+  await page.evaluate(async (id) => {
+    const store = window.__mageDev.store;
+    const item = store.getState().conversationHistory.find((c) => c.sessionId === id);
+    if (item === undefined) throw new Error(`la conversación sembrada no aparece en el historial: ${id}`);
+    await store.getState().openConversation(item);
+  }, sessionId);
+  await page.waitForFunction((id) => window.__mageDev.store.getState().tabs.some((t) => t.resumeSessionId === id), sessionId, { timeout: CONFIG.actionTimeoutMs });
+  const reabierta = await pestanaDe();
+  const chip = page.locator('[data-model-menu]').first();
+  await chip.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+  const enChip = ((await chip.textContent()) ?? '').includes(ui('prompt.ultracode.label'));
+  const ok = enIndice && cerrada && reabierta !== null && reabierta.activa && reabierta.ultracode && enChip;
+  return { ok, detail: JSON.stringify({ enIndice, cerrada, reabierta, enChip }) };
+}
+
+// La conversación sembrada (`sessionId`, en la cuenta activa; `destino`, la otra de Claude): abierta con la primera,
+// cerrada, abierta con la otra; después, viva en la primera y abierta desde la otra. Mide cuenta de la pestaña y raíl.
+async function medirAbrirCompartida(page, { sessionId, destino }) {
+  const store = (fn, arg) => page.evaluate(fn, arg);
+  const estado = () => store((id) => {
+    const s = window.__mageDev.store.getState();
+    const tabs = s.tabs.filter((t) => t.resumeSessionId === id);
+    return { rail: s.activeAccountId, pestana: tabs[0]?.accountId ?? null, tabId: tabs[0]?.id ?? null, pestanas: tabs.length };
+  }, sessionId);
+  const abrir = async () => {
+    await store(async (id) => {
+      const st = window.__mageDev.store;
+      const item = st.getState().allConversationHistory.find((c) => c.item.sessionId === id)?.item ?? st.getState().conversationHistory.find((c) => c.sessionId === id);
+      if (item === undefined) throw new Error(`la conversación sembrada no aparece en el historial: ${id}`);
+      await st.getState().openConversation(item);
+    }, sessionId);
+    await page.waitForFunction((id) => window.__mageDev.store.getState().tabs.some((t) => t.resumeSessionId === id), sessionId, { timeout: CONFIG.actionTimeoutMs });
+    return estado();
+  };
+  const cambiarA = async (cuenta) => {
+    await store((id) => window.__mageDev.store.getState().setActiveAccount(id), cuenta);
+    await page.waitForTimeout(CONFIG.settleMs);
+  };
+  const cerrar = (tabId) => store((id) => window.__mageDev.store.getState().closeTab(id), tabId);
+  const origen = await store(() => window.__mageDev.store.getState().activeAccountId);
+  const conLaPrimera = await abrir();
+  await cerrar(conLaPrimera.tabId);
+  await cambiarA(destino);
+  const conLaOtra = await abrir();
+  await cerrar(conLaOtra.tabId);
+  await cambiarA(origen);
+  const viva = await abrir();
+  // En Claude la sesión viva lleva el id de la conversación: con otro, el plan ya no reconocería la pestaña.
+  await store(({ id, sid }) => window.__mageDev.store.setState((s) => ({ sessionIdByChat: { ...s.sessionIdByChat, [id]: sid } })), { id: viva.tabId, sid: sessionId });
+  await cambiarA(destino);
+  const vivaDesdeLaOtra = await abrir();
+  // El detalle nombra las cuentas como «origen» y «destino», no por su carpeta.
+  const cuenta = (id) => ({ [origen]: 'origen', [destino]: 'destino' })[id] ?? String(id);
+  const resumen = (paso) => ({ rail: cuenta(paso.rail), pestana: cuenta(paso.pestana), pestanas: paso.pestanas });
+  const medido = { conLaPrimera: resumen(conLaPrimera), conLaOtra: resumen(conLaOtra), vivaDesdeLaOtra: resumen(vivaDesdeLaOtra), mismaPestana: vivaDesdeLaOtra.tabId === viva.tabId };
+  const ok = origen !== destino && medido.conLaPrimera.pestana === 'origen' && medido.conLaOtra.pestana === 'destino' && medido.conLaOtra.rail === 'destino'
+    && medido.vivaDesdeLaOtra.rail === 'origen' && medido.vivaDesdeLaOtra.pestana === 'origen' && medido.vivaDesdeLaOtra.pestanas === 1 && medido.mismaPestana;
+  return { ok, detail: JSON.stringify(medido) };
 }
 
 // La salida de herramienta del primer turno de la conversación que se copia en ligera: solo puede llegar al modelo si se
@@ -21959,6 +22747,63 @@ async function openMcpRow(page, nombre) {
   const formulario = page.locator('[data-record-list="mcp-servers"] form');
   await formulario.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
   return formulario;
+}
+
+// El HTTP sembrado: «Cambiar» abre su campo vacío y se guarda así (con la URL cambiada, para que haya escritura). La
+// cabecera tiene que seguir apuntando a la misma entrada de la bóveda, y esa entrada seguir allí. Repone la URL.
+async function medirCambiarVacio(page, { fichero, boveda }) {
+  const referencia = (servidor) => servidor?.headers?.Authorization?.$secret ?? null;
+  const idAntes = referencia(JSON.parse(fs.readFileSync(fichero, 'utf-8')).mcpServers[SEEDED_MCP_HTTP]);
+  const formulario = await openMcpRow(page, SEEDED_MCP_HTTP);
+  const urlCampo = formulario.getByRole('textbox', { name: ui('mcp.serverDialog.urlAria'), exact: true });
+  const urlOriginal = await urlCampo.inputValue();
+  const guardar = async (url) => {
+    await urlCampo.fill(url);
+    await formulario.getByRole('button', { name: ui('settings.records.save'), exact: true }).click();
+    const servidor = JSON.parse(await waitForFile(fichero, (texto) => (JSON.parse(texto).mcpServers[SEEDED_MCP_HTTP]?.url ?? '') === url)).mcpServers[SEEDED_MCP_HTTP];
+    return servidor?.url === url ? servidor : null;
+  };
+  await formulario.locator('[data-mcp-stored-value] + button').click();
+  const campoNuevo = formulario.locator('[data-mcp-kv] input[type="password"]');
+  const abreVacio = (await campoNuevo.count()) === 1 && (await campoNuevo.inputValue()) === '';
+  const guardado = await guardar(`${urlOriginal}#vg-vacio`);
+  const mismaReferencia = guardado !== null && idAntes !== null && referencia(guardado) === idAntes;
+  const enLaBoveda = idAntes !== null && typeof JSON.parse(readIfExists(boveda) ?? '{}').secrets?.[idAntes] === 'string';
+  const repuesto = (await guardar(urlOriginal)) !== null;
+  return { ok: abreVacio && mismaReferencia && enLaBoveda && repuesto, abreVacio, escrito: guardado !== null, mismaReferencia, enLaBoveda, repuesto };
+}
+
+const MISSING_VALUE_MCP_SERVER = 'vg-comun-sin-valor';
+
+// Un común añadido al fichero con una cabecera que apunta a una entrada que la bóveda no tiene: su fila y su detalle lo
+// tienen que decir. Al acabar se devuelve el fichero como estaba y se recarga el inventario.
+async function medirValorQueFalta(page, fichero) {
+  const antes = fs.readFileSync(fichero, 'utf-8');
+  const raiz = JSON.parse(antes);
+  raiz.mcpServers[MISSING_VALUE_MCP_SERVER] = { type: 'http', url: 'https://vg.invalid/sin-valor', headers: { Authorization: { $secret: 'vg-id-sin-entrada-en-la-boveda' } } };
+  fs.writeFileSync(fichero, JSON.stringify(raiz, null, 2), 'utf-8');
+  try {
+    await reloadMcpInventory(page);
+    const fila = page.locator(`[data-mcp-row="${MISSING_VALUE_MCP_SERVER}"]`);
+    await fila.first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+    const estadoEnFila = ((await fila.first().innerText()) ?? '').includes(ui('mcp.status.missingValues'));
+    await openMcpRow(page, MISSING_VALUE_MCP_SERVER);
+    const nota = page.locator('[data-record-list="mcp-servers"] [data-mcp-missing-values]');
+    await nota.first().waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+    const notas = await nota.count();
+    const notaEnDetalle = notas === 1 && ((await nota.innerText()) ?? '').includes(ui('settings.mcp.missingValuesNote', { keys: '«Authorization»' }));
+    return { ok: estadoEnFila && notaEnDetalle, estadoEnFila, notas, notaEnDetalle };
+  } finally {
+    fs.writeFileSync(fichero, antes, 'utf-8');
+    await reloadMcpInventory(page);
+  }
+}
+
+function reloadMcpInventory(page) {
+  return page.evaluate(async () => {
+    const mcp = window.__mageDev.mcpStore.getState();
+    await mcp.load(mcp.projectDirs);
+  });
 }
 
 // Abre el detalle de una extensión de la lista de Extensiones desde su fila y espera a que monte su formulario.
@@ -22606,8 +23451,15 @@ async function pinProjectFromSidebar(page, projectId) {
   const enDisco = async () => (await page.evaluate(async () => (await window.mage.loadSettings()).pinnedProjects)).includes(projectId);
   const cabecera = page.locator(`[data-project-key="p:${projectId}"]`);
   await cabecera.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
-  const medido = { lateral: await page.evaluate(sidebarPagingState), antes: await sidebarProjectOrder(page) };
+  // Precondición, afirmada antes de actuar: el proyecto aún no es el primero, o fijarlo no demostraría que sube. Se espera
+  // al lateral ya repintado (con el buscador recién vaciado aún puede esconder los proyectos sin coincidencias); si no
+  // llega, no se fija nada.
+  const lateral = await page.evaluate(sidebarPagingState);
+  const noEsElPrimero = (orden) => orden.length > 1 && orden[0] !== projectId;
+  const antes = await waitSidebarMeasure(page, () => sidebarProjectOrder(page), noEsElPrimero);
+  const medido = { lateral, antes, precondicion: noEsElPrimero(antes) };
   await showActiveTabSidebarPage(page);
+  if (!medido.precondicion) return { ...medido, ok: false };
   await cabecera.click({ button: 'right' });
   await page.locator('[data-project-menu="pin"]').click();
   medido.despues = await waitSidebarMeasure(page, () => sidebarProjectOrder(page), (orden) => orden[0] === projectId);
@@ -23329,6 +24181,57 @@ async function medirCerrarPestanaQueTrabaja(page) {
   return { ok, detail: JSON.stringify({ tabSurvivesEscape, stored, dialogAfterRemembered }) };
 }
 
+const CLOSE_STOP_PROVIDER = { id: 'custom:vg-cerrar-parar', label: 'VG cerrar y parar' };
+
+// Cómo está una sesión en main: viva, inexistente (parada) u otro error, que se devuelve tal cual.
+function sessionStateInMain(page, sessionId) {
+  const missing = ui('errors.engine.sessionMissing', { sessionId });
+  return page.evaluate(({ sid, missing }) => window.mage.getSessionSnapshot(sid).then(
+    () => 'viva',
+    (err) => {
+      const message = String(err?.message ?? err);
+      return message.includes(missing) ? 'inexistente' : `error: ${message}`;
+    },
+  ), { sid: sessionId, missing });
+}
+
+// Pestaña del runtime propio (modo Manual) con su sesión creada; con `prompt`, manda un turno al servidor falso.
+async function openLiveRuntimeTab(page, { fake, userDataDir, prompt }) {
+  const { tabId } = await openRuntimeTab(page, { fake, userDataDir, provider: CLOSE_STOP_PROVIDER, model: 'fake:write', permissionMode: 'default' });
+  const sessionId = await page.evaluate(async ({ id, texto }) => {
+    const state = () => window.__mageDev.store.getState();
+    const sid = await state().ensureSession(id);
+    if (texto !== null) await state().sendMessageToTab(id, texto);
+    return sid;
+  }, { id: tabId, texto: prompt });
+  const tab = page.locator(`[role="tab"][data-tab-id="${tabId}"]`);
+  return { tabId, sessionId, tab, cross: tab.locator('button').first() };
+}
+
+// El cuerpo de «Cerrar y parar»: la que espera un permiso se cierra con «Cerrar y parar» desde el diálogo; la parada,
+// con la ✕ y sin diálogo. Las dos sesiones tienen que desaparecer de main.
+async function medirCerrarYParar(page, { fake, userDataDir }) {
+  const dialog = page.locator('[data-close-tab-dialog]');
+  await page.evaluate(() => window.__mageDev.store.getState().setRunningTabClose('ask'));
+  const trabajando = await openLiveRuntimeTab(page, { fake, userDataDir, prompt: 'Escribe el fichero.' });
+  await page.waitForFunction((id) => window.__mageDev.store.getState().statusByChat[id] === 'needs_permission', trabajando.tabId, { timeout: CONFIG.actionTimeoutMs });
+  await trabajando.cross.click();
+  await dialog.waitFor({ state: 'visible', timeout: CONFIG.actionTimeoutMs });
+  await dialog.locator('[data-close-tab-action="stop"]').click();
+  await trabajando.tab.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+  await dialog.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+  const parada = {
+    enMain: await sessionStateInMain(page, trabajando.sessionId),
+    enSegundoPlano: await page.evaluate((sid) => window.__mageDev.store.getState().backgroundSessions[sid] !== undefined, trabajando.sessionId),
+  };
+  const quieta = await openLiveRuntimeTab(page, { fake, userDataDir, prompt: null });
+  await quieta.cross.click();
+  await quieta.tab.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+  const sinTurno = { dialogos: await dialog.count(), enMain: await sessionStateInMain(page, quieta.sessionId) };
+  const ok = parada.enMain === 'inexistente' && !parada.enSegundoPlano && sinTurno.dialogos === 0 && sinTurno.enMain === 'inexistente';
+  return { ok, detail: JSON.stringify({ parada, sinTurno, peticionesAlFalso: fake.stats.completions }) };
+}
+
 // Pestaña descuadrada. `marcada`: la seleccionada que la barra NO atenúa; `pintada`: el panel con el marco de enfocado
 // (o el único); `foco`: el panel con el foco del DOM; `subrayadas`: las seleccionadas con el subrayado visible.
 function medirPestanaDescuadrada(page) {
@@ -23445,6 +24348,59 @@ async function medirReabrirPestanaCerrada(page) {
   const inBar = reopenedId === undefined ? 0 : await barTab(reopenedId).count();
   const ok = stackAfterClose >= 1 && reopened.ids.length === 1 && reopened.titles[0] === title && reopened.active === reopenedId && inBar === 1 && reopened.stack === stackAfterClose - 1;
   return { ok, detail: JSON.stringify({ closedId, stackAfterClose, reopened, inBar }) };
+}
+
+// Abre una temporal y le siembra una conversación (basta para que sea apilable al cerrarla). Devuelve su id.
+async function openTemporaryWithConversation(page, conversation) {
+  await openTemporaryConversation(page);
+  return page.evaluate((c) => {
+    const store = window.__mageDev.store;
+    const id = store.getState().activeTabId;
+    store.setState((s) => ({ tabs: s.tabs.map((tab) => (tab.id === id ? { ...tab, title: c, resumeSessionId: c } : tab)) }));
+    return id;
+  }, conversation);
+}
+
+function activeConversationOf(page) {
+  return page.evaluate(() => {
+    const s = window.__mageDev.store.getState();
+    return s.tabs.find((tab) => tab.id === s.activeTabId)?.resumeSessionId ?? null;
+  });
+}
+
+// Pulsa Ctrl+Mayús+T con el foco fuera del input y espera a que cambie la conversación activa. Devuelve la nueva.
+async function pressReopenClosedTab(page) {
+  const before = await activeConversationOf(page);
+  await page.evaluate(() => document.activeElement?.blur());
+  await page.keyboard.press('Control+Shift+KeyT');
+  await page.waitForFunction((b) => {
+    const s = window.__mageDev.store.getState();
+    return (s.tabs.find((tab) => tab.id === s.activeTabId)?.resumeSessionId ?? null) !== b;
+  }, before, { timeout: CONFIG.actionTimeoutMs });
+  return activeConversationOf(page);
+}
+
+async function medirReabrirTresSinDuplicar(page) {
+  const conversations = ['vg-reabrir-1', 'vg-reabrir-2', 'vg-reabrir-3'];
+  const tabsOf = (c) => page.evaluate((conv) => window.__mageDev.store.getState().tabs.filter((tab) => tab.resumeSessionId === conv).map((tab) => tab.id), c);
+  const ids = [];
+  for (const c of conversations) ids.push(await openTemporaryWithConversation(page, c));
+  for (const id of ids) {
+    await page.evaluate((tabId) => window.__mageDev.store.getState().requestCloseTab(tabId), id);
+    await page.locator(`[role="tab"][data-tab-id="${id}"]`).waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+  }
+  const order = [];
+  for (let i = 0; i < conversations.length; i += 1) order.push(await pressReopenClosedTab(page));
+  // La primera vuelve a cerrarse y su conversación se abre en otra pestaña; con una tercera activa, el atajo enfoca esa.
+  const [first] = await tabsOf(conversations[0]);
+  await page.evaluate((tabId) => window.__mageDev.store.getState().requestCloseTab(tabId), first);
+  const openAgain = await openTemporaryWithConversation(page, conversations[0]);
+  await openTemporaryWithConversation(page, 'vg-reabrir-otra');
+  const focused = await pressReopenClosedTab(page);
+  const activeId = await page.evaluate(() => window.__mageDev.store.getState().activeTabId);
+  const copies = (await tabsOf(conversations[0])).length;
+  const ok = JSON.stringify(order) === JSON.stringify([...conversations].reverse()) && focused === conversations[0] && activeId === openAgain && copies === 1;
+  return { ok, detail: JSON.stringify({ order, focused, activeIsOpenAgain: activeId === openAgain, copies }) };
 }
 
 function editorTextOf(page, tabId) {
@@ -24929,6 +25885,46 @@ async function measureBrowserClose(page, sessionId) {
 
 const MENTION_PROVIDER = { id: 'custom:vg-menciones', label: 'VG menciones' };
 const IDLE_PROVIDER = { id: 'custom:vg-inactividad', label: 'VG inactividad' };
+const IDLE_GUARD_PROVIDER = { id: 'custom:vg-inactividad-guardas', label: 'VG inactividad guardas' };
+
+// Barre solo esa pestaña con el reloj 31 min adelantado y el ajuste en 30 min: devuelve las pestañas que soltó.
+function sweepTabLater(page, tabId) {
+  return page.evaluate((id) => {
+    window.__mageDev.store.getState().setIdleCloseMinutes(30);
+    return window.__mageDev.sweepIdleSessions(Date.now() + 31 * 60_000, [id]);
+  }, tabId);
+}
+
+// La pestaña del runtime pide un permiso y queda fuera de la vista: no se suelta. Contestado y parado el turno, va a la
+// otra mitad de un split (la activa sigue siendo la temporal): tampoco. Vuelta a una sola hoja, fuera de la vista: sí.
+async function medirInactividadProtegida(page, tabId) {
+  const sessionId = await page.evaluate(async (id) => {
+    const state = () => window.__mageDev.store.getState();
+    const sid = await state().ensureSession(id);
+    await state().sendMessageToTab(id, 'Escribe el fichero.');
+    return sid;
+  }, tabId);
+  await page.waitForFunction((id) => window.__mageDev.store.getState().statusByChat[id] === 'needs_permission', tabId, { timeout: CONFIG.actionTimeoutMs });
+  await openTemporaryConversation(page);
+  const temporal = await page.evaluate(() => window.__mageDev.store.getState().activeTabId);
+  const conPermiso = await sweepTabLater(page, tabId);
+  await page.evaluate((id) => window.__mageDev.store.getState().answerPermissionFor(id, { behavior: 'allow' }), tabId);
+  await page.waitForFunction((id) => window.__mageDev.store.getState().statusByChat[id] === 'idle', tabId, { timeout: 30_000 });
+  const hoja = await page.evaluate(() => window.__mageDev.store.getState().splitLayout);
+  await page.evaluate(({ id, activa }) => {
+    window.__mageDev.store.getState().movePaneTab(id, [], 'left');
+    window.__mageDev.store.getState().setActiveTab(activa);
+  }, { id: tabId, activa: temporal });
+  const panel = page.locator(`[data-pane-tab-id="${tabId}"]`);
+  await panel.waitFor({ state: 'attached', timeout: CONFIG.actionTimeoutMs });
+  const activaEnSplit = await page.evaluate(() => window.__mageDev.store.getState().activeTabId);
+  const enSplit = await sweepTabLater(page, tabId);
+  await page.evaluate(({ layout, activa }) => window.__mageDev.store.setState({ splitLayout: layout, activeTabId: activa }), { layout: hoja, activa: temporal });
+  await panel.waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
+  const solaFuera = await sweepTabLater(page, tabId);
+  const ok = typeof sessionId === 'string' && conPermiso.length === 0 && activaEnSplit === temporal && enSplit.length === 0 && solaFuera.length === 1;
+  return { ok, detail: JSON.stringify({ conPermiso, activaEnSplit: activaEnSplit === temporal, enSplit, solaFuera }) };
+}
 const MENTION_MODEL = 'fake:eco';
 // PNG de 1×1 píxel.
 const MENTION_PNG_BASE64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
@@ -25376,6 +26372,61 @@ async function measureHostTab(instance, { profile, codexHome, runDir, setClient 
     sinRobarFoco: activaAntes === '' || adoptada.activa === activaAntes,
     ...primero, ...segundo, sesionViva: lista.sessions.some((entry) => entry.sessionId === sessionId),
   };
+}
+
+// Sesión de Codex creada por el host con el ajuste apagado: el cliente intenta contestar el permiso 1 y no puede; la
+// ventana lo sigue teniendo y lo contesta ella. `apagado` es el valor del ajuste al medir (de serie, false).
+async function measureHostAnswersDisabled(instance, { profile, codexHome, setClient }) {
+  const { page } = instance;
+  const cwd = await page.evaluate(() => window.mage.getScratchDir());
+  await page.evaluate((folder) => window.__mageDev.store.getState().answerTrustRequest(folder, true), cwd);
+  const apagado = await page.evaluate(() => window.__mageDev.store.getState().settings.hostPermissionAnswers);
+  const client = await connectHostTabClient(page, profile);
+  setClient(client);
+  const { sessionId } = await client.call('session.create', { commandId: randomUUID(), provider: 'codex', accountId: codexHome, cwd, model: HOST_TAB_MODEL, trust: { acknowledged: true } });
+  await client.call('session.subscribe', { sessionId });
+  await page.waitForFunction((sid) => Object.values(window.__mageDev.store.getState().sessionIdByChat).includes(sid), sessionId, { timeout: CONFIG.actionTimeoutMs });
+  const tabId = await page.evaluate((sid) => {
+    const s = window.__mageDev.store.getState();
+    return s.tabs.map((t) => t.id).find((id) => s.sessionIdByChat[id] === sid) ?? null;
+  }, sessionId);
+  const requestId = await sendHostTurn({ client, page, sessionId, tabId }, 'uno', 1);
+  const intento = await client.call('session.answerPermission', { sessionId, requestId, decision: { behavior: 'allow' } })
+    .then((recibo) => ({ recibo: recibo?.status ?? null, error: null }), (err) => ({ recibo: null, error: err.message }));
+  await page.waitForTimeout(CONFIG.settleMs);
+  const sigueEnVentana = await page.evaluate(({ id, request }) => (window.__mageDev.store.getState().pendingByChat[id] ?? []).some((p) => p.requestId === request), { id: tabId, request: requestId });
+  await page.evaluate(({ id, request }) => window.__mageDev.store.getState().answerPermissionFor(id, { behavior: 'allow' }, request), { id: tabId, request: requestId });
+  const contestadaEnVentana = await waitPendingInWindow(page, tabId, requestId, false).then(() => true, () => false);
+  await page.evaluate((id) => window.__mageDev.store.getState().closeTab(id), tabId);
+  const errorExplica = intento.error !== null && intento.error.includes(ui('errors.host.permissionAnswersDisabled').split(':')[0]);
+  return { apagado, recibo: intento.recibo, error: intento.error, errorExplica, sigueEnVentana, contestadaEnVentana };
+}
+
+// Cliente emparejado del host contra una cuenta de Codex del perfil propio: crear con `bypassPermissions` y, sobre una
+// sesión creada sin modo, `setOption` del modo a los dos `:danger-full-access`. Los tres tienen que rechazarse con el
+// texto del acceso total; la pestaña adoptada se cierra al acabar.
+async function measureHostRejectsCodexFullAccess(instance, { profile, codexHome, setClient }) {
+  const { page } = instance;
+  const cwd = await page.evaluate(() => window.mage.getScratchDir());
+  await page.evaluate((folder) => window.__mageDev.store.getState().answerTrustRequest(folder, true), cwd);
+  const client = await connectHostTabClient(page, profile);
+  setClient(client);
+  const base = { provider: 'codex', accountId: codexHome, cwd, model: HOST_TAB_MODEL, trust: { acknowledged: true } };
+  const rejection = (promise) => promise.then(() => null, (err) => err.message);
+  const alCrear = await rejection(client.call('session.create', { ...base, commandId: randomUUID(), permissionMode: 'bypassPermissions' }));
+  const { sessionId } = await client.call('session.create', { ...base, commandId: randomUUID() });
+  await page.waitForFunction((sid) => Object.values(window.__mageDev.store.getState().sessionIdByChat).includes(sid), sessionId, { timeout: CONFIG.actionTimeoutMs });
+  const conNever = await rejection(client.call('session.setOption', { sessionId, key: 'permissionMode', value: ':danger-full-access|never' }));
+  const sinNever = await rejection(client.call('session.setOption', { sessionId, key: 'permissionMode', value: ':danger-full-access' }));
+  await page.evaluate((sid) => {
+    const s = window.__mageDev.store.getState();
+    const tabId = s.tabs.map((t) => t.id).find((id) => s.sessionIdByChat[id] === sid);
+    if (tabId !== undefined) return s.closeTab(tabId);
+    return undefined;
+  }, sessionId);
+  const explica = ui('errors.host.bypassPermissionsBlocked').split(':')[0];
+  const rechaza = (message) => message !== null && message.includes(explica);
+  return { ok: rechaza(alCrear) && rechaza(conNever) && rechaza(sinNever), alCrear, conNever, sinNever };
 }
 
 // La pestaña adoptada, activa y con el turno acabado, no repite su respuesta al hidratarse. Cuenta las firmas (tipo + texto) de user y agent que salen más de una vez.

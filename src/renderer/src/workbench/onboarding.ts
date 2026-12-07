@@ -53,8 +53,8 @@ export function essentialShortcuts(overrides: readonly KeybindingOverride[], isM
   for (const actionId of ESSENTIAL_ACTION_IDS) {
     const action = KEYBINDING_ACTIONS.find((candidate) => candidate.id === actionId);
     if (action === undefined) continue;
-    const keys = overrideById.get(actionId) ?? action.defaultKeys;
-    if (keys === null) continue; // accion sin atajo por defecto y sin override: no hay nada que enseñar
+    const keys = overrideById.has(actionId) ? (overrideById.get(actionId) ?? null) : action.defaultKeys;
+    if (keys === null) continue; // accion sin atajo (de serie o quitado por el usuario): no hay nada que enseñar
     const parsed = parseKeyCombo(keys);
     if (parsed === null) continue;
     hints.push({ actionId, label: action.label, keys: displayKeyCombo(parsed, isMac) });

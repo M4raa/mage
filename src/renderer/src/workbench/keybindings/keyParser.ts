@@ -145,18 +145,24 @@ export function displayKeyText(keys: string, isMac: boolean): string {
   return parsed === null ? keys : displayKeyCombo(parsed, isMac);
 }
 
-// Combinacion EFECTIVA de una accion: el override del usuario si es valido, si no el default del catalogo. Un
-// override presente pero MALFORMADO (combinacion invalida) se trata como "sin override" y cae al default — nunca
-// deja la accion sin atajo por un valor corrupto en el fichero (§5). Vive aqui (sin dependencias) para que la lean
-// tambien los componentes que el catalogo de acciones importa, sin cerrar un ciclo de modulos con el.
-export function effectiveCombo(
-  action: { readonly id: string; readonly defaultKeys: string | null },
-  overrides: readonly { readonly actionId: string; readonly keys: string }[],
-): ParsedKeyCombo | null {
+type ActionKeys = { readonly id: string; readonly defaultKeys: string | null };
+type OverrideKeys = readonly { readonly actionId: string; readonly keys: string | null }[];
+
+// Combinacion EFECTIVA de una accion, en formato canonico: el override del usuario si es valido, `null` si el usuario
+// la dejo sin combinacion (`keys: null`) y si no hay override, el default del catalogo. Un override presente pero
+// MALFORMADO (combinacion invalida) se trata como "sin override" y cae al default — nunca deja la accion sin atajo
+// por un valor corrupto en el fichero (§5). Vive aqui (sin dependencias) para que la lean tambien los componentes
+// que el catalogo de acciones importa, sin cerrar un ciclo de modulos con el.
+export function effectiveKeys(action: ActionKeys, overrides: OverrideKeys): string | null {
   const override = overrides.find((o) => o.actionId === action.id);
-  const fromOverride = override === undefined ? null : parseKeyCombo(override.keys);
-  if (fromOverride !== null) return fromOverride;
-  return action.defaultKeys === null ? null : parseKeyCombo(action.defaultKeys);
+  if (override === undefined) return action.defaultKeys;
+  if (override.keys === null) return null;
+  return parseKeyCombo(override.keys) === null ? action.defaultKeys : override.keys;
+}
+
+export function effectiveCombo(action: ActionKeys, overrides: OverrideKeys): ParsedKeyCombo | null {
+  const keys = effectiveKeys(action, overrides);
+  return keys === null ? null : parseKeyCombo(keys);
 }
 
 // ¿Es una combinacion "letra/digito suelto sin modificador"? Regla general de §3.2: estas nunca se

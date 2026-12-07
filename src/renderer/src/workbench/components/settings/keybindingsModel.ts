@@ -1,6 +1,7 @@
 import type { KeybindingOverride } from '@shared/settings';
 import type { KeybindingAction } from '../../keybindings/actionCatalog';
-import { displayKeyText, parseKeyCombo } from '../../keybindings/keyParser';
+import { findConflict } from '../../keybindings/conflicts';
+import { displayKeyText, effectiveKeys } from '../../keybindings/keyParser';
 
 
 export interface KeybindingFilter {
@@ -8,17 +9,23 @@ export interface KeybindingFilter {
   readonly onlyChanged: boolean;
 }
 
-// Combinación EFECTIVA de una acción (override válido > default > null), en formato canónico crudo. Una
-// combinación inválida en el fichero cae a la de fábrica, igual que al resolver una tecla pulsada.
+// Combinación EFECTIVA de una acción en formato canónico crudo, con el mismo criterio que al resolver una tecla
+// pulsada (ver `effectiveKeys`).
 export function effectiveKeysOf(action: KeybindingAction, overrides: readonly KeybindingOverride[]): string | null {
-  const override = overrides.find((o) => o.actionId === action.id);
-  if (override !== undefined && parseKeyCombo(override.keys) !== null) return override.keys;
-  return action.defaultKeys;
+  return effectiveKeys(action, overrides);
 }
 
 // ¿Vale hoy otra combinación que la de fábrica? Un override igual al de fábrica o ilegible no cuenta como cambio.
 export function isChanged(action: KeybindingAction, overrides: readonly KeybindingOverride[]): boolean {
   return effectiveKeysOf(action, overrides) !== action.defaultKeys;
+}
+
+// Acción del mismo ámbito que ya usa la combinación de serie de `action` (la que «Restablecer» le devolvería), o null
+// si está libre o no tiene. El override de la propia acción no cuenta: es justo lo que se quita.
+export function resetConflictOf(action: KeybindingAction, overrides: readonly KeybindingOverride[], catalog?: readonly KeybindingAction[]): string | null {
+  if (action.defaultKeys === null) return null;
+  const others = overrides.filter((o) => o.actionId !== action.id);
+  return findConflict({ actionId: action.id, keys: action.defaultKeys, overrides: others, catalog })?.actionId ?? null;
 }
 
 // Cuántas acciones del catálogo están cambiadas. Un override cuya acción ya no existe (huérfano) no cuenta.

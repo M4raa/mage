@@ -2076,6 +2076,7 @@ function getSettingsStore(): SettingsStore {
       removeFile: (path) => rmSync(path, { force: true }),
       tempSuffix: () => randomUUID(),
       mtimeMs: (path) => statSync(path).mtimeMs,
+      warn: (message) => console.warn(message),
     });
   }
   return settingsStoreSingleton;

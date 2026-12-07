@@ -6,10 +6,11 @@ import { findConflict } from '../../keybindings/conflicts';
 import { comboFromEvent, displayKeyCombo, displayKeyText, formatKeyCombo, parseKeyCombo } from '../../keybindings/keyParser';
 import { isMacPlatform } from '../../keybindings/platform';
 import { useWorkbenchStore } from '../../workbenchStore';
-import { conflictNoteValues, countChanged, effectiveKeysOf, filterKeybindings, isChanged, type KeybindingFilter, type KeyConflict } from './keybindingsModel';
+import { conflictNoteValues, countChanged, effectiveKeysOf, filterKeybindings, isChanged, resetConflictOf, type KeybindingFilter, type KeyConflict } from './keybindingsModel';
 import { BUTTON_CLASS, GHOST_BUTTON_CLASS, Note, PRIMARY_BUTTON_CLASS, SettingsGroup, SettingsPage } from './SettingsKit';
 
 type SetOverride = (actionId: string, keys: string | null) => void;
+type ResetOverride = (actionId: string) => void;
 
 const SEARCH_CLASS =
   'min-w-0 flex-1 rounded-mg-ctl border border-mg-border-ctrl bg-mg-window px-[9px] py-[7px] text-ui-lg text-mg-body outline-none placeholder:text-mg-muted';
@@ -22,6 +23,7 @@ export function KeybindingsSection(): React.JSX.Element {
   const t = useT();
   const overrides = useWorkbenchStore((s) => s.settings.keybindingOverrides);
   const setOverride = useWorkbenchStore((s) => s.setKeybindingOverride);
+  const resetOverride = useWorkbenchStore((s) => s.resetKeybinding);
   const resetAll = useWorkbenchStore((s) => s.resetAllKeybindings);
   const [filter, setFilter] = useState<KeybindingFilter>({ query: '', onlyChanged: false });
   const isMac = isMacPlatform();
@@ -42,7 +44,7 @@ export function KeybindingsSection(): React.JSX.Element {
           {visible
             .filter((a) => a.category === category)
             .map((action) => (
-              <KeybindingRow key={action.id} action={action} overrides={overrides} isMac={isMac} onSetOverride={setOverride} />
+              <KeybindingRow key={action.id} action={action} overrides={overrides} isMac={isMac} onSetOverride={setOverride} onResetOverride={resetOverride} />
             ))}
         </SettingsGroup>
       ))}
@@ -98,6 +100,7 @@ interface RowProps {
   readonly overrides: readonly KeybindingOverride[];
   readonly isMac: boolean;
   readonly onSetOverride: SetOverride;
+  readonly onResetOverride: ResetOverride;
 }
 
 interface KeyCapture {
@@ -107,20 +110,33 @@ interface KeyCapture {
   readonly cancel: () => void;
   readonly onKeyDown: (e: React.KeyboardEvent<HTMLButtonElement>) => void;
   readonly unlinkAndUse: () => void;
+  readonly reset: () => void;
 }
 
 // Captura de la combinación de una acción: el botón de la combinación escucha la siguiente pulsación. Si choca con otra
-// acción del mismo ámbito no se pisa en silencio: se ofrece quitársela a la otra.
-function useKeyCapture({ action, overrides, isMac, onSetOverride }: RowProps): KeyCapture {
+// acción del mismo ámbito no se pisa en silencio: se ofrece quitársela a la otra, que se queda SIN combinación (volver
+// a la suya de serie podría dejar dos acciones en la misma tecla). «Restablecer» pasa por el mismo aviso.
+function useKeyCapture({ action, overrides, isMac, onSetOverride, onResetOverride }: RowProps): KeyCapture {
   const [capturing, setCapturing] = useState(false);
   const [conflict, setConflict] = useState<KeyCapture['conflict']>(null);
   const cancel = (): void => {
     setConflict(null);
     setCapturing(false);
   };
+  // La de serie no se guarda como override: capturarla y restablecer dejan el mismo estado.
   const commit = (keys: string): void => {
-    onSetOverride(action.id, keys);
+    if (keys === action.defaultKeys) onResetOverride(action.id);
+    else onSetOverride(action.id, keys);
     cancel();
+  };
+  const reset = (): void => {
+    const otherActionId = resetConflictOf(action, overrides);
+    if (otherActionId === null || action.defaultKeys === null) {
+      onResetOverride(action.id);
+      return cancel();
+    }
+    setConflict({ keys: action.defaultKeys, otherActionId });
+    setCapturing(false);
   };
   const onKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>): void => {
     e.preventDefault();
@@ -138,11 +154,11 @@ function useKeyCapture({ action, overrides, isMac, onSetOverride }: RowProps): K
     onSetOverride(conflict.otherActionId, null);
     commit(conflict.keys);
   };
-  return { capturing, conflict, start: () => setCapturing(true), cancel, onKeyDown, unlinkAndUse };
+  return { capturing, conflict, start: () => setCapturing(true), cancel, onKeyDown, unlinkAndUse, reset };
 }
 
 function KeybindingRow(props: RowProps): React.JSX.Element {
-  const { action, overrides, isMac, onSetOverride } = props;
+  const { action, overrides, isMac } = props;
   const t = useT();
   const capture = useKeyCapture(props);
   const keysRef = useRef<HTMLButtonElement>(null);
@@ -156,7 +172,7 @@ function KeybindingRow(props: RowProps): React.JSX.Element {
     <>
       <div className={ROW_CLASS}>
         <span className="min-w-0 flex-1 truncate text-ui-lg text-mg-body">{action.label}</span>
-        {isChanged(action, overrides) && <ChangedControls onReset={() => onSetOverride(action.id, null)} />}
+        {isChanged(action, overrides) && <ChangedControls onReset={capture.reset} />}
         <button
           ref={keysRef}
           type="button"
