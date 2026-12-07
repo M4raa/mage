@@ -40,6 +40,7 @@ import { openSettingsDialog as openSettingsWithContent } from './lib/settingsDia
 import { runPerfBaseline } from './lib/perfBaseline.mjs';
 import { runPerfReview, seedPerfConversationIndex, seedPerfHistory } from './lib/perfReview.mjs';
 import { encodeProjectFolderName, writeLongTranscript, writeToolTranscript } from './lib/longTranscriptFixture.mjs';
+import { judgeLargeConversation } from './lib/largeConversationCheck.mjs';
 import { runMageBench } from './lib/benchMage.mjs';
 import { appendDomText } from './lib/domTextDump.mjs';
 import { classifyTextFit, collectTextFit } from './lib/textFit.mjs';
@@ -13597,16 +13598,20 @@ const CHECKS = [
   },
   {
     // Conversación grande SINTÉTICA de Claude con herramientas, escrita en la cuenta del HOME de prueba: al abrirla se pinta
-    // su final por debajo del tope y, al subir, carga lo anterior por tramos sin que la vista salte. No lanza el CLI ni
-    // pulsa Enter (la pestaña no tiene sesión viva). Borra su fichero al acabar.
+    // su final solo con su cola y sin tardar más que una conversación de ese tamaño abierta en esta misma ejecución (antes y
+    // después), y, al subir, carga lo anterior por tramos sin que la vista salte. No lanza el CLI ni pulsa Enter (la pestaña
+    // no tiene sesión viva). Borra sus ficheros al acabar. Juicio: `judgeLargeConversation`.
     name: 'Chat: una conversación grande se abre por el final y carga el resto al subir sin saltar',
     async run(page) {
+      const antes = await measureReferenceOpen(page);
+      if (typeof antes !== 'number') return antes;
       return withLargeConversation(page, async (tabId, apertura) => {
         const subida = await measureScrollUpLoad(page, tabId);
-        const ok = apertura.msPrimerPintado < LARGE_CONVERSATION_FIRST_PAINT_MS && apertura.filasMontadas > 0
-          && apertura.bloquesAlPintar < apertura.bloquesEntera
-          && subida.cargoMas && subida.saltoPx !== null && Math.abs(subida.saltoPx) <= LARGE_CONVERSATION_JUMP_TOLERANCE_PX && subida.sesion === null;
-        return { ok, detail: JSON.stringify({ topeMs: LARGE_CONVERSATION_FIRST_PAINT_MS, ...apertura, ...subida }) };
+        const despues = await measureReferenceOpen(page);
+        if (typeof despues !== 'number') return despues;
+        const referenciasMs = [antes, despues];
+        const { ok, motivos } = judgeLargeConversation({ apertura, referenciasMs, subida });
+        return { ok, detail: JSON.stringify({ motivos, referenciasMs, ...apertura, ...subida }) };
       });
     },
   },
@@ -22350,11 +22355,10 @@ async function measureOrganizationPage(page, { cuenta, runDir }) {
 const HYDRATED_BLOCK_COUNT = 60;
 // Bloques de la conversacion larga y tope de los que la lista virtual puede tener montados.
 const LONG_TRANSCRIPT_BLOCKS = 3000;
-// Conversación grande sintética (cuatro líneas por vuelta: 12 000 líneas, ~14 MB), tope del primer pintado útil al abrirla y
-// lo que puede moverse la fila de arriba al anteponer un tramo (subpíxeles de las alturas medidas).
+// Conversación grande sintética (cuatro líneas por vuelta: 12 000 líneas, ~14 MB) y la de referencia, del tamaño de su cola
+// (las 300 entradas que main manda primero, `TRANSCRIPT_TAIL_ENTRIES`).
 const LARGE_CONVERSATION_TURNS = 3000;
-const LARGE_CONVERSATION_FIRST_PAINT_MS = 300;
-const LARGE_CONVERSATION_JUMP_TOLERANCE_PX = 2;
+const LARGE_CONVERSATION_REFERENCE_TURNS = 75;
 
 // Cuánto puede separarse el centro del icono que gira (subpíxel de redondeo).
 const SPINNER_CENTER_TOLERANCE_PX = 0.5;
@@ -22394,7 +22398,17 @@ async function measureSpinnerCentering(page, texto) {
 
 // Pestaña temporal con la conversación grande sintética abierta (en la cuenta del HOME de prueba) y ya entera; `fn` recibe
 // la pestaña y la medida de la apertura. Borra el fichero al acabar.
-async function withLargeConversation(page, fn) {
+function withLargeConversation(page, fn) {
+  return withSyntheticConversation(page, LARGE_CONVERSATION_TURNS, fn);
+}
+
+// Primer pintado (ms), en esta misma ejecución, de una conversación del tamaño de la cola de la grande: paga la misma carga
+// de la máquina que ella. Si no se puede medir, el resultado de la comprobación.
+function measureReferenceOpen(page) {
+  return withSyntheticConversation(page, LARGE_CONVERSATION_REFERENCE_TURNS, async (_tabId, apertura) => apertura.msPrimerPintado);
+}
+
+async function withSyntheticConversation(page, turns, fn) {
   if (HARNESS_HOME === os.homedir()) return { ok: false, notRunnable: true, detail: 'HOME real: no se escribe en él' };
   await openTemporaryConversation(page);
   const pestana = await page.evaluate(() => {
@@ -22404,9 +22418,9 @@ async function withLargeConversation(page, fn) {
   });
   if (!path.resolve(pestana.dir).toLowerCase().startsWith(path.resolve(HARNESS_HOME).toLowerCase())) return { ok: false, detail: `la cuenta de la pestaña no es del HOME de prueba: ${pestana.dir}` };
   const sessionId = randomUUID();
-  const file = writeToolTranscript(pestana.dir, { sessionId, cwd: pestana.cwd, turns: LARGE_CONVERSATION_TURNS });
+  const file = writeToolTranscript(pestana.dir, { sessionId, cwd: pestana.cwd, turns });
   try {
-    const apertura = await measureLargeConversationOpen(page, { tabId: pestana.id, sessionId });
+    const apertura = await measureConversationOpen(page, { tabId: pestana.id, sessionId, turns });
     return await fn(pestana.id, apertura);
   } finally {
     fs.rmSync(file, { force: true });
@@ -22463,8 +22477,14 @@ async function waitChatSearchCounter(page, tabId, texto) {
 
 // La coincidencia actual de Ctrl+F, resaltada, dentro de la vista del hilo de `tabId`: `true`, o qué hay para el informe.
 // Saltar a una coincidencia lejana monta la ventana de filas a su alrededor y la trae a la vista: con carga pasa de 10 s.
-function waitCurrentSearchHitVisible(page, tabId) {
-  return page.waitForFunction(currentSearchHitInView, tabId, { timeout: SLOW_PAINT_WAIT_MS }).then(() => true, () => page.evaluate(currentSearchHitDetail, tabId));
+async function waitCurrentSearchHitVisible(page, tabId) {
+  const limite = Date.now() + SLOW_PAINT_WAIT_MS;
+  for (;;) {
+    const estado = await page.evaluate(currentSearchHitState, tabId);
+    if (estado.motivo === null) return true;
+    if (Date.now() > limite) return estado;
+    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(resolve)));
+  }
 }
 
 // Ralentización de la CPU del renderer con la que se reproducía la coincidencia perdida al abrir la conversación grande.
@@ -22474,33 +22494,41 @@ const SEARCH_HIT_HOLD_MS = 2_000;
 
 // Ya a la vista, la coincidencia actual SIGUE resaltada y dentro de la vista durante `holdMs`, fotograma a fotograma:
 // `true`, o el primer momento en que no, con lo que había (para el informe).
+// La muestra se toma en una tarea entre fotogramas: puede caer entre un cambio del DOM y lo que lo corrige antes del
+// siguiente fotograma (p. ej. un commit que sustituye los nodos de texto del rango y el efecto que rehace el resaltado), y
+// eso no llega a pintarse. Por eso falla solo si la muestra del fotograma siguiente sigue sin verla; las dos van al informe,
+// y las sueltas que se recuperan, en `transitorias` (ms y motivo).
 async function holdCurrentSearchHitVisible(page, tabId, holdMs) {
   const t0 = Date.now();
+  const transitorias = [];
+  const siguienteFotograma = () => page.evaluate(() => new Promise((resolve) => requestAnimationFrame(resolve)));
   while (Date.now() - t0 < holdMs) {
-    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(resolve)));
-    if (!(await page.evaluate(currentSearchHitInView, tabId))) return { ms: Date.now() - t0, ...(await page.evaluate(currentSearchHitDetail, tabId)) };
+    await siguienteFotograma();
+    const primera = await page.evaluate(currentSearchHitState, tabId);
+    if (primera.motivo === null) continue;
+    await siguienteFotograma();
+    const segunda = await page.evaluate(currentSearchHitState, tabId);
+    if (segunda.motivo !== null) return { visible: false, ms: Date.now() - t0, primera, segunda, transitorias };
+    transitorias.push([Date.now() - t0, primera.motivo]);
   }
-  return true;
+  return { visible: true, transitorias };
 }
 
-// En la página: la coincidencia actual de Ctrl+F del hilo de `tabId`, resaltada y dentro de su vista.
-function currentSearchHitInView(tabId) {
-  const ranges = [...(CSS.highlights.get('mg-chat-search-current') ?? [])];
-  const scroller = document.querySelector(`[data-pane-tab-id="${tabId}"] [data-chat-scroller]`);
-  if (ranges.length !== 1 || scroller === null) return false;
-  const r = ranges[0].getBoundingClientRect();
-  const s = scroller.getBoundingClientRect();
-  return r.height > 0 && r.top >= s.top && r.bottom <= s.bottom;
-}
-
-// En la página: sin la actual a la vista, qué hay (para el informe).
-function currentSearchHitDetail(tabId) {
+// En la página: la coincidencia actual de Ctrl+F del hilo de `tabId`. `motivo` es null si está resaltada y dentro de su
+// vista; si no, dice qué condición falla. Lo demás, del MISMO instante, para el informe (leído en otra evaluación ya
+// no era lo que había fallado).
+function currentSearchHitState(tabId) {
   const scroller = document.querySelector(`[data-pane-tab-id="${tabId}"] [data-chat-scroller]`);
   const ranges = [...(CSS.highlights.get('mg-chat-search-current') ?? [])];
   const s = scroller?.getBoundingClientRect();
   const r = ranges[0]?.getBoundingClientRect();
+  let motivo = null;
+  if (scroller === null) motivo = 'sin hilo';
+  else if (ranges.length !== 1) motivo = 'rangos';
+  else if (r.height <= 0) motivo = 'rango sin alto';
+  else if (r.top < s.top || r.bottom > s.bottom) motivo = 'fuera de la vista';
   const filas = [...(scroller?.querySelectorAll('[data-chat-row]') ?? [])].map((el) => el.dataset.rowKey);
-  return { rangos: ranges.length, rango: r === undefined ? null : [Math.round(r.top), Math.round(r.bottom)], vista: s === undefined ? null : [Math.round(s.top), Math.round(s.bottom)],
+  return { motivo, rangos: ranges.length, rango: r === undefined ? null : [Math.round(r.top), Math.round(r.bottom)], vista: s === undefined ? null : [Math.round(s.top), Math.round(s.bottom)],
     scrollTop: scroller?.scrollTop, alto: scroller?.scrollHeight, ventana: scroller?.closest('[data-chat-rows]')?.dataset.chatRows, primera: filas[0], ultima: filas.at(-1) };
 }
 
@@ -22563,7 +22591,7 @@ async function openContentResultAtMatch(page, { sessionId, termino, total, holdM
   if (holdMs > 0 && medido.actualVisible === true) medido.sigueVisible = await holdCurrentSearchHitVisible(page, tabId, holdMs);
   await campo.press('Escape');
   await page.locator(`[data-pane-tab-id="${tabId}"] [data-chat-search]`).waitFor({ state: 'detached', timeout: CONFIG.actionTimeoutMs });
-  const sigue = holdMs === 0 || medido.sigueVisible === true;
+  const sigue = holdMs === 0 || medido.sigueVisible?.visible === true;
   medido.ok = medido.termino === termino && medido.pestana.activa && medido.pestana.conversacion === sessionId && medido.contador === contador && medido.actualVisible === true && sigue;
   return medido;
 }
@@ -22717,28 +22745,36 @@ async function waitLargeConversation(page, fase, tabId, predicate, arg, timeout 
   }
 }
 
-// Abre la conversación grande en la pestaña y mide, desde ese momento, cuándo hay bloques, cuándo filas en el DOM, cuándo
-// se pinta la última respuesta (un fotograma después de verla) y cuándo está la transcripción entera en el renderer.
-async function measureLargeConversationOpen(page, { tabId, sessionId }) {
-  const ultima = `Respuesta ${LARGE_CONVERSATION_TURNS - 1}:`;
+// Abre en la pestaña la conversación sintética de `turns` vueltas y mide, desde ese momento, cuándo hay bloques, cuándo filas
+// en el DOM, en qué fotograma se pinta la última respuesta y cuándo está la transcripción entera en el renderer.
+async function measureConversationOpen(page, { tabId, sessionId, turns }) {
+  const ultima = `Respuesta ${turns - 1}:`;
   await page.evaluate(({ tabId, sessionId, ultima }) => {
     const dev = window.__mageDev;
     const marks = { t0: performance.now(), bloques: null, filas: null, pintado: null, heap0: performance.memory?.usedJSHeapSize ?? null };
     window.__vgLargeOpen = marks;
     // Tareas largas del renderer durante la apertura ([inicio, duración] en ms): dicen qué retrasó el pintado si falla.
     marks.largas = [];
-    new PerformanceObserver((list) => { for (const e of list.getEntries()) marks.largas.push([Math.round(e.startTime - marks.t0), Math.round(e.duration)]); }).observe({ type: 'longtask' });
+    marks.observador = new PerformanceObserver((list) => { for (const e of list.getEntries()) marks.largas.push([Math.round(e.startTime - marks.t0), Math.round(e.duration)]); });
+    marks.observador.observe({ type: 'longtask' });
+    // Visible (Virtuoso oculta la lista hasta colocarla) y dentro de la vista del hilo. El fotograma en el que se cumple es
+    // el que la pinta: esperar uno más medía también la tarea que llega justo detrás (la rama entera, cientos de ms con carga).
+    const enVista = (row) => {
+      const scroller = row.closest('[data-chat-scroller]');
+      if (scroller === null || !row.checkVisibility({ visibilityProperty: true })) return false;
+      const fila = row.getBoundingClientRect();
+      const vista = scroller.getBoundingClientRect();
+      return fila.bottom > vista.top && fila.top < vista.bottom;
+    };
     const tick = () => {
       const now = performance.now();
       if (marks.bloques === null && (dev.store.getState().blocksByChat[tabId] ?? []).length > 0) marks.bloques = now;
       if (marks.filas === null && document.querySelector(`[data-pane-tab-id="${tabId}"] [data-chat-row]`) !== null) marks.filas = now;
       const row = document.querySelector(`[data-pane-tab-id="${tabId}"] [data-last-row]`);
-      if (row?.textContent?.includes(ultima)) {
-        requestAnimationFrame(() => {
-          marks.pintado = performance.now();
-          marks.heap1 = performance.memory?.usedJSHeapSize ?? null;
-          marks.bloquesAlPintar = (dev.store.getState().blocksByChat[tabId] ?? []).length;
-        });
+      if (row?.textContent?.includes(ultima) && enVista(row)) {
+        marks.pintado = now;
+        marks.heap1 = performance.memory?.usedJSHeapSize ?? null;
+        marks.bloquesAlPintar = (dev.store.getState().blocksByChat[tabId] ?? []).length;
         return;
       }
       requestAnimationFrame(tick);
@@ -22762,6 +22798,7 @@ async function measureLargeConversationOpen(page, { tabId, sessionId }) {
     && (window.__mageDev.store.getState().blocksByChat[tabId] ?? [])[0]?.id.startsWith('tb-0-') === true, tabId);
   const entera = await page.evaluate((tabId) => {
     const m = window.__vgLargeOpen;
+    m.observador.disconnect();
     return { msEntera: Math.round(performance.now() - m.t0), bloquesEntera: (window.__mageDev.store.getState().blocksByChat[tabId] ?? []).length };
   }, tabId);
   return { ...enPintado, ...entera };
